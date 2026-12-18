@@ -1,18 +1,22 @@
 import { compareText } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../model/identity';
-import type { AuditSuggestedFix } from '../contract';
+import type { AuditGateResult, AuditSuggestedFix } from '../contract';
 import type { AuditObb, AuditSceneGeometry } from './geometry';
 import { inverseObbOriginDelta, inversePoseDelta, type PosedTransform } from './poseObb';
-
-interface OverhangingExpressionDetail {
-  readonly nodeId: string;
-  readonly suggestedFix: AuditSuggestedFix;
-}
 
 interface OccludedExpressionDetail {
   readonly nodeId: string;
   readonly occluderId: string;
   readonly suggestedFix: AuditSuggestedFix;
+}
+
+interface ExprLocalBox {
+  readonly u0: number;
+  readonly u1: number;
+  readonly v0: number;
+  readonly v1: number;
+  readonly n0: number;
+  readonly n1: number;
 }
 
 const OCCLUSION_NEAR = 0.18;
@@ -36,7 +40,7 @@ export const closestPointOnObb = (p: Vec3, obb: AuditObb): Vec3 => {
 };
 
 /** Compute Euclidean distance from world point `p` to an OBB. */
-export const pointDistanceToObb = (p: Vec3, obb: AuditObb): number => {
+const pointDistanceToObb = (p: Vec3, obb: AuditObb): number => {
   const dx = p[0] - obb.center[0];
   const dy = p[1] - obb.center[1];
   const dz = p[2] - obb.center[2];
@@ -59,6 +63,31 @@ export const boneIsOrDescendsFrom = (
     visited.add(cur);
   }
   return false;
+};
+
+/** Return true when `boneId` equals or descends from any bone in `owners`. */
+export const boneOwnedByAny = (
+  boneId: string | null,
+  owners: Iterable<string>,
+  boneParents?: ReadonlyMap<string, string | null>,
+): boolean => {
+  for (const id of owners) {
+    if (boneIsOrDescendsFrom(boneId, id, boneParents)) return true;
+  }
+  return false;
+};
+
+/** Find the closest OBB to `point` in world space. */
+export const nearestObb = (
+  point: Vec3,
+  obbs: readonly AuditObb[],
+): { readonly obb: AuditObb; readonly dist: number } | undefined => {
+  let best: { readonly obb: AuditObb; readonly dist: number } | undefined;
+  for (const obb of obbs) {
+    const dist = pointDistanceToObb(point, obb);
+    if (!best || dist < best.dist) best = { obb, dist };
+  }
+  return best;
 };
 
 const createOwnedSolidsLookup = (scene: AuditSceneGeometry) => {
@@ -118,15 +147,6 @@ const planeMidAnchors = (plane: AuditObb): readonly [Vec3, Vec3, Vec3] => {
   return [c, [c[0] - vx, c[1] - vy, c[2] - vz], [c[0] + vx, c[1] + vy, c[2] + vz]];
 };
 
-const nearestSolid = (pt: Vec3, solids: readonly AuditObb[]) => {
-  let best: { readonly solid: AuditObb; readonly dist: number } | undefined;
-  for (const solid of solids) {
-    const dist = pointDistanceToObb(pt, solid);
-    if (!best || dist < best.dist) best = { solid, dist };
-  }
-  return best;
-};
-
 const worstOverhangSample = (
   points: readonly Vec3[],
   solids: readonly AuditObb[],
@@ -134,9 +154,9 @@ const worstOverhangSample = (
 ) => {
   let worst: { readonly pt: Vec3; readonly solid: AuditObb; readonly dist: number } | null = null;
   for (const pt of points) {
-    const hit = nearestSolid(pt, solids);
+    const hit = nearestObb(pt, solids);
     if (hit && hit.dist > margin && (!worst || hit.dist > worst.dist)) {
-      worst = { pt, solid: hit.solid, dist: hit.dist };
+      worst = { pt, solid: hit.obb, dist: hit.dist };
     }
   }
   return worst;
@@ -174,58 +194,6 @@ const buildOverhangFix = (
   };
 };
 
-/** Return sorted overhanging expression_slot diagnostics with deterministic correction deltas. */
-export const findOverhangingExpressionDetails = (
-  scene: AuditSceneGeometry,
-  margin = 0.5,
-  restWorld: ReadonlyMap<string, PosedTransform> = new Map(),
-): readonly OverhangingExpressionDetail[] => {
-  const exprObbs = scene.obbs.filter((o) => o.isExpression === true);
-  if (exprObbs.length === 0) return [];
-  const solidsOf = createOwnedSolidsLookup(scene);
-  const details = new Map<string, OverhangingExpressionDetail>();
-  for (const expr of exprObbs) {
-    if (details.has(expr.nodeId)) continue;
-    const suggestedFix = buildOverhangFix(expr, solidsOf(expr.parentId), margin, restWorld);
-    if (suggestedFix) details.set(expr.nodeId, { nodeId: expr.nodeId, suggestedFix });
-  }
-  return [...details.values()].sort((a, b) => compareText(a.nodeId, b.nodeId));
-};
-
-const obbSampleCorners = (obb: AuditObb): readonly Vec3[] => {
-  if (obb.corners.length > 0) return obb.corners;
-  const out: Vec3[] = [];
-  for (let i = 0; i < 8; i += 1) {
-    const sx = i & 1 ? 1 : -1;
-    const sy = i & 2 ? 1 : -1;
-    const sz = i & 4 ? 1 : -1;
-    out.push([
-      obb.center[0] +
-        sx * obb.ax[0] * obb.half[0] +
-        sy * obb.ay[0] * obb.half[1] +
-        sz * obb.az[0] * obb.half[2],
-      obb.center[1] +
-        sx * obb.ax[1] * obb.half[0] +
-        sy * obb.ay[1] * obb.half[1] +
-        sz * obb.az[1] * obb.half[2],
-      obb.center[2] +
-        sx * obb.ax[2] * obb.half[0] +
-        sy * obb.ay[2] * obb.half[1] +
-        sz * obb.az[2] * obb.half[2],
-    ]);
-  }
-  return out;
-};
-
-interface ExprLocalBox {
-  readonly u0: number;
-  readonly u1: number;
-  readonly v0: number;
-  readonly v1: number;
-  readonly n0: number;
-  readonly n1: number;
-}
-
 const projectCubeOntoExpr = (cube: AuditObb, expr: AuditObb): ExprLocalBox => {
   let u0 = Infinity,
     u1 = -Infinity,
@@ -233,7 +201,7 @@ const projectCubeOntoExpr = (cube: AuditObb, expr: AuditObb): ExprLocalBox => {
     v1 = -Infinity,
     n0 = Infinity,
     n1 = -Infinity;
-  for (const pt of obbSampleCorners(cube)) {
+  for (const pt of cube.corners) {
     const dx = pt[0] - expr.center[0];
     const dy = pt[1] - expr.center[1];
     const dz = pt[2] - expr.center[2];
@@ -304,19 +272,71 @@ const findWorstExprOccluder = (
   return best;
 };
 
-/** Detect head/muzzle/accessory cubes physically occluding active `expression_slot` face areas. */
-export const findOccludedExpressionDetails = (
+type ExprGateDetail = { readonly target: string; readonly suggestedFix: AuditSuggestedFix };
+
+const buildExprGate = (
+  id: 'no_overhanging_expression_slots' | 'no_occluded_expression_slots',
+  details: readonly ExprGateDetail[],
+  passMessage: string,
+  failMessage: string,
+  fix: string,
+): AuditGateResult => ({
+  id,
+  passed: details.length === 0,
+  message: details.length === 0 ? passMessage : failMessage,
+  targets: details.slice(0, 6).map((d) => d.target),
+  fix,
+  ...(details[0] ? { suggestedFix: details[0].suggestedFix } : {}),
+});
+
+const collectExpressionDetails = (
+  scene: AuditSceneGeometry,
+  restWorld: ReadonlyMap<string, PosedTransform>,
+  margin: number,
+): readonly [readonly ExprGateDetail[], readonly ExprGateDetail[]] => {
+  const exprObbs = scene.obbs.filter((o) => o.isExpression === true);
+  if (exprObbs.length === 0) return [[], []];
+  const solidsOf = createOwnedSolidsLookup(scene);
+  const overhang = new Map<string, ExprGateDetail>();
+  const occluded = new Map<string, ExprGateDetail>();
+  for (const expr of exprObbs) {
+    const solids = solidsOf(expr.parentId);
+    if (!overhang.has(expr.nodeId)) {
+      const fix = buildOverhangFix(expr, solids, margin, restWorld);
+      if (fix) overhang.set(expr.nodeId, { target: expr.nodeId, suggestedFix: fix });
+    }
+    if (!occluded.has(expr.nodeId)) {
+      const hit = findWorstExprOccluder(expr, solids, restWorld);
+      if (hit)
+        occluded.set(expr.nodeId, { target: hit.occluderId, suggestedFix: hit.suggestedFix });
+    }
+  }
+  const sort = (map: Map<string, ExprGateDetail>) =>
+    [...map.entries()].sort((a, b) => compareText(a[0], b[0])).map((e) => e[1]);
+  return [sort(overhang), sort(occluded)];
+};
+
+/** Evaluate both overhang and front-occlusion gates for active `expression_slot` planes in one pass. */
+export const evaluateExpressionGates = (
   scene: AuditSceneGeometry,
   restWorld: ReadonlyMap<string, PosedTransform> = new Map(),
-): readonly OccludedExpressionDetail[] => {
-  const exprObbs = scene.obbs.filter((o) => o.isExpression === true);
-  if (exprObbs.length === 0) return [];
-  const solidsOf = createOwnedSolidsLookup(scene);
-  const details = new Map<string, OccludedExpressionDetail>();
-  for (const expr of exprObbs) {
-    if (details.has(expr.nodeId)) continue;
-    const hit = findWorstExprOccluder(expr, solidsOf(expr.parentId), restWorld);
-    if (hit) details.set(expr.nodeId, hit);
-  }
-  return [...details.values()].sort((a, b) => compareText(a.nodeId, b.nodeId));
+  margin = 0.5,
+): readonly [AuditGateResult, AuditGateResult] => {
+  const [overhangList, occludedList] = collectExpressionDetails(scene, restWorld, margin);
+  return [
+    buildExprGate(
+      'no_overhanging_expression_slots',
+      overhangList,
+      'All active expression_slot planes project cleanly onto owning solid geometry.',
+      `${overhangList.length} active expression_slot plane(s) overhang owning solid bounds by > 0.5u.`,
+      'Align expression_slot origin/size/u_axis with bone_world_origin + skull_origin so all 4 corners lie within 0.5u of the skull.',
+    ),
+    buildExprGate(
+      'no_occluded_expression_slots',
+      occludedList,
+      'All active expression_slot eye bands are clear of occluding head/muzzle/accessory cubes.',
+      `${occludedList.length} active expression_slot plane(s) occluded in front by solid head/muzzle/accessory geometry.`,
+      'Separate muzzle/jaw/brim geometry below or above the expression_slot eye band along its face normal.',
+    ),
+  ];
 };

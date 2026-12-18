@@ -28,6 +28,7 @@ export interface MotionGateContext {
   readonly joints?: readonly RigJoint[];
   readonly model?: CompiledModel;
   readonly obbs?: readonly AuditObb[];
+  readonly restWorld?: ReadonlyMap<string, PosedTransform>;
   readonly skinBounds?: readonly SkinBonePoints[];
 }
 
@@ -153,16 +154,32 @@ interface DeathMetrics {
   readonly restMinBodyY: number;
 }
 
-const minObbCornersY = (
-  obb: AuditObb,
-  restWorld: ReadonlyMap<string, PosedTransform>,
-  posed: ReadonlyMap<string, PosedTransform>,
-): number => {
-  let minY = Infinity;
-  for (const c of transformObb(obb, restWorld, posed).corners) {
-    if (c[1] < minY) minY = c[1];
+interface DeathFrameMetrics {
+  readonly minAll: number;
+  readonly minBody: number;
+  readonly minCore: number;
+}
+
+const sampleDeathTimeline = (
+  duration: number,
+  restMinBodyY: number,
+  sampleFrame: (time: number) => DeathFrameMetrics,
+): DeathMetrics => {
+  let globalMinAllY = Infinity;
+  let maxMidBodyY = -Infinity;
+  let finalMinAllY = Infinity;
+  let finalMinCoreY = Infinity;
+  const steps = 40;
+  for (let s = 0; s <= steps; s += 1) {
+    const frame = sampleFrame((s / steps) * duration);
+    if (frame.minAll < globalMinAllY) globalMinAllY = frame.minAll;
+    if (frame.minBody > maxMidBodyY) maxMidBodyY = frame.minBody;
+    if (s === steps) {
+      finalMinAllY = frame.minAll;
+      finalMinCoreY = frame.minCore;
+    }
   }
-  return minY;
+  return { finalMinAllY, globalMinAllY, finalMinCoreY, maxMidBodyY, restMinBodyY };
 };
 
 const sampleObbFrameMetrics = (
@@ -172,13 +189,13 @@ const sampleObbFrameMetrics = (
   roles: ReturnType<typeof deathPartition>,
   hasBody: boolean,
   hasCore: boolean,
-): { readonly minAll: number; readonly minBody: number; readonly minCore: number } => {
+): DeathFrameMetrics => {
   let minAll = Infinity;
   let minBody = Infinity;
   let minCore = Infinity;
   for (const obb of obbs) {
     const pid = obb.parentId ?? '';
-    const obbMinY = minObbCornersY(obb, restWorld, posed);
+    const obbMinY = transformObb(obb, restWorld, posed).aabbMin[1];
     if (obbMinY < minAll) minAll = obbMinY;
     if ((!hasBody || !roles.isGear(pid)) && obbMinY < minBody) minBody = obbMinY;
     if (hasCore && roles.isCore(pid) && obbMinY < minCore) minCore = obbMinY;
@@ -194,30 +211,11 @@ const sampleDeathObbMetrics = (
 ): DeathMetrics => {
   const hasCore = obbs.some((o) => roles.isCore(o.parentId ?? ''));
   const hasBody = obbs.some((o) => !roles.isGear(o.parentId ?? ''));
-  const restMinBodyY = sampleObbFrameMetrics(
-    obbs,
-    restWorld,
-    restWorld,
-    roles,
-    hasBody,
-    hasCore,
-  ).minBody;
-  let globalMinAllY = Infinity;
-  let maxMidBodyY = -Infinity;
-  let finalMinAllY = Infinity;
-  let finalMinCoreY = Infinity;
-  const steps = 40;
-  for (let s = 0; s <= steps; s += 1) {
-    const posed = source.sample((s / steps) * source.duration);
-    const frame = sampleObbFrameMetrics(obbs, restWorld, posed, roles, hasBody, hasCore);
-    if (frame.minAll < globalMinAllY) globalMinAllY = frame.minAll;
-    if (frame.minBody > maxMidBodyY) maxMidBodyY = frame.minBody;
-    if (s === steps) {
-      finalMinAllY = frame.minAll;
-      finalMinCoreY = frame.minCore;
-    }
-  }
-  return { finalMinAllY, globalMinAllY, finalMinCoreY, maxMidBodyY, restMinBodyY };
+  const frameAt = (posed: ReadonlyMap<string, PosedTransform>) =>
+    sampleObbFrameMetrics(obbs, restWorld, posed, roles, hasBody, hasCore);
+  return sampleDeathTimeline(source.duration, frameAt(restWorld).minBody, (t) =>
+    frameAt(source.sample(t)),
+  );
 };
 
 const sampleDeathSkinMetrics = (
@@ -233,22 +231,14 @@ const sampleDeathSkinMetrics = (
   const bodyBounds = hasBody ? skinBounds.filter((b) => !roles.isGear(b.boneId)) : skinBounds;
   const coreBounds = hasCore ? skinBounds.filter((b) => roles.isCore(b.boneId)) : [];
   const restMinBodyY = minSkinY(bodyBounds, prepareBakedWorldSampler(joints, [], samplers)(0));
-  let globalMinAllY = Infinity;
-  let maxMidBodyY = -Infinity;
-  for (let s = 0; s <= 40; s += 1) {
-    const t = (s / 40) * clip.duration;
+  return sampleDeathTimeline(clip.duration, restMinBodyY, (t) => {
     const world = sample(t);
-    globalMinAllY = Math.min(globalMinAllY, minSkinY(skinBounds, world));
-    maxMidBodyY = Math.max(maxMidBodyY, minSkinY(bodyBounds, world));
-  }
-  const finalWorld = sample(clip.duration);
-  return {
-    finalMinAllY: minSkinY(skinBounds, finalWorld),
-    globalMinAllY,
-    finalMinCoreY: hasCore ? minSkinY(coreBounds, finalWorld) : Infinity,
-    maxMidBodyY,
-    restMinBodyY,
-  };
+    return {
+      minAll: minSkinY(skinBounds, world),
+      minBody: minSkinY(bodyBounds, world),
+      minCore: hasCore ? minSkinY(coreBounds, world) : Infinity,
+    };
+  });
 };
 
 /** Enforce no-penetration, core-mass grounding, and zero mid-clip levitation on collapse clips. */

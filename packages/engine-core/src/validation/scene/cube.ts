@@ -1,5 +1,6 @@
 import {
   CUBE_FACE_DIRECTIONS,
+  type CubeFace,
   type CubeFaceDirection,
   type CubeFaces,
   type CubeNode,
@@ -12,19 +13,71 @@ import { EPSILON, isFiniteNumber, isNonEmptyString, validateVec } from '../share
 import type { FindingSink, InvariantFinding } from '../contract';
 import { validateOrientedCubeAuthority } from './orientedCube';
 
-const CUBE_FACE_ROTATIONS = [0, 90, 180, 270] as const;
+const FACE_ROTATIONS = [0, 90, 180, 270] as const;
 const CUBE_FACE_DIRECTION_SET = new Set<string>(CUBE_FACE_DIRECTIONS);
 
-type CubeFace = CubeNode['faces'][CubeFaceDirection];
 type Texture = ProjectDocument['textures'][string];
+type FaceKind = 'cube' | 'plane';
 
-const faceIssue = (node: SceneNode, path: string, message: string): InvariantFinding => ({
-  code: 'cube.invalid_face',
+const faceIssue = (
+  kind: FaceKind,
+  node: SceneNode,
+  path: string,
+  message: string,
+): InvariantFinding => ({
+  code: `${kind}.invalid_face`,
   severity: 'error',
   message,
   path,
   entityIds: [node.id],
 });
+
+export const validateBoxBoundsAndInflate = (
+  nodeId: string,
+  bounds: { readonly from: readonly number[]; readonly to: readonly number[] },
+  inflate: number,
+  boundsPath: string,
+  inflatePath: string,
+  invalidBoundsMessage: string,
+  nonFiniteInflateMessage: string,
+  add: FindingSink,
+): void => {
+  const inflateFinite = isFiniteNumber(inflate);
+  if (!inflateFinite) {
+    add({
+      code: 'value.not_finite',
+      severity: 'error',
+      message: nonFiniteInflateMessage,
+      path: inflatePath,
+      entityIds: [nodeId],
+    });
+  }
+  const positiveAxes = bounds.from.reduce(
+    (count, from, index) => count + (bounds.to[index]! - from > EPSILON ? 1 : 0),
+    0,
+  );
+  const reversedAxis = bounds.from.some((from, index) => bounds.to[index]! < from);
+  if (reversedAxis || positiveAxes < 2) {
+    add({
+      code: 'cube.invalid_bounds',
+      severity: 'error',
+      message: invalidBoundsMessage,
+      path: boundsPath,
+      entityIds: [nodeId],
+    });
+  } else if (inflateFinite) {
+    const extent = bounds.from.map((from, index) => bounds.to[index]! - from);
+    if (!isInflatedBoxValid(extent, inflate)) {
+      add({
+        code: 'cube.invalid_inflate',
+        severity: 'error',
+        message: INFLATED_BOX_MESSAGE,
+        path: inflatePath,
+        entityIds: [nodeId],
+      });
+    }
+  }
+};
 
 const validateCubeBounds = (cube: CubeNode, path: string, add: FindingSink): void => {
   const bounds = cubeUnrotatedBounds(cube);
@@ -45,105 +98,92 @@ const validateCubeBounds = (cube: CubeNode, path: string, add: FindingSink): voi
     cube.id,
   );
   if (cube.geometryMode === 'oriented-box') validateOrientedCubeAuthority(cube, path, add);
-  if (!isFiniteNumber(cube.inflate)) {
-    add({
-      code: 'value.not_finite',
-      severity: 'error',
-      message: 'Cube inflate must be finite.',
-      path: `${path}.inflate`,
-      entityIds: [cube.id],
-    });
-  }
-  const positiveAxes = bounds.from.reduce(
-    (count, from, index) => count + (bounds.to[index] - from > EPSILON ? 1 : 0),
-    0,
+  validateBoxBoundsAndInflate(
+    cube.id,
+    bounds,
+    cube.inflate,
+    boundsPath,
+    `${path}.inflate`,
+    'Cube bounds must not be reversed and must span at least two axes.',
+    'Cube inflate must be finite.',
+    add,
   );
-  const reversedAxis = bounds.from.findIndex((from, index) => bounds.to[index] < from);
-  if (reversedAxis >= 0 || positiveAxes < 2) {
-    add({
-      code: 'cube.invalid_bounds',
-      severity: 'error',
-      message: 'Cube bounds must not be reversed and must span at least two axes.',
-      path: boundsPath,
-      entityIds: [cube.id],
-    });
-  } else if (isFiniteNumber(cube.inflate)) {
-    const extent = bounds.from.map((from, index) => bounds.to[index] - from);
-    if (!isInflatedBoxValid(extent, cube.inflate)) {
-      add({
-        code: 'cube.invalid_inflate',
-        severity: 'error',
-        message: INFLATED_BOX_MESSAGE,
-        path: `${path}.inflate`,
-        entityIds: [cube.id],
-      });
-    }
-  }
-};
-
-const validateFaceShape = (
-  face: CubeFace,
-  cube: CubeNode,
-  facePath: string,
-  add: FindingSink,
-): void => {
-  if (typeof face.enabled !== 'boolean') {
-    add(faceIssue(cube, `${facePath}.enabled`, 'Face enabled must be a boolean.'));
-  }
-  if (face.uv) validateVec(face.uv, 4, `${facePath}.uv`, add, cube.id);
-  if (
-    face.rotation !== undefined &&
-    !CUBE_FACE_ROTATIONS.some((rotation) => rotation === face.rotation)
-  ) {
-    add(
-      faceIssue(cube, `${facePath}.rotation`, 'Face rotation must be 0, 90, 180, or 270 degrees.'),
-    );
-  }
-  if (face.cullFace !== undefined && !CUBE_FACE_DIRECTION_SET.has(face.cullFace)) {
-    add(
-      faceIssue(cube, `${facePath}.cullFace`, 'Face cullFace must be a canonical cube direction.'),
-    );
-  }
-  if (face.tintIndex !== undefined && (!Number.isInteger(face.tintIndex) || face.tintIndex < 0)) {
-    add(faceIssue(cube, `${facePath}.tintIndex`, 'Face tintIndex must be a non-negative integer.'));
-  }
-  if (face.materialInstance !== undefined && !isNonEmptyString(face.materialInstance)) {
-    add(
-      faceIssue(
-        cube,
-        `${facePath}.materialInstance`,
-        'Face materialInstance must be a non-empty string.',
-      ),
-    );
-  }
 };
 
 const validateFaceTextureId = (
   face: CubeFace,
-  cube: CubeNode,
+  node: SceneNode,
   document: ProjectDocument,
   facePath: string,
+  kind: FaceKind,
   add: FindingSink,
 ): void => {
   if (face.textureId === null) return;
   if (!isNonEmptyString(face.textureId)) {
     add(
       faceIssue(
-        cube,
+        kind,
+        node,
         `${facePath}.textureId`,
-        'Face textureId must be a non-empty asset ID or null.',
+        `${kind === 'plane' ? 'Plane' : 'Face'} textureId must be a non-empty asset ID or null.`,
       ),
     );
   } else if (face.enabled && !document.textures[face.textureId]) {
     add({
-      code: 'cube.texture_missing',
+      code: `${kind}.texture_missing`,
       severity: 'error',
-      message: `Face references missing texture "${face.textureId}".`,
+      message: `${kind === 'plane' ? 'Plane face' : 'Face'} references missing texture "${face.textureId}".`,
       path: `${facePath}.textureId`,
-      entityIds: [cube.id],
+      entityIds: [node.id],
       assetIds: [face.textureId],
     });
   }
+};
+
+export const validateFaceRecord = (
+  face: CubeFace | undefined,
+  direction: string,
+  node: SceneNode,
+  document: ProjectDocument,
+  path: string,
+  kind: FaceKind,
+  add: FindingSink,
+  hooks: {
+    readonly validateEnabled: (face: CubeFace, facePath: string) => void;
+    readonly validateExtras?: (face: CubeFace, facePath: string) => void;
+    readonly validateAfterTexture?: (face: CubeFace, facePath: string) => void;
+  },
+): void => {
+  const facePath = `${path}.faces.${direction}`;
+  if (!face) {
+    add(
+      faceIssue(
+        kind,
+        node,
+        facePath,
+        `${kind === 'plane' ? 'Plane' : 'Node'} is missing its ${direction} face record.`,
+      ),
+    );
+    return;
+  }
+  hooks.validateEnabled(face, facePath);
+  if (face.uv) validateVec(face.uv, 4, `${facePath}.uv`, add, node.id);
+  if (
+    face.rotation !== undefined &&
+    !FACE_ROTATIONS.some((rotation) => rotation === face.rotation)
+  ) {
+    add(
+      faceIssue(
+        kind,
+        node,
+        `${facePath}.rotation`,
+        `${kind === 'plane' ? 'Plane face' : 'Face'} rotation must be 0, 90, 180, or 270 degrees.`,
+      ),
+    );
+  }
+  hooks.validateExtras?.(face, facePath);
+  validateFaceTextureId(face, node, document, facePath, kind, add);
+  hooks.validateAfterTexture?.(face, facePath);
 };
 
 const isUvOutsideTexture = (uv: unknown, texture: Texture): boolean =>
@@ -158,9 +198,47 @@ const isUvOutsideTexture = (uv: unknown, texture: Texture): boolean =>
   uv[3] < 0 ||
   uv[3] > texture.height;
 
+const validateCubeFaceExtras = (
+  face: CubeFace,
+  node: SceneNode,
+  facePath: string,
+  add: FindingSink,
+): void => {
+  if (face.cullFace !== undefined && !CUBE_FACE_DIRECTION_SET.has(face.cullFace)) {
+    add(
+      faceIssue(
+        'cube',
+        node,
+        `${facePath}.cullFace`,
+        'Face cullFace must be a canonical cube direction.',
+      ),
+    );
+  }
+  if (face.tintIndex !== undefined && (!Number.isInteger(face.tintIndex) || face.tintIndex < 0)) {
+    add(
+      faceIssue(
+        'cube',
+        node,
+        `${facePath}.tintIndex`,
+        'Face tintIndex must be a non-negative integer.',
+      ),
+    );
+  }
+  if (face.materialInstance !== undefined && !isNonEmptyString(face.materialInstance)) {
+    add(
+      faceIssue(
+        'cube',
+        node,
+        `${facePath}.materialInstance`,
+        'Face materialInstance must be a non-empty string.',
+      ),
+    );
+  }
+};
+
 const validateFaceUvCanvas = (
   face: CubeFace,
-  cube: CubeNode,
+  node: SceneNode,
   document: ProjectDocument,
   facePath: string,
   add: FindingSink,
@@ -175,27 +253,9 @@ const validateFaceUvCanvas = (
     severity: 'error',
     message: 'Preserved face UV endpoints must stay inside the texture canvas.',
     path: `${facePath}.uv`,
-    entityIds: [cube.id],
+    entityIds: [node.id],
     assetIds: [faceTexture.id],
   });
-};
-
-const validateCubeFace = (
-  face: CubeFace | undefined,
-  direction: CubeFaceDirection,
-  node: SceneNode,
-  document: ProjectDocument,
-  path: string,
-  add: FindingSink,
-): void => {
-  const facePath = `${path}.faces.${direction}`;
-  if (!face) {
-    add(faceIssue(node, facePath, `Node is missing its ${direction} face record.`));
-    return;
-  }
-  validateFaceShape(face, node as CubeNode, facePath, add);
-  validateFaceTextureId(face, node as CubeNode, document, facePath, add);
-  validateFaceUvCanvas(face, node as CubeNode, document, facePath, add);
 };
 
 export const validateBoxFaces = (
@@ -207,7 +267,16 @@ export const validateBoxFaces = (
 ): void => {
   const faceRecord = faces as Partial<Record<CubeFaceDirection, CubeFace>>;
   for (const direction of CUBE_FACE_DIRECTIONS) {
-    validateCubeFace(faceRecord[direction], direction, node, document, path, add);
+    validateFaceRecord(faceRecord[direction], direction, node, document, path, 'cube', add, {
+      validateEnabled: (face, facePath) => {
+        if (typeof face.enabled !== 'boolean') {
+          add(faceIssue('cube', node, `${facePath}.enabled`, 'Face enabled must be a boolean.'));
+        }
+      },
+      validateExtras: (face, facePath) => validateCubeFaceExtras(face, node, facePath, add),
+      validateAfterTexture: (face, facePath) =>
+        validateFaceUvCanvas(face, node, document, facePath, add),
+    });
   }
 };
 
@@ -225,6 +294,7 @@ export const validateCube = (
   ) {
     add(
       faceIssue(
+        'cube',
         cube,
         `${path}.lightEmission`,
         'Cube lightEmission must be an integer between 0 and 15.',

@@ -12,6 +12,7 @@ import {
   type AuditSubmetric,
 } from '../contract';
 import type { AuditSceneGeometry } from './geometry';
+import type { PosedTransform } from './poseObb';
 import type { AuditRasterStats } from '../raster/rasterStats';
 
 const toBakedKey = (
@@ -65,10 +66,11 @@ const creatureRigRatio = (
   model: CompiledModel,
   scene: AuditSceneGeometry,
   animations: Readonly<Record<string, AnimationClip>>,
+  restWorld?: ReadonlyMap<string, PosedTransform>,
 ): { readonly ratio: number; readonly detail: string } => {
   const clips = toBakedClips(animations);
   const joints = toRigJoints(model);
-  const motion = evaluateMotionQuality({ clips, joints, model, obbs: scene.obbs });
+  const motion = evaluateMotionQuality({ clips, joints, model, obbs: scene.obbs, restWorld });
   const skeletonRatio = 0.7 * ramp(scene.boneCount, 3, 9) + 0.3 * ramp(scene.maxBoneDepth, 1, 3);
   const motionRatio = clips.length === 0 ? 0 : motion.score / 100;
   const ratio = 0.4 * skeletonRatio + 0.6 * motionRatio;
@@ -106,11 +108,12 @@ const buildRigMetrics = (
   model: CompiledModel,
   scene: AuditSceneGeometry,
   raster: AuditRasterStats,
+  restWorld?: ReadonlyMap<string, PosedTransform>,
 ): { readonly metrics: readonly AuditSubmetric[]; readonly rigDetail: string } => {
   const w = PROFILE_WEIGHTS[profile];
   const rigInfo =
     profile === 'creature'
-      ? creatureRigRatio(model, scene, model.animations)
+      ? creatureRigRatio(model, scene, model.animations, restWorld)
       : staticRigRatio(scene, model.animations);
   const ppuScore =
     profile === 'block' ? ramp(raster.meanPpu, 0.5, 1.0) : ramp(raster.meanPpu, 1.0, 2.0);
@@ -147,9 +150,10 @@ export const evaluateRigPillar = (
   model: CompiledModel,
   scene: AuditSceneGeometry,
   raster: AuditRasterStats,
+  restWorld?: ReadonlyMap<string, PosedTransform>,
 ): { readonly pillar: AuditPillarReport; readonly deductions: readonly AuditDeduction[] } => {
   const w = PROFILE_WEIGHTS[profile];
-  const { metrics, rigDetail } = buildRigMetrics(profile, model, scene, raster);
+  const { metrics, rigDetail } = buildRigMetrics(profile, model, scene, raster, restWorld);
   const deductions = [
     makeDeduction(
       metrics[0]!,

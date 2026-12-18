@@ -21,6 +21,7 @@ import { evaluateHardGates } from './hardGates';
 import { evaluateFormPillar } from './pillarForm';
 import { evaluateRigPillar } from './pillarRig';
 import { evaluateTexturePillar } from './pillarTexture';
+import { poseBonesAt } from './poseObb';
 
 const resolveProfile = (
   model: CompiledModel,
@@ -84,16 +85,17 @@ export const evaluateAssetQuality = (
 ): AuditReport => {
   const model = auditModel(input);
   const scene = analyzeSceneGeometry(model.scene, model.textures);
-  const anatomy = analyzeAnatomy(scene, model);
+  const restWorld = poseBonesAt(model.scene.nodes, new Map(), 0);
+  const anatomy = analyzeAnatomy(scene, model, restWorld);
   const { profile, source: profileSource } = resolveProfile(model, scene, options.profile);
   const threshold = options.threshold ?? DEFAULT_AUDIT_THRESHOLD;
   const telemetryAvailable = input.telemetry !== undefined;
   const raster = analyzeRasterStats(scene, model.textures);
-  const measured = evaluateHardGates(profile, scene, raster, model, input.telemetry);
+  const measured = evaluateHardGates(profile, scene, raster, model, input.telemetry, restWorld);
   const hardGates = applyWaivers(measured, input.telemetry?.waivers);
   const form = evaluateFormPillar(profile, scene, anatomy, model.forward);
   const texture = evaluateTexturePillar(profile, input.telemetry, model.forward, raster);
-  const rig = evaluateRigPillar(profile, model, scene, raster);
+  const rig = evaluateRigPillar(profile, model, scene, raster, restWorld);
   const rawScore = form.pillar.score + texture.pillar.score + rig.pillar.score;
   const score = Math.max(0, Math.min(100, Math.round(rawScore)));
   const allGatesPassed = hardGates.every((g) => g.passed || !!g.waivedReason);

@@ -1,4 +1,4 @@
-import type { BakedChannel, BakedClip, Quat, SkinBonePoints } from '../../animation/contract';
+import type { BakedChannel, BakedClip, Quat } from '../../animation/contract';
 import { prepareBakedChannels, type PreparedBakedChannels } from '../../animation/numericChannel';
 import { quatAngleDeg, rotateVec3ByQuat } from '../../animation/quat';
 import { createLazyValue } from '../../lazy';
@@ -47,9 +47,8 @@ const minObbYAt = (
 ): number => {
   let minY = Infinity;
   for (const obb of obbs) {
-    for (const c of transformObb(obb, restWorld, posed).corners) {
-      if (c[1] < minY) minY = c[1];
-    }
+    const y = transformObb(obb, restWorld, posed).aabbMin[1];
+    if (y < minY) minY = y;
   }
   return minY;
 };
@@ -87,28 +86,10 @@ const checkRotationContinuity = (clip: BakedClip, failures: string[]): void => {
   }
 };
 
-const sampleObbFootMinY = (
-  obbs: readonly AuditObb[],
-  restWorld: ReadonlyMap<string, PosedTransform>,
-  source: NonNullable<MotionClipPoses['source']>,
-): number => {
+const sampleMinAcrossSteps = (duration: number, sampleY: (time: number) => number): number => {
   let minY = Infinity;
   for (let s = 0; s <= 32; s += 1) {
-    const y = minObbYAt(obbs, restWorld, source.sample((s / 32) * source.duration));
-    if (y < minY) minY = y;
-  }
-  return minY;
-};
-
-const sampleSkinFootMinY = (
-  footBounds: readonly SkinBonePoints[],
-  clip: BakedClip,
-  sample: NonNullable<MotionClipPoses['baked']>,
-): number => {
-  if (footBounds.length === 0) return Infinity;
-  let minY = Infinity;
-  for (let s = 0; s <= 32; s += 1) {
-    const y = minSkinY(footBounds, sample((s / 32) * clip.duration));
+    const y = sampleY((s / 32) * duration);
     if (y < minY) minY = y;
   }
   return minY;
@@ -124,17 +105,17 @@ const checkQuadFootGroundContact = (
 ): void => {
   let minFootY = Infinity;
   if (ctx.obbs && restWorld && poses.source) {
-    minFootY = sampleObbFootMinY(
-      ctx.obbs.filter((o) => o.parentId && feet.has(o.parentId)),
-      restWorld,
-      poses.source,
+    const footObbs = ctx.obbs.filter((o) => o.parentId && feet.has(o.parentId));
+    const source = poses.source;
+    minFootY = sampleMinAcrossSteps(source.duration, (t) =>
+      minObbYAt(footObbs, restWorld, source.sample(t)),
     );
   } else if (ctx.skinBounds && poses.baked) {
-    minFootY = sampleSkinFootMinY(
-      ctx.skinBounds.filter((b) => feet.has(b.boneId)),
-      clip,
-      poses.baked,
-    );
+    const footBounds = ctx.skinBounds.filter((b) => feet.has(b.boneId));
+    const baked = poses.baked;
+    if (footBounds.length > 0) {
+      minFootY = sampleMinAcrossSteps(clip.duration, (t) => minSkinY(footBounds, baked(t)));
+    }
   }
   if (Number.isFinite(minFootY) && (minFootY < MIN_QUAD_FOOT_Y_U || minFootY > MAX_QUAD_FOOT_Y_U)) {
     failures.push(
@@ -202,7 +183,8 @@ export const evaluateHardMotionGates = (
   samplers = prepareBakedChannels(ctx.clips.flatMap((clip) => clip.channels)),
 ): readonly string[] => {
   const failures: string[] = [];
-  const restWorld = ctx.model ? poseBonesAt(ctx.model.scene.nodes, new Map(), 0) : null;
+  const restWorld =
+    ctx.restWorld ?? (ctx.model ? poseBonesAt(ctx.model.scene.nodes, new Map(), 0) : null);
   const bindings = gaitBindings(ctx);
   for (const clip of ctx.clips) {
     const poses = prepareClipPoses(clip, ctx, samplers);

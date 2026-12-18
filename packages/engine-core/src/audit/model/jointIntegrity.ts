@@ -284,6 +284,7 @@ const findUngroundedPawIssue = (
 export const evaluateJointIntegrityGate = (
   model: CompiledModel | undefined,
   scene: AuditSceneGeometry,
+  restWorld?: ReadonlyMap<string, PosedTransform>,
 ): AuditGateResult => {
   if (!model || model.profile !== 'creature' || scene.boneCount < 6) {
     return skipJointGate('Articulated joint integrity check applies to multi-segment creatures.');
@@ -308,7 +309,7 @@ export const evaluateJointIntegrityGate = (
     limbIds,
     torsoIds,
     solidsByBone,
-    restWorld: poseBonesAt(model.scene.nodes, new Map(), 0),
+    restWorld: restWorld ?? poseBonesAt(model.scene.nodes, new Map(), 0),
   };
   const issues = collectClipIssues(clips, ctx);
   const pawIssue = findUngroundedPawIssue(bones, solidsByBone);

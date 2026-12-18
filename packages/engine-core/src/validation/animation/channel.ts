@@ -1,6 +1,11 @@
 import { isFiniteNumber } from '../shared/value';
-import type { ClipValidationContext } from './context';
-import { validateAnimationVector, validateKeyframeEasing } from './value';
+import {
+  validateAnimationVector,
+  validateKeyedEntries,
+  validateKeyframeEasing,
+  validateOrderedKeys,
+  type ClipValidationContext,
+} from './value';
 
 const INTERPOLATIONS = new Set<string>(['linear', 'step', 'catmullrom']);
 const PROPERTIES = new Set<string>(['position', 'rotation', 'scale']);
@@ -53,16 +58,17 @@ const validateKeyframeValues = (
 ): void => {
   const { clip, add } = context;
   validateAnimationVector(keyframe.value, `${keyPath}.value`, clip.id, add);
-  if (keyframe.quaternion !== undefined) {
-    if (keyframe.quaternion.length !== 4 || !keyframe.quaternion.every(isFiniteNumber)) {
-      add({
-        code: 'animation.invalid_value',
-        severity: 'error',
-        message: 'Animation keyframe quaternion must contain 4 finite numbers.',
-        path: `${keyPath}.quaternion`,
-        clipIds: [clip.id],
-      });
-    }
+  if (
+    keyframe.quaternion !== undefined &&
+    (keyframe.quaternion.length !== 4 || !keyframe.quaternion.every(isFiniteNumber))
+  ) {
+    add({
+      code: 'animation.invalid_value',
+      severity: 'error',
+      message: 'Animation keyframe quaternion must contain 4 finite numbers.',
+      path: `${keyPath}.quaternion`,
+      clipIds: [clip.id],
+    });
   }
   if (keyframe.preValue) {
     validateAnimationVector(keyframe.preValue, `${keyPath}.preValue`, clip.id, add);
@@ -84,85 +90,22 @@ const validateKeyframeValues = (
   }
 };
 
-const validateKeyframeTime = (
-  keyframe: Keyframe,
-  keyPath: string,
-  previousTime: number,
-  context: ClipValidationContext,
-): void => {
-  const { clip, add } = context;
-  if (
-    !isFiniteNumber(keyframe.timeSeconds) ||
-    keyframe.timeSeconds < 0 ||
-    keyframe.timeSeconds > clip.durationSeconds
-  ) {
-    add({
-      code: 'animation.key_out_of_range',
-      severity: 'error',
-      message: 'Animation key time must be within the clip duration.',
-      path: `${keyPath}.timeSeconds`,
-      clipIds: [clip.id],
-    });
-  }
-  if (keyframe.timeSeconds <= previousTime) {
-    add({
-      code: 'animation.key_order',
-      severity: 'error',
-      message: 'Animation keys must be strictly ordered by time.',
-      path: `${keyPath}.timeSeconds`,
-      clipIds: [clip.id],
-    });
-  }
-};
-
-const validateKeyframe = (
-  keyframe: Keyframe,
-  keyPath: string,
-  previousTime: number,
-  context: ClipValidationContext,
-): void => {
-  context.registerId(keyframe.id, keyPath);
-  validateKeyframeValues(keyframe, keyPath, context);
-  validateKeyframeTime(keyframe, keyPath, previousTime, context);
-};
-
-const validateChannelKeys = (
-  channel: ClipValidationContext['clip']['channels'][string],
-  path: string,
-  context: ClipValidationContext,
-): void => {
-  const { clip, add } = context;
-  if (channel.keys.length === 0) {
-    add({
-      code: 'animation.invalid_timing',
-      severity: 'error',
-      message: 'Animation transform channels require at least one keyframe.',
-      path: `${path}.keys`,
-      clipIds: [clip.id],
-    });
-  }
-  let previousTime = -Infinity;
-  for (const [keyIndex, keyframe] of channel.keys.entries()) {
-    validateKeyframe(keyframe, `${path}.keys[${keyIndex}]`, previousTime, context);
-    previousTime = keyframe.timeSeconds;
-  }
-};
-
 export const validateTransformChannels = (context: ClipValidationContext): void => {
-  const { clip, path, add, registerId } = context;
-  for (const [channelKey, channel] of Object.entries(clip.channels)) {
-    const channelPath = `${path}.channels.${channelKey}`;
-    registerId(channel.id, channelPath);
-    if (channelKey !== channel.id) {
-      add({
-        code: 'identity.key_mismatch',
-        severity: 'error',
-        message: `Animation channel key "${channelKey}" does not match ID "${channel.id}".`,
-        path: channelPath,
-        clipIds: [clip.id],
-      });
-    }
-    validateChannelTarget(channel, channelPath, context);
-    validateChannelKeys(channel, channelPath, context);
-  }
+  validateKeyedEntries(
+    context.clip.channels,
+    'channels',
+    'Animation channel',
+    context,
+    (channel, channelPath) => {
+      validateChannelTarget(channel, channelPath, context);
+      validateOrderedKeys(
+        channel.keys,
+        channelPath,
+        'Animation transform channels require at least one keyframe.',
+        'Animation',
+        context,
+        (keyframe, keyPath) => validateKeyframeValues(keyframe, keyPath, context),
+      );
+    },
+  );
 };

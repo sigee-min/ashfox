@@ -1,26 +1,20 @@
 import { compareText, round2 } from '@ashfox/internal-contracts';
+import { rotateVec3ByQuat } from '../../animation/quat';
 import { worldPointOf } from '../../animation/worldPose';
 import { add3 } from '../../math/vec3';
 import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
 import type { AssetAuthoringTelemetry } from '../../model/telemetry';
 import { pointInsideObb } from './anatomy';
-import { boneIsOrDescendsFrom, closestPointOnObb, pointDistanceToObb } from './exprAudit';
+import { boneIsOrDescendsFrom, boneOwnedByAny, closestPointOnObb, nearestObb } from './exprAudit';
 import type { AuditGateId, AuditGateResult, AuditSuggestedFix } from '../contract';
-import type { AuditSceneGeometry } from './geometry';
-import type { AuditObb } from './geometry';
+import type { AuditObb, AuditSceneGeometry } from './geometry';
 import {
-  buildChannelLookup,
-  collectClipSampleTimes,
-  inverseObbOriginDelta,
+  findFirstPoseClearanceViolation,
   inversePoseDelta,
   poseBonesAt,
-  prepareBonePoseSampler,
-  rotateVec,
-  transformObb,
   type PosedTransform,
 } from './poseObb';
-import { obbPenetrationDepth } from './shearedBox';
 
 interface SeatTarget {
   readonly label: string;
@@ -115,7 +109,7 @@ const checkSeatClearance = (
   const seatWorld = worldPointOf(pose, seat.localOffset);
   for (const dy of SEAT_PROBE_HEIGHTS) {
     const localUp: Vec3 = [seat.upAxis[0] * dy, seat.upAxis[1] * dy, seat.upAxis[2] * dy];
-    const probe = add3(seatWorld, rotateVec(pose.quat, localUp));
+    const probe = add3(seatWorld, rotateVec3ByQuat(localUp, pose.quat));
     const blocker = opaqueSolids.find((s) => pointInsideObb(probe[0], probe[1], probe[2], s));
     if (blocker) {
       const delta = inversePoseDelta(obbExitDelta(probe, blocker), pose);
@@ -164,7 +158,7 @@ const evaluateSeatCavityGate = (
   }
   const occupantRoots = collectSeatOccupantRoots(rawTelemetry);
   const opaqueSolids = scene.obbs.filter(
-    (o) => !o.isPlane && o.opaque && !isOwnedByAny(o.parentId, occupantRoots, scene.boneParents),
+    (o) => !o.isPlane && o.opaque && !boneOwnedByAny(o.parentId, occupantRoots, scene.boneParents),
   );
   const issues = seats
     .map((seat) => checkSeatClearance(seat, opaqueSolids, restWorld))
@@ -188,52 +182,6 @@ const collectDoorBoneIds = (rawTelemetry?: AssetAuthoringTelemetry): readonly st
     .map((b) => b.boneId)
     .sort(compareText);
 
-const isOwnedByAny = (
-  parentId: string | null,
-  roots: ReadonlySet<string>,
-  boneParents: ReadonlyMap<string, string | null> | undefined,
-): boolean => {
-  for (const id of roots) {
-    if (boneIsOrDescendsFrom(parentId, id, boneParents)) return true;
-  }
-  return false;
-};
-
-const obbExtentAlong = (obb: AuditObb, ax: Vec3): number =>
-  obb.half[0] * Math.abs(obb.ax[0] * ax[0] + obb.ax[1] * ax[1] + obb.ax[2] * ax[2]) +
-  obb.half[1] * Math.abs(obb.ay[0] * ax[0] + obb.ay[1] * ax[1] + obb.ay[2] * ax[2]) +
-  obb.half[2] * Math.abs(obb.az[0] * ax[0] + obb.az[1] * ax[1] + obb.az[2] * ax[2]);
-
-const doorClipDelta = (
-  door: AuditObb,
-  cab: AuditObb,
-  depth: number,
-): readonly [number, number, number] => {
-  const dx = door.center[0] - cab.center[0];
-  const dy = door.center[1] - cab.center[1];
-  const dz = door.center[2] - cab.center[2];
-  const candidates: readonly Vec3[] = [door.ax, door.ay, door.az, cab.ax, cab.ay, cab.az];
-  let bestAxis: Vec3 = [1, 0, 0];
-  let bestOverlap = Infinity;
-  for (const ax of candidates) {
-    const overlap =
-      obbExtentAlong(door, ax) +
-      obbExtentAlong(cab, ax) -
-      Math.abs(dx * ax[0] + dy * ax[1] + dz * ax[2]);
-    if (overlap > 0 && overlap < bestOverlap) {
-      bestOverlap = overlap;
-      bestAxis = ax;
-    }
-  }
-  const sign = dx * bestAxis[0] + dy * bestAxis[1] + dz * bestAxis[2] >= 0 ? 1 : -1;
-  const step = Number.isFinite(bestOverlap) ? bestOverlap : depth;
-  return [
-    round2(bestAxis[0] * sign * step),
-    round2(bestAxis[1] * sign * step),
-    round2(bestAxis[2] * sign * step),
-  ];
-};
-
 const checkDoorHingeTouch = (
   doorId: string,
   solids: readonly AuditObb[],
@@ -252,15 +200,7 @@ const checkDoorHingeTouch = (
     };
   }
   const hinge = restWorld.get(doorId)?.pos ?? [0, 0, 0];
-  let closest = owned[0]!;
-  let minDist = pointDistanceToObb(hinge, closest);
-  for (let i = 1; i < owned.length; i += 1) {
-    const d = pointDistanceToObb(hinge, owned[i]!);
-    if (d < minDist) {
-      minDist = d;
-      closest = owned[i]!;
-    }
-  }
+  const { obb: closest, dist: minDist } = nearestObb(hinge, owned)!;
   if (minDist > MAX_DOOR_HINGE_DIST) {
     const near = closestPointOnObb(hinge, closest);
     const delta = inversePoseDelta(
@@ -276,66 +216,6 @@ const checkDoorHingeTouch = (
         hint: `Shift "${doorId}" parent_origin by (${delta[0]}u, ${delta[1]}u, ${delta[2]}u) to sit flush on "${closest.nodeId}".`,
       },
     };
-  }
-  return null;
-};
-
-const checkDoorPoseClearance = (
-  label: string,
-  doorObbs: readonly AuditObb[],
-  cabObbs: readonly AuditObb[],
-  restWorld: ReadonlyMap<string, PosedTransform>,
-  posedWorld: ReadonlyMap<string, PosedTransform>,
-): CabinIssue | null => {
-  const posedCab = cabObbs.map((c) => transformObb(c, restWorld, posedWorld));
-  for (const d of doorObbs) {
-    const pd = transformObb(d, restWorld, posedWorld);
-    for (const c of posedCab) {
-      const depth = obbPenetrationDepth(pd, c);
-      if (depth > MAX_DOOR_CLIP_DEPTH) {
-        const worldDelta = doorClipDelta(pd, c, depth);
-        const delta = inverseObbOriginDelta(
-          worldDelta,
-          d,
-          d.parentId ? posedWorld.get(d.parentId) : undefined,
-        );
-        return {
-          message: `${pd.nodeId} clips ${c.nodeId} by ${depth.toFixed(2)}u at ${label} (max ${MAX_DOOR_CLIP_DEPTH.toFixed(2)}u).`,
-          suggestedFix: {
-            target: pd.nodeId,
-            field: 'at',
-            delta,
-            hint: `Shift "${pd.nodeId}" or hinge by (${delta[0]}u, ${delta[1]}u, ${delta[2]}u) to clear "${c.nodeId}" at ${label}.`,
-          },
-        };
-      }
-    }
-  }
-  return null;
-};
-
-const checkDoorClearanceAcrossClips = (
-  model: CompiledModel,
-  doorSolids: readonly AuditObb[],
-  cabSolids: readonly AuditObb[],
-  restWorld: ReadonlyMap<string, PosedTransform>,
-): CabinIssue | null => {
-  if (doorSolids.length === 0 || cabSolids.length === 0) return null;
-  const restHit = checkDoorPoseClearance('rest', doorSolids, cabSolids, restWorld, restWorld);
-  if (restHit) return restHit;
-  for (const clip of Object.values(model.animations)) {
-    const samplePose = prepareBonePoseSampler(model.scene.nodes, buildChannelLookup(clip));
-    for (const t of collectClipSampleTimes(clip)) {
-      const posed = samplePose(t);
-      const hit = checkDoorPoseClearance(
-        `${clip.name}@${t.toFixed(2)}s`,
-        doorSolids,
-        cabSolids,
-        restWorld,
-        posed,
-      );
-      if (hit) return hit;
-    }
   }
   return null;
 };
@@ -357,12 +237,29 @@ const evaluateDoorHingeGate = (
   const issues = doorIds
     .map((id) => checkDoorHingeTouch(id, solids, scene.boneParents, restWorld))
     .filter((issue): issue is CabinIssue => issue !== null);
-  const doorSolids = solids.filter((s) => isOwnedByAny(s.parentId, doorSet, scene.boneParents));
+  const doorSolids = solids.filter((s) => boneOwnedByAny(s.parentId, doorSet, scene.boneParents));
   const cabSolids = solids.filter(
-    (s) => s.opaque && !isOwnedByAny(s.parentId, doorSet, scene.boneParents),
+    (s) => s.opaque && !boneOwnedByAny(s.parentId, doorSet, scene.boneParents),
   );
-  const clipIssue = checkDoorClearanceAcrossClips(model, doorSolids, cabSolids, restWorld);
-  if (clipIssue) issues.push(clipIssue);
+  const hit = findFirstPoseClearanceViolation(
+    model,
+    doorSolids,
+    cabSolids,
+    restWorld,
+    MAX_DOOR_CLIP_DEPTH,
+    MAX_DOOR_CLIP_DEPTH,
+  );
+  if (hit) {
+    issues.push({
+      message: `${hit.moving.nodeId} clips ${hit.obstacle.nodeId} by ${hit.depth.toFixed(2)}u at ${hit.label} (max ${MAX_DOOR_CLIP_DEPTH.toFixed(2)}u).`,
+      suggestedFix: {
+        target: hit.moving.nodeId,
+        field: 'at',
+        delta: hit.delta,
+        hint: `Shift "${hit.moving.nodeId}" or hinge by (${hit.delta[0]}u, ${hit.delta[1]}u, ${hit.delta[2]}u) to clear "${hit.obstacle.nodeId}" at ${hit.label}.`,
+      },
+    });
+  }
   const passed = issues.length === 0;
   return {
     id: 'door_hinge_flush',
@@ -381,10 +278,8 @@ export const evaluateVehicleCabinGates = (
   model: CompiledModel,
   scene: AuditSceneGeometry,
   rawTelemetry?: AssetAuthoringTelemetry,
-): readonly [AuditGateResult, AuditGateResult] => {
-  const restWorld = poseBonesAt(model.scene.nodes, new Map(), 0);
-  return [
-    evaluateSeatCavityGate(scene, rawTelemetry, restWorld),
-    evaluateDoorHingeGate(model, scene, rawTelemetry, restWorld),
-  ];
-};
+  restWorld: ReadonlyMap<string, PosedTransform> = poseBonesAt(model.scene.nodes, new Map(), 0),
+): readonly [AuditGateResult, AuditGateResult] => [
+  evaluateSeatCavityGate(scene, rawTelemetry, restWorld),
+  evaluateDoorHingeGate(model, scene, rawTelemetry, restWorld),
+];
