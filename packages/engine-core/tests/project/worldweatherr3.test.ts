@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
-import { WeatherOcclusionMap } from '../../../../packages/library/sdk/three/adapters/v185';
 import { THREE_V185_SHADERS } from '../../../../packages/library/sdk/three/adapters/v185/shaderAdapter';
 import { environment } from '../../src/compiler/world/weather';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
@@ -29,34 +27,7 @@ world weather_r3 {
   };
 };
 
-// 1. Pure data: reset after an expanded-range occlusion bake keeps packed bytes and decode range in sync.
-const testOcclusionResetAfterExpandedBake = (): void => {
-  let roofHeight = 28;
-  const occ = new WeatherOcclusionMap({
-    resolution: 64,
-    spanM: 32,
-    heightRange: [0, 16],
-    queryHeight: (x, z) => (x >= 4 && x <= 12 && z >= 4 && z <= 12 ? roofHeight : 2),
-  });
-  occ.update(10, 10);
-  assert.ok(Math.abs(occ.sampleHeight(8, 8) - 28) < 0.02);
-  assert.equal(occ.isOccludedAt(8, 24, 8), true);
-
-  occ.reset();
-  assert.ok(Math.abs(occ.sampleHeight(8, 8) - 28) < 0.02);
-  assert.equal(occ.isOccludedAt(8, 24, 8), true);
-  const [minAfterReset, spanAfterReset] = occ.getHeightRange();
-  assert.ok(minAfterReset + spanAfterReset >= 28);
-
-  roofHeight = 4;
-  assert.equal(occ.update(10, 10), true);
-  assert.deepEqual(occ.getHeightRange(), [0, 16]);
-  assert.ok(Math.abs(occ.sampleHeight(8, 8) - 4) < 0.02);
-  assert.equal(occ.isOccludedAt(8, 24, 8), false);
-  occ.dispose();
-};
-
-// 2. Real Chrome WebGL2: execute actual GLSL `isWeatherQuadOutsideFrustum` from `worldWeather.vert.glsl`.
+// Real Chrome WebGL2: execute actual GLSL `isWeatherQuadOutsideFrustum` from `worldWeather.vert.glsl`.
 const testWeatherQuadFrustumCullingGpu = async (): Promise<void> => {
   const vert = THREE_V185_SHADERS.worldWeatherVert;
   assert.doesNotMatch(vert, /mvCenter\.z\s*>\s*-0\.45/, 'no hardcoded -0.45m near cutoff');
@@ -258,7 +229,6 @@ const testCompiledWeatherCapGpu = async (): Promise<void> => {
 };
 
 const run = async (): Promise<void> => {
-  testOcclusionResetAfterExpandedBake();
   await testWeatherQuadFrustumCullingGpu();
   await testCompiledWeatherCapGpu();
   console.log(

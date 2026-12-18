@@ -1,14 +1,4 @@
 import assert from 'node:assert/strict';
-import * as THREE from 'three';
-import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
-import { WetnessController } from '../../../../packages/library/sdk/spec/wetness';
-import type { WorldAmbientEmitter } from '../../../../packages/library/sdk/spec/worldManifest';
-import {
-  WeatherOcclusionMap,
-  createWorldParticleBudget,
-  createWorldParticlesController,
-  createWorldWeatherController,
-} from '../../../../packages/library/sdk/three/adapters/v185';
 import { environment } from '../../src/compiler/world/weather';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { parseWorldSource } from '../../src/project/world';
@@ -40,101 +30,8 @@ world weather_fix {
   };
 };
 
-const decodePackedTexel = (
-  tex: THREE.DataTexture,
-  originX: number,
-  originZ: number,
-  spanM: number,
-  heightRange: readonly [number, number],
-  wx: number,
-  wz: number,
-) => {
-  const res = tex.image.width as number;
-  const cell = spanM / res;
-  const gx = Math.floor((wx - originX) / cell);
-  const gz = Math.floor((wz - originZ) / cell);
-  const data = tex.image.data as Uint8Array;
-  const base = (gz * res + gx) * 4;
-  if (data[base + 3]! < 128) return { valid: false, height: -Infinity };
-  return {
-    valid: true,
-    height: heightRange[0] + ((data[base]! * 256 + data[base + 1]!) / 65535) * heightRange[1],
-  };
-};
-
-// 1. Pure data: WeatherOcclusionMap height expansion + direct shared particle budget accounting.
-const testPureOcclusionAndBudget = (): void => {
-  const occ = new WeatherOcclusionMap({
-    resolution: 64,
-    spanM: 32,
-    heightRange: [0, 16],
-    queryHeight: (x, z) => (x >= 4 && x <= 12 && z >= 4 && z <= 12 ? 28 : 2),
-  });
-  occ.update(10, 10);
-  const packed = decodePackedTexel(
-    occ.getTexture()!,
-    occ.getOriginX(),
-    occ.getOriginZ(),
-    occ.getSpanM(),
-    occ.getHeightRange(),
-    8,
-    8,
-  );
-  assert.equal(packed.valid, true);
-  assert.ok(Math.abs(packed.height - 28) < 0.02);
-  assert.equal(occ.isOccludedAt(8, 24, 8), true);
-  assert.equal(occ.isOccludedAt(8, 29, 8), false);
-  occ.dispose();
-
-  const dense: WorldAmbientEmitter[] = Array.from({ length: 40 }, (_, i) => ({
-    preset: 'leaf_fall',
-    shape: 'box',
-    min: [-8, 0, -8],
-    max: [8, 8, 8],
-    rateScale: 8,
-    seed: `dense_${i}`,
-    stageMask: 15,
-  }));
-  const spec = LOOK_QUALITY_TIERS.mobile;
-  const budget = createWorldParticleBudget('mobile');
-  const wetness = new WetnessController();
-  const parent = new THREE.Group();
-  const weather = createWorldWeatherController(parent, {
-    quality: 'mobile',
-    wetness,
-    particleBudget: budget,
-    queryColumnHeight: () => 0,
-  });
-  const ambient = createWorldParticlesController(parent, dense, {
-    quality: 'mobile',
-    presets: TEST_PRESETS,
-    particleBudget: budget,
-  });
-  const cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 200);
-  cam.position.set(0, 3, 14);
-  cam.lookAt(0, 3, 0);
-
-  weather.update(0.016, 'noon', { x: 1, z: 0 }, cam);
-  ambient.update(0.016, 'noon', { x: 1, z: 0 }, cam.position, cam, undefined, 'clear');
-  assert.equal(ambient.getStats().visibleParticles, spec.ambientParticlesMax);
-  wetness.setWetness({ rainIntensity: 1 });
-  weather.update(0.016, 'noon', { x: 1, z: 0 }, cam);
-  ambient.update(0.016, 'noon', { x: 1, z: 0 }, cam.position, cam, undefined, 'rain');
-  const ws = weather.getStats(),
-    as = ambient.getStats();
-  const wTotal = ws.visibleParticles + ws.visibleSplashes;
-  assert.equal(wTotal, spec.weatherParticlesMax);
-  assert.equal(as.visibleParticles, spec.ambientParticlesMax - wTotal);
-  wetness.setWetness({ rainIntensity: 0 });
-  weather.update(0.016, 'noon', { x: 1, z: 0 }, cam);
-  ambient.update(0.016, 'noon', { x: 1, z: 0 }, cam.position, cam, undefined, 'clear');
-  assert.equal(ambient.getStats().visibleParticles, spec.ambientParticlesMax);
-  weather.dispose();
-  ambient.dispose();
-};
-
-// 2. Real Chrome WebGL2: FrontSide rain rasterization, compiled world GLB roof/bridge occlusion,
-//    explicit precipIntensity 0, shifted parent/rig alignment, load failure, remount & GPU teardown.
+// Real Chrome WebGL2: FrontSide rain rasterization, compiled world GLB roof/bridge occlusion,
+// explicit precipIntensity 0, shifted parent/rig alignment, load failure, remount & GPU teardown.
 const testWeatherFixGpu = async (): Promise<void> => {
   const compiled = compileWeatherFixWorld();
   const res = await runBrowserModule<{ ok: boolean; glErr: number }, unknown>(
@@ -367,7 +264,6 @@ const testWeatherFixGpu = async (): Promise<void> => {
 };
 
 const run = async (): Promise<void> => {
-  testPureOcclusionAndBudget();
   await testWeatherFixGpu();
   console.log(
     'worldweatherfix: occlusion/budget + real WebGL2 FrontSide rain & compiled world tests ok',

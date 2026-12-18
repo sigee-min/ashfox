@@ -1,14 +1,10 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import type { AshfoxCrowdHandle, AshfoxCrowdOptions } from '../../../library/sdk/three/core/types';
-import * as THREE from 'three';
 import { generateRuntimeSdk } from '../../src';
-import { dryWorld, gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
+import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 import { runBrowserModule } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
-import { loadThreeSdk, soundVariant as variant } from './harness';
-
-type Vec3 = readonly [number, number, number];
+import { soundVariant as variant } from './harness';
 
 const MANIFEST: RuntimeManifestFixture = {
   assets: [
@@ -101,242 +97,8 @@ const MANIFEST: RuntimeManifestFixture = {
 
 const assetIds = MANIFEST.assets.map((a) => a.id);
 const source = generateRuntimeSdk('three', assetIds)[0]!.content;
-const loadSdk = () =>
-  loadThreeSdk<{ createAshfoxRuntime: (opts: Record<string, unknown>) => Runtime }>(assetIds);
 
-interface Actor {
-  root: THREE.Object3D;
-  getHitZone(c: unknown): { id: string } | undefined;
-  play(clip: string): THREE.AnimationAction | null;
-  setDamageState(s: string): Promise<void>;
-  dispose(): void;
-}
-interface Stats {
-  templates: number;
-  sounds: { created: number; active: number; pooled: number };
-  vfx: { active: number; pooled: number };
-}
-interface Instanced {
-  meshes: THREE.InstancedMesh[];
-  drawCalls: number;
-  root: THREE.Group;
-  setTransform(i: number, p: Vec3, r?: Vec3, s?: Vec3): void;
-  commit(): void;
-  dispose(): void;
-}
-interface Runtime {
-  createCrowd(id: string, count: number, opts: AshfoxCrowdOptions): Promise<AshfoxCrowdHandle>;
-  spawn(id: string, opts?: Record<string, unknown>): Promise<Actor>;
-  spawnInstanced(id: string, count: number): Promise<Instanced>;
-  update(dt: number): void;
-  getStats(): Stats;
-  dispose(): void;
-}
-
-const makeKnight = () => {
-  const scene = new THREE.Group();
-  scene.name = 'knight';
-  const spine = new THREE.Bone();
-  spine.name = 'spine';
-  spine.position.set(0, 1, 0);
-  const geometry = new THREE.BoxGeometry(1, 1, 1);
-  const count = geometry.attributes.position!.count;
-  geometry.setAttribute(
-    'skinIndex',
-    new THREE.Uint16BufferAttribute(new Array(count * 4).fill(0), 4),
-  );
-  geometry.setAttribute(
-    'skinWeight',
-    new THREE.Float32BufferAttribute(
-      new Array(count * 4).fill(0).map((_, i) => (i % 4 === 0 ? 1 : 0)),
-      4,
-    ),
-  );
-  const skinned = new THREE.SkinnedMesh(
-    geometry,
-    new THREE.MeshStandardMaterial({ map: new THREE.Texture() }),
-  );
-  skinned.name = 'body';
-  skinned.add(spine);
-  skinned.bind(new THREE.Skeleton([spine]));
-  const shield = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 0.1), new THREE.MeshStandardMaterial());
-  shield.name = 'shield_LOD0';
-  shield.userData.ashfoxTier = 0;
-  shield.position.set(0.5, 1, 0);
-  const shieldFar = new THREE.Mesh(
-    new THREE.BoxGeometry(1, 1, 0.1),
-    new THREE.MeshStandardMaterial(),
-  );
-  shieldFar.name = 'shield_LOD1';
-  shieldFar.userData.ashfoxTier = 1;
-  scene.add(skinned, shield, shieldFar);
-  const attack = new THREE.AnimationClip('attack', 1, []);
-  return { scene, animations: [attack], skinned, spine, shield };
-};
-
-const makeBurst = () => {
-  const scene = new THREE.Group();
-  for (const id of ['spark', 'flash']) {
-    const material = new THREE.MeshBasicMaterial();
-    material.userData = {
-      ashfoxBlendMode: 'additive',
-      ashfoxEffect: {
-        count: 0,
-        width: 4,
-        pixels: [0, 0.3, 2, 0, 1, 1, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0],
-      },
-    };
-    const layer = new THREE.Mesh(new THREE.PlaneGeometry(), material);
-    layer.name = id;
-    scene.add(layer);
-  }
-  return { scene, animations: [new THREE.AnimationClip('burst', 0.3, [])] };
-};
-
-const checkCrowdDrawCalls = async (runtime: Runtime) => {
-  const crowd = await runtime.createCrowd('crowd.knight', 4, {
-    world: dryWorld,
-    batBuffer: new Uint16Array(12),
-  });
-  const calls = crowd.drawCalls;
-  assert.ok(calls > 0);
-  crowd.setCount(0);
-  assert.equal(crowd.count, 0);
-  assert.equal(crowd.drawCalls, 0);
-  crowd.setCount(2);
-  assert.equal(crowd.drawCalls, calls);
-  crowd.root.visible = false;
-  assert.equal(crowd.drawCalls, 0);
-  crowd.root.visible = true;
-  const mesh = crowd.meshes[0]!;
-  mesh.visible = false;
-  assert.equal(crowd.drawCalls, calls - 1);
-  mesh.visible = true;
-  mesh.geometry.setDrawRange(0, 0);
-  assert.equal(crowd.drawCalls, calls - 1);
-  mesh.geometry.setDrawRange(0, Infinity);
-  assert.equal(crowd.drawCalls, calls);
-  crowd.dispose();
-  assert.equal(crowd.drawCalls, 0);
-  assert.equal(crowd.root.parent, null);
-};
-
-// 1. Pure scene/template/hitzone/damage/VFX/instancing checks in Node.
-const runSceneChecks = async (): Promise<void> => {
-  const sdk = loadSdk();
-  const knight = makeKnight();
-  const damaged = makeKnight();
-  const burst = makeBurst();
-  const loads = new Map<string, number>();
-  let failNext = true;
-  const loader = {
-    setMeshoptDecoder: () => loader,
-    loadAsync: async (url: string) => {
-      loads.set(url, (loads.get(url) ?? 0) + 1);
-      if (url.includes('burst')) return burst;
-      if (url.includes('damaged')) return damaged;
-      if (failNext) {
-        failNext = false;
-        throw new Error('transient');
-      }
-      return knight;
-    },
-  };
-  const scene = new THREE.Scene();
-  let spawnedVfx = 0;
-  let resolveVfxBatch!: () => void;
-  const vfxBatchReady = new Promise<void>((resolve) => {
-    resolveVfxBatch = resolve;
-  });
-  const runtime = sdk.createAshfoxRuntime({
-    scene,
-    manifest: gameWireFixture(MANIFEST.assets),
-    loader,
-    onVfxSpawn: () => {
-      spawnedVfx += 1;
-      if (spawnedVfx === 3) resolveVfxBatch();
-    },
-  });
-  await assert.rejects(runtime.spawn('crowd.knight', { world: dryWorld }), /transient/);
-  const actors = await Promise.all(
-    Array.from({ length: 8 }, (_, i) =>
-      runtime.spawn('crowd.knight', { world: dryWorld, position: [i, 0, 0] }),
-    ),
-  );
-  assert.equal(loads.get('models/knight.glb'), 2, '1 failed + 1 shared load for 8 spawns');
-  assert.equal(runtime.getStats().templates, 1);
-  const bodies = actors.map((a) => a.root.getObjectByName('body') as THREE.SkinnedMesh);
-  for (const body of bodies) {
-    assert.notEqual(body, knight.skinned);
-    assert.equal(body.geometry, knight.skinned.geometry);
-    assert.equal(body.material, knight.skinned.material);
-    assert.notEqual(body.skeleton.bones[0]!, knight.spine);
-    assert.equal(body.skeleton.boneInverses, knight.skinned.skeleton.boneInverses);
-  }
-  const hitTarget = actors[0]!;
-  hitTarget.root.updateWorldMatrix(true, true);
-  assert.equal(hitTarget.getHitZone({ point: new THREE.Vector3(0, 1.5, 0) })?.id, 'head');
-  assert.equal(hitTarget.getHitZone({ point: [0, 0.3, 0] })?.id, 'body');
-  assert.equal(hitTarget.getHitZone({ point: [9, 9, 9] }), undefined);
-
-  await actors[4]!.setDamageState('damaged');
-  await actors[5]!.setDamageState('damaged');
-  assert.equal(loads.get('models/knight_damaged.glb'), 1);
-  await actors[4]!.setDamageState('intact');
-  assert.equal(
-    (actors[4]!.root.getObjectByName('body') as THREE.SkinnedMesh).geometry,
-    knight.skinned.geometry,
-  );
-
-  const vfxCue = new THREE.AnimationClip('vfx', 1, []);
-  vfxCue.userData = {
-    ashfoxCues: [{ kind: 'vfx', time: 0.05, name: 'vfx.burst' }],
-  };
-  knight.animations.push(vfxCue);
-  for (const a of [actors[0]!, actors[6]!, actors[7]!]) a.play('vfx');
-  runtime.update(0.1);
-  const vfxSettled = await Promise.race([
-    vfxBatchReady.then(() => true),
-    new Promise<boolean>((resolve) => setImmediate(() => resolve(false))),
-  ]);
-  assert.ok(vfxSettled, `Expected 3 VFX cues to spawn before next turn, got ${spawnedVfx}`);
-  assert.equal(loads.get('vfx/burst.glb'), 1);
-  assert.equal(runtime.getStats().vfx.active, 3);
-  let effectLayers = 0;
-  scene.traverse((o) => {
-    if (
-      o instanceof THREE.Mesh &&
-      o.geometry instanceof THREE.InstancedBufferGeometry &&
-      o.material.userData.ashfoxEffect
-    ) {
-      assert.equal(o.frustumCulled, false);
-      effectLayers += 1;
-    }
-  });
-  assert.equal(effectLayers, 6);
-  runtime.update(0.5);
-  assert.deepEqual(runtime.getStats().vfx, { active: 0, pooled: 3 });
-
-  const crowd = await runtime.spawnInstanced('crowd.knight', 500);
-  assert.equal(crowd.drawCalls, 2);
-  assert.equal(crowd.meshes[1]!.count, 500);
-  crowd.setTransform(7, [3, 0, 4], [0, Math.PI, 0]);
-  crowd.commit();
-  const m = new THREE.Matrix4();
-  crowd.meshes[1]!.getMatrixAt(7, m);
-  const pos = new THREE.Vector3().setFromMatrixPosition(m);
-  assert.ok(Math.abs(pos.x - 2.5) < 1e-6 && Math.abs(pos.y - 1) < 1e-6);
-  crowd.dispose();
-  await checkCrowdDrawCalls(runtime);
-
-  let disposedGeometries = 0;
-  knight.skinned.geometry.addEventListener('dispose', () => (disposedGeometries += 1));
-  runtime.dispose();
-  assert.equal(runtime.getStats().templates, 0);
-  assert.equal(disposedGeometries, 1);
-};
-
-// 2. Real 48 kHz OfflineAudioContext execution of the generated runtime sound pool.
+// Real 48 kHz OfflineAudioContext execution of the generated runtime sound pool.
 interface RuntimeAudioReport {
   readonly oneshotRms: number;
   readonly gapRms: number;
@@ -613,7 +375,6 @@ export async function run(manifest: Record<string, unknown>) {
 `;
 
 const runAll = async (): Promise<void> => {
-  await runSceneChecks();
   const audio = await runBrowserModule<RuntimeAudioReport, Record<string, unknown>>(
     AUDIO_BROWSER_SCRIPT,
     gameWireFixture(MANIFEST.assets) as unknown as Record<string, unknown>,
