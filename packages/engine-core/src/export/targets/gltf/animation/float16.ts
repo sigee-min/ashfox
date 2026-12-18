@@ -43,24 +43,3 @@ export const float32ToFloat16 = (value: number): number => {
   if (hExp <= 0) return encodeSubnormalFloat16(sign, mant, hExp);
   return roundNormalFloat16(sign, hExp, mant);
 };
-
-/** Decodes an IEEE 754 binary16 unsigned 16-bit integer to a JavaScript number. */
-export const float16ToFloat32 = (half: number): number => {
-  const sign = (half & 0x8000) << 16;
-  const exp = (half >>> 10) & 0x1f;
-  const mant = half & 0x03ff;
-  if (exp === 0) {
-    if (mant === 0) {
-      u32View[0] = sign;
-      return f32View[0]!;
-    }
-    const val = (mant / 1024) * 2 ** -14;
-    return sign !== 0 ? -val : val;
-  }
-  if (exp === 31) {
-    u32View[0] = sign | 0x7f800000 | (mant << 13);
-    return f32View[0]!;
-  }
-  u32View[0] = sign | ((exp - 15 + 127) << 23) | (mant << 13);
-  return f32View[0]!;
-};

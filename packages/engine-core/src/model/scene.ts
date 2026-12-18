@@ -371,10 +371,3 @@ export interface SceneGraph {
 
 export const nodeOrigin = (node: SceneNode): Vec3 =>
   add3(node.transform.pivot, node.transform.position);
-
-export const IDENTITY_TRANSFORM: Transform = {
-  position: [0, 0, 0],
-  rotation: [0, 0, 0],
-  scale: [1, 1, 1],
-  pivot: [0, 0, 0],
-};

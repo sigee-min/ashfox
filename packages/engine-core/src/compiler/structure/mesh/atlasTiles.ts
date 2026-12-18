@@ -146,7 +146,7 @@ interface StructureProceduralSurface {
   readonly alphaMask: Uint8Array;
 }
 
-export const bakeStructureTile = (
+const bakeStructureTile = (
   catalog: SurfaceCatalog,
   tileId: string,
   size: BlockTilePx,

@@ -61,7 +61,7 @@ export const workspaceEntryDeclarations = (
   config: DirectoryWorkspace,
 ): readonly EntryDeclaration[] => declarations(config.packages).entries;
 
-export const resolvePackageImport = (packages: Packages, specifier: string): string | null =>
+const resolvePackageImport = (packages: Packages, specifier: string): string | null =>
   declarations(packages).modules.get(specifier) ?? null;
 
 /**

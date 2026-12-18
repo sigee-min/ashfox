@@ -990,7 +990,7 @@ const PATTERN_MAT_KEYS = [
   'crack_material',
 ] as const;
 
-export type SpriteLookupCache = Pick<DirectoryWorkspaceCache, 'spriteLookups' | 'spriteSymbols'>;
+type SpriteLookupCache = Pick<DirectoryWorkspaceCache, 'spriteLookups' | 'spriteSymbols'>;
 
 type SpriteDeclKind = 'masks' | 'materials';
 type SpriteDesignLookup = ReadonlyMap<

@@ -160,7 +160,7 @@ export const findVfxEmitterTimingIssue = (
 };
 
 /** Closed reader/validator for an `ashfox 1` VFX recipe; rejects unknown keys. */
-export const readVfxRecipe = (input: unknown): VfxRecipe => {
+const readVfxRecipe = (input: unknown): VfxRecipe => {
   if (!isRecord(input)) throw new TypeError('VFX recipe must be an object.');
   assertClosedVfxKeys(input, RECIPE_KEYS, 'recipe');
   if (input.schema !== VFX_SCHEMA_VERSION) {

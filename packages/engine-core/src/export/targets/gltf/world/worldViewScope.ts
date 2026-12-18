@@ -1,11 +1,4 @@
 import type { WorldHeightfield, WorldProduct } from '../../../../compiler/world/contract';
-import type { AshfoxSettingsOverride } from '../../../../settings';
-import {
-  assembleWorldGltfBundle,
-  prepareWorldChunk,
-  type WorldChunkDraft,
-  type WorldGltfBundle,
-} from './worldGltf';
 
 /** Matches `INTERIOR_PROP_CULL_M` (64m) plus building half-extent margin (24m). */
 const WORLD_INTERIOR_VIEW_RADIUS_M = 88;
@@ -226,21 +219,4 @@ export const selectVisibleSettlementStructures = (
     }
   }
   return visible;
-};
-
-/** Builds a view-scoped world GLB bundle containing only the chunks visible from `view`. */
-export const buildWorldViewGltfBundle = (
-  product: WorldProduct,
-  view: WorldViewFrustum,
-  settings?: AshfoxSettingsOverride,
-): WorldGltfBundle => {
-  const hf = product.heightfield;
-  const coords = selectVisibleWorldChunks(hf, view);
-  const chunks: WorldChunkDraft[] = [];
-  for (const [cx, cz] of coords) {
-    chunks.push(prepareWorldChunk(product, cx, cz, settings));
-  }
-  return assembleWorldGltfBundle(product, chunks, undefined, undefined, settings, {
-    partial: true,
-  });
 };

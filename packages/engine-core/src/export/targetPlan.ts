@@ -191,19 +191,6 @@ const bundlePreset = (
     : { preset: null, path: `exportBundle.files[${index}]` };
 };
 
-export function exportPresetForBundle(bundle: ExportBundle): ExportPreset | null {
-  if (arguments.length !== 1) {
-    throw new TypeError('exportPresetForBundle expects exactly one bundle.');
-  }
-  const result = bundlePreset(bundle);
-  if (result.preset === null) return null;
-  const descriptor = exportTargetDescriptorForPreset(result.preset);
-  return bundle.target.id === descriptor.target.id &&
-    bundle.target.version === descriptor.target.version
-    ? result.preset
-    : null;
-}
-
 export function assertExportBundleMatchesPreset(
   requested: ExportPreset,
   bundle: ExportBundle,

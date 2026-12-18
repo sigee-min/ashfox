@@ -7,7 +7,7 @@ export interface AssetCandidate {
   readonly profile: AssetProfile;
   readonly weight: number;
 }
-export type AssetPick =
+type AssetPick =
   | { readonly ok: true; readonly asset: AssetProfile }
   | {
       readonly ok: false;

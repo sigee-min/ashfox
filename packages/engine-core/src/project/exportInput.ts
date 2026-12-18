@@ -46,7 +46,7 @@ export type ExportAdapterInput =
       modelPath: string;
     }>;
 
-export class ExportAdapterInputError extends TypeError {
+class ExportAdapterInputError extends TypeError {
   readonly code = 'export.adapter_input_invalid' as const;
 
   constructor(

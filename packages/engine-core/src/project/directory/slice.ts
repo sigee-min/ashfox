@@ -12,14 +12,14 @@ import type { AssetEntry, ModuleDeclaration } from '../workspace/contract';
 import { joinPackagePath } from './closure';
 import type { DirectoryExport, DirectoryWorkspace } from './contract';
 
-export interface WorkspaceSliceResult {
+interface WorkspaceSliceResult {
   readonly packages: readonly WorkspacePackage[];
   readonly manifest: WorkspaceManifest;
   readonly directoryWorkspace: DirectoryWorkspace;
   readonly configJson: string;
 }
 
-export interface StandaloneWorkspaceOptions {
+interface StandaloneWorkspaceOptions {
   readonly workspaceName?: string;
   readonly packageName?: string;
   readonly entries: readonly AssetEntry[];
@@ -31,7 +31,7 @@ export interface StandaloneWorkspaceOptions {
   readonly exports?: readonly DirectoryExport[];
 }
 
-export interface SliceWorkspaceOptions {
+interface SliceWorkspaceOptions {
   readonly config: DirectoryWorkspace;
   readonly keepEntryPaths: ReadonlySet<string>;
   readonly keepModulePaths: ReadonlySet<string>;
