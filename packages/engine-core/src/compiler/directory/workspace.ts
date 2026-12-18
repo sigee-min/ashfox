@@ -158,7 +158,7 @@ export const readUnit = <T extends object>(
   path: string,
 ): T => {
   const cached = units?.get(path);
-  if (cached && unitSources.get(cached) === source) return cached;
+  if (cached && (!unitSources.has(cached) || unitSources.get(cached) === source)) return cached;
   const unit = parse(source, path);
   if (units) {
     units.set(path, unit);
@@ -378,7 +378,7 @@ const validateCanonicalLayout = (
   if (violation) throw new Error(`${violation.path}: ${violation.code}: ${violation.message}`);
 };
 
-export const walkFileClosure = (
+const walkFileClosure = (
   filesByPath: FilesByPath,
   roots: readonly string[],
   edgesOf: (path: string, file: DirectoryFile) => Iterable<string | null | undefined>,

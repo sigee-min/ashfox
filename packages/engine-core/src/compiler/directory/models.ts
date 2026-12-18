@@ -667,7 +667,7 @@ const collectAssetFiles = (
   return closure;
 };
 
-export const compileImportedModel = (
+const compileImportedModel = (
   modelPath: string,
   packages: DirectoryWorkspace['packages'],
   readSource: (path: string) => string | undefined,
