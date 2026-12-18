@@ -275,7 +275,7 @@ export class WetnessController {
 
   setWetness(partial: Partial<AshfoxWetnessState>): AshfoxWetnessState {
     this.state = normalizeWetnessState(partial, this.state);
-    if (partial.rainIntensity !== undefined) {
+    if (typeof partial.rainIntensity === 'number' && Number.isFinite(partial.rainIntensity)) {
       this.drops = this.targetDrops = this.targetRain = this.state.rainIntensity;
     }
     return this.state;
