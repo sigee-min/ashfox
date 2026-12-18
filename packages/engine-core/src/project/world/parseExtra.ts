@@ -1,58 +1,47 @@
-import { worldFields } from '../../../../library/sdk/language/world';
+import { WORLD_CAVE_LIGHTINGS, worldFields } from '../../../../library/sdk/language/world';
 import type { DeclSchema } from '@ashfox/internal-contracts';
 import { WORLD_BRIDGE_MAX_DIMENSION } from './limits';
 import type { AshfoxBlock, AshfoxExpr, AshfoxNamedBlock } from '../program/syntax/blockAst';
-
-import type {
-  WorldBridgeSpec,
-  WorldCaveBranchSpec,
-  WorldCaveChamberSpec,
-  WorldCaveSpec,
-  WorldPoiSpec,
-  WorldScatterClusterSpec,
+import type { SourceSpan } from '../source/contract';
+import {
+  WORLD_CHAMBER_PILLARS,
+  type WorldBridgeSpec,
+  type WorldCaveBranchSpec,
+  type WorldCaveChamberSpec,
+  type WorldCaveSpec,
+  type WorldPoiSpec,
+  type WorldScatterClusterSpec,
 } from './contract';
 import {
   readWorldBlock,
   failWorld,
   readBool,
-  readCaveLighting,
-  readChamberPillars,
   readCoord2Or3,
+  readEnum,
   readFacingDeg,
   readIdent,
+  readList,
+  readNonNeg,
   readNum,
+  readPositiveInt,
   readPositiveNum,
-  readPositiveVec3,
   readVec2,
   readWorldHeight,
 } from './parseSpec';
-
-const readBridgeDimension = (expr: AshfoxExpr, file: string, label: string): number => {
-  const value = readPositiveNum(expr, file, label);
-  if (value > WORLD_BRIDGE_MAX_DIMENSION)
-    failWorld(file, expr.span, `${label} <= ${WORLD_BRIDGE_MAX_DIMENSION}`, String(value));
-  return value;
-};
 
 export const parseClusterBlock = (
   block: AshfoxBlock | null,
   file: string,
 ): WorldScatterClusterSpec | undefined => {
   if (!block) return undefined;
-  const { exprs, spans } = readWorldBlock(block, file, worldFields.cluster);
-  const radius = exprs.has('radius')
-    ? readPositiveNum(exprs.get('radius')!, file, 'cluster.radius')
-    : 16;
-  const count = exprs.has('count')
-    ? Math.max(1, Math.round(readPositiveNum(exprs.get('count')!, file, 'cluster.count')))
-    : 5;
-  const spacing = exprs.has('spacing')
-    ? readPositiveNum(exprs.get('spacing')!, file, 'cluster.spacing')
-    : 5;
+  const f = readWorldBlock(block, file, worldFields.cluster);
+  const radius = f.get('radius', 16, (e) => readPositiveNum(e, file, 'cluster.radius'));
+  const count = f.get('count', 5, (e) => readPositiveInt(e, file, 'cluster.count'));
+  const spacing = f.get('spacing', 5, (e) => readPositiveNum(e, file, 'cluster.spacing'));
   if (spacing > radius) {
     return failWorld(
       file,
-      spans.get('spacing') ?? spans.get('radius') ?? block.span,
+      f.spans.get('spacing') ?? f.spans.get('radius') ?? block.span,
       `cluster.spacing <= cluster.radius (${radius})`,
       String(spacing),
     );
@@ -64,68 +53,72 @@ export const splitBlockSubBlocks = (
   block: AshfoxBlock,
   { schema, children: allowedSubKinds }: { schema: DeclSchema; children: readonly string[] },
   file: string,
+  ownerSpan: SourceSpan = block.span,
 ) => {
   const subs = new Map<string, AshfoxBlock>();
-  const { exprs } = readWorldBlock(block, file, schema, (child) => {
-    if (child.kind === 'named-block' && allowedSubKinds.includes(child.blockKind)) {
-      if (subs.has(child.blockKind)) {
-        failWorld(file, child.span, `single ${child.blockKind} block`, 'duplicate');
+  const fields = readWorldBlock(
+    block,
+    file,
+    schema,
+    (child) => {
+      if (child.kind === 'named-block' && allowedSubKinds.includes(child.blockKind)) {
+        if (subs.has(child.blockKind)) {
+          failWorld(file, child.span, `single ${child.blockKind} block`, 'duplicate');
+        }
+        subs.set(child.blockKind, child.block);
+      } else {
+        failWorld(file, child.span, `property or ${allowedSubKinds.join('/')}`, child.kind);
       }
-      subs.set(child.blockKind, child.block);
-    } else {
-      failWorld(file, child.span, `property or ${allowedSubKinds.join('/')}`, child.kind);
-    }
-  });
-  return { exprs, subs };
+    },
+    ownerSpan,
+  );
+  return { ...fields, subs };
 };
 
-const readCaveY = (expr: AshfoxExpr, file: string): number =>
-  readWorldHeight(expr, file, 'cave coordinate height');
+const readCaveCoord = (expr: AshfoxExpr, file: string) =>
+  readCoord2Or3(expr, file, (y, f) => readWorldHeight(y, f, 'cave coordinate height'));
 
-const readCaveCoord = (expr: AshfoxExpr, file: string) => readCoord2Or3(expr, file, readCaveY);
-
-const readOptCaveCoord = (expr: AshfoxExpr | undefined, file: string) =>
-  expr ? readCaveCoord(expr, file) : undefined;
+const readPositiveVec3 = (
+  expr: AshfoxExpr,
+  file: string,
+  label: string,
+): readonly [number, number, number] => {
+  if (expr.kind !== 'tuple' || expr.elements.length !== 3) {
+    return failWorld(file, expr.span, `${label} (x, y, z) tuple`, expr.kind);
+  }
+  return [
+    readPositiveNum(expr.elements[0]!, file, `${label}.x`),
+    readPositiveNum(expr.elements[1]!, file, `${label}.y`),
+    readPositiveNum(expr.elements[2]!, file, `${label}.z`),
+  ];
+};
 
 const parseCaveChamber = (stmt: AshfoxNamedBlock, file: string): WorldCaveChamberSpec => {
   const id = stmt.name ?? failWorld(file, stmt.span, 'chamber <id>', 'anonymous');
-  const { exprs } = readWorldBlock(stmt.block, file, worldFields.chamber);
-  const at = readCaveCoord(
-    exprs.get('at') ?? failWorld(file, stmt.span, 'chamber at', 'missing'),
-    file,
-  );
-  const size = exprs.has('size')
-    ? readPositiveVec3(exprs.get('size')!, file, 'chamber size')
-    : ([8, 6, 8] as const);
-  const skyExpr = exprs.get('skylight');
-  const skylight = skyExpr ? readNum(skyExpr, file) : 0;
-  if (!Number.isFinite(skylight) || skylight < 0) {
-    failWorld(file, skyExpr?.span ?? stmt.span, 'non-negative chamber skylight', String(skylight));
-  }
+  const f = readWorldBlock(stmt.block, file, worldFields.chamber, undefined, stmt.span);
+  const at = readCaveCoord(f.req('at', 'chamber at'), file);
   return {
     id,
     span: stmt.span,
     at: at.pos,
     hasExplicitY: at.hasY,
-    size,
-    skylight,
-    pillars: exprs.has('pillars') ? readChamberPillars(exprs.get('pillars')!, file) : 'natural',
+    size: f.get('size', [8, 6, 8] as const, (e) => readPositiveVec3(e, file, 'chamber size')),
+    skylight: f.get('skylight', 0, (e) => readNonNeg(e, file, 'non-negative chamber skylight')),
+    pillars: f.get('pillars', 'natural', (e) =>
+      readEnum(e, WORLD_CHAMBER_PILLARS, file, 'chamber pillars'),
+    ),
   };
 };
 
 const parseCaveBranch = (stmt: AshfoxNamedBlock, file: string): WorldCaveBranchSpec => {
   const id = stmt.name ?? failWorld(file, stmt.span, 'branch <id>', 'anonymous');
-  const { exprs } = readWorldBlock(stmt.block, file, worldFields.branch);
-  const from = readCaveCoord(
-    exprs.get('from') ?? failWorld(file, stmt.span, 'branch from', 'missing'),
-    file,
-  );
-  const exit = readOptCaveCoord(exprs.get('exit'), file);
-  const pathExpr = exprs.get('path');
-  const pathItems = pathExpr ? (pathExpr.kind === 'list' ? pathExpr.elements : [pathExpr]) : [];
-  if (pathItems.length === 0 && !exit) {
-    failWorld(file, stmt.span, 'branch path or exit', 'missing');
-  }
+  const f = readWorldBlock(stmt.block, file, worldFields.branch, undefined, stmt.span);
+  const from = readCaveCoord(f.req('from', 'branch from'), file);
+  const exit = f.opt('exit', (e) => readCaveCoord(e, file));
+  const path = f.get('path', [], (e) => readList(e, (el) => readCaveCoord(el, file)));
+  if (path.length === 0 && !exit) failWorld(file, stmt.span, 'branch path or exit', 'missing');
+  const radius = f.opt('radius', (e) => readPositiveNum(e, file, 'branch radius'));
+  const height = f.opt('height', (e) => readPositiveNum(e, file, 'branch height'));
   return {
     id,
     span: stmt.span,
@@ -133,59 +126,53 @@ const parseCaveBranch = (stmt: AshfoxNamedBlock, file: string): WorldCaveBranchS
     fromHasY: from.hasY,
     ...(exit ? { exit: exit.pos } : {}),
     exitHasY: exit?.hasY ?? false,
-    path: pathItems.map((el) => readCaveCoord(el, file)),
-    ...(exprs.has('radius')
-      ? { radius: readPositiveNum(exprs.get('radius')!, file, 'branch radius') }
-      : {}),
-    ...(exprs.has('height')
-      ? { height: readPositiveNum(exprs.get('height')!, file, 'branch height') }
-      : {}),
+    path,
+    ...(radius !== undefined ? { radius } : {}),
+    ...(height !== undefined ? { height } : {}),
   };
 };
 
-const splitCaveBody = (block: AshfoxBlock, file: string) => {
-  const chambers: WorldCaveChamberSpec[] = [];
-  const branches: WorldCaveBranchSpec[] = [];
-  const { exprs } = readWorldBlock(block, file, worldFields.cave, (child) => {
-    if (child.kind === 'named-block' && child.blockKind === 'chamber') {
-      chambers.push(parseCaveChamber(child, file));
-    } else if (child.kind === 'named-block' && child.blockKind === 'branch') {
-      branches.push(parseCaveBranch(child, file));
-    } else {
-      failWorld(file, child.span, 'cave property, chamber, or branch block', child.kind);
-    }
-  });
-  return { exprs, chambers, branches };
-};
-
-const readCaveOptions = (exprs: ReadonlyMap<string, AshfoxExpr>, file: string) => {
-  const heightExpr = exprs.get('height');
-  const waterExpr = exprs.get('water_level');
-  const lightExpr = exprs.get('lighting');
+const parseCaveOptions = (f: ReturnType<typeof readWorldBlock>, file: string) => {
+  const height = f.opt('height', (e) => readPositiveNum(e, file, 'cave height'));
+  const waterLevel = f.opt('water_level', (e) => readNum(e, file));
+  const lighting = f.opt('lighting', (e) =>
+    readEnum(e, WORLD_CAVE_LIGHTINGS, file, 'cave lighting'),
+  );
+  const profile = f.opt('profile', (e) => readIdent(e, file, 'cave profile'));
   return {
-    radius: exprs.has('radius') ? readPositiveNum(exprs.get('radius')!, file, 'cave radius') : 3.5,
-    ...(heightExpr ? { height: readPositiveNum(heightExpr, file, 'cave height') } : {}),
-    connectRoads: exprs.has('connect_roads') ? readBool(exprs.get('connect_roads')!, file) : false,
-    ...(waterExpr ? { waterLevel: readNum(waterExpr, file) } : {}),
-    ...(lightExpr ? { lighting: readCaveLighting(lightExpr, file) } : {}),
-    ...(exprs.has('profile')
-      ? { profile: readIdent(exprs.get('profile')!, file, 'cave profile') }
-      : {}),
+    radius: f.get('radius', 3.5, (e) => readPositiveNum(e, file, 'cave radius')),
+    ...(height !== undefined ? { height } : {}),
+    connectRoads: f.get('connect_roads', false, (e) => readBool(e, file)),
+    ...(waterLevel !== undefined ? { waterLevel } : {}),
+    ...(lighting !== undefined ? { lighting } : {}),
+    ...(profile !== undefined ? { profile } : {}),
   };
 };
 
 export const parseCaveBlock = (stmt: AshfoxNamedBlock, file: string): WorldCaveSpec => {
   const name = stmt.name ?? failWorld(file, stmt.span, 'cave <name>', 'anonymous');
-  const { exprs, chambers, branches } = splitCaveBody(stmt.block, file);
-  const entrance = readCaveCoord(
-    exprs.get('entrance') ?? failWorld(file, stmt.span, 'cave entrance', 'missing'),
+  const chambers: WorldCaveChamberSpec[] = [];
+  const branches: WorldCaveBranchSpec[] = [];
+  const f = readWorldBlock(
+    stmt.block,
     file,
+    worldFields.cave,
+    (child) => {
+      if (child.kind === 'named-block' && child.blockKind === 'chamber') {
+        chambers.push(parseCaveChamber(child, file));
+      } else if (child.kind === 'named-block' && child.blockKind === 'branch') {
+        branches.push(parseCaveBranch(child, file));
+      } else {
+        failWorld(file, child.span, 'cave property, chamber, or branch block', child.kind);
+      }
+    },
+    stmt.span,
   );
-  const exit = readOptCaveCoord(exprs.get('exit'), file);
-  const pathExpr = exprs.get('path');
-  const pathItems = pathExpr ? (pathExpr.kind === 'list' ? pathExpr.elements : [pathExpr]) : [];
-  if (pathItems.length === 0 && !exit) {
-    failWorld(file, pathExpr?.span ?? stmt.span, 'non-empty cave path or exit', '[]');
+  const entrance = readCaveCoord(f.req('entrance', 'cave entrance'), file);
+  const exit = f.opt('exit', (e) => readCaveCoord(e, file));
+  const path = f.get('path', [], (e) => readList(e, (el) => readCaveCoord(el, file)));
+  if (path.length === 0 && !exit) {
+    failWorld(file, f.exprs.get('path')?.span ?? stmt.span, 'non-empty cave path or exit', '[]');
   }
   return {
     name,
@@ -195,8 +182,8 @@ export const parseCaveBlock = (stmt: AshfoxNamedBlock, file: string): WorldCaveS
     hasExplicitY: entrance.hasY,
     ...(exit ? { exit: exit.pos } : {}),
     exitHasY: exit?.hasY ?? false,
-    path: pathItems.map((el) => readCaveCoord(el, file)),
-    ...readCaveOptions(exprs, file),
+    path,
+    ...parseCaveOptions(f, file),
     chambers,
     branches,
   };
@@ -204,42 +191,34 @@ export const parseCaveBlock = (stmt: AshfoxNamedBlock, file: string): WorldCaveS
 
 export const parseBridgeBlock = (stmt: AshfoxNamedBlock, file: string): WorldBridgeSpec => {
   const name = stmt.name ?? failWorld(file, stmt.span, 'bridge <name>', 'anonymous');
-  const { exprs } = readWorldBlock(stmt.block, file, worldFields.bridge);
-  const width = exprs.has('width')
-    ? readBridgeDimension(exprs.get('width')!, file, 'bridge width')
-    : undefined;
+  const f = readWorldBlock(stmt.block, file, worldFields.bridge, undefined, stmt.span);
+  const width = f.opt('width', (e) =>
+    readPositiveNum(e, file, 'bridge width', WORLD_BRIDGE_MAX_DIMENSION),
+  );
+  const style = f.opt('style', (e) => readIdent(e, file, 'bridge profile'));
   return {
     name,
-    onRoad: exprs.has('on')
-      ? readIdent(exprs.get('on')!, file, 'road name')
-      : failWorld(file, stmt.span, 'bridge on = <road>;', 'missing'),
-    at: exprs.has('at')
-      ? readVec2(exprs.get('at')!, file)
-      : failWorld(file, stmt.span, 'bridge at = (x, z);', 'missing'),
-    span: exprs.has('span') ? readBridgeDimension(exprs.get('span')!, file, 'bridge span') : 12,
+    onRoad: readIdent(f.req('on', 'bridge on = <road>;'), file, 'road name'),
+    at: readVec2(f.req('at', 'bridge at = (x, z);'), file),
+    span: f.get('span', 12, (e) =>
+      readPositiveNum(e, file, 'bridge span', WORLD_BRIDGE_MAX_DIMENSION),
+    ),
     ...(width !== undefined ? { width } : {}),
-    ...(exprs.has('style')
-      ? { style: readIdent(exprs.get('style')!, file, 'bridge profile') }
-      : {}),
+    ...(style !== undefined ? { style } : {}),
   };
 };
 
 export const parsePoiBlock = (stmt: AshfoxNamedBlock, file: string): WorldPoiSpec => {
   const name = stmt.name ?? failWorld(file, stmt.span, 'poi <name>', 'anonymous');
-  const { exprs } = readWorldBlock(stmt.block, file, worldFields.poi);
-  const at = readCoord2Or3(
-    exprs.get('at') ?? failWorld(file, stmt.span, 'poi at', 'missing'),
-    file,
-  );
+  const f = readWorldBlock(stmt.block, file, worldFields.poi, undefined, stmt.span);
+  const at = readCoord2Or3(f.req('at', 'poi at'), file);
   return {
     name,
-    asset: exprs.has('asset')
-      ? readIdent(exprs.get('asset')!, file, 'poi asset')
-      : failWorld(file, stmt.span, 'poi asset', 'missing'),
+    asset: readIdent(f.req('asset', 'poi asset'), file, 'poi asset'),
     at: at.pos,
     hasExplicitY: at.hasY,
-    facingDeg: exprs.has('facing') ? readFacingDeg(exprs.get('facing')!, file) : 0,
-    scale: exprs.has('scale') ? readPositiveNum(exprs.get('scale')!, file, 'poi scale') : 1,
+    facingDeg: f.get('facing', 0, (e) => readFacingDeg(e, file)),
+    scale: f.get('scale', 1, (e) => readPositiveNum(e, file, 'poi scale')),
     span: stmt.span,
   };
 };

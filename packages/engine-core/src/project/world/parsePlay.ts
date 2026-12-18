@@ -1,14 +1,10 @@
-import { enumField } from '../program/syntax/domainFields';
 import { worldFields } from '../../../../library/sdk/language/world';
 import type { AshfoxBlock, AshfoxExpr, AshfoxNamedBlock } from '../program/syntax/blockAst';
-
-import type { SourceSpan } from '../source/contract';
 import { WORLD_LANDMARK_KINDS, type WorldLandmarkKind, type WorldLandmarkSpec } from './contract';
 import {
   WORLD_ENCOUNTER_TIMES,
   type WorldEncounterEntrySpec,
   type WorldEncounterSpec,
-  type WorldEncounterTime,
   type WorldZoneBounds,
   type WorldZoneSpec,
 } from './zone/contract';
@@ -17,8 +13,11 @@ import {
   readWorldBlock,
   failWorld,
   readCoord2Or3,
+  readEnum,
   readIdent,
-  readNum,
+  readList,
+  readNonNeg,
+  readPositiveInt,
   readPositiveNum,
   readWorldHeight,
   readVec2,
@@ -34,35 +33,24 @@ const LANDMARK_HEIGHTS: Readonly<Record<WorldLandmarkKind, number>> = {
 
 export const parseLandmarkBlock = (stmt: AshfoxNamedBlock, file: string): WorldLandmarkSpec => {
   const name = stmt.name ?? failWorld(file, stmt.span, 'landmark <name>', 'anonymous');
-  const { exprs } = readWorldBlock(stmt.block, file, worldFields.landmark);
-  const kind: WorldLandmarkKind = exprs.has('kind')
-    ? enumField(
-        readIdent(exprs.get('kind')!, file, 'landmark kind'),
-        WORLD_LANDMARK_KINDS,
-        file,
-        exprs.get('kind')!.span,
-        'landmark kind',
-        failWorld,
-      )
-    : 'monolith';
-  const at = readCoord2Or3(
-    exprs.get('at') ?? failWorld(file, stmt.span, 'landmark at = (x, z);', 'missing'),
-    file,
+  const f = readWorldBlock(stmt.block, file, worldFields.landmark, undefined, stmt.span);
+  const kind = f.get('kind', 'monolith' as WorldLandmarkKind, (e) =>
+    readEnum(e, WORLD_LANDMARK_KINDS, file, 'landmark kind'),
   );
-  const visExpr = exprs.get('visibility_from');
-  const visItems = !visExpr ? [] : visExpr.kind === 'list' ? visExpr.elements : [visExpr];
-  const elevExpr = exprs.get('elevation');
+  const at = readCoord2Or3(f.req('at', 'landmark at = (x, z);'), file);
+  const elevExpr = f.exprs.get('elevation');
   if (elevExpr) readPositiveNum(elevExpr, file, 'landmark elevation');
-  const elevation = elevExpr
-    ? readWorldHeight(elevExpr, file, 'landmark elevation')
-    : LANDMARK_HEIGHTS[kind];
   return {
     name,
     kind,
     at: at.pos,
     hasExplicitY: at.hasY,
-    elevation,
-    visibilityFrom: visItems.map((el) => readCoord2Or3(el, file)),
+    elevation: elevExpr
+      ? readWorldHeight(elevExpr, file, 'landmark elevation')
+      : LANDMARK_HEIGHTS[kind],
+    visibilityFrom: f.get('visibility_from', [], (e) =>
+      readList(e, (el) => readCoord2Or3(el, file)),
+    ),
   };
 };
 
@@ -74,61 +62,46 @@ const readEncounterCount = (
   if (expr.kind === 'tuple') {
     const [a, b] = readVec2(expr, file);
     const min = Math.max(1, Math.round(Math.min(a, b)));
-    const max = Math.max(min, Math.round(Math.max(a, b)));
-    return [min, max];
+    return [min, Math.max(min, Math.round(Math.max(a, b)))];
   }
-  const c = Math.max(1, Math.round(readPositiveNum(expr, file, 'entry count')));
+  const c = readPositiveInt(expr, file, 'entry count');
   return [c, c];
 };
 
 const parseEncounterEntry = (stmt: AshfoxNamedBlock, file: string): WorldEncounterEntrySpec => {
   const model = stmt.name ?? failWorld(file, stmt.span, 'entry <model>', 'anonymous');
-  const { exprs } = readWorldBlock(stmt.block, file, worldFields.entry);
-  const weight = exprs.has('weight') ? readPositiveNum(exprs.get('weight')!, file, 'weight') : 1;
-  const [countMin, countMax] = readEncounterCount(exprs.get('count'), file);
-  const timeExpr = exprs.get('time');
-  const time: WorldEncounterTime = timeExpr
-    ? enumField(
-        readIdent(timeExpr, file, 'encounter time'),
-        WORLD_ENCOUNTER_TIMES,
-        file,
-        timeExpr.span,
-        'day | night | any',
-        failWorld,
-      )
-    : 'any';
-  const crowd = exprs.has('crowd')
-    ? Math.max(1, Math.round(readPositiveNum(exprs.get('crowd')!, file, 'entry crowd')))
-    : undefined;
-  return { model, weight, countMin, countMax, time, ...(crowd !== undefined ? { crowd } : {}) };
+  const f = readWorldBlock(stmt.block, file, worldFields.entry, undefined, stmt.span);
+  const [countMin, countMax] = readEncounterCount(f.exprs.get('count'), file);
+  const crowd = f.opt('crowd', (e) => readPositiveInt(e, file, 'entry crowd'));
+  return {
+    model,
+    weight: f.get('weight', 1, (e) => readPositiveNum(e, file, 'weight')),
+    countMin,
+    countMax,
+    time: f.get('time', 'any', (e) =>
+      readEnum(e, WORLD_ENCOUNTER_TIMES, file, 'day | night | any', 'encounter time'),
+    ),
+    ...(crowd !== undefined ? { crowd } : {}),
+  };
 };
 
 const parseEncounterBlock = (block: AshfoxBlock, file: string): WorldEncounterSpec => {
   const entries: WorldEncounterEntrySpec[] = [];
-  const { exprs } = readWorldBlock(block, file, worldFields.encounter, (child) => {
+  const f = readWorldBlock(block, file, worldFields.encounter, (child) => {
     if (child.kind === 'named-block' && child.blockKind === 'entry') {
       entries.push(parseEncounterEntry(child, file));
     } else {
       failWorld(file, child.span, 'encounter property or entry <model>', child.kind);
     }
   });
-  const cooldown = exprs.has('cooldown')
-    ? readPositiveNum(exprs.get('cooldown')!, file, 'encounter cooldown')
-    : 30;
-  const maxActive = exprs.has('max_active')
-    ? Math.max(1, Math.round(readPositiveNum(exprs.get('max_active')!, file, 'max_active')))
-    : 4;
-  return { cooldown, maxActive, entries };
+  return {
+    cooldown: f.get('cooldown', 30, (e) => readPositiveNum(e, file, 'encounter cooldown')),
+    maxActive: f.get('max_active', 4, (e) => readPositiveInt(e, file, 'max_active')),
+    entries,
+  };
 };
 
-const readZoneBounds = (
-  exprs: Map<string, AshfoxExpr>,
-  file: string,
-  span: SourceSpan,
-): WorldZoneBounds => {
-  const bExpr =
-    exprs.get('bounds') ??
-    failWorld(file, span, 'zone bounds = ((minX, minZ), (maxX, maxZ));', 'missing');
+const readZoneBounds = (bExpr: AshfoxExpr, file: string): WorldZoneBounds => {
   if (
     bExpr.kind !== 'tuple' ||
     bExpr.elements.length !== 2 ||
@@ -153,10 +126,9 @@ const readZoneBounds = (
 };
 
 const readPatrolRoutes = (
-  expr: AshfoxExpr | undefined,
+  expr: AshfoxExpr,
   file: string,
 ): readonly (readonly (readonly [number, number])[])[] => {
-  if (!expr) return [];
   if (expr.kind !== 'list') {
     return failWorld(file, expr.span, 'patrol_routes = [[(x, z), ...], ...]', expr.kind);
   }
@@ -170,23 +142,17 @@ const readPatrolRoutes = (
 
 export const parseZoneBlock = (stmt: AshfoxNamedBlock, file: string): WorldZoneSpec => {
   const name = stmt.name ?? failWorld(file, stmt.span, 'zone <name>', 'anonymous');
-  const { exprs, subs } = splitBlockSubBlocks(stmt.block, worldFields.zone, file);
-  const kind = exprs.has('kind') ? readIdent(exprs.get('kind')!, file, 'zone kind') : 'wild';
-  const danger = exprs.has('danger')
-    ? readNum(exprs.get('danger')!, file)
-    : kind === 'safe_haven'
-      ? 0
-      : 1;
-  if (!Number.isFinite(danger) || danger < 0) {
-    failWorld(file, stmt.span, 'zone danger >= 0', String(danger));
-  }
-  const encBlock = subs.get('encounter');
+  const f = splitBlockSubBlocks(stmt.block, worldFields.zone, file, stmt.span);
+  const kind = f.get('kind', 'wild', (e) => readIdent(e, file, 'zone kind'));
+  const encBlock = f.subs.get('encounter');
   return {
     name,
     kind,
-    bounds: readZoneBounds(exprs, file, stmt.span),
-    danger,
-    patrolRoutes: readPatrolRoutes(exprs.get('patrol_routes'), file),
+    bounds: readZoneBounds(f.req('bounds', 'zone bounds = ((minX, minZ), (maxX, maxZ));'), file),
+    danger: f.get('danger', kind === 'safe_haven' ? 0 : 1, (e) =>
+      readNonNeg(e, file, 'zone danger'),
+    ),
+    patrolRoutes: f.get('patrol_routes', [], (e) => readPatrolRoutes(e, file)),
     ...(encBlock ? { encounter: parseEncounterBlock(encBlock, file) } : {}),
   };
 };

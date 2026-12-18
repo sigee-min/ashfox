@@ -1,39 +1,8 @@
-import { enumField } from '../program/syntax/domainFields';
 import { worldFields } from '../../../../library/sdk/language/world';
-import type { AshfoxExpr, AshfoxNamedBlock } from '../program/syntax/blockAst';
-
-import {
-  WATER_FOAM_STYLES,
-  type WaterFoamStyle,
-} from '../../../../../packages/library/sdk/spec/water';
+import type { AshfoxNamedBlock } from '../program/syntax/blockAst';
+import { WATER_FOAM_STYLES } from '../../../../../packages/library/sdk/spec/water';
 import type { WorldWaterBodyOverrideSpec, WorldWaterOverrideSpec } from './contract';
-import { readWorldBlock, failWorld, readIdent, readNum } from './parseSpec';
-
-const readUnit01 = (expr: AshfoxExpr, key: string, file: string): number => {
-  const val = readNum(expr, file);
-  if (!Number.isFinite(val) || val < 0 || val > 1) {
-    return failWorld(file, expr.span, `${key} in [0, 1]`, String(val));
-  }
-  return val;
-};
-
-const readNonNeg = (expr: AshfoxExpr, key: string, file: string): number => {
-  const val = readNum(expr, file);
-  if (!Number.isFinite(val) || val < 0) {
-    return failWorld(file, expr.span, `${key} >= 0`, String(val));
-  }
-  return val;
-};
-
-const readFoamStyle = (expr: AshfoxExpr, file: string): WaterFoamStyle =>
-  enumField(
-    readIdent(expr, file, 'water foam_style'),
-    WATER_FOAM_STYLES,
-    file,
-    expr.span,
-    'water foam_style',
-    failWorld,
-  );
+import { readWorldBlock, failWorld, readEnum, readIdent, readNonNeg, readRange } from './parseSpec';
 
 /** Mutable draft accumulator for world-level and per-body `water` blocks. */
 export interface WorldWaterDraft {
@@ -77,39 +46,36 @@ export const applyWaterBlock = (
   if (draft.world) failWorld(file, stmt.span, 'single water block', 'duplicate');
   draft.world = parseWaterBlock(stmt, file);
 };
+
 const parseWaterBlock = (stmt: AshfoxNamedBlock, file: string): WorldWaterOverrideSpec => {
   const { exprs } = readWorldBlock(stmt.block, file, worldFields.water);
-  const preset = exprs.get('preset');
-  const clarity = exprs.get('clarity');
-  const refraction = exprs.get('refraction_strength');
-  const caustic = exprs.get('caustic_strength');
-  const foamStyle = exprs.get('foam_style');
-  const foamStrength = exprs.get('foam_strength');
-  const foamBand = exprs.get('foam_band_width_m');
-  const foamPersist = exprs.get('foam_persistence_s');
-  const waveScale = exprs.get('wave_scale');
-  const choppiness = exprs.get('choppiness');
-  const flowSpeed = exprs.get('flow_speed_scale');
-  const ggxRoughness = exprs.get('ggx_roughness');
-  const minAlpha = exprs.get('min_surface_alpha');
-  return {
-    ...(preset ? { preset: readIdent(preset, file, 'water preset') } : {}),
-    ...(clarity ? { clarity: readUnit01(clarity, 'clarity', file) } : {}),
-    ...(refraction
-      ? { refractionStrength: readNonNeg(refraction, 'refraction_strength', file) }
-      : {}),
-    ...(caustic ? { causticStrength: readNonNeg(caustic, 'caustic_strength', file) } : {}),
-    ...(foamStyle ? { foamStyle: readFoamStyle(foamStyle, file) } : {}),
-    ...(foamStrength ? { foamStrength: readNonNeg(foamStrength, 'foam_strength', file) } : {}),
-    ...(foamBand ? { foamBandWidthM: readNonNeg(foamBand, 'foam_band_width_m', file) } : {}),
-    ...(foamPersist
-      ? { foamPersistenceS: readNonNeg(foamPersist, 'foam_persistence_s', file) }
-      : {}),
-    ...(waveScale ? { waveScale: readNonNeg(waveScale, 'wave_scale', file) } : {}),
-    ...(choppiness ? { choppiness: readNonNeg(choppiness, 'choppiness', file) } : {}),
-    ...(flowSpeed ? { flowSpeedScale: readNonNeg(flowSpeed, 'flow_speed_scale', file) } : {}),
-    ...(ggxRoughness ? { ggxRoughness: readUnit01(ggxRoughness, 'ggx_roughness', file) } : {}),
-    ...(minAlpha ? { minSurfaceAlpha: readUnit01(minAlpha, 'min_surface_alpha', file) } : {}),
+  const out: { -readonly [K in keyof WorldWaterOverrideSpec]: WorldWaterOverrideSpec[K] } = {
     span: stmt.span,
   };
+  const preset = exprs.get('preset');
+  if (preset) out.preset = readIdent(preset, file, 'water preset');
+  const foamStyle = exprs.get('foam_style');
+  if (foamStyle) out.foamStyle = readEnum(foamStyle, WATER_FOAM_STYLES, file, 'water foam_style');
+  for (const [key, prop] of [
+    ['clarity', 'clarity'],
+    ['ggx_roughness', 'ggxRoughness'],
+    ['min_surface_alpha', 'minSurfaceAlpha'],
+  ] as const) {
+    const expr = exprs.get(key);
+    if (expr) out[prop] = readRange(expr, file, key, 0, 1);
+  }
+  for (const [key, prop] of [
+    ['refraction_strength', 'refractionStrength'],
+    ['caustic_strength', 'causticStrength'],
+    ['foam_strength', 'foamStrength'],
+    ['foam_band_width_m', 'foamBandWidthM'],
+    ['foam_persistence_s', 'foamPersistenceS'],
+    ['wave_scale', 'waveScale'],
+    ['choppiness', 'choppiness'],
+    ['flow_speed_scale', 'flowSpeedScale'],
+  ] as const) {
+    const expr = exprs.get(key);
+    if (expr) out[prop] = readNonNeg(expr, file, key);
+  }
+  return out;
 };

@@ -1,41 +1,16 @@
-import { WORLD_CAVE_LIGHTINGS, WORLD_DISTRICTS } from '../../../../library/sdk/language/world';
+import { WORLD_DISTRICTS } from '../../../../library/sdk/language/world';
 import type { DeclSchema } from '@ashfox/internal-contracts';
 import { enumField, bindFields } from '../program/syntax/domainFields';
 import type { AshfoxBlock, AshfoxExpr, AshfoxUnit } from '../program/syntax/blockAst';
 import { createDomainFail, decodeSignedNumber } from '../program/syntax/blockLowering';
 import type { SourceSpan } from '../source/contract';
 import {
-  WORLD_CHAMBER_PILLARS,
-  WORLD_LANDFORMS,
-  WORLD_ROAD_SURFACES,
-  WORLD_ROUTE_KINDS,
-  WORLD_SCATTER_AVOIDS,
-  WORLD_SETTLEMENT_PALETTES,
-  WORLD_SETTLEMENT_TIERS,
-  WORLD_TERRAIN_EDGES,
-  WORLD_VILLAGE_CENTERS,
-  WORLD_VILLAGE_DRESSINGS,
-  WORLD_VILLAGE_PLANS,
   WorldInputError,
-  type WorldCaveLighting,
-  type WorldChamberPillars,
-  type WorldClimate,
-  type WorldDistrictRole,
   type WorldDistrictNames,
-  type WorldLandform,
-  type WorldRoadSurface,
-  type WorldRouteKind,
-  type WorldScatterAvoid,
-  type WorldScatterBiome,
-  type WorldSettlementPalette,
-  type WorldSettlementTier,
-  type WorldTerrainEdge,
-  type WorldVillageCenter,
-  type WorldVillageDressing,
-  type WorldVillagePlan,
+  type WorldDistrictRole,
   type WorldWaypointRef,
 } from './contract';
-import { WORLD_HEIGHT_LIMIT, withinWorldHeight } from './limits';
+import { WORLD_HEIGHT_LIMIT } from './limits';
 
 export const failWorld = createDomainFail('world.syntax', 'world', (detail) => {
   throw new WorldInputError(detail);
@@ -70,6 +45,7 @@ export const readWorldBlock = (
   file: string,
   schema: DeclSchema,
   child?: Parameters<typeof bindFields>[4],
+  ownerSpan: SourceSpan = block.span,
 ) => {
   const exprs = new Map<string, AshfoxExpr>();
   const spans = new Map<string, SourceSpan>();
@@ -77,7 +53,17 @@ export const readWorldBlock = (
     exprs.set(stmt.path, stmt.value);
     spans.set(stmt.path, stmt.span);
   }
-  return { exprs, spans };
+  const req = (key: string, expected: string): AshfoxExpr =>
+    exprs.get(key) ?? failWorld(file, ownerSpan, expected, 'missing');
+  const opt = <T>(key: string, read: (expr: AshfoxExpr) => T): T | undefined => {
+    const expr = exprs.get(key);
+    return expr ? read(expr) : undefined;
+  };
+  const get = <T>(key: string, def: T, read: (expr: AshfoxExpr) => T): T => {
+    const expr = exprs.get(key);
+    return expr ? read(expr) : def;
+  };
+  return { exprs, spans, req, opt, get };
 };
 
 export const readNum = (
@@ -86,41 +72,54 @@ export const readNum = (
   units: ReadonlySet<AshfoxUnit> = LENGTH_UNITS,
 ): number => {
   const res = decodeSignedNumber(expr, units);
-  if (!res.ok) {
-    return failWorld(file, res.span, 'finite numeric literal', res.actual);
-  }
+  if (!res.ok) return failWorld(file, res.span, 'finite numeric literal', res.actual);
   return res.value;
 };
 
-export const readPositiveNum = (expr: AshfoxExpr, file: string, label: string): number => {
+export const readRange = (
+  expr: AshfoxExpr,
+  file: string,
+  label: string,
+  min: number,
+  max: number,
+): number => {
+  const value = readNum(expr, file);
+  if (!Number.isFinite(value) || value < min || value > max) {
+    return failWorld(file, expr.span, `${label} in [${min}, ${max}]`, String(value));
+  }
+  return value;
+};
+
+export const readPositiveNum = (
+  expr: AshfoxExpr,
+  file: string,
+  label: string,
+  max?: number,
+): number => {
   const value = readNum(expr, file);
   if (!Number.isFinite(value) || value <= 0) {
     return failWorld(file, expr.span, `positive ${label}`, String(value));
   }
+  if (max !== undefined && value > max) {
+    return failWorld(file, expr.span, `${label} <= ${max}`, String(value));
+  }
   return value;
 };
+
+export const readNonNeg = (expr: AshfoxExpr, file: string, label: string): number => {
+  const value = readNum(expr, file);
+  if (!Number.isFinite(value) || value < 0) {
+    return failWorld(file, expr.span, `${label} >= 0`, String(value));
+  }
+  return value;
+};
+
+export const readPositiveInt = (expr: AshfoxExpr, file: string, label: string): number =>
+  Math.max(1, Math.round(readPositiveNum(expr, file, label)));
 
 /** Every authored world height shares one closed range, so no typo-scale value reaches meshing. */
-export const readWorldHeight = (expr: AshfoxExpr, file: string, label: string): number => {
-  const value = readNum(expr, file);
-  if (!withinWorldHeight(value)) {
-    return failWorld(
-      file,
-      expr.span,
-      `${label} in [-${WORLD_HEIGHT_LIMIT}, ${WORLD_HEIGHT_LIMIT}]`,
-      String(value),
-    );
-  }
-  return value;
-};
-
-export const readUnitInterval = (expr: AshfoxExpr, file: string, label: string): number => {
-  const value = readNum(expr, file);
-  if (!Number.isFinite(value) || value < 0 || value > 1) {
-    return failWorld(file, expr.span, `${label} in [0, 1]`, String(value));
-  }
-  return value;
-};
+export const readWorldHeight = (expr: AshfoxExpr, file: string, label: string): number =>
+  readRange(expr, file, label, -WORLD_HEIGHT_LIMIT, WORLD_HEIGHT_LIMIT);
 
 export const readBool = (expr: AshfoxExpr, file: string): boolean => {
   if (expr.kind !== 'boolean') {
@@ -134,6 +133,17 @@ export const readIdent = (expr: AshfoxExpr, file: string, expected = 'identifier
   return failWorld(file, expr.span, expected, expr.kind);
 };
 
+export const readEnum = <T extends string>(
+  expr: AshfoxExpr,
+  choices: readonly T[] | ReadonlySet<T>,
+  file: string,
+  label: string,
+  identLabel = label,
+): T => enumField(readIdent(expr, file, identLabel), choices, file, expr.span, label, failWorld);
+
+export const readList = <T>(expr: AshfoxExpr, map: (el: AshfoxExpr) => T): readonly T[] =>
+  (expr.kind === 'list' ? expr.elements : [expr]).map(map);
+
 export const readVec2 = (expr: AshfoxExpr, file: string): readonly [number, number] => {
   if (expr.kind !== 'tuple' || expr.elements.length !== 2) {
     return failWorld(file, expr.span, '(x, z) tuple', expr.kind);
@@ -141,37 +151,16 @@ export const readVec2 = (expr: AshfoxExpr, file: string): readonly [number, numb
   return [readNum(expr.elements[0]!, file), readNum(expr.elements[1]!, file)];
 };
 
-export const readOffsetVec3 = (
-  expr: AshfoxExpr,
-  file: string,
-): readonly [number, number, number] => {
-  if (expr.kind !== 'tuple') {
-    return failWorld(file, expr.span, '(x, z) or (x, y, z) tuple', expr.kind);
-  }
-  if (expr.elements.length === 2) {
-    return [readNum(expr.elements[0]!, file), 0, readNum(expr.elements[1]!, file)];
-  }
-  if (expr.elements.length === 3) {
-    return [
-      readNum(expr.elements[0]!, file),
-      readNum(expr.elements[1]!, file),
-      readNum(expr.elements[2]!, file),
-    ];
-  }
-  return failWorld(file, expr.span, '(x, z) or (x, y, z) tuple', `${expr.elements.length}-tuple`);
-};
-
 export const readFacingDeg = (expr: AshfoxExpr, file: string): number => {
   if (expr.kind === 'path' || expr.kind === 'string') {
-    const key = enumField(
-      expr.value,
-      ['north', 'south', 'east', 'west'] as const,
-      file,
-      expr.span,
-      'cardinal facing or degree angle',
-      failWorld,
-    );
-    return FACING_DEG[key]!;
+    return FACING_DEG[
+      readEnum(
+        expr,
+        ['north', 'south', 'east', 'west'] as const,
+        file,
+        'cardinal facing or degree angle',
+      )
+    ]!;
   }
   return readNum(expr, file, ANGLE_UNITS);
 };
@@ -189,49 +178,6 @@ export const readSlopeLimit = (expr: AshfoxExpr, file: string): number => {
   return raw;
 };
 
-export const readLandform = (expr: AshfoxExpr, file: string): WorldLandform =>
-  enumField(
-    readIdent(expr, file, 'landform kind'),
-    WORLD_LANDFORMS,
-    file,
-    expr.span,
-    'world landform',
-    failWorld,
-  );
-
-export const readTerrainEdge = (expr: AshfoxExpr, file: string): WorldTerrainEdge =>
-  enumField(
-    readIdent(expr, file, 'terrain edge'),
-    WORLD_TERRAIN_EDGES,
-    file,
-    expr.span,
-    'terrain edge',
-    failWorld,
-  );
-
-export const readClimate = (expr: AshfoxExpr, file: string): WorldClimate =>
-  readIdent(expr, file, 'climate kind');
-
-export const readSurface = (expr: AshfoxExpr, file: string): WorldRoadSurface =>
-  enumField(
-    readIdent(expr, file, 'road surface'),
-    WORLD_ROAD_SURFACES,
-    file,
-    expr.span,
-    'road surface',
-    failWorld,
-  );
-
-export const readRouteKind = (expr: AshfoxExpr, file: string): WorldRouteKind =>
-  enumField(
-    readIdent(expr, file, 'route kind'),
-    WORLD_ROUTE_KINDS,
-    file,
-    expr.span,
-    'route kind',
-    failWorld,
-  );
-
 export const readWaypoint = (expr: AshfoxExpr, file: string): WorldWaypointRef => {
   if (expr.kind === 'tuple') return { kind: 'point', at: readVec2(expr, file) };
   if (expr.kind === 'path' || expr.kind === 'string') {
@@ -239,119 +185,6 @@ export const readWaypoint = (expr: AshfoxExpr, file: string): WorldWaypointRef =
   }
   return failWorld(file, expr.span, 'settlement/region name or (x, z)', expr.kind);
 };
-
-export const readWaypointList = (expr: AshfoxExpr, file: string): readonly WorldWaypointRef[] => {
-  if (expr.kind === 'list') return expr.elements.map((el) => readWaypoint(el, file));
-  return [readWaypoint(expr, file)];
-};
-
-export const readBiomeList = (expr: AshfoxExpr, file: string): readonly WorldScatterBiome[] => {
-  const items = expr.kind === 'list' ? expr.elements : [expr];
-  return items.map((el) => readIdent(el, file, 'scatter biome'));
-};
-export const readClimateList = (expr: AshfoxExpr, file: string): readonly WorldClimate[] => {
-  if (expr.kind === 'list') return expr.elements.map((el) => readClimate(el, file));
-  return [readClimate(expr, file)];
-};
-
-export const readAvoidList = (expr: AshfoxExpr, file: string): readonly WorldScatterAvoid[] => {
-  const items = expr.kind === 'list' ? expr.elements : [expr];
-  return items.map((el) =>
-    enumField(
-      readIdent(el, file, 'avoid target'),
-      WORLD_SCATTER_AVOIDS,
-      file,
-      el.span,
-      'scatter avoid target',
-      failWorld,
-    ),
-  );
-};
-
-export const readCaveLighting = (expr: AshfoxExpr, file: string): WorldCaveLighting =>
-  enumField(
-    readIdent(expr, file, 'cave lighting'),
-    WORLD_CAVE_LIGHTINGS,
-    file,
-    expr.span,
-    'cave lighting',
-    failWorld,
-  );
-
-export const readChamberPillars = (expr: AshfoxExpr, file: string): WorldChamberPillars =>
-  enumField(
-    readIdent(expr, file, 'chamber pillars'),
-    WORLD_CHAMBER_PILLARS,
-    file,
-    expr.span,
-    'chamber pillars',
-    failWorld,
-  );
-
-export const readPositiveVec3 = (
-  expr: AshfoxExpr,
-  file: string,
-  label: string,
-): readonly [number, number, number] => {
-  if (expr.kind !== 'tuple' || expr.elements.length !== 3) {
-    return failWorld(file, expr.span, `${label} (x, y, z) tuple`, expr.kind);
-  }
-  return [
-    readPositiveNum(expr.elements[0]!, file, `${label}.x`),
-    readPositiveNum(expr.elements[1]!, file, `${label}.y`),
-    readPositiveNum(expr.elements[2]!, file, `${label}.z`),
-  ];
-};
-
-export const readVillagePlan = (expr: AshfoxExpr, file: string): WorldVillagePlan =>
-  enumField(
-    readIdent(expr, file, 'village plan'),
-    WORLD_VILLAGE_PLANS,
-    file,
-    expr.span,
-    'village plan',
-    failWorld,
-  );
-
-export const readVillageCenter = (expr: AshfoxExpr, file: string): WorldVillageCenter =>
-  enumField(
-    readIdent(expr, file, 'village center'),
-    WORLD_VILLAGE_CENTERS,
-    file,
-    expr.span,
-    'village center',
-    failWorld,
-  );
-
-export const readVillageDressing = (expr: AshfoxExpr, file: string): WorldVillageDressing =>
-  enumField(
-    readIdent(expr, file, 'village dressing'),
-    WORLD_VILLAGE_DRESSINGS,
-    file,
-    expr.span,
-    'village dressing',
-    failWorld,
-  );
-
-export const readSettlementTier = (expr: AshfoxExpr, file: string): WorldSettlementTier =>
-  enumField(
-    readIdent(expr, file, 'settlement tier'),
-    WORLD_SETTLEMENT_TIERS,
-    file,
-    expr.span,
-    'settlement tier',
-    failWorld,
-  );
-
-export const readSettlementPalette = (expr: AshfoxExpr, file: string): WorldSettlementPalette =>
-  enumField(
-    readIdent(expr, file, 'settlement palette'),
-    WORLD_SETTLEMENT_PALETTES,
-    file,
-    expr.span,
-    'settlement palette',
-    failWorld,
-  );
 
 const districtRoles = new Map<string, WorldDistrictRole>(
   WORLD_DISTRICTS.map(({ name, role }) => [name, role]),
@@ -365,23 +198,14 @@ const readDistrict = (el: AshfoxExpr, file: string): readonly [string, WorldDist
     if (!role) return failWorld(file, el.span, 'district role', name);
     return [name, role];
   }
-  if (el.elements.length !== 2)
+  if (el.elements.length !== 2) {
     return failWorld(file, el.span, '(district name, behavior)', el.kind);
+  }
   const name = readIdent(el.elements[0]!, file, 'district name');
-  if (!name.trim() || districtRoles.has(name))
+  if (!name.trim() || districtRoles.has(name)) {
     return failWorld(file, el.elements[0]!.span, 'new district name', name);
-  const behavior = el.elements[1]!;
-  return [
-    name,
-    enumField(
-      readIdent(behavior, file),
-      behaviors,
-      file,
-      behavior.span,
-      'district behavior',
-      failWorld,
-    ),
-  ];
+  }
+  return [name, readEnum(el.elements[1]!, behaviors, file, 'district behavior', 'identifier')];
 };
 
 export const readDistrictList = (expr: AshfoxExpr, file: string): WorldDistrictNames => {
@@ -391,8 +215,9 @@ export const readDistrictList = (expr: AshfoxExpr, file: string): WorldDistrictN
   const roles: Partial<Record<WorldDistrictRole, string>> = {};
   for (const el of items) {
     const [name, role] = readDistrict(el, file);
-    if (names.has(name) || roles[role] !== undefined)
+    if (names.has(name) || roles[role] !== undefined) {
       return failWorld(file, el.span, 'unique district name and behavior', name);
+    }
     names.add(name);
     roles[role] = name;
   }
