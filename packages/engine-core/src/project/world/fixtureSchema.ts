@@ -1,112 +1,75 @@
-import type { FieldType, RegisteredSchema } from '@ashfox/internal-contracts';
+import type { RegisteredSchema } from '@ashfox/internal-contracts';
+import {
+  T_ASSET,
+  T_COLOR,
+  T_NUM,
+  T_POS,
+  T_TAG,
+  T_VEC2,
+  def,
+  enm,
+  flag,
+  lst,
+  modSchema,
+  opt,
+  rec,
+  req,
+} from '../program/syntax/schemaDsl';
 
-const field = <const T extends FieldType>(type: T, doc: string) =>
-  ({ type, optional: false, doc }) as const;
-const positive = (doc: string) =>
-  field({ kind: 'number', unit: 'none', min: Number.MIN_VALUE }, doc);
-const flag = (doc: string) =>
-  ({ type: { kind: 'bool' }, optional: true, default: false, doc }) as const;
-const pair = { kind: 'vec2', unit: 'none' } as const;
-const base = { kinds: ['module'], since: 1 } as const;
-const example = (id: string, fields: string) =>
-  'ashfox 1 module dressing { export design Sample : ' + id + ' { ' + fields + ' } }';
+const mod = { mod: 'dressing', name: 'Sample' } as const;
 
 export const fixtureSchemas = {
-  fixture_light: {
-    ...base,
-    id: 'fixture_light',
-    doc: 'Lamp origin in metres and output',
-    example: example(
-      'fixture_light',
-      'colors = [#ffdd99]; radius = 8; intensity = 20; height = 2; fixture = accent;',
-    ),
-    fields: {
-      colors: field(
-        { kind: 'list', of: { kind: 'color' }, maxItems: 16 },
-        'Palette per placement.',
-      ),
-      radius: positive('Falloff radius.'),
-      intensity: positive('Light output.'),
-      height: positive('Height above the base.'),
-      reach: {
-        type: { kind: 'number', unit: 'none' },
-        optional: true,
-        default: 0,
-        doc: 'Reach along the forward axis.',
-      },
-      fixture: field({ kind: 'tag' }, 'Registered light fixture.'),
+  fixture_light: modSchema(
+    'fixture_light',
+    'Lamp origin in metres and output',
+    'colors = [#ffdd99]; radius = 8; intensity = 20; height = 2; fixture = accent;',
+    {
+      colors: req(lst(T_COLOR, 16), 'Palette per placement.'),
+      radius: req(T_POS, 'Falloff radius.'),
+      intensity: req(T_POS, 'Light output.'),
+      height: req(T_POS, 'Height above the base.'),
+      reach: def(T_NUM, 0, 'Reach along the forward axis.'),
+      fixture: req(T_TAG, 'Registered light fixture.'),
       shadow: flag('Cast shadows.'),
     },
-  },
-  fixture_stop: {
-    ...base,
-    id: 'fixture_stop',
-    doc: 'Prop activity',
-    example: example(
-      'fixture_stop',
-      'groups = [rest]; activity = sit; dwell = 20; sides = [front];',
-    ),
-    fields: {
-      groups: field(
-        {
-          kind: 'list',
-          of: {
-            kind: 'enum',
-            values: ['water', 'notices', 'shopping', 'rest', 'morning', 'midday'],
-          },
-          maxItems: 6,
-        },
+    mod,
+  ),
+  fixture_stop: modSchema(
+    'fixture_stop',
+    'Prop activity',
+    'groups = [rest]; activity = sit; dwell = 20; sides = [front];',
+    {
+      groups: req(
+        lst(enm(['water', 'notices', 'shopping', 'rest', 'morning', 'midday']), 6),
         'Destination groups.',
       ),
-      activity: field({ kind: 'tag' }, 'Activity at this stop.'),
-      dwell: positive('Duration in seconds.'),
-      sides: field(
-        {
-          kind: 'list',
-          of: { kind: 'enum', values: ['front', 'left', 'right', 'back'] },
-          maxItems: 4,
-        },
-        'Access sides.',
-      ),
+      activity: req(T_TAG, 'Activity at this stop.'),
+      dwell: req(T_POS, 'Duration in seconds.'),
+      sides: req(lst(enm(['front', 'left', 'right', 'back']), 4), 'Access sides.'),
       outward: flag('Face away from the prop.'),
     },
-  },
-  world_fixture: {
-    ...base,
-    id: 'world_fixture',
-    doc: 'Placement rules',
-    example: example('world_fixture', 'asset = bench; role = seat; half = (0.7, 0.35);'),
-    fields: {
-      pole: {
-        type: { kind: 'enum', values: ['emitter', 'signal'] },
-        optional: true,
-        doc: 'Spacing class for pole fixtures.',
-      },
-      paints: {
-        type: { kind: 'list', of: { kind: 'tag' }, maxItems: 64 },
-        optional: true,
-        doc: 'Compatible model variants for deterministic paint selection.',
-      },
-      asset: field({ kind: 'asset' }, 'Placed model or variant.'),
-      role: field({ kind: 'tag' }, 'Dressing role.'),
-      half: field(pair, 'Planning half extents in metres.'),
-      solid: { ...positive('Walker obstruction height.'), optional: true },
-      mount: { type: pair, optional: true, doc: 'Vertical mount interval in metres.' },
+    mod,
+  ),
+  world_fixture: modSchema(
+    'world_fixture',
+    'Placement rules',
+    'asset = bench; role = seat; half = (0.7, 0.35);',
+    {
+      pole: opt(enm(['emitter', 'signal']), 'Spacing class for pole fixtures.'),
+      paints: opt(lst(T_TAG, 64), 'Compatible model variants for deterministic paint selection.'),
+      asset: req(T_ASSET, 'Placed model or variant.'),
+      role: req(T_TAG, 'Dressing role.'),
+      half: req(T_VEC2, 'Planning half extents in metres.'),
+      solid: opt(T_POS, 'Walker obstruction height.'),
+      mount: opt(T_VEC2, 'Vertical mount interval in metres.'),
       hangs: flag('Requires support above ground.'),
       underfoot: flag('Does not block walkers.'),
       modern: flag('Usable in modern streets.'),
       crown: flag('Blocks tree crowns.'),
       glow: flag('Emits local glow.'),
-      light: {
-        type: { kind: 'record', schema: 'fixture_light' },
-        optional: true,
-        doc: 'Point light.',
-      },
-      stop: {
-        type: { kind: 'record', schema: 'fixture_stop' },
-        optional: true,
-        doc: 'Resident stop.',
-      },
+      light: opt(rec('fixture_light'), 'Point light.'),
+      stop: opt(rec('fixture_stop'), 'Resident stop.'),
     },
-  },
+    mod,
+  ),
 } as const satisfies Record<string, RegisteredSchema>;

@@ -1,15 +1,28 @@
 import { WORLD_HEIGHT_LIMIT } from '../../project/world/limits';
 import { gradeForAudit, round2, type AuditQualityGrade } from '@ashfox/internal-contracts';
-import { type WorldHeightfield, type WorldProduct } from '../../compiler/world/contract';
+import {
+  type WorldHeightfield,
+  type WorldNavNode,
+  type WorldProduct,
+} from '../../compiler/world/contract';
 import { findBridgeDeckAt } from '../../compiler/world/bridgeDeck';
 import { padClearanceDelta } from '../../compiler/world/placement';
 import { measureRoadTerrainSlope } from '../../compiler/world/noise';
 import { createScatterPolicies } from '../../compiler/world/scatterPolicy';
-import { auditVillageSettlements } from '../../compiler/world/village';
+import {
+  auditGatehouseRoadContinuity,
+  auditRetainingWallWalkability,
+  auditSkylineHierarchy,
+  auditStreetFrontageAlignment,
+  auditVillageSettlements,
+  auditZeroParcelOverlap,
+  type SettlementGateAuditResult,
+} from '../../compiler/world/village';
 import {
   createStreetTreeObstacleIndex,
   scatterStreetObstacle,
 } from '../../compiler/world/village/streetTreeObstacles';
+import { isTerrainWalkable, navSurfaceY } from '../../compiler/world/walkability';
 import type { WorldGltfBundle } from '../../export/targets/gltf/world/worldGltf';
 import { checkChunkDrawBudget } from './drawBudget';
 import {
@@ -23,8 +36,7 @@ import {
   createCivilPathQueries,
   type CivilAuditGateId,
 } from './civilAudit';
-import { checkNavGrounding, checkRoadCrossings } from './navigation';
-import { collectSettlementHardGates, type SettlementAuditGateId } from './settlementGates';
+import { collectVillageLifeGates, type VillageLifeGateId } from './villageLife';
 
 import { placementViolations } from '../../compiler/world/placementFacts';
 type WorldAuditGateId =
@@ -46,7 +58,12 @@ type WorldAuditGateId =
   | 'road_crossing'
   | 'nav_grounding'
   | 'village_walkability'
-  | SettlementAuditGateId
+  | 'street_frontage_alignment'
+  | 'zero_parcel_overlap'
+  | 'gatehouse_road_continuity'
+  | 'retaining_wall_step_walkability'
+  | 'skyline_hierarchy'
+  | VillageLifeGateId
   | CivilAuditGateId;
 
 interface WorldAuditSuggestedFix {
@@ -408,6 +425,103 @@ const checkPlacements = (world: WorldProduct): WorldAuditGateResult => {
     targets,
   };
 };
+
+const checkRoadCrossings = (product: WorldProduct) => {
+  const bad = product.crossings.filter((c) => !c.bridged);
+  return {
+    unbridged: bad.length,
+    gate: {
+      id: 'road_crossing' as const,
+      passed: bad.length === 0,
+      message:
+        bad.length === 0
+          ? `All ${product.crossings.length} road/water crossing(s) are spanned by a bridge deck.`
+          : `Detected ${bad.length} unbridged road/water crossing(s): ${bad
+              .map((c) => `${c.roadName} over ${c.riverId}`)
+              .join(', ')}. Declare a bridge on the road or reroute it.`,
+      targets: bad.map((c) => c.id),
+    },
+  };
+};
+
+const isUngroundedNode = (
+  product: WorldProduct,
+  ferries: ReadonlySet<string>,
+  n: WorldNavNode,
+): boolean => {
+  if (n.kind === 'cave') return false;
+  if (n.kind === 'junction' && ferries.has(n.id.split(':')[1] ?? '')) return false;
+  const [x, y, z] = n.position;
+  return !isTerrainWalkable(product, x, z) || Math.abs(y - navSurfaceY(product, x, z)) > 0.05;
+};
+
+const checkNavGrounding = (product: WorldProduct): WorldAuditGateResult => {
+  const ids = new Set(product.navGraph.nodes.map((n) => n.id));
+  const ferries = new Set(product.roads.filter((r) => r.routeKind === 'ferry').map((r) => r.name));
+  const bad = [
+    ...product.landmarks.map((lm) => `landmark:${lm.name}`).filter((id) => !ids.has(id)),
+    ...product.zones.map((z) => `zone:${z.name}`).filter((id) => !ids.has(id)),
+    ...product.navGraph.nodes.filter((n) => isUngroundedNode(product, ferries, n)).map((n) => n.id),
+  ];
+  return {
+    id: 'nav_grounding',
+    passed: bad.length === 0,
+    message:
+      bad.length === 0
+        ? `All ${product.navGraph.nodes.length} nav node(s) are grounded on walkable surface.`
+        : `Detected ${bad.length} unreachable or ungrounded nav target(s): ${bad.join(', ')}.`,
+    targets: bad,
+  };
+};
+
+const SETTLEMENT_GATES: ReadonlyArray<
+  readonly [WorldAuditGateId, (p: WorldProduct) => SettlementGateAuditResult, string, string]
+> = [
+  [
+    'street_frontage_alignment',
+    auditStreetFrontageAlignment,
+    'All synthesized settlement buildings align cleanly with street frontages.',
+    'Street frontage alignment violation(s)',
+  ],
+  [
+    'zero_parcel_overlap',
+    auditZeroParcelOverlap,
+    'Zero parcel or building footprint overlaps detected.',
+    'Parcel/building overlap violation(s)',
+  ],
+  [
+    'gatehouse_road_continuity',
+    auditGatehouseRoadContinuity,
+    'All fortified gatehouses straddle incoming roads with zero wall collisions.',
+    'Gatehouse road continuity issue(s)',
+  ],
+  [
+    'retaining_wall_step_walkability',
+    auditRetainingWallWalkability,
+    'All stepped streets and masonry retaining walls satisfy walkability checks.',
+    'Retaining wall/stepped street issue(s)',
+  ],
+  [
+    'skyline_hierarchy',
+    auditSkylineHierarchy,
+    'Settlement vertical massing maintains rising skyline pyramid hierarchy.',
+    'Skyline hierarchy issue(s)',
+  ],
+];
+
+const collectSettlementHardGates = (product: WorldProduct): readonly WorldAuditGateResult[] => [
+  ...SETTLEMENT_GATES.map(([id, run, okMsg, failLabel]) => {
+    const res = run(product);
+    return {
+      id,
+      passed: res.passed,
+      message: res.passed ? okMsg : `${failLabel}: ${res.issues.join(', ')}.`,
+      targets: res.issues,
+    };
+  }),
+  ...collectVillageLifeGates(product),
+];
+
 const collectWorldGates = (product: WorldProduct, bundle?: WorldGltfBundle) => {
   const civilQueries = createCivilPathQueries(product);
   const pad = checkPadClearance(product);

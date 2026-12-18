@@ -5,7 +5,7 @@ import { OUTWARD } from '../../compiler/structure/spatial';
 import { analyzeBlankExteriorWalls, type BlankWallSummary } from './blankWall';
 import { isExteriorAir, type EnclosureResult } from './enclosure';
 import type { PaletteStateMeta } from './paletteMeta';
-import { scoreStructureSpecs, structureScoreSpec } from './scoreSpec';
+import { scoreStructureSpecs } from '../contract';
 
 interface FacadeStats {
   readonly facadeReliefRatio: number;
@@ -225,7 +225,7 @@ export const evaluateArchitecture = (
 ) => {
   const r = archRatios(grid, blockCount, shapeKinds, interiorCells, accessibleDoorways, facade);
   return scoreStructureSpecs('architecture', [
-    structureScoreSpec(
+    [
       'arch.footprint',
       'Structural Massing & Scale',
       r.footprint,
@@ -234,8 +234,8 @@ export const evaluateArchitecture = (
       200,
       `${blockCount} blocks across ${grid.size.join('x')}`,
       'Expand structural footprint and vertical massing.',
-    ),
-    structureScoreSpec(
+    ],
+    [
       'arch.roof_craft',
       'Roof Form & Silhouette',
       r.roof,
@@ -244,8 +244,8 @@ export const evaluateArchitecture = (
       20,
       r.roofDetail,
       'Add pitched stair/slab roof, overhang trim, dormers, or chimney silhouette.',
-    ),
-    structureScoreSpec(
+    ],
+    [
       'arch.form_variety',
       'Form & Shape Variety',
       r.form,
@@ -254,8 +254,8 @@ export const evaluateArchitecture = (
       6,
       `${shapeKinds} distinct block shapes`,
       'Combine stairs, slabs, walls, fences, and trims for richer form contrast.',
-    ),
-    structureScoreSpec(
+    ],
+    [
       'arch.composition',
       'Spatial Composition',
       r.comp,
@@ -264,7 +264,7 @@ export const evaluateArchitecture = (
       3,
       `${grid.rooms.length} declared rooms, ${interiorCells} interior cells`,
       'Organize multi-room or multi-floor layouts with clear entrances.',
-    ),
+    ],
   ]);
 };
 
@@ -314,7 +314,7 @@ export const evaluateFacade = (
 ) => {
   const r = facadeRatios(grid, accessibleDoorways, facade, trimCount);
   return scoreStructureSpecs('facade', [
-    structureScoreSpec(
+    [
       'facade.relief',
       'Facade Relief & Depth',
       r.relief,
@@ -323,8 +323,8 @@ export const evaluateFacade = (
       0.16,
       r.reliefDetail,
       'Break flat walls with recessed windows, shutters, sills, lintels, and pilasters.',
-    ),
-    structureScoreSpec(
+    ],
+    [
       'facade.openings',
       'Openings & Fenestration Rhythm',
       r.openings,
@@ -333,8 +333,8 @@ export const evaluateFacade = (
       0.1,
       `${Math.round(facade.openingRatio * 100)}% openings, ${accessibleDoorways} doorway(s)`,
       'Add framed windows and doors across primary elevations.',
-    ),
-    structureScoreSpec(
+    ],
+    [
       'facade.framing',
       'Timber/Stone Structural Framing',
       ramp(facade.framingBlocks + grid.semanticStats.facadeCount * 4, 2, 16),
@@ -343,8 +343,8 @@ export const evaluateFacade = (
       16,
       `${facade.framingBlocks} framing/column elements`,
       'Add corner posts, horizontal timber beams, or plinth stone trims.',
-    ),
-    structureScoreSpec(
+    ],
+    [
       'facade.accents',
       'Exterior Lanterns & Trim Accents',
       r.accents,
@@ -353,6 +353,6 @@ export const evaluateFacade = (
       6,
       `${facade.exteriorAccents} exterior accent blocks`,
       'Mount exterior wall lanterns, shutters, flower boxes, or porch railings.',
-    ),
+    ],
   ]);
 };

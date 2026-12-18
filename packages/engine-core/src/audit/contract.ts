@@ -1,5 +1,10 @@
 import type { AuditGateId } from '../../../library/sdk/language/audit';
-import type { AuditQualityGrade } from '@ashfox/internal-contracts';
+import {
+  auditSubmetric,
+  round2,
+  type AuditQualityGrade,
+  type AuditSubmetricShape,
+} from '@ashfox/internal-contracts';
 import type { AssetQualityProfile, CompiledModel } from '../model/compiled';
 import type { AssetAuthoringTelemetry } from '../model/telemetry';
 
@@ -132,4 +137,59 @@ export const PROFILE_WEIGHTS: Readonly<Record<AssetQualityProfile, ProfileWeight
     rigAndMotion: 5,
     uvEfficiency: 5,
   },
+};
+
+type StructureScoreTuple = readonly [
+  id: string,
+  label: string,
+  ratio: number,
+  maxScore: number,
+  value: number,
+  target: number,
+  detail: string,
+  fix: string,
+];
+
+export const scoreStructureSpecs = <P extends string>(
+  pillar: P,
+  specs: readonly StructureScoreTuple[],
+): {
+  readonly score: number;
+  readonly metrics: readonly AuditSubmetricShape[];
+  readonly deductions: readonly {
+    readonly metricId: string;
+    readonly pillar: P;
+    readonly lostPoints: number;
+    readonly summary: string;
+    readonly targets: readonly string[];
+    readonly fix: string;
+  }[];
+} => {
+  const metrics: AuditSubmetricShape[] = [];
+  const deductions: Array<{
+    readonly metricId: string;
+    readonly pillar: P;
+    readonly lostPoints: number;
+    readonly summary: string;
+    readonly targets: readonly string[];
+    readonly fix: string;
+  }> = [];
+  let score = 0;
+  for (const [id, label, ratio, maxScore, value, target, detail, fix] of specs) {
+    const metric = auditSubmetric(id, label, ratio, maxScore, value, target, detail);
+    metrics.push(metric);
+    score += metric.score;
+    const lostPoints = round2(metric.maxScore - metric.score);
+    if (lostPoints > 0.25) {
+      deductions.push({
+        metricId: metric.id,
+        pillar,
+        lostPoints,
+        summary: `${metric.label}: ${metric.detail}`,
+        targets: [],
+        fix,
+      });
+    }
+  }
+  return { score: round2(score), metrics, deductions };
 };

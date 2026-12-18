@@ -1,191 +1,132 @@
-import type { FieldType, RegisteredSchema } from '@ashfox/internal-contracts';
-const field = <const T extends FieldType>(type: T, doc: string) =>
-  ({ type, doc, optional: false }) as const;
-const optional = <const T extends FieldType>(type: T, doc: string) =>
-  ({ type, doc, optional: true }) as const;
-const base = { since: 1, kinds: ['module'] } as const;
-const sample = (id: string, body: string) =>
-  'ashfox 1 module example { export design Example : ' + id + ' { ' + body + ' } }';
-const number = { kind: 'number', unit: 'none' } as const;
-const asset = { kind: 'asset' } as const;
-const pair = { kind: 'vec2', unit: 'none' } as const;
+import type { RegisteredSchema } from '@ashfox/internal-contracts';
+import {
+  T_ASSET,
+  T_COLOR,
+  T_NUM,
+  T_RATIO,
+  T_TAG,
+  T_VEC2,
+  enm,
+  lst,
+  modSchema,
+  opt,
+  rec,
+  req,
+} from '../program/syntax/schemaDsl';
+
 const metres = { kind: 'vec2', unit: 'metre' } as const;
-const rules = {
-  kind: 'list',
-  of: { kind: 'record', schema: 'terrain_rule' },
-  minItems: 1,
-  maxItems: 64,
-} as const;
+const rules = lst(rec('terrain_rule'), 64, 1);
+
 export const biomeSchemas = {
-  terrain_catalog: {
-    ...base,
-    id: 'terrain_catalog',
-    doc: 'Grid order, then remaining IDs sorted',
-    example: sample('terrain_catalog', 'biomes = [Meadow]; climates = [Mild]; primary = Mild;'),
-    fields: {
-      biomes: field({ kind: 'list', of: asset, minItems: 1, maxItems: 256 }, 'Biome grid order.'),
-      climates: field(
-        { kind: 'list', of: asset, minItems: 1, maxItems: 256 },
-        'Climate grid order.',
-      ),
-      primary: field(asset, 'Default region climate.'),
+  terrain_catalog: modSchema(
+    'terrain_catalog',
+    'Grid order, then remaining IDs sorted',
+    'biomes = [Meadow]; climates = [Mild]; primary = Mild;',
+    {
+      biomes: req(lst(T_ASSET, 256, 1), 'Biome grid order.'),
+      climates: req(lst(T_ASSET, 256, 1), 'Climate grid order.'),
+      primary: req(T_ASSET, 'Default region climate.'),
     },
-  },
-  yard_band: {
-    ...base,
-    id: 'yard_band',
-    doc: 'Yard planting elevations',
-    example: sample('yard_band', 'min = 12;'),
-    fields: {
-      min: optional(number, 'Inclusive lower bound.'),
-      below: optional(number, 'Exclusive upper bound.'),
+  ),
+  yard_band: modSchema('yard_band', 'Yard planting elevations', 'min = 12;', {
+    min: opt(T_NUM, 'Inclusive lower bound.'),
+    below: opt(T_NUM, 'Exclusive upper bound.'),
+  }),
+  biome_flora: modSchema(
+    'biome_flora',
+    'Dry ground cover',
+    'query = { all = [flower]; }; density = 0.2;',
+    {
+      query: req(rec('asset_query'), 'Plant tags.'),
+      density: req(T_RATIO, 'Coverage fraction.'),
     },
-  },
-  biome_flora: {
-    ...base,
-    id: 'biome_flora',
-    doc: 'Dry ground cover',
-    example: sample('biome_flora', 'query = { all = [flower]; }; density = 0.2;'),
-    fields: {
-      query: field({ kind: 'record', schema: 'asset_query' }, 'Plant tags.'),
-      density: field({ ...number, min: 0, max: 1 }, 'Coverage fraction.'),
+  ),
+  biome_range: modSchema(
+    'biome_range',
+    'Inclusive climate bounds',
+    'temperature = (0, 1); humidity = (0, 1);',
+    {
+      temperature: req(T_VEC2, 'Temperature interval.'),
+      humidity: req(T_VEC2, 'Moisture interval.'),
     },
-  },
-  biome_range: {
-    ...base,
-    id: 'biome_range',
-    doc: 'Inclusive climate bounds',
-    example: sample('biome_range', 'temperature = (0, 1); humidity = (0, 1);'),
-    fields: {
-      temperature: field(pair, 'Temperature interval.'),
-      humidity: field(pair, 'Moisture interval.'),
-    },
-  },
-  climate_rule: {
-    ...base,
-    id: 'climate_rule',
-    doc: 'First matching ground cover',
-    example: sample('climate_rule', 'biome = Meadow;'),
-    fields: {
-      biome: field(asset, 'Biome reference.'),
-      temperature_below: optional(number, 'Exclusive upper temperature bound.'),
-      sediment_max: optional(number, 'Maximum sediment.'),
-      sediment_above: optional(number, 'Exclusive lower sediment bound.'),
-      fertility_above: optional(
-        number,
-        'Exclusive lower moisture bound after sediment enrichment.',
-      ),
-    },
-  },
-  climate_profile: {
-    ...base,
-    id: 'climate_profile',
-    doc: 'Terrain choices',
-    example: sample(
-      'climate_profile',
-      'label = mild; temperature = 0.5; humidity = 0.5; exposed = Ridge; submerged = Deep; channel = Bed; cover = [{biome = Meadow;}];',
-    ),
-    fields: {
-      label: field({ kind: 'tag' }, 'Region climate name.'),
-      temperature: field(number, 'Base temperature.'),
-      humidity: field(number, 'Base humidity.'),
-      submerged: field(asset, 'Submerged ground.'),
-      channel: field(asset, 'River channels.'),
-      exposed: field(asset, 'Exposed substrate.'),
-      shore: optional(asset, 'Low shoreline.'),
-      frozen_cover: optional(asset, 'Frozen high ground.'),
-      snow_line: optional(pair, 'Normal and cold snow lines.'),
-      cover: field(
-        { kind: 'list', of: { kind: 'record', schema: 'climate_rule' }, minItems: 1, maxItems: 64 },
+  ),
+  climate_rule: modSchema('climate_rule', 'First matching ground cover', 'biome = Meadow;', {
+    biome: req(T_ASSET, 'Biome reference.'),
+    temperature_below: opt(T_NUM, 'Exclusive upper temperature bound.'),
+    sediment_max: opt(T_NUM, 'Maximum sediment.'),
+    sediment_above: opt(T_NUM, 'Exclusive lower sediment bound.'),
+    fertility_above: opt(T_NUM, 'Exclusive lower moisture bound after sediment enrichment.'),
+  }),
+  climate_profile: modSchema(
+    'climate_profile',
+    'Terrain choices',
+    'label = mild; temperature = 0.5; humidity = 0.5; exposed = Ridge; submerged = Deep; channel = Bed; cover = [{biome = Meadow;}];',
+    {
+      label: req(T_TAG, 'Region climate name.'),
+      temperature: req(T_NUM, 'Base temperature.'),
+      humidity: req(T_NUM, 'Base humidity.'),
+      submerged: req(T_ASSET, 'Submerged ground.'),
+      channel: req(T_ASSET, 'River channels.'),
+      exposed: req(T_ASSET, 'Exposed substrate.'),
+      shore: opt(T_ASSET, 'Low shoreline.'),
+      frozen_cover: opt(T_ASSET, 'Frozen high ground.'),
+      snow_line: opt(T_VEC2, 'Normal and cold snow lines.'),
+      cover: req(
+        lst(rec('climate_rule'), 64, 1),
         'Ordered choices ending with an unconditional biome.',
       ),
     },
-  },
-  terrain_condition: {
-    ...base,
-    id: 'terrain_condition',
-    doc: 'Match all ranges',
-    example: sample('terrain_condition', 'moisture = (0, 1);'),
-    fields: {
-      altitude_above: optional(number, 'Height above sea level strictly above this threshold.'),
-      altitude_below: optional(number, 'Height above sea level strictly below this threshold.'),
-      altitude_max: optional(number, 'Height above sea level at most this threshold.'),
-      detail_above: optional(number, 'Fine noise strictly above this threshold.'),
-      noise_above: optional(number, 'Broad noise strictly above this threshold.'),
-      noise_below: optional(number, 'Broad noise strictly below this threshold.'),
-      normal_below: optional(
-        number,
-        'Vertical component of the surface normal strictly below this threshold.',
-      ),
-      normal_min: optional(
-        number,
-        'Vertical component of the surface normal at least this threshold.',
-      ),
-      river_min: optional(number, 'River influence at least this threshold.'),
-      strata_above: optional(number, 'Rock band signal strictly above this threshold.'),
-      strata_below: optional(number, 'Rock band signal strictly below this threshold.'),
-      slope: optional({ kind: 'vec2', unit: 'degree' }, 'Slope in degrees.'),
-      height: optional(metres, 'Height above sea level.'),
-      moisture: optional(pair, 'Soil moisture.'),
-      distance_to_water: optional(metres, 'Distance to a wet cell.'),
-      noise: optional(pair, 'Broad terrain noise.'),
-    },
-  },
-  terrain_rule: {
-    ...base,
-    id: 'terrain_rule',
-    doc: 'First match wins',
-    example: sample('terrain_rule', 'surface = Stone;'),
-    fields: {
-      surface: field(asset, 'Surface reference.'),
-      when: optional({ kind: 'record', schema: 'terrain_condition' }, 'Selection ranges.'),
-    },
-  },
-  terrain_overlay: {
-    ...base,
-    id: 'terrain_overlay',
-    doc: 'Shared rules',
-    example: sample(
-      'terrain_overlay',
-      'river = (0.1, 0.5); surfaces = [{surface = Stone; when = { river_min = 0.2; };}];',
+  ),
+  terrain_condition: modSchema('terrain_condition', 'Match all ranges', 'moisture = (0, 1);', {
+    altitude_above: opt(T_NUM, 'Height above sea level strictly above this threshold.'),
+    altitude_below: opt(T_NUM, 'Height above sea level strictly below this threshold.'),
+    altitude_max: opt(T_NUM, 'Height above sea level at most this threshold.'),
+    detail_above: opt(T_NUM, 'Fine noise strictly above this threshold.'),
+    noise_above: opt(T_NUM, 'Broad noise strictly above this threshold.'),
+    noise_below: opt(T_NUM, 'Broad noise strictly below this threshold.'),
+    normal_below: opt(
+      T_NUM,
+      'Vertical component of the surface normal strictly below this threshold.',
     ),
-    fields: {
-      river: field(pair, 'Open interval of river influence for the overlay.'),
-      surfaces: field(rules, 'Rules evaluated first.'),
+    normal_min: opt(T_NUM, 'Vertical component of the surface normal at least this threshold.'),
+    river_min: opt(T_NUM, 'River influence at least this threshold.'),
+    strata_above: opt(T_NUM, 'Rock band signal strictly above this threshold.'),
+    strata_below: opt(T_NUM, 'Rock band signal strictly below this threshold.'),
+    slope: opt({ kind: 'vec2', unit: 'degree' }, 'Slope in degrees.'),
+    height: opt(metres, 'Height above sea level.'),
+    moisture: opt(T_VEC2, 'Soil moisture.'),
+    distance_to_water: opt(metres, 'Distance to a wet cell.'),
+    noise: opt(T_VEC2, 'Broad terrain noise.'),
+  }),
+  terrain_rule: modSchema('terrain_rule', 'First match wins', 'surface = Stone;', {
+    surface: req(T_ASSET, 'Surface reference.'),
+    when: opt(rec('terrain_condition'), 'Selection ranges.'),
+  }),
+  terrain_overlay: modSchema(
+    'terrain_overlay',
+    'Shared rules',
+    'river = (0.1, 0.5); surfaces = [{surface = Stone; when = { river_min = 0.2; };}];',
+    {
+      river: req(T_VEC2, 'Open interval of river influence for the overlay.'),
+      surfaces: req(rules, 'Rules evaluated first.'),
     },
-  },
-  biome: {
-    ...base,
-    id: 'biome',
-    doc: 'Terrain cover',
-    example: sample('biome', 'surfaces = [{surface = Stone;}]; horizon = #ababab;'),
-    fields: {
-      yard: optional(
-        { kind: 'record', schema: 'yard_band' },
-        'Include tree weights in yards within this elevation band.',
-      ),
-      tags: optional({ kind: 'list', of: { kind: 'tag' }, maxItems: 128 }, 'Biome traits.'),
-      strata: optional(
-        { kind: 'list', of: asset, minItems: 1, maxItems: 2 },
-        'Rock surfaces from shallow to deep.',
-      ),
-      flora: optional(
-        { kind: 'list', of: { kind: 'record', schema: 'biome_flora' }, maxItems: 64 },
-        'Plant selections.',
-      ),
-      climate: optional(
-        { kind: 'record', schema: 'biome_range' },
-        'Select land in this temperature and humidity range.',
-      ),
-      splat: optional(
-        { kind: 'enum', values: ['rock', 'frozen', 'vegetated', 'sand'] },
-        'Terrain blend channel.',
-      ),
-      overlay: optional(asset, 'Shared priority rules.'),
-      surfaces: field(rules, 'End with an unconditional surface.'),
-      base: optional(asset, 'Coarse terrain surface.'),
-      slot: optional(asset, 'Variant atlas slot for the base material.'),
-      horizon: field({ kind: 'color' }, 'Far terrain colour.'),
+  ),
+  biome: modSchema(
+    'biome',
+    'Terrain cover',
+    'surfaces = [{surface = Stone;}]; horizon = #ababab;',
+    {
+      yard: opt(rec('yard_band'), 'Include tree weights in yards within this elevation band.'),
+      tags: opt(lst(T_TAG, 128), 'Biome traits.'),
+      strata: opt(lst(T_ASSET, 2, 1), 'Rock surfaces from shallow to deep.'),
+      flora: opt(lst(rec('biome_flora'), 64), 'Plant selections.'),
+      climate: opt(rec('biome_range'), 'Select land in this temperature and humidity range.'),
+      splat: opt(enm(['rock', 'frozen', 'vegetated', 'sand']), 'Terrain blend channel.'),
+      overlay: opt(T_ASSET, 'Shared priority rules.'),
+      surfaces: req(rules, 'End with an unconditional surface.'),
+      base: opt(T_ASSET, 'Coarse terrain surface.'),
+      slot: opt(T_ASSET, 'Variant atlas slot for the base material.'),
+      horizon: req(T_COLOR, 'Far terrain colour.'),
     },
-  },
+  ),
 } as const satisfies Record<string, RegisteredSchema>;

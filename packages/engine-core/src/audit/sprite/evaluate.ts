@@ -5,17 +5,16 @@ import {
   rankTopAuditDeductions,
   round2,
 } from '@ashfox/internal-contracts';
-import { DEFAULT_ASHFOX_SETTINGS, resolveSettings, type AshfoxAuditSettings } from '../../settings';
-import type { AuditSubmetric } from '../contract';
 import {
-  type SpriteAuditDeduction,
-  type SpriteAuditGateResult,
-  type SpriteAuditInput,
-  type SpriteAuditOptions,
-  type SpriteAuditPillarId,
-  type SpriteAuditPillarReport,
-  type SpriteAuditReport,
-} from './contract';
+  DEFAULT_ASHFOX_SETTINGS,
+  resolveSettings,
+  type AshfoxAuditSettings,
+  type AshfoxSettingsOverride,
+} from '../../settings';
+import type { SpriteAuthoringTelemetry } from '../../compiler/sprite/contract';
+import type { SpriteNineSlice, SpriteProfile } from '../../project/sprite/contract';
+import type { CanonicalTextureRaster } from '../../textures/textureRecipe/raster';
+import type { AuditProfileSource, AuditSubmetric, QualityGrade } from '../contract';
 import { nonTileEdgeDefinitionScore } from './profiles';
 import type { SpriteRasterStats } from './stats';
 import {
@@ -29,6 +28,74 @@ import {
   spriteMetric,
   type SpriteMetricSpec,
 } from './profiles';
+
+export type SpriteAuditPillarId = 'silhouette' | 'color' | 'surface';
+
+type SpriteGateId =
+  | 'non_empty_canvas'
+  | 'edge_smoothness'
+  | 'tonal_contrast_headroom'
+  | 'clip_containment'
+  | 'tile_seamless_wrap'
+  | 'anti_raw_noise'
+  | 'tile_block_colors'
+  | 'tile_confetti_ratio'
+  | 'tile_luminance_spread'
+  | 'nine_slice_margins'
+  | 'nine_slice_stretch_invariance'
+  | 'crosshair_symmetry'
+  | 'hud_bar_separation'
+  | 'decal_soft_alpha'
+  | 'decal_no_border_clip';
+
+export interface SpriteAuditGateResult {
+  readonly id: SpriteGateId;
+  readonly passed: boolean;
+  readonly message: string;
+  readonly fix: string;
+}
+
+export interface SpriteAuditPillarReport {
+  readonly id: SpriteAuditPillarId;
+  readonly label: string;
+  readonly score: number;
+  readonly maxScore: number;
+  readonly metrics: readonly AuditSubmetric[];
+}
+
+export interface SpriteAuditDeduction {
+  readonly metricId: string;
+  readonly pillar: SpriteAuditPillarId | 'gate';
+  readonly lostPoints: number;
+  readonly summary: string;
+  readonly fix: string;
+}
+
+interface SpriteAuditInput {
+  readonly profile: SpriteProfile;
+  readonly nineSlice?: SpriteNineSlice;
+  readonly raster: CanonicalTextureRaster;
+  readonly telemetry: SpriteAuthoringTelemetry;
+}
+
+interface SpriteAuditOptions {
+  readonly profile?: SpriteProfile;
+  readonly threshold?: number;
+  readonly settings?: AshfoxSettingsOverride;
+}
+
+export interface SpriteAuditReport {
+  readonly schemaVersion: 1;
+  readonly profile: SpriteProfile;
+  readonly profileSource: AuditProfileSource;
+  readonly threshold: number;
+  readonly passed: boolean;
+  readonly score: number;
+  readonly grade: QualityGrade;
+  readonly hardGates: readonly SpriteAuditGateResult[];
+  readonly pillars: readonly SpriteAuditPillarReport[];
+  readonly topDeductions: readonly SpriteAuditDeduction[];
+}
 
 const spriteGate = (
   id: SpriteAuditGateResult['id'],

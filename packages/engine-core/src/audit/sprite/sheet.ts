@@ -1,5 +1,4 @@
-import { evaluateSpriteQuality } from './evaluate';
-import type { SpriteAuditReport } from './contract';
+import { evaluateSpriteQuality, type SpriteAuditReport } from './evaluate';
 import type { SpriteProduct } from '../../compiler/sprite/contract';
 import { blendPixelOver, createCanonicalRaster } from '../../compiler/sprite/raster';
 import { relativeLuminance } from '../../textures/oklch';

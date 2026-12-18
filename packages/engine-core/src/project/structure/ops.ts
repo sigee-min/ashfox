@@ -5,6 +5,8 @@ import type { AshfoxBlock, AshfoxNamedBlock, AshfoxStatement } from '../program/
 import {
   isSocketSchema,
   ROOM_MATERIALS,
+  type StructureCanopyOp,
+  type StructureLimbOp,
   type StructureOp,
   type StructureSourceOp,
 } from './contract';
@@ -12,7 +14,6 @@ import type { InteriorRoomOp } from './interiorDef';
 import { parseFacadeOp, parseWeatheringOp } from './feature';
 import { parseRoofOp, parseStaircaseOp } from './featureInterior';
 import { parseInteriorOp } from './interior';
-import { parseCanopyOp, parseLimbOp } from './treeOps';
 import {
   asFacing,
   asInt,
@@ -20,6 +21,7 @@ import {
   asOptStr,
   asRotate,
   asScalar,
+  asStr,
   asVec2,
   asVec3,
   failAst,
@@ -43,6 +45,36 @@ const fields = {
   ),
   repeat: blockSchema('repeat', [], ['axis', 'count', 'step']),
   mirror: blockSchema('mirror', [], ['axis', 'at']),
+  limb: blockSchema('limb', [], ['from', 'to', 'mid', 'radius', 'end_radius', 'block']),
+  canopy: blockSchema('canopy', [], ['at', 'radii', 'block', 'density', 'hollow', 'droop']),
+};
+
+const parseLimbOp = (stmt: AshfoxNamedBlock, file: string): StructureLimbOp => {
+  const attrs = attributes(stmt.block, file, fields.limb);
+  return {
+    op: 'limb',
+    from: asVec3(file, stmt.span, attrs.from, 'from'),
+    to: asVec3(file, stmt.span, attrs.to, 'to'),
+    ...(attrs.mid ? { mid: asVec3(file, stmt.span, attrs.mid, 'mid') } : {}),
+    radius: asScalar(file, stmt.span, attrs.radius, 'radius'),
+    ...(attrs.end_radius
+      ? { endRadius: asScalar(file, stmt.span, attrs.end_radius, 'end_radius') }
+      : {}),
+    block: asStr(file, stmt.span, attrs.block, 'block'),
+  };
+};
+
+const parseCanopyOp = (stmt: AshfoxNamedBlock, file: string): StructureCanopyOp => {
+  const attrs = attributes(stmt.block, file, fields.canopy);
+  return {
+    op: 'canopy',
+    center: asVec3(file, stmt.span, attrs.at, 'at'),
+    radii: asVec3(file, stmt.span, attrs.radii, 'radii'),
+    block: asStr(file, stmt.span, attrs.block, 'block'),
+    ...(attrs.density ? { density: asScalar(file, stmt.span, attrs.density, 'density') } : {}),
+    ...(attrs.hollow ? { hollow: asScalar(file, stmt.span, attrs.hollow, 'hollow') } : {}),
+    ...(attrs.droop ? { droop: asScalar(file, stmt.span, attrs.droop, 'droop') } : {}),
+  };
 };
 
 const SIMPLE_OPS = new Set(['set', 'carve', 'box', 'hollow', 'walls', 'frame']);

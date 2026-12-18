@@ -1,4 +1,4 @@
-import { normalizeLookColor, opaqueLookColor } from '../world/lookColor';
+import { normalizeLookColor, opaqueLookColor } from '../program/syntax/lookFields';
 import { type LookPresetId } from '../../../../../packages/library/sdk/spec/look';
 import type {
   AshfoxBlock,

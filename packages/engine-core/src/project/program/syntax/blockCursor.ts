@@ -1,13 +1,11 @@
 import { failDecl } from '../../directory/declTokens';
-import { afterStatement } from '@ashfox/internal-contracts/program';
-import { declFailure, type DiagnosticDetails } from '@ashfox/internal-contracts';
+import { afterStatement, PROGRAM_PARSE_NESTING_LIMIT } from '@ashfox/internal-contracts/program';
+import { declFailure, toSnakeCaseTrap, type DiagnosticDetails } from '@ashfox/internal-contracts';
 import { freeze } from '../../../immutable';
 import { snakeDetails, docsHint } from '../../source/suggest';
-import { toSnakeCaseTrap } from '@ashfox/internal-contracts';
 import type { SourceSpan } from '../../source/contract';
 import type { AshfoxParseDiagnostic } from './blockAst';
 import type { ProgramToken } from './lex';
-import { PROGRAM_PARSE_NESTING_LIMIT } from '../../limits';
 
 export class BlockAbort extends Error {}
 

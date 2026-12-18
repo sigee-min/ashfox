@@ -4,7 +4,7 @@ import type {
   StructureBakedMesh,
   StructureGrid,
 } from '../../compiler/structure/contract';
-import { scoreStructureSpecs, structureScoreSpec } from './scoreSpec';
+import { scoreStructureSpecs } from '../contract';
 
 export const computeMeshAndSemanticRatios = (
   grid: StructureGrid,
@@ -57,7 +57,7 @@ export const evaluateCraftPillar = (
 ) => {
   const r = craftRatios(grid, m, mesh);
   return scoreStructureSpecs('craft', [
-    structureScoreSpec(
+    [
       'craft.palette',
       'Material Palette Richness',
       ramp(m.distinctMaterials, 3, 10),
@@ -66,8 +66,8 @@ export const evaluateCraftPillar = (
       10,
       `${m.distinctMaterials} distinct block materials`,
       'Mix complementary stone, timber, trim, glass, and accent block materials.',
-    ),
-    structureScoreSpec(
+    ],
+    [
       'craft.modularity',
       'Modular Prefabs & Semantic DSL',
       r.mod,
@@ -76,8 +76,8 @@ export const evaluateCraftPillar = (
       3,
       `${m.prefabUses} prefab uses, density=${grid.density}`,
       'Reuse modular prefabs/modules and semantic room/facade/roof directives.',
-    ),
-    structureScoreSpec(
+    ],
+    [
       'craft.custom_props',
       'Custom .ashfox Props',
       r.custom,
@@ -86,8 +86,8 @@ export const evaluateCraftPillar = (
       2,
       r.customDetail,
       'Import and place custom .ashfox props such as wall lanterns or carved pillars.',
-    ),
-    structureScoreSpec(
+    ],
+    [
       'craft.optimization',
       'Greedy Mesh Optimization',
       r.opt,
@@ -96,6 +96,6 @@ export const evaluateCraftPillar = (
       0.4,
       r.optDetail,
       'Use cohesive wall/floor planes so greedy meshing merges coplanar quads.',
-    ),
+    ],
   ]);
 };

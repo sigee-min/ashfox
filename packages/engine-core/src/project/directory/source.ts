@@ -8,9 +8,9 @@ import type { AssetSourceUnit } from '../program/asset/contract';
 import { modelVariantId } from '../program/asset/variants';
 import { programTopKind } from '../program/syntax/lex';
 import { parseSpriteSource } from '../sprite/source';
-import { parseStructureSource } from '../structure';
+import { parseStructureSource } from '../structure/parse';
 import { parseVfxSource } from '../vfx/source';
-import { parseWorldSource, worldSourceImports } from '../world';
+import { parseWorldSource, worldSourceImports } from '../world/parse';
 import { assertWellFormedSourceText } from '../workspace/path';
 import { parseFailureError } from '../source/failure';
 
