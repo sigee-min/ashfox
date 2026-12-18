@@ -4,8 +4,6 @@ import type { WorldStreetwallSpec } from './boulevard/contract';
 import { WORLD_HEIGHT_LIMIT } from './limits';
 import { readWorldBlock, failWorld, readIdent, readNum } from './parseSpec';
 
-const DEFAULT_FLOORS: readonly [number, number] = [20, 40];
-const DEFAULT_GAP: readonly [number, number] = [4, 8];
 const MAX_STREETWALL_GAP = 32;
 const MAX_STREETWALL_MODULES = 8;
 
@@ -51,26 +49,17 @@ const readModuleList = (expr: AshfoxExpr, file: string, label: string): readonly
   return names;
 };
 
-const required = (
-  stmt: AshfoxNamedBlock,
-  exprs: ReadonlyMap<string, AshfoxExpr>,
-  key: string,
-  file: string,
-) => exprs.get(key) ?? failWorld(file, stmt.span, `streetwall ${key}`, 'missing');
-
 /** Parses the closed-key `streetwall { ... }` sub-block of a `boulevard`. */
 export const parseStreetwallBlock = (stmt: AshfoxNamedBlock, file: string): WorldStreetwallSpec => {
-  const { exprs } = readWorldBlock(stmt.block, file, worldFields.streetwall);
+  const f = readWorldBlock(stmt.block, file, worldFields.streetwall, undefined, stmt.span);
   return {
-    podiums: readModuleList(required(stmt, exprs, 'podiums', file), file, 'podiums'),
-    variants: readModuleList(required(stmt, exprs, 'variants', file), file, 'variants'),
-    crown: readIdent(required(stmt, exprs, 'crown', file), file, 'crown structure'),
-    floors: exprs.has('floors')
-      ? readIntRange(exprs.get('floors')!, file, 'floors', 1, WORLD_HEIGHT_LIMIT)
-      : DEFAULT_FLOORS,
-    gap: exprs.has('gap')
-      ? readIntRange(exprs.get('gap')!, file, 'gap', 1, MAX_STREETWALL_GAP)
-      : DEFAULT_GAP,
+    podiums: readModuleList(f.req('podiums', 'streetwall podiums'), file, 'podiums'),
+    variants: readModuleList(f.req('variants', 'streetwall variants'), file, 'variants'),
+    crown: readIdent(f.req('crown', 'streetwall crown'), file, 'crown structure'),
+    floors: f.get('floors', [20, 40] as const, (e) =>
+      readIntRange(e, file, 'floors', 1, WORLD_HEIGHT_LIMIT),
+    ),
+    gap: f.get('gap', [4, 8] as const, (e) => readIntRange(e, file, 'gap', 1, MAX_STREETWALL_GAP)),
     span: stmt.span,
   };
 };

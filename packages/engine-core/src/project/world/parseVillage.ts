@@ -13,10 +13,10 @@ import { WORLD_HEIGHT_LIMIT } from './limits';
 import {
   readWorldBlock,
   failWorld,
+  readCoord2Or3,
   readFacingDeg,
   readIdent,
   readNum,
-  readOffsetVec3,
   readVec2,
 } from './parseSpec';
 
@@ -137,7 +137,7 @@ const readPlacementProps = (
   }
   return {
     ...(props?.has('at') ? { at: readVec2(props.get('at')!, file) } : {}),
-    ...(props?.has('offset') ? { offset: readOffsetVec3(props.get('offset')!, file) } : {}),
+    ...(props?.has('offset') ? { offset: readCoord2Or3(props.get('offset')!, file).pos } : {}),
     ...(props?.has('facing') ? { facingDeg: readFacingDeg(props.get('facing')!, file) } : {}),
   };
 };
@@ -159,12 +159,12 @@ const parseTowerBuilding = (
   aliases: SettlementAliasAllocator,
   file: string,
 ): WorldVillageBuildingSpec => {
-  const props = readWorldBlock(stmt.block, file, worldFields.tower).exprs;
+  const f = readWorldBlock(stmt.block, file, worldFields.tower, undefined, stmt.span);
   const [podium, shaft, crown] = towerModules.map((key) => {
-    const expr = props.get(key) ?? failWorld(file, stmt.span, TOWER_SYNTAX, `missing ${key}`);
+    const expr = f.exprs.get(key) ?? failWorld(file, stmt.span, TOWER_SYNTAX, `missing ${key}`);
     return readIdent(expr, file, `${key} structure`);
   });
-  const floorsExpr = props.get('floors') ?? failWorld(file, stmt.span, TOWER_SYNTAX, 'no floors');
+  const floorsExpr = f.exprs.get('floors') ?? failWorld(file, stmt.span, TOWER_SYNTAX, 'no floors');
   const tower: WorldTowerStackSpec = {
     shaft: shaft!,
     floors: readTowerFloors(floorsExpr, file),
@@ -175,14 +175,14 @@ const parseTowerBuilding = (
     structure: podium!,
     alias: allocateBuildingAlias(podium!, stmt.name!, aliases, stmt.span, file),
     tower,
-    ...readPlacementProps(props, stmt.span, file),
+    ...readPlacementProps(f.exprs, stmt.span, file),
     span: stmt.span,
   };
 };
 
 const buildingSelection = (props: ReadonlyMap<string, AshfoxExpr> | null, file: string) => {
-  const query = props?.get('query'),
-    choices = props?.get('alternatives');
+  const query = props?.get('query');
+  const choices = props?.get('alternatives');
   if (!query && !choices) return {};
   if (!query) return failWorld(file, choices!.span, 'query for building alternatives', 'absent');
   if (choices && (choices.kind !== 'list' || choices.elements.length > 127))

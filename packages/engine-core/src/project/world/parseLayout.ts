@@ -1,13 +1,22 @@
 import { worldFields } from '../../../../library/sdk/language/world';
 import type { AshfoxExpr, AshfoxNamedBlock } from '../program/syntax/blockAst';
-
-import type {
-  WorldRegionSpec,
-  WorldRoadSpec,
-  WorldRouteSpec,
-  WorldScatterSpec,
-  WorldSettlementSpec,
-  WorldVillageSpec,
+import {
+  WORLD_LANDFORMS,
+  WORLD_ROAD_SURFACES,
+  WORLD_ROUTE_KINDS,
+  WORLD_SCATTER_AVOIDS,
+  WORLD_SETTLEMENT_PALETTES,
+  WORLD_SETTLEMENT_TIERS,
+  WORLD_VILLAGE_CENTERS,
+  WORLD_VILLAGE_DRESSINGS,
+  WORLD_VILLAGE_PLANS,
+  type WorldRegionSpec,
+  type WorldRoadSpec,
+  type WorldRoadSurface,
+  type WorldRouteSpec,
+  type WorldScatterSpec,
+  type WorldSettlementSpec,
+  type WorldVillageSpec,
 } from './contract';
 import { parseClusterBlock, splitBlockSubBlocks } from './parseExtra';
 import {
@@ -19,147 +28,123 @@ import { parseBuildingsBlock } from './parseVillage';
 import {
   readWorldBlock,
   failWorld,
-  readAvoidList,
-  readBiomeList,
   readBool,
-  readClimate,
-  readClimateList,
   readDistrictList,
+  readEnum,
   readIdent,
-  readLandform,
+  readList,
+  readNonNeg,
   readNum,
   readPositiveNum,
-  readRouteKind,
-  readSettlementPalette,
-  readSettlementTier,
+  readRange,
   readSlopeLimit,
-  readSurface,
-  readUnitInterval,
   readVec2,
-  readVillageCenter,
-  readVillageDressing,
-  readVillagePlan,
   readWaypoint,
-  readWaypointList,
   readWorldHeight,
 } from './parseSpec';
 
 /** Parses a named `region` block controlling landform, elevation, and climate blending. */
 export const parseRegionBlock = (stmt: AshfoxNamedBlock, file: string): WorldRegionSpec => {
   const name = stmt.name ?? failWorld(file, stmt.span, 'region <name>', 'anonymous');
-  const { exprs } = readWorldBlock(stmt.block, file, worldFields.region);
-  const landform = exprs.has('landform')
-    ? readLandform(exprs.get('landform')!, file)
-    : failWorld(file, stmt.span, 'region landform', 'missing');
-  const radius = exprs.has('radius')
-    ? readPositiveNum(exprs.get('radius')!, file, 'region radius')
-    : 256;
-  const blend = exprs.has('blend') ? readNum(exprs.get('blend')!, file) : radius * 0.25;
-  if (blend < 0) return failWorld(file, exprs.get('blend')!.span, 'blend >= 0', String(blend));
-  const coastalPlain = exprs.has('coastal_plain')
-    ? readUnitInterval(exprs.get('coastal_plain')!, file, 'coastal_plain')
-    : 0.45;
-  const coastWarp = exprs.has('coast_warp')
-    ? readUnitInterval(exprs.get('coast_warp')!, file, 'coast_warp')
-    : 0.3;
-  const ruggedness = exprs.has('ruggedness')
-    ? readUnitInterval(exprs.get('ruggedness')!, file, 'ruggedness')
-    : 0.5;
+  const f = readWorldBlock(stmt.block, file, worldFields.region, undefined, stmt.span);
+  const landform = readEnum(
+    f.req('landform', 'region landform'),
+    WORLD_LANDFORMS,
+    file,
+    'world landform',
+    'landform kind',
+  );
+  const radius = f.get('radius', 256, (e) => readPositiveNum(e, file, 'region radius'));
+  const climate = f.opt('climate', (e) => readIdent(e, file, 'climate kind'));
   return {
     name,
     landform,
-    at: exprs.has('at') ? readVec2(exprs.get('at')!, file) : ([0, 0] as const),
+    at: f.get('at', [0, 0] as const, (e) => readVec2(e, file)),
     radius,
-    elevation: exprs.has('elevation')
-      ? readWorldHeight(exprs.get('elevation')!, file, 'region elevation')
-      : 85,
-    ...(exprs.has('climate') && { climate: readClimate(exprs.get('climate')!, file) }),
-    blend,
-    coastalPlain,
-    coastWarp,
-    ruggedness,
+    elevation: f.get('elevation', 85, (e) => readWorldHeight(e, file, 'region elevation')),
+    ...(climate !== undefined ? { climate } : {}),
+    blend: f.get('blend', radius * 0.25, (e) => readNonNeg(e, file, 'blend')),
+    coastalPlain: f.get('coastal_plain', 0.45, (e) => readRange(e, file, 'coastal_plain', 0, 1)),
+    coastWarp: f.get('coast_warp', 0.3, (e) => readRange(e, file, 'coast_warp', 0, 1)),
+    ruggedness: f.get('ruggedness', 0.5, (e) => readRange(e, file, 'ruggedness', 0, 1)),
   };
 };
 
-const readLayoutLength = (expr: AshfoxExpr, file: string, label: string, limit: number): number => {
-  const value = readPositiveNum(expr, file, label);
-  if (value > limit) return failWorld(file, expr.span, `${label} <= ${limit}`, String(value));
-  return value;
-};
+const VILLAGE_KEYS = [
+  'theme',
+  'plan',
+  'center',
+  'dressing',
+  'tier',
+  'fortified',
+  'palette',
+  'districts',
+  'infill',
+  'vista_target',
+] as const;
 
 const parseSettlementVillage = (
-  exprs: ReadonlyMap<string, AshfoxExpr>,
+  f: ReturnType<typeof readWorldBlock>,
   hasBuildingsBlock: boolean,
   file: string,
 ): WorldVillageSpec | undefined => {
-  const hasVillageKey =
-    exprs.has('theme') ||
-    exprs.has('plan') ||
-    exprs.has('center') ||
-    exprs.has('dressing') ||
-    exprs.has('tier') ||
-    exprs.has('fortified') ||
-    exprs.has('palette') ||
-    exprs.has('districts') ||
-    exprs.has('infill') ||
-    exprs.has('vista_target');
-  if (!hasVillageKey && !hasBuildingsBlock) return undefined;
+  if (!hasBuildingsBlock && !VILLAGE_KEYS.some((k) => f.exprs.has(k))) return undefined;
+  const dressing = f.opt('dressing', (e) =>
+    readEnum(e, WORLD_VILLAGE_DRESSINGS, file, 'village dressing'),
+  );
+  const tier = f.opt('tier', (e) => readEnum(e, WORLD_SETTLEMENT_TIERS, file, 'settlement tier'));
+  const fortified = f.opt('fortified', (e) => readBool(e, file));
+  const palette = f.opt('palette', (e) =>
+    readEnum(e, WORLD_SETTLEMENT_PALETTES, file, 'settlement palette'),
+  );
+  const districts = f.opt('districts', (e) => readDistrictList(e, file));
+  const infill = f.opt('infill', (e) => readBool(e, file));
+  const vistaTarget = f.opt('vista_target', (e) => readWaypoint(e, file));
   return {
-    plan: exprs.has('plan') ? readVillagePlan(exprs.get('plan')!, file) : 'plaza_ring',
-    center: exprs.has('center') ? readVillageCenter(exprs.get('center')!, file) : 'well',
-    ...(exprs.has('dressing')
-      ? { dressing: readVillageDressing(exprs.get('dressing')!, file) }
-      : {}),
-    ...(exprs.has('tier') ? { tier: readSettlementTier(exprs.get('tier')!, file) } : {}),
-    ...(exprs.has('fortified') ? { fortified: readBool(exprs.get('fortified')!, file) } : {}),
-    ...(exprs.has('palette')
-      ? { palette: readSettlementPalette(exprs.get('palette')!, file) }
-      : {}),
-    ...(exprs.has('districts')
-      ? { districts: readDistrictList(exprs.get('districts')!, file) }
-      : {}),
-    ...(exprs.has('infill') ? { infill: readBool(exprs.get('infill')!, file) } : {}),
-    ...(exprs.has('vista_target')
-      ? { vistaTarget: readWaypoint(exprs.get('vista_target')!, file) }
-      : {}),
+    plan: f.get('plan', 'plaza_ring', (e) =>
+      readEnum(e, WORLD_VILLAGE_PLANS, file, 'village plan'),
+    ),
+    center: f.get('center', 'well', (e) =>
+      readEnum(e, WORLD_VILLAGE_CENTERS, file, 'village center'),
+    ),
+    ...(dressing !== undefined ? { dressing } : {}),
+    ...(tier !== undefined ? { tier } : {}),
+    ...(fortified !== undefined ? { fortified } : {}),
+    ...(palette !== undefined ? { palette } : {}),
+    ...(districts !== undefined ? { districts } : {}),
+    ...(infill !== undefined ? { infill } : {}),
+    ...(vistaTarget !== undefined ? { vistaTarget } : {}),
   };
 };
 
 /** Parses a named `settlement` block with grading pad or declarative village configuration. */
 export const parseSettlementBlock = (stmt: AshfoxNamedBlock, file: string): WorldSettlementSpec => {
   const name = stmt.name ?? failWorld(file, stmt.span, 'settlement <name>', 'anonymous');
-  const { exprs, subs } = splitBlockSubBlocks(stmt.block, worldFields.settlement, file);
-  const flattenBlock = subs.get('flatten'),
-    buildingsBlock = subs.get('buildings') ?? null;
-  const at = exprs.has('at')
-    ? readVec2(exprs.get('at')!, file)
-    : failWorld(file, stmt.span, 'settlement at = (x, z);', 'missing');
+  const f = splitBlockSubBlocks(stmt.block, worldFields.settlement, file, stmt.span);
+  const flattenBlock = f.subs.get('flatten');
+  const buildingsBlock = f.subs.get('buildings') ?? null;
+  const at = readVec2(f.req('at', 'settlement at = (x, z);'), file);
   const buildings = parseBuildingsBlock(buildingsBlock, file);
-  const village = parseSettlementVillage(exprs, buildingsBlock !== null, file);
+  const village = parseSettlementVillage(f, buildingsBlock !== null, file);
   const tierRadius = WORLD_SETTLEMENT_TIER_DEFAULT_RADIUS[village?.tier ?? 'hamlet'];
   const defaultRadius = village ? Math.max(tierRadius, 16 + buildings.length * 3) : 48;
-  const radius = exprs.has('radius')
-    ? readLayoutLength(exprs.get('radius')!, file, 'settlement radius', WORLD_SETTLEMENT_RADIUS_MAX)
-    : Math.min(defaultRadius, WORLD_SETTLEMENT_RADIUS_MAX);
-  const flatProps = flattenBlock
-    ? readWorldBlock(flattenBlock, file, worldFields.flatten).exprs
-    : new Map<string, AshfoxExpr>();
-  const elevExpr = flatProps.get('elevation');
+  const radius = f.get('radius', Math.min(defaultRadius, WORLD_SETTLEMENT_RADIUS_MAX), (e) =>
+    readPositiveNum(e, file, 'settlement radius', WORLD_SETTLEMENT_RADIUS_MAX),
+  );
+  const flat = flattenBlock ? readWorldBlock(flattenBlock, file, worldFields.flatten) : null;
+  const elevation = flat?.opt('elevation', (e) => readWorldHeight(e, file, 'settlement elevation'));
+  const themeRef = f.opt('theme', (e) => readIdent(e, file, 'settlement theme'));
   return {
     name,
     at,
     radius,
-    ...(exprs.has('theme')
-      ? { themeRef: readIdent(exprs.get('theme')!, file, 'settlement theme') }
-      : {}),
-    safeZone: exprs.has('safe_zone')
-      ? readPositiveNum(exprs.get('safe_zone')!, file, 'safe_zone')
-      : radius * 1.25,
+    ...(themeRef !== undefined ? { themeRef } : {}),
+    safeZone: f.get('safe_zone', radius * 1.25, (e) => readPositiveNum(e, file, 'safe_zone')),
     flatten: {
-      blend: flatProps.has('blend')
-        ? readPositiveNum(flatProps.get('blend')!, file, 'flatten.blend')
+      blend: flat
+        ? flat.get('blend', radius * 0.35, (e) => readPositiveNum(e, file, 'flatten.blend'))
         : radius * 0.35,
-      ...(elevExpr ? { elevation: readWorldHeight(elevExpr, file, 'settlement elevation') } : {}),
+      ...(elevation !== undefined ? { elevation } : {}),
     },
     buildings,
     ...(village ? { village } : {}),
@@ -167,53 +152,52 @@ export const parseSettlementBlock = (stmt: AshfoxNamedBlock, file: string): Worl
   };
 };
 
+const parsePathFields = (
+  stmt: AshfoxNamedBlock,
+  f: ReturnType<typeof readWorldBlock>,
+  file: string,
+  label: 'road' | 'route',
+  defaults: {
+    readonly width: number;
+    readonly maxSlope: number;
+    readonly surface: WorldRoadSurface;
+  },
+) => ({
+  name: stmt.name ?? failWorld(file, stmt.span, `${label} <name>`, 'anonymous'),
+  from: readWaypoint(f.req('from', `${label} from`), file),
+  through: f.get('through', [], (e) => readList(e, (el) => readWaypoint(el, file))),
+  to: readWaypoint(f.req('to', `${label} to`), file),
+  width: f.get('width', defaults.width, (e) =>
+    readPositiveNum(e, file, `${label} width`, WORLD_ROAD_MAX_WIDTH),
+  ),
+  maxSlope: f.get('max_slope', defaults.maxSlope, (e) => readSlopeLimit(e, file)),
+  surface: f.get('surface', defaults.surface, (e) =>
+    readEnum(e, WORLD_ROAD_SURFACES, file, 'road surface'),
+  ),
+  span: stmt.span,
+});
+
 /** Parses a named `road` block connecting world waypoints. */
-export const parseRoadBlock = (stmt: AshfoxNamedBlock, file: string): WorldRoadSpec => {
-  const name = stmt.name ?? failWorld(file, stmt.span, 'road <name>', 'anonymous');
-  const { exprs } = readWorldBlock(stmt.block, file, worldFields.road);
-  return {
-    name,
-    from: exprs.has('from')
-      ? readWaypoint(exprs.get('from')!, file)
-      : failWorld(file, stmt.span, 'road from', 'missing'),
-    through: exprs.has('through') ? readWaypointList(exprs.get('through')!, file) : [],
-    to: exprs.has('to')
-      ? readWaypoint(exprs.get('to')!, file)
-      : failWorld(file, stmt.span, 'road to', 'missing'),
-    width: exprs.has('width')
-      ? readLayoutLength(exprs.get('width')!, file, 'road width', WORLD_ROAD_MAX_WIDTH)
-      : 5,
-    maxSlope: exprs.has('max_slope') ? readSlopeLimit(exprs.get('max_slope')!, file) : 0.22,
-    surface: exprs.has('surface') ? readSurface(exprs.get('surface')!, file) : 'cobble',
-    span: stmt.span,
-  };
-};
+export const parseRoadBlock = (stmt: AshfoxNamedBlock, file: string): WorldRoadSpec =>
+  parsePathFields(
+    stmt,
+    readWorldBlock(stmt.block, file, worldFields.road, undefined, stmt.span),
+    file,
+    'road',
+    { width: 5, maxSlope: 0.22, surface: 'cobble' },
+  );
 
 /** Parses a named `route` block (trade route or trail) connecting world waypoints. */
 export const parseRouteBlock = (stmt: AshfoxNamedBlock, file: string): WorldRouteSpec => {
-  const name = stmt.name ?? failWorld(file, stmt.span, 'route <name>', 'anonymous');
-  const { exprs } = readWorldBlock(stmt.block, file, worldFields.route);
-  const kind = exprs.has('kind') ? readRouteKind(exprs.get('kind')!, file) : 'trade';
+  const f = readWorldBlock(stmt.block, file, worldFields.route, undefined, stmt.span);
+  const kind = f.get('kind', 'trade', (e) => readEnum(e, WORLD_ROUTE_KINDS, file, 'route kind'));
   return {
-    name,
+    ...parsePathFields(stmt, f, file, 'route', {
+      width: 3.5,
+      maxSlope: 0.3,
+      surface: kind === 'trail' ? 'dirt' : 'gravel',
+    }),
     kind,
-    from: exprs.has('from')
-      ? readWaypoint(exprs.get('from')!, file)
-      : failWorld(file, stmt.span, 'route from', 'missing'),
-    through: exprs.has('through') ? readWaypointList(exprs.get('through')!, file) : [],
-    to: exprs.has('to')
-      ? readWaypoint(exprs.get('to')!, file)
-      : failWorld(file, stmt.span, 'route to', 'missing'),
-    width: exprs.has('width')
-      ? readLayoutLength(exprs.get('width')!, file, 'route width', WORLD_ROAD_MAX_WIDTH)
-      : 3.5,
-    maxSlope: exprs.has('max_slope') ? readSlopeLimit(exprs.get('max_slope')!, file) : 0.3,
-    surface: exprs.has('surface')
-      ? readSurface(exprs.get('surface')!, file)
-      : kind === 'trail'
-        ? 'dirt'
-        : 'gravel',
-    span: stmt.span,
   };
 };
 
@@ -254,6 +238,7 @@ const plantingTarget = (
     );
   return { asset: '', query: readTags(query, file) };
 };
+
 const readTags = (query: Extract<AshfoxExpr, { kind: 'map' }>, file: string) => {
   const tags: Record<string, string[]> = {};
   for (const { key, value, span } of query.entries) {
@@ -265,18 +250,21 @@ const readTags = (query: Extract<AshfoxExpr, { kind: 'map' }>, file: string) => 
   }
   return tags;
 };
+
 export const parseFloraQuery = (stmt: AshfoxNamedBlock, file: string) => {
   const { exprs } = readWorldBlock(stmt.block, file, worldFields.flora);
-  const habitat = exprs.get('habitat'),
-    density = exprs.get('density');
-  if (stmt.name || !habitat || !density)
+  const habitat = exprs.get('habitat');
+  const density = exprs.get('density');
+  if (stmt.name || !habitat || !density) {
     return failWorld(file, stmt.span, 'flora habitat and density', 'flora');
+  }
   return {
     ...plantingTarget(exprs, file, stmt),
     habitat: readIdent(habitat, file, 'habitat'),
     density: readPositiveNum(density, file, 'density'),
   };
 };
+
 export const parseGrowthQuery = (
   stmt: AshfoxNamedBlock,
   file: string,
@@ -284,8 +272,9 @@ export const parseGrowthQuery = (
 ) => {
   const { exprs } = readWorldBlock(stmt.block, file, worldFields[kind]);
   const query = exprs.get('query');
-  if (stmt.name || query?.kind !== 'map' || !query.entries.length)
+  if (stmt.name || query?.kind !== 'map' || !query.entries.length) {
     return failWorld(file, stmt.span, 'one nonempty query', kind);
+  }
   return { kind, query: readTags(query, file), span: stmt.span };
 };
 
@@ -298,8 +287,9 @@ const scatterSpacing = (
   const along = fields.get('along');
   const spacing = fields.get('spacing');
   const min = fields.get('min_spacing');
-  if (!along && !spacing)
+  if (!along && !spacing) {
     return { minSpacing: min ? readPositiveNum(min, file, 'min_spacing') : 8 };
+  }
   if (
     !along ||
     readIdent(along, file, 'along') !== 'road' ||
@@ -307,8 +297,9 @@ const scatterSpacing = (
     cluster ||
     min ||
     fields.has('density')
-  )
+  ) {
     return failWorld(file, stmt.span, 'along = road with spacing only', stmt.name!);
+  }
   const minSpacing = readNum(spacing, file, new Set(['plain', 'unit', 'block', 'metre']));
   if (minSpacing < 1) return failWorld(file, spacing.span, 'spacing >= 1m', String(minSpacing));
   return { along: 'road' as const, minSpacing };
@@ -321,27 +312,26 @@ export const parseScatterBlock = (
   index: number,
 ): WorldScatterSpec => {
   const name = stmt.name ?? failWorld(file, stmt.span, 'scatter <name>', 'anonymous');
-  const { exprs, subs } = splitBlockSubBlocks(stmt.block, worldFields.scatter, file);
-  const cluster = parseClusterBlock(subs.get('cluster') ?? null, file);
-  const density = exprs.has('density') ? readNum(exprs.get('density')!, file) : 0.04;
-  if (!Number.isFinite(density) || density < 0 || density > 1) {
-    return failWorld(file, stmt.span, 'density in [0, 1]', String(density));
-  }
-  const scaleRange = readScatterScaleRange(exprs.get('scale'), file);
-  const hasExplicitAvoid = exprs.has('avoid');
+  const f = splitBlockSubBlocks(stmt.block, worldFields.scatter, file, stmt.span);
+  const cluster = parseClusterBlock(f.subs.get('cluster') ?? null, file);
+  const hasExplicitAvoid = f.exprs.has('avoid');
   return {
     name,
-    ...plantingTarget(exprs, file, stmt),
-    biomes: exprs.has('biome') ? readBiomeList(exprs.get('biome')!, file) : ['any'],
-    climates: exprs.has('climate') ? readClimateList(exprs.get('climate')!, file) : [],
-    density,
-    ...scatterSpacing(exprs, file, stmt, !!cluster),
-    avoid: hasExplicitAvoid
-      ? readAvoidList(exprs.get('avoid')!, file)
-      : (['settlements', 'roads', 'water'] as const),
+    ...plantingTarget(f.exprs, file, stmt),
+    biomes: f.get('biome', ['any'] as const, (e) =>
+      readList(e, (el) => readIdent(el, file, 'scatter biome')),
+    ),
+    climates: f.get('climate', [], (e) => readList(e, (el) => readIdent(el, file, 'climate kind'))),
+    density: f.get('density', 0.04, (e) => readRange(e, file, 'density', 0, 1)),
+    ...scatterSpacing(f.exprs, file, stmt, !!cluster),
+    avoid: f.get('avoid', ['settlements', 'roads', 'water'] as const, (e) =>
+      readList(e, (el) =>
+        readEnum(el, WORLD_SCATTER_AVOIDS, file, 'scatter avoid target', 'avoid target'),
+      ),
+    ),
     hasExplicitAvoid,
-    scaleRange,
-    seedOffset: exprs.has('seed') ? Math.round(readNum(exprs.get('seed')!, file)) : index + 1,
+    scaleRange: readScatterScaleRange(f.exprs.get('scale'), file),
+    seedOffset: f.get('seed', index + 1, (e) => Math.round(readNum(e, file))),
     ...(cluster ? { cluster } : {}),
     span: stmt.span,
   };
