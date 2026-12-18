@@ -8,12 +8,14 @@ import {
   compileSpriteDocument,
   parseSpriteSource,
 } from '../../src';
+import { collectStructureGraph, compileWorkspaceSprite } from '../../src/compiler/directory/models';
 import {
   createDirectoryWorkspaceCache,
   inspectCachedSource,
   readTopKind,
   readUnit,
 } from '../../src/compiler/directory/workspace';
+import { createRecordScope, type RecordModuleCache } from '../../src/project/stdlib/records';
 import { parseAssetSource } from '../../src/project/program/asset/parse';
 import { programTopKind } from '../../src/project/program/syntax/lex';
 import { exportDirectoryWorkspace } from '../../src/export/directory';
@@ -610,4 +612,255 @@ if (!missingDepResult.ok) {
       uncachedCompile.products.map((p) => `${p.kind}:${p.entry.packageName}:${p.entry.entryName}`),
     );
   }
+}
+
+{
+  // Derived caches: spriteProducts, spriteLookups, recordModules, customModels.
+  const seedPath = 'seed_pouch.ashfox';
+  const seedSource = files.find((f) => f.path === 'assets/sprites/seed_pouch.ashfox')!.source;
+  const spriteCache = createDirectoryWorkspaceCache();
+  const seedFiles = new Map([[seedPath, { path: seedPath, source: seedSource }]]);
+  let seenCanvas: unknown;
+  const seedOrig = compileWorkspaceSprite(seedFiles, seedPath, spriteCache, undefined, (c) => {
+    seenCanvas = c;
+  });
+  assert.equal(seedOrig.result.ok, true);
+  let reusedCanvas: unknown;
+  const seedRepeat = compileWorkspaceSprite(seedFiles, seedPath, spriteCache, undefined, (c) => {
+    reusedCanvas = c;
+  });
+  assert.strictEqual(seedRepeat.result, seedOrig.result);
+  assert.deepEqual(reusedCanvas, seenCanvas);
+
+  // Probe 1: syntax error on reused cache matches fresh compile.
+  const brokenSeed = new Map([[seedPath, { path: seedPath, source: 'ashfox 1 sprite broken {' }]]);
+  const brokenReused = compileWorkspaceSprite(brokenSeed, seedPath, spriteCache);
+  const brokenFresh = compileWorkspaceSprite(brokenSeed, seedPath, createDirectoryWorkspaceCache());
+  assert.equal(brokenReused.result.ok, false);
+  assert.deepEqual(brokenReused, brokenFresh);
+  if (!brokenReused.result.ok) {
+    assert.equal(brokenReused.result.diagnostics[0]?.code, 'sprite.syntax');
+  }
+
+  // Probe 2: clearing only spriteProducts + editing colour must invalidate spriteLookups.
+  const spriteSnapshot = (compiled: ReturnType<typeof compileWorkspaceSprite>) =>
+    compiled.result.ok
+      ? {
+          ok: true as const,
+          paths: compiled.paths,
+          json: JSON.stringify(compiled.result.products),
+          rasters: compiled.result.products.map((p) => p.raster.rgba.copy()),
+        }
+      : { ok: false as const, paths: compiled.paths, diagnostics: compiled.result.diagnostics };
+
+  spriteCache.spriteProducts.clear();
+  const greenSeed = new Map([
+    [seedPath, { path: seedPath, source: seedSource.replace('#783f2d', '#00ff00') }],
+  ]);
+  const greenReused = compileWorkspaceSprite(greenSeed, seedPath, spriteCache);
+  const greenFresh = compileWorkspaceSprite(greenSeed, seedPath, createDirectoryWorkspaceCache());
+  assert.equal(greenReused.result.ok, true);
+  assert.deepEqual(spriteSnapshot(greenReused), spriteSnapshot(greenFresh));
+  assert.notDeepEqual(spriteSnapshot(greenReused), spriteSnapshot(seedOrig));
+
+  // Imported sprite material module edited or removed with unchanged entry text.
+  const matPath = 'palette.ashfox';
+  const entryPath = 'icon.ashfox';
+  const entrySource = seedSource
+    .replace('sprite seed_pouch {', 'sprite icon {\n  import "./palette.ashfox" as pal;')
+    .replace(
+      '  export resource tint_a : material { ramp { mode = auto; base = #783f2d; preset = wood; } }\n',
+      '',
+    )
+    .replace('material = tint_a;', 'material = pal.tint_a;');
+  const matSource = (hex: string) =>
+    `ashfox 1\nmodule palette {\n  export resource tint_a : material { ramp { mode = auto; base = ${hex}; preset = wood; } }\n}\n`;
+  const modCache = createDirectoryWorkspaceCache();
+  const modFilesA = new Map([
+    [entryPath, { path: entryPath, source: entrySource }],
+    [matPath, { path: matPath, source: matSource('#783f2d') }],
+  ]);
+  const modA = compileWorkspaceSprite(modFilesA, entryPath, modCache);
+  assert.equal(modA.result.ok, true);
+  assert.strictEqual(compileWorkspaceSprite(modFilesA, entryPath, modCache).result, modA.result);
+
+  const modFilesB = new Map([
+    [entryPath, { path: entryPath, source: entrySource }],
+    [matPath, { path: matPath, source: matSource('#00ff00') }],
+  ]);
+  const modBReused = compileWorkspaceSprite(modFilesB, entryPath, modCache);
+  const modBFresh = compileWorkspaceSprite(modFilesB, entryPath, createDirectoryWorkspaceCache());
+  assert.equal(modBReused.result.ok, true);
+  assert.deepEqual(spriteSnapshot(modBReused), spriteSnapshot(modBFresh));
+  assert.notDeepEqual(spriteSnapshot(modBReused), spriteSnapshot(modA));
+
+  const modFilesMissing = new Map([[entryPath, { path: entryPath, source: entrySource }]]);
+  const modMissingReused = compileWorkspaceSprite(modFilesMissing, entryPath, modCache);
+  const modMissingFresh = compileWorkspaceSprite(
+    modFilesMissing,
+    entryPath,
+    createDirectoryWorkspaceCache(),
+  );
+  assert.equal(modMissingReused.result.ok, false);
+  assert.deepEqual(modMissingReused, modMissingFresh);
+
+  // Record module cache: negative (null) and positive lookups bound to current source.
+  const recCache: RecordModuleCache = new Map();
+  const emptyMod = 'ashfox 1 module m {}';
+  const brokenRecMod = 'ashfox 1 module m { export design D :';
+  const validRecMod = (surface: string) =>
+    `ashfox 1\nmodule m {\n  export design block_oak : block {\n    palette_key = oak_planks;\n    defaults = [rustic_floor];\n    form = full; surface = ${surface}; minecraft = "oak_planks";\n    tags = [wood];\n  }\n}\n`;
+  const emptyScope = createRecordScope(['m.ashfox'], () => emptyMod, undefined, recCache);
+  assert.equal(emptyScope.module('m.ashfox'), undefined);
+  assert.equal(
+    createRecordScope(['m.ashfox'], () => emptyMod, undefined, recCache).module('m.ashfox'),
+    undefined,
+  );
+  const captureError = (fn: () => void) => {
+    try {
+      fn();
+    } catch (error) {
+      return error;
+    }
+    assert.fail('Expected error');
+  };
+  const reusedRecErr = captureError(() =>
+    createRecordScope(['m.ashfox'], () => brokenRecMod, undefined, recCache),
+  );
+  const freshRecErr = captureError(() =>
+    createRecordScope(['m.ashfox'], () => brokenRecMod, undefined, new Map()),
+  );
+  assert.equal((reusedRecErr as Error).message, (freshRecErr as Error).message);
+
+  const validA = createRecordScope(
+    ['m.ashfox'],
+    () => validRecMod('oak_planks'),
+    undefined,
+    recCache,
+  );
+  const validARepeat = createRecordScope(
+    ['m.ashfox'],
+    () => validRecMod('oak_planks'),
+    undefined,
+    recCache,
+  );
+  assert.strictEqual(validARepeat.module('m.ashfox'), validA.module('m.ashfox'));
+  const validBReused = createRecordScope(
+    ['m.ashfox'],
+    () => validRecMod('spruce_planks'),
+    undefined,
+    recCache,
+  );
+  const validBFresh = createRecordScope(
+    ['m.ashfox'],
+    () => validRecMod('spruce_planks'),
+    undefined,
+    new Map(),
+  );
+  assert.deepEqual(validBReused.records.all('block'), validBFresh.records.all('block'));
+  assert.notDeepEqual(validBReused.records.all('block'), validA.records.all('block'));
+
+  // Imported custom model cache: invalidate on transitive dependency edit, error, or package change.
+  const baseBoard = stdLibs
+    .get('std/asset/notice_board')!
+    .replace('model notice_board {', 'model notice_board {\n  import "./dims.ashfox" as dims;')
+    .replace('size = (28u, 16u, 4u);', 'size = (dims.board.width, 16u, 4u);');
+  const dimsSource = (w: number) =>
+    `ashfox 1\nmodule dims {\n  export design board { width : unit = ${w}u; }\n}\n`;
+  const hutSource = [
+    'ashfox 1',
+    'structure test_hut {',
+    '  import "./notice_board.ashfox" as board;',
+    '  size = (5b, 5b, 5b);',
+    '  palette { stone = stone_bricks; }',
+    '  box { from = (0b, 0b, 0b); to = (1b, 1b, 1b); block = stone; }',
+    '}',
+  ].join('\n');
+  const modelFiles = new Map([
+    ['assets/structures/test_hut.ashfox', hutSource],
+    ['assets/structures/notice_board.ashfox', baseBoard],
+    ['assets/structures/dims.ashfox', dimsSource(28)],
+  ]);
+  const makeModelPackages = (name: string) => [
+    {
+      name,
+      root: 'assets/structures',
+      manifest: {
+        format: 'ashfox-package' as const,
+        version: 1 as const,
+        entries: [{ name: 'test_hut', path: 'test_hut.ashfox' }],
+        modules: [
+          { subpath: './notice_board', path: 'notice_board.ashfox' },
+          { subpath: './dims', path: 'dims.ashfox' },
+        ],
+        dependencies: [],
+      },
+    },
+  ];
+  const modelPkgs = makeModelPackages('structures');
+  const modelCache = createDirectoryWorkspaceCache();
+  const readModelFile = (p: string) => modelFiles.get(p);
+  const g1 = collectStructureGraph('assets/structures/test_hut.ashfox', readModelFile, modelPkgs, {
+    cache: modelCache,
+  });
+  const g1Repeat = collectStructureGraph(
+    'assets/structures/test_hut.ashfox',
+    readModelFile,
+    modelPkgs,
+    { cache: modelCache },
+  );
+  const customKey = 'assets/structures/test_hut.ashfox#board';
+  assert.strictEqual(g1Repeat.customModels[customKey], g1.customModels[customKey]);
+  assert.strictEqual(g1Repeat.profiles.get(customKey), g1.profiles.get(customKey));
+  assert.deepEqual([...g1Repeat.customModelPaths], [...g1.customModelPaths]);
+
+  modelFiles.set('assets/structures/dims.ashfox', dimsSource(44));
+  const gEditedReused = collectStructureGraph(
+    'assets/structures/test_hut.ashfox',
+    readModelFile,
+    modelPkgs,
+    { cache: modelCache },
+  );
+  const gEditedFresh = collectStructureGraph(
+    'assets/structures/test_hut.ashfox',
+    readModelFile,
+    modelPkgs,
+    { cache: createDirectoryWorkspaceCache() },
+  );
+  assert.deepEqual(gEditedReused.profiles.get(customKey), gEditedFresh.profiles.get(customKey));
+  assert.deepEqual(gEditedReused.customModels[customKey], gEditedFresh.customModels[customKey]);
+  assert.deepEqual([...gEditedReused.customModelPaths], [...gEditedFresh.customModelPaths]);
+  assert.notDeepEqual(gEditedReused.profiles.get(customKey), g1.profiles.get(customKey));
+
+  const renamedPkgs = makeModelPackages('structures_alt');
+  const gRenamedReused = collectStructureGraph(
+    'assets/structures/test_hut.ashfox',
+    readModelFile,
+    renamedPkgs,
+    { cache: modelCache },
+  );
+  const gRenamedFresh = collectStructureGraph(
+    'assets/structures/test_hut.ashfox',
+    readModelFile,
+    renamedPkgs,
+    { cache: createDirectoryWorkspaceCache() },
+  );
+  assert.deepEqual(gRenamedReused.profiles.get(customKey), gRenamedFresh.profiles.get(customKey));
+  assert.notEqual(
+    gRenamedReused.profiles.get(customKey)?.id,
+    gEditedReused.profiles.get(customKey)?.id,
+  );
+
+  modelFiles.delete('assets/structures/dims.ashfox');
+  const gMissingReusedErr = captureError(() =>
+    collectStructureGraph('assets/structures/test_hut.ashfox', readModelFile, modelPkgs, {
+      cache: modelCache,
+    }),
+  );
+  const gMissingFreshErr = captureError(() =>
+    collectStructureGraph('assets/structures/test_hut.ashfox', readModelFile, modelPkgs, {
+      cache: createDirectoryWorkspaceCache(),
+    }),
+  );
+  assert.equal((gMissingReusedErr as Error).message, (gMissingFreshErr as Error).message);
 }

@@ -64,6 +64,12 @@ import type {
 import { collectBlockAssigns } from '../../project/program/syntax/blockLowering';
 import { lowerDesignValue } from '../../project/program/syntax/designBuiltins';
 import { resolveCrossModuleDesignGraph } from '../../project/program/syntax/designResolve';
+import { canonicalJsonString } from '../../canonicalJson';
+import {
+  readProvenanceEntry,
+  sourcesMatch,
+  writeProvenanceEntry,
+} from '../../project/source/cache';
 import {
   inputFailures,
   parseFailureError,
@@ -667,6 +673,21 @@ const collectAssetFiles = (
   return closure;
 };
 
+interface CustomModelProof {
+  readonly packagesKey: string;
+  readonly sources: ReadonlyMap<string, string | undefined>;
+}
+
+const packagesKeyCache = new WeakMap<DirectoryWorkspace['packages'], string>();
+const packagesResolutionKey = (packages: DirectoryWorkspace['packages']): string => {
+  let key = packagesKeyCache.get(packages);
+  if (key === undefined) {
+    key = canonicalJsonString(packages);
+    packagesKeyCache.set(packages, key);
+  }
+  return key;
+};
+
 const compileImportedModel = (
   modelPath: string,
   packages: DirectoryWorkspace['packages'],
@@ -675,10 +696,15 @@ const compileImportedModel = (
   touched: Set<string>,
   assetUnits?: Map<string, AssetSourceParseResult>,
 ): CachedCustomModel => {
-  const cached = cache.get(modelPath);
-  if (cached) {
-    for (const p of cached.closurePaths) touched.add(p);
-    return cached;
+  const packagesKey = packagesResolutionKey(packages);
+  const cached = readProvenanceEntry<CachedCustomModel, CustomModelProof>(
+    cache,
+    modelPath,
+    (proof) => proof.packagesKey === packagesKey && sourcesMatch(proof.sources, readSource),
+  );
+  if (cached.hit) {
+    for (const p of cached.value.closurePaths) touched.add(p);
+    return cached.value;
   }
   const closure = collectAssetFiles(modelPath, packages, readSource, assetUnits);
   const closurePaths = Object.freeze([...closure.keys()]);
@@ -725,8 +751,10 @@ const compileImportedModel = (
     resolved.hooks,
   );
   const result = Object.freeze({ model, profile, closurePaths });
-  cache.set(modelPath, result);
-  return result;
+  const sources = new Map<string, string | undefined>(
+    closurePaths.map((p) => [p, closure.get(p)!.source]),
+  );
+  return writeProvenanceEntry(cache, modelPath, result, { packagesKey, sources });
 };
 
 export interface StructureGraphOptions {
@@ -1010,7 +1038,12 @@ const visitSpriteUnit = (graph: SpriteGraph, path: string): void => {
     }
     for (const dep of unit.imports) visitSpriteUnit(graph, spriteRelative(path, dep, graph.files));
     graph.units.set(path, unit);
-    if (!graph.spriteLookups.has(path)) {
+    const cachedLookup = readProvenanceEntry<SpriteModuleLookup, SpriteSourceUnit>(
+      graph.spriteLookups,
+      path,
+      (prevUnit) => prevUnit === unit,
+    );
+    if (!cachedLookup.hit) {
       const sym = graph.spriteSymbols;
       const lookup: SpriteModuleLookup = {
         importTargets: new Map(
@@ -1025,7 +1058,7 @@ const visitSpriteUnit = (graph: SpriteGraph, path: string): void => {
           materials: unit.materials.map((m) => ({ ...m, id: spriteSymbol(path, m.id, sym) })),
         },
       };
-      graph.spriteLookups.set(path, lookup);
+      writeProvenanceEntry(graph.spriteLookups, path, lookup, unit);
     }
   });
 };
@@ -1216,10 +1249,14 @@ export const compileWorkspaceSprite = (
 ) => {
   const { spriteProducts, spriteUnits } = cache;
   const key = tileId === undefined ? path : `${path}#${tileId}`;
-  const cached = spriteProducts.get(key);
-  if (cached) {
-    onCanvas?.(cached.canvas);
-    return { result: cached.result, paths: cached.paths };
+  const readSource = (filePath: string) => files.get(filePath)?.source;
+  const cached = readProvenanceEntry<
+    NonNullable<ReturnType<typeof spriteProducts.get>>,
+    ReadonlyMap<string, string | undefined>
+  >(spriteProducts, key, (sources) => sourcesMatch(sources, readSource));
+  if (cached.hit) {
+    onCanvas?.(cached.value.canvas);
+    return { result: cached.value.result, paths: cached.value.paths };
   }
   const units = new Map<string, SpriteSourceUnit>();
   try {
@@ -1240,7 +1277,15 @@ export const compileWorkspaceSprite = (
     onCanvas?.(raw.item.canvas);
     const paths = [...units.keys()].sort();
     const result = compileSpriteDocument(raw, path);
-    if (result.ok) spriteProducts.set(key, { result, paths, canvas: raw.item.canvas });
+    if (result.ok) {
+      const sources = new Map<string, string | undefined>(paths.map((p) => [p, readSource(p)]));
+      writeProvenanceEntry(
+        spriteProducts,
+        key,
+        { result, paths, canvas: raw.item.canvas },
+        sources,
+      );
+    }
     return { result, paths };
   } catch (error) {
     return {

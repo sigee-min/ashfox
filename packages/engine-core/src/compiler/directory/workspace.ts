@@ -25,6 +25,7 @@ import {
   type NativeSourceMetadata,
 } from '../../project/directory/source';
 import { programTopKind } from '../../project/program/syntax/lex';
+import { readProvenanceEntry, writeProvenanceEntry } from '../../project/source/cache';
 import {
   SourceFailureError,
   sourceFailures,
@@ -141,10 +142,6 @@ export interface DirectoryResources {
 // --- Workspace source-verified parse caches & edge index ---
 
 const unitSources = new WeakMap<object, string>();
-const topKindEntries = new WeakMap<
-  Map<string, string | undefined>,
-  Map<string, { readonly source: string; readonly kind: string | undefined }>
->();
 const edgeCacheByPackages = new WeakMap<
   DirectoryWorkspace['packages'],
   Map<string, string | null>
@@ -179,24 +176,13 @@ export const readTopKind = (
   topKinds?: Map<string, string | undefined>,
 ): string | undefined => {
   if (!topKinds) return programTopKind(source);
-  let entries = topKindEntries.get(topKinds);
-  const cached = entries?.get(filePath);
-  if (
-    cached &&
-    cached.source === source &&
-    topKinds.has(filePath) &&
-    topKinds.get(filePath) === cached.kind
-  ) {
-    return cached.kind;
-  }
-  const kind = programTopKind(source);
-  topKinds.set(filePath, kind);
-  if (!entries) {
-    entries = new Map();
-    topKindEntries.set(topKinds, entries);
-  }
-  entries.set(filePath, { source, kind });
-  return kind;
+  const cached = readProvenanceEntry<string | undefined, string>(
+    topKinds,
+    filePath,
+    (prev) => prev === source,
+  );
+  if (cached.hit) return cached.value;
+  return writeProvenanceEntry(topKinds, filePath, programTopKind(source), source);
 };
 
 export const entryTopKind = (
