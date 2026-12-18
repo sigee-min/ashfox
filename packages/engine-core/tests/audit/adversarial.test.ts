@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { canonicalJsonString, evaluateAssetQuality } from '../../src';
 import { compileActors } from '../support/actors';
-import { compileAndAuditDirModel, compileDirModel, modelGate } from './harness';
+import { compileAndAuditDirModel, compileDirModel, minimalRootRig, modelGate } from './harness';
 
 const compile = (source: string) => compileDirModel(source, { name: 'audit-adv' });
 
@@ -11,16 +11,7 @@ const gateFailed = (source: string, gateId: string): boolean => {
   return !modelGate(report, gateId).passed;
 };
 
-const baseSkeleton = `
-  resource R : rig_contract {
-    handedness = right;
-    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
-    joint root { parent = none; role = root; frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } channels = rotation; mirror = none; }
-  }
-  skeleton S : R {
-    bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
-  }
-`;
+const baseSkeleton = minimalRootRig();
 
 // 1. High-frequency 1px checkerboard stamp spam fails anti_noise_coherence
 const confetti = `ashfox 1

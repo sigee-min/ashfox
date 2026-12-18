@@ -3,7 +3,7 @@ import { evaluateAssetQuality, type AssetQualityProfile, type AuditReport } from
 import { compileDirectoryWorkspace } from '../support/camera';
 import { eyeFace, eyePalette, eyeStamp } from '../support/eyes';
 import { showcaseEntryNames, sliceShowcaseWorkspaceCached } from '../support/showcasecache';
-import { compileAndAuditDirModel, modelWorkspaceConfig } from './harness';
+import { compileAndAuditDirModel, minimalRootRig, modelWorkspaceConfig } from './harness';
 
 const workspaceConfig = () => modelWorkspaceConfig('audit-cal');
 const compileAndAudit = (
@@ -13,14 +13,7 @@ const compileAndAudit = (
 
 const lv0Source = (): string => `ashfox 1
 model main {
-  resource R : rig_contract {
-    handedness = right;
-    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
-    joint root { parent = none; role = root; frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } channels = rotation; mirror = none; }
-  }
-  skeleton S : R {
-    bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
-  }
+${minimalRootRig()}
   resource Skin : surface_contract {
     chart body { layout = box; coverage = opaque; }
     material = opaque;
@@ -46,14 +39,7 @@ model main {
 
 const lv1Source = (): string => `ashfox 1
 model main {
-  resource R : rig_contract {
-    handedness = right;
-    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
-    joint root { parent = none; role = root; frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } channels = rotation; mirror = none; }
-  }
-  skeleton S : R {
-    bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
-  }
+${minimalRootRig()}
   resource Skin : surface_contract {
     chart torso { layout = box; coverage = opaque; }
     chart head { layout = box; coverage = opaque; }
@@ -271,14 +257,7 @@ model main {
 
 const propSource = (profileLine = 'profile = prop;'): string => `ashfox 1
 model main {
-  resource R : rig_contract {
-    handedness = right;
-    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
-    joint root { parent = none; role = root; frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } channels = rotation; mirror = none; }
-  }
-  skeleton S : R {
-    bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
-  }
+${minimalRootRig()}
   resource Skin : surface_contract {
     chart base { layout = box; coverage = opaque; }
     chart metal { layout = box; coverage = opaque; }

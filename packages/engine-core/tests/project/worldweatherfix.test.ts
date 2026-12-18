@@ -15,32 +15,10 @@ import { parseWorldSource } from '../../src/project/world';
 import { runBrowserModule } from '../support/chromeHarness';
 import { compileWithStdLook } from '../support/look';
 import { registerTest } from '../support/pending';
+import { makeWeatherParticlePresets } from '../support/worldatmo';
 
-const BASE_PRESET = {
-  spawnRate: 20,
-  lifetime: 2,
-  sizeStart: 0.14,
-  sizeEnd: 0.1,
-  colorStart: '#ffffff',
-  colorEnd: '#cccccc',
-  alphaStart: 0.8,
-  alphaEnd: 0,
-  blend: 'alpha' as const,
-  buoyancy: -0.2,
-  drag: 0.5,
-  windCoupling: 0.4,
-  curlStrength: 0.2,
-  lit: true,
-  emissiveGain: 0,
-  softFade: 0.2,
-  sprite: 'cross_card' as const,
-};
-const TEST_PRESETS = {
-  leaf_fall: BASE_PRESET,
-  rain: { ...BASE_PRESET, sprite: 'shard' as const, buoyancy: -14, lifetime: 0.7 },
-  snow: { ...BASE_PRESET, sprite: 'puff' as const, buoyancy: -1.4, lifetime: 4 },
-  splash: { ...BASE_PRESET, sprite: 'puff' as const, buoyancy: -8, lifetime: 0.35 },
-};
+const { leaf_fall, rain, snow, splash } = makeWeatherParticlePresets();
+const TEST_PRESETS = { leaf_fall, rain, snow, splash };
 
 const compileWeatherFixWorld = () => {
   const world = compileWithStdLook(

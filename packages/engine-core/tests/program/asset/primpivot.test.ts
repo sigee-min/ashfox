@@ -2,12 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import {
-  exportProductionProjectResolved,
-  openAssetProject,
-  rasterizeTexture,
-  encodeCanonicalPng,
-} from '../../../src';
+import { exportModelProductToGlb } from '../../project/harness';
 import { assertValidGlb, parseGlbJson } from '../../support/glb';
 import { readMeshWorldPositions, windingDecoderReady } from '../../support/winding';
 import { compileDemoModel, IDENTITY_FRAME } from './fixture';
@@ -164,36 +159,14 @@ const run = async (): Promise<void> => {
     assert.deepEqual(noPivTaper.transform.pivot, offset);
   }
 
-  const opened = openAssetProject({
-    workspace: prod.workspace,
-    entry: prod.entry,
-    identity: { id: 'main', revision: 'r1', createdAt: '2026-01-01T00:00:00.000Z' },
-  });
-  assert.equal(opened.ok, true);
-  if (!opened.ok) return;
-  const doc = opened.project.document;
-  const textures = new Map(Object.values(doc.textures).map((t) => [t.source.key, t]));
-  const bundle = await exportProductionProjectResolved(
-    opened.project,
-    { target: 'glb', modelPath: 'main' },
-    {
-      resolveBlob: async (ref) => {
-        const t = textures.get(ref.key);
-        return t
-          ? { bytes: encodeCanonicalPng(rasterizeTexture(doc, t)), contentType: 'image/png' }
-          : null;
-      },
-    },
-  );
-  const glbFile = bundle.files.find((f) => f.path.endsWith('.glb'));
-  assert.ok(glbFile && glbFile.kind === 'binary');
-  await assertValidGlb(glbFile.data, 'primpivot');
+  const { bytes: glbBytes } = await exportModelProductToGlb(prod);
+  await assertValidGlb(glbBytes, 'primpivot');
 
   await windingDecoderReady;
   // Verify the exported GLB compiles cleanly with co-located geometry (no detached pivot offset).
-  const gltf = parseGlbJson(glbFile.data);
+  const gltf = parseGlbJson(glbBytes);
   assert.ok(gltf.meshes.length >= 1);
-  const worldPos = readMeshWorldPositions(glbFile.data);
+  const worldPos = readMeshWorldPositions(glbBytes);
   assert.ok(worldPos.length >= 9);
   let [minX, maxX, minY] = [Infinity, -Infinity, Infinity];
   for (let i = 0; i < worldPos.length; i += 3) {

@@ -2,43 +2,24 @@ import assert from 'node:assert/strict';
 import {
   compileDirectoryWorkspace,
   decodePngBytesRgba,
-  encodeCanonicalPng,
-  exportProductionProjectResolved,
   exportStructureGltfResolved,
-  openAssetProject,
-  rasterizeTexture,
 } from '../../src';
 import { computeOrthogonalTangents } from '../../src/export/targets/gltf/mesh/tangent';
 import { applyCurvaturePbr, bakeChartCurvatureMask } from '../../src/textures/curvature';
 import { synthesizeNormalMapRgba } from '../../src/textures/normalMap';
 import { resolvePbrMapPngBytes } from '../../src/textures/pbrMaps';
 import { modelSurfaceField, modelSurfaceRoughness } from '../../src/textures/surface/surfaceField';
+import { exportModelProductToGlb, makeDirectoryConfig } from '../project/harness';
 import { assertValidGlb, parseGlb } from '../support/glb';
 import { registerTest } from '../support/pending';
 import { loadStdLibsCached, sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 import { testStructureSource } from '../support/structuresource';
 
-const wsConfig = JSON.stringify({
-  format: 'ashfox-workspace',
-  version: 1,
+const wsConfig = makeDirectoryConfig({
   name: 'normalmap_demo',
-  packages: [
-    {
-      name: 'demo',
-      root: 'assets/models',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        dependencies: [],
-        entries: [{ name: 'main', path: 'main.ashfox' }],
-        modules: [],
-      },
-    },
-  ],
-  include: ['assets/**/*.ashfox'],
-  ignore: [],
-  build: { directory: 'dist/build' },
-  exports: [],
+  packageName: 'demo',
+  root: 'assets/models',
+  entries: [{ name: 'main', path: 'main.ashfox' }],
 });
 
 const compileOne = (source: string) =>
@@ -204,30 +185,8 @@ const exportModel = async (source: string) => {
   assert.equal(res.ok, true, res.ok ? '' : JSON.stringify(res.diagnostics));
   if (!res.ok || res.products[0]?.kind !== 'model') throw new Error('compile failed');
   const prod = res.products[0];
-  const opened = openAssetProject({
-    workspace: prod.workspace,
-    entry: prod.entry,
-    identity: { id: 'main', revision: 'r1', createdAt: '2026-01-01T00:00:00.000Z' },
-  });
-  assert.equal(opened.ok, true);
-  if (!opened.ok) throw new Error('open failed');
-  const doc = opened.project.document;
-  const textures = new Map(Object.values(doc.textures).map((t) => [t.source.key, t]));
-  const bundle = await exportProductionProjectResolved(
-    opened.project,
-    { target: 'glb', modelPath: 'main' },
-    {
-      resolveBlob: async (ref) => {
-        const t = textures.get(ref.key);
-        return t
-          ? { bytes: encodeCanonicalPng(rasterizeTexture(doc, t)), contentType: 'image/png' }
-          : null;
-      },
-    },
-  );
-  const glb = bundle.files.find((f) => f.path.endsWith('.glb'));
-  assert.ok(glb && glb.kind === 'binary');
-  return { prod, glb: glb.data };
+  const { bytes } = await exportModelProductToGlb(prod);
+  return { prod, glb: bytes };
 };
 
 const testZeroOverheadAndActiveNormalGltf = async (): Promise<void> => {

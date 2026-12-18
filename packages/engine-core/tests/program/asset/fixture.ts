@@ -1,5 +1,6 @@
 import type { AuthoredAssetWorkspace } from '../../../src/project/workspace';
 import { workspaceFixture } from '../../project/workspace/fixtures';
+import { makeDirectoryConfig } from '../../project/harness';
 import { compileDirectoryWorkspace } from '../../support/camera';
 
 export const IDENTITY_FRAME =
@@ -26,27 +27,13 @@ export const workspaceJson = (opts: {
   readonly modules?: readonly { readonly subpath: string; readonly path: string }[];
   readonly include?: readonly string[];
 }): string =>
-  JSON.stringify({
-    format: 'ashfox-workspace',
-    version: 1,
+  makeDirectoryConfig({
     name: opts.name ?? 'demo',
-    packages: [
-      {
-        name: opts.pkgName ?? opts.name ?? 'demo',
-        root: opts.root ?? 'assets',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          dependencies: [],
-          entries: opts.entries,
-          modules: opts.modules ?? [],
-        },
-      },
-    ],
-    include: opts.include ?? ['assets/**/*.ashfox'],
-    ignore: [],
-    build: { directory: 'dist/build' },
-    exports: [],
+    packageName: opts.pkgName ?? opts.name ?? 'demo',
+    root: opts.root ?? 'assets',
+    entries: opts.entries,
+    modules: opts.modules,
+    ...(opts.include ? { extra: { include: opts.include } } : {}),
   });
 
 export const demoWorkspaceConfig = (

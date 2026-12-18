@@ -5,7 +5,16 @@ import path from 'node:path';
 import { mock } from 'node:test';
 import ts from 'typescript';
 import * as THREE from 'three';
-import { generateRuntimeSdk, type GameSoundVariant } from '../../src';
+import {
+  compileDirectoryWorkspace,
+  encodeCanonicalPng,
+  exportProductionProjectResolved,
+  generateRuntimeSdk,
+  openAssetProject,
+  rasterizeTexture,
+  type AssetProject,
+  type GameSoundVariant,
+} from '../../src';
 import type { RuntimeManifestFixture } from '../support/gamewire';
 import { WORLD_WIRE_FIXTURE } from './worldwirefix';
 
@@ -101,6 +110,98 @@ export const withFakeRaf = async <T>(
   }
 };
 
+/** Fresh strict TypeScript compiler options for checking generated Three.js SDK files. */
+export const strictThreeCompilerOptions = (
+  overrides: ts.CompilerOptions = {},
+): ts.CompilerOptions => {
+  const { paths, ...rest } = overrides;
+  return {
+    target: ts.ScriptTarget.ES2022,
+    module: ts.ModuleKind.CommonJS,
+    moduleResolution: ts.ModuleResolutionKind.Node10,
+    strict: true,
+    noImplicitAny: true,
+    strictNullChecks: true,
+    noUnusedLocals: true,
+    noUnusedParameters: true,
+    noEmit: true,
+    skipLibCheck: true,
+    esModuleInterop: true,
+    lib: ['lib.es2022.d.ts', 'lib.dom.d.ts'],
+    baseUrl: REPO_ROOT,
+    ...rest,
+    paths: {
+      three: ['node_modules/@types/three/index.d.ts'],
+      'three/examples/jsm/loaders/GLTFLoader.js': [
+        'node_modules/@types/three/examples/jsm/loaders/GLTFLoader.d.ts',
+      ],
+      'three/examples/jsm/libs/meshopt_decoder.module.js': [
+        'node_modules/@types/three/examples/jsm/libs/meshopt_decoder.module.d.ts',
+      ],
+      'three/examples/jsm/csm/CSM.js': ['node_modules/@types/three/examples/jsm/csm/CSM.d.ts'],
+      'three/examples/jsm/postprocessing/*': [
+        'node_modules/@types/three/examples/jsm/postprocessing/*',
+      ],
+      ...paths,
+    },
+  };
+};
+
+/** Transpile TypeScript source to CommonJS ES2022 without typechecking. */
+export const transpileThreeModule = (source: string): string =>
+  ts.transpileModule(source, {
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.CommonJS,
+      esModuleInterop: true,
+    },
+  }).outputText;
+
+type CompiledModelProduct = Extract<
+  Extract<ReturnType<typeof compileDirectoryWorkspace>, { ok: true }>['products'][number],
+  { kind: 'model' }
+>;
+
+/** Open a compiled model product and export it to a GLB with rasterized PNG texture blobs. */
+export const exportModelProductToGlb = async (
+  prod: CompiledModelProduct,
+  options: {
+    readonly modelPath?: string;
+    readonly exportOptions?: {
+      readonly hooks?: CompiledModelProduct['hooks'];
+      readonly rigContract?: NonNullable<CompiledModelProduct['telemetry']>['rigContract'];
+      readonly rigSockets?: NonNullable<CompiledModelProduct['telemetry']>['rigSockets'];
+    };
+  } = {},
+): Promise<{ readonly bytes: Uint8Array; readonly project: AssetProject }> => {
+  const modelPath = options.modelPath ?? 'main';
+  const opened = openAssetProject({
+    workspace: prod.workspace,
+    entry: prod.entry,
+    identity: { id: modelPath, revision: 'r1', createdAt: '2026-01-01T00:00:00.000Z' },
+  });
+  assert.equal(opened.ok, true);
+  if (!opened.ok) throw new Error('open failed');
+  const doc = opened.project.document;
+  const textures = new Map(Object.values(doc.textures).map((t) => [t.source.key, t]));
+  const bundle = await exportProductionProjectResolved(
+    opened.project,
+    { target: 'glb', modelPath },
+    {
+      ...options.exportOptions,
+      resolveBlob: async (ref) => {
+        const tex = textures.get(ref.key);
+        return tex
+          ? { bytes: encodeCanonicalPng(rasterizeTexture(doc, tex)), contentType: 'image/png' }
+          : null;
+      },
+    },
+  );
+  const glb = bundle.files.find((f) => f.kind === 'binary' && f.path.endsWith('.glb'));
+  assert.ok(glb && glb.kind === 'binary');
+  return { bytes: glb.data, project: opened.project };
+};
+
 const sdkCache = new Map<string, Record<string, unknown>>();
 
 /** Transpile and evaluate the generated Three.js runtime SDK once per (target, assetIds) key. */
@@ -112,13 +213,7 @@ export const loadThreeSdk = <T extends Record<string, unknown> = Record<string, 
   const cached = sdkCache.get(key);
   if (cached) return cached as T;
   const source = generateRuntimeSdk(target, [...assetIds])[0]!.content;
-  const js = ts.transpileModule(source, {
-    compilerOptions: {
-      target: ts.ScriptTarget.ES2022,
-      module: ts.ModuleKind.CommonJS,
-      esModuleInterop: true,
-    },
-  }).outputText;
+  const js = transpileThreeModule(source);
   const mod = { exports: {} as Record<string, unknown> };
   new Function('exports', 'require', 'module', js)(mod.exports, repoRequire, mod);
   sdkCache.set(key, mod.exports);

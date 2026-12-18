@@ -18,37 +18,17 @@ import { createWorldStreamer } from '../../../../packages/library/sdk/three/core
 import type {
   AshfoxWorldAtmosphere,
   AshfoxWorldManifest,
-  AshfoxWorldNightLight,
   AshfoxWorldLoadOptions,
-  AshfoxWorldTimeStage,
 } from '../../../../packages/library/sdk/three/core/worldTypes';
 import { runBrowserModule } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
-import { testCamera } from '../support/worldatmo';
+import { NOON, baseAtmosphere, makeStreetLamps, testCamera } from '../support/worldatmo';
 import { WORLD_WIRE_FIXTURE } from './worldwirefix';
 
-const noon: AshfoxWorldTimeStage = {
-  stage: 'noon',
-  sunElevationDeg: 48,
-  sunAzimuthDeg: 210,
-  skyColor: '#3f78c8',
-  horizonColor: '#cfe4f7',
-  fogColor: '#cfe4f7',
-  fogDensity: 0.0012,
-  ambientRgb: [0.86, 0.9, 0.98],
-};
-const golden = { ...noon, stage: 'golden_hour', sunElevationDeg: 16 };
-const night = { ...noon, stage: 'night', sunElevationDeg: -14 };
-const lamps: AshfoxWorldNightLight[] = Array.from({ length: 40 }, (_, i) => ({
-  id: `lamp_${i}`,
-  sourceKind: 'poi',
-  fixture: 'street_lamp',
-  position: [i % 2 ? 3 : -3, 3, 6 + i * 1.2],
-  color: '#ffc27a',
-  radius: 12,
-  intensity: 45,
-  shadow: true,
-}));
+const noon = { ...NOON };
+const golden = { ...NOON, stage: 'golden_hour', sunElevationDeg: 16 };
+const night = { ...NOON, stage: 'night', sunElevationDeg: -14 };
+const lamps = makeStreetLamps(40);
 const manifest: AshfoxWorldManifest = {
   ...WORLD_WIRE_FIXTURE,
   id: 'csm_stream',
@@ -72,27 +52,13 @@ const manifest: AshfoxWorldManifest = {
     urbanStageLighting: true,
     maxPointLights: 32,
   },
-  atmosphere: {
+  atmosphere: baseAtmosphere({
     preset: 'golden_hour',
     sunElevationDeg: 16,
-    sunAzimuthDeg: 210,
     sunKeyRgb: [1.08, 0.837, 0.449],
-    skyBounceRgb: [0.28, 0.4, 0.64],
     groundBounceRgb: [138, 111, 79],
-    fogColor: '#cfe4f7',
-    fogDensity: 0.0012,
-    fogHeightFalloff: 0.01,
-    clouds: { altitude: 220, coverage: 0.32 },
-    alpenglow: 0.25,
-    mieHalo: 0.34,
     exposureEv: -0.5,
-    grade: {
-      warmRgb: [255, 226, 184],
-      coolRgb: [168, 196, 236],
-    },
-    blockLightRgb: [255, 194, 122],
-    nightEmissiveGain: 1,
-  },
+  }),
 };
 
 const makeLoader = async () => {

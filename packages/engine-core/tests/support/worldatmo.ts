@@ -5,7 +5,10 @@ import path from 'node:path';
 import type { CameraOverrides } from '../../../../packages/library/sdk/spec/camera';
 import { createCameraResolver } from '../../src/compiler/camera/views';
 import type { WorldAtmosphereWire } from '../../../../packages/library/sdk/spec/worldManifest';
-import type { AshfoxWorldTimeStage } from '../../../../packages/library/sdk/three/core/worldTypes';
+import type {
+  AshfoxWorldNightLight,
+  AshfoxWorldTimeStage,
+} from '../../../../packages/library/sdk/three/core/worldTypes';
 
 export const NOON: AshfoxWorldTimeStage = {
   stage: 'noon',
@@ -69,6 +72,57 @@ const resolveCamera = createCameraResolver(
   ),
   virtualLibraryLogicalPath(cameraSpec),
 );
+
+export const makeStreetLamps = (
+  count = 40,
+  extra: Partial<AshfoxWorldNightLight> = {},
+): AshfoxWorldNightLight[] =>
+  Array.from({ length: count }, (_, i) => ({
+    id: `lamp_${i}`,
+    sourceKind: 'poi',
+    fixture: 'street_lamp',
+    position: [i % 2 ? 3 : -3, 3, 6 + i * 1.2],
+    color: '#ffc27a',
+    radius: 12,
+    intensity: 45,
+    shadow: true,
+    ...extra,
+  }));
+
+export const makeWeatherParticlePresets = () => {
+  const base = {
+    spawnRate: 20,
+    lifetime: 2,
+    sizeStart: 0.14,
+    sizeEnd: 0.1,
+    colorStart: '#ffffff',
+    colorEnd: '#cccccc',
+    alphaStart: 0.8,
+    alphaEnd: 0,
+    blend: 'alpha' as const,
+    buoyancy: -0.2,
+    drag: 0.5,
+    windCoupling: 0.4,
+    curlStrength: 0.2,
+    lit: true,
+    emissiveGain: 0,
+    softFade: 0.2,
+    sprite: 'cross_card' as const,
+  };
+  return {
+    leaf_fall: { ...base },
+    ember: {
+      ...base,
+      blend: 'additive' as const,
+      buoyancy: 0.4,
+      lit: false,
+      sprite: 'puff' as const,
+    },
+    rain: { ...base, sprite: 'shard' as const, buoyancy: -14, lifetime: 0.7 },
+    snow: { ...base, sprite: 'puff' as const, buoyancy: -1.4, lifetime: 4 },
+    splash: { ...base, sprite: 'puff' as const, buoyancy: -8, lifetime: 0.35 },
+  };
+};
 
 export const testCamera = (ev = 0, overrides?: CameraOverrides) => {
   const camera = resolveCamera.resolve('world_spawn', ev, overrides);

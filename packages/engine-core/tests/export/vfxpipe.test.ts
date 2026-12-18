@@ -21,6 +21,7 @@ import {
 import { clipTrackToClipStart } from '../../src/export/targets/gltf/vfx/clipStart';
 import { VFX_UNIT_SCALE, type VfxEmitterSpec, type VfxRecipe } from '../../src/vfx/contract';
 import { vfxClipSpans, vfxParticleLifeAt } from '../../src/vfx/particleLife';
+import { makeDirectoryConfig } from '../project/harness';
 import { assertValidGlb, parseGlb, parseGlbJson, readAccessor } from '../support/glb';
 import { registerTest } from '../support/pending';
 import { compileShowcaseVfxRecipesCached } from '../support/showcasecache';
@@ -41,34 +42,21 @@ const softPng = encodeCanonicalPng(softRaster);
 assert.equal(softPng[0], 0x89);
 
 // 2. Verify ashfox 1 vfx DSL -> directory compile -> GLB (KHR_materials_unlit) + specs
-const config = JSON.stringify({
-  format: 'ashfox-workspace',
-  version: 1,
+const config = makeDirectoryConfig({
   name: 'vfx_pipe',
-  packages: [
-    {
-      name: 'vfx_pipe',
-      root: 'assets',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        dependencies: [],
-        entries: [{ name: 'spark_probe', path: 'vfx/spark_probe.ashfox' }],
-        modules: [{ subpath: './palettes', path: 'module/palettes.ashfox' }],
+  packageName: 'vfx_pipe',
+  entries: [{ name: 'spark_probe', path: 'vfx/spark_probe.ashfox' }],
+  modules: [{ subpath: './palettes', path: 'module/palettes.ashfox' }],
+  extra: {
+    exports: [
+      {
+        name: 'spark_probe',
+        entry: { packageName: 'vfx_pipe', entryName: 'spark_probe' },
+        format: 'glb',
+        directory: 'dist/vfx',
       },
-    },
-  ],
-  include: ['assets/**/*.ashfox'],
-  ignore: [],
-  build: { directory: 'dist/build' },
-  exports: [
-    {
-      name: 'spark_probe',
-      entry: { packageName: 'vfx_pipe', entryName: 'spark_probe' },
-      format: 'glb',
-      directory: 'dist/vfx',
-    },
-  ],
+    ],
+  },
 });
 
 const palSource = `ashfox 1
@@ -233,12 +221,16 @@ if (compiled.ok) {
   }
 }
 
-// 3. Element alpha curves produce distinct GLBs and explicit alpha=0 sets baseColorFactor[3]=0
-const makeAlphaVfx = (alphaCurve: { t: number; value: number }[]) =>
+const makeRingVfx = (
+  name: string,
+  alphaCurve: { t: number; value: number }[],
+  colorRole: 'core' | 'mid' | 'edge' | 'smoke' = 'edge',
+  tintRole?: 'core' | 'mid' | 'edge' | 'smoke',
+) =>
   compileVfxRecipe({
     schema: 'ashfox 1',
     kind: 'vfx',
-    name: 'alpha_test',
+    name,
     durationSeconds: 0.5,
     fps: 30,
     loop: 'once',
@@ -256,9 +248,9 @@ const makeAlphaVfx = (alphaCurve: { t: number; value: number }[]) =>
           height: 32,
           blendMode: 'blend',
           seed: 1,
-          tintRole: 'mid',
+          ...(tintRole ? { tintRole } : {}),
         },
-        colorRole: 'edge',
+        colorRole,
         scaleCurve: [
           { t: 0, value: 1 },
           { t: 1, value: 1 },
@@ -268,6 +260,10 @@ const makeAlphaVfx = (alphaCurve: { t: number; value: number }[]) =>
     ],
     emitters: [],
   });
+
+// 3. Element alpha curves produce distinct GLBs and explicit alpha=0 sets baseColorFactor[3]=0
+const makeAlphaVfx = (alphaCurve: { t: number; value: number }[]) =>
+  makeRingVfx('alpha_test', alphaCurve, 'edge', 'mid');
 const glbFade = emitVfxGlb(
   makeAlphaVfx([
     { t: 0, value: 1 },
@@ -530,35 +526,14 @@ const testVfxRuntimeOpt = async (): Promise<void> => {
   };
   assertSingleMesh(doc, 'curl', eddy.elements.find((el) => el.id === 'curl')!.mesh.vertexCount);
 
-  const fade = compileVfxRecipe({
-    schema: 'ashfox 1',
-    kind: 'vfx',
-    name: 'fade_ring',
-    durationSeconds: 0.5,
-    fps: 30,
-    loop: 'once',
-    palette: { name: 'P', core: '#ffffff', mid: '#ff8822', edge: '#992211', smoke: '#332222' },
-    elements: [
-      {
-        id: 'ring',
-        startTime: 0,
-        endTime: 0.5,
-        blendMode: 'blend',
-        primitive: { kind: 'ring', innerRadius: 2, outerRadius: 5 },
-        texture: { kind: 'ring_wave', width: 32, height: 32, blendMode: 'blend', seed: 1 },
-        colorRole: 'core',
-        scaleCurve: [
-          { t: 0, value: 1 },
-          { t: 1, value: 1 },
-        ],
-        alphaCurve: [
-          { t: 0, value: 1 },
-          { t: 1, value: 0 },
-        ],
-      },
+  const fade = makeRingVfx(
+    'fade_ring',
+    [
+      { t: 0, value: 1 },
+      { t: 1, value: 0 },
     ],
-    emitters: [],
-  });
+    'core',
+  );
   const fadeDoc = parseGlbJson<VfxDoc>(emitVfxGlb(fade));
   assert.equal(fadeDoc.materials.length, 1);
   assertSingleMesh(fadeDoc, 'ring', fade.elements[0]!.mesh.vertexCount);

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { compileDirectoryWorkspace, type DirectoryFile, type DirectoryProduct } from '../../../src';
 import { compileExportedModuleTile } from '../../../src/compiler/directory/models';
+import { makeDirectoryConfig } from '../../project/harness';
 import { motionCueIds, scanStdLibrary, type StdExport } from './scan';
 import {
   GATED_KINDS,
@@ -26,27 +27,9 @@ const stdFiles = new Map<string, DirectoryFile>(
 );
 
 const workspace = (entries: readonly SynthEntry[]) =>
-  JSON.stringify({
-    format: 'ashfox-workspace',
-    version: 1,
+  makeDirectoryConfig({
     name: 'std_export_gate',
-    packages: [
-      {
-        name: 'app',
-        root: 'assets',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          entries: entries.map((e) => ({ name: e.name, path: e.path })),
-          modules: [],
-          dependencies: [],
-        },
-      },
-    ],
-    include: ['assets/**/*.ashfox'],
-    ignore: [],
-    build: { directory: 'dist/build' },
-    exports: [],
+    entries: entries.map((e) => ({ name: e.name, path: e.path })),
   });
 
 const compileEntries = (entries: readonly SynthEntry[]) =>

@@ -35,14 +35,7 @@ sprite threshold_item {
 
 const modelSource = (y: number, detailed: boolean): string => `ashfox 1
 model threshold_block {
-  resource R : rig_contract {
-    handedness = right;
-    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
-    joint root { parent = none; role = root; frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } channels = rotation; mirror = none; }
-  }
-  skeleton S : R {
-    bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
-  }
+${minimalRootRig()}
   resource Skin : surface_contract {
     chart body { layout = box; coverage = opaque; }
     material = opaque;
@@ -86,7 +79,7 @@ model threshold_block {
   use body : Body { skel = R; skin = stone; }
 }`;
 
-import { compileDirModel } from './harness';
+import { compileDirModel, minimalRootRig } from './harness';
 
 const compileModel = (y: number, detailed = false, waiver = '') => {
   const product = compileDirModel(

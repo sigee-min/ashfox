@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { makeDirectoryConfig } from '../project/harness';
 import { compileDirectoryWorkspace } from './camera';
 import { loadStdLibsCached } from './stdlibs';
 
@@ -37,27 +38,12 @@ model cradle {
  use frame : Frame { r = R; s = paint; }
 }`;
 export const compileCradle = () => {
-  const cfg = JSON.stringify({
-    format: 'ashfox-workspace',
-    version: 1,
+  const cfg = makeDirectoryConfig({
     name: 'fixture',
-    packages: [
-      {
-        name: 'models',
-        root: 'assets/models',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          entries: [{ name: 'cradle', path: 'cradle.ashfox' }],
-          modules: [],
-          dependencies: [],
-        },
-      },
-    ],
-    include: ['assets/**/*.ashfox'],
-    ignore: [],
-    build: { directory: 'build' },
-    exports: [],
+    packageName: 'models',
+    root: 'assets/models',
+    entries: [{ name: 'cradle', path: 'cradle.ashfox' }],
+    buildDir: 'build',
   });
   const out = compileDirectoryWorkspace(
     cfg,
