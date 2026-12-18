@@ -89,22 +89,71 @@ const volumeHasWater = (vol: ChunkVoxelVolume): boolean => {
   return false;
 };
 
-const fillVerticalSliceMask = (
+interface SliceMaskContext {
+  readonly vol: ChunkVoxelVolume;
+  readonly mask: Int32Array;
+  readonly edgeMask: Uint16Array;
+  readonly faceIdx: 0 | 1 | 2 | 3 | 4 | 5;
+  readonly aoSteps: number;
+  readonly classify: ReturnType<typeof faceEdgeClassifier>;
+  readonly field: SkyExposureField;
+  readonly light?: LightBakeField;
+  readonly lightMask?: Int32Array;
+}
+
+const createSliceMaskContext = (
   vol: ChunkVoxelVolume,
-  mask: Int32Array,
-  edgeMask: Uint16Array,
+  size: number,
+  faceIdx: 0 | 1 | 2 | 3 | 4 | 5,
+  aoSteps: number,
+  hasWater: boolean,
+  field: SkyExposureField,
+  light?: LightBakeField,
+): SliceMaskContext => ({
+  vol,
+  mask: new Int32Array(size),
+  edgeMask: new Uint16Array(size),
+  faceIdx,
+  aoSteps,
+  classify: faceEdgeClassifier(vol, faceIdx, hasWater),
+  field,
+  light,
+  lightMask: light ? new Int32Array(size) : undefined,
+});
+
+const writeFaceMaskSlot = (
+  ctx: SliceMaskContext,
+  slot: number,
+  cx: number,
+  ly: number,
+  cz: number,
+): void => {
+  const layer = getLayerLocal(ctx.vol, cx, ly, cz);
+  ctx.mask[slot] = packFaceMergeKey(
+    ctx.vol,
+    cx,
+    ly,
+    cz,
+    ctx.faceIdx,
+    layer,
+    ctx.aoSteps,
+    ctx.field,
+  );
+  ctx.edgeMask[slot] = ctx.classify(cx, ly, cz, layer);
+  if (ctx.light && ctx.lightMask) {
+    ctx.lightMask[slot] = packFaceLightMergeKey(ctx.light, cx, ly, cz, ctx.faceIdx, slot);
+  }
+};
+
+const fillVerticalSliceMask = (
+  ctx: SliceMaskContext,
   ly: number,
   wy: number,
   bit: number,
-  aoSteps: number,
   upFace: boolean,
-  classify: ReturnType<typeof faceEdgeClassifier>,
-  field: SkyExposureField,
-  light?: LightBakeField,
-  lightMask?: Int32Array,
 ): boolean => {
+  const { vol, mask } = ctx;
   const n = vol.n;
-  const faceIdx = upFace ? 0 : 1;
   let any = false;
   mask.fill(0);
   for (let cz = 0; cz < n; cz += 1) {
@@ -118,11 +167,7 @@ const fillVerticalSliceMask = (
         continue;
       }
       const slot = (upFace ? n - 1 - cz : cz) * n + cx;
-      const layer = getLayerLocal(vol, cx, ly, cz);
-      mask[slot] = packFaceMergeKey(vol, cx, ly, cz, faceIdx, layer, aoSteps, field);
-      edgeMask[slot] = classify(cx, ly, cz, layer);
-      if (light && lightMask)
-        lightMask[slot] = packFaceLightMergeKey(light, cx, ly, cz, faceIdx, slot);
+      writeFaceMaskSlot(ctx, slot, cx, ly, cz);
       any = true;
     }
   }
@@ -142,35 +187,13 @@ const emitVerticalBitboardFaces = (
   light?: LightBakeField,
 ): void => {
   const n = vol.n;
-  const mask = new Int32Array(n * n);
-  const edgeMask = new Uint16Array(n * n);
-  const lightMask = light ? new Int32Array(n * n) : undefined;
   const faceIdx = upFace ? 0 : 1;
-  const classify = faceEdgeClassifier(vol, faceIdx, hasWater);
+  const ctx = createSliceMaskContext(vol, n * n, faceIdx, aoSteps, hasWater, field, light);
   for (let ly = 0; ly < vol.height; ly += 1) {
-    const wy = ly >>> 5;
-    const bit = ly & 31;
-    if (
-      !fillVerticalSliceMask(
-        vol,
-        mask,
-        edgeMask,
-        ly,
-        wy,
-        bit,
-        aoSteps,
-        upFace,
-        classify,
-        field,
-        light,
-        lightMask,
-      )
-    ) {
-      continue;
-    }
+    if (!fillVerticalSliceMask(ctx, ly, ly >>> 5, ly & 31, upFace)) continue;
     greedyMergeSlice2D(
-      mask,
-      edgeMask,
+      ctx.mask,
+      ctx.edgeMask,
       n,
       n,
       maxRun,
@@ -179,26 +202,19 @@ const emitVerticalBitboardFaces = (
         emitFaceSliceQuad(vol, product, buf, faceIdx, ly, u, zStart, w, h, key, aoSteps, edgeWord);
       },
       projectAo,
-      lightMask,
+      ctx.lightMask,
     );
   }
 };
 
 const fillLateralColumnMask = (
-  vol: ChunkVoxelVolume,
-  mask: Int32Array,
-  edgeMask: Uint16Array,
+  ctx: SliceMaskContext,
   cx: number,
   cz: number,
   uSlot: number,
-  faceIdx: 2 | 3 | 4 | 5,
-  aoSteps: number,
-  classify: ReturnType<typeof faceEdgeClassifier>,
-  field: SkyExposureField,
-  light?: LightBakeField,
-  lightMask?: Int32Array,
 ): boolean => {
-  const [nx, , nz] = FACE_SPECS[faceIdx]!.normal;
+  const { vol } = ctx;
+  const [nx, , nz] = FACE_SPECS[ctx.faceIdx]!.normal;
   const colOff = bitColOffset(vol, cx + 1, cz + 1);
   const nbOff = bitColOffset(vol, cx + 1 + nx, cz + 1 + nz);
   let any = false;
@@ -209,30 +225,15 @@ const fillLateralColumnMask = (
       exposed &= ~(1 << tz);
       const ly = (wy << 5) + tz;
       if (ly >= vol.height) break;
-      const slot = ly * vol.n + uSlot;
-      const layer = getLayerLocal(vol, cx, ly, cz);
-      mask[slot] = packFaceMergeKey(vol, cx, ly, cz, faceIdx, layer, aoSteps, field);
-      edgeMask[slot] = classify(cx, ly, cz, layer);
-      if (light && lightMask)
-        lightMask[slot] = packFaceLightMergeKey(light, cx, ly, cz, faceIdx, slot);
+      writeFaceMaskSlot(ctx, ly * vol.n + uSlot, cx, ly, cz);
       any = true;
     }
   }
   return any;
 };
 
-const fillLateralSliceColumns = (
-  vol: ChunkVoxelVolume,
-  mask: Int32Array,
-  edgeMask: Uint16Array,
-  s: number,
-  faceIdx: 2 | 3 | 4 | 5,
-  aoSteps: number,
-  classify: ReturnType<typeof faceEdgeClassifier>,
-  field: SkyExposureField,
-  light?: LightBakeField,
-  lightMask?: Int32Array,
-): boolean => {
+const fillLateralSliceColumns = (ctx: SliceMaskContext, s: number): boolean => {
+  const { vol, faceIdx, mask } = ctx;
   const n = vol.n;
   const alongX = faceIdx === 2 || faceIdx === 3;
   const flipU = faceIdx === 3 || faceIdx === 4;
@@ -242,73 +243,9 @@ const fillLateralSliceColumns = (
     const cx = alongX ? u : s;
     const cz = alongX ? s : u;
     const uSlot = flipU ? n - 1 - u : u;
-    if (
-      fillLateralColumnMask(
-        vol,
-        mask,
-        edgeMask,
-        cx,
-        cz,
-        uSlot,
-        faceIdx,
-        aoSteps,
-        classify,
-        field,
-        light,
-        lightMask,
-      )
-    ) {
-      any = true;
-    }
+    if (fillLateralColumnMask(ctx, cx, cz, uSlot)) any = true;
   }
   return any;
-};
-
-const emitLateralSlice = (
-  vol: ChunkVoxelVolume,
-  product: WorldProduct,
-  buf: TerrainMeshBuffers,
-  mask: Int32Array,
-  edgeMask: Uint16Array,
-  s: number,
-  faceIdx: 2 | 3 | 4 | 5,
-  aoSteps: number,
-  maxRun: number,
-  projectAo: boolean,
-  classify: ReturnType<typeof faceEdgeClassifier>,
-  field: SkyExposureField,
-  light?: LightBakeField,
-  lightMask?: Int32Array,
-): void => {
-  if (
-    !fillLateralSliceColumns(
-      vol,
-      mask,
-      edgeMask,
-      s,
-      faceIdx,
-      aoSteps,
-      classify,
-      field,
-      light,
-      lightMask,
-    )
-  ) {
-    return;
-  }
-  emitLateralMask(
-    vol,
-    product,
-    buf,
-    mask,
-    s,
-    faceIdx,
-    aoSteps,
-    maxRun,
-    projectAo,
-    lightMask,
-    edgeMask,
-  );
 };
 
 export const emitLateralMask = (
@@ -366,26 +303,29 @@ const emitLateralBitboardFaces = (
   field: SkyExposureField,
   light?: LightBakeField,
 ): void => {
-  const mask = new Int32Array(vol.n * vol.height);
-  const edgeMask = new Uint16Array(vol.n * vol.height);
-  const lightMask = light ? new Int32Array(vol.n * vol.height) : undefined;
-  const classify = faceEdgeClassifier(vol, faceIdx, hasWater);
+  const ctx = createSliceMaskContext(
+    vol,
+    vol.n * vol.height,
+    faceIdx,
+    aoSteps,
+    hasWater,
+    field,
+    light,
+  );
   for (let s = 0; s < vol.n; s += 1) {
-    emitLateralSlice(
+    if (!fillLateralSliceColumns(ctx, s)) continue;
+    emitLateralMask(
       vol,
       product,
       buf,
-      mask,
-      edgeMask,
+      ctx.mask,
       s,
       faceIdx,
       aoSteps,
       maxRun,
       projectAo,
-      classify,
-      field,
-      light,
-      lightMask,
+      ctx.lightMask,
+      ctx.edgeMask,
     );
   }
 };

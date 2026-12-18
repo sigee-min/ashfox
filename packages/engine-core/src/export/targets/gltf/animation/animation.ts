@@ -43,21 +43,16 @@ const compileVec3Values = (
 
 const roundedTime = (value: number): number => Math.round(value * 1_000_000) / 1_000_000;
 
-const bakeCanonicalFrames = (
-  channel: TransformChannel,
-  clip: AnimationClip,
-  sampleAt: (timeSeconds: number) => NumericAnimationVec3,
-): SampledChannel => {
+const buildDenseFrameTimes = (channel: TransformChannel, clip: AnimationClip): number[] => {
   const sourceTimes = [
-    ...(channel.keys[0].timeSeconds > 0.000001 ? [0] : []),
+    ...(channel.keys[0]!.timeSeconds > 0.000001 ? [0] : []),
     ...channel.keys.map((key) => roundedTime(key.timeSeconds)),
   ];
-  const finalSourceTime = sourceTimes[sourceTimes.length - 1];
-  if (finalSourceTime < clip.durationSeconds - 0.000001) {
+  if (sourceTimes[sourceTimes.length - 1]! < clip.durationSeconds - 0.000001) {
     sourceTimes.push(roundedTime(clip.durationSeconds));
   }
   const frameCount = Math.ceil(clip.durationSeconds * clip.fps);
-  const times = [
+  return [
     ...new Set([
       ...sourceTimes,
       ...Array.from({ length: frameCount + 1 }, (_, index) =>
@@ -66,6 +61,23 @@ const bakeCanonicalFrames = (
       roundedTime(clip.durationSeconds),
     ]),
   ].sort((left, right) => left - right);
+};
+
+const buildKeyTimes = (channel: TransformChannel, clip: AnimationClip): number[] => {
+  const lastKey = channel.keys[channel.keys.length - 1]!;
+  return [
+    ...(channel.keys[0]!.timeSeconds > 0.000001 ? [0] : []),
+    ...channel.keys.map((keyframe) => keyframe.timeSeconds),
+    ...(lastKey.timeSeconds < clip.durationSeconds - 0.000001 ? [clip.durationSeconds] : []),
+  ];
+};
+
+const bakeCanonicalFrames = (
+  channel: TransformChannel,
+  clip: AnimationClip,
+  sampleAt: (timeSeconds: number) => NumericAnimationVec3,
+): SampledChannel => {
+  const times = buildDenseFrameTimes(channel, clip);
   return {
     times,
     values: times.map(sampleAt),
@@ -149,12 +161,7 @@ const sampleChannel = (
   if (interpolation === 'catmullrom') {
     return bakeCanonicalFrames(channel, clip, sampleAt);
   }
-  const lastKey = channel.keys[channel.keys.length - 1];
-  const times = [
-    ...(channel.keys[0].timeSeconds > 0.000001 ? [0] : []),
-    ...channel.keys.map((keyframe) => keyframe.timeSeconds),
-    ...(lastKey.timeSeconds < clip.durationSeconds - 0.000001 ? [clip.durationSeconds] : []),
-  ];
+  const times = buildKeyTimes(channel, clip);
   return {
     times,
     values: times.map(sampleAt),
@@ -189,16 +196,28 @@ interface AccessorCaches {
   outputs: Map<string, number>;
 }
 
+const finalizeRotationSamples = (
+  times: number[],
+  quats: Quat[],
+  channel: TransformChannel,
+  mixed: boolean,
+): GltfAnimationSamples => {
+  for (let i = 1; i < quats.length; i += 1) {
+    quats[i] = alignQuatHemisphere(quats[i - 1]!, quats[i]!);
+  }
+  return {
+    times,
+    values: quats.flatMap((q) => [...q]),
+    componentCount: 4,
+    interpolation: !mixed && channel.keys[0]!.interpolation === 'step' ? 'STEP' : 'LINEAR',
+  };
+};
+
 const compileBakedRotationSamples = (
   channel: TransformChannel,
   clip: AnimationClip,
   restEuler: NumericAnimationVec3,
-): {
-  times: number[];
-  values: number[];
-  componentCount: 4;
-  interpolation: 'LINEAR' | 'STEP';
-} => {
+): GltfAnimationSamples => {
   const mixed = isMixedStepLinearChannel(channel);
   const preTimes = mixed ? mixedPreTimes(channel) : new Map<number, number>();
   const restQuat = canonicalQuaternionFromEuler(restEuler);
@@ -225,44 +244,14 @@ const compileBakedRotationSamples = (
     times.push(clip.durationSeconds);
     quats.push(lastQ);
   }
-  for (let i = 1; i < quats.length; i += 1) {
-    quats[i] = alignQuatHemisphere(quats[i - 1]!, quats[i]!);
-  }
-  return {
-    times,
-    values: quats.flatMap((q) => [...q]),
-    componentCount: 4,
-    interpolation: !mixed && channel.keys[0]!.interpolation === 'step' ? 'STEP' : 'LINEAR',
-  };
+  return finalizeRotationSamples(times, quats, channel, mixed);
 };
 
 const buildRotationTimes = (channel: TransformChannel, clip: AnimationClip): number[] => {
   const interpolation = channel.keys[0]!.interpolation;
-  if (interpolation === 'catmullrom' || interpolation === 'linear') {
-    const baseTimes = [
-      ...(channel.keys[0]!.timeSeconds > 0.000001 ? [0] : []),
-      ...channel.keys.map((k) => roundedTime(k.timeSeconds)),
-    ];
-    if (baseTimes[baseTimes.length - 1]! < clip.durationSeconds - 0.000001) {
-      baseTimes.push(roundedTime(clip.durationSeconds));
-    }
-    const frameCount = Math.ceil(clip.durationSeconds * clip.fps);
-    return [
-      ...new Set([
-        ...baseTimes,
-        ...Array.from({ length: frameCount + 1 }, (_, i) =>
-          roundedTime(Math.min(i / clip.fps, clip.durationSeconds)),
-        ),
-        roundedTime(clip.durationSeconds),
-      ]),
-    ].sort((a, b) => a - b);
-  }
-  const lastKey = channel.keys[channel.keys.length - 1]!;
-  return [
-    ...(channel.keys[0]!.timeSeconds > 0.000001 ? [0] : []),
-    ...channel.keys.map((k) => k.timeSeconds),
-    ...(lastKey.timeSeconds < clip.durationSeconds - 0.000001 ? [clip.durationSeconds] : []),
-  ];
+  return interpolation === 'catmullrom' || interpolation === 'linear'
+    ? buildDenseFrameTimes(channel, clip)
+    : buildKeyTimes(channel, clip);
 };
 
 const buildMixedNativeRotationTimes = (
@@ -314,15 +303,7 @@ const compileNativeRotationSamples = (
     if (!q) throw new Error('glTF animation compilation requires numeric rotation keyframes.');
     return q;
   });
-  for (let i = 1; i < quats.length; i += 1) {
-    quats[i] = alignQuatHemisphere(quats[i - 1]!, quats[i]!);
-  }
-  return {
-    times,
-    values: quats.flatMap((q) => [...q]),
-    componentCount: 4,
-    interpolation: !mixed && channel.keys[0]!.interpolation === 'step' ? 'STEP' : 'LINEAR',
-  };
+  return finalizeRotationSamples(times, quats, channel, mixed);
 };
 
 interface ClipContext {

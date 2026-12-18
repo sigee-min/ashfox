@@ -129,18 +129,15 @@ const buildGroupTierAttributes = (
   };
 };
 
-const emitInstancedRoleNode = (
+export const emitScatterRoleNode = (
   name: string,
   meshName: string,
   primitive: GltfPrimitive,
-  attributes: {
-    readonly TRANSLATION: number;
-    readonly ROTATION: number;
-    readonly SCALE: number;
-  },
   meshes: GltfMesh[],
   nodes: GltfNode[],
   castShadow: boolean,
+  nodeProps: Omit<GltfNode, 'name' | 'mesh' | 'extras'>,
+  tier?: 0 | 1 | 2,
 ): number => {
   const meshIdx =
     meshes.push({
@@ -152,8 +149,12 @@ const emitInstancedRoleNode = (
     nodes.push({
       name,
       mesh: meshIdx,
-      extensions: { EXT_mesh_gpu_instancing: { attributes } },
-      extras: { ashfoxRole: 'scatter_solid', ashfoxCastShadow: castShadow },
+      ...nodeProps,
+      extras: {
+        ...(tier !== undefined ? { ashfoxTier: tier } : {}),
+        ashfoxRole: 'scatter_solid',
+        ashfoxCastShadow: castShadow,
+      },
     }) - 1
   );
 };
@@ -192,14 +193,26 @@ export const emitGpuInstancedGroup = (
   for (const tier of [0, 1, 2] as const) {
     const suffix = tier === 0 ? '' : `_LOD${tier}`;
     tierChildren[tier].push(
-      emitInstancedRoleNode(
+      emitScatterRoleNode(
         `inst_${modelId}${suffix}`,
         `scatter_${modelId}${suffix}`,
         primitive,
-        buildGroupTierAttributes(group, bounds, tierParents[tier], rotationAcc, writer),
         meshes,
         nodes,
         tier < 2,
+        {
+          extensions: {
+            EXT_mesh_gpu_instancing: {
+              attributes: buildGroupTierAttributes(
+                group,
+                bounds,
+                tierParents[tier],
+                rotationAcc,
+                writer,
+              ),
+            },
+          },
+        },
       ),
     );
   }

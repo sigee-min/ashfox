@@ -18,7 +18,12 @@ import {
 import type { PointExposureSampler } from './worldSkyExposure';
 import { resolvePlacedPropBundle, type InstancedWorldProp } from './worldScatterBatch';
 import { type CompiledPropModels } from './propBundle';
-import { emitGpuInstancedGroup, partitionScatterByCost, type ModelGroup } from './worldScatterInst';
+import {
+  emitGpuInstancedGroup,
+  emitScatterRoleNode,
+  partitionScatterByCost,
+  type ModelGroup,
+} from './worldScatterInst';
 
 interface MergedPartBuffers {
   readonly edge: number[];
@@ -114,37 +119,6 @@ const toPropGeometry = (buf: MergedPartBuffers): PropGeometry => ({
   indices: buf.idx,
 });
 
-const emitSolidScatterNode = (
-  nodeName: string,
-  meshName: string,
-  primitive: GltfPrimitive,
-  bounds: PositionBounds,
-  parentBounds: PositionBounds,
-  meshes: GltfMesh[],
-  nodes: GltfNode[],
-  castShadow: boolean,
-  tier: 0 | 1 | 2,
-): number => {
-  const meshIdx =
-    meshes.push({
-      name: meshName,
-      primitives: [primitive],
-      extras: { ashfoxRole: 'scatter_solid', ashfoxCastShadow: castShadow },
-    }) - 1;
-  return (
-    nodes.push({
-      name: nodeName,
-      mesh: meshIdx,
-      ...relativeBoundsTransform(bounds, parentBounds),
-      extras: {
-        ashfoxTier: tier,
-        ashfoxRole: 'scatter_solid',
-        ashfoxCastShadow: castShadow,
-      },
-    }) - 1
-  );
-};
-
 function* instanceDetails(instancedGroups: readonly ModelGroup[]) {
   for (const [, group, { detailFor }] of instancedGroups) {
     if (!detailFor) continue;
@@ -228,30 +202,28 @@ const emitMergedTier = (
   const mesh = `${chunkName}_lod${tier}_scatter`;
   if (merged.solid) {
     out.push(
-      emitSolidScatterNode(
+      emitScatterRoleNode(
         base,
         mesh,
         merged.solid.primitive,
-        merged.solid.bounds,
-        parentBounds,
         meshes,
         nodes,
         tier < 2,
+        relativeBoundsTransform(merged.solid.bounds, parentBounds),
         tier,
       ),
     );
   }
   if (merged.glow) {
     out.push(
-      emitSolidScatterNode(
+      emitScatterRoleNode(
         `${base}_glow`,
         `${mesh}_glow`,
         merged.glow.primitive,
-        merged.glow.bounds,
-        parentBounds,
         meshes,
         nodes,
         false,
+        relativeBoundsTransform(merged.glow.bounds, parentBounds),
         tier,
       ),
     );

@@ -3,7 +3,7 @@ import type { ExportAdaptedDocument } from '../adapter';
 import { isIdentityPosition, isIdentityRotation, isIdentityScale } from '../../math/vec3';
 import type { FindingSink } from '../../validation/contract';
 import { javaPlaneBox, lowerJavaPlaneFace } from '../minecraft/javaPlane';
-import { addFinding } from './animation';
+import { addFinding, requireIdentityScale, requireUnmirroredCube } from './animation';
 
 const validateJavaTextures = (document: ExportAdaptedDocument, add: FindingSink): void => {
   for (const [assetId, texture] of Object.entries(document.textures)) {
@@ -86,26 +86,14 @@ const validateJavaCube = (
     );
     return;
   }
-  if (!isIdentityScale(node.transform.scale)) {
-    addFinding(
-      add,
-      'format.unbaked_transform',
-      'error',
-      `${path}.transform.scale`,
-      'Java block export requires cube scale to be baked into bounds.',
-      { entityIds: [nodeId] },
-    );
-  }
-  if (node.mirror) {
-    addFinding(
-      add,
-      'format.unsupported_data',
-      'error',
-      `${path}.mirror`,
-      'Java block export requires mirrored UVs to be baked into explicit face UVs.',
-      { entityIds: [nodeId] },
-    );
-  }
+  requireIdentityScale(
+    node.transform.scale,
+    nodeId,
+    path,
+    'Java block export requires cube scale to be baked into bounds.',
+    add,
+  );
+  requireUnmirroredCube(node.mirror, nodeId, path, 'Java block export', add);
   const inflatedFrom = node.bounds.from.map(
     (v, i) => v + node.transform.position[i] - node.inflate,
   );
@@ -139,16 +127,13 @@ const validateJavaPlane = (
   path: string,
   add: FindingSink,
 ): void => {
-  if (!isIdentityScale(node.transform.scale)) {
-    addFinding(
-      add,
-      'format.unbaked_transform',
-      'error',
-      `${path}.transform.scale`,
-      'Java block export requires plane scale to be baked into size.',
-      { entityIds: [nodeId] },
-    );
-  }
+  requireIdentityScale(
+    node.transform.scale,
+    nodeId,
+    path,
+    'Java block export requires plane scale to be baked into size.',
+    add,
+  );
   const box = javaPlaneBox(node);
   if ([...box.from, ...box.to].some((v) => v < -16 || v > 32)) {
     addFinding(

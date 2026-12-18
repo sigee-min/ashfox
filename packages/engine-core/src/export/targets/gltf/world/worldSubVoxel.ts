@@ -270,48 +270,12 @@ const hasSubNeighbor = (
   const nb = subLookup.get((z * vol.n + x) * vol.height + y);
   return nb !== undefined && (nb.kind === 'wall' || nb.kind === 'fence' || nb.kind === 'pane');
 };
-const emitWallPost = (
-  x0: number,
-  y0: number,
-  z0: number,
-  c: readonly [boolean, boolean, boolean, boolean],
-  sv: SubVoxelEntry,
-  ao: number,
-  sky: SubVoxelSky,
-  buf: TerrainMeshBuffers,
-): void => {
-  pushBoxMeters(buf, x0 + 0.25, y0, z0 + 0.25, x0 + 0.75, y0 + 1, z0 + 0.75, sv.layer, ao, sky);
-  if (c[0])
-    pushBoxMeters(
-      buf,
-      x0 + 0.75,
-      y0,
-      z0 + 0.3125,
-      x0 + 1,
-      y0 + 0.875,
-      z0 + 0.6875,
-      sv.layer,
-      ao,
-      sky,
-    );
-  if (c[1])
-    pushBoxMeters(buf, x0, y0, z0 + 0.3125, x0 + 0.25, y0 + 0.875, z0 + 0.6875, sv.layer, ao, sky);
-  if (c[2])
-    pushBoxMeters(
-      buf,
-      x0 + 0.3125,
-      y0,
-      z0 + 0.75,
-      x0 + 0.6875,
-      y0 + 0.875,
-      z0 + 1,
-      sv.layer,
-      ao,
-      sky,
-    );
-  if (c[3])
-    pushBoxMeters(buf, x0 + 0.3125, y0, z0, x0 + 0.6875, y0 + 0.875, z0 + 0.25, sv.layer, ao, sky);
-};
+const WALL_ARMS: readonly [number, number, number, number][] = [
+  [0.75, 0.3125, 1, 0.6875],
+  [0, 0.3125, 0.25, 0.6875],
+  [0.3125, 0.75, 0.6875, 1],
+  [0.3125, 0, 0.6875, 0.25],
+];
 const FENCE_ARMS: readonly [number, number, number, number][] = [
   [0.625, 0.4375, 1, 0.5625],
   [0, 0.4375, 0.375, 0.5625],
@@ -319,11 +283,13 @@ const FENCE_ARMS: readonly [number, number, number, number][] = [
   [0.4375, 0, 0.5625, 0.375],
 ];
 
-const emitFenceRail = (
+const emitPostArms = (
   x0: number,
-  barY: number,
+  y0: number,
+  y1: number,
   z0: number,
   c: readonly [boolean, boolean, boolean, boolean],
+  arms: readonly [number, number, number, number][],
   layer: number,
   ao: number,
   sky: SubVoxelSky,
@@ -331,24 +297,9 @@ const emitFenceRail = (
 ): void => {
   for (let i = 0; i < 4; i += 1) {
     if (!c[i]) continue;
-    const [dx0, dz0, dx1, dz1] = FENCE_ARMS[i]!;
-    pushBoxMeters(buf, x0 + dx0, barY, z0 + dz0, x0 + dx1, barY + 0.125, z0 + dz1, layer, ao, sky);
+    const [dx0, dz0, dx1, dz1] = arms[i]!;
+    pushBoxMeters(buf, x0 + dx0, y0, z0 + dz0, x0 + dx1, y1, z0 + dz1, layer, ao, sky);
   }
-};
-
-const emitFencePost = (
-  x0: number,
-  y0: number,
-  z0: number,
-  c: readonly [boolean, boolean, boolean, boolean],
-  sv: SubVoxelEntry,
-  ao: number,
-  sky: SubVoxelSky,
-  buf: TerrainMeshBuffers,
-): void => {
-  pushBoxMeters(buf, x0 + 0.375, y0, z0 + 0.375, x0 + 0.625, y0 + 1, z0 + 0.625, sv.layer, ao, sky);
-  emitFenceRail(x0, y0 + 0.375, z0, c, sv.layer, ao, sky, buf);
-  emitFenceRail(x0, y0 + 0.75, z0, c, sv.layer, ao, sky, buf);
 };
 
 const emitConnectingMicroBlock = (
@@ -368,8 +319,26 @@ const emitConnectingMicroBlock = (
     hasSubNeighbor(vol, subLookup, sv.x, sv.y, sv.z + 1),
     hasSubNeighbor(vol, subLookup, sv.x, sv.y, sv.z - 1),
   ];
-  if (sv.kind === 'wall') return emitWallPost(x0, y0, z0, c, sv, ao, sky, buf);
-  if (sv.kind === 'fence') return emitFencePost(x0, y0, z0, c, sv, ao, sky, buf);
+  if (sv.kind === 'wall') {
+    pushBoxMeters(buf, x0 + 0.25, y0, z0 + 0.25, x0 + 0.75, y0 + 1, z0 + 0.75, sv.layer, ao, sky);
+    return emitPostArms(x0, y0, y0 + 0.875, z0, c, WALL_ARMS, sv.layer, ao, sky, buf);
+  }
+  if (sv.kind === 'fence') {
+    pushBoxMeters(
+      buf,
+      x0 + 0.375,
+      y0,
+      z0 + 0.375,
+      x0 + 0.625,
+      y0 + 1,
+      z0 + 0.625,
+      sv.layer,
+      ao,
+      sky,
+    );
+    emitPostArms(x0, y0 + 0.375, y0 + 0.5, z0, c, FENCE_ARMS, sv.layer, ao, sky, buf);
+    return emitPostArms(x0, y0 + 0.75, y0 + 0.875, z0, c, FENCE_ARMS, sv.layer, ao, sky, buf);
+  }
   const ax = sv.facing === 90 || sv.facing === 270;
   if (c[0] || c[1] || (!c[2] && !c[3] && !ax)) {
     pushBoxMeters(buf, x0, y0, z0 + 0.4375, x0 + 1, y0 + 1, z0 + 0.5625, sv.layer, ao, sky);
