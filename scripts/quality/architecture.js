@@ -1,10 +1,30 @@
 const path = require('path');
 const ts = require('typescript');
 const { readJson } = require('../shared');
-const { getSourceAst } = require('./astCache');
 const { dependencyGraph: buildDependencyGraph, importSpecifiers } = require('./moduleGraph');
-const { createWorkspaceContext } = require('./workspaceContext');
-const { topLevelLetViolations } = require('./fitness');
+const { createWorkspaceContext, getSourceAst } = require('./workspaceContext');
+
+const SCOPED_LET_PREFIXES = Object.freeze([
+  'packages/engine-core/src/compiler/',
+  'packages/engine-core/src/export/',
+]);
+
+const topLevelLetViolations = (files, sources, root = repoRoot) => {
+  const violations = [];
+  for (const file of files) {
+    const rel = path.relative(root, file).replace(/\\/g, '/');
+    if (!SCOPED_LET_PREFIXES.some((prefix) => rel.startsWith(prefix))) continue;
+    const ast = getSourceAst(file, sources.get(file));
+    for (const stmt of ast.statements) {
+      if (!ts.isVariableStatement(stmt)) continue;
+      if ((stmt.declarationList.flags & ts.NodeFlags.Let) === 0) continue;
+      const pos = ast.getLineAndCharacterOfPosition(stmt.getStart(ast));
+      const names = stmt.declarationList.declarations.map((d) => d.name.getText(ast)).join(', ');
+      violations.push({ file: rel, line: pos.line + 1, name: names || 'let' });
+    }
+  }
+  return violations;
+};
 
 const repoRoot = path.resolve(__dirname, '..', '..');
 const ctx = createWorkspaceContext(repoRoot);
@@ -137,7 +157,7 @@ const undeclaredWorkspaceDependencies = (files, sources) => {
       file.startsWith(`${sourceRoot}${path.sep}`),
     );
     if (!owner) continue;
-    for (const specifier of importSpecifiers(sources.get(file))) {
+    for (const specifier of importSpecifiers(sources.get(file), file)) {
       const target = workspaceNames.find(
         (name) => specifier === name || specifier.startsWith(`${name}/`),
       );

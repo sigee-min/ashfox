@@ -8,6 +8,7 @@
  */
 
 const ts = require('typescript');
+const { getVirtualProgram } = require('./workspaceContext');
 
 const REQUIRED_INTERFACE_METHODS = Object.freeze({
   three: Object.freeze([
@@ -189,16 +190,12 @@ const classInstanceMethod = (member, method, resolve) =>
     (ts.isPropertyDeclaration(member) && resolve(member.initializer).every(isFunctionValue)));
 
 const createThreeFileCheck = (file) => {
-  const sf = ts.createSourceFile(file.fileName, file.content, ts.ScriptTarget.Latest, true);
   // Bind the self-contained emitted module without resolving host dependencies.
-  const options = { noLib: true, noResolve: true, types: [] };
-  const host = {
-    ...ts.createCompilerHost(options),
-    getSourceFile: (name) => (name === file.fileName ? sf : undefined),
-    fileExists: (name) => name === file.fileName,
-    readFile: (name) => (name === file.fileName ? file.content : undefined),
-  };
-  const checker = ts.createProgram([file.fileName], options, host).getTypeChecker();
+  const { sourceFile: sf, checker } = getVirtualProgram(file.fileName, file.content, {
+    noLib: true,
+    noResolve: true,
+    types: [],
+  });
   const module = checker.getSymbolAtLocation(sf);
   const exports = module ? checker.getExportsOfModule(module) : [];
   const exported = (name) => {
