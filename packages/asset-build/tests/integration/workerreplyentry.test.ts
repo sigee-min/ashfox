@@ -187,16 +187,23 @@ const main = async () => {
     assert.ok(chunks.report.files.some((f) => /\.sub\.bin$/.test(f.path) && f.transferred));
 
     // Sound worker transfer + quality gate enforcement.
-    const plannedSound = (name: string, src: string): PlannedEntry => {
+    const plannedSound = (
+      name: string,
+      src: string,
+      entryTargets: PlannedEntry['targets'] = [],
+    ): PlannedEntry => {
       const { files, configuration } = fixture(name, `${name}.ashfox`, src);
+      const entry = { packageName: 'standalone', entryName: name };
       return {
+        key: entrySelectorKey(entry),
         kind: 'sound',
-        entry: { packageName: 'standalone', entryName: name },
+        entry,
         sourcePath: `${name}.ashfox`,
         closurePaths: files.map((f) => f.path),
         files,
         subConfigJson: configuration,
         closureHash: '',
+        targets: entryTargets,
         preparedSound: prepareNodeSound(
           new Map(files.map((f) => [f.path, f])),
           `${name}.ashfox`,
@@ -204,17 +211,18 @@ const main = async () => {
         ),
       };
     };
+    const wavTarget = [{ ...target, format: 'wav' as const }];
     const good = plannedSound(
       'leaf_steps',
       fs.readFileSync(
         path.join(__dirname, '../../../../docs/showcase/assets/sounds/leaf_steps.ashfox'),
         'utf8',
       ),
+      wavTarget,
     );
-    const bad = plannedSound(
-      'bare_beep',
-      `ashfox 1\nsound bare_beep { profile = ui; duration = 0.5s; seed = 1; voice sine : osc { waveform = sine; pitch = 440hz; gain { env = ad; attack = 10ms; peak = 0.8; } } seq s { step n { voice = sine; at = 0s; duration = 480ms; } } variants { a = 1; b = 2; } master { gain = -6db; peak = -3db; } }`,
-    );
+    const badSrc = `ashfox 1\nsound bare_beep { profile = ui; duration = 0.5s; seed = 1; voice sine : osc { waveform = sine; pitch = 440hz; gain { env = ad; attack = 10ms; peak = 0.8; } } seq s { step n { voice = sine; at = 0s; duration = 480ms; } } variants { a = 1; b = 2; } master { gain = -6db; peak = -3db; } }`;
+    const bad = plannedSound('bare_beep', badSrc, wavTarget);
+    const badCheckOnly = plannedSound('bare_beep', badSrc);
     const expectedGood = compileSoundRecipe(good.preparedSound!.resolvedRecipe, good.sourcePath);
     const soundReply = await runProbe({
       kind: 'build-sound',
@@ -237,19 +245,16 @@ const main = async () => {
     );
     const cache = { enabled: false, directory: '', fingerprint: '' };
     const resolved = new Map<string, ResolvedBuildEntry>();
-    const targets = new Map(
-      [good, bad].map((e) => [entrySelectorKey(e.entry), [{ ...target, format: 'wav' as const }]]),
-    );
     try {
-      await resolveUncachedSoundBuilds([good], targets, cache, resolved, pool);
-      assert.equal(resolved.get(entrySelectorKey(good.entry))?.state, 'built');
-      await resolveUncachedSoundBuilds([bad], new Map(), cache, resolved, pool);
-      assert.equal(resolved.get(entrySelectorKey(bad.entry))?.state, 'checked');
-      resolved.delete(entrySelectorKey(bad.entry));
+      await resolveUncachedSoundBuilds([good], cache, resolved, pool);
+      assert.equal(resolved.get(good.key)?.state, 'built');
+      await resolveUncachedSoundBuilds([badCheckOnly], cache, resolved, pool);
+      assert.equal(resolved.get(badCheckOnly.key)?.state, 'checked');
+      resolved.delete(badCheckOnly.key);
       const badAudit = evaluateSoundQuality(
         compileSoundRecipe(bad.preparedSound!.resolvedRecipe, bad.sourcePath),
       );
-      await assert.rejects(resolveUncachedSoundBuilds([bad], targets, cache, resolved, pool), {
+      await assert.rejects(resolveUncachedSoundBuilds([bad], cache, resolved, pool), {
         code: 'quality.gate',
         exitCode: 3,
         message: formatSoundGateFailure('primary', badAudit),

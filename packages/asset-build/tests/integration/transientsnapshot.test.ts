@@ -29,8 +29,15 @@ import {
   failureFromDiagnostics,
   failureMessage,
 } from '../../../../packages/asset-build/src/bundle/failure';
+import {
+  DOMAIN_BUILD_ENTRIES,
+  DOMAIN_DESCRIPTORS,
+  DOMAIN_NAME_TO_KIND,
+  FULL_PUBLIC_BUILD_ENTRY,
+  FULL_PUBLIC_ENGINE_ENTRY,
+  resolveDomainBuildEntry,
+} from '../../../../packages/asset-build/src/entries/table';
 import { planWorkspaceExecution } from '../../../../packages/asset-build/src/node/entryPlan';
-import { toTargetSpecs } from '../../../../packages/asset-build/src/node/entryBuild';
 import { entrySelectorKey } from '../../../../packages/asset-build/src/node/planLayout';
 import { directoryCompilationExportsCheck } from '../../../../packages/engine-core/src/compiler/directory/workspace';
 import { resolveStdLibraryFiles } from '../../../../packages/asset-build/src/node/stdlib';
@@ -217,7 +224,7 @@ const assertPlanTargets = (
       noCache,
     );
   assert.deepEqual(
-    toTargetSpecs(plan(exports)).get(entrySelectorKey(entry)),
+    plan(exports).entriesByKey.get(entrySelectorKey(entry))?.targets,
     exports.map(({ entry: _entry, ...target }) => target),
   );
   assert.throws(
@@ -356,7 +363,49 @@ const assertCheckReplies = async () => {
   await assert.rejects(checkModel(task), BuildFailure);
 };
 
+const assertDomainRegistrySchema = async () => {
+  const expectedKinds = ['model', 'sprite', 'vfx', 'sound', 'structure', 'world', 'pack', 'std'];
+  const expectedNames = [
+    'models',
+    'sprites',
+    'vfx',
+    'sounds',
+    'structures',
+    'worlds',
+    'packs',
+    'std',
+  ];
+  assert.deepEqual(Object.keys(DOMAIN_DESCRIPTORS), expectedKinds);
+  assert.deepEqual(Object.keys(DOMAIN_BUILD_ENTRIES), expectedKinds);
+  assert.deepEqual(Object.keys(DOMAIN_NAME_TO_KIND), expectedNames);
+  const entries = Object.values(DOMAIN_BUILD_ENTRIES);
+  assert.equal(new Set(entries).size, expectedKinds.length, 'entry specifiers must be unique');
+  const productTasks = Object.values(DOMAIN_DESCRIPTORS)
+    .filter((d) => d.isProduct)
+    .map((d) => d.taskKind);
+  assert.deepEqual(productTasks, [
+    'build-model',
+    'build-sprite',
+    'build-vfx',
+    'build-sound',
+    'build-structure',
+    'build-world',
+  ]);
+  assert.equal(new Set(productTasks).size, 6, 'task kinds must be unique');
+  assert.equal(resolveDomainBuildEntry('unknown'), FULL_PUBLIC_BUILD_ENTRY);
+  assert.equal(resolveDomainBuildEntry('std', {}), FULL_PUBLIC_ENGINE_ENTRY);
+  await assert.rejects(
+    checkModel({ kind: 'build-sprite', configuration: '{}', files: [], targets: [] }),
+    { code: 'build.worker', exitCode: 3 },
+  );
+  await assert.rejects(
+    checkSprite({ kind: 'build-vfx', configuration: '{}', files: [], targets: [] }),
+    { code: 'build.worker', exitCode: 3 },
+  );
+};
+
 const main = async () => {
+  await assertDomainRegistrySchema();
   await assertCheckReplies();
   assertCompatibilityMatrix();
   assertOptionBoundaries();

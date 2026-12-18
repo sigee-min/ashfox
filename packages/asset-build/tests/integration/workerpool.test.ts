@@ -9,6 +9,7 @@ import { compileSoundRecipe } from '@ashfox/audio-core';
 import { BuildFailure } from '../../../../packages/asset-build/src/bundle/contract';
 import { loadDomainBuildExecutor } from '../../../../packages/asset-build/src/node/domainEntries';
 import type { PlannedEntry } from '../../../../packages/asset-build/src/node/entryPlan';
+import { entrySelectorKey } from '../../../../packages/asset-build/src/node/planLayout';
 import { compileUncachedSounds } from '../../../../packages/asset-build/src/node/soundCompile';
 import { prepareNodeSound } from '../../../../packages/asset-build/src/node/soundPlan';
 import {
@@ -137,14 +138,17 @@ sound tone {
   master { ${shared ? 'target = -20lufs;' : 'gain = -6db;'} peak = -3db; limit = true; }
 }`;
   const file = { path: sourcePath, source };
+  const entry = { packageName: 'demo', entryName: 'tone' };
   return {
+    key: entrySelectorKey(entry),
     kind: 'sound',
-    entry: { packageName: 'demo', entryName: 'tone' },
+    entry,
     sourcePath,
     closurePaths: [sourcePath],
     files: [file],
     subConfigJson: '',
     closureHash: '',
+    targets: [],
     preparedSound: prepareNodeSound(new Map([[sourcePath, file]]), sourcePath, 'tone'),
   };
 };

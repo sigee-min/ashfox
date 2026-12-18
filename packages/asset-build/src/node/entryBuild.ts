@@ -6,8 +6,8 @@ import {
   type WorkspaceCueModelTarget,
   type WorkspaceEntrySelector,
 } from '@ashfox/engine-core/exports/nonWorld';
-import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure, type FailureDiagnostic } from '../bundle/contract';
+import { DOMAIN_DESCRIPTORS } from '../entries/table';
 import {
   readCachedBuildEntry,
   writeCachedBuildEntry,
@@ -16,7 +16,6 @@ import {
 import { writeCacheJson, type DiskCacheContext, type NodeBuildOptions } from './diskCache';
 import { loadDomainBuildExecutor } from './domainEntries';
 import type { PlannedEntry, WorkspaceExecutionPlan } from './entryPlan';
-import { entrySelectorKey } from './planLayout';
 import { resolveUncachedSoundBuilds } from './soundCompile';
 import {
   assertNotAborted,
@@ -28,7 +27,6 @@ import type {
   DomainBuildExecutor,
   EntryWorkerTaskInput,
   EntryWorkerTaskResult,
-  TargetExportSpec,
   WorldNpcCompilerFactory,
 } from './workerCore';
 
@@ -68,9 +66,12 @@ export const runByWorkerKind = async (
   // Run one pool at a time to keep the workspace within its worker budget.
   for (const [kind, batch] of batches) {
     const executor = loadDomainBuildExecutor(kind);
+    const descriptor = DOMAIN_DESCRIPTORS[kind];
+    const poolSize =
+      batch.length * ('workerMultiplier' in descriptor ? descriptor.workerMultiplier : 1);
     const pool = createWorkerPool(
       executor.workerModulePath,
-      kind === 'sound' ? batch.length * 2 : batch.length,
+      poolSize,
       signal,
       undefined,
       options?.offloadSingleTask ?? false,
@@ -114,143 +115,82 @@ export const resolveUncachedCheckOthers = async (
         : {}),
       ...entryWarnings(entry, reply.warnings),
     };
-    results.set(entrySelectorKey(entry.entry), product);
+    results.set(entry.key, product);
     writeCacheJson(cache, `check-${entry.closureHash}-${cache.fingerprint}`, product);
   });
 };
 
-export const toTargetSpecs = (
-  plan: WorkspaceExecutionPlan,
-): ReadonlyMap<string, readonly TargetExportSpec[]> => {
-  const byEntry = new Map<string, TargetExportSpec[]>();
-  for (const { entry, ...target } of [...plan.config.exports].sort((a, b) =>
-    compareText(a.name, b.name),
-  )) {
-    const key = entrySelectorKey(entry);
-    const list = byEntry.get(key) ?? [];
-    list.push(target);
-    byEntry.set(key, list);
-  }
-  return byEntry;
-};
-
 const buildEntryTask = (
   entry: PlannedEntry,
-  targets: readonly TargetExportSpec[],
   settings?: AshfoxSettingsOverride,
   chunkWorkers?: number,
 ): EntryWorkerTaskInput => {
-  if (targets.length === 0) {
-    return {
-      kind: 'check-entry',
-      configuration: entry.subConfigJson,
-      files: entry.files,
-      ...(settings ? { settings } : {}),
-    };
+  const base = { configuration: entry.subConfigJson, files: entry.files };
+  if (entry.targets.length === 0) {
+    return { kind: 'check-entry', ...base, ...(settings ? { settings } : {}) };
   }
-  if (entry.kind === 'sprite') {
-    return {
-      kind: 'build-sprite',
-      configuration: entry.subConfigJson,
-      files: entry.files,
-      targets,
-      ...(settings ? { settings } : {}),
-    };
+  const withTargets = { ...base, targets: entry.targets };
+  switch (entry.kind) {
+    case 'sprite':
+      return { kind: 'build-sprite', ...withTargets, ...(settings ? { settings } : {}) };
+    case 'world':
+      return {
+        kind: 'build-world',
+        ...withTargets,
+        ...(settings ? { settings } : {}),
+        ...(chunkWorkers !== undefined ? { chunkWorkers } : {}),
+      };
+    case 'model':
+      return {
+        kind: 'build-model',
+        ...withTargets,
+        ...(entry.damageState ? { damageState: entry.damageState } : {}),
+      };
+    case 'structure':
+      return { kind: 'build-structure', ...withTargets };
+    case 'vfx':
+      return { kind: 'build-vfx', ...withTargets };
+    case 'sound':
+      throw new BuildFailure('build.worker', 'Sound tasks use the sound batch planner', 3);
   }
-  if (entry.kind === 'structure') {
-    return {
-      kind: 'build-structure',
-      configuration: entry.subConfigJson,
-      files: entry.files,
-      targets,
-    };
-  }
-  if (entry.kind === 'vfx') {
-    return { kind: 'build-vfx', configuration: entry.subConfigJson, files: entry.files, targets };
-  }
-  if (entry.kind === 'world') {
-    return {
-      kind: 'build-world',
-      configuration: entry.subConfigJson,
-      files: entry.files,
-      targets,
-      ...(settings ? { settings } : {}),
-      ...(chunkWorkers !== undefined ? { chunkWorkers } : {}),
-    };
-  }
-  return {
-    kind: 'build-model',
-    configuration: entry.subConfigJson,
-    files: entry.files,
-    targets,
-    ...(entry.damageState ? { damageState: entry.damageState } : {}),
-  };
 };
-
-type BuildReply = EntryWorkerTaskResult;
-type CompleteEntryReply =
-  | Extract<BuildReply, { kind: 'build-entry' }>
-  | (Omit<Extract<BuildReply, { kind: 'build-world' }>, 'kind' | 'models'> & {
-      readonly kind: 'build-entry';
-      readonly cueSummary?: never;
-      readonly warnings?: never;
-      readonly audit?: never;
-    });
-type CompleteReply =
-  Exclude<BuildReply, { kind: 'build-entry' | 'build-world' }> | CompleteEntryReply;
 
 /** Terrain workers return the required models; the build coordinator owns all sidecar baking. */
-const attachWorldNpcArtifacts = async (
-  reply: BuildReply,
+const resolveBuildReply = async (
+  reply: EntryWorkerTaskResult,
   entry: PlannedEntry,
   compileNpcs: ReturnType<WorldNpcCompilerFactory> | undefined,
-): Promise<CompleteReply> => {
-  if (reply.kind !== 'build-world') return reply;
-  if (!compileNpcs) {
-    throw new BuildFailure('build.worker', 'World build entry missing NPC compiler', 3);
-  }
-  const source = entry.files.find((f) => f.path === entry.sourcePath)!;
-  const npcs = await compileNpcs(
-    { source: parseWorldSource(source.source, source.path) },
-    reply.models,
-    {
-      sourcePath: entry.sourcePath,
-      files: entry.files,
-      workspace: readDirectoryWorkspace(entry.subConfigJson),
-    },
-  );
-  return {
-    kind: 'build-entry',
-    productKind: reply.productKind,
-    metadata: reply.metadata,
-    targets: reply.targets.map((t) => ({ ...t, files: [...t.files, ...npcs] })),
-  };
-};
-
-const buildResolvedDelivery = (
-  entry: PlannedEntry,
-  reply: CompleteEntryReply,
-  extras: Pick<ResolvedBuildEntry, 'cueSummary' | 'warnings'>,
-): ResolvedBuildEntry => {
-  const { kind: _kind, audit: _audit, cueSummary: _cue, warnings: _warnings, ...delivery } = reply;
-  return { ...delivery, entry, state: 'built', ...extras };
-};
-
-const storeBuildReply = (
-  entry: PlannedEntry,
-  reply: CompleteReply,
-  targets: readonly TargetExportSpec[],
-  cache: DiskCacheContext,
-  resolved: Map<string, ResolvedBuildEntry>,
-): void => {
-  if (reply.kind !== 'check-entry' && reply.kind !== 'build-entry') {
+): Promise<ResolvedBuildEntry> => {
+  if (reply.kind === 'build-sound') {
     throw new BuildFailure('build.worker', 'Invalid build reply', 3);
   }
   if (
     reply.productKind !== entry.kind ||
-    (reply.kind === 'check-entry') !== (targets.length === 0)
+    (reply.kind === 'check-entry') !== (entry.targets.length === 0)
   ) {
     throw new BuildFailure('build.worker', 'Unexpected entry reply kind', 3);
+  }
+  if (reply.kind === 'build-world') {
+    if (!compileNpcs) {
+      throw new BuildFailure('build.worker', 'World build entry missing NPC compiler', 3);
+    }
+    const source = entry.files.find((f) => f.path === entry.sourcePath)!;
+    const npcs = await compileNpcs(
+      { source: parseWorldSource(source.source, source.path) },
+      reply.models,
+      {
+        sourcePath: entry.sourcePath,
+        files: entry.files,
+        workspace: readDirectoryWorkspace(entry.subConfigJson),
+      },
+    );
+    return {
+      entry,
+      state: 'built',
+      productKind: 'world',
+      metadata: reply.metadata,
+      targets: reply.targets.map((t) => ({ ...t, files: [...t.files, ...npcs] })),
+    };
   }
   const extras = {
     ...(reply.cueSummary
@@ -258,17 +198,15 @@ const storeBuildReply = (
       : {}),
     ...entryWarnings(entry, reply.warnings),
   };
-  const item: ResolvedBuildEntry =
-    reply.kind === 'check-entry'
-      ? { entry, state: 'checked', productKind: reply.productKind, ...extras }
-      : buildResolvedDelivery(entry, reply, extras);
-  resolved.set(entrySelectorKey(entry.entry), item);
-  writeCachedBuildEntry(item, targets, cache);
+  if (reply.kind === 'check-entry') {
+    return { entry, state: 'checked', productKind: reply.productKind, ...extras };
+  }
+  const { kind: _kind, audit: _audit, cueSummary: _cue, warnings: _warnings, ...delivery } = reply;
+  return { ...delivery, entry, state: 'built', ...extras };
 };
 
 const resolveUncachedOtherBuilds = async (
   uncachedOther: readonly PlannedEntry[],
-  targetsByEntry: ReadonlyMap<string, readonly TargetExportSpec[]>,
   cache: DiskCacheContext,
   resolved: Map<string, ResolvedBuildEntry>,
   pool: WorkerPoolHandle,
@@ -277,44 +215,30 @@ const resolveUncachedOtherBuilds = async (
   settings?: AshfoxSettingsOverride,
 ): Promise<void> => {
   if (uncachedOther.length === 0) return;
-  const worldCount = uncachedOther.filter(
-    (e) => e.kind === 'world' && (targetsByEntry.get(entrySelectorKey(e.entry))?.length ?? 0) > 0,
-  ).length;
+  const worldCount = uncachedOther.filter((e) => e.kind === 'world' && e.targets.length > 0).length;
   const chunkWorkers =
     worldCount > 0
       ? Math.max(1, Math.floor(resolveWorkerCount(Number.MAX_SAFE_INTEGER) / worldCount))
       : undefined;
-  const tasks = uncachedOther.map((e) =>
-    buildEntryTask(e, targetsByEntry.get(entrySelectorKey(e.entry)) ?? [], settings, chunkWorkers),
-  );
+  const tasks = uncachedOther.map((e) => buildEntryTask(e, settings, chunkWorkers));
   const replies = await pool.run(tasks, executor.executeWorkerTask, signal);
   const compileNpcs = executor.createWorldNpcCompiler?.(signal);
-  const complete = await Promise.all(
-    replies.map((reply, idx) => attachWorldNpcArtifacts(reply, uncachedOther[idx]!, compileNpcs)),
+  const items = await Promise.all(
+    replies.map((reply, idx) => resolveBuildReply(reply, uncachedOther[idx]!, compileNpcs)),
   );
   assertNotAborted(signal);
-  uncachedOther.forEach((entry, idx) =>
-    storeBuildReply(
-      entry,
-      complete[idx]!,
-      targetsByEntry.get(entrySelectorKey(entry.entry)) ?? [],
-      cache,
-      resolved,
-    ),
-  );
+  items.forEach((item) => {
+    resolved.set(item.entry.key, item);
+    writeCachedBuildEntry(item, cache);
+  });
 };
 
-const partitionBuildEntries = (
-  entries: readonly PlannedEntry[],
-  targetsByEntry: ReadonlyMap<string, readonly TargetExportSpec[]>,
-  cache: DiskCacheContext,
-) => {
+const partitionBuildEntries = (entries: readonly PlannedEntry[], cache: DiskCacheContext) => {
   const resolved = new Map<string, ResolvedBuildEntry>();
   const uncached: PlannedEntry[] = [];
   for (const entry of entries) {
-    const key = entrySelectorKey(entry.entry);
-    const hit = readCachedBuildEntry(entry, targetsByEntry.get(key) ?? [], cache);
-    if (hit) resolved.set(key, hit);
+    const hit = readCachedBuildEntry(entry, cache);
+    if (hit) resolved.set(entry.key, hit);
     else uncached.push(entry);
   }
   return { resolved, uncached };
@@ -322,18 +246,16 @@ const partitionBuildEntries = (
 
 export const resolvePlannedEntryBuilds = async (
   plan: WorkspaceExecutionPlan,
-  targetsByEntry: ReadonlyMap<string, readonly TargetExportSpec[]>,
   cache: DiskCacheContext,
   signal?: AbortSignal,
   options?: NodeBuildOptions,
 ): Promise<Map<string, ResolvedBuildEntry>> => {
-  const { resolved, uncached } = partitionBuildEntries(plan.entries, targetsByEntry, cache);
+  const { resolved, uncached } = partitionBuildEntries(plan.entries, cache);
   await runByWorkerKind(uncached, options, signal, (batch, pool, executor) =>
     batch[0]!.kind === 'sound'
-      ? resolveUncachedSoundBuilds(batch, targetsByEntry, cache, resolved, pool, signal)
+      ? resolveUncachedSoundBuilds(batch, cache, resolved, pool, signal)
       : resolveUncachedOtherBuilds(
           batch,
-          targetsByEntry,
           cache,
           resolved,
           pool,

@@ -8,9 +8,8 @@ import {
 } from './bundleCache';
 import type { DiskCacheContext } from './diskCache';
 import type { PlannedEntry } from './entryPlan';
-import { entrySelectorKey } from './planLayout';
 import type { WorkerPoolHandle } from './workerPool';
-import { runBuildSoundTask, type BuildSoundTaskInput, type TargetExportSpec } from './workerCore';
+import { runBuildSoundTask, type BuildSoundTaskInput } from './workerCore';
 
 const hasSharedTarget = (recipe: Readonly<Record<string, unknown>>): boolean => {
   const output = recipe.output;
@@ -21,10 +20,7 @@ const hasSharedTarget = (recipe: Readonly<Record<string, unknown>>): boolean => 
   );
 };
 
-const collectSoundTasks = (
-  entries: readonly PlannedEntry[],
-  targetsByEntry?: ReadonlyMap<string, readonly TargetExportSpec[]>,
-) => {
+const collectSoundTasks = (entries: readonly PlannedEntry[], forDelivery: boolean) => {
   const jobs: {
     readonly entryKey: string;
     readonly weight: number;
@@ -34,13 +30,12 @@ const collectSoundTasks = (
     if (entry.kind !== 'sound' || !entry.preparedSound) continue;
     const { resolvedRecipe, budget } = entry.preparedSound;
     const variants = budget.variantWork;
-    const entryKey = entrySelectorKey(entry.entry);
-    const auditTarget = targetsByEntry?.get(entryKey)?.[0]?.name ?? null;
+    const auditTarget = forDelivery ? (entry.targets[0]?.name ?? null) : null;
     // Delivery audits and shared mastering both require the complete variant set.
     // Check-only fixed-gain entries retain their independent variant jobs.
     if (auditTarget !== null || hasSharedTarget(resolvedRecipe) || variants.length <= 1) {
       jobs.push({
-        entryKey,
+        entryKey: entry.key,
         weight: budget.weightedFrames,
         task: {
           kind: 'build-sound',
@@ -53,7 +48,7 @@ const collectSoundTasks = (
     }
     for (const v of variants) {
       jobs.push({
-        entryKey,
+        entryKey: entry.key,
         weight: v.weightedFrames,
         task: {
           kind: 'build-sound',
@@ -72,9 +67,9 @@ export const compileUncachedSounds = async (
   uncached: readonly PlannedEntry[],
   pool: WorkerPoolHandle,
   signal?: AbortSignal,
-  targetsByEntry?: ReadonlyMap<string, readonly TargetExportSpec[]>,
+  forDelivery = false,
 ): Promise<ReadonlyMap<string, readonly SoundProduct[]>> => {
-  const jobs = collectSoundTasks(uncached, targetsByEntry);
+  const jobs = collectSoundTasks(uncached, forDelivery);
   if (jobs.length === 0) return new Map();
   const replies = await pool.run(
     jobs.map((j) => j.task),
@@ -105,23 +100,20 @@ export const compileUncachedSounds = async (
 
 export const resolveUncachedSoundBuilds = async (
   uncachedSounds: readonly PlannedEntry[],
-  targetsByEntry: ReadonlyMap<string, readonly TargetExportSpec[]>,
   cache: DiskCacheContext,
   resolved: Map<string, ResolvedBuildEntry>,
   pool: WorkerPoolHandle,
   signal?: AbortSignal,
 ): Promise<void> => {
   if (uncachedSounds.length === 0) return;
-  const compiledMap = await compileUncachedSounds(uncachedSounds, pool, signal, targetsByEntry);
+  const compiledMap = await compileUncachedSounds(uncachedSounds, pool, signal, true);
   for (const entry of uncachedSounds) {
-    const key = entrySelectorKey(entry.entry);
-    const sounds = compiledMap.get(key)!;
-    const targets = targetsByEntry.get(key) ?? [];
+    const sounds = compiledMap.get(entry.key)!;
     const item: ResolvedBuildEntry =
-      targets.length === 0
+      entry.targets.length === 0
         ? { entry, state: 'checked', productKind: 'sound' }
-        : resolveSoundDeliveryEntry(entry, targets, sounds);
-    resolved.set(key, item);
-    writeCachedBuildEntry(item, targets, cache);
+        : resolveSoundDeliveryEntry(entry, sounds);
+    resolved.set(entry.key, item);
+    writeCachedBuildEntry(item, cache);
   }
 };

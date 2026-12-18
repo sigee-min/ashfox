@@ -22,6 +22,7 @@ import type { DeliveryTarget, ProductKind } from '../bundle/delivery/contract';
 import { assertSoundGate } from '../bundle/delivery/sound';
 import { failureMessage } from '../bundle/failure';
 import { collectOwnedTransfers } from './workerPool';
+import type { BuildWorldChunkInput, BuildWorldChunkOutput } from './worldChunkTask';
 
 export type TargetExportSpec = DeliveryTarget & Readonly<{ directory: string }>;
 
@@ -42,56 +43,47 @@ export type BuildSoundTaskInput = {
   | { readonly auditTarget: null; readonly variantId?: string }
 );
 
-export type NonWorldWorkerTaskInput =
-  | BuildSoundTaskInput
-  | {
-      readonly kind: 'check-entry';
-      readonly configuration: string;
-      readonly files: readonly DirectoryFile[];
-      readonly settings?: AshfoxSettingsOverride;
-    }
-  | {
-      readonly kind: 'build-sprite';
-      readonly configuration: string;
-      readonly files: readonly DirectoryFile[];
-      readonly targets: readonly TargetExportSpec[];
-      readonly settings?: AshfoxSettingsOverride;
-    }
-  | {
-      readonly kind: 'build-structure';
-      readonly configuration: string;
-      readonly files: readonly DirectoryFile[];
-      readonly targets: readonly TargetExportSpec[];
-    }
-  | {
-      readonly kind: 'build-model';
-      readonly configuration: string;
-      readonly files: readonly DirectoryFile[];
-      readonly targets: readonly TargetExportSpec[];
-      readonly damageState?: ModelDamageStateMeta;
-    }
-  | {
-      readonly kind: 'build-vfx';
-      readonly configuration: string;
-      readonly files: readonly DirectoryFile[];
-      readonly targets: readonly TargetExportSpec[];
-    };
-
-export interface BuildWorldTaskInput {
-  readonly kind: 'build-world';
+interface EntryBuildTaskBase {
   readonly configuration: string;
   readonly files: readonly DirectoryFile[];
   readonly targets: readonly TargetExportSpec[];
-  readonly settings?: AshfoxSettingsOverride;
-  readonly chunkWorkers?: number;
 }
 
-export type EntryWorkerTaskInput = NonWorldWorkerTaskInput | BuildWorldTaskInput;
+interface CompiledBuildTaskExtras {
+  readonly model: { readonly damageState?: ModelDamageStateMeta };
+  readonly sprite: { readonly settings?: AshfoxSettingsOverride };
+  readonly structure: Record<never, never>;
+  readonly vfx: Record<never, never>;
+  readonly world: {
+    readonly settings?: AshfoxSettingsOverride;
+    readonly chunkWorkers?: number;
+  };
+}
 
-type WorkerBuildKind = Exclude<ProductKind, 'sound' | 'world'>;
+export type NonWorldCompiledBuildKind = Exclude<keyof CompiledBuildTaskExtras, 'world'>;
+export type CompiledBuildTask<
+  K extends keyof CompiledBuildTaskExtras = keyof CompiledBuildTaskExtras,
+> = {
+  readonly [P in K]: EntryBuildTaskBase & {
+    readonly kind: `build-${P}`;
+  } & CompiledBuildTaskExtras[P];
+}[K];
+
+export interface CheckEntryTaskInput {
+  readonly kind: 'check-entry';
+  readonly configuration: string;
+  readonly files: readonly DirectoryFile[];
+  readonly settings?: AshfoxSettingsOverride;
+}
+
+export type NonWorldBuildTaskInput =
+  BuildSoundTaskInput | CompiledBuildTask<NonWorldCompiledBuildKind>;
+export type EntryWorkerTaskInput =
+  CheckEntryTaskInput | NonWorldBuildTaskInput | CompiledBuildTask<'world'>;
+export type WorkerTaskInput = EntryWorkerTaskInput | BuildWorldChunkInput;
 
 export type BuildEntryReply = {
-  readonly [K in WorkerBuildKind]: {
+  readonly [K in NonWorldCompiledBuildKind]: {
     readonly kind: 'build-entry';
     readonly productKind: K;
     readonly metadata: MetadataByKind[K];
@@ -100,7 +92,7 @@ export type BuildEntryReply = {
     readonly warnings?: readonly FailureDiagnostic[];
     readonly targets: readonly TargetOutput[];
   };
-}[WorkerBuildKind];
+}[NonWorldCompiledBuildKind];
 
 export interface BuildWorldReply {
   readonly kind: 'build-world';
@@ -127,6 +119,7 @@ export type NonWorldWorkerTaskResult =
   | BuildEntryReply;
 
 export type EntryWorkerTaskResult = NonWorldWorkerTaskResult | BuildWorldReply;
+export type WorkerTaskResult = EntryWorkerTaskResult | BuildWorldChunkOutput;
 
 export type WorldNpcCompilerFactory = (signal?: AbortSignal) => (
   world: { readonly source: Pick<ReturnType<typeof parseWorldSource>, 'id' | 'entryImports'> },
@@ -177,11 +170,11 @@ export const runBuildSoundTask = (task: BuildSoundTaskInput): NonWorldWorkerTask
   };
 };
 
-export function* replyNonWorldByteViews(
-  value: NonWorldWorkerTaskResult,
-): IterableIterator<Uint8Array> {
+/** Single byte-ownership enumerator shared by every narrow and full worker entry. */
+function* replyByteViews(value: WorkerTaskResult): IterableIterator<Uint8Array> {
   switch (value.kind) {
     case 'build-entry':
+    case 'build-world':
       for (const target of value.targets) {
         for (const file of target.files) yield file.bytes;
       }
@@ -189,14 +182,25 @@ export function* replyNonWorldByteViews(
     case 'build-sound':
       for (const sound of value.sounds) yield sound.wav;
       return;
+    case 'build-world-chunk':
+      for (const chunk of value.chunks) {
+        yield chunk.draft.binary;
+        yield chunk.heightBinBytes;
+        yield chunk.navBinBytes;
+        if (chunk.subBinBytes) yield chunk.subBinBytes;
+      }
+      return;
     case 'check-entry':
       return;
+    default: {
+      const unexpected: never = value;
+      throw new BuildFailure('build.worker', `Unexpected worker reply ${String(unexpected)}`, 3);
+    }
   }
 }
 
-export const startEntryPoolWorker = <TTask, TResult>(
+export const startEntryPoolWorker = <TTask, TResult extends WorkerTaskResult>(
   execute: (task: TTask) => Promise<TResult>,
-  byteViews: (value: TResult) => Iterable<Uint8Array>,
 ): void => {
   if (!parentPort) return;
   parentPort.on('message', (msg: { id: number; payload: TTask }) => {
@@ -204,7 +208,7 @@ export const startEntryPoolWorker = <TTask, TResult>(
       (value) => {
         parentPort!.postMessage(
           { id: msg.id, ok: true, value },
-          collectOwnedTransfers(byteViews(value)),
+          collectOwnedTransfers(replyByteViews(value)),
         );
       },
       (error: unknown) =>

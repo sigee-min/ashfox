@@ -22,6 +22,7 @@ import { SPRITE_ARTIFACT_SUFFIXES, type SpriteArtifactSuffix } from '../bundle/d
 import { structureArtifactPaths } from '../bundle/delivery/structure';
 import { hasVfxArtifacts } from '../bundle/delivery/vfx';
 import { hasWorldArtifacts } from '../bundle/delivery/worldArtifacts';
+import { DOMAIN_DESCRIPTORS } from '../entries/table';
 import type { WorldAmbienceAdapter } from '../packs/game/contract';
 import { assertJavaSoundNoLoop } from '../packs/minecraft/compile';
 import { digest, json } from '../shared/digest';
@@ -75,7 +76,6 @@ export type ResolvedBuildEntry = ResolvedCheckEntry | ResolvedDeliveryEntry;
 
 const readCachedSpriteEntry = (
   entry: PlannedEntry,
-  targets: readonly TargetExportSpec[],
   cache: DiskCacheContext,
 ): ResolvedBuildEntry | null => {
   const hit = readCacheBinary<CachedSpriteEntry>(
@@ -89,7 +89,7 @@ const readCachedSpriteEntry = (
     ...meta,
     entry,
     state: 'built',
-    targets: targets.map((t) => ({
+    targets: entry.targets.map((t) => ({
       targetName: t.name,
       files: files.map((f, idx) => ({
         path: `${t.name}${f.suffix}`,
@@ -99,13 +99,8 @@ const readCachedSpriteEntry = (
     })),
   };
 };
-const BUILD_CACHE_PREFIX: Partial<Record<ResolvedBuildEntry['productKind'], string>> = {
-  structure: 'b-str',
-  world: 'b-wld',
-};
 export const resolveSoundDeliveryEntry = (
   entry: PlannedEntry,
-  targets: readonly TargetExportSpec[],
   sounds: readonly SoundProduct[],
   wavHashes?: readonly string[],
 ): Extract<ResolvedDeliveryEntry, { productKind: 'sound' }> => {
@@ -119,7 +114,7 @@ export const resolveSoundDeliveryEntry = (
     productKind: 'sound',
     metadata: buildSoundMetadata(sounds),
     sounds,
-    targets: targets.map((target) => ({
+    targets: entry.targets.map((target) => ({
       targetName: target.name,
       files: compileSoundArtifacts(target.name, sounds, hooksJson).map((file, index) => {
         const sha256 = wavHashes?.[index];
@@ -131,7 +126,6 @@ export const resolveSoundDeliveryEntry = (
 
 const readCachedSoundEntry = (
   entry: PlannedEntry,
-  targets: readonly TargetExportSpec[],
   cache: DiskCacheContext,
 ): ResolvedBuildEntry | null => {
   const hit = readCacheBinary<CachedSoundEntry>(
@@ -144,7 +138,7 @@ const readCachedSoundEntry = (
     ...s,
     wav: hit.blobs[idx]!,
   }));
-  return resolveSoundDeliveryEntry(entry, targets, sounds, hit.meta.wavHashes);
+  return resolveSoundDeliveryEntry(entry, sounds, hit.meta.wavHashes);
 };
 
 const readCachedCheckEntry = (
@@ -183,17 +177,16 @@ const hasRequiredArtifacts = (
 
 export const readCachedBuildEntry = (
   entry: PlannedEntry,
-  targets: readonly TargetExportSpec[],
   cache: DiskCacheContext,
 ): ResolvedBuildEntry | null => {
-  if (targets.length === 0) return readCachedCheckEntry(entry, cache);
-  if (entry.kind === 'sprite') return readCachedSpriteEntry(entry, targets, cache);
-  if (entry.kind === 'sound') return readCachedSoundEntry(entry, targets, cache);
-  const prefix = BUILD_CACHE_PREFIX[entry.kind] ?? 'b-mod';
+  if (entry.targets.length === 0) return readCachedCheckEntry(entry, cache);
+  if (entry.kind === 'sprite') return readCachedSpriteEntry(entry, cache);
+  if (entry.kind === 'sound') return readCachedSoundEntry(entry, cache);
+  const prefix = DOMAIN_DESCRIPTORS[entry.kind].cachePrefix;
   const hit = readCacheBinary<CachedBuildEntry>(
     cache,
-    `${prefix}-${entry.closureHash}-${digest(json(targets))}-${cache.fingerprint}`,
-    validateBuildEntry(entry.kind, targets, hasRequiredArtifacts),
+    `${prefix}-${entry.closureHash}-${digest(json(entry.targets))}-${cache.fingerprint}`,
+    validateBuildEntry(entry.kind, entry.targets, hasRequiredArtifacts),
   );
   if (!hit) return null;
   let offset = 0;
@@ -265,7 +258,6 @@ const writeCachedSpriteEntry = (
 
 export const writeCachedBuildEntry = (
   resolved: ResolvedBuildEntry,
-  targets: readonly TargetExportSpec[],
   cache: DiskCacheContext,
 ): void => {
   if (!cache.enabled) return;
@@ -281,7 +273,7 @@ export const writeCachedBuildEntry = (
     writeCachedSpriteEntry(resolved, cache);
     return;
   }
-  const prefix = BUILD_CACHE_PREFIX[resolved.productKind] ?? 'b-mod';
+  const prefix = DOMAIN_DESCRIPTORS[resolved.productKind].cachePrefix;
   const blobs: Uint8Array[] = [];
   const cachedTargets = resolved.targets.map((t) => ({
     targetName: t.targetName,
@@ -297,7 +289,7 @@ export const writeCachedBuildEntry = (
   const meta: CachedBuildEntry = { ...fields, targets: cachedTargets };
   writeCacheBinary(
     cache,
-    `${prefix}-${resolved.entry.closureHash}-${digest(json(targets))}-${cache.fingerprint}`,
+    `${prefix}-${resolved.entry.closureHash}-${digest(json(resolved.entry.targets))}-${cache.fingerprint}`,
     meta,
     blobs,
   );
@@ -321,28 +313,13 @@ const finalizeLineageBytes = (
 const catalogMetadataForTarget = (
   item: ResolvedDeliveryEntry,
   performance: TargetOutput['performance'],
-): CatalogMetadata<ProductKind> => {
-  switch (item.productKind) {
-    case 'model':
-      return {
+): CatalogMetadata<ProductKind> =>
+  performance && 'hasPerformance' in DOMAIN_DESCRIPTORS[item.productKind]
+    ? ({
         kind: item.productKind,
-        metadata: { ...item.metadata, ...(performance ? { performance } : {}) },
-      };
-    case 'structure':
-      return {
-        kind: item.productKind,
-        metadata: { ...item.metadata, ...(performance ? { performance } : {}) },
-      };
-    case 'sprite':
-      return { kind: item.productKind, metadata: item.metadata };
-    case 'sound':
-      return { kind: item.productKind, metadata: item.metadata };
-    case 'vfx':
-      return { kind: item.productKind, metadata: item.metadata };
-    case 'world':
-      return { kind: item.productKind, metadata: item.metadata };
-  }
-};
+        metadata: { ...item.metadata, performance },
+      } as CatalogMetadata<ProductKind>)
+    : ({ kind: item.productKind, metadata: item.metadata } as CatalogMetadata<ProductKind>);
 
 const assembleCatalogAndArtifacts = (
   plan: WorkspaceExecutionPlan,
@@ -356,7 +333,7 @@ const assembleCatalogAndArtifacts = (
   const assets: CatalogAsset[] = [];
   const artifacts: Artifact[] = [];
   const hashesByPath = new Map<string, string>();
-  for (const target of [...plan.config.exports].sort((a, b) => compareText(a.name, b.name))) {
+  for (const target of plan.sortedExports) {
     const item = resolved.get(entrySelectorKey(target.entry));
     const out = item?.targets?.find((t) => t.targetName === target.name);
     if (item?.state !== 'built' || !out) {

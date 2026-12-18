@@ -8,6 +8,7 @@ import {
   type AshfoxSettings,
   supportsDeliveryFormat,
   workspaceEntryDeclarations,
+  type DirectoryExport,
   type DirectoryFile,
   type DirectoryWorkspace,
   type HookSchemaDecl,
@@ -37,8 +38,10 @@ import {
   type VariantEntrySlice,
 } from './planLayout';
 import { prepareNodeSound, validPreparedSound, type PreparedNodeSound } from './soundPlan';
+import type { TargetExportSpec } from './workerCore';
 
 export interface PlannedEntry {
+  readonly key: string;
   readonly kind: AssetEntryKind;
   readonly entry: WorkspaceEntrySelector;
   readonly sourcePath: string;
@@ -46,6 +49,7 @@ export interface PlannedEntry {
   readonly files: readonly DirectoryFile[];
   readonly subConfigJson: string;
   readonly closureHash: string;
+  readonly targets: readonly TargetExportSpec[];
   readonly preparedSound?: PreparedNodeSound;
   readonly damageState?: ModelDamageStateMeta;
 }
@@ -57,6 +61,8 @@ export interface WorkspaceExecutionPlan {
   readonly sourceHash: string;
   readonly buildKey: string;
   readonly entries: readonly PlannedEntry[];
+  readonly entriesByKey: ReadonlyMap<string, PlannedEntry>;
+  readonly sortedExports: readonly DirectoryExport[];
   readonly fileHashByPath: ReadonlyMap<string, string>;
   readonly hookSchemas: readonly HookSchemaDecl[];
 }
@@ -131,10 +137,13 @@ const assertValidPackSoundBinding = (
 
 const assertPlanExportsAndPacks = (
   config: DirectoryWorkspace,
+  sortedExports: readonly DirectoryExport[],
   byEntry: ReadonlyMap<string, PlannedEntry>,
-): void => {
-  for (const target of config.exports) {
-    const entry = byEntry.get(entrySelectorKey(target.entry));
+): ReadonlyMap<string, readonly TargetExportSpec[]> => {
+  const targetsByKey = new Map<string, TargetExportSpec[]>();
+  for (const { entry: selector, ...target } of sortedExports) {
+    const key = entrySelectorKey(selector);
+    const entry = byEntry.get(key);
     if (!entry) {
       throw new BuildFailure(
         'export.entry',
@@ -147,14 +156,18 @@ const assertPlanExportsAndPacks = (
         `Export format does not match entry kind: ${target.name}`,
       );
     }
+    const list = targetsByKey.get(key) ?? [];
+    list.push(target);
+    targetsByKey.set(key, list);
   }
-  const exportsByName = new Map(config.exports.map((t) => [t.name, t]));
+  const exportsByName = new Map(sortedExports.map((t) => [t.name, t]));
   for (const pack of config.packs ?? []) {
     if (pack.format !== 'minecraft_java') continue;
     for (const sound of pack.sounds) {
       assertValidPackSoundBinding(pack.name, sound, exportsByName, byEntry);
     }
   }
+  return targetsByKey;
 };
 
 interface SoundBudgetState {
@@ -186,6 +199,7 @@ const resolvePlannedEntry = (
     assertSoundWorkspaceBudget(item.path, soundBudget.sources, soundBudget.totals);
   }
   return {
+    key: entrySelectorKey(item.entry),
     kind,
     entry: item.entry,
     sourcePath: item.path,
@@ -193,6 +207,7 @@ const resolvePlannedEntry = (
     files,
     subConfigJson,
     closureHash,
+    targets: [],
     preparedSound,
   };
 };
@@ -208,6 +223,7 @@ const buildVariantPlannedEntry = (
     file.path === variantPath ? digest(file.source) : fileHashByPath.get(file.path)!,
   );
   return {
+    key: entrySelectorKey(entry),
     kind: 'model',
     entry,
     sourcePath,
@@ -222,6 +238,7 @@ const buildVariantPlannedEntry = (
         ...(damageState ? { damageState } : {}),
       }),
     ),
+    targets: [],
     ...(damageState ? { damageState } : {}),
   };
 };
@@ -394,15 +411,20 @@ export const planWorkspaceExecution = (
     { disk: cache, hooks },
   );
   assertAllSourcesReachable(files, resolved.reachable);
-  const byEntry = new Map(resolved.planned.map((e) => [entrySelectorKey(e.entry), e]));
-  assertPlanExportsAndPacks(config, byEntry);
+  const rawByKey = new Map(resolved.planned.map((e) => [e.key, e]));
+  const sortedExports = [...config.exports].sort((a, b) => compareText(a.name, b.name));
+  const targetsByKey = assertPlanExportsAndPacks(config, sortedExports, rawByKey);
+  const entries = resolved.planned.map((e) =>
+    Object.freeze({ ...e, targets: Object.freeze(targetsByKey.get(e.key) ?? []) }),
+  );
+  const entriesByKey = new Map(entries.map((e) => [e.key, e]));
   const hookSchemas = sdk.length > 0 ? hooks.collectSchemas() : [];
   const identity = resolveBuildIdentityCached(
     snapshot.configuration,
     config,
     files,
     filesDigest,
-    resolved.planned.some((e) => e.kind === 'world') ? settings.world : undefined,
+    entries.some((e) => e.kind === 'world') ? settings.world : undefined,
     cache,
   );
   hooks.commit();
@@ -411,7 +433,9 @@ export const planWorkspaceExecution = (
     config,
     files,
     ...identity,
-    entries: resolved.planned,
+    entries,
+    entriesByKey,
+    sortedExports,
     fileHashByPath,
     hookSchemas,
   };

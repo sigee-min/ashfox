@@ -112,29 +112,35 @@ export const deliverWithStrategy = async <TProduct extends DeliveryProductBase>(
   };
 };
 
+const dispatchNonWorld = <R>(
+  product: NonWorldCompiledProduct,
+  run: <TProduct extends DeliveryProductBase>(
+    strategy: ProductDeliveryStrategy<TProduct>,
+    item: TProduct,
+  ) => R,
+): R => {
+  switch (product.kind) {
+    case 'model':
+      return run(NON_WORLD_DELIVERY_REGISTRY.model, product);
+    case 'sprite':
+      return run(NON_WORLD_DELIVERY_REGISTRY.sprite, product);
+    case 'sound':
+      return run(NON_WORLD_DELIVERY_REGISTRY.sound, product);
+    case 'structure':
+      return run(NON_WORLD_DELIVERY_REGISTRY.structure, product);
+    case 'vfx':
+      return run(NON_WORLD_DELIVERY_REGISTRY.vfx, product);
+  }
+};
+
 export const prepareNonWorldDelivery = (
   product: NonWorldCompiledProduct,
   targetName: string,
   settings?: AshfoxSettingsOverride,
-): AuditedProductDelivery => {
-  switch (product.kind) {
-    case 'model':
-      return prepareWithStrategy(NON_WORLD_DELIVERY_REGISTRY.model, product, targetName, settings);
-    case 'sprite':
-      return prepareWithStrategy(NON_WORLD_DELIVERY_REGISTRY.sprite, product, targetName, settings);
-    case 'sound':
-      return prepareWithStrategy(NON_WORLD_DELIVERY_REGISTRY.sound, product, targetName, settings);
-    case 'structure':
-      return prepareWithStrategy(
-        NON_WORLD_DELIVERY_REGISTRY.structure,
-        product,
-        targetName,
-        settings,
-      );
-    case 'vfx':
-      return prepareWithStrategy(NON_WORLD_DELIVERY_REGISTRY.vfx, product, targetName, settings);
-  }
-};
+): AuditedProductDelivery =>
+  dispatchNonWorld(product, (strategy, item) =>
+    prepareWithStrategy(strategy, item, targetName, settings),
+  );
 
 export const deliverNonWorldTarget = async (
   audited: AuditedProductDelivery,
@@ -145,16 +151,7 @@ export const deliverNonWorldTarget = async (
   if (!product) {
     throw new BuildFailure('quality.gate', `Unaudited product delivery for "${target.name}"`, 3);
   }
-  switch (product.kind) {
-    case 'model':
-      return deliverWithStrategy(NON_WORLD_DELIVERY_REGISTRY.model, target, product, context);
-    case 'sprite':
-      return deliverWithStrategy(NON_WORLD_DELIVERY_REGISTRY.sprite, target, product, context);
-    case 'sound':
-      return deliverWithStrategy(NON_WORLD_DELIVERY_REGISTRY.sound, target, product, context);
-    case 'structure':
-      return deliverWithStrategy(NON_WORLD_DELIVERY_REGISTRY.structure, target, product, context);
-    case 'vfx':
-      return deliverWithStrategy(NON_WORLD_DELIVERY_REGISTRY.vfx, target, product, context);
-  }
+  return dispatchNonWorld(product, (strategy, item) =>
+    deliverWithStrategy(strategy, target, item, context),
+  );
 };

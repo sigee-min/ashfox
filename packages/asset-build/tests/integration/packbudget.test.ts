@@ -126,7 +126,9 @@ const finalize = (
   const bulk = { ...target, name: 'bulk', directory: 'dist/bulk' };
   const exports = count > 1 ? [target, bulk] : [target];
   const config = { ...snapshot.config, exports, packs };
+  const key = entrySelectorKey(target.entry);
   const entry: PlannedEntry = {
+    key,
     kind: 'sprite',
     entry: target.entry,
     sourcePath: snapshot.files[0]!.path,
@@ -134,6 +136,7 @@ const finalize = (
     files: snapshot.files,
     subConfigJson: '{}',
     closureHash: snapshot.hash,
+    targets: exports.map(({ entry: _e, ...spec }) => spec),
   };
   const plan: WorkspaceExecutionPlan = {
     ok: true,
@@ -142,6 +145,8 @@ const finalize = (
     sourceHash: snapshot.hash,
     buildKey: snapshot.hash,
     entries: [entry],
+    entriesByKey: new Map([[key, entry]]),
+    sortedExports: [...exports].sort((a, b) => a.name.localeCompare(b.name)),
     fileHashByPath: new Map(),
     hookSchemas: [],
   };

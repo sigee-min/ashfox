@@ -7,6 +7,7 @@ import type {
 import { compareText } from '@ashfox/internal-contracts';
 import { generateBundleRuntimeSdk, normalizeSdkTargets } from '../bundle/sdk';
 import type { CompiledBundle, FailureDiagnostic, Snapshot } from '../bundle/contract';
+import { DOMAIN_DESCRIPTORS } from '../entries/table';
 import type { WorldAmbienceAdapter } from '../packs/game/contract';
 import {
   assertNoLoopPackBindings,
@@ -27,7 +28,6 @@ import {
   resolveUncachedCheckOthers,
   resolvePlannedEntryBuilds,
   runByWorkerKind,
-  toTargetSpecs,
   type NodeCheckProduct,
 } from './entryBuild';
 import {
@@ -35,7 +35,7 @@ import {
   type PlannedEntry,
   type WorkspaceExecutionPlan,
 } from './entryPlan';
-import { entrySelectorKey, resolveBuildOptions } from './planLayout';
+import { resolveBuildOptions } from './planLayout';
 import { compileUncachedSounds } from './soundCompile';
 import { verifyWorkspaceCueLinks } from './verifyMeta';
 import type { WorkerPoolHandle } from './workerPool';
@@ -145,13 +145,17 @@ const checkProduct = record({
   cueSummary: optional(cueSummary),
   warnings: optional(diagnostics),
 });
-const validCheckProduct = (value: unknown, entry: PlannedEntry): value is NodeCheckProduct =>
-  checkProduct(value) &&
-  value.kind === entry.kind &&
-  value.entry.packageName === entry.entry.packageName &&
-  value.entry.entryName === entry.entry.entryName &&
-  (value.audit !== undefined) === (entry.kind === 'structure') &&
-  (value.cueSummary !== undefined) === (entry.kind === 'model');
+const validCheckProduct = (value: unknown, entry: PlannedEntry): value is NodeCheckProduct => {
+  const descriptor = DOMAIN_DESCRIPTORS[entry.kind];
+  return (
+    checkProduct(value) &&
+    value.kind === entry.kind &&
+    value.entry.packageName === entry.entry.packageName &&
+    value.entry.entryName === entry.entry.entryName &&
+    (value.audit !== undefined) === 'hasAudit' in descriptor &&
+    (value.cueSummary !== undefined) === 'hasCueSummary' in descriptor
+  );
+};
 
 const partitionCheckEntries = (entries: readonly PlannedEntry[], cache: DiskCacheContext) => {
   const results = new Map<string, NodeCheckProduct>();
@@ -162,7 +166,7 @@ const partitionCheckEntries = (entries: readonly PlannedEntry[], cache: DiskCach
       `check-${entry.closureHash}-${cache.fingerprint}`,
       (value): value is NodeCheckProduct => validCheckProduct(value, entry),
     );
-    if (cached) results.set(entrySelectorKey(entry.entry), cached);
+    if (cached) results.set(entry.key, cached);
     else uncached.push(entry);
   }
   return { results, uncached };
@@ -179,7 +183,7 @@ const resolveUncachedCheckSounds = async (
   await compileUncachedSounds(uncachedSounds, pool, signal);
   for (const entry of uncachedSounds) {
     const product: NodeCheckProduct = { kind: 'sound', entry: entry.entry };
-    results.set(entrySelectorKey(entry.entry), product);
+    results.set(entry.key, product);
     writeCacheJson(cache, `check-${entry.closureHash}-${cache.fingerprint}`, product);
   }
 };
@@ -213,7 +217,7 @@ export const checkNodeSnapshot = async (
         `${b.entry.packageName}:${b.entry.entryName}`,
       ),
     )
-    .map((e) => results.get(entrySelectorKey(e.entry))!);
+    .map((e) => results.get(e.key)!);
   const warnings = collectPlanWarnings(plan, ordered);
   pruneDiskCache(cache);
   return {
@@ -228,7 +232,7 @@ const collectExportWarnings = (
   resolved: ReadonlyMap<string, ResolvedBuildEntry>,
 ): readonly FailureDiagnostic[] =>
   entries
-    .flatMap((entry) => resolved.get(entrySelectorKey(entry.entry))?.targets ?? [])
+    .flatMap((entry) => resolved.get(entry.key)?.targets ?? [])
     .sort((a, b) => compareText(a.targetName, b.targetName))
     .flatMap((target) => target.diagnostics ?? []);
 
@@ -261,17 +265,11 @@ export const compileNodeBundle = async (
     ...(options?.sdk ?? []),
   ]);
   const plan = planWorkspaceExecution(snapshot, cache, effectiveSdk, effectiveOptions.settings);
-  const resolved = await resolvePlannedEntryBuilds(
-    plan,
-    toTargetSpecs(plan),
-    cache,
-    signal,
-    effectiveOptions,
-  );
+  const resolved = await resolvePlannedEntryBuilds(plan, cache, signal, effectiveOptions);
   assertNoLoopPackBindings(plan.config, resolved);
   const warnings = collectPlanWarnings(
     plan,
-    plan.entries.map((entry) => resolved.get(entrySelectorKey(entry.entry))!),
+    plan.entries.map((entry) => resolved.get(entry.key)!),
   );
   const modelWorkspaceHash = modelLineage(plan);
   const bundle = await finalizeNodeBundle(
@@ -294,8 +292,7 @@ export const compileNodeBundle = async (
 // Worker artifacts are entry-scoped. Bind their lineage to the complete model graph.
 const modelLineage = (plan: WorkspaceExecutionPlan): string => {
   const models = plan.entries.filter((e) => e.kind === 'model');
-  const targets = new Set(plan.config.exports.map((e) => entrySelectorKey(e.entry)));
-  if (!models.some((m) => targets.has(entrySelectorKey(m.entry)))) return '';
+  if (!models.some((m) => m.targets.length > 0)) return '';
   const keepEntryPaths = new Set(models.map((e) => e.sourcePath));
   const keepModulePaths = new Set(models.flatMap((e) => e.closurePaths));
   return prepareDirectoryModelGraph(

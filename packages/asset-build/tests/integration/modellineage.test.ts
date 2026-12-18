@@ -16,7 +16,6 @@ import {
 } from '@ashfox/engine-core';
 import { compileDirectoryWorkspace } from '../../../../packages/engine-core/tests/support/camera';
 import { readCachedBuildEntry } from '../../src/node/bundleCache';
-import { toTargetSpecs } from '../../src/node/entryBuild';
 import { entrySelectorKey } from '../../src/node/planLayout';
 import { createDiskCache, type DiskCacheContext } from '../../src/node/diskCache';
 import { planWorkspaceExecution } from '../../src/node/entryPlan';
@@ -247,10 +246,9 @@ const main = async (): Promise<void> => {
     assertPlanIdentity(edited, editedCanonical.identity, cache);
     const disk = createDiskCache(edited.root, 'model-lineage-test');
     const plan = planWorkspaceExecution(edited, disk);
-    const targets = toTargetSpecs(plan);
     assert.equal(plan.entries.length, 2);
     for (const item of plan.entries) {
-      const cached = readCachedBuildEntry(item, targets.get(entrySelectorKey(item.entry))!, disk);
+      const cached = readCachedBuildEntry(item, disk);
       assert.equal(
         cached !== null,
         item.entry.entryName === 'tideline_heron',
