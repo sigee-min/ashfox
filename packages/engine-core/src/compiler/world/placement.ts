@@ -1,6 +1,6 @@
 import type { WorldCompiledPlacement, WorldStructureRef, WorldZ3VoxelBlock } from './contract';
 import { stampGeometry } from './stampShape';
-import { planBlockStamp, type StampCatalog } from './worldTreePlan';
+import { resolveBlockStamp, type StampCatalog } from './worldTreePlan';
 import { groundLayer } from './village/shell';
 import { sliceInterval, civilBox, PlacementSolids, type SupportColumn } from './placementSolids';
 import type { PlacementGeometry } from './placementShape';
@@ -293,17 +293,20 @@ export class PlacementResolver {
     geometry: PlacementGeometry,
     scale: number,
   ): string | null {
-    const stamp =
-      this.catalog &&
-      planBlockStamp(
-        this.catalog,
-        asset,
-        pose.position,
-        (pose.facingDeg * Math.PI) / 180,
-        this.terrain,
-        pose.treeDesign,
-      );
-    if (!stamp) return this.reserveGround(source, pose, geometry);
+    const resolved = this.catalog
+      ? resolveBlockStamp(
+          this.catalog,
+          asset,
+          pose.position,
+          (pose.facingDeg * Math.PI) / 180,
+          this.terrain,
+          pose.treeDesign,
+        )
+      : { kind: 'none' as const };
+    if (resolved.kind === 'rejected')
+      return placementError(source, this.address(pose.position), resolved.reason);
+    if (resolved.kind === 'none') return this.reserveGround(source, pose, geometry);
+    const stamp = resolved.entry;
     if (!Number.isFinite(pose.facingDeg))
       return placementError(source, this.address(pose.position), 'invalid orientation');
     if (scale !== 1)
