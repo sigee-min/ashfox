@@ -52,8 +52,7 @@ import { finalizeGlbSync } from '../mesh/glb';
 import { compressGltfWithMeshopt, isMeshoptEncoderReady } from '../mesh/meshopt';
 import { compileQuantizedGltfPrimitive } from '../mesh/primitive';
 import { optionalLinearVertexColors } from '../../../../textures/vertexColor';
-import type { BakedStaticPropPrimitive } from './atlasSlice';
-import { collapseStructureBatches } from './structureAtlas';
+import { collapseStructureBatches, type BakedStaticPropPrimitive } from './structureAtlas';
 import {
   collectUsedTextures,
   createMaterialRegistry,

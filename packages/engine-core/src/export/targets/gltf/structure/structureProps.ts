@@ -22,7 +22,7 @@ import {
 } from '../mesh/transform';
 import { computeWorldMatrices, restTranslation } from '../scene';
 import { canonicalQuaternionFromEuler } from '../../../../model/transform';
-import type { BakedStaticPropPrimitive } from './atlasSlice';
+import type { BakedStaticPropPrimitive } from './structureAtlas';
 import { getModelMaterialIndex, type MaterialRegistry } from './structureMat';
 import { computePositionsBounds, type PositionBounds } from '../mesh/binary';
 

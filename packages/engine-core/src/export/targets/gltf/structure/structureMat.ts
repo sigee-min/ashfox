@@ -33,6 +33,20 @@ export const createMaterialRegistry = (
   usesTextureTransform: false,
 });
 
+/** Deduplicate a serialized glTF material by its JSON payload. */
+export const dedupGltfMaterial = (
+  materials: GltfMaterial[],
+  cache: Map<string, number>,
+  mat: GltfMaterial,
+): number => {
+  const key = JSON.stringify(mat);
+  const hit = cache.get(key);
+  if (hit !== undefined) return hit;
+  const idx = materials.push(mat) - 1;
+  cache.set(key, idx);
+  return idx;
+};
+
 type StructureLayer = StructureProduct['bakedMesh']['batches'][number]['layer'];
 
 const registerMaterial = (
@@ -41,25 +55,24 @@ const registerMaterial = (
   policy: MaterialPolicy,
   uvTransform: UvTransform | undefined,
 ): number => {
-  const textures = {
-    base: reg.texIndexById.get(tex.id)!,
-    mr: reg.mrTexIndexById.get(tex.id),
-    normal: reg.normalTexIndexById.get(tex.id),
-  };
-  const mat = buildGltfMaterial(policy, tex.name, textures, uvTransform);
+  const mat = buildGltfMaterial(
+    policy,
+    tex.name,
+    {
+      base: reg.texIndexById.get(tex.id)!,
+      mr: reg.mrTexIndexById.get(tex.id),
+      normal: reg.normalTexIndexById.get(tex.id),
+    },
+    uvTransform,
+  );
   const emission = reg.emissionTexIndexById.get(tex.id);
   if (emission !== undefined) {
     mat.emissiveTexture = { ...mat.pbrMetallicRoughness.baseColorTexture, index: emission };
     mat.emissiveFactor = [1, 1, 1];
   }
   attachSurfaceLayers(mat, tex);
-  const key = JSON.stringify(mat);
-  const hit = reg.cache.get(key);
-  if (hit !== undefined) return hit;
   if (uvTransform) reg.usesTextureTransform = true;
-  const idx = reg.materials.push(mat) - 1;
-  reg.cache.set(key, idx);
-  return idx;
+  return dedupGltfMaterial(reg.materials, reg.cache, mat);
 };
 
 /** Material index for a baked batch; the layer descriptor alone decides masking and blending. */
@@ -71,19 +84,16 @@ export const getLayerMaterialIndex = (
 ): number => registerMaterial(reg, tex, resolveStructureLayerMaterial(layer, tex), uvTransform);
 
 /** Canonical `world_leaf_block` foliage material index for standalone structure crown batches. */
-export const getFoliageMaterialIndex = (reg: MaterialRegistry, tex: TextureAsset): number => {
-  const mat = buildTreeLeafBlockMaterial(
-    reg.texIndexById.get(tex.id)!,
-    reg.mrTexIndexById.get(tex.id),
-    reg.normalTexIndexById.get(tex.id),
+export const getFoliageMaterialIndex = (reg: MaterialRegistry, tex: TextureAsset): number =>
+  dedupGltfMaterial(
+    reg.materials,
+    reg.cache,
+    buildTreeLeafBlockMaterial(
+      reg.texIndexById.get(tex.id)!,
+      reg.mrTexIndexById.get(tex.id),
+      reg.normalTexIndexById.get(tex.id),
+    ),
   );
-  const key = JSON.stringify(mat);
-  const hit = reg.cache.get(key);
-  if (hit !== undefined) return hit;
-  const idx = reg.materials.push(mat) - 1;
-  reg.cache.set(key, idx);
-  return idx;
-};
 
 /** Material index for a custom prop texture, which follows the plain texture policy. */
 export const getModelMaterialIndex = (
