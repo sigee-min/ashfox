@@ -1,7 +1,11 @@
 import { testBridgeProfiles } from '../support/look';
 import { PlacementResolver } from '../../src/compiler/world/placement';
+import { stampGeometry } from '../../src/compiler/world/stampShape';
+import { planTreeStamp, type TreeStampPlan } from '../../src/compiler/world/treeStamp';
+import type { WorldTreeVariant } from '../../src/compiler/world/treeVariant';
 import { contactBox } from '../../src/compiler/world/footprint';
 import { scaleGeometry } from '../../src/compiler/world/placementShape';
+import { testGrowth } from '../support/fixtures';
 import { compileExplicitBridges } from '../../src/compiler/world/poi';
 import type { WorldCompiledRoad } from '../../src/compiler/world/contract';
 
@@ -436,5 +440,104 @@ console.log('worldcivil tests ok');
       footprint: [2, 4],
       facingDeg: 90,
     });
+  }
+
+  {
+    const makeVariant = (design: string): WorldTreeVariant => ({
+      design,
+      palette: ['oak_leaves'],
+      grain: [-1],
+      cells: [],
+      bounds: [0, 4, -1, 2, 6, 1],
+      heightM: 7,
+      maxRadius: 2,
+      canopyClearanceM: 4,
+      rootFootprint: [0, 0],
+      trunk: [],
+      hierarchy: {
+        seed: 21,
+        limbs: [],
+        lobes: [
+          {
+            center: [1, 5, 0],
+            extent: [1, 1, 1],
+            orientation: [0, 0, 0, 1],
+            species: 'oak_leaves',
+            treeId: 1,
+            lobeIndex: 0,
+            baseY: 0,
+            density: 1,
+            droopM: 0,
+          },
+        ],
+        bounds: [0, 4, -1, 2, 6, 1],
+        heightM: 7,
+        maxRadius: 2,
+        crownSpreadM: 2,
+        canopyClearanceM: 4,
+        breastRadiusM: 0.2,
+        groundSpreadRadiusM: 0.3,
+        rootAnchors: [[0, 0]],
+      },
+    });
+    const designs = ['plane_boulevard', 'linden_plaza', 'ginkgo_gold', 'urban_oak_pruned'];
+    const makeCatalog = () => ({
+      growth: testGrowth,
+      source: { terrain: { seed: 21 } } as Parameters<typeof planTreeStamp>[0]['source'],
+      trees: { urban_street_tree: designs.map(makeVariant) },
+    });
+    const expectedFrom = (plan: TreeStampPlan) => {
+      const mx = plan.mirrorX ? -1 : 1;
+      const sx = mx * plan.scale;
+      const expectedHeight = 7 * plan.scale + plan.yEmbed;
+      const expectedY0 = Math.max(0, 5 * plan.scale + plan.yEmbed - 0.65 * plan.scale);
+      return {
+        height: expectedHeight,
+        center: [sx * Math.cos(plan.yawRad), expectedY0, -sx * Math.sin(plan.yawRad)] as const,
+      };
+    };
+
+    const soloCatalog = makeCatalog();
+    const soloBPlan = planTreeStamp(soloCatalog, 'urban_street_tree', -115, 8)!;
+    const soloB = stampGeometry(soloBPlan);
+
+    const abCatalog = makeCatalog();
+    const planA = planTreeStamp(abCatalog, 'urban_street_tree', -119, 51)!;
+    const planB = planTreeStamp(abCatalog, 'urban_street_tree', -115, 8)!;
+    assert.equal(planA.variant.design, 'plane_boulevard');
+    assert.equal(planB.variant.design, 'plane_boulevard');
+    assert.equal(Math.round(planA.yawRad * 1000), Math.round(planB.yawRad * 1000));
+    assert.equal(Math.round(planA.scale * 1000), Math.round(planB.scale * 1000));
+
+    stampGeometry(planA);
+    const bAfterA = stampGeometry(planB);
+    const expectedB = expectedFrom(planB);
+    assert.equal(bAfterA.height, soloB.height);
+    assert.equal(bAfterA.height, expectedB.height);
+    assert.deepEqual(bAfterA.parts?.[0]?.center, soloB.parts?.[0]?.center);
+    assert.deepEqual(bAfterA.parts?.[0]?.center, expectedB.center);
+
+    const baCatalog = makeCatalog();
+    const revB = planTreeStamp(baCatalog, 'urban_street_tree', -115, 8)!;
+    const revA = planTreeStamp(baCatalog, 'urban_street_tree', -119, 51)!;
+    stampGeometry(revB);
+    const aAfterB = stampGeometry(revA);
+    const expectedA = expectedFrom(revA);
+    assert.equal(aAfterB.height, expectedA.height);
+    assert.deepEqual(aAfterB.parts?.[0]?.center, expectedA.center);
+    assert.notEqual(aAfterB.height, bAfterA.height);
+
+    const discreteVariant: WorldTreeVariant = {
+      ...makeVariant('boulder'),
+      cells: [0, 0, 0, 0],
+      hierarchy: undefined,
+    };
+    const discretePlan = {
+      variant: discreteVariant,
+      rotSteps: 1 as const,
+      mirrorX: false,
+      yEmbed: 0 as const,
+    };
+    assert.equal(stampGeometry(discretePlan), stampGeometry({ ...discretePlan }));
   }
 }

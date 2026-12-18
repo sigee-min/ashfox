@@ -138,21 +138,23 @@ const hierarchyParts = (plan: BlockStampPlan): PlacementPart[] => {
   return [...trunkParts, ...otherParts];
 };
 
-export const stampGeometry = (plan: BlockStampPlan): PlacementGeometry => {
-  const byTransform = shapes.get(plan.variant) ?? new Map<string, PlacementGeometry>();
-  const key =
-    plan.yawRad !== undefined
-      ? `${Math.round(plan.yawRad * 1000)}:${Math.round((plan.scale ?? 1) * 1000)}:${plan.mirrorX ? 1 : 0}:${plan.yEmbed}`
-      : `${plan.rotSteps}:${plan.mirrorX ? 1 : 0}:${plan.yEmbed}`;
-  const cached = byTransform.get(key);
-  if (cached) return cached;
+const buildStampGeometry = (plan: BlockStampPlan): PlacementGeometry => {
   const scale = plan.scale ?? 1;
-  const shape: PlacementGeometry = {
+  return {
     footprint: [1, 1],
     pivot: [0, 0, 0],
     height: plan.variant.heightM * scale + plan.yEmbed,
     parts: plan.variant.hierarchy ? hierarchyParts(plan) : stampParts(plan),
   };
+};
+
+export const stampGeometry = (plan: BlockStampPlan): PlacementGeometry => {
+  if (plan.yawRad !== undefined || plan.scale !== undefined) return buildStampGeometry(plan);
+  const byTransform = shapes.get(plan.variant) ?? new Map<string, PlacementGeometry>();
+  const key = `${plan.rotSteps}:${plan.mirrorX ? 1 : 0}:${plan.yEmbed}`;
+  const cached = byTransform.get(key);
+  if (cached) return cached;
+  const shape = buildStampGeometry(plan);
   byTransform.set(key, shape);
   shapes.set(plan.variant, byTransform);
   return shape;
