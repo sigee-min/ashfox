@@ -8,7 +8,11 @@ import { compileHooksForWorkspaceFile, hasHooksContent } from '../../hooks/resol
 import type { CompiledModel } from '../../model/compiled';
 import type { TextureAsset } from '../../model/texture';
 import { validateLayoutFiles } from '../../project/directory/canonicalLayout';
-import { resolveWorkspaceImport } from '../../project/directory/closure';
+import {
+  joinPackagePath,
+  resolveWorkspaceImport,
+  workspaceEntryDeclarations,
+} from '../../project/directory/closure';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import type { AssetDeclarations } from '../../project/directory/declarations';
 import { supportsDeliveryFormat } from '../../project/directory/delivery';
@@ -38,8 +42,6 @@ import {
 import {
   extractSourceImports,
   isStdLibraryLogicalPath,
-  isVirtualLibrarySpecifier,
-  virtualLibraryLogicalPath,
   virtualLibrarySpecifierFromPath,
 } from '../../project/stdlib/resolve';
 import {
@@ -136,7 +138,18 @@ export interface DirectoryResources {
   readonly cache?: DirectoryWorkspaceCache;
 }
 
-// --- Workspace caches ---
+// --- Workspace source-verified parse caches & edge index ---
+
+const unitSources = new WeakMap<object, string>();
+const topKindSources = new WeakMap<Map<string, string | undefined>, Map<string, string>>();
+const edgeCacheByPackages = new WeakMap<
+  DirectoryWorkspace['packages'],
+  Map<string, string | null>
+>();
+const aliasCacheByPackages = new WeakMap<
+  DirectoryWorkspace['packages'],
+  ReadonlyMap<string, string>
+>();
 
 export const readUnit = <T extends object>(
   units: Map<string, T> | undefined,
@@ -145,10 +158,63 @@ export const readUnit = <T extends object>(
   path: string,
 ): T => {
   const cached = units?.get(path);
-  if (cached) return cached;
+  if (cached && unitSources.get(cached) === source) return cached;
   const unit = parse(source, path);
-  units?.set(path, unit);
+  if (units) {
+    units.set(path, unit);
+    unitSources.set(unit, source);
+  }
   return unit;
+};
+
+export const readTopKind = (
+  filePath: string,
+  source: string,
+  topKinds?: Map<string, string | undefined>,
+): string | undefined => {
+  if (!topKinds) return programTopKind(source);
+  let sources = topKindSources.get(topKinds);
+  if (sources?.get(filePath) === source && topKinds.has(filePath)) return topKinds.get(filePath);
+  const kind = programTopKind(source);
+  topKinds.set(filePath, kind);
+  if (!sources) {
+    sources = new Map();
+    topKindSources.set(topKinds, sources);
+  }
+  sources.set(filePath, source);
+  return kind;
+};
+
+export const entryTopKind = (
+  filePath: string,
+  filesByPath: FilesByPath,
+  cache?: Pick<DirectoryWorkspaceCache, 'topKinds'>,
+): string | undefined => readTopKind(filePath, filesByPath.get(filePath)!.source, cache?.topKinds);
+
+export const inspectCachedSource = (
+  source: string,
+  filePath: string,
+  cache?: DirectoryWorkspaceCache,
+): NativeSourceMetadata =>
+  readUnit(cache?.inspected, (s, p) => inspectLayoutSource(s, p, cache), source, filePath);
+
+export const resolveCachedImport = (
+  packages: DirectoryWorkspace['packages'],
+  owner: string,
+  specifier: string,
+  allowPackage: boolean,
+): string | null => {
+  let edges = edgeCacheByPackages.get(packages);
+  if (!edges) {
+    edges = new Map();
+    edgeCacheByPackages.set(packages, edges);
+  }
+  const key = `${allowPackage ? '1' : '0'}\u0000${owner}\u0000${specifier}`;
+  const hit = edges.get(key);
+  if (hit !== undefined) return hit;
+  const resolved = resolveWorkspaceImport(packages, owner, specifier, allowPackage);
+  edges.set(key, resolved);
+  return resolved;
 };
 
 export const createSpriteWorkspaceCache = (): SpriteWorkspaceCache => ({
@@ -176,8 +242,6 @@ export const createDirectoryWorkspaceCache = (): DirectoryWorkspaceCache => ({
 });
 
 // --- Entry keys, source budgets and declared workspace closure ---
-
-const joinPath = (root: string, path: string): string => [root, path].filter(Boolean).join('/');
 
 export const entryKey = (entry: {
   readonly packageName: string;
@@ -214,13 +278,13 @@ const bundledSourceAt = (
 
 const assertWorkspacePathCount = (
   files: readonly DirectoryFile[],
-  bundledLibraries?: ReadonlyMap<string, string>,
+  bundled?: ReadonlyMap<string, string>,
 ): void => {
   let workspaceFiles = 0;
   for (const { path } of files) {
-    if (bundledSourceAt(path, bundledLibraries) !== undefined) continue;
-    workspaceFiles += 1;
-    if (workspaceFiles > MAX_WORKSPACE_FILES) budgetExceeded();
+    if (bundledSourceAt(path, bundled) === undefined && ++workspaceFiles > MAX_WORKSPACE_FILES) {
+      budgetExceeded();
+    }
   }
 };
 
@@ -240,9 +304,10 @@ export const assertSourceBudget = (
     remainingBytes -= bytes;
   };
   for (const file of files) {
-    const budget =
-      file.source === bundledSourceAt(file.path, bundledLibraries) ? 'stdlib' : 'workspace';
-    consume(file.source, budget);
+    consume(
+      file.source,
+      file.source === bundledSourceAt(file.path, bundledLibraries) ? 'stdlib' : 'workspace',
+    );
   }
   return (bundledSource) => consume(bundledSource, 'stdlib');
 };
@@ -260,7 +325,7 @@ export const declaredFiles = (
   });
   const declared = new Set(
     config.packages.flatMap((p) =>
-      [...p.manifest.entries, ...p.manifest.modules].map((e) => joinPath(p.root, e.path)),
+      [...p.manifest.entries, ...p.manifest.modules].map((e) => joinPackagePath(p.root, e.path)),
     ),
   );
   const seen = new Set<string>();
@@ -294,41 +359,7 @@ export const declaredFiles = (
   return filesByPath;
 };
 
-const declaredEntries = (config: DirectoryWorkspace): readonly DirectoryEntry[] => {
-  const entries = config.packages.flatMap((p) =>
-    p.manifest.entries.map((e) => ({
-      entry: { packageName: p.name, entryName: e.name },
-      path: joinPath(p.root, e.path),
-    })),
-  );
-  if (!entries.length) throw new Error('Workspace must declare an entry');
-  return entries;
-};
-
-export const entryTopKind = (
-  filePath: string,
-  filesByPath: FilesByPath,
-  cache?: DirectoryWorkspaceCache,
-): string | undefined => {
-  if (cache?.topKinds.has(filePath)) return cache.topKinds.get(filePath);
-  const kind = programTopKind(filesByPath.get(filePath)!.source);
-  cache?.topKinds.set(filePath, kind);
-  return kind;
-};
-
-// --- Layout inspection and import dependency traversal ---
-
-export const inspectCachedSource = (
-  source: string,
-  filePath: string,
-  cache?: DirectoryWorkspaceCache,
-): NativeSourceMetadata => {
-  const cached = cache?.inspected.get(filePath);
-  if (cached) return cached;
-  const meta = inspectLayoutSource(source, filePath, cache);
-  cache?.inspected.set(filePath, meta);
-  return meta;
-};
+// --- Layout inspection and unified import closure traversal ---
 
 const validateCanonicalLayout = (
   config: DirectoryWorkspace,
@@ -347,26 +378,64 @@ const validateCanonicalLayout = (
   if (violation) throw new Error(`${violation.path}: ${violation.code}: ${violation.message}`);
 };
 
+export const walkFileClosure = (
+  filesByPath: FilesByPath,
+  roots: readonly string[],
+  edgesOf: (path: string, file: DirectoryFile) => Iterable<string | null | undefined>,
+): Set<string> => {
+  const seen = new Set<string>();
+  const stack = [...roots];
+  while (stack.length > 0) {
+    const cur = stack.pop()!;
+    const file = seen.has(cur) ? undefined : filesByPath.get(cur);
+    if (!file) continue;
+    seen.add(cur);
+    for (const target of edgesOf(cur, file)) {
+      if (target && !seen.has(target) && filesByPath.has(target)) stack.push(target);
+    }
+  }
+  return seen;
+};
+
 export const collectImportDependencyPaths = (
   filesByPath: FilesByPath,
   roots: readonly string[],
   packages: DirectoryWorkspace['packages'],
   cache?: DirectoryWorkspaceCache,
-): Set<string> => {
-  const seen = new Set<string>();
-  const queue = [...roots];
-  while (queue.length > 0) {
-    const cur = queue.pop()!;
-    const file = seen.has(cur) ? undefined : filesByPath.get(cur);
-    if (!file) continue;
-    seen.add(cur);
-    for (const spec of inspectCachedSource(file.source, cur, cache).imports) {
-      const target = resolveWorkspaceImport(packages, cur, spec, true);
-      if (target && !seen.has(target)) queue.push(target);
+): Set<string> =>
+  walkFileClosure(filesByPath, roots, (cur, file) =>
+    inspectCachedSource(file.source, cur, cache).imports.map((spec) =>
+      resolveCachedImport(packages, cur, spec, true),
+    ),
+  );
+
+export const buildModuleAliasMap = (
+  config: Pick<DirectoryWorkspace, 'packages'>,
+): ReadonlyMap<string, string> => {
+  const cached = aliasCacheByPackages.get(config.packages);
+  if (cached) return cached;
+  const aliases = new Map<string, string>();
+  for (const pkg of config.packages) {
+    for (const mod of pkg.manifest.modules) {
+      const subpath = mod.subpath.replace(/^\.\//u, '');
+      const fullPath = normalizeWorkspacePath(joinPackagePath(pkg.root, mod.path));
+      aliases.set(`${pkg.name}/${subpath}`, fullPath);
     }
   }
-  return seen;
+  aliasCacheByPackages.set(config.packages, aliases);
+  return aliases;
 };
+
+export const collectHookModuleClosure = (
+  entryPaths: readonly string[],
+  filesByPath: FilesByPath,
+  packages: DirectoryWorkspace['packages'],
+): ReadonlySet<string> =>
+  walkFileClosure(filesByPath, entryPaths, (cur, file) =>
+    (cur === INDEX_PATH ? modelDefaults(file.source) : extractSourceImports(file.source)).map(
+      (spec) => resolveCachedImport(packages, cur, spec, true),
+    ),
+  );
 
 // --- Camera lookup and preview camera scope ---
 
@@ -382,10 +451,11 @@ export const createCameraLookup = (): DirectoryResources['cameraFor'] => {
       return createCameraResolver(source, file, records);
     }
     const key = JSON.stringify([file, source]);
-    const cached = resolvers.get(key);
-    if (cached) return cached;
-    const resolver = createCameraResolver(source, file);
-    resolvers.set(key, resolver);
+    let resolver = resolvers.get(key);
+    if (!resolver) {
+      resolver = createCameraResolver(source, file);
+      resolvers.set(key, resolver);
+    }
     return resolver;
   };
 };
@@ -403,7 +473,7 @@ export const previewCamera = (
   if (!aliases.size) return cameraFor(filesByPath);
   const imports = unit.imports.flatMap(({ alias, path }) => {
     if (!aliases.has(alias)) return [];
-    const target = resolveWorkspaceImport(packages, file, path, true);
+    const target = resolveCachedImport(packages, file, path, true);
     return target ? [{ alias, path, target }] : [];
   });
   const paths = [cameraPath(filesByPath), ...imports.map((i) => i.target)];
@@ -417,58 +487,7 @@ export const previewCamera = (
   return cameraFor(filesByPath, scope.records);
 };
 
-// --- Module closures, hooks, budgets, exports and failure normalization ---
-
-export const buildModuleAliasMap = (
-  config: Pick<DirectoryWorkspace, 'packages'>,
-): ReadonlyMap<string, string> => {
-  const aliases = new Map<string, string>();
-  for (const pkg of config.packages) {
-    for (const mod of pkg.manifest.modules) {
-      const subpath = mod.subpath.replace(/^\.\//u, '');
-      const fullPath = normalizeWorkspacePath(pkg.root ? `${pkg.root}/${mod.path}` : mod.path);
-      aliases.set(`${pkg.name}/${subpath}`, fullPath);
-    }
-  }
-  return aliases;
-};
-
-const enqueueHookImports = (
-  cur: string,
-  source: string,
-  filesByPath: FilesByPath,
-  seen: ReadonlySet<string>,
-  stack: string[],
-  moduleAliases?: ReadonlyMap<string, string>,
-): void => {
-  const dir = cur.includes('/') ? cur.slice(0, cur.lastIndexOf('/')) : '';
-  const specs = cur === INDEX_PATH ? modelDefaults(source) : extractSourceImports(source);
-  for (const spec of specs) {
-    const next = isVirtualLibrarySpecifier(spec)
-      ? virtualLibraryLogicalPath(spec)
-      : spec.startsWith('.')
-        ? normalizeWorkspacePath(dir ? `${dir}/${spec}` : spec)
-        : moduleAliases?.get(spec);
-    if (next && !seen.has(next) && filesByPath.has(next)) stack.push(next);
-  }
-};
-
-export const collectHookModuleClosure = (
-  entryPaths: readonly string[],
-  filesByPath: FilesByPath,
-  moduleAliases?: ReadonlyMap<string, string>,
-): ReadonlySet<string> => {
-  const seen = new Set<string>();
-  const stack = [...entryPaths];
-  while (stack.length > 0) {
-    const cur = stack.pop()!;
-    if (seen.has(cur)) continue;
-    seen.add(cur);
-    const file = filesByPath.get(cur);
-    if (file) enqueueHookImports(cur, file.source, filesByPath, seen, stack, moduleAliases);
-  }
-  return seen;
-};
+// --- Budgets, exports, hooks and failure normalization ---
 
 export const assertSoundWorkspaceBudget = (
   path: string,
@@ -542,15 +561,6 @@ export const hookSourceFailure = (d: HookDiagnostic): SourceFailure => {
   };
 };
 
-const checkDirectoryModularity = (files: readonly DirectoryFile[]): DirectoryFailure | null => {
-  const res = checkWorkspaceModularity(files);
-  if (res.ok) return null;
-  return {
-    ok: false,
-    diagnostics: res.diagnostics.filter((d) => d.severity === 'error').map(hookSourceFailure),
-  };
-};
-
 export const resolveDirectoryHooks = (
   entryPath: string,
   filesByPath: FilesByPath,
@@ -560,8 +570,9 @@ export const resolveDirectoryHooks = (
 ): { readonly hooks?: HooksDocument; readonly failure?: DirectoryFailure } => {
   const res = compileHooksForWorkspaceFile(entryPath, filesByPath, context, moduleAliases);
   for (const p of res.referencedPaths) nonModelPaths?.add(p);
-  if (!res.ok)
+  if (!res.ok) {
     return { failure: { ok: false, diagnostics: res.diagnostics.map(hookSourceFailure) } };
+  }
   return { hooks: hasHooksContent(res.document) ? res.document : undefined };
 };
 
@@ -619,14 +630,23 @@ export const prepareWorkspaceInputs = (
   const effectiveSettings = resolveSettings(config.settings, settings);
   const filesByPath = declaredFiles(config, files, virtualLibraries);
   const effectiveFiles = [...filesByPath.values()];
-  const entries = declaredEntries(config);
+  const entries: readonly DirectoryEntry[] = workspaceEntryDeclarations(config);
+  if (!entries.length) throw new Error('Workspace must declare an entry');
   validateCanonicalLayout(
     config,
     filesByPath,
     entries.map((e) => e.path),
     cache,
   );
-  const failure = checkDirectoryModularity(effectiveFiles);
+  const modRes = checkWorkspaceModularity(effectiveFiles);
+  const failure = modRes.ok
+    ? null
+    : {
+        ok: false as const,
+        diagnostics: modRes.diagnostics
+          .filter((d) => d.severity === 'error')
+          .map(hookSourceFailure),
+      };
   return {
     failure,
     config,

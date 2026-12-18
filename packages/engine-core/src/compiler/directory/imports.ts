@@ -2,6 +2,7 @@ import type { DirectoryFile } from '../../project/directory/contract';
 import { resolveWorkspaceImport } from '../../project/directory/closure';
 import type { SourceImport } from '../../project/program/syntax/blockAst';
 import type { SourceInputError } from '../../project/source/failure';
+import { copySourceSpans } from '../../project/source/spans';
 
 export type DirectoryFileIndex = ReadonlyMap<string, DirectoryFile>;
 
@@ -72,3 +73,54 @@ export class ImportDepth {
     }
   }
 }
+
+export const recordImportUse = (
+  usedImports: Map<string, Set<string>>,
+  owner: string,
+  alias: string,
+): void => {
+  const set = usedImports.get(owner) ?? new Set<string>();
+  set.add(alias);
+  usedImports.set(owner, set);
+};
+
+export const findUnusedImport = (
+  units: ReadonlyMap<
+    string,
+    {
+      readonly imports: readonly { readonly alias: string }[];
+      readonly hookAliases?: readonly string[];
+    }
+  >,
+  usedImports: ReadonlyMap<string, ReadonlySet<string>>,
+): { readonly path: string; readonly alias: string } | undefined => {
+  for (const [path, unit] of units) {
+    const used = new Set(usedImports.get(path));
+    for (const alias of unit.hookAliases ?? []) used.add(alias);
+    const dead = unit.imports.find((i) => !used.has(i.alias));
+    if (dead) return { path, alias: dead.alias };
+  }
+  return undefined;
+};
+
+export const substituteDesignRefs = (
+  value: unknown,
+  resolveField: (alias: string, designName: string, field: string) => unknown,
+  options?: { readonly preserveSpans?: boolean; readonly isLeafObject?: (v: object) => boolean },
+): unknown => {
+  if (typeof value === 'string') {
+    const parts = value.split('.');
+    if (parts.length !== 3) return value;
+    const resolved = resolveField(parts[0]!, parts[1]!, parts[2]!);
+    return resolved === undefined ? value : resolved;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => substituteDesignRefs(item, resolveField, options));
+  }
+  if (!value || typeof value !== 'object' || options?.isLeafObject?.(value)) return value;
+  const out: Record<string, unknown> = options?.preserveSpans ? copySourceSpans(value, {}) : {};
+  for (const [k, v] of Object.entries(value)) {
+    out[k] = substituteDesignRefs(v, resolveField, options);
+  }
+  return out;
+};

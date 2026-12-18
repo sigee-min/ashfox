@@ -15,6 +15,7 @@ import {
   entryTopKind,
   prepareWorkspaceInputs,
   type DirectoryCompilationOf,
+  type DirectoryEntry,
   type DirectoryFailure,
 } from './workspace';
 import {
@@ -29,32 +30,44 @@ export type { WorldDirectoryProduct };
 
 type DirectoryProduct = NonWorldDirectoryProduct | WorldDirectoryProduct;
 
+const planValidatedWorldEntry = (
+  entry: DirectoryEntry,
+  prep: ReturnType<typeof prepareWorkspaceInputs>,
+  request?: WorldPreviewRequest,
+) => {
+  const plan = planDirectoryWorld(
+    prep.filesByPath,
+    entry.path,
+    prep.config.packages,
+    prep.effectiveSettings,
+    prep.cache,
+    prep.cameraFor,
+    request,
+  );
+  if (plan.unit.id !== entry.entry.entryName) {
+    throw new Error(`Entry name must match world id: ${entry.path}`);
+  }
+  const declarations = (cameraViews = plan.cameraViews) =>
+    attachPreviewCameras(
+      plan.previews ??
+        validateAssetDeclarations('world', plan.unit.outputs, plan.unit.previews, entry.path),
+      cameraViews,
+    );
+  return { plan, declarations };
+};
+
 const worldPipelineHooks: WorldPipelineHooks<PendingWorld> = {
   planEntry: (entry, prep) => {
-    const compiled = planDirectoryWorld(
-      prep.filesByPath,
-      entry.path,
-      prep.config.packages,
-      prep.effectiveSettings,
-      prep.cache,
-      prep.cameraFor,
-    );
-    const declarations = attachPreviewCameras(
-      validateAssetDeclarations('world', compiled.unit.outputs, compiled.unit.previews, entry.path),
-      compiled.cameraViews,
-    );
-    if (compiled.unit.id !== entry.entry.entryName) {
-      throw new Error(`Entry name must match world id: ${entry.path}`);
-    }
+    const { plan, declarations } = planValidatedWorldEntry(entry, prep);
     return {
       product: {
         kind: 'world',
         entry: entry.entry,
         sourcePath: entry.path,
-        plan: compiled,
-        declarations,
+        plan,
+        declarations: declarations(),
       },
-      paths: compiled.paths,
+      paths: plan.paths,
     };
   },
   compileModelsWithWorlds: compileDirectoryModelsWithWorlds,
@@ -119,44 +132,28 @@ export const prepareWorldWorkspaceEntry = (
       settings,
     );
     if (prep.failure) return prep.failure;
-    const { config, effectiveSettings, filesByPath, entries } = prep;
-    const target = entries[0]!;
-    if (entries.length !== 1 || entryTopKind(target.path, filesByPath) !== 'world') {
+    const target = prep.entries[0]!;
+    if (prep.entries.length !== 1 || entryTopKind(target.path, prep.filesByPath) !== 'world') {
       throw new Error('Expected single world workspace entry');
     }
-    const prepared = planDirectoryWorld(
-      filesByPath,
+    const { plan, declarations } = planValidatedWorldEntry(target, prep, request);
+    const world = attachSingleWorldPropModels(
+      prep.config,
+      prep.filesByPath,
       target.path,
-      config.packages,
-      effectiveSettings,
-      prep.cache,
-      prep.cameraFor,
-      request,
-    );
-    if (prepared.unit.id !== target.entry.entryName) {
-      throw new Error(`Entry name must match world id: ${target.path}`);
-    }
-    const world = attachSingleWorldPropModels(config, filesByPath, target.path, prepared, prep);
-    const declarations = attachPreviewCameras(
-      prepared.previews ??
-        validateAssetDeclarations(
-          'world',
-          prepared.unit.outputs,
-          prepared.unit.previews,
-          target.path,
-        ),
-      world.cameraViews,
+      plan,
+      prep,
     );
     return {
       ok: true,
       kind: 'world',
-      config,
+      config: prep.config,
       entry: target.entry,
       sourcePath: target.path,
-      declarations,
-      unit: prepared.unit,
+      declarations: declarations(world.cameraViews),
+      unit: plan.unit,
       world,
-      propModelSources: prepared.propModelSources,
+      propModelSources: plan.propModelSources,
     };
   } catch (error) {
     return compileFailure(error);

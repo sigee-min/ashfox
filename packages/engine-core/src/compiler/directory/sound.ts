@@ -1,6 +1,13 @@
 import { SourceInputError } from '../../project/source/failure';
-import { assetImportResolver, ImportDepth, type DirectoryFileIndex } from './imports';
 import { sourceSpanFromLineTable } from '@ashfox/internal-contracts';
+import {
+  assetImportResolver,
+  findUnusedImport,
+  ImportDepth,
+  recordImportUse,
+  substituteDesignRefs,
+  type DirectoryFileIndex,
+} from './imports';
 import { countNonEmptySourceLines, readUnit } from './workspace';
 import {
   applySoundDefaults,
@@ -10,14 +17,11 @@ import {
   resolveCrossModuleSoundDesigns,
   resolveParamValue,
   prepareSoundRecipe,
-  type PreparedSoundRecipe,
   SOUND_ID_MAX_LENGTH,
   SoundError,
   SoundSyntaxError,
-  type SoundBudget,
   type SoundImportDecl,
   type SoundNamedDecl,
-  type SoundProduct,
   type SoundSourceUnit,
 } from '@ashfox/audio-core';
 
@@ -41,29 +45,13 @@ interface SoundGraphState {
   readonly entryPath: string;
   readonly parsed: Map<string, SoundSourceUnit> | undefined;
   readonly units: Map<string, SoundSourceUnit>;
-  readonly resolvedDesigns: Map<
-    string,
-    Readonly<
-      Record<
-        string,
-        Readonly<
-          Record<string, { readonly value: number | string | boolean; readonly unit?: string }>
-        >
-      >
-    >
-  >;
+  resolvedDesigns: ReturnType<typeof resolveCrossModuleSoundDesigns>;
   readonly depth: ImportDepth;
   readonly usedImports: Map<string, Set<string>>;
   readonly usedDecls: Set<string>;
   readonly collectedVoices: Map<string, Record<string, unknown>>;
   readonly usedVoiceIds: Set<string>;
 }
-
-const markImportUsed = (state: SoundGraphState, owner: string, alias: string): void => {
-  const set = state.usedImports.get(owner) ?? new Set<string>();
-  set.add(alias);
-  state.usedImports.set(owner, set);
-};
 
 const visitSoundUnit = (state: SoundGraphState, filePath: string): void => {
   state.depth.visit(filePath, () => {
@@ -162,7 +150,7 @@ const resolveNamedDecl = (
   if (!imp || !id) {
     throw new Error(`${ownerPath}: sound.unknown-import: Unknown import ref "${refName}"`);
   }
-  markImportUsed(state, ownerPath, imp.alias);
+  recordImportUse(state.usedImports, ownerPath, imp.alias);
   const targetPath = relativePath(ownerPath, imp.path);
   const hit = state.indexes.get(targetPath)![declKind].get(id);
   if (!hit?.exported) {
@@ -248,40 +236,26 @@ const resolveSequenceSteps = (
   return { ...resolvedSeq, steps };
 };
 
-const resolveDesignField = (state: SoundGraphState, ownerPath: string, val: string): unknown => {
-  const parts = val.split('.');
-  if (parts.length !== 3) return val;
-  const [alias, designName, field] = parts as [string, string, string];
-  const imp = state.indexes.get(ownerPath)?.imports.get(alias);
-  if (!imp) return val;
-  const targetPath = relativePath(ownerPath, imp.path);
-  const target = state.units.get(targetPath);
-  const entry =
-    state.resolvedDesigns.get(targetPath)?.[designName]?.[field] ??
-    target?.designs?.[designName]?.[field];
-  if (!entry) return val;
-  markImportUsed(state, ownerPath, alias);
-  return entry.value;
-};
-
 const resolveDesignRefsInSound = (
   state: SoundGraphState,
   ownerPath: string,
   val: unknown,
-): unknown => {
-  if (typeof val === 'string') return resolveDesignField(state, ownerPath, val);
-  if (Array.isArray(val))
-    return val.map((item) => resolveDesignRefsInSound(state, ownerPath, item));
-  if (val && typeof val === 'object') {
-    if (isRefValue(val) || isSoundDecimal(val)) return val;
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(val)) {
-      out[k] = resolveDesignRefsInSound(state, ownerPath, v);
-    }
-    return out;
-  }
-  return val;
-};
+): unknown =>
+  substituteDesignRefs(
+    val,
+    (alias, designName, field) => {
+      const imp = state.indexes.get(ownerPath)?.imports.get(alias);
+      if (!imp) return undefined;
+      const targetPath = relativePath(ownerPath, imp.path);
+      const entry =
+        state.resolvedDesigns.get(targetPath)?.[designName]?.[field] ??
+        state.units.get(targetPath)?.designs?.[designName]?.[field];
+      if (!entry) return undefined;
+      recordImportUse(state.usedImports, ownerPath, alias);
+      return entry.value;
+    },
+    { isLeafObject: (v) => isRefValue(v) || isSoundDecimal(v) },
+  );
 
 const resolveRecipeGraph = (state: SoundGraphState) => {
   const root = state.units.get(state.entryPath)!;
@@ -346,24 +320,16 @@ const checkNamedUsage = (
   }
 };
 
-const checkUnitSoundHygiene = (
-  state: SoundGraphState,
-  filePath: string,
-  unit: SoundSourceUnit,
-): void => {
-  const used = new Set(state.usedImports.get(filePath) ?? []);
-  for (const alias of unit.hookAliases ?? []) used.add(alias);
-  const deadImport = unit.imports.find((i) => !used.has(i.alias));
-  if (deadImport) {
-    throw new Error(`${filePath}: sound.unused-import: Unused import "${deadImport.alias}"`);
-  }
-  const isRoot = filePath === state.entryPath;
-  checkNamedUsage(state.usedDecls, filePath, 'voice', isRoot, unit.voices);
-  checkNamedUsage(state.usedDecls, filePath, 'sequence', isRoot, unit.sequences);
-};
-
 const checkSoundHygiene = (state: SoundGraphState): void => {
-  for (const [filePath, unit] of state.units) checkUnitSoundHygiene(state, filePath, unit);
+  const dead = findUnusedImport(state.units, state.usedImports);
+  if (dead) {
+    throw new Error(`${dead.path}: sound.unused-import: Unused import "${dead.alias}"`);
+  }
+  for (const [filePath, unit] of state.units) {
+    const isRoot = filePath === state.entryPath;
+    checkNamedUsage(state.usedDecls, filePath, 'voice', isRoot, unit.voices);
+    checkNamedUsage(state.usedDecls, filePath, 'sequence', isRoot, unit.sequences);
+  }
   const rootUnit = state.units.get(state.entryPath)!;
   const declCount = rootUnit.voices.length + rootUnit.sequences.length;
   if (rootUnit.imports.length > 0 || declCount < 4) return;
@@ -375,25 +341,11 @@ const checkSoundHygiene = (state: SoundGraphState): void => {
   }
 };
 
-interface CompiledDirectorySound {
-  readonly unit: SoundSourceUnit;
-  readonly budget: SoundBudget;
-  readonly sounds: readonly SoundProduct[];
-  readonly soundPaths: readonly string[];
-}
-
 export const prepareSoundGraph = (
   parsed: SoundGraphState['parsed'],
   files: SoundGraphState['files'],
   entryPath: string,
-): {
-  readonly unit: SoundSourceUnit;
-  readonly recipe: PreparedSoundRecipe;
-  /** Serializable input for separate worker processes. */
-  readonly resolvedRecipe: Readonly<Record<string, unknown>>;
-  readonly budget: SoundBudget;
-  readonly soundPaths: readonly string[];
-} => {
+) => {
   const state: SoundGraphState = {
     files,
     parsed,
@@ -412,10 +364,10 @@ export const prepareSoundGraph = (
     usedVoiceIds: new Set(),
   };
   visitSoundUnit(state, entryPath);
-  const resolvedDesigns = resolveCrossModuleSoundDesigns(
+  state.resolvedDesigns = resolveCrossModuleSoundDesigns(
     state.units,
     relativePath,
-    (owner, alias) => markImportUsed(state, owner, alias),
+    (owner, alias) => recordImportUse(state.usedImports, owner, alias),
     (file, offset, msg): never => {
       throw new SoundSyntaxError(
         file,
@@ -424,7 +376,6 @@ export const prepareSoundGraph = (
       );
     },
   );
-  for (const [k, v] of resolvedDesigns) state.resolvedDesigns.set(k, v);
   const root = state.units.get(entryPath)!;
   if (root.kind !== 'sound') throw new Error(`${entryPath}: Expected sound entry`);
   const input = resolveRecipeGraph(state);
@@ -445,7 +396,7 @@ export const prepareDirectorySound = prepareSoundGraph.bind(null, undefined);
 export const compilePreparedSound = (
   prepared: Pick<ReturnType<typeof prepareDirectorySound>, 'unit' | 'recipe' | 'soundPaths'>,
   entryPath: string,
-): CompiledDirectorySound => ({
+) => ({
   unit: prepared.unit,
   budget: prepared.recipe.budget,
   sounds: prepared.recipe.compile(entryPath),
