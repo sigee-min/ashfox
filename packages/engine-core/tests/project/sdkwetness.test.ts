@@ -100,6 +100,28 @@ const decodeMeshoptAttrsV0 = (src: Uint8Array, count: number, stride: number): U
     [1, 0, drying.puddleCoverage],
   );
 
+  const stepRamp = (partial: Partial<typeof DEFAULT_WETNESS_STATE>) => {
+    const c = new WetnessController();
+    c.setTargetRain(1, 0.7);
+    c.update(0.25);
+    const applied = c.setWetness(partial);
+    const next = c.update(0.25);
+    return { applied, next, drops: c.getDropIntensity() };
+  };
+  const control = stepRamp({ surfaceWetness: 0.4 });
+  assert.equal(control.applied.surfaceWetness, 0.4);
+  assert.ok(control.next.rainIntensity > control.drops && control.drops > 0);
+  for (const rainIntensity of [NaN, Infinity, -Infinity]) {
+    assert.deepEqual(stepRamp({ rainIntensity, surfaceWetness: 0.4 }), control);
+  }
+  for (const rainIntensity of [0, 0.4]) {
+    const res = stepRamp({ rainIntensity });
+    assert.deepEqual(
+      [res.applied.rainIntensity, res.next.rainIntensity, res.drops],
+      [rainIntensity, rainIntensity, rainIntensity],
+    );
+  }
+
   const prod = district();
   const hf = prod.heightfield;
   const toChunk = (v: number) => Math.floor((v + hf.size * 0.5) / hf.chunkSize);
