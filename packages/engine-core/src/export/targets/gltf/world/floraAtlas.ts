@@ -15,11 +15,10 @@ import {
   type FloraCellId,
 } from '../../../../project/directory/worldFlora';
 import { createLazyValue } from '../../../../lazy';
-import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
-import { sealCanonicalRgba } from '../../../../textures/textureRecipe/raster';
 import { compileWorkspaceSprite } from '../../../../compiler/directory/models';
 import { createSpriteWorkspaceCache } from '../../../../compiler/directory/workspace';
 import { readEmbeddedSource } from '../../../../sdk/library';
+import { encodeAtlasPng } from '../material/atlasPack';
 import type { WorldAtlasPng } from './worldAtlasCustom';
 
 export { FLORA_CELL_PX, FLORA_ATLAS_PX, FLORA_CELL_GUTTER_PX, FLORA_CELL_STRIDE_PX };
@@ -86,9 +85,7 @@ const packFloraAtlasPng = (catalog: ReadonlyMap<FloraCellId, FloraEntry>): Uint8
       rgba.set(cell.subarray(srcOff, srcOff + FLORA_CELL_STRIDE_PX * 4), dstOff);
     }
   }
-  return encodeCanonicalPng(
-    Object.freeze({ width: FLORA_ATLAS_PX, height: FLORA_ATLAS_PX, rgba: sealCanonicalRgba(rgba) }),
-  );
+  return encodeAtlasPng(FLORA_ATLAS_PX, FLORA_ATLAS_PX, rgba);
 };
 
 export const createFloraAtlasBuilder = (compile: typeof compileWorkspaceSprite) => {

@@ -3,7 +3,7 @@ import type { CompiledGltf, GltfDocument, GltfMaterial, GltfNode, GltfSkin } fro
 import { computePositionsBounds, GltfBinaryWriter, type PositionBounds } from '../mesh/binary';
 import { compileQuantizedGltfPrimitive } from '../mesh/primitive';
 import { optionalLinearVertexColors } from '../../../../textures/vertexColor';
-import type { BakedStaticPropPrimitive } from '../structure/atlasSlice';
+import type { BakedStaticPropPrimitive } from '../structure/structureAtlas';
 
 export const DEFAULT_STRUCTURE_LOD_DISTANCES: readonly [number, number, number] = [0, 28, 75];
 export const DEFAULT_MODEL_LOD_DISTANCES: readonly [number, number, number] = [0, 18, 45];

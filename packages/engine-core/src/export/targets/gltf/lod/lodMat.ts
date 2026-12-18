@@ -1,4 +1,3 @@
-import { attachSurfaceLayers } from '../structure/structureMat';
 import type { StructureBakedBatch } from '../../../../compiler/structure/contract';
 import { resolveStructureLayerMaterial } from '../../../../compiler/structure';
 import type { ProjectDocument } from '../../../../model';
@@ -18,11 +17,15 @@ import {
 import type { TextureAsset, TexturePbrMapRaster } from '../../../../model/texture';
 import { resolveAssetTextureFilter } from '../../../../model/textureFilter';
 import type { GltfImage, GltfMaterial, GltfSampler, GltfTexture } from '../contract';
-import type { GltfBinaryWriter } from '../mesh/binary';
-import { ensureGltfSampler } from '../material/atlasPack';
+import type { GltfBinaryWriter, UvTransform } from '../mesh/binary';
+import {
+  ensureGltfSampler,
+  publishPbrChannelPngs,
+  pushGltfImageTexture,
+} from '../material/atlasPack';
 import { buildGltfMaterial, buildTreeLeafBlockMaterial } from '../material/material';
-import type { PackedStructureLayerAsset } from '../structure/atlasSlice';
-import type { UvTransform } from '../mesh/binary';
+import type { PackedStructureLayerAsset } from '../structure/structureAtlas';
+import { attachSurfaceLayers, dedupGltfMaterial } from '../structure/structureMat';
 
 interface LodMaterialState {
   readonly textures: GltfTexture[];
@@ -33,25 +36,6 @@ interface LodMaterialState {
   usesTextureTransform: boolean;
 }
 
-const ensureLodAuxTexture = (
-  st: LodMaterialState,
-  name: string,
-  raster: TexturePbrMapRaster | undefined,
-  samp: number,
-): number | undefined => {
-  const bytes = resolvePbrMapPngBytes(raster);
-  if (!bytes) return undefined;
-  const existing = st.textures.findIndex((t) => t.name === name);
-  if (existing >= 0) return existing;
-  const img =
-    st.images.push({
-      bufferView: st.writer.addBufferView(bytes),
-      mimeType: 'image/png',
-      name,
-    }) - 1;
-  return st.textures.push({ sampler: samp, source: img, name }) - 1;
-};
-
 const resolveTextureBasePng = (
   tex: TextureAsset,
   pre?: PackedStructureLayerAsset,
@@ -59,38 +43,32 @@ const resolveTextureBasePng = (
   if (pre) return pre.basePng;
   const pbrBase = resolvePbrMapPngBytes(tex.pbr?.baseColor);
   if (pbrBase) return pbrBase;
-  if (tex.raster)
+  if (tex.raster) {
     return encodeCanonicalPng(rasterizeTextureSpec(tex.width, tex.height, tex.raster));
+  }
   return undefined;
 };
 
-const pushLodAuxBytes = (
+const ensureLodAuxTexture = (
   st: LodMaterialState,
   name: string,
-  bytes: Uint8Array | undefined,
+  raster: TexturePbrMapRaster | undefined,
   samp: number,
+  preBytes?: Uint8Array,
 ): number | undefined => {
+  const sink = { images: st.images, gltfTextures: st.textures };
+  if (preBytes) return pushGltfImageTexture(preBytes, name, samp, st.writer, sink);
+  const bytes = resolvePbrMapPngBytes(raster);
   if (!bytes) return undefined;
-  const img =
-    st.images.push({
-      bufferView: st.writer.addBufferView(bytes),
-      mimeType: 'image/png',
-      name,
-    }) - 1;
-  return st.textures.push({ sampler: samp, source: img, name }) - 1;
+  const existing = st.textures.findIndex((t) => t.name === name);
+  return existing >= 0 ? existing : pushGltfImageTexture(bytes, name, samp, st.writer, sink);
 };
 
 const ensureLodTexture = (
   st: LodMaterialState,
   tex: TextureAsset,
   preEncoded?: ReadonlyMap<string, PackedStructureLayerAsset>,
-):
-  | {
-      readonly tid: number;
-      readonly mrTid?: number;
-      readonly normalTid?: number;
-    }
-  | undefined => {
+): { readonly tid: number; readonly mrTid?: number; readonly normalTid?: number } | undefined => {
   const existing = st.textures.findIndex((t) => t.name === tex.name);
   if (existing >= 0) {
     const samp = st.textures[existing]?.sampler ?? 0;
@@ -103,21 +81,16 @@ const ensureLodTexture = (
   const pre = preEncoded?.get(tex.id);
   const png = resolveTextureBasePng(tex, pre);
   if (!png) return undefined;
-  const img =
-    st.images.push({
-      bufferView: st.writer.addBufferView(png),
-      mimeType: 'image/png',
-      name: tex.name,
-    }) - 1;
   const samp = ensureGltfSampler(st.samplers, resolveAssetTextureFilter(tex));
-  const tid = st.textures.push({ sampler: samp, source: img, name: tex.name }) - 1;
-  const mrTid =
-    pushLodAuxBytes(st, `${tex.name}_mr`, pre?.mrPng, samp) ??
-    ensureLodAuxTexture(st, `${tex.name}_mr`, tex.pbr?.metallicRoughness, samp);
-  const normalTid =
-    pushLodAuxBytes(st, `${tex.name}_normal`, pre?.normalPng, samp) ??
-    ensureLodAuxTexture(st, `${tex.name}_normal`, tex.pbr?.normal, samp);
-  return { tid, mrTid, normalTid };
+  const tid = pushGltfImageTexture(png, tex.name, samp, st.writer, {
+    images: st.images,
+    gltfTextures: st.textures,
+  });
+  return {
+    tid,
+    mrTid: ensureLodAuxTexture(st, `${tex.name}_mr`, tex.pbr?.metallicRoughness, samp, pre?.mrPng),
+    normalTid: ensureLodAuxTexture(st, `${tex.name}_normal`, tex.pbr?.normal, samp, pre?.normalPng),
+  };
 };
 
 /**
@@ -143,13 +116,8 @@ export const resolveLodMaterial = (
     uvTx,
   );
   attachSurfaceLayers(mat, tex);
-  const key = JSON.stringify(mat);
-  const hit = mats.get(key);
-  if (hit !== undefined) return hit;
   if (uvTx) st.usesTextureTransform = true;
-  const mid = st.materials.push(mat) - 1;
-  mats.set(key, mid);
-  return mid;
+  return dedupGltfMaterial(st.materials, mats, mat);
 };
 
 /** Resolve or create the canonical `world_leaf_block` material for structure LOD crown batches. */
@@ -162,13 +130,11 @@ export const resolveLodFoliageMaterial = (
   if (!tex) return undefined;
   const resolved = ensureLodTexture(st, tex, preEncoded);
   if (resolved === undefined) return undefined;
-  const mat = buildTreeLeafBlockMaterial(resolved.tid, resolved.mrTid, resolved.normalTid);
-  const key = JSON.stringify(mat);
-  const hit = mats.get(key);
-  if (hit !== undefined) return hit;
-  const mid = st.materials.push(mat) - 1;
-  mats.set(key, mid);
-  return mid;
+  return dedupGltfMaterial(
+    st.materials,
+    mats,
+    buildTreeLeafBlockMaterial(resolved.tid, resolved.mrTid, resolved.normalTid),
+  );
 };
 
 const LOD2_FALLBACK_ALBEDO = toLinear(srgb(0.65, 0.65, 0.65));
@@ -235,22 +201,30 @@ export const encodeOrderedGltfTextures = (
   const mrTexIndexById = new Map<string, number>();
   const emissionTexIndexById = new Map<string, number>();
   const normalTexIndexById = new Map<string, number>();
-  const pushPng = (bytes: Uint8Array, name: string, sampIdx: number): number => {
-    const imgIdx =
-      images.push({ bufferView: writer.addBufferView(bytes), mimeType: 'image/png', name }) - 1;
-    return gltfTextures.push({ sampler: sampIdx, source: imgIdx, name }) - 1;
-  };
+  const sink = { images, gltfTextures };
   for (const tex of ordered) {
     const pre = preEncoded?.get(tex.id);
-    const png = resolveTextureBasePng(tex, pre)!;
     const sampIdx = ensureGltfSampler(samplers, resolveAssetTextureFilter(tex));
-    texIndexById.set(tex.id, pushPng(png, tex.name, sampIdx));
-    if (pre?.emissionPng)
-      emissionTexIndexById.set(tex.id, pushPng(pre.emissionPng, tex.name + '_emission', sampIdx));
-    const mrBytes = pre?.mrPng ?? resolvePbrMapPngBytes(tex.pbr?.metallicRoughness);
-    if (mrBytes) mrTexIndexById.set(tex.id, pushPng(mrBytes, `${tex.name}_mr`, sampIdx));
-    const nBytes = pre?.normalPng ?? resolvePbrMapPngBytes(tex.pbr?.normal);
-    if (nBytes) normalTexIndexById.set(tex.id, pushPng(nBytes, `${tex.name}_normal`, sampIdx));
+    const published = publishPbrChannelPngs(
+      tex.name,
+      {
+        basePng: resolveTextureBasePng(tex, pre)!,
+        emissionPng: pre?.emissionPng,
+        mrPng: pre?.mrPng ?? resolvePbrMapPngBytes(tex.pbr?.metallicRoughness),
+        normalPng: pre?.normalPng ?? resolvePbrMapPngBytes(tex.pbr?.normal),
+      },
+      sampIdx,
+      writer,
+      sink,
+    );
+    texIndexById.set(tex.id, published.baseTexIdx);
+    if (published.emissionTexIdx !== undefined) {
+      emissionTexIndexById.set(tex.id, published.emissionTexIdx);
+    }
+    if (published.mrTexIdx !== undefined) mrTexIndexById.set(tex.id, published.mrTexIdx);
+    if (published.normalTexIdx !== undefined) {
+      normalTexIndexById.set(tex.id, published.normalTexIdx);
+    }
   }
   return {
     images,

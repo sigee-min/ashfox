@@ -2,8 +2,7 @@ import { clamp01 } from '@ashfox/internal-contracts';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { createLazyValue } from '../../../../lazy';
 import type { WorldAtlasPng } from './worldAtlasCustom';
-import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
-import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
+import { encodeAtlasPng } from '../material/atlasPack';
 import { isWetColumn, lodColumnCentre, sampleVoxelColumnWater } from './worldColumns';
 
 interface AoColumnSample {
@@ -24,7 +23,7 @@ const getTerrainAoLutPng = createLazyValue<WorldAtlasPng>(() => {
     }
   }
   return {
-    bytes: encodeCanonicalPng(createCanonicalTextureRaster(LUT_WIDTH, LUT_HEIGHT, rgba)),
+    bytes: encodeAtlasPng(LUT_WIDTH, LUT_HEIGHT, rgba),
     ownership: 'retained',
   };
 });
