@@ -34,11 +34,7 @@ import type { Vec3 } from '../../model/identity';
 import type { AssetAuthoringTelemetry } from '../../model/telemetry';
 import type { TextureAsset, TexturePbrMapRaster } from '../../model/texture';
 import type { AssetBuildIdentity } from '../../project/asset';
-import {
-  joinPackagePath,
-  resolveWorkspaceImport,
-  workspaceEntryDeclarations,
-} from '../../project/directory/closure';
+import { joinPackagePath, workspaceEntryDeclarations } from '../../project/directory/closure';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import {
   validateAssetDeclarations,
@@ -63,11 +59,11 @@ import type {
   AshfoxExpr,
   AshfoxNamedBlock,
   AshfoxStatement,
+  SourceImport,
 } from '../../project/program/syntax/blockAst';
 import { collectBlockAssigns } from '../../project/program/syntax/blockLowering';
 import { lowerDesignValue } from '../../project/program/syntax/designBuiltins';
 import { resolveCrossModuleDesignGraph } from '../../project/program/syntax/designResolve';
-import { programTopKind } from '../../project/program/syntax/lex';
 import {
   inputFailures,
   parseFailureError,
@@ -106,14 +102,8 @@ import { ownedCopy, publishReadonly } from '../../readonlyBuffer';
 import { auditVfx } from '../../vfx/audit';
 import { lowerBedrockParticles, type BedrockParticlePack } from '../../vfx/bedrock';
 import { compileVfxRecipe, findVfxEmitterTimingIssue } from '../../vfx/compile';
-import type {
-  CompiledVfx,
-  VfxElementSpec,
-  VfxEmitterSpec,
-  VfxPalette,
-  VfxRecipe,
-} from '../../vfx/contract';
-import { emitVfxRuntimeSpec, type VfxRuntimeSpec } from '../../vfx/specEmit';
+import type { VfxElementSpec, VfxEmitterSpec, VfxPalette, VfxRecipe } from '../../vfx/contract';
+import { emitVfxRuntimeSpec } from '../../vfx/specEmit';
 import { preflightVfxTextureBudget } from '../../vfx/texBudget';
 import type { ResolvedCamera } from '../../../../../packages/library/sdk/spec/camera';
 import type { ResolvedLook } from '../../../../../packages/library/sdk/spec/look';
@@ -126,9 +116,7 @@ import {
 import type { AssetProfile } from '../assets/contract';
 import { attachPreviewCameras, resolveCameraViews } from '../camera/views';
 import { createLookDesignReader, createPresetLookResolver, resolveLook } from '../look/resolve';
-import { compileAssetWorkspaceEntry } from '../program/asset/compile';
-import { compileWorkspaceCandidate } from '../program/asset/compile';
-import { countNonEmptySourceLines } from './workspace';
+import { compileAssetWorkspaceEntry, compileWorkspaceCandidate } from '../program/asset/compile';
 import { compileSpriteDocument } from '../sprite/compile';
 import type { SpriteProduct } from '../sprite/contract';
 import {
@@ -137,21 +125,26 @@ import {
   type StructureAuditEvaluator,
   type StructureProduct,
 } from '../structure';
-import {
-  qualifyCustomAssetKey,
-  type EvaluatedStructureResult,
-  type StructureGrid,
-} from '../structure/contract';
+import { qualifyCustomAssetKey, type StructureGrid } from '../structure/contract';
 import { resolveStructureCatalog } from '../structure/tiles';
-import { assetImportResolver, ImportDepth } from './imports';
+import {
+  assetImportResolver,
+  findUnusedImport,
+  ImportDepth,
+  recordImportUse,
+  substituteDesignRefs,
+} from './imports';
 import {
   buildModuleAliasMap,
   collectHookModuleClosure,
+  countNonEmptySourceLines,
   createSpriteWorkspaceCache,
   entryKey,
   hookSourceFailure,
   previewCamera,
+  readTopKind,
   readUnit,
+  resolveCachedImport,
   resolveDirectoryHooks,
   type CachedCustomModel,
   type DirectoryEntry,
@@ -166,8 +159,6 @@ import {
 // 1. Models, variants, rig frames and compiled authority
 // ============================================================================
 
-const RIG_ANCHOR_SCHEMA = 'rig.anchor';
-const RIG_SOCKET_SCHEMA = 'rig.socket';
 const UP: Vec3 = Object.freeze([0, 1, 0]);
 
 const frameAnchor = (
@@ -199,12 +190,12 @@ const mergeRigFrames = (
   const frames: readonly CompiledAnchor[] = telemetry
     ? [
         ...(telemetry.anchors ?? []).map((a) =>
-          frameAnchor(a.id, RIG_ANCHOR_SCHEMA, a.jointId, a.offset, [0, 0, 0], {}),
+          frameAnchor(a.id, 'rig.anchor', a.jointId, a.offset, [0, 0, 0], {}),
         ),
         ...(telemetry.rigSockets ?? []).map((s) =>
           frameAnchor(
             s.id,
-            RIG_SOCKET_SCHEMA,
+            'rig.socket',
             s.jointId,
             s.origin,
             extractEulerDegrees([s.xAxis ?? [1, 0, 0], s.upAxis ?? UP, s.zAxis ?? [0, 0, 1]]),
@@ -316,26 +307,11 @@ const mergeModelHooks = (
   resolved: HooksDocument | undefined,
   colliders: ModelColliderSet,
 ): HooksDocument | undefined => {
-  const effectiveDamageState = model.damageState;
-  if (colliders.colliders.length === 0 && effectiveDamageState === undefined) return resolved;
-  const baseHooks = resolved ?? emptyHooksDocument(model.name);
+  if (colliders.colliders.length === 0 && model.damageState === undefined) return resolved;
   return {
-    ...baseHooks,
+    ...(resolved ?? emptyHooksDocument(model.name)),
     ...(colliders.colliders.length > 0 ? { colliders } : {}),
-    ...(effectiveDamageState ? { damageState: effectiveDamageState } : {}),
-  };
-};
-
-const attachEquipment = (
-  telemetry: AssetAuthoringTelemetry | undefined,
-  hooks: HooksDocument | undefined,
-): AssetAuthoringTelemetry | undefined => {
-  const grip = hooks?.anchors.find((a) => a.props.hand === 'main');
-  if (!telemetry || !hooks) return telemetry;
-  return {
-    ...telemetry,
-    armor: hooks.meta.some((m) => isArmorPieceMetaSchema(m.schema)),
-    ...(grip && { grip: { origin: grip.position, normal: grip.normal } }),
+    ...(model.damageState ? { damageState: model.damageState } : {}),
   };
 };
 
@@ -367,7 +343,16 @@ const resolvePlacement = (
   }
   const { parts, colliders } = measureModelPhysics(model, authored);
   const hooks = mergeModelHooks(model, framed.hooks, colliders);
-  return { parts, hooks, telemetry: attachEquipment(authored, hooks) };
+  const grip = hooks?.anchors.find((a) => a.props.hand === 'main');
+  const telemetry =
+    authored && hooks
+      ? {
+          ...authored,
+          armor: hooks.meta.some((m) => isArmorPieceMetaSchema(m.schema)),
+          ...(grip && { grip: { origin: grip.position, normal: grip.normal } }),
+        }
+      : authored;
+  return { parts, hooks, telemetry };
 };
 
 interface ExpandedVariantModels {
@@ -383,8 +368,7 @@ const variantRelPath = (pkgRoot: string, fullPath: string, modelId: string): str
   const rel =
     pkgRoot && fullPath.startsWith(`${pkgRoot}/`) ? fullPath.slice(pkgRoot.length + 1) : fullPath;
   const slash = rel.lastIndexOf('/');
-  const dir = slash >= 0 ? rel.slice(0, slash + 1) : '';
-  return `${dir}__variant_${modelId}.ashfox`;
+  return `${slash >= 0 ? rel.slice(0, slash + 1) : ''}__variant_${modelId}.ashfox`;
 };
 
 const applyVariantEntries = (
@@ -495,7 +479,7 @@ const pushModelProducts = (
   const { workspace } = checkedProducts;
   const modelSources = new Map(expanded.modelEntries.map((e) => [entryKey(e.entry), e.path]));
   const readLookDesign = createLookDesignReader(
-    (owner, spec) => resolveWorkspaceImport(expanded.config.packages, owner, spec, true),
+    (owner, spec) => resolveCachedImport(expanded.config.packages, owner, spec, true),
     resources.cache?.recordModules,
   );
   const readLook = (p: string) => filesByPath.get(p)?.source;
@@ -519,8 +503,13 @@ const pushModelProducts = (
     if (placement.failure) return placement.failure;
     const { parts, hooks, telemetry } = placement;
     const { look } = resolveLook(result.look, sourcePath, readLook, readLookDesign);
-    const resolver = previewCamera(resources, sources, sourcePath, result);
-    const views = resolveCameraViews(resolver, 'model', look, result.previews, sourcePath);
+    const views = resolveCameraViews(
+      previewCamera(resources, sources, sourcePath, result),
+      'model',
+      look,
+      result.previews,
+      sourcePath,
+    );
     const declarations = attachPreviewCameras(
       validateAssetDeclarations(
         'model',
@@ -564,32 +553,29 @@ const prepareModelWorkspace = (
   files: readonly DirectoryFile[],
   filesByPath: FilesByPath,
   output: ModelWorkspaceSelection,
-  cache?: DirectoryWorkspaceCache,
 ) => {
-  const entryPaths = output.modelEntries.map((e) => e.path);
-  const excludedCustom = collectStructureOnlyCustomPaths(
-    config,
-    entryPaths,
-    output.structureCustomPaths,
+  const modelReachable = collectHookModuleClosure(
+    output.modelEntries.map((e) => e.path),
     filesByPath,
-    cache?.assetUnits,
+    config.packages,
   );
-  const moduleAliases = buildModuleAliasMap(config);
-  const modelReachable = collectHookModuleClosure(entryPaths, filesByPath, moduleAliases);
-  const nonModelPaths = new Set([...output.nonModelPaths].filter((p) => !modelReachable.has(p)));
   const sources = files.filter(
     (f) =>
-      !nonModelPaths.has(f.path) &&
-      (!excludedCustom.has(f.path) || modelReachable.has(f.path)) &&
-      (!isStdLibraryLogicalPath(f.path) || modelReachable.has(f.path)),
+      modelReachable.has(f.path) ||
+      (!output.nonModelPaths.has(f.path) &&
+        !output.structureCustomPaths.has(f.path) &&
+        !isStdLibraryLogicalPath(f.path)),
   );
   const expanded = expandVariantModels(config, sources, filesByPath, output.modelEntries);
   const packages = sliceWorkspacePackages(expanded.config.packages, {
     keepEntryPaths: new Set(expanded.modelEntries.map((e) => e.path)),
     keepModulePaths: new Set(expanded.files.map((f) => f.path)),
   });
-  const workspace = { files: expanded.files, manifest: workspaceManifest(packages) };
-  return { expanded, moduleAliases, workspace };
+  return {
+    expanded,
+    moduleAliases: buildModuleAliasMap(config),
+    workspace: { files: expanded.files, manifest: workspaceManifest(packages) },
+  };
 };
 
 export const prepareDirectoryModelGraph = (
@@ -597,13 +583,16 @@ export const prepareDirectoryModelGraph = (
   files: readonly DirectoryFile[],
   entryPaths: ReadonlySet<string>,
 ) => {
-  const selection: ModelWorkspaceSelection = {
-    modelEntries: workspaceEntryDeclarations(config).filter((e) => entryPaths.has(e.path)),
-    nonModelPaths: new Set(),
-    structureCustomPaths: new Set(),
-  };
-  const filesByPath = new Map(files.map((file) => [file.path, file]));
-  const { workspace } = prepareModelWorkspace(config, files, filesByPath, selection);
+  const { workspace } = prepareModelWorkspace(
+    config,
+    files,
+    new Map(files.map((file) => [file.path, file])),
+    {
+      modelEntries: workspaceEntryDeclarations(config).filter((e) => entryPaths.has(e.path)),
+      nonModelPaths: new Set(),
+      structureCustomPaths: new Set(),
+    },
+  );
   const prepared = prepareCompilationSnapshot(workspace, {});
   if (!prepared.ok) throw new SourceFailureError(workspaceFailures(prepared.diagnostics));
   return {
@@ -637,7 +626,6 @@ export const compileModels = (
     files,
     filesByPath,
     output,
-    resources.cache,
   );
   const checked = compileWorkspaceCandidate(workspace);
   if (!checked.ok) return { ok: false, diagnostics: workspaceFailures(checked.diagnostics) };
@@ -653,65 +641,33 @@ export const resolveStructureImportPath = assetImportResolver(
   StructureInputError,
 );
 
-const parseAssetCached = (
-  filePath: string,
-  source: string,
+const collectAssetFiles = (
+  entryPath: string,
+  packages: DirectoryWorkspace['packages'],
+  readSource: (path: string) => string | undefined,
   assetUnits?: Map<string, AssetSourceParseResult>,
-): AssetSourceParseResult => {
-  const cached = assetUnits?.get(filePath);
-  if (cached) return cached;
-  const parsed = parseAssetSource(source, filePath);
-  assetUnits?.set(filePath, parsed);
-  return parsed;
-};
-
-const collectStructureOnlyCustomPaths = (
-  config: DirectoryWorkspace,
-  modelEntryPaths: readonly string[],
-  structureCustomPaths: ReadonlySet<string>,
-  filesByPath: FilesByPath,
-  assetUnits?: Map<string, AssetSourceParseResult>,
-): ReadonlySet<string> => {
-  if (structureCustomPaths.size === 0) return structureCustomPaths;
-  const reachable = new Set<string>();
-  const stack = [...modelEntryPaths];
+): Map<string, DirectoryFile> => {
+  const closure = new Map<string, DirectoryFile>();
+  const stack = [entryPath];
   while (stack.length > 0) {
-    const current = stack.pop()!;
-    if (reachable.has(current)) continue;
-    reachable.add(current);
-    const file = filesByPath.get(current);
-    const parsed = file ? parseAssetCached(current, file.source, assetUnits) : null;
-    if (!parsed?.unit) continue;
+    const cur = stack.pop()!;
+    if (closure.has(cur)) continue;
+    const source = readSource(cur);
+    if (source === undefined) throw new Error(`Missing custom model source: ${cur}`);
+    const parsed = readUnit(assetUnits, parseAssetSource, source, cur);
+    if (!parsed.unit || parsed.diagnostics.length > 0) {
+      throw parseFailureError(cur, parsed.diagnostics);
+    }
+    closure.set(cur, { path: cur, source });
     for (const imp of parsed.unit.imports) {
-      const target = resolveWorkspaceImport(config.packages, current, imp.path, true);
-      if (target && !reachable.has(target)) stack.push(target);
+      const target = resolveCachedImport(packages, cur, imp.path, true);
+      if (target && !closure.has(target)) stack.push(target);
     }
   }
-  return new Set([...structureCustomPaths].filter((p) => !reachable.has(p)));
+  return closure;
 };
 
-const collectModelClosure = (
-  entryPath: string,
-  readSource: (path: string) => string | undefined,
-  collected: Map<string, DirectoryFile>,
-  packages: DirectoryWorkspace['packages'],
-  assetUnits?: Map<string, AssetSourceParseResult>,
-): void => {
-  if (collected.has(entryPath)) return;
-  const source = readSource(entryPath);
-  if (source === undefined) throw new Error(`Missing custom model source: ${entryPath}`);
-  const parsed = parseAssetCached(entryPath, source, assetUnits);
-  if (!parsed.unit || parsed.diagnostics.length > 0) {
-    throw parseFailureError(entryPath, parsed.diagnostics);
-  }
-  collected.set(entryPath, { path: entryPath, source });
-  for (const imp of parsed.unit.imports) {
-    const target = resolveWorkspaceImport(packages, entryPath, imp.path, true);
-    if (target) collectModelClosure(target, readSource, collected, packages, assetUnits);
-  }
-};
-
-export const compileImportedModel = (
+const compileImportedModel = (
   modelPath: string,
   packages: DirectoryWorkspace['packages'],
   readSource: (path: string) => string | undefined,
@@ -724,11 +680,15 @@ export const compileImportedModel = (
     for (const p of cached.closurePaths) touched.add(p);
     return cached;
   }
-  const closure = new Map<string, DirectoryFile>();
-  collectModelClosure(modelPath, readSource, closure, packages, assetUnits);
+  const closure = collectAssetFiles(modelPath, packages, readSource, assetUnits);
   const closurePaths = Object.freeze([...closure.keys()]);
   for (const p of closurePaths) touched.add(p);
-  const entryUnit = parseAssetCached(modelPath, closure.get(modelPath)!.source, assetUnits).unit!;
+  const entryUnit = readUnit(
+    assetUnits,
+    parseAssetSource,
+    closure.get(modelPath)!.source,
+    modelPath,
+  ).unit!;
   const selected = selectCustomEntry(
     withStandardAssets(packages, closurePaths),
     modelPath,
@@ -769,86 +729,132 @@ export const compileImportedModel = (
   return result;
 };
 
-interface StructureGraphState {
-  readonly packages: DirectoryWorkspace['packages'];
-  readonly filesByPath: FilesByPath;
+export interface StructureGraphOptions {
+  readonly rootUnit?: StructureSourceUnit;
+  readonly cache?: Partial<
+    Pick<DirectoryWorkspaceCache, 'structureUnits' | 'topKinds' | 'assetUnits' | 'customModels'>
+  >;
+  readonly customModelPaths?: Set<string>;
+  readonly visitedPaths?: Set<string>;
+  readonly onMissing?: (owner: string, imp: SourceImport) => never;
+}
+
+interface StructureGraphCtx extends StructureGraphOptions {
   readonly entryPath: string;
+  readonly readSource: (path: string) => string | undefined;
+  readonly packages: DirectoryWorkspace['packages'];
   readonly units: Map<string, StructureSourceUnit>;
-  readonly parsedUnitCache: Map<string, StructureSourceUnit>;
-  readonly topKinds: Map<string, string | undefined>;
-  readonly assetUnits: Map<string, AssetSourceParseResult>;
-  readonly depth: ImportDepth;
   readonly customModels: Record<string, CompiledModel>;
   readonly profiles: Map<string, CachedCustomModel['profile']>;
   readonly modelCache: Map<string, CachedCustomModel>;
   readonly customModelPaths: Set<string>;
+  readonly depth: ImportDepth;
 }
 
-const parseStructureCached = (
-  state: StructureGraphState,
-  filePath: string,
+const parseStructureUnitForGraph = (
+  readSource: (path: string) => string | undefined,
+  structureUnits: Map<string, StructureSourceUnit> | undefined,
   source: string,
-): StructureSourceUnit => {
-  let unit = state.parsedUnitCache.get(filePath);
-  if (!unit) {
-    const parsed = parseStructureSource(source, filePath);
-    const index = state.filesByPath.get(INDEX_PATH);
-    unit =
-      index && filePath === standardPath(() => index.source, 'structure_surfaces')
+  filePath: string,
+): StructureSourceUnit =>
+  readUnit(
+    structureUnits,
+    (src, path) => {
+      const parsed = parseStructureSource(src, path);
+      const index = readSource(INDEX_PATH);
+      return index !== undefined && path === standardPath(() => index, 'structure_surfaces')
         ? { ...parsed, imports: [] }
         : parsed;
-    state.parsedUnitCache.set(filePath, unit);
-  }
-  return unit;
-};
+    },
+    source,
+    filePath,
+  );
 
-const visitStructureUnit = (
-  state: StructureGraphState,
+const visitStructureUnitNode = (
+  ctx: StructureGraphCtx,
   filePath: string,
-  alias?: string,
-  ownerPath?: string,
+  unit: StructureSourceUnit,
 ): void => {
-  const file = state.filesByPath.get(filePath);
-  if (!file) throw new Error(`Missing or ignored source: ${filePath}`);
-  const topKind = state.topKinds.has(filePath)
-    ? state.topKinds.get(filePath)
-    : (() => {
-        const k = programTopKind(file.source);
-        state.topKinds.set(filePath, k);
-        return k;
-      })();
-  if (topKind === 'model') {
-    if (!alias || !ownerPath || filePath === state.entryPath) {
-      throw new Error(`Unexpected model entry: ${filePath}`);
-    }
-    const key = qualifyCustomAssetKey(ownerPath, alias);
-    const { model, profile } = compileImportedModel(
-      filePath,
-      state.packages,
-      (path) => state.filesByPath.get(path)?.source,
-      state.modelCache,
-      state.customModelPaths,
-      state.assetUnits,
-    );
-    state.customModels[key] = model;
-    state.profiles.set(key, profile);
-    return;
-  }
-  state.depth.visit(filePath, () => {
-    const unit = parseStructureCached(state, filePath, file.source);
-    if (filePath !== state.entryPath && unit.kind !== 'module') {
+  ctx.depth.visit(filePath, () => {
+    if (!ctx.rootUnit && filePath !== ctx.entryPath && unit.kind !== 'module') {
       throw new Error(`Structure import must refer to a module or asset: ${filePath}`);
     }
-    state.units.set(filePath, unit);
+    ctx.units.set(filePath, unit);
+    if (filePath !== ctx.entryPath) ctx.visitedPaths?.add(filePath);
     for (const dep of unit.imports) {
-      visitStructureUnit(
-        state,
-        resolveStructureImportPath(filePath, dep, state.filesByPath),
-        dep.alias,
-        filePath,
-      );
+      visitStructurePath(ctx, resolveStructureImportPath(filePath, dep), dep, filePath);
     }
   });
+};
+
+const visitStructurePath = (
+  ctx: StructureGraphCtx,
+  filePath: string,
+  imp?: SourceImport,
+  ownerPath?: string,
+): void => {
+  const source = ctx.readSource(filePath);
+  if (source === undefined) {
+    if (!ownerPath || !imp) throw new Error(`Missing or ignored source: ${filePath}`);
+    if (ctx.onMissing) ctx.onMissing(ownerPath, imp);
+    throw new StructureInputError({
+      code: 'structure.import',
+      file: ownerPath,
+      pointer: 'import',
+      expected: 'existing module file',
+      actual: `Missing or ignored source: ${filePath}`,
+      span: imp.pathSpan,
+    });
+  }
+  if (readTopKind(filePath, source, ctx.cache?.topKinds) === 'model') {
+    if (!imp || !ownerPath || filePath === ctx.entryPath) {
+      throw new Error(`Unexpected model entry: ${filePath}`);
+    }
+    const key = qualifyCustomAssetKey(ownerPath, imp.alias);
+    const { model, profile } = compileImportedModel(
+      filePath,
+      ctx.packages,
+      ctx.readSource,
+      ctx.modelCache,
+      ctx.customModelPaths,
+      ctx.cache?.assetUnits,
+    );
+    ctx.customModels[key] = model;
+    ctx.profiles.set(key, profile);
+    return;
+  }
+  visitStructureUnitNode(
+    ctx,
+    filePath,
+    ctx.units.get(filePath) ??
+      parseStructureUnitForGraph(ctx.readSource, ctx.cache?.structureUnits, source, filePath),
+  );
+};
+
+export const collectStructureGraph = (
+  entryPath: string,
+  readSource: (path: string) => string | undefined,
+  packages: DirectoryWorkspace['packages'],
+  options: StructureGraphOptions = {},
+) => {
+  const ctx: StructureGraphCtx = {
+    ...options,
+    entryPath,
+    readSource,
+    packages,
+    units: new Map(),
+    customModels: {},
+    profiles: new Map(),
+    modelCache: options.cache?.customModels ?? new Map(),
+    customModelPaths: options.customModelPaths ?? new Set(),
+    depth: new ImportDepth(
+      (path) => new Error(`Structure import cycle: ${path}`),
+      (_path, limit) => new Error(`Structure import depth exceeds ${limit}`),
+    ),
+  };
+  if (options.rootUnit) visitStructureUnitNode(ctx, entryPath, options.rootUnit);
+  else visitStructurePath(ctx, entryPath);
+  return ctx;
 };
 
 const resolveDirectoryStructureHooks = (
@@ -879,26 +885,13 @@ export const compileDirectoryStructure = (
   cache?: DirectoryWorkspaceCache,
   profileId = entryPath,
 ) => {
-  const evaluatedGrids: Map<string, EvaluatedStructureResult> | undefined = cache?.evaluatedGrids;
-  const state: StructureGraphState = {
-    filesByPath,
-    packages,
+  const { units, customModels, profiles, customModelPaths } = collectStructureGraph(
     entryPath,
-    units: new Map(),
-    parsedUnitCache: cache?.structureUnits ?? new Map(),
-    topKinds: cache?.topKinds ?? new Map(),
-    assetUnits: cache?.assetUnits ?? new Map(),
-    depth: new ImportDepth(
-      (path) => new Error(`Structure import cycle: ${path}`),
-      (_path, limit) => new Error(`Structure import depth exceeds ${limit}`),
-    ),
-    customModels: {},
-    profiles: new Map(),
-    modelCache: cache?.customModels ?? new Map(),
-    customModelPaths: new Set(),
-  };
-  visitStructureUnit(state, entryPath);
-  const rootUnit = state.units.get(entryPath)!;
+    (path) => filesByPath.get(path)?.source,
+    packages,
+    { cache },
+  );
+  const rootUnit = units.get(entryPath)!;
   if (rootUnit.imports.length === 0 && rootUnit.prefabs.length >= 3) {
     const nonEmpty = countNonEmptySourceLines(filesByPath.get(entryPath)!.source);
     if (nonEmpty > 140) {
@@ -918,11 +911,7 @@ export const compileDirectoryStructure = (
     });
   const index = filesByPath.get(INDEX_PATH);
   const defaults = index ? structureDefaults(index.source).map(virtualLibraryLogicalPath) : [];
-  const catPaths = collectHookModuleClosure(
-    [entryPath, ...defaults],
-    filesByPath,
-    buildModuleAliasMap({ packages }),
-  );
+  const catPaths = collectHookModuleClosure([entryPath, ...defaults], filesByPath, packages);
   const catalog = {
     ...resolveStructureCatalog(
       createRecordScope(
@@ -932,17 +921,17 @@ export const compileDirectoryStructure = (
         cache?.recordModules,
       ).records,
     ),
-    profiles: state.profiles,
+    profiles,
   };
   const measureProp = cache?.measureProp ?? createPropMeasure();
   const structure: StructureProduct = compileStructureUnits(
     catalog,
     entryPath,
-    state.units,
-    state.customModels,
+    units,
+    customModels,
     resolveStructureImportPath,
     evaluateAudit,
-    evaluatedGrids,
+    cache?.evaluatedGrids,
     resolveHooks,
     cache?.tileTextures,
     profileId,
@@ -952,8 +941,8 @@ export const compileDirectoryStructure = (
     compileStructureDesignVariants(
       catalog,
       entryPath,
-      state.units,
-      state.customModels,
+      units,
+      customModels,
       resolveStructureImportPath,
       evaluateAudit,
       resolveHooks,
@@ -962,13 +951,13 @@ export const compileDirectoryStructure = (
       measureProp,
     ),
   );
-  const hookSet = hookPaths.filter((p) => !state.customModelPaths.has(p));
+  const hookSet = hookPaths.filter((p) => !customModelPaths.has(p));
   return {
     structure,
     variants,
     rootUnit,
-    structurePaths: [...new Set([...state.units.keys(), ...hookSet])],
-    customPaths: [...state.customModelPaths],
+    structurePaths: [...new Set([...units.keys(), ...hookSet])],
+    customPaths: [...customModelPaths],
   };
 };
 
@@ -985,12 +974,7 @@ const PATTERN_MAT_KEYS = [
 ] as const;
 
 type SpriteLookupCache = Pick<DirectoryWorkspaceCache, 'spriteLookups' | 'spriteSymbols'>;
-
 type SpriteDeclKind = 'masks' | 'materials';
-type SpriteDesignLookup = ReadonlyMap<
-  string,
-  Readonly<Record<string, Readonly<Record<string, unknown>>>>
->;
 
 interface SpriteGraph extends SpriteLookupCache {
   readonly files: FilesByPath;
@@ -1016,18 +1000,11 @@ const spriteSymbol = (path: string, id: unknown, cache: Map<string, string>): st
   return computed;
 };
 
-const markSpriteImportUsed = (graph: SpriteGraph, path: string, alias: string): void => {
-  const used = graph.usedImports.get(path) ?? new Set<string>();
-  used.add(alias);
-  graph.usedImports.set(path, used);
-};
-
 const visitSpriteUnit = (graph: SpriteGraph, path: string): void => {
   graph.depth.visit(path, () => {
     const file = graph.files.get(path);
     if (!file) throw new Error('Missing or ignored source: ' + path);
-    const unit = graph.parsed.get(path) ?? parseSpriteSource(file.source, path);
-    graph.parsed.set(path, unit);
+    const unit = readUnit(graph.parsed, parseSpriteSource, file.source, path);
     if (path !== graph.entry && unit.kind !== 'module') {
       throw new Error('Import must refer to a module: ' + path);
     }
@@ -1066,7 +1043,7 @@ const resolveSpriteRef = (
   if (parts.length === 2) {
     const targetPath = graph.spriteLookups.get(path)!.importTargets.get(parts[0]!);
     if (!targetPath) throw new Error('Unknown import alias ' + parts[0]);
-    markSpriteImportUsed(graph, path, parts[0]!);
+    recordImportUse(graph.usedImports, path, parts[0]!);
     owner = targetPath;
     id = parts[1]!;
   } else if (parts.length !== 1) {
@@ -1079,48 +1056,27 @@ const resolveSpriteRef = (
   return spriteSymbol(owner, id, graph.spriteSymbols);
 };
 
-const resolveSpriteDesignValue = (
-  value: unknown,
-  graph: SpriteGraph,
-  unitPath: string,
-  designs: SpriteDesignLookup,
-): unknown => {
-  if (typeof value === 'string') {
-    const parts = value.split('.');
-    if (parts.length !== 3) return value;
-    const resolved = designs.get(parts[0]!)?.[parts[1]!]?.[parts[2]!];
-    if (resolved === undefined) return value;
-    markSpriteImportUsed(graph, unitPath, parts[0]!);
-    return resolved;
-  }
-  if (Array.isArray(value)) {
-    return value.map((item) => resolveSpriteDesignValue(item, graph, unitPath, designs));
-  }
-  if (!value || typeof value !== 'object') return value;
-  const out: Record<string, unknown> = copySourceSpans(value, {});
-  for (const [k, v] of Object.entries(value)) {
-    out[k] = resolveSpriteDesignValue(v, graph, unitPath, designs);
-  }
-  return out;
-};
-
-const unitDesignLookup = (graph: SpriteGraph, unitPath: string): SpriteDesignLookup => {
-  const map = new Map<string, Readonly<Record<string, Readonly<Record<string, unknown>>>>>();
-  for (const [alias, targetPath] of graph.spriteLookups.get(unitPath)!.importTargets) {
-    const designs = graph.designsByUnit.get(targetPath) ?? graph.units.get(targetPath)?.designs;
-    if (designs) map.set(alias, designs);
-  }
-  return map;
+const resolveSpriteDesigns = (graph: SpriteGraph, unitPath: string, value: unknown): unknown => {
+  const targets = graph.spriteLookups.get(unitPath)!.importTargets;
+  if (targets.size === 0) return value;
+  return substituteDesignRefs(
+    value,
+    (alias, design, field) => {
+      const targetPath = targets.get(alias);
+      if (!targetPath) return undefined;
+      const designs = graph.designsByUnit.get(targetPath) ?? graph.units.get(targetPath)?.designs;
+      const resolved = designs?.[design]?.[field];
+      if (resolved !== undefined) recordImportUse(graph.usedImports, unitPath, alias);
+      return resolved;
+    },
+    { preserveSpans: true },
+  );
 };
 
 const checkSpriteHygiene = (graph: SpriteGraph): void => {
-  for (const [unitPath, unit] of graph.units) {
-    const used = new Set(graph.usedImports.get(unitPath) ?? []);
-    for (const alias of unit.hookAliases ?? []) used.add(alias);
-    const dead = unit.imports.find((i) => !used.has(i.alias));
-    if (dead) {
-      throw spriteSyntaxError('sprite.unused-import', unitPath, 'referenced import', dead.alias);
-    }
+  const dead = findUnusedImport(graph.units, graph.usedImports);
+  if (dead) {
+    throw spriteSyntaxError('sprite.unused-import', dead.path, 'referenced import', dead.alias);
   }
   const root = graph.units.get(graph.entry)!;
   for (const kind of ['masks', 'materials'] as const) {
@@ -1175,7 +1131,7 @@ const resolveSpriteGraph = (
   const resolvedAst = resolveCrossModuleDesignGraph(
     graph.units,
     spriteRelative,
-    (ownerPath, alias) => markSpriteImportUsed(graph, ownerPath, alias),
+    (ownerPath, alias) => recordImportUse(graph.usedImports, ownerPath, alias),
     (filePath, design, check) => {
       throw spriteSyntaxError(
         'sprite.syntax',
@@ -1219,20 +1175,7 @@ const buildRawSpriteDocument = (
   baseItem: Readonly<Record<string, unknown>>,
   checkHygiene: boolean,
 ) => {
-  const lookupsByUnit = new Map<string, SpriteDesignLookup>();
-  const designsFor = (p: string): SpriteDesignLookup => {
-    let lookup = lookupsByUnit.get(p);
-    if (!lookup) {
-      lookup = unitDesignLookup(graph, p);
-      lookupsByUnit.set(p, lookup);
-    }
-    return lookup;
-  };
-  const designs = designsFor(entry);
-  const resolved =
-    designs.size === 0
-      ? baseItem
-      : (resolveSpriteDesignValue(baseItem, graph, entry, designs) as Record<string, unknown>);
+  const resolved = resolveSpriteDesigns(graph, entry, baseItem) as Record<string, unknown>;
   const layers = (resolved.layers as readonly Record<string, unknown>[]).map((l) => {
     const next: Record<string, unknown> = { ...l };
     if ('material' in l) next.material = resolveSpriteRef(graph, entry, l.material, 'materials');
@@ -1241,21 +1184,17 @@ const buildRawSpriteDocument = (
     return next;
   });
   const resolveDeclList = (kind: SpriteDeclKind) =>
-    [...graph.units.keys()].flatMap((p) => {
-      const base = graph.spriteLookups.get(p)!.exported[kind];
-      const unitDesigns = designsFor(p);
-      return unitDesigns.size === 0
-        ? base
-        : base.map(
-            (item) =>
-              resolveSpriteDesignValue(item, graph, p, unitDesigns) as Record<string, unknown>,
-          );
-    });
+    [...graph.units.keys()].flatMap((p) =>
+      graph.spriteLookups
+        .get(p)!
+        .exported[kind].map(
+          (item) => resolveSpriteDesigns(graph, p, item) as Record<string, unknown>,
+        ),
+    );
   const masks = resolveDeclList('masks');
   const materials = resolveDeclList('materials');
   if (checkHygiene) checkSpriteHygiene(graph);
-  const item: Record<string, unknown> = { ...resolved, layers };
-  return { masks, materials, item };
+  return { masks, materials, item: { ...resolved, layers } as Record<string, unknown> };
 };
 
 const spriteFailureDetail = (entry: string, error: unknown) =>
@@ -1283,35 +1222,30 @@ export const compileWorkspaceSprite = (
     return { result: cached.result, paths: cached.paths };
   }
   const units = new Map<string, SpriteSourceUnit>();
-  let raw: ReturnType<typeof buildRawSpriteDocument>;
   try {
     const graph = resolveSpriteGraph(files, path, spriteUnits, cache, units);
     const root = graph.units.get(path)!;
-    if (tileId === undefined) {
-      if (!root.item) throw new Error('Entry must declare sprite');
-      raw = buildRawSpriteDocument(graph, path, root.item, true);
-    } else {
-      const tile = root.tiles?.find((t) => t.id === tileId);
-      if (!tile) throw new Error(`Missing exported tile "${tileId}" in ${path}`);
-      const { id, profile, canvas, layers } = tile;
-      raw = buildRawSpriteDocument(graph, path, { id, profile, canvas, layers }, false);
-    }
-  } catch (error) {
-    return {
-      result: { ok: false as const, diagnostics: [spriteFailureDetail(path, error)] },
-      paths: [...units.keys()].sort(),
-    };
-  }
-  onCanvas?.(raw.item.canvas);
-  const paths = [...units.keys()].sort();
-  try {
+    const raw =
+      tileId === undefined
+        ? (() => {
+            if (!root.item) throw new Error('Entry must declare sprite');
+            return buildRawSpriteDocument(graph, path, root.item, true);
+          })()
+        : (() => {
+            const tile = root.tiles?.find((t) => t.id === tileId);
+            if (!tile) throw new Error(`Missing exported tile "${tileId}" in ${path}`);
+            const { id, profile, canvas, layers } = tile;
+            return buildRawSpriteDocument(graph, path, { id, profile, canvas, layers }, false);
+          })();
+    onCanvas?.(raw.item.canvas);
+    const paths = [...units.keys()].sort();
     const result = compileSpriteDocument(raw, path);
     if (result.ok) spriteProducts.set(key, { result, paths, canvas: raw.item.canvas });
     return { result, paths };
   } catch (error) {
     return {
       result: { ok: false as const, diagnostics: [spriteFailureDetail(path, error)] },
-      paths,
+      paths: [...units.keys()].sort(),
     };
   }
 };
@@ -1322,21 +1256,18 @@ export const compileExportedModuleTile = (
   tileId: string,
   parsed: Map<string, SpriteSourceUnit> = new Map(),
   cache?: SpriteLookupCache,
-): {
-  readonly product: SpriteProduct;
-  readonly roughness: number;
-  readonly metallic: number;
-  readonly normalStrength: number;
-} => {
-  const graph = resolveSpriteGraph(files, modulePath, parsed, cache);
-  const tile = graph.units.get(modulePath)!.tiles?.find((t) => t.id === tileId);
-  if (!tile) throw new Error(`Missing exported tile "${tileId}" in ${modulePath}`);
-  const { id, profile, canvas, layers } = tile;
-  const raw = buildRawSpriteDocument(graph, modulePath, { id, profile, canvas, layers }, false);
-  const built = compileSpriteDocument(raw, modulePath);
-  if (!built.ok) throw new SourceFailureError(built.diagnostics.flatMap(inputFailures));
+) => {
+  const spriteCache: SpriteWorkspaceCache = {
+    spriteUnits: parsed,
+    spriteLookups: cache?.spriteLookups ?? new Map(),
+    spriteSymbols: cache?.spriteSymbols ?? new Map(),
+    spriteProducts: new Map(),
+  };
+  const { result } = compileWorkspaceSprite(files, modulePath, spriteCache, tileId);
+  if (!result.ok) throw new SourceFailureError(result.diagnostics.flatMap(inputFailures));
+  const tile = parsed.get(modulePath)!.tiles!.find((t) => t.id === tileId)!;
   return {
-    product: built.products[0]!,
+    product: result.products[0]!,
     roughness: tile.roughness,
     metallic: tile.metallic,
     normalStrength: tile.normalStrength,
@@ -1468,23 +1399,19 @@ const addVfxBlock = (
     return failVfx(file, stmt.span, `exported VFX ${stmt.blockKind}`, stmt.typeRef);
   }
   const bind = bindVfxExpressions(file, env);
-  const resolved: AshfoxNamedBlock = {
-    ...stmt,
-    block: {
-      ...stmt.block,
-      statements: stmt.block.statements.map((s) => substituteVfxStmt(s, bind)),
-    },
-  };
   read(
     {
-      name: resolved.name ?? block.name,
+      name: stmt.name ?? block.name,
       typeRef: block.typeRef,
       span: block.span,
       block: {
         kind: 'inherited',
         base: block.block,
         ownerPath: target.scope.path,
-        override: resolved.block,
+        override: {
+          ...stmt.block,
+          statements: stmt.block.statements.map((s) => substituteVfxStmt(s, bind)),
+        },
       },
     },
     new Map([...target.scope.designs, ...Object.entries(target.scope.unit.params), ...overrides]),
@@ -1517,13 +1444,13 @@ const writeVfxRootProp = (
   parts: VfxRecipeParts,
   owner: string,
   env: VfxParamEnv,
-  bind: BindExpr,
   key: string,
   value: AshfoxExpr,
+  overwrite = false,
 ): void => {
-  if (parts.props.has(key)) return;
+  if (!overwrite && parts.props.has(key)) return;
   if (key === 'palette') parts.palette = { owner, env };
-  parts.props.set(key, key === 'palette' ? value : bind(value));
+  parts.props.set(key, value);
 };
 
 const expandVfxRecipeUse = (
@@ -1537,7 +1464,13 @@ const expandVfxRecipeUse = (
   const bindOwner = bindVfxExpressions(owner, env);
   for (const child of recipe.block.statements) {
     if (child.kind === 'assign') {
-      writeVfxRootProp(parts, owner, env, bindOwner, child.path, child.value);
+      writeVfxRootProp(
+        parts,
+        owner,
+        env,
+        child.path,
+        child.path === 'palette' ? child.value : bindOwner(child.value),
+      );
     } else if (
       child.kind === 'named-block' &&
       (child.blockKind === 'element' || child.blockKind === 'emitter')
@@ -1583,13 +1516,21 @@ const applyVfxUse = (
   if (!recipe) return addVfxBlock(block, scope.path, idx, env, overrides, parts);
   expandVfxRecipeUse(recipe, scope.path, idx, env, overrides, parts);
   for (const [k, v] of overrides) {
-    if (!Object.hasOwn(recipeFields, k)) continue;
-    parts.props.set(k, v);
-    if (k === 'palette') parts.palette = { owner: file, env: entryEnv };
+    if (Object.hasOwn(recipeFields, k)) writeVfxRootProp(parts, file, entryEnv, k, v, true);
   }
 };
 
-const collectVfxModules = (
+const addVfxDesignEntries = (
+  out: Map<string, AshfoxExpr>,
+  designs: Readonly<Record<string, Readonly<Record<string, AshfoxExpr>>>> | undefined,
+  prefix: string,
+): void => {
+  for (const [dName, fields] of Object.entries(designs ?? {})) {
+    for (const [f, expr] of Object.entries(fields)) out.set(`${prefix}${dName}.${f}`, expr);
+  }
+};
+
+const collectVfxUnits = (
   entryPath: string,
   unit: VfxSourceUnit,
   files: FilesByPath,
@@ -1622,27 +1563,6 @@ const collectVfxModules = (
   return { units, bindings };
 };
 
-const buildVfxDesignEnv = (
-  path: string,
-  imports: ReadonlyMap<string, string>,
-  designsOf: (
-    unitPath: string,
-  ) => Readonly<Record<string, Readonly<Record<string, AshfoxExpr>>>> | undefined,
-): Map<string, AshfoxExpr> => {
-  const designs = new Map<string, AshfoxExpr>();
-  for (const [dName, fields] of Object.entries(designsOf(path) ?? {})) {
-    for (const [f, expr] of Object.entries(fields)) designs.set(`${dName}.${f}`, expr);
-  }
-  for (const [alias, targetPath] of imports) {
-    for (const [dName, fields] of Object.entries(designsOf(targetPath) ?? {})) {
-      for (const [f, expr] of Object.entries(fields)) {
-        designs.set(`${alias}.${dName}.${f}`, expr);
-      }
-    }
-  }
-  return designs;
-};
-
 const buildVfxModuleIndex = (
   unit: VfxSourceUnit,
   entryPath: string,
@@ -1650,7 +1570,7 @@ const buildVfxModuleIndex = (
   paths: Set<string>,
   parsed?: Map<string, VfxSourceUnit>,
 ): VfxModuleIndex => {
-  const { units, bindings } = collectVfxModules(entryPath, unit, files, paths, parsed);
+  const { units, bindings } = collectVfxUnits(entryPath, unit, files, paths, parsed);
   const resolved = resolveCrossModuleDesignGraph(
     new Map(
       [...units].map(([p, u]) => [
@@ -1677,7 +1597,11 @@ const buildVfxModuleIndex = (
   const scopes = new Map<string, VfxScope>();
   for (const [path, source] of units) {
     const imports = bindings.get(path)!;
-    const designs = buildVfxDesignEnv(path, imports, designsOf);
+    const designs = new Map<string, AshfoxExpr>();
+    addVfxDesignEntries(designs, designsOf(path), '');
+    for (const [alias, targetPath] of imports) {
+      addVfxDesignEntries(designs, designsOf(targetPath), `${alias}.`);
+    }
     const palettes = new Map(Object.entries(source.palettes));
     for (const [name, block] of Object.entries(source.paletteBlocks ?? {})) {
       palettes.set(name, readPaletteBlockWithEnv(block, path, designs));
@@ -1698,22 +1622,24 @@ const lookupVfxPalette = (
   const paletteRef = props.has('palette') ? asName(props.get('palette')!, entryPath, env) : null;
   if (!paletteRef) {
     if (fallback) return fallback;
-    throw new VfxInputError({
-      code: 'vfx.palette',
-      file: entryPath,
-      pointer: 'palette',
-      expected: 'palette declaration or palette = <name>',
-      actual: 'missing',
-    });
+    vfxErr(
+      'vfx.palette',
+      entryPath,
+      'palette',
+      'palette declaration or palette = <name>',
+      'missing',
+    );
   }
-  const target = resolveVfxExport(idx, paletteOwner, paletteRef);
+  const target = resolveVfxExport(idx, paletteOwner, paletteRef!);
   let resolved = target?.scope.palettes.get(target.name);
   if (!resolved && target) {
     const fields = target.scope.unit.designs?.[target.name];
-    const core = fields?.core;
-    const mid = fields?.mid;
-    const edge = fields?.edge ?? fields?.outer;
-    const smoke = fields?.smoke;
+    const [core, mid, edge, smoke] = [
+      fields?.core,
+      fields?.mid,
+      fields?.edge ?? fields?.outer,
+      fields?.smoke,
+    ];
     if (
       core?.kind === 'color' &&
       mid?.kind === 'color' &&
@@ -1721,7 +1647,7 @@ const lookupVfxPalette = (
       smoke?.kind === 'color'
     ) {
       resolved = {
-        name: paletteRef,
+        name: paletteRef!,
         core: core.value,
         mid: mid.value,
         edge: edge.value,
@@ -1730,27 +1656,21 @@ const lookupVfxPalette = (
     }
   }
   if (!resolved) {
-    throw new VfxInputError({
-      code: 'vfx.palette',
-      file: entryPath,
-      pointer: 'palette',
-      expected: 'known or imported palette name',
-      actual: paletteRef,
-    });
+    vfxErr('vfx.palette', entryPath, 'palette', 'known or imported palette name', paletteRef!);
   }
-  const translucent = [resolved.core, resolved.mid, resolved.edge, resolved.smoke].find(
+  const translucent = [resolved!.core, resolved!.mid, resolved!.edge, resolved!.smoke].find(
     (hex) => !VFX_HEX.test(hex),
   );
   if (translucent) {
-    throw new VfxInputError({
-      code: 'vfx.palette',
-      file: entryPath,
-      pointer: 'palette',
-      expected: 'palette of opaque #rrggbb colors',
-      actual: `${paletteRef} has ${translucent}`,
-    });
+    vfxErr(
+      'vfx.palette',
+      entryPath,
+      'palette',
+      'palette of opaque #rrggbb colors',
+      `${paletteRef} has ${translucent}`,
+    );
   }
-  return resolved;
+  return resolved!;
 };
 
 const assembleVfxRecipe = (
@@ -1758,12 +1678,6 @@ const assembleVfxRecipe = (
   entryPath: string,
   idx: VfxModuleIndex,
 ): VfxRecipe => {
-  const firstDeferredName = Object.keys(unit.paletteBlocks ?? {})[0];
-  const fallbackPalette =
-    unit.recipe?.palette ??
-    Object.values(unit.palettes)[0] ??
-    (firstDeferredName ? idx.get(entryPath)!.palettes.get(firstDeferredName) : undefined) ??
-    null;
   if (unit.recipe) {
     return {
       ...unit.recipe,
@@ -1777,6 +1691,11 @@ const assembleVfxRecipe = (
       ),
     };
   }
+  const firstDeferredName = Object.keys(unit.paletteBlocks ?? {})[0];
+  const fallbackPalette =
+    Object.values(unit.palettes)[0] ??
+    (firstDeferredName ? idx.get(entryPath)!.palettes.get(firstDeferredName) : undefined) ??
+    null;
   const entryParams = new Map(Object.entries(unit.params));
   const env = new Map([...idx.get(entryPath)!.designs, ...entryParams]);
   const parts: VfxRecipeParts = {
@@ -1790,8 +1709,7 @@ const assembleVfxRecipe = (
   for (const em of unit.entryEmitters) addVfxBlock(em, entryPath, idx, env, entryParams, parts);
   const bind = bindVfxExpressions(entryPath, env);
   for (const [k, v] of Object.entries(unit.props)) {
-    if (k === 'palette') parts.palette = { owner: entryPath, env };
-    parts.props.set(k, k === 'palette' ? v : bind(v));
+    writeVfxRootProp(parts, entryPath, env, k, k === 'palette' ? v : bind(v), true);
   }
   const palette = lookupVfxPalette(
     parts.props,
@@ -1818,14 +1736,7 @@ export const compileDirectoryVfx = (
   files: FilesByPath,
   entryPath: string,
   parsed?: Map<string, VfxSourceUnit>,
-): {
-  readonly unit: VfxSourceUnit;
-  readonly recipe: VfxRecipe;
-  readonly compiled: CompiledVfx;
-  readonly spec: VfxRuntimeSpec;
-  readonly bedrock: BedrockParticlePack;
-  readonly paths: ReadonlySet<string>;
-} => {
+) => {
   const entry = files.get(entryPath);
   if (!entry) vfxErr('vfx.entry', entryPath, 'entry', 'vfx source file', 'missing');
   const unit = readUnit(parsed, parseVfxSource, entry!.source, entryPath);
@@ -1836,7 +1747,7 @@ export const compileDirectoryVfx = (
   const timing = findVfxEmitterTimingIssue(recipe.emitters, recipe.durationSeconds, recipe.loop);
   if (timing) throw new VfxInputError({ code: 'vfx.timing', file: entryPath, ...timing });
   const textureBudget = preflightVfxTextureBudget(recipe.elements);
-  if (textureBudget)
+  if (textureBudget) {
     vfxErr(
       'vfx.audit',
       entryPath,
@@ -1844,6 +1755,7 @@ export const compileDirectoryVfx = (
       'texture bytes within the effect atlas budget',
       textureBudget,
     );
+  }
   const compiled = compileVfxRecipe(recipe);
   const audit = auditVfx(compiled);
   if (!audit.passed) {
@@ -1869,18 +1781,12 @@ export const vfxExportWarnings = (product: {
   readonly sourcePath: string;
   readonly vfx: { readonly name: string };
   readonly bedrock: BedrockParticlePack;
-}): readonly {
-  readonly severity: 'warning';
-  readonly code: string;
-  readonly file: string;
-  readonly message: string;
-  readonly hint: string;
-}[] =>
+}) =>
   product.bedrock.losses.length === 0
     ? []
     : [
         {
-          severity: 'warning',
+          severity: 'warning' as const,
           code: 'vfx.bedrock.unsupported',
           file: product.sourcePath,
           message: `Bedrock .particle.json for VFX "${product.vfx.name}" cannot express: ${product.bedrock.losses
@@ -1892,11 +1798,11 @@ export const vfxExportWarnings = (product: {
 
 // --- World flora sprites ---
 
-const projectFloraCells = (files: FilesByPath) => {
+const projectFloraCells = (files: FilesByPath, spriteUnits: Map<string, SpriteSourceUnit>) => {
   const cells = new Map<FloraCellId, string>();
   const file = files.get(FLORA_CATALOG_PATH);
   if (!file) return cells;
-  const catalog = parseSpriteSource(file.source, file.path);
+  const catalog = readUnit(spriteUnits, parseSpriteSource, file.source, file.path);
   const invalid =
     catalog.kind !== 'module' ||
     catalog.materials.length > 0 ||
@@ -1942,7 +1848,7 @@ export const resolveWorldFloraSprites = (
   readonly floraSprites: ReadonlyMap<FloraCellId, SpriteProduct>;
   readonly paths: readonly string[];
 } => {
-  const sources = floraSourcePaths(projectFloraCells(filesByPath));
+  const sources = floraSourcePaths(projectFloraCells(filesByPath, cache.spriteUnits));
   assertFloraCapacity(sources.size);
   const stdPaths = standardFloraPathMap();
   const paths: string[] = filesByPath.has(FLORA_CATALOG_PATH) ? [FLORA_CATALOG_PATH] : [];
