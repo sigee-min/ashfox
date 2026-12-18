@@ -995,8 +995,7 @@ const toBakeTracks = (
   diagnostics: AssetDiagnostic[],
 ): JointTrack[] =>
   channels.map((ch) => {
-    const unit =
-      ch.property === 'position' ? 'unit' : ch.property === 'rotation' ? 'degree' : 'ratio';
+    const unit = CHANNEL_UNITS[ch.property];
     const keys: BakeKey[] = ch.keyframes.map((k) => ({
       time: canonicalNumber(k.time, 'second', NUMBER_BOUNDARY, loc, diagnostics) ?? 0,
       value: toVec3(k.value, unit, loc, diagnostics),
@@ -1259,11 +1258,9 @@ const buildBakePoses = (motion: TypedMotion, location: Location, diagnostics: As
     const joints: Record<string, { position?: Vec3; rotationDeg?: Vec3; scale?: Vec3 }> = {};
     for (const e of p.entries) {
       const curr = (joints[e.target] ??= {});
-      const unit =
-        e.property === 'position' ? 'unit' : e.property === 'rotation' ? 'degree' : 'ratio';
       curr[e.property === 'rotation' ? 'rotationDeg' : e.property] = toVec3(
         e.value,
-        unit,
+        CHANNEL_UNITS[e.property],
         location,
         diagnostics,
       );
