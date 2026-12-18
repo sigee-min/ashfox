@@ -5,12 +5,12 @@ import {
   type ModelArmorMeta,
   type ModelRigMeta,
 } from '../../../hooks/armor/contract';
-import { extractEulerDegrees } from '../../../hooks/transform';
+import { extractEulerDegrees, extractEulerDegreesFromMat } from '../../../hooks/transform';
 import type { RigSocketAuthoringTelemetry } from '../../../model/telemetry';
+import { invertAffineMat4, multiplyMat4, trsMat4, type Mat4 } from '../../../math/affine';
 import { isIdentityRotation } from '../../../math/vec3';
 import { quatFromMat4 } from '../../../animation/quat';
 import type { GltfDocument, GltfNode } from './contract';
-import { invertAffineMat4, multiplyMat4, trsMat4, type Mat4 } from './mesh/transform';
 import { canonicalQuaternionFromEuler } from '../../../model/transform';
 
 export interface BoneLocalPose {
@@ -165,11 +165,7 @@ const extractWorldPoseFromMat = (
       (worldMat[13]! - offset[1]) * inv,
       (worldMat[14]! - offset[2]) * inv,
     ],
-    worldRotDeg: extractEulerDegrees([
-      [worldMat[0]!, worldMat[1]!, worldMat[2]!],
-      [worldMat[4]!, worldMat[5]!, worldMat[6]!],
-      [worldMat[8]!, worldMat[9]!, worldMat[10]!],
-    ]),
+    worldRotDeg: extractEulerDegreesFromMat(worldMat, 4),
   };
 };
 

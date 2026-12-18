@@ -5,14 +5,11 @@ import type { GltfPrimitiveData } from '../contract';
 import type { GltfSceneCompileOptions } from './binary';
 import { compileGltfPrimitive } from './primitive';
 import { computeOrthogonalTangents } from './tangent';
+import { invertAffineMat4, multiplyMat4, trsMat4, type Mat4 } from '../../../../math/affine';
 import {
   findDrivingJointId,
-  invertAffineMat4,
-  multiplyMat4,
   primitiveDataForGltfNode,
   transformPrimitiveByWorldMat4,
-  trsMat4,
-  type Mat4,
 } from './transform';
 import {
   computePositionsBounds,

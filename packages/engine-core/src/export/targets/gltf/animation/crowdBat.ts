@@ -6,13 +6,14 @@ import {
   prepareComposedNumericTransformChannel,
   prepareComposedQuaternionChannel,
 } from '../../../../animation/numericChannel';
-import type {
-  AnimationClip,
-  AnimationLoopMode,
-  ProjectDocument,
-  SceneNode,
-  TransformChannel,
-  Vec3,
+import {
+  collectAnimatedNodeIds,
+  type AnimationClip,
+  type AnimationLoopMode,
+  type ProjectDocument,
+  type SceneNode,
+  type TransformChannel,
+  type Vec3,
 } from '../../../../model';
 import { canonicalQuaternionFromEuler } from '../../../../model/transform';
 import { effectivelyVisibleSceneNodeIds } from '../../../../sceneVisibility';
@@ -28,14 +29,13 @@ import {
 import { panelGroups, writePanelLookup } from './crowdPanels';
 import { float32ToFloat16 } from './float16';
 import {
-  animatedNodeIds,
-  findDrivingJointId,
   identityMat4,
   invertAffineMat4,
   multiplyMat4,
   trsMat4,
   type Mat4,
-} from '../mesh/transform';
+} from '../../../../math/affine';
+import { findDrivingJointId } from '../mesh/transform';
 import { buildRestMaps, computeWorldMatrices } from '../scene';
 
 const GLTF_UNIT_SCALE = 1 / 16;
@@ -211,7 +211,7 @@ const resolveCrowdSkin = (
     const fromGltf = resolveSkinFromGltf(rest, compiledGltf);
     if (fromGltf) return fromGltf;
   }
-  const animated = animatedNodeIds(document);
+  const animated = collectAnimatedNodeIds(document, true);
   if (animated.size === 0) return null;
   const usedSet = new Set<string>();
   for (const node of rest.orderedNodes) {

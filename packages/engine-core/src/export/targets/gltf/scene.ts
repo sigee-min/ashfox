@@ -2,6 +2,7 @@ import { compareText } from '@ashfox/internal-contracts';
 import type { ProjectDocument, SceneNode, Vec3 } from '../../../model';
 import {
   boneTransformMatchesCanonicalFrame,
+  collectAnimatedNodeIds,
   cubeGeometryPivot,
   isCanonicalBoneFrame,
   isExpressionVariantNode,
@@ -9,14 +10,8 @@ import {
 import { effectivelyVisibleSceneNodeIds } from '../../../sceneVisibility';
 import { compileOpaqueCubeFaceOcclusion } from '../../occlusion/cube';
 import { compileMergedModelGltf, compilePerPartModelGltf } from './mesh/rigid';
-import {
-  animatedNodeIds,
-  gltfNodeGeometryRotation,
-  identityMat4,
-  multiplyMat4,
-  trsMat4,
-  type Mat4,
-} from './mesh/transform';
+import { gltfNodeGeometryRotation } from './mesh/transform';
+import { identityMat4, multiplyMat4, trsMat4, type Mat4 } from '../../../math/affine';
 import { add3, sub3, scale3, isIdentityRotation, isIdentityScale } from '../../../math/vec3';
 import { IDENTITY_QUAT } from '../../../animation/quat';
 import { canonicalQuaternionFromEuler } from '../../../model/transform';
@@ -197,7 +192,7 @@ const buildKeptGltfNodes = (
   readonly rootNodeIndices: number[];
   readonly animated: ReadonlySet<string>;
 } => {
-  const animated = animatedNodeIds(document);
+  const animated = collectAnimatedNodeIds(document, true);
   const keptSet = options.preservePartNodes
     ? new Set(orderedNodes.map((n) => n.id))
     : selectKeptNodeIds(document, orderedNodes, animated);

@@ -12,13 +12,11 @@ import type { GltfMesh, GltfNode } from '../contract';
 import type { GltfPrimitiveData } from '../contract';
 import { compileQuantizedGltfPrimitive } from '../mesh/primitive';
 import { buildPropNode } from './propNode';
+import { multiplyMat4, trsMat4 } from '../../../../math/affine';
 import {
-  appendNumbers,
   gltfNodeGeometryRotation,
-  multiplyMat4,
   primitiveDataForGltfNode,
   transformPrimitiveByWorldMat4,
-  trsMat4,
 } from '../mesh/transform';
 import { computeWorldMatrices, restTranslation } from '../scene';
 import { canonicalQuaternionFromEuler } from '../../../../model/transform';
@@ -49,9 +47,9 @@ const mergeMaterialGroup = (matKey: number, list: readonly TaggedPrimitive[]) =>
   const hasUvs = list.every((p) => p.uvs !== undefined);
   for (const p of list) {
     const base = positions.length / 3;
-    appendNumbers(positions, p.positions);
-    appendNumbers(normals, p.normals);
-    if (hasUvs && p.uvs) appendNumbers(uvs, p.uvs);
+    for (let i = 0; i < p.positions.length; i += 1) positions.push(p.positions[i]!);
+    for (let i = 0; i < p.normals.length; i += 1) normals.push(p.normals[i]!);
+    if (hasUvs && p.uvs) for (let i = 0; i < p.uvs.length; i += 1) uvs.push(p.uvs[i]!);
     for (let i = 0; i < p.indices.length; i += 1) indices.push(base + p.indices[i]!);
   }
   return {

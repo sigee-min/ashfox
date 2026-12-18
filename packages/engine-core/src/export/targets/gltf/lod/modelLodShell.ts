@@ -22,9 +22,9 @@ import type { GltfSceneCompileOptions } from '../scene';
 import { GltfBinaryWriter } from '../mesh/binary';
 import { compileGltfPlanePrimitiveData } from '../mesh/plane';
 import { measureCustomPrimMetrics } from '../mesh/primMesh';
-import type { Mat4 } from '../mesh/transform';
+import { transformPointMat4, type Mat4 } from '../../../../math/affine';
 import { buildRestMaps, computeWorldMatrices } from '../scene';
-import { sub3 } from '../../../../math/vec3';
+import { cross3, length3, sub3 } from '../../../../math/vec3';
 
 const SCALE = 1 / 16;
 export const [LOD1_TRIS, LOD2_MAX_TRIS] = [0.55, 60];
@@ -68,13 +68,6 @@ interface BoundsCtx {
   vol: number;
   tris: number;
 }
-
-/** Transforms one point by an affine world matrix. */
-const transformPointMat4 = (m: Mat4, p: Vec3): Vec3 => [
-  m[0]! * p[0] + m[4]! * p[1] + m[8]! * p[2] + m[12]!,
-  m[1]! * p[0] + m[5]! * p[1] + m[9]! * p[2] + m[13]!,
-  m[2]! * p[0] + m[6]! * p[1] + m[10]! * p[2] + m[14]!,
-];
 
 /**
  * World matrices for visible nodes via the same rest maps and composition as
@@ -208,9 +201,7 @@ const measurePlaneNode = (ctx: BoundsCtx, node: PlaneNode, world: Mat4): void =>
       for (let i = 0; i < 3; i += 1)
         [ctx.min[i], ctx.max[i]] = [Math.min(ctx.min[i]!, p[i]!), Math.max(ctx.max[i]!, p[i]!)];
     const [u, v] = [sub3(w[1]!, w[0]!), sub3(w[3]!, w[0]!)];
-    area =
-      Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) /
-      SCALE ** 2;
+    area = length3(cross3(u, v)) / SCALE ** 2;
   }
   const volume = area ** 1.5;
   const pinned = isExpressionVariantNode(node);

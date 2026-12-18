@@ -3,9 +3,9 @@ import { type ModelArmorMeta, type ModelRigMeta } from '../../../hooks/armor/con
 import { emptyHooksDocument } from '../../../hooks/resolve';
 import type { ModelHitZone } from '../../../model/hitzone';
 import type { RigSocketAuthoringTelemetry } from '../../../model/telemetry';
+import { identityMat4, multiplyMat4, trsMat4, type Mat4 } from '../../../math/affine';
 import { isIdentityRotation } from '../../../math/vec3';
 import type { GltfDocument, GltfNode } from './contract';
-import { identityMat4, multiplyMat4, trsMat4, type Mat4 } from './mesh/transform';
 import { canonicalQuaternionFromEuler } from '../../../model/transform';
 import {
   attachNodeChild,
