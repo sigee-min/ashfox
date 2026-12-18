@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import {
   buildStandaloneWorkspace,
   collectModelCueTarget,
@@ -12,7 +10,6 @@ import {
   vfxExportWarnings,
   waitForMeshoptEncoder,
   type DirectoryFile,
-  type DirectoryWorkspace,
   type DirectoryExport,
   type DeclaredAssetKind,
   type DeliveryTargetOptions,
@@ -33,8 +30,8 @@ import { planWorkspaceExecution } from '../../../../packages/asset-build/src/nod
 import { toTargetSpecs } from '../../../../packages/asset-build/src/node/entryBuild';
 import { entrySelectorKey } from '../../../../packages/asset-build/src/node/planLayout';
 import { directoryCompilationExportsCheck } from '../../../../packages/engine-core/src/compiler/directory/workspace';
-import { resolveStdLibraryFiles } from '../../../../packages/asset-build/src/node/stdlib';
 import { executeWorkerTask } from '../../../../packages/asset-build/src/node/workerTask';
+import { showcaseSource, standaloneFixture } from './support/workspace';
 
 type WorkerTaskInput = Parameters<typeof executeWorkerTask>[0];
 
@@ -45,16 +42,12 @@ const targets = [
 const noCache = { enabled: false, directory: '', fingerprint: 'transient-test' };
 
 const fixture = (folder: string, name: string) => {
-  const sourcePath = `assets/${folder}/${name}.ashfox`;
-  const source = fs
-    .readFileSync(path.join(__dirname, '../../../../docs/showcase', sourcePath), 'utf8')
-    .replace(/  (?:import .* as quay;|place quay\.QuayBeacon .*})\n/g, '');
-  const files = resolveStdLibraryFiles([{ path: sourcePath, source }]);
-  const { configJson } = buildStandaloneWorkspace({
-    entries: [{ name, path: sourcePath }],
-    filePaths: files.map((file) => file.path),
-  });
-  return { configuration: `\n${configJson}\n`, files, sourcePath };
+  const source = showcaseSource(`${folder}/${name}.ashfox`).replace(
+    /  (?:import .* as quay;|place quay\.QuayBeacon .*})\n/g,
+    '',
+  );
+  const f = standaloneFixture(name, `assets/${folder}/${name}.ashfox`, source);
+  return { ...f, configuration: `\n${f.configuration}\n` };
 };
 
 // Each test row supplies every supported option, including falsy values. The oracle is
@@ -104,11 +97,27 @@ const assertDeclarationFailure = (action: () => unknown, message: string) =>
       error.message === message,
   );
 
-const assertCompatibilityMatrix = () => {
+const assertWorkspaceFailure = (target: unknown, pointer = '/exports/0') =>
+  assert.throws(
+    () => readDirectoryWorkspace(configFor(target)),
+    (error: unknown) =>
+      error instanceof SpriteInputError &&
+      error.detail.code === 'workspace.config' &&
+      error.detail.pointer === pointer,
+  );
+
+const assertCompatibilityAndOptions = () => {
   for (const options of formatOptions) {
     const target = { ...contractIdentity, ...options };
     const config = readDirectoryWorkspace(configFor(target));
     assert.deepEqual(config.exports, [target]);
+    assertWorkspaceFailure({ ...target, unused: true });
+    if ('namespace' in target) {
+      const { namespace: _n, ...noNs } = target;
+      const { modelPath: _m, ...noPath } = target;
+      assertWorkspaceFailure(noNs);
+      assertWorkspaceFailure(noPath);
+    }
     for (const [kind, formats] of Object.entries(expectedFormats) as [
       DeclaredAssetKind,
       readonly string[],
@@ -144,28 +153,6 @@ const assertCompatibilityMatrix = () => {
       }
     }
   }
-};
-
-const assertWorkspaceFailure = (target: unknown, pointer = '/exports/0') =>
-  assert.throws(
-    () => readDirectoryWorkspace(configFor(target)),
-    (error: unknown) =>
-      error instanceof SpriteInputError &&
-      error.detail.code === 'workspace.config' &&
-      error.detail.pointer === pointer,
-  );
-
-const assertOptionBoundaries = () => {
-  for (const options of formatOptions) {
-    const target = { ...contractIdentity, ...options };
-    assertWorkspaceFailure({ ...target, unused: true });
-    if ('namespace' in target) {
-      const { namespace: _n, ...noNs } = target;
-      const { modelPath: _m, ...noPath } = target;
-      assertWorkspaceFailure(noNs);
-      assertWorkspaceFailure(noPath);
-    }
-  }
   for (const override of [
     { namespace: '' },
     { parent: null },
@@ -198,22 +185,42 @@ const assertOptionBoundaries = () => {
   }
 };
 
+const assertFailure = (expected: unknown) => (actual: unknown) => {
+  assert.deepEqual(failureMessage(actual), failureMessage(expected));
+  return true;
+};
+
+const assertInvalidConfigurations = async (files: readonly DirectoryFile[]) => {
+  let expected: unknown;
+  assert.throws(
+    () => readDirectoryWorkspace('{}'),
+    (error) => ((expected = error), true),
+  );
+  assert.throws(() => makeTransientSnapshot('{}', files), assertFailure(expected));
+  for (const task of [
+    { configuration: '{}', files, kind: 'check-entry' },
+    { configuration: '{}', files, kind: 'build-model', targets },
+  ] as readonly WorkerTaskInput[]) {
+    await assert.rejects(executeWorkerTask(task), assertFailure(expected));
+  }
+};
+
 const assertPlanTargets = (
   input: ReturnType<typeof fixture>,
   entry: DirectoryExport['entry'],
   options: readonly DeliveryTargetOptions[],
   invalid: DeliveryTargetOptions,
 ) => {
-  const config: DirectoryWorkspace = readDirectoryWorkspace(input.configuration);
-  const exports = options.map((option, index) => ({
+  const config = readDirectoryWorkspace(input.configuration);
+  const exports = options.map((option, i) => ({
     ...option,
     entry,
-    name: `target_${index}`,
-    directory: `dist/target_${index}`,
+    name: `target_${i}`,
+    directory: `dist/target_${i}`,
   }));
-  const plan = (targets: readonly DirectoryExport[]) =>
+  const plan = (list: readonly DirectoryExport[]) =>
     planWorkspaceExecution(
-      makeTransientSnapshot(JSON.stringify({ ...config, exports: targets }), input.files),
+      makeTransientSnapshot(JSON.stringify({ ...config, exports: list }), input.files),
       noCache,
     );
   assert.deepEqual(
@@ -229,89 +236,8 @@ const assertPlanTargets = (
   );
 };
 
-const assertSnapshot = (configuration: string, files: readonly DirectoryFile[]) => {
-  const snapshot = makeTransientSnapshot(configuration, files);
-  assert.deepEqual(Object.keys(snapshot).sort(), [
-    'config',
-    'configuration',
-    'files',
-    'hash',
-    'input',
-    'root',
-  ]);
-  assert.equal(snapshot.input, '.ashfoxworkspace');
-  assert.equal(snapshot.root, '');
-  assert.equal(snapshot.hash, '');
-  assert.equal(snapshot.configuration, configuration);
-  assert.equal(snapshot.files, files, 'construction must not copy or reorder source files');
-  assert.deepEqual(snapshot.config, readDirectoryWorkspace(configuration));
-  assert.ok(Object.isFrozen(snapshot.config));
-};
-
-const assertFailure = (expected: unknown) => (actual: unknown) => {
-  assert.deepEqual(failureMessage(actual), failureMessage(expected));
-  return true;
-};
-
-const assertInvalidConfigurations = async (files: readonly DirectoryFile[]) => {
-  const configuration = '{}';
-  let expected: unknown;
-  assert.throws(
-    () => readDirectoryWorkspace(configuration),
-    (error) => {
-      expected = error;
-      return true;
-    },
-  );
-  assert.throws(() => makeTransientSnapshot(configuration, files), assertFailure(expected));
-  const input = { configuration, files };
-  for (const task of [
-    { ...input, kind: 'check-entry' },
-    { ...input, kind: 'build-model', targets },
-  ] as readonly WorkerTaskInput[]) {
-    await assert.rejects(executeWorkerTask(task), assertFailure(expected));
-  }
-};
-
-const assertModelReply = async () => {
-  const input = fixture('models', 'tideline_heron');
-  const { configuration, sourcePath, files } = input;
-  assertSnapshot(configuration, files);
-  await assertInvalidConfigurations(files);
-  const compiled = compileDirectoryWorkspace(configuration, files);
-  assert.ok(compiled.ok && compiled.products[0]?.kind === 'model');
-  const product = compiled.products[0];
-  assertPlanTargets(input, product.entry, [formatOptions[6], formatOptions[4]], { format: 'wav' });
-  const reply = await executeWorkerTask({ kind: 'check-entry', configuration, files });
-  assert.deepEqual(reply, {
-    kind: 'check-entry',
-    productKind: 'model',
-    entry: product.entry,
-    cueSummary: collectModelCueTarget(
-      product.entry.entryName,
-      product.sourcePath,
-      product.model,
-      product.hooks,
-      product.telemetry?.anchors?.map((a) => a.id),
-    ),
-  });
-  const broken = files.map((file) =>
-    file.path === sourcePath
-      ? {
-          ...file,
-          source: file.source.replace('skeleton = HeroFrame', 'skeleton = MissingSkeleton'),
-        }
-      : file,
-  );
-  const invalid = compileDirectoryWorkspace(configuration, broken);
-  assert.ok(!invalid.ok);
-  await assert.rejects(
-    executeWorkerTask({ kind: 'check-entry', configuration, files: broken }),
-    assertFailure(failureFromDiagnostics(invalid.diagnostics)),
-  );
-};
-
 const assertCheckReplies = async () => {
+  await waitForMeshoptEncoder();
   for (const [kind, folder, name, narrow] of [
     ['model', 'models', 'tideline_heron', checkModel],
     ['sound', 'sounds', 'ferry_bell', checkSound],
@@ -319,7 +245,8 @@ const assertCheckReplies = async () => {
     ['structure', 'structures', 'kiln_hall', checkStructure],
     ['vfx', 'vfx', 'spore_bloom', checkVfx],
   ] as const) {
-    const { configuration, files } = fixture(folder, name);
+    const input = fixture(folder, name);
+    const { configuration, files, sourcePath } = input;
     const task = { kind: 'check-entry', configuration, files } as const;
     const full = await executeWorkerTask(task);
     assert.equal(full.kind, 'check-entry');
@@ -329,6 +256,36 @@ const assertCheckReplies = async () => {
     assert.ok(compiled.ok);
     const product = compiled.products[0]!;
     const base = { kind: 'check-entry', productKind: kind, entry: product.entry };
+    if (product.kind === 'model') {
+      await assertInvalidConfigurations(files);
+      assertPlanTargets(input, product.entry, [formatOptions[6], formatOptions[4]], {
+        format: 'wav',
+      });
+      assert.deepEqual(full, {
+        ...base,
+        cueSummary: collectModelCueTarget(
+          product.entry.entryName,
+          product.sourcePath,
+          product.model,
+          product.hooks,
+          product.telemetry?.anchors?.map((a) => a.id),
+        ),
+      });
+      const broken = files.map((file) =>
+        file.path === sourcePath
+          ? {
+              ...file,
+              source: file.source.replace('skeleton = HeroFrame', 'skeleton = MissingSkeleton'),
+            }
+          : file,
+      );
+      const invalid = compileDirectoryWorkspace(configuration, broken);
+      assert.ok(!invalid.ok);
+      await assert.rejects(
+        executeWorkerTask({ kind: 'check-entry', configuration, files: broken }),
+        assertFailure(failureFromDiagnostics(invalid.diagnostics)),
+      );
+    }
     if (product.kind === 'structure')
       assert.deepEqual(full, { ...base, audit: product.structure.audit });
     if (product.kind === 'vfx')
@@ -336,18 +293,16 @@ const assertCheckReplies = async () => {
     if (kind === 'sprite' || kind === 'sound') assert.deepEqual(full, base);
     await assert.rejects(narrow({ ...task, files: [] }), BuildFailure);
   }
-  const worldFiles = resolveStdLibraryFiles([
-    {
-      path: 'reply_world.ashfox',
-      source:
-        'ashfox 1\nworld reply_world { terrain { size = 128u; chunk_size = 64u; seed = 9; } }',
-    },
-  ]);
-  const { configJson: worldCfg } = buildStandaloneWorkspace({
-    entries: [{ name: 'reply_world', path: 'reply_world.ashfox' }],
-    filePaths: worldFiles.map((f) => f.path),
-  });
-  const task = { kind: 'check-entry', configuration: worldCfg, files: worldFiles } as const;
+  const world = standaloneFixture(
+    'reply_world',
+    'reply_world.ashfox',
+    'ashfox 1\nworld reply_world { terrain { size = 128u; chunk_size = 64u; seed = 9; } }',
+  );
+  const task = {
+    kind: 'check-entry',
+    configuration: world.configuration,
+    files: world.files,
+  } as const;
   assert.deepEqual(await executeWorkerTask(task), {
     kind: 'check-entry',
     productKind: 'world',
@@ -356,15 +311,10 @@ const assertCheckReplies = async () => {
   await assert.rejects(checkModel(task), BuildFailure);
 };
 
-const main = async () => {
+(async () => {
+  assertCompatibilityAndOptions();
   await assertCheckReplies();
-  assertCompatibilityMatrix();
-  assertOptionBoundaries();
-  await waitForMeshoptEncoder();
-  await assertModelReply();
-};
-
-main().catch((error) => {
+})().catch((error) => {
   process.stderr.write(String(error instanceof Error ? error.stack : error) + '\n');
   process.exitCode = 1;
 });

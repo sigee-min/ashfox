@@ -220,6 +220,25 @@ export const loadThreeSdk = <T extends Record<string, unknown> = Record<string, 
   return mod.exports as T;
 };
 
+/** Minimal ashfox-package object for directory-workspace tests. */
+export const makePackage = (
+  name: string,
+  root: string,
+  entries: readonly { readonly name: string; readonly path: string }[],
+  modules: readonly { readonly subpath: string; readonly path: string }[] = [],
+  dependencies: readonly { readonly name: string }[] = [],
+) => ({
+  name,
+  root,
+  manifest: {
+    format: 'ashfox-package' as const,
+    version: 1 as const,
+    dependencies,
+    entries,
+    modules,
+  },
+});
+
 /** Minimal .ashfoxworkspace JSON builder for directory-workspace tests. */
 export const makeDirectoryConfig = (options: {
   readonly name: string;
@@ -235,17 +254,12 @@ export const makeDirectoryConfig = (options: {
     version: 1,
     name: options.name,
     packages: [
-      {
-        name: options.packageName ?? 'app',
-        root: options.root ?? 'assets',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          dependencies: [],
-          entries: options.entries,
-          modules: options.modules ?? [],
-        },
-      },
+      makePackage(
+        options.packageName ?? 'app',
+        options.root ?? 'assets',
+        options.entries,
+        options.modules,
+      ),
     ],
     include: ['assets/**/*.ashfox'],
     ignore: [],
@@ -253,6 +267,22 @@ export const makeDirectoryConfig = (options: {
     exports: [],
     ...options.extra,
   });
+
+/** Default no-op dependency bag for createWorldStreamer unit tests. */
+export const makeTestStreamerDeps = <T extends Record<string, unknown>>(overrides: T) => ({
+  worldBaseUrl: 'world/',
+  fetchFn: undefined,
+  waterMeshes: new Set<THREE.Mesh>(),
+  floraTimeUniform: { value: 0 },
+  floraClones: new Map(),
+  streamSidecars: false,
+  getRenderer: () => undefined,
+  getAtmosphere: () => undefined,
+  adoptExportedConfig: () => {},
+  onCommitBatch: () => {},
+  bindWindowMaterials: () => {},
+  ...overrides,
+});
 
 /** Minimal sound variant builder for runtime manifest fixtures. */
 export const soundVariant = (

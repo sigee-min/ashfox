@@ -1,10 +1,8 @@
-import { fixture } from './support/cachefixture';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { cacheShape } from '../../../../packages/asset-build/src/node/cacheShape';
 import { checkNodeSnapshot, compileNodeBundle, type CompiledBundle } from '@ashfox/asset-build';
+import { cacheShape } from '../../../../packages/asset-build/src/node/cacheShape';
 import {
   readCacheBinary,
   readCacheJson,
@@ -12,6 +10,8 @@ import {
   writeCacheJson,
   type DiskCacheContext,
 } from '../../../../packages/asset-build/src/node/diskCache';
+import { fixture } from './support/cachefixture';
+import { withTempDir } from './support/workspace';
 
 const TOOLCHAIN = 'cache-metadata-test:1';
 
@@ -29,12 +29,12 @@ const assertReaderBoundary = (directory: string): void => {
   ): value is typeof meta =>
     shape(value) &&
     layout.count === value.sizes.length &&
-    value.sizes.every((size, index) => size === layout.byteLength(index));
+    value.sizes.every((size, i) => size === layout.byteLength(i));
   const stale = new Date(Date.now() - 120_000);
+  const files = ['json', 'bin'].map((ext) => path.join(directory, `shape.${ext}`));
   for (const invalid of [null, {}, { name: 1, sizes: [1, 2] }, { ...meta, extra: true }]) {
     writeCacheJson(cache, 'shape', invalid);
     writeCacheBinary(cache, 'shape', invalid, blobs);
-    const files = ['json', 'bin'].map((ext) => path.join(directory, `shape.${ext}`));
     for (const file of files) fs.utimesSync(file, stale, stale);
     const times = files.map((file) => fs.statSync(file).mtimeMs);
     assert.equal(readCacheJson(cache, 'shape', shape), null);
@@ -58,10 +58,9 @@ const assertReaderBoundary = (directory: string): void => {
   assert.equal(readCacheBinary(cache, 'shape', reject), null);
   assert.deepEqual(readCacheJson(cache, 'shape', shape), meta);
   const hit = readCacheBinary(cache, 'shape', binary);
-  assert.ok(hit);
+  assert.ok(hit && hit.blobs.length === blobs.length);
   assert.deepEqual(hit.meta, meta);
-  assert.equal(hit.blobs.length, blobs.length);
-  for (let i = 0; i < blobs.length; i++) assert.equal(Buffer.compare(hit.blobs[i]!, blobs[i]!), 0);
+  blobs.forEach((b, i) => assert.equal(Buffer.compare(hit.blobs[i]!, b), 0));
 };
 
 interface CacheRecord {
@@ -72,83 +71,77 @@ interface CacheRecord {
   readonly bytes: Buffer;
 }
 
-const parseRecord = (directory: string, name: string): CacheRecord => {
-  const file = path.join(directory, name);
-  const bytes = fs.readFileSync(file);
-  const key = path.basename(name, path.extname(name));
-  if (name.endsWith('.json')) {
-    const meta: unknown = JSON.parse(bytes.toString('utf8'));
-    assert.ok(cacheShape.object(meta));
-    return { file, key, meta, bytes };
-  }
-  assert.equal(bytes.toString('ascii', 0, 8), 'ASHFCAC1');
-  const metaLength = bytes.readUInt32LE(8);
-  const count = bytes.readUInt32LE(12);
-  const header = 16 + count * 4;
-  let offset = header + metaLength;
-  const meta: unknown = JSON.parse(bytes.toString('utf8', header, offset));
-  assert.ok(cacheShape.object(meta));
-  const blobs = Array.from({ length: count }, (_, index) => {
-    const end = offset + bytes.readUInt32LE(16 + 4 * index);
-    const blob = bytes.subarray(offset, end);
-    offset = end;
-    return blob;
-  });
-  assert.equal(offset, bytes.length);
-  return { file, key, meta, bytes, blobs };
-};
-
 const records = (directory: string): CacheRecord[] =>
   fs
     .readdirSync(directory)
     .filter((name) => /\.(bin|json)$/u.test(name))
     .sort()
-    .map((name) => parseRecord(directory, name));
+    .map((name) => {
+      const file = path.join(directory, name);
+      const bytes = fs.readFileSync(file);
+      const key = path.basename(name, path.extname(name));
+      if (name.endsWith('.json')) {
+        const meta: unknown = JSON.parse(bytes.toString('utf8'));
+        assert.ok(cacheShape.object(meta));
+        return { file, key, meta, bytes };
+      }
+      assert.equal(bytes.toString('ascii', 0, 8), 'ASHFCAC1');
+      const metaLength = bytes.readUInt32LE(8);
+      const count = bytes.readUInt32LE(12);
+      const header = 16 + count * 4;
+      let offset = header + metaLength;
+      const meta: unknown = JSON.parse(bytes.toString('utf8', header, offset));
+      assert.ok(cacheShape.object(meta));
+      const blobs = Array.from({ length: count }, (_, i) => {
+        const end = offset + bytes.readUInt32LE(16 + 4 * i);
+        const blob = bytes.subarray(offset, end);
+        offset = end;
+        return blob;
+      });
+      assert.equal(offset, bytes.length);
+      return { file, key, meta, bytes, blobs };
+    });
 
 const family = (entry: CacheRecord): string => {
+  const { meta } = entry;
   if (entry.blobs) {
-    if ('targets' in entry.meta) return String(entry.meta.productKind);
-    if ('sounds' in entry.meta) return 'sound';
-    if (entry.meta.productKind === 'sprite') return 'sprite';
-    if ('files' in entry.meta) return 'pack';
-    if ('glbCount' in entry.meta) return 'glb-stage';
-    if ('ok' in entry.meta) return 'ogg';
+    if ('targets' in meta) return String(meta.productKind);
+    if ('sounds' in meta) return 'sound';
+    if (meta.productKind === 'sprite') return 'sprite';
+    if ('files' in meta) return 'pack';
+    if ('glbCount' in meta) return 'glb-stage';
+    if ('ok' in meta) return 'ogg';
   }
-  if ('productKind' in entry.meta) return 'build-check';
-  if ('kind' in entry.meta && 'entry' in entry.meta) return 'check';
-  if ('entryId' in entry.meta) return 'sound-prep';
-  if ('sourceHash' in entry.meta) return 'identity';
-  if ('ok' in entry.meta) return 'mod-success';
+  if ('productKind' in meta) return 'build-check';
+  if ('kind' in meta && 'entry' in meta) return 'check';
+  if ('entryId' in meta) return 'sound-prep';
+  if ('sourceHash' in meta) return 'identity';
+  if ('ok' in meta) return 'mod-success';
   return entry.key.split(/-[a-f0-9]{64}$/u)[0]!;
 };
 
-const corruption = {
-  metadata: ['missing', 'wrong-type'],
-  binary: ['extra-blob', 'short-blob'],
-} as const;
-type Damage = (typeof corruption)[keyof typeof corruption][number];
+const SELECTED_FIELD: Readonly<Record<string, string>> = {
+  model: 'targets',
+  sprite: 'files',
+  structure: 'targets',
+  vfx: 'targets',
+  world: 'targets',
+  sound: 'sounds',
+  pack: 'files',
+  'glb-stage': 'sharedPaths',
+  ogg: 'ok',
+  'sound-prep': 'resolvedRecipe',
+  check: 'entry',
+};
+type Damage = 'missing' | 'wrong-type' | 'extra-blob' | 'short-blob';
 
 const damage = (cache: DiskCacheContext, entry: CacheRecord, mode: Damage): void => {
-  const selectedField: Readonly<Record<string, string>> = {
-    model: 'targets',
-    sprite: 'files',
-    structure: 'targets',
-    vfx: 'targets',
-    world: 'targets',
-    sound: 'sounds',
-    pack: 'files',
-    'glb-stage': 'sharedPaths',
-    ogg: 'ok',
-    'sound-prep': 'resolvedRecipe',
-    check: 'entry',
-  };
-  const key = selectedField[family(entry)] ?? Object.keys(entry.meta)[0]!;
-  const index = /^[a-f0-9]{64}$/u.test(key);
+  const key = SELECTED_FIELD[family(entry)] ?? Object.keys(entry.meta)[0]!;
   const badMeta =
     mode === 'missing'
-      ? index
+      ? /^[a-f0-9]{64}$/u.test(key)
         ? { ...entry.meta, ['0'.repeat(64)]: null }
-        : Object.fromEntries(Object.entries(entry.meta).filter(([field]) => field !== key))
+        : Object.fromEntries(Object.entries(entry.meta).filter(([f]) => f !== key))
       : {
           ...entry.meta,
           [key]: Array.isArray(entry.meta[key])
@@ -182,12 +175,10 @@ const assertBundleParity = (actual: CompiledBundle, expected: CompiledBundle): v
   assert.deepEqual(actual.warnings, expected.warnings);
   assert.deepEqual(actual.sdk, expected.sdk);
   assert.equal(actual.artifacts.length, expected.artifacts.length);
-  for (let i = 0; i < actual.artifacts.length; i++) {
-    const file = actual.artifacts[i]!;
-    const reference = expected.artifacts[i]!;
-    assert.equal(file.path, reference.path);
-    assert.equal(Buffer.compare(file.bytes, reference.bytes), 0, file.path);
-  }
+  actual.artifacts.forEach((file, i) => {
+    assert.equal(file.path, expected.artifacts[i]!.path);
+    assert.equal(Buffer.compare(file.bytes, expected.artifacts[i]!.bytes), 0, file.path);
+  });
 };
 
 const assertRestored = (entries: readonly CacheRecord[]): void => {
@@ -233,7 +224,7 @@ const assertDeliveryRecovery = async (
   cache: DiskCacheContext,
   entries: readonly CacheRecord[],
 ): Promise<void> => {
-  const structure = entries.find((entry) => family(entry) === 'structure')!;
+  const structure = entries.find((e) => family(e) === 'structure')!;
   assert.ok(structure.blobs && cacheShape.object(structure.meta.metadata));
   const { zoneCount: _z, ...incomplete } = structure.meta.metadata;
   for (const malformed of [incomplete, { width: 64, height: 64, profile: 'item' }]) {
@@ -258,14 +249,12 @@ const assertDeliveryRecovery = async (
       cacheShape.array(cacheShape.object)(e.meta.targets) &&
       e.meta.targets[0]?.targetName === 'tideline_heron',
   )!;
-  const vfx = entries.find((e) => family(e) === 'vfx')!;
-  const world = entries.find((e) => family(e) === 'world')!;
   const omissions: [CacheRecord, string][] = [
     [model, '.glb'],
     [structure, '.structure.json'],
     [panel, '.sprite.json'],
-    [vfx, '.particle.json'],
-    [world, '.height.bin'],
+    [entries.find((e) => family(e) === 'vfx')!, '.particle.json'],
+    [entries.find((e) => family(e) === 'world')!, '.height.bin'],
   ];
   for (const [entry, suffix] of omissions) omitTargetArtifact(cache, entry, suffix);
   await verify();
@@ -279,23 +268,42 @@ const assertRecovery = async (
   verify: () => Promise<void>,
   kind: 'build' | 'check',
 ) => {
-  const products = entries.filter((entry) =>
-    kind === 'build' ? entry.blobs : family(entry) === 'check',
-  );
+  const products = entries.filter((e) => (kind === 'build' ? e.blobs : family(e) === 'check'));
   assert.ok(products.length >= 2);
-  const timestamps = () => products.map((entry) => fs.statSync(entry.file).mtimeMs);
+  const timestamps = () => products.map((e) => fs.statSync(e.file).mtimeMs);
   const times = timestamps();
   await verify();
-  assert.deepEqual(timestamps(), times, 'valid ' + kind + ' records should stay warm');
+  assert.deepEqual(timestamps(), times, `valid ${kind} records should stay warm`);
   const cache = { enabled: true, directory, fingerprint: 'test' };
-  const modes =
-    kind === 'build' ? [...corruption.metadata, ...corruption.binary] : corruption.metadata;
+  const modes: readonly Damage[] =
+    kind === 'build'
+      ? ['missing', 'wrong-type', 'extra-blob', 'short-blob']
+      : ['missing', 'wrong-type'];
   for (const mode of modes) {
     for (const entry of entries) damage(cache, entry, mode);
     await verify();
     assertRestored(entries);
   }
 };
+
+const EXPECTED_FAMILIES = [
+  'model',
+  'sprite',
+  'structure',
+  'vfx',
+  'world',
+  'sound',
+  'pack',
+  'glb-stage',
+  'ogg',
+  'build-check',
+  'sound-prep',
+  'identity',
+  'mod-success',
+  'mod-files-v3',
+  'meta',
+  'hook-source',
+] as const;
 
 const assertBuildRecovery = async (
   snapshot: ReturnType<typeof fixture>,
@@ -310,30 +318,14 @@ const assertBuildRecovery = async (
   const baseline = await compileNodeBundle(snapshot, TOOLCHAIN, undefined, options);
   const entries = records(directory);
   const families = new Set(entries.map(family));
-  for (const expected of [
-    'model',
-    'sprite',
-    'structure',
-    'vfx',
-    'world',
-    'sound',
-    'pack',
-    'glb-stage',
-    'ogg',
-    'build-check',
-    'sound-prep',
-    'identity',
-    'mod-success',
-    'mod-files-v3',
-    'meta',
-    'hook-source',
-  ]) {
+  for (const expected of EXPECTED_FAMILIES) {
     assert.ok(families.has(expected), `missing cache family: ${expected}; have ${[...families]}`);
   }
   const verify = async () =>
     assertBundleParity(await compileNodeBundle(snapshot, TOOLCHAIN, undefined, options), baseline);
   await assertRecovery(directory, entries, verify, 'build');
   await assertDeliveryRecovery(verify, cache, entries);
+
   // Renamed sprite export target must hit the existing canonical sprite cache envelope.
   const spriteEntry = entries.find((e) => family(e) === 'sprite')!;
   const spriteMtime = fs.statSync(spriteEntry.file).mtimeMs;
@@ -344,12 +336,12 @@ const assertBuildRecovery = async (
     ),
     packs: [],
   };
-  const renamedSnap = {
-    ...snapshot,
-    configuration: JSON.stringify(renamedConfig),
-    config: renamedConfig,
-  };
-  const renamedWarm = await compileNodeBundle(renamedSnap, TOOLCHAIN, undefined, options);
+  const renamedWarm = await compileNodeBundle(
+    { ...snapshot, configuration: JSON.stringify(renamedConfig), config: renamedConfig },
+    TOOLCHAIN,
+    undefined,
+    options,
+  );
   assert.equal(
     fs.statSync(spriteEntry.file).mtimeMs,
     spriteMtime,
@@ -362,40 +354,27 @@ const assertBuildRecovery = async (
   );
 };
 
-const assertCheckRecovery = async (
-  snapshot: ReturnType<typeof fixture>,
-  directory: string,
-): Promise<void> => {
-  const options = { cacheDir: directory };
-  const baseline = await checkNodeSnapshot(snapshot, undefined, options);
+withTempDir('ashfox-cache-meta-', async (temp) => {
+  assertReaderBoundary(path.join(temp, 'reader'));
+  await assertBuildRecovery(
+    fixture(path.join(temp, 'workspace'), 'build'),
+    path.join(temp, 'build-cache'),
+  );
+  const checkSnap = fixture(path.join(temp, 'check'), 'check');
+  const checkDir = path.join(temp, 'check-cache');
+  const baseline = await checkNodeSnapshot(checkSnap, undefined, { cacheDir: checkDir });
   await assertRecovery(
-    directory,
-    records(directory),
-    async () => {
-      assert.deepEqual(await checkNodeSnapshot(snapshot, undefined, options), baseline);
-    },
+    checkDir,
+    records(checkDir),
+    async () =>
+      assert.deepEqual(
+        await checkNodeSnapshot(checkSnap, undefined, { cacheDir: checkDir }),
+        baseline,
+      ),
     'check',
   );
-};
-
-const main = async (): Promise<void> => {
-  const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-cache-meta-'));
-  try {
-    assertReaderBoundary(path.join(temp, 'reader'));
-    const snapshot = fixture(path.join(temp, 'workspace'), 'build');
-    await assertBuildRecovery(snapshot, path.join(temp, 'build-cache'));
-    await assertCheckRecovery(
-      fixture(path.join(temp, 'check'), 'check'),
-      path.join(temp, 'check-cache'),
-    );
-    console.log(
-      'disk-cache metadata: closed shapes, blob boundaries, warm hits and cold parity ok',
-    );
-  } finally {
-    fs.rmSync(temp, { recursive: true, force: true });
-  }
-};
-main().catch((error) => {
+  console.log('disk-cache metadata: closed shapes, blob boundaries, warm hits and cold parity ok');
+}).catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });

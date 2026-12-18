@@ -6,10 +6,13 @@ import { mock } from 'node:test';
 import {
   CLI_BIN,
   commandOutput,
+  exportSpec,
+  pkgSpec,
   REPO_ROOT,
   runCliBin,
   withTempDir,
   writeFiles,
+  writeWorkspace,
 } from './support/observecheck';
 import { decodePngBytesRgba, waitForMeshoptEncoder } from '@ashfox/engine-core';
 import { readSingleSnapshot, readSnapshot, verifyCurrent } from '@ashfox/asset-build';
@@ -233,76 +236,36 @@ void withTempDir('ashfox-standalone-', async (temp) => {
   });
   const wsPath = path.join(cfgDir, '.ashfoxworkspace');
   const writeWs = (settings?: Record<string, unknown>) =>
-    fs.writeFileSync(
-      wsPath,
-      JSON.stringify({
-        format: 'ashfox-workspace',
-        version: 1,
-        name: 'settings-overrides',
-        ...(settings ? { settings } : {}),
-        packages: [
-          {
-            name: 'sprites',
-            root: 'assets/sprites',
-            manifest: {
-              format: 'ashfox-package',
-              version: 1,
-              dependencies: [],
-              entries: [
-                { name: 'moss_brick', path: 'moss_brick.ashfox' },
-                { name: 'seed_pouch', path: 'seed_pouch.ashfox' },
-              ],
-              modules: [],
-            },
-          },
-          {
-            name: 'structures',
-            root: 'assets/structures',
-            manifest: {
-              format: 'ashfox-package',
-              version: 1,
-              dependencies: [],
-              entries: [{ name: 'natural_boulder', path: 'nature/evaporite.ashfox' }],
-              modules: [],
-            },
-          },
-          {
-            name: 'worlds',
-            root: 'assets/worlds',
-            manifest: {
-              format: 'ashfox-package',
-              version: 1,
-              dependencies: [{ name: 'structures' }],
-              entries: [{ name: 'dawn_salt_flats', path: 'dawn_salt_flats.ashfox' }],
-              modules: [],
-            },
-          },
-        ],
-        include: ['assets/**/*.ashfox'],
-        ignore: [],
-        build: { directory: 'build' },
-        exports: [
-          {
-            name: 'moss_brick',
-            entry: { packageName: 'sprites', entryName: 'moss_brick' },
-            format: 'png',
-            directory: 'dist/sprites/moss_brick',
-          },
-          {
-            name: 'seed_pouch',
-            entry: { packageName: 'sprites', entryName: 'seed_pouch' },
-            format: 'png',
-            directory: 'dist/sprites/seed_pouch',
-          },
-          {
-            name: 'dawn_salt_flats',
-            entry: { packageName: 'worlds', entryName: 'dawn_salt_flats' },
-            format: 'glb',
-            directory: 'dist/worlds/dawn_salt_flats',
-          },
-        ],
-      }),
-    );
+    writeWorkspace(cfgDir, {
+      name: 'settings-overrides',
+      ...(settings ? { settings } : {}),
+      packages: [
+        pkgSpec({ name: 'sprites', root: 'assets/sprites', entries: ['moss_brick', 'seed_pouch'] }),
+        pkgSpec({
+          name: 'structures',
+          root: 'assets/structures',
+          entries: [{ name: 'natural_boulder', path: 'nature/evaporite.ashfox' }],
+        }),
+        pkgSpec({
+          name: 'worlds',
+          root: 'assets/worlds',
+          entries: ['dawn_salt_flats'],
+          dependencies: ['structures'],
+        }),
+      ],
+      build: { directory: 'build' },
+      exports: [
+        exportSpec('moss_brick', 'sprites', 'moss_brick', 'png', 'dist/sprites/moss_brick'),
+        exportSpec('seed_pouch', 'sprites', 'seed_pouch', 'png', 'dist/sprites/seed_pouch'),
+        exportSpec(
+          'dawn_salt_flats',
+          'worlds',
+          'dawn_salt_flats',
+          'glb',
+          'dist/worlds/dawn_salt_flats',
+        ),
+      ],
+    });
   const cliBuild = (extraArgs: readonly string[] = [], extraEnv: Record<string, string> = {}) => {
     const res = runCliBin(['build', wsPath, '--json', ...extraArgs], {
       env: { ...process.env, ...extraEnv },

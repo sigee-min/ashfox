@@ -23,12 +23,12 @@ import type {
 import { runBrowserModule } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
 import { NOON, baseAtmosphere, makeStreetLamps, testCamera } from '../support/worldatmo';
+import { makeTestStreamerDeps } from './harness';
 import { WORLD_WIRE_FIXTURE } from './worldwirefix';
 
 const noon = { ...NOON };
 const golden = { ...NOON, stage: 'golden_hour', sunElevationDeg: 16 };
 const night = { ...NOON, stage: 'night', sunElevationDeg: -14 };
-const lamps = makeStreetLamps(40);
 const manifest: AshfoxWorldManifest = {
   ...WORLD_WIRE_FIXTURE,
   id: 'csm_stream',
@@ -48,7 +48,7 @@ const manifest: AshfoxWorldManifest = {
     defaultStage: 'golden_hour',
     timeStages: [noon, golden, night],
     weatherPresets: [],
-    nightLights: lamps,
+    nightLights: makeStreetLamps(40),
     urbanStageLighting: true,
     maxPointLights: 32,
   },
@@ -61,11 +61,11 @@ const manifest: AshfoxWorldManifest = {
   }),
 };
 
+const emptyGltf = () =>
+  new GLTFLoader().parseAsync('{"asset":{"version":"2.0"},"scenes":[{}],"scene":0}', '');
+
 const makeLoader = async () => {
-  const empty = await new GLTFLoader().parseAsync(
-    '{"asset":{"version":"2.0"},"scenes":[{}],"scene":0}',
-    '',
-  );
+  const empty = await emptyGltf();
   return {
     loadAsync: async (url: string) => {
       const scene = new THREE.Group();
@@ -98,18 +98,8 @@ const makeLoader = async () => {
   };
 };
 
-function pointLights(root: THREE.Object3D): THREE.PointLight[] {
-  return root
-    .getObjectByName('ashfoxWorldLights')!
-    .children.filter((obj): obj is THREE.PointLight => obj instanceof THREE.PointLight);
-}
-
 const assertLoadBudgets = async (): Promise<void> => {
-  const conflicting = {
-    quality: 'ultra' as const,
-    maxLights: 32,
-    shadowLights: 2 as const,
-  };
+  const conflicting = { quality: 'ultra' as const, maxLights: 32, shadowLights: 2 as const };
   const cases: readonly {
     readonly runtimeQuality?: LookQualityTier;
     readonly options: AshfoxWorldLoadOptions;
@@ -129,10 +119,7 @@ const assertLoadBudgets = async (): Promise<void> => {
     },
     {
       options: {
-        manifest: {
-          ...manifest,
-          worldState: { ...manifest.worldState!, maxPointLights: 5 },
-        },
+        manifest: { ...manifest, worldState: { ...manifest.worldState!, maxPointLights: 5 } },
         quality: 'high',
       },
       cap: 5,
@@ -145,26 +132,17 @@ const assertLoadBudgets = async (): Promise<void> => {
     },
     {
       runtimeQuality: 'high',
-      options: {
-        quality: 'mobile',
-        lighting: { maxLights: 32, shadowLights: 2 },
-      },
+      options: { quality: 'mobile', lighting: { maxLights: 32, shadowLights: 2 } },
       tier: 'mobile',
     },
     {
-      options: {
-        quality: 'ultra',
-        lighting: { maxLights: 3, shadowLights: 0 },
-      },
+      options: { quality: 'ultra', lighting: { maxLights: 3, shadowLights: 0 } },
       cap: 3,
       shadows: 0,
       tier: 'ultra',
     },
     {
-      options: {
-        quality: 'mobile',
-        lighting: conflicting,
-      },
+      options: { quality: 'mobile', lighting: conflicting },
       tier: 'mobile',
     },
   ];
@@ -187,19 +165,23 @@ const assertLoadBudgets = async (): Promise<void> => {
       world.attachAtmosphere(undefined, camera);
       world.setTimeStage('night');
       world.update(0.1, camera);
-      const slots = pointLights(world.root);
+      const slots = world.root
+        .getObjectByName('ashfoxWorldLights')!
+        .children.filter((o): o is THREE.PointLight => o instanceof THREE.PointLight);
       const spec = LOOK_QUALITY_TIERS[tier];
       const count = cap ?? spec.maxPointLights;
-      assert.equal(slots.length, count);
-      assert.equal(slots.filter((light) => light.visible).length, count);
-      assert.equal(
-        slots.filter((light) => light.castShadow).length,
-        shadows ?? spec.shadowedPointLights,
+      assert.deepEqual(
+        [
+          slots.length,
+          slots.filter((l) => l.visible).length,
+          slots.filter((l) => l.castShadow).length,
+        ],
+        [count, count, shadows ?? spec.shadowedPointLights],
       );
       const cascades = scene
         .getObjectByName('ashfoxWorldAtmosphere')!
-        .children.filter((obj): obj is THREE.DirectionalLight =>
-          Boolean((obj as THREE.DirectionalLight).isDirectionalLight),
+        .children.filter((o): o is THREE.DirectionalLight =>
+          Boolean((o as THREE.DirectionalLight).isDirectionalLight),
         );
       assert.equal(cascades.length, spec.csmCascades);
     } finally {
@@ -211,17 +193,10 @@ const assertLoadBudgets = async (): Promise<void> => {
 const assertStreamVariants = async (): Promise<void> => {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera();
-  const runtime = createAshfoxRuntime({
-    scene,
-    camera,
-    loader: await makeLoader(),
-  });
+  const runtime = createAshfoxRuntime({ scene, camera, loader: await makeLoader() });
   let textureDisposals = 0;
   try {
-    const world = await runtime.loadWorld(manifest.id, {
-      manifest,
-      streamSidecars: false,
-    });
+    const world = await runtime.loadWorld(manifest.id, { manifest, streamSidecars: false });
     world.attachAtmosphere(undefined, camera);
     const load = async (cx: number) => {
       const chunk = await world.loadChunk(cx, 0);
@@ -232,9 +207,7 @@ const assertStreamVariants = async (): Promise<void> => {
     const source = await load(0);
     const texture = source.map!;
     assert.ok(texture);
-    texture.addEventListener('dispose', () => {
-      textureDisposals++;
-    });
+    texture.addEventListener('dispose', () => textureDisposals++);
     const csm = source.userData.__ashfoxCsm as ThreeCsm;
     const baseline = csm.shaders.size;
     assert.ok(csm.shaders.has(source));
@@ -242,14 +215,14 @@ const assertStreamVariants = async (): Promise<void> => {
     for (let cycle = 0; cycle < 4; cycle++) {
       const first = await load(1);
       const second = await load(2);
-      assert.notEqual(first, source);
-      assert.notEqual(first, previous);
-      assert.equal(first, second, 'opposite flags reuse one clone across chunk commits');
-      assert.equal(first.map, texture);
-      assert.equal(first.defines?.ASHFOX_HAS_LIGHT_BAKE, 1);
-      assert.equal(source.defines?.ASHFOX_HAS_LIGHT_BAKE, undefined);
-      assert.equal(csm.shaders.size, baseline + 1);
-      assert.ok(csm.shaders.has(first));
+      assert.ok(
+        first !== source && first !== previous && first === second && first.map === texture,
+      );
+      assert.ok(
+        first.defines?.ASHFOX_HAS_LIGHT_BAKE === 1 &&
+          source.defines?.ASHFOX_HAS_LIGHT_BAKE === undefined,
+      );
+      assert.ok(csm.shaders.size === baseline + 1 && csm.shaders.has(first));
       first.onBeforeCompile(
         { uniforms: {}, vertexShader: '', fragmentShader: '' } as Parameters<
           THREE.Material['onBeforeCompile']
@@ -259,8 +232,10 @@ const assertStreamVariants = async (): Promise<void> => {
       assert.ok(csm.shaders.get(first), 'compiled uniforms are registered');
       const loaded = world.getLoadedChunks().find((chunk) => chunk.cx === 2)!;
       world.atmosphere!.prepareRoot(loaded.root);
-      assert.equal((loaded.root.getObjectByName('prop') as THREE.Mesh).material, first);
-      assert.equal(csm.shaders.size, baseline + 1);
+      assert.ok(
+        (loaded.root.getObjectByName('prop') as THREE.Mesh).material === first &&
+          csm.shaders.size === baseline + 1,
+      );
       let disposals = 0;
       first.addEventListener('dispose', () => disposals++);
       assert.equal(world.unloadChunk(1, 0), true);
@@ -268,8 +243,7 @@ const assertStreamVariants = async (): Promise<void> => {
       assert.ok(csm.shaders.has(first));
       assert.equal(world.unloadChunk(2, 0), true);
       assert.equal(disposals, 1);
-      assert.equal(csm.shaders.size, baseline);
-      assert.equal(csm.shaders.has(first), false);
+      assert.ok(csm.shaders.size === baseline && !csm.shaders.has(first));
       assert.equal(textureDisposals, 0);
       previous = first;
     }
@@ -277,7 +251,7 @@ const assertStreamVariants = async (): Promise<void> => {
     let disposed = 0;
     final.addEventListener('dispose', () => disposed++);
     world.dispose();
-    assert.equal(disposed, 1, 'world disposal releases the remaining variant');
+    assert.equal(disposed, 1);
     assert.equal(csm.shaders.size, 0);
     await Promise.resolve();
     await Promise.resolve();
@@ -292,41 +266,35 @@ const assertCommitFailureRollback = async (): Promise<void> => {
   const waterMeshes = new Set<THREE.Mesh>();
   const activeWindowBindings = new Set<THREE.Object3D>();
   const activeAtmoRoots = new Set<THREE.Object3D>();
-  const releasedTemplates: string[] = [];
-  const invalidatedTemplates: string[] = [];
+  const released: string[] = [];
+  const invalidated: string[] = [];
   let failBind = false;
   let failPrepareRoot = false;
   let disposed = false;
 
-  const makeChunkScene = () => {
-    const group = new THREE.Group();
-    const waterMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(),
-      new THREE.MeshStandardMaterial({ name: 'world_water' }),
-    );
-    const propMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(),
-      new THREE.MeshStandardMaterial({ name: 'prop_mat' }),
-    );
-    group.add(waterMesh, propMesh);
-    return group;
-  };
-
-  const atmosphereStub: Partial<AshfoxWorldAtmosphere> = {
+  const atmosphere = {
     prepareRoot: (chunkRoot: THREE.Object3D) => {
       activeAtmoRoots.add(chunkRoot);
       if (failPrepareRoot) throw new Error('injected prepareRoot failure');
     },
-    releaseRoot: (chunkRoot: THREE.Object3D) => {
-      activeAtmoRoots.delete(chunkRoot);
-    },
-  };
-  const atmosphere = atmosphereStub as AshfoxWorldAtmosphere;
+    releaseRoot: (chunkRoot: THREE.Object3D) => void activeAtmoRoots.delete(chunkRoot),
+  } as Partial<AshfoxWorldAtmosphere> as AshfoxWorldAtmosphere;
 
   const templateUrls = new WeakMap<AshfoxTemplate, string>();
   const templates: AshfoxTemplateCache = {
     acquire: async (url: string) => {
-      const tpl: AshfoxTemplate = { scene: makeChunkScene(), animations: [] };
+      const group = new THREE.Group();
+      group.add(
+        new THREE.Mesh(
+          new THREE.BoxGeometry(),
+          new THREE.MeshStandardMaterial({ name: 'world_water' }),
+        ),
+        new THREE.Mesh(
+          new THREE.BoxGeometry(),
+          new THREE.MeshStandardMaterial({ name: 'prop_mat' }),
+        ),
+      );
+      const tpl: AshfoxTemplate = { scene: group, animations: [] };
       templateUrls.set(tpl, url);
       return tpl;
     },
@@ -335,95 +303,64 @@ const assertCommitFailureRollback = async (): Promise<void> => {
       return { template, root: template.scene.clone(true) };
     },
     retain: () => {},
-    release: (tpl) => {
-      releasedTemplates.push(templateUrls.get(tpl) ?? '');
-    },
-    invalidate: (url) => {
-      if (url) invalidatedTemplates.push(url);
-    },
+    release: (tpl) => void released.push(templateUrls.get(tpl) ?? ''),
+    invalidate: (url) => void (url && invalidated.push(url)),
     dispose: () => {},
     size: () => 0,
   };
 
-  const streamer = createWorldStreamer({
-    manifest,
-    worldBaseUrl: 'world/',
-    templates,
-    fetchFn: undefined,
-    root,
-    waterMeshes,
-    floraTimeUniform: { value: 0 },
-    floraClones: new Map(),
-    streamSidecars: false,
-    getRenderer: () => undefined,
-    getAtmosphere: () => atmosphere,
-    adoptExportedConfig: () => {},
-    onCommitBatch: () => {},
-    isDisposed: () => disposed,
-    bindWindowMaterials: (chunkRoot) => {
-      if (failBind) throw new Error('injected bind failure');
-      activeWindowBindings.add(chunkRoot);
-      return () => activeWindowBindings.delete(chunkRoot);
-    },
-  });
+  const streamer = createWorldStreamer(
+    makeTestStreamerDeps({
+      manifest,
+      templates,
+      root,
+      waterMeshes,
+      getAtmosphere: () => atmosphere,
+      isDisposed: () => disposed,
+      bindWindowMaterials: (chunkRoot: THREE.Object3D) => {
+        if (failBind) throw new Error('injected bind failure');
+        activeWindowBindings.add(chunkRoot);
+        return () => void activeWindowBindings.delete(chunkRoot);
+      },
+    }),
+  );
+
+  const assertCounts = (mounted: number, rel: number, inv?: number, label = '') => {
+    assert.deepEqual(
+      [
+        streamer.loaded.size,
+        root.children.length,
+        waterMeshes.size,
+        activeWindowBindings.size,
+        activeAtmoRoots.size,
+      ],
+      [mounted, mounted, mounted, mounted, mounted],
+      label,
+    );
+    assert.equal(released.length, rel, label);
+    if (inv !== undefined) assert.equal(invalidated.length, inv, label);
+  };
 
   try {
-    // (a) Exception during binding before loaded.set: zero leftover state, 1 template release, reload succeeds.
     failBind = true;
     await assert.rejects(() => streamer.loadChunk(0, 0), /injected bind failure/);
-    assert.equal(streamer.loaded.size, 0, 'bind failure leaves 0 loaded registrations');
-    assert.equal(root.children.length, 0, 'bind failure leaves 0 scene roots');
-    assert.equal(waterMeshes.size, 0, 'bind failure leaves 0 water meshes');
-    assert.equal(activeWindowBindings.size, 0, 'bind failure leaves 0 window bindings');
-    assert.equal(activeAtmoRoots.size, 0, 'bind failure leaves 0 atmosphere roots');
-    assert.equal(releasedTemplates.length, 1, 'bind failure releases template exactly once');
-    assert.equal(invalidatedTemplates.length, 1, 'bind failure invalidates template once');
-
+    assertCounts(0, 1, 1, 'bind failure rollback');
     failBind = false;
-    const reloadedA = await streamer.loadChunk(0, 0);
-    assert.ok(reloadedA, 'reload after bind failure succeeds');
-    assert.equal(streamer.loaded.size, 1);
-    assert.equal(root.children.length, 1);
-    assert.equal(waterMeshes.size, 1);
-    assert.equal(activeWindowBindings.size, 1);
-    assert.equal(activeAtmoRoots.size, 1);
+    assert.ok(await streamer.loadChunk(0, 0));
+    assertCounts(1, 1, undefined, 'reload after bind failure');
     assert.equal(streamer.unloadChunk(0, 0), true);
-    assert.equal(streamer.loaded.size, 0);
-    assert.equal(root.children.length, 0);
-    assert.equal(waterMeshes.size, 0);
-    assert.equal(activeWindowBindings.size, 0);
-    assert.equal(activeAtmoRoots.size, 0);
-    assert.equal(releasedTemplates.length, 2, 'unload after reload releases template once');
+    assertCounts(0, 2, undefined, 'unload after reload');
 
-    // (b) Exception in prepareRoot after loaded.set: zero leftover state, 1 template release, reload succeeds.
-    releasedTemplates.length = 0;
-    invalidatedTemplates.length = 0;
+    released.length = invalidated.length = 0;
     failPrepareRoot = true;
     await assert.rejects(() => streamer.loadChunk(0, 0), /injected prepareRoot failure/);
-    assert.equal(streamer.loaded.size, 0, 'prepareRoot failure leaves 0 loaded registrations');
-    assert.equal(root.children.length, 0, 'prepareRoot failure leaves 0 scene roots');
-    assert.equal(waterMeshes.size, 0, 'prepareRoot failure leaves 0 water meshes');
-    assert.equal(activeWindowBindings.size, 0, 'prepareRoot failure leaves 0 window bindings');
-    assert.equal(activeAtmoRoots.size, 0, 'prepareRoot failure leaves 0 atmosphere roots');
-    assert.equal(releasedTemplates.length, 1, 'prepareRoot failure releases template exactly once');
-    assert.equal(invalidatedTemplates.length, 1, 'prepareRoot failure invalidates template once');
-
+    assertCounts(0, 1, 1, 'prepareRoot failure rollback');
     failPrepareRoot = false;
-    const reloadedB = await streamer.loadChunk(0, 0);
-    assert.ok(reloadedB, 'reload after prepareRoot failure succeeds');
-    assert.equal(streamer.loaded.size, 1);
-    assert.equal(root.children.length, 1);
-    assert.equal(waterMeshes.size, 1);
-    assert.equal(activeWindowBindings.size, 1);
-    assert.equal(activeAtmoRoots.size, 1);
+    assert.ok(await streamer.loadChunk(0, 0));
+    assertCounts(1, 1, undefined, 'reload after prepareRoot failure');
     disposed = true;
     streamer.dispose();
-    assert.equal(streamer.loaded.size, 0);
-    assert.equal(root.children.length, 0);
-    assert.equal(waterMeshes.size, 0);
-    assert.equal(activeWindowBindings.size, 0);
-    assert.equal(activeAtmoRoots.size, 0);
-    assert.equal(releasedTemplates.length, 2, 'dispose after reload releases template once');
+    assertCounts(0, 2, undefined, 'dispose after reload');
   } finally {
     disposed = true;
     streamer.dispose();
@@ -431,13 +368,10 @@ const assertCommitFailureRollback = async (): Promise<void> => {
 };
 
 const assertLateTemplateReleaseOnSidecarAbort = async (): Promise<void> => {
-  const flushMicrotasks = async (): Promise<void> => {
+  const flushMicrotasks = async () => {
     for (let i = 0; i < 6; i++) await Promise.resolve();
   };
-  const empty = await new GLTFLoader().parseAsync(
-    '{"asset":{"version":"2.0"},"scenes":[{}],"scene":0}',
-    '',
-  );
+  const empty = await emptyGltf();
 
   for (const order of ['abort-before-glb', 'glb-before-abort'] as const) {
     for (const withLiveConsumer of [false, true]) {
@@ -453,55 +387,36 @@ const assertLateTemplateReleaseOnSidecarAbort = async (): Promise<void> => {
       const templates = createTemplateCache({
         loadAsync: async () => {
           glbRequested = true;
-          await new Promise<void>((resolve) => {
-            resolveGlb = resolve;
-          });
+          await new Promise<void>((r) => (resolveGlb = r));
           const scene = new THREE.Group();
           const geometry = new THREE.BoxGeometry();
-          geometry.addEventListener('dispose', () => {
-            geometryDisposals++;
-          });
+          geometry.addEventListener('dispose', () => geometryDisposals++);
           const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ name: 'prop' }));
           mesh.name = 'prop';
           scene.add(mesh);
           return { ...empty, scene };
         },
       });
-
       const fetchFn: typeof fetch = (_input, init) => {
         sidecarRequests++;
         return new Promise((_resolve, reject) => {
-          const onAbort = () => {
-            const err = new Error('Sidecar fetch aborted');
-            err.name = 'AbortError';
-            reject(err);
-          };
-          if (init?.signal?.aborted) {
-            onAbort();
-            return;
-          }
-          init?.signal?.addEventListener('abort', onAbort, { once: true });
+          const onAbort = () =>
+            reject(Object.assign(new Error('Sidecar fetch aborted'), { name: 'AbortError' }));
+          if (init?.signal?.aborted) onAbort();
+          else init?.signal?.addEventListener('abort', onAbort, { once: true });
         });
       };
-
-      const streamer = createWorldStreamer({
-        manifest,
-        worldBaseUrl: 'world/',
-        templates,
-        fetchFn,
-        signal: controller.signal,
-        root,
-        waterMeshes: new Set(),
-        floraTimeUniform: { value: 0 },
-        floraClones: new Map(),
-        streamSidecars: true,
-        getRenderer: () => undefined,
-        getAtmosphere: () => undefined,
-        adoptExportedConfig: () => {},
-        onCommitBatch: () => {},
-        isDisposed: () => disposed,
-        bindWindowMaterials: () => {},
-      });
+      const streamer = createWorldStreamer(
+        makeTestStreamerDeps({
+          manifest,
+          templates,
+          fetchFn,
+          signal: controller.signal,
+          root,
+          streamSidecars: true,
+          isDisposed: () => disposed,
+        }),
+      );
 
       try {
         const loadPromise = streamer.loadChunk(0, 0);
@@ -509,46 +424,40 @@ const assertLateTemplateReleaseOnSidecarAbort = async (): Promise<void> => {
           ? templates.acquire('world/chunks/c_0_0.glb')
           : undefined;
         await flushMicrotasks();
-        assert.equal(glbRequested, true, `${label}: GLB load started`);
-        assert.equal(sidecarRequests, 2, `${label}: sidecar fetches pending`);
+        assert.ok(glbRequested && sidecarRequests === 2, label);
 
         if (order === 'abort-before-glb') {
           controller.abort();
-          assert.equal(await loadPromise, undefined, `${label}: aborted load settles undefined`);
+          assert.equal(await loadPromise, undefined, label);
           resolveGlb!();
         } else {
           resolveGlb!();
           await flushMicrotasks();
           controller.abort();
-          assert.equal(await loadPromise, undefined, `${label}: aborted load settles undefined`);
+          assert.equal(await loadPromise, undefined, label);
         }
 
         await flushMicrotasks();
         disposed = true;
         streamer.dispose();
         await flushMicrotasks();
-
-        assert.equal(streamer.loaded.size, 0, `${label}: no chunk mounted`);
-        assert.equal(root.children.length, 0, `${label}: no scene root mounted`);
-        assert.equal(templates.size(), 0, `${label}: no retained orphan in template cache`);
+        assert.ok(
+          streamer.loaded.size === 0 && root.children.length === 0 && templates.size() === 0,
+          label,
+        );
 
         if (liveConsumerPromise) {
           const liveTpl = await liveConsumerPromise;
-          assert.equal(geometryDisposals, 0, `${label}: live consumer keeps template alive`);
+          assert.equal(geometryDisposals, 0, label);
           const liveMesh = liveTpl.scene.getObjectByName('prop');
-          assert.ok(liveMesh instanceof THREE.Mesh, `${label}: live consumer scene remains usable`);
           assert.ok(
-            liveMesh.geometry.getAttribute('position').count > 0,
-            `${label}: live consumer geometry remains readable`,
+            liveMesh instanceof THREE.Mesh && liveMesh.geometry.getAttribute('position').count > 0,
+            label,
           );
           templates.release(liveTpl);
           await flushMicrotasks();
         }
-        assert.equal(
-          geometryDisposals,
-          1,
-          `${label}: geometry disposed exactly once after last owner releases`,
-        );
+        assert.equal(geometryDisposals, 1, label);
       } finally {
         disposed = true;
         streamer.dispose();
@@ -579,7 +488,6 @@ export async function run(arg: { manifest: AshfoxWorldManifest; cameraSpawn: any
   };
   const gl = renderer.getContext();
 
-  // 1. Default post exposure holds fixed 2^127 across all time stages and restores 1 on dispose.
   const expScene = new THREE.Scene();
   const expCam = new THREE.PerspectiveCamera(46, 64 / 48, 0.25, 500);
   const runtime = createAshfoxRuntime({
@@ -609,17 +517,6 @@ export async function run(arg: { manifest: AshfoxWorldManifest; cameraSpawn: any
   const restoredExposure = renderer.toneMappingExposure;
   runtime.dispose();
 
-  // 2. All 4 quality tiers render shadows + point-shadow fade + slot reassignment cleanly.
-  const tierResults: Record<string, {
-    glErr: number;
-    incompleteZeroShadow: boolean;
-    incompleteLit: boolean;
-    completedFullShadow: boolean;
-    reassignedSlot: boolean;
-    activeMapsAfterMove: number;
-    leakedTextures: number;
-  }> = {};
-
   // Warm up Three.js one-time internal renderer texture before per-tier leak accounting.
   {
     const warmScene = new THREE.Scene();
@@ -637,6 +534,15 @@ export async function run(arg: { manifest: AshfoxWorldManifest; cameraSpawn: any
     warmBox.material.dispose();
   }
 
+  const tierResults: Record<string, {
+    glErr: number;
+    incompleteZeroShadow: boolean;
+    incompleteLit: boolean;
+    completedFullShadow: boolean;
+    reassignedSlot: boolean;
+    activeMapsAfterMove: number;
+    leakedTextures: number;
+  }> = {};
   for (const [tier, spec] of Object.entries(LOOK_QUALITY_TIERS) as [
     LookQualityTier,
     (typeof LOOK_QUALITY_TIERS)[LookQualityTier],
@@ -656,11 +562,7 @@ export async function run(arg: { manifest: AshfoxWorldManifest; cameraSpawn: any
       root.add(mesh);
       return mesh;
     });
-    const lighting = createWorldLighting(
-      root,
-      { ...arg.manifest.worldState!, defaultStage: 'night' },
-      { quality: tier },
-    );
+    const lighting = createWorldLighting(root, { ...arg.manifest.worldState!, defaultStage: 'night' }, { quality: tier });
     const atmo = createAshfoxWorldAtmosphere(scene, renderer, { quality: tier });
     let incompleteZeroShadow = true;
     let incompleteLit = true;
@@ -686,15 +588,11 @@ export async function run(arg: { manifest: AshfoxWorldManifest; cameraSpawn: any
         lighting.renderPointShadows(renderer, scene, camera);
         renderer.render(scene, camera);
       }
-      completedFullShadow = previouslyShadowed.every(
-        (l) => l.shadow.intensity === 1 && !l.shadow.needsUpdate,
-      );
+      completedFullShadow = previouslyShadowed.every((l) => l.shadow.intensity === 1 && !l.shadow.needsUpdate);
       camera.position.z = 25;
       camera.lookAt(0, 0, 0);
       atmo.update(camera, 0.1);
-      if (spec.shadowedPointLights > 0) {
-        reassignedSlot = previouslyShadowed.some((l) => !l.castShadow);
-      }
+      if (spec.shadowedPointLights > 0) reassignedSlot = previouslyShadowed.some((l) => !l.castShadow);
       lighting.renderPointShadows(renderer, scene, camera);
       renderer.render(scene, camera);
       activeMapsAfterMove = slots.filter((l) => l.shadow.map).length;
@@ -723,10 +621,7 @@ const runAll = async (): Promise<void> => {
   await assertStreamVariants();
   await assertCommitFailureRollback();
   await assertLateTemplateReleaseOnSidecarAbort();
-  const cameraSpawn = testCamera(126.75, {
-    preset: 'fixed_exposure',
-    ev_compensation: 0.25,
-  });
+  const cameraSpawn = testCamera(126.75, { preset: 'fixed_exposure', ev_compensation: 0.25 });
   const res = await runBrowserModule<{
     stageExposures: number[];
     restoredExposure: number;
@@ -750,13 +645,19 @@ const runAll = async (): Promise<void> => {
     (typeof LOOK_QUALITY_TIERS)[LookQualityTier],
   ][]) {
     const r = res.tierResults[tier];
-    assert.equal(r.glErr, 0, `${tier}: zero WebGL2 errors`);
-    assert.equal(r.incompleteZeroShadow, true, `${tier}: incomplete cube hides shadow`);
-    assert.equal(r.incompleteLit, true, `${tier}: incomplete cube keeps lamp lit`);
-    assert.equal(r.completedFullShadow, true, `${tier}: completed cube fades to 1`);
-    assert.equal(r.reassignedSlot, true, `${tier}: camera move reassigns point-shadow slot`);
-    assert.equal(r.activeMapsAfterMove, spec.shadowedPointLights);
-    assert.equal(r.leakedTextures, 0, `${tier}: zero leaked GPU textures after disposal`);
+    assert.deepEqual(
+      [
+        r.glErr,
+        r.incompleteZeroShadow,
+        r.incompleteLit,
+        r.completedFullShadow,
+        r.reassignedSlot,
+        r.activeMapsAfterMove,
+        r.leakedTextures,
+      ],
+      [0, true, true, true, true, spec.shadowedPointLights, 0],
+      tier,
+    );
   }
   console.log('csmstream: pure budgets/variants + real WebGL2 multi-tier shadows & post verified');
 };

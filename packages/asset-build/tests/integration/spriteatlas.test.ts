@@ -16,8 +16,15 @@ import {
   decodePackPng,
   encodePackPng,
 } from '../../../../packages/asset-build/src/packs/game/raster';
+import {
+  exportSpec,
+  gamePackSpec,
+  pkgSpec,
+  showcaseSource,
+  workspaceConfig,
+  writeWorkspace,
+} from './support/workspace';
 
-const ROOT = path.resolve(__dirname, '../../../..');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-spriteatlas-'));
 
 const readPng = (png: Uint8Array) => {
@@ -66,60 +73,21 @@ const makeSpritePack = async (
 
 const main = async () => {
   const project = path.join(temp, 'project');
-  const configPath = path.join(project, '.ashfoxworkspace');
-  fs.mkdirSync(path.join(project, 'assets/sprites'), { recursive: true });
   const spriteNames = ['stitched_panel', 'seed_pouch'] as const;
-  for (const name of spriteNames) {
-    fs.copyFileSync(
-      path.join(ROOT, `docs/showcase/assets/sprites/${name}.ashfox`),
-      path.join(project, `assets/sprites/${name}.ashfox`),
-    );
-  }
-  fs.writeFileSync(
-    configPath,
-    JSON.stringify({
-      format: 'ashfox-workspace',
-      version: 1,
-      name: 'sprite-atlas-test',
-      packages: [
-        {
-          name: 'sprites',
-          root: 'assets/sprites',
-          manifest: {
-            format: 'ashfox-package',
-            version: 1,
-            entries: spriteNames.map((name) => ({ name, path: `${name}.ashfox` })),
-            modules: [],
-            dependencies: [],
-          },
-        },
-      ],
-      include: ['assets/**/*.ashfox'],
-      ignore: [],
-      build: { directory: 'dist/build' },
-      exports: spriteNames.map((name) => ({
-        name,
-        entry: { packageName: 'sprites', entryName: name },
-        format: 'png',
-        directory: `dist/${name}`,
-      })),
+  const configPath = writeWorkspace(
+    project,
+    workspaceConfig('sprite-atlas-test', [pkgSpec('sprites', 'assets/sprites', spriteNames)], {
+      exports: spriteNames.map((name) => exportSpec(name, 'sprites', name, 'png')),
       packs: [
-        {
-          name: 'ui_game',
-          format: 'game_assets',
-          directory: 'dist/game',
-          archive: false,
-          audio: 'wav',
-          unitsPerMeter: 1,
-          pixelsPerUnit: 16,
-          spriteFilter: 'nearest',
-          assets: [
-            { id: 'ui.panel', source: 'stitched_panel', path: 'sprites/ui' },
-            { id: 'item.pouch', source: 'seed_pouch', path: 'sprites/items' },
-          ],
-        },
+        gamePackSpec('ui_game', [
+          { id: 'ui.panel', source: 'stitched_panel', path: 'sprites/ui' },
+          { id: 'item.pouch', source: 'seed_pouch', path: 'sprites/items' },
+        ]),
       ],
     }),
+    Object.fromEntries(
+      spriteNames.map((n) => [`assets/sprites/${n}.ashfox`, showcaseSource(`sprites/${n}.ashfox`)]),
+    ),
   );
 
   const bundle = await compileNodeBundle(readSnapshot(configPath), 'test-toolchain', undefined, {

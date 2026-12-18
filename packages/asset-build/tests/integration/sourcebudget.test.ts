@@ -26,6 +26,7 @@ import {
 import { INDEX_PATH, INDEX_SOURCE } from '../../../../packages/engine-core/tests/support/defaults';
 import type { DiskCacheContext } from '../../../../packages/asset-build/src/node/diskCache';
 import { planWorkspaceExecution } from '../../../../packages/asset-build/src/node/entryPlan';
+import { pkgSpec, workspaceConfig } from './support/workspace';
 
 // Literal contract boundaries intentionally independent of production constants.
 const MAX_FILES = 512;
@@ -45,31 +46,15 @@ sprite sprite_${i} {
 };
 
 const workspaceJson = (count: number): string =>
-  JSON.stringify({
-    format: 'ashfox-workspace',
-    version: 1,
-    name: 'source_budget',
-    packages: [
-      {
-        name: 'sprites',
-        root: 'assets/sprites',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          entries: Array.from({ length: count }, (_, i) => ({
-            name: `sprite_${i}`,
-            path: `sprite_${i}.ashfox`,
-          })),
-          modules: [],
-          dependencies: [],
-        },
-      },
-    ],
-    include: ['assets/**/*.ashfox'],
-    ignore: [],
-    build: { directory: 'dist/build' },
-    exports: [],
-  });
+  JSON.stringify(
+    workspaceConfig('source_budget', [
+      pkgSpec(
+        'sprites',
+        'assets/sprites',
+        Array.from({ length: count }, (_, i) => `sprite_${i}`),
+      ),
+    ]),
+  );
 
 const makeSnapshot = (root: string, files: readonly DirectoryFile[]): Snapshot => {
   const configuration = workspaceJson(files.length);

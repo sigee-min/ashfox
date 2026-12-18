@@ -1,52 +1,52 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import path from 'node:path';
 import os from 'node:os';
-import {
-  actorFiles,
-  streetConfig,
-  streetModels,
-} from '../../../../../packages/engine-core/tests/support/streetModels';
-import {
-  readBlock,
-  blockDimensions,
-} from '../../../../../packages/engine-core/tests/support/highrise';
-import { streetFile } from './worldgates';
-import { captureWorldFrames, declaredWorldShot, type WorldShot } from './worldcapture';
-
+import path from 'node:path';
+import { MeshoptDecoder } from 'meshoptimizer';
+import { type Group, type Mesh, PerspectiveCamera, Vector3 } from 'three';
 import { decodePngBytesRgba, type WorldGltfBundle, type WorldProduct } from '@ashfox/engine-core';
-import { readWorldManifest } from '../../../../../packages/library/sdk/spec/worldManifest';
-import {
-  bindHorizonTiles,
-  LifeWalker,
-} from '../../../../../packages/library/sdk/three/adapters/v185';
 import {
   plazaAreaM2,
   treeCanopyAreaM2,
   villageTreeSpaceOf,
 } from '../../../../../packages/engine-core/src/compiler/world/village/villageTrees';
-import { createFileLoader } from './sdkreal';
-import { MeshoptDecoder } from 'meshoptimizer';
-import { type Mesh, type Group, PerspectiveCamera, Vector3 } from 'three';
+import {
+  blockDimensions,
+  readBlock,
+} from '../../../../../packages/engine-core/tests/support/highrise';
+import {
+  actorFiles,
+  streetConfig,
+  streetModels,
+} from '../../../../../packages/engine-core/tests/support/streetModels';
+import { readWorldManifest } from '../../../../../packages/library/sdk/spec/worldManifest';
+import {
+  bindHorizonTiles,
+  LifeWalker,
+} from '../../../../../packages/library/sdk/three/adapters/v185';
 import { displayLuma } from './nightgrade';
+import { withTempDir, writeFiles } from './observecheck';
+import { createFileLoader } from './sdkreal';
+import { captureWorldFrames, declaredWorldShot, type WorldShot } from './worldcapture';
+import { streetFile } from './worldgates';
 
 // Median grade at station 4 is 13.11 m. The two axis views share a 1.7 m eye.
 const axis = 'at = (-96, 14.81, -30); target = (0, 19, -30);';
 const preview = (name: string, stage: string, pose: string, fov = 62) =>
   `preview ${name} { camera = perspective; ${pose} camera { fov = ${fov}; } stage = ${stage}; weather = clear; size = (720, 450); }`;
-const day = 'boulevard_day_axis',
-  night = 'boulevard_night_axis',
-  walk = 'sidewalk_eye',
-  plaza = 'village_plaza_trees';
+const day = 'boulevard_day_axis';
+const night = 'boulevard_night_axis';
+const walk = 'sidewalk_eye';
+const plaza = 'village_plaza_trees';
 const previews = [
   preview(day, 'noon', axis),
   preview(night, 'night', axis),
   // Station 28 on the walk band, 11.19 m grade plus 0.18 m curb and 1.7 m eye.
   preview(walk, 'golden_hour', 'at = (-72,13.07,-9.55); target = (0,7.6,-54);', 48),
 ];
-// Assemble the same module variants as highrise.boulevardProbe on the first boulevard.
 const wall =
   'streetwall { podiums = [concourse, foyer]; variants = [storey.inset, storey.center, storey.outset]; crown = attic; floors = (20, 40); }';
+
 const cbdFile = (root: string, dressed: boolean) => {
   const name = 'cbd_boulevard';
   const source = fs.readFileSync(
@@ -57,21 +57,15 @@ const cbdFile = (root: string, dressed: boolean) => {
     'utf8',
   );
   const models = streetModels(['flock_bird']);
-  const people = ['npc_commuter_casual', 'npc_commuter_coat', 'npc_commuter_suit'].map((name) => ({
-    name,
-    path: name + '.ashfox',
+  const people = ['npc_commuter_casual', 'npc_commuter_coat', 'npc_commuter_suit'].map((n) => ({
+    name: n,
+    path: `${n}.ashfox`,
   }));
   const buildings = (dressed ? Object.keys(blockDimensions) : []).map((id) => {
-    const file = 'assets/structures/blocks/' + id + '.ashfox';
-    const source = readBlock(file);
-    assert.ok(source);
-    return {
-      path: file,
-      // Scope each local palette key to its module. The four isolated highrise fixtures
-      // otherwise duplicate an inline palette in a single workspace. Block states stay identical.
-      source: source.replace(/\bstone\b/g, id + '_stone'),
-      id,
-    };
+    const file = `assets/structures/blocks/${id}.ashfox`;
+    const src = readBlock(file);
+    assert.ok(src);
+    return { path: file, source: src.replace(/\bstone\b/g, `${id}_stone`), id };
   });
   const imports = [
     ...buildings,
@@ -79,36 +73,28 @@ const cbdFile = (root: string, dressed: boolean) => {
   ]
     .map((b) => `import "../${b.path.slice(7)}" as ${b.id};`)
     .join('\n');
-  const entry = 'assets/worlds/' + name + '.ashfox';
+  const entry = `assets/worlds/${name}.ashfox`;
   const composed = source
-    .replace('{', '{\n' + imports + '\n')
-    .replace(/boulevard \w+ \{/, previews.join('\n') + '\n$&\n' + (dressed ? wall : ''));
-  const files = [
-    ...models.files,
-    ...actorFiles(people),
-    ...buildings,
-    { path: entry, source: composed },
-  ];
-  for (const file of files) {
-    const dest = path.join(root, file.path);
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.writeFileSync(dest, file.source);
-  }
-  fs.writeFileSync(
-    path.join(root, '.ashfoxworkspace'),
-    JSON.stringify(streetConfig(name, models.cfg, people, buildings)),
-  );
+    .replace('{', `{\n${imports}\n`)
+    .replace(/boulevard \w+ \{/, `${previews.join('\n')}\n$&\n${dressed ? wall : ''}`);
+  writeFiles(root, {
+    ...Object.fromEntries(
+      [...models.files, ...actorFiles(people), ...buildings].map((f) => [f.path, f.source]),
+    ),
+    [entry]: composed,
+    '.ashfoxworkspace': JSON.stringify(streetConfig(name, models.cfg, people, buildings)),
+  });
   return path.join(root, entry);
 };
+
 const districtFile = () => {
   const file = streetFile('district');
   const v = preview(plaza, 'noon', 'at = (0, 35, 6); target = (-9, 36, -18);');
-  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/}\s*$/, v + '\n}'));
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/}\s*$/, `${v}\n}`));
   return file;
 };
 
-// Load the emitted horizon independently of the still. Only the tower mesh carries
-// scheduled window glow, so terrain and water cannot satisfy this assertion.
+// Load the emitted horizon independently of the still. Only the tower mesh carries scheduled window glow.
 const proxyHandoff = async (root: string, bundle: WorldGltfBundle) => {
   const manifest = readWorldManifest(JSON.parse(bundle.manifestJson));
   const file = path.join(root, 'horizon.glb');
@@ -125,11 +111,11 @@ const proxyHandoff = async (root: string, bundle: WorldGltfBundle) => {
   assert.equal(towers.length, 1);
   const tower = towers[0]!;
   const tiles = bindHorizonTiles(scene, manifest);
-  const keys = manifest.chunks.map((c) => c.cx + '_' + c.cz);
-  const visible = (loaded: string[]) => {
-    tiles.refresh(new Set(loaded));
-    return tower.geometry.drawRange.count;
-  };
+  const keys = manifest.chunks.map((c) => `${c.cx}_${c.cz}`);
+  const visible = (loaded: string[]) => (
+    tiles.refresh(new Set(loaded)),
+    tower.geometry.drawRange.count
+  );
   try {
     const total = visible([]);
     assert.ok(total > 0 && total === tower.geometry.index?.count);
@@ -147,10 +133,10 @@ const proxyHandoff = async (root: string, bundle: WorldGltfBundle) => {
     tiles.dispose();
   }
 };
+
 const decode = (frame: Buffer) => {
   const image = decodePngBytesRgba(frame);
-  assert.ok(image);
-  assert.deepEqual([image.width, image.height], [720, 450]);
+  assert.ok(image && image.width === 720 && image.height === 450);
   return image.rgba;
 };
 type Pixels = ReturnType<typeof decode>;
@@ -189,8 +175,7 @@ const cameraFor = (shot: WorldShot) => {
     };
   };
 };
-// Reproduce the first observation tick and project the fixture actors (18 units at 16/m).
-// Require distinct teal costume pixels that disappear in the identical no-life frame.
+
 const sidewalk = (frame: Pixels, control: Pixels, world: WorldProduct, shot: WorldShot) => {
   const project = cameraFor(shot);
   const seen = new Set<number>();
@@ -209,7 +194,6 @@ const sidewalk = (frame: Pixels, control: Pixels, world: WorldProduct, shot: Wor
       seen.add(i);
       return true;
     });
-
     if (changed >= Math.max(4, height * height * 0.035)) figures++;
   }
   const canopy =
@@ -217,7 +201,7 @@ const sidewalk = (frame: Pixels, control: Pixels, world: WorldProduct, shot: Wor
     (720 * 200);
   return { canopy, figures };
 };
-// Cool panes sit directly above a warm sill. Sky and mountain haze lack this edge.
+
 const glass = (frame: Pixels) => (r: number, g: number, b: number, i: number) => {
   if (g - r < 12 || g - r > 20 || b - g < 3 || b - g > 18 || b >= 130 || g <= 57) return false;
   for (let row = 1; row <= 5; row++) {
@@ -226,30 +210,27 @@ const glass = (frame: Pixels) => (r: number, g: number, b: number, i: number) =>
   }
   return false;
 };
-// Sample both walls above the horizon (y=241). The inner strips bordering the
-// sky gap are the far towers. Require glazing in every strip, not just on average.
-const facades = (frame: Pixels) => {
-  const bands = [
-    [205, 275],
-    [275, 295],
-    [295, 312],
-    [408, 425],
-    [425, 445],
-    [445, 515],
-    [530, 620],
-  ] as const;
-  return bands.map(([a, b]) => count(frame, a, b, 10, 190, glass(frame)) / ((b - a) * 180));
-};
-// Standard deviation of display luma on paired near, middle and far tower faces.
+const facades = (frame: Pixels) =>
+  (
+    [
+      [205, 275],
+      [275, 295],
+      [295, 312],
+      [408, 425],
+      [425, 445],
+      [445, 515],
+      [530, 620],
+    ] as const
+  ).map(([a, b]) => count(frame, a, b, 10, 190, glass(frame)) / ((b - a) * 180));
 const depth = (frame: Pixels) =>
   [
     [0, 130, 535, 620],
     [208, 270, 450, 512],
     [286, 311, 409, 434],
   ].map(([a, b, c, d]) => {
-    let sum = 0,
-      squares = 0,
-      n = 0;
+    let sum = 0;
+    let squares = 0;
+    let n = 0;
     for (const [x, y] of [
       [a, b],
       [c, d],
@@ -270,20 +251,13 @@ const lightMetrics = (dayFrame: Pixels, frame: Pixels, world: WorldProduct, shot
     if (light.fixture !== 'street_lamp' || Math.abs(light.position[2] - shot.camPos[2]) > 20)
       continue;
     const { visible, x, y } = project(new Vector3(...light.position));
-    if (!visible) continue;
-    const bright = count(
-      frame,
-      x - 4,
-      x + 5,
-      y - 4,
-      y + 5,
-      (r, g, b) => r > 145 && g > 165 && b > 165,
-    );
-
-    if (bright >= 2) lamps++;
+    if (
+      visible &&
+      count(frame, x - 4, x + 5, y - 4, y + 5, (r, g, b) => r > 145 && g > 165 && b > 165) >= 2
+    )
+      lamps++;
   }
   const isPane = glass(dayFrame);
-  // Measure warm night output only where the matched noon frame resolves actual glazing.
   const windows = [
     [205, 312],
     [408, 620],
@@ -303,19 +277,6 @@ const lightMetrics = (dayFrame: Pixels, frame: Pixels, world: WorldProduct, shot
   );
   return { lamps, windows };
 };
-// Compare the physical crown fraction and the orchard crown crop separately.
-const villageMetrics = (frame: Pixels, world: WorldProduct) => {
-  const settlement = world.settlements[0]!;
-  const village = settlement.village!;
-  const band = settlement.theme!.plaza_trees.coverage;
-  const area = village.props
-    .filter((p) => villageTreeSpaceOf(p.id) === 'plaza')
-    .reduce((a, p) => a + treeCanopyAreaM2(world.growth, p.asset), 0);
-  const coverage = Math.min(1, area / plazaAreaM2(village.plazaRadius));
-  const canopy =
-    count(frame, 190, 440, 70, 220, (r, g, b) => g > r + 18 && g > b + 10) / (250 * 150);
-  return { band, coverage, canopy };
-};
 
 let directory: string;
 const artifacts = () => {
@@ -327,36 +288,32 @@ const artifacts = () => {
   return directory;
 };
 const save = (name: string, frame: Buffer) => {
-  fs.writeFileSync(path.join(artifacts(), name + '.png'), frame);
+  fs.writeFileSync(path.join(artifacts(), `${name}.png`), frame);
   return decode(frame);
 };
 const report = (name: string, metrics: object) => {
   const json = JSON.stringify(metrics);
-  fs.writeFileSync(path.join(artifacts(), name + '.json'), json + '\n');
+  fs.writeFileSync(path.join(artifacts(), `${name}.json`), `${json}\n`);
   console.log(name, json);
 };
-const temporaryCbd = async <T>(
-  dressed: boolean,
-  run: (file: string, root: string) => Promise<T>,
-) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-boulevard-'));
-  try {
+const temporaryCbd = <T>(dressed: boolean, run: (file: string, root: string) => Promise<T>) =>
+  withTempDir('ashfox-boulevard-', (root) => {
     const file = cbdFile(root, dressed);
     fs.copyFileSync(file, path.join(artifacts(), dressed ? 'composed.ashfox' : 'control.ashfox'));
-    return await run(file, root);
-  } finally {
-    fs.rmSync(root, { force: true, recursive: true });
-  }
-};
+    return run(file, root);
+  });
 const verifyGlass = (coverage: number[]) =>
   assert.ok(
     coverage.every((n) => n > 0.005),
     'glazed streetwall on both sides',
   );
+
 export const captureAxes = async () =>
   temporaryCbd(true, async (file, root) => {
     console.log('CBD capture evidence', artifacts());
-    let world!: WorldProduct, bundle!: WorldGltfBundle, shot!: WorldShot;
+    let world!: WorldProduct;
+    let bundle!: WorldGltfBundle;
+    let shot!: WorldShot;
     const frames = await captureWorldFrames(
       file,
       (p) => {
@@ -364,11 +321,12 @@ export const captureAxes = async () =>
         bundle = p.worldView!.bundles.get(day)!;
         shot = declaredWorldShot(p, night);
         const noon = declaredWorldShot(p, day);
-        assert.equal(noon.stage, 'noon');
-        assert.equal(shot.stage, 'night');
-        assert.equal(noon.resolvedCamera.fov, shot.resolvedCamera.fov);
-        assert.deepEqual(noon.camPos, shot.camPos);
-        assert.deepEqual(noon.lookAt, shot.lookAt);
+        assert.ok(
+          noon.stage === 'noon' &&
+            shot.stage === 'night' &&
+            noon.resolvedCamera.fov === shot.resolvedCamera.fov,
+        );
+        assert.deepEqual([noon.camPos, noon.lookAt], [shot.camPos, shot.lookAt]);
         return [noon, shot];
       },
       { sharedViews: [day, night] },
@@ -384,6 +342,7 @@ export const captureAxes = async () =>
     report(night, lighting);
     return { lighting, coverage, contrast };
   });
+
 export const testDayAxis = async ({
   coverage,
   contrast,
@@ -402,6 +361,7 @@ export const testDayAxis = async ({
     assert.throws(() => verifyGlass(bare), /glazed streetwall/);
   });
 };
+
 export const testNightAxis = ({ lighting }: Awaited<ReturnType<typeof captureAxes>>) => {
   assert.ok(lighting.lamps >= 2, 'lit streetlamp heads');
   assert.ok(
@@ -409,9 +369,11 @@ export const testNightAxis = ({ lighting }: Awaited<ReturnType<typeof captureAxe
     'lit panes on both sides',
   );
 };
+
 export const testSidewalk = async () =>
   temporaryCbd(true, async (file) => {
-    let world!: WorldProduct, shot!: WorldShot;
+    let world!: WorldProduct;
+    let shot!: WorldShot;
     const frames = await captureWorldFrames(
       file,
       (p) => {
@@ -427,19 +389,25 @@ export const testSidewalk = async () =>
     assert.ok(metrics.canopy >= 0.04, 'upper band street foliage');
     assert.ok(metrics.figures >= 8, 'visible sidewalk commuters');
   });
+
 export const testVillagePlaza = async () => {
   let world!: WorldProduct;
   const frames = await captureWorldFrames(
     districtFile(),
-    (p) => {
-      world = p.worldView!.world;
-      return [declaredWorldShot(p, plaza)];
-    },
+    (p) => ((world = p.worldView!.world), [declaredWorldShot(p, plaza)]),
     { sharedViews: [plaza] },
   );
-  const metrics = villageMetrics(save(plaza, frames[0]!), world);
-  report(plaza, metrics);
-  const { coverage, band, canopy } = metrics;
+  const settlement = world.settlements[0]!;
+  const village = settlement.village!;
+  const band = settlement.theme!.plaza_trees.coverage;
+  const area = village.props
+    .filter((p) => villageTreeSpaceOf(p.id) === 'plaza')
+    .reduce((a, p) => a + treeCanopyAreaM2(world.growth, p.asset), 0);
+  const coverage = Math.min(1, area / plazaAreaM2(village.plazaRadius));
+  const canopy =
+    count(save(plaza, frames[0]!), 190, 440, 70, 220, (r, g, b) => g > r + 18 && g > b + 10) /
+    (250 * 150);
+  report(plaza, { band, coverage, canopy });
   assert.ok(coverage >= band[0] && coverage <= band[1], 'plaza crown area');
   assert.ok(canopy >= band[0] && canopy <= band[1], 'visible plaza foliage');
 };

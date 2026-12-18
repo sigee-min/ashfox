@@ -1,16 +1,20 @@
 'use strict';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { compileNodeBundle, readSnapshot, type CompiledBundle } from '@ashfox/asset-build';
 import * as deliveryContract from '../../../../packages/asset-build/src/bundle/delivery/contract';
 import { structureDeliveryStrategy } from '../../../../packages/asset-build/src/bundle/delivery/structure';
 import { verifyCatalogAsset } from '../../../../packages/asset-build/src/node/verifyAssets';
 import { BEDROCK_ACTOR_SOURCE } from './support/actor';
+import {
+  exportSpec,
+  pkgSpec,
+  withTempDir,
+  workspaceConfig,
+  writeWorkspace,
+} from './support/workspace';
 
 process.env.ASHFOX_JOBS = '1';
-const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-exportwarn-')));
 
 const HUT_SOURCE = `ashfox 1
 structure hut {
@@ -20,47 +24,21 @@ structure hut {
   anchor entry : std.entry { at = (1b, 1b, 1b); facing = south; }
 }`;
 
-const writeWorkspace = (dir: string): string => {
-  fs.mkdirSync(path.join(dir, 'assets/models'), { recursive: true });
-  fs.mkdirSync(path.join(dir, 'assets/structures'), { recursive: true });
-  fs.writeFileSync(path.join(dir, 'assets/models/bedrock_actor.ashfox'), BEDROCK_ACTOR_SOURCE);
-  fs.writeFileSync(path.join(dir, 'assets/structures/hut.ashfox'), HUT_SOURCE);
+const makeWorkspace = (dir: string): string => {
   const entries = [
     { name: 'bedrock_actor', path: 'models/bedrock_actor.ashfox' },
     { name: 'hut', path: 'structures/hut.ashfox' },
   ];
-  const cfg = path.join(dir, '.ashfoxworkspace');
-  fs.writeFileSync(
-    cfg,
-    JSON.stringify({
-      format: 'ashfox-workspace',
-      version: 1,
-      name: 'exportwarn',
-      packages: [
-        {
-          name: 'app',
-          root: 'assets',
-          manifest: {
-            format: 'ashfox-package',
-            version: 1,
-            entries,
-            modules: [],
-            dependencies: [],
-          },
-        },
-      ],
-      include: ['assets/**/*.ashfox'],
-      ignore: [],
-      build: { directory: 'dist/build' },
-      exports: entries.map(({ name }) => ({
-        name,
-        entry: { packageName: 'app', entryName: name },
-        format: 'glb',
-        directory: `dist/${name}`,
-      })),
+  return writeWorkspace(
+    dir,
+    workspaceConfig('exportwarn', [pkgSpec('app', 'assets', entries)], {
+      exports: entries.map(({ name }) => exportSpec(name, 'app', name, 'glb')),
     }),
+    {
+      'assets/models/bedrock_actor.ashfox': BEDROCK_ACTOR_SOURCE,
+      'assets/structures/hut.ashfox': HUT_SOURCE,
+    },
   );
-  return cfg;
 };
 
 const injectExportWarning = () => {
@@ -104,7 +82,7 @@ const expectedWarnings = ['bedrock_actor', 'hut'].map((name) => ({
   hint: 'Delete the hidden cube.',
 }));
 
-const assertBundleWarnings = (label: string, bundle: CompiledBundle): void => {
+const assertBundleWarnings = (temp: string, label: string, bundle: CompiledBundle): void => {
   const warnings = bundle.warnings ?? [];
   assert.deepEqual(
     warnings.filter((w) => w.code === 'cube.fully_occluded'),
@@ -122,7 +100,7 @@ const assertBundleWarnings = (label: string, bundle: CompiledBundle): void => {
   }
 };
 
-const run = async (): Promise<void> => {
+withTempDir('ashfox-exportwarn-', async (temp) => {
   const collected = deliveryContract.collectBundleArtifacts(
     {
       files: [],
@@ -144,26 +122,22 @@ const run = async (): Promise<void> => {
     },
     { severity: 'warning', code: 'format.texture_missing', message: 'Export "crate" (p): m' },
   ]);
-  const snapshot = readSnapshot(writeWorkspace(path.join(temp, 'workspace')));
+  const snapshot = readSnapshot(makeWorkspace(path.join(temp, 'workspace')));
   const hook = injectExportWarning();
   try {
     const cacheDir = path.join(temp, 'cache');
     const cold = await compileNodeBundle(snapshot, 'exportwarn-e2e', undefined, { cacheDir });
-    assertBundleWarnings('cold', cold);
+    assertBundleWarnings(temp, 'cold', cold);
     assert.equal(hook.calls(), 2);
     const warm = await compileNodeBundle(snapshot, 'exportwarn-e2e', undefined, { cacheDir });
-    assertBundleWarnings('warm', warm);
+    assertBundleWarnings(temp, 'warm', warm);
     assert.deepEqual(warm.catalog, cold.catalog);
     assert.equal(hook.calls(), 2, 'warm build served from disk cache');
   } finally {
     hook.restore();
   }
   console.log('exportwarn tests passed');
-};
-
-run()
-  .finally(() => fs.rmSync(temp, { recursive: true, force: true }))
-  .catch((error: unknown) => {
-    console.error(error);
-    process.exit(1);
-  });
+}).catch((error: unknown) => {
+  console.error(error);
+  process.exit(1);
+});

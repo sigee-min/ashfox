@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import {
   compileNodeBundle,
@@ -21,86 +20,60 @@ import { entrySelectorKey } from '../../src/node/planLayout';
 import { createDiskCache, type DiskCacheContext } from '../../src/node/diskCache';
 import { planWorkspaceExecution } from '../../src/node/entryPlan';
 import { BEDROCK_ACTOR_SOURCE } from './support/actor';
+import {
+  exportSpec,
+  pkgSpec,
+  showcaseSource,
+  withTempDir,
+  workspaceConfig,
+  writeFiles,
+  writeWorkspace,
+} from './support/workspace';
 
 const sha256 = (data: string | Uint8Array) => createHash('sha256').update(data).digest('hex');
 const expectedWorkspaceHash = (workspace: AuthoredAssetWorkspace) =>
   'sha256:' + sha256(canonicalJsonString(workspace));
 
-const ROOT = path.resolve(__dirname, '../../../..');
 const MODELS = [
   { name: 'bedrock_actor', module: 'pedestal', parameter: '#141820', color: '#755033' },
   { name: 'tideline_heron', module: 'plumes', parameter: '#24364b', color: '#707880' },
 ] as const;
 
-const writeFile = (dir: string, relative: string, source: string): void => {
-  const destination = path.join(dir, relative);
-  fs.mkdirSync(path.dirname(destination), { recursive: true });
-  fs.writeFileSync(destination, source);
-};
-
 const fixture = (dir: string): string => {
+  const files: Record<string, string> = {};
   for (const { name, module, parameter, color } of MODELS) {
     const source =
-      name === 'bedrock_actor'
-        ? BEDROCK_ACTOR_SOURCE
-        : fs.readFileSync(path.join(ROOT, `docs/showcase/assets/models/${name}.ashfox`), 'utf8');
+      name === 'bedrock_actor' ? BEDROCK_ACTOR_SOURCE : showcaseSource(`models/${name}.ashfox`);
     assert.ok(source.includes(parameter));
-    writeFile(
-      dir,
-      `assets/models/${name}.ashfox`,
-      source
-        .replace(`model ${name} {`, `model ${name} {\n  import "shared/${module}" as local;`)
-        .replace(parameter, 'local.LineageParams.tint'),
-    );
-    writeFile(
-      dir,
-      `assets/module/shared/${module}.ashfox`,
-      `ashfox 1\nmodule ${module} { export design LineageParams { tint: color = ${color}; } }\n`,
-    );
+    files[`assets/models/${name}.ashfox`] = source
+      .replace(`model ${name} {`, `model ${name} {\n  import "shared/${module}" as local;`)
+      .replace(parameter, 'local.LineageParams.tint');
+    files[`assets/module/shared/${module}.ashfox`] =
+      `ashfox 1\nmodule ${module} { export design LineageParams { tint: color = ${color}; } }\n`;
   }
-  const configuration = {
-    format: 'ashfox-workspace',
-    version: 1,
-    name: 'model_lineage',
-    packages: [
-      {
-        name: 'shared',
-        root: 'assets/module/shared',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          entries: [],
-          modules: MODELS.map(({ module }) => ({
-            subpath: `./${module}`,
-            path: `${module}.ashfox`,
-          })),
-          dependencies: [],
-        },
-      },
-      {
-        name: 'models',
-        root: 'assets/models',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          entries: MODELS.map(({ name }) => ({ name, path: `${name}.ashfox` })),
-          modules: [],
-          dependencies: [{ name: 'shared' }],
-        },
-      },
-    ],
-    include: ['assets/**/*.ashfox'],
-    ignore: [],
-    build: { directory: 'dist/build' },
-    exports: MODELS.map(({ name }) => ({
-      name,
-      entry: { packageName: 'models', entryName: name },
-      format: 'glb',
-      directory: `dist/${name}`,
-    })),
-  };
-  writeFile(dir, '.ashfoxworkspace', JSON.stringify(configuration));
-  return path.join(dir, '.ashfoxworkspace');
+  return writeWorkspace(
+    dir,
+    workspaceConfig(
+      'model_lineage',
+      [
+        pkgSpec(
+          'shared',
+          'assets/module/shared',
+          [],
+          MODELS.map(({ module }) => ({ subpath: `./${module}`, path: `${module}.ashfox` })),
+        ),
+        pkgSpec(
+          'models',
+          'assets/models',
+          MODELS.map((m) => m.name),
+          [],
+          ['shared'],
+        ),
+      ],
+      { exports: MODELS.map(({ name }) => exportSpec(name, 'models', name, 'glb')) },
+    ),
+    files,
+  );
 };
 
 type DirectoryIdentity = ReturnType<typeof computeDirectoryBuildIdentity>;
@@ -197,9 +170,8 @@ const assertBuildParity = async (
   );
 };
 
-const main = async (): Promise<void> => {
-  const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-model-lineage-'));
-  try {
+const main = (): Promise<void> =>
+  withTempDir('ashfox-model-lineage-', async (dir) => {
     const config = fixture(dir);
     const snapshot = readSnapshot(config);
     const missingDependency = snapshot.configuration.replace('"name":"shared"', '"name":"renamed"');
@@ -235,7 +207,7 @@ const main = async (): Promise<void> => {
     const editedSource = fs
       .readFileSync(path.join(dir, modPath), 'utf8')
       .replace('tint: color = #755033;', 'tint: color = #815733;');
-    writeFile(dir, modPath, editedSource);
+    writeFiles(dir, { [modPath]: editedSource });
     const edited = readSnapshot(config);
     const editedCanonical = canonicalWorkspace(edited);
     assert.notEqual(
@@ -266,10 +238,7 @@ const main = async (): Promise<void> => {
       code: 'source.missing',
     });
     assertReceiptAndLineage(await compileNodeBundle(edited, 'model-lineage-test'), editedCanonical);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-};
+  });
 
 main().catch((error) => {
   process.stderr.write(String(error instanceof Error ? error.stack : error) + '\n');

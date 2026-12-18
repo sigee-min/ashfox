@@ -25,7 +25,7 @@ import {
   type MaterialRewritePlan,
   type PropRewriteTarget,
 } from '../../../../packages/asset-build/src/packs/game/worldRewrite';
-import { makeGlb, readVec2Accessor, validateAllGlbs } from './support/worldatlas';
+import { makeGlb, readVec2Accessor, solidPng, validateAllGlbs } from './support/worldatlas';
 
 const validator = require('gltf-validator');
 const engine =
@@ -36,30 +36,21 @@ const digestMod =
   require('../../../../packages/asset-build/src/shared/digest') as typeof import('../../../../packages/asset-build/src/shared/digest');
 const { compactBufferViews, encodeGlb, parseGlb } = codec;
 
-const solidPng = (w: number, h: number, rgba: readonly [number, number, number, number]) =>
-  encodePackPng(
-    w,
-    h,
-    Uint8Array.from({ length: w * h * 4 }, (_, i) => rgba[i % 4]!),
-  );
 const unitUvs = [0, 0, 1, 0, 1, 1, 0, 1];
 const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
 const testBorrowedBinView = (glbBytes: Uint8Array): void => {
   const parsed = parseGlbContainer(glbBytes);
-  assert.ok(parsed);
-  assert.equal(parsed.binChunk.buffer, glbBytes.buffer, 'parseGlbContainer must borrow BIN view');
-  assert.equal(parsed.binChunk instanceof Buffer, false);
-
+  assert.ok(
+    parsed && parsed.binChunk.buffer === glbBytes.buffer && !(parsed.binChunk instanceof Buffer),
+  );
   const padded = Buffer.alloc(glbBytes.byteLength + 16);
   padded.set(glbBytes, 8);
   const parsedBuf = parseGlbContainer(padded.subarray(8, 8 + glbBytes.byteLength));
-  assert.ok(parsedBuf);
-  assert.equal(parsedBuf.binChunk.buffer, padded.buffer, 'borrowed view works on Buffer slices');
-  assert.equal(
-    parsedBuf.binChunk instanceof Buffer,
-    false,
-    'borrowed view must be pure Uint8Array',
+  assert.ok(
+    parsedBuf &&
+      parsedBuf.binChunk.buffer === padded.buffer &&
+      !(parsedBuf.binChunk instanceof Buffer),
   );
   assert.equal(Buffer.compare(parsedBuf.binChunk, parsed.binChunk), 0);
 };
@@ -80,10 +71,7 @@ const checkBorrowedTextureHash = (): void => {
       { ...range, byteLength: bytes.length + 1 },
       { ...range, byteOffset: -1 },
     ],
-    images: [0, 1, 1, 0, 2, 3].map((bufferView) => ({
-      bufferView,
-      mimeType: 'image/png',
-    })),
+    images: [0, 1, 1, 0, 2, 3].map((bufferView) => ({ bufferView, mimeType: 'image/png' })),
   };
   const target = { path: 'props/p.glb', fileIndex: 0, gltf, binChunk };
   const emptyProp = {
@@ -92,15 +80,7 @@ const checkBorrowedTextureHash = (): void => {
     binChunk: new Uint8Array(8),
     gltf: {
       bufferViews: [{ byteLength: 8 }],
-      accessors: [
-        {
-          bufferView: 0,
-          byteOffset: 0,
-          componentType: 5126,
-          count: 1,
-          type: 'VEC2',
-        },
-      ],
+      accessors: [{ bufferView: 0, byteOffset: 0, componentType: 5126, count: 1, type: 'VEC2' }],
       materials: [{}],
       meshes: [{ primitives: [{ material: 0, attributes: { TEXCOORD_0: 0 } }] }],
     },
@@ -116,10 +96,9 @@ const checkBorrowedTextureHash = (): void => {
       return Reflect.construct(ctor, args);
     },
   });
-  const extract = () => deduplicateParsedGlbTextures([target, emptyProp]);
-  let result: ReturnType<typeof extract>;
+  let result: ReturnType<typeof deduplicateParsedGlbTextures>;
   try {
-    result = extract();
+    result = deduplicateParsedGlbTextures([target, emptyProp]);
     assert.equal(slice.mock.callCount(), 0);
   } finally {
     globalThis.Uint8Array = original;
@@ -149,11 +128,7 @@ const RW_SHORT_UVS = [0, 65535, 65535, 0, 32768, 16384];
 const RW_RAW_SHORT_UVS = RW_SHORT_UVS.map((v) => Math.fround(v / 65535));
 const RW_POINT_COUNT = 16384;
 const RW_LARGE_BYTES = RW_POINT_COUNT * 12;
-const RW_SPEC = {
-  count: RW_COUNT,
-  byteStride: RW_STRIDE,
-  mode: 'ATTRIBUTES',
-} as const;
+const RW_SPEC = { count: RW_COUNT, byteStride: RW_STRIDE, mode: 'ATTRIBUTES' } as const;
 
 const rwAtlas: BuiltWorldAtlas = {
   filter: 'nearest',
@@ -188,9 +163,8 @@ const makeVertexBytes = (): Uint8Array => {
   const bytes = new Uint8Array(RW_COUNT * RW_STRIDE);
   const view = new DataView(bytes.buffer);
   for (let i = 0; i < RW_COUNT; i += 1) {
-    for (let j = 0; j < 3; j += 1) {
+    for (let j = 0; j < 3; j += 1)
       view.setFloat32(i * RW_STRIDE + j * 4, RW_POSITIONS[i * 3 + j]!, true);
-    }
     for (let j = 0; j < 2; j += 1) {
       view.setFloat32(i * RW_STRIDE + RW_FLOAT_OFFSET + j * 4, RW_FLOAT_UVS[i * 2 + j]!, true);
       view.setUint16(i * RW_STRIDE + RW_SHORT_OFFSET + j * 2, RW_SHORT_UVS[i * 2 + j]!, true);
@@ -224,12 +198,11 @@ const expectedRemap = (uvs: readonly number[], plan: MaterialRewritePlan): numbe
   const slot = rwAtlas.slotByKey.get(plan.slotKey)!;
   return uvs.map((uv, i) => {
     const axis = i % 2;
-    const transformed =
-      uv * (plan.transform?.scale?.[axis] ?? 1) + (plan.transform?.offset?.[axis] ?? 0);
+    const t = uv * (plan.transform?.scale?.[axis] ?? 1) + (plan.transform?.offset?.[axis] ?? 0);
     return Math.fround(
       axis === 0
-        ? (slot.x + transformed * slot.width) / rwAtlas.width
-        : (slot.y + transformed * slot.height) / rwAtlas.height,
+        ? (slot.x + t * slot.width) / rwAtlas.width
+        : (slot.y + t * slot.height) / rwAtlas.height,
     );
   });
 };
@@ -262,12 +235,7 @@ const makeRewriteFixture = (compressedCount: number): RewriteFixture => {
   for (let i = 0; i < points.length; i += 3) points[i] = (i / 3) % 2;
   const bin = new Uint8Array(RW_LARGE_BYTES + (compressedCount + 1) * 512);
   bin.set(large);
-  gltf.bufferViews.push({
-    buffer: 0,
-    byteOffset: 0,
-    byteLength: large.byteLength,
-    target: 34962,
-  });
+  gltf.bufferViews.push({ buffer: 0, byteOffset: 0, byteLength: large.byteLength, target: 34962 });
   gltf.accessors.push({
     bufferView: 0,
     componentType: 5126,
@@ -278,10 +246,7 @@ const makeRewriteFixture = (compressedCount: number): RewriteFixture => {
   });
   gltf.bufferViews.push({ ...gltf.bufferViews[0]!, byteStride: 12 });
   gltf.accessors.push({ ...gltf.accessors[0]!, bufferView: 1 });
-  gltf.meshes[0]!.primitives.push({
-    attributes: { POSITION: 0, _ALIAS: 1 },
-    mode: 0,
-  });
+  gltf.meshes[0]!.primitives.push({ attributes: { POSITION: 0, _ALIAS: 1 }, mode: 0 });
   const views: RewriteFixtureView[] = [];
   const primitiveExpectations: ExpectedPrimitive[] = [];
   const recordPrim = (view: RewriteFixtureView, uv: number, material: number, cloned: boolean) => {
@@ -294,12 +259,11 @@ const makeRewriteFixture = (compressedCount: number): RewriteFixture => {
     const plan = rwPlans.get(material);
     const remapped = plan ? expectedRemap(raw, plan) : raw;
     const quantized = normalized && !cloned;
-    const expectedUvs = quantized
-      ? remapped.map((v) => Math.fround(Math.round(v * 65535) / 65535))
-      : remapped;
     primitiveExpectations.push({
       sourceAccessor: uv,
-      expectedUvs,
+      expectedUvs: quantized
+        ? remapped.map((v) => Math.fround(Math.round(v * 65535) / 65535))
+        : remapped,
       cloned,
       normalized: quantized,
     });
@@ -383,10 +347,9 @@ const makeRewriteFixture = (compressedCount: number): RewriteFixture => {
   }
   gltf.buffers[0]!.byteLength = offset;
   const source = encodeGlb(gltf, bin.subarray(0, offset));
-  const parsed = parseGlb(source)!;
   return {
     source,
-    target: { ...parsed, fileIndex: 0, path: 'models/prop.glb' },
+    target: { ...parseGlb(source)!, fileIndex: 0, path: 'models/prop.glb' },
     views,
     large,
     primitiveExpectations,
@@ -396,13 +359,12 @@ const makeRewriteFixture = (compressedCount: number): RewriteFixture => {
 const readDecodedView = (gltf: GlbJson, bin: Uint8Array, idx: number): Uint8Array => {
   const view = gltf.bufferViews![idx]!;
   const meshopt = view.extensions?.EXT_meshopt_compression;
-  if (meshopt) {
-    return decodeMeshoptGltfView(
-      bin.subarray(meshopt.byteOffset, meshopt.byteOffset + meshopt.byteLength),
-      RW_SPEC,
-    )!;
-  }
-  return bin.subarray(view.byteOffset!, view.byteOffset! + view.byteLength);
+  return meshopt
+    ? decodeMeshoptGltfView(
+        bin.subarray(meshopt.byteOffset, meshopt.byteOffset + meshopt.byteLength),
+        RW_SPEC,
+      )!
+    : bin.subarray(view.byteOffset!, view.byteOffset! + view.byteLength);
 };
 
 const assertRewrittenGlb = (
@@ -421,8 +383,13 @@ const assertRewrittenGlb = (
       : expected.expectedUvs;
     const u = values.filter((_, k) => k % 2 === 0);
     const v = values.filter((_, k) => k % 2 === 1);
-    assert.deepEqual(acc.min, [Math.min(...u), Math.min(...v)]);
-    assert.deepEqual(acc.max, [Math.max(...u), Math.max(...v)]);
+    assert.deepEqual(
+      [acc.min, acc.max],
+      [
+        [Math.min(...u), Math.min(...v)],
+        [Math.max(...u), Math.max(...v)],
+      ],
+    );
     assert.deepEqual(
       Array.from(readVec2Accessor(parsed.gltf, parsed.binChunk, idx)!),
       expected.expectedUvs,
@@ -434,11 +401,11 @@ const assertRewrittenGlb = (
     }
   });
   assert.equal(clonedByKey.size, 3, 'one clone per aliased rewrite signature');
+  const float = expectedRemap(RW_FLOAT_UVS, rwLeft);
+  const short = expectedRemap(RW_RAW_SHORT_UVS, rwRight);
   for (const [i, view] of fixture.views.entries()) {
     const wanted = new Uint8Array(view.original);
     const data = new DataView(wanted.buffer);
-    const float = expectedRemap(RW_FLOAT_UVS, rwLeft);
-    const short = expectedRemap(RW_RAW_SHORT_UVS, rwRight);
     for (let j = 0; j < RW_COUNT * 2; j += 1) {
       const offset = Math.floor(j / 2) * RW_STRIDE;
       if (i !== 1) data.setFloat32(offset + RW_FLOAT_OFFSET + (j % 2) * 4, float[j]!, true);
@@ -449,9 +416,14 @@ const assertRewrittenGlb = (
       Buffer.compare(readDecodedView(parsed.gltf, parsed.binChunk, view.viewIndex), wanted),
       0,
     );
-    const position = parsed.gltf.accessors![view.position]!;
-    assert.deepEqual(position.min, [0, 0, 0]);
-    assert.deepEqual(position.max, [1, 1, 0]);
+    const pos = parsed.gltf.accessors![view.position]!;
+    assert.deepEqual(
+      [pos.min, pos.max],
+      [
+        [0, 0, 0],
+        [1, 1, 0],
+      ],
+    );
   }
   assert.equal(parsed.gltf.bufferViews![1]!.byteOffset, 0);
   assert.equal(parsed.gltf.bufferViews![1]!.byteStride, 12);
@@ -462,28 +434,30 @@ const rewriteWithCodecSpies = (fixture: RewriteFixture, compressedCount: number)
   const base = fixture.target.binChunk;
   const decode = mock.fn(engine.decodeMeshoptGltfView);
   const encode = mock.fn(engine.encodeMeshoptGltfView);
-  const decodeMock = mock.getter(engine, 'decodeMeshoptGltfView', () => decode);
-  const encodeMock = mock.getter(engine, 'encodeMeshoptGltfView', () => encode);
   const compact = mock.fn(codec.compactBufferViews);
-  const compactMock = mock.getter(codec, 'compactBufferViews', () => compact);
-  const floatReads = mock.method(DataView.prototype, 'getFloat32');
-  const shortReads = mock.method(DataView.prototype, 'getUint16');
   const set = Uint8Array.prototype.set;
   let copied = 0;
   let largeCopies = 0;
-  const copy = mock.method(
-    Uint8Array.prototype,
-    'set',
-    function (this: Uint8Array, source: ArrayLike<number>, offset?: number) {
-      copied += source.length;
-      if (source.length >= RW_LARGE_BYTES) largeCopies += 1;
-      return set.call(this, source, offset);
-    },
-  );
+  const spies = [
+    mock.getter(engine, 'decodeMeshoptGltfView', () => decode),
+    mock.getter(engine, 'encodeMeshoptGltfView', () => encode),
+    mock.getter(codec, 'compactBufferViews', () => compact),
+    mock.method(DataView.prototype, 'getFloat32'),
+    mock.method(DataView.prototype, 'getUint16'),
+    mock.method(
+      Uint8Array.prototype,
+      'set',
+      function (this: Uint8Array, source: ArrayLike<number>, offset?: number) {
+        copied += source.length;
+        if (source.length >= RW_LARGE_BYTES) largeCopies += 1;
+        return set.call(this, source, offset);
+      },
+    ),
+  ];
   try {
     rewritePropGlbInPlace(fixture.target, rwPlans);
-    assert.equal(floatReads.mock.callCount(), 2 * RW_COUNT * (compressedCount + 1));
-    assert.equal(shortReads.mock.callCount(), 2 * RW_COUNT * (compressedCount + 1));
+    assert.equal(spies[3]!.mock.callCount(), 2 * RW_COUNT * (compressedCount + 1));
+    assert.equal(spies[4]!.mock.callCount(), 2 * RW_COUNT * (compressedCount + 1));
     assert.equal(decode.mock.callCount(), compressedCount, 'one decode per compressed source view');
     assert.equal(
       encode.mock.callCount(),
@@ -493,7 +467,7 @@ const rewriteWithCodecSpies = (fixture: RewriteFixture, compressedCount: number)
     assert.equal(fixture.target.binChunk, base, 'no growing or copied BIN during rewrites');
     assert.equal(largeCopies, 0, 'no full BIN copies while applying UV edits');
     assert.equal(compact.mock.callCount(), 0, 'no intermediate compaction');
-    assert.equal(fixture.target.extraChunks?.size, compressedCount + 1 + 3);
+    assert.equal(fixture.target.extraChunks?.size, compressedCount + 4);
     const deferredBytes = fixture.target.extraBytes!;
     const result = finalizeGlbTarget(fixture.target);
     assert.equal(compact.mock.callCount(), 1);
@@ -506,12 +480,7 @@ const rewriteWithCodecSpies = (fixture: RewriteFixture, compressedCount: number)
     assert.equal(fixture.target.extraChunks, undefined);
     return result;
   } finally {
-    copy.mock.restore();
-    shortReads.mock.restore();
-    floatReads.mock.restore();
-    compactMock.mock.restore();
-    encodeMock.mock.restore();
-    decodeMock.mock.restore();
+    for (const s of spies.reverse()) s.mock.restore();
   }
 };
 
@@ -545,8 +514,7 @@ const checkWorldRewriteCodecsAndZeroCopy = async (): Promise<void> => {
   const lane = oneBound.target.gltf.accessors![oneBound.views[2]!.float]!;
   delete lane.min;
   rewritePropGlbInPlace(oneBound.target, rwPlans);
-  assert.equal(lane.min, undefined);
-  assert.deepEqual(lane.max, [0.5, 0.5]);
+  assert.deepEqual([lane.min, lane.max], [undefined, [0.5, 0.5]]);
   for (const kind of ['decode', 'encode'] as const) {
     const fixture = makeRewriteFixture(3);
     const snap = new Uint8Array(fixture.source);
@@ -579,12 +547,7 @@ const main = async (): Promise<void> => {
   const texB = solidPng(16, 16, [40, 170, 210, 255]);
   const alphaPng = solidPng(16, 16, [80, 200, 90, 128]);
   const noImgGlb = encodeGlbContainer(
-    {
-      asset: { version: '2.0' },
-      scene: 0,
-      scenes: [{ nodes: [0] }],
-      nodes: [{}],
-    },
+    { asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{}] },
     new Uint8Array(0),
   );
   const propA = makeGlb([{ basePng: texA, uvs: unitUvs }]);
