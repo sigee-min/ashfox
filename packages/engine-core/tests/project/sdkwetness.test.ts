@@ -13,7 +13,7 @@ import {
 } from '../../../../packages/library/sdk/three/adapters/v185';
 import { environment } from '../../src/compiler/world/weather';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
-import { parseGlb, readAccessor } from '../program/blockglb';
+import { parseGlb, readAccessor } from '../support/glb';
 import { emitGlslCore, gf, probeSwitch, runWebgl2Probes } from '../support/chromeHarness';
 import { district } from '../support/district';
 import { registerTest } from '../support/pending';
@@ -109,8 +109,7 @@ const decodeMeshoptAttrsV0 = (src: Uint8Array, count: number, stride: number): U
     toChunk(firstPlace.position[0]),
     toChunk(firstPlace.position[2]),
   );
-  const { doc, bin } = parseGlb(settleChunk.glbBytes);
-  const binBytes = new Uint8Array(bin.buffer, bin.byteOffset, bin.byteLength);
+  const { doc, bin, binBytes } = parseGlb(settleChunk.glbBytes);
   const expAccIdx = doc.meshes.find((m) => m.primitives[0]?.attributes._SKY_EDGE !== undefined)!
     .primitives[0]!.attributes._SKY_EDGE!;
   const rawVec4 = readAccessor(doc, bin, expAccIdx);
@@ -118,7 +117,7 @@ const decodeMeshoptAttrsV0 = (src: Uint8Array, count: number, stride: number): U
     Math.round(rawVec4[i * 4 + 1]! * 255),
   );
   const acc = doc.accessors[expAccIdx]!;
-  const bv = doc.bufferViews[acc.bufferView]!;
+  const bv = doc.bufferViews[acc.bufferView!]!;
   const mo = bv.extensions?.EXT_meshopt_compression;
   const decodedRaw = mo
     ? decodeMeshoptAttrsV0(

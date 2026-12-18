@@ -10,16 +10,13 @@ import { POM_BOUNDS_ATTRIBUTE, POM_BOUNDS_LAYOUT } from '../../../library/sdk/sp
 import { buildStructureGlbBytes, compileStructureUnits, parseStructureSource } from '../../src';
 import { decodePngBytesRgba } from '../../src/audit/raster/pngDecode';
 import { appendQuadBounds, propFaceBounds } from '../../src/compiler/structure/mesh/atlasTiles';
-import type { GltfDocument } from '../../src/export/targets/gltf/contract';
-import {
-  decodeMeshoptGltfView,
-  waitForMeshoptEncoder,
-} from '../../src/export/targets/gltf/mesh/meshopt';
+import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
 import { weldPrimitiveGeometry } from '../../src/export/targets/gltf/mesh/weld';
 import { collapseStructureBatches } from '../../src/export/targets/gltf/structure/structureAtlas';
 import type { TextureAsset } from '../../src/model/texture';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import { emitGlslCore, gf, gv, probeSwitch, runWebgl2Probes } from '../support/chromeHarness';
+import { glbDecoderReady, parseGlb, readAccessor, type BufferViewCache } from '../support/glb';
 import { testStructureCatalog } from '../support/look';
 import { registerTest } from '../support/pending';
 
@@ -339,51 +336,41 @@ checkProgram(false, true, 0.04);
   }
 }
 
-function viewReader(doc: GltfDocument, bin: Uint8Array, compressed: boolean) {
-  return (index: number) => {
-    const view = doc.bufferViews![doc.accessors![index]!.bufferView]!;
-    const ext = view.extensions?.EXT_meshopt_compression;
-    if (compressed) assert.ok(ext);
-    const raw = ext
-      ? decodeMeshoptGltfView(bin.subarray(ext.byteOffset, ext.byteOffset + ext.byteLength), ext)
-      : bin.subarray(view.byteOffset ?? 0, (view.byteOffset ?? 0) + view.byteLength);
-    assert.ok(raw);
-    return new Uint16Array(raw.buffer, raw.byteOffset, raw.byteLength / 2);
-  };
-}
-
 function checkGlb(
   glb: Uint8Array,
   compressed: boolean,
   expected = 2,
   repeatCount = 0,
 ): number[][] | undefined {
-  const length = new DataView(glb.buffer, glb.byteOffset).getUint32(12, true);
-  const doc = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + length))) as GltfDocument;
-  const read = viewReader(doc, glb.subarray(28 + length), compressed);
+  const { doc, bin } = parseGlb(glb);
+  const bvCache: BufferViewCache = new Map();
+  const read = (index: number) => {
+    if (compressed) {
+      assert.ok(
+        doc.bufferViews[doc.accessors[index]!.bufferView!]!.extensions?.EXT_meshopt_compression,
+      );
+    }
+    return readAccessor(doc, bin, index, bvCache);
+  };
   let textured = 0;
   let capturedFaces: number[][] | undefined;
-  for (const mesh of doc.meshes!)
+  for (const mesh of doc.meshes)
     for (const prim of mesh.primitives) {
       const id = prim.attributes[POM_BOUNDS_ATTRIBUTE];
       assert.equal(id !== undefined, Boolean(doc.materials![prim.material!]!.extras?.pomDepthM));
       if (id === undefined) continue;
       textured++;
-      const accessor = doc.accessors![id]!;
+      const accessor = doc.accessors[id]!;
       assert.equal(accessor.type, POM_BOUNDS_LAYOUT.type);
       assert.equal(accessor.componentType, POM_BOUNDS_LAYOUT.componentType);
       assert.equal(accessor.normalized, true);
       const values = read(id);
       const ids = read(prim.indices!);
-      const face = (index: number) => values.slice(index * 4, index * 4 + 4);
+      const face = (index: number) => Array.from(values.subarray(index * 4, index * 4 + 4));
       const unique = new Set<string>();
-      const uv = repeatCount ? doc.accessors![prim.attributes.TEXCOORD_0!] : undefined;
+      const coords = repeatCount ? read(prim.attributes.TEXCOORD_0!) : undefined;
       const spans = new Map<number, number[]>();
-      const coords = uv && read(prim.attributes.TEXCOORD_0!);
-      const readU = (index: number) =>
-        coords![
-          (index * doc.bufferViews![uv!.bufferView]!.byteStride! + (uv!.byteOffset ?? 0)) / 2
-        ]!;
+      const readU = (index: number) => coords![index * 2]!;
       for (let i = 0; i < ids.length; i += 3) {
         const rect = face(ids[i]!);
         assert.deepEqual(rect, face(ids[i + 1]!));
@@ -392,9 +379,8 @@ function checkGlb(
         unique.add(rect.join(','));
         if (coords) {
           const left = Math.min(readU(ids[i]!), readU(ids[i + 1]!), readU(ids[i + 2]!));
-          const normalized = Array.from(rect, (v) => v / POM_BOUNDS_LAYOUT.max);
-          assert.deepEqual(spans.get(left) ?? normalized, normalized);
-          spans.set(left, normalized);
+          assert.deepEqual(spans.get(left) ?? rect, rect);
+          spans.set(left, rect);
         }
       }
       assert.ok(unique.size >= 2);
@@ -440,7 +426,7 @@ checkGlb(buildStructureGlbBytes(product), false);
 
 // 2. Real Chrome WebGL2 execution of shipped atlasBounds / atlasEdgeFade / pomClamp / pomSun GLSL.
 const runAll = async (): Promise<void> => {
-  await waitForMeshoptEncoder();
+  await Promise.all([waitForMeshoptEncoder(), glbDecoderReady]);
   const compressedFaces = checkGlb(
     buildStructureGlbBytes(large, { includeLods: false }),
     true,

@@ -8,6 +8,7 @@ import {
   rasterizeTexture,
   encodeCanonicalPng,
 } from '../../../src';
+import { assertValidGlb, parseGlbJson } from '../../support/glb';
 import { readMeshWorldPositions, windingDecoderReady } from '../../support/winding';
 import { compileDemoModel, IDENTITY_FRAME } from './fixture';
 
@@ -77,28 +78,6 @@ model main {
   use prop : Prop { skin = coat; }
   connect host.mount -> prop.grip;
 }`;
-
-interface GlbJson {
-  nodes: Array<{
-    name?: string;
-    translation?: [number, number, number];
-    mesh?: number;
-  }>;
-  meshes: Array<{ primitives: Array<{ attributes: Record<string, number> }> }>;
-  accessors: Array<{ min?: number[]; max?: number[] }>;
-}
-
-const parseGlbJson = (glb: Uint8Array): GlbJson => {
-  const view = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
-  const len = view.getUint32(12, true);
-  return JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + len))) as GlbJson;
-};
-
-const validator = require('gltf-validator') as {
-  validateBytes: (data: Uint8Array) => Promise<{
-    issues: { numErrors: number; messages: unknown[] };
-  }>;
-};
 
 // `axis`, `slope` and `sides` are optional with compiler defaults; the model reference table
 // must say so instead of listing them as required.
@@ -208,8 +187,7 @@ const run = async (): Promise<void> => {
   );
   const glbFile = bundle.files.find((f) => f.path.endsWith('.glb'));
   assert.ok(glbFile && glbFile.kind === 'binary');
-  const rep = await validator.validateBytes(glbFile.data);
-  assert.equal(rep.issues.numErrors, 0, JSON.stringify(rep.issues.messages));
+  await assertValidGlb(glbFile.data, 'primpivot');
 
   await windingDecoderReady;
   // Verify the exported GLB compiles cleanly with co-located geometry (no detached pivot offset).

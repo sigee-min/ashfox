@@ -1,6 +1,7 @@
 import { testGrowth, speciesProfiles, testFixture } from './fixtures';
 import { testStructureCatalog } from './look';
 import assert from 'node:assert/strict';
+import { parseGlbJson } from './glb';
 import { assertBeaconGeometry } from './worldgltf';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 
@@ -59,10 +60,7 @@ export const densityGateOf = (
     (g) => g.id === 'village_tree_density',
   )!;
 
-const glbJson = (bytes: Uint8Array): { materials?: { name?: string }[] } => {
-  const buf = Buffer.from(bytes);
-  return JSON.parse(buf.toString('utf8', 20, 20 + buf.readUInt32LE(12)));
-};
+const glbJson = (bytes: Uint8Array) => parseGlbJson(bytes);
 
 /**
  * #506 density gate and planted spaces for one settlement world, then the chunk GLB budget with

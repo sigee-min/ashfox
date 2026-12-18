@@ -5,36 +5,25 @@ import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldG
 
 import { quickWorld } from './worldqa';
 import { columnLevel } from '../../src/compiler/world/placement';
-export const validator = require('gltf-validator') as {
-  validateBytes: (
-    bytes: Uint8Array,
-    options?: {
-      externalResourceFunction: (uri: string) => Promise<Uint8Array>;
-    },
-  ) => Promise<{
-    issues: {
-      numErrors: number;
-      numWarnings: number;
-      messages: { code: string }[];
-    };
-  }>;
-};
-
-export const parseGlbJson = (glb: Uint8Array) => {
-  const dv = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
-  return JSON.parse(
-    Buffer.from(glb.buffer, glb.byteOffset + 20, dv.getUint32(12, true)).toString('utf8'),
-  );
-};
+import {
+  applyNodeTransform,
+  decodePrimitive,
+  parseGlb,
+  parseGlbJson,
+  validateGlbBytes,
+} from './glb';
+import { listUndrawnAssets } from '../../src/export/targets/gltf/world/worldScatterBatch';
+import type { WorldProduct } from '../../src/compiler/world/contract';
+import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
 
 export type Bundle = ReturnType<typeof buildWorldGltfBundle>;
 
 export const validateChunk = async (bundle: Bundle, chunk: Bundle['chunks'][number]) => {
   const files = new Map(bundle.textures.map((t) => [t.path, t.bytes]));
-  const rep = await validator.validateBytes(chunk.glbBytes, {
+  const rep = await validateGlbBytes(chunk.glbBytes, {
     externalResourceFunction: async (uri) => files.get(`chunks/${uri}`) ?? new Uint8Array(),
   });
-  const doc = parseGlbJson(chunk.glbBytes) as {
+  const doc = parseGlbJson<{
     images: { name?: string; uri?: string; bufferView?: number }[];
     materials: GltfMaterial[];
     extensionsRequired: string[];
@@ -44,7 +33,7 @@ export const validateChunk = async (bundle: Bundle, chunk: Bundle['chunks'][numb
       wrapS: number;
       wrapT: number;
     }[];
-  };
+  }>(chunk.glbBytes);
   assert.ok(doc.extensionsRequired.includes('KHR_texture_transform'));
   const terrain = doc.materials.find((material) => material.extras?.ashfoxTerrainArray);
   assert.ok(terrain);
@@ -100,10 +89,7 @@ export const assertPineScatter = (size: number) => {
   const scatterChunk = wideBundle.chunks.find((c) => c.meta.scatterCount >= 4);
   assert.ok(scatterChunk, 'expected chunk with multiple scatter instances');
   const glb = scatterChunk.glbBytes;
-  const chunkJson = parseGlbJson(glb) as {
-    meshes: { name?: string; primitives: { attributes: { NORMAL?: number } }[] }[];
-    nodes: { name?: string; children?: number[] }[];
-  };
+  const chunkJson = parseGlbJson(glb);
   const lod0Leaves = chunkJson.meshes.find((m) => m.name?.endsWith('_lod0_leaves'));
   assert.ok(lod0Leaves, 'chunk emits bounded LOD0 voxel leaf-block mesh for pine trees');
   assert.equal(lod0Leaves.primitives.length, 1, 'leaf blocks coalesce into 1 draw call');
@@ -117,11 +103,6 @@ export const assertPineScatter = (size: number) => {
     'block-stamped pine trees must not emit legacy scatter meshes',
   );
 };
-
-import { applyNodeTransform, decodePrimitive, parseGlb } from '../program/blockglb';
-import { listUndrawnAssets } from '../../src/export/targets/gltf/world/worldScatterBatch';
-import type { WorldProduct } from '../../src/compiler/world/contract';
-import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
 
 const assertInstancedBeacons = (world: WorldProduct): void => {
   const { doc } = parseGlb(buildWorldChunkArtifact(world, 0, 0).glbBytes);

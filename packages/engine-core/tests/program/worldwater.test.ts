@@ -24,7 +24,7 @@ import { emitWaterSurfaceFromArrays } from '../../src/export/targets/gltf/world/
 import type { GreedyMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
 import { worldHorizonStep } from '../../src/project/world/limits';
-import { decodePrimitive, parseGlb } from './blockglb';
+import { decodePrimitive, parseGlb } from '../support/glb';
 import {
   assertGlbWindingMatchesNormals,
   assertWindingMatchesNormals,

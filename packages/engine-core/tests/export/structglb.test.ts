@@ -9,7 +9,7 @@ import {
   type StructureProduct,
 } from '../../src/index';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
-import { parseGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
+import { parseGlb } from '../support/glb';
 import { canonicalJsonString } from '../../src/canonicalJson';
 import { compileModelGlbBytes } from '../../src/export/targets/gltf/exporter';
 import { canonicalTextureBytes } from '../../src/export/bundle';
@@ -89,11 +89,8 @@ const noLod = trackBinaryMaterializations(() =>
 assert.equal(noLod.stats.writerCount, 1, 'base finalization uses one binary writer');
 assert.equal(noLod.stats.totalCalls, 1, 'base finalization must call toUint8Array exactly once');
 assert.equal(noLod.stats.maxCallsPerWriter, 1);
-const noLodParsed = parseGlbContainer(noLod.value)!;
-assert.ok(
-  noLodParsed && noLodParsed.binChunk.byteLength > 0,
-  'nonempty structure emits binary bytes',
-);
+const noLodParsed = parseGlb(noLod.value);
+assert.ok(noLodParsed.binBytes.byteLength > 0, 'nonempty structure emits binary bytes');
 
 // 2. LOD-enabled structure finalization materializes each writer (base + LOD tail) at most once.
 const withLod = trackBinaryMaterializations(() =>
@@ -135,10 +132,9 @@ const emptyRun = trackBinaryMaterializations(() =>
 );
 assert.equal(emptyRun.stats.writerCount, 1);
 assert.equal(emptyRun.stats.totalCalls, 1);
-const emptyParsed = parseGlbContainer<{ buffers?: unknown }>(emptyRun.value);
-assert.ok(emptyParsed);
-assert.equal(emptyParsed.binChunk.byteLength, 0);
-assert.equal(emptyParsed.gltf.buffers, undefined);
+const emptyParsed = parseGlb<{ buffers?: unknown }>(emptyRun.value);
+assert.equal(emptyParsed.binBytes.byteLength, 0);
+assert.equal(emptyParsed.doc.buffers, undefined);
 
 const verifyBakedSnapshot = async () => {
   const source = { ...testStructureSource('keep') };
@@ -217,17 +213,14 @@ const verifyBucketAndDetachedMaps = async (): Promise<void> => {
       testStructureSource('bucket'),
     );
   const checkImages = (data: Uint8Array, textures: TextureAsset[]): void => {
-    const parsed = parseGlbContainer<{
-      images: { name: string; bufferView: number }[];
-      bufferViews: { byteOffset?: number; byteLength: number }[];
-    }>(data)!;
+    const { doc, binBytes } = parseGlb(data);
     for (const asset of textures) {
-      const image = parsed.gltf.images.find((entry) => entry.name === asset.name);
+      const image = doc.images?.find((entry) => entry.name === asset.name);
       assert.ok(image, asset.name);
-      const view = parsed.gltf.bufferViews[image.bufferView]!;
+      const view = doc.bufferViews[image.bufferView!]!;
       const start = view.byteOffset ?? 0;
       assert.equal(
-        sha256ByteDigest(parsed.binChunk.subarray(start, start + view.byteLength)),
+        sha256ByteDigest(binBytes.subarray(start, start + view.byteLength)),
         asset.source.contentHash,
       );
     }

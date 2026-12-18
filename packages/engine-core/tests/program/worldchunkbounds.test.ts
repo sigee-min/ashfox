@@ -6,11 +6,9 @@ import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldG
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 
-import { decodePrimitive, parseGlb } from './blockglb';
-import { parseGlbJson, sha256, validator } from '../support/worldgltf';
-
+import { assertValidGlb, decodePrimitive, parseGlb, parseGlbJson } from '../support/glb';
+import { assertPineScatter, sha256 } from '../support/worldgltf';
 import { quickWorld } from '../support/worldqa';
-import { assertPineScatter } from '../support/worldgltf';
 const runTests = async (): Promise<void> => {
   // Verify non-divisible chunk_size stays strictly within chunk bounds at LOD2 (stepM = 4)
   const oddUnit = parseWorldSource(
@@ -85,26 +83,15 @@ world odd_extent {
     'terrain { size = 64u; chunk_size = 64u; sea_level = 0; ocean_floor = -24; seed = 3; } region shoal { landform = basin; at = (0, 0); radius = 12; elevation = -16; climate = temperate; }',
   );
   const oceanBundle = buildWorldGltfBundle(oceanWorld);
-  const horizonReport = await validator.validateBytes(oceanBundle.horizonGlbBytes);
-  assert.equal(horizonReport.issues.numErrors + horizonReport.issues.numWarnings, 0);
-  const hDoc = parseGlbJson(oceanBundle.horizonGlbBytes) as {
-    meshes: { primitives: { attributes: { POSITION: number } }[] }[];
-    accessors: { max?: number[] }[];
-  };
+  await assertValidGlb(oceanBundle.horizonGlbBytes, 'ocean_horizon', { allowWarnings: false });
+  const hDoc = parseGlbJson(oceanBundle.horizonGlbBytes);
   assert.equal(hDoc.meshes[0]!.primitives.length, 1);
   assert.ok(
-    (hDoc.accessors[hDoc.meshes[0]!.primitives[0]!.attributes.POSITION]!.max?.[1] ?? -99) >= 0,
+    (hDoc.accessors[hDoc.meshes[0]!.primitives[0]!.attributes.POSITION!]!.max?.[1] ?? -99) >= 0,
   );
 
   // Verify [LOD0, LOD1, LOD2] are direct children of root node without MSFT_lod
-  const c0Doc = parseGlbJson(oceanBundle.chunks[0]!.glbBytes) as {
-    extensionsUsed?: string[];
-    nodes: {
-      name: string;
-      children?: number[];
-      extras?: { ashfoxTier?: number; ashfoxLod?: { distances?: number[] } };
-    }[];
-  };
+  const c0Doc = parseGlbJson(oceanBundle.chunks[0]!.glbBytes);
   assert.ok(!c0Doc.extensionsUsed?.includes('MSFT_lod'));
   const rootChildren = (c0Doc.nodes[0]!.children ?? []).map((idx) => c0Doc.nodes[idx]!);
   const tierNames = rootChildren

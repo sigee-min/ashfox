@@ -1,27 +1,12 @@
 import assert from 'node:assert/strict';
 import type { GltfDocument } from '../../src/export/targets/gltf/contract';
-import { parseGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import {
   DEFAULT_LOD_HYSTERESIS,
   DEFAULT_STRUCTURE_LOD_DISTANCES,
 } from '../../src/export/targets/gltf/lod/lodState';
 import { buildStructureGlbBytes } from '../../src/export/targets/gltf/structure/structureGltf';
+import { assertValidGlb, parseGlbJson } from './glb';
 import { showcaseEntryNames, sliceShowcaseWorkspaceCached } from './showcasecache';
-
-interface ValidatorReport {
-  issues: {
-    numErrors: number;
-    numWarnings: number;
-    messages: { severity: number; code: string; message: string }[];
-  };
-}
-
-export const validator = require('gltf-validator') as {
-  validateBytes: (
-    data: Uint8Array,
-    opts?: { externalResourceFunction?: (uri: string) => Promise<Uint8Array> },
-  ) => Promise<ValidatorReport>;
-};
 
 export const triCountOf = (batches: readonly { indices: readonly number[] }[]): number =>
   batches.reduce((sum, batch) => sum + batch.indices.length / 3, 0);
@@ -66,9 +51,7 @@ export const assertShowcaseStructureLods = async (scale: boolean): Promise<void>
     assert.ok(t2 > 0 && t2 <= t1);
 
     const glbBytes = buildStructureGlbBytes(s, { includeLods: true });
-    const parsed = parseGlbContainer<GltfDocument>(glbBytes);
-    assert.ok(parsed, `${s.id} GLB container must parse`);
-    const doc = parsed.gltf;
+    const doc = parseGlbJson<GltfDocument>(glbBytes);
     assert.ok(!(doc.extensionsUsed as readonly string[] | undefined)?.includes('MSFT_lod'));
     const names = new Set(doc.nodes.map((n) => n.name));
     assert.ok(names.has(`${s.id}_LOD0`) && names.has(`${s.id}_LOD1`) && names.has(`${s.id}_LOD2`));
@@ -88,8 +71,6 @@ export const assertShowcaseStructureLods = async (scale: boolean): Promise<void>
     assert.deepEqual(wrap.extras?.ashfoxLod?.distances, DEFAULT_STRUCTURE_LOD_DISTANCES);
     assert.equal(wrap.extras?.ashfoxLod?.hysteresis, DEFAULT_LOD_HYSTERESIS);
 
-    const report = await validator.validateBytes(glbBytes);
-    assert.equal(report.issues.numErrors, 0, JSON.stringify(report.issues.messages));
-    assert.equal(report.issues.numWarnings, 0, JSON.stringify(report.issues.messages));
+    await assertValidGlb(glbBytes, s.id, { allowWarnings: false });
   }
 };

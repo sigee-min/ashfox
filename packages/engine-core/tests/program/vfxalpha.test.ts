@@ -13,6 +13,7 @@ import { evalScalarLifeCurve } from '../../src/vfx/particleCurves';
 import { vfxClipSpans, vfxParticleLifeAt, type VfxParticleClip } from '../../src/vfx/particleLife';
 import { simulateVoxelBurst } from '../../src/vfx/particles';
 import { stdVfxPalette } from '../support/vfxpalette';
+import { parseGlbJson } from '../support/glb';
 import { compileShowcaseVfxRecipesCached } from '../support/showcasecache';
 import { emitVfxRuntimeSpec } from '../../src/vfx/specEmit';
 import { synthesizeVfxTexture } from '../../src/vfx/textures';
@@ -91,17 +92,14 @@ const SHOWCASE_VFX = compileShowcaseVfxRecipesCached();
 const compiled = compileVfxRecipe(SHOWCASE_VFX.spore_bloom);
 const spec = emitVfxRuntimeSpec(compiled);
 const glb = emitVfxGlb(compiled);
-const jsonLen = new DataView(glb.buffer, glb.byteOffset, 16).getUint32(12, true);
-const gltf = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + jsonLen))) as {
-  materials: { name: string; extras?: { ashfoxBlendMode?: string } }[];
-};
+const gltf = parseGlbJson(glb);
 const layers = [
   ...spec.elements.map((el) => ({ name: `vfx_${el.id}`, blendMode: el.blendMode })),
   ...spec.bursts.map((b) => ({ name: `vfx_burst_${b.id}`, blendMode: b.blendMode })),
 ];
 assert.ok(layers.length > 1);
 for (const layer of layers) {
-  const mats = gltf.materials.filter((m) => m.name === layer.name);
+  const mats = (gltf.materials ?? []).filter((m) => m.name === layer.name);
   assert.ok(mats.length > 0, `glTF material ${layer.name} must exist for SDK blend lookup`);
   for (const m of mats) assert.equal(m.extras?.ashfoxBlendMode, layer.blendMode);
 }

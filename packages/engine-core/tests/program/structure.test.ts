@@ -19,10 +19,10 @@ import {
   loadShowcaseWorkspaceCached,
   sliceShowcaseWorkspaceCached,
 } from '../support/showcasecache';
+import { assertValidGlb, parseGlbJson, SELF_CONTAINED_GLB_OPTIONS } from '../support/glb';
 import { testStructureSource } from '../support/structuresource';
 import { compileStruct } from './structfixture';
 
-const validator = require('gltf-validator');
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const relativePosix = (owner: string, spec: string): string =>
   path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
@@ -31,17 +31,9 @@ const TEST_MOD = `ashfox 1\nmodule deco { palette { plank = oak_planks; bed_h = 
 const LOW_LEVEL_HUT = `ashfox 1\nstructure test_hut { import "./deco.ashfox" as deco; size = (9b, 9b, 9b); outputs { java_structure data_version = 3955; glb; } palette { cobble = cobblestone; brick = stone_bricks; stair = spruce_stairs; ridge = spruce_slab(type = bottom); torch = torch; door_lo = oak_door(facing = north, half = lower, hinge = left, open = false); door_hi = oak_door(facing = north, half = upper, hinge = left, open = false); } box { from = (1b, 0b, 1b); to = (7b, 0b, 7b); block = cobble; } hollow { from = (1b, 1b, 1b); to = (7b, 5b, 7b); block = brick; } carve { from = (2b, 1b, 2b); to = (6b, 5b, 6b); } set { at = (4b, 1b, 7b); block = door_lo; } set { at = (4b, 2b, 7b); block = door_hi; } set { at = (3b, 1b, 3b); block = torch; } roof { style = gable; axis = z; from = (1b, 5b, 1b); to = (7b, 8b, 7b); stair = stair; ridge = ridge; gable = brick; } place deco.SleepSet { at = (2b, 1b, 2b); rotate = 90; } }`;
 
 const validateGltfBinary = async (bytes: Uint8Array, requireExt: readonly string[]) => {
-  assert.equal(Buffer.from(bytes).subarray(0, 4).toString('utf8'), 'glTF');
-  const gltf = JSON.parse(
-    Buffer.from(bytes.subarray(20, 20 + Buffer.from(bytes).readUInt32LE(12))).toString('utf8'),
-  ) as { extensionsRequired?: string[] };
+  const gltf = parseGlbJson(bytes);
   assert.deepEqual(gltf.extensionsRequired ?? [], requireExt);
-  const report = await validator.validateBytes(bytes, {
-    externalResourceFunction: async () => {
-      throw new Error('GLB must be self-contained');
-    },
-  });
-  assert.equal(report.issues.numErrors, 0, JSON.stringify(report.issues));
+  await assertValidGlb(bytes, 'structure', SELF_CONTAINED_GLB_OPTIONS);
   return gltf;
 };
 
@@ -172,18 +164,10 @@ registerTest(
     const glbFile = bundle.files.find((f) => f.path === 's.glb'),
       metaFile = bundle.files.find((f) => f.path === 's.structure.json');
     assert.ok(glbFile?.kind === 'binary' && metaFile?.kind === 'json');
-    const gltf = (await validateGltfBinary(glbFile.data, [
+    const gltf = await validateGltfBinary(glbFile.data, [
       'KHR_mesh_quantization',
       'EXT_meshopt_compression',
-    ])) as {
-      accessors?: { count: number }[];
-      nodes: {
-        name?: string;
-        children?: number[];
-        extras?: { ashfoxRole?: string; cullDistanceM?: number; castShadowInWorld?: boolean };
-        extensions?: { EXT_mesh_gpu_instancing?: { attributes: { TRANSLATION: number } } };
-      }[];
-    };
+    ]);
     const interiorNode = gltf.nodes.find((n) => n.name === 's_interior_props');
     assert.ok(
       interiorNode &&

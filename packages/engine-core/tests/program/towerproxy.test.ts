@@ -12,9 +12,8 @@ import {
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
 import { worldLodDistances } from '../../src/export/targets/gltf/world/worldLodRing';
 import { buildTowerProxyMesh } from '../../src/export/targets/gltf/world/worldTowerProxy';
-import { assertTowerDraw } from '../support/towerdraw';
 import { waitForMeshoptEncoder } from '../../src/index';
-import { compileTowerProxyWorld } from '../support/towerproxy';
+import { assertTowerDraw, compileTowerProxyWorld } from '../support/towerproxy';
 
 // #503: far-field tower proxies merge into one draw on one material inside the horizon export and
 // stay chunk-confined, so the runtime hides them exactly where streamed chunks show real towers.

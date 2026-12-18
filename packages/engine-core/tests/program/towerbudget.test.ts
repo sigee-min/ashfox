@@ -1,5 +1,10 @@
 import { registerTest } from '../support/pending';
-import { assertTowerDraw } from '../support/towerdraw';
+import { parseGlbJson } from '../support/glb';
+import {
+  assertTowerDraw,
+  compileBareTowerProxyWorld,
+  compileTowerProxyWorld,
+} from '../support/towerproxy';
 
 import { checkChunkDrawBudget } from '../../src/audit/world/drawBudget';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
@@ -11,7 +16,6 @@ import type { WorldGltfBundle } from '../../src/export/targets/gltf/world/worldG
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
 import { buildTowerProxyMesh } from '../../src/export/targets/gltf/world/worldTowerProxy';
 import { waitForMeshoptEncoder } from '../../src/index';
-import { compileBareTowerProxyWorld, compileTowerProxyWorld, glbJson } from '../support/towerproxy';
 
 // #503: zero-tower baseline and horizon draw-budget gate for far-field tower proxies.
 
@@ -19,9 +23,12 @@ const testZeroTowers = (): { product: WorldProduct; horizonGlbBytes: Uint8Array 
   const product = compileBareTowerProxyWorld(64);
   assert.equal(buildTowerProxyMesh(product), null, 'no towers, no proxy');
   const horizonGlbBytes = buildWorldHorizonGlb(product);
-  const json = glbJson(horizonGlbBytes);
-  assert.ok(!json.meshes.some((m) => m.name.endsWith('_tower_proxy')), 'no proxy mesh');
-  assert.ok(!json.materials.some((m) => m.name === 'world_tower_proxy'), 'no proxy material');
+  const json = parseGlbJson(horizonGlbBytes);
+  assert.ok(!json.meshes.some((m) => m.name?.endsWith('_tower_proxy')), 'no proxy mesh');
+  assert.ok(
+    !(json.materials ?? []).some((m) => m.name === 'world_tower_proxy'),
+    'no proxy material',
+  );
   return { product, horizonGlbBytes };
 };
 

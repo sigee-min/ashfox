@@ -10,24 +10,7 @@ import { registerTest } from '../support/pending';
 import { villageFiles } from '../support/sealvillages';
 import { VILLAGE_SRC } from '../support/sealworlds';
 import { compileTestWorld } from '../support/world';
-
-interface GltfNode {
-  readonly name?: string;
-  readonly mesh?: number;
-  readonly children?: readonly number[];
-}
-interface GltfJsonDoc {
-  readonly nodes?: readonly GltfNode[];
-  readonly meshes?: readonly {
-    readonly name?: string;
-    readonly primitives?: readonly { readonly material?: number }[];
-  }[];
-  readonly materials?: readonly { readonly name?: string }[];
-}
-const readGlbJson = (bytes: Uint8Array): GltfJsonDoc => {
-  const len = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(12, true);
-  return JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + len))) as GltfJsonDoc;
-};
+import { parseGlbJson, type GlbNode } from '../support/glb';
 
 // 1. Pure data: village+forest world audit, <=3 coalesced scatter prims/tier, leaf shells & LOD0 flora.
 const prod = compileTestWorld(parseWorldSource(VILLAGE_SRC, 'perf_village.ashfox'), villageFiles);
@@ -37,9 +20,9 @@ assert.equal(audit.passed, true, `world audit failed: ${JSON.stringify(audit.har
 
 let [coalescedScatter, leafShells, floraInLod0] = [0, 0, 0];
 for (const chunk of bundle.chunks) {
-  const doc = readGlbJson(chunk.glbBytes);
+  const doc = parseGlbJson(chunk.glbBytes);
   const nodes = doc.nodes ?? [];
-  const isFlora = (n: GltfNode): boolean =>
+  const isFlora = (n: GlbNode): boolean =>
     Boolean(n.name?.endsWith('_flora')) ||
     Boolean(
       n.mesh !== undefined &&
@@ -67,7 +50,7 @@ for (const chunk of bundle.chunks) {
       assert.equal(isFlora(nodes[idx]!), false);
   }
 }
-for (const n of readGlbJson(bundle.horizonGlbBytes).nodes ?? [])
+for (const n of parseGlbJson(bundle.horizonGlbBytes).nodes ?? [])
   assert.equal(Boolean(n.name?.endsWith('_flora')), false);
 assert.ok(coalescedScatter > 0 && leafShells > 0 && floraInLod0 > 0);
 

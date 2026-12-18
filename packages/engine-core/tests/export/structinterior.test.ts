@@ -22,12 +22,8 @@ import { showcaseEntryNames } from '../support/showcasecache';
 import { VILLAGE_TREE_IMPORTS, testWorldTrees, worldStructures, shelter } from '../support/world';
 import { compileWithStdLook } from '../support/look';
 
-import {
-  testShowcaseInteriorsInGlb,
-  validator,
-  parseGlb,
-  meshVertCount,
-} from '../support/interiorglb';
+import { assertValidGlb, parseGlbJson } from '../support/glb';
+import { testShowcaseInteriorsInGlb, meshVertCount } from '../support/interiorglb';
 const makeTestVolume = (
   originX: number,
   originZ: number,
@@ -126,8 +122,8 @@ structure cozy_hall {
   assert.notDeepEqual(enabled, disabled);
   const glbBase = buildStructureGlbBytes(base);
   const glbProps = buildStructureGlbBytes(withProps);
-  const docBase = parseGlb(glbBase);
-  const docProps = parseGlb(glbProps);
+  const docBase = parseGlbJson(glbBase);
+  const docProps = parseGlbJson(glbProps);
 
   const shellNodeBase = docBase.nodes.find((n) => n.name === 'cozy_hall_mesh');
   const shellNodeProps = docProps.nodes.find((n) => n.name === 'cozy_hall_mesh');
@@ -167,9 +163,7 @@ structure cozy_hall {
     intChildren.some((c) => c.extensions?.EXT_mesh_gpu_instancing !== undefined),
     'count>=2 instanced custom props stay inside *_interior_props',
   );
-  const rep = await validator.validateBytes(glbProps);
-  assert.equal(rep.issues.numErrors, 0, JSON.stringify(rep.issues.messages));
-  assert.equal(rep.issues.numWarnings, 0, JSON.stringify(rep.issues.messages));
+  await assertValidGlb(glbProps, 'cozy_hall', { allowWarnings: false });
 
   // Verify worldArchBlocks skips interior blocks (beds, chests, torches, anvils, furnaces) and preserves doors/shutters
   assert.equal(isInteriorVoxelDescriptor(describeBlockState(cell('minecraft:torch'))), true);

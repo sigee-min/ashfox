@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import type { GreedyMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
-import { MeshoptDecoder } from 'meshoptimizer';
+import { glbDecoderReady, parseGlb, readAccessor, type GlbDoc, type GlbNode } from './glb';
 
 /** Unpacks scalar float encoded by `packWaterDepth` using the same 2-ALU formula as water shaders. */
 export const unpackWaterDepth = (
@@ -55,120 +54,8 @@ export const assertWindingMatchesNormals = (streams: WindingStreams, label: stri
   );
 };
 
-interface GlbAccessor {
-  readonly bufferView?: number;
-  readonly byteOffset?: number;
-  readonly componentType: number;
-  readonly normalized?: boolean;
-  readonly count: number;
-  readonly type: string;
-}
-interface GlbNode {
-  readonly name?: string;
-  readonly mesh?: number;
-  readonly children?: readonly number[];
-  readonly translation?: readonly number[];
-  readonly scale?: readonly number[];
-  readonly rotation?: readonly number[];
-  readonly matrix?: readonly number[];
-}
-interface GlbJson {
-  readonly nodes?: readonly GlbNode[];
-  readonly accessors?: readonly GlbAccessor[];
-  readonly bufferViews?: readonly {
-    readonly byteOffset?: number;
-    readonly byteLength: number;
-    readonly byteStride?: number;
-    readonly extensions?: {
-      readonly EXT_meshopt_compression?: {
-        readonly byteOffset?: number;
-        readonly byteLength: number;
-        readonly byteStride: number;
-        readonly count: number;
-        readonly mode: string;
-        readonly filter?: string;
-      };
-    };
-  }[];
-  readonly meshes?: readonly {
-    readonly name?: string;
-    readonly primitives: readonly {
-      readonly attributes: Record<string, number>;
-      readonly indices?: number;
-      readonly mode?: number;
-    }[];
-  }[];
-}
-
-const COMPONENT: Record<
-  number,
-  { size: number; read: (v: DataView, o: number) => number; norm: number }
-> = {
-  5120: { size: 1, read: (v, o) => v.getInt8(o), norm: 127 },
-  5121: { size: 1, read: (v, o) => v.getUint8(o), norm: 255 },
-  5122: { size: 2, read: (v, o) => v.getInt16(o, true), norm: 32767 },
-  5123: { size: 2, read: (v, o) => v.getUint16(o, true), norm: 65535 },
-  5125: { size: 4, read: (v, o) => v.getUint32(o, true), norm: 1 },
-  5126: { size: 4, read: (v, o) => v.getFloat32(o, true), norm: 1 },
-};
-const WIDTH: Record<string, number> = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
-
 /** Await before checking GLBs whose buffer views use EXT_meshopt_compression. */
-export const windingDecoderReady: Promise<void> = MeshoptDecoder.ready;
-
-const viewBytes = (json: GlbJson, bin: DataView, viewIndex: number): DataView => {
-  const view = json.bufferViews![viewIndex]!;
-  const meshopt = view.extensions?.EXT_meshopt_compression;
-  if (!meshopt) return bin;
-  const source = new Uint8Array(
-    bin.buffer,
-    bin.byteOffset + (meshopt.byteOffset ?? 0),
-    meshopt.byteLength,
-  );
-  const target = new Uint8Array(meshopt.count * meshopt.byteStride);
-  MeshoptDecoder.decodeGltfBuffer(
-    target,
-    meshopt.count,
-    meshopt.byteStride,
-    source,
-    meshopt.mode,
-    meshopt.filter,
-  );
-  return new DataView(target.buffer);
-};
-
-const readAccessor = (json: GlbJson, bin: DataView, index: number): number[] => {
-  const acc = json.accessors![index]!;
-  const view = json.bufferViews![acc.bufferView!]!;
-  const meshopt = view.extensions?.EXT_meshopt_compression;
-  const data = viewBytes(json, bin, acc.bufferView!);
-  const comp = COMPONENT[acc.componentType]!;
-  const width = WIDTH[acc.type]!;
-  const stride = meshopt?.byteStride ?? view.byteStride ?? comp.size * width;
-  const base = (meshopt ? 0 : (view.byteOffset ?? 0)) + (acc.byteOffset ?? 0);
-  const out: number[] = [];
-  for (let i = 0; i < acc.count; i += 1) {
-    for (let k = 0; k < width; k += 1) {
-      const raw = comp.read(data, base + i * stride + k * comp.size);
-      out.push(acc.normalized ? Math.max(raw / comp.norm, -1) : raw);
-    }
-  }
-  return out;
-};
-
-const parseGlb = (glb: Uint8Array): { json: GlbJson; bin: DataView } => {
-  const dv = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
-  const jsonLen = dv.getUint32(12, true);
-  const json = JSON.parse(
-    Buffer.from(glb.buffer, glb.byteOffset + 20, jsonLen).toString('utf8'),
-  ) as GlbJson;
-  const binStart = 20 + jsonLen;
-  const binLen = binStart + 8 <= glb.byteLength ? dv.getUint32(binStart, true) : 0;
-  return {
-    json,
-    bin: new DataView(glb.buffer, glb.byteOffset + binStart + 8, binLen),
-  };
-};
+export const windingDecoderReady: Promise<void> = glbDecoderReady;
 
 const collectMeshWorldScales = (
   nodes: readonly GlbNode[] = [],
@@ -216,7 +103,7 @@ const rotateByQuat = (
 const applyNodeChainToPositions = (
   nodes: readonly GlbNode[],
   meshIdx: number,
-  pos: number[],
+  pos: Float64Array | number[],
 ): void => {
   const parents = new Map<number, number>();
   nodes.forEach((n, i) => {
@@ -247,29 +134,21 @@ const applyNodeChainToPositions = (
   }
 };
 
-const readSingleMeshWorldPositions = (json: GlbJson, bin: DataView, meshIdx: number): number[] =>
-  json.meshes![meshIdx]!.primitives.flatMap((prim) => {
-    const positions = readAccessor(json, bin, prim.attributes.POSITION!);
-    applyNodeChainToPositions(json.nodes ?? [], meshIdx, positions);
+const readSingleMeshWorldPositions = (doc: GlbDoc, bin: DataView, meshIdx: number): number[] =>
+  doc.meshes[meshIdx]!.primitives.flatMap((prim) => {
+    const positions = Array.from(readAccessor(doc, bin, prim.attributes.POSITION!));
+    applyNodeChainToPositions(doc.nodes ?? [], meshIdx, positions);
     return positions;
   });
 
 /** Decodes every primitive POSITION of the matching mesh in world coordinates (supports quantization + meshopt). */
 export const readMeshWorldPositions = (glb: Uint8Array, nameSuffix = ''): number[] => {
-  const { json, bin } = parseGlb(glb);
-  const meshIdx = (json.meshes ?? []).findIndex((m) =>
+  const { doc, bin } = parseGlb(glb);
+  const meshIdx = (doc.meshes ?? []).findIndex((m) =>
     nameSuffix === '' ? true : Boolean(m.name?.endsWith(nameSuffix)),
   );
   if (meshIdx < 0) return [];
-  return readSingleMeshWorldPositions(json, bin, meshIdx);
-};
-
-/** Decodes every primitive POSITION of every mesh in a GLB in world coordinates. */
-export const readGlbWorldPositions = (glb: Uint8Array): number[] => {
-  const { json, bin } = parseGlb(glb);
-  return (json.meshes ?? []).flatMap((_, meshIdx) =>
-    readSingleMeshWorldPositions(json, bin, meshIdx),
-  );
+  return readSingleMeshWorldPositions(doc, bin, meshIdx);
 };
 
 export interface GlbWaterVertex {
@@ -285,51 +164,31 @@ export interface GlbWaterVertex {
   readonly motion?: readonly [number, number, number];
 }
 
-/** Converts greedy water buffers directly into decoded `GlbWaterVertex` entries. */
-export const waterBufToVertices = (buf: GreedyMeshBuffers): GlbWaterVertex[] => {
-  const out: GlbWaterVertex[] = [];
-  for (let i = 0; i < buf.positions.length / 3; i += 1) {
-    const { depth, marine } = unpackWaterDepth(buf.depth?.[i] ?? 0);
-    out.push({
-      x: buf.positions[i * 3]!,
-      y: buf.positions[i * 3 + 1]!,
-      z: buf.positions[i * 3 + 2]!,
-      depth,
-      marine,
-      fx: buf.uv1?.[i * 2] ?? 0,
-      fz: buf.uv1?.[i * 2 + 1] ?? 0,
-      cascX: buf.cascade?.[i * 3] ?? 0,
-      cascY: buf.cascade?.[i * 3 + 1] ?? 0,
-    });
-  }
-  return out;
-};
-
 /** Decodes every LOD0 water vertex (world position + wave attributes) from a chunk GLB. */
 export const readGlbWaterVertices = (
   glb: Uint8Array,
   nodeSuffix = '_LOD0_water',
   triangles?: number[],
 ): GlbWaterVertex[] => {
-  const { json, bin } = parseGlb(glb);
-  const wIdx = (json.nodes ?? []).findIndex((n) => n.name?.endsWith(nodeSuffix));
+  const { doc, bin } = parseGlb(glb);
+  const wIdx = (doc.nodes ?? []).findIndex((n) => n.name?.endsWith(nodeSuffix));
   if (wIdx < 0) return [];
-  const meshIdx = json.nodes![wIdx]!.mesh;
+  const meshIdx = doc.nodes[wIdx]!.mesh;
   if (meshIdx === undefined) return [];
   const out: GlbWaterVertex[] = [];
-  for (const prim of json.meshes![meshIdx]!.primitives) {
-    const pos = readAccessor(json, bin, prim.attributes.POSITION!);
-    applyNodeChainToPositions(json.nodes ?? [], meshIdx, pos);
-    const position = json.accessors![prim.attributes.POSITION!]!;
+  for (const prim of doc.meshes[meshIdx]!.primitives) {
+    const pos = readAccessor(doc, bin, prim.attributes.POSITION!);
+    applyNodeChainToPositions(doc.nodes ?? [], meshIdx, pos);
+    const position = doc.accessors[prim.attributes.POSITION!]!;
     assert.equal(position.componentType, 5122);
     assert.equal(position.normalized, true);
-    assert.equal(json.accessors![prim.attributes.TEXCOORD_1!]!.componentType, 5126);
-    const uv1 = readAccessor(json, bin, prim.attributes.TEXCOORD_1!);
-    const motion = readAccessor(json, bin, prim.attributes._WATER_MOTION!);
+    assert.equal(doc.accessors[prim.attributes.TEXCOORD_1!]!.componentType, 5126);
+    const uv1 = readAccessor(doc, bin, prim.attributes.TEXCOORD_1!);
+    const motion = readAccessor(doc, bin, prim.attributes._WATER_MOTION!);
     if (triangles)
-      for (const i of readAccessor(json, bin, prim.indices!)) triangles.push(i + out.length);
-    const dep = readAccessor(json, bin, prim.attributes._WATER_DEPTH!);
-    const cas = readAccessor(json, bin, prim.attributes._WATER_CASCADE!);
+      for (const i of readAccessor(doc, bin, prim.indices!)) triangles.push(i + out.length);
+    const dep = readAccessor(doc, bin, prim.attributes._WATER_DEPTH!);
+    const cas = readAccessor(doc, bin, prim.attributes._WATER_CASCADE!);
     for (let i = 0; i < dep.length; i += 1) {
       const { depth, marine } = unpackWaterDepth(dep[i]!);
       out.push({
@@ -416,14 +275,14 @@ export const WATER_MOTION_REFERENCE: GlbWaterVertex = {
  * Returns the number of primitives checked so callers can prove the check saw geometry.
  */
 export const assertGlbWindingMatchesNormals = (glb: Uint8Array, label: string): number => {
-  const { json, bin } = parseGlb(glb);
-  const meshScales = collectMeshWorldScales(json.nodes);
+  const { doc, bin } = parseGlb(glb);
+  const meshScales = collectMeshWorldScales(doc.nodes);
   let checked = 0;
-  (json.meshes ?? []).forEach((mesh, m) => {
+  (doc.meshes ?? []).forEach((mesh, m) => {
     const scale = meshScales.get(m);
     mesh.primitives.forEach((prim, p) => {
       if ((prim.mode ?? 4) !== 4 || prim.attributes.NORMAL === undefined) return;
-      const positions = readAccessor(json, bin, prim.attributes.POSITION!);
+      const positions = readAccessor(doc, bin, prim.attributes.POSITION!);
       if (scale) {
         for (let i = 0; i < positions.length; i += 3) {
           positions[i] = positions[i]! * scale[0];
@@ -431,11 +290,11 @@ export const assertGlbWindingMatchesNormals = (glb: Uint8Array, label: string): 
           positions[i + 2] = positions[i + 2]! * scale[2];
         }
       }
-      const normals = readAccessor(json, bin, prim.attributes.NORMAL);
+      const normals = readAccessor(doc, bin, prim.attributes.NORMAL);
       const indices =
         prim.indices === undefined
           ? Array.from({ length: positions.length / 3 }, (_, i) => i)
-          : readAccessor(json, bin, prim.indices);
+          : readAccessor(doc, bin, prim.indices);
       assertWindingMatchesNormals(
         { positions, normals, indices },
         `${label} mesh ${mesh.name ?? m} primitive ${p}`,
