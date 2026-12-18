@@ -49,6 +49,11 @@ export interface NativeSourceCache {
     source: string,
     file: string,
   ) => T;
+  readonly readTopKind: (
+    filePath: string,
+    source: string,
+    topKinds?: Map<string, string | undefined>,
+  ) => string | undefined;
 }
 
 interface SourceInput {
@@ -145,13 +150,11 @@ export const inspectLayoutSource = (
   cache?: NativeSourceCache,
 ): NativeSourceMetadata => {
   assertWellFormedSourceText(source);
-  const kind = programTopKind(source);
-  cache?.topKinds.set(file, kind);
+  const kind = cache ? cache.readTopKind(file, source, cache.topKinds) : programTopKind(source);
   const input = { source, file, cache };
   const fixed = inspectFixedKind(kind, input);
   if (fixed) return fixed;
-  const model = parseAssetSource(source, file);
-  cache?.assetUnits.set(file, model);
+  const model = read(input, parseAssetSource, cache?.assetUnits);
   if (model.unit && !model.diagnostics.length) {
     const base = freezeMeta(model.unit.kind === 'asset' ? 'model' : 'module', {
       id: model.unit.id,

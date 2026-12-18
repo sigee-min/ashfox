@@ -55,7 +55,15 @@ export interface SoundPreviewRaw {
   readonly properties: Readonly<Record<string, unknown>>;
   readonly fieldSpans: Readonly<Record<string, LineTableSpan>>;
 }
+/**
+ * Source text from which a `SoundSourceUnit` was parsed. Kept on an enumerable symbol so
+ * shallow unit spreads (`{ ...unit, params }`) preserve provenance while JSON, digests and
+ * key-closed readers (`Object.keys`) never see it.
+ */
+export const SOUND_UNIT_SOURCE: unique symbol = Symbol('ashfox.soundUnitSource');
+
 export interface SoundSourceUnit {
+  readonly [SOUND_UNIT_SOURCE]?: string;
   readonly kind: 'sound' | 'module';
   readonly id: string;
   readonly imports: readonly SoundImportDecl[];
@@ -436,6 +444,7 @@ export const parseSoundUnit = (source: string, file = 'sound.ashfox'): SoundSour
     hookAliases: [...draft.hookAliases],
     id,
     report: (e: unknown) => cursor.report(e),
+    [SOUND_UNIT_SOURCE]: source,
   };
 };
 
