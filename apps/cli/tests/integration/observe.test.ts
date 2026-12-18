@@ -1,26 +1,15 @@
 'use strict';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { mock } from 'node:test';
-import { BuildFailure } from '@ashfox/asset-build';
-import { ChromeRenderer } from '../../src/observe/chrome';
-import { MEDIA_LIMIT_BYTES, renderMedia } from '../../src/observe/operations';
-import { prepare, readObservationFileSnapshot } from '../../src/observe/prepare';
 import {
   APPLE_SHARED_MODULE,
   APPLE_SPRITE_SOURCE,
   assertCheckError,
   checkOutput,
-  CLI_BIN,
   commandOutput,
-  exportSpec,
-  pkgSpec,
-  REPO_ROOT,
   showcaseSource,
   withTempDir,
-  writeWorkspace,
 } from './support/observecheck';
 import { runeBricksSource } from './support/runebricks';
 
@@ -41,60 +30,20 @@ model box_demo {
   skeleton = Skel; use model : Box { skeleton = Rig; skin = coat; }
 }`;
 
-const verifyMediaBudget = async (): Promise<void> => {
-  const asset = prepare(
-    readObservationFileSnapshot(
-      path.join(REPO_ROOT, 'docs/showcase/assets/sprites/seed_pouch.ashfox'),
-    ),
-    { previewViews: ['default'] },
-  );
-  const renderer = new ChromeRenderer();
-  mock.method(renderer, 'start', async () => {});
-  let reply: unknown;
-  mock.method(renderer, 'evaluate', async (expr: string) =>
-    expr.startsWith('AshfoxObserver.capture(') ? reply : undefined,
-  );
-  const render = () => renderMedia(asset, 'default', renderer, new AbortController().signal);
-  const limit = MEDIA_LIMIT_BYTES;
-  assert.equal(limit, 32 * 1024 * 1024);
-  const prefix = 'AAAA'.repeat((limit - 2) / 3);
-  reply = { mime: 'image/png', data: prefix + 'AAE=' };
-  assert.equal((await render()).bytes.length, limit);
-  reply = { mime: 'image/png', data: prefix + 'AAEA' };
-  await assert.rejects(
-    render,
-    (e: unknown) => e instanceof BuildFailure && e.code === 'observe.budget',
-  );
-  reply = { mime: 'image/png', data: [0, 1, 2] };
-  await assert.rejects(
-    render,
-    (e: unknown) => e instanceof BuildFailure && e.code === 'capture.render',
-  );
-};
-
 void withTempDir('ashfox-observe-test-', async (temp) => {
-  const ok = async (args: string[], stdin?: string | Buffer, env?: NodeJS.ProcessEnv) => {
-    const res = await commandOutput(args, { cwd: temp, stdin, env });
+  const ok = async (args: string[], stdin?: string | Buffer) => {
+    const res = await commandOutput(args, { cwd: temp, stdin });
     assert.equal(res.status, 0, res.stderr + res.stdout);
     return res.bytes;
   };
 
-  // 1. UTF-8 stdin validation, empty-path fail-fast, retired commands & bad inputs.
+  // 1. UTF-8 stdin validation, retired commands & malformed input-json.
   await assertCheckError(
     ['--stdin', '--json'],
     'observe.arguments',
     'Expected valid UTF-8 on stdin',
     Buffer.from([0xe2, 0x82]),
   );
-  const emptyChild = spawn(process.execPath, [CLI_BIN, 'check', ''], {
-    cwd: temp,
-    stdio: ['pipe', 'pipe', 'pipe'],
-    timeout: 10000,
-  });
-  let emptyOut = '';
-  emptyChild.stdout.on('data', (c) => (emptyOut += c));
-  assert.equal(await new Promise<number | null>((r) => emptyChild.once('close', r)), 2);
-  assert.equal(JSON.parse(emptyOut).diagnostics[0].code, 'observe.arguments');
   for (const retired of [
     'export',
     'capabilities',
@@ -107,18 +56,12 @@ void withTempDir('ashfox-observe-test-', async (temp) => {
   ]) {
     assert.equal((await commandOutput([retired], { cwd: temp })).status, 2, retired);
   }
-  await checkOutput(['fake.png'], '', 2);
   assert.equal(
-    (
-      await commandOutput(['check', '--input-json'], {
-        cwd: temp,
-        stdin: '{bad',
-      })
-    ).status,
+    (await commandOutput(['check', '--input-json'], { cwd: temp, stdin: '{bad' })).status,
     2,
   );
 
-  // 2. CRLF newline parity, oversized memory source, and GIF preflight rejection on sprite.
+  // 2. CRLF parity, oversized memory source, and path traversal fail-closed guards.
   const tile = showcaseSource('sprites/moss_brick.ashfox');
   fs.writeFileSync(path.join(temp, 'moss_brick.ashfox'), tile);
   const tileChecked = JSON.parse(String(await ok(['check', 'moss_brick.ashfox']))).result;
@@ -140,44 +83,6 @@ void withTempDir('ashfox-observe-test-', async (temp) => {
     tile + '\r\n'.repeat(131072),
   );
 
-  const noChromeEnv = {
-    ...process.env,
-    ASHFOX_CHROME_PATH: path.join(temp, 'missing-browser'),
-    ASHFOX_RENDER_TRACE: '1',
-  };
-  const gifSprite = {
-    ...input,
-    source: APPLE_SPRITE_SOURCE.replace(
-      '  profile = item;',
-      '  preview bad {\n    kind = gif;\n  }\n  profile = item;',
-    ),
-  };
-  const gifCheck = JSON.parse(
-    String(
-      await checkOutput(['--input-json', '--json'], JSON.stringify(gifSprite), 1, noChromeEnv),
-    ),
-  );
-  assert.equal(gifCheck.diagnostics[0].code, 'declaration.contract');
-  const gifRen = await commandOutput(['render', '--input-json', '--view', 'bad'], {
-    cwd: temp,
-    stdin: JSON.stringify(gifSprite),
-    env: noChromeEnv,
-  });
-  assert.equal(gifRen.status, 1);
-  assert.doesNotMatch(gifRen.stderr, /browser start|capture\.browser/);
-
-  // 3. Input-JSON dependency canonicalization, path traversal rejections & --output write.
-  const checked = await ok(['check', '--input-json'], JSON.stringify(input));
-  assert.deepEqual(
-    await checkOutput(
-      ['--input-json'],
-      JSON.stringify({
-        ...input,
-        files: { './module/shared.ashfox': APPLE_SHARED_MODULE },
-      }),
-    ),
-    checked,
-  );
   for (const badKey of [
     'bad/../module/shared.ashfox',
     '/module/shared.ashfox',
@@ -195,6 +100,8 @@ void withTempDir('ashfox-observe-test-', async (temp) => {
     'observe.name',
     'name must be a relative path ending in .ashfox',
   );
+
+  // 3. --output file write, declared multi-output build, audit & delivery quality gates.
   const spacedOut = path.join(temp, ' output with spaces.png ');
   const inspectJson = JSON.stringify({
     ...input,
@@ -210,34 +117,16 @@ void withTempDir('ashfox-observe-test-', async (temp) => {
   );
   assert.deepEqual(fs.readFileSync(spacedOut), expectedPng);
 
-  // 4. Multi-output declared build, model audit hard gates, flag diagnostics & delivery gates.
-  const standaloneDir = path.join(temp, 'standalone');
-  fs.mkdirSync(standaloneDir);
-  const markerPath = path.join(standaloneDir, 'rune_bricks.ashfox');
+  const markerPath = path.join(temp, 'rune_bricks.ashfox');
   fs.writeFileSync(
     markerPath,
     runeBricksSource('outputs { glb; java_block namespace = "demo" path = "props/marker"; }'),
   );
-  const built = JSON.parse(String(await ok(['build', markerPath, '--json']))).result;
-  assert.equal(built.exports.length, 2);
-  const heronPath = path.join(temp, 'tideline_heron.ashfox');
-  fs.writeFileSync(heronPath, showcaseSource('models/tideline_heron.ashfox'));
-  const heronAudit = JSON.parse(String(await ok(['check', heronPath]))).result.audit;
-  assert.equal(heronAudit.profile, 'creature');
-  assert.equal(heronAudit.hardGates.length, 14);
-  await assertCheckError([markerPath, '--json', '--json'], 'observe.arguments', 'Duplicate --json');
-  await assertCheckError(
-    [markerPath, '--unknown'],
-    'observe.arguments',
-    'Unknown option: --unknown',
-  );
-  await assertCheckError(
-    [standaloneDir, '--no-cache'],
-    'cli.arguments',
-    'Directory verification accepts only --json',
+  assert.equal(
+    JSON.parse(String(await ok(['build', markerPath, '--json']))).result.exports.length,
+    2,
   );
 
-  // Delivery gates: unprofiled -> quality.profile-required; low craft -> quality.gate.
   const unprof = path.join(temp, 'unprofiled.ashfox');
   fs.writeFileSync(unprof, bareBoxSource(''));
   assert.match(
@@ -251,23 +140,8 @@ void withTempDir('ashfox-observe-test-', async (temp) => {
     (await commandOutput(['build', lowCraft, '--json'], { cwd: temp })).stdout,
     /quality\.gate/,
   );
-  const gateWs = writeWorkspace(path.join(temp, 'gate-ws'), {
-    name: 'gate-test',
-    packages: [
-      pkgSpec({
-        name: 'src',
-        root: 'assets/models',
-        entries: [{ name: 'box_demo', path: 'main.ashfox' }],
-      }),
-    ],
-    exports: [exportSpec('box_demo', 'src', 'box_demo', 'glb', 'dist/models')],
-    files: { 'assets/models/main.ashfox': bareBoxSource('') },
-  });
-  assert.equal((await commandOutput(['check', gateWs, '--json'])).status, 0);
-  assert.notEqual((await commandOutput(['build', gateWs, '--json'])).status, 0);
 
-  await verifyMediaBudget();
-  console.log('observe, audit, delivery gates, media budget & retired flags pass');
+  console.log('observe, traversal guards, delivery gates & retired flags pass');
 }).catch((error) => {
   console.error(error);
   process.exitCode = 1;

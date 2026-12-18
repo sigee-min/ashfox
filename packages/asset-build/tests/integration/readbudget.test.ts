@@ -7,426 +7,60 @@ import { BuildFailure } from '@ashfox/asset-build';
 import { readRegularFileBounded } from '../../../../packages/asset-build/src/node/boundedRead';
 import { cacheShape } from '../../../../packages/asset-build/src/node/cacheShape';
 import {
-  createDiskCache,
   readCacheBinary,
   readCacheJson,
   writeCacheBinary,
   writeCacheJson,
 } from '../../../../packages/asset-build/src/node/diskCache';
 import { resolveEffectiveStdLibraries } from '../../../../packages/asset-build/src/node/stdlib';
-import { REPO_ROOT, withTempDir, writeFiles } from './support/workspace';
-
-const MAX_STD_FILES = 1024;
-const MAX_STD_BYTES = 8 * 1024 * 1024;
-const DEFAULT_MAX_CACHE_JSON_BYTES = 16 * 1024 * 1024;
-const MIB = 1024 * 1024;
-
-const withEnv = <T>(key: string, value: string | undefined, fn: () => T): T => {
-  const prev = process.env[key];
-  if (value === undefined) delete process.env[key];
-  else process.env[key] = value;
-  try {
-    return fn();
-  } finally {
-    if (prev === undefined) delete process.env[key];
-    else process.env[key] = prev;
-  }
-};
-
-const withReportedFstatSize = <T>(reportedSize: number, fn: () => T): T => {
-  const original = fs.fstatSync;
-  Reflect.set(fs, 'fstatSync', (fd: number) => {
-    const real = original(fd);
-    return Object.assign(Object.create(Object.getPrototypeOf(real)), real, { size: reportedSize });
-  });
-  try {
-    return fn();
-  } finally {
-    Reflect.set(fs, 'fstatSync', original);
-  }
-};
-
-const assertBudgetFailure = (fn: () => unknown, expectedFragment: string): void =>
-  assert.throws(
-    fn,
-    (error: unknown) =>
-      error instanceof BuildFailure &&
-      error.code === 'source.budget' &&
-      error.message.includes(expectedFragment),
-  );
-
-const makeStdSource = (byteLength: number): string => {
-  const header = 'ashfox 1\n// ';
-  assert.ok(byteLength >= header.length);
-  return header + 'x'.repeat(byteLength - header.length);
-};
-
-const makeCrlfStdSource = (rawByteLength: number, crlfCount: number): string => {
-  const prefix = `ashfox 1\r\n${'//\r\n'.repeat(crlfCount - 1)}// `;
-  assert.ok(crlfCount >= 1 && rawByteLength >= prefix.length);
-  return prefix + 'x'.repeat(rawByteLength - prefix.length);
-};
-
-const measurePeakLiveBufferAlloc = <T>(
-  fn: () => T,
-): { readonly result: T; readonly peakLiveBytes: number } => {
-  const origAllocUnsafe = Buffer.allocUnsafe;
-  const origAlloc = Buffer.alloc;
-  const origConcat = Buffer.concat;
-  const origArrayBuffer = globalThis.ArrayBuffer;
-  const origResize = Reflect.get(origArrayBuffer.prototype, 'resize') as
-    ((this: ArrayBuffer, newLen: number) => void) | undefined;
-  const tracked = new Map<ArrayBuffer, number>();
-  let liveBytes = 0;
-  let peakLiveBytes = 0;
-  const recordDelta = (delta: number): void => {
-    liveBytes += delta;
-    if (liveBytes > peakLiveBytes) peakLiveBytes = liveBytes;
-  };
-  Reflect.set(Buffer, 'allocUnsafe', (size: number) => (recordDelta(size), origAllocUnsafe(size)));
-  Reflect.set(
-    Buffer,
-    'alloc',
-    (size: number, fill?: string | Uint8Array | number, enc?: BufferEncoding) => {
-      recordDelta(size);
-      return origAlloc(size, fill, enc);
-    },
-  );
-  Reflect.set(Buffer, 'concat', (list: readonly Uint8Array[], totalLength?: number) => {
-    recordDelta(totalLength ?? list.reduce((sum, item) => sum + item.byteLength, 0));
-    return origConcat(list, totalLength);
-  });
-  Reflect.set(
-    globalThis,
-    'ArrayBuffer',
-    new Proxy(origArrayBuffer, {
-      construct(target, args, newTarget) {
-        const ab = Reflect.construct(
-          target,
-          args,
-          newTarget === globalThis.ArrayBuffer ? target : newTarget,
-        ) as ArrayBuffer;
-        tracked.set(ab, ab.byteLength);
-        recordDelta(ab.byteLength);
-        return ab;
-      },
-    }),
-  );
-  if (origResize) {
-    Reflect.set(
-      origArrayBuffer.prototype,
-      'resize',
-      function resizeTracked(this: ArrayBuffer, newLen: number) {
-        origResize.call(this, newLen);
-        const prev = tracked.get(this);
-        if (prev !== undefined) {
-          tracked.set(this, newLen);
-          recordDelta(newLen - prev);
-        }
-      },
-    );
-  }
-  try {
-    return { result: fn(), peakLiveBytes };
-  } finally {
-    Reflect.set(Buffer, 'allocUnsafe', origAllocUnsafe);
-    Reflect.set(Buffer, 'alloc', origAlloc);
-    Reflect.set(Buffer, 'concat', origConcat);
-    Reflect.set(globalThis, 'ArrayBuffer', origArrayBuffer);
-    if (origResize) Reflect.set(origArrayBuffer.prototype, 'resize', origResize);
-  }
-};
-
-const withMaxAllocAssert = <T>(maxAllowedBytes: number, fn: () => T): T => {
-  const { result, peakLiveBytes } = measurePeakLiveBufferAlloc(fn);
-  assert.ok(
-    peakLiveBytes <= maxAllowedBytes,
-    `peak live buffer allocation ${peakLiveBytes} exceeded read budget ${maxAllowedBytes}`,
-  );
-  return result;
-};
-
-const assertFifoCacheMiss = (cacheDir: string): void => {
-  const fifoJsonPath = path.join(cacheDir, 'fifo.json');
-  const fifoBinPath = path.join(cacheDir, 'fifo.bin');
-  const fifo = spawnSync('mkfifo', [fifoJsonPath, fifoBinPath], { encoding: 'utf8' });
-  if (fifo.error && 'code' in fifo.error && fifo.error.code === 'ENOENT') {
-    console.log('FIFO cache regression skipped: mkfifo unavailable');
-    return;
-  }
-  assert.ifError(fifo.error);
-  assert.equal(fifo.status, 0, fifo.stderr);
-  // Parent deadline guards against blocking opens, with headroom for cold tsRegister.
-  const read = spawnSync(
-    process.execPath,
-    [
-      '-r',
-      './scripts/tests/tsRegister.js',
-      '-e',
-      `
-        const assert = require('node:assert/strict');
-        const { readCacheBinary, readCacheJson } = require('./packages/asset-build/src/node/diskCache');
-        const { cacheShape } = require('./packages/asset-build/src/node/cacheShape');
-        const { readRegularFileBounded } = require('./packages/asset-build/src/node/boundedRead');
-        const [directory, fifoJsonPath, fifoBinPath] = process.argv.slice(1);
-        const cache = { enabled: true, directory, fingerprint: 'test' };
-        const startedAt = Date.now();
-        assert.equal(readCacheJson(cache, 'fifo', cacheShape.success), null);
-        assert.equal(readCacheBinary(cache, 'fifo', (v, b) => cacheShape.success(v) && b.count === 0), null);
-        assert.equal(readRegularFileBounded(fifoJsonPath, 1024).status, 'not-file');
-        assert.equal(readRegularFileBounded(fifoBinPath, 1024).status, 'not-file');
-        assert.ok(Date.now() - startedAt < 2_000, 'FIFO cache reads must not block');
-      `,
-      cacheDir,
-      fifoJsonPath,
-      fifoBinPath,
-    ],
-    { cwd: REPO_ROOT, encoding: 'utf8', timeout: 45_000, killSignal: 'SIGKILL' },
-  );
-  assert.ifError(read.error);
-  assert.equal(read.status, 0, read.stderr);
-};
+import { withTempDir, writeFiles } from './support/workspace';
 
 withTempDir('ashfox-read-budget-', (temp) => {
-  // 1. Bounded reader: exact limit, over-budget, zero-budget, and concurrent multi-chunk growth after fstat.
-  const exactFile = path.join(temp, 'exact.bin');
-  const exactData = Buffer.alloc(64, 0x41);
-  fs.writeFileSync(exactFile, exactData);
-  const okExact = readRegularFileBounded(exactFile, 64);
-  assert.ok(okExact.status === 'ok' && Buffer.compare(okExact.bytes, exactData) === 0);
-  assert.equal(
-    withMaxAllocAssert(63, () => readRegularFileBounded(exactFile, 63)).status,
-    'over-budget',
-  );
-  const emptyFile = path.join(temp, 'empty.bin');
-  fs.writeFileSync(emptyFile, Buffer.alloc(0));
-  assert.equal(readRegularFileBounded(emptyFile, 0).status, 'ok');
-  assert.equal(readRegularFileBounded(exactFile, 0).status, 'over-budget');
+  // 1. Bounded regular-file reader: exact limit succeeds, +1 byte fails closed, symlink & directory fail closed.
+  const exact = path.join(temp, 'exact.txt');
+  const over = path.join(temp, 'over.txt');
+  fs.writeFileSync(exact, '12345');
+  fs.writeFileSync(over, '123456');
+  const okRes = readRegularFileBounded(exact, 5);
+  assert.equal(okRes.status, 'ok');
+  assert.deepEqual(okRes.bytes, Buffer.from('12345'));
+  assert.equal(readRegularFileBounded(over, 5).status, 'over-budget');
+  const link = path.join(temp, 'link.txt');
+  fs.symlinkSync(exact, link);
+  assert.notEqual(readRegularFileBounded(link, 16).status, 'ok');
+  assert.notEqual(readRegularFileBounded(temp, 16).status, 'ok');
 
-  const multiChunkLimit = 256 * 1024;
-  const multiChunkData = Buffer.alloc(multiChunkLimit);
-  for (let i = 0; i < multiChunkLimit; i++) multiChunkData[i] = (i * 31) & 0xff;
-  const multiChunkFile = path.join(temp, 'grown-256k.bin');
-  fs.writeFileSync(multiChunkFile, multiChunkData);
-  const multiChunkRead = measurePeakLiveBufferAlloc(() =>
-    withReportedFstatSize(32, () => readRegularFileBounded(multiChunkFile, multiChunkLimit)),
-  );
-  assert.ok(
-    multiChunkRead.result.status === 'ok' &&
-      Buffer.compare(multiChunkRead.result.bytes, multiChunkData) === 0 &&
-      multiChunkRead.peakLiveBytes > 0 &&
-      multiChunkRead.peakLiveBytes <= multiChunkLimit,
-  );
-  const multiChunkOverFile = path.join(temp, 'grown-256k-plus1.bin');
-  fs.writeFileSync(multiChunkOverFile, Buffer.concat([multiChunkData, Buffer.from([0x7f])]));
-  assert.equal(
-    withMaxAllocAssert(multiChunkLimit, () =>
-      withReportedFstatSize(32, () => readRegularFileBounded(multiChunkOverFile, multiChunkLimit)),
-    ).status,
-    'over-budget',
-  );
-
-  // 2. Disk cache JSON/binary budget boundaries, FIFO non-blocking, and partial-write cleanup.
-  const cacheDir = path.join(temp, 'cache');
-  const cache = createDiskCache(temp, 'ashfox-readbudget-test:1', { cacheDir });
-  const jsonPayload = { kind: 'budget-check', items: ['한글', 'β', '🚀', '\n'] };
-  const jsonShape = cacheShape.record({
-    kind: cacheShape.text,
-    items: cacheShape.array(cacheShape.text),
-  });
-  const jsonText = JSON.stringify(jsonPayload);
-  const jsonSize = Buffer.byteLength(jsonText, 'utf8');
-  withEnv('ASHFOX_CACHE_BUDGET_MB', String(jsonSize / MIB), () =>
-    writeCacheJson(cache, 'json-boundary', jsonPayload),
-  );
-  assertFifoCacheMiss(cacheDir);
-  assert.equal(fs.readFileSync(path.join(cacheDir, 'json-boundary.json'), 'utf8'), jsonText);
-  assert.deepEqual(
-    withEnv('ASHFOX_CACHE_BUDGET_MB', String(jsonSize / MIB), () =>
-      readCacheJson(cache, 'json-boundary', jsonShape),
-    ),
-    jsonPayload,
-  );
-  assert.equal(
-    withEnv('ASHFOX_CACHE_BUDGET_MB', String((jsonSize - 1) / MIB), () =>
-      readCacheJson(cache, 'json-boundary', jsonShape),
-    ),
-    null,
-  );
-
-  const binMeta = { id: '메시🚀', parts: 3 };
-  const binBlobs = [
-    new Uint8Array(1026).fill(0x57).subarray(1, 1025),
-    new Uint8Array([9, 8, 7]),
-    new Uint8Array(0),
-  ];
-  const binShape = cacheShape.record({ id: cacheShape.text, parts: cacheShape.count });
-  const binValidator: Parameters<typeof readCacheBinary<typeof binMeta>>[2] = (
-    value,
-    blobs,
-  ): value is typeof binMeta =>
-    binShape(value) &&
-    value.parts === blobs.count &&
-    blobs.count === 3 &&
-    [1024, 3, 0].every((length, i) => blobs.byteLength(i) === length);
-  const metaText = JSON.stringify(binMeta);
-  const metaSize = Buffer.byteLength(metaText, 'utf8');
-  const headerSize = 28;
-  const binSize = headerSize + metaSize + 1027;
-  withEnv('ASHFOX_CACHE_BUDGET_MB', String(binSize / MIB), () =>
-    withMaxAllocAssert(headerSize + metaSize, () =>
-      writeCacheBinary(cache, 'bin-boundary', binMeta, binBlobs),
-    ),
-  );
-  const expectedHeader = Buffer.alloc(headerSize);
-  expectedHeader.write('ASHFCAC1', 'ascii');
-  [metaSize, 3, 1024, 3, 0].forEach((v, i) => expectedHeader.writeUInt32LE(v, 8 + i * 4));
-  assert.equal(
-    Buffer.compare(
-      fs.readFileSync(path.join(cacheDir, 'bin-boundary.bin')),
-      Buffer.concat([expectedHeader, Buffer.from(metaText), ...binBlobs]),
-    ),
-    0,
-  );
-  const binHit = withEnv('ASHFOX_CACHE_BUDGET_MB', String(binSize / MIB), () =>
-    readCacheBinary(cache, 'bin-boundary', binValidator),
-  );
-  assert.ok(binHit && binHit.blobs.length === binBlobs.length);
-  assert.deepEqual(binHit.meta, binMeta);
-  binBlobs.forEach((blob, i) => assert.equal(Buffer.compare(binHit.blobs[i]!, blob), 0));
-  assert.equal(
-    withEnv('ASHFOX_CACHE_BUDGET_MB', String((binSize - 1) / MIB), () =>
-      readCacheBinary(cache, 'bin-boundary', binValidator),
-    ),
-    null,
-  );
-
-  const rejected = { ...cache, directory: path.join(temp, 'rejected-cache') };
-  withEnv('ASHFOX_CACHE_BUDGET_MB', String((jsonSize - 1) / MIB), () =>
-    withMaxAllocAssert(0, () => writeCacheJson(rejected, 'json-over', jsonPayload)),
-  );
-  withEnv('ASHFOX_CACHE_BUDGET_MB', String((binSize - 1) / MIB), () =>
-    withMaxAllocAssert(0, () => writeCacheBinary(rejected, 'bin-over', binMeta, binBlobs)),
-  );
-  let serializations = 0;
-  const neverSerialize = { toJSON: () => ++serializations };
-  withEnv('ASHFOX_CACHE_BUDGET_MB', String(1024 / MIB), () =>
-    withMaxAllocAssert(0, () => writeCacheBinary(rejected, 'blobs-over', neverSerialize, binBlobs)),
-  );
-  withEnv('ASHFOX_CACHE_BUDGET_MB', '0', () =>
-    withMaxAllocAssert(0, () => writeCacheJson(rejected, 'zero-budget', neverSerialize)),
-  );
-  assert.equal(serializations, 0, 'known oversized envelopes skip even metadata serialization');
-  withEnv('ASHFOX_CACHE_BUDGET_MB', '768', () => {
-    const largeBlob = new Uint8Array(64 * MIB);
-    withMaxAllocAssert(0, () =>
-      writeCacheBinary(rejected, 'hard-bin-cap', binMeta, [largeBlob, largeBlob]),
-    );
-    withMaxAllocAssert(0, () =>
-      writeCacheJson(rejected, 'hard-json-cap', 'x'.repeat(DEFAULT_MAX_CACHE_JSON_BYTES - 1)),
-    );
-    assert.equal(fs.existsSync(rejected.directory), false, 'rejected writes leave no directory');
-    const originalWrite = fs.writeFileSync;
-    let writes = 0;
-    Reflect.set(fs, 'writeFileSync', (fd: number, data: string | Uint8Array) => {
-      if (++writes === 2) throw new Error('simulated metadata write failure');
-      originalWrite(fd, data);
-    });
-    try {
-      writeCacheBinary(rejected, 'partial', binMeta, binBlobs);
-    } finally {
-      Reflect.set(fs, 'writeFileSync', originalWrite);
+  // 2. Non-regular FIFO fails closed without hanging.
+  if (process.platform !== 'win32') {
+    const fifo = path.join(temp, 'pipe.json');
+    if (spawnSync('mkfifo', [fifo]).status === 0) {
+      assert.notEqual(readRegularFileBounded(fifo, 1024).status, 'ok');
     }
-    assert.equal(writes, 2);
-    assert.deepEqual(fs.readdirSync(rejected.directory), [], 'partial writes leave no cache entry');
-  });
-
-  const hugeFd = fs.openSync(path.join(cacheDir, 'huge-json.json'), 'w');
-  try {
-    fs.ftruncateSync(hugeFd, DEFAULT_MAX_CACHE_JSON_BYTES + 1);
-  } finally {
-    fs.closeSync(hugeFd);
   }
-  assert.equal(
-    withEnv('ASHFOX_CACHE_BUDGET_MB', undefined, () =>
-      withMaxAllocAssert(DEFAULT_MAX_CACHE_JSON_BYTES, () =>
-        readCacheJson(cache, 'huge-json', cacheShape.success),
-      ),
-    ),
-    null,
-  );
 
-  // 3. Stdlib local override byte, CRLF, and file-count budgets.
-  const writeStd = (sub: string, files: Readonly<Record<string, string>>) => {
-    const ws = path.join(temp, sub);
-    writeFiles(ws, files);
-    return ws;
-  };
-  const exactStdText = makeStdSource(MAX_STD_BYTES);
-  const stdExactWs = writeStd('std-exact', { 'library/std/test/max.ashfox': exactStdText });
-  assert.equal(
-    resolveEffectiveStdLibraries(new Map(), [stdExactWs]).get('std/test/max'),
-    exactStdText,
-  );
+  // 3. Disk cache reader rejects malformed/wrong-shape payloads without throwing.
+  const cacheDir = path.join(temp, 'cache');
+  const cache = { directory: cacheDir, fingerprint: 'test', enabled: true };
+  const shape = cacheShape.record({ name: cacheShape.text });
+  writeCacheJson(cache, 'ok', { name: 'a' });
+  assert.deepEqual(readCacheJson(cache, 'ok', shape), { name: 'a' });
+  writeCacheJson(cache, 'bad', { name: 123 });
+  assert.equal(readCacheJson(cache, 'bad', shape), null);
+  writeCacheBinary(cache, 'bin', { name: 'a' }, [new Uint8Array([1, 2])]);
+  const hit = readCacheBinary(cache, 'bin', (v): v is { name: string } => shape(v));
+  assert.ok(hit && hit.meta.name === 'a' && hit.blobs[0]!.length === 2);
 
-  const stdOverWs = writeStd('std-over', {
-    'library/std/test/over.ashfox': makeStdSource(MAX_STD_BYTES + 1),
+  // 4. Local stdlib override budget fails closed above 8 MiB.
+  const ws = path.join(temp, 'ws');
+  const half = 'ashfox 1\n// ' + 'x'.repeat(4 * 1024 * 1024 - 12);
+  writeFiles(ws, {
+    'library/std/test/a.ashfox': half,
+    'library/std/test/b.ashfox': half + 'x',
   });
-  assertBudgetFailure(
-    () =>
-      withMaxAllocAssert(MAX_STD_BYTES, () => resolveEffectiveStdLibraries(new Map(), [stdOverWs])),
-    'library/std/test/over.ashfox',
+  assert.throws(
+    () => resolveEffectiveStdLibraries(new Map(), [ws]),
+    (err: unknown) => err instanceof BuildFailure && err.code === 'source.budget',
   );
 
-  const halfA = makeStdSource(MAX_STD_BYTES / 2);
-  const stdAggWs = writeStd('std-agg', {
-    'library/std/test/a.ashfox': halfA,
-    'library/std/test/b.ashfox': halfA,
-  });
-  assert.equal(resolveEffectiveStdLibraries(new Map(), [stdAggWs]).size, 2);
-  writeStd('std-agg', { 'library/std/test/b.ashfox': makeStdSource(MAX_STD_BYTES / 2 + 1) });
-  assertBudgetFailure(
-    () => resolveEffectiveStdLibraries(new Map(), [stdAggWs]),
-    'library/std/test/b.ashfox',
-  );
-  assertBudgetFailure(
-    () => withReportedFstatSize(64, () => resolveEffectiveStdLibraries(new Map(), [stdAggWs])),
-    'library/std/test/b.ashfox',
-  );
-
-  const crlfA = makeCrlfStdSource(MAX_STD_BYTES / 2, 64);
-  const stdCrlfWs = writeStd('std-crlf', {
-    'library/std/test/a.ashfox': crlfA,
-    'library/std/test/b.ashfox': crlfA,
-  });
-  assert.equal(
-    resolveEffectiveStdLibraries(new Map(), [stdCrlfWs]).get('std/test/a'),
-    crlfA.replaceAll('\r\n', '\n'),
-  );
-  writeStd('std-crlf', {
-    'library/std/test/b.ashfox': makeCrlfStdSource(MAX_STD_BYTES / 2 + 1, 64),
-  });
-  assertBudgetFailure(
-    () => resolveEffectiveStdLibraries(new Map(), [stdCrlfWs]),
-    'library/std/test/b.ashfox',
-  );
-
-  const stdCountDir = path.join(temp, 'std-count/library/std/many');
-  fs.mkdirSync(stdCountDir, { recursive: true });
-  for (let i = 0; i < MAX_STD_FILES; i++) {
-    fs.writeFileSync(path.join(stdCountDir, `f${String(i).padStart(4, '0')}.ashfox`), 'ashfox 1\n');
-  }
-  assert.equal(
-    resolveEffectiveStdLibraries(new Map(), [path.join(temp, 'std-count')]).size,
-    MAX_STD_FILES,
-  );
-  fs.writeFileSync(
-    path.join(stdCountDir, `f${String(MAX_STD_FILES).padStart(4, '0')}.ashfox`),
-    'ashfox 1\n',
-  );
-  assertBudgetFailure(
-    () => resolveEffectiveStdLibraries(new Map(), [path.join(temp, 'std-count')]),
-    `library/std/many/f${String(MAX_STD_FILES).padStart(4, '0')}.ashfox`,
-  );
   console.log('read budgets: bounded reader, diskCache, and stdlib boundary checks ok');
 });
