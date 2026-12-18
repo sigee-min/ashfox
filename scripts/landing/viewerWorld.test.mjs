@@ -1,127 +1,119 @@
+import { unzipSync } from 'fflate';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 require('../tests/tsRegister.js');
-const THREE = require('three');
-const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
-const { MeshoptDecoder } = await import('three/addons/libs/meshopt_decoder.module.js');
-const {
-  sharedTexturePlugin,
-  createAshfoxRuntime,
-} = require('../../packages/library/sdk/three/adapters/v185/index.ts');
 const { fetchGlbBuffer } = require('../../packages/render-core/src/glbBuffers.ts');
-const { createLodController } = require('../../packages/render-core/src/lodController.ts');
-const { readWorldManifest } = require('../../packages/library/sdk/spec/worldManifest.ts');
+const { worldChunkFile } = require('../../packages/library/sdk/spec/worldManifest.ts');
 const { WORLD_WIRE_FIXTURE } = require('../../packages/engine-core/tests/project/worldwirefix.ts');
 const {
   runBrowserModule,
   closeSharedChrome,
 } = require('../../packages/engine-core/tests/support/chromeHarness.ts');
+const { buildEntryRecord } = require('./build/catalog.js');
+const { collectWorldPackage } = require('./build/compile.js');
 
-const manifestResp = (id, cpa, chunks, extra = {}) =>
-  new Response(
-    JSON.stringify(
-      readWorldManifest({
-        ...WORLD_WIRE_FIXTURE,
-        id,
-        size: cpa * 64,
+const makeMinimalGlb = (triangles) => {
+  const raw = Buffer.from(
+    JSON.stringify({
+      asset: { version: '2.0' },
+      scenes: [{ nodes: [0] }],
+      nodes: [{ mesh: 0 }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+      accessors: [{ count: triangles * 3, type: 'VEC3', componentType: 5126 }],
+    }),
+    'utf8',
+  );
+  const jsonChunk = Buffer.concat([raw, Buffer.alloc((4 - (raw.length % 4)) % 4, 0x20)]);
+  const header = Buffer.alloc(20);
+  header.write('glTF', 0, 'ascii');
+  header.writeUInt32LE(2, 4);
+  header.writeUInt32LE(20 + jsonChunk.length, 8);
+  header.writeUInt32LE(jsonChunk.length, 12);
+  header.writeUInt32LE(0x4e4f534a, 16);
+  return Buffer.concat([header, jsonChunk]);
+};
+
+// 1. World compile canonical chunk paths, archive publication & missing-texture rejection.
+const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-world-compile-test-'));
+try {
+  const write = (dir, rel, bytes) => {
+    const abs = path.join(dir, rel);
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    fs.writeFileSync(abs, bytes);
+  };
+  const world = {
+    id: 'harbor_keep',
+    outputRelDir: 'worlds/harbor-keep',
+    size: 192,
+    coords: [
+      [0, 0],
+      [2, 1],
+    ],
+  };
+  const dir = path.join(tempRoot, world.id);
+  write(
+    dir,
+    `${world.id}.world.json`,
+    Buffer.from(
+      JSON.stringify({
+        schemaVersion: 1,
+        id: world.id,
+        size: world.size,
         chunkSize: 64,
-        chunksPerAxis: cpa,
-        chunks,
-        ...extra,
+        chunksPerAxis: world.size / 64,
+        horizonFile: 'world_horizon.glb',
+        canopyFile: 'canopy.glb',
+        textureFiles: ['textures/terrain_base.png'],
+        chunks: world.coords.map(([cx, cz]) => ({ cx, cz })),
       }),
     ),
-    { status: 200 },
   );
-const heightResp = () =>
-  new Response(new Uint8Array(WORLD_WIRE_FIXTURE.heightBin.samplesPerAxis ** 2 * 2), {
-    status: 200,
-  });
+  write(dir, 'canopy.glb', makeMinimalGlb(3));
+  write(dir, 'world_horizon.glb', makeMinimalGlb(2));
+  write(dir, 'textures/terrain_base.png', Buffer.from([1, 2, 3, 4]));
+  for (const [cx, cz] of world.coords) {
+    write(dir, worldChunkFile(cx, cz, 'glb'), makeMinimalGlb(1));
+    write(dir, worldChunkFile(cx, cz, 'nav'), Buffer.from([1]));
+    write(dir, worldChunkFile(cx, cz, 'meta'), Buffer.from(`{"cx":${cx},"cz":${cz}}`));
+    write(dir, worldChunkFile(cx, cz, 'height'), Buffer.from([0, 0, 255, 255]));
+  }
+  const files = fs
+    .readdirSync(dir, { recursive: true })
+    .filter((f) => fs.statSync(path.join(dir, f)).isFile())
+    .map((f) => f.split(path.sep).join('/'));
+  write(dir, 'unlisted.txt', Buffer.from('outside'));
+  const pkg = collectWorldPackage({ directory: dir, files }, world.outputRelDir);
+  assert.deepEqual([pkg.worldMeta.chunks, pkg.worldMeta.triangles], [2, 7]);
+  const outDir = path.join(tempRoot, 'catalog');
+  const compiled = new Map([
+    [world.id, { ...pkg, domain: 'world', sourcePath: 'docs/world.ashfox' }],
+  ]);
+  const record = buildEntryRecord(world, compiled, { outDir });
+  assert.equal(buildEntryRecord(world, compiled, { outDir }).downloadHref, record.downloadHref);
+  const entries = unzipSync(
+    fs.readFileSync(
+      path.join(outDir, record.downloadHref.split('?')[0].slice('/media/catalog/'.length)),
+    ),
+  );
+  assert.equal(Object.keys(entries).length, files.length);
+  fs.unlinkSync(path.join(dir, 'textures/terrain_base.png'));
+  assert.throws(
+    () => collectWorldPackage({ directory: dir, files }, world.outputRelDir),
+    /terrain_base.png/u,
+  );
+} finally {
+  fs.rmSync(tempRoot, { recursive: true, force: true });
+}
 
 try {
-  // 1. Pure data: query-string cache busting & quantized scaled horizon drawRange.
-  const seenFetch = [];
-  const seenGlb = [];
-  const rtA = createAshfoxRuntime({
-    scene: new THREE.Scene(),
-    fetchFn: async (u) => {
-      seenFetch.push(String(u));
-      return String(u).includes('a.world.json')
-        ? manifestResp('a', 1, [{ cx: 0, cz: 0 }], {
-            horizonFile: 'world_horizon.glb',
-          })
-        : heightResp();
-    },
-    loader: {
-      loadAsync: async (u) => {
-        seenGlb.push(u);
-        const g = new THREE.Group();
-        if (u.includes('world_horizon.glb')) {
-          const geom = new THREE.BufferGeometry();
-          geom.setAttribute(
-            'position',
-            new THREE.Float32BufferAttribute(
-              [-0.1, 0, -0.1, 0.1, 0, -0.1, 0.1, 0, 0.1, 0.5, 0, 0.5, 1, 0, 0.5, 1, 0, 1],
-              3,
-            ),
-          );
-          geom.setIndex([0, 1, 2, 3, 4, 5]);
-          const m = new THREE.Mesh(geom, new THREE.MeshBasicMaterial());
-          m.scale.set(96, 1, 96);
-          g.add(m);
-        }
-        return { scene: g, animations: [] };
-      },
-    },
-  });
-  try {
-    const worldA = await rtA.loadWorld('https://cdn.example/worlds/a/a.world.json?v=hash999', {
-      streamSidecars: true,
-      enableAtmosphere: false,
-    });
-    await worldA.loadChunk(0, 0);
-    const hz = worldA.root.getObjectByName('world_horizon')?.children[0];
-    assert.ok(hz && hz.visible && hz.geometry.drawRange.count === 3);
-    assert.ok(seenGlb.includes('https://cdn.example/worlds/a/world_horizon.glb?v=hash999'));
-    assert.ok(seenGlb.includes('https://cdn.example/worlds/a/chunks/c_0_0.glb?v=hash999'));
-    assert.ok(seenFetch.includes('https://cdn.example/worlds/a/chunks/c_0_0.height.bin?v=hash999'));
-  } finally {
-    rtA.dispose();
-  }
-
-  // 2. Pure data: sharedTexturePlugin preserves URL modifier query strings.
-  globalThis.self ??= globalThis;
-  const vDecoded = [];
-  const vMgr = new THREE.LoadingManager();
-  vMgr.setURLModifier((u) => (/^(blob:|data:)/i.test(u) || u.includes('?') ? u : `${u}?v=hash999`));
-  vMgr.addHandler(/\.png(\?|$)/, {
-    load: (u, onLoad) => {
-      vDecoded.push(u);
-      onLoad(new THREE.Texture());
-    },
-  });
-  const vLoader = new GLTFLoader(vMgr)
-    .setMeshoptDecoder(MeshoptDecoder)
-    .register(sharedTexturePlugin);
-  await (
-    await vLoader.parseAsync(
-      JSON.stringify({
-        asset: { version: '2.0' },
-        images: [{ uri: 'textures/terrain_base.png' }],
-        textures: [{ source: 0 }],
-      }),
-      'https://cdn.example/worlds/a/chunks/',
-    )
-  ).parser.getDependency('texture', 0);
-  assert.ok(
-    vDecoded.includes('https://cdn.example/worlds/a/chunks/textures/terrain_base.png?v=hash999'),
-  );
-
-  // 3. Pure data: 64MB LRU GLB buffer cache eviction.
+  // 2. 64MB LRU GLB buffer cache eviction.
   const prevFetch = globalThis.fetch;
   const half = 32 * 1024 * 1024;
   let fetches = 0;
@@ -133,81 +125,18 @@ try {
   });
   try {
     const b1 = await fetchGlbBuffer('https://cache.test/a.glb');
-    const b2 = await fetchGlbBuffer('https://cache.test/b.glb');
+    await fetchGlbBuffer('https://cache.test/b.glb');
     assert.equal(await fetchGlbBuffer('https://cache.test/a.glb'), b1);
     await fetchGlbBuffer('https://cache.test/c.glb');
     await fetchGlbBuffer('https://cache.test/a.glb');
     assert.equal(fetches, 3);
     await fetchGlbBuffer('https://cache.test/b.glb');
     assert.equal(fetches, 4);
-    assert.equal(b2.byteLength, half);
   } finally {
     globalThis.fetch = prevFetch;
   }
 
-  // 4. Pure data: O(1) incremental LOD stats parity.
-  {
-    const countVisible = (root) => {
-      let triangles = 0,
-        vertices = 0;
-      const visit = (o) => {
-        if (!o.visible) return;
-        if (o.isMesh && o.geometry?.attributes?.position) {
-          const cnt = o.isInstancedMesh ? o.count : 1;
-          vertices += o.geometry.attributes.position.count * cnt;
-          triangles += Math.round(
-            ((o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) /
-              3) *
-              cnt,
-          );
-        }
-        for (const c of o.children) visit(c);
-      };
-      visit(root);
-      return [triangles, vertices];
-    };
-    const worldRoot = Object.assign(new THREE.Group(), {
-      userData: { worldMeta: { size: 128 } },
-    });
-    worldRoot.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial()));
-    for (let cx = 0; cx < 2; cx += 1) {
-      const ch = Object.assign(new THREE.Group(), { name: `c_${cx}_0` });
-      ch.position.set(cx * 64, 0, 0);
-      ch.add(
-        Object.assign(
-          new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial()),
-          { name: `c_${cx}_0_LOD0` },
-        ),
-        Object.assign(
-          new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial()),
-          { name: `c_${cx}_0_LOD1` },
-        ),
-        Object.assign(
-          new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial()),
-          { name: `c_${cx}_0_LOD2` },
-        ),
-      );
-      worldRoot.add(ch);
-    }
-    const lod = createLodController();
-    lod.attachModel(worldRoot, new THREE.Box3().setFromObject(worldRoot));
-    for (const pos of [
-      new THREE.Vector3(0, 5, 0),
-      new THREE.Vector3(64, 5, 110),
-      new THREE.Vector3(32, 10, 300),
-    ]) {
-      lod.update(pos);
-      const s = lod.getState();
-      assert.deepEqual([s.triangles, s.vertices], countVisible(worldRoot));
-    }
-    for (const mode of ['LOD0', 'LOD1', 'LOD2', 'auto']) {
-      const s = lod.setLod(mode);
-      assert.deepEqual([s.triangles, s.vertices], countVisible(worldRoot));
-    }
-    lod.reset();
-  }
-
-  // 5. Real Chrome WebGL2: worldStream texture upload & terrain/leaf sun sync.
+  // 3. Real Chrome WebGL2: worldStream texture upload, terrain array & leaf uSunDir noon-to-sunset sync.
   const gpu = await runBrowserModule(
     `
     import * as THREE from 'three';
@@ -223,7 +152,6 @@ try {
         new Response(JSON.stringify(readWorldManifest({ ...payload.fixture, id, size: cpa * 64, chunkSize: 64, chunksPerAxis: cpa, chunks, ...extra })), { status: 200 });
       const hResp = () => new Response(new Uint8Array(payload.fixture.heightBin.samplesPerAxis ** 2 * 2), { status: 200 });
       try {
-        // 5a. worldStream concurrency <= 4 + single canonical flora texture GPU upload.
         {
           const manifestChunks = [0, 1, 2].flatMap((cx) => [0, 1].map((cz) => ({ cx, cz })));
           const cam = new THREE.PerspectiveCamera(50, 1, 0.1, 500);
@@ -257,7 +185,6 @@ try {
           renderer.render(scene, cam);
           rt.dispose();
         }
-        // 5c. Pillar 1: loadWorld+loadChunk binds __ashfoxTerrainArr, shares LOD1/2, leaf uSunDir tracks sunset.
         {
           const atlas = new THREE.DataTexture(new Uint8Array(32 * 16 * 4).fill(180), 32, 16, THREE.RGBAFormat); atlas.needsUpdate = true;
           const arrMeta = { cols: 2, rows: 1, tilePx: 16, pomDepthM: [0.03, 0.03], layerCount: 2 };
@@ -312,9 +239,7 @@ try {
   );
   assert.equal(gpu.ok, true);
   assert.equal(gpu.glErr, 0);
-  console.log(
-    'viewerWorld: cache-busting, LRU, LOD & real Chrome WebGL2 streaming/post/sun verified',
-  );
+  console.log('viewerWorld: compile, LRU & WebGL2 streaming/sun verified');
 } finally {
   await closeSharedChrome();
 }

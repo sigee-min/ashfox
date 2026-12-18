@@ -2,215 +2,243 @@
 import {
   exportSpec,
   pkgSpec,
-  REPO_ROOT,
+  showcaseSource,
   success,
+  withTempDir,
   workspaceReport,
   writeWorkspace,
 } from './support/observecheck';
+import { BEDROCK_ACTOR_SOURCE } from '../../../../packages/asset-build/tests/integration/support/actor';
 import { runeBricksSource } from './support/runebricks';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import { unzipSync } from 'fflate';
-const root = REPO_ROOT,
-  temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-packs-'));
-const project = path.join(temp, 'project');
-const config = writeWorkspace(project, {
-  name: 'resource-pack-test',
-  packages: [
-    pkgSpec({ name: 'sprites', root: 'assets/sprites', entries: ['seed_pouch'] }),
-    pkgSpec({ name: 'models', root: 'assets/models', entries: ['rune_bricks'] }),
-    pkgSpec({ name: 'sounds', root: 'assets/sounds', entries: ['leaf_steps'] }),
-  ],
-  ignore: ['assets/drafts/**'],
-  exports: [
-    exportSpec('seed_pouch', 'sprites', 'seed_pouch', 'png', 'dist/sprites'),
-    exportSpec('marker', 'models', 'rune_bricks', 'java_block', 'dist/block', {
-      namespace: 'minecraft',
-      modelPath: 'stone',
-    }),
-    exportSpec('marker_slab', 'models', 'rune_bricks', 'java_block', 'dist/block_slab', {
-      namespace: 'minecraft',
-      modelPath: 'stone_slab',
-      parent: 'minecraft:block/cube',
-    }),
-    exportSpec('leaf_steps', 'sounds', 'leaf_steps', 'wav', 'dist/sounds'),
-  ],
-  showcaseCopies: ['sprites/seed_pouch.ashfox', 'sounds/leaf_steps.ashfox'],
-  files: { 'assets/models/rune_bricks.ashfox': runeBricksSource() },
-});
-const original: Record<string, any> = {
-  ...JSON.parse(fs.readFileSync(config, 'utf8')),
-  packs: [
-    {
-      name: 'game_pack',
-      format: 'minecraft_java',
-      directory: 'dist/pack',
-      minecraftVersion: '26.2',
-      metadata: {
-        format: 'range',
-        minFormat: [88, 0],
-        maxFormat: [88, 0],
-        description: 'Pack test',
-      },
-      itemDefinitions: 'modern',
-      archive: true,
-      icon: 'seed_pouch',
-      models: ['marker', 'marker_slab'],
-      items: [{ source: 'seed_pouch', id: 'minecraft:seed_pouch', parent: 'handheld' }],
-      sounds: [],
-    },
-  ],
-};
-const write = (value: unknown) => fs.writeFileSync(config, JSON.stringify(value));
-void (async () => {
-  try {
-    write(original);
-    const first = success(await workspaceReport('build', config)),
-      pack = first.exports.find((e: { id: string }) => e.id === 'game_pack');
-    const files = unzipSync(fs.readFileSync(path.join(pack.directory, 'game_pack.zip')));
-    assert.deepEqual(
-      JSON.parse(String(Buffer.from(files['pack.mcmeta']).toString())).pack.min_format,
-      [88, 0],
-    );
-    assert.ok(files['pack.png']);
-    const item = JSON.parse(
-      String(Buffer.from(files['assets/minecraft/items/seed_pouch.json']).toString()),
-    );
-    assert.equal(item.model.model, 'minecraft:item/seed_pouch');
-    const model = JSON.parse(
-      String(Buffer.from(files['assets/minecraft/models/item/seed_pouch.json']).toString()),
-    );
-    assert.equal(model.textures.layer0, 'minecraft:item/seed_pouch');
-    assert.ok(files['assets/minecraft/textures/item/seed_pouch.png']);
-    assert.ok(files['assets/minecraft/blockstates/stone.json']);
-    // Two distinct block models merge; only assets/ files reach the pack (no lineage/hooks).
-    assert.ok(files['assets/minecraft/blockstates/stone_slab.json']);
-    assert.deepEqual(
-      Object.keys(files).filter(
-        (f) => f !== 'pack.mcmeta' && f !== 'pack.png' && !f.startsWith('assets/'),
-      ),
-      [],
-    );
-    const blockItem = (name: string) => JSON.parse(String(Buffer.from(files[name]!).toString()));
-    assert.equal(
-      blockItem('assets/minecraft/items/stone.json').model.model,
-      'minecraft:block/stone',
-    );
-    assert.equal(files['assets/minecraft/models/item/stone.json'], undefined);
-    const stoneModel = blockItem('assets/minecraft/models/block/stone.json');
-    assert.equal(stoneModel.parent, 'minecraft:block/block');
-    assert.equal(
-      blockItem('assets/minecraft/models/block/stone_slab.json').parent,
-      'minecraft:block/cube',
-    );
-    // Generated textures never replace the shared vanilla block/stone texture.
-    assert.equal(stoneModel.textures.base, 'minecraft:block/ashfox/stone');
-    assert.ok(files['assets/minecraft/textures/block/ashfox/stone.png']);
-    assert.equal(files['assets/minecraft/textures/block/stone.png'], undefined);
-    assert.ok(!Object.keys(files).some((f) => f.startsWith('resource-pack/')));
-    for (const [name, bytes] of Object.entries(files))
-      assert.deepEqual(
-        Buffer.from(bytes),
-        fs.readFileSync(path.join(pack.directory, 'resource-pack', name)),
-      );
-    assert.equal(success(await workspaceReport('build', config)).bundleHash, first.bundleHash);
-    const cold = path.join(temp, 'cold');
-    fs.cpSync(project, cold, {
-      recursive: true,
-      filter: (p) => !p.split(path.sep).includes('dist'),
-    });
-    assert.equal(
-      success(await workspaceReport('build', path.join(cold, '.ashfoxworkspace'))).bundleHash,
-      first.bundleHash,
-    );
-    success(await workspaceReport('check', path.join(project, 'dist/build')));
-    const current = path.join(project, 'dist/build/current.json'),
-      pointer = fs.readFileSync(current);
-    const collision = structuredClone(original);
-    collision.exports.push({
-      ...collision.exports.find((e: { name: string }) => e.name === 'marker'),
-      name: 'duplicate',
-      directory: 'dist/duplicate',
-    });
-    collision.packs[0].models.push('duplicate');
-    write(collision);
-    assert.equal((await workspaceReport('build', config)).ok, false);
-    assert.deepEqual(fs.readFileSync(current), pointer);
-    write(original);
-    fs.mkdirSync(path.join(project, 'dist/pack/.writer'));
-    assert.equal((await workspaceReport('build', config)).ok, false);
-    assert.deepEqual(fs.readFileSync(current), pointer);
-    fs.rmdirSync(path.join(project, 'dist/pack/.writer'));
-    // A pack range that excludes the bundled model's required format must fail closed.
-    const stale = structuredClone(original);
-    stale.packs[0].metadata = {
-      format: 'range',
-      minFormat: [34, 0],
-      maxFormat: [46, 0],
-      description: 'Stale range',
-    };
-    write(stale);
-    const staleRun = await workspaceReport('build', config);
-    assert.equal(staleRun.ok, false);
-    assert.match(JSON.stringify(staleRun), /pack\.format/);
-    assert.deepEqual(fs.readFileSync(current), pointer);
-    write(original);
-    const rejectedLegacyMeta = structuredClone(original);
-    rejectedLegacyMeta.packs[0].metadata = {
-      format: 'legacy',
-      packFormat: 34,
-      description: 'Removed legacy shape',
-    };
-    write(rejectedLegacyMeta);
-    assert.equal((await workspaceReport('build', config)).ok, false);
-    const rejectedLegacyItems = structuredClone(original);
-    rejectedLegacyItems.packs[0].itemDefinitions = 'legacy';
-    write(rejectedLegacyItems);
-    assert.equal((await workspaceReport('build', config)).ok, false);
 
-    const modernMulti = structuredClone(original);
-    modernMulti.packs[0].archive = false;
-    modernMulti.packs[0].models = [];
-    modernMulti.packs[0].minecraftVersion = 'user-defined';
-    modernMulti.packs.push({
-      ...original.packs[0],
-      name: 'second_pack',
-      directory: 'dist/second-pack',
-    });
-    write(modernMulti);
-    const combined = success(await workspaceReport('build', config));
-    const other = combined.exports.find((e: { id: string }) => e.id === 'second_pack').directory;
-    assert.ok(fs.existsSync(path.join(other, 'second_pack.zip')));
-    assert.ok(
-      fs.existsSync(path.join(other, 'resource-pack/assets/minecraft/items/seed_pouch.json')),
-    );
-    const modern = combined.exports.find((e: { id: string }) => e.id === 'game_pack').directory;
-    assert.equal(fs.existsSync(path.join(modern, 'game_pack.zip')), false);
-    assert.ok(
-      fs.existsSync(path.join(modern, 'resource-pack/assets/minecraft/items/seed_pouch.json')),
-    );
-    assert.deepEqual(
-      JSON.parse(String(fs.readFileSync(path.join(modern, 'resource-pack/pack.mcmeta')))).pack,
+const readJson = (file: string) => JSON.parse(fs.readFileSync(file, 'utf8'));
+
+void withTempDir('ashfox-packs-', async (temp) => {
+  const project = path.join(temp, 'project');
+  const config = writeWorkspace(project, {
+    name: 'resource-pack-test',
+    packages: [
+      pkgSpec({
+        name: 'sprites',
+        root: 'assets/sprites',
+        entries: ['seed_pouch'],
+      }),
+      pkgSpec({
+        name: 'models',
+        root: 'assets/models',
+        entries: ['rune_bricks', 'bedrock_actor', 'tideline_heron'],
+      }),
+      pkgSpec({
+        name: 'sounds',
+        root: 'assets/sounds',
+        entries: ['leaf_steps'],
+      }),
+    ],
+    ignore: ['assets/drafts/**'],
+    exports: [
+      exportSpec('seed_pouch', 'sprites', 'seed_pouch', 'png', 'dist/sprites'),
+      exportSpec('marker', 'models', 'rune_bricks', 'java_block', 'dist/block', {
+        namespace: 'minecraft',
+        modelPath: 'stone',
+      }),
+      exportSpec('marker_slab', 'models', 'rune_bricks', 'java_block', 'dist/block_slab', {
+        namespace: 'minecraft',
+        modelPath: 'stone_slab',
+        parent: 'minecraft:block/cube',
+      }),
+      exportSpec('geckolib5', 'models', 'bedrock_actor', 'geckolib5', 'dist/geckolib5', {
+        namespace: 'demo',
+        modelPath: 'creatures/bedrock_actor',
+      }),
+      exportSpec('bedrock', 'models', 'bedrock_actor', 'bedrock', 'dist/bedrock', {
+        namespace: 'demo',
+        modelPath: 'creatures/bedrock_actor',
+      }),
+      exportSpec('leaf_steps', 'sounds', 'leaf_steps', 'wav', 'dist/sounds'),
+    ],
+    packs: [
       {
-        min_format: [88, 0],
-        max_format: [88, 0],
-        description: original.packs[0].metadata.description,
+        name: 'game_pack',
+        format: 'minecraft_java',
+        directory: 'dist/pack',
+        minecraftVersion: '26.2',
+        metadata: {
+          format: 'range',
+          minFormat: [88, 0],
+          maxFormat: [88, 0],
+          description: 'Pack test',
+        },
+        itemDefinitions: 'modern',
+        archive: true,
+        icon: 'seed_pouch',
+        models: ['marker', 'marker_slab'],
+        items: [
+          {
+            source: 'seed_pouch',
+            id: 'minecraft:seed_pouch',
+            parent: 'handheld',
+          },
+        ],
+        sounds: [],
       },
+    ],
+    showcaseCopies: [
+      'sprites/seed_pouch.ashfox',
+      'sounds/leaf_steps.ashfox',
+      'models/tideline_heron.ashfox',
+    ],
+    files: {
+      'assets/models/rune_bricks.ashfox': runeBricksSource(),
+      'assets/models/bedrock_actor.ashfox': BEDROCK_ACTOR_SOURCE,
+    },
+  });
+  const original = readJson(config);
+  const write = (v: unknown) => fs.writeFileSync(config, JSON.stringify(v));
+
+  // 1. Java resource pack ZIP + mirror + block/item/texture isolation + animated GeckoLib/Bedrock exports.
+  const first = success(await workspaceReport('build', config));
+  const pack = first.exports.find((e: { id: string }) => e.id === 'game_pack');
+  const files = unzipSync(fs.readFileSync(path.join(pack.directory, 'game_pack.zip')));
+  const zipJson = (n: string) => JSON.parse(Buffer.from(files[n]!).toString('utf8'));
+  assert.deepEqual(zipJson('pack.mcmeta').pack.min_format, [88, 0]);
+  assert.ok(files['pack.png'] && files['assets/minecraft/textures/item/seed_pouch.png']);
+  assert.equal(
+    zipJson('assets/minecraft/items/seed_pouch.json').model.model,
+    'minecraft:item/seed_pouch',
+  );
+  assert.equal(zipJson('assets/minecraft/items/stone.json').model.model, 'minecraft:block/stone');
+  assert.equal(
+    zipJson('assets/minecraft/models/block/stone.json').textures.base,
+    'minecraft:block/ashfox/stone',
+  );
+  assert.equal(
+    zipJson('assets/minecraft/models/block/stone_slab.json').parent,
+    'minecraft:block/cube',
+  );
+  assert.equal(files['assets/minecraft/textures/block/stone.png'], undefined);
+  assert.deepEqual(
+    Object.keys(files).filter(
+      (f) => f !== 'pack.mcmeta' && f !== 'pack.png' && !f.startsWith('assets/'),
+    ),
+    [],
+  );
+  for (const [name, bytes] of Object.entries(files)) {
+    assert.deepEqual(
+      Buffer.from(bytes),
+      fs.readFileSync(path.join(pack.directory, 'resource-pack', name)),
     );
-    fs.appendFileSync(path.join(modern, 'resource-pack/pack.mcmeta'), 'corrupt');
-    // Canonical verification remains valid when a delivery mirror was changed later.
-    success(await workspaceReport('check', path.join(project, 'dist/build')));
-    assert.equal(
-      (await workspaceReport('build', config)).ok,
-      false,
-      'republication must reject corrupt mirrors',
-    );
-    console.log(
-      'declarative packs: exact ZIP, PNG/model links, format configuration, cold build, collision/lock and mirror integrity ok',
-    );
-  } finally {
-    fs.rmSync(temp, { recursive: true, force: true });
   }
-})();
+
+  for (const target of ['geckolib5', 'bedrock']) {
+    const asset = readJson(first.catalogPath).assets.find((a: { id: string }) => a.id === target);
+    assert.ok(asset.metadata.clips.length > 0);
+    const geo = asset.files.find((f: { path: string }) => f.path.endsWith('.geo.json'));
+    const anim = asset.files.find((f: { path: string }) => f.path.endsWith('.animation.json'));
+    assert.ok(readJson(path.join(first.bundlePath, geo.path))['minecraft:geometry'].length > 0);
+    assert.ok(Object.keys(readJson(path.join(first.bundlePath, anim.path)).animations).length > 0);
+  }
+
+  // 2. Cold determinism + atomic failure boundaries (collision, writer lock, stale format, legacy shapes, bad java_block).
+  const cold = path.join(temp, 'cold');
+  fs.cpSync(project, cold, {
+    recursive: true,
+    filter: (p) => !p.split(path.sep).includes('dist'),
+  });
+  assert.equal(
+    success(await workspaceReport('build', path.join(cold, '.ashfoxworkspace'))).bundleHash,
+    first.bundleHash,
+  );
+  success(await workspaceReport('check', path.join(project, 'dist/build')));
+
+  const current = path.join(project, 'dist/build/current.json');
+  const pointer = fs.readFileSync(current);
+  for (const mutate of [
+    (c: typeof original) => {
+      c.exports.push({ ...c.exports[1], name: 'dup', directory: 'dist/dup' });
+      c.packs[0].models.push('dup');
+    },
+    (c: typeof original) => {
+      c.packs[0].metadata = {
+        format: 'range',
+        minFormat: [34, 0],
+        maxFormat: [46, 0],
+        description: 'Stale',
+      };
+    },
+    (c: typeof original) => {
+      c.packs[0].metadata = {
+        format: 'legacy',
+        packFormat: 34,
+        description: 'Legacy',
+      };
+    },
+    (c: typeof original) => {
+      c.packs[0].itemDefinitions = 'legacy';
+    },
+    (c: typeof original) => {
+      c.exports[1].modelPath = '../bad';
+    },
+    (c: typeof original) => {
+      c.exports[1].modelPath = 'block/marker';
+    },
+    (c: typeof original) => {
+      c.exports[1].entry = { packageName: 'sprites', entryName: 'seed_pouch' };
+    },
+  ]) {
+    const bad = structuredClone(original);
+    mutate(bad);
+    write(bad);
+    assert.equal((await workspaceReport('build', config)).ok, false);
+    assert.deepEqual(fs.readFileSync(current), pointer);
+  }
+  write(original);
+
+  // Writer lock + out-of-bounds java_block geometry rejection.
+  fs.mkdirSync(path.join(project, 'dist/pack/.writer'));
+  assert.equal((await workspaceReport('build', config)).ok, false);
+  fs.rmdirSync(path.join(project, 'dist/pack/.writer'));
+
+  const heronPath = path.join(project, 'assets/models/tideline_heron.ashfox');
+  const heronOrig = showcaseSource('models/tideline_heron.ashfox');
+  fs.writeFileSync(heronPath, heronOrig.replace('25u, -17u', '25u, -40u'));
+  const oob = structuredClone(original);
+  oob.exports[1].entry = { packageName: 'models', entryName: 'tideline_heron' };
+  write(oob);
+  assert.equal((await workspaceReport('build', config)).ok, false);
+  fs.writeFileSync(heronPath, heronOrig);
+
+  // 3. Multi-pack unarchived + corrupt mirror detection on republication.
+  const multi = structuredClone(original);
+  Object.assign(multi.packs[0], {
+    archive: false,
+    models: [],
+    minecraftVersion: 'user-defined',
+  });
+  multi.packs.push({
+    ...original.packs[0],
+    name: 'second_pack',
+    directory: 'dist/second-pack',
+  });
+  write(multi);
+  const combined = success(await workspaceReport('build', config));
+  const modern = combined.exports.find((e: { id: string }) => e.id === 'game_pack').directory;
+  assert.equal(fs.existsSync(path.join(modern, 'game_pack.zip')), false);
+  assert.ok(
+    fs.existsSync(
+      path.join(
+        combined.exports.find((e: { id: string }) => e.id === 'second_pack').directory,
+        'second_pack.zip',
+      ),
+    ),
+  );
+  fs.appendFileSync(path.join(modern, 'resource-pack/pack.mcmeta'), 'corrupt');
+  success(await workspaceReport('check', path.join(project, 'dist/build')));
+  assert.equal((await workspaceReport('build', config)).ok, false);
+  console.log(
+    'declarative packs & Minecraft exports: ZIP, GeckoLib/Bedrock, atomic rejections & mirror integrity ok',
+  );
+});

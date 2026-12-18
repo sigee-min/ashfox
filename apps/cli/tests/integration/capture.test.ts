@@ -1,10 +1,8 @@
-import { inlineBoxSource, testStudioLooks } from './support/studiocapture';
-('use strict');
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import os from 'node:os';
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { decodePngBytesRgba } from '@ashfox/engine-core';
 import { encodeTransportJson } from '@ashfox/internal-contracts';
 import {
@@ -12,18 +10,17 @@ import {
   resolveWorldObservationLook,
 } from '@ashfox/render-core/observation/contract';
 import { build, type BuildOptions } from 'esbuild';
-import { captureStudio } from '../../src/observe/studioLook';
+import { testCameraResolver } from '../../../../packages/engine-core/tests/support/camera';
 import { ChromeRenderer } from '../../src/observe/chrome';
 import { prepare, sealObservation } from '../../src/observe/prepare';
+import { captureStudio } from '../../src/observe/studioLook';
+import { worldIntent } from '../../src/observe/worldView';
 import {
   testBardingArmorCapture,
   testBardingFlipbookCapture,
   testKnightArmorCapture,
   testKnightFlipbookCapture,
 } from './support/armorcapture';
-import { verifyTexturePatches, type TexturePatch } from './support/texturegrade';
-import { testCameraResolver } from '../../../../packages/engine-core/tests/support/camera';
-import { worldIntent } from '../../src/observe/worldView';
 import {
   captureAxes,
   testDayAxis,
@@ -31,24 +28,26 @@ import {
   testSidewalk,
   testVillagePlaza,
 } from './support/captureCbd';
-import { captureWorldFrames } from './support/worldcapture';
 import { measureFrame, verifyLitStreet } from './support/nightgrade';
+import { inlineBoxSource, testStudioLooks } from './support/studiocapture';
+import { verifyTexturePatches, type TexturePatch } from './support/texturegrade';
+import { captureWorldFrames } from './support/worldcapture';
 import {
-  streetFile,
   saveWorldCaptureArtifacts,
-  testMetroNightCaptures,
-  testMetroNpc,
+  streetFile,
   testDistrictLifeShadow,
   testDistrictNpc,
   testDistrictPlaza,
+  testMetroNightCaptures,
+  testMetroNpc,
 } from './support/worldgates';
 
-const root = path.resolve(__dirname, '../../../..'),
-  cli = path.join(__dirname, '../../dist/ashfox.cjs');
-const heron = path.join(root, 'docs/showcase/assets/models/tideline_heron.ashfox'),
-  gecko = path.join(root, 'docs/showcase/assets/models/climbing_gecko.ashfox'),
-  dial = path.join(root, 'docs/showcase/assets/sprites/wayfinder_dial.ashfox'),
-  pavilion = path.join(root, 'docs/showcase/assets/structures/carousel_pavilion.ashfox');
+const root = path.resolve(__dirname, '../../../..');
+const cli = path.join(__dirname, '../../dist/ashfox.cjs');
+const heron = path.join(root, 'docs/showcase/assets/models/tideline_heron.ashfox');
+const gecko = path.join(root, 'docs/showcase/assets/models/climbing_gecko.ashfox');
+const dial = path.join(root, 'docs/showcase/assets/sprites/wayfinder_dial.ashfox');
+const pavilion = path.join(root, 'docs/showcase/assets/structures/carousel_pavilion.ashfox');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-capture-test-'));
 
 interface RunResult {
@@ -59,9 +58,6 @@ interface RunResult {
   stdout: Buffer;
   stderr: Buffer;
 }
-
-const DEFAULT_RENDER_TIMEOUT_MS = 180000;
-
 const runAsync = (
   args: string[],
   options: { input?: string; env?: NodeJS.ProcessEnv; timeoutMs?: number } = {},
@@ -72,13 +68,13 @@ const runAsync = (
       env: options.env ?? process.env,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
-    const out: Buffer[] = [];
-    const err: Buffer[] = [];
+    const out: Buffer[] = [],
+      err: Buffer[] = [];
     let timedOut = false;
-    child.stdout.on('data', (chunk: Buffer) => out.push(chunk));
-    child.stderr.on('data', (chunk: Buffer) => err.push(chunk));
+    child.stdout.on('data', (c: Buffer) => out.push(c));
+    child.stderr.on('data', (c: Buffer) => err.push(c));
     child.on('error', reject);
-    const timeoutMs = options.timeoutMs ?? DEFAULT_RENDER_TIMEOUT_MS;
+    const timeoutMs = options.timeoutMs ?? 180000;
     const timer = setTimeout(() => {
       timedOut = true;
       child.kill('SIGKILL');
@@ -98,22 +94,20 @@ const runAsync = (
   });
 
 const png = (bytes: Buffer, width: number, height: number) => {
-  assert.ok(bytes.length > 24, 'PNG output must be non-empty');
+  assert.ok(bytes.length > 24);
   assert.deepEqual(bytes.subarray(0, 4), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
-  assert.equal(bytes.readUInt32BE(16), width);
-  assert.equal(bytes.readUInt32BE(20), height);
+  assert.deepEqual([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], [width, height]);
 };
 
 const countChromaticPixels = (bytes: Buffer, minChroma = 40): number => {
   const decoded = decodePngBytesRgba(bytes);
-  assert.ok(decoded, 'rendered PNG must decode to RGBA');
-  const { rgba } = decoded;
+  assert.ok(decoded);
   let chromatic = 0;
-  for (let i = 0; i < rgba.length; i += 4) {
-    if (rgba[i + 3]! < 16) continue;
-    const r = rgba[i]!;
-    const g = rgba[i + 1]!;
-    const b = rgba[i + 2]!;
+  for (let i = 0; i < decoded.rgba.length; i += 4) {
+    if (decoded.rgba[i + 3]! < 16) continue;
+    const r = decoded.rgba[i]!,
+      g = decoded.rgba[i + 1]!,
+      b = decoded.rgba[i + 2]!;
     if (Math.max(r, g, b) - Math.min(r, g, b) >= minChroma) chromatic += 1;
   }
   return chromatic;
@@ -126,8 +120,6 @@ interface WorldTextureView {
   readonly fovDeg: number;
   readonly patches: readonly TexturePatch[];
 }
-
-// District texture-detail views, one capture group each (`world-<view>`).
 const WORLD_TEXTURE_VIEWS: Readonly<Record<string, WorldTextureView>> = {
   road: {
     camPos: [-13, 32.8, -2],
@@ -163,21 +155,17 @@ const WORLD_TEXTURE_VIEWS: Readonly<Record<string, WorldTextureView>> = {
   },
 };
 
-/** Renders one District view in-process. */
 const testWorldTextures = async (viewName: string): Promise<void> => {
   const { patches, fovDeg, ...view } = WORLD_TEXTURE_VIEWS[viewName]!;
-  const source = streetFile('district');
   const [frame] = await captureWorldFrames(
-    source,
+    streetFile('district'),
     ({ product }) => {
       assert.equal(product?.kind, 'world');
       const resolvedLook = product.world.look;
       const resolvedCamera = testCameraResolver().resolve(
         'world_preview',
         resolvedLook.exposureEv,
-        {
-          fov: fovDeg,
-        },
+        { fov: fovDeg },
       );
       return [
         {
@@ -196,30 +184,26 @@ const testWorldTextures = async (viewName: string): Promise<void> => {
   verifyTexturePatches(frame!, patches);
 };
 
-const METRO_CLI_VIEWS = {
-  overview: { width: 512, height: 512 },
-  back_alley: { width: 960, height: 600 },
-} as const;
-
-/** Renders the overview and back alley through `ashfox render` concurrently. */
 const testTransitCliCaptures = async (): Promise<void> => {
   const source = streetFile('transit');
-  const runView = async (name: keyof typeof METRO_CLI_VIEWS) => {
-    const result = await runAsync(['render', source, '--view', name], {
-      timeoutMs: 180_000,
-    });
-    assert.equal(result.status, 0, `${name} CLI render failed: ${result.stderr.toString()}`);
-    assert.equal(result.stderr.length, 0, `${name} CLI render emitted stderr`);
-    png(result.stdout, METRO_CLI_VIEWS[name].width, METRO_CLI_VIEWS[name].height);
-    const metrics = measureFrame(result.stdout);
-    if (name === 'back_alley') {
-      saveWorldCaptureArtifacts('transit', [name], [result.stdout]);
-      console.log('Metro golden-hour street metrics', metrics);
-      verifyLitStreet(metrics, name);
-    }
-  };
+  const views = {
+    overview: { width: 512, height: 512 },
+    back_alley: { width: 960, height: 600 },
+  } as const;
   await Promise.all(
-    (Object.keys(METRO_CLI_VIEWS) as (keyof typeof METRO_CLI_VIEWS)[]).map(runView),
+    (Object.keys(views) as (keyof typeof views)[]).map(async (name) => {
+      const result = await runAsync(['render', source, '--view', name], {
+        timeoutMs: 180_000,
+      });
+      assert.equal(result.status, 0, result.stderr.toString());
+      assert.equal(result.stderr.length, 0);
+      png(result.stdout, views[name].width, views[name].height);
+      if (name === 'back_alley') {
+        const metrics = measureFrame(result.stdout);
+        saveWorldCaptureArtifacts('transit', [name], [result.stdout]);
+        verifyLitStreet(metrics, name);
+      }
+    }),
   );
 };
 
@@ -230,7 +214,7 @@ const boxInputJson = (body: string) =>
     files: {},
   });
 
-async function withObserver(test: (browser: ChromeRenderer) => Promise<void>) {
+async function withObserver(run: (browser: ChromeRenderer) => Promise<void>) {
   const { SDK_TEXT_LOADERS } = require('../../../../scripts/shared/sdkLibrary') as {
     readonly SDK_TEXT_LOADERS: BuildOptions['loader'];
   };
@@ -243,18 +227,18 @@ async function withObserver(test: (browser: ChromeRenderer) => Promise<void>) {
     loader: SDK_TEXT_LOADERS,
     write: false,
   });
-  const globals = globalThis as typeof globalThis & {
+  const g = globalThis as typeof globalThis & {
     ASHFOX_OBSERVER_BUNDLE?: string;
   };
-  const previousBundle = globals.ASHFOX_OBSERVER_BUNDLE;
+  const prev = g.ASHFOX_OBSERVER_BUNDLE;
   const browser = new ChromeRenderer();
-  globals.ASHFOX_OBSERVER_BUNDLE = bundle.outputFiles[0]!.text;
+  g.ASHFOX_OBSERVER_BUNDLE = bundle.outputFiles[0]!.text;
   try {
     await browser.start();
-    await test(browser);
+    await run(browser);
   } finally {
-    if (previousBundle === undefined) delete globals.ASHFOX_OBSERVER_BUNDLE;
-    else globals.ASHFOX_OBSERVER_BUNDLE = previousBundle;
+    if (prev === undefined) delete g.ASHFOX_OBSERVER_BUNDLE;
+    else g.ASHFOX_OBSERVER_BUNDLE = prev;
     await browser.close();
   }
 }
@@ -274,66 +258,26 @@ async function testModelSheetEncodes(browser: ChromeRenderer) {
       sheet,
     };
     const reply = (await browser.evaluate(`(async () => {
-        const prototype = HTMLCanvasElement.prototype;
-        const toDataURL = prototype.toDataURL;
-        const pngSizes = [];
-        const getContext = prototype.getContext;
-        const contexts = new Set();
-        prototype.getContext = function (type, ...options) {
-          const context = getContext.call(this, type, ...options);
-          if (type === 'webgl2' && context) contexts.add(context);
-          return context;
-        };
-        prototype.toDataURL = function (type, ...options) {
-          const data = toDataURL.call(this, type, ...options);
-          if (data.startsWith('data:image/png;')) pngSizes.push([this.width, this.height]);
-          return data;
-        };
-        try {
-          const media = await AshfoxObserver.capture(${JSON.stringify(view)}, false);
-          return { ...media, pngSizes, contexts: contexts.size };
-        } finally {
-          prototype.getContext = getContext;
-          prototype.toDataURL = toDataURL;
-        }
-      })()`)) as {
+      const p = HTMLCanvasElement.prototype, toDataURL = p.toDataURL, getContext = p.getContext, pngSizes = [], contexts = new Set();
+      p.getContext = function (t, ...o) { const c = getContext.call(this, t, ...o); if (t === 'webgl2' && c) contexts.add(c); return c; };
+      p.toDataURL = function (t, ...o) { const d = toDataURL.call(this, t, ...o); if (d.startsWith('data:image/png;')) pngSizes.push([this.width, this.height]); return d; };
+      try { const media = await AshfoxObserver.capture(${JSON.stringify(view)}, false); return { ...media, pngSizes, contexts: contexts.size }; }
+      finally { p.getContext = getContext; p.toDataURL = toDataURL; }
+    })()`)) as {
       mime: string;
       data: string;
       pngSizes: number[][];
       contexts: number;
     };
-    assert.equal(reply.contexts, sheet === 'flipbook' ? 1 : 0, 'reuse the loaded model renderer');
+    assert.equal(reply.contexts, sheet === 'flipbook' ? 1 : 0);
     assert.deepEqual(reply.pngSizes, [[view.width, view.height]], sheet);
     assert.equal(reply.mime, 'image/png');
     png(Buffer.from(reply.data, 'base64'), view.width, view.height);
   }
 }
 
-async function testGifRender() {
-  const gifResult = await runAsync(['render', '--input-json', '--view', 'v'], {
-    input: boxInputJson('kind = gif; mode = turntable; size = (64, 64); duration = 0.5; fps = 2;'),
-  });
-  assert.equal(gifResult.status, 0, gifResult.stderr.toString());
-  assert.equal(gifResult.stderr.length, 0);
-  assert.match(gifResult.stdout.subarray(0, 6).toString(), /^GIF8[79]a$/);
-  assert.equal(gifResult.stdout.readUInt16LE(6), 64);
-  assert.equal(gifResult.stdout.readUInt16LE(8), 64);
-}
-
-function checkBoxRender(bytes: Buffer) {
-  png(bytes, 160, 128);
-  const checker = decodePngBytesRgba(bytes);
-  assert.ok(checker);
-  assert.deepEqual(Array.from(checker.rgba.slice(0, 4)), [222, 222, 222, 255]);
-  assert.deepEqual(Array.from(checker.rgba.slice(64, 68)), [188, 188, 188, 255]);
-  assert.ok(
-    countChromaticPixels(bytes, 35) > 200,
-    'inline model render must display embedded GLB albedo textures, not monochrome clay',
-  );
-}
-
-async function testCliRenders() {
-  const retiredCases = [
+async function testCliGroup() {
+  const retired = [
     ['render', heron, '--camera', 'left'],
     ['render', heron, '--gif'],
     ['render', dial, '--scale', '12'],
@@ -342,15 +286,19 @@ async function testCliRenders() {
     ['render', 'fake.png'],
     ['render', dial, '--view', 'nonexistent'],
   ];
-
-  const [smokeResult, geckoResult, pavilionResult, retiredResults, badClip, noBrowser] =
+  const [gifRes, smokeRes, geckoRes, pavilionRes, retiredRes, badClip, noBrowser] =
     await Promise.all([
+      runAsync(['render', '--input-json', '--view', 'v'], {
+        input: boxInputJson(
+          'kind = gif; mode = turntable; size = (64, 64); duration = 0.5; fps = 2;',
+        ),
+      }),
       runAsync(['render', '--input-json', '--view', 'v'], {
         input: boxInputJson('camera = left; size = (160, 128); background = checker;'),
       }),
       runAsync(['render', gecko]),
       runAsync(['render', pavilion]),
-      Promise.all(retiredCases.map((args) => runAsync(args))),
+      Promise.all(retired.map((args) => runAsync(args))),
       runAsync(['render', '--input-json', '--view', 'v'], {
         input: boxInputJson('clip = "nonexistent";'),
       }),
@@ -358,71 +306,61 @@ async function testCliRenders() {
         env: { ...process.env, ASHFOX_CHROME_PATH: '/not/a/browser' },
       }),
     ]);
+  assert.equal(gifRes.status, 0, gifRes.stderr.toString());
+  assert.equal(gifRes.stderr.length, 0);
+  assert.match(gifRes.stdout.subarray(0, 6).toString(), /^GIF8[79]a$/);
+  assert.deepEqual([gifRes.stdout.readUInt16LE(6), gifRes.stdout.readUInt16LE(8)], [64, 64]);
 
-  assert.equal(smokeResult.status, 0, smokeResult.stderr.toString());
-  assert.equal(smokeResult.stderr.length, 0);
-  checkBoxRender(smokeResult.stdout);
-
-  assert.equal(geckoResult.status, 0, geckoResult.stderr.toString());
+  assert.equal(smokeRes.status, 0, smokeRes.stderr.toString());
+  assert.equal(smokeRes.stderr.length, 0);
+  png(smokeRes.stdout, 160, 128);
+  const checker = decodePngBytesRgba(smokeRes.stdout);
+  assert.ok(checker && countChromaticPixels(smokeRes.stdout, 35) > 200);
+  assert.deepEqual(
+    [Array.from(checker.rgba.slice(0, 4)), Array.from(checker.rgba.slice(64, 68))],
+    [
+      [222, 222, 222, 255],
+      [188, 188, 188, 255],
+    ],
+  );
+  assert.equal(geckoRes.status, 0, geckoRes.stderr.toString());
+  assert.ok(countChromaticPixels(geckoRes.stdout, 40) > 1000);
+  assert.equal(pavilionRes.status, 0, pavilionRes.stderr.toString());
+  assert.ok(countChromaticPixels(pavilionRes.stdout, 40) > 2000);
+  retiredRes.forEach((r, i) => assert.equal(r.status, 2, retired[i]!.join(' ')));
   assert.ok(
-    countChromaticPixels(geckoResult.stdout, 40) > 1000,
-    'climbing_gecko render must display richly colored GLB textures, not white clay',
+    badClip.status !== 0 &&
+      badClip.stdout.length === 0 &&
+      noBrowser.status !== 0 &&
+      noBrowser.stdout.length === 0,
   );
 
-  assert.equal(pavilionResult.status, 0, pavilionResult.stderr.toString());
-  assert.ok(
-    countChromaticPixels(pavilionResult.stdout, 40) > 2000,
-    'carousel_pavilion render must display richly colored LOD0 textures without untextured LOD2 shell ghosting',
-  );
-
-  retiredResults.forEach((result, idx) => {
-    assert.equal(result.status, 2, `${retiredCases[idx].join(' ')} must exit 2`);
-  });
-
-  assert.notEqual(badClip.status, 0);
-  assert.equal(badClip.stdout.length, 0);
-
-  assert.notEqual(noBrowser.status, 0);
-  assert.equal(noBrowser.stdout.length, 0);
-}
-
-async function testCliCancellation() {
-  // SIGINT abort cleanup check.
   const longRender = spawn(process.execPath, [cli, 'render', '--input-json', '--view', 'v'], {
     cwd: temp,
     stdio: ['pipe', 'ignore', 'pipe'],
   });
   longRender.stdin.end(boxInputJson('kind = gif; clip = "idle"; duration = 10; fps = 30;'));
-  await new Promise((resolve) => setTimeout(resolve, 150));
+  await new Promise((r) => setTimeout(r, 150));
   longRender.kill('SIGINT');
-  const cancelCode = await new Promise<number | null>((resolve) =>
-    longRender.once('exit', (code) => resolve(code)),
-  );
-  assert.notEqual(cancelCode, 0);
-
-  assert.deepEqual(fs.readdirSync(temp), [], 'No implicit asset files or workspace');
+  assert.notEqual(await new Promise<number | null>((r) => longRender.once('exit', r)), 0);
+  assert.deepEqual(fs.readdirSync(temp), []);
 }
 
-// CI runs one capture group per shard through ASHFOX_CAPTURE_GROUP; unset runs every group.
 const CAPTURE_GROUP_FILES = require('./captureGroups.json') as Readonly<Record<string, string>>;
 const CAPTURE_GROUPS = Object.entries(CAPTURE_GROUP_FILES)
   .filter(([, file]) => file === path.basename(__filename))
-  .map(([group]) => group);
+  .map(([g]) => g);
 const armorTools = { runAsync, png, countChromaticPixels };
 const GROUP_TESTS: Readonly<Record<string, () => Promise<void>>> = {
-  cli: async () => {
-    await testGifRender();
-    await testCliRenders();
-    await testCliCancellation();
-  },
+  cli: testCliGroup,
   knight: () => testKnightArmorCapture(armorTools),
   'knight-flipbook': () => testKnightFlipbookCapture(armorTools),
   horse: () => testBardingArmorCapture(armorTools),
   'horse-flipbook': () => testBardingFlipbookCapture(armorTools),
   'model-sheet-encodes': () =>
-    withObserver(async (browser) => {
-      await testModelSheetEncodes(browser);
-      await testStudioLooks(root, browser);
+    withObserver(async (b) => {
+      await testModelSheetEncodes(b);
+      await testStudioLooks(root, b);
     }),
   'world-road': () => testWorldTextures('road'),
   'world-barn': () => testWorldTextures('barn'),
@@ -443,30 +381,27 @@ const GROUP_TESTS: Readonly<Record<string, () => Promise<void>>> = {
   'metro-npc-closeup': testMetroNpc,
 };
 
-const selectCaptureGroups = (): readonly string[] => {
+async function main() {
   assert.deepEqual(
     [...CAPTURE_GROUPS].sort(),
     Object.keys(GROUP_TESTS).sort(),
     'captureGroups.json',
   );
   const requested = process.env.ASHFOX_CAPTURE_GROUP;
-  if (!requested) return CAPTURE_GROUPS;
-  if (!CAPTURE_GROUPS.includes(requested)) {
-    const expected = CAPTURE_GROUPS.join('|');
-    throw new Error(`Unknown ASHFOX_CAPTURE_GROUP "${requested}"; expected ${expected}`);
-  }
-  return [requested];
-};
-
-async function main() {
-  const groups = selectCaptureGroups();
+  const groups = !requested
+    ? CAPTURE_GROUPS
+    : CAPTURE_GROUPS.includes(requested)
+      ? [requested]
+      : (() => {
+          throw new Error(`Unknown ASHFOX_CAPTURE_GROUP "${requested}"`);
+        })();
   for (const group of groups) await GROUP_TESTS[group]!();
   console.log(`capture groups passed: ${groups.join(', ')}`);
 }
 
 main()
   .finally(() => fs.rmSync(temp, { recursive: true, force: true }))
-  .catch((error) => {
-    console.error(error);
+  .catch((e) => {
+    console.error(e);
     process.exitCode = 1;
   });

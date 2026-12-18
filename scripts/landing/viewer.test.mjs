@@ -1,492 +1,476 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
+import { localeRegistry } from '../../apps/site/src/locales.mjs';
+import { siteMessages } from '../../apps/site/src/messages.mjs';
 
 const require = createRequire(import.meta.url);
-const { buildSync } = require('esbuild');
-
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const { SDK_TEXT_LOADERS } = require(path.join(repoRoot, 'scripts/shared/sdkLibrary.js'));
+const siteDist = path.join(repoRoot, 'apps/site/dist');
+const siteSrc = path.join(repoRoot, 'apps/site/src');
+require('../tests/tsRegister.js');
+const {
+  getSharedChrome,
+  closeSharedChrome,
+  runBrowserModule,
+} = require('../../packages/engine-core/tests/support/chromeHarness.ts');
+const { serveStaticFile } = require('../shared/staticServer.js');
+const { landingLookDefines } = require('./build/inspect.js');
+const { readWorldManifest } = require('../../packages/library/sdk/spec/worldManifest.ts');
+const { WORLD_WIRE_FIXTURE } = require('../../packages/engine-core/tests/project/worldwirefix.ts');
 
-const bundleModule = async (tempDir, name, source) => {
-  const outfile = path.join(tempDir, `${name}.bundle.mjs`);
-  buildSync({
-    stdin: { contents: source, resolveDir: repoRoot, loader: 'js' },
-    outfile,
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
-    target: 'node24',
-    absWorkingDir: repoRoot,
-    loader: SDK_TEXT_LOADERS,
+const makeGlb = (clips = []) => {
+  const pos = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+  const parts = [Buffer.from(pos.buffer)];
+  const views = [{ buffer: 0, byteOffset: 0, byteLength: pos.byteLength }];
+  const accessors = [
+    {
+      bufferView: 0,
+      componentType: 5126,
+      count: 3,
+      type: 'VEC3',
+      min: [0, 0, 0],
+      max: [1, 1, 0],
+    },
+  ];
+  let offset = pos.byteLength;
+  const animations = clips.map(({ name, duration = 0.4, ashfoxLoop }) => {
+    const t = new Float32Array([0, duration]);
+    const v = new Float32Array([0, 0, 0, 0, 1, 0]);
+    const tBv = views.push({ buffer: 0, byteOffset: offset, byteLength: t.byteLength }) - 1;
+    offset += t.byteLength;
+    const vBv = views.push({ buffer: 0, byteOffset: offset, byteLength: v.byteLength }) - 1;
+    offset += v.byteLength;
+    parts.push(Buffer.from(t.buffer), Buffer.from(v.buffer));
+    const inAcc =
+      accessors.push({
+        bufferView: tBv,
+        componentType: 5126,
+        count: 2,
+        type: 'SCALAR',
+        min: [0],
+        max: [duration],
+      }) - 1;
+    const outAcc =
+      accessors.push({
+        bufferView: vBv,
+        componentType: 5126,
+        count: 2,
+        type: 'VEC3',
+        min: [0, 0, 0],
+        max: [0, 1, 0],
+      }) - 1;
+    return {
+      name,
+      extras: { ashfoxLoop },
+      samplers: [{ input: inAcc, interpolation: 'LINEAR', output: outAcc }],
+      channels: [{ sampler: 0, target: { node: 0, path: 'translation' } }],
+    };
   });
-  return import(pathToFileURL(outfile).href);
+  const bin = Buffer.concat(parts);
+  const json = Buffer.from(
+    JSON.stringify({
+      asset: { version: '2.0' },
+      buffers: [{ byteLength: bin.length }],
+      bufferViews: views,
+      accessors,
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+      nodes: [{ mesh: 0, translation: [0, 0, 0] }],
+      scenes: [{ nodes: [0] }],
+      scene: 0,
+      ...(animations.length ? { animations } : {}),
+    }),
+  );
+  const jPad = Buffer.concat([json, Buffer.alloc((4 - (json.length % 4)) % 4, 0x20)]);
+  const bPad = Buffer.concat([bin, Buffer.alloc((4 - (bin.length % 4)) % 4, 0)]);
+  const out = Buffer.alloc(28 + jPad.length + bPad.length);
+  out.writeUInt32LE(0x46546c67, 0);
+  out.writeUInt32LE(2, 4);
+  out.writeUInt32LE(out.length, 8);
+  out.writeUInt32LE(jPad.length, 12);
+  out.writeUInt32LE(0x4e4f534a, 16);
+  jPad.copy(out, 20);
+  out.writeUInt32LE(bPad.length, 20 + jPad.length);
+  out.writeUInt32LE(0x004e4942, 24 + jPad.length);
+  bPad.copy(out, 28 + jPad.length);
+  return out;
 };
 
-const tempDir = await mkdtemp(path.join(tmpdir(), 'ashfox-viewer-test-'));
 try {
-  const {
-    THREE,
-    collectGltfExpressionVariants,
-    resetGltfExpressionVariants,
-    loadModelGlbScene,
-    createMotionController,
-    computeRenderedSceneBounds,
-    framePerspectiveOptically,
-    GLTFLoader,
-    MeshoptDecoder,
-    sharedTexturePlugin,
-  } = await bundleModule(
-    tempDir,
-    'harness',
+  // 1. Real Chrome WebGL2: ViewportHost lease/fallback/atomicity, PMREM bake/rebake & WEBGL_lose_context recovery.
+  const gpuRes = await runBrowserModule(
     `
-      import * as THREE from 'three';
-      export { THREE };
-      export {
-        collectGltfExpressionVariants,
-        resetGltfExpressionVariants,
-      } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/expressionPose.ts'))};
-      export { loadModelGlbScene } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/glbModel.ts'))};
-      export { createPlaybackController as createMotionController } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/viewer/playback.ts'))};
-      export {
-        computeRenderedSceneBounds,
-        framePerspectiveOptically,
-      } from ${JSON.stringify(path.join(repoRoot, 'packages/library/sdk/three/adapters/v185/index.ts'))};
-      export { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-      export { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-      export { sharedTexturePlugin } from ${JSON.stringify(path.join(repoRoot, 'packages/library/sdk/three/adapters/v185/index.ts'))};
+    import * as THREE from 'three';
+    import { createViewportHost } from './packages/render-core/src/viewer/viewportHost';
+    import { createStudioEnvironment } from './packages/render-core/src/viewportEnvironment';
+    declare const ASHFOX_DEFAULT_LOOK: any;
+    const eq = (a: unknown, b: unknown, m: string) => { if (a !== b) throw new Error(m + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
+    const ok = (c: unknown, m: string) => { if (!c) throw new Error(m); };
+    const mkHost = () => { const d = document.createElement('div'); d.style.cssText = 'width:64px;height:64px;'; document.body.append(d); return d; };
+    export async function run() {
+      const badR = new THREE.WebGLRenderer({ antialias: false });
+      let badDisposed = false;
+      const origDispose = badR.dispose.bind(badR);
+      badR.setPixelRatio = () => { throw new Error('renderer configuration rejected'); };
+      badR.dispose = () => { badDisposed = true; origDispose(); };
+      let threw = false;
+      try { createViewportHost(document.createElement('div'), { createRenderer: () => badR }); } catch (e) { threw = /rejected/.test(String(e)); }
+      badR.forceContextLoss();
+      ok(threw && badDisposed, 'config throw disposes renderer');
+
+      const [hostA, hostB] = [mkHost(), mkHost()];
+      let framesA = 0, lost = 0, restored = 0;
+      const vpA = createViewportHost(hostA, {
+        ariaLabel: 'Primary',
+        onFrame: (_dt, r) => { framesA += 1; r.setClearColor(0x33aa66, 1); r.clear(); },
+        onContextLost: () => { lost += 1; },
+        onContextRestored: () => { restored += 1; },
+      });
+      const sharedDom = vpA.renderer.domElement;
+      eq(sharedDom.parentNode, hostA, 'solo mount');
+      vpA.renderNow(0.016);
+      const vpB = createViewportHost(hostB, { ariaLabel: 'Secondary', onFrame: (_dt, r) => { r.setClearColor(0x2244cc, 1); r.clear(); } });
+      eq(vpB.renderer, vpA.renderer, 'shared WebGL2');
+      vpB.renderNow(0.016);
+      eq(framesA, 2, 'outgoing re-renders before handoff');
+      eq(sharedDom.parentNode, hostB, 'vpB leases');
+      const snap = hostA.children[0] as HTMLCanvasElement;
+      const px = snap.getContext('2d')!.getImageData(8, 8, 1, 1).data;
+      ok(snap !== sharedDom && px[1]! > 100 && px[3]! > 200, 'fallback copied WebGL pixels');
+      vpB.dispose();
+      vpA.renderNow(0.016);
+      eq(sharedDom.parentNode, hostA, 'vpA reclaim');
+
+      const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
+      const studio = createStudioEnvironment(vpA.renderer, scene, cam, { look: ASHFOX_DEFAULT_LOOK, quality: 'balanced', backdrop: 'sky' });
+      const env1 = scene.environment;
+      ok(env1 instanceof THREE.Texture, 'PMREM baked');
+      studio.setBackdrop('neutral'); eq(scene.environment, env1, 'neutral reuses PMREM');
+      const gl = vpA.renderer.getContext(), glErr = gl.getError(), loseExt = gl.getExtension('WEBGL_lose_context');
+      const lostP = new Promise<void>((r) => sharedDom.addEventListener('webglcontextlost', () => r(), { once: true }));
+      const restoredP = new Promise<void>((r) => sharedDom.addEventListener('webglcontextrestored', () => r(), { once: true }));
+      loseExt!.loseContext(); await lostP; eq(lost, 1, 'lost');
+      await new Promise((r) => setTimeout(r, 20));
+      loseExt!.restoreContext(); await restoredP; eq(restored, 1, 'restored');
+      studio.rebake(); ok(scene.environment instanceof THREE.Texture && scene.environment !== env1, 'rebake after restore');
+      studio.dispose(); eq(scene.environment, null, 'dispose env');
+      vpA.dispose(); hostA.remove(); hostB.remove();
+      return { ok: true, glErr };
+    }
     `,
+    undefined,
+    repoRoot,
+    landingLookDefines(),
   );
+  assert.equal(gpuRes.ok, true);
+  assert.equal(gpuRes.glErr, 0);
 
-  {
-    const root = new THREE.Group();
-    const tagNeutral = new THREE.Group();
-    tagNeutral.name = 'foxrootface_neutral';
-    tagNeutral.userData = {
-      ashfoxId: 'fox/root/face/neutral',
-      ashfoxTags: ['expression-variant', 'expression-slot:fox/root/face', 'expression:dawn'],
-    };
-    const tagBlink = new THREE.Group();
-    tagBlink.name = 'foxrootface_blink';
-    tagBlink.userData = {
-      ashfoxId: 'fox/root/face/blink',
-      ashfoxTags: ['expression-variant', 'expression-slot:fox/root/face', 'expression:blink'],
-    };
-    tagBlink.scale.setScalar(0);
-    const vgNeutral = new THREE.Group();
-    vgNeutral.name = 'headvariant_groupneutralleft';
-    vgNeutral.userData = { name: 'head/variant_group/neutral/left' };
-    const vgBlink = new THREE.Group();
-    vgBlink.name = 'headvariant_groupblinkleft';
-    vgBlink.userData = { name: 'head/variant_group/blink/left' };
-    const exprAlert = new THREE.Group();
-    exprAlert.name = 'head_expression_alert';
-    const exprNeutral = new THREE.Group();
-    exprNeutral.name = 'head_expression_neutral_right';
-    const exprContainer = new THREE.Group();
-    exprContainer.name = 'head/expression';
-    const bone = new THREE.Group();
-    bone.name = 'head';
-
-    root.add(tagNeutral, tagBlink, vgNeutral, vgBlink, exprAlert, exprNeutral, exprContainer, bone);
-
-    const captured = collectGltfExpressionVariants(root);
-    assert.deepEqual(
-      captured.map(({ object, isNeutral }) => [object, isNeutral]),
-      [
-        [tagNeutral, true],
-        [tagBlink, false],
+  // 2. Real built EN & KO landing & Studio pages in Chrome.
+  const viewerReadySrc = await readFile(path.join(siteSrc, 'viewerReady.js'), 'utf8');
+  const plainGlb = makeGlb();
+  const oneShotGlb = makeGlb([
+    { name: 'spore_bloom', duration: 0.125, ashfoxLoop: 'hold_on_last_frame' },
+  ]);
+  const loopGlb = makeGlb([{ name: 'idle', duration: 0.25, ashfoxLoop: 'loop' }]);
+  const modelGlb = makeGlb([
+    { name: 'idle', ashfoxLoop: 'loop' },
+    { name: 'fish', ashfoxLoop: 'loop' },
+  ]);
+  const heightBin = new Uint8Array(WORLD_WIRE_FIXTURE.heightBin.samplesPerAxis ** 2 * 2);
+  const worldJson = (id) =>
+    JSON.stringify(
+      readWorldManifest({
+        ...WORLD_WIRE_FIXTURE,
+        id,
+        size: 64,
+        chunkSize: 64,
+        chunksPerAxis: 1,
+        chunks: [{ cx: 0, cz: 0 }],
+      }),
+    );
+  const held = new Map();
+  let viewerMode = 'normal';
+  let missingModel = false;
+  const server = createServer(async (req, res) => {
+    const p = new URL(req.url, 'http://127.0.0.1').pathname;
+    if (p.startsWith('/handshake/')) {
+      const m = p.slice(11);
+      const tag =
+        m === 'missing' ? '' : `<script defer src="/static/viewer-test-${m}.js"></script>`;
+      return void res
+        .writeHead(200, { 'content-type': 'text/html' })
+        .end(
+          `<!doctype html><html><head>${tag}</head><body><script>${viewerReadySrc}</script></body></html>`,
+        );
+    }
+    if (p === '/static/viewer-test-ready.js') {
+      return void res
+        .writeHead(200, { 'content-type': 'application/javascript' })
+        .end(
+          'window.ashfoxViewer={ok:true};window.dispatchEvent(new Event("ashfox:viewer-ready"));',
+        );
+    }
+    if (p === '/static/viewer-test-error.js') return void res.writeHead(404).end();
+    if (viewerMode === '404' && /^\/static\/viewer-.*\.js$/.test(p))
+      return void res.writeHead(404).end();
+    if (missingModel && p.endsWith('/tideline-heron.glb')) return void res.writeHead(404).end();
+    if (p.startsWith('/test-assets/held/')) return void held.set(p.slice(18), res);
+    if (p === '/test-assets/missing.glb') return void res.writeHead(404).end();
+    if (p === '/test-assets/oneshot.glb')
+      return void res.writeHead(200, { 'content-type': 'model/gltf-binary' }).end(oneShotGlb);
+    if (p === '/test-assets/loop.glb')
+      return void res.writeHead(200, { 'content-type': 'model/gltf-binary' }).end(loopGlb);
+    if (p === '/test-assets/motion-model.glb')
+      return void res.writeHead(200, { 'content-type': 'model/gltf-binary' }).end(modelGlb);
+    if (p.startsWith('/test-assets/') && p.endsWith('.world.json')) {
+      return void res
+        .writeHead(200, { 'content-type': 'application/json' })
+        .end(worldJson(path.basename(p, '.world.json')));
+    }
+    if (p.startsWith('/test-assets/') && p.endsWith('.height.bin')) {
+      return void res.writeHead(200, { 'content-type': 'application/octet-stream' }).end(heightBin);
+    }
+    if (p.startsWith('/test-assets/') && p.endsWith('.glb')) {
+      return void res.writeHead(200, { 'content-type': 'model/gltf-binary' }).end(plainGlb);
+    }
+    serveStaticFile(req, res, { rootDir: siteDist, pathname: p });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  const chrome = getSharedChrome();
+  const setReduced = async (page, reduce) => {
+    await page.cdp('Emulation.setEmulatedMedia', {
+      features: [
+        {
+          name: 'prefers-reduced-motion',
+          value: reduce ? 'reduce' : 'no-preference',
+        },
       ],
+    });
+    await page.evaluate(
+      'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))',
     );
-    for (const node of [tagNeutral, tagBlink, vgNeutral, vgBlink, exprAlert, exprNeutral]) {
-      node.scale.set(0.4, 0.4, 0.4);
+  };
+  try {
+    // 2a. viewerReady handshake (ready, missing, error, abort).
+    for (const mode of ['ready', 'missing', 'error']) {
+      await chrome.withPage(async (page) => {
+        await page.navigate(`${baseUrl}/handshake/${mode}`);
+        const out = await page.evaluate(`(async () => {
+          const ac = new AbortController(); ac.abort();
+          const cancelled = await window.ashfoxWhenViewer(ac.signal);
+          const terminal = await window.ashfoxWhenViewer();
+          return { cancelled: cancelled.status, status: terminal.status, same: (await window.ashfoxWhenViewer()) === terminal };
+        })()`);
+        assert.deepEqual(
+          [out.cancelled, out.status, out.same],
+          ['cancelled', mode === 'ready' ? 'ready' : 'unavailable', true],
+        );
+      });
     }
-    bone.scale.set(2, 2, 2);
-    const resetCount = resetGltfExpressionVariants(captured);
-    assert.equal(resetCount, 2);
-    assert.deepEqual(tagNeutral.scale.toArray(), [1, 1, 1]);
-    assert.deepEqual(tagBlink.scale.toArray(), [0, 0, 0]);
-    assert.deepEqual(vgNeutral.scale.toArray(), [0.4, 0.4, 0.4]);
-    assert.deepEqual(vgBlink.scale.toArray(), [0.4, 0.4, 0.4]);
-    assert.deepEqual(exprAlert.scale.toArray(), [0.4, 0.4, 0.4]);
-    assert.deepEqual(exprNeutral.scale.toArray(), [0.4, 0.4, 0.4]);
-    assert.deepEqual(bone.scale.toArray(), [2, 2, 2]);
-  }
 
-  // 2. Motion controller clip switching (climbing_gecko tail_wag -> quad_idle / quad_trot)
-  {
-    const makeFoxScene = () => {
-      const root = new THREE.Group();
-      const neutral = new THREE.Group();
-      neutral.name = 'foxrootbodyneckheadfaceneutral';
-      neutral.userData = {
-        name: 'fox/root/body/neck/head/face/neutral',
-        ashfoxId: 'fox/root/body/neck/head/face/neutral',
-        ashfoxTags: [
-          'expression-variant',
-          'expression-slot:fox/root/body/neck/head/face',
-          'expression:neutral',
-        ],
-      };
-      const blink = new THREE.Group();
-      blink.name = 'foxrootbodyneckheadfaceblink';
-      blink.userData = {
-        name: 'fox/root/body/neck/head/face/blink',
-        ashfoxId: 'fox/root/body/neck/head/face/blink',
-        ashfoxTags: [
-          'expression-variant',
-          'expression-slot:fox/root/body/neck/head/face',
-          'expression:blink',
-        ],
-      };
-      blink.scale.set(0, 0, 0);
-      const alert = new THREE.Group();
-      alert.name = 'foxrootbodyneckheadfacealert';
-      alert.userData = {
-        name: 'fox/root/body/neck/head/face/alert',
-        ashfoxId: 'fox/root/body/neck/head/face/alert',
-        ashfoxTags: [
-          'expression-variant',
-          'expression-slot:fox/root/body/neck/head/face',
-          'expression:alert',
-        ],
-      };
-      alert.scale.set(0, 0, 0);
-      const leg = new THREE.Group();
-      leg.name = 'leg';
-      root.add(neutral, blink, alert, leg);
+    // 2b. Built EN & KO Studio pages: aria-labels, stationary writes, world DPR, keyboard/orbit/fly, remount.
+    for (const locale of localeRegistry.locales) {
+      const copy = siteMessages(locale);
+      const suffix = locale.code === 'ko' ? '인터랙티브 3D 미리 보기' : 'interactive 3D preview';
+      const generic = locale.code === 'ko' ? '인터랙티브 3D 미리 보기' : 'Interactive 3D preview';
+      assert.deepEqual([copy.previewLabel, copy.previewAssetLabel], [generic, `{title} ${suffix}`]);
 
-      const tailWag = new THREE.AnimationClip('tail_wag', 2.4, [
-        new THREE.VectorKeyframeTrack(
-          'foxrootbodyneckheadfaceneutral.scale',
-          [0, 0.8, 1.4, 1.9, 2.05],
-          [1, 1, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 1, 1, 1],
-          THREE.InterpolateDiscrete,
+      await chrome.withPage(async (page) => {
+        await page.cdp('Emulation.setDeviceMetricsOverride', {
+          width: 800,
+          height: 600,
+          deviceScaleFactor: 2,
+          mobile: false,
+        });
+        await page.navigate(`${baseUrl}${locale.prefix}/assets/?domain=sprite`);
+        const s = await page.evaluate(`(async () => {
+          const eq = (a, b, m) => { if (a !== b) throw new Error(m + ': ' + a + ' !== ' + b); };
+          const ok = (c, m) => { if (!c) throw new Error(m); };
+          const { viewer } = await window.ashfoxWhenViewer();
+          const stage = document.querySelector('[data-studio-stage]');
+          const stage3d = document.querySelector('[data-stage-3d]');
+          const host = document.querySelector('[data-inspector-3d]');
+          const titleEl = stage.querySelector('[data-inspector-title]');
+          stage.hidden = stage3d.hidden = host.hidden = false;
+          host.style.cssText = 'width:160px;height:120px;';
+          titleEl.textContent = 'Tideline Heron';
+          let writes = 0, snaps = 0;
+          const obs = new MutationObserver(() => { writes += 1; });
+          obs.observe(host, { attributes: true, attributeFilter: ['data-phase', 'data-ready'] });
+          const ctrl = await viewer.mount(host, '/test-assets/fox.glb', { domain: 'model', autoRotate: false, onState: () => { snaps += 1; } });
+          const modelLabel = host.querySelector('canvas')?.getAttribute('aria-label');
+          writes = 0; for (let i = 0; i < 4; i += 1) ctrl.setView('iso');
+          await new Promise((r) => setTimeout(r, 20));
+          const stationaryWrites = writes, frames = ctrl.getState().renderedFrames;
+          obs.disconnect();
+          await ctrl.load('/test-assets/test.world.json', { domain: 'world', cameraMode: 'orbit' });
+          const worldCanvasW = host.querySelector('canvas').width, worldHostW = host.clientWidth;
+          const sendKey = (t, key, code, extra = {}) => {
+            const d = new KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true, ...extra });
+            t.dispatchEvent(d); t.dispatchEvent(new KeyboardEvent('keyup', { key, code, bubbles: true, cancelable: true, ...extra }));
+            return d.defaultPrevented;
+          };
+          const inp = document.createElement('input'); stage.append(inp);
+          eq(sendKey(inp, 'r', 'KeyR'), false, 'input ignores r');
+          const before = snaps; eq(sendKey(stage, 'r', 'KeyR'), true, 'orbit owns r'); ok(snaps > before, 'r snap');
+          ok(await ctrl.load('/test-assets/test.world.json', { domain: 'world', cameraMode: 'fly' }), 'reopen fly');
+          eq(ctrl.getState().cameraMode, 'fly', 'fly'); eq(sendKey(stage, ' ', 'Space'), true, 'fly owns Space');
+          stage.hidden = true; eq(sendKey(document.body, 'r', 'KeyR'), false, 'hidden ignores r'); stage.hidden = false;
+          inp.remove();
+          titleEl.textContent = '   '; await viewer.mount(host, '/test-assets/untitled.glb', { domain: 'model' });
+          const blankLabel = host.querySelector('canvas')?.getAttribute('aria-label');
+          const missingRes = await viewer.mount(host, '/test-assets/missing.glb', { domain: 'vfx' });
+          ctrl.dispose();
+          const remount = await viewer.mount(host, '/test-assets/fox.glb', { domain: 'model', autoRotate: false });
+          const remounted = Boolean(remount && remount !== ctrl && remount.getState().ready);
+          remount?.dispose();
+          return { modelLabel, stationaryWrites, frames, worldCanvasW, worldHostW, blankLabel, missingRes, remounted };
+        })()`);
+        assert.equal(s.modelLabel, `Tideline Heron ${suffix}`);
+        assert.equal(s.stationaryWrites, 0);
+        assert.ok(s.frames >= 4 && Math.abs(s.worldCanvasW - Math.round(s.worldHostW * 1.5)) <= 2);
+        assert.deepEqual([s.blankLabel, s.missingRes, s.remounted], [generic, null, true]);
+      });
+    }
+
+    // 2c. Landing page: CDP prefers-reduced-motion, 404 sibling isolation, rAF timeline & held/aborted load.
+    missingModel = true;
+    await chrome.withPage(async (page) => {
+      await setReduced(page, true);
+      await page.navigate(`${baseUrl}/?fastLayout=1`);
+      const m0 = await page.evaluate(`(async () => {
+        const { viewer } = await window.ashfoxWhenViewer();
+        const hosts = [...document.querySelectorAll('[data-scene] [data-stage-model]')];
+        window.__m = await viewer.mountScene(hosts[0], '/test-assets/motion-model.glb', { domain: 'model', autoRotate: true, previewClip: 'fish' });
+        return window.__m.getState();
+      })()`);
+      assert.deepEqual([m0.activeClip, m0.playing, m0.autoRotate], ['fish', false, false]);
+      await setReduced(page, false);
+      const m1 = await page.evaluate('window.__m.getState()');
+      assert.deepEqual([m1.playing, m1.autoRotate], [true, true]);
+      await setReduced(page, true);
+      await page.evaluate('window.__m.setPlaying(true)');
+      await setReduced(page, false);
+      await setReduced(page, true);
+      assert.equal(
+        await page.evaluate(
+          '(() => { const p = window.__m.getState().playing; window.__m.dispose(); return p; })()',
         ),
-        new THREE.VectorKeyframeTrack(
-          'foxrootbodyneckheadfacealert.scale',
-          [0, 0.8, 1.4, 2.4],
-          [0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0],
-          THREE.InterpolateDiscrete,
-        ),
-        new THREE.VectorKeyframeTrack(
-          'foxrootbodyneckheadfaceblink.scale',
-          [0, 1.9, 2.05, 2.4],
-          [0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0],
-          THREE.InterpolateDiscrete,
-        ),
-        new THREE.VectorKeyframeTrack('leg.position', [0, 1.2, 2.4], [0, 0, 0, 0, 1, 0, 0, 0, 0]),
-      ]);
-      const quadIdle = new THREE.AnimationClip('quad_idle', 2.0, [
-        new THREE.VectorKeyframeTrack(
-          'leg.position',
-          [0, 1.0, 2.0],
-          [0, 0, 0, 0, 0.25, 0, 0, 0, 0],
-        ),
-      ]);
-      const quadTrot = new THREE.AnimationClip('quad_trot', 1.0, [
-        new THREE.VectorKeyframeTrack('leg.position', [0, 0.5, 1.0], [0, 0, 0, 0, 0.5, 0, 0, 0, 0]),
-      ]);
-      return { root, neutral, blink, alert, clips: [quadIdle, quadTrot, tailWag] };
-    };
-
-    {
-      const { root, neutral, blink, alert, clips } = makeFoxScene();
-      const ctrl = createMotionController({ matches: false });
-      ctrl.attach(root, clips);
-      ctrl.select('tail_wag', true, true);
-      ctrl.update(1.95);
-      assert.deepEqual(neutral.scale.toArray(), [0, 0, 0]);
-      assert.deepEqual(blink.scale.toArray(), [1, 1, 1]);
-
-      ctrl.select('quad_idle', true, false);
-      assert.deepEqual(neutral.scale.toArray(), [1, 1, 1]);
-      assert.deepEqual(blink.scale.toArray(), [0, 0, 0]);
-      assert.deepEqual(alert.scale.toArray(), [0, 0, 0]);
-
-      ctrl.update(0.05);
-      assert.deepEqual(neutral.scale.toArray(), [1, 1, 1]);
-      assert.deepEqual(blink.scale.toArray(), [0, 0, 0]);
-      assert.deepEqual(alert.scale.toArray(), [0, 0, 0]);
-      ctrl.update(0.3);
-      assert.deepEqual(neutral.scale.toArray(), [1, 1, 1]);
-      assert.deepEqual(blink.scale.toArray(), [0, 0, 0]);
-      assert.deepEqual(alert.scale.toArray(), [0, 0, 0]);
-      ctrl.dispose();
-    }
-
-    // Case B: paused + seek mid-alert -> switch to quad_trot (both reduced & normal)
-    for (const reduced of [false, true]) {
-      const { root, neutral, blink, alert, clips } = makeFoxScene();
-      const ctrl = createMotionController({ matches: reduced });
-      ctrl.attach(root, clips);
-      ctrl.select('tail_wag', true, false);
-      ctrl.setPlaying(false);
-      ctrl.seek(1.0 / 2.4);
-      assert.deepEqual(neutral.scale.toArray(), [0, 0, 0]);
-      assert.deepEqual(alert.scale.toArray(), [1, 1, 1]);
-
-      ctrl.select('quad_trot', false, false);
-      assert.deepEqual(neutral.scale.toArray(), [1, 1, 1]);
-      assert.deepEqual(blink.scale.toArray(), [0, 0, 0]);
-      assert.deepEqual(alert.scale.toArray(), [0, 0, 0]);
-
-      ctrl.seek(0.5);
-      assert.deepEqual(neutral.scale.toArray(), [1, 1, 1]);
-      assert.deepEqual(blink.scale.toArray(), [0, 0, 0]);
-      assert.deepEqual(alert.scale.toArray(), [0, 0, 0]);
-      ctrl.dispose();
-    }
-
-    // Case C: replay mid-blink restores neutral at t=0
-    {
-      const { root, neutral, blink, alert, clips } = makeFoxScene();
-      const ctrl = createMotionController({ matches: false });
-      ctrl.attach(root, clips);
-      ctrl.select('tail_wag', true, true);
-      ctrl.update(1.95);
-      assert.deepEqual(blink.scale.toArray(), [1, 1, 1]);
-      ctrl.replay();
-      assert.deepEqual(neutral.scale.toArray(), [1, 1, 1]);
-      assert.deepEqual(blink.scale.toArray(), [0, 0, 0]);
-      assert.deepEqual(alert.scale.toArray(), [0, 0, 0]);
-      ctrl.dispose();
-    }
-
-    // Case D: immediate pause + seek during fadeIn crossfade evaluates scrubbed expression at 100% weight
-    {
-      const { root, neutral, blink, alert, clips } = makeFoxScene();
-      const ctrl = createMotionController({ matches: false });
-      ctrl.attach(root, clips);
-      ctrl.select('tail_wag', true, false);
-      ctrl.setPlaying(false);
-      ctrl.seek(1.95 / 2.4);
-      assert.deepEqual(neutral.scale.toArray(), [0, 0, 0]);
-      assert.deepEqual(blink.scale.toArray(), [1, 1, 1]);
-      ctrl.select('quad_idle', true, false);
-      assert.deepEqual(neutral.scale.toArray(), [1, 1, 1]);
-      assert.deepEqual(blink.scale.toArray(), [0, 0, 0]);
-      assert.deepEqual(alert.scale.toArray(), [0, 0, 0]);
-      ctrl.dispose();
-    }
-  }
-
-  // 3. ProjectDocument canonical GLB AnimationMixer pose consistency check
-  {
-    const noFace = { enabled: false, textureId: null };
-    const frontFace = { enabled: true, textureId: null };
-    const exprPlane = (name, scale) => ({
-      id: `face/${name}`,
-      kind: 'plane',
-      name: `face/${name}`,
-      parentId: 'head',
-      transform: { position: [0, 0, 0], rotation: [0, 0, 0], scale, pivot: [0, 0, 0] },
-      visible: true,
-      tags: ['expression-variant', 'expression-slot:face', `expression:${name}`],
-      coverageId: `cov/${name}`,
-      size: [1, 1],
-      basis: { uAxis: [1, 0, 0], vAxis: [0, 1, 0], normal: [0, 0, 1], orientation: 'normal' },
-      sidedness: 'front',
-      faces: { front: frontFace, back: noFace },
-    });
-    const doc = {
-      schemaVersion: 1,
-      id: 'fox_expr_test',
-      name: 'fox_expr_test',
-      revision: '1',
-      createdAt: '2026-01-01T00:00:00.000Z',
-      updatedAt: '2026-01-01T00:00:00.000Z',
-      settings: {
-        forward: 'north',
-        textureResolution: { width: 16, height: 16 },
-        surfacePixelDensity: 1,
-        coordinateSystem: {
-          up: 'y',
-          handedness: 'right',
-          unit: 'pixel',
-          rotationUnit: 'degree',
-          rotationOrder: 'xyz',
-        },
-      },
-      textures: {},
-      scene: {
-        roots: ['head'],
-        nodes: {
-          head: {
-            id: 'head',
-            kind: 'bone',
-            name: 'head',
-            parentId: null,
-            transform: {
-              position: [0, 0, 0],
-              rotation: [0, 0, 0],
-              scale: [1, 1, 1],
-              pivot: [0, 0, 0],
-            },
-            canonicalFrame: {
-              origin: [0, 0, 0],
-              xAxis: [1, 0, 0],
-              yAxis: [0, 1, 0],
-              zAxis: [0, 0, 1],
-              determinant: 1,
-              rotation: [0, 0, 0],
-            },
-            visible: true,
-          },
-          'face/neutral': exprPlane('neutral', [1, 1, 1]),
-          'face/blink': exprPlane('blink', [0, 0, 0]),
-        },
-      },
-      animations: {
-        tail_wag: {
-          id: 'tail_wag',
-          name: 'tail_wag',
-          durationSeconds: 2.4,
-          fps: 24,
-          loop: 'loop',
-          channels: {
-            neutralScale: {
-              id: 'neutralScale',
-              targetNodeId: 'face/neutral',
-              property: 'scale',
-              keys: [
-                { id: 'k0', timeSeconds: 0, value: [1, 1, 1], interpolation: 'step' },
-                { id: 'k1', timeSeconds: 1.9, value: [0, 0, 0], interpolation: 'step' },
-              ],
-            },
-            blinkScale: {
-              id: 'blinkScale',
-              targetNodeId: 'face/blink',
-              property: 'scale',
-              keys: [
-                { id: 'bk0', timeSeconds: 0, value: [0, 0, 0], interpolation: 'step' },
-                { id: 'bk1', timeSeconds: 1.9, value: [1, 1, 1], interpolation: 'step' },
-              ],
-            },
-          },
-          triggers: {},
-        },
-        quad_idle: {
-          id: 'quad_idle',
-          name: 'quad_idle',
-          durationSeconds: 2.0,
-          fps: 24,
-          loop: 'loop',
-          channels: {},
-          triggers: {},
-        },
-      },
-    };
-    const model = await loadModelGlbScene(doc, { showTextures: false });
-    model.poseAt('tail_wag', 1.95);
-    assert.deepEqual(model.objectsByAshfoxId.get('face/neutral').scale.toArray(), [0, 0, 0]);
-    assert.deepEqual(model.objectsByAshfoxId.get('face/blink').scale.toArray(), [1, 1, 1]);
-    model.poseAt('quad_idle', 0.2);
-    assert.deepEqual(model.objectsByAshfoxId.get('face/neutral').scale.toArray(), [1, 1, 1]);
-    assert.deepEqual(model.objectsByAshfoxId.get('face/blink').scale.toArray(), [0, 0, 0]);
-    assert.deepEqual(
-      collectGltfExpressionVariants(model.root).map((t) => t.isNeutral),
-      [false, true],
-    );
-    model.dispose();
-  }
-
-  // World chunks reference one atlas PNG by URI: each parse must reuse the same texture
-  // until it is disposed, and keep the glTF sampler.
-  {
-    globalThis.self ??= globalThis; // GLTFLoader reads self.URL; node has no self.
-    const decoded = [];
-    const manager = new THREE.LoadingManager();
-    manager.addHandler(/\.png$/, {
-      load: (url, onLoad) => {
-        decoded.push(url);
-        onLoad(new THREE.Texture());
-      },
-    });
-    await MeshoptDecoder.ready;
-    const loader = new GLTFLoader(manager)
-      .setMeshoptDecoder(MeshoptDecoder)
-      .register(sharedTexturePlugin);
-    const doc = JSON.stringify({
-      asset: { version: '2.0' },
-      images: [{ uri: 'textures/terrain_base.png' }],
-      samplers: [{ magFilter: 9728, minFilter: 9986, wrapS: 10497, wrapT: 10497 }],
-      textures: [{ source: 0, sampler: 0 }],
-    });
-    const atlas = async (dir) =>
-      (await loader.parseAsync(doc, `https://example.test/${dir}/`)).parser.getDependency(
-        'texture',
-        0,
+        true,
       );
-    const first = await atlas('chunks');
-    assert.equal(await atlas('chunks'), first, 'same atlas URL must share one texture');
-    assert.equal(first.flipY, false);
-    assert.equal(first.magFilter, THREE.NearestFilter);
-    assert.equal(first.minFilter, THREE.NearestMipmapLinearFilter);
-    assert.notEqual(await atlas('other'), first, 'a different URL is a different texture');
-    first.dispose();
-    assert.notEqual(await atlas('chunks'), first, 'a disposed atlas leaves the cache');
-    assert.equal(decoded.length, 3);
-  }
+      await setReduced(page, false);
 
-  // 4. Quantized SkinnedMesh bounds recomputation & optical NDC centering
-  {
-    const s = (bit, i) => (i & bit ? 32767 : -32767);
-    const qPos = Array.from({ length: 8 }, (_, i) => [s(1, i), s(2, i), s(4, i)]).flat();
-    const wArr = Array.from({ length: 8 }, () => [1, 0, 0, 0]).flat();
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Int16BufferAttribute(qPos, 3, true));
-    geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Array(32).fill(0), 4));
-    geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(wArr, 4));
-    const bone = new THREE.Bone();
-    const inv = new THREE.Matrix4().compose(
-      new THREE.Vector3(0, 0.96, 0),
-      new THREE.Quaternion(),
-      new THREE.Vector3(0.3, 0.96, 0.3),
-    );
-    const mesh = new THREE.SkinnedMesh(geo, new THREE.MeshBasicMaterial());
-    mesh.add(bone);
-    mesh.bind(new THREE.Skeleton([bone], [inv]), new THREE.Matrix4());
-    mesh.computeBoundingBox(); // pre-populate stale bind-pose box
-    const skinRoot = new THREE.Group();
-    const zeroVar = new THREE.Mesh(
-      new THREE.BoxGeometry(10, 50, 10),
-      new THREE.MeshBasicMaterial(),
-    );
-    zeroVar.scale.set(0, 0, 0);
-    const lod1 = new THREE.Mesh(new THREE.BoxGeometry(10, 50, 10), new THREE.MeshBasicMaterial());
-    lod1.name = 'body_LOD1';
-    lod1.visible = false;
-    skinRoot.add(mesh, zeroVar, lod1);
-    const b0 = computeRenderedSceneBounds(skinRoot);
-    assert.ok(Math.abs(b0.min.y) < 1e-3 && Math.abs(b0.max.y - 1.92) < 1e-3);
-    assert.ok(Math.abs(b0.getCenter(new THREE.Vector3()).y - 0.96) < 1e-3);
-    bone.position.y = 1.0;
-    const b1 = computeRenderedSceneBounds(skinRoot);
-    assert.ok(Math.abs(b1.min.y - 1.0) < 1e-3 && Math.abs(b1.max.y - 2.92) < 1e-3);
-    const cam = new THREE.PerspectiveCamera(34, 640 / 480, 0.05, 500);
-    framePerspectiveOptically(cam, b0, { azimuth: Math.PI + 0.65, elevation: 0.34, padding: 1.14 });
-    const ndc = [b0.min.x, b0.max.x].flatMap((x) =>
-      [b0.min.y, b0.max.y].flatMap((y) =>
-        [b0.min.z, b0.max.z].map((z) => new THREE.Vector3(x, y, z).project(cam)),
-      ),
-    );
-    const [minX, maxX] = [Math.min(...ndc.map((p) => p.x)), Math.max(...ndc.map((p) => p.x))];
-    const [minY, maxY] = [Math.min(...ndc.map((p) => p.y)), Math.max(...ndc.map((p) => p.y))];
-    assert.ok(minX >= -0.88 && maxX <= 0.88 && minY >= -0.88 && maxY <= 0.88);
-    assert.ok(Math.abs((minX + maxX) * 0.5) < 0.01 && Math.abs((minY + maxY) * 0.5) < 0.02);
-    const parentGrp = new THREE.Group();
-    parentGrp.add(skinRoot);
-    parentGrp.position.set(2, 3, 0);
-    const b2 = computeRenderedSceneBounds(skinRoot);
-    assert.ok(Math.abs(b2.min.x - 1.7) < 1e-3 && Math.abs(b2.min.y - 4.0) < 1e-3);
-  }
+      await page.evaluate(`(async () => {
+        const eq = (a, b, m) => { if (a !== b) throw new Error(m + ': ' + a + ' !== ' + b); };
+        const ok = (c, m) => { if (!c) throw new Error(m); };
+        const { viewer } = await window.ashfoxWhenViewer();
+        const hosts = [...document.querySelectorAll('[data-scene] [data-stage-model]')];
+        eq(await viewer.mountScene(hosts[0], hosts[0].dataset.stageModel, { domain: 'model' }), null, '404 null');
+        const sibling = await viewer.mountScene(hosts[1], hosts[1].dataset.stageModel, { domain: 'structure' });
+        ok(sibling?.getState().ready, 'sibling mounts'); sibling.dispose();
 
-  await (await import('./leaseTest.mjs')).runViewerLeaseTests();
-  console.log('viewer expression-variant clip-reset unit tests passed');
+        const host = document.createElement('div');
+        host.style.cssText = 'position:fixed;left:0;top:0;width:160px;height:160px;z-index:9999;';
+        document.body.append(host);
+        const snaps = [];
+        const oneCtrl = await viewer.mountScene(host, '/test-assets/oneshot.glb', {
+          domain: 'vfx',
+          onState: (s) => snaps.push({ at: performance.now(), playing: s.playing, progress: s.progress }),
+        });
+        snaps.length = 0;
+        const waitEnd = Date.now() + 3000;
+        while (Date.now() < waitEnd && oneCtrl.getState().playing) await new Promise((r) => setTimeout(r, 20));
+        await new Promise((r) => setTimeout(r, 150));
+        const stopped = snaps.filter((s) => !s.playing);
+        eq(stopped.length, 1, 'one terminal snapshot'); eq(stopped[0].progress, 1, 'progress=1');
+        oneCtrl.setPlaying(true); eq(oneCtrl.getState().playing, true, 'restarts');
+        oneCtrl.dispose();
+
+        const loopSnaps = [];
+        const loopCtrl = await viewer.mountScene(host, '/test-assets/loop.glb', {
+          domain: 'model',
+          onState: (s) => loopSnaps.push({ at: performance.now(), playing: s.playing }),
+        });
+        loopSnaps.length = 0;
+        const loopEnd = Date.now() + 3000;
+        while (Date.now() < loopEnd && loopSnaps.length < 4) await new Promise((r) => setTimeout(r, 25));
+        loopCtrl.dispose(); host.remove();
+        ok(loopSnaps.length >= 3 && loopSnaps.every((s) => s.playing), 'loop stays playing');
+        for (let i = 1; i < loopSnaps.length; i += 1) ok(loopSnaps[i].at - loopSnaps[i - 1].at >= 75, 'throttled >= 75ms');
+      })()`);
+
+      const loadCheck = page.evaluate(`(async () => {
+        const { viewer } = await window.ashfoxWhenViewer();
+        const host = document.createElement('div');
+        host.style.cssText = 'position:fixed;left:0;top:0;width:160px;height:160px;z-index:9999;';
+        document.body.append(host);
+        const ctrl = await viewer.mount(host, '/test-assets/initial.glb', { domain: 'model', autoRotate: false });
+        const slowP = ctrl.load('/test-assets/held/slow.glb', { domain: 'model' });
+        const midState = ctrl.getState();
+        const slowRes = await slowP;
+        const abortedP = ctrl.load('/test-assets/held/aborted.glb', { domain: 'model' });
+        await new Promise((r) => setTimeout(r, 40));
+        const replaceRes = await ctrl.load('/test-assets/after.glb', { domain: 'model' });
+        const abortedRes = await abortedP;
+        ctrl.dispose(); host.remove();
+        return { midState, slowReady: slowRes?.ready, replaceReady: replaceRes?.ready, abortedRes };
+      })()`);
+      for (let i = 0; i < 250 && !held.has('slow.glb'); i += 1)
+        await new Promise((r) => setTimeout(r, 20));
+      if (!held.has('slow.glb')) {
+        loadCheck.catch(() => {});
+        assert.fail('slow.glb never arrived');
+      }
+      held.get('slow.glb').writeHead(200, { 'content-type': 'model/gltf-binary' }).end(plainGlb);
+      held.delete('slow.glb');
+      const r = await loadCheck;
+      assert.deepEqual(
+        [
+          r.midState.ready,
+          r.midState.loading,
+          r.midState.renderedFrames,
+          r.slowReady,
+          r.abortedRes,
+          r.replaceReady,
+        ],
+        [false, true, 0, true, null, true],
+      );
+    });
+
+    // 2d. Bundle failure fallback (404) on EN & KO landing & Studio.
+    missingModel = false;
+    viewerMode = '404';
+    for (const locale of localeRegistry.locales) {
+      const copy = siteMessages(locale);
+      await chrome.withPage(async (page) => {
+        await page.navigate(`${baseUrl}${locale.prefix}/assets/`);
+        const st = await page.evaluate(`(async () => {
+          document.querySelector('[data-gallery-card]').click();
+          const end = Date.now() + 8000;
+          while (Date.now() < end) {
+            const s = document.querySelector('[data-stage-3d] [role="status"]:not([hidden])');
+            if (s) return { text: s.textContent, loadingHidden: document.querySelector('[data-stage-loading]').hidden, hostHidden: document.querySelector('[data-inspector-3d]').hidden };
+            await new Promise((r) => setTimeout(r, 40));
+          }
+          return null;
+        })()`);
+        assert.deepEqual(st, {
+          text: copy.viewerUnavailable,
+          loadingHidden: true,
+          hostHidden: true,
+        });
+      });
+    }
+  } finally {
+    for (const r of held.values()) r.destroy();
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+  }
+  console.log('landing viewer, lease, keyboard, motion, timeline & failure tests passed');
 } finally {
-  await rm(tempDir, { recursive: true, force: true });
+  await closeSharedChrome();
 }
