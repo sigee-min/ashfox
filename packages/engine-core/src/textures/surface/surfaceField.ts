@@ -1,6 +1,7 @@
 import { clamp01, smoothstep } from '@ashfox/internal-contracts';
 import type { GrainMode } from '../../model/telemetry';
 import type { RecordEntry } from '../../project/stdlib/records';
+import { DEFAULT_ASHFOX_SETTINGS, type AshfoxBlockSettings } from '../../settings';
 import { srgbFromHex, toLinear } from '../colorSpace';
 import { fract, mixRgb, periodicFbm2, periodicVoronoi2 } from '../procedural/noise';
 
@@ -97,7 +98,9 @@ const wrapCoordinate = (value: number, span: number) => {
   const eased = d * (d / span) * (2 - d / span);
   return t < 0.5 ? eased : 1 - eased;
 };
-const heightSampler = (recipe: Recipe): Field => {
+const NOISE_KERNELS: ReadonlySet<Layer['kernel']> = new Set(['fbm', 'speckle', 'blotch', 'fibers']);
+
+const heightSampler = (recipe: Recipe, blocks: AshfoxBlockSettings): Field => {
   const fields = recipe.layers.map((layer, i) =>
     surfaceKernels[layer.kernel](
       layer,
@@ -106,22 +109,43 @@ const heightSampler = (recipe: Recipe): Field => {
     ),
   );
   const total = recipe.layers.reduce((sum, layer) => sum + layer.amount, 0);
+  const defaults = DEFAULT_ASHFOX_SETTINGS.blocks;
+  const noiseScale =
+    blocks.noiseStrength === defaults.noiseStrength
+      ? 1
+      : blocks.noiseStrength / defaults.noiseStrength;
+  const contrast =
+    blocks.groundContrastMax === defaults.groundContrastMax
+      ? recipe.contrast
+      : recipe.contrast * (blocks.groundContrastMax / defaults.groundContrastMax);
+  const isNoise = recipe.layers.map((layer) => NOISE_KERNELS.has(layer.kernel));
   return (u, v) => {
     const span = Math.min(0.125, 4 / recipe.size);
     const x = wrapCoordinate(u, span),
       y = wrapCoordinate(v, span);
     let height = 0;
-    for (let i = 0; i < fields.length; i++) height += recipe.layers[i]!.amount * fields[i]!(x, y);
-    return clamp01(0.5 + (height / total - 0.5) * recipe.contrast);
+    for (let i = 0; i < fields.length; i++) {
+      const raw = fields[i]!(x, y);
+      const val = noiseScale !== 1 && isNoise[i] ? 0.5 + (raw - 0.5) * noiseScale : raw;
+      height += recipe.layers[i]!.amount * val;
+    }
+    return clamp01(0.5 + (height / total - 0.5) * contrast);
   };
 };
-export const surfaceSampler = (recipe: Recipe) => {
-  const sample = heightSampler(recipe);
+export const surfaceSampler = (
+  recipe: Recipe,
+  blocks: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
+) => {
+  const sample = heightSampler(recipe, blocks);
   const colors = recipe.ramp.map((c) => toLinear(srgbFromHex(c)));
   const { base, from_height } = recipe.roughness;
+  const quantizeSteps =
+    blocks.maxColors === DEFAULT_ASHFOX_SETTINGS.blocks.maxColors ? 0 : blocks.maxColors - 1;
   return (u: number, v: number) => {
     const height = sample(u, v);
-    const t = height * (colors.length - 1);
+    const rampHeight =
+      quantizeSteps > 0 ? Math.round(height * quantizeSteps) / quantizeSteps : height;
+    const t = rampHeight * (colors.length - 1);
     const lo = Math.min(Math.floor(t), colors.length - 2);
     return {
       height,

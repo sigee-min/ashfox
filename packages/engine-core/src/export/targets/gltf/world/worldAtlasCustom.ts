@@ -105,7 +105,7 @@ export const packSurfaceAtlas = (
     const tile = `${recipe.file}#${recipe.id}`;
     let source = sources.get(tile);
     if (!source) {
-      const surface = bakeSurfaceTexture(recipe.value, blocks.tilePx);
+      const surface = bakeSurfaceTexture(recipe.value, blocks.tilePx, blocks);
       surfaces.set(tile, surface);
       source = {
         tile,

@@ -11,7 +11,7 @@ import {
   withTempDir,
   writeFiles,
 } from './support/observecheck';
-import { waitForMeshoptEncoder } from '@ashfox/engine-core';
+import { decodePngBytesRgba, waitForMeshoptEncoder } from '@ashfox/engine-core';
 import { readSingleSnapshot, readSnapshot, verifyCurrent } from '@ashfox/asset-build';
 import {
   STD_INDEX,
@@ -210,6 +210,198 @@ void withTempDir('ashfox-standalone-', async (temp) => {
 
   fs.writeFileSync(path.join(temp, '.ashfoxworkspace'), '{}');
   assert.equal(run('check', pouch).ok, false);
+
+  // Real CLI layered settings (workspace < ASHFOX_* env < --set), valid zeroes, decoded PNGs & cold/warm cache.
+  const cfgDir = path.join(temp, 'settings-overrides');
+  const mossSrc = fs.readFileSync(
+    path.join(REPO_ROOT, 'docs/showcase/assets/sprites/moss_brick.ashfox'),
+    'utf8',
+  );
+  const worldSrc = fs.readFileSync(
+    path.join(REPO_ROOT, 'docs/showcase/assets/worlds/dawn_salt_flats.ashfox'),
+    'utf8',
+  );
+  const boulderSrc = fs.readFileSync(
+    path.join(REPO_ROOT, 'docs/showcase/assets/structures/nature/evaporite.ashfox'),
+    'utf8',
+  );
+  writeFiles(cfgDir, {
+    'assets/sprites/moss_brick.ashfox': mossSrc,
+    'assets/sprites/seed_pouch.ashfox': orig,
+    'assets/structures/nature/evaporite.ashfox': boulderSrc,
+    'assets/worlds/dawn_salt_flats.ashfox': worldSrc,
+  });
+  const wsPath = path.join(cfgDir, '.ashfoxworkspace');
+  const writeWs = (settings?: Record<string, unknown>) =>
+    fs.writeFileSync(
+      wsPath,
+      JSON.stringify({
+        format: 'ashfox-workspace',
+        version: 1,
+        name: 'settings-overrides',
+        ...(settings ? { settings } : {}),
+        packages: [
+          {
+            name: 'sprites',
+            root: 'assets/sprites',
+            manifest: {
+              format: 'ashfox-package',
+              version: 1,
+              dependencies: [],
+              entries: [
+                { name: 'moss_brick', path: 'moss_brick.ashfox' },
+                { name: 'seed_pouch', path: 'seed_pouch.ashfox' },
+              ],
+              modules: [],
+            },
+          },
+          {
+            name: 'structures',
+            root: 'assets/structures',
+            manifest: {
+              format: 'ashfox-package',
+              version: 1,
+              dependencies: [],
+              entries: [{ name: 'natural_boulder', path: 'nature/evaporite.ashfox' }],
+              modules: [],
+            },
+          },
+          {
+            name: 'worlds',
+            root: 'assets/worlds',
+            manifest: {
+              format: 'ashfox-package',
+              version: 1,
+              dependencies: [{ name: 'structures' }],
+              entries: [{ name: 'dawn_salt_flats', path: 'dawn_salt_flats.ashfox' }],
+              modules: [],
+            },
+          },
+        ],
+        include: ['assets/**/*.ashfox'],
+        ignore: [],
+        build: { directory: 'build' },
+        exports: [
+          {
+            name: 'moss_brick',
+            entry: { packageName: 'sprites', entryName: 'moss_brick' },
+            format: 'png',
+            directory: 'dist/sprites/moss_brick',
+          },
+          {
+            name: 'seed_pouch',
+            entry: { packageName: 'sprites', entryName: 'seed_pouch' },
+            format: 'png',
+            directory: 'dist/sprites/seed_pouch',
+          },
+          {
+            name: 'dawn_salt_flats',
+            entry: { packageName: 'worlds', entryName: 'dawn_salt_flats' },
+            format: 'glb',
+            directory: 'dist/worlds/dawn_salt_flats',
+          },
+        ],
+      }),
+    );
+  const cliBuild = (extraArgs: readonly string[] = [], extraEnv: Record<string, string> = {}) => {
+    const res = runCliBin(['build', wsPath, '--json', ...extraArgs], {
+      env: { ...process.env, ...extraEnv },
+    });
+    assert.equal(res.signal, null, res.stderr);
+    return { status: res.status, report: JSON.parse(res.stdout) };
+  };
+  const readTerrainBase = (bundlePath: string) => {
+    const receipt = JSON.parse(fs.readFileSync(path.join(bundlePath, 'receipt.json'), 'utf8')) as {
+      files: { path: string }[];
+    };
+    const rel = receipt.files.find((f) => f.path.endsWith('terrain_base.png'))?.path;
+    assert.ok(
+      rel,
+      `terrain_base.png missing from ${JSON.stringify(receipt.files.map((f) => f.path))}`,
+    );
+    const bytes = fs.readFileSync(path.join(bundlePath, rel));
+    const decoded = decodePngBytesRgba(bytes);
+    assert.ok(decoded);
+    const colors = new Set<number>();
+    for (let i = 0; i < decoded.rgba.length; i += 4) {
+      colors.add((decoded.rgba[i]! << 16) | (decoded.rgba[i + 1]! << 8) | decoded.rgba[i + 2]!);
+    }
+    return { bytes, exactColors: colors.size };
+  };
+
+  writeWs();
+  const coldDefault = cliBuild();
+  assert.equal(coldDefault.status, 0, JSON.stringify(coldDefault.report));
+  const warmDefault = cliBuild();
+  assert.equal(warmDefault.status, 0);
+  assert.equal(warmDefault.report.result.bundleHash, coldDefault.report.result.bundleHash);
+  const defTerrain = readTerrainBase(coldDefault.report.result.bundlePath);
+  assert.equal(
+    Buffer.compare(defTerrain.bytes, readTerrainBase(warmDefault.report.result.bundlePath).bytes),
+    0,
+  );
+  // Explicit default override remains byte-identical to no-override default.
+  const explicitDefault = cliBuild(['--set', 'blocks.maxColors=6']);
+  assert.equal(explicitDefault.status, 0);
+  assert.equal(
+    Buffer.compare(
+      defTerrain.bytes,
+      readTerrainBase(explicitDefault.report.result.bundlePath).bytes,
+    ),
+    0,
+  );
+
+  // Decoded terrain atlas changes under blocks.{maxColors,noiseStrength=0,groundContrastMax} + warm cache reuse.
+  const coldMax2 = cliBuild(['--set', 'blocks.maxColors=2']);
+  assert.equal(coldMax2.status, 0);
+  const warmMax2 = cliBuild(['--set', 'blocks.maxColors=2']);
+  assert.equal(warmMax2.status, 0);
+  assert.equal(warmMax2.report.result.bundleHash, coldMax2.report.result.bundleHash);
+  const max2Terrain = readTerrainBase(coldMax2.report.result.bundlePath);
+  assert.notEqual(Buffer.compare(defTerrain.bytes, max2Terrain.bytes), 0);
+  assert.ok(max2Terrain.exactColors < defTerrain.exactColors);
+
+  const zeroNoise = cliBuild([], { ASHFOX_BLOCKS_NOISE_STRENGTH: '0' });
+  assert.equal(zeroNoise.status, 0);
+  assert.notEqual(
+    Buffer.compare(defTerrain.bytes, readTerrainBase(zeroNoise.report.result.bundlePath).bytes),
+    0,
+  );
+  const lowContrast = cliBuild(['--set', 'blocks.groundContrastMax=0.02']);
+  assert.equal(lowContrast.status, 0);
+  assert.notEqual(
+    Buffer.compare(defTerrain.bytes, readTerrainBase(lowContrast.report.result.bundlePath).bytes),
+    0,
+  );
+
+  // Layered audit precedence: workspace (fail) < env (pass) < --set valid zero (fail).
+  writeWs({ audit: { maxGroundLuminanceSpread: 1.8 } });
+  const wsFail = cliBuild();
+  assert.equal(wsFail.status, 3);
+  assert.match(JSON.stringify(wsFail.report), /tile_luminance_spread/);
+
+  const envPass = cliBuild([], { ASHFOX_AUDIT_MAX_GROUND_LUMINANCE_SPREAD: '2.5' });
+  assert.equal(envPass.status, 0);
+
+  const flagZeroFail = cliBuild(['--set', 'audit.maxConfettiRatio=0'], {
+    ASHFOX_AUDIT_MAX_GROUND_LUMINANCE_SPREAD: '2.5',
+  });
+  assert.equal(flagZeroFail.status, 3);
+  assert.match(JSON.stringify(flagZeroFail.report), /tile_confetti_ratio/);
+
+  const blockColorFail = cliBuild([], {
+    ASHFOX_AUDIT_MAX_GROUND_LUMINANCE_SPREAD: '2.5',
+    ASHFOX_AUDIT_MAX_BLOCK_COLORS: '10',
+  });
+  assert.equal(blockColorFail.status, 3);
+  assert.match(JSON.stringify(blockColorFail.report), /tile_block_colors/);
+
+  const flagResetPass = cliBuild(['--set', 'audit.maxBlockColors=6'], {
+    ASHFOX_AUDIT_MAX_GROUND_LUMINANCE_SPREAD: '2.5',
+    ASHFOX_AUDIT_MAX_BLOCK_COLORS: '10',
+  });
+  assert.equal(flagResetPass.status, 0);
+
   console.log(
     'standalone native model/sprite/sound: deterministic build, import boundary & policy precedence ok',
   );

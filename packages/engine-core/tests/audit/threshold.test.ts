@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { DEFAULT_AUDIT_THRESHOLD } from '@ashfox/internal-contracts';
 import {
+  DEFAULT_ASHFOX_SETTINGS,
   compileSpriteDocument,
+  decodePngBytesRgba,
   evaluateAssetQuality,
   evaluateSpriteQuality,
   parseSpriteSource,
 } from '../../src';
+import { testAtlas, testLayer, testSpec } from '../support/atlas';
 import { compileDirectoryWorkspace } from '../support/camera';
 
 const compileSprite = (contrast: number, cx = 32, rx = 22) => {
@@ -183,4 +188,134 @@ for (const bad of [
 ]) {
   assert.throws(() => compileModel(2, false, bad), /asset.invalid-waiver/);
 }
+
+// Tile sprite audit overrides: independent thresholds, exact diagnostics, non-tile isolation.
+const loadShowcaseTile = (name: string) => {
+  const file = path.resolve(__dirname, `../../../../docs/showcase/assets/sprites/${name}.ashfox`);
+  const parsed = parseSpriteSource(fs.readFileSync(file, 'utf8'), `${name}.ashfox`);
+  assert.ok(parsed.item);
+  const compiled = compileSpriteDocument(
+    { masks: parsed.masks, materials: parsed.materials, item: parsed.item },
+    `${name}.ashfox`,
+  );
+  assert.ok(compiled.ok, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
+  return compiled.products[0]!;
+};
+
+const mossBrick = loadShowcaseTile('moss_brick');
+const columnBasalt = loadShowcaseTile('column_basalt');
+const defaultMossAudit = evaluateSpriteQuality(mossBrick);
+assert.equal(defaultMossAudit.passed, true);
+assert.deepEqual(
+  evaluateSpriteQuality(mossBrick, { settings: DEFAULT_ASHFOX_SETTINGS }),
+  defaultMossAudit,
+);
+
+const colorFail = evaluateSpriteQuality(columnBasalt, {
+  settings: { audit: { maxBlockColors: 10 } },
+});
+assert.equal(colorFail.passed, false);
+assert.match(
+  colorFail.hardGates.find((g) => g.id === 'tile_block_colors' && !g.passed)?.message ?? '',
+  /14 color clusters, exceeding audit\.maxBlockColors \(10\)/,
+);
+assert.equal(
+  evaluateSpriteQuality(columnBasalt, { settings: { audit: { maxBlockColors: 20 } } }).passed,
+  true,
+);
+
+// Valid zero confetti ratio fails independently of audit.maxTileNoiseRate.
+const confettiFail = evaluateSpriteQuality(mossBrick, {
+  settings: { audit: { maxConfettiRatio: 0, maxTileNoiseRate: 1 } },
+});
+assert.equal(confettiFail.passed, false);
+assert.equal(confettiFail.hardGates.find((g) => g.id === 'anti_raw_noise')?.passed, true);
+assert.match(
+  confettiFail.hardGates.find((g) => g.id === 'tile_confetti_ratio' && !g.passed)?.message ?? '',
+  /exceeds audit\.maxConfettiRatio \(0\.00%\)/,
+);
+assert.equal(
+  evaluateSpriteQuality(mossBrick, { settings: { audit: { maxConfettiRatio: 0.05 } } }).passed,
+  true,
+);
+
+const spreadFail = evaluateSpriteQuality(mossBrick, {
+  settings: { audit: { maxGroundLuminanceSpread: 1.8 } },
+});
+assert.equal(spreadFail.passed, false);
+assert.match(
+  spreadFail.hardGates.find((g) => g.id === 'tile_luminance_spread' && !g.passed)?.message ?? '',
+  /exceeds audit\.maxGroundLuminanceSpread \(1\.800\)/,
+);
+assert.equal(
+  evaluateSpriteQuality(mossBrick, { settings: { audit: { maxGroundLuminanceSpread: 2.5 } } })
+    .passed,
+  true,
+);
+
+// Non-tile sprites are unaffected by tile-only audit overrides.
+assert.deepEqual(
+  evaluateSpriteQuality(shadedSprite, {
+    settings: {
+      audit: { maxBlockColors: 2, maxConfettiRatio: 0, maxGroundLuminanceSpread: 1 },
+    },
+  }),
+  evaluateSpriteQuality(shadedSprite),
+);
+
+// Decoded terrain atlas PNG changes under blocks.{maxColors,noiseStrength,groundContrastMax}
+// while default settings remain byte-identical.
+const defaultAtlasPng = testAtlas().baseColorPng.bytes;
+assert.equal(
+  Buffer.compare(defaultAtlasPng, testAtlas(DEFAULT_ASHFOX_SETTINGS).baseColorPng.bytes),
+  0,
+);
+const grassSlotMetrics = (pngBytes: Uint8Array) => {
+  const decoded = decodePngBytesRgba(pngBytes);
+  assert.ok(decoded);
+  const slot = testLayer('grass_top');
+  const { tilePx, gutterPx, slotPx, cols } = testSpec;
+  const x0 = (slot % cols) * slotPx + gutterPx;
+  const y0 = Math.floor(slot / cols) * slotPx + gutterPx;
+  const colors = new Set<number>();
+  let minL = 255;
+  let maxL = 0;
+  for (let y = y0; y < y0 + tilePx; y += 1) {
+    for (let x = x0; x < x0 + tilePx; x += 1) {
+      const i = (y * decoded.width + x) * 4;
+      const r = decoded.rgba[i]!;
+      const g = decoded.rgba[i + 1]!;
+      const b = decoded.rgba[i + 2]!;
+      colors.add((r << 16) | (g << 8) | b);
+      const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      if (l < minL) minL = l;
+      if (l > maxL) maxL = l;
+    }
+  }
+  return { exactColors: colors.size, lumSpan: maxL - minL };
+};
+
+const defGrass = grassSlotMetrics(defaultAtlasPng);
+const twoColorGrass = grassSlotMetrics(testAtlas({ blocks: { maxColors: 2 } }).baseColorPng.bytes);
+const zeroNoiseGrass = grassSlotMetrics(
+  testAtlas({ blocks: { noiseStrength: 0 } }).baseColorPng.bytes,
+);
+const lowContrastGrass = grassSlotMetrics(
+  testAtlas({ blocks: { groundContrastMax: 0.02 } }).baseColorPng.bytes,
+);
+assert.ok(
+  defGrass.exactColors > 20,
+  `expected continuous default grass, got ${defGrass.exactColors}`,
+);
+assert.ok(
+  twoColorGrass.exactColors <= 2,
+  `expected blocks.maxColors=2 to cap colors <= 2, got ${twoColorGrass.exactColors}`,
+);
+assert.equal(zeroNoiseGrass.exactColors, 1, 'blocks.noiseStrength=0 must flatten noise-only grass');
+assert.equal(zeroNoiseGrass.lumSpan, 0);
+assert.ok(
+  lowContrastGrass.lumSpan < defGrass.lumSpan * 0.5,
+  `expected blocks.groundContrastMax=0.02 to shrink contrast (${lowContrastGrass.lumSpan} vs ${defGrass.lumSpan})`,
+);
+
 console.log('sprite and model audit threshold boundaries ok');
