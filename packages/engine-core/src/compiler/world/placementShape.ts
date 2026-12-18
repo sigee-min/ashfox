@@ -19,11 +19,7 @@ export interface PlacementGeometry {
   readonly parts?: readonly PlacementPart[];
 }
 
-const fixtureCache = new WeakMap<StructureGrid, PlacementGeometry>();
-
 export const measureFixture = (grid: StructureGrid): PlacementGeometry => {
-  const cached = fixtureCache.get(grid);
-  if (cached) return cached;
   const [w, h, d] = grid.size;
   const [ox, oy, oz] = structureFrameOffset(grid);
   const parts: PlacementPart[] = [];
@@ -48,9 +44,7 @@ export const measureFixture = (grid: StructureGrid): PlacementGeometry => {
       start = y + 1;
     }
   }
-  const geometry = contactBounds(parts, bottom, top);
-  fixtureCache.set(grid, geometry);
-  return geometry;
+  return contactBounds(parts, bottom, top);
 };
 
 export const contactBounds = (
