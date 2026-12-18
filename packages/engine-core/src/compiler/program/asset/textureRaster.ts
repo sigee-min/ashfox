@@ -960,7 +960,7 @@ const inGridBounds = (grid: PaintGrid, x: number, y: number): boolean =>
   x < grid.width &&
   y < grid.height;
 
-export const paint = (
+const paint = (
   grid: PaintGrid,
   x: number,
   y: number,
