@@ -73,7 +73,7 @@ interface BakeCrowdBatOptions {
   readonly force?: boolean;
 }
 
-export interface CompiledGltfSkinSource {
+interface CompiledGltfSkinSource {
   readonly document: CompiledGltf['document'];
   readonly binary: CompiledGltf['binary'];
 }

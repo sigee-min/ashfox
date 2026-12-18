@@ -16,14 +16,6 @@ export interface AuditSuggestedFix {
   readonly hint: string;
 }
 
-export interface AuditFinding {
-  readonly id: string;
-  readonly message: string;
-  readonly targets: readonly string[];
-  readonly fix: string;
-  readonly suggestedFix?: AuditSuggestedFix;
-}
-
 export interface AuditGateResult {
   readonly waivedReason?: string;
   readonly id: AuditGateId;

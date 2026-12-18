@@ -70,7 +70,8 @@ export const declaredWorldShot = (
 
 /** Bundles the world capture harness against the canonical WorldObservationRenderer seam. */
 export const bundleWorldRender = async (): Promise<string> => {
-  const sdkLibrary = globalThis.ASHFOX_SDK_LIBRARY;
+  const sdkLibrary = (globalThis as { ASHFOX_SDK_LIBRARY?: Readonly<Record<string, string>> })
+    .ASHFOX_SDK_LIBRARY;
   const flora =
     sdkLibrary &&
     Object.fromEntries(standardFloraAssetPaths().map((key) => [key, sdkLibrary[key]]));

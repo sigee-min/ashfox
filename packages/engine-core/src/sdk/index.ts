@@ -16,7 +16,6 @@ export {
   parseSdkTargetSpec,
   resolveSdkMajor,
   type GeneratedSdkFile,
-  type ResolvedSdkSpec,
   type SdkGenerationOptions,
   type SdkMajor,
   type SdkTarget,

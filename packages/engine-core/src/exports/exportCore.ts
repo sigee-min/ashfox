@@ -1,39 +1,22 @@
-export {
-  BlobResolutionError,
-  EXPORT_BUNDLE_SCHEMA_VERSION,
-  type ExportBundle,
-  type ExportFile,
-} from '../export/contract';
-export {
-  exportCompatibilityFor,
-  exportPresetForBundle,
-  exportTargetDescriptorForPreset,
-  requiredJavaResourcePackFormat,
-} from '../export/targetPlan';
+export { EXPORT_BUNDLE_SCHEMA_VERSION, type ExportBundle } from '../export/contract';
+export { requiredJavaResourcePackFormat } from '../export/targetPlan';
 export { compileProjectBundleResolved, exportProductionProjectResolved } from '../export/compile';
 export { compileModelGlbBytes, type CompileModelGlbOptions } from '../export/targets/gltf/exporter';
-export { adaptProjectForExport, type ExportAdaptedDocument } from '../export/adapter';
 export {
   readExportAdapterInput,
   javaBlockModelOptions,
-  ExportAdapterInputError,
   type ExportAdapterInput,
 } from '../project/exportInput';
-export { float16ToFloat32, float32ToFloat16 } from '../export/targets/gltf/animation/float16';
 export {
   encodeGlbContainer,
   parseGlbContainer,
   readGlbAshfoxMeta,
   readGlbRequiredExtensions,
-  type GlbAshfoxMeta,
-  type ParsedGlbContainer,
 } from '../export/targets/gltf/mesh/glb';
-export { inspectGlbSummary, type GlbSummary } from '../export/targets/gltf/mesh/glbInspect';
+export { inspectGlbSummary } from '../export/targets/gltf/mesh/glbInspect';
 export { waitForMeshoptEncoder } from '../export/targets/gltf/mesh/meshopt';
 export {
   bakeModelCrowdBat,
-  type CompiledGltfSkinSource,
-  type CrowdBatClipMeta,
   type CrowdBatMetadata,
 } from '../export/targets/gltf/animation/crowdBat';
 export * from '../hooks/index';
@@ -45,10 +28,7 @@ export {
   generateAllRuntimeSdks,
   generateRuntimeSdk,
   parseSdkTargetSpec,
-  resolveSdkMajor,
   type GeneratedSdkFile,
-  type ResolvedSdkSpec,
-  type SdkMajor,
   type SdkTarget,
 } from '../sdk';
 export {

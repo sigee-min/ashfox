@@ -18,7 +18,7 @@ export const LATEST_SDK_MAJOR = Object.freeze({
 
 export type SdkMajor<T extends SdkTarget = SdkTarget> = (typeof SUPPORTED_SDK_MAJORS)[T][number];
 
-export interface ResolvedSdkSpec<T extends SdkTarget = SdkTarget> {
+interface ResolvedSdkSpec<T extends SdkTarget = SdkTarget> {
   readonly target: T;
   readonly major: SdkMajor<T>;
 }

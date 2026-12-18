@@ -46,7 +46,7 @@ const violation = (
 ): CanonicalLayoutViolation => ({ code, path, message });
 
 /** A source file outside every canonical bucket (std library modules excepted). */
-export const sourceRootViolation = (filePath: string): CanonicalLayoutViolation | null =>
+const sourceRootViolation = (filePath: string): CanonicalLayoutViolation | null =>
   isStdLibraryLogicalPath(filePath) || CANONICAL_PREFIXES.some((p) => filePath.startsWith(p))
     ? null
     : violation('layout.root', filePath, `Source files must live under ${CANONICAL_ROOT_LABEL}`);
@@ -55,7 +55,7 @@ const acceptsStandardAsset = (path: string, kind: DeclaredAssetKind | 'module') 
   (kind === 'model' || kind === 'structure') && isStdAssetPath(path);
 
 /** A non-module unit inside assets/module/ or the std library. */
-export const moduleOnlyViolation = (
+const moduleOnlyViolation = (
   filePath: string,
   kind: DeclaredAssetKind | 'module',
 ): CanonicalLayoutViolation | null =>

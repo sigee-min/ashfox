@@ -1,9 +1,8 @@
 export * from './domainsCore';
-export { type TreeSpeciesId, type TreeSpeciesMeta } from '../compiler/world/treeCatalog';
+export { type TreeSpeciesId } from '../compiler/world/treeCatalog';
 export { prepareWorldWorkspaceEntry } from '../compiler/directory/compileWorld';
 export { resolveWorldStructures } from '../compiler/directory/world';
 export { compileWorld, type WorldProduct, type WorldStructureCatalog } from '../compiler/world';
-export { buildUrbanNightLight } from '../compiler/world/fixtureLights';
 export { resolveWorldAmbience, type ResolvedWorldAmbience } from '../compiler/world/ambienceDesign';
 export {
   compileAmbienceSoundAssets,
@@ -15,11 +14,9 @@ export {
   type WorldChunkDraft,
   buildWorldChunkArtifact,
   buildWorldGltfBundle,
-  type WorldChunkArtifact,
   type WorldGltfBundle,
 } from '../export/targets/gltf/world/worldGltf';
 export {
-  buildWorldViewGltfBundle,
   selectVisibleSettlementStructures,
   selectVisibleWorldChunks,
   type WorldViewFrustum,
@@ -28,13 +25,7 @@ export { bakeSurfaceTexture } from '../textures/surface/kernel';
 export { buildDeclaredCanopyGlb } from '../export/targets/gltf/world/worldCanopy';
 export { buildWorldHorizonGlb } from '../export/targets/gltf/world/worldHorizon';
 
-export type { WorldChunkMeta } from '../export/targets/gltf/world/worldChunk';
 export { renderWorldTopMapPng } from '../export/targets/gltf/world/worldQa';
-export {
-  computeWorldPlayableBounds,
-  resolveWorldCameraFraming,
-  resolveWorldCameraSpawn,
-  type WorldCameraOptions,
-} from '../export/targets/gltf/world/worldQaCam';
+export { resolveWorldCameraFraming } from '../export/targets/gltf/world/worldQaCam';
 export * from './worldSdk';
 export { evaluateWorldAudit } from '../audit/world/evaluate';

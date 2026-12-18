@@ -12,7 +12,6 @@ export {
 } from './identity';
 export {
   CUBE_FACE_DIRECTIONS,
-  IDENTITY_TRANSFORM,
   PLANE_FACE_DIRECTIONS,
   boneTransformMatchesCanonicalFrame,
   cubeGeometryPivot,

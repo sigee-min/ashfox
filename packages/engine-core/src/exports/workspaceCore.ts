@@ -36,14 +36,13 @@ export type { AssetProject } from '../project/asset';
 export { compiledModelToProjectDocument } from '../project/create';
 export { openAssetProject, openCompiledModelProject } from '../commands/workspace/open';
 export { registerSha256ByteHasher, sha256ByteDigest, sha256Digest } from '../provenance/digest';
-export { effectivelyVisibleSceneNodeIds, isSceneNodeEffectivelyVisible } from '../sceneVisibility';
+export { effectivelyVisibleSceneNodeIds } from '../sceneVisibility';
 export {
   projectSignedViewFrame,
   type ProjectAxisVector,
   type ProjectSignedView,
 } from '../project/frame';
 export { validateProjectDocument } from '../validation/project/validate';
-export { type InvariantFinding } from '../validation/contract';
 export { CANONICAL_IDLE_CLIP_NAME } from '../../../library/sdk/language/motion';
 export { inspectNativeSource, type NativeSourceMetadata } from '../project/directory/source';
 export {
@@ -75,27 +74,16 @@ export {
 } from '../project/directory/buildPreview';
 export { validateWorkspaceLayout } from '../project/directory/layoutGraph';
 export {
-  entryBucketViolation,
-  moduleOnlyViolation,
-  sharedModuleViolation,
-  sourceRootViolation,
-  type CanonicalLayoutViolation,
-} from '../project/directory/canonicalLayout';
-export {
   collectEntryClosure,
   entrySourceImports,
   workspaceEntryDeclarations,
   joinPackagePath,
-  resolvePackageImport,
   resolveWorkspaceImport,
 } from '../project/directory/closure';
 export {
   buildStandaloneWorkspace,
   sliceWorkspace,
   withStandardAssets,
-  type SliceWorkspaceOptions,
-  type StandaloneWorkspaceOptions,
-  type WorkspaceSliceResult,
 } from '../project/directory/slice';
 export { supportsDeliveryFormat, type DeliveryTargetOptions } from '../project/directory/delivery';
 export type {
@@ -110,21 +98,14 @@ export {
   hasSettingsOverride,
   mergeSettingsOverrides,
   resolveSettings,
-  resolveSettingsValue,
   validateSettingsLayer,
-  type AshfoxAuditSettings,
-  type AshfoxBlockSettings,
   type AshfoxSettings,
   type AshfoxSettingsOverride,
-  type AshfoxWaterSettings,
   type BlockTilePx,
-  type DeepPartial,
-  type SettingsDescriptor,
 } from '../settings';
 export { prepareDirectorySound } from '../compiler/directory/sound';
 export type { JavaResourcePack, GameAssetPack, DirectoryPack } from '../project/directory/pack';
 export {
-  buildStdPackageEntry,
   describeVirtualModule,
   extractSourceImports,
   filterVirtualLibraries,
@@ -132,7 +113,6 @@ export {
   isVirtualLibrarySpecifier,
   listVirtualLibraries,
   mergeVirtualLibraryFiles,
-  resolveImportPath,
   resolveSourceImport,
   searchVirtualLibraries,
   virtualLibraryLogicalPath,

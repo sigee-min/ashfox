@@ -10,7 +10,7 @@ import {
 } from '../scene';
 import { primitiveLocalVertices } from '../primitives';
 import { canonicalRotatePoint } from '../transform';
-import type { GeometryMeasurementRequest, MeasurementResult } from './contract';
+import type { MeasurementResult } from './contract';
 
 export const cubeLocalCorners = (node: Extract<SceneNode, { kind: 'cube' }>): readonly Vec3[] => {
   const bounds = cubeUnrotatedBounds(node);
@@ -54,15 +54,6 @@ const measurementFail = (
   reason: Extract<MeasurementResult, { ok: false }>['reason'],
   path = `scene.nodes.${nodeId}`,
 ): MeasurementResult => ({ ok: false, reason, path });
-
-const isValidMeasurementRequest = (request: GeometryMeasurementRequest): boolean =>
-  !Object.keys(request).some((key) => !['nodeId', 'scope', 'groundY', 'tolerance'].includes(key)) &&
-  typeof request.nodeId === 'string' &&
-  request.nodeId.length > 0 &&
-  Number.isFinite(request.groundY) &&
-  Number.isFinite(request.tolerance) &&
-  request.tolerance >= 0 &&
-  ['node', 'subtree'].includes(request.scope);
 
 export const buildParentChain = (
   nodesById: ProjectDocument['scene']['nodes'],
@@ -131,96 +122,4 @@ export const restPoint = (local: Vec3, chain: readonly SceneNode[]): Vec3 => {
     point = add3(transformVector(point, owner), translation);
   }
   return point;
-};
-
-const accumulateNodeBounds = (
-  node: SceneNode,
-  chain: readonly SceneNode[],
-  min: [number, number, number],
-  max: [number, number, number],
-  requestNodeId: string,
-): MeasurementResult | null => {
-  for (const local of localCorners(node)) {
-    const point = restPoint(local, chain);
-    if (!point.every(Number.isFinite)) return measurementFail(requestNodeId, 'invalid_geometry');
-    for (let axis = 0; axis < 3; axis += 1) {
-      min[axis] = Math.min(min[axis]!, point[axis]!);
-      max[axis] = Math.max(max[axis]!, point[axis]!);
-    }
-  }
-  return null;
-};
-
-const groundRelation = (
-  signedGap: number,
-  tolerance: number,
-): 'above' | 'penetrating' | 'touching' => {
-  if (signedGap > tolerance) return 'above';
-  if (signedGap < -tolerance) return 'penetrating';
-  return 'touching';
-};
-
-const accumulateEnvelope = (
-  nodes: readonly SceneNode[],
-  nodesById: ProjectDocument['scene']['nodes'],
-  request: GeometryMeasurementRequest,
-  min: [number, number, number],
-  max: [number, number, number],
-):
-  | { readonly ok: true; readonly geometryCount: number }
-  | { readonly ok: false; readonly failure: MeasurementResult } => {
-  let geometryCount = 0;
-  for (const node of nodes) {
-    if (node.kind === 'bone' || node.kind === 'locator') continue;
-    if (request.scope === 'node' && node.id !== request.nodeId) continue;
-    const chainResult = buildParentChain(nodesById, node, request.nodeId);
-    if (!chainResult.ok) return chainResult;
-    if (!chainResult.seen.has(request.nodeId)) continue;
-    geometryCount += 1;
-    const boundsFailure = accumulateNodeBounds(node, chainResult.chain, min, max, request.nodeId);
-    if (boundsFailure) return { ok: false, failure: boundsFailure };
-  }
-  return { ok: true, geometryCount };
-};
-
-/** Measures the full primitive envelope, never alpha coverage or pair collision.
- * Canonical transforms follow the same pivot-relative hierarchy as the viewport. */
-export const measureSceneGeometry = (
-  document: ProjectDocument,
-  request: GeometryMeasurementRequest,
-): MeasurementResult => {
-  if (!isValidMeasurementRequest(request)) {
-    return measurementFail(request.nodeId, 'invalid_request', 'measurement');
-  }
-  const nodes = Object.values(document.scene.nodes);
-  if (nodes.length > 4096) return measurementFail(request.nodeId, 'budget_exceeded', 'scene.nodes');
-  if (!Object.prototype.hasOwnProperty.call(document.scene.nodes, request.nodeId)) {
-    return measurementFail(request.nodeId, 'not_found');
-  }
-  const min: [number, number, number] = [Infinity, Infinity, Infinity];
-  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
-  const envelope = accumulateEnvelope(nodes, document.scene.nodes, request, min, max);
-  if (!envelope.ok) return envelope.failure;
-  if (envelope.geometryCount === 0) return measurementFail(request.nodeId, 'empty_geometry');
-  const signedGap = min[1]! - request.groundY;
-  return {
-    ok: true,
-    value: {
-      schemaVersion: 1,
-      nodeId: request.nodeId,
-      scope: request.scope,
-      pose: 'rest',
-      space: 'model',
-      envelope: 'full-primitives-including-hidden-and-alpha',
-      geometryCount: envelope.geometryCount,
-      bounds: { min, max },
-      dimensions: sub3(max, min),
-      ground: {
-        y: request.groundY,
-        tolerance: request.tolerance,
-        signedGap,
-        relation: groundRelation(signedGap, request.tolerance),
-      },
-    },
-  };
 };

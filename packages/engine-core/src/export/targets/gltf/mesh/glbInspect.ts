@@ -1,7 +1,7 @@
 import type { GltfAccessor, GltfDocument, GltfNode, GltfPrimitive } from '../contract';
 import { parseGlbContainer } from './glb';
 
-export interface GlbSummary {
+interface GlbSummary {
   readonly triangles: number;
   readonly vertices: number;
   readonly lods: readonly string[];

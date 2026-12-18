@@ -10,7 +10,7 @@ const GLB_VERSION = 2;
 const JSON_CHUNK_TYPE = 0x4e4f534a;
 const BIN_CHUNK_TYPE = 0x004e4942;
 
-export interface ParsedGlbContainer<TJson = Record<string, unknown>> {
+interface ParsedGlbContainer<TJson = Record<string, unknown>> {
   readonly gltf: TJson;
   readonly binChunk: Uint8Array;
 }
@@ -112,7 +112,7 @@ export const readGlbRequiredExtensions = (bytes: Uint8Array): readonly string[] 
   return gltf?.extensionsRequired ?? [];
 };
 
-export interface GlbAshfoxMeta {
+interface GlbAshfoxMeta {
   readonly rig?: ModelRigMeta;
   readonly armor?: ModelArmorMeta;
 }

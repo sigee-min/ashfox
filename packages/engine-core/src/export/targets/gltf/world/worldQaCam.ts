@@ -13,7 +13,7 @@ import {
 
 export { computeWorldPlayableBounds };
 
-export interface WorldCameraOptions {
+interface WorldCameraOptions {
   readonly azimuth?: number;
   readonly elevation?: number;
   readonly zoom?: number;

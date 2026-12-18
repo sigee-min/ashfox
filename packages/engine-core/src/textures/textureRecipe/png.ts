@@ -320,8 +320,3 @@ export const encodeCanonicalPngSummary = (
   const bytes = encodePngRaw(raster);
   return { byteLength: bytes.length, contentHash: sha256ByteDigest(bytes) };
 };
-
-export const canonicalRgbaDigest = (raster: CanonicalTextureRaster): string => {
-  assertCanonicalTextureRaster(raster);
-  return sha256ByteDigest(canonicalRgbaBackingBuffer(raster.rgba) ?? raster.rgba.copy());
-};

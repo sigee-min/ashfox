@@ -1,4 +1,3 @@
-import { decodeBase64Bytes } from '@ashfox/internal-contracts';
 import { preparePng, type ParsedPngChunks, type PngDecodePlan } from './pngLayout';
 
 interface DecodedPngRgba {
@@ -357,15 +356,6 @@ export const decodePngBytesRgba = (bytes: Uint8Array): DecodedPngRgba | null => 
         ? decodeRgbaScanlines(raw, parsed.height, plan)
         : decodeExpandedScanlines(raw, parsed, plan);
     return { width: parsed.width, height: parsed.height, rgba };
-  } catch {
-    return null;
-  }
-};
-
-/** Decode a base64 PNG payload into RGBA8 pixels, or null if malformed/unsupported. */
-export const decodePngBase64Rgba = (base64: string): DecodedPngRgba | null => {
-  try {
-    return decodePngBytesRgba(decodeBase64Bytes(base64));
   } catch {
     return null;
   }

@@ -49,9 +49,6 @@ const resolveSceneNodeEffectiveVisibility = (
   return visible;
 };
 
-export const isSceneNodeEffectivelyVisible = (document: ProjectDocument, nodeId: string): boolean =>
-  resolveSceneNodeEffectiveVisibility(document.scene.nodes, nodeId, new Map(), new Set());
-
 export const effectivelyVisibleGraphNodeIds = (scene: SceneGraph): ReadonlySet<string> => {
   const memo = new Map<string, boolean>();
   const visiting = new Set<string>();
