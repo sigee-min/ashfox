@@ -69,12 +69,7 @@ import {
   type TextureReporter,
   type TextureSceneContext,
 } from './textureRaster';
-import {
-  isAssetNumberValueShape,
-  toAssetCanonicalNumber,
-  type AssetNumberValue,
-  type AssetValue,
-} from './value';
+import { toAssetCanonicalNumber, type AssetNumberValue, type AssetValue } from './value';
 
 // ── Atlas packing & overlap detection ────────────────────────────────────────────────────────
 
@@ -910,7 +905,6 @@ const unitVector = (
   value.type === type &&
   Array.isArray(value.values) &&
   value.values.length === (type === 'vec2<unit>' ? 2 : 3) &&
-  value.values.every(isAssetNumberValueShape) &&
   !value.values.some((entry) => entry.type !== 'unit' || entry.value.unit !== 'unit')
     ? value.values
     : null;
@@ -924,9 +918,9 @@ const readCanonicalUnit = (
 ): number | null => {
   if (
     value === undefined ||
-    !isAssetNumberValueShape(value as AssetNumberValue) ||
-    (value as AssetNumberValue).value.unit !== 'unit' ||
-    (boundary.integral && (value as AssetNumberValue).type !== 'unit')
+    value.kind !== 'number' ||
+    value.value.unit !== 'unit' ||
+    (boundary.integral && value.type !== 'unit')
   ) {
     issue(location, 'asset.texture.geometry-size', invalidMsg);
     return null;
@@ -1077,50 +1071,21 @@ const visitGeometryUsageNode = (
   usages: CollectedUsage[],
   issue: PlanIssue,
 ): void => {
-  const location: Location = { path: node.sourcePath, span: node.span };
   if (node.kind === 'expression_slot') {
     collectExpressionSlotUsage(node, usages, issue);
     return;
   }
-  if (SURFACE_NODE_KINDS.has(node.kind)) {
-    if (!node.surface || typeof node.surface !== 'object') {
-      issue(
-        location,
-        'asset.texture.surface-binding',
-        `Every ${node.kind} requires exactly one surface chart binding.`,
-      );
-      return;
-    }
-    if (
-      typeof node.surface.surface?.key !== 'string' ||
-      !node.surface.surface.key ||
-      typeof node.surface.chart !== 'string' ||
-      !node.surface.chart
-    ) {
-      issue(
-        { path: node.sourcePath, span: node.surface.span },
-        'asset.texture.surface-binding',
-        'Geometry surface bindings require a nominal surface and chart.',
-      );
-      return;
-    }
-    const usage = collectSurfaceNodeUsage(node, issue);
-    if (usage !== null) usages.push(usage);
+  if (!SURFACE_NODE_KINDS.has(node.kind)) return;
+  if (!node.surface) {
+    issue(
+      { path: node.sourcePath, span: node.span },
+      'asset.texture.surface-binding',
+      `Every ${node.kind} requires exactly one surface chart binding.`,
+    );
     return;
   }
-  if (node.surface !== null && node.surface !== undefined) {
-    issue(
-      { path: node.sourcePath, span: node.surface.span },
-      'asset.texture.surface-binding',
-      'Only cube and plane nodes may own a surface chart binding.',
-    );
-  } else if (node.kind !== 'bone' && node.kind !== 'locator' && node.kind !== 'face') {
-    issue(
-      location,
-      'asset.texture.geometry-kind',
-      'Geometry node kind is not supported by texture lowering.',
-    );
-  }
+  const usage = collectSurfaceNodeUsage(node, issue);
+  if (usage !== null) usages.push(usage);
 };
 
 const walkGeometryUsages = (
@@ -1132,14 +1097,6 @@ const walkGeometryUsages = (
   for (const node of nodes) {
     if (diagnostics.length >= MAX_DIAGNOSTICS) return false;
     visitGeometryUsageNode(node, usages, issue);
-    if (!Array.isArray(node.children)) {
-      issue(
-        { path: node.sourcePath, span: node.span },
-        'asset.texture.geometry-children',
-        'Geometry children must be an array.',
-      );
-      continue;
-    }
     if (node.children.length > 0 && !walkGeometryUsages(node.children, usages, diagnostics, issue))
       return false;
   }
@@ -1359,60 +1316,6 @@ const materializeSurfaceEntry = (
     });
   });
 
-const selectSurfaceBinding = (
-  binding: InstantiatedSurfaceBinding,
-  hir: TypedAssetHir,
-  bySurface: ReadonlyMap<string, readonly CollectedUsage[]>,
-  selected: Set<string>,
-  issue: PlanIssue,
-): SelectedSurface | null => {
-  const path = hir.modules[binding.surface.modulePath]?.path ?? hir.rootPath;
-  const location: Location = { path, span: binding.span };
-  const key = binding.surface?.key;
-  if (typeof key !== 'string' || key.length === 0) {
-    issue(
-      location,
-      'asset.texture.surface-reference',
-      'Selected texture surfaces require a complete nominal identity.',
-    );
-    return null;
-  }
-  if (selected.has(key)) {
-    issue(
-      location,
-      'asset.texture.duplicate-surface',
-      `Surface "${key}" is selected more than once.`,
-    );
-    return null;
-  }
-  selected.add(key);
-  const surface = hir.surfaces[key];
-  const contract = surface === undefined ? undefined : hir.surfaceContracts[surface.contract.key];
-  if (surface === undefined) {
-    issue(
-      location,
-      'asset.texture.missing-surface',
-      `Selected surface "${key}" is not present in typed HIR.`,
-    );
-    return null;
-  }
-  if (contract === undefined || binding.contract.key !== surface.contract.key) {
-    issue(
-      location,
-      'asset.texture.contract-mismatch',
-      `Selected surface "${key}" does not resolve to its typed contract.`,
-    );
-    return null;
-  }
-  const surfaceUsages = bySurface.get(key) ?? [];
-  return {
-    binding,
-    surface,
-    contract,
-    path: hir.modules[surface.symbol.modulePath]?.path ?? surfaceUsages[0]?.path ?? hir.rootPath,
-  };
-};
-
 const selectSurfaces = (
   hir: TypedAssetHir,
   ir: InstantiatedAssetIr,
@@ -1425,8 +1328,19 @@ const selectSurfaces = (
   for (const binding of [...ir.surfaces].sort((a, b) =>
     compareText(a.surface.key, b.surface.key),
   )) {
-    const entry = selectSurfaceBinding(binding, hir, bySurface, selected, issue);
-    if (entry !== null) result.push(entry);
+    const key = binding.surface.key;
+    if (selected.has(key)) continue;
+    selected.add(key);
+    const surface = hir.surfaces[key];
+    const contract = surface ? hir.surfaceContracts[surface.contract.key] : undefined;
+    if (!surface || !contract) continue;
+    const surfaceUsages = bySurface.get(key) ?? [];
+    result.push({
+      binding,
+      surface,
+      contract,
+      path: hir.modules[surface.symbol.modulePath]?.path ?? surfaceUsages[0]?.path ?? hir.rootPath,
+    });
   }
   for (const usage of usages) {
     if (!selected.has(usage.surfaceKey)) {

@@ -47,11 +47,7 @@ import {
   type TransformChannelProperty,
   type TransformKeyframe,
 } from '../../../model/motion';
-import {
-  boneTransformMatchesCanonicalFrame,
-  sealCanonicalBoneFrame,
-  type BoneNode,
-} from '../../../model/scene';
+import { sealCanonicalBoneFrame, type BoneNode } from '../../../model/scene';
 import type { AssetDiagnostic } from '../../../project/program/asset/contract';
 import type { SourceSpan } from '../../../project/source/contract';
 import { sha256Digest } from '../../../provenance/digest';
@@ -61,7 +57,6 @@ import {
   composeAssetFrames,
   identityTypedFrame,
   lowerAssetFrameToBoneTransform,
-  withinFrameBudget,
   type AssetExactFrame,
   type InstantiatedAssetIr,
   type InstantiatedBone,
@@ -74,7 +69,6 @@ import {
   type TypedWaveBinding,
 } from './ir';
 import {
-  isAssetNumberValueShape,
   toAssetCanonicalNumber,
   type AssetExactNumber,
   type AssetNumberValue,
@@ -119,13 +113,8 @@ const addIssue = (
   }
 };
 
-const exactValue = (value: AssetNumberValue): AssetExactNumber | null => {
-  try {
-    return isAssetNumberValueShape(value) ? value.value : null;
-  } catch {
-    return null;
-  }
-};
+const exactValue = (value: AssetNumberValue): AssetExactNumber | null =>
+  value.kind === 'number' ? value.value : null;
 
 const exactCompare = (left: AssetExactNumber, right: AssetExactNumber): -1 | 0 | 1 | null => {
   if (left.unit !== right.unit || left.denominator <= 0n || right.denominator <= 0n) return null;
@@ -145,7 +134,6 @@ const canonicalNumber = (
     typeof value === 'object' &&
     value.kind === 'number' &&
     value.type === (unit === 'plain' ? 'integer' : unit) &&
-    isAssetNumberValueShape(value) &&
     value.value.unit === unit;
   if (!valid) {
     addIssue(
@@ -205,8 +193,7 @@ const keyVector = (
     raw.kind === 'vector' &&
     raw.type === type &&
     Array.isArray(raw.values) &&
-    raw.values.length === 3 &&
-    raw.values.every(isAssetNumberValueShape);
+    raw.values.length === 3;
   if (!valid) {
     addIssue(
       diagnostics,
@@ -243,106 +230,6 @@ const boneLocation = (bone: InstantiatedBone): Location => ({
   path: bone.sourcePath,
   span: bone.span,
 });
-
-const indexBones = (
-  bones: readonly InstantiatedBone[],
-  diagnostics: AssetDiagnostic[],
-): BoneIndex => {
-  const byId = new Map<string, InstantiatedBone>();
-  const semanticToId = new Map<string, string>();
-  for (const bone of bones) {
-    const location = boneLocation(bone);
-    if (
-      typeof bone.id !== 'string' ||
-      !bone.id ||
-      typeof bone.semanticJoint !== 'string' ||
-      !bone.semanticJoint
-    ) {
-      addIssue(
-        diagnostics,
-        location,
-        'asset.invalid-bone-id',
-        'Canonical bones require non-empty semantic and emitted identifiers.',
-      );
-      continue;
-    }
-    if (byId.has(bone.id))
-      addIssue(
-        diagnostics,
-        location,
-        'asset.duplicate-bone-id',
-        `Bone identifier "${bone.id}" is declared more than once.`,
-      );
-    else byId.set(bone.id, bone);
-    if (semanticToId.has(bone.semanticJoint)) {
-      addIssue(
-        diagnostics,
-        location,
-        'asset.duplicate-semantic-joint',
-        `Semantic joint "${bone.semanticJoint}" is ambiguous.`,
-      );
-    } else semanticToId.set(bone.semanticJoint, bone.id);
-  }
-  return { byId, semanticToId };
-};
-
-const resolveBoneParents = (
-  index: BoneIndex,
-  diagnostics: AssetDiagnostic[],
-): Map<string, string | null> => {
-  const parents = new Map<string, string | null>();
-  for (const bone of index.byId.values()) {
-    if (bone.parentId === null) {
-      parents.set(bone.id, null);
-      continue;
-    }
-    if (typeof bone.parentId !== 'string') {
-      addIssue(
-        diagnostics,
-        boneLocation(bone),
-        'asset.invalid-bone-parent',
-        `Bone "${bone.id}" has an invalid parent identifier.`,
-      );
-      continue;
-    }
-    const parent = index.semanticToId.get(bone.parentId) ?? index.byId.get(bone.parentId)?.id;
-    if (parent === undefined) {
-      addIssue(
-        diagnostics,
-        boneLocation(bone),
-        'asset.missing-bone-parent',
-        `Bone "${bone.id}" names missing parent "${bone.parentId}".`,
-      );
-      parents.set(bone.id, null);
-    } else parents.set(bone.id, parent);
-  }
-  return parents;
-};
-
-const visitBoneAncestry = (
-  id: string,
-  state: Map<string, 0 | 1 | 2>,
-  byId: ReadonlyMap<string, InstantiatedBone>,
-  parents: Map<string, string | null>,
-  diagnostics: AssetDiagnostic[],
-): void => {
-  const current = state.get(id);
-  if (current === 1) {
-    addIssue(
-      diagnostics,
-      boneLocation(byId.get(id)!),
-      'asset.bone-cycle',
-      'Canonical bone parents must form an acyclic tree.',
-    );
-    return;
-  }
-  if (current === 2) return;
-  state.set(id, 1);
-  const parent = parents.get(id);
-  if (parent !== null && parent !== undefined)
-    visitBoneAncestry(parent, state, byId, parents, diagnostics);
-  state.set(id, 2);
-};
 
 const resolveBoneLayout = (
   start: string,
@@ -423,15 +310,6 @@ const lowerSingleBone = (
     }),
   };
   sealCanonicalBoneFrame(node);
-  if (!boneTransformMatchesCanonicalFrame(node)) {
-    addIssue(
-      diagnostics,
-      location,
-      'asset.canonical-frame',
-      `Bone "${bone.semanticJoint}" failed canonical frame sealing.`,
-    );
-    return null;
-  }
   return node;
 };
 
@@ -443,17 +321,23 @@ const lowerBones = (
   readonly roots: readonly EntityId[];
   readonly index: BoneIndex;
 }> | null => {
-  const index = indexBones(bones, diagnostics);
-  const parents = resolveBoneParents(index, diagnostics);
-  const visitState = new Map<string, 0 | 1 | 2>();
-  const ids = [...index.byId.keys()].sort(compareText);
-  for (const id of ids) visitBoneAncestry(id, visitState, index.byId, parents, diagnostics);
-  if (diagnostics.length > 0) return null;
+  const byId = new Map(bones.map((b) => [b.id, b]));
+  const semanticToId = new Map(bones.map((b) => [b.semanticJoint, b.id]));
+  const parents = new Map<string, string | null>(
+    bones.map((b) => [
+      b.id,
+      b.parentId === null
+        ? null
+        : (semanticToId.get(b.parentId) ?? byId.get(b.parentId)?.id ?? null),
+    ]),
+  );
+  const index: BoneIndex = { byId, semanticToId };
+  const ids = [...byId.keys()].sort(compareText);
   const cache = new Map<string, AssetExactFrame | null>();
   const lowered: BoneNode[] = [];
   for (const id of ids) {
-    const bone = index.byId.get(id)!;
-    const layout = resolveBoneLayout(id, index.byId, parents, cache);
+    const bone = byId.get(id)!;
+    const layout = resolveBoneLayout(id, byId, parents, cache);
     if (layout === null) {
       addIssue(
         diagnostics,
@@ -1380,7 +1264,6 @@ const readMotionTiming = (
   diagnostics: AssetDiagnostic[],
 ): MotionTiming | null => {
   const durationExact = exactValue(motion.duration);
-  const fpsExact = exactValue(motion.fps);
   const duration = canonicalNumber(
     motion.duration,
     'second',
@@ -1389,11 +1272,7 @@ const readMotionTiming = (
     diagnostics,
   );
   const fps = canonicalNumber(motion.fps, 'plain', MOTION_FPS_BOUNDARY, location, diagnostics);
-  const restRelative =
-    motion.restRelative?.kind === 'boolean' &&
-    motion.restRelative.type === 'bool' &&
-    motion.restRelative.value === true;
-  if (duration === null || fps === null || duration <= 0 || !restRelative) {
+  if (durationExact === null || duration === null || fps === null || duration <= 0) {
     if (duration !== null && duration <= 0)
       addIssue(
         diagnostics,
@@ -1401,31 +1280,6 @@ const readMotionTiming = (
         'asset.motion-duration',
         'Motion duration must be strictly positive.',
       );
-    if (motion.restRelative?.value !== true)
-      addIssue(
-        diagnostics,
-        location,
-        'asset.motion-space',
-        'Canonical rig motion must be rest-space relative.',
-      );
-    return null;
-  }
-  if (motion.loop !== 'once' && motion.loop !== 'loop' && motion.loop !== 'hold_on_last_frame') {
-    addIssue(
-      diagnostics,
-      location,
-      'asset.motion-loop',
-      'Motion loop must be once, loop, or hold_on_last_frame.',
-    );
-    return null;
-  }
-  if (durationExact === null || fpsExact === null || !withinFrameBudget(durationExact, fpsExact)) {
-    addIssue(
-      diagnostics,
-      location,
-      'asset.motion-frame-limit',
-      `Motion duration at its fps must not exceed ${ASSET_BUDGET.motionFrames} frames.`,
-    );
     return null;
   }
   return { duration, durationExact, fps, loop: motion.loop };
@@ -1475,21 +1329,6 @@ const lowerSingleMotion = (
   const initialDiagnostics = diagnostics.length;
   const location: Location = { path: motion.sourcePath, span: motion.span };
   const sym = motion.symbol;
-  if (
-    typeof sym.key !== 'string' ||
-    !sym.key ||
-    typeof sym.name !== 'string' ||
-    !sym.name ||
-    sym.kind !== 'motion'
-  ) {
-    addIssue(
-      diagnostics,
-      location,
-      'asset.motion-symbol',
-      'Motion output requires a complete nominal symbol identity.',
-    );
-    return null;
-  }
   const clipId = hashId('clip', sym.key);
   if (!registerId(seenIds, clipId, sym.key, location, 'clip', diagnostics)) return null;
   const timing = readMotionTiming(motion, location, diagnostics);

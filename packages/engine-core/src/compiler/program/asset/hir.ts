@@ -93,12 +93,11 @@ import {
   exactZeroUnitVector,
   fractionToFloat,
   identityTypedFrame,
-  isAssetExactFrame,
+  createExactFrame,
   nullRecord,
   toFloat,
   withinFrameBudget,
   withStyleSources,
-  type AssetExactFrame,
   type AssetExactUnitVector,
   type AssetHirResult,
   type AssetIntegerValue,
@@ -150,7 +149,7 @@ import {
   assetBooleanValue,
   assetExactNumber,
   assetNumberValue,
-  compileAssetExpression,
+  checkAssetExpression,
   dottedExprName,
   evaluateAssetExpression,
   exprChildren,
@@ -160,7 +159,6 @@ import {
   type AssetExpressionTypeEnvironment,
   type AssetNumberValue,
   type AssetScalarValueType,
-  type AssetTypedExpression,
   type AssetValue,
 } from './value';
 
@@ -203,17 +201,17 @@ interface AssemblyContext {
 
 const EMPTY_ENV: ReadonlyMap<string, never> = new Map<string, never>();
 
-const compileHirExpr = (
+const checkHirExpr = (
   expr: ProgramExpr,
   expected: AssetExpectedType,
   env: AssetExpressionTypeEnvironment,
   path: string,
   issue: HirIssue,
-): AssetTypedExpression | null => {
-  const res = compileAssetExpression(expr, env, expected);
-  if (res.ok) return res.value;
+): boolean => {
+  const res = checkAssetExpression(expr, env, expected);
+  if (res.ok) return true;
   for (const item of res.diagnostics) issue(path, item.span, item.code, item.message);
-  return null;
+  return false;
 };
 
 const evalConst = (
@@ -222,9 +220,7 @@ const evalConst = (
   path: string,
   issue: HirIssue,
 ): AssetValue | null => {
-  const typed = compileHirExpr(expr, type, EMPTY_ENV, path, issue);
-  if (typed === null) return null;
-  const res = evaluateAssetExpression(typed, EMPTY_ENV);
+  const res = evaluateAssetExpression(expr, EMPTY_ENV, type);
   if (res.ok) return res.value;
   for (const item of res.diagnostics) issue(path, item.span, item.code, item.message);
   return null;
@@ -872,14 +868,8 @@ const buildTypedFrame = (
   const z = readFrameAxis(properties.get('z_axis')?.value, path, declaration.span, issue);
   const o = readFrameOrigin(explicitOrigin ?? properties.get('at')?.value, path, issue);
   if (x === null || y === null || z === null || o === null) return null;
-  const frame: AssetExactFrame = freeze({
-    origin: o,
-    xAxis: x,
-    yAxis: y,
-    zAxis: z,
-    determinant: handedness === 'right' ? 1 : -1,
-  });
-  if (!isAssetExactFrame(frame)) {
+  const frame = createExactFrame(o, x, y, z, handedness === 'right' ? 1 : -1);
+  if (frame === null) {
     issue(
       path,
       declaration.span,
@@ -2053,14 +2043,13 @@ const compileGeomProperty = (
     );
     return false;
   }
-  const expression = compileHirExpr(prop.value, expected, ctx.environment, ctx.path, ctx.issue);
-  if (expression !== null)
+  if (checkHirExpr(prop.value, expected, ctx.environment, ctx.path, ctx.issue))
     typed.push(
       freeze({
         kind: 'typed-geometry-property',
         name: prop.name,
         type: expected,
-        expression,
+        expression: prop.value,
         span: prop.span,
       }),
     );
@@ -2636,8 +2625,7 @@ type CueScalar = NonNullable<CueEvent['payload']>[string];
 
 const evalCueProp = (s: LowerScope, expr: ProgramExpr): CueScalar | null => {
   if (expr.kind === 'name') return expr.value;
-  const typed = compileAssetExpression(expr, EMPTY_ENV, undefined, 'ratio');
-  const result = typed.ok ? evaluateAssetExpression(typed.value, EMPTY_ENV) : typed;
+  const result = evaluateAssetExpression(expr, EMPTY_ENV, undefined, 'ratio');
   if (!result.ok) {
     for (const { code, message } of result.diagnostics) s.issue(expr.span, code, message);
     return null;
