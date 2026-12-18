@@ -108,7 +108,7 @@ export const studioFixture = (
   };
 };
 
-function checkLighting(frame: Buffer, prior: Buffer, name: string, preset: string) {
+function countLightingDelta(frame: Buffer, prior: Buffer) {
   let different = 0;
   for (let i = 0; i < frame.length; i += 4) {
     if (
@@ -122,7 +122,14 @@ function checkLighting(frame: Buffer, prior: Buffer, name: string, preset: strin
     )
       different++;
   }
-  assert.ok(different > 50, `${name} ${preset} must change foreground lighting`);
+  return different;
+}
+
+function checkLighting(frame: Buffer, prior: Buffer, name: string, preset: string) {
+  assert.ok(
+    countLightingDelta(frame, prior) > 50,
+    `${name} ${preset} must change foreground lighting`,
+  );
 }
 
 async function checkSheetFocus(browser: ChromeRenderer, name: string, source: string) {
@@ -184,6 +191,17 @@ export async function testStudioLooks(root: string, browser: ChromeRenderer) {
     const frames: Buffer[] = [];
     for (const preset of studioPresets) {
       const frame = await studioFrame(browser, studioFixture(name, source, preset), 'sample');
+      if (frames.length === 0) {
+        assert.equal(
+          countLightingDelta(frame, frame),
+          0,
+          `${name} ${preset} identical negative control`,
+        );
+        assert.throws(
+          () => checkLighting(frame, frame, name, preset),
+          /must change foreground lighting/,
+        );
+      }
       for (const prior of frames) checkLighting(frame, prior, name, preset);
       frames.push(frame);
     }
