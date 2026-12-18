@@ -118,9 +118,9 @@ export function bindChunkWaterMeshes(
     if (customMat) obj.material = customMat;
     obj.layers.enable(0);
     obj.layers.enable(ASHFOX_WATER_COMPOSITE_LAYER);
-    targetSet.add(obj);
     bound.push(obj);
   }
+  for (const obj of bound) targetSet.add(obj);
   return bound;
 }
 

@@ -196,11 +196,12 @@
             instance.transform.SetParent(anchor != null ? anchor : transform, false);
             instance.transform.localPosition = Vector3.zero; instance.transform.localRotation = Quaternion.identity;
             instance.SetActive(true);
-            bool loop = entry.spec.loop == "loop";
-            if (!_effects.TryGetValue(instance, out var bindings)) _effects[instance] = bindings = EffectDraw.BindEffects(instance, entry.spec);
+            var spec = entry.spec;
+            bool loop = spec.loop == "loop";
+            if (!_effects.TryGetValue(instance, out var bindings)) _effects[instance] = bindings = EffectDraw.BindEffects(instance, spec);
             foreach (var binding in bindings) binding.Pose(0);
             RestartVfxClip(instance, loop);
-            _activeVfx.Add(new AshfoxActiveVfx { id = id, go = instance, duration = entry.spec.durationSeconds, loop = loop });
+            _activeVfx.Add(new AshfoxActiveVfx { id = id, go = instance, duration = spec.durationSeconds, loop = loop });
             return instance;
         }
 

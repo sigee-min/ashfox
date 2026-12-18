@@ -215,87 +215,98 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
   ): AshfoxWorldChunkHandle => {
     const chunkRoot = cloneAshfoxScene(template.scene);
     chunkRoot.name = `c_${cx}_${cz}`;
-    const releaseScatter = bindStaticScatterWetExposure(
-      chunkRoot,
-      shelterSampler((k) => scatterSub.get(k)),
-    );
-    const lod = buildChunkLodGroup(chunkRoot);
-    if (lod) {
-      const ashfoxLod = findAshfoxLodMeta(chunkRoot, lod.parent);
-      const dists = ashfoxLod?.distances;
-      const hysteresis = ashfoxLod?.hysteresis ?? 0.15;
-      const cxW = (meta.boundsMin[0] + meta.boundsMax[0]) * 0.5;
-      const cyW = (meta.boundsMin[1] + meta.boundsMax[1]) * 0.5;
-      const czW = (meta.boundsMin[2] + meta.boundsMax[2]) * 0.5;
-      lod.position.set(cxW, cyW, czW);
-      lod.levels.forEach((lv, i) => {
-        if (dists?.[i] !== undefined) lv.distance = dists[i]!;
-        lv.hysteresis = hysteresis;
-        lv.object.visible = i === 0;
-        lv.object.position.set(
-          lv.object.position.x - cxW,
-          lv.object.position.y - cyW,
-          lv.object.position.z - czW,
-        );
-      });
-      lod.update = (camera: THREE.Camera) => updateChunkLodByBounds(lod, meta, root, camera);
-    }
-    const meshes = collectRootMeshes(chunkRoot);
-    bindWorldRootPom(
-      chunkRoot,
-      root,
-      { quality: deps.quality, sunElevation: deps.sunElevation },
-      meshes,
-    );
-    deduplicateWorldMaterials(chunkRoot, root, meshes);
-    root.add(chunkRoot);
-    const boundWater = bindChunkWaterMeshes(
-      chunkRoot,
-      waterMeshes,
-      null,
-      deps.adoptExportedConfig,
-      meshes,
-    );
-    bindChunkFloraMeshes(
-      chunkRoot,
-      deps.floraTimeUniform,
-      deps.floraClones,
-      deps.floraSunDirUniform,
-      deps.floraEnvironment,
-      meshes,
-    );
-    // Atmosphere must patch the final window materials after the lighting controller clones them.
-    const releaseWindows = deps.bindWindowMaterials(chunkRoot, meshes);
-    initPartTextures(chunkRoot, deps.getRenderer(), root, meshes);
-    const subData = decodeAshfoxSubSpans(subBytes);
-    const handle: AshfoxWorldChunkHandle = {
-      cx,
-      cz,
-      meta,
-      root: chunkRoot,
-      boxColliders: meta.boxColliders ?? NO_SHELTER_BOXES,
-      ...(lod ? { lod } : {}),
-      ...(navBytes ? { navBytes } : {}),
-      ...(heightBytes ? { heightBytes } : {}),
-      ...(heightField ? { heightField } : {}),
-      ...(subBytes ? { subBytes } : {}),
-      ...(subData ? { subData } : {}),
-    };
+    let releaseScatter: (() => void) | undefined;
+    let boundWater: readonly THREE.Mesh[] = [];
+    let releaseWindows: (() => void) | void;
     let released = false;
-    const release = (): void => {
+    const teardown = (releaseTemplate: boolean): void => {
       if (released) return;
       released = true;
       for (const mesh of boundWater) waterMeshes.delete(mesh);
       releaseWindows?.();
       deps.getAtmosphere()?.releaseRoot(chunkRoot);
-      releaseScatter();
+      releaseScatter?.();
       chunkRoot.removeFromParent();
-      templates.release(template);
-      templates.invalidate(glbUrl);
+      if (releaseTemplate) {
+        templates.release(template);
+        templates.invalidate(glbUrl);
+      }
     };
-    loaded.set(key, { handle, release });
-    deps.getAtmosphere()?.prepareRoot(chunkRoot, meshes);
-    return handle;
+    try {
+      releaseScatter = bindStaticScatterWetExposure(
+        chunkRoot,
+        shelterSampler((k) => scatterSub.get(k)),
+      );
+      const lod = buildChunkLodGroup(chunkRoot);
+      if (lod) {
+        const ashfoxLod = findAshfoxLodMeta(chunkRoot, lod.parent);
+        const dists = ashfoxLod?.distances;
+        const hysteresis = ashfoxLod?.hysteresis ?? 0.15;
+        const cxW = (meta.boundsMin[0] + meta.boundsMax[0]) * 0.5;
+        const cyW = (meta.boundsMin[1] + meta.boundsMax[1]) * 0.5;
+        const czW = (meta.boundsMin[2] + meta.boundsMax[2]) * 0.5;
+        lod.position.set(cxW, cyW, czW);
+        lod.levels.forEach((lv, i) => {
+          if (dists?.[i] !== undefined) lv.distance = dists[i]!;
+          lv.hysteresis = hysteresis;
+          lv.object.visible = i === 0;
+          lv.object.position.set(
+            lv.object.position.x - cxW,
+            lv.object.position.y - cyW,
+            lv.object.position.z - czW,
+          );
+        });
+        lod.update = (camera: THREE.Camera) => updateChunkLodByBounds(lod, meta, root, camera);
+      }
+      const meshes = collectRootMeshes(chunkRoot);
+      bindWorldRootPom(
+        chunkRoot,
+        root,
+        { quality: deps.quality, sunElevation: deps.sunElevation },
+        meshes,
+      );
+      deduplicateWorldMaterials(chunkRoot, root, meshes);
+      root.add(chunkRoot);
+      boundWater = bindChunkWaterMeshes(
+        chunkRoot,
+        waterMeshes,
+        null,
+        deps.adoptExportedConfig,
+        meshes,
+      );
+      bindChunkFloraMeshes(
+        chunkRoot,
+        deps.floraTimeUniform,
+        deps.floraClones,
+        deps.floraSunDirUniform,
+        deps.floraEnvironment,
+        meshes,
+      );
+      // Atmosphere must patch the final window materials after the lighting controller clones them.
+      releaseWindows = deps.bindWindowMaterials(chunkRoot, meshes);
+      initPartTextures(chunkRoot, deps.getRenderer(), root, meshes);
+      const subData = decodeAshfoxSubSpans(subBytes);
+      const handle: AshfoxWorldChunkHandle = {
+        cx,
+        cz,
+        meta,
+        root: chunkRoot,
+        boxColliders: meta.boxColliders ?? NO_SHELTER_BOXES,
+        ...(lod ? { lod } : {}),
+        ...(navBytes ? { navBytes } : {}),
+        ...(heightBytes ? { heightBytes } : {}),
+        ...(heightField ? { heightField } : {}),
+        ...(subBytes ? { subBytes } : {}),
+        ...(subData ? { subData } : {}),
+      };
+      loaded.set(key, { handle, release: () => teardown(true) });
+      deps.getAtmosphere()?.prepareRoot(chunkRoot, meshes);
+      return handle;
+    } catch (error) {
+      loaded.delete(key);
+      teardown(false);
+      throw error;
+    }
   };
 
   const loadChunk = (
