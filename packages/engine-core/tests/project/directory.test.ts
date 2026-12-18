@@ -863,4 +863,98 @@ if (!missingDepResult.ok) {
     }),
   );
   assert.equal((gMissingReusedErr as Error).message, (gMissingFreshErr as Error).message);
+
+  // Eviction (delete, clear) and external replacement (set) drop cache-owned provenance immediately.
+  const evictCache = createDirectoryWorkspaceCache();
+  const sentinelPath = 'sentinel_pouch.ashfox';
+  const evictedPath = 'evicted_pouch.ashfox';
+  const sentinelFiles = new Map([[sentinelPath, { path: sentinelPath, source: seedSource }]]);
+  const evictedFiles = new Map([[evictedPath, { path: evictedPath, source: seedSource }]]);
+  const sentinelCompiled = compileWorkspaceSprite(sentinelFiles, sentinelPath, evictCache);
+  const evictedCompiled = compileWorkspaceSprite(evictedFiles, evictedPath, evictCache);
+  assert.equal(sentinelCompiled.result.ok, true);
+  assert.equal(evictedCompiled.result.ok, true);
+  const evictedEntry = evictCache.spriteProducts.get(evictedPath)!;
+
+  evictCache.spriteProducts.delete(evictedPath);
+  assert.strictEqual(
+    compileWorkspaceSprite(sentinelFiles, sentinelPath, evictCache).result,
+    sentinelCompiled.result,
+  );
+  evictCache.spriteProducts.set(evictedPath, evictedEntry);
+  const afterDeleteRebuilt = compileWorkspaceSprite(evictedFiles, evictedPath, evictCache);
+  assert.equal(afterDeleteRebuilt.result.ok, true);
+  assert.notStrictEqual(afterDeleteRebuilt.result, evictedEntry.result);
+  assert.strictEqual(
+    compileWorkspaceSprite(evictedFiles, evictedPath, evictCache).result,
+    afterDeleteRebuilt.result,
+  );
+
+  const beforeClearEntry = evictCache.spriteProducts.get(sentinelPath)!;
+  evictCache.spriteProducts.clear();
+  evictCache.spriteProducts.set(sentinelPath, beforeClearEntry);
+  const afterClearRebuilt = compileWorkspaceSprite(sentinelFiles, sentinelPath, evictCache);
+  assert.equal(afterClearRebuilt.result.ok, true);
+  assert.notStrictEqual(afterClearRebuilt.result, beforeClearEntry.result);
+
+  const liveEntry = evictCache.spriteProducts.get(sentinelPath)!;
+  evictCache.spriteProducts.set(sentinelPath, { ...liveEntry });
+  const afterReplaceRebuilt = compileWorkspaceSprite(sentinelFiles, sentinelPath, evictCache);
+  assert.equal(afterReplaceRebuilt.result.ok, true);
+  assert.notStrictEqual(afterReplaceRebuilt.result, liveEntry.result);
+
+  // Primitive / undefined topKinds and null / object recordModules obey the same provenance rules.
+  const primCache = createDirectoryWorkspaceCache();
+  const primSprite = 'ashfox 1\nsprite tiny {\n}\n';
+  assert.equal(readTopKind('p.ashfox', primSprite, primCache.topKinds), 'sprite');
+  assert.equal(readTopKind('u.ashfox', '', primCache.topKinds), undefined);
+  assert.equal(primCache.topKinds.has('u.ashfox'), true);
+  primCache.topKinds.set('u.ashfox', 'model');
+  assert.equal(readTopKind('u.ashfox', '', primCache.topKinds), undefined);
+  primCache.topKinds.delete('p.ashfox');
+  primCache.topKinds.set('p.ashfox', 'model');
+  assert.equal(readTopKind('p.ashfox', primSprite, primCache.topKinds), 'sprite');
+  primCache.topKinds.clear();
+  assert.equal(readTopKind('p.ashfox', primSprite, primCache.topKinds), 'sprite');
+
+  const evictRecCache: RecordModuleCache = new Map();
+  const oakSource = validRecMod('oak_planks');
+  const missingRec = createRecordScope(
+    ['missing.ashfox'],
+    () => undefined,
+    undefined,
+    evictRecCache,
+  );
+  assert.equal(missingRec.module('missing.ashfox'), undefined);
+  assert.equal(evictRecCache.get('missing.ashfox'), null);
+  const oakFirst = createRecordScope(
+    ['m.ashfox'],
+    () => oakSource,
+    undefined,
+    evictRecCache,
+  ).module('m.ashfox')!;
+  assert.ok(oakFirst);
+  evictRecCache.delete('m.ashfox');
+  evictRecCache.set('m.ashfox', oakFirst);
+  const oakAfterDelete = createRecordScope(
+    ['m.ashfox'],
+    () => oakSource,
+    undefined,
+    evictRecCache,
+  ).module('m.ashfox')!;
+  assert.notStrictEqual(oakAfterDelete, oakFirst);
+  assert.strictEqual(
+    createRecordScope(['m.ashfox'], () => oakSource, undefined, evictRecCache).module('m.ashfox'),
+    oakAfterDelete,
+  );
+  evictRecCache.set('m.ashfox', null);
+  assert.ok(
+    createRecordScope(['m.ashfox'], () => oakSource, undefined, evictRecCache).module('m.ashfox'),
+  );
+  evictRecCache.clear();
+  evictRecCache.set('m.ashfox', oakAfterDelete);
+  assert.notStrictEqual(
+    createRecordScope(['m.ashfox'], () => oakSource, undefined, evictRecCache).module('m.ashfox'),
+    oakAfterDelete,
+  );
 }
