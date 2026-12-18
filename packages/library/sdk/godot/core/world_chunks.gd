@@ -25,9 +25,12 @@
 					_has_collider_focus = true
 			if not _has_collider_focus or AshfoxWorldBatch.chunk_dist_sq(meta, cx, cz, float(manifest["size"]), float(manifest["chunkSize"]), _collider_focus) <= collider_radius * collider_radius:
 				body = _attach_chunk_colliders(cx, cz, node, height_bin)
-		_chunk_cached_nodes[key] = {"water": water_out, "materials": flora_out, "casters": caster_ids}
 		_invalidate_columns(cx, cz)
-		_chunks[key] = {"cx": cx, "cz": cz, "node": node, "nav": nav_bin, "height": height_bin, "sub": _decode_sub_spans(sub_bin), "collider_body": body}
+		_chunks[key] = {
+			"cx": cx, "cz": cz, "node": node, "nav": nav_bin, "height": height_bin,
+			"sub": _decode_sub_spans(sub_bin), "collider_body": body,
+			"water": water_out, "materials": flora_out, "casters": caster_ids,
+		}
 		if node != null:
 			_bind_streamed_scatter(node, flora_out)
 		if not water_out.is_empty():
@@ -129,17 +132,14 @@
 
 	func unload_chunk(cx: int, cz: int) -> bool:
 		var key := "%d_%d" % [cx, cz]
-		if _chunk_cached_nodes.has(key):
-			var cached: Dictionary = _chunk_cached_nodes[key]
-			_chunk_cached_nodes.erase(key)
-			for id in cached.casters:
-				_release_caster(id)
-			for w in cached.get("water", []):
-				_unregister_water_mesh(w)
-			_release_materials(cached.materials)
 		if not _chunks.has(key):
 			return false
 		var entry: Dictionary = _chunks[key]
+		for id in entry.casters:
+			_release_caster(id)
+		for w in entry.water:
+			_unregister_water_mesh(w)
+		_release_materials(entry.materials)
 		_invalidate_columns(cx, cz)
 		_chunks.erase(key)
 		_shelter_grids.erase(key)
@@ -151,14 +151,12 @@
 	func chunks_in_radius(pos: Vector3, view_radius: float = 160.0) -> Array:
 		var list: Array = []
 		var r_sq: float = view_radius * view_radius
+		var world_size: float = float(manifest["size"])
+		var chunk_size: float = float(manifest["chunkSize"])
 		for c in manifest.get("chunks", []):
-			var bmin: Array = c.get("boundsMin", [])
-			var bmax: Array = c.get("boundsMax", [])
-			if bmin.size() < 3 or bmax.size() < 3:
+			if c.get("boundsMin", []).size() < 3 or c.get("boundsMax", []).size() < 3:
 				continue
-			var dx: float = maxf(float(bmin[0]) - pos.x, maxf(0.0, pos.x - float(bmax[0])))
-			var dz: float = maxf(float(bmin[2]) - pos.z, maxf(0.0, pos.z - float(bmax[2])))
-			if dx * dx + dz * dz <= r_sq:
+			if AshfoxWorldBatch.chunk_dist_sq(c, int(c.get("cx", 0)), int(c.get("cz", 0)), world_size, chunk_size, pos) <= r_sq:
 				list.append(c)
 		return list
 

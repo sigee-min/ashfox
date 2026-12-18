@@ -238,8 +238,9 @@
     public sealed class AshfoxWorldEncounterRoll { public string model = ""; public int count; public Vector3 position; }
     public sealed class AshfoxWorldHandle : IDisposable
     {
-        private sealed class AshfoxChunkRecord { public int cx; public int cz; public GameObject go; public byte[] nav; public byte[] height; public TerrainData td; public GameObject colliderHost; public AshfoxSubChunkData sub; }
+        private sealed class AshfoxChunkRecord { public int cx; public int cz; public GameObject go; public byte[] nav; public byte[] height; public TerrainData td; public GameObject colliderHost; public AshfoxSubChunkData sub; public List<Renderer> water; public List<Renderer> flora; public List<AshfoxScatterDrawBatch> scatter; }
         private readonly Dictionary<(int, int), AshfoxChunkRecord> _chunks = new Dictionary<(int, int), AshfoxChunkRecord>();
+        private bool _subShaderPushed;
         private readonly List<(int, int)> _chunkKeyScratch = new List<(int, int)>();
         private readonly Action _onDispose; private bool _disposed; private Material _waterMaterial; private float _waterTime;
         private bool _waterSceneColorWarned; private bool _hasWaterAtmosphere; private Vector3 _waterSunDir; private Color _waterSunColor, _waterSkyColor, _waterHorizonColor; private float _waterFogDensity;
@@ -263,7 +264,6 @@
         private readonly Dictionary<string, Mesh> _sharedStructureMeshes = new Dictionary<string, Mesh>();
         private readonly List<GameObject> _settlementObjects = new List<GameObject>();
         private readonly List<(Transform tr, Vector3 pos)> _interiorPropNodes = new List<(Transform, Vector3)>();
-        private readonly Dictionary<(int, int), (List<Renderer> water, List<Renderer> flora)> _chunkCachedRenderers = new Dictionary<(int, int), (List<Renderer>, List<Renderer>)>();
         private Texture2DArray _sharedBaseArr; private Texture2DArray _sharedOrmhArr; private Texture2DArray _sharedNormArr;
         private float[] _waterGridY; private int _waterGridW; private bool _hasWaterGridData;
         private Light _sunLight;

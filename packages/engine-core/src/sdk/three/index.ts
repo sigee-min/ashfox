@@ -7,7 +7,7 @@ import {
   type SdkMajor,
   type SdkTargetStrategy,
 } from '../contract';
-import { readSdkSpecFile, readThreeAdapterFile, readThreeCoreFile } from '../library';
+import { readSdkAdapterFile, readSdkCoreFile, readSdkSpecFile } from '../library';
 import { emitThreeHookSchemas } from './hookSchemas';
 
 const THREE_MOD = 'three';
@@ -56,9 +56,7 @@ const THREE_CORE_CONTRACT_MODULES: readonly string[] = ['adapter.ts', 'glslSecti
 /** Layer 3 revision bridge; `adapter.ts` binds it before any runtime module resolves primitives. */
 const THREE_ADAPTER_MODULES: readonly string[] = [
   'pointShadowFace.ts',
-  'rendererAdapter.ts',
   'materialHookAdapter.ts',
-  'loaderAdapter.ts',
   'shaderAdapter.ts',
   'adapter.ts',
 ];
@@ -140,7 +138,7 @@ const stripImportsAndInlineShaders = (source: string, major: SdkMajor<'three'>):
     }
     const shaderMatch = SHADER_IMPORT_RE.exec(line);
     if (shaderMatch) {
-      const shaderText = readThreeAdapterFile(major, shaderMatch[2]!);
+      const shaderText = readSdkAdapterFile('three', major, shaderMatch[2]!);
       out.push(`const ${shaderMatch[1]} = ${JSON.stringify(shaderText)};`);
       continue;
     }
@@ -204,9 +202,9 @@ const emitThreeSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
     `const WORLD_LIGHT_SEED = ${JSON.stringify(fixtureSeed)} as const;`,
     `const WORLD_LIFE_CATALOG = ${JSON.stringify(WORLD_LIFE_CATALOG)} as const;`,
     ...THREE_SPEC_MODULES.map((file) => strip(readSdkSpecFile(file))),
-    ...THREE_CORE_CONTRACT_MODULES.map((file) => strip(readThreeCoreFile(file))),
-    ...THREE_ADAPTER_MODULES.map((file) => strip(readThreeAdapterFile(major, file))),
-    ...THREE_CORE_MODULES.map((file) => strip(readThreeCoreFile(file))),
+    ...THREE_CORE_CONTRACT_MODULES.map((file) => strip(readSdkCoreFile('three', file))),
+    ...THREE_ADAPTER_MODULES.map((file) => strip(readSdkAdapterFile('three', major, file))),
+    ...THREE_CORE_MODULES.map((file) => strip(readSdkCoreFile('three', file))),
   ];
   const runtimeReservedTypes = collectTsDeclaredTypes([THREE_HEADER, ...bodyModules]);
   const hookSchemaSection = emitThreeHookSchemas(

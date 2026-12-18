@@ -5,8 +5,8 @@
         public const float AnimCullDistance = 80f;
         private readonly Dictionary<string, AshfoxAssetEntry> _assets = new Dictionary<string, AshfoxAssetEntry>();
         public AshfoxAssetEntry GetAssetEntry(string assetId) => !string.IsNullOrEmpty(assetId) && _assets.TryGetValue(assetId, out var entry) ? entry : null;
-        private readonly Dictionary<string, Queue<GameObject>> _vfxPools = new Dictionary<string, Queue<GameObject>>();
-        private readonly Dictionary<string, GameObject> _vfxPrefabs = new Dictionary<string, GameObject>();
+        private sealed class AshfoxVfxEntry { public GameObject prefab; public AshfoxVfxSpec spec; public readonly Queue<GameObject> pool = new Queue<GameObject>(); }
+        private readonly Dictionary<string, AshfoxVfxEntry> _vfx = new Dictionary<string, AshfoxVfxEntry>();
         private readonly Dictionary<string, AudioClip> _audioClips = new Dictionary<string, AudioClip>();
         private readonly Stack<AudioSource> _sourcePool = new Stack<AudioSource>();
         private readonly Dictionary<(Mesh, Material, int), AshfoxInstancedBatch> _instanced = new Dictionary<(Mesh, Material, int), AshfoxInstancedBatch>();
@@ -26,7 +26,6 @@
         private readonly List<AshfoxWorldHandle> _worlds = new List<AshfoxWorldHandle>();
         private readonly Dictionary<string, Dictionary<string, AshfoxClipMeta>> _clipMeta = new Dictionary<string, Dictionary<string, AshfoxClipMeta>>();
         private sealed class AshfoxActiveVfx { public string id; public GameObject go; public float elapsed; public float duration; public bool loop; }
-        private readonly Dictionary<string, AshfoxVfxSpec> _vfxSpecs = new Dictionary<string, AshfoxVfxSpec>();
         private readonly Dictionary<GameObject,List<EffectDraw>> _effects = new Dictionary<GameObject,List<EffectDraw>>();
         private readonly List<AshfoxActiveVfx> _activeVfx = new List<AshfoxActiveVfx>();
         public AshfoxManifest Manifest { get; private set; }
@@ -175,33 +174,33 @@
                 Debug.LogError("ashfox: VFX \"" + id + "\" needs its prefab and its .vfx.json spec (loop, durationSeconds > 0)");
                 return;
             }
-            _vfxPrefabs[id] = prefab; _vfxSpecs[id] = spec;
+            if (!_vfx.TryGetValue(id, out var entry)) _vfx[id] = entry = new AshfoxVfxEntry();
+            entry.prefab = prefab; entry.spec = spec;
         }
 
-        public bool IsVfxLoop(string id) => _vfxSpecs.TryGetValue(id, out var spec) && spec.loop == "loop";
+        public bool IsVfxLoop(string id) => _vfx.TryGetValue(id, out var entry) && entry.spec.loop == "loop";
 
         public void PrewarmVfxPool(string id, GameObject prefab, AshfoxVfxSpec spec, int count)
         {
             if (_disposed) return;
             RegisterVfxPrefab(id, prefab, spec);
-            if (!_vfxPrefabs.ContainsKey(id)) return;
-            if (!_vfxPools.TryGetValue(id, out var pool)) { pool = new Queue<GameObject>(); _vfxPools[id] = pool; }
-            for (int i = 0; i < count; i++) { var go = Instantiate(prefab, transform); go.SetActive(false); pool.Enqueue(go); }
+            if (!_vfx.TryGetValue(id, out var entry)) return;
+            for (int i = 0; i < count; i++) { var go = Instantiate(prefab, transform); go.SetActive(false); entry.pool.Enqueue(go); }
         }
 
         public GameObject SpawnVfx(string id, Transform anchor)
         {
             if (_disposed) return null;
-            if (!_vfxSpecs.TryGetValue(id, out var spec)) { Debug.LogError("ashfox: VFX \"" + id + "\" is not registered; call RegisterVfxPrefab with its .vfx.json spec"); return null; }
-            GameObject instance = _vfxPools.TryGetValue(id, out var pool) && pool.Count > 0 ? pool.Dequeue() : Instantiate(_vfxPrefabs[id]);
+            if (!_vfx.TryGetValue(id, out var entry)) { Debug.LogError("ashfox: VFX \"" + id + "\" is not registered; call RegisterVfxPrefab with its .vfx.json spec"); return null; }
+            GameObject instance = entry.pool.Count > 0 ? entry.pool.Dequeue() : Instantiate(entry.prefab);
             instance.transform.SetParent(anchor != null ? anchor : transform, false);
             instance.transform.localPosition = Vector3.zero; instance.transform.localRotation = Quaternion.identity;
             instance.SetActive(true);
-            bool loop = spec.loop == "loop";
-            if (!_effects.TryGetValue(instance, out var bindings)) _effects[instance] = bindings = EffectDraw.BindEffects(instance, spec);
+            bool loop = entry.spec.loop == "loop";
+            if (!_effects.TryGetValue(instance, out var bindings)) _effects[instance] = bindings = EffectDraw.BindEffects(instance, entry.spec);
             foreach (var binding in bindings) binding.Pose(0);
             RestartVfxClip(instance, loop);
-            _activeVfx.Add(new AshfoxActiveVfx { id = id, go = instance, duration = spec.durationSeconds, loop = loop });
+            _activeVfx.Add(new AshfoxActiveVfx { id = id, go = instance, duration = entry.spec.durationSeconds, loop = loop });
             return instance;
         }
 
@@ -221,9 +220,9 @@
             if (instance == null) return;
             for (int i = _activeVfx.Count - 1; i >= 0; i--) if (_activeVfx[i].go == instance) _activeVfx.RemoveAt(i);
             if (_disposed) { Destroy(instance); return; }
+            if (!_vfx.TryGetValue(id, out var entry)) { Destroy(instance); return; }
             instance.SetActive(false); instance.transform.SetParent(transform, false);
-            if (!_vfxPools.TryGetValue(id, out var pool)) { pool = new Queue<GameObject>(); _vfxPools[id] = pool; }
-            pool.Enqueue(instance);
+            entry.pool.Enqueue(instance);
         }
 
         private void TickVfx(float dt)
@@ -248,8 +247,8 @@
             _activeVfx.Clear();
             foreach (var list in _effects.Values) foreach (var binding in list) { Destroy(binding.material); Destroy(binding.keys); }
             _effects.Clear();
-            foreach (var pool in _vfxPools.Values) while (pool.Count > 0) { var go = pool.Dequeue(); if (go != null) Destroy(go); }
-            _vfxPools.Clear(); _vfxPrefabs.Clear(); _vfxSpecs.Clear();
+            foreach (var entry in _vfx.Values) while (entry.pool.Count > 0) { var go = entry.pool.Dequeue(); if (go != null) Destroy(go); }
+            _vfx.Clear();
         }
 
         public static int AttachGlbNodeMeta(GameObject root, byte[] glb) => AshfoxWorldBatch.AttachNodeMetaFromGlb(root, glb);

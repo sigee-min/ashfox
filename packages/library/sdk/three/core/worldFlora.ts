@@ -22,7 +22,11 @@ const readAshfoxRole = (obj: THREE.Object3D): string | undefined => {
   return typeof role === 'string' ? role : undefined;
 };
 
-const isShadowExcludedFlora = (mesh: THREE.Mesh, mats: readonly THREE.Material[]): boolean => {
+const floraShadowPolicy = (
+  mesh: THREE.Mesh,
+  mats: readonly THREE.Material[],
+): 'exclude' | 'force' | 'inherit' => {
+  let explicit: boolean | undefined;
   for (let cur: THREE.Object3D | null = mesh; cur; cur = cur.parent) {
     const ud = cur.userData as AshfoxObjectMeta | undefined;
     if (
@@ -32,18 +36,14 @@ const isShadowExcludedFlora = (mesh: THREE.Mesh, mats: readonly THREE.Material[]
       ud?.ashfoxRole === 'horizon' ||
       ud?.ashfoxRole === 'water'
     ) {
-      return true;
+      return 'exclude';
+    }
+    if (explicit === undefined && typeof ud?.ashfoxCastShadow === 'boolean') {
+      explicit = ud.ashfoxCastShadow;
     }
   }
-  return mats.some((m) => m?.name === 'world_flora_mask');
-};
-
-const hasExplicitCastShadow = (mesh: THREE.Mesh): boolean => {
-  for (let cur: THREE.Object3D | null = mesh; cur; cur = cur.parent) {
-    const flag = (cur.userData as AshfoxObjectMeta | undefined)?.ashfoxCastShadow;
-    if (typeof flag === 'boolean') return flag;
-  }
-  return false;
+  if (mats.some((m) => m?.name === 'world_flora_mask')) return 'exclude';
+  return explicit ? 'force' : 'inherit';
 };
 
 export function isWorldWaterMesh(obj: THREE.Object3D): obj is THREE.Mesh {
@@ -121,23 +121,8 @@ export function bindChunkWaterMeshes(
 
 export function unbindChunkWaterMeshes(root: THREE.Object3D, targetSet: Set<THREE.Mesh>): void {
   root.traverse((obj) => {
-    if ((obj as THREE.Mesh).isMesh) {
-      targetSet.delete(obj as THREE.Mesh);
-    }
+    if ((obj as THREE.Mesh).isMesh) targetSet.delete(obj as THREE.Mesh);
   });
-}
-
-export function advanceWaterMaterials(waterMeshes: Set<THREE.Mesh>, elapsed: number): void {
-  const seen = new Set<THREE.Material>();
-  for (const mesh of waterMeshes) {
-    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    for (const mat of mats) {
-      if (!mat || seen.has(mat)) continue;
-      seen.add(mat);
-      const shader = mat as THREE.ShaderMaterial;
-      if (shader.uniforms?.uTime) shader.uniforms.uTime.value = elapsed;
-    }
-  }
 }
 
 const FLORA_MATS = new Set(['world_flora_mask', 'world_leaf_block', 'world_scatter']);
@@ -524,11 +509,11 @@ export function bindChunkFloraMeshes(
     if (!rawMesh.isMesh) return;
     if (!isWorldFloraMesh(obj)) return;
     const mats = Array.isArray(rawMesh.material) ? rawMesh.material : [rawMesh.material];
-    const skipShadow = isShadowExcludedFlora(rawMesh, mats);
-    if (skipShadow) {
+    const shadowPolicy = floraShadowPolicy(rawMesh, mats);
+    if (shadowPolicy === 'exclude') {
       rawMesh.castShadow = false;
       rawMesh.customDepthMaterial = undefined;
-    } else if (hasExplicitCastShadow(rawMesh)) {
+    } else if (shadowPolicy === 'force') {
       rawMesh.castShadow = true;
     }
     rawMesh.receiveShadow = true;
@@ -539,7 +524,8 @@ export function bindChunkFloraMeshes(
       return rep;
     });
     if (changed) rawMesh.material = Array.isArray(rawMesh.material) ? next : next[0]!;
-    if (!skipShadow) attachSwayDepthIfNeeded(rawMesh, next, () => timeUniform, environment);
+    if (shadowPolicy !== 'exclude')
+      attachSwayDepthIfNeeded(rawMesh, next, () => timeUniform, environment);
   });
 }
 

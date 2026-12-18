@@ -61,17 +61,16 @@
                 if (!_hasColliderFocus || AshfoxWorldBatch.ChunkDistanceSq(meta, cx, cz, Manifest.size, Manifest.chunkSize, AshfoxGltfSpace.ToGltfX(_colliderFocus.x), _colliderFocus.z) <= colliderRadius * colliderRadius)
                     td = AttachChunkColliders(cx, cz, chunkGo, heightBin, out colliderHost);
             }
-            _chunkCachedRenderers[(cx, cz)] = (waterOut, floraOut);
-            _chunks[(cx, cz)] = new AshfoxChunkRecord { cx = cx, cz = cz, go = chunkGo, nav = navBin, height = heightBin, td = td, colliderHost = colliderHost, sub = DecodeSubSpans(subBin) };
+            var record = new AshfoxChunkRecord { cx = cx, cz = cz, go = chunkGo, nav = navBin, height = heightBin, td = td, colliderHost = colliderHost, sub = DecodeSubSpans(subBin), water = waterOut, flora = floraOut };
+            _chunks[(cx, cz)] = record;
             _shelterGrids.Remove((cx, cz));
             _weatherRevision++;
-            if (chunkGo != null) BindStreamedScatter(cx,cz,chunkGo);
+            if (chunkGo != null) record.scatter = BindStreamedScatter(chunkGo);
             if (waterOut.Count > 0) RebuildShoreMapTexture();
-            PushSubShaderGlobals();
+            if (!_subShaderPushed) { _subShaderPushed = true; PushSubShaderGlobals(); }
         }
-        private readonly Dictionary<(int,int), List<AshfoxScatterDrawBatch>> _scatterBatches = new Dictionary<(int,int), List<AshfoxScatterDrawBatch>>();
 
-        private void BindStreamedScatter(int cx, int cz, GameObject chunk)
+        private List<AshfoxScatterDrawBatch> BindStreamedScatter(GameObject chunk)
         {
             var groups = new Dictionary<(Transform,Mesh,Material,int), AshfoxScatterDrawBatch>();
             foreach (var renderer in chunk.GetComponentsInChildren<MeshRenderer>(true))
@@ -98,7 +97,7 @@
                 // Submit one instanced draw per exported group, not Renderer property blocks.
                 renderer.enabled = false;
             }
-            _scatterBatches[(cx,cz)] = new List<AshfoxScatterDrawBatch>(groups.Values);
+            return groups.Count > 0 ? new List<AshfoxScatterDrawBatch>(groups.Values) : null;
         }
 
         internal void RenderScatter(Camera camera)
@@ -106,8 +105,8 @@
             if (_disposed || camera == null || !Root.activeInHierarchy) return;
             RenderAmbient(camera);
             var wetness = GetWetness();
-            foreach (var batches in _scatterBatches.Values)
-                foreach (var batch in batches) batch.Render(camera, wetness, _wetRippleTime, _waterHorizonColor, _waterSkyColor);
+            foreach (var chunk in _chunks.Values)
+                if (chunk.scatter != null) foreach (var batch in chunk.scatter) batch.Render(camera, wetness, _wetRippleTime, _waterHorizonColor, _waterSkyColor);
         }
 
         public void UpdateColliderRing(Vector3 focus)
@@ -141,11 +140,11 @@
                     entry.td = null;
                 }
                 bool showFlora = distSq <= floraCullSq;
-                if (_chunkCachedRenderers.TryGetValue(key, out var cached))
+                if (entry.flora != null)
                 {
-                    for (int fi = 0; fi < cached.flora.Count; fi++)
+                    for (int fi = 0; fi < entry.flora.Count; fi++)
                     {
-                        var fr = cached.flora[fi];
+                        var fr = entry.flora[fi];
                         if (fr != null && AshfoxWorldBatch.IsGroundFloraRenderer(fr) && fr.enabled != showFlora)
                             fr.enabled = showFlora;
                     }

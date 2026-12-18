@@ -268,7 +268,6 @@
 		_shelter_grids.clear()
 		_shore_tex = null
 		_shared_chunk_mats.clear()
-		_chunk_cached_nodes.clear()
 		_shared_base_arr = null
 		_shared_ormh_arr = null
 		_shared_norm_arr = null
