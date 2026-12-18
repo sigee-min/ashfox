@@ -5,7 +5,7 @@ import { applyWorldLens, setWorldCamera, readWorldQuality } from './worldIntent'
 import type { ResolvedCamera } from '../../spec/camera';
 import type { LookQualityTier } from '../../spec/look';
 import { readWorldManifest } from '../../spec/worldManifest';
-import { resolveRelUrl } from './helpers';
+import { collectRootMeshes, resolveRelUrl } from './helpers';
 import type { AshfoxManifest } from './types';
 import { createWaterSurfaceRegistry } from './worldWaterMount';
 import { createAshfoxWorldAtmosphere } from './worldAtmo';
@@ -127,9 +127,10 @@ function mountSettlementInteriors(
     });
   }
   if (group.children.length > 0) {
-    bindWorldRootPom(group, root, { quality, sunElevation });
-    deduplicateWorldMaterials(group, root);
-    initPartTextures(group, renderer, root);
+    const meshes = collectRootMeshes(group);
+    bindWorldRootPom(group, root, { quality, sunElevation }, meshes);
+    deduplicateWorldMaterials(group, root, meshes);
+    initPartTextures(group, renderer, root, meshes);
     root.add(group);
   }
   return refs;
@@ -391,7 +392,6 @@ function createWorldHandle(
     },
     isDisposed: () => disposed,
     bindWindowMaterials: lighting.bindWindows,
-    unbindWindowMaterials: lighting.unbindWindows,
     get quality() {
       return quality;
     },

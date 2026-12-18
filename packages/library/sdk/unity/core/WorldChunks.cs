@@ -45,13 +45,12 @@
             var waterOut = new List<Renderer>();
             var floraOut = new List<Renderer>();
             var meta = FindChunkMeta(cx, cz);
+            List<(Renderer r, AshfoxNodeMeta meta, Transform scatterOwner, AshfoxWorldBatch.ScopeFlags flags)> scanned = null;
             if (chunkGo != null)
             {
                 if (glb != null) AshfoxWorldBatch.AttachNodeMetaFromGlb(chunkGo, glb);
                 chunkGo.transform.SetParent(Root.transform, false);
-                IndexAndShareScopeRenderers(chunkGo, waterOut, floraOut);
-                AshfoxWorldBatch.AttachLodGroups(chunkGo, meta?.lodDistances);
-                AshfoxWorldBatch.CollectInteriorProps(chunkGo, _interiorPropNodes);
+                scanned = IndexScope(chunkGo, waterOut, floraOut, meta?.lodDistances);
                 float colliderRadius = AshfoxWorldBatch.ColliderAttachRadiusM;
                 if (!_hasColliderFocus)
                 {
@@ -65,18 +64,18 @@
             _chunks[(cx, cz)] = record;
             _shelterGrids.Remove((cx, cz));
             _weatherRevision++;
-            if (chunkGo != null) record.scatter = BindStreamedScatter(chunkGo);
+            if (scanned != null) record.scatter = BindStreamedScatter(scanned);
             if (waterOut.Count > 0) RebuildShoreMapTexture();
             if (!_subShaderPushed) { _subShaderPushed = true; PushSubShaderGlobals(); }
         }
 
-        private List<AshfoxScatterDrawBatch> BindStreamedScatter(GameObject chunk)
+        private List<AshfoxScatterDrawBatch> BindStreamedScatter(List<(Renderer r, AshfoxNodeMeta meta, Transform scatterOwner, AshfoxWorldBatch.ScopeFlags flags)> scanned)
         {
             var groups = new Dictionary<(Transform,Mesh,Material,int), AshfoxScatterDrawBatch>();
-            foreach (var renderer in chunk.GetComponentsInChildren<MeshRenderer>(true))
+            for (int ri = 0; ri < scanned.Count; ri++)
             {
-                var owner = AshfoxWorldBatch.FindInstancedScatterOwner(renderer.transform);
-                if (owner == null || !renderer.enabled) continue;
+                var entry = scanned[ri];
+                if (entry.scatterOwner == null || !(entry.r is MeshRenderer renderer) || !renderer.enabled) continue;
                 var filter = renderer.GetComponent<MeshFilter>();
                 if (filter == null || filter.sharedMesh == null) continue;
                 var pos = Root.transform.TransformPoint(Root.transform.InverseTransformPoint(renderer.transform.position) + Vector3.up * AshfoxSdkTuning.ScatterWetProbeY);
@@ -86,10 +85,10 @@
                 {
                     var mat = mats[i];
                     if (mat == null) continue;
-                    var key = (owner, filter.sharedMesh, mat, i);
+                    var key = (entry.scatterOwner, filter.sharedMesh, mat, i);
                     if (!groups.TryGetValue(key, out var batch))
                     {
-                        batch = new AshfoxScatterDrawBatch(owner, renderer, filter.sharedMesh, mat, i);
+                        batch = new AshfoxScatterDrawBatch(entry.scatterOwner, renderer, filter.sharedMesh, mat, i);
                         groups[key] = batch;
                     }
                     batch.Add(renderer.transform, exposure);
@@ -163,12 +162,12 @@
                 if (item.tr.gameObject.activeSelf != inside) item.tr.gameObject.SetActive(inside);
             }
         }
-        private static string CanonicalMaterialKey(Renderer r, Material mat)
+        private static string CanonicalMaterialKey(AshfoxNodeMeta meta, AshfoxWorldBatch.ScopeFlags flags, Material mat)
         {
             string baseName = AshfoxWorldBatch.NormalizeMaterialName(mat.name);
-            bool lod12 = AshfoxWorldBatch.IsUnderLodTier(r.transform, null, 1) || AshfoxWorldBatch.IsUnderLodTier(r.transform, null, 2);
-            bool hasSkyExp = AshfoxWorldBatch.ReadAshfoxHasSkyExposure(r.transform);
-            return (r.GetComponent<AshfoxNodeMeta>()?.hasLightBake == true ? "baked|" : "") + (lod12 ? baseName + "|lod12" : baseName + "|lod0") + (hasSkyExp ? "|skyexp:1" : "|skyexp:0");
+            bool lod12 = (flags & (AshfoxWorldBatch.ScopeFlags.Lod1 | AshfoxWorldBatch.ScopeFlags.Lod2)) != 0;
+            bool hasSkyExp = meta != null && meta.ashfoxHasSkyExposure;
+            return (meta?.hasLightBake == true ? "baked|" : "") + (lod12 ? baseName + "|lod12" : baseName + "|lod0") + (hasSkyExp ? "|skyexp:1" : "|skyexp:0");
         }
         private static void BindWaterMaterial(ResolvedWater resolved, Material m)
         {
@@ -196,13 +195,12 @@
             m.SetFloat("_GodRayStrength", resolved.godRayStrength);
             m.SetFloat("_UnderwaterClarity", resolved.underwaterClarity);
         }
-        private Material ResolveWaterMaterialForRenderer(Renderer r, Material imported, int body)
+        private Material ResolveWaterMaterialForRenderer(bool hasSkyExp, Material imported, int body)
         {
             var records = Manifest.water;
             var src = _waterMaterial != null ? _waterMaterial : imported;
             if (records == null || records.Length == 0) return src;
             if (body < 0 || body >= records.Length) throw new FormatException("Invalid water bodyIndex");
-            bool hasSkyExp = AshfoxWorldBatch.ReadAshfoxHasSkyExposure(r.transform);
             var ripple = imported != null && imported.HasProperty("_BumpMap") ? imported.GetTexture("_BumpMap") : null;
             bool custom = _waterMaterial != null;
             string key = "water:" + body + "|" + hasSkyExp + "|" + ripple?.GetInstanceID() + "|" + _waterMaterial?.GetInstanceID();
@@ -219,41 +217,41 @@
             }
             return variant;
         }
-        private void BindWaterRendererMaterials(Renderer r)
+        private void BindWaterRendererMaterials(Renderer r, AshfoxNodeMeta meta = null)
         {
-            var bodies = r.GetComponent<AshfoxNodeMeta>()?.waterBodies;
+            meta = meta != null ? meta : r.GetComponent<AshfoxNodeMeta>();
+            var bodies = meta?.waterBodies;
+            bool hasSkyExp = meta != null && meta.ashfoxHasSkyExposure;
             var mats = r.sharedMaterials;
             for (int i = 0; i < mats.Length; i++)
             {
-                var mat = ResolveWaterMaterialForRenderer(r, mats[i], bodies == null || i >= bodies.Length ? 0 : bodies[i]);
+                var mat = ResolveWaterMaterialForRenderer(hasSkyExp, mats[i], bodies == null || i >= bodies.Length ? 0 : bodies[i]);
                 mats[i] = mat;
                 if (mat != null && _waterMatSet.Add(mat)) { _waterMaterials.Add(mat); ApplyWaterAtmosphere(mat); }
             }
             r.sharedMaterials = mats;
         }
-        private static bool IsUnderInteriorProps(Transform t, Transform stop) =>
-            AshfoxWorldBatch.IsUnderRole(t, stop, "interior_props");
-        private static bool IsHorizonOrLod2(Renderer r, Transform stop = null) =>
-            AshfoxWorldBatch.IsUnderLodTier(r.transform, stop, 2) ||
-            AshfoxWorldBatch.IsUnderRole(r.transform, stop, "horizon") ||
-            AshfoxWorldBatch.HasNoShadowMeta(r.transform, stop);
         // @ashfox:water-grid
-        private void IndexAndShareScopeRenderers(GameObject scope, List<Renderer> waterOut, List<Renderer> floraOut)
+        private List<(Renderer r, AshfoxNodeMeta meta, Transform scatterOwner, AshfoxWorldBatch.ScopeFlags flags)> IndexScope(GameObject scope, List<Renderer> waterOut, List<Renderer> floraOut, float[] lodDistances = null)
         {
-            if (scope == null) return;
+            if (scope == null) return null;
+            var scanned = new List<(Renderer r, AshfoxNodeMeta meta, Transform scatterOwner, AshfoxWorldBatch.ScopeFlags flags)>();
+            var lodGroups = new Dictionary<Transform, Transform[]>();
+            AshfoxWorldBatch.ScanScope(scope, scanned, _interiorPropNodes, lodGroups);
             var foliageSh = Shader.Find("Ashfox/WorldFoliageMask");
             var leafSh = Shader.Find("Ashfox/WorldLeafBlock");
-            foreach (var r in scope.GetComponentsInChildren<Renderer>(true))
+            for (int ri = 0; ri < scanned.Count; ri++)
             {
+                var (r, meta, _, flags) = scanned[ri];
                 if (r == null) continue;
+                string role = meta != null && !string.IsNullOrEmpty(meta.ashfoxRole) ? meta.ashfoxRole : "";
                 TrackCaster(r, false);
-                string role = AshfoxWorldBatch.ReadAshfoxRole(r.transform);
-                var meta = r.GetComponent<AshfoxNodeMeta>();
                 if (role != "terrain" && meta?.hasLightBake == true) BindBakedSlots(r);
-                if (IsWaterRenderer(r))
+                bool isWater = meta?.waterBodies != null || (flags & AshfoxWorldBatch.ScopeFlags.Water) != 0 || (r.sharedMaterial != null && AshfoxWorldBatch.IsWaterMaterialName(r.sharedMaterial.name));
+                if (isWater)
                 {
                     r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                    BindWaterRendererMaterials(r);
+                    BindWaterRendererMaterials(r, meta);
                     if (r.sharedMaterial != null && _waterMatSet.Add(r.sharedMaterial)) { _waterMaterials.Add(r.sharedMaterial); ApplyWaterAtmosphere(r.sharedMaterial); }
                     waterOut?.Add(r);
                     _waterRenderers.Add(r);
@@ -262,12 +260,12 @@
                 }
                 var mats = r.sharedMaterials;
                 bool matsChanged = false;
-                bool hasSkyExp = AshfoxWorldBatch.ReadAshfoxHasSkyExposure(r.transform);
+                bool hasSkyExp = meta != null && meta.ashfoxHasSkyExposure;
                 for (int i = 0; i < mats.Length; i++)
                 {
                     var m = mats[i];
                     if (m == null) continue;
-                    string key = CanonicalMaterialKey(r, m);
+                    string key = CanonicalMaterialKey(meta, flags, m);
                     if (_sharedChunkMaterials.TryGetValue(key, out var canonical) && canonical != null)
                     {
                         if (!canonical.enableInstancing) canonical.enableInstancing = true;
@@ -305,29 +303,32 @@
                     }
                 }
                 if (matsChanged) r.sharedMaterials = mats;
-                if (IsUnderInteriorProps(r.transform, scope.transform))
+                bool underInterior = (flags & AshfoxWorldBatch.ScopeFlags.InteriorProps) != 0;
+                bool horizonOrLod2 = (flags & (AshfoxWorldBatch.ScopeFlags.HorizonOrNoShadow | AshfoxWorldBatch.ScopeFlags.Lod2)) != 0;
+                if (underInterior)
                 {
                     r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                     r.gameObject.layer = AshfoxInteriorPropLayer;
                 }
-                else if (IsHorizonOrLod2(r, scope.transform))
+                else if (horizonOrLod2)
                 {
                     r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 }
                 string matName = r.sharedMaterial != null ? AshfoxWorldBatch.NormalizeMaterialName(r.sharedMaterial.name) : "";
                 bool isGround = role == "flora_ground" || matName == "world_flora_mask";
                 if (_sharedBaseArr != null) ApplyTerrainArraysToRenderer(r, _sharedBaseArr, _sharedOrmhArr, _sharedNormArr, AshfoxSdkTuning.PomHeightScale, AshfoxSdkTuning.PomFadeEndM);
-                if (!IsFloraRenderer(r)) continue;
+                bool isFlora = (flags & (AshfoxWorldBatch.ScopeFlags.FloraGround | AshfoxWorldBatch.ScopeFlags.LeafShell)) != 0 || (r.sharedMaterial != null && AshfoxWorldBatch.IsFloraMaterialName(r.sharedMaterial.name));
+                if (!isFlora) continue;
                 bool isLeafBlock = role == "leaf_shell" || matName == "world_leaf_block";
                 bool isScatter = matName == "world_scatter";
-                if (!IsUnderInteriorProps(r.transform, scope.transform) && !IsHorizonOrLod2(r, scope.transform))
+                if (!underInterior && !horizonOrLod2)
                     r.shadowCastingMode = isGround ? UnityEngine.Rendering.ShadowCastingMode.Off : UnityEngine.Rendering.ShadowCastingMode.On;
                 r.receiveShadows = true;
                 var targetSh = (isLeafBlock || isScatter) ? leafSh : foliageSh;
                 if (targetSh != null && r.sharedMaterial != null && (r.sharedMaterial.shader != targetSh || isScatter))
                 {
                     var src = r.sharedMaterial;
-                    string floraKey = CanonicalMaterialKey(r, src) + "|flora_sh";
+                    string floraKey = CanonicalMaterialKey(meta, flags, src) + "|flora_sh";
                     if (!_sharedChunkMaterials.TryGetValue(floraKey, out var dst) || dst == null)
                     {
                         dst = src.shader == targetSh ? new Material(src) : new Material(targetSh);
@@ -368,14 +369,14 @@
                 _floraRenderers.Add(r);
                 if (r.sharedMaterial != null && _floraMatSet.Add(r.sharedMaterial)) _floraMaterials.Add(r.sharedMaterial);
             }
+            AshfoxWorldBatch.AttachLodGroupsFromMap(lodGroups, lodDistances);
+            return scanned;
         }
         public void ConfigureStaticHierarchy(GameObject root, byte[] glb = null)
         {
             if (_disposed || root == null) return;
             if (glb != null) AshfoxWorldBatch.AttachNodeMetaFromGlb(root, glb);
-            IndexAndShareScopeRenderers(root, null, null);
-            AshfoxWorldBatch.AttachLodGroups(root);
-            AshfoxWorldBatch.CollectInteriorProps(root, _interiorPropNodes);
+            IndexScope(root, null, null);
         }
         public void RegisterStructure(GameObject structureGo, string structureId = null, byte[] glb = null)
         {

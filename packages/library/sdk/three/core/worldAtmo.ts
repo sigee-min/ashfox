@@ -63,7 +63,11 @@ import type { AshfoxWaterElevationGrid } from './worldWaterMath';
 import { installVariantHooks } from './atlasPom';
 import { bindWorldRootPom } from './worldWaterPom';
 import { findEntityWetExposureOwner, type AshfoxEntityWetExposureRef } from './worldWetExposure';
-import { splitAerialMaterialState, type AshfoxAerialMaterialState } from './helpers';
+import {
+  collectRootMeshes,
+  splitAerialMaterialState,
+  type AshfoxAerialMaterialState,
+} from './helpers';
 
 const SKY_ZENITH_SCALE = 0.94;
 const SKY_GROUND_SCALE = 0.55;
@@ -938,22 +942,26 @@ export function createAshfoxWorldAtmosphere(
     }
   };
 
-  const prepareMeshes = (root: THREE.Object3D): void => {
+  const prepareMeshes = (root: THREE.Object3D, precollected?: readonly THREE.Mesh[]): void => {
     if (root === worldRoot && !('isMesh' in root)) {
       // Direct world children are the unloadable stream roots (or persistent world assets).
       for (const child of root.children) prepareMeshes(child);
       return;
     }
-    bindWorldRootPom(root, worldRoot ?? root, {
-      waterTuning: options?.waterTuning,
-      quality: tier,
-    });
-    syncWorldFloraSunDir(root, sunDir);
+    const meshes = precollected ?? collectRootMeshes(root);
+    bindWorldRootPom(
+      root,
+      worldRoot ?? root,
+      {
+        waterTuning: options?.waterTuning,
+        quality: tier,
+      },
+      meshes,
+    );
+    syncWorldFloraSunDir(root, sunDir, meshes);
     const bound = new Set<THREE.Material>();
     const usePcss = Boolean(csm && qualitySpec.shadowFilter === 'pcss');
-    root.traverse((obj) => {
-      const mesh = obj as THREE.Mesh;
-      if (!mesh.isMesh) return;
+    for (const mesh of meshes) {
       const mats = resolveWorldMaterialVariants(
         mesh,
         findEntityWetExposureOwner(mesh) ?? root,
@@ -972,7 +980,7 @@ export function createAshfoxWorldAtmosphere(
           bindAerialWorldMaterial(m, csm, aerial, wetnessUniforms, lightBake, usePcss);
         }
       }
-    });
+    }
   };
 
   const disposeUnshadowedSun = (): void => {
@@ -1292,8 +1300,8 @@ export function createAshfoxWorldAtmosphere(
       attached = true;
       if (enabled) applyEnabled();
     },
-    prepareRoot: (root) => {
-      if (attached) prepareMeshes(root);
+    prepareRoot: (root, meshes) => {
+      if (attached) prepareMeshes(root, meshes);
     },
     releaseRoot: (root) => {
       releaseVariantRoot(variantStore, root);

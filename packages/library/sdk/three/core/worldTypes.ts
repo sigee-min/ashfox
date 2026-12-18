@@ -48,7 +48,7 @@ export interface AshfoxWorldWaterEnv {
 
 export interface AshfoxWorldAtmosphere {
   attach(root: THREE.Object3D, camera?: THREE.Camera): void;
-  prepareRoot(root: THREE.Object3D): void;
+  prepareRoot(root: THREE.Object3D, meshes?: readonly THREE.Mesh[]): void;
   releaseRoot(root: THREE.Object3D): void;
   detach(): void;
   setEnabled(next: boolean): boolean;

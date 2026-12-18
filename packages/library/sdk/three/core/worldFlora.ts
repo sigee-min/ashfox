@@ -4,6 +4,7 @@ import { foliageSampler } from '../../spec/foliage';
 import type { LookQualitySpec } from '../../spec/look';
 import * as THREE from 'three';
 import { hasSharedTextureSource, isSharedTexture } from './assets';
+import { collectRootMeshes } from './helpers';
 import { threeAdapter } from './adapter';
 import { ASHFOX_WATER_COMPOSITE_LAYER } from '../../spec/water';
 import type { ResolvedWater } from '../../spec/worldManifest';
@@ -96,9 +97,11 @@ export function bindChunkWaterMeshes(
   targetSet: Set<THREE.Mesh>,
   customMat: THREE.Material | null,
   onExportedConfig?: (cfg: AshfoxExportedWaterConfig) => void,
-): void {
-  root.traverse((obj) => {
-    if (!isWorldWaterMesh(obj)) return;
+  meshes?: readonly THREE.Mesh[],
+): THREE.Mesh[] {
+  const bound: THREE.Mesh[] = [];
+  for (const obj of meshes ?? collectRootMeshes(root)) {
+    if (!isWorldWaterMesh(obj)) continue;
     const ud = obj.userData as {
       ashfoxIsCascadeWater?: boolean;
       ashfoxWaterConfig?: AshfoxExportedWaterConfig;
@@ -116,13 +119,9 @@ export function bindChunkWaterMeshes(
     obj.layers.enable(0);
     obj.layers.enable(ASHFOX_WATER_COMPOSITE_LAYER);
     targetSet.add(obj);
-  });
-}
-
-export function unbindChunkWaterMeshes(root: THREE.Object3D, targetSet: Set<THREE.Mesh>): void {
-  root.traverse((obj) => {
-    if ((obj as THREE.Mesh).isMesh) targetSet.delete(obj as THREE.Mesh);
-  });
+    bound.push(obj);
+  }
+  return bound;
 }
 
 const FLORA_MATS = new Set(['world_flora_mask', 'world_leaf_block', 'world_scatter']);
@@ -483,10 +482,12 @@ function prepareFloraMaterialClone(
   return cloned;
 }
 
-export function syncWorldFloraSunDir(root: THREE.Object3D, sunDir: THREE.Vector3): void {
-  root.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh) return;
+export function syncWorldFloraSunDir(
+  root: THREE.Object3D,
+  sunDir: THREE.Vector3,
+  meshes?: readonly THREE.Mesh[],
+): void {
+  for (const mesh of meshes ?? collectRootMeshes(root)) {
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     for (const m of mats) {
       if (!isFloraMaterial(m)) continue;
@@ -494,7 +495,7 @@ export function syncWorldFloraSunDir(root: THREE.Object3D, sunDir: THREE.Vector3
       const u = (ud.__ashfoxFloraSunDir ??= { value: sunDir.clone() }) as { value: THREE.Vector3 };
       u.value.copy(sunDir);
     }
-  });
+  }
 }
 
 export function bindChunkFloraMeshes(
@@ -503,11 +504,10 @@ export function bindChunkFloraMeshes(
   clones: Map<THREE.Material, THREE.Material>,
   sunDirUniform?: { value: THREE.Vector3 },
   environment?: FloraEnvironment,
+  meshes?: readonly THREE.Mesh[],
 ): void {
-  root.traverse((obj) => {
-    const rawMesh = obj as THREE.Mesh;
-    if (!rawMesh.isMesh) return;
-    if (!isWorldFloraMesh(obj)) return;
+  for (const rawMesh of meshes ?? collectRootMeshes(root)) {
+    if (!isWorldFloraMesh(rawMesh)) continue;
     const mats = Array.isArray(rawMesh.material) ? rawMesh.material : [rawMesh.material];
     const shadowPolicy = floraShadowPolicy(rawMesh, mats);
     if (shadowPolicy === 'exclude') {
@@ -526,7 +526,7 @@ export function bindChunkFloraMeshes(
     if (changed) rawMesh.material = Array.isArray(rawMesh.material) ? next : next[0]!;
     if (shadowPolicy !== 'exclude')
       attachSwayDepthIfNeeded(rawMesh, next, () => timeUniform, environment);
-  });
+  }
 }
 
 function isLod12Descendant(obj: THREE.Object3D, stopAt: THREE.Object3D | null): boolean {
@@ -707,21 +707,20 @@ function canDeduplicateMat(mat: THREE.Material | null | undefined): mat is THREE
 export function deduplicateWorldMaterials(
   partRoot: THREE.Object3D,
   worldRoot: THREE.Object3D,
+  meshes?: readonly THREE.Mesh[],
 ): void {
   const ud = worldRoot.userData as { __ashfoxSharedWorldMats?: Map<string, THREE.Material> };
   const shared = (ud.__ashfoxSharedWorldMats ??= new Map<string, THREE.Material>());
+  const targets = meshes ?? collectRootMeshes(partRoot);
   const usedInLod0 = new Set<THREE.Material>();
-  partRoot.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh || isLod12Descendant(obj, partRoot)) return;
+  for (const mesh of targets) {
+    if (isLod12Descendant(mesh, partRoot)) continue;
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     for (const m of mats) if (m) usedInLod0.add(m);
-  });
+  }
   const survivingLocal = new Set<THREE.Material>();
   const superseded = new Set<THREE.Material>();
-  partRoot.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh) return;
+  for (const mesh of targets) {
     const isArr = Array.isArray(mesh.material);
     const mats: THREE.Material[] = isArr
       ? (mesh.material as THREE.Material[])
@@ -747,7 +746,7 @@ export function deduplicateWorldMaterials(
       return canon;
     });
     if (changed) mesh.material = isArr ? next : next[0]!;
-  });
+  }
   if (superseded.size === 0) return;
   const protectedResources = new Set<unknown>();
   protectMatTextures(shared.values(), protectedResources);
@@ -761,13 +760,12 @@ export function initPartTextures(
   root: THREE.Object3D,
   renderer?: THREE.WebGLRenderer,
   worldRoot?: THREE.Object3D | null,
+  meshes?: readonly THREE.Mesh[],
 ): void {
   if (!renderer || typeof renderer.initTexture !== 'function') return;
   const ud = worldRoot?.userData as { __ashfoxInitedTexs?: Set<THREE.Texture> } | undefined;
   const seen = ud ? (ud.__ashfoxInitedTexs ??= new Set<THREE.Texture>()) : new Set<THREE.Texture>();
-  root.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh) return;
+  for (const mesh of meshes ?? collectRootMeshes(root)) {
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     for (const mat of mats) {
       if (!mat) continue;
@@ -790,7 +788,7 @@ export function initPartTextures(
         renderer.initTexture(tex);
       }
     }
-  });
+  }
   const arrCache = (
     worldRoot?.userData as { __ashfoxArrCache?: Map<string, THREE.Texture> } | undefined
   )?.__ashfoxArrCache;

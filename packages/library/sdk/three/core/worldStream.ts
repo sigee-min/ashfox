@@ -8,6 +8,7 @@ import {
 import { cloneAshfoxScene, type AshfoxTemplate, type AshfoxTemplateCache } from './assets';
 import {
   CAM_SCRATCH,
+  collectRootMeshes,
   createGenerationTracker,
   findAshfoxLodMeta,
   resolveRelUrl,
@@ -19,7 +20,6 @@ import {
   bindChunkWaterMeshes,
   deduplicateWorldMaterials,
   initPartTextures,
-  unbindChunkWaterMeshes,
 } from './worldFlora';
 import {
   decodeWorldHeightBin,
@@ -43,9 +43,7 @@ const NO_SHELTER_BOXES = [] as const;
 
 interface LoadedChunkRecord {
   readonly handle: AshfoxWorldChunkHandle;
-  readonly template: AshfoxTemplate;
-  readonly url: string;
-  readonly releaseScatter: () => void;
+  readonly release: () => void;
 }
 
 export interface WorldStreamerDeps {
@@ -69,8 +67,10 @@ export interface WorldStreamerDeps {
   readonly adoptExportedConfig: (cfg: AshfoxExportedWaterConfig) => void;
   readonly onCommitBatch: (loadedKeys: ReadonlySet<string>) => void;
   readonly isDisposed: () => boolean;
-  readonly bindWindowMaterials: (root: THREE.Object3D) => void;
-  readonly unbindWindowMaterials: (root: THREE.Object3D) => void;
+  readonly bindWindowMaterials: (
+    root: THREE.Object3D,
+    meshes?: readonly THREE.Mesh[],
+  ) => (() => void) | void;
   readonly quality?: LookQualityTier;
 }
 
@@ -240,20 +240,33 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
       });
       lod.update = (camera: THREE.Camera) => updateChunkLodByBounds(lod, meta, root, camera);
     }
-    bindWorldRootPom(chunkRoot, root, { quality: deps.quality, sunElevation: deps.sunElevation });
-    deduplicateWorldMaterials(chunkRoot, root);
+    const meshes = collectRootMeshes(chunkRoot);
+    bindWorldRootPom(
+      chunkRoot,
+      root,
+      { quality: deps.quality, sunElevation: deps.sunElevation },
+      meshes,
+    );
+    deduplicateWorldMaterials(chunkRoot, root, meshes);
     root.add(chunkRoot);
-    bindChunkWaterMeshes(chunkRoot, waterMeshes, null, deps.adoptExportedConfig);
+    const boundWater = bindChunkWaterMeshes(
+      chunkRoot,
+      waterMeshes,
+      null,
+      deps.adoptExportedConfig,
+      meshes,
+    );
     bindChunkFloraMeshes(
       chunkRoot,
       deps.floraTimeUniform,
       deps.floraClones,
       deps.floraSunDirUniform,
       deps.floraEnvironment,
+      meshes,
     );
     // Atmosphere must patch the final window materials after the lighting controller clones them.
-    deps.bindWindowMaterials(chunkRoot);
-    initPartTextures(chunkRoot, deps.getRenderer(), root);
+    const releaseWindows = deps.bindWindowMaterials(chunkRoot, meshes);
+    initPartTextures(chunkRoot, deps.getRenderer(), root, meshes);
     const subData = decodeAshfoxSubSpans(subBytes);
     const handle: AshfoxWorldChunkHandle = {
       cx,
@@ -268,8 +281,20 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
       ...(subBytes ? { subBytes } : {}),
       ...(subData ? { subData } : {}),
     };
-    loaded.set(key, { handle, template, url: glbUrl, releaseScatter });
-    deps.getAtmosphere()?.prepareRoot(chunkRoot);
+    let released = false;
+    const release = (): void => {
+      if (released) return;
+      released = true;
+      for (const mesh of boundWater) waterMeshes.delete(mesh);
+      releaseWindows?.();
+      deps.getAtmosphere()?.releaseRoot(chunkRoot);
+      releaseScatter();
+      chunkRoot.removeFromParent();
+      templates.release(template);
+      templates.invalidate(glbUrl);
+    };
+    loaded.set(key, { handle, release });
+    deps.getAtmosphere()?.prepareRoot(chunkRoot, meshes);
     return handle;
   };
 
@@ -354,15 +379,6 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     return pending;
   };
 
-  const releaseChunkEntry = (entry: LoadedChunkRecord): void => {
-    deps.unbindWindowMaterials(entry.handle.root);
-    deps.getAtmosphere()?.releaseRoot(entry.handle.root);
-    entry.releaseScatter();
-    entry.handle.root.removeFromParent();
-    templates.release(entry.template);
-    templates.invalidate(entry.url);
-  };
-
   const unloadChunkInternal = (cx: number, cz: number, commit: boolean): boolean => {
     const key = `${cx}_${cz}`;
     chunkGen.invalidate(key);
@@ -371,9 +387,8 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     scheduler.cancel(key);
     const entry = loaded.get(key);
     if (!entry) return false;
-    unbindChunkWaterMeshes(entry.handle.root, waterMeshes);
     loaded.delete(key);
-    releaseChunkEntry(entry);
+    entry.release();
     if (commit) deps.onCommitBatch(new Set(loaded.keys()));
     return true;
   };
@@ -446,7 +461,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
       inFlight.clear();
       retryBackoff.clear();
       scheduler.dispose();
-      for (const e of [...loaded.values()]) releaseChunkEntry(e);
+      for (const e of [...loaded.values()]) e.release();
       loaded.clear();
     },
   };

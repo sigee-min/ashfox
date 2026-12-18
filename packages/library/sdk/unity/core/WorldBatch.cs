@@ -55,24 +55,73 @@
             return false;
         }
 
+        [Flags]
+        internal enum ScopeFlags { None = 0, InteriorProps = 1, HorizonOrNoShadow = 2, Lod1 = 4, Lod2 = 8, Water = 16, FloraGround = 32, LeafShell = 64 }
+
+        private static ScopeFlags ApplyMetaFlags(AshfoxNodeMeta m, ScopeFlags f)
+        {
+            if (m.ashfoxTier == 1) f |= ScopeFlags.Lod1;
+            else if (m.ashfoxTier == 2) f |= ScopeFlags.Lod2;
+            string role = m.ashfoxRole;
+            if (role == "water") f |= ScopeFlags.Water;
+            else if (role == "flora_ground") f |= ScopeFlags.FloraGround;
+            else if (role == "leaf_shell") f |= ScopeFlags.LeafShell;
+            return f;
+        }
+
+        internal static void ScanScope(GameObject scope, List<(Renderer r, AshfoxNodeMeta meta, Transform scatterOwner, ScopeFlags flags)> renderers, List<(Transform tr, Vector3 pos)> interiorProps, Dictionary<Transform, Transform[]> lodGroups)
+        {
+            if (scope == null) return;
+            var root = scope.transform;
+            var baseFlags = ScopeFlags.None;
+            Transform baseScatter = null;
+            for (var cur = root.parent; cur != null; cur = cur.parent)
+            {
+                var meta = cur.GetComponent<AshfoxNodeMeta>();
+                if (meta == null) continue;
+                baseFlags = ApplyMetaFlags(meta, baseFlags);
+                if (baseScatter == null && meta.ashfoxInstancedScatter) baseScatter = cur;
+            }
+            void Walk(Transform cur, ScopeFlags flags, Transform scatterOwner)
+            {
+                var meta = cur.GetComponent<AshfoxNodeMeta>();
+                if (meta != null)
+                {
+                    string role = meta.ashfoxRole;
+                    if (interiorProps != null && role == "interior_props" && (flags & ScopeFlags.InteriorProps) == 0)
+                        interiorProps.Add((cur, cur.position));
+                    if (lodGroups != null && meta.ashfoxTier >= 0 && meta.ashfoxTier <= 2 && cur.parent != null)
+                    {
+                        if (!lodGroups.TryGetValue(cur.parent, out var slots)) lodGroups[cur.parent] = slots = new Transform[3];
+                        if (slots[meta.ashfoxTier] == null) slots[meta.ashfoxTier] = cur;
+                    }
+                    if (cur != root)
+                    {
+                        if (role == "interior_props") flags |= ScopeFlags.InteriorProps;
+                        if (role == "horizon" || (meta.hasCastShadow && !meta.ashfoxCastShadow)) flags |= ScopeFlags.HorizonOrNoShadow;
+                    }
+                    flags = ApplyMetaFlags(meta, flags);
+                    if (meta.ashfoxInstancedScatter) scatterOwner = cur;
+                }
+                if (renderers != null) { var r = cur.GetComponent<Renderer>(); if (r != null) renderers.Add((r, meta, scatterOwner, flags)); }
+                for (int i = 0; i < cur.childCount; i++) Walk(cur.GetChild(i), flags, scatterOwner);
+            }
+            Walk(root, baseFlags, baseScatter);
+        }
+
         public static bool ShouldDisableShadows(Renderer r, Transform stop)
         {
             if (r == null) return false;
-            if (
-                HasNoShadowMeta(r.transform, stop) ||
-                IsUnderRole(r.transform, stop, "horizon") ||
-                IsUnderRole(r.transform, stop, "interior_props") ||
-                IsUnderRole(r.transform, stop, "flora_ground") ||
-                IsUnderLodTier(r.transform, stop, 2)
-            )
-                return true;
-            foreach (var m in r.sharedMaterials)
+            for (var cur = r.transform; cur != null && cur != stop; cur = cur.parent)
             {
-                if (m == null) continue;
-                string n = NormalizeMaterialName(m.name);
-                if (n == "world_flora_mask")
-                    return true;
+                var meta = cur.GetComponent<AshfoxNodeMeta>();
+                if (meta == null) continue;
+                if ((meta.hasCastShadow && !meta.ashfoxCastShadow) || meta.ashfoxTier == 2) return true;
+                string role = meta.ashfoxRole;
+                if (role == "horizon" || role == "interior_props" || role == "flora_ground") return true;
             }
+            foreach (var m in r.sharedMaterials)
+                if (m != null && NormalizeMaterialName(m.name) == "world_flora_mask") return true;
             return false;
         }
 
@@ -94,23 +143,12 @@
         {
             if (scope == null) return 0;
             var groups = new Dictionary<Transform, Transform[]>();
-            var stack = new Stack<Transform>();
-            stack.Push(scope.transform);
-            while (stack.Count > 0)
-            {
-                var cur = stack.Pop();
-                int tier = ReadAshfoxTier(cur);
-                if (tier >= 0 && cur.parent != null)
-                {
-                    if (!groups.TryGetValue(cur.parent, out var slots))
-                    {
-                        slots = new Transform[3];
-                        groups[cur.parent] = slots;
-                    }
-                    if (slots[tier] == null) slots[tier] = cur;
-                }
-                for (int i = 0; i < cur.childCount; i++) stack.Push(cur.GetChild(i));
-            }
+            ScanScope(scope, null, null, groups);
+            return AttachLodGroupsFromMap(groups, distances, radius);
+        }
+
+        internal static int AttachLodGroupsFromMap(Dictionary<Transform, Transform[]> groups, float[] distances = null, float radius = 0f)
+        {
             int attached = 0;
             foreach (var kv in groups)
             {
@@ -156,18 +194,7 @@
         public static void CollectInteriorProps(GameObject scope, List<(Transform tr, Vector3 pos)> dst)
         {
             if (scope == null || dst == null) return;
-            var stack = new Stack<Transform>();
-            stack.Push(scope.transform);
-            while (stack.Count > 0)
-            {
-                var cur = stack.Pop();
-                if (ReadAshfoxRole(cur) == "interior_props")
-                {
-                    dst.Add((cur, cur.position));
-                    continue;
-                }
-                for (int i = 0; i < cur.childCount; i++) stack.Push(cur.GetChild(i));
-            }
+            ScanScope(scope, null, dst, null);
         }
 
         public static float ChunkDistanceSq(AshfoxWorldChunkMeta meta, int cx, int cz, float manifestSize, float chunkSize, float gltfX, float worldZ)
