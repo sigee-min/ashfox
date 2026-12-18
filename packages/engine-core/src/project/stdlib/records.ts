@@ -5,6 +5,7 @@ import { choices, compareText, suggestionText } from '@ashfox/internal-contracts
 import type { TypedDesign } from '../program/syntax/schemas';
 import { parseLexedProgram } from '../program/syntax/blockParser';
 import { lexProgramSource } from '../program/syntax/lex';
+import { readProvenanceEntry, writeProvenanceEntry } from '../source/cache';
 import { parseFailureError, SourceFailureError, sourceLocation } from '../source/failure';
 
 type SchemaId = TypedDesign['schema'];
@@ -75,7 +76,7 @@ export const readRecordModule = (
   return { kind: parsed.file!.top.kind, statements, designs, typedDesigns, checks, aliases, spans };
 };
 
-type RecordModule = ReturnType<typeof readRecordModule>;
+export type RecordModule = ReturnType<typeof readRecordModule>;
 export interface RecordScope {
   readonly records: RecordRegistry;
   readonly module: (file: string) => RecordModule | undefined;
@@ -117,16 +118,19 @@ const readRecords = (
   reject: Reject,
   cache?: RecordModuleCache,
 ) => {
-  const known = cache?.get(file);
-  if (known !== undefined) return known;
   const source = read(file);
+  const cached = readProvenanceEntry<RecordModule | null, string | undefined>(
+    cache,
+    file,
+    (prev) => prev === source,
+  );
+  if (cached.hit) return cached.value;
   const lexical = source === undefined ? undefined : lexProgramSource(source);
   const unit =
     source !== undefined && lexical && declaresRecords(lexical)
       ? readRecordModule(file, source, reject, { unitKey: file }, lexical)
       : null;
-  cache?.set(file, unit);
-  return unit;
+  return writeProvenanceEntry(cache, file, unit, source);
 };
 
 /** One closed entry, with its effective index dependencies and deduplicated source paths. */

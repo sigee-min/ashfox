@@ -19,8 +19,10 @@ import {
   readRecordModule,
   singleModuleRecords,
   type RecordEntry,
+  type RecordModule,
   type RecordModuleCache,
 } from '../../project/stdlib/records';
+import { readProvenanceEntry } from '../../project/source/cache';
 import { resolveImportPath } from '../../project/stdlib/resolve';
 import { WorldInputError } from '../../project/world';
 import { failWorld, failWorldImport } from '../../project/world/parseSpec';
@@ -84,7 +86,12 @@ const parseModule = (
 ) => {
   let unit;
   try {
-    unit = cache?.get(file) ?? readRecordModule(file, source, failWorld);
+    const cached = readProvenanceEntry<RecordModule | null, string | undefined>(
+      cache,
+      file,
+      (prev) => prev === source,
+    );
+    unit = (cached.hit ? cached.value : null) ?? readRecordModule(file, source, failWorld);
   } catch (error) {
     return rethrowLookParseError(file, error);
   }
