@@ -191,10 +191,10 @@ export const resolveSettings = (
 ): AshfoxSettings => {
   if (layers.every((layer) => layer === undefined)) return DEFAULT_ASHFOX_SETTINGS;
   const [single] = layers;
-  if (layers.length === 1 && single && resolvedSettings.has(single))
+  if (layers.length === 1 && single !== undefined && resolvedSettings.has(single))
     return single as AshfoxSettings;
   const validated = layers.map((raw, i) =>
-    raw ? validateSettingsLayer(raw, `settings[${i}]`) : undefined,
+    raw === undefined ? undefined : validateSettingsLayer(raw, `settings[${i}]`),
   );
   const settings = deepFreeze(
     mergeSettingsOverrides(DEFAULT_ASHFOX_SETTINGS, ...validated),

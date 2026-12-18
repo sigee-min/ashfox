@@ -2,13 +2,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { Snapshot } from '@ashfox/asset-build';
+import { checkNodeSnapshot, compileNodeBundle, type Snapshot } from '@ashfox/asset-build';
 import {
   ASHFOX_WORKSPACE_FORMAT,
   ASHFOX_WORKSPACE_VERSION,
   DEFAULT_ASHFOX_SETTINGS,
+  SettingsInputError,
   compileDirectoryWorkspace,
   readDirectoryWorkspace,
+  resolveSettings,
+  validateSettingsLayer,
   type AshfoxSettingsOverride,
 } from '@ashfox/engine-core';
 import { planWorkspaceExecution } from '../../../../packages/asset-build/src/node/entryPlan';
@@ -54,7 +57,7 @@ const structurePackage = {
 const low = { world: { village: { prop_density: 0 } } } as const;
 const high = { world: { village: { prop_density: 2 } } } as const;
 
-const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-identity-'));
+const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-identity-')));
 const fixture = (world: boolean, settings?: AshfoxSettingsOverride): Snapshot => {
   const configuration = JSON.stringify({
     format: ASHFOX_WORKSPACE_FORMAT,
@@ -119,7 +122,54 @@ const compare = (snapshot: Snapshot, settings?: AshfoxSettingsOverride) => {
   };
 };
 
-try {
+const INVALID_ROOTS: readonly unknown[] = [false, 0, '', null];
+const asOverride = (value: unknown): AshfoxSettingsOverride => value as AshfoxSettingsOverride;
+
+const expectedRootDiagnostic = (value: unknown, sourceLabel: string): SettingsInputError => {
+  try {
+    validateSettingsLayer(value, sourceLabel);
+  } catch (error) {
+    assert.ok(error instanceof SettingsInputError);
+    return error;
+  }
+  assert.fail(`expected validateSettingsLayer to reject ${String(value)}`);
+};
+
+const assertSameSettingsError = (actual: unknown, expected: SettingsInputError): boolean => {
+  assert.ok(actual instanceof SettingsInputError);
+  assert.equal(actual.code, expected.code);
+  assert.equal(actual.pointer, expected.pointer);
+  assert.equal(actual.expected, expected.expected);
+  assert.equal(actual.message, expected.message);
+  return true;
+};
+
+const run = async () => {
+  assert.equal(resolveSettings(undefined), DEFAULT_ASHFOX_SETTINGS);
+  assert.equal(resolveSettings(undefined, undefined), DEFAULT_ASHFOX_SETTINGS);
+  const empty = resolveSettings({});
+  assert.deepEqual(empty, DEFAULT_ASHFOX_SETTINGS);
+  assert.ok(Object.isFrozen(empty));
+  const zeroLeaf = resolveSettings({ world: { aoStrength: 0 } });
+  assert.equal(zeroLeaf.world.aoStrength, 0);
+  assert.ok(Object.isFrozen(zeroLeaf));
+  assert.equal(resolveSettings(zeroLeaf, {}).world.aoStrength, 0);
+  const resetLeaf = resolveSettings(zeroLeaf, DEFAULT_ASHFOX_SETTINGS);
+  assert.equal(resetLeaf.world.aoStrength, DEFAULT_ASHFOX_SETTINGS.world.aoStrength);
+  assert.ok(Object.isFrozen(resetLeaf));
+  for (const bad of INVALID_ROOTS) {
+    const alone = expectedRootDiagnostic(bad, 'settings[0]');
+    assert.throws(
+      () => resolveSettings(asOverride(bad)),
+      (err) => assertSameSettingsError(err, alone),
+    );
+    const layered = expectedRootDiagnostic(bad, 'settings[1]');
+    assert.throws(
+      () => resolveSettings({ world: { aoStrength: 0 } }, asOverride(bad)),
+      (err) => assertSameSettingsError(err, layered),
+    );
+  }
+
   const snapshot = fixture(true);
   const a = compare(snapshot, low);
   const b = compare(snapshot, high);
@@ -146,7 +196,71 @@ try {
     code: 'settings.invalid',
   });
   const structures = fixture(false);
+  const configuredStructures = fixture(false, low);
   assert.deepEqual(compare(structures, low), compare(structures, high));
-} finally {
-  fs.rmSync(directory, { recursive: true, force: true });
-}
+
+  const coldRejectCacheDir = path.join(directory, 'cold-reject-cache');
+  const warmCacheDir = path.join(directory, 'warm-cache');
+  for (const snap of [structures, configuredStructures]) {
+    const firstExpected = expectedRootDiagnostic(INVALID_ROOTS[0], 'settings[1]');
+    await assert.rejects(
+      () =>
+        checkNodeSnapshot(snap, undefined, {
+          cacheDir: coldRejectCacheDir,
+          settings: asOverride(INVALID_ROOTS[0]),
+        }),
+      (err) => assertSameSettingsError(err, firstExpected),
+    );
+    await assert.rejects(
+      () =>
+        compileNodeBundle(snap, 'settings-contract', undefined, {
+          cacheDir: coldRejectCacheDir,
+          settings: asOverride(INVALID_ROOTS[0]),
+        }),
+      (err) => assertSameSettingsError(err, firstExpected),
+    );
+    assert.equal(fs.existsSync(coldRejectCacheDir), false);
+
+    const coldCheck = await checkNodeSnapshot(snap, undefined, { cacheDir: warmCacheDir });
+    const warmCheck = await checkNodeSnapshot(snap, undefined, { cacheDir: warmCacheDir });
+    assert.deepEqual(warmCheck, coldCheck);
+
+    const coldBuild = await compileNodeBundle(snap, 'settings-contract', undefined, {
+      cacheDir: warmCacheDir,
+    });
+    const warmBuild = await compileNodeBundle(snap, 'settings-contract', undefined, {
+      cacheDir: warmCacheDir,
+    });
+    assert.equal(warmBuild.receipt.sourceHash, coldBuild.receipt.sourceHash);
+    assert.equal(warmBuild.receipt.requestKey, coldBuild.receipt.requestKey);
+    assert.equal(warmBuild.bundleHash, coldBuild.bundleHash);
+    assert.deepEqual(warmBuild.catalog, coldBuild.catalog);
+
+    for (const bad of INVALID_ROOTS) {
+      const expected = expectedRootDiagnostic(bad, 'settings[1]');
+      await assert.rejects(
+        () =>
+          checkNodeSnapshot(snap, undefined, {
+            cacheDir: warmCacheDir,
+            settings: asOverride(bad),
+          }),
+        (err) => assertSameSettingsError(err, expected),
+      );
+      await assert.rejects(
+        () =>
+          compileNodeBundle(snap, 'settings-contract', undefined, {
+            cacheDir: warmCacheDir,
+            settings: asOverride(bad),
+          }),
+        (err) => assertSameSettingsError(err, expected),
+      );
+    }
+  }
+};
+
+run()
+  .finally(() => fs.rmSync(directory, { recursive: true, force: true }))
+  .catch((error: unknown) => {
+    console.error(error);
+    process.exit(1);
+  });
