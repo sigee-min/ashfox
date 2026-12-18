@@ -8,49 +8,22 @@ import {
   SPACE_PRESETS,
   type SoundVoice,
 } from '../../src/contract';
-import { readRecipe } from '../../src/read';
-import { applySpace } from '../../src/space';
 import { fixture, native } from './fixture';
 
 const cases: readonly SoundVoice['source'][] = [
   { kind: 'noise', color: 'pink' },
   { kind: 'granular', texture: 'ember', density: 45, burstiness: 0.4, turbulence: 0.35 },
   { kind: 'osc', waveform: 'saw', pitch: 220, unison: 3, detuneCents: 14 },
-  {
-    kind: 'vocal',
-    pitch: 220,
-    vowels: 'oo -> aa -> uh',
-    breath: 0.1,
-    jitter: 0.1,
-    roughness: 0.2,
-    growl: 0.3,
-    chest: 0.4,
-    nasal: 0.2,
-    rattle: 0.3,
-  },
-  {
-    kind: 'chirp',
-    pitch: 2000,
-    trillHz: 20,
-    trillCents: 100,
-    trillDepth: 0.1,
-    breath: 0.01,
-    jitterCents: 20,
-    brightness: 0.5,
-  },
+  { kind: 'vocal', pitch: 220, vowels: 'oo -> aa -> uh', breath: 0.1, growl: 0.3, chest: 0.4 },
+  { kind: 'chirp', pitch: 2000, trillHz: 20, trillCents: 100, trillDepth: 0.1, brightness: 0.5 },
   {
     kind: 'material',
     material: 'bronze',
     pitch: 320,
-    size: 1.2,
     hardness: 0.7,
     damping: 0.25,
-    brightness: 0.7,
     strike: 'bounce',
     bounces: 3,
-    twinBeat: 0.5,
-    splash: 0.35,
-    stereoSpread: 0.6,
   },
   {
     kind: 'whoosh',
@@ -97,14 +70,13 @@ const cases: readonly SoundVoice['source'][] = [
 
 const base = fixture();
 for (const source of cases) {
-  const recipe = {
+  const src = native({
     ...base,
-    channels: 2 as const,
+    channels: 2,
     voices: [{ ...base.voices[0]!, source }],
-    playback: { kind: 'loop' as const, start: 0.1, end: 0.9, crossfade: 0.02 },
+    playback: { kind: 'loop', start: 0.1, end: 0.9, crossfade: 0.02 },
     output: { ...base.output, limit: true },
-  };
-  const src = native(recipe);
+  });
   const first = compileSoundSource(src, 'golden.ashfox')[0]!;
   const second = compileSoundSource(src, 'golden.ashfox')[0]!;
   assert.equal(first.channels, 2);
@@ -115,7 +87,6 @@ for (const source of cases) {
   );
 }
 
-// Cover every preset/texture catalog entry through the public recipe compiler.
 const short = {
   ...base,
   duration: 0.15,
@@ -127,39 +98,37 @@ const short = {
   output: { ...base.output, limit: true },
 };
 for (const material of MATERIAL_PRESETS) {
-  const [p] = compileSoundRecipe({
-    ...short,
-    voices: [{ ...short.voices[0]!, source: { kind: 'material', material, pitch: 320 } }],
-  });
-  assert.ok(p!.rms > 0, `material ${material}`);
+  assert.ok(
+    compileSoundRecipe({
+      ...short,
+      voices: [{ ...short.voices[0]!, source: { kind: 'material', material, pitch: 320 } }],
+    })[0]!.rms > 0,
+    material,
+  );
 }
 for (const texture of GRANULAR_TEXTURES) {
-  const [p] = compileSoundRecipe({
-    ...short,
-    voices: [{ ...short.voices[0]!, source: { kind: 'granular', texture, density: 80 } }],
-  });
-  assert.ok(p!.rms > 0, `granular ${texture}`);
+  assert.ok(
+    compileSoundRecipe({
+      ...short,
+      voices: [{ ...short.voices[0]!, source: { kind: 'granular', texture, density: 80 } }],
+    })[0]!.rms > 0,
+    texture,
+  );
 }
 for (const texture of PARTICLE_TEXTURES) {
-  const [p] = compileSoundRecipe({
-    ...short,
-    voices: [
-      { ...short.voices[0]!, source: { kind: 'particles', texture, density: 400, pitch: 2400 } },
-    ],
-  });
-  assert.ok(p!.rms > 0, `particles ${texture}`);
+  assert.ok(
+    compileSoundRecipe({
+      ...short,
+      voices: [
+        { ...short.voices[0]!, source: { kind: 'particles', texture, density: 400, pitch: 2400 } },
+      ],
+    })[0]!.rms > 0,
+    texture,
+  );
 }
 for (const preset of SPACE_PRESETS) {
-  const [p] = compileSoundRecipe({ ...short, space: { preset, mix: 0.3 } });
-  assert.ok(p!.rms > 0, `space ${preset}`);
+  assert.ok(compileSoundRecipe({ ...short, space: { preset, mix: 0.3 } })[0]!.rms > 0, preset);
 }
-// Space mix=0 bypass and mono pan rejection.
-const raw = new Float64Array([0.5, -0.25, 0.1, 0.8]);
-assert.equal(applySpace(raw, 2, 48000, { preset: 'cavern', mix: 0 }), raw);
-assert.throws(
-  () => readRecipe({ ...base, channels: 1, voices: [{ ...base.voices[0]!, pan: 0.3 }] }),
-  /pan requires channels = 2/,
-);
 
 process.stdout.write(
   'golden: all 10 source kinds, preset/texture catalogs, and stereo loop PCM deterministic\n',

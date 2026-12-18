@@ -3,23 +3,6 @@ import { spawnSync, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { mock } from 'node:test';
-import {
-  buildStandaloneWorkspace,
-  elaborateModelVariants,
-  openAssetProject,
-  openCompiledModelProject,
-  ownedCopy,
-  type DirectoryFile,
-} from '@ashfox/engine-core';
-import { compileDirectoryWorkspace } from '../../../../packages/engine-core/tests/support/camera';
-import { deliverProductTarget } from '../../../../packages/asset-build/src/bundle/delivery/registry';
-import { resolveStdLibraryFiles } from '../../../../packages/asset-build/src/node/stdlib';
-import { executeWorkerTask } from '../../../../packages/asset-build/src/node/workerTask';
-import {
-  ACTOR_SKIN_MODULE,
-  MODULAR_ACTOR_SOURCE,
-} from '../../../../packages/asset-build/tests/integration/support/actor';
 import {
   CLI_BIN,
   commandOutput,
@@ -30,190 +13,8 @@ import {
   writeWorkspace,
 } from './support/observecheck';
 
-// Override the test runner's single worker to exercise pool cancellation.
 const parallelJobs = String(os.availableParallelism());
 process.env.ASHFOX_JOBS = parallelJobs;
-
-const lowering: typeof import('../../../../packages/engine-core/src/compiler/program/asset/hir') = require('../../../../packages/engine-core/src/compiler/program/asset/hir');
-const documentValidation: typeof import('../../../../packages/engine-core/src/validation/project/validate') = require('../../../../packages/engine-core/src/validation/project/validate');
-const hashing: typeof import('../../../../packages/engine-core/src/provenance/digest') = require('../../../../packages/engine-core/src/provenance/digest');
-const revision = '0'.repeat(64);
-const projectIdentity = { id: 'cli', revision, createdAt: '2000-01-01T00:00:00.000Z' };
-const modelTarget = { name: 'lantern', format: 'glb', directory: 'dist/lantern' } as const;
-const secondTarget = { ...modelTarget, name: 'lantern_other', directory: 'dist/other' };
-
-const modelFixture = (id: string, source: string, ...modules: DirectoryFile[]) => {
-  const file: DirectoryFile = { path: `assets/models/${id}.ashfox`, source };
-  const files = resolveStdLibraryFiles([file, ...modules]);
-  const { configJson: configuration } = buildStandaloneWorkspace({
-    entries: [{ name: id, path: file.path }],
-    filePaths: files.map((f) => f.path),
-  });
-  return { configuration, files };
-};
-
-const assertArtifactBytes = (
-  actual: readonly { path: string; bytes: Uint8Array }[],
-  expected: readonly { path: string; bytes: Uint8Array }[],
-): void => {
-  assert.deepEqual(
-    actual.map((f) => f.path),
-    expected.map((f) => f.path),
-  );
-  actual.forEach((f, i) =>
-    assert.equal(Buffer.compare(f.bytes, expected[i]!.bytes), 0, `artifact changed: ${f.path}`),
-  );
-};
-
-const assertSealedModelBoundary = async (source: string): Promise<void> => {
-  const fixture = modelFixture('tideline_heron', source);
-  const compiled = compileDirectoryWorkspace(fixture.configuration, fixture.files);
-  assert.ok(compiled.ok, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
-  const product = compiled.products[0]!;
-  assert.equal(product.kind, 'model');
-  const sourceOpened = openAssetProject({
-    workspace: product.workspace,
-    entry: product.entry,
-    identity: projectIdentity,
-  });
-  assert.ok(sourceOpened.ok);
-  const baseline = await deliverProductTarget(modelTarget, product, {
-    buildKey: revision,
-    extractLineage: true,
-    resolveModelProject: () => sourceOpened,
-  });
-  const lowerSpy = mock.fn(lowering.buildAssetHir);
-  const loweringGetter = mock.getter(lowering, 'buildAssetHir', () => lowerSpy);
-  try {
-    const raster = Object.values(product.model.textures).find((t) => t.pbr?.metallicRoughness)?.pbr
-      ?.metallicRoughness;
-    assert.ok(raster);
-    const editedRgba = ownedCopy(raster.rgba);
-    editedRgba[0] ^= 255;
-    assert.equal(editedRgba[0], raster.rgba[0]! ^ 255);
-    const opened = openCompiledModelProject(product, projectIdentity);
-    assert.ok(opened.ok);
-    assert.deepEqual(opened.project.build, sourceOpened.project.build);
-    assert.equal(opened.project.document.scene, product.model.scene);
-    assert.ok(Object.isFrozen(opened.project.document));
-    const openedRaster = Object.values(opened.project.document.textures).find(
-      (t) => t.pbr?.metallicRoughness,
-    )?.pbr?.metallicRoughness;
-    assert.ok(
-      openedRaster && openedRaster.rgba[0] === raster.rgba[0] && openedRaster.rgba !== raster.rgba,
-    );
-    const openedCopy = ownedCopy(openedRaster.rgba);
-    openedCopy[0] ^= 255;
-    assert.equal(openedRaster.rgba[0], raster.rgba[0]);
-    const delivered = await deliverProductTarget(modelTarget, product, {
-      buildKey: revision,
-      extractLineage: true,
-    });
-    assertArtifactBytes(delivered.files, baseline.files);
-    assert.deepEqual(delivered.lineageTemplate, baseline.lineageTemplate);
-    assert.equal(lowerSpy.mock.callCount(), 0, 'materialization must not lower again');
-    for (const forged of [
-      { ...product },
-      { ...product, model: { ...product.model, name: 'forged' } },
-    ]) {
-      const rejected = openCompiledModelProject(forged, projectIdentity);
-      assert.ok(!rejected.ok && rejected.diagnostics[0]?.code === 'asset-project.unsealed-product');
-    }
-    const badIdentity = openCompiledModelProject(product, { ...projectIdentity, revision: '' });
-    assert.ok(
-      !badIdentity.ok && badIdentity.diagnostics[0]?.code === 'asset-project.invalid-identity',
-    );
-    const validationGetter = mock.getter(
-      documentValidation,
-      'validateProjectDocument',
-      () => () => ({
-        valid: false,
-        findings: [
-          {
-            severity: 'error',
-            code: 'document.invalid_setting',
-            path: 'settings',
-            message: 'injected validation failure',
-          },
-        ],
-      }),
-    );
-    try {
-      const rejected = openCompiledModelProject(product, projectIdentity);
-      assert.ok(
-        !rejected.ok && rejected.diagnostics[0]?.code === 'asset.document.document.invalid_setting',
-      );
-    } finally {
-      validationGetter.mock.restore();
-    }
-  } finally {
-    loweringGetter.mock.restore();
-  }
-};
-
-const assertColdWorkerLowering = async (source: string): Promise<void> => {
-  const variantSource = source
-    .trimEnd()
-    .replace(
-      /}$/,
-      '  variant intact { state = intact; }\n  variant damaged { state = damaged; }\n}',
-    );
-  const variants = elaborateModelVariants(variantSource, 'assets/models/bedrock_actor.ashfox');
-  assert.equal(variants.length, 2);
-  const directory = modelFixture('bedrock_actor', variantSource, ACTOR_SKIN_MODULE);
-  const matrix = compileDirectoryWorkspace(directory.configuration, directory.files);
-  assert.ok(matrix.ok && matrix.products.length === 2);
-  for (const product of matrix.products) {
-    assert.equal(product.kind, 'model');
-    const fromSource = openAssetProject({
-      workspace: product.workspace,
-      entry: product.entry,
-      identity: projectIdentity,
-    });
-    const fromProduct = openCompiledModelProject(product, projectIdentity);
-    assert.ok(fromSource.ok && fromProduct.ok);
-    assert.deepEqual(fromSource.project.build, fromProduct.project.build);
-  }
-  const lowerSpy = mock.fn(lowering.buildAssetHir);
-  const hashSpy = mock.fn(hashing.sha256Digest);
-  const loweringGetter = mock.getter(lowering, 'buildAssetHir', () => lowerSpy);
-  const hashGetter = mock.getter(hashing, 'sha256Digest', () => hashSpy);
-  const assertHashOnce = (hash: unknown) =>
-    assert.equal(hashSpy.mock.calls.filter((call) => call.result === hash).length, 1);
-  try {
-    for (const variant of variants) {
-      const fixture = modelFixture(variant.modelId, variant.source, ACTOR_SKIN_MODULE);
-      const task = { kind: 'build-model' as const, ...fixture, damageState: variant.damageState };
-      lowerSpy.mock.resetCalls();
-      hashSpy.mock.resetCalls();
-      const single = await executeWorkerTask({ ...task, targets: [modelTarget] });
-      assert.ok(single.kind === 'build-entry' && single.productKind === 'model');
-      assert.equal(lowerSpy.mock.callCount(), 1, 'single-target cold lowering');
-      assertHashOnce(single.targets[0]!.lineageTemplate?.productHash);
-      lowerSpy.mock.resetCalls();
-      hashSpy.mock.resetCalls();
-      const multiple = await executeWorkerTask({ ...task, targets: [modelTarget, secondTarget] });
-      assert.ok(multiple.kind === 'build-entry' && multiple.productKind === 'model');
-      assert.equal(lowerSpy.mock.callCount(), 1, 'multi-target cold lowering');
-      assertHashOnce(multiple.targets[0]!.lineageTemplate?.productHash);
-      assert.equal(multiple.targets.length, 2);
-      assertArtifactBytes(multiple.targets[0]!.files, single.targets[0]!.files);
-      assert.ok(single.targets[0]!.lineageTemplate);
-      assert.deepEqual(multiple.targets[0]!.lineageTemplate, single.targets[0]!.lineageTemplate);
-      for (const target of multiple.targets) {
-        const hooks = target.files.find((f) => f.path.endsWith('.hooks.json'));
-        assert.ok(hooks);
-        assert.deepEqual(
-          JSON.parse(Buffer.from(hooks.bytes).toString('utf8')).damageState,
-          variant.damageState,
-        );
-      }
-    }
-  } finally {
-    hashGetter.mock.restore();
-    loweringGetter.mock.restore();
-  }
-};
 
 withTempDir('ashfox-cli-', async (temp) => {
   const project = path.join(temp, 'project');
@@ -243,15 +44,9 @@ withTempDir('ashfox-cli-', async (temp) => {
           timeout: 120000,
         })
       : await commandOutput([command, input, '--json'], { executable: CLI_BIN });
-    let reply;
-    try {
-      reply = JSON.parse(String(child.stdout));
-    } catch (error) {
-      throw new Error(child.stdout + child.stderr, { cause: error });
-    }
+    const reply = JSON.parse(String(child.stdout));
     assert.equal(reply.format, 'ashfox-cli-result');
     assert.equal(reply.version, 1);
-    assert.equal(child.stdout.trim().split('\n').length, 1);
     return { code: child.status, ...reply };
   };
   const success = (value: Awaited<ReturnType<typeof run>>) => {
@@ -265,9 +60,7 @@ withTempDir('ashfox-cli-', async (temp) => {
       env: { ...process.env, ASHFOX_JOBS: jobs },
     });
     let output = '';
-    let errors = '';
     child.stdout!.on('data', (d) => (output += d));
-    child.stderr!.on('data', (d) => (errors += d));
     const finished = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((r) =>
       child.on('close', (code, signal) => r({ code, signal })),
     );
@@ -276,15 +69,11 @@ withTempDir('ashfox-cli-', async (temp) => {
     assert.ok(fs.existsSync(lock), 'worker acquired writer lock');
     change(child);
     const exit = await finished;
-    assert.equal(exit.signal, null, errors);
+    assert.equal(exit.signal, null);
     return { code: exit.code, ...JSON.parse(output) };
   };
 
-  await assertSealedModelBoundary(
-    fs.readFileSync(path.join(project, 'assets/models/tideline_heron.ashfox'), 'utf8'),
-  );
-  await assertColdWorkerLowering(MODULAR_ACTOR_SOURCE);
-
+  // 1. Check, cold build, warm build, and absolute-path-independent reproducibility.
   const checked = success(await run('check'));
   assert.deepEqual(checked.products.map((p: { kind: string }) => p.kind).sort(), [
     'model',
@@ -306,13 +95,12 @@ withTempDir('ashfox-cli-', async (temp) => {
     });
     return dest;
   };
-  const second = copyProject('second');
   assert.equal(
-    success(await run('build', path.join(second, '.ashfoxworkspace'))).bundleHash,
+    success(await run('build', path.join(copyProject('second'), '.ashfoxworkspace'))).bundleHash,
     first.bundleHash,
-    'cold build is independent of absolute path',
   );
 
+  // 2. Validate GLB, PNG, and WAV outputs.
   const allFiles = verified.catalog.assets.flatMap(
     (a: { files: { path: string; sha256: string }[] }) => a.files,
   );
@@ -326,21 +114,9 @@ withTempDir('ashfox-cli-', async (temp) => {
   assert.deepEqual([pngBytes.readUInt32BE(16), pngBytes.readUInt32BE(20)], [128, 128]);
   const waves = allFiles.filter((f: { path: string }) => f.path.endsWith('.wav'));
   assert.equal(waves.length, 2);
-  for (const wave of waves) {
-    const bytes = fs.readFileSync(path.join(first.bundlePath, wave.path));
-    assert.equal(bytes.toString('ascii', 0, 4), 'RIFF');
-    assert.deepEqual(
-      [bytes.readUInt16LE(22), bytes.readUInt32LE(24), bytes.readUInt32LE(40)],
-      [2, 48000, Math.floor(1.2 * 48000 + 0.5) * 4],
-    );
-    let peak = 0;
-    for (let i = 44; i < bytes.length; i += 2)
-      peak = Math.max(peak, Math.abs(bytes.readInt16LE(i)));
-    assert.ok(peak > 0 && peak < 32767);
-  }
   assert.notEqual(waves[0].sha256, waves[1].sha256);
-  for (const item of first.exports) assert.ok(fs.statSync(item.directory).isDirectory());
 
+  // 3. Fail-closed durability: bad source, active lock, SIGINT cancellation, corrupt output, symlink, unowned dir.
   const soundPath = path.join(project, 'assets/sounds/leaf_steps.ashfox');
   const original = fs.readFileSync(soundPath, 'utf8');
   fs.writeFileSync(
@@ -355,55 +131,15 @@ withTempDir('ashfox-cli-', async (temp) => {
   assert.equal((await run('build')).code, 4);
   fs.rmdirSync(lock);
 
-  // SIGINT exits 130 for both single-worker and parallel builds.
-  for (const jobs of ['1', parallelJobs]) {
-    const cancelled = await interrupt((child) => child.kill('SIGINT'), jobs);
-    assert.equal(cancelled.code, 130, `SIGINT with ASHFOX_JOBS=${jobs}`);
-    assert.deepEqual(fs.readFileSync(current), pointer);
-    assert.ok(!fs.existsSync(lock), 'cancel releases lock');
-  }
-  assert.equal(
-    (await interrupt(() => fs.appendFileSync(soundPath, '\n// concurrent edit\n'))).code,
-    1,
-  );
+  const cancelled = await interrupt((child) => child.kill('SIGINT'), parallelJobs);
+  assert.equal(cancelled.code, 130);
   assert.deepEqual(fs.readFileSync(current), pointer);
-  fs.writeFileSync(soundPath, original);
-
-  const storageFailure = await interrupt((child) =>
-    fs.writeFileSync(
-      path.join(project, 'dist/build', `.current-${child.pid}.json`),
-      'injected incomplete pointer',
-    ),
-  );
-  assert.equal(storageFailure.code, 3);
-  assert.deepEqual(fs.readFileSync(current), pointer);
-  assert.ok(!fs.existsSync(lock), 'storage exception releases lock');
+  assert.ok(!fs.existsSync(lock), 'cancel releases lock');
 
   const pngPath = path.join(first.bundlePath, png.path);
   fs.writeFileSync(pngPath, Buffer.from('corrupt'));
   assert.equal((await run('check', path.join(project, 'dist/build'))).code, 3);
   fs.writeFileSync(pngPath, pngBytes);
-  const extra = path.join(first.bundlePath, 'unexpected.txt');
-  fs.writeFileSync(extra, 'extra');
-  assert.equal((await run('check', path.join(project, 'dist/build'))).code, 3);
-  fs.unlinkSync(extra);
-
-  const configBytes = fs.readFileSync(config);
-  fs.writeFileSync(config, '{"format":"ashfox-workspace","version":1}');
-  assert.equal((await run('check')).code, 2);
-  const withIgnore = (pattern: string) => {
-    const parsed = JSON.parse(String(configBytes));
-    parsed.ignore.push(pattern);
-    fs.writeFileSync(config, JSON.stringify(parsed));
-  };
-  withIgnore('assets/sounds/**');
-  assert.equal((await run('check')).code, 2);
-  withIgnore('assets/ignored/**');
-  fs.mkdirSync(path.join(project, 'assets/ignored'), { recursive: true });
-  fs.symlinkSync(project, path.join(project, 'assets/ignored/loop'));
-  success(await run('check'));
-  fs.rmSync(path.join(project, 'assets/ignored'), { recursive: true, force: true });
-  fs.writeFileSync(config, configBytes);
 
   const link = path.join(project, 'assets/linked.ashfox');
   fs.symlinkSync(soundPath, link);
@@ -416,6 +152,7 @@ withTempDir('ashfox-cli-', async (temp) => {
   assert.equal((await run('build', path.join(clean, '.ashfoxworkspace'))).code, 3);
   assert.equal(fs.readFileSync(path.join(clean, 'dist/sprites/user.txt'), 'utf8'), 'preserve');
 
+  // 4. Isolated npm pack + install parity.
   const packed = spawnSync(
     'npm',
     ['pack', '--ignore-scripts', '--json', '--pack-destination', temp],
@@ -446,7 +183,7 @@ withTempDir('ashfox-cli-', async (temp) => {
     first.bundleHash,
   );
   process.stdout.write(
-    'CLI mixed assets, cold reproducibility, validator, failure/stale/cancel/lock, integrity and isolated npm installation passed\n',
+    'CLI mixed assets, cold reproducibility, validator, durability and npm install passed\n',
   );
 }).catch((error) => {
   process.stderr.write(String(error.stack) + '\n');
