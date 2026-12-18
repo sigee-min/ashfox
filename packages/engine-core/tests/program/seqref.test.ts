@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { parseSoundUnit } from '@ashfox/audio-core';
 import { compileDirectoryWorkspace } from '../../src';
+import { makeDirectoryConfig } from '../project/harness';
 
 // `seq <id> = alias.seq_id;` instantiates an exported module sequence, so std motion cue ids
 // (which name std `export seq`s) can be declared by a sound entry without re-authoring steps.
@@ -19,27 +20,9 @@ const virtualLibs = new Map([
 
 const compile = (entry: string) =>
   compileDirectoryWorkspace(
-    JSON.stringify({
-      format: 'ashfox-workspace',
-      version: 1,
+    makeDirectoryConfig({
       name: 'seq_ref',
-      packages: [
-        {
-          name: 'app',
-          root: 'assets',
-          manifest: {
-            format: 'ashfox-package',
-            version: 1,
-            entries: [{ name: 'sfx', path: 'sounds/sfx.ashfox' }],
-            modules: [],
-            dependencies: [],
-          },
-        },
-      ],
-      include: ['assets/**/*.ashfox'],
-      ignore: [],
-      build: { directory: 'dist/build' },
-      exports: [],
+      entries: [{ name: 'sfx', path: 'sounds/sfx.ashfox' }],
     }),
     [{ path: 'assets/sounds/sfx.ashfox', source: entry }],
     virtualLibs,

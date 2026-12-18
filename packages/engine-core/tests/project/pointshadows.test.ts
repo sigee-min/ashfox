@@ -143,6 +143,30 @@ export async function run() {
   const gl = renderer.getContext();
   const baseTextures = renderer.info.memory.textures;
 
+  const makeWallAndLamp = () => {
+    const wall = new THREE.Mesh(
+      new THREE.PlaneGeometry(16, 16),
+      new THREE.MeshLambertMaterial({ color: 0xffffff }),
+    );
+    wall.position.set(9.0, 0, 0);
+    wall.rotation.y = -Math.PI / 2;
+    wall.receiveShadow = true;
+    const lamp = new THREE.PointLight(0xffffff, 120, 20, 1.5);
+    lamp.castShadow = true;
+    lamp.shadow.mapSize.set(128, 128);
+    return { wall, lamp };
+  };
+  const warmUpShadow = (s: THREE.Scene, lamp: THREE.PointLight, cam: THREE.PerspectiveCamera) => {
+    const ctrl = createWorldPointShadows(6);
+    ctrl.attach(s);
+    ctrl.select(lamp, true);
+    for (let f = 0; f <= POINT_SHADOW_FADE_FRAMES + 1; f++) {
+      ctrl.advance();
+      renderRgba(renderer, s, cam);
+    }
+    return ctrl;
+  };
+
   // A. Static + dynamic depth-blit composition produces identical rendered shadows to a fresh full bake.
   const parityDiffs: number[] = [];
   let shadowDarkensWall = false;
@@ -153,16 +177,7 @@ export async function run() {
 
     const buildScene = () => {
       const s = new THREE.Scene();
-      const wall = new THREE.Mesh(
-        new THREE.PlaneGeometry(16, 16),
-        new THREE.MeshLambertMaterial({ color: 0xffffff }),
-      );
-      wall.position.set(9.0, 0, 0);
-      wall.rotation.y = -Math.PI / 2;
-      wall.receiveShadow = true;
-      const lamp = new THREE.PointLight(0xffffff, 120, 20, 1.5);
-      lamp.castShadow = true;
-      lamp.shadow.mapSize.set(128, 128);
+      const { wall, lamp } = makeWallAndLamp();
       const wallNear = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.6, 0.6), new THREE.MeshLambertMaterial());
       wallNear.position.set(3.5, 0, -0.6);
       wallNear.castShadow = true;
@@ -178,14 +193,8 @@ export async function run() {
 
     const split = buildScene();
     markPointCasterDynamic(split.mover);
-    const ctrl = createWorldPointShadows(6);
-    ctrl.attach(split.s);
-    ctrl.select(split.lamp, true);
     // Warm up fade to full shadow intensity.
-    for (let f = 0; f <= POINT_SHADOW_FADE_FRAMES + 1; f++) {
-      ctrl.advance();
-      renderRgba(renderer, split.s, cam);
-    }
+    const ctrl = warmUpShadow(split.s, split.lamp, cam);
 
     const ref = buildScene();
     for (const [x, y, z] of [
@@ -199,13 +208,7 @@ export async function run() {
       ref.s.updateMatrixWorld(true);
       ctrl.advance();
       const splitPx = renderRgba(renderer, split.s, cam);
-      const refCtrl = createWorldPointShadows(6);
-      refCtrl.attach(ref.s);
-      refCtrl.select(ref.lamp, true);
-      for (let f = 0; f <= POINT_SHADOW_FADE_FRAMES + 1; f++) {
-        refCtrl.advance();
-        renderRgba(renderer, ref.s, cam);
-      }
+      const refCtrl = warmUpShadow(ref.s, ref.lamp, cam);
       const refPx = renderRgba(renderer, ref.s, cam);
       parityDiffs.push(maxPixelDiff(splitPx, refPx));
       if (x === 2.5) {
@@ -232,28 +235,13 @@ export async function run() {
     cam.position.set(5.0, 0, 0);
     cam.lookAt(9.0, 0, 0);
     const scene = new THREE.Scene();
-    const wall = new THREE.Mesh(
-      new THREE.PlaneGeometry(16, 16),
-      new THREE.MeshLambertMaterial({ color: 0xffffff }),
-    );
-    wall.position.set(9.0, 0, 0);
-    wall.rotation.y = -Math.PI / 2;
-    wall.receiveShadow = true;
-    const lamp = new THREE.PointLight(0xffffff, 120, 20, 1.5);
-    lamp.castShadow = true;
-    lamp.shadow.mapSize.set(128, 128);
+    const { wall, lamp } = makeWallAndLamp();
     const caster = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.8, 0.8), new THREE.MeshLambertMaterial());
     caster.position.set(3.0, 0, 0);
     caster.castShadow = true;
     scene.add(wall, lamp, caster);
 
-    const ctrl = createWorldPointShadows(6);
-    ctrl.attach(scene);
-    ctrl.select(lamp, true);
-    for (let f = 0; f <= POINT_SHADOW_FADE_FRAMES + 1; f++) {
-      ctrl.advance();
-      renderRgba(renderer, scene, cam);
-    }
+    const ctrl = warmUpShadow(scene, lamp, cam);
     const shadowedLuma = meanLuma(renderRgba(renderer, scene, cam));
     // Promote static caster explicitly to dynamic, then move it out of +X face.
     markPointCasterDynamic(caster);

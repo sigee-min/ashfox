@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import type { StructureGrid } from '../../src';
 import {
   emptyMesh,
   evaluateFixtureQuality,
@@ -55,19 +56,13 @@ const testHardGates = (): void => {
   }
 };
 
-const testBareBoxVsRichBuilding = (): void => {
-  const bare = buildBareBox({ door: true, roof: true });
-  const bareRep = evaluateFixtureQuality(bare.grid, 0, emptyMesh);
-  assert.equal(
-    bareRep.hardGates.every((g) => g.passed),
-    true,
-    JSON.stringify(bareRep.hardGates.filter((g) => !g.passed)),
-  );
-  assert.ok(bareRep.score < 55, `Expected bare box < 55, got ${bareRep.score}`);
-  assert.equal(bareRep.passed, false);
-  assert.ok(bareRep.topDeductions.length > 0);
-
-  const rich = makeGrid([13, 14, 13], {
+const twoFloorRoomGraph = (
+  overrides: Omit<Partial<StructureGrid>, 'openings'> & {
+    readonly extraOpenings?: StructureGrid['openings'];
+  } = {},
+): Partial<StructureGrid> => {
+  const { extraOpenings = [], ...rest } = overrides;
+  return {
     floors: [
       { name: 'ground', y: 0, height: 4 },
       { name: 'upper', y: 4, height: 4 },
@@ -99,37 +94,60 @@ const testBareBoxVsRichBuilding = (): void => {
         to: [6, 2, 11],
         hinge: 'left',
       },
-      { kind: 'window', room: 'hall', wall: 'south', from: [3, 2, 11], to: [3, 3, 11] },
+      ...extraOpenings,
     ],
     hasRoofTrim: true,
     roofCount: 1,
-    chimneyCount: 1,
-    customPlacements: [
-      {
-        x: 5,
-        y: 1,
-        z: 12,
-        assetAlias: 's#lantern',
-        fallbackState: 'minecraft:lantern[hanging=false]',
-        facing: 'south',
+    ...rest,
+  };
+};
+
+const testBareBoxVsRichBuilding = (): void => {
+  const bare = buildBareBox({ door: true, roof: true });
+  const bareRep = evaluateFixtureQuality(bare.grid, 0, emptyMesh);
+  assert.equal(
+    bareRep.hardGates.every((g) => g.passed),
+    true,
+    JSON.stringify(bareRep.hardGates.filter((g) => !g.passed)),
+  );
+  assert.ok(bareRep.score < 55, `Expected bare box < 55, got ${bareRep.score}`);
+  assert.equal(bareRep.passed, false);
+  assert.ok(bareRep.topDeductions.length > 0);
+
+  const rich = makeGrid(
+    [13, 14, 13],
+    twoFloorRoomGraph({
+      extraOpenings: [
+        { kind: 'window', room: 'hall', wall: 'south', from: [3, 2, 11], to: [3, 3, 11] },
+      ],
+      chimneyCount: 1,
+      customPlacements: [
+        {
+          x: 5,
+          y: 1,
+          z: 12,
+          assetAlias: 's#lantern',
+          fallbackState: 'minecraft:lantern[hanging=false]',
+          facing: 'south',
+        },
+        {
+          x: 7,
+          y: 1,
+          z: 12,
+          assetAlias: 's#pillar',
+          fallbackState: 'minecraft:chiseled_stone_bricks',
+          facing: 'south',
+        },
+      ],
+      semanticStats: {
+        roomCount: 2,
+        facadeCount: 4,
+        stairCount: 1,
+        weatheringCount: 1,
+        rawSetCount: 1,
       },
-      {
-        x: 7,
-        y: 1,
-        z: 12,
-        assetAlias: 's#pillar',
-        fallbackState: 'minecraft:chiseled_stone_bricks',
-        facing: 'south',
-      },
-    ],
-    semanticStats: {
-      roomCount: 2,
-      facadeCount: 4,
-      stairCount: 1,
-      weatheringCount: 1,
-      rawSetCount: 1,
-    },
-  });
+    }),
+  );
   fillBox(rich.set, [1, 0, 1], [11, 0, 11], 'minecraft:cobblestone');
   fillBox(rich.set, [2, 0, 2], [10, 0, 10], 'minecraft:oak_planks');
   fillBox(rich.set, [1, 1, 1], [11, 8, 11], 'minecraft:white_terracotta');
@@ -301,69 +319,38 @@ const testDualGridMassingAndTrimBonuses = (): void => {
 
 const testStairHardGates = (): void => {
   const evalStair = (blockEntry: boolean, blockExit: boolean, sealWall: boolean) => {
-    const g = makeGrid([13, 12, 13], {
-      floors: [
-        { name: 'ground', y: 0, height: 4 },
-        { name: 'upper', y: 4, height: 4 },
-      ],
-      rooms: [
-        {
-          name: 'hall',
-          kind: 'living',
-          acousticSpace: 'timber_room',
-          from: [1, 0, 1],
-          to: [11, 4, 11],
-          enclosed: true,
+    const g = makeGrid(
+      [13, 12, 13],
+      twoFloorRoomGraph({
+        stairs: [
+          {
+            id: 'stair_0',
+            inRoom: 'hall',
+            style: 'straight',
+            yFrom: 0,
+            yTo: 4,
+            facing: 'east',
+            exitFacing: 'east',
+            stepCells: [0, 1, 2, 3].map((i) => [4 + i, 1 + i, 5] as const),
+            entryCells: [
+              [3, 1, 5],
+              [2, 1, 5],
+            ],
+            exitCells: [
+              [8, 5, 5],
+              [9, 5, 5],
+            ],
+          },
+        ],
+        semanticStats: {
+          roomCount: 2,
+          facadeCount: 1,
+          stairCount: 1,
+          weatheringCount: 0,
+          rawSetCount: 0,
         },
-        {
-          name: 'loft',
-          kind: 'bedroom',
-          acousticSpace: 'small_chamber',
-          from: [1, 4, 1],
-          to: [11, 8, 11],
-          enclosed: true,
-        },
-      ],
-      openings: [
-        {
-          kind: 'door',
-          room: 'hall',
-          wall: 'south',
-          from: [6, 1, 11],
-          to: [6, 2, 11],
-          hinge: 'left',
-        },
-      ],
-      stairs: [
-        {
-          id: 'stair_0',
-          inRoom: 'hall',
-          style: 'straight',
-          yFrom: 0,
-          yTo: 4,
-          facing: 'east',
-          exitFacing: 'east',
-          stepCells: [0, 1, 2, 3].map((i) => [4 + i, 1 + i, 5] as const),
-          entryCells: [
-            [3, 1, 5],
-            [2, 1, 5],
-          ],
-          exitCells: [
-            [8, 5, 5],
-            [9, 5, 5],
-          ],
-        },
-      ],
-      hasRoofTrim: true,
-      roofCount: 1,
-      semanticStats: {
-        roomCount: 2,
-        facadeCount: 1,
-        stairCount: 1,
-        weatheringCount: 0,
-        rawSetCount: 0,
-      },
-    });
+      }),
+    );
     const fills: readonly [[number, number, number], [number, number, number], string][] = [
       [[1, 0, 1], [11, 0, 11], 'minecraft:oak_planks'],
       [[1, 1, 1], [11, 8, 11], 'minecraft:white_terracotta'],

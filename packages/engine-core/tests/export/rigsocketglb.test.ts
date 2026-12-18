@@ -5,16 +5,17 @@ import assert from 'node:assert/strict';
 import {
   compileProjectBundleResolved,
   emptyHooksDocument,
-  encodeCanonicalPng,
-  exportProductionProjectResolved,
   openAssetProject,
-  rasterizeTexture,
   readExportAdapterInput,
   readGlbAshfoxMeta,
   type HooksDocument,
   type ModelArmorMeta,
   type ModelRigMeta,
 } from '../../src';
+import {
+  exportModelProductToGlb as exportProductGlb,
+  makeDirectoryConfig,
+} from '../project/harness';
 import { quatFromMat4 } from '../../src/animation/quat';
 import { multiplyMat4, trsMat4 } from '../../src/export/targets/gltf/mesh/transform';
 import { canonicalQuaternionFromEuler } from '../../src/model/transform';
@@ -38,34 +39,15 @@ const exportModelProductToGlb = async (
     { kind: 'model' }
   >,
 ): Promise<{ readonly bytes: Uint8Array; readonly gltf: GltfDocument }> => {
-  const entryName = prod.entry.entryName;
-  const opened = openAssetProject({
-    workspace: prod.workspace,
-    entry: prod.entry,
-    identity: { id: entryName, revision: 'r1', createdAt: '2026-01-01T00:00:00.000Z' },
-  });
-  assert.equal(opened.ok, true);
-  if (!opened.ok) throw new Error('open failed');
-  const doc = opened.project.document;
-  const textures = new Map(Object.values(doc.textures).map((t) => [t.source.key, t]));
-  const bundle = await exportProductionProjectResolved(
-    opened.project,
-    { target: 'glb', modelPath: entryName },
-    {
+  const { bytes } = await exportProductGlb(prod, {
+    modelPath: prod.entry.entryName,
+    exportOptions: {
       hooks: prod.hooks,
       rigContract: prod.telemetry?.rigContract,
       rigSockets: prod.telemetry?.rigSockets,
-      resolveBlob: async (ref) => {
-        const tex = textures.get(ref.key);
-        return tex
-          ? { bytes: encodeCanonicalPng(rasterizeTexture(doc, tex)), contentType: 'image/png' }
-          : null;
-      },
     },
-  );
-  const glbFile = bundle.files.find((f) => f.kind === 'binary' && f.role === 'model');
-  assert.ok(glbFile?.kind === 'binary');
-  return { bytes: glbFile.data, gltf: parseGlbJson<GltfDocument>(glbFile.data) };
+  });
+  return { bytes, gltf: parseGlbJson<GltfDocument>(bytes) };
 };
 
 const compileModelToGlb = async (
@@ -73,27 +55,11 @@ const compileModelToGlb = async (
   entryPath: string,
   source: string,
 ): Promise<{ readonly bytes: Uint8Array; readonly gltf: GltfDocument }> => {
-  const cfg = JSON.stringify({
-    format: 'ashfox-workspace',
-    version: 1,
+  const cfg = makeDirectoryConfig({
     name: 'rig_socket_glb_test',
-    packages: [
-      {
-        name: 'models',
-        root: 'assets/models',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          dependencies: [],
-          entries: [{ name: entryName, path: entryPath }],
-          modules: [],
-        },
-      },
-    ],
-    include: ['assets/**/*.ashfox'],
-    ignore: [],
-    build: { directory: 'dist/build' },
-    exports: [],
+    packageName: 'models',
+    root: 'assets/models',
+    entries: [{ name: entryName, path: entryPath }],
   });
   const compiled = compileDirectoryWorkspace(
     cfg,
@@ -519,27 +485,9 @@ const testStdSpinFullTurns = async (): Promise<void> => {
   const virtualLibs = loadStdLibsCached();
   const openSpinModel = (name: string, source: string) => {
     const compiled = compileDirectoryWorkspace(
-      JSON.stringify({
-        format: 'ashfox-workspace',
-        version: 1,
+      makeDirectoryConfig({
         name: 'stdspin',
-        packages: [
-          {
-            name: 'app',
-            root: 'assets',
-            manifest: {
-              format: 'ashfox-package',
-              version: 1,
-              entries: [{ name, path: `models/${name}.ashfox` }],
-              modules: [],
-              dependencies: [],
-            },
-          },
-        ],
-        include: ['assets/**/*.ashfox'],
-        ignore: [],
-        build: { directory: 'dist/build' },
-        exports: [],
+        entries: [{ name, path: `models/${name}.ashfox` }],
       }),
       [{ path: `assets/models/${name}.ashfox`, source }],
       virtualLibs,

@@ -18,8 +18,7 @@ import {
   computeStageEmissiveGain,
 } from '../../../../packages/library/sdk/three/core/worldAtmoMath';
 import { LIGHT_ACTIVE_RANGE_M } from '../../../../packages/library/sdk/three/core/worldLights';
-import type { AshfoxWorldNightLight } from '../../../../packages/library/sdk/three/core/worldTypes';
-import { GOLDEN, NIGHT, NOON, baseAtmosphere } from '../support/worldatmo';
+import { GOLDEN, NIGHT, NOON, baseAtmosphere, makeStreetLamps } from '../support/worldatmo';
 
 const TIERS: readonly LookQualityTier[] = ['mobile', 'balanced', 'high', 'ultra'];
 const LIGHT_BAKE_ATTR = WORLD_LIGHT_ST_ATTRIBUTE.toLowerCase();
@@ -131,17 +130,7 @@ const assertTierCsmAndPcss = (): void => {
 };
 
 const assertTierPointLights = (): void => {
-  const lamps: AshfoxWorldNightLight[] = Array.from({ length: 40 }, (_, i) => ({
-    id: `lamp_${i}`,
-    sourceKind: 'poi',
-    fixture: 'street_lamp',
-    position: [i % 2 ? 3 : -3, 3, 6 + i * 1.2],
-    color: '#ffc27a',
-    radius: 12,
-    intensity: 45,
-    shadow: true,
-    flicker: 0,
-  }));
+  const lamps = makeStreetLamps(40, { flicker: 0 });
   const cam = new THREE.PerspectiveCamera();
   cam.lookAt(0, 0, 1);
   cam.updateMatrixWorld(true);

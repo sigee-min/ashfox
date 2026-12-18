@@ -17,6 +17,7 @@ import {
   type StructureProduct,
   type StructureSourceUnit,
 } from '../../src/index';
+import { makeDirectoryConfig } from '../project/harness';
 import { compileDirectoryWorkspace } from '../support/camera';
 import { assertValidGlb, parseGlb, SELF_CONTAINED_GLB_OPTIONS } from '../support/glb';
 import { testStructureSource } from '../support/structuresource';
@@ -405,27 +406,12 @@ assert.equal(
 );
 
 // 14. Workspace compilation exposes design variants under stable design keys.
-const workspaceConfig = JSON.stringify({
-  format: 'ashfox-workspace',
-  version: 1,
+const workspaceConfig = makeDirectoryConfig({
   name: 'tree-variants',
-  packages: [
-    {
-      name: 'trees',
-      root: 'assets/structures',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        dependencies: [],
-        entries: [{ name: 'oak_test', path: 'oak_test.ashfox' }],
-        modules: [],
-      },
-    },
-  ],
-  include: ['assets/**/*.ashfox'],
-  ignore: [],
-  build: { directory: 'build' },
-  exports: [],
+  packageName: 'trees',
+  root: 'assets/structures',
+  entries: [{ name: 'oak_test', path: 'oak_test.ashfox' }],
+  buildDir: 'build',
 });
 const workspace = compileDirectoryWorkspace(workspaceConfig, [
   { path: 'assets/structures/oak_test.ashfox', source: TREE_SRC },

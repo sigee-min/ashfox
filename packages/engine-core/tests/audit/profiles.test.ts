@@ -7,7 +7,7 @@ import {
   sliceShowcaseWorkspaceCached,
   showcaseEntryNames,
 } from '../support/showcasecache';
-import { compileAndAuditDirModel, modelWorkspaceConfig } from './harness';
+import { compileAndAuditDirModel, minimalRootRig, modelWorkspaceConfig } from './harness';
 
 const stdLibs = loadStdLibsCached();
 
@@ -81,14 +81,7 @@ for (const product of gallery.products) {
   const report = evaluateAssetQuality(product);
   if (report.profile === 'prop') props.set(product.entry.entryName, report);
 }
-const minRig = `  resource R : rig_contract {
-    handedness = right;
-    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
-    joint root { parent = none; role = root; frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } channels = rotation; mirror = none; }
-  }
-  skeleton Skel : R {
-    bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
-  }`;
+const minRig = minimalRootRig('Skel');
 
 const blockSingleSource = (densePattern: boolean): string => `ashfox 1
 model test_block {

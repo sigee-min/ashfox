@@ -1,35 +1,21 @@
+import { makeDirectoryConfig } from '../project/harness';
 import { compileDirectoryWorkspace } from './camera';
 
 export const compileFiles = (entry: string, files: readonly { path: string; source: string }[]) => {
   const entryFile = files.find((f) => f.path === entry);
   const entryMatch = entryFile?.source.match(/\bmodel\s+(\S+)/u);
   const entryName = entryMatch?.[1] ?? 'hygiene';
-  const cfg = JSON.stringify({
-    format: 'ashfox-workspace',
-    version: 1,
+  const cfg = makeDirectoryConfig({
     name: 'hygiene',
-    packages: [
-      {
-        name: 'hygiene',
-        root: 'assets/models',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          dependencies: [],
-          entries: [{ name: entryName, path: entry }],
-          modules: files
-            .filter((f) => f.path !== entry)
-            .map((f) => ({
-              path: f.path,
-              subpath: `./${f.path.replace(/\.ashfox$/u, '')}`,
-            })),
-        },
-      },
-    ],
-    include: ['assets/**/*.ashfox'],
-    ignore: [],
-    build: { directory: 'dist/build' },
-    exports: [],
+    packageName: 'hygiene',
+    root: 'assets/models',
+    entries: [{ name: entryName, path: entry }],
+    modules: files
+      .filter((f) => f.path !== entry)
+      .map((f) => ({
+        path: f.path,
+        subpath: `./${f.path.replace(/\.ashfox$/u, '')}`,
+      })),
   });
   return compileDirectoryWorkspace(
     cfg,

@@ -95,10 +95,11 @@ export const bakedExportedWorld = (clip: ClipSpec, baked: BakedClip, t: number) 
   return exportedWorld(clip.rig.joints, pose);
 };
 
-export const legClip = (
+export const ikLegClip = (
   id: string,
-  hipRestScale: Vec3,
+  joints: readonly RigJoint[],
   tracks: readonly JointTrack[],
+  pole: Vec3 = [0, 0, 1],
 ): ClipSpec => ({
   id,
   name: id,
@@ -106,18 +107,13 @@ export const legClip = (
   fps: 20,
   loop: 'once',
   rig: {
-    joints: [
-      joint('hip', null, [0, 3.6, 0], hipRestScale),
-      joint('thigh', 'hip', [0.3, 0, 0]),
-      joint('shin', 'thigh', [0, -1, 0]),
-      joint('foot', 'shin', [0, -1, 0]),
-    ],
+    joints,
     ikLimbs: [
       {
         id: 'leg',
         chain: ['thigh', 'shin'],
         endEffectorId: 'foot',
-        pole: [0, 0, 1],
+        pole,
         ground: 0,
         footLockWindows: [{ start: 0, end: 1 }],
       },
@@ -125,6 +121,18 @@ export const legClip = (
   },
   layers: [{ id: 'base', mode: 'base', tracks }],
 });
+
+export const legClip = (id: string, hipRestScale: Vec3, tracks: readonly JointTrack[]): ClipSpec =>
+  ikLegClip(
+    id,
+    [
+      joint('hip', null, [0, 3.6, 0], hipRestScale),
+      joint('thigh', 'hip', [0.3, 0, 0]),
+      joint('shin', 'thigh', [0, -1, 0]),
+      joint('foot', 'shin', [0, -1, 0]),
+    ],
+    tracks,
+  );
 
 /**
  * The IK solve must land the exported (glTF-composed) foot on its planted ground anchor and

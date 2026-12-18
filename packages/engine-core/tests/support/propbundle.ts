@@ -6,6 +6,7 @@ import type { ModelPropBundle } from '../../src/export/targets/gltf/world/worldM
 import type { CompiledModel } from '../../src/model/compiled';
 
 import { fixtureModelPath, propSource, markerFile, finishFile, markerPackage } from './propmodel';
+import { makeDirectoryConfig } from '../project/harness';
 import { compileDirectoryWorkspace } from './camera';
 import {
   compileDirectoryDiskCached,
@@ -111,27 +112,12 @@ export const assertValidPropGeometry = (label: string, geom: ModelPropBundle['so
 export const sedanModels = (): ReadonlyMap<string, CompiledModel> => {
   const path = 'assets/models/parked.ashfox';
   const source = readFileSync(join(__dirname, 'parked.ashfox'), 'utf8');
-  const cfg = JSON.stringify({
-    format: 'ashfox-workspace',
-    version: 1,
+  const cfg = makeDirectoryConfig({
     name: 'sedan_fixture',
-    packages: [
-      {
-        name: 'models',
-        root: 'assets/models',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          entries: [{ name: 'parked', path: 'parked.ashfox' }],
-          modules: [{ subpath: './sedan', path: 'sedan.ashfox' }],
-          dependencies: [],
-        },
-      },
-    ],
-    include: ['assets/**/*.ashfox'],
-    ignore: [],
-    build: { directory: 'dist/build' },
-    exports: [],
+    packageName: 'models',
+    root: 'assets/models',
+    entries: [{ name: 'parked', path: 'parked.ashfox' }],
+    modules: [{ subpath: './sedan', path: 'sedan.ashfox' }],
   });
   const res = compileDirectoryWorkspace(
     cfg,

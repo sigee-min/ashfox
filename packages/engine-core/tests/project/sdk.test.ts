@@ -20,7 +20,12 @@ import {
 } from '../../src';
 import { dryWorld, gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 import { registerTest } from '../support/pending';
-import { REPO_ROOT, assertTokens, loadThreeSdk, makeDirectoryConfig } from './harness';
+import {
+  assertTokens,
+  loadThreeSdk,
+  makeDirectoryConfig,
+  strictThreeCompilerOptions,
+} from './harness';
 
 const SAMPLE_MANIFEST: RuntimeManifestFixture = {
   name: 'demo',
@@ -188,35 +193,12 @@ const RUNTIME_MANIFEST = gameWireFixture(SAMPLE_MANIFEST.assets);
 
     const threeFile = path.join(temp, 'ashfox-three.ts');
     fs.writeFileSync(threeFile, threeSource, 'utf8');
-    const program = ts.createProgram([threeFile], {
-      target: ts.ScriptTarget.ES2022,
-      module: ts.ModuleKind.CommonJS,
-      moduleResolution: ts.ModuleResolutionKind.Node10,
-      strict: true,
-      noImplicitAny: true,
-      strictNullChecks: true,
-      noUnusedLocals: true,
-      noUnusedParameters: true,
-      noEmit: true,
-      skipLibCheck: true,
-      esModuleInterop: true,
-      lib: ['lib.es2022.d.ts', 'lib.dom.d.ts'],
-      baseUrl: REPO_ROOT,
-      paths: {
-        three: ['node_modules/@types/three/index.d.ts'],
-        'three/examples/jsm/loaders/GLTFLoader.js': [
-          'node_modules/@types/three/examples/jsm/loaders/GLTFLoader.d.ts',
-        ],
-        'three/examples/jsm/libs/meshopt_decoder.module.js': [
-          'node_modules/@types/three/examples/jsm/libs/meshopt_decoder.module.d.ts',
-        ],
-        'three/examples/jsm/csm/CSM.js': ['node_modules/@types/three/examples/jsm/csm/CSM.d.ts'],
-        'three/examples/jsm/postprocessing/*': [
-          'node_modules/@types/three/examples/jsm/postprocessing/*',
-        ],
-        'meshoptimizer/decoder': ['node_modules/meshoptimizer/meshopt_decoder.d.ts'],
-      },
-    });
+    const program = ts.createProgram(
+      [threeFile],
+      strictThreeCompilerOptions({
+        paths: { 'meshoptimizer/decoder': ['node_modules/meshoptimizer/meshopt_decoder.d.ts'] },
+      }),
+    );
     const diagnostics = ts.getPreEmitDiagnostics(program);
     assert.equal(
       diagnostics.length,

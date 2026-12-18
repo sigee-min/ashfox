@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
+import { REPO_ROOT, strictThreeCompilerOptions, transpileThreeModule } from '../project/harness';
 
-export const REPO_ROOT = path.resolve(__dirname, '../../../..');
+export { REPO_ROOT };
 
 export const THROUGH_WORLD = `ashfox 1
 world sub_corridor {
@@ -158,46 +159,12 @@ world cellar_keep {
 export const compileStrictThree = (code: string, tempDir: string): string => {
   const tsPath = path.join(tempDir, 'ashfox-three.ts');
   fs.writeFileSync(tsPath, code, 'utf8');
-  const opts: ts.CompilerOptions = {
-    target: ts.ScriptTarget.ES2022,
-    module: ts.ModuleKind.CommonJS,
-    moduleResolution: ts.ModuleResolutionKind.Node10,
-    strict: true,
-    noImplicitAny: true,
-    strictNullChecks: true,
-    noUnusedLocals: true,
-    noUnusedParameters: true,
-    noEmit: true,
-    skipLibCheck: true,
-    esModuleInterop: true,
-    lib: ['lib.es2022.d.ts', 'lib.dom.d.ts'],
-    baseUrl: REPO_ROOT,
-    paths: {
-      three: ['node_modules/@types/three/index.d.ts'],
-      'three/examples/jsm/loaders/GLTFLoader.js': [
-        'node_modules/@types/three/examples/jsm/loaders/GLTFLoader.d.ts',
-      ],
-      'three/examples/jsm/libs/meshopt_decoder.module.js': [
-        'node_modules/@types/three/examples/jsm/libs/meshopt_decoder.module.d.ts',
-      ],
-      'three/examples/jsm/csm/CSM.js': ['node_modules/@types/three/examples/jsm/csm/CSM.d.ts'],
-      'three/examples/jsm/postprocessing/*': [
-        'node_modules/@types/three/examples/jsm/postprocessing/*',
-      ],
-    },
-  };
-  const prog = ts.createProgram([tsPath], opts);
+  const prog = ts.createProgram([tsPath], strictThreeCompilerOptions());
   const diags = ts.getPreEmitDiagnostics(prog);
   assert.equal(
     diags.length,
     0,
     diags.map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n')).join('\n'),
   );
-  return ts.transpileModule(code, {
-    compilerOptions: {
-      target: ts.ScriptTarget.ES2022,
-      module: ts.ModuleKind.CommonJS,
-      esModuleInterop: true,
-    },
-  }).outputText;
+  return transpileThreeModule(code);
 };

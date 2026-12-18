@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { makeDirectoryConfig } from '../project/harness';
 import { compileDirectoryWorkspace } from './camera';
 import { loadStdLibsCached } from './stdlibs';
 
@@ -89,27 +90,12 @@ const sources = {
 export const compileActors = (models: Readonly<Record<string, string>> = sources) => {
   return Object.entries(models).map(([name, source]) => {
     const entries = [{ name, path: name + '.ashfox' }];
-    const cfg = JSON.stringify({
-      format: 'ashfox-workspace',
-      version: 1,
+    const cfg = makeDirectoryConfig({
       name: 'motion',
-      packages: [
-        {
-          name: 'actors',
-          root: 'assets/models',
-          manifest: {
-            format: 'ashfox-package',
-            version: 1,
-            entries,
-            modules: [],
-            dependencies: [],
-          },
-        },
-      ],
-      include: ['assets/**/*.ashfox'],
-      ignore: [],
-      build: { directory: 'dist' },
-      exports: [],
+      packageName: 'actors',
+      root: 'assets/models',
+      entries,
+      buildDir: 'dist',
     });
     const result = compileDirectoryWorkspace(
       cfg,

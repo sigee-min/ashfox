@@ -13,6 +13,7 @@ import { describeBlockState } from '../../src/compiler/structure/tiles';
 import { length3, normalize3, sub3 } from '../../src/math/vec3';
 import type { Vec3 } from '../../src/model/identity';
 import { publishReadonly } from '../../src/readonlyBuffer';
+import { makeDirectoryConfig } from '../project/harness';
 import { cell } from '../support/blocks';
 import { testStructureCatalog } from '../support/look';
 import { loadStdLibsCached } from '../support/stdlibs';
@@ -127,32 +128,25 @@ export const structureGate = (report: ReturnType<typeof evaluateStructureQuality
   return found;
 };
 
+export const minimalRootRig = (skeletonName = 'S'): string => `  resource R : rig_contract {
+    handedness = right;
+    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    joint root { parent = none; role = root; frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } channels = rotation; mirror = none; }
+  }
+  skeleton ${skeletonName} : R {
+    bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
+  }`;
+
 export const modelWorkspaceConfig = (
   name = 'audit-model',
   entryName = 'main',
   fileName = 'main.ashfox',
 ): string =>
-  JSON.stringify({
-    format: 'ashfox-workspace',
-    version: 1,
+  makeDirectoryConfig({
     name,
-    packages: [
-      {
-        name,
-        root: 'assets/models',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          dependencies: [],
-          entries: [{ name: entryName, path: fileName }],
-          modules: [],
-        },
-      },
-    ],
-    include: ['assets/**/*.ashfox'],
-    ignore: [],
-    build: { directory: 'dist/build' },
-    exports: [],
+    packageName: name,
+    root: 'assets/models',
+    entries: [{ name: entryName, path: fileName }],
   });
 
 export const compileDirModel = (
