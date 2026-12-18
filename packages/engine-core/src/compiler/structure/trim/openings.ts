@@ -1,5 +1,12 @@
 import { emitRuns } from '../mesh/batch';
-import { trimVox, DIR_BIT, emitOutwardBox, emitTrimStrip, trimSolid } from './emit';
+import {
+  trimVox,
+  DIR_BIT,
+  emitOutwardBox,
+  emitOutwardBoxes,
+  emitTrimStrip,
+  trimSolid,
+} from './emit';
 import { resolveRoomTrimProfile, type V3, type TrimCtx } from './context';
 import { nativeVoxelAt, OPPOSITE, OUTWARD } from '../spatial';
 import { headerSection, resolveHeaderAccent, type TrimProfile } from './profile';
@@ -145,41 +152,17 @@ const emitHeaderCrown = (
   prof: TrimProfile,
 ): number => {
   const o = prof.slots.opening;
-  const backSkip = DIR_BIT[OPPOSITE[op.wall]];
+  const back = DIR_BIT[OPPOSITE[op.wall]];
   const { depth: d, split, cap: dTop, top, lower, upper } = headerSection(o);
-  let count =
-    emitOutwardBox(t, pos, op.wall, [0, d, rx0, rx1, 0, split, lower, backSkip | DIR_BIT.up]) +
-    emitOutwardBox(t, pos, op.wall, [
-      0,
-      dTop,
-      rx0,
-      rx1,
-      split,
-      top,
-      upper,
-      backSkip | DIR_BIT.down,
-    ]);
-  // The courses touch only over the shallower depth. Emit just the exposed ledge.
-  if (dTop > d) {
-    count += emitOutwardBox(t, pos, op.wall, [d, dTop, rx0, rx1, split, top, upper, ~DIR_BIT.down]);
-  } else if (d > dTop) {
-    count += emitOutwardBox(t, pos, op.wall, [dTop, d, rx0, rx1, 0, split, lower, ~DIR_BIT.up]);
-  }
+  const specs: Parameters<typeof emitOutwardBoxes>[3][number][] = [
+    [0, d, rx0, rx1, 0, split, lower, back | DIR_BIT.up],
+    [0, dTop, rx0, rx1, split, top, upper, back | DIR_BIT.down],
+  ];
+  if (dTop > d) specs.push([d, dTop, rx0, rx1, split, top, upper, ~DIR_BIT.down]);
+  else if (d > dTop) specs.push([dTop, d, rx0, rx1, 0, split, lower, ~DIR_BIT.up]);
   const accent = resolveHeaderAccent(prof);
-  if (accent) {
-    count += emitOutwardBox(t, pos, op.wall, [
-      dTop,
-      accent.depth,
-      rx0,
-      rx1,
-      4.2,
-      5.4,
-      accent.tile,
-      backSkip,
-      accent.layer,
-    ]);
-  }
-  return count;
+  if (accent) specs.push([dTop, accent.depth, rx0, rx1, 4.2, 5.4, accent.tile, back, accent.layer]);
+  return emitOutwardBoxes(t, pos, op.wall, specs);
 };
 
 const emitOpeningKeystone = (
@@ -246,28 +229,16 @@ const emitWindowShutters = (t: TrimCtx, op: StructureOpeningMeta, prof: TrimProf
         const h16 = (y1 - y0 + 1) * 16;
         const pos: V3 = [x, y0, z];
         const smp: V3 = [x + ox, Math.floor((y0 + y1) / 2), z + oz];
-        return (
-          emitOutwardBox(
-            t,
-            pos,
-            op.wall,
+        return emitOutwardBoxes(
+          t,
+          pos,
+          op.wall,
+          [
             [0, 1.3, u0, u1, 0.5, h16 - 0.5, shutterTile, backSkip],
-            smp,
-          ) +
-          emitOutwardBox(
-            t,
-            pos,
-            op.wall,
             [1.3, 1.9, u0 + 0.4, u1 - 0.4, 2.5, 4.0, railTile, backSkip],
-            smp,
-          ) +
-          emitOutwardBox(
-            t,
-            pos,
-            op.wall,
             [1.3, 1.9, u0 + 0.4, u1 - 0.4, h16 - 4.0, h16 - 2.5, railTile, backSkip],
-            smp,
-          )
+          ],
+          smp,
         );
       },
     );

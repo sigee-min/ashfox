@@ -2,7 +2,20 @@ import type { TerrainProfiles } from './biomeProfiles';
 import { clamp01 } from '@ashfox/internal-contracts';
 import { type WorldClimate } from '../../project/world/contract';
 
-import { computeSoilDepth } from './soilDepth';
+const computeSoilDepth = (
+  slope: number,
+  erosion: number,
+  sediment: number,
+  altAboveSea = 0,
+): number =>
+  Math.max(
+    0,
+    0.62 +
+      erosion * 0.28 +
+      Math.max(-0.35, Math.min(0.65, sediment * 0.25)) -
+      Math.max(0, slope - 0.52) * 0.78 -
+      Math.max(0, altAboveSea - 48) * 0.0065,
+  );
 
 interface BiomeSplatResult {
   readonly biomeProfiles: TerrainProfiles['biomes'];

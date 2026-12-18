@@ -210,53 +210,21 @@ const rayHorizonOcc = (
   cellSize: number,
   x: number,
   z: number,
-  dx: number,
-  dz: number,
-  diag: number,
+  d: number,
   steps: readonly number[],
 ): number => {
   const h0 = heights[z * gridSize + x]!;
-  const dirScale = diag ? cellSize * Math.SQRT2 : cellSize;
-  const maxIdx = gridSize - 1;
+  const dirScale = HBAO_DIAG[d] ? cellSize * Math.SQRT2 : cellSize;
+  const [dx, dz, maxIdx] = [HBAO_DX[d]!, HBAO_DZ[d]!, gridSize - 1];
   let maxTan = 0;
   for (let i = 0; i < steps.length; i += 1) {
     const s = steps[i]!;
-    let nx = x + dx * s;
-    let nz = z + dz * s;
-    if (nx < 0) nx = 0;
-    else if (nx > maxIdx) nx = maxIdx;
-    if (nz < 0) nz = 0;
-    else if (nz > maxIdx) nz = maxIdx;
+    const nx = Math.max(0, Math.min(maxIdx, x + dx * s));
+    const nz = Math.max(0, Math.min(maxIdx, z + dz * s));
     const slope = (heights[nz * gridSize + nx]! - h0) / (s * dirScale);
     if (slope > maxTan) maxTan = slope;
   }
   return Math.atan(maxTan) / (Math.PI * 0.5);
-};
-
-const cellHorizonSky = (
-  heights: Float32Array,
-  gridSize: number,
-  cellSize: number,
-  x: number,
-  z: number,
-  steps: readonly number[],
-): number => {
-  let occSum = 0;
-  for (let d = 0; d < 8; d += 1) {
-    occSum += rayHorizonOcc(
-      heights,
-      gridSize,
-      cellSize,
-      x,
-      z,
-      HBAO_DX[d]!,
-      HBAO_DZ[d]!,
-      HBAO_DIAG[d]!,
-      steps,
-    );
-  }
-  const vis = 1 - (occSum / 8) * 0.88;
-  return vis < 0.22 ? 0.22 : vis > 1 ? 1 : vis;
 };
 
 /** Computes multi-scale 8-direction baked heightfield horizon sky-visibility (`[0.22..1.0]`). */
@@ -270,7 +238,12 @@ export const computeHorizonSkylight = (
   for (let z = 0; z < gridSize; z += 1) {
     const rowBase = z * gridSize;
     for (let x = 0; x < gridSize; x += 1) {
-      sky[rowBase + x] = cellHorizonSky(heights, gridSize, cellSize, x, z, steps);
+      let occSum = 0;
+      for (let d = 0; d < 8; d += 1) {
+        occSum += rayHorizonOcc(heights, gridSize, cellSize, x, z, d, steps);
+      }
+      const vis = 1 - (occSum / 8) * 0.88;
+      sky[rowBase + x] = vis < 0.22 ? 0.22 : vis > 1 ? 1 : vis;
     }
   }
   return sky;

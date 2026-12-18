@@ -95,32 +95,12 @@ const emitWindowMillwork = (
 ): void => {
   const [y0, y1] = openingVerticalSpan(op);
   const trimTile = finish?.plinth_trim ? p[4] : p[2];
-  // Deep projecting window sill ledge & apron
-  emitRunStrips(
-    `op_${op.id}_sill`,
-    wc,
-    clipped,
-    1.4,
-    y0 - 1.6,
-    y0 + 0.6,
-    2.8,
-    trimTile,
-    'molding_window',
-    out,
-  );
-  emitRunStrips(
-    `op_${op.id}_apron`,
-    wc,
-    clipped,
-    0.8,
-    y0 - 2.8,
-    y0 - 1.6,
-    1.4,
-    p[2],
-    'molding_window',
-    out,
-  );
-  // Side casing jambs & projecting header lintel
+  for (const [suf, over, a, b, d, tile] of [
+    ['sill', 1.4, y0 - 1.6, y0 + 0.6, 2.8, trimTile],
+    ['apron', 0.8, y0 - 2.8, y0 - 1.6, 1.4, p[2]],
+  ] as const) {
+    emitRunStrips(`op_${op.id}_${suf}`, wc, clipped, over, a, b, d, tile, 'molding_window', out);
+  }
   emitOpeningJambs(op, wc, clipped, 1.5, 0.3, y0, y1, 1.8, trimTile, 'molding_window', out);
   emitRunStrips(
     `op_${op.id}_hd`,

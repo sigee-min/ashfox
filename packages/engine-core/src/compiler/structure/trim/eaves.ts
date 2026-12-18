@@ -175,25 +175,6 @@ const ridgeTop = (t: TrimCtx, x: number, y: number, z: number) => {
   return box.from[1] === 0 ? y + box.to[1] / 16 : null;
 };
 
-const emitRidgeFinial = (
-  t: TrimCtx,
-  pos: V3,
-  smp: V3,
-  axisX: boolean,
-  atStart: boolean,
-  baseY: number,
-  prof: TrimProfile,
-): number => {
-  const [a0, a1] = atStart ? [1, 5] : [11, 15];
-  const spec: LocalBoxSpec = {
-    from: [axisX ? a0 : 6, baseY, axisX ? 6 : a0],
-    to: [axisX ? a1 : 10, baseY + 4.2, axisX ? 10 : a1],
-    layer: prof.accentLayer,
-    tileOverride: prof.slots.crown.finialTile,
-  };
-  return emitTrimBox(t, pos, smp, spec, DIR_BIT.down);
-};
-
 const emitRidgeFinials = (
   t: TrimCtx,
   p0: V3,
@@ -206,29 +187,21 @@ const emitRidgeFinials = (
   prof: TrimProfile,
 ): number => {
   const [dx, dz] = [axisX ? 1 : 0, axisX ? 0 : 1];
-  let count = 0;
-  if (trimVox(t, p0[0] - dx, y, p0[2] - dz) <= 0) {
-    count += emitRidgeFinial(
+  const emit = (p: V3, a0: number, a1: number) =>
+    emitTrimBox(
       t,
-      [p0[0], emitY, p0[2]],
-      [p0[0], emitY, p0[2]],
-      axisX,
-      true,
-      yBase + 3.2,
-      prof,
+      [p[0], emitY, p[2]],
+      [p[0], emitY, p[2]],
+      {
+        from: [axisX ? a0 : 6, yBase + 3.2, axisX ? 6 : a0],
+        to: [axisX ? a1 : 10, yBase + 7.4, axisX ? 10 : a1],
+        layer: prof.accentLayer,
+        tileOverride: prof.slots.crown.finialTile,
+      },
+      DIR_BIT.down,
     );
-  }
-  if (hasEnd && trimVox(t, p1[0] + dx, y, p1[2] + dz) <= 0) {
-    count += emitRidgeFinial(
-      t,
-      [p1[0], emitY, p1[2]],
-      [p1[0], emitY, p1[2]],
-      axisX,
-      false,
-      yBase + 3.2,
-      prof,
-    );
-  }
+  let count = trimVox(t, p0[0] - dx, y, p0[2] - dz) <= 0 ? emit(p0, 1, 5) : 0;
+  if (hasEnd && trimVox(t, p1[0] + dx, y, p1[2] + dz) <= 0) count += emit(p1, 11, 15);
   return count;
 };
 

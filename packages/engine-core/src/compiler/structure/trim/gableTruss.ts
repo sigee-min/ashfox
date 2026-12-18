@@ -29,7 +29,6 @@ import { CARDINALS, OPPOSITE, OUTWARD } from '../spatial';
 import { buildOrientedPrismQuads } from '../mesh/shapes';
 import { type MeshCtx, type NonFullScratch } from '../mesh/batch';
 import type { Vec3 } from '../../../model/identity';
-import type { CardinalFacing } from '../../../project/structure/contract';
 import { collectBeltCourseLevels } from '../mesh/subvoxel';
 import { DIR_BIT, emitOutwardBox, emitStructureTrimBox, structureStrutEmitter } from './emit';
 import { emitChimneyCaps, emitRoofCrowns, emitRoofEavesAndBargeboards } from './eaves';
@@ -70,11 +69,9 @@ const resolveGableTrussTiles = (
 
 const emitTrussBox = (
   t: TrimCtx,
-  ax: boolean,
-  fixed: number,
+  g: GableTriangle,
   u: number,
   y: number,
-  dir: CardinalFacing,
   d1: number,
   u0: number,
   u1: number,
@@ -83,11 +80,16 @@ const emitTrussBox = (
   tile: string,
 ): number => {
   if (y1 <= y0) return 0;
-  const [ox, oz] = OUTWARD[dir];
-  const pos: V3 = [ax ? u : fixed, y, ax ? fixed : u];
-  const smp: V3 = [pos[0] + ox, y, pos[2] + oz];
+  const [ox, oz] = OUTWARD[g.dir];
+  const pos: V3 = [g.ax ? u : g.v, y, g.ax ? g.v : u];
   if (!hasClearGableFace(t, pos[0], y, pos[2], ox, oz)) return 0;
-  return emitOutwardBox(t, pos, dir, [0, d1, u0, u1, y0, y1, tile, DIR_BIT[OPPOSITE[dir]]], smp);
+  return emitOutwardBox(
+    t,
+    pos,
+    g.dir,
+    [0, d1, u0, u1, y0, y1, tile, DIR_BIT[OPPOSITE[g.dir]]],
+    [pos[0] + ox, y, pos[2] + oz],
+  );
 };
 
 const emitRowBeam = (
@@ -103,10 +105,8 @@ const emitRowBeam = (
   let count = 0;
   for (let u = row.u0; u <= row.u1; u += 1) {
     if (openings.has(u, row.y)) continue;
-    const x = g.ax ? u : g.v;
-    const z = g.ax ? g.v : u;
-    if (skipIfFraming && isWallFramingCell(t, x, row.y, z)) continue;
-    count += emitTrussBox(t, g.ax, g.v, u, row.y, g.dir, 1.45, 0, 16, y0, y1, tile);
+    if (skipIfFraming && isWallFramingCell(t, g.ax ? u : g.v, row.y, g.ax ? g.v : u)) continue;
+    count += emitTrussBox(t, g, u, row.y, 1.45, 0, 16, y0, y1, tile);
   }
   return count;
 };
@@ -120,18 +120,17 @@ const emitRowKingPost = (
   postTile: string,
   openings: GableOpenings,
 ): number => {
+  const parts: readonly (readonly [number, number, number])[] = even
+    ? [
+        [uMid, 13.6, 16],
+        [uMid + 1, 0, 2.4],
+      ]
+    : [[uMid, 6.2, 9.8]];
   let count = 0;
-  if (even) {
-    if (uMid >= row.u0 && uMid <= row.u1 && !openings.has(uMid, row.y)) {
-      count += emitTrussBox(t, g.ax, g.v, uMid, row.y, g.dir, 1.55, 13.6, 16, 0, 16, postTile);
+  for (const [u, a, b] of parts) {
+    if (u >= row.u0 && u <= row.u1 && !openings.has(u, row.y)) {
+      count += emitTrussBox(t, g, u, row.y, 1.55, a, b, 0, 16, postTile);
     }
-    if (uMid + 1 >= row.u0 && uMid + 1 <= row.u1 && !openings.has(uMid + 1, row.y)) {
-      count += emitTrussBox(t, g.ax, g.v, uMid + 1, row.y, g.dir, 1.55, 0, 2.4, 0, 16, postTile);
-    }
-    return count;
-  }
-  if (uMid >= row.u0 && uMid <= row.u1 && !openings.has(uMid, row.y)) {
-    count += emitTrussBox(t, g.ax, g.v, uMid, row.y, g.dir, 1.55, 6.2, 9.8, 0, 16, postTile);
   }
   return count;
 };
@@ -153,7 +152,7 @@ const emitQueenPostCol = (
     if (openings.has(q, row.y)) continue;
     const y0 = row.y === g.yBase ? 3.2 : 0;
     const y1 = collarRow && row.y === collarRow.y && topY === collarRow.y ? 12.2 : 16;
-    count += emitTrussBox(t, g.ax, g.v, q, row.y, g.dir, 1.35, 6.5, 9.5, y0, y1, postTile);
+    count += emitTrussBox(t, g, q, row.y, 1.35, 6.5, 9.5, y0, y1, postTile);
   }
   return count;
 };
@@ -188,12 +187,10 @@ const emitGableJambAt = (
   u0: number,
   u1: number,
   tile: string,
-): number => {
-  const x = g.ax ? u : g.v;
-  const z = g.ax ? g.v : u;
-  if (isWallFramingCell(t, x, y, z)) return 0;
-  return emitTrussBox(t, g.ax, g.v, u, y, g.dir, 1.5, u0, u1, 0, 16, tile);
-};
+): number =>
+  isWallFramingCell(t, g.ax ? u : g.v, y, g.ax ? g.v : u)
+    ? 0
+    : emitTrussBox(t, g, u, y, 1.5, u0, u1, 0, 16, tile);
 
 const emitOpeningLintel = (
   t: TrimCtx,
@@ -204,11 +201,9 @@ const emitOpeningLintel = (
   let count = 0;
   const lintelRow = g.rows[op.y1 + 1 - g.yBase];
   if (!lintelRow) return count;
-  const l0 = Math.max(lintelRow.u0, op.u0);
-  const l1 = Math.min(lintelRow.u1, op.u1);
-  for (let u = l0; u <= l1; u += 1) {
+  for (let u = Math.max(lintelRow.u0, op.u0); u <= Math.min(lintelRow.u1, op.u1); u += 1) {
     if (!isWallFramingCell(t, g.ax ? u : g.v, lintelRow.y, g.ax ? g.v : u)) {
-      count += emitTrussBox(t, g.ax, g.v, u, lintelRow.y, g.dir, 1.5, 0, 16, 0, 3.2, beamTile);
+      count += emitTrussBox(t, g, u, lintelRow.y, 1.5, 0, 16, 0, 3.2, beamTile);
     }
   }
   return count;
@@ -412,9 +407,9 @@ const emitApexBargeboardCollar = (
   let count = 0;
   for (let u = apex.u0; u <= apex.u1; u += 1) {
     if (openings.has(u, apex.y)) continue;
-    count += emitTrussBox(t, g.ax, g.v, u, apex.y, g.dir, 1.75, 1.2, 14.8, 10.5, 14.8, collarTile);
+    count += emitTrussBox(t, g, u, apex.y, 1.75, 1.2, 14.8, 10.5, 14.8, collarTile);
     if (u === Math.floor((apex.u0 + apex.u1) / 2)) {
-      count += emitTrussBox(t, g.ax, g.v, u, apex.y, g.dir, 1.85, 6.2, 9.8, 1.5, 15.5, postTile);
+      count += emitTrussBox(t, g, u, apex.y, 1.85, 6.2, 9.8, 1.5, 15.5, postTile);
     }
   }
   return count;

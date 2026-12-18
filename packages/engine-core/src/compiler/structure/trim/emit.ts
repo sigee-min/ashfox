@@ -270,6 +270,18 @@ export const emitOutwardBox = (
   return emitTrimBox(t, pos, sPos, STRIP_SCRATCH, s[7] ?? 0);
 };
 
+export const emitOutwardBoxes = (
+  t: TrimCtx,
+  pos: V3,
+  dir: CardinalFacing,
+  specs: readonly OutBoxSpec[],
+  smp?: V3,
+): number => {
+  let count = 0;
+  for (const s of specs) count += emitOutwardBox(t, pos, dir, s, smp);
+  return count;
+};
+
 export const emitTrimStrip = (
   t: TrimCtx,
   pos: V3,

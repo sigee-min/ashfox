@@ -57,19 +57,6 @@ const stampPlazaCell = (
   }
 };
 
-const stampForecourtCell = (
-  env: VillageTerrainEnv,
-  buildingsMask: BuildingMask,
-  wx: number,
-  wz: number,
-  maskVal: number,
-  surface: number,
-): void => {
-  const idx = gridCellIndex(env, wx, wz);
-  if (buildingsMask[idx] || isWetCell(env, idx)) return;
-  applyRoadLayer(env, idx, maskVal, surface);
-};
-
 const resolveForecourtSample = (
   d: number,
   l: number,
@@ -109,6 +96,12 @@ export const bakeEntryForecourt = (
   const step = Math.max(0.5, env.cellSize * 0.5);
   for (let d = depthStart; d <= depthEnd + 0.75; d += step) {
     for (let l = -halfLat - 0.75; l <= halfLat + 0.75; l += step) {
+      const idx = gridCellIndex(
+        env,
+        p.position[0] + fx * d + rx * l,
+        p.position[2] + fz * d + rz * l,
+      );
+      if (buildingsMask[idx] || isWetCell(env, idx)) continue;
       const { maskVal, surface } = resolveForecourtSample(
         d,
         l,
@@ -117,14 +110,7 @@ export const bakeEntryForecourt = (
         halfLat,
         theme,
       );
-      stampForecourtCell(
-        env,
-        buildingsMask,
-        p.position[0] + fx * d + rx * l,
-        p.position[2] + fz * d + rz * l,
-        maskVal,
-        surface,
-      );
+      applyRoadLayer(env, idx, maskVal, surface);
     }
   }
 };
@@ -378,35 +364,6 @@ export const prepareLaneGrade = (
   };
 };
 
-const applyLaneCurbIdx = (
-  env: VillageTerrainEnv,
-  buildingsMask: BuildingMask,
-  idx: number,
-  isCurb: boolean,
-): void => {
-  if (buildingsMask[idx] || isWetCell(env, idx)) return;
-  const targetMask = isCurb ? 0.72 : 0.24;
-  applyRoadLayer(env, idx, targetMask, URBAN_ROAD_SURFACE_CODES.sidewalkPaver);
-};
-
-const stampLaneCurbSegment = (
-  a: readonly [number, number, number],
-  b: readonly [number, number, number],
-  halfW: number,
-  env: VillageTerrainEnv,
-  buildingsMask: BuildingMask,
-  sidewalkW: number,
-): void => {
-  rasterizePavingSegment(env, a[0], a[2], b[0], b[2], halfW, (innerW) => {
-    const curbEnd = innerW + Math.max(env.cellSize * 1.08, sidewalkW);
-    return {
-      minDistance: innerW - 0.12,
-      maxDistance: curbEnd + 0.55,
-      paint: (idx, dist) => applyLaneCurbIdx(env, buildingsMask, idx, dist <= curbEnd),
-    };
-  });
-};
-
 /** Lays the kerb or gutter course and the verge along a village lane, cardinal or diagonal. */
 export const bakeLaneCurbBorders = (
   village: Pick<PlannedVillage, 'theme' | 'entries'>,
@@ -433,14 +390,20 @@ export const bakeLaneCurbBorders = (
   if (!theme.features.sidewalks) return;
   const halfW = lane.width * 0.5;
   const sidewalkW = lane.sidewalkWidthM ?? 0;
+  const paintCurb = (idx: number, isCurb: boolean) => {
+    if (!buildingsMask[idx] && !isWetCell(env, idx)) {
+      applyRoadLayer(env, idx, isCurb ? 0.72 : 0.24, URBAN_ROAD_SURFACE_CODES.sidewalkPaver);
+    }
+  };
   for (let i = 1; i < lane.points.length; i += 1) {
-    stampLaneCurbSegment(
-      lane.points[i - 1]!,
-      lane.points[i]!,
-      halfW,
-      env,
-      buildingsMask,
-      sidewalkW,
-    );
+    const [a, b] = [lane.points[i - 1]!, lane.points[i]!];
+    rasterizePavingSegment(env, a[0], a[2], b[0], b[2], halfW, (innerW) => {
+      const curbEnd = innerW + Math.max(env.cellSize * 1.08, sidewalkW);
+      return {
+        minDistance: innerW - 0.12,
+        maxDistance: curbEnd + 0.55,
+        paint: (idx, dist) => paintCurb(idx, dist <= curbEnd),
+      };
+    });
   }
 };
