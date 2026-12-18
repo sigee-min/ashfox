@@ -307,14 +307,12 @@ export function syncDynamicEntityWetExposure(
     syncWetCrowd(crowd, query);
     return clamped;
   }
-  const ref = prepareDynamicEntityWetExposure(root);
+  const ref = ENTITY_EXPOSURE_REFS.get(root) ?? prepareDynamicEntityWetExposure(root);
   ref.value = clamped;
-  root.traverse((obj) => {
+  root.updateWorldMatrix(true, true);
+  root.traverseVisible((obj) => {
     const inst = obj as THREE.InstancedMesh;
-    if (inst.isInstancedMesh && inst.visible && inst.geometry) {
-      syncDynamicLifeWetExposure(inst, query);
-      return;
-    }
+    if (inst.isInstancedMesh && inst.geometry) sampleWetInstances(inst, query);
   });
   return clamped;
 }

@@ -104,27 +104,26 @@
 					best = y
 		return _water_plane_y if is_nan(best) else best
 
+	func _clear_shore_map() -> void:
+		_shore_tex = null
+		_shore_bounds = Vector4.ZERO
+		_shore_range = Vector4(0.0, 1.0, 0.0, 0.0)
+		_push_shore_params()
+
 	func _rebuild_shore_map_texture() -> void:
 		if not _has_water_grid or _water_grid_w <= 0:
-			_shore_tex = null
-			_shore_bounds = Vector4.ZERO
-			_shore_range = Vector4(0.0, 1.0, 0.0, 0.0)
-			_push_wetness_params()
+			_clear_shore_map()
 			return
 		var w: int = _water_grid_w
 		var min_h: float = INF
 		var max_h: float = -INF
 		for i in range(w * w):
 			var wy: float = _water_grid_y[i]
-			if is_nan(wy):
-				continue
-			min_h = minf(min_h, wy)
-			max_h = maxf(max_h, wy)
+			if not is_nan(wy):
+				min_h = minf(min_h, wy)
+				max_h = maxf(max_h, wy)
 		if is_inf(min_h):
-			_shore_tex = null
-			_shore_bounds = Vector4.ZERO
-			_shore_range = Vector4(0.0, 1.0, 0.0, 0.0)
-			_push_wetness_params()
+			_clear_shore_map()
 			return
 		min_h -= 1.0
 		max_h += 1.0
@@ -166,28 +165,34 @@
 		var inv_span: float = 1.0 / maxf(1e-4, float(w) * 4.0)
 		_shore_bounds = Vector4(-half, -half, inv_span, inv_span)
 		_shore_range = Vector4(min_h, span_h, 1.0, 0.0)
-		_push_wetness_params()
+		_push_shore_params()
+
+	static func _shelter_range(lo: float, hi: float, origin: float, cell_size: float, limit: int) -> Vector2i:
+		var a := clampi(int(floor((lo - origin) / cell_size)), 0, limit - 1)
+		var b := clampi(int(floor((hi - 0.0001 - origin) / cell_size)), 0, limit - 1)
+		if b >= a:
+			return Vector2i(a, b)
+		var mid := clampi(int(floor(((lo + hi) * 0.5 - origin) / cell_size)), 0, limit - 1)
+		return Vector2i(mid, mid)
 
 	static func _build_chunk_shelter_grid(colliders: Array) -> Dictionary:
+		var boxes: Array = []
 		var min_x: float = INF
 		var max_x: float = -INF
 		var min_z: float = INF
 		var max_z: float = -INF
-		var count: int = 0
 		for c in colliders:
 			var kind: String = str(c.get("kind", ""))
-			if kind != "structure" and kind != "overhang" and kind != "bridge":
-				continue
 			var bmin: Array = c.get("min", [])
 			var bmax: Array = c.get("max", [])
-			if bmin.size() < 3 or bmax.size() < 3:
+			if kind not in ["structure", "overhang", "bridge"] or bmin.size() < 3 or bmax.size() < 3:
 				continue
-			count += 1
+			boxes.append([float(bmin[0]), float(bmax[0]), float(bmin[2]), float(bmax[2]), float(bmax[1])])
 			min_x = minf(min_x, float(bmin[0]))
 			max_x = maxf(max_x, float(bmax[0]))
 			min_z = minf(min_z, float(bmin[2]))
 			max_z = maxf(max_z, float(bmax[2]))
-		if count == 0:
+		if boxes.is_empty():
 			return {}
 		var cell_size: float = maxf(0.5, ceil((maxf(maxf(0.5, max_x - min_x), maxf(0.5, max_z - min_z)) / 128.0) * 2.0) * 0.5)
 		var origin_x: float = floor(min_x / cell_size) * cell_size
@@ -197,28 +202,13 @@
 		var max_top_y := PackedFloat32Array()
 		max_top_y.resize(cols * rows)
 		max_top_y.fill(-INF)
-		for c in colliders:
-			var kind: String = str(c.get("kind", ""))
-			if kind != "structure" and kind != "overhang" and kind != "bridge":
-				continue
-			var bmin: Array = c.get("min", [])
-			var bmax: Array = c.get("max", [])
-			if bmin.size() < 3 or bmax.size() < 3:
-				continue
-			var gx0: int = clampi(int(floor((float(bmin[0]) - origin_x) / cell_size)), 0, cols - 1)
-			var gx1: int = clampi(int(floor((float(bmax[0]) - 0.0001 - origin_x) / cell_size)), 0, cols - 1)
-			var gz0: int = clampi(int(floor((float(bmin[2]) - origin_z) / cell_size)), 0, rows - 1)
-			var gz1: int = clampi(int(floor((float(bmax[2]) - 0.0001 - origin_z) / cell_size)), 0, rows - 1)
-			if gx1 < gx0:
-				gx0 = clampi(int(floor(((float(bmin[0]) + float(bmax[0])) * 0.5 - origin_x) / cell_size)), 0, cols - 1)
-				gx1 = gx0
-			if gz1 < gz0:
-				gz0 = clampi(int(floor(((float(bmin[2]) + float(bmax[2])) * 0.5 - origin_z) / cell_size)), 0, rows - 1)
-				gz1 = gz0
-			var top_y: float = float(bmax[1])
-			for gz in range(gz0, gz1 + 1):
+		for b in boxes:
+			var rx := _shelter_range(b[0], b[1], origin_x, cell_size, cols)
+			var rz := _shelter_range(b[2], b[3], origin_z, cell_size, rows)
+			var top_y: float = b[4]
+			for gz in range(rz.x, rz.y + 1):
 				var row_off: int = gz * cols
-				for gx in range(gx0, gx1 + 1):
+				for gx in range(rx.x, rx.y + 1):
 					if top_y > max_top_y[row_off + gx]:
 						max_top_y[row_off + gx] = top_y
 		return {"minX": origin_x, "minZ": origin_z, "cellSize": cell_size, "cols": cols, "rows": rows, "maxTopY": max_top_y}
@@ -290,17 +280,10 @@
 		var c_min_x: float = min_x + float(gx) * cell_size
 		var c_min_z: float = min_z + float(gz) * cell_size
 		var min_edge: float = INF
-		if _is_shelter_col_open(grid, gx - 1, gz, pos.y):
-			min_edge = minf(min_edge, pos.x - c_min_x)
-		if _is_shelter_col_open(grid, gx + 1, gz, pos.y):
-			min_edge = minf(min_edge, c_min_x + cell_size - pos.x)
-		if _is_shelter_col_open(grid, gx, gz - 1, pos.y):
-			min_edge = minf(min_edge, pos.z - c_min_z)
-		if _is_shelter_col_open(grid, gx, gz + 1, pos.y):
-			min_edge = minf(min_edge, c_min_z + cell_size - pos.z)
-		if min_edge < 0.5:
-			return 0.28 * (1.0 - maxf(0.0, min_edge) / 0.5)
-		return 0.0
+		for edge in [[-1, 0, pos.x - c_min_x], [1, 0, c_min_x + cell_size - pos.x], [0, -1, pos.z - c_min_z], [0, 1, c_min_z + cell_size - pos.z]]:
+			if _is_shelter_col_open(grid, gx + int(edge[0]), gz + int(edge[1]), pos.y):
+				min_edge = minf(min_edge, float(edge[2]))
+		return 0.28 * (1.0 - maxf(0.0, min_edge) / 0.5) if min_edge < 0.5 else 0.0
 # @ashfox:water-grid-end
 
 # @ashfox:water-and-atmo-start
@@ -328,21 +311,6 @@
 		if mat != null:
 			return mat
 		return mi.mesh.surface_get_material(s) if mi.mesh != null else null
-
-	static func _is_flora_mat(mat: Material) -> bool:
-		return mat != null and (mat.resource_name == "world_flora_mask" or mat.resource_name == "world_leaf_block" or mat.resource_name == "world_scatter")
-
-	static func _is_flora_mesh(node: Node) -> bool:
-		if not (node is MeshInstance3D):
-			return false
-		var role: String = AshfoxWorldBatch.node_role(node)
-		if role == "flora_ground" or role == "leaf_shell":
-			return true
-		var mi := node as MeshInstance3D
-		for s in range(_surface_count(mi)):
-			if _is_flora_mat(_surface_mat(mi, s)):
-				return true
-		return _is_flora_mat(mi.get_active_material(0))
 
 	func _motion_seconds() -> float:
 		return _water_time * float(manifest.get("waterFlowSpeed", 1.0))

@@ -292,6 +292,8 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 		sm.set_shader_parameter("uAshfoxSurfaceWetness", _wet_surface)
 		sm.set_shader_parameter("uAshfoxPuddleCoverage", _wet_puddle)
 		sm.set_shader_parameter("uAshfoxRippleTime", _wet_ripple_time)
+
+	func _apply_shore_params_to_mat(sm: ShaderMaterial) -> void:
 		sm.set_shader_parameter("shore_map", _shore_tex)
 		sm.set_shader_parameter("shore_bounds", _shore_bounds)
 		sm.set_shader_parameter("shore_range", _shore_range)

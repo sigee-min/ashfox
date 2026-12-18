@@ -165,7 +165,9 @@
             Shader.SetGlobalFloat("uAshfoxSurfaceWetness", _wetSurface);
             Shader.SetGlobalFloat("uAshfoxPuddleCoverage", _wetPuddle);
             Shader.SetGlobalFloat("uAshfoxRippleTime", _wetRippleTime);
-            foreach (var material in _scatterMaterials) ApplyScatterReflection(material);
+        }
+        private void PushShoreGlobals()
+        {
             Shader.SetGlobalTexture("_AshfoxShoreMap", _shoreTex != null ? (Texture)_shoreTex : Texture2D.blackTexture);
             Shader.SetGlobalVector("_AshfoxShoreBounds", _shoreBounds);
             Shader.SetGlobalVector("_AshfoxShoreRange", _shoreRange);
@@ -225,7 +227,9 @@
             _waterSkyColor = zenith; _waterHorizonColor = horizon;
             PushWaterAtmosphere();
             PushFloraWind();
+            foreach (var material in _scatterMaterials) ApplyScatterReflection(material);
             PushWetnessGlobals();
+            PushShoreGlobals();
             PushPhysicalHorizonBasis(sunDir.y, key.linear, zenith.linear, horizon.linear,
                 Look?.mieHalo ?? Atmo.defaultMieHalo, Look?.alpenglow ?? Atmo.defaultAlpenglow);
         }

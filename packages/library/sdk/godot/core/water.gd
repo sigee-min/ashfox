@@ -75,14 +75,19 @@
 		_water_shader_mats.clear()
 		_deliver(_water_meshes, _bind_water_surfaces)
 
-	func _push_wetness_params() -> void:
+	func _push_world_mats(batch: Callable) -> void:
 		for mats in [_terrain_arr_mats, _flora_mats, _water_shader_mats]:
-			_deliver(mats, _apply_wetness_params_to_mat)
+			_deliver(mats, batch)
+
+	func _push_wetness_params() -> void:
+		_push_world_mats(_apply_wetness_params_to_mat)
 		sync_dynamic_wet_exposure()
 
+	func _push_shore_params() -> void:
+		_push_world_mats(_apply_shore_params_to_mat)
+
 	func _push_aerial_params() -> void:
-		for mats in [_terrain_arr_mats, _flora_mats, _water_shader_mats]:
-			_deliver(mats, _apply_aerial_params_to_mat)
+		_push_world_mats(_apply_aerial_params_to_mat)
 
 	func _apply_water_time_binding(water_time: float, off_y: float) -> void:
 		_push_water_param("water_time", water_time)

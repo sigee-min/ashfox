@@ -41,9 +41,12 @@
 				_wind_speed = float(w.get("windSpeed", 1.0))
 				_weather_wind = Vector2(WEATHER_TUNING.calmWindX, WEATHER_TUNING.calmWindZ) * _wind_speed
 				_apply_atmosphere_stage()
-				_push_wetness_params()
 				return w
 		return {}
+
+	static func _clamp_unit(value: Variant, fallback: float) -> float:
+		var n: float = float(value)
+		return fallback if is_nan(n) or is_inf(n) else clampf(n, 0.0, 1.0)
 
 	static func _wet_approach_moving(y0: float, g0: float, g1: float, dt: float, time_sec: float) -> float:
 		var decay: float = exp(-dt / time_sec)
@@ -56,30 +59,27 @@
 	static func _wet_puddle_target(wetness: float) -> float:
 		return (maxf(0.0, wetness - ASHFOX_WET_PUDDLE_THRESHOLD) / (1.0 - ASHFOX_WET_PUDDLE_THRESHOLD)) * ASHFOX_WET_PUDDLE_MAX_COVERAGE
 
+	static func _wet_puddle_step(p0: float, wa: float, wb: float, dt: float) -> float:
+		return _wet_approach_asym(p0, _wet_puddle_target(wa), _wet_puddle_target(wb), dt, ASHFOX_WET_PUDDLE_FILL_SEC, ASHFOX_WET_PUDDLE_DRAIN_SEC) if dt > 0.0 else p0
+
 	static func _wet_advance_puddles(p0: float, w0: float, w1: float, dt: float) -> float:
-		var crosses: bool = (w0 - ASHFOX_WET_PUDDLE_THRESHOLD) * (w1 - ASHFOX_WET_PUDDLE_THRESHOLD) < 0.0
-		if not crosses:
-			return _wet_approach_asym(p0, _wet_puddle_target(w0), _wet_puddle_target(w1), dt, ASHFOX_WET_PUDDLE_FILL_SEC, ASHFOX_WET_PUDDLE_DRAIN_SEC)
+		if (w0 - ASHFOX_WET_PUDDLE_THRESHOLD) * (w1 - ASHFOX_WET_PUDDLE_THRESHOLD) >= 0.0:
+			return _wet_puddle_step(p0, w0, w1, dt)
 		var split: float = (dt * (ASHFOX_WET_PUDDLE_THRESHOLD - w0)) / (w1 - w0)
-		var mid: float = _wet_approach_asym(p0, _wet_puddle_target(w0), _wet_puddle_target(ASHFOX_WET_PUDDLE_THRESHOLD), split, ASHFOX_WET_PUDDLE_FILL_SEC, ASHFOX_WET_PUDDLE_DRAIN_SEC) if split > 0.0 else p0
-		return _wet_approach_asym(mid, _wet_puddle_target(ASHFOX_WET_PUDDLE_THRESHOLD), _wet_puddle_target(w1), dt - split, ASHFOX_WET_PUDDLE_FILL_SEC, ASHFOX_WET_PUDDLE_DRAIN_SEC) if dt - split > 0.0 else mid
+		return _wet_puddle_step(_wet_puddle_step(p0, w0, ASHFOX_WET_PUDDLE_THRESHOLD, split), ASHFOX_WET_PUDDLE_THRESHOLD, w1, dt - split)
 
 	func set_wetness(state: Dictionary) -> Dictionary:
 		if state.has("rainIntensity"):
-			var r: float = float(state["rainIntensity"])
-			if not is_nan(r) and not is_inf(r):
-				_wet_rain_intensity = clampf(r, 0.0, 1.0)
-				_wet_target_rain = _wet_rain_intensity
-				_drops = _wet_rain_intensity
-				_drops_target = _drops
+			var r := _clamp_unit(state["rainIntensity"], _wet_rain_intensity)
+			if r != _wet_rain_intensity or _wet_target_rain != r or _drops != r or _drops_target != r:
+				_wet_rain_intensity = r
+				_wet_target_rain = r
+				_drops = r
+				_drops_target = r
 		if state.has("surfaceWetness"):
-			var w: float = float(state["surfaceWetness"])
-			if not is_nan(w) and not is_inf(w):
-				_wet_surface = clampf(w, 0.0, 1.0)
+			_wet_surface = _clamp_unit(state["surfaceWetness"], _wet_surface)
 		if state.has("puddleCoverage"):
-			var p: float = float(state["puddleCoverage"])
-			if not is_nan(p) and not is_inf(p):
-				_wet_puddle = clampf(p, 0.0, 1.0)
+			_wet_puddle = _clamp_unit(state["puddleCoverage"], _wet_puddle)
 		_push_wetness_params()
 		return get_wetness()
 
@@ -93,23 +93,28 @@
 	func update_wetness(dt: float) -> Dictionary:
 		if _disposed or dt <= 0.0 or is_nan(dt) or is_inf(dt):
 			return get_wetness()
-		_drops = _drops_target + (_drops - _drops_target) * exp(-dt / ASHFOX_WET_RAIN_RAMP_SEC)
+		var decay: float = exp(-dt / ASHFOX_WET_RAIN_RAMP_SEC)
+		_drops = _drops_target + (_drops - _drops_target) * decay
 		_snow = _snow_target + (_snow - _snow_target) * exp(-dt / ASHFOX_WET_RAIN_RAMP_SEC)
+		var prev_r := _wet_rain_intensity
+		var prev_w := _wet_surface
+		var prev_p := _wet_puddle
+		var prev_t := _wet_ripple_time
 		var steps: int = mini(2048, maxi(1, int(ceil(dt / 0.25))))
 		var h: float = dt / float(steps)
-		var r0: float = _wet_rain_intensity
-		var wetness: float = _wet_surface
-		var puddles: float = _wet_puddle
+		var wetness: float = prev_w
+		var puddles: float = prev_p
 		for i in range(steps):
 			var w0: float = wetness
-			var ra: float = _wet_target_rain + (r0 - _wet_target_rain) * exp(-(float(i) * h) / ASHFOX_WET_RAIN_RAMP_SEC)
-			var rb: float = _wet_target_rain + (r0 - _wet_target_rain) * exp(-(float(i + 1) * h) / ASHFOX_WET_RAIN_RAMP_SEC)
+			var ra: float = _wet_target_rain + (prev_r - _wet_target_rain) * exp(-(float(i) * h) / ASHFOX_WET_RAIN_RAMP_SEC)
+			var rb: float = _wet_target_rain + (prev_r - _wet_target_rain) * exp(-(float(i + 1) * h) / ASHFOX_WET_RAIN_RAMP_SEC)
 			wetness = _wet_approach_asym(w0, minf(1.0, ra / ASHFOX_WET_SATURATION_RAIN), minf(1.0, rb / ASHFOX_WET_SATURATION_RAIN), h, ASHFOX_WET_WETTING_SEC, ASHFOX_WET_DRYING_SEC)
 			puddles = _wet_advance_puddles(puddles, w0, wetness, h)
-		_wet_rain_intensity = clampf(_wet_target_rain + (r0 - _wet_target_rain) * exp(-dt / ASHFOX_WET_RAIN_RAMP_SEC), 0.0, 1.0)
+		_wet_rain_intensity = clampf(_wet_target_rain + (prev_r - _wet_target_rain) * decay, 0.0, 1.0)
 		_wet_surface = clampf(wetness, 0.0, 1.0)
 		_wet_puddle = clampf(puddles, 0.0, 1.0)
 		if _wet_rain_intensity > 0.0 or _wet_surface > 0.0:
 			_wet_ripple_time = fmod(_wet_ripple_time + dt, 3600.0)
-		_push_wetness_params()
+		if _wet_rain_intensity != prev_r or _wet_surface != prev_w or _wet_puddle != prev_p or _wet_ripple_time != prev_t:
+			_push_wetness_params()
 		return get_wetness()

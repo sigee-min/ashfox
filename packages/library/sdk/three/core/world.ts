@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { ASHFOX_WATER_COMPOSITE_LAYER, WORLD_WATER_DEFAULT_SETTINGS } from '../../spec/water';
-import { DEFAULT_WETNESS_STATE, WETNESS_DYNAMICS, WetnessController } from '../../spec/wetness';
+import { DEFAULT_WETNESS_STATE, WetnessController } from '../../spec/wetness';
 import { cloneAshfoxScene, type AshfoxTemplate, type AshfoxTemplateCache } from './assets';
 import { applyWorldLens, setWorldCamera, readWorldQuality } from './worldIntent';
 import type { ResolvedCamera } from '../../spec/camera';
@@ -222,7 +222,7 @@ function createWorldHandle(
   });
   rollback.push(() => life.dispose());
   prepareDynamicLifeWetExposure(life.group);
-  const wetness = new WetnessController(DEFAULT_WETNESS_STATE, WETNESS_DYNAMICS);
+  const wetness = new WetnessController(DEFAULT_WETNESS_STATE);
   const horizon: THREE.Object3D = horizonTpl
     ? cloneAshfoxScene(horizonTpl.scene)
     : new THREE.Group();
@@ -398,9 +398,10 @@ function createWorldHandle(
     const rippleTime = wetness.getRippleTime();
     for (const entry of ownedWaterMats.values()) {
       const u = entry.surface.uniforms;
-      u.uRainIntensity!.value = wet.rainIntensity;
-      u.uWetness!.value = wet.surfaceWetness;
-      u.uAshfoxRippleTime!.value = rippleTime;
+      if (u.uRainIntensity!.value !== wet.rainIntensity)
+        u.uRainIntensity!.value = wet.rainIntensity;
+      if (u.uWetness!.value !== wet.surfaceWetness) u.uWetness!.value = wet.surfaceWetness;
+      if (u.uAshfoxRippleTime!.value !== rippleTime) u.uAshfoxRippleTime!.value = rippleTime;
     }
   };
   const syncWaterAtmo = (): void => {
@@ -591,6 +592,62 @@ function createWorldHandle(
     }
   };
 
+  const syncFrameVisuals = (dt: number, camera: THREE.Camera | undefined, still: boolean): void => {
+    if (activeCamera) applyWorldLens(camera, activeCamera);
+    updateWater(dt);
+    const uw = underwater.updateUnderwater(scene, camera, activeWaterMats, underwaterClarity);
+    (scene.userData as { __ashfoxUnderwater?: number }).__ashfoxUnderwater = uw;
+    if (camera) {
+      updateInteriorProps(camera);
+      if (effectiveFogMult(camera) !== appliedFogMult) applyAtmo(false, camera);
+      syncCameraSubterranean(camera);
+    }
+    if (!still) wetness.update(dt);
+    if (atmosphere?.isActive()) {
+      if (still && camera) atmosphere.updateStill(camera);
+      else atmosphere.update(camera, dt);
+    } else {
+      atmosphere?.syncWetness();
+      lighting.update(camera, still ? 0 : dt);
+    }
+    weatherVfx.update(
+      dt,
+      activeTime,
+      windVec,
+      camera,
+      atmosphere?.getSkyColor(),
+      activeProfile?.precipKind,
+    );
+    life.update(
+      dt,
+      activeTime,
+      windVec,
+      camera?.position,
+      camera,
+      atmosphere?.getSkyColor(),
+      activeProfile?.preset ?? '',
+    );
+    if (still) syncWaterAtmo();
+    else syncWaterWetness();
+    const wetState = wetness.getState();
+    if (!still && ambience) {
+      let maxWind = 1;
+      for (const w of activeWeatherPresets()) if (w.windSpeed > maxWind) maxWind = w.windSpeed;
+      ambience.update(
+        camera ?? worldOpts?.camera ?? runtimeCamera,
+        activeTime,
+        wetState.rainIntensity,
+        floraEnvironment.windSpeed / maxWind,
+      );
+    }
+    if (wetState.surfaceWetness > 0 || wetState.rainIntensity > 0) {
+      syncDynamicLifeWetExposure(life.group, handle.queryWetExposureAt);
+    }
+    for (const entity of dynamicEntities) {
+      syncDynamicEntityWetExposure(entity, handle.queryWetExposureAt);
+    }
+  };
+
   const wetQueryPosition = new THREE.Vector3();
   const handle: AshfoxWorldHandle = {
     id: manifest.id,
@@ -725,61 +782,10 @@ function createWorldHandle(
           if (obj instanceof THREE.LOD) obj.autoUpdate = true;
         });
       }
-      if (activeCamera) applyWorldLens(camera, activeCamera);
-      updateWater(dt);
-      const uw = underwater.updateUnderwater(scene, camera, activeWaterMats, underwaterClarity);
-      const ud = scene.userData as { __ashfoxUnderwater?: number };
-      ud.__ashfoxUnderwater = uw;
-      if (camera) {
-        updateInteriorProps(camera);
-        if (effectiveFogMult(camera) !== appliedFogMult) applyAtmo(false, camera);
-        syncCameraSubterranean(camera);
-      }
-      if (atmosphere?.isActive()) atmosphere.update(camera, dt);
-      else {
-        wetness.update(dt);
-        atmosphere?.syncWetness();
-        lighting.update(camera, dt);
-      }
-      weatherVfx.update(
-        dt,
-        activeTime,
-        windVec,
-        camera,
-        atmosphere?.getSkyColor(),
-        activeProfile?.precipKind,
-      );
-      life.update(
-        dt,
-        activeTime,
-        windVec,
-        camera?.position,
-        camera,
-        atmosphere?.getSkyColor(),
-        activeProfile?.preset ?? '',
-      );
-      syncWaterWetness();
-      const wetState = wetness.getState();
-      if (ambience) {
-        let maxWind = 1;
-        for (const w of activeWeatherPresets()) if (w.windSpeed > maxWind) maxWind = w.windSpeed;
-        ambience.update(
-          camera ?? worldOpts?.camera ?? runtimeCamera,
-          activeTime,
-          wetState.rainIntensity,
-          floraEnvironment.windSpeed / maxWind,
-        );
-      }
-      if (wetState.surfaceWetness > 0 || wetState.rainIntensity > 0) {
-        syncDynamicLifeWetExposure(life.group, handle.queryWetExposureAt);
-      }
-      for (const entity of dynamicEntities) {
-        syncDynamicEntityWetExposure(entity, handle.queryWetExposureAt);
-      }
+      syncFrameVisuals(dt, camera, false);
     },
     updateStill(camera, time = 1) {
       if (disposed) return;
-      if (activeCamera) applyWorldLens(camera, activeCamera);
       stillLodHeld = true;
       root.traverse((obj) => {
         if (obj instanceof THREE.LOD) {
@@ -794,42 +800,7 @@ function createWorldHandle(
       life.reset();
       weatherVfx.reset();
       lighting.reset();
-      updateWater(time);
-      updateInteriorProps(camera);
-      const uw = underwater.updateUnderwater(scene, camera, activeWaterMats, underwaterClarity);
-      (scene.userData as { __ashfoxUnderwater?: number }).__ashfoxUnderwater = uw;
-      if (effectiveFogMult(camera) !== appliedFogMult) applyAtmo(false, camera);
-      syncCameraSubterranean(camera);
-      if (atmosphere?.isActive()) atmosphere.updateStill(camera);
-      else {
-        atmosphere?.syncWetness();
-        lighting.update(camera, 0);
-      }
-      weatherVfx.update(
-        time,
-        activeTime,
-        windVec,
-        camera,
-        atmosphere?.getSkyColor(),
-        activeProfile?.precipKind,
-      );
-      life.update(
-        time,
-        activeTime,
-        windVec,
-        camera.position,
-        camera,
-        atmosphere?.getSkyColor(),
-        activeProfile?.preset ?? '',
-      );
-      syncWaterAtmo();
-      const wetState = wetness.getState();
-      if (wetState.surfaceWetness > 0 || wetState.rainIntensity > 0) {
-        syncDynamicLifeWetExposure(life.group, handle.queryWetExposureAt);
-      }
-      for (const entity of dynamicEntities) {
-        syncDynamicEntityWetExposure(entity, handle.queryWetExposureAt);
-      }
+      syncFrameVisuals(time, camera, true);
     },
     findPath: (fromPt, toPt) => findWorldPathMultiLayer(manifest.navGraph, fromPt, toPt),
     heightAt(wx, wz, refY) {
