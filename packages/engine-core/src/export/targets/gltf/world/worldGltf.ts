@@ -24,8 +24,7 @@ import { buildChunkBoxColliders } from './worldColliders';
 import { buildWorldHorizonGlb } from './worldHorizon';
 import { encodeChunkSubBin } from './worldSubSidecar';
 import { collectInstancedProps } from './worldScatterBatch';
-import { chunkStandingProps } from './worldStandingProps';
-import { getExactChunkScatters } from './worldTreeIndex';
+import { chunkStandingProps, getExactChunkScatters } from './worldTreeIndex';
 import { worldChunkFile } from '../../../../../../../packages/library/sdk/spec/worldManifest';
 
 export interface WorldChunkArtifact {
@@ -80,31 +79,6 @@ const collectChunkProps = (
   const customProps = collectInstancedProps(product, allProps);
   return { scatters, pois, allProps, customProps };
 };
-
-const formatWorldChunkArtifact = (
-  cx: number,
-  cz: number,
-  built: ReturnType<typeof prepareSingleChunkGlb>,
-  hBin: ReturnType<typeof encodeChunkHeightBin>,
-  nav: ReturnType<typeof encodeChunkNavBin>,
-  meta: ReturnType<typeof collectChunkMeta>,
-  subBin?: { readonly path: string; readonly bytes: Uint8Array },
-): WorldChunkDraft => ({
-  cx,
-  cz,
-  glbPath: worldChunkFile(cx, cz, 'glb'),
-  draft: built.draft,
-  heightBinPath: worldChunkFile(cx, cz, 'height'),
-  heightBinBytes: hBin.bytes,
-  navBinPath: worldChunkFile(cx, cz, 'nav'),
-  navBinBytes: nav.bytes,
-  ...(subBin ? { subBinPath: subBin.path, subBinBytes: subBin.bytes } : {}),
-  metaPath: worldChunkFile(cx, cz, 'meta'),
-  metaJson: canonicalJsonString(meta),
-  meta,
-  lodVertices: built.lodVertices,
-  terrainSeal: built.terrainSeal,
-});
 
 /** Decode only the ASUB fields needed for the shared roof query, from the very bytes shipped. */
 const shelterSubData = (sub: ReturnType<typeof encodeChunkSubBin>): WetShelterChunk['subData'] => {
@@ -215,15 +189,22 @@ const buildSubMetaArtifact = (
     colliders,
     subRaw ? { path: subPath, spanCount: subRaw.spanCount } : undefined,
   );
-  return formatWorldChunkArtifact(
+  return {
     cx,
     cz,
-    built,
-    hBin,
-    nav,
+    glbPath: worldChunkFile(cx, cz, 'glb'),
+    draft: built.draft,
+    heightBinPath: worldChunkFile(cx, cz, 'height'),
+    heightBinBytes: hBin.bytes,
+    navBinPath: worldChunkFile(cx, cz, 'nav'),
+    navBinBytes: nav.bytes,
+    ...(subRaw ? { subBinPath: subPath, subBinBytes: subRaw.bytes } : {}),
+    metaPath: worldChunkFile(cx, cz, 'meta'),
+    metaJson: canonicalJsonString(meta),
     meta,
-    subRaw ? { path: subPath, bytes: subRaw.bytes } : undefined,
-  );
+    lodVertices: built.lodVertices,
+    terrainSeal: built.terrainSeal,
+  };
 };
 
 const buildWorldChunkArtifactWithCache = (

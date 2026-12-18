@@ -1,12 +1,13 @@
 import { cutPadding } from '../../../../compiler/world/subCoverage';
 
-import { clamp, clamp01 } from '@ashfox/internal-contracts';
+import { clamp01 } from '@ashfox/internal-contracts';
 import type {
   WorldCaveChamber,
   WorldCaveSegment,
   WorldCompiledCave,
   WorldProduct,
 } from '../../../../compiler/world/contract';
+import { distToSegment2d } from '../../../../compiler/world/village/contract';
 
 import { subterraneanIndex, type IndexedBasement } from './worldSubIndex';
 
@@ -21,20 +22,6 @@ interface VaultCutSample {
 const FLOOR_STEP_M = 0.25;
 
 const snapStep = (v: number): number => Math.round(v / FLOOR_STEP_M) * FLOOR_STEP_M;
-
-const segDistSq2d = (
-  wx: number,
-  wz: number,
-  ax: number,
-  az: number,
-  bx: number,
-  bz: number,
-): number => {
-  const [abx, abz] = [bx - ax, bz - az];
-  const lenSq = abx * abx + abz * abz;
-  const t = lenSq > 1e-6 ? clamp(((wx - ax) * abx + (wz - az) * abz) / lenSq, 0, 1) : 0;
-  return (wx - (ax + abx * t)) ** 2 + (wz - (az + abz * t)) ** 2;
-};
 
 const vaultProfileHeights = (
   { shape, spring: springRatio, roughness }: WorldCompiledCave['section'],
@@ -88,9 +75,9 @@ const sampleSegmentCutAt = (
   portalBoost: number,
 ): VaultCutSample | null => {
   const r = Math.max(0.5, Math.max(a.radius, b.radius) - 0.05 + portalBoost);
-  const dSq = segDistSq2d(wx, wz, a.center[0], a.center[2], b.center[0], b.center[2]);
-  if (dSq > r * r) return null;
-  const normD = clamp01(Math.sqrt(dSq) / r);
+  const d = distToSegment2d([wx, wz], [a.center[0], a.center[2]], [b.center[0], b.center[2]]);
+  if (d > r) return null;
+  const normD = clamp01(d / r);
   const [floorY, ceilingY] = vaultProfileHeights(
     cave.section,
     wx,

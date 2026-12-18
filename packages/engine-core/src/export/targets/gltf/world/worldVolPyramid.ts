@@ -1,5 +1,6 @@
 import { hangingEmissions } from '../../../../../../library/sdk/language/interior';
 import type { WorldProduct } from '../../../../compiler/world/contract';
+import { sampleGridBilinear } from '../../../../compiler/world/noise';
 import { columnGridIndex, PORTAL_OR_SKYLIGHT_FLAG, type ChunkColumnScratch } from './worldColumns';
 import {
   clearVoxelLocal,
@@ -16,20 +17,6 @@ const HORIZON_DIRS: readonly (readonly [number, number])[] = Array.from({ length
   Math.sin((k * Math.PI) / 4),
 ]);
 
-const sampleHfBilinear = (hf: WorldProduct['heightfield'], wx: number, wz: number): number => {
-  const gs = hf.gridSize;
-  const gx = Math.max(0, Math.min(gs - 1, ((wx + hf.size * 0.5) / hf.size) * (gs - 1)));
-  const gz = Math.max(0, Math.min(gs - 1, ((wz + hf.size * 0.5) / hf.size) * (gs - 1)));
-  const [x0, z0] = [Math.floor(gx), Math.floor(gz)];
-  const [x1, z1] = [Math.min(gs - 1, x0 + 1), Math.min(gs - 1, z0 + 1)];
-  const [tx, tz] = [gx - x0, gz - z0];
-  const h00 = hf.heights[z0 * gs + x0]!;
-  const h10 = hf.heights[z0 * gs + x1]!;
-  const h01 = hf.heights[z1 * gs + x0]!;
-  const h11 = hf.heights[z1 * gs + x1]!;
-  return (h00 * (1 - tx) + h10 * tx) * (1 - tz) + (h01 * (1 - tx) + h11 * tx) * tz;
-};
-
 const horizonApertureAt = (
   hf: WorldProduct['heightfield'],
   wx: number,
@@ -39,8 +26,16 @@ const horizonApertureAt = (
   let sum = 0;
   for (let i = 0; i < HORIZON_DIRS.length; i += 1) {
     const [dx, dz] = HORIZON_DIRS[i]!;
-    const e4 = Math.max(0, sampleHfBilinear(hf, wx + dx * 4, wz + dz * 4) - y) / 4;
-    const e10 = Math.max(0, sampleHfBilinear(hf, wx + dx * 10, wz + dz * 10) - y) / 10;
+    const e4 =
+      Math.max(
+        0,
+        sampleGridBilinear(hf.heights, hf.gridSize, hf.size, wx + dx * 4, wz + dz * 4) - y,
+      ) / 4;
+    const e10 =
+      Math.max(
+        0,
+        sampleGridBilinear(hf.heights, hf.gridSize, hf.size, wx + dx * 10, wz + dz * 10) - y,
+      ) / 10;
     const slope = Math.max(e4, e10);
     const sinElev = slope / Math.hypot(1, slope);
     sum += Math.max(0.25, Math.min(1, 1 - sinElev * 0.72));

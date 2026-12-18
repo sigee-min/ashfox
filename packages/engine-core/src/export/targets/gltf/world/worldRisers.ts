@@ -4,12 +4,8 @@ import { placementBounds } from '../../../../compiler/world/footprint';
 import type { WorldXzBounds } from '../../../../compiler/world/spatialBins';
 import { stackedPlacements } from '../../../../compiler/world/village/towerStack';
 import type { sourceTable } from './surfaceRegistry';
-import {
-  architectureRegion,
-  chunkRegion,
-  intersectsWorldRegion,
-  squareBounds,
-} from './worldRegion';
+import { boundsOverlap, radiusBounds } from '../../../../compiler/world/spatialBins';
+import { architectureRegion, chunkRegion } from './worldRegion';
 import { collectMergedCaveAndBasementIntervals, type SolidInterval } from './worldSubCuts';
 import { subterraneanIndex } from './worldSubIndex';
 import { getChunkBlockProps } from './worldTreeIndex';
@@ -81,8 +77,8 @@ const expandCaveSegRange = (
   region: WorldXzBounds,
   range: [number, number],
 ): void => {
-  const bounds = squareBounds(seg.center[0], seg.center[2], seg.radius + 6);
-  if (!intersectsWorldRegion(region, bounds)) return;
+  const bounds = radiusBounds(seg.center[0], seg.center[2], seg.radius + 6);
+  if (!boundsOverlap(region, bounds)) return;
   range[0] = Math.min(range[0], supportedFloor(seg.floorY));
   range[1] = Math.max(range[1], Math.ceil(seg.ceilingY) + 3);
 };
@@ -108,11 +104,11 @@ const expandPlacementYRange = (
       facingDeg: b.facingDeg,
       footprint: [2 * b.halfExtents[0], 2 * b.halfExtents[1]],
     });
-    if (intersectsWorldRegion(region, bounds)) {
+    if (boundsOverlap(region, bounds)) {
       range[0] = Math.min(range[0], supportedFloor(b.minY));
     }
   }
-  if (!intersectsWorldRegion(region, placementBounds(p))) return;
+  if (!boundsOverlap(region, placementBounds(p))) return;
   const st = product.structures?.[p.structure];
   const base = Math.floor(p.position[1]) + (st?.grid?.originY ?? 0);
   range[0] = Math.min(range[0], base - 2);
@@ -145,7 +141,7 @@ export const expandVolumeWorldYRange = (
   const chunk = chunkRegion(ox, oz, spanM, 0);
   expandCaveRange(product, chunk, range);
   for (const b of product.civilBlocks ?? []) {
-    if (!intersectsWorldRegion(chunk, squareBounds(b.x, b.z, 4))) continue;
+    if (!boundsOverlap(chunk, radiusBounds(b.x, b.z, 4))) continue;
     range[0] = Math.min(range[0], b.y - 2);
     range[1] = Math.max(range[1], b.y + 3);
   }

@@ -106,68 +106,19 @@ export const pushTerrainQuad = (
 
 export const pushQuadFlat = (
   buf: GreedyMeshBuffers,
-  x0: number,
-  y0: number,
-  z0: number,
-  x1: number,
-  y1: number,
-  z1: number,
-  x2: number,
-  y2: number,
-  z2: number,
-  x3: number,
-  y3: number,
-  z3: number,
-  nx: number,
-  ny: number,
-  nz: number,
-  u0: number,
-  v0: number,
-  u1: number,
-  v1: number,
-  u2: number,
-  v2: number,
-  u3: number,
-  v3: number,
-  ao0: number,
-  ao1: number,
-  ao2: number,
-  ao3: number,
-  r: number,
-  g: number,
-  b: number,
-  alpha = 1,
+  corners: ArrayLike<number>,
+  normal: readonly [number, number, number],
+  uvs: ArrayLike<number>,
+  rgba: readonly [number, number, number, number] = [1, 1, 1, 1],
 ): void => {
   const base = buf.positions.length / 3;
-  buf.positions.push(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3);
-  buf.normals.push(nx, ny, nz, nx, ny, nz, nx, ny, nz, nx, ny, nz);
-  buf.uvs.push(u0, v0, u1, v1, u2, v2, u3, v3);
+  for (let i = 0; i < 12; i += 1) buf.positions.push(corners[i]!);
+  for (let v = 0; v < 4; v += 1) buf.normals.push(normal[0], normal[1], normal[2]);
+  for (let i = 0; i < 8; i += 1) buf.uvs.push(uvs[i]!);
   if (!buf.skipColors) {
-    buf.colors.push(
-      r * ao0,
-      g * ao0,
-      b * ao0,
-      alpha,
-      r * ao1,
-      g * ao1,
-      b * ao1,
-      alpha,
-      r * ao2,
-      g * ao2,
-      b * ao2,
-      alpha,
-      r * ao3,
-      g * ao3,
-      b * ao3,
-      alpha,
-    );
+    for (let v = 0; v < 4; v += 1) buf.colors.push(rgba[0], rgba[1], rgba[2], rgba[3]);
   }
   buf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
-};
-
-/** Appends one uniform VEC2 attribute tuple for the four vertices of a quad. */
-const pushQuadUv1 = (buf: GreedyMeshBuffers, u: number, v: number): void => {
-  buf.uv1?.push(u, v, u, v, u, v, u, v);
 };
 
 /** Appends four scalar water depth values (in metres) matching quad corner order. */
@@ -205,40 +156,8 @@ export const pushCascadeWaterQuad = (
   c0: readonly [number, number, number],
   c1: readonly [number, number, number],
 ): void => {
-  pushQuadFlat(
-    buf,
-    p0[0],
-    p0[1],
-    p0[2],
-    p1[0],
-    p1[1],
-    p1[2],
-    p2[0],
-    p2[1],
-    p2[2],
-    p3[0],
-    p3[1],
-    p3[2],
-    n[0],
-    n[1],
-    n[2],
-    uvs[0],
-    uvs[1],
-    uvs[2],
-    uvs[3],
-    uvs[4],
-    uvs[5],
-    uvs[6],
-    uvs[7],
-    1,
-    1,
-    1,
-    1,
-    1,
-    1,
-    1,
-  );
-  pushQuadUv1(buf, flow[0], flow[1]);
+  pushQuadFlat(buf, [...p0, ...p1, ...p2, ...p3], n, uvs);
+  buf.uv1?.push(flow[0], flow[1], flow[0], flow[1], flow[0], flow[1], flow[0], flow[1]);
   const d = packWaterDepth(0.55, 0);
   pushQuadDepth(buf, d, d, d, d);
   pushQuadCascade(buf, c0, c0, c1, c1);

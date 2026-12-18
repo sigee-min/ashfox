@@ -38,7 +38,7 @@ const parentOrigin = (document: ProjectDocument, node: SceneNode): Vec3 => {
   return add3(parent.transform.pivot, parent.transform.position);
 };
 
-export const restTranslation = (
+const restTranslation = (
   document: ProjectDocument,
   node: SceneNode,
   unitScale: number,
@@ -162,6 +162,7 @@ export const buildRestMaps = (
   orderedNodes: readonly SceneNode[],
   document: ProjectDocument,
   unitScale: number,
+  preserveZeroExprScale = false,
 ) => {
   const restTranslationById = new Map<string, [number, number, number]>();
   const restRotationById = new Map<string, [number, number, number]>();
@@ -171,10 +172,27 @@ export const buildRestMaps = (
     restTranslationById.set(node.id, restTranslation(document, node, unitScale));
     restRotationById.set(node.id, [...gltfNodeGeometryRotation(node)]);
     const zeroExprScale =
-      isExpressionVariantNode(node) && node.transform.scale.some((s) => Math.abs(s) <= 1e-8);
+      !preserveZeroExprScale &&
+      isExpressionVariantNode(node) &&
+      node.transform.scale.some((s) => Math.abs(s) <= 1e-8);
     restScaleById.set(node.id, zeroExprScale ? [1, 1, 1] : [...node.transform.scale]);
   }
   return { restTranslationById, restRotationById, restScaleById };
+};
+
+export const computeRestWorldMatrices = (
+  orderedNodes: readonly SceneNode[],
+  document: ProjectDocument,
+  unitScale: number,
+  preserveZeroExprScale = true,
+): Map<string, Mat4> => {
+  const { restTranslationById, restRotationById, restScaleById } = buildRestMaps(
+    orderedNodes,
+    document,
+    unitScale,
+    preserveZeroExprScale,
+  );
+  return computeWorldMatrices(orderedNodes, restTranslationById, restRotationById, restScaleById);
 };
 
 const buildKeptGltfNodes = (

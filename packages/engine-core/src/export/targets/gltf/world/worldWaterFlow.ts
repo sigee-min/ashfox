@@ -174,23 +174,7 @@ export const pushWaterRiserQuad = (
   const spanM = Math.hypot(p[3] - p[0], p[5] - p[2]) / WATER_UV_METRES;
   const vLoA = (p[7] - p[1]) / WATER_UV_METRES;
   const vLoB = (p[6] - p[4]) / WATER_UV_METRES;
-  pushQuadFlat(
-    buf,
-    p[0],
-    p[1],
-    p[2],
-    p[3],
-    p[4],
-    p[5],
-    p[3],
-    p[6],
-    p[5],
-    p[0],
-    p[7],
-    p[2],
-    n[0],
-    n[1],
-    n[2],
+  pushQuadFlat(buf, [p[0], p[1], p[2], p[3], p[4], p[5], p[3], p[6], p[5], p[0], p[7], p[2]], n, [
     0,
     vLoA,
     spanM,
@@ -199,14 +183,7 @@ export const pushWaterRiserQuad = (
     0,
     0,
     0,
-    1,
-    1,
-    1,
-    1,
-    1,
-    1,
-    1,
-  );
+  ]);
   buf.uv1?.push(botA.fx, botA.fz, botB.fx, botB.fz, topB.fx, topB.fz, topA.fx, topA.fz);
   pushQuadDepth(buf, botA.depth, botB.depth, topB.depth, topA.depth);
   pushQuadCascade(

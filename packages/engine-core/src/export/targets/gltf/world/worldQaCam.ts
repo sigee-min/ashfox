@@ -5,11 +5,8 @@ import type {
   WorldProduct,
 } from '../../../../compiler/world/contract';
 import type { WorldTerrainEdge } from '../../../../project/world/contract';
-import {
-  computeWorldPlayableBounds,
-  sampleGridIdx,
-  sampleSurfaceAndStructureAt,
-} from './worldQaBounds';
+import { columnGridIndex } from './worldColumns';
+import { computeWorldPlayableBounds, sampleSurfaceAndStructureAt } from './worldQaBounds';
 
 export { computeWorldPlayableBounds };
 
@@ -41,7 +38,7 @@ const localReliefAt = (hf: WorldHeightfield, wx: number, wz: number): number => 
     [0, 12],
     [0, 0],
   ] as const) {
-    const h = hf.heights[sampleGridIdx(hf, wx + ox, wz + oz)]!;
+    const h = hf.heights[columnGridIndex(hf, wx + ox, wz + oz)]!;
     minH = Math.min(minH, h);
     maxH = Math.max(maxH, h);
   }
@@ -80,7 +77,7 @@ const pickFallbackReliefTarget = (product: WorldProduct): readonly [number, numb
   let [bestX, bestZ, bestScore] = [0, 0, -Infinity];
   for (let z = -bound; z <= bound; z += step) {
     for (let x = -bound; x <= bound; x += step) {
-      const h = hf.heights[sampleGridIdx(hf, x, z)]!;
+      const h = hf.heights[columnGridIndex(hf, x, z)]!;
       const score = localReliefAt(hf, x, z) + Math.max(0, h - hf.seaLevel) * 0.35;
       if (score > bestScore) {
         bestScore = score;
@@ -89,7 +86,7 @@ const pickFallbackReliefTarget = (product: WorldProduct): readonly [number, numb
       }
     }
   }
-  const groundY = hf.heights[sampleGridIdx(hf, bestX, bestZ)]!;
+  const groundY = hf.heights[columnGridIndex(hf, bestX, bestZ)]!;
   return [bestX, Math.max(groundY, hf.seaLevel) + 3.5, bestZ];
 };
 
@@ -98,7 +95,7 @@ const selectHeroFocalTarget = (product: WorldProduct): readonly [number, number,
   const vistaSettle = product.settlements.find((s) => s.village?.vistaTarget);
   if (vistaSettle?.village?.vistaTarget) {
     const [vx, vz] = vistaSettle.village.vistaTarget;
-    const gy = hf.heights[sampleGridIdx(hf, vx, vz)]!;
+    const gy = hf.heights[columnGridIndex(hf, vx, vz)]!;
     return [vx, Math.max(gy, vistaSettle.padElevation, hf.seaLevel) + 3.5, vz];
   }
   const primarySettle =
@@ -108,7 +105,7 @@ const selectHeroFocalTarget = (product: WorldProduct): readonly [number, number,
       primarySettle.village?.plazaCenter ??
       primarySettle.village?.fortification?.gatehouses[0]?.pos ??
       primarySettle.at;
-    const gy = hf.heights[sampleGridIdx(hf, pt[0], pt[1])]!;
+    const gy = hf.heights[columnGridIndex(hf, pt[0], pt[1])]!;
     return [pt[0], Math.max(gy, primarySettle.padElevation, hf.seaLevel) + 3.5, pt[1]];
   }
   const bridge = product.bridges[0];
@@ -185,7 +182,7 @@ const scoreScenicCandidate = (
     const t = 0.15 + (i / 10) * 0.65;
     const px = camPos[0] + (target[0] - camPos[0]) * t;
     const pz = camPos[2] + (target[2] - camPos[2]) * t;
-    const idx = sampleGridIdx(hf, px, pz);
+    const idx = columnGridIndex(hf, px, pz);
     if (hf.riverMask[idx]! >= 0.15 || hf.waterLevel[idx]! > hf.heights[idx]! + 0.05) waterHits += 1;
     if (hf.roadMask[idx]! >= 0.15) roadHits += 1;
     if (product.bridges.some((b) => Math.hypot(px - b.position[0], pz - b.position[2]) <= 12)) {
@@ -288,7 +285,7 @@ const sampleLocalClearanceHeight = (
     const t = i * 0.04;
     const [bx, bz] = [camX + (lookX - camX) * t, camZ + (lookZ - camZ) * t];
     for (let s = -1; s <= 1; s += 1) {
-      const idx = sampleGridIdx(hf, bx + rx * sideStep * s, bz + rz * sideStep * s);
+      const idx = columnGridIndex(hf, bx + rx * sideStep * s, bz + rz * sideStep * s);
       maxH = Math.max(maxH, hf.heights[idx]!, hf.waterLevel[idx]!);
     }
   }

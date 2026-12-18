@@ -1,7 +1,7 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { WorldHeightfield, WorldProduct } from '../../../../compiler/world/contract';
 import { WorldSpatialBins } from '../../../../compiler/world/spatialBins';
-import { isWetColumn } from './worldColumns';
+import { columnGridIndex, isWetColumn } from './worldColumns';
 
 interface RiverSegment {
   readonly ax: number;
@@ -139,16 +139,8 @@ const sampleSegmentFlow = (
   return { fx: (sumFx / len) * speed, fz: (sumFz / len) * speed, isRiver: true };
 };
 
-const isRiverMaskAt = (hf: WorldHeightfield, wx: number, wz: number): boolean => {
-  const half = hf.size * 0.5;
-  const n = hf.gridSize;
-  const ix = Math.max(0, Math.min(n - 1, Math.round((wx + half) / hf.cellSize)));
-  const iz = Math.max(0, Math.min(n - 1, Math.round((wz + half) / hf.cellSize)));
-  return hf.riverMask[iz * n + ix]! >= 0.15;
-};
-
 const sampleMaskGradientFlow = (hf: WorldHeightfield, wx: number, wz: number): WaterFlowSample => {
-  if (!isRiverMaskAt(hf, wx, wz)) return STILL_WATER;
+  if (hf.riverMask[columnGridIndex(hf, wx, wz)]! < 0.15) return STILL_WATER;
   const [dhx, dhz, slope] = gridSlopeAt(hf, wx, wz);
   const len = Math.hypot(-dhx, -dhz);
   if (len <= 1e-5) return { fx: 0, fz: 0, isRiver: true };

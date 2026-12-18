@@ -69,14 +69,6 @@ const compileTerrainBufferPrimitive = (
   );
 };
 
-const buildChunkTerrainPrims = (
-  writer: GltfBinaryWriter,
-  reg: VoxelRegionMesh,
-  terrainMatIdx: number,
-  includeUv1: boolean,
-  bounds: ReturnType<typeof computePositionsBounds>,
-) => [compileTerrainBufferPrimitive(writer, reg.terrain, terrainMatIdx, includeUv1, bounds)];
-
 export interface ChunkLodMeshes {
   readonly tier: 0 | 1 | 2;
   readonly terrain: number;
@@ -223,34 +215,6 @@ const pushLeavesMesh = (
   return { leaves, ...(leafBounds ? { leafBounds } : {}) };
 };
 
-const pushChunkAuxMeshes = (
-  writer: GltfBinaryWriter,
-  meshes: GltfMesh[],
-  name: string,
-  tier: 0 | 1 | 2,
-  reg: VoxelRegionMesh,
-  bounds: PositionBounds,
-  waterSlices: readonly WaterBodySlice[],
-  waterBodyMats: ReadonlyMap<number, WaterBodyMaterialIndices>,
-  materials: GltfMaterial[],
-  matCache: Map<string, number>,
-  floraMatIdx: number,
-  leafMatIdx: number,
-): {
-  readonly water: number;
-  readonly waterBounds?: PositionBounds;
-  readonly flora: number;
-  readonly treeWood: number;
-  readonly woodBounds?: PositionBounds;
-  readonly leaves: number;
-  readonly leafBounds?: PositionBounds;
-} => ({
-  ...pushWaterMesh(writer, meshes, name, waterSlices, waterBodyMats, materials, matCache),
-  flora: pushFloraMesh(writer, meshes, name, reg, bounds, floraMatIdx),
-  ...pushTreeWoodMesh(writer, meshes, name, tier, reg, bounds),
-  ...pushLeavesMesh(writer, meshes, name, tier, reg, bounds, leafMatIdx),
-});
-
 export type WindowToneMaterialIndices = Readonly<Partial<Record<WorldWindowTone, number>>>;
 
 const pushChunkWindowMesh = (
@@ -258,41 +222,28 @@ const pushChunkWindowMesh = (
   meshes: GltfMesh[],
   name: string,
   reg: VoxelRegionMesh,
-  bounds: ReturnType<typeof computePositionsBounds>,
+  bounds: PositionBounds,
   windowMatIdx: number,
   toneMats?: WindowToneMaterialIndices,
 ): number => {
   const prims: GltfPrimitive[] = [];
-  if (windowMatIdx >= 0 && reg.windows.indices.length > 0) {
+  const pushWin = (buf: TerrainMeshBuffers | undefined, matIdx: number | undefined): void => {
+    if (!buf || !buf.indices.length || matIdx === undefined || matIdx < 0) return;
     prims.push(
       compileQuantizedGltfPrimitive(
         writer,
-        reg.windows.positions,
-        reg.windows.normals,
+        buf.positions,
+        buf.normals,
         undefined,
-        reg.windows.indices,
+        buf.indices,
         bounds,
-        () => windowMatIdx,
+        () => matIdx,
       ),
     );
-  }
+  };
+  pushWin(reg.windows, windowMatIdx);
   if (reg.windowTones && toneMats) {
-    for (const tone of MODERN_WINDOW_TONES) {
-      const buf = reg.windowTones[tone];
-      const matIdx = toneMats[tone];
-      if (!buf || !buf.indices.length || matIdx === undefined || matIdx < 0) continue;
-      prims.push(
-        compileQuantizedGltfPrimitive(
-          writer,
-          buf.positions,
-          buf.normals,
-          undefined,
-          buf.indices,
-          bounds,
-          () => matIdx,
-        ),
-      );
-    }
+    for (const tone of MODERN_WINDOW_TONES) pushWin(reg.windowTones[tone], toneMats[tone]);
   }
   return prims.length === 0 ? -1 : meshes.push({ name: `${name}_windows`, primitives: prims }) - 1;
 };
@@ -331,31 +282,24 @@ export const pushChunkLodMesh = (
     center: rawBounds.center,
     halfExtent: [xzHalf, rawBounds.halfExtent[1], xzHalf] as const,
   };
-  const prims = buildChunkTerrainPrims(writer, reg, 0, includeUv1, bounds);
   const terrain =
     meshes.push({
       name,
-      primitives: prims,
+      primitives: [compileTerrainBufferPrimitive(writer, reg.terrain, 0, includeUv1, bounds)],
       extras: {
         ashfoxRole: 'terrain',
         ashfoxCastShadow: tier < 2,
         ...(tier === 0 && reg.trimCount ? { ashfoxTrimCount: reg.trimCount } : {}),
       },
     }) - 1;
-  const aux = pushChunkAuxMeshes(
-    writer,
-    meshes,
-    name,
+  return {
     tier,
-    reg,
+    terrain,
+    windows: pushChunkWindowMesh(writer, meshes, name, reg, bounds, windowMatIdx, toneMats),
+    ...pushWaterMesh(writer, meshes, name, waterSlices, waterBodyMats, materials, matCache),
+    flora: pushFloraMesh(writer, meshes, name, reg, bounds, floraMatIdx),
+    ...pushTreeWoodMesh(writer, meshes, name, tier, reg, bounds),
+    ...pushLeavesMesh(writer, meshes, name, tier, reg, bounds, leafMatIdx),
     bounds,
-    waterSlices,
-    waterBodyMats,
-    materials,
-    matCache,
-    floraMatIdx,
-    leafMatIdx,
-  );
-  const windows = pushChunkWindowMesh(writer, meshes, name, reg, bounds, windowMatIdx, toneMats);
-  return { tier, terrain, windows, ...aux, bounds };
+  };
 };

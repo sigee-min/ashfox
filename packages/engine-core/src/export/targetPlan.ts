@@ -3,35 +3,20 @@ import {
   type ExportFormatProfile,
   type ExportPreset,
   type ExportTargetDefinition,
-  type Gltf2ExportProfile,
-  type MinecraftBedrockExportProfile,
-  type MinecraftJavaBlockExportProfile,
-  type MinecraftJavaGeckoLib5ExportProfile,
 } from '../model/exportFormat';
 import { javaBlockModelOptions, type ExportAdapterInput } from '../project/exportInput';
 import type { ExportBundle, ExportTargetId } from './contract';
 
-export type ExportCompatibilityEntry = ExportTargetDefinition;
 export type { ExportPreset };
 
-type ExportTargetEntryFor<TTarget extends ExportPreset> = Extract<
-  ExportCompatibilityEntry,
-  { target: TTarget }
->;
+const findTarget = (preset: ExportPreset): ExportTargetDefinition | undefined =>
+  EXPORT_TARGET_DEFINITIONS.find((entry) => entry.target === preset);
 
-type ExportTargetDescriptorFor<TTarget extends ExportPreset> = Readonly<{
-  readonly preset: TTarget;
-  readonly target: Readonly<{
-    readonly id: ExportTargetEntryFor<TTarget>['profile']['id'];
-    readonly version: string;
-  }>;
-  readonly namespaceRequired: boolean;
-  readonly artifact: ExportTargetEntryFor<TTarget>['artifact'];
-}>;
+const findTargetById = (id: ExportTargetId): ExportTargetDefinition | undefined =>
+  EXPORT_TARGET_DEFINITIONS.find((entry) => entry.profile.id === id);
 
-type CurrentExportTargetDescriptor = {
-  [TTarget in ExportPreset]: ExportTargetDescriptorFor<TTarget>;
-}[ExportPreset];
+const targetVersion = (entry: ExportTargetDefinition): string =>
+  entry.profile.id === 'gltf.2' ? entry.profile.version : entry.profile.minecraftVersion;
 
 class ExportTargetContractError extends TypeError {
   readonly code = 'export.target_contract_invalid' as const;
@@ -45,69 +30,18 @@ class ExportTargetContractError extends TypeError {
   }
 }
 
-const entriesByTarget: ReadonlyMap<ExportPreset, ExportCompatibilityEntry> = new Map(
-  EXPORT_TARGET_DEFINITIONS.map((entry) => [entry.target, entry]),
-);
-
-const entriesByTargetId: ReadonlyMap<ExportTargetId, ExportCompatibilityEntry> = new Map(
-  EXPORT_TARGET_DEFINITIONS.map((entry) => [entry.profile.id, entry]),
-);
-
-const targetDescriptors = Object.freeze(
-  Object.fromEntries(
-    EXPORT_TARGET_DEFINITIONS.map((entry) => [
-      entry.target,
-      Object.freeze({
-        preset: entry.target,
-        target: Object.freeze({
-          id: entry.profile.id,
-          version:
-            entry.profile.id === 'gltf.2' ? entry.profile.version : entry.profile.minecraftVersion,
-        }),
-        namespaceRequired: entry.profile.id !== 'gltf.2',
-        artifact: entry.artifact,
-      }) as CurrentExportTargetDescriptor,
-    ]),
-  ),
-) as Readonly<{ [TTarget in ExportPreset]: ExportTargetDescriptorFor<TTarget> }>;
-
-export function exportCompatibilityFor<TTarget extends ExportPreset>(
-  target: TTarget,
-): Extract<ExportCompatibilityEntry, { target: TTarget }> | null {
-  if (arguments.length !== 1) {
-    throw new TypeError('exportCompatibilityFor expects exactly one target.');
-  }
-  return (entriesByTarget.get(target) ?? null) as Extract<
-    ExportCompatibilityEntry,
-    { target: TTarget }
-  > | null;
-}
+export const exportCompatibilityFor = (target: ExportPreset): ExportTargetDefinition | null =>
+  findTarget(target) ?? null;
 
 export const requiredJavaResourcePackFormat = (
   target: ExportPreset,
 ): readonly [number, number] | null => {
-  const profile = entriesByTarget.get(target)?.profile;
+  const profile = findTarget(target)?.profile;
   return profile && 'resourcePackFormat' in profile ? [profile.resourcePackFormat, 0] : null;
 };
 
-type ExportProfileForTarget<TTarget extends ExportAdapterInput['target']> = TTarget extends 'glb'
-  ? Gltf2ExportProfile
-  : TTarget extends 'java_block'
-    ? MinecraftJavaBlockExportProfile
-    : TTarget extends 'bedrock'
-      ? MinecraftBedrockExportProfile
-      : TTarget extends 'geckolib5'
-        ? MinecraftJavaGeckoLib5ExportProfile
-        : never;
-
-export function exportProfileForAdapter<TInput extends ExportAdapterInput>(
-  input: TInput,
-): ExportProfileForTarget<TInput['target']> | null;
-export function exportProfileForAdapter(input: ExportAdapterInput): ExportFormatProfile | null {
-  if (arguments.length !== 1) {
-    throw new TypeError('exportProfileForAdapter expects exactly one closed input.');
-  }
-  const compat = entriesByTarget.get(input.target);
+export const exportProfileForAdapter = (input: ExportAdapterInput): ExportFormatProfile | null => {
+  const compat = findTarget(input.target);
   if (!compat) return null;
   if (input.target === 'glb' && compat.profile.id === 'gltf.2') {
     return { ...compat.profile, modelPath: input.modelPath };
@@ -133,95 +67,91 @@ export function exportProfileForAdapter(input: ExportAdapterInput): ExportFormat
     };
   }
   return null;
-}
+};
 
-export function exportTargetDescriptorForPreset<TTarget extends ExportPreset>(
+type TargetEntryFor<TTarget extends ExportPreset> = Extract<
+  ExportTargetDefinition,
+  { target: TTarget }
+>;
+
+export const exportTargetDescriptorForPreset = <TTarget extends ExportPreset>(
   preset: TTarget,
-): ExportTargetDescriptorFor<TTarget> {
-  if (arguments.length !== 1) {
-    throw new TypeError('exportTargetDescriptorForPreset expects exactly one preset.');
-  }
-  if (!Object.prototype.hasOwnProperty.call(targetDescriptors, preset)) {
+): Readonly<{
+  readonly preset: TTarget;
+  readonly target: Readonly<{
+    readonly id: TargetEntryFor<TTarget>['profile']['id'];
+    readonly version: string;
+  }>;
+  readonly artifact: TargetEntryFor<TTarget>['artifact'];
+}> => {
+  const entry = findTarget(preset) as TargetEntryFor<TTarget> | undefined;
+  if (!entry) {
     throw new ExportTargetContractError(
       'exportAdapter.target',
       `Unknown export target "${String(preset)}".`,
     );
   }
-  return targetDescriptors[preset];
-}
+  return {
+    preset: entry.target,
+    target: Object.freeze({ id: entry.profile.id, version: targetVersion(entry) }),
+    artifact: entry.artifact,
+  } as Readonly<{
+    readonly preset: TTarget;
+    readonly target: Readonly<{
+      readonly id: TargetEntryFor<TTarget>['profile']['id'];
+      readonly version: string;
+    }>;
+    readonly artifact: TargetEntryFor<TTarget>['artifact'];
+  }>;
+};
 
-type ExportPresetForProfile<TProfile extends ExportFormatProfile> = Extract<
-  ExportCompatibilityEntry,
-  { profile: { id: TProfile['id'] } }
->['target'];
-
-export function exportPresetForProfile<TProfile extends ExportFormatProfile>(
-  profile: TProfile,
-): ExportPresetForProfile<TProfile> {
-  if (arguments.length !== 1) {
-    throw new TypeError('exportPresetForProfile expects exactly one profile.');
-  }
+export const exportPresetForProfile = (profile: ExportFormatProfile): ExportPreset => {
   const entry =
-    typeof profile === 'object' && profile !== null ? entriesByTargetId.get(profile.id) : undefined;
+    typeof profile === 'object' && profile !== null ? findTargetById(profile.id) : undefined;
   if (!entry) {
     throw new ExportTargetContractError(
       'formatProfile.id',
       `Unknown export target id "${String((profile as { id?: unknown } | null)?.id)}".`,
     );
   }
-  return entry.target as ExportPresetForProfile<TProfile>;
-}
+  return entry.target;
+};
 
-const bundlePreset = (
+export const assertExportBundleMatchesPreset = (
+  requested: ExportPreset,
   bundle: ExportBundle,
-): Readonly<{ preset: ExportPreset | null; path: string }> => {
-  const entry = entriesByTargetId.get(bundle.target.id);
-  if (!entry) return { preset: null, path: 'exportBundle.target.id' };
-  const { artifact } = entry;
-  if (bundle.rootPath !== artifact.rootPath) return { preset: null, path: 'exportBundle.rootPath' };
+): void => {
+  const entry = findTargetById(bundle.target.id);
+  const bad = (path: string, message: string): never => {
+    throw new ExportTargetContractError(path, message);
+  };
+  if (!entry)
+    bad('exportBundle.target.id', 'Export files do not identify one current delivery preset.');
+  const { artifact } = entry!;
+  if (bundle.rootPath !== artifact.rootPath) {
+    bad('exportBundle.rootPath', 'Export files do not identify one current delivery preset.');
+  }
   const primary = bundle.files
     .map((file, index) => ({ file, index }))
     .filter(({ file }) => file.role === artifact.primaryRole);
-  if (primary.length !== 1) return { preset: null, path: 'exportBundle.files' };
-  const { file, index } = primary[0]!;
-  return file.kind === artifact.primaryKind &&
-    file.contentType === artifact.primaryContentType &&
-    file.path.endsWith(artifact.primarySuffix)
-    ? { preset: entry.target, path: '' }
-    : { preset: null, path: `exportBundle.files[${index}]` };
-};
-
-export function assertExportBundleMatchesPreset(
-  requested: ExportPreset,
-  bundle: ExportBundle,
-): void {
-  if (arguments.length !== 2) {
-    throw new TypeError('assertExportBundleMatchesPreset expects a preset and bundle.');
+  if (primary.length !== 1) {
+    bad('exportBundle.files', 'Export files do not identify one current delivery preset.');
   }
-  const result = bundlePreset(bundle);
-  if (result.preset === null) {
-    throw new ExportTargetContractError(
-      result.path,
+  const { file, index } = primary[0]!;
+  if (
+    file.kind !== artifact.primaryKind ||
+    file.contentType !== artifact.primaryContentType ||
+    !file.path.endsWith(artifact.primarySuffix)
+  ) {
+    bad(
+      `exportBundle.files[${index}]`,
       'Export files do not identify one current delivery preset.',
     );
   }
-  const descriptor = exportTargetDescriptorForPreset(result.preset);
-  if (bundle.target.id !== descriptor.target.id) {
-    throw new ExportTargetContractError(
-      'exportBundle.target.id',
-      'Emitted target ID does not match its preset.',
-    );
+  if (bundle.target.version !== targetVersion(entry!)) {
+    bad('exportBundle.target.version', 'Emitted target version is not current.');
   }
-  if (bundle.target.version !== descriptor.target.version) {
-    throw new ExportTargetContractError(
-      'exportBundle.target.version',
-      'Emitted target version is not current.',
-    );
+  if (entry!.target !== requested) {
+    bad('exportBundle.files', `Requested ${requested} but emitted ${entry!.target}.`);
   }
-  if (result.preset !== requested) {
-    throw new ExportTargetContractError(
-      result.path || 'exportBundle.files',
-      `Requested ${requested} but emitted ${result.preset}.`,
-    );
-  }
-}
+};

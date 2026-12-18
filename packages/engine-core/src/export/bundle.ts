@@ -36,7 +36,6 @@ import { materialImages, sameMaterialImages } from './targets/gltf/material/text
 import { buildGlb, parseGlbContainer } from './targets/gltf/mesh/glb';
 
 const LINEAGE_PATH = 'ashfox-lineage.json';
-const encoderKey = Symbol();
 
 export const createCompactJsonExportFile = (
   role: ExportFileRole,
@@ -52,98 +51,78 @@ export const createCompactJsonExportFile = (
     text: canonicalJsonString(data, { wireJson: true }),
   });
 
-/** Primary files take their shape from a descriptor compatible with the JSON serializer. */
-export const createCompactJsonPrimaryExportFile = (
-  artifact: Readonly<{
-    primaryKind: JsonExportFile['kind'];
-    primaryRole: JsonExportFile['role'];
-    primaryContentType: JsonExportFile['contentType'];
-  }>,
-  path: string,
-  data: unknown,
-): JsonExportFile =>
-  createCompactJsonExportFile(artifact.primaryRole, path, data, artifact.primaryContentType);
+// Only encoder results bypass the defensive copy in snapshotExportFile.
+const ownedBinaryBuffers = new WeakSet<Uint8Array>();
 
-// Only encoder results may enter this handoff. No factory accepts finished bytes.
-class OwnedBinaryFile<Kind extends 'owned-png' | 'owned-glb'> {
-  #bytes: Uint8Array | undefined;
-
-  private constructor(
-    key: typeof encoderKey,
-    readonly kind: Kind,
-    readonly path: string,
-    readonly role: BinaryExportFile['role'],
-    readonly contentType: BinaryExportFile['contentType'],
-    bytes: Uint8Array,
-    readonly textureBinding: Kind extends 'owned-png' ? BaseTextureBinding : null,
-  ) {
-    if (key !== encoderKey) throw new TypeError('Only encoders may create owned files.');
-    this.#bytes = bytes;
-    Object.freeze(this);
-  }
-
-  static png(
-    document: ExportAdaptedDocument,
-    texture: ExportTextureAsset,
-    path: string,
-    binding: BaseTextureBinding,
-  ) {
-    const { bytes, digest } = encodeCanonicalPngWithDigest(rasterizeTexture(document, texture));
-    if (texture.source.contentHash !== digest || texture.source.byteLength !== bytes.byteLength) {
-      throw new Error(`Texture "${texture.id}" failed canonical PNG lineage validation.`);
-    }
-    return new OwnedBinaryFile(
-      encoderKey,
-      'owned-png',
-      path,
-      'texture',
-      'image/png',
-      bytes,
-      binding,
-    );
-  }
-
-  static glb(
-    file: Pick<BinaryExportFile, 'path' | 'role' | 'contentType'>,
-    compiled: CompiledGltf,
-  ) {
-    return new OwnedBinaryFile(
-      encoderKey,
-      'owned-glb',
-      file.path,
-      file.role,
-      file.contentType,
-      buildGlb(compiled.document, compiled.binary),
-      null,
-    );
-  }
-
-  #requireBytes(): Uint8Array {
-    if (!this.#bytes) throw new TypeError('Owned binary file has already been transferred.');
-    return this.#bytes;
-  }
-
-  digest(): string {
-    return sha256ByteDigest(this.#requireBytes());
-  }
-
-  static take(file: OwnedExportFile): BinaryExportFile {
-    const data = file.#requireBytes();
-    file.#bytes = undefined;
-    return Object.freeze({
-      kind: 'binary',
-      role: file.role,
-      path: file.path,
-      contentType: file.contentType,
-      data,
-    });
-  }
+interface OwnedPngFile {
+  readonly kind: 'owned-png';
+  readonly path: string;
+  readonly role: 'texture';
+  readonly contentType: 'image/png';
+  readonly data: Uint8Array;
+  readonly textureBinding: BaseTextureBinding;
 }
 
-const encodeOwnedPng = OwnedBinaryFile.png;
-export const encodeOwnedGlb = OwnedBinaryFile.glb;
-const takeOwnedFile = OwnedBinaryFile.take;
-type OwnedExportFile = ReturnType<typeof encodeOwnedPng | typeof encodeOwnedGlb>;
+interface OwnedGlbFile {
+  readonly kind: 'owned-glb';
+  readonly path: string;
+  readonly role: BinaryExportFile['role'];
+  readonly contentType: BinaryExportFile['contentType'];
+  readonly data: Uint8Array;
+  readonly textureBinding: null;
+  digest(): string;
+}
+
+type OwnedExportFile = OwnedPngFile | OwnedGlbFile;
+
+const encodeOwnedPng = (
+  document: ExportAdaptedDocument,
+  texture: ExportTextureAsset,
+  path: string,
+  binding: BaseTextureBinding,
+): OwnedPngFile => {
+  const { bytes, digest } = encodeCanonicalPngWithDigest(rasterizeTexture(document, texture));
+  if (texture.source.contentHash !== digest || texture.source.byteLength !== bytes.byteLength) {
+    throw new Error(`Texture "${texture.id}" failed canonical PNG lineage validation.`);
+  }
+  ownedBinaryBuffers.add(bytes);
+  return {
+    kind: 'owned-png',
+    path,
+    role: 'texture',
+    contentType: 'image/png',
+    data: bytes,
+    textureBinding: binding,
+  };
+};
+
+export const encodeOwnedGlb = (
+  file: Pick<BinaryExportFile, 'path' | 'role' | 'contentType'>,
+  compiled: CompiledGltf,
+): OwnedGlbFile => {
+  const data = buildGlb(compiled.document, compiled.binary);
+  ownedBinaryBuffers.add(data);
+  return {
+    kind: 'owned-glb',
+    ...file,
+    data,
+    textureBinding: null,
+    digest: () => sha256ByteDigest(data),
+  };
+};
+
+const takeOwnedFile = (file: OwnedExportFile): BinaryExportFile => {
+  if (!ownedBinaryBuffers.delete(file.data)) {
+    throw new TypeError('Owned binary file has already been transferred.');
+  }
+  return Object.freeze({
+    kind: 'binary',
+    role: file.role,
+    path: file.path,
+    contentType: file.contentType,
+    data: file.data,
+  });
+};
 
 type MaterializedTextureFile =
   | (BlobCopyExportFile & { readonly textureBinding: BaseTextureBinding })

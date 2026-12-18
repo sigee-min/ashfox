@@ -12,12 +12,8 @@ import { sourceTable } from './surfaceRegistry';
 import { columnGridIndex, isWetColumn, type ChunkColumnScratch } from './worldColumns';
 import { foliageMotion } from '../material/material';
 import { emitFloraPlant, type FloraEmitTarget, type FloraMeshBuffer } from './worldFloraCard';
-import {
-  allowedFloraLandUse,
-  collectChunkTreeCenters,
-  isUnderCanopyShade,
-  patchFbm2d,
-} from './worldFloraData';
+import { allowedFloraLandUse, isUnderCanopyShade, patchFbm2d } from './worldFloraData';
+import { getChunkTreeCentersIndexed } from './worldTreeIndex';
 import { chunkFloraFeatures, insideAnyBox, type ExclusionBox } from './worldFloraIndex';
 import { sampleAoColumn } from './worldTerrainAo';
 
@@ -274,7 +270,7 @@ export const buildChunkFloraMesh = (
     floraDensity,
     features: chunkFloraFeatures(product, originX, originZ, n * stepM),
     landUse: fullLandUse(product.landUse),
-    treeCenters: collectChunkTreeCenters(product, originX, originZ, n * stepM),
+    treeCenters: getChunkTreeCentersIndexed(product, originX, originZ),
   };
   for (let lz = 0; lz < n; lz += 1) {
     for (let lx = 0; lx < n; lx += 1) emitColumnFlora(ctx, lx, lz);

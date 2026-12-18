@@ -1,11 +1,10 @@
+import { clamp } from '@ashfox/internal-contracts';
 import { transformTreeHierarchyToWorld } from '../../../../compiler/structure/tree/hierarchy';
 import type { TreeHierarchy } from '../../../../compiler/structure/tree/limbSample';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { sampleGridBilinear } from '../../../../compiler/world/noise';
 import { worldBlockHash } from '../../../../math/blockHash';
 import type { BlockPropEntry } from './worldTreeIndex';
-
-const clampCoord = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 
 /** Single-chunk ownership test for a world-space point clamped inside the world boundary. */
 export const isWorldPointOwnedByChunk = (
@@ -17,8 +16,8 @@ export const isWorldPointOwnedByChunk = (
   worldHalf: number,
 ): boolean => {
   const eps = 1e-4;
-  const ox = clampCoord(x, -worldHalf, worldHalf - eps);
-  const oz = clampCoord(z, -worldHalf, worldHalf - eps);
+  const ox = clamp(x, -worldHalf, worldHalf - eps);
+  const oz = clamp(z, -worldHalf, worldHalf - eps);
   return ox >= originX && ox < originX + spanM && oz >= originZ && oz < originZ + spanM;
 };
 

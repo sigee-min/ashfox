@@ -1,3 +1,4 @@
+import { clamp } from '@ashfox/internal-contracts';
 import { emitTreeWoodQuads, type TreeWoodQuad } from '../../../../compiler/structure/tree/woodMesh';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { createTerrainMeshBuffers, type TerrainMeshBuffers } from './worldBuffer';
@@ -7,17 +8,15 @@ import { aoQuadUv1 } from './worldTerrainAo';
 import { getChunkBlockProps } from './worldTreeIndex';
 import { isWorldPointOwnedByChunk, resolveWorldTreeHierarchy } from './worldTreeResolve';
 
-const clampCoord = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
-
 const sampleVolumeSkyAccess = (
   vol: ChunkVoxelVolume,
   wx: number,
   wy: number,
   wz: number,
 ): number => {
-  const cx = clampCoord(Math.floor((wx - vol.originX) / vol.stepM) + 1, 0, vol.stride - 1);
-  const cz = clampCoord(Math.floor((wz - vol.originZ) / vol.stepM) + 1, 0, vol.stride - 1);
-  const ly = clampCoord(Math.floor((wy - vol.minY) / vol.stepY), 0, vol.height - 1);
+  const cx = clamp(Math.floor((wx - vol.originX) / vol.stepM) + 1, 0, vol.stride - 1);
+  const cz = clamp(Math.floor((wz - vol.originZ) / vol.stepM) + 1, 0, vol.stride - 1);
+  const ly = clamp(Math.floor((wy - vol.minY) / vol.stepY), 0, vol.height - 1);
   return vol.skyLight[(cz * vol.stride + cx) * vol.height + ly]! / 255;
 };
 

@@ -37,7 +37,8 @@ import {
   type ChunkVoxelVolume,
   type SubVoxelKind,
 } from './worldChunkVolume';
-import { architectureRegion, chunkRegion, squareBounds } from './worldRegion';
+import { radiusBounds } from '../../../../compiler/world/spatialBins';
+import { architectureRegion, chunkRegion } from './worldRegion';
 interface Glazing {
   frameLayer: number;
   paneGrid?: readonly [number, number];
@@ -409,7 +410,7 @@ const getArchIndex = (product: WorldProduct): ArchIndex => {
     emitters: new WorldSpatialBins(span),
   };
   for (const b of product.civilBlocks ?? []) {
-    const bounds = squareBounds(b.x, b.z, 0);
+    const bounds = radiusBounds(b.x, b.z, 0);
     index.civil.add(bounds, b);
     if (
       b.shape === hangingEmissions.lantern ||
@@ -458,7 +459,7 @@ export const stampHorizonVolumeSkylines = (vol: ChunkVoxelVolume, product: World
     if (b.kind !== gateAssembly) continue;
     paintVolumeTopBox(
       vol,
-      squareBounds(b.x + 0.5, b.z + 0.5, vol.stepM * 0.5),
+      radiusBounds(b.x + 0.5, b.z + 0.5, vol.stepM * 0.5),
       b.y + 1,
       sourceTable(product).index(b.tile),
     );

@@ -1,12 +1,5 @@
 import type { WorldXzBounds } from '../../../../compiler/world/spatialBins';
 
-export const squareBounds = (x: number, z: number, half: number): WorldXzBounds => ({
-  minX: x - half,
-  maxX: x + half,
-  minZ: z - half,
-  maxZ: z + half,
-});
-
 export const chunkRegion = (
   originX: number,
   originZ: number,
@@ -18,10 +11,6 @@ export const chunkRegion = (
   minZ: originZ - pad,
   maxZ: originZ + span + pad,
 });
-
-/** Inclusive region test keeps geometry on the edge of a chunk's halo. */
-export const intersectsWorldRegion = (a: WorldXzBounds, b: WorldXzBounds): boolean =>
-  a.minX <= b.maxX && a.maxX >= b.minX && a.minZ <= b.maxZ && a.maxZ >= b.minZ;
 
 export const architectureRegion = (
   originX: number,
