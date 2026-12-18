@@ -1,7 +1,7 @@
 import { testBridgeProfiles } from '../support/look';
 import { PlacementResolver } from '../../src/compiler/world/placement';
 import { stampGeometry } from '../../src/compiler/world/stampShape';
-import { planTreeStamp, type TreeStampPlan } from '../../src/compiler/world/treeStamp';
+import { resolveTreeStamp, type TreeStampPlan } from '../../src/compiler/world/treeStamp';
 import type { WorldTreeVariant } from '../../src/compiler/world/treeVariant';
 import { contactBox } from '../../src/compiler/world/footprint';
 import { scaleGeometry } from '../../src/compiler/world/placementShape';
@@ -483,9 +483,18 @@ console.log('worldcivil tests ok');
     const designs = ['plane_boulevard', 'linden_plaza', 'ginkgo_gold', 'urban_oak_pruned'];
     const makeCatalog = () => ({
       growth: testGrowth,
-      source: { terrain: { seed: 21 } } as Parameters<typeof planTreeStamp>[0]['source'],
+      source: { terrain: { seed: 21 } } as Parameters<typeof resolveTreeStamp>[0]['source'],
       trees: { urban_street_tree: designs.map(makeVariant) },
     });
+    const resolvePlan = (
+      catalog: ReturnType<typeof makeCatalog>,
+      bx: number,
+      bz: number,
+    ): TreeStampPlan => {
+      const resolved = resolveTreeStamp(catalog, 'urban_street_tree', bx, bz);
+      assert.equal(resolved.kind, 'ok');
+      return resolved.plan;
+    };
     const expectedFrom = (plan: TreeStampPlan) => {
       const mx = plan.mirrorX ? -1 : 1;
       const sx = mx * plan.scale;
@@ -498,12 +507,12 @@ console.log('worldcivil tests ok');
     };
 
     const soloCatalog = makeCatalog();
-    const soloBPlan = planTreeStamp(soloCatalog, 'urban_street_tree', -115, 8)!;
+    const soloBPlan = resolvePlan(soloCatalog, -115, 8);
     const soloB = stampGeometry(soloBPlan);
 
     const abCatalog = makeCatalog();
-    const planA = planTreeStamp(abCatalog, 'urban_street_tree', -119, 51)!;
-    const planB = planTreeStamp(abCatalog, 'urban_street_tree', -115, 8)!;
+    const planA = resolvePlan(abCatalog, -119, 51);
+    const planB = resolvePlan(abCatalog, -115, 8);
     assert.equal(planA.variant.design, 'plane_boulevard');
     assert.equal(planB.variant.design, 'plane_boulevard');
     assert.equal(Math.round(planA.yawRad * 1000), Math.round(planB.yawRad * 1000));
@@ -518,8 +527,8 @@ console.log('worldcivil tests ok');
     assert.deepEqual(bAfterA.parts?.[0]?.center, expectedB.center);
 
     const baCatalog = makeCatalog();
-    const revB = planTreeStamp(baCatalog, 'urban_street_tree', -115, 8)!;
-    const revA = planTreeStamp(baCatalog, 'urban_street_tree', -119, 51)!;
+    const revB = resolvePlan(baCatalog, -115, 8);
+    const revA = resolvePlan(baCatalog, -119, 51);
     stampGeometry(revB);
     const aAfterB = stampGeometry(revA);
     const expectedA = expectedFrom(revA);
