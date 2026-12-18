@@ -129,10 +129,16 @@ export function animLodInterval(
   return 1;
 }
 
-export function buildLodGroup(root: THREE.Object3D): THREE.LOD | undefined {
+export function attachLodTiers(
+  root: THREE.Object3D,
+  options?: { readonly dedupeTiers?: boolean; readonly preferTier0Meta?: boolean },
+): THREE.LOD | undefined {
   const tiers: { tier: number; obj: THREE.Object3D; parent: THREE.Object3D }[] = [];
+  const seenTiers = options?.dedupeTiers ? new Set<number>() : undefined;
   visitTierRoots(root, (obj, tier) => {
-    if (obj.parent) tiers.push({ tier, obj, parent: obj.parent });
+    if (!obj.parent || seenTiers?.has(tier)) return;
+    seenTiers?.add(tier);
+    tiers.push({ tier, obj, parent: obj.parent });
   });
   if (tiers.length < 2) return undefined;
   tiers.sort((a, b) => a.tier - b.tier);
@@ -140,7 +146,8 @@ export function buildLodGroup(root: THREE.Object3D): THREE.LOD | undefined {
   while (owner && owner !== root && !readAshfoxLodMeta(owner)) {
     owner = owner.parent;
   }
-  const metaOwner = readAshfoxLodMeta(tiers[0]!.obj) ? tiers[0]!.obj : (owner ?? root);
+  const metaOwner =
+    options?.preferTier0Meta && readAshfoxLodMeta(tiers[0]!.obj) ? tiers[0]!.obj : (owner ?? root);
   const dists = readLodDistances(metaOwner);
   const lod = new THREE.LOD();
   lod.name = root.name ? `${root.name}_lod` : 'ashfox_lod';
@@ -150,6 +157,10 @@ export function buildLodGroup(root: THREE.Object3D): THREE.LOD | undefined {
   });
   host.add(lod);
   return lod;
+}
+
+export function buildLodGroup(root: THREE.Object3D): THREE.LOD | undefined {
+  return attachLodTiers(root, { preferTier0Meta: true });
 }
 
 export function holdPosedLod(lod: THREE.LOD | undefined, hold: boolean): void {

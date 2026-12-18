@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { ENCOUNTER_SEED_MIX, ENCOUNTER_XORSHIFT } from '../../spec/runtime';
-import { readAshfoxLodMeta, readLodDistances, visitTierRoots } from './helpers';
+import { attachLodTiers } from './helpers';
 import { isWorldWaterMesh } from './worldFlora';
 import type {
   AshfoxWorldChunkMeta,
@@ -106,28 +106,7 @@ export function bindHorizonTiles(
 }
 
 export function buildChunkLodGroup(root: THREE.Object3D): THREE.LOD | undefined {
-  const tiers: { tier: number; obj: THREE.Object3D; parent: THREE.Object3D }[] = [];
-  const seenTiers = new Set<number>();
-  visitTierRoots(root, (obj, tier) => {
-    if (!obj.parent || seenTiers.has(tier)) return;
-    seenTiers.add(tier);
-    tiers.push({ tier, obj, parent: obj.parent });
-  });
-  if (tiers.length < 2) return undefined;
-  tiers.sort((a, b) => a.tier - b.tier);
-  let owner: THREE.Object3D | null = tiers[0]!.parent;
-  while (owner && owner !== root && !readAshfoxLodMeta(owner)) {
-    owner = owner.parent;
-  }
-  const dists = readLodDistances(owner ?? root);
-  const lod = new THREE.LOD();
-  lod.name = root.name ? `${root.name}_lod` : 'ashfox_lod';
-  const host = tiers[0]!.parent;
-  tiers.forEach((t, i) => {
-    lod.addLevel(t.obj, dists[t.tier] ?? dists[i] ?? i * 25);
-  });
-  host.add(lod);
-  return lod;
+  return attachLodTiers(root, { dedupeTiers: true });
 }
 
 export function updateChunkLodByBounds(
@@ -201,19 +180,28 @@ export function runWorldNavSearch(
   };
   const start = nearest(fromXZ);
   const goal = nearest(toXZ);
-  if (start.id === goal.id) {
-    return { found: true, totalCost: 0, nodeIds: [start.id], waypoints: [start.position] };
+  return runWorldNavSearchByIds(graph, start.id, goal.id);
+}
+
+export function runWorldNavSearchByIds(
+  graph: AshfoxWorldNavGraph,
+  startId: string,
+  goalId: string,
+): AshfoxWorldPathResult {
+  const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+  if (startId === goalId) {
+    const n = byId.get(startId);
+    return { found: true, totalCost: 0, nodeIds: [startId], waypoints: n ? [n.position] : [] };
   }
   const adj = new Map<string, { to: string; cost: number }[]>();
   for (const e of graph.edges) {
     (adj.get(e.from) ?? adj.set(e.from, []).get(e.from)!).push({ to: e.to, cost: e.cost });
     (adj.get(e.to) ?? adj.set(e.to, []).get(e.to)!).push({ to: e.from, cost: e.cost });
   }
-  const dist = new Map<string, number>([[start.id, 0]]);
+  const dist = new Map<string, number>([[startId, 0]]);
   const prev = new Map<string, string>();
-  const byId = new Map(graph.nodes.map((n) => [n.id, n]));
   const heapC = [0];
-  const heapId = [start.id];
+  const heapId = [startId];
   const pushHeap = (c: number, id: string): void => {
     let i = heapC.length;
     heapC.push(c);
@@ -255,7 +243,7 @@ export function runWorldNavSearch(
   while (heapC.length > 0) {
     const [curD, cur] = popHeap();
     if (curD > (dist.get(cur) ?? Infinity)) continue;
-    if (cur === goal.id) break;
+    if (cur === goalId) break;
     for (const edge of adj.get(cur) ?? []) {
       const nd = curD + edge.cost;
       if (nd < (dist.get(edge.to) ?? Infinity)) {
@@ -265,9 +253,9 @@ export function runWorldNavSearch(
       }
     }
   }
-  if (!dist.has(goal.id)) return { found: false, totalCost: 0, nodeIds: [], waypoints: [] };
+  if (!dist.has(goalId)) return { found: false, totalCost: 0, nodeIds: [], waypoints: [] };
   const ids: string[] = [];
-  let step: string | undefined = goal.id;
+  let step: string | undefined = goalId;
   while (step) {
     ids.push(step);
     step = prev.get(step);
@@ -275,7 +263,7 @@ export function runWorldNavSearch(
   ids.reverse();
   return {
     found: true,
-    totalCost: dist.get(goal.id)!,
+    totalCost: dist.get(goalId)!,
     nodeIds: ids,
     waypoints: ids.map((id) => byId.get(id)!.position),
   };

@@ -4,7 +4,6 @@ import { evaluateStructureQuality } from '../audit/structure/evaluate';
 import {
   compileStructureDesignVariants as compileStructureDesignVariantsWithAudit,
   compileStructureUnits as compileStructureUnitsWithAudit,
-  type StructureProduct,
 } from '../compiler/structure';
 import type { CompiledModel } from '../model/compiled';
 import type { StructureSourceUnit } from '../project/structure';
@@ -55,37 +54,30 @@ export {
   type StructureLightingField,
   type StructureProduct,
 } from '../compiler/structure';
-export const compileStructureUnits = (
-  catalog: StructureCatalog,
-  rootPath: string,
-  units: ReadonlyMap<string, StructureSourceUnit>,
-  customModels: Readonly<Record<string, CompiledModel>>,
-  relative: (owner: string, specifier: string) => string,
-): StructureProduct =>
-  compileStructureUnitsWithAudit(
-    catalog,
-    rootPath,
-    units,
-    customModels,
-    relative,
-    evaluateStructureQuality,
-  );
+const withStructureAudit =
+  <R>(
+    fn: (
+      catalog: StructureCatalog,
+      rootPath: string,
+      units: ReadonlyMap<string, StructureSourceUnit>,
+      customModels: Readonly<Record<string, CompiledModel>>,
+      relative: (owner: string, specifier: string) => string,
+      audit: typeof evaluateStructureQuality,
+    ) => R,
+  ) =>
+  (
+    catalog: StructureCatalog,
+    rootPath: string,
+    units: ReadonlyMap<string, StructureSourceUnit>,
+    customModels: Readonly<Record<string, CompiledModel>>,
+    relative: (owner: string, specifier: string) => string,
+  ): R =>
+    fn(catalog, rootPath, units, customModels, relative, evaluateStructureQuality);
+export const compileStructureUnits = withStructureAudit(compileStructureUnitsWithAudit);
 /** Compiles every own `designs` variant of a structure entry into its own audited product. */
-export const compileStructureDesignVariants = (
-  catalog: StructureCatalog,
-  rootPath: string,
-  units: ReadonlyMap<string, StructureSourceUnit>,
-  customModels: Readonly<Record<string, CompiledModel>>,
-  relative: (owner: string, specifier: string) => string,
-): ReadonlyMap<string, StructureProduct> =>
-  compileStructureDesignVariantsWithAudit(
-    catalog,
-    rootPath,
-    units,
-    customModels,
-    relative,
-    evaluateStructureQuality,
-  );
+export const compileStructureDesignVariants = withStructureAudit(
+  compileStructureDesignVariantsWithAudit,
+);
 export {
   VFX_UNIT_SCALE,
   type CompiledVfx,

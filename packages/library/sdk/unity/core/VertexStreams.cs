@@ -237,16 +237,21 @@
                 outUv2.Add(new Vector2(sky[i].y, keepY));
             }
             mesh.SetUVs(2, outUv2);
-            var meta = tr.GetComponent<AshfoxNodeMeta>() ?? tr.gameObject.AddComponent<AshfoxNodeMeta>();
-            meta.ashfoxHasSkyExposure = true;
+            metadata.ashfoxHasSkyExposure = true;
             return true;
+        }
+
+        private static bool TryReadGlbJsonLength(byte[] glb, out int jsonLength)
+        {
+            jsonLength = 0;
+            if (glb == null || glb.Length < 20 || BitConverter.ToUInt32(glb, 0) != 0x46546C67u) return false;
+            jsonLength = (int)BitConverter.ToUInt32(glb, 12);
+            return BitConverter.ToUInt32(glb, 16) == 0x4E4F534Au && jsonLength > 0 && 20 + jsonLength <= glb.Length;
         }
 
         public static int BindSkyExposureFromGlb(GameObject root, byte[] glb)
         {
-            if (root == null || glb == null || glb.Length < 20 || BitConverter.ToUInt32(glb, 0) != 0x46546C67u) return 0;
-            int jsonLength = (int)BitConverter.ToUInt32(glb, 12);
-            if (BitConverter.ToUInt32(glb, 16) != 0x4E4F534Au || jsonLength <= 0 || 20 + jsonLength > glb.Length) return 0;
+            if (root == null || !TryReadGlbJsonLength(glb, out int jsonLength)) return 0;
             int binHeader = 20 + jsonLength;
             int binOffset = 0, binLength = 0;
             if (binHeader + 8 <= glb.Length && BitConverter.ToUInt32(glb, binHeader + 4) == 0x004E4942u)
@@ -262,52 +267,11 @@
                     m => "\"surfaceRects\":[" + m.Groups[1].Value.Replace("[","").Replace("]","") + "]");
             var doc = JsonUtility.FromJson<AshfoxGltfNodeDocument>(json);
             if (doc?.nodes == null || doc.nodes.Length == 0 || doc.meshes == null || doc.meshes.Length == 0) return 0;
-            var rootIndices = ResolveSceneRootIndices(doc);
-            if (rootIndices.Length == 0) return 0;
             int bound = 0;
-            void Walk(Transform tr, int nodeIdx)
+            VisitGltfSceneRoots(root.transform, doc, (tr, gn) =>
             {
-                if (tr == null || nodeIdx < 0 || nodeIdx >= doc.nodes.Length) return;
-                var gn = doc.nodes[nodeIdx];
-                if (gn == null) return;
                 if (gn.mesh >= 0 && BindSkyExposureOnTransform(tr, doc, glb, binOffset, binLength, gn.mesh)) bound++;
-                if (gn.children == null || gn.children.Length == 0) return;
-                var used = new HashSet<int>();
-                for (int i = 0; i < gn.children.Length; i++)
-                {
-                    int ci = gn.children[i];
-                    if (ci < 0 || ci >= doc.nodes.Length) continue;
-                    var ch = FindChildForGltfNode(tr, doc.nodes[ci]?.name, i, used);
-                    if (ch != null) Walk(ch, ci);
-                }
-            }
-            var container = root.transform;
-            if (rootIndices.Length == 1 && rootIndices[0] >= 0 && rootIndices[0] < doc.nodes.Length)
-            {
-                string singleName = doc.nodes[rootIndices[0]]?.name;
-                if (!string.IsNullOrEmpty(singleName) && string.Equals(container.name, singleName, StringComparison.Ordinal))
-                {
-                    Walk(container, rootIndices[0]);
-                    return bound;
-                }
-            }
-            if (container.childCount == 1)
-            {
-                var onlyChild = container.GetChild(0);
-                bool matchesRoot = false;
-                foreach (int ri in rootIndices)
-                    if (ri >= 0 && ri < doc.nodes.Length && !string.IsNullOrEmpty(doc.nodes[ri]?.name) && string.Equals(onlyChild.name, doc.nodes[ri].name, StringComparison.Ordinal))
-                        matchesRoot = true;
-                if (!matchesRoot && onlyChild.childCount > 0) container = onlyChild;
-            }
-            var rootUsed = new HashSet<int>();
-            for (int i = 0; i < rootIndices.Length; i++)
-            {
-                int ri = rootIndices[i];
-                if (ri < 0 || ri >= doc.nodes.Length) continue;
-                var ch = FindChildForGltfNode(container, doc.nodes[ri]?.name, i, rootUsed);
-                if (ch != null) Walk(ch, ri);
-            }
+            });
             return bound;
         }
 
@@ -320,9 +284,7 @@
 
         public static int AttachNodeMetaFromGlb(GameObject root, byte[] glb)
         {
-            if (root == null || glb == null || glb.Length < 20 || BitConverter.ToUInt32(glb, 0) != 0x46546C67u) return 0;
-            int jsonLength = (int)BitConverter.ToUInt32(glb, 12);
-            if (BitConverter.ToUInt32(glb, 16) != 0x4E4F534Au || jsonLength <= 0 || 20 + jsonLength > glb.Length) return 0;
+            if (root == null || !TryReadGlbJsonLength(glb, out int jsonLength)) return 0;
             int stamped = AttachNodeMetaFromGltfJson(root, Encoding.UTF8.GetString(glb, 20, jsonLength));
             BindSkyExposureFromGlb(root, glb);
             return stamped;
@@ -353,22 +315,12 @@
             return null;
         }
 
-        private static void ApplyNodeMetaRecursive(Transform tr, AshfoxGltfNode[] nodes, int nodeIdx, ref int stamped)
+        private static void VisitGltfSubtree(Transform tr, AshfoxGltfNode[] nodes, int nodeIdx, Action<Transform, AshfoxGltfNode> onNode)
         {
             if (tr == null || nodeIdx < 0 || nodeIdx >= nodes.Length) return;
             var node = nodes[nodeIdx];
             if (node == null) return;
-            var ex = node.extras;
-            if (ex != null && (ex.ashfoxTier >= 0 || !string.IsNullOrEmpty(ex.ashfoxRole) || !ex.ashfoxCastShadow))
-            {
-                StampNodeMeta(tr, ex.ashfoxRole, ex.ashfoxTier, ex.ashfoxCastShadow ? (bool?)null : false);
-                stamped++;
-            }
-            if (ex?.ashfoxRole == "scatter_solid" && node.extensions?.EXT_mesh_gpu_instancing?.attributes != null)
-            {
-                var meta = tr.GetComponent<AshfoxNodeMeta>() ?? tr.gameObject.AddComponent<AshfoxNodeMeta>();
-                meta.ashfoxInstancedScatter = true;
-            }
+            onNode(tr, node);
             if (node.children == null || node.children.Length == 0) return;
             var used = new HashSet<int>();
             for (int i = 0; i < node.children.Length; i++)
@@ -376,7 +328,40 @@
                 int childIdx = node.children[i];
                 if (childIdx < 0 || childIdx >= nodes.Length) continue;
                 var childTr = FindChildForGltfNode(tr, nodes[childIdx]?.name, i, used);
-                if (childTr != null) ApplyNodeMetaRecursive(childTr, nodes, childIdx, ref stamped);
+                if (childTr != null) VisitGltfSubtree(childTr, nodes, childIdx, onNode);
+            }
+        }
+
+        private static void VisitGltfSceneRoots(Transform rootTransform, AshfoxGltfNodeDocument doc, Action<Transform, AshfoxGltfNode> onNode)
+        {
+            var rootIndices = ResolveSceneRootIndices(doc);
+            if (rootIndices.Length == 0) return;
+            var container = rootTransform;
+            if (rootIndices.Length == 1 && rootIndices[0] >= 0 && rootIndices[0] < doc.nodes.Length)
+            {
+                string singleName = doc.nodes[rootIndices[0]]?.name;
+                if (!string.IsNullOrEmpty(singleName) && string.Equals(container.name, singleName, StringComparison.Ordinal))
+                {
+                    VisitGltfSubtree(container, doc.nodes, rootIndices[0], onNode);
+                    return;
+                }
+            }
+            if (container.childCount == 1)
+            {
+                var onlyChild = container.GetChild(0);
+                bool matchesRoot = false;
+                foreach (int ri in rootIndices)
+                    if (ri >= 0 && ri < doc.nodes.Length && !string.IsNullOrEmpty(doc.nodes[ri]?.name) && string.Equals(onlyChild.name, doc.nodes[ri].name, StringComparison.Ordinal))
+                        matchesRoot = true;
+                if (!matchesRoot && onlyChild.childCount > 0) container = onlyChild;
+            }
+            var used = new HashSet<int>();
+            for (int i = 0; i < rootIndices.Length; i++)
+            {
+                int ri = rootIndices[i];
+                if (ri < 0 || ri >= doc.nodes.Length) continue;
+                var childTr = FindChildForGltfNode(container, doc.nodes[ri]?.name, i, used);
+                if (childTr != null) VisitGltfSubtree(childTr, doc.nodes, ri, onNode);
             }
         }
 
@@ -403,35 +388,20 @@
             if (root == null || string.IsNullOrEmpty(json)) return 0;
             var doc = JsonUtility.FromJson<AshfoxGltfNodeDocument>(json);
             if (doc?.nodes == null || doc.nodes.Length == 0) return 0;
-            var rootIndices = ResolveSceneRootIndices(doc);
-            if (rootIndices.Length == 0) return 0;
             int stamped = 0;
-            var container = root.transform;
-            if (rootIndices.Length == 1 && rootIndices[0] >= 0 && rootIndices[0] < doc.nodes.Length)
+            VisitGltfSceneRoots(root.transform, doc, (tr, node) =>
             {
-                string singleName = doc.nodes[rootIndices[0]]?.name;
-                if (!string.IsNullOrEmpty(singleName) && string.Equals(container.name, singleName, StringComparison.Ordinal))
+                var ex = node.extras;
+                if (ex != null && (ex.ashfoxTier >= 0 || !string.IsNullOrEmpty(ex.ashfoxRole) || !ex.ashfoxCastShadow))
                 {
-                    ApplyNodeMetaRecursive(container, doc.nodes, rootIndices[0], ref stamped);
-                    return stamped;
+                    StampNodeMeta(tr, ex.ashfoxRole, ex.ashfoxTier, ex.ashfoxCastShadow ? (bool?)null : false);
+                    stamped++;
                 }
-            }
-            if (container.childCount == 1)
-            {
-                var onlyChild = container.GetChild(0);
-                bool matchesRoot = false;
-                foreach (int ri in rootIndices)
-                    if (ri >= 0 && ri < doc.nodes.Length && !string.IsNullOrEmpty(doc.nodes[ri]?.name) && string.Equals(onlyChild.name, doc.nodes[ri].name, StringComparison.Ordinal))
-                        matchesRoot = true;
-                if (!matchesRoot && onlyChild.childCount > 0) container = onlyChild;
-            }
-            var used = new HashSet<int>();
-            for (int i = 0; i < rootIndices.Length; i++)
-            {
-                int ri = rootIndices[i];
-                if (ri < 0 || ri >= doc.nodes.Length) continue;
-                var childTr = FindChildForGltfNode(container, doc.nodes[ri]?.name, i, used);
-                if (childTr != null) ApplyNodeMetaRecursive(childTr, doc.nodes, ri, ref stamped);
-            }
+                if (ex?.ashfoxRole == "scatter_solid" && node.extensions?.EXT_mesh_gpu_instancing?.attributes != null)
+                {
+                    var meta = tr.GetComponent<AshfoxNodeMeta>() ?? tr.gameObject.AddComponent<AshfoxNodeMeta>();
+                    meta.ashfoxInstancedScatter = true;
+                }
+            });
             return stamped;
         }

@@ -1,20 +1,20 @@
+	func _chunk_at(wx: float, wz: float) -> Dictionary:
+		var cs: float = float(manifest["chunkSize"])
+		var half: float = float(manifest["size"]) * 0.5
+		var cx: int = int(floor((wx + half) / cs))
+		var cz: int = int(floor((wz + half) / cs))
+		return {"cx": cx, "cz": cz, "cs": cs, "ox": -half + float(cx) * cs, "oz": -half + float(cz) * cs, "entry": _chunks.get("%d_%d" % [cx, cz], {})}
+
 	func _sample_surface_height(wx: float, wz: float) -> Variant:
-		var world_size: float = float(manifest["size"])
-		var chunk_size: float = float(manifest["chunkSize"])
-		var half: float = world_size * 0.5
-		var cx: int = int(floor((wx + half) / chunk_size))
-		var cz: int = int(floor((wz + half) / chunk_size))
-		var entry: Dictionary = _chunks.get("%d_%d" % [cx, cz], {})
-		var hbin: PackedByteArray = entry.get("height", PackedByteArray())
+		var ch: Dictionary = _chunk_at(wx, wz)
+		var hbin: PackedByteArray = ch["entry"].get("height", PackedByteArray())
 		var fmt: Dictionary = manifest["heightBin"]
 		var n: int = int(fmt["samplesPerAxis"])
 		var spacing: float = float(fmt["spacing"])
 		if n <= 0 or spacing <= 0.0 or hbin.size() < n * n * 2:
 			return null
-		var ox: float = -half + float(cx) * chunk_size
-		var oz: float = -half + float(cz) * chunk_size
-		var fx: float = clampf((wx - ox) / spacing - 0.5, 0.0, float(n - 1))
-		var fz: float = clampf((wz - oz) / spacing - 0.5, 0.0, float(n - 1))
+		var fx: float = clampf((wx - float(ch["ox"])) / spacing - 0.5, 0.0, float(n - 1))
+		var fz: float = clampf((wz - float(ch["oz"])) / spacing - 0.5, 0.0, float(n - 1))
 		var x0: int = clampi(int(floor(fx)), 0, n - 1)
 		var z0: int = clampi(int(floor(fz)), 0, n - 1)
 		var x1: int = mini(n - 1, x0 + 1)
@@ -30,20 +30,14 @@
 		return lerpf(lerpf(h00, h10, tx), lerpf(h01, h11, tx), tz)
 
 	func _pick_sub_span(wx: float, wz: float, ref_y: float, require_walkable: bool) -> Dictionary:
-		var world_size: float = float(manifest["size"])
-		var chunk_size: float = float(manifest["chunkSize"])
-		var half: float = world_size * 0.5
-		var cx: int = int(floor((wx + half) / chunk_size))
-		var cz: int = int(floor((wz + half) / chunk_size))
-		var entry: Dictionary = _chunks.get("%d_%d" % [cx, cz], {})
-		var sub: Dictionary = entry.get("sub", {})
+		var ch: Dictionary = _chunk_at(wx, wz)
+		var sub: Dictionary = ch["entry"].get("sub", {})
 		var sub_res: int = int(sub.get("subRes", 0))
 		if sub_res <= 0:
 			return {}
-		var ox: float = -half + float(cx) * chunk_size
-		var oz: float = -half + float(cz) * chunk_size
-		var lx: int = clampi(int(floor(((wx - ox) / chunk_size) * float(sub_res))), 0, sub_res - 1)
-		var lz: int = clampi(int(floor(((wz - oz) / chunk_size) * float(sub_res))), 0, sub_res - 1)
+		var cs: float = float(ch["cs"])
+		var lx: int = clampi(int(floor(((wx - float(ch["ox"])) / cs) * float(sub_res))), 0, sub_res - 1)
+		var lz: int = clampi(int(floor(((wz - float(ch["oz"])) / cs) * float(sub_res))), 0, sub_res - 1)
 		var bucket: Array = sub.get("byCell", {}).get(lz * sub_res + lx, [])
 		var best: Dictionary = {}
 		var best_score: float = INF
@@ -98,26 +92,20 @@
 			if not span.is_empty() and bool(span.get("subterranean", false)):
 				var sub: Dictionary = _pick_sub_span(wx, wz, ref_y, false)
 				return (not sub.is_empty()) and bool(sub["walkable"]) and (float(sub["ceilingY"]) - float(sub["floorY"]) >= 1.5)
-		var world_size: float = float(manifest["size"])
-		var chunk_size: float = float(manifest["chunkSize"])
-		var half: float = world_size * 0.5
-		var cx: int = int(floor((wx + half) / chunk_size))
-		var cz: int = int(floor((wz + half) / chunk_size))
-		var entry: Dictionary = _chunks.get("%d_%d" % [cx, cz], {})
-		var nav: PackedByteArray = entry.get("nav", PackedByteArray())
+		var ch: Dictionary = _chunk_at(wx, wz)
+		var nav: PackedByteArray = ch["entry"].get("nav", PackedByteArray())
 		if nav.is_empty():
 			return null
 		var nav_res: int = 0
 		for cm in manifest.get("chunks", []):
-			if int(cm.get("cx", -1)) == cx and int(cm.get("cz", -1)) == cz:
+			if int(cm.get("cx", -1)) == int(ch["cx"]) and int(cm.get("cz", -1)) == int(ch["cz"]):
 				nav_res = int(cm.get("navRes", 0))
 				break
 		if nav_res <= 0:
 			return null
-		var ox: float = -half + float(cx) * chunk_size
-		var oz: float = -half + float(cz) * chunk_size
-		var gx: int = clampi(int(floor(((wx - ox) / chunk_size) * float(nav_res))), 0, nav_res - 1)
-		var gz: int = clampi(int(floor(((wz - oz) / chunk_size) * float(nav_res))), 0, nav_res - 1)
+		var cs: float = float(ch["cs"])
+		var gx: int = clampi(int(floor(((wx - float(ch["ox"])) / cs) * float(nav_res))), 0, nav_res - 1)
+		var gz: int = clampi(int(floor(((wz - float(ch["oz"])) / cs) * float(nav_res))), 0, nav_res - 1)
 		var bit: int = gz * nav_res + gx
 		return ((nav[bit >> 3] >> (bit & 7)) & 1) == 1
 
