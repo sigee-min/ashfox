@@ -1,134 +1,116 @@
 import { floraForms, treeTiers } from '../../../../library/sdk/language/world';
-import type { FieldType, RegisteredSchema } from '@ashfox/internal-contracts';
-const field = <const T extends FieldType>(type: T, doc: string) =>
-  ({ type, doc, optional: false }) as const;
-const tag = { kind: 'tag' } as const;
-const list = { kind: 'list', of: tag, maxItems: 64 } as const;
-const pair = { kind: 'vec2', unit: 'none' } as const;
-const base = { since: 1, kinds: ['module'] } as const;
-const example = (id: string, text: string) =>
-  'ashfox 1 module grove { export design Sample : ' + id + ' { ' + text + ' } }';
+import type { RegisteredSchema } from '@ashfox/internal-contracts';
+import {
+  T_ASSET,
+  T_BOOL,
+  T_RATIO,
+  T_TAG,
+  T_VEC2,
+  enm,
+  lst,
+  modSchema,
+  num,
+  opt,
+  rec,
+  req,
+} from '../program/syntax/schemaDsl';
+
+const mod = { mod: 'grove', name: 'Sample' } as const;
+const tagList = lst(T_TAG, 64);
+const tags = req(tagList, 'Tags for world queries.');
+const seedType = num(-2147483648, 2147483647, 'none', true);
 const habitat = 'biome = wooded; weight = 1;';
-const seed_offset = {
-  type: { kind: 'number', unit: 'none', integer: true, min: -2147483648, max: 2147483647 },
-  optional: true,
-  doc: 'Offset the asset hash to preserve authored stamp variation.',
-} as const;
-const tags = field(list, 'Tags for world queries.');
-const optional = <const T extends FieldType>(type: T, doc: string) =>
-  ({ type, optional: true, doc }) as const;
-const ratio = { kind: 'number', unit: 'none', min: 0, max: 1 } as const;
-const amount = optional(ratio, 'Noise threshold.');
+const amount = opt(T_RATIO, 'Noise threshold.');
+
 export const growthSchemas = {
-  flora: {
-    ...base,
-    id: 'flora',
-    doc: 'Ground sprite',
-    example: example('flora', 'tags = [wet]; form = cross; texture = plume;'),
-    fields: {
+  flora: modSchema(
+    'flora',
+    'Ground sprite',
+    'tags = [wet]; form = cross; texture = plume;',
+    {
       tags,
-      form: field({ kind: 'enum', values: floraForms }, 'Card arrangement.'),
-      texture: field({ kind: 'asset' }, 'Sprite reference.'),
-      upper: optional(tag, 'Second sprite above the first.'),
-      height: optional({ kind: 'vec2', unit: 'metre' }, 'Height range.'),
-      card_width: optional({ kind: 'number', unit: 'metre', min: 0.001 }, 'Card width.'),
-      blades: optional(
-        { kind: 'number', unit: 'none', integer: true, min: 1, max: 16 },
-        'Upright card count.',
-      ),
-      bend: optional(ratio, 'Tip deflection.'),
-      emissive: optional(ratio, 'Self illumination.'),
-      wind: optional(ratio, 'Wind response.'),
-      tint: optional({ kind: 'bool' }, 'Tint by ground colour.'),
+      form: req(enm(floraForms), 'Card arrangement.'),
+      texture: req(T_ASSET, 'Sprite reference.'),
+      upper: opt(T_TAG, 'Second sprite above the first.'),
+      height: opt({ kind: 'vec2', unit: 'metre' }, 'Height range.'),
+      card_width: opt(num(0.001, undefined, 'metre'), 'Card width.'),
+      blades: opt(num(1, 16, 'none', true), 'Upright card count.'),
+      bend: opt(T_RATIO, 'Tip deflection.'),
+      emissive: opt(T_RATIO, 'Self illumination.'),
+      wind: opt(T_RATIO, 'Wind response.'),
+      tint: opt(T_BOOL, 'Tint by ground colour.'),
     },
-  },
-  flora_share: {
-    ...base,
-    id: 'flora_share',
-    doc: 'Relative weight',
-    example: example('flora_share', 'plant = Plume; weight = 1;'),
-    fields: {
-      plant: field({ kind: 'asset' }, 'Plant design.'),
-      weight: field({ kind: 'number', unit: 'none', min: 0.001 }, 'Positive weight.'),
+    mod,
+  ),
+  flora_share: modSchema(
+    'flora_share',
+    'Relative weight',
+    'plant = Plume; weight = 1;',
+    {
+      plant: req(T_ASSET, 'Plant design.'),
+      weight: req(num(0.001), 'Positive weight.'),
     },
-  },
-  flora_patch: {
-    ...base,
-    id: 'flora_patch',
-    doc: 'First matching habitat',
-    example: example(
-      'flora_patch',
-      'habitats = [yard]; density = 1; species = [{ plant = Plume; weight = 1; }];',
-    ),
-    fields: {
-      habitats: field(list, 'Biomes or local habitats.'),
-      density: field(ratio, 'Coverage.'),
-      shade: optional({ kind: 'bool' }, 'Require canopy shade.'),
+    mod,
+  ),
+  flora_patch: modSchema(
+    'flora_patch',
+    'First matching habitat',
+    'habitats = [yard]; density = 1; species = [{ plant = Plume; weight = 1; }];',
+    {
+      habitats: req(tagList, 'Biomes or local habitats.'),
+      density: req(T_RATIO, 'Coverage.'),
+      shade: opt(T_BOOL, 'Require canopy shade.'),
       meadow_lt: amount,
       meadow_gt: amount,
       flower_lt: amount,
       flower_gt: amount,
-      species: field(
-        { kind: 'list', of: { kind: 'record', schema: 'flora_share' }, maxItems: 64 },
-        'Plant weights.',
-      ),
+      species: req(lst(rec('flora_share'), 64), 'Plant weights.'),
     },
-  },
-
-  tree_habitat: {
-    ...base,
-    id: 'tree_habitat',
-    doc: 'Relative weight',
-    example: example('tree_habitat', habitat),
-    fields: {
-      biome: field(tag, 'Biome identifier.'),
-      weight: field({ kind: 'number', unit: 'none', min: 0, max: 1 }, 'Palette weight.'),
+    mod,
+  ),
+  tree_habitat: modSchema(
+    'tree_habitat',
+    'Relative weight',
+    habitat,
+    {
+      biome: req(T_TAG, 'Biome identifier.'),
+      weight: req(T_RATIO, 'Palette weight.'),
     },
-  },
-  tree_species: {
-    ...base,
-    id: 'tree_species',
-    doc: 'Growth and form',
-    example: example(
-      'tree_species',
-      'tags = [tree]; tier = forest; branches = [high]; height = (10,16); crown = (4,8); trunk = (1,4); clearance = 3; bark = arch_oak_log; block = oak_log; leaves = oak; habitats = [{ ' +
-        habitat +
-        ' }];',
-    ),
-    fields: {
+    mod,
+  ),
+  tree_species: modSchema(
+    'tree_species',
+    'Growth and form',
+    `tags = [tree]; tier = forest; branches = [high]; height = (10,16); crown = (4,8); trunk = (1,4); clearance = 3; bark = arch_oak_log; block = oak_log; leaves = oak; habitats = [{ ${habitat} }];`,
+    {
       tags,
-      seed_offset: optional(
-        seed_offset.type,
+      seed_offset: opt(
+        seedType,
         'Signed 32-bit value added to the terrain seed for tree variation. Defaults to zero and stays fixed across species renames.',
       ),
-      tier: field({ kind: 'enum', values: treeTiers }, 'Planting scale from the tree envelopes.'),
-      branches: field(list, 'Branch designs in authored order.'),
-      height: field(pair, 'Height range in metres.'),
-      crown: field(pair, 'Crown spread in metres.'),
-      trunk: field(pair, 'Trunk section in square metres.'),
-      clearance: field(
-        { kind: 'number', unit: 'none', min: 0 },
-        'Minimum canopy clearance in metres.',
-      ),
-      bark: field(tag, 'Bark surface.'),
-      block: field(tag, 'Trunk block.'),
-      leaves: { type: tag, optional: true, doc: 'Leaf texture for leafy species.' },
-      habitats: field(
-        { kind: 'list', of: { kind: 'record', schema: 'tree_habitat' }, maxItems: 64 },
-        'Biome weights.',
-      ),
+      tier: req(enm(treeTiers), 'Planting scale from the tree envelopes.'),
+      branches: req(tagList, 'Branch designs in authored order.'),
+      height: req(T_VEC2, 'Height range in metres.'),
+      crown: req(T_VEC2, 'Crown spread in metres.'),
+      trunk: req(T_VEC2, 'Trunk section in square metres.'),
+      clearance: req(num(0), 'Minimum canopy clearance in metres.'),
+      bark: req(T_TAG, 'Bark surface.'),
+      block: req(T_TAG, 'Trunk block.'),
+      leaves: opt(T_TAG, 'Leaf texture for leafy species.'),
+      habitats: req(lst(rec('tree_habitat'), 64), 'Biome weights.'),
     },
-  },
-  natural_family: {
-    ...base,
-    id: 'natural_family',
-    doc: 'Collision group',
-    example: example('natural_family', 'tags = [natural]; form = rock; variants = [stone];'),
-    fields: {
+    mod,
+  ),
+  natural_family: modSchema(
+    'natural_family',
+    'Collision group',
+    'tags = [natural]; form = rock; variants = [stone];',
+    {
       tags,
-      seed_offset,
-      form: field({ kind: 'enum', values: ['rock', 'log', 'shrub'] }, 'Collision class.'),
-      variants: field(list, 'Authored design names.'),
+      seed_offset: opt(seedType, 'Offset the asset hash to preserve authored stamp variation.'),
+      form: req(enm(['rock', 'log', 'shrub']), 'Collision class.'),
+      variants: req(tagList, 'Authored design names.'),
     },
-  },
+    mod,
+  ),
 } as const satisfies Record<string, RegisteredSchema>;

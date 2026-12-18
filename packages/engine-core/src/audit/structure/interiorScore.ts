@@ -10,7 +10,7 @@ import { SEMANTIC_INTERIOR_GATE_IDS } from '../../compiler/structure/interior/au
 import { structureFrameOffset } from '../../compiler/structure/spatial';
 import type { CirculationResult } from './circulation';
 import type { PaletteStateMeta } from './paletteMeta';
-import { scoreStructureSpecs, structureScoreSpec } from './scoreSpec';
+import { scoreStructureSpecs } from '../contract';
 
 // Fixtures may lie on a grid boundary; assign their emitted position to the nearest grid cell.
 const lightCellCoordinate = (point: number, offset: number, size: number): number =>
@@ -218,7 +218,7 @@ export const evaluateInteriorPillar = (
   );
   const furn = furnishingOverride(grid, r.furnish, furnitureCount, furnitureKinds);
   return scoreStructureSpecs('interior', [
-    structureScoreSpec(
+    [
       'interior.space',
       'Walkable Area & Headroom',
       r.space,
@@ -227,8 +227,8 @@ export const evaluateInteriorPillar = (
       48,
       r.spaceDetail,
       'Provide >= 2.5m headroom and generous walkable room footprints.',
-    ),
-    structureScoreSpec(
+    ],
+    [
       'interior.circulation',
       'Capsule Connectivity & Doors',
       r.circ,
@@ -237,8 +237,8 @@ export const evaluateInteriorPillar = (
       1,
       r.circDetail,
       'Connect all rooms and upper floors via doors and navigable stairs.',
-    ),
-    structureScoreSpec(
+    ],
+    [
       'interior.lighting',
       'Warm Interior Lighting',
       r.light,
@@ -247,8 +247,8 @@ export const evaluateInteriorPillar = (
       0.85,
       r.lightDetail,
       'Place lanterns, torches, or lit hearths across dark room corners.',
-    ),
-    structureScoreSpec(
+    ],
+    [
       'interior.furnishing',
       'Interior Furnishing & Props',
       furn.ratio,
@@ -257,6 +257,6 @@ export const evaluateInteriorPillar = (
       8,
       furn.detail,
       'Furnish rooms with properly oriented beds, chests, hearths, tables, bookshelves, and rugs.',
-    ),
+    ],
   ]);
 };

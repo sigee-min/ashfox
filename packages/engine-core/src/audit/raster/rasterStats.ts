@@ -4,15 +4,8 @@ import {
   canonicalRgbaBackingBuffer,
   rasterizeTextureSpec,
 } from '../../textures/textureRecipe/raster';
-import {
-  createColorStatsAcc,
-  finalizeColorStats,
-  recordColorPixel,
-  type ColorStatsAcc,
-} from './colorStats';
 import { compareText, ramp } from '@ashfox/internal-contracts';
-import type { AuditSceneGeometry } from '../model/geometry';
-import type { AuditFaceBinding } from '../model/geometry';
+import type { AuditFaceBinding, AuditSceneGeometry } from '../model/geometry';
 
 export interface AuditRasterStats {
   readonly allFacesCovered: boolean;
@@ -153,8 +146,48 @@ interface FaceSampleAcc {
   harshPairs: number;
   checkerEligible: number;
   checkerHits: number;
-  readonly color: ColorStatsAcc;
+  totalOpaque: number;
+  chromaticTotal: number;
+  neonCount: number;
+  readonly hueBuckets: Uint32Array;
 }
+
+const recordHslSample = (acc: FaceSampleAcc, r: number, g: number, b: number): void => {
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const l = (max + min) * 0.5;
+  const d = max - min;
+  if (d <= 1e-5) return;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  if (s > 0.85) acc.neonCount += 1;
+  if (s < 0.2 || l < 0.12 || l > 0.9) return;
+  const deg =
+    max === rn
+      ? ((gn - bn) / d + (gn < bn ? 6 : 0)) * 60
+      : max === gn
+        ? ((bn - rn) / d + 2) * 60
+        : ((rn - gn) / d + 4) * 60;
+  acc.chromaticTotal += 1;
+  const bucket = Math.floor((((deg % 360) + 360) % 360) / 30) % 12;
+  acc.hueBuckets[bucket] = (acc.hueBuckets[bucket] ?? 0) + 1;
+};
+
+const paletteHarmonyScore = (acc: FaceSampleAcc): number => {
+  if (acc.totalOpaque === 0) return 0;
+  let activeBuckets = 0;
+  if (acc.chromaticTotal > 0) {
+    for (let i = 0; i < 12; i += 1) {
+      if (acc.hueBuckets[i]! / acc.chromaticTotal >= 0.02) activeBuckets += 1;
+    }
+  }
+  return Math.max(
+    0,
+    1 - ramp(activeBuckets, 3, 6) * 0.55 - ramp(acc.neonCount / acc.totalOpaque, 0.05, 0.3) * 0.45,
+  );
+};
 
 const checkPairClutter = (
   buf: RasterBuffer,
@@ -205,13 +238,9 @@ const recordFaceTexel = (
   const offset = idx * 4;
   if (buf.rgba[offset + 3] !== 255) return false;
   const l = buf.lumas[idx]!;
-  recordColorPixel(
-    acc.color,
-    buf.rgba[offset]!,
-    buf.rgba[offset + 1]!,
-    buf.rgba[offset + 2]!,
-    buf.isEmissive,
-  );
+  acc.totalOpaque += 1;
+  if (!buf.isEmissive)
+    recordHslSample(acc, buf.rgba[offset]!, buf.rgba[offset + 1]!, buf.rgba[offset + 2]!);
   acc.lumaVisits.set(l, (acc.lumaVisits.get(l) ?? 0) + 1);
   if (binding.isTop) {
     acc.topSum += l;
@@ -349,7 +378,10 @@ const createRasterPass = (faces: readonly AuditFaceBinding[]): RasterPass => ({
     harshPairs: 0,
     checkerEligible: 0,
     checkerHits: 0,
-    color: createColorStatsAcc(),
+    totalOpaque: 0,
+    chromaticTotal: 0,
+    neonCount: 0,
+    hueBuckets: new Uint32Array(12),
   },
   totals: {
     eligible: 0,
@@ -385,7 +417,6 @@ export const analyzeRasterStats = (
   const upMean = acc.topCount > 0 ? acc.topSum / acc.topCount : 0;
   const downMean = acc.botCount > 0 ? acc.botSum / acc.botCount : 0;
   const ppuStats = finalizePpuStats(acc.ppuSamples);
-  const colorStats = finalizeColorStats(acc.color);
   return {
     allFacesCovered: scene.enabledFaces.length > 0 && missingFaceTargets.length === 0,
     missingFaceTargets,
@@ -399,6 +430,6 @@ export const analyzeRasterStats = (
     ...ppuStats,
     highFreqClutterRate: acc.adjPairs > 0 ? acc.harshPairs / acc.adjPairs : 0,
     checkerRate: acc.checkerEligible > 0 ? acc.checkerHits / acc.checkerEligible : 0,
-    ...colorStats,
+    paletteHarmonyScore: paletteHarmonyScore(acc),
   };
 };

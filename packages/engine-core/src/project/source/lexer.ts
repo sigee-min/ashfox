@@ -1,7 +1,7 @@
-import { declFailure } from '@ashfox/internal-contracts';
-import { sourceSpanFromLineTable } from '@ashfox/internal-contracts';
-import { PROJECT_SOURCE_MAX_CODE_UNITS } from '../limits';
+import { declFailure, sourceSpanFromLineTable } from '@ashfox/internal-contracts';
 import type { SourceDiagnostic, SourceSpan } from './contract';
+
+const PROJECT_SOURCE_MAX_CODE_UNITS = 20_000;
 
 export const sourceSpan = (source: string, start: number, end: number): SourceSpan =>
   sourceSpanFromLineTable(source, start, end);

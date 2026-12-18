@@ -23,6 +23,7 @@ import {
 } from '../../world/ambienceSchema';
 import { traitsExample } from '../../../../../library/sdk/language/traits';
 import { CARDINAL_FACINGS } from '../../structure/facings';
+import { T_BOOL, T_COLOR, T_METRE, def, enm, lst, opt, req } from './schemaDsl';
 
 const assetTraits = {
   id: 'asset_traits',
@@ -31,48 +32,27 @@ const assetTraits = {
   since: 1,
   doc: 'Placement facts declared on a model or structure.',
   fields: {
-    tags: { type: openTags, optional: true, default: [], doc: 'Open selection tags.' },
+    tags: def(openTags, [] as const, 'Open selection tags.'),
     contact: { ...surface.fields.contact, doc: 'Contact material of the placed model.' },
-    face: {
-      type: { kind: 'bool' },
-      optional: true,
-      doc: 'Require visible eyes on a model even for a non-creature profile.',
-    },
-    mount: {
-      type: { kind: 'enum', values: ['ground', 'wall', 'ceiling', 'surface', 'span'] },
-      optional: true,
-      default: 'ground',
-      doc: 'Attachment constraint.',
-    },
-    collision: {
-      type: { kind: 'enum', values: ['solid', 'walkable', 'flat', 'overhang', 'none'] },
-      optional: true,
-      default: 'solid',
-      doc: 'Placement collision class.',
-    },
-    access: {
-      type: {
-        kind: 'list',
-        of: { kind: 'enum', values: CARDINAL_FACINGS },
-        maxItems: CARDINAL_FACINGS.length,
-      },
-      optional: true,
-      default: [],
-      doc: 'Sides to keep reachable.',
-    },
-    clearance: {
-      type: { kind: 'number', unit: 'metre', min: 0 },
-      optional: true,
-      default: 0,
-      doc: 'Free space in metres.',
-    },
-    join: {
-      type: { kind: 'enum', values: ['none', 'run', 'corner'] },
-      optional: true,
-      default: 'none',
-      doc: 'Permitted joining mode.',
-    },
-    activities: { type: openTags, optional: true, default: [], doc: 'Open activity tags.' },
+    face: opt(T_BOOL, 'Require visible eyes on a model even for a non-creature profile.'),
+    mount: def(
+      enm(['ground', 'wall', 'ceiling', 'surface', 'span']),
+      'ground',
+      'Attachment constraint.',
+    ),
+    collision: def(
+      enm(['solid', 'walkable', 'flat', 'overhang', 'none']),
+      'solid',
+      'Placement collision class.',
+    ),
+    access: def(
+      lst(enm(CARDINAL_FACINGS), CARDINAL_FACINGS.length),
+      [] as const,
+      'Sides to keep reachable.',
+    ),
+    clearance: def(T_METRE, 0, 'Free space in metres.'),
+    join: def(enm(['none', 'run', 'corner']), 'none', 'Permitted joining mode.'),
+    activities: def(openTags, [] as const, 'Open activity tags.'),
   },
 } as const satisfies RegisteredSchema;
 
@@ -86,11 +66,7 @@ const assetRef = {
   since: 1,
   doc: 'Imported asset',
   fields: {
-    source: {
-      type: { kind: 'ref', target: 'import' },
-      optional: false,
-      doc: 'Local import alias for the asset source.',
-    },
+    source: req({ kind: 'ref', target: 'import' }, 'Local import alias for the asset source.'),
   },
 } as const satisfies RegisteredSchema;
 
@@ -103,10 +79,10 @@ export const LANGUAGE_SCHEMAS = deepFreeze({
       'ashfox 1 module colors { export design Spark : vfx_palette { core = #fff7d6; mid = #ff6b1a; edge = #59120c; smoke = #2b2326; } }',
     doc: 'Four color stops',
     fields: {
-      core: { type: { kind: 'color' }, optional: false, doc: 'Core colour.' },
-      mid: { type: { kind: 'color' }, optional: false, doc: 'Middle colour.' },
-      edge: { type: { kind: 'color' }, optional: false, doc: 'Outer colour.' },
-      smoke: { type: { kind: 'color' }, optional: false, doc: 'Smoke colour.' },
+      core: req(T_COLOR, 'Core colour.'),
+      mid: req(T_COLOR, 'Middle colour.'),
+      edge: req(T_COLOR, 'Outer colour.'),
+      smoke: req(T_COLOR, 'Smoke colour.'),
     },
   },
   [searchTerms.id]: searchTerms,

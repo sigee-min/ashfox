@@ -2,8 +2,11 @@ import { SourceFailureError } from '../source/failure';
 import type { WorldBoulevardSpec } from './boulevard/contract';
 import { deepFreeze } from '../../immutable';
 import { lowerOutputsStmt, type RawDeclaredOutput } from '../directory/declarations';
-import { lowerPreviewFromBlock, type RawDeclaredPreview } from '../directory/previewDecl';
-import { lowerCameraFromBlock } from '../directory/cameraDecl';
+import {
+  lowerCameraFromBlock,
+  lowerPreviewFromBlock,
+  type RawDeclaredPreview,
+} from '../directory/previewDecl';
 import { bindLookBlock, parseLookBlock, type ParsedLookBlock } from '../directory/lookDecl';
 import type { AshfoxNamedBlock, AshfoxTopDecl } from '../program/syntax/blockAst';
 import { parseAshfoxTokens, parseLexedProgram } from '../program/syntax/blockParser';

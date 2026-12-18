@@ -8,7 +8,14 @@ import {
   type WorldTerrainEdge,
   type WorldTerrainSpec,
 } from './contract';
-import { WORLD_MAX_TERRAIN_COLUMNS } from './limits';
+import {
+  computeWorldBaseStep,
+  WORLD_GRID_MAX_SAMPLES,
+  WORLD_HORIZON_MAX_COLUMNS,
+  WORLD_MAX_TERRAIN_COLUMNS,
+  WORLD_TERRAIN_SIZE_MAX,
+  WORLD_TERRAIN_SIZE_MIN,
+} from './limits';
 import {
   readWorldBlock,
   failWorld,
@@ -19,7 +26,6 @@ import {
   readPositiveNum,
   readWorldHeight,
 } from './parseSpec';
-import { assertTerrainMeshBudget, assertTerrainSize } from './terrainBudget';
 
 /** Parsed terrain block before world-level edge fallback resolution. */
 export interface ParsedTerrainBlock extends Omit<WorldTerrainSpec, 'edge'> {
@@ -76,6 +82,35 @@ const readTerrainChunkQuads = (
   return chunkQuads;
 };
 
+const assertTerrainMeshBudget = (
+  size: number,
+  chunkSize: number,
+  chunksPerAxis: number,
+  chunkQuads: number,
+  exprs: Map<string, AshfoxExpr>,
+  blockSpan: AshfoxNamedBlock['span'],
+  file: string,
+): void => {
+  const samples = chunksPerAxis * chunkQuads + 1;
+  if (samples > WORLD_GRID_MAX_SAMPLES) {
+    failWorld(
+      file,
+      exprs.get('chunk_quads')?.span ?? exprs.get('chunk_size')?.span ?? blockSpan,
+      `heightfield of at most ${WORLD_GRID_MAX_SAMPLES} samples per axis (chunks per axis * chunk_quads + 1)`,
+      `${chunksPerAxis} * ${chunkQuads} + 1 = ${samples}`,
+    );
+  }
+  const columns = size / computeWorldBaseStep(size, chunkSize, samples);
+  if (columns > WORLD_MAX_TERRAIN_COLUMNS) {
+    failWorld(
+      file,
+      exprs.get('chunk_size')?.span ?? exprs.get('size')?.span ?? blockSpan,
+      `terrain mesh of at most ${WORLD_MAX_TERRAIN_COLUMNS} columns per axis (raise chunk_size above 64 or lower size)`,
+      `${columns} columns`,
+    );
+  }
+};
+
 /** Parses a `world` terrain block including chunking budgets, erosion, and hydrology. */
 export const parseTerrainBlock = (stmt: AshfoxNamedBlock, file: string): ParsedTerrainBlock => {
   const { exprs, get, opt, subs } = splitBlockSubBlocks(
@@ -85,7 +120,14 @@ export const parseTerrainBlock = (stmt: AshfoxNamedBlock, file: string): ParsedT
     stmt.span,
   );
   const size = get('size', 512, (e) => readPositiveNum(e, file, 'terrain size'));
-  assertTerrainSize(size, exprs.get('size')?.span ?? stmt.span, file);
+  if (size < WORLD_TERRAIN_SIZE_MIN || size > WORLD_TERRAIN_SIZE_MAX) {
+    failWorld(
+      file,
+      exprs.get('size')?.span ?? stmt.span,
+      `terrain size in [${WORLD_TERRAIN_SIZE_MIN}, ${WORLD_TERRAIN_SIZE_MAX}] (horizon budget ${WORLD_HORIZON_MAX_COLUMNS} columns per axis)`,
+      String(size),
+    );
+  }
   const chunkSize = get('chunk_size', Math.min(128, size), (e) =>
     readPositiveNum(e, file, 'chunk_size'),
   );
@@ -99,16 +141,7 @@ export const parseTerrainBlock = (stmt: AshfoxNamedBlock, file: string): ParsedT
     );
   }
   const chunkQuads = readTerrainChunkQuads(exprs, size, chunkSize, chunksPerAxis, stmt, file);
-  assertTerrainMeshBudget(
-    { size, chunkSize, chunksPerAxis, chunkQuads },
-    {
-      size: exprs.get('size')?.span,
-      chunkSize: exprs.get('chunk_size')?.span,
-      chunkQuads: exprs.get('chunk_quads')?.span,
-      block: stmt.span,
-    },
-    file,
-  );
+  assertTerrainMeshBudget(size, chunkSize, chunksPerAxis, chunkQuads, exprs, stmt.span, file);
   const seaLevel = get('sea_level', 0, (e) => readWorldHeight(e, file, 'sea_level'));
   const oceanFloor = get('ocean_floor', seaLevel - 24, (e) =>
     readWorldHeight(e, file, 'ocean_floor'),

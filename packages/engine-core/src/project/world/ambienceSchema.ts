@@ -1,139 +1,72 @@
-import { tagQueryFields } from '../program/syntax/tagQuery';
 import type { RegisteredSchema } from '@ashfox/internal-contracts';
 import { AMBIENT_STAGE_BITS } from '../../../../library/sdk/spec/ambient';
 import { layerExample, presetExample } from '../../../../library/sdk/language/ambience';
-
-const layerId = 'ambience_layer';
-const presetId = 'ambience_preset';
+import { tagQueryFields } from '../program/syntax/tagQuery';
+import {
+  T_ASSET,
+  T_VEC2,
+  def,
+  enm,
+  lst,
+  modSchema,
+  num,
+  opt,
+  rec,
+  req,
+} from '../program/syntax/schemaDsl';
 
 const stages = Object.keys(AMBIENT_STAGE_BITS).filter((key) => key !== 'all');
+const stageList = lst(enm(stages), stages.length);
+
 export const ambienceLayer = {
-  id: layerId,
+  id: 'ambience_layer',
   kinds: ['module', 'world'],
-  example: layerExample(layerId),
+  example: layerExample('ambience_layer'),
   since: 1,
   doc: 'Spatial sound',
   fields: {
-    sound: {
-      type: { kind: 'ref', target: 'export' },
-      optional: false,
-      doc: 'Imported voice.',
-    },
-    gain: {
-      type: { kind: 'number', unit: 'none', min: Number.MIN_VALUE, max: 1 },
-      optional: false,
-      doc: 'Linear gain.',
-    },
-    radius: {
-      type: { kind: 'vec2', unit: 'none' },
-      optional: false,
-      doc: 'Inner and outer radii in metres.',
-    },
-    stages: {
-      type: {
-        kind: 'list',
-        of: {
-          kind: 'enum',
-          values: stages,
-        },
-        maxItems: stages.length,
-      },
-      optional: false,
-      doc: 'Active time stages.',
-    },
-    weather: {
-      type: { kind: 'vec2', unit: 'none' },
-      optional: true,
-      default: [0, 0],
-      doc: 'Rain and wind coupling.',
-    },
-    interval: {
-      type: { kind: 'vec2', unit: 'second' },
-      optional: true,
-      doc: 'Minimum and maximum delays. Omit to loop.',
-    },
+    sound: req({ kind: 'ref', target: 'export' }, 'Imported voice.'),
+    gain: req(num(Number.MIN_VALUE, 1), 'Linear gain.'),
+    radius: req(T_VEC2, 'Inner and outer radii in metres.'),
+    stages: req(stageList, 'Active time stages.'),
+    weather: def(T_VEC2, [0, 0] as const, 'Rain and wind coupling.'),
+    interval: opt({ kind: 'vec2', unit: 'second' }, 'Minimum and maximum delays. Omit to loop.'),
   },
 } as const satisfies RegisteredSchema;
 
 export const ambiencePreset = {
-  id: presetId,
+  id: 'ambience_preset',
   kinds: ['module', 'world'],
-  example: presetExample(presetId),
+  example: presetExample('ambience_preset'),
   since: 1,
   doc: 'Layer mix',
   fields: {
-    layers: {
-      type: {
-        kind: 'list',
-        of: { kind: 'record', schema: ambienceLayer.id },
-        maxItems: 64,
-      },
-      optional: false,
-      doc: 'Ordered sound layers.',
-    },
+    layers: req(lst(rec('ambience_layer'), 64), 'Ordered sound layers.'),
   },
 } as const satisfies RegisteredSchema;
 
-const query = (doc: string) =>
-  ({ type: { kind: 'record', schema: 'ambience_query' }, optional: true, doc }) as const;
-const sample = (id: string, body: string) =>
-  'ashfox 1 module example { export design Example : ' + id + ' { ' + body + ' } }';
+const query = (doc: string) => opt(rec('ambience_query'), doc);
 const filter = 'any = [cold];';
-const condition = 'biome = { ' + filter + ' };';
-const rule = 'when = { ' + condition + ' }; preset = Wind; stages = [day];';
+const condition = `biome = { ${filter} };`;
+
 export const ambienceSelectionSchemas = {
-  ambience_query: {
-    id: 'ambience_query',
-    kinds: ['module'],
-    since: 1,
-    doc: 'Environment tags',
-    example: sample('ambience_query', filter),
-    fields: tagQueryFields,
-  },
-  ambience_when: {
-    id: 'ambience_when',
-    kinds: ['module'],
-    since: 1,
-    doc: 'Sound bed filter',
-    example: sample('ambience_when', condition),
-    fields: {
-      biome: query('Biome tags.'),
-      settlement: query('Settlement regime tags.'),
-      weather: query('Weather profile tags.'),
+  ambience_query: modSchema('ambience_query', 'Environment tags', filter, tagQueryFields),
+  ambience_when: modSchema('ambience_when', 'Sound bed filter', condition, {
+    biome: query('Biome tags.'),
+    settlement: query('Settlement regime tags.'),
+    weather: query('Weather profile tags.'),
+  }),
+  ambience_rule: modSchema(
+    'ambience_rule',
+    'Preset trigger',
+    `when = { ${condition} }; preset = Wind; stages = [day];`,
+    {
+      when: req(rec('ambience_when'), 'Bed selection.'),
+      preset: req(T_ASSET, 'Local or qualified ambience preset.'),
+      stages: opt(stageList, 'Active time stages.'),
     },
-  },
-  ambience_rule: {
-    id: 'ambience_rule',
-    kinds: ['module'],
-    since: 1,
-    doc: 'Preset trigger',
-    example: sample('ambience_rule', rule),
-    fields: {
-      when: {
-        type: { kind: 'record', schema: 'ambience_when' },
-        optional: false,
-        doc: 'Bed selection.',
-      },
-      preset: {
-        type: { kind: 'asset' },
-        optional: false,
-        doc: 'Local or qualified ambience preset.',
-      },
-      stages: { ...ambienceLayer.fields.stages, optional: true },
-    },
-  },
-  ambience_rules: {
-    id: 'ambience_rules',
-    kinds: ['module'],
-    since: 1,
-    doc: 'Rule priority',
-    example: sample('ambience_rules', 'rules = [MountainWind];'),
-    fields: {
-      rules: {
-        type: { kind: 'list', of: { kind: 'asset' }, maxItems: 256 },
-        optional: false,
-        doc: 'Rules applied in declaration order.',
-      },
-    },
-  },
+  ),
+  ambience_rules: modSchema('ambience_rules', 'Rule priority', 'rules = [MountainWind];', {
+    rules: req(lst(T_ASSET, 256), 'Rules applied in declaration order.'),
+  }),
 } as const satisfies Record<string, RegisteredSchema>;
