@@ -135,6 +135,55 @@ void (async () => {
     fs.writeFileSync(file, initial);
     fs.rmSync(path.join(root, 'build'), { recursive: true });
     assert.equal((await run('build', file)).report.result.bundleHash, first.result.bundleHash);
+    const jsonRoot = path.join(temp, 'json-settings-check');
+    fs.mkdirSync(path.join(jsonRoot, 'assets/sprites'), { recursive: true });
+    fs.copyFileSync(
+      path.join(root, 'assets/sprites/wayfinder_dial.ashfox'),
+      path.join(jsonRoot, 'assets/sprites/wayfinder_dial.ashfox'),
+    );
+    const jsonWorkspace = path.join(jsonRoot, '.ashfoxworkspace');
+    const baseJsonConfig = {
+      format: 'ashfox-workspace',
+      version: 1,
+      name: 'json_settings_check',
+      packages: [
+        {
+          name: 'sprites',
+          root: 'assets/sprites',
+          manifest: {
+            format: 'ashfox-package',
+            version: 1,
+            entries: [{ name: 'wayfinder_dial', path: 'wayfinder_dial.ashfox' }],
+            modules: [],
+            dependencies: [],
+          },
+        },
+      ],
+      include: ['assets/**/*.ashfox'],
+      ignore: [],
+      build: { directory: 'build/compiler' },
+      exports: [],
+    };
+    fs.writeFileSync(
+      jsonWorkspace,
+      JSON.stringify({
+        ...baseJsonConfig,
+        settings: { blocks: { tilePx: 32, noiseStrength: 0 }, water: { flowSpeed: 0 } },
+      }),
+    );
+    assert.equal((await run('check', jsonWorkspace)).status, 0);
+    for (const [patch, pointer] of [
+      [{ settings: { blocks: { tilePx: { toString: 0 } } } }, '/settings/blocks/tilePx'],
+      [{ name: { toString: 0 } }, '/name'],
+    ] as const) {
+      fs.writeFileSync(jsonWorkspace, JSON.stringify({ ...baseJsonConfig, ...patch }));
+      const checked = await run('check', jsonWorkspace);
+      assert.notEqual(checked.status, 0);
+      assert.equal(checked.report.diagnostics[0].code, 'workspace.config');
+      assert.ok(checked.report.diagnostics[0].message.includes(pointer));
+      assert.ok(!checked.report.diagnostics[0].message.includes('TypeError'));
+      assert.ok(!checked.report.diagnostics[0].message.includes('primitive'));
+    }
     console.log(
       'Executable workspace: grouped starter, adapter, clean rebuild, invalid config and ambiguity pass',
     );
