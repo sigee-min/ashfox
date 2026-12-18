@@ -79,7 +79,7 @@ export type AssetValue =
   AssetNumberValue | AssetBooleanValue | AssetColorValue | AssetStringValue | AssetVectorValue;
 
 export type AssetExpressionTypeEnvironment = ReadonlyMap<string, AssetExpressionType>;
-export type AssetExpressionValueEnvironment = ReadonlyMap<string, AssetValue>;
+type AssetExpressionValueEnvironment = ReadonlyMap<string, AssetValue>;
 
 export type AssetValueDiagnosticCode =
   | 'asset.value.invalid-number'
