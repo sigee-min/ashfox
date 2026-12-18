@@ -10,13 +10,6 @@ import { readSdkCoreFile } from '../library';
 const ids = Object.keys(effectRules) as (keyof typeof effectRules)[];
 const list = (ids: readonly string[]) => ids.map((id) => JSON.stringify(id)).join(', ');
 
-export const ambientWire = () =>
-  [
-    `private static readonly string[] AmbientIds = { ${list(ids)} };`,
-    `private static readonly string[] RadiusPresets = { ${list(ids.filter((id) => effectRules[id].requiresRadius))} };`,
-    readSdkCoreFile('unity', 'AmbientWire.cs'),
-  ].join('\n        ');
-
 export const ambientModels = () => {
   const cases = ids.map((id) => {
     const { motion, weather } = effectRules[id];
@@ -47,20 +40,9 @@ export const ambienceModels = () =>
     readSdkCoreFile('unity', 'AmbienceMath.cs').replace(
       '// @ashfox:ambience-tuning',
       [
-        ...Object.entries({
-          indoorOutdoorBedAttenDb: WORLD_AMBIENCE_TUNING.indoorOutdoorBedAttenDb,
-          indoorOutdoorBedLpfHz: WORLD_AMBIENCE_TUNING.indoorOutdoorBedLpfHz,
-          unoccludedLpfHz: WORLD_AMBIENCE_TUNING.unoccludedLpfHz,
-          crossEnclosureAttenDb: WORLD_AMBIENCE_TUNING.crossEnclosureAttenDb,
-          crossEnclosureLpfHz: WORLD_AMBIENCE_TUNING.crossEnclosureLpfHz,
-          indirectEnclosureAttenDb: WORLD_AMBIENCE_TUNING.indirectEnclosureAttenDb,
-          indirectEnclosureLpfHz: WORLD_AMBIENCE_TUNING.indirectEnclosureLpfHz,
-          crossfadeSeconds: WORLD_AMBIENCE_TUNING.crossfadeSeconds,
-          distanceRolloffPower: WORLD_AMBIENCE_TUNING.distanceRolloffPower,
-          audibleGainFloor: WORLD_AMBIENCE_TUNING.audibleGainFloor,
-          enclosurePriorityBonus: WORLD_AMBIENCE_TUNING.enclosurePriorityBonus,
-          weatherPriorityBonus: WORLD_AMBIENCE_TUNING.weatherPriorityBonus,
-        }).map(([name, value]) => `internal const double ${name} = ${value}d;`),
+        ...Object.entries(WORLD_AMBIENCE_TUNING).map(
+          ([name, value]) => `internal const double ${name} = ${value}d;`,
+        ),
         `internal const string RainRegion = ${JSON.stringify(AMBIENCE_RAIN_REGION)};`,
         `internal static readonly string[] Spaces = { ${list(AMBIENCE_ACOUSTIC_SPACES)} };`,
       ].join('\n        '),

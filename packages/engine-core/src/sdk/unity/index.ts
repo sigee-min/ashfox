@@ -1,6 +1,6 @@
 import { encodeBase64Bytes } from '@ashfox/internal-contracts';
 import { particleAtlas, SPRITE_SIZE } from '../../../../library/sdk/spec/vfx';
-import { waterDefines, wetnessDefines } from '../shaderDefines';
+import { shaderDefines, waterDefines, wetnessBindings, wetnessDefines } from '../shaderDefines';
 import { nativeSurface, surfaceKernel, surfaceIds, surfaceVariation } from '../nativeSurface';
 import { WEATHERING_CLASSES } from '../../../../library/sdk/spec/surface';
 import { environment } from '../../../../library/sdk/spec/ambient';
@@ -16,10 +16,12 @@ import {
   type SdkTargetStrategy,
 } from '../contract';
 import { readSdkAdapterFile, readSdkCoreFile } from '../library';
-import { emitUnityHookSchemas } from './hookSchemas';
-import { buildUnityPomHlslDefines, buildUnityRuntimeTuningBlock } from './tuning';
-import { buildUnityWire } from './worldWire';
-import { extractMarkedSection, injectRequiredMarker } from '../worldWire';
+import { emitUnityHookSchemas } from '../nativeHookSchemas';
+import { POINT_SHADOW_MAP_SIZE } from '../../../../library/sdk/spec/pointShadows';
+import { WORLD_FACE_EDGE, WORLD_LIGHT_BAKE } from '../../../../library/sdk/spec/worldManifest';
+import { WORLD_WATER_TUNING, formatShaderFloat } from '../../settings';
+import { MAX_SHADOW_LIGHTS, buildUnityRuntimeTuningBlock } from '../nativeTuning';
+import { buildUnityWire, extractMarkedSection, injectRequiredMarkers } from '../worldWire';
 
 const unityFile = (fileName: string, content: string): GeneratedSdkFile =>
   Object.freeze({ target: 'unity', fileName, content });
@@ -71,18 +73,34 @@ const actorShader = (
   return source.replace('// @ashfox:urp-actor', urp).replace('        // @ashfox:tuning', defines);
 };
 
+const unityPomDefines = (): string =>
+  shaderDefines('unity', [
+    ['POM_MID_TIER_MAX_M', formatShaderFloat(WORLD_WATER_TUNING.pomMidTierMaxM)],
+    ['MAX_CUBES', String(MAX_SHADOW_LIGHTS)],
+    ['FACE_SIZE', formatShaderFloat(POINT_SHADOW_MAP_SIZE)],
+    ['TINT_BITS', String(WORLD_FACE_EDGE.tintBits)],
+    ['TINT_MAX', String(WORLD_LIGHT_BAKE.tintLevels - 1)],
+    ['TINT_STEP', formatShaderFloat(WORLD_LIGHT_BAKE.tintStep)],
+    [
+      'BLOCK_RANGE',
+      formatShaderFloat(
+        WORLD_LIGHT_BAKE.blockLightLevels * WORLD_LIGHT_BAKE.blockLightSubdivisions,
+      ),
+    ],
+    ...wetnessBindings,
+  ]);
+
 const unityLighting = (major: SdkMajor<'unity'>) =>
   [
     '#define _CLEARCOAT 1',
     '#define _SPECULAR_SETUP 1',
-    buildUnityPomHlslDefines(),
+    unityPomDefines(),
     readSdkAdapterFile('unity', major, 'shaders/LightBake.hlsl'),
     readSdkAdapterFile('unity', major, 'shaders/PointLight.hlsl'),
   ].join('\n');
 
 const emitUnityShaders = (major: SdkMajor<'unity'>) => {
   const wetDefines = wetnessDefines('unity');
-  const surfaceDefines = wetDefines;
   const lighting = unityLighting(major);
   const crowdShader = injectMarker(
     readSdkAdapterFile('unity', major, 'shaders/AshfoxCrowdSkin.shader'),
@@ -116,14 +134,9 @@ const emitUnityShaders = (major: SdkMajor<'unity'>) => {
       foliageSampler('unity'),
     ),
     '            // @ashfox:tuning',
-    surfaceDefines,
+    wetDefines,
   );
-  const leafBlockShader = actorShader(
-    major,
-    surfaceDefines,
-    lighting,
-    surfaceKernel(terrainArrayRaw),
-  );
+  const leafBlockShader = actorShader(major, wetDefines, lighting, surfaceKernel(terrainArrayRaw));
   return {
     crowdShader,
     terrainArrayShader,
@@ -131,24 +144,6 @@ const emitUnityShaders = (major: SdkMajor<'unity'>) => {
     foliageMaskShader,
     leafBlockShader,
   };
-};
-
-const injectPointPolicy = (runtime: string): string => {
-  const defaults = injectRequiredMarker(
-    runtime,
-    '/* @ashfox:point-shadow */',
-    String(WORLD_POINT_LIGHT.shadow),
-    'ManifestAndStream.cs',
-  );
-  return injectRequiredMarker(
-    defaults,
-    '// @ashfox:fixture-weights',
-    worldLightFixtures
-      .entries()
-      .map(([id, weight]) => `{ ${JSON.stringify(id)}, ${weight}d },`)
-      .join('\n            '),
-    'ManifestAndStream.cs',
-  );
 };
 
 const composeWorldAdapter = (major: SdkMajor<'unity'>, source: string): string =>
@@ -183,43 +178,6 @@ const composeWorldAdapter = (major: SdkMajor<'unity'>, source: string): string =
       .replace('@ATLAS@', encodeBase64Bytes(particleAtlas())),
   ].join('\n');
 
-const composeManifest = (
-  crowdShader: string,
-  terrainArrayShader: string,
-  waterAtmoSrc: string,
-): string => {
-  const runtime = injectRequiredMarker(
-    [
-      readSdkCoreFile('unity', 'ManifestAndStream.cs'),
-      readSdkCoreFile('unity', 'VertexStreams.cs'),
-      readSdkCoreFile('unity', 'WorldBatch.cs'),
-      readSdkCoreFile('unity', 'WorldChunks.cs'),
-      readSdkCoreFile('unity', 'WorldQueries.cs'),
-      readSdkCoreFile('unity', 'AssetRuntime.cs'),
-      readSdkCoreFile('unity', 'AssetInstances.cs'),
-    ]
-      .join('\n')
-      .replace('@BAT_VERSION@', String(GAME_WIRE_LIMITS.crowdBatVersion))
-      .replace(
-        '// @ashfox:life-models',
-        () =>
-          ambienceModels() +
-          '\n' +
-          ambientModels() +
-          '\n' +
-          readSdkCoreFile('unity', 'LifeModels.cs'),
-      ),
-    '    // @ashfox:tuning-types',
-    buildUnityRuntimeTuningBlock(crowdShader, terrainArrayShader),
-    'ManifestAndStream.cs',
-  );
-  return injectRequiredMarker(
-    injectPointPolicy(runtime),
-    '    // @ashfox:wet-binding',
-    `// @ashfox:wet-binding-start\n${unitySection(waterAtmoSrc, 'wet-binding', 'wet binding in WaterAndAtmoMath.cs')}\n// @ashfox:wet-binding-end`,
-    'ManifestAndStream.cs',
-  );
-};
 const composeUnityRuntime = (
   major: SdkMajor<'unity'>,
   crowdShader: string,
@@ -232,43 +190,59 @@ const composeUnityRuntime = (
   ].join('\n');
   const adapterFile = adapterFileName(major);
   const adapterSrc = readSdkAdapterFile('unity', major, adapterFile);
-  let runtime = composeManifest(crowdShader, terrainArrayShader, waterAtmoSrc);
-  runtime = injectRequiredMarker(
-    runtime,
-    '    // @ashfox:adapter-draw',
-    unitySection(adapterSrc, 'adapter-draw', `adapter draw in ${adapterFile}`),
-    'ManifestAndStream.cs',
-  );
-  runtime = injectRequiredMarker(
-    runtime,
-    '    // @ashfox:crowd-core',
-    unitySection(actorCoreSrc, 'crowd-core', 'crowd core in ActorCore.cs'),
-    'ManifestAndStream.cs',
-  );
-  runtime = injectRequiredMarker(
-    runtime,
-    '        // @ashfox:water-grid',
-    unitySection(waterAtmoSrc, 'water-grid', 'water grid in WaterAndAtmoMath.cs'),
-    'ManifestAndStream.cs',
-  );
-  runtime = injectRequiredMarker(
-    runtime,
-    '        // @ashfox:water-and-atmo',
-    unitySection(waterAtmoSrc, 'water-and-atmo', 'water/atmo math in WaterAndAtmoMath.cs'),
-    'ManifestAndStream.cs',
-  );
-  runtime = injectRequiredMarker(
-    runtime,
-    '        // @ashfox:adapter-world',
-    composeWorldAdapter(major, adapterSrc),
-    'ManifestAndStream.cs',
-  );
-  return injectRequiredMarker(
-    runtime,
-    '    // @ashfox:world-wire',
-    buildUnityWire(),
-    'ManifestAndStream.cs',
-  );
+  const manifest = [
+    readSdkCoreFile('unity', 'ManifestAndStream.cs'),
+    readSdkCoreFile('unity', 'VertexStreams.cs'),
+    readSdkCoreFile('unity', 'WorldBatch.cs'),
+    readSdkCoreFile('unity', 'WorldChunks.cs'),
+    readSdkCoreFile('unity', 'WorldQueries.cs'),
+    readSdkCoreFile('unity', 'AssetRuntime.cs'),
+    readSdkCoreFile('unity', 'AssetInstances.cs'),
+  ]
+    .join('\n')
+    .replace('@BAT_VERSION@', String(GAME_WIRE_LIMITS.crowdBatVersion))
+    .replace(
+      '// @ashfox:life-models',
+      () =>
+        ambienceModels() +
+        '\n' +
+        ambientModels() +
+        '\n' +
+        readSdkCoreFile('unity', 'LifeModels.cs'),
+    );
+  return injectRequiredMarkers(manifest, 'ManifestAndStream.cs', [
+    ['    // @ashfox:tuning-types', buildUnityRuntimeTuningBlock(crowdShader, terrainArrayShader)],
+    ['/* @ashfox:point-shadow */', String(WORLD_POINT_LIGHT.shadow)],
+    [
+      '// @ashfox:fixture-weights',
+      worldLightFixtures
+        .entries()
+        .map(([id, weight]) => `{ ${JSON.stringify(id)}, ${weight}d },`)
+        .join('\n            '),
+    ],
+    [
+      '    // @ashfox:wet-binding',
+      `// @ashfox:wet-binding-start\n${unitySection(waterAtmoSrc, 'wet-binding', 'wet binding in WaterAndAtmoMath.cs')}\n// @ashfox:wet-binding-end`,
+    ],
+    [
+      '    // @ashfox:adapter-draw',
+      unitySection(adapterSrc, 'adapter-draw', `adapter draw in ${adapterFile}`),
+    ],
+    [
+      '    // @ashfox:crowd-core',
+      unitySection(actorCoreSrc, 'crowd-core', 'crowd core in ActorCore.cs'),
+    ],
+    [
+      '        // @ashfox:water-grid',
+      unitySection(waterAtmoSrc, 'water-grid', 'water grid in WaterAndAtmoMath.cs'),
+    ],
+    [
+      '        // @ashfox:water-and-atmo',
+      unitySection(waterAtmoSrc, 'water-and-atmo', 'water/atmo math in WaterAndAtmoMath.cs'),
+    ],
+    ['        // @ashfox:adapter-world', composeWorldAdapter(major, adapterSrc)],
+    ['    // @ashfox:world-wire', buildUnityWire()],
+  ]);
 };
 
 const ambientFiles = (major: SdkMajor<'unity'>) => [
@@ -276,9 +250,7 @@ const ambientFiles = (major: SdkMajor<'unity'>) => [
     'AshfoxParticles.shader',
     readSdkAdapterFile('unity', major, 'shaders/AshfoxParticles.shader').replace(
       '// @ashfox:point-light',
-      buildUnityPomHlslDefines() +
-        '\n' +
-        readSdkAdapterFile('unity', major, 'shaders/PointLight.hlsl'),
+      unityPomDefines() + '\n' + readSdkAdapterFile('unity', major, 'shaders/PointLight.hlsl'),
     ),
   ),
 ];
