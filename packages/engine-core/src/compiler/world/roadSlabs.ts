@@ -51,12 +51,8 @@ const CARDINAL_STEPS: readonly (readonly [number, number])[] = [
   [0, 1],
   [0, -1],
 ];
-
 const NEIGHBOR_8_STEPS: readonly (readonly [number, number])[] = [
-  [1, 0],
-  [-1, 0],
-  [0, 1],
-  [0, -1],
+  ...CARDINAL_STEPS,
   [1, 1],
   [1, -1],
   [-1, 1],
@@ -72,18 +68,18 @@ const nearestGridIdx = (input: RoadSlabsInput, wx: number, wz: number): number =
   const half = input.size * 0.5;
   const cellSize = input.size / (input.gridSize - 1);
   const maxG = input.gridSize - 1;
-  const gx = Math.max(0, Math.min(maxG, Math.round((wx + half) / cellSize)));
-  const gz = Math.max(0, Math.min(maxG, Math.round((wz + half) / cellSize)));
-  return gz * input.gridSize + gx;
+  return (
+    Math.max(0, Math.min(maxG, Math.round((wz + half) / cellSize))) * input.gridSize +
+    Math.max(0, Math.min(maxG, Math.round((wx + half) / cellSize)))
+  );
 };
 
-const isWetOrPortal = (input: RoadSlabsInput, gIdx: number, wx: number, wz: number): boolean => {
-  if (input.riverMask[gIdx]! > 0.2) return true;
-  if (input.heights[gIdx]! <= input.seaLevel) return true;
-  if (input.waterLevel[gIdx]! > input.heights[gIdx]! + 0.05) return true;
-  if (((input.cavePortalMask?.[gIdx] ?? 0) & 1) !== 0) return true;
-  return Boolean(input.caves?.length && sampleRoadTunnelFloorAt(input.caves, wx, wz) !== null);
-};
+const isWetOrPortal = (input: RoadSlabsInput, gIdx: number, wx: number, wz: number): boolean =>
+  input.riverMask[gIdx]! > 0.2 ||
+  input.heights[gIdx]! <= input.seaLevel ||
+  input.waterLevel[gIdx]! > input.heights[gIdx]! + 0.05 ||
+  ((input.cavePortalMask?.[gIdx] ?? 0) & 1) !== 0 ||
+  Boolean(input.caves?.length && sampleRoadTunnelFloorAt(input.caves, wx, wz) !== null);
 
 const ABUTMENT_PAD = 1.6;
 const FOOTPRINT_PAD = 0.55;
@@ -252,13 +248,10 @@ const degToCardinal = (deg: 0 | 90 | 180 | 270): CardinalFacing =>
 const hasUphillContinuation = (
   col: RoadColInfo,
   roadCols: ReadonlyMap<string, RoadColInfo>,
-): boolean => {
-  for (const [dx, dz] of CARDINAL_STEPS) {
-    const nb = roadCols.get(colKey(col.ix + dx, col.iz + dz));
-    if (nb && nb.colY === col.colY + 1) return true;
-  }
-  return false;
-};
+): boolean =>
+  CARDINAL_STEPS.some(
+    ([dx, dz]) => roadCols.get(colKey(col.ix + dx, col.iz + dz))?.colY === col.colY + 1,
+  );
 
 interface SlopeEmitCtx {
   readonly input: RoadSlabsInput;

@@ -117,53 +117,6 @@ const smoothAndClampStripElevations = (
   return rawH;
 };
 
-const paintStripIdx = (
-  idx: number,
-  dist: number,
-  sy: number,
-  surface: number,
-  env: VillageTerrainEnv,
-  buildingsMask: BuildingMask,
-  bestDist: Map<number, number>,
-  roadCoreLock?: RoadCoreLock,
-): void => {
-  if (isWetCell(env, idx) || buildingsMask[idx]) return;
-  if (!roadCoreLock?.[idx] && dist < (bestDist.get(idx) ?? Infinity)) {
-    bestDist.set(idx, dist);
-    env.heights[idx] = clampAboveNeighborWater(env, idx, sy);
-  }
-  applyRoadLayer(env, idx, 0.94, surface);
-};
-
-const paintStripSegment = (
-  prev: StripPoint,
-  cur: StripPoint,
-  prevY: number,
-  curY: number,
-  halfW: number,
-  surface: number,
-  env: VillageTerrainEnv,
-  buildingsMask: BuildingMask,
-  bestDist: Map<number, number>,
-  roadCoreLock?: RoadCoreLock,
-): void => {
-  rasterizePavingSegment(env, prev[0], zOf(prev), cur[0], zOf(cur), halfW, (innerW) => ({
-    minDistance: 0,
-    maxDistance: innerW,
-    paint: (idx, dist, t) =>
-      paintStripIdx(
-        idx,
-        dist,
-        Math.round(prevY + (curY - prevY) * t),
-        surface,
-        env,
-        buildingsMask,
-        bestDist,
-        roadCoreLock,
-      ),
-  }));
-};
-
 const paintStreetStrip = (
   pts: readonly StripPoint[],
   width: number,
@@ -174,25 +127,23 @@ const paintStreetStrip = (
   roadCoreLock?: RoadCoreLock,
 ): number[] => {
   const halfW = width * 0.5;
-
   const rawH = smoothAndClampStripElevations(pts, env, endY, buildingsMask, roadCoreLock);
   const bestDist = new Map<number, number>();
+  const paintIdx = (idx: number, dist: number, sy: number) => {
+    if (isWetCell(env, idx) || buildingsMask[idx]) return;
+    if (!roadCoreLock?.[idx] && dist < (bestDist.get(idx) ?? Infinity)) {
+      bestDist.set(idx, dist);
+      env.heights[idx] = clampAboveNeighborWater(env, idx, sy);
+    }
+    applyRoadLayer(env, idx, 0.94, surface);
+  };
   for (let i = 1; i < pts.length; i += 1) {
-    const p = pts[i]!;
-    const y = rawH[i]!;
-
-    paintStripSegment(
-      pts[i - 1]!,
-      p,
-      rawH[i - 1]!,
-      y,
-      halfW,
-      surface,
-      env,
-      buildingsMask,
-      bestDist,
-      roadCoreLock,
-    );
+    const [prev, cur, prevY, curY] = [pts[i - 1]!, pts[i]!, rawH[i - 1]!, rawH[i]!];
+    rasterizePavingSegment(env, prev[0], zOf(prev), cur[0], zOf(cur), halfW, (innerW) => ({
+      minDistance: 0,
+      maxDistance: innerW,
+      paint: (idx, dist, t) => paintIdx(idx, dist, Math.round(prevY + (curY - prevY) * t)),
+    }));
   }
   return rawH;
 };

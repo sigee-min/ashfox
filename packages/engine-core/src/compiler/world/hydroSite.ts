@@ -45,37 +45,6 @@ const sampleSiteMeanHeight = (
   return count > 0 ? sum / count : seaLevel + 3;
 };
 
-const applyEnvelopeCell = (
-  idx: number,
-  dist: number,
-  coreR: number,
-  outerR: number,
-  lockR: number,
-  targetE: number,
-  preserveShore: boolean,
-  useDeflect: boolean,
-  seaLevel: number,
-  heights: Float32Array,
-  siteLocked: Uint8Array,
-): void => {
-  const curH = heights[idx]!;
-  if (preserveShore && curH <= seaLevel + 1.5) return;
-  const t =
-    dist <= coreR
-      ? 1
-      : useDeflect
-        ? smoothstep(outerR, coreR, dist)
-        : quinticFade(outerR, coreR, dist);
-  const ringDist = Math.abs(dist - coreR);
-  const deflectLift = useDeflect && curH < targetE && ringDist <= 5 ? (1 - ringDist / 5) * 1.2 : 0;
-  const desired = targetE + deflectLift;
-  const w = useDeflect && curH > desired ? 0 : t;
-  if (w > 0) heights[idx] = curH * (1 - w) + desired * w;
-  if (dist <= lockR && heights[idx]! > seaLevel + 1.5) {
-    siteLocked[idx] = 1;
-  }
-};
-
 interface EnvelopeStampArgs {
   readonly exclusions: SiteExclusions;
   readonly seaLevel: number;
@@ -93,6 +62,24 @@ interface EnvelopeStampArgs {
   readonly useDeflect: boolean;
 }
 
+const applyEnvelopeCell = (a: EnvelopeStampArgs, idx: number, dist: number): void => {
+  const curH = a.heights[idx]!;
+  if (a.preserveShore && curH <= a.seaLevel + 1.5) return;
+  const t =
+    dist <= a.coreR
+      ? 1
+      : a.useDeflect
+        ? smoothstep(a.outerR, a.coreR, dist)
+        : quinticFade(a.outerR, a.coreR, dist);
+  const ringDist = Math.abs(dist - a.coreR);
+  const deflectLift =
+    a.useDeflect && curH < a.targetE && ringDist <= 5 ? (1 - ringDist / 5) * 1.2 : 0;
+  const desired = a.targetE + deflectLift;
+  const w = a.useDeflect && curH > desired ? 0 : t;
+  if (w > 0) a.heights[idx] = curH * (1 - w) + desired * w;
+  if (dist <= a.lockR && a.heights[idx]! > a.seaLevel + 1.5) a.siteLocked[idx] = 1;
+};
+
 const stampSiteEnvelopeGrid = (a: EnvelopeStampArgs): void => {
   const half = a.size * 0.5;
   const minX = Math.max(0, Math.floor((a.spec.at[0] - a.outerR + half) / a.cellSize));
@@ -103,22 +90,13 @@ const stampSiteEnvelopeGrid = (a: EnvelopeStampArgs): void => {
     const wz = gridWorldCoord(gz, a.gridSize, a.size);
     const row = gz * a.gridSize;
     for (let gx = minX; gx <= maxX; gx += 1) {
-      const wx = gridWorldCoord(gx, a.gridSize, a.size);
-      const dist = Math.hypot(wx - a.spec.at[0], wz - a.spec.at[1]);
-      if (dist > a.outerR || a.exclusions(row + gx, dist, a.coreR, a.spec.radius)) continue;
-      applyEnvelopeCell(
-        row + gx,
-        dist,
-        a.coreR,
-        a.outerR,
-        a.lockR,
-        a.targetE,
-        a.preserveShore,
-        a.useDeflect,
-        a.seaLevel,
-        a.heights,
-        a.siteLocked,
+      const dist = Math.hypot(
+        gridWorldCoord(gx, a.gridSize, a.size) - a.spec.at[0],
+        wz - a.spec.at[1],
       );
+      if (dist <= a.outerR && !a.exclusions(row + gx, dist, a.coreR, a.spec.radius)) {
+        applyEnvelopeCell(a, row + gx, dist);
+      }
     }
   }
 };
@@ -147,45 +125,6 @@ const resolveEnvelopeRadii = (
   return { coreR, lockR, outerR };
 };
 
-const applySingleSiteEnvelope = (
-  exclusions: SiteExclusions,
-  seaLevel: number,
-  spec: WorldSettlementSpec,
-  preserveShore: boolean,
-  heights: Float32Array,
-  siteLocked: Uint8Array,
-  gridSize: number,
-  size: number,
-  cellSize: number,
-): void => {
-  const pioneer = spec.flatten.elevation !== undefined;
-  const { coreR, lockR, outerR } = resolveEnvelopeRadii(spec, preserveShore, pioneer);
-  const targetE =
-    spec.flatten.elevation ??
-    Math.max(
-      seaLevel + 2.5,
-      Math.round(
-        sampleSiteMeanHeight(heights, gridSize, size, cellSize, spec.at[0], spec.at[1], seaLevel),
-      ),
-    );
-  stampSiteEnvelopeGrid({
-    exclusions,
-    seaLevel,
-    spec,
-    heights,
-    siteLocked,
-    gridSize,
-    size,
-    cellSize,
-    coreR,
-    lockR,
-    outerR,
-    targetE,
-    preserveShore,
-    useDeflect: !pioneer,
-  });
-};
-
 /**
  * Applies a coarse pre-hydrology site envelope and deflection crown around settlements so rivers
  * route naturally around town cores and curtain walls while still preserving shoreline districts.
@@ -200,20 +139,30 @@ export const applyPreHydrologySiteEnvelopes = (
   const siteLocked = new Uint8Array(gridSize * gridSize);
   if (!source.settlements.length) return siteLocked;
   const exclusions = indexSiteExclusions(source, gridSize, size);
-  const terrain = { seaLevel: source.terrain.seaLevel, heights, gridSize, size, cellSize };
+  const seaLevel = source.terrain.seaLevel;
+  const terrain = { seaLevel, heights, gridSize, size, cellSize };
   const shoreline = source.settlements.map((spec) => usesShorelineSite(spec, terrain));
   for (const [i, spec] of source.settlements.entries()) {
-    applySingleSiteEnvelope(
+    const preserveShore = shoreline[i]!;
+    const pioneer = spec.flatten.elevation !== undefined;
+    const targetE =
+      spec.flatten.elevation ??
+      Math.max(
+        seaLevel + 2.5,
+        Math.round(
+          sampleSiteMeanHeight(heights, gridSize, size, cellSize, spec.at[0], spec.at[1], seaLevel),
+        ),
+      );
+    stampSiteEnvelopeGrid({
       exclusions,
-      source.terrain.seaLevel,
+      ...terrain,
       spec,
-      shoreline[i]!,
-      heights,
       siteLocked,
-      gridSize,
-      size,
-      cellSize,
-    );
+      ...resolveEnvelopeRadii(spec, preserveShore, pioneer),
+      targetE,
+      preserveShore,
+      useDeflect: !pioneer,
+    });
   }
   return siteLocked;
 };

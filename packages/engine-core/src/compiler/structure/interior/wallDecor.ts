@@ -11,150 +11,164 @@ import { isWallCellFree } from './millwork';
 import type { IntVec3 } from '../../../project/structure/contract';
 import { type StructureCatalog } from '../tiles';
 
-type WallDecorEmitter = (
+type WallInput = InteriorRoomInput & {
+  readonly utilityTag: string;
+  readonly fixture_tint: string;
+  readonly art: string;
+  readonly display_tile: string;
+  readonly metal: string;
+  readonly highlight: string;
+  readonly emissive: string;
+};
+
+type StripPart = readonly [
+  suffix: string,
+  span: readonly [number, number, number, number, number, number?],
+  tile: string,
+  layer?: 'emissive',
+  tint?: string,
+];
+
+const emitParts = (
+  prefix: string,
+  wc: WallSpan,
+  u0: number,
+  y0: number,
+  tag: string,
+  parts: readonly StripPart[],
+  out: SubVoxelBoxIR[],
+  contactShade?: boolean,
+): void => {
+  for (const [suf, [a, b, ya, yb, d, back], tile, layer, tint] of parts) {
+    const s = strip(
+      `${prefix}_${suf}`,
+      wc,
+      back === undefined
+        ? [u0 + a, u0 + b, y0 + ya, y0 + yb, d]
+        : [u0 + a, u0 + b, y0 + ya, y0 + yb, d, back],
+      tile,
+      tag,
+      layer,
+      tint,
+    );
+    out.push(contactShade === undefined ? s : { ...s, contactShade });
+  }
+};
+
+const emitSconce = (
   wc: WallSpan,
   u: number,
   fy: number,
   p: TileTuple,
-  input: WallInput,
+  i: WallInput,
   out: SubVoxelBoxIR[],
-) => void;
-
-const emitSconce: WallDecorEmitter = (wc, u, fy, p, input, out) => {
-  const u0 = u * SUBVOXEL_UNITS_PER_BLOCK;
-  const id = `ws_${wc.wall}_${u}`;
-  const parts = [
-    strip(`${id}_bp`, wc, [u0 + 6.5, u0 + 9.5, fy + 33, fy + 40, 0.9], p[4], 'wall_sconce'),
-    strip(
-      `${id}_arm`,
-      wc,
-      [u0 + 7.3, u0 + 8.7, fy + 35, fy + 36.2, 1.75, 0.85],
-      input.metal,
-      'wall_sconce',
-    ),
-    strip(
-      `${id}_gl`,
-      wc,
-      [u0 + 6.7, u0 + 9.3, fy + 36.2, fy + 39.5, 1.95, 0.9],
-      input.emissive,
-      'wall_sconce',
-      'emissive',
-      input.fixture_tint,
-    ),
-    strip(
-      `${id}_cp`,
-      wc,
-      [u0 + 6.3, u0 + 9.7, fy + 39.5, fy + 40.5, 1.98, 0.75],
-      input.metal,
-      'wall_sconce',
-    ),
-  ];
-  for (const part of parts) out.push({ ...part, contactShade: false });
-};
-
-const emitFocalTapestry: WallDecorEmitter = (wc, u, fy, p, input, out) => {
-  const u0 = u * SUBVOXEL_UNITS_PER_BLOCK;
-  const id = `wt_${wc.wall}_${u}`;
-  out.push(
-    strip(
-      `${id}_rod`,
-      wc,
-      [u0 + 2.0, u0 + 14.0, fy + 43.0, fy + 44.2, 1.4],
-      input.metal,
-      'wall_frame',
-    ),
-    strip(`${id}_fr`, wc, [u0 + 3.0, u0 + 13.0, fy + 31.0, fy + 43.0, 1.1], p[2], 'wall_frame'),
-    strip(
-      `${id}_art`,
-      wc,
-      [u0 + 4.2, u0 + 11.8, fy + 32.2, fy + 41.8, 1.5, 1.0],
-      input.art,
-      'wall_frame',
-    ),
-    strip(
-      `${id}_crest`,
-      wc,
-      [u0 + 6.5, u0 + 9.5, fy + 35.5, fy + 38.5, 1.8, 1.4],
-      input.highlight,
-      'wall_frame',
-    ),
+) =>
+  emitParts(
+    `ws_${wc.wall}_${u}`,
+    wc,
+    u * SUBVOXEL_UNITS_PER_BLOCK,
+    fy,
+    'wall_sconce',
+    [
+      ['bp', [6.5, 9.5, 33, 40, 0.9], p[4]],
+      ['arm', [7.3, 8.7, 35, 36.2, 1.75, 0.85], i.metal],
+      ['gl', [6.7, 9.3, 36.2, 39.5, 1.95, 0.9], i.emissive, 'emissive', i.fixture_tint],
+      ['cp', [6.3, 9.7, 39.5, 40.5, 1.98, 0.75], i.metal],
+    ],
+    out,
+    false,
   );
-};
 
-const emitHangingRail: WallDecorEmitter = (wc, u, fy, p, input, out) => {
-  const u0 = u * SUBVOXEL_UNITS_PER_BLOCK;
-  const id = `wkr_${wc.wall}_${u}`;
-  out.push(
-    strip(
-      `${id}_bar`,
-      wc,
-      [u0 + 1.5, u0 + 14.5, fy + 39.5, fy + 40.8, 2.2],
-      input.metal,
-      input.utilityTag,
-    ),
-    strip(`${id}_pl`, wc, [u0 + 1.5, u0 + 14.5, fy + 34.0, fy + 35.4, 3.8], p[2], input.utilityTag),
-    strip(
-      `${id}_it`,
-      wc,
-      [u0 + 6.8, u0 + 8.8, fy + 35.4, fy + 38.4, 3.2, 1.0],
-      input.display_tile,
-      input.utilityTag,
-    ),
+const emitFocalTapestry = (
+  wc: WallSpan,
+  u: number,
+  fy: number,
+  p: TileTuple,
+  i: WallInput,
+  out: SubVoxelBoxIR[],
+) =>
+  emitParts(
+    `wt_${wc.wall}_${u}`,
+    wc,
+    u * SUBVOXEL_UNITS_PER_BLOCK,
+    fy,
+    'wall_frame',
+    [
+      ['rod', [2.0, 14.0, 43.0, 44.2, 1.4], i.metal],
+      ['fr', [3.0, 13.0, 31.0, 43.0, 1.1], p[2]],
+      ['art', [4.2, 11.8, 32.2, 41.8, 1.5, 1.0], i.art],
+      ['crest', [6.5, 9.5, 35.5, 38.5, 1.8, 1.4], i.highlight],
+    ],
+    out,
   );
-};
 
-const emitHookRack: WallDecorEmitter = (wc, u, fy, p, input, out) => {
-  const u0 = u * SUBVOXEL_UNITS_PER_BLOCK;
-  const id = `wtr_${wc.wall}_${u}`;
-  out.push(
-    strip(`${id}_bd`, wc, [u0 + 1.5, u0 + 14.5, fy + 34.5, fy + 37.5, 1.2], p[2], input.utilityTag),
-    strip(
-      `${id}_t1`,
-      wc,
-      [u0 + 3.0, u0 + 4.2, fy + 29.5, fy + 36.5, 1.8, 1.0],
-      input.metal,
-      input.utilityTag,
-    ),
-    strip(
-      `${id}_t2`,
-      wc,
-      [u0 + 7.4, u0 + 8.6, fy + 30.0, fy + 36.5, 1.8, 1.0],
-      input.metal,
-      input.utilityTag,
-    ),
-    strip(
-      `${id}_t3`,
-      wc,
-      [u0 + 11.4, u0 + 12.8, fy + 31.0, fy + 36.5, 1.8, 1.0],
-      input.metal,
-      input.utilityTag,
-    ),
+const emitHangingRail = (
+  wc: WallSpan,
+  u: number,
+  fy: number,
+  p: TileTuple,
+  i: WallInput,
+  out: SubVoxelBoxIR[],
+) =>
+  emitParts(
+    `wkr_${wc.wall}_${u}`,
+    wc,
+    u * SUBVOXEL_UNITS_PER_BLOCK,
+    fy,
+    i.utilityTag,
+    [
+      ['bar', [1.5, 14.5, 39.5, 40.8, 2.2], i.metal],
+      ['pl', [1.5, 14.5, 34.0, 35.4, 3.8], p[2]],
+      ['it', [6.8, 8.8, 35.4, 38.4, 3.2, 1.0], i.display_tile],
+    ],
+    out,
   );
-};
+
+const emitHookRack = (
+  wc: WallSpan,
+  u: number,
+  fy: number,
+  p: TileTuple,
+  i: WallInput,
+  out: SubVoxelBoxIR[],
+) =>
+  emitParts(
+    `wtr_${wc.wall}_${u}`,
+    wc,
+    u * SUBVOXEL_UNITS_PER_BLOCK,
+    fy,
+    i.utilityTag,
+    [
+      ['bd', [1.5, 14.5, 34.5, 37.5, 1.2], p[2]],
+      ['t1', [3.0, 4.2, 29.5, 36.5, 1.8, 1.0], i.metal],
+      ['t2', [7.4, 8.6, 30.0, 36.5, 1.8, 1.0], i.metal],
+      ['t3', [11.4, 12.8, 31.0, 36.5, 1.8, 1.0], i.metal],
+    ],
+    out,
+  );
 
 const emitShelf = (
   wc: WallSpan,
   u: number,
   sy: number,
   p: TileTuple,
-  input: WallInput,
+  i: WallInput,
   out: SubVoxelBoxIR[],
-): void => {
-  const u0 = u * SUBVOXEL_UNITS_PER_BLOCK;
-  const id = `wsh_${wc.wall}_${u}`;
-  out.push(
-    strip(`${id}_bl`, wc, [u0 + 2.6, u0 + 3.8, sy, sy + 1.8, 3.4], input.metal, input.utilityTag),
-    strip(`${id}_br`, wc, [u0 + 12.2, u0 + 13.4, sy, sy + 1.8, 3.4], input.metal, input.utilityTag),
-    strip(`${id}_pl`, wc, [u0 + 2.0, u0 + 14.0, sy + 1.8, sy + 3.2, 4.2], p[2], input.utilityTag),
-    strip(
-      `${id}_it`,
-      wc,
-      [u0 + 4.2, u0 + 6.6, sy + 3.2, sy + 6.4, 3.6, 1.0],
-      input.display_tile,
-      input.utilityTag,
-    ),
+) =>
+  emitParts(
+    `wsh_${wc.wall}_${u}`,
+    wc,
+    u * SUBVOXEL_UNITS_PER_BLOCK,
+    sy,
+    i.utilityTag,
+    [
+      ['bl', [2.6, 3.8, 0, 1.8, 3.4], i.metal],
+      ['br', [12.2, 13.4, 0, 1.8, 3.4], i.metal],
+      ['pl', [2.0, 14.0, 1.8, 3.2, 4.2], p[2]],
+      ['it', [4.2, 6.6, 3.2, 6.4, 3.6, 1.0], i.display_tile],
+    ],
+    out,
   );
-};
 
 const propCenterUOnWall = (
   prop: InteriorPropSpec,
@@ -176,25 +190,12 @@ const propCenterUOnWall = (
 const collectFlankingCells = (
   wc: WallSpan,
   openings: readonly InteriorOpeningSpan[],
-): readonly number[] => {
-  const out: number[] = [];
-  for (const op of openings) {
-    if (op.wall !== wc.wall || (op.kind !== 'door' && op.kind !== 'arch')) continue;
+): readonly number[] =>
+  openings.flatMap((op) => {
+    if (op.wall !== wc.wall || (op.kind !== 'door' && op.kind !== 'arch')) return [];
     const [u0, u1] = openingWallCellSpan(op, wc.alongX);
-    out.push(u0 - 1, u1 + 1);
-  }
-  return out;
-};
-
-type WallInput = InteriorRoomInput & {
-  readonly utilityTag: string;
-  readonly fixture_tint: string;
-  readonly art: string;
-  readonly display_tile: string;
-  readonly metal: string;
-  readonly highlight: string;
-  readonly emissive: string;
-};
+    return [u0 - 1, u1 + 1];
+  });
 
 const emitFlankingSconces = (
   wc: WallSpan,
@@ -382,7 +383,6 @@ export const emitWallDecor = (
     highlight_tile: highlight,
     utility_tag: utilityTag,
   } = style.furnishings;
-  const { fixture_tint } = catalog.mood(input.style_dna.mood, input.room_id);
   const wallInput: WallInput = {
     ...input,
     art,
@@ -390,11 +390,9 @@ export const emitWallDecor = (
     metal,
     highlight,
     emissive: trim.slots.opening.paneTile,
-    fixture_tint,
+    fixture_tint: catalog.mood(input.style_dna.mood, input.room_id).fixture_tint,
     utilityTag,
   };
-  for (const wc of walls) {
-    placeWallFocalAndFlanks(wc, wallInput, props, p, wallSkipCells, out);
-  }
+  for (const wc of walls) placeWallFocalAndFlanks(wc, wallInput, props, p, wallSkipCells, out);
   return out.map((box) => ({ ...box, fixture: 'mounted' }));
 };

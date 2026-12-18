@@ -1,4 +1,3 @@
-import { type LocalBoxSpec } from '../mesh/shapes';
 import { emitRuns } from '../mesh/batch';
 import { type V3, resolveRoomTrimProfile, resolveTrimProfileAt, type TrimCtx } from './context';
 import { isTimberRoom, corbelStepSpecs, pilasterSpecs } from '../mesh/subvoxel';
@@ -25,12 +24,16 @@ import {
 import type { CardinalFacing } from '../../../project/structure/contract';
 import type { TrimProfile } from './profile';
 
+interface PilasterRun {
+  readonly t: TrimCtx;
+  readonly pos: V3;
+  readonly smp: V3;
+  readonly ox: -1 | 1;
+  readonly oz: -1 | 1;
+}
+
 const emitPilasterRunBoxes = (
-  t: TrimCtx,
-  pos: V3,
-  smp: V3,
-  ox: -1 | 1,
-  oz: -1 | 1,
+  r: PilasterRun,
   yLo: number,
   yHi: number,
   depth: number,
@@ -38,23 +41,19 @@ const emitPilasterRunBoxes = (
   capMask: number,
 ): number => {
   if (yHi <= yLo) return 0;
-  const specs = pilasterSpecs(ox, oz, tileId, depth);
+  const specs = pilasterSpecs(r.ox, r.oz, tileId, depth);
   const skips = [
-    DIR_BIT[ox < 0 ? 'east' : 'west'] | capMask,
-    DIR_BIT[oz < 0 ? 'south' : 'north'] | DIR_BIT[ox < 0 ? 'west' : 'east'] | capMask,
+    DIR_BIT[r.ox < 0 ? 'east' : 'west'] | capMask,
+    DIR_BIT[r.oz < 0 ? 'south' : 'north'] | DIR_BIT[r.ox < 0 ? 'west' : 'east'] | capMask,
   ];
   return specs.reduce(
     (n, s, i) =>
       n +
       emitTrimBox(
-        t,
-        pos,
-        smp,
-        {
-          ...s,
-          from: [s.from[0], yLo, s.from[2]],
-          to: [s.to[0], yHi, s.to[2]],
-        },
+        r.t,
+        r.pos,
+        r.smp,
+        { ...s, from: [s.from[0], yLo, s.from[2]], to: [s.to[0], yHi, s.to[2]] },
         skips[i]!,
       ),
     0,
@@ -62,38 +61,34 @@ const emitPilasterRunBoxes = (
 };
 
 const emitPilasterVerticalFin = (
-  t: TrimCtx,
-  pos: V3,
-  smp: V3,
-  ox: -1 | 1,
-  oz: -1 | 1,
+  r: PilasterRun,
   shaftLo: number,
   shaftHi: number,
-  prof: TrimProfile,
+  f: TrimProfile['slots']['frame'],
 ): number => {
-  const f = prof.slots.frame;
   if (!f.accentTile || shaftHi <= shaftLo) return 0;
   const d = f.pilasterDepth;
   const isConduit = f.accentStyle === 'conduit_seam';
   const [px, pz] = isConduit
-    ? [ox < 0 ? -d - 0.45 : 16, oz < 0 ? -d - 0.45 : 16]
-    : [ox < 0 ? -d - 0.35 : 15.2, oz < 0 ? -d - 0.35 : 15.2];
+    ? [r.ox < 0 ? -d - 0.45 : 16, r.oz < 0 ? -d - 0.45 : 16]
+    : [r.ox < 0 ? -d - 0.35 : 15.2, r.oz < 0 ? -d - 0.35 : 15.2];
   const size = isConduit ? 0.45 : 0.8 + d * 0.2;
-  const spec: LocalBoxSpec = {
-    from: [px, shaftLo, pz],
-    to: [px + size, shaftHi, pz + size],
-    layer: f.accentLayer,
-    tileOverride: f.accentTile,
-  };
-  return emitTrimBox(t, pos, smp, spec, DIR_BIT.up | DIR_BIT.down);
+  return emitTrimBox(
+    r.t,
+    r.pos,
+    r.smp,
+    {
+      from: [px, shaftLo, pz],
+      to: [px + size, shaftHi, pz + size],
+      layer: f.accentLayer,
+      tileOverride: f.accentTile,
+    },
+    DIR_BIT.up | DIR_BIT.down,
+  );
 };
 
 const emitPilasterStyleDetail = (
-  t: TrimCtx,
-  pos: V3,
-  smp: V3,
-  ox: -1 | 1,
-  oz: -1 | 1,
+  r: PilasterRun,
   shaftLo: number,
   shaftHi: number,
   isTop: boolean,
@@ -101,17 +96,13 @@ const emitPilasterStyleDetail = (
 ): number => {
   const f = prof.slots.frame;
   if (f.accentStyle === 'conduit_seam' || f.accentStyle === 'anodized_reveal') {
-    return emitPilasterVerticalFin(t, pos, smp, ox, oz, shaftLo, shaftHi, prof);
+    return emitPilasterVerticalFin(r, shaftLo, shaftHi, f);
   }
   if (!isTop || shaftHi - shaftLo < 4) return 0;
   const extra = f.accentStyle === 'tie_beam_cap' ? 0.8 : 0.35;
   const h = f.accentStyle === 'tie_beam_cap' ? 2.6 : 2.2;
   return emitPilasterRunBoxes(
-    t,
-    pos,
-    smp,
-    ox,
-    oz,
+    r,
     shaftHi - h,
     shaftHi,
     f.pilasterDepth + extra,
@@ -135,8 +126,13 @@ const emitPilasterSegment = (
   const f = prof.slots.frame;
   const p = prof.slots.plinth;
   const h16 = (y1 - y0 + 1) * 16;
-  const pos: V3 = [cx, y0, cz];
-  const smp: V3 = [cx + ox, Math.floor((y0 + y1) / 2), cz + oz];
+  const run: PilasterRun = {
+    t,
+    pos: [cx, y0, cz],
+    smp: [cx + ox, Math.floor((y0 + y1) / 2), cz + oz],
+    ox,
+    oz,
+  };
   const downCap = y0 === 0 || trimSolid(t, cx, y0 - 1, cz) ? DIR_BIT.down : 0;
   const upCap = y1 + 1 >= t.ctx.maxY || trimSolid(t, cx, y1 + 1, cz) ? DIR_BIT.up : 0;
   const isBase = y0 === room.from[1];
@@ -148,37 +144,20 @@ const emitPilasterSegment = (
       : 0;
   const shoeD = Math.max(f.pilasterDepth + 0.7, p.depth + 0.7);
   const capLo = isTop ? Math.max(shoeH, h16 - 4) : h16;
-  let count = 0;
-  if (isBase && shoeH > 0) {
-    count += emitPilasterRunBoxes(t, pos, smp, ox, oz, 0, shoeH, shoeD, f.shoeTile, downCap);
-  }
-  count += emitPilasterRunBoxes(
-    t,
-    pos,
-    smp,
-    ox,
-    oz,
-    shoeH,
-    capLo,
-    f.pilasterDepth,
-    f.primaryTile,
-    (shoeH > 0 ? DIR_BIT.down : downCap) | (isTop ? DIR_BIT.up : upCap),
-  );
-  if (isTop && capLo < h16) {
-    count += emitPilasterRunBoxes(
-      t,
-      pos,
-      smp,
-      ox,
-      oz,
+  let count =
+    (isBase && shoeH > 0 ? emitPilasterRunBoxes(run, 0, shoeH, shoeD, f.shoeTile, downCap) : 0) +
+    emitPilasterRunBoxes(
+      run,
+      shoeH,
       capLo,
-      h16,
-      f.pilasterDepth + 0.6,
-      f.capitalTile,
-      upCap,
+      f.pilasterDepth,
+      f.primaryTile,
+      (shoeH > 0 ? DIR_BIT.down : downCap) | (isTop ? DIR_BIT.up : upCap),
     );
+  if (isTop && capLo < h16) {
+    count += emitPilasterRunBoxes(run, capLo, h16, f.pilasterDepth + 0.6, f.capitalTile, upCap);
   }
-  return count + emitPilasterStyleDetail(t, pos, smp, ox, oz, shoeH, capLo, isTop, prof);
+  return count + emitPilasterStyleDetail(run, shoeH, capLo, isTop, prof);
 };
 
 const emitPilasterCol = (

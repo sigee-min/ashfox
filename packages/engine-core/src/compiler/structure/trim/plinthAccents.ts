@@ -5,7 +5,7 @@ import type { CardinalFacing } from '../../../project/structure/contract';
 import type { StructureRoomMeta } from '../contract';
 import { packVoxelKey } from '../tiles';
 import { resolveRoomTrimProfile, type PlinthFaces, type TrimCtx, type V3 } from './context';
-import { DIR_BIT, emitOutwardBox, trimAir, trimSolid, trimVox } from './emit';
+import { DIR_BIT, emitOutwardBoxes, trimAir, trimSolid, trimVox } from './emit';
 import type { TrimProfile } from './profile';
 
 const isPlinthFace = (
@@ -41,43 +41,31 @@ const emitPlinthSpan = (
   smp: V3,
 ): number => {
   const p = prof.slots.plinth;
-  const backSkip = DIR_BIT[OPPOSITE[dir]];
-  const skip = backSkip | (pos[1] === 0 ? DIR_BIT.down : 0);
+  const back = DIR_BIT[OPPOSITE[dir]];
+  const skip = back | (pos[1] === 0 ? DIR_BIT.down : 0);
   const isReveal = p.style === 'shadow_reveal';
   const capD = isReveal ? Math.max(0.8, p.depth - 0.5) : p.depth + 0.5;
   const capTile = isReveal ? (p.revealTile ?? p.capTile) : p.capTile;
-  let count =
-    (p.style === 'stepped_masonry'
-      ? emitOutwardBox(t, pos, dir, [0, p.depth + 0.85, uStart, uEnd, 0, 3.6, p.tile, skip], smp)
-      : 0) +
-    emitOutwardBox(t, pos, dir, [0, p.depth, uStart, uEnd, 0, p.height, p.tile, skip], smp) +
-    emitOutwardBox(
-      t,
-      pos,
-      dir,
-      [0, capD, uStart, uEnd, p.height, p.height + p.capHeight, capTile, backSkip | DIR_BIT.down],
-      smp,
-    );
+  const specs: Parameters<typeof emitOutwardBoxes>[3][number][] = [
+    [0, p.depth, uStart, uEnd, 0, p.height, p.tile, skip],
+    [0, capD, uStart, uEnd, p.height, p.height + p.capHeight, capTile, back | DIR_BIT.down],
+  ];
+  if (p.style === 'stepped_masonry')
+    specs.unshift([0, p.depth + 0.85, uStart, uEnd, 0, 3.6, p.tile, skip]);
   if (p.style === 'armored_skirt' && p.revealTile) {
-    count += emitOutwardBox(
-      t,
-      pos,
-      dir,
-      [
-        p.depth,
-        p.depth + 0.35,
-        uStart,
-        uEnd,
-        p.height - 2.2,
-        p.height - 1.0,
-        p.revealTile,
-        backSkip,
-        prof.accentLayer,
-      ],
-      smp,
-    );
+    specs.push([
+      p.depth,
+      p.depth + 0.35,
+      uStart,
+      uEnd,
+      p.height - 2.2,
+      p.height - 1.0,
+      p.revealTile,
+      back,
+      prof.accentLayer,
+    ]);
   }
-  return count;
+  return emitOutwardBoxes(t, pos, dir, specs, smp);
 };
 
 const emitPlinthDirRow = (
@@ -209,28 +197,19 @@ const emitCornerQuoinPair = (
 ): number => {
   const [ox, oz] = OUTWARD[dir];
   if (!isExposedWall(t, cx, y, cz, ox, oz)) return 0;
-  const backSkip = DIR_BIT[OPPOSITE[dir]];
-  const longW = longRun ? 10.5 : 6.0;
-  const [u0, u1] = isFirstEdge ? [0, longW] : [16 - longW, 16];
-  const smp: V3 = [cx + ox, y, cz + oz];
-  return (
-    emitOutwardBox(t, [cx, y, cz], dir, [0, 1.5, u0, u1, 0.5, 7.5, tileId, backSkip], smp) +
-    emitOutwardBox(
-      t,
-      [cx, y, cz],
-      dir,
-      [
-        0,
-        1.5,
-        isFirstEdge ? 0 : 16 - (longRun ? 6.0 : 10.5),
-        isFirstEdge ? (longRun ? 6.0 : 10.5) : 16,
-        8.5,
-        15.5,
-        tileId,
-        backSkip,
-      ],
-      smp,
-    )
+  const back = DIR_BIT[OPPOSITE[dir]];
+  const wA = longRun ? 10.5 : 6.0;
+  const wB = longRun ? 6.0 : 10.5;
+  const span = (w: number): readonly [number, number] => (isFirstEdge ? [0, w] : [16 - w, 16]);
+  return emitOutwardBoxes(
+    t,
+    [cx, y, cz],
+    dir,
+    [
+      [0, 1.5, ...span(wA), 0.5, 7.5, tileId, back],
+      [0, 1.5, ...span(wB), 8.5, 15.5, tileId, back],
+    ],
+    [cx + ox, y, cz + oz],
   );
 };
 
@@ -310,22 +289,16 @@ const emitDownspoutCol = (
       const h16 = (y1 - y0 + 1) * 16;
       const pos: V3 = [cx, y0, cz];
       const smp: V3 = [cx + ox, Math.floor((y0 + y1) / 2), cz + oz];
-      return (
-        emitOutwardBox(t, pos, dir, [0, 1.5, u0, u1, 0, h16, a.pipeTile, backSkip], smp) +
-        emitOutwardBox(
-          t,
-          pos,
-          dir,
+      return emitOutwardBoxes(
+        t,
+        pos,
+        dir,
+        [
+          [0, 1.5, u0, u1, 0, h16, a.pipeTile, backSkip],
           [1.5, 2.4, u0 - 0.3, u1 + 0.3, h16 - 3, h16, a.pipeBracketTile, backSkip],
-          smp,
-        ) +
-        emitOutwardBox(
-          t,
-          pos,
-          dir,
           [1.5, 2.6, u0 - 0.2, u1 + 0.2, 0, 2.5, a.pipeBracketTile, backSkip],
-          smp,
-        )
+        ],
+        smp,
       );
     },
   );
@@ -364,25 +337,14 @@ const emitSingleSconce = (
   if (isInteriorRoomAirCell(t.ctx.grid, fx + ox, y, fz + oz)) return 0;
   if (isOpeningCell(t.ctx.grid.openings, fx, y, fz)) return 0;
   const a = prof.slots.details;
-  const pos: V3 = [fx, y, fz];
-  const backSkip = DIR_BIT[OPPOSITE[wall]];
-  return (
-    emitOutwardBox(t, pos, wall, [0, 0.8, 6.5, 9.5, 6.0, 11.0, a.sconceFrameTile, backSkip]) +
-    emitOutwardBox(t, pos, wall, [0.8, 3.2, 7.4, 8.6, 9.2, 10.6, a.sconceFrameTile, backSkip]) +
-    emitOutwardBox(t, pos, wall, [2.0, 5.0, 6.4, 9.6, 10.6, 12.0, a.sconceFrameTile]) +
-    emitOutwardBox(t, pos, wall, [2.0, 5.0, 6.4, 9.6, 4.6, 5.8, a.sconceFrameTile]) +
-    emitOutwardBox(t, pos, wall, [
-      2.3,
-      4.7,
-      6.8,
-      9.2,
-      5.8,
-      10.6,
-      a.sconceGlowTile,
-      DIR_BIT.up | DIR_BIT.down,
-      'emissive',
-    ])
-  );
+  const back = DIR_BIT[OPPOSITE[wall]];
+  return emitOutwardBoxes(t, [fx, y, fz], wall, [
+    [0, 0.8, 6.5, 9.5, 6.0, 11.0, a.sconceFrameTile, back],
+    [0.8, 3.2, 7.4, 8.6, 9.2, 10.6, a.sconceFrameTile, back],
+    [2.0, 5.0, 6.4, 9.6, 10.6, 12.0, a.sconceFrameTile],
+    [2.0, 5.0, 6.4, 9.6, 4.6, 5.8, a.sconceFrameTile],
+    [2.3, 4.7, 6.8, 9.2, 5.8, 10.6, a.sconceGlowTile, DIR_BIT.up | DIR_BIT.down, 'emissive'],
+  ]);
 };
 
 const emitEntrySconces = (t: TrimCtx): number => {
@@ -407,39 +369,12 @@ const emitVentGrille = (
   prof: TrimProfile,
 ): number => {
   const a = prof.slots.details;
-  const backSkip = DIR_BIT[OPPOSITE[dir]];
-  return (
-    emitOutwardBox(t, pos, dir, [
-      dBase,
-      dBase + 0.7,
-      4.5,
-      11.5,
-      2.2,
-      6.2,
-      a.ventFrameTile,
-      backSkip,
-    ]) +
-    emitOutwardBox(t, pos, dir, [
-      dBase + 0.7,
-      dBase + 1.0,
-      5.2,
-      10.8,
-      2.9,
-      3.7,
-      a.ventGrilleTile,
-      backSkip,
-    ]) +
-    emitOutwardBox(t, pos, dir, [
-      dBase + 0.7,
-      dBase + 1.0,
-      5.2,
-      10.8,
-      4.5,
-      5.3,
-      a.ventGrilleTile,
-      backSkip,
-    ])
-  );
+  const back = DIR_BIT[OPPOSITE[dir]];
+  return emitOutwardBoxes(t, pos, dir, [
+    [dBase, dBase + 0.7, 4.5, 11.5, 2.2, 6.2, a.ventFrameTile, back],
+    [dBase + 0.7, dBase + 1.0, 5.2, 10.8, 2.9, 3.7, a.ventGrilleTile, back],
+    [dBase + 0.7, dBase + 1.0, 5.2, 10.8, 4.5, 5.3, a.ventGrilleTile, back],
+  ]);
 };
 
 const canPlaceFoundationVent = (

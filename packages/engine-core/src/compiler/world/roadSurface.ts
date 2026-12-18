@@ -2,19 +2,58 @@ import type { RoadBindings } from './biomeProfiles';
 import {
   ROAD_MARKINGS,
   ROAD_SURFACES,
+  type RoadSurfaceDeclaration,
   type WorldRoadSurface,
 } from '../../../../library/sdk/spec/roadSurfaces';
 import type { SettlementTheme, WorldCompiledLane, WorldZ3TileRole } from './contract';
-import { type Markings, createSurfaceLookup } from './surfaceLookup';
 
 export { ROAD_SURFACES };
+
+type Markings = typeof ROAD_MARKINGS;
+type Surface = Required<RoadSurfaceDeclaration>;
+type Paint = Markings[keyof Markings];
+
+interface CompiledSurface {
+  readonly name: string;
+  readonly slope: Surface;
+  readonly section: (Surface | Paint) & { readonly topRot90?: true };
+  readonly mapColor: readonly [number, number, number];
+}
+
+const createSurfaceLookup = (
+  authored: Readonly<Record<WorldRoadSurface, RoadSurfaceDeclaration>>,
+) => {
+  const byId: CompiledSurface[] = [];
+  const add = (id: number, value: CompiledSurface) => {
+    if (!Number.isInteger(id) || id < 0 || id > 255 || byId[id])
+      throw new RangeError(`Invalid or duplicate road surface ID ${id}`);
+    byId[id] = value;
+  };
+  for (const [name, data] of Object.entries(authored)) {
+    const surface = { ...data, tunnelTile: data.tunnelTile ?? data.coreTile };
+    add(surface.id, { name, slope: surface, section: surface, mapColor: surface.mapColor });
+  }
+  for (const [name, section] of Object.entries(ROAD_MARKINGS)) {
+    const slope = byId[authored[section.base].id]!.slope;
+    add(section.id, {
+      name,
+      section,
+      slope,
+      mapColor: 'mapColor' in section ? section.mapColor : slope.mapColor,
+    });
+  }
+  return (id: number) => {
+    const value = byId[id];
+    if (!value) throw new RangeError(`Unknown road surface ID ${id}`);
+    return value;
+  };
+};
 
 export const surfaceIndexOf = (surface: WorldRoadSurface): number => ROAD_SURFACES[surface].id;
 export const URBAN_ROAD_SURFACE_CODES = Object.fromEntries(
   Object.entries(ROAD_MARKINGS).map(([name, marking]) => [name, marking.id]),
 ) as { readonly [K in keyof Markings]: Markings[K]['id'] };
-export const roadSurfaceAt: ReturnType<typeof createSurfaceLookup> =
-  createSurfaceLookup(ROAD_SURFACES);
+export const roadSurfaceAt = createSurfaceLookup(ROAD_SURFACES);
 export const resolveRoadSlopeTile = (
   bindings: RoadBindings,
   id: number,

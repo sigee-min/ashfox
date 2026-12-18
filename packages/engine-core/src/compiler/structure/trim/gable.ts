@@ -9,7 +9,7 @@ import {
 import { emitRuns } from '../mesh/batch';
 import { hasRoofSlopeFlank, type Span, type TrimCtx, type V3 } from './context';
 import type { CardinalFacing } from '../../../project/structure/contract';
-import { DIR_BIT, emitOutwardBox, trimSolid, trimVox } from './emit';
+import { DIR_BIT, emitOutwardBoxes, trimSolid, trimVox } from './emit';
 import type { TrimProfile } from './profile';
 
 export interface GableRow {
@@ -30,67 +30,32 @@ export interface GableTriangle {
   readonly masonryWall: boolean;
 }
 
-// Runs are disjoint and ordered by u, so both endpoints increase strictly.
-const firstOverlap = (rows: readonly GableRow[], u: number): number => {
-  let lo = 0;
-  let hi = rows.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (rows[mid]!.u1 < u) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
-};
-
 const nextRow = <T extends GableRow>(
   rows: readonly T[],
   prev: T,
   used: ReadonlySet<T>,
-): T | undefined => {
-  for (let i = firstOverlap(rows, prev.u0); i < rows.length; i++) {
-    const row = rows[i]!;
-    if (row.u0 > prev.u1) break;
-    if (!used.has(row) && row.u1 - row.u0 <= prev.u1 - prev.u0 + 1) return row;
-  }
-  return undefined;
-};
+): T | undefined =>
+  rows.find(
+    (r) =>
+      r.u1 >= prev.u0 && r.u0 <= prev.u1 && !used.has(r) && r.u1 - r.u0 <= prev.u1 - prev.u0 + 1,
+  );
 
-interface Suffix<T> {
-  readonly row: T;
-  readonly apex: T;
-  readonly next: Suffix<T> | undefined;
-}
-
-const createExtender = <T extends GableRow>(
+const traceGableChain = <T extends GableRow>(
+  start: T,
   rowsByY: ReadonlyMap<number, readonly T[]>,
   maxY: number,
-  used: ReadonlySet<T>,
-) => {
-  const suffixes = new Map<T, Suffix<T>>();
-  const extend = (row: T): Suffix<T> => {
-    const cached = suffixes.get(row);
-    // The first accepted chain touching a cached path follows it to its apex.
-    // Once that apex is used, recompute to allow a different overlapping run.
-    if (cached && !used.has(cached.apex)) return cached;
-    const y = row.y + 1;
-    const match = y < maxY - 1 ? nextRow(rowsByY.get(y) ?? [], row, used) : undefined;
-    const next = match && extend(match);
-    const suffix = { row, apex: next?.apex ?? row, next };
-    suffixes.set(row, suffix);
-    return suffix;
-  };
-
-  return extend;
-};
-
-const acceptChain = <T extends GableRow>(candidate: Suffix<T>, used: Set<T>): T[] | undefined => {
-  const { row, apex } = candidate;
-  if (!candidate.next || apex.u1 - apex.u0 > row.u1 - row.u0) return undefined;
-  const chain: T[] = [];
-  for (let part: Suffix<T> | undefined = candidate; part; part = part.next) {
-    used.add(part.row);
-    chain.push(part.row);
+  used: Set<T>,
+): T[] | undefined => {
+  const chain: T[] = [start];
+  for (let cur = start; cur.y + 1 < maxY - 1;) {
+    const match = nextRow(rowsByY.get(cur.y + 1) ?? [], cur, used);
+    if (!match) break;
+    chain.push(match);
+    cur = match;
   }
+  const apex = chain[chain.length - 1]!;
+  if (chain.length < 2 || apex.u1 - apex.u0 > start.u1 - start.u0) return undefined;
+  for (const row of chain) used.add(row);
   return chain;
 };
 
@@ -99,12 +64,11 @@ const collectGableChains = <T extends GableRow>(
   maxY: number,
 ): T[][] => {
   const used = new Set<T>();
-  const extend = createExtender(rowsByY, maxY, used);
   const chains: T[][] = [];
   for (const rows of rowsByY.values()) {
     for (const start of rows) {
       if (used.has(start) || start.u1 - start.u0 < 2) continue;
-      const chain = acceptChain(extend(start), used);
+      const chain = traceGableChain(start, rowsByY, maxY, used);
       if (chain) chains.push(chain);
     }
   }
@@ -369,29 +333,6 @@ export const scanSliceGables = (
   );
 };
 
-const emitGablePaneAndMullions = (
-  t: TrimCtx,
-  pos: V3,
-  dir: CardinalFacing,
-  prof: TrimProfile,
-  smp: V3,
-): number => {
-  const o = prof.slots.opening;
-  const backSkip = DIR_BIT[OPPOSITE[dir]];
-  const mTile = o.mullionTile;
-  return (
-    emitOutwardBox(
-      t,
-      pos,
-      dir,
-      [0, 0.85, 2.8, 13.2, 2.5, 13.5, o.paneTile, backSkip, o.paneLayer],
-      smp,
-    ) +
-    emitOutwardBox(t, pos, dir, [0.85, 1.65, 7.3, 8.7, 2.5, 13.5, mTile, backSkip], smp) +
-    emitOutwardBox(t, pos, dir, [0.85, 1.65, 2.8, 13.2, 7.3, 8.7, mTile, backSkip], smp)
-  );
-};
-
 const emitGableFrameAndSill = (
   t: TrimCtx,
   pos: V3,
@@ -400,12 +341,18 @@ const emitGableFrameAndSill = (
   smp: V3,
 ): number => {
   const o = prof.slots.opening;
-  const backSkip = DIR_BIT[OPPOSITE[dir]];
-  return (
-    emitOutwardBox(t, pos, dir, [0, 2.2, 1.2, 3.0, 2.0, 14.2, o.jambTile, backSkip], smp) +
-    emitOutwardBox(t, pos, dir, [0, 2.2, 13.0, 14.8, 2.0, 14.2, o.jambTile, backSkip], smp) +
-    emitOutwardBox(t, pos, dir, [0, 2.6, 0.8, 15.2, 13.5, 15.8, o.headerTile, backSkip], smp) +
-    emitOutwardBox(t, pos, dir, [0, 2.8, 0.8, 15.2, 0.5, 2.5, o.sillTile, backSkip], smp)
+  const back = DIR_BIT[OPPOSITE[dir]];
+  return emitOutwardBoxes(
+    t,
+    pos,
+    dir,
+    [
+      [0, 2.2, 1.2, 3.0, 2.0, 14.2, o.jambTile, back],
+      [0, 2.2, 13.0, 14.8, 2.0, 14.2, o.jambTile, back],
+      [0, 2.6, 0.8, 15.2, 13.5, 15.8, o.headerTile, back],
+      [0, 2.8, 0.8, 15.2, 0.5, 2.5, o.sillTile, back],
+    ],
+    smp,
   );
 };
 
@@ -420,11 +367,17 @@ const emitGableShutterWing = (
 ): number => {
   const eave = prof.slots.crown.eaveTile;
   const trim = prof.slots.opening.jambTile;
-  const backSkip = DIR_BIT[OPPOSITE[dir]];
-  return (
-    emitOutwardBox(t, pos, dir, [0, 1.4, u0, u1, 2.2, 13.8, eave, backSkip], smp) +
-    emitOutwardBox(t, pos, dir, [1.4, 2.0, u0 + 0.4, u1 - 0.4, 4.2, 5.4, trim, backSkip], smp) +
-    emitOutwardBox(t, pos, dir, [1.4, 2.0, u0 + 0.4, u1 - 0.4, 10.6, 11.8, trim, backSkip], smp)
+  const back = DIR_BIT[OPPOSITE[dir]];
+  return emitOutwardBoxes(
+    t,
+    pos,
+    dir,
+    [
+      [0, 1.4, u0, u1, 2.2, 13.8, eave, back],
+      [1.4, 2.0, u0 + 0.4, u1 - 0.4, 4.2, 5.4, trim, back],
+      [1.4, 2.0, u0 + 0.4, u1 - 0.4, 10.6, 11.8, trim, back],
+    ],
+    smp,
   );
 };
 
@@ -442,21 +395,29 @@ export const emitGableWindowAssembly = (
   const at = (u: number): V3 => [ax ? u : fixed, gy, ax ? fixed : u];
   const pos = at(uMid);
   const smp: V3 = [pos[0] + ox, gy, pos[2] + oz];
+  const o = prof.slots.opening;
+  const back = DIR_BIT[OPPOSITE[dir]];
   let count =
-    emitGablePaneAndMullions(t, pos, dir, prof, smp) +
-    emitGableFrameAndSill(t, pos, dir, prof, smp);
+    emitOutwardBoxes(
+      t,
+      pos,
+      dir,
+      [
+        [0, 0.85, 2.8, 13.2, 2.5, 13.5, o.paneTile, back, o.paneLayer],
+        [0.85, 1.65, 7.3, 8.7, 2.5, 13.5, o.mullionTile, back],
+        [0.85, 1.65, 2.8, 13.2, 7.3, 8.7, o.mullionTile, back],
+      ],
+      smp,
+    ) + emitGableFrameAndSill(t, pos, dir, prof, smp);
   if (!withShutters || !prof.timberFrame) return count;
-  const left = at(uMid - 1);
-  const right = at(uMid + 1);
-  if (hasClearGableFace(t, left[0], gy, left[2], ox, oz)) {
-    count += emitGableShutterWing(t, left, dir, 9.5, 15.8, prof, [left[0] + ox, gy, left[2] + oz]);
-  }
-  if (hasClearGableFace(t, right[0], gy, right[2], ox, oz)) {
-    count += emitGableShutterWing(t, right, dir, 0.2, 6.5, prof, [
-      right[0] + ox,
-      gy,
-      right[2] + oz,
-    ]);
+  for (const [u, a, b] of [
+    [uMid - 1, 9.5, 15.8],
+    [uMid + 1, 0.2, 6.5],
+  ] as const) {
+    const p = at(u);
+    if (hasClearGableFace(t, p[0], gy, p[2], ox, oz)) {
+      count += emitGableShutterWing(t, p, dir, a, b, prof, [p[0] + ox, gy, p[2] + oz]);
+    }
   }
   return count;
 };
@@ -473,27 +434,23 @@ export const emitGableLouverVent = (
   const [ox, oz] = OUTWARD[dir];
   const pos: V3 = [ax ? uMid : fixed, gy, ax ? fixed : uMid];
   const smp: V3 = [pos[0] + ox, gy, pos[2] + oz];
-  const backSkip = DIR_BIT[OPPOSITE[dir]];
   const slatTile = prof.slots.crown.eaveTile;
-  let count =
+  const back = DIR_BIT[OPPOSITE[dir]];
+  return (
     emitGableFrameAndSill(t, pos, dir, prof, smp) +
-    emitOutwardBox(
+    emitOutwardBoxes(
       t,
       pos,
       dir,
-      [0, 0.75, 2.8, 13.2, 2.4, 13.6, prof.slots.details.ventGrilleTile, backSkip],
+      [
+        [0, 0.75, 2.8, 13.2, 2.4, 13.6, prof.slots.details.ventGrilleTile, back],
+        ...[3.4, 6.2, 9.0, 11.6].map(
+          (sy) => [0.75, 1.8, 2.8, 13.2, sy, sy + 1.3, slatTile, back] as const,
+        ),
+      ],
       smp,
-    );
-  for (const sy of [3.4, 6.2, 9.0, 11.6]) {
-    count += emitOutwardBox(
-      t,
-      pos,
-      dir,
-      [0.75, 1.8, 2.8, 13.2, sy, sy + 1.3, slatTile, backSkip],
-      smp,
-    );
-  }
-  return count;
+    )
+  );
 };
 
 export const pickGableFeatureCell = (

@@ -260,26 +260,18 @@ export const sealPlacementPads = (village: VillagePads, env: VillageTerrainEnv):
   }
 };
 
-const sealMaskedCell = (
-  mask: Uint8Array,
-  env: LaneStepSealEnv,
-  idx: number,
-  pad: PadDatum,
-): void => {
-  if (mask[idx] || env.riverMask[idx]! > 0.25 || isWetCell(env, idx)) return;
-  env.heights[idx] = pad.padElevation;
-  mask[idx] = 1;
-};
-
 const stampCompiledBuildingMask = (
   s: WorldCompiledSettlement,
   env: LaneStepSealEnv,
   mask: Uint8Array,
 ): void => {
-  for (const p of s.placements)
-    visitPadCells(p, env, 0.2, (idx) => sealMaskedCell(mask, env, idx, p));
-  for (const p of s.placements)
-    visitCornerVertices(p, env, (idx) => sealMaskedCell(mask, env, idx, p));
+  const seal = (pad: PadDatum) => (idx: number) => {
+    if (mask[idx] || env.riverMask[idx]! > 0.25 || isWetCell(env, idx)) return;
+    env.heights[idx] = pad.padElevation;
+    mask[idx] = 1;
+  };
+  for (const p of s.placements) visitPadCells(p, env, 0.2, seal(p));
+  for (const p of s.placements) visitCornerVertices(p, env, seal(p));
   for (const p of s.placements) stampDoorThresholdPad(p, env, mask);
 };
 
@@ -362,17 +354,15 @@ const collectDryRoadSpans = (
 };
 
 const lockAbutmentDisk = (bx: number, bz: number, env: LaneStepSealEnv, mask: Uint8Array): void => {
-  const half = env.size * 0.5;
-  const rCells = Math.ceil(3.2 / env.cellSize);
-  const cx = Math.max(0, Math.min(env.gridSize - 1, Math.round((bx + half) / env.cellSize)));
-  const cz = Math.max(0, Math.min(env.gridSize - 1, Math.round((bz + half) / env.cellSize)));
-  for (let gz = Math.max(0, cz - rCells); gz <= Math.min(env.gridSize - 1, cz + rCells); gz += 1) {
+  const [x0, x1, z0, z1] = gridBoundsRange(env, {
+    minX: bx - 3.2,
+    maxX: bx + 3.2,
+    minZ: bz - 3.2,
+    maxZ: bz + 3.2,
+  });
+  for (let gz = z0; gz <= z1; gz += 1) {
     const wz = gridWorldCoord(gz, env.gridSize, env.size);
-    for (
-      let gx = Math.max(0, cx - rCells);
-      gx <= Math.min(env.gridSize - 1, cx + rCells);
-      gx += 1
-    ) {
+    for (let gx = x0; gx <= x1; gx += 1) {
       if (Math.hypot(gridWorldCoord(gx, env.gridSize, env.size) - bx, wz - bz) <= 3.2) {
         mask[gz * env.gridSize + gx] = 1;
       }

@@ -79,14 +79,20 @@ const backAbuttingColumn = (
   }
 };
 
+interface AbutCtx {
+  readonly env: RoofEnv;
+  readonly access: RoofVoxelAccess;
+  readonly uStart: number;
+  readonly dir: number;
+  readonly alongX: boolean;
+  readonly minY: number;
+  readonly backing: BlockState;
+  readonly stairState: BlockState;
+  readonly ridge: { readonly state: BlockState; readonly assetAlias: string | null };
+}
+
 const walkAbutInward = (
-  env: RoofEnv,
-  access: RoofVoxelAccess,
-  uStart: number,
-  dir: number,
-  alongX: boolean,
-  minY: number,
-  backing: BlockState,
+  c: AbutCtx,
   vPos: number,
   y: number,
   state: BlockState,
@@ -94,82 +100,43 @@ const walkAbutInward = (
   isRidge: boolean,
 ): void => {
   for (let step = 1; step <= 12; step += 1) {
-    const w = uStart + dir * step;
-    const [wx, wz] = alongX ? [w, vPos] : [vPos, w];
-    const prevMax = access.prevRoofMaxY(wx, wz);
-    if (prevMax < minY || !access.inBounds(wx, y, wz)) break;
-    if (isRidge ? access.readVoxel(wx, y, wz) !== null && prevMax >= y : prevMax > y) break;
-    env.put(wx, y, wz, state, alias);
-    backAbuttingColumn(access, wx, y, wz, minY, backing);
+    const w = c.uStart + c.dir * step;
+    const [wx, wz] = c.alongX ? [w, vPos] : [vPos, w];
+    const prevMax = c.access.prevRoofMaxY(wx, wz);
+    if (prevMax < c.minY || !c.access.inBounds(wx, y, wz)) break;
+    if (isRidge ? c.access.readVoxel(wx, y, wz) !== null && prevMax >= y : prevMax > y) break;
+    c.env.put(wx, y, wz, state, alias);
+    backAbuttingColumn(c.access, wx, y, wz, c.minY, c.backing);
     if (!isRidge && prevMax === y) break;
   }
 };
 
-const extendAbutLevel = (
-  env: RoofEnv,
-  access: RoofVoxelAccess,
-  uStart: number,
-  dir: number,
-  alongX: boolean,
-  minY: number,
-  backing: BlockState,
-  stairState: BlockState,
-  ridge: { readonly state: BlockState; readonly assetAlias: string | null },
-  va: number,
-  vb: number,
-  y: number,
-  level: number,
-): boolean => {
-  const [ax, az] = alongX ? [uStart, va] : [va, uStart];
-  backAbuttingColumn(access, ax, y, az, minY, backing);
+const extendAbutLevel = (c: AbutCtx, va: number, vb: number, y: number, level: number): boolean => {
+  const [ax, az] = c.alongX ? [c.uStart, va] : [va, c.uStart];
+  backAbuttingColumn(c.access, ax, y, az, c.minY, c.backing);
   if (va === vb) {
-    walkAbutInward(
-      env,
-      access,
-      uStart,
-      dir,
-      alongX,
-      minY,
-      backing,
-      va,
-      y,
-      ridge.state,
-      ridge.assetAlias,
-      true,
-    );
+    walkAbutInward(c, va, y, c.ridge.state, c.ridge.assetAlias, true);
     return true;
   }
-  const [bx, bz] = alongX ? [uStart, vb] : [vb, uStart];
-  backAbuttingColumn(access, bx, y, bz, minY, backing);
-  const useSlab = env.op.pitch === 'shallow' && level % 2 === 1;
-  const [fA, fB]: readonly [CardinalFacing, CardinalFacing] = alongX
+  const [bx, bz] = c.alongX ? [c.uStart, vb] : [vb, c.uStart];
+  backAbuttingColumn(c.access, bx, y, bz, c.minY, c.backing);
+  const useSlab = c.env.op.pitch === 'shallow' && level % 2 === 1;
+  const [fA, fB]: readonly [CardinalFacing, CardinalFacing] = c.alongX
     ? ['south', 'north']
     : ['east', 'west'];
   walkAbutInward(
-    env,
-    access,
-    uStart,
-    dir,
-    alongX,
-    minY,
-    backing,
+    c,
     va,
     y,
-    useSlab ? ridge.state : withStairFacing(stairState, fA),
+    useSlab ? c.ridge.state : withStairFacing(c.stairState, fA),
     null,
     false,
   );
   walkAbutInward(
-    env,
-    access,
-    uStart,
-    dir,
-    alongX,
-    minY,
-    backing,
+    c,
     vb,
     y,
-    useSlab ? ridge.state : withStairFacing(stairState, fB),
+    useSlab ? c.ridge.state : withStairFacing(c.stairState, fB),
     null,
     false,
   );
@@ -188,30 +155,20 @@ const extendOneAbuttingEnd = (
   const alongX = env.op.axis === 'x';
   const [minV, maxV] = alongX ? [min[2], max[2]] : [min[0], max[0]];
   const half = Math.ceil((maxV - minV + 1) / 2);
-  const backing = resolveSolidRoofBacking(env);
-  const stairState = env.resolve(env.op.stair, env.owner, min).state;
-  const ridge = env.resolve(env.op.ridge, env.owner, min);
+  const ctx: AbutCtx = {
+    env,
+    access,
+    uStart,
+    dir,
+    alongX,
+    minY: min[1],
+    backing: resolveSolidRoofBacking(env),
+    stairState: env.resolve(env.op.stair, env.owner, min).state,
+    ridge: env.resolve(env.op.ridge, env.owner, min),
+  };
   for (let level = 0; level < half; level += 1) {
     const y = min[1] + pitchStepY(env.op.pitch, level);
-    if (y > max[1]) break;
-    if (
-      extendAbutLevel(
-        env,
-        access,
-        uStart,
-        dir,
-        alongX,
-        min[1],
-        backing,
-        stairState,
-        ridge,
-        minV + level,
-        maxV - level,
-        y,
-        level,
-      )
-    )
-      break;
+    if (y > max[1] || extendAbutLevel(ctx, minV + level, maxV - level, y, level)) break;
   }
 };
 
@@ -311,21 +268,21 @@ const emitGable = (
   }
 };
 
-const extendDormerInward = (
-  env: RoofEnv,
-  x: number,
-  y: number,
-  z: number,
-  alongX: boolean,
-  sign: number,
-  key: string,
-  sealDormerCell: (x: number, y: number, z: number, minY: number) => void,
-): void => {
-  const { op, min, max } = env;
+interface DormerCtx {
+  readonly env: RoofEnv;
+  readonly d: RoofDormerSpec;
+  readonly alongX: boolean;
+  readonly sign: number;
+  readonly carve: VoxelCarver;
+  readonly seal: (x: number, y: number, z: number, minY: number) => void;
+}
+
+const extendDormerInward = (c: DormerCtx, x: number, y: number, z: number, key: string): void => {
+  const { op, min, max } = c.env;
   const access = op.access;
   if (!access) return;
   for (let step = 1; step <= 3; step += 1) {
-    const [ix, iz] = [alongX ? x : x + sign * step, alongX ? z + sign * step : z];
+    const [ix, iz] = [c.alongX ? x : x + c.sign * step, c.alongX ? z + c.sign * step : z];
     const ok =
       ix >= min[0] &&
       ix <= max[0] &&
@@ -335,37 +292,32 @@ const extendDormerInward = (
       !access.isInsideRoom(ix, y, iz) &&
       access.readVoxel(ix, y, iz) === null;
     if (!ok) break;
-    env.putKey(ix, y, iz, key);
-    sealDormerCell(ix, y, iz, min[1]);
+    c.env.putKey(ix, y, iz, key);
+    c.seal(ix, y, iz, min[1]);
   }
 };
 
 const emitDormerCell = (
-  env: RoofEnv,
-  d: RoofDormerSpec,
+  c: DormerCtx,
   x: number,
   y: number,
   z: number,
   dy: number,
   isEdge: boolean,
-  alongX: boolean,
-  sign: number,
-  carve: VoxelCarver,
-  sealDormerCell: (x: number, y: number, z: number, minY: number) => void,
 ): void => {
-  const { op, min } = env;
-  const key = dy === d.height ? op.ridge : isEdge && d.width >= 3 ? (op.gable ?? op.ridge) : null;
+  const { op, min } = c.env;
+  const key =
+    dy === c.d.height ? op.ridge : isEdge && c.d.width >= 3 ? (op.gable ?? op.ridge) : null;
   if (key !== null) {
-    env.putKey(x, y, z, key);
-    sealDormerCell(x, y, z, min[1]);
-    if (dy === d.height || isEdge)
-      extendDormerInward(env, x, y, z, alongX, sign, key, sealDormerCell);
+    c.env.putKey(x, y, z, key);
+    c.seal(x, y, z, min[1]);
+    if (dy === c.d.height || isEdge) extendDormerInward(c, x, y, z, key);
     return;
   }
-  if (d.windowBlock) {
-    env.putKey(x, y, z, d.windowBlock);
-    carve(alongX ? x : x + sign, y, alongX ? z + sign : z);
-  } else carve(x, y, z);
+  if (c.d.windowBlock) {
+    c.env.putKey(x, y, z, c.d.windowBlock);
+    c.carve(c.alongX ? x : x + c.sign, y, c.alongX ? z + c.sign : z);
+  } else c.carve(x, y, z);
 };
 
 const dormerDepth = (
@@ -383,30 +335,27 @@ const emitDormer = (
   env: RoofEnv,
   d: RoofDormerSpec,
   carve: VoxelCarver,
-  sealDormerCell: (x: number, y: number, z: number, minY: number) => void,
+  seal: (x: number, y: number, z: number, minY: number) => void,
 ): void => {
   const { op, min, max } = env;
   const alongX = d.wall === 'north' || d.wall === 'south';
-  const centerU = Math.floor((alongX ? min[0] + max[0] : min[2] + max[2]) / 2) + d.offset;
-  const startU = centerU - Math.floor(d.width / 2);
-  const sign = d.wall === 'north' || d.wall === 'west' ? 1 : -1;
+  const startU =
+    Math.floor((alongX ? min[0] + max[0] : min[2] + max[2]) / 2) +
+    d.offset -
+    Math.floor(d.width / 2);
   const depth = dormerDepth(d.wall, min, max, op.overhang);
+  const ctx: DormerCtx = {
+    env,
+    d,
+    alongX,
+    sign: d.wall === 'north' || d.wall === 'west' ? 1 : -1,
+    carve,
+    seal,
+  };
   for (let u = startU; u < startU + d.width; u += 1) {
     const isEdge = u === startU || u === startU + d.width - 1;
     for (let dy = 1; dy <= d.height; dy += 1) {
-      emitDormerCell(
-        env,
-        d,
-        alongX ? u : depth,
-        min[1] + dy,
-        alongX ? depth : u,
-        dy,
-        isEdge,
-        alongX,
-        sign,
-        carve,
-        sealDormerCell,
-      );
+      emitDormerCell(ctx, alongX ? u : depth, min[1] + dy, alongX ? depth : u, dy, isEdge);
     }
   }
 };

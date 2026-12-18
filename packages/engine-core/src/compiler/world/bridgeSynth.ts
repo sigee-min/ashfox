@@ -1,5 +1,5 @@
 import { compareText } from '@ashfox/internal-contracts';
-import type { BridgeProfile } from './contract';
+import type { BridgeProfile, WorldLake } from './contract';
 type SelectBridge = (span: number, clearance: number) => BridgeProfile;
 import { deckWidth, type RoadBridge } from './roadBridges';
 import { indexAuthoredCrossings, fitBridgeBends } from './bridgeColumns';
@@ -23,7 +23,6 @@ import {
   type Pt2,
   type ResolvedBridgePlan,
 } from './bridgeWiden';
-import type { WorldLake } from './contract';
 import { indexNearestPoint2d } from './nearestPoint';
 import { sampleGridBilinear } from './noise';
 import { isWaterCell, worldGridIndex } from './walkability';
@@ -210,18 +209,6 @@ const extendOntoDryBank = (
   return best;
 };
 
-const isCoveredByAuthored = (
-  covered: ReturnType<typeof indexCoverage>,
-  pts: readonly Pt2[],
-  cluster: WetCluster,
-): boolean => {
-  for (let i = cluster.startIdx; i <= cluster.endIdx; i += 1) {
-    const [x, z] = pts[i]!;
-    if (!covered(x, z)) return false;
-  }
-  return true;
-};
-
 // Build once on demand, sharing sample ordinals between axes and both ordering passes.
 const roadSamples = (points: readonly (Pt2 | readonly [number, number, number])[]) => {
   let nearest: ReturnType<typeof indexNearestPoint2d<number>> | undefined;
@@ -349,12 +336,10 @@ const splitCurvedCluster = (
   cluster: WetCluster,
   maxDev: number,
   depth: number,
-  piers: number[],
 ): WetCluster[] => {
   if (depth >= 2 || cluster.endIdx - cluster.startIdx < 6) return [cluster];
   const { idx, dev } = maxChordDevIdx(pts, cluster.startIdx, cluster.endIdx);
   if (idx < 0 || dev <= maxDev) return [cluster];
-  piers.push(idx);
   const left: WetCluster = {
     ...cluster,
     endIdx: Math.max(cluster.startIdx + 1, idx - 1),
@@ -366,14 +351,13 @@ const splitCurvedCluster = (
     pinStart: true,
   };
   return [
-    ...splitCurvedCluster(pts, left, maxDev, depth + 1, piers),
-    ...splitCurvedCluster(pts, right, maxDev, depth + 1, piers),
+    ...splitCurvedCluster(pts, left, maxDev, depth + 1),
+    ...splitCurvedCluster(pts, right, maxDev, depth + 1),
   ];
 };
 
 const appendClusterBridgePlan = (
   authored: readonly ResolvedBridgePlan[],
-  covered: ReturnType<typeof indexCoverage>,
   clusters: ReturnType<typeof mergeAdjacentClusters>,
   roadName: string,
   roadWidth: number,
@@ -386,7 +370,6 @@ const appendClusterBridgePlan = (
   const overlaps = indexPlanOverlaps(out);
   let autoCount = 1;
   for (const cluster of clusters) {
-    if (isCoveredByAuthored(covered, pts2d, cluster)) continue;
     const rawPlan = buildClusterAutoPlan(
       roadName,
       roadWidth,
@@ -450,25 +433,14 @@ export const prepareRoadBridgesAndBanks = (
     gradeBridgeBankPairs(authored, water);
     return authored;
   }
-  const piers: number[] = [];
   const maxDev = Math.max(2.6, roadWidth * 0.42);
   const clusters = merged.flatMap((c) =>
     c.maxRiverMask >= RIVER_MIN_MASK || c.hasInlandWater || c.nearLake
-      ? splitCurvedCluster(finePts, c, maxDev, 0, piers)
+      ? splitCurvedCluster(finePts, c, maxDev, 0)
       : [c],
   );
   const out: ResolvedBridgePlan[] = [...authored];
-  appendClusterBridgePlan(
-    authored,
-    covered,
-    clusters,
-    roadName,
-    roadWidth,
-    finePts,
-    water,
-    select,
-    out,
-  );
+  appendClusterBridgePlan(authored, clusters, roadName, roadWidth, finePts, water, select, out);
   fitBridgeBends(water, out);
   const ordered = out.every((plan, i) => plan === authored[i])
     ? out

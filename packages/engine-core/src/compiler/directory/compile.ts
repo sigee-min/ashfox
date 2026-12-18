@@ -161,7 +161,7 @@ const validateEntryDeclarations = (
 };
 
 const compileNonModelProduct = <TW extends EntryProductBase & { readonly kind: 'world' }>(
-  kind: 'sprite' | 'sound' | 'structure' | 'vfx' | 'world',
+  kind: NonModelKind,
   entry: DirectoryEntry,
   prep: ReturnType<typeof prepareWorkspaceInputs>,
   evaluateStructureAudit: StructureAuditEvaluator,
@@ -171,17 +171,18 @@ const compileNonModelProduct = <TW extends EntryProductBase & { readonly kind: '
 ):
   | { readonly product: NonWorldDirectoryProduct | TW; readonly paths: Iterable<string> }
   | DirectoryFailure => {
-  const { filesByPath, cache } = prep;
   if (kind === 'world') return worldHooks!.planEntry(entry, prep);
-  if (kind === 'structure')
+  if (kind === 'structure') {
     return compileStructureEntry(entry, prep, evaluateStructureAudit, output);
+  }
+  const { filesByPath, cache } = prep;
+  const base = { entry: entry.entry, sourcePath: entry.path };
   if (kind === 'vfx') {
     const b = compileDirectoryVfx(filesByPath, entry.path, cache?.vfxUnits);
     return {
       product: {
+        ...base,
         kind: 'vfx',
-        entry: entry.entry,
-        sourcePath: entry.path,
         vfx: b.compiled,
         recipe: b.recipe,
         spec: b.spec,
@@ -198,7 +199,51 @@ const compileNonModelProduct = <TW extends EntryProductBase & { readonly kind: '
       paths: b.paths,
     };
   }
-  return compileSpriteOrSoundEntry(kind, entry, prep, preparedSounds, output);
+  const resolvedHooks = resolveDirectoryHooks(entry.path, filesByPath, output.nonModelPaths);
+  if (resolvedHooks.failure) return resolvedHooks.failure;
+  const hooks = resolvedHooks.hooks ? { hooks: resolvedHooks.hooks } : {};
+  if (kind === 'sprite') {
+    const spriteCache = cache ?? createSpriteWorkspaceCache();
+    const { result, paths } = compileWorkspaceSprite(filesByPath, entry.path, spriteCache);
+    if (!result.ok) return { ok: false, diagnostics: result.diagnostics.flatMap(inputFailures) };
+    const sprite = result.products[0]!;
+    const unit = spriteCache.spriteUnits.get(entry.path)!;
+    return {
+      product: {
+        ...base,
+        kind: 'sprite',
+        sprite,
+        declarations: validateEntryDeclarations(
+          'sprite',
+          sprite.id,
+          unit.outputs,
+          unit.previews,
+          entry,
+          filesByPath,
+        ),
+        ...hooks,
+      },
+      paths,
+    };
+  }
+  const compiled = compilePreparedSound(preparedSounds.get(entry.path)!, entry.path);
+  return {
+    product: {
+      ...base,
+      kind: 'sound',
+      sounds: compiled.sounds,
+      declarations: validateEntryDeclarations(
+        'sound',
+        compiled.unit.id,
+        compiled.unit.outputs,
+        compiled.unit.previews,
+        entry,
+        filesByPath,
+      ),
+      ...hooks,
+    },
+    paths: compiled.soundPaths,
+  };
 };
 
 const compileStructureEntry = <TW extends EntryProductBase & { readonly kind: 'world' }>(
@@ -259,65 +304,6 @@ const compileStructureEntry = <TW extends EntryProductBase & { readonly kind: 'w
       declarations,
     },
     paths: result.structurePaths,
-  };
-};
-
-const compileSpriteOrSoundEntry = <TW extends EntryProductBase & { readonly kind: 'world' }>(
-  kind: 'sprite' | 'sound',
-  entry: DirectoryEntry,
-  prep: ReturnType<typeof prepareWorkspaceInputs>,
-  preparedSounds: ReadonlyMap<string, PreparedSound>,
-  output: EntryLoopOutput<TW>,
-):
-  | { readonly product: NonWorldDirectoryProduct; readonly paths: Iterable<string> }
-  | DirectoryFailure => {
-  const { filesByPath, cache } = prep;
-  const resolvedHooks = resolveDirectoryHooks(entry.path, filesByPath, output.nonModelPaths);
-  if (resolvedHooks.failure) return resolvedHooks.failure;
-  const hooks = resolvedHooks.hooks ? { hooks: resolvedHooks.hooks } : {};
-  if (kind === 'sprite') {
-    const spriteCache = cache ?? createSpriteWorkspaceCache();
-    const { result, paths } = compileWorkspaceSprite(filesByPath, entry.path, spriteCache);
-    if (!result.ok) return { ok: false, diagnostics: result.diagnostics.flatMap(inputFailures) };
-    const sprite = result.products[0]!;
-    const unit = spriteCache.spriteUnits.get(entry.path)!;
-    return {
-      product: {
-        kind: 'sprite',
-        entry: entry.entry,
-        sourcePath: entry.path,
-        sprite,
-        declarations: validateEntryDeclarations(
-          'sprite',
-          sprite.id,
-          unit.outputs,
-          unit.previews,
-          entry,
-          filesByPath,
-        ),
-        ...hooks,
-      },
-      paths,
-    };
-  }
-  const compiled = compilePreparedSound(preparedSounds.get(entry.path)!, entry.path);
-  return {
-    product: {
-      kind: 'sound',
-      entry: entry.entry,
-      sourcePath: entry.path,
-      sounds: compiled.sounds,
-      declarations: validateEntryDeclarations(
-        'sound',
-        compiled.unit.id,
-        compiled.unit.outputs,
-        compiled.unit.previews,
-        entry,
-        filesByPath,
-      ),
-      ...hooks,
-    },
-    paths: compiled.soundPaths,
   };
 };
 
