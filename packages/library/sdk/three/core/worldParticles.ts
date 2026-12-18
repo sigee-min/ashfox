@@ -240,47 +240,50 @@ function writeParticleEmitterRow(
   preset: WorldAmbientPreset,
   kinematics: AmbientEngineKinematics,
   tuning: AmbientTuningSpec,
-  colorScratch: THREE.Color,
+  c: THREE.Color,
 ): void {
-  const base = row * PARTICLE_TEX_COLS * 4;
-  const shapeCode = AMBIENT_EMITTER_SHAPES.indexOf(emitter.shape);
-  const radius = emitter.radius ?? tuning.pointRadiusM;
   const isPoint = emitter.shape === 'point';
-  data[base + 0] = isPoint ? emitter.position[0] : emitter.min[0];
-  data[base + 1] = isPoint ? emitter.position[1] : emitter.min[1];
-  data[base + 2] = isPoint ? emitter.position[2] : emitter.min[2];
-  data[base + 3] = shapeCode;
-  data[base + 4] = isPoint ? radius : emitter.max[0] - emitter.min[0];
-  data[base + 5] = isPoint ? radius : emitter.max[1] - emitter.min[1];
-  data[base + 6] = isPoint ? radius : emitter.max[2] - emitter.min[2];
-  data[base + 7] = lifeHash(emitter.seed, row);
-  data[base + 8] = preset.lifetime;
-  data[base + 9] = preset.sizeStart;
-  data[base + 10] = preset.sizeEnd;
-  data[base + 11] = preset.buoyancy;
-  data[base + 12] = preset.drag;
-  data[base + 13] = preset.windCoupling;
-  data[base + 14] = preset.curlStrength;
-  data[base + 15] = preset.emissiveGain;
-  colorScratch.set(preset.colorStart);
-  data[base + 16] = colorScratch.r;
-  data[base + 17] = colorScratch.g;
-  data[base + 18] = colorScratch.b;
-  data[base + 19] = preset.alphaStart;
-  colorScratch.set(preset.colorEnd);
-  data[base + 20] = colorScratch.r;
-  data[base + 21] = colorScratch.g;
-  data[base + 22] = colorScratch.b;
-  data[base + 23] = preset.alphaEnd;
-  data[base + 24] = (emitter.stageMask & 1) !== 0 ? 1 : 0;
-  data[base + 25] = (emitter.stageMask & 2) !== 0 ? 1 : 0;
-  data[base + 26] = (emitter.stageMask & 4) !== 0 ? 1 : 0;
-  data[base + 27] = (emitter.stageMask & 8) !== 0 ? 1 : 0;
-  data[base + 28] = kinematics.initSpeedY;
-  data[base + 29] = kinematics.spreadSpeed;
-  data[base + 30] = 1;
-  // Sign carries the lighting flag, including an unambiguous unlit zero fade.
-  data[base + 31] = preset.lit ? preset.softFade : -1 - preset.softFade;
+  const r = emitter.radius ?? tuning.pointRadiusM;
+  c.set(preset.colorStart);
+  const [sr, sg, sb] = [c.r, c.g, c.b];
+  c.set(preset.colorEnd);
+  const m = emitter.stageMask;
+  data.set(
+    [
+      ...(isPoint ? emitter.position : emitter.min),
+      AMBIENT_EMITTER_SHAPES.indexOf(emitter.shape),
+      isPoint ? r : emitter.max[0] - emitter.min[0],
+      isPoint ? r : emitter.max[1] - emitter.min[1],
+      isPoint ? r : emitter.max[2] - emitter.min[2],
+      lifeHash(emitter.seed, row),
+      preset.lifetime,
+      preset.sizeStart,
+      preset.sizeEnd,
+      preset.buoyancy,
+      preset.drag,
+      preset.windCoupling,
+      preset.curlStrength,
+      preset.emissiveGain,
+      sr,
+      sg,
+      sb,
+      preset.alphaStart,
+      c.r,
+      c.g,
+      c.b,
+      preset.alphaEnd,
+      m & 1 ? 1 : 0,
+      m & 2 ? 1 : 0,
+      m & 4 ? 1 : 0,
+      m & 8 ? 1 : 0,
+      kinematics.initSpeedY,
+      kinematics.spreadSpeed,
+      1,
+      // Sign carries the lighting flag, including an unambiguous unlit zero fade.
+      preset.lit ? preset.softFade : -1 - preset.softFade,
+    ],
+    row * PARTICLE_TEX_COLS * 4,
+  );
 }
 
 function particleIntegrateBounds(
@@ -514,6 +517,88 @@ function distributeParticleBudget(
   return used | 0;
 }
 
+const FRUSTUM_ROWS: readonly (readonly [number, number])[] = [
+  [0, -1],
+  [0, 1],
+  [1, 1],
+  [1, -1],
+  [2, -1],
+  [2, 1],
+];
+
+const AABB_OUT = new Float64Array(6);
+
+function transformAabb(
+  m: readonly number[],
+  em: PackedAmbientEmitter,
+  distOnly: boolean,
+  wind: THREE.Vector2,
+): Float64Array {
+  let minX: number;
+  let minY: number;
+  let minZ: number;
+  let maxX: number;
+  let maxY: number;
+  let maxZ: number;
+  let padXY: number;
+  if (distOnly) {
+    minX = em.distMinX;
+    minY = em.distMinY;
+    minZ = em.distMinZ;
+    maxX = em.distMaxX;
+    maxY = em.distMaxY;
+    maxZ = em.distMaxZ;
+    padXY = 0;
+  } else {
+    const wx = wind.x * em.windExtentFactor;
+    const wz = wind.y * em.windExtentFactor;
+    minX = em.boundMinX + (wx < 0 ? wx : 0);
+    minY = em.boundMinY;
+    minZ = em.boundMinZ + (wz < 0 ? wz : 0);
+    maxX = em.boundMaxX + (wx > 0 ? wx : 0);
+    maxY = em.boundMaxY;
+    maxZ = em.boundMaxZ + (wz > 0 ? wz : 0);
+    padXY = em.spritePad;
+  }
+  const cx = (minX + maxX) * 0.5;
+  const cy = (minY + maxY) * 0.5;
+  const cz = (minZ + maxZ) * 0.5;
+  const hx = (maxX - minX) * 0.5;
+  const hy = (maxY - minY) * 0.5;
+  const hz = (maxZ - minZ) * 0.5;
+  const tx = m[0]! * cx + m[4]! * cy + m[8]! * cz + m[12]!;
+  const ty = m[1]! * cx + m[5]! * cy + m[9]! * cz + m[13]!;
+  const tz = m[2]! * cx + m[6]! * cy + m[10]! * cz + m[14]!;
+  const ex = Math.abs(m[0]!) * hx + Math.abs(m[4]!) * hy + Math.abs(m[8]!) * hz + padXY;
+  const ey = Math.abs(m[1]!) * hx + Math.abs(m[5]!) * hy + Math.abs(m[9]!) * hz + padXY;
+  const ez = Math.abs(m[2]!) * hx + Math.abs(m[6]!) * hy + Math.abs(m[10]!) * hz;
+  AABB_OUT[0] = tx - ex;
+  AABB_OUT[1] = tx + ex;
+  AABB_OUT[2] = ty - ey;
+  AABB_OUT[3] = ty + ey;
+  AABB_OUT[4] = tz - ez;
+  AABB_OUT[5] = tz + ez;
+  return AABB_OUT;
+}
+
+function boxInFrustum(b: Float64Array, planes: Float64Array): boolean {
+  for (let pi = 0; pi < 24; pi += 4) {
+    const nx = planes[pi]!;
+    const ny = planes[pi + 1]!;
+    const nz = planes[pi + 2]!;
+    if (
+      nx * (nx > 0 ? b[1]! : b[0]!) +
+        ny * (ny > 0 ? b[3]! : b[2]!) +
+        nz * (nz > 0 ? b[5]! : b[4]!) +
+        planes[pi + 3]! <
+      0
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function cullAmbientEmitters(
   packed: readonly PackedAmbientEmitter[],
   bucketCount: number,
@@ -560,31 +645,13 @@ function cullAmbientEmitters(
     scratch.lastProjection.copy(camera.projectionMatrix);
     const pm = camera.projectionMatrix.elements;
     const p = scratch.frustumPlanes;
-    // Right, Left, Bottom, Top, Far, Near (WebGL clip space z in [-w, w]).
-    p[0] = pm[3]! - pm[0]!;
-    p[1] = pm[7]! - pm[4]!;
-    p[2] = pm[11]! - pm[8]!;
-    p[3] = pm[15]! - pm[12]!;
-    p[4] = pm[3]! + pm[0]!;
-    p[5] = pm[7]! + pm[4]!;
-    p[6] = pm[11]! + pm[8]!;
-    p[7] = pm[15]! + pm[12]!;
-    p[8] = pm[3]! + pm[1]!;
-    p[9] = pm[7]! + pm[5]!;
-    p[10] = pm[11]! + pm[9]!;
-    p[11] = pm[15]! + pm[13]!;
-    p[12] = pm[3]! - pm[1]!;
-    p[13] = pm[7]! - pm[5]!;
-    p[14] = pm[11]! - pm[9]!;
-    p[15] = pm[15]! - pm[13]!;
-    p[16] = pm[3]! - pm[2]!;
-    p[17] = pm[7]! - pm[6]!;
-    p[18] = pm[11]! - pm[10]!;
-    p[19] = pm[15]! - pm[14]!;
-    p[20] = pm[3]! + pm[2]!;
-    p[21] = pm[7]! + pm[6]!;
-    p[22] = pm[11]! + pm[10]!;
-    p[23] = pm[15]! + pm[14]!;
+    for (let r = 0; r < 6; r += 1) {
+      const fr = FRUSTUM_ROWS[r]!;
+      const row = fr[0];
+      const sign = fr[1];
+      const o = r * 4;
+      for (let c = 0; c < 4; c += 1) p[o + c] = pm[c * 4 + 3]! + sign * pm[c * 4 + row]!;
+    }
     scratch.modelView.multiplyMatrices(camera.matrixWorldInverse, group.matrixWorld);
     const cm = camera.matrixWorld.elements;
     vx = cm[12]!;
@@ -600,90 +667,33 @@ function cullAmbientEmitters(
   const fadeSpan = Math.max(1e-3, maxDist - fadeStart);
   const maxDistSq = maxDist * maxDist;
   const fadeStartSq = fadeStart * fadeStart;
-
   const gm = group.matrixWorld.elements;
-  const g0 = gm[0]!;
-  const g1 = gm[1]!;
-  const g2 = gm[2]!;
-  const g4 = gm[4]!;
-  const g5 = gm[5]!;
-  const g6 = gm[6]!;
-  const g8 = gm[8]!;
-  const g9 = gm[9]!;
-  const g10 = gm[10]!;
-  const g12 = gm[12]!;
-  const g13 = gm[13]!;
-  const g14 = gm[14]!;
-  const ag0 = Math.abs(g0);
-  const ag1 = Math.abs(g1);
-  const ag2 = Math.abs(g2);
-  const ag4 = Math.abs(g4);
-  const ag5 = Math.abs(g5);
-  const ag6 = Math.abs(g6);
-  const ag8 = Math.abs(g8);
-  const ag9 = Math.abs(g9);
-  const ag10 = Math.abs(g10);
-
   const mv = scratch.modelView.elements;
-  const m0 = mv[0]!;
-  const m1 = mv[1]!;
-  const m2 = mv[2]!;
-  const m4 = mv[4]!;
-  const m5 = mv[5]!;
-  const m6 = mv[6]!;
-  const m8 = mv[8]!;
-  const m9 = mv[9]!;
-  const m10 = mv[10]!;
-  const m12 = mv[12]!;
-  const m13 = mv[13]!;
-  const m14 = mv[14]!;
-  const am0 = Math.abs(m0);
-  const am1 = Math.abs(m1);
-  const am2 = Math.abs(m2);
-  const am4 = Math.abs(m4);
-  const am5 = Math.abs(m5);
-  const am6 = Math.abs(m6);
-  const am8 = Math.abs(m8);
-  const am9 = Math.abs(m9);
-  const am10 = Math.abs(m10);
   const planes = scratch.frustumPlanes;
-  const windX = wind.x;
-  const windZ = wind.y;
 
   for (let i = 0; i < packed.length; i += 1) {
     const em = packed[i]!;
     scratch.desired[i] = 0;
     scratch.distScale[i] = 0;
-    if (em.bucketIndex >= bucketCount) continue;
-    if (em.weatherGate !== '' && em.weatherGate !== weather) continue;
-    if (particleStageWeight(em.stageMask, stage) <= 0.001) continue;
+    if (
+      em.bucketIndex >= bucketCount ||
+      (em.weatherGate !== '' && em.weatherGate !== weather) ||
+      particleStageWeight(em.stageMask, stage) <= 0.001
+    )
+      continue;
 
     let dScale = 1;
     if (hasViewer) {
-      const dcx = (em.distMinX + em.distMaxX) * 0.5;
-      const dcy = (em.distMinY + em.distMaxY) * 0.5;
-      const dcz = (em.distMinZ + em.distMaxZ) * 0.5;
-      const dhx = (em.distMaxX - em.distMinX) * 0.5;
-      const dhy = (em.distMaxY - em.distMinY) * 0.5;
-      const dhz = (em.distMaxZ - em.distMinZ) * 0.5;
-      const dtx = g0 * dcx + g4 * dcy + g8 * dcz + g12;
-      const dty = g1 * dcx + g5 * dcy + g9 * dcz + g13;
-      const dtz = g2 * dcx + g6 * dcy + g10 * dcz + g14;
-      const dex = ag0 * dhx + ag4 * dhy + ag8 * dhz;
-      const dey = ag1 * dhx + ag5 * dhy + ag9 * dhz;
-      const dez = ag2 * dhx + ag6 * dhy + ag10 * dhz;
-      const dMinX = dtx - dex;
-      const dMaxX = dtx + dex;
-      const dMinY = dty - dey;
-      const dMaxY = dty + dey;
-      const dMinZ = dtz - dez;
-      const dMaxZ = dtz + dez;
-      const px = vx < dMinX ? dMinX : vx > dMaxX ? dMaxX : vx;
-      const py = hasCamera ? (vy < dMinY ? dMinY : vy > dMaxY ? dMaxY : vy) : 0;
-      const pz = vz < dMinZ ? dMinZ : vz > dMaxZ ? dMaxZ : vz;
-      const dx = vx - px;
-      const dy = hasCamera ? vy - py : 0;
-      const dz = vz - pz;
+      const b = transformAabb(gm, em, true, wind);
+      const b0 = b[0]!;
+      const b1 = b[1]!;
+      const b2 = b[2]!;
+      const b3 = b[3]!;
+      const b4 = b[4]!;
+      const b5 = b[5]!;
+      const dx = vx - (vx < b0 ? b0 : vx > b1 ? b1 : vx);
+      const dy = hasCamera ? vy - (vy < b2 ? b2 : vy > b3 ? b3 : vy) : 0;
+      const dz = vz - (vz < b4 ? b4 : vz > b5 ? b5 : vz);
       const distSq = dx * dx + dy * dy + dz * dz;
       if (distSq >= maxDistSq) continue;
       if (distSq > fadeStartSq) {
@@ -694,48 +704,7 @@ function cullAmbientEmitters(
     if (dScale <= 0.005) continue;
 
     if (hasCamera) {
-      // Transform particle-center bounds into view space (matching shader modelViewMatrix * center),
-      // then expand in view-space XY by spritePad (matching shader mvPosition.xy += corner * size).
-      const wx = windX * em.windExtentFactor;
-      const wz = windZ * em.windExtentFactor;
-      const lMinX = em.boundMinX + (wx < 0 ? wx : 0);
-      const lMinY = em.boundMinY;
-      const lMinZ = em.boundMinZ + (wz < 0 ? wz : 0);
-      const lMaxX = em.boundMaxX + (wx > 0 ? wx : 0);
-      const lMaxY = em.boundMaxY;
-      const lMaxZ = em.boundMaxZ + (wz > 0 ? wz : 0);
-      const cx = (lMinX + lMaxX) * 0.5;
-      const cy = (lMinY + lMaxY) * 0.5;
-      const cz = (lMinZ + lMaxZ) * 0.5;
-      const hx = (lMaxX - lMinX) * 0.5;
-      const hy = (lMaxY - lMinY) * 0.5;
-      const hz = (lMaxZ - lMinZ) * 0.5;
-      const tx = m0 * cx + m4 * cy + m8 * cz + m12;
-      const ty = m1 * cx + m5 * cy + m9 * cz + m13;
-      const tz = m2 * cx + m6 * cy + m10 * cz + m14;
-      const ex = am0 * hx + am4 * hy + am8 * hz + em.spritePad;
-      const ey = am1 * hx + am5 * hy + am9 * hz + em.spritePad;
-      const ez = am2 * hx + am6 * hy + am10 * hz;
-      const minX = tx - ex;
-      const maxX = tx + ex;
-      const minY = ty - ey;
-      const maxY = ty + ey;
-      const minZ = tz - ez;
-      const maxZ = tz + ez;
-      let visible = true;
-      for (let pi = 0; pi < 24; pi += 4) {
-        const nx = planes[pi]!;
-        const ny = planes[pi + 1]!;
-        const nz = planes[pi + 2]!;
-        const fpx = nx > 0 ? maxX : minX;
-        const fpy = ny > 0 ? maxY : minY;
-        const fpz = nz > 0 ? maxZ : minZ;
-        if (nx * fpx + ny * fpy + nz * fpz + planes[pi + 3]! < 0) {
-          visible = false;
-          break;
-        }
-      }
-      if (!visible) continue;
+      if (!boxInFrustum(transformAabb(mv, em, false, wind), planes)) continue;
     }
     scratch.distScale[i] = dScale;
     scratch.desired[i] = Math.max(1, Math.round(em.baseCount * dScale));

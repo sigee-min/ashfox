@@ -591,59 +591,54 @@ const optimizeMeshData = (compiled: CompiledGltf): CompiledGltf => {
   return encodeMeshoptBufferViews(compiled, index, overrides);
 };
 
+const meshoptInit = { encoderReady: false, decoderReady: false, promise: Promise.resolve() };
 const trackReady = (
   codec: { readonly supported: boolean; readonly ready: Promise<unknown> },
-  set: (v: boolean) => void,
+  key: 'encoderReady' | 'decoderReady',
 ): Promise<void> =>
   codec.supported
     ? codec.ready.then(
-        () => set(true),
-        () => set(false),
+        () => {
+          meshoptInit[key] = true;
+        },
+        () => {
+          meshoptInit[key] = false;
+        },
       )
     : Promise.resolve();
-
-const meshoptInit = {
-  encoderReady: false,
-  decoderReady: false,
-  promise: Promise.resolve(),
-};
 meshoptInit.promise = Promise.all([
-  trackReady(MeshoptEncoder, (v) => {
-    meshoptInit.encoderReady = v;
-  }),
-  trackReady(MeshoptDecoder, (v) => {
-    meshoptInit.decoderReady = v;
-  }),
+  trackReady(MeshoptEncoder, 'encoderReady'),
+  trackReady(MeshoptDecoder, 'decoderReady'),
 ]).then(() => undefined);
 
 /** Awaits Meshopt WASM encoder & decoder initialization so sync GLB builders can run directly. */
 export const waitForMeshoptEncoder = (): Promise<void> => meshoptInit.promise;
 
-/** Returns whether Meshopt WASM encoder is initialized for synchronous compression. */
-export const isMeshoptEncoderReady = (): boolean => {
-  if (meshoptInit.encoderReady) return true;
-  if (!MeshoptEncoder.supported) return false;
+const probeCodec = (key: 'encoderReady' | 'decoderReady', probe: () => void): boolean => {
+  if (meshoptInit[key]) return true;
   try {
-    MeshoptEncoder.encodeGltfBuffer(new Uint8Array(4), 1, 4, 'ATTRIBUTES');
-    meshoptInit.encoderReady = true;
+    probe();
+    meshoptInit[key] = true;
     return true;
   } catch {
     return false;
   }
 };
 
-const isMeshoptDecoderReady = (): boolean => {
-  if (meshoptInit.decoderReady) return true;
-  if (!MeshoptDecoder.supported || !isMeshoptEncoderReady()) return false;
-  try {
+/** Returns whether Meshopt WASM encoder is initialized for synchronous compression. */
+export const isMeshoptEncoderReady = (): boolean =>
+  MeshoptEncoder.supported &&
+  probeCodec('encoderReady', () => {
+    MeshoptEncoder.encodeGltfBuffer(new Uint8Array(4), 1, 4, 'ATTRIBUTES');
+  });
+
+const isMeshoptDecoderReady = (): boolean =>
+  MeshoptDecoder.supported &&
+  isMeshoptEncoderReady() &&
+  probeCodec('decoderReady', () => {
     const probe = MeshoptEncoder.encodeGltfBuffer(new Uint8Array(4), 1, 4, 'ATTRIBUTES');
     MeshoptDecoder.decodeGltfBuffer(new Uint8Array(4), 1, 4, probe, 'ATTRIBUTES');
-    meshoptInit.decoderReady = true;
-    return true;
-  } catch {
-    return false;
-  }
-};
+  });
 
 /** Decodes an `EXT_meshopt_compression` glTF bufferView slice into raw unpacked bytes. */
 export const decodeMeshoptGltfView = (

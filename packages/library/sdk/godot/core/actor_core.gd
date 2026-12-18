@@ -144,23 +144,20 @@ func _validate_equip_binding(socket: String, metadata: Dictionary) -> Node3D:
 		return null
 	return mount
 
+func _clear_equipped(socket: String) -> void:
+	if not _equipped.has(socket): return
+	var prev: Node = _equipped[socket]
+	if is_instance_valid(prev): prev.queue_free()
+	_equipped.erase(socket)
+
 func equip(socket: String, scene_res: PackedScene, equip_id: String = "", hooks_doc: Dictionary = {}) -> AshfoxActor:
 	if scene_res == null:
-		if _equipped.has(socket):
-			var prev_unequip: Node = _equipped[socket]
-			if is_instance_valid(prev_unequip):
-				prev_unequip.queue_free()
-			_equipped.erase(socket)
+		_clear_equipped(socket)
 		_apply_equipped_offhand_ik()
 		return null
 	var mount := _validate_equip_binding(socket, _equip_metadata(equip_id, hooks_doc))
-	if mount == null:
-		return null
-	if _equipped.has(socket):
-		var prev: Node = _equipped[socket]
-		if is_instance_valid(prev):
-			prev.queue_free()
-		_equipped.erase(socket)
+	if mount == null: return null
+	_clear_equipped(socket)
 	var child := AshfoxActor.new()
 	child.name = equip_id if not equip_id.is_empty() else socket
 	child.add_child(scene_res.instantiate())
@@ -168,8 +165,7 @@ func equip(socket: String, scene_res: PackedScene, equip_id: String = "", hooks_
 	child.setup(_runtime, child.name, hooks_doc, hooks_doc.get("colliders", {}))
 	_align_grip_to_mount(child)
 	_equipped[socket] = child
-	if _wet_world != null:
-		_wet_world.bind_actor(child)
+	if _wet_world != null: _wet_world.bind_actor(child)
 	_apply_equipped_offhand_ik()
 	return child
 
@@ -346,13 +342,10 @@ func tick_animation(dt: float, dist: float, frame_index: int) -> bool:
 	return true
 
 func trigger_vfx_cue(vfx_id: String, anchor_id: String = "") -> Node3D:
-	if _runtime == null:
-		return null
-	return _runtime.spawn_vfx(vfx_id, get_anchor(anchor_id))
+	return _runtime.spawn_vfx(vfx_id, get_anchor(anchor_id)) if _runtime != null else null
 
 func trigger_sound_cue(sound_id: String, anchor_id: String = "") -> bool:
-	if _runtime == null:
-		return false
+	if _runtime == null: return false
 	var player := _ensure_audio_player()
 	player.global_position = get_anchor(anchor_id).global_position
 	return _runtime.configure_audio_player(sound_id, player)

@@ -68,6 +68,23 @@ const recordLodTexture = (
   if (index >= initialCount) st.additionalTextures.set(index, texture);
 };
 
+const hasNormalTex = (st: LodEmitState) => (matIdx: number | undefined) =>
+  matIdx !== undefined && st.materials[matIdx]?.normalTexture !== undefined;
+
+const resolveAndRecordFoliage = (
+  st: StructureLodState,
+  texture: TextureAsset | undefined,
+  mats: Map<string, number>,
+): number | undefined => {
+  const initialCount = st.textures.length;
+  const material = resolveLodFoliageMaterial(st, texture, mats);
+  recordLodTexture(st, initialCount, texture, material);
+  return material;
+};
+
+const isActiveBatch = (b: StructureProduct['bakedMesh']['batches'][number], foliage: boolean) =>
+  Boolean(b.isFoliage) === foliage && b.indices.length > 0 && b.positions.length > 0;
+
 const buildStructLodFoliage = (
   product: StructureProduct,
   st: StructureLodState,
@@ -76,9 +93,7 @@ const buildStructLodFoliage = (
   textures: Readonly<Record<string, TextureAsset>>,
   tier: 1 | 2,
 ): QMesh | undefined => {
-  const leafBatches = batches.filter(
-    (b) => b.isFoliage && b.indices.length > 0 && b.positions.length > 0,
-  );
+  const leafBatches = batches.filter((b) => isActiveBatch(b, true));
   if (leafBatches.length === 0) return undefined;
   const mats = buildLod1BaseMatMap(st.materials);
   const bounds = computePositionsBounds(leafBatches.map((b) => b.positions));
@@ -90,15 +105,10 @@ const buildStructLodFoliage = (
       b.uvs,
       b.indices,
       bounds,
-      () => {
-        const texture = resolveLod1Texture(product, st, textures, b.textureId);
-        const initialCount = st.textures.length;
-        const material = resolveLodFoliageMaterial(st, texture, mats);
-        recordLodTexture(st, initialCount, texture, material);
-        return material;
-      },
+      () =>
+        resolveAndRecordFoliage(st, resolveLod1Texture(product, st, textures, b.textureId), mats),
       optionalLinearVertexColors(b.colors, 3),
-      (matIdx) => matIdx !== undefined && st.materials[matIdx]?.normalTexture !== undefined,
+      hasNormalTex(st),
       b.uv1,
       undefined,
       undefined,
@@ -194,14 +204,9 @@ const buildStructLod2Combined = (
     buf.uvs,
     buf.indices,
     bounds,
-    () => {
-      const initialCount = st.textures.length;
-      const material = resolveLodFoliageMaterial(st, texture, mats);
-      recordLodTexture(st, initialCount, texture, material);
-      return material;
-    },
+    () => resolveAndRecordFoliage(st, texture, mats),
     optionalLinearVertexColors(buf.colors, 3),
-    (matIdx) => matIdx !== undefined && st.materials[matIdx]?.normalTexture !== undefined,
+    hasNormalTex(st),
     buf.uv1,
     undefined,
     undefined,
@@ -224,9 +229,7 @@ const buildStructLod1 = (
   sampleLight: StructureBatchLight,
 ): QMesh | undefined => {
   const lod1 = product.lodLevels?.lod1;
-  const rawActive =
-    lod1?.batches.filter((b) => !b.isFoliage && b.indices.length > 0 && b.positions.length > 0) ??
-    [];
+  const rawActive = lod1?.batches.filter((b) => isActiveBatch(b, false)) ?? [];
   if (!lod1 || (rawActive.length === 0 && st.bakedLod1Prims.length === 0)) return undefined;
   const collapsed = collapseStructureBatches(
     rawActive,
@@ -389,12 +392,8 @@ export const attachStructureLods = (
   const st = Object.assign(initLodState(compiled, options), { additionalTextures, baseTextures });
   const sampleLight = options.sampleLight ?? prepareStructureLightBake(product);
   const l1Kids = collectStructLod1Kids(product, st, sampleLight, options.customBounds);
-  const b2 = lods.lod2.batches.find(
-    (b) => !b.isFoliage && b.indices.length > 0 && b.positions.length > 0,
-  );
-  const l2LeafBatch = lods.lod2.batches.find(
-    (b) => b.isFoliage && b.indices.length > 0 && b.positions.length > 0,
-  );
+  const b2 = lods.lod2.batches.find((b) => isActiveBatch(b, false));
+  const l2LeafBatch = lods.lod2.batches.find((b) => isActiveBatch(b, true));
   const l2Mesh = l2LeafBatch
     ? buildStructLod2Combined(product, st, sampleLight, b2, l2LeafBatch, lods.lod2.textures)
     : b2

@@ -43,9 +43,11 @@ export const glbByteLength = (jsonBytes: number, binaryBytes: number): number =>
   return total;
 };
 
+const qNorm = (v: number, lo: number, scale: number): number =>
+  Math.round(Math.max(lo, Math.min(1, v)) * scale);
+
 /** Single authority for normalized UNSIGNED_BYTE encoding of unit scalars (`_SKY_EDGE` `.x`/`.y`). */
-export const quantizeUnitByte = (value: number): number =>
-  Math.round(Math.max(0, Math.min(1, value)) * 255);
+export const quantizeUnitByte = (value: number): number => qNorm(value, 0, 255);
 
 export const ACCESSOR_COMPONENT_COUNTS = {
   SCALAR: 1,
@@ -59,13 +61,7 @@ export const componentByteSize = (t: GltfAccessor['componentType']): 1 | 2 | 4 =
   t === 5120 || t === 5121 ? 1 : t === 5122 || t === 5123 ? 2 : 4;
 
 const ACCESSOR_TYPES = { 1: 'SCALAR', 2: 'VEC2', 3: 'VEC3', 4: 'VEC4', 16: 'MAT4' } as const;
-
 const RIGID_WEIGHT_BYTES = Object.freeze([255, 0, 0, 0] as const);
-
-const normalizedByte = (v: number): number => Math.round(Math.max(-1, Math.min(1, v)) * 127);
-const normalizedShort = (v: number): number => Math.round(Math.max(-1, Math.min(1, v)) * 32767);
-const normalizedUnsignedShort = (v: number): number =>
-  Math.round(Math.max(0, Math.min(1, v)) * 65535);
 
 const writeComponent = (
   view: DataView,
@@ -76,40 +72,30 @@ const writeComponent = (
 ): void => {
   if (type === 5126) view.setFloat32(off, v, true);
   else if (type === 5125) view.setUint32(off, v, true);
-  else if (type === 5123)
-    view.setUint16(off, norm ? normalizedUnsignedShort(v) : Math.round(v), true);
-  else if (type === 5122) view.setInt16(off, norm ? normalizedShort(v) : Math.round(v), true);
-  else if (type === 5121) view.setUint8(off, norm ? quantizeUnitByte(v) : Math.round(v));
-  else view.setInt8(off, norm ? normalizedByte(v) : Math.round(v));
+  else if (type === 5123) view.setUint16(off, norm ? qNorm(v, 0, 65535) : Math.round(v), true);
+  else if (type === 5122) view.setInt16(off, norm ? qNorm(v, -1, 32767) : Math.round(v), true);
+  else if (type === 5121) view.setUint8(off, norm ? qNorm(v, 0, 255) : Math.round(v));
+  else view.setInt8(off, norm ? qNorm(v, -1, 127) : Math.round(v));
 };
 
-const allInRange = (values: ArrayLike<number>, min: number, max: number): boolean => {
-  for (let i = 0; i < values.length; i += 1) {
-    const v = values[i]!;
-    if (!Number.isFinite(v) || v < min || v > max) return false;
-  }
+const allMatch = (values: ArrayLike<number>, pred: (v: number) => boolean): boolean => {
+  for (let i = 0; i < values.length; i += 1) if (!pred(values[i]!)) return false;
   return true;
 };
 
-const allFinite = (values: ArrayLike<number>): boolean => allInRange(values, -Infinity, Infinity);
-const allNormalizedSigned = (values: ArrayLike<number>): boolean =>
-  allInRange(values, -1.000001, 1.000001);
-const fitsNormalizedUnsigned = (values: ArrayLike<number>): boolean =>
-  allInRange(values, -0.000001, 1.000001);
-
-const fitsIntegerUnsignedShort = (values: ArrayLike<number>): boolean => {
-  for (let i = 0; i < values.length; i += 1) {
-    const v = values[i]!;
-    if (!Number.isFinite(v) || v < -1e-5 || v > 65535 + 1e-5 || Math.abs(v - Math.round(v)) > 1e-5)
-      return false;
-  }
-  return true;
-};
-
-const hasValueAbove = (values: ArrayLike<number>, limit: number): boolean => {
-  for (let i = 0; i < values.length; i += 1) if (values[i]! > limit) return true;
-  return false;
-};
+const allFinite = (v: ArrayLike<number>): boolean => allMatch(v, Number.isFinite);
+const allNormalizedSigned = (v: ArrayLike<number>): boolean =>
+  allMatch(v, (x) => Number.isFinite(x) && x >= -1.000001 && x <= 1.000001);
+const fitsNormalizedUnsigned = (v: ArrayLike<number>): boolean =>
+  allMatch(v, (x) => Number.isFinite(x) && x >= -0.000001 && x <= 1.000001);
+const fitsIntegerUnsignedShort = (v: ArrayLike<number>): boolean =>
+  allMatch(
+    v,
+    (x) =>
+      Number.isFinite(x) && x >= -1e-5 && x <= 65535 + 1e-5 && Math.abs(x - Math.round(x)) <= 1e-5,
+  );
+const hasValueAbove = (v: ArrayLike<number>, limit: number): boolean =>
+  !allMatch(v, (x) => x <= limit);
 
 export interface PositionBounds {
   readonly center: readonly [number, number, number];
@@ -120,6 +106,8 @@ export interface UvTransform {
   readonly offset: readonly [number, number];
   readonly scale: readonly [number, number];
 }
+
+const DEFAULT_BOUNDS: PositionBounds = { center: [0, 0, 0], halfExtent: [1, 1, 1] };
 
 const computeBounds = (
   groups: readonly ArrayLike<number>[],
@@ -140,36 +128,28 @@ const computeBounds = (
   return { min, max };
 };
 
-export const computePositionsBounds = (
-  positionGroups: readonly ArrayLike<number>[],
-): PositionBounds => {
-  const { min, max } = computeBounds(positionGroups, 3);
-  if (!Number.isFinite(min[0])) return { center: [0, 0, 0], halfExtent: [1, 1, 1] };
+const axisBounds = (groups: readonly ArrayLike<number>[], origin: boolean): PositionBounds => {
+  const { min, max } = computeBounds(groups, 3);
+  if (!Number.isFinite(min[0])) return DEFAULT_BOUNDS;
+  const he = (i: number) =>
+    origin
+      ? Math.max(Math.abs(min[i]!), Math.abs(max[i]!), MIN_HALF_EXTENT)
+      : Math.max((max[i]! - min[i]!) * 0.5, MIN_HALF_EXTENT);
   return {
-    center: [(min[0]! + max[0]!) * 0.5, (min[1]! + max[1]!) * 0.5, (min[2]! + max[2]!) * 0.5],
-    halfExtent: [
-      Math.max((max[0]! - min[0]!) * 0.5, MIN_HALF_EXTENT),
-      Math.max((max[1]! - min[1]!) * 0.5, MIN_HALF_EXTENT),
-      Math.max((max[2]! - min[2]!) * 0.5, MIN_HALF_EXTENT),
-    ],
+    center: origin
+      ? [0, 0, 0]
+      : [(min[0]! + max[0]!) * 0.5, (min[1]! + max[1]!) * 0.5, (min[2]! + max[2]!) * 0.5],
+    halfExtent: [he(0), he(1), he(2)],
   };
 };
 
+export const computePositionsBounds = (groups: readonly ArrayLike<number>[]): PositionBounds =>
+  axisBounds(groups, false);
+
 /** Computes origin-preserving bounds (`center = [0, 0, 0]`) so instanced transforms keep authored origins. */
 export const computeOriginPositionsBounds = (
-  positionGroups: readonly ArrayLike<number>[],
-): PositionBounds => {
-  const { min, max } = computeBounds(positionGroups, 3);
-  if (!Number.isFinite(min[0])) return { center: [0, 0, 0], halfExtent: [1, 1, 1] };
-  return {
-    center: [0, 0, 0],
-    halfExtent: [
-      Math.max(Math.abs(min[0]!), Math.abs(max[0]!), MIN_HALF_EXTENT),
-      Math.max(Math.abs(min[1]!), Math.abs(max[1]!), MIN_HALF_EXTENT),
-      Math.max(Math.abs(min[2]!), Math.abs(max[2]!), MIN_HALF_EXTENT),
-    ],
-  };
-};
+  groups: readonly ArrayLike<number>[],
+): PositionBounds => axisBounds(groups, true);
 
 const canonicalAxisBounds = (minV: number, maxV: number, isVertical: boolean) => {
   const c =
@@ -184,7 +164,7 @@ const canonicalAxisBounds = (minV: number, maxV: number, isVertical: boolean) =>
     const h = 32767 / div;
     if (req <= h - 1e-4) return { c, h };
   }
-  return { c, h: Math.max(req, 1e-4) };
+  return { c, h: req };
 };
 
 /** Computes chunk-grid-aligned canonical bounds so shared chunk borders quantize bit-identically. */
@@ -192,10 +172,12 @@ export const computeCanonicalWaterBounds = (
   positionGroups: readonly ArrayLike<number>[],
 ): PositionBounds => {
   const { min, max } = computeBounds(positionGroups, 3);
-  if (!Number.isFinite(min[0])) return { center: [0, 0, 0], halfExtent: [1, 1, 1] };
-  const bx = canonicalAxisBounds(min[0]!, max[0]!, false);
-  const by = canonicalAxisBounds(min[1]!, max[1]!, true);
-  const bz = canonicalAxisBounds(min[2]!, max[2]!, false);
+  if (!Number.isFinite(min[0])) return DEFAULT_BOUNDS;
+  const [bx, by, bz] = [
+    canonicalAxisBounds(min[0]!, max[0]!, false),
+    canonicalAxisBounds(min[1]!, max[1]!, true),
+    canonicalAxisBounds(min[2]!, max[2]!, false),
+  ];
   return { center: [bx.c, by.c, bz.c], halfExtent: [bx.h, by.h, bz.h] };
 };
 
@@ -222,15 +204,13 @@ export const relativeBoundsTransform = (
   readonly translation: [number, number, number];
   readonly scale: [number, number, number];
 } => ({
-  translation: [
-    (child.center[0] - parent.center[0]) / parent.halfExtent[0],
-    (child.center[1] - parent.center[1]) / parent.halfExtent[1],
-    (child.center[2] - parent.center[2]) / parent.halfExtent[2],
-  ],
-  scale: [
-    child.halfExtent[0] / parent.halfExtent[0],
-    child.halfExtent[1] / parent.halfExtent[1],
-    child.halfExtent[2] / parent.halfExtent[2],
+  translation: [0, 1, 2].map(
+    (i) => (child.center[i]! - parent.center[i]!) / parent.halfExtent[i]!,
+  ) as [number, number, number],
+  scale: [0, 1, 2].map((i) => child.halfExtent[i]! / parent.halfExtent[i]!) as [
+    number,
+    number,
+    number,
   ],
 });
 
@@ -240,16 +220,12 @@ export const encodeQuantizedUvs = (
   if (uvs.length === 0 || fitsNormalizedUnsigned(uvs) || fitsIntegerUnsignedShort(uvs)) {
     return { normalizedUvs: uvs };
   }
-  let [minU, maxU, minV, maxV] = [Infinity, -Infinity, Infinity, -Infinity];
-  for (let i = 0; i < uvs.length; i += 2) {
-    const [u, v] = [uvs[i]!, uvs[i + 1]!];
-    if (u < minU) minU = u;
-    if (u > maxU) maxU = u;
-    if (v < minV) minV = v;
-    if (v > maxV) maxV = v;
-  }
-  const spanU = Math.max(maxU - minU, MIN_HALF_EXTENT);
-  const spanV = Math.max(maxV - minV, MIN_HALF_EXTENT);
+  const { min, max } = computeBounds([uvs], 2);
+  const [minU, minV] = [min[0]!, min[1]!];
+  const [spanU, spanV] = [
+    Math.max(max[0]! - minU, MIN_HALF_EXTENT),
+    Math.max(max[1]! - minV, MIN_HALF_EXTENT),
+  ];
   const normalizedUvs = new Array<number>(uvs.length);
   for (let i = 0; i < uvs.length; i += 2) {
     normalizedUvs[i] = (uvs[i]! - minU) / spanU;
@@ -347,18 +323,6 @@ interface InterleavedInputs {
   readonly quantizeUv1: boolean;
 }
 
-const validateJointIndices = (joints: ArrayLike<number>, count: number): void => {
-  if (joints.length !== count) {
-    throw new Error('glTF rigid joint indices must match the position count.');
-  }
-  for (let i = 0; i < joints.length; i += 1) {
-    const j = joints[i]!;
-    if (!Number.isSafeInteger(j) || j < 0 || j > 65535) {
-      throw new Error('glTF rigid joint indices must match the position count.');
-    }
-  }
-};
-
 const addField = (
   fields: VertexFieldSpec[],
   cursor: number,
@@ -400,34 +364,30 @@ const addSkinFields = (
   joints: ArrayLike<number>,
   count: number,
 ): number => {
-  validateJointIndices(joints, count);
-  const componentType: 5121 | 5123 = hasValueAbove(joints, 255) ? 5123 : 5121;
-  const weightOffset = cursor + componentByteSize(componentType) * 4;
-  fields.push(
-    {
-      key: 'joints',
-      values: joints,
-      type: 'VEC4',
-      components: 4,
-      componentType,
-      normalized: false,
-      offset: cursor,
-      quantized: false,
-      rigidSkin: 'joints',
-    },
-    {
-      key: 'weights',
-      values: RIGID_WEIGHT_BYTES,
-      type: 'VEC4',
-      components: 4,
-      componentType: 5121,
-      normalized: true,
-      offset: weightOffset,
-      quantized: false,
-      rigidSkin: 'weights',
-    },
-  );
-  return weightOffset + 4;
+  if (
+    joints.length !== count ||
+    !allMatch(joints, (j) => Number.isSafeInteger(j) && j >= 0 && j <= 65535)
+  ) {
+    throw new Error('glTF rigid joint indices must match the position count.');
+  }
+  const next = addField(fields, cursor, {
+    key: 'joints',
+    values: joints,
+    type: 'VEC4',
+    componentType: hasValueAbove(joints, 255) ? 5123 : 5121,
+    normalized: false,
+    quantized: false,
+    rigidSkin: 'joints',
+  });
+  return addField(fields, next, {
+    key: 'weights',
+    values: RIGID_WEIGHT_BYTES,
+    type: 'VEC4',
+    componentType: 5121,
+    normalized: true,
+    quantized: false,
+    rigidSkin: 'weights',
+  });
 };
 
 const addTangentAndColorFields = (
@@ -787,7 +747,8 @@ export class GltfBinaryWriter {
     const bv = this.append(bytes, 34962, stride);
     const result = {} as GltfVertexAccessors;
     for (const field of fields) {
-      const transform = field.includeBounds && field.quantized ? normalizedShort : undefined;
+      const transform =
+        field.includeBounds && field.quantized ? (x: number) => qNorm(x, -1, 32767) : undefined;
       result[field.key] = this.addAccessor({
         bufferView: bv,
         byteOffset: field.offset,

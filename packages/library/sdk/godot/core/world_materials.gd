@@ -5,57 +5,46 @@
 		_water_meshes.append(mi)
 
 	func _bind_sub_shader_params(mat: Material) -> void:
-		if mat is ShaderMaterial:
-			_apply_subterranean_params_to_mat(mat as ShaderMaterial, _sub_shader_uniforms)
+		if mat is ShaderMaterial: _apply_subterranean_params_to_mat(mat as ShaderMaterial, _sub_shader_uniforms)
 
 	func _track_water_mat(mat: Material) -> void:
-		if not (mat is ShaderMaterial or mat is BaseMaterial3D):
-			return
+		if not (mat is ShaderMaterial or mat is BaseMaterial3D): return
 		_water_mat_refs[mat] = _water_mat_refs.get(mat, 0) + 1
-		if _water_mat_refs[mat] > 1:
-			return
+		if _water_mat_refs[mat] > 1: return
 		if mat is ShaderMaterial:
 			_bind_water_receiver(mat)
 			_track_shader(mat, _water_shader_mats)
-		elif mat is BaseMaterial3D:
+		else:
 			_water_base_mats.append(mat)
 
 	func _unregister_water_mesh(mi: Variant) -> void:
 		_water_meshes.erase(mi)
-		if not is_instance_valid(mi):
-			return
+		if not is_instance_valid(mi): return
 		for surface in range(_surface_count(mi)):
 			var mat: Material = mi.get_active_material(surface)
-			if not _water_mat_refs.has(mat):
-				continue
+			if not _water_mat_refs.has(mat): continue
 			_water_mat_refs[mat] -= 1
 			if _water_mat_refs[mat] == 0:
 				_water_mat_refs.erase(mat)
-				if mat is ShaderMaterial:
-					_water_shader_mats.erase(mat)
-				else:
-					_water_base_mats.erase(mat)
-		if _water_meshes.is_empty():
-			_water_by_body.clear()
+				(_water_shader_mats if mat is ShaderMaterial else _water_base_mats).erase(mat)
+		if _water_meshes.is_empty(): _water_by_body.clear()
 
 	func _track_shader(sm: ShaderMaterial, mats: Array[ShaderMaterial]) -> void:
 		mats.append(sm)
-		if _has_aerial_params:
-			_apply_aerial_params_to_mat(sm)
+		if _has_aerial_params: _apply_aerial_params_to_mat(sm)
 		_apply_wetness_params_to_mat(sm)
 		_apply_shore_params_to_mat(sm)
 
 	# A scope owns each shared cache key, baked source and shader at most once.
 	func _retain_material(owned: Dictionary, key: Variant) -> void:
-		if not owned.has(key):
-			owned[key] = true
-			_material_refs[key] = _material_refs.get(key, 0) + 1
+		if owned.has(key): return
+		owned[key] = true
+		_material_refs[key] = _material_refs.get(key, 0) + 1
 
 	func _release_materials(owned: Dictionary) -> void:
 		for key in owned:
 			_material_refs[key] -= 1
-			if _material_refs[key] > 0:
-				continue
+			if _material_refs[key] > 0: continue
 			_material_refs.erase(key)
 			if key is ShaderMaterial:
 				_release_point_receiver(key)
@@ -71,16 +60,14 @@
 				_shared_chunk_mats.erase(key)
 
 	func _track_flora_mat(mat: Material, owned: Dictionary) -> void:
-		if not mat is ShaderMaterial:
-			return
+		if not mat is ShaderMaterial: return
 		_retain_material(owned, mat)
 		if not _flora_slots.has(mat):
 			_flora_slots[mat] = _flora_mats.size()
 			_track_shader(mat, _flora_mats)
 
 	func _track_terrain_arr_mat(mat: ShaderMaterial) -> void:
-		if _shared_base_arr != null:
-			_apply_terrain_arr_to_mat(mat)
+		if _shared_base_arr != null: _apply_terrain_arr_to_mat(mat)
 		_track_shader(mat, _terrain_arr_mats)
 
 	func _is_instanced_scatter(node: Node, stop: Node) -> bool:
@@ -88,8 +75,7 @@
 		while cur != null:
 			if cur.has_meta("ashfox_instanced_scatter") or (cur is MultiMeshInstance3D and AshfoxWorldBatch.node_role(cur) == "scatter_solid"):
 				return true
-			if cur == stop:
-				break
+			if cur == stop: break
 			cur = cur.get_parent()
 		return false
 
@@ -243,8 +229,7 @@
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 	func bind_crowd(crowd: CrowdHandle) -> void:
-		if _disposed or crowd == null or crowd.world == self:
-			return
+		if _disposed or crowd == null or crowd.world == self: return
 		if crowd.world != null:
 			push_error("Crowd already has an owning world")
 			return
@@ -262,12 +247,10 @@
 
 	func unbind_crowd(crowd: CrowdHandle) -> void:
 		_bound_crowds.erase(crowd)
-		if crowd.world == self:
-			crowd.world = null
+		if crowd.world == self: crowd.world = null
 
 	func bind_actor(actor: AshfoxActor) -> void:
-		if _disposed or actor == null or actor._wet_world == self:
-			return
+		if _disposed or actor == null or actor._wet_world == self: return
 		if actor._wet_world != null:
 			push_error("Actor already has an owning world")
 			return
@@ -279,16 +262,14 @@
 
 	func unbind_actor(actor: AshfoxActor) -> void:
 		_bound_actors.erase(actor)
-		if actor._wet_world == self:
-			actor._wet_world = null
-			actor.tree_exiting.disconnect(unbind_actor.bind(actor))
-			for mi in _actor_meshes(actor):
-				_release_actor_mesh(mi)
-			_forget_actor_meshes(actor)
+		if actor._wet_world != self: return
+		actor._wet_world = null
+		actor.tree_exiting.disconnect(unbind_actor.bind(actor))
+		for mi in _actor_meshes(actor): _release_actor_mesh(mi)
+		_forget_actor_meshes(actor)
 
 	func sync_actor_wet_exposure(actor: Node3D) -> float:
-		if actor == null or not is_instance_valid(actor):
-			return 1.0
+		if actor == null or not is_instance_valid(actor): return 1.0
 		var exp: float = query_wet_exposure_at(actor.global_position + Vector3(0.0, 0.9, 0.0))
 		for mi in _actor_meshes(actor):
 			_bind_actor_mesh_wetness(mi, exp)

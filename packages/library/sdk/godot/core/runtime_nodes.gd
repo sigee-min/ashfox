@@ -30,23 +30,19 @@ func dispose() -> void:
 	_disposed = true
 	disable_hot_reload()
 	for actor in _actors:
-		if is_instance_valid(actor) and not actor.is_queued_for_deletion():
-			actor.queue_free()
+		if is_instance_valid(actor) and not actor.is_queued_for_deletion(): actor.queue_free()
 	_actors.clear()
-	for crowd in _crowds:
-		crowd.dispose()
+	for crowd in _crowds: crowd.dispose()
 	_crowds.clear()
 	_bat_cache.clear()
 	for world in _worlds.keys():
 		world.dispose()
 	for entry in _active_vfx:
-		if is_instance_valid(entry["node"]):
-			entry["node"].queue_free()
+		if is_instance_valid(entry["node"]): entry["node"].queue_free()
 	_active_vfx.clear()
 	for rec in _vfx.values():
 		for node in rec["pool"]:
-			if is_instance_valid(node):
-				node.queue_free()
+			if is_instance_valid(node): node.queue_free()
 	_vfx.clear()
 	_registered_audio.clear()
 	_loaded_audio.clear()
@@ -75,21 +71,16 @@ func _process_hot_reload_payload(payload: String) -> bool:
 	var applied := false
 	for raw_line in payload.split("\n"):
 		var line := raw_line.strip_edges()
-		if line.is_empty():
-			continue
+		if line.is_empty(): continue
 		var json_text := line.substr(5).strip_edges() if line.begins_with("data:") else line
-		if not json_text.begins_with("{"):
-			continue
+		if not json_text.begins_with("{"): continue
 		var parsed = JSON.parse_string(json_text)
-		if typeof(parsed) != TYPE_DICTIONARY:
-			continue
+		if typeof(parsed) != TYPE_DICTIONARY: continue
 		if str(parsed.get("type", "")) != "asset_updated":
-			if str(parsed.get("kind", "")) == "ready":
-				_request_latest_event()
+			if str(parsed.get("kind", "")) == "ready": _request_latest_event()
 			continue
 		var next_hash := str(parsed.get("hash", ""))
-		if next_hash.is_empty() or next_hash == _last_hot_reload_hash:
-			continue
+		if next_hash.is_empty() or next_hash == _last_hot_reload_hash: continue
 		_last_hot_reload_hash = next_hash
 		applied = true
 		asset_updated.emit(parsed)
@@ -97,9 +88,7 @@ func _process_hot_reload_payload(payload: String) -> bool:
 
 func _on_hot_reload_completed(_result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 	_hot_reload_in_flight = false
-	if not _hot_reload_enabled or response_code != 200:
-		return
-	_process_hot_reload_payload(body.get_string_from_utf8())
+	if _hot_reload_enabled and response_code == 200: _process_hot_reload_payload(body.get_string_from_utf8())
 
 func _tick_hot_reload(dt: float) -> void:
 	if not _hot_reload_enabled:
@@ -142,30 +131,25 @@ class InstancedHandle:
 		return node.multimesh.instance_count if is_instance_valid(node) else 0
 
 	func add(xform: Transform3D) -> int:
-		if count >= capacity():
-			return -1
+		if count >= capacity(): return -1
 		node.multimesh.set_instance_transform(count, xform)
 		count += 1
 		node.multimesh.visible_instance_count = count
 		return count - 1
 
 	func set_transform(index: int, xform: Transform3D) -> void:
-		if index >= 0 and index < count:
-			node.multimesh.set_instance_transform(index, xform)
+		if index >= 0 and index < count: node.multimesh.set_instance_transform(index, xform)
 
 	func remove(index: int) -> int:
-		if index < 0 or index >= count:
-			return -1
+		if index < 0 or index >= count: return -1
 		var last := count - 1
-		if index != last:
-			node.multimesh.set_instance_transform(index, node.multimesh.get_instance_transform(last))
+		if index != last: node.multimesh.set_instance_transform(index, node.multimesh.get_instance_transform(last))
 		count = last
 		node.multimesh.visible_instance_count = count
 		return last
 
 	func dispose() -> void:
-		if is_instance_valid(node):
-			node.queue_free()
+		if is_instance_valid(node): node.queue_free()
 		node = null
 		count = 0
 

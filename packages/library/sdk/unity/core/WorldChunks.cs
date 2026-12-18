@@ -169,31 +169,22 @@
             bool hasSkyExp = meta != null && meta.ashfoxHasSkyExposure;
             return (meta?.hasLightBake == true ? "baked|" : "") + (lod12 ? baseName + "|lod12" : baseName + "|lod0") + (hasSkyExp ? "|skyexp:1" : "|skyexp:0");
         }
-        private static void BindWaterMaterial(ResolvedWater resolved, Material m)
+        private static void BindWaterMaterial(ResolvedWater r, Material m)
         {
             static Vector4 Rgb(float[] v) => new Vector4(v[0], v[1], v[2], 0);
-            m.name = resolved.id + " (" + resolved.kind + ", " + resolved.preset + ")";
-            m.SetVector("_Extinction", Rgb(resolved.extinctionPerMeter));
-            m.SetVector("_ShoreExtinction", Rgb(resolved.shoreExtinctionPerMeter));
-            m.SetVector("_ScatterAlbedo", Rgb(resolved.scatterAlbedo));
-            m.SetFloat("_FresnelF0", resolved.fresnelF0);
-            m.SetFloat("_FresnelMax", resolved.fresnelMax);
-            m.SetFloat("_MinAlpha", resolved.minSurfaceAlpha);
-            m.SetFloat("_Roughness", resolved.ggxRoughness);
-            m.SetFloat("_ToksvigDistance", resolved.toksvigDistMeters);
-            m.SetFloat("_ToksvigGain", resolved.toksvigRoughnessGain);
-            m.SetFloat("_Refraction", resolved.refractionStrength);
-            m.SetFloat("_CausticsStrength", resolved.causticStrength);
-            m.SetFloat("_FoamStyle", ResolvedWater.FoamStyleIndex(resolved.foamStyle));
-            m.SetFloat("_FoamStrength", resolved.foamStrength);
-            m.SetFloat("_FoamBand", resolved.foamBandWidthM);
-            m.SetFloat("_FoamPersistence", resolved.foamPersistenceS);
-            m.SetFloat("_WaveHeight", resolved.waveScale);
-            m.SetFloat("_Choppiness", resolved.choppiness);
-            m.SetFloat("_FlowSpeed", resolved.flowSpeedScale);
-            m.SetFloat("_Clarity", resolved.clarity);
-            m.SetFloat("_GodRayStrength", resolved.godRayStrength);
-            m.SetFloat("_UnderwaterClarity", resolved.underwaterClarity);
+            m.name = r.id + " (" + r.kind + ", " + r.preset + ")";
+            m.SetVector("_Extinction", Rgb(r.extinctionPerMeter));
+            m.SetVector("_ShoreExtinction", Rgb(r.shoreExtinctionPerMeter));
+            m.SetVector("_ScatterAlbedo", Rgb(r.scatterAlbedo));
+            foreach (var (k, v) in new (string, float)[] {
+                ("_FresnelF0", r.fresnelF0), ("_FresnelMax", r.fresnelMax), ("_MinAlpha", r.minSurfaceAlpha),
+                ("_Roughness", r.ggxRoughness), ("_ToksvigDistance", r.toksvigDistMeters), ("_ToksvigGain", r.toksvigRoughnessGain),
+                ("_Refraction", r.refractionStrength), ("_CausticsStrength", r.causticStrength),
+                ("_FoamStyle", ResolvedWater.FoamStyleIndex(r.foamStyle)), ("_FoamStrength", r.foamStrength),
+                ("_FoamBand", r.foamBandWidthM), ("_FoamPersistence", r.foamPersistenceS),
+                ("_WaveHeight", r.waveScale), ("_Choppiness", r.choppiness), ("_FlowSpeed", r.flowSpeedScale),
+                ("_Clarity", r.clarity), ("_GodRayStrength", r.godRayStrength), ("_UnderwaterClarity", r.underwaterClarity)
+            }) m.SetFloat(k, v);
         }
         private Material ResolveWaterMaterialForRenderer(bool hasSkyExp, Material imported, int body)
         {

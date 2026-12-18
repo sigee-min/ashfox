@@ -84,10 +84,7 @@
         }
         public static AshfoxVfxSpec LoadVfxSpecFromJson(string json) => JsonUtility.FromJson<AshfoxVfxSpec>(json);
         private string _manifestDir = "";
-        public void RegisterVfxPrefab(string id, GameObject prefab)
-        {
-            RegisterVfxPrefab(id, prefab, LoadManifestVfxSpec(id));
-        }
+        public void RegisterVfxPrefab(string id, GameObject prefab) => RegisterVfxPrefab(id, prefab, LoadManifestVfxSpec(id));
         private AshfoxVfxSpec LoadManifestVfxSpec(string id)
         {
             if (!_assets.TryGetValue(id, out var entry) || string.IsNullOrEmpty(entry.vfxSpec) || string.IsNullOrEmpty(_manifestDir)) return null;
@@ -99,17 +96,11 @@
         public bool IsLoop(string id) => PrimaryVariant(id)?.playback?.kind == "loop";
         public AudioClipLoadType PreferredLoadType(string id) => IsStreamed(id) ? AudioClipLoadType.Streaming : AudioClipLoadType.DecompressOnLoad;
         public AudioType PreferredAudioType(string id) => ResolveCodec(id) == "ogg" ? AudioType.OGGVORBIS : AudioType.WAV;
-        public string ResolveCodec(string id)
-        {
-            var variant = PrimaryVariant(id);
-            if (variant != null && !string.IsNullOrEmpty(variant.codec)) return variant.codec;
-            return _assets.TryGetValue(id, out var entry) && !string.IsNullOrEmpty(entry.codec) ? entry.codec : "wav";
-        }
+        public string ResolveCodec(string id) =>
+            !string.IsNullOrEmpty(PrimaryVariant(id)?.codec) ? PrimaryVariant(id).codec
+            : (_assets.TryGetValue(id, out var entry) && !string.IsNullOrEmpty(entry.codec) ? entry.codec : "wav");
 
-        public void ConfigureAudioDownload(string id, DownloadHandlerAudioClip handler)
-        {
-            if (handler != null) handler.streamAudio = IsStreamed(id);
-        }
+        public void ConfigureAudioDownload(string id, DownloadHandlerAudioClip handler) { if (handler != null) handler.streamAudio = IsStreamed(id); }
 
         public void RegisterAudioClip(string id, AudioClip clip)
         {
@@ -118,11 +109,7 @@
             if (!IsStreamed(id) && clip.loadState == AudioDataLoadState.Unloaded) clip.LoadAudioData();
         }
 
-        public void PrewarmAudioSources(int count)
-        {
-            if (_disposed) return;
-            for (int i = 0; i < count; i++) ReturnAudioSource(CreateAudioSource());
-        }
+        public void PrewarmAudioSources(int count) { if (!_disposed) for (int i = 0; i < count; i++) ReturnAudioSource(CreateAudioSource()); }
 
         public AudioSource RentAudioSource()
         {
