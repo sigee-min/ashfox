@@ -1,4 +1,4 @@
-import { compareText, diagnosticDetails, type DiagnosticDetails } from '@ashfox/internal-contracts';
+import { compareText, diagnosticDetails } from '@ashfox/internal-contracts';
 import type {
   CombatOps,
   CueEvent,
@@ -23,15 +23,9 @@ import type {
   AssetDiagnostic,
   AssetMotionChannel,
   AssetPortDecl,
-  AssetPropertyDecl,
-  AssetQualifiedName,
   AssetValueType,
 } from '../../../project/program/asset/contract';
-import type {
-  ProgramExpr,
-  ProgramProperty,
-  ProgramTextureDecl,
-} from '../../../project/program/syntax/contract';
+import type { ProgramProperty, ProgramTextureDecl } from '../../../project/program/syntax/contract';
 import type { SourceSpan } from '../../../project/source/contract';
 import {
   errorDiagnostic,
@@ -43,19 +37,13 @@ import type { WorkspaceEntryCompilation } from '../../../project/workspace/graph
 import type { WorkspaceCompilationFile } from '../../../project/workspace/closure';
 import {
   assetExactNumber,
-  compileAssetExpression,
-  evaluateAssetExpression,
   safeExactQuotient,
   type AssetBooleanValue,
   type AssetExactNumber,
   type AssetExpectedType,
-  type AssetExpressionTypeEnvironment,
-  type AssetExpressionValueEnvironment,
   type AssetNumberValue,
-  type AssetScalarValueType,
   type AssetTypedExpression,
   type AssetValue,
-  type AssetValueDiagnostic,
   type AssetVectorValue,
 } from './value';
 
@@ -1001,141 +989,17 @@ export type AssetInstantiationResult =
   | Readonly<{ readonly ok: true; readonly ir: InstantiatedAssetIr }>
   | Readonly<{ readonly ok: false; readonly diagnostics: readonly AssetDiagnostic[] }>;
 
-// ── Shared HIR evaluation & assembly context ─────────────────────────────────────────────────
-
-export type HirIssue = (
-  path: string,
-  span: SourceSpan,
-  code: string,
-  message: string,
-  hint?: string,
-  details?: DiagnosticDetails,
-) => void;
-
-export interface AssemblyEntry {
-  readonly symbol: AssetSymbolId;
-  readonly declaration: AssetDeclaration;
-  readonly path: string;
-}
-
-export interface AssemblyState {
-  readonly path: string;
-  readonly imports: ReadonlyMap<string, string>;
-  readonly symbols: ReadonlyMap<string, AssemblyEntry>;
-  readonly exports: ReadonlyMap<string, AssemblyEntry>;
-}
-
-export interface AssemblyContext {
-  readonly issue: HirIssue;
-  readonly resolve: (
-    state: AssemblyState,
-    name: AssetQualifiedName,
-    expected?: AssetSymbolKind,
-  ) => AssemblyEntry | null;
-  readonly chargeTree: (path: string, span: SourceSpan, count: number) => void;
-}
+// ── Shared IR helpers ────────────────────────────────────────────────────────────────────────
 
 export const directNames = (file: WorkspaceCompilationFile): Set<string> =>
   new Set(file.unit.imports.filter((i) => i.binding === 'direct').map((i) => i.alias));
 
-const reportValueDiagnostics = (
-  path: string,
-  diagnostics: readonly AssetValueDiagnostic[],
-  issue: HirIssue,
-): void => {
-  for (const item of diagnostics) issue(path, item.span, item.code, item.message);
-};
-
-export const compileHirExpression = (
-  expression: ProgramExpr,
-  expected: AssetExpectedType,
-  environment: AssetExpressionTypeEnvironment,
-  path: string,
-  issue: HirIssue,
-): AssetTypedExpression | null => {
-  const result = compileAssetExpression(expression, environment, expected);
-  if (!result.ok) {
-    reportValueDiagnostics(path, result.diagnostics, issue);
-    return null;
-  }
-  return result.value;
-};
-
-export const compileAndEvaluateHirExpression = (
-  expression: ProgramExpr,
-  expected: AssetValueType,
-  types: AssetExpressionTypeEnvironment,
-  values: AssetExpressionValueEnvironment,
-  path: string,
-  issue: HirIssue,
-): AssetValue | null => {
-  const typed = compileHirExpression(expression, expected, types, path, issue);
-  if (typed === null) return null;
-  const result = evaluateAssetExpression(typed, values);
-  if (!result.ok) {
-    reportValueDiagnostics(path, result.diagnostics, issue);
-    return null;
-  }
-  return result.value;
-};
-
 export type Fraction = Pick<AssetNumberValue['value'], 'numerator' | 'denominator'>;
-const EMPTY_ENV: ReadonlyMap<string, never> = new Map<string, never>();
 
 export const fractionToFloat = (value: Fraction): number =>
   Number(value.numerator) / Number(value.denominator);
 
 export const toFloat = (value: AssetNumberValue): number => fractionToFloat(value.value);
-
-export const evalNumber = (
-  context: { readonly issue: HirIssue },
-  state: { readonly path: string },
-  expr: ProgramExpr,
-  expectedType: AssetValueType,
-): AssetNumberValue | null => {
-  const val = compileAndEvaluateHirExpression(
-    expr,
-    expectedType,
-    EMPTY_ENV,
-    EMPTY_ENV,
-    state.path,
-    context.issue,
-  );
-  return val?.kind === 'number' ? val : null;
-};
-
-export const evalScalar = (
-  context: { readonly issue: HirIssue },
-  state: { readonly path: string },
-  expr: ProgramExpr,
-  expectedType: AssetValueType,
-): number | null => {
-  const value = evalNumber(context, state, expr, expectedType);
-  return value ? toFloat(value) : null;
-};
-
-export type ScalarCandidates = readonly [AssetScalarValueType, ...AssetScalarValueType[]];
-
-export const evalOptionalScalar = (
-  context: { readonly issue: HirIssue },
-  state: { readonly path: string },
-  prop: AssetPropertyDecl | undefined,
-  types: ScalarCandidates,
-): number | undefined => {
-  if (!prop) return undefined;
-  let firstFailure: Parameters<HirIssue> | undefined;
-  const local = {
-    issue: (...args: Parameters<HirIssue>) => {
-      firstFailure ??= args;
-    },
-  };
-  for (const type of types) {
-    const value = evalScalar(local, state, prop.value, type);
-    if (value !== null) return value;
-  }
-  if (firstFailure) context.issue(...firstFailure);
-  return undefined;
-};
 
 export const exactUnitVector = (value: AssetValue): AssetExactUnitVector | null => {
   if (value.kind !== 'vector' || value.type !== 'vec3<unit>' || value.values.length !== 3)

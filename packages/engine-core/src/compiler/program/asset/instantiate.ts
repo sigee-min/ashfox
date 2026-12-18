@@ -8,6 +8,7 @@ import {
   AssetBudgetAbort,
   compareDiagnostics,
   composeAssetFrames,
+  fractionToFloat,
   identityTypedFrame,
   invertAssetFrame,
   type AssetBudgetDimension,
@@ -165,83 +166,70 @@ const addScaled = (
     ),
   );
 
-const vecProp = (
-  props: readonly InstantiatedGeometryProperty[],
-  name: string,
-): AssetVectorValue | undefined => {
-  const v = props.find((p) => p.name === name)?.value;
-  return v?.kind === 'vector' ? v : undefined;
-};
+const propValue = (props: readonly InstantiatedGeometryProperty[], name: string) =>
+  props.find((p) => p.name === name)?.value;
 
-const unitProp = (
-  props: readonly InstantiatedGeometryProperty[],
-  name: string,
-): AssetNumberValue | undefined => {
-  const v = props.find((p) => p.name === name)?.value;
-  return v?.kind === 'number' && v.value.unit === 'unit' ? v : undefined;
-};
-
-const mirrorPlaneValue = (
-  prop: InstantiatedGeometryProperty,
-  u: AssetVectorValue | undefined,
+const mirrorAt = (
+  v: AssetVectorValue,
+  node: InstantiatedGeometryNode,
   size: AssetVectorValue | undefined,
 ): AssetValue => {
-  const v = prop.value;
-  if (v.kind !== 'vector') return v;
-  if (prop.name === 'u_axis' || prop.name === 'rotate') return negMask(v, [false, true, true]);
-  if (prop.name === 'v_axis' || prop.name === 'pivot') return negMask(v, [true, false, false]);
-  if (prop.name !== 'at') return v;
-  const reflected = negMask(v, [true, false, false]);
-  if (u === undefined || size === undefined) return reflected;
-  const w = size.values[0]!;
-  return assetVectorValue(
-    reflected.values.map((e, i) => addScaled(e, i === 0 ? negNum(u.values[i]!) : u.values[i]!, w)),
-    reflected.type,
-  );
-};
-
-const mirrorSolidValue = (
-  prop: InstantiatedGeometryProperty,
-  kind: InstantiatedGeometryNode['kind'],
-  axis: InstantiatedGeometryNode['axis'],
-  size: AssetVectorValue | undefined,
-  height: AssetNumberValue | undefined,
-): AssetValue => {
-  const v = prop.value;
-  if (v.kind !== 'vector') return v;
-  if (prop.name === 'rotate') return negMask(v, [false, true, true]);
-  if (prop.name === 'offset' || prop.name === 'pivot') return negMask(v, [true, false, false]);
-  if (prop.name !== 'at') return v;
-  if (BOX_KINDS.has(kind) && size !== undefined && size.values.length === 3)
-    return mirrorSpanX(v, size.values[0]!);
-  if (kind === 'cylinder' && axis === 'x' && height !== undefined) return mirrorSpanX(v, height);
+  if (node.kind === 'plane') {
+    const reflected = negMask(v, [true, false, false]);
+    const u = propValue(node.properties, 'u_axis');
+    if (u?.kind !== 'vector' || size === undefined) return reflected;
+    const w = size.values[0]!;
+    return assetVectorValue(
+      reflected.values.map((e, i) =>
+        addScaled(e, i === 0 ? negNum(u.values[i]!) : u.values[i]!, w),
+      ),
+      reflected.type,
+    );
+  }
+  if (BOX_KINDS.has(node.kind) && size?.values.length === 3) return mirrorSpanX(v, size.values[0]!);
+  const height = propValue(node.properties, 'height');
+  if (
+    node.kind === 'cylinder' &&
+    node.axis === 'x' &&
+    height?.kind === 'number' &&
+    height.value.unit === 'unit'
+  )
+    return mirrorSpanX(v, height);
   return negMask(v, [true, false, false]);
+};
+
+const mirrorValue = (
+  prop: InstantiatedGeometryProperty,
+  node: InstantiatedGeometryNode,
+  size: AssetVectorValue | undefined,
+): AssetValue => {
+  const v = prop.value;
+  if (v.kind !== 'vector') return v;
+  if (prop.name === 'rotate' || (node.kind === 'plane' && prop.name === 'u_axis'))
+    return negMask(v, [false, true, true]);
+  if (prop.name === 'pivot' || prop.name === 'offset' || prop.name === 'v_axis')
+    return negMask(v, [true, false, false]);
+  return prop.name === 'at' ? mirrorAt(v, node, size) : v;
 };
 
 const mirrorProperties = (
   node: InstantiatedGeometryNode,
 ): readonly InstantiatedGeometryProperty[] => {
-  const size = vecProp(node.properties, 'size');
-  if (node.kind === 'plane') {
-    const u = vecProp(node.properties, 'u_axis');
-    return freeze(
-      node.properties.map((p) =>
-        freeze({ name: p.name, value: mirrorPlaneValue(p, u, size), span: p.span }),
-      ),
-    );
-  }
-  const height = unitProp(node.properties, 'height');
+  const rawSize = propValue(node.properties, 'size');
+  const size = rawSize?.kind === 'vector' ? rawSize : undefined;
   const mapped = node.properties.map((p) =>
-    freeze({
-      name: p.name,
-      value: mirrorSolidValue(p, node.kind, node.axis, size, height),
-      span: p.span,
-    }),
+    freeze({ name: p.name, value: mirrorValue(p, node, size), span: p.span }),
   );
   if (node.kind !== 'cylinder' || node.axis !== 'x') return freeze(mapped);
-  const r = unitProp(node.properties, 'radius');
-  const rTop = unitProp(node.properties, 'radius_top');
-  if (r === undefined || rTop === undefined) return freeze(mapped);
+  const r = propValue(node.properties, 'radius');
+  const rTop = propValue(node.properties, 'radius_top');
+  if (
+    r?.kind !== 'number' ||
+    r.value.unit !== 'unit' ||
+    rTop?.kind !== 'number' ||
+    rTop.value.unit !== 'unit'
+  )
+    return freeze(mapped);
   return freeze(
     mapped.map((p) =>
       p.name === 'radius'
@@ -683,9 +671,7 @@ const bindMotionValue = <T extends TypedMotionKey | TypedPoseEntry>(
     }
     const values = map.map(({ index, sign }) => {
       const input = value.values[index]!;
-      if (sign === 1 || property === 'scale') return input;
-      const { numerator, denominator, unit } = input.value;
-      return assetNumberValue(assetExactNumber(-numerator, denominator, unit));
+      return sign === 1 || property === 'scale' ? input : negNum(input);
     });
     return freeze({ ...key, value: assetVectorValue(values, value.type) });
   } catch {
@@ -920,9 +906,9 @@ const collectRigSockets = (rig: TypedRigContract) =>
           role: s.contract.socketRole,
           joint: s.joint,
           origin: freeze([
-            Number(s.frame.origin[0].numerator) / Number(s.frame.origin[0].denominator),
-            Number(s.frame.origin[1].numerator) / Number(s.frame.origin[1].denominator),
-            Number(s.frame.origin[2].numerator) / Number(s.frame.origin[2].denominator),
+            fractionToFloat(s.frame.origin[0]),
+            fractionToFloat(s.frame.origin[1]),
+            fractionToFloat(s.frame.origin[2]),
           ] as const),
           xAxis: freeze([s.frame.xAxis[0], s.frame.xAxis[1], s.frame.xAxis[2]] as const),
           upAxis: freeze([s.frame.yAxis[0], s.frame.yAxis[1], s.frame.yAxis[2]] as const),

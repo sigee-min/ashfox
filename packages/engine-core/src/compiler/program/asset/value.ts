@@ -285,9 +285,6 @@ const isKnownAssetType = (type: AssetExpressionType): boolean =>
 const assetScalarInfo = (type: AssetExpressionType): ScalarInfo | null =>
   Object.hasOwn(SCALAR_INFOS, type) ? SCALAR_INFOS[type as AssetExpressionScalarType] : null;
 
-const assetVectorInfo = (type: AssetExpressionType): VectorInfo | null =>
-  VECTOR_SHAPES_BY_TYPE.get(type) ?? null;
-
 const assetVectorType = (
   arity: number,
   component: AssetVectorComponentType,
@@ -489,7 +486,7 @@ type AnyExpr = ProgramExpr | AssetTypedExpression;
 type Expected = AssetExpressionType | undefined;
 type Expectations = Expected | readonly Expected[];
 
-const childrenOf = <E extends AnyExpr>(expression: E): readonly E[] => {
+export const exprChildren = <E extends AnyExpr>(expression: E): readonly E[] => {
   switch (expression.kind) {
     case 'unary':
       return [expression.operand as E];
@@ -504,6 +501,13 @@ const childrenOf = <E extends AnyExpr>(expression: E): readonly E[] => {
     default:
       return [];
   }
+};
+
+export const dottedExprName = (expr: ProgramExpr): string | null => {
+  if (expr.kind === 'name') return expr.value;
+  if (expr.kind !== 'member') return null;
+  const obj = dottedExprName(expr.object);
+  return obj === null ? null : `${obj}.${expr.member}`;
 };
 
 const expectedAt = (expectations: Expectations, index: number): Expected =>
@@ -574,7 +578,11 @@ const expectedVectorScale = (
   expr: Extract<ProgramExpr, { readonly kind: 'binary' }>,
   expected: Expected,
 ): Expectations => {
-  if (!expected || !assetVectorInfo(expected) || (expr.operator !== '*' && expr.operator !== '/'))
+  if (
+    !expected ||
+    !assetVectorDescriptor(expected) ||
+    (expr.operator !== '*' && expr.operator !== '/')
+  )
     return undefined;
   const la = vectorArity(expr.left);
   const ra = vectorArity(expr.right);
@@ -601,7 +609,7 @@ const expectedComponent = (
   expected: Expected,
   arity: number,
 ): AssetExpressionScalarType | undefined => {
-  const info = expected ? assetVectorInfo(expected) : null;
+  const info = expected ? assetVectorDescriptor(expected) : null;
   return info && info.arity === arity ? info.component : undefined;
 };
 
@@ -875,8 +883,8 @@ const resolveBinaryType = (
 ): AssetExpressionType | null => {
   const op = expr.operator;
   if (COMPARISON_OPS.has(op)) return resolveComparisonType(op, left, right, expr.span, diagnostics);
-  const lv = assetVectorInfo(left.type);
-  const rv = assetVectorInfo(right.type);
+  const lv = assetVectorDescriptor(left.type);
+  const rv = assetVectorDescriptor(right.type);
   if (((op === '+' || op === '-') && lv && rv) || ((op === '*' || op === '/') && (lv || rv))) {
     return resolveVectorBinaryType(op, left, right, lv, rv, expr.span, diagnostics);
   }
@@ -1014,7 +1022,7 @@ const typedMember = (
   expected: Expected,
   diagnostics: AssetValueDiagnostic[],
 ): AssetTypedExpression | null => {
-  const info = assetVectorInfo(object.type);
+  const info = assetVectorDescriptor(object.type);
   const index = expr.member === 'x' ? 0 : expr.member === 'y' ? 1 : 2;
   if (!info || index >= info.arity)
     return pushDiag(
@@ -1218,7 +1226,7 @@ const enterCompile = (c: CompileCtx, current: ProgramExpr, ctx: Expected) => {
   activeKeys.add(key);
   c.active.set(current, activeKeys);
   return {
-    children: childrenOf(current),
+    children: exprChildren(current),
     expectations: expectedChildren(current, ctx, c.literalUnit),
   };
 };
@@ -1566,7 +1574,7 @@ const evalCompound = (
     return evalBinary(current.operator, childValues[0]!, childValues[1]!);
   if (current.kind !== 'vector')
     return opErr('asset.value.invalid-type', 'Expression node cannot be evaluated.');
-  const info = assetVectorInfo(current.type);
+  const info = assetVectorDescriptor(current.type);
   if (
     !info ||
     childValues.length !== info.arity ||
@@ -1601,7 +1609,7 @@ const enterEval = (c: EvalCtx, current: AssetTypedExpression) => {
     return 'done' as const;
   }
   c.active.add(current);
-  return { children: childrenOf(current), expectations: undefined };
+  return { children: exprChildren(current), expectations: undefined };
 };
 
 const exitEval = (

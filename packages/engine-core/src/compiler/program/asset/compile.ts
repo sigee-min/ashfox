@@ -23,14 +23,7 @@ import type {
   AssetDiagnostic,
   AssetQualifiedName,
 } from '../../../project/program/asset/contract';
-import type {
-  ChartBody,
-  ProgramChartStatement,
-  ProgramExpr,
-  ProgramProperty,
-  SourceStatement,
-  SourceTexture,
-} from '../../../project/program/syntax/contract';
+import type { ProgramExpr } from '../../../project/program/syntax/contract';
 import { DEFAULT_TRAITS, type AssetTraits } from '../../../project/program/syntax/schemas';
 import type { SourceSpan } from '../../../project/source/contract';
 import type {
@@ -78,6 +71,7 @@ import * as rigModule from './rig';
 import { planMotionExpressions, validateMotionExpressionRefs, type BoneIndex } from './rig';
 import { lowerAssetTextures } from './texturePlan';
 import { isFillToneProperty } from './textureRaster';
+import { dottedExprName, exprChildren } from './value';
 
 const { freeze } = Object;
 
@@ -95,14 +89,18 @@ interface FileRefSet {
   readonly fileImports: ReadonlyMap<string, string>;
 }
 
-const noop = (): void => {};
-
-const dottedName = (expr: ProgramExpr): string | null => {
-  if (expr.kind === 'name') return expr.value;
-  if (expr.kind !== 'member') return null;
-  const obj = dottedName(expr.object);
-  return obj === null ? null : obj + '.' + expr.member;
-};
+const EXPR_KINDS = new Set([
+  'number',
+  'string',
+  'boolean',
+  'color',
+  'name',
+  'member',
+  'unary',
+  'binary',
+  'vector',
+  'call',
+]);
 
 const recordDottedRef = (name: string, refs: FileRefSet): void => {
   const [head = '', member] = name.split('.', 2);
@@ -114,54 +112,12 @@ const recordDottedRef = (name: string, refs: FileRefSet): void => {
   if (key) refs.dependencies.add(key);
 };
 
-type ExprWalker = (expr: ProgramExpr, refs: FileRefSet) => void;
-const exprWalker =
-  <K extends ProgramExpr['kind']>(
-    walk: (expr: Extract<ProgramExpr, { readonly kind: K }>, refs: FileRefSet) => void,
-  ): ExprWalker =>
-  (expr, refs) =>
-    walk(expr as Extract<ProgramExpr, { readonly kind: K }>, refs);
-
-const walkNameOrMember = (
-  expr: Extract<ProgramExpr, { readonly kind: 'name' | 'member' }>,
-  refs: FileRefSet,
-): void => {
-  const dotted = dottedName(expr);
-  if (dotted !== null) recordDottedRef(dotted, refs);
-  if (expr.kind === 'member') walkExpr(expr.object, refs);
-};
-
-const EXPR_WALKERS: Readonly<Record<ProgramExpr['kind'], ExprWalker>> = {
-  number: noop,
-  string: noop,
-  boolean: noop,
-  color: noop,
-  name: exprWalker<'name'>(walkNameOrMember),
-  member: exprWalker<'member'>(walkNameOrMember),
-  unary: exprWalker<'unary'>((expr, refs) => walkExpr(expr.operand, refs)),
-  binary: exprWalker<'binary'>((expr, refs) => {
-    walkExpr(expr.left, refs);
-    walkExpr(expr.right, refs);
-  }),
-  vector: exprWalker<'vector'>((expr, refs) => {
-    for (const item of expr.values) walkExpr(item, refs);
-  }),
-  call: exprWalker<'call'>((expr, refs) => {
-    for (const arg of expr.args) walkExpr(arg, refs);
-  }),
-};
-
-const walkExpr = (expr: ProgramExpr | null | undefined, refs: FileRefSet): void => {
-  if (expr) EXPR_WALKERS[expr.kind](expr, refs);
-};
-
-const walkPair = (
-  pair: readonly [ProgramExpr, ProgramExpr] | null | undefined,
-  refs: FileRefSet,
-): void => {
-  if (!pair) return;
-  walkExpr(pair[0], refs);
-  walkExpr(pair[1], refs);
+const walkExpr = (expr: ProgramExpr, refs: FileRefSet): void => {
+  if (expr.kind === 'name' || expr.kind === 'member') {
+    const dotted = dottedExprName(expr);
+    if (dotted !== null) recordDottedRef(dotted, refs);
+  }
+  for (const child of exprChildren(expr)) walkExpr(child, refs);
 };
 
 const walkQName = (
@@ -176,257 +132,63 @@ const walkQName = (
   return target;
 };
 
-const walkProps = (props: readonly ProgramProperty[], refs: FileRefSet): void => {
-  for (const prop of props) walkExpr(prop.value, refs);
+const recordQNameDep = (qname: AssetQualifiedName | null | undefined, refs: FileRefSet): void => {
+  const file = walkQName(qname, refs);
+  if (file === undefined || !qname) return;
+  const key = refs.symbols.get(file)?.get(qname.segments.at(-1)!);
+  if (key) refs.dependencies.add(key);
 };
 
-type ChartStmtWalker = (stmt: ProgramChartStatement, refs: FileRefSet) => void;
-const chartWalker =
-  <K extends ProgramChartStatement['kind']>(
-    walk: (stmt: Extract<ProgramChartStatement, { readonly kind: K }>, refs: FileRefSet) => void,
-  ): ChartStmtWalker =>
-  (stmt, refs) =>
-    walk(stmt as Extract<ProgramChartStatement, { readonly kind: K }>, refs);
+const isProgramExpr = (node: object): node is ProgramExpr => {
+  const kind = (node as { readonly kind?: unknown }).kind;
+  return typeof kind === 'string' && EXPR_KINDS.has(kind);
+};
 
-const walkChartStmts = (
-  body: {
-    readonly kind: 'face' | 'style' | 'chart';
-    readonly statements: readonly ProgramChartStatement[];
-  },
-  refs: FileRefSet,
-): void => {
-  for (const stmt of body.statements) {
-    if (!isFillToneProperty(body.kind, stmt)) CHART_STMT_WALKERS[stmt.kind](stmt, refs);
+const walkSpecialNode = (node: Record<string, unknown>, refs: FileRefSet): boolean => {
+  const kind = node.kind;
+  if (kind === 'tone' || kind === 'qualified-name') return true;
+  if (kind === 'mask') {
+    const source = node.source as { readonly kind?: string } | undefined;
+    if (source?.kind === 'qualified-name') recordQNameDep(source as AssetQualifiedName, refs);
+    return true;
+  }
+  if (kind === 'stamp-decl') {
+    const source = node.source as { readonly kind?: string; readonly target?: AssetQualifiedName };
+    if (source?.kind === 'reference') walkQName(source.target, refs);
+    return true;
+  }
+  if (kind === 'style' || kind === 'chart')
+    recordQNameDep(node.parent as AssetQualifiedName | null, refs);
+  return false;
+};
+
+const walkAst = (value: unknown, refs: FileRefSet, scope?: unknown): void => {
+  if (value === null || typeof value !== 'object') return;
+  if (Array.isArray(value)) {
+    for (const item of value) if (!isFillToneProperty(scope, item)) walkAst(item, refs);
+    return;
+  }
+  const node = value as Record<string, unknown>;
+  if (isProgramExpr(node)) return walkExpr(node, refs);
+  if (walkSpecialNode(node, refs)) return;
+  for (const key of Object.keys(node)) {
+    if (key !== 'span') walkAst(node[key], refs, node.kind);
   }
 };
 
-const CHART_STMT_WALKERS: Readonly<Record<ProgramChartStatement['kind'], ChartStmtWalker>> = {
-  property: chartWalker<'property'>((stmt, refs) => walkExpr(stmt.value, refs)),
-  pattern: chartWalker<'pattern'>((stmt, refs) => {
-    for (const prop of stmt.properties)
-      if (!isFillToneProperty(stmt.kind, prop)) walkExpr(prop.value, refs);
-  }),
-  stamp: chartWalker<'stamp'>((stmt, refs) => walkProps(stmt.properties, refs)),
-  face: chartWalker<'face'>((stmt, refs) => walkChartStmts(stmt, refs)),
-  mask: chartWalker<'mask'>((stmt, refs) => {
-    if (stmt.source.kind !== 'qualified-name') return;
-    const file = walkQName(stmt.source, refs);
-    if (file === undefined) return;
-    const key = refs.symbols.get(file)?.get(stmt.source.segments.at(-1)!);
-    if (key) refs.dependencies.add(key);
-  }),
-};
-
-const walkBody = (
-  body: ChartBody & { readonly kind: 'style' | 'chart' },
-  refs: FileRefSet,
-): void => {
-  const file = walkQName(body.parent, refs);
-  if (file && body.parent) {
-    const key = refs.symbols.get(file)?.get(body.parent.segments.at(-1)!);
-    if (key) refs.dependencies.add(key);
-  }
-  walkChartStmts(body, refs);
-};
-
-type TextureStmtWalker = (stmt: SourceStatement, refs: FileRefSet) => void;
-const textureWalker =
-  <K extends SourceStatement['kind']>(
-    walk: (stmt: Extract<SourceStatement, { readonly kind: K }>, refs: FileRefSet) => void,
-  ): TextureStmtWalker =>
-  (stmt, refs) =>
-    walk(stmt as Extract<SourceStatement, { readonly kind: K }>, refs);
-
-const TEXTURE_STMT_WALKERS: Readonly<Record<SourceStatement['kind'], TextureStmtWalker>> = {
-  property: textureWalker<'property'>((stmt, refs) => walkExpr(stmt.value, refs)),
-  palette: textureWalker<'palette'>((stmt, refs) => walkProps(stmt.properties, refs)),
-  'stamp-decl': textureWalker<'stamp-decl'>((stmt, refs) => {
-    if (stmt.source.kind === 'reference') walkQName(stmt.source.target, refs);
-  }),
-  chart: textureWalker<'chart'>(walkBody),
-  grain: textureWalker<'grain'>((stmt, refs) => walkExpr(stmt.seed?.value, refs)),
-  tone: noop,
-};
-
-const walkTexture = (texture: SourceTexture | null, refs: FileRefSet): void => {
-  if (!texture) return;
-  for (const stmt of texture.statements) TEXTURE_STMT_WALKERS[stmt.kind](stmt, refs);
-};
-
-const walkRigContract = (
-  decl: Extract<AssetDeclaration, { readonly kind: 'rig-contract' }>,
-  refs: FileRefSet,
-): void => {
-  walkProps(decl.frame?.properties ?? [], refs);
-  for (const j of decl.joints) {
-    walkProps(j.frame?.properties ?? [], refs);
-    walkPair(j.limits?.pitch, refs);
-    walkPair(j.limits?.yaw, refs);
-    walkPair(j.limits?.roll, refs);
-  }
-  for (const ik of decl.ikLimbs) {
-    walkExpr(ik.pole, refs);
-    walkExpr(ik.ground, refs);
-  }
-  for (const anchor of decl.anchors) walkExpr(anchor.offset, refs);
-  for (const s of decl.sockets) {
-    walkQName(s.contract, refs);
-    walkProps(s.frame?.properties ?? [], refs);
-  }
-};
-
-const walkMotionTracks = (
-  tracks: Extract<AssetDeclaration, { readonly kind: 'motion' }>['tracks'],
-  refs: FileRefSet,
-): void => {
-  for (const t of tracks) {
-    for (const k of t.keyframes) {
-      walkExpr(k.time, refs);
-      walkExpr(k.value, refs);
-      for (const a of k.curve.args) walkExpr(a, refs);
-    }
-  }
-};
-
-const walkMotionWaves = (
-  waves: Extract<AssetDeclaration, { readonly kind: 'motion' }>['waves'],
-  refs: FileRefSet,
-): void => {
-  for (const w of waves) {
-    walkExpr(w.scale, refs);
-    for (const a of w.args) walkExpr(a.value, refs);
-  }
-};
-
-const walkPoseKeys = (
-  keys: Extract<AssetDeclaration, { readonly kind: 'motion' }>['poseKeys'],
-  refs: FileRefSet,
-): void => {
-  for (const key of keys) {
-    walkExpr(key.time, refs);
-    for (const arg of key.curve.args) walkExpr(arg, refs);
-  }
-};
-
-const walkMotionExpressions = (
-  exps: Extract<AssetDeclaration, { readonly kind: 'motion' }>['expressions'],
-  refs: FileRefSet,
-): void => {
-  for (const exp of exps ?? []) {
-    for (const entry of exp.entries) {
-      walkExpr(entry.startTime, refs);
-      walkExpr(entry.endTime, refs);
-      if (entry.aperture) {
-        walkExpr(entry.aperture.close, refs);
-        walkExpr(entry.aperture.reopen, refs);
-        walkExpr(entry.aperture.stagger, refs);
-      }
-    }
-  }
-};
-
-const walkMotionExtras = (
-  decl: Extract<AssetDeclaration, { readonly kind: 'motion' }>,
-  refs: FileRefSet,
-): void => {
-  for (const ik of decl.iks) for (const fl of ik.footLocks) walkPair(fl, refs);
-  for (const s of decl.secondaries) walkProps(s.properties, refs);
-  for (const c of decl.combatOps) {
-    walkProps(c.properties, refs);
-    walkPair(c.timeRange, refs);
-  }
-  for (const cue of decl.cues) {
-    walkExpr(cue.time, refs);
-    walkExpr(cue.endTime, refs);
-    walkProps(cue.payload, refs);
-  }
-};
-
-const walkMotion = (
-  decl: Extract<AssetDeclaration, { readonly kind: 'motion' }>,
-  refs: FileRefSet,
-): void => {
-  walkQName(decl.rig, refs);
-  walkProps(decl.properties, refs);
-  walkMotionTracks(decl.tracks, refs);
-  walkMotionWaves(decl.waves, refs);
-  for (const p of decl.poses) for (const e of p.entries) walkExpr(e.value, refs);
-  walkPoseKeys(decl.poseKeys, refs);
-  for (const l of decl.layers) {
-    walkProps(l.properties, refs);
-    walkProps(l.gait?.properties ?? [], refs);
-    walkMotionTracks(l.tracks, refs);
-    walkMotionWaves(l.waves, refs);
-    walkPoseKeys(l.poseKeys, refs);
-  }
-  walkMotionExpressions(decl.expressions, refs);
-  walkMotionExtras(decl, refs);
-};
-
-const walkGeomStatements = (
-  statements: Extract<AssetDeclaration, { readonly kind: 'component' }>['geometry']['statements'],
-  refs: FileRefSet,
-): void => {
-  for (const stmt of statements) {
-    if (stmt.kind === 'geometry-property') walkExpr(stmt.value, refs);
-    else if (stmt.kind === 'geometry-block') walkGeomStatements(stmt.statements, refs);
-  }
-};
-
-type DeclWalker = (decl: AssetDeclaration, refs: FileRefSet) => void;
-const declWalker =
-  <K extends AssetDeclaration['kind']>(
-    walk: (decl: Extract<AssetDeclaration, { readonly kind: K }>, refs: FileRefSet) => void,
-  ): DeclWalker =>
-  (decl, refs) =>
-    walk(decl as Extract<AssetDeclaration, { readonly kind: K }>, refs);
-
-const DECL_WALKERS: Readonly<Record<AssetDeclaration['kind'], DeclWalker>> = {
-  design: declWalker<'design'>((decl, refs) => {
-    for (const f of decl.fields) walkExpr(f.value, refs);
-    for (const c of decl.checks) walkExpr(c.value, refs);
-  }),
-  'socket-contract': declWalker<'socket-contract'>((decl, refs) =>
-    walkProps(decl.frame?.properties ?? [], refs),
-  ),
-  'rig-contract': declWalker<'rig-contract'>(walkRigContract),
-  skeleton: declWalker<'skeleton'>((decl, refs) => {
-    walkQName(decl.implements, refs);
-    for (const b of decl.binds) {
-      walkExpr(b.parentOrigin, refs);
-      walkProps(b.frame?.properties ?? [], refs);
-    }
-  }),
-  style: declWalker<'style'>(walkBody),
-  mask: noop,
-  stamp: noop,
-  'surface-contract': declWalker<'surface-contract'>((decl, refs) => {
-    for (const ch of decl.charts) walkExpr(ch.size, refs);
-  }),
-  surface: declWalker<'surface'>((decl, refs) => {
-    walkQName(decl.contract, refs);
-    for (const prop of decl.materialProperties ?? []) walkExpr(prop.value, refs);
-    walkTexture(decl.texture, refs);
-  }),
-  motion: declWalker<'motion'>(walkMotion),
-  asset: declWalker<'asset'>((decl, refs) => {
-    walkExpr(decl.settings?.density, refs);
-    walkExpr(decl.settings?.crowd, refs);
-    walkExpr(decl.settings?.crowdFps, refs);
+const walkDecl = (decl: AssetDeclaration, refs: FileRefSet): void => {
+  if (decl.kind === 'mask' || decl.kind === 'stamp') return;
+  if (decl.kind === 'rig-contract') decl.sockets.forEach((s) => walkQName(s.contract, refs));
+  else if (decl.kind === 'skeleton') walkQName(decl.implements, refs);
+  else if (decl.kind === 'surface') walkQName(decl.contract, refs);
+  else if (decl.kind === 'motion') walkQName(decl.rig, refs);
+  else if (decl.kind === 'component') decl.ports.forEach((p) => walkQName(p.type, refs));
+  else if (decl.kind === 'asset') {
     walkQName(decl.skeleton, refs);
-    for (const m of decl.motions) walkQName(m, refs);
-    for (const u of decl.uses) {
-      walkQName(u.component, refs);
-      for (const p of u.parameterSets) walkExpr(p.value, refs);
-    }
-    for (const hz of decl.hitzones ?? []) walkExpr(hz.multiplier, refs);
-  }),
-  component: declWalker<'component'>((decl, refs) => {
-    for (const param of decl.parameters) walkExpr(param.defaultValue, refs);
-    for (const port of decl.ports) walkQName(port.type, refs);
-    for (const sb of decl.socketBindings) walkProps(sb.frame?.properties ?? [], refs);
-    walkGeomStatements(decl.geometry.statements, refs);
-  }),
+    decl.motions.forEach((m) => walkQName(m, refs));
+    decl.uses.forEach((u) => walkQName(u.component, refs));
+  }
+  walkAst(decl, refs);
 };
 
 const collectFileRefs = (
@@ -447,7 +209,7 @@ const collectFileRefs = (
       symbols,
       fileImports,
     };
-    DECL_WALKERS[decl.kind](decl, refs);
+    walkDecl(decl, refs);
     if (refs.dependencies.size)
       dependencies.set(declarationKey(localKey, decl.kind, decl.id), refs.dependencies);
   }
