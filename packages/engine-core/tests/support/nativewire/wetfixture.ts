@@ -18,8 +18,7 @@ import {
 } from '../../../src/export/targets/gltf/world/worldGltf';
 import { buildVoxelRegionMesh } from '../../../src/export/targets/gltf/world/worldMesh';
 import type { GltfDocument, GltfNode } from '../../../src/export/targets/gltf/contract';
-import { parseGlbContainer } from '../../../src/export/targets/gltf/mesh/glb';
-import { parseGlb, readAccessor, readAccessorBytes } from '../../program/blockglb';
+import { parseGlb, readAccessor, readAccessorBytes } from '../glb';
 import { compileTestWorld } from '../world';
 import { bindStaticScatterWetExposure } from '../../../../../packages/library/sdk/three/core/worldWetExposure';
 import type { AshfoxWorldManifest } from '../../../../../packages/library/sdk/three/core/worldTypes';
@@ -294,7 +293,7 @@ const verifyWorldScatter = (
   }
   const glb = compiledChunk!;
   const { doc, bin } = parseGlb(glb);
-  const requiredExtensions = parseGlbContainer<GltfDocument>(glb)?.gltf.extensionsRequired ?? [];
+  const requiredExtensions = doc.extensionsRequired ?? [];
   assert.ok(
     requiredExtensions.includes('KHR_mesh_quantization') &&
       requiredExtensions.includes('EXT_meshopt_compression'),

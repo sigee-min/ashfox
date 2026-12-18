@@ -16,16 +16,15 @@ import {
   emitVfxGlb,
   encodeCanonicalPng,
   inspectGlbPerformance,
-  parseGlbContainer,
   rasterizeCanonicalTexture,
 } from '../../src';
 import { clipTrackToClipStart } from '../../src/export/targets/gltf/vfx/clipStart';
 import { VFX_UNIT_SCALE, type VfxEmitterSpec, type VfxRecipe } from '../../src/vfx/contract';
 import { vfxClipSpans, vfxParticleLifeAt } from '../../src/vfx/particleLife';
+import { assertValidGlb, parseGlb, parseGlbJson, readAccessor } from '../support/glb';
 import { registerTest } from '../support/pending';
 import { compileShowcaseVfxRecipesCached } from '../support/showcasecache';
 import { assertGlbWindingMatchesNormals, assertWindingMatchesNormals } from '../support/winding';
-import { assertValidGlb, parseGlbJson } from './fixture';
 import { srgbFromHex, toLinear, linearChannelToSrgb } from '../../src/textures/colorSpace';
 
 // 1. Verify 8-bit soft-alpha raster + PNG roundtrip
@@ -201,32 +200,28 @@ if (compiled.ok) {
       ),
     );
     // Check KHR_materials_unlit present in GLB JSON chunk
-    const jsonLen = new DataView(product.glb.buffer, product.glb.byteOffset, 16).getUint32(
-      12,
-      true,
-    );
-    const gltf = JSON.parse(new TextDecoder().decode(product.glb.subarray(20, 20 + jsonLen)));
+    const gltf = parseGlbJson(product.glb);
     assert.ok(gltf.extensionsUsed?.includes('KHR_materials_unlit'));
-    assert.equal(gltf.materials[0].extras.ashfoxBlendMode, 'additive');
-    const elNode = gltf.nodes.find((n: { name?: string }) => n.name === 'vfx_el_main_slash');
-    assert.ok(elNode?.translation && Math.abs(elNode.translation[1] - 2 / 16) < 1e-5);
-    assert.ok(elNode.rotation && gltf.nodes[elNode.children[0]].mesh !== undefined);
-    assert.equal(elNode.children.length, 1);
+    assert.equal(gltf.materials![0]!.extras?.ashfoxBlendMode, 'additive');
+    const elNode = gltf.nodes.find((n) => n.name === 'vfx_el_main_slash');
+    assert.ok(elNode?.translation && Math.abs(elNode.translation[1]! - 2 / 16) < 1e-5);
+    assert.ok(elNode.rotation && gltf.nodes[elNode.children![0]!]!.mesh !== undefined);
+    assert.equal(elNode.children!.length, 1);
     assert.equal(gltf.skins, undefined);
-    assert.equal(gltf.materials[0].extras.ashfoxEffect.pixels[6], 10);
-    const channels = gltf.animations[0].channels as { target: { node: number; path: string } }[];
+    assert.equal(gltf.materials![0]!.extras?.ashfoxEffect?.pixels[6], 10);
+    const channels = gltf.animations![0]!.channels;
     for (const path of ['rotation', 'scale'])
       assert.ok(
         channels.some(
           (c) => c.target.node === gltf.nodes.indexOf(elNode) && c.target.path === path,
         ),
       );
-    const burst = gltf.materials.find((m: { name: string }) => m.name.startsWith('vfx_burst_'))
-      .extras.ashfoxEffect;
+    const burst = gltf.materials!.find((m) => m.name?.startsWith('vfx_burst_'))!.extras!
+      .ashfoxEffect!;
     assert.equal(burst.count, product.vfx.particleBursts[0]!.particleCount);
     assert.ok(
       Array.from(
-        { length: burst.pixels[2] },
+        { length: burst.pixels[2]! },
         (_, i) => burst.pixels.slice(8 + 4 * i, 11 + 4 * i) as number[],
       ).some(
         ([r, g, b]: number[]) =>
@@ -286,14 +281,15 @@ const glbZero = emitVfxGlb(
   ]),
 );
 assert.notEqual(Buffer.compare(glbFade, glbZero), 0);
-const zeroLen = new DataView(glbZero.buffer, glbZero.byteOffset, 16).getUint32(12, true);
-const zeroGltf = JSON.parse(new TextDecoder().decode(glbZero.subarray(20, 20 + zeroLen)));
+const zeroGltf = parseGlbJson(glbZero);
 const tint = toLinear(srgbFromHex('#ff8822'));
 const expected = toLinear(srgbFromHex('#992211')).map((v, i) => v * tint[i]!);
 expected.forEach((v, i) =>
-  assert.ok(Math.abs(zeroGltf.materials[0].pbrMetallicRoughness.baseColorFactor[i] - v) < 0.0001),
+  assert.ok(
+    Math.abs(zeroGltf.materials![0]!.pbrMetallicRoughness!.baseColorFactor![i]! - v) < 0.0001,
+  ),
 );
-assert.equal(zeroGltf.materials[0].pbrMetallicRoughness.baseColorFactor[3], 0);
+assert.equal(zeroGltf.materials![0]!.pbrMetallicRoughness!.baseColorFactor![3], 0);
 assert.ok(assertGlbWindingMatchesNormals(glbZero, 'vfx static glb') > 0);
 
 const runMixed = () => {
@@ -411,39 +407,10 @@ const testVfxClipWrapping = (): void => {
   const clip = { durationSeconds: recipe.durationSeconds, loop: recipe.loop };
   const early = burst.tracks.filter((t) => vfxParticleLifeAt(t, 0, clip) !== undefined);
   assert.ok(early.length > 0);
-  const parsed = parseGlbContainer<{
-    accessors: {
-      bufferView: number;
-      byteOffset?: number;
-      count: number;
-      type: string;
-      min: number[];
-    }[];
-    bufferViews: { byteOffset?: number; byteStride?: number }[];
-    animations: { samplers: { input: number }[] }[];
-    materials: { name: string; extras: { ashfoxEffect: { pixels: number[] } } }[];
-    skins?: unknown;
-  }>(emitVfxGlb(compiled))!;
-  const view = new DataView(
-    parsed.binChunk.buffer,
-    parsed.binChunk.byteOffset,
-    parsed.binChunk.byteLength,
-  );
-  const floats = (index: number): number[] => {
-    const acc = parsed.gltf.accessors[index]!;
-    const bv = parsed.gltf.bufferViews[acc.bufferView]!;
-    const width = { SCALAR: 1, VEC3: 3, VEC4: 4 }[acc.type as 'SCALAR' | 'VEC3' | 'VEC4'];
-    const start = (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0);
-    const stride = bv.byteStride ?? width * 4;
-    const out: number[] = [];
-    for (let i = 0; i < acc.count; i += 1)
-      for (let c = 0; c < width; c += 1)
-        out.push(view.getFloat32(start + i * stride + c * 4, true));
-    return out;
-  };
-  for (const sampler of parsed.gltf.animations[0]!.samplers) {
-    assert.ok(parsed.gltf.accessors[sampler.input]!.min[0]! >= 0);
-    assert.ok(floats(sampler.input).every((t) => t >= 0));
+  const { doc, bin } = parseGlb(emitVfxGlb(compiled));
+  for (const sampler of doc.animations![0]!.samplers) {
+    assert.ok(doc.accessors[sampler.input]!.min![0]! >= 0);
+    assert.ok(readAccessor(doc, bin, sampler.input).every((t) => t >= 0));
   }
   const evalPos = (times: readonly number[], values: readonly (readonly number[])[], t: number) => {
     if (t <= times[0]!) return values[0]!;
@@ -454,13 +421,13 @@ const testVfxClipWrapping = (): void => {
     }
     return values[values.length - 1]!;
   };
-  const data = parsed.gltf.materials.find((m) => m.name === 'vfx_burst_' + burst.id)!.extras
-    .ashfoxEffect.pixels;
+  const data = doc.materials!.find((m) => m.name === 'vfx_burst_' + burst.id)!.extras!.ashfoxEffect!
+    .pixels;
   assert.equal(data[0], clip.durationSeconds);
   assert.equal(data[1], clip.durationSeconds);
   assert.equal(data[3], VFX_UNIT_SCALE);
   assert.equal(data[2], burst.paletteColors.length);
-  assert.equal(parsed.gltf.skins, undefined);
+  assert.equal(doc.skins, undefined);
   for (const track of early) {
     const offset = 8 + 4 * data[2]! + track.particleIndex * 8;
     const [start, scale, stop, birthTime, deathTime] = data.slice(offset, offset + 5) as [

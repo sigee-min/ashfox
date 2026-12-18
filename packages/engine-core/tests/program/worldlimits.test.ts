@@ -27,7 +27,7 @@ import { solveStreetGraph } from '../../src/compiler/world/village/streetGraph';
 import { chunkLodBlockSizes } from '../../src/export/targets/gltf/world/worldBorder';
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
-import { decodePrimitive, parseGlb } from './blockglb';
+import { decodePrimitive, parseGlb } from '../support/glb';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { WORLD_SETTLEMENT_TIERS, type WorldSettlementTier } from '../../src/project/world/contract';
 import {

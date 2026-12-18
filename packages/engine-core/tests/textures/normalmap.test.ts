@@ -6,7 +6,6 @@ import {
   exportProductionProjectResolved,
   exportStructureGltfResolved,
   openAssetProject,
-  parseGlbContainer,
   rasterizeTexture,
 } from '../../src';
 import { computeOrthogonalTangents } from '../../src/export/targets/gltf/mesh/tangent';
@@ -14,18 +13,10 @@ import { applyCurvaturePbr, bakeChartCurvatureMask } from '../../src/textures/cu
 import { synthesizeNormalMapRgba } from '../../src/textures/normalMap';
 import { resolvePbrMapPngBytes } from '../../src/textures/pbrMaps';
 import { modelSurfaceField, modelSurfaceRoughness } from '../../src/textures/surface/surfaceField';
+import { assertValidGlb, parseGlb } from '../support/glb';
 import { registerTest } from '../support/pending';
 import { loadStdLibsCached, sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 import { testStructureSource } from '../support/structuresource';
-
-const validator = require('gltf-validator') as {
-  validateBytes: (data: Uint8Array) => Promise<{
-    issues: {
-      numErrors: number;
-      messages: { severity: number; message: string }[];
-    };
-  }>;
-};
 
 const wsConfig = JSON.stringify({
   format: 'ashfox-workspace',
@@ -56,28 +47,6 @@ const compileOne = (source: string) =>
     [{ path: 'assets/models/main.ashfox', source }],
     loadStdLibsCached(),
   );
-
-interface TestGltfDoc {
-  samplers?: Array<{ magFilter?: number; minFilter?: number }>;
-  textures?: Array<{ sampler?: number; source?: number }>;
-  images?: Array<{ bufferView?: number }>;
-  materials: Array<{
-    pbrMetallicRoughness?: {
-      baseColorTexture?: { index: number };
-      metallicRoughnessTexture?: { index: number };
-    };
-    normalTexture?: { index: number };
-  }>;
-  meshes: Array<{ primitives: Array<{ attributes: Record<string, number>; material?: number }> }>;
-  accessors: Array<{ type: string }>;
-  bufferViews: Array<{ byteOffset?: number; byteLength: number }>;
-}
-
-const parseGlb = (glb: Uint8Array) => {
-  const parsed = parseGlbContainer<TestGltfDoc>(glb);
-  assert.ok(parsed);
-  return { gltf: parsed.gltf, bin: parsed.binChunk };
-};
 
 const testScharrNormalSynthesis = (): void => {
   const flat = new Float32Array(16 * 16).fill(0.5);
@@ -276,8 +245,8 @@ const testZeroOverheadAndActiveNormalGltf = async (): Promise<void> => {
   const offTex = Object.values(off.prod.model.textures)[0]!;
   assert.equal(offTex.pbr?.normal, undefined, 'normal_strength = 0 omits normal raster');
   const offParsed = parseGlb(off.glb);
-  assert.equal(offParsed.gltf.materials[0]!.normalTexture, undefined);
-  assert.equal(offParsed.gltf.meshes[0]!.primitives[0]!.attributes.TANGENT, undefined);
+  assert.equal(offParsed.doc.materials![0]!.normalTexture, undefined);
+  assert.equal(offParsed.doc.meshes[0]!.primitives[0]!.attributes.TANGENT, undefined);
 
   const maps = new Set<string>();
   for (const grain of ['soft', 'fur', 'wood', 'cloth', 'brushed', 'clustered']) {
@@ -312,34 +281,33 @@ const testZeroOverheadAndActiveNormalGltf = async (): Promise<void> => {
     assert.ok(onTex.pbr?.normal, 'active normal_strength emits shared normal raster');
     assert.ok(onTex.pbr?.metallicRoughness, 'active edge_wear emits shared MR+AO raster');
     const parsed = parseGlb(on.glb);
-    assert.equal(parsed.gltf.meshes[0]!.primitives.length, 1, '0 extra draw calls');
-    const prim = parsed.gltf.meshes[0]!.primitives[0]!;
+    assert.equal(parsed.doc.meshes[0]!.primitives.length, 1, '0 extra draw calls');
+    const prim = parsed.doc.meshes[0]!.primitives[0]!;
     assert.ok(prim.attributes.TANGENT !== undefined, 'emits TANGENT attribute');
-    const mat = parsed.gltf.materials[prim.material!]!;
+    const mat = parsed.doc.materials![prim.material!]!;
     assert.ok(
       mat.normalTexture !== undefined && mat.pbrMetallicRoughness?.metallicRoughnessTexture,
     );
     const readGlbPng = (texIdx: number) => {
-      const img = parsed.gltf.images![parsed.gltf.textures![texIdx]!.source!]!;
-      const bv = parsed.gltf.bufferViews[img.bufferView!]!;
+      const img = parsed.doc.images![parsed.doc.textures![texIdx]!.source!]!;
+      const bv = parsed.doc.bufferViews[img.bufferView!]!;
       return decodePngBytesRgba(
-        parsed.bin.subarray(bv.byteOffset ?? 0, (bv.byteOffset ?? 0) + bv.byteLength),
+        parsed.binBytes.subarray(bv.byteOffset ?? 0, (bv.byteOffset ?? 0) + bv.byteLength),
       );
     };
     const baseTexIdx = mat.pbrMetallicRoughness.baseColorTexture!.index;
     const mrTexIdx = mat.pbrMetallicRoughness.metallicRoughnessTexture.index;
     const normTexIdx = mat.normalTexture.index;
     for (const tid of [baseTexIdx, mrTexIdx, normTexIdx]) {
-      const s = parsed.gltf.samplers![parsed.gltf.textures![tid]!.sampler!]!;
+      const s = parsed.doc.samplers![parsed.doc.textures![tid]!.sampler!]!;
       assert.deepEqual([s.magFilter, s.minFilter], [9728, 9984]);
     }
     const decodedNorm = readGlbPng(normTexIdx);
     const decodedMr = readGlbPng(mrTexIdx);
     assert.ok(decodedNorm && decodedMr);
-    const tanAcc = parsed.gltf.accessors[prim.attributes.TANGENT!]!;
+    const tanAcc = parsed.doc.accessors[prim.attributes.TANGENT!]!;
     assert.equal(tanAcc.type, 'VEC4');
-    const rep = await validator.validateBytes(on.glb);
-    assert.equal(rep.issues.numErrors, 0, JSON.stringify(rep.issues.messages));
+    await assertValidGlb(on.glb, 'normalmap_on');
   }
 
   // Uniform single-color material retains continuous normal relief & bounded roughness with unchanged albedo.
@@ -446,12 +414,11 @@ model main {
   const glbFile = bundle.files.find((f) => f.path.endsWith('.glb'));
   assert.ok(glbFile && glbFile.kind === 'binary');
   const parsed = parseGlb(glbFile.data);
-  assert.ok(parsed.gltf.materials.some((m) => m.normalTexture !== undefined));
+  assert.ok(parsed.doc.materials!.some((m) => m.normalTexture !== undefined));
   assert.ok(
-    parsed.gltf.meshes.some((m) => m.primitives.some((p) => p.attributes.TANGENT !== undefined)),
+    parsed.doc.meshes.some((m) => m.primitives.some((p) => p.attributes.TANGENT !== undefined)),
   );
-  const rep = await validator.validateBytes(glbFile.data);
-  assert.equal(rep.issues.numErrors, 0, JSON.stringify(rep.issues.messages));
+  await assertValidGlb(glbFile.data, 'kiln_hall');
 };
 
 const run = async (): Promise<void> => {

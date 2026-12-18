@@ -8,7 +8,6 @@ import {
   encodeCanonicalPng,
   exportProductionProjectResolved,
   openAssetProject,
-  parseGlbContainer,
   rasterizeTexture,
   readExportAdapterInput,
   readGlbAshfoxMeta,
@@ -28,7 +27,7 @@ import { readGameAssetManifest } from '../../../asset-build/src/packs/game/read'
 import { digest } from '../../../asset-build/src/shared/digest';
 import type { CatalogAsset } from '../../../asset-build/src/bundle/contract';
 import { loadStdLibsCached } from '../support/stdlibs';
-import { assertValidGlb as validateGlb, SELF_CONTAINED_GLB_OPTIONS } from './fixture';
+import { assertValidGlb as validateGlb, parseGlbJson, SELF_CONTAINED_GLB_OPTIONS } from './fixture';
 
 const bipedSlots = armorJoints('biped'),
   quadSlots = armorJoints('quadruped');
@@ -66,9 +65,7 @@ const exportModelProductToGlb = async (
   );
   const glbFile = bundle.files.find((f) => f.kind === 'binary' && f.role === 'model');
   assert.ok(glbFile?.kind === 'binary');
-  const parsed = parseGlbContainer<GltfDocument>(glbFile.data);
-  assert.ok(parsed);
-  return { bytes: glbFile.data, gltf: parsed.gltf };
+  return { bytes: glbFile.data, gltf: parseGlbJson<GltfDocument>(glbFile.data) };
 };
 
 const compileModelToGlb = async (

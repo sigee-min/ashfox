@@ -18,8 +18,8 @@ import {
   type StructureSourceUnit,
 } from '../../src/index';
 import { compileDirectoryWorkspace } from '../support/camera';
+import { assertValidGlb, parseGlb, SELF_CONTAINED_GLB_OPTIONS } from '../support/glb';
 import { testStructureSource } from '../support/structuresource';
-const validator = require('gltf-validator');
 const relPosix = (_owner: string, spec: string): string => spec;
 const FILE = 'trees/oak_test.ashfox';
 const BOTH = 'bark = oak_log; leaves = oak_leaves;';
@@ -447,34 +447,20 @@ const exportGlb = async (p: StructureProduct): Promise<Uint8Array> => {
   return glb.data;
 };
 
-const glbImages = (glb: Uint8Array) => {
-  const view = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
-  const jsonLen = view.getUint32(12, true);
-  const json = JSON.parse(Buffer.from(glb.subarray(20, 20 + jsonLen)).toString('utf8'));
-  const binStart = 20 + jsonLen + 8;
-  return { json, bin: glb.subarray(binStart) };
-};
-
 const main = async (): Promise<void> => {
   // The first meshopt-compressed export in a process differs from every later one (cross-process
   // stable); warm the encoder so the double-compile comparison below measures the tree pipeline.
   await exportGlb(compile(TREE_SRC));
   const glb = await exportGlb(product);
-  const report = await validator.validateBytes(glb, {
-    externalResourceFunction: async () => {
-      throw new Error('GLB must be self-contained');
-    },
-  });
-  assert.equal(report.issues.numErrors, 0, JSON.stringify(report.issues.messages));
-  assert.equal(report.issues.numWarnings, 0, JSON.stringify(report.issues.messages));
+  await assertValidGlb(glb, 'oak_test', { ...SELF_CONTAINED_GLB_OPTIONS, allowWarnings: false });
   assert.deepEqual(await exportGlb(compile(TREE_SRC)), glb, 'GLB bytes are deterministic');
 
-  const { json, bin } = glbImages(glb);
-  const cutout = (json.materials ?? []).find((m: { alphaMode?: string }) => m.alphaMode === 'MASK');
+  const { doc: json, binBytes: bin } = parseGlb(glb);
+  const cutout = (json.materials ?? []).find((m) => m.alphaMode === 'MASK');
   assert.ok(cutout, 'leaves export as an alpha-mask cutout material');
-  const texIndex = cutout.pbrMetallicRoughness.baseColorTexture.index;
-  const image = json.images[json.textures[texIndex].source];
-  const bv = json.bufferViews[image.bufferView];
+  const texIndex = cutout.pbrMetallicRoughness!.baseColorTexture!.index;
+  const image = json.images![json.textures![texIndex]!.source!]!;
+  const bv = json.bufferViews[image.bufferView!]!;
   const png = decodePngBytesRgba(
     bin.subarray(bv.byteOffset ?? 0, (bv.byteOffset ?? 0) + bv.byteLength),
   );

@@ -15,6 +15,7 @@ import { readWorldManifest } from '../../../../packages/library/sdk/spec/worldMa
 import { countDistinctWaterLooks } from '../../src/export/targets/gltf/world/worldWaterBody';
 import { parseWorldSource } from '../../src/project/world';
 import { emitGlslCore, gf, gv, probeSwitch, runWebgl2Probes } from '../support/chromeHarness';
+import { parseGlbJson, type GlbDoc } from '../support/glb';
 import { compileWithStdLook, testWorldWater } from '../support/look';
 import { registerTest } from '../support/pending';
 import { readGlbWaterVertices } from '../support/winding';
@@ -28,21 +29,6 @@ ${extra}
 }
 `;
 
-const parseGlbJson = (glb: Uint8Array) => {
-  const len = new DataView(glb.buffer, glb.byteOffset, glb.byteLength).getUint32(12, true);
-  return JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + len))) as {
-    materials?: {
-      name?: string;
-      doubleSided?: boolean;
-      extras?: { ashfoxWater?: { bodyIndex?: number; flowSpeed?: number } };
-    }[];
-    meshes?: {
-      name?: string;
-      primitives: { attributes?: Record<string, number>; material?: number }[];
-    }[];
-  };
-};
-
 const multiBodyWorld = (extra = ''): string => `ashfox 1
 world multibody_probe {
   terrain { size = 64u; chunk_size = 64u; seed = 7; edge = ocean; hydrology { rivers = 1; lakes = true; } }
@@ -51,7 +37,7 @@ world multibody_probe {
 ${extra}}
 `;
 
-const waterPrimitives = (doc: ReturnType<typeof parseGlbJson>, meshName: string) => {
+const waterPrimitives = (doc: GlbDoc, meshName: string) => {
   const mesh = doc.meshes?.find((m) => m.name === meshName);
   assert.ok(mesh, meshName);
   return mesh.primitives.map((p) => {

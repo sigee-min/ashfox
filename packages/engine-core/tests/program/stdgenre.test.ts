@@ -11,7 +11,7 @@ import {
 import { registerTest } from '../support/pending';
 import { loadStdLibsCached } from '../support/stdlibs';
 import { workspaceJson } from './asset/fixture';
-import { decodePrimitive, parseGlb } from './blockglb';
+import { decodePrimitive, parseGlb } from '../support/glb';
 
 const STD_DIR = path.join(path.resolve(__dirname, '../../../..'), 'packages/library/std');
 const virtualLibs = loadStdLibsCached();
