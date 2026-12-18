@@ -251,10 +251,14 @@
 		crowd.world = self
 		_bound_crowds.append(crowd)
 		_sync_crowd(crowd)
+		_apply_crowd_shore_params(crowd)
 
 	func _sync_crowd(crowd: CrowdHandle) -> void:
 		_deliver(crowd.materials, _apply_crowd_wetness)
 		crowd.sync_wet_exposure(query_wet_exposure_at)
+
+	func _apply_crowd_shore_params(crowd: CrowdHandle) -> void:
+		_deliver(crowd.materials, _apply_shore_params_to_mat)
 
 	func unbind_crowd(crowd: CrowdHandle) -> void:
 		_bound_crowds.erase(crowd)
@@ -270,6 +274,7 @@
 		actor._wet_world = self
 		_bound_actors.append(actor)
 		actor.tree_exiting.connect(unbind_actor.bind(actor))
+		_apply_actor_shore_params(actor)
 		sync_actor_wet_exposure(actor)
 
 	func unbind_actor(actor: AshfoxActor) -> void:
@@ -292,6 +297,15 @@
 			if mi.mesh != null and not mi.tree_exiting.is_connected(release):
 				mi.tree_exiting.connect(release)
 		return exp
+
+	func _apply_actor_shore_params(actor: Node3D) -> void:
+		for mi in _actor_meshes(actor):
+			var owned: Dictionary = mi.get_meta("ashfox_actor_wet_variants", {})
+			for surface in owned.keys():
+				var entry: Dictionary = owned[surface]
+				var sm := entry.get("material") as ShaderMaterial
+				if sm != null and not str(entry.get("binding", "")).is_empty() and mi.get_active_material(surface) == sm:
+					_apply_shore_params_to_mat(sm)
 
 	func _release_actor_mesh(mi: MeshInstance3D) -> void:
 		var release := _release_actor_mesh.bind(mi)
