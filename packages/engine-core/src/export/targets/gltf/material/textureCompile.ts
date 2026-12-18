@@ -1,11 +1,9 @@
-import { PBR_MAP_KEYS, type TextureAsset, type TextureMapRole } from '../../../../model/texture';
+import { PBR_MAP_KEYS, type TextureAsset } from '../../../../model/texture';
 import { resolveAssetTextureFilter } from '../../../../model/textureFilter';
 import { resolvePbrMapPngBytes } from '../../../../textures/pbrMaps';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { rasterizeTexture } from '../../../../textures/textureRecipe/raster';
 import type { ExportAdaptedDocument } from '../../../adapter';
-import { ensureGltfSampler, type MegaAtlasRect } from './atlasPack';
-import type { GltfBinaryWriter } from '../mesh/binary';
 import type {
   BoundGltf,
   GltfBuildOptions,
@@ -17,6 +15,8 @@ import type {
   MaterialImageBinding,
   MaterialImages,
 } from '../contract';
+import type { GltfBinaryWriter } from '../mesh/binary';
+import { ensureGltfSampler, pushGltfImageTexture, type MegaAtlasRect } from './atlasPack';
 import { createGltfMaterial } from './material';
 import { collectNodeTextureUsage, packModelMegaAtlases, type NodeTextureUsage } from './megaAtlas';
 import { requireResolvedTexture } from './textures';
@@ -30,8 +30,9 @@ const imageReference = (document: MaterialTable, textureIndex: number) => {
     imageIndex === undefined ||
     !Number.isSafeInteger(imageIndex) ||
     !document.images?.[imageIndex]
-  )
+  ) {
     throw new TypeError('Invalid GLB texture reference');
+  }
   return { textureIndex, imageIndex };
 };
 
@@ -70,8 +71,9 @@ export const bindMaterialImages = (
       byTexture.set(key, { ...slots, materialIndices: [index] });
       continue;
     }
-    if (!sameMaterialImages(group, slots))
+    if (!sameMaterialImages(group, slots)) {
       throw new TypeError(`Inconsistent material bindings for texture ${key}`);
+    }
     group.materialIndices.push(index);
   }
   const imageBindings = new Map<string, MaterialImageBinding>();
@@ -82,13 +84,6 @@ export const bindMaterialImages = (
     imageBindings.set(id, group);
   }
   return { materialByTextureId, imageBindings };
-};
-
-const textureMimeType = (texture: TextureAsset): 'image/png' | 'image/jpeg' => {
-  if (texture.source.contentType !== 'image/png' && texture.source.contentType !== 'image/jpeg') {
-    throw new Error(`Texture "${texture.id}" is not a core glTF PNG or JPEG image.`);
-  }
-  return texture.source.contentType;
 };
 
 const materialForTexture = (
@@ -124,92 +119,21 @@ interface CompiledGltfTextures
   readonly uvRectByTextureId: ReadonlyMap<string, MegaAtlasRect>;
 }
 
-const embeddedTextureImage = (
+const resolveBaseBytes = (
   document: ExportAdaptedDocument,
   texture: TextureAsset,
-  mimeType: 'image/png' | 'image/jpeg',
-  writer: GltfBinaryWriter,
   options: GltfBuildOptions,
-): GltfImage => {
+): Uint8Array => {
   const resolved =
     options.resolvedTextures?.get(texture.id) ??
     (texture.raster !== undefined
       ? { bytes: encodeCanonicalPng(rasterizeTexture(document, texture)), contentType: 'image/png' }
       : undefined);
-  const checked = requireResolvedTexture(
+  return requireResolvedTexture(
     texture,
     resolved === undefined ? undefined : new Map([[texture.id, resolved]]),
-  );
-  return {
-    bufferView: writer.addBufferView(checked.bytes),
-    mimeType,
-    name: texture.name,
-  };
+  ).bytes;
 };
-
-const appendAuxPbrTexture = (
-  texture: TextureAsset,
-  role: Exclude<TextureMapRole, 'baseColor'>,
-  writer: GltfBinaryWriter,
-  samplers: GltfSampler[],
-  images: GltfImage[],
-  gltfTextures: GltfTexture[],
-): number | undefined => {
-  const bytes = resolvePbrMapPngBytes(texture.pbr?.[role]);
-  if (!bytes) return undefined;
-  const samplerIdx = ensureGltfSampler(samplers, resolveAssetTextureFilter(texture));
-  const imgIdx = images.length;
-  const label = `${texture.name}_${role === 'metallicRoughness' ? 'mr' : role}`;
-  images.push({
-    bufferView: writer.addBufferView(bytes),
-    mimeType: 'image/png',
-    name: label,
-  });
-  const texIdx = gltfTextures.length;
-  gltfTextures.push({ sampler: samplerIdx, source: imgIdx, name: label });
-  return texIdx;
-};
-
-const appendColorTexture = (
-  document: ExportAdaptedDocument,
-  texture: TextureAsset,
-  writer: GltfBinaryWriter,
-  options: GltfBuildOptions,
-  samplers: GltfSampler[],
-  images: GltfImage[],
-  gltfTextures: GltfTexture[],
-): number => {
-  const mimeType = textureMimeType(texture);
-  const samplerIdx = ensureGltfSampler(samplers, resolveAssetTextureFilter(texture));
-  const imageIdx = images.length;
-  images.push(embeddedTextureImage(document, texture, mimeType, writer, options));
-  const baseTexIdx = gltfTextures.length;
-  gltfTextures.push({ sampler: samplerIdx, source: imageIdx, name: texture.name });
-  return baseTexIdx;
-};
-
-const appendPbrTexturesForEntry = (
-  texture: TextureAsset,
-  writer: GltfBinaryWriter,
-  acc: TextureTables,
-): Readonly<{ readonly mrTexIdx?: number; readonly normalTexIdx?: number }> => ({
-  mrTexIdx: appendAuxPbrTexture(
-    texture,
-    'metallicRoughness',
-    writer,
-    acc.samplers,
-    acc.images,
-    acc.gltfTextures,
-  ),
-  normalTexIdx: appendAuxPbrTexture(
-    texture,
-    'normal',
-    writer,
-    acc.samplers,
-    acc.images,
-    acc.gltfTextures,
-  ),
-});
 
 const compileSingleGltfTexture = (
   document: ExportAdaptedDocument,
@@ -221,32 +145,50 @@ const compileSingleGltfTexture = (
   materialByTextureId: Map<string, number>,
   singleSidedMaterialByTextureId: Map<string, number>,
 ): void => {
-  const baseTexIdx = appendColorTexture(
-    document,
-    texture,
+  if (texture.source.contentType !== 'image/png' && texture.source.contentType !== 'image/jpeg') {
+    throw new Error(`Texture "${texture.id}" is not a core glTF PNG or JPEG image.`);
+  }
+  const samplerIdx = ensureGltfSampler(acc.samplers, resolveAssetTextureFilter(texture));
+  const baseTexIdx = pushGltfImageTexture(
+    resolveBaseBytes(document, texture, options),
+    texture.name,
+    samplerIdx,
     writer,
-    options,
-    acc.samplers,
-    acc.images,
-    acc.gltfTextures,
+    acc,
+    texture.source.contentType,
   );
-  const { mrTexIdx, normalTexIdx } = appendPbrTexturesForEntry(texture, writer, acc);
+  const mrBytes = resolvePbrMapPngBytes(texture.pbr?.metallicRoughness);
+  const mrTexIdx = mrBytes
+    ? pushGltfImageTexture(mrBytes, `${texture.name}_mr`, samplerIdx, writer, acc)
+    : undefined;
+  const normalBytes = resolvePbrMapPngBytes(texture.pbr?.normal);
+  const normalTexIdx = normalBytes
+    ? pushGltfImageTexture(normalBytes, `${texture.name}_normal`, samplerIdx, writer, acc)
+    : undefined;
   const onPlane = usage.planeTextureIds.has(texture.id);
   const onNonPlane = usage.nonPlaneTextureIds.has(texture.id) || !onPlane;
   if (onPlane && !onNonPlane && texture.renderSides === 'double') {
-    const ssIdx = acc.materials.length;
-    acc.materials.push(materialForTexture(texture, baseTexIdx, true, true, mrTexIdx, normalTexIdx));
+    const ssIdx =
+      acc.materials.push(
+        materialForTexture(texture, baseTexIdx, true, true, mrTexIdx, normalTexIdx),
+      ) - 1;
     materialByTextureId.set(texture.id, ssIdx);
     singleSidedMaterialByTextureId.set(texture.id, ssIdx);
     return;
   }
-  materialByTextureId.set(texture.id, acc.materials.length);
-  acc.materials.push(
-    materialForTexture(texture, baseTexIdx, onPlane, false, mrTexIdx, normalTexIdx),
+  materialByTextureId.set(
+    texture.id,
+    acc.materials.push(
+      materialForTexture(texture, baseTexIdx, onPlane, false, mrTexIdx, normalTexIdx),
+    ) - 1,
   );
   if (onPlane && texture.renderSides === 'double') {
-    singleSidedMaterialByTextureId.set(texture.id, acc.materials.length);
-    acc.materials.push(materialForTexture(texture, baseTexIdx, true, true, mrTexIdx, normalTexIdx));
+    singleSidedMaterialByTextureId.set(
+      texture.id,
+      acc.materials.push(
+        materialForTexture(texture, baseTexIdx, true, true, mrTexIdx, normalTexIdx),
+      ) - 1,
+    );
   }
 };
 
@@ -259,12 +201,7 @@ export const compileGltfTextures = (
 ): CompiledGltfTextures => {
   const materialByTextureId = new Map<string, number>();
   const singleSidedMaterialByTextureId = new Map<string, number>();
-  const acc = {
-    samplers: [] as GltfSampler[],
-    materials: [] as GltfMaterial[],
-    images: [] as GltfImage[],
-    gltfTextures: [] as GltfTexture[],
-  };
+  const acc: TextureTables = { samplers: [], materials: [], images: [], gltfTextures: [] };
   const usage = collectNodeTextureUsage(document);
   const packed = packModelMegaAtlases(
     document,
@@ -276,8 +213,8 @@ export const compileGltfTextures = (
     materialByTextureId,
     singleSidedMaterialByTextureId,
   );
-  textures.forEach((texture) => {
-    if (packed.packedTextureIds.has(texture.id)) return;
+  for (const texture of textures) {
+    if (packed.packedTextureIds.has(texture.id)) continue;
     compileSingleGltfTexture(
       document,
       texture,
@@ -288,7 +225,7 @@ export const compileGltfTextures = (
       materialByTextureId,
       singleSidedMaterialByTextureId,
     );
-  });
+  }
   return {
     ...acc,
     ...bindMaterialImages(

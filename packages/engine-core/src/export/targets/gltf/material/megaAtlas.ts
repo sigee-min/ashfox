@@ -1,25 +1,23 @@
 import { decodePngBytesRgba } from '../../../../audit/raster/pngDecode';
-import type { AssetId, ProjectDocument, SceneNode, TextureAsset } from '../../../../model';
+import type { AssetId, ProjectDocument, TextureAsset } from '../../../../model';
 import { resolveMaterialPolicy } from '../../../../model/materialPolicy';
 import { resolvePackedAtlasFilter } from '../../../../model/textureFilter';
 import { effectivelyVisibleSceneNodeIds } from '../../../../sceneVisibility';
-import type { PackedAtlasLayout } from '../../../../textures/atlas/contract';
-import { packShelfAtlas } from '../../../../textures/atlas/pack';
 import {
   canonicalRgbaBackingBuffer,
   rasterizeTexture,
 } from '../../../../textures/textureRecipe/raster';
 import type { ExportAdaptedDocument } from '../../../adapter';
 import type { ResolvedBlob } from '../../../contract';
+import type { GltfImage, GltfMaterial, GltfSampler, GltfTexture } from '../contract';
+import type { GltfBinaryWriter } from '../mesh/binary';
 import {
-  blitAtlasAuxChannel,
-  blitPaddedRgba,
+  assembleAtlasPage,
   ensureGltfSampler,
-  encodeAtlasPng,
+  packShelfGroups,
+  publishPbrChannelPngs,
   type MegaAtlasRect,
 } from './atlasPack';
-import type { GltfBinaryWriter } from '../mesh/binary';
-import type { GltfImage, GltfMaterial, GltfSampler, GltfTexture } from '../contract';
 import { createGltfMaterial } from './material';
 
 export interface NodeTextureUsage {
@@ -35,27 +33,12 @@ const faceUvOutOfRange = (
   tex: TextureAsset | undefined,
 ): boolean => {
   if (!uv || !tex) return false;
-  const minU = Math.min(uv[0], uv[2]);
-  const maxU = Math.max(uv[0], uv[2]);
-  const minV = Math.min(uv[1], uv[3]);
-  const maxV = Math.max(uv[1], uv[3]);
-  return minU < -1e-4 || minV < -1e-4 || maxU > tex.width + 1e-4 || maxV > tex.height + 1e-4;
-};
-
-const scanNodeFaces = (
-  node: SceneNode,
-  textures: Readonly<Record<string, TextureAsset>>,
-  planeIds: Set<string>,
-  nonPlaneIds: Set<string>,
-  tiledIds: Set<string>,
-): void => {
-  if (node.kind === 'bone' || node.kind === 'locator') return;
-  const target = node.kind === 'plane' ? planeIds : nonPlaneIds;
-  for (const face of Object.values(node.faces)) {
-    if (!face.enabled || face.textureId === null) continue;
-    target.add(face.textureId);
-    if (faceUvOutOfRange(face.uv, textures[face.textureId])) tiledIds.add(face.textureId);
-  }
+  return (
+    Math.min(uv[0], uv[2]) < -1e-4 ||
+    Math.min(uv[1], uv[3]) < -1e-4 ||
+    Math.max(uv[0], uv[2]) > tex.width + 1e-4 ||
+    Math.max(uv[1], uv[3]) > tex.height + 1e-4
+  );
 };
 
 /** Collect visible plane vs non-plane texture usage and out-of-bounds tiled textures. */
@@ -65,13 +48,23 @@ export const collectNodeTextureUsage = (document: ProjectDocument): NodeTextureU
   const nonPlaneTextureIds = new Set<string>();
   const tiledTextureIds = new Set<string>();
   for (const node of Object.values(document.scene.nodes)) {
-    if (!visible.has(node.id)) continue;
-    scanNodeFaces(node, document.textures, planeTextureIds, nonPlaneTextureIds, tiledTextureIds);
+    if (!visible.has(node.id) || node.kind === 'bone' || node.kind === 'locator') continue;
+    const target = node.kind === 'plane' ? planeTextureIds : nonPlaneTextureIds;
+    for (const face of Object.values(node.faces)) {
+      if (!face.enabled || face.textureId === null) continue;
+      target.add(face.textureId);
+      if (faceUvOutOfRange(face.uv, document.textures[face.textureId])) {
+        tiledTextureIds.add(face.textureId);
+      }
+    }
   }
   return { planeTextureIds, nonPlaneTextureIds, tiledTextureIds };
 };
 
 interface ResolvedTexRgba {
+  readonly id: string;
+  readonly width: number;
+  readonly height: number;
   readonly tex: TextureAsset;
   readonly base: Uint8Array;
   readonly masked: boolean;
@@ -84,19 +77,22 @@ const resolveTextureRgba = (
   resolvedTextures: ReadonlyMap<AssetId, ResolvedBlob> | undefined,
 ): ResolvedTexRgba | null => {
   if (tex.source.contentType !== 'image/png') return null;
-  let baseBytes: Uint8Array | undefined;
+  let base: Uint8Array;
   if (tex.raster) {
     const r = rasterizeTexture(document, tex);
-    baseBytes = canonicalRgbaBackingBuffer(r.rgba) ?? r.rgba.copy();
+    base = canonicalRgbaBackingBuffer(r.rgba) ?? r.rgba.copy();
   } else {
     const resolved = resolvedTextures?.get(tex.id);
     const decoded = resolved ? decodePngBytesRgba(resolved.bytes) : null;
     if (!decoded || decoded.width !== tex.width || decoded.height !== tex.height) return null;
-    baseBytes = decoded.rgba;
+    base = decoded.rgba;
   }
   return {
+    id: tex.id,
+    width: tex.width,
+    height: tex.height,
     tex,
-    base: baseBytes,
+    base,
     masked: planeTextureIds.has(tex.id),
   };
 };
@@ -104,24 +100,7 @@ const resolveTextureRgba = (
 /** Groups textures whose serialized material policy is identical (the bucket material's source). */
 const renderStateBucketKey = (tex: TextureAsset): string => {
   const p = resolveMaterialPolicy(tex, { masked: false, doubleSided: false });
-  const nScale = p.unlit ? 1 : p.normalScale;
-  return `${tex.sampling}|${tex.renderMode}|${p.unlit ? 'U' : 'L'}|${p.blendMode ?? ''}|${p.alphaMode}|${nScale}`;
-};
-
-const pushAtlasPngImage = (
-  rgba: Uint8Array,
-  width: number,
-  height: number,
-  label: string,
-  samplerIdx: number,
-  writer: GltfBinaryWriter,
-  images: GltfImage[],
-  gltfTextures: GltfTexture[],
-): number => {
-  const png = encodeAtlasPng(width, height, rgba);
-  const imgIdx =
-    images.push({ bufferView: writer.addBufferView(png), mimeType: 'image/png', name: label }) - 1;
-  return gltfTextures.push({ sampler: samplerIdx, source: imgIdx, name: label }) - 1;
+  return `${tex.sampling}|${tex.renderMode}|${p.unlit ? 'U' : 'L'}|${p.blendMode ?? ''}|${p.alphaMode}|${p.unlit ? 1 : p.normalScale}`;
 };
 
 const buildAtlasMaterialsForBucket = (
@@ -161,229 +140,24 @@ const buildAtlasMaterialsForBucket = (
     const onPlane = usage.planeTextureIds.has(tex.id);
     const onNonPlane = usage.nonPlaneTextureIds.has(tex.id) || !onPlane;
     const isDouble = tex.renderSides === 'double';
-    if (onNonPlane) materialByTextureId.set(tex.id, ensureMat(isDouble));
-    else materialByTextureId.set(tex.id, ensureMat(false));
+    materialByTextureId.set(tex.id, ensureMat(onNonPlane ? isDouble : false));
     if (onPlane && isDouble) singleSidedMaterialByTextureId.set(tex.id, ensureMat(false));
   }
 };
 
-interface MegaAtlasBucketPack {
-  readonly packedTextureIds: ReadonlySet<string>;
-  readonly uvRectByTextureId: ReadonlyMap<string, MegaAtlasRect>;
+interface MegaAtlasTables {
+  readonly samplers: GltfSampler[];
+  readonly materials: GltfMaterial[];
+  readonly images: GltfImage[];
+  readonly gltfTextures: GltfTexture[];
 }
 
-const paintBucketEntries = (
-  entries: readonly ResolvedTexRgba[],
-  layout: PackedAtlasLayout,
-  hasMasked: boolean,
-  baseRgba: Uint8Array,
-  mrRgba: Uint8Array | undefined,
-  normRgba: Uint8Array | undefined,
-  packedTextureIds: Set<string>,
-  uvRectByTextureId: Map<string, MegaAtlasRect>,
-): void => {
-  const [w, h] = [layout.width, layout.height];
-  for (const entry of entries) {
-    const p = layout.placements.get(entry.tex.id)!;
-    packedTextureIds.add(entry.tex.id);
-    uvRectByTextureId.set(entry.tex.id, {
-      u0: p.x / w,
-      v0: p.y / h,
-      uSpan: p.width / w,
-      vSpan: p.height / h,
-    });
-    blitPaddedRgba(
-      baseRgba,
-      w,
-      entry.base,
-      p.width,
-      p.height,
-      p.x,
-      p.y,
-      ATLAS_PAD_PX,
-      hasMasked && !entry.masked,
-    );
-    if (mrRgba) {
-      const r = Math.round((entry.tex.pbr?.roughness ?? 0.88) * 255);
-      const m = Math.round((entry.tex.pbr?.metallic ?? 0) * 255);
-      blitAtlasAuxChannel(mrRgba, w, entry.tex.pbr?.metallicRoughness, p, ATLAS_PAD_PX, [
-        255,
-        r,
-        m,
-        255,
-      ]);
-    }
-    if (normRgba) {
-      blitAtlasAuxChannel(
-        normRgba,
-        w,
-        entry.tex.pbr?.normal,
-        p,
-        ATLAS_PAD_PX,
-        [128, 128, 255, 255],
-      );
-    }
-  }
-};
-
-const emitBucketChannelTextures = (
-  label: string,
-  w: number,
-  h: number,
-  samplerIdx: number,
-  baseRgba: Uint8Array,
-  mrRgba: Uint8Array | undefined,
-  normRgba: Uint8Array | undefined,
-  writer: GltfBinaryWriter,
-  acc: { readonly images: GltfImage[]; readonly gltfTextures: GltfTexture[] },
-): { readonly baseTexIdx: number; readonly mrTexIdx?: number; readonly normTexIdx?: number } => ({
-  baseTexIdx: pushAtlasPngImage(
-    baseRgba,
-    w,
-    h,
-    label,
-    samplerIdx,
-    writer,
-    acc.images,
-    acc.gltfTextures,
-  ),
-  mrTexIdx: mrRgba
-    ? pushAtlasPngImage(
-        mrRgba,
-        w,
-        h,
-        `${label}_mr`,
-        samplerIdx,
-        writer,
-        acc.images,
-        acc.gltfTextures,
-      )
-    : undefined,
-  normTexIdx: normRgba
-    ? pushAtlasPngImage(
-        normRgba,
-        w,
-        h,
-        `${label}_normal`,
-        samplerIdx,
-        writer,
-        acc.images,
-        acc.gltfTextures,
-      )
-    : undefined,
-});
-
-interface BucketAtlasCtx {
-  readonly usage: NodeTextureUsage;
-  readonly writer: GltfBinaryWriter;
-  readonly acc: {
-    readonly samplers: GltfSampler[];
-    readonly materials: GltfMaterial[];
-    readonly images: GltfImage[];
-    readonly gltfTextures: GltfTexture[];
-  };
-  readonly materialByTextureId: Map<string, number>;
-  readonly singleSidedMaterialByTextureId: Map<string, number>;
-  readonly packedTextureIds: Set<string>;
-  readonly uvRectByTextureId: Map<string, MegaAtlasRect>;
-}
-
-const hasDifferingScalarPbr = (entries: readonly ResolvedTexRgba[]): boolean => {
-  const repR = entries[0]!.tex.pbr?.roughness ?? 0.88;
-  const repM = entries[0]!.tex.pbr?.metallic ?? 0;
-  return entries.some(
-    (e) =>
-      Math.abs((e.tex.pbr?.roughness ?? 0.88) - repR) > 1e-4 ||
-      Math.abs((e.tex.pbr?.metallic ?? 0) - repM) > 1e-4,
-  );
-};
-
-const assembleBucketAtlas = (
-  entries: readonly ResolvedTexRgba[],
-  layout: PackedAtlasLayout,
-  bucketSeq: number,
-  ctx: BucketAtlasCtx,
-): void => {
-  const [w, h] = [layout.width, layout.height];
-  const hasMasked = entries.some((e) => e.masked);
-  const baseRgba = new Uint8Array(w * h * 4);
-  const needsMr =
-    entries.some((e) => e.tex.pbr?.metallicRoughness !== undefined) ||
-    hasDifferingScalarPbr(entries);
-  const mrRgba = needsMr ? new Uint8Array(w * h * 4) : undefined;
-  const normRgba = entries.some((e) => e.tex.pbr?.normal !== undefined)
-    ? new Uint8Array(w * h * 4)
-    : undefined;
-  paintBucketEntries(
-    entries,
-    layout,
-    hasMasked,
-    baseRgba,
-    mrRgba,
-    normRgba,
-    ctx.packedTextureIds,
-    ctx.uvRectByTextureId,
-  );
-  const samplerIdx = ensureGltfSampler(
-    ctx.acc.samplers,
-    resolvePackedAtlasFilter(entries[0]!.tex.sampling),
-  );
-  const texIds = emitBucketChannelTextures(
-    `mega_atlas_${bucketSeq}`,
-    w,
-    h,
-    samplerIdx,
-    baseRgba,
-    mrRgba,
-    normRgba,
-    ctx.writer,
-    ctx.acc,
-  );
-  buildAtlasMaterialsForBucket(
-    entries,
-    ctx.usage,
-    texIds.baseTexIdx,
-    texIds.mrTexIdx,
-    texIds.normTexIdx,
-    hasMasked,
-    ctx.acc.materials,
-    ctx.materialByTextureId,
-    ctx.singleSidedMaterialByTextureId,
-  );
-};
-
-const packEntriesWithCapacity = (
-  entries: readonly ResolvedTexRgba[],
-  seqCounter: { value: number },
-  ctx: BucketAtlasCtx,
-): void => {
-  if (entries.length < 2) return;
-  const layout = packShelfAtlas(
-    entries.map((e) => ({ id: e.tex.id, width: e.tex.width, height: e.tex.height })),
-    { gutterPx: ATLAS_PAD_PX * 2, borderMarginPx: ATLAS_PAD_PX, minDim: 1 },
-  );
-  if (layout) {
-    assembleBucketAtlas(entries, layout, seqCounter.value++, ctx);
-    return;
-  }
-  const mid = Math.floor(entries.length / 2);
-  packEntriesWithCapacity(entries.slice(0, mid), seqCounter, ctx);
-  packEntriesWithCapacity(entries.slice(mid), seqCounter, ctx);
-};
-
-/** Pack multi-texture render-state buckets into padded mega-atlases (BaseColor + MR + Normal). */
-export const packModelMegaAtlases = (
+const collectBuckets = (
   document: ExportAdaptedDocument,
   textures: readonly TextureAsset[],
   usage: NodeTextureUsage,
-  writer: GltfBinaryWriter,
   resolvedTextures: ReadonlyMap<AssetId, ResolvedBlob> | undefined,
-  acc: BucketAtlasCtx['acc'],
-  materialByTextureId: Map<string, number>,
-  singleSidedMaterialByTextureId: Map<string, number>,
-): MegaAtlasBucketPack => {
-  const packedTextureIds = new Set<string>();
-  const uvRectByTextureId = new Map<string, MegaAtlasRect>();
+): Map<string, ResolvedTexRgba[]> => {
   const buckets = new Map<string, ResolvedTexRgba[]>();
   for (const tex of textures) {
     if (
@@ -400,18 +174,70 @@ export const packModelMegaAtlases = (
     list.push(resolved);
     buckets.set(key, list);
   }
-  const ctx: BucketAtlasCtx = {
-    usage,
-    writer,
-    acc,
-    materialByTextureId,
-    singleSidedMaterialByTextureId,
-    packedTextureIds,
-    uvRectByTextureId,
-  };
-  const seqCounter = { value: 0 };
+  return buckets;
+};
+
+/** Pack multi-texture render-state buckets into padded mega-atlases (BaseColor + MR + Normal). */
+export const packModelMegaAtlases = (
+  document: ExportAdaptedDocument,
+  textures: readonly TextureAsset[],
+  usage: NodeTextureUsage,
+  writer: GltfBinaryWriter,
+  resolvedTextures: ReadonlyMap<AssetId, ResolvedBlob> | undefined,
+  acc: MegaAtlasTables,
+  materialByTextureId: Map<string, number>,
+  singleSidedMaterialByTextureId: Map<string, number>,
+): {
+  readonly packedTextureIds: ReadonlySet<string>;
+  readonly uvRectByTextureId: ReadonlyMap<string, MegaAtlasRect>;
+} => {
+  const packedTextureIds = new Set<string>();
+  const uvRectByTextureId = new Map<string, MegaAtlasRect>();
+  const buckets = collectBuckets(document, textures, usage, resolvedTextures);
+  let bucketSeq = 0;
   for (const entries of buckets.values()) {
-    packEntriesWithCapacity(entries, seqCounter, ctx);
+    for (const { items, layout } of packShelfGroups(entries, ATLAS_PAD_PX, 2).packed) {
+      const hasMasked = items.some((e) => e.masked);
+      const page = assembleAtlasPage(
+        layout,
+        items.map((e) => ({
+          id: e.id,
+          base: e.base,
+          mr: e.tex.pbr?.metallicRoughness,
+          normal: e.tex.pbr?.normal,
+          roughness: e.tex.pbr?.roughness ?? 0.88,
+          metallic: e.tex.pbr?.metallic ?? 0,
+          forceOpaqueAlpha: hasMasked && !e.masked,
+        })),
+        ATLAS_PAD_PX,
+      );
+      for (const [id, rect] of page.rects) {
+        packedTextureIds.add(id);
+        uvRectByTextureId.set(id, rect);
+      }
+      const samplerIdx = ensureGltfSampler(
+        acc.samplers,
+        resolvePackedAtlasFilter(items[0]!.tex.sampling),
+      );
+      const texIds = publishPbrChannelPngs(
+        `mega_atlas_${bucketSeq++}`,
+        page,
+        samplerIdx,
+        writer,
+        acc,
+      );
+      buildAtlasMaterialsForBucket(
+        items,
+        usage,
+        texIds.baseTexIdx,
+        texIds.mrTexIdx,
+        texIds.normalTexIdx,
+        hasMasked,
+        acc.materials,
+        materialByTextureId,
+        singleSidedMaterialByTextureId,
+      );
+    }
   }
   return { packedTextureIds, uvRectByTextureId };
 };
