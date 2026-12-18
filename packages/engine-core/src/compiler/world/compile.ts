@@ -170,7 +170,15 @@ const compileWorldPlayLayer = (
   );
   return { heightfield, zones, navGraph, presentClimates: bio.presentClimates };
 };
-const createVillageEnv = (
+const villageAssetOptions = (inputs: WorldCompileInputs) => ({
+  growth: inputs.ambient.growth,
+  available: importedTreeSpecies(inputs.ambient.growth, inputs.trees ?? {}),
+  shrubs: Object.keys(inputs.naturalProps ?? {}).some(
+    (id) => inputs.ambient.growth.families[id]?.species === 'shrub',
+  ),
+  file: inputs.file,
+});
+const compileSettlementAndRoadPass = (
   source: WorldSourceUnit,
   macro: ReturnType<typeof generateMacroTerrain>,
   hydro: WorldHydrologyResult,
@@ -210,27 +218,6 @@ const createVillageEnv = (
     cellSize,
     seaLevel: source.terrain.seaLevel,
   } satisfies VillageTerrainEnv;
-  return { env, resolved, roadMask, roadSurface };
-};
-const villageAssetOptions = (inputs: WorldCompileInputs) => ({
-  growth: inputs.ambient.growth,
-  available: importedTreeSpecies(inputs.ambient.growth, inputs.trees ?? {}),
-  shrubs: Object.keys(inputs.naturalProps ?? {}).some(
-    (id) => inputs.ambient.growth.families[id]?.species === 'shrub',
-  ),
-  file: inputs.file,
-});
-const compileSettlementAndRoadPass = (
-  source: WorldSourceUnit,
-  macro: ReturnType<typeof generateMacroTerrain>,
-  hydro: WorldHydrologyResult,
-  protection: Pick<VillageTerrainEnv, 'floodFloor'>,
-  lockedPads: Uint8Array,
-  inputs: WorldCompileInputs,
-) => {
-  const { gridSize, cellSize, heights } = macro;
-  const terrain = createVillageEnv(source, macro, hydro, protection, lockedPads, inputs);
-  const { env, roadMask, roadSurface } = terrain;
   const villages = compileCivilSettlements(source, env, inputs.structures, inputs.file);
   const cavePass = compileSubterraneanCaves(
     inputs.civilProfiles.cave,
@@ -259,7 +246,10 @@ const compileSettlementAndRoadPass = (
   prepareVillageSurfaces(villages.settlements, villages.planned, env, roadNet.roads);
   const { boulevards, streetwalls } = compileBoulevards(source, env, villages.planned, inputs);
   return {
-    ...terrain,
+    env,
+    resolved,
+    roadMask,
+    roadSurface,
     planned: villages.planned,
     settlements: [...villages.settlements, ...streetwalls],
     roadNet,

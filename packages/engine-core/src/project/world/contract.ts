@@ -231,16 +231,8 @@ export interface WorldRoadSpec {
   readonly span: SourceSpan;
 }
 
-export interface WorldRouteSpec {
-  readonly name: string;
+export interface WorldRouteSpec extends WorldRoadSpec {
   readonly kind: WorldRouteKind;
-  readonly from: WorldWaypointRef;
-  readonly through: readonly WorldWaypointRef[];
-  readonly to: WorldWaypointRef;
-  readonly width: number;
-  readonly maxSlope: number;
-  readonly surface: WorldRoadSurface;
-  readonly span: SourceSpan;
 }
 
 export interface WorldScatterClusterSpec {

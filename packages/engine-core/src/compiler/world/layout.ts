@@ -197,39 +197,6 @@ const routeNetwork = (base: PreparationContext) => {
   return { ctx, routed };
 };
 
-const buildRoadCompileCtx = (
-  source: WorldSourceUnit,
-  settlements: readonly WorldCompiledSettlement[],
-  lockedPads: Uint8Array,
-  heights: Float32Array,
-  roadMask: Float32Array,
-  roadSurface: Uint8Array,
-  water: RoadWater,
-  gridSize: number,
-  cellSize: number,
-  file: string,
-  profiles: RoadCompileCtx['profiles'],
-  caves: readonly WorldCompiledCave[],
-): PreparationContext => ({
-  profiles,
-  buildingAt: indexRoadBuildings(settlements),
-  route: createRoadRouter(gridSize),
-  repulsion: createRoadRepulsion(source, gridSize),
-  source,
-  regions: new Map<string, Xz>(source.regions.map((r) => [r.name, r.at])),
-  settlements: new Map(settlements.map((s) => [s.name, s])),
-  ...markBuildingCells(settlements, gridSize, source.terrain.size),
-  heights,
-  roadMask,
-  roadSurface,
-  water,
-  lockedPads,
-  gridSize,
-  cellSize,
-  file,
-  caveTunnels: buildCaveTunnelShortcuts(caves),
-});
-
 export const hasRoadNetwork = (source: WorldSourceUnit): boolean =>
   source.roads.length > 0 || source.routes.length > 0;
 
@@ -254,33 +221,27 @@ export const compileRoadNetwork = (
 } => {
   const approaches = new Map<string, ApproachConstraints>();
   if (!hasRoadNetwork(source)) return { roads: [], bridgePlans: [], approaches };
-  const base = buildRoadCompileCtx(
+  const base: PreparationContext = {
+    profiles,
+    buildingAt: indexRoadBuildings(settlements),
+    route: createRoadRouter(gridSize),
+    repulsion: createRoadRepulsion(source, gridSize),
     source,
-    settlements,
-    lockedPads,
+    regions: new Map<string, Xz>(source.regions.map((r) => [r.name, r.at])),
+    settlements: new Map(settlements.map((s) => [s.name, s])),
+    ...markBuildingCells(settlements, gridSize, source.terrain.size),
     heights,
     roadMask,
     roadSurface,
     water,
+    lockedPads,
     gridSize,
     cellSize,
     file,
-    profiles,
-    caves,
-  );
+    caveTunnels: buildCaveTunnelShortcuts(caves),
+  };
   const { ctx, routed } = routeNetwork(base);
-  lockJunctionPlateaus(
-    routed,
-    heights,
-    water.waterLevel,
-    water.riverMask,
-    water.floodFloor,
-    lockedPads,
-    gridSize,
-    source.terrain.size,
-    cellSize,
-    source.terrain.seaLevel,
-  );
+  lockJunctionPlateaus(routed, ctx);
   const bridgePlans: ResolvedBridgePlan[] = [];
   // Bank locks guide initial grading only. Connected decks can later raise those banks.
   const grading = { ...ctx, lockedPads: lockedPads.slice() };

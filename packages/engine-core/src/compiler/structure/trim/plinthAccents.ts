@@ -31,45 +31,6 @@ const cornerWrapExt = (
   depth: number,
 ): number => (trimVox(t, x, y, z + dz) <= 0 && trimVox(t, x + ox, y, z + dz) <= 0 ? depth : 0);
 
-const emitPlinthUpperCourse = (
-  t: TrimCtx,
-  pos: V3,
-  dir: CardinalFacing,
-  uStart: number,
-  uEnd: number,
-  prof: TrimProfile,
-  smp: V3,
-): number => {
-  const p = prof.slots.plinth;
-  const backSkip = DIR_BIT[OPPOSITE[dir]];
-  const isReveal = p.style === 'shadow_reveal';
-  const capD = isReveal ? Math.max(0.8, p.depth - 0.5) : p.depth + 0.5;
-  const capTile = isReveal ? (p.revealTile ?? p.capTile) : p.capTile;
-  let count = emitOutwardBox(
-    t,
-    pos,
-    dir,
-    [0, capD, uStart, uEnd, p.height, p.height + p.capHeight, capTile, backSkip | DIR_BIT.down],
-    smp,
-  );
-  if (p.style === 'armored_skirt' && p.revealTile) {
-    const layer = prof.accentLayer;
-    const strip: [number, number, number, number, number, number, string, number, typeof layer] = [
-      p.depth,
-      p.depth + 0.35,
-      uStart,
-      uEnd,
-      p.height - 2.2,
-      p.height - 1.0,
-      p.revealTile,
-      backSkip,
-      layer,
-    ];
-    count += emitOutwardBox(t, pos, dir, strip, smp);
-  }
-  return count;
-};
-
 const emitPlinthSpan = (
   t: TrimCtx,
   pos: V3,
@@ -80,16 +41,43 @@ const emitPlinthSpan = (
   smp: V3,
 ): number => {
   const p = prof.slots.plinth;
-  const skip = DIR_BIT[OPPOSITE[dir]] | (pos[1] === 0 ? DIR_BIT.down : 0);
-  const toe =
-    p.style === 'stepped_masonry'
+  const backSkip = DIR_BIT[OPPOSITE[dir]];
+  const skip = backSkip | (pos[1] === 0 ? DIR_BIT.down : 0);
+  const isReveal = p.style === 'shadow_reveal';
+  const capD = isReveal ? Math.max(0.8, p.depth - 0.5) : p.depth + 0.5;
+  const capTile = isReveal ? (p.revealTile ?? p.capTile) : p.capTile;
+  let count =
+    (p.style === 'stepped_masonry'
       ? emitOutwardBox(t, pos, dir, [0, p.depth + 0.85, uStart, uEnd, 0, 3.6, p.tile, skip], smp)
-      : 0;
-  return (
-    toe +
+      : 0) +
     emitOutwardBox(t, pos, dir, [0, p.depth, uStart, uEnd, 0, p.height, p.tile, skip], smp) +
-    emitPlinthUpperCourse(t, pos, dir, uStart, uEnd, prof, smp)
-  );
+    emitOutwardBox(
+      t,
+      pos,
+      dir,
+      [0, capD, uStart, uEnd, p.height, p.height + p.capHeight, capTile, backSkip | DIR_BIT.down],
+      smp,
+    );
+  if (p.style === 'armored_skirt' && p.revealTile) {
+    count += emitOutwardBox(
+      t,
+      pos,
+      dir,
+      [
+        p.depth,
+        p.depth + 0.35,
+        uStart,
+        uEnd,
+        p.height - 2.2,
+        p.height - 1.0,
+        p.revealTile,
+        backSkip,
+        prof.accentLayer,
+      ],
+      smp,
+    );
+  }
+  return count;
 };
 
 const emitPlinthDirRow = (

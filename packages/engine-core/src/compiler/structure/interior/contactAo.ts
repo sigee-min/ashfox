@@ -201,14 +201,13 @@ const sampleUnifiedOcclusion = (
   return clamp01(aoFactor * skyFactor);
 };
 
-const bakeBoxContactAo = (
+const bakeBoxCorners = (
   box: SubVoxelBoxIR,
-  grid: ReadonlyMap<number, readonly CasterEntry[]>,
-  aoStrength: number,
-  lighting?: StructureLightingField,
+  lightFill: number,
+  sample: (pt: Vec3, nrm: Vec3) => number,
 ): Float32Array => {
-  const ao = new Float32Array(24);
-  if (box.lightSource) return ao.fill(1);
+  const out = new Float32Array(24);
+  if (box.lightSource) return lightFill ? out.fill(lightFill) : out;
   const [cos, sin] = boxYawCosSin(box.rotation_y_deg);
   for (let f = 0; f < 6; f += 1) {
     const dir = DIRS6[f]!;
@@ -217,14 +216,18 @@ const bakeBoxContactAo = (
     const nrm = rotateBoxCorner(baseN[0], baseN[1], baseN[2], [0, 0, 0], cos, sin);
     for (let c = 0; c < 4; c += 1) {
       const k = c * 3;
-      const vx = tbl[k]! ? box.to_16[0] : box.from_16[0];
-      const vy = tbl[k + 1]! ? box.to_16[1] : box.from_16[1];
-      const vz = tbl[k + 2]! ? box.to_16[2] : box.from_16[2];
-      const pt = rotateBoxCorner(vx, vy, vz, box.pivot_16, cos, sin);
-      ao[f * 4 + c] = sampleUnifiedOcclusion(grid, aoStrength, pt, nrm, box.id, lighting);
+      const pt = rotateBoxCorner(
+        tbl[k]! ? box.to_16[0] : box.from_16[0],
+        tbl[k + 1]! ? box.to_16[1] : box.from_16[1],
+        tbl[k + 2]! ? box.to_16[2] : box.from_16[2],
+        box.pivot_16,
+        cos,
+        sin,
+      );
+      out[f * 4 + c] = sample(pt, nrm);
     }
   }
-  return ao;
+  return out;
 };
 
 /**
@@ -243,7 +246,12 @@ export const bakeSubVoxelContactAo = (
   );
   const result = new Map<string, Float32Array>();
   for (const box of ir.boxes) {
-    result.set(box.id, bakeBoxContactAo(box, grid, aoStrength, lighting));
+    result.set(
+      box.id,
+      bakeBoxCorners(box, 1, (pt, nrm) =>
+        sampleUnifiedOcclusion(grid, aoStrength, pt, nrm, box.id, lighting),
+      ),
+    );
   }
   return result;
 };
@@ -291,34 +299,6 @@ const sampleWarmBoostAt = (lights: readonly EmissiveLightSource[], pt: Vec3, nrm
   return boost;
 };
 
-const bakeBoxWarmLight = (
-  box: SubVoxelBoxIR,
-  lights: readonly EmissiveLightSource[],
-): Float32Array => {
-  const glow = new Float32Array(24);
-  if (box.lightSource) return glow;
-  const [cos, sin] = boxYawCosSin(box.rotation_y_deg);
-  for (let f = 0; f < 6; f += 1) {
-    const dir = DIRS6[f]!;
-    const tbl = FACE_CORNER_TABLE[dir];
-    const baseN = FACE_BASIS[dir].normal;
-    const nrm = rotateBoxCorner(baseN[0], baseN[1], baseN[2], [0, 0, 0], cos, sin);
-    for (let c = 0; c < 4; c += 1) {
-      const k = c * 3;
-      const pt = rotateBoxCorner(
-        tbl[k]! ? box.to_16[0] : box.from_16[0],
-        tbl[k + 1]! ? box.to_16[1] : box.from_16[1],
-        tbl[k + 2]! ? box.to_16[2] : box.from_16[2],
-        box.pivot_16,
-        cos,
-        sin,
-      );
-      glow[f * 4 + c] = sampleWarmBoostAt(lights, pt, nrm);
-    }
-  }
-  return glow;
-};
-
 /** Computes per-corner warm directional radiance boost (24 floats per box) from room emissive lights. */
 export const bakeSubVoxelWarmLight = (
   ir: InteriorSubVoxelIR,
@@ -327,7 +307,10 @@ export const bakeSubVoxelWarmLight = (
   const result = new Map<string, Float32Array>();
   if (lights.length === 0) return result;
   for (const box of ir.boxes) {
-    result.set(box.id, bakeBoxWarmLight(box, lights));
+    result.set(
+      box.id,
+      bakeBoxCorners(box, 0, (pt, nrm) => sampleWarmBoostAt(lights, pt, nrm)),
+    );
   }
   return result;
 };

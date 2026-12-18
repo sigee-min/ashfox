@@ -33,7 +33,7 @@ interface FloorPatternRegionOptions {
   readonly clipXZ?: readonly [number, number, number, number];
 }
 
-const emitHerringboneCell = (
+type FloorCellEmitter = (
   x0: number,
   z0: number,
   fy: number,
@@ -41,7 +41,9 @@ const emitHerringboneCell = (
   z: number,
   p: TileTuple,
   push: BoxPush,
-): void => {
+) => void;
+
+const emitHerringboneCell: FloorCellEmitter = (x0, z0, fy, x, z, p, push) => {
   // Genuine interlocking 4-stave parquet herringbone (8x8/8x4/4x8 alternating orientation).
   const flip = (x + z) % 2 === 0;
   const tA = flip ? p[0] : p[1];
@@ -54,15 +56,7 @@ const emitHerringboneCell = (
   push('hb3', [x0 + 5.5, y0, z0 + 10.8, x0 + 15.85, y1, z0 + 15.85], tA, 'floor_herringbone');
 };
 
-const emitPlankCell = (
-  x0: number,
-  z0: number,
-  fy: number,
-  x: number,
-  z: number,
-  p: TileTuple,
-  push: BoxPush,
-): void => {
+const emitPlankCell: FloorCellEmitter = (x0, z0, fy, x, z, p, push) => {
   // Three staggered timber planks per cell with alternating tones and hairline seams.
   const y0 = fy;
   const y1 = fy + 0.35;
@@ -75,15 +69,7 @@ const emitPlankCell = (
   push('pl2', [x0 + 0.15, y0, z0 + 10.8, x0 + 15.85, y1, z0 + 15.85], t1, 'floor_plank');
 };
 
-const emitFlagstoneCell = (
-  x0: number,
-  z0: number,
-  fy: number,
-  x: number,
-  z: number,
-  p: TileTuple,
-  push: BoxPush,
-): void => {
+const emitFlagstoneCell: FloorCellEmitter = (x0, z0, fy, x, z, p, push) => {
   const y0 = fy;
   const h = hashSeed01(x * 73 + z * 137, 'flagstone');
   const splitX = Math.round((6.5 + h * 3.5) * 2) / 2;
@@ -116,15 +102,7 @@ const emitFlagstoneCell = (
   );
 };
 
-const emitStoneTileCell = (
-  x0: number,
-  z0: number,
-  fy: number,
-  x: number,
-  z: number,
-  p: TileTuple,
-  push: BoxPush,
-): void => {
+const emitStoneTileCell: FloorCellEmitter = (x0, z0, fy, x, z, p, push) => {
   const y0 = fy;
   const y1 = fy + 0.35;
   const even = (x + z) % 2 === 0;
@@ -136,15 +114,7 @@ const emitStoneTileCell = (
   push('tl3', [x0 + 8.25, y0, z0 + 8.25, x0 + 15.75, y1, z0 + 15.75], tA, 'floor_tile');
 };
 
-const emitPackedEarthCell = (
-  x0: number,
-  z0: number,
-  fy: number,
-  x: number,
-  z: number,
-  p: TileTuple,
-  push: BoxPush,
-): void => {
+const emitPackedEarthCell: FloorCellEmitter = (x0, z0, fy, x, z, p, push) => {
   const roll = hashSeed01(x * 31 + z * 97, 'packed_earth');
   const baseTile = roll > 0.72 ? p[4] : p[0];
   push('pe', [x0, fy, z0, x0 + 16, fy + 0.3, z0 + 16], baseTile, 'floor_packed_earth');

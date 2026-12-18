@@ -588,18 +588,20 @@ interface TypedGeometryExprVariantBind {
   readonly span: SourceSpan;
 }
 
+export type GeometryNodeKind =
+  | 'bone'
+  | 'cube'
+  | 'plane'
+  | 'taper'
+  | 'wedge'
+  | 'cylinder'
+  | 'expression_slot'
+  | 'locator'
+  | 'face';
+
 export interface TypedGeometryBlock {
   readonly kind: 'typed-geometry-block';
-  readonly keyword:
-    | 'bone'
-    | 'cube'
-    | 'plane'
-    | 'taper'
-    | 'wedge'
-    | 'cylinder'
-    | 'expression_slot'
-    | 'locator'
-    | 'face';
+  readonly keyword: GeometryNodeKind;
   readonly id: string;
   readonly statements: readonly TypedGeometryStatement[];
   readonly span: SourceSpan;
@@ -833,16 +835,7 @@ export interface InstantiatedExpressionVariant {
 }
 
 export interface InstantiatedGeometryNode {
-  readonly kind:
-    | 'bone'
-    | 'cube'
-    | 'plane'
-    | 'taper'
-    | 'wedge'
-    | 'cylinder'
-    | 'expression_slot'
-    | 'locator'
-    | 'face';
+  readonly kind: GeometryNodeKind;
   readonly id: string;
   readonly attachmentBoneId: string | null;
   readonly properties: readonly InstantiatedGeometryProperty[];

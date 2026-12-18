@@ -19,7 +19,7 @@ import { isPointInPlacement, placementBounds } from './footprint';
 import { sampleVoxelColumnElevation } from './noise';
 import { sampleRoadTunnelFloorAt } from './tunnelRoute';
 
-interface RoadSlabsInput {
+export interface RoadSlabsInput {
   readonly settlements: readonly WorldCompiledSettlement[];
   readonly bridges: readonly WorldCompiledBridge[];
   readonly roads: readonly WorldCompiledRoad[];

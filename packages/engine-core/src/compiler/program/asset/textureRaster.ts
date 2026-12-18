@@ -1551,15 +1551,37 @@ const borderBands = (
   return bands;
 };
 
-export const applyBorderPattern = (
-  statement: PatternStatement,
-  entries: ReadonlyMap<string, ProgramProperty>,
-  regions: readonly TextureRegion[],
-  palette: ReadonlyMap<string, PaletteRole>,
-  context: TextureExpressionContext,
+export interface PatternApplyCtx {
+  readonly statement: PatternStatement;
+  readonly entries: ReadonlyMap<string, ProgramProperty>;
+  readonly chartKey: string;
+  readonly regions: readonly TextureRegion[];
+  readonly palette: ReadonlyMap<string, PaletteRole>;
+  readonly context: TextureExpressionContext;
+  readonly grid: PaintGrid;
+  readonly scene: TextureSceneContext | undefined;
+  readonly report: TextureReporter;
+}
+
+export const shiftRampTone = (
   grid: PaintGrid,
-  report: TextureReporter,
-): boolean => {
+  r: TextureRegion,
+  x: number,
+  y: number,
+  idx: number,
+  rid: number,
+  delta: number,
+): void =>
+  paint(
+    grid,
+    r.x + x,
+    r.y + y,
+    rid,
+    Math.max(0, Math.min(4, grid.tones[idx]! + delta)) as PaintTone,
+  );
+
+export const applyBorderPattern = (p: PatternApplyCtx): boolean => {
+  const { statement, entries, regions, palette, context, grid, report } = p;
   const paintProp = entries.get('paint');
   if (paintProp === undefined) {
     return report.reject(
@@ -1612,14 +1634,8 @@ interface StripeConfig {
   readonly phase: number;
 }
 
-const readStripeConfig = (
-  statement: PatternStatement,
-  entries: ReadonlyMap<string, ProgramProperty>,
-  palette: ReadonlyMap<string, PaletteRole>,
-  context: TextureExpressionContext,
-  grid: PaintGrid,
-  report: TextureReporter,
-): StripeConfig | null => {
+const readStripeConfig = (p: PatternApplyCtx): StripeConfig | null => {
+  const { statement, entries, palette, context, grid, report } = p;
   const paintProp = entries.get('paint');
   const axisProp = entries.get('axis');
   const periodProp = entries.get('period');
@@ -1692,16 +1708,9 @@ const stripeCoord = (region: TextureRegion, axis: StripeAxis, x: number, y: numb
       ? y
       : Math.floor(boxSurfacePoint(region, x, y)[axis === 'x' ? 0 : axis === 'y' ? 1 : 2]!);
 
-export const applyStripePattern = (
-  statement: PatternStatement,
-  entries: ReadonlyMap<string, ProgramProperty>,
-  regions: readonly TextureRegion[],
-  palette: ReadonlyMap<string, PaletteRole>,
-  context: TextureExpressionContext,
-  grid: PaintGrid,
-  report: TextureReporter,
-): boolean => {
-  const cfg = readStripeConfig(statement, entries, palette, context, grid, report);
+export const applyStripePattern = (p: PatternApplyCtx): boolean => {
+  const { statement, regions, grid, report } = p;
+  const cfg = readStripeConfig(p);
   if (cfg === null) return false;
   if (sampleBudget(regions, 2) === null) {
     return report.reject(
@@ -1737,14 +1746,8 @@ const edgeDeltaAt = (
   return 0;
 };
 
-export const applyEdgePattern = (
-  statement: PatternStatement,
-  entries: ReadonlyMap<string, ProgramProperty>,
-  regions: readonly TextureRegion[],
-  context: TextureExpressionContext,
-  grid: PaintGrid,
-  report: TextureReporter,
-): boolean => {
+export const applyEdgePattern = (p: PatternApplyCtx): boolean => {
+  const { statement, entries, regions, context, grid, report } = p;
   const strength = readBoundedRatio(
     entries.get('strength'),
     0.75,
@@ -1784,14 +1787,7 @@ export const applyEdgePattern = (
     const eligible = regions.filter((r) => r.width >= 3 && r.height >= 3);
     forEachMutableRampTexel(grid, eligible, (r, x, y, idx, rid) => {
       const delta = edgeDeltaAt(x, y, r.width, r.height, depth, mode);
-      if (delta !== 0)
-        paint(
-          grid,
-          r.x + x,
-          r.y + y,
-          rid,
-          Math.max(0, Math.min(4, grid.tones[idx]! + delta)) as PaintTone,
-        );
+      if (delta !== 0) shiftRampTone(grid, r, x, y, idx, rid, delta);
     });
   }
   return true;
@@ -1936,17 +1932,8 @@ const readGradientSpec = (
   return { from, to, axis, space, soft };
 };
 
-export const applyGradientPattern = (
-  statement: PatternStatement,
-  entries: ReadonlyMap<string, ProgramProperty>,
-  chartId: string,
-  regions: readonly TextureRegion[],
-  palette: ReadonlyMap<string, PaletteRole>,
-  context: TextureExpressionContext,
-  grid: PaintGrid,
-  scene: TextureSceneContext | undefined,
-  report: TextureReporter,
-): boolean => {
+export const applyGradientPattern = (p: PatternApplyCtx): boolean => {
+  const { statement, entries, chartKey, regions, palette, context, grid, scene, report } = p;
   const spec = readGradientSpec(statement, entries, palette, context, grid, report);
   if (spec === null) return false;
   if (sampleBudget(regions, 4) === null) {
@@ -1960,7 +1947,7 @@ export const applyGradientPattern = (
   for (const r of regions) {
     for (let y = 0; y < r.height; y += 1) {
       for (let x = 0; x < r.width; x += 1)
-        paintGradientTexel(grid, chartId, r, x, y, spec, band, scene);
+        paintGradientTexel(grid, chartKey, r, x, y, spec, band, scene);
     }
   }
   return true;
