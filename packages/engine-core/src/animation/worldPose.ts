@@ -1,24 +1,20 @@
-import { add3, addScaled3, dot3, length3, scale3 } from '../math/vec3';
+import {
+  IDENTITY_MAT3,
+  applyAffine3,
+  cofactors3x3,
+  linearFromQuatScale,
+  mulMat3,
+  mulMat3Vec3,
+  type Mat3,
+} from '../math/affine';
+import { addScaled3, dot3, length3, scale3 } from '../math/vec3';
 import type { Vec3 } from '../model/identity';
 import type { Quat } from './contract';
 import { IDENTITY_QUAT, mulQuat } from './quat';
 
+export { mulMat3Vec3, type Mat3 };
+
 const REL_SINGULAR_EPS = 1e-9;
-
-/** Column-major 3x3 linear transform matrix `[c0x, c0y, c0z, c1x, c1y, c1z, c2x, c2y, c2z]`. */
-export type Mat3 = readonly [
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-];
-
-const IDENTITY_MAT3: Mat3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 
 /**
  * Exact affine parent-first TRS world pose: `world(p) = pos + linear * p`.
@@ -38,68 +34,11 @@ export const IDENTITY_WORLD: WorldPose = {
   linear: IDENTITY_MAT3,
 };
 
-/** Build the column-major 3x3 linear matrix `R(q) * diag(s)`. */
-const linearFromQuatScale = (q: Quat, s: Vec3): Mat3 => {
-  const [x, y, z, w] = q;
-  const x2 = x + x;
-  const y2 = y + y;
-  const z2 = z + z;
-  const xx = x * x2;
-  const xy = x * y2;
-  const xz = x * z2;
-  const yy = y * y2;
-  const yz = y * z2;
-  const zz = z * z2;
-  const wx = w * x2;
-  const wy = w * y2;
-  const wz = w * z2;
-  return [
-    (1 - (yy + zz)) * s[0],
-    (xy + wz) * s[0],
-    (xz - wy) * s[0],
-    (xy - wz) * s[1],
-    (1 - (xx + zz)) * s[1],
-    (yz + wx) * s[1],
-    (xz + wy) * s[2],
-    (yz - wx) * s[2],
-    (1 - (xx + yy)) * s[2],
-  ];
-};
-
-/** Multiply two column-major 3x3 matrices (`a * b`). */
-const mulMat3 = (a: Mat3, b: Mat3): Mat3 => [
-  a[0] * b[0] + a[3] * b[1] + a[6] * b[2],
-  a[1] * b[0] + a[4] * b[1] + a[7] * b[2],
-  a[2] * b[0] + a[5] * b[1] + a[8] * b[2],
-  a[0] * b[3] + a[3] * b[4] + a[6] * b[5],
-  a[1] * b[3] + a[4] * b[4] + a[7] * b[5],
-  a[2] * b[3] + a[5] * b[4] + a[8] * b[5],
-  a[0] * b[6] + a[3] * b[7] + a[6] * b[8],
-  a[1] * b[6] + a[4] * b[7] + a[7] * b[8],
-  a[2] * b[6] + a[5] * b[7] + a[8] * b[8],
-];
-
-/** Transform a 3D vector by a column-major 3x3 matrix (`m * v`). */
-export const mulMat3Vec3 = (m: Mat3, v: Vec3): Vec3 => [
-  m[0] * v[0] + m[3] * v[1] + m[6] * v[2],
-  m[1] * v[0] + m[4] * v[1] + m[7] * v[2],
-  m[2] * v[0] + m[5] * v[1] + m[8] * v[2],
-];
-
 /** Invert a column-major 3x3 matrix using a scale-relative singularity test; `null` when singular. */
 export const invertMat3 = (m: Mat3): Mat3 | null => {
-  const a00 = m[0];
-  const a10 = m[1];
-  const a20 = m[2];
-  const a01 = m[3];
-  const a11 = m[4];
-  const a21 = m[5];
-  const a02 = m[6];
-  const a12 = m[7];
-  const a22 = m[8];
-  const n0 = Math.hypot(a00, a10, a20);
-  const n1 = Math.hypot(a01, a11, a21);
-  const n2 = Math.hypot(a02, a12, a22);
+  const n0 = Math.hypot(m[0], m[1], m[2]);
+  const n1 = Math.hypot(m[3], m[4], m[5]);
+  const n2 = Math.hypot(m[6], m[7], m[8]);
   const maxN = Math.max(n0, n1, n2);
   if (
     !(maxN > 0) ||
@@ -109,29 +48,21 @@ export const invertMat3 = (m: Mat3): Mat3 | null => {
   ) {
     return null;
   }
-  const c00 = a11 * a22 - a12 * a21;
-  const c01 = a02 * a21 - a01 * a22;
-  const c02 = a01 * a12 - a02 * a11;
-  const c10 = a12 * a20 - a10 * a22;
-  const c11 = a00 * a22 - a02 * a20;
-  const c12 = a02 * a10 - a00 * a12;
-  const c20 = a10 * a21 - a11 * a20;
-  const c21 = a01 * a20 - a00 * a21;
-  const c22 = a00 * a11 - a01 * a10;
-  const det = a00 * c00 + a01 * c10 + a02 * c20;
-  const vol = n0 * n1 * n2;
-  if (!(Math.abs(det) > REL_SINGULAR_EPS * vol) || !Number.isFinite(1 / det)) return null;
+  const { cof, det } = cofactors3x3(m);
+  if (!(Math.abs(det) > REL_SINGULAR_EPS * (n0 * n1 * n2)) || !Number.isFinite(1 / det)) {
+    return null;
+  }
   const d = 1 / det;
   const inv: Mat3 = [
-    c00 * d,
-    c10 * d,
-    c20 * d,
-    c01 * d,
-    c11 * d,
-    c21 * d,
-    c02 * d,
-    c12 * d,
-    c22 * d,
+    cof[0] * d,
+    cof[3] * d,
+    cof[6] * d,
+    cof[1] * d,
+    cof[4] * d,
+    cof[7] * d,
+    cof[2] * d,
+    cof[5] * d,
+    cof[8] * d,
   ];
   return inv.every(Number.isFinite) ? inv : null;
 };
@@ -240,8 +171,7 @@ export const worldPoseFromTrs = (pos: Vec3, quat: Quat, scale: Vec3): WorldPose 
 });
 
 /** Map a point from a pose's local space into world space. */
-export const worldPointOf = (pose: WorldPose, pt: Vec3): Vec3 =>
-  add3(pose.pos, mulMat3Vec3(pose.linear, pt));
+export const worldPointOf = (pose: WorldPose, pt: Vec3): Vec3 => applyAffine3(pose, pt);
 
 /** Compose a child's local TRS under its parent's exact affine world pose. */
 export const composeWorldPose = (

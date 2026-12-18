@@ -1,6 +1,7 @@
+import { cofactors3x3, multiplyMat4, trsMat4, type Mat4 } from '../../../../math/affine';
+export { multiplyMat4, trsMat4 };
 import { GrowableFloat64, GrowableUint32 } from '../../../../math/typedBuffer';
 import {
-  collectAnimatedNodeIds,
   cubeGeometryRotation,
   type ProjectDocument,
   type SceneNode,
@@ -12,9 +13,6 @@ import { compileGltfCubePrimitiveData } from './cube';
 import { compileGltfPlanePrimitiveData } from './plane';
 import { compileGltfCustomPrimitiveData } from './primMesh';
 
-/** Column-major 4x4 affine transform matrix in glTF layout. */
-export type Mat4 = readonly number[];
-
 /** A canonical plane basis already maps its chart into model space. Its
  * transform rotation must never be applied a second time by glTF. */
 export const gltfNodeGeometryRotation = (node: SceneNode): Vec3 =>
@@ -23,10 +21,6 @@ export const gltfNodeGeometryRotation = (node: SceneNode): Vec3 =>
     : node.kind === 'cube'
       ? cubeGeometryRotation(node)
       : node.transform.rotation;
-
-/** Returns node IDs targeted by at least one non-empty animation channel. */
-export const animatedNodeIds = (document: ProjectDocument): ReadonlySet<string> =>
-  collectAnimatedNodeIds(document, true);
 
 /** Lowers a drawable scene node into raw glTF primitive buffers. */
 export const primitiveDataForGltfNode = (
@@ -49,121 +43,14 @@ export const primitiveDataForGltfNode = (
   }
 };
 
-/** Returns a fresh 4x4 identity matrix. */
-export const identityMat4 = (): Mat4 => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-
-/** Composes a column-major 4x4 matrix from translation, quaternion rotation, and scale. */
-export const trsMat4 = (
-  t: readonly [number, number, number],
-  q: readonly [number, number, number, number],
-  s: readonly [number, number, number],
-  out = new Array<number>(16),
-): number[] => {
-  const [x, y, z, w] = q;
-  const x2 = x + x;
-  const y2 = y + y;
-  const z2 = z + z;
-  const xx = x * x2;
-  const xy = x * y2;
-  const xz = x * z2;
-  const yy = y * y2;
-  const yz = y * z2;
-  const zz = z * z2;
-  const wx = w * x2;
-  const wy = w * y2;
-  const wz = w * z2;
-  out[0] = (1 - (yy + zz)) * s[0];
-  out[1] = (xy + wz) * s[0];
-  out[2] = (xz - wy) * s[0];
-  out[3] = 0;
-  out[4] = (xy - wz) * s[1];
-  out[5] = (1 - (xx + zz)) * s[1];
-  out[6] = (yz + wx) * s[1];
-  out[7] = 0;
-  out[8] = (xz + wy) * s[2];
-  out[9] = (yz - wx) * s[2];
-  out[10] = (1 - (xx + yy)) * s[2];
-  out[11] = 0;
-  out[12] = t[0];
-  out[13] = t[1];
-  out[14] = t[2];
-  out[15] = 1;
-  return out;
-};
-
-/** Multiplies two column-major 4x4 matrices (`a * b`). */
-export const multiplyMat4 = (a: Mat4, b: Mat4, out = new Array<number>(16)): number[] => {
-  for (let col = 0; col < 4; col += 1) {
-    const b0 = b[col * 4]!;
-    const b1 = b[col * 4 + 1]!;
-    const b2 = b[col * 4 + 2]!;
-    const b3 = b[col * 4 + 3]!;
-    for (let row = 0; row < 4; row += 1) {
-      out[col * 4 + row] = a[row]! * b0 + a[4 + row]! * b1 + a[8 + row]! * b2 + a[12 + row]! * b3;
-    }
-  }
-  return out;
-};
-
-const upper3x3Cofactors = (m: Mat4) => {
-  const a00 = m[0]!;
-  const a10 = m[1]!;
-  const a20 = m[2]!;
-  const a01 = m[4]!;
-  const a11 = m[5]!;
-  const a21 = m[6]!;
-  const a02 = m[8]!;
-  const a12 = m[9]!;
-  const a22 = m[10]!;
-  const c00 = a11 * a22 - a12 * a21;
-  const c01 = a02 * a21 - a01 * a22;
-  const c02 = a01 * a12 - a02 * a11;
-  const c10 = a12 * a20 - a10 * a22;
-  const c11 = a00 * a22 - a02 * a20;
-  const c12 = a02 * a10 - a00 * a12;
-  const c20 = a10 * a21 - a11 * a20;
-  const c21 = a01 * a20 - a00 * a21;
-  const c22 = a00 * a11 - a01 * a10;
-  const det = a00 * c00 + a01 * c10 + a02 * c20;
-  return { c00, c01, c02, c10, c11, c12, c20, c21, c22, det };
-};
-
-/** Inverts an affine 4x4 matrix, returning identity when the upper 3x3 is singular. */
-export const invertAffineMat4 = (m: Mat4): number[] => {
-  const c = upper3x3Cofactors(m);
-  if (Math.abs(c.det) <= 1e-12) return [...identityMat4()];
-  const d = 1 / c.det;
-  const tx = m[12]!;
-  const ty = m[13]!;
-  const tz = m[14]!;
-  return [
-    c.c00 * d,
-    c.c10 * d,
-    c.c20 * d,
-    0,
-    c.c01 * d,
-    c.c11 * d,
-    c.c21 * d,
-    0,
-    c.c02 * d,
-    c.c12 * d,
-    c.c22 * d,
-    0,
-    -(c.c00 * tx + c.c01 * ty + c.c02 * tz) * d,
-    -(c.c10 * tx + c.c11 * ty + c.c12 * tz) * d,
-    -(c.c20 * tx + c.c21 * ty + c.c22 * tz) * d,
-    1,
-  ];
-};
-
 /** Bakes a world matrix into primitive positions, normals, and triangle winding. */
 export const transformPrimitiveByWorldMat4 = (
   primitive: GltfPrimitiveData,
   world: Mat4,
   jointId: string | null,
 ): GltfPrimitiveData & { jointId: string | null } => {
-  const cof = upper3x3Cofactors(world);
-  const sign = cof.det < 0 ? -1 : 1;
+  const { cof, det } = cofactors3x3(world, 4);
+  const sign = det < 0 ? -1 : 1;
   const positions = new GrowableFloat64(primitive.positions.length);
   const normals = new GrowableFloat64(primitive.normals.length);
   for (let i = 0; i < primitive.positions.length; i += 3) {
@@ -178,16 +65,16 @@ export const transformPrimitiveByWorldMat4 = (
     const nx = primitive.normals[i]!;
     const ny = primitive.normals[i + 1]!;
     const nz = primitive.normals[i + 2]!;
-    const rnx = (cof.c00 * nx + cof.c10 * ny + cof.c20 * nz) * sign;
-    const rny = (cof.c01 * nx + cof.c11 * ny + cof.c21 * nz) * sign;
-    const rnz = (cof.c02 * nx + cof.c12 * ny + cof.c22 * nz) * sign;
+    const rnx = (cof[0] * nx + cof[3] * ny + cof[6] * nz) * sign;
+    const rny = (cof[1] * nx + cof[4] * ny + cof[7] * nz) * sign;
+    const rnz = (cof[2] * nx + cof[5] * ny + cof[8] * nz) * sign;
     const len = Math.hypot(rnx, rny, rnz);
     if (len <= 1e-6) normals.push3(0, 1, 0);
     else normals.push3(rnx / len, rny / len, rnz / len);
   }
   const indices = new GrowableUint32(primitive.indices.length);
   indices.pushArray(primitive.indices);
-  if (cof.det < 0) {
+  if (det < 0) {
     for (let i = 0; i + 2 < indices.length; i += 3) {
       const tmp = indices.at(i + 1);
       indices.set(i + 1, indices.at(i + 2));
@@ -216,9 +103,4 @@ export const findDrivingJointId = (
     cur = cur.parentId ? document.scene.nodes[cur.parentId] : undefined;
   }
   return null;
-};
-
-/** Appends elements of a typed or array-like sequence into a plain number array. */
-export const appendNumbers = (dst: number[], src: ArrayLike<number>): void => {
-  for (let i = 0; i < src.length; i += 1) dst.push(src[i]!);
 };

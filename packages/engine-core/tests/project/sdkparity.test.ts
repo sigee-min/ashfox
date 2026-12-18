@@ -11,7 +11,7 @@ import { floraCoverage } from '../../../../packages/library/sdk/three/adapters/v
 import { patchThreeTerrainArrayShaderSource } from '../../src/exports/worldSdk';
 import type { GltfDocument, GltfNode } from '../../src/export/targets/gltf/contract';
 import { appendHooksToGltfDocument } from '../../src/export/targets/gltf/hooksEmit';
-import { multiplyMat4, trsMat4, type Mat4 } from '../../src/export/targets/gltf/mesh/transform';
+import { multiplyMat4, trsMat4, type Mat4 } from '../../src/math/affine';
 import {
   emitGlslCore,
   gf,

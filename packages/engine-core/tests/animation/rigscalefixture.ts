@@ -4,7 +4,7 @@ import { bakeClip } from '../../src/animation/bake';
 import type { BakedClip, ClipSpec, JointTrack, Quat, RigJoint } from '../../src/animation/contract';
 import { prepareBakedChannels } from '../../src/animation/numericChannel';
 import { IDENTITY_QUAT, quatFromEulerXyzDeg } from '../../src/animation/quat';
-import { multiplyMat4, trsMat4 } from '../../src/export/targets/gltf/mesh/transform';
+import { multiplyMat4, trsMat4 } from '../../src/math/affine';
 import type { Vec3 } from '../../src/model/identity';
 
 export type LocalTrs = {
