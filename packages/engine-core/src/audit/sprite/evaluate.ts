@@ -5,7 +5,7 @@ import {
   rankTopAuditDeductions,
   round2,
 } from '@ashfox/internal-contracts';
-import { resolveSettings } from '../../settings';
+import { DEFAULT_ASHFOX_SETTINGS, resolveSettings, type AshfoxAuditSettings } from '../../settings';
 import type { AuditSubmetric } from '../contract';
 import {
   type SpriteAuditDeduction,
@@ -97,12 +97,62 @@ const evaluateWrapGate = (s: SpriteAuditRasterStats): SpriteAuditGateResult => {
   );
 };
 
+const evaluateTileAuditGates = (
+  s: SpriteAuditRasterStats,
+  audit: AshfoxAuditSettings,
+): readonly SpriteAuditGateResult[] => {
+  if (s.profile !== 'tile') return [];
+  const defaults = DEFAULT_ASHFOX_SETTINGS.audit;
+  const gates: SpriteAuditGateResult[] = [];
+  if (audit.maxBlockColors !== defaults.maxBlockColors) {
+    const ok = s.quantizedColors <= audit.maxBlockColors;
+    gates.push(
+      spriteGate(
+        'tile_block_colors',
+        ok,
+        ok
+          ? `Tile palette uses ${s.quantizedColors} <= ${audit.maxBlockColors} color clusters.`
+          : `Tile palette uses ${s.quantizedColors} color clusters, exceeding audit.maxBlockColors (${audit.maxBlockColors}).`,
+        'Reduce tile ramp/material variation to stay within audit.maxBlockColors.',
+      ),
+    );
+  }
+  if (audit.maxConfettiRatio !== defaults.maxConfettiRatio) {
+    const ok = s.isolatedNoiseRate <= audit.maxConfettiRatio;
+    gates.push(
+      spriteGate(
+        'tile_confetti_ratio',
+        ok,
+        ok
+          ? `Tile confetti ratio ${(s.isolatedNoiseRate * 100).toFixed(2)}% <= ${(audit.maxConfettiRatio * 100).toFixed(2)}%.`
+          : `Tile confetti ratio ${(s.isolatedNoiseRate * 100).toFixed(2)}% exceeds audit.maxConfettiRatio (${(audit.maxConfettiRatio * 100).toFixed(2)}%).`,
+        'Replace isolated single-pixel speckles with clustered grain.',
+      ),
+    );
+  }
+  if (audit.maxGroundLuminanceSpread !== defaults.maxGroundLuminanceSpread) {
+    const ok = s.lumSpread <= audit.maxGroundLuminanceSpread;
+    gates.push(
+      spriteGate(
+        'tile_luminance_spread',
+        ok,
+        ok
+          ? `Tile luminance spread ${s.lumSpread.toFixed(3)} <= ${audit.maxGroundLuminanceSpread.toFixed(3)}.`
+          : `Tile luminance spread ${s.lumSpread.toFixed(3)} exceeds audit.maxGroundLuminanceSpread (${audit.maxGroundLuminanceSpread.toFixed(3)}).`,
+        'Narrow tile ramp luminance contrast to stay within audit.maxGroundLuminanceSpread.',
+      ),
+    );
+  }
+  return gates;
+};
+
 const evaluateSignalGates = (
   s: SpriteAuditRasterStats,
   options?: SpriteAuditOptions,
 ): readonly SpriteAuditGateResult[] => {
   const isTile = s.profile === 'tile';
-  const tileNoiseMax = resolveSettings(options?.settings).audit.maxTileNoiseRate;
+  const audit = resolveSettings(options?.settings).audit;
+  const tileNoiseMax = audit.maxTileNoiseRate;
   const headroomOk = s.lumRange >= (isTile ? 0.05 : 0.16);
   const noiseOk = isTile
     ? s.isolatedNoiseRate <= tileNoiseMax && s.checkerRate <= tileNoiseMax
@@ -125,6 +175,7 @@ const evaluateSignalGates = (
         : `Excessive 1px noise (${(s.isolatedNoiseRate * 100).toFixed(1)}%) or checker (${(s.checkerRate * 100).toFixed(1)}%).`,
       'Replace single-pixel confetti with clustered/directional grain and coherent shading.',
     ),
+    ...evaluateTileAuditGates(s, audit),
   ];
 };
 

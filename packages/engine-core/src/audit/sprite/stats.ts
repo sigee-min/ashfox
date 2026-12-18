@@ -16,6 +16,7 @@ export interface SpriteRasterStats {
   readonly lumRange: number;
   readonly lumP10: number;
   readonly lumP90: number;
+  readonly lumSpread: number;
   readonly topBottomContrast: number;
   readonly quantizedColors: number;
   readonly isolatedNoiseRate: number;
@@ -260,6 +261,8 @@ export const analyzeSpriteRaster = (rgba: Uint8Array, w: number, h: number): Spr
   const cy = n > 0 ? acc.sumY / n : h / 2;
   const { isolatedNoiseRate, checkerRate, smoothModeledRate } = computeSurfaceMetrics(rgba, w, h);
   const edge = computeEdgeQuality(rgba, w, h);
+  const lumP05 = n > 0 ? acc.lums[Math.min(n - 1, Math.floor(n * 0.05))]! : 0;
+  const lumP95 = n > 0 ? acc.lums[Math.min(n - 1, Math.floor(n * 0.95))]! : 0;
   return {
     width: w,
     height: h,
@@ -275,6 +278,7 @@ export const analyzeSpriteRaster = (rgba: Uint8Array, w: number, h: number): Spr
     lumRange: n > 0 ? acc.lums[n - 1]! - acc.lums[0]! : 0,
     lumP10: n > 0 ? acc.lums[Math.floor(n * 0.1)]! : 0,
     lumP90: n > 0 ? acc.lums[Math.min(n - 1, Math.floor(n * 0.9))]! : 0,
+    lumSpread: n > 0 ? lumP95 / Math.max(1 / 255, lumP05) : 1,
     topBottomContrast:
       acc.topN > 0 && acc.botN > 0 ? Math.max(0, acc.topSum / acc.topN - acc.botSum / acc.botN) : 0,
     quantizedColors: acc.quantized.size,
