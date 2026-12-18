@@ -22,6 +22,7 @@ export {
   checkSoundSequenceCount,
   parseSoundSource,
   parseSoundUnit,
+  SOUND_UNIT_SOURCE,
   type SoundImportDecl,
   type SoundNamedDecl,
   type SoundOutputRaw,

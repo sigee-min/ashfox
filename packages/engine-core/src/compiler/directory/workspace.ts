@@ -1,4 +1,4 @@
-import { AUDIO_POLICY } from '@ashfox/audio-core';
+import { AUDIO_POLICY, SOUND_UNIT_SOURCE } from '@ashfox/audio-core';
 import { compareText, diagnosticDetails, utf8ContractByteLength } from '@ashfox/internal-contracts';
 import { canonicalJsonString } from '../../canonicalJson';
 import type { HookDiagnostic, HooksDocument, HookTransformContext } from '../../hooks/contract';
@@ -154,6 +154,9 @@ const aliasCacheByPackages = new WeakMap<
   ReadonlyMap<string, string>
 >();
 
+const unitSourceOf = (unit: object): string | undefined =>
+  unitSources.get(unit) ?? (unit as { readonly [SOUND_UNIT_SOURCE]?: string })[SOUND_UNIT_SOURCE];
+
 export const readUnit = <T extends object>(
   units: Map<string, T> | undefined,
   parse: (source: string, path: string) => T,
@@ -161,7 +164,7 @@ export const readUnit = <T extends object>(
   path: string,
 ): T => {
   const cached = units?.get(path);
-  if (cached && unitSources.get(cached) === source) return cached;
+  if (cached && unitSourceOf(cached) === source) return cached;
   const unit = parse(source, path);
   if (units) {
     units.set(path, unit);

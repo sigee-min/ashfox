@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { parseSoundUnit } from '@ashfox/audio-core';
 import {
   SpriteInputError,
   readDirectoryWorkspace,
@@ -561,6 +562,14 @@ if (!missingDepResult.ok) {
   const verifiedEdited = readUnit(unverifiedUnits, parseAssetSource, editedGeckoSource, geckoPath);
   assert.equal(verifiedEdited.unit?.id, 'gecko_two');
   assert.deepEqual(verifiedEdited, freshEditedUnit);
+
+  // Pre-parsed sound units carry source provenance across shallow spreads and invalidate on edit.
+  const soundA = 'ashfox 1 module tone_a { params { level = 0.5; } }';
+  const soundB = 'ashfox 1 module tone_b { params { level = 0.5; } }';
+  const spreadSound = { ...parseSoundUnit(soundA, 'tone.ashfox') };
+  const soundUnits = new Map([['tone.ashfox', spreadSound]]);
+  assert.strictEqual(readUnit(soundUnits, parseSoundUnit, soundA, 'tone.ashfox'), spreadSound);
+  assert.equal(readUnit(soundUnits, parseSoundUnit, soundB, 'tone.ashfox').id, 'tone_b');
 
   // (b) sprite -> model inspection -> repeat sprite lookup on the same cache and path
   const kindCache = createDirectoryWorkspaceCache();
