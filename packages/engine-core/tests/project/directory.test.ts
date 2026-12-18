@@ -486,3 +486,37 @@ assert.deepEqual(
   }),
   ids,
 );
+
+const missingDepSrc =
+  'ashfox 1\nstructure broken_hut {\n  import "./missing_part.ashfox" as missing_part;\n  size = (5b, 5b, 5b);\n  palette { stone = stone_bricks; }\n  box { from = (0b, 0b, 0b); to = (1b, 1b, 1b); block = stone; }\n}';
+const missingDepResult = compileDirectoryWorkspace(
+  JSON.stringify({
+    ...JSON.parse(variantSliceCfg),
+    packages: [
+      {
+        ...probe,
+        name: 'structures',
+        root: 'assets/structures',
+        manifest: {
+          ...probe.manifest,
+          entries: [{ name: 'broken_hut', path: 'broken_hut.ashfox' }],
+        },
+      },
+    ],
+    exports: [],
+  }),
+  [{ path: 'assets/structures/broken_hut.ashfox', source: missingDepSrc }],
+  stdLibs,
+);
+assert.equal(missingDepResult.ok, false);
+if (!missingDepResult.ok) {
+  const diag = missingDepResult.diagnostics[0]!;
+  assert.equal(diag.code, 'structure.import', JSON.stringify(diag));
+  assert.equal(diag.file, 'assets/structures/broken_hut.ashfox');
+  assert.match(
+    diag.message,
+    /import: expected existing module file; got Missing or ignored source: assets\/structures\/missing_part\.ashfox/,
+  );
+  assert.equal(diag.location?.line, 3);
+  assert.ok(diag.location?.span);
+}

@@ -795,8 +795,16 @@ const visitStructurePath = (
 ): void => {
   const source = ctx.readSource(filePath);
   if (source === undefined) {
-    if (ctx.onMissing && ownerPath && imp) ctx.onMissing(ownerPath, imp);
-    throw new Error(`Missing or ignored source: ${filePath}`);
+    if (!ownerPath || !imp) throw new Error(`Missing or ignored source: ${filePath}`);
+    if (ctx.onMissing) ctx.onMissing(ownerPath, imp);
+    throw new StructureInputError({
+      code: 'structure.import',
+      file: ownerPath,
+      pointer: 'import',
+      expected: 'existing module file',
+      actual: `Missing or ignored source: ${filePath}`,
+      span: imp.pathSpan,
+    });
   }
   if (readTopKind(filePath, source, ctx.cache?.topKinds) === 'model') {
     if (!imp || !ownerPath || filePath === ctx.entryPath) {
@@ -818,7 +826,8 @@ const visitStructurePath = (
   visitStructureUnitNode(
     ctx,
     filePath,
-    parseStructureUnitForGraph(ctx.readSource, ctx.cache?.structureUnits, source, filePath),
+    ctx.units.get(filePath) ??
+      parseStructureUnitForGraph(ctx.readSource, ctx.cache?.structureUnits, source, filePath),
   );
 };
 
