@@ -1,4 +1,4 @@
-import { propSpanY, resolveZoneRect } from './zoneMask';
+import { propSpanY, resolveZoneRect } from './occupancy';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type CustomPropMount,
@@ -27,9 +27,13 @@ import {
   scorePose,
 } from './arrange';
 import { createFacingScorer } from './facingSolver';
-import { buildCirculationSnapshot, type CirculationSnapshot } from './circulationSnapshot';
 import { type CompiledPropSurfacePose, compileInteriorProps } from './placementAssets';
-import { buildCirculationSpine, type CirculationSpine } from './circulation';
+import {
+  buildCirculationSnapshot,
+  buildCirculationSpine,
+  type CirculationSnapshot,
+  type CirculationSpine,
+} from './circulation';
 import { scatterOnSupports } from './support';
 import type { Vec3 } from '../../../model/identity';
 import { northForwardInstanceYaw, failEval } from '../spatial';

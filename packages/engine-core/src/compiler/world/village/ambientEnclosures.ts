@@ -14,7 +14,37 @@ import { structureFrameOffset } from '../../structure/spatial';
 import type { WorldCompiledCave, WorldCompiledSettlement } from '../contract';
 import { placedBox } from '../lightEnclosure';
 import type { LitBuilding } from './ambientShared';
-import { type EnclosureIndex, indexEnclosures } from './enclosureIndex';
+import {
+  WorldReachTieredBins,
+  type BinEntry,
+  type WorldSpatialBins,
+  type WorldXzBounds,
+} from '../spatialBins';
+
+export interface EnclosureIndex extends Pick<
+  WorldSpatialBins<WorldAmbienceEnclosure>,
+  'at' | 'query'
+> {
+  readonly size: number;
+}
+
+const indexEnclosures = (enclosures: readonly WorldAmbienceEnclosure[]): EnclosureIndex => {
+  const bins = new WorldReachTieredBins<BinEntry<WorldAmbienceEnclosure>>(16);
+  enclosures.forEach((value, order) => {
+    const { min, max } = value;
+    bins.add(min[0], min[2], Math.max(max[0] - min[0], max[2] - min[2]), { order, value });
+  });
+  const spans = bins.spansFrom(0);
+  const candidates = ({ minX, maxX, minZ, maxZ }: WorldXzBounds) =>
+    spans
+      .flatMap((span) => bins.queryTier(span, { minX: minX - span, maxX, minZ: minZ - span, maxZ }))
+      .sort((a, b) => a.order - b.order);
+  return {
+    size: enclosures.length,
+    at: (x, z) => candidates({ minX: x, maxX: x, minZ: z, maxZ: z }),
+    query: (bounds) => candidates(bounds).map(({ value }) => value),
+  };
+};
 
 export interface CollectedEnclosures {
   readonly enclosures: readonly WorldAmbienceEnclosure[];

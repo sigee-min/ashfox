@@ -1,17 +1,12 @@
 import {
-  addOccupied,
-  collectDoorClearZones,
-  collectWindowZones,
-  isCellBlockedAt,
-  propSpanY,
-  resolveMezzanineYOffset,
-  resolvePartitionSpan,
-} from './zoneMask';
-import {
   type CellSpan,
   type InteriorBounds,
   type OccupiedMap,
   type ReadonlyOccupiedMap,
+  rectToFootprint,
+  resolveMezzanineRect,
+  resolveMezzanineYOffset,
+  resolvePlatformRect,
   type StairMasks,
   type StructuralOccupancy,
   type StructuralOccupancyGrid,
@@ -23,21 +18,135 @@ import {
   propFootprintCoords,
   snapRotateFacing,
 } from './propFootprint';
-import { type CardinalFacing, type IntVec3 } from '../../../project/structure/contract';
+import {
+  MAX_STRUCTURE_DIM,
+  type CardinalFacing,
+  type IntVec3,
+} from '../../../project/structure/contract';
+import type { InteriorVolumeAst } from '../../../project/structure/interiorDef';
 import {
   type ClearanceBox,
+  type InteriorOpeningSpan,
   type InteriorPropSpec,
   type InteriorRoomInput,
   type InteriorStairSpan,
+  type InteriorVolumeSpec,
   MIN_VANILLA_HEADROOM_BLOCKS,
   type PartitionVolumeSpec,
   type StructureRoomMeta,
   SUBVOXEL_UNITS_PER_BLOCK,
   type SubVoxelBoxIR,
 } from '../contract';
-import { type GridOccupancyQuery } from '../meta/physics';
-import { classifyFootprintCell } from '../spatial';
+import { MAX_STEP_HEIGHT, type GridOccupancyQuery } from '../meta/physics';
+import { classifyFootprintCell, OPPOSITE, OUTWARD } from '../spatial';
 import { packCellKey } from '../tiles';
+
+export const STEP_TOLERANCE_B = MAX_STEP_HEIGHT + 1 / SUBVOXEL_UNITS_PER_BLOCK;
+
+export const resolveZoneRect = (room: InteriorRoomInput, zoneId?: string): ZoneFootprint => {
+  if (zoneId) {
+    const vol: InteriorVolumeSpec | undefined = room.volumes.find((v) => v.id === zoneId);
+    if (vol?.kind === 'platform' || vol?.kind === 'sunken')
+      return rectToFootprint(resolvePlatformRect(room, vol));
+    if (vol?.kind === 'mezzanine') return rectToFootprint(resolveMezzanineRect(room, vol));
+  }
+  return {
+    x0: room.bounds_from[0] + 1,
+    x1: room.bounds_to[0] - 1,
+    z0: room.bounds_from[2] + 1,
+    z1: room.bounds_to[2] - 1,
+  };
+};
+
+export const resolvePartitionSpan = (
+  room: Pick<InteriorRoomInput, 'bounds_from' | 'bounds_to'>,
+  spec: Pick<PartitionVolumeSpec, 'axis' | 'at_pos' | 'span_from' | 'span_to'>,
+): readonly [number, number] | null => {
+  const ax = spec.axis === 'x';
+  const minU = (ax ? room.bounds_from[0] : room.bounds_from[2]) + 1;
+  const maxU = (ax ? room.bounds_to[0] : room.bounds_to[2]) - 1;
+  const minF = (ax ? room.bounds_from[2] : room.bounds_from[0]) + 1;
+  const maxF = (ax ? room.bounds_to[2] : room.bounds_to[0]) - 1;
+  if (spec.at_pos < minF || spec.at_pos > maxF) return null;
+  const lo = Math.max(minU, spec.span_from);
+  const hi = Math.min(maxU, spec.span_to);
+  return lo > hi || hi - lo + 1 > MAX_STRUCTURE_DIM ? null : [lo, hi];
+};
+
+export const resolveLocalPartition = (
+  room: Pick<InteriorRoomInput, 'bounds_from' | 'bounds_to'>,
+  ast: Extract<InteriorVolumeAst, { kind: 'partition' }>,
+): PartitionVolumeSpec => {
+  const [u, f] = ast.axis === 'x' ? ([0, 2] as const) : ([2, 0] as const);
+  const resolved = {
+    ...ast,
+    at_pos: ast.at_pos > 0 ? ast.at_pos : Math.floor((room.bounds_from[f] + room.bounds_to[f]) / 2),
+    span_from: ast.span_from ?? room.bounds_from[u] + 1,
+    span_to: ast.span_to ?? room.bounds_to[u] - 1,
+  };
+  const span = resolvePartitionSpan(room, resolved);
+  const doorAt = ast.doorway_at ?? Math.floor((resolved.span_from + resolved.span_to) / 2);
+  const authoredWidth = ast.doorway_width === 0 ? 0 : Math.max(2, ast.doorway_width ?? 2);
+  const start = Math.max(span?.[0] ?? resolved.span_from, doorAt);
+  const width = span ? Math.max(0, Math.min(span[1] + 1, doorAt + authoredWidth) - start) : 0;
+  return {
+    ...resolved,
+    doorway_at: width > 0 ? start : resolved.span_from,
+    doorway_width: width,
+  };
+};
+
+export const openingInwardCell = (op: InteriorOpeningSpan): IntVec3 => {
+  const [dx, dz] = OUTWARD[OPPOSITE[op.wall]];
+  return [
+    Math.floor((op.from[0] + op.to[0]) / 2) + dx,
+    op.from[1],
+    Math.floor((op.from[2] + op.to[2]) / 2) + dz,
+  ];
+};
+
+export const addOccupied = (map: OccupiedMap, k: number, y0: number, y1: number): void => {
+  const list = map.get(k);
+  if (list) list.push({ y0, y1 });
+  else map.set(k, [{ y0, y1 }]);
+};
+
+export const isCellBlockedAt = (map: ReadonlyOccupiedMap, k: number, span: CellSpan): boolean =>
+  map.get(k)?.some((s) => s.y0 < span.y1 - 1e-3 && span.y0 < s.y1 - 1e-3) ?? false;
+
+export const propHeight = (profile: InteriorPropSpec['profile']) =>
+  profile ? profile.bounds.max[1] - profile.bounds.min[1] : 1.5;
+
+export const propSpanY = (spec: InteriorPropSpec): CellSpan => ({
+  y0: spec.at[1],
+  y1: spec.at[1] + propHeight(spec.profile),
+});
+
+const collectDoorClearZones = (openings: readonly InteriorOpeningSpan[]): OccupiedMap => {
+  const zones: OccupiedMap = new Map();
+  for (const op of openings) {
+    if (op.kind === 'window' || op.kind === 'bay_window') continue;
+    const [dx, dz] = OUTWARD[OPPOSITE[op.wall]];
+    const [y0, y1] = [op.from[1], op.to[1] + 1];
+    for (let z = op.from[2]; z <= op.to[2]; z += 1) {
+      for (let x = op.from[0]; x <= op.to[0]; x += 1) {
+        addOccupied(zones, packCellKey(x + dx, z + dz), y0, y1);
+        addOccupied(zones, packCellKey(x + dx * 2, z + dz * 2), y0, y1);
+      }
+    }
+  }
+  return zones;
+};
+
+const collectWindowZones = (openings: readonly InteriorOpeningSpan[]): OccupiedMap => {
+  const zones: OccupiedMap = new Map();
+  for (const o of openings) {
+    if (o.kind !== 'window' && o.kind !== 'bay_window') continue;
+    const [x, , z] = openingInwardCell(o);
+    addOccupied(zones, packCellKey(x, z), o.from[1], o.to[1] + 1);
+  }
+  return zones;
+};
 
 /** Inclusive walkable cell bounds of a room plus its floor, slab, ceiling, and footprint shape. */
 /** Boxes whose top is at most this far above their base can be stepped over. */

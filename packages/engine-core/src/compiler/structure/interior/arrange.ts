@@ -6,7 +6,7 @@ import {
   orientLocalBox16,
 } from './propFootprint';
 import { DIRS4, OPPOSITE, failEval } from '../spatial';
-import { isCellBlockedAt, propHeight, propSpanY, resolveZoneRect } from './zoneMask';
+import { isCellBlockedAt, propHeight, propSpanY, resolveZoneRect } from './occupancy';
 import {
   type CellSpan,
   hashSeed01,

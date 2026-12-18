@@ -4,14 +4,14 @@ import type { WorldCompiledLane, WorldCompiledRoad, WorldVillageProp } from '../
 import {
   distSegmentToPlacementBox,
   distToPlacementBox,
+  indexPlacementBounds,
   placementBounds,
   placementsOverlap,
   type PlacementBox,
 } from '../footprint';
 import { PROP_GAP_M, growPlacementBox, pathHalfClearance } from '../siteGeometry';
-import { indexPlacementBounds } from '../placementIndex';
-import { WorldSpatialBins, type WorldXzBounds } from '../spatialBins';
-import type { GameplayAnchor, PlannedVillage, VillageTerrainEnv, Xz } from './contract';
+import { WorldBoundsIndex, WorldSpatialBins, type WorldXzBounds } from '../spatialBins';
+import type { GameplayAnchor, PlannedVillage, StreetEdge, VillageTerrainEnv, Xz } from './contract';
 import { type StreetOrCourtyardSpeciesId } from '../treeCatalog';
 import { fixtureSpecOf, type FixtureCatalog } from './propCatalog';
 import {
@@ -53,6 +53,54 @@ export const segmentBounds = (a: Xz, b: Xz): WorldXzBounds => ({
 
 export const pointBounds = (at: Xz, reach: number): WorldXzBounds =>
   expandBounds(segmentBounds(at, at), reach);
+
+interface ClearanceSegment {
+  readonly a: Xz;
+  readonly b: Xz;
+  readonly halfClear: number;
+  readonly owners: readonly string[];
+}
+
+export class ClearanceIndex {
+  private readonly segments = new WorldBoundsIndex<ClearanceSegment>();
+
+  add(segment: ClearanceSegment): void {
+    const pad = segment.halfClear * Math.SQRT2;
+    this.segments.add(expandBounds(segmentBounds(segment.a, segment.b), pad), segment);
+  }
+
+  hits(box: PlacementBox, extra = 0, excludeOwner?: string): boolean {
+    const bounds = placementBounds(extra ? growPlacementBox(box, extra) : box);
+    return this.segments.query(bounds).some(({ value: s }) => {
+      if (excludeOwner !== undefined && s.owners.includes(excludeOwner)) return false;
+      return distSegmentToPlacementBox(growPlacementBox(box, s.halfClear + extra), s.a, s.b) === 0;
+    });
+  }
+}
+
+const streets = new WeakMap<readonly StreetEdge[], { index: ClearanceIndex; count: number }>();
+
+export const boxHitsStreet = (
+  box: PlacementBox,
+  edges: readonly StreetEdge[],
+  extra = 0.15,
+): boolean => {
+  let state = streets.get(edges);
+  if (!state) {
+    state = { index: new ClearanceIndex(), count: 0 };
+    streets.set(edges, state);
+  }
+  while (state.count < edges.length) {
+    const edge = edges[state.count++]!;
+    const halfClear = edge.width / 2;
+    const start = edge.points.length === 1 ? 0 : 1;
+    for (let i = start; i < edge.points.length; i++) {
+      const b = edge.points[i]!;
+      state.index.add({ a: edge.points[i - 1] ?? b, b, halfClear, owners: [] });
+    }
+  }
+  return state.index.hits(box, extra);
+};
 
 type Entries = PlannedVillage['entries'];
 const streetPlacements = new WeakMap<

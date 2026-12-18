@@ -1,22 +1,15 @@
 import type { WorldHeightfield } from './contract';
 import { sampleGridBilinear } from './noise';
+import { worldGridIndex } from './walkability';
 import { hasStandingWater } from './waterSurface';
 export type ColumnTerrain = Pick<
   WorldHeightfield,
   'size' | 'gridSize' | 'heights' | 'waterLevel' | 'seaLevel' | 'cellSize'
 >;
-const clampGridCoord = (val: number, maxGrid: number): number =>
-  val < 0 ? 0 : val > maxGrid ? maxGrid : val;
 
 /** Nearest heightfield cell of world (wx, wz): the cell a voxel column centred there reads. */
-export const columnGridIndex = (hf: ColumnTerrain, wx: number, wz: number): number => {
-  const half = hf.size * 0.5;
-  const invCell = 1 / hf.cellSize;
-  const maxGrid = hf.gridSize - 1;
-  const gx = clampGridCoord(Math.round((wx + half) * invCell), maxGrid);
-  const gz = clampGridCoord(Math.round((wz + half) * invCell), maxGrid);
-  return gz * hf.gridSize + gx;
-};
+export const columnGridIndex: (hf: ColumnTerrain, wx: number, wz: number) => number =
+  worldGridIndex;
 
 const maxWetNeighborLevel = (hf: ColumnTerrain, idx: number, wx: number, wz: number): number => {
   const half = hf.size * 0.5;

@@ -7,6 +7,7 @@ import type { WorldSettlementSpec } from '../../../project/world/contract';
 import { failWorldImport } from '../../../project/world/parseSpec';
 import type {
   SettlementTheme,
+  WorldCompiledParcel,
   WorldCompiledPlacement,
   WorldSiteRejection,
   WorldStructureCatalog,
@@ -24,19 +25,75 @@ import {
   measureSiteTerrain,
   snapCardinalDeg,
   type GameplayAnchor,
+  type PlannedPlacementEntry,
   type StreetEdge,
   type VillageTerrainEnv,
   type Xz,
 } from './contract';
 import type { DistrictZoning } from './districts';
 import type { StreetProbe } from './plazaGrade';
-import { WorldSpatialBins } from '../spatialBins';
+import { WorldBoundsIndex, WorldSpatialBins, type WorldXzBounds } from '../spatialBins';
 import { growPlacementBox } from '../siteGeometry';
 import { requiredWallGap } from './roles';
 import { structureTop, resolveTowerStack, type ResolvedTowerStack } from './towerStack';
-import type { LocalSites } from './localSites';
 import type { PlanningContext } from './planningContext';
-import { boxHitsStreet } from './siteClearance';
+import { boxHitsStreet } from './clearance';
+
+export const parcelBox = (
+  p: Pick<WorldCompiledParcel, 'center' | 'streetFacingDeg' | 'width' | 'depth'>,
+): PlacementBox => ({
+  position: [p.center[0], 0, p.center[1]],
+  facingDeg: p.streetFacingDeg,
+  footprint: [p.width, p.depth],
+});
+
+export class LocalSites {
+  private readonly buildings: PlannedPlacementEntry[] = [];
+  private readonly lots: WorldCompiledParcel[] = [];
+  private placements = new WorldBoundsIndex<WorldCompiledPlacement>();
+  private readonly plots = new WorldBoundsIndex<PlacementBox>();
+
+  get entries(): readonly PlannedPlacementEntry[] {
+    return this.buildings;
+  }
+
+  get parcels(): readonly WorldCompiledParcel[] {
+    return this.lots;
+  }
+
+  addEntry(entry: PlannedPlacementEntry): void {
+    this.buildings.push(entry);
+    this.placements.add(placementBounds(entry.placement), entry.placement);
+  }
+
+  addParcel(parcel: WorldCompiledParcel): void {
+    this.lots.push(parcel);
+    const box = parcelBox(parcel);
+    this.plots.add(placementBounds(box), box);
+  }
+
+  sortEntries(order: ReadonlyMap<string, number>): void {
+    this.buildings.sort(
+      (a, b) => (order.get(a.placement.alias) ?? 0) - (order.get(b.placement.alias) ?? 0),
+    );
+    this.placements = new WorldBoundsIndex();
+    for (const { placement } of this.buildings)
+      this.placements.add(placementBounds(placement), placement);
+  }
+
+  hitsParcel(box: PlacementBox): boolean {
+    return this.plots.some(placementBounds(box), (other) => placementsOverlap(box, other));
+  }
+
+  some(
+    box: PlacementBox,
+    accept: (placement: WorldCompiledPlacement, bounds: WorldXzBounds) => boolean,
+  ): boolean {
+    return this.placements
+      .query(placementBounds(box))
+      .some(({ value, bounds }) => accept(value, bounds));
+  }
+}
 
 export class PriorPlacements {
   private readonly bins = new WorldSpatialBins<WorldCompiledPlacement>(16);

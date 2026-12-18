@@ -1,4 +1,5 @@
-import { resolveMezzanineYOffset, resolvePartitionSpan } from './zoneMask';
+import { resolvePartitionSpan } from './occupancy';
+import { resolveMezzanineYOffset } from './shellTypes';
 import { defaultBlock, type StructureCatalog } from '../tiles';
 import {
   emitAlcove,

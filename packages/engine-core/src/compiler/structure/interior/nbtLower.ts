@@ -1,4 +1,4 @@
-import { resolvePartitionSpan } from './zoneMask';
+import { resolvePartitionSpan } from './occupancy';
 import { resolveMezzanineRect, resolvePlatformRect } from './shellTypes';
 import { alcoveForms } from '../../../../../library/sdk/language/interior';
 import type { Vec3 } from '../../../model/identity';

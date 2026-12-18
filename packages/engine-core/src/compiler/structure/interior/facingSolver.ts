@@ -1,5 +1,5 @@
 import { DIRS4, OPPOSITE, OUTWARD } from '../spatial';
-import { isCellBlockedAt, resolveZoneRect } from './zoneMask';
+import { isCellBlockedAt, resolveZoneRect } from './occupancy';
 import type { ZoneFootprint, StructuralOccupancy } from './shellTypes';
 import {
   effectiveFacingFor,
@@ -8,8 +8,7 @@ import {
   propFootprintCoords,
   walkingSurfaceY,
 } from './propFootprint';
-import { isGridAccessCell, isInsideBounds, isPassable } from './occupancy';
-import { STEP_TOLERANCE_B } from './circulation';
+import { isGridAccessCell, isInsideBounds, isPassable, STEP_TOLERANCE_B } from './occupancy';
 import { type CardinalFacing } from '../../../project/structure/contract';
 import {
   type InteriorPropSpec,

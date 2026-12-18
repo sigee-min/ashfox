@@ -1,4 +1,4 @@
-import { resolveMezzanineYOffset } from './zoneMask';
+import { resolveMezzanineYOffset } from './shellTypes';
 import { type ZoneFootprint } from './shellTypes';
 import type { Vec3 } from '../../../model/identity';
 import type { AssetProfile } from '../../assets/contract';

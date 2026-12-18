@@ -1,6 +1,6 @@
 import { zoneRules } from './kits';
-import { boxHitsStreet } from '../village/siteClearance';
-import { parcelBox } from '../village/localSites';
+import { boxHitsStreet } from '../village/clearance';
+import { parcelBox } from '../village/siteCheck';
 import { growPlacementBox } from '../siteGeometry';
 import { allowsDistrict, districtName, type DistrictZoning } from '../village/districts';
 import { hitsGameplayAnchor } from '../village/reservations';

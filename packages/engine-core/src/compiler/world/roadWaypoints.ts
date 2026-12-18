@@ -1,4 +1,4 @@
-import { indexPlacements } from './placementIndex';
+import { indexPlacements } from './footprint';
 import type { SourceSpan } from '../../project/source/contract';
 import type { WorldSourceUnit, WorldWaypointRef } from '../../project/world/contract';
 import { failWorldLayout } from '../../project/world/parseSpec';

@@ -15,11 +15,7 @@ import {
   type CeilingFinish,
   type CeilingStyle,
   type FloorPatternStyle,
-  type InteriorAnchor,
   type InteriorPropAst,
-  type InteriorRoomOp,
-  type InteriorSubItemAst,
-  type InteriorVolumeAst,
   type MoldingStyle,
   type MountSurface,
   type WainscotStyle,
@@ -37,21 +33,6 @@ export type AlcoveKind = (typeof interiorKinds.alcove)[number];
 export type PartitionStyle = (typeof interiorKinds.partition)[number];
 
 type PlatformEdgePlan = Readonly<{ step: CardinalFacing; rail: CardinalFacing }>;
-
-export const PARTITION_FRAME = Symbol('partition-frame');
-
-/** Compiler-only volume ASTs resolved in the placement frame. */
-export type FramedPlatformVolume = Omit<
-  Extract<InteriorVolumeAst, { kind: 'platform' | 'sunken' }>,
-  'step_facing'
-> & { readonly edge_plan: PlatformEdgePlan };
-
-export type FramedPartitionVolume = PartitionVolumeSpec & { readonly [PARTITION_FRAME]: true };
-
-export type FramedInteriorVolume =
-  | FramedPlatformVolume
-  | FramedPartitionVolume
-  | Exclude<InteriorVolumeAst, { kind: 'platform' | 'sunken' | 'partition' }>;
 
 export interface PlatformVolumeSpec {
   readonly kind: 'platform' | 'sunken';
@@ -193,25 +174,6 @@ export interface InteriorPropSpec {
   readonly arrangement?: string;
   readonly against?: 'wall';
 }
-
-/** A prop awaiting room-wide identity validation, with its originating directive. */
-export interface LoweredInteriorProp extends InteriorPropSpec {
-  readonly origin: Pick<InteriorPropAst, 'id' | 'source'>;
-}
-
-export interface FramedWallLineAnchor {
-  readonly anchor: InteriorAnchor;
-  readonly items: readonly (
-    | Exclude<InteriorSubItemAst, { item: 'prop' }>
-    | { readonly item: 'prop'; readonly spec: LoweredInteriorProp }
-  )[];
-}
-
-export type FramedInteriorRoomOp = Omit<InteriorRoomOp, 'op' | 'volumes' | 'groups' | 'dna'> & {
-  readonly dna: StyleDna;
-  readonly volumes: readonly FramedInteriorVolume[];
-  readonly groups: readonly FramedWallLineAnchor[];
-};
 
 export type InteriorStoryKind = (typeof interiorKinds.story)[number];
 

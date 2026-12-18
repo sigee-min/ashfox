@@ -2,10 +2,9 @@ import { failEval, OPPOSITE, OUTWARD, voxelAt } from '../spatial';
 import { buildSculptedVolumes } from './partition';
 import { placementResolver } from './placementAssets';
 import { resolveContactAoStrength } from './contactAo';
-import { lowerInteriorAstToInput } from './lowerAst';
+import { lowerInteriorRoomOp, type LoweredInteriorContext } from './lowerAst';
 import { lowerInteriorToVanillaNbt } from './nbtLower';
 import { emitPlayableInteriorMeta } from './hooksBridge';
-import { transformInteriorOpByFrame } from './lowerFrame';
 import { IDENTITY_FRAME, type FrameTransform } from '../ops/transform';
 import { AIR_STATE } from '../../../project/structure/block';
 import { type CardinalFacing, type IntVec3 } from '../../../project/structure/contract';
@@ -419,7 +418,7 @@ interface PreparedInteriorRoom {
   readonly resolve: ReturnType<typeof placementResolver>['resolve'];
   readonly ownerPath: string;
   readonly room: StructureRoomMeta;
-  readonly ctx: ReturnType<typeof lowerInteriorAstToInput>;
+  readonly ctx: LoweredInteriorContext;
   readonly roomOpenings: readonly StructureOpeningMeta[];
   readonly volumes: ReturnType<typeof buildSculptedVolumes>;
 }
@@ -570,14 +569,15 @@ export const compileEvaluatedInteriors = (
     if (!fixtures) throw new Error(`Unknown interior target room "${op.room}" in ${ownerPath}`);
     const { room, openings: roomOpenings, stairs: roomStairs } = fixtures;
     const { measure, resolve } = placementResolver(state, ownerPath, room, frame);
-    const framed = transformInteriorOpByFrame(state.catalog, op, frame, room, measure);
     const palette = sampleRoomPalette(state, room, ownerPath);
-    const ctx = lowerInteriorAstToInput(
+    const ctx = lowerInteriorRoomOp(
       state.catalog,
-      framed,
+      op,
+      frame,
       room,
       roomOpenings,
       state.seed,
+      measure,
       roomStairs,
       palette,
     );

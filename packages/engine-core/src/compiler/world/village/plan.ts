@@ -38,7 +38,7 @@ import { resolvePlazaCenter, type ExplicitBuildingDisc } from './streetContext';
 import { solveStreetGraph } from './streetGraph';
 import { detourGraphEdgesAroundEntries } from './streetDetour';
 import { type SitePlanCtx } from './siteCheck';
-import { LocalSites } from './localSites';
+import { LocalSites } from './siteCheck';
 import { planningContext, type IncomingRoadRef } from './planningContext';
 
 const resolveDistrictPalette = (

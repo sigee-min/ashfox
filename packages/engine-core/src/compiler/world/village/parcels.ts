@@ -1,6 +1,6 @@
 import { districtRoles } from '../../../../../library/sdk/language/world';
-import { boxHitsStreet } from './siteClearance';
-import { parcelBox } from './localSites';
+import { boxHitsStreet } from './clearance';
+import { parcelBox } from './siteCheck';
 import type { WorldCompiledParcel } from '../contract';
 import { placementCorners } from '../footprint';
 import {
