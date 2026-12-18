@@ -1,10 +1,16 @@
+import { addConsumer, verifyIndexed, verifyMeshRanges } from '../support/meshopt';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { align4 } from '@ashfox/internal-contracts';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
-import type { CompiledGltf, GltfDocument } from '../../src/export/targets/gltf/contract';
+import type { CompiledGltf } from '../../src/export/targets/gltf/contract';
+import type { GltfDocument } from '../../src/export/targets/gltf/contract';
 import { glbByteLength } from '../../src/export/targets/gltf/mesh/binary';
-import { buildGlb, parseGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
+import {
+  encodeGlbContainer,
+  buildGlb,
+  parseGlbContainer,
+} from '../../src/export/targets/gltf/mesh/glb';
 import {
   compressGltfWithMeshoptSync,
   decodeMeshoptGltfView,
@@ -14,9 +20,9 @@ import {
   waitForMeshoptEncoder,
   type MeshoptViewSpec,
 } from '../../src/export/targets/gltf/mesh/meshopt';
-import { addConsumer, verifyIndexed, verifyMeshRanges } from '../support/meshopt';
-import { registerTest } from '../support/pending';
+import { inspectGlbSummary } from '../../src/export/targets/gltf/mesh/glbInspect';
 import { assertValidGlb } from './fixture';
+import { registerTest } from '../support/pending';
 
 for (const [input, expected] of [
   [0, 0],
@@ -99,11 +105,54 @@ const makeFixture = (pool: boolean): CompiledGltf => {
   };
 };
 
+const trackAssemblyAllocations = (input: CompiledGltf) => {
+  const NativeUint8Array = globalThis.Uint8Array;
+  const largeAllocations: number[] = [];
+  const largeArrayConversions: number[] = [];
+  const trackedFrom = new Proxy(NativeUint8Array.from, {
+    apply(target, receiver, args) {
+      const source = args[0];
+      if (Array.isArray(source) && source.length >= rawSize) {
+        largeArrayConversions.push(source.length);
+      }
+      return Reflect.apply(target, receiver, args);
+    },
+  });
+  globalThis.Uint8Array = new Proxy(NativeUint8Array, {
+    construct(target, args) {
+      const value = Reflect.construct(target, args) as Uint8Array;
+      if (!(args[0] instanceof ArrayBuffer) && value.byteLength >= rawSize) {
+        largeAllocations.push(value.byteLength);
+      }
+      return value;
+    },
+    get(target, key, receiver) {
+      return key === 'from' ? trackedFrom : Reflect.get(target, key, receiver);
+    },
+  });
+  try {
+    return { result: compressGltfWithMeshoptSync(input), largeAllocations, largeArrayConversions };
+  } finally {
+    globalThis.Uint8Array = NativeUint8Array;
+  }
+};
+
 const verifyFixture = async (pool: boolean, expectedGlbHash: string): Promise<void> => {
   const input = makeFixture(pool);
-  const result = compressGltfWithMeshoptSync(input);
+  const { result, largeAllocations, largeArrayConversions } = trackAssemblyAllocations(input);
   assert.notEqual(result, input, 'fixture must exercise accepted compression');
+  assert.deepEqual(
+    largeArrayConversions,
+    [],
+    'assembly must not materialize a byte-sized number array',
+  );
+  assert.deepEqual(
+    largeAllocations,
+    [result.binary.byteLength],
+    'only the final BIN buffer is allocated',
+  );
   const glb = buildGlb(result.document, result.binary);
+  // Captured before changing assembly. Includes view order, offsets, and alignment padding.
   assert.equal(createHash('sha256').update(glb).digest('hex'), expectedGlbHash);
   const repeated = compressGltfWithMeshoptSync(input);
   assert.deepEqual(buildGlb(repeated.document, repeated.binary), glb);
@@ -134,6 +183,7 @@ const verifyFixture = async (pool: boolean, expectedGlbHash: string): Promise<vo
     );
     assert.deepEqual(decoded, original);
   }
+
   const accessor = parsed.gltf.accessors![2]!;
   const rawHead = views[pool ? accessor.bufferView : 0]!;
   const rawTail = views[accessor.bufferView]!;
@@ -159,11 +209,50 @@ const verifyContracts = () => {
     { mode: 'ATTRIBUTES', byteStride: 12, count: 1, filter: 'OCTAHEDRAL' },
   ];
   const raw = new Uint8Array(12);
-  for (const spec of invalid) {
-    assert.equal(decodeMeshoptGltfView(raw, spec), null);
-    assert.equal(encodeMeshoptGltfView(raw.subarray(0, spec.count * spec.byteStride), spec), null);
+  const encode = MeshoptEncoder.encodeGltfBuffer;
+  const decode = MeshoptDecoder.decodeGltfBuffer;
+  const native = globalThis.Uint8Array;
+  let calls = 0;
+  let allocations = 0;
+  const reject = (): never => {
+    calls++;
+    throw new Error('unexpected codec call');
+  };
+  MeshoptEncoder.encodeGltfBuffer = reject;
+  MeshoptDecoder.decodeGltfBuffer = reject;
+  globalThis.Uint8Array = new Proxy(native, {
+    construct(target, args) {
+      if (typeof args[0] === 'number') allocations++;
+      return Reflect.construct(target, args);
+    },
+  });
+  try {
+    for (const spec of invalid) {
+      assert.equal(decodeMeshoptGltfView(raw, spec), null);
+      assert.equal(
+        encodeMeshoptGltfView(raw.subarray(0, spec.count * spec.byteStride), spec),
+        null,
+      );
+    }
+    for (const length of [5, 7])
+      assert.equal(encodeMeshoptGltfView(raw.subarray(0, length), triangles), null);
+    for (const filter of ['OCTAHEDRAL', 'QUATERNION', 'EXPONENTIAL'] as const)
+      assert.equal(
+        encodeMeshoptGltfView(raw.subarray(0, 8), {
+          mode: 'ATTRIBUTES',
+          count: 1,
+          byteStride: 8,
+          filter,
+        }),
+        null,
+      );
+  } finally {
+    globalThis.Uint8Array = native;
+    MeshoptEncoder.encodeGltfBuffer = encode;
+    MeshoptDecoder.decodeGltfBuffer = decode;
   }
-  assert.equal(encodeMeshoptGltfView(raw.subarray(0, 5), triangles), null);
+  assert.equal(calls, 0);
+  assert.equal(allocations, 0);
   const limit = Math.floor(MAX_DECODED_VIEW_BYTES / 6) * 3;
   assert.equal(meshoptDecodedSize({ ...triangles, count: limit }), limit * 2);
   assert.equal(meshoptDecodedSize({ ...triangles, count: limit + 3 }), null);
@@ -216,8 +305,12 @@ const verifyReorder = (imageSize: number, count: number, shared = false) => {
   const snapshot = binary.slice();
   const reference = Uint32Array.from(indices);
   const [remap] = MeshoptEncoder.reorderMesh(reference, true, false);
-  const result = compressGltfWithMeshoptSync(input);
+  // A native slice bypasses the global constructor proxy.
+  binary.slice = () => assert.fail('unexpected source BIN clone');
+  const { result, largeAllocations } = trackAssemblyAllocations(input);
+  Reflect.deleteProperty(binary, 'slice');
   assert.deepEqual(binary, snapshot);
+  assert.deepEqual(largeAllocations, [result.binary.byteLength]);
   const read = (id: number) => {
     const view = result.document.bufferViews![id]!;
     const ext = view.extensions?.EXT_meshopt_compression;
@@ -235,16 +328,86 @@ const verifyReorder = (imageSize: number, count: number, shared = false) => {
     const other = new DataView(bytes.buffer, bytes.byteOffset);
     verifyIndexed(vertices, actual, indices);
     verifyIndexed(vertices, other, new Uint16Array(binary.buffer, indexStart + count * 2, count));
-  } else {
+  } else
     for (let i = 0; i < count; i++) {
       assert.equal(vertices.getFloat32(remap[i]! * 12, true), i);
       assert.equal(actual.getUint16(i * 2, true), reference[i]);
     }
-  }
   assert.deepEqual(read(2), snapshot.subarray(imageStart));
 };
 
-const verifyIncompressibleNoOp = () => {
+const verifySelection = () => {
+  const outcomes = new Set<number>();
+  for (let count = 48; count <= 90; count++) {
+    let reads = 0;
+    const size = count * 4;
+    const binary = new Uint8Array(size + rawSize + 1);
+    const input: CompiledGltf = {
+      binary,
+      document: {
+        asset: {
+          version: '2.0',
+          get generator() {
+            reads++;
+            return '計測' + 'x'.repeat(count % 4);
+          },
+        },
+        scene: 0,
+        scenes: [{ nodes: [] }],
+        nodes: [],
+        buffers: [{ byteLength: binary.length }],
+        bufferViews: [
+          { buffer: 0, byteLength: size, target: 34962 },
+          { buffer: 0, byteOffset: size, byteLength: rawSize + 1 },
+        ],
+        accessors: [{ bufferView: 0, count, componentType: 5126, type: 'SCALAR' }],
+      },
+    };
+    const compressed = MeshoptEncoder.encodeGltfBuffer(
+      binary.subarray(0, size),
+      count,
+      4,
+      'ATTRIBUTES',
+    );
+    const offset = align4(compressed.length);
+    const planned = new Uint8Array(offset + rawSize + 1);
+    planned.set(compressed);
+    const candidate: GltfDocument = {
+      ...input.document,
+      buffers: [{ byteLength: planned.length }, { byteLength: binary.length }],
+      bufferViews: [
+        {
+          buffer: 1,
+          byteLength: size,
+          target: 34962,
+          extensions: {
+            EXT_meshopt_compression: {
+              buffer: 0,
+              byteOffset: 0,
+              byteLength: compressed.length,
+              byteStride: 4,
+              count,
+              mode: 'ATTRIBUTES',
+            },
+          },
+        },
+        { buffer: 0, byteOffset: offset, byteLength: rawSize + 1 },
+      ],
+      extensionsUsed: ['EXT_meshopt_compression'],
+      extensionsRequired: ['EXT_meshopt_compression'],
+    };
+    const expected = buildGlb(candidate, planned);
+    const delta = expected.length - buildGlb(input.document, binary).length;
+    outcomes.add(Math.sign(delta));
+    reads = 0;
+    const { result, largeAllocations } = trackAssemblyAllocations(input);
+    assert.equal(reads, 1);
+    assert.deepEqual(largeAllocations, delta < 0 ? [planned.length] : []);
+    if (delta < 0) assert.deepEqual(buildGlb(result.document, result.binary), expected);
+    else assert.equal(result, input);
+  }
+  assert.equal(outcomes.size, 3);
+
   const binary = new Uint8Array(1024);
   for (let i = 0; i < binary.length; i += 32)
     binary.set(createHash('sha256').update(String(i)).digest(), i);
@@ -263,6 +426,48 @@ const verifyIncompressibleNoOp = () => {
   assert.equal(compressGltfWithMeshoptSync(noisy), noisy);
 };
 
+const verifySharedMesh = (size: number) => {
+  const nodes = Array.from({ length: size }, (_, i) => ({
+    mesh: 0,
+    extras: { ashfoxTier: i % 3 },
+    children: i === 0 ? [1] : [],
+    extensions: { EXT_mesh_gpu_instancing: { attributes: { TRANSLATION: 1 } } },
+  }));
+  const bytes = encodeGlbContainer(
+    {
+      nodes,
+      scenes: [{ nodes: [...nodes.keys(), 0] }],
+      meshes: [
+        { primitives: Array.from({ length: size }, () => ({ attributes: { POSITION: 0 } })) },
+      ],
+      accessors: [{ count: 6 }, { count: 2 }],
+    },
+    new Uint8Array(),
+  );
+  const parse = JSON.parse;
+  let reads = 0;
+  JSON.parse = (text: string) =>
+    parse(text, (key, value) => {
+      if (key === 'primitives')
+        return new Proxy(value, {
+          get(target, key, receiver) {
+            if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
+            return Reflect.get(target, key, receiver);
+          },
+        });
+      return value;
+    });
+  try {
+    const summary = inspectGlbSummary(bytes);
+    assert.equal(reads, size);
+    assert.equal(summary.triangles, size * 4 * (size / 3));
+    assert.equal(summary.vertices, size * 12 * (size / 3));
+    assert.deepEqual(summary.lods, ['LOD0', 'LOD1', 'LOD2']);
+  } finally {
+    JSON.parse = parse;
+  }
+};
+
 const run = async (): Promise<void> => {
   await waitForMeshoptEncoder();
   verifyContracts();
@@ -270,7 +475,8 @@ const run = async (): Promise<void> => {
   verifyReorder(rawSize, 3);
   verifyReorder(rawSize, 300);
   verifyReorder(rawSize, 300, true);
-  verifyIncompressibleNoOp();
+  verifySharedMesh(12);
+  verifySelection();
   await verifyFixture(false, '0e4d3ddca8fdc51dd8bb729b444d83e0795b0e6c54743bf215add34829ea6756');
   await verifyFixture(true, '0e7b39d87e1c2db38eda6aba080c328e03453e4f5877ba731c96464e2188481c');
 };

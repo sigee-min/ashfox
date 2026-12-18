@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import * as THREE from 'three';
 import { dryWorld, gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 import { registerTest } from '../support/pending';
-import { BASE_ARMOR_ASSETS, loadThreeSdk } from './harness';
+import { BASE_ARMOR_ASSETS, loadThreeSdk, withFakeRaf } from './harness';
 
 interface TestActor {
   readonly id: string;
@@ -31,6 +32,13 @@ interface TestRuntime {
 interface ArmorSdk extends Record<string, unknown> {
   createAshfoxRuntime: (opts: Record<string, unknown>) => TestRuntime;
   createActorInstance: (...args: unknown[]) => TestActor;
+  createWorldStreamer: (deps: Record<string, unknown>) => {
+    loaded: Map<string, unknown>;
+    loadChunk(cx: number, cz: number, priority?: number): Promise<unknown>;
+    unloadChunk(cx: number, cz: number): boolean;
+    streamAround(pos: [number, number, number], radius?: number): Promise<readonly unknown[]>;
+    dispose(): void;
+  };
   AshfoxEquipError: new (...args: unknown[]) => Error & { code: string; socket: string };
   resolveSocketMount: (anchors: Record<string, THREE.Object3D>, socket: string) => THREE.Object3D;
   validateEquipBinding: (
@@ -704,8 +712,134 @@ const run = async (): Promise<void> => {
     }
     actor.dispose();
   }
+
+  // 4. WorldStreamer async generation races, priority/FIFO queue, RAF commits & disposal.
+  {
+    const gates = new Map<string, Deferred>();
+    const [started, released, invalidated]: [string[], string[], string[]] = [[], [], []];
+    let disposed = false;
+    const root = new THREE.Group();
+    const streamer = sdk.createWorldStreamer({
+      manifest: {
+        chunkSize: 32,
+        seaLevel: 0,
+        chunks: [
+          { cx: 0, cz: 0, boundsMin: [0, 0, 0], boundsMax: [32, 16, 32] },
+          ...Array.from({ length: 8 }, (_, i) => ({
+            cx: i + 2,
+            cz: 0,
+            boundsMin: [(i + 2) * 32, 0, 0],
+            boundsMax: [(i + 3) * 32, 16, 32],
+          })),
+          { cx: 20, cz: 20, boundsMin: [640, 0, 640], boundsMax: [672, 16, 672] },
+        ],
+      },
+      worldBaseUrl: 'world/',
+      templates: {
+        acquire: async (url: string) => {
+          started.push(url);
+          const gate = gates.get(url);
+          if (gate) await gate.promise;
+          return { scene: new THREE.Group(), animations: [], url };
+        },
+        release: (t: { url: string }) => released.push(t.url),
+        invalidate: (url: string) => invalidated.push(url),
+      },
+      fetchFn: undefined,
+      root,
+      waterMeshes: new Set(),
+      underwater: { refreshMeshes: () => {} },
+      floraTimeUniform: { value: 0 },
+      floraClones: new Map(),
+      streamSidecars: false,
+      getRenderer: () => undefined,
+      getAtmosphere: () => undefined,
+      adoptExportedConfig: () => {},
+      onCommitBatch: () => {},
+      isDisposed: () => disposed,
+      bindWindowMaterials: () => {},
+      unbindWindowMaterials: () => {},
+    });
+
+    const url00 = 'world/chunks/c_0_0.glb';
+    const gUnload = makeDeferred();
+    gates.set(url00, gUnload);
+    const pUnload = streamer.loadChunk(0, 0);
+    streamer.unloadChunk(0, 0);
+    gUnload.resolve();
+    assert.equal(await pUnload, undefined);
+    assert.ok(
+      streamer.loaded.size === 0 && released.includes(url00) && invalidated.includes(url00),
+    );
+
+    released.length = invalidated.length = 0;
+    const gTele = makeDeferred();
+    gates.set(url00, gTele);
+    const pNear = streamer.streamAround([16, 0, 16], 40);
+    assert.equal((await streamer.streamAround([656, 0, 656], 40)).length, 1);
+    gTele.resolve();
+    assert.equal((await pNear).length, 0);
+    assert.ok(
+      !streamer.loaded.has('0_0') && streamer.loaded.has('20_20') && released.includes(url00),
+    );
+
+    streamer.unloadChunk(20, 20);
+    released.length = 0;
+    const slow = makeDeferred();
+    gates.set(url00, slow);
+    const stale = streamer.loadChunk(0, 0);
+    assert.equal(streamer.loadChunk(0, 0), stale);
+    streamer.unloadChunk(0, 0);
+    gates.delete(url00);
+    const fresh = await streamer.loadChunk(0, 0);
+    slow.resolve();
+    assert.equal(await stale, undefined);
+    assert.equal(await streamer.loadChunk(0, 0), fresh);
+    assert.deepEqual(released, [url00]);
+    streamer.unloadChunk(0, 0);
+    assert.deepEqual(released, [url00, url00]);
+
+    await withFakeRaf(async (frames) => {
+      const url = (cx: number) => `world/chunks/c_${cx}_0.glb`;
+      started.length = released.length = 0;
+      const gate = makeDeferred();
+      for (const x of [2, 3, 4, 5]) gates.set(url(x), gate);
+      const loads = [2, 3, 4, 5, 6, 7, 8, 9].map((x) => streamer.loadChunk(x, 0, x === 6 ? 10 : 1));
+      const settlements = loads.map(() => 0);
+      loads.forEach((l, i) => void l.then(() => (settlements[i]! += 1)));
+      assert.deepEqual(started, [2, 3, 4, 5].map(url));
+      assert.equal(streamer.loadChunk(7, 0), loads[5]);
+      streamer.unloadChunk(9, 0);
+      assert.equal(await loads[7], undefined);
+      gate.resolve();
+      await nextTurn();
+      assert.deepEqual(started, [2, 3, 4, 5, 7, 8, 6].map(url));
+      streamer.unloadChunk(7, 0);
+      assert.equal(await loads[5], undefined);
+      assert.deepEqual(released, [url(7)]);
+      const [firstId, frame] = frames.entries().next().value!;
+      frames.delete(firstId);
+      frame(0);
+      assert.deepEqual([...streamer.loaded.keys()], ['2_0', '3_0']);
+      const late = makeDeferred();
+      gates.set(url00, late);
+      const decoding = streamer.loadChunk(0, 0);
+      disposed = true;
+      streamer.dispose();
+      late.resolve();
+      assert.equal(await decoding, undefined);
+      assert.equal((await Promise.all(loads)).filter(Boolean).length, 2);
+      assert.deepEqual(
+        settlements,
+        loads.map(() => 1),
+      );
+      assert.deepEqual(released.sort(), started.sort());
+      assert.equal(root.children.length, 0);
+      assert.equal(frames.size, 0);
+    });
+  }
   console.log(
-    'sdkarmor: multi-rig equip, hardening rollback, malformed metadata & prototype-safe sockets ok',
+    'sdkarmor: multi-rig equip, hardening rollback, malformed metadata & async-gen races ok',
   );
 };
 

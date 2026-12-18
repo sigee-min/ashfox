@@ -1,0 +1,305 @@
+import { eyePalette, eyeStamp, eyeFace } from '../support/eyes';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import {
+  bakeModelCrowdBat,
+  generateRuntimeSdk,
+  openAssetProject,
+  type ProjectDocument,
+} from '../../src';
+import { compileDirectoryWorkspace } from '../support/camera';
+import { dryWorld, gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
+import { registerTest } from '../support/pending';
+import { loadThreeSdk as loadSharedThreeSdk, makeDirectoryConfig } from './harness';
+
+// Verifies 3-engine createCrowd() SDK generation, GPU BAT DataTexture upload,
+// per-instance clip/phase attributes, shader injection, and clean disposal.
+
+const buildSkinnedRigDocument = (): ProjectDocument => {
+  const source = [
+    'ashfox 1',
+    'model walker {',
+    '  settings { density = 16; forward = north; profile = creature; crowd = true; crowd_fps = 30; }',
+    '  resource R : rig_contract {',
+    '    joint root { parent = none; role = root; channels = (rotation, position); }',
+    '    joint leg { parent = root; role=upper_limb;limb=leg;side=none; channels = rotation; }',
+    '  }',
+    '  skeleton S : R {',
+    '    bind root { parent_origin = (0u, 8u, 0u); }',
+    '    bind leg { parent_origin = (0u, -4u, 0u); }',
+    '  }',
+    '  motion walk : R {',
+    '    duration = 0.5s; fps = 30; loop = loop; rest_relative = true;',
+    '    track leg.rotation {',
+    '      key 0s = (0deg, 0deg, 0deg) linear;',
+    '      key 0.25s = (35deg, 0deg, 0deg) linear;',
+    '      key 0.5s = (0deg, 0deg, 0deg) linear;',
+    '    }',
+    '  }',
+    '  motion idle : R {',
+    '    duration = 0.4s; fps = 30; loop = loop; rest_relative = true;',
+    '    track root.rotation {',
+    '      key 0s = (0deg, 0deg, 0deg) linear;',
+    '      key 0.4s = (0deg, 15deg, 0deg) linear;',
+    '    }',
+    '  }',
+    '  resource C : surface_contract { chart box_map { layout = box; coverage = opaque; } chart limb_map { layout = box; coverage = opaque; } material = opaque; }',
+    '  surface skin: C {',
+    '    material = opaque;',
+    '    texture atlas {',
+    '      background = bg; background_alpha = 255;',
+    `      palette { ${eyePalette} bg = #282c34; tone = (#4c566a, #6f7c91, #9aa8bd); }`,
+    `      ${eyeStamp} chart box_map { layout = box; fill = tone; ${eyeFace(0, 2)} }`,
+    '      chart limb_map { layout = box; fill = tone; }',
+    '    }',
+    '  }',
+    '  component Body {',
+    '    requires rig r: R;',
+    '    requires surface u: C;',
+    '    bind bone b_root to r.root;',
+    '    bind bone b_leg to r.leg;',
+    '    geometry {',
+    '      bone b_root {',
+    '        cube torso { at = (-2u, 8u, -2u); size = (4u, 6u, 4u); surface = u.box_map; }',
+    '        bone b_leg {',
+    '          cube limb { at = (-1u, 0u, -1u); size = (2u, 6u, 2u); surface = u.limb_map; }',
+    '        }',
+    '      }',
+    '    }',
+    '  }',
+    '  skeleton = S;',
+    '  motions = [walk, idle];',
+    '  use body : Body { r = R; u = skin; }',
+    '}',
+  ].join('\n');
+  const wsCfg = makeDirectoryConfig({
+    name: 'sdk_crowd_test',
+    packageName: 'demo',
+    root: 'assets/models',
+    entries: [{ name: 'walker', path: 'walker.ashfox' }],
+  });
+  const compiled = compileDirectoryWorkspace(wsCfg, [
+    { path: 'assets/models/walker.ashfox', source },
+  ]);
+  assert.equal(compiled.ok, true, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
+  if (!compiled.ok) throw new Error('compile failed');
+  const product = compiled.products.find((p) => p.kind === 'model')!;
+  const opened = openAssetProject({
+    workspace: product.workspace,
+    entry: product.entry,
+    identity: {
+      id: 'crowd',
+      revision: '1',
+      createdAt: '2000-01-01T00:00:00.000Z',
+    },
+  });
+  assert.equal(opened.ok, true);
+  if (!opened.ok) throw new Error('open failed');
+  return opened.project.document;
+};
+
+interface ThreeCrowdModule {
+  createAshfoxRuntime: (opts: Record<string, unknown>) => {
+    createCrowd: (
+      id: string,
+      maxCount: number,
+      opts?: Record<string, unknown>,
+    ) => Promise<{
+      id: string;
+      root: THREE.Group;
+      meshes: THREE.InstancedMesh[];
+      capacity: number;
+      count: number;
+      drawCalls: number;
+      clipNames: string[];
+      setTransform: (
+        index: number,
+        pos: [number, number, number],
+        rot?: [number, number, number],
+      ) => void;
+      play: (
+        index: number,
+        clipName: string,
+        opts?: { loop?: boolean; phase?: number; speed?: number },
+      ) => boolean;
+      setCount: (count: number) => void;
+      update: (dt: number) => void;
+      commit: () => void;
+      dispose: () => void;
+    }>;
+    update: (dt: number) => void;
+    dispose: () => void;
+  };
+}
+
+const loadThreeSdk = (manifest: RuntimeManifestFixture): ThreeCrowdModule =>
+  loadSharedThreeSdk(manifest.assets.map((asset) => asset.id)) as unknown as ThreeCrowdModule;
+
+const runCrowdChecks = async () => {
+  const doc = buildSkinnedRigDocument();
+  const baked = bakeModelCrowdBat(doc);
+  assert.ok(baked, 'expected crowd BAT bake');
+
+  const manifest: RuntimeManifestFixture = {
+    name: 'crowd-test',
+    assets: [
+      {
+        id: 'creature.walker',
+        kind: 'model',
+        model: 'models/walker.glb',
+        crowd: {
+          texture: 'models/walker.bat.bin',
+          meta: 'models/walker.bat.json',
+          boneCount: baked.metadata.boneCount,
+          schemaVersion: 2,
+          texelsPerBone: 3,
+          width: baked.metadata.width,
+          height: baked.metadata.height,
+          fps: baked.metadata.fps,
+          format: 'rgba16f',
+          clips: baked.metadata.clips,
+        },
+      },
+      { id: 'prop.crate', kind: 'model', model: 'models/crate.glb' },
+    ],
+  };
+
+  // 1. Three.js createCrowd runtime & GPU BAT vertex skinning behavior.
+  const sdk = loadThreeSdk(manifest);
+  const templateRoot = new THREE.Group();
+  const geom = new THREE.BoxGeometry(1, 1, 1);
+  const count = geom.attributes.position.count;
+  geom.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(count * 4), 4));
+  const weights = new Float32Array(count * 4);
+  for (let i = 0; i < count; i += 1) weights[i * 4] = 1;
+  geom.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weights, 4));
+  const origMat = new THREE.MeshStandardMaterial();
+  const mesh = new THREE.SkinnedMesh(geom, origMat);
+  mesh.name = 'walker_mesh';
+  templateRoot.add(mesh);
+
+  const scene = new THREE.Scene();
+  const runtime = sdk.createAshfoxRuntime({
+    scene,
+    manifest: gameWireFixture(manifest.assets),
+    loader: {
+      loadAsync: async () => ({ scene: templateRoot, animations: [] }),
+    },
+    fetchFn: async (url: string) =>
+      ({
+        ok: true,
+        status: 200,
+        arrayBuffer: async () =>
+          url.endsWith('.bat.bin')
+            ? baked.binary.buffer.slice(
+                baked.binary.byteOffset,
+                baked.binary.byteOffset + baked.binary.byteLength,
+              )
+            : new ArrayBuffer(0),
+      }) as Response,
+  });
+
+  await assert.rejects(
+    () => runtime.createCrowd('prop.crate', 16, { world: dryWorld }),
+    /no baked crowd BAT/,
+  );
+
+  const crowd = await runtime.createCrowd('creature.walker', 500, {
+    world: dryWorld,
+  });
+  assert.equal(crowd.capacity, 500);
+  assert.equal(crowd.count, 500);
+  assert.equal(crowd.drawCalls, 1);
+  assert.deepEqual(crowd.clipNames, ['idle', 'walk']);
+
+  const instMesh = crowd.meshes[0]!;
+  assert.notEqual(instMesh.geometry, geom, 'cloned geometry avoids mutating shared template');
+  assert.notEqual(instMesh.material, origMat, 'cloned material preserves non-crowd actors');
+  const clipAttr = instMesh.geometry.getAttribute('aBatClip') as THREE.InstancedBufferAttribute;
+  const stateAttr = instMesh.geometry.getAttribute('aBatState') as THREE.InstancedBufferAttribute;
+  assert.ok(clipAttr && stateAttr);
+
+  // Check shader injection compiles cleanly via onBeforeCompile hook.
+  const clonedMat = instMesh.material as THREE.MeshStandardMaterial;
+  const fakeShader = {
+    uniforms: {} as Record<string, { value: unknown }>,
+    vertexShader:
+      '#include <common>\nvoid main() {\n#include <beginnormal_vertex>\n#include <begin_vertex>\n}',
+  };
+  clonedMat.onBeforeCompile(
+    fakeShader as unknown as THREE.WebGLProgramParametersWithUniforms,
+    {} as THREE.WebGLRenderer,
+  );
+  assert.ok(fakeShader.uniforms.uBatTex?.value instanceof THREE.DataTexture);
+  const batTex = fakeShader.uniforms.uBatTex.value as THREE.DataTexture;
+  assert.equal(batTex.format, THREE.RGBAFormat);
+  assert.equal(batTex.type, THREE.HalfFloatType);
+  assert.equal(batTex.image.width, baked.metadata.width);
+  assert.equal(batTex.image.height, baked.metadata.height);
+  assert.match(fakeShader.vertexShader, /texelFetch\(uBatTex/);
+  assert.match(fakeShader.vertexShader, /ashfoxSkinPos\(position\)/);
+  assert.match(fakeShader.vertexShader, /ashfoxSkinNormal\(objectNormal\)/);
+  assert.match(fakeShader.vertexShader, /ashfoxSkinTangent\(objectTangent\)/);
+  assert.match(fakeShader.vertexShader, /#ifdef USE_TANGENT/);
+  assert.match(fakeShader.vertexShader, /uBatNormalScale/);
+  assert.match(fakeShader.vertexShader, /cross\(rn1, rn2\)/);
+
+  // Unlit MeshBasicMaterial without beginnormal_vertex still evaluates BAT positions cleanly.
+  const unlitShader = {
+    uniforms: {} as Record<string, { value: unknown }>,
+    vertexShader: '#include <common>\nvoid main() {\n#include <begin_vertex>\n}',
+  };
+  clonedMat.onBeforeCompile(
+    unlitShader as unknown as THREE.WebGLProgramParametersWithUniforms,
+    {} as THREE.WebGLRenderer,
+  );
+  assert.match(unlitShader.vertexShader, /vec3 transformed = ashfoxSkinPos\(position\);/);
+  assert.doesNotMatch(unlitShader.vertexShader, /ashfoxBatPos/);
+
+  crowd.setTransform(7, [3, 0, 4]);
+  assert.equal(crowd.play(7, 'walk', { loop: false, phase: 0.2, speed: 1.5 }), true);
+  assert.equal(crowd.play(7, 'missing'), false);
+  crowd.setCount(120);
+  runtime.update(0.25);
+
+  assert.equal(crowd.count, 120);
+  assert.equal(instMesh.count, 120);
+  const m = new THREE.Matrix4();
+  instMesh.getMatrixAt(7, m);
+  const p = new THREE.Vector3().setFromMatrixPosition(m);
+  assert.ok(Math.abs(p.x - 3) < 1e-6 && Math.abs(p.y) < 1e-6 && Math.abs(p.z - 4) < 1e-6);
+  const walkMeta = baked.metadata.clips.walk!;
+  assert.equal(clipAttr.getX(7), walkMeta.startRow);
+  assert.equal(clipAttr.getY(7), walkMeta.frameCount);
+  assert.ok(Math.abs(clipAttr.getZ(7) - walkMeta.durationSeconds) < 1e-5);
+  assert.equal(clipAttr.getW(7), 0);
+  assert.ok(Math.abs(stateAttr.getX(7) - -0.2) < 1e-5);
+  assert.equal(stateAttr.getY(7), 1.5);
+  assert.equal((fakeShader.uniforms.uBatTime as { value: number }).value, 0.25);
+
+  let disposedTex = 0;
+  batTex.addEventListener('dispose', () => {
+    disposedTex += 1;
+  });
+  runtime.dispose();
+  assert.equal(crowd.root.parent, null);
+  assert.equal(disposedTex, 1);
+
+  // 2. Unity C# & Godot 4 GDScript public crowd entrypoints & syntax hygiene.
+  const csRuntime = generateRuntimeSdk(
+    'unity',
+    manifest.assets.map((asset) => asset.id),
+  ).find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
+  assert.match(csRuntime, /public AshfoxCrowdBatch CreateCrowd\(/);
+  assert.equal((csRuntime.match(/\bOnDestroy\s*\(/g) ?? []).length, 1);
+
+  const gdRuntime = generateRuntimeSdk(
+    'godot',
+    manifest.assets.map((asset) => asset.id),
+  ).find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
+  assert.match(gdRuntime, /func create_crowd\(/);
+  assert.equal((gdRuntime.match(/^func _exit_tree\(/gm) ?? []).length, 1);
+  for (const line of gdRuntime.split('\n')) assert.doesNotMatch(line, /^\t* +\S/, line);
+};
+
+registerTest(runCrowdChecks());

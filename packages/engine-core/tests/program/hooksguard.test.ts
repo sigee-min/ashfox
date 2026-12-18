@@ -399,14 +399,31 @@ const BR_SCHEMAS: readonly HookSchemaDecl[] = [
     /"Door"/,
     { includeNamespaceInType: false },
   );
+  rejectTarget(
+    'three',
+    'reserved Three hook',
+    [mkSchema('', 'ashfox_hook_schema_map', [mkStr('a')])],
+    /AshfoxHookSchemaMap/,
+  );
+
+  const threeCol = [mkSchema('ashfox', 'collider', [mkStr('tag')])];
   checkCollision(
     'Three runtime collider',
-    () =>
-      generateRuntimeSdk('three', undefined, {
-        hookSchemas: [mkSchema('ashfox', 'collider', [mkStr('tag')])],
-      }),
+    () => generateRuntimeSdk('three', undefined, { hookSchemas: threeCol }),
     /AshfoxCollider.*built-in SDK type/,
   );
+  assert.ok(
+    generateRuntimeSdk('unity', undefined, { hookSchemas: threeCol }).some((f) =>
+      f.content.includes('public sealed class AshfoxCollider'),
+    ),
+  );
+
+  const sameEnums = parseMod(
+    'export schema loot : anchor { field item_kind : enum(alpha, beta); field itemKind : enum(gamma, delta); }',
+  );
+  rejectTarget('unity', 'same-schema enum', sameEnums, /ItemsLootItemKind/);
+  rejectTarget('godot', 'same-schema enum', sameEnums, /"ItemKind"/);
+  assert.match(emitThreeHookSchemas(sameEnums), /export interface ItemsLoot/);
 
   const enumVsSchema = parseMod(
     'export schema door : anchor { field state : enum(open, closed); }\nexport schema door_state : anchor { field locked : bool; }',
@@ -417,23 +434,65 @@ const BR_SCHEMAS: readonly HookSchemaDecl[] = [
     enumVsSchema,
     /ItemsDoorState.*collides with schema "items\.door_state"/,
   );
-  assert.match(emitThreeHookSchemas(enumVsSchema), /export interface ItemsDoorState/);
+  const threeOnly = generateRuntimeSdk('three', undefined, { hookSchemas: enumVsSchema })[0]!
+    .content;
+  assert.match(threeOnly, /export interface ItemsDoor \{\n\s+readonly state: 'open' \| 'closed';/);
+  assert.match(threeOnly, /export interface ItemsDoorState \{\n\s+readonly locked: boolean;/);
   assert.ok(emitGodotHookSchemas(enumVsSchema).join('\n').includes('class ItemsDoorState:'));
 
-  const enumClash = parseMod('export schema item : anchor { field mode : enum(foo_bar, fooBar); }');
-  rejectTarget('unity', 'camelSnake', enumClash, /"FooBar"/);
-  rejectTarget('godot', 'camelSnake', enumClash, /"FOO_BAR"/);
+  const enumVsEnum = parseMod(
+    'export schema door : anchor { field open_state : enum(a, b); }\nexport schema door_open : anchor { field state : enum(c, d); }',
+  );
+  rejectTarget(
+    'unity',
+    'enum vs enum',
+    enumVsEnum,
+    /ItemsDoorOpenState.*collides with union field "items\.door\.open_state"/,
+  );
+  assert.match(emitThreeHookSchemas(enumVsEnum), /export interface ItemsDoorOpen/);
+  rejectTarget(
+    'godot',
+    'enum vs field',
+    parseMod(
+      'export schema gadget : anchor { field Kind : string; field kind : enum(alpha, beta); }',
+    ),
+    /"Kind"/,
+  );
+
+  for (const [label, schemas, unityRx, godotRx] of [
+    [
+      'camelSnake',
+      parseMod('export schema item : anchor { field mode : enum(foo_bar, fooBar); }'),
+      /"FooBar"/,
+      /"FOO_BAR"/,
+    ],
+    [
+      'symbolFallback',
+      [mkSchema('ns', 'item', [mkUnion('tier', ['___', '---'])])],
+      /"Hook"/,
+      /"VALUE"/,
+    ],
+  ] as const) {
+    rejectTarget('unity', label, schemas, unityRx);
+    rejectTarget('godot', label, schemas, godotRx);
+  }
+  rejectTarget(
+    'unity',
+    'C# numeric prefix',
+    [mkSchema('ns', 'item', [mkUnion('tier', ['1', 'value_1'])])],
+    /"Value1"/,
+  );
+  rejectTarget(
+    'godot',
+    'GD numeric prefix',
+    [mkSchema('ns', 'item', [mkUnion('tier', ['1', 'v_1'])])],
+    /"V_1"/,
+  );
   rejectTarget(
     'godot',
     'GD keyword clash',
     parseMod('export schema rule : anchor { field match : string; field match_ : string; }'),
     /"match_"/,
-  );
-  rejectTarget(
-    'unity',
-    'CS0542 field',
-    parseMod('export schema door : anchor { field ItemsDoor : string; }'),
-    /ItemsDoor.*CS0542/,
   );
   rejectTarget(
     'unity',
@@ -447,6 +506,12 @@ const BR_SCHEMAS: readonly HookSchemaDecl[] = [
     parseMod('export schema meta : anchor { field SCHEMA_ID : string; }'),
     /"SCHEMA_ID"/,
   );
+  const csField = parseMod('export schema door : anchor { field ItemsDoor : string; }');
+  rejectTarget('unity', 'CS0542 field', csField, /ItemsDoor.*CS0542/);
+  assert.match(emitThreeHookSchemas(csField), /readonly ItemsDoor: string;/);
+  const csClass = [mkSchema('schema', 'id', [mkStr('label')])];
+  rejectTarget('unity', 'CS0542 class', csClass, /SchemaId.*CS0542/);
+  assert.match(emitThreeHookSchemas(csClass), /export interface SchemaId/);
 
   const parsedVec2 = parseHooksSource(
     'ashfox 1\nmodule vector { export schema _2 : anchor { field axes : vec2 = (1, 2); } }\n',

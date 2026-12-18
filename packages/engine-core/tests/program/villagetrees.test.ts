@@ -367,13 +367,13 @@ const URBAN_MIXED_BASE = URBAN_POI_BASE.replace(
   '  import "../structures/trees/urban_street_tree.ashfox" as urban_street_tree;\n  import "../structures/trees/orchard_tree.ashfox" as orchard_tree;',
 );
 expectStreetPoiFail(
-  'mixed-species orchard and street POI',
+  'mixed-species orchard then street POI',
   `  poi a { asset = orchard_tree; at = (${clearSite[0]}, ${clearSite[1]}); }\n  poi b { asset = urban_street_tree; at = (${clearSite[0]}, ${clearSite[1]}); }`,
   /neighbouring tree crown/,
   URBAN_MIXED_BASE,
 );
 expectStreetPoiFail(
-  'authored lamp and street POI',
+  'authored lamp then street POI',
   `  poi lamp { asset = modern_streetlight; at = (${clearSite[0] + 1}, ${clearSite[1] + 0.5}); }\n  poi b { asset = urban_street_tree; at = (${clearSite[0]}, ${clearSite[1]}); }`,
   /lamp head/,
 );
@@ -428,6 +428,14 @@ const badOrchardOnStreetPoi = evaluateWorldAudit({
 }).hardGates.find((g) => g.id === 'scatter_avoidance');
 assert.equal(badOrchardOnStreetPoi?.passed, false);
 assert.match(badOrchardOnStreetPoi!.message, /street crown clearance/);
+const lampScatterSample = mixedScatterFwd.scatters.find((s) => s.asset === 'modern_streetlight')!;
+assert.ok(lampScatterSample, 'fixture places modern_streetlight scatter');
+const badLampOnStreetPoi = evaluateWorldAudit({
+  ...mixedScatterFwd,
+  scatters: [{ ...lampScatterSample, position: [50.0, 16, 48.5] as const }],
+}).hardGates.find((g) => g.id === 'scatter_avoidance');
+assert.equal(badLampOnStreetPoi?.passed, false);
+assert.match(badLampOnStreetPoi!.message, /street crown clearance/);
 const badStreetScatterGate = evaluateWorldAudit({
   ...urbanBase,
   scatters: [{ ...urbanBase.scatters[0]!, position: [clearSite[0], 16, clearSite[1]] as const }],

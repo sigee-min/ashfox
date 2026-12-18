@@ -10,7 +10,12 @@ import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldG
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import {
+  fillDownsampledColumnScratch,
+  type RegionDownsample,
+} from '../../src/export/targets/gltf/world/worldPyramid';
+import {
   columnGridIndex,
+  ensureChunkColumnScratch,
   sampleVoxelColumnWater,
   WATER_FLUSH_OFFSET,
 } from '../../src/export/targets/gltf/world/worldColumns';
@@ -537,7 +542,20 @@ for (const nested of [false, true]) {
           rows[z % rows.length]! + 0.5;
   }
   const prod = { ...w, heightfield: hf };
-  for (const seaLevel of [0.25, -2]) {
+  const resolved = (win: number) => (win === dry ? dry : win + WATER_FLUSH_OFFSET);
+  for (const mode of ['min', 'ceilMax'] as const) {
+    const ds: RegionDownsample = { baseStepM: 1, layerM: step, mode },
+      single = ensureChunkColumnScratch(null, 1),
+      sc = ensureChunkColumnScratch(null, side * side);
+    fillDownsampledColumnScratch(prod, origin, origin, step, side, ds, sc);
+    for (const [i, { winner }] of cases.entries()) {
+      const [x, z] = cellOrigin(i),
+        wl = Math.fround(resolved(winner));
+      fillDownsampledColumnScratch(prod, x, z, step, 1, ds, single);
+      assert.ok(single.waterTops[0] === wl && sc.waterTops[i] === wl);
+    }
+  }
+  for (const seaLevel of [0.25, -1.75, -2]) {
     const exp = Math.ceil(seaLevel) + WATER_FLUSH_OFFSET;
     const ocean = {
       ...w,
