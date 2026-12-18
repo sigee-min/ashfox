@@ -10,7 +10,7 @@ import { columnAddress, worldLod0ColumnGrid, type ColumnGrid } from './columnGri
 import type { WorldProduct } from './contract';
 import { resolveNaturalPropAsset, type NaturalPropSpecies } from './naturalCatalog';
 import { worldBlockHash } from '../../math/blockHash';
-import { type BlockStampPlan, planTreeStamp } from './treeStamp';
+import { type BlockStampPlan, type TreeStampPlan, resolveTreeStamp } from './treeStamp';
 
 interface NaturalStampPlan extends BlockStampPlan {
   readonly species: NaturalPropSpecies;
@@ -91,20 +91,48 @@ export const treeChunkMarginM = (product: WorldProduct): number => {
 
 export type StampCatalog = Pick<WorldProduct, 'growth' | 'source' | 'trees' | 'naturalProps'>;
 
+type BlockStampEntry = {
+  readonly asset: string;
+  readonly stamp: TreeStampPlan | NaturalStampPlan;
+  readonly tree: TreeStampPlan | null;
+  readonly x: number;
+  readonly z: number;
+  readonly groundY: number;
+};
+
+type BlockStampResolution =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'ok'; readonly entry: BlockStampEntry }
+  | { readonly kind: 'rejected'; readonly reason: string };
+
 /** The local origin denotes the centre of the anchor voxel, even on fractional world origins. */
-export const planBlockStamp = (
+export const resolveBlockStamp = (
   catalog: StampCatalog,
   asset: string,
   [x, groundY, z]: readonly [number, number, number],
   rotationY: number,
   grid: ColumnGrid,
   treeDesign?: string,
-) => {
+): BlockStampResolution => {
   const { step } = worldLod0ColumnGrid(grid);
   const index = (v: number) => columnAddress(grid, v, step) - columnAddress(grid, 0, step);
   const bx = index(x),
     bz = index(z);
-  const tree = planTreeStamp(catalog, asset, bx, bz, treeDesign);
+  const treeResult = resolveTreeStamp(catalog, asset, bx, bz, treeDesign);
+  if (treeResult.kind === 'rejected') return treeResult;
+  const tree = treeResult.kind === 'ok' ? treeResult.plan : null;
   const stamp = tree ?? planNaturalStamp(catalog, asset, bx, bz, rotationY);
-  return stamp ? { asset, stamp, tree, x, z, groundY } : null;
+  return stamp ? { kind: 'ok', entry: { asset, stamp, tree, x, z, groundY } } : { kind: 'none' };
+};
+
+export const planBlockStamp = (
+  catalog: StampCatalog,
+  asset: string,
+  position: readonly [number, number, number],
+  rotationY: number,
+  grid: ColumnGrid,
+  treeDesign?: string,
+): BlockStampEntry | null => {
+  const result = resolveBlockStamp(catalog, asset, position, rotationY, grid, treeDesign);
+  return result.kind === 'ok' ? result.entry : null;
 };

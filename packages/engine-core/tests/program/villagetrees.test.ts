@@ -1,4 +1,6 @@
-import { testThemes } from '../support/look';
+import { compileWithStdLook, testThemes, testWorldAmbient } from '../support/look';
+import { loadStdLibsCached } from '../support/stdlibs';
+import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { testGrowth, speciesIds, speciesProfiles, testFixtures } from '../support/fixtures';
 import { registerTest } from '../support/pending';
 import assert from 'node:assert/strict';
@@ -16,7 +18,7 @@ import { streetTreeSiteViolation } from '../../src/compiler/world/village/street
 import { villageTreeSpaceOf } from '../../src/compiler/world/village/villageTrees';
 import { getChunkBlockProps } from '../../src/export/targets/gltf/world/worldTreeIndex';
 
-import { planTreeStamp } from '../../src/compiler/world/treeStamp';
+import { resolveTreeStamp, type TreeStampPlan } from '../../src/compiler/world/treeStamp';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { transitGrid } from '../support/district';
@@ -32,7 +34,13 @@ import {
   densityGateOf,
   villageTrees,
 } from '../support/villagetrees';
-import { VILLAGE_TREE_IMPORTS, compileTestWorld } from '../support/world';
+import {
+  VILLAGE_TREE_IMPORTS,
+  compileTestWorld,
+  testWorldNaturalProps,
+  testWorldTrees,
+  worldStructures,
+} from '../support/world';
 
 /*
  * #345: village dressing plants catalog species through the one world tree resolver. A tree a
@@ -135,8 +143,13 @@ for (const { s, p } of townTrees) {
     speciesIds.some((id) => id === p.asset),
     `${p.id} names a catalog species`,
   );
-  const plan = planTreeStamp(town, p.asset, Math.floor(p.position[0]), Math.floor(p.position[2]));
-  assert.ok(plan, `${s.name} ${p.id} (${p.asset}) stamps a catalog design`);
+  const resolved = resolveTreeStamp(
+    town,
+    p.asset,
+    Math.floor(p.position[0]),
+    Math.floor(p.position[2]),
+  );
+  assert.equal(resolved.kind, 'ok', `${s.name} ${p.id} (${p.asset}) stamps a catalog design`);
 }
 const plaza = townTrees.find(({ p }) => p.id === 'tree_plaza');
 assert.ok(plaza, 'the green has its shade tree');
@@ -459,6 +472,311 @@ const badStreetScatterGate = evaluateWorldAudit({
 }).hardGates.find((g) => g.id === 'scatter_avoidance');
 assert.equal(badStreetScatterGate?.passed, false);
 assert.match(badStreetScatterGate!.message, /street crown intersects settlement/);
+
+// 3c. #2683: authored tree_species.clearance is enforced on the final scaled & embedded canopy
+// for leafy placements while leafless snags are preserved.
+const SPECIES_PATH = virtualLibraryLogicalPath('std/world/tree/species');
+const SPECIES_SRC = loadStdLibsCached().get('std/world/tree/species')!;
+const withSpeciesClearance = (speciesId: string, clearanceM: number): string => {
+  const re = new RegExp(
+    `(export design ${speciesId} : tree_species \\{[\\s\\S]*?clearance = )[0-9.]+(;)`,
+  );
+  const replaced = SPECIES_SRC.replace(re, `$1${clearanceM}$2`);
+  assert.notEqual(replaced, SPECIES_SRC, `override clearance on ${speciesId}`);
+  return replaced;
+};
+const compileWithSpeciesClearance = (
+  source: string,
+  file: string,
+  speciesId: string,
+  clearanceM: number,
+): WorldProduct => {
+  const unit = parseWorldSource(source, file);
+  const extra = new Map([[SPECIES_PATH, withSpeciesClearance(speciesId, clearanceM)]]);
+  return compileWithStdLook(
+    unit,
+    {
+      structures: worldStructures(unit),
+      trees: testWorldTrees(unit),
+      naturalProps: testWorldNaturalProps(unit),
+      file,
+    },
+    testWorldAmbient(file, extra),
+  );
+};
+const formatClearance = (value: number): string => `${Number(value.toFixed(3))}m`;
+const expectClearanceFail = (
+  label: string,
+  fn: () => WorldProduct,
+  speciesId: string,
+  design: string,
+  measuredM: number,
+  expectedM: number,
+): void =>
+  assert.throws(
+    fn,
+    (err: unknown) => {
+      assert.ok(err instanceof WorldInputError, `${label}: WorldInputError`);
+      assert.equal(err.detail.code, 'world.layout', `${label}: world.layout`);
+      assert.ok(err.message.includes(speciesId), `${label}: species in ${err.message}`);
+      assert.ok(err.message.includes(design), `${label}: design in ${err.message}`);
+      assert.ok(
+        err.message.includes(formatClearance(measuredM)),
+        `${label}: measured clearance in ${err.message}`,
+      );
+      assert.ok(
+        err.message.includes(formatClearance(expectedM)),
+        `${label}: expected clearance in ${err.message}`,
+      );
+      return true;
+    },
+    label,
+  );
+
+// AC1: valid selected stamp succeeds; raising only tree_species.clearance above its actual
+// clearance prevents the violating stamp from being emitted in placement and export.
+const [plazaOx, plazaOz] = chunkOriginFor(withValidPoi, clearSite[0], clearSite[1]);
+const stampedPlaza = getChunkBlockProps(withValidPoi, plazaOx, plazaOz).find(
+  (e) => e.asset === 'urban_street_tree' && e.x === clearSite[0] && e.z === clearSite[1],
+);
+assert.ok(stampedPlaza?.tree, 'valid urban_street_tree POI stamps');
+const plazaRawClearance = stampedPlaza.tree.variant.canopyClearanceM!;
+const plazaFinalClearance = plazaRawClearance * stampedPlaza.tree.scale + stampedPlaza.tree.yEmbed;
+const raisedPlazaMin = Number((plazaFinalClearance + 0.5).toFixed(3));
+const plazaPoiSource = URBAN_POI_BASE.replace(
+  '  scatter stray_street',
+  `  poi plaza_linden { asset = urban_street_tree; at = (${clearSite[0]}, ${clearSite[1]}); }\n  scatter stray_street`,
+);
+expectClearanceFail(
+  'explicit POI rejected when minimum exceeds final clearance',
+  () =>
+    compileWithSpeciesClearance(
+      plazaPoiSource,
+      'clearance_poi.ashfox',
+      'urban_street_tree',
+      raisedPlazaMin,
+    ),
+  'urban_street_tree',
+  stampedPlaza.tree.variant.design,
+  plazaFinalClearance,
+  raisedPlazaMin,
+);
+const scatterOnlyRaised = compileWithSpeciesClearance(
+  URBAN_POI_BASE,
+  'clearance_scatter.ashfox',
+  'urban_street_tree',
+  6,
+);
+assert.equal(
+  scatterOnlyRaised.scatters.filter((s) => s.asset === 'urban_street_tree').length,
+  0,
+  'raising species clearance above all variants prevents violating scatter stamps',
+);
+assert.equal(
+  evaluateWorldAudit(scatterOnlyRaised).hardGates.find((g) => g.id === 'scatter_avoidance')?.passed,
+  true,
+);
+const mutatedExportProduct: WorldProduct = {
+  ...withValidPoi,
+  growth: {
+    ...withValidPoi.growth,
+    species: {
+      ...withValidPoi.growth.species,
+      urban_street_tree: {
+        ...withValidPoi.growth.species.urban_street_tree!,
+        minClearanceM: raisedPlazaMin,
+      },
+    },
+  },
+};
+assert.equal(
+  getChunkBlockProps(mutatedExportProduct, plazaOx, plazaOz).some(
+    (e) => e.asset === 'urban_street_tree' && e.x === clearSite[0] && e.z === clearSite[1],
+  ),
+  false,
+  'export omits violating tree stamp when species minimum exceeds final clearance',
+);
+
+// AC2a: variant clears minimum before transformation but falls below it after scaling.
+const openTreeWorld = (speciesId: string, seed: number, poi = ''): string => `ashfox 1
+world clearance_probe {
+  import "../structures/trees/${speciesId}.ashfox" as ${speciesId};
+  terrain { size = 64u; chunk_size = 64u; seed = ${seed}; sea_level = -20; hydrology { rivers = 0; lakes = false; } }
+  region plateau { landform = continent; at = (0, 0); radius = 60; elevation = 12; climate = temperate; blend = 0; }
+  ${poi}
+}`;
+const streetProbe = compileTestWorld(
+  parseWorldSource(openTreeWorld('urban_street_tree', 19), 'street_probe.ashfox'),
+);
+let scaledSite: {
+  readonly bx: number;
+  readonly bz: number;
+  readonly plan: TreeStampPlan;
+} | null = null;
+for (let bx = -12; bx <= 12 && !scaledSite; bx += 1) {
+  for (let bz = -12; bz <= 12 && !scaledSite; bz += 1) {
+    const resolved = resolveTreeStamp(streetProbe, 'urban_street_tree', bx, bz);
+    if (
+      resolved.kind === 'ok' &&
+      resolved.plan.scale < 0.99 &&
+      resolved.plan.yEmbed === 0 &&
+      resolved.plan.variant.canopyClearanceM !== null
+    ) {
+      scaledSite = { bx, bz, plan: resolved.plan };
+    }
+  }
+}
+assert.ok(scaledSite, 'found street tree site with scale < 1');
+const scaleRaw = scaledSite.plan.variant.canopyClearanceM!;
+const scaleFinal = scaleRaw * scaledSite.plan.scale;
+const scaleThreshold = Number(((scaleRaw + scaleFinal) * 0.5).toFixed(3));
+assert.ok(
+  scaleRaw > scaleThreshold && scaleFinal < scaleThreshold,
+  'variant clears minimum before scaling but falls below it after scaling',
+);
+expectClearanceFail(
+  'scaling drops canopy clearance below species minimum',
+  () =>
+    compileWithSpeciesClearance(
+      openTreeWorld(
+        'urban_street_tree',
+        19,
+        `poi scaled_tree { asset = urban_street_tree; at = (${scaledSite!.bx + 0.5}, ${scaledSite!.bz + 0.5}); }`,
+      ),
+      'clearance_scale.ashfox',
+      'urban_street_tree',
+      scaleThreshold,
+    ),
+  'urban_street_tree',
+  scaledSite.plan.variant.design,
+  scaleFinal,
+  scaleThreshold,
+);
+
+// AC2b: variant clears minimum before transformation and after scaling, but falls below after yEmbed = -1.
+const forestProbe = compileTestWorld(
+  parseWorldSource(openTreeWorld('english_oak', 19), 'forest_probe.ashfox'),
+);
+let embedSite: {
+  readonly bx: number;
+  readonly bz: number;
+  readonly plan: TreeStampPlan;
+} | null = null;
+let flushSite: {
+  readonly bx: number;
+  readonly bz: number;
+  readonly plan: TreeStampPlan;
+} | null = null;
+for (let bx = -12; bx <= 12 && (!embedSite || !flushSite); bx += 1) {
+  for (let bz = -12; bz <= 12 && (!embedSite || !flushSite); bz += 1) {
+    const resolved = resolveTreeStamp(forestProbe, 'english_oak', bx, bz);
+    if (resolved.kind !== 'ok') continue;
+    const { plan } = resolved;
+    if (plan.variant.canopyClearanceM === null) continue;
+    if (
+      !embedSite &&
+      plan.yEmbed === -1 &&
+      plan.scale >= 1 &&
+      plan.variant.canopyClearanceM * (plan.scale - 1) < 0.5
+    ) {
+      embedSite = { bx, bz, plan };
+    } else if (
+      embedSite &&
+      !flushSite &&
+      plan.yEmbed === 0 &&
+      plan.variant.design === embedSite.plan.variant.design &&
+      plan.scale >= 1
+    ) {
+      flushSite = { bx, bz, plan };
+    }
+  }
+}
+assert.ok(embedSite && flushSite, 'found embedded and flush forest tree sites');
+const embedRaw = embedSite.plan.variant.canopyClearanceM!;
+const embedScaled = embedRaw * embedSite.plan.scale;
+const embedFinal = embedScaled + embedSite.plan.yEmbed;
+const embedThreshold = Number((embedRaw - 0.25).toFixed(3));
+assert.ok(
+  embedRaw > embedThreshold && embedScaled > embedThreshold && embedFinal < embedThreshold,
+  'variant clears minimum before embed but falls below it after yEmbed = -1',
+);
+expectClearanceFail(
+  'embedding drops canopy clearance below species minimum',
+  () =>
+    compileWithSpeciesClearance(
+      openTreeWorld(
+        'english_oak',
+        19,
+        `poi sunken_oak { asset = english_oak; at = (${embedSite!.bx + 0.5}, ${embedSite!.bz + 0.5}); }`,
+      ),
+      'clearance_embed.ashfox',
+      'english_oak',
+      embedThreshold,
+    ),
+  'english_oak',
+  embedSite.plan.variant.design,
+  embedFinal,
+  embedThreshold,
+);
+const flushCompiled = compileWithSpeciesClearance(
+  openTreeWorld(
+    'english_oak',
+    19,
+    `poi flush_oak { asset = english_oak; at = (${flushSite.bx + 0.5}, ${flushSite.bz + 0.5}); }`,
+  ),
+  'clearance_flush.ashfox',
+  'english_oak',
+  embedThreshold,
+);
+const [flushOx, flushOz] = chunkOriginFor(flushCompiled, flushSite.bx + 0.5, flushSite.bz + 0.5);
+assert.ok(
+  getChunkBlockProps(flushCompiled, flushOx, flushOz).some(
+    (e) => e.asset === 'english_oak' && e.x === flushSite!.bx + 0.5 && e.z === flushSite!.bz + 0.5,
+  ),
+  'unembedded forest tree at the same clearance threshold succeeds and stamps',
+);
+
+// AC2c: valid leafless bare snag is retained regardless of species clearance minimum.
+const snagProbe = compileTestWorld(
+  parseWorldSource(openTreeWorld('alpine_snag', 19), 'snag_probe.ashfox'),
+);
+let leaflessSite: {
+  readonly bx: number;
+  readonly bz: number;
+  readonly plan: TreeStampPlan;
+} | null = null;
+for (let bx = -12; bx <= 12 && !leaflessSite; bx += 1) {
+  for (let bz = -12; bz <= 12 && !leaflessSite; bz += 1) {
+    const resolved = resolveTreeStamp(snagProbe, 'alpine_snag', bx, bz);
+    if (resolved.kind === 'ok' && resolved.plan.variant.canopyClearanceM === null) {
+      leaflessSite = { bx, bz, plan: resolved.plan };
+    }
+  }
+}
+assert.ok(leaflessSite, 'found leafless alpine_snag site');
+const leaflessWorld = compileWithSpeciesClearance(
+  openTreeWorld(
+    'alpine_snag',
+    19,
+    `poi bare_snag { asset = alpine_snag; at = (${leaflessSite.bx + 0.5}, ${leaflessSite.bz + 0.5}); }`,
+  ),
+  'clearance_snag.ashfox',
+  'alpine_snag',
+  12,
+);
+const [snagOx, snagOz] = chunkOriginFor(
+  leaflessWorld,
+  leaflessSite.bx + 0.5,
+  leaflessSite.bz + 0.5,
+);
+const stampedSnag = getChunkBlockProps(leaflessWorld, snagOx, snagOz).find(
+  (e) =>
+    e.asset === 'alpine_snag' && e.x === leaflessSite!.bx + 0.5 && e.z === leaflessSite!.bz + 0.5,
+);
+assert.ok(stampedSnag?.tree, 'leafless bare snag stamps even under high clearance minimum');
+assert.equal(stampedSnag.tree.variant.canopyClearanceM, null);
+assert.equal(stampedSnag.tree.scale, leaflessSite.plan.scale);
+assert.equal(stampedSnag.tree.yEmbed, leaflessSite.plan.yEmbed);
 
 // 4. Chunk GLB budget with the village and street trees stamped; villagetreesdensity covers the
 // medieval districts.
