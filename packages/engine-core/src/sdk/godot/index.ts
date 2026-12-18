@@ -6,7 +6,7 @@ import {
   MAX_CROWD_BAT_BYTES,
 } from '../../export/targets/gltf/animation/crowdLayout';
 import { MAX_DECODED_VIEW_BYTES } from '../../export/targets/gltf/mesh/meshoptSpec';
-import { ambientClasses, ambientTypes, ambientRuntime } from './ambient';
+import { ambientRuntime, ambientTypes } from './ambient';
 import { foliageSampler } from '../../../../library/sdk/spec/foliage';
 import {
   resolveSdkMajor,
@@ -16,27 +16,45 @@ import {
   type SdkTargetStrategy,
 } from '../contract';
 import { readSdkAdapterFile, readSdkCoreFile } from '../library';
-import { emitGodotHookSchemas } from './hookSchemas';
+import { emitGodotHookSchemas } from '../nativeHookSchemas';
+import { POINT_SHADOW_FACE_COUNT } from '../../../../library/sdk/spec/pointShadows';
+import { WORLD_FACE_EDGE, WORLD_LIGHT_BAKE } from '../../../../library/sdk/spec/worldManifest';
+import { formatShaderFloat } from '../../settings';
 import {
+  MAX_SHADOW_LIGHTS,
+  buildFaceSamples,
   buildGodotOffhandIkConsts,
   buildGodotRuntimeTuningConsts,
-  buildBakeDefines,
-  buildFaceSamples,
   buildGodotTerrainArrDefines,
-} from './tuning';
-import { buildGodotWire, resolvedWaterClass } from './worldWire';
-import { extractMarkedSection, injectRequiredMarker } from '../worldWire';
+} from '../nativeTuning';
+import {
+  buildGodotWire,
+  extractMarkedSection,
+  injectRequiredMarker,
+  injectRequiredMarkers,
+  resolvedWaterClass,
+} from '../worldWire';
 
 const godotSection = (source: string, tag: string, label: string): string =>
   extractMarkedSection(source, `# @ashfox:${tag}-start`, `# @ashfox:${tag}-end`, label);
 
-const extractCrowdBase = (source: string): string =>
-  extractMarkedSection(
-    source,
-    '// @ashfox:crowd-base-start',
-    '// @ashfox:crowd-base-end',
-    'crowd base in ashfox_crowd_skin.gdshader',
-  );
+const buildBakeDefines = (): string =>
+  [
+    ['MAX_SHADOW_LIGHTS', String(MAX_SHADOW_LIGHTS)],
+    ['MAX_SHADOW_FACES', String(MAX_SHADOW_LIGHTS * POINT_SHADOW_FACE_COUNT)],
+    ['CUBE_FACES', String(POINT_SHADOW_FACE_COUNT)],
+    ['TINT_BITS', String(WORLD_FACE_EDGE.tintBits)],
+    ['TINT_STEP', formatShaderFloat(WORLD_LIGHT_BAKE.tintStep)],
+    ['TINT_MAX', formatShaderFloat(WORLD_LIGHT_BAKE.tintLevels - 1)],
+    [
+      'BLOCK_MAX',
+      formatShaderFloat(
+        WORLD_LIGHT_BAKE.blockLightLevels * WORLD_LIGHT_BAKE.blockLightSubdivisions,
+      ),
+    ],
+  ]
+    .map(([k, v]) => `#define ${k} ${v}`)
+    .join('\n');
 
 const buildGodotShaderConsts = (major: SdkMajor<'godot'>): string => {
   const bake =
@@ -68,8 +86,11 @@ const buildGodotShaderConsts = (major: SdkMajor<'godot'>): string => {
     readSdkAdapterFile('godot', major, 'shaders/ashfox_world_scatter.gdshader')
       .replace('// @ashfox:tuning', wetDefines + '\n' + bake)
       .replace('// @ashfox:surface-host', surfaceKernel(terrainArrShader) + '\n' + host) + direct;
-  const crowdBase = extractCrowdBase(
+  const crowdBase = extractMarkedSection(
     readSdkAdapterFile('godot', major, 'shaders/ashfox_crowd_skin.gdshader'),
+    '// @ashfox:crowd-base-start',
+    '// @ashfox:crowd-base-end',
+    'crowd base in ashfox_crowd_skin.gdshader',
   ).replace('// @ashfox:tuning', wetDefines);
   return [
     ambientTypes(major, bake),
@@ -100,21 +121,6 @@ const composeCore = (
 const composeAdapter = (major: SdkMajor<'godot'>, name: string, parts: readonly string[]): string =>
   composeCore(name, parts, readSdkAdapterFile('godot', major, name));
 
-const godotBatLimits = `const BAT_MAX_AXIS := ${MAX_CROWD_BAT_AXIS_TEXELS}\nconst BAT_MAX_BYTES := ${MAX_CROWD_BAT_BYTES}`;
-
-const composeWorldBatch = (): string =>
-  godotSection(
-    composeCore('world_batch.gd', ['accessors']).replace(
-      '@VIEW_BYTES@',
-      String(MAX_DECODED_VIEW_BYTES),
-    ),
-    'batch',
-    'world batch in world_batch.gd',
-  );
-
-const composeAdapterRuntime = (major: SdkMajor<'godot'>, adapterSrc: string): string =>
-  godotSection(adapterSrc, 'adapter-runtime', `adapter runtime in adapter_${major}.gd`);
-
 const composeWorldRuntime = (major: SdkMajor<'godot'>): string =>
   composeCore('manifest_and_stream.gd', [
     'ambience_math',
@@ -126,7 +132,7 @@ const composeWorldRuntime = (major: SdkMajor<'godot'>): string =>
     'world_chunks',
     'world_queries',
   ])
-    .replace('# @ashfox:ambient-types', ambientClasses())
+    .replace('# @ashfox:ambient-types', readSdkCoreFile('godot', 'particle_budget.gd'))
     .replace('# @ashfox:ambient-runtime', ambientRuntime(major))
     .replace('# @ashfox:resolved-water', resolvedWaterClass())
     .replace('\t# @ashfox:water\n', readSdkCoreFile('godot', 'water.gd'))
@@ -138,7 +144,10 @@ const composeWorldRuntime = (major: SdkMajor<'godot'>): string =>
       '\t# @ashfox:points',
       composeAdapter(major, 'points.gd', ['point_lights', 'point_rank', 'casters']),
     )
-    .replace('# @ashfox:bat-limits', godotBatLimits)
+    .replace(
+      '# @ashfox:bat-limits',
+      `const BAT_MAX_AXIS := ${MAX_CROWD_BAT_AXIS_TEXELS}\nconst BAT_MAX_BYTES := ${MAX_CROWD_BAT_BYTES}`,
+    )
     .replace('# @ashfox:life-models', readSdkCoreFile('godot', 'life_models.gd'))
     .replace('# @ashfox:tuning-consts', buildGodotRuntimeTuningConsts)
     .replace(
@@ -150,55 +159,49 @@ const composeWorldRuntime = (major: SdkMajor<'godot'>): string =>
       ].join('\n'),
     )
     .replace('# @ashfox:shaders', buildGodotShaderConsts(major))
-    .replace('# @ashfox:world-batch', composeWorldBatch());
+    .replace(
+      '# @ashfox:world-batch',
+      godotSection(
+        composeCore('world_batch.gd', ['accessors']).replace(
+          '@VIEW_BYTES@',
+          String(MAX_DECODED_VIEW_BYTES),
+        ),
+        'batch',
+        'world batch in world_batch.gd',
+      ),
+    );
 
 const composeGodotRuntime = (major: SdkMajor<'godot'>, adapterSrc: string): string => {
   const waterAtmoSrc = composeCore('water_and_atmo_math.gd', ['weather']);
-  let runtime = composeWorldRuntime(major);
-  runtime = injectRequiredMarker(
-    runtime,
-    '# @ashfox:adapter-runtime',
-    composeAdapterRuntime(major, adapterSrc),
-    'manifest_and_stream.gd',
-  );
-  runtime = injectRequiredMarker(
-    runtime,
-    '\t# @ashfox:water-grid',
-    godotSection(waterAtmoSrc, 'water-grid', 'water grid in water_and_atmo_math.gd'),
-    'manifest_and_stream.gd',
-  );
-  runtime = injectRequiredMarker(
-    runtime,
-    '\t# @ashfox:water-and-atmo',
-    godotSection(waterAtmoSrc, 'water-and-atmo', 'water/atmo math in water_and_atmo_math.gd'),
-    'manifest_and_stream.gd',
-  );
-  runtime = injectRequiredMarker(
-    runtime,
-    '\t# @ashfox:adapter-world',
-    godotSection(adapterSrc, 'adapter-world', `adapter world in adapter_${major}.gd`),
-    'manifest_and_stream.gd',
-  );
-  return injectRequiredMarker(
-    runtime,
-    '# @ashfox:world-wire',
-    buildGodotWire(),
-    'manifest_and_stream.gd',
-  );
+  return injectRequiredMarkers(composeWorldRuntime(major), 'manifest_and_stream.gd', [
+    [
+      '# @ashfox:adapter-runtime',
+      godotSection(adapterSrc, 'adapter-runtime', `adapter runtime in adapter_${major}.gd`),
+    ],
+    [
+      '\t# @ashfox:water-grid',
+      godotSection(waterAtmoSrc, 'water-grid', 'water grid in water_and_atmo_math.gd'),
+    ],
+    [
+      '\t# @ashfox:water-and-atmo',
+      godotSection(waterAtmoSrc, 'water-and-atmo', 'water/atmo math in water_and_atmo_math.gd'),
+    ],
+    [
+      '\t# @ashfox:adapter-world',
+      godotSection(adapterSrc, 'adapter-world', `adapter world in adapter_${major}.gd`),
+    ],
+    ['# @ashfox:world-wire', buildGodotWire()],
+  ]);
 };
 
 const composeGodotActor = (major: SdkMajor<'godot'>, adapterSrc: string): string =>
-  injectRequiredMarker(
-    injectRequiredMarker(
-      composeCore('actor_core.gd', ['actor_collision']),
-      '# @ashfox:offhand-ik',
-      buildGodotOffhandIkConsts(),
-      'actor_core.gd',
-    ),
-    '# @ashfox:adapter-actor',
-    godotSection(adapterSrc, 'adapter-actor', `adapter actor in adapter_${major}.gd`),
-    'actor_core.gd',
-  );
+  injectRequiredMarkers(composeCore('actor_core.gd', ['actor_collision']), 'actor_core.gd', [
+    ['# @ashfox:offhand-ik', buildGodotOffhandIkConsts()],
+    [
+      '# @ashfox:adapter-actor',
+      godotSection(adapterSrc, 'adapter-actor', `adapter actor in adapter_${major}.gd`),
+    ],
+  ]);
 
 const emitGodotSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile[] => {
   const major = resolveSdkMajor('godot', options?.major);

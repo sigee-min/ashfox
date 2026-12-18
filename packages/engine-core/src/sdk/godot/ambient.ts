@@ -28,7 +28,16 @@ function particleSource(template: string, bake: string, mode: 'unlit' | 'lit' | 
 
 export const ambientTypes = (major: SdkMajor<'godot'>, bake: string): string => {
   const shader = (name: string) => readSdkAdapterFile('godot', major, 'shaders/' + name);
-  const a = WORLD_AMBIENT_TUNING;
+  const {
+    windCouplingScale,
+    curlFrequency,
+    softFadeStartM,
+    softFadeEndM,
+    distanceFadeStartM,
+    distanceFadeEndM,
+    maxEmittersPerChunk: _maxEmittersPerChunk,
+    ...ambientTuning
+  } = WORLD_AMBIENT_TUNING;
   const particles = shader('particles.gdshader').replace(/\r\n?/g, '\n');
   const values = {
     PARTICLE_SOURCE: particleSource(particles, bake, 'soft'),
@@ -39,35 +48,21 @@ export const ambientTypes = (major: SdkMajor<'godot'>, bake: string): string => 
     WEATHER_BELOW: WEATHER_VOLUME.belowCamera,
     EFFECT_SOURCE: shader('effect.gdshader'),
     WEATHER_SOURCE: shader('weather.gdshader'),
-    AMBIENT_TUNING: {
-      pointRadiusM: a.pointRadiusM,
-      volumeAreaM2: a.volumeAreaM2,
-      volumeScaleMin: a.volumeScaleMin,
-      volumeScaleMax: a.volumeScaleMax,
-      pointParticleCap: a.pointParticleCap,
-      volumeParticleCap: a.volumeParticleCap,
-      particlePeriodS: a.particlePeriodS,
-      weatherPeriodS: a.weatherPeriodS,
-      intensityEpsilon: a.intensityEpsilon,
-      splashShare: a.splashShare,
-      splashMaxCount: a.splashMaxCount,
-    },
+    AMBIENT_TUNING: ambientTuning,
     PARTICLE_SHAPES: AMBIENT_EMITTER_SHAPES,
     PARTICLE_ATLAS: Array.from(particleAtlas()),
     PARTICLE_SIZE: SPRITE_SIZE,
     PARTICLE_SPRITES: AMBIENT_SPRITE_SHAPES,
     PARTICLE_STAGES: AMBIENT_STAGE_BITS,
-    PARTICLE_WIND: a.windCouplingScale,
-    PARTICLE_CURL: a.curlFrequency,
-    PARTICLE_NEAR: [a.softFadeStartM, a.softFadeEndM],
-    PARTICLE_FADE: a.distanceFadeStartM / a.distanceFadeEndM,
+    PARTICLE_WIND: windCouplingScale,
+    PARTICLE_CURL: curlFrequency,
+    PARTICLE_NEAR: [softFadeStartM, softFadeEndM],
+    PARTICLE_FADE: distanceFadeStartM / distanceFadeEndM,
   };
   return Object.entries(values)
     .map(([key, value]) => 'const ' + key + ' := ' + JSON.stringify(value))
     .join('\n');
 };
-
-export const ambientClasses = (): string => readSdkCoreFile('godot', 'particle_budget.gd');
 
 export const ambientRuntime = (major: SdkMajor<'godot'>): string =>
   [

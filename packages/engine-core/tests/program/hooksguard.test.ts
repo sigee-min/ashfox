@@ -4,11 +4,10 @@ import { checkWorkspaceModularity } from '../../src/hooks/modularityGuard';
 import { summarizeSourceModularity } from '../../src/hooks/modularityScan';
 import { parseHooksSource } from '../../src/hooks/parse';
 import { SourceInputError } from '../../src/project/source/failure';
-import { emitGodotHookSchemas } from '../../src/sdk/godot/hookSchemas';
+import { emitGodotHookSchemas, emitUnityHookSchemas } from '../../src/sdk/nativeHookSchemas';
 import type { HookSchemaEmitOptions } from '../../src/sdk/hookSchemaBase';
 import { generateAllRuntimeSdks, generateRuntimeSdk, type SdkTarget } from '../../src/sdk/index';
 import { emitThreeHookSchemas } from '../../src/sdk/three/hookSchemas';
-import { emitUnityHookSchemas } from '../../src/sdk/unity/hookSchemas';
 
 const span = (file: string, line = 1): HookSourceSpan => ({
   file,
