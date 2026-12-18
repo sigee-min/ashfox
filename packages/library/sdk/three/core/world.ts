@@ -787,14 +787,15 @@ export function createWorldLoader(
     const acquired: [string, AshfoxTemplate][] = [];
     const structureTemplates = new Map<string, AshfoxTemplate>();
     let released = false;
+    const releaseTemplate = (url: string, tpl: AshfoxTemplate): void => {
+      templates.release(tpl);
+      templates.invalidate(url);
+    };
     const releaseTemplates = (): void => {
       if (released) return;
       released = true;
       npcs?.release();
-      for (const [url, tpl] of acquired) {
-        templates.release(tpl);
-        templates.invalidate(url);
-      }
+      for (const [url, tpl] of acquired) releaseTemplate(url, tpl);
       acquired.length = 0;
       structureTemplates.clear();
     };
@@ -802,6 +803,10 @@ export function createWorldLoader(
       if (!rel) return undefined;
       const url = resolveRelUrl(rel, worldUrl);
       const tpl = await templates.acquire(url);
+      if (released) {
+        releaseTemplate(url, tpl);
+        return undefined;
+      }
       acquired.push([url, tpl]);
       checkAborted();
       return tpl;
@@ -820,7 +825,7 @@ export function createWorldLoader(
         await Promise.all(
           ids.map(async (id) => {
             const tpl = await acquireTracked(worldOpts.structures![id]!);
-            if (tpl) structureTemplates.set(id, tpl);
+            if (tpl && !released) structureTemplates.set(id, tpl);
           }),
         );
       }
