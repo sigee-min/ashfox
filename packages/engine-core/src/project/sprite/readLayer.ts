@@ -308,14 +308,6 @@ const readMaskShapeEntry = (
   return { shape: readShape(file, rec.shape, width, height, `${sPtr}/shape`), mode };
 };
 
-export const freezeSpriteDoc = <T>(value: T): T => {
-  if (value && typeof value === 'object') {
-    Object.values(value).forEach(freezeSpriteDoc);
-    Object.freeze(value);
-  }
-  return value;
-};
-
 export const readCanvasDims = (file: string, raw: unknown): readonly [number, number] => {
   if (raw === undefined) return [DEFAULT_SPRITE_SIZE, DEFAULT_SPRITE_SIZE];
   const list = readList(file, raw, '/item/canvas', 2);

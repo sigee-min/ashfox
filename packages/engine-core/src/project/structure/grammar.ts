@@ -1,5 +1,12 @@
 import { evaluateNumeric } from '../program/syntax/exprCore';
-import { bindFields, enumField } from '../program/syntax/domainFields';
+import {
+  bindFields,
+  declSpec,
+  enumField,
+  execSpec,
+  type DeclSpec,
+  type FieldSpec,
+} from '../program/syntax/domainFields';
 import { type DeclSchema, ashfoxNumberRatio } from '@ashfox/internal-contracts';
 import { CARDINAL_FACINGS, CARDINAL_LABEL } from './facings';
 import type {
@@ -404,4 +411,84 @@ export const parseFloorJetty = (
     else delete out[dir];
   }
   return Object.keys(out).length > 0 ? out : undefined;
+};
+
+export interface StructCtx {
+  readonly file: string;
+  readonly span: SourceSpan;
+  readonly stmt: AshfoxNamedBlock;
+}
+type SF = FieldSpec<AttrEntry | undefined, StructCtx>;
+
+export const structSpec = <Out>(
+  id: string,
+  fields: Readonly<Record<string, SF>>,
+  extra?: Readonly<Record<string, unknown>>,
+  finalize?: (o: Record<string, unknown>, c: StructCtx) => Out,
+): DeclSpec<AttrEntry | undefined, StructCtx, Out> =>
+  declSpec(id, fields, { allOptional: true, extra, finalize });
+
+export const readStructSpec = <Out>(
+  spec: DeclSpec<AttrEntry | undefined, StructCtx, Out>,
+  stmt: AshfoxNamedBlock,
+  file: string,
+): Out => {
+  const attrs = attributes(stmt.block, file, spec.schema);
+  return execSpec(spec, (k) => attrs[k], { file, span: stmt.span, stmt });
+};
+
+export const sf = {
+  vec3: (as?: string): SF => ({ as, read: (e, c, k) => asVec3(c.file, c.span, e, k) }),
+  vec3Opt: (): SF => ({ optional: true, read: (e, c, k) => asVec3(c.file, c.span, e, k) }),
+  vec2: (): SF => ({ read: (e, c, k) => asVec2(c.file, c.span, e, k) }),
+  scalar: (): SF => ({ read: (e, c, k) => asScalar(c.file, c.span, e, k) }),
+  scalarOpt: (as?: string): SF => ({
+    optional: true,
+    as,
+    read: (e, c, k) => asScalar(c.file, c.span, e, k),
+  }),
+  str: (): SF => ({ read: (e, c, k) => asStr(c.file, c.span, e, k) }),
+  strOpt: (as?: string): SF => ({
+    optional: true,
+    as,
+    read: (e, c, k) => asStr(c.file, c.span, e, k),
+  }),
+  mat: (opt = false, as?: string): SF => ({
+    ...(opt ? { optional: true } : {}),
+    as,
+    read: (e, c, k) => (e && designReference(e.source)) ?? asStr(c.file, c.span, e, k),
+  }),
+  facing: (def?: CardinalFacing): SF => ({
+    ...(def !== undefined ? { optional: true, default: def } : {}),
+    read: (e, c) => asFacing(c.file, c.span, e),
+  }),
+  facingOpt: (): SF => ({ optional: true, read: (e, c) => asFacing(c.file, c.span, e) }),
+  bool: (def: boolean): SF => ({
+    optional: true,
+    default: def,
+    read: (e, c, k) => asBool(c.file, c.span, e, k),
+  }),
+  rotate: (): SF => ({ optional: true, default: 0, read: (e, c) => asRotate(c.file, e) }),
+  int: (min: number, max: number, def?: number, as?: string): SF => ({
+    ...(def !== undefined ? { optional: true, default: def } : {}),
+    as,
+    read: (e, c, k) => {
+      const v = asInt(c.file, c.span, e, k);
+      if (v < min || v > max) failAst(c.file, c.span, `${k} ${min}..${max}`, String(v));
+      return v;
+    },
+  }),
+  rate: (def?: number): SF => ({
+    ...(def !== undefined ? { optional: true, default: def } : {}),
+    read: (e, c, k) => {
+      const v = asNum(c.file, c.span, e, k);
+      if (v < 0 || v > 1) failAst(c.file, c.span, `${k} 0..1`, String(v));
+      return v;
+    },
+  }),
+  choice: (values: readonly string[], label: string, def?: string): SF => ({
+    ...(def !== undefined ? { optional: true, default: def } : {}),
+    read: (e, c, k) =>
+      enumField(asStr(c.file, c.span, e, k), values, c.file, c.span, label, failAst),
+  }),
 };

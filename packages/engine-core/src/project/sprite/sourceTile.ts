@@ -9,45 +9,7 @@ import {
 import type { AshfoxNamedBlock, AshfoxStatement } from '../program/syntax/blockAst';
 import type { SourceSpan } from '../source/contract';
 import { SpriteInputError } from './contract';
-
-export const PIXEL_KEYS = new Set([
-  'at',
-  'from',
-  'to',
-  'canvas',
-  'slice',
-  'feather',
-  'inset',
-  'bevel_width',
-  'axis',
-  'size',
-  'width',
-  'height',
-
-  'rx',
-  'ry',
-  'r2',
-  'radius',
-  'chamfer',
-  'thickness',
-  'end_thickness',
-  'base_width',
-  'tip_width',
-  'belly',
-  'curve',
-  'outer_r',
-  'inner_r',
-  'roundness',
-  'stroke',
-  'points',
-  'period',
-  'scale',
-  'edge_width',
-  'mortar',
-  'joint',
-  'stagger',
-  'offset',
-]);
+export { SPRITE_PIXEL_KEYS as PIXEL_KEYS } from './schema';
 
 export interface SpriteTileDecl {
   readonly id: string;

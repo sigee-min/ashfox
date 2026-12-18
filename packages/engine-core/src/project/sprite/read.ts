@@ -1,4 +1,6 @@
+import { deepFreeze } from '../../immutable';
 import { declarationSchemas } from '../program/syntax/schemas';
+import { declSpec, execSpec, type DeclSpec, type FieldSpec } from '../program/syntax/domainFields';
 import {
   MAX_PART_SCALE,
   SPRITE_PROFILES,
@@ -10,7 +12,6 @@ import {
 } from './contract';
 import {
   failSprite,
-  freezeSpriteDoc,
   readAlphaOpt,
   readBool,
   readCanvasDims,
@@ -42,38 +43,41 @@ interface SpriteReadContext {
   readonly materials: ReadonlySet<string>;
   readonly priorClipTargets: Set<string>;
 }
+interface LayerCtx {
+  readonly ctx: SpriteReadContext;
+  readonly layer: RecordValue;
+  readonly id: string;
+  readonly pointer: string;
+}
+type LF = FieldSpec<unknown, LayerCtx>;
 
-const readMatRef = (ctx: SpriteReadContext, val: unknown, pointer: string): string => {
-  if (typeof val !== 'string' || !ctx.materials.has(val)) {
-    failSprite(ctx.file, pointer, 'declared material', val);
-  }
-  return val as string;
-};
+const lp = (c: LayerCtx, k: string) => `${c.pointer}/${k}`;
+const readMatRef = (ctx: SpriteReadContext, val: unknown, pointer: string): string =>
+  typeof val === 'string' && ctx.materials.has(val)
+    ? val
+    : failSprite(ctx.file, pointer, 'declared material', val);
 
 const readClipRef = (
   ctx: SpriteReadContext,
   layer: RecordValue,
   pointer: string,
 ): SpriteClipReference => {
-  const clipToRaw = layer.clip_to;
-  const insetRaw = layer.inset;
-  if (clipToRaw === undefined) {
-    if (insetRaw !== undefined) {
-      failSprite(ctx.file, `${pointer}/inset`, 'omit inset unless clip_to is set', insetRaw);
+  if (layer.clip_to === undefined) {
+    if (layer.inset !== undefined) {
+      failSprite(ctx.file, `${pointer}/inset`, 'omit inset unless clip_to is set', layer.inset);
     }
     return {};
   }
-  if (typeof clipToRaw !== 'string' || !ctx.priorClipTargets.has(clipToRaw)) {
-    return failSprite(ctx.file, `${pointer}/clip_to`, 'earlier SDF layer id', clipToRaw, [
+  if (typeof layer.clip_to !== 'string' || !ctx.priorClipTargets.has(layer.clip_to)) {
+    return failSprite(ctx.file, `${pointer}/clip_to`, 'earlier SDF layer id', layer.clip_to, [
       ...ctx.priorClipTargets,
     ]);
   }
   const inset =
-    insetRaw === undefined ? undefined : readNum(ctx.file, insetRaw, `${pointer}/inset`, -64, 64);
-  return {
-    clip_to: clipToRaw,
-    ...(inset !== undefined ? { inset } : {}),
-  };
+    layer.inset === undefined
+      ? undefined
+      : readNum(ctx.file, layer.inset, `${pointer}/inset`, -64, 64);
+  return { clip_to: layer.clip_to, ...(inset !== undefined ? { inset } : {}) };
 };
 
 const readClip = (
@@ -87,154 +91,139 @@ const readClip = (
     layer.clip === undefined
       ? fallback
       : spriteEnum(ctx.file, layer.clip, `${pointer}/clip`, ['canvas', 'occupied']);
-  // A named target takes precedence over both explicit and default clip modes.
   return target.clip_to === undefined ? { clip } : target;
 };
 
-const readPartLayer = (
-  ctx: SpriteReadContext,
-  layer: RecordValue,
-  id: string,
-  pointer: string,
-): SpriteLayer => {
-  spriteBlock(ctx.file, layer, pointer, declarationSchemas.sprite.part);
-  const maskName = typeof layer.mask === 'string' ? layer.mask : '';
-  const mask =
-    ctx.masks.get(maskName) ?? failSprite(ctx.file, `${pointer}/mask`, 'declared mask', layer.mask);
-  const at = readPoint(
-    ctx.file,
-    layer.at,
-    `${pointer}/at`,
-    -ctx.width,
-    ctx.width * 2,
-    ctx.height * 2,
-  );
-  const scale =
-    layer.scale === undefined
-      ? undefined
-      : readNum(ctx.file, layer.scale, `${pointer}/scale`, 0.1, MAX_PART_SCALE);
-  const alpha = readAlphaOpt(ctx.file, layer.alpha, `${pointer}/alpha`);
-  const feather = readFeatherOpt(ctx.file, layer.feather, `${pointer}/feather`);
-  const clipRef = readClipRef(ctx, layer, pointer);
-  ctx.priorClipTargets.add(id);
-  return {
-    id,
-    op: 'part',
-    mask: maskName,
-    material: readMatRef(ctx, layer.material, `${pointer}/material`),
-    at,
-    ...(scale !== undefined ? { scale } : {}),
-    shade: readShade(ctx.file, layer.shade, mask.width, mask.height, `${pointer}/shade`),
-    grain: readGrain(ctx.file, layer.grain, `${pointer}/grain`),
-    mirror: readMirror(ctx.file, layer.mirror, `${pointer}/mirror`),
-    ...(layer.pattern !== undefined
-      ? { pattern: readPattern(ctx.file, layer.pattern, ctx.materials, `${pointer}/pattern`) }
-      : {}),
-    ...clipRef,
-    ...(alpha !== undefined ? { alpha } : {}),
-    ...(feather !== undefined ? { feather } : {}),
-  };
+const matF: LF = { read: (v, c, k) => readMatRef(c.ctx, v, lp(c, k)) };
+const patReqF: LF = { read: (v, c, k) => readPattern(c.ctx.file, v, c.ctx.materials, lp(c, k)) };
+const patOptF: LF = { optional: true, read: patReqF.read };
+const grainF: LF = {
+  optional: true,
+  default: (c: LayerCtx) => readGrain(c.ctx.file, undefined, lp(c, 'grain')),
+  read: (v, c, k) => readGrain(c.ctx.file, v, lp(c, k)),
+};
+const mirrorF: LF = {
+  optional: true,
+  default: 'none',
+  read: (v, c, k) => readMirror(c.ctx.file, v, lp(c, k)),
+};
+const alphaF: LF = { optional: true, read: (v, c, k) => readAlphaOpt(c.ctx.file, v, lp(c, k)) };
+const featherF: LF = { optional: true, read: (v, c, k) => readFeatherOpt(c.ctx.file, v, lp(c, k)) };
+const shapeF: LF = {
+  read: (v, c, k) => readShape(c.ctx.file, v, c.ctx.width, c.ctx.height, lp(c, k)),
 };
 
-const readShapeOrFillLayer = (
-  ctx: SpriteReadContext,
-  layer: RecordValue,
-  id: string,
-  op: string,
-  pointer: string,
-): SpriteLayer | null => {
-  if (op === 'fill') {
-    spriteBlock(ctx.file, layer, pointer, declarationSchemas.sprite.fill);
-    const alpha = readAlphaOpt(ctx.file, layer.alpha, `${pointer}/alpha`);
-    ctx.priorClipTargets.add(id);
-    return {
-      id,
-      op: 'fill',
-      material: readMatRef(ctx, layer.material, `${pointer}/material`),
-      pattern: readPattern(ctx.file, layer.pattern, ctx.materials, `${pointer}/pattern`),
-      grain: readGrain(ctx.file, layer.grain, `${pointer}/grain`),
-      ...(alpha !== undefined ? { alpha } : {}),
-    };
-  }
-  if (op === 'shape') {
-    spriteBlock(ctx.file, layer, pointer, declarationSchemas.sprite.shape);
-    const alpha = readAlphaOpt(ctx.file, layer.alpha, `${pointer}/alpha`);
-    const feather = readFeatherOpt(ctx.file, layer.feather, `${pointer}/feather`);
-    const clip = readClip(ctx, layer, pointer, 'canvas');
-    ctx.priorClipTargets.add(id);
-    return {
-      id,
-      op: 'shape',
-      shape: readShape(ctx.file, layer.shape, ctx.width, ctx.height, `${pointer}/shape`),
-      material: readMatRef(ctx, layer.material, `${pointer}/material`),
-      shade: readShade(ctx.file, layer.shade, ctx.width, ctx.height, `${pointer}/shade`),
-      grain: readGrain(ctx.file, layer.grain, `${pointer}/grain`),
-      mirror: readMirror(ctx.file, layer.mirror, `${pointer}/mirror`),
-      ...(layer.pattern !== undefined
-        ? { pattern: readPattern(ctx.file, layer.pattern, ctx.materials, `${pointer}/pattern`) }
-        : {}),
-      ...clip,
-      ...(alpha !== undefined ? { alpha } : {}),
-      ...(feather !== undefined ? { feather } : {}),
-    };
-  }
-  return null;
+const layerSpec = (
+  op: SpriteLayer['op'],
+  fields: Readonly<Record<string, LF>>,
+  finalize?: (o: Record<string, unknown>, c: LayerCtx) => SpriteLayer,
+): DeclSpec<unknown, LayerCtx, SpriteLayer> =>
+  declSpec(`sprite.${op}`, fields, { extra: { op }, finalize });
+
+const LAYER_SPECS: Readonly<Record<SpriteLayer['op'], DeclSpec<unknown, LayerCtx, SpriteLayer>>> = {
+  part: layerSpec(
+    'part',
+    {
+      mask: {
+        read: (v, c, k) => {
+          const name = typeof v === 'string' ? v : '';
+          if (!c.ctx.masks.has(name)) failSprite(c.ctx.file, lp(c, k), 'declared mask', v);
+          return name;
+        },
+      },
+      material: matF,
+      at: {
+        read: (v, c, k) =>
+          readPoint(c.ctx.file, v, lp(c, k), -c.ctx.width, c.ctx.width * 2, c.ctx.height * 2),
+      },
+      scale: {
+        optional: true,
+        read: (v, c, k) => readNum(c.ctx.file, v, lp(c, k), 0.1, MAX_PART_SCALE),
+      },
+      grain: grainF,
+      mirror: mirrorF,
+      pattern: patOptF,
+      alpha: alphaF,
+      feather: featherF,
+    },
+    (o, c) => {
+      const mask = c.ctx.masks.get(o.mask as string)!;
+      const clipRef = readClipRef(c.ctx, c.layer, c.pointer);
+      c.ctx.priorClipTargets.add(c.id);
+      return {
+        ...o,
+        id: c.id,
+        shade: readShade(c.ctx.file, c.layer.shade, mask.width, mask.height, lp(c, 'shade')),
+        ...clipRef,
+      } as SpriteLayer;
+    },
+  ),
+  fill: layerSpec(
+    'fill',
+    { material: matF, pattern: patReqF, grain: grainF, alpha: alphaF },
+    (o, c) => {
+      c.ctx.priorClipTargets.add(c.id);
+      return { ...o, id: c.id } as SpriteLayer;
+    },
+  ),
+  shape: layerSpec(
+    'shape',
+    {
+      shape: shapeF,
+      material: matF,
+      shade: { read: (v, c, k) => readShade(c.ctx.file, v, c.ctx.width, c.ctx.height, lp(c, k)) },
+      grain: grainF,
+      mirror: mirrorF,
+      pattern: patOptF,
+      alpha: alphaF,
+      feather: featherF,
+    },
+    (o, c) => {
+      const clip = readClip(c.ctx, c.layer, c.pointer, 'canvas');
+      c.ctx.priorClipTargets.add(c.id);
+      return { ...o, id: c.id, ...clip } as SpriteLayer;
+    },
+  ),
+  outline: layerSpec(
+    'outline',
+    {
+      mode: { read: (v, c, k) => spriteEnum(c.ctx.file, v, lp(c, k), ['sel_out', 'dark']) },
+      strength: {
+        optional: true,
+        default: 2,
+        read: (v, c, k) => readInt(c.ctx.file, v, lp(c, k), 1, 3),
+      },
+      inner_rim: {
+        optional: true,
+        default: false,
+        read: (v, c, k) => readBool(c.ctx.file, v, lp(c, k)),
+      },
+    },
+    (o, c) => ({ ...o, id: c.id }) as SpriteLayer,
+  ),
+  pattern: layerSpec(
+    'pattern',
+    { material: matF, pattern: patReqF, alpha: alphaF },
+    (o, c) =>
+      ({
+        ...o,
+        id: c.id,
+        ...readClip(c.ctx, c.layer, c.pointer, 'occupied'),
+      }) as SpriteLayer,
+  ),
+  erase: layerSpec(
+    'erase',
+    { shape: shapeF, mirror: mirrorF },
+    (o, c) =>
+      ({
+        ...o,
+        id: c.id,
+        ...readClipRef(c.ctx, c.layer, c.pointer),
+      }) as SpriteLayer,
+  ),
 };
 
-const readOutlineLayer = (
-  ctx: SpriteReadContext,
-  layer: RecordValue,
-  id: string,
-  pointer: string,
-): SpriteLayer => {
-  spriteBlock(ctx.file, layer, pointer, declarationSchemas.sprite.outline);
-  const mode = spriteEnum(ctx.file, layer.mode, `${pointer}/mode`, ['sel_out', 'dark']);
-  return {
-    id,
-    op: 'outline',
-    mode,
-    strength:
-      layer.strength === undefined
-        ? 2
-        : readInt(ctx.file, layer.strength, `${pointer}/strength`, 1, 3),
-    inner_rim:
-      layer.inner_rim === undefined
-        ? false
-        : readBool(ctx.file, layer.inner_rim, `${pointer}/inner_rim`),
-  };
-};
-
-const readDirectLayer = (
-  ctx: SpriteReadContext,
-  layer: RecordValue,
-  id: string,
-  op: string,
-  pointer: string,
-): SpriteLayer => {
-  if (op === 'pattern') {
-    spriteBlock(ctx.file, layer, pointer, declarationSchemas.sprite.pattern);
-    const alpha = readAlphaOpt(ctx.file, layer.alpha, `${pointer}/alpha`);
-    const clip = readClip(ctx, layer, pointer, 'occupied');
-    return {
-      id,
-      op: 'pattern',
-      material: readMatRef(ctx, layer.material, `${pointer}/material`),
-      pattern: readPattern(ctx.file, layer.pattern, ctx.materials, `${pointer}/pattern`),
-      ...clip,
-      ...(alpha !== undefined ? { alpha } : {}),
-    };
-  }
-  if (op === 'outline') return readOutlineLayer(ctx, layer, id, pointer);
-  spriteBlock(ctx.file, layer, pointer, declarationSchemas.sprite.erase);
-  const clipRef = readClipRef(ctx, layer, pointer);
-  return {
-    id,
-    op: 'erase',
-    shape: readShape(ctx.file, layer.shape, ctx.width, ctx.height, `${pointer}/shape`),
-    mirror: readMirror(ctx.file, layer.mirror, `${pointer}/mirror`),
-    ...clipRef,
-  };
-};
+const LAYER_OPS = ['fill', 'shape', 'part', 'erase', 'outline', 'pattern'] as const;
 
 const readLayer = (
   ctx: SpriteReadContext,
@@ -246,19 +235,9 @@ const readLayer = (
   const id = readId(ctx.file, layer.id, `${pointer}/id`);
   if (seen.has(id)) failSprite(ctx.file, `${pointer}/id`, 'unique layer id', id);
   seen.add(id);
-  const op = spriteEnum(ctx.file, layer.op, `${pointer}/op`, [
-    'fill',
-    'shape',
-    'part',
-    'erase',
-    'outline',
-    'pattern',
-  ]);
-  if (op === 'part') return readPartLayer(ctx, layer, id, pointer);
-  return (
-    readShapeOrFillLayer(ctx, layer, id, op, pointer) ??
-    readDirectLayer(ctx, layer, id, op, pointer)
-  );
+  const op = spriteEnum(ctx.file, layer.op, `${pointer}/op`, LAYER_OPS);
+  spriteBlock(ctx.file, layer, pointer, declarationSchemas.sprite[op]);
+  return execSpec(LAYER_SPECS[op], (k) => layer[k], { ctx, layer, id, pointer });
 };
 
 /** Validates and freezes a Sprite v3 analytical SDF document directly in memory. */
@@ -289,15 +268,9 @@ export const readSpriteDocument = (raw: unknown, file = 'sprite.ashfox'): Sprite
     return layer;
   });
   if (layers.length === 0) failSprite(file, '/item/layers', 'at least one layer', 'empty');
-  return freezeSpriteDoc({
+  return deepFreeze({
     masks: [...masks.values()],
     materials,
-    item: {
-      id,
-      profile,
-      canvas: [width, height] as const,
-      ...(slice ? { slice } : {}),
-      layers,
-    },
+    item: { id, profile, canvas: [width, height] as const, ...(slice ? { slice } : {}), layers },
   });
 };

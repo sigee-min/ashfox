@@ -1,10 +1,144 @@
-import { blockSchema } from '@ashfox/internal-contracts';
+import { blockSchema, type DeclSchema } from '@ashfox/internal-contracts';
+
 const tileNumber = (max: number, defaultValue?: number) => ({
   type: { kind: 'number' as const, unit: 'none' as const, min: 0, max },
   optional: true,
   doc: 'tile',
   ...(defaultValue === undefined ? {} : { default: defaultValue }),
 });
+
+type KeySpec = readonly [req: readonly string[], opt?: readonly string[], px?: readonly string[]];
+
+const SPECS = {
+  part: [
+    ['id', 'op', 'mask', 'material', 'at', 'shade'],
+    ['scale', 'grain', 'mirror', 'pattern', 'clip_to', 'inset', 'alpha', 'feather'],
+    ['at', 'scale', 'inset', 'feather'],
+  ],
+  fill: [
+    ['id', 'op', 'material', 'pattern'],
+    ['grain', 'alpha'],
+  ],
+  shape: [
+    ['id', 'op', 'shape', 'material', 'shade'],
+    ['grain', 'mirror', 'pattern', 'clip', 'clip_to', 'inset', 'alpha', 'feather'],
+    ['inset', 'feather'],
+  ],
+  outline: [
+    ['id', 'op', 'mode'],
+    ['strength', 'inner_rim'],
+  ],
+  pattern: [['id', 'op', 'material', 'pattern'], ['clip', 'clip_to', 'inset', 'alpha'], ['inset']],
+  erase: [['id', 'op', 'shape'], ['mirror', 'clip_to', 'inset'], ['inset']],
+  document: [['masks', 'materials', 'item']],
+  item: [
+    ['id', 'profile', 'layers'],
+    ['canvas', 'slice'],
+    ['canvas', 'slice'],
+  ],
+  solid: [['kind']],
+  gradient: [
+    ['kind', 'axis'],
+    ['to_material', 'dither'],
+  ],
+  blotch: [['kind', 'scale', 'density', 'seed'], ['to_material'], ['scale']],
+  stripe: [
+    ['kind', 'axis', 'period', 'width'],
+    ['offset', 'to_material'],
+    ['period', 'width', 'offset'],
+  ],
+  brick: [
+    ['kind', 'size', 'seed'],
+    ['mortar', 'stagger', 'mortar_material'],
+    ['size', 'mortar', 'stagger'],
+  ],
+  plank: [
+    ['kind', 'height', 'seed'],
+    ['joint', 'mortar_material'],
+    ['height', 'joint'],
+  ],
+  bayer: [['kind', 'mode', 'density'], ['to_material']],
+  cluster: [
+    ['kind', 'mode', 'density'],
+    ['seed', 'to_material'],
+  ],
+  voronoi: [['kind', 'cells', 'seed'], ['jitter', 'edge_width', 'edge_material'], ['edge_width']],
+  crack: [['kind', 'count', 'seed'], ['crack_material']],
+  flat: [['form'], ['model']],
+  auto: [['mode', 'base', 'preset']],
+  explicit: [['mode', 'colors']],
+  material: [['id', 'ramp']],
+  mask: [['id', 'size'], ['shape', 'shapes', 'mirror'], ['size']],
+  maskShape: [['shape'], ['mode']],
+  slice: [['left', 'right', 'top', 'bottom']],
+  rect: [
+    ['kind', 'at', 'size'],
+    ['radius', 'chamfer', 'rotate'],
+    ['at', 'size', 'radius', 'chamfer'],
+  ],
+  ellipse: [['kind', 'at', 'rx', 'ry'], ['rotate'], ['at', 'rx', 'ry']],
+  capsule: [['kind', 'from', 'to', 'radius'], ['r2'], ['from', 'to', 'radius', 'r2']],
+  line: [['kind', 'from', 'to', 'thickness'], [], ['from', 'to', 'thickness']],
+  polygon: [['kind', 'points'], ['radius'], ['points', 'radius']],
+  blade: [
+    ['kind', 'from', 'to', 'base_width'],
+    ['tip_width', 'belly', 'curve'],
+    ['from', 'to', 'base_width', 'tip_width', 'belly', 'curve'],
+  ],
+  arc: [
+    ['kind', 'at', 'radius', 'thickness', 'start_deg', 'end_deg'],
+    ['cap'],
+    ['at', 'radius', 'thickness'],
+  ],
+  ring: [['kind', 'at', 'radius', 'thickness'], [], ['at', 'radius', 'thickness']],
+  star: [
+    ['kind', 'at', 'outer_r', 'inner_r', 'points'],
+    ['rotate', 'roundness'],
+    ['at', 'outer_r', 'inner_r', 'roundness'],
+  ],
+  bezier: [
+    ['kind', 'points', 'thickness'],
+    ['end_thickness'],
+    ['points', 'thickness', 'end_thickness'],
+  ],
+  badge: [
+    ['kind', 'variant', 'at', 'rx', 'ry'],
+    ['rotate', 'text', 'stroke'],
+    ['at', 'rx', 'ry', 'stroke'],
+  ],
+} as const satisfies Record<string, KeySpec>;
+
+type SpriteKey = keyof typeof SPECS;
+const built = Object.fromEntries(
+  (Object.entries(SPECS) as [SpriteKey, KeySpec][]).map(([k, [req, opt]]) => [
+    k,
+    blockSchema(`sprite.${k}`, req, opt ?? []),
+  ]),
+) as Record<SpriteKey, DeclSchema>;
+
+const litCache = new Map<string, DeclSchema>();
+const lit = (axisReq: boolean, axisOpt: boolean, bevel: boolean) => {
+  const key = `${Number(axisReq)}${Number(axisOpt)}${Number(bevel)}`;
+  let s = litCache.get(key);
+  if (!s) {
+    s = blockSchema(
+      'sprite.lit',
+      axisReq ? ['form', 'light', 'contrast', 'axis'] : ['form', 'light', 'contrast'],
+      ['model', 'specular', ...(axisOpt ? ['axis'] : []), ...(bevel ? ['bevel_width'] : [])],
+    );
+    litCache.set(key, s);
+  }
+  return s;
+};
+const grainDir = blockSchema('sprite.grain', ['mode', 'axis', 'amount', 'seed']);
+const grainStd = blockSchema('sprite.grain', ['mode', 'amount', 'seed']);
+
+export const SPRITE_PIXEL_KEYS: ReadonlySet<string> = new Set([
+  'axis',
+  'bevel_width',
+  ...Object.values(SPECS).flatMap((spec) => spec[2] ?? []),
+]);
+
 export const spriteSchemas = {
   tile: {
     id: 'sprite.tile',
@@ -16,96 +150,7 @@ export const spriteSchemas = {
       normal_strength: tileNumber(4),
     },
   },
-  part: blockSchema(
-    'sprite.part',
-    ['id', 'op', 'mask', 'material', 'at', 'shade'],
-    ['scale', 'grain', 'mirror', 'pattern', 'clip_to', 'inset', 'alpha', 'feather'],
-  ),
-  fill: blockSchema('sprite.fill', ['id', 'op', 'material', 'pattern'], ['grain', 'alpha']),
-  shape: blockSchema(
-    'sprite.shape',
-    ['id', 'op', 'shape', 'material', 'shade'],
-    ['grain', 'mirror', 'pattern', 'clip', 'clip_to', 'inset', 'alpha', 'feather'],
-  ),
-  outline: blockSchema('sprite.outline', ['id', 'op', 'mode'], ['strength', 'inner_rim']),
-  pattern: blockSchema(
-    'sprite.pattern',
-    ['id', 'op', 'material', 'pattern'],
-    ['clip', 'clip_to', 'inset', 'alpha'],
-  ),
-  erase: blockSchema('sprite.erase', ['id', 'op', 'shape'], ['mirror', 'clip_to', 'inset']),
-  document: blockSchema('sprite.document', ['masks', 'materials', 'item']),
-  item: blockSchema('sprite.item', ['id', 'profile', 'layers'], ['canvas', 'slice']),
-  solid: blockSchema('sprite.solid', ['kind']),
-  gradient: blockSchema('sprite.gradient', ['kind', 'axis'], ['to_material', 'dither']),
-  blotch: blockSchema('sprite.blotch', ['kind', 'scale', 'density', 'seed'], ['to_material']),
-  stripe: blockSchema(
-    'sprite.stripe',
-    ['kind', 'axis', 'period', 'width'],
-    ['offset', 'to_material'],
-  ),
-  brick: blockSchema(
-    'sprite.brick',
-    ['kind', 'size', 'seed'],
-    ['mortar', 'stagger', 'mortar_material'],
-  ),
-  plank: blockSchema('sprite.plank', ['kind', 'height', 'seed'], ['joint', 'mortar_material']),
-  bayer: blockSchema('sprite.bayer', ['kind', 'mode', 'density'], ['to_material']),
-  cluster: blockSchema('sprite.cluster', ['kind', 'mode', 'density'], ['seed', 'to_material']),
-  voronoi: blockSchema(
-    'sprite.voronoi',
-    ['kind', 'cells', 'seed'],
-    ['jitter', 'edge_width', 'edge_material'],
-  ),
-  crack: blockSchema('sprite.crack', ['kind', 'count', 'seed'], ['crack_material']),
-  lit: (axisRequired: boolean, axisOptional: boolean, supportsBevelWidth: boolean) =>
-    blockSchema(
-      'sprite.lit',
-      axisRequired ? ['form', 'light', 'contrast', 'axis'] : ['form', 'light', 'contrast'],
-      [
-        'model',
-        'specular',
-        ...(axisOptional ? ['axis'] : []),
-        ...(supportsBevelWidth ? ['bevel_width'] : []),
-      ],
-    ),
-  flat: blockSchema('sprite.flat', ['form'], ['model']),
-  grain: (mode: string) =>
-    blockSchema(
-      'sprite.grain',
-      mode === 'directional' ? ['mode', 'axis', 'amount', 'seed'] : ['mode', 'amount', 'seed'],
-    ),
-  auto: blockSchema('sprite.auto', ['mode', 'base', 'preset']),
-  explicit: blockSchema('sprite.explicit', ['mode', 'colors']),
-  material: blockSchema('sprite.material', ['id', 'ramp']),
-  mask: blockSchema('sprite.mask', ['id', 'size'], ['shape', 'shapes', 'mirror']),
-  maskShape: blockSchema('sprite.maskShape', ['shape'], ['mode']),
-  slice: blockSchema('sprite.slice', ['left', 'right', 'top', 'bottom']),
-  rect: blockSchema('sprite.rect', ['kind', 'at', 'size'], ['radius', 'chamfer', 'rotate']),
-  ellipse: blockSchema('sprite.ellipse', ['kind', 'at', 'rx', 'ry'], ['rotate']),
-  capsule: blockSchema('sprite.capsule', ['kind', 'from', 'to', 'radius'], ['r2']),
-  line: blockSchema('sprite.line', ['kind', 'from', 'to', 'thickness']),
-  polygon: blockSchema('sprite.polygon', ['kind', 'points'], ['radius']),
-  blade: blockSchema(
-    'sprite.blade',
-    ['kind', 'from', 'to', 'base_width'],
-    ['tip_width', 'belly', 'curve'],
-  ),
-  arc: blockSchema(
-    'sprite.arc',
-    ['kind', 'at', 'radius', 'thickness', 'start_deg', 'end_deg'],
-    ['cap'],
-  ),
-  ring: blockSchema('sprite.ring', ['kind', 'at', 'radius', 'thickness']),
-  star: blockSchema(
-    'sprite.star',
-    ['kind', 'at', 'outer_r', 'inner_r', 'points'],
-    ['rotate', 'roundness'],
-  ),
-  bezier: blockSchema('sprite.bezier', ['kind', 'points', 'thickness'], ['end_thickness']),
-  badge: blockSchema(
-    'sprite.badge',
-    ['kind', 'variant', 'at', 'rx', 'ry'],
-    ['rotate', 'text', 'stroke'],
-  ),
+  ...built,
+  lit,
+  grain: (mode: string) => (mode === 'directional' ? grainDir : grainStd),
 };

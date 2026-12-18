@@ -2,7 +2,6 @@ import { interiorKinds } from '../../../../library/sdk/language/interior';
 import { blockSchema } from '@ashfox/internal-contracts';
 import { enumField } from '../program/syntax/domainFields';
 import type { AshfoxBareStmt, AshfoxNamedBlock } from '../program/syntax/blockAst';
-
 import type { SourceSpan } from '../source/contract';
 import { createDomainFail } from '../program/syntax/blockLowering';
 import { MAX_STRUCTURE_DIM, StructureInputError } from './contract';
@@ -12,13 +11,14 @@ import {
   asInt,
   asIntVec2,
   asNum,
-  asOptFacing,
-  asOptStr,
   asStr,
   asSubvoxel16,
   failAst,
   pickOptStrs,
   attributes,
+  readStructSpec,
+  sf,
+  structSpec,
   type AttrEntry,
 } from './grammar';
 import {
@@ -37,9 +37,9 @@ import {
   nextId,
   splitInteriorBlock,
 } from './interiorProps';
-const fields = {
+
+const containerSchemas = {
   alcove: blockSchema('alcove', [], ['kind', 'wall', 'at', 'size', 'y_offset']),
-  story: blockSchema('story', [], ['on', 'facing', 'seed']),
   platform: blockSchema(
     'platform',
     [],
@@ -50,22 +50,7 @@ const fields = {
     [],
     ['on', 'depth', 'y_offset', 'railing', 'stair_at', 'support_pillars'],
   ),
-  truss: blockSchema(
-    'truss',
-    [],
-    ['style', 'axis', 'bay_spacing', 'ridge_height', 'chord_thickness_16'],
-  ),
-  partition: blockSchema(
-    'partition',
-    [],
-    ['style', 'on', 'axis', 'at', 'from', 'to', 'doorway_at', 'doorway_width', 'open_ratio'],
-  ),
   group: blockSchema('group', [], ['on']),
-  drapery: blockSchema(
-    'drapery',
-    [],
-    ['on', 'from', 'to', 'facing', 'sag', 'pleats', 'tieback', 'split_panels', 'color', 'tile'],
-  ),
 };
 
 // When no spelling is close, show the valid kinds in declaration order.
@@ -87,6 +72,7 @@ const choice = <K extends keyof typeof interiorKinds>(entry: AttrEntry, file: st
     key,
     failKind,
   );
+
 const readScaled16 = (
   blocks: AttrEntry | undefined,
   file: string,
@@ -101,7 +87,7 @@ export const parseAlcove = (
 ): Extract<InteriorVolumeAst, { kind: 'alcove' }> => {
   if (stmt.kind === 'bare')
     return { kind: 'alcove', id: nextId(seq, 'alcove', null), alcove_kind: 'tokonoma' };
-  const attrs = attributes(stmt.block, file, fields.alcove);
+  const attrs = attributes(stmt.block, file, containerSchemas.alcove);
   const size = attrs.size;
   const dimensions = size?.value;
   const triple = Array.isArray(dimensions) && dimensions.length === 3;
@@ -125,6 +111,12 @@ export const parseAlcove = (
   };
 };
 
+const STORY_SPEC = structSpec<Omit<InteriorStoryAst, 'id' | 'kind'>>('story', {
+  on: sf.strOpt('on_target'),
+  facing: sf.facingOpt(),
+  seed: { optional: true, read: (e, c, k) => asInt(c.file, c.span, e, k) },
+});
+
 export const parseStory = (
   stmt: AshfoxNamedBlock | AshfoxBareStmt,
   file: string,
@@ -138,15 +130,8 @@ export const parseStory = (
       stmt.kind === 'bare' ? stmt.stmtKind : 'story',
     );
   }
-  const attrs = attributes(stmt.block, file, fields.story);
   const kind = enumField(stmt.name, interiorKinds.story, file, stmt.span, 'story kind', failKind);
-  return {
-    id: nextId(seq, kind, null),
-    kind,
-    ...(attrs.on ? { on_target: asStr(file, stmt.span, attrs.on, 'on') } : {}),
-    ...(attrs.facing ? { facing: asFacing(file, stmt.span, attrs.facing) } : {}),
-    ...(attrs.seed ? { seed: asInt(file, stmt.span, attrs.seed, 'seed') } : {}),
-  };
+  return { id: nextId(seq, kind, null), kind, ...readStructSpec(STORY_SPEC, stmt, file) };
 };
 
 const parseSubItem = (
@@ -166,23 +151,13 @@ const parseSubItem = (
   ]);
 };
 
-const parseHeight16 = (
-  kind: 'platform' | 'sunken',
-  attrs: Record<string, AttrEntry>,
-  file: string,
-  span: SourceSpan,
-): number => {
-  const scaled = attrs.height ? asSubvoxel16(file, span, attrs.height, 'height') : 4;
-  return kind === 'sunken' ? -Math.abs(scaled) : Math.abs(scaled);
-};
-
 export const parsePlatformOrSunken = (
   stmt: AshfoxNamedBlock,
   file: string,
   seq: { count: number },
 ): InteriorVolumeAst => {
   const kind = stmt.blockKind as 'platform' | 'sunken';
-  const { attrs, nested } = splitInteriorBlock(stmt.block, file, fields.platform);
+  const { attrs, nested } = splitInteriorBlock(stmt.block, file, containerSchemas.platform);
   const floorPattern = attrs.floor_pattern
     ? enumField(
         asStr(file, stmt.span, attrs.floor_pattern, 'floor_pattern'),
@@ -193,13 +168,14 @@ export const parsePlatformOrSunken = (
         failAst,
       )
     : undefined;
+  const scaled = attrs.height ? asSubvoxel16(file, stmt.span, attrs.height, 'height') : 4;
   return {
     kind,
     id: nextId(seq, kind, stmt.name),
     ...(attrs.on ? { on: asAnchor(file, stmt.span, attrs.on) } : {}),
     ...(attrs.from ? { from: asIntVec2(file, stmt.span, attrs.from, 'from') } : {}),
     ...(attrs.size ? { size: asIntVec2(file, stmt.span, attrs.size, 'size') } : {}),
-    height_16: parseHeight16(kind, attrs, file, stmt.span),
+    height_16: kind === 'sunken' ? -Math.abs(scaled) : Math.abs(scaled),
     ...(attrs.step_facing ? { step_facing: asFacing(file, stmt.span, attrs.step_facing) } : {}),
     ...(floorPattern ? { floor_pattern: floorPattern } : {}),
     ...pickOptStrs(file, stmt.span, attrs, [['trim_tile', 'trim_tile']]),
@@ -213,7 +189,7 @@ export const parseMezzanine = (
   file: string,
   seq: { count: number },
 ): InteriorVolumeAst => {
-  const { attrs, nested } = splitInteriorBlock(stmt.block, file, fields.mezzanine);
+  const { attrs, nested } = splitInteriorBlock(stmt.block, file, containerSchemas.mezzanine);
   return {
     kind: 'mezzanine',
     id: nextId(seq, 'mezzanine', stmt.name),
@@ -229,107 +205,113 @@ export const parseMezzanine = (
   };
 };
 
+const TRUSS_SPEC = structSpec<Omit<InteriorVolumeAst, 'id'>>(
+  'truss',
+  {
+    style: { optional: true, default: 'a_frame', read: (e, c) => choice(e!, c.file, 'truss') },
+    axis: sf.choice(['x', 'z'], 'axis = x|z', 'x'),
+    bay_spacing: {
+      optional: true,
+      as: 'bay_spacing_b',
+      read: (e, c, k) => asInt(c.file, c.span, e, k),
+    },
+    ridge_height: {
+      optional: true,
+      as: 'ridge_height_16',
+      read: (e, c, k) => readScaled16(e, c.file, c.span, k),
+    },
+    chord_thickness_16: { optional: true, read: (e, c, k) => asNum(c.file, c.span, e, k) },
+  },
+  { kind: 'open_truss' },
+);
+
 export const parseOpenTruss = (
   stmt: AshfoxNamedBlock,
   file: string,
   seq: { count: number },
-): InteriorVolumeAst => {
-  const attrs = attributes(stmt.block, file, fields.truss);
-  const axis = (attrs.axis?.value ?? 'x') as 'x' | 'z';
-  if (axis !== 'x' && axis !== 'z')
-    failAst(file, stmt.span, 'axis = x|z', String(axis), ['x', 'z']);
-  const ridge16 = readScaled16(attrs.ridge_height, file, stmt.span, 'ridge_height');
-  return {
-    kind: 'open_truss',
+): InteriorVolumeAst =>
+  ({
+    ...readStructSpec(TRUSS_SPEC, stmt, file),
     id: nextId(seq, 'truss', stmt.name),
-    style: attrs.style ? choice(attrs.style, file, 'truss') : 'a_frame',
-    axis,
-    ...(attrs.bay_spacing
-      ? { bay_spacing_b: asInt(file, stmt.span, attrs.bay_spacing, 'bay_spacing') }
-      : {}),
-    ...(ridge16 !== undefined ? { ridge_height_16: ridge16 } : {}),
-    ...(attrs.chord_thickness_16
-      ? {
-          chord_thickness_16: asNum(
-            file,
-            stmt.span,
-            attrs.chord_thickness_16,
-            'chord_thickness_16',
-          ),
-        }
-      : {}),
-  };
-};
+  }) as InteriorVolumeAst;
 
-const readPartitionCoord = (
-  entry: AttrEntry | undefined,
-  file: string,
-  span: SourceSpan,
-  name: string,
-): number | undefined => {
-  if (!entry) return undefined;
-  const v = asInt(file, span, entry, name);
-  if (v < 0 || v > MAX_STRUCTURE_DIM)
-    failAst(file, span, `partition ${name} within 0..${MAX_STRUCTURE_DIM}`, `${v}`);
-  return v;
-};
+const partCoord = (as: string, def?: number) => ({
+  optional: true,
+  ...(def !== undefined ? { default: def } : {}),
+  as,
+  read: (
+    e: AttrEntry | undefined,
+    c: { readonly file: string; readonly span: SourceSpan },
+    k: string,
+  ) => {
+    const v = asInt(c.file, c.span, e, k);
+    if (v < 0 || v > MAX_STRUCTURE_DIM)
+      failAst(c.file, c.span, `partition ${k} within 0..${MAX_STRUCTURE_DIM}`, `${v}`);
+    return v;
+  },
+});
 
-const readPartitionBounds = (
-  attrs: Record<string, AttrEntry>,
-  file: string,
-  span: SourceSpan,
-): {
-  readonly at_pos: number;
-  readonly span_from?: number;
-  readonly span_to?: number;
-} => {
-  const atPos = readPartitionCoord(attrs.at, file, span, 'at') ?? 0;
-  const spanFrom = readPartitionCoord(attrs.from, file, span, 'from');
-  const spanTo = readPartitionCoord(attrs.to, file, span, 'to');
-  if (spanFrom !== undefined && spanTo !== undefined && spanTo < spanFrom) {
-    failAst(file, span, 'partition to >= from', `${spanFrom}..${spanTo}`);
-  }
-  return {
-    at_pos: atPos,
-    ...(spanFrom !== undefined ? { span_from: spanFrom } : {}),
-    ...(spanTo !== undefined ? { span_to: spanTo } : {}),
-  };
-};
+const PARTITION_SPEC = structSpec<Omit<InteriorVolumeAst, 'id'>>(
+  'partition',
+  {
+    style: {
+      optional: true,
+      default: 'colonnade',
+      read: (e, c) => choice(e!, c.file, 'partition'),
+    },
+    on: { optional: true, as: '', read: (e) => e?.value },
+    axis: {
+      optional: true,
+      read: (e, c) => {
+        const v = e?.value;
+        if (v !== 'x' && v !== 'z') failAst(c.file, c.span, 'axis = x|z', String(v), ['x', 'z']);
+        return v;
+      },
+    },
+    at: partCoord('at_pos', 0),
+    from: partCoord('span_from'),
+    to: partCoord('span_to'),
+    doorway_at: { optional: true, read: (e, c, k) => asInt(c.file, c.span, e, k) },
+    doorway_width: { optional: true, read: (e, c, k) => asInt(c.file, c.span, e, k) },
+    open_ratio: { optional: true, read: (e, c, k) => asNum(c.file, c.span, e, k) },
+  },
+  { kind: 'partition' },
+  (o, c) => {
+    if (
+      o.span_from !== undefined &&
+      o.span_to !== undefined &&
+      (o.span_to as number) < (o.span_from as number)
+    ) {
+      failAst(c.file, c.span, 'partition to >= from', `${o.span_from}..${o.span_to}`);
+    }
+    const onVal = c.stmt.block.statements.find((s) => s.kind === 'assign' && s.path === 'on');
+    const axis =
+      o.axis ??
+      (onVal?.kind === 'assign' &&
+      onVal.value.kind === 'path' &&
+      (onVal.value.value === 'east' || onVal.value.value === 'west')
+        ? 'z'
+        : 'x');
+    return { ...o, kind: 'partition', axis } as Omit<InteriorVolumeAst, 'id'>;
+  },
+);
 
 export const parsePartition = (
   stmt: AshfoxNamedBlock,
   file: string,
   seq: { count: number },
-): InteriorVolumeAst => {
-  const attrs = attributes(stmt.block, file, fields.partition);
-  const axis = (attrs.axis?.value ??
-    (attrs.on?.value === 'east' || attrs.on?.value === 'west' ? 'z' : 'x')) as 'x' | 'z';
-  if (axis !== 'x' && axis !== 'z')
-    failAst(file, stmt.span, 'axis = x|z', String(axis), ['x', 'z']);
-  return {
-    kind: 'partition',
+): InteriorVolumeAst =>
+  ({
+    ...readStructSpec(PARTITION_SPEC, stmt, file),
     id: nextId(seq, 'partition', stmt.name),
-    style: attrs.style ? choice(attrs.style, file, 'partition') : 'colonnade',
-    axis,
-    ...readPartitionBounds(attrs, file, stmt.span),
-    ...(attrs.doorway_at
-      ? { doorway_at: asInt(file, stmt.span, attrs.doorway_at, 'doorway_at') }
-      : {}),
-    ...(attrs.doorway_width
-      ? { doorway_width: asInt(file, stmt.span, attrs.doorway_width, 'doorway_width') }
-      : {}),
-    ...(attrs.open_ratio
-      ? { open_ratio: asNum(file, stmt.span, attrs.open_ratio, 'open_ratio') }
-      : {}),
-  };
-};
+  }) as InteriorVolumeAst;
 
 export const parseGroupBlock = (
   stmt: AshfoxNamedBlock,
   file: string,
   seq: { count: number },
 ): InteriorGroupAst => {
-  const { attrs, nested } = splitInteriorBlock(stmt.block, file, fields.group);
+  const { attrs, nested } = splitInteriorBlock(stmt.block, file, containerSchemas.group);
   return {
     id: nextId(seq, 'wall_line', stmt.name),
     on: asAnchorList(file, attrs.on),
@@ -341,59 +323,69 @@ export const MAX_DRAPERY_PANELS = 32;
 export const MAX_DRAPERY_PLEATS = 64;
 export const PLEATED_DRAPERY_KINDS: ReadonlySet<string> = new Set(['curtains']);
 
-const readDraperyInt = (
-  entry: AttrEntry | undefined,
-  file: string,
-  span: SourceSpan,
-  name: string,
-  max: number,
-): number | undefined => {
-  if (!entry) return undefined;
-  const v = asInt(file, span, entry, name);
-  if (v < 1 || v > max) failAst(file, entry.span, `${name} within 1..${max}`, `${v}`);
-  return v;
-};
+const drapeVec = (as: string) => ({
+  optional: true,
+  as,
+  read: (
+    e: AttrEntry | undefined,
+    c: { readonly file: string; readonly span: SourceSpan },
+    k: string,
+  ) => {
+    const vec = asNumVec3(c.file, c.span, e, k);
+    const lim = MAX_STRUCTURE_DIM * 16;
+    if (vec.some((v) => !Number.isFinite(v) || Math.abs(v) > lim)) {
+      failAst(c.file, c.span, `drapery ${k} within -${lim}..${lim}`, `(${vec.join(', ')})`);
+    }
+    return vec;
+  },
+});
 
-const readDraperyPleats = (
-  entry: AttrEntry | undefined,
-  kind: string,
-  file: string,
-  span: SourceSpan,
-): number | undefined => {
-  if (!entry) return undefined;
-  if (!PLEATED_DRAPERY_KINDS.has(kind)) {
-    failAst(file, entry.span, 'pleats on drapery curtains only', `${kind}.pleats`);
-  }
-  return readDraperyInt(entry, file, span, 'pleats', MAX_DRAPERY_PLEATS);
-};
-
-const readDraperyVec = (
-  entry: AttrEntry | undefined,
-  file: string,
-  span: SourceSpan,
-  name: 'from' | 'to',
-): readonly [number, number, number] | undefined => {
-  if (!entry) return undefined;
-  const vec = asNumVec3(file, span, entry, name);
-  const lim = MAX_STRUCTURE_DIM * 16;
-  if (vec.some((v) => !Number.isFinite(v) || Math.abs(v) > lim)) {
-    failAst(file, span, `drapery ${name} within -${lim}..${lim}`, `(${vec.join(', ')})`);
-  }
-  return vec;
-};
-
-const readDraperySag = (
-  entry: AttrEntry | undefined,
-  file: string,
-  span: SourceSpan,
-): number | undefined => {
-  if (!entry) return undefined;
-  const v = asNum(file, span, entry, 'sag');
-  if (v < 0 || v > MAX_STRUCTURE_DIM * 16) {
-    failAst(file, span, `drapery sag within 0..${MAX_STRUCTURE_DIM * 16}`, `${v}`);
-  }
-  return v;
-};
+const DRAPERY_SPEC = structSpec<Omit<InteriorDraperyAst, 'id' | 'kind'>>('drapery', {
+  on: {
+    optional: true,
+    default: 'windows',
+    as: 'on_target',
+    read: (e, c, k) => asStr(c.file, c.span, e, k),
+  },
+  from: drapeVec('from_16'),
+  to: drapeVec('to_16'),
+  facing: sf.facingOpt(),
+  sag: {
+    optional: true,
+    as: 'sag_16',
+    read: (e, c) => {
+      const v = asNum(c.file, c.span, e, 'sag');
+      if (v < 0 || v > MAX_STRUCTURE_DIM * 16) {
+        failAst(c.file, c.span, `drapery sag within 0..${MAX_STRUCTURE_DIM * 16}`, `${v}`);
+      }
+      return v;
+    },
+  },
+  pleats: {
+    optional: true,
+    read: (e, c) => {
+      if (!PLEATED_DRAPERY_KINDS.has(c.stmt.name!)) {
+        failAst(c.file, e!.span, 'pleats on drapery curtains only', `${c.stmt.name}.pleats`);
+      }
+      const v = asInt(c.file, c.span, e, 'pleats');
+      if (v < 1 || v > MAX_DRAPERY_PLEATS)
+        failAst(c.file, e!.span, `pleats within 1..${MAX_DRAPERY_PLEATS}`, `${v}`);
+      return v;
+    },
+  },
+  tieback: { optional: true, read: (e, c, k) => asBool(c.file, c.span, e, k) },
+  split_panels: {
+    optional: true,
+    read: (e, c, k) => {
+      const v = asInt(c.file, c.span, e, k);
+      if (v < 1 || v > MAX_DRAPERY_PANELS)
+        failAst(c.file, e!.span, `${k} within 1..${MAX_DRAPERY_PANELS}`, `${v}`);
+      return v;
+    },
+  },
+  color: sf.strOpt(),
+  tile: sf.strOpt('tile_id'),
+});
 
 export const parseDrapery = (
   stmt: AshfoxNamedBlock,
@@ -401,7 +393,6 @@ export const parseDrapery = (
   seq: { count: number },
 ): InteriorDraperyAst => {
   if (!stmt.name) return failAst(file, stmt.span, 'drapery <kind> { ... }', 'drapery');
-  const attrs = attributes(stmt.block, file, fields.drapery);
   const kind = enumField(
     stmt.name,
     interiorKinds.drapery,
@@ -410,29 +401,5 @@ export const parseDrapery = (
     'drapery kind',
     failKind,
   );
-  const sagVal = readDraperySag(attrs.sag, file, stmt.span);
-  const from16 = readDraperyVec(attrs.from, file, stmt.span, 'from');
-  const to16 = readDraperyVec(attrs.to, file, stmt.span, 'to');
-  const pleats = readDraperyPleats(attrs.pleats, kind, file, stmt.span);
-  const splitPanels = readDraperyInt(
-    attrs.split_panels,
-    file,
-    stmt.span,
-    'split_panels',
-    MAX_DRAPERY_PANELS,
-  );
-  return {
-    id: nextId(seq, 'drape', null),
-    kind,
-    on_target: asOptStr(file, stmt.span, attrs.on, 'on') ?? 'windows',
-    ...(from16 ? { from_16: from16 } : {}),
-    ...(to16 ? { to_16: to16 } : {}),
-    ...(attrs.facing ? { facing: asOptFacing(file, stmt.span, attrs.facing) } : {}),
-    ...(sagVal !== undefined ? { sag_16: sagVal } : {}),
-    ...(pleats !== undefined ? { pleats } : {}),
-    ...(attrs.tieback ? { tieback: asBool(file, stmt.span, attrs.tieback, 'tieback') } : {}),
-    ...(splitPanels !== undefined ? { split_panels: splitPanels } : {}),
-    ...(attrs.color ? { color: asStr(file, stmt.span, attrs.color, 'color') } : {}),
-    ...(attrs.tile ? { tile_id: asStr(file, stmt.span, attrs.tile, 'tile') } : {}),
-  };
+  return { id: nextId(seq, 'drape', null), kind, ...readStructSpec(DRAPERY_SPEC, stmt, file) };
 };

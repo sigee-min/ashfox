@@ -12,13 +12,10 @@ import type { InteriorRoomOp } from './interiorDef';
 import { parseFacadeOp, parseWeatheringOp } from './feature';
 import { parseRoofOp, parseStaircaseOp } from './featureInterior';
 import { parseInteriorOp } from './interior';
-import { parseCanopyOp, parseLimbOp } from './treeOps';
 import {
   asFacing,
   asInt,
-  asOptFacing,
   asOptStr,
-  asRotate,
   asScalar,
   asVec2,
   asVec3,
@@ -26,15 +23,14 @@ import {
   parseFloorJetty,
   pickOptStrs,
   pickMaterials,
-  readMaterial,
   attributes,
+  readStructSpec,
+  sf,
+  structSpec,
   type AttrEntry,
 } from './grammar';
-const fields = {
-  set: blockSchema('set', [], ['at', 'block', 'facing']),
-  carve: blockSchema('carve', [], ['from', 'to']),
-  box: blockSchema('box', [], ['from', 'to', 'block']),
-  place: blockSchema('place', [], ['at', 'rotate']),
+
+const containerSchemas = {
   room: blockSchema('room', [], ['from', 'size', 'kind', 'shape', 'program', ...ROOM_MATERIALS]),
   floor: blockSchema(
     'floor',
@@ -45,48 +41,57 @@ const fields = {
   mirror: blockSchema('mirror', [], ['axis', 'at']),
 };
 
-const SIMPLE_OPS = new Set(['set', 'carve', 'box', 'hollow', 'walls', 'frame']);
+const boxSpec = (op: 'box' | 'hollow' | 'walls' | 'frame') =>
+  structSpec<StructureSourceOp>(op, { from: sf.vec3(), to: sf.vec3(), block: sf.mat() }, { op });
 
-const parseSimpleOp = (stmt: AshfoxNamedBlock, file: string): StructureSourceOp => {
-  const op = stmt.blockKind;
-  const attrs = attributes(
-    stmt.block,
-    file,
-    op === 'set' ? fields.set : op === 'carve' ? fields.carve : fields.box,
-  );
-  if (op === 'set') {
-    return {
-      op: 'set',
-      at: asVec3(file, stmt.span, attrs.at, 'at'),
-      block: readMaterial(file, stmt.span, attrs, 'block'),
-      facing: asOptFacing(file, stmt.span, attrs.facing),
-    };
-  }
-  if (op === 'carve') {
-    return {
-      op: 'carve',
-      from: asVec3(file, stmt.span, attrs.from, 'from'),
-      to: asVec3(file, stmt.span, attrs.to, 'to'),
-    };
-  }
-
-  return {
-    op: op as 'box' | 'hollow' | 'walls' | 'frame',
-    from: asVec3(file, stmt.span, attrs.from, 'from'),
-    to: asVec3(file, stmt.span, attrs.to, 'to'),
-    block: readMaterial(file, stmt.span, attrs, 'block'),
-  };
-};
-
-const parsePlaceOp = (stmt: AshfoxNamedBlock, file: string): StructureOp => {
-  if (!stmt.name) return failAst(file, stmt.span, 'place <prefab> { ... }', 'unnamed place');
-  const attrs = attributes(stmt.block, file, fields.place);
-  return {
-    op: 'place',
-    prefab: stmt.name,
-    at: asVec3(file, stmt.span, attrs.at, 'at'),
-    rotate: asRotate(file, attrs.rotate),
-  };
+const LEAF_SPECS = {
+  set: structSpec<StructureSourceOp>(
+    'set',
+    { at: sf.vec3(), block: sf.mat(), facing: sf.facingOpt() },
+    { op: 'set' },
+  ),
+  carve: structSpec<StructureSourceOp>(
+    'carve',
+    { from: sf.vec3(), to: sf.vec3() },
+    { op: 'carve' },
+  ),
+  box: boxSpec('box'),
+  hollow: boxSpec('hollow'),
+  walls: boxSpec('walls'),
+  frame: boxSpec('frame'),
+  place: structSpec<StructureSourceOp>(
+    'place',
+    { at: sf.vec3(), rotate: sf.rotate() },
+    { op: 'place' },
+    (o, c) => {
+      if (!c.stmt.name) return failAst(c.file, c.span, 'place <prefab> { ... }', 'unnamed place');
+      return { ...o, prefab: c.stmt.name } as StructureSourceOp;
+    },
+  ),
+  limb: structSpec<StructureSourceOp>(
+    'limb',
+    {
+      from: sf.vec3(),
+      to: sf.vec3(),
+      mid: sf.vec3Opt(),
+      radius: sf.scalar(),
+      end_radius: sf.scalarOpt('endRadius'),
+      block: sf.str(),
+    },
+    { op: 'limb' },
+  ),
+  canopy: structSpec<StructureSourceOp>(
+    'canopy',
+    {
+      at: sf.vec3('center'),
+      radii: sf.vec3(),
+      block: sf.str(),
+      density: sf.scalarOpt(),
+      hollow: sf.scalarOpt(),
+      droop: sf.scalarOpt(),
+    },
+    { op: 'canopy' },
+  ),
 };
 
 const readRoomChildBlock = (
@@ -107,30 +112,16 @@ const readRoomChildBlock = (
   return current;
 };
 
-const splitRoomBlock = (
-  block: AshfoxBlock,
-  roomName: string,
-  file: string,
-  depth: number,
-): {
-  readonly attrs: Record<string, AttrEntry>;
-  readonly interior?: InteriorRoomOp;
-} => {
+const parseRoomOp = (stmt: AshfoxNamedBlock, file: string, depth: number): StructureSourceOp => {
+  if (!stmt.name) return failAst(file, stmt.span, 'room <name> { ... }', 'unnamed room');
   let interior: InteriorRoomOp | undefined;
-  const attrs = attributes(block, file, fields.room, (child) => {
+  const attrs = attributes(stmt.block, file, containerSchemas.room, (child) => {
     if (child.kind === 'named-block') {
-      interior = readRoomChildBlock(child, roomName, file, depth, interior);
+      interior = readRoomChildBlock(child, stmt.name!, file, depth, interior);
     } else {
       failAst(file, child.span, 'property or operation', child.kind);
     }
   });
-  return { attrs, ...(interior ? { interior } : {}) };
-};
-
-const parseRoomOp = (stmt: AshfoxNamedBlock, file: string, depth: number): StructureSourceOp => {
-  if (!stmt.name) return failAst(file, stmt.span, 'room <name> { ... }', 'unnamed room');
-  const { attrs, interior } = splitRoomBlock(stmt.block, stmt.name, file, depth);
-
   const schema = stmt.typeRef ?? undefined;
   const kind =
     asOptStr(file, stmt.span, attrs.kind, 'kind') ??
@@ -190,25 +181,18 @@ const splitOpContainer = (
   block: AshfoxBlock,
   file: string,
   depth: number,
-): {
-  readonly attrs: Record<string, AttrEntry>;
-  readonly ops: readonly StructureSourceOp[];
-} => {
+): { readonly attrs: Record<string, AttrEntry>; readonly ops: readonly StructureSourceOp[] } => {
   const ops: StructureSourceOp[] = [];
   const attrs = attributes(block, file, schema, (child) => {
-    if (child.kind === 'named-block') {
-      ops.push(parseSingleOp(child, file, depth + 1));
-    } else {
-      failAst(file, child.span, 'property or operation', child.kind);
-    }
+    if (child.kind === 'named-block') ops.push(parseSingleOp(child, file, depth + 1));
+    else failAst(file, child.span, 'property or operation', child.kind);
   });
   return { attrs, ops };
 };
 
 const parseFloorOp = (stmt: AshfoxNamedBlock, file: string, depth: number): StructureSourceOp => {
   if (!stmt.name) return failAst(file, stmt.span, 'floor <name> { ... }', 'unnamed floor');
-  const { attrs, ops } = splitOpContainer(fields.floor, stmt.block, file, depth);
-
+  const { attrs, ops } = splitOpContainer(containerSchemas.floor, stmt.block, file, depth);
   const jetty = parseFloorJetty(file, stmt.span, attrs);
   return {
     op: 'floor',
@@ -225,13 +209,14 @@ const parseRepeatOrMirror = (
   file: string,
   depth: number,
 ): StructureSourceOp => {
+  const isRepeat = stmt.blockKind === 'repeat';
   const { attrs, ops } = splitOpContainer(
-    stmt.blockKind === 'repeat' ? fields.repeat : fields.mirror,
+    isRepeat ? containerSchemas.repeat : containerSchemas.mirror,
     stmt.block,
     file,
     depth,
   );
-  if (stmt.blockKind === 'repeat') {
+  if (isRepeat) {
     const axis = enumField(
       String(attrs.axis?.value ?? ''),
       ['x', 'y', 'z'] as const,
@@ -250,7 +235,6 @@ const parseRepeatOrMirror = (
     }
     return { op: 'repeat', axis, count, step, ops };
   }
-
   const axis = enumField(
     String(attrs.axis?.value ?? ''),
     ['x', 'z'] as const,
@@ -259,34 +243,30 @@ const parseRepeatOrMirror = (
     'axis = x|z',
     failAst,
   );
-  return {
-    op: 'mirror',
-    axis,
-    center: asInt(file, stmt.span, attrs.at, 'at'),
-    ops,
-  };
+  return { op: 'mirror', axis, center: asInt(file, stmt.span, attrs.at, 'at'), ops };
 };
 
 export const STRUCTURE_OP_KINDS = new Set([
-  'set',
-  'carve',
-  'box',
-  'hollow',
-  'walls',
-  'frame',
+  ...Object.keys(LEAF_SPECS),
   'roof',
-  'place',
   'room',
   'facade',
   'staircase',
   'weathering',
-  'limb',
-  'canopy',
   ...HOOK_PASS_KINDS,
   'floor',
   'repeat',
   'mirror',
 ]);
+
+const CUSTOM_LEAF_OPS: Readonly<
+  Record<string, (s: AshfoxNamedBlock, f: string) => StructureSourceOp>
+> = {
+  roof: parseRoofOp,
+  facade: parseFacadeOp,
+  staircase: parseStaircaseOp,
+  weathering: parseWeatheringOp,
+};
 
 export const parseSingleOp = (
   stmt: AshfoxNamedBlock,
@@ -295,19 +275,12 @@ export const parseSingleOp = (
 ): StructureSourceOp => {
   if (depth > 12) failAst(file, stmt.span, 'structure nesting <= 12', 'deep op');
   const kw = stmt.blockKind;
-  if (SIMPLE_OPS.has(kw)) return parseSimpleOp(stmt, file);
+  if (Object.hasOwn(LEAF_SPECS, kw)) {
+    return readStructSpec(LEAF_SPECS[kw as keyof typeof LEAF_SPECS], stmt, file);
+  }
   if (kw === 'anchor') return parseAnchorOp(stmt, file);
   if (HOOK_PASS_KINDS.has(kw)) return { op: 'hook_decl' };
-  const leaf: Readonly<Record<string, (s: AshfoxNamedBlock, f: string) => StructureSourceOp>> = {
-    roof: parseRoofOp,
-    place: parsePlaceOp,
-    facade: parseFacadeOp,
-    staircase: parseStaircaseOp,
-    weathering: parseWeatheringOp,
-    limb: parseLimbOp,
-    canopy: parseCanopyOp,
-  };
-  if (kw in leaf) return leaf[kw]!(stmt, file);
+  if (Object.hasOwn(CUSTOM_LEAF_OPS, kw)) return CUSTOM_LEAF_OPS[kw]!(stmt, file);
   if (kw === 'room') return parseRoomOp(stmt, file, depth);
   if (kw === 'floor') return parseFloorOp(stmt, file, depth);
   if (kw === 'repeat' || kw === 'mirror') return parseRepeatOrMirror(stmt, file, depth);
