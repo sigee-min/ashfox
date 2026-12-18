@@ -1,7 +1,39 @@
-const provenanceByCache = new WeakMap<
-  ReadonlyMap<string, unknown>,
-  Map<string, { readonly value: unknown; readonly proof: unknown }>
->();
+const proofsByCache = new WeakMap<ReadonlyMap<string, unknown>, Map<string, unknown>>();
+
+const attachProofTable = <V>(cache: Map<string, V>): Map<string, unknown> => {
+  const existing = proofsByCache.get(cache);
+  if (existing) return existing;
+  const proofs = new Map<string, unknown>();
+  proofsByCache.set(cache, proofs);
+  const { set: baseSet, delete: baseDelete, clear: baseClear } = cache;
+  Object.defineProperties(cache, {
+    set: {
+      configurable: true,
+      writable: true,
+      value(this: Map<string, V>, key: string, value: V) {
+        proofs.delete(key);
+        return baseSet.call(this, key, value);
+      },
+    },
+    delete: {
+      configurable: true,
+      writable: true,
+      value(this: Map<string, V>, key: string) {
+        proofs.delete(key);
+        return baseDelete.call(this, key);
+      },
+    },
+    clear: {
+      configurable: true,
+      writable: true,
+      value(this: Map<string, V>) {
+        proofs.clear();
+        baseClear.call(this);
+      },
+    },
+  });
+  return proofs;
+};
 
 /** Check whether every recorded [path, source] input still matches the current source reader. */
 export const sourcesMatch = (
@@ -24,14 +56,10 @@ export const readProvenanceEntry = <V, P>(
   key: string,
   isValid: (proof: P) => boolean,
 ): { readonly hit: true; readonly value: V } | { readonly hit: false } => {
-  if (!cache) return { hit: false };
-  if (!cache.has(key)) {
-    if (cache.size === 0) provenanceByCache.delete(cache);
-    return { hit: false };
-  }
-  const record = provenanceByCache.get(cache)?.get(key);
-  if (!record || !Object.is(cache.get(key), record.value)) return { hit: false };
-  return isValid(record.proof as P) ? { hit: true, value: record.value as V } : { hit: false };
+  if (!cache || !cache.has(key)) return { hit: false };
+  const proofs = proofsByCache.get(cache);
+  if (!proofs?.has(key)) return { hit: false };
+  return isValid(proofs.get(key) as P) ? { hit: true, value: cache.get(key) as V } : { hit: false };
 };
 
 /** Store a derived cache value alongside the provenance required to validate reuse. */
@@ -42,12 +70,8 @@ export const writeProvenanceEntry = <V, P>(
   proof: P,
 ): V => {
   if (!cache) return value;
+  const proofs = attachProofTable(cache);
   cache.set(key, value);
-  let table = provenanceByCache.get(cache);
-  if (!table) {
-    table = new Map();
-    provenanceByCache.set(cache, table);
-  }
-  table.set(key, { value, proof });
+  proofs.set(key, proof);
   return value;
 };
