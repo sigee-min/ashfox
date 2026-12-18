@@ -141,16 +141,15 @@ interface NodeSummary {
 
 const MAX_EXPRESSION_NODES = 16384;
 const MAX_SAFE_BIG = BigInt(Number.MAX_SAFE_INTEGER);
-const SCALAR_UNITS: readonly ProgramUnit[] = [
-  'plain',
-  'unit',
-  'texel',
-  'degree',
-  'second',
-  'ratio',
-];
+const SCALAR_UNITS = new Set<ProgramUnit>(['plain', 'unit', 'texel', 'degree', 'second', 'ratio']);
 const COMPARISON_OPS = new Set<ProgramBinaryOperator>(['==', '!=', '<', '<=', '>', '>=']);
 const ARITHMETIC_OPS = new Set<ProgramBinaryOperator>(['+', '-', '*', '/', '%']);
+const NUMERIC_CALL_BOUNDS: Readonly<Record<NumericCallName, readonly [number, number]>> = {
+  abs: [1, 1],
+  clamp: [3, 3],
+  min: [1, Infinity],
+  max: [1, Infinity],
+};
 
 const vectorShape = <
   Type extends Exclude<ContractAssetValueType, AssetScalarValueType | 'bool' | 'color' | 'string'>,
@@ -194,8 +193,7 @@ const DESIGN_SIGNATURES = {
 const isDesignCall = (name: string): name is DesignCallName =>
   Object.hasOwn(DESIGN_SIGNATURES, name);
 const isNumericCall = (name: string): name is NumericCallName =>
-  name === 'abs' || name === 'clamp' || name === 'min' || name === 'max';
-
+  Object.hasOwn(NUMERIC_CALL_BOUNDS, name);
 const isAssetColorLiteral = (value: string): boolean =>
   typeof value === 'string' && /^#[0-9A-Fa-f]{6}$/.test(value);
 
@@ -257,12 +255,15 @@ export const safeExactQuotient = ({ numerator, denominator }: AssetExactNumber):
     ? Number(numerator) / Number(denominator)
     : null;
 
-const isValidExactBudget = (value: AssetExactNumber | undefined): value is AssetExactNumber =>
+const isExactShape = (value: AssetExactNumber | undefined): value is AssetExactNumber =>
   Boolean(value) &&
   typeof value === 'object' &&
   typeof value.numerator === 'bigint' &&
   typeof value.denominator === 'bigint' &&
-  SCALAR_UNITS.includes(value.unit) &&
+  SCALAR_UNITS.has(value.unit);
+
+const isValidExactBudget = (value: AssetExactNumber | undefined): value is AssetExactNumber =>
+  isExactShape(value) &&
   value.denominator > 0n &&
   isExactWithinBudget(value.numerator, value.denominator);
 
@@ -271,11 +272,7 @@ export const assetExactNumber = (
   denominator: bigint,
   unit: AssetScalarUnit,
 ): AssetExactNumber => {
-  if (
-    typeof numerator !== 'bigint' ||
-    typeof denominator !== 'bigint' ||
-    !SCALAR_UNITS.includes(unit)
-  )
+  if (typeof numerator !== 'bigint' || typeof denominator !== 'bigint' || !SCALAR_UNITS.has(unit))
     throw new Error('Exact number has an invalid numeric shape or unit.');
   if (denominator === 0n) throw new Error('Exact number denominator cannot be zero.');
   const res = exactNumber(numerator, denominator, unit);
@@ -487,39 +484,26 @@ const validateNumberLiteral = (
   expr: Extract<ProgramExpr, { readonly kind: 'number' }>,
   diagnostics: AssetValueDiagnostic[],
 ): AssetExactNumber | null => {
-  if (
-    typeof expr.numerator !== 'bigint' ||
-    typeof expr.denominator !== 'bigint' ||
-    !SCALAR_UNITS.includes(expr.unit) ||
-    expr.denominator === 0n
-  ) {
-    return pushDiag(
+  const invalid = () =>
+    pushDiag(
       diagnostics,
       'asset.value.invalid-number',
       'Numeric literal has an invalid exact shape or unit.',
       expr.span,
     );
-  }
-  if (!isExactWithinBudget(expr.numerator, expr.denominator)) {
-    return pushDiag(
+  const limited = () =>
+    pushDiag(
       diagnostics,
       'asset.value.rational-limit',
       'Numeric literal exceeds the exact arithmetic budget.',
       expr.span,
     );
-  }
+  if (!isExactShape(expr) || expr.denominator === 0n) return invalid();
+  if (!isExactWithinBudget(expr.numerator, expr.denominator)) return limited();
   try {
     return assetExactNumber(expr.numerator, expr.denominator, expr.unit);
   } catch (error) {
-    const limited = error instanceof AssetValueNumericLimitError;
-    return pushDiag(
-      diagnostics,
-      limited ? 'asset.value.rational-limit' : 'asset.value.invalid-number',
-      limited
-        ? 'Numeric literal exceeds the exact arithmetic budget.'
-        : 'Numeric literal has an invalid exact shape or unit.',
-      expr.span,
-    );
+    return error instanceof AssetValueNumericLimitError ? limited() : invalid();
   }
 };
 
@@ -772,13 +756,8 @@ const resolveNumericCallType = (
   span: SourceSpan,
   diagnostics: AssetValueDiagnostic[],
 ): AssetExpressionScalarType | null => {
-  const ok =
-    name === 'abs'
-      ? children.length === 1
-      : name === 'clamp'
-        ? children.length === 3
-        : children.length >= 1;
-  if (!ok)
+  const [min, max] = NUMERIC_CALL_BOUNDS[name];
+  if (children.length < min || children.length > max)
     return pushDiag(
       diagnostics,
       'asset.value.invalid-call',
@@ -946,7 +925,7 @@ const fromDesignNumber = (
   value: Extract<DesignValue, { readonly kind: 'number' }>,
 ): OpResult<AssetNumberValue> => {
   const unit = value.unit as AssetScalarUnit;
-  if (!SCALAR_UNITS.includes(unit))
+  if (!SCALAR_UNITS.has(unit))
     return opErr('asset.value.invalid-type', 'Call result unit is outside the closed value ABI.');
   const num = valueFromExact({ numerator: value.numerator, denominator: value.denominator, unit });
   return num
@@ -1039,26 +1018,20 @@ const resolveNameLeaf = (
   current: Extract<ProgramExpr, { readonly kind: 'name' }>,
   expected: Expected,
 ): NodeSummary | null => {
-  if (c.valueEnv !== undefined) {
-    if (!c.valueEnv.has(current.value))
-      return pushDiag(
-        c.diagnostics,
-        'asset.value.unknown-name',
-        `Unknown expression name "${current.value}".`,
-        current.span,
-      );
-    const val = c.valueEnv.get(current.value)!;
-    return fitsExpected(val.type, expected, current.span, c.diagnostics)
-      ? { type: val.type, value: val }
-      : null;
-  }
-  if (!c.typeEnv!.has(current.value))
+  const env = c.valueEnv ?? c.typeEnv!;
+  if (!env.has(current.value))
     return pushDiag(
       c.diagnostics,
       'asset.value.unknown-name',
       `Unknown expression name "${current.value}".`,
       current.span,
     );
+  if (c.valueEnv !== undefined) {
+    const value = c.valueEnv.get(current.value)!;
+    return fitsExpected(value.type, expected, current.span, c.diagnostics)
+      ? { type: value.type, value }
+      : null;
+  }
   const type = c.typeEnv!.get(current.value);
   if (type === undefined || !isKnownAssetType(type))
     return pushDiag(
@@ -1262,15 +1235,15 @@ const runExpression = (
   }
 };
 
-export const checkAssetExpression = (
+const runAssetExpression = <T>(
   expression: ProgramExpr,
-  environment: AssetExpressionTypeEnvironment,
-  expected?: AssetExpectedType,
-  literalUnit: 'plain' | 'ratio' = 'plain',
-): AssetValueResult<AssetExpressionType> => {
+  context: Pick<WalkContext, 'typeEnv' | 'valueEnv' | 'literalUnit'>,
+  expected: AssetExpectedType | undefined,
+  extract: (summary: NodeSummary | undefined) => T | undefined,
+  fallbackMessage: string,
+): AssetValueResult<T> => {
   const c: WalkContext = {
-    typeEnv: environment,
-    literalUnit,
+    ...context,
     diagnostics: [],
     results: new Map(),
     failed: new Map(),
@@ -1278,89 +1251,69 @@ export const checkAssetExpression = (
   };
   const summary = runExpression(expression, expected, c);
   if (c.diagnostics.length > 0) return freeze({ ok: false, diagnostics: freeze(c.diagnostics) });
-  return summary === undefined
-    ? failOne('asset.value.invalid-type', 'Expression could not be typed.', expression.span)
-    : freeze({ ok: true, value: summary.type });
+  const value = extract(summary);
+  return value === undefined
+    ? failOne('asset.value.invalid-type', fallbackMessage, expression.span)
+    : freeze({ ok: true, value });
 };
+
+export const checkAssetExpression = (
+  expression: ProgramExpr,
+  environment: AssetExpressionTypeEnvironment,
+  expected?: AssetExpectedType,
+  literalUnit: 'plain' | 'ratio' = 'plain',
+): AssetValueResult<AssetExpressionType> =>
+  runAssetExpression(
+    expression,
+    { typeEnv: environment, literalUnit },
+    expected,
+    (s) => s?.type,
+    'Expression could not be typed.',
+  );
 
 export const evaluateAssetExpression = (
   expression: ProgramExpr,
   environment: AssetExpressionValueEnvironment,
   expected?: AssetExpectedType,
   literalUnit: 'plain' | 'ratio' = 'plain',
-): AssetExpressionEvaluationResult => {
-  const c: WalkContext = {
-    valueEnv: environment,
-    literalUnit,
-    diagnostics: [],
-    results: new Map(),
-    failed: new Map(),
-    active: new Map(),
-  };
-  const summary = runExpression(expression, expected, c);
-  if (c.diagnostics.length > 0) return freeze({ ok: false, diagnostics: freeze(c.diagnostics) });
-  return summary?.value === undefined
-    ? failOne('asset.value.invalid-type', 'Expression could not be evaluated.', expression.span)
-    : freeze({ ok: true, value: summary.value });
-};
+): AssetExpressionEvaluationResult =>
+  runAssetExpression(
+    expression,
+    { valueEnv: environment, literalUnit },
+    expected,
+    (s) => s?.value,
+    'Expression could not be evaluated.',
+  );
 
 export const toAssetCanonicalNumber = (
   value: AssetExactNumber,
   boundary: AssetCanonicalNumberBoundary,
   span: SourceSpan,
 ): AssetValueResult<number> => {
+  const fail = (code: AssetValueDiagnosticCode, msg: string) => failOne<number>(code, msg, span);
   if (
     !boundary ||
     !Number.isFinite(boundary.minimum) ||
     !Number.isFinite(boundary.maximum) ||
     boundary.minimum > boundary.maximum
-  ) {
-    return failOne(
+  )
+    return fail(
       'asset.value.invalid-boundary',
       'Canonical numeric range must be finite and ordered.',
-      span,
     );
-  }
-  if (
-    !value ||
-    typeof value.numerator !== 'bigint' ||
-    typeof value.denominator !== 'bigint' ||
-    !SCALAR_UNITS.includes(value.unit)
-  ) {
-    return failOne(
-      'asset.value.invalid-number',
-      'Exact number has an invalid shape or unit.',
-      span,
-    );
-  }
-  if (value.denominator <= 0n || (boundary.integral && value.denominator !== 1n)) {
-    return failOne(
-      'asset.value.unsafe-number',
-      'Exact number is not a valid canonical value.',
-      span,
-    );
-  }
-  if (!isExactWithinBudget(value.numerator, value.denominator)) {
-    return failOne(
-      'asset.value.rational-limit',
-      'Exact number exceeds the arithmetic budget.',
-      span,
-    );
-  }
+  if (!isExactShape(value))
+    return fail('asset.value.invalid-number', 'Exact number has an invalid shape or unit.');
+  if (value.denominator <= 0n || (boundary.integral && value.denominator !== 1n))
+    return fail('asset.value.unsafe-number', 'Exact number is not a valid canonical value.');
+  if (!isExactWithinBudget(value.numerator, value.denominator))
+    return fail('asset.value.rational-limit', 'Exact number exceeds the arithmetic budget.');
   const result = safeExactQuotient(value);
-  if (result === null) {
-    return failOne(
+  if (result === null)
+    return fail(
       'asset.value.unsafe-number',
       'Exact number exceeds the canonical safe numeric range.',
-      span,
     );
-  }
-  if (result < boundary.minimum || result > boundary.maximum) {
-    return failOne(
-      'asset.value.out-of-range',
-      'Canonical number is outside the permitted range.',
-      span,
-    );
-  }
+  if (result < boundary.minimum || result > boundary.maximum)
+    return fail('asset.value.out-of-range', 'Canonical number is outside the permitted range.');
   return freeze({ ok: true, value: result });
 };
