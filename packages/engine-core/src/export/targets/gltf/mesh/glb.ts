@@ -95,22 +95,10 @@ export const encodeGlbContainer = (
   return result;
 };
 
-const readGlbJsonChunk = (bytes: Uint8Array): Record<string, unknown> | null => {
-  if (bytes.byteLength < 20) return null;
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (view.getUint32(0, true) !== GLB_MAGIC || view.getUint32(16, true) !== JSON_CHUNK_TYPE) {
-    return null;
-  }
-  const jsonLength = view.getUint32(12, true);
-  if (20 + jsonLength > bytes.byteLength) return null;
-  return JSON.parse(decodeUtf8(bytes.subarray(20, 20 + jsonLength))) as Record<string, unknown>;
-};
-
 /** Reads `extensionsRequired` from a GLB container's JSON chunk without copying BIN data. */
-export const readGlbRequiredExtensions = (bytes: Uint8Array): readonly string[] => {
-  const gltf = readGlbJsonChunk(bytes) as { extensionsRequired?: readonly string[] } | null;
-  return gltf?.extensionsRequired ?? [];
-};
+export const readGlbRequiredExtensions = (bytes: Uint8Array): readonly string[] =>
+  parseGlbContainer<{ extensionsRequired?: readonly string[] }>(bytes)?.gltf.extensionsRequired ??
+  [];
 
 interface GlbAshfoxMeta {
   readonly rig?: ModelRigMeta;
@@ -119,10 +107,9 @@ interface GlbAshfoxMeta {
 
 /** Reads `extras.ashfox.{rig, armor}` from a GLB container's JSON chunk without copying BIN data. */
 export const readGlbAshfoxMeta = (bytes: Uint8Array): GlbAshfoxMeta => {
-  const gltf = readGlbJsonChunk(bytes) as {
+  const ashfox = parseGlbContainer<{
     extras?: { readonly ashfox?: { readonly rig?: ModelRigMeta; readonly armor?: ModelArmorMeta } };
-  } | null;
-  const ashfox = gltf?.extras?.ashfox;
+  }>(bytes)?.gltf.extras?.ashfox;
   if (!ashfox) return {};
   return {
     ...(ashfox.rig ? { rig: ashfox.rig } : {}),

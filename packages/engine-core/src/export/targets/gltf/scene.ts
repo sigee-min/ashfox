@@ -70,18 +70,15 @@ const createGltfNode = (
           ],
         }
       : {}),
-    extras: compactExtras
-      ? {
-          ashfoxId: node.id,
-          ...(!node.visible ? { visible: false } : {}),
-          ...(node.tags ? { ashfoxTags: [...node.tags] } : {}),
-        }
-      : {
-          ashfoxId: node.id,
-          ashfoxKind: node.kind,
-          visible: node.visible,
-          ...(node.tags ? { ashfoxTags: [...node.tags] } : {}),
-        },
+    extras: {
+      ashfoxId: node.id,
+      ...(compactExtras
+        ? !node.visible
+          ? { visible: false }
+          : {}
+        : { ashfoxKind: node.kind, visible: node.visible }),
+      ...(node.tags ? { ashfoxTags: [...node.tags] } : {}),
+    },
   };
 };
 

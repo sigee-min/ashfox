@@ -22,43 +22,43 @@ import { orderedTextures } from './material/textures';
 
 export const GLTF_UNIT_SCALE = 1 / 16;
 
+const withAshfoxExtra = <K extends 'camera' | 'look'>(
+  document: GltfDocument,
+  key: K,
+  value: NonNullable<NonNullable<GltfDocument['extras']>['ashfox']>[K] | undefined,
+): GltfDocument =>
+  value === undefined
+    ? document
+    : {
+        ...document,
+        extras: { ...document.extras, ashfox: { ...document.extras?.ashfox, [key]: value } },
+      };
+
 /** Writes the compiler-owned camera record without replacing other Ashfox extras. */
 export const withCameraExtras = (
   document: GltfDocument,
   camera: ResolvedCamera | undefined,
-): GltfDocument =>
-  camera === undefined
-    ? document
-    : {
-        ...document,
-        extras: {
-          ...document.extras,
-          ashfox: { ...document.extras?.ashfox, camera: readResolvedCamera(camera) },
-        },
-      };
+): GltfDocument => withAshfoxExtra(document, 'camera', camera && readResolvedCamera(camera));
 
 /** Writes the compiler-owned look record without replacing other Ashfox extras. */
 export const withLookExtras = (
   document: GltfDocument,
   look: ResolvedLook | undefined,
-): GltfDocument =>
-  look === undefined
-    ? document
-    : {
-        ...document,
-        extras: {
-          ...document.extras,
-          ashfox: { ...document.extras?.ashfox, look: readResolvedLook(look) },
-        },
-      };
+): GltfDocument => withAshfoxExtra(document, 'look', look && readResolvedLook(look));
+
+const requireGltf2Profile = (document: ExportAdaptedDocument) => {
+  assertValidatedExportTargetDocument(document, ['glb']);
+  if (document.formatProfile.id !== 'gltf.2') {
+    throw new Error('Project does not use the gltf.2 profile.');
+  }
+  return document.formatProfile;
+};
 
 export const buildGltf = (
   document: ExportAdaptedDocument,
   options: GltfBuildOptions = {},
 ): BoundGltf => {
-  assertValidatedExportTargetDocument(document, ['glb']);
-  const profile = document.formatProfile;
-  if (profile.id !== 'gltf.2') throw new Error('Project does not use the gltf.2 profile.');
+  const profile = requireGltf2Profile(document);
   const writer = new GltfBinaryWriter({ deferVertexCache: options.deferVertexCache });
   const textures = orderedTextures(document);
   const compiledTex = compileGltfTextures(document, textures, writer, options);
@@ -167,12 +167,7 @@ export const createGltfBundle = (
   animationCapabilities: ProjectAnimationCapabilityReport,
   crowdBat?: BakedCrowdBat | null,
 ): ExportBundle => {
-  assertValidatedExportTargetDocument(document, ['glb']);
-  const descriptor = exportTargetDescriptorForPreset('glb');
-  const profile = document.formatProfile;
-  if (profile.id !== descriptor.target.id) {
-    throw new Error('Project does not use the gltf.2 profile.');
-  }
+  const profile = requireGltf2Profile(document);
   return createExportBundle(
     document,
     build,

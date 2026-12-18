@@ -238,6 +238,24 @@ const emitSkinnedModelMesh = (st: SkinEmitState, skinned: readonly JointPrimitiv
   st.meshNodes.push({ name: `${st.doc.name}_mesh`, mesh: meshIdx, skin: skinIdx });
 };
 
+const emitQuantizedStaticMesh = (
+  prims: readonly GltfPrimitiveData[],
+  meshName: string,
+  nodeName: string,
+  meshes: GltfMesh[],
+  opts: GltfSceneCompileOptions,
+): GltfNode => {
+  const { primitives, bounds } = compileQuantizedGroups(buildMergedGroups(prims, undefined), opts);
+  const meshIdx = meshes.length;
+  meshes.push({ name: meshName, primitives });
+  return {
+    name: nodeName,
+    mesh: meshIdx,
+    translation: [bounds.center[0], bounds.center[1], bounds.center[2]],
+    scale: [bounds.halfExtent[0], bounds.halfExtent[1], bounds.halfExtent[2]],
+  };
+};
+
 /** Merges model geometry into rigid static and skinned glTF mesh batches. */
 export const compileMergedModelGltf = (
   doc: ProjectDocument,
@@ -262,18 +280,9 @@ export const compileMergedModelGltf = (
   }
   if (skinned.length > 0) emitSkinnedModelMesh(st, skinned);
   if (statics.length > 0) {
-    const { primitives, bounds } = compileQuantizedGroups(
-      buildMergedGroups(statics, undefined),
-      opts,
+    meshNodes.push(
+      emitQuantizedStaticMesh(statics, `${doc.name}_static`, `${doc.name}_static`, meshes, opts),
     );
-    const meshIdx = meshes.length;
-    meshes.push({ name: `${doc.name}_static`, primitives });
-    meshNodes.push({
-      name: `${doc.name}_static`,
-      mesh: meshIdx,
-      translation: [bounds.center[0], bounds.center[1], bounds.center[2]],
-      scale: [bounds.halfExtent[0], bounds.halfExtent[1], bounds.halfExtent[2]],
-    });
   }
   return { meshes, skins, meshNodes };
 };
@@ -292,19 +301,10 @@ export const compilePerPartModelGltf = (
     if (node.kind === 'bone' || node.kind === 'locator') continue;
     const prims = primitiveDataForGltfNode(doc, node, opts);
     if (prims.length === 0) continue;
-    const { primitives, bounds } = compileQuantizedGroups(
-      buildMergedGroups(prims, undefined),
-      opts,
-    );
-    const meshIdx = meshes.length;
-    meshes.push({ name: `${node.name}_mesh`, primitives });
     const childIndex = gltfNodes.length + childMeshNodes.length;
-    childMeshNodes.push({
-      name: `${node.name}_prim`,
-      mesh: meshIdx,
-      translation: [bounds.center[0], bounds.center[1], bounds.center[2]],
-      scale: [bounds.halfExtent[0], bounds.halfExtent[1], bounds.halfExtent[2]],
-    });
+    childMeshNodes.push(
+      emitQuantizedStaticMesh(prims, `${node.name}_mesh`, `${node.name}_prim`, meshes, opts),
+    );
     const parentIdx = nodeIdx.get(node.id);
     if (parentIdx !== undefined) {
       const parent = gltfNodes[parentIdx]!;
