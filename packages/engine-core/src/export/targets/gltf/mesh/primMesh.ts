@@ -9,7 +9,7 @@ import {
   type WedgeNode,
 } from '../../../../model';
 import type { GltfPrimitiveData } from '../contract';
-import type { GltfSceneCompileOptions } from './binary';
+import type { GltfPrimitiveEmitOptions } from './binary';
 import { insetChartUvs, remapUvsByRect, uvInsetTexelsFor } from '../material/atlasPack';
 import { scale3, sub3 } from '../../../../math/vec3';
 
@@ -48,7 +48,7 @@ const compileSinglePrimPoly = (
   poly: ReturnType<typeof buildPrimitivePolygons>[number],
   node: TaperNode | WedgeNode | CylinderNode,
   document: ProjectDocument,
-  options: GltfSceneCompileOptions,
+  options: GltfPrimitiveEmitOptions,
 ): GltfPrimitiveData | null => {
   const face = node.faces[poly.direction];
   if (!face.enabled || poly.vertices.length < 3) return null;
@@ -93,7 +93,7 @@ const compileSinglePrimPoly = (
 export const compileGltfCustomPrimitiveData = (
   document: ProjectDocument,
   node: TaperNode | WedgeNode | CylinderNode,
-  options: GltfSceneCompileOptions,
+  options: GltfPrimitiveEmitOptions,
 ): GltfPrimitiveData[] =>
   buildPrimitivePolygons(node)
     .map((poly) => compileSinglePrimPoly(poly, node, document, options))

@@ -1,6 +1,5 @@
 import { compareText } from '@ashfox/internal-contracts';
 import type { AnimationClip, ProjectDocument, TransformChannel } from '../../../../model';
-import type { ExportAdaptedDocument } from '../../../adapter';
 import { canonicalQuaternionFromEuler } from '../../../../model/transform';
 import type { Quat } from '../../../../animation/contract';
 import { alignQuatHemisphere, mulQuat } from '../../../../animation/quat';
@@ -13,7 +12,6 @@ import {
   prepareComposedQuaternionChannel,
   type NumericAnimationVec3,
 } from '../../../../animation/numericChannel';
-import { assertValidatedExportTargetDocument } from '../../../targetValidate';
 import { GltfBinaryWriter } from '../mesh/binary';
 import { isRestStatic } from './animDecimate';
 import { optimizeGltfAnimationSamples, type GltfAnimationSamples } from './samples';
@@ -456,7 +454,6 @@ export const compileGltfAnimations = (
   document: ProjectDocument,
   options: GltfAnimationCompileOptions,
 ): GltfAnimation[] => {
-  assertValidatedExportTargetDocument(document as ExportAdaptedDocument, ['glb']);
   const context: ClipContext = {
     options,
     caches: { times: new Map(), outputs: new Map() },

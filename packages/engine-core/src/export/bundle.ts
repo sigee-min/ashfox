@@ -6,22 +6,22 @@ import type {
 import { canonicalJsonString } from '../canonicalJson';
 import { deepFreeze } from '../immutable';
 import type { ProjectDocument, TextureAsset } from '../model';
-import type { AssetBuildIdentity } from '../project/asset';
 import { sha256ByteDigest, sha256Utf8Summary } from '../provenance/digest';
 import { encodeCanonicalPng, encodeCanonicalPngWithDigest } from '../textures/textureRecipe/png';
 import { rasterizeTexture } from '../textures/textureRecipe/raster';
-import type { InvariantFinding } from '../validation/contract';
-import type { BaseTextureBinding, ExportAdaptedDocument, ExportTextureAsset } from './adapter';
+import type { ExportTargetBinding, ValidatedExportPlan } from './targetPlan';
 import {
   EXPORT_BUNDLE_SCHEMA_VERSION,
+  type BaseTextureBinding,
   type BinaryExportFile,
   type BlobCopyExportFile,
   type ExportAdaptation,
   type ExportAdaptationReceipt,
+  type ExportAdaptedDocument,
   type ExportBundle,
   type ExportFile,
   type ExportFileRole,
-  type ExportTargetId,
+  type ExportTextureAsset,
   type JsonExportFile,
 } from './contract';
 import { minecraftActorAnimationNames } from './minecraft/names';
@@ -196,8 +196,11 @@ const toExportAdaptation = (adaptation: AnimationExportAdaptation): ExportAdapta
   ...(adaptation.keyframeId ? { keyframeId: adaptation.keyframeId } : {}),
 });
 
-const sceneOmitted = (document: ExportAdaptedDocument): readonly ExportAdaptation[] =>
-  document.formatProfile.id === 'minecraft.java_block'
+const sceneOmitted = (
+  document: ExportAdaptedDocument,
+  binding: BundleBinding,
+): readonly ExportAdaptation[] =>
+  binding.omitsLocators
     ? Object.values(document.scene.nodes)
         .filter((node) => node.kind === 'locator')
         .sort((left, right) => compareText(left.id, right.id))
@@ -230,13 +233,11 @@ const sceneConverted = (document: ExportAdaptedDocument): readonly ExportAdaptat
   ];
 };
 
-const minecraftNameConversions = (document: ExportAdaptedDocument): readonly ExportAdaptation[] => {
-  if (
-    document.formatProfile.id !== 'minecraft.bedrock' &&
-    document.formatProfile.id !== 'minecraft.java.geckolib5'
-  ) {
-    return [];
-  }
+const minecraftNameConversions = (
+  document: ExportAdaptedDocument,
+  binding: BundleBinding,
+): readonly ExportAdaptation[] => {
+  if (!binding.normalizesAnimationNames) return [];
   const names = minecraftActorAnimationNames(document);
   return Object.values(document.animations)
     .sort((left, right) => compareText(left.id, right.id))
@@ -259,6 +260,7 @@ const minecraftNameConversions = (document: ExportAdaptedDocument): readonly Exp
 
 const createExportAdaptationReceipt = (
   document: ExportAdaptedDocument,
+  binding: BundleBinding,
   animationCapabilities: ProjectAnimationCapabilityReport,
 ): ExportAdaptationReceipt => {
   if (animationCapabilities.targetId !== document.formatProfile.id) {
@@ -272,14 +274,14 @@ const createExportAdaptationReceipt = (
       ...adaptations
         .filter((adaptation) => adaptation.disposition === 'omitted')
         .map(toExportAdaptation),
-      ...sceneOmitted(document),
+      ...sceneOmitted(document, binding),
     ],
     converted: [
       ...adaptations
         .filter((adaptation) => adaptation.disposition === 'converted')
         .map(toExportAdaptation),
       ...sceneConverted(document),
-      ...minecraftNameConversions(document),
+      ...minecraftNameConversions(document, binding),
     ],
   };
 };
@@ -340,14 +342,19 @@ const checkMaterialBindings = (
   }
 };
 
-const embeddedImages = (content: ExportBundleContent, ids: readonly string[]) => {
-  const file = content.files.find(isGlbModel);
+const embeddedImages = (
+  binding: BundleBinding,
+  files: readonly ExportFile[],
+  emission: ExportBundleEmission<ExportContentFile>,
+  ids: readonly string[],
+) => {
+  const file = files.find(isGlbModel);
   if (!file) {
-    if (content.target.id === 'gltf.2') throw new TypeError('Missing GLB file');
+    if (binding.preset === 'glb') throw new TypeError('Missing GLB file');
     return null;
   }
-  const bindings = content.imageBindings;
-  const materials = content.materialByTextureId;
+  const bindings = emission.imageBindings;
+  const materials = emission.materialByTextureId;
   if (!bindings || bindings.size !== ids.length || materials?.size !== ids.length) {
     throw new TypeError('Missing GLB source bindings');
   }
@@ -356,36 +363,44 @@ const embeddedImages = (content: ExportBundleContent, ids: readonly string[]) =>
   const covered = new Set<number>();
   for (const id of ids) {
     const primary = materials.get(id);
-    const binding = bindings.get(id);
+    const imageBinding = bindings.get(id);
     if (
-      !binding ||
+      !imageBinding ||
       primary === undefined ||
-      !binding.materialIndices.includes(primary) ||
+      !imageBinding.materialIndices.includes(primary) ||
       result.has(id)
     ) {
       throw new TypeError(`Invalid GLB source binding for ${id}`);
     }
-    checkMaterialBindings(id, binding, sources, covered);
+    checkMaterialBindings(id, imageBinding, sources, covered);
     result.set(id, {
-      index: binding.baseColor.imageIndex,
-      digest: digests.get(binding.baseColor.imageIndex)!,
+      index: imageBinding.baseColor.imageIndex,
+      digest: digests.get(imageBinding.baseColor.imageIndex)!,
     });
   }
   if (covered.size !== sources.size) throw new TypeError('Incomplete GLB source bindings');
   return result;
 };
 
-type ExportContentFile =
+export type ExportContentFile =
   ExportFile | OwnedExportFile | (ExportFile & { readonly textureBinding: BaseTextureBinding });
 
-interface ExportBundleContent<File = ExportFile> {
-  target: { id: ExportTargetId; version: string };
-  rootPath: string;
-  entrypoints: readonly string[];
-  files: readonly File[];
+export interface ExportBundleEmission<File = ExportContentFile> {
+  readonly entrypoints: readonly string[];
+  readonly files: readonly File[];
   readonly materialByTextureId?: BoundGltf['materialByTextureId'];
   readonly imageBindings?: BoundGltf['imageBindings'];
 }
+
+type BundleBinding = Pick<
+  ExportTargetBinding,
+  'preset' | 'target' | 'artifact' | 'textureLayout' | 'omitsLocators' | 'normalizesAnimationNames'
+>;
+
+type ExportBundlePlan = Pick<
+  ValidatedExportPlan,
+  'document' | 'build' | 'findings' | 'animationCapabilities' | 'orderedTextures'
+> & { readonly binding: BundleBinding };
 
 const emittedFileLineage = (file: ExportFile) => {
   if (file.kind === 'blob-copy') {
@@ -443,14 +458,16 @@ const snapshotExportFile = (file: ExportContentFile, path: string): ExportFile =
 
 const bindTexturePath = (
   document: ExportAdaptedDocument,
+  layout: MinecraftTexturePathLayout | null,
   paths: Map<string, string>,
   path: string,
   binding: BaseTextureBinding | null,
 ): void => {
-  if (binding?.mapRole !== 'baseColor') throw new TypeError('Invalid texture map role');
+  if (binding?.mapRole !== 'baseColor' || layout === null) {
+    throw new TypeError('Invalid texture map role');
+  }
   const { sourceId } = binding;
   const texture = document.textures[sourceId];
-  const layout = document.formatProfile.id === 'minecraft.bedrock' ? 'bedrock' : 'java';
   if (
     !texture ||
     texture.id !== sourceId ||
@@ -463,12 +480,13 @@ const bindTexturePath = (
 };
 
 const snapshotContentFiles = (
-  document: ExportAdaptedDocument,
-  content: ExportBundleContent<ExportContentFile>,
+  plan: ExportBundlePlan,
+  emission: ExportBundleEmission<ExportContentFile>,
 ) => {
+  const { document, binding, orderedTextures } = plan;
   const paths = new Map<string, string>();
   const byPath = new Map<string, ExportContentFile>();
-  for (const file of content.files) {
+  for (const file of emission.files) {
     const path = file.path;
     if (path === LINEAGE_PATH || byPath.has(path)) {
       throw new TypeError(
@@ -476,11 +494,17 @@ const snapshotContentFiles = (
       );
     }
     if (file.role === 'texture') {
-      bindTexturePath(document, paths, path, 'textureBinding' in file ? file.textureBinding : null);
+      bindTexturePath(
+        document,
+        binding.textureLayout,
+        paths,
+        path,
+        'textureBinding' in file ? file.textureBinding : null,
+      );
     }
     byPath.set(path, file);
   }
-  const expected = content.target.id === 'gltf.2' ? 0 : Object.keys(document.textures).length;
+  const expected = binding.textureLayout === null ? 0 : orderedTextures.length;
   if (paths.size !== expected) throw new TypeError('Incomplete texture resource bindings');
   const snapshots: ExportFile[] = [];
   byPath.forEach((file, path) => snapshots.push(snapshotExportFile(file, path)));
@@ -489,7 +513,7 @@ const snapshotContentFiles = (
 
 const textureCoverageById = (
   document: ExportAdaptedDocument,
-  orderedTextures: readonly ExportAdaptedDocument['textures'][string][],
+  orderedTextures: readonly ExportTextureAsset[],
 ): ReadonlyMap<string, Set<string>> => {
   const coverage = new Map<string, Set<string>>();
   for (const texture of orderedTextures) coverage.set(texture.id, new Set());
@@ -504,15 +528,16 @@ const textureCoverageById = (
 };
 
 const buildTextureLineageEntries = (
-  document: ExportAdaptedDocument,
-  content: ExportBundleContent,
+  plan: ExportBundlePlan,
+  files: readonly ExportFile[],
+  emission: ExportBundleEmission<ExportContentFile>,
   pathById: ReadonlyMap<string, string>,
 ) => {
-  const orderedTextures = Object.values(document.textures).sort((left, right) =>
-    compareText(left.id, right.id),
-  );
+  const { document, binding, orderedTextures } = plan;
   const embedded = embeddedImages(
-    content,
+    binding,
+    files,
+    emission,
     orderedTextures.map((texture) => texture.id),
   );
   const coverageById = textureCoverageById(document, orderedTextures);
@@ -534,23 +559,21 @@ const buildTextureLineageEntries = (
 };
 
 export const createExportBundle = (
-  document: ExportAdaptedDocument,
-  build: AssetBuildIdentity,
-  findings: readonly InvariantFinding[],
-  content: ExportBundleContent<ExportContentFile>,
-  animationCapabilities: ProjectAnimationCapabilityReport,
+  plan: ExportBundlePlan,
+  emission: ExportBundleEmission<ExportContentFile>,
 ): ExportBundle => {
-  const { files: contentFiles, paths } = snapshotContentFiles(document, content);
-  const target = Object.isFrozen(content.target)
-    ? content.target
-    : Object.freeze({ ...content.target });
+  const { document, binding, build, findings, animationCapabilities } = plan;
+  const { files: contentFiles, paths } = snapshotContentFiles(plan, emission);
+  const target = binding.target;
+  const rootPath = binding.artifact.rootPath;
+  const entrypoints = Object.freeze([...emission.entrypoints]);
   const lineage = Object.freeze({
     policy: 'ashfox-export-lineage' as const,
     target,
     projectId: document.id,
     revision: document.revision,
-    rootPath: content.rootPath,
-    entrypoints: Object.freeze([...content.entrypoints]),
+    rootPath,
+    entrypoints,
     packageName: build.packageName,
     entryName: build.entryName,
     entryPath: build.path,
@@ -559,7 +582,7 @@ export const createExportBundle = (
     buildKey: build.buildKey,
     compilerFingerprint: build.compilerFingerprint,
     productHash: build.productHash,
-    textures: buildTextureLineageEntries(document, { ...content, files: contentFiles }, paths),
+    textures: buildTextureLineageEntries(plan, contentFiles, emission, paths),
     files: Object.freeze(contentFiles.map(emittedFileLineage)),
   });
   const files = Object.freeze([
@@ -571,11 +594,13 @@ export const createExportBundle = (
     projectId: document.id,
     revision: document.revision,
     target,
-    rootPath: content.rootPath,
-    entrypoints: Object.freeze([...content.entrypoints]),
+    rootPath,
+    entrypoints,
     files,
     lineage,
     findings: deepFreeze(structuredClone(findings)),
-    adaptations: deepFreeze(createExportAdaptationReceipt(document, animationCapabilities)),
+    adaptations: deepFreeze(
+      createExportAdaptationReceipt(document, binding, animationCapabilities),
+    ),
   });
 };

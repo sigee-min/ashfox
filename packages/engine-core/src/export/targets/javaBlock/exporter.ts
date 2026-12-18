@@ -8,14 +8,12 @@ import {
   type CubeNode,
   type PlaneNode,
 } from '../../../model';
-import type { ExportAdaptedDocument } from '../../adapter';
+import type { ExportAdaptedDocument, ExportTextureAsset } from '../../contract';
 import { effectivelyVisibleSceneNodeIds } from '../../../sceneVisibility';
 import { minecraftTextureBinding } from '../../bundle';
 import { javaPlaneBox, lowerJavaPlaneFace } from '../../minecraft/javaPlane';
-import { assertValidatedExportTargetDocument } from '../../targetValidate';
 
 const javaProfile = (document: ExportAdaptedDocument): MinecraftJavaBlockExportProfile => {
-  assertValidatedExportTargetDocument(document, 'java_block');
   const profile = document.formatProfile;
   if (profile.id !== 'minecraft.java_block') {
     throw new Error('Project does not use the minecraft.java_block profile.');
@@ -258,12 +256,15 @@ const compileJavaPlaneElement = (
   };
 };
 
-const compileTextureMap = (document: ExportAdaptedDocument): Record<string, string> => {
+const compileTextureMap = (
+  document: ExportAdaptedDocument,
+  orderedTextures?: readonly ExportTextureAsset[],
+): Record<string, string> => {
   const textures: Record<string, string> = {};
-  const orderedTextures = Object.values(document.textures).sort((left, right) =>
-    compareText(left.id, right.id),
-  );
-  for (const texture of orderedTextures) {
+  const list =
+    orderedTextures ??
+    Object.values(document.textures).sort((left, right) => compareText(left.id, right.id));
+  for (const texture of list) {
     const binding = minecraftTextureBinding(texture);
     textures[binding.key] = `${binding.resource.namespace}:${binding.resource.path}`;
     if (binding.particle) {
@@ -273,9 +274,12 @@ const compileTextureMap = (document: ExportAdaptedDocument): Record<string, stri
   return textures;
 };
 
-export const buildMinecraftJavaModel = (document: ExportAdaptedDocument): MinecraftJavaModel => {
+export const buildMinecraftJavaModel = (
+  document: ExportAdaptedDocument,
+  visibleNodeIds: ReadonlySet<string> = effectivelyVisibleSceneNodeIds(document),
+  orderedTextures?: readonly ExportTextureAsset[],
+): MinecraftJavaModel => {
   const profile = javaProfile(document);
-  const visibleNodeIds = effectivelyVisibleSceneNodeIds(document);
   const cubes = Object.values(document.scene.nodes)
     .filter((node): node is CubeNode => node.kind === 'cube' && visibleNodeIds.has(node.id))
     .sort((left, right) => compareText(left.id, right.id));
@@ -295,7 +299,7 @@ export const buildMinecraftJavaModel = (document: ExportAdaptedDocument): Minecr
           ] as [number, number],
         }
       : {}),
-    textures: compileTextureMap(document),
+    textures: compileTextureMap(document, orderedTextures),
     elements: [
       ...cubes.map((cube) => compileJavaElement(document, cube)),
       ...planes.map((plane) => compileJavaPlaneElement(document, plane)),

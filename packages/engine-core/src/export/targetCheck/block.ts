@@ -1,33 +1,26 @@
 import { CUBE_FACE_DIRECTIONS, PLANE_FACE_DIRECTIONS, type ProjectDocument } from '../../model';
-import type { ExportAdaptedDocument } from '../adapter';
+import type { ExportAdaptedDocument } from '../contract';
 import { isIdentityPosition, isIdentityRotation, isIdentityScale } from '../../math/vec3';
 import type { FindingSink } from '../../validation/contract';
 import { javaPlaneBox, lowerJavaPlaneFace } from '../minecraft/javaPlane';
-import { addFinding, requireIdentityScale, requireUnmirroredCube } from './animation';
+import {
+  addFinding,
+  requireIdentityScale,
+  requireUnmirroredCube,
+  validateTargetTextures,
+} from './animation';
 
-const validateJavaTextures = (document: ExportAdaptedDocument, add: FindingSink): void => {
-  for (const [assetId, texture] of Object.entries(document.textures)) {
-    if (texture.source.contentType !== 'image/png') {
-      addFinding(
-        add,
-        'format.texture_type_unsupported',
-        'error',
-        `textures.${assetId}.source.contentType`,
-        'Java resource-pack textures must be PNG files.',
-        { assetIds: [assetId] },
-      );
-    }
-    if (texture.renderMode === 'additive' || texture.renderMode === 'layered') {
-      addFinding(
-        add,
-        'format.render_mode_dropped',
-        'warning',
-        `textures.${assetId}.renderMode`,
-        `Java block models cannot preserve the ${texture.renderMode} render mode; this texture renders as an ordinary lit surface.`,
-        { assetIds: [assetId] },
-      );
-    }
-  }
+const JAVA_TEXTURE_RULES = {
+  allowedTypes: ['image/png'],
+  typeError: 'Java resource-pack textures must be PNG files.',
+  renderModeCheck: (mode: string) =>
+    mode === 'additive' || mode === 'layered'
+      ? {
+          code: 'format.render_mode_dropped' as const,
+          severity: 'warning' as const,
+          message: `Java block models cannot preserve the ${mode} render mode; this texture renders as an ordinary lit surface.`,
+        }
+      : null,
 };
 
 const validateJavaFaces = <Direction extends string>(
@@ -167,8 +160,7 @@ export const validateJavaBlockProfile = (
   visibleNodeIds: ReadonlySet<string>,
   add: FindingSink,
 ): void => {
-  if (document.formatProfile.id !== 'minecraft.java_block') return;
-  validateJavaTextures(document, add);
+  validateTargetTextures(document, JAVA_TEXTURE_RULES, add);
   for (const [nodeId, node] of Object.entries(document.scene.nodes)) {
     if (!visibleNodeIds.has(nodeId) || node.kind === 'locator') continue;
     const path = `scene.nodes.${nodeId}`;

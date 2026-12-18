@@ -3,19 +3,20 @@ import type { ProjectDocument } from '../../../model';
 import type { AssetBuildIdentity } from '../../../project/asset';
 import type { ExportAdapterInput } from '../../../project/exportInput';
 import type { Sha256Digest } from '../../../project/workspace/contract';
-import type { ExportBundle } from '../../contract';
 import {
-  assertValidatedExportTargetDocument,
-  type ValidatedExportTarget,
-  gltfValidationTarget,
-  validateExportTarget,
-} from '../../targetValidate';
-import { canonicalTextureBytes } from '../../bundle';
+  canonicalTextureBytes,
+  createExportBundle,
+  type ExportBundleEmission,
+  type ExportContentFile,
+} from '../../bundle';
+import type { ExportBundle } from '../../contract';
+import { resolveExportTargetPlan, type ValidatedExportPlan } from '../../targetPlan';
 import { bakeModelCrowdBat } from './animation/crowdBat';
 import type { CompiledGltf } from './contract';
 import {
+  buildCrowdBatFiles,
   buildGltf,
-  createGltfBundle,
+  createGlbEmission,
   GLTF_UNIT_SCALE,
   withCameraExtras,
   withLookExtras,
@@ -24,8 +25,8 @@ import { appendHooksToGltfDocument } from './hooksEmit';
 import { attachModelLods } from './lod/lodEmit';
 import {
   resolveGltfTextures,
-  type GltfResolvedExportOptions,
   type GltfExportMetadata,
+  type GltfResolvedExportOptions,
 } from './material/textures';
 import {
   compressGltfWithMeshopt,
@@ -45,38 +46,29 @@ const exportMetadata = (options: GltfResolvedExportOptions): GltfExportMetadata 
   };
 };
 
-export const exportGltfResolved = async (
-  document: ProjectDocument,
-  adapter: ExportAdapterInput,
-  build: AssetBuildIdentity,
+export const emitGltfPlan = async (
+  plan: ValidatedExportPlan<'glb'>,
   options: GltfResolvedExportOptions,
-): Promise<ExportBundle> => {
-  return exportValidatedGltf(
-    validateExportTarget(document, adapter, gltfValidationTarget).validation,
-    build,
-    options,
-  );
-};
-
-export const exportValidatedGltf = async (
-  validation: ValidatedExportTarget<'gltf.2'>,
-  build: AssetBuildIdentity,
-  options: GltfResolvedExportOptions,
-): Promise<ExportBundle> => {
-  const validatedDocument = validation.document;
-  assertValidatedExportTargetDocument(validatedDocument, 'glb');
+): Promise<ExportBundleEmission<ExportContentFile>> => {
+  const { document, profile, orderedTextures, visibleNodeIds } = plan;
   await waitForMeshoptEncoder();
   const deferVertexCache = isMeshoptEncoderReady();
-  const resolvedTextures = await resolveGltfTextures(validatedDocument, options.resolveBlob);
-  const plain = buildGltf(validatedDocument, {
+  const resolvedTextures = await resolveGltfTextures(
+    document,
+    options.resolveBlob,
+    orderedTextures,
+  );
+  const plain = buildGltf(document, {
     resolvedTextures,
     preservePartNodes: options.preservePartNodes,
     deferVertexCache,
+    orderedTextures,
+    visibleNodeIds,
   });
   const withLod =
     options.includeLods === false
       ? plain
-      : attachModelLods(plain, validatedDocument, { deferVertexCache });
+      : attachModelLods(plain, document, { deferVertexCache, visibleNodeIds });
   const metadata = exportMetadata(options);
   const withHooks: CompiledGltf = {
     ...withLod,
@@ -92,16 +84,28 @@ export const exportValidatedGltf = async (
       metadata.look,
     ),
   };
-  const crowdBat = bakeModelCrowdBat(validatedDocument, withHooks);
+  const crowdBat = bakeModelCrowdBat(document, withHooks, { visibleNodeIds });
   const compiled = await compressGltfWithMeshopt(withHooks);
-  return createGltfBundle(
-    validatedDocument,
-    build,
+  return createGlbEmission(
+    profile.modelPath,
     { ...plain, ...compiled },
-    validation.findings,
-    validation.animationCapabilities,
-    crowdBat,
+    buildCrowdBatFiles(profile.modelPath, crowdBat),
   );
+};
+
+export const exportGltfResolved = async (
+  document: ProjectDocument,
+  adapter: ExportAdapterInput,
+  build: AssetBuildIdentity | ((canonical: ProjectDocument) => AssetBuildIdentity),
+  options: GltfResolvedExportOptions & {
+    readonly snapshot?: { readonly path: string; readonly errorMessage: string };
+  },
+): Promise<ExportBundle> => {
+  const plan = resolveExportTargetPlan(document, adapter, build, {
+    expectedTarget: 'glb',
+    snapshot: options.snapshot,
+  });
+  return createExportBundle(plan, await emitGltfPlan(plan, options));
 };
 
 const ZERO_SHA256 =
@@ -128,29 +132,32 @@ export const compileModelGlbBytes = async (
   document: ProjectDocument,
   options: CompileModelGlbOptions = {},
 ): Promise<Uint8Array> => {
-  const { canonical, validation } = validateExportTarget(
+  const plan = resolveExportTargetPlan(
     document,
-    {
-      target: 'glb',
-      modelPath: document.name || 'model',
-    },
-    gltfValidationTarget,
+    { target: 'glb', modelPath: document.name || 'model' },
+    PREVIEW_BUILD_IDENTITY,
+    { expectedTarget: 'glb' },
   );
-  const texturesByKey = new Map(Object.values(canonical.textures).map((t) => [t.source.key, t]));
-  const bundle = await exportValidatedGltf(validation, PREVIEW_BUILD_IDENTITY, {
-    includeLods: options.includeLods ?? false,
-    preservePartNodes: options.preservePartNodes,
-    hooks: options.hooks,
-    camera: options.camera,
-    look: options.look,
-    rigContract: options.rigContract,
-    rigSockets: options.rigSockets,
-    resolveBlob: async (ref) => {
-      const tex = texturesByKey.get(ref.key);
-      if (!tex?.raster) return null;
-      return { bytes: canonicalTextureBytes(canonical, tex), contentType: 'image/png' };
-    },
-  });
+  const texturesByKey = new Map(
+    Object.values(plan.canonical.textures).map((t) => [t.source.key, t]),
+  );
+  const bundle = createExportBundle(
+    plan,
+    await emitGltfPlan(plan, {
+      includeLods: options.includeLods ?? false,
+      preservePartNodes: options.preservePartNodes,
+      hooks: options.hooks,
+      camera: options.camera,
+      look: options.look,
+      rigContract: options.rigContract,
+      rigSockets: options.rigSockets,
+      resolveBlob: async (ref) => {
+        const tex = texturesByKey.get(ref.key);
+        if (!tex?.raster) return null;
+        return { bytes: canonicalTextureBytes(plan.canonical, tex), contentType: 'image/png' };
+      },
+    }),
+  );
   const modelFile = bundle.files.find((f) => f.kind === 'binary' && f.role === 'model');
   if (!modelFile || modelFile.kind !== 'binary') {
     throw new Error('Canonical GLB compilation produced no model binary.');

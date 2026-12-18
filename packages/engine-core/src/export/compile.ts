@@ -1,27 +1,28 @@
-import { compareText } from '@ashfox/internal-contracts';
 import { canonicalJsonString } from '../canonicalJson';
 import { openedDocumentDigest } from '../commands/workspace/open';
 import { isFullyFrozen } from '../immutable';
-import type {
-  MinecraftBedrockExportProfile,
-  MinecraftJavaGeckoLib5ExportProfile,
-} from '../model/exportFormat';
-import type { AssetBuildIdentity, AssetProject } from '../project/asset';
-import { readExportAdapterInput, type ExportAdapterInput } from '../project/exportInput';
+import type { AssetProject } from '../project/asset';
+import type { ExportAdapterInput } from '../project/exportInput';
 import { sha256Digest } from '../provenance/digest';
 import type { ProductionReadinessReport } from '../readiness/contract';
 import { evaluateProductionReadiness } from '../readiness/evaluate';
-import { createCompactJsonExportFile, createExportBundle, createTextureCopy } from './bundle';
+import {
+  createCompactJsonExportFile,
+  createExportBundle,
+  createTextureCopy,
+  type ExportBundleEmission,
+  type ExportContentFile,
+} from './bundle';
 import type { ExportBundle } from './contract';
 import { buildMinecraftActorAnimation } from './minecraft/compile';
 import { buildMinecraftGeometry } from './minecraft/geometry';
 import {
-  assertExportBundleMatchesPreset,
-  exportCompatibilityFor,
-  exportTargetDescriptorForPreset,
+  EXPORT_TARGET_BINDINGS,
+  resolveExportTargetPlan,
+  type ExportPreset,
+  type ValidatedExportPlan,
 } from './targetPlan';
-import { assertValidatedExportTargetDocument, validateExportTarget } from './targetValidate';
-import { exportGltfResolved } from './targets/gltf/exporter';
+import { emitGltfPlan } from './targets/gltf/exporter';
 import type { GltfResolvedExportOptions } from './targets/gltf/material/textures';
 import {
   buildMinecraftJavaBlockState,
@@ -43,32 +44,12 @@ class ProductionExportError extends Error {
   }
 }
 
-const orderedTextureCopies = (
-  document: Parameters<typeof createTextureCopy>[0],
-  layout: 'bedrock' | 'java',
-) =>
-  Object.values(document.textures)
-    .sort((left, right) => compareText(left.id, right.id))
-    .map((texture) => createTextureCopy(document, texture, layout));
-
-const exportMinecraftActor = (
-  preset: 'bedrock' | 'geckolib5',
-  document: AssetProject['document'],
-  adapter: ExportAdapterInput,
-  build: AssetBuildIdentity,
-): ExportBundle => {
-  const { artifact, target } = exportTargetDescriptorForPreset(preset);
+const emitMinecraftActorPlan = <TTarget extends 'bedrock' | 'geckolib5'>(
+  plan: ValidatedExportPlan<TTarget>,
+): ExportBundleEmission<ExportContentFile> => {
+  const { binding, document, profile, visibleNodeIds, orderedTextures } = plan;
+  const { artifact, preset } = binding;
   const isBedrock = preset === 'bedrock';
-  const { validation } = validateExportTarget(document, adapter, {
-    profileId: target.id,
-    errorMessage: isBedrock
-      ? 'Minecraft Bedrock export validation failed.'
-      : 'GeckoLib 5 export validation failed.',
-  });
-  const { document: doc, findings, animationCapabilities } = validation;
-  const profile = validation.profile as
-    MinecraftBedrockExportProfile | MinecraftJavaGeckoLib5ExportProfile;
-  assertValidatedExportTargetDocument(doc, preset);
   const geometryPath =
     profile.id === 'minecraft.bedrock'
       ? `models/${profile.geometryKind}/${profile.modelPath}${artifact.primarySuffix}`
@@ -77,9 +58,10 @@ const exportMinecraftActor = (
     profile.id === 'minecraft.bedrock'
       ? `animations/${profile.animationPath}.animation.json`
       : `assets/${profile.namespace}/geckolib/animations/${profile.assetKind}/${profile.animationPath}.animation.json`;
-  const geometry = buildMinecraftGeometry(doc, {
+  const geometry = buildMinecraftGeometry(document, {
     formatVersion: profile.geometryFormatVersion,
     identifier: profile.geometryIdentifier,
+    visibleNodeIds,
     ...(profile.visibleBounds ? { visibleBounds: profile.visibleBounds } : {}),
   });
   const entryFiles = [
@@ -90,84 +72,85 @@ const exportMinecraftActor = (
       artifact.primaryContentType,
     ),
   ];
-  if (!isBedrock || Object.keys(doc.animations).length > 0) {
+  if (!isBedrock || Object.keys(document.animations).length > 0) {
     entryFiles.push(
       createCompactJsonExportFile(
         'animation',
         animationPath,
-        buildMinecraftActorAnimation(doc, {
-          formatVersion: profile.animationFormatVersion,
-          dialect: preset,
-        }),
+        buildMinecraftActorAnimation(
+          document,
+          { formatVersion: profile.animationFormatVersion, dialect: preset },
+          visibleNodeIds,
+        ),
       ),
     );
   }
-  return createExportBundle(
-    doc,
-    build,
-    findings,
-    {
-      target,
-      rootPath: artifact.rootPath,
-      entrypoints: entryFiles.map((file) => file.path),
-      files: [...entryFiles, ...orderedTextureCopies(doc, isBedrock ? 'bedrock' : 'java')],
-    },
-    animationCapabilities,
-  );
+  const layout = binding.textureLayout!;
+  return {
+    entrypoints: entryFiles.map((file) => file.path),
+    files: [
+      ...entryFiles,
+      ...orderedTextures.map((texture) => createTextureCopy(document, texture, layout)),
+    ],
+  };
 };
 
-const exportMinecraftJavaBlock = (
-  document: AssetProject['document'],
-  adapter: ExportAdapterInput,
-  build: AssetBuildIdentity,
-): ExportBundle => {
-  const { artifact, target } = exportTargetDescriptorForPreset('java_block');
-  const { validation } = validateExportTarget(document, adapter, {
-    profileId: target.id,
-    errorMessage: 'Minecraft Java export validation failed.',
-  });
-  const { document: validatedDocument, profile } = validation;
+const emitJavaBlockPlan = (
+  plan: ValidatedExportPlan<'java_block'>,
+): ExportBundleEmission<ExportContentFile> => {
+  const { binding, document, profile, visibleNodeIds, orderedTextures } = plan;
+  const { artifact } = binding;
   const packMetadataPath = 'pack.mcmeta';
   const modelPath = `assets/${profile.namespace}/models/block/${profile.modelPath}${artifact.primarySuffix}`;
   const blockstatePath = `assets/${profile.namespace}/blockstates/${profile.modelPath}.json`;
   const itemDefinitionPath = `assets/${profile.namespace}/items/${profile.modelPath}.json`;
-  return createExportBundle(
-    validatedDocument,
-    build,
-    validation.findings,
-    {
-      target,
-      rootPath: artifact.rootPath,
-      entrypoints: [packMetadataPath, blockstatePath, modelPath, itemDefinitionPath],
-      files: [
-        createCompactJsonExportFile(
-          'manifest',
-          packMetadataPath,
-          buildMinecraftJavaPackMetadata(validatedDocument),
-        ),
-        createCompactJsonExportFile(
-          'blockstate',
-          blockstatePath,
-          buildMinecraftJavaBlockState(validatedDocument),
-        ),
-        createCompactJsonExportFile(
-          artifact.primaryRole,
-          modelPath,
-          buildMinecraftJavaModel(validatedDocument),
-          artifact.primaryContentType,
-        ),
-        createCompactJsonExportFile('manifest', itemDefinitionPath, {
-          model: {
-            type: 'minecraft:model',
-            model: `${profile.namespace}:block/${profile.modelPath}`,
-          },
-        }),
-        ...orderedTextureCopies(validatedDocument, 'java'),
-      ],
-    },
-    validation.animationCapabilities,
-  );
+  return {
+    entrypoints: [packMetadataPath, blockstatePath, modelPath, itemDefinitionPath],
+    files: [
+      createCompactJsonExportFile(
+        'manifest',
+        packMetadataPath,
+        buildMinecraftJavaPackMetadata(document),
+      ),
+      createCompactJsonExportFile(
+        'blockstate',
+        blockstatePath,
+        buildMinecraftJavaBlockState(document),
+      ),
+      createCompactJsonExportFile(
+        artifact.primaryRole,
+        modelPath,
+        buildMinecraftJavaModel(document, visibleNodeIds, orderedTextures),
+        artifact.primaryContentType,
+      ),
+      createCompactJsonExportFile('manifest', itemDefinitionPath, {
+        model: {
+          type: 'minecraft:model',
+          model: `${profile.namespace}:block/${profile.modelPath}`,
+        },
+      }),
+      ...orderedTextures.map((texture) => createTextureCopy(document, texture, 'java')),
+    ],
+  };
 };
+
+type PlanEmitter<TTarget extends ExportPreset> = (
+  plan: ValidatedExportPlan<TTarget>,
+  options: GltfResolvedExportOptions,
+) => ExportBundleEmission<ExportContentFile> | Promise<ExportBundleEmission<ExportContentFile>>;
+
+const TARGET_EMITTERS: Readonly<{ readonly [K in ExportPreset]: PlanEmitter<K> }> = Object.freeze({
+  glb: emitGltfPlan,
+  java_block: emitJavaBlockPlan,
+  bedrock: emitMinecraftActorPlan,
+  geckolib5: emitMinecraftActorPlan,
+});
+
+const emitTargetPlan = <TTarget extends ExportPreset>(
+  plan: ValidatedExportPlan<TTarget>,
+  options: GltfResolvedExportOptions,
+): ExportBundleEmission<ExportContentFile> | Promise<ExportBundleEmission<ExportContentFile>> =>
+  TARGET_EMITTERS[plan.binding.preset](plan, options);
 
 export async function compileProjectBundleResolved(
   project: AssetProject,
@@ -185,15 +168,8 @@ export async function compileProjectBundleResolved(
   if (!isFullyFrozen(document) && sha256Digest(canonicalJsonString(document)) !== digest) {
     throw new TypeError('Asset project workspace, entry, and document do not agree.');
   }
-  const input = readExportAdapterInput(adapter);
-  const bundle =
-    input.target === 'glb'
-      ? await exportGltfResolved(document, input, build, options)
-      : input.target === 'java_block'
-        ? exportMinecraftJavaBlock(document, input, build)
-        : exportMinecraftActor(input.target, document, input, build);
-  assertExportBundleMatchesPreset(input.target, bundle);
-  return bundle;
+  const plan = resolveExportTargetPlan(document, adapter, build);
+  return createExportBundle(plan, await emitTargetPlan(plan, options));
 }
 
 export const exportProductionProjectResolved = async (
@@ -201,9 +177,11 @@ export const exportProductionProjectResolved = async (
   adapter: ExportAdapterInput,
   options: GltfResolvedExportOptions,
 ): Promise<ExportBundle> => {
-  const report = evaluateProductionReadiness(project.document, {
-    requireIdle: exportCompatibilityFor(adapter.target)?.animationSupport === 'actor',
-  });
+  const requireIdle =
+    typeof adapter.target === 'string' &&
+    Object.hasOwn(EXPORT_TARGET_BINDINGS, adapter.target) &&
+    EXPORT_TARGET_BINDINGS[adapter.target].definition.animationSupport === 'actor';
+  const report = evaluateProductionReadiness(project.document, { requireIdle });
   if (!report.mechanicallyReady) throw new ProductionExportError(report);
   return compileProjectBundleResolved(project, adapter, options);
 };

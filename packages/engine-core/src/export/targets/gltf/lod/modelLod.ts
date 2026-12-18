@@ -156,9 +156,11 @@ const remapNode = (
 };
 
 /** Produces a simplified LOD1 ProjectDocument by pruning small parts and flattening leaf bones. */
-export const buildModelLod1Document = (document: ProjectDocument): ProjectDocument => {
-  const vis = effectivelyVisibleSceneNodeIds(document);
-  const analysis = computeModelBoundsAndPartSizes(document);
+export const buildModelLod1Document = (
+  document: ProjectDocument,
+  vis: ReadonlySet<string> = effectivelyVisibleSceneNodeIds(document),
+  analysis: ModelBoundsAnalysis = computeModelBoundsAndPartSizes(document, vis),
+): ProjectDocument => {
   const kept = selectCubes(analysis);
   const protectedBones = collectProtectedBones(document);
   const flat = pickFlatBones(document.scene.nodes, vis, kept, analysis, protectedBones);
@@ -247,9 +249,11 @@ const retainedPartsDocument = (
 };
 
 /** Builds a baked vertex-colored LOD2 silhouette mesh for a ProjectDocument. */
-export const buildModelLod2Mesh = (document: ProjectDocument): ModelLod2Mesh => {
-  const vis = effectivelyVisibleSceneNodeIds(document);
-  const a = computeModelBoundsAndPartSizes(document);
+export const buildModelLod2Mesh = (
+  document: ProjectDocument,
+  vis: ReadonlySet<string> = effectivelyVisibleSceneNodeIds(document),
+  a: ModelBoundsAnalysis = computeModelBoundsAndPartSizes(document, vis),
+): ModelLod2Mesh => {
   const kept = selectCubes(a, Math.min(a.lod0TriCount * LOD1_TRIS, LOD2_MAX_TRIS), true);
   // Occlusion runs on the retained part set: a face hidden only by a pruned part stays.
   const opts = lodGeometryOptions(

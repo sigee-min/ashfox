@@ -4,17 +4,12 @@ import type { ProjectDocument, SceneNode } from '../../../../model';
 import type { CompiledModel } from '../../../../model/compiled';
 import type { TextureAsset } from '../../../../model/texture';
 import { compiledModelToProjectDocument } from '../../../../project/create';
-import { effectivelyVisibleSceneNodeIds } from '../../../../sceneVisibility';
-import { compareText } from '@ashfox/internal-contracts';
-import { compileOpaqueCubeFaceOcclusion } from '../../../occlusion/cube';
 import type { GltfBinaryWriter } from '../mesh/binary';
-import type { GltfMesh, GltfNode } from '../contract';
-import type { GltfPrimitiveData } from '../contract';
+import type { GltfMesh, GltfNode, GltfPrimitiveData } from '../contract';
 import { compileQuantizedGltfPrimitive } from '../mesh/primitive';
 import { buildPropNode } from './propNode';
-import { multiplyMat4, trsMat4 } from '../../../../math/affine';
-import { primitiveDataForGltfNode, transformPrimitiveByWorldMat4 } from '../mesh/transform';
-import { computeRestWorldMatrices } from '../scene';
+import { trsMat4 } from '../../../../math/affine';
+import { flattenRestScenePrimitives } from '../scene';
 import { canonicalQuaternionFromEuler } from '../../../../model/transform';
 import type { BakedStaticPropPrimitive } from './structureAtlas';
 import { getModelMaterialIndex, type MaterialRegistry } from './structureMat';
@@ -98,29 +93,14 @@ const collectCustomModelPrimitives = (
   texRemap: ReadonlyMap<string, string>,
   ctx: StructurePropContext,
 ): TaggedPrimitive[] => {
-  const visible = effectivelyVisibleSceneNodeIds(doc);
-  const orderedNodes = Object.values(doc.scene.nodes)
-    .filter((n) => visible.has(n.id))
-    .sort((a, b) => compareText(a.id, b.id));
-  const worldMap = computeRestWorldMatrices(orderedNodes, doc, GLTF_UNIT_SCALE);
   const { texMetaByMat, ...maps } = buildCustomMaterialMaps(texRemap, ctx);
-  const opts = {
-    writer: ctx.writer,
-    ...maps,
-    unitScale: GLTF_UNIT_SCALE,
-    cubeFaceOcclusion: compileOpaqueCubeFaceOcclusion(doc),
-  };
-  const collected: TaggedPrimitive[] = [];
-  for (const node of orderedNodes) {
-    if (node.kind === 'bone' || node.kind === 'locator') continue;
-    const world = worldMap.get(node.id)!;
-    for (const p of primitiveDataForGltfNode(doc, node, opts)) {
-      const xf = transformPrimitiveByWorldMat4(p, world, null);
-      const texMeta = p.material === undefined ? undefined : texMetaByMat.get(p.material);
-      collected.push({ ...xf, ...(texMeta ? { texMeta } : {}) });
-    }
-  }
-  return collected;
+  return flattenRestScenePrimitives(doc, { ...maps, unitScale: GLTF_UNIT_SCALE }).map(
+    ({ primitive }) => {
+      const texMeta =
+        primitive.material === undefined ? undefined : texMetaByMat.get(primitive.material);
+      return { ...primitive, ...(texMeta ? { texMeta } : {}) };
+    },
+  );
 };
 
 const bakeCustomModelMesh = (
@@ -168,34 +148,6 @@ interface PropInstanceGroup {
   readonly group: StructureProduct['bakedMesh']['instances'][number][];
 }
 
-const buildStaticPropContext = (
-  doc: ProjectDocument,
-  orderedNodes: readonly SceneNode[],
-  texRemap: ReadonlyMap<string, string>,
-  textures: Readonly<Record<string, TextureAsset>>,
-) => {
-  const worldMap = computeRestWorldMatrices(orderedNodes, doc, GLTF_UNIT_SCALE);
-  const texList: TextureAsset[] = [];
-  const matMap = new Map<string, number>();
-  for (const [origId, remappedId] of texRemap) {
-    const tex = textures[remappedId];
-    if (!tex) continue;
-    matMap.set(origId, texList.length);
-    texList.push(tex);
-  }
-  return {
-    worldMap,
-    texList,
-    opts: {
-      writer: undefined as never,
-      materialByTextureId: matMap,
-      singleSidedMaterialByTextureId: matMap,
-      unitScale: GLTF_UNIT_SCALE,
-      cubeFaceOcclusion: compileOpaqueCubeFaceOcclusion(doc),
-    },
-  };
-};
-
 const propLayerForNode = (
   node: SceneNode,
   tex: TextureAsset | undefined,
@@ -203,31 +155,6 @@ const propLayerForNode = (
   if (tex?.renderMode === 'emissive') return 'emissive';
   if (node.kind === 'plane' || tex?.renderSides === 'double') return 'cutout';
   return 'opaque';
-};
-
-const appendTransformedNodePrims = (
-  doc: ProjectDocument,
-  node: SceneNode,
-  instMat: readonly number[],
-  worldMap: ReadonlyMap<string, readonly number[]>,
-  texList: readonly TextureAsset[],
-  opts: ReturnType<typeof buildStaticPropContext>['opts'],
-  out: BakedStaticPropPrimitive[],
-): void => {
-  const world = multiplyMat4(instMat, worldMap.get(node.id)!);
-  for (const p of primitiveDataForGltfNode(doc, node, opts)) {
-    const xf = transformPrimitiveByWorldMat4(p, world, null);
-    const tex = p.material !== undefined ? texList[p.material] : undefined;
-    out.push({
-      layer: propLayerForNode(node, tex),
-      ...(node.kind === 'plane' || tex?.renderSides === 'double' ? { masked: true } : {}),
-      ...(tex ? { texture: tex } : {}),
-      positions: xf.positions,
-      normals: xf.normals,
-      ...(xf.uvs ? { uvs: xf.uvs } : {}),
-      indices: xf.indices,
-    });
-  }
 };
 
 const collectRawStaticPropPrimitives = (
@@ -243,21 +170,35 @@ const collectRawStaticPropPrimitives = (
     revision: 'prop-1',
     copyTextures: true,
   });
-  const visible = effectivelyVisibleSceneNodeIds(doc);
-  const orderedNodes = Object.values(doc.scene.nodes)
-    .filter((n) => visible.has(n.id))
-    .sort((a, b) => compareText(a.id, b.id));
-  const { worldMap, texList, opts } = buildStaticPropContext(doc, orderedNodes, texRemap, textures);
+  const texList: TextureAsset[] = [];
+  const matMap = new Map<string, number>();
+  for (const [origId, remappedId] of texRemap) {
+    const tex = textures[remappedId];
+    if (!tex) continue;
+    matMap.set(origId, texList.length);
+    texList.push(tex);
+  }
   const rq = inst.rotation
     ? canonicalQuaternionFromEuler([0, inst.rotation, 0])
     : ([0, 0, 0, 1] as const);
   const instMat = trsMat4([...inst.translation], rq, [1, 1, 1]);
-  const out: BakedStaticPropPrimitive[] = [];
-  for (const node of orderedNodes) {
-    if (node.kind === 'bone' || node.kind === 'locator') continue;
-    appendTransformedNodePrims(doc, node, instMat, worldMap, texList, opts, out);
-  }
-  return out;
+  return flattenRestScenePrimitives(doc, {
+    materialByTextureId: matMap,
+    singleSidedMaterialByTextureId: matMap,
+    unitScale: GLTF_UNIT_SCALE,
+    instanceMatrix: instMat,
+  }).map(({ node, primitive }) => {
+    const tex = primitive.material !== undefined ? texList[primitive.material] : undefined;
+    return {
+      layer: propLayerForNode(node, tex),
+      ...(node.kind === 'plane' || tex?.renderSides === 'double' ? { masked: true } : {}),
+      ...(tex ? { texture: tex } : {}),
+      positions: primitive.positions,
+      normals: primitive.normals,
+      ...(primitive.uvs ? { uvs: primitive.uvs } : {}),
+      indices: primitive.indices,
+    };
+  });
 };
 
 const collectLod1BakedStaticProps = (

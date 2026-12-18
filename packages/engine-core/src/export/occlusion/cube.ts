@@ -235,8 +235,8 @@ const occlusionGroupKey = (node: CubeNode, groupLooseCubes: boolean | undefined)
 const collectOcclusionGroups = (
   document: ProjectDocument,
   groupLooseCubes: boolean | undefined,
+  visible: ReadonlySet<string> = effectivelyVisibleSceneNodeIds(document),
 ): Map<string, CubeBounds[]> => {
-  const visible = effectivelyVisibleSceneNodeIds(document);
   const animated = collectAnimatedNodeIds(document);
   const groups = new Map<string, CubeBounds[]>();
   const isFaceOpaque = createFaceOpacityCheck(document);
@@ -279,10 +279,10 @@ const addGroupOcclusions = (
 /** The optional observer counts visits to both subtree bounds and leaf entries. */
 export const compileOpaqueCubeFaceOcclusion = (
   document: ProjectDocument,
-  options: { groupLooseCubes?: boolean } = {},
+  options: { groupLooseCubes?: boolean; visibleNodeIds?: ReadonlySet<string> } = {},
   onSearchVisit?: () => void,
 ): CubeFaceOcclusion => {
-  const groups = collectOcclusionGroups(document, options.groupLooseCubes);
+  const groups = collectOcclusionGroups(document, options.groupLooseCubes, options.visibleNodeIds);
   const result = new Map<string, ReadonlySet<CubeFaceDirection>>();
   for (const siblings of groups.values()) {
     addGroupOcclusions(siblings, result, onSearchVisit);

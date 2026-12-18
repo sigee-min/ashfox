@@ -42,8 +42,10 @@ const addChild = (
 };
 
 /** Group the visible scene by parent and kind in one pass over the node record. */
-export const buildVisibleChildIndex = (document: ProjectDocument): VisibleChildIndex => {
-  const visibleNodeIds = effectivelyVisibleSceneNodeIds(document);
+export const buildVisibleChildIndex = (
+  document: ProjectDocument,
+  visibleNodeIds: ReadonlySet<string> = effectivelyVisibleSceneNodeIds(document),
+): VisibleChildIndex => {
   const bones: BoneNode[] = [];
   const byParent = new Map<string | null, VisibleChildrenDraft>();
   for (const node of Object.values(document.scene.nodes)) {

@@ -35,6 +35,7 @@ import {
   type QMesh,
 } from './lodState';
 import { buildModelLod1Document, buildModelLod2Mesh } from './modelLod';
+import { computeModelBoundsAndPartSizes, type ModelBoundsAnalysis } from './modelLodShell';
 
 const resolveLod1Texture = (
   product: StructureProduct,
@@ -463,13 +464,15 @@ const appendLod1Model = (
   st: LodEmitState,
   baseById: ReadonlyMap<string, number>,
   atlasMeta?: CompiledGltf['atlasMeta'],
+  vis?: ReadonlySet<string>,
+  analysis?: ModelBoundsAnalysis,
 ) => {
   const { matMap, ssMap, normalMaterialIndices, uvRectByTextureId } = collectLod1MaterialMaps(
     doc,
     st.materials,
     atlasMeta,
   );
-  const l1 = compileGltfScene(buildModelLod1Document(doc), {
+  const l1 = compileGltfScene(buildModelLod1Document(doc, vis, analysis), {
     writer: st.writer,
     materialByTextureId: matMap,
     singleSidedMaterialByTextureId: ssMap,
@@ -514,9 +517,11 @@ export const attachModelLods = (
   const st = initLodState(compiled, options);
   const baseById = new Map<string, number>();
   st.nodes.forEach((n, i) => n.extras?.ashfoxId && baseById.set(n.extras.ashfoxId, i));
+  const vis = options.visibleNodeIds;
+  const analysis = computeModelBoundsAndPartSizes(sourceDocument, vis);
   const [l1Meshes, l2] = [
-    appendLod1Model(sourceDocument, st, baseById, compiled.atlasMeta),
-    buildModelLod2Mesh(sourceDocument),
+    appendLod1Model(sourceDocument, st, baseById, compiled.atlasMeta, vis, analysis),
+    buildModelLod2Mesh(sourceDocument, vis, analysis),
   ];
   const l1Idx = pushLod1ModelNode(st, sourceDocument.id, l1Meshes);
   st.nodes[l1Idx]!.extras = { ...(st.nodes[l1Idx]!.extras ?? {}), ashfoxTier: 1 };

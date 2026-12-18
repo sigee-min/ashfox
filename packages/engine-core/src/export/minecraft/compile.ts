@@ -1,8 +1,7 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { minecraftCueTracks } from '../../animation/capability/minecraftCues';
 import type { AnimationClip } from '../../model';
-import { assertValidatedExportTargetDocument } from '../targetValidate';
-import type { ExportAdaptedDocument } from '../adapter';
+import type { ExportAdaptedDocument } from '../contract';
 import { effectivelyVisibleSceneNodeIds } from '../../sceneVisibility';
 import { compileMinecraftAnimationChannel } from './channel';
 import { minecraftActorAnimationNames } from './names';
@@ -104,9 +103,8 @@ const compileClip = (
 export const buildMinecraftActorAnimation = (
   document: ExportAdaptedDocument,
   options: MinecraftAnimationCompileOptions,
+  visibleNodeIds: ReadonlySet<string> = effectivelyVisibleSceneNodeIds(document),
 ): MinecraftActorAnimationFile => {
-  assertValidatedExportTargetDocument(document, ['bedrock', 'geckolib5']);
-  const visibleNodeIds = effectivelyVisibleSceneNodeIds(document);
   const animationNames = minecraftActorAnimationNames(document);
   const animations: Record<string, MinecraftActorAnimation> = {};
   for (const clip of Object.values(document.animations).sort((left, right) =>

@@ -1,5 +1,5 @@
 import { isIdentityScale } from '../../math/vec3';
-import type { ExportAdaptedDocument } from '../adapter';
+import type { ExportAdaptedDocument } from '../contract';
 import { analyzeProjectAnimationCapabilities } from '../../animation/capability/project';
 import type { ProjectAnimationCapabilityReport } from '../../animation/capability/types';
 import type { AnimationEffect, Vec3 } from '../../model';
@@ -47,6 +47,62 @@ export const requireUnmirroredCube = (
       `${targetLabel} requires mirrored UVs to be baked into explicit face UVs.`,
       { entityIds: [nodeId] },
     );
+  }
+};
+
+interface TargetTextureRules {
+  readonly allowedTypes: readonly string[];
+  readonly typeError: string;
+  readonly requireSrgb?: boolean;
+  readonly renderModeCheck: (mode: string) => {
+    readonly code: 'format.unsupported_data' | 'format.render_mode_dropped';
+    readonly severity: 'error' | 'warning';
+    readonly message: string;
+    readonly fix?: string;
+  } | null;
+}
+
+export const validateTargetTextures = (
+  document: ExportAdaptedDocument,
+  rules: TargetTextureRules,
+  add: FindingSink,
+): void => {
+  for (const [assetId, texture] of Object.entries(document.textures)) {
+    const extra = { assetIds: [assetId] };
+    if (!rules.allowedTypes.includes(texture.source.contentType)) {
+      addFinding(
+        add,
+        'format.texture_type_unsupported',
+        'error',
+        `textures.${assetId}.source.contentType`,
+        rules.typeError,
+        extra,
+      );
+    }
+    const modeIssue = rules.renderModeCheck(texture.renderMode);
+    if (modeIssue) {
+      addFinding(
+        add,
+        modeIssue.code,
+        modeIssue.severity,
+        `textures.${assetId}.renderMode`,
+        modeIssue.message,
+        {
+          ...extra,
+          ...(modeIssue.fix ? { fix: modeIssue.fix } : {}),
+        },
+      );
+    }
+    if (rules.requireSrgb && texture.colorSpace !== 'srgb') {
+      addFinding(
+        add,
+        'format.unsupported_data',
+        'error',
+        `textures.${assetId}.colorSpace`,
+        'glTF base-color and emissive texture export requires sRGB texture data.',
+        extra,
+      );
+    }
   }
 };
 
@@ -142,17 +198,6 @@ const validateAnimationSamplingBudget = (
     if (!validateClipChannelSamples(clip, sampleCount, totals, add)) return;
   }
 };
-
-const targetNameFor = (
-  document: ExportAdaptedDocument,
-): 'glTF' | 'Bedrock' | 'GeckoLib 5' | null =>
-  document.formatProfile.id === 'gltf.2'
-    ? 'glTF'
-    : document.formatProfile.id === 'minecraft.bedrock'
-      ? 'Bedrock'
-      : document.formatProfile.id === 'minecraft.java.geckolib5'
-        ? 'GeckoLib 5'
-        : null;
 
 const validateClipChannel = (
   document: ExportAdaptedDocument,
@@ -291,9 +336,9 @@ export const validateAnimationExportCapabilities = (
   document: ExportAdaptedDocument,
   visibleNodeIds: ReadonlySet<string>,
   add: FindingSink,
+  targetName: 'glTF' | 'Bedrock' | 'GeckoLib 5' | null,
 ): ProjectAnimationCapabilityReport => {
   validateAnimationSamplingBudget(document, add);
-  const targetName = targetNameFor(document);
   if (targetName !== null) {
     for (const clip of Object.values(document.animations)) {
       validateClipChannelConstraints(document, targetName, clip, visibleNodeIds, add);

@@ -220,15 +220,17 @@ const walkBounds = (ctx: BoundsCtx, node: SceneNode): void => {
 };
 
 /** Computes bounding box/sphere, part volumes, and LOD0 triangle counts for a ProjectDocument. */
-export const computeModelBoundsAndPartSizes = (document: ProjectDocument): ModelBoundsAnalysis => {
-  const vis = effectivelyVisibleSceneNodeIds(document);
+export const computeModelBoundsAndPartSizes = (
+  document: ProjectDocument,
+  vis: ReadonlySet<string> = effectivelyVisibleSceneNodeIds(document),
+): ModelBoundsAnalysis => {
   const frames = modelRestFrames(document, vis);
   const ctx: BoundsCtx = {
     doc: document,
     kids: childrenOf(document, vis),
     worlds: frames.worlds,
     volumeScales: frames.volumeScales,
-    occ: compileOpaqueCubeFaceOcclusion(document),
+    occ: compileOpaqueCubeFaceOcclusion(document, { visibleNodeIds: vis }),
     parts: new Map(),
     min: [Infinity, Infinity, Infinity],
     max: [-Infinity, -Infinity, -Infinity],

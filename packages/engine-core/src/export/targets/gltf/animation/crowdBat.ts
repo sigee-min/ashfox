@@ -99,8 +99,10 @@ interface NodeChannelSet {
   readonly scale?: TransformChannel;
 }
 
-const buildNodeRestMaps = (document: ProjectDocument): NodeRestMaps => {
-  const visible = effectivelyVisibleSceneNodeIds(document);
+const buildNodeRestMaps = (
+  document: ProjectDocument,
+  visible: ReadonlySet<string> = effectivelyVisibleSceneNodeIds(document),
+): NodeRestMaps => {
   const orderedNodes = Object.values(document.scene.nodes)
     .filter((node) => visible.has(node.id))
     .sort((left, right) => compareText(left.id, right.id));
@@ -453,10 +455,10 @@ const buildBatMetadata = (
 export const bakeModelCrowdBat = (
   document: ProjectDocument,
   compiledGltf?: CompiledGltfSkinSource,
-  options?: BakeCrowdBatOptions,
+  options?: BakeCrowdBatOptions & { readonly visibleNodeIds?: ReadonlySet<string> },
 ): BakedCrowdBat | null => {
   if (options?.force !== true && document.settings.crowd !== true) return null;
-  const rest = buildNodeRestMaps(document);
+  const rest = buildNodeRestMaps(document, options?.visibleNodeIds);
   const skin = resolveCrowdSkin(document, rest, compiledGltf);
   if (!skin) return null;
   const clips = Object.values(document.animations)

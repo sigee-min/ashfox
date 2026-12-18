@@ -38,11 +38,8 @@ import {
   type LinearVertexColors,
   type VertexColorWriter,
 } from '../../../../textures/vertexColor';
-import { compileOpaqueCubeFaceOcclusion } from '../../../occlusion/cube';
 import type { GltfPrimitiveData } from '../contract';
-import { GltfBinaryWriter } from '../mesh/binary';
-import { primitiveDataForGltfNode, transformPrimitiveByWorldMat4 } from '../mesh/transform';
-import { computeRestWorldMatrices } from '../scene';
+import { flattenRestScenePrimitives } from '../scene';
 
 import { TERRAIN_TILE_PX } from './worldAtlasSpec';
 
@@ -120,8 +117,7 @@ const finishDraft = (draft: PropDraft): PropGeometry => ({
   indices: draft.indices,
 });
 
-const collectVisibleNodes = (doc: ProjectDocument): SceneNode[] => {
-  const visible = effectivelyVisibleSceneNodeIds(doc);
+const collectVisibleNodes = (doc: ProjectDocument, visible: ReadonlySet<string>): SceneNode[] => {
   const childrenByParent = new Map<string, string[]>();
   for (const node of Object.values(doc.scene.nodes)) {
     if (node.parentId === null) continue;
@@ -148,9 +144,9 @@ const collectFlattenedPrimitives = (
   doc: ProjectDocument,
   model: CompiledModel,
 ): FlattenedPrim[] => {
-  const ordered = collectVisibleNodes(doc);
+  const visibleNodeIds = effectivelyVisibleSceneNodeIds(doc);
+  const orderedNodes = collectVisibleNodes(doc, visibleNodeIds);
   const unitScale = 1 / model.textureDensity;
-  const worldMap = computeRestWorldMatrices(ordered, doc, unitScale);
   const texList: TextureAsset[] = [];
   const matByTex = new Map<string, number>();
   for (const id of Object.keys(model.textures).sort(compareText)) {
@@ -159,24 +155,16 @@ const collectFlattenedPrimitives = (
     matByTex.set(id, texList.length);
     texList.push(tex);
   }
-  const opts = {
-    writer: new GltfBinaryWriter(),
+  return flattenRestScenePrimitives(doc, {
+    orderedNodes,
+    visibleNodeIds,
     materialByTextureId: matByTex,
     singleSidedMaterialByTextureId: matByTex,
     unitScale,
-    cubeFaceOcclusion: compileOpaqueCubeFaceOcclusion(doc),
-  };
-  const out: FlattenedPrim[] = [];
-  for (const node of ordered) {
-    const world = worldMap.get(node.id);
-    if (!world) continue;
-    for (const raw of primitiveDataForGltfNode(doc, node, opts)) {
-      const prim = transformPrimitiveByWorldMat4(raw, world, null);
-      const tex = raw.material !== undefined ? texList[raw.material] : undefined;
-      out.push({ prim, tex, emissive: isEmissivePrimitive(node, tex) });
-    }
-  }
-  return out;
+  }).map(({ node, primitive }) => {
+    const tex = primitive.material !== undefined ? texList[primitive.material] : undefined;
+    return { prim: primitive, tex, emissive: isEmissivePrimitive(node, tex) };
+  });
 };
 
 const expandBoundsFromPositions = (

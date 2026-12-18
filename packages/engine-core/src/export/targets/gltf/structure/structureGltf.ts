@@ -23,19 +23,17 @@ import {
 import { computeEntryBuildKey } from '../../../../project/workspace/hash';
 import { sha256Digest } from '../../../../provenance/digest';
 import { compareText } from '@ashfox/internal-contracts';
-import { adaptProjectForExport } from '../../../adapter';
-import { assertExportBundleMatchesPreset } from '../../../targetPlan';
+import { adaptDocumentForTarget } from '../../../targetPlan';
 import type { BlobResolver, ExportBundle } from '../../../contract';
 import {
   canonicalTextureBytes,
   createCompactJsonExportFile,
   createExportBundle,
 } from '../../../bundle';
-import { gltfValidationTarget, validateExportTarget } from '../../../targetValidate';
 import { computePositionsBounds, GltfBinaryWriter, type PositionBounds } from '../mesh/binary';
-import { glbBundleContent, withCameraExtras, withLookExtras } from '../gltfDocument';
+import { createGlbEmission, withCameraExtras, withLookExtras } from '../gltfDocument';
 import { bindMaterialImages } from '../material/textureCompile';
-import { exportValidatedGltf } from '../exporter';
+import { exportGltfResolved } from '../exporter';
 import type {
   BoundGltf,
   CompiledGltf,
@@ -496,7 +494,7 @@ export async function exportStructureGltfResolved(
       revision: input.document.revision,
       createdAt: input.document.createdAt,
     });
-    const adapted = adaptProjectForExport(
+    const { binding, document: adapted } = adaptDocumentForTarget(
       { ...docStub, settings: input.document.settings, textures },
       { target: 'glb', modelPath },
     );
@@ -506,7 +504,7 @@ export async function exportStructureGltfResolved(
       input.playableMeta,
     );
     const finalGltf = await compressGltfWithMeshopt(compiled);
-    const content = glbBundleContent(
+    const emission = createGlbEmission(
       modelPath,
       {
         document: withLookExtras(withCameraExtras(finalGltf.document, camera), look),
@@ -516,32 +514,40 @@ export async function exportStructureGltfResolved(
       },
       [metaFile],
     );
-    const bundle = createExportBundle(
-      adapted,
-      { ...identity, productHash: content.files[0].digest() as Sha256Digest },
-      [],
-      content,
-      analyzeProjectAnimationCapabilities(adapted, adapted.formatProfile.id),
+    return createExportBundle(
+      {
+        binding,
+        document: adapted,
+        build: { ...identity, productHash: emission.primaryFile.digest() as Sha256Digest },
+        findings: [],
+        animationCapabilities: analyzeProjectAnimationCapabilities(
+          adapted,
+          adapted.formatProfile.id,
+        ),
+        orderedTextures: Object.values(adapted.textures).sort((left, right) =>
+          compareText(left.id, right.id),
+        ),
+      },
+      emission,
     );
-    assertExportBundleMatchesPreset('glb', bundle);
-    return bundle;
   }
-  const { canonical, validation } = validateExportTarget(
+  let canonicalRef: ProjectDocument = input;
+  return exportGltfResolved(
     input,
     { target: 'glb', modelPath },
-    {
-      ...gltfValidationTarget,
-      snapshot: { path: 'structure.document', errorMessage: 'Structure document snapshot failed.' },
+    (canonical) => {
+      canonicalRef = canonical;
+      return {
+        ...identity,
+        productHash: sha256Digest(canonicalJsonString(canonical)) as Sha256Digest,
+      };
     },
-  );
-  return exportValidatedGltf(
-    validation,
-    { ...identity, productHash: sha256Digest(canonicalJsonString(canonical)) as Sha256Digest },
     {
       includeLods: options.includeLods,
       camera: options.camera,
       look: options.look,
-      resolveBlob: structureBlobResolver(canonical),
+      snapshot: { path: 'structure.document', errorMessage: 'Structure document snapshot failed.' },
+      resolveBlob: (ref) => structureBlobResolver(canonicalRef)(ref),
     },
   );
 }

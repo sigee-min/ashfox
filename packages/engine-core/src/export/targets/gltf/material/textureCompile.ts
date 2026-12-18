@@ -3,7 +3,7 @@ import { resolveAssetTextureFilter } from '../../../../model/textureFilter';
 import { resolvePbrMapPngBytes } from '../../../../textures/pbrMaps';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { rasterizeTexture } from '../../../../textures/textureRecipe/raster';
-import type { ExportAdaptedDocument } from '../../../adapter';
+import type { ExportAdaptedDocument } from '../../../contract';
 import type {
   BoundGltf,
   GltfBuildOptions,
@@ -197,12 +197,12 @@ export const compileGltfTextures = (
   document: ExportAdaptedDocument,
   textures: readonly TextureAsset[],
   writer: GltfBinaryWriter,
-  options: GltfBuildOptions,
+  options: GltfBuildOptions & { readonly visibleNodeIds?: ReadonlySet<string> },
 ): CompiledGltfTextures => {
   const materialByTextureId = new Map<string, number>();
   const singleSidedMaterialByTextureId = new Map<string, number>();
   const acc: TextureTables = { samplers: [], materials: [], images: [], gltfTextures: [] };
-  const usage = collectNodeTextureUsage(document);
+  const usage = collectNodeTextureUsage(document, options.visibleNodeIds);
   const packed = packModelMegaAtlases(
     document,
     textures,

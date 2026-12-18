@@ -10,13 +10,17 @@ import {
 import { effectivelyVisibleSceneNodeIds } from '../../../sceneVisibility';
 import { compileOpaqueCubeFaceOcclusion } from '../../occlusion/cube';
 import { compileMergedModelGltf, compilePerPartModelGltf } from './mesh/rigid';
-import { gltfNodeGeometryRotation } from './mesh/transform';
+import {
+  gltfNodeGeometryRotation,
+  primitiveDataForGltfNode,
+  transformPrimitiveByWorldMat4,
+} from './mesh/transform';
 import { identityMat4, multiplyMat4, trsMat4, type Mat4 } from '../../../math/affine';
 import { add3, sub3, scale3, isIdentityRotation, isIdentityScale } from '../../../math/vec3';
 import { IDENTITY_QUAT } from '../../../animation/quat';
 import { canonicalQuaternionFromEuler } from '../../../model/transform';
-import type { GltfMesh, GltfNode, GltfSkin } from './contract';
-import type { GltfSceneCompileOptions } from './mesh/binary';
+import type { GltfMesh, GltfNode, GltfPrimitiveData, GltfSkin } from './contract';
+import type { GltfPrimitiveEmitOptions, GltfSceneCompileOptions } from './mesh/binary';
 
 export type { GltfSceneCompileOptions };
 
@@ -180,7 +184,7 @@ export const buildRestMaps = (
   return { restTranslationById, restRotationById, restScaleById };
 };
 
-export const computeRestWorldMatrices = (
+const computeRestWorldMatrices = (
   orderedNodes: readonly SceneNode[],
   document: ProjectDocument,
   unitScale: number,
@@ -226,11 +230,51 @@ const buildKeptGltfNodes = (
   return { keptNodes, nodes, nodeIndexById, rootNodeIndices, animated };
 };
 
+interface FlattenedScenePrimitive {
+  readonly node: SceneNode;
+  readonly primitive: GltfPrimitiveData;
+}
+
+/** Flattens visible rest-pose drawable nodes into world-space glTF primitives. */
+export const flattenRestScenePrimitives = (
+  document: ProjectDocument,
+  options: Omit<GltfPrimitiveEmitOptions, 'cubeFaceOcclusion'> & {
+    readonly orderedNodes?: readonly SceneNode[];
+    readonly instanceMatrix?: Mat4;
+    readonly visibleNodeIds?: ReadonlySet<string>;
+  },
+): FlattenedScenePrimitive[] => {
+  const visibleNodeIds = options.visibleNodeIds ?? effectivelyVisibleSceneNodeIds(document);
+  const orderedNodes =
+    options.orderedNodes ??
+    Object.values(document.scene.nodes)
+      .filter((node) => visibleNodeIds.has(node.id))
+      .sort((left, right) => compareText(left.id, right.id));
+  const worldMap = computeRestWorldMatrices(orderedNodes, document, options.unitScale);
+  const emitOpts: GltfPrimitiveEmitOptions = {
+    ...options,
+    cubeFaceOcclusion: compileOpaqueCubeFaceOcclusion(document, { visibleNodeIds }),
+  };
+  const out: FlattenedScenePrimitive[] = [];
+  for (const node of orderedNodes) {
+    if (node.kind === 'bone' || node.kind === 'locator') continue;
+    const baseWorld = worldMap.get(node.id);
+    if (!baseWorld) continue;
+    const world = options.instanceMatrix
+      ? multiplyMat4(options.instanceMatrix, baseWorld)
+      : baseWorld;
+    for (const raw of primitiveDataForGltfNode(document, node, emitOpts)) {
+      out.push({ node, primitive: transformPrimitiveByWorldMat4(raw, world, null) });
+    }
+  }
+  return out;
+};
+
 export const compileGltfScene = (
   document: ProjectDocument,
   options: GltfSceneCompileOptions,
 ): GltfCompiledScene => {
-  const visibleNodeIds = effectivelyVisibleSceneNodeIds(document);
+  const visibleNodeIds = options.visibleNodeIds ?? effectivelyVisibleSceneNodeIds(document);
   const orderedNodes = Object.values(document.scene.nodes)
     .filter((node) => visibleNodeIds.has(node.id))
     .sort((left, right) => compareText(left.id, right.id));
@@ -249,7 +293,8 @@ export const compileGltfScene = (
   );
   const sceneOpts: GltfSceneCompileOptions = {
     ...options,
-    cubeFaceOcclusion: compileOpaqueCubeFaceOcclusion(document),
+    visibleNodeIds,
+    cubeFaceOcclusion: compileOpaqueCubeFaceOcclusion(document, { visibleNodeIds }),
   };
   if (options.preservePartNodes) {
     const parts = compilePerPartModelGltf(

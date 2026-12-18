@@ -96,12 +96,13 @@ const resolveTexture = async (
 export const resolveGltfTextures = async (
   document: ProjectDocument,
   resolveBlob: BlobResolver,
+  textures: readonly TextureAsset[] = orderedTextures(document),
 ): Promise<ReadonlyMap<AssetId, ResolvedBlob>> => {
   const budget: TextureByteBudget = {
     remainingBytes: MAX_EXPORT_TEXTURE_BYTES,
   };
   const entries = await Promise.all(
-    orderedTextures(document).map((texture) => resolveTexture(texture, resolveBlob, budget)),
+    textures.map((texture) => resolveTexture(texture, resolveBlob, budget)),
   );
   return new Map(entries);
 };

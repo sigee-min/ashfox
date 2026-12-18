@@ -1,42 +1,20 @@
 import { CUBE_FACE_DIRECTIONS, PLANE_FACE_DIRECTIONS, type ProjectDocument } from '../../model';
-import type { ExportAdaptedDocument } from '../adapter';
+import type { ExportAdaptedDocument } from '../contract';
 import type { FindingSink } from '../../validation/contract';
-import { addFinding, requireUnmirroredCube } from './animation';
+import { addFinding, requireUnmirroredCube, validateTargetTextures } from './animation';
 
-const validateTextures = (document: ExportAdaptedDocument, add: FindingSink): void => {
-  for (const [assetId, texture] of Object.entries(document.textures)) {
-    const extra = { assetIds: [assetId] };
-    if (texture.source.contentType !== 'image/png' && texture.source.contentType !== 'image/jpeg') {
-      addFinding(
-        add,
-        'format.texture_type_unsupported',
-        'error',
-        `textures.${assetId}.source.contentType`,
-        'Core glTF 2.0 export supports PNG and JPEG textures.',
-        extra,
-      );
-    }
-    if (texture.renderMode === 'additive' || texture.renderMode === 'layered') {
-      addFinding(
-        add,
-        'format.unsupported_data',
-        'error',
-        `textures.${assetId}.renderMode`,
-        `glTF core cannot preserve the ${texture.renderMode} ashfox render mode.`,
-        extra,
-      );
-    }
-    if (texture.colorSpace !== 'srgb') {
-      addFinding(
-        add,
-        'format.unsupported_data',
-        'error',
-        `textures.${assetId}.colorSpace`,
-        'glTF base-color and emissive texture export requires sRGB texture data.',
-        extra,
-      );
-    }
-  }
+const GLTF_TEXTURE_RULES = {
+  allowedTypes: ['image/png', 'image/jpeg'],
+  typeError: 'Core glTF 2.0 export supports PNG and JPEG textures.',
+  requireSrgb: true,
+  renderModeCheck: (mode: string) =>
+    mode === 'additive' || mode === 'layered'
+      ? {
+          code: 'format.unsupported_data' as const,
+          severity: 'error' as const,
+          message: `glTF core cannot preserve the ${mode} ashfox render mode.`,
+        }
+      : null,
 };
 
 interface GltfCheckedFace {
@@ -129,8 +107,7 @@ export const validateGltfProfile = (
   visibleNodeIds: ReadonlySet<string>,
   add: FindingSink,
 ): void => {
-  if (document.formatProfile.id !== 'gltf.2') return;
-  validateTextures(document, add);
+  validateTargetTextures(document, GLTF_TEXTURE_RULES, add);
   for (const [nodeId, node] of Object.entries(document.scene.nodes)) {
     if (!visibleNodeIds.has(nodeId)) continue;
     const path = `scene.nodes.${nodeId}`;

@@ -8,7 +8,7 @@ import {
   type Vec3,
 } from '../../../../model';
 import type { GltfPrimitiveData } from '../contract';
-import type { GltfSceneCompileOptions } from './binary';
+import type { GltfPrimitiveEmitOptions } from './binary';
 import { compileGltfCubePrimitiveData } from './cube';
 import { compileGltfPlanePrimitiveData } from './plane';
 import { compileGltfCustomPrimitiveData } from './primMesh';
@@ -26,7 +26,7 @@ export const gltfNodeGeometryRotation = (node: SceneNode): Vec3 =>
 export const primitiveDataForGltfNode = (
   document: ProjectDocument,
   node: SceneNode,
-  options: GltfSceneCompileOptions,
+  options: GltfPrimitiveEmitOptions,
 ): GltfPrimitiveData[] => {
   switch (node.kind) {
     case 'cube':

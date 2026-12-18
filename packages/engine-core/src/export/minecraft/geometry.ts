@@ -71,6 +71,7 @@ interface MinecraftGeometryFile {
 interface MinecraftGeometryCompileOptions {
   formatVersion: string;
   identifier: string;
+  visibleNodeIds?: ReadonlySet<string>;
   visibleBounds?: {
     width: number;
     height: number;
@@ -301,9 +302,10 @@ export const buildMinecraftGeometry = (
   document: ProjectDocument,
   options: MinecraftGeometryCompileOptions,
 ): MinecraftGeometryFile => {
-  const index = buildVisibleChildIndex(document);
+  const index = buildVisibleChildIndex(document, options.visibleNodeIds);
   const occlusion = compileOpaqueCubeFaceOcclusion(document, {
     groupLooseCubes: true,
+    visibleNodeIds: options.visibleNodeIds,
   });
   const bones = index.bones.map((bone) => compileBone(document, bone, index, occlusion));
   const looseBone = createLooseBone(index, occlusion);

@@ -17,15 +17,19 @@ import type {
   MegaAtlasRect,
 } from '../contract';
 
-export interface GltfSceneCompileOptions {
-  writer: GltfBinaryWriter;
+export interface GltfPrimitiveEmitOptions {
   materialByTextureId: ReadonlyMap<string, number>;
   singleSidedMaterialByTextureId: ReadonlyMap<string, number>;
-  normalMaterialIndices?: ReadonlySet<number>;
   uvRectByTextureId?: ReadonlyMap<string, MegaAtlasRect>;
-  preservePartNodes?: boolean;
   unitScale: number;
   cubeFaceOcclusion?: CubeFaceOcclusion;
+}
+
+export interface GltfSceneCompileOptions extends GltfPrimitiveEmitOptions {
+  writer: GltfBinaryWriter;
+  normalMaterialIndices?: ReadonlySet<number>;
+  preservePartNodes?: boolean;
+  visibleNodeIds?: ReadonlySet<string>;
 }
 
 const MIN_HALF_EXTENT = 1e-6;

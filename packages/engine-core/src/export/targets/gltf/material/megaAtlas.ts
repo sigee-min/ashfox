@@ -7,7 +7,7 @@ import {
   canonicalRgbaBackingBuffer,
   rasterizeTexture,
 } from '../../../../textures/textureRecipe/raster';
-import type { ExportAdaptedDocument } from '../../../adapter';
+import type { ExportAdaptedDocument } from '../../../contract';
 import type { ResolvedBlob } from '../../../contract';
 import type { GltfImage, GltfMaterial, GltfSampler, GltfTexture } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
@@ -42,8 +42,10 @@ const faceUvOutOfRange = (
 };
 
 /** Collect visible plane vs non-plane texture usage and out-of-bounds tiled textures. */
-export const collectNodeTextureUsage = (document: ProjectDocument): NodeTextureUsage => {
-  const visible = effectivelyVisibleSceneNodeIds(document);
+export const collectNodeTextureUsage = (
+  document: ProjectDocument,
+  visible: ReadonlySet<string> = effectivelyVisibleSceneNodeIds(document),
+): NodeTextureUsage => {
   const planeTextureIds = new Set<string>();
   const nonPlaneTextureIds = new Set<string>();
   const tiledTextureIds = new Set<string>();

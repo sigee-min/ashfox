@@ -1,10 +1,15 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { CUBE_FACE_DIRECTIONS, PLANE_FACE_DIRECTIONS, type ProjectDocument } from '../../model';
-import type { ExportAdaptedDocument } from '../adapter';
+import type { ExportAdaptedDocument } from '../contract';
 import { isMirrorScale } from '../adapter/mirrorBake';
 import { isIdentityPosition, isIdentityScale } from '../../math/vec3';
 import type { FindingSink } from '../../validation/contract';
-import { addFinding, requireIdentityScale, requireUnmirroredCube } from './animation';
+import {
+  addFinding,
+  requireIdentityScale,
+  requireUnmirroredCube,
+  validateTargetTextures,
+} from './animation';
 
 type ActorCube = Extract<ProjectDocument['scene']['nodes'][string], { kind: 'cube' }>;
 
@@ -279,10 +284,8 @@ export const validateMinecraftActorProfile = (
   document: ExportAdaptedDocument,
   visibleNodeIds: ReadonlySet<string>,
   add: FindingSink,
+  targetName: 'Bedrock' | 'GeckoLib 5',
 ): void => {
-  const profile = document.formatProfile;
-  if (profile.id !== 'minecraft.bedrock' && profile.id !== 'minecraft.java.geckolib5') return;
-  const targetName = profile.id === 'minecraft.bedrock' ? 'Bedrock' : 'GeckoLib 5';
   const textureCount = Object.keys(document.textures).length;
   if (textureCount === 0) {
     addFinding(
@@ -298,29 +301,21 @@ export const validateMinecraftActorProfile = (
   }
   validateScene(document, targetName, textureCount, visibleNodeIds, add);
   validateSingleTextureSpace(document, targetName, visibleNodeIds, add);
-  for (const [assetId, texture] of Object.entries(document.textures)) {
-    if (texture.renderMode !== 'default') {
-      addFinding(
-        add,
-        'format.render_mode_dropped',
-        'warning',
-        `textures.${assetId}.renderMode`,
-        `${targetName} geometry has no ${texture.renderMode} material slot; this texture renders as an ordinary lit surface.`,
-        {
-          fix: 'Pair the asset with an emissive entity material or glow layer in the runtime.',
-          assetIds: [assetId],
-        },
-      );
-    }
-    if (texture.source.contentType !== 'image/png') {
-      addFinding(
-        add,
-        'format.texture_type_unsupported',
-        'error',
-        `textures.${assetId}.source.contentType`,
-        `${targetName} resource textures must be PNG files.`,
-        { assetIds: [assetId] },
-      );
-    }
-  }
+  validateTargetTextures(
+    document,
+    {
+      allowedTypes: ['image/png'],
+      typeError: `${targetName} resource textures must be PNG files.`,
+      renderModeCheck: (mode) =>
+        mode !== 'default'
+          ? {
+              code: 'format.render_mode_dropped',
+              severity: 'warning',
+              message: `${targetName} geometry has no ${mode} material slot; this texture renders as an ordinary lit surface.`,
+              fix: 'Pair the asset with an emissive entity material or glow layer in the runtime.',
+            }
+          : null,
+    },
+    add,
+  );
 };

@@ -1,9 +1,46 @@
 import { EXPORT_BUNDLE_SCHEMA_VERSION as CURRENT_EXPORT_BUNDLE_SCHEMA_VERSION } from '@ashfox/internal-contracts';
 
-import type { BlobRef, ProjectId, Revision } from '../model';
-import type { ExportTargetId } from '../model/exportFormat';
+import type {
+  AssetId,
+  BlobRef,
+  ProjectDocument,
+  ProjectId,
+  Revision,
+  TextureAsset,
+} from '../model';
+import type { ExportFormatProfile, ExportTargetId } from '../model/exportFormat';
+import type { TextureMapRole } from '../model/texture';
 import type { AssetBuildIdentity } from '../project/asset';
 import type { InvariantFinding } from '../validation/contract';
+
+/** A transient Minecraft resource binding derived immediately for delivery. */
+export interface BaseTextureBinding {
+  readonly mapRole: Extract<TextureMapRole, 'baseColor'>;
+  readonly sourceId: string;
+}
+
+export interface MinecraftTextureBinding extends BaseTextureBinding {
+  key: string;
+  resource: { namespace: string; path: string };
+  extension: 'png';
+  particle?: boolean;
+}
+
+export interface ExportTextureAsset extends TextureAsset {
+  minecraft?: MinecraftTextureBinding;
+}
+
+/** Target-shaped transient view consumed only by delivery encoders. */
+export interface ExportAdaptedDocument<
+  TProfile extends ExportFormatProfile = ExportFormatProfile,
+> extends Omit<ProjectDocument, 'textures'> {
+  formatProfile: TProfile;
+  textures: Readonly<Record<AssetId, ExportTextureAsset>>;
+  deliveryAdaptation?: {
+    readonly sceneTranslation?: readonly [number, number, number];
+    readonly mirroredBoneIds?: readonly string[];
+  };
+}
 
 export const EXPORT_BUNDLE_SCHEMA_VERSION = CURRENT_EXPORT_BUNDLE_SCHEMA_VERSION;
 

@@ -1,11 +1,10 @@
 import { analyzeSceneGeometry } from '../../src/audit/model/geometry';
 import { buildMinecraftGeometry } from '../../src/export/minecraft/geometry';
 import { compileGltfPlanePrimitiveData } from '../../src/export/targets/gltf/mesh/plane';
-import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import assert from 'node:assert/strict';
 import { ProjectExportError } from '../../src/export/contract';
 import { javaPlaneBox, lowerJavaPlaneFace } from '../../src/export/minecraft/javaPlane';
-import { validateExportTarget } from '../../src/export/targetValidate';
+import { resolveExportTargetPlan } from '../../src/export/targetPlan';
 
 import { buildMinecraftJavaModel } from '../../src/export/targets/javaBlock/exporter';
 import type { PlaneNode, ProjectDocument, Vec3 } from '../../src/model';
@@ -92,7 +91,6 @@ function checkProjection(node: PlaneNode) {
     const scene = { roots: ['root'], nodes: { root: parent, p } };
     const obb = analyzeSceneGeometry(scene, {}).obbs[0]!;
     const faces = compileGltfPlanePrimitiveData({ ...projectionDoc, scene }, p, {
-      writer: new GltfBinaryWriter(),
       unitScale: 1,
       materialByTextureId: new Map(),
       singleSidedMaterialByTextureId: new Map(),
@@ -119,7 +117,8 @@ function checkProjection(node: PlaneNode) {
     }
   }
 }
-const projectionDoc = exportProject().document;
+const projectionProject = exportProject();
+const projectionDoc = projectionProject.document;
 let frames = 0;
 for (const uAxis of axes) {
   for (const vAxis of axes) {
@@ -176,14 +175,12 @@ const textured = (node: PlaneNode, id: string): PlaneNode => ({
   },
 });
 const validateJava = (doc: ProjectDocument) =>
-  validateExportTarget(
+  resolveExportTargetPlan(
     doc,
     { target: 'java_block', namespace: 'demo', modelPath: 'plane' },
-    {
-      profileId: 'minecraft.java_block',
-      errorMessage: 'Java plane validation failed.',
-    },
-  ).validation;
+    projectionProject.build,
+    { expectedTarget: 'java_block' },
+  );
 const wall = plane({ normal: [1, 0, 0], uAxis: [0, 1, 0], vAxis: [0, 0, 1] });
 const model = buildMinecraftJavaModel(
   validateJava(withPlanes([textured(floor, 'floor'), textured(wall, 'wall')])).document,
@@ -249,7 +246,6 @@ for (const [orientation, uv, endpoints] of [
     })['minecraft:geometry'][0]!.bones[0]!.cubes![0]!.uv;
     assert.ok(!Array.isArray(bedrock));
     const gltf = compileGltfPlanePrimitiveData(doc, node, {
-      writer: new GltfBinaryWriter(),
       unitScale: 1,
       materialByTextureId: new Map(),
       singleSidedMaterialByTextureId: new Map(),

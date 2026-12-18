@@ -30,6 +30,7 @@ export interface AttachLodOptions {
   readonly bakedLod1Prims?: readonly BakedStaticPropPrimitive[];
   readonly propTextures?: Readonly<Record<string, TextureAsset>>;
   readonly deferVertexCache?: boolean;
+  readonly visibleNodeIds?: ReadonlySet<string>;
 }
 
 export interface QMesh {

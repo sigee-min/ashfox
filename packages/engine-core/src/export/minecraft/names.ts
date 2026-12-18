@@ -1,5 +1,5 @@
 import { compareText } from '@ashfox/internal-contracts';
-import type { ExportAdaptedDocument } from '../adapter';
+import type { ExportAdaptedDocument } from '../contract';
 import { resourceToken } from '../../resourceToken';
 
 const MINECRAFT_ANIMATION_NAME = /^animation\.[a-z0-9_.-]+$/;
