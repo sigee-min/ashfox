@@ -207,7 +207,8 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 		for surface in range(count):
 			var mat := mi.get_active_material(surface)
 			var entry: Dictionary = owned.get(surface, {})
-			if not entry.has("material") or entry["material"] != mat:
+			var is_new: bool = not entry.has("material") or entry["material"] != mat
+			if is_new:
 				_release_caster(mi.get_instance_id())
 				_release_point_receiver(entry.get("material") as ShaderMaterial)
 				var binding := ""
@@ -237,6 +238,8 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 				continue
 			_track_point_receiver(shader_mat)
 			_apply_wetness_params_to_mat(shader_mat)
+			if is_new:
+				_apply_shore_params_to_mat(shader_mat)
 		mi.set_meta("ashfox_actor_wet_variants", owned)
 
 	func _build_flora_shader_mat(mat: Material, is_ground: bool = true, is_leaf_block: bool = false, sun_dir: Vector3 = Vector3.ZERO) -> ShaderMaterial:

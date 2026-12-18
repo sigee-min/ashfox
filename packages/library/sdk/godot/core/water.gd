@@ -85,6 +85,8 @@
 
 	func _push_shore_params() -> void:
 		_push_world_mats(_apply_shore_params_to_mat)
+		_deliver(_bound_crowds, _apply_crowd_shore_params)
+		_deliver(_bound_actors, _apply_actor_shore_params)
 
 	func _push_aerial_params() -> void:
 		_push_world_mats(_apply_aerial_params_to_mat)

@@ -61,13 +61,31 @@ const caveWaterScript = `extends SceneTree
 func _initialize() -> void:
     call_deferred("run")
 
-func verify_writes(mat, required):
+func verify_writes(mat, required, forbidden := []):
     var writes = mat.get_meta("writes", [])
     for key in required:
         assert(writes.has(key), key)
+    for key in forbidden:
+        assert(not writes.has(key), "unexpected:" + key)
     for key in writes:
         assert(writes.count(key) == 1, key)
     mat.remove_meta("writes")
+
+func verify_wet_values(mat, world, r: float, w: float, p: float):
+    var keys := ["uAshfoxRainIntensity","uAshfoxSurfaceWetness","uAshfoxPuddleCoverage","uAshfoxRippleTime","shore_map","shore_bounds","shore_range"]
+    var values = keys.map(func(key): return mat.get_shader_parameter(key))
+    assert(values == [r, w, p, world._wet_ripple_time, world._shore_tex, world._shore_bounds, world._shore_range], "wet_values_mismatch")
+
+func make_water_mesh(y: float = 0.0) -> MeshInstance3D:
+    var base := StandardMaterial3D.new()
+    base.resource_name = "world_water"
+    base.normal_texture = ImageTexture.new()
+    var plane := PlaneMesh.new()
+    plane.material = base
+    var mi := MeshInstance3D.new()
+    mi.mesh = plane
+    mi.position.y = y
+    return mi
 
 func run() -> void:
     var runtime := AshfoxRuntime.new()
@@ -112,39 +130,43 @@ func run() -> void:
             assert(world.set_quality(tier))
             assert(sm.get_shader_parameter("surfaceQuality") == Vector2(16,1) if tier == "high" else sm.get_shader_parameter("surfaceQuality") == Vector2.ZERO)
         node.free()
-    var meshes: Array[MeshInstance3D] = []
-    for cx in range(2):
-        var base := StandardMaterial3D.new()
-        base.resource_name = "world_water"
-        base.normal_texture = ImageTexture.new()
-        var plane := PlaneMesh.new()
-        plane.material = base
-        var mi := MeshInstance3D.new()
-        mi.mesh = plane
-        world.register_chunk(cx, 0, mi)
-        meshes.append(mi)
     var template := ShaderMaterial.new()
     template.shader = load("res://ashfox_world_water.gdshader")
-    var expected := {}
-    var initial := meshes[0].get_active_material(0) as ShaderMaterial
-    for key in ["sub_opening_count", "sub_openings", "sub_zone_count", "sub_zones_xz", "sub_zones_y"]:
-        expected[key] = initial.get_shader_parameter(key)
-    assert(expected.sub_opening_count == 2.0 and expected.sub_zone_count == 2.0)
-    for values in [expected.sub_openings, expected.sub_zones_xz, expected.sub_zones_y]:
-        assert(values.size() == 2)
-    for replacement in [template, null]:
-        var previous := meshes.map(func(mi): return mi.get_active_material(0))
-        world.set_water_material(replacement)
-        assert(meshes[0].get_active_material(0) != meshes[1].get_active_material(0))
-        for mi in meshes:
-            var active := mi.get_active_material(0) as ShaderMaterial
-            assert(active != null and not previous.has(active))
-            for key in expected:
-                assert(active.get_shader_parameter(key) == expected[key], key)
-    verify_receivers(world, data, template, meshes)
-    verify_streamed_writes(world)
-    world.dispose()
-    assert(world._bound_crowds.is_empty() and world._bound_actors.is_empty())
+    var no_atmo: Dictionary = data.duplicate(true)
+    no_atmo.erase("atmosphere")
+    var worlds := [[world, data, true], [runtime.load_world_from_dict(no_atmo), no_atmo, false]]
+    for entry in worlds:
+        var w = entry[0]
+        var wdata: Dictionary = entry[1]
+        var has_atmo: bool = entry[2]
+        assert(w._has_aerial_params == has_atmo)
+        var meshes: Array[MeshInstance3D] = []
+        for cx in range(2):
+            var mi := make_water_mesh(0.0)
+            w.register_chunk(cx, 0, mi)
+            meshes.append(mi)
+        if has_atmo:
+            var expected := {}
+            var initial := meshes[0].get_active_material(0) as ShaderMaterial
+            for key in ["sub_opening_count", "sub_openings", "sub_zone_count", "sub_zones_xz", "sub_zones_y"]:
+                expected[key] = initial.get_shader_parameter(key)
+            assert(expected.sub_opening_count == 2.0 and expected.sub_zone_count == 2.0)
+            for values in [expected.sub_openings, expected.sub_zones_xz, expected.sub_zones_y]:
+                assert(values.size() == 2)
+            for replacement in [template, null]:
+                var previous := meshes.map(func(mi): return mi.get_active_material(0))
+                w.set_water_material(replacement)
+                assert(meshes[0].get_active_material(0) != meshes[1].get_active_material(0))
+                for mi in meshes:
+                    var active := mi.get_active_material(0) as ShaderMaterial
+                    assert(active != null and not previous.has(active))
+                    for key in expected:
+                        assert(active.get_shader_parameter(key) == expected[key], key)
+        verify_streamed_writes(w)
+        verify_receivers(w, wdata, template, meshes, has_atmo)
+        verify_streamed_writes(w)
+        w.dispose()
+        assert(w._bound_crowds.is_empty() and w._bound_actors.is_empty())
     runtime.queue_free()
     print("CAVE_WATER_OK")
     quit()
@@ -175,28 +197,46 @@ func verify_streamed_writes(world):
             world._push_flora_param("sun_dir", Vector3.UP)
             world.set_wetness({"surfaceWetness": 0.4})
             if remaining > 0:
-                verify_writes(mat, ["sun_dir", "uAshfoxSurfaceWetness"])
+                verify_writes(mat, ["sun_dir", "uAshfoxSurfaceWetness"], ["shore_map", "shore_bounds", "shore_range"])
             else:
                 assert(mat.get_meta("writes").is_empty())
         assert(world._flora_mats.size() == prior)
 
-func verify_receivers(world, data, template, meshes):
+func verify_receivers(world, data, template, meshes, has_atmo: bool):
+    var wet_only := ["uAshfoxRainIntensity","uAshfoxSurfaceWetness","uAshfoxPuddleCoverage","uAshfoxRippleTime"]
+    var shore := ["shore_map","shore_bounds","shore_range"]
+    var wet := wet_only + shore
+    world.set_wetness({"rainIntensity": 0.0, "surfaceWetness": 0.0, "puddleCoverage": 0.0})
     var actor := AshfoxActor.new()
     world.root.add_child(actor)
     var mesh := MeshInstance3D.new()
     mesh.mesh = BoxMesh.new()
     mesh.material_override = StandardMaterial3D.new()
     actor.add_child(mesh)
-    world.bind_actor(actor)
     var skin := ShaderMaterial.new()
     var crowd := AshfoxRuntime.CrowdHandle.new(MultiMeshInstance3D.new(), skin, [skin], null, {})
+    assert(world._shore_tex != null and not data.water.is_empty())
+    world.bind_actor(actor)
+    verify_writes(mesh.material_override, wet)
+    verify_wet_values(mesh.material_override, world, 0.0, 0.0, 0.0)
+    skin.set_meta("writes", [])
     world.bind_crowd(crowd)
+    verify_writes(skin, wet)
+    verify_wet_values(skin, world, 0.0, 0.0, 0.0)
     world.unbind_actor(actor)
     world.unbind_crowd(crowd)
+    mesh.material_override.set_meta("writes", [])
+    skin.set_meta("writes", [])
+    world.set_wetness({"rainIntensity": 0.25, "surfaceWetness": 0.2, "puddleCoverage": 0.1})
+    world._rebuild_shore_map_texture()
+    assert(mesh.material_override.get_meta("writes").is_empty())
+    assert(skin.get_meta("writes").is_empty())
     world.bind_actor(actor)
+    verify_writes(mesh.material_override, wet)
+    verify_wet_values(mesh.material_override, world, 0.25, 0.2, 0.1)
     world.bind_crowd(crowd)
-    var wet := ["uAshfoxRainIntensity","uAshfoxSurfaceWetness","uAshfoxPuddleCoverage","uAshfoxRippleTime","shore_map","shore_bounds","shore_range"]
-    assert(world._shore_tex != null and not data.water.is_empty())
+    verify_writes(skin, wet)
+    verify_wet_values(skin, world, 0.25, 0.2, 0.1)
     for bodies in [data.water, []]:
         world.manifest.water = bodies
         world.set_water_material(template)
@@ -210,18 +250,41 @@ func verify_receivers(world, data, template, meshes):
         for mat in active:
             verify_writes(mat, ["water_time"])
         var state = {"rainIntensity": 0.6, "surfaceWetness": 0.5, "puddleCoverage": 0.3}
-        for look in [{}, data.atmosphere]:
-            world._look = look
-            for change in [world.set_weather.bind("rain"), world.update_wetness.bind(0.1), world.set_wetness.bind(state)]:
-                skin.set_meta("writes", [])
-                mesh.material_override.set_meta("writes", [])
-                change.call()
-                for mat in active + [skin, mesh.material_override]:
-                    verify_writes(mat, wet)
-                assert(not template.has_meta("writes"))
-            var values = wet.map(func(key): return mesh.material_override.get_shader_parameter(key))
-            assert(values == [0.6, 0.5, 0.3, world._wet_ripple_time, world._shore_tex, world._shore_bounds, world._shore_range])
-            print("water=", bodies.size(), " look=", not look.is_empty(), " receivers=", active.size()+2, " writes/uniform=1 template=0")
+        world.set_wetness({"rainIntensity": 0.0, "surfaceWetness": 0.0, "puddleCoverage": 0.0})
+        for mat in active + [skin, mesh.material_override]:
+            mat.set_meta("writes", [])
+        world.set_weather("rain")
+        for mat in active + [skin, mesh.material_override]:
+            verify_writes(mat, [], wet)
+            verify_wet_values(mat, world, 0.0, 0.0, 0.0)
+        assert(not template.has_meta("writes"))
+        for mat in active + [skin, mesh.material_override]:
+            mat.set_meta("writes", [])
+        var ramped: Dictionary = world.update_wetness(0.1)
+        assert(ramped.rainIntensity > 0.0 and ramped.surfaceWetness > 0.0)
+        for mat in active + [skin, mesh.material_override]:
+            verify_writes(mat, wet_only, shore)
+            verify_wet_values(mat, world, ramped.rainIntensity, ramped.surfaceWetness, ramped.puddleCoverage)
+        assert(not template.has_meta("writes"))
+        for mat in active + [skin, mesh.material_override]:
+            mat.set_meta("writes", [])
+        world.set_wetness(state)
+        for mat in active + [skin, mesh.material_override]:
+            verify_writes(mat, wet_only, shore)
+            verify_wet_values(mat, world, 0.6, 0.5, 0.3)
+        assert(not template.has_meta("writes"))
+        var prev_shore = world._shore_tex
+        var existing = active.duplicate()
+        for mat in existing + [skin, mesh.material_override]:
+            mat.set_meta("writes", [])
+        world.register_chunk(2, 0, make_water_mesh(2.0))
+        assert(world._shore_tex != null and world._shore_tex != prev_shore)
+        for mat in existing + [skin, mesh.material_override]:
+            verify_writes(mat, shore, wet_only)
+            verify_wet_values(mat, world, 0.6, 0.5, 0.3)
+        world.unload_chunk(2, 0)
+        assert(not template.has_meta("writes"))
+        print("water=", bodies.size(), " look=", has_atmo, " receivers=", active.size()+2, " writes/uniform=1 template=0")
     world.unload_chunk(0, 0)
     assert(world._water_shader_mats.size() == 1)
     meshes[1].free()
