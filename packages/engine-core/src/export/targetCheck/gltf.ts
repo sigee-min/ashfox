@@ -1,7 +1,7 @@
 import { CUBE_FACE_DIRECTIONS, PLANE_FACE_DIRECTIONS, type ProjectDocument } from '../../model';
 import type { ExportAdaptedDocument } from '../adapter';
 import type { FindingSink } from '../../validation/contract';
-import { addFinding } from './animation';
+import { addFinding, requireUnmirroredCube } from './animation';
 
 const validateTextures = (document: ExportAdaptedDocument, add: FindingSink): void => {
   for (const [assetId, texture] of Object.entries(document.textures)) {
@@ -106,16 +106,7 @@ const validateCube = (
   path: string,
   add: FindingSink,
 ): void => {
-  if (node.mirror) {
-    addFinding(
-      add,
-      'format.unsupported_data',
-      'error',
-      `${path}.mirror`,
-      'glTF cube export requires mirrored UVs to be baked into explicit face UVs.',
-      { entityIds: [nodeId] },
-    );
-  }
+  requireUnmirroredCube(node.mirror, nodeId, path, 'glTF cube export', add);
   if (
     node.rescale ||
     node.shade === false ||

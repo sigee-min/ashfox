@@ -1,7 +1,8 @@
+import { isIdentityScale } from '../../math/vec3';
 import type { ExportAdaptedDocument } from '../adapter';
 import { analyzeProjectAnimationCapabilities } from '../../animation/capability/project';
 import type { ProjectAnimationCapabilityReport } from '../../animation/capability/types';
-import type { AnimationEffect } from '../../model';
+import type { AnimationEffect, Vec3 } from '../../model';
 import type { FindingSink, InvariantFinding } from '../../validation/contract';
 
 const MAX_TARGET_ANIMATION_SAMPLES = 1_000_000;
@@ -15,6 +16,39 @@ export const addFinding = (
   message: string,
   extra?: Partial<Pick<InvariantFinding, 'entityIds' | 'assetIds' | 'clipIds' | 'fix'>>,
 ): void => add({ code, severity, path, message, ...extra });
+
+export const requireIdentityScale = (
+  scale: Vec3,
+  nodeId: string,
+  path: string,
+  message: string,
+  add: FindingSink,
+): void => {
+  if (!isIdentityScale(scale)) {
+    addFinding(add, 'format.unbaked_transform', 'error', `${path}.transform.scale`, message, {
+      entityIds: [nodeId],
+    });
+  }
+};
+
+export const requireUnmirroredCube = (
+  mirror: boolean | undefined,
+  nodeId: string,
+  path: string,
+  targetLabel: string,
+  add: FindingSink,
+): void => {
+  if (mirror) {
+    addFinding(
+      add,
+      'format.unsupported_data',
+      'error',
+      `${path}.mirror`,
+      `${targetLabel} requires mirrored UVs to be baked into explicit face UVs.`,
+      { entityIds: [nodeId] },
+    );
+  }
+};
 
 const clipSampleCount = (clip: ExportAdaptedDocument['animations'][string]): number => {
   const sampleProduct = clip.durationSeconds * clip.fps;

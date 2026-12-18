@@ -130,29 +130,39 @@ const quatSpanError = (
   return 2 * Math.acos(Math.min(1, Math.abs(dot)));
 };
 
-const findVec3SplitIndex = (
-  samples: DecimationSamples,
+const vec3SegmentError = (
+  values: readonly number[],
   start: number,
   end: number,
-  tolerance: number,
-): number => {
-  const { times, values } = samples;
-  const t0 = times[start]!;
-  const duration = times[end]! - t0;
+): ((index: number, alpha: number) => number) => {
   const s = start * 3;
   const e = end * 3;
   const [lx, ly, lz] = [values[s]!, values[s + 1]!, values[s + 2]!];
   const [dx, dy, dz] = [values[e]! - lx, values[e + 1]! - ly, values[e + 2]! - lz];
-  let worstIndex = -1;
-  let worstError = tolerance;
-  for (let index = start + 1; index < end; index += 1) {
-    const alpha = duration <= Number.EPSILON ? 0 : (times[index]! - t0) / duration;
+  return (index, alpha) => {
     const o = index * 3;
-    const error = Math.max(
+    return Math.max(
       Math.abs(values[o]! - (lx + dx * alpha)),
       Math.abs(values[o + 1]! - (ly + dy * alpha)),
       Math.abs(values[o + 2]! - (lz + dz * alpha)),
     );
+  };
+};
+
+const findWorstSplit = (
+  times: readonly number[],
+  start: number,
+  end: number,
+  tolerance: number,
+  errorAt: (index: number, alpha: number) => number,
+): number => {
+  const t0 = times[start]!;
+  const duration = times[end]! - t0;
+  let worstIndex = -1;
+  let worstError = tolerance;
+  for (let index = start + 1; index < end; index += 1) {
+    const alpha = duration <= Number.EPSILON ? 0 : (times[index]! - t0) / duration;
+    const error = errorAt(index, alpha);
     if (!Number.isFinite(error) || error > worstError) {
       worstError = error;
       worstIndex = index;
@@ -161,41 +171,25 @@ const findVec3SplitIndex = (
   return worstIndex;
 };
 
-const findQuatSplitIndex = (
-  samples: DecimationSamples,
-  start: number,
-  end: number,
-  tolerance: number,
-): number => {
-  const { times, values } = samples;
-  const t0 = times[start]!;
-  const duration = times[end]! - t0;
-  const span = buildQuatSpan(values, start, end);
-  let worstIndex = -1;
-  let worstError = tolerance;
-  for (let index = start + 1; index < end; index += 1) {
-    const alpha = duration <= Number.EPSILON ? 0 : (times[index]! - t0) / duration;
-    const error = quatSpanError(span, values, index, alpha);
-    if (!Number.isFinite(error) || error > worstError) {
-      worstError = error;
-      worstIndex = index;
-    }
-  }
-  if (worstIndex >= 0) return worstIndex;
-  const longArc = end - start > 1 && quatAngleAt(values, start, end) > MAX_QUAT_CHORD_RADIANS;
-  return longArc ? Math.floor((start + end) / 2) : -1;
-};
-
 const findSegmentSplitIndex = (
   property: TransformChannelProperty,
   samples: DecimationSamples,
   start: number,
   end: number,
   tolerance: number,
-): number =>
-  property === 'rotation'
-    ? findQuatSplitIndex(samples, start, end, tolerance)
-    : findVec3SplitIndex(samples, start, end, tolerance);
+): number => {
+  const { times, values } = samples;
+  if (property !== 'rotation') {
+    return findWorstSplit(times, start, end, tolerance, vec3SegmentError(values, start, end));
+  }
+  const span = buildQuatSpan(values, start, end);
+  const worstIndex = findWorstSplit(times, start, end, tolerance, (index, alpha) =>
+    quatSpanError(span, values, index, alpha),
+  );
+  if (worstIndex >= 0) return worstIndex;
+  const longArc = end - start > 1 && quatAngleAt(values, start, end) > MAX_QUAT_CHORD_RADIANS;
+  return longArc ? Math.floor((start + end) / 2) : -1;
+};
 
 const clampedAlpha = (time: number, t0: number, duration: number): number => {
   const raw = (time - t0) / duration;
@@ -223,64 +217,6 @@ const segmentScanRange = (
   return [scanStart, scanEnd];
 };
 
-const isValidVec3Segment = (
-  samples: DecimationSamples,
-  start: number,
-  end: number,
-  tolerance: number,
-  t0: number,
-  t1: number,
-  rawStart: number,
-  rawEnd: number,
-): boolean => {
-  const { times, values } = samples;
-  const duration = t1 - t0;
-  const last = times.length - 1;
-  const [scanStart, scanEnd] = segmentScanRange(times, start, end, t0, t1, rawStart, rawEnd);
-  const s = start * 3;
-  const e = end * 3;
-  const [lx, ly, lz] = [values[s]!, values[s + 1]!, values[s + 2]!];
-  const [dx, dy, dz] = [values[e]! - lx, values[e + 1]! - ly, values[e + 2]! - lz];
-  for (let index = scanStart; index <= scanEnd; index += 1) {
-    const t = times[index]!;
-    if ((start > 0 && t < t0) || (end < last && t >= t1)) continue;
-    const alpha = clampedAlpha(t, t0, duration);
-    const o = index * 3;
-    const error = Math.max(
-      Math.abs(values[o]! - (lx + dx * alpha)),
-      Math.abs(values[o + 1]! - (ly + dy * alpha)),
-      Math.abs(values[o + 2]! - (lz + dz * alpha)),
-    );
-    if (!(error <= tolerance)) return false;
-  }
-  return true;
-};
-
-const isValidQuatSegment = (
-  samples: DecimationSamples,
-  start: number,
-  end: number,
-  tolerance: number,
-  t0: number,
-  t1: number,
-  rawStart: number,
-  rawEnd: number,
-): boolean => {
-  const { times, values } = samples;
-  const duration = t1 - t0;
-  if (quatAngleAt(values, start, end) > MAX_QUAT_CHORD_RADIANS) return false;
-  const last = times.length - 1;
-  const [scanStart, scanEnd] = segmentScanRange(times, start, end, t0, t1, rawStart, rawEnd);
-  const span = buildQuatSpan(values, start, end);
-  for (let index = scanStart; index <= scanEnd; index += 1) {
-    const t = times[index]!;
-    if ((start > 0 && t < t0) || (end < last && t >= t1)) continue;
-    const alpha = clampedAlpha(t, t0, duration);
-    if (!(quatSpanError(span, values, index, alpha) <= tolerance)) return false;
-  }
-  return true;
-};
-
 const isValidSegment = (
   property: TransformChannelProperty,
   samples: DecimationSamples,
@@ -288,15 +224,30 @@ const isValidSegment = (
   end: number,
   tolerance: number,
 ): boolean => {
-  const rawStart = samples.times[start]!;
-  const rawEnd = samples.times[end]!;
+  const { times, values } = samples;
+  const rawStart = times[start]!;
+  const rawEnd = times[end]!;
   const t0 = Math.fround(rawStart);
   const t1 = Math.fround(rawEnd);
   if (!(t1 > t0)) return false;
   if (end - start <= 1 && rawStart <= t0 && rawEnd >= t1) return true;
-  return property === 'rotation'
-    ? isValidQuatSegment(samples, start, end, tolerance, t0, t1, rawStart, rawEnd)
-    : isValidVec3Segment(samples, start, end, tolerance, t0, t1, rawStart, rawEnd);
+  let errorAt: (index: number, alpha: number) => number;
+  if (property === 'rotation') {
+    if (quatAngleAt(values, start, end) > MAX_QUAT_CHORD_RADIANS) return false;
+    const span = buildQuatSpan(values, start, end);
+    errorAt = (index, alpha) => quatSpanError(span, values, index, alpha);
+  } else {
+    errorAt = vec3SegmentError(values, start, end);
+  }
+  const duration = t1 - t0;
+  const last = times.length - 1;
+  const [scanStart, scanEnd] = segmentScanRange(times, start, end, t0, t1, rawStart, rawEnd);
+  for (let index = scanStart; index <= scanEnd; index += 1) {
+    const t = times[index]!;
+    if ((start > 0 && t < t0) || (end < last && t >= t1)) continue;
+    if (!(errorAt(index, clampedAlpha(t, t0, duration)) <= tolerance)) return false;
+  }
+  return true;
 };
 
 export interface DecimationDiagnosticContext {

@@ -2,7 +2,7 @@
  * Species-specific crown-lobe leaf cluster mesher, canopy skylight attenuation,
  * and canonical `world_leaf_block` glTF material & quantized primitive compiler.
  */
-import { compareText } from '@ashfox/internal-contracts';
+import { clamp, compareText } from '@ashfox/internal-contracts';
 import type { SurfaceCatalog } from '../../../../compiler/surface/surfaceLookup';
 import {
   emitCrownClusterMesh,
@@ -64,12 +64,14 @@ const attenuateSkyColumn = (
   vol: ChunkVoxelVolume,
   lv: ChunkLeafVolume,
   base: number,
-  h: number,
+  factor: number,
+  cx: number,
+  cz: number,
 ): void => {
   let shadeDrop = 0;
-  for (let ly = h - 1; ly >= 0; ly -= 1) {
+  for (let ly = vol.height - 1; ly >= 0; ly -= 1) {
     const idx = base + ly;
-    if (lv.cells[idx]! > 0) {
+    if (factor > 1 ? hasCoarseLeafCell(lv, factor, cx, ly, cz) : lv.cells[idx]! > 0) {
       shadeDrop = Math.min(108, shadeDrop + 32);
       continue;
     }
@@ -107,33 +109,6 @@ const hasCoarseLeafCell = (
   return false;
 };
 
-const attenuateSkyColumnCoarse = (
-  wood: ReadonlySet<number>,
-  vol: ChunkVoxelVolume,
-  lv: ChunkLeafVolume,
-  factor: number,
-  cx: number,
-  cz: number,
-): void => {
-  const base = ((cz + 1) * vol.stride + (cx + 1)) * vol.height;
-  let shadeDrop = 0;
-  for (let ly = vol.height - 1; ly >= 0; ly -= 1) {
-    const idx = base + ly;
-    if (hasCoarseLeafCell(lv, factor, cx, ly, cz)) {
-      shadeDrop = Math.min(108, shadeDrop + 32);
-      continue;
-    }
-    const solidCode = vol.layers[idx]!;
-    if (solidCode !== 0 && !wood.has(solidCode - 1)) {
-      shadeDrop = 0;
-      continue;
-    }
-    if (shadeDrop <= 0 || solidCode !== 0) continue;
-    const cur = vol.skyLight[idx]!;
-    if (cur > 96) vol.skyLight[idx] = Math.min(cur, Math.max(96, cur - shadeDrop));
-  }
-};
-
 /**
  * Attenuates `vol.skyLight` beneath leaf columns BEFORE terrain lighting bakes so forest floors
  * receive genuine dappled canopy shade without ever brightening caves or bleeding through ground.
@@ -148,34 +123,18 @@ export const attenuateSkyLightUnderLeaves = (
   if (factor > 1) {
     for (let cz = 0; cz < vol.n; cz += 1) {
       for (let cx = 0; cx < vol.n; cx += 1) {
-        attenuateSkyColumnCoarse(wood, vol, lv, factor, cx, cz);
+        const base = ((cz + 1) * vol.stride + (cx + 1)) * vol.height;
+        attenuateSkyColumn(wood, vol, lv, base, factor, cx, cz);
       }
     }
     return;
   }
   const s = vol.stride;
-  const h = vol.height;
   for (let pz = 0; pz < s; pz += 1) {
     for (let px = 0; px < s; px += 1) {
-      attenuateSkyColumn(wood, vol, lv, leafVoxelIndex(lv, px, 0, pz), h);
+      attenuateSkyColumn(wood, vol, lv, leafVoxelIndex(lv, px, 0, pz), 1, 0, 0);
     }
   }
-};
-
-const clampCoord = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
-
-const isOwnedByChunk = (
-  cx: number,
-  cz: number,
-  originX: number,
-  originZ: number,
-  spanM: number,
-  worldHalf: number,
-): boolean => {
-  const eps = 1e-4;
-  const ox = clampCoord(cx, -worldHalf, worldHalf - eps);
-  const oz = clampCoord(cz, -worldHalf, worldHalf - eps);
-  return ox >= originX && ox < originX + spanM && oz >= originZ && oz < originZ + spanM;
 };
 
 const fallbackVariantLobes = (
@@ -262,7 +221,16 @@ const appendEntryCrownLobes = (
       entry.stamp.mirrorX,
       treeId,
     );
-    if (isOwnedByChunk(worldLobe.center[0], worldLobe.center[2], originX, originZ, spanM, half)) {
+    if (
+      isWorldPointOwnedByChunk(
+        worldLobe.center[0],
+        worldLobe.center[2],
+        originX,
+        originZ,
+        spanM,
+        half,
+      )
+    ) {
       out.push(worldLobe);
     }
   }
@@ -298,9 +266,9 @@ const sampleWorldOcclusion = (
   const cx = Math.floor((wx - vol.originX) / vol.stepM);
   const ly = Math.floor((wy - vol.minY) / vol.stepY);
   const cz = Math.floor((wz - vol.originZ) / vol.stepM);
-  const px = clampCoord(cx + 1, 0, vol.stride - 1);
-  const pz = clampCoord(cz + 1, 0, vol.stride - 1);
-  const ply = clampCoord(ly, 0, vol.height - 1);
+  const px = clamp(cx + 1, 0, vol.stride - 1);
+  const pz = clamp(cz + 1, 0, vol.stride - 1);
+  const ply = clamp(ly, 0, vol.height - 1);
   const sky = vol.skyLight[(pz * vol.stride + px) * vol.height + ply]! / 255;
   let blocked = false;
   let contactDark = 1;

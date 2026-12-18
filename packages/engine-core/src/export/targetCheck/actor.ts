@@ -4,7 +4,7 @@ import type { ExportAdaptedDocument } from '../adapter';
 import { isMirrorScale } from '../adapter/mirrorBake';
 import { isIdentityPosition, isIdentityScale } from '../../math/vec3';
 import type { FindingSink } from '../../validation/contract';
-import { addFinding } from './animation';
+import { addFinding, requireIdentityScale, requireUnmirroredCube } from './animation';
 
 type ActorCube = Extract<ProjectDocument['scene']['nodes'][string], { kind: 'cube' }>;
 
@@ -25,16 +25,7 @@ const validateActorCubeUv = (
       { entityIds: [nodeId] },
     );
   }
-  if (node.mirror) {
-    addFinding(
-      add,
-      'format.unsupported_data',
-      'error',
-      `${path}.mirror`,
-      `${targetName} cube export requires mirrored UVs to be baked into explicit face UVs.`,
-      { entityIds: [nodeId] },
-    );
-  }
+  requireUnmirroredCube(node.mirror, nodeId, path, `${targetName} cube export`, add);
   for (const direction of CUBE_FACE_DIRECTIONS) {
     const face = node.faces[direction];
     if (node.boxUv && (!face.enabled || (face.rotation ?? 0) !== 0)) {
@@ -102,16 +93,13 @@ const validateActorCube = (
   textureCount: number,
   add: FindingSink,
 ): void => {
-  if (!isIdentityScale(node.transform.scale)) {
-    addFinding(
-      add,
-      'format.unbaked_transform',
-      'error',
-      `${path}.transform.scale`,
-      `${targetName} cube scale must be baked into bounds.`,
-      { entityIds: [nodeId] },
-    );
-  }
+  requireIdentityScale(
+    node.transform.scale,
+    nodeId,
+    path,
+    `${targetName} cube scale must be baked into bounds.`,
+    add,
+  );
   validateActorCubeUv(node, nodeId, path, targetName, add);
   const hasTexturedFace = CUBE_FACE_DIRECTIONS.some(
     (d) => node.faces[d].enabled && node.faces[d].textureId !== null,
@@ -136,16 +124,13 @@ const validateActorPlane = (
   textureCount: number,
   add: FindingSink,
 ): void => {
-  if (!isIdentityScale(node.transform.scale)) {
-    addFinding(
-      add,
-      'format.unbaked_transform',
-      'error',
-      `${path}.transform.scale`,
-      `${targetName} plane scale must be baked into size.`,
-      { entityIds: [nodeId] },
-    );
-  }
+  requireIdentityScale(
+    node.transform.scale,
+    nodeId,
+    path,
+    `${targetName} plane scale must be baked into size.`,
+    add,
+  );
   let textured = false;
   for (const direction of PLANE_FACE_DIRECTIONS) {
     const face = node.faces[direction];
@@ -218,16 +203,13 @@ const validateActorNamedNode = (
         { entityIds: [nodeId] },
       );
     }
-    if (!isIdentityScale(node.transform.scale)) {
-      addFinding(
-        add,
-        'format.unbaked_transform',
-        'error',
-        `${path}.transform.scale`,
-        `${targetName} locators cannot carry scale.`,
-        { entityIds: [nodeId] },
-      );
-    }
+    requireIdentityScale(
+      node.transform.scale,
+      nodeId,
+      path,
+      `${targetName} locators cannot carry scale.`,
+      add,
+    );
     return;
   }
   const mirrored =

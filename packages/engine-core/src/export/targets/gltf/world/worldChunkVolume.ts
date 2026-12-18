@@ -96,9 +96,7 @@ export const setVoxelLocal = (
 ): void => {
   const px = cx + 1;
   const pz = cz + 1;
-  if (px < 0 || px >= vol.stride || pz < 0 || pz >= vol.stride || ly < 0 || ly >= vol.height) {
-    return;
-  }
+  if (!inVolume(vol, px, ly, pz)) return;
   const idx = voxelIndex(vol, px, ly, pz);
   if (!Number.isInteger(layer) || layer < 0 || layer >= 65535)
     throw new RangeError('Invalid voxel surface layer ' + layer);
@@ -126,9 +124,7 @@ export const clearVoxelLocal = (
 ): void => {
   const px = cx + 1;
   const pz = cz + 1;
-  if (px < 0 || px >= vol.stride || pz < 0 || pz >= vol.stride || ly < 0 || ly >= vol.height) {
-    return;
-  }
+  if (!inVolume(vol, px, ly, pz)) return;
   const idx = voxelIndex(vol, px, ly, pz);
   if (vol.barkAxes.size) vol.barkAxes.delete(idx);
   vol.layers[idx] = 0;
@@ -172,9 +168,7 @@ export const getLayerLocal = (
 ): number => {
   const px = cx + 1;
   const pz = cz + 1;
-  if (px < 0 || px >= vol.stride || pz < 0 || pz >= vol.stride || ly < 0 || ly >= vol.height) {
-    return -1;
-  }
+  if (!inVolume(vol, px, ly, pz)) return -1;
   const v = vol.layers[voxelIndex(vol, px, ly, pz)]!;
   return v === 0 ? -1 : v - 1;
 };
