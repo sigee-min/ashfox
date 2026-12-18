@@ -55,7 +55,7 @@ export const buildWorldWindowMaterial = (
   night: number,
   tone: WorldWindowTone = 'amber',
 ): GltfMaterial => {
-  const strength = near ? 0.17 : 0.85;
+  const strength = 0.85;
   const emissive = WINDOW_TONE_EMISSIVE[tone];
   const baseName = near ? 'world_window_glass' : 'world_window_distant';
   const isUnlit = tone === 'unlit';

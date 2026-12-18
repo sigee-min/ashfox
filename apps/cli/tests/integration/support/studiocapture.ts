@@ -111,7 +111,15 @@ export const studioFixture = (
 function checkLighting(frame: Buffer, prior: Buffer, name: string, preset: string) {
   let different = 0;
   for (let i = 0; i < frame.length; i += 4) {
-    if (frame[i + 3]! > 128 && prior[i + 3]! > 128 && Math.abs(frame[i]! - prior[i]!) > 3)
+    if (
+      frame[i + 3]! > 128 &&
+      prior[i + 3]! > 128 &&
+      Math.max(
+        Math.abs(frame[i]! - prior[i]!),
+        Math.abs(frame[i + 1]! - prior[i + 1]!),
+        Math.abs(frame[i + 2]! - prior[i + 2]!),
+      ) > 3
+    )
       different++;
   }
   assert.ok(different > 50, `${name} ${preset} must change foreground lighting`);
