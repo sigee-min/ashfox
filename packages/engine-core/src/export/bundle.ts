@@ -52,14 +52,13 @@ export const createCompactJsonExportFile = (
   });
 
 // Only encoder results bypass the defensive copy in snapshotExportFile.
-const ownedBinaryBuffers = new WeakSet<Uint8Array>();
+const ownedBinaryBuffers = new WeakMap<OwnedExportFile, Uint8Array>();
 
 interface OwnedPngFile {
   readonly kind: 'owned-png';
   readonly path: string;
   readonly role: 'texture';
   readonly contentType: 'image/png';
-  readonly data: Uint8Array;
   readonly textureBinding: BaseTextureBinding;
 }
 
@@ -68,12 +67,17 @@ interface OwnedGlbFile {
   readonly path: string;
   readonly role: BinaryExportFile['role'];
   readonly contentType: BinaryExportFile['contentType'];
-  readonly data: Uint8Array;
   readonly textureBinding: null;
   digest(): string;
 }
 
 type OwnedExportFile = OwnedPngFile | OwnedGlbFile;
+
+const requireOwnedBytes = (file: OwnedExportFile): Uint8Array => {
+  const data = ownedBinaryBuffers.get(file);
+  if (!data) throw new TypeError('Owned binary file has already been transferred.');
+  return data;
+};
 
 const encodeOwnedPng = (
   document: ExportAdaptedDocument,
@@ -85,15 +89,15 @@ const encodeOwnedPng = (
   if (texture.source.contentHash !== digest || texture.source.byteLength !== bytes.byteLength) {
     throw new Error(`Texture "${texture.id}" failed canonical PNG lineage validation.`);
   }
-  ownedBinaryBuffers.add(bytes);
-  return {
+  const owned: OwnedPngFile = Object.freeze({
     kind: 'owned-png',
     path,
     role: 'texture',
     contentType: 'image/png',
-    data: bytes,
     textureBinding: binding,
-  };
+  });
+  ownedBinaryBuffers.set(owned, bytes);
+  return owned;
 };
 
 export const encodeOwnedGlb = (
@@ -101,26 +105,27 @@ export const encodeOwnedGlb = (
   compiled: CompiledGltf,
 ): OwnedGlbFile => {
   const data = buildGlb(compiled.document, compiled.binary);
-  ownedBinaryBuffers.add(data);
-  return {
+  const owned: OwnedGlbFile = Object.freeze({
     kind: 'owned-glb',
-    ...file,
-    data,
+    path: file.path,
+    role: file.role,
+    contentType: file.contentType,
     textureBinding: null,
-    digest: () => sha256ByteDigest(data),
-  };
+    digest: () => sha256ByteDigest(requireOwnedBytes(owned)),
+  });
+  ownedBinaryBuffers.set(owned, data);
+  return owned;
 };
 
 const takeOwnedFile = (file: OwnedExportFile): BinaryExportFile => {
-  if (!ownedBinaryBuffers.delete(file.data)) {
-    throw new TypeError('Owned binary file has already been transferred.');
-  }
+  const data = requireOwnedBytes(file);
+  ownedBinaryBuffers.delete(file);
   return Object.freeze({
     kind: 'binary',
     role: file.role,
     path: file.path,
     contentType: file.contentType,
-    data: file.data,
+    data,
   });
 };
 

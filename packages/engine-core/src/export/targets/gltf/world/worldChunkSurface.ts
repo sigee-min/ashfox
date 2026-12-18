@@ -295,11 +295,11 @@ export const pushChunkLodMesh = (
   return {
     tier,
     terrain,
-    windows: pushChunkWindowMesh(writer, meshes, name, reg, bounds, windowMatIdx, toneMats),
     ...pushWaterMesh(writer, meshes, name, waterSlices, waterBodyMats, materials, matCache),
     flora: pushFloraMesh(writer, meshes, name, reg, bounds, floraMatIdx),
     ...pushTreeWoodMesh(writer, meshes, name, tier, reg, bounds),
     ...pushLeavesMesh(writer, meshes, name, tier, reg, bounds, leafMatIdx),
+    windows: pushChunkWindowMesh(writer, meshes, name, reg, bounds, windowMatIdx, toneMats),
     bounds,
   };
 };
