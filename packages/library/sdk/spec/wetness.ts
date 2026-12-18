@@ -37,27 +37,19 @@ export const WETNESS_TUNING = Object.freeze({
 /** Canonical engine-agnostic wetness tuning contract (Layer 1 spec SSOT). */
 export type WetnessTuningSpec = typeof WETNESS_TUNING;
 
-/** Integration time constants and puddle curve projected from `WETNESS_TUNING` for runtime controllers. */
-export const WETNESS_DYNAMICS = Object.freeze({
-  wetSaturationRain: WETNESS_TUNING.wetSaturationRain,
-  puddleThreshold: WETNESS_TUNING.puddleThreshold,
-  puddleMaxCoverage: WETNESS_TUNING.puddleMaxCoverage,
-  rainRampSec: WETNESS_TUNING.rainRampSec,
-  wettingSec: WETNESS_TUNING.wettingSec,
-  dryingSec: WETNESS_TUNING.dryingSec,
-  puddleFillSec: WETNESS_TUNING.puddleFillSec,
-  puddleDrainSec: WETNESS_TUNING.puddleDrainSec,
-});
-
-export type WetnessDynamicsSpec = typeof WETNESS_DYNAMICS;
-
-/** Canonical uniform names every engine binds for the wetness shader core. */
-export const WETNESS_UNIFORMS = Object.freeze({
-  rainIntensity: 'uAshfoxRainIntensity',
-  surfaceWetness: 'uAshfoxSurfaceWetness',
-  puddleCoverage: 'uAshfoxPuddleCoverage',
-  rippleTime: 'uAshfoxRippleTime',
-});
+/** Integration time constants and puddle curve shared from `WETNESS_TUNING`. */
+export type WetnessDynamicsSpec = Pick<
+  WetnessTuningSpec,
+  | 'wetSaturationRain'
+  | 'puddleThreshold'
+  | 'puddleMaxCoverage'
+  | 'rainRampSec'
+  | 'wettingSec'
+  | 'dryingSec'
+  | 'puddleFillSec'
+  | 'puddleDrainSec'
+>;
+export const WETNESS_DYNAMICS: WetnessDynamicsSpec = WETNESS_TUNING;
 
 const toUnit = (value: unknown, fallback: number): number => {
   if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
@@ -214,7 +206,7 @@ export const stepWetnessState = (
 const WETNESS_RIPPLE_WRAP_SEC = 3600;
 
 /**
- * Canonical global rain wetness runtime controller shared across worlds and downstream rain VFX.
+ * Canonical global rain/snow/ash wetness and precipitation state controller.
  * Integrates rain ramp, surface wetting/drying, puddle lag/drainage, and ripple phase time.
  */
 export class WetnessController {
@@ -224,41 +216,52 @@ export class WetnessController {
   private targetDrops = 0;
   private snowIntensity = 0;
   private targetSnow = 0;
+  private ashIntensity = 0;
   private rippleTime = 0;
   private readonly dynamics: WetnessDynamicsSpec;
 
   constructor(
     initial: Partial<AshfoxWetnessState> = DEFAULT_WETNESS_STATE,
-    dynamics: WetnessDynamicsSpec = WETNESS_DYNAMICS,
+    dynamics: WetnessDynamicsSpec = WETNESS_TUNING,
   ) {
     this.state = normalizeWetnessState(initial);
-    this.targetRain = this.state.rainIntensity;
-    this.drops = this.targetDrops = this.targetRain;
+    this.drops = this.targetDrops = this.targetRain = this.state.rainIntensity;
     this.dynamics = dynamics;
   }
 
   getState(): AshfoxWetnessState {
     return this.state;
   }
-
-  getTargetRain(): number {
-    return this.targetRain;
-  }
-
   getSnowIntensity(): number {
     return this.snowIntensity;
   }
-
-  getTargetSnow(): number {
-    return this.targetSnow;
-  }
-
   getRippleTime(): number {
     return this.rippleTime;
   }
-
   getDropIntensity(): number {
     return this.drops;
+  }
+
+  applyProfile(row: WeatherTarget): void {
+    this.ashIntensity = row.precipKind === 'ash' ? toUnit(row.precipIntensity, 1) : 0;
+    const drops = row.precipKind === 'rain' ? toUnit(row.precipIntensity, 1) : 0;
+    this.setTargetRain(weatherRainTarget(row), drops);
+    this.setTargetSnow(weatherSnowTarget(row));
+  }
+
+  resolvePrecipitation(
+    hint: WorldPrecipKind | undefined,
+    epsilon: number,
+  ): { readonly kind: WorldPrecipKind; readonly intensity: number } {
+    if (this.ashIntensity > epsilon) return { kind: 'ash', intensity: this.ashIntensity };
+    if (this.drops <= epsilon && this.snowIntensity <= epsilon)
+      return { kind: 'none', intensity: 0 };
+    const useSnow =
+      (hint === 'snow' && this.snowIntensity > epsilon) ||
+      (!(hint === 'rain' && this.drops > epsilon) && this.snowIntensity > this.drops);
+    return useSnow
+      ? { kind: 'snow', intensity: this.snowIntensity }
+      : { kind: 'rain', intensity: this.drops };
   }
 
   setTargetRain(intensity: number, drops = intensity): void {
@@ -268,13 +271,6 @@ export class WetnessController {
 
   setTargetSnow(intensity: number): void {
     this.targetSnow = toUnit(intensity, 0);
-  }
-
-  setSnowIntensity(intensity: number): number {
-    const clamped = toUnit(intensity, 0);
-    this.snowIntensity = clamped;
-    this.targetSnow = clamped;
-    return clamped;
   }
 
   setWetness(partial: Partial<AshfoxWetnessState>): AshfoxWetnessState {
@@ -287,12 +283,10 @@ export class WetnessController {
 
   update(dt: number): AshfoxWetnessState {
     if (!Number.isFinite(dt) || dt <= 0) return this.state;
+    const decay = Math.exp(-dt / this.dynamics.rainRampSec);
     this.state = stepWetnessState(this.state, this.targetRain, dt, this.dynamics);
-    this.drops =
-      this.targetDrops +
-      (this.drops - this.targetDrops) * Math.exp(-dt / this.dynamics.rainRampSec);
+    this.drops = this.targetDrops + (this.drops - this.targetDrops) * decay;
     if (this.snowIntensity !== this.targetSnow) {
-      const decay = Math.exp(-dt / this.dynamics.rainRampSec);
       this.snowIntensity = this.targetSnow + (this.snowIntensity - this.targetSnow) * decay;
       if (Math.abs(this.snowIntensity - this.targetSnow) < 1e-6) {
         this.snowIntensity = this.targetSnow;
@@ -369,57 +363,47 @@ const ROOF_HEADROOM_M = 0.35;
 const OVERHANG_EAVE_M = 0.5;
 const OVERHANG_EAVE_EXPOSURE = 0.28;
 
+const SHELTER_KINDS = new Set(['structure', 'overhang', 'bridge']);
+
+function shelterAxisRange(
+  lo: number,
+  hi: number,
+  origin: number,
+  cellSize: number,
+  limit: number,
+): readonly [number, number] {
+  const a = Math.max(0, Math.floor((lo - origin) / cellSize));
+  const b = Math.min(limit - 1, Math.floor((hi - 1e-4 - origin) / cellSize));
+  if (b >= a) return [a, b];
+  const mid = Math.max(0, Math.min(limit - 1, Math.floor(((lo + hi) * 0.5 - origin) / cellSize)));
+  return [mid, mid];
+}
+
 function buildShelterColumnGrid(colliders: readonly WetShelterBox[]): ShelterColumnGrid | null {
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minZ = Infinity;
-  let maxZ = -Infinity;
-  let count = 0;
-  for (let i = 0; i < colliders.length; i += 1) {
-    const c = colliders[i]!;
-    if (c.kind !== 'structure' && c.kind !== 'overhang' && c.kind !== 'bridge') continue;
-    count += 1;
+  const boxes = colliders.filter((c) => SHELTER_KINDS.has(c.kind));
+  if (boxes.length === 0) return null;
+  let [minX, maxX, minZ, maxZ] = [Infinity, -Infinity, Infinity, -Infinity];
+  for (const c of boxes) {
     if (c.min[0] < minX) minX = c.min[0];
     if (c.max[0] > maxX) maxX = c.max[0];
     if (c.min[2] < minZ) minZ = c.min[2];
     if (c.max[2] > maxZ) maxZ = c.max[2];
   }
-  if (count === 0) return null;
-  const spanX = Math.max(SHELTER_CELL_M, maxX - minX);
-  const spanZ = Math.max(SHELTER_CELL_M, maxZ - minZ);
-  const cellSize = Math.max(
-    SHELTER_CELL_M,
-    Math.ceil((Math.max(spanX, spanZ) / SHELTER_MAX_GRID_DIM) * 2) * 0.5,
-  );
+  const span = Math.max(SHELTER_CELL_M, maxX - minX, maxZ - minZ);
+  const cellSize = Math.max(SHELTER_CELL_M, Math.ceil((span / SHELTER_MAX_GRID_DIM) * 2) * 0.5);
   const originX = Math.floor(minX / cellSize) * cellSize;
   const originZ = Math.floor(minZ / cellSize) * cellSize;
   const cols = Math.max(1, Math.ceil((maxX - originX) / cellSize));
   const rows = Math.max(1, Math.ceil((maxZ - originZ) / cellSize));
-  const maxTopY = new Float32Array(cols * rows);
-  maxTopY.fill(-Infinity);
-  for (let i = 0; i < colliders.length; i += 1) {
-    const c = colliders[i]!;
-    if (c.kind !== 'structure' && c.kind !== 'overhang' && c.kind !== 'bridge') continue;
-    let gx0 = Math.max(0, Math.floor((c.min[0] - originX) / cellSize));
-    let gx1 = Math.min(cols - 1, Math.floor((c.max[0] - 1e-4 - originX) / cellSize));
-    let gz0 = Math.max(0, Math.floor((c.min[2] - originZ) / cellSize));
-    let gz1 = Math.min(rows - 1, Math.floor((c.max[2] - 1e-4 - originZ) / cellSize));
-    if (gx1 < gx0)
-      gx0 = gx1 = Math.max(
-        0,
-        Math.min(cols - 1, Math.floor(((c.min[0] + c.max[0]) * 0.5 - originX) / cellSize)),
-      );
-    if (gz1 < gz0)
-      gz0 = gz1 = Math.max(
-        0,
-        Math.min(rows - 1, Math.floor(((c.min[2] + c.max[2]) * 0.5 - originZ) / cellSize)),
-      );
+  const maxTopY = new Float32Array(cols * rows).fill(-Infinity);
+  for (const c of boxes) {
+    const [gx0, gx1] = shelterAxisRange(c.min[0], c.max[0], originX, cellSize, cols);
+    const [gz0, gz1] = shelterAxisRange(c.min[2], c.max[2], originZ, cellSize, rows);
     const topY = c.max[1];
     for (let gz = gz0; gz <= gz1; gz += 1) {
       const rowOff = gz * cols;
       for (let gx = gx0; gx <= gx1; gx += 1) {
-        const idx = rowOff + gx;
-        if (topY > maxTopY[idx]!) maxTopY[idx] = topY;
+        if (topY > maxTopY[rowOff + gx]!) maxTopY[rowOff + gx] = topY;
       }
     }
   }
@@ -459,15 +443,14 @@ function isColumnOpenAtY(
   );
 }
 
-function isInsideSubterraneanSpan(
+function subSpansAt(
   chunk: WetShelterChunk,
   manifest: WetShelterPartition,
   x: number,
-  y: number,
   z: number,
-): boolean {
+): readonly { readonly floorY: number; readonly ceilingY: number }[] | undefined {
   const sub = chunk.subData;
-  if (!sub || sub.subRes <= 0) return false;
+  if (!sub || sub.subRes <= 0) return undefined;
   const halfSz = manifest.size * 0.5;
   const ox = -halfSz + chunk.cx * manifest.chunkSize;
   const oz = -halfSz + chunk.cz * manifest.chunkSize;
@@ -479,13 +462,7 @@ function isInsideSubterraneanSpan(
     0,
     Math.min(sub.subRes - 1, Math.floor(((z - oz) / manifest.chunkSize) * sub.subRes)),
   );
-  const spans = sub.byCell.get(lz * sub.subRes + lx);
-  if (!spans) return false;
-  for (let i = 0; i < spans.length; i += 1) {
-    const s = spans[i]!;
-    if (y >= s.floorY - 0.8 && y <= s.ceilingY + 0.35) return true;
-  }
-  return false;
+  return sub.byCell.get(lz * sub.subRes + lx);
 }
 
 /**
@@ -503,60 +480,31 @@ export function queryChunkWetExposure(
   neighbor?: ShelterGridAt,
 ): number {
   if (!chunk) return 1;
-  if (isInsideSubterraneanSpan(chunk, manifest, x, y, z)) return 0;
-  const colliders = chunk.boxColliders;
-  if (!colliders.length) return 1;
-  const grid = getShelterColumnGrid(colliders);
+  const spans = subSpansAt(chunk, manifest, x, z);
+  if (spans?.some((s) => y >= s.floorY - 0.8 && y <= s.ceilingY + 0.35)) return 0;
+  const grid = chunk.boxColliders.length ? getShelterColumnGrid(chunk.boxColliders) : null;
   if (!grid) return 1;
-  const fx = (x - grid.minX) / grid.cellSize;
-  const fz = (z - grid.minZ) / grid.cellSize;
-  const gx = Math.floor(fx);
-  const gz = Math.floor(fz);
+  const gx = Math.floor((x - grid.minX) / grid.cellSize);
+  const gz = Math.floor((z - grid.minZ) / grid.cellSize);
   if (gx < 0 || gx >= grid.cols || gz < 0 || gz >= grid.rows) return 1;
   if (grid.maxTopY[gz * grid.cols + gx]! < y + ROOF_HEADROOM_M) return 1;
   const cellMinX = grid.minX + gx * grid.cellSize;
   const cellMinZ = grid.minZ + gz * grid.cellSize;
+  const edges: readonly (readonly [number, number, number])[] = [
+    [-1, 0, x - cellMinX],
+    [1, 0, cellMinX + grid.cellSize - x],
+    [0, -1, z - cellMinZ],
+    [0, 1, cellMinZ + grid.cellSize - z],
+  ];
   let minOpenEdge = Infinity;
-  if (isColumnOpenAtY(grid, gx - 1, gz, y, neighbor))
-    minOpenEdge = Math.min(minOpenEdge, x - cellMinX);
-  if (isColumnOpenAtY(grid, gx + 1, gz, y, neighbor))
-    minOpenEdge = Math.min(minOpenEdge, cellMinX + grid.cellSize - x);
-  if (isColumnOpenAtY(grid, gx, gz - 1, y, neighbor))
-    minOpenEdge = Math.min(minOpenEdge, z - cellMinZ);
-  if (isColumnOpenAtY(grid, gx, gz + 1, y, neighbor))
-    minOpenEdge = Math.min(minOpenEdge, cellMinZ + grid.cellSize - z);
-  if (minOpenEdge < OVERHANG_EAVE_M) {
-    return OVERHANG_EAVE_EXPOSURE * (1 - Math.max(0, minOpenEdge) / OVERHANG_EAVE_M);
+  for (const [dx, dz, dist] of edges) {
+    if (isColumnOpenAtY(grid, gx + dx, gz + dz, y, neighbor) && dist < minOpenEdge) {
+      minOpenEdge = dist;
+    }
   }
-  return 0;
-}
-
-function subCeilingTopAt(
-  chunk: WetShelterChunk,
-  manifest: WetShelterPartition,
-  x: number,
-  z: number,
-): number {
-  const sub = chunk.subData;
-  if (!sub || sub.subRes <= 0) return -Infinity;
-  const halfSz = manifest.size * 0.5;
-  const ox = -halfSz + chunk.cx * manifest.chunkSize;
-  const oz = -halfSz + chunk.cz * manifest.chunkSize;
-  const lx = Math.max(
-    0,
-    Math.min(sub.subRes - 1, Math.floor(((x - ox) / manifest.chunkSize) * sub.subRes)),
-  );
-  const lz = Math.max(
-    0,
-    Math.min(sub.subRes - 1, Math.floor(((z - oz) / manifest.chunkSize) * sub.subRes)),
-  );
-  const spans = sub.byCell.get(lz * sub.subRes + lx);
-  if (!spans) return -Infinity;
-  let topY = -Infinity;
-  for (let i = 0; i < spans.length; i += 1) {
-    if (spans[i]!.ceilingY > topY) topY = spans[i]!.ceilingY;
-  }
-  return topY;
+  return minOpenEdge < OVERHANG_EAVE_M
+    ? OVERHANG_EAVE_EXPOSURE * (1 - Math.max(0, minOpenEdge) / OVERHANG_EAVE_M)
+    : 0;
 }
 
 /**
@@ -571,10 +519,11 @@ export function queryChunkOccluderTop(
   z: number,
 ): number {
   if (!chunk) return -Infinity;
-  let topY = subCeilingTopAt(chunk, manifest, x, z);
-  const colliders = chunk.boxColliders;
-  if (!colliders.length) return topY;
-  const grid = getShelterColumnGrid(colliders);
+  let topY = -Infinity;
+  for (const s of subSpansAt(chunk, manifest, x, z) ?? []) {
+    if (s.ceilingY > topY) topY = s.ceilingY;
+  }
+  const grid = chunk.boxColliders.length ? getShelterColumnGrid(chunk.boxColliders) : null;
   if (!grid) return topY;
   const gx = Math.floor((x - grid.minX) / grid.cellSize);
   const gz = Math.floor((z - grid.minZ) / grid.cellSize);

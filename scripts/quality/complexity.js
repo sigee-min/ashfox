@@ -2,8 +2,8 @@
 
 const path = require('node:path');
 const ts = require('typescript');
-const { collectTypeScriptFiles, compareText } = require('../shared');
-const { getSourceAst } = require('./astCache');
+const { compareText } = require('../shared');
+const { getSourceAst } = require('./workspaceContext');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const LOGICAL_OPERATORS = new Set([
@@ -181,11 +181,16 @@ const exceedances = (metrics, policy) => {
 
 const runComplexityVisitor = (ctx) => {
   const policy = ctx.manifest().quality.complexity;
-  const scopeRoots = policy.scopes.map((scope) => path.join(ctx.repoRoot, scope));
-  const metrics = collectTypeScriptFiles(scopeRoots, { includeDeclarations: false }).flatMap(
-    (file) =>
+  const metrics = ctx
+    .sourceFiles()
+    .filter((file) => {
+      if (file.endsWith('.d.ts')) return false;
+      const rel = path.relative(ctx.repoRoot, file).replace(/\\/g, '/');
+      return policy.scopes.some((scope) => rel.startsWith(scope));
+    })
+    .flatMap((file) =>
       functionMetrics(path.relative(ctx.repoRoot, file).replace(/\\/g, '/'), ctx.readSource(file)),
-  );
+    );
   const current = exceedances(metrics, policy);
   return {
     policy,

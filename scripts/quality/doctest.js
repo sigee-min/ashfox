@@ -8,28 +8,21 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { register } = require('../tests/tsRegister');
-const { compareText } = require('../shared');
+const { collectDirectoryFiles } = require('../shared');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const DOC_SCOPES = Object.freeze(['docs']);
 const FENCE_PATTERN = /^(`{3,})ashfox(?:[ \t]+([^\r\n]*))?\r?\n([\s\S]*?)^\1[ \t]*$/gm;
 
-const walkMarkdownFiles = (root = ROOT, scopes = DOC_SCOPES) => {
-  const files = [];
-  const visit = (directory) => {
-    if (!fs.existsSync(directory)) return;
-    const entries = fs
-      .readdirSync(directory, { withFileTypes: true })
-      .sort((left, right) => compareText(left.name, right.name));
-    for (const entry of entries) {
-      const full = path.join(directory, entry.name);
-      if (entry.isDirectory()) visit(full);
-      else if (entry.isFile() && entry.name.endsWith('.md')) files.push(full);
-    }
-  };
-  for (const scope of scopes) visit(path.join(root, scope));
-  return files;
-};
+const walkMarkdownFiles = (root = ROOT, scopes = DOC_SCOPES) =>
+  scopes.flatMap((scope) => {
+    const dir = path.join(root, scope);
+    return fs.existsSync(dir)
+      ? collectDirectoryFiles(dir, { extensions: ['.md'], ignoredDirs: [] }).map(
+          (entry) => entry.fullPath,
+        )
+      : [];
+  });
 
 const extractAshfoxBlocks = (markdown, fileLabel) => {
   const blocks = [];
@@ -51,25 +44,13 @@ const extractAshfoxBlocks = (markdown, fileLabel) => {
 const loadStdFilesFromDisk = (root = ROOT) => {
   const packages = path.join(root, 'packages');
   const stdRoot = path.join(packages, 'library', 'std');
-  const files = [];
-  const visit = (directory) => {
-    if (!fs.existsSync(directory)) return;
-    const entries = fs
-      .readdirSync(directory, { withFileTypes: true })
-      .sort((left, right) => compareText(left.name, right.name));
-    for (const entry of entries) {
-      const full = path.join(directory, entry.name);
-      if (entry.isDirectory()) visit(full);
-      else if (entry.isFile() && entry.name.endsWith('.ashfox')) {
-        files.push({
-          path: path.relative(packages, full).split(path.sep).join('/'),
-          source: fs.readFileSync(full, 'utf8'),
-        });
-      }
-    }
-  };
-  visit(stdRoot);
-  return files;
+  if (!fs.existsSync(stdRoot)) return [];
+  return collectDirectoryFiles(stdRoot, { extensions: ['.ashfox'], ignoredDirs: [] }).map(
+    ({ fullPath }) => ({
+      path: path.relative(packages, fullPath).split(path.sep).join('/'),
+      source: fs.readFileSync(fullPath, 'utf8'),
+    }),
+  );
 };
 
 const BUCKET_BY_KIND = Object.freeze({

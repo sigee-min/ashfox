@@ -79,7 +79,6 @@ export {
   DEFAULT_WETNESS_STATE,
   WETNESS_DYNAMICS,
   WETNESS_TUNING,
-  WETNESS_UNIFORMS,
   WetnessController,
   normalizeWetnessState,
   queryChunkOccluderTop,

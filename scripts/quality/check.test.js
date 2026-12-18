@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { collectDirectoryFiles } = require('../shared');
-const { createWorkspaceContext } = require('./workspaceContext');
+const { createWorkspaceContext, getProgram, getVirtualProgram } = require('./workspaceContext');
 const { readDevelopmentManifest } = require('./manifest');
 const {
   dependencyPolicyViolations,
@@ -189,6 +189,23 @@ try {
   const firstFiles = wsCtx.sourceFiles();
   assert.equal(firstFiles, wsCtx.sourceFiles());
   assert.equal(wsCtx.ast(firstFiles[0]), wsCtx.ast(firstFiles[0]));
+
+  // Cold, warm, and edited program reuse keyed by root, options, scriptKind, and content revision.
+  const progFile = path.join(ctxFixture, 'prog.ts');
+  fs.writeFileSync(progFile, 'export const v = 1;\n');
+  const progOpts = { noLib: true, target: 99 };
+  const pCold = getProgram({ root: ctxFixture, fileNames: [progFile], options: progOpts });
+  const pWarm = getProgram({ root: ctxFixture, fileNames: [progFile], options: progOpts });
+  assert.equal(pCold, pWarm, 'warm getProgram must reuse cached program');
+  fs.writeFileSync(progFile, 'export const v = 2;\n');
+  const pEdited = getProgram({ root: ctxFixture, fileNames: [progFile], options: progOpts });
+  assert.notEqual(pEdited, pCold, 'edited file content must invalidate cached program');
+
+  const vCold = getVirtualProgram('virtual.ts', 'export const a = 1;');
+  const vWarm = getVirtualProgram('virtual.ts', 'export const a = 1;');
+  const vEdited = getVirtualProgram('virtual.ts', 'export const a = 2;');
+  assert.equal(vCold.program, vWarm.program, 'warm virtualProgram must reuse cached program');
+  assert.notEqual(vEdited.program, vCold.program, 'edited virtual content must invalidate cache');
 
   assert.deepStrictEqual(
     internalContractsParityViolations(

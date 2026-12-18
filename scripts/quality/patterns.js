@@ -2,7 +2,7 @@
 
 const ts = require('typescript');
 const { compareText } = require('../shared');
-const { getSourceAst } = require('./astCache');
+const { getSourceAst } = require('./workspaceContext');
 
 /** Executable implementations for the manifest-owned source rules. */
 const LINE_PATTERN_REGISTRY = Object.freeze({

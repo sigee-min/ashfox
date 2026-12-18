@@ -43,6 +43,7 @@
 		if _has_aerial_params:
 			_apply_aerial_params_to_mat(sm)
 		_apply_wetness_params_to_mat(sm)
+		_apply_shore_params_to_mat(sm)
 
 	# A scope owns each shared cache key, baked source and shader at most once.
 	func _retain_material(owned: Dictionary, key: Variant) -> void:

@@ -4,51 +4,51 @@ const { spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const ts = require('typescript');
-const { collectDirectoryFiles, collectTypeScriptFiles } = require('../shared');
+const { collectDirectoryFiles, collectTypeScriptFiles, readJson } = require('../shared');
 const {
+  analyzeProgram,
   analyzeProgramUnusedExports,
   isTestPath,
   normalizePath,
   publicExportGraphFromProgram,
   transitiveUnreachableFromProgram,
 } = require('./deadcodeAst');
-const { orphanDeclarationFiles, scriptAndSiteFindings } = require('./deadcodeScope');
+const {
+  flattenStrings,
+  orphanDeclarationFiles,
+  scriptAndSiteFindings,
+  wildcardPattern,
+} = require('./deadcodeScope');
+const { createWorkspaceContext, getProgram } = require('./workspaceContext');
 
 const repoRoot = path.resolve(__dirname, '..', '..');
 
 const unreachableModules = ({ root, entries, options = {} }) => {
   const files = collectTypeScriptFiles(root);
-  const program = ts.createProgram(files, {
-    module: ts.ModuleKind.ESNext,
-    moduleResolution: ts.ModuleResolutionKind.Node10,
-    target: ts.ScriptTarget.ES2022,
-    jsx: ts.JsxEmit.ReactJSX,
-    allowJs: true,
-    ...(Object.keys(options).length === 0 ? { noLib: true } : {}),
-    ...options,
+  const program = getProgram({
+    root,
+    fileNames: files,
+    options: {
+      module: ts.ModuleKind.ESNext,
+      moduleResolution: ts.ModuleResolutionKind.Node10,
+      target: ts.ScriptTarget.ES2022,
+      jsx: ts.JsxEmit.ReactJSX,
+      allowJs: true,
+      ...(Object.keys(options).length === 0 ? { noLib: true } : {}),
+      ...options,
+    },
   });
-  const entrySet = new Set(entries.map(normalizePath));
   return transitiveUnreachableFromProgram({
     program,
-    entryFiles: entrySet,
+    entryFiles: new Set(entries.map(normalizePath)),
     scripts: [],
     baseRoot: root,
   }).map((rel) => normalizePath(path.join(root, rel)));
 };
 
-const exportTargets = (value) => {
-  if (typeof value === 'string') return [value];
-  if (!value || typeof value !== 'object') return [];
-  return Object.values(value).flatMap(exportTargets);
-};
-
-const targetPattern = (target) =>
-  new RegExp('^' + target.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.+') + '$');
-
 const packageExportEntries = (packageRoot) => {
-  const manifestPath = path.join(packageRoot, 'package.json');
-  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-  const targets = exportTargets(manifest.exports);
+  const manifest = readJson(path.join(packageRoot, 'package.json'));
+  const targets = flattenStrings(manifest.exports);
   const packageFiles = collectDirectoryFiles(packageRoot, { ignoredDirs: [] }).map(
     (entry) => entry.fullPath,
   );
@@ -61,7 +61,7 @@ const packageExportEntries = (packageRoot) => {
       entries.add(normalizePath(path.relative(repoRoot, file)));
       continue;
     }
-    const pattern = targetPattern(normalized);
+    const pattern = wildcardPattern(normalized, '.+');
     const matches = packageFiles.filter((file) =>
       pattern.test(normalizePath(path.relative(packageRoot, file))),
     );
@@ -72,10 +72,9 @@ const packageExportEntries = (packageRoot) => {
 };
 
 const packageManifestEntries = (packageRoot) => {
-  const manifestPath = path.join(packageRoot, 'package.json');
-  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  const manifest = readJson(path.join(packageRoot, 'package.json'));
   const entries = manifest.exports !== undefined ? packageExportEntries(packageRoot) : new Set();
-  for (const candidate of [...exportTargets(manifest.main), ...exportTargets(manifest.bin)]) {
+  for (const candidate of [...flattenStrings(manifest.main), ...flattenStrings(manifest.bin)]) {
     const abs = path.resolve(packageRoot, normalizePath(candidate));
     if (/\.[cm]?[jt]sx?$/.test(abs) && fs.existsSync(abs)) {
       entries.add(normalizePath(path.relative(repoRoot, abs)));
@@ -84,47 +83,37 @@ const packageManifestEntries = (packageRoot) => {
   return entries;
 };
 
-const workspacePackageRoots = (root) => {
-  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-  return manifest.workspaces
-    .map((workspace) => path.join(root, workspace))
-    .filter((workspace) => fs.existsSync(path.join(workspace, 'package.json')));
-};
-
-const publicEntryFiles = (root) =>
-  new Set(
-    workspacePackageRoots(root).flatMap((packageRoot) => [...packageManifestEntries(packageRoot)]),
-  );
-
-const threeSdkEntryFiles = (root) => {
-  const candidates = [
+const threeSdkEntryFiles = (root) =>
+  [
     'packages/library/sdk/three/adapters/v185/index.ts',
     'packages/library/sdk/three/core/runtime.ts',
     'packages/library/sdk/three/core/types.ts',
     'packages/library/sdk/three/core/worldTypes.ts',
     'packages/library/sdk/three/core/spriteTypes.ts',
-  ];
-  return candidates.filter((rel) => fs.existsSync(path.join(root, rel)));
-};
+  ].filter((rel) => fs.existsSync(path.join(root, rel)));
 
 const publicExportGraph = (config, entryFiles, baseRoot = repoRoot) => {
-  const program = ts.createProgram(config.fileNames, config.options);
+  const program = getProgram({
+    root: baseRoot,
+    fileNames: config.fileNames,
+    options: config.options,
+  });
   return publicExportGraphFromProgram(program, program.getTypeChecker(), entryFiles, baseRoot);
 };
 
-const repositoryScripts = (root = repoRoot) => {
+const repositoryScripts = (root = repoRoot, ctx = null) => {
   const run = spawnSync('git', ['ls-files', '-z', '--', '*.js', '*.mjs', '*.cjs'], {
     cwd: root,
     encoding: 'utf8',
   });
   if (run.status !== 0) throw new Error('deadcode gate failed to list repository scripts');
+  const read = ctx ? (file) => ctx.readSource(file) : (file) => fs.readFileSync(file, 'utf8');
   return run.stdout
     .split('\0')
-    .filter((file) => !isTestPath(file))
-    .filter(Boolean)
+    .filter((file) => file && !isTestPath(file))
     .map((file) => path.join(root, file))
     .filter((file) => fs.existsSync(file))
-    .map((file) => fs.readFileSync(file, 'utf8'));
+    .map(read);
 };
 
 const checkedSourcePrefixes = Object.freeze([
@@ -140,30 +129,26 @@ const checkedSourcePrefixes = Object.freeze([
 const isCheckedSource = (file) => checkedSourcePrefixes.some((prefix) => file.startsWith(prefix));
 
 const main = async () => {
-  const { createWorkspaceContext } = require('./workspaceContext');
   const ctx = createWorkspaceContext(repoRoot);
   const program = ctx.deadcodeProgram('scripts/config/tsconfig.deadcode.json');
-  const scripts = repositoryScripts();
+  const scripts = repositoryScripts(repoRoot, ctx);
   const entryFiles = new Set([
-    ...publicEntryFiles(repoRoot),
+    ...ctx
+      .workspacePackageRoots()
+      .flatMap((packageRoot) => [...packageManifestEntries(packageRoot)]),
     'apps/cli/src/main.ts',
     ...threeSdkEntryFiles(repoRoot),
   ]);
-  const findings = analyzeProgramUnusedExports({
-    program,
-    entryFiles,
-    scripts,
-    baseRoot: repoRoot,
-  }).filter((entry) => isCheckedSource(entry.file));
-  const unreachableTs = transitiveUnreachableFromProgram({
+  const { unusedExports, unreachable: unreachableTs } = analyzeProgram({
     program,
     entryFiles,
     scripts,
     baseRoot: repoRoot,
     scopePrefixes: checkedSourcePrefixes,
   });
-  const jsFindings = scriptAndSiteFindings({ repoRoot, entryFiles });
-  const orphanDts = orphanDeclarationFiles({ repoRoot });
+  const findings = unusedExports.filter((entry) => isCheckedSource(entry.file));
+  const jsFindings = scriptAndSiteFindings({ repoRoot, entryFiles, ctx });
+  const orphanDts = orphanDeclarationFiles({ repoRoot, ctx });
   const allUnreachable = [...unreachableTs, ...jsFindings.unreachable];
   for (const file of allUnreachable) {
     console.error(`deadcode: module is transitively unreachable: ${file}`);

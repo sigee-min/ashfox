@@ -2,20 +2,28 @@
     internal sealed class AshfoxShelterGrid { public float minX, minZ, cellSize; public int cols, rows; public float[] maxTopY; }
     internal static class AshfoxWetBinding
     {
+        private static (int a, int b) AxisRange(float lo, float hi, float origin, float cellSize, int limit)
+        {
+            int a = Math.Clamp((int)Math.Floor((lo - origin) / cellSize), 0, limit - 1);
+            int b = Math.Clamp((int)Math.Floor((hi - 1e-4f - origin) / cellSize), 0, limit - 1);
+            if (b >= a) return (a, b);
+            int mid = Math.Clamp((int)Math.Floor(((lo + hi) * 0.5f - origin) / cellSize), 0, limit - 1);
+            return (mid, mid);
+        }
         internal static AshfoxShelterGrid Build(IEnumerable<(float[] min, float[] max, string kind)> colliders)
         {
             if (colliders == null) return null;
+            var boxes = new List<(float x0, float x1, float z0, float z1, float topY)>();
             float minX = float.PositiveInfinity, maxX = float.NegativeInfinity, minZ = float.PositiveInfinity, maxZ = float.NegativeInfinity;
-            int count = 0;
             foreach (var c in colliders)
             {
-                if ((c.kind != "structure" && c.kind != "overhang" && c.kind != "bridge")) continue;
-                if (c.min == null || c.max == null || c.min.Length < 3 || c.max.Length < 3) continue;
-                count++;
+                if ((c.kind != "structure" && c.kind != "overhang" && c.kind != "bridge") ||
+                    c.min == null || c.max == null || c.min.Length < 3 || c.max.Length < 3) continue;
+                boxes.Add((c.min[0], c.max[0], c.min[2], c.max[2], c.max[1]));
                 if (c.min[0] < minX) minX = c.min[0]; if (c.max[0] > maxX) maxX = c.max[0];
                 if (c.min[2] < minZ) minZ = c.min[2]; if (c.max[2] > maxZ) maxZ = c.max[2];
             }
-            if (count == 0) return null;
+            if (boxes.Count == 0) return null;
             float span = Math.Max(Math.Max(0.5f, maxX - minX), Math.Max(0.5f, maxZ - minZ));
             float cellSize = Math.Max(0.5f, MathF.Ceiling((span / 128f) * 2f) * 0.5f);
             float originX = MathF.Floor(minX / cellSize) * cellSize;
@@ -23,22 +31,15 @@
             int cols = Math.Max(1, (int)Math.Ceiling((maxX - originX) / cellSize));
             int rows = Math.Max(1, (int)Math.Ceiling((maxZ - originZ) / cellSize));
             var tops = new float[cols * rows];
-            for (int i = 0; i < tops.Length; i++) tops[i] = float.NegativeInfinity;
-            foreach (var c in colliders)
+            Array.Fill(tops, float.NegativeInfinity);
+            foreach (var b in boxes)
             {
-                if ((c.kind != "structure" && c.kind != "overhang" && c.kind != "bridge")) continue;
-                if (c.min == null || c.max == null || c.min.Length < 3 || c.max.Length < 3) continue;
-                int gx0 = Math.Clamp((int)Math.Floor((c.min[0] - originX) / cellSize), 0, cols - 1);
-                int gx1 = Math.Clamp((int)Math.Floor((c.max[0] - 1e-4f - originX) / cellSize), 0, cols - 1);
-                int gz0 = Math.Clamp((int)Math.Floor((c.min[2] - originZ) / cellSize), 0, rows - 1);
-                int gz1 = Math.Clamp((int)Math.Floor((c.max[2] - 1e-4f - originZ) / cellSize), 0, rows - 1);
-                if (gx1 < gx0) gx0 = gx1 = Math.Clamp((int)Math.Floor(((c.min[0] + c.max[0]) * 0.5f - originX) / cellSize), 0, cols - 1);
-                if (gz1 < gz0) gz0 = gz1 = Math.Clamp((int)Math.Floor(((c.min[2] + c.max[2]) * 0.5f - originZ) / cellSize), 0, rows - 1);
-                float topY = c.max[1];
+                var (gx0, gx1) = AxisRange(b.x0, b.x1, originX, cellSize, cols);
+                var (gz0, gz1) = AxisRange(b.z0, b.z1, originZ, cellSize, rows);
                 for (int gz = gz0; gz <= gz1; gz++)
                 {
                     int rowOff = gz * cols;
-                    for (int gx = gx0; gx <= gx1; gx++) if (topY > tops[rowOff + gx]) tops[rowOff + gx] = topY;
+                    for (int gx = gx0; gx <= gx1; gx++) if (b.topY > tops[rowOff + gx]) tops[rowOff + gx] = b.topY;
                 }
             }
             return new AshfoxShelterGrid { minX = originX, minZ = originZ, cellSize = cellSize, cols = cols, rows = rows, maxTopY = tops };
