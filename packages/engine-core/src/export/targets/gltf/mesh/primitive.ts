@@ -40,14 +40,26 @@ interface PrimitiveStreams {
   readonly indices: ArrayLike<number>;
 }
 
-const remapOptional = (
-  values: ArrayLike<number> | undefined,
-  vertexCount: number,
-  remap: Uint32Array,
-): number[] | undefined =>
-  values === undefined
-    ? undefined
-    : remapVertexAttribute(values, values.length / vertexCount, remap);
+type OptionalPrimitiveStreamKey = Exclude<
+  keyof PrimitiveStreams,
+  'positions' | 'normals' | 'indices'
+>;
+
+const OPTIONAL_STREAM_KEYS: readonly OptionalPrimitiveStreamKey[] = [
+  'uvs',
+  'uv1',
+  'waterDepth',
+  'waterCascade',
+  'skyAccess',
+  'skyExposure',
+  'pomBounds',
+  'lightBake',
+  'faceEdge',
+  'faceSt',
+  'joints',
+  'colors',
+  'tangents',
+];
 
 const hasSkyEdgeView = (streams: PrimitiveStreams): boolean =>
   streams.skyAccess !== undefined ||
@@ -64,24 +76,21 @@ const remapStreams = (
   vertexCount: number,
   remap: Uint32Array,
   indices: Uint32Array,
-): PrimitiveStreams => ({
-  positions: remapVertexAttribute(streams.positions, 3, remap),
-  normals: remapVertexAttribute(streams.normals, 3, remap),
-  uvs: remapOptional(streams.uvs, vertexCount, remap),
-  uv1: remapOptional(streams.uv1, vertexCount, remap),
-  waterDepth: remapOptional(streams.waterDepth, vertexCount, remap),
-  waterCascade: remapOptional(streams.waterCascade, vertexCount, remap),
-  skyAccess: remapOptional(streams.skyAccess, vertexCount, remap),
-  skyExposure: remapOptional(streams.skyExposure, vertexCount, remap),
-  pomBounds: remapOptional(streams.pomBounds, vertexCount, remap),
-  lightBake: remapOptional(streams.lightBake, vertexCount, remap),
-  faceEdge: remapOptional(streams.faceEdge, vertexCount, remap),
-  faceSt: remapOptional(streams.faceSt, vertexCount, remap),
-  joints: remapOptional(streams.joints, vertexCount, remap),
-  colors: remapOptional(streams.colors, vertexCount, remap),
-  tangents: remapOptional(streams.tangents, vertexCount, remap),
-  indices,
-});
+): PrimitiveStreams => {
+  const optional: Partial<Record<OptionalPrimitiveStreamKey, number[]>> = {};
+  for (const key of OPTIONAL_STREAM_KEYS) {
+    const values = streams[key];
+    if (values !== undefined) {
+      optional[key] = remapVertexAttribute(values, values.length / vertexCount, remap);
+    }
+  }
+  return {
+    positions: remapVertexAttribute(streams.positions, 3, remap),
+    normals: remapVertexAttribute(streams.normals, 3, remap),
+    ...optional,
+    indices,
+  };
+};
 
 /**
  * Orders every emitted triangle list for the post-transform vertex cache and vertex
@@ -132,15 +141,6 @@ const preparePrimitiveStreams = (
     : resolved;
 };
 
-/** A `COLOR_0` attribute entry; only this module names the attribute. */
-interface VertexColorAttribute {
-  readonly COLOR_0?: number;
-}
-
-/** The single place a `COLOR_0` attribute is named; accessors carry linear vertex colors. */
-const vertexColorAttribute = (accessor: number | undefined): VertexColorAttribute =>
-  accessor === undefined ? {} : { COLOR_0: accessor };
-
 const checkedStream = (
   bytes: readonly number[] | undefined,
   vertexCount: number,
@@ -164,26 +164,21 @@ const addWorldByteAttribute = (
   writer: GltfBinaryWriter,
   bytes: Uint8Array,
   normalized: boolean,
-): number => {
-  const bufferView = writer.addBufferView(bytes, 34962, WORLD_FACE_EDGE.viewByteStride);
-  return (
-    writer.state.accessors.push({
-      bufferView,
-      componentType: 5121,
-      ...(normalized ? { normalized: true } : {}),
-      count: bytes.length / WORLD_FACE_EDGE.viewByteStride,
-      type: 'VEC4',
-    }) - 1
-  );
-};
+): number =>
+  writer.addPackedAccessor(bytes, 'VEC4', 5121, {
+    normalized,
+    target: 34962,
+    byteStride: WORLD_FACE_EDGE.viewByteStride,
+  });
 
 function addPomBounds(writer: GltfBinaryWriter, values: ArrayLike<number>): number {
-  const { byteStride, components, max, ...layout } = POM_BOUNDS_LAYOUT;
+  const { byteStride, max, type, componentType, normalized } = POM_BOUNDS_LAYOUT;
   const data = Uint16Array.from(values, (v) => Math.round(v * max));
-  const bufferView = writer.addBufferView(new Uint8Array(data.buffer), 34962, byteStride);
-  return (
-    writer.state.accessors.push({ ...layout, bufferView, count: data.length / components }) - 1
-  );
+  return writer.addPackedAccessor(new Uint8Array(data.buffer), type, componentType, {
+    normalized,
+    target: 34962,
+    byteStride,
+  });
 }
 
 const pomAttribute = (writer: GltfBinaryWriter, streams: PrimitiveStreams) =>
@@ -290,7 +285,7 @@ const buildPrimitiveAttributes = (
     ...waterMotionAttribute(writer, streams, motion),
     ...pomAttribute(writer, streams),
     ...addWorldAttributes(writer, streams),
-    ...vertexColorAttribute(attr.color),
+    ...(attr.color !== undefined ? { COLOR_0: attr.color } : {}),
     ...(attr.joints !== undefined && attr.weights !== undefined
       ? { JOINTS_0: attr.joints, WEIGHTS_0: attr.weights }
       : {}),

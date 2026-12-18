@@ -43,12 +43,22 @@ export const glbByteLength = (jsonBytes: number, binaryBytes: number): number =>
   return total;
 };
 
-const alignTo = (value: number, alignment: number): number =>
-  Math.ceil(value / alignment) * alignment;
-
 /** Single authority for normalized UNSIGNED_BYTE encoding of unit scalars (`_SKY_EDGE` `.x`/`.y`). */
 export const quantizeUnitByte = (value: number): number =>
   Math.round(Math.max(0, Math.min(1, value)) * 255);
+
+export const ACCESSOR_COMPONENT_COUNTS = {
+  SCALAR: 1,
+  VEC2: 2,
+  VEC3: 3,
+  VEC4: 4,
+  MAT4: 16,
+} as const;
+
+export const componentByteSize = (t: GltfAccessor['componentType']): 1 | 2 | 4 =>
+  t === 5120 || t === 5121 ? 1 : t === 5122 || t === 5123 ? 2 : 4;
+
+const ACCESSOR_TYPES = { 1: 'SCALAR', 2: 'VEC2', 3: 'VEC3', 4: 'VEC4', 16: 'MAT4' } as const;
 
 const RIGID_WEIGHT_BYTES = Object.freeze([255, 0, 0, 0] as const);
 
@@ -56,6 +66,22 @@ const normalizedByte = (v: number): number => Math.round(Math.max(-1, Math.min(1
 const normalizedShort = (v: number): number => Math.round(Math.max(-1, Math.min(1, v)) * 32767);
 const normalizedUnsignedShort = (v: number): number =>
   Math.round(Math.max(0, Math.min(1, v)) * 65535);
+
+const writeComponent = (
+  view: DataView,
+  off: number,
+  type: GltfAccessor['componentType'],
+  norm: boolean,
+  v: number,
+): void => {
+  if (type === 5126) view.setFloat32(off, v, true);
+  else if (type === 5125) view.setUint32(off, v, true);
+  else if (type === 5123)
+    view.setUint16(off, norm ? normalizedUnsignedShort(v) : Math.round(v), true);
+  else if (type === 5122) view.setInt16(off, norm ? normalizedShort(v) : Math.round(v), true);
+  else if (type === 5121) view.setUint8(off, norm ? quantizeUnitByte(v) : Math.round(v));
+  else view.setInt8(off, norm ? normalizedByte(v) : Math.round(v));
+};
 
 const allInRange = (values: ArrayLike<number>, min: number, max: number): boolean => {
   for (let i = 0; i < values.length; i += 1) {
@@ -85,12 +111,6 @@ const hasValueAbove = (values: ArrayLike<number>, limit: number): boolean => {
   return false;
 };
 
-const mapNormalizedShort = (values: ArrayLike<number>): Int16Array => {
-  const out = new Int16Array(values.length);
-  for (let i = 0; i < values.length; i += 1) out[i] = normalizedShort(values[i]!);
-  return out;
-};
-
 export interface PositionBounds {
   readonly center: readonly [number, number, number];
   readonly halfExtent: readonly [number, number, number];
@@ -101,15 +121,19 @@ export interface UvTransform {
   readonly scale: readonly [number, number];
 }
 
-const minMax3 = (groups: readonly ArrayLike<number>[]) => {
-  const min: [number, number, number] = [Infinity, Infinity, Infinity];
-  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
-  for (const positions of groups) {
-    for (let i = 0; i < positions.length; i += 3) {
-      for (let a = 0; a < 3; a += 1) {
-        const v = positions[i + a]!;
-        if (v < min[a]!) min[a] = v;
-        if (v > max[a]!) max[a] = v;
+const computeBounds = (
+  groups: readonly ArrayLike<number>[],
+  componentCount: 1 | 2 | 3 | 4,
+  transform?: (v: number) => number,
+): { readonly min: number[]; readonly max: number[] } => {
+  const min = new Array<number>(componentCount).fill(Infinity);
+  const max = new Array<number>(componentCount).fill(-Infinity);
+  for (const values of groups) {
+    for (let i = 0; i < values.length; i += componentCount) {
+      for (let c = 0; c < componentCount; c += 1) {
+        const v = transform ? transform(values[i + c]!) : values[i + c]!;
+        min[c] = Math.min(min[c]!, v);
+        max[c] = Math.max(max[c]!, v);
       }
     }
   }
@@ -119,14 +143,14 @@ const minMax3 = (groups: readonly ArrayLike<number>[]) => {
 export const computePositionsBounds = (
   positionGroups: readonly ArrayLike<number>[],
 ): PositionBounds => {
-  const { min, max } = minMax3(positionGroups);
+  const { min, max } = computeBounds(positionGroups, 3);
   if (!Number.isFinite(min[0])) return { center: [0, 0, 0], halfExtent: [1, 1, 1] };
   return {
-    center: [(min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5, (min[2] + max[2]) * 0.5],
+    center: [(min[0]! + max[0]!) * 0.5, (min[1]! + max[1]!) * 0.5, (min[2]! + max[2]!) * 0.5],
     halfExtent: [
-      Math.max((max[0] - min[0]) * 0.5, MIN_HALF_EXTENT),
-      Math.max((max[1] - min[1]) * 0.5, MIN_HALF_EXTENT),
-      Math.max((max[2] - min[2]) * 0.5, MIN_HALF_EXTENT),
+      Math.max((max[0]! - min[0]!) * 0.5, MIN_HALF_EXTENT),
+      Math.max((max[1]! - min[1]!) * 0.5, MIN_HALF_EXTENT),
+      Math.max((max[2]! - min[2]!) * 0.5, MIN_HALF_EXTENT),
     ],
   };
 };
@@ -135,14 +159,14 @@ export const computePositionsBounds = (
 export const computeOriginPositionsBounds = (
   positionGroups: readonly ArrayLike<number>[],
 ): PositionBounds => {
-  const { min, max } = minMax3(positionGroups);
+  const { min, max } = computeBounds(positionGroups, 3);
   if (!Number.isFinite(min[0])) return { center: [0, 0, 0], halfExtent: [1, 1, 1] };
   return {
     center: [0, 0, 0],
     halfExtent: [
-      Math.max(Math.abs(min[0]), Math.abs(max[0]), MIN_HALF_EXTENT),
-      Math.max(Math.abs(min[1]), Math.abs(max[1]), MIN_HALF_EXTENT),
-      Math.max(Math.abs(min[2]), Math.abs(max[2]), MIN_HALF_EXTENT),
+      Math.max(Math.abs(min[0]!), Math.abs(max[0]!), MIN_HALF_EXTENT),
+      Math.max(Math.abs(min[1]!), Math.abs(max[1]!), MIN_HALF_EXTENT),
+      Math.max(Math.abs(min[2]!), Math.abs(max[2]!), MIN_HALF_EXTENT),
     ],
   };
 };
@@ -167,11 +191,11 @@ const canonicalAxisBounds = (minV: number, maxV: number, isVertical: boolean) =>
 export const computeCanonicalWaterBounds = (
   positionGroups: readonly ArrayLike<number>[],
 ): PositionBounds => {
-  const { min, max } = minMax3(positionGroups);
+  const { min, max } = computeBounds(positionGroups, 3);
   if (!Number.isFinite(min[0])) return { center: [0, 0, 0], halfExtent: [1, 1, 1] };
-  const bx = canonicalAxisBounds(min[0], max[0], false);
-  const by = canonicalAxisBounds(min[1], max[1], true);
-  const bz = canonicalAxisBounds(min[2], max[2], false);
+  const bx = canonicalAxisBounds(min[0]!, max[0]!, false);
+  const by = canonicalAxisBounds(min[1]!, max[1]!, true);
+  const bz = canonicalAxisBounds(min[2]!, max[2]!, false);
   return { center: [bx.c, by.c, bz.c], halfExtent: [bx.h, by.h, bz.h] };
 };
 
@@ -298,89 +322,30 @@ export const applyUvTransformMaterial = (
   return nextIdx;
 };
 
-interface VertexLayout {
-  positionOffset: number;
-  normalOffset: number;
-  tangentOffset?: number;
-  uvOffset?: number;
-  uv1Offset?: number;
-  colorOffset?: number;
-  colorComponentCount: 3 | 4;
-  jointOffset?: number;
-  weightOffset?: number;
-  stride: number;
-  quantizedPosition: boolean;
-  quantizedNormal: boolean;
-  quantizedTangent: boolean;
-  quantizedUv: boolean;
-  uvNormalized: boolean;
-  quantizedUv1: boolean;
-  uv1Normalized: boolean;
-  jointComponentType: 5121 | 5123;
+interface VertexFieldSpec {
+  readonly key: keyof GltfVertexAccessors;
+  readonly values: ArrayLike<number>;
+  readonly type: 'VEC2' | 'VEC3' | 'VEC4';
+  readonly components: 2 | 3 | 4;
+  readonly componentType: 5120 | 5121 | 5122 | 5123 | 5126;
+  readonly normalized: boolean;
+  readonly offset: number;
+  readonly quantized: boolean;
+  readonly includeBounds?: boolean;
+  readonly rigidSkin?: 'joints' | 'weights';
 }
 
-const optionalOffset = (present: boolean, prevEnd: number, size: number) =>
-  present
-    ? { offset: align4(prevEnd), end: align4(prevEnd) + size }
-    : { offset: undefined, end: prevEnd };
-
-const quantizeUvFlags = (uv: ArrayLike<number> | undefined, allowQuantize: boolean) => {
-  const normalized = allowQuantize && uv !== undefined && fitsNormalizedUnsigned(uv);
-  const quantized =
-    allowQuantize && uv !== undefined && (normalized || fitsIntegerUnsignedShort(uv));
-  return { quantized, normalized };
-};
-
-const computeVertexLayout = (
-  positions: ArrayLike<number>,
-  normals: ArrayLike<number>,
-  uvs: ArrayLike<number> | undefined,
-  joints: ArrayLike<number> | undefined,
-  colors: ArrayLike<number> | undefined,
-  tangents: ArrayLike<number> | undefined,
-  quantizePos: boolean,
-  uv1: ArrayLike<number> | undefined,
-  quantizeUv1: boolean,
-): VertexLayout => {
-  const quantizedPosition = quantizePos && allNormalizedSigned(positions);
-  const quantizedNormal = allNormalizedSigned(normals);
-  const quantizedTangent = tangents !== undefined && allNormalizedSigned(tangents);
-  const uvFlags = quantizeUvFlags(uvs, true);
-  const uv1Flags = quantizeUvFlags(uv1, quantizeUv1);
-  const normalOffset = align4(quantizedPosition ? 6 : 12);
-  const tangentSlot = optionalOffset(
-    tangents !== undefined,
-    normalOffset + (quantizedNormal ? 4 : 12),
-    quantizedTangent ? 4 : 16,
-  );
-  const uvSlot = optionalOffset(uvs !== undefined, tangentSlot.end, uvFlags.quantized ? 4 : 8);
-  const uv1Slot = optionalOffset(uv1 !== undefined, uvSlot.end, uv1Flags.quantized ? 4 : 8);
-  const colorSlot = optionalOffset(colors !== undefined, uv1Slot.end, 4);
-  const jointComponentType: 5121 | 5123 = joints && hasValueAbove(joints, 255) ? 5123 : 5121;
-  const jointSize = jointComponentType === 5123 ? 2 : 1;
-  const jointOffset = joints ? alignTo(colorSlot.end, jointSize) : undefined;
-  const weightOffset = jointOffset !== undefined ? jointOffset + jointSize * 4 : undefined;
-  return {
-    positionOffset: 0,
-    normalOffset,
-    tangentOffset: tangentSlot.offset,
-    uvOffset: uvSlot.offset,
-    uv1Offset: uv1Slot.offset,
-    colorOffset: colorSlot.offset,
-    colorComponentCount: colors?.length === (positions.length / 3) * 4 ? 4 : 3,
-    jointOffset,
-    weightOffset,
-    stride: align4(weightOffset !== undefined ? weightOffset + 4 : colorSlot.end),
-    quantizedPosition,
-    quantizedNormal,
-    quantizedTangent,
-    quantizedUv: uvFlags.quantized,
-    uvNormalized: uvFlags.normalized,
-    quantizedUv1: uv1Flags.quantized,
-    uv1Normalized: uv1Flags.normalized,
-    jointComponentType,
-  };
-};
+interface InterleavedInputs {
+  readonly positions: ArrayLike<number>;
+  readonly normals: ArrayLike<number>;
+  readonly uvs?: ArrayLike<number>;
+  readonly joints?: ArrayLike<number>;
+  readonly colors?: ArrayLike<number>;
+  readonly tangents?: ArrayLike<number>;
+  readonly quantizePos: boolean;
+  readonly uv1?: ArrayLike<number>;
+  readonly quantizeUv1: boolean;
+}
 
 const validateJointIndices = (joints: ArrayLike<number>, count: number): void => {
   if (joints.length !== count) {
@@ -394,154 +359,186 @@ const validateJointIndices = (joints: ArrayLike<number>, count: number): void =>
   }
 };
 
-const assertValidInterleavedInputs = (
-  positions: ArrayLike<number>,
-  normals: ArrayLike<number>,
-  uvs: ArrayLike<number> | undefined,
-  joints: ArrayLike<number> | undefined,
-  colors: ArrayLike<number> | undefined,
-  tangents: ArrayLike<number> | undefined,
-  uv1: ArrayLike<number> | undefined,
+const addField = (
+  fields: VertexFieldSpec[],
+  cursor: number,
+  spec: Omit<VertexFieldSpec, 'components' | 'offset'>,
 ): number => {
-  if (positions.length % 3 !== 0 || normals.length !== positions.length) {
+  const offset = align4(cursor);
+  const components = ACCESSOR_COMPONENT_COUNTS[spec.type];
+  fields.push({ ...spec, components, offset });
+  return align4(offset + components * componentByteSize(spec.componentType));
+};
+
+const addUvField = (
+  fields: VertexFieldSpec[],
+  cursor: number,
+  key: 'uv' | 'uv1',
+  values: ArrayLike<number> | undefined,
+  count: number,
+  allowQuantize: boolean,
+): number => {
+  if (!values) return cursor;
+  if (values.length !== count * 2) {
+    throw new Error(`glTF vertex ${key === 'uv' ? 'UVs' : 'UV1s'} must match the position count.`);
+  }
+  const normalized = allowQuantize && fitsNormalizedUnsigned(values);
+  const quantized = allowQuantize && (normalized || fitsIntegerUnsignedShort(values));
+  return addField(fields, cursor, {
+    key,
+    values,
+    type: 'VEC2',
+    componentType: quantized ? 5123 : 5126,
+    normalized,
+    quantized,
+  });
+};
+
+const addSkinFields = (
+  fields: VertexFieldSpec[],
+  cursor: number,
+  joints: ArrayLike<number>,
+  count: number,
+): number => {
+  validateJointIndices(joints, count);
+  const componentType: 5121 | 5123 = hasValueAbove(joints, 255) ? 5123 : 5121;
+  const weightOffset = cursor + componentByteSize(componentType) * 4;
+  fields.push(
+    {
+      key: 'joints',
+      values: joints,
+      type: 'VEC4',
+      components: 4,
+      componentType,
+      normalized: false,
+      offset: cursor,
+      quantized: false,
+      rigidSkin: 'joints',
+    },
+    {
+      key: 'weights',
+      values: RIGID_WEIGHT_BYTES,
+      type: 'VEC4',
+      components: 4,
+      componentType: 5121,
+      normalized: true,
+      offset: weightOffset,
+      quantized: false,
+      rigidSkin: 'weights',
+    },
+  );
+  return weightOffset + 4;
+};
+
+const addTangentAndColorFields = (
+  fields: VertexFieldSpec[],
+  cursor: number,
+  inp: InterleavedInputs,
+  count: number,
+): number => {
+  let next = cursor;
+  if (inp.tangents) {
+    if (inp.tangents.length !== count * 4) {
+      throw new Error('glTF vertex tangents must be VEC4 matching position count.');
+    }
+    const qTan = allNormalizedSigned(inp.tangents);
+    next = addField(fields, next, {
+      key: 'tangent',
+      values: inp.tangents,
+      type: 'VEC4',
+      componentType: qTan ? 5120 : 5126,
+      normalized: qTan,
+      quantized: qTan,
+    });
+  }
+  next = addUvField(fields, next, 'uv', inp.uvs, count, true);
+  next = addUvField(fields, next, 'uv1', inp.uv1, count, inp.quantizeUv1);
+  if (inp.colors) {
+    if (inp.colors.length !== count * 3 && inp.colors.length !== count * 4) {
+      throw new Error('glTF vertex COLOR_0 must match VEC3 or VEC4 position count.');
+    }
+    next = addField(fields, next, {
+      key: 'color',
+      values: inp.colors,
+      type: inp.colors.length === count * 4 ? 'VEC4' : 'VEC3',
+      componentType: 5121,
+      normalized: true,
+      quantized: false,
+    });
+  }
+  return next;
+};
+
+const planInterleavedLayout = (
+  inp: InterleavedInputs,
+): {
+  readonly count: number;
+  readonly fields: readonly VertexFieldSpec[];
+  readonly stride: number;
+} => {
+  if (inp.positions.length % 3 !== 0 || inp.normals.length !== inp.positions.length) {
     throw new Error('glTF vertex positions and normals must be VEC3 pairs.');
   }
-  const count = positions.length / 3;
-  if (tangents && tangents.length !== count * 4) {
-    throw new Error('glTF vertex tangents must be VEC4 matching position count.');
-  }
-  if (uvs && uvs.length !== count * 2)
-    throw new Error('glTF vertex UVs must match the position count.');
-  if (uv1 && uv1.length !== count * 2)
-    throw new Error('glTF vertex UV1s must match the position count.');
-  if (colors && colors.length !== count * 3 && colors.length !== count * 4) {
-    throw new Error('glTF vertex COLOR_0 must match VEC3 or VEC4 position count.');
-  }
-  if (joints) validateJointIndices(joints, count);
-  return count;
+  const count = inp.positions.length / 3;
+  const fields: VertexFieldSpec[] = [];
+  const qPos = inp.quantizePos && allNormalizedSigned(inp.positions);
+  const qNorm = allNormalizedSigned(inp.normals);
+  let cursor = addField(fields, 0, {
+    key: 'position',
+    values: inp.positions,
+    type: 'VEC3',
+    componentType: qPos ? 5122 : 5126,
+    normalized: qPos,
+    quantized: qPos,
+    includeBounds: true,
+  });
+  cursor = addField(fields, cursor, {
+    key: 'normal',
+    values: inp.normals,
+    type: 'VEC3',
+    componentType: qNorm ? 5120 : 5126,
+    normalized: qNorm,
+    quantized: qNorm,
+  });
+  cursor = addTangentAndColorFields(fields, cursor, inp, count);
+  if (inp.joints) cursor = addSkinFields(fields, cursor, inp.joints, count);
+  return { count, fields, stride: align4(cursor) };
 };
 
-const writePosNorm = (
+const writeVertexField = (
   view: DataView,
   base: number,
   v: number,
-  layout: VertexLayout,
-  positions: ArrayLike<number>,
-  normals: ArrayLike<number>,
+  field: VertexFieldSpec,
 ): void => {
-  const [pStep, nStep] = [layout.quantizedPosition ? 2 : 4, layout.quantizedNormal ? 1 : 4];
-  for (let c = 0; c < 3; c += 1) {
-    const p = positions[v * 3 + c]!;
-    if (layout.quantizedPosition) view.setInt16(base + c * pStep, normalizedShort(p), true);
-    else view.setFloat32(base + c * pStep, p, true);
-    const n = normals[v * 3 + c]!;
-    if (layout.quantizedNormal)
-      view.setInt8(base + layout.normalOffset + c * nStep, normalizedByte(n));
-    else view.setFloat32(base + layout.normalOffset + c * nStep, n, true);
-  }
-};
-
-const writeTangent = (
-  view: DataView,
-  base: number,
-  v: number,
-  tangents: ArrayLike<number>,
-  off: number,
-  quantized: boolean,
-): void => {
-  const step = quantized ? 1 : 4;
-  for (let c = 0; c < 4; c += 1) {
-    const t = tangents[v * 4 + c]!;
-    if (quantized) view.setInt8(base + off + c * step, normalizedByte(t));
-    else view.setFloat32(base + off + c * step, t, true);
-  }
-};
-
-const writeUvPair = (
-  view: DataView,
-  base: number,
-  v: number,
-  uvs: ArrayLike<number>,
-  off: number,
-  quantized: boolean,
-  normalized: boolean,
-): void => {
-  const step = quantized ? 2 : 4;
-  for (let c = 0; c < 2; c += 1) {
-    const val = uvs[v * 2 + c]!;
-    if (quantized)
-      view.setUint16(
-        base + off + c * step,
-        normalized ? normalizedUnsignedShort(val) : Math.round(val),
-        true,
+  const step = componentByteSize(field.componentType);
+  if (field.rigidSkin === 'joints') {
+    for (let c = 0; c < 4; c += 1) {
+      writeComponent(
+        view,
+        base + field.offset + c * step,
+        field.componentType,
+        false,
+        c === 0 ? field.values[v]! : 0,
       );
-    else view.setFloat32(base + off + c * step, val, true);
-  }
-};
-
-const writeSkin = (
-  view: DataView,
-  base: number,
-  jointIdx: number,
-  jointOff: number,
-  weightOff: number,
-  componentType: 5121 | 5123,
-): void => {
-  for (let c = 0; c < 4; c += 1) {
-    const j = c === 0 ? jointIdx : 0;
-    if (componentType === 5123) view.setUint16(base + jointOff + c * 2, j, true);
-    else view.setUint8(base + jointOff + c, j);
-    view.setUint8(base + weightOff + c, RIGID_WEIGHT_BYTES[c]!);
-  }
-};
-
-const writeInterleavedVertex = (
-  view: DataView,
-  base: number,
-  v: number,
-  layout: VertexLayout,
-  positions: ArrayLike<number>,
-  normals: ArrayLike<number>,
-  uvs: ArrayLike<number> | undefined,
-  joints: ArrayLike<number> | undefined,
-  colors: ArrayLike<number> | undefined,
-  tangents: ArrayLike<number> | undefined,
-  uv1: ArrayLike<number> | undefined,
-): void => {
-  writePosNorm(view, base, v, layout, positions, normals);
-  if (tangents && layout.tangentOffset !== undefined) {
-    writeTangent(view, base, v, tangents, layout.tangentOffset, layout.quantizedTangent);
-  }
-  if (uvs && layout.uvOffset !== undefined) {
-    writeUvPair(view, base, v, uvs, layout.uvOffset, layout.quantizedUv, layout.uvNormalized);
-  }
-  if (uv1 && layout.uv1Offset !== undefined) {
-    writeUvPair(view, base, v, uv1, layout.uv1Offset, layout.quantizedUv1, layout.uv1Normalized);
-  }
-  if (colors && layout.colorOffset !== undefined) {
-    const n = layout.colorComponentCount;
-    for (let c = 0; c < n; c += 1) {
-      view.setUint8(base + layout.colorOffset + c, quantizeUnitByte(colors[v * n + c]!));
     }
+    return;
   }
-  if (joints && layout.jointOffset !== undefined && layout.weightOffset !== undefined) {
-    writeSkin(
+  if (field.rigidSkin === 'weights') {
+    for (let c = 0; c < 4; c += 1) view.setUint8(base + field.offset + c, RIGID_WEIGHT_BYTES[c]!);
+    return;
+  }
+  const srcBase = v * field.components;
+  for (let c = 0; c < field.components; c += 1) {
+    writeComponent(
       view,
-      base,
-      joints[v]!,
-      layout.jointOffset,
-      layout.weightOffset,
-      layout.jointComponentType,
+      base + field.offset + c * step,
+      field.componentType,
+      field.normalized,
+      field.values[srcBase + c]!,
     );
   }
 };
-
-const optionalComponentProps = (q: boolean, t: 5120 | 5123, n = true) =>
-  q
-    ? n
-      ? ({ componentType: t, normalized: true } as const)
-      : ({ componentType: t } as const)
-    : ({ componentType: 5126 } as const);
 
 const hasMaterialTextureTransform = (m: GltfMaterial): boolean => {
   const pbr = m.pbrMetallicRoughness;
@@ -620,9 +617,40 @@ const collectDocumentExtensions = (
   };
 };
 
+export interface AlignedByteChunker {
+  readonly byteLength: number;
+  append(bytes: Uint8Array): number;
+  assemble(): Uint8Array;
+}
+
+/** Single authority for 4-byte-aligned glTF binary chunk packing and assembly. */
+export const createAlignedChunker = (initial?: Uint8Array): AlignedByteChunker => {
+  const chunks: { readonly offset: number; readonly bytes: Uint8Array }[] = [];
+  let length = 0;
+  if (initial && initial.byteLength > 0) {
+    chunks.push({ offset: 0, bytes: initial });
+    length = initial.byteLength;
+  }
+  return {
+    get byteLength() {
+      return length;
+    },
+    append(bytes: Uint8Array): number {
+      const offset = align4(length);
+      if (bytes.byteLength > 0) chunks.push({ offset, bytes });
+      length = offset + bytes.byteLength;
+      return offset;
+    },
+    assemble(): Uint8Array {
+      const result = new Uint8Array(length);
+      for (const chunk of chunks) result.set(chunk.bytes, chunk.offset);
+      return result;
+    },
+  };
+};
+
 export class GltfBinaryWriter {
-  private readonly chunks: { readonly offset: number; readonly bytes: Uint8Array }[] = [];
-  private totalLength = 0;
+  private readonly chunker: AlignedByteChunker;
   readonly deferVertexCache: boolean;
   readonly state: GltfBinaryState = {
     bufferViews: [],
@@ -630,8 +658,9 @@ export class GltfBinaryWriter {
     usesMeshQuantization: false,
   };
 
-  constructor(options?: { readonly deferVertexCache?: boolean }) {
+  constructor(options?: { readonly deferVertexCache?: boolean }, initial?: Uint8Array) {
     this.deferVertexCache = options?.deferVertexCache ?? false;
+    this.chunker = createAlignedChunker(initial);
   }
 
   /** Seeds a writer from an existing compiled glTF so LODs append directly into one layout plan. */
@@ -639,11 +668,7 @@ export class GltfBinaryWriter {
     compiled: CompiledGltf,
     options?: { readonly deferVertexCache?: boolean },
   ): GltfBinaryWriter {
-    const writer = new GltfBinaryWriter(options);
-    if (compiled.binary.byteLength > 0) {
-      writer.chunks.push({ offset: 0, bytes: compiled.binary });
-      writer.totalLength = compiled.binary.byteLength;
-    }
+    const writer = new GltfBinaryWriter(options, compiled.binary);
     writer.state.bufferViews.push(...(compiled.document.bufferViews ?? []));
     writer.state.accessors.push(...(compiled.document.accessors ?? []));
     writer.state.usesMeshQuantization =
@@ -652,7 +677,56 @@ export class GltfBinaryWriter {
   }
 
   get byteLength(): number {
-    return this.totalLength;
+    return this.chunker.byteLength;
+  }
+
+  private emitAccessor(
+    values: ArrayLike<number>,
+    type: GltfAccessor['type'],
+    componentType: GltfAccessor['componentType'],
+    options?: {
+      readonly normalized?: boolean;
+      readonly target?: 34962 | 34963;
+      readonly includeBounds?: boolean;
+    },
+  ): number {
+    const compCount = ACCESSOR_COMPONENT_COUNTS[type];
+    const step = componentByteSize(componentType);
+    const normalized = options?.normalized ?? false;
+    const bytes = new Uint8Array(values.length * step);
+    const view = new DataView(bytes.buffer);
+    for (let i = 0; i < values.length; i += 1) {
+      writeComponent(view, i * step, componentType, normalized, values[i]!);
+    }
+    return this.addAccessor({
+      bufferView: this.append(bytes, options?.target),
+      componentType,
+      ...(normalized ? { normalized: true } : {}),
+      count: values.length / compCount,
+      type,
+      ...(options?.includeBounds ? this.bounds(values, compCount as 1 | 2 | 3 | 4) : {}),
+    });
+  }
+
+  addPackedAccessor(
+    bytes: Uint8Array,
+    type: GltfAccessor['type'],
+    componentType: GltfAccessor['componentType'],
+    options?: {
+      readonly normalized?: boolean;
+      readonly target?: 34962 | 34963;
+      readonly byteStride?: number;
+    },
+  ): number {
+    const stride =
+      options?.byteStride ?? ACCESSOR_COMPONENT_COUNTS[type] * componentByteSize(componentType);
+    return this.addAccessor({
+      bufferView: this.append(bytes, options?.target, options?.byteStride),
+      componentType,
+      ...(options?.normalized ? { normalized: true } : {}),
+      count: bytes.byteLength / stride,
+      type,
+    });
   }
 
   addFloatAccessor(
@@ -661,16 +735,9 @@ export class GltfBinaryWriter {
     includeBounds: boolean,
     target?: 34962,
   ): number {
-    const bytes = new Uint8Array(values.length * 4);
-    const view = new DataView(bytes.buffer);
-    for (let i = 0; i < values.length; i += 1) view.setFloat32(i * 4, values[i]!, true);
-    const bufferView = this.append(bytes, target);
-    return this.addAccessor({
-      bufferView,
-      componentType: 5126,
-      count: values.length / componentCount,
-      type: ({ 1: 'SCALAR', 2: 'VEC2', 3: 'VEC3', 4: 'VEC4' } as const)[componentCount],
-      ...(includeBounds ? this.bounds(values, componentCount) : {}),
+    return this.emitAccessor(values, ACCESSOR_TYPES[componentCount], 5126, {
+      includeBounds,
+      target,
     });
   }
 
@@ -678,84 +745,14 @@ export class GltfBinaryWriter {
     if (values.length % componentCount !== 0 || !allNormalizedSigned(values)) {
       throw new Error('Normalized glTF VEC4 values must be finite and in range.');
     }
-    const bytes = new Uint8Array(values.length * 2);
-    const view = new DataView(bytes.buffer);
-    for (let i = 0; i < values.length; i += 1)
-      view.setInt16(i * 2, normalizedShort(values[i]!), true);
-    return this.addAccessor({
-      bufferView: this.append(bytes),
-      componentType: 5122,
-      normalized: true,
-      count: values.length / componentCount,
-      type: 'VEC4',
-    });
-  }
-
-  addNormalizedShortVec3Accessor(values: ArrayLike<number>, target: 34962 = 34962): number {
-    if (values.length % 3 !== 0 || !allNormalizedSigned(values)) {
-      throw new Error('Normalized glTF VEC3 values must be finite and in [-1, 1].');
-    }
-    const encoded = mapNormalizedShort(values);
-    const count = values.length / 3;
-    // glTF 2.0 KHR_mesh_quantization requires VEC3 SHORT vertex attributes to be 4-byte aligned (stride 8).
-    const padded = new Int16Array(count * 4);
-    for (let i = 0; i < count; i += 1) {
-      padded[i * 4] = encoded[i * 3]!;
-      padded[i * 4 + 1] = encoded[i * 3 + 1]!;
-      padded[i * 4 + 2] = encoded[i * 3 + 2]!;
-    }
-    this.state.usesMeshQuantization = true;
-    const bufferView = this.append(
-      new Uint8Array(padded.buffer, padded.byteOffset, padded.byteLength),
-      target,
-      8,
-    );
-    return this.addAccessor({
-      bufferView,
-      componentType: 5122,
-      normalized: true,
-      count,
-      type: 'VEC3',
-      ...this.bounds(encoded, 3),
-    });
-  }
-
-  addNormalizedVec2Accessor(values: ArrayLike<number>, target: 34962 = 34962): number {
-    if (values.length % 2 !== 0) {
-      throw new Error('Normalized glTF VEC2 values must have even length.');
-    }
-    const unsigned = fitsNormalizedUnsigned(values);
-    const signed = !unsigned && allNormalizedSigned(values);
-    if (!unsigned && !signed) return this.addFloatAccessor(values, 2, false, target);
-    this.state.usesMeshQuantization = true;
-    const bytes = new Uint8Array(values.length * 2);
-    const view = new DataView(bytes.buffer);
-    for (let i = 0; i < values.length; i += 1) {
-      if (unsigned) view.setUint16(i * 2, normalizedUnsignedShort(values[i]!), true);
-      else view.setInt16(i * 2, normalizedShort(values[i]!), true);
-    }
-    return this.addAccessor({
-      bufferView: this.append(bytes, target),
-      componentType: unsigned ? 5123 : 5122,
-      normalized: true,
-      count: values.length / 2,
-      type: 'VEC2',
-    });
+    return this.emitAccessor(values, 'VEC4', 5122, { normalized: true });
   }
 
   addFloatMatrixAccessor(values: ArrayLike<number>): number {
     if (values.length % 16 !== 0 || !allFinite(values)) {
       throw new Error('glTF MAT4 values must be finite 4 × 4 matrices.');
     }
-    const bytes = new Uint8Array(values.length * 4);
-    const view = new DataView(bytes.buffer);
-    for (let i = 0; i < values.length; i += 1) view.setFloat32(i * 4, values[i]!, true);
-    return this.addAccessor({
-      bufferView: this.append(bytes),
-      componentType: 5126,
-      count: values.length / 16,
-      type: 'MAT4',
-    });
+    return this.emitAccessor(values, 'MAT4', 5126);
   }
 
   addInterleavedVertexAccessors(
@@ -769,16 +766,7 @@ export class GltfBinaryWriter {
     uv1?: ArrayLike<number>,
     quantizeUv1 = true,
   ): GltfVertexAccessors {
-    const count = assertValidInterleavedInputs(
-      positions,
-      normals,
-      uvs,
-      joints,
-      colors,
-      tangents,
-      uv1,
-    );
-    const layout = computeVertexLayout(
+    const { count, fields, stride } = planInterleavedLayout({
       positions,
       normals,
       uvs,
@@ -788,134 +776,34 @@ export class GltfBinaryWriter {
       quantizePos,
       uv1,
       quantizeUv1,
-    );
-    const bytes = new Uint8Array(count * layout.stride);
+    });
+    const bytes = new Uint8Array(count * stride);
     const view = new DataView(bytes.buffer);
     for (let v = 0; v < count; v += 1) {
-      writeInterleavedVertex(
-        view,
-        v * layout.stride,
-        v,
-        layout,
-        positions,
-        normals,
-        uvs,
-        joints,
-        colors,
-        tangents,
-        uv1,
-      );
+      const base = v * stride;
+      for (const field of fields) writeVertexField(view, base, v, field);
     }
-    this.state.usesMeshQuantization ||=
-      layout.quantizedPosition ||
-      layout.quantizedNormal ||
-      layout.quantizedTangent ||
-      layout.quantizedUv ||
-      layout.quantizedUv1;
-    const bv = this.append(bytes, 34962, layout.stride);
-    const encPos = layout.quantizedPosition ? mapNormalizedShort(positions) : positions;
-    const result: GltfVertexAccessors = {
-      position: this.addAccessor({
+    if (fields.some((f) => f.quantized)) this.state.usesMeshQuantization = true;
+    const bv = this.append(bytes, 34962, stride);
+    const result = {} as GltfVertexAccessors;
+    for (const field of fields) {
+      const transform = field.includeBounds && field.quantized ? normalizedShort : undefined;
+      result[field.key] = this.addAccessor({
         bufferView: bv,
-        byteOffset: layout.positionOffset,
-        componentType: layout.quantizedPosition ? 5122 : 5126,
-        ...(layout.quantizedPosition ? { normalized: true } : {}),
+        byteOffset: field.offset,
+        componentType: field.componentType,
+        ...(field.normalized ? { normalized: true } : {}),
         count,
-        type: 'VEC3',
-        ...this.bounds(encPos, 3),
-      }),
-      normal: this.addAccessor({
-        bufferView: bv,
-        byteOffset: layout.normalOffset,
-        componentType: layout.quantizedNormal ? 5120 : 5126,
-        ...(layout.quantizedNormal ? { normalized: true } : {}),
-        count,
-        type: 'VEC3',
-      }),
-    };
-    this.appendOptionalAttrs(result, bv, count, layout, !!uvs, !!uv1, !!colors, !!tangents);
-    if (joints && layout.jointOffset !== undefined && layout.weightOffset !== undefined) {
-      result.joints = this.addAccessor({
-        bufferView: bv,
-        byteOffset: layout.jointOffset,
-        componentType: layout.jointComponentType,
-        count,
-        type: 'VEC4',
-      });
-      result.weights = this.addAccessor({
-        bufferView: bv,
-        byteOffset: layout.weightOffset,
-        componentType: 5121,
-        normalized: true,
-        count,
-        type: 'VEC4',
+        type: field.type,
+        ...(field.includeBounds ? this.bounds(field.values, field.components, transform) : {}),
       });
     }
     return result;
   }
 
-  private appendOptionalAttrs(
-    result: GltfVertexAccessors,
-    bv: number,
-    count: number,
-    layout: VertexLayout,
-    hasUvs: boolean,
-    hasUv1: boolean,
-    hasColors: boolean,
-    hasTangents: boolean,
-  ): void {
-    if (hasTangents && layout.tangentOffset !== undefined) {
-      result.tangent = this.addAccessor({
-        bufferView: bv,
-        byteOffset: layout.tangentOffset,
-        ...optionalComponentProps(layout.quantizedTangent, 5120),
-        count,
-        type: 'VEC4',
-      });
-    }
-    if (hasUvs && layout.uvOffset !== undefined) {
-      result.uv = this.addAccessor({
-        bufferView: bv,
-        byteOffset: layout.uvOffset,
-        ...optionalComponentProps(layout.quantizedUv, 5123, layout.uvNormalized),
-        count,
-        type: 'VEC2',
-      });
-    }
-    if (hasUv1 && layout.uv1Offset !== undefined) {
-      result.uv1 = this.addAccessor({
-        bufferView: bv,
-        byteOffset: layout.uv1Offset,
-        ...optionalComponentProps(layout.quantizedUv1, 5123, layout.uv1Normalized),
-        count,
-        type: 'VEC2',
-      });
-    }
-    if (hasColors && layout.colorOffset !== undefined) {
-      result.color = this.addAccessor({
-        bufferView: bv,
-        byteOffset: layout.colorOffset,
-        componentType: 5121,
-        normalized: true,
-        count,
-        type: layout.colorComponentCount === 4 ? 'VEC4' : 'VEC3',
-      });
-    }
-  }
-
   addIndexAccessor(values: ArrayLike<number>, target: 34963 = 34963): number {
-    const useUint32 = hasValueAbove(values, 65535);
-    const bytes = new Uint8Array(values.length * (useUint32 ? 4 : 2));
-    const view = new DataView(bytes.buffer);
-    for (let i = 0; i < values.length; i += 1) {
-      if (useUint32) view.setUint32(i * 4, values[i]!, true);
-      else view.setUint16(i * 2, values[i]!, true);
-    }
-    return this.addAccessor({
-      bufferView: this.append(bytes, target),
-      componentType: useUint32 ? 5125 : 5123,
-      count: values.length,
-      type: 'SCALAR',
+    return this.emitAccessor(values, 'SCALAR', hasValueAbove(values, 65535) ? 5125 : 5123, {
+      target,
     });
   }
 
@@ -923,9 +811,7 @@ export class GltfBinaryWriter {
     this.append(bytes, target, byteStride);
 
   toUint8Array(): Uint8Array {
-    const result = new Uint8Array(this.totalLength);
-    for (const chunk of this.chunks) result.set(chunk.bytes, chunk.offset);
-    return result;
+    return this.chunker.assemble();
   }
 
   /** Assembles one canonical glTF 2.0 document and its aligned BIN buffer from this writer. */
@@ -967,24 +853,13 @@ export class GltfBinaryWriter {
   private bounds(
     values: ArrayLike<number>,
     componentCount: 1 | 2 | 3 | 4,
+    transform?: (v: number) => number,
   ): Pick<GltfAccessor, 'min' | 'max'> {
-    if (values.length === 0) return {};
-    const min = new Array<number>(componentCount).fill(Infinity);
-    const max = new Array<number>(componentCount).fill(-Infinity);
-    for (let i = 0; i < values.length; i += componentCount) {
-      for (let c = 0; c < componentCount; c += 1) {
-        const v = values[i + c]!;
-        if (v < min[c]!) min[c] = v;
-        if (v > max[c]!) max[c] = v;
-      }
-    }
-    return { min, max };
+    return values.length === 0 ? {} : computeBounds([values], componentCount, transform);
   }
 
   private append(bytes: Uint8Array, target?: 34962 | 34963, byteStride?: number): number {
-    const byteOffset = align4(this.totalLength);
-    if (bytes.byteLength > 0) this.chunks.push({ offset: byteOffset, bytes });
-    this.totalLength = byteOffset + bytes.byteLength;
+    const byteOffset = this.chunker.append(bytes);
     return (
       this.state.bufferViews.push({
         buffer: 0,
