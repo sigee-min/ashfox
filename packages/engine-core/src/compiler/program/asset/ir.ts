@@ -1061,20 +1061,6 @@ export const compileHirExpression = (
   return result.value;
 };
 
-export const evaluateHirExpression = (
-  expression: AssetTypedExpression,
-  environment: AssetExpressionValueEnvironment,
-  path: string,
-  issue: HirIssue,
-): AssetValue | null => {
-  const result = evaluateAssetExpression(expression, environment);
-  if (!result.ok) {
-    reportValueDiagnostics(path, result.diagnostics, issue);
-    return null;
-  }
-  return result.value;
-};
-
 export const compileAndEvaluateHirExpression = (
   expression: ProgramExpr,
   expected: AssetValueType,
@@ -1084,7 +1070,13 @@ export const compileAndEvaluateHirExpression = (
   issue: HirIssue,
 ): AssetValue | null => {
   const typed = compileHirExpression(expression, expected, types, path, issue);
-  return typed === null ? null : evaluateHirExpression(typed, values, path, issue);
+  if (typed === null) return null;
+  const result = evaluateAssetExpression(typed, values);
+  if (!result.ok) {
+    reportValueDiagnostics(path, result.diagnostics, issue);
+    return null;
+  }
+  return result.value;
 };
 
 export type Fraction = Pick<AssetNumberValue['value'], 'numerator' | 'denominator'>;
