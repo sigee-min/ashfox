@@ -31,11 +31,7 @@ import type {
   WorkspaceCompilationFile,
 } from '../../../project/workspace/closure';
 import type { AuthoredAssetWorkspace, Sha256Digest } from '../../../project/workspace/contract';
-import {
-  errorDiagnostic,
-  sortWorkspaceDiagnostics,
-  type WorkspaceDiagnostic,
-} from '../../../project/workspace/diagnostic';
+import { errorDiagnostic, type WorkspaceDiagnostic } from '../../../project/workspace/diagnostic';
 import {
   prepareCompilationSnapshot,
   resolveCompilationEntries,
@@ -112,14 +108,6 @@ const recordDottedRef = (name: string, refs: FileRefSet): void => {
   if (key) refs.dependencies.add(key);
 };
 
-const walkExpr = (expr: ProgramExpr, refs: FileRefSet): void => {
-  if (expr.kind === 'name' || expr.kind === 'member') {
-    const dotted = dottedExprName(expr);
-    if (dotted !== null) recordDottedRef(dotted, refs);
-  }
-  for (const child of exprChildren(expr)) walkExpr(child, refs);
-};
-
 const walkQName = (
   qname: AssetQualifiedName | null | undefined,
   refs: FileRefSet,
@@ -134,8 +122,8 @@ const walkQName = (
 
 const recordQNameDep = (qname: AssetQualifiedName | null | undefined, refs: FileRefSet): void => {
   const file = walkQName(qname, refs);
-  if (file === undefined || !qname) return;
-  const key = refs.symbols.get(file)?.get(qname.segments.at(-1)!);
+  const key =
+    file !== undefined && qname ? refs.symbols.get(file)?.get(qname.segments.at(-1)!) : '';
   if (key) refs.dependencies.add(key);
 };
 
@@ -162,6 +150,14 @@ const walkSpecialNode = (node: Record<string, unknown>, refs: FileRefSet): boole
   return false;
 };
 
+const walkExprNode = (node: ProgramExpr, refs: FileRefSet): void => {
+  if (node.kind === 'name' || node.kind === 'member') {
+    const dotted = dottedExprName(node);
+    if (dotted !== null) recordDottedRef(dotted, refs);
+  }
+  for (const child of exprChildren(node)) walkAst(child, refs);
+};
+
 const walkAst = (value: unknown, refs: FileRefSet, scope?: unknown): void => {
   if (value === null || typeof value !== 'object') return;
   if (Array.isArray(value)) {
@@ -169,25 +165,27 @@ const walkAst = (value: unknown, refs: FileRefSet, scope?: unknown): void => {
     return;
   }
   const node = value as Record<string, unknown>;
-  if (isProgramExpr(node)) return walkExpr(node, refs);
+  if (isProgramExpr(node)) return walkExprNode(node, refs);
   if (walkSpecialNode(node, refs)) return;
   for (const key of Object.keys(node)) {
     if (key !== 'span') walkAst(node[key], refs, node.kind);
   }
 };
 
+const declQNames = (decl: AssetDeclaration): readonly (AssetQualifiedName | null | undefined)[] => {
+  if (decl.kind === 'rig-contract') return decl.sockets.map((s) => s.contract);
+  if (decl.kind === 'skeleton') return [decl.implements];
+  if (decl.kind === 'surface') return [decl.contract];
+  if (decl.kind === 'motion') return [decl.rig];
+  if (decl.kind === 'component') return decl.ports.map((p) => p.type);
+  if (decl.kind === 'asset')
+    return [decl.skeleton, ...decl.motions, ...decl.uses.map((u) => u.component)];
+  return [];
+};
+
 const walkDecl = (decl: AssetDeclaration, refs: FileRefSet): void => {
   if (decl.kind === 'mask' || decl.kind === 'stamp') return;
-  if (decl.kind === 'rig-contract') decl.sockets.forEach((s) => walkQName(s.contract, refs));
-  else if (decl.kind === 'skeleton') walkQName(decl.implements, refs);
-  else if (decl.kind === 'surface') walkQName(decl.contract, refs);
-  else if (decl.kind === 'motion') walkQName(decl.rig, refs);
-  else if (decl.kind === 'component') decl.ports.forEach((p) => walkQName(p.type, refs));
-  else if (decl.kind === 'asset') {
-    walkQName(decl.skeleton, refs);
-    decl.motions.forEach((m) => walkQName(m, refs));
-    decl.uses.forEach((u) => walkQName(u.component, refs));
-  }
+  for (const qname of declQNames(decl)) walkQName(qname, refs);
   walkAst(decl, refs);
 };
 
@@ -248,10 +246,10 @@ interface ArmorChecks {
   readonly out: AssetDiagnostic[];
 }
 
-const armorDiagnostic = (
+const errorDiag = (
   path: string,
   span: SourceSpan,
-  code: 'armor.unsupported-slot' | 'armor.rig-mismatch' | 'armor.clearance-violation',
+  code: string,
   message: string,
 ): AssetDiagnostic => freeze({ severity: 'error', path, span, code, message });
 
@@ -286,16 +284,35 @@ const validateArmorSlot = (
   out: AssetDiagnostic[],
 ): void => {
   if (meta.slot === undefined || meta.rig !== rig.symbol.name) return;
-  if (rig.sockets[meta.slot]?.contract.socketRole !== 'armor') {
+  if (rig.sockets[meta.slot]?.contract.socketRole !== 'armor')
     out.push(
-      armorDiagnostic(
+      errorDiag(
         meta.filePath,
         meta.span,
         'armor.unsupported-slot',
         `Armor slot "${meta.slot}" is not declared on rig contract "${meta.rig}".`,
       ),
     );
-  }
+};
+
+const checkArmorHostRig = (
+  meta: ParsedArmorPieceMeta,
+  path: string,
+  span: SourceSpan,
+  subject: string,
+  hostRig: TypedRigContract,
+  checks: ArmorChecks,
+): void => {
+  if (checks.pending.delete(meta)) validateArmorSlot(meta, hostRig, checks.out);
+  if (meta.rig !== undefined && meta.rig !== hostRig.symbol.name)
+    checks.out.push(
+      errorDiag(
+        path,
+        span,
+        'armor.rig-mismatch',
+        `${subject} targets rig "${meta.rig}" but host model uses rig "${hostRig.symbol.name}".`,
+      ),
+    );
 };
 
 const checkStandaloneArmorSlots = (
@@ -318,7 +335,7 @@ const checkStandaloneArmorSlots = (
     }
     const reason = rig === null ? 'ambiguous' : 'unknown';
     out.push(
-      armorDiagnostic(
+      errorDiag(
         meta.filePath,
         meta.span,
         'armor.unsupported-slot',
@@ -333,52 +350,39 @@ const matchesConnectedComponent = (
   rootKey: string,
   instanceId: string,
   component: TypedComponent,
-): boolean => {
-  if (
-    meta.fileKey === rootKey &&
-    (meta.target === instanceId || meta.target === component.symbol.name)
-  )
-    return true;
-  return (
-    meta.fileKey === component.symbol.modulePath &&
-    (meta.target === undefined || meta.target === component.symbol.name)
-  );
-};
+): boolean =>
+  (meta.fileKey === rootKey &&
+    (meta.target === instanceId || meta.target === component.symbol.name)) ||
+  (meta.fileKey === component.symbol.modulePath &&
+    (meta.target === undefined || meta.target === component.symbol.name));
 
-const reportComponentArmorMismatches = (
+const checkConnectedArmorMetas = (
   rootKey: string,
   rootPath: string,
-  instanceId: string,
-  fromPort: string,
-  span: SourceSpan,
+  conn: TypedAssetAssembly['connections'][number],
   component: TypedComponent,
   hostRig: TypedRigContract,
   checks: ArmorChecks,
 ): void => {
-  const hostRigName = hostRig.symbol.name;
   for (const meta of checks.metas) {
-    if (!matchesConnectedComponent(meta, rootKey, instanceId, component)) continue;
-    if (checks.pending.delete(meta)) validateArmorSlot(meta, hostRig, checks.out);
-    if (meta.rig !== undefined && meta.rig !== hostRigName) {
+    if (!matchesConnectedComponent(meta, rootKey, conn.toInstance, component)) continue;
+    checkArmorHostRig(
+      meta,
+      rootPath,
+      conn.span,
+      `Armor component "${component.symbol.name}"`,
+      hostRig,
+      checks,
+    );
+    if (meta.slot !== undefined && meta.slot !== conn.fromPort)
       checks.out.push(
-        armorDiagnostic(
+        errorDiag(
           rootPath,
-          span,
-          'armor.rig-mismatch',
-          `Armor component "${component.symbol.name}" targets rig "${meta.rig}" but host model uses rig "${hostRigName}".`,
-        ),
-      );
-    }
-    if (meta.slot !== undefined && meta.slot !== fromPort) {
-      checks.out.push(
-        armorDiagnostic(
-          rootPath,
-          span,
+          conn.span,
           'armor.unsupported-slot',
-          `Armor component "${component.symbol.name}" targets slot "${meta.slot}" but is connected to socket "${fromPort}".`,
+          `Armor component "${component.symbol.name}" targets slot "${meta.slot}" but is connected to socket "${conn.fromPort}".`,
         ),
       );
-    }
   }
 };
 
@@ -390,22 +394,12 @@ const checkAssemblyArmorConnections = (
   checks: ArmorChecks,
 ): void => {
   const useByInstance = new Map(asset.uses.map((u) => [u.id, u]));
+  const { key: rootKey, path: rootPath } = closure.root.identity;
   for (const conn of asset.connections) {
     if (conn.fromInstance !== 'skeleton') continue;
     const use = useByInstance.get(conn.toInstance);
     const component = use === undefined ? undefined : hir.components[use.component.key];
-    if (component !== undefined) {
-      reportComponentArmorMismatches(
-        closure.root.identity.key,
-        closure.root.identity.path,
-        conn.toInstance,
-        conn.fromPort,
-        conn.span,
-        component,
-        hostRig,
-        checks,
-      );
-    }
+    if (component) checkConnectedArmorMetas(rootKey, rootPath, conn, component, hostRig, checks);
   }
 };
 
@@ -419,20 +413,9 @@ const checkRootArmorMetas = (
     !Object.values(hostRig.sockets).some(({ contract }) => contract.socketRole === 'armor')
   )
     return;
-  const hostRigName = hostRig.symbol.name;
   for (const meta of checks.metas) {
-    if (meta.fileKey !== rootKey || meta.target !== undefined) continue;
-    if (checks.pending.delete(meta)) validateArmorSlot(meta, hostRig, checks.out);
-    if (meta.rig !== undefined && meta.rig !== hostRigName) {
-      checks.out.push(
-        armorDiagnostic(
-          meta.filePath,
-          meta.span,
-          'armor.rig-mismatch',
-          `ArmorPieceMeta targets rig "${meta.rig}" but host model uses rig "${hostRigName}".`,
-        ),
-      );
-    }
+    if (meta.fileKey === rootKey && meta.target === undefined)
+      checkArmorHostRig(meta, meta.filePath, meta.span, 'ArmorPieceMeta', hostRig, checks);
   }
 };
 
@@ -446,13 +429,8 @@ const checkArmorContracts = (
   if (metas.length === 0) return;
   const pending = new Set<ParsedArmorPieceMeta>();
   for (const meta of metas) {
-    if (meta.clearanceU !== undefined) {
-      const clearanceIssue = validateArmorClearance(meta.clearanceU);
-      if (clearanceIssue)
-        out.push(
-          armorDiagnostic(meta.filePath, meta.span, clearanceIssue.code, clearanceIssue.message),
-        );
-    }
+    const issue = meta.clearanceU !== undefined ? validateArmorClearance(meta.clearanceU) : null;
+    if (issue) out.push(errorDiag(meta.filePath, meta.span, issue.code, issue.message));
     if (meta.rig !== undefined && meta.slot !== undefined) pending.add(meta);
   }
   const checks: ArmorChecks = { metas, pending, out };
@@ -467,13 +445,6 @@ const checkArmorContracts = (
 };
 
 // ── Hygiene checks ───────────────────────────────────────────────────────────────────────────
-
-const hygieneDiagnostic = (
-  path: string,
-  span: AssetDiagnostic['span'],
-  code: string,
-  message: string,
-): AssetDiagnostic => freeze({ severity: 'error', path, span, code, message });
 
 const addHirSymbolDeps = (
   symbolKey: string,
@@ -562,38 +533,36 @@ const reportUnusedInFile = (
   out: AssetDiagnostic[],
 ): void => {
   for (const imp of file.unit.imports) {
-    if (!usedAliases.has(imp.alias)) {
+    if (!usedAliases.has(imp.alias))
       out.push(
-        hygieneDiagnostic(
+        errorDiag(
           file.identity.path,
           imp.span,
           'asset.unused-import',
           `Import alias "${imp.alias}" ("${imp.path}") is unused; remove it or reference an exported declaration.`,
         ),
       );
-    }
   }
   for (const decl of file.unit.declarations) {
     if (reachable.has(declarationKey(file.identity.key, decl.kind, decl.id))) continue;
-    if (isRoot && decl.kind !== 'asset') {
+    if (isRoot && decl.kind !== 'asset')
       out.push(
-        hygieneDiagnostic(
+        errorDiag(
           file.identity.path,
           decl.span,
           'asset.unused-declaration',
           `Declaration "${decl.id}" in asset entry "${file.identity.path}" is unused; remove it or move reusable declarations into a module.`,
         ),
       );
-    } else if (!isRoot && !decl.exported) {
+    else if (!isRoot && !decl.exported)
       out.push(
-        hygieneDiagnostic(
+        errorDiag(
           file.identity.path,
           decl.span,
           'asset.unused-declaration',
           `Private declaration "${decl.id}" in module "${file.identity.path}" is unused; remove it or export it for reuse.`,
         ),
       );
-    }
   }
 };
 
@@ -693,15 +662,9 @@ const collectAuthoringTelemetry = (
       jointId: a.joint,
       offset: a.offset,
     }));
-  const rigSockets = (ir.rigSockets ?? []).map((s) => ({
-    id: s.id,
-    contract: s.contract,
-    role: s.role,
-    jointId: s.joint,
-    origin: s.origin,
-    xAxis: s.xAxis,
-    upAxis: s.upAxis,
-    zAxis: s.zAxis,
+  const rigSockets = (ir.rigSockets ?? []).map(({ joint: jointId, ...rest }) => ({
+    ...rest,
+    jointId,
   }));
   const boneRoles = ir.bones.map((b) => ({
     boneId: b.id,
@@ -803,12 +766,24 @@ const buildIdentity = (
     productHash: sha256Digest(canonicalJsonString(model)) as Sha256Digest,
   });
 
+const failClosed = <T>(
+  code: string,
+  message: string,
+  run: () => T | CompileAssetWorkspaceFailure,
+): T | CompileAssetWorkspaceFailure => {
+  try {
+    return run();
+  } catch {
+    return failWithDiagnostics([errorDiagnostic(code, message)]);
+  }
+};
+
 /** Internal lowering returning model, build identity, and pre-grain authoring telemetry. */
 const compileResolvedAssetWorkspaceEntryDetailed = (
   workspaceHash: Sha256Digest,
   resolved: WorkspaceEntryCompilation,
-): CompileAssetWorkspaceDetailedResult => {
-  try {
+): CompileAssetWorkspaceDetailedResult =>
+  failClosed('asset.compiler-failure', 'Asset compilation failed closed.', () => {
     const lowered = lowerClosure(resolved.closure);
     if (!lowered.ok) return lowered.result;
     return deepFreeze({
@@ -817,19 +792,14 @@ const compileResolvedAssetWorkspaceEntryDetailed = (
       build: buildIdentity(workspaceHash, resolved, lowered.model),
       telemetry: lowered.telemetry,
     });
-  } catch {
-    return failWithDiagnostics([
-      errorDiagnostic('asset.compiler-failure', 'Asset compilation failed closed.'),
-    ]);
-  }
-};
+  });
 
 /** Internal compilation of one entry from an already validated, invocation-owned snapshot. */
 export const compileAssetWorkspaceEntryFromSnapshot = (
   snapshot: WorkspaceCompilationSnapshot,
   selector: WorkspaceEntrySelector,
-): CompileAssetWorkspaceEntryResult => {
-  try {
+): CompileAssetWorkspaceEntryResult =>
+  failClosed('asset.compiler-failure', 'Asset compilation failed closed.', () => {
     const resolved = resolveWorkspaceEntryCompilationFromSnapshot(snapshot, selector);
     if (!resolved.ok) return failWithDiagnostics(resolved.diagnostics);
     const result = compileResolvedAssetWorkspaceEntryDetailed(
@@ -839,29 +809,19 @@ export const compileAssetWorkspaceEntryFromSnapshot = (
     return result.ok
       ? deepFreeze({ ok: true as const, model: result.model, build: result.build })
       : result;
-  } catch {
-    return failWithDiagnostics([
-      errorDiagnostic('asset.compiler-failure', 'Asset compilation failed closed.'),
-    ]);
-  }
-};
+  });
 
 /** Compile one selected workspace entry through the complete hermetic pipeline. */
 export const compileAssetWorkspaceEntry = (
   workspace: AuthoredAssetWorkspace,
   selector: WorkspaceEntrySelector,
   options: ResolveWorkspaceEntryOptions = {},
-): CompileAssetWorkspaceEntryResult => {
-  try {
+): CompileAssetWorkspaceEntryResult =>
+  failClosed('asset.compiler-failure', 'Asset compilation failed closed.', () => {
     const prepared = prepareCompilationSnapshot(workspace, options);
     if (!prepared.ok) return failWithDiagnostics(prepared.diagnostics);
     return compileAssetWorkspaceEntryFromSnapshot(prepared.value, selector);
-  } catch {
-    return failWithDiagnostics([
-      errorDiagnostic('asset.compiler-failure', 'Asset compilation failed closed.'),
-    ]);
-  }
-};
+  });
 
 // ── Workspace-wide candidate compilation ─────────────────────────────────────────────────────
 
@@ -892,11 +852,6 @@ const workspaceDiagnosticKey = (item: WorkspaceDiagnostic): string =>
     item.source?.end.offset ?? -1,
     item.message,
   ].join('\u0000');
-
-const workspaceFailure = (
-  diagnostics: readonly WorkspaceDiagnostic[],
-): CompileWorkspaceCandidateResult =>
-  deepFreeze({ ok: false as const, diagnostics: sortWorkspaceDiagnostics(diagnostics) });
 
 interface DiagnosticSink {
   readonly diagnostics: WorkspaceDiagnostic[];
@@ -981,27 +936,22 @@ const reportOrphanModules = (
 /** Validate every entry and module using one invocation-owned parser snapshot. */
 export const compileWorkspaceCandidate = (
   input: AuthoredAssetWorkspace,
-): CompileWorkspaceCandidateResult => {
-  try {
+): CompileWorkspaceCandidateResult =>
+  failClosed('workspace.change.failure', 'Workspace change validation failed closed.', () => {
     const prepared = prepareCompilationSnapshot(input);
-    if (!prepared.ok) return workspaceFailure(prepared.diagnostics);
+    if (!prepared.ok) return failWithDiagnostics(prepared.diagnostics);
     const snapshot = prepared.value;
     const sink = createDiagnosticSink(snapshot.limits.maxDiagnostics);
     const entries = resolveCompilationEntries(snapshot);
-    if (!entries.ok) return workspaceFailure(entries.diagnostics);
+    if (!entries.ok) return failWithDiagnostics(entries.diagnostics);
     const run = compileWorkspaceEntries(entries.value, snapshot, sink);
     if (sink.diagnostics.length < snapshot.limits.maxDiagnostics)
       reportOrphanModules(snapshot.workspace, run.reachableModules, sink);
-    if (sink.diagnostics.length > 0) return workspaceFailure(sink.diagnostics);
+    if (sink.diagnostics.length > 0) return failWithDiagnostics(sink.diagnostics);
     return deepFreeze({
       ok: true as const,
       workspace: snapshot.workspace,
       workspaceHash: snapshot.workspaceHash,
       products: run.products,
     });
-  } catch {
-    return workspaceFailure([
-      errorDiagnostic('workspace.change.failure', 'Workspace change validation failed closed.'),
-    ]);
-  }
-};
+  });

@@ -177,37 +177,23 @@ export interface AssetExactFrame {
 const signedCoord = (value: number): AssetSignedCoordinate | null =>
   value === -1 || value === 0 || value === 1 ? value : null;
 
-const sameAxis = (left: AssetSignedAxis, right: AssetSignedAxis): boolean =>
-  left.every((value, index) => value === right[index]);
-
 const frameDeterminant = (
-  xAxis: AssetSignedAxis,
-  yAxis: AssetSignedAxis,
-  zAxis: AssetSignedAxis,
+  x: AssetSignedAxis,
+  y: AssetSignedAxis,
+  z: AssetSignedAxis,
 ): -1 | 1 | null => {
   if (
-    !isSignedAxisVector(xAxis) ||
-    !isSignedAxisVector(yAxis) ||
-    !isSignedAxisVector(zAxis) ||
-    dot3(xAxis, yAxis) !== 0 ||
-    dot3(xAxis, zAxis) !== 0 ||
-    dot3(yAxis, zAxis) !== 0
-  ) {
+    !isSignedAxisVector(x) ||
+    !isSignedAxisVector(y) ||
+    !isSignedAxisVector(z) ||
+    dot3(x, y) !== 0 ||
+    dot3(x, z) !== 0 ||
+    dot3(y, z) !== 0
+  )
     return null;
-  }
-  const values = cross3(xAxis, yAxis);
-  const x = signedCoord(values[0]);
-  const y = signedCoord(values[1]);
-  const z = signedCoord(values[2]);
-  if (x === null || y === null || z === null) return null;
-  const crossed: AssetSignedAxis = freeze([x, y, z]);
-  if (sameAxis(crossed, zAxis)) return 1;
-  const negated: AssetSignedAxis = freeze([
-    -zAxis[0] as AssetSignedCoordinate,
-    -zAxis[1] as AssetSignedCoordinate,
-    -zAxis[2] as AssetSignedCoordinate,
-  ]);
-  return sameAxis(crossed, negated) ? -1 : null;
+  const c = cross3(x, y);
+  if (c[0] === z[0] && c[1] === z[1] && c[2] === z[2]) return 1;
+  return c[0] === -z[0] && c[1] === -z[1] && c[2] === -z[2] ? -1 : null;
 };
 
 const addUnit = (left: AssetExactNumber, right: AssetExactNumber): AssetExactNumber =>
@@ -220,32 +206,21 @@ const addUnit = (left: AssetExactNumber, right: AssetExactNumber): AssetExactNum
 const scaleUnit = (value: AssetExactNumber, factor: AssetSignedCoordinate): AssetExactNumber =>
   assetExactNumber(value.numerator * BigInt(factor), value.denominator, 'unit');
 
-const transformFrameVector = (
-  frame: AssetExactFrame,
-  value: AssetExactUnitVector,
-): AssetExactUnitVector => {
-  const row = (r: 0 | 1 | 2): AssetExactNumber =>
-    addUnit(
-      addUnit(scaleUnit(value[0], frame.xAxis[r]!), scaleUnit(value[1], frame.yAxis[r]!)),
-      scaleUnit(value[2], frame.zAxis[r]!),
-    );
-  return freeze([row(0), row(1), row(2)]);
-};
+const dotExactAxis = (
+  a: AssetSignedCoordinate,
+  b: AssetSignedCoordinate,
+  c: AssetSignedCoordinate,
+  v: AssetExactUnitVector,
+): AssetExactNumber => addUnit(addUnit(scaleUnit(v[0], a), scaleUnit(v[1], b)), scaleUnit(v[2], c));
 
 const transformFrameAxis = (
   frame: AssetExactFrame,
   axis: AssetSignedAxis,
 ): AssetSignedAxis | null => {
-  const r0 = signedCoord(
-    frame.xAxis[0] * axis[0] + frame.yAxis[0] * axis[1] + frame.zAxis[0] * axis[2],
+  const r = ([0, 1, 2] as const).map((i) =>
+    signedCoord(frame.xAxis[i] * axis[0] + frame.yAxis[i] * axis[1] + frame.zAxis[i] * axis[2]),
   );
-  const r1 = signedCoord(
-    frame.xAxis[1] * axis[0] + frame.yAxis[1] * axis[1] + frame.zAxis[1] * axis[2],
-  );
-  const r2 = signedCoord(
-    frame.xAxis[2] * axis[0] + frame.yAxis[2] * axis[1] + frame.zAxis[2] * axis[2],
-  );
-  return r0 === null || r1 === null || r2 === null ? null : freeze([r0, r1, r2]);
+  return r[0] === null || r[1] === null || r[2] === null ? null : freeze([r[0]!, r[1]!, r[2]!]);
 };
 
 export const createExactFrame = (
@@ -255,51 +230,47 @@ export const createExactFrame = (
   zAxis: AssetSignedAxis,
   expectedDeterminant?: -1 | 1,
 ): AssetExactFrame | null => {
-  const sign = frameDeterminant(xAxis, yAxis, zAxis);
-  if (sign === null || (expectedDeterminant !== undefined && sign !== expectedDeterminant))
+  const determinant = frameDeterminant(xAxis, yAxis, zAxis);
+  if (
+    determinant === null ||
+    (expectedDeterminant !== undefined && determinant !== expectedDeterminant)
+  )
     return null;
   return freeze({
     origin: freeze([...origin]) as AssetExactUnitVector,
     xAxis,
     yAxis,
     zAxis,
-    determinant: sign,
+    determinant,
   });
 };
 
-export const identityTypedFrame = (): AssetExactFrame =>
-  freeze({
-    origin: freeze([
-      assetExactNumber(0n, 1n, 'unit'),
-      assetExactNumber(0n, 1n, 'unit'),
-      assetExactNumber(0n, 1n, 'unit'),
-    ]),
-    xAxis: freeze([1, 0, 0]),
-    yAxis: freeze([0, 1, 0]),
-    zAxis: freeze([0, 0, 1]),
-    determinant: 1,
-  });
+const ZERO_UNIT = assetExactNumber(0n, 1n, 'unit');
+const IDENTITY_FRAME: AssetExactFrame = freeze({
+  origin: freeze([ZERO_UNIT, ZERO_UNIT, ZERO_UNIT]),
+  xAxis: freeze([1, 0, 0]),
+  yAxis: freeze([0, 1, 0]),
+  zAxis: freeze([0, 0, 1]),
+  determinant: 1,
+});
+
+export const identityTypedFrame = (): AssetExactFrame => IDENTITY_FRAME;
 
 export const composeAssetFrames = (
   parent: AssetExactFrame,
   local: AssetExactFrame,
 ): AssetExactFrame | null => {
   try {
-    const offset = transformFrameVector(parent, local.origin);
     const xAxis = transformFrameAxis(parent, local.xAxis);
     const yAxis = transformFrameAxis(parent, local.yAxis);
     const zAxis = transformFrameAxis(parent, local.zAxis);
     if (xAxis === null || yAxis === null || zAxis === null) return null;
-    return createExactFrame(
-      freeze([
-        addUnit(parent.origin[0], offset[0]),
-        addUnit(parent.origin[1], offset[1]),
-        addUnit(parent.origin[2], offset[2]),
-      ]),
-      xAxis,
-      yAxis,
-      zAxis,
-    );
+    const coord = (i: 0 | 1 | 2): AssetExactNumber =>
+      addUnit(
+        parent.origin[i],
+        dotExactAxis(parent.xAxis[i], parent.yAxis[i], parent.zAxis[i], local.origin),
+      );
+    return createExactFrame(freeze([coord(0), coord(1), coord(2)]), xAxis, yAxis, zAxis);
   } catch {
     return null;
   }
@@ -307,21 +278,15 @@ export const composeAssetFrames = (
 
 export const invertAssetFrame = (frame: AssetExactFrame): AssetExactFrame | null => {
   try {
-    const xAxis = freeze([frame.xAxis[0], frame.yAxis[0], frame.zAxis[0]]) as AssetSignedAxis;
-    const yAxis = freeze([frame.xAxis[1], frame.yAxis[1], frame.zAxis[1]]) as AssetSignedAxis;
-    const zAxis = freeze([frame.xAxis[2], frame.yAxis[2], frame.zAxis[2]]) as AssetSignedAxis;
-    const basis = createExactFrame(identityTypedFrame().origin, xAxis, yAxis, zAxis);
-    if (basis === null) return null;
-    const translated = transformFrameVector(basis, frame.origin);
+    const row = (i: 0 | 1 | 2): AssetSignedAxis =>
+      freeze([frame.xAxis[i], frame.yAxis[i], frame.zAxis[i]]);
+    const negDot = (axis: AssetSignedAxis): AssetExactNumber =>
+      scaleUnit(dotExactAxis(axis[0], axis[1], axis[2], frame.origin), -1);
     return createExactFrame(
-      freeze([
-        scaleUnit(translated[0], -1),
-        scaleUnit(translated[1], -1),
-        scaleUnit(translated[2], -1),
-      ]),
-      xAxis,
-      yAxis,
-      zAxis,
+      freeze([negDot(frame.xAxis), negDot(frame.yAxis), negDot(frame.zAxis)]),
+      row(0),
+      row(1),
+      row(2),
     );
   } catch {
     return null;

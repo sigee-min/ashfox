@@ -191,6 +191,7 @@ interface AssemblyState {
 
 interface AssemblyContext {
   readonly issue: HirIssue;
+  readonly errorCount: () => number;
   readonly resolve: (
     state: AssemblyState,
     name: AssetQualifiedName,
@@ -201,6 +202,19 @@ interface AssemblyContext {
 
 const EMPTY_ENV: ReadonlyMap<string, never> = new Map<string, never>();
 
+const reportValueDiagnostics = (
+  diagnostics: readonly {
+    readonly span: SourceSpan;
+    readonly code: string;
+    readonly message: string;
+  }[],
+  path: string,
+  issue: HirIssue,
+  overrideSpan?: SourceSpan,
+): void => {
+  for (const item of diagnostics) issue(path, overrideSpan ?? item.span, item.code, item.message);
+};
+
 const checkHirExpr = (
   expr: ProgramExpr,
   expected: AssetExpectedType,
@@ -209,9 +223,8 @@ const checkHirExpr = (
   issue: HirIssue,
 ): boolean => {
   const res = checkAssetExpression(expr, env, expected);
-  if (res.ok) return true;
-  for (const item of res.diagnostics) issue(path, item.span, item.code, item.message);
-  return false;
+  if (!res.ok) reportValueDiagnostics(res.diagnostics, path, issue);
+  return res.ok;
 };
 
 const evalConst = (
@@ -222,7 +235,7 @@ const evalConst = (
 ): AssetValue | null => {
   const res = evaluateAssetExpression(expr, EMPTY_ENV, type);
   if (res.ok) return res.value;
-  for (const item of res.diagnostics) issue(path, item.span, item.code, item.message);
+  reportValueDiagnostics(res.diagnostics, path, issue);
   return null;
 };
 
@@ -240,6 +253,13 @@ interface LowerScope {
     hint?: string,
     details?: DiagnosticDetails,
   ) => void;
+  readonly unique: (
+    seen: Set<string>,
+    id: string,
+    span: SourceSpan,
+    code: string,
+    message: string,
+  ) => boolean;
   readonly resolve: (name: AssetQualifiedName, expected?: AssetSymbolKind) => AssemblyEntry | null;
   readonly resolveIn: <T>(
     ref: AssetQualifiedName,
@@ -295,42 +315,80 @@ const createLowerScope = (context: AssemblyContext, state: AssemblyState): Lower
     const val = evalVal(expr, type);
     return val?.kind === 'number' ? val : null;
   };
-  const scalar = (expr: ProgramExpr, type: AssetValueType) => {
-    const val = num(expr, type);
-    return val ? toFloat(val) : null;
-  };
-  return {
+  const scope: LowerScope = {
     context,
     state,
     path,
     issue,
+    unique: (seen, id, span, code, msg) => {
+      if (seen.has(id)) {
+        issue(span, code, msg);
+        return false;
+      }
+      seen.add(id);
+      return true;
+    },
     resolve: (name, expected) => context.resolve(state, name, expected),
     resolveIn: (ref, kind, table, missingMsg) => {
       const entry = context.resolve(state, ref, kind);
-      const value = entry === null ? undefined : table[entry.symbol.key];
       if (entry === null) return null;
-      if (value === undefined) {
-        issue(ref.span, 'asset.internal-reference', missingMsg);
-        return null;
-      }
-      return { entry, value };
+      const value = table[entry.symbol.key];
+      if (value !== undefined) return { entry, value };
+      issue(ref.span, 'asset.internal-reference', missingMsg);
+      return null;
     },
     eval: evalVal,
     num,
-    scalar,
+    scalar: (expr, type) => {
+      const val = num(expr, type);
+      return val ? toFloat(val) : null;
+    },
     optScalar: (prop, types) => evalOptScalar(context, path, prop, types),
     vec3: (expr, type) => {
       const val = evalVal(expr, type);
-      if (val?.kind !== 'vector' || val.values.length !== 3) return undefined;
-      return freeze([
-        toFloat(val.values[0]!),
-        toFloat(val.values[1]!),
-        toFloat(val.values[2]!),
-      ] as const);
+      return val?.kind === 'vector' && val.values.length === 3
+        ? freeze([
+            toFloat(val.values[0]!),
+            toFloat(val.values[1]!),
+            toFloat(val.values[2]!),
+          ] as const)
+        : undefined;
     },
     frame: (decl, handedness, span, origin = null) =>
-      buildTypedFrame(path, decl, origin, handedness === 'left', span, handedness, context.issue),
+      buildTypedFrame(scope, decl, origin, handedness === 'left', span, handedness),
   };
+  return scope;
+};
+
+type PropFieldSpec =
+  | readonly [
+      propKey: string,
+      outKey: string,
+      kind: 'scalar',
+      types: ScalarCandidates,
+      fallback?: number,
+    ]
+  | readonly [
+      propKey: string,
+      outKey: string,
+      kind: 'vec3',
+      type: Vec3Type,
+      fallback?: readonly [number, number, number],
+    ]
+  | readonly [propKey: string, outKey: string, kind: 'axis', fallback?: 'x' | 'y' | 'z'];
+
+const readSinglePropField = (
+  s: LowerScope,
+  map: ReadonlyMap<string, AssetPropertyDecl>,
+  spec: PropFieldSpec,
+): unknown => {
+  if (spec[2] === 'scalar') return s.optScalar(map.get(spec[0]), spec[3]) ?? spec[4];
+  if (spec[2] === 'vec3') {
+    const p = map.get(spec[0]);
+    return (p ? s.vec3(p.value, spec[3]) : undefined) ?? spec[4];
+  }
+  const v = nameValue(map.get(spec[0])?.value);
+  return (v === 'x' || v === 'y' || v === 'z' ? v : undefined) ?? spec[3];
 };
 
 const propsOf = (s: LowerScope, props: readonly AssetPropertyDecl[]) => {
@@ -340,14 +398,14 @@ const propsOf = (s: LowerScope, props: readonly AssetPropertyDecl[]) => {
     get: (k: string) => map.get(k),
     has: (k: string) => map.has(k),
     name: (k: string) => nameValue(map.get(k)?.value),
-    axis: (k: string): 'x' | 'y' | 'z' | undefined => {
-      const v = nameValue(map.get(k)?.value);
-      return v === 'x' || v === 'y' || v === 'z' ? v : undefined;
-    },
     scalar: (k: string, types: ScalarCandidates) => s.optScalar(map.get(k), types),
-    vec3: (k: string, type: Vec3Type) => {
-      const p = map.get(k);
-      return p ? s.vec3(p.value, type) : undefined;
+    readFields: (specs: readonly PropFieldSpec[]): Record<string, unknown> => {
+      const out: Record<string, unknown> = {};
+      for (const spec of specs) {
+        const val = readSinglePropField(s, map, spec);
+        if (val !== undefined) out[spec[1]] = val;
+      }
+      return out;
     },
   };
 };
@@ -409,7 +467,7 @@ interface DesignEvalState {
 }
 
 const designLiteral = (value: AssetValue, span: SourceSpan): ProgramExpr => {
-  if (value.kind === 'number') {
+  if (value.kind === 'number')
     return freeze({
       kind: 'number',
       numerator: value.value.numerator,
@@ -419,17 +477,13 @@ const designLiteral = (value: AssetValue, span: SourceSpan): ProgramExpr => {
       text: '',
       span,
     });
-  }
-  if (value.kind === 'vector') {
+  if (value.kind === 'vector')
     return freeze({
       kind: 'vector',
       values: freeze(value.values.map((c) => designLiteral(c, span))),
       span,
     });
-  }
-  if (value.kind === 'boolean') return freeze({ kind: 'boolean', value: value.value, span });
-  if (value.kind === 'string') return freeze({ kind: 'string', value: value.value, span });
-  return freeze({ kind: 'color', value: value.value, span });
+  return freeze({ kind: value.kind, value: value.value, span }) as ProgramExpr;
 };
 
 const indexDesignDeclaration = (
@@ -438,7 +492,6 @@ const indexDesignDeclaration = (
   budget: { fields: number },
   issue: HirIssue,
 ): DesignOwner => {
-  const indexed = new Map<string, AssetDesignField>();
   const members = new Set<string>();
   for (const member of [...declaration.fields, ...declaration.checks]) {
     if (++budget.fields > ASSET_BUDGET.declarations) {
@@ -450,18 +503,20 @@ const indexDesignDeclaration = (
       );
       throw new AssetBudgetAbort();
     }
-    if (members.has(member.id)) {
+    if (members.has(member.id))
       issue(
         file.identity.path,
         member.span,
         'asset.design-duplicate-field',
         `Design member "${member.id}" has multiple owners.`,
       );
-    }
     members.add(member.id);
   }
-  for (const field of declaration.fields) indexed.set(field.id, field);
-  return freeze({ file, declaration, fields: indexed });
+  return freeze({
+    file,
+    declaration,
+    fields: new Map(declaration.fields.map((f) => [f.id, f])),
+  });
 };
 
 const resolveDesignOwner = (
@@ -474,13 +529,13 @@ const resolveDesignOwner = (
   if (local !== undefined) return { owner: local, fieldIndex: 1, local: true, target: undefined };
   const targetKey = ownerState.imports.get(head);
   const target = targetKey === undefined ? undefined : state.states.get(targetKey);
-  if (target && ownerState.direct.has(head)) {
+  if (target && ownerState.direct.has(head))
     return { owner: target.designs.get(head), fieldIndex: 1, local: false, target };
-  }
-  if (segments.length === 2 && target?.symbols.has(segments[1]!)) {
-    return { owner: undefined, fieldIndex: 2, local: false, target };
-  }
-  return { owner: target?.designs.get(segments[1]!), fieldIndex: 2, local: false, target };
+  const owner =
+    segments.length === 2 && target?.symbols.has(segments[1]!)
+      ? undefined
+      : target?.designs.get(segments[1]!);
+  return { owner, fieldIndex: 2, local: false, target };
 };
 
 const lookupDesignField = (
@@ -492,17 +547,17 @@ const lookupDesignField = (
   const segments = raw.split('.');
   const { owner, fieldIndex, local, target } = resolveDesignOwner(state, ownerState, segments);
   if (owner === undefined || (!local && !owner.declaration.exported)) {
-    if (segments.length === 2 && target?.symbols.has(segments[1]!)) return null;
-    if (segments.length === 2 && ['x', 'y', 'z'].includes(segments[1]!) && target === undefined)
-      return null;
-    if (segments.length > 1) {
+    const isSymbolOrAxis =
+      segments.length === 2 &&
+      (target?.symbols.has(segments[1]!) ||
+        (target === undefined && ['x', 'y', 'z'].includes(segments[1]!)));
+    if (!isSymbolOrAxis && segments.length > 1)
       state.issue(
         ownerState.path,
         span,
         'asset.design-reference',
         `Cannot resolve exported design reference "${raw}".`,
       );
-    }
     return null;
   }
   const field = owner.fields.get(segments[fieldIndex]!);
@@ -537,11 +592,10 @@ const resolveDesignRefExpr = (
   const name = dottedExprName(expr);
   if (name === null || !name.includes('.')) return null;
   const target = lookupDesignField(state, ownerState, name, expr.span);
-  if (target === null) return null;
-  const value = evaluateDesignField(state, target.owner, target.field);
-  if (value === null) return null;
+  const value = target ? evaluateDesignField(state, target.owner, target.field) : null;
+  if (target === null || value === null) return null;
   if (target.axis === null) return designLiteral(value, expr.span);
-  const index = target.axis === 'x' ? 0 : target.axis === 'y' ? 1 : 2;
+  const index = 'xyz'.indexOf(target.axis);
   if (value.kind !== 'vector' || value.values[index] === undefined) {
     state.issue(
       ownerState.path,
@@ -572,8 +626,7 @@ const transformDesignArray = <T>(
       out[i] = next;
     }
   }
-  if (out !== null) return freeze(out) as T;
-  return (Object.isFrozen(input) ? input : freeze(input.slice())) as T;
+  return (out !== null ? freeze(out) : Object.isFrozen(input) ? input : freeze(input.slice())) as T;
 };
 
 const transformDesignRecord = <T>(
@@ -585,20 +638,17 @@ const transformDesignRecord = <T>(
   let out: Record<string, unknown> | null = null;
   const skipSlot = input.kind === 'geometry-block' && input.keyword === 'expression_slot';
   for (const key of Object.keys(input)) {
+    if (key === 'span') continue;
     const value = input[key];
     const next =
-      key === 'span'
-        ? value
-        : skipSlot && key === 'statements' && Array.isArray(value)
-          ? transformDesignArray(state, ownerState, value, undefined, depth, true)
-          : transformDesignValue(state, ownerState, value, depth + 1, input.kind);
+      skipSlot && key === 'statements' && Array.isArray(value)
+        ? transformDesignArray(state, ownerState, value, undefined, depth, true)
+        : transformDesignValue(state, ownerState, value, depth + 1, input.kind);
     if (next === value) continue;
     out ??= { ...input };
     out[key] = next;
   }
-  return (
-    out === null ? (Object.isFrozen(input) ? input : freeze({ ...input })) : freeze(out)
-  ) as T;
+  return (out !== null ? freeze(out) : Object.isFrozen(input) ? input : freeze({ ...input })) as T;
 };
 
 const isDesignRefExpr = (
@@ -683,14 +733,13 @@ const evaluateOwnerDesigns = (
       ownerState.path,
       state.issue,
     );
-    if (value?.kind === 'boolean' && !value.value) {
+    if (value?.kind === 'boolean' && !value.value)
       state.issue(
         ownerState.path,
         check.span,
         'asset.design-check',
         `Design check "${owner.declaration.id}.${check.id}" failed.`,
       );
-    }
   }
 };
 
@@ -707,22 +756,15 @@ const validateModuleDirectBindings = (
       target !== undefined &&
       (target.exports.has(item.alias) ||
         target.designs.get(item.alias)?.declaration.exported === true);
-    if (!exported) {
-      issue(
-        ownerState.path,
-        item.span,
-        'asset.unresolved-symbol',
-        'Cannot import ' + item.alias + '.',
-      );
-    }
-    if (ownerState.symbols.has(item.alias) || ownerState.designs.has(item.alias)) {
+    if (!exported)
+      issue(ownerState.path, item.span, 'asset.unresolved-symbol', `Cannot import ${item.alias}.`);
+    if (ownerState.symbols.has(item.alias) || ownerState.designs.has(item.alias))
       issue(
         ownerState.path,
         item.span,
         'asset.duplicate-symbol',
-        'Import conflicts with ' + item.alias + '.',
+        `Import conflicts with ${item.alias}.`,
       );
-    }
   }
 };
 
@@ -731,14 +773,13 @@ const elaborateModuleDeclarations = (state: DesignEvalState, ownerState: BuildSt
     const decl = entry.declaration;
     if (decl.kind === 'component') {
       for (const binding of [...decl.parameters, ...decl.ports]) {
-        if (ownerState.designs.has(binding.id) || ownerState.imports.has(binding.id)) {
+        if (ownerState.designs.has(binding.id) || ownerState.imports.has(binding.id))
           state.issue(
             ownerState.path,
             binding.span,
             'asset.design-namespace',
             `Component binding "${binding.id}" conflicts with a design or import namespace.`,
           );
-        }
       }
     }
     const nextDecl = transformDesignValue(state, ownerState, decl);
@@ -751,22 +792,21 @@ const elaborateModuleDeclarations = (state: DesignEvalState, ownerState: BuildSt
 
 // ── Typed frames ─────────────────────────────────────────────────────────────────────────────
 
+const FRAME_FIELDS = new Set(['at', 'x_axis', 'y_axis', 'z_axis']);
+
 const toSignedCoord = (val: AssetValue | null): AssetSignedCoordinate | null => {
   if (val?.kind !== 'number' || val.type !== 'integer' || val.value.denominator !== 1n) return null;
-  if (val.value.numerator === -1n) return -1;
-  if (val.value.numerator === 0n) return 0;
-  return val.value.numerator === 1n ? 1 : null;
+  const n = val.value.numerator;
+  return n === -1n ? -1 : n === 0n ? 0 : n === 1n ? 1 : null;
 };
 
 const readFrameAxis = (
+  s: LowerScope,
   expr: ProgramExpr | undefined,
-  path: string,
   ownerSpan: SourceSpan,
-  issue: HirIssue,
 ): AssetSignedAxis | null => {
   if (expr === undefined || expr.kind !== 'vector' || expr.values.length !== 3) {
-    issue(
-      path,
+    s.issue(
       expr?.span ?? ownerSpan,
       'asset.invalid-frame',
       'Frame axes require exact three-component signed integer vectors.',
@@ -775,10 +815,9 @@ const readFrameAxis = (
   }
   const values: AssetSignedCoordinate[] = [];
   for (const comp of expr.values) {
-    const coord = toSignedCoord(evalConst(comp, 'integer', path, issue));
+    const coord = toSignedCoord(s.eval(comp, 'integer'));
     if (coord === null)
-      issue(
-        path,
+      s.issue(
         comp.span,
         'asset.invalid-frame',
         'Frame axes require exact coordinates from -1, 0, or 1.',
@@ -791,90 +830,76 @@ const readFrameAxis = (
 };
 
 const readFrameOrigin = (
+  s: LowerScope,
   expr: ProgramExpr | undefined,
-  path: string,
-  issue: HirIssue,
 ): AssetExactUnitVector | null => {
   if (expr === undefined) return exactZeroUnitVector();
-  const val = evalConst(expr, 'vec3<unit>', path, issue);
+  const val = s.eval(expr, 'vec3<unit>');
   if (val === null) return null;
   const vec = exactUnitVector(val);
   if (vec === null)
-    issue(path, expr.span, 'asset.invalid-frame', 'Frame origin requires an exact vec3<unit>.');
+    s.issue(expr.span, 'asset.invalid-frame', 'Frame origin requires an exact vec3<unit>.');
   return vec;
 };
 
-const readFramePropertyMap = (declaration: AssetFrameDecl, path: string, issue: HirIssue) => {
+const readFramePropertyMap = (s: LowerScope, declaration: AssetFrameDecl) => {
   const properties = new Map<string, AssetFrameDecl['properties'][number]>();
   for (const prop of declaration.properties) {
-    if (properties.has(prop.name)) {
-      issue(
-        path,
+    if (properties.has(prop.name))
+      s.issue(
         prop.span,
         'asset.duplicate-frame-field',
-        'Frame field "' + prop.name + '" is declared more than once.',
+        `Frame field "${prop.name}" is declared more than once.`,
       );
-    } else properties.set(prop.name, prop);
-    if (
-      prop.name !== 'at' &&
-      prop.name !== 'x_axis' &&
-      prop.name !== 'y_axis' &&
-      prop.name !== 'z_axis'
-    ) {
-      issue(
-        path,
+    else properties.set(prop.name, prop);
+    if (!FRAME_FIELDS.has(prop.name))
+      s.issue(
         prop.span,
         'asset.invalid-frame',
         'Frames only accept at, x_axis, y_axis, and z_axis fields.',
       );
-    }
   }
   return properties;
 };
 
 const buildTypedFrame = (
-  path: string,
+  s: LowerScope,
   declaration: AssetFrameDecl | null,
   explicitOrigin: ProgramExpr | null,
   required: boolean,
   ownerSpan: SourceSpan,
   handedness: 'right' | 'left',
-  issue: HirIssue,
 ): TypedFrame | null => {
   if (declaration === null) {
     if (required) {
-      issue(path, ownerSpan, 'asset.missing-frame', 'This declaration requires an explicit frame.');
+      s.issue(ownerSpan, 'asset.missing-frame', 'This declaration requires an explicit frame.');
       return null;
     }
     if (explicitOrigin === null) return identityTypedFrame();
-    const o = readFrameOrigin(explicitOrigin, path, issue);
+    const o = readFrameOrigin(s, explicitOrigin);
     return o === null ? null : freeze({ ...identityTypedFrame(), origin: o });
   }
-  const properties = readFramePropertyMap(declaration, path, issue);
+  const properties = readFramePropertyMap(s, declaration);
   if (explicitOrigin !== null && properties.has('at')) {
-    issue(
-      path,
+    s.issue(
       properties.get('at')!.span,
       'asset.duplicate-frame-origin',
       'A frame cannot combine a separate origin with a frame origin.',
     );
     return null;
   }
-  const x = readFrameAxis(properties.get('x_axis')?.value, path, declaration.span, issue);
-  const y = readFrameAxis(properties.get('y_axis')?.value, path, declaration.span, issue);
-  const z = readFrameAxis(properties.get('z_axis')?.value, path, declaration.span, issue);
-  const o = readFrameOrigin(explicitOrigin ?? properties.get('at')?.value, path, issue);
+  const x = readFrameAxis(s, properties.get('x_axis')?.value, declaration.span);
+  const y = readFrameAxis(s, properties.get('y_axis')?.value, declaration.span);
+  const z = readFrameAxis(s, properties.get('z_axis')?.value, declaration.span);
+  const o = readFrameOrigin(s, explicitOrigin ?? properties.get('at')?.value);
   if (x === null || y === null || z === null || o === null) return null;
   const frame = createExactFrame(o, x, y, z, handedness === 'right' ? 1 : -1);
-  if (frame === null) {
-    issue(
-      path,
+  if (frame === null)
+    s.issue(
       declaration.span,
       'asset.invalid-frame',
       'Frame axes must be signed orthonormal axes with the declared handedness.',
     );
-    return null;
-  }
   return frame;
 };
 
@@ -895,23 +920,31 @@ const buildSocketContract = (s: LowerScope, entry: AssemblyEntry): TypedSocketCo
   return freeze({ symbol: entry.symbol, handedness: decl.handedness, frame, span: decl.span });
 };
 
-const readLimitRange = (
+const readJointLimits = (
   s: LowerScope,
-  range: readonly [ProgramExpr, ProgramExpr] | null,
-): readonly [number, number] | undefined => {
-  if (range === null) return undefined;
-  const min = s.scalar(range[0], 'degree');
-  const max = s.scalar(range[1], 'degree');
-  if (min === null || max === null) return undefined;
-  if (min > max) {
-    s.issue(
-      range[0].span,
-      'asset.invalid-property',
-      'Joint limit minimum must not exceed maximum.',
-    );
-    return undefined;
+  limits: AssetRigContractDecl['joints'][number]['limits'],
+): JointLimits | null => {
+  if (!limits) return null;
+  const out: {
+    pitch?: readonly [number, number];
+    yaw?: readonly [number, number];
+    roll?: readonly [number, number];
+  } = {};
+  for (const axis of ['pitch', 'yaw', 'roll'] as const) {
+    const range = limits[axis];
+    if (range === null) continue;
+    const min = s.scalar(range[0], 'degree');
+    const max = s.scalar(range[1], 'degree');
+    if (min === null || max === null) continue;
+    if (min > max)
+      s.issue(
+        range[0].span,
+        'asset.invalid-property',
+        'Joint limit minimum must not exceed maximum.',
+      );
+    else out[axis] = freeze([min, max] as const);
   }
-  return freeze([min, max] as const);
+  return Object.keys(out).length > 0 ? freeze(out) : null;
 };
 
 const readLocalJointRef = (
@@ -924,22 +957,6 @@ const readLocalJointRef = (
   if (ref.segments.length === 1) return ref.segments[0]!;
   s.issue(ref.span, code, message);
   return null;
-};
-
-const readJointLimits = (
-  s: LowerScope,
-  limits: AssetRigContractDecl['joints'][number]['limits'],
-): JointLimits | null => {
-  if (!limits) return null;
-  const pitch = readLimitRange(s, limits.pitch);
-  const yaw = readLimitRange(s, limits.yaw);
-  const roll = readLimitRange(s, limits.roll);
-  if (pitch === undefined && yaw === undefined && roll === undefined) return null;
-  return freeze({
-    ...(pitch ? { pitch } : {}),
-    ...(yaw ? { yaw } : {}),
-    ...(roll ? { roll } : {}),
-  });
 };
 
 const validateJointMirror = (
@@ -995,10 +1012,7 @@ const validateRigJoints = (
     );
   checkGraphAcyclic(
     Object.keys(joints),
-    (id) => {
-      const parent = joints[id]?.parent;
-      return parent !== null && parent !== undefined ? [parent] : [];
-    },
+    (id) => (joints[id]?.parent ? [joints[id]!.parent!] : []),
     (id) =>
       s.issue(
         joints[id]?.span ?? decl.span,
@@ -1165,6 +1179,8 @@ const buildRigAnchor = (
   });
 };
 
+const dupRig = (noun: string) => (id: string) => `Rig ${noun} "${id}" is declared more than once.`;
+
 const buildRigContract = (
   s: LowerScope,
   entry: AssemblyEntry,
@@ -1172,27 +1188,15 @@ const buildRigContract = (
 ): TypedRigContract | null => {
   const decl = entry.declaration as AssetRigContractDecl;
   const frame = s.frame(decl.frame, decl.handedness, decl.span);
-  const joints = collectRecord(
-    s,
-    decl.joints,
-    'asset.duplicate-joint',
-    (id) => `Rig joint "${id}" is declared more than once.`,
-    (joint) => buildRigJoint(s, decl.handedness, joint),
+  const joints = collectRecord(s, decl.joints, 'asset.duplicate-joint', dupRig('joint'), (j) =>
+    buildRigJoint(s, decl.handedness, j),
   );
   validateRigJoints(s, decl, joints);
-  const sockets = collectRecord(
-    s,
-    decl.sockets,
-    'asset.duplicate-socket',
-    (id) => `Rig socket "${id}" is declared more than once.`,
-    (socket) => buildRigSocket(s, socket, joints, socketContracts),
+  const sockets = collectRecord(s, decl.sockets, 'asset.duplicate-socket', dupRig('socket'), (sk) =>
+    buildRigSocket(s, sk, joints, socketContracts),
   );
-  const chains = collectRecord(
-    s,
-    decl.chains,
-    'asset.duplicate-chain',
-    (id) => `Rig chain "${id}" is declared more than once.`,
-    (chain) => buildRigChain(s, chain, joints),
+  const chains = collectRecord(s, decl.chains, 'asset.duplicate-chain', dupRig('chain'), (ch) =>
+    buildRigChain(s, ch, joints),
   );
   const onlyChildren = new Map<string, string | null>();
   if (decl.ikLimbs.length) {
@@ -1203,15 +1207,11 @@ const buildRigContract = (
     s,
     decl.ikLimbs,
     'asset.duplicate-ik-limb',
-    (id) => `Rig ik_limb "${id}" is declared more than once.`,
+    dupRig('ik_limb'),
     (ik) => buildRigIkLimb(s, ik, joints, onlyChildren),
   );
-  const anchors = collectRecord(
-    s,
-    decl.anchors,
-    'asset.duplicate-anchor',
-    (id) => `Rig anchor "${id}" is declared more than once.`,
-    (anchor) => buildRigAnchor(s, anchor, joints),
+  const anchors = collectRecord(s, decl.anchors, 'asset.duplicate-anchor', dupRig('anchor'), (a) =>
+    buildRigAnchor(s, a, joints),
   );
   return frame === null
     ? null
@@ -1244,13 +1244,12 @@ const buildSkeleton = (
   const rig = resolved.value;
   const binds = nullRecord<TypedSkeleton['binds'][string]>();
   for (const binding of decl.binds) {
-    if (binds[binding.joint] !== undefined) {
+    if (binds[binding.joint] !== undefined)
       s.issue(
         binding.span,
         'asset.duplicate-skeleton-bind',
         `Skeleton joint "${binding.joint}" is bound more than once.`,
       );
-    }
     if (rig.joints[binding.joint] === undefined) {
       s.issue(
         binding.span,
@@ -1512,25 +1511,15 @@ const resolveStyles = (
   };
 };
 
-const readPositiveTexel = (
-  expr: ProgramExpr | null,
-  path: string,
-  owner: SourceSpan,
-  issue: HirIssue,
-): AssetTexelValue | null => {
-  if (expr === null) {
-    issue(path, owner, 'asset.missing-size', 'An explicit integral texel size is required.');
-    return null;
-  }
-  const value = evalConst(expr, 'texel', path, issue);
+const readPositiveTexel = (s: LowerScope, expr: ProgramExpr): AssetTexelValue | null => {
+  const value = s.eval(expr, 'texel');
   if (
     value?.kind !== 'number' ||
     value.type !== 'texel' ||
     value.value.denominator !== 1n ||
     value.value.numerator <= 0n
   ) {
-    issue(
-      path,
+    s.issue(
       expr.span,
       'asset.invalid-size',
       'Atlas and chart dimensions require positive integral texel values.',
@@ -1564,8 +1553,8 @@ const buildSurfaceContract = (
           );
           return null;
         }
-        width = readPositiveTexel(chart.size.values[0]!, s.path, chart.span, s.context.issue);
-        height = readPositiveTexel(chart.size.values[1]!, s.path, chart.span, s.context.issue);
+        width = readPositiveTexel(s, chart.size.values[0]!);
+        height = readPositiveTexel(s, chart.size.values[1]!);
         if (width === null || height === null) return null;
       }
       return freeze({
@@ -1607,11 +1596,9 @@ type SurfaceChartInfo = {
   span: SourceSpan;
 };
 
-const readChartOrigin = (
-  stmt: ProgramTextureChart,
-  path: string,
-  issue: (path: string, span: SourceSpan, code: string, message: string) => void,
-): { origin: readonly [bigint, bigint] | null; originSpan: SourceSpan } => {
+type SurfaceIssue = (span: SourceSpan, code: string, message: string) => void;
+
+const readChartOrigin = (stmt: ProgramTextureChart, issue: SurfaceIssue) => {
   const atProp =
     stmt.statements.find((e): e is ProgramProperty => e.kind === 'property' && e.name === 'at') ??
     null;
@@ -1625,7 +1612,6 @@ const readChartOrigin = (
   }
   if (origin === null)
     issue(
-      path,
       originSpan,
       'asset.invalid-chart-origin',
       'Surface chart origins require exactly two integral texel coordinates.',
@@ -1633,140 +1619,110 @@ const readChartOrigin = (
   return { origin, originSpan };
 };
 
+const validateConcreteChart = (
+  chart: TypedChartAbi,
+  concrete: SurfaceChartInfo | undefined,
+  fallbackSpan: SourceSpan,
+  issue: SurfaceIssue,
+): void => {
+  if (concrete === undefined)
+    return issue(
+      fallbackSpan,
+      'asset.missing-chart',
+      `Surface texture is missing ABI chart "${chart.id}".`,
+    );
+  if (concrete.layout !== chart.layout)
+    issue(
+      concrete.span,
+      'asset.chart-layout-mismatch',
+      `Surface chart "${chart.id}" has the wrong layout.`,
+    );
+  if (concrete.origin !== null && (concrete.origin[0] < 0n || concrete.origin[1] < 0n))
+    issue(
+      concrete.originSpan,
+      'asset.chart-out-of-bounds',
+      `Surface chart "${chart.id}" lies outside its texture atlas.`,
+    );
+  if (chart.coverage === 'binary' && concrete.maskSpan === null)
+    issue(
+      concrete.span,
+      'asset.missing-coverage',
+      `Binary chart "${chart.id}" requires an explicit mask.`,
+    );
+  if (concrete.maskSpan !== null && concrete.layout !== 'flat')
+    issue(concrete.maskSpan, 'asset.chart-coverage-mismatch', 'Only flat charts can use masks.');
+  if (chart.coverage === 'opaque' && concrete.maskSpan !== null)
+    issue(
+      concrete.maskSpan,
+      'asset.chart-coverage-mismatch',
+      `Opaque chart "${chart.id}" cannot declare transparent coverage.`,
+    );
+};
+
 const collectConcreteCharts = (
   texture: ProgramTextureDecl | null,
-  path: string,
-  issue: (path: string, span: SourceSpan, code: string, message: string) => void,
+  issue: SurfaceIssue,
 ): Map<string, SurfaceChartInfo> => {
   const charts = new Map<string, SurfaceChartInfo>();
   for (const stmt of texture?.statements ?? []) {
     if (stmt.kind !== 'chart') continue;
     if (charts.has(stmt.id))
       issue(
-        path,
         stmt.span,
         'asset.duplicate-chart',
-        'Surface texture chart "' + stmt.id + '" is declared more than once.',
+        `Surface texture chart "${stmt.id}" is declared more than once.`,
       );
-    const { origin, originSpan } = readChartOrigin(stmt, path, issue);
     charts.set(stmt.id, {
       layout: stmt.layout,
       maskSpan: stmt.statements.find((c) => c.kind === 'mask')?.span ?? null,
-      origin,
-      originSpan,
+      ...readChartOrigin(stmt, issue),
       span: stmt.span,
     });
   }
   return charts;
 };
 
-const validateConcreteChart = (
-  chart: TypedChartAbi,
-  concrete: SurfaceChartInfo | undefined,
-  fallbackSpan: SourceSpan,
-  path: string,
-  issue: (path: string, span: SourceSpan, code: string, message: string) => void,
-): void => {
-  if (concrete === undefined) {
-    issue(
-      path,
-      fallbackSpan,
-      'asset.missing-chart',
-      'Surface texture is missing ABI chart "' + chart.id + '".',
-    );
-    return;
-  }
-  if (concrete.layout !== chart.layout)
-    issue(
-      path,
-      concrete.span,
-      'asset.chart-layout-mismatch',
-      'Surface chart "' + chart.id + '" has the wrong layout.',
-    );
-  if (concrete.origin !== null && (concrete.origin[0] < 0n || concrete.origin[1] < 0n)) {
-    issue(
-      path,
-      concrete.originSpan,
-      'asset.chart-out-of-bounds',
-      'Surface chart "' + chart.id + '" lies outside its texture atlas.',
-    );
-  }
-  if (chart.coverage === 'binary' && concrete.maskSpan === null)
-    issue(
-      path,
-      concrete.span,
-      'asset.missing-coverage',
-      'Binary chart "' + chart.id + '" requires an explicit mask.',
-    );
-  if (concrete.maskSpan !== null && concrete.layout !== 'flat')
-    issue(
-      path,
-      concrete.maskSpan,
-      'asset.chart-coverage-mismatch',
-      'Only flat charts can use masks.',
-    );
-  if (chart.coverage === 'opaque' && concrete.maskSpan !== null)
-    issue(
-      path,
-      concrete.maskSpan,
-      'asset.chart-coverage-mismatch',
-      'Opaque chart "' + chart.id + '" cannot declare transparent coverage.',
-    );
-};
-
 const validateConcreteSurfaceCharts = (
   source: AssetUnloweredTextureSource | null,
   definition: TypedSurfaceContract,
-  path: string,
   ownerSpan: SourceSpan,
-  issue: (path: string, span: SourceSpan, code: string, message: string) => void,
+  issue: SurfaceIssue,
 ): void => {
-  const texture: ProgramTextureDecl | null = source?.payload ?? null;
-  if (texture === null) {
+  const texture = source?.payload ?? null;
+  if (texture === null)
     issue(
-      path,
       ownerSpan,
       'asset.missing-surface-texture',
       'A concrete surface must directly own an explicit texture payload.',
     );
-  }
-  const charts = collectConcreteCharts(texture, path, issue);
-  for (const chart of Object.values(definition.charts)) {
-    validateConcreteChart(chart, charts.get(chart.id), source?.span ?? ownerSpan, path, issue);
-  }
+  const charts = collectConcreteCharts(texture, issue);
+  for (const chart of Object.values(definition.charts))
+    validateConcreteChart(chart, charts.get(chart.id), source?.span ?? ownerSpan, issue);
   for (const [id, concrete] of charts) {
     if (definition.charts[id] === undefined)
       issue(
-        path,
         concrete.span,
         'asset.unknown-chart',
-        'Surface texture declares chart "' + id + '" outside its ABI.',
+        `Surface texture declares chart "${id}" outside its ABI.`,
       );
   }
   if (texture !== null && texture.statements.length === 0)
-    issue(
-      path,
-      texture.span,
-      'asset.missing-chart',
-      'Surface texture must contain its ABI charts.',
-    );
+    issue(texture.span, 'asset.missing-chart', 'Surface texture must contain its ABI charts.');
 };
 
 const resolveStampDecl = (
+  s: LowerScope,
   stamp: ProgramTextureStampDecl,
-  context: AssemblyContext,
-  state: AssemblyState,
 ): ProgramTextureStampDecl => {
   if (stamp.source.kind === 'inline') return stamp;
   const { target, args } = stamp.source;
-  const template = context.resolve(state, target, 'stamp')?.declaration;
+  const template = s.resolve(target, 'stamp')?.declaration;
   if (template?.kind !== 'stamp') return stamp;
   if (args.length !== template.parameters.length) {
-    context.issue(
-      state.path,
+    s.issue(
       stamp.span,
       'asset.stamp-arity',
-      'Expected ' + template.parameters.length + ' stamp color arguments.',
+      `Expected ${template.parameters.length} stamp color arguments.`,
     );
     return stamp;
   }
@@ -1781,17 +1737,16 @@ const resolveStampDecl = (
 };
 
 const buildUnloweredTextureSource = (
-  context: AssemblyContext,
-  state: AssemblyState,
+  s: LowerScope,
   decl: AssetSurfaceDecl,
   resolveChart: ChartResolver,
 ): AssetUnloweredTextureSource | null => {
   if (decl.texture === null) return null;
   const statements = decl.texture.statements.map((item) =>
     item.kind === 'stamp-decl'
-      ? resolveStampDecl(item, context, state)
+      ? resolveStampDecl(s, item)
       : item.kind === 'chart'
-        ? resolveChart.resolve(state, item)
+        ? resolveChart.resolve(s.state, item)
         : item,
   );
   return freeze({
@@ -1833,7 +1788,7 @@ const buildSurface = (
   const contractEntry =
     decl.contract === null ? entry : s.resolve(decl.contract, 'surface-contract');
   if (!contractEntry) return null;
-  const textureSource = buildUnloweredTextureSource(s.context, s.state, decl, resolveChart);
+  const textureSource = buildUnloweredTextureSource(s, decl, resolveChart);
   const contract =
     decl.contract === null
       ? inferSurfaceContract(s, entry, decl, textureSource)
@@ -1846,12 +1801,9 @@ const buildSurface = (
       'asset.material-mismatch',
       'A concrete surface must explicitly use its contract material.',
     );
-  validateConcreteSurfaceCharts(
-    textureSource,
-    contract,
-    s.path,
-    decl.span,
-    withStyleSources(textureSource, s.context.issue),
+  const styleIssue = withStyleSources(textureSource, s.context.issue);
+  validateConcreteSurfaceCharts(textureSource, contract, decl.span, (span, code, msg) =>
+    styleIssue(s.path, span, code, msg),
   );
   return freeze({
     symbol: entry.symbol,
@@ -1868,25 +1820,23 @@ const buildSurface = (
 // ── Component geometry compilation & component builder ───────────────────────────────────────
 
 interface GeometryCompileContext {
-  readonly path: string;
+  readonly s: LowerScope;
   readonly environment: AssetExpressionTypeEnvironment;
-  readonly issue: HirIssue;
   readonly surfaceChart: (port: string, chart: string) => boolean;
 }
 
 const FACE_DIRECTIONS = new Set(['north', 'south', 'east', 'west', 'up', 'down']);
-const BONE_CHILDREN = new Set([
-  'bone',
-  'cube',
-  'plane',
-  'taper',
-  'wedge',
-  'cylinder',
-  'expression_slot',
-  'locator',
-]);
-const CUBE_CHILDREN = new Set(['face']);
-const EMPTY_CHILDREN = new Set<string>();
+const CHILD_RULES: Readonly<Record<string, readonly [ReadonlySet<string>, string]>> = {
+  bone: [
+    new Set(['bone', 'cube', 'plane', 'taper', 'wedge', 'cylinder', 'expression_slot', 'locator']),
+    'Bones may contain only bone, cube, plane, taper, wedge, cylinder, expression_slot, or locator children.',
+  ],
+  cube: [new Set(['face']), 'Cubes may contain only direct face children.'],
+};
+const EMPTY_CHILD_RULE: readonly [ReadonlySet<string>, string] = [
+  new Set<string>(),
+  'Plane, locator, and face nodes cannot contain geometry children.',
+];
 const COMPETING_BONE_PROPS = new Set([
   'parent',
   'at',
@@ -1904,8 +1854,7 @@ const compileGeomOption = (
 ): TypedGeometryStatement | null => {
   const val = property.value;
   if (val.kind !== 'name' || !spec.allowed.includes(val.value)) {
-    ctx.issue(
-      ctx.path,
+    ctx.s.issue(
       val.span,
       'asset.invalid-geometry-property',
       `Property "${property.name}" must be one of ${spec.allowed.join(', ')}.`,
@@ -1936,24 +1885,18 @@ const compileMirrorProperty = (
   ctx: GeometryCompileContext,
   typed: TypedGeometryStatement[],
 ): void => {
-  if (role !== 'primitive') {
-    ctx.issue(
-      ctx.path,
+  if (role !== 'primitive')
+    return ctx.s.issue(
       prop.span,
       'asset.invalid-geometry-property',
       'Property "mirror_x" is allowed only on geometric surface primitives.',
     );
-    return;
-  }
-  if (prop.value.kind !== 'name' || !prop.value.value || prop.value.value === stmt.id) {
-    ctx.issue(
-      ctx.path,
+  if (prop.value.kind !== 'name' || !prop.value.value || prop.value.value === stmt.id)
+    return ctx.s.issue(
       prop.value.span,
       'asset.invalid-mirror-target',
       'mirror_x must name a distinct sibling geometry node identifier.',
     );
-    return;
-  }
   typed.push(
     freeze({ kind: 'typed-geometry-mirror', targetId: prop.value.value, span: prop.span }),
   );
@@ -1966,8 +1909,7 @@ const compileSlotVariant = (
 ): boolean => {
   const parts = parseSlotVariantParts(prop.value);
   if (parts === null) {
-    ctx.issue(
-      ctx.path,
+    ctx.s.issue(
       prop.value.span,
       'asset.surface-chart-binding',
       `Expression variant "${prop.name}" requires <surface_port>.<chart>.`,
@@ -1975,8 +1917,7 @@ const compileSlotVariant = (
     return false;
   }
   if (!ctx.surfaceChart(parts[0], parts[1])) {
-    ctx.issue(
-      ctx.path,
+    ctx.s.issue(
       prop.value.span,
       'asset.surface-chart-binding',
       `Expression variant "${prop.name}" references unknown surface chart "${parts[0]}.${parts[1]}".`,
@@ -2019,8 +1960,7 @@ const compileGeomProperty = (
       ...(role === 'primitive' ? ['mirror_x'] : []),
       ...(option ? [option.name] : []),
     ];
-    ctx.issue(
-      ctx.path,
+    ctx.s.issue(
       prop.span,
       'asset.invalid-geometry-property',
       `Property "${prop.name}" is not allowed on a ${stmt.keyword}.`,
@@ -2029,7 +1969,7 @@ const compileGeomProperty = (
     );
     return false;
   }
-  if (checkHirExpr(prop.value, expected, ctx.environment, ctx.path, ctx.issue))
+  if (checkHirExpr(prop.value, expected, ctx.environment, ctx.s.path, ctx.s.context.issue))
     typed.push(
       freeze({
         kind: 'typed-geometry-property',
@@ -2050,28 +1990,24 @@ const compileGeomSurfaces = (
   typed: TypedGeometryStatement[],
 ): void => {
   if (surfaces.length > 0 && !owner)
-    ctx.issue(
-      ctx.path,
+    ctx.s.issue(
       surfaces[0]!.span,
       'asset.surface-chart-binding',
       `${statement.keyword} cannot own a surface chart binding.`,
     );
   if (owner && surfaces.length !== 1)
-    ctx.issue(
-      ctx.path,
+    ctx.s.issue(
       statement.span,
       'asset.surface-chart-binding',
       `${statement.keyword} requires exactly one typed surface chart binding.`,
     );
   for (const surface of surfaces) {
-    if (!ctx.surfaceChart(surface.surfacePort, surface.chart)) {
-      ctx.issue(
-        ctx.path,
+    if (!ctx.surfaceChart(surface.surfacePort, surface.chart))
+      ctx.s.issue(
         surface.span,
         'asset.surface-chart-binding',
         'Geometry chart binding must name a chart in a required surface contract.',
       );
-    }
     typed.push(
       freeze({
         kind: 'typed-geometry-surface-bind',
@@ -2089,65 +2025,29 @@ const compileGeomChildren = (
   ctx: GeometryCompileContext,
   typed: TypedGeometryStatement[],
 ): void => {
-  const [allowed, msg] =
-    statement.keyword === 'bone'
-      ? [
-          BONE_CHILDREN,
-          'Bones may contain only bone, cube, plane, taper, wedge, cylinder, expression_slot, or locator children.',
-        ]
-      : statement.keyword === 'cube'
-        ? [CUBE_CHILDREN, 'Cubes may contain only direct face children.']
-        : [EMPTY_CHILDREN, 'Plane, locator, and face nodes cannot contain geometry children.'];
+  const [allowed, msg] = CHILD_RULES[statement.keyword] ?? EMPTY_CHILD_RULE;
   const faceNames = new Set<string>();
   for (const child of children) {
     if (!allowed.has(child.keyword)) {
-      ctx.issue(ctx.path, child.span, 'asset.invalid-geometry-scope', msg);
+      ctx.s.issue(child.span, 'asset.invalid-geometry-scope', msg);
       continue;
     }
     if (statement.keyword === 'cube') {
       if (!FACE_DIRECTIONS.has(child.id))
-        ctx.issue(
-          ctx.path,
+        ctx.s.issue(
           child.span,
           'asset.invalid-geometry-face',
           'Cube faces must use a canonical face direction.',
         );
-      if (faceNames.has(child.id))
-        ctx.issue(
-          ctx.path,
-          child.span,
-          'asset.duplicate-geometry-face',
-          'Cube face directions must be unique.',
-        );
-      faceNames.add(child.id);
+      ctx.s.unique(
+        faceNames,
+        child.id,
+        child.span,
+        'asset.duplicate-geometry-face',
+        'Cube face directions must be unique.',
+      );
     }
     typed.push(compileGeomBlock(child, ctx));
-  }
-};
-
-const validateGeomRequired = (
-  statement: AssetGeometryBlock,
-  names: ReadonlySet<string>,
-  variantCount: number,
-  ctx: GeometryCompileContext,
-): void => {
-  const spec = geometryKinds[statement.keyword];
-  if (spec.role === 'slot' && variantCount === 0) {
-    ctx.issue(
-      ctx.path,
-      statement.span,
-      'asset.missing-geometry-property',
-      'expression_slot requires at least one variant = surface.chart assignment.',
-    );
-  }
-  for (const required of spec.required) {
-    if (!names.has(required))
-      ctx.issue(
-        ctx.path,
-        statement.span,
-        'asset.missing-geometry-property',
-        `A ${statement.keyword} requires an explicit "${required}" property.`,
-      );
   }
 };
 
@@ -2164,25 +2064,32 @@ const compileGeomBlock = (
     if (child.kind === 'geometry-surface-bind') surfaces.push(child);
     else if (child.kind === 'geometry-block') children.push(child);
     else {
-      if (names.has(child.name))
-        ctx.issue(
-          ctx.path,
-          child.span,
-          'asset.duplicate-geometry-property',
-          `Geometry property "${child.name}" is declared more than once.`,
-        );
-      names.add(child.name);
+      ctx.s.unique(
+        names,
+        child.name,
+        child.span,
+        'asset.duplicate-geometry-property',
+        `Geometry property "${child.name}" is declared more than once.`,
+      );
       if (compileGeomProperty(statement, child, ctx, typed)) variantCount += 1;
     }
   }
-  validateGeomRequired(statement, names, variantCount, ctx);
-  compileGeomSurfaces(
-    statement,
-    geometryKinds[statement.keyword].role === 'primitive',
-    surfaces,
-    ctx,
-    typed,
-  );
+  const spec = geometryKinds[statement.keyword];
+  if (spec.role === 'slot' && variantCount === 0)
+    ctx.s.issue(
+      statement.span,
+      'asset.missing-geometry-property',
+      'expression_slot requires at least one variant = surface.chart assignment.',
+    );
+  for (const required of spec.required) {
+    if (!names.has(required))
+      ctx.s.issue(
+        statement.span,
+        'asset.missing-geometry-property',
+        `A ${statement.keyword} requires an explicit "${required}" property.`,
+      );
+  }
+  compileGeomSurfaces(statement, spec.role === 'primitive', surfaces, ctx, typed);
   compileGeomChildren(statement, children, ctx, typed);
   return freeze({
     kind: 'typed-geometry-block',
@@ -2193,56 +2100,46 @@ const compileGeomBlock = (
   });
 };
 
-const checkBoundBoneProps = (
-  stmt: TypedGeometryBlock,
-  path: string,
-  context: AssemblyContext,
-): void => {
+const checkBoundBoneProps = (s: LowerScope, stmt: TypedGeometryBlock): void => {
   for (const child of stmt.statements) {
-    if (child.kind === 'typed-geometry-property' && COMPETING_BONE_PROPS.has(child.name)) {
-      context.issue(
-        path,
+    if (child.kind === 'typed-geometry-property' && COMPETING_BONE_PROPS.has(child.name))
+      s.issue(
         child.span,
         'asset.bound-bone-transform',
         'A geometry bone bound to a semantic joint cannot author a competing transform property.',
       );
-    }
   }
 };
 
 const walkGeometryHierarchy = (
+  s: LowerScope,
   nodes: readonly TypedGeometryStatement[],
   isRoot: boolean,
   bones: Set<string>,
   boundBones: ReadonlySet<string>,
   anchorBone: string | null,
-  path: string,
-  context: AssemblyContext,
 ): void => {
   for (const stmt of nodes) {
-    context.chargeTree(path, stmt.span, 1);
+    s.context.chargeTree(s.path, stmt.span, 1);
     if (stmt.kind !== 'typed-geometry-block') continue;
     const semantic = stmt.keyword === 'bone';
     const isBound = semantic && (boundBones.has(stmt.id) || anchorBone === stmt.id);
     if (isRoot && !isBound)
-      context.issue(
-        path,
+      s.issue(
         stmt.span,
         'asset.unanchored-geometry',
         'Every geometry root must descend from its placement authority.',
       );
-    if (semantic) {
-      if (bones.has(stmt.id))
-        context.issue(
-          path,
-          stmt.span,
-          'asset.duplicate-geometry-bone',
-          'Geometry bone "' + stmt.id + '" is declared more than once.',
-        );
-      bones.add(stmt.id);
-    }
-    if (isBound) checkBoundBoneProps(stmt, path, context);
-    walkGeometryHierarchy(stmt.statements, false, bones, boundBones, anchorBone, path, context);
+    if (semantic)
+      s.unique(
+        bones,
+        stmt.id,
+        stmt.span,
+        'asset.duplicate-geometry-bone',
+        `Geometry bone "${stmt.id}" is declared more than once.`,
+      );
+    if (isBound) checkBoundBoneProps(s, stmt);
+    walkGeometryHierarchy(s, stmt.statements, false, bones, boundBones, anchorBone);
   }
 };
 
@@ -2312,12 +2209,7 @@ const buildJointBindings = (
       continue;
     }
     const [port, joint, extra] = b.rigJoint.segments;
-    if (
-      extra !== undefined ||
-      port !== requiredRig[0]?.id ||
-      joint === undefined ||
-      rig.joints[joint] === undefined
-    ) {
+    if (extra !== undefined || port !== requiredRig[0]?.id || !joint || !rig.joints[joint]) {
       s.issue(
         b.span,
         'asset.invalid-joint-binding',
@@ -2364,13 +2256,13 @@ const buildSocketBindings = (
       );
       continue;
     }
-    if (socketEndpoints.has(b.port))
-      s.issue(
-        b.span,
-        'asset.duplicate-socket-binding',
-        `Socket port "${b.port}" is bound more than once.`,
-      );
-    socketEndpoints.add(b.port);
+    s.unique(
+      socketEndpoints,
+      b.port,
+      b.span,
+      'asset.duplicate-socket-binding',
+      `Socket port "${b.port}" is bound more than once.`,
+    );
     const frame = s.frame(b.frame, contract.handedness, b.span);
     if (frame !== null)
       socketBindings.push(
@@ -2432,10 +2324,8 @@ const buildComponentParameters = (s: LowerScope, decl: AssetComponentDecl) => {
         `Component parameter "${p.id}" is declared more than once.`,
       );
     parameters[p.id] = p.type;
-    if (p.defaultValue) {
-      const evaluated = s.eval(p.defaultValue, p.type);
-      if (evaluated !== null) parameterDefaults[p.id] = evaluated;
-    }
+    const evaluated = p.defaultValue ? s.eval(p.defaultValue, p.type) : null;
+    if (evaluated !== null) parameterDefaults[p.id] = evaluated;
   }
   return { parameters, parameterDefaults };
 };
@@ -2448,17 +2338,15 @@ const compileComponentGeometry = (
   const payloadStmts: TypedGeometryStatement[] = [];
   for (const stmt of decl.geometry.statements) {
     if (stmt.kind === 'geometry-block') payloadStmts.push(compileGeomBlock(stmt, geomCtx));
-    else if (stmt.kind === 'geometry-surface-bind')
-      s.issue(
-        stmt.span,
-        'asset.surface-chart-binding',
-        'A geometry surface binding must belong to a surface primitive.',
-      );
     else
       s.issue(
         stmt.span,
-        'asset.invalid-geometry-property',
-        'Component geometry cannot contain root-level properties.',
+        stmt.kind === 'geometry-surface-bind'
+          ? 'asset.surface-chart-binding'
+          : 'asset.invalid-geometry-property',
+        stmt.kind === 'geometry-surface-bind'
+          ? 'A geometry surface binding must belong to a surface primitive.'
+          : 'Component geometry cannot contain root-level properties.',
       );
   }
   return freeze({
@@ -2466,6 +2354,21 @@ const compileComponentGeometry = (
     statements: freeze(payloadStmts),
     span: decl.geometry.span,
   });
+};
+
+const checkBoundBonesExist = (
+  s: LowerScope,
+  geometryBones: ReadonlySet<string>,
+  list: readonly { geometryBone: string; span: SourceSpan }[],
+  label: string,
+): void => {
+  for (const b of list)
+    if (!geometryBones.has(b.geometryBone))
+      s.issue(
+        b.span,
+        'asset.missing-geometry-bone',
+        `${label} names missing geometry bone "${b.geometryBone}".`,
+      );
 };
 
 const buildComponent = (
@@ -2487,9 +2390,8 @@ const buildComponent = (
     socketContracts,
   );
   const geomCtx: GeometryCompileContext = {
-    path: s.path,
+    s,
     environment: new Map(Object.entries(parameters)),
-    issue: s.context.issue,
     surfaceChart: (portId: string, chart: string): boolean => {
       const port = portsById.get(portId);
       const contract = port?.domain === 'surface' ? surfaceContracts[port.type.key] : undefined;
@@ -2498,31 +2400,9 @@ const buildComponent = (
   };
   const geometry = compileComponentGeometry(s, decl, geomCtx);
   const geometryBones = new Set<string>();
-  walkGeometryHierarchy(
-    geometry.statements,
-    true,
-    geometryBones,
-    boundBones,
-    anchorBone,
-    s.path,
-    s.context,
-  );
-  for (const b of jointBindings) {
-    if (!geometryBones.has(b.geometryBone))
-      s.issue(
-        b.span,
-        'asset.missing-geometry-bone',
-        `Joint binding names missing geometry bone "${b.geometryBone}".`,
-      );
-  }
-  for (const b of socketBindings) {
-    if (!geometryBones.has(b.geometryBone))
-      s.issue(
-        b.span,
-        'asset.missing-geometry-bone',
-        `Socket endpoint names missing geometry bone "${b.geometryBone}".`,
-      );
-  }
+  walkGeometryHierarchy(s, geometry.statements, true, geometryBones, boundBones, anchorBone);
+  checkBoundBonesExist(s, geometryBones, jointBindings, 'Joint binding');
+  checkBoundBonesExist(s, geometryBones, socketBindings, 'Socket endpoint');
   return freeze({
     symbol: entry.symbol,
     parameters: freeze(parameters),
@@ -2613,7 +2493,7 @@ const evalCueProp = (s: LowerScope, expr: ProgramExpr): CueScalar | null => {
   if (expr.kind === 'name') return expr.value;
   const result = evaluateAssetExpression(expr, EMPTY_ENV, undefined, 'ratio');
   if (!result.ok) {
-    for (const { code, message } of result.diagnostics) s.issue(expr.span, code, message);
+    reportValueDiagnostics(result.diagnostics, s.path, s.context.issue, expr.span);
     return null;
   }
   if (result.value.kind === 'vector') {
@@ -2623,7 +2503,7 @@ const evalCueProp = (s: LowerScope, expr: ProgramExpr): CueScalar | null => {
   if (result.value.kind !== 'number') return result.value.value;
   const converted = toAssetCanonicalNumber(result.value.value, NUMBER_BOUNDARY, expr.span);
   if (converted.ok) return converted.value;
-  for (const { code, message } of converted.diagnostics) s.issue(expr.span, code, message);
+  reportValueDiagnostics(converted.diagnostics, s.path, s.context.issue, expr.span);
   return null;
 };
 
@@ -2732,14 +2612,14 @@ const resolveGaitId = (
   return id;
 };
 
-const GAIT_SCALARS: ReadonlyArray<readonly [string, string, ScalarCandidates]> = [
-  ['stride', 'stride', ['unit', 'ratio']],
-  ['lift', 'lift', ['unit', 'ratio']],
-  ['bounce', 'bounce', ['unit', 'ratio']],
-  ['hip_sway', 'hipSway', ['unit', 'ratio']],
-  ['counter_twist', 'counterTwist', ['degree', 'ratio']],
-  ['lean', 'lean', ['degree', 'ratio']],
-  ['arm_swing', 'armSwing', ['degree', 'ratio']],
+const GAIT_SCALARS: readonly PropFieldSpec[] = [
+  ['stride', 'stride', 'scalar', ['unit', 'ratio']],
+  ['lift', 'lift', 'scalar', ['unit', 'ratio']],
+  ['bounce', 'bounce', 'scalar', ['unit', 'ratio']],
+  ['hip_sway', 'hipSway', 'scalar', ['unit', 'ratio']],
+  ['counter_twist', 'counterTwist', 'scalar', ['degree', 'ratio']],
+  ['lean', 'lean', 'scalar', ['degree', 'ratio']],
+  ['arm_swing', 'armSwing', 'scalar', ['degree', 'ratio']],
 ];
 
 const GAIT_STRINGS = [
@@ -2780,12 +2660,8 @@ const readGaitFields = (
   p: PropReader,
   rig: TypedRigContract,
   gait: NonNullable<AssetMotionLayerDecl['gait']>,
-): Record<string, string | number> => {
-  const fields: Record<string, string | number> = {};
-  for (const [propKey, outKey, types] of GAIT_SCALARS) {
-    const val = p.scalar(propKey, types);
-    if (val !== undefined) fields[outKey] = val;
-  }
+): Record<string, unknown> => {
+  const fields = p.readFields(GAIT_SCALARS);
   for (const [propKey, outKey, side] of GAIT_STRINGS) {
     const prop = p.get(propKey);
     const text = prop === undefined ? undefined : readGaitText(s, prop);
@@ -2868,6 +2744,27 @@ const combatWindow = (
   return [start, end];
 };
 
+const COMBAT_FIELDS: Readonly<Record<AssetCombatOpDecl['kind'], readonly PropFieldSpec[]>> = {
+  hitstop: [
+    ['hold', 'hold', 'scalar', ['second'], 0.06],
+    ['shake', 'shake', 'scalar', ['unit'], 0.25],
+  ],
+  smear: [
+    ['stretch', 'stretch', 'scalar', ['ratio'], 1.5],
+    ['axis', 'axis', 'axis'],
+  ],
+  recoil: [
+    ['impulse', 'impulseDeg', 'vec3', 'vec3<degree>', [-10, 0, 0]],
+    ['decay', 'decay', 'scalar', ['second'], 0.18],
+  ],
+  squash: [
+    ['duration', 'duration', 'scalar', ['second']],
+    ['axis', 'axis', 'axis', 'y'],
+    ['amount', 'amount', 'scalar', ['ratio'], -0.15],
+    ['pivot', 'pivotHeight', 'scalar', ['unit']],
+  ],
+};
+
 const buildHitstopOp = (
   s: LowerScope,
   rig: TypedRigContract,
@@ -2876,13 +2773,12 @@ const buildHitstopOp = (
   at: number,
   p: PropReader,
 ): HitstopOp => {
-  const hitstop: HitstopOp = freeze({
+  const hitstop = freeze({
     kind: 'hitstop',
     at,
-    hold: p.scalar('hold', ['second']) ?? 0.06,
-    shake: p.scalar('shake', ['unit']) ?? 0.25,
+    ...p.readFields(COMBAT_FIELDS.hitstop),
     ...(joint ? { jointId: joint } : {}),
-  });
+  }) as HitstopOp;
   if (hitstop.shake !== 0) {
     if (joint !== null) checkJointChannel(s, rig, joint, 'position', op.span);
     else if (
@@ -2899,51 +2795,9 @@ const buildHitstopOp = (
   return hitstop;
 };
 
-const buildTargetedCombatOp = (
-  m: MotionScope,
-  op: AssetCombatOpDecl,
-  joint: string,
-  start: number,
-  end: number,
-  p: PropReader,
-): RecoilOp | SquashOp | SmearOp => {
-  if (op.kind === 'smear') {
-    const axis = p.axis('axis');
-    return freeze({
-      kind: 'smear',
-      jointId: joint,
-      start,
-      end,
-      stretch: p.scalar('stretch', ['ratio']) ?? 1.5,
-      ...(axis ? { axis } : {}),
-    });
-  }
-  if (op.kind === 'recoil')
-    return freeze({
-      kind: 'recoil',
-      jointId: joint,
-      at: start,
-      impulseDeg: p.vec3('impulse', 'vec3<degree>') ?? [-10, 0, 0],
-      decay: p.scalar('decay', ['second']) ?? 0.18,
-    });
-  const dur = p.scalar('duration', ['second']);
-  const pivotHeight = p.scalar('pivot', ['unit']);
-  const axis = p.axis('axis') ?? 'y';
-  if (axis === 'y' && pivotHeight) checkJointChannel(m.s, m.rig, joint, 'position', op.span);
-  return freeze({
-    kind: 'squash',
-    jointId: joint,
-    at: start,
-    ...(dur !== undefined ? { duration: dur } : {}),
-    axis,
-    amount: p.scalar('amount', ['ratio']) ?? -0.15,
-    ...(pivotHeight !== undefined ? { pivotHeight } : {}),
-  });
-};
-
 const buildSingleCombatOp = (
   m: MotionScope,
-  isInvalid: () => boolean,
+  before: number,
   op: AssetCombatOpDecl,
 ): HitstopOp | RecoilOp | SquashOp | SmearOp | null => {
   const p = propsOf(m.s, op.properties);
@@ -2953,7 +2807,7 @@ const buildSingleCombatOp = (
     return null;
   }
   const window = combatWindow(m, op, p);
-  if (!window || isInvalid()) return null;
+  if (!window || m.s.context.errorCount() > before) return null;
   const [start, end] = window;
   if (op.kind === 'hitstop' && (joint !== null || !p.has('joint')))
     return buildHitstopOp(m.s, m.rig, joint, op, start, p);
@@ -2962,43 +2816,39 @@ const buildSingleCombatOp = (
     return null;
   }
   checkJointChannel(m.s, m.rig, joint, op.kind === 'recoil' ? 'rotation' : 'scale', op.span);
-  return isInvalid() ? null : buildTargetedCombatOp(m, op, joint, start, end, p);
+  if (m.s.context.errorCount() > before) return null;
+  const fields = p.readFields(COMBAT_FIELDS[op.kind]);
+  if (op.kind === 'squash' && fields.axis === 'y' && fields.pivotHeight)
+    checkJointChannel(m.s, m.rig, joint, 'position', op.span);
+  const timing = op.kind === 'smear' ? { start, end } : { at: start };
+  return freeze({ kind: op.kind, jointId: joint, ...timing, ...fields }) as
+    RecoilOp | SquashOp | SmearOp;
 };
 
 const buildCombatOps = (m: MotionScope, ops: readonly AssetCombatOpDecl[]): CombatOps => {
-  const squashes: SquashOp[] = [];
-  const smears: SmearOp[] = [];
-  const hitstops: HitstopOp[] = [];
-  const recoils: RecoilOp[] = [];
-  let invalid = false;
-  const local: MotionScope = {
-    ...m,
-    s: createLowerScope(
-      {
-        ...m.s.context,
-        issue: (...args) => {
-          invalid = true;
-          m.s.context.issue(...args);
-        },
-      },
-      m.s.state,
-    ),
+  const buckets: Record<'squashes' | 'smears' | 'hitstops' | 'recoils', unknown[]> = {
+    squashes: [],
+    smears: [],
+    hitstops: [],
+    recoils: [],
   };
+  const keyByKind = {
+    squash: 'squashes',
+    smear: 'smears',
+    hitstop: 'hitstops',
+    recoil: 'recoils',
+  } as const;
   for (const op of ops) {
-    invalid = false;
-    const effect = buildSingleCombatOp(local, () => invalid, op);
-    if (!effect || invalid) continue;
-    if (effect.kind === 'hitstop') hitstops.push(effect);
-    else if (effect.kind === 'recoil') recoils.push(effect);
-    else if (effect.kind === 'squash') squashes.push(effect);
-    else smears.push(effect);
+    const before = m.s.context.errorCount();
+    const effect = buildSingleCombatOp(m, before, op);
+    if (effect && m.s.context.errorCount() === before) buckets[keyByKind[effect.kind]].push(effect);
   }
   return freeze({
-    ...(squashes.length ? { squashes: freeze(squashes) } : {}),
-    ...(smears.length ? { smears: freeze(smears) } : {}),
-    ...(hitstops.length ? { hitstops: freeze(hitstops) } : {}),
-    ...(recoils.length ? { recoils: freeze(recoils) } : {}),
-  });
+    ...(buckets.squashes.length ? { squashes: freeze(buckets.squashes) } : {}),
+    ...(buckets.smears.length ? { smears: freeze(buckets.smears) } : {}),
+    ...(buckets.hitstops.length ? { hitstops: freeze(buckets.hitstops) } : {}),
+    ...(buckets.recoils.length ? { recoils: freeze(buckets.recoils) } : {}),
+  }) as CombatOps;
 };
 
 const buildCuePayload = (
@@ -3087,36 +2937,52 @@ const lowerCurveSpec = (s: LowerScope, curve: AssetCurveDecl): CurveSpec => {
   return params.length > 0 ? freeze({ kind, params: freeze(params) }) : freeze({ kind });
 };
 
-const WAVE_PARAMETERS = {
-  breath: ['period', 'inhale'],
-  flap: ['period', 'down_ratio', 'com_lift'],
-  simplex: ['freq', 'amp', 'seed', 'period'],
-} as const satisfies Record<WaveKind, readonly string[]>;
+type WaveFieldSpec = readonly [
+  param: string,
+  outKey: string,
+  type: AssetValueType | 'amp',
+  fallback?: number,
+];
 
-type WaveParameter = (typeof WAVE_PARAMETERS)[WaveKind][number];
+const WAVE_SPECS: Readonly<Record<WaveKind, readonly WaveFieldSpec[]>> = {
+  breath: [
+    ['period', 'period', 'second', 2.5],
+    ['inhale', 'inhale', 'ratio', 0.42],
+  ],
+  flap: [
+    ['period', 'period', 'second', 0.42],
+    ['down_ratio', 'downRatio', 'ratio', 0.38],
+    ['com_lift', 'comLiftAmp', 'unit'],
+  ],
+  simplex: [
+    ['freq', 'freq', 'ratio', 1.5],
+    ['amp', 'amp', 'amp', 1],
+    ['seed', 'seed', 'integer', 1],
+    ['period', 'period', 'second', 1],
+  ],
+};
 
 const bindWaveArgs = (
   s: LowerScope,
   kind: WaveKind,
   args: AssetWaveBindingDecl['args'],
-): ReadonlyMap<WaveParameter, ProgramExpr> | null => {
-  const parameters: readonly WaveParameter[] = WAVE_PARAMETERS[kind];
-  const bound = new Map<WaveParameter, ProgramExpr>();
+): ReadonlyMap<string, ProgramExpr> | null => {
+  const names = WAVE_SPECS[kind].map((f) => f[0]);
+  const bound = new Map<string, ProgramExpr>();
   let positional = 0;
   for (const arg of args) {
-    const name =
-      arg.name === null ? parameters[positional++] : parameters.find((p) => p === arg.name);
-    if (name === undefined) {
+    const name = arg.name === null ? names[positional++] : names.find((p) => p === arg.name);
+    if (name === undefined)
       s.issue(
         arg.span,
         'asset.invalid-property',
         arg.name === null
-          ? `Too many positional arguments for ${kind}. Expected at most ${parameters.length}.`
-          : `Unknown ${kind} argument "${arg.name}". Expected one of ${parameters.join(', ')}.`,
+          ? `Too many positional arguments for ${kind}. Expected at most ${names.length}.`
+          : `Unknown ${kind} argument "${arg.name}". Expected one of ${names.join(', ')}.`,
       );
-    } else if (bound.has(name)) {
+    else if (bound.has(name))
       s.issue(arg.span, 'asset.duplicate-property', `Duplicate ${kind} argument "${name}".`);
-    } else bound.set(name, arg.value);
+    else bound.set(name, arg.value);
   }
   return bound.size === args.length ? bound : null;
 };
@@ -3125,31 +2991,17 @@ const lowerWaveSpec = (
   s: LowerScope,
   kind: WaveKind,
   property: AssetWaveBindingDecl['property'],
-  args: ReadonlyMap<WaveParameter, ProgramExpr>,
+  args: ReadonlyMap<string, ProgramExpr>,
 ): WaveSpec => {
-  const scalar = (name: WaveParameter, type: AssetValueType) => {
-    const expr = args.get(name);
-    return expr && s.scalar(expr, type);
-  };
-  const period = scalar('period', 'second');
-  if (kind === 'breath')
-    return freeze({ kind, period: period ?? 2.5, inhale: scalar('inhale', 'ratio') ?? 0.42 });
-  if (kind === 'flap') {
-    const comLiftAmp = scalar('com_lift', 'unit');
-    return freeze({
-      kind,
-      period: period ?? 0.42,
-      downRatio: scalar('down_ratio', 'ratio') ?? 0.38,
-      ...(comLiftAmp != null ? { comLiftAmp } : {}),
-    });
+  const out: { kind: WaveKind; period: number; [k: string]: unknown } = { kind, period: 0 };
+  for (const [param, outKey, rawType, fallback] of WAVE_SPECS[kind]) {
+    const expr = args.get(param);
+    const type: AssetValueType =
+      rawType === 'amp' ? (property === 'position' ? 'unit' : 'degree') : rawType;
+    const val = (expr ? s.scalar(expr, type) : null) ?? fallback;
+    if (val !== undefined) out[outKey] = val;
   }
-  return freeze({
-    kind,
-    period: period ?? 1,
-    freq: scalar('freq', 'ratio') ?? 1.5,
-    amp: scalar('amp', property === 'position' ? 'unit' : 'degree') ?? 1,
-    seed: scalar('seed', 'integer') ?? 1,
-  });
+  return freeze(out) as WaveSpec;
 };
 
 const buildWaves = (
@@ -3185,19 +3037,14 @@ const claimChannel = (
   property: AssetMotionChannel,
   span: SourceSpan,
   s: LowerScope,
-): boolean => {
-  const key = `${target}\u0000${property}`;
-  if (seen.has(key)) {
-    s.issue(
-      span,
-      'asset.duplicate-motion-track',
-      `Channel "${target}.${property}" can be declared only once per motion, layer or pose.`,
-    );
-    return false;
-  }
-  seen.add(key);
-  return true;
-};
+): boolean =>
+  s.unique(
+    seen,
+    `${target}\u0000${property}`,
+    span,
+    'asset.duplicate-motion-track',
+    `Channel "${target}.${property}" can be declared only once per motion, layer or pose.`,
+  );
 
 const buildTrack = (
   m: MotionScope,
@@ -3283,9 +3130,13 @@ const buildPoses = (
   const result: TypedPose[] = [];
   const seenPoses = new Set<string>();
   for (const pose of poses) {
-    if (seenPoses.has(pose.id))
-      s.issue(pose.span, 'asset.duplicate-property', `Duplicate pose "${pose.id}".`);
-    seenPoses.add(pose.id);
+    s.unique(
+      seenPoses,
+      pose.id,
+      pose.span,
+      'asset.duplicate-property',
+      `Duplicate pose "${pose.id}".`,
+    );
     const entries: TypedPoseEntry[] = [];
     const seenChannels = new Set<string>();
     for (const entry of pose.entries) {
@@ -3302,6 +3153,17 @@ const buildPoses = (
   return freeze(result);
 };
 
+const readDurationTime = (
+  m: MotionScope,
+  expr: ProgramExpr,
+  message: string,
+): TypedMotionKey['time'] | null => {
+  const sec = m.s.num(expr, 'second');
+  if (sec !== null && !withinDuration(sec.value, sec.value, m.duration.value))
+    m.s.issue(expr.span, 'asset.invalid-motion-key', message);
+  return sec as TypedMotionKey['time'] | null;
+};
+
 const buildPoseKeys = (
   m: MotionScope,
   poseIds: ReadonlySet<string>,
@@ -3309,19 +3171,13 @@ const buildPoseKeys = (
 ): readonly TypedPoseKey[] => {
   const result: TypedPoseKey[] = [];
   for (const pk of keys) {
-    const t = m.s.num(pk.time, 'second');
     if (!poseIds.has(pk.poseId))
       m.s.issue(pk.span, 'asset.invalid-property', `Unknown pose "${pk.poseId}".`);
-    if (t?.kind !== 'number' || t.type !== 'second') continue;
-    if (!withinDuration(t.value, t.value, m.duration.value))
-      m.s.issue(
-        pk.time.span,
-        'asset.invalid-motion-key',
-        'Pose key time must lie within duration.',
-      );
+    const t = readDurationTime(m, pk.time, 'Pose key time must lie within duration.');
+    if (t === null || t.type !== 'second') continue;
     result.push(
       freeze({
-        time: t as TypedPoseKey['time'],
+        time: t,
         poseId: pk.poseId,
         curve: lowerCurveSpec(m.s, pk.curve),
         span: pk.span,
@@ -3394,6 +3250,14 @@ const buildMotionIks = (
     }),
   );
 
+const SECONDARY_FIELDS: readonly PropFieldSpec[] = [
+  ['stiffness', 'stiffness', 'scalar', ['ratio'], 16],
+  ['damping', 'damping', 'scalar', ['ratio'], 0.35],
+  ['gravity', 'gravity', 'scalar', ['ratio']],
+  ['drag', 'drag', 'scalar', ['ratio']],
+  ['lag', 'lagSeconds', 'scalar', ['second']],
+];
+
 const buildSecondaries = (
   s: LowerScope,
   rig: TypedRigContract,
@@ -3407,38 +3271,19 @@ const buildSecondaries = (
       else
         for (const joint of rig.chains[sec.targetId]!.joints)
           checkJointChannel(s, rig, joint, 'rotation', sec.span);
-      const p = propsOf(s, sec.properties);
-      const gravity = p.scalar('gravity', ['ratio']);
-      const drag = p.scalar('drag', ['ratio']);
-      const lagSeconds = p.scalar('lag', ['second']);
       return freeze({
         id: `${sec.targetKind}:${sec.targetId}`,
         targetKind: sec.targetKind,
         targetId: sec.targetId,
-        stiffness: p.scalar('stiffness', ['ratio']) ?? 16,
-        damping: p.scalar('damping', ['ratio']) ?? 0.35,
-        ...(gravity !== undefined ? { gravity } : {}),
-        ...(drag !== undefined ? { drag } : {}),
-        ...(lagSeconds !== undefined ? { lagSeconds } : {}),
-      });
+        ...propsOf(s, sec.properties).readFields(SECONDARY_FIELDS),
+      }) as SecondarySpec;
     }),
   );
 
 // ── Expression schedules & motion header ─────────────────────────────────────────────────────
 
-const compileExprTime = (
-  m: MotionScope,
-  expr: ProgramExpr,
-): TypedExpressionEntry['startTime'] | null => {
-  const sec = m.s.num(expr, 'second');
-  if (sec !== null && !withinDuration(sec.value, sec.value, m.duration.value))
-    m.s.issue(
-      expr.span,
-      'asset.invalid-motion-key',
-      'Expression key time must lie within the declared duration.',
-    );
-  return sec as TypedExpressionEntry['startTime'] | null;
-};
+const compileExprTime = (m: MotionScope, expr: ProgramExpr) =>
+  readDurationTime(m, expr, 'Expression key time must lie within the declared duration.');
 
 const compileExprEntry = (
   m: MotionScope,
@@ -3474,15 +3319,16 @@ const buildExpressions = (
   const schedules: TypedMotionExpression[] = [];
   const slots = new Set<string>();
   for (const exp of declaration.expressions) {
-    if (slots.has(exp.slot)) {
-      m.s.issue(
+    if (
+      !m.s.unique(
+        slots,
+        exp.slot,
         exp.span,
         'asset.duplicate-expression-schedule',
         `A motion may define only one expression schedule for slot "${exp.slot}".`,
-      );
+      )
+    )
       continue;
-    }
-    slots.add(exp.slot);
     const entries = exp.entries
       .map((entry) => compileExprEntry(m, entry))
       .filter((item): item is TypedExpressionEntry => item !== null);
@@ -3495,28 +3341,26 @@ const readRequiredMotionProp = (
   s: LowerScope,
   property: AssetPropertyDecl | undefined,
   type: AssetValueType,
-  owner: AssetMotionDecl,
+  ownerSpan: SourceSpan,
 ): AssetValue | null => {
-  if (property === undefined) {
-    s.issue(
-      owner.span,
-      'asset.missing-motion-property',
-      `Motion requires an explicit ${type} property.`,
-    );
-    return null;
-  }
-  return s.eval(property.value, type);
+  if (property !== undefined) return s.eval(property.value, type);
+  s.issue(
+    ownerSpan,
+    'asset.missing-motion-property',
+    `Motion requires an explicit ${type} property.`,
+  );
+  return null;
 };
 
 const validateMotionScalars = (
   s: LowerScope,
-  declaration: AssetMotionDecl,
+  span: SourceSpan,
   duration: AssetNumberValue | null,
   fps: AssetNumberValue | null,
   restRelative: AssetBooleanValue | null,
 ): void => {
   if (duration === null || duration.value.numerator <= 0n)
-    s.issue(declaration.span, 'asset.invalid-motion-duration', 'Motion duration must be positive.');
+    s.issue(span, 'asset.invalid-motion-duration', 'Motion duration must be positive.');
   if (
     fps === null ||
     fps.value.numerator <= 0n ||
@@ -3524,13 +3368,13 @@ const validateMotionScalars = (
     fps.value.numerator > BigInt(ASSET_BUDGET.motionFps)
   )
     s.issue(
-      declaration.span,
+      span,
       'asset.invalid-motion-fps',
       `Motion fps must be an integer from 1 through ${ASSET_BUDGET.motionFps}.`,
     );
   if (restRelative?.value !== true)
     s.issue(
-      declaration.span,
+      span,
       'asset.motion-space',
       'Reusable rig motion must explicitly be rest-space relative.',
     );
@@ -3538,17 +3382,16 @@ const validateMotionScalars = (
 
 const validateMotionHeader = (s: LowerScope, declaration: AssetMotionDecl) => {
   const p = propsOf(s, declaration.properties);
-  const durVal = readRequiredMotionProp(s, p.get('duration'), 'second', declaration);
-  const fpsVal = readRequiredMotionProp(s, p.get('fps'), 'integer', declaration);
+  const durVal = readRequiredMotionProp(s, p.get('duration'), 'second', declaration.span);
+  const fpsVal = readRequiredMotionProp(s, p.get('fps'), 'integer', declaration.span);
   const restField = p.get('rest_relative');
-  const restVal =
-    restField === undefined
-      ? assetBooleanValue(true)
-      : readRequiredMotionProp(s, restField, 'bool', declaration);
+  const restVal = restField
+    ? readRequiredMotionProp(s, restField, 'bool', declaration.span)
+    : assetBooleanValue(true);
   const duration = durVal?.kind === 'number' && durVal.type === 'second' ? durVal : null;
   const fps = fpsVal?.kind === 'number' && fpsVal.type === 'integer' ? fpsVal : null;
   const restRelative = restVal?.kind === 'boolean' ? restVal : null;
-  validateMotionScalars(s, declaration, duration, fps, restRelative);
+  validateMotionScalars(s, declaration.span, duration, fps, restRelative);
   const purpose = modelSchemas.motion.fields.purpose.type.values.find(
     (v) => v === p.name('purpose'),
   );
@@ -3622,18 +3465,12 @@ const buildMotion = (
 const DEFAULT_CROWD_FPS = 30;
 const CROWD_FPS_BOUNDARY = { minimum: 1, maximum: 120, integral: true } as const;
 
-const evalCrowdFps = (
-  expr: ProgramExpr | null | undefined,
-  path: string,
-  issue: HirIssue,
-): number => {
-  if (expr === null || expr === undefined) return DEFAULT_CROWD_FPS;
-  const fpsEval = evalConst(expr, 'integer', path, issue);
-  if (fpsEval?.kind !== 'number') return DEFAULT_CROWD_FPS;
+const evalCrowdFps = (s: LowerScope, expr: ProgramExpr | null | undefined): number => {
+  const fpsEval = expr ? s.num(expr, 'integer') : null;
+  if (!fpsEval || !expr) return DEFAULT_CROWD_FPS;
   const converted = toAssetCanonicalNumber(fpsEval.value, CROWD_FPS_BOUNDARY, expr.span);
   if (converted.ok) return converted.value;
-  issue(
-    path,
+  s.issue(
     expr.span,
     'asset.invalid-settings',
     'Asset settings crowd_fps must be an integer between 1 and 120.',
@@ -3642,28 +3479,24 @@ const evalCrowdFps = (
 };
 
 const buildAssemblySettings = (
+  s: LowerScope,
   decl: AssetAssemblyDecl,
-  path: string,
-  issue: HirIssue,
 ): TypedAssetAssembly['settings'] => {
   const settings = decl.settings;
-  const density = settings?.density ? evalConst(settings.density, 'integer', path, issue) : null;
+  const density = settings?.density ? s.num(settings.density, 'integer') : null;
   const validDensity =
-    density?.kind === 'number' &&
-    density.type === 'integer' &&
+    density?.type === 'integer' &&
     density.value.numerator === 16n &&
     density.value.denominator === 1n;
-  if (settings === null || !validDensity || settings.forward === null) {
-    issue(
-      path,
+  if (settings === null || !validDensity || settings.forward === null)
+    s.issue(
       decl.span,
       'asset.invalid-settings',
       'Asset assemblies require density = 16 and a horizontal forward direction.',
     );
-  }
-  const crowdEval = settings?.crowd ? evalConst(settings.crowd, 'bool', path, issue) : null;
+  const crowdEval = settings?.crowd ? s.eval(settings.crowd, 'bool') : null;
   const crowd = crowdEval?.kind === 'boolean' && crowdEval.value;
-  const crowdFps = evalCrowdFps(settings?.crowdFps, path, issue);
+  const crowdFps = evalCrowdFps(s, settings?.crowdFps);
   return freeze({
     density: validDensity
       ? (density as AssetIntegerValue)
@@ -3674,21 +3507,21 @@ const buildAssemblySettings = (
   });
 };
 
+type AssemblyInstance = Readonly<{
+  readonly use: AssetAssemblyUse;
+  readonly component: TypedComponent;
+}>;
+
 const qualifiedTarget = (expr: ProgramExpr): AssetQualifiedName | null => {
-  if (expr.kind === 'name')
-    return freeze({
-      kind: 'qualified-name',
-      segments: freeze(expr.value.split('.')),
-      span: expr.span,
-    });
-  if (expr.kind === 'member' && expr.object.kind === 'name') {
-    return freeze({
-      kind: 'qualified-name',
-      segments: freeze([...expr.object.value.split('.'), expr.member]),
-      span: expr.span,
-    });
-  }
-  return null;
+  const segments =
+    expr.kind === 'name'
+      ? expr.value.split('.')
+      : expr.kind === 'member' && expr.object.kind === 'name'
+        ? [...expr.object.value.split('.'), expr.member]
+        : null;
+  return segments
+    ? freeze({ kind: 'qualified-name', segments: freeze(segments), span: expr.span })
+    : null;
 };
 
 const buildUseParameters = (
@@ -3700,13 +3533,13 @@ const buildUseParameters = (
   const parameters = nullRecord<AssetValue>();
   const seenParams = new Set<string>();
   for (const set of paramSets) {
-    if (seenParams.has(set.id))
-      s.issue(
-        set.span,
-        'asset.duplicate-parameter-set',
-        `Component parameter "${set.id}" is set more than once.`,
-      );
-    seenParams.add(set.id);
+    s.unique(
+      seenParams,
+      set.id,
+      set.span,
+      'asset.duplicate-parameter-set',
+      `Component parameter "${set.id}" is set more than once.`,
+    );
     const type = component.parameters[set.id];
     if (type === undefined) {
       s.issue(
@@ -3744,8 +3577,8 @@ const bindUsePort = (
   portBindings: Record<string, AssetSymbolId>,
 ): void => {
   const port = component.ports.find((p) => p.id === binding.port);
-  if (!port) {
-    s.issue(
+  if (!port)
+    return s.issue(
       binding.span,
       'asset.unknown-port-binding',
       `Component binding names an undeclared port "${binding.port}".`,
@@ -3755,8 +3588,6 @@ const bindUsePort = (
         component.ports.map((p) => p.id),
       ),
     );
-    return;
-  }
   if (port.domain === 'socket')
     return s.issue(
       binding.span,
@@ -3799,10 +3630,7 @@ const buildAssemblyUse = (
   component: TypedComponent,
   skeleton: TypedSkeleton,
   surfaces: Readonly<Record<string, TypedSurface>>,
-  instances: Map<
-    string,
-    Readonly<{ readonly use: AssetAssemblyUse; readonly component: TypedComponent }>
-  >,
+  instances: Map<string, AssemblyInstance>,
 ): TypedAssetUse => {
   if (instances.has(use.id))
     s.issue(
@@ -3831,13 +3659,13 @@ const buildAssemblyUse = (
   const portBindings = nullRecord<AssetSymbolId>();
   const seenPorts = new Set<string>();
   for (const binding of portList) {
-    if (seenPorts.has(binding.port))
-      s.issue(
-        binding.span,
-        'asset.duplicate-port-binding',
-        `Component port "${binding.port}" is bound more than once.`,
-      );
-    seenPorts.add(binding.port);
+    s.unique(
+      seenPorts,
+      binding.port,
+      binding.span,
+      'asset.duplicate-port-binding',
+      `Component port "${binding.port}" is bound more than once.`,
+    );
     bindUsePort(s, binding, component, skeleton, surfaces, portBindings);
   }
   for (const port of component.ports) {
@@ -3860,10 +3688,7 @@ const buildAssemblyUse = (
 
 const resolveConnectionSource = (
   from: readonly string[],
-  instances: ReadonlyMap<
-    string,
-    Readonly<{ readonly use: AssetAssemblyUse; readonly component: TypedComponent }>
-  >,
+  instances: ReadonlyMap<string, AssemblyInstance>,
   rig: TypedRigContract,
 ) => {
   if (from[0] === 'skeleton') {
@@ -3887,10 +3712,7 @@ const resolveConnectionSource = (
 const buildAssemblyConnection = (
   s: LowerScope,
   item: AssetAssemblyDecl['connections'][number],
-  instances: ReadonlyMap<
-    string,
-    Readonly<{ readonly use: AssetAssemblyUse; readonly component: TypedComponent }>
-  >,
+  instances: ReadonlyMap<string, AssemblyInstance>,
   rig: TypedRigContract,
   requiredConnected: Set<string>,
   providerUseCount: Map<string, number>,
@@ -3907,11 +3729,7 @@ const buildAssemblyConnection = (
     return null;
   }
   const targetPort = instances.get(to[0]!)?.component.ports.find((p) => p.id === to[1]);
-  if (
-    targetPort === undefined ||
-    targetPort.domain !== 'socket' ||
-    targetPort.direction !== 'requires'
-  ) {
+  if (targetPort?.domain !== 'socket' || targetPort.direction !== 'requires') {
     s.issue(
       item.span,
       'asset.socket-direction',
@@ -3936,14 +3754,13 @@ const buildAssemblyConnection = (
     );
     return null;
   }
-  const key = to.join('.');
-  if (requiredConnected.has(key))
-    s.issue(
-      item.span,
-      'asset.socket-cardinality',
-      'Every required socket endpoint must connect exactly once.',
-    );
-  requiredConnected.add(key);
+  s.unique(
+    requiredConnected,
+    to.join('.'),
+    item.span,
+    'asset.socket-cardinality',
+    'Every required socket endpoint must connect exactly once.',
+  );
   const providerKey = from.join('.');
   const count = (providerUseCount.get(providerKey) ?? 0) + 1;
   providerUseCount.set(providerKey, count);
@@ -3970,10 +3787,7 @@ const buildAssemblyConnection = (
 const buildAssemblyConnections = (
   s: LowerScope,
   decl: AssetAssemblyDecl,
-  instances: ReadonlyMap<
-    string,
-    Readonly<{ readonly use: AssetAssemblyUse; readonly component: TypedComponent }>
-  >,
+  instances: ReadonlyMap<string, AssemblyInstance>,
   rig: TypedRigContract,
 ): readonly TypedAssemblyConnection[] => {
   const connections: TypedAssemblyConnection[] = [];
@@ -4031,13 +3845,13 @@ const buildAssemblyMotions = (
     const motionEntry = s.resolve(ref, 'motion');
     const motion = motionEntry === null ? null : motions[motionEntry.symbol.key];
     if (!motion) continue;
-    if (motionKeys.has(motion.symbol.key))
-      s.issue(
-        ref.span,
-        'asset.duplicate-motion',
-        'An asset cannot select the same motion more than once.',
-      );
-    motionKeys.add(motion.symbol.key);
+    s.unique(
+      motionKeys,
+      motion.symbol.key,
+      ref.span,
+      'asset.duplicate-motion',
+      'An asset cannot select the same motion more than once.',
+    );
     if (motion.rig.key !== skeleton.rig.key)
       s.issue(
         ref.span,
@@ -4051,24 +3865,18 @@ const buildAssemblyMotions = (
 
 const buildAssemblyHitzones = (s: LowerScope, decl: AssetAssemblyDecl): readonly TypedHitZone[] =>
   (decl.hitzones ?? []).map((hz) => {
-    let multiplier = 1;
-    if (hz.multiplier !== null) {
-      const val = s.scalar(hz.multiplier, 'ratio');
-      if (val !== null) {
-        multiplier = val;
-        if (multiplier <= 0)
-          s.issue(
-            hz.multiplier.span,
-            'asset.invalid-hitzone-multiplier',
-            `Hitzone "${hz.id}" multiplier must be > 0.`,
-          );
-      }
-    }
+    const val = hz.multiplier !== null ? s.scalar(hz.multiplier, 'ratio') : null;
+    if (val !== null && val <= 0)
+      s.issue(
+        hz.multiplier!.span,
+        'asset.invalid-hitzone-multiplier',
+        `Hitzone "${hz.id}" multiplier must be > 0.`,
+      );
     return freeze({
       id: hz.id,
       bone: hz.bone.segments.join('.'),
       shape: hz.shape,
-      multiplier,
+      multiplier: val ?? 1,
       tag: hz.tag ?? hz.id,
       span: hz.span,
     });
@@ -4084,7 +3892,7 @@ const buildAssetAssembly = (
   motions: Readonly<Record<string, TypedMotion>>,
 ): TypedAssetAssembly | null => {
   const decl = entry.declaration as AssetAssemblyDecl;
-  const settings = buildAssemblySettings(decl, s.path, s.context.issue);
+  const settings = buildAssemblySettings(s, decl);
   const skeletonEntry = decl.skeleton === null ? null : s.resolve(decl.skeleton, 'skeleton');
   if (skeletonEntry === null) {
     s.issue(decl.span, 'asset.missing-skeleton', 'Asset assemblies require a concrete skeleton.');
@@ -4094,10 +3902,7 @@ const buildAssetAssembly = (
   const rig = skeleton === undefined ? undefined : rigs[skeleton.rig.key];
   if (skeleton === undefined || rig === undefined) return null;
   const motionIds = buildAssemblyMotions(s, decl, skeleton, motions);
-  const instances = new Map<
-    string,
-    Readonly<{ readonly use: AssetAssemblyUse; readonly component: TypedComponent }>
-  >();
+  const instances = new Map<string, AssemblyInstance>();
   const typedUses: TypedAssetUse[] = [];
   for (const use of decl.uses) {
     const compEntry = s.resolve(use.component, 'component');
@@ -4128,23 +3933,6 @@ interface BuildSession {
   treeLimitReported: boolean;
 }
 
-const claimUnique = (
-  seen: Set<string>,
-  id: string,
-  path: string,
-  span: SourceSpan,
-  code: string,
-  message: string,
-  issue: HirIssue,
-): boolean => {
-  if (seen.has(id)) {
-    issue(path, span, code, message);
-    return false;
-  }
-  seen.add(id);
-  return true;
-};
-
 const indexClosureImports = (
   closure: WorkspaceCompilationClosure,
   issue: HirIssue,
@@ -4152,14 +3940,13 @@ const indexClosureImports = (
   const edgeMaps = new Map<string, Map<string, string>>();
   for (const edge of closure.imports) {
     const aliases = edgeMaps.get(edge.importer.key) ?? new Map<string, string>();
-    if (aliases.has(edge.alias)) {
+    if (aliases.has(edge.alias))
       issue(
         edge.importer.path,
         freeze({ start: edge.source.start, end: edge.source.end }),
         'asset.duplicate-import-alias',
         `Import alias "${edge.alias}" is declared more than once.`,
       );
-    }
     aliases.set(edge.alias, edge.target.key);
     edgeMaps.set(edge.importer.key, aliases);
   }
@@ -4178,15 +3965,14 @@ const indexFileState = (
   const designs = new Map<string, DesignOwner>();
   const names = new Set<string>();
   for (const decl of file.unit.declarations) {
-    claimUnique(
-      names,
-      decl.id,
-      file.identity.path,
-      decl.span,
-      'asset.duplicate-symbol',
-      `Symbol "${decl.id}" is declared more than once.`,
-      issue,
-    );
+    if (names.has(decl.id))
+      issue(
+        file.identity.path,
+        decl.span,
+        'asset.duplicate-symbol',
+        `Symbol "${decl.id}" is declared more than once.`,
+      );
+    names.add(decl.id);
     if (decl.kind === 'design') {
       designs.set(decl.id, indexDesignDeclaration(file, decl, designBudget, issue));
       if (imports.has(decl.id)) {
@@ -4330,6 +4116,7 @@ const resolveAssemblySymbol = (
 const createAssemblyContext = (session: BuildSession, issue: HirIssue): AssemblyContext =>
   freeze({
     issue,
+    errorCount: () => session.diagnostics.length,
     chargeTree: (path, span, count) => {
       session.treeNodes += count;
       if (session.treeNodes <= ASSET_BUDGET.treeNodes) return;
@@ -4352,36 +4139,23 @@ const buildAllDeclarations = (
   context: AssemblyContext,
   states: ReadonlyMap<string, BuildState>,
 ) => {
-  const socketContracts = collectDecls<TypedSocketContract>(
-    context,
-    states,
-    'socket-contract',
-    (s, e) => buildSocketContract(s, e),
-  );
-  const rigs = collectDecls<TypedRigContract>(context, states, 'rig-contract', (s, e) =>
-    buildRigContract(s, e, socketContracts),
-  );
-  const skeletons = collectDecls<TypedSkeleton>(context, states, 'skeleton', (s, e) =>
-    buildSkeleton(s, e, rigs),
-  );
-  const surfaceContracts = collectDecls<TypedSurfaceContract>(
-    context,
-    states,
-    'surface-contract',
-    (s, e) =>
-      e.declaration.kind === 'surface-contract' ? buildSurfaceContract(s, e, e.declaration) : null,
+  const collect = <T extends { readonly symbol: AssetSymbolId }>(
+    kind: AssetSymbolKind,
+    build: (s: LowerScope, e: AssemblyEntry) => T | null,
+  ) => collectDecls(context, states, kind, build);
+  const socketContracts = collect('socket-contract', buildSocketContract);
+  const rigs = collect('rig-contract', (s, e) => buildRigContract(s, e, socketContracts));
+  const skeletons = collect('skeleton', (s, e) => buildSkeleton(s, e, rigs));
+  const surfaceContracts = collect('surface-contract', (s, e) =>
+    e.declaration.kind === 'surface-contract' ? buildSurfaceContract(s, e, e.declaration) : null,
   );
   const resolveChart = resolveStyles(context, states, entriesOfKind(states, 'style'));
-  const surfaces = collectDecls<TypedSurface>(context, states, 'surface', (s, e) =>
-    buildSurface(s, e, surfaceContracts, resolveChart),
-  );
-  const components = collectDecls<TypedComponent>(context, states, 'component', (s, e) =>
+  const surfaces = collect('surface', (s, e) => buildSurface(s, e, surfaceContracts, resolveChart));
+  const components = collect('component', (s, e) =>
     buildComponent(s, e, rigs, socketContracts, surfaceContracts),
   );
-  const motions = collectDecls<TypedMotion>(context, states, 'motion', (s, e) =>
-    buildMotion(s, e, rigs),
-  );
-  const assets = collectDecls<TypedAssetAssembly>(context, states, 'asset', (s, e) =>
+  const motions = collect('motion', (s, e) => buildMotion(s, e, rigs));
+  const assets = collect('asset', (s, e) =>
     buildAssetAssembly(s, e, skeletons, rigs, surfaces, components, motions),
   );
   return {
@@ -4396,6 +4170,14 @@ const buildAllDeclarations = (
   };
 };
 
+const toSortedRecord = <T>(
+  entries: Iterable<readonly [string, T]>,
+): Readonly<Record<string, T>> => {
+  const out = nullRecord<T>();
+  for (const [k, v] of [...entries].sort(([a], [b]) => compareText(a, b))) out[k] = v;
+  return freeze(out);
+};
+
 const assembleTypedHir = (
   closure: WorkspaceCompilationClosure,
   states: ReadonlyMap<string, BuildState>,
@@ -4406,20 +4188,14 @@ const assembleTypedHir = (
   for (const state of [...states.values()].sort((a, b) =>
     compareText(a.file.identity.key, b.file.identity.key),
   )) {
-    const imports = nullRecord<string>();
-    for (const [alias, target] of [...state.imports].sort(([a], [b]) => compareText(a, b)))
-      imports[alias] = target;
-    const exports = nullRecord<AssetSymbolId>();
-    for (const [name, entry] of [...state.exports].sort(([a], [b]) => compareText(a, b)))
-      exports[name] = entry.symbol;
     const decls = [...state.symbols.values()]
       .sort((a, b) => compareText(a.symbol.key, b.symbol.key))
       .map((e) => e.symbol);
     modules[state.file.identity.key] = freeze({
       path: state.path,
       id: state.file.identity.unitName,
-      imports: freeze(imports),
-      exports: freeze(exports),
+      imports: toSortedRecord(state.imports),
+      exports: toSortedRecord([...state.exports].map(([k, v]) => [k, v.symbol] as const)),
       declarations: freeze(decls),
     });
     for (const sym of decls) symbols[sym.key] = sym;
