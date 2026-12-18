@@ -169,3 +169,42 @@ console.log('asset workspace entry compilation ok');
     assert.ok(JSON.stringify(verdict).includes('cube.invalid_inflate'));
   }
 }
+
+// Scalar multiplication with ratio and integer/plain must type as ratio.
+{
+  const ratioDesign = `  design Ratios {
+    half: ratio = 0.5;
+    one: ratio = 1.0;
+    count: integer = 2;
+    ratio_by_int: ratio = Ratios.half * Ratios.count;
+    int_by_ratio: ratio = Ratios.count * Ratios.half;
+    check ratio_by_int_ok = Ratios.ratio_by_int == Ratios.one;
+    check int_by_ratio_ok = Ratios.int_by_ratio == Ratios.one;
+  }
+  export resource CreatureRig`;
+  const source = VALID_ASSET_SOURCE.replace('  export resource CreatureRig', ratioDesign);
+  assert.notEqual(source, VALID_ASSET_SOURCE);
+  const result = compileAssetWorkspaceEntry(validAssetWorkspace(source), selector);
+  assert.equal(
+    result.ok,
+    true,
+    result.ok ? '' : result.diagnostics.map((item) => `${item.code}: ${item.message}`).join('; '),
+  );
+
+  const plainSource = VALID_ASSET_SOURCE.replace(
+    '  export resource CreatureRig',
+    `  design Ratios {
+    half: ratio = 0.5;
+    ratio_by_plain: ratio = Ratios.half * 1.5;
+  }
+  export resource CreatureRig`,
+  );
+  const plainResult = compileAssetWorkspaceEntry(validAssetWorkspace(plainSource), selector);
+  assert.equal(plainResult.ok, false);
+  if (!plainResult.ok) {
+    assert.deepEqual(
+      plainResult.diagnostics.map((item) => item.code),
+      ['asset.value.invalid-type'],
+    );
+  }
+}

@@ -5,6 +5,7 @@ import {
   exactQuotient,
   exactScalarBinary,
   isExactWithinBudget,
+  mulUnit,
   type DesignValue,
   type ExactErrorCode,
 } from '@ashfox/internal-contracts';
@@ -768,9 +769,8 @@ const resolveScalarMulType = (
   r: ScalarInfo,
   diagnostics: AssetValueDiagnostic[],
 ): AssetExpressionScalarType | null => {
-  const lDim = l.unit !== 'plain' && l.unit !== 'ratio';
-  const rDim = r.unit !== 'plain' && r.unit !== 'ratio';
-  if (lDim && rDim) {
+  const unit = mulUnit(l.unit, r.unit);
+  if (!unit) {
     return pushDiag(
       diagnostics,
       'asset.value.invalid-operator',
@@ -778,7 +778,7 @@ const resolveScalarMulType = (
       span,
     );
   }
-  return l.unit === 'plain' || l.unit === 'ratio' ? r.type : l.type;
+  return unit === 'plain' ? r.type : unit;
 };
 
 const resolveScalarOpType = (
