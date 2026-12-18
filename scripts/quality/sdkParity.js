@@ -18,46 +18,54 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { createSourceReader } = require('./sdkParitySources');
 const {
   ENGINES,
+  ENGINE_FILE_EXTENSIONS,
+  REPO_ROOT,
   boundTuningKeys,
+  createSourceReader,
   emittedSdkOutputs,
   engineSources,
-  walkFiles,
+  loadSpecContract,
+  requireViaTsRegister,
 } = require('./sdkParityBindings');
 const { REQUIRED_INTERFACE_METHODS, checkInterfaceMethods } = require('./sdkParityInterface');
-const { REPO_ROOT, loadSpecContract, loadTs, requireViaTsRegister } = require('./sdkParitySpec');
+const { createWorkspaceContext } = require('./workspaceContext');
 
 const MARKER_PROBE = '@ashfox:generated-';
 const AMBIENT_SPEC_PATH = 'packages/library/sdk/spec/ambient.ts';
 const ENV_START = '// @ashfox:generated-start environment';
 const ENV_END = '// @ashfox:generated-end environment';
 
-const relative = (root, file) => path.relative(root, file).split(path.sep).join('/');
-
-const createKernelEmitter = (root, emitter, dialect) => {
+const createKernelEmitter = (ctx, emitter, dialect) => {
   const cache = new Map();
   return (module) => {
     if (!cache.has(module)) {
-      const file = path.join(root, 'packages/library/sdk/shader-core', `${module}.core.glsl`);
-      cache.set(module, emitter.emitShaderCore(module, fs.readFileSync(file, 'utf8'), dialect));
+      const file = path.join(
+        ctx.repoRoot,
+        'packages/library/sdk/shader-core',
+        `${module}.core.glsl`,
+      );
+      cache.set(module, emitter.emitShaderCore(module, ctx.readSource(file), dialect));
     }
     return cache.get(module);
   };
 };
 
-const checkGeneratedBlocks = ({ root, write, emitter }) => {
+const checkGeneratedBlocks = ({ ctx, write, emitter }) => {
   const errors = [];
   const written = [];
   let blockFiles = 0;
   for (const [engine, { dialect }] of Object.entries(ENGINES)) {
-    const emit = createKernelEmitter(root, emitter, dialect);
-    for (const file of walkFiles(path.join(root, 'packages/library/sdk', engine))) {
-      const text = fs.readFileSync(file, 'utf8');
+    const emit = createKernelEmitter(ctx, emitter, dialect);
+    const files = ctx.listFiles(`packages/library/sdk/${engine}`, {
+      extensions: ENGINE_FILE_EXTENSIONS,
+      ignoredDirs: [],
+    });
+    for (const { abs, rel } of files) {
+      const text = ctx.readSource(abs);
       if (!text.includes(MARKER_PROBE)) continue;
       blockFiles += 1;
-      const rel = relative(root, file);
       let next;
       try {
         next = emitter.spliceGeneratedBlocks(text, emit);
@@ -67,7 +75,7 @@ const checkGeneratedBlocks = ({ root, write, emitter }) => {
       }
       if (next === text) continue;
       if (write) {
-        fs.writeFileSync(file, next);
+        fs.writeFileSync(abs, next);
         written.push(rel);
       } else {
         errors.push(
@@ -79,10 +87,10 @@ const checkGeneratedBlocks = ({ root, write, emitter }) => {
   return { errors, written, blockFiles };
 };
 
-const checkSpecContract = ({ root, contract, read, output }) => {
+const checkSpecContract = ({ ctx, contract, read, output }) => {
   const errors = [...output.errors];
   for (const engine of Object.keys(ENGINES)) {
-    const sources = engineSources(root, engine, read);
+    const sources = engineSources(ctx, engine, read);
     for (const [group, entry] of Object.entries(contract)) {
       const keys = boundTuningKeys(sources, entry);
       for (const symbol of entry.symbols) {
@@ -107,8 +115,9 @@ const checkGeneratedEnvironment = ({ root, write }) => {
   if (root !== REPO_ROOT && !hasStd) return done();
   const text = fs.readFileSync(specFile, 'utf8');
   const [start, end] = [text.indexOf(ENV_START), text.indexOf(ENV_END)];
-  if (start < 0 || end < start)
+  if (start < 0 || end < start) {
     return done([`${AMBIENT_SPEC_PATH}: required generated 'environment' block is missing`]);
+  }
   const { projectSdkEnvironment } = requireViaTsRegister(
     path.join(REPO_ROOT, 'packages/engine-core/src/compiler/world/ambientDesign.ts'),
   );
@@ -120,8 +129,13 @@ const checkGeneratedEnvironment = ({ root, write }) => {
   const next = `${text.slice(0, start)}${body}${text.slice(end + ENV_END.length)}`;
   if (next === text) return done([], [], 1);
   if (!write) {
-    const msg = `${AMBIENT_SPEC_PATH}: generated environment block drifted; run npm run check:sdk-parity -- --write`;
-    return done([msg], [], 1);
+    return done(
+      [
+        `${AMBIENT_SPEC_PATH}: generated environment block drifted; run npm run check:sdk-parity -- --write`,
+      ],
+      [],
+      1,
+    );
   }
   fs.writeFileSync(specFile, next);
   delete require.cache[specFile];
@@ -131,23 +145,18 @@ const checkGeneratedEnvironment = ({ root, write }) => {
 /** Runs all conformance checks; `sourceReads` counts distinct engine host files scanned. */
 const runSdkParity = (options = {}) => {
   const root = options.root ?? REPO_ROOT;
+  const ctx = options.ctx ?? createWorkspaceContext(root);
   const envBlock = checkGeneratedEnvironment({ root, write: options.write === true });
-  const emitter = options.emitter ?? loadTs('packages/library/sdk/shader-core/emit.ts');
+  const emitter =
+    options.emitter ?? require(path.join(REPO_ROOT, 'packages/library/sdk/shader-core/emit.ts'));
   const contract = options.contract ?? loadSpecContract();
-  const blocks = checkGeneratedBlocks({
-    root,
-    write: options.write === true,
-    emitter,
-  });
+  const blocks = checkGeneratedBlocks({ ctx, write: options.write === true, emitter });
   const requiredInterface =
     options.requiredInterface ?? (root === REPO_ROOT ? REQUIRED_INTERFACE_METHODS : {});
   const output = emittedSdkOutputs(root);
-  const read = createSourceReader();
-  const spec = checkSpecContract({ root, contract, read, output });
-  const iface = checkInterfaceMethods({
-    emittedFiles: output.files,
-    requiredInterface,
-  });
+  const read = createSourceReader(ctx);
+  const spec = checkSpecContract({ ctx, contract, read, output });
+  const iface = checkInterfaceMethods({ emittedFiles: output.files, requiredInterface });
   return {
     errors: [...envBlock.errors, ...blocks.errors, ...spec.errors, ...iface.errors],
     written: [...envBlock.written, ...blocks.written],

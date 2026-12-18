@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
 const { collectDirectoryFiles, compareText, readJson } = require('../shared');
+const { getSourceAst } = require('./workspaceContext');
 
 const readModuleSpecifiers = (source) => {
   const specifiers = [];
@@ -167,8 +168,8 @@ const repositoryPolicyViolations = (repoRoot, architecture) => {
   return violations;
 };
 
-const dtsValueExports = (dtsSource) => {
-  const sourceFile = ts.createSourceFile('index.d.ts', dtsSource, ts.ScriptTarget.Latest, true);
+const dtsValueExports = (dtsSource, dtsPath = 'index.d.ts') => {
+  const sourceFile = getSourceAst(dtsPath, dtsSource, ts.ScriptKind.TS);
   const names = new Set();
   for (const stmt of sourceFile.statements) {
     const mods = ts.canHaveModifiers(stmt) ? (ts.getModifiers(stmt) ?? []) : [];
@@ -189,7 +190,7 @@ const dtsValueExports = (dtsSource) => {
 
 const internalContractsParityViolations = (runtimePath, dtsPath) => {
   const runtimeKeys = new Set(Object.keys(require(runtimePath)));
-  const dtsKeys = dtsValueExports(fs.readFileSync(dtsPath, 'utf8'));
+  const dtsKeys = dtsValueExports(fs.readFileSync(dtsPath, 'utf8'), dtsPath);
   const violations = [];
   for (const key of [...runtimeKeys].sort(compareText)) {
     if (!dtsKeys.has(key)) {
