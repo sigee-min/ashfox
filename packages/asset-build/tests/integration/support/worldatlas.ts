@@ -10,7 +10,15 @@ import {
   scanVec2,
   type GlbJson,
 } from '../../../../../packages/asset-build/src/packs/game/glbCodec';
+import { encodePackPng } from '../../../../../packages/asset-build/src/packs/game/raster';
 import { decodeViewBytes } from '../../../../../packages/asset-build/src/packs/game/glbView';
+
+export const solidPng = (w: number, h: number, rgba: readonly [number, number, number, number]) =>
+  encodePackPng(
+    w,
+    h,
+    Uint8Array.from({ length: w * h * 4 }, (_, i) => rgba[i % 4]!),
+  );
 
 const validator = require('gltf-validator');
 

@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { compileNodeBundle, readGameAssetManifest, readSnapshot } from '@ashfox/asset-build';
 import { readWorldManifest } from '@ashfox/engine-core';
+import { exportSpec, gamePackSpec, pkgSpec, workspaceConfig } from './support/workspace';
 
 const PRESET_PATH = 'library/std/core/ambience/presets.ashfox';
 const WIND_PATH = 'library/std/sound/ambient/wind.ashfox';
@@ -12,58 +13,26 @@ const SPRITE_PATH = 'assets/sprites/stitched_panel.ashfox';
 const PACK_ROOT = 'assets/world_pack/game-assets/';
 const OVERRIDE_ID = 'ambience/gusts/deep_gust';
 
-const workspace = (collision: boolean) => ({
-  format: 'ashfox-workspace',
-  version: 1,
-  name: 'world_ambience_pack',
-  packages: [
-    { kind: 'worlds', entry: 'gusts' },
-    { kind: 'sprites', entry: 'stitched_panel' },
-  ].map(({ kind, entry }) => ({
-    name: kind,
-    root: `assets/${kind}`,
-    manifest: {
-      format: 'ashfox-package',
-      version: 1,
-      entries: [{ name: entry, path: `${entry}.ashfox` }],
-      modules: [],
-      dependencies: [],
-    },
-  })),
-  include: ['assets/**/*.ashfox'],
-  ignore: [],
-  build: { directory: 'dist/build' },
-  exports: [
+const workspace = (collision: boolean) =>
+  workspaceConfig(
+    'world_ambience_pack',
+    [
+      pkgSpec('worlds', 'assets/worlds', ['gusts']),
+      pkgSpec('sprites', 'assets/sprites', ['stitched_panel']),
+    ],
     {
-      name: 'world',
-      entry: { packageName: 'worlds', entryName: 'gusts' },
-      format: 'glb',
-      directory: 'dist/world',
-    },
-    {
-      name: 'sprite',
-      entry: { packageName: 'sprites', entryName: 'stitched_panel' },
-      format: 'png',
-      directory: 'dist/sprite',
-    },
-  ],
-  packs: [
-    {
-      name: 'world_pack',
-      format: 'game_assets',
-      directory: 'dist/game',
-      archive: false,
-      audio: 'wav',
-      unitsPerMeter: 1,
-      pixelsPerUnit: 16,
-      spriteFilter: 'nearest',
-      assets: [
-        { id: 'gusts', source: 'world', path: 'world' },
-        { id: collision ? OVERRIDE_ID : 'ui.panel', source: 'sprite', path: 'sprite' },
+      exports: [
+        exportSpec('world', 'worlds', 'gusts', 'glb'),
+        exportSpec('sprite', 'sprites', 'stitched_panel', 'png'),
+      ],
+      packs: [
+        gamePackSpec('world_pack', [
+          { id: 'gusts', source: 'world', path: 'world' },
+          { id: collision ? OVERRIDE_ID : 'ui.panel', source: 'sprite', path: 'sprite' },
+        ]),
       ],
     },
-  ],
-});
+  );
 
 const inspectPack = (bundle: Awaited<ReturnType<typeof compileNodeBundle>>) => {
   const artifacts = new Map(bundle.artifacts.map(({ path, bytes }) => [path, bytes]));

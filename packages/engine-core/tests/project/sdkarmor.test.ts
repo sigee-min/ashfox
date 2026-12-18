@@ -3,7 +3,7 @@ import { setImmediate as nextTurn } from 'node:timers/promises';
 import * as THREE from 'three';
 import { dryWorld, gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 import { registerTest } from '../support/pending';
-import { BASE_ARMOR_ASSETS, loadThreeSdk, withFakeRaf } from './harness';
+import { BASE_ARMOR_ASSETS, loadThreeSdk, makeTestStreamerDeps, withFakeRaf } from './harness';
 
 interface TestActor {
   readonly id: string;
@@ -23,14 +23,13 @@ interface TestActor {
   play(clip: string): THREE.AnimationAction | null;
   dispose(): void;
 }
-interface TestRuntime {
-  spawn(id: string, opts: { world: typeof dryWorld }): Promise<TestActor>;
-  update(dt: number): void;
-  getStats(): { readonly templates: number };
-  dispose(): void;
-}
 interface ArmorSdk extends Record<string, unknown> {
-  createAshfoxRuntime: (opts: Record<string, unknown>) => TestRuntime;
+  createAshfoxRuntime: (opts: Record<string, unknown>) => {
+    spawn(id: string, opts: { world: typeof dryWorld }): Promise<TestActor>;
+    update(dt: number): void;
+    getStats(): { readonly templates: number };
+    dispose(): void;
+  };
   createActorInstance: (...args: unknown[]) => TestActor;
   createWorldStreamer: (deps: Record<string, unknown>) => {
     loaded: Map<string, unknown>;
@@ -100,20 +99,6 @@ const makeAnchor = (
   return node;
 };
 
-const makeSpinClip = (name: string, boneName: string, angleY: number): THREE.AnimationClip => {
-  const q0 = new THREE.Quaternion();
-  const q1 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), angleY);
-  const clip = new THREE.AnimationClip(name, 1, [
-    new THREE.QuaternionKeyframeTrack(
-      `${boneName}.quaternion`,
-      [0, 1],
-      [q0.x, q0.y, q0.z, q0.w, q1.x, q1.y, q1.z, q1.w],
-    ),
-  ]);
-  clip.userData = { ashfoxLoop: 'loop' };
-  return clip;
-};
-
 const buildRigScene = (
   contract: string,
   slots: readonly string[],
@@ -131,7 +116,21 @@ const buildRigScene = (
     bone.add(makeAnchor(s, [0, 0.2, 0.05], rot));
   }
   scene.add(bone);
-  return { scene, animations: clipName ? [makeSpinClip(clipName, 'root_bone', angleY)] : [] };
+  const animations: THREE.AnimationClip[] = [];
+  if (clipName) {
+    const q0 = new THREE.Quaternion();
+    const q1 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), angleY);
+    const clip = new THREE.AnimationClip(clipName, 1, [
+      new THREE.QuaternionKeyframeTrack(
+        'root_bone.quaternion',
+        [0, 1],
+        [q0.x, q0.y, q0.z, q0.w, q1.x, q1.y, q1.z, q1.w],
+      ),
+    ]);
+    clip.userData = { ashfoxLoop: 'loop' };
+    animations.push(clip);
+  }
+  return { scene, animations };
 };
 
 const makePiece = (
@@ -219,99 +218,61 @@ const assertAligned = (a: THREE.Object3D, b: THREE.Object3D, label: string): voi
   );
 };
 
+const armorSpec = (
+  armor: unknown,
+  slotName: string,
+  pos: readonly [number, number, number] = [0, 0, 0],
+  rot: readonly [number, number, number] = [0, 0, 0],
+) => [{ ashfox: { armor } }, slotName, pos, rot] as const;
+
 const run = async (): Promise<void> => {
   const sdk = loadThreeSdk<ArmorSdk>(MANIFEST.assets.map((a) => a.id));
   const loadCounts = new Map<string, number>();
   let helmGeoDisposes = 0;
 
-  const pieceSpecs: Record<
-    string,
-    [
-      Record<string, unknown>,
-      string,
-      readonly [number, number, number],
-      readonly [number, number, number],
-    ]
-  > = {
-    'armor/iron_helm.glb': [
-      {
-        ashfox: {
-          armor: { rig: 'BipedRig', slot: 'armor_head', clearanceU: 0.5, setId: 'iron_plate' },
-        },
-      },
+  const pieceSpecs: Record<string, ReturnType<typeof armorSpec>> = {
+    'armor/iron_helm.glb': armorSpec(
+      { rig: 'BipedRig', slot: 'armor_head', clearanceU: 0.5, setId: 'iron_plate' },
       'armor_head',
       [0.12, -0.2, 0.08],
       [0, Math.PI / 2, 0],
-    ],
-    'armor/gold_helm.glb': [
-      {
-        ashfox: {
-          armor: { rig: 'BipedRig', slot: 'armor_head', clearanceU: 0.5, setId: 'gold_plate' },
-        },
-      },
+    ),
+    'armor/gold_helm.glb': armorSpec(
+      { rig: 'BipedRig', slot: 'armor_head', clearanceU: 0.5, setId: 'gold_plate' },
       'armor_head',
       [0, 0.15, -0.05],
       [0, Math.PI, 0],
-    ],
-    'armor/iron_cuirass.glb': [
-      {
-        ashfox: {
-          armor: { rig: 'BipedRig', slot: 'armor_chest', clearanceU: 0.5, setId: 'iron_plate' },
-        },
-      },
+    ),
+    'armor/iron_cuirass.glb': armorSpec(
+      { rig: 'BipedRig', slot: 'armor_chest', clearanceU: 0.5, setId: 'iron_plate' },
       'armor_chest',
       [0.05, 0.1, -0.1],
       [0, (3 * Math.PI) / 2, 0],
-    ],
-    'armor/iron_gauntlet_l.glb': [
-      {
-        ashfox: {
-          armor: { rig: 'BipedRig', slot: 'armor_hand_l', clearanceU: 0.4, setId: 'iron_plate' },
-        },
-      },
+    ),
+    'armor/iron_gauntlet_l.glb': armorSpec(
+      { rig: 'BipedRig', slot: 'armor_hand_l', clearanceU: 0.4, setId: 'iron_plate' },
       'armor_hand_l',
       [0, 0.05, 0],
-      [0, 0, 0],
-    ],
-    'armor/horse_chanfron.glb': [
-      {
-        ashfox: {
-          armor: { rig: 'QuadrupedRig', slot: 'armor_head', clearanceU: 0.5, setId: 'war_barding' },
-        },
-      },
+    ),
+    'armor/horse_chanfron.glb': armorSpec(
+      { rig: 'QuadrupedRig', slot: 'armor_head', clearanceU: 0.5, setId: 'war_barding' },
       'armor_head',
       [0, -0.08, 0.1],
       [0, Math.PI / 2, 0],
-    ],
-    'armor/horse_saddle.glb': [
-      {
-        ashfox: {
-          armor: {
-            rig: 'QuadrupedRig',
-            slot: 'armor_saddle',
-            clearanceU: 0.5,
-            setId: 'war_barding',
-          },
-        },
-      },
+    ),
+    'armor/horse_saddle.glb': armorSpec(
+      { rig: 'QuadrupedRig', slot: 'armor_saddle', clearanceU: 0.5, setId: 'war_barding' },
       'armor_saddle',
       [0, -0.1, 0.04],
       [0, Math.PI, 0],
-    ],
-    'armor/bad_null.glb': [{ ashfox: { armor: null } }, 'bad', [0, 0, 0], [0, 0, 0]],
-    'armor/bad_string.glb': [{ ashfox: { armor: 'invalid' } }, 'bad', [0, 0, 0], [0, 0, 0]],
-    'armor/bad_empty_rig.glb': [
-      { ashfox: { armor: { rig: '', slot: 'armor_head', clearanceU: 0.5 } } },
+    ),
+    'armor/bad_null.glb': armorSpec(null, 'bad'),
+    'armor/bad_string.glb': armorSpec('invalid', 'bad'),
+    'armor/bad_empty_rig.glb': armorSpec({ rig: '', slot: 'armor_head', clearanceU: 0.5 }, 'bad'),
+    'armor/bad_nan_clearance.glb': armorSpec(
+      { rig: 'BipedRig', slot: 'armor_head', clearanceU: Number.NaN },
       'bad',
-      [0, 0, 0],
-      [0, 0, 0],
-    ],
-    'armor/bad_nan_clearance.glb': [
-      { ashfox: { armor: { rig: 'BipedRig', slot: 'armor_head', clearanceU: Number.NaN } } },
-      'bad',
-      [0, 0, 0],
-      [0, 0, 0],
-    ],
+    ),
   };
 
   const loader = {
@@ -332,22 +293,21 @@ const run = async (): Promise<void> => {
           scene: new THREE.Group().add(makeAnchor('armor_head', [0, 1, 0])),
           animations: [],
         };
-      if (url === 'weapons/greatsword.glb') {
-        const s = new THREE.Group();
-        s.add(
-          new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.2, 0.1), new THREE.MeshStandardMaterial()),
-          makeAnchor('grip', [0, -0.4, 0], [0, 0, Math.PI / 2]),
-        );
-        return { scene: s, animations: [] };
-      }
-      if (url === 'props/badge.glb') {
+      if (url === 'weapons/greatsword.glb')
+        return {
+          scene: new THREE.Group().add(
+            new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.2, 0.1), new THREE.MeshStandardMaterial()),
+            makeAnchor('grip', [0, -0.4, 0], [0, 0, Math.PI / 2]),
+          ),
+          animations: [],
+        };
+      if (url === 'props/badge.glb')
         return {
           scene: new THREE.Group().add(
             new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshStandardMaterial()),
           ),
           animations: [],
         };
-      }
       const spec = pieceSpecs[url];
       if (spec)
         return makePiece(
@@ -360,6 +320,11 @@ const run = async (): Promise<void> => {
       throw new Error(`Unexpected URL: ${url}`);
     },
   };
+
+  const isEquipError = (code: string, socket?: string) => (e: unknown) =>
+    e instanceof sdk.AshfoxEquipError &&
+    e.code === code &&
+    (socket === undefined || e.socket === socket);
 
   const runtime = sdk.createAshfoxRuntime({
     scene: new THREE.Scene(),
@@ -411,8 +376,9 @@ const run = async (): Promise<void> => {
 
   const headMount = guard.anchors.armor_head!;
   const goldHelm = await guard.equip('armor_head', 'armor.gold_helm');
-  assert.equal(headMount.children.length, 1);
-  assert.equal(guard.getEquippedArmor().armor_head, 'armor.gold_helm');
+  assert.ok(
+    headMount.children.length === 1 && guard.getEquippedArmor().armor_head === 'armor.gold_helm',
+  );
   assertAligned(goldHelm!.anchors.mount!, headMount, 'swapped gold helm');
 
   const badge = await guard.equip('off_hand', 'prop.plain_badge');
@@ -429,17 +395,14 @@ const run = async (): Promise<void> => {
     [guard, 'armor_chest', 'armor.iron_helm', 'equip.slot-mismatch'],
     [crate, 'armor_head', 'armor.iron_helm', 'equip.missing-host-rig'],
   ] as const) {
-    await assert.rejects(
-      () => actor.equip(socket, assetId),
-      (e: unknown) => e instanceof sdk.AshfoxEquipError && e.code === code,
-    );
+    await assert.rejects(() => actor.equip(socket, assetId), isEquipError(code));
   }
   crate.dispose();
 
   const beforeArmor = guard.getEquippedArmor();
   await assert.rejects(
     () => guard.equipArmorSet({ armor_head: 'armor.iron_helm', armor_chest: 'armor.iron_helm' }),
-    (e: unknown) => e instanceof sdk.AshfoxEquipError && e.code === 'equip.slot-mismatch',
+    isEquipError('equip.slot-mismatch'),
   );
   assert.deepEqual(guard.getEquippedArmor(), beforeArmor);
 
@@ -452,8 +415,10 @@ const run = async (): Promise<void> => {
   assert.equal(guard.anchors.main_hand!.children.length, 1);
   guard.unequipAllArmor();
   assert.deepEqual(guard.getEquippedArmor(), {});
-  assert.equal(guard.anchors.armor_head!.children.length, 0);
-  assert.equal(guard.anchors.main_hand!.children.length, 1);
+  assert.ok(
+    guard.anchors.armor_head!.children.length === 0 &&
+      guard.anchors.main_hand!.children.length === 1,
+  );
 
   for (const badId of [
     'armor.bad_null',
@@ -463,18 +428,14 @@ const run = async (): Promise<void> => {
   ]) {
     await assert.rejects(
       () => guard.equip('armor_chest', badId),
-      (e: unknown) =>
-        e instanceof sdk.AshfoxEquipError &&
-        e.code === 'equip.malformed-armor' &&
-        e.socket === 'armor_chest',
+      isEquipError('equip.malformed-armor', 'armor_chest'),
     );
     assert.equal(guard.anchors.armor_chest!.children.length, 0);
   }
 
   // Concurrent setDamageState rollback during paused equipArmorSet + staged-actor disposal before teardown.
   const stagedChildren: TestActor[] = [];
-  const pause = makeDeferred();
-  const started = makeDeferred();
+  const [pause, started] = [makeDeferred(), makeDeferred()];
   const intactTpl = buildRigScene('BipedRig', [
     'armor_head',
     'armor_chest',
@@ -511,16 +472,11 @@ const run = async (): Promise<void> => {
   await started.promise;
   await gHard.setDamageState('damaged');
   pause.resolve();
-  await assert.rejects(
-    () => setP,
-    (e: unknown) =>
-      e instanceof sdk.AshfoxEquipError &&
-      e.code === 'equip.unknown-socket' &&
-      e.socket === 'armor_hand_l',
-  );
+  await assert.rejects(() => setP, isEquipError('equip.unknown-socket', 'armor_hand_l'));
   assert.deepEqual(gHard.getEquippedArmor(), { armor_head: 'armor.iron_helm' });
-  assert.equal(origHelm.lifecycleState, 'alive');
-  assert.equal(gHard.anchors.armor_head!.children[0], origHelm.root);
+  assert.ok(
+    origHelm.lifecycleState === 'alive' && gHard.anchors.armor_head!.children[0] === origHelm.root,
+  );
   assert.equal(stagedChildren.length, 3);
   for (const s of stagedChildren)
     assert.ok(s.lifecycleState === 'disposed' && s.root.parent === null);
@@ -541,8 +497,7 @@ const run = async (): Promise<void> => {
   guard.dispose();
   horse.dispose();
   runtime.dispose();
-  assert.equal(helmGeoDisposes, 1);
-  assert.equal(runtime.getStats().templates, 0);
+  assert.ok(helmGeoDisposes === 1 && runtime.getStats().templates === 0);
 
   // 2. Malformed replacement preserves existing mounted weapon + equip generation races.
   {
@@ -561,8 +516,11 @@ const run = async (): Promise<void> => {
         async (assetId) => {
           const gate = gates.get(assetId);
           if (gate) await gate.promise;
-          const asset = MANIFEST.assets.find((a) => a.id === assetId);
-          const created = makeChildActor(sdk, assetId, asset?.armor);
+          const created = makeChildActor(
+            sdk,
+            assetId,
+            MANIFEST.assets.find((a) => a.id === assetId)?.armor,
+          );
           if (metaOverride) created.actor.root.userData.ashfox = metaOverride;
           spawned.push({ id: assetId, disposed: created.disposed });
           return created.actor;
@@ -581,7 +539,7 @@ const run = async (): Promise<void> => {
       await assert.rejects(actor.equip('main_hand', 'weapon.greatsword'), {
         code: 'equip.malformed-armor',
       });
-      assert.equal(origWep.root.parent, mount);
+      assert.ok(origWep.root.parent === mount);
       assert.deepEqual(
         mount.children.map((c) => c.uuid),
         [origWep.root.uuid],
@@ -592,8 +550,7 @@ const run = async (): Promise<void> => {
     const slowIron = makeDeferred();
     gates.set('armor.iron_helm', slowIron);
     const pSlow = actor.equip('armor_head', 'armor.iron_helm');
-    const gold = await actor.equip('armor_head', 'armor.gold_helm');
-    assert.equal(gold?.id, 'armor.gold_helm');
+    assert.equal((await actor.equip('armor_head', 'armor.gold_helm'))?.id, 'armor.gold_helm');
     slowIron.resolve();
     assert.equal(await pSlow, null);
     assert.deepEqual(actor.getEquippedArmor(), { armor_head: 'armor.gold_helm' });
@@ -604,8 +561,7 @@ const run = async (): Promise<void> => {
     const pCuirass = actor.equip('armor_chest', 'armor.iron_cuirass');
     actor.unequip('armor_chest');
     gUnequip.resolve();
-    assert.equal(await pCuirass, null);
-    assert.equal(spawned.at(-1)?.disposed(), true);
+    assert.ok((await pCuirass) === null && spawned.at(-1)?.disposed() === true);
 
     const [gArmor, gWep] = [makeDeferred(), makeDeferred()];
     gates.set('armor.iron_cuirass', gArmor);
@@ -615,8 +571,7 @@ const run = async (): Promise<void> => {
     actor.unequipAllArmor();
     gArmor.resolve();
     gWep.resolve();
-    assert.equal(await pArmor, null);
-    assert.equal((await pWep)?.id, 'weapon.greatsword');
+    assert.ok((await pArmor) === null && (await pWep)?.id === 'weapon.greatsword');
     assert.deepEqual(actor.getEquippedArmor(), {});
 
     const gSet = makeDeferred();
@@ -636,10 +591,7 @@ const run = async (): Promise<void> => {
     const pDisp = actor.equip('armor_head', 'armor.gold_helm');
     actor.dispose();
     gDisp.resolve();
-    await assert.rejects(
-      () => pDisp,
-      (e: unknown) => e instanceof sdk.AshfoxEquipError && e.code === 'equip.disposed',
-    );
+    await assert.rejects(() => pDisp, isEquipError('equip.disposed'));
     assert.equal(spawned.at(-1)?.disposed(), true);
   }
 
@@ -699,15 +651,12 @@ const run = async (): Promise<void> => {
       assert.equal(actor.getAnchor(key), undefined);
       await assert.rejects(
         () => actor.equip(key, 'weapon.greatsword'),
-        (e: unknown) => e instanceof sdk.AshfoxEquipError && e.code === 'equip.unknown-socket',
+        isEquipError('equip.unknown-socket'),
       );
-      assert.throws(
-        () => sdk.resolveSocketMount({}, key),
-        (e: unknown) => e instanceof sdk.AshfoxEquipError && e.code === 'equip.unknown-socket',
-      );
+      assert.throws(() => sdk.resolveSocketMount({}, key), isEquipError('equip.unknown-socket'));
       assert.throws(
         () => sdk.validateEquipBinding({}, undefined, key, undefined),
-        (e: unknown) => e instanceof sdk.AshfoxEquipError && e.code === 'equip.unknown-socket',
+        isEquipError('equip.unknown-socket'),
       );
     }
     actor.dispose();
@@ -719,47 +668,37 @@ const run = async (): Promise<void> => {
     const [started, released, invalidated]: [string[], string[], string[]] = [[], [], []];
     let disposed = false;
     const root = new THREE.Group();
-    const streamer = sdk.createWorldStreamer({
-      manifest: {
-        chunkSize: 32,
-        seaLevel: 0,
-        chunks: [
-          { cx: 0, cz: 0, boundsMin: [0, 0, 0], boundsMax: [32, 16, 32] },
-          ...Array.from({ length: 8 }, (_, i) => ({
-            cx: i + 2,
-            cz: 0,
-            boundsMin: [(i + 2) * 32, 0, 0],
-            boundsMax: [(i + 3) * 32, 16, 32],
-          })),
-          { cx: 20, cz: 20, boundsMin: [640, 0, 640], boundsMax: [672, 16, 672] },
-        ],
-      },
-      worldBaseUrl: 'world/',
-      templates: {
-        acquire: async (url: string) => {
-          started.push(url);
-          const gate = gates.get(url);
-          if (gate) await gate.promise;
-          return { scene: new THREE.Group(), animations: [], url };
+    const streamer = sdk.createWorldStreamer(
+      makeTestStreamerDeps({
+        manifest: {
+          chunkSize: 32,
+          seaLevel: 0,
+          chunks: [
+            { cx: 0, cz: 0, boundsMin: [0, 0, 0], boundsMax: [32, 16, 32] },
+            ...Array.from({ length: 8 }, (_, i) => ({
+              cx: i + 2,
+              cz: 0,
+              boundsMin: [(i + 2) * 32, 0, 0],
+              boundsMax: [(i + 3) * 32, 16, 32],
+            })),
+            { cx: 20, cz: 20, boundsMin: [640, 0, 640], boundsMax: [672, 16, 672] },
+          ],
         },
-        release: (t: { url: string }) => released.push(t.url),
-        invalidate: (url: string) => invalidated.push(url),
-      },
-      fetchFn: undefined,
-      root,
-      waterMeshes: new Set(),
-      underwater: { refreshMeshes: () => {} },
-      floraTimeUniform: { value: 0 },
-      floraClones: new Map(),
-      streamSidecars: false,
-      getRenderer: () => undefined,
-      getAtmosphere: () => undefined,
-      adoptExportedConfig: () => {},
-      onCommitBatch: () => {},
-      isDisposed: () => disposed,
-      bindWindowMaterials: () => {},
-      unbindWindowMaterials: () => {},
-    });
+        templates: {
+          acquire: async (url: string) => {
+            started.push(url);
+            const gate = gates.get(url);
+            if (gate) await gate.promise;
+            return { scene: new THREE.Group(), animations: [], url };
+          },
+          release: (t: { url: string }) => released.push(t.url),
+          invalidate: (url: string) => invalidated.push(url),
+        },
+        root,
+        underwater: { refreshMeshes: () => {} },
+        isDisposed: () => disposed,
+      }),
+    );
 
     const url00 = 'world/chunks/c_0_0.glb';
     const gUnload = makeDeferred();
@@ -767,9 +706,11 @@ const run = async (): Promise<void> => {
     const pUnload = streamer.loadChunk(0, 0);
     streamer.unloadChunk(0, 0);
     gUnload.resolve();
-    assert.equal(await pUnload, undefined);
     assert.ok(
-      streamer.loaded.size === 0 && released.includes(url00) && invalidated.includes(url00),
+      (await pUnload) === undefined &&
+        streamer.loaded.size === 0 &&
+        released.includes(url00) &&
+        invalidated.includes(url00),
     );
 
     released.length = invalidated.length = 0;
@@ -778,9 +719,11 @@ const run = async (): Promise<void> => {
     const pNear = streamer.streamAround([16, 0, 16], 40);
     assert.equal((await streamer.streamAround([656, 0, 656], 40)).length, 1);
     gTele.resolve();
-    assert.equal((await pNear).length, 0);
     assert.ok(
-      !streamer.loaded.has('0_0') && streamer.loaded.has('20_20') && released.includes(url00),
+      (await pNear).length === 0 &&
+        !streamer.loaded.has('0_0') &&
+        streamer.loaded.has('20_20') &&
+        released.includes(url00),
     );
 
     streamer.unloadChunk(20, 20);
@@ -793,8 +736,7 @@ const run = async (): Promise<void> => {
     gates.delete(url00);
     const fresh = await streamer.loadChunk(0, 0);
     slow.resolve();
-    assert.equal(await stale, undefined);
-    assert.equal(await streamer.loadChunk(0, 0), fresh);
+    assert.ok((await stale) === undefined && (await streamer.loadChunk(0, 0)) === fresh);
     assert.deepEqual(released, [url00]);
     streamer.unloadChunk(0, 0);
     assert.deepEqual(released, [url00, url00]);
@@ -834,8 +776,7 @@ const run = async (): Promise<void> => {
         loads.map(() => 1),
       );
       assert.deepEqual(released.sort(), started.sort());
-      assert.equal(root.children.length, 0);
-      assert.equal(frames.size, 0);
+      assert.ok(root.children.length === 0 && frames.size === 0);
     });
   }
   console.log(

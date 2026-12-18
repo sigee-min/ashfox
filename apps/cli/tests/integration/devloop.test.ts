@@ -25,6 +25,7 @@ import {
   pkgSpec,
   showcaseSource,
   withTempDir,
+  writeFiles,
   writeWorkspace,
 } from './support/observecheck';
 
@@ -34,16 +35,8 @@ const writeLoopWorkspace = (dir: string) => {
   const config = writeWorkspace(dir, {
     name: 'devloop',
     packages: [
-      pkgSpec({
-        name: 'sprites',
-        root: 'assets/sprites',
-        entries: ['seed_pouch'],
-      }),
-      pkgSpec({
-        name: 'vfx',
-        root: 'assets/vfx',
-        entries: ['prismatic_ripple'],
-      }),
+      pkgSpec({ name: 'sprites', root: 'assets/sprites', entries: ['seed_pouch'] }),
+      pkgSpec({ name: 'vfx', root: 'assets/vfx', entries: ['prismatic_ripple'] }),
     ],
     exports: [exportSpec('seed_pouch', 'sprites', 'seed_pouch', 'png', 'dist/sprites/seed_pouch')],
     files: {
@@ -55,11 +48,7 @@ const writeLoopWorkspace = (dir: string) => {
         .replace(/palette \{.*\}/, 'palette = arcane.RuneCyan;'),
     },
   });
-  return {
-    config,
-    sprite: path.join(dir, spriteRel),
-    vfx: path.join(dir, vfxRel),
-  };
+  return { config, sprite: path.join(dir, spriteRel), vfx: path.join(dir, vfxRel) };
 };
 
 const latestUrl = async (url: string): Promise<string> =>
@@ -76,8 +65,10 @@ const entryRecords = (dir: string): Map<string, number> =>
 const verifyRebuild = async ({ url, stats }: DevSession, sprite: string, state: DevState) => {
   const count = stats().bundleCompiles;
   editSource(sprite, bumpHexColor);
-  const rebuilt = await waitForRevision(url, state.revision, () => stats().bundleCompiles > count);
-  assert.equal(rebuilt.ok, true);
+  assert.equal(
+    (await waitForRevision(url, state.revision, () => stats().bundleCompiles > count)).ok,
+    true,
+  );
 };
 
 const verifyWatchFaultsAndStartupCleanup = async (
@@ -87,8 +78,6 @@ const verifyWatchFaultsAndStartupCleanup = async (
 ): Promise<void> => {
   const parent = path.dirname(sprite);
   const readDir = fs.readdirSync;
-
-  // 1. Disappearing directory & directory-replaced-with-file races during watch scan.
   const ephemeral = path.join(parent, 'ephemeral');
   const replaced = path.join(parent, 'replaced');
   let removed = false;
@@ -124,22 +113,18 @@ const verifyWatchFaultsAndStartupCleanup = async (
   await verifyRebuild(session, sprite, rev);
   rev = await readDevState(session.url);
 
-  // 2. Transient EMFILE watch limit retries on next reconciliation.
   const transient = path.join(parent, 'transient');
   const watchDir = fs.watch;
   let attempts = 0;
   const watchSpy = mock.method(fs, 'watch', (...args: Parameters<typeof fs.watch>) => {
     if (args[0] === transient && ++attempts === 1)
-      throw Object.assign(new Error('watch limit reached'), {
-        code: 'EMFILE',
-      });
+      throw Object.assign(new Error('watch limit reached'), { code: 'EMFILE' });
     return watchDir(...args);
   });
   try {
     fs.mkdirSync(transient);
     const afterLimit = await waitForRevision(session.url, rev.revision);
-    assert.equal(attempts, 1);
-    assert.equal(afterLimit.ok, true);
+    assert.ok(attempts === 1 && afterLimit.ok);
     await verifyRebuild(session, sprite, afterLimit);
     assert.ok(attempts >= 2);
   } finally {
@@ -147,11 +132,8 @@ const verifyWatchFaultsAndStartupCleanup = async (
     fs.rmSync(transient, { recursive: true, force: true });
   }
 
-  // 3. Startup EMFILE closes acquired watchers and HTTP server cleanly.
   const controller = new AbortController();
-  const failure = Object.assign(new Error('watch limit reached'), {
-    code: 'EMFILE',
-  });
+  const failure = Object.assign(new Error('watch limit reached'), { code: 'EMFILE' });
   const listen = mock.method(http.Server.prototype, 'listen');
   const watchers: fs.FSWatcher[] = [];
   const closed = new Set<fs.FSWatcher>();
@@ -191,76 +173,55 @@ const verifyEvaluatorCacheAndErrors = (): Promise<void> =>
       inspect.mock.resetCalls();
     };
     try {
-      const allPaths = readSnapshot(files.config).files.map((f) => f.path);
+      const snap = readSnapshot(files.config);
       const evaluator = createDevEvaluator(files.config, CLI_BIN, controller.signal);
       let good = await evaluator.evaluate();
-      assert.equal(good.state.ok, true);
-      assert.ok(good.assetUpdate && [...good.distFiles.keys()].some((f) => f.endsWith('.png')));
-      assertParses(allPaths);
+      assert.ok(
+        good.state.ok &&
+          good.assetUpdate &&
+          [...good.distFiles.keys()].some((f) => f.endsWith('.png')),
+      );
+      assertParses(snap.files.map((f) => f.path));
 
-      // Switching entries reuses cached metadata without re-inspecting sources.
       for (const nextId of ['vfx/prismatic_ripple', 'sprites/seed_pouch']) {
         assert.equal(evaluator.select(nextId), true);
         assert.equal((await evaluator.evaluate()).state.ok, true);
         assertParses([]);
       }
-      assert.deepEqual(evaluator.stats(), {
-        viewCompiles: 2,
-        bundleCompiles: 1,
-      });
-
-      // Unknown entry throws dev.entry on narrowToDevEntry and returns false on select().
-      const snap = readSnapshot(files.config);
+      assert.deepEqual(evaluator.stats(), { viewCompiles: 2, bundleCompiles: 1 });
       assert.throws(
         () => narrowToDevEntry(snap, listDevEntries(snap), 'vfx/missing'),
         (e: unknown) => e instanceof BuildFailure && e.code === 'dev.entry' && e.exitCode === 2,
       );
       assert.equal(evaluator.select('vfx/missing'), false);
 
-      // Missing import, missing entry, non-asset entry, and syntax error preserve distFiles and recover cleanly.
       const cases = [
-        [
-          'sprites/seed_pouch',
-          files.sprite,
-          'std/sprite/item/resource',
-          './missing.ashfox',
-          'source.import',
-        ],
-        ['sprites/seed_pouch', files.sprite, null, null, 'source.missing'],
-        [
-          'sprites/seed_pouch',
-          files.sprite,
-          null,
-          'ashfox 1\nmodule not_an_asset {}\n',
-          'source.entry',
-        ],
-        ['sprites/seed_pouch', files.sprite, 'profile = item;', 'profile = ;', null],
+        ['std/sprite/item/resource', './missing.ashfox', 'source.import'],
+        [null, null, 'source.missing'],
+        [null, 'ashfox 1\nmodule not_an_asset {}\n', 'source.entry'],
+        ['profile = item;', 'profile = ;', null],
       ] as const;
-      for (const [id, file, from, to, code] of cases) {
-        const original = fs.readFileSync(file, 'utf8');
-        if (to === null) fs.unlinkSync(file);
-        else if (from === null) fs.writeFileSync(file, to);
-        else replaceText(file, from, to);
-        assert.equal(evaluator.select(id), true);
+      for (const [from, to, code] of cases) {
+        const original = fs.readFileSync(files.sprite, 'utf8');
+        if (to === null) fs.unlinkSync(files.sprite);
+        else if (from === null) fs.writeFileSync(files.sprite, to);
+        else replaceText(files.sprite, from, to);
+        assert.equal(evaluator.select('sprites/seed_pouch'), true);
         const failed = await evaluator.evaluate();
         assert.equal(failed.state.ok, false);
         assert.strictEqual(failed.distFiles, good.distFiles);
         assert.equal(failed.assetUpdate, undefined);
         if (code) assert.equal(failed.state.diagnostics[0]?.code, code);
-        fs.writeFileSync(file, original);
+        fs.writeFileSync(files.sprite, original);
         good = await evaluator.evaluate();
         assert.equal(good.state.ok, true);
       }
 
-      // Local std override triggers targeted re-inspection and recompile.
       inspect.mock.resetCalls();
       const modRel = 'library/std/sprite/item/resource.ashfox';
-      const modFile = path.join(temp, modRel);
-      fs.mkdirSync(path.dirname(modFile), { recursive: true });
-      fs.writeFileSync(
-        modFile,
-        fs.readFileSync(path.join(REPO_ROOT, 'packages', modRel), 'utf8') + '\n',
-      );
+      writeFiles(temp, {
+        [modRel]: fs.readFileSync(path.join(REPO_ROOT, 'packages', modRel), 'utf8') + '\n',
+      });
       assert.equal((await evaluator.evaluate()).state.ok, true);
       assertParses([modRel]);
       assert.equal((await evaluator.evaluate()).state.ok, true);
@@ -296,19 +257,18 @@ const verifyWatchPathsAndIgnores = (): Promise<void> =>
     const buildSprite = path.join(temp, buildSpriteRel);
     await withDevSession(buildSprite, async (session) => {
       const initial = await readDevState(session.url);
-      assert.equal(initial.ok, true);
-      assert.equal(initial.selected, 'sprites/seed_pouch');
+      assert.ok(initial.ok && initial.selected === 'sprites/seed_pouch');
       assert.deepEqual(session.stats(), { viewCompiles: 1, bundleCompiles: 1 });
 
-      // Writes to build/, export dir, scratch/, and ignored files do not trigger rebuilds.
-      fs.writeFileSync(path.join(temp, 'build/manifest.json'), '{"generated":true}\n');
-      fs.writeFileSync(path.join(temp, 'generated/sprites/seed_pouch/out.png'), 'png');
-      fs.writeFileSync(path.join(temp, 'scratch/ignored.ashfox'), 'ashfox 1\n');
-      fs.writeFileSync(path.join(temp, 'assets/sprites/ignored.txt'), 'ignored\n');
+      writeFiles(temp, {
+        'build/manifest.json': '{"generated":true}\n',
+        'generated/sprites/seed_pouch/out.png': 'png',
+        'scratch/ignored.ashfox': 'ashfox 1\n',
+        'assets/sprites/ignored.txt': 'ignored\n',
+      });
       await new Promise((r) => setTimeout(r, 400));
       assert.equal((await readDevState(session.url)).revision, initial.revision);
 
-      // Editing a source under a directory named `build/` inside assets/ still rebuilds.
       editSource(buildSprite, bumpHexColor);
       const afterEdit = await waitForRevision(
         session.url,
@@ -317,7 +277,6 @@ const verifyWatchPathsAndIgnores = (): Promise<void> =>
       );
       assert.ok(afterEdit.ok && afterEdit.png && afterEdit.png !== initial.png);
 
-      // Updating workspace config reloads ignore rules and watches newly added subdirectories.
       const parsed = JSON.parse(fs.readFileSync(config, 'utf8'));
       parsed.ignore.push('extra_ignored/**');
       parsed.packages[0].manifest.entries.push({
@@ -371,9 +330,7 @@ const verifyLiveDevSession = (): Promise<void> =>
         ['sprites/seed_pouch', 'vfx/prismatic_ripple'],
       );
       const select = (id: string) =>
-        fetch(`${session.url}/api/select?entry=${encodeURIComponent(id)}`, {
-          method: 'POST',
-        });
+        fetch(`${session.url}/api/select?entry=${encodeURIComponent(id)}`, { method: 'POST' });
       assert.equal((await select('vfx/prismatic_ripple')).status, 202);
       state = await waitForRevision(session.url, state.revision);
       assert.equal(state.kind, 'vfx');
@@ -383,7 +340,6 @@ const verifyLiveDevSession = (): Promise<void> =>
       state = await waitForRevision(session.url, state.revision);
       assert.match(await latestUrl(session.url), /^\/dist\/sprites\/seed_pouch\/.+\.png$/);
 
-      // Incremental cache reuse + non-blocking /api/state (< 250ms) during rebuild.
       const cacheDir = path.join(temp, '.ashfox-cache');
       const recordsBefore = entryRecords(cacheDir);
       assert.ok(recordsBefore.size > 0);
@@ -399,7 +355,6 @@ const verifyLiveDevSession = (): Promise<void> =>
         `slowest=${waited.slowest.toFixed(0)}ms`,
       );
 
-      // Multi-tab entry intent converges after one selection.
       const tabs = [
         createEntryIntent('sprites/seed_pouch'),
         createEntryIntent('vfx/prismatic_ripple'),
@@ -415,9 +370,7 @@ const verifyLiveDevSession = (): Promise<void> =>
           state = await waitForRevision(session.url, cur.revision);
         }
       }
-      assert.equal(selects, 1);
-      assert.equal(state.selected, 'vfx/prismatic_ripple');
-
+      assert.ok(selects === 1 && state.selected === 'vfx/prismatic_ripple');
       await verifyWatchFaultsAndStartupCleanup(session, files.sprite, files.config);
     });
   });

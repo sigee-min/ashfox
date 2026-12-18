@@ -19,6 +19,8 @@ import {
   virtualLibrarySpecifierFromPath,
 } from '../../../../packages/engine-core/src/project/stdlib/resolve';
 
+import { pkgSpec, workspaceConfig, writeFiles, writeWorkspace } from './support/workspace';
+
 const ENTRY = 'assets/models/probe.ashfox';
 const A = 'library/std/probe/a.ashfox';
 const B = 'library/std/probe/b.ashfox';
@@ -75,49 +77,24 @@ const bundled = {
   'std/probe/b': bSource,
 };
 
-const writeSource = (root: string, relative: string, source: string): void => {
-  const file = path.join(root, relative);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, source);
-};
+const writeSource = (root: string, relative: string, source: string): void =>
+  writeFiles(root, { [relative]: source });
 
-const writeWorkspace = (
+const makeWorkspace = (
   root: string,
   include: readonly string[],
   ignore: readonly string[] = [],
-): string => {
-  const input = path.join(root, '.ashfoxworkspace');
-  writeSource(root, ENTRY, entrySource);
-  writeSource(root, Z, zSource.replaceAll('\n', '\r\n'));
-  writeSource(root, A, aSource.replaceAll('\n', '\r\n'));
-  writeSource(root, UNUSED, 'ashfox 1\nmodule other {}\n');
-  fs.writeFileSync(
-    input,
-    JSON.stringify({
-      format: 'ashfox-workspace',
-      version: 1,
-      name: 'std_probe',
-      packages: [
-        {
-          name: 'app',
-          root: 'assets/models',
-          manifest: {
-            format: 'ashfox-package',
-            version: 1,
-            entries: [{ name: 'probe', path: 'probe.ashfox' }],
-            modules: [],
-            dependencies: [],
-          },
-        },
-      ],
-      include,
-      ignore,
-      build: { directory: 'dist/build' },
-      exports: [],
-    }),
+): string =>
+  writeWorkspace(
+    root,
+    workspaceConfig('std_probe', [pkgSpec('app', 'assets/models', ['probe'])], { include, ignore }),
+    {
+      [ENTRY]: entrySource,
+      [Z]: zSource.replaceAll('\n', '\r\n'),
+      [A]: aSource.replaceAll('\n', '\r\n'),
+      [UNUSED]: 'ashfox 1\nmodule other {}\n',
+    },
   );
-  return input;
-};
 
 const expectedFiles = [
   { path: ENTRY, source: entrySource },
@@ -132,7 +109,7 @@ const verifyReadAndPlan = (
   include: readonly string[],
   order: readonly string[],
 ): void => {
-  const input = writeWorkspace(root, include);
+  const input = makeWorkspace(root, include);
   const expected = order.map((file) => expectedFiles.find((c) => c.path === file)!);
   const cache: DiskCacheContext = {
     enabled: true,
@@ -158,7 +135,7 @@ const verifyReadAndPlan = (
 };
 
 const verifySingleMapPrecedence = (root: string): void => {
-  writeWorkspace(root, ['assets/**/*.ashfox']);
+  makeWorkspace(root, ['assets/**/*.ashfox']);
   const local = collectLocalStdOverrides(root);
   writeSource(root, Z, bundled['std/probe/z']);
   const base = new Map(Object.entries(bundled));
@@ -176,7 +153,7 @@ const verifySingleMapPrecedence = (root: string): void => {
 };
 
 const verifyNoOverrides = (root: string): void => {
-  const input = writeWorkspace(root, ['assets/**/*.ashfox']);
+  const input = makeWorkspace(root, ['assets/**/*.ashfox']);
   fs.rmSync(path.join(root, 'library/std'), { recursive: true });
   const absent = readSnapshot(input);
   assert.deepEqual(absent.files, [
@@ -188,7 +165,7 @@ const verifyNoOverrides = (root: string): void => {
 };
 
 const verifyIncludedChange = (root: string): void => {
-  const input = writeWorkspace(root, ['assets/**/*.ashfox', Z]);
+  const input = makeWorkspace(root, ['assets/**/*.ashfox', Z]);
   const target = path.join(root, Z);
   const expected = fs.statSync(target);
   const originalFstat = fs.fstatSync;
@@ -210,7 +187,7 @@ const verifyIncludedChange = (root: string): void => {
 
 const verifyDiskReadAndPlan = (repo: string): void => {
   const root = path.join(repo, 'packages');
-  const input = writeWorkspace(root, ['assets/**/*.ashfox', Z]);
+  const input = makeWorkspace(root, ['assets/**/*.ashfox', Z]);
   writeSource(root, B, bSource);
   for (const file of implicitFiles) writeSource(root, file.path, file.source);
   writeSource(repo, 'package.json', '{}');
