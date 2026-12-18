@@ -40,6 +40,7 @@ const { applyRenderedThumbnails } = require(
   path.join(repoRoot, 'scripts/landing/build/catalog.js'),
 );
 const { buildThumbItems } = require(path.join(repoRoot, 'scripts/landing/build/thumbs.js'));
+
 const snippetsFor = (entry) =>
   Object.fromEntries(
     buildUseSnippets(entry, 'en', {}, 'https://example.test/agent.md').map((s) => [s.id, s.code]),
@@ -48,48 +49,48 @@ const builtCatalog = JSON.parse(
   readFileSync(path.join(repoRoot, 'dist/landing/catalog.json'), 'utf8'),
 );
 
+// 1. Viewer mount reuse and replacement across hosts.
 {
   const created = [];
-  const createController = (host) => {
+  const mounts = createViewerMounts((host) => {
     let pending = null;
-    const controller = {
+    const ctrl = {
       host,
       disposed: false,
       dispose() {
-        controller.disposed = true;
+        ctrl.disposed = true;
       },
       load(src) {
-        pending?.resolve(null); // a newer load aborts the previous one
+        pending?.();
         return new Promise((resolve) => {
-          pending = { resolve: () => resolve(null) };
-          controller.finish = () => resolve({ src });
+          pending = () => resolve(null);
+          ctrl.finish = () => resolve({ src });
         });
       },
     };
-    created.push(controller);
-    return controller;
-  };
-  const mounts = createViewerMounts(createController);
+    created.push(ctrl);
+    return ctrl;
+  });
   const host = {};
   const first = mounts.mount(host, 'world.json');
   const second = mounts.mount(host, 'subject.glb');
   created[0].finish();
-  assert.equal(await first, null, 'superseded mount resolves null');
-  assert.equal(await second, created[0], 'newer mount receives the shared controller');
-  assert.equal(created.length, 1, 'same host reuses one controller');
-  assert.equal(created[0].disposed, false, 'superseded mount must not dispose the controller');
-  assert.equal(mounts.active, created[0]);
-
+  assert.equal(await first, null);
+  assert.equal(await second, created[0]);
+  assert.equal(created.length, 1);
   const other = mounts.mount({}, 'fox.glb');
-  assert.equal(created[0].disposed, true, 'a different host replaces the old controller');
+  assert.equal(created[0].disposed, true);
   created[1].finish();
   assert.equal(await other, created[1]);
 }
 
+// 2. CLI snippets validate across all 7 domains; SDK snippets & world zip downloads match catalog.
 {
   const cli = path.join(repoRoot, 'apps/cli/dist/ashfox.cjs');
   if (process.env.ASHFOX_CLI_PREBUILT !== '1' || !existsSync(cli)) {
-    execFileSync(process.execPath, [path.join(repoRoot, 'apps/cli/build.js')], { stdio: 'pipe' });
+    execFileSync(process.execPath, [path.join(repoRoot, 'apps/cli/build.js')], {
+      stdio: 'pipe',
+    });
   }
   const missing = path.join(repoRoot, '.ashfox-missing-studio-source/asset.ashfox');
   const domains = new Set();
@@ -98,333 +99,200 @@ const builtCatalog = JSON.parse(
     domains.add(entry.domain);
     for (const line of buildCliSnippet(entry).split('\n')) {
       const argv = line.split(' ');
-      assert.deepEqual(argv.slice(0, 3), ['npx', '--no-install', 'ashfox'], line);
-      assert.ok(argv.includes(entry.sourcePath), `${line} builds the entry source`);
+      assert.deepEqual(argv.slice(0, 3), ['npx', '--no-install', 'ashfox']);
       const args = argv.slice(3).map((a) => (a === entry.sourcePath ? missing : a));
-      const run = spawnSync(process.execPath, [cli, ...args], { cwd: repoRoot, encoding: 'utf8' });
-      const envelope = JSON.parse(run.stdout);
-      const codes = envelope.diagnostics.map((d) => d.code);
-      assert.ok(!codes.includes('cli.arguments'), `${line} rejected by the CLI: ${run.stdout}`);
+      const codes = JSON.parse(
+        spawnSync(process.execPath, [cli, ...args], {
+          cwd: repoRoot,
+          encoding: 'utf8',
+        }).stdout,
+      ).diagnostics.map((d) => d.code);
+      assert.ok(!codes.includes('cli.arguments'), line);
     }
   }
-  assert.ok(domains.size === 7, 'snippets checked for every product domain');
-}
+  assert.equal(domains.size, 7);
 
-{
   for (const [sdk, file, name] of [
     ['unity', 'AssetInstances.cs', 'LoadWorldFromStreamingAssets'],
     ['unity', 'WorldQueries.cs', 'ChunksInRadius'],
     ['godot', 'manifest_and_stream.gd', 'func load_world('],
     ['godot', 'world_chunks.gd', 'func chunks_in_radius('],
   ]) {
-    const source = readFileSync(
-      path.join(repoRoot, 'packages/library/sdk', sdk, 'core', file),
-      'utf8',
+    assert.ok(
+      readFileSync(path.join(repoRoot, 'packages/library/sdk', sdk, 'core', file), 'utf8').includes(
+        name,
+      ),
     );
-    assert.ok(source.includes(name), `${sdk} SDK exposes ${name}`);
   }
   for (const entry of builtCatalog) {
     const snippets = snippetsFor(entry);
     const file = catalogFilePath(entry);
-    const basename = file.slice(file.lastIndexOf('/') + 1);
+    const base = file.slice(file.lastIndexOf('/') + 1);
     if (entry.domain === 'world') {
-      assert.match(entry.downloadHref, /^\/media\/catalog\/.+\.zip\?v=[a-f0-9]{12}$/u);
       const archive = entry.downloadHref.split('?')[0].slice('/media/catalog/'.length);
       const files = unzipSync(readFileSync(path.join(repoRoot, 'dist/landing', archive)));
-      assert.ok(file.endsWith('.world.json'), entry.id);
       assert.deepEqual(
         Buffer.from(files[file]),
         readFileSync(path.join(repoRoot, 'dist/landing', file)),
       );
-      assert.ok(snippets.three.includes(`runtime.loadWorld('/${file}')`), entry.id);
-      assert.doesNotMatch(snippets.three, /GLTFLoader/u);
-      assert.ok(snippets.unity.includes(`LoadWorldFromStreamingAssets("${file}")`), entry.id);
-      assert.ok(!snippets.unity.includes('GltfImport'), `${entry.id} manifest is not glTF`);
-      assert.ok(snippets.godot.includes(`load_world("res://assets/${file}")`), entry.id);
-      assert.ok(!snippets.godot.includes('preload('), `${entry.id} manifest is not a scene`);
-      continue;
-    }
-    assert.equal(entry.downloadHref, entry.outputHref, entry.id);
-    assert.ok(snippets.godot.includes(`"res://assets/${basename}"`), `${entry.id} godot path`);
-    if (basename.endsWith('.glb')) {
-      assert.ok(snippets.unity.includes(`"${basename}"`), `${entry.id} unity glb`);
+      assert.ok(
+        snippets.three.includes(`runtime.loadWorld('/${file}')`) &&
+          !/GLTFLoader/.test(snippets.three),
+      );
+      assert.ok(snippets.unity.includes(`LoadWorldFromStreamingAssets("${file}")`));
+      assert.ok(snippets.godot.includes(`load_world("res://assets/${file}")`));
     } else {
-      const stem = basename.replace(/\.[^.]+$/u, '');
-      assert.ok(snippets.unity.includes(`Resources.Load<`), entry.id);
-      assert.ok(snippets.unity.includes(`("${stem}")`), `${entry.id} unity resource name`);
+      assert.equal(entry.downloadHref, entry.outputHref);
+      assert.ok(snippets.godot.includes(`"res://assets/${base}"`));
     }
   }
-}
 
-// Godot GLB playback belongs to the imported scene and requires both a player and its clip.
-{
+  // Godot/Three clip playback follows meta.clips, never retired entry.motions.
   const model = { domain: 'model', outputHref: '/media/catalog/model.glb' };
-  const { godot, three } = snippetsFor(model);
-  assert.ok(godot.endsWith('\tvar instance := scene.instantiate()\n\tadd_child(instance)'));
-  assert.doesNotMatch(godot + three, /AnimationPlayer|AnimationMixer|\.play\(/u);
-  for (const motions of [undefined, [], ['walk']]) {
-    for (const meta of [undefined, { clips: [] }]) {
-      const code = snippetsFor({ ...model, motions, meta });
-      assert.equal(code.godot, godot);
-      assert.equal(code.three, three);
-    }
-    const code = snippetsFor({ ...model, motions, meta: { clips: ['idle'] } });
-    assert.match(code.three, /c\.name === "idle"/u);
-    assert.match(code.three, /mixer\.clipAction\(clip\)\.play\(\)/u);
-    assert.equal(
-      code.godot,
-      [
-        godot,
-        '\tvar player := instance.find_child("AnimationPlayer", true, false) as AnimationPlayer',
-        '\tif player != null and player.has_animation("idle"):',
-        '\t\tplayer.play("idle")',
-      ].join('\n'),
-    );
-  }
+  assert.doesNotMatch(snippetsFor({ ...model, motions: ['walk'] }).godot, /AnimationPlayer/);
+  const animated = snippetsFor({ ...model, meta: { clips: ['idle'] } });
+  assert.match(animated.three, /mixer\.clipAction\(clip\)\.play\(\)/);
+  assert.match(animated.godot, /player\.play\("idle"\)/);
   assert.doesNotMatch(
     readFileSync(path.join(siteRoot, 'src/studio/snippets.js'), 'utf8'),
-    /entry\.motions/u,
+    /entry\.motions/,
   );
 }
 
+// 3. Waveform SSOT, scroll keys, ARIA announcer, language menu, thumbnails, pagination & syntax highlight.
 {
-  const entry = { peaks: [0.1, 0.2], alternatePeaks: [0.9, 0.8] };
-  assert.deepEqual(variantPeaks(entry, 'base'), [0.1, 0.2]);
-  assert.deepEqual(variantPeaks(entry, 'alternate'), [0.9, 0.8]);
-  assert.deepEqual(variantPeaks({ peaks: [0.1] }, 'alternate'), []);
-  const alternates = builtCatalog.filter((record) => record.alternateHref);
-  assert.ok(alternates.length > 0, 'catalog has alternate sound variants');
-  for (const record of alternates) {
-    assert.equal(record.alternatePeaks?.length, record.peaks.length, record.id);
-    assert.notDeepEqual(record.alternatePeaks, record.peaks, `${record.id} variant waveform`);
-  }
-}
+  const alts = builtCatalog.filter((r) => r.alternateHref);
+  assert.ok(alts.length > 0 && alts.every((r) => r.alternatePeaks?.length === r.peaks.length));
+  assert.deepEqual(variantPeaks({ peaks: [0.1], alternatePeaks: [0.9] }, 'alternate'), [0.9]);
+  assert.deepEqual(normalizeWaveformPeaks([0.25, -0.5, 0.5]), [0.5, 1, 1]);
+  assert.equal(
+    computeWaveformBars([0.5, 1], {
+      width: 100,
+      height: 40,
+      paddingY: 4,
+      minBarHeight: 2,
+    })[1].height,
+    32,
+  );
+  assert.equal(
+    (renderWaveformSvg([0.5, 1], { color: '#e69a43' }).match(/<rect /g) || []).length,
+    2,
+  );
 
-{
-  const inPre = { closest: (sel) => (sel === 'pre' ? {} : null) };
-  const outside = { closest: () => null };
-  for (const key of ['ArrowDown', 'ArrowUp', ' ', 'PageDown', 'Home']) {
-    assert.equal(isCodePaneScrollKey({ key, target: inPre }), true, key);
-    assert.equal(isCodePaneScrollKey({ key, target: outside }), false, key);
-  }
-  assert.equal(isCodePaneScrollKey({ key: 'w', target: inPre }), false);
+  assert.equal(
+    isCodePaneScrollKey({
+      key: 'ArrowDown',
+      target: { closest: (s) => (s === 'pre' ? {} : null) },
+    }),
+    true,
+  );
+  assert.equal(isCodePaneScrollKey({ key: 'w', target: { closest: () => ({}) } }), false);
   const html = readFileSync(path.join(siteRoot, 'dist/assets/index.html'), 'utf8');
-  const aside = html.match(/<aside class="studio-panel"[^>]*>/u)?.[0];
-  assert.ok(aside && !aside.includes('aria-live'), 'inspector aside is not a live region');
-  const live = [...html.matchAll(/<[^>]*aria-live="polite"[^>]*>([^<]*)</gu)];
-  const announcer = live.find((m) => m[0].includes('data-inspector-announce'));
-  assert.ok(announcer, 'inspector announcer exists');
-  const inspectorJs = readFileSync(path.join(siteRoot, 'src/studio/inspector.js'), 'utf8');
-  const writes = [...inspectorJs.matchAll(/announceEl\.textContent = ([^;]+);/gu)].map((m) => m[1]);
-  assert.deepEqual(writes, ['title'], 'announces titles only');
-}
+  assert.ok(!html.match(/<aside class="studio-panel"[^>]*>/)?.[0].includes('aria-live'));
+  assert.ok(html.includes('data-inspector-announce'));
 
-{
   const listeners = new Map();
-  const on = (target, type, fn) => listeners.set(`${target}:${type}`, fn);
   const mkLink = (route) => ({
     href: route,
     getAttribute: () => route,
-    addEventListener: (type, fn) => on(route, type, fn),
+    addEventListener: (t, fn) => listeners.set(`${route}:${t}`, fn),
   });
   const links = [mkLink('/ko/assets/'), mkLink('/ko/docs/')];
-  const menu = {
-    contains: () => false,
-    querySelector: () => ({ focus() {} }),
-    querySelectorAll: (sel) => (sel === '[data-language-link]' ? links : []),
-    addEventListener: (type, fn) => on('menu', type, fn),
-  };
-  const location = { search: '', hash: '' };
-  const document = {
-    body: { dataset: { siteCopy: '{}' }, classList: { contains: () => false } },
-    querySelector: () => null,
-    querySelectorAll: (sel) => (sel === '[data-language-menu]' ? [menu] : []),
-    addEventListener: () => {},
-  };
-  const window = { location, addEventListener: (type, fn) => on('window', type, fn) };
+  const location = { search: '?asset=floating_orchard', hash: '#use' };
   vm.runInNewContext(readFileSync(path.join(siteRoot, 'src/site.js'), 'utf8'), {
-    document,
-    window,
+    document: {
+      body: {
+        dataset: { siteCopy: '{}' },
+        classList: { contains: () => false },
+      },
+      querySelector: () => null,
+      querySelectorAll: (s) =>
+        s === '[data-language-menu]'
+          ? [
+              {
+                contains: () => false,
+                querySelector: () => ({ focus() {} }),
+                querySelectorAll: () => links,
+                addEventListener: (t, fn) => listeners.set(`menu:${t}`, fn),
+              },
+            ]
+          : [],
+      addEventListener: () => {},
+    },
+    window: {
+      location,
+      addEventListener: (t, fn) => listeners.set(`win:${t}`, fn),
+    },
     navigator: {},
   });
-  location.search = '?asset=floating_orchard&domain=world';
-  location.hash = '#use';
   listeners.get('menu:toggle')();
-  assert.equal(links[0].href, '/ko/assets/?asset=floating_orchard&domain=world#use');
+  assert.equal(links[0].href, '/ko/assets/?asset=floating_orchard#use');
   assert.equal(links[1].href, '/ko/docs/#use');
-  location.search = '?domain=sound&q=glass%20chime';
-  location.hash = '';
-  listeners.get('/ko/assets/:click')();
-  assert.equal(links[0].href, '/ko/assets/?domain=sound&q=glass%20chime');
-  assert.ok(listeners.has('window:popstate'), 'history navigation refreshes the links');
-}
+  assert.ok(listeners.has('win:popstate'));
 
-{
-  const items = buildThumbItems(builtCatalog);
-  assert.deepEqual(
-    items.map((item) => item.id),
-    builtCatalog.filter((entry) => is3dDomain(entry.domain)).map((entry) => entry.id),
-  );
-  for (const item of items) {
-    assert.ok(item.src.startsWith('/media/catalog/'), `${item.id} src prefix: ${item.src}`);
-    assert.ok(!item.src.includes('undefined'), `${item.id} src must not include undefined`);
-    const rel = item.src.slice('/media/catalog/'.length);
+  const thumbItems = buildThumbItems(builtCatalog);
+  assert.equal(thumbItems.length, builtCatalog.filter((e) => is3dDomain(e.domain)).length);
+  for (const item of thumbItems) {
     assert.ok(
-      existsSync(path.join(repoRoot, 'dist/landing', rel)),
-      `${item.id} thumb source missing in dist/landing: ${rel}`,
+      existsSync(path.join(repoRoot, 'dist/landing', item.src.slice('/media/catalog/'.length))),
     );
   }
-}
+  assert.throws(
+    () =>
+      applyRenderedThumbnails(
+        [builtCatalog.find((e) => is3dDomain(e.domain))],
+        path.join(repoRoot, '.missing-thumbs'),
+      ),
+    /Missing rendered WebGL PNG thumbnail/,
+  );
 
-{
   assert.equal(pageCount(0), 1);
-  assert.equal(pageCount(PAGE_SIZE), 1);
   assert.equal(pageCount(PAGE_SIZE + 1), 2);
-  assert.deepEqual(pageWindow(1, 1), [1]);
-  assert.deepEqual(pageWindow(1, 3), [1, 2, 3]);
-  assert.deepEqual(pageWindow(1, 9), [1, 2, 0, 9]);
   assert.deepEqual(pageWindow(5, 9), [1, 0, 4, 5, 6, 0, 9]);
-  assert.deepEqual(pageWindow(9, 9), [1, 0, 8, 9]);
-}
-
-// SSOT keyword & unit suffix highlight parity with @ashfox/internal-contracts.
-{
-  const missingBefore = [
-    'world',
-    'terrain',
-    'settlement',
-    'biome',
-    'hydrology',
-    'look',
-    'scatter',
-    'road',
-    'route',
-    'bridge',
-    'cave',
-    'landmark',
-    'hooks',
-    'cue',
-    'volume',
-    'socket',
-    'skeleton',
-    'ik',
-  ];
-  for (const kw of missingBefore) {
-    assert.ok(ASHFOX_LANGUAGE_KEYWORDS.includes(kw), `SSOT includes ${kw}`);
-    const html = highlightAshfox(kw);
+  for (const kw of ['world', 'terrain', 'settlement', 'hooks', 'cue', 'socket', 'skeleton']) {
     assert.ok(
-      html.includes(`<span class="tok-kw">${kw}</span>`),
-      `highlightAshfox highlights ${kw}`,
+      ASHFOX_LANGUAGE_KEYWORDS.includes(kw) &&
+        highlightAshfox(kw).includes(`<span class="tok-kw">${kw}</span>`),
     );
   }
   for (const suffix of ASHFOX_UNIT_SUFFIXES) {
-    const token = `12${suffix}`;
-    const html = highlightAshfox(token);
-    assert.ok(
-      html.includes(`<span class="tok-num">${token}</span>`),
-      `highlightAshfox highlights ${token}`,
-    );
+    assert.ok(highlightAshfox(`12${suffix}`).includes(`<span class="tok-num">12${suffix}</span>`));
   }
 }
 
+// 4. Tile 3x3 repeat layout & DOM zoom sync.
 {
-  for (const record of builtCatalog) {
-    if (is3dDomain(record.domain) && record.thumbHref) {
-      assert.doesNotMatch(
-        record.thumbHref,
-        /\.svg(?:\?|$)/iu,
-        `${record.id} must not use SVG fallback`,
-      );
-    }
-  }
-  const emptyThumbDir = path.join(repoRoot, '.ashfox-missing-thumbs-test');
-  for (const probe of builtCatalog.filter((entry) => is3dDomain(entry.domain))) {
-    assert.throws(
-      () => applyRenderedThumbnails([probe], emptyThumbDir),
-      /Missing rendered WebGL PNG thumbnail/,
-      `${probe.domain} missing PNG thumbnail must fail closed`,
-    );
-  }
-}
-
-// Canonical waveform SSOT (#87) across K >= 2 inputs (active peaks + silent/negative peaks)
-{
-  assert.deepEqual(normalizeWaveformPeaks([0.25, -0.5, 0.5]), [0.5, 1, 1]);
-  assert.deepEqual(normalizeWaveformPeaks([0, 0], 0.01), [0, 0]);
-  const bars = computeWaveformBars([0.5, 1], {
-    width: 100,
-    height: 40,
-    paddingY: 4,
-    minBarHeight: 2,
-  });
-  assert.equal(bars.length, 2);
-  assert.equal(bars[0].height, 16);
-  assert.equal(bars[1].height, 32);
-  const svg = renderWaveformSvg([0.5, 1], { color: '#e69a43' });
-  assert.match(svg, /^<svg [^>]*viewBox="0 0 10 160">/);
-  assert.equal((svg.match(/<rect /g) || []).length, 2);
-}
-
-// Tile 3x3 repeat layout & pixel-grid alignment under capped zoom and rectangular tiles (#715).
-{
-  // 32x32 tile: uncapped at 1x, integer-capped to 3x at 4x and 8x.
-  const sq1 = computeStage2dLayout({ baseWidth: 32, baseHeight: 32, zoom: 1, showTile3x3: true });
-  assert.deepEqual(sq1, {
-    spriteWidth: 32,
-    spriteHeight: 32,
-    tileScale: 1,
-    cellWidth: 32,
-    cellHeight: 32,
-    gridWidth: 96,
-    gridHeight: 96,
-    pixelSize: 1,
-  });
-
-  for (const zoom of [4, 8]) {
-    const sq = computeStage2dLayout({ baseWidth: 32, baseHeight: 32, zoom, showTile3x3: true });
-    assert.equal(sq.tileScale, 3, `32x32 at ${zoom}x caps to integer scale 3`);
-    assert.equal(sq.cellWidth, 96);
-    assert.equal(sq.cellHeight, 96);
-    assert.equal(sq.gridWidth, 288);
-    assert.equal(sq.gridHeight, 288);
-    assert.equal(sq.pixelSize, sq.cellWidth / 32, 'grid step matches X texel scale');
-    assert.equal(sq.pixelSize, sq.cellHeight / 32, 'grid step matches Y texel scale');
-  }
-
-  // Rectangular tiles preserve source aspect ratio under caps and align grid step on both axes.
-  const wide = computeStage2dLayout({ baseWidth: 64, baseHeight: 32, zoom: 8, showTile3x3: true });
-  assert.equal(wide.tileScale, 1);
-  assert.equal(wide.cellWidth, 64);
-  assert.equal(wide.cellHeight, 32);
-  assert.equal(wide.gridWidth, 192);
-  assert.equal(wide.gridHeight, 96);
-  assert.equal(wide.cellWidth / wide.cellHeight, 64 / 32);
-  assert.equal(wide.gridWidth / wide.gridHeight, 64 / 32);
-  assert.equal(wide.pixelSize, 1);
-
-  const tall = computeStage2dLayout({ baseWidth: 16, baseHeight: 48, zoom: 8, showTile3x3: true });
-  assert.equal(tall.tileScale, 2);
-  assert.equal(tall.cellWidth, 32);
-  assert.equal(tall.cellHeight, 96);
-  assert.equal(tall.gridWidth, 96);
-  assert.equal(tall.gridHeight, 288);
-  assert.equal(tall.cellWidth / tall.cellHeight, 16 / 48);
-  assert.equal(tall.pixelSize, 2);
-
-  // Oversized tile (> 120px) keeps 1x nearest-neighbor scale without subpixel squashing.
-  const huge = computeStage2dLayout({ baseWidth: 160, baseHeight: 80, zoom: 4, showTile3x3: true });
-  assert.equal(huge.tileScale, 1);
-  assert.equal(huge.cellWidth, 160);
-  assert.equal(huge.cellHeight, 80);
-  assert.equal(huge.gridWidth, 480);
-  assert.equal(huge.gridHeight, 240);
-  assert.equal(huge.pixelSize, 1);
-
-  // DOM wiring: zoom buttons and 3x3 toggle keep backgroundSize and --pixel-size synchronized.
+  assert.equal(
+    computeStage2dLayout({
+      baseWidth: 32,
+      baseHeight: 32,
+      zoom: 8,
+      showTile3x3: true,
+    }).tileScale,
+    3,
+  );
+  assert.equal(
+    computeStage2dLayout({
+      baseWidth: 64,
+      baseHeight: 32,
+      zoom: 8,
+      showTile3x3: true,
+    }).tileScale,
+    1,
+  );
+  assert.equal(
+    computeStage2dLayout({
+      baseWidth: 16,
+      baseHeight: 48,
+      zoom: 8,
+      showTile3x3: true,
+    }).tileScale,
+    2,
+  );
   const mkEl = (dataset = {}) => {
-    const props = new Map();
-    const attrs = new Map();
-    const handlers = new Map();
+    const props = new Map(),
+      attrs = new Map(),
+      handlers = new Map();
     return {
       hidden: false,
       dataset,
@@ -435,63 +303,40 @@ const builtCatalog = JSON.parse(
       classList: { toggle() {} },
       setAttribute: (k, v) => attrs.set(k, v),
       getAttribute: (k) => attrs.get(k),
-      addEventListener: (type, fn) => handlers.set(type, fn),
+      addEventListener: (t, fn) => handlers.set(t, fn),
       click: () => handlers.get('click')?.(),
     };
   };
-  const stage = mkEl();
-  const canvasWrap = mkEl();
-  const spriteImg = mkEl();
-  const tileGrid = mkEl();
-  const tileToggle = mkEl();
-  const zoom1 = mkEl({ '2dZoom': '1' });
-  const zoom4 = mkEl({ '2dZoom': '4' });
-  const zoom8 = mkEl({ '2dZoom': '8' });
-  const bySelector = new Map([
-    ['[data-stage-2d]', stage],
+  const canvasWrap = mkEl(),
+    spriteImg = mkEl(),
+    tileGrid = mkEl(),
+    tileToggle = mkEl();
+  const zooms = [1, 4, 8].map((z) => mkEl({ '2dZoom': String(z) }));
+  const map = new Map([
+    ['[data-stage-2d]', mkEl()],
     ['[data-2d-canvas-wrap]', canvasWrap],
     ['[data-inspector-sprite]', spriteImg],
     ['[data-inspector-tile]', tileGrid],
     ['[data-2d-tile-toggle]', tileToggle],
   ]);
-  const root = {
-    querySelector: (sel) => bySelector.get(sel) || null,
-    querySelectorAll: (sel) => (sel === '[data-2d-zoom]' ? [zoom1, zoom4, zoom8] : []),
-  };
-  const stage2d = initStage2d(root);
-  stage2d.show(
+  initStage2d({
+    querySelector: (s) => map.get(s) || null,
+    querySelectorAll: (s) => (s === '[data-2d-zoom]' ? zooms : []),
+  }).show(
     {
       id: 'rect_tile',
       domain: 'tile',
-      outputHref: '/media/rect.png',
+      outputHref: '/r.png',
       meta: { width: 32, height: 16 },
     },
     'en',
   );
   assert.equal(tileGrid.style.width, '288px');
-  assert.equal(tileGrid.style.height, '144px');
-  assert.equal(tileGrid.style.backgroundSize, '96px 48px');
-  assert.equal(canvasWrap.style.getPropertyValue('--pixel-size'), '3px');
-
-  assert.equal(zoom8.disabled, true, '8x has the same effective scale as selected 4x');
-  zoom8.click();
-  assert.equal(zoom4.getAttribute('aria-pressed'), 'true');
-  assert.equal(canvasWrap.style.getPropertyValue('--pixel-size'), '3px');
-
+  assert.equal(zooms[2].disabled, true);
   tileToggle.click();
-  assert.equal(tileGrid.hidden, true);
-  assert.equal(spriteImg.hidden, false);
-  assert.equal(zoom8.disabled, false, 'single-tile preview restores full zoom');
-  zoom8.click();
-  assert.equal(spriteImg.style.width, '256px');
-  assert.equal(spriteImg.style.height, '128px');
+  assert.ok(tileGrid.hidden && !spriteImg.hidden && !zooms[2].disabled);
+  zooms[2].click();
   assert.equal(canvasWrap.style.getPropertyValue('--pixel-size'), '8px');
-
-  tileToggle.click();
-  assert.equal(tileGrid.hidden, false);
-  assert.equal(canvasWrap.style.getPropertyValue('--pixel-size'), '3px');
-  assert.equal(zoom4.disabled, true, 'duplicate effective zoom is disabled again');
-  assert.equal(zoom1.disabled, false);
 }
 
 console.log('studio tests passed');

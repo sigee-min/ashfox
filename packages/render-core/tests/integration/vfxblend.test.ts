@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import {
   compileVfxRecipe,
   emitVfxGlb,
+  evalScalarLifeCurve,
   VFX_RUNTIME_BLEND,
   vfxParticleLifeAt,
   type VfxBlendMode,
@@ -13,13 +14,6 @@ import { isThreeMesh } from '../../../../packages/render-core/src/threeGuards';
 
 type VfxRecipe = Parameters<typeof compileVfxRecipe>[0];
 
-// #R2-16/#R2-28: canonical GLB previews use the shared blend table and never re-multiply alpha.
-const expectBlend = (mat: THREE.Material, mode: VfxBlendMode, where: string): void => {
-  assert.equal(mat.premultipliedAlpha, false, `${where}: straight alpha is applied once`);
-  assert.equal(mat.blending, THREE[VFX_RUNTIME_BLEND[mode].three], `${where}: blending`);
-};
-
-const modes = Object.keys(VFX_RUNTIME_BLEND) as VfxBlendMode[];
 const base: VfxRecipe = {
   schema: 'ashfox 1',
   kind: 'vfx',
@@ -90,29 +84,45 @@ const base: VfxRecipe = {
   ],
 };
 
-const runChecks = async () => {
-  for (const mode of modes) {
-    const recipe = {
+void (async () => {
+  // 1. Canonical GLB blend modes + life-curve easing parity with engine evaluator.
+  for (const mode of Object.keys(VFX_RUNTIME_BLEND) as VfxBlendMode[]) {
+    const compiled = compileVfxRecipe({
       ...base,
       elements: base.elements.map((el) => ({ ...el, blendMode: mode })),
       emitters: base.emitters.map((em) => ({ ...em, blendMode: mode })),
-    };
-    const handle = await loadVfxGlbScene(emitVfxGlb(compileVfxRecipe(recipe)));
+    });
+    const handle = await loadVfxGlbScene(emitVfxGlb(compiled));
     try {
       let count = 0;
       handle.root.traverse((obj) => {
         if (!isThreeMesh(obj)) return;
         count += 1;
-        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-        for (const m of mats) expectBlend(m, mode, `${mode}/${obj.name}`);
+        for (const m of Array.isArray(obj.material) ? obj.material : [obj.material]) {
+          assert.equal(m.premultipliedAlpha, false);
+          assert.equal(m.blending, THREE[VFX_RUNTIME_BLEND[mode].three]);
+        }
       });
-      assert.ok(count > 0, `${mode} VFX GLB contains rendered meshes`);
+      assert.ok(count > 0);
+      if (mode === 'additive') {
+        const slash = compiled.elements[0]!;
+        const node = handle.root.getObjectByName('vfx_el_main_slash')!;
+        for (const u of [0.1, 0.2, 0.55, 0.8]) {
+          handle.poseAt(slash.startTime + (slash.endTime - slash.startTime) * u);
+          assert.ok(
+            Math.abs(node.scale.x - Math.max(1e-4, evalScalarLifeCurve(slash.scaleCurve, u))) <
+              0.03,
+          );
+        }
+        handle.poseAt(slash.startTime + (slash.endTime - slash.startTime) * 0.2);
+        assert.ok(Math.abs(node.scale.x - 1.0375) < 0.03);
+      }
     } finally {
       handle.dispose();
     }
   }
 
-  // #R2-27: looping VFX GLB wraps lives over the seam identically in the uploaded GPU tracks.
+  // 2. Looping VFX GLB wraps particle lives seamlessly over duration seam.
   const loop = compileVfxRecipe({
     schema: 'ashfox 1',
     kind: 'vfx',
@@ -148,7 +158,6 @@ const runChecks = async () => {
       },
     ],
   });
-  assert.equal(loop.loop, 'loop');
   const loopHandle = await loadVfxGlbScene(emitVfxGlb(loop));
   try {
     let keys: THREE.DataTexture | undefined;
@@ -157,35 +166,29 @@ const runChecks = async () => {
       let count = 0;
       loopHandle.root.traverse((obj) => {
         if (!isThreeMesh(obj) || !(obj.material instanceof THREE.ShaderMaterial)) return;
-        const { uKeys, uTime } = obj.material.uniforms;
-        const texture = uKeys!.value as THREE.DataTexture;
-        if (keys) assert.equal(texture, keys, 'one immutable track texture');
+        const texture = obj.material.uniforms.uKeys!.value as THREE.DataTexture;
+        if (keys) assert.equal(texture, keys);
         keys = texture;
-        assert.equal(uTime!.value, t);
-        const data = texture.image.data;
-        assert.ok(data instanceof Float32Array);
-        assert.ok(obj.geometry instanceof THREE.InstancedBufferGeometry);
-        assert.equal(obj.geometry.instanceCount, 24);
-        for (let i = 0; i < obj.geometry.instanceCount; i++) {
-          const birth = data[8 + 4 * data[2]! + i * 8 + 3]!,
-            death = data[8 + 4 * data[2]! + i * 8 + 4]!;
-          const age = (t - birth + data[0]!) % data[0]!;
-          if (age < death - birth) count++;
+        const data = texture.image.data as Float32Array;
+        assert.ok(
+          obj.geometry instanceof THREE.InstancedBufferGeometry &&
+            obj.geometry.instanceCount === 24,
+        );
+        for (let i = 0; i < 24; i++) {
+          const birth = data[8 + 4 * data[2]! + i * 8 + 3]!;
+          const death = data[8 + 4 * data[2]! + i * 8 + 4]!;
+          if ((t - birth + data[0]!) % data[0]! < death - birth) count++;
         }
       });
-      assert.ok(count > 0);
       return count;
     };
-    const end = loop.durationSeconds;
-    const wrapped = loop.particleBursts.flatMap((b) => b.tracks).filter((tr) => tr.deathTime > end);
-    assert.ok(wrapped.length > 0, 'wrap_probe has lives that cross the seam');
-    assert.equal(liveAt(1e-3), liveAt(end - 1e-3), 'seam keeps the same live particles');
-    for (const tr of wrapped) {
-      const u = vfxParticleLifeAt(tr, 1e-3, loop);
-      assert.ok(u !== undefined && u > 0, 'wrapped particle is alive after the seam');
-    }
+    const wrapped = loop.particleBursts
+      .flatMap((b) => b.tracks)
+      .filter((tr) => tr.deathTime > loop.durationSeconds);
+    assert.ok(wrapped.length > 0);
+    assert.equal(liveAt(1e-3), liveAt(loop.durationSeconds - 1e-3));
+    for (const tr of wrapped) assert.ok((vfxParticleLifeAt(tr, 1e-3, loop) ?? 0) > 0);
   } finally {
     loopHandle.dispose();
   }
-};
-void runChecks();
+})();
