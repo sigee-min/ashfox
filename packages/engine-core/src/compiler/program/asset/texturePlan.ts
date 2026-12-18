@@ -23,13 +23,13 @@ import { TEXTURE_MAX_RESOLUTION } from '../../../textures/limits';
 import { sampleMask } from '../../../textures/shape/mask';
 import { encodeCanonicalPngSummary } from '../../../textures/textureRecipe/png';
 import { rasterizeTextureSpec } from '../../../textures/textureRecipe/raster';
+import { groupBy } from '../../rasterKernel';
 import { geometrySizeMessage, positiveIntegral } from './geometry';
 import {
   ASSET_BUDGET,
   compareDiagnostics,
   withStyleSources,
   type InstantiatedAssetIr,
-  type InstantiatedComponentInstance,
   type InstantiatedGeometryNode,
   type InstantiatedSurfaceBinding,
   type TypedAssetHir,
@@ -47,6 +47,7 @@ import {
 } from './textureCompose';
 import {
   boxRegions,
+  createPropReader,
   createTextureExpressionContext,
   createTextureReporter,
   integerContract,
@@ -54,7 +55,6 @@ import {
   ownEntries,
   prepareStamps,
   properties,
-  readEnumOption,
   readInteger,
   readPalette,
   readRole,
@@ -73,30 +73,32 @@ import { toAssetCanonicalNumber, type AssetNumberValue, type AssetValue } from '
 
 // ── Atlas packing & overlap detection ────────────────────────────────────────────────────────
 
-const packCharts = (
-  items: readonly Readonly<{
-    readonly id: string;
-    readonly width: number;
-    readonly height: number;
-  }>[],
+const packChartRects = (
+  charts: readonly Pick<PreparedChart, 'paintKey' | 'abiWidth' | 'abiHeight'>[],
   explicitAtlas: readonly [number, number] | null,
-): Readonly<{
-  readonly atlas: readonly [number, number];
-  readonly origins: ReadonlyMap<string, readonly [number, number]>;
-}> | null => {
+  payloadSpan: SourceSpan,
+  report: TextureReporter,
+) => {
   const pad = Math.max(0, Math.ceil(AUTO_ATLAS_GUTTER_PX / 2));
-  const packed = packMaxRectsAtlas(items, {
-    gutterPx: pad * 2,
-    borderMarginPx: pad,
-    minDim: 16,
-    maxDim: TEXTURE_MAX_RESOLUTION,
-    explicitSize: explicitAtlas,
-  });
-  if (!packed) return null;
+  const packed = packMaxRectsAtlas(
+    charts.map((c) => ({ id: c.paintKey, width: c.abiWidth, height: c.abiHeight })),
+    {
+      gutterPx: pad * 2,
+      borderMarginPx: pad,
+      minDim: 16,
+      maxDim: TEXTURE_MAX_RESOLUTION,
+      explicitSize: explicitAtlas,
+    },
+  );
+  if (!packed)
+    return report.fail(
+      payloadSpan,
+      'asset.texture.out-of-bounds',
+      'Auto-packed charts do not fit within the permitted texture atlas.',
+    );
   const origins = new Map<string, readonly [number, number]>();
-  for (const [id, placement] of packed.placements) {
+  for (const [id, placement] of packed.placements)
     origins.set(id, Object.freeze([placement.x, placement.y] as const));
-  }
   return Object.freeze({ atlas: Object.freeze([packed.width, packed.height] as const), origins });
 };
 
@@ -156,7 +158,7 @@ const resolvedChartDimensions = (
   first: AssetTextureUsage,
   report: TextureReporter,
 ): readonly [number, number] | null => {
-  const shape = first.shape;
+  const { shape } = first;
   if (shape.kind !== chart.layout) {
     report.issue(
       first.path,
@@ -197,18 +199,13 @@ const resolveChartRegions = (
   density: 1 | 2 | 4,
   usages: readonly AssetTextureUsage[],
   report: TextureReporter,
-): Readonly<{
-  readonly width: number;
-  readonly height: number;
-  readonly regions: readonly TextureRegion[];
-}> | null => {
-  if (usages.length === 0) {
+) => {
+  if (usages.length === 0)
     return report.fail(
       chart.span,
       'asset.texture.unused-chart',
       'Every texture chart must have a geometry usage with exact dimensions.',
     );
-  }
   const first = usages[0]!;
   const conflict = usages.find((usage) => !usageMatches(first.shape, usage.shape));
   if (conflict) {
@@ -271,19 +268,6 @@ const readChartMask = (
     : report.fail(mask.span, 'asset.texture.invalid-mask', result.message);
 };
 
-const readIdentifierProp = (
-  entry: ProgramProperty | undefined,
-  code: string,
-  message: string,
-  report: TextureReporter,
-  nonEmpty = false,
-): string | undefined | null => {
-  if (entry === undefined) return undefined;
-  if (entry.value.kind === 'name' && (!nonEmpty || entry.value.value.length > 0))
-    return entry.value.value;
-  return report.fail(entry.value.span, code, message);
-};
-
 const readChartOriginAndFill = (
   chart: ProgramTextureChart,
   context: TextureExpressionContext,
@@ -295,26 +279,24 @@ const readChartOriginAndFill = (
   const entries = properties(props, CHART_PROPERTY_KEYS, chart.span, report);
   if (entries === null) return null;
   const fillEntry = entries.get('fill');
-  if (fillEntry === undefined) {
+  if (fillEntry === undefined)
     return report.fail(
       chart.span,
       'asset.texture.missing-property',
       'Every chart requires a fill property.',
     );
-  }
+  const r = createPropReader(entries, context, report);
   const selected = readRole(fillEntry.value, palette, true, report, fillEntry.span);
   const pbr = readPbrProperties(entries, defaultPbr, context, report);
-  const paintKeyRaw = readIdentifierProp(
-    entries.get('paint_key'),
+  const paintKeyRaw = r.ident(
+    'paint_key',
     'asset.texture.invalid-paint-key',
     'A paint key must be an identifier.',
-    report,
   );
-  const surfaceRole = readIdentifierProp(
-    entries.get('surface_role'),
+  const surfaceRole = r.ident(
+    'surface_role',
     'asset.texture.invalid-surface-role',
     'A surface_role must be an identifier.',
-    report,
   );
   if (selected === null || pbr === null || paintKeyRaw === null || surfaceRole === null)
     return null;
@@ -323,13 +305,12 @@ const readChartOriginAndFill = (
   let originSpan = chart.span;
   if (originEntry !== undefined) {
     const parsed = readTexelVector(originEntry.value, context, 2, report, originEntry.span);
-    if (parsed === null || parsed[0]! < 0 || parsed[1]! < 0) {
+    if (parsed === null || parsed[0]! < 0 || parsed[1]! < 0)
       return report.fail(
         originEntry.value.span,
         'asset.texture.invalid-origin',
         'Chart origin must be a non-negative integral texel coordinate.',
       );
-    }
     origin = [parsed[0]!, parsed[1]!] as const;
     originSpan = originEntry.value.span;
   }
@@ -355,13 +336,12 @@ const prepareDraftChart = (
   ordinal: number,
   defaultSurfaceRole?: string,
 ): DraftChart | null => {
-  if (chart.layout !== contractChart.layout) {
+  if (chart.layout !== contractChart.layout)
     return report.fail(
       chart.span,
       'asset.texture.chart-layout-mismatch',
       'Texture chart layout does not match its contract.',
     );
-  }
   const resolved = resolveChartRegions(chart, contractChart, density, usages, report);
   const placement = readChartOriginAndFill(chart, context, palette, defaultPbr, report);
   if (resolved === null || placement === null) return null;
@@ -405,10 +385,7 @@ const resolveExplicitOrigins = (
   drafts: readonly DraftChart[],
   explicitAtlas: readonly [number, number] | null,
   report: TextureReporter,
-): Readonly<{
-  readonly atlas: readonly [number, number];
-  readonly charts: readonly PreparedChart[];
-}> | null => {
+) => {
   const maxRight = Math.max(...drafts.map((d) => d.origin![0] + d.abiWidth), 16);
   const maxBottom = Math.max(...drafts.map((d) => d.origin![1] + d.abiHeight), 16);
   const atlas: readonly [number, number] =
@@ -417,25 +394,23 @@ const resolveExplicitOrigins = (
     maxRight > TEXTURE_MAX_RESOLUTION ||
     maxBottom > TEXTURE_MAX_RESOLUTION ||
     atlas[0] * atlas[1] > TEXTURE_MAX_RESOLUTION ** 2
-  ) {
+  )
     return report.fail(
       drafts[0]!.originSpan,
       'asset.texture.out-of-bounds',
       'Charts exceed the maximum atlas dimensions.',
     );
-  }
   const charts: PreparedChart[] = [];
   for (const draft of drafts) {
     if (
       draft.origin![0] + draft.abiWidth > atlas[0] ||
       draft.origin![1] + draft.abiHeight > atlas[1]
-    ) {
+    )
       return report.fail(
         draft.originSpan,
         'asset.texture.out-of-bounds',
         'Chart lies outside the permitted texture atlas.',
       );
-    }
     charts.push(placedChart(draft, draft.origin!));
   }
   reportChartOverlaps(charts, report);
@@ -447,10 +422,7 @@ const finalizeChartPlacement = (
   explicitAtlas: readonly [number, number] | null,
   payloadSpan: SourceSpan,
   report: TextureReporter,
-): Readonly<{
-  readonly atlas: readonly [number, number];
-  readonly charts: readonly PreparedChart[];
-}> | null => {
+) => {
   if (drafts.length === 0)
     return Object.freeze({
       atlas: explicitAtlas ?? ([16, 16] as const),
@@ -466,42 +438,21 @@ const finalizeChartPlacement = (
     );
   }
   const sorted = [...drafts].sort((left, right) => compareText(left.paintKey, right.paintKey));
-  if (sorted.some((d, i) => i > 0 && d.paintKey === sorted[i - 1]!.paintKey)) {
+  if (sorted.some((d, i) => i > 0 && d.paintKey === sorted[i - 1]!.paintKey))
     return report.fail(
       payloadSpan,
       'asset.texture.duplicate-paint-key',
       'Each chart needs a unique paint key within its texture.',
     );
-  }
   if (withoutOrigin.length === 0) return resolveExplicitOrigins(sorted, explicitAtlas, report);
-  const packed = packCharts(
-    sorted.map((d) => ({ id: d.paintKey, width: d.abiWidth, height: d.abiHeight })),
-    explicitAtlas,
-  );
-  if (packed === null) {
-    return report.fail(
-      payloadSpan,
-      'asset.texture.out-of-bounds',
-      'Auto-packed charts do not fit within the permitted texture atlas.',
-    );
-  }
+  const packed = packChartRects(sorted, explicitAtlas, payloadSpan, report);
+  if (packed === null) return null;
   return Object.freeze({
     atlas: packed.atlas,
     charts: Object.freeze(
       sorted.map((draft) => placedChart(draft, packed.origins.get(draft.paintKey)!)),
     ),
   });
-};
-
-const groupBy = <T>(items: readonly T[], keyOf: (item: T) => string): ReadonlyMap<string, T[]> => {
-  const result = new Map<string, T[]>();
-  for (const item of items) {
-    const key = keyOf(item);
-    const list = result.get(key);
-    if (list) list.push(item);
-    else result.set(key, [item]);
-  }
-  return result;
 };
 
 const paintOrdinals = (usages: readonly AssetTextureUsage[]): ReadonlyMap<string, number> => {
@@ -524,10 +475,7 @@ const prepareCharts = (
   defaultPbr: ChartPbrSettings,
   report: TextureReporter,
   defaultSurfaceRole?: string,
-): Readonly<{
-  readonly atlas: readonly [number, number];
-  readonly charts: readonly PreparedChart[];
-}> | null => {
+) => {
   const sources = payload.statements.filter((e): e is ProgramTextureChart => e.kind === 'chart');
   const sourcesById = groupBy(sources, (s) => s.id);
   const usagesByChart = groupBy(usages, (u) => u.chart);
@@ -559,13 +507,12 @@ const prepareCharts = (
     if (draft !== null) drafts.push(draft);
   }
   for (const chart of sources) {
-    if (contract.charts[chart.id] === undefined) {
+    if (contract.charts[chart.id] === undefined)
       report.report(
         chart.span,
         'asset.texture.unknown-chart',
         'Texture chart is not declared by the surface contract.',
       );
-    }
   }
   return drafts.length !== entries.length
     ? null
@@ -591,12 +538,13 @@ const readTextureDensity = (
 ): 1 | 2 | 4 | null => {
   if (entry === undefined) return 1;
   const val = readInteger(entry.value, context, 'plain', report, entry.span);
-  if (val === 1n || val === 2n || val === 4n) return Number(val) as 1 | 2 | 4;
-  return report.fail(
-    entry.value.span,
-    'asset.texture.invalid-density',
-    'Texture density must be 1, 2, or 4.',
-  );
+  return val === 1n || val === 2n || val === 4n
+    ? (Number(val) as 1 | 2 | 4)
+    : report.fail(
+        entry.value.span,
+        'asset.texture.invalid-density',
+        'Texture density must be 1, 2, or 4.',
+      );
 };
 
 const readAtlasDimensions = (
@@ -628,14 +576,15 @@ const readBackgroundAlpha = (
   report: TextureReporter,
 ): 0 | 255 | null => {
   const val = readInteger(alpha.value, context, 'plain', report, alpha.span);
-  if (val !== 0n && val !== 255n) {
-    return report.fail(
-      alpha.value.span,
-      'asset.texture.invalid-alpha',
-      'Texture background alpha must be exactly zero or 255.',
-    );
-  }
-  return val === 0n ? 0 : 255;
+  return val === 0n || val === 255n
+    ? val === 0n
+      ? 0
+      : 255
+    : report.fail(
+        alpha.value.span,
+        'asset.texture.invalid-alpha',
+        'Texture background alpha must be exactly zero or 255.',
+      );
 };
 
 const readTextureHeader = (
@@ -661,54 +610,47 @@ const readTextureHeader = (
     report,
   );
   if (top === null) return null;
-  const background = top.get('background');
-  const alpha = top.get('background_alpha');
-  if (background === undefined || alpha === undefined) {
+  const [background, alpha] = [top.get('background'), top.get('background_alpha')];
+  if (background === undefined || alpha === undefined)
     return report.fail(
       payload.span,
       'asset.texture.missing-property',
       'Texture requires background and background_alpha properties.',
     );
-  }
+  const r = createPropReader(top, context, report);
   const modes = modelSchemas.texture.fields.render_mode.type.values;
   const dimensions = readAtlasDimensions(top.get('atlas'), context, report);
   const backgroundAlpha = readBackgroundAlpha(alpha, context, report);
   const density = readTextureDensity(top.get('density'), context, report);
-  const renderMode = readEnumOption(
-    top.get('render_mode'),
+  const renderMode = r.enum(
+    'render_mode',
     modes,
     'default',
-    'asset.texture.invalid-render-mode',
     `Texture render_mode must be one of ${modes.join(', ')}.`,
-    report,
+    'asset.texture.invalid-render-mode',
     docsHint('surface'),
   );
   const defaultPbr = readPbrProperties(top, materialPbr, context, report);
-  const defaultSurfaceRole = readIdentifierProp(
-    top.get('surface_role'),
+  const defaultSurfaceRole = r.ident(
+    'surface_role',
     'asset.texture.invalid-surface-role',
     'A surface_role must be an identifier.',
-    report,
     true,
   );
   if (
-    dimensions === null ||
-    backgroundAlpha === null ||
-    density === null ||
-    renderMode === null ||
-    defaultPbr === null ||
-    defaultSurfaceRole === null
-  ) {
+    [dimensions, backgroundAlpha, density, renderMode, defaultPbr, defaultSurfaceRole].includes(
+      null,
+    )
+  )
     return null;
-  }
   return {
     background,
-    explicitAtlas: dimensions.explicit,
-    backgroundAlpha,
-    density,
-    renderMode,
-    defaultPbr,
-    ...(defaultSurfaceRole !== undefined ? { defaultSurfaceRole } : {}),
+    explicitAtlas: dimensions!.explicit,
+    backgroundAlpha: backgroundAlpha!,
+    density: density!,
+    renderMode: renderMode!,
+    defaultPbr: defaultPbr!,
+    ...(defaultSurfaceRole !== undefined ? { defaultSurfaceRole: defaultSurfaceRole! } : {}),
   };
 };
 
@@ -735,13 +677,12 @@ const readTextureBlocks = (payload: ProgramTextureDecl, report: TextureReporter)
     );
   const grain =
     grains[0] ?? ({ kind: 'grain', algorithm: 'none', seed: null, span: payload.span } as const);
-  if (grain.seed !== null && grain.seed.name !== 'seed') {
+  if (grain.seed !== null && grain.seed.name !== 'seed')
     return report.fail(
       grain.seed.span,
       'asset.texture.invalid-grain',
       'Grain accepts only the seed property.',
     );
-  }
   if (tones.length > 1)
     return report.fail(
       tones[1]!.span,
@@ -760,13 +701,12 @@ const prepareTexture = (
   materialProperties?: readonly ProgramProperty[],
 ): PreparedTexture | null => {
   for (const statement of payload.statements) {
-    if (!ALLOWED_TOP_STATEMENTS.has(statement.kind)) {
+    if (!ALLOWED_TOP_STATEMENTS.has(statement.kind))
       report.report(
         payload.span,
         'asset.texture.invalid-statement',
         'Texture contains an unsupported top-level statement.',
       );
-    }
   }
   if (report.bad) return null;
   const header = readTextureHeader(payload, context, materialProperties, report);
@@ -823,17 +763,8 @@ const repackPreparedTexture = (
 ): PreparedTexture | null => {
   if (initial.charts.length === 0)
     return Object.freeze({ ...initial, width: target[0], height: target[1] });
-  const packed = packCharts(
-    initial.charts.map((c) => ({ id: c.paintKey, width: c.abiWidth, height: c.abiHeight })),
-    target,
-  );
-  if (packed === null) {
-    return report.fail(
-      payloadSpan,
-      'asset.texture.out-of-bounds',
-      'Auto-packed charts do not fit within the permitted texture atlas.',
-    );
-  }
+  const packed = packChartRects(initial.charts, target, payloadSpan, report);
+  if (packed === null) return null;
   return Object.freeze({
     ...initial,
     width: packed.atlas[0],
@@ -859,11 +790,9 @@ interface Location {
   readonly path: string;
   readonly span: SourceSpan;
 }
-
 interface CollectedUsage extends AssetTextureUsage {
   readonly surfaceKey: string;
 }
-
 type PlanIssue = (
   location: Location,
   code: string,
@@ -933,6 +862,23 @@ const readCanonicalUnit = (
   return result.value;
 };
 
+const readUnitSizeVec = (
+  values: readonly AssetNumberValue[],
+  loc: Location,
+  issue: PlanIssue,
+): number[] | null => {
+  const nums = values.map((v) =>
+    readCanonicalUnit(
+      v,
+      TEXTURE_SIZE_BOUNDARY,
+      'Geometry dimensions require exact unit values.',
+      loc,
+      issue,
+    ),
+  );
+  return nums.some((n): n is null => n === null) ? null : (nums as number[]);
+};
+
 const collectCylinderUsage = (
   node: InstantiatedGeometryNode,
   issue: PlanIssue,
@@ -985,8 +931,9 @@ const collectSurfaceNodeUsage = (
 ): CollectedUsage | null => {
   if (node.kind === 'cylinder') return collectCylinderUsage(node, issue);
   const location: Location = { path: node.sourcePath, span: node.span };
-  const props = Array.isArray(node.properties) ? node.properties : [];
-  const sizes = props.filter((p) => p.name === 'size');
+  const sizes = (Array.isArray(node.properties) ? node.properties : []).filter(
+    (p) => p.name === 'size',
+  );
   if (sizes.length !== 1) {
     issue(
       location,
@@ -1007,16 +954,8 @@ const collectSurfaceNodeUsage = (
     issue(sizeLoc, 'asset.geometry-size', geometrySizeMessage(node.kind));
     return null;
   }
-  const numbers = values.map((v) =>
-    readCanonicalUnit(
-      v,
-      TEXTURE_SIZE_BOUNDARY,
-      'Geometry dimensions require exact unit values.',
-      sizeLoc,
-      issue,
-    ),
-  );
-  if (numbers.some((v): v is null => v === null)) return null;
+  const numbers = readUnitSizeVec(values, sizeLoc, issue);
+  if (numbers === null) return null;
   return freeze({
     surfaceKey: node.surface!.surface.key,
     path: node.sourcePath,
@@ -1045,16 +984,8 @@ const collectExpressionSlotUsage = (
     );
     return;
   }
-  const nums = values.map((v) =>
-    readCanonicalUnit(
-      v,
-      TEXTURE_SIZE_BOUNDARY,
-      'Geometry dimensions require exact unit values.',
-      { path: node.sourcePath, span: sizeProp.span },
-      issue,
-    ),
-  );
-  if (nums.some((n): n is null => n === null)) return;
+  const nums = readUnitSizeVec(values, { path: node.sourcePath, span: sizeProp.span }, issue);
+  if (nums === null) return;
   for (const variant of node.expressionVariants ?? []) {
     usages.push({
       surfaceKey: variant.surface.surface.key,
@@ -1103,18 +1034,6 @@ const walkGeometryUsages = (
   return true;
 };
 
-const collectGeometryUsages = (
-  instances: readonly InstantiatedComponentInstance[],
-  diagnostics: AssetDiagnostic[],
-  issue: PlanIssue,
-): CollectedUsage[] => {
-  const usages: CollectedUsage[] = [];
-  for (const instance of [...instances].sort((a, b) => compareText(a.id, b.id))) {
-    if (!walkGeometryUsages(instance.geometry, usages, diagnostics, issue)) break;
-  }
-  return usages;
-};
-
 // ── Surface materialization & lowering entry point ───────────────────────────────────────────
 
 type AssetTextureBindingResult =
@@ -1139,9 +1058,6 @@ interface PreparedSurfaceEntry {
   readonly report: TextureReporter;
   readonly initial: PreparedTexture;
 }
-
-const textureIdFor = (key: string, name: string): string =>
-  (name.length > 0 ? name : 'surface') + '_' + sha256Digest(key).slice(7, 19);
 
 const buildTextureAsset = (
   surface: TypedSurface,
@@ -1176,7 +1092,7 @@ const buildTextureAsset = (
     height,
     source: freeze({
       bucket: 'inline',
-      key: textureId + '.png',
+      key: `${textureId}.png`,
       contentType: 'image/png',
       contentHash,
       byteLength,
@@ -1245,13 +1161,12 @@ const prepareSurfaceEntry = (
     withStyleSources(surface.textureSource, issue),
   );
   return withTextureDiagnostics(report, () => {
-    if (surface.material !== contract.material) {
+    if (surface.material !== contract.material)
       return report.fail(
         surface.span,
         'asset.texture.material-mismatch',
         'Texture surface material must match its surface contract.',
       );
-    }
     if (!validateUsagesForContract(usages, contract, report)) return null;
     const payload = surfacePayload(surface, report);
     if (payload === null) return null;
@@ -1265,9 +1180,8 @@ const prepareSurfaceEntry = (
       surface.materialProperties,
     );
     if (initial === null) return null;
-    for (const { paintKey } of initial.charts) {
+    for (const { paintKey } of initial.charts)
       paintUses.set(paintKey, (paintUses.get(paintKey) ?? 0) + 1);
-    }
     return { item, payload, context, report, initial };
   });
 };
@@ -1286,13 +1200,14 @@ const materializeSurfaceEntry = (
       ? repackPreparedTexture(initial, target, payload.span, report)
       : initial;
     if (prepared === null) return null;
-    const textureId = textureIdFor(item.surface.symbol.key, item.surface.symbol.name);
+    const sym = item.surface.symbol;
+    const textureId = `${sym.name.length > 0 ? sym.name : 'surface'}_${sha256Digest(sym.key).slice(7, 19)}`;
     const composed = textureCompose.composeTextureCharts(
       prepared,
       context,
       textureId,
       report,
-      item.surface.symbol.key,
+      sym.key,
       scene,
       paintUses,
     );
@@ -1300,10 +1215,10 @@ const materializeSurfaceEntry = (
     const texture = buildTextureAsset(item.surface, textureId, prepared, composed);
     return freeze({
       surfaceSymbol: freeze({
-        modulePath: item.surface.symbol.modulePath,
-        name: item.surface.symbol.name,
-        kind: item.surface.symbol.kind,
-        key: item.surface.symbol.key,
+        modulePath: sym.modulePath,
+        name: sym.name,
+        kind: sym.kind,
+        key: sym.key,
       }),
       texture,
       charts: composed.charts,
@@ -1328,28 +1243,29 @@ const selectSurfaces = (
   for (const binding of [...ir.surfaces].sort((a, b) =>
     compareText(a.surface.key, b.surface.key),
   )) {
-    const key = binding.surface.key;
+    const { key } = binding.surface;
     if (selected.has(key)) continue;
     selected.add(key);
     const surface = hir.surfaces[key];
     const contract = surface ? hir.surfaceContracts[surface.contract.key] : undefined;
     if (!surface || !contract) continue;
-    const surfaceUsages = bySurface.get(key) ?? [];
     result.push({
       binding,
       surface,
       contract,
-      path: hir.modules[surface.symbol.modulePath]?.path ?? surfaceUsages[0]?.path ?? hir.rootPath,
+      path:
+        hir.modules[surface.symbol.modulePath]?.path ??
+        bySurface.get(key)?.[0]?.path ??
+        hir.rootPath,
     });
   }
   for (const usage of usages) {
-    if (!selected.has(usage.surfaceKey)) {
+    if (!selected.has(usage.surfaceKey))
       issue(
         usage,
         'asset.texture.unselected-surface',
         `Geometry selects surface "${usage.surfaceKey}" without an asset surface binding.`,
       );
-    }
   }
   return result.sort((a, b) => compareText(a.surface.symbol.key, b.surface.symbol.key));
 };
@@ -1359,8 +1275,7 @@ const sharedTargetAtlas = (
 ): readonly [number, number] | null => {
   if (entries.length < 2) return null;
   const declared = entries[0]!.initial.declaredAtlas;
-  let width = 0;
-  let height = 0;
+  let [width, height] = [0, 0];
   for (const { initial } of entries) {
     const sameDeclared =
       (!initial.declaredAtlas && !declared) ||
@@ -1405,10 +1320,7 @@ const materializePreparedSurfaces = (
   paintUses: ReadonlyMap<string, number>,
   diagnostics: AssetDiagnostic[],
   issue: PlanIssue,
-): Readonly<{
-  readonly plans: readonly AssetTexturePlan[];
-  readonly resolution: readonly [number, number] | null;
-}> => {
+) => {
   const target = sharedTargetAtlas(entries);
   const plans: AssetTexturePlan[] = [];
   let resolution: readonly [number, number] | null = null;
@@ -1439,18 +1351,20 @@ export const lowerAssetTextures = (
 ): AssetTextureBindingResult => {
   const diagnostics: AssetDiagnostic[] = [];
   const issue = createPlanIssue(diagnostics);
-  const usages = collectGeometryUsages(ir.instances, diagnostics, issue);
+  const usages: CollectedUsage[] = [];
+  for (const instance of [...ir.instances].sort((a, b) => compareText(a.id, b.id))) {
+    if (!walkGeometryUsages(instance.geometry, usages, diagnostics, issue)) break;
+  }
   if (diagnostics.length > 0)
     return deepFreeze({ ok: false, diagnostics: [...diagnostics].sort(compareDiagnostics) });
   const bySurface = groupBy(usages, (u) => u.surfaceKey);
   const selected = selectSurfaces(hir, ir, bySurface, usages, issue);
-  if (selected.length === 0 && diagnostics.length === 0) {
+  if (selected.length === 0 && diagnostics.length === 0)
     issue(
       assetFallbackLocation(hir, ir),
       'asset.texture.missing',
       'The selected asset must materialize at least one surface texture.',
     );
-  }
   const scene = buildTextureSceneContext(ir);
   const paintUses = new Map<string, number>();
   const preparedEntries: PreparedSurfaceEntry[] = [];
