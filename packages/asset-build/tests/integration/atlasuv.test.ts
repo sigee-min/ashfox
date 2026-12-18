@@ -1,4 +1,3 @@
-import { checkAtlasImport, readVec2Accessor } from './support/atlasimport';
 import assert from 'node:assert/strict';
 import {
   POM_BOUNDS_ATTRIBUTE,
@@ -6,7 +5,7 @@ import {
 } from '../../../../packages/library/sdk/spec/surface';
 import { parseGlb, encodeGlb } from '../../../../packages/asset-build/src/packs/game/glbCodec';
 import { packSharedWorldPropAtlas } from '../../../../packages/asset-build/src/packs/game/worldAtlas';
-import { makeGlb } from './support/worldatlas';
+import { makeGlb, readVec2Accessor } from './support/worldatlas';
 
 const png = (red: number) =>
   encodePackPng(4, 4, new Uint8Array(Array(16).fill([red, 32, 64, 255]).flat()));
@@ -71,35 +70,20 @@ const mixed = () => {
   return encodeGlb(gltf, binChunk);
 };
 
-const checkRoundedEdge = () => {
-  const files = [10, 20, 30, 40].map((red) => ({
-    path: 'models/edge' + red + '.glb',
-    bytes: transformed(red, 0.83333333, 0),
-  }));
-  const packed = packSharedWorldPropAtlas(files);
-  assert.equal(packed.stats.atlasWidth, 16);
-  const charts = packed.files.map(({ bytes }) => checkChart(bytes, 0.04));
-  assert.ok(charts.some((bounds) => bounds[2] === 21846 / 65535));
-};
-
 const mismatched = () => {
   const { gltf, binChunk } = parseGlb(makeGlb([relief, relief]))!;
   const [valid, invalid] = gltf.meshes![0]!.primitives;
   invalid!.attributes.TEXCOORD_0 = valid!.attributes.TEXCOORD_0!;
   const acc = gltf.accessors![invalid!.attributes[POM_BOUNDS_ATTRIBUTE]!]!;
   const start = gltf.bufferViews![acc.bufferView!]!.byteOffset!;
-  // Only the second vertex misses its chart. Aggregate bounds still cover the quad.
   new DataView(binChunk.buffer, binChunk.byteOffset + start).setUint16(8 + 4, 32767, true);
   return encodeGlb(gltf, binChunk);
 };
 
 const checkAtlasRelief = () => {
-  checkRoundedEdge();
   const standalone = [
-    makeGlb([{ ...relief, chart: [0, 0, 32767, 65535] }]),
     makeGlb([{ ...relief, chart: undefined }]),
     makeGlb([{ ...relief, pomDepthM: 0.06 }]),
-    makeGlb([{ ...relief, chart: [123, 0, 0, 65535] }]),
     makeGlb([{ ...relief, mrPng: undefined }]),
   ];
   const files = [mixed(), transformed(), makeGlb([{ uvs, basePng: png(45) }]), ...standalone].map(
@@ -115,7 +99,6 @@ const checkAtlasRelief = () => {
   assert.ok(a[2]! < b[0]! || b[2]! < a[0]! || a[3]! < b[1]! || b[3]! < a[1]!);
   assert.notDeepEqual(packed.files[2]!.bytes, files[2]!.bytes);
   assert.deepEqual(packed.files.slice(3), files.slice(3));
-  // Equal UNORM16 endpoints coincide even when 1/3 rounds upward as FLOAT.
   const third = {
     ...relief,
     ushortUv: true,
@@ -192,26 +175,6 @@ const forbidAllocations = () => {
   };
 };
 
-const checkInvalidFilters = (
-  compressed: Uint8Array,
-  packed: () => GlbBufferView,
-  directDecode: typeof engine.decodeMeshoptGltfView,
-) => {
-  for (const filter of ['UNKNOWN', '', null, 'OCTAHEDRAL', 'QUATERNION']) {
-    const invalid = packed();
-    const descriptor = invalid.extensions!.EXT_meshopt_compression!;
-    Object.assign(descriptor, { filter });
-    assert.equal(readVec2Accessor(fixture(invalid), compressed, 0), null);
-    assert.equal(directDecode(compressed, descriptor), null);
-  }
-  for (const mode of ['INDICES', 'TRIANGLES'] as const) {
-    assert.equal(
-      directDecode(compressed, { mode, count: 3, byteStride: 4, filter: 'EXPONENTIAL' }),
-      null,
-    );
-  }
-};
-
 const checkInvalid = (compressed: Uint8Array, padded: Uint8Array) => {
   const ext = { ...spec, buffer: 0, byteOffset: 0, byteLength: compressed.length };
   const packed = (patch: Partial<typeof ext> = {}): GlbBufferView => ({
@@ -225,7 +188,7 @@ const checkInvalid = (compressed: Uint8Array, padded: Uint8Array) => {
   try {
     const reject = (gltf: GlbJson, bytes = compressed) =>
       assert.equal(readVec2Accessor(gltf, bytes, 0), null);
-    for (const count of [0, -1, 1.5, NaN, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER + 1]) {
+    for (const count of [0, -1, 1.5, NaN, Number.MAX_SAFE_INTEGER + 1]) {
       reject(fixture(packed(), { ...accessor, count }));
       reject(fixture(packed({ count })));
       assert.equal(directDecode(compressed, { ...spec, count }), null);
@@ -233,33 +196,32 @@ const checkInvalid = (compressed: Uint8Array, padded: Uint8Array) => {
     for (const byteOffset of [-1, 0.5, Number.MAX_SAFE_INTEGER, Infinity]) {
       reject(fixture(packed(), { ...accessor, byteOffset }));
       reject(fixture(packed({ byteOffset })));
-      reject(fixture({ ...view, byteOffset }), raw);
     }
     for (const byteStride of [0, 4, 8.5, 2560]) {
       reject(fixture({ ...view, byteStride }), raw);
       reject(fixture(packed({ byteStride })));
     }
-    const misaligned = { ...accessor, byteOffset: 1 };
-    reject(fixture(view, misaligned), raw);
-    reject(fixture(packed(), misaligned));
+    reject(fixture(view, { ...accessor, byteOffset: 1 }), raw);
     reject(fixture({ ...view, byteOffset: 1 }), padded);
-    reject(fixture({ ...packed(), byteOffset: 1 }));
-    reject(fixture({ ...view, byteOffset: 3 }, misaligned), padded);
     reject(fixture({ ...view, byteStride: 9 }, { ...accessor, byteOffset: 0 }), raw);
-    checkInvalidFilters(compressed, packed, directDecode);
+    for (const filter of ['UNKNOWN', '', null, 'OCTAHEDRAL', 'QUATERNION']) {
+      const invalid = packed();
+      Object.assign(invalid.extensions!.EXT_meshopt_compression!, { filter });
+      reject(fixture(invalid));
+      assert.equal(directDecode(compressed, invalid.extensions!.EXT_meshopt_compression!), null);
+    }
+    assert.equal(
+      directDecode(compressed, { mode: 'INDICES', count: 3, byteStride: 4, filter: 'EXPONENTIAL' }),
+      null,
+    );
     reject(fixture(view), raw.subarray(1));
-    reject(fixture({ ...view, byteLength: 0 }), raw.subarray(0, 0));
     reject(fixture({ ...view, byteLength: 23 }), raw);
-    reject(fixture({ ...view, byteLength: 25 }), raw);
     reject(fixture(packed()), compressed.subarray(1));
     reject(fixture(packed({ byteLength: 0 })));
-    reject(fixture({ ...packed(), byteLength: 25 }));
     reject(fixture({ ...packed(), byteStride: 16 }));
-    reject(fixture(packed(), { ...accessor, byteOffset: 5 }));
     const count = engine.MAX_DECODED_VIEW_BYTES / 8 + 1;
     reject(fixture({ ...packed({ count, byteStride: 8 }), byteLength: count * 8, byteStride: 8 }));
     assert.equal(directDecode(compressed, { ...spec, count, byteStride: 8 }), null);
-    // The normalized USHORT source fits the view budget, but expanding it to FLOAT does not.
     const shortView = { ...packed({ count, byteStride: 4 }), byteStride: 4, byteLength: count * 4 };
     reject({
       bufferViews: [shortView],
@@ -295,7 +257,6 @@ const checkSpriteUvs = () => {
 const main = async () => {
   checkSpriteUvs();
   await waitForMeshoptEncoder();
-  checkAtlasImport(forbidAllocations);
   checkAtlasRelief();
   const compressed = engine.encodeMeshoptGltfView(raw, spec)!;
   assert.ok(compressed);

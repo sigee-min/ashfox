@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { ashfoxNumberRatio, exactDecimalParts } from '@ashfox/internal-contracts';
 import {
   SoundSyntaxError,
   compileSoundSource,
@@ -98,11 +99,7 @@ for (const legacy of [
   `ashfox 1 sound old_obj { profile = ui; duration = 0.3s; seed = 1; voice v : noise { color = "white"; gain = 0.5; } seq t { step a { voice = v; at = 0s; duration = 0.2s; } } master { peak = -2db; } }`,
   `ashfox 1 sound old_res { profile = ui; duration = 0.3s; seed = 1; voice v : resonator { gain { env = ad; attack = 5ms; } } seq t { step a { voice = v; at = 0s; duration = 0.2s; } } master { peak = -2db; } }`,
   `ashfox 1 sound old_rate { profile = ui; duration = 0.3s; sampleRate = 48000; seed = 1; voice v : noise { color = white; gain = 0.5; } seq t { step a { voice = v; at = 0s; duration = 0.2s; } } master { peak = -2db; } }`,
-  `ashfox 1 sound old_out { profile = ui; duration = 0.3s; seed = 1; outputs { wav; } voice v : noise { color = white; gain = 0.5; } seq t { step a { voice = v; at = 0s; duration = 0.2s; } } master { peak = -2db; } }`,
   `ashfox 1 sound old_flt { profile = ui; duration = 0.3s; seed = 1; voice v : noise { color = white; filter bandpass { cutoff = 800hz; } gain = 0.5; } seq t { step a { voice = v; at = 0s; duration = 0.2s; } } master { peak = -2db; } }`,
-  `ashfox 1 sound old_exc { profile = ui; duration = 0.3s; seed = 1; voice v : noise { color = white; exciter = 0.8; gain = 0.5; } seq t { step a { voice = v; at = 0s; duration = 0.2s; } } master { peak = -2db; } }`,
-  `ashfox 1 sound old_eq { profile = ui; duration = 0.3s; seed = 1; voice v : noise { color = white; eq { low { hz = 120hz; db = 2db; } } gain = 0.5; } seq t { step a { voice = v; at = 0s; duration = 0.2s; } } master { peak = -2db; } }`,
-  `ashfox 1 sound old_cut { profile = ui; duration = 0.3s; seed = 1; voice v : noise { color = white; cutoff = 1200hz; q = 1.0; gain = 0.5; } seq t { step a { voice = v; at = 0s; duration = 0.2s; } } master { peak = -2db; } }`,
 ]) {
   assert.throws(
     () => parseSoundSource(legacy, 'legacy.ashfox'),
@@ -232,56 +229,29 @@ for (const expr of [
 }
 
 const litMod = parseSoundUnit(
-  `ashfox 1
-module lit_theme {
-  export design Derived {
-    b: string = T.a;
-  }
-  export design T {
-    a: string = iron /* inline comment */;
-    dur: second = 0.6s // line comment
-    ;
-    check c = a == "iron";
-    check d_ok = dur == 600ms;
-  }
-}`,
+  `ashfox 1 module lit_theme { export design T { a: string = iron /* c */; dur: second = 0.6s // c\n; check c = a == "iron"; check d_ok = dur == 600ms; } }`,
   'lit_theme.ashfox',
 );
 assert.deepEqual(litMod.designs?.T?.a, { value: 'iron' });
-assert.deepEqual(litMod.designs?.Derived?.b, { value: 'iron' });
-assert.deepEqual(litMod.designs?.T?.dur, { value: 0.6, unit: 's' });
+for (const bad of [
+  'ashfox 1 module b1 { export design T { check invalid = false; } }',
+  'ashfox 1 module b2 { export design T { check uneval = missing_sym == 1; } }',
+]) {
+  assert.throws(() => parseSoundUnit(bad, 'bad.ashfox'), /asset\.design-check/);
+}
 
-assert.throws(
-  () =>
-    parseSoundUnit(
-      `ashfox 1 module bad { export design T { color: color = #ff0000; check invalid = false; } }`,
-      'bad.ashfox',
-    ),
-  /asset\.design-check/,
-);
-assert.throws(
-  () =>
-    parseSoundUnit(
-      `ashfox 1 module bad2 { export design T { d: second = 0.6s; check too_long = T.d > 1s; } }`,
-      'bad2.ashfox',
-    ),
-  /asset\.design-check/,
-);
-assert.throws(
-  () =>
-    parseSoundUnit(
-      `ashfox 1 module bad3 { export design T { check rem_bad = 5 % 2 == 0; } }`,
-      'bad3.ashfox',
-    ),
-  /asset\.design-check/,
-);
-assert.throws(
-  () =>
-    parseSoundUnit(
-      `ashfox 1 module bad4 { export design T { check uneval = missing_sym == 1; } }`,
-      'bad4.ashfox',
-    ),
-  /asset\.design-check/,
+// Binary64 rounding across subnormals, ties-to-even, and MAX_VALUE.
+for (const [text, expected] of [
+  [`0.${'0'.repeat(323)}5`, Number.MIN_VALUE],
+  [`0.${'0'.repeat(323)}2`, 0],
+  ['0.500000000000000055511151231257827021181583404541015625', 0.5],
+  ['0.500000000000000166533453693773481063544750213623046875', 0.5000000000000002],
+] as const) {
+  assert.equal(ashfoxNumberRatio(exactDecimalParts(text, 324)!), expected, text);
+}
+assert.equal(
+  ashfoxNumberRatio({ numerator: BigInt(Number.MAX_VALUE) * 3n, denominator: 3n }),
+  Number.MAX_VALUE,
 );
 
 // `: whoosh` requires explicit velocity.

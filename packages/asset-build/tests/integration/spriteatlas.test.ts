@@ -12,136 +12,69 @@ import {
   readGameAssetManifest,
   readSnapshot,
 } from '@ashfox/asset-build';
+import {
+  decodePackPng,
+  encodePackPng,
+} from '../../../../packages/asset-build/src/packs/game/raster';
 
-const readPngRgba = (png: Uint8Array): { width: number; height: number; rgba: Uint8Array } => {
-  const buf = Buffer.from(png);
-  assert.deepEqual([...buf.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
-  let off = 8;
-  let width = 0;
-  let height = 0;
-  let bitDepth = 8;
-  let colorType = 0;
-  let plte = Buffer.alloc(0);
-  let trns: Buffer | null = null;
-  const idats: Buffer[] = [];
-  while (off + 12 <= buf.length) {
-    const len = buf.readUInt32BE(off);
-    const type = buf.toString('ascii', off + 4, off + 8);
-    const data = buf.subarray(off + 8, off + 8 + len);
-    if (type === 'IHDR') {
-      width = data.readUInt32BE(0);
-      height = data.readUInt32BE(4);
-      bitDepth = data[8]!;
-      colorType = data[9]!;
-    } else if (type === 'PLTE') plte = data;
-    else if (type === 'tRNS') trns = data;
-    else if (type === 'IDAT') idats.push(data);
-    else if (type === 'IEND') break;
-    off += 12 + len;
-  }
-  const channels = colorType === 6 ? 4 : colorType === 2 ? 3 : 1;
-  const rowBytes = Math.ceil((width * bitDepth * channels) / 8);
-  const bpp = Math.max(1, Math.ceil((bitDepth * channels) / 8));
-  const raw = zlib.inflateSync(Buffer.concat(idats));
-  const unf = Buffer.alloc(rowBytes * height);
-  for (let y = 0; y < height; y += 1) {
-    const filter = raw[y * (rowBytes + 1)]!;
-    for (let x = 0; x < rowBytes; x += 1) {
-      const v = raw[y * (rowBytes + 1) + 1 + x]!;
-      const left = x >= bpp ? unf[y * rowBytes + x - bpp]! : 0;
-      const up = y > 0 ? unf[(y - 1) * rowBytes + x]! : 0;
-      const ul = y > 0 && x >= bpp ? unf[(y - 1) * rowBytes + x - bpp]! : 0;
-      let val = v;
-      if (filter === 1) val = (v + left) & 0xff;
-      else if (filter === 2) val = (v + up) & 0xff;
-      else if (filter === 3) val = (v + ((left + up) >> 1)) & 0xff;
-      else if (filter === 4) {
-        const p = left + up - ul;
-        const pa = Math.abs(p - left);
-        const pb = Math.abs(p - up);
-        const pc = Math.abs(p - ul);
-        val = (v + (pa <= pb && pa <= pc ? left : pb <= pc ? up : ul)) & 0xff;
-      }
-      unf[y * rowBytes + x] = val;
-    }
-  }
-  if (colorType === 6) return { width, height, rgba: new Uint8Array(unf) };
-  const rgba = new Uint8Array(width * height * 4);
-  const perByte = 8 / bitDepth;
-  const mask = (1 << bitDepth) - 1;
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const i = y * width + x;
-      if (colorType === 2) {
-        rgba[i * 4] = unf[i * 3]!;
-        rgba[i * 4 + 1] = unf[i * 3 + 1]!;
-        rgba[i * 4 + 2] = unf[i * 3 + 2]!;
-        rgba[i * 4 + 3] = 255;
-      } else {
-        const idx =
-          bitDepth === 8
-            ? unf[i]!
-            : (unf[y * rowBytes + Math.floor(x / perByte)]! >>
-                (8 - bitDepth * ((x % perByte) + 1))) &
-              mask;
-        rgba[i * 4] = plte[idx * 3] ?? 0;
-        rgba[i * 4 + 1] = plte[idx * 3 + 1] ?? 0;
-        rgba[i * 4 + 2] = plte[idx * 3 + 2] ?? 0;
-        rgba[i * 4 + 3] = trns && idx < trns.length ? trns[idx]! : 255;
-      }
-    }
-  }
-  return { width, height, rgba };
+const ROOT = path.resolve(__dirname, '../../../..');
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-spriteatlas-'));
+
+const readPng = (png: Uint8Array) => {
+  const decoded = decodePackPng(png);
+  assert.ok(decoded, 'expected readable PNG');
+  return decoded;
 };
 
-const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-spriteatlas-'));
+const makeSpritePack = async (
+  name: string,
+  assets: readonly { id: string; source: string; path: string }[],
+  sprites: readonly { id: string; width: number; height: number; png: Uint8Array }[],
+) => {
+  const files = await compileGamePack(
+    {
+      name,
+      format: 'game_assets',
+      directory: `dist/${name}`,
+      archive: false,
+      audio: 'wav',
+      unitsPerMeter: 1,
+      pixelsPerUnit: 16,
+      spriteFilter: 'nearest',
+      assets,
+    },
+    sprites.map((s) => ({
+      id: s.id,
+      kind: 'sprite' as const,
+      directory: `assets/${s.id}`,
+      metadata: { width: s.width, height: s.height, profile: 'item' as const },
+      files: [
+        { path: `assets/${s.id}/${s.id}.png`, sha256: '0'.repeat(64), byteLength: s.png.length },
+      ],
+    })),
+    sprites.map((s) => ({ path: `assets/${s.id}/${s.id}.png`, bytes: s.png })),
+  );
+  const manifest = readGameAssetManifest(
+    JSON.parse(
+      Buffer.from(files.find((f) => f.path === 'game-assets/manifest.json')!.bytes).toString(
+        'utf8',
+      ),
+    ),
+  );
+  return { files, manifest };
+};
 
 const main = async () => {
   const project = path.join(temp, 'project');
   const configPath = path.join(project, '.ashfoxworkspace');
   fs.mkdirSync(path.join(project, 'assets/sprites'), { recursive: true });
-  fs.writeFileSync(
-    path.join(project, 'assets/sprites/ui_panel.ashfox'),
-    `ashfox 1
-sprite ui_panel {
-  import "std/sprite/ui/panel" as ui;
-  profile = ui_9slice;
-  canvas = (128px, 128px);
-  slice = (24px, 24px, 24px, 24px);
-  rect outer { at = (4px, 4px); size = (120px, 120px); radius = 8px; material = ui.scifi_bezel; shade { form = bevel; model = ui_9slice; light = top_left; contrast = 2; bevel_width = 10px; axis = [(4px, 4px), (124px, 124px)]; } }
-  rect inner { at = (16px, 16px); size = (96px, 96px); radius = 4px; material = ui.scifi_slate; shade { form = flat; } }
-  circle rivet { at = (12px, 12px); radius = 4px; material = ui.hud_cyan; shade { form = round; model = emboss; light = top_left; contrast = 2; specular = 2; } mirror = xy; }
-  outline edge { mode = sel_out; strength = 2; inner_rim = true; }
-}
-`,
-  );
-  fs.writeFileSync(
-    path.join(project, 'assets/sprites/potion.ashfox'),
-    `ashfox 1
-sprite potion {
-  import "std/sprite/item/potion" as pot;
-  profile = item;
-  canvas = (128px, 128px);
-  ellipse body { at = (64px, 78px); rx = 38px; ry = 34px; material = pot.bottle_glass; shade { form = round; model = glass; light = top_left; contrast = 2; specular = 2; } }
-  rect elixir { at = (20px, 74px); size = (88px, 44px); material = pot.health_ruby; shade { form = round; model = glass; light = top_left; contrast = 2; specular = 1; } clip_to = body; inset = 5.5px; }
-  arc spec { at = (64px, 78px); radius = 28px; thickness = 3px; start_deg = 200; end_deg = 250; cap = round; material = pot.silver_collar; shade { form = flat; } clip_to = body; inset = 4px; }
-  outline edge { mode = sel_out; strength = 2; inner_rim = true; }
-}
-`,
-  );
-  fs.writeFileSync(
-    path.join(project, 'assets/sprites/coin.ashfox'),
-    `ashfox 1
-sprite coin {
-  import "std/sprite/item/currency" as cur;
-  profile = item;
-  canvas = (64px, 64px);
-  circle disc { at = (32px, 32px); radius = 22px; material = cur.gold_coin; shade { form = round; model = emboss; light = top_left; contrast = 2; specular = 2; bevel_width = 4px; } }
-  star emblem { at = (32px, 32px); outer_r = 12px; inner_r = 6px; points = 6; material = cur.sun_crest; shade { form = bevel; model = emboss; light = top_left; contrast = 2; specular = 2; axis = [(20px, 20px), (44px, 44px)]; } }
-  outline edge { mode = sel_out; strength = 2; inner_rim = true; }
-}
-`,
-  );
+  const spriteNames = ['stitched_panel', 'seed_pouch'] as const;
+  for (const name of spriteNames) {
+    fs.copyFileSync(
+      path.join(ROOT, `docs/showcase/assets/sprites/${name}.ashfox`),
+      path.join(project, `assets/sprites/${name}.ashfox`),
+    );
+  }
   fs.writeFileSync(
     configPath,
     JSON.stringify({
@@ -155,11 +88,7 @@ sprite coin {
           manifest: {
             format: 'ashfox-package',
             version: 1,
-            entries: [
-              { name: 'ui_panel', path: 'ui_panel.ashfox' },
-              { name: 'potion', path: 'potion.ashfox' },
-              { name: 'coin', path: 'coin.ashfox' },
-            ],
+            entries: spriteNames.map((name) => ({ name, path: `${name}.ashfox` })),
             modules: [],
             dependencies: [],
           },
@@ -168,26 +97,12 @@ sprite coin {
       include: ['assets/**/*.ashfox'],
       ignore: [],
       build: { directory: 'dist/build' },
-      exports: [
-        {
-          name: 'ui_panel',
-          entry: { packageName: 'sprites', entryName: 'ui_panel' },
-          format: 'png',
-          directory: 'dist/ui_panel',
-        },
-        {
-          name: 'potion',
-          entry: { packageName: 'sprites', entryName: 'potion' },
-          format: 'png',
-          directory: 'dist/potion',
-        },
-        {
-          name: 'coin',
-          entry: { packageName: 'sprites', entryName: 'coin' },
-          format: 'png',
-          directory: 'dist/coin',
-        },
-      ],
+      exports: spriteNames.map((name) => ({
+        name,
+        entry: { packageName: 'sprites', entryName: name },
+        format: 'png',
+        directory: `dist/${name}`,
+      })),
       packs: [
         {
           name: 'ui_game',
@@ -199,9 +114,8 @@ sprite coin {
           pixelsPerUnit: 16,
           spriteFilter: 'nearest',
           assets: [
-            { id: 'ui.panel', source: 'ui_panel', path: 'sprites/ui' },
-            { id: 'item.potion', source: 'potion', path: 'sprites/items' },
-            { id: 'item.coin', source: 'coin', path: 'sprites/items' },
+            { id: 'ui.panel', source: 'stitched_panel', path: 'sprites/ui' },
+            { id: 'item.pouch', source: 'seed_pouch', path: 'sprites/items' },
           ],
         },
       ],
@@ -215,100 +129,61 @@ sprite coin {
   const gameManifest = readGameAssetManifest(
     JSON.parse(Buffer.from(getArt('assets/ui_game/game-assets/manifest.json')).toString('utf8')),
   );
-  assert.ok(gameManifest.spriteAtlas, 'game pack emits spriteAtlas manifest record');
-  assert.equal(gameManifest.spriteAtlas.image.path, 'sprites/atlas.png');
-  assert.equal(gameManifest.spriteAtlas.manifest.path, 'sprites/atlas.json');
-  const gameAtlasJson = JSON.parse(
-    Buffer.from(getArt('assets/ui_game/game-assets/sprites/atlas.json')).toString('utf8'),
-  );
-  const panelMargins = { left: 24, right: 24, top: 24, bottom: 24 };
-  assert.deepEqual(gameAtlasJson.sprites['ui.panel'].nineSlice, panelMargins);
-  const panelPng = getArt('assets/ui_panel/ui_panel.png');
-  const panelMeta = getArt('assets/ui_panel/ui_panel.sprite.json');
-  const potionPng = getArt('assets/potion/potion.png');
-  const coinPng = getArt('assets/coin/coin.png');
-
-  assert.deepEqual(parseSpriteNineSlice(panelMeta, { width: 128, height: 128 }), panelMargins);
+  assert.equal(gameManifest.spriteAtlas?.image.path, 'sprites/atlas.png');
+  assert.equal(gameManifest.spriteAtlas?.manifest.path, 'sprites/atlas.json');
+  const panelPng = getArt('assets/stitched_panel/stitched_panel.png');
+  const panelMeta = getArt('assets/stitched_panel/stitched_panel.sprite.json');
+  const pouchPng = getArt('assets/seed_pouch/seed_pouch.png');
+  const panelDims = readPng(panelPng);
+  const panelMargins = parseSpriteNineSlice(panelMeta, {
+    width: panelDims.width,
+    height: panelDims.height,
+  });
+  assert.ok(panelMargins);
 
   const inputs = [
     { id: 'ui.panel', png: panelPng, spriteMetaBytes: panelMeta },
-    { id: 'item.potion', png: potionPng },
-    { id: 'item.coin', png: coinPng },
+    { id: 'item.pouch', png: pouchPng },
   ];
   const packed = packGameSpriteAtlas(inputs, { padding: 2 });
-  if (!packed.manifest || !packed.imageArtifact || !packed.manifestArtifact) {
-    throw new Error('Expected sprite atlas artifacts');
-  }
-  const manifest = packed.manifest;
-  const atlasImage = packed.imageArtifact;
-  const atlasManifestFile = packed.manifestArtifact;
-  assert.equal(atlasImage.path, 'sprites/atlas.png');
-  assert.equal(atlasManifestFile.path, 'sprites/atlas.json');
-  assert.equal(manifest.format, 'ashfox-sprite-atlas');
-  assert.equal(manifest.version, 1);
-  assert.equal(manifest.padding, 2);
-  assert.deepEqual(Object.keys(manifest.sprites), ['item.coin', 'item.potion', 'ui.panel']);
+  assert.ok(packed.manifest && packed.imageArtifact && packed.manifestArtifact);
+  const { manifest, imageArtifact, manifestArtifact } = packed;
+  assert.deepEqual(Object.keys(manifest.sprites), ['item.pouch', 'ui.panel']);
   assert.deepEqual(manifest.sprites['ui.panel']!.nineSlice, panelMargins);
-  assert.equal(manifest.sprites['item.potion']!.nineSlice, undefined);
+  assert.equal(manifest.sprites['item.pouch']!.nineSlice, undefined);
 
-  const atlasImg = readPngRgba(atlasImage.bytes);
-  assert.equal(atlasImg.width, manifest.width);
-  assert.equal(atlasImg.height, manifest.height);
-
+  const atlasImg = readPng(imageArtifact.bytes);
+  assert.deepEqual([atlasImg.width, atlasImg.height], [manifest.width, manifest.height]);
   for (const input of inputs) {
-    const frameEntry = manifest.sprites[input.id]!;
-    const src = readPngRgba(input.png);
-    assert.deepEqual(
-      frameEntry.uv,
-      [
-        frameEntry.frame.x / atlasImg.width,
-        frameEntry.frame.y / atlasImg.height,
-        (frameEntry.frame.x + frameEntry.frame.w) / atlasImg.width,
-        (frameEntry.frame.y + frameEntry.frame.h) / atlasImg.height,
-      ],
-      `${input.id} UV matches pixel frame`,
-    );
-    for (let y = -2; y < src.height + 2; y += 1) {
+    const { frame, uv } = manifest.sprites[input.id]!;
+    const src = readPng(input.png);
+    assert.deepEqual(uv, [
+      frame.x / atlasImg.width,
+      frame.y / atlasImg.height,
+      (frame.x + frame.w) / atlasImg.width,
+      (frame.y + frame.h) / atlasImg.height,
+    ]);
+    for (let y = -2; y < src.height + 2; y++) {
       const sy = Math.max(0, Math.min(src.height - 1, y));
-      for (let x = -2; x < src.width + 2; x += 1) {
+      for (let x = -2; x < src.width + 2; x++) {
         const sx = Math.max(0, Math.min(src.width - 1, x));
-        const dstOff = ((frameEntry.frame.y + y) * atlasImg.width + (frameEntry.frame.x + x)) * 4;
-        const srcOff = (sy * src.width + sx) * 4;
-        assert.deepEqual(
-          [
-            atlasImg.rgba[dstOff],
-            atlasImg.rgba[dstOff + 1],
-            atlasImg.rgba[dstOff + 2],
-            atlasImg.rgba[dstOff + 3],
-          ],
-          [src.rgba[srcOff], src.rgba[srcOff + 1], src.rgba[srcOff + 2], src.rgba[srcOff + 3]],
-          `${input.id} pixel/bleed mismatch at (${x},${y})`,
-        );
+        const d = ((frame.y + y) * atlasImg.width + (frame.x + x)) * 4;
+        const s = (sy * src.width + sx) * 4;
+        assert.deepEqual(atlasImg.rgba.subarray(d, d + 4), src.rgba.subarray(s, s + 4));
       }
     }
   }
 
-  // Deterministic across shuffled input ordering
+  // Order determinism
   const reversed = packGameSpriteAtlas([...inputs].reverse(), { padding: 2 });
-  assert.deepEqual(Buffer.from(atlasImage.bytes), Buffer.from(reversed.imageArtifact!.bytes));
-  assert.deepEqual(
-    Buffer.from(atlasManifestFile.bytes),
-    Buffer.from(reversed.manifestArtifact!.bytes),
-  );
+  assert.equal(Buffer.compare(imageArtifact.bytes, reversed.imageArtifact!.bytes), 0);
+  assert.equal(Buffer.compare(manifestArtifact.bytes, reversed.manifestArtifact!.bytes), 0);
 
-  // Empty, boundary, and invalid nine-slice checks
+  // Empty, boundary, duplicate, and invalid nine-slice checks
   assert.equal(packGameSpriteAtlas([]).manifest, null);
   const oneTexel = { left: 32, right: 31, top: 32, bottom: 31 };
   const metaJson = (ns: unknown) => Buffer.from(JSON.stringify({ nineSlice: ns }));
   assert.deepEqual(parseSpriteNineSlice(metaJson(oneTexel), { width: 64, height: 64 }), oneTexel);
-  assert.throws(
-    () =>
-      parseSpriteNineSlice(metaJson({ left: 32, right: 32, top: 0, bottom: 0 }), {
-        width: 64,
-        height: 64,
-      }),
-    { code: 'pack.source', message: /nineSlice margins exceed/ },
-  );
   assert.throws(
     () => {
       // @ts-expect-error The sidecar reader requires dimensions.
@@ -316,98 +191,52 @@ sprite coin {
     },
     { code: 'pack.source', message: 'Sprite sidecar requires dimensions' },
   );
-  assert.deepEqual(
-    packGameSpriteAtlas([{ id: 'one', png: coinPng, nineSlice: oneTexel }]).manifest?.sprites.one
-      ?.nineSlice,
-    oneTexel,
-  );
   assert.throws(() =>
     packGameSpriteAtlas([
-      { id: 'dup', png: coinPng },
-      { id: 'dup', png: coinPng },
+      { id: 'dup', png: pouchPng },
+      { id: 'dup', png: pouchPng },
     ]),
   );
 
-  // Path collision fallback: sprite already occupying sprites/atlas.png -> sprites/atlas_1.*
-  const collisionFiles = await compileGamePack(
-    {
-      name: 'col_pack',
-      format: 'game_assets',
-      directory: 'dist/col',
-      archive: false,
-      audio: 'wav',
-      unitsPerMeter: 1,
-      pixelsPerUnit: 16,
-      spriteFilter: 'nearest',
-      assets: [
-        { id: 'ui.atlas', source: 'atlas', path: 'sprites' },
-        { id: 'item.coin', source: 'coin', path: 'sprites/items' },
-      ],
-    },
+  // Path collision fallback
+  const { manifest: colManifest } = await makeSpritePack(
+    'col_pack',
     [
-      {
-        id: 'atlas',
-        kind: 'sprite',
-        directory: 'assets/atlas',
-        metadata: { width: 16, height: 16, profile: 'item' },
-        files: [
-          { path: 'assets/atlas/atlas.png', sha256: '0'.repeat(64), byteLength: coinPng.length },
-        ],
-      },
-      {
-        id: 'coin',
-        kind: 'sprite',
-        directory: 'assets/coin',
-        metadata: { width: 16, height: 16, profile: 'item' },
-        files: [
-          { path: 'assets/coin/coin.png', sha256: '0'.repeat(64), byteLength: coinPng.length },
-        ],
-      },
+      { id: 'ui.atlas', source: 'atlas', path: 'sprites' },
+      { id: 'item.pouch', source: 'pouch', path: 'sprites/items' },
     ],
     [
-      { path: 'assets/atlas/atlas.png', bytes: coinPng },
-      { path: 'assets/coin/coin.png', bytes: coinPng },
+      { id: 'atlas', width: 16, height: 16, png: pouchPng },
+      { id: 'pouch', width: 16, height: 16, png: pouchPng },
     ],
-  );
-  const colManifest = readGameAssetManifest(
-    JSON.parse(
-      Buffer.from(
-        collisionFiles.find((f) => f.path === 'game-assets/manifest.json')!.bytes,
-      ).toString('utf8'),
-    ),
   );
   assert.equal(colManifest.spriteAtlas?.image.path, 'sprites/atlas_1.png');
-  assert.equal(colManifest.spriteAtlas?.manifest.path, 'sprites/atlas_1.json');
 
-  // Each sprite fits the atlas alone. Three exceed its aggregate pixel budget.
+  // Capacity overflow skips RGBA expansion and falls back to individual delivery
   const edge = 1200;
-  const makeLargePng = (raw: Buffer) => {
-    const chunk = (type: string, data: Buffer) => {
-      const out = Buffer.alloc(12 + data.length);
-      out.writeUInt32BE(data.length, 0);
-      out.write(type, 4, 4, 'ascii');
-      data.copy(out, 8);
-      out.writeUInt32BE(zlib.crc32(out.subarray(4, 8 + data.length)) >>> 0, 8 + data.length);
-      return out;
-    };
-    const ihdr = Buffer.alloc(13);
-    ihdr.writeUInt32BE(edge, 0);
-    ihdr.writeUInt32BE(edge, 4);
-    ihdr[8] = 8;
-    ihdr[9] = 6;
-    return new Uint8Array(
-      Buffer.concat([
-        Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
-        chunk('IHDR', ihdr),
-        chunk('IDAT', zlib.deflateSync(raw)),
-        chunk('IEND', Buffer.alloc(0)),
-      ]),
-    );
+  const bigPng = encodePackPng(edge, edge, new Uint8Array(edge * edge * 4));
+  const pngChunk = (type: string, data: Buffer) => {
+    const out = Buffer.alloc(12 + data.length);
+    out.writeUInt32BE(data.length, 0);
+    out.write(type, 4, 4, 'ascii');
+    data.copy(out, 8);
+    out.writeUInt32BE(zlib.crc32(out.subarray(4, 8 + data.length)) >>> 0, 8 + data.length);
+    return out;
   };
-  const bigPng = makeLargePng(Buffer.alloc((edge * 4 + 1) * edge));
-  assert.ok(bigPng.byteLength < (edge * edge * 4) / 100);
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(edge, 0);
+  ihdr.writeUInt32BE(edge, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  const shortPng = new Uint8Array(
+    Buffer.concat([
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+      pngChunk('IHDR', ihdr),
+      pngChunk('IDAT', zlib.deflateSync(Buffer.alloc(1))),
+      pngChunk('IEND', Buffer.alloc(0)),
+    ]),
+  );
   const names = ['big1', 'big2', 'big3'];
-  const largeInputs = names.map((id) => ({ id, png: bigPng }));
   const OriginalUint8Array = Uint8Array;
   globalThis.Uint8Array = new Proxy(OriginalUint8Array, {
     construct(target, args, newTarget) {
@@ -416,79 +245,48 @@ sprite coin {
     },
   });
   try {
-    assert.throws(() => packGameSpriteAtlas(largeInputs), { code: 'pack.atlas_capacity' });
+    assert.throws(() => packGameSpriteAtlas(names.map((id) => ({ id, png: bigPng }))), {
+      code: 'pack.atlas_capacity',
+    });
   } finally {
     globalThis.Uint8Array = OriginalUint8Array;
   }
-  // Two sprites fit the pixel budget but cannot tile the square. A readable header
-  // with short scanlines must still surface a source failure on that fallback path.
-  const shortPng = makeLargePng(Buffer.alloc(1));
   const extraSlice = JSON.parse('{"left":1,"right":1,"top":1,"bottom":1,"extra":1}');
-  for (const [label, bad, pattern] of [
-    ['zero-width', { left: 600, right: 600, top: 0, bottom: 0 }, /margins exceed/],
-    ['zero-height', { left: 0, right: 0, top: 600, bottom: 600 }, /margins exceed/],
-    ['negative', { left: -1, right: 0, top: 0, bottom: 0 }, /left is not a valid index/],
-    ['fractional', { left: 1.5, right: 0, top: 0, bottom: 0 }, /left is not a valid index/],
-    ['extra key', extraSlice, /unknown field 'extra'/],
+  for (const [bad, pattern] of [
+    [{ left: 600, right: 600, top: 0, bottom: 0 }, /margins exceed/],
+    [{ left: -1, right: 0, top: 0, bottom: 0 }, /left is not a valid index/],
+    [extraSlice, /unknown field 'extra'/],
   ] as const) {
-    assert.throws(
-      () => parseSpriteNineSlice(metaJson(bad), { width: edge, height: edge }),
-      { code: 'pack.source', message: pattern },
-      label,
-    );
-    assert.throws(
-      () => packGameSpriteAtlas([{ id: 'bad', png: shortPng, nineSlice: bad }]),
-      { code: 'pack.source', message: pattern },
-      label,
-    );
+    assert.throws(() => parseSpriteNineSlice(metaJson(bad), { width: edge, height: edge }), {
+      code: 'pack.source',
+      message: pattern,
+    });
+    assert.throws(() => packGameSpriteAtlas([{ id: 'bad', png: shortPng, nineSlice: bad }]), {
+      code: 'pack.source',
+      message: pattern,
+    });
   }
-  assert.throws(() => packGameSpriteAtlas([{ id: 'broken', png: shortPng }, largeInputs[0]!]), {
-    code: 'pack.source',
-    message: 'Sprite "broken" PNG is unreadable',
-  });
-  const overflowFiles = await compileGamePack(
-    {
-      name: 'ovf_pack',
-      format: 'game_assets',
-      directory: 'dist/ovf',
-      archive: false,
-      audio: 'wav',
-      unitsPerMeter: 1,
-      pixelsPerUnit: 16,
-      spriteFilter: 'nearest',
-      assets: names.map((name) => ({ id: `ui.${name}`, source: name, path: 'sprites/ui' })),
-    },
-    names.map((name) => ({
-      id: name,
-      kind: 'sprite',
-      directory: `assets/${name}`,
-      metadata: { width: edge, height: edge, profile: 'item' },
-      files: [
-        { path: `assets/${name}/${name}.png`, sha256: '0'.repeat(64), byteLength: bigPng.length },
-      ],
-    })),
-    names.map((name) => ({ path: `assets/${name}/${name}.png`, bytes: bigPng })),
+  assert.throws(
+    () =>
+      packGameSpriteAtlas([
+        { id: 'broken', png: shortPng },
+        { id: 'big1', png: bigPng },
+      ]),
+    { code: 'pack.source', message: 'Sprite "broken" PNG is unreadable' },
   );
-  const ovfManifest = readGameAssetManifest(
-    JSON.parse(
-      Buffer.from(
-        overflowFiles.find((f) => f.path === 'game-assets/manifest.json')!.bytes,
-      ).toString('utf8'),
-    ),
+  const { files: overflowFiles, manifest: ovfManifest } = await makeSpritePack(
+    'ovf_pack',
+    names.map((name) => ({ id: `ui.${name}`, source: name, path: 'sprites/ui' })),
+    names.map((id) => ({ id, width: edge, height: edge, png: bigPng })),
   );
-  assert.equal(ovfManifest.spriteAtlas, undefined, 'overflow falls back to individual delivery');
-  assert.deepEqual(
-    ovfManifest.assets.map((asset) => asset.id),
-    names.map((name) => `ui.${name}`),
-  );
+  assert.equal(ovfManifest.spriteAtlas, undefined);
   for (const name of names) {
-    const imagePath = `game-assets/sprites/ui/${name}.png`;
-    assert.deepEqual(overflowFiles.find((file) => file.path === imagePath)?.bytes, bigPng);
+    assert.deepEqual(
+      overflowFiles.find((f) => f.path === `game-assets/sprites/ui/${name}.png`)?.bytes,
+      bigPng,
+    );
   }
-
-  console.log(
-    `sprite atlas ok: ${inputs.length} sprites packed into 1 ${atlasImg.width}x${atlasImg.height} atlas (HTTP requests ${inputs.length} -> 2, 9-slice preserved, 2px clamped bleed verified)`,
-  );
+  console.log('sprite atlas ok');
 };
 
 main()

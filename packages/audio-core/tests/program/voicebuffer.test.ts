@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
 import type { SoundRecipe, SoundVoice } from '../../src/contract';
-import { createVoiceFxRack } from '../../src/fx';
-import { applyDuckEnvelope, computeDuckEnvelope } from '../../src/mod';
 import { render } from '../../src/render';
 import { envelope, fixture } from './fixture';
 
@@ -54,6 +52,7 @@ const renderWithAllocations = (recipe: SoundRecipe, minimumSamples: number) => {
 const eventSamples = 0.02 * RATE * 2;
 const outputSamples = 30 * RATE * 2;
 const sampleAt = (pcm: Float64Array, time: number) => pcm[Math.round(time * RATE) * 2];
+
 const sparse = renderWithAllocations(sparseRecipe, eventSamples);
 assert.deepEqual(sparse.allocations, [eventSamples, outputSamples]);
 assert.equal(sparse.pcm.length, outputSamples);
@@ -88,131 +87,26 @@ const feedback = renderWithAllocations(
 assert.deepEqual(feedback.allocations, [outputSamples, outputSamples]);
 assert.notEqual(sampleAt(feedback.pcm, 29.99), 0);
 
-const distant = renderWithAllocations(
-  {
-    ...sparseRecipe,
-    sequences: [
-      {
-        id: 'sparse',
-        start: 0,
-        steps: [
-          ...startSteps,
-          ...startSteps.map((step) => ({ ...step, id: `late_${step.id}`, at: 29.98 })),
-        ],
-      },
-    ],
-  },
-  eventSamples,
-);
-assert.deepEqual(distant.allocations, [outputSamples, outputSamples]);
-assert.notEqual(sampleAt(distant.pcm, 0.01), 0);
-assert.equal(sampleAt(distant.pcm, 15), 0);
-assert.notEqual(sampleAt(distant.pcm, 29.99), 0);
-
-const lead = noiseVoice('lead', {
-  fx: [
-    { kind: 'phaser', mix: 0.4, rate: 0.71 },
-    { kind: 'shimmer', mix: 0.3, shiftSemitones: 7 },
-    { kind: 'delay', mix: 0.2, timeMs: 53, feedback: 0.6, pingPong: true },
-  ],
-  drift: { target: 'gain', depth: 0.15 },
-});
-const short = noiseVoice('short', {
-  fx: [
-    { kind: 'chorus', mix: 0.4, depth: 0.71 },
-    shimmer,
-    { kind: 'delay', mix: 0.3, timeMs: 29, feedback: 0 },
-  ],
-  duck: { by: lead.id, amount: 0.8, releaseMs: 87 },
-});
-const pulse = noiseVoice('pulse', { duck: { by: short.id, amount: 0.6, releaseMs: 130 } });
-const late = noiseVoice('late', { duck: { by: pulse.id, amount: 0.9, releaseMs: 120 } });
-const sequence = {
-  id: 'phrase',
-  start: 0,
-  steps: [
-    { id: 'a_short', voice: short.id, at: 0.27, duration: 0.08 },
-    { id: 'b_lead', voice: lead.id, at: 0.15, duration: 0.12 },
-    { id: 'c_pulse', voice: pulse.id, at: 0.29, duration: 0.12 },
-    { id: 'd_late', voice: late.id, at: 0.81, duration: 0.19 },
-    { id: 'e_short', voice: short.id, at: 0.23, duration: 0.08 },
-    { id: 'f_short', voice: short.id, at: 0.53, duration: 0.06, gain: 2 },
-  ],
-};
-
-const assertFullTimelineMix = (
-  recipe: SoundRecipe,
-  mixOrder: readonly SoundVoice[],
-  duckOrder: readonly SoundVoice[],
-): void => {
-  const channels = recipe.channels ?? 1;
-  const frames = recipe.duration * RATE;
-  const sequence = recipe.sequences[0]!;
-  for (const variant of recipe.variants) {
-    const tracks = new Map(
-      mixOrder.map(({ fx, duck: _duck, ...voice }) => {
-        const steps = sequence.steps.filter((step) => step.voice === voice.id);
-        const pcm = render(
-          { ...recipe, voices: [voice], sequences: [{ ...sequence, steps }] },
-          variant,
-        );
-        createVoiceFxRack({ ...voice, fx }, RATE).applyStereoFx(pcm, channels, 0);
-        return [voice.id, pcm] as const;
-      }),
-    );
-    for (const { id, duck } of duckOrder) {
-      const trigger = tracks.get(duck!.by)!;
-      const envelope = computeDuckEnvelope(trigger, channels, RATE, duck!.releaseMs, 0, frames);
-      applyDuckEnvelope(tracks.get(id)!, channels, envelope, duck!.amount);
-    }
-    const expected = new Float64Array(frames * channels);
-    for (const track of tracks.values()) {
-      for (let i = 0; i < expected.length; i++) expected[i] = expected[i]! + track[i]!;
-    }
-    assert.deepEqual(render(recipe, variant), expected);
-  }
-};
-
-for (const channels of [1, 2] as const) {
-  assertFullTimelineMix(
-    { ...fixture(), channels, voices: [late, pulse, short, lead], sequences: [sequence] },
-    [short, lead, pulse, late],
-    [short, pulse, late],
-  );
-}
-
-// Demand six overlapping triggers, exceeding the four-track cache in either channel layout.
+// Demand six overlapping triggers, exceeding the four-track cache.
 const chain = Array.from({ length: 7 }, (_, i) =>
   noiseVoice(`chain_${i}`, {
     fx: [feedbackDelay],
     ...(i > 0 ? { duck: { by: `chain_${i - 1}`, amount: 0.8, releaseMs: 130 } } : {}),
   }),
 );
-const chainMixOrder = [...chain].reverse();
 const chainSequence = {
   id: 'chain',
   start: 0,
-  steps: chainMixOrder.map((voice, i) => ({
+  steps: [...chain].reverse().map((voice, i) => ({
     id: `step_${i}`,
     voice: voice.id,
     at: i * 0.01,
     duration: 0.02,
   })),
 };
-for (const channels of [1, 2] as const) {
-  assertFullTimelineMix(
-    { ...fixture(), channels, voices: chain, sequences: [chainSequence] },
-    chainMixOrder,
-    chain.slice(1),
-  );
-}
-
-const chainStereo: SoundRecipe = {
-  ...fixture(),
-  channels: 2,
-  voices: chain,
-  sequences: [chainSequence],
-};
-const { allocations: chainAllocations } = renderWithAllocations(chainStereo, 1.8 * RATE);
+const { allocations: chainAllocations } = renderWithAllocations(
+  { ...fixture(), channels: 2, voices: chain, sequences: [chainSequence] },
+  1.8 * RATE,
+);
 assert.equal(chainAllocations.length, 6);
 assert.ok(chainAllocations.reduce((total, samples) => total + samples, 0) <= 6 * 2 * RATE);

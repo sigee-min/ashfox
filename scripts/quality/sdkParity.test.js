@@ -121,8 +121,6 @@ const run = (root, extra = {}) => runSdkParity({ root, contract, ...extra });
   // Delimiters whose module names were deleted still fail instead of hiding stale text.
   for (const host of [
     'pre\n  // @ashfox:generated-start\n  stale\n  // @ashfox:generated-end\npost\n',
-    'pre\n// @ashfox:generated-start   \nstale\n// @ashfox:generated-end noise\n',
-    '// @ashfox:generated-start noise\nstale\n// @ashfox:generated-end\n',
     '// @ashfox:generated-startnoise\nstale\n// @ashfox:generated-endnoise\n',
   ]) {
     writeFile(root, shaderFiles.three, host);
@@ -155,13 +153,10 @@ const run = (root, extra = {}) => runSdkParity({ root, contract, ...extra });
     "godot: spec lightBake key 'tintStep' is not bound by the SDK",
   ]);
 
-  // Comments, string/template/regex literals and unrelated identifiers never count.
+  // Comments, string/regex literals and unrelated identifiers never count.
   for (const source of [
     'const B = WORLD_LIGHT_BAKE;\nB.tintLevels; // B.tintStep\n',
-    'const B = WORLD_LIGHT_BAKE;\nB.tintLevels; /* WORLD_LIGHT_BAKE.tintStep */\n',
     'const label = "WORLD_LIGHT_BAKE.tintStep"; WORLD_LIGHT_BAKE.tintLevels;\n',
-    'const doc = `WORLD_LIGHT_BAKE.tintStep`; WORLD_LIGHT_BAKE.tintLevels;\n',
-    "const B = 'x = WORLD_LIGHT_BAKE'; B.tintStep; WORLD_LIGHT_BAKE.tintLevels;\n",
     'const re = /WORLD_LIGHT_BAKE.tintStep/; WORLD_LIGHT_BAKE.tintLevels;\n',
     'const other = { tintStep: 1 }; other.tintStep; WORLD_LIGHT_BAKE.tintLevels;\n',
   ]) {

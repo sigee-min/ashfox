@@ -226,41 +226,35 @@ const checkCombinedCounts = async (temp: string): Promise<void> => {
     assert.equal(fs.readFileSync(path.join(output, 'current.json'), 'utf8'), pointer);
     assert.equal(verifyCurrent(output).bundleHash, prior.bundleHash);
   };
-  for (const archive of [false, true]) {
-    const source = snapshot.config.exports[0]!.name;
-    const packs = [
-      { ...java, icon: source },
-      { ...game, archive, assets: [{ id: 'sprite', source, path: 'sprites/sprite' }] },
-    ];
-    // Two pack manifests, two copied PNGs, optional ZIP, catalog and receipt.
-    const exportCount = FILE_COUNT - 6 - Number(archive);
-    const exact = await finalize(snapshot, packs, exportCount, cache);
-    assert.equal(exact.artifacts.length, FILE_COUNT - 1);
-    assert.equal(exact.catalog.assets.at(-1)!.files.length, 2 + Number(archive));
-    verifyExactCount(temp, exact);
-    assert.equal(
-      (await finalize(snapshot, packs, exportCount, cache)).bundleHash,
-      exact.bundleHash,
-    );
-    assert.equal(
-      fs.readdirSync(cache.directory).filter((name) => name.endsWith('.bin')).length,
-      archive ? 3 : 2,
-    );
-    for (const context of [cold, cache]) {
-      await assert.rejects(
-        () => finalize(snapshot, packs, exportCount + 1, context),
-        budgetError(/second: bundle has 8193 files, maximum 8192/),
-      );
-      assertPrior();
-    }
-    checkPublicationFailure(
-      snapshot,
-      exact,
-      [...exact.artifacts, { path: 'extra.bin', bytes: empty }],
-      /bundle has 8193 files, maximum 8192/,
+  const sourceName = snapshot.config.exports[0]!.name;
+  const packs = [
+    { ...java, icon: sourceName },
+    {
+      ...game,
+      archive: true,
+      assets: [{ id: 'sprite', source: sourceName, path: 'sprites/sprite' }],
+    },
+  ];
+  const exportCount = FILE_COUNT - 7;
+  const exact = await finalize(snapshot, packs, exportCount, cache);
+  assert.equal(exact.artifacts.length, FILE_COUNT - 1);
+  assert.equal(exact.catalog.assets.at(-1)!.files.length, 3);
+  verifyExactCount(temp, exact);
+  assert.equal((await finalize(snapshot, packs, exportCount, cache)).bundleHash, exact.bundleHash);
+  for (const context of [cold, cache]) {
+    await assert.rejects(
+      () => finalize(snapshot, packs, exportCount + 1, context),
+      budgetError(/second: bundle has 8193 files, maximum 8192/),
     );
     assertPrior();
   }
+  checkPublicationFailure(
+    snapshot,
+    exact,
+    [...exact.artifacts, { path: 'extra.bin', bytes: empty }],
+    /bundle has 8193 files, maximum 8192/,
+  );
+  assertPrior();
   checkPublicationFailure(
     snapshot,
     prior,

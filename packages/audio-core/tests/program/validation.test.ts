@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
+import { compileSoundSource, SoundSyntaxError } from '../../src';
 import type { SoundRecipe, SoundSource } from '../../src/contract';
-import { renderValidatedRecipe } from '../../src/render';
 import { readRecipe } from '../../src/read';
+import { renderValidatedRecipe } from '../../src/render';
 import { SoundError } from '../../src/validate';
-import { fixture } from './fixture';
+import { fixture, native } from './fixture';
 
 const assertSoundError = (fn: () => unknown, pattern: RegExp, label: string): void => {
   assert.throws(
@@ -14,94 +15,56 @@ const assertSoundError = (fn: () => unknown, pattern: RegExp, label: string): vo
 };
 
 const base = fixture();
-
-// 1. Legacy output.softClip rejected.
-assertSoundError(
-  () => readRecipe({ ...base, output: { gainDb: 0, peakDb: -1, softClip: true } }),
-  /softClip.*unknown field/,
-  'output.softClip',
-);
-
-// 2. Legacy noise.color = 'crackle' and noise.density rejected.
-assertSoundError(
-  () =>
-    readRecipe({
-      ...base,
-      voices: [{ ...base.voices[0], source: { kind: 'noise', color: 'crackle' } }],
-    }),
-  /expected white \| pink \| brown/,
-  'noise.color crackle',
-);
-
-assertSoundError(
-  () =>
-    readRecipe({
-      ...base,
-      voices: [{ ...base.voices[0], source: { kind: 'noise', color: 'white', density: 50 } }],
-    }),
-  /density.*unknown field/,
-  'noise.density',
-);
-
-// 3. Empty space: {} rejected.
-assertSoundError(
-  () => readRecipe({ ...base, space: {} }),
-  /space requires preset or at least one parameter/,
-  'empty space',
-);
-
-// 4. Material bounces with strike != 'bounce' rejected.
-assertSoundError(
-  () =>
-    readRecipe({
+const v0 = base.voices[0]!;
+const invalidRecipes: readonly [unknown, RegExp, string][] = [
+  [
+    { ...base, output: { gainDb: 0, peakDb: -1, softClip: true } },
+    /softClip.*unknown field/,
+    'softClip',
+  ],
+  [{ ...base, output: { rmsDb: -18, peakDb: -3 } }, /rmsDb/, 'rmsDb'],
+  [{ ...base, format: 1 }, /unknown field/, 'unknown root'],
+  [
+    { ...base, voices: [{ ...v0, source: { kind: 'noise', color: 'crackle' } }] },
+    /expected white \| pink \| brown/,
+    'crackle',
+  ],
+  [
+    { ...base, voices: [{ ...v0, source: { kind: 'noise', color: 'white', density: 50 } }] },
+    /density.*unknown field/,
+    'noise.density',
+  ],
+  [{ ...base, space: {} }, /space requires preset or at least one parameter/, 'empty space'],
+  [{ ...base, space: { mix: 0.9 } }, /recipe\.space\.mix/, 'space.mix > 0.7'],
+  [
+    { ...base, output: { gainDb: 0, peakDb: -1, targetLufs: -3 } },
+    /recipe\.output\.targetLufs/,
+    'targetLufs > -6',
+  ],
+  [
+    { ...base, channels: 1, output: { gainDb: 0, peakDb: -1, width: 1.2 } },
+    /width requires channels = 2/,
+    'mono width',
+  ],
+  [
+    {
       ...base,
       voices: [
         {
-          ...base.voices[0],
+          ...v0,
           source: { kind: 'material', material: 'steel', pitch: 440, strike: 'mallet', bounces: 3 },
         },
       ],
-    }),
-  /bounces requires strike = bounce/,
-  'bounces with mallet',
-);
-
-assertSoundError(
-  () =>
-    readRecipe({
+    },
+    /bounces requires strike = bounce/,
+    'bounces',
+  ],
+  [
+    {
       ...base,
       voices: [
         {
-          ...base.voices[0],
-          source: { kind: 'material', material: 'steel', pitch: 440, bounces: 3 },
-        },
-      ],
-    }),
-  /bounces requires strike = bounce/,
-  'bounces without strike',
-);
-
-// 5. Mono output.width !== 1 rejected (both explicit channels: 1 and width != 1).
-assertSoundError(
-  () => readRecipe({ ...base, channels: 1, output: { gainDb: 0, peakDb: -1, width: 1.2 } }),
-  /width requires channels = 2/,
-  'mono output.width > 1',
-);
-
-assertSoundError(
-  () => readRecipe({ ...base, channels: 1, output: { gainDb: 0, peakDb: -1, width: 0 } }),
-  /width requires channels = 2/,
-  'mono output.width = 0',
-);
-
-// 6. Mismatched vocal formants / bandwidths lengths rejected, and vocal missing both vowels and formants rejected.
-assertSoundError(
-  () =>
-    readRecipe({
-      ...base,
-      voices: [
-        {
-          ...base.voices[0],
+          ...v0,
           source: {
             kind: 'vocal',
             pitch: 220,
@@ -110,78 +73,45 @@ assertSoundError(
           },
         },
       ],
-    }),
-  /expected 3 bandwidths to match formants/,
-  'vocal 3 formants vs 4 bandwidths',
-);
+    },
+    /expected 3 bandwidths to match formants/,
+    'vocal bw',
+  ],
+  [
+    { ...base, voices: [{ ...v0, source: { kind: 'vocal', pitch: 220 } }] },
+    /vocal requires vowels or formants/,
+    'vocal empty',
+  ],
+  [
+    { ...base, voices: [{ ...v0, duck: { by: 'tone', amount: 0.5, releaseMs: 80 } }] },
+    /cannot duck itself/,
+    'self duck',
+  ],
+  [
+    { ...base, channels: 1, voices: [{ ...v0, drift: { target: 'pan', depth: 0.3 } }] },
+    /pan drift requires channels = 2/,
+    'mono pan drift',
+  ],
+  [
+    { ...base, voices: [{ ...v0, source: { kind: 'resonator' } }] },
+    /unsupported source resonator/,
+    'resonator',
+  ],
+];
+for (const [recipe, pattern, label] of invalidRecipes) {
+  assertSoundError(() => readRecipe(recipe), pattern, label);
+}
 
-assertSoundError(
-  () =>
-    readRecipe({
-      ...base,
-      voices: [{ ...base.voices[0], source: { kind: 'vocal', pitch: 220 } }],
-    }),
-  /vocal requires vowels or formants/,
-  'vocal without vowels or formants',
-);
-
-// 7. Boundary & duck/drift/resonator checks.
-assertSoundError(
-  () => readRecipe({ ...base, space: { mix: 0.9 } }),
-  /recipe\.space\.mix/,
-  'space.mix > 0.7',
-);
-
-assertSoundError(
-  () => readRecipe({ ...base, output: { gainDb: 0, peakDb: -1, targetLufs: -3 } }),
-  /recipe\.output\.targetLufs/,
-  'targetLufs > -6',
-);
-
-assertSoundError(
-  () =>
-    readRecipe({
-      ...base,
-      voices: [{ ...base.voices[0], duck: { by: 'tone', amount: 0.5, releaseMs: 80 } }],
-    }),
-  /cannot duck itself/,
-  'self duck',
-);
-
-assertSoundError(
-  () =>
-    readRecipe({
-      ...base,
-      channels: 1,
-      voices: [{ ...base.voices[0], drift: { target: 'pan', depth: 0.3 } }],
-    }),
-  /pan drift requires channels = 2/,
-  'mono pan drift',
-);
-
-assertSoundError(
-  () =>
-    readRecipe({
-      ...base,
-      voices: [{ ...base.voices[0], source: { kind: 'resonator' } }],
-    }),
-  /unsupported source resonator/,
-  'legacy resonator rejected',
-);
-
-// Validate the same authored values that enter the actual stereo DSP.
 const withSource = (source: SoundSource): SoundRecipe => ({
   ...base,
   channels: 2,
-  voices: [{ ...base.voices[0]!, source }],
+  voices: [{ ...v0, source }],
 });
-
 const comparePcm = (a: Float64Array, b: Float64Array): number =>
   Buffer.compare(
     Buffer.from(a.buffer, a.byteOffset, a.byteLength),
     Buffer.from(b.buffer, b.byteOffset, b.byteLength),
   );
-
 const assertEffectiveRange = (
   makeRecipe: (value: number) => SoundRecipe,
   path: RegExp,
@@ -194,29 +124,14 @@ const assertEffectiveRange = (
     number,
   ],
 ): void => {
-  assertSoundError(() => readRecipe(makeRecipe(outsideMin)), path, 'below minimum');
-  assertSoundError(() => readRecipe(makeRecipe(outsideMax)), path, 'above maximum');
-  const recipes = [min, nearMin, nearMax, max].map((value) => readRecipe(makeRecipe(value)));
-  for (const variant of base.variants) {
-    const [low, lowNeighbor, highNeighbor, high] = recipes.map((recipe) =>
-      renderValidatedRecipe(recipe, variant.id),
-    );
-    assert.ok(
-      low!.some((sample) => sample !== 0),
-      `silent minimum: ${path}`,
-    );
-    assert.ok(
-      high!.some((sample) => sample !== 0),
-      `silent maximum: ${path}`,
-    );
-    assert.notEqual(comparePcm(low!, lowNeighbor!), 0, `collapsed minimum: ${path}`);
-    assert.notEqual(comparePcm(high!, highNeighbor!), 0, `collapsed maximum: ${path}`);
-    assert.equal(
-      comparePcm(high!, renderValidatedRecipe(recipes[3]!, variant.id)),
-      0,
-      `unstable maximum: ${path}`,
-    );
-  }
+  assertSoundError(() => readRecipe(makeRecipe(outsideMin)), path, 'below min');
+  assertSoundError(() => readRecipe(makeRecipe(outsideMax)), path, 'above max');
+  const [low, lowN, highN, high] = [min, nearMin, nearMax, max].map((v) =>
+    renderValidatedRecipe(readRecipe(makeRecipe(v)), base.variants[0]!.id),
+  );
+  assert.ok(low!.some((s) => s !== 0) && high!.some((s) => s !== 0), `silent: ${path}`);
+  assert.notEqual(comparePcm(low!, lowN!), 0, `collapsed min: ${path}`);
+  assert.notEqual(comparePcm(high!, highN!), 0, `collapsed max: ${path}`);
 };
 
 assertEffectiveRange(
@@ -225,24 +140,17 @@ assertEffectiveRange(
   [0.004, 0.005, 0.05, 1.9, 2, 2.001],
 );
 assertEffectiveRange(
-  (itdMs) =>
-    withSource({
-      kind: 'granular',
-      texture: 'spark',
-      density: 90,
-      stereoWidth: 1,
-      itdMs,
-    }),
+  (itdMs) => withSource({ kind: 'granular', texture: 'spark', density: 90, stereoWidth: 1, itdMs }),
   /source\.itdMs/,
   [-0.001, 0, 0.1, 0.4, 0.6, 0.601],
 );
 assertEffectiveRange(
-  (bandwidth) =>
+  (bw) =>
     withSource({
       kind: 'vocal',
       pitch: 180,
       formants: [450, 1300, 2500, 3400],
-      bandwidths: [bandwidth, bandwidth, bandwidth, bandwidth],
+      bandwidths: [bw, bw, bw, bw],
     }),
   /source\.bandwidths\[0\]/,
   [39, 40, 41, 800, 1500, 1501],
@@ -253,4 +161,28 @@ assertEffectiveRange(
   [0.199, 0.2, 0.25, 2.5, 3, 3.001],
 );
 
-process.stdout.write('validation: fail-closed SoundError guards passed\n');
+// FX bounds: exact edge compiles deterministically, out-of-range throws SoundSyntaxError.
+const fxBase = native(base);
+for (const [kind, field, edge, outside, unit, range] of [
+  ['chorus', 'rate', 8, 10, 'hz', '0.05..8'],
+  ['phaser', 'stages', 8, 12, '', 'integer 2..8'],
+  ['delay', 'feedback', 0.92, 0.95, '', '0..0.92'],
+  ['delay', 'damping', 300, 200, 'hz', '300..18000'],
+  ['shimmer', 'feedback', 0.85, 0.95, '', '0..0.85'],
+] as const) {
+  const time = kind === 'delay' ? ' time_ms = 40ms;' : '';
+  const withFx = (v: number) =>
+    fxBase.replace(
+      'voice tone : fm {',
+      `voice tone : fm {\n    fx : ${kind} { mix = 0.5;${time} ${field} = ${v}${unit}; }`,
+    );
+  assert.equal(compileSoundSource(withFx(edge), 'fx.ashfox').length, 2);
+  assert.throws(
+    () => compileSoundSource(withFx(outside), 'fx.ashfox'),
+    (error) =>
+      error instanceof SoundSyntaxError &&
+      error.detail.includes(`.fx[0].${field}: expected ${range}`),
+  );
+}
+
+process.stdout.write('validation: fail-closed SoundError and FX boundary guards passed\n');

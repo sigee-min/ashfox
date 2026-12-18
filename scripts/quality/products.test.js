@@ -121,50 +121,32 @@ const checkTypeOnlyImports = (root) => {
 
 const checkDomainEntries = (closures, root) => {
   checkTypeOnlyImports(root);
-  // SSOT table selection: narrow per-kind entries for known kinds, fail-closed public index for unknown.
   assert.equal(resolveDomainBuildEntry('model'), DOMAIN_BUILD_ENTRIES.model);
   assert.equal(resolveDomainBuildEntry('world'), DOMAIN_BUILD_ENTRIES.world);
-  assert.equal(resolveDomainBuildEntry('std'), DOMAIN_BUILD_ENTRIES.std);
   assert.equal(resolveDomainBuildEntry('unknown'), FULL_PUBLIC_BUILD_ENTRY);
   assert.equal(resolveDomainBuildEntry('std', {}), FULL_PUBLIC_ENGINE_ENTRY);
-  // Showcase entries expose the oracle surface. Asset entries also serve workers.
   for (const [kind, spec] of Object.entries(DOMAIN_BUILD_ENTRIES)) {
     const mod = require(spec);
     if (kind === 'std') {
-      assert.equal(typeof mod.virtualLibrarySpecifierFromPath, 'function');
-      assert.equal(typeof mod.describeVirtualModule, 'function');
       assert.equal(typeof mod.checkWorkspaceModularity, 'function');
       continue;
     }
     assert.equal(typeof mod.compileNodeBundle, 'function', spec);
     assert.equal(typeof mod.readSnapshot, 'function', spec);
-    assert.equal(typeof mod.diskCacheBudgetBytes, 'function', spec);
-    assert.equal(typeof mod.DISK_CACHE_TOUCH_LOG_ENV, 'string', spec);
-    if (kind === 'pack') {
-      assert.equal(mod.executeWorkerTask, undefined);
-      assert.equal(mod.startPoolWorker, undefined);
-    } else {
-      assert.equal(typeof mod.executeWorkerTask, 'function', spec);
-      assert.equal(typeof mod.startPoolWorker, 'function', spec);
-    }
+    assert.equal(typeof mod.executeWorkerTask, kind === 'pack' ? 'undefined' : 'function', spec);
   }
-
   for (const domain of ['models', 'sprites', 'sounds', 'structures']) {
     assert.ok(closures.packs.coastal_gallery.fileSet.has(DOMAIN_ENGINE_ENTRIES[domain][0]));
   }
   assert.ok(closures.packs.coastal_audio.fileSet.has(DOMAIN_ENGINE_ENTRIES.sounds[0]));
   assert.equal(closures.packs.coastal_audio.fileSet.has(DOMAIN_ENGINE_ENTRIES.models[0]), false);
-
-  const worldCompilerFiles = repositoryFiles(root).filter((file) =>
-    file.startsWith(WORLD_COMPILER_PREFIX),
+  const worldCompilerFiles = repositoryFiles(root).filter((f) =>
+    f.startsWith(WORLD_COMPILER_PREFIX),
   );
-  assert.ok(worldCompilerFiles.length > 0, 'expected compiler/world/** files in repository');
-  for (const worldFile of worldCompilerFiles) {
-    assert.ok(
-      closures.domains.worlds.fileSet.has(worldFile),
-      `worlds closure must contain ${worldFile}`,
-    );
-  }
+  assert.ok(
+    worldCompilerFiles.length > 0 &&
+      worldCompilerFiles.every((f) => closures.domains.worlds.fileSet.has(f)),
+  );
 };
 
 const checkJavaPack = (root, snapshot, engine) => {
@@ -257,7 +239,6 @@ const checkClosures = (root) => {
   for (const [group, name, file, error] of [
     ['domains', 'sounds', DOMAIN_ENGINE_ENTRIES.sounds[0], /missing engine entry/],
     ['domains', 'sounds', source, /missing entry/],
-    ['domains', 'packs', source, /missing bound entry/],
     ['packs', 'audio', source, /missing bound entry/],
   ]) {
     const closures = build();

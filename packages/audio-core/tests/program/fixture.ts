@@ -1,5 +1,25 @@
 import type { Control, GainControl, SoundRecipe, SoundVoice } from '../../src/contract';
 
+export const goertzelPower = (
+  pcm: Float64Array,
+  hz: number,
+  start = 0,
+  end = pcm.length,
+  rate = 48000,
+): number => {
+  const omega = (2 * Math.PI * hz) / rate;
+  const coeff = 2 * Math.cos(omega);
+  let s1 = 0;
+  let s2 = 0;
+  const count = Math.max(1, end - start);
+  for (let i = start; i < end; i++) {
+    const s0 = pcm[i]! + coeff * s1 - s2;
+    s2 = s1;
+    s1 = s0;
+  }
+  return (s1 * s1 + s2 * s2 - coeff * s1 * s2) / (count * count);
+};
+
 export const envelope = (peak = 1): Control => ({
   domain: 'linear',
   interpolation: 'smooth',

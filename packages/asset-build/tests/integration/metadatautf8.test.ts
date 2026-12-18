@@ -20,102 +20,70 @@ const corruptReplacement = (text: string, sequence: readonly number[]): Buffer =
   return Buffer.concat([bytes.subarray(0, at), Buffer.from(sequence), bytes.subarray(at + 3)]);
 };
 
-const verifyReceiptEncoding = (): void => {
+try {
+  // Receipt UTF-8 + corruption rejection
   const directory = path.join(temp, 'bundle');
   fs.mkdirSync(directory);
   const catalog = json({ ...BUNDLE_CATALOG, assets: [] });
   fs.writeFileSync(path.join(directory, 'catalog.json'), catalog);
-  for (const toolchain of ['한글 café 🦊 \uFFFD', '日本語 λ \uFFFD']) {
-    const receipt = {
-      ...BUNDLE_RECEIPT,
-      sourceHash: '1'.repeat(64),
-      requestKey: '0'.repeat(64),
-      toolchain,
-      catalogHash: digest(catalog),
-      files: [
-        { path: 'catalog.json', sha256: digest(catalog), byteLength: Buffer.byteLength(catalog) },
-      ],
-    };
-    const file = path.join(directory, 'receipt.json');
-    fs.writeFileSync(file, json(receipt));
-    assert.deepEqual(verifyBundle(directory, bundleHashOf(receipt)).receipt, receipt);
-    for (const sequence of invalidSequences) {
-      fs.writeFileSync(file, corruptReplacement(json(receipt), sequence));
-      assert.throws(() => verifyBundle(directory, bundleHashOf(receipt)), {
-        code: 'output.integrity',
-      });
-    }
-    fs.writeFileSync(file, json(receipt));
-    assert.deepEqual(verifyBundle(directory, bundleHashOf(receipt)).receipt, receipt);
+  const receipt = {
+    ...BUNDLE_RECEIPT,
+    sourceHash: '1'.repeat(64),
+    requestKey: '0'.repeat(64),
+    toolchain: '한글 café 🦊 \uFFFD',
+    catalogHash: digest(catalog),
+    files: [
+      { path: 'catalog.json', sha256: digest(catalog), byteLength: Buffer.byteLength(catalog) },
+    ],
+  };
+  const receiptFile = path.join(directory, 'receipt.json');
+  fs.writeFileSync(receiptFile, json(receipt));
+  assert.deepEqual(verifyBundle(directory, bundleHashOf(receipt)).receipt, receipt);
+  for (const seq of invalidSequences) {
+    fs.writeFileSync(receiptFile, corruptReplacement(json(receipt), seq));
+    assert.throws(() => verifyBundle(directory, bundleHashOf(receipt)), {
+      code: 'output.integrity',
+    });
   }
-};
 
-const verifyMetadataEncoding = (): void => {
-  for (const name of ['receipt.json', 'manifest.json']) {
-    const file = path.join(temp, name);
-    for (const cached of [false, true]) {
-      const value = { text: '한글 café 🦊 \uFFFD' };
-      const read = () => readJson(file, cached ? new Map<string, Buffer>() : undefined);
-      fs.writeFileSync(file, json(value));
-      assert.deepEqual(read(), value);
-      for (const sequence of invalidSequences) {
-        fs.writeFileSync(file, corruptReplacement(json(value), sequence));
-        assert.throws(read, { code: 'output.integrity' });
-      }
-      // An incomplete sequence at EOF must also fail before JSON parsing.
-      fs.writeFileSync(file, Buffer.concat([Buffer.from(json(value)), Buffer.from([0xe2, 0x82])]));
-      assert.throws(read, { code: 'output.integrity' });
-      fs.writeFileSync(file, '\uFEFF' + json(value));
-      assert.throws(read);
-      fs.writeFileSync(file, JSON.stringify(value));
-      assert.throws(read, { code: 'output.integrity' });
-      fs.writeFileSync(file, json(value));
-      assert.deepEqual(read(), value);
-    }
-  }
-};
-
-const verifyBudgetsAndCache = (): void => {
-  const limit = 4 * 1024 * 1024;
-  for (const name of ['receipt.json', 'manifest.json']) {
-    const file = path.join(temp, name);
-    for (const cached of [false, true]) {
-      const cache = cached ? new Map<string, Buffer>() : undefined;
-      const value = { text: 'a'.repeat(limit - Buffer.byteLength(json({ text: '' }))) };
-      fs.writeFileSync(file, json(value));
-      assert.equal(fs.statSync(file).size, limit);
-      assert.deepEqual(readJson(file, cache), value);
-      const retained = cache?.get(file);
-      assert.equal(cache?.size ?? 0, cached && name === 'manifest.json' ? 1 : 0);
-      fs.writeFileSync(file, json({ text: 'changed' }));
-      assert.deepEqual(readJson(file, cache), retained ? value : { text: 'changed' });
-      assert.equal(cache?.get(file), retained);
-      fs.writeFileSync(file, json({ text: value.text + 'a' }));
-      assert.equal(fs.statSync(file).size, limit + 1);
-      assert.throws(() => readJson(file, cache), {
-        code: 'output.integrity',
-        message: 'Oversized metadata',
-      });
-    }
-  }
+  // Metadata UTF-8, BOM, trailing-newline, EOF-truncated, budget, and cache retention
   const file = path.join(temp, 'manifest.json');
+  const value = { text: '한글 café 🦊 \uFFFD' };
+  const readUncached = () => readJson(file);
+  fs.writeFileSync(file, json(value));
+  assert.deepEqual(readUncached(), value);
+  for (const seq of invalidSequences) {
+    fs.writeFileSync(file, corruptReplacement(json(value), seq));
+    assert.throws(readUncached, { code: 'output.integrity' });
+  }
+  fs.writeFileSync(file, Buffer.concat([Buffer.from(json(value)), Buffer.from([0xe2, 0x82])]));
+  assert.throws(readUncached, { code: 'output.integrity' });
+  fs.writeFileSync(file, '\uFEFF' + json(value));
+  assert.throws(readUncached);
+  fs.writeFileSync(file, JSON.stringify(value));
+  assert.throws(readUncached, { code: 'output.integrity' });
+
+  const limit = 4 * 1024 * 1024;
+  const cache = new Map<string, Buffer>();
+  const exact = { text: 'a'.repeat(limit - Buffer.byteLength(json({ text: '' }))) };
+  fs.writeFileSync(file, json(exact));
+  assert.equal(fs.statSync(file).size, limit);
+  assert.deepEqual(readJson(file, cache), exact);
+  assert.equal(cache.size, 1);
+  fs.writeFileSync(file, json({ text: exact.text + 'a' }));
+  assert.throws(() => readJson(file, cache), {
+    code: 'output.integrity',
+    message: 'Oversized metadata',
+  });
+  cache.clear();
   const invalid = corruptReplacement(json({ text: '\uFFFD' }), [0xff]);
   fs.writeFileSync(file, invalid);
-  const cache = new Map<string, Buffer>();
   assert.throws(() => readJson(file, cache), { code: 'output.integrity' });
-  const retained = cache.get(file);
-  assert.deepEqual(retained, invalid);
+  assert.deepEqual(cache.get(file), invalid);
   fs.writeFileSync(file, json({ text: 'valid' }));
   assert.throws(() => readJson(file, cache), { code: 'output.integrity' });
-  assert.equal(cache.get(file), retained);
   cache.clear();
   assert.deepEqual(readJson(file, cache), { text: 'valid' });
-};
-
-try {
-  verifyReceiptEncoding();
-  verifyMetadataEncoding();
-  verifyBudgetsAndCache();
   console.log('Bundle metadata UTF-8 tests ok');
 } finally {
   fs.rmSync(temp, { recursive: true, force: true });

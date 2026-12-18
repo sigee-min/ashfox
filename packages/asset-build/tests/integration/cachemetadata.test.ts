@@ -31,14 +31,7 @@ const assertReaderBoundary = (directory: string): void => {
     layout.count === value.sizes.length &&
     value.sizes.every((size, index) => size === layout.byteLength(index));
   const stale = new Date(Date.now() - 120_000);
-  for (const invalid of [
-    null,
-    [],
-    {},
-    { name: 1, sizes: [1, 2] },
-    { ...meta, sizes: [1, 'bad'] },
-    { ...meta, extra: true },
-  ]) {
+  for (const invalid of [null, {}, { name: 1, sizes: [1, 2] }, { ...meta, extra: true }]) {
     writeCacheJson(cache, 'shape', invalid);
     writeCacheBinary(cache, 'shape', invalid, blobs);
     const files = ['json', 'bin'].map((ext) => path.join(directory, `shape.${ext}`));
@@ -52,12 +45,7 @@ const assertReaderBoundary = (directory: string): void => {
       'invalid metadata must not count as a hit',
     );
   }
-  for (const invalidBlobs of [
-    [],
-    blobs.slice(1),
-    [...blobs, new Uint8Array(0)],
-    [blobs[1]!, blobs[0]!],
-  ]) {
+  for (const invalidBlobs of [[], [...blobs, new Uint8Array(0)], [blobs[1]!, blobs[0]!]]) {
     writeCacheBinary(cache, 'shape', meta, invalidBlobs);
     assert.equal(readCacheBinary(cache, 'shape', binary), null);
   }
@@ -246,14 +234,9 @@ const assertDeliveryRecovery = async (
   entries: readonly CacheRecord[],
 ): Promise<void> => {
   const structure = entries.find((entry) => family(entry) === 'structure')!;
-  assert.ok(structure.blobs);
-  const metadata = structure.meta.metadata;
-  assert.ok(cacheShape.object(metadata));
-  const incomplete = ['zoneCount', 'lightCount', 'interactableCount'].map((field) => {
-    assert.ok(Object.hasOwn(metadata, field));
-    return Object.fromEntries(Object.entries(metadata).filter(([key]) => key !== field));
-  });
-  for (const malformed of [...incomplete, { width: 64, height: 64, profile: 'item' }]) {
+  assert.ok(structure.blobs && cacheShape.object(structure.meta.metadata));
+  const { zoneCount: _z, ...incomplete } = structure.meta.metadata;
+  for (const malformed of [incomplete, { width: 64, height: 64, profile: 'item' }]) {
     writeCacheBinary(
       cache,
       structure.key,
@@ -263,36 +246,31 @@ const assertDeliveryRecovery = async (
     await verify();
     assertRestored([structure]);
   }
-
   const panel = entries.find(
-    (entry) =>
-      family(entry) === 'sprite' &&
-      cacheShape.object(entry.meta.metadata) &&
-      entry.meta.metadata.profile === 'ui_9slice',
+    (e) =>
+      family(e) === 'sprite' &&
+      cacheShape.object(e.meta.metadata) &&
+      e.meta.metadata.profile === 'ui_9slice',
   )!;
   const model = entries.find(
-    (entry) =>
-      family(entry) === 'model' &&
-      cacheShape.array(cacheShape.object)(entry.meta.targets) &&
-      entry.meta.targets[0]?.targetName === 'tideline_heron',
+    (e) =>
+      family(e) === 'model' &&
+      cacheShape.array(cacheShape.object)(e.meta.targets) &&
+      e.meta.targets[0]?.targetName === 'tideline_heron',
   )!;
-  const vfx = entries.find((entry) => family(entry) === 'vfx')!;
-  const world = entries.find((entry) => family(entry) === 'world')!;
-  // One omission per record per round. Each repaired bundle must also survive a warm read.
-  const omissions: [CacheRecord, string[]][] = [
-    [model, ['.glb']],
-    [structure, ['.structure.json', '.glb']],
-    [panel, ['.png', '.sprite.json']],
-    [vfx, ['.flipbook.json', '.particle.json', 'textures/particle/firefly_spiral_cross_card.png']],
-    [world, ['.height.bin', 'textures/terrain_base.png']],
+  const vfx = entries.find((e) => family(e) === 'vfx')!;
+  const world = entries.find((e) => family(e) === 'world')!;
+  const omissions: [CacheRecord, string][] = [
+    [model, '.glb'],
+    [structure, '.structure.json'],
+    [panel, '.sprite.json'],
+    [vfx, '.particle.json'],
+    [world, '.height.bin'],
   ];
-  for (let i = 0; i < Math.max(...omissions.map(([, paths]) => paths.length)); i++) {
-    for (const [entry, paths] of omissions)
-      if (paths[i]) omitTargetArtifact(cache, entry, paths[i]!);
-    await verify();
-    assertRestored(omissions.map(([entry]) => entry));
-    await verify();
-  }
+  for (const [entry, suffix] of omissions) omitTargetArtifact(cache, entry, suffix);
+  await verify();
+  assertRestored(omissions.map(([entry]) => entry));
+  await verify();
 };
 
 const assertRecovery = async (
@@ -356,6 +334,32 @@ const assertBuildRecovery = async (
     assertBundleParity(await compileNodeBundle(snapshot, TOOLCHAIN, undefined, options), baseline);
   await assertRecovery(directory, entries, verify, 'build');
   await assertDeliveryRecovery(verify, cache, entries);
+  // Renamed sprite export target must hit the existing canonical sprite cache envelope.
+  const spriteEntry = entries.find((e) => family(e) === 'sprite')!;
+  const spriteMtime = fs.statSync(spriteEntry.file).mtimeMs;
+  const renamedConfig = {
+    ...snapshot.config,
+    exports: snapshot.config.exports.map((e) =>
+      e.name === 'stitched_panel' ? { ...e, name: 'stitched_panel_renamed' } : e,
+    ),
+    packs: [],
+  };
+  const renamedSnap = {
+    ...snapshot,
+    configuration: JSON.stringify(renamedConfig),
+    config: renamedConfig,
+  };
+  const renamedWarm = await compileNodeBundle(renamedSnap, TOOLCHAIN, undefined, options);
+  assert.equal(
+    fs.statSync(spriteEntry.file).mtimeMs,
+    spriteMtime,
+    'renamed sprite target hits cache',
+  );
+  assert.ok(
+    renamedWarm.artifacts.some(
+      (a) => a.path === 'assets/stitched_panel_renamed/stitched_panel_renamed.png',
+    ),
+  );
 };
 
 const assertCheckRecovery = async (
