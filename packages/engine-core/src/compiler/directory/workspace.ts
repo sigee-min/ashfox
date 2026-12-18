@@ -141,7 +141,10 @@ export interface DirectoryResources {
 // --- Workspace source-verified parse caches & edge index ---
 
 const unitSources = new WeakMap<object, string>();
-const topKindSources = new WeakMap<Map<string, string | undefined>, Map<string, string>>();
+const topKindEntries = new WeakMap<
+  Map<string, string | undefined>,
+  Map<string, { readonly source: string; readonly kind: string | undefined }>
+>();
 const edgeCacheByPackages = new WeakMap<
   DirectoryWorkspace['packages'],
   Map<string, string | null>
@@ -158,7 +161,7 @@ export const readUnit = <T extends object>(
   path: string,
 ): T => {
   const cached = units?.get(path);
-  if (cached && (!unitSources.has(cached) || unitSources.get(cached) === source)) return cached;
+  if (cached && unitSources.get(cached) === source) return cached;
   const unit = parse(source, path);
   if (units) {
     units.set(path, unit);
@@ -173,15 +176,23 @@ export const readTopKind = (
   topKinds?: Map<string, string | undefined>,
 ): string | undefined => {
   if (!topKinds) return programTopKind(source);
-  let sources = topKindSources.get(topKinds);
-  if (sources?.get(filePath) === source && topKinds.has(filePath)) return topKinds.get(filePath);
+  let entries = topKindEntries.get(topKinds);
+  const cached = entries?.get(filePath);
+  if (
+    cached &&
+    cached.source === source &&
+    topKinds.has(filePath) &&
+    topKinds.get(filePath) === cached.kind
+  ) {
+    return cached.kind;
+  }
   const kind = programTopKind(source);
   topKinds.set(filePath, kind);
-  if (!sources) {
-    sources = new Map();
-    topKindSources.set(topKinds, sources);
+  if (!entries) {
+    entries = new Map();
+    topKindEntries.set(topKinds, entries);
   }
-  sources.set(filePath, source);
+  entries.set(filePath, { source, kind });
   return kind;
 };
 
@@ -226,6 +237,7 @@ export const createSpriteWorkspaceCache = (): SpriteWorkspaceCache => ({
 
 export const createDirectoryWorkspaceCache = (): DirectoryWorkspaceCache => ({
   readUnit,
+  readTopKind,
   recordModules: new Map(),
   topKinds: new Map(),
   inspected: new Map(),

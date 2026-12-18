@@ -7,6 +7,16 @@ import {
   compileSpriteDocument,
   parseSpriteSource,
 } from '../../src';
+import {
+  createDirectoryWorkspaceCache,
+  inspectCachedSource,
+  readTopKind,
+  readUnit,
+} from '../../src/compiler/directory/workspace';
+import { parseAssetSource } from '../../src/project/program/asset/parse';
+import { programTopKind } from '../../src/project/program/syntax/lex';
+import { exportDirectoryWorkspace } from '../../src/export/directory';
+import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { compileDirectoryWorkspace } from '../support/camera';
 import { makeDirectoryConfig } from './harness';
 import { DEFAULT_WORKSPACE_LIMITS } from '../../src/project/workspace';
@@ -519,4 +529,76 @@ if (!missingDepResult.ok) {
   );
   assert.equal(diag.location?.line, 3);
   assert.ok(diag.location?.span);
+}
+
+{
+  const geckoPath = 'shop.ashfox';
+  const geckoSource = sliceFiles.find(
+    (f) => f.path === 'assets/models/climbing_gecko.ashfox',
+  )!.source;
+  const editedGeckoSource = geckoSource.replace('model climbing_gecko', 'model gecko_two');
+  assert.notEqual(editedGeckoSource, geckoSource);
+
+  // (a) model climbing_gecko -> model gecko_two after inspectCachedSource on the same cache and path
+  const modelCache = createDirectoryWorkspaceCache();
+  assert.equal(inspectCachedSource(geckoSource, geckoPath, modelCache).id, 'climbing_gecko');
+  const firstUnit = readUnit(modelCache.assetUnits, parseAssetSource, geckoSource, geckoPath);
+  const unchangedUnit = readUnit(modelCache.assetUnits, parseAssetSource, geckoSource, geckoPath);
+  assert.strictEqual(unchangedUnit, firstUnit);
+  const editedUnit = readUnit(
+    modelCache.assetUnits,
+    parseAssetSource,
+    editedGeckoSource,
+    geckoPath,
+  );
+  const freshEditedUnit = parseAssetSource(editedGeckoSource, geckoPath);
+  assert.equal(editedUnit.unit?.id, freshEditedUnit.unit?.id);
+  assert.equal(editedUnit.unit?.id, 'gecko_two');
+  assert.deepEqual(editedUnit, freshEditedUnit);
+
+  // An unverified entry without source provenance must never authorize reuse.
+  const unverifiedUnits = new Map([[geckoPath, parseAssetSource(geckoSource, geckoPath)]]);
+  const verifiedEdited = readUnit(unverifiedUnits, parseAssetSource, editedGeckoSource, geckoPath);
+  assert.equal(verifiedEdited.unit?.id, 'gecko_two');
+  assert.deepEqual(verifiedEdited, freshEditedUnit);
+
+  // (b) sprite -> model inspection -> repeat sprite lookup on the same cache and path
+  const kindCache = createDirectoryWorkspaceCache();
+  const spriteHeader = 'ashfox 1\nsprite shop_icon {\n}\n';
+  assert.equal(
+    readTopKind(geckoPath, spriteHeader, kindCache.topKinds),
+    programTopKind(spriteHeader),
+  );
+  assert.equal(inspectCachedSource(geckoSource, geckoPath, kindCache).kind, 'model');
+  assert.equal(
+    readTopKind(geckoPath, spriteHeader, kindCache.topKinds),
+    programTopKind(spriteHeader),
+  );
+  assert.equal(readTopKind(geckoPath, spriteHeader, kindCache.topKinds), 'sprite');
+
+  // Directory compilation with and without caching produces identical build identity and products.
+  const cachedCompile = exportDirectoryWorkspace(
+    sliceConfigSource,
+    sliceFiles,
+    evaluateStructureQuality,
+    true,
+    stdLibs,
+  );
+  const uncachedCompile = exportDirectoryWorkspace(
+    sliceConfigSource,
+    sliceFiles,
+    evaluateStructureQuality,
+    false,
+    stdLibs,
+  );
+  assert.equal(cachedCompile.ok, true);
+  assert.equal(uncachedCompile.ok, true);
+  if (cachedCompile.ok && uncachedCompile.ok) {
+    assert.equal(cachedCompile.sourceHash, uncachedCompile.sourceHash);
+    assert.equal(cachedCompile.buildKey, uncachedCompile.buildKey);
+    assert.deepEqual(
+      cachedCompile.products.map((p) => `${p.kind}:${p.entry.packageName}:${p.entry.entryName}`),
+      uncachedCompile.products.map((p) => `${p.kind}:${p.entry.packageName}:${p.entry.entryName}`),
+    );
+  }
 }
