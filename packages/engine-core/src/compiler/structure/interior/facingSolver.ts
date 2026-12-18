@@ -428,12 +428,15 @@ const roomCenterDot = (rect: CellRect, facing: CardinalFacing, env: FacingSolveE
   );
 };
 
-const scoreSeatFacing = (
+type FacingOpenFn = (x: number, z: number) => boolean;
+
+const scoreWallAwareFacing = (
   spec: InteriorPropSpec,
   facing: CardinalFacing,
   rect: CellRect,
   env: FacingSolveEnv,
   index: FacingIndex,
+  scoreClear: (effFacing: CardinalFacing, open: FacingOpenFn) => number,
 ): number => {
   const effFacing = effectiveFacingFor(facing, spec.rotation_deg);
   const wallHits = frontCellsOfRect(rect, effFacing).filter(([x, z]) =>
@@ -442,39 +445,42 @@ const scoreSeatFacing = (
   if (wallHits > 0) return -1000 * wallHits;
   const base =
     (roomCenterDot(rect, effFacing, env) > 0 ? 10 : 0) + (facing === spec.facing ? 4 : 0);
-  const focal = findFocalAlongRay(rect, effFacing, spec.at[1], spec.id, env, index, 2);
-  const open = (x: number, z: number): boolean =>
+  const open: FacingOpenFn = (x, z) =>
     isCellOpenForFacing(env, x, z, propAccessY(env.room, spec), spec.id, index, spec.zone_id);
-  const access = hasSeatEntryAccess(rect, effFacing, focal?.dist === 1, open) ? 40 : -500;
-  const sameGroup = Boolean(focal && spec.group_id && focal.prop.group_id === spec.group_id);
-  const focalScore = !focal ? 0 : focal.dist === 1 ? (sameGroup ? 200 : 140) : sameGroup ? 130 : 90;
-  return base + focalScore + access;
+  return base + scoreClear(effFacing, open);
 };
 
-const scoreAnchoredFacing = (
+const scoreSeatClear = (
   spec: InteriorPropSpec,
-  facing: CardinalFacing,
   rect: CellRect,
   env: FacingSolveEnv,
   index: FacingIndex,
+  effFacing: CardinalFacing,
+  open: FacingOpenFn,
 ): number => {
-  const effFacing = effectiveFacingFor(facing, spec.rotation_deg);
-  const wallHits = frontCellsOfRect(rect, effFacing).filter(([x, z]) =>
+  const focal = findFocalAlongRay(rect, effFacing, spec.at[1], spec.id, env, index, 2);
+  const access = hasSeatEntryAccess(rect, effFacing, focal?.dist === 1, open) ? 40 : -500;
+  const sameGroup = Boolean(focal && spec.group_id && focal.prop.group_id === spec.group_id);
+  const focalScore = !focal ? 0 : focal.dist === 1 ? (sameGroup ? 200 : 140) : sameGroup ? 130 : 90;
+  return focalScore + access;
+};
+
+const scoreAnchoredClear = (
+  spec: InteriorPropSpec,
+  rect: CellRect,
+  env: FacingSolveEnv,
+  effFacing: CardinalFacing,
+  open: FacingOpenFn,
+): number => {
+  const backed = backCellsOfRect(rect, effFacing).some(([x, z]) =>
     isWallOrPartitionCell(env, x, z, spec.at[1], spec.zone_id),
-  ).length;
-  if (wallHits > 0) return -1000 * wallHits;
-  const open = (x: number, z: number): boolean =>
-    isCellOpenForFacing(env, x, z, propAccessY(env.room, spec), spec.id, index, spec.zone_id);
-  let score = (roomCenterDot(rect, effFacing, env) > 0 ? 10 : 0) + (facing === spec.facing ? 4 : 0);
-  if (
-    backCellsOfRect(rect, effFacing).some(([x, z]) =>
-      isWallOrPartitionCell(env, x, z, spec.at[1], spec.zone_id),
-    )
-  ) {
-    score += 120;
-  }
-  if (isWallBackedFrontBlockedWithOpenBack(spec, rect, effFacing, open)) score -= 400;
-  return score + (blockedAccessSides(spec, rect, open, effFacing) === 0 ? 80 : -400);
+  );
+  const penalty = isWallBackedFrontBlockedWithOpenBack(spec, rect, effFacing, open) ? -400 : 0;
+  return (
+    (backed ? 120 : 0) +
+    penalty +
+    (blockedAccessSides(spec, rect, open, effFacing) === 0 ? 80 : -400)
+  );
 };
 
 /** Only ranks legal poses. Committed positions replace authored hints in the ray index. */
@@ -492,9 +498,15 @@ export const createFacingScorer = (
       if (!isSeat(spec) && !spec.profile?.access.length) return pose.facing === spec.facing ? 4 : 0;
       env ??= { room, ...structure, ...buildReachability() };
       const rect = propCellRect(pose);
-      if (isSeat(spec)) return scoreSeatFacing(spec, pose.facing, rect, env, index);
+      if (isSeat(spec)) {
+        return scoreWallAwareFacing(spec, pose.facing, rect, env, index, (eff, open) =>
+          scoreSeatClear(spec, rect, env!, index, eff, open),
+        );
+      }
       if (spec.profile?.access.length === 1 && spec.profile.access[0] === 'north') {
-        return scoreAnchoredFacing(spec, pose.facing, rect, env, index);
+        return scoreWallAwareFacing(spec, pose.facing, rect, env, index, (eff, open) =>
+          scoreAnchoredClear(spec, rect, env!, eff, open),
+        );
       }
       const open = (x: number, z: number): boolean =>
         isCellOpenForFacing(env!, x, z, propAccessY(room, spec), spec.id, index, spec.zone_id);

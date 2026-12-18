@@ -3,10 +3,7 @@ import { kitColumns } from './kitStamp';
 import { WORLD_HEIGHT_LIMIT, WORLD_MAX_FOUNDATION_BLOCKS } from '../../project/world/limits';
 import type { CardinalFacing } from '../../project/structure/contract';
 import type {
-  WorldCompiledBridge,
-  WorldCompiledCave,
   WorldCompiledPlacement,
-  WorldCompiledRoad,
   WorldCompiledSettlement,
   WorldProduct,
   WorldStructureRef,
@@ -19,31 +16,16 @@ import type {
 import { placementWorldDirection, placementWorldPoint } from './footprint';
 import { fbm2d, hash2d } from '../../math/noise';
 import { gridWorldCoord, sampleGridBilinear, sampleVoxelColumnElevation } from './noise';
-import { collectRoadSlopeBlocks } from './roadSlabs';
+import { collectRoadSlopeBlocks, type RoadSlabsInput } from './roadSlabs';
 import { missingDoorSteps } from './village/facade';
 import { isUnbuiltGround } from './village/shell';
 
-interface CivilBlocksInput {
+interface CivilBlocksInput extends RoadSlabsInput {
   readonly rejectFoundation: (actual: string, expected: string) => never;
-  readonly settlements: readonly WorldCompiledSettlement[];
   readonly structures: NonNullable<WorldProduct['structures']>;
-  readonly bridges: readonly WorldCompiledBridge[];
-  readonly roads: readonly WorldCompiledRoad[];
-  readonly caves?: readonly WorldCompiledCave[];
-  readonly heights: Float32Array;
   readonly baseHeights: Float32Array;
-  readonly roadMask: Float32Array;
-  readonly roadSurface: Uint8Array;
-  readonly roadBindings: import('./biomeProfiles').RoadBindings;
   readonly biomes?: Uint8Array;
   readonly biomeProfiles?: import('./biomeProfiles').BiomeProfiles;
-  readonly riverMask: Float32Array;
-  readonly waterLevel: Float32Array;
-  readonly seaLevel: number;
-  readonly cavePortalMask?: Uint8Array;
-  readonly gridSize: number;
-  readonly size: number;
-  readonly chunkSize: number;
 }
 
 const FACING_DEG = { north: 0, east: 90, south: 180, west: 270 } as const;

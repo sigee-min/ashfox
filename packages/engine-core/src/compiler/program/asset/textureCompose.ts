@@ -60,9 +60,10 @@ import {
   gridDetails,
   hashText,
   maskFor,
-  paint,
   properties,
   readBoundedRatio,
+  shiftRampTone,
+  type PatternApplyCtx,
   readGrainModeProperty,
   readInteger,
   readRole,
@@ -561,16 +562,8 @@ const applyAoRegion = (
   }
 };
 
-const applyAoPattern = (
-  statement: PatternStatement,
-  entries: ReadonlyMap<string, ProgramProperty>,
-  chartKey: string,
-  regions: readonly TextureRegion[],
-  context: TextureExpressionContext,
-  grid: PaintGrid,
-  scene: TextureSceneContext | undefined,
-  report: TextureReporter,
-): boolean => {
+const applyAoPattern = (p: PatternApplyCtx): boolean => {
+  const { statement, entries, chartKey, regions, context, grid, scene, report } = p;
   const strength = readBoundedRatio(entries.get('strength'), 0.8, 'AO strength', context, report);
   const radius = readAoRadius(entries.get('radius'), context, report);
   if (strength === null || radius === null) return false;
@@ -704,31 +697,22 @@ const applyPatternStatement = (
     report,
   );
   if (entries === null) return false;
-  if (statement.algorithm === 'gradient') {
-    return applyGradientPattern(
-      statement,
-      entries,
-      chartKey,
-      regions,
-      prepared.palette,
-      context,
-      grid,
-      scene,
-      report,
-    );
-  }
-  if (statement.algorithm === 'border') {
-    return applyBorderPattern(statement, entries, regions, prepared.palette, context, grid, report);
-  }
-  if (statement.algorithm === 'stripe') {
-    return applyStripePattern(statement, entries, regions, prepared.palette, context, grid, report);
-  }
-  if (statement.algorithm === 'ao') {
-    return applyAoPattern(statement, entries, chartKey, regions, context, grid, scene, report);
-  }
-  if (statement.algorithm === 'edge') {
-    return applyEdgePattern(statement, entries, regions, context, grid, report);
-  }
+  const p: PatternApplyCtx = {
+    statement,
+    entries,
+    chartKey,
+    regions,
+    palette: prepared.palette,
+    context,
+    grid,
+    scene,
+    report,
+  };
+  if (statement.algorithm === 'gradient') return applyGradientPattern(p);
+  if (statement.algorithm === 'border') return applyBorderPattern(p);
+  if (statement.algorithm === 'stripe') return applyStripePattern(p);
+  if (statement.algorithm === 'ao') return applyAoPattern(p);
+  if (statement.algorithm === 'edge') return applyEdgePattern(p);
   const settings = readBlotchSettings(statement, entries, prepared.palette, context, report);
   return settings !== null && applyPattern(grid, regions, settings, report, statement.span);
 };
@@ -1383,16 +1367,17 @@ const painterlyToneAt = (
 };
 
 const applyPainterlyTone = (grid: PaintGrid, regions: readonly TextureRegion[]): void => {
-  forEachMutableRampTexel(grid, regions, (r, x, y, idx, rid) => {
-    const delta = painterlyToneAt(r.direction, x, y, r.width, r.height) - 2;
-    paint(
+  forEachMutableRampTexel(grid, regions, (r, x, y, idx, rid) =>
+    shiftRampTone(
       grid,
-      r.x + x,
-      r.y + y,
+      r,
+      x,
+      y,
+      idx,
       rid,
-      Math.max(0, Math.min(4, grid.tones[idx]! + delta)) as PaintTone,
-    );
-  });
+      painterlyToneAt(r.direction, x, y, r.width, r.height) - 2,
+    ),
+  );
 };
 
 const runOneStatement = (

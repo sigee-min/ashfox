@@ -11,14 +11,16 @@ import { isWallCellFree } from './millwork';
 import type { IntVec3 } from '../../../project/structure/contract';
 import { type StructureCatalog } from '../tiles';
 
-const emitSconce = (
+type WallDecorEmitter = (
   wc: WallSpan,
   u: number,
   fy: number,
   p: TileTuple,
   input: WallInput,
   out: SubVoxelBoxIR[],
-): void => {
+) => void;
+
+const emitSconce: WallDecorEmitter = (wc, u, fy, p, input, out) => {
   const u0 = u * SUBVOXEL_UNITS_PER_BLOCK;
   const id = `ws_${wc.wall}_${u}`;
   const parts = [
@@ -50,14 +52,7 @@ const emitSconce = (
   for (const part of parts) out.push({ ...part, contactShade: false });
 };
 
-const emitFocalTapestry = (
-  wc: WallSpan,
-  u: number,
-  fy: number,
-  p: TileTuple,
-  input: WallInput,
-  out: SubVoxelBoxIR[],
-): void => {
+const emitFocalTapestry: WallDecorEmitter = (wc, u, fy, p, input, out) => {
   const u0 = u * SUBVOXEL_UNITS_PER_BLOCK;
   const id = `wt_${wc.wall}_${u}`;
   out.push(
@@ -86,14 +81,7 @@ const emitFocalTapestry = (
   );
 };
 
-const emitHangingRail = (
-  wc: WallSpan,
-  u: number,
-  fy: number,
-  p: TileTuple,
-  input: WallInput,
-  out: SubVoxelBoxIR[],
-): void => {
+const emitHangingRail: WallDecorEmitter = (wc, u, fy, p, input, out) => {
   const u0 = u * SUBVOXEL_UNITS_PER_BLOCK;
   const id = `wkr_${wc.wall}_${u}`;
   out.push(
@@ -115,14 +103,7 @@ const emitHangingRail = (
   );
 };
 
-const emitHookRack = (
-  wc: WallSpan,
-  u: number,
-  fy: number,
-  p: TileTuple,
-  input: WallInput,
-  out: SubVoxelBoxIR[],
-): void => {
+const emitHookRack: WallDecorEmitter = (wc, u, fy, p, input, out) => {
   const u0 = u * SUBVOXEL_UNITS_PER_BLOCK;
   const id = `wtr_${wc.wall}_${u}`;
   out.push(

@@ -165,18 +165,25 @@ const collectJunctionPoints = (paths: readonly RoadPath2d[]): readonly JunctionP
   return joints;
 };
 
-const stampPlateauDisk = (
-  jt: JunctionPt,
-  heights: Float32Array,
-  waterLevel: Float32Array,
-  riverMask: Float32Array,
-  floodFloor: Float32Array | undefined,
-  lockedPads: Uint8Array,
-  gridSize: number,
-  size: number,
-  cellSize: number,
-  seaLevel: number,
-): void => {
+interface JunctionPlateauCtx {
+  readonly heights: Float32Array;
+  readonly water: {
+    readonly waterLevel: Float32Array;
+    readonly riverMask: Float32Array;
+    readonly floodFloor?: Float32Array;
+  };
+  readonly lockedPads: Uint8Array;
+  readonly gridSize: number;
+  readonly cellSize: number;
+  readonly source: {
+    readonly terrain: { readonly size: number; readonly seaLevel: number };
+  };
+}
+
+const stampPlateauDisk = (jt: JunctionPt, ctx: JunctionPlateauCtx): void => {
+  const { heights, water, lockedPads, gridSize, cellSize } = ctx;
+  const { size, seaLevel } = ctx.source.terrain;
+  const { waterLevel, riverMask, floodFloor } = water;
   const cIdx = worldGridIndex({ gridSize, size, cellSize }, jt.x, jt.z);
   if (
     riverMask[cIdx]! >= 0.15 ||
@@ -211,29 +218,9 @@ const stampPlateauDisk = (
 /** Flattens & locks horizontal plateaus at non-ferry road-road intersections before vertical grading. */
 export const lockJunctionPlateaus = (
   paths: readonly RoadPath2d[],
-  heights: Float32Array,
-  waterLevel: Float32Array,
-  riverMask: Float32Array,
-  floodFloor: Float32Array | undefined,
-  lockedPads: Uint8Array,
-  gridSize: number,
-  size: number,
-  cellSize: number,
-  seaLevel: number,
+  ctx: JunctionPlateauCtx,
 ): void => {
-  const joints = collectJunctionPoints(paths);
-  for (const jt of joints) {
-    stampPlateauDisk(
-      jt,
-      heights,
-      waterLevel,
-      riverMask,
-      floodFloor,
-      lockedPads,
-      gridSize,
-      size,
-      cellSize,
-      seaLevel,
-    );
+  for (const jt of collectJunctionPoints(paths)) {
+    stampPlateauDisk(jt, ctx);
   }
 };

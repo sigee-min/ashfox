@@ -354,21 +354,18 @@ const propsOf = (s: LowerScope, props: readonly AssetPropertyDecl[]) => {
 
 type PropReader = ReturnType<typeof propsOf>;
 
-const collectRecord = <Item, Out>(
+const collectRecord = <Item extends { readonly id: string; readonly span: SourceSpan }, Out>(
   s: LowerScope,
   items: readonly Item[],
-  idOf: (item: Item) => string,
-  spanOf: (item: Item) => SourceSpan,
   dupCode: string,
   dupMsg: (id: string) => string,
   build: (item: Item) => Out | null,
 ): Record<string, Out> => {
   const out = nullRecord<Out>();
   for (const item of items) {
-    const id = idOf(item);
-    if (out[id] !== undefined) s.issue(spanOf(item), dupCode, dupMsg(id));
+    if (out[item.id] !== undefined) s.issue(item.span, dupCode, dupMsg(item.id));
     const built = build(item);
-    if (built !== null) out[id] = built;
+    if (built !== null) out[item.id] = built;
   }
   return out;
 };
@@ -1178,8 +1175,6 @@ const buildRigContract = (
   const joints = collectRecord(
     s,
     decl.joints,
-    (j) => j.id,
-    (j) => j.span,
     'asset.duplicate-joint',
     (id) => `Rig joint "${id}" is declared more than once.`,
     (joint) => buildRigJoint(s, decl.handedness, joint),
@@ -1188,8 +1183,6 @@ const buildRigContract = (
   const sockets = collectRecord(
     s,
     decl.sockets,
-    (k) => k.id,
-    (k) => k.span,
     'asset.duplicate-socket',
     (id) => `Rig socket "${id}" is declared more than once.`,
     (socket) => buildRigSocket(s, socket, joints, socketContracts),
@@ -1197,8 +1190,6 @@ const buildRigContract = (
   const chains = collectRecord(
     s,
     decl.chains,
-    (c) => c.id,
-    (c) => c.span,
     'asset.duplicate-chain',
     (id) => `Rig chain "${id}" is declared more than once.`,
     (chain) => buildRigChain(s, chain, joints),
@@ -1211,8 +1202,6 @@ const buildRigContract = (
   const ikLimbs = collectRecord(
     s,
     decl.ikLimbs,
-    (ik) => ik.id,
-    (ik) => ik.span,
     'asset.duplicate-ik-limb',
     (id) => `Rig ik_limb "${id}" is declared more than once.`,
     (ik) => buildRigIkLimb(s, ik, joints, onlyChildren),
@@ -1220,8 +1209,6 @@ const buildRigContract = (
   const anchors = collectRecord(
     s,
     decl.anchors,
-    (a) => a.id,
-    (a) => a.span,
     'asset.duplicate-anchor',
     (id) => `Rig anchor "${id}" is declared more than once.`,
     (anchor) => buildRigAnchor(s, anchor, joints),
@@ -1255,25 +1242,26 @@ const buildSkeleton = (
   );
   if (!resolved) return null;
   const rig = resolved.value;
-  const binds = collectRecord(
-    s,
-    decl.binds,
-    (b) => b.joint,
-    (b) => b.span,
-    'asset.duplicate-skeleton-bind',
-    (id) => `Skeleton joint "${id}" is bound more than once.`,
-    (binding) => {
-      if (rig.joints[binding.joint] === undefined) {
-        s.issue(
-          binding.span,
-          'asset.unknown-skeleton-joint',
-          `Skeleton binds a joint outside rig "${binding.joint}".`,
-        );
-        return null;
-      }
-      return s.frame(binding.frame, rig.handedness, binding.span, binding.parentOrigin);
-    },
-  );
+  const binds = nullRecord<TypedSkeleton['binds'][string]>();
+  for (const binding of decl.binds) {
+    if (binds[binding.joint] !== undefined) {
+      s.issue(
+        binding.span,
+        'asset.duplicate-skeleton-bind',
+        `Skeleton joint "${binding.joint}" is bound more than once.`,
+      );
+    }
+    if (rig.joints[binding.joint] === undefined) {
+      s.issue(
+        binding.span,
+        'asset.unknown-skeleton-joint',
+        `Skeleton binds a joint outside rig "${binding.joint}".`,
+      );
+      continue;
+    }
+    const frame = s.frame(binding.frame, rig.handedness, binding.span, binding.parentOrigin);
+    if (frame !== null) binds[binding.joint] = frame;
+  }
   for (const joint of Object.keys(rig.joints)) {
     if (binds[joint] === undefined)
       s.issue(
@@ -1562,8 +1550,6 @@ const buildSurfaceContract = (
   const charts = collectRecord(
     s,
     decl.charts,
-    (c) => c.id,
-    (c) => c.span,
     'asset.duplicate-chart',
     (id) => `Surface chart "${id}" is declared more than once.`,
     (chart) => {
