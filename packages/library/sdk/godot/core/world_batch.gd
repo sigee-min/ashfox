@@ -13,8 +13,7 @@ class AshfoxWorldBatch:
 	static func node_extras(n: Node) -> Dictionary:
 		if n != null and n.has_meta("extras"):
 			var ex: Variant = n.get_meta("extras")
-			if ex is Dictionary:
-				return ex as Dictionary
+			if ex is Dictionary: return ex as Dictionary
 		return {}
 
 	static func node_role(n: Node) -> String:
@@ -24,67 +23,46 @@ class AshfoxWorldBatch:
 		var ex := node_extras(n)
 		if ex.has("ashfoxTier"):
 			var t: int = int(ex["ashfoxTier"])
-			if t >= 0 and t <= 2:
-				return t
+			if t >= 0 and t <= 2: return t
 		return -1
 
-	static func has_no_shadow_extra(n: Node, stop: Node = null) -> bool:
+	static func _any_ancestor(n: Node, stop: Node, pred: Callable) -> bool:
 		var cur := n
 		while cur != null and cur != stop:
-			var ex := node_extras(cur)
-			if ex.has("ashfoxCastShadow") and not bool(ex["ashfoxCastShadow"]):
-				return true
+			if pred.call(cur): return true
 			cur = cur.get_parent()
 		return false
+
+	static func has_no_shadow_extra(n: Node, stop: Node = null) -> bool:
+		return _any_ancestor(n, stop, func(c): return not bool(node_extras(c).get("ashfoxCastShadow", true)))
 
 	static func is_under_role(n: Node, stop: Node, role: String) -> bool:
-		var cur := n
-		while cur != null and cur != stop:
-			if node_role(cur) == role:
-				return true
-			cur = cur.get_parent()
-		return false
+		return _any_ancestor(n, stop, func(c): return node_role(c) == role)
 
 	static func is_under_lod_tier(n: Node, stop: Node, tier: int) -> bool:
-		var cur := n
-		while cur != null and cur != stop:
-			if node_tier(cur) == tier:
-				return true
-			cur = cur.get_parent()
-		return false
+		return _any_ancestor(n, stop, func(c): return node_tier(c) == tier)
 
 	static func _configure_lod_tier_geometry(gi: GeometryInstance3D, tier: int, under_interior: bool, has_t1: bool = true, has_t2: bool = true, is_ground_flora: bool = false) -> void:
+		gi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+		gi.visibility_range_begin = 0.0
+		gi.visibility_range_end = 0.0
 		if under_interior:
 			gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			gi.visibility_range_begin = 0.0
 			gi.visibility_range_end = INTERIOR_CULL_DIST_M
 			gi.visibility_range_end_margin = 1.0
-			gi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 			(gi as VisualInstance3D).layers = ASHFOX_INTERIOR_PROP_MASK
 			return
 		if is_ground_flora:
 			gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			gi.visibility_range_begin = 0.0
 			gi.visibility_range_end = FLORA_CULL_DIST_M
-			gi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
-			return
-		if tier < 0:
-			gi.visibility_range_begin = 0.0
-			gi.visibility_range_end = 0.0
-			gi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 			return
 		if tier == 0:
-			gi.visibility_range_begin = 0.0
 			gi.visibility_range_end = LOD0_END_M if (has_t1 or has_t2) else 0.0
-			gi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 		elif tier == 1:
 			gi.visibility_range_begin = LOD0_END_M
 			gi.visibility_range_end = LOD1_END_M if has_t2 else 0.0
-			gi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 		elif tier == 2:
 			gi.visibility_range_begin = LOD1_END_M if has_t1 else LOD0_END_M
-			gi.visibility_range_end = 0.0
-			gi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 			gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 	static func apply_lod_visibility_ranges(scope: Node) -> int:

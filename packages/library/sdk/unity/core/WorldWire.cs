@@ -255,30 +255,17 @@ namespace Ashfox.Runtime
             catch (FormatException e) { return e.Message; }
             string err = RecordError(doc, Manifest, "manifest", true); if (err != null) return err;
             var m = document = (Dictionary<string, object>)doc;
-            err = ResolvedCamera.ManifestError(m) ?? ResolvedWater.ManifestError(m);
-            if (err != null) return err;
+            if ((err = ResolvedCamera.ManifestError(m) ?? ResolvedWater.ManifestError(m)) != null) return err;
             double size = (double)m["size"], span = (double)m["chunkSize"] * (double)m["chunksPerAxis"];
             if (Math.Abs(span - size) > 1e-6 * size) return "chunkSize * chunksPerAxis (" + span.ToString(CultureInfo.InvariantCulture) + ") does not equal size (" + size.ToString(CultureInfo.InvariantCulture) + ")";
             if ((double)m["heightMax"] < (double)m["heightMin"]) return "heightMax is below heightMin";
-            if (m.TryGetValue("atmosphere", out object atmosphere)) {
-                err = LookError(atmosphere, false);
-                if (err != null) return err;
-            }
+            if (m.TryGetValue("atmosphere", out object atmosphere) && (err = LookError(atmosphere, false)) != null) return err;
             m.TryGetValue("worldState", out object worldState);
-            err = StagesError(worldState); if (err != null) return err;
-            err = WeatherError(worldState); if (err != null) return err;
+            if ((err = StagesError(worldState) ?? WeatherError(worldState)) != null) return err;
             if (worldState is Dictionary<string, object> state && state.TryGetValue("life", out object life))
-            {
-                err = RecordError(life, Life, "worldState.life", true);
-                if (err == null) err = AmbientError((Dictionary<string, object>)life);
-                if (err != null) return err;
-            }
-            if (m.TryGetValue("ambience", out object ambience))
-            {
-                err = AshfoxAmbienceWire.SectionError(ambience);
-                if (err != null) return err;
-            }
-            err = RecordError(m["heightBin"], HeightBin, "heightBin", true); if (err != null) return err;
+                if ((err = RecordError(life, Life, "worldState.life", true) ?? AmbientError((Dictionary<string, object>)life)) != null) return err;
+            if (m.TryGetValue("ambience", out object ambience) && (err = AshfoxAmbienceWire.SectionError(ambience)) != null) return err;
+            if ((err = RecordError(m["heightBin"], HeightBin, "heightBin", true)) != null) return err;
             var bin = (Dictionary<string, object>)m["heightBin"];
             if ((double)bin["decodeMax"] <= (double)bin["decodeMin"]) return "heightBin.decodeMax must exceed decodeMin";
             return ChunksError((List<object>)m["chunks"], (int)(double)m["chunksPerAxis"]);
@@ -354,16 +341,15 @@ namespace Ashfox.Runtime
 
         private static string ModelPayloadError(Dictionary<string, object> a, string label)
         {
+            string err;
             var clips = (List<object>)a["clips"];
             for (int i = 0; i < clips.Count; i++)
-            {
-                string err = AshfoxWorldWire.RecordError(clips[i], GameNested["GameModelClip"], label + ".clips[" + i + "]", true); if (err != null) return err;
-            }
-            if (a.TryGetValue("colliders", out object col)) { string err = CollidersError(col, label + ".colliders"); if (err != null) return err; }
-            if (a.TryGetValue("damageState", out object ds)) { string err = AshfoxWorldWire.RecordError(ds, GameNested["GameDamageState"], label + ".damageState", true); if (err != null) return err; }
-            if (a.TryGetValue("rig", out object rig)) { string err = RigError(rig, label + ".rig"); if (err != null) return err; }
-            if (a.TryGetValue("armor", out object armor)) { string err = AshfoxWorldWire.RecordError(armor, GameNested["GameArmor"], label + ".armor", true); if (err != null) return err; }
-            return a.TryGetValue("crowd", out object crowd) ? CrowdError(crowd, label + ".crowd") : null;
+                if ((err = AshfoxWorldWire.RecordError(clips[i], GameNested["GameModelClip"], label + ".clips[" + i + "]", true)) != null) return err;
+            return (a.TryGetValue("colliders", out object col) ? CollidersError(col, label + ".colliders") : null)
+                ?? (a.TryGetValue("damageState", out object ds) ? AshfoxWorldWire.RecordError(ds, GameNested["GameDamageState"], label + ".damageState", true) : null)
+                ?? (a.TryGetValue("rig", out object rig) ? RigError(rig, label + ".rig") : null)
+                ?? (a.TryGetValue("armor", out object armor) ? AshfoxWorldWire.RecordError(armor, GameNested["GameArmor"], label + ".armor", true) : null)
+                ?? (a.TryGetValue("crowd", out object crowd) ? CrowdError(crowd, label + ".crowd") : null);
         }
 
         private static string StructurePayloadError(Dictionary<string, object> a, string label)

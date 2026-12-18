@@ -47,19 +47,35 @@ const floraShadowPolicy = (
   return explicit ? 'force' : 'inherit';
 };
 
+const asMats = (m: THREE.Material | THREE.Material[]): THREE.Material[] =>
+  Array.isArray(m) ? m : [m];
+
+const patchFoliageMap = (shader: THREE.WebGLProgramParametersWithUniforms): void => {
+  if (typeof shader.fragmentShader !== 'string') return;
+  shader.fragmentShader = shader.fragmentShader
+    .replace(
+      '#include <map_pars_fragment>',
+      `#include <map_pars_fragment>\n#ifdef USE_MAP\n${foliageSampler('three')}\n#endif`,
+    )
+    .replace(
+      '#include <map_fragment>',
+      '\n#ifdef USE_MAP\n diffuseColor *= ashfoxFoliageSample(vMapUv);\n#endif',
+    );
+};
+
 export function isWorldWaterMesh(obj: THREE.Object3D): obj is THREE.Mesh {
   const mesh = obj as THREE.Mesh;
   if (!mesh.isMesh) return false;
   if (readAshfoxRole(mesh) === 'water') return true;
-  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-  return mats.some((m) => m && (m.name === 'world_water' || m.name === 'world_water_cascade'));
+  return asMats(mesh.material).some(
+    (m) => m && (m.name === 'world_water' || m.name === 'world_water_cascade'),
+  );
 }
 
 export function readExportedWaterConfig(
   mats: THREE.Material | THREE.Material[],
 ): AshfoxExportedWaterConfig | undefined {
-  const list = Array.isArray(mats) ? mats : [mats];
-  for (const m of list) {
+  for (const m of asMats(mats)) {
     const raw = (m?.userData as { ashfoxWater?: Record<string, unknown> } | undefined)?.ashfoxWater;
     if (!raw || typeof raw !== 'object') continue;
     return {
@@ -242,8 +258,8 @@ function getFloraSwayDepthMaterial(
     side,
   });
   const shaderKey = `ashfox_flora_depth_${base}_${freq}_${cutout ? 1 : 0}_${alphaTest > 0 ? 1 : 0}_${side}`;
-  threeAdapter().materialHooks.install(mat, { cacheKey: () => shaderKey });
   threeAdapter().materialHooks.install(mat, {
+    cacheKey: () => shaderKey,
     compile: (shader) => {
       shader.uniforms.uFloraTime = timeUniform;
       shader.uniforms.uFloraAmp = floraAmplitude(timeUniform, base, environment);
@@ -252,34 +268,25 @@ function getFloraSwayDepthMaterial(
         '#include <begin_vertex>',
         floraChunks().vertBody,
       );
-      if (cutout && typeof shader.fragmentShader === 'string') {
-        shader.fragmentShader = shader.fragmentShader
-          .replace(
-            '#include <map_pars_fragment>',
-            `#include <map_pars_fragment>\n#ifdef USE_MAP\n${foliageSampler('three')}\n#endif`,
-          )
-          .replace(
-            '#include <map_fragment>',
-            '\n#ifdef USE_MAP\n diffuseColor *= ashfoxFoliageSample(vMapUv);\n#endif',
-          );
-      }
+      if (cutout) patchFoliageMap(shader);
     },
   });
+  const targets: (THREE.Texture | THREE.Material)[] = [
+    ...(map ? [map] : []),
+    ...(alphaMap && alphaMap !== map ? [alphaMap] : []),
+  ];
+  if (targets.length === 0) targets.push(source);
   let released = false;
   const release = (): void => {
     if (released) return;
     released = true;
     byKey!.delete(key);
-    if (map) map.removeEventListener('dispose', release);
-    if (alphaMap && alphaMap !== map) alphaMap.removeEventListener('dispose', release);
-    if (!map && !alphaMap) source.removeEventListener('dispose', release);
+    for (const t of targets) t.removeEventListener('dispose', release);
     mat.map = null;
     mat.alphaMap = null;
     mat.dispose();
   };
-  if (map) map.addEventListener('dispose', release);
-  if (alphaMap && alphaMap !== map) alphaMap.addEventListener('dispose', release);
-  if (!map && !alphaMap) source.addEventListener('dispose', release);
+  for (const t of targets) t.addEventListener('dispose', release);
   byKey.set(key, { material: mat, release });
   return mat;
 }
@@ -331,41 +338,24 @@ function patchFloraShader(
   environment?: FloraEnvironment,
 ): void {
   if (!isScatter && typeof shader.fragmentShader === 'string') {
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <map_pars_fragment>',
-        `#include <map_pars_fragment>
-#ifdef USE_MAP
-${foliageSampler('three')}
-#endif`,
-      )
-      .replace(
-        '#include <map_fragment>',
-        `
-#ifdef USE_MAP
- diffuseColor *= ashfoxFoliageSample(vMapUv);
-#endif`,
-      );
+    patchFoliageMap(shader);
     const sssStrength =
       typeof sssCfg?.strength === 'number' ? sssCfg.strength : isGroundMat ? 0.22 : 0.34;
     const sssPow = typeof sssCfg?.power === 'number' ? sssCfg.power : 2.2;
-    shader.uniforms.uSunDir = sunDirUniform;
-    shader.uniforms.uFloraSunColor = environment?.sunColor ?? { value: new THREE.Color(1, 1, 1) };
     const grid = sssCfg?.grid;
-    shader.uniforms.uLeafGrid = { value: new THREE.Vector2(grid?.[0] ?? 0, grid?.[1] ?? 0) };
     const transmission = new Float32Array(256);
     if (sssCfg?.transmission) transmission.set(sssCfg.transmission);
-    shader.uniforms.uLeafTransmission = { value: transmission };
-    shader.uniforms.uFloraSssStrength = { value: sssStrength };
-    shader.uniforms.uFloraSssPower = { value: sssPow };
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <normal_fragment_begin>',
-      floraChunks().foliageNormFrag,
-    );
-    shader.fragmentShader = `${floraChunks().foliageSssFragPars}\n${shader.fragmentShader}`.replace(
-      '#include <lights_fragment_end>',
-      floraChunks().foliageSssFragBody,
-    );
+    Object.assign(shader.uniforms, {
+      uSunDir: sunDirUniform,
+      uFloraSunColor: environment?.sunColor ?? { value: new THREE.Color(1, 1, 1) },
+      uLeafGrid: { value: new THREE.Vector2(grid?.[0] ?? 0, grid?.[1] ?? 0) },
+      uLeafTransmission: { value: transmission },
+      uFloraSssStrength: { value: sssStrength },
+      uFloraSssPower: { value: sssPow },
+    });
+    shader.fragmentShader = `${floraChunks().foliageSssFragPars}\n${shader.fragmentShader}`
+      .replace('#include <normal_fragment_begin>', floraChunks().foliageNormFrag)
+      .replace('#include <lights_fragment_end>', floraChunks().foliageSssFragBody);
     if (isGroundMat) {
       shader.fragmentShader = `${floraChunks().fadeFragPars}\n${shader.fragmentShader}`.replace(
         '#include <alphatest_fragment>',
@@ -418,8 +408,7 @@ function installFloraCompileHook(
   const { windSway, amp, freq } = readFloraSwayConfig(source);
   const amplitude = floraAmplitude(timeUniform, amp, environment);
   if (!isScatter) target.alphaToCoverage = target.alphaTest > 0 && !!environment?.alphaToCoverage;
-  const prevCompile = threeAdapter().materialHooks.read(source).compile;
-  const prevKey = threeAdapter().materialHooks.read(source).cacheKey;
+  const { compile: prevCompile, cacheKey: prevKey } = threeAdapter().materialHooks.read(source);
   const tag = isScatter
     ? windSway
       ? '|ashfox_scatter_sway'
@@ -429,8 +418,6 @@ function installFloraCompileHook(
       : '|ashfox_foliage_norm';
   threeAdapter().materialHooks.install(target, {
     cacheKey: () => `${prevKey ? prevKey.call(target) : ''}${tag}:${isGroundMat}:${isLeafBlock}`,
-  });
-  threeAdapter().materialHooks.install(target, {
     compile: (shader, r) => {
       if (prevCompile) prevCompile.call(target, shader, r);
       patchFloraShader(

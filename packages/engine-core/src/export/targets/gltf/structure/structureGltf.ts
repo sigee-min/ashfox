@@ -211,35 +211,34 @@ const emitStaticMesh = (
   children: number[],
   shell = false,
 ): void => {
-  const solidBatches = batches.filter((b) => !b.isFoliage);
-  const leafBatches = batches.filter((b) => b.isFoliage);
-  const voxel = compileBakedVoxelMesh(id, solidBatches, ctx, false);
-  if (voxel) {
-    const extras = shell
-      ? { ashfoxRole: 'structure_shell' as const, ashfoxCastShadow: true }
-      : { ashfoxCastShadow: false };
-    const mesh = meshes.push({ ...voxel.mesh, extras }) - 1;
-    children.push(nodes.length);
-    nodes.push({
-      name: id + '_mesh',
-      mesh,
-      translation: [...voxel.bounds.center],
-      scale: [...voxel.bounds.halfExtent],
-      extras,
-    });
-  }
-  const leaves = compileBakedVoxelMesh(id, leafBatches, ctx, true);
-  if (leaves) {
-    const extras = { ashfoxRole: 'leaf_shell' as const, ashfoxCastShadow: true };
-    const mesh = meshes.push({ ...leaves.mesh, extras }) - 1;
-    children.push(nodes.length);
-    nodes.push({
-      name: id + '_leaves',
-      mesh,
-      translation: [...leaves.bounds.center],
-      scale: [...leaves.bounds.halfExtent],
-      extras,
-    });
+  const passes: readonly [boolean, string, GltfNode['extras']][] = [
+    [
+      false,
+      `${id}_mesh`,
+      shell
+        ? { ashfoxRole: 'structure_shell' as const, ashfoxCastShadow: true }
+        : { ashfoxCastShadow: false },
+    ],
+    [true, `${id}_leaves`, { ashfoxRole: 'leaf_shell' as const, ashfoxCastShadow: true }],
+  ];
+  for (const [foliage, name, extras] of passes) {
+    const compiled = compileBakedVoxelMesh(
+      id,
+      batches.filter((b) => Boolean(b.isFoliage) === foliage),
+      ctx,
+      foliage,
+    );
+    if (!compiled) continue;
+    const mesh = meshes.push({ ...compiled.mesh, extras }) - 1;
+    children.push(
+      nodes.push({
+        name,
+        mesh,
+        translation: [...compiled.bounds.center],
+        scale: [...compiled.bounds.halfExtent],
+        extras,
+      }) - 1,
+    );
   }
 };
 

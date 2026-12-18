@@ -48,67 +48,42 @@ const FLORA_CULL_DISTANCE_M = 132;
 
 /** One LOD level: quantized terrain node with optional water and cutout leaf-block child nodes. */
 const pushLodNode = (nodes: GltfNode[], name: string, lod: ChunkLodMeshes): GltfNode => {
-  const node: GltfNode = {
+  const cast = lod.tier < 2;
+  const specs: readonly [number, string, typeof lod.waterBounds, GltfNode['extras']][] = [
+    [lod.windows, 'windows', undefined, { ashfoxCastShadow: false }],
+    [lod.water, 'water', lod.waterBounds, { ashfoxRole: 'water', ashfoxCastShadow: false }],
+    [
+      lod.treeWood,
+      'wood',
+      lod.woodBounds,
+      { ashfoxTier: lod.tier, ashfoxRole: 'terrain', ashfoxCastShadow: cast },
+    ],
+    [
+      lod.leaves,
+      'leaves',
+      lod.leafBounds,
+      { ashfoxTier: lod.tier, ashfoxRole: 'leaf_shell', ashfoxCastShadow: cast },
+    ],
+  ];
+  const kids = specs
+    .filter(([mesh]) => mesh >= 0)
+    .map(
+      ([mesh, suffix, relBounds, extras]) =>
+        nodes.push({
+          name: `${name}_${suffix}`,
+          mesh,
+          ...(relBounds ? relativeBoundsTransform(relBounds, lod.bounds) : {}),
+          extras,
+        }) - 1,
+    );
+  return {
     name,
     mesh: lod.terrain,
     translation: [...lod.bounds.center],
     scale: [...lod.bounds.halfExtent],
-    extras: {
-      ashfoxTier: lod.tier,
-      ashfoxRole: 'terrain',
-      ashfoxCastShadow: lod.tier < 2,
-    },
+    extras: { ashfoxTier: lod.tier, ashfoxRole: 'terrain', ashfoxCastShadow: cast },
+    ...(kids.length > 0 ? { children: kids } : {}),
   };
-  const kids: number[] = [];
-  if (lod.windows >= 0) {
-    kids.push(
-      nodes.push({
-        name: `${name}_windows`,
-        mesh: lod.windows,
-        extras: { ashfoxCastShadow: false },
-      }) - 1,
-    );
-  }
-  if (lod.water >= 0) {
-    kids.push(
-      nodes.push({
-        name: `${name}_water`,
-        mesh: lod.water,
-        ...(lod.waterBounds ? relativeBoundsTransform(lod.waterBounds, lod.bounds) : {}),
-        extras: { ashfoxRole: 'water', ashfoxCastShadow: false },
-      }) - 1,
-    );
-  }
-  if (lod.treeWood >= 0) {
-    kids.push(
-      nodes.push({
-        name: `${name}_wood`,
-        mesh: lod.treeWood,
-        ...(lod.woodBounds ? relativeBoundsTransform(lod.woodBounds, lod.bounds) : {}),
-        extras: {
-          ashfoxTier: lod.tier,
-          ashfoxRole: 'terrain',
-          ashfoxCastShadow: lod.tier < 2,
-        },
-      }) - 1,
-    );
-  }
-  if (lod.leaves >= 0) {
-    kids.push(
-      nodes.push({
-        name: `${name}_leaves`,
-        mesh: lod.leaves,
-        ...(lod.leafBounds ? relativeBoundsTransform(lod.leafBounds, lod.bounds) : {}),
-        extras: {
-          ashfoxTier: lod.tier,
-          ashfoxRole: 'leaf_shell',
-          ashfoxCastShadow: lod.tier < 2,
-        },
-      }) - 1,
-    );
-  }
-  if (kids.length > 0) node.children = kids;
-  return node;
 };
 
 /**
@@ -121,14 +96,11 @@ const attachChunkLodHierarchy = (
   meshes: readonly [ChunkLodMeshes, ChunkLodMeshes, ChunkLodMeshes],
   distances: readonly [number, number, number],
   sphere: readonly [number, number, number, number],
-): {
-  readonly children: number[];
-  readonly tierNodes: readonly [number, number, number];
-} => {
-  const lod0Node = nodes.push(pushLodNode(nodes, `${name}_LOD0`, meshes[0])) - 1;
-  const lod1Node = nodes.push(pushLodNode(nodes, `${name}_LOD1`, meshes[1])) - 1;
-  const lod2Node = nodes.push(pushLodNode(nodes, `${name}_LOD2`, meshes[2])) - 1;
-  const children = [lod0Node, lod1Node, lod2Node];
+) => {
+  const tierNodes = meshes.map(
+    (m, i) => nodes.push(pushLodNode(nodes, `${name}_LOD${i}`, m)) - 1,
+  ) as [number, number, number];
+  const children: number[] = [...tierNodes];
   if (meshes[0].flora >= 0) {
     children.push(
       nodes.push({
@@ -147,10 +119,7 @@ const attachChunkLodHierarchy = (
   nodes[0]!.extras = {
     ashfoxLod: buildLodDocumentMetadata(distances, sphere, DEFAULT_LOD_HYSTERESIS),
   };
-  return {
-    children,
-    tierNodes: [lod0Node, lod1Node, lod2Node],
-  };
+  return { children, tierNodes };
 };
 
 const allocateToneMaterials = (
@@ -265,13 +234,11 @@ const buildLodMeshes = (
   };
 };
 
-const countBaseLod0DrawCalls = (meshes: readonly GltfMesh[], lod0Mesh: ChunkLodMeshes): number =>
-  meshes[lod0Mesh.terrain]!.primitives.length +
-  (lod0Mesh.windows >= 0 ? 1 : 0) +
-  (lod0Mesh.water >= 0 ? meshes[lod0Mesh.water]!.primitives.length : 0) +
-  (lod0Mesh.flora >= 0 ? meshes[lod0Mesh.flora]!.primitives.length : 0) +
-  (lod0Mesh.treeWood >= 0 ? meshes[lod0Mesh.treeWood]!.primitives.length : 0) +
-  (lod0Mesh.leaves >= 0 ? meshes[lod0Mesh.leaves]!.primitives.length : 0);
+const countBaseLod0DrawCalls = (meshes: readonly GltfMesh[], m: ChunkLodMeshes): number =>
+  [m.terrain, m.water, m.flora, m.treeWood, m.leaves].reduce(
+    (sum, idx) => sum + (idx >= 0 ? meshes[idx]!.primitives.length : 0),
+    m.windows >= 0 ? 1 : 0,
+  );
 
 export const encodeChunkDraft = (draft: CompiledGltf): Uint8Array => finalizeGlbSync(draft);
 
@@ -280,9 +247,9 @@ const countChunkLodVertices = (
   meshes: readonly GltfMesh[],
   lodMeshes: readonly [ChunkLodMeshes, ChunkLodMeshes, ChunkLodMeshes],
 ): readonly [number, number, number] => {
-  const verts = (m: ChunkLodMeshes) =>
+  const v = (m: ChunkLodMeshes) =>
     writer.state.accessors[meshes[m.terrain]!.primitives[0]!.attributes.POSITION!]!.count;
-  return [verts(lodMeshes[0]), verts(lodMeshes[1]), verts(lodMeshes[2])];
+  return [v(lodMeshes[0]), v(lodMeshes[1]), v(lodMeshes[2])];
 };
 
 const assembleChunkNodes = (

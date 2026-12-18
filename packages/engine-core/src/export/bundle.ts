@@ -54,24 +54,14 @@ export const createCompactJsonExportFile = (
 // Only encoder results bypass the defensive copy in snapshotExportFile.
 const ownedBinaryBuffers = new WeakMap<OwnedExportFile, Uint8Array>();
 
-interface OwnedPngFile {
-  readonly kind: 'owned-png';
-  readonly path: string;
-  readonly role: 'texture';
-  readonly contentType: 'image/png';
-  readonly textureBinding: BaseTextureBinding;
-}
-
-interface OwnedGlbFile {
-  readonly kind: 'owned-glb';
+interface OwnedExportFile {
+  readonly kind: 'owned';
   readonly path: string;
   readonly role: BinaryExportFile['role'];
   readonly contentType: BinaryExportFile['contentType'];
-  readonly textureBinding: null;
-  digest(): string;
+  readonly textureBinding: BaseTextureBinding | null;
+  digest?(): string;
 }
-
-type OwnedExportFile = OwnedPngFile | OwnedGlbFile;
 
 const requireOwnedBytes = (file: OwnedExportFile): Uint8Array => {
   const data = ownedBinaryBuffers.get(file);
@@ -79,34 +69,35 @@ const requireOwnedBytes = (file: OwnedExportFile): Uint8Array => {
   return data;
 };
 
+const registerOwned = (file: OwnedExportFile, bytes: Uint8Array): OwnedExportFile => {
+  const frozen = Object.freeze(file);
+  ownedBinaryBuffers.set(frozen, bytes);
+  return frozen;
+};
+
 const encodeOwnedPng = (
   document: ExportAdaptedDocument,
   texture: ExportTextureAsset,
   path: string,
   binding: BaseTextureBinding,
-): OwnedPngFile => {
+): OwnedExportFile => {
   const { bytes, digest } = encodeCanonicalPngWithDigest(rasterizeTexture(document, texture));
   if (texture.source.contentHash !== digest || texture.source.byteLength !== bytes.byteLength) {
     throw new Error(`Texture "${texture.id}" failed canonical PNG lineage validation.`);
   }
-  const owned: OwnedPngFile = Object.freeze({
-    kind: 'owned-png',
-    path,
-    role: 'texture',
-    contentType: 'image/png',
-    textureBinding: binding,
-  });
-  ownedBinaryBuffers.set(owned, bytes);
-  return owned;
+  return registerOwned(
+    { kind: 'owned', path, role: 'texture', contentType: 'image/png', textureBinding: binding },
+    bytes,
+  );
 };
 
 export const encodeOwnedGlb = (
   file: Pick<BinaryExportFile, 'path' | 'role' | 'contentType'>,
   compiled: CompiledGltf,
-): OwnedGlbFile => {
+): OwnedExportFile & { digest(): string } => {
   const data = buildGlb(compiled.document, compiled.binary);
-  const owned: OwnedGlbFile = Object.freeze({
-    kind: 'owned-glb',
+  const owned: OwnedExportFile & { digest(): string } = Object.freeze({
+    kind: 'owned',
     path: file.path,
     role: file.role,
     contentType: file.contentType,
@@ -388,32 +379,23 @@ interface ExportBundleContent<File = ExportFile> {
 }
 
 const emittedFileLineage = (file: ExportFile) => {
-  if (file.kind === 'blob-copy') {
-    return Object.freeze({
-      kind: file.kind,
-      role: file.role,
-      path: file.path,
-      contentType: file.contentType,
-      sha256: file.source.contentHash,
-      byteLength: file.source.byteLength ?? null,
-    });
-  }
-  const { sha256, byteLength } =
-    file.kind === 'binary'
-      ? { sha256: sha256ByteDigest(file.data), byteLength: file.data.byteLength }
-      : sha256Utf8Summary(file.text);
+  const stats =
+    file.kind === 'blob-copy'
+      ? { sha256: file.source.contentHash, byteLength: file.source.byteLength ?? null }
+      : file.kind === 'binary'
+        ? { sha256: sha256ByteDigest(file.data), byteLength: file.data.byteLength }
+        : sha256Utf8Summary(file.text);
   return Object.freeze({
     kind: file.kind,
     role: file.role,
     path: file.path,
     contentType: file.contentType,
-    sha256,
-    byteLength,
+    ...stats,
   });
 };
 
 const snapshotExportFile = (file: ExportContentFile, path: string): ExportFile => {
-  if (file.kind === 'owned-png' || file.kind === 'owned-glb') return takeOwnedFile(file);
+  if (file.kind === 'owned') return takeOwnedFile(file);
   if (file.kind === 'binary') {
     return Object.freeze({
       kind: file.kind,

@@ -61,15 +61,12 @@ const OPTIONAL_STREAM_KEYS: readonly OptionalPrimitiveStreamKey[] = [
   'tangents',
 ];
 
-const hasSkyEdgeView = (streams: PrimitiveStreams): boolean =>
-  streams.skyAccess !== undefined ||
-  streams.skyExposure !== undefined ||
-  streams.faceEdge !== undefined ||
-  streams.faceSt !== undefined;
+const hasSkyEdgeView = (s: PrimitiveStreams): boolean =>
+  Boolean(s.skyAccess || s.skyExposure || s.faceEdge || s.faceSt);
 
 // Keep deferred output deterministic before any optional Meshopt reorder.
-const hasSeparateAttributeViews = (streams: PrimitiveStreams): boolean =>
-  streams.waterDepth !== undefined || streams.waterCascade !== undefined || hasSkyEdgeView(streams);
+const hasSeparateAttributeViews = (s: PrimitiveStreams): boolean =>
+  Boolean(s.waterDepth || s.waterCascade || hasSkyEdgeView(s));
 
 const remapStreams = (
   streams: PrimitiveStreams,
@@ -107,14 +104,15 @@ const cacheOrderedStreams = (streams: PrimitiveStreams): PrimitiveStreams => {
 
 const firstUseOrderedStreams = (streams: PrimitiveStreams): PrimitiveStreams => {
   const vertexCount = streams.positions.length / 3;
-  if (vertexCount === 0 || streams.indices.length === 0) return streams;
-  const remap = vertexFetchRemap(streams.indices, vertexCount);
-  if (remap === null) return streams;
-  const indices = new Uint32Array(streams.indices.length);
-  for (let i = 0; i < streams.indices.length; i += 1) {
-    indices[i] = remap[streams.indices[i]!]!;
-  }
-  return remapStreams(streams, vertexCount, remap, indices);
+  const remap =
+    vertexCount && streams.indices.length ? vertexFetchRemap(streams.indices, vertexCount) : null;
+  if (!remap) return streams;
+  return remapStreams(
+    streams,
+    vertexCount,
+    remap,
+    Uint32Array.from(streams.indices, (idx) => remap[idx]!),
+  );
 };
 
 const preparePrimitiveStreams = (
@@ -268,20 +266,18 @@ const buildPrimitiveAttributes = (
     streams.uv1,
     !streams.waterDepth,
   );
-  const depthAcc = streams.waterDepth
-    ? writer.addFloatAccessor(streams.waterDepth, 1, false, 34962)
-    : undefined;
-  const cascadeAcc = streams.waterCascade
-    ? writer.addFloatAccessor(streams.waterCascade, 3, false, 34962)
-    : undefined;
   return {
     POSITION: attr.position,
     NORMAL: attr.normal,
     ...(attr.tangent !== undefined ? { TANGENT: attr.tangent } : {}),
     ...(attr.uv !== undefined ? { TEXCOORD_0: attr.uv } : {}),
     ...(attr.uv1 !== undefined ? { TEXCOORD_1: attr.uv1 } : {}),
-    ...(depthAcc !== undefined ? { _WATER_DEPTH: depthAcc } : {}),
-    ...(cascadeAcc !== undefined ? { _WATER_CASCADE: cascadeAcc } : {}),
+    ...(streams.waterDepth
+      ? { _WATER_DEPTH: writer.addFloatAccessor(streams.waterDepth, 1, false, 34962) }
+      : {}),
+    ...(streams.waterCascade
+      ? { _WATER_CASCADE: writer.addFloatAccessor(streams.waterCascade, 3, false, 34962) }
+      : {}),
     ...waterMotionAttribute(writer, streams, motion),
     ...pomAttribute(writer, streams),
     ...addWorldAttributes(writer, streams),

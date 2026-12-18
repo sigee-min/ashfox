@@ -146,33 +146,41 @@ function syncAerialHorizonBasis(
   a.uAerialUpperRayleigh.value.set(...b[3]);
 }
 
+const uVal = <T>(value: T): { value: T } => ({ value });
+
+const setDefine = (defines: Record<string, unknown>, key: string, on: boolean): void => {
+  if (on) defines[key] = 1;
+  else delete defines[key];
+};
+
 export function createAerialUniforms(t: AtmoTuningSpec): AshfoxAerialUniforms {
   const sunDir = new THREE.Vector3(0.45, 0.78, -0.42).normalize();
-  const v3 = () => ({ value: new THREE.Vector3() });
+  const v3 = () => uVal(new THREE.Vector3());
   const a: AshfoxAerialUniforms = {
     uAerialHorizonBase: v3(),
     uAerialHorizonRayleigh: v3(),
     uAerialHorizonMie: v3(),
     uAerialUpperRayleigh: v3(),
-    uAerialSunDir: { value: sunDir },
-    uAerialFogDensity: { value: t.fallbackFogDensity },
-    uAerialHeightFalloff: { value: t.defaultFogHeightFalloff },
-    uAerialRefY: { value: 0 },
-    uAerialMistAltitude: { value: 0 },
-    uAerialMistDensity: { value: 0 },
-    uCameraSubterraneanFactor: { value: 0 },
-    uAshfoxUnderwater: { value: 0 },
-    uAshfoxUnderwaterDensity: { value: 0 },
-    uAshfoxUnderwaterTint: {
-      value: new THREE.Vector3(...WORLD_WATER_TUNING.underwaterTint),
-    },
+    uAerialSunDir: uVal(sunDir),
+    uAerialFogDensity: uVal(t.fallbackFogDensity),
+    uAerialHeightFalloff: uVal(t.defaultFogHeightFalloff),
+    uAerialRefY: uVal(0),
+    uAerialMistAltitude: uVal(0),
+    uAerialMistDensity: uVal(0),
+    uCameraSubterraneanFactor: uVal(0),
+    uAshfoxUnderwater: uVal(0),
+    uAshfoxUnderwaterDensity: uVal(0),
+    uAshfoxUnderwaterTint: uVal(new THREE.Vector3(...WORLD_WATER_TUNING.underwaterTint)),
   };
-  const [s, z, h] = [
+  syncAerialHorizonBasis(
+    a,
+    sunDir.y,
     new THREE.Color(1, 0.96, 0.88),
     new THREE.Color(t.fallbackSkyColor),
     new THREE.Color(t.fallbackHorizonColor),
-  ];
-  syncAerialHorizonBasis(a, sunDir.y, s, z, h, t.defaultMieHalo, t.defaultAlpenglow);
+    t.defaultMieHalo,
+    t.defaultAlpenglow,
+  );
   return a;
 }
 
@@ -264,45 +272,35 @@ function createWetnessUniforms(
   emptyShoreTex: THREE.DataTexture,
 ): AshfoxWetnessUniforms {
   return {
-    uAshfoxSnowIntensity: { value: 0 },
-    uAshfoxRainIntensity: { value: 0 },
-    uAshfoxSurfaceWetness: { value: 0 },
-    uAshfoxPuddleCoverage: { value: 0 },
-    uAshfoxRippleTime: { value: 0 },
-    uAshfoxShoreMap: { value: emptyShoreTex },
-    uAshfoxShoreBounds: { value: new THREE.Vector4(0, 0, 0, 0) },
-    uAshfoxShoreRange: { value: new THREE.Vector4(0, 1, 0, 0) },
-    uAshfoxWetTuning: {
-      value: new THREE.Vector4(
-        w.porosityDarkening,
-        w.roughnessDrop,
-        w.minWetRoughness,
-        w.normalFlatten,
-      ),
-    },
-    uAshfoxWetRipple: {
-      value: new THREE.Vector4(
+    uAshfoxSnowIntensity: uVal(0),
+    uAshfoxRainIntensity: uVal(0),
+    uAshfoxSurfaceWetness: uVal(0),
+    uAshfoxPuddleCoverage: uVal(0),
+    uAshfoxRippleTime: uVal(0),
+    uAshfoxShoreMap: uVal(emptyShoreTex),
+    uAshfoxShoreBounds: uVal(new THREE.Vector4(0, 0, 0, 0)),
+    uAshfoxShoreRange: uVal(new THREE.Vector4(0, 1, 0, 0)),
+    uAshfoxWetTuning: uVal(
+      new THREE.Vector4(w.porosityDarkening, w.roughnessDrop, w.minWetRoughness, w.normalFlatten),
+    ),
+    uAshfoxWetRipple: uVal(
+      new THREE.Vector4(
         w.rippleFrequency,
         w.rippleSpeed,
         w.verticalSheenGain,
         w.skyExposureDryCutoff,
       ),
-    },
+    ),
   };
 }
 
 function syncWetnessUniforms(wu: AshfoxWetnessUniforms, ctrl: WetnessController): void {
   const st = ctrl.getState();
-  const snow = ctrl.getSnowIntensity();
-  const ripple = ctrl.getRippleTime();
-  if (wu.uAshfoxSnowIntensity.value !== snow) wu.uAshfoxSnowIntensity.value = snow;
-  if (wu.uAshfoxRainIntensity.value !== st.rainIntensity)
-    wu.uAshfoxRainIntensity.value = st.rainIntensity;
-  if (wu.uAshfoxSurfaceWetness.value !== st.surfaceWetness)
-    wu.uAshfoxSurfaceWetness.value = st.surfaceWetness;
-  if (wu.uAshfoxPuddleCoverage.value !== st.puddleCoverage)
-    wu.uAshfoxPuddleCoverage.value = st.puddleCoverage;
-  if (wu.uAshfoxRippleTime.value !== ripple) wu.uAshfoxRippleTime.value = ripple;
+  wu.uAshfoxSnowIntensity.value = ctrl.getSnowIntensity();
+  wu.uAshfoxRainIntensity.value = st.rainIntensity;
+  wu.uAshfoxSurfaceWetness.value = st.surfaceWetness;
+  wu.uAshfoxPuddleCoverage.value = st.puddleCoverage;
+  wu.uAshfoxRippleTime.value = ctrl.getRippleTime();
 }
 
 type WetExposureMode = 'none' | 'attr' | 'scatter' | 'inst' | 'dyn';
@@ -341,23 +339,16 @@ function applySkyDefines(
   hasBake: boolean,
   wetMode: WetExposureMode,
 ): void {
-  if (hasSky) defines.ASHFOX_HAS_SKY_ACCESS = 1;
-  else delete defines.ASHFOX_HAS_SKY_ACCESS;
-  if (hasBake) defines.ASHFOX_HAS_LIGHT_BAKE = 1;
-  else delete defines.ASHFOX_HAS_LIGHT_BAKE;
-  for (const [mode, key] of WET_MODE_DEFINES) {
-    if (mode === wetMode) defines[key] = 1;
-    else delete defines[key];
-  }
+  setDefine(defines, 'ASHFOX_HAS_SKY_ACCESS', hasSky);
+  setDefine(defines, 'ASHFOX_HAS_LIGHT_BAKE', hasBake);
+  for (const [mode, key] of WET_MODE_DEFINES) setDefine(defines, key, mode === wetMode);
 }
 
-function createLightBakeUniforms(): AshfoxLightBakeUniforms {
-  return {
-    uAshfoxBlockLightColor: { value: new THREE.Color('#ffc27a') },
-    uAshfoxBlockLightGain: { value: 0 },
-    uAshfoxStageLightScale: { value: 1 },
-  };
-}
+const createLightBakeUniforms = (): AshfoxLightBakeUniforms => ({
+  uAshfoxBlockLightColor: uVal(new THREE.Color('#ffc27a')),
+  uAshfoxBlockLightGain: uVal(0),
+  uAshfoxStageLightScale: uVal(1),
+});
 function injectAerialShader(
   shader: THREE.WebGLProgramParametersWithUniforms,
   au: AshfoxAerialUniforms,
@@ -530,11 +521,8 @@ function releaseAerialCsm(event: { target: THREE.Material }): void {
 }
 
 function syncPcssDefine(std: THREE.MeshStandardMaterial, usePcss: boolean): void {
-  if (usePcss) {
-    std.defines = { ...std.defines, ASHFOX_CSM_PCSS: 1 };
-    return;
-  }
-  if (std.defines && 'ASHFOX_CSM_PCSS' in std.defines) delete std.defines.ASHFOX_CSM_PCSS;
+  if (usePcss) std.defines = { ...std.defines, ASHFOX_CSM_PCSS: 1 };
+  else if (std.defines) delete std.defines.ASHFOX_CSM_PCSS;
 }
 
 function bindAerialWorldMaterial(
@@ -872,19 +860,17 @@ export function createAshfoxWorldAtmosphere(
   let envBaker: ThreeSkyEnvironmentBaker | null = null;
   let lastBakedKey: string | null = null;
   let pendingBake = false;
-  let stateSaved = false;
-  let savedEnv: THREE.Texture | null = null;
-  let savedEnvIntensity = 1;
-  let savedBg: THREE.Scene['background'] = null;
-  let savedFog: THREE.Scene['fog'] = null;
-  let savedExposure: number | null = null;
+  let savedState: {
+    env: THREE.Texture | null;
+    envIntensity: number;
+    bg: THREE.Scene['background'];
+    fog: THREE.Scene['fog'];
+    exposure: number | null;
+  } | null = null;
   let lastAppliedEv: number | undefined;
-  const resolvedExposureEv = (): number | undefined => {
-    const meta = readWorldAtmoMeta(worldRoot);
-    return meta?.cameraSpawn?.camera?.exposure.targetEv ?? meta?.atmosphere?.exposureEv;
-  };
   const syncExposure = (): void => {
-    const ev = resolvedExposureEv();
+    const meta = readWorldAtmoMeta(worldRoot);
+    const ev = meta?.cameraSpawn?.camera?.exposure.targetEv ?? meta?.atmosphere?.exposureEv;
     if (renderer && ev !== undefined && ev !== lastAppliedEv) {
       renderer.toneMappingExposure = 2 ** ev;
       lastAppliedEv = ev;
@@ -896,6 +882,16 @@ export function createAshfoxWorldAtmosphere(
   let sunIntensity = SUN_DAY_BASE;
   let environmentIntensity = SCENE_ENV_BASE;
   const cascades = new WorldCascades();
+  const clearEnvBake = (pending: boolean, disposeBaker = false): void => {
+    envRT?.dispose();
+    envRT = null;
+    if (disposeBaker) {
+      envBaker?.dispose();
+      envBaker = null;
+    }
+    lastBakedKey = null;
+    pendingBake = pending;
+  };
 
   const bakeEnvironment = (force = false): void => {
     if (!renderer) return;
@@ -1229,14 +1225,13 @@ export function createAshfoxWorldAtmosphere(
     const on = attached && enabled;
     group.visible = on;
     if (on) {
-      if (!stateSaved) {
-        savedEnv = scene.environment;
-        savedEnvIntensity = scene.environmentIntensity;
-        savedBg = scene.background;
-        savedFog = scene.fog;
-        savedExposure = renderer ? renderer.toneMappingExposure : null;
-        stateSaved = true;
-      }
+      savedState ??= {
+        env: scene.environment,
+        envIntensity: scene.environmentIntensity,
+        bg: scene.background,
+        fog: scene.fog,
+        exposure: renderer ? renderer.toneMappingExposure : null,
+      };
       if (pendingBake || !envRT) bakeEnvironment();
       if (envRT) {
         scene.environment = envRT.texture;
@@ -1248,21 +1243,18 @@ export function createAshfoxWorldAtmosphere(
       lastAppliedEv = undefined;
       syncExposure();
       if (renderer && fog) renderer.setClearColor(fog.color, 1);
-    } else if (stateSaved) {
+    } else if (savedState) {
       const ud = scene.userData as { __ashfoxAerial?: AshfoxAerialUniforms };
       if (ud.__ashfoxAerial === aerial) delete ud.__ashfoxAerial;
       aerial.uAshfoxUnderwater.value = 0;
-      scene.environment = savedEnv;
-      scene.environmentIntensity = savedEnvIntensity;
-      scene.background = savedBg;
-      scene.fog = savedFog;
-      if (renderer && savedExposure !== null) renderer.toneMappingExposure = savedExposure;
+      scene.environment = savedState.env;
+      scene.environmentIntensity = savedState.envIntensity;
+      scene.background = savedState.bg;
+      scene.fog = savedState.fog;
+      if (renderer && savedState.exposure !== null)
+        renderer.toneMappingExposure = savedState.exposure;
       lastAppliedEv = undefined;
-      stateSaved = false;
-      savedEnv = null;
-      savedBg = null;
-      savedFog = null;
-      savedExposure = null;
+      savedState = null;
     }
   };
 
@@ -1290,10 +1282,7 @@ export function createAshfoxWorldAtmosphere(
       const meta = readWorldAtmoMeta(root);
       worldSize = typeof meta?.size === 'number' && meta.size > 0 ? meta.size : 0;
       fog = null;
-      envRT?.dispose();
-      envRT = null;
-      lastBakedKey = null;
-      pendingBake = true;
+      clearEnvBake(true);
       applyStage(resolveWorldAtmoStage(meta?.worldState, undefined, tuning, meta?.atmosphere));
       if (camera) ensureCsm(camera);
       prepareMeshes(root);
@@ -1303,9 +1292,7 @@ export function createAshfoxWorldAtmosphere(
     prepareRoot: (root, meshes) => {
       if (attached) prepareMeshes(root, meshes);
     },
-    releaseRoot: (root) => {
-      releaseVariantRoot(variantStore, root);
-    },
+    releaseRoot: (root) => releaseVariantRoot(variantStore, root),
     detach() {
       enabled = false;
       applyEnabled();
@@ -1313,12 +1300,7 @@ export function createAshfoxWorldAtmosphere(
       disposeAllOwnedVariants(variantStore);
       worldRoot = null;
       fog = null;
-      envRT?.dispose();
-      envRT = null;
-      envBaker?.dispose();
-      envBaker = null;
-      lastBakedKey = null;
-      pendingBake = false;
+      clearEnvBake(false, true);
       csm?.remove();
       for (const light of csm?.lights ?? []) light.dispose();
       csm?.dispose();

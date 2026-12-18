@@ -137,27 +137,26 @@ function mountSettlementInteriors(
 }
 
 function computeWeatherHeightRange(manifest: AshfoxWorldManifest): readonly [number, number] {
-  let minY = manifest.heightMin;
-  let maxY = manifest.heightMax;
-  for (let i = 0; i < manifest.chunks.length; i += 1) {
-    const chunk = manifest.chunks[i]!;
-    if (chunk.boundsMin && Number.isFinite(chunk.boundsMin[1]) && chunk.boundsMin[1] < minY) {
-      minY = chunk.boundsMin[1];
-    }
-    if (chunk.boundsMax && Number.isFinite(chunk.boundsMax[1]) && chunk.boundsMax[1] > maxY) {
-      maxY = chunk.boundsMax[1];
-    }
-    const colliders = chunk.boxColliders;
-    if (!colliders) continue;
-    for (let j = 0; j < colliders.length; j += 1) {
-      const c = colliders[j]!;
-      if (c.kind !== 'structure' && c.kind !== 'overhang' && c.kind !== 'bridge') continue;
-      if (Number.isFinite(c.min[1]) && c.min[1] < minY) minY = c.min[1];
-      if (Number.isFinite(c.max[1]) && c.max[1] > maxY) maxY = c.max[1];
+  let [minY, maxY] = [manifest.heightMin, manifest.heightMax];
+  const expand = (lo: number | undefined, hi: number | undefined): void => {
+    if (lo !== undefined && Number.isFinite(lo) && lo < minY) minY = lo;
+    if (hi !== undefined && Number.isFinite(hi) && hi > maxY) maxY = hi;
+  };
+  for (const chunk of manifest.chunks) {
+    expand(chunk.boundsMin?.[1], chunk.boundsMax?.[1]);
+    for (const c of chunk.boxColliders ?? []) {
+      if (c.kind === 'structure' || c.kind === 'overhang' || c.kind === 'bridge')
+        expand(c.min[1], c.max[1]);
     }
   }
   return [minY, Math.max(minY + 1, maxY)];
 }
+
+const disposeMap = <T extends { dispose(): void }>(map: Map<unknown, T> | undefined): void => {
+  if (!map) return;
+  for (const v of map.values()) v.dispose();
+  map.clear();
+};
 
 function createWorldHandle(
   ambience: Awaited<ReturnType<typeof createWorldAmbience>>,
@@ -664,27 +663,17 @@ function createWorldHandle(
         if (idx >= 0) hooks.splice(idx, 1);
       }
       water.dispose(scene);
-      const arrCache = (root.userData as { __ashfoxArrCache?: Map<string, THREE.Texture> })
-        .__ashfoxArrCache;
-      if (arrCache) {
-        for (const t of arrCache.values()) t.dispose();
-        arrCache.clear();
-      }
-      const sharedMats = (
-        root.userData as {
-          __ashfoxSharedWorldMats?: Map<string, THREE.Material>;
-        }
-      ).__ashfoxSharedWorldMats;
-      if (sharedMats) {
-        for (const m of sharedMats.values()) m.dispose();
-        sharedMats.clear();
-      }
+      const rootUd = root.userData as {
+        __ashfoxArrCache?: Map<string, THREE.Texture>;
+        __ashfoxSharedWorldMats?: Map<string, THREE.Material>;
+      };
+      disposeMap(rootUd.__ashfoxArrCache);
+      disposeMap(rootUd.__ashfoxSharedWorldMats);
       for (const entity of dynamicEntities) ENTITY_WORLD_OWNERS.delete(entity);
       dynamicEntities.clear();
       atmosphere?.dispose();
       atmosphere = undefined;
-      for (const m of floraClones.values()) m.dispose();
-      floraClones.clear();
+      disposeMap(floraClones);
       releaseFloraDepthMaterials(floraTimeUniform);
       horizon.removeFromParent();
       horizonTiles?.dispose();
@@ -794,49 +783,34 @@ export function createWorldLoader(
     checkAborted();
     // Sections beyond the wire envelope are typed by the SDK view, not re-validated here.
     const worldManifest = readWorldManifest(rawManifest) as AshfoxWorldManifest;
-    const horizonUrl = worldManifest.horizonFile
-      ? resolveRelUrl(worldManifest.horizonFile, worldUrl)
-      : undefined;
-    let horizonTpl: AshfoxTemplate | undefined;
-    let canopyTpl: AshfoxTemplate | undefined;
     let npcs: AshfoxWorldNpcKit | undefined;
-    const structureTemplates = new Map<
-      string,
-      { readonly url: string; readonly tpl: AshfoxTemplate }
-    >();
-    const canopyUrl = worldManifest.canopyFile
-      ? resolveRelUrl(worldManifest.canopyFile, worldUrl)
-      : undefined;
+    const acquired: [string, AshfoxTemplate][] = [];
+    const structureTemplates = new Map<string, AshfoxTemplate>();
     let released = false;
     const releaseTemplates = (): void => {
       if (released) return;
       released = true;
       npcs?.release();
-      if (horizonTpl) {
-        templates.release(horizonTpl);
-        if (horizonUrl) templates.invalidate(horizonUrl);
-      }
-      if (canopyTpl) {
-        templates.release(canopyTpl);
-        if (canopyUrl) templates.invalidate(canopyUrl);
-      }
-      for (const { url, tpl } of structureTemplates.values()) {
+      for (const [url, tpl] of acquired) {
         templates.release(tpl);
         templates.invalidate(url);
       }
+      acquired.length = 0;
       structureTemplates.clear();
+    };
+    const acquireTracked = async (rel: string | undefined): Promise<AshfoxTemplate | undefined> => {
+      if (!rel) return undefined;
+      const url = resolveRelUrl(rel, worldUrl);
+      const tpl = await templates.acquire(url);
+      acquired.push([url, tpl]);
+      checkAborted();
+      return tpl;
     };
     let handle: AshfoxWorldHandle | undefined;
     const rollback: (() => void)[] = [];
     try {
-      if (horizonUrl) {
-        horizonTpl = await templates.acquire(horizonUrl);
-        checkAborted();
-      }
-      if (canopyUrl) {
-        canopyTpl = await templates.acquire(canopyUrl);
-        checkAborted();
-      }
+      const horizonTpl = await acquireTracked(worldManifest.horizonFile);
+      const canopyTpl = await acquireTracked(worldManifest.canopyFile);
       if (worldOpts?.structures && worldManifest.settlements?.length) {
         const ids = [
           ...new Set(
@@ -845,12 +819,10 @@ export function createWorldLoader(
         ].filter((id) => worldOpts.structures?.[id]);
         await Promise.all(
           ids.map(async (id) => {
-            const url = resolveRelUrl(worldOpts.structures![id]!, worldUrl);
-            const tpl = await templates.acquire(url);
-            structureTemplates.set(id, { url, tpl });
+            const tpl = await acquireTracked(worldOpts.structures![id]!);
+            if (tpl) structureTemplates.set(id, tpl);
           }),
         );
-        checkAborted();
       }
       npcs = await loadWorldNpcs(worldManifest, worldUrl, templates, scopedFetch);
       checkAborted();
@@ -858,9 +830,6 @@ export function createWorldLoader(
       if (ambience) rollback.push(ambience.dispose);
       checkAborted();
       if (isDisposed()) throw new Error('Ashfox runtime disposed');
-      const mountedTemplates = new Map(
-        [...structureTemplates.entries()].map(([id, { tpl }]) => [id, tpl]),
-      );
       handle = createWorldHandle(
         ambience,
         worldManifest,
@@ -872,7 +841,7 @@ export function createWorldLoader(
         horizonTpl,
         canopyTpl,
         npcs,
-        mountedTemplates,
+        structureTemplates,
         worldOpts?.streamSidecars !== false,
         { ...worldOpts, quality },
         opts.renderer,
