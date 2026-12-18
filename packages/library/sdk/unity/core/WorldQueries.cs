@@ -1,22 +1,17 @@
         public bool UnloadChunk(int cx, int cz)
         {
-            _scatterBatches.Remove((cx,cz));
-            if (_chunkCachedRenderers.TryGetValue((cx, cz), out var cached))
-            {
-                _chunkCachedRenderers.Remove((cx, cz));
-                if (cached.water != null && cached.water.Count > 0)
-                {
-                    var drop = new HashSet<Renderer>(cached.water);
-                    _waterRenderers.RemoveAll(r => r == null || drop.Contains(r));
-                }
-                if (cached.flora != null && cached.flora.Count > 0)
-                {
-                    var drop = new HashSet<Renderer>(cached.flora);
-                    _floraRenderers.RemoveAll(r => r == null || drop.Contains(r));
-                }
-            }
             if (!_chunks.TryGetValue((cx, cz), out var entry)) return false;
             _chunks.Remove((cx, cz));
+            if (entry.water != null && entry.water.Count > 0)
+            {
+                var drop = new HashSet<Renderer>(entry.water);
+                _waterRenderers.RemoveAll(r => r == null || drop.Contains(r));
+            }
+            if (entry.flora != null && entry.flora.Count > 0)
+            {
+                var drop = new HashSet<Renderer>(entry.flora);
+                _floraRenderers.RemoveAll(r => r == null || drop.Contains(r));
+            }
             _shelterGrids.Remove((cx, cz));
             _weatherRevision++;
             if (entry.colliderHost != null) UnityEngine.Object.Destroy(entry.colliderHost);
@@ -28,12 +23,9 @@
         {
             var list = new List<AshfoxWorldChunkMeta>(); float rSq = viewRadius * viewRadius; float gx = AshfoxGltfSpace.ToGltfX(pos.x);
             if (Manifest.chunks == null) return list;
-            foreach (var c in Manifest.chunks) {
-                if (c.boundsMin == null || c.boundsMax == null || c.boundsMin.Length < 3 || c.boundsMax.Length < 3) continue;
-                float dx = Mathf.Max(c.boundsMin[0] - gx, 0f, gx - c.boundsMax[0]);
-                float dz = Mathf.Max(c.boundsMin[2] - pos.z, 0f, pos.z - c.boundsMax[2]);
-                if (dx * dx + dz * dz <= rSq) list.Add(c);
-            }
+            foreach (var c in Manifest.chunks)
+                if (c.boundsMin != null && c.boundsMax != null && c.boundsMin.Length >= 3 && c.boundsMax.Length >= 3 &&
+                    AshfoxWorldBatch.ChunkDistanceSq(c, c.cx, c.cz, Manifest.size, Manifest.chunkSize, gx, pos.z) <= rSq) list.Add(c);
             return list;
         }
         // @ashfox:adapter-world
@@ -182,11 +174,10 @@
             _lifeModels.Clear();
             DisposeAmbience();
             DisposeAmbient();
-            _waterRenderers.Clear(); _waterMaterials.Clear(); _waterMatSet.Clear(); _floraRenderers.Clear(); _floraMaterials.Clear(); _floraMatSet.Clear(); _scatterMaterials.Clear(); _terrainArrayMatSet.Clear(); _chunkCachedRenderers.Clear();
+            _waterRenderers.Clear(); _waterMaterials.Clear(); _waterMatSet.Clear(); _floraRenderers.Clear(); _floraMaterials.Clear(); _floraMatSet.Clear(); _scatterMaterials.Clear(); _terrainArrayMatSet.Clear();
             _ownedChunkMaterials.Release(mat => { if (mat != null) UnityEngine.Object.Destroy(mat); });
             _sharedChunkMaterials.Clear();
             _shelterGrids.Clear();
-            _scatterBatches.Clear();
             _sharedStructureMeshes.Clear();
             _interiorPropNodes.Clear();
             for (int i = 0; i < _settlementObjects.Count; i++) if (_settlementObjects[i] != null) UnityEngine.Object.Destroy(_settlementObjects[i]);

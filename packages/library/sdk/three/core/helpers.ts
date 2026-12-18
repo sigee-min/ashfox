@@ -13,6 +13,14 @@ const ACTOR_SCRATCH = new THREE.Vector3();
 const HIT_SCRATCH = new THREE.Vector3();
 const HITZONES_BY_PRIORITY = new WeakMap<readonly AshfoxHitZone[], readonly AshfoxHitZone[]>();
 
+export function collectRootMeshes(root: THREE.Object3D): THREE.Mesh[] {
+  const meshes: THREE.Mesh[] = [];
+  root.traverse((obj) => {
+    if ((obj as THREE.Mesh).isMesh) meshes.push(obj as THREE.Mesh);
+  });
+  return meshes;
+}
+
 export function resolveRelUrl(rel: string, base?: string): string {
   if (!base || /^[a-z]+:/i.test(rel) || rel.startsWith('/')) return rel;
   const q = base.indexOf('?');

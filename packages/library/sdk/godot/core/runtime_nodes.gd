@@ -43,13 +43,11 @@ func dispose() -> void:
 		if is_instance_valid(entry["node"]):
 			entry["node"].queue_free()
 	_active_vfx.clear()
-	for pool in _vfx_pools.values():
-		for node in pool:
+	for rec in _vfx.values():
+		for node in rec["pool"]:
 			if is_instance_valid(node):
 				node.queue_free()
-	_vfx_pools.clear()
-	_vfx_scenes.clear()
-	_vfx_specs.clear()
+	_vfx.clear()
 	_registered_audio.clear()
 	_loaded_audio.clear()
 

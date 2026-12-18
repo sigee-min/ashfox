@@ -14,6 +14,7 @@ import { LOOK_QUALITY_TIERS, type LookQualitySpec } from '../../spec/look';
 import { validPomDepth } from '../../spec/surface';
 import { MAX_ASHFOX_SURFACE_LAYERS, threeAdapter } from './adapter';
 import { hasSharedTextureSource, isSharedTexture } from './assets';
+import { collectRootMeshes } from './helpers';
 import { WORLD_WATER_TUNING, type WaterTuningSpec } from '../../spec/water';
 import {
   ASHFOX_SURFACE_CLASS_UNIFORMS,
@@ -449,7 +450,10 @@ function collectMaterialUse(
   uses.meshes.add(mesh);
 }
 
-function collectTerrainMaterialUses(root: THREE.Object3D): TerrainMaterialUses {
+function collectTerrainMaterialUses(
+  root: THREE.Object3D,
+  meshes?: readonly THREE.Mesh[],
+): TerrainMaterialUses {
   const uses: TerrainMaterialUses = {
     atlas: new Set(),
     terrain: new Set(),
@@ -457,15 +461,13 @@ function collectTerrainMaterialUses(root: THREE.Object3D): TerrainMaterialUses {
     excluded: new Set(),
     protectedResources: new Set(),
   };
-  root.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh) return;
+  for (const mesh of meshes ?? collectRootMeshes(root)) {
     const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    const excluded = isPomExcludedNode(obj);
+    const excluded = isPomExcludedNode(mesh);
     for (const mat of materials) {
       if (mat) collectMaterialUse(uses, mesh, mat, excluded);
     }
-  });
+  }
   return uses;
 }
 
@@ -474,8 +476,9 @@ export function bindWorldRootPom(
   root: THREE.Object3D,
   worldRoot: THREE.Object3D | null = root,
   options?: BindWorldPomOptions,
+  meshes?: readonly THREE.Mesh[],
 ): void {
-  const uses = collectTerrainMaterialUses(root);
+  const uses = collectTerrainMaterialUses(root, meshes);
   const replacements = new Map<THREE.Material, THREE.Material>();
   for (const mat of uses.atlas) {
     const source = uses.excluded.has(mat) ? mat.clone() : mat;

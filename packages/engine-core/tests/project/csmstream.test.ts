@@ -10,6 +10,12 @@ import { WORLD_LIGHT_ST_ATTRIBUTE } from '../../../../packages/library/sdk/spec/
 import { createAshfoxRuntime } from '../../../../packages/library/sdk/three/adapters/v185';
 import type { ThreeCsm } from '../../../../packages/library/sdk/three/core/adapter';
 import type {
+  AshfoxTemplate,
+  AshfoxTemplateCache,
+} from '../../../../packages/library/sdk/three/core/assets';
+import { createWorldStreamer } from '../../../../packages/library/sdk/three/core/worldStream';
+import type {
+  AshfoxWorldAtmosphere,
   AshfoxWorldManifest,
   AshfoxWorldNightLight,
   AshfoxWorldLoadOptions,
@@ -314,6 +320,149 @@ const assertStreamVariants = async (): Promise<void> => {
   }
 };
 
+const assertCommitFailureRollback = async (): Promise<void> => {
+  const root = new THREE.Group();
+  const waterMeshes = new Set<THREE.Mesh>();
+  const activeWindowBindings = new Set<THREE.Object3D>();
+  const activeAtmoRoots = new Set<THREE.Object3D>();
+  const releasedTemplates: string[] = [];
+  const invalidatedTemplates: string[] = [];
+  let failBind = false;
+  let failPrepareRoot = false;
+  let disposed = false;
+
+  const makeChunkScene = () => {
+    const group = new THREE.Group();
+    const waterMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(),
+      new THREE.MeshStandardMaterial({ name: 'world_water' }),
+    );
+    const propMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(),
+      new THREE.MeshStandardMaterial({ name: 'prop_mat' }),
+    );
+    group.add(waterMesh, propMesh);
+    return group;
+  };
+
+  const atmosphereStub: Partial<AshfoxWorldAtmosphere> = {
+    prepareRoot: (chunkRoot: THREE.Object3D) => {
+      activeAtmoRoots.add(chunkRoot);
+      if (failPrepareRoot) throw new Error('injected prepareRoot failure');
+    },
+    releaseRoot: (chunkRoot: THREE.Object3D) => {
+      activeAtmoRoots.delete(chunkRoot);
+    },
+  };
+  const atmosphere = atmosphereStub as AshfoxWorldAtmosphere;
+
+  const templateUrls = new WeakMap<AshfoxTemplate, string>();
+  const templates: AshfoxTemplateCache = {
+    acquire: async (url: string) => {
+      const tpl: AshfoxTemplate = { scene: makeChunkScene(), animations: [] };
+      templateUrls.set(tpl, url);
+      return tpl;
+    },
+    instantiate: async (url: string) => {
+      const template = await templates.acquire(url);
+      return { template, root: template.scene.clone(true) };
+    },
+    retain: () => {},
+    release: (tpl) => {
+      releasedTemplates.push(templateUrls.get(tpl) ?? '');
+    },
+    invalidate: (url) => {
+      if (url) invalidatedTemplates.push(url);
+    },
+    dispose: () => {},
+    size: () => 0,
+  };
+
+  const streamer = createWorldStreamer({
+    manifest,
+    worldBaseUrl: 'world/',
+    templates,
+    fetchFn: undefined,
+    root,
+    waterMeshes,
+    floraTimeUniform: { value: 0 },
+    floraClones: new Map(),
+    streamSidecars: false,
+    getRenderer: () => undefined,
+    getAtmosphere: () => atmosphere,
+    adoptExportedConfig: () => {},
+    onCommitBatch: () => {},
+    isDisposed: () => disposed,
+    bindWindowMaterials: (chunkRoot) => {
+      if (failBind) throw new Error('injected bind failure');
+      activeWindowBindings.add(chunkRoot);
+      return () => activeWindowBindings.delete(chunkRoot);
+    },
+  });
+
+  try {
+    // (a) Exception during binding before loaded.set: zero leftover state, 1 template release, reload succeeds.
+    failBind = true;
+    await assert.rejects(() => streamer.loadChunk(0, 0), /injected bind failure/);
+    assert.equal(streamer.loaded.size, 0, 'bind failure leaves 0 loaded registrations');
+    assert.equal(root.children.length, 0, 'bind failure leaves 0 scene roots');
+    assert.equal(waterMeshes.size, 0, 'bind failure leaves 0 water meshes');
+    assert.equal(activeWindowBindings.size, 0, 'bind failure leaves 0 window bindings');
+    assert.equal(activeAtmoRoots.size, 0, 'bind failure leaves 0 atmosphere roots');
+    assert.equal(releasedTemplates.length, 1, 'bind failure releases template exactly once');
+    assert.equal(invalidatedTemplates.length, 1, 'bind failure invalidates template once');
+
+    failBind = false;
+    const reloadedA = await streamer.loadChunk(0, 0);
+    assert.ok(reloadedA, 'reload after bind failure succeeds');
+    assert.equal(streamer.loaded.size, 1);
+    assert.equal(root.children.length, 1);
+    assert.equal(waterMeshes.size, 1);
+    assert.equal(activeWindowBindings.size, 1);
+    assert.equal(activeAtmoRoots.size, 1);
+    assert.equal(streamer.unloadChunk(0, 0), true);
+    assert.equal(streamer.loaded.size, 0);
+    assert.equal(root.children.length, 0);
+    assert.equal(waterMeshes.size, 0);
+    assert.equal(activeWindowBindings.size, 0);
+    assert.equal(activeAtmoRoots.size, 0);
+    assert.equal(releasedTemplates.length, 2, 'unload after reload releases template once');
+
+    // (b) Exception in prepareRoot after loaded.set: zero leftover state, 1 template release, reload succeeds.
+    releasedTemplates.length = 0;
+    invalidatedTemplates.length = 0;
+    failPrepareRoot = true;
+    await assert.rejects(() => streamer.loadChunk(0, 0), /injected prepareRoot failure/);
+    assert.equal(streamer.loaded.size, 0, 'prepareRoot failure leaves 0 loaded registrations');
+    assert.equal(root.children.length, 0, 'prepareRoot failure leaves 0 scene roots');
+    assert.equal(waterMeshes.size, 0, 'prepareRoot failure leaves 0 water meshes');
+    assert.equal(activeWindowBindings.size, 0, 'prepareRoot failure leaves 0 window bindings');
+    assert.equal(activeAtmoRoots.size, 0, 'prepareRoot failure leaves 0 atmosphere roots');
+    assert.equal(releasedTemplates.length, 1, 'prepareRoot failure releases template exactly once');
+    assert.equal(invalidatedTemplates.length, 1, 'prepareRoot failure invalidates template once');
+
+    failPrepareRoot = false;
+    const reloadedB = await streamer.loadChunk(0, 0);
+    assert.ok(reloadedB, 'reload after prepareRoot failure succeeds');
+    assert.equal(streamer.loaded.size, 1);
+    assert.equal(root.children.length, 1);
+    assert.equal(waterMeshes.size, 1);
+    assert.equal(activeWindowBindings.size, 1);
+    assert.equal(activeAtmoRoots.size, 1);
+    disposed = true;
+    streamer.dispose();
+    assert.equal(streamer.loaded.size, 0);
+    assert.equal(root.children.length, 0);
+    assert.equal(waterMeshes.size, 0);
+    assert.equal(activeWindowBindings.size, 0);
+    assert.equal(activeAtmoRoots.size, 0);
+    assert.equal(releasedTemplates.length, 2, 'dispose after reload releases template once');
+  } finally {
+    disposed = true;
+    streamer.dispose();
+  }
+};
+
 // Real Chrome WebGL2 execution: exposure persistence across stages + all 4 tiers shadow/post lifecycle.
 const BROWSER_CSM_STREAM = `
 import * as THREE from 'three';
@@ -477,6 +626,7 @@ export async function run(arg: { manifest: AshfoxWorldManifest; cameraSpawn: any
 const runAll = async (): Promise<void> => {
   await assertLoadBudgets();
   await assertStreamVariants();
+  await assertCommitFailureRollback();
   const cameraSpawn = testCamera(126.75, {
     preset: 'fixed_exposure',
     ev_compensation: 0.25,

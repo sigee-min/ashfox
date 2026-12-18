@@ -5,6 +5,7 @@ import { WORLD_ATMO_TUNING } from '../../spec/atmo';
 import { POINT_SHADOW_MAP_SIZE } from '../../spec/pointShadows';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 import { threeAdapter } from './adapter';
+import { collectRootMeshes } from './helpers';
 import { WorldFrameClock } from './worldFrame';
 import { createWorldPointShadows } from './worldPointShadows';
 import type { AshfoxWorldLoadOptions, AshfoxWorldStateMeta } from './worldTypes';
@@ -46,6 +47,7 @@ interface LampGlow {
 const LIGHT_FADE_START_M = 62;
 const POINT_LIGHT_DECAY = 1.25;
 const INTERIOR_INTENSITY_SCALE = 0.85;
+const NOOP_RELEASE = (): void => {};
 const worldLights = new WeakMap<THREE.Object3D, ReturnType<typeof createWorldLighting>>();
 
 function outdoorLightLevel(
@@ -336,8 +338,8 @@ export function createWorldLighting(
         pointShadows.select(slot.light, Boolean(slot.source && entry?.shadowed));
       }
     },
-    bindWindows(part: THREE.Object3D) {
-      if (chunks.has(part)) return;
+    bindWindows(part: THREE.Object3D, meshes?: readonly THREE.Mesh[]): () => void {
+      if (chunks.has(part)) return () => controller.unbindWindows(part);
       const originals = new Set<THREE.Material>();
       const bind = (material: THREE.Material): THREE.Material => {
         if (!(material instanceof THREE.MeshStandardMaterial)) return material;
@@ -352,11 +354,13 @@ export function createWorldLighting(
         originals.add(material);
         return window.material;
       };
-      part.traverse((obj) => {
-        if (!(obj instanceof THREE.Mesh)) return;
+      for (const obj of meshes ?? collectRootMeshes(part)) {
+        if (!(obj instanceof THREE.Mesh)) continue;
         obj.material = Array.isArray(obj.material) ? obj.material.map(bind) : bind(obj.material);
-      });
+      }
+      if (originals.size === 0) return NOOP_RELEASE;
       chunks.set(part, originals);
+      return () => controller.unbindWindows(part);
     },
     unbindWindows(part: THREE.Object3D) {
       for (const material of chunks.get(part) ?? []) {

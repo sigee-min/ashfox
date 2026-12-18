@@ -15,8 +15,7 @@ const ANIM_CULL_DISTANCE := 80.0
 
 var manifest: Dictionary = {}
 var _assets_by_id: Dictionary = {}
-var _vfx_pools: Dictionary = {}
-var _vfx_scenes: Dictionary = {}
+var _vfx: Dictionary = {}
 var _registered_audio: Dictionary = {}
 var _loaded_audio: Dictionary = {}
 var _actors: Array = []
@@ -24,7 +23,6 @@ var _crowds: Array = []
 var _worlds: Dictionary = {}
 var _manifest_dir: String = ""
 var _clip_meta: Dictionary = {}
-var _vfx_specs: Dictionary = {}
 var _active_vfx: Array = []
 var _frame_index: int = 0
 var _hot_reload_enabled: bool = false
@@ -111,7 +109,7 @@ func load_audio_stream(sound_id: String, base_dir: String) -> AudioStream:
 	return stream
 
 func apply_vfx_materials(vfx_id: String, root: Node) -> void:
-	var spec: Dictionary = _vfx_specs[vfx_id]
+	var spec: Dictionary = _vfx[vfx_id]["spec"]
 	var layers := {}
 	for el in spec.elements:
 		layers[ASHFOX_VFX_ELEMENT_PREFIX + el.id] = el
@@ -196,19 +194,19 @@ func register_vfx_scene(vfx_id: String, scene_res: PackedScene, spec: Dictionary
 	if scene_res == null or float(spec.get("durationSeconds", 0.0)) <= 0.0 or (loop_mode != "loop" and loop_mode != "once"):
 		push_error("ashfox: VFX \"%s\" needs its scene and its .vfx.json spec (loop, durationSeconds > 0)" % vfx_id)
 		return
-	_vfx_scenes[vfx_id] = scene_res
-	_vfx_specs[vfx_id] = spec
+	var pool: Array = _vfx[vfx_id]["pool"] if _vfx.has(vfx_id) else []
+	_vfx[vfx_id] = { "scene": scene_res, "spec": spec, "pool": pool }
 
 func is_vfx_loop(vfx_id: String) -> bool:
-	return str(_vfx_specs.get(vfx_id, {}).get("loop", "")) == "loop"
+	return str(_vfx.get(vfx_id, {}).get("spec", {}).get("loop", "")) == "loop"
 
 func prewarm_vfx_pool(vfx_id: String, scene_res: PackedScene, spec: Dictionary, count: int) -> void:
 	if _disposed:
 		return
 	register_vfx_scene(vfx_id, scene_res, spec)
-	if not _vfx_scenes.has(vfx_id):
+	if not _vfx.has(vfx_id):
 		return
-	var pool: Array = _vfx_pools.get(vfx_id, [])
+	var pool: Array = _vfx[vfx_id]["pool"]
 	for i in range(count):
 		var node := _instantiate_vfx(vfx_id, scene_res)
 		if node == null:
@@ -216,23 +214,23 @@ func prewarm_vfx_pool(vfx_id: String, scene_res: PackedScene, spec: Dictionary, 
 		node.visible = false
 		add_child(node)
 		pool.append(node)
-	_vfx_pools[vfx_id] = pool
 
 func spawn_vfx(vfx_id: String, anchor: Node3D) -> Node3D:
 	if _disposed:
 		return null
-	if not _vfx_specs.has(vfx_id):
+	if not _vfx.has(vfx_id):
 		push_error("ashfox: VFX \"%s\" is not registered; call register_vfx_scene with its .vfx.json spec" % vfx_id)
 		return null
-	var spec: Dictionary = _vfx_specs[vfx_id]
+	var entry: Dictionary = _vfx[vfx_id]
+	var spec: Dictionary = entry["spec"]
+	var pool: Array = entry["pool"]
 	var instance: Node3D = null
-	var pool: Array = _vfx_pools.get(vfx_id, [])
 	if pool.size() > 0:
 		instance = pool.pop_back()
 		if instance.get_parent():
 			instance.get_parent().remove_child(instance)
 	else:
-		instance = _instantiate_vfx(vfx_id, _vfx_scenes[vfx_id] as PackedScene)
+		instance = _instantiate_vfx(vfx_id, entry["scene"] as PackedScene)
 	if instance == null:
 		return null
 	(anchor if anchor != null else self).add_child(instance)
@@ -284,9 +282,10 @@ func recycle_vfx(vfx_id: String, instance: Node3D) -> void:
 	if instance.get_parent():
 		instance.get_parent().remove_child(instance)
 	add_child(instance)
-	var pool: Array = _vfx_pools.get(vfx_id, [])
-	pool.append(instance)
-	_vfx_pools[vfx_id] = pool
+	if _vfx.has(vfx_id):
+		_vfx[vfx_id]["pool"].append(instance)
+	else:
+		instance.queue_free()
 
 func _tick_vfx(dt: float) -> void:
 	for i in range(_active_vfx.size() - 1, -1, -1):

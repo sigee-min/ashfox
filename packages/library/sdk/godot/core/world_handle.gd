@@ -52,7 +52,6 @@ class AshfoxWorldHandle:
 	var _static_materials := {}
 	var _terrain_arr_mats: Array[ShaderMaterial] = []
 	var _shared_chunk_mats: Dictionary = {}
-	var _chunk_cached_nodes: Dictionary = {}
 	var _shared_base_arr: Texture2DArray = null
 	var _shared_ormh_arr: Texture2DArray = null
 	var _shared_norm_arr: Texture2DArray = null

@@ -40,11 +40,3 @@ export const readSdkAdapterFile = <T extends SdkTarget>(
 /** Reads a host-neutral `packages/library/sdk/spec/` module that generators project into every engine SDK. */
 export const readSdkSpecFile = (relativePath: string): string =>
   readEmbeddedSource(`spec/${normalizeRelative(relativePath)}`);
-
-/** Reads a version-agnostic Three.js runtime module under `packages/library/sdk/three/core/`. */
-export const readThreeCoreFile = (relativePath: string): string =>
-  readEmbeddedSource(`three/core/${normalizeRelative(relativePath)}`);
-
-/** Reads a Three.js revision bridge file under `packages/library/sdk/three/adapters/<major>/`. */
-export const readThreeAdapterFile = (major: SdkMajor<'three'>, relativePath: string): string =>
-  readEmbeddedSource(`three/adapters/${major}/${normalizeRelative(relativePath)}`);

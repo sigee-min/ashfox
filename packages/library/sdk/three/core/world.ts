@@ -1,22 +1,19 @@
 import * as THREE from 'three';
-import { ASHFOX_WATER_COMPOSITE_LAYER, WORLD_WATER_DEFAULT_SETTINGS } from '../../spec/water';
 import { DEFAULT_WETNESS_STATE, WetnessController } from '../../spec/wetness';
 import { cloneAshfoxScene, type AshfoxTemplate, type AshfoxTemplateCache } from './assets';
 import { applyWorldLens, setWorldCamera, readWorldQuality } from './worldIntent';
 import type { ResolvedCamera } from '../../spec/camera';
-import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../spec/look';
+import type { LookQualityTier } from '../../spec/look';
 import { readWorldManifest } from '../../spec/worldManifest';
-import { resolveRelUrl } from './helpers';
+import { collectRootMeshes, resolveRelUrl } from './helpers';
 import type { AshfoxManifest } from './types';
-import { syncWaterEnvUniforms } from './worldWaterMount';
+import { createWaterSurfaceRegistry } from './worldWaterMount';
 import { createAshfoxWorldAtmosphere } from './worldAtmo';
 import {
   bindChunkWaterMeshes,
   deduplicateWorldMaterials,
   initPartTextures,
-  readMeshWaterConfig,
   releaseFloraDepthMaterials,
-  resolveWaterBody,
 } from './worldFlora';
 import { worldModelBindings } from '../../spec/lifeModels';
 import { WEATHER_TUNING } from '../../spec/ambient';
@@ -42,7 +39,6 @@ import {
 import { createWorldStreamer } from './worldStream';
 import { createWorldWeatherController } from './worldWeather';
 import type {
-  AshfoxExportedWaterConfig,
   AshfoxWorldAtmosphere,
   AshfoxWorldHandle,
   AshfoxWorldLoadOptions,
@@ -50,13 +46,6 @@ import type {
   AshfoxWorldSettlementPlacement,
   AshfoxWorldStateMeta,
 } from './worldTypes';
-import {
-  applyWaterUniformConfig,
-  createAshfoxWaterMaterial,
-  waterMaterialForGeometry,
-  extractWaterRippleMap,
-} from './worldWater';
-import { createAshfoxUnderwaterController } from './worldUnderwater';
 import { updateWorldPomQuality } from './worldPomTier';
 import { bindWorldRootPom } from './worldWaterPom';
 import { createWorldAmbience } from './worldAmbience';
@@ -138,9 +127,10 @@ function mountSettlementInteriors(
     });
   }
   if (group.children.length > 0) {
-    bindWorldRootPom(group, root, { quality, sunElevation });
-    deduplicateWorldMaterials(group, root);
-    initPartTextures(group, renderer, root);
+    const meshes = collectRootMeshes(group);
+    bindWorldRootPom(group, root, { quality, sunElevation }, meshes);
+    deduplicateWorldMaterials(group, root, meshes);
+    initPartTextures(group, renderer, root, meshes);
     root.add(group);
   }
   return refs;
@@ -256,120 +246,23 @@ function createWorldHandle(
   });
   rollback.push(() => weatherVfx.dispose());
 
-  const waterMeshes = new Set<THREE.Mesh>();
-  let exportedWaterCfg: AshfoxExportedWaterConfig | undefined;
-  let underwaterClarity =
-    manifest.water?.[0]?.underwaterClarity ?? WORLD_WATER_DEFAULT_SETTINGS.underwaterClarity;
-  const adoptExportedConfig = (cfg: AshfoxExportedWaterConfig): void => {
-    exportedWaterCfg = cfg;
-    const resolved = resolveWaterBody(manifest.water, cfg);
-    underwaterClarity =
-      resolved?.underwaterClarity ??
-      cfg.underwaterClarity ??
-      WORLD_WATER_DEFAULT_SETTINGS.underwaterClarity;
-  };
-  const ownedWaterMats = new Map<
-    number,
-    {
-      readonly surface: THREE.ShaderMaterial;
-      readonly variants: Map<string, THREE.ShaderMaterial>;
-    }
-  >();
-  let customWaterMat: THREE.Material | null = null;
-  const waterTime = new WorldFrameClock();
-  const dynamicEntities = new Set<THREE.Object3D>();
-  const underwater = createAshfoxUnderwaterController(undefined, {
-    minX: -half,
-    minZ: -half,
-    maxX: half,
-    maxZ: half,
+  let atmosphere: AshfoxWorldAtmosphere | undefined;
+  const water = createWaterSurfaceRegistry({
+    seaLevel: manifest.seaLevel,
+    waterBodies: manifest.water,
+    worldFlowSpeed: manifest.waterFlowSpeed,
+    quality,
+    gridBounds: { minX: -half, minZ: -half, maxX: half, maxZ: half },
+    onShoreGridChange: (hasWater) =>
+      atmosphere?.setShoreGrid(hasWater ? water.underwater.getWaterGrid() : null),
   });
-  rollback.push(() => underwater.dispose(scene));
-  const activeWaterMats = new Set<THREE.ShaderMaterial>();
+  rollback.push(() => water.dispose(scene));
+  const dynamicEntities = new Set<THREE.Object3D>();
   const floraTimeUniform = new WorldFrameClock();
   const floraSunDirUniform = {
     value: new THREE.Vector3(0.45, 0.78, -0.42).normalize(),
   };
   const floraClones = new Map<THREE.Material, THREE.Material>();
-
-  const syncWaterBinding = (): void => {
-    if (waterMeshes.size === 0 && !customWaterMat) return;
-    if (customWaterMat) {
-      for (const mesh of waterMeshes) {
-        mesh.material = customWaterMat;
-        mesh.layers.enable(0);
-        mesh.layers.enable(ASHFOX_WATER_COMPOSITE_LAYER);
-      }
-      activeWaterMats.clear();
-      if (
-        (customWaterMat as THREE.ShaderMaterial).isShaderMaterial &&
-        (customWaterMat as THREE.ShaderMaterial).uniforms?.uIsUnderwater
-      ) {
-        activeWaterMats.add(customWaterMat as THREE.ShaderMaterial);
-      }
-      if (underwater.refreshMeshes(waterMeshes, manifest.seaLevel)) {
-        atmosphere?.setShoreGrid(waterMeshes.size > 0 ? underwater.getWaterGrid() : null);
-      }
-      return;
-    }
-    const groups = new Map<
-      number,
-      { readonly meshes: Set<THREE.Mesh>; cfg?: AshfoxExportedWaterConfig }
-    >();
-    for (const mesh of waterMeshes) {
-      const cfg = readMeshWaterConfig(mesh) ?? exportedWaterCfg;
-      const bodyIndex = cfg?.bodyIndex ?? 0;
-      let group = groups.get(bodyIndex);
-      if (!group) {
-        group = { meshes: new Set<THREE.Mesh>(), cfg };
-        groups.set(bodyIndex, group);
-      }
-      group.meshes.add(mesh);
-      group.cfg ??= cfg;
-    }
-    const sharedRipple = extractWaterRippleMap(waterMeshes);
-    activeWaterMats.clear();
-    for (const [bodyIndex, group] of groups) {
-      const cfg = group.cfg ?? { bodyIndex };
-      const resolved = resolveWaterBody(manifest.water, cfg);
-      let entry = ownedWaterMats.get(bodyIndex);
-      if (!entry) {
-        const surface = createAshfoxWaterMaterial(group.meshes, cfg, {
-          hasSkyExposure: false,
-          hasSkyAccess: false,
-          hasDepth: false,
-          resolved,
-          quality,
-          worldFlowSpeed: manifest.waterFlowSpeed,
-        });
-        entry = { surface, variants: new Map() };
-        ownedWaterMats.set(bodyIndex, entry);
-      }
-      const { surface, variants } = entry;
-      applyWaterUniformConfig(surface.uniforms, cfg, resolved, manifest.waterFlowSpeed);
-      surface.uniforms.uTime!.value = waterTime.value;
-      if (!surface.uniforms.uRippleMap!.value) {
-        const tex = extractWaterRippleMap(group.meshes) ?? sharedRipple;
-        if (tex) {
-          surface.uniforms.uRippleMap!.value = tex;
-          surface.uniforms.uHasRippleMap!.value = 1;
-        }
-      }
-      for (const mesh of group.meshes) {
-        const isCascade = Boolean(
-          (mesh.userData as { ashfoxIsCascadeWater?: boolean }).ashfoxIsCascadeWater,
-        );
-        const variant = waterMaterialForGeometry(surface, variants, mesh, isCascade);
-        mesh.material = variant;
-        activeWaterMats.add(variant);
-        mesh.layers.enable(0);
-        mesh.layers.enable(ASHFOX_WATER_COMPOSITE_LAYER);
-      }
-    }
-    if (underwater.refreshMeshes(waterMeshes, manifest.seaLevel)) {
-      atmosphere?.setShoreGrid(waterMeshes.size > 0 ? underwater.getWaterGrid() : null);
-    }
-  };
 
   const activeWorldState = (): AshfoxWorldStateMeta | undefined =>
     (root.userData.worldMeta as { worldState?: AshfoxWorldStateMeta } | undefined)?.worldState ??
@@ -391,18 +284,9 @@ function createWorldHandle(
   };
   let disposed = false;
   let stillLodHeld = false;
-  let atmosphere: AshfoxWorldAtmosphere | undefined;
   const syncWaterWetness = (): void => {
-    if (ownedWaterMats.size === 0) return;
     const wet = wetness.getState();
-    const rippleTime = wetness.getRippleTime();
-    for (const entry of ownedWaterMats.values()) {
-      const u = entry.surface.uniforms;
-      if (u.uRainIntensity!.value !== wet.rainIntensity)
-        u.uRainIntensity!.value = wet.rainIntensity;
-      if (u.uWetness!.value !== wet.surfaceWetness) u.uWetness!.value = wet.surfaceWetness;
-      if (u.uAshfoxRippleTime!.value !== rippleTime) u.uAshfoxRippleTime!.value = rippleTime;
-    }
+    water.syncWetness(wet.rainIntensity, wet.surfaceWetness, wetness.getRippleTime());
   };
   const syncWaterAtmo = (): void => {
     syncWaterWetness();
@@ -410,11 +294,7 @@ function createWorldHandle(
     floraSunDirUniform.value.copy(atmosphere.getSunDirection());
     sunElevation.value = activeTime === 'night' ? 0 : floraSunDirUniform.value.y;
     floraEnvironment.sunColor.value.copy(atmosphere.getSunColor());
-    if (ownedWaterMats.size === 0) return;
-    const env = atmosphere.getWaterEnv();
-    for (const entry of ownedWaterMats.values()) {
-      syncWaterEnvUniforms(entry.surface, env);
-    }
+    water.syncEnv(atmosphere.getWaterEnv());
   };
   let initRenderer = worldOpts?.renderer ?? runtimeRenderer;
   const attachAtmosphere = (
@@ -432,7 +312,7 @@ function createWorldHandle(
       });
       atmosphere.attach(root, camera);
       atmosphere.setEnabled(atmosphereEnabled);
-      atmosphere.setShoreGrid(waterMeshes.size > 0 ? underwater.getWaterGrid() : null);
+      atmosphere.setShoreGrid(water.meshes.size > 0 ? water.underwater.getWaterGrid() : null);
       for (const entity of dynamicEntities) {
         prepareDynamicEntityWetExposure(entity);
         atmosphere.prepareRoot(entity);
@@ -441,10 +321,7 @@ function createWorldHandle(
       const mult = effectiveFogMult(camera ?? attachedCamera);
       appliedFogMult = mult;
       if (st && (activeTime !== activeWorldState()?.defaultStage || mult !== 1)) {
-        atmosphere.setStage(st, {
-          weatherMultiplier: mult,
-          bake: true,
-        });
+        atmosphere.setStage(st, { weatherMultiplier: mult, bake: true });
       }
     }
     syncWaterAtmo();
@@ -453,13 +330,7 @@ function createWorldHandle(
   const beforeRenderHook = (r: THREE.WebGLRenderer, s: THREE.Scene, c: THREE.Camera): void => {
     if (disposed) return;
     lighting.renderPointShadows(r, s, c);
-    const uw = underwater.updateUnderwater(s, c, activeWaterMats, underwaterClarity);
-    const ud = s.userData as {
-      __ashfoxUnderwater?: number;
-      __ashfoxUnderwaterTime?: number;
-    };
-    ud.__ashfoxUnderwater = uw;
-    ud.__ashfoxUnderwaterTime = waterTime.value;
+    water.updateUnderwater(s, c, true);
   };
   const sceneUd = scene.userData as {
     __ashfoxBeforeRender?: Array<(r: THREE.WebGLRenderer, s: THREE.Scene, c: THREE.Camera) => void>;
@@ -502,7 +373,7 @@ function createWorldHandle(
     now: worldOpts.now,
     scene,
     root,
-    waterMeshes,
+    waterMeshes: water.meshes,
     floraTimeUniform,
     floraSunDirUniform,
     floraClones,
@@ -511,17 +382,16 @@ function createWorldHandle(
     streamSidecars,
     getRenderer: () => initRenderer,
     getAtmosphere: () => atmosphere,
-    adoptExportedConfig,
+    adoptExportedConfig: water.adoptExportedConfig,
     onCommitBatch: (loadedKeys) => {
       hasLoadedChunks = loadedKeys.size > 0;
-      syncWaterBinding();
+      water.syncBinding();
       syncWaterAtmo();
       horizonTiles?.refresh(loadedKeys);
       weatherVfx.markOcclusionDirty();
     },
     isDisposed: () => disposed,
     bindWindowMaterials: lighting.bindWindows,
-    unbindWindowMaterials: lighting.unbindWindows,
     get quality() {
       return quality;
     },
@@ -545,58 +415,28 @@ function createWorldHandle(
 
   const updateWater = (dt: number): void => {
     if (disposed || !(dt > 0)) return;
-    waterTime.advance(dt);
+    water.advanceTime(dt);
     floraTimeUniform.advance(dt);
-    if (!customWaterMat && ownedWaterMats.size > 0) {
-      const t = waterTime.value;
-      for (const entry of ownedWaterMats.values()) entry.surface.uniforms.uTime!.value = t;
-      return;
-    }
-    // Binding owns one custom material for every water mesh; it needs only one uniform write.
-    const customTime = (customWaterMat as THREE.ShaderMaterial | null)?.uniforms?.uTime;
-    if (customTime && waterMeshes.size > 0) customTime.value = waterTime.value;
   };
 
-  // Reuse the streamer's string keys rather than constructing one in every camera update.
-  const cameraChunkKeys = new Map<number, Map<number, string>>();
-  for (const { cx, cz } of manifest.chunks) {
-    let column = cameraChunkKeys.get(cx);
-    if (!column) {
-      column = new Map();
-      cameraChunkKeys.set(cx, column);
-    }
-    column.set(cz, `${cx}_${cz}`);
-  }
-
   const syncCameraSubterranean = (camera: THREE.Camera): void => {
-    let subFactor = 0;
-    if (hasLoadedChunks) {
-      const halfSz = manifest.size * 0.5;
-      const cx = Math.floor((camera.position.x + halfSz) / manifest.chunkSize);
-      const cz = Math.floor((camera.position.z + halfSz) / manifest.chunkSize);
-      const chunkKey = cameraChunkKeys.get(cx)?.get(cz);
-      const camChunk = chunkKey === undefined ? undefined : streamer.loaded.get(chunkKey)?.handle;
-      subFactor = computeSubterraneanCameraFactor(
-        camChunk,
-        manifest,
-        camera.position.x,
-        camera.position.y,
-        camera.position.z,
-      );
-    }
+    const subFactor = hasLoadedChunks
+      ? computeSubterraneanCameraFactor(
+          streamer.chunkAt(camera.position.x, camera.position.z),
+          manifest,
+          camera.position.x,
+          camera.position.y,
+          camera.position.z,
+        )
+      : 0;
     atmosphere?.setSubterraneanFactor(subFactor);
-    for (const entry of ownedWaterMats.values()) {
-      if (entry.surface.uniforms.uCameraSubterraneanFactor) {
-        entry.surface.uniforms.uCameraSubterraneanFactor.value = subFactor;
-      }
-    }
+    water.setSubterraneanFactor(subFactor);
   };
 
   const syncFrameVisuals = (dt: number, camera: THREE.Camera | undefined, still: boolean): void => {
     if (activeCamera) applyWorldLens(camera, activeCamera);
     updateWater(dt);
-    const uw = underwater.updateUnderwater(scene, camera, activeWaterMats, underwaterClarity);
-    (scene.userData as { __ashfoxUnderwater?: number }).__ashfoxUnderwater = uw;
+    water.updateUnderwater(scene, camera);
     if (camera) {
       updateInteriorProps(camera);
       if (effectiveFogMult(camera) !== appliedFogMult) applyAtmo(false, camera);
@@ -687,11 +527,7 @@ function createWorldHandle(
       const atmosphereEnabled = atmosphere?.isActive();
       atmosphere?.dispose();
       atmosphere = undefined;
-      // Geometry variants share the surface uniforms, including each body's authored ripple map.
-      for (const { surface } of ownedWaterMats.values()) {
-        surface.uniforms.uWaterCausticOctaves!.value =
-          LOOK_QUALITY_TIERS[quality].waterCausticOctaves;
-      }
+      water.setQuality(quality);
       if (attached) {
         attachAtmosphere(initRenderer, attachedCamera, atmosphereEnabled);
       }
@@ -758,10 +594,7 @@ function createWorldHandle(
     getActiveNightLights: () =>
       activeTime === 'night' ? (activeWorldState()?.nightLights ?? []) : [],
     getActiveSubterraneanLights: () => activeWorldState()?.subterraneanLights ?? [],
-    setWaterMaterial(material) {
-      customWaterMat = material;
-      syncWaterBinding();
-    },
+    setWaterMaterial: water.setCustomMaterial,
     updateWater,
     updateFlora(dt) {
       if (!disposed && dt > 0) floraTimeUniform.advance(dt);
@@ -795,7 +628,7 @@ function createWorldHandle(
           });
         }
       });
-      waterTime.value = 0;
+      water.time.value = 0;
       floraTimeUniform.value = 0;
       life.reset();
       weatherVfx.reset();
@@ -803,27 +636,12 @@ function createWorldHandle(
       syncFrameVisuals(time, camera, true);
     },
     findPath: (fromPt, toPt) => findWorldPathMultiLayer(manifest.navGraph, fromPt, toPt),
-    heightAt(wx, wz, refY) {
-      const halfSz = manifest.size * 0.5;
-      const cx = Math.floor((wx + halfSz) / manifest.chunkSize);
-      const cz = Math.floor((wz + halfSz) / manifest.chunkSize);
-      const chunk = streamer.loaded.get(`${cx}_${cz}`)?.handle;
-      return queryChunkHeightAt(chunk, manifest, wx, wz, refY);
-    },
-    sampleVerticalSpanAt(wx, wz, refY) {
-      const halfSz = manifest.size * 0.5;
-      const cx = Math.floor((wx + halfSz) / manifest.chunkSize);
-      const cz = Math.floor((wz + halfSz) / manifest.chunkSize);
-      const chunk = streamer.loaded.get(`${cx}_${cz}`)?.handle;
-      return sampleSubVerticalSpanAt(chunk, manifest, wx, wz, refY);
-    },
-    isWalkableAt(wx, wz, refY) {
-      const halfSz = manifest.size * 0.5;
-      const cx = Math.floor((wx + halfSz) / manifest.chunkSize);
-      const cz = Math.floor((wz + halfSz) / manifest.chunkSize);
-      const chunk = streamer.loaded.get(`${cx}_${cz}`)?.handle;
-      return queryChunkWalkableAt(chunk, manifest, wx, wz, refY);
-    },
+    heightAt: (wx, wz, refY) =>
+      queryChunkHeightAt(streamer.chunkAt(wx, wz), manifest, wx, wz, refY),
+    sampleVerticalSpanAt: (wx, wz, refY) =>
+      sampleSubVerticalSpanAt(streamer.chunkAt(wx, wz), manifest, wx, wz, refY),
+    isWalkableAt: (wx, wz, refY) =>
+      queryChunkWalkableAt(streamer.chunkAt(wx, wz), manifest, wx, wz, refY),
     zonesAt: (wx, wz) =>
       (manifest.zones ?? []).filter(
         (z) =>
@@ -845,8 +663,7 @@ function createWorldHandle(
         const idx = hooks.indexOf(beforeRenderHook);
         if (idx >= 0) hooks.splice(idx, 1);
       }
-      underwater.dispose(scene);
-      activeWaterMats.clear();
+      water.dispose(scene);
       const arrCache = (root.userData as { __ashfoxArrCache?: Map<string, THREE.Texture> })
         .__ashfoxArrCache;
       if (arrCache) {
@@ -866,13 +683,6 @@ function createWorldHandle(
       dynamicEntities.clear();
       atmosphere?.dispose();
       atmosphere = undefined;
-      waterMeshes.clear();
-      for (const entry of ownedWaterMats.values()) {
-        entry.surface.dispose();
-        for (const variant of entry.variants.values()) variant.dispose();
-        entry.variants.clear();
-      }
-      ownedWaterMats.clear();
       for (const m of floraClones.values()) m.dispose();
       floraClones.clear();
       releaseFloraDepthMaterials(floraTimeUniform);
@@ -896,8 +706,8 @@ function createWorldHandle(
     parent.add(root);
     lighting.attachPointShadows(scene);
     bindWorldRootPom(root, root, { quality, sunElevation });
-    bindChunkWaterMeshes(horizon, waterMeshes, null, adoptExportedConfig);
-    syncWaterBinding();
+    bindChunkWaterMeshes(horizon, water.meshes, null, water.adoptExportedConfig);
+    water.syncBinding();
     (sceneUd.__ashfoxBeforeRender ??= []).push(beforeRenderHook);
     if (worldOpts?.enableAtmosphere ?? Boolean(initRenderer)) {
       handle.attachAtmosphere(initRenderer, worldOpts?.camera ?? runtimeCamera);
