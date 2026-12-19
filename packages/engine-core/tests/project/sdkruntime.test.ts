@@ -75,10 +75,29 @@ const MANIFEST: RuntimeManifestFixture = {
       durationSeconds: 0.5,
     },
     {
+      id: 'vfx.aura',
+      kind: 'vfx',
+      model: 'vfx/aura.glb',
+      loop: 'loop',
+      durationSeconds: 1,
+    },
+    {
       id: 'sfx.hit',
       kind: 'sound',
       codec: 'wav',
       variants: [variant('a', 'audio/hit.wav', false, false)],
+    },
+    {
+      id: 'sfx.pre',
+      kind: 'sound',
+      codec: 'wav',
+      variants: [variant('a', 'audio/pre.wav', false, false)],
+    },
+    {
+      id: 'sfx.death',
+      kind: 'sound',
+      codec: 'wav',
+      variants: [variant('a', 'audio/death.wav', false, false)],
     },
     {
       id: 'sfx.fire',
@@ -117,6 +136,33 @@ interface RuntimeAudioReport {
   readonly streamDidNotFetchBuffer: boolean;
   readonly activeAfterRuntimeDispose: number;
   readonly streamClearedAfterDispose: boolean;
+  readonly vfxMatrix: readonly {
+    readonly key: string;
+    readonly targetChildren: number;
+    readonly controlChildren: number;
+    readonly activeAfter: number;
+    readonly pooledAfter: number;
+    readonly targetSpawned: boolean;
+    readonly targetTplDisposed: number;
+    readonly controlTplDisposedBefore: number;
+    readonly controlTplDisposedAfter: number;
+    readonly actorTplDisposedBefore: number;
+    readonly actorTplDisposedAfter: number;
+  }[];
+  readonly deathCues: {
+    readonly preHitFetches: number;
+    readonly deathFetches: number;
+    readonly preAuraSpawned: boolean;
+    readonly deathVfxSpawned: boolean;
+    readonly deathVfxActive: number;
+    readonly deathStarts: number;
+    readonly deathRms: number;
+    readonly delayedPreStarts: number;
+    readonly delayedPreActiveAfter: number;
+    readonly dyingChildrenAfterDispose: number;
+    readonly dyingActiveAfterDispose: number;
+    readonly dyingActorTplDisposed: number;
+  };
 }
 
 const AUDIO_BROWSER_SCRIPT = `
@@ -356,6 +402,305 @@ export async function run(manifest: Record<string, unknown>) {
 
   liveRuntime.dispose();
   await liveCtx.close();
+
+  // Delayed looping & one-shot VFX lifecycle matrix across die/dispose in both orders + live control.
+  type Deferred<T> = { promise: Promise<T>; resolve: (value: T) => void };
+  const deferred = <T>(): Deferred<T> => {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((r) => {
+      resolve = r;
+    });
+    return { promise, resolve };
+  };
+  const countVfxChildren = (root: THREE.Object3D): number => {
+    let count = 0;
+    root.traverse((obj) => {
+      if (obj.name === 'vfx_marker') count += 1;
+    });
+    return count;
+  };
+  const makeTrackedTemplate = (name: string, animations: THREE.AnimationClip[]) => {
+    const scene = new THREE.Group();
+    const geom = new THREE.BoxGeometry(1, 1, 1);
+    const mat = new THREE.MeshStandardMaterial();
+    let disposed = 0;
+    const origDispose = geom.dispose.bind(geom);
+    geom.dispose = () => {
+      disposed += 1;
+      origDispose();
+    };
+    const mesh = new THREE.Mesh(geom, mat);
+    mesh.name = name;
+    scene.add(mesh);
+    return { scene, animations, getDisposed: () => disposed };
+  };
+  const makeClip = (name: string, cues: readonly Record<string, unknown>[]) => {
+    const clip = new THREE.AnimationClip(name, 1, []);
+    clip.userData = { ashfoxCues: cues };
+    return clip;
+  };
+  let hrRev = 0;
+  const makeHrFetch = (inner: typeof fetch): typeof fetch =>
+    ((url: string, init?: RequestInit) => {
+      if (url.endsWith('/events/latest.json')) {
+        hrRev += 1;
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ type: 'asset_updated', assetId: 'vfx.aura', hash: String(hrRev) }),
+            { status: 200 },
+          ),
+        );
+      }
+      return inner(url, init);
+    }) as typeof fetch;
+
+  const vfxMatrix = [];
+  for (const id of ['vfx.aura', 'vfx.burst'] as const) {
+    const controlId = id === 'vfx.aura' ? 'vfx.burst' : 'vfx.aura';
+    const targetUrl = id === 'vfx.aura' ? 'vfx/aura.glb' : 'vfx/burst.glb';
+    const controlUrl = controlId === 'vfx.aura' ? 'vfx/aura.glb' : 'vfx/burst.glb';
+    for (const action of ['die', 'dispose'] as const) {
+      for (const order of ['before', 'after'] as const) {
+        const actorTpl = makeTrackedTemplate('actor_mesh', [
+          makeClip('cast', [{ kind: 'vfx', time: 0.02, name: id }]),
+          makeClip('ctrl', [{ kind: 'vfx', time: 0.02, name: controlId }]),
+          makeClip('death', []),
+        ]);
+        const targetTpl = makeTrackedTemplate('vfx_marker', []);
+        const controlTpl = makeTrackedTemplate('vfx_marker', []);
+        const gate = deferred<void>();
+        const spawnedIds: string[] = [];
+        const mLoader = {
+          setMeshoptDecoder: () => mLoader,
+          loadAsync: async (url: string) => {
+            if (url === targetUrl) {
+              await gate.promise;
+              return targetTpl;
+            }
+            if (url === controlUrl) return controlTpl;
+            return actorTpl;
+          },
+        };
+        const rt = createAshfoxRuntime({
+          scene: new THREE.Scene(),
+          manifest: manifest as never,
+          loader: mLoader as never,
+          fetchFn: makeHrFetch(fetchFn as typeof fetch),
+          onVfxSpawn: (ev) => {
+            spawnedIds.push(ev.id);
+          },
+        });
+        const hr = rt.enableHotReload({
+          devServerUrl: 'http://test.local',
+          EventSourceCtor: class {
+            addEventListener() {}
+            removeEventListener() {}
+            close() {}
+          } as never,
+        });
+        const target = await rt.spawn('crowd.knight', { world: dryWorld });
+        const control = await rt.spawn('crowd.knight', { world: dryWorld });
+        target.play('cast');
+        control.play('ctrl');
+        rt.update(0.05);
+        await flushMicrotasks();
+        if (order === 'after') {
+          gate.resolve();
+          await flushMicrotasks();
+          await flushMicrotasks();
+        }
+        if (action === 'die') target.die('death');
+        else target.dispose();
+        if (order === 'before') {
+          gate.resolve();
+          await flushMicrotasks();
+          await flushMicrotasks();
+        }
+        const targetChildren = countVfxChildren(target.root);
+        const controlChildren = countVfxChildren(control.root);
+        const activeAfter = rt.getStats().vfx.active;
+        const pooledAfter = rt.getStats().vfx.pooled;
+        // Repeated disposal must clean up once.
+        target.dispose();
+        target.dispose();
+        await hr.refresh();
+        const targetTplDisposed = targetTpl.getDisposed();
+        const controlTplDisposedBefore = controlTpl.getDisposed();
+        const actorTplDisposedBefore = actorTpl.getDisposed();
+        control.dispose();
+        await hr.refresh();
+        const controlTplDisposedAfter = controlTpl.getDisposed();
+        const actorTplDisposedAfter = actorTpl.getDisposed();
+        hr.close();
+        rt.dispose();
+        vfxMatrix.push({
+          key: \`\${id}:\${action}:\${order}\`,
+          targetChildren,
+          controlChildren,
+          activeAfter,
+          pooledAfter,
+          targetSpawned: spawnedIds.includes(id),
+          targetTplDisposed,
+          controlTplDisposedBefore,
+          controlTplDisposedAfter,
+          actorTplDisposedBefore,
+          actorTplDisposedAfter,
+        });
+      }
+    }
+  }
+
+  // Death clip preserves its own audio (real scheduling + RMS) and VFX while stale pre-death work stays retired.
+  const deathCtx = new OfflineAudioContext(1, RATE, RATE);
+  const origDeathPanner = deathCtx.createPanner.bind(deathCtx);
+  deathCtx.createPanner = () => {
+    const panner = origDeathPanner();
+    Object.defineProperty(panner, 'panningModel', {
+      get: () => 'equalpower',
+      set: () => {},
+      configurable: true,
+    });
+    return panner;
+  };
+  let deathStarts = 0;
+  let delayedPreStarts = 0;
+  let currentPhase: 'death' | 'pre' = 'death';
+  const origDeathDecode = deathCtx.decodeAudioData.bind(deathCtx);
+  const deathInFlight = new Set<Promise<unknown>>();
+  const trackDeath = <T>(p: Promise<T>): Promise<T> => {
+    const s = p.then(
+      () => undefined,
+      () => undefined,
+    );
+    deathInFlight.add(s);
+    void s.finally(() => deathInFlight.delete(s));
+    return p;
+  };
+  deathCtx.decodeAudioData = (raw: ArrayBuffer) => trackDeath(origDeathDecode(raw));
+  const drainDeathAudio = async (): Promise<void> => {
+    await flushMicrotasks();
+    while (deathInFlight.size > 0) {
+      await Promise.all([...deathInFlight]);
+      await flushMicrotasks();
+    }
+  };
+  const origDeathCreateSource = deathCtx.createBufferSource.bind(deathCtx);
+  deathCtx.createBufferSource = () => {
+    const source = origDeathCreateSource();
+    const origStart = source.start.bind(source);
+    source.start = (...args: Parameters<AudioBufferSourceNode['start']>) => {
+      if (currentPhase === 'death') deathStarts += 1;
+      else delayedPreStarts += 1;
+      origStart(...args);
+    };
+    return source;
+  };
+  THREE.AudioContext.setContext(deathCtx);
+  const deathListener = new THREE.AudioListener();
+  const deathFetches = new Map<string, number>();
+  const preFetchGate = deferred<void>();
+  const deathFetchFn = (url: string) => {
+    if (url.endsWith('/events/latest.json')) {
+      hrRev += 1;
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({ type: 'asset_updated', assetId: 'crowd.knight', hash: String(hrRev) }),
+          { status: 200 },
+        ),
+      );
+    }
+    deathFetches.set(url, (deathFetches.get(url) ?? 0) + 1);
+    const makeRes = () => {
+      const res = new Response(hitWav.slice().buffer, { status: 200 });
+      const origArrayBuffer = res.arrayBuffer.bind(res);
+      res.arrayBuffer = () => trackDeath(origArrayBuffer());
+      return res;
+    };
+    if (url === 'audio/pre.wav') return trackDeath(preFetchGate.promise.then(makeRes));
+    return trackDeath(Promise.resolve().then(makeRes));
+  };
+  const deathActorTpl = makeTrackedTemplate('actor_mesh', [
+    makeClip('walk', [
+      { kind: 'sound', time: 0.02, name: 'sfx.hit' },
+      { kind: 'vfx', time: 0.02, name: 'vfx.aura' },
+    ]),
+    makeClip('pre_fetch', [{ kind: 'sound', time: 0.02, name: 'sfx.pre' }]),
+    makeClip('death', [
+      { kind: 'sound', time: 0.02, name: 'sfx.death' },
+      { kind: 'vfx', time: 0.02, name: 'vfx.burst' },
+    ]),
+  ]);
+  const deathAuraTpl = makeTrackedTemplate('vfx_marker', []);
+  const deathBurstTpl = makeTrackedTemplate('vfx_marker', []);
+  const deathLoader = {
+    setMeshoptDecoder: () => deathLoader,
+    loadAsync: async (url: string) => {
+      if (url === 'vfx/aura.glb') return deathAuraTpl;
+      if (url === 'vfx/burst.glb') return deathBurstTpl;
+      return deathActorTpl;
+    },
+  };
+  const deathVfxIds: string[] = [];
+  const deathRt = createAshfoxRuntime({
+    scene: new THREE.Scene(),
+    manifest: manifest as never,
+    loader: deathLoader as never,
+    audioListener: deathListener,
+    fetchFn: deathFetchFn as typeof fetch,
+    onVfxSpawn: (ev) => {
+      deathVfxIds.push(ev.id);
+    },
+  });
+  const deathHr = deathRt.enableHotReload({
+    devServerUrl: 'http://test.local',
+    EventSourceCtor: class {
+      addEventListener() {}
+      removeEventListener() {}
+      close() {}
+    } as never,
+  });
+  const d1 = await deathRt.spawn('crowd.knight', { world: dryWorld });
+  const d2 = await deathRt.spawn('crowd.knight', { world: dryWorld });
+
+  const ds1 = deathCtx.suspend(0.05);
+  const ds2 = deathCtx.suspend(0.5);
+  const deathRendering = deathCtx.startRendering();
+
+  await ds1;
+  // Manifest-microtask pre-death cues retired synchronously before die emits death cues.
+  d1.play('walk');
+  d1.update(0.05);
+  d1.die('death');
+  d1.update(0.1);
+  deathRt.update(0);
+  await drainDeathAudio();
+  const deathVfxActive = deathRt.getStats().vfx.active;
+  d1.dispose();
+  d1.dispose();
+  const dyingChildrenAfterDispose = countVfxChildren(d1.root);
+  const dyingActiveAfterDispose = deathRt.getStats().vfx.active;
+  await deathCtx.resume();
+
+  await ds2;
+  // Fetch-delayed pre-death sound must not schedule after die().
+  currentPhase = 'pre';
+  d2.play('pre_fetch');
+  d2.update(0.05);
+  await flushMicrotasks();
+  d2.die('death');
+  preFetchGate.resolve();
+  await drainDeathAudio();
+  const delayedPreActiveAfter = deathRt.getStats().sounds.active;
+  d2.dispose();
+  await deathHr.refresh();
+  const dyingActorTplDisposed = deathActorTpl.getDisposed();
+  await deathCtx.resume();
+
+  const deathBuf = await deathRendering;
+  const deathPcm = deathBuf.getChannelData(0);
+  deathHr.close();
+  deathRt.dispose();
+
   return {
     oneshotRms: rms(pcm, Math.floor(0.08 * RATE), Math.floor(0.26 * RATE)),
     gapRms: rms(pcm, Math.floor(0.33 * RATE), Math.floor(0.42 * RATE)),
@@ -370,6 +715,21 @@ export async function run(manifest: Record<string, unknown>) {
     streamDidNotFetchBuffer,
     activeAfterRuntimeDispose: liveRuntime.getStats().sounds.active,
     streamClearedAfterDispose: streamEl.getAttribute('src') === null,
+    vfxMatrix,
+    deathCues: {
+      preHitFetches: deathFetches.get('audio/hit.wav') ?? 0,
+      deathFetches: deathFetches.get('audio/death.wav') ?? 0,
+      preAuraSpawned: deathVfxIds.includes('vfx.aura'),
+      deathVfxSpawned: deathVfxIds.includes('vfx.burst'),
+      deathVfxActive,
+      deathStarts,
+      deathRms: rms(deathPcm, Math.floor(0.08 * RATE), Math.floor(0.26 * RATE)),
+      delayedPreStarts,
+      delayedPreActiveAfter,
+      dyingChildrenAfterDispose,
+      dyingActiveAfterDispose,
+      dyingActorTplDisposed,
+    },
   };
 }
 `;
@@ -397,6 +757,37 @@ const runAll = async (): Promise<void> => {
   assert.equal(audio.streamDidNotFetchBuffer, true);
   assert.equal(audio.activeAfterRuntimeDispose, 0);
   assert.equal(audio.streamClearedAfterDispose, true);
+  assert.equal(audio.vfxMatrix.length, 8);
+  for (const row of audio.vfxMatrix) {
+    const after = row.key.endsWith(':after');
+    assert.equal(row.targetChildren, 0, `${row.key}: target VFX child detached`);
+    assert.equal(row.controlChildren, 1, `${row.key}: live control VFX kept`);
+    assert.equal(row.activeAfter, 1, `${row.key}: only live control active`);
+    assert.equal(row.pooledAfter, after ? 1 : 0, `${row.key}: pool state matches order`);
+    assert.equal(row.targetSpawned, after, `${row.key}: spawn callback matches order`);
+    assert.equal(row.targetTplDisposed, 1, `${row.key}: target VFX template ref released`);
+    assert.equal(row.controlTplDisposedBefore, 0, `${row.key}: live control template retained`);
+    assert.equal(
+      row.controlTplDisposedAfter,
+      1,
+      `${row.key}: control template released on dispose`,
+    );
+    assert.equal(row.actorTplDisposedBefore, 0, `${row.key}: actor template held by live control`);
+    assert.equal(row.actorTplDisposedAfter, 1, `${row.key}: actor template released once`);
+  }
+  const dc = audio.deathCues;
+  assert.equal(dc.preHitFetches, 0, 'retired pre-death sound skipped fetch');
+  assert.equal(dc.deathFetches, 1, 'death sound fetched once');
+  assert.equal(dc.preAuraSpawned, false, 'retired pre-death VFX did not spawn');
+  assert.equal(dc.deathVfxSpawned, true, 'death VFX spawned on fresh owner');
+  assert.equal(dc.deathVfxActive, 1, 'death VFX active while dying');
+  assert.equal(dc.deathStarts, 1, 'death AudioBufferSourceNode scheduled once');
+  assert.ok(dc.deathRms > 0.1, `death sound audible: ${dc.deathRms}`);
+  assert.equal(dc.delayedPreStarts, 0, 'fetch-delayed pre-death sound did not schedule');
+  assert.equal(dc.delayedPreActiveAfter, 0, 'no active sound after delayed pre-death resolves');
+  assert.equal(dc.dyingChildrenAfterDispose, 0, 'dying VFX detached on dispose');
+  assert.equal(dc.dyingActiveAfterDispose, 0, 'dying VFX retired on dispose');
+  assert.equal(dc.dyingActorTplDisposed, 1, 'actor template released once on repeated dispose');
   console.log('sdkruntime: templates, hitzones, crowds, and 48kHz OfflineAudioContext verified');
 };
 

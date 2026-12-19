@@ -281,6 +281,7 @@ export function createSoundService(
         ? createAmbiencePool(listener, slots, getManifest, loadBuffer, opts.manifestUrl, live)
         : undefined,
     play,
+    live,
     retire: (owner: object): void => {
       retired.add(owner);
       slots?.releaseOwner(owner);
