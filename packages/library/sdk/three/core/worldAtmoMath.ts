@@ -1,32 +1,20 @@
 import { readLookHex } from '../../spec/lookWire';
 import { type AtmoTuningSpec, WORLD_ATMO_TUNING } from '../../spec/atmo';
 import type { WorldAtmosphereWire } from '../../spec/worldManifest';
+import type { AshfoxWorldTimeStage } from './worldTypes';
 
-export interface WorldAtmoStageInput {
-  readonly stage?: string;
-  readonly skyColor?: string;
-  readonly horizonColor?: string;
-  readonly fogColor?: string;
-  readonly fogDensity?: number;
-  readonly ambientRgb?: readonly [number, number, number];
-  readonly sunAzimuthDeg?: number;
-  readonly sunElevationDeg?: number;
-}
+export const WORLD_SCENE_ENV_BASE = 0.68;
+
+type Vec3Mut = { x: number; y: number; z: number };
+
+export type WorldAtmoStageInput = Partial<AshfoxWorldTimeStage>;
 
 export interface WorldAtmoStateInput {
   readonly defaultStage?: string;
   readonly timeStages?: readonly WorldAtmoStageInput[];
 }
 
-export interface ResolvedWorldAtmoStage {
-  readonly stage: string;
-  readonly skyColor: string;
-  readonly horizonColor: string;
-  readonly fogColor: string;
-  readonly fogDensity: number;
-  readonly ambientRgb: readonly [number, number, number];
-  readonly sunAzimuthDeg: number;
-  readonly sunElevationDeg: number;
+export interface ResolvedWorldAtmoStage extends AshfoxWorldTimeStage {
   readonly sunKeyRgb: readonly [number, number, number];
   readonly skyBounceRgb: readonly [number, number, number];
   readonly groundBounceRgb: readonly [number, number, number];
@@ -54,8 +42,38 @@ export interface ComputedWorldSunParams {
   readonly bounceScale: number;
 }
 
-function clamp01(v: number): number {
+export function clamp01(v: number): number {
   return Math.min(1, Math.max(0, v));
+}
+
+function rgbLuma(r: number, g: number, b: number): number {
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** Converts an sRGB `[0..255]` grading swatch into a luma-normalized linear tint multiplier. */
+export function computeGradeTint(rgb: readonly [number, number, number], out: Vec3Mut): void {
+  const lin = (c: number) => {
+    const v = c / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  const [r, g, b] = [lin(rgb[0]), lin(rgb[1]), lin(rgb[2])];
+  const w = 0.35 / Math.max(rgbLuma(r, g, b), 0.001);
+  out.x = 0.65 + r * w;
+  out.y = 0.65 + g * w;
+  out.z = 0.65 + b * w;
+}
+
+/** Desaturates `target` toward cool or neutral rain mist without allocating scratch vectors. */
+export function blendRainMistInto(
+  target: Vec3Mut,
+  mistMix: number,
+  minLuma: number,
+  tinted: boolean,
+): void {
+  const luma = Math.max(minLuma, rgbLuma(target.x, target.y, target.z));
+  target.x = lerpNum(target.x, luma, mistMix);
+  target.y = lerpNum(target.y, tinted ? luma * 1.01 : luma, mistMix);
+  target.z = lerpNum(target.z, tinted ? luma * 1.03 : luma, mistMix);
 }
 
 function lerpNum(a: number, b: number, t: number): number {
@@ -188,9 +206,9 @@ export function computeWorldSunParams(
   let sunHex = mixSrgbHex(lookSunHex, tuning.sunWarmHex, warmth * tuning.sunWarmMix);
   if (daylight < 1) sunHex = mixSrgbHex(tuning.sunNightHex, sunHex, daylight);
   const [ax, ay, az] = stage.ambientRgb;
-  const ambLuma = clamp01(0.2126 * ax + 0.7152 * ay + 0.0722 * az);
+  const ambLuma = clamp01(rgbLuma(ax, ay, az));
   const [sr, sg, sb] = stage.skyBounceRgb ?? tuning.defaultSkyBounceRgb;
-  const bounceLuma = 0.2126 * sr + 0.7152 * sg + 0.0722 * sb;
+  const bounceLuma = rgbLuma(sr, sg, sb);
   const bounceScale = Math.min(1.6, Math.max(0.45, bounceLuma / tuning.refSkyBounceLuma));
   const nightIntensity = Math.max(
     tuning.sunNightMin,
@@ -225,6 +243,51 @@ export function computeWorldFogDensity(
   weatherMultiplier = 1,
 ): number {
   return Math.max(0, fogDensity) * Math.max(0.1, weatherMultiplier);
+}
+
+/** Computes pure lighting, grading, rain-haze and fog scalars for an active world stage. */
+export function computeWorldStageParams(
+  resolved: ResolvedWorldAtmoStage,
+  worldSize: number,
+  weatherMult: number,
+  urbanStageLighting: boolean | undefined,
+  tuning: AtmoTuningSpec = WORLD_ATMO_TUNING,
+) {
+  const sun = computeWorldSunParams(resolved, tuning);
+  const isNight = resolved.stage === 'night';
+  const nightness = 1 - sun.daylight;
+  const horizonDaylight = isNight ? 0 : sun.daylight;
+  const rainHaze = clamp01((weatherMult - 1) / 0.8);
+  const fogDensityScale = !urbanStageLighting ? 1 : isNight ? 1.18 : 1.08;
+  const [sbr, sbg, sbb] = resolved.skyBounceRgb;
+  const sbMax = Math.max(sbr, sbg, sbb, 1e-4);
+  return {
+    sun,
+    isNight,
+    nightness,
+    horizonDaylight,
+    rainHaze,
+    fogDensity:
+      computeWorldFogDensity(worldSize, resolved.fogDensity, weatherMult) *
+      fogDensityScale *
+      (1 + rainHaze * 0.55),
+    hemiIntensity:
+      sun.hemiIntensity *
+      (1 +
+        tuning.hemiDayBoost * sun.daylight +
+        (isNight ? tuning.nightHemiBoost : tuning.twilightHemiBoost) * nightness) *
+      (isNight ? tuning.nightFillRatio : 1),
+    environmentIntensity:
+      WORLD_SCENE_ENV_BASE *
+      (0.75 + 0.25 * sun.bounceScale) *
+      (1 + tuning.twilightEnvBoost * (isNight ? 0 : nightness)) *
+      sun.stageLightScale,
+    skySunScale: tuning.skyNightSunScale + (1 - tuning.skyNightSunScale) * sun.daylight,
+    groundBounceMix: 0.35 * (0.25 + 0.75 * sun.daylight),
+    gradeHorizonMix: horizonDaylight * 0.58,
+    gradeMieMix: 0.35 + horizonDaylight * 0.2,
+    skyBounceNorm: [sbr / sbMax, sbg / sbMax, sbb / sbMax] as const,
+  };
 }
 
 type Vec3 = readonly [number, number, number];

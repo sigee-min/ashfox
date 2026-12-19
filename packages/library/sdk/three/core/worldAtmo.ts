@@ -1,29 +1,6 @@
 import * as THREE from 'three';
 import { WORLD_ATMO_TUNING, type AtmoTuningSpec } from '../../spec/atmo';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
-
-const gradeTint = (rgb: readonly [number, number, number], out: THREE.Vector3): void => {
-  const lin = (c: number) => {
-    const v = c / 255;
-    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-  };
-  const [r, g, b] = [lin(rgb[0]), lin(rgb[1]), lin(rgb[2])];
-  const w = 0.35 / Math.max(0.2126 * r + 0.7152 * g + 0.0722 * b, 0.001);
-  out.set(0.65 + r * w, 0.65 + g * w, 0.65 + b * w);
-};
-const scaleColor = (c: THREE.Color, v: THREE.Vector3): THREE.Color =>
-  c.setRGB(c.r * v.x, c.g * v.y, c.b * v.z);
-const blendRainMist = (
-  target: THREE.Vector3,
-  scratch: THREE.Vector3,
-  mistMix: number,
-  minLuma: number,
-  tinted: boolean,
-): void => {
-  const luma = Math.max(minLuma, 0.2126 * target.x + 0.7152 * target.y + 0.0722 * target.z);
-  scratch.set(luma, tinted ? luma * 1.01 : luma, tinted ? luma * 1.03 : luma);
-  target.lerp(scratch, mistMix);
-};
 import { WORLD_WATER_TUNING, type WaterTuningSpec } from '../../spec/water';
 import {
   DEFAULT_WETNESS_STATE,
@@ -42,14 +19,15 @@ import { getWorldLighting } from './worldLights';
 import { WorldCascades } from './worldCascades';
 import { WorldFrameClock } from './worldFrame';
 import {
+  WORLD_SCENE_ENV_BASE,
+  blendRainMistInto,
+  clamp01,
   computeCsmSplits,
+  computeGradeTint,
   computeStageEmissiveGain,
-  computeWorldFogDensity,
-  computeWorldSunParams,
+  computeWorldStageParams,
   evalPhysicalSkyHorizonBasis,
   resolveWorldAtmoStage,
-  type ComputedWorldSunParams,
-  type ResolvedWorldAtmoStage,
 } from './worldAtmoMath';
 import type {
   AshfoxWetnessUniforms,
@@ -69,6 +47,9 @@ import {
   type AshfoxAerialMaterialState,
 } from './helpers';
 
+const scaleColor = (c: THREE.Color, v: THREE.Vector3): THREE.Color =>
+  c.setRGB(c.r * v.x, c.g * v.y, c.b * v.z);
+
 const SKY_ZENITH_SCALE = 0.94;
 const SKY_GROUND_SCALE = 0.55;
 const CSM_LIGHT_FAR = 900;
@@ -77,7 +58,6 @@ const CSM_SHADOW_BIAS = -0.00035;
 const CSM_SHADOW_NORMAL_BIAS = 0.045;
 const CSM_SHADOW_RADIUS = 2.0;
 const SUN_DAY_BASE = 2.97;
-const SCENE_ENV_BASE = 0.68;
 const ENV_MAP_TERRAIN = 0.55;
 const ENV_MAP_DEFAULT = 0.78;
 const LIGHT_BAKE_ATTR = WORLD_LIGHT_ST_ATTRIBUTE.toLowerCase();
@@ -373,6 +353,20 @@ function releaseVariantRoot(store: WetVariantStore, ownerRoot: THREE.Object3D): 
   }
 }
 
+function disposeVariantStore(store: WetVariantStore): void {
+  for (const { meshes } of store.roots.values()) {
+    for (const mesh of meshes) restoreMeshVariants(store, mesh);
+  }
+  for (const [source, { onDispose }] of store.sources) {
+    source.removeEventListener('dispose', onDispose);
+  }
+  for (const mat of [...store.variants.keys()]) mat.dispose();
+  store.roots.clear();
+  store.sources.clear();
+  store.assignedSig.clear();
+  store.variants.clear();
+}
+
 // CSM.setupMaterial() keeps a strong map entry (material + compiled uniforms) until the CSM
 // itself is disposed; drop it when the material goes away so disposed crowds never accumulate.
 function releaseAerialCsm(event: { target: THREE.Material }): void {
@@ -654,21 +648,11 @@ interface WorldAtmoMeta {
   readonly worldState?: AshfoxWorldStateMeta;
 }
 
-export function createAshfoxWorldAtmosphere(
-  scene: THREE.Scene,
-  renderer?: THREE.WebGLRenderer,
-  options?: {
-    readonly tuning?: AtmoTuningSpec;
-    readonly waterTuning?: WaterTuningSpec;
-    readonly wetnessTuning?: WetnessTuningSpec;
-    readonly wetnessController?: WetnessController;
-    readonly quality?: LookQualityTier;
-  },
-): AshfoxWorldAtmosphere {
-  const tuning = options?.tuning ?? WORLD_ATMO_TUNING;
-  const tier: LookQualityTier = options?.quality ?? 'balanced';
-  const qualitySpec: LookQualitySpec = LOOK_QUALITY_TIERS[tier];
-  const aerial = createAerialUniforms(tuning);
+function createSkyRig(
+  tuning: AtmoTuningSpec,
+  qualitySpec: LookQualitySpec,
+  aerial: AshfoxAerialUniforms,
+) {
   const skyU = {
     uZenith: uVal(new THREE.Color(tuning.fallbackSkyColor)),
     uHorizon: uVal(new THREE.Color(tuning.fallbackHorizonColor)),
@@ -709,13 +693,14 @@ export function createAshfoxWorldAtmosphere(
   group.name = 'ashfoxWorldAtmosphere';
   group.add(sky, hemi);
   group.visible = false;
-  scene.add(group);
-  const wTune = options?.wetnessTuning ?? WETNESS_TUNING;
-  const ownsWetness = !options?.wetnessController;
-  const wetness = options?.wetnessController ?? new WetnessController(DEFAULT_WETNESS_STATE);
-  const emptyShoreTex = createShoreTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
-  let ownedShoreTex: THREE.DataTexture | null = null;
-  const wetnessUniforms: AshfoxWetnessUniforms = {
+  return { skyU, skyMat, sky, hemi, group };
+}
+
+function createWetnessUniforms(
+  wTune: WetnessTuningSpec,
+  emptyShoreTex: THREE.DataTexture,
+): AshfoxWetnessUniforms {
+  return {
     uAshfoxSnowIntensity: uVal(0),
     uAshfoxRainIntensity: uVal(0),
     uAshfoxSurfaceWetness: uVal(0),
@@ -741,6 +726,50 @@ export function createAshfoxWorldAtmosphere(
       ),
     ),
   };
+}
+
+function buildEnvBakeKey(
+  skyMat: THREE.ShaderMaterial,
+  skyBounceColor: THREE.Color,
+  groundBounceColor: THREE.Color,
+): string {
+  // Capture the effective shader inputs and look bounce tints, not the stage label or weather fog.
+  // Cloud animation is frozen at a deterministic time in every environment bake.
+  return JSON.stringify([
+    ...Object.entries(skyMat.uniforms)
+      .filter(([name]) => name !== 'uTime' && name !== 'uRainHaze')
+      .map(([name, { value }]) => [
+        name,
+        value instanceof THREE.Color || value instanceof THREE.Vector3 ? value.toArray() : value,
+      ]),
+    ['skyBounce', skyBounceColor.toArray()],
+    ['groundBounce', groundBounceColor.toArray()],
+  ]);
+}
+
+export function createAshfoxWorldAtmosphere(
+  scene: THREE.Scene,
+  renderer?: THREE.WebGLRenderer,
+  options?: {
+    readonly tuning?: AtmoTuningSpec;
+    readonly waterTuning?: WaterTuningSpec;
+    readonly wetnessTuning?: WetnessTuningSpec;
+    readonly wetnessController?: WetnessController;
+    readonly quality?: LookQualityTier;
+  },
+): AshfoxWorldAtmosphere {
+  const tuning = options?.tuning ?? WORLD_ATMO_TUNING;
+  const tier: LookQualityTier = options?.quality ?? 'balanced';
+  const qualitySpec: LookQualitySpec = LOOK_QUALITY_TIERS[tier];
+  const aerial = createAerialUniforms(tuning);
+  const { skyU, skyMat, sky, hemi, group } = createSkyRig(tuning, qualitySpec, aerial);
+  scene.add(group);
+  const wTune = options?.wetnessTuning ?? WETNESS_TUNING;
+  const ownsWetness = !options?.wetnessController;
+  const wetness = options?.wetnessController ?? new WetnessController(DEFAULT_WETNESS_STATE);
+  const emptyShoreTex = createShoreTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+  let ownedShoreTex: THREE.DataTexture | null = null;
+  const wetnessUniforms = createWetnessUniforms(wTune, emptyShoreTex);
   syncWetnessUniforms(wetnessUniforms, wetness);
   const variantStore: WetVariantStore = {
     assignedSig: new Map(),
@@ -765,7 +794,6 @@ export function createAshfoxWorldAtmosphere(
   const gradeWarm = new THREE.Vector3(1, 1, 1);
   const gradeHorizon = new THREE.Vector3(1, 1, 1);
   const gradeMie = new THREE.Vector3(1, 1, 1);
-  const rainMist = new THREE.Vector3(1, 1, 1);
   const skyBounceColor = new THREE.Color('#70a0ff');
   const groundBounceColor = new THREE.Color('#7a8a52');
   let stageDaylight = 1;
@@ -802,7 +830,7 @@ export function createAshfoxWorldAtmosphere(
   let worldRoot: THREE.Object3D | null = null;
   let worldSize = 0;
   let sunIntensity = SUN_DAY_BASE;
-  let environmentIntensity = SCENE_ENV_BASE;
+  let environmentIntensity = WORLD_SCENE_ENV_BASE;
   const cascades = new WorldCascades();
   const clearEnvBake = (pending: boolean, disposeBaker = false): void => {
     envRT?.dispose();
@@ -817,18 +845,7 @@ export function createAshfoxWorldAtmosphere(
 
   const bakeEnvironment = (force = false): void => {
     if (!renderer) return;
-    // Capture the effective shader inputs and look bounce tints, not the stage label or weather fog.
-    // Cloud animation is frozen at a deterministic time in every environment bake.
-    const key = JSON.stringify([
-      ...Object.entries(skyMat.uniforms)
-        .filter(([name]) => name !== 'uTime' && name !== 'uRainHaze')
-        .map(([name, { value }]) => [
-          name,
-          value instanceof THREE.Color || value instanceof THREE.Vector3 ? value.toArray() : value,
-        ]),
-      ['skyBounce', skyBounceColor.toArray()],
-      ['groundBounce', groundBounceColor.toArray()],
-    ]);
+    const key = buildEnvBakeKey(skyMat, skyBounceColor, groundBounceColor);
     if (!force && lastBakedKey === key && envRT) {
       pendingBake = false;
       return;
@@ -956,12 +973,39 @@ export function createAshfoxWorldAtmosphere(
     if (worldRoot && attached) prepareMeshes(worldRoot);
   };
 
-  const applyStageFill = (resolved: ResolvedWorldAtmoStage, sun: ComputedWorldSunParams): void => {
-    const nightness = 1 - sun.daylight;
-    const isNight = resolved.stage === 'night';
-    const [sbr, sbg, sbb] = resolved.skyBounceRgb;
-    const sbMax = Math.max(sbr, sbg, sbb, 1e-4);
-    skyBounceColor.setRGB(sbr / sbMax, sbg / sbMax, sbb / sbMax);
+  const applyStage = (plain: AshfoxWorldTimeStage, weatherMult = 1): void => {
+    const meta = readMeta();
+    const resolved = resolveWorldAtmoStage(
+      { timeStages: [plain], defaultStage: meta?.worldState?.defaultStage ?? plain.stage },
+      plain.stage,
+      tuning,
+      meta?.atmosphere,
+    );
+    const metaProfile = meta?.worldState?.urbanStageLighting;
+    const p = computeWorldStageParams(resolved, worldSize, weatherMult, metaProfile, tuning);
+    const { sun } = p;
+    sunDir.set(sun.sunDir[0], sun.sunDir[1], sun.sunDir[2]).normalize();
+    lightDir.set(sun.lightDir[0], sun.lightDir[1], sun.lightDir[2]).normalize();
+    const grade = meta?.atmosphere?.grade;
+    if (grade) {
+      computeGradeTint(grade.coolRgb, gradeCool);
+      computeGradeTint(grade.warmRgb, gradeWarm);
+    } else {
+      gradeCool.set(1, 1, 1);
+      gradeWarm.set(1, 1, 1);
+    }
+    skyU.uGradeCool.value.copy(gradeCool);
+    skyU.uGradeWarm.value.copy(gradeWarm);
+    skyU.uZenith.value.set(resolved.skyColor).multiplyScalar(SKY_ZENITH_SCALE);
+    skyU.uHorizon.value.set(resolved.horizonColor);
+    skyU.uHaze.value.set(resolved.fogColor);
+    skyU.uCloudCover.value = resolved.cloudCoverage;
+    skyU.uCloudAltitude.value = resolved.cloudAltitude;
+    skyU.uMieHalo.value = resolved.mieHalo;
+    skyU.uAlpenglow.value = resolved.alpenglow;
+    aerial.uAerialSunDir.value.copy(sunDir);
+    stageDaylight = sun.daylight;
+    skyBounceColor.setRGB(...p.skyBounceNorm);
     const [gbr, gbg, gbb] = resolved.groundBounceRgb;
     groundBounceColor.setRGB(gbr / 255, gbg / 255, gbb / 255, THREE.SRGBColorSpace);
     const [blr, blg, blb] = resolved.blockLightRgb;
@@ -978,14 +1022,14 @@ export function createAshfoxWorldAtmosphere(
     sunColor.set(sun.sunHex);
     sunIntensity = sun.sunIntensity;
     lightBake.uAshfoxStageLightScale.value = sun.stageLightScale;
-    if (nightness > tuning.nightKeyTintThreshold)
-      sunColor.lerp(nightSkyFill, nightness * tuning.nightKeyTintMix);
+    if (p.nightness > tuning.nightKeyTintThreshold)
+      sunColor.lerp(nightSkyFill, p.nightness * tuning.nightKeyTintMix);
     hemi.color
       .copy(skyU.uZenith.value)
       .lerp(skyBounceColor, tuning.hemiSkyBounceMix)
       .lerp(neutralFill, tuning.hemiSkyMixWhite * 0.65)
       .lerp(fillColor.setRGB(...resolved.ambientRgb), sun.daylight * tuning.hemiDayAmbientMix)
-      .lerp(nightSkyFill, nightness * tuning.nightHemiSkyMix);
+      .lerp(nightSkyFill, p.nightness * tuning.nightHemiSkyMix);
     hemi.groundColor
       .copy(groundBounceColor)
       .lerp(
@@ -996,18 +1040,9 @@ export function createAshfoxWorldAtmosphere(
         fillColor.set(tuning.hemiGroundWarmHex).lerp(neutralFill, tuning.hemiGroundWarmWhiteMix),
         sun.daylight * tuning.hemiGroundDayMix,
       )
-      .lerp(nightBounceFill, nightness * tuning.nightHemiBounceMix);
-    hemi.intensity =
-      sun.hemiIntensity *
-      (1 +
-        tuning.hemiDayBoost * sun.daylight +
-        (isNight ? tuning.nightHemiBoost : tuning.twilightHemiBoost) * nightness) *
-      (isNight ? tuning.nightFillRatio : 1);
-    environmentIntensity =
-      SCENE_ENV_BASE *
-      (0.75 + 0.25 * sun.bounceScale) *
-      (1 + tuning.twilightEnvBoost * (isNight ? 0 : nightness)) *
-      sun.stageLightScale;
+      .lerp(nightBounceFill, p.nightness * tuning.nightHemiBounceMix);
+    hemi.intensity = p.hemiIntensity;
+    environmentIntensity = p.environmentIntensity;
     if (attached && enabled && envRT) scene.environmentIntensity = environmentIntensity;
     if (csm) {
       csm.lightDirection.copy(lightDir).negate();
@@ -1019,42 +1054,6 @@ export function createAshfoxWorldAtmosphere(
       cascades.invalidate();
     }
     if (sunLight) ensureUnshadowedSun();
-  };
-
-  const applyStage = (plain: AshfoxWorldTimeStage, weatherMult = 1): void => {
-    const meta = readMeta();
-    const resolved = resolveWorldAtmoStage(
-      {
-        timeStages: [plain],
-        defaultStage: meta?.worldState?.defaultStage ?? plain.stage,
-      },
-      plain.stage,
-      tuning,
-      meta?.atmosphere,
-    );
-    const sun = computeWorldSunParams(resolved, tuning);
-    sunDir.set(sun.sunDir[0], sun.sunDir[1], sun.sunDir[2]).normalize();
-    lightDir.set(sun.lightDir[0], sun.lightDir[1], sun.lightDir[2]).normalize();
-    const grade = meta?.atmosphere?.grade;
-    if (grade) {
-      gradeTint(grade.coolRgb, gradeCool);
-      gradeTint(grade.warmRgb, gradeWarm);
-    } else {
-      gradeCool.set(1, 1, 1);
-      gradeWarm.set(1, 1, 1);
-    }
-    skyU.uGradeCool.value.copy(gradeCool);
-    skyU.uGradeWarm.value.copy(gradeWarm);
-    skyU.uZenith.value.set(resolved.skyColor).multiplyScalar(SKY_ZENITH_SCALE);
-    skyU.uHorizon.value.set(resolved.horizonColor);
-    skyU.uHaze.value.set(resolved.fogColor);
-    skyU.uCloudCover.value = resolved.cloudCoverage;
-    skyU.uCloudAltitude.value = resolved.cloudAltitude;
-    skyU.uMieHalo.value = resolved.mieHalo;
-    skyU.uAlpenglow.value = resolved.alpenglow;
-    aerial.uAerialSunDir.value.copy(sunDir);
-    stageDaylight = sun.daylight;
-    applyStageFill(resolved, sun);
     scaleColor(hemi.color, gradeCool);
     scaleColor(hemi.groundColor, gradeCool);
     scaleColor(waterSkyColor.copy(skyU.uZenith.value), gradeCool);
@@ -1063,11 +1062,9 @@ export function createAshfoxWorldAtmosphere(
     skyU.uGround.value
       .copy(skyU.uHaze.value)
       .multiplyScalar(SKY_GROUND_SCALE)
-      .lerp(groundBounceColor, 0.35 * (0.25 + 0.75 * sun.daylight));
+      .lerp(groundBounceColor, p.groundBounceMix);
     skyU.uSunDir.value.copy(sunDir);
-    skyU.uSunColor.value
-      .copy(sunColor)
-      .multiplyScalar(tuning.skyNightSunScale + (1 - tuning.skyNightSunScale) * sun.daylight);
+    skyU.uSunColor.value.copy(sunColor).multiplyScalar(p.skySunScale);
     syncAerialHorizonBasis(
       aerial,
       sunDir.y,
@@ -1077,34 +1074,25 @@ export function createAshfoxWorldAtmosphere(
       resolved.mieHalo,
       resolved.alpenglow,
     );
-    const horizonDaylight = resolved.stage === 'night' ? 0 : sun.daylight;
-    const rainHaze = THREE.MathUtils.clamp((weatherMult - 1) / 0.8, 0, 1);
-    skyU.uRainHaze.value = rainHaze;
-    gradeHorizon.copy(gradeCool).lerp(gradeWarm, horizonDaylight * 0.58);
+    skyU.uRainHaze.value = p.rainHaze;
+    gradeHorizon.copy(gradeCool).lerp(gradeWarm, p.gradeHorizonMix);
     aerial.uAerialHorizonBase.value.multiply(gradeHorizon);
     aerial.uAerialHorizonRayleigh.value.multiply(gradeHorizon);
     aerial.uAerialUpperRayleigh.value.multiply(gradeHorizon);
-    gradeMie.copy(gradeHorizon).lerp(gradeWarm, 0.35 + horizonDaylight * 0.2);
+    gradeMie.copy(gradeHorizon).lerp(gradeWarm, p.gradeMieMix);
     aerial.uAerialHorizonMie.value.multiply(gradeMie);
-    if (rainHaze > 0) {
-      const mistMix = rainHaze * 0.48;
-      blendRainMist(
+    if (p.rainHaze > 0) {
+      const mistMix = p.rainHaze * 0.48;
+      blendRainMistInto(
         aerial.uAerialHorizonBase.value,
-        rainMist,
         mistMix,
-        0.14 + 0.58 * horizonDaylight,
+        0.14 + 0.58 * p.horizonDaylight,
         true,
       );
-      blendRainMist(aerial.uAerialHorizonRayleigh.value, rainMist, mistMix, 0, false);
-      blendRainMist(aerial.uAerialUpperRayleigh.value, rainMist, mistMix, 0, false);
+      blendRainMistInto(aerial.uAerialHorizonRayleigh.value, mistMix, 0, false);
+      blendRainMistInto(aerial.uAerialUpperRayleigh.value, mistMix, 0, false);
     }
-    const metaProfile = meta?.worldState?.urbanStageLighting;
-    const fogDensityScale = !metaProfile ? 1 : resolved.stage === 'night' ? 1.18 : 1.08;
-    const density =
-      computeWorldFogDensity(worldSize, resolved.fogDensity, weatherMult) *
-      fogDensityScale *
-      (1 + rainHaze * 0.55);
-    aerial.uAerialFogDensity.value = density;
+    aerial.uAerialFogDensity.value = p.fogDensity;
     aerial.uAerialHeightFalloff.value = resolved.fogHeightFalloff;
     aerial.uAerialRefY.value = typeof meta?.seaLevel === 'number' ? meta.seaLevel : 0;
     aerial.uAerialMistAltitude.value = resolved.valleyMistAltitude;
@@ -1120,14 +1108,14 @@ export function createAshfoxWorldAtmosphere(
       skyU.uHaze.value.g * gradeHorizon.y,
       skyU.uHaze.value.b * gradeHorizon.z,
     );
-    if (rainHaze > 0) {
-      blendRainMist(gradeMie, rainMist, rainHaze * 0.52, 0.16 + 0.58 * horizonDaylight, true);
+    if (p.rainHaze > 0) {
+      blendRainMistInto(gradeMie, p.rainHaze * 0.52, 0.16 + 0.58 * p.horizonDaylight, true);
     }
     if (fog) {
       fog.color.setRGB(gradeMie.x, gradeMie.y, gradeMie.z);
-      fog.density = density;
+      fog.density = p.fogDensity;
     } else {
-      fog = new THREE.FogExp2(new THREE.Color(gradeMie.x, gradeMie.y, gradeMie.z), density);
+      fog = new THREE.FogExp2(new THREE.Color(gradeMie.x, gradeMie.y, gradeMie.z), p.fogDensity);
     }
     if (attached && enabled && renderer) renderer.setClearColor(fog.color, 1);
     if (worldRoot) syncWorldFloraSunDir(worldRoot, sunDir);
@@ -1215,17 +1203,7 @@ export function createAshfoxWorldAtmosphere(
       enabled = false;
       applyEnabled();
       attached = false;
-      for (const { meshes } of variantStore.roots.values()) {
-        for (const mesh of meshes) restoreMeshVariants(variantStore, mesh);
-      }
-      for (const [source, { onDispose }] of variantStore.sources) {
-        source.removeEventListener('dispose', onDispose);
-      }
-      for (const mat of [...variantStore.variants.keys()]) mat.dispose();
-      variantStore.roots.clear();
-      variantStore.sources.clear();
-      variantStore.assignedSig.clear();
-      variantStore.variants.clear();
+      disposeVariantStore(variantStore);
       worldRoot = null;
       fog = null;
       clearEnvBake(false, true);
@@ -1283,7 +1261,7 @@ export function createAshfoxWorldAtmosphere(
     isAttached: () => attached,
     isActive: () => attached && enabled,
     setSubterraneanFactor: (factor) => {
-      aerial.uCameraSubterraneanFactor.value = factor < 0 ? 0 : factor > 1 ? 1 : factor;
+      aerial.uCameraSubterraneanFactor.value = clamp01(factor);
     },
     setWetness: (partial: Partial<AshfoxWetnessState>) => {
       const next = wetness.setWetness(partial);
