@@ -251,10 +251,14 @@ class AshfoxGameWire:
 		if raw.has("normalScale"):
 			for v in raw["normalScale"]:
 				if float(v) < 0.0: return "%s.normalScale entries must be non-negative" % label
+		var height: float = float(raw["height"])
 		var clips: Dictionary = raw["clips"]
 		for name in clips.keys():
-			err = AshfoxWorldWire._record_error(clips[name], GAME_NESTED["GameCrowdClip"], "%s.clips.%s" % [label, name], true)
+			var clip_label := "%s.clips.%s" % [label, name]
+			var clip = clips[name]
+			err = AshfoxWorldWire._record_error(clip, GAME_NESTED["GameCrowdClip"], clip_label, true)
 			if err != "": return err
+			if float(clip["startRow"]) > height - float(clip["frameCount"]): return "%s exceeds BAT texture height %d" % [clip_label, int(height)]
 		return ""
 
 	static func _model_payload_error(asset: Dictionary, label: String) -> String:
