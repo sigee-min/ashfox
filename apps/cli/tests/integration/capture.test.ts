@@ -218,7 +218,7 @@ async function testCliGroup() {
     ['render', 'fake.png'],
     ['render', dial, '--view', 'nonexistent'],
   ];
-  const [gifRes, smokeRes, geckoRes, pavilionRes, retiredRes, badClip, noBrowser] =
+  const [gifRes, smokeRes, geckoRes, pavilionRes, pavilionCutRes, retiredRes, badClip, noBrowser] =
     await Promise.all([
       runAsync(['render', '--input-json', '--view', 'v'], {
         input: boxInputJson(
@@ -230,6 +230,7 @@ async function testCliGroup() {
       }),
       runAsync(['render', gecko]),
       runAsync(['render', pavilion]),
+      runAsync(['render', pavilion, '--view', 'cutaway']),
       Promise.all(retired.map((args) => runAsync(args))),
       runAsync(['render', '--input-json', '--view', 'v'], {
         input: boxInputJson('clip = "nonexistent";'),
@@ -259,6 +260,9 @@ async function testCliGroup() {
   assert.ok(countChromaticPixels(geckoRes.stdout, 40) > 1000);
   assert.equal(pavilionRes.status, 0, pavilionRes.stderr.toString());
   assert.ok(countChromaticPixels(pavilionRes.stdout, 40) > 2000);
+  assert.equal(pavilionCutRes.status, 0, pavilionCutRes.stderr.toString());
+  assert.equal(pavilionCutRes.stderr.length, 0);
+  assert.ok(countChromaticPixels(pavilionCutRes.stdout, 40) > 2000);
   retiredRes.forEach((r, i) => assert.equal(r.status, 2, retired[i]!.join(' ')));
   assert.ok(
     badClip.status !== 0 &&

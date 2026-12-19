@@ -4,7 +4,19 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { unzipSync } from 'fflate';
-import { decodePngBytesRgba, decodeStructureNbt, type AshfoxSettings } from '@ashfox/engine-core';
+import {
+  buildStructureBakedMesh,
+  buildStructureGlbBytes,
+  collectStructureCutBands,
+  decodePngBytesRgba,
+  decodeStructureNbt,
+  DEFAULT_ASHFOX_SETTINGS,
+  type AshfoxSettings,
+} from '@ashfox/engine-core';
+import { reviveTransportBytes } from '@ashfox/internal-contracts';
+import type { ChromeRenderer } from '../../src/observe/chrome';
+import { renderMedia } from '../../src/observe/operations';
+import { prepare, sealObservation } from '../../src/observe/prepare';
 import {
   glbDecoderReady,
   parseGlb,
@@ -422,10 +434,159 @@ const testStructureBlockSettingsCli = async (temp: string): Promise<void> => {
   assert.equal(isFlatNormal(barkDef.normal.rgba), false, 'tree default bark normals not flat');
 };
 
+const captureStructurePayload = async (
+  houseFile: string,
+  viewName: string,
+  blocks?: Partial<AshfoxSettings['blocks']>,
+) => {
+  const prepared = prepare(sealObservation({ file: houseFile }), {
+    previewViews: [viewName],
+    ...(blocks ? { settings: { blocks } } : {}),
+  });
+  assert.equal(prepared.product?.kind, 'structure');
+  let captured: {
+    structure: { glb: unknown; cutSlices?: { label: string; cutY: number; glb: unknown }[] };
+  } | null = null;
+  const renderer = {
+    start: async () => undefined,
+    evaluate: async (expr: string) => {
+      if (expr.startsWith('AshfoxObserver.load(JSON.parse(')) {
+        const inner = expr.slice('AshfoxObserver.load(JSON.parse('.length, -2);
+        captured = JSON.parse(JSON.parse(inner) as string);
+      }
+      return { mime: 'image/png', data: '' };
+    },
+  } as unknown as ChromeRenderer;
+  await renderMedia(prepared, viewName, renderer, new AbortController().signal);
+  assert.ok(captured, `missing load payload for view ${viewName}`);
+  return {
+    structure: prepared.product.structure,
+    payload: (
+      captured as {
+        structure: { glb: unknown; cutSlices?: { label: string; cutY: number; glb: unknown }[] };
+      }
+    ).structure,
+  };
+};
+
+const testStructureCutawayObservation = async (
+  wsDir: string,
+  overrideBlocks: Partial<AshfoxSettings['blocks']>,
+): Promise<void> => {
+  const houseFile = path.join(wsDir, 'assets/structures/hillside_greenhouse.ashfox');
+  const src = fs.readFileSync(houseFile, 'utf8');
+  fs.writeFileSync(
+    houseFile,
+    src.replace(
+      '  preview cutaway { sheet = cutaway; }',
+      '  preview cutaway { sheet = cutaway; }\n  preview slice { cutaway = 4; }',
+    ),
+  );
+  const altBlocks: Partial<AshfoxSettings['blocks']> = {
+    tilePx: 64,
+    maxColors: 4,
+    noiseStrength: 0.1,
+    normalStrength: 0.6,
+  };
+  const directCut = (
+    s: Awaited<ReturnType<typeof captureStructurePayload>>['structure'],
+    cutawayY: number,
+  ) =>
+    buildStructureGlbBytes(
+      {
+        ...s,
+        bakedMesh: buildStructureBakedMesh(s, s.grid, s.lighting, s.customModels, {
+          cutawayY,
+          blockSettings: s.blockSettings,
+        }),
+      },
+      { includeLods: false },
+    );
+  const assertViewParity = async (
+    label: string,
+    blocks: Partial<AshfoxSettings['blocks']> | undefined,
+    expectedFlatNormal: boolean,
+  ) => {
+    const full = await captureStructurePayload(houseFile, 'default', blocks);
+    const fullGlb = reviveTransportBytes(full.payload.glb);
+    assert.equal(
+      sha256(fullGlb),
+      sha256(buildStructureGlbBytes(full.structure, { includeLods: false })),
+      `${label} full view unchanged`,
+    );
+    const slice = await captureStructurePayload(houseFile, 'slice', blocks);
+    const sliceGlb = reviveTransportBytes(slice.payload.glb);
+    const expectedSlice = directCut(slice.structure, 4);
+    assert.equal(sha256(sliceGlb), sha256(expectedSlice), `${label} explicit slice matches bake`);
+    const sliceAtlas = readGlbMaterials(sliceGlb).get('hillside_greenhouse_atlas_opaque')!;
+    const expectedAtlas = readGlbMaterials(expectedSlice).get('hillside_greenhouse_atlas_opaque')!;
+    assert.ok(sliceAtlas && expectedAtlas, `${label} slice atlas present`);
+    assert.deepEqual(
+      [sliceAtlas.base.width, sliceAtlas.base.height],
+      [expectedAtlas.base.width, expectedAtlas.base.height],
+      `${label} slice atlas dimensions match bake`,
+    );
+    assert.equal(
+      isFlatNormal(sliceAtlas.normal.rgba, true),
+      expectedFlatNormal,
+      `${label} slice normal map`,
+    );
+    const sheet = await captureStructurePayload(houseFile, 'cutaway', blocks);
+    const bands = collectStructureCutBands(
+      sheet.structure.grid.floors,
+      sheet.structure.grid.size[1],
+    );
+    assert.ok(sheet.payload.cutSlices && sheet.payload.cutSlices.length === bands.length);
+    assert.ok(bands.length > 0, `${label} generated cutaway bands`);
+    for (let i = 0; i < bands.length; i += 1) {
+      const bandGlb = reviveTransportBytes(sheet.payload.cutSlices[i]!.glb);
+      const expectedBand = directCut(sheet.structure, bands[i]!.cutY);
+      assert.equal(
+        sha256(bandGlb),
+        sha256(expectedBand),
+        `${label} cutaway band ${bands[i]!.label} matches bake`,
+      );
+      const bandAtlas = readGlbMaterials(bandGlb).get('hillside_greenhouse_atlas_opaque')!;
+      const expectedBandAtlas = readGlbMaterials(expectedBand).get(
+        'hillside_greenhouse_atlas_opaque',
+      )!;
+      assert.ok(bandAtlas && expectedBandAtlas, `${label} band ${bands[i]!.label} atlas present`);
+      assert.deepEqual(
+        [bandAtlas.base.width, bandAtlas.base.height],
+        [expectedBandAtlas.base.width, expectedBandAtlas.base.height],
+        `${label} cutaway band ${bands[i]!.label} atlas dimensions match bake`,
+      );
+      assert.equal(
+        isFlatNormal(bandAtlas.normal.rgba, true),
+        expectedFlatNormal,
+        `${label} cutaway band ${bands[i]!.label} normal map`,
+      );
+    }
+    return sliceAtlas.base.width;
+  };
+
+  const defWidth = await assertViewParity('default', undefined, false);
+  const ovrWidthA = await assertViewParity('override-a', overrideBlocks, true);
+  const altWidth = await assertViewParity('alt', altBlocks, false);
+  const ovrWidthB = await assertViewParity('override-b', overrideBlocks, true);
+  assert.ok(
+    ovrWidthA < altWidth && altWidth < defWidth,
+    `expected distinct atlas widths across settings (${ovrWidthA} < ${altWidth} < ${defWidth})`,
+  );
+  assert.equal(ovrWidthA, ovrWidthB, 'repeated override width stable');
+  assert.equal(DEFAULT_ASHFOX_SETTINGS.blocks.tilePx, 128);
+};
+
 const structures = showcasePackageEntries('structures');
 assert.ok(structures.length >= 3);
 void withTempDir('ashfox-structbuild-', async (temp) => {
   await testStructureBlockSettingsCli(temp);
+  await testStructureCutawayObservation(path.join(temp, 'block_settings'), {
+    tilePx: 32,
+    maxColors: 2,
+    noiseStrength: 0,
+    normalStrength: 0,
+  });
   await testStandaloneStructureChecks(temp);
   await testRejectsInvalidInteriorTargets(temp, structures[0]!);
   await buildStructures(path.join(temp, 'structures'), structures);
