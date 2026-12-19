@@ -397,16 +397,22 @@ const initGreedyState = (
   };
 };
 
+type StructureDraftOptions = StructureTrimOptions & {
+  readonly cutawayY?: number;
+  readonly descriptors?: readonly BlockDescriptor[];
+  readonly tileTextureCache?: Map<string, TextureAsset>;
+  readonly blockSettings?: AshfoxBlockSettings;
+};
+
+type StructureBakedMeshOptions = Omit<StructureDraftOptions, 'blockSettings'> & {
+  readonly blockSettings: AshfoxBlockSettings;
+};
+
 export const buildStructureDraft = (
   grid: StructureGrid,
   lighting: StructureLightingField,
   customModels: Readonly<Record<string, CompiledModel>>,
-  options?: StructureTrimOptions & {
-    readonly cutawayY?: number;
-    readonly descriptors?: readonly BlockDescriptor[];
-    readonly tileTextureCache?: Map<string, TextureAsset>;
-    readonly blockSettings?: AshfoxBlockSettings;
-  },
+  options?: StructureDraftOptions,
 ) => {
   const maxY = Math.min(grid.size[1], options?.cutawayY ?? grid.size[1]);
   const descriptors = options?.descriptors ?? grid.states.map(describeBlockState);
@@ -443,18 +449,20 @@ export const buildStructureDraft = (
 
 export const buildStructureBakedMesh = (
   catalog: SurfaceCatalog,
-  ...args: Parameters<typeof buildStructureDraft>
+  grid: StructureGrid,
+  lighting: StructureLightingField,
+  customModels: Readonly<Record<string, CompiledModel>>,
+  options: StructureBakedMeshOptions,
 ): StructureBakedMesh => {
-  const { g, ...mesh } = buildStructureDraft(...args);
-  const [grid, lighting, , options] = args;
-  const blockSettings = options?.blockSettings ?? DEFAULT_ASHFOX_SETTINGS.blocks;
+  const { g, ...mesh } = buildStructureDraft(grid, lighting, customModels, options);
+  const { blockSettings } = options;
   const packed = packGreedyMesh(
     catalog,
     g,
     grid,
     blockSettings,
-    options?.tileTextureCache,
-    options?.trimProfiles,
+    options.tileTextureCache,
+    options.trimProfiles,
   );
   const crown = emitStructureCrownBatch(
     catalog,
@@ -462,7 +470,7 @@ export const buildStructureBakedMesh = (
     lighting,
     0,
     blockSettings,
-    Math.min(grid.size[1], options?.cutawayY ?? grid.size[1]),
+    Math.min(grid.size[1], options.cutawayY ?? grid.size[1]),
   );
   if (!crown.batch) return { ...mesh, ...packed };
   return {

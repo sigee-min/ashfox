@@ -68,7 +68,7 @@ const cutStructureGlb = (structure: StructureProduct, cutawayY?: number): Uint8A
             structure.grid,
             structure.lighting,
             structure.customModels,
-            { cutawayY },
+            { cutawayY, blockSettings: structure.blockSettings },
           ),
         },
     { includeLods: false },
