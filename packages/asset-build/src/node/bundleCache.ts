@@ -44,7 +44,7 @@ import {
   type CachedSpriteEntry,
 } from './cacheSchema';
 import { entrySelectorKey } from './planLayout';
-import { compileNodePacks } from './bundlePacks';
+import { compileNodePackWithCache, createLazyVorbisGetter } from './packCache';
 import { VORBIS_FINGERPRINT } from './vorbis';
 import type { TargetExportSpec, TargetOutput } from './workerCore';
 
@@ -364,17 +364,7 @@ const assembleCatalogAndArtifacts = (
       });
     }
     assertAssetFileCount(artifacts.length + files.length, target.name);
-    const records = files
-      .map((file) => {
-        if (!isDeliveryPath(file.path)) throw new BuildFailure('export.path', file.path);
-        const relative = `assets/${target.name}/${file.path}`;
-        assertBundleFileSize(file.bytes.byteLength, relative);
-        const sha256 = file.sha256 ?? digest(file.bytes);
-        artifacts.push({ path: relative, bytes: file.bytes });
-        hashesByPath.set(relative, sha256);
-        return { path: relative, sha256, byteLength: file.bytes.length };
-      })
-      .sort((a, b) => compareText(a.path, b.path));
+    const records = recordAssetFiles(target.name, files, artifacts, hashesByPath, true);
     assets.push({
       id: target.name,
       ...catalogMetadataForTarget(item, out.performance),
@@ -383,6 +373,92 @@ const assembleCatalogAndArtifacts = (
     });
   }
   return { assets, artifacts, hashesByPath };
+};
+
+const recordAssetFiles = (
+  owner: string,
+  files: readonly TargetFileWithHash[],
+  artifacts: Artifact[],
+  hashesByPath: Map<string, string>,
+  validatePath = false,
+) =>
+  files
+    .map((file) => {
+      if (validatePath && !isDeliveryPath(file.path))
+        throw new BuildFailure('export.path', file.path);
+      const relative = `assets/${owner}/${file.path}`;
+      if (validatePath) assertBundleFileSize(file.bytes.byteLength, relative);
+      const sha256 = file.sha256 ?? digest(file.bytes);
+      artifacts.push({ path: relative, bytes: file.bytes });
+      hashesByPath.set(relative, sha256);
+      return { path: relative, sha256, byteLength: file.bytes.length };
+    })
+    .sort((a, b) => compareText(a.path, b.path));
+
+const requiresVorbisEncoder = (snapshot: Snapshot): boolean =>
+  Boolean(
+    snapshot.config.packs?.some((pack) =>
+      pack.format === 'minecraft_java'
+        ? pack.sounds.length > 0
+        : pack.audio === 'ogg' &&
+          pack.assets.some((a) =>
+            snapshot.config.exports.some((e) => e.name === a.source && e.format === 'wav'),
+          ),
+    ),
+  );
+
+const compileNodePacks = async (
+  snapshot: Snapshot,
+  plan: WorkspaceExecutionPlan,
+  assets: CatalogAsset[],
+  artifacts: Artifact[],
+  hashesByPath: Map<string, string>,
+  cache: DiskCacheContext,
+  signal?: AbortSignal,
+  worldAmbience?: WorldAmbienceAdapter,
+): Promise<boolean> => {
+  const hasVorbis = requiresVorbisEncoder(snapshot);
+  const getEncoder = createLazyVorbisGetter(signal);
+  const worldEntries = new Map(
+    plan.entries.filter((e) => e.kind === 'world').map((w) => [entrySelectorKey(w.entry), w]),
+  );
+  const worldsByExport = new Map<string, PlannedEntry>();
+  for (const target of plan.config.exports) {
+    const world = worldEntries.get(entrySelectorKey(target.entry));
+    if (world) worldsByExport.set(target.name, world);
+  }
+  for (const pack of [...(plan.config.packs ?? [])].sort((a, b) => compareText(a.name, b.name))) {
+    const packFiles = await compileNodePackWithCache(
+      pack,
+      assets,
+      artifacts,
+      plan.config.exports,
+      cache,
+      getEncoder,
+      hasVorbis,
+      worldsByExport,
+      worldAmbience,
+    );
+    assets.push({
+      id: pack.name,
+      kind: 'pack',
+      directory: pack.directory,
+      files: recordAssetFiles(pack.name, packFiles, artifacts, hashesByPath),
+      metadata:
+        pack.format === 'minecraft_java'
+          ? {
+              minecraftVersion: pack.minecraftVersion,
+              resourceRoot: 'resource-pack',
+              archive: pack.archive ? `${pack.name}.zip` : null,
+            }
+          : {
+              resourceRoot: 'game-assets',
+              manifest: 'manifest.json',
+              archive: pack.archive ? `${pack.name}.zip` : null,
+            },
+    });
+  }
+  return hasVorbis;
 };
 
 const assertBindingNoLoop = (

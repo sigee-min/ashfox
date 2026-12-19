@@ -18,7 +18,17 @@ import {
   sameTextList,
 } from './verifyIo';
 import { verifyAssetMetadata } from './verifyMeta';
-import { verifyOggStream } from './oggStream';
+
+const verifyOggStream = (bytes: Uint8Array): void => {
+  if (
+    bytes.length < 4 ||
+    bytes[0] !== 0x4f ||
+    bytes[1] !== 0x67 ||
+    bytes[2] !== 0x67 ||
+    bytes[3] !== 0x53
+  )
+    fail('OGG variant missing OggS capture pattern');
+};
 
 /** Verify receipt file records, byte lengths, SHA-256 digests, and directory completeness. */
 export const verifyReceiptFiles = (

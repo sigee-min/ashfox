@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
 import type { GltfDocument } from '../../src/export/targets/gltf/contract';
-import {
-  DEFAULT_LOD_HYSTERESIS,
-  DEFAULT_STRUCTURE_LOD_DISTANCES,
-} from '../../src/export/targets/gltf/lod/lodState';
+import { DEFAULT_LOD_HYSTERESIS } from '../../src/export/targets/gltf/lod/lodEmit';
 import { buildStructureGlbBytes } from '../../src/export/targets/gltf/structure/structureGltf';
 import { assertValidGlb, parseGlbJson } from './glb';
 import { showcaseEntryNames, sliceShowcaseWorkspaceCached } from './showcasecache';
@@ -68,7 +65,7 @@ export const assertShowcaseStructureLods = async (scale: boolean): Promise<void>
     assert.equal(doc.nodes[tierIdx('LOD1')]!.extras?.ashfoxTier, 1);
     assert.equal(doc.nodes[tierIdx('LOD2')]!.extras?.ashfoxTier, 2);
     assert.equal(doc.nodes[tierIdx('LOD2')]!.extras?.ashfoxCastShadow, false);
-    assert.deepEqual(wrap.extras?.ashfoxLod?.distances, DEFAULT_STRUCTURE_LOD_DISTANCES);
+    assert.deepEqual(wrap.extras?.ashfoxLod?.distances, [0, 28, 75]);
     assert.equal(wrap.extras?.ashfoxLod?.hysteresis, DEFAULT_LOD_HYSTERESIS);
 
     await assertValidGlb(glbBytes, s.id, { allowWarnings: false });

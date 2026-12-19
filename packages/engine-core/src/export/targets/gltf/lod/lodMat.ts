@@ -39,65 +39,61 @@ interface LodMaterialState {
 const resolveTextureBasePng = (
   tex: TextureAsset,
   pre?: PackedStructureLayerAsset,
-): Uint8Array | undefined => {
-  if (pre) return pre.basePng;
-  const pbrBase = resolvePbrMapPngBytes(tex.pbr?.baseColor);
-  if (pbrBase) return pbrBase;
-  if (tex.raster) {
-    return encodeCanonicalPng(rasterizeTextureSpec(tex.width, tex.height, tex.raster));
-  }
-  return undefined;
-};
+): Uint8Array | undefined =>
+  pre?.basePng ??
+  resolvePbrMapPngBytes(tex.pbr?.baseColor) ??
+  (tex.raster
+    ? encodeCanonicalPng(rasterizeTextureSpec(tex.width, tex.height, tex.raster))
+    : undefined);
 
-const ensureLodAuxTexture = (
+const ensureAuxTex = (
   st: LodMaterialState,
   name: string,
   raster: TexturePbrMapRaster | undefined,
   samp: number,
   preBytes?: Uint8Array,
 ): number | undefined => {
-  const sink = { images: st.images, gltfTextures: st.textures };
-  if (preBytes) return pushGltfImageTexture(preBytes, name, samp, st.writer, sink);
-  const bytes = resolvePbrMapPngBytes(raster);
+  const bytes = preBytes ?? resolvePbrMapPngBytes(raster);
   if (!bytes) return undefined;
-  const existing = st.textures.findIndex((t) => t.name === name);
-  return existing >= 0 ? existing : pushGltfImageTexture(bytes, name, samp, st.writer, sink);
+  if (!preBytes) {
+    const existing = st.textures.findIndex((t) => t.name === name);
+    if (existing >= 0) return existing;
+  }
+  return pushGltfImageTexture(bytes, name, samp, st.writer, {
+    images: st.images,
+    gltfTextures: st.textures,
+  });
 };
 
 const ensureLodTexture = (
   st: LodMaterialState,
   tex: TextureAsset,
   preEncoded?: ReadonlyMap<string, PackedStructureLayerAsset>,
-): { readonly tid: number; readonly mrTid?: number; readonly normalTid?: number } | undefined => {
+) => {
   const existing = st.textures.findIndex((t) => t.name === tex.name);
+  let tid = existing;
+  let samp: number;
+  let pre: PackedStructureLayerAsset | undefined;
   if (existing >= 0) {
-    const samp = st.textures[existing]?.sampler ?? 0;
-    return {
-      tid: existing,
-      mrTid: ensureLodAuxTexture(st, `${tex.name}_mr`, tex.pbr?.metallicRoughness, samp),
-      normalTid: ensureLodAuxTexture(st, `${tex.name}_normal`, tex.pbr?.normal, samp),
-    };
+    samp = st.textures[existing]?.sampler ?? 0;
+  } else {
+    pre = preEncoded?.get(tex.id);
+    const png = resolveTextureBasePng(tex, pre);
+    if (!png) return undefined;
+    samp = ensureGltfSampler(st.samplers, resolveAssetTextureFilter(tex));
+    tid = pushGltfImageTexture(png, tex.name, samp, st.writer, {
+      images: st.images,
+      gltfTextures: st.textures,
+    });
   }
-  const pre = preEncoded?.get(tex.id);
-  const png = resolveTextureBasePng(tex, pre);
-  if (!png) return undefined;
-  const samp = ensureGltfSampler(st.samplers, resolveAssetTextureFilter(tex));
-  const tid = pushGltfImageTexture(png, tex.name, samp, st.writer, {
-    images: st.images,
-    gltfTextures: st.textures,
-  });
   return {
     tid,
-    mrTid: ensureLodAuxTexture(st, `${tex.name}_mr`, tex.pbr?.metallicRoughness, samp, pre?.mrPng),
-    normalTid: ensureLodAuxTexture(st, `${tex.name}_normal`, tex.pbr?.normal, samp, pre?.normalPng),
+    mrTid: ensureAuxTex(st, `${tex.name}_mr`, tex.pbr?.metallicRoughness, samp, pre?.mrPng),
+    normalTid: ensureAuxTex(st, `${tex.name}_normal`, tex.pbr?.normal, samp, pre?.normalPng),
   };
 };
 
-/**
- * Resolve or create a LOD glTF material for a structure baked layer. The payload comes from the
- * same layer descriptor and serializer as LOD0, and `mats` is keyed by the serialized material,
- * so a LOD tier reuses a LOD0 material only when it is byte-identical.
- */
+/** Resolve or create a LOD glTF material keyed by serialized payload for exact LOD0 reuse. */
 export const resolveLodMaterial = (
   st: LodMaterialState,
   tex: TextureAsset | undefined,
@@ -107,12 +103,12 @@ export const resolveLodMaterial = (
   preEncoded?: ReadonlyMap<string, PackedStructureLayerAsset>,
 ): number | undefined => {
   if (!tex) return undefined;
-  const resolved = ensureLodTexture(st, tex, preEncoded);
-  if (resolved === undefined) return undefined;
+  const r = ensureLodTexture(st, tex, preEncoded);
+  if (!r) return undefined;
   const mat = buildGltfMaterial(
     resolveStructureLayerMaterial(layer, tex),
     tex.name,
-    { base: resolved.tid, mr: resolved.mrTid, normal: resolved.normalTid },
+    { base: r.tid, mr: r.mrTid, normal: r.normalTid },
     uvTx,
   );
   attachSurfaceLayers(mat, tex);
@@ -127,46 +123,15 @@ export const resolveLodFoliageMaterial = (
   mats: Map<string, number>,
   preEncoded?: ReadonlyMap<string, PackedStructureLayerAsset>,
 ): number | undefined => {
-  if (!tex) return undefined;
-  const resolved = ensureLodTexture(st, tex, preEncoded);
-  if (resolved === undefined) return undefined;
-  return dedupGltfMaterial(
-    st.materials,
-    mats,
-    buildTreeLeafBlockMaterial(resolved.tid, resolved.mrTid, resolved.normalTid),
-  );
+  const r = tex ? ensureLodTexture(st, tex, preEncoded) : undefined;
+  return r
+    ? dedupGltfMaterial(st.materials, mats, buildTreeLeafBlockMaterial(r.tid, r.mrTid, r.normalTid))
+    : undefined;
 };
 
 const LOD2_FALLBACK_ALBEDO = toLinear(srgb(0.65, 0.65, 0.65));
 
-/** Mean opaque albedo across a UV rectangle of an sRGB texture, averaged in linear light. */
-const averageUvAlbedo = (
-  r: CanonicalTextureRaster,
-  uv: readonly [number, number, number, number],
-): LinearRgb => {
-  const [u0, v0] = [
-    Math.max(0, Math.min(r.width - 1, Math.floor(Math.min(uv[0], uv[2])))),
-    Math.max(0, Math.min(r.height - 1, Math.floor(Math.min(uv[1], uv[3])))),
-  ];
-  const [u1, v1] = [
-    Math.max(u0 + 1, Math.min(r.width, Math.ceil(Math.max(uv[0], uv[2])))),
-    Math.max(v0 + 1, Math.min(r.height, Math.ceil(Math.max(uv[1], uv[3])))),
-  ];
-  const average = createSrgbTexelAverage();
-  for (let v = v0; v < v1; v += 1) {
-    for (let u = u0; u < u1; u += 1) {
-      const off = (v * r.width + u) * 4;
-      if ((r.rgba.at(off + 3) ?? 0) === 0) continue;
-      average.add(r.rgba.at(off) ?? 0, r.rgba.at(off + 1) ?? 0, r.rgba.at(off + 2) ?? 0);
-    }
-  }
-  return average.result(LOD2_FALLBACK_ALBEDO);
-};
-
-/**
- * Linear albedo for one model LOD2 face (vertex color). No directional tone is baked: the
- * LOD2 proxy is lit at runtime like every other mesh.
- */
+/** Linear albedo for one model LOD2 face (vertex color), averaged over opaque sRGB texels. */
 export const resolveLod2FaceColor = (
   doc: ProjectDocument,
   rasters: Map<string, CanonicalTextureRaster | null>,
@@ -176,15 +141,31 @@ export const resolveLod2FaceColor = (
 ): LinearRgb => {
   if (!tid || !uv) return LOD2_FALLBACK_ALBEDO;
   const key = `${tid}:${uv.join(',')}`;
-  let base = colorsCache.get(key);
-  if (!base) {
-    let ras = rasters.get(tid);
-    if (ras === undefined) {
-      const tex = doc.textures[tid];
-      rasters.set(tid, (ras = tex?.raster ? rasterizeTexture(doc, tex) : null));
-    }
-    colorsCache.set(key, (base = ras ? averageUvAlbedo(ras, uv) : LOD2_FALLBACK_ALBEDO));
+  const cached = colorsCache.get(key);
+  if (cached) return cached;
+  let r = rasters.get(tid);
+  if (r === undefined) {
+    const tex = doc.textures[tid];
+    rasters.set(tid, (r = tex?.raster ? rasterizeTexture(doc, tex) : null));
   }
+  let base = LOD2_FALLBACK_ALBEDO;
+  if (r) {
+    const u0 = Math.max(0, Math.min(r.width - 1, Math.floor(Math.min(uv[0], uv[2]))));
+    const v0 = Math.max(0, Math.min(r.height - 1, Math.floor(Math.min(uv[1], uv[3]))));
+    const u1 = Math.max(u0 + 1, Math.min(r.width, Math.ceil(Math.max(uv[0], uv[2]))));
+    const v1 = Math.max(v0 + 1, Math.min(r.height, Math.ceil(Math.max(uv[1], uv[3]))));
+    const avg = createSrgbTexelAverage();
+    for (let v = v0; v < v1; v += 1) {
+      for (let u = u0; u < u1; u += 1) {
+        const off = (v * r.width + u) * 4;
+        if ((r.rgba.at(off + 3) ?? 0) !== 0) {
+          avg.add(r.rgba.at(off) ?? 0, r.rgba.at(off + 1) ?? 0, r.rgba.at(off + 2) ?? 0);
+        }
+      }
+    }
+    base = avg.result(LOD2_FALLBACK_ALBEDO);
+  }
+  colorsCache.set(key, base);
   return base;
 };
 
@@ -205,7 +186,7 @@ export const encodeOrderedGltfTextures = (
   for (const tex of ordered) {
     const pre = preEncoded?.get(tex.id);
     const sampIdx = ensureGltfSampler(samplers, resolveAssetTextureFilter(tex));
-    const published = publishPbrChannelPngs(
+    const pub = publishPbrChannelPngs(
       tex.name,
       {
         basePng: resolveTextureBasePng(tex, pre)!,
@@ -217,14 +198,10 @@ export const encodeOrderedGltfTextures = (
       writer,
       sink,
     );
-    texIndexById.set(tex.id, published.baseTexIdx);
-    if (published.emissionTexIdx !== undefined) {
-      emissionTexIndexById.set(tex.id, published.emissionTexIdx);
-    }
-    if (published.mrTexIdx !== undefined) mrTexIndexById.set(tex.id, published.mrTexIdx);
-    if (published.normalTexIdx !== undefined) {
-      normalTexIndexById.set(tex.id, published.normalTexIdx);
-    }
+    texIndexById.set(tex.id, pub.baseTexIdx);
+    if (pub.emissionTexIdx !== undefined) emissionTexIndexById.set(tex.id, pub.emissionTexIdx);
+    if (pub.mrTexIdx !== undefined) mrTexIndexById.set(tex.id, pub.mrTexIdx);
+    if (pub.normalTexIdx !== undefined) normalTexIndexById.set(tex.id, pub.normalTexIdx);
   }
   return {
     images,

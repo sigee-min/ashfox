@@ -6,7 +6,7 @@ import {
   type AshfoxWaterSettings,
 } from '../../../../settings';
 import type { CompiledGltf, GltfMaterial, GltfMesh, GltfNode } from '../contract';
-import { buildLodDocumentMetadata, DEFAULT_LOD_HYSTERESIS } from '../lod/lodState';
+import { buildLodDocumentMetadata, DEFAULT_LOD_HYSTERESIS } from '../lod/lodEmit';
 import { GltfBinaryWriter, relativeBoundsTransform } from '../mesh/binary';
 import { finalizeGlbSync } from '../mesh/glb';
 import { isMeshoptEncoderReady } from '../mesh/meshopt';

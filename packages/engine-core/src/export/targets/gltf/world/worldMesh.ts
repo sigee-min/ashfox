@@ -1,3 +1,5 @@
+import { clamp } from '@ashfox/internal-contracts';
+import { emitTreeWoodQuads, type TreeWoodQuad } from '../../../../compiler/structure/tree/woodMesh';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import {
   DEFAULT_ASHFOX_SETTINGS,
@@ -12,7 +14,7 @@ import {
   type WindowToneBufferMap,
 } from './worldWindowLod';
 import { emitWorldGlass } from './worldWindows';
-import { stampWorldArchBlocks } from './worldArchBlocks';
+import { stampHorizonVolumeSkylines, stampWorldArchBlocks } from './worldArchBlocks';
 import {
   createTerrainMeshBuffers,
   type GreedyMeshBuffers,
@@ -47,15 +49,12 @@ import {
   type PointExposureSampler,
   type SkyExposureSeamRing,
 } from './worldSkyExposure';
-import { stampWorldTrees } from './worldTreeStamp';
-import { emitWorldTreeWood } from './worldTreeWood';
+import { stampHorizonTreeSilhouettes, stampWorldTrees } from './worldTreeStamp';
 import { stampUrbanCurbProfile, stampVolumeTerrainDetails } from './worldVolDetail';
-import {
-  resolveCoarseFeatureSampling,
-  stageCoarseFeatures,
-  type CoarseFeatureSampling,
-} from './worldCoarseFeatures';
-import { propagateVolumeSkyLight } from './worldVolPyramid';
+import { downsampleChunkVolume, propagateVolumeSkyLight } from './worldVolPyramid';
+import { aoQuadUv1 } from './worldTerrainAo';
+import { getChunkBlockProps } from './worldTreeIndex';
+import { isWorldPointOwnedByChunk, resolveWorldTreeHierarchy } from './worldTreeResolve';
 import {
   preparedRegion,
   regionNeighbourhood,
@@ -79,6 +78,155 @@ export interface VoxelRegionMesh {
   readonly overhangColliders: readonly OverhangColliderBox[];
   readonly skyExposureSampler?: PointExposureSampler;
 }
+
+type CoarseFeatureSampling =
+  | { readonly kind: 'horizon' }
+  | { readonly kind: 'direct' }
+  | { readonly kind: 'fine'; readonly factor: number };
+
+const resolveCoarseFeatureSampling = (
+  downsample: RegionDownsample,
+  stepM: number,
+  n: number,
+): CoarseFeatureSampling => {
+  if (downsample.mode === 'min') return { kind: 'horizon' };
+  const factor = Math.max(1, Math.round(stepM / downsample.baseStepM));
+  const exactFactor = Math.abs(stepM - factor * downsample.baseStepM) < 1e-6;
+  return exactFactor && factor > 1 && factor <= 4 && n * factor <= 64
+    ? { kind: 'fine', factor }
+    : { kind: 'direct' };
+};
+
+const stageCoarseFeatures = (
+  product: WorldProduct,
+  scratch: ChunkColumnScratch,
+  originX: number,
+  originZ: number,
+  n: number,
+  stepM: number,
+  downsample: RegionDownsample,
+  sampling: CoarseFeatureSampling,
+): { readonly kind: 'horizon' | 'chunk'; readonly volume: ChunkVoxelVolume } => {
+  const factor = sampling.kind === 'fine' ? sampling.factor : 1;
+  const sampleCount = n * factor;
+  const sampleStep = sampling.kind === 'fine' ? downsample.baseStepM : stepM;
+  const columns =
+    sampling.kind === 'fine' ? ensureChunkColumnScratch(null, (sampleCount + 2) ** 2) : scratch;
+  if (sampling.kind === 'fine') {
+    fillChunkColumnScratch(product, originX, originZ, sampleStep, sampleCount, columns);
+  }
+  const sampledTerrain = buildChunkVoxelVolume(
+    product,
+    columns,
+    originX,
+    originZ,
+    sampleCount,
+    sampleStep,
+    factor,
+    undefined,
+    sampling.kind === 'fine' ? sampleStep : downsample.layerM,
+    sampling.kind === 'horizon',
+  );
+  const sampled =
+    sampling.kind === 'fine'
+      ? { ...sampledTerrain, sharedArchitectureVoxels: new Set<number>() }
+      : sampledTerrain;
+  if (sampling.kind === 'horizon') {
+    stampHorizonVolumeSkylines(sampled, product);
+    stampHorizonTreeSilhouettes(sampled, product);
+    propagateVolumeSkyLight(sampled, product);
+    return { kind: 'horizon', volume: sampled };
+  }
+  stampWorldArchBlocks(sampled, product, sampling.kind === 'direct');
+  const leaves = stampWorldTrees(
+    sampled,
+    product,
+    undefined,
+    sampling.kind === 'fine' || sampleStep < 4,
+  );
+  if (sampling.kind === 'fine') {
+    const volume = downsampleChunkVolume(sampled, scratch, product, factor, leaves);
+    attenuateSkyLightUnderLeaves(volume, leaves, factor);
+    return { kind: 'chunk', volume };
+  }
+  propagateVolumeSkyLight(sampled, product);
+  attenuateSkyLightUnderLeaves(sampled, leaves, 1);
+  return { kind: 'chunk', volume: sampled };
+};
+
+const emitWorldTreeWood = (
+  product: WorldProduct,
+  vol: ChunkVoxelVolume,
+  lod: 0 | 1 | 2,
+  light?: LightBakeField,
+): TerrainMeshBuffers | null => {
+  const entries = getChunkBlockProps(product, vol.originX, vol.originZ);
+  if (!entries.length) return null;
+  const spanM = vol.n * vol.stepM;
+  const half = product.heightfield.size * 0.5;
+  const buf = createTerrainMeshBuffers();
+  const hasCaves = product.caves.length > 0;
+  for (const entry of entries) {
+    if (!entry.tree?.variant.hierarchy) continue;
+    if (!isWorldPointOwnedByChunk(entry.x, entry.z, vol.originX, vol.originZ, spanM, half))
+      continue;
+    const worldHierarchy = resolveWorldTreeHierarchy(product, entry);
+    if (!worldHierarchy) continue;
+    emitTreeWoodQuads(
+      worldHierarchy,
+      { lod, unitSquareUv: false, groundY: entry.groundY },
+      (limb, q: TreeWoodQuad) => {
+        const base = buf.positions.length / 3;
+        const corners = [...q.p0, ...q.p1, ...q.p2, ...q.p3];
+        buf.positions.push(...corners);
+        buf.normals.push(...q.n0, ...q.n1, ...q.n2, ...q.n3);
+        buf.uvs.push(q.u0, q.v0, q.u1, q.v0, q.u1, q.v1, q.u0, q.v1);
+        buf.uv1!.push(
+          ...aoQuadUv1(
+            q.aoBottom,
+            q.aoBottom,
+            q.aoTop,
+            q.aoTop,
+            vol.surface.index(limb.barkSurface),
+          ),
+        );
+        const sky = hasCaves
+          ? (() => {
+              const cx = clamp(
+                Math.floor(((q.p0[0] + q.p2[0]) * 0.5 - vol.originX) / vol.stepM) + 1,
+                0,
+                vol.stride - 1,
+              );
+              const cz = clamp(
+                Math.floor(((q.p0[2] + q.p2[2]) * 0.5 - vol.originZ) / vol.stepM) + 1,
+                0,
+                vol.stride - 1,
+              );
+              const ly = clamp(
+                Math.floor(((q.p0[1] + q.p2[1]) * 0.5 - vol.minY) / vol.stepY),
+                0,
+                vol.height - 1,
+              );
+              return vol.skyLight[(cz * vol.stride + cx) * vol.height + ly]! / 255;
+            })()
+          : 1;
+        buf.skyAccess!.push(sky, sky, sky, sky);
+        buf.skyExposure!.push(1, 1, 1, 1);
+        if (light) {
+          const nx = q.n0[0] + q.n1[0] + q.n2[0] + q.n3[0];
+          const ny = q.n0[1] + q.n1[1] + q.n2[1] + q.n3[1];
+          const nz = q.n0[2] + q.n1[2] + q.n2[2] + q.n3[2];
+          const len = Math.hypot(nx, ny, nz) || 1;
+          sampleQuadLightBake(light, corners, [nx / len, ny / len, nz / len], buf.lightBake!);
+        }
+        buf.faceEdge!.push(0, 0, 0, 0, 0, 0, 0, 0);
+        buf.faceSt!.push(0, 0, 0, 0, 0, 0, 0, 0);
+        buf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      },
+    );
+  }
+  return buf.indices.length > 0 ? buf : null;
+};
 
 interface VoxelRegionOptions {
   readonly downsample?: RegionDownsample;

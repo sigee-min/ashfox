@@ -35,7 +35,61 @@ import { packGameSpriteAtlas, SPRITE_ATLAS_CAPACITY, type SpriteAtlasInput } fro
 import { parseSpriteNineSlice } from '../../bundle/delivery/sprite';
 import { type IndexedCatalogAssetFiles } from '../sourceIndex';
 import { planWorldAmbienceSounds } from './ambienceSounds';
-import { compileVfxGameAsset, compileWorldGameAsset } from './runtimeKinds';
+import { readCatalogVfxSpec } from '../runtimeProjector';
+const compileVfxGameAsset = (
+  bindingId: string,
+  source: CatalogAsset,
+  sourceFiles: IndexedCatalogAssetFiles,
+  readBytes: (path: string) => Uint8Array,
+  add: (name: string, bytes: Uint8Array) => string,
+): Omit<Extract<RuntimeAsset, { kind: 'vfx' }>, 'files'> => {
+  const { glbPath, vfxSpecPath } = sourceFiles;
+  if (!glbPath || !vfxSpecPath)
+    throw new BuildFailure('pack.source', `${source.id}: expected VFX GLB and .vfx.json spec`);
+  const glb = readBytes(glbPath);
+  const specBytes = readBytes(vfxSpecPath);
+  const spec = readCatalogVfxSpec(source.id, vfxSpecPath, readBytes);
+  if (!spec) throw new BuildFailure('pack.source', `${source.id}: expected .vfx.json spec`);
+  return {
+    id: bindingId,
+    kind: 'vfx',
+    model: add(`${source.id}.glb`, glb),
+    vfxSpec: add(`${source.id}.vfx.json`, specBytes),
+    coordinateSystem: 'gltf2',
+    requiredExtensions: readGlbRequiredExtensions(glb),
+    loop: spec.loop,
+    durationSeconds: spec.durationSeconds,
+  };
+};
+
+const compileWorldGameAsset = (
+  bindingId: string,
+  source: CatalogAsset<'world'>,
+  sourceFiles: IndexedCatalogAssetFiles,
+  readBytes: (path: string) => Uint8Array,
+  add: (name: string, bytes: Uint8Array) => string,
+): Omit<Extract<RuntimeAsset, { kind: 'world' }>, 'files'> => {
+  const metaPath = sourceFiles.worldMetaPath;
+  if (!metaPath)
+    throw new BuildFailure('pack.source', `${source.id}: expected .world.json world metadata`);
+  const prefix = `assets/${source.id}/`;
+  let meta: string | undefined;
+  for (const file of source.files) {
+    if (!file.path.startsWith(prefix)) throw new BuildFailure('pack.source', file.path);
+    const packed = add(file.path.slice(prefix.length), readBytes(file.path));
+    if (file.path === metaPath) meta = packed;
+  }
+  return {
+    id: bindingId,
+    kind: 'world',
+    meta: meta!,
+    coordinateSystem: 'gltf2',
+    size: source.metadata.size,
+    chunkSize: source.metadata.chunkSize,
+    chunkCount: source.metadata.chunkCount,
+  };
+};
+
 type RuntimeAssetDetail =
   | Omit<Extract<RuntimeAsset, { kind: 'model' }>, 'files'>
   | Omit<Extract<RuntimeAsset, { kind: 'structure' }>, 'files'>

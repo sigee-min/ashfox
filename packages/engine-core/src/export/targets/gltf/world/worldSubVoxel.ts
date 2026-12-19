@@ -2,15 +2,61 @@ import { hangingEmissions } from '../../../../../../library/sdk/language/interio
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { pushTerrainQuad, type TerrainMeshBuffers } from './worldBuffer';
 import { getLayerLocal, type ChunkVoxelVolume, type SubVoxelEntry } from './worldChunkVolume';
-import { SKY_EXPOSURE_MAX, type SkyExposureField } from './worldSkyExposure';
-import {
-  sameExposure,
-  subSkyAndAo,
-  subVoxelExposure,
-  type SubVoxelSky,
-  type SubVoxelSkyContext,
-} from './worldSubVoxelSky';
+import { airCellSkyExposure, SKY_EXPOSURE_MAX, type SkyExposureField } from './worldSkyExposure';
+import { computePointSkyAccess } from './worldSkyLight';
 import { aoQuadUv1 } from './worldTerrainAo';
+
+interface SubVoxelSkyContext {
+  readonly product: WorldProduct;
+  readonly field: SkyExposureField;
+}
+
+interface SubVoxelExposure {
+  readonly up: number;
+  readonly down: number;
+}
+
+interface SubVoxelSky {
+  readonly access: number;
+  readonly exposure: SubVoxelExposure;
+}
+
+const subVoxelExposure = (
+  vol: ChunkVoxelVolume,
+  ctx: SubVoxelSkyContext,
+  sv: SubVoxelEntry,
+): SubVoxelExposure => {
+  const up = airCellSkyExposure(vol, ctx.field, sv.x, sv.y + 1, sv.z);
+  const belowY = sv.half === 'top' ? sv.y : sv.y - 1;
+  return {
+    up,
+    down:
+      sv.half === 'bottom' && getLayerLocal(vol, sv.x, belowY, sv.z) >= 0
+        ? up
+        : airCellSkyExposure(vol, ctx.field, sv.x, belowY, sv.z),
+  };
+};
+
+const sameExposure = (a: SubVoxelExposure, b: SubVoxelExposure): boolean =>
+  a.up === b.up && a.down === b.down;
+
+const subSkyAndAo = (
+  vol: ChunkVoxelVolume,
+  ctx: SubVoxelSkyContext,
+  sv: SubVoxelEntry,
+): readonly [number, SubVoxelSky] => {
+  const v = vol.skyLight[((sv.z + 1) * vol.stride + (sv.x + 1)) * vol.height + sv.y] ?? 255;
+  const sky =
+    ctx.product.caves.length > 0
+      ? computePointSkyAccess(
+          ctx.product,
+          vol.originX + (sv.x + 0.5) * vol.stepM,
+          vol.minY + (sv.y + 0.5) * vol.stepY,
+          vol.originZ + (sv.z + 0.5) * vol.stepM,
+        )
+      : 1;
+  return [0.65 + (v / 255) * 0.35, { access: sky, exposure: subVoxelExposure(vol, ctx, sv) }];
+};
 const FULL_FACE_UVS = [0, 0, 1, 0, 1, 1, 0, 1] as const;
 const pushBoxMeters = (
   buf: TerrainMeshBuffers,

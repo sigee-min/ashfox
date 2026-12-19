@@ -125,125 +125,7 @@ const pushCascadeCheek = (
   }
 };
 
-interface ManifoldGeom {
-  readonly sx: number;
-  readonly sz: number;
-  readonly ex: number;
-  readonly ez: number;
-  readonly px: number;
-  readonly pz: number;
-  readonly fx0: number;
-  readonly fz0: number;
-  readonly fx1: number;
-  readonly fz1: number;
-  readonly subLoA: number;
-  readonly subLoB: number;
-  readonly hiA: number;
-  readonly hiB: number;
-  readonly dirX: number;
-  readonly dirZ: number;
-  readonly uMax: number;
-  readonly profileA: readonly ProfileStation[];
-  readonly profileB: readonly ProfileStation[];
-}
-
-const pushCascadeLipQuads = (buf: GreedyMeshBuffers, g: ManifoldGeom): void => {
-  for (let s = 0; s < g.profileA.length - 1; s += 1) {
-    const [p0A, p1A] = [g.profileA[s]!, g.profileA[s + 1]!];
-    const [p0B, p1B] = [g.profileB[s]!, g.profileB[s + 1]!];
-    const dd = (p1A.d - p0A.d + p1B.d - p0B.d) * 0.5;
-    const dDrop = (p1A.drop - p0A.drop + p1B.drop - p0B.drop) * 0.5;
-    const nLen = Math.hypot(dd, dDrop) || 1;
-    const flow =
-      s === 0
-        ? ([g.dirX * FALL_FLOW_SPEED, g.dirZ * FALL_FLOW_SPEED] as const)
-        : ([0, FALL_FLOW_SPEED] as const);
-    pushCascadeWaterQuad(
-      buf,
-      [g.sx + g.dirX * p1A.d, g.hiA - p1A.drop, g.sz + g.dirZ * p1A.d],
-      [g.ex + g.dirX * p1B.d, g.hiB - p1B.drop, g.ez + g.dirZ * p1B.d],
-      [g.ex + g.dirX * p0B.d, g.hiB - p0B.drop, g.ez + g.dirZ * p0B.d],
-      [g.sx + g.dirX * p0A.d, g.hiA - p0A.drop, g.sz + g.dirZ * p0A.d],
-      [(g.dirX * dDrop) / nLen, dd / nLen, (g.dirZ * dDrop) / nLen],
-      [0, p1A.v, g.uMax, p1B.v, g.uMax, p0B.v, 0, p0A.v],
-      flow,
-      [p1A.crest, p1A.fall, p1A.impact],
-      [p0A.crest, p0A.fall, p0A.impact],
-    );
-  }
-};
-
-const pushCascadeShell = (buf: GreedyMeshBuffers, g: ManifoldGeom): void => {
-  const [vEndA, vEndB] = [
-    (g.hiA - g.subLoA) / WATER_UV_METRES,
-    (g.hiB - g.subLoB) / WATER_UV_METRES,
-  ];
-  pushCascadeWaterQuad(
-    buf,
-    [g.sx, g.hiA, g.sz],
-    [g.ex, g.hiB, g.ez],
-    [g.ex, g.subLoB, g.ez],
-    [g.sx, g.subLoA, g.sz],
-    [-g.dirX, 0, -g.dirZ],
-    [0, 0, g.uMax, 0, g.uMax, vEndB, 0, vEndA],
-    [0, FALL_FLOW_SPEED],
-    [1, 0.15, 0],
-    [0, 1, 1],
-  );
-  const vBot = CHUTE_THICKNESS_M / WATER_UV_METRES;
-  pushCascadeWaterQuad(
-    buf,
-    [g.sx, g.subLoA, g.sz],
-    [g.ex, g.subLoB, g.ez],
-    [g.fx1, g.subLoB, g.fz1],
-    [g.fx0, g.subLoA, g.fz0],
-    [0, -1, 0],
-    [0, 0, g.uMax, 0, g.uMax, vBot, 0, vBot],
-    [0, FALL_FLOW_SPEED],
-    [0, 1, 1],
-    [0, 1, 1],
-  );
-};
-
-const pushCascadeCheeks = (
-  buf: GreedyMeshBuffers,
-  g: ManifoldGeom,
-  leftCheek: boolean,
-  rightCheek: boolean,
-): void => {
-  if (leftCheek) {
-    pushCascadeCheek(
-      buf,
-      g.sx,
-      g.sz,
-      g.subLoA,
-      g.hiA,
-      g.dirX,
-      g.dirZ,
-      [-g.px, 0, -g.pz],
-      g.profileA,
-      0,
-      true,
-    );
-  }
-  if (rightCheek) {
-    pushCascadeCheek(
-      buf,
-      g.ex,
-      g.ez,
-      g.subLoB,
-      g.hiB,
-      g.dirX,
-      g.dirZ,
-      [g.px, 0, g.pz],
-      g.profileB,
-      g.uMax,
-      false,
-    );
-  }
-};
-
-const buildManifoldGeom = (spec: CascadeSpanSpec, dropA: number, dropB: number): ManifoldGeom => {
+const buildManifoldGeom = (spec: CascadeSpanSpec, dropA: number, dropB: number) => {
   const rawSpan = Math.hypot(spec.bx - spec.ax, spec.bz - spec.az) || 1;
   const [px, pz] = [(spec.bx - spec.ax) / rawSpan, (spec.bz - spec.az) / rawSpan];
   const lTuck = spec.leftCheek && spec.leftTuck !== false ? CASCADE_BANK_TUCK_M : 0;
@@ -267,10 +149,6 @@ const buildManifoldGeom = (spec: CascadeSpanSpec, dropA: number, dropB: number):
     fz1: ez + spec.dirZ * CHUTE_THICKNESS_M,
     subLoA: spec.loA - CASCADE_SUBMERGE_M,
     subLoB: spec.loB - CASCADE_SUBMERGE_M,
-    hiA: spec.hiA,
-    hiB: spec.hiB,
-    dirX: spec.dirX,
-    dirZ: spec.dirZ,
     uMax: (Math.hypot(ex - sx, ez - sz) || 1) / WATER_UV_METRES,
     profileA: buildParabolicProfile(Math.max(0.16, dropA)),
     profileB: buildParabolicProfile(Math.max(0.16, dropB)),
@@ -288,17 +166,63 @@ export const pushMergedCascadeManifold = (
 ): void => {
   const [dropA, dropB] = [spec.hiA - spec.loA, spec.hiB - spec.loB];
   if (Math.max(dropA, dropB) <= 0.15) return;
-  const g = buildManifoldGeom(spec, dropA, dropB);
-  pushCascadeLipQuads(buf, g);
-  pushCascadeShell(buf, g);
-  pushCascadeCheeks(buf, g, spec.leftCheek, spec.rightCheek);
+  const { sx, sz, ex, ez, px, pz, fx0, fz0, fx1, fz1, subLoA, subLoB, uMax, profileA, profileB } =
+    buildManifoldGeom(spec, dropA, dropB);
+  const { hiA, hiB, dirX, dirZ } = spec;
+  for (let s = 0; s < profileA.length - 1; s += 1) {
+    const [p0A, p1A, p0B, p1B] = [profileA[s]!, profileA[s + 1]!, profileB[s]!, profileB[s + 1]!];
+    const dd = (p1A.d - p0A.d + p1B.d - p0B.d) * 0.5;
+    const dDrop = (p1A.drop - p0A.drop + p1B.drop - p0B.drop) * 0.5;
+    const nLen = Math.hypot(dd, dDrop) || 1;
+    pushCascadeWaterQuad(
+      buf,
+      [sx + dirX * p1A.d, hiA - p1A.drop, sz + dirZ * p1A.d],
+      [ex + dirX * p1B.d, hiB - p1B.drop, ez + dirZ * p1B.d],
+      [ex + dirX * p0B.d, hiB - p0B.drop, ez + dirZ * p0B.d],
+      [sx + dirX * p0A.d, hiA - p0A.drop, sz + dirZ * p0A.d],
+      [(dirX * dDrop) / nLen, dd / nLen, (dirZ * dDrop) / nLen],
+      [0, p1A.v, uMax, p1B.v, uMax, p0B.v, 0, p0A.v],
+      s === 0 ? [dirX * FALL_FLOW_SPEED, dirZ * FALL_FLOW_SPEED] : [0, FALL_FLOW_SPEED],
+      [p1A.crest, p1A.fall, p1A.impact],
+      [p0A.crest, p0A.fall, p0A.impact],
+    );
+  }
+  pushCascadeWaterQuad(
+    buf,
+    [sx, hiA, sz],
+    [ex, hiB, ez],
+    [ex, subLoB, ez],
+    [sx, subLoA, sz],
+    [-dirX, 0, -dirZ],
+    [0, 0, uMax, 0, uMax, (hiB - subLoB) / WATER_UV_METRES, 0, (hiA - subLoA) / WATER_UV_METRES],
+    [0, FALL_FLOW_SPEED],
+    [1, 0.15, 0],
+    [0, 1, 1],
+  );
+  const vBot = CHUTE_THICKNESS_M / WATER_UV_METRES;
+  pushCascadeWaterQuad(
+    buf,
+    [sx, subLoA, sz],
+    [ex, subLoB, ez],
+    [fx1, subLoB, fz1],
+    [fx0, subLoA, fz0],
+    [0, -1, 0],
+    [0, 0, uMax, 0, uMax, vBot, 0, vBot],
+    [0, FALL_FLOW_SPEED],
+    [0, 1, 1],
+    [0, 1, 1],
+  );
+  if (spec.leftCheek)
+    pushCascadeCheek(buf, sx, sz, subLoA, hiA, dirX, dirZ, [-px, 0, -pz], profileA, 0, true);
+  if (spec.rightCheek)
+    pushCascadeCheek(buf, ex, ez, subLoB, hiB, dirX, dirZ, [px, 0, pz], profileB, uMax, false);
   impacts?.push({
-    ax: g.fx0,
-    az: g.fz0,
-    bx: g.fx1,
-    bz: g.fz1,
-    dirX: spec.dirX,
-    dirZ: spec.dirZ,
+    ax: fx0,
+    az: fz0,
+    bx: fx1,
+    bz: fz1,
+    dirX,
+    dirZ,
     lo: (spec.loA + spec.loB) * 0.5,
   });
 };

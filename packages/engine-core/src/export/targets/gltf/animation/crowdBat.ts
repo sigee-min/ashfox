@@ -26,7 +26,7 @@ import {
   TIME_EPSILON,
   type CrowdBatLayout,
 } from './crowdLayout';
-import { panelGroups, writePanelLookup } from './crowdPanels';
+import { expressionSlotName, isSecondFrame } from '../../../../model/expression';
 import { float32ToFloat16 } from './float16';
 import {
   identityMat4,
@@ -40,6 +40,55 @@ import { buildRestMaps, computeWorldMatrices } from '../scene';
 
 const GLTF_UNIT_SCALE = 1 / 16;
 const DEFAULT_CROWD_FPS = 30;
+
+const panelGroups = (ids: readonly string[], nodes: ReadonlyMap<string, SceneNode>) => {
+  const groups = new Map<string, number[]>();
+  ids.forEach((id, index) => {
+    const node = nodes.get(id);
+    const slot = node ? expressionSlotName(node) : null;
+    if (slot === null) return;
+    const key = JSON.stringify([slot, isSecondFrame(node!)]);
+    (groups.get(key) ?? (groups.set(key, []), groups.get(key)!)).push(index);
+  });
+  return [...groups.values()].filter((group) => group.length > 1);
+};
+
+const writePanelLookup = (
+  binary: Uint8Array,
+  layout: CrowdBatLayout,
+  groups: readonly (readonly number[])[],
+) => {
+  if (!groups.length) return;
+  const view = new DataView(binary.buffer, binary.byteOffset, binary.byteLength);
+  const { width, height, affineRows: frames } = layout;
+  const digit = (value: number) => float32ToFloat16((value & 255) / 256);
+  for (const [index, group] of groups.entries()) {
+    const base = (width + index) * frames;
+    for (const bone of group) {
+      const off = ((height - 1) * width + bone * TEXELS_PER_BONE) * BYTES_PER_RGBA16F;
+      view.setUint16(off, digit(base), true);
+      view.setUint16(off + 2, digit(base >> 8), true);
+      view.setUint16(off + 4, float32ToFloat16(-GAME_WIRE_LIMITS.crowdBatVersion), true);
+      view.setUint16(off + 6, digit(base >> 16), true);
+    }
+    for (let frame = 0; frame < frames; frame++) {
+      const row = frame * width;
+      const active = group.find((bone) => {
+        const off = (row + bone * TEXELS_PER_BONE) * BYTES_PER_RGBA16F;
+        return (
+          view.getUint16(off, true) !== 0 ||
+          view.getUint16(off + 2, true) !== 0 ||
+          view.getUint16(off + 4, true) !== 0
+        );
+      });
+      if (active === undefined) continue;
+      const off = (base + frame) * BYTES_PER_RGBA16F;
+      view.setUint16(off, digit(active), true);
+      view.setUint16(off + 2, digit(active >> 8), true);
+      view.setUint16(off + 4, float32ToFloat16(1), true);
+    }
+  }
+};
 
 export interface CrowdBatClipMeta {
   readonly id: number;

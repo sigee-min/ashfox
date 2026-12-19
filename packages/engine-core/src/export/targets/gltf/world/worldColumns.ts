@@ -5,9 +5,137 @@ import { lodColumnCentre } from '../../../../compiler/world/columnGrid';
 export { columnGridIndex } from '../../../../compiler/world/columnTop';
 export { worldLod0ColumnGrid, lodColumnCentre } from '../../../../compiler/world/columnGrid';
 export { WATER_FLUSH_OFFSET } from '../../../../compiler/world/waterSurface';
-import type { WorldProduct } from '../../../../compiler/world/contract';
-import { classifyWaterBand, worldWaterBands } from './worldSurfaceTable';
-import { resolveColumnSurface } from './columnSurface';
+import type { WorldHeightfield, WorldProduct } from '../../../../compiler/world/contract';
+import { fbm2d } from '../../../../math/noise';
+import { visitNearest } from '../../../../textures/procedural/cutout';
+import {
+  classifyWaterBand,
+  ROAD_CROSS_SECTION_MIN_MASK,
+  resolveTerrainOrRoadCell,
+  tileResult,
+  worldWaterBands,
+  type CellSurfaceResult,
+  type SurfaceBlock,
+} from './worldSurfaceTable';
+
+type Profile = WorldHeightfield['biomeProfiles'][number];
+const waterDistances = new WeakMap<WorldHeightfield, Float64Array>();
+const DITHER_OFFSETS: readonly (readonly [number, number])[] = [
+  [3, 0],
+  [-3, 0],
+  [0, 3],
+  [0, -3],
+];
+
+const distanceToWater = (hf: WorldHeightfield, i: number) => {
+  let values = waterDistances.get(hf);
+  if (!values) {
+    const n = hf.gridSize;
+    values = new Float64Array(n * n);
+    const any = visitNearest(
+      n,
+      (j) => hf.waterLevel[j]! > hf.heights[j]! + 0.05,
+      (a, b) => {
+        values![a] =
+          hf.cellSize * Math.hypot((a % n) - (b % n), Math.floor(a / n) - Math.floor(b / n));
+      },
+    );
+    if (!any) values.fill(Infinity);
+    waterDistances.set(hf, values);
+  }
+  return values[i]!;
+};
+
+const within = (range: readonly number[] | undefined, value: number) =>
+  !range || (value >= range[0]! && value <= range[1]!);
+
+const terrainTile = (profile: Profile, hf: WorldHeightfield, i: number, block: SurfaceBlock) => {
+  const { rules, start } = profile;
+  const river = hf.riverMask[i]!;
+  const first = start && (river <= start.river[0] || river >= start.river[1]) ? start.skip : 0;
+  if (first === rules.length - 1) return rules[first]!.tile;
+  const { wx, wz, y, seed } = block;
+  const detail = Math.min(1, Math.max(0, fbm2d(wx * 0.08, wz * 0.08, seed + 719, 2) * 0.5 + 0.5));
+  const patch = fbm2d(wx * 0.03, wz * 0.03, seed + 311, 2);
+  const strata = profile.grain
+    ? Math.sin((y + patch * 5.5) * 0.42) + 0.45 * Math.cos((y - detail * 3) * 0.19)
+    : 0;
+  const ny = Math.max(0.01, hf.normals[i * 3 + 1]!);
+  const alt = y + 1 - hf.seaLevel;
+  for (let n = first; n < rules.length; n++) {
+    const { tile, when: r } = rules[n]!;
+    if (!r) return tile;
+    if (
+      ny < (r.normal_below ?? Infinity) &&
+      ny >= (r.normal_min ?? -Infinity) &&
+      river >= (r.river_min ?? -Infinity) &&
+      alt > (r.altitude_above ?? -Infinity) &&
+      alt < (r.altitude_below ?? Infinity) &&
+      alt <= (r.altitude_max ?? Infinity) &&
+      patch > (r.noise_above ?? -Infinity) &&
+      patch < (r.noise_below ?? Infinity) &&
+      detail > (r.detail_above ?? -Infinity) &&
+      strata > (r.strata_above ?? -Infinity) &&
+      strata < (r.strata_below ?? Infinity) &&
+      within(r.height, alt) &&
+      within(r.noise, patch) &&
+      within(r.moisture, hf.moisture[i]!) &&
+      (!r.slope || within(r.slope, (Math.acos(Math.min(1, ny)) * 180) / Math.PI)) &&
+      (!r.distance_to_water || within(r.distance_to_water, distanceToWater(hf, i)))
+    )
+      return tile;
+  }
+  throw new Error('Missing terrain fallback in ' + profile.id);
+};
+
+const resolveColumnSurface = (
+  hf: WorldHeightfield,
+  idx: number,
+  block: SurfaceBlock,
+): CellSurfaceResult => {
+  const rawBiome = hf.biomes[idx]!;
+  const roadVal = hf.roadMask[idx]!;
+  if (roadVal >= ROAD_CROSS_SECTION_MIN_MASK) {
+    const strip = hf.roadTiles?.[idx];
+    if (strip && strip.code === hf.roadSurface[idx]) return tileResult(strip.tile, true);
+    const resolved = resolveTerrainOrRoadCell(
+      hf.roadBindings,
+      hf.biomeProfiles[rawBiome]!,
+      roadVal,
+      hf.roadSurface[idx]!,
+    );
+    if (resolved.isRoad) return resolved;
+  }
+  let dithered = rawBiome;
+  if (hf.gridSize >= 16 && roadVal < 0.14) {
+    const gx = idx % hf.gridSize;
+    const gz = (idx - gx) / hf.gridSize;
+    const maxG = hf.gridSize - 1;
+    let diffBiome = -1;
+    let diffCount = 0;
+    for (const [ox, oz] of DITHER_OFFSETS) {
+      const nb =
+        hf.biomes[
+          Math.max(0, Math.min(maxG, gz + oz)) * hf.gridSize + Math.max(0, Math.min(maxG, gx + ox))
+        ]!;
+      if (nb !== rawBiome) {
+        diffBiome = nb;
+        diffCount += 1;
+      }
+    }
+    if (diffCount > 0 && diffBiome >= 0) {
+      const s = ((block.seed + 4099) | 0) & 1023;
+      const f =
+        (0.06711056 * Math.floor(block.wx) + 0.00583715 * Math.floor(block.wz) + s * 0.0009765625) %
+        1;
+      const g = (52.9829189 * (f < 0 ? f + 1 : f)) % 1;
+      if ((g < 0 ? g + 1 : g) < diffCount * 0.11) dithered = diffBiome;
+    }
+  }
+  const profile = hf.biomeProfiles[dithered]!;
+  const tile = terrainTile(profile, hf, idx, block);
+  return tile === profile.base ? { tile, slot: profile.slot, isRoad: false } : tileResult(tile);
+};
 
 export interface ChunkColumnScratch {
   capacity: number;
