@@ -1,6 +1,7 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { WorldSurface } from '../../../../compiler/surface/surfaces';
 import { resolveSurfaceDescriptor } from '../../../../compiler/surface/layer';
+import { sha256Utf8ChunksDigest } from '../../../../provenance/digest';
 import {
   DEFAULT_ASHFOX_SETTINGS,
   resolveSettings,
@@ -78,14 +79,61 @@ const writeSlot = (
   }
 };
 
+interface CachedAtlas {
+  readonly key: string;
+  readonly baseColor: Uint8Array;
+  readonly metallicRoughness: Uint8Array;
+  readonly normal: Uint8Array;
+}
+
+// Single-slot deterministic memo so consecutive identical bakes avoid redundant work
+// without retaining multiple full-resolution atlases in memory.
+let lastAtlas: CachedAtlas | undefined;
+
+const atlasMemoKey = (
+  records: readonly WorldSurface[],
+  descs: readonly ReturnType<typeof resolveSurfaceDescriptor>[],
+  tilePx: number,
+  normalStrength: number,
+  blocks: {
+    readonly noiseStrength: number;
+    readonly groundContrastMax: number;
+    readonly maxColors: number;
+  },
+): string => {
+  function* chunks(): IterableIterator<string> {
+    yield `${tilePx}|${normalStrength}|${blocks.noiseStrength}|${blocks.groundContrastMax}|${blocks.maxColors}|${records.length}\n`;
+    for (let i = 0; i < records.length; i += 1) {
+      const r = records[i]!;
+      const d = descs[i]!;
+      yield `${r.recipe.file}#${r.recipe.id}\0${d.reliefDepthM}\0${d.legacyHeightScale}\0${r.value.roughness ?? ''}\0${r.value.metallic ?? ''}\0`;
+      yield JSON.stringify(r.recipe.value);
+      yield '\n';
+    }
+  }
+  return sha256Utf8ChunksDigest(chunks());
+};
+
 export const packSurfaceAtlas = (
   records: readonly WorldSurface[],
   settings?: AshfoxSettingsOverride,
 ): TerrainPbrAtlas => {
   const { blocks, world } = resolveSettings(settings);
   const tilePx = world.terrainTilePx;
-  const spec = terrainAtlasSpec(tilePx, records.length);
   const normalStrength = blocks.normalStrength / DEFAULT_ASHFOX_SETTINGS.blocks.normalStrength;
+  const descs = records.map(resolveSurfaceDescriptor);
+  const key = atlasMemoKey(records, descs, tilePx, normalStrength, blocks);
+  if (lastAtlas && lastAtlas.key === key) {
+    return {
+      baseColorPng: { bytes: lastAtlas.baseColor.slice(), ownership: 'disposable' },
+      metallicRoughnessPng: {
+        bytes: lastAtlas.metallicRoughness.slice(),
+        ownership: 'disposable',
+      },
+      normalPng: { bytes: lastAtlas.normal.slice(), ownership: 'disposable' },
+    };
+  }
+  const spec = terrainAtlasSpec(tilePx, records.length);
   const surfaces = new Map<string, TileSurface>();
   const sources = new Map<string, AtlasSource>();
   const xMaps = new Map<number, Int32Array>();
@@ -96,7 +144,7 @@ export const packSurfaceAtlas = (
   records.forEach((record, i) => {
     const { recipe, value } = record;
     const isLeaf = 'shape' in recipe.value;
-    const desc = resolveSurfaceDescriptor(record);
+    const desc = descs[i]!;
     const bakeScale = isLeaf
       ? 1
       : (desc.reliefDepthM * desc.legacyHeightScale) / recipe.value.relief;
@@ -124,13 +172,13 @@ export const packSurfaceAtlas = (
     }
     writeSlot(spec, i, source, xMap, value, baseRgba, mrRgba, normRgba);
   });
-  const encode = (rgba: Uint8Array): WorldAtlasPng => ({
-    bytes: encodeAtlasPng(spec.width, spec.height, rgba),
-    ownership: 'disposable',
-  });
+  const baseColor = encodeAtlasPng(spec.width, spec.height, baseRgba);
+  const metallicRoughness = encodeAtlasPng(spec.width, spec.height, mrRgba);
+  const normal = encodeAtlasPng(spec.width, spec.height, normRgba);
+  lastAtlas = { key, baseColor, metallicRoughness, normal };
   return {
-    baseColorPng: encode(baseRgba),
-    metallicRoughnessPng: encode(mrRgba),
-    normalPng: encode(normRgba),
+    baseColorPng: { bytes: baseColor.slice(), ownership: 'disposable' },
+    metallicRoughnessPng: { bytes: metallicRoughness.slice(), ownership: 'disposable' },
+    normalPng: { bytes: normal.slice(), ownership: 'disposable' },
   };
 };
