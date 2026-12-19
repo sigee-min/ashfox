@@ -69,12 +69,10 @@ import { lowerAssetTextures } from './texturePlan';
 import { isFillToneProperty } from './textureRaster';
 import { dottedExprName, exprChildren } from './value';
 
-const { freeze } = Object;
-
 // ── Reference & hygiene walking ──────────────────────────────────────────────────────────────
 
 const declarationKey = (fileKey: string, kind: AssetDeclaration['kind'], id: string): string =>
-  [fileKey, kind, id].join('\u0000');
+  `${fileKey}\u0000${kind}\u0000${id}`;
 
 interface FileRefSet {
   readonly direct: ReadonlySet<string>;
@@ -167,9 +165,7 @@ const walkAst = (value: unknown, refs: FileRefSet, scope?: unknown): void => {
   const node = value as Record<string, unknown>;
   if (isProgramExpr(node)) return walkExprNode(node, refs);
   if (walkSpecialNode(node, refs)) return;
-  for (const key of Object.keys(node)) {
-    if (key !== 'span') walkAst(node[key], refs, node.kind);
-  }
+  for (const key of Object.keys(node)) if (key !== 'span') walkAst(node[key], refs, node.kind);
 };
 
 const declQNames = (decl: AssetDeclaration): readonly (AssetQualifiedName | null | undefined)[] => {
@@ -183,10 +179,21 @@ const declQNames = (decl: AssetDeclaration): readonly (AssetQualifiedName | null
   return [];
 };
 
-const walkDecl = (decl: AssetDeclaration, refs: FileRefSet): void => {
-  if (decl.kind === 'mask' || decl.kind === 'stamp') return;
-  for (const qname of declQNames(decl)) walkQName(qname, refs);
-  walkAst(decl, refs);
+const collectHookRefs = (
+  file: WorkspaceCompilationFile,
+  fileImports: ReadonlyMap<string, string>,
+  aliases: Set<string>,
+  armorMetas: ParsedArmorPieceMeta[],
+): void => {
+  const parsedHooks = parseHooksSource(file.source, file.identity.path, {
+    allowHostStatements: true,
+  }).unit;
+  for (const alias of collectUsedHookAliases(parsedHooks))
+    if (fileImports.has(alias)) aliases.add(alias);
+  for (const decl of parsedHooks.meta) {
+    if (isArmorPieceMetaSchema(decl.schema))
+      armorMetas.push(readArmorMetaDecl(file.identity.key, file.identity.path, decl));
+  }
 };
 
 const collectFileRefs = (
@@ -200,6 +207,7 @@ const collectFileRefs = (
   const direct = directNames(file);
   const aliases = new Set<string>();
   for (const decl of file.unit.declarations) {
+    if (decl.kind === 'mask' || decl.kind === 'stamp') continue;
     const refs: FileRefSet = {
       direct,
       aliases,
@@ -208,7 +216,8 @@ const collectFileRefs = (
       symbols,
       fileImports,
     };
-    walkDecl(decl, refs);
+    for (const qname of declQNames(decl)) walkQName(qname, refs);
+    walkAst(decl, refs);
     if (refs.dependencies.size)
       dependencies.set(declarationKey(localKey, decl.kind, decl.id), refs.dependencies);
   }
@@ -216,15 +225,7 @@ const collectFileRefs = (
     for (const alias of previewCameraAliases(file.unit.previews)) aliases.add(alias);
     if (file.unit.look.preset.kind === 'design') aliases.add(file.unit.look.preset.alias);
   }
-  const parsedHooks = parseHooksSource(file.source, file.identity.path, {
-    allowHostStatements: true,
-  }).unit;
-  for (const alias of collectUsedHookAliases(parsedHooks))
-    if (fileImports.has(alias)) aliases.add(alias);
-  for (const decl of parsedHooks.meta) {
-    if (isArmorPieceMetaSchema(decl.schema))
-      armorMetas.push(readArmorMetaDecl(localKey, file.identity.path, decl));
-  }
+  collectHookRefs(file, fileImports, aliases, armorMetas);
   return aliases;
 };
 
@@ -251,7 +252,7 @@ const errorDiag = (
   span: SourceSpan,
   code: string,
   message: string,
-): AssetDiagnostic => freeze({ severity: 'error', path, span, code, message });
+): AssetDiagnostic => ({ severity: 'error', path, span, code, message });
 
 const readArmorMetaDecl = (
   fileKey: string,
@@ -267,15 +268,15 @@ const readArmorMetaDecl = (
     else if (prop.name === 'clearance_u' && prop.value.kind === 'number')
       clearanceU = prop.value.value;
   }
-  return freeze({
+  return {
     fileKey,
     filePath,
     ...(decl.target !== undefined ? { target: decl.target } : {}),
     ...(rig !== undefined ? { rig } : {}),
     ...(slot !== undefined ? { slot } : {}),
     ...(clearanceU !== undefined ? { clearanceU } : {}),
-    span: freeze({ start: decl.span.start, end: decl.span.end }),
-  });
+    span: { start: decl.span.start, end: decl.span.end },
+  };
 };
 
 const validateArmorSlot = (
@@ -283,8 +284,11 @@ const validateArmorSlot = (
   rig: TypedRigContract,
   out: AssetDiagnostic[],
 ): void => {
-  if (meta.slot === undefined || meta.rig !== rig.symbol.name) return;
-  if (rig.sockets[meta.slot]?.contract.socketRole !== 'armor')
+  if (
+    meta.slot !== undefined &&
+    meta.rig === rig.symbol.name &&
+    rig.sockets[meta.slot]?.contract.socketRole !== 'armor'
+  )
     out.push(
       errorDiag(
         meta.filePath,
@@ -413,10 +417,9 @@ const checkRootArmorMetas = (
     !Object.values(hostRig.sockets).some(({ contract }) => contract.socketRole === 'armor')
   )
     return;
-  for (const meta of checks.metas) {
+  for (const meta of checks.metas)
     if (meta.fileKey === rootKey && meta.target === undefined)
       checkArmorHostRig(meta, meta.filePath, meta.span, 'ArmorPieceMeta', hostRig, checks);
-  }
 };
 
 const checkArmorContracts = (
@@ -434,11 +437,12 @@ const checkArmorContracts = (
     if (meta.rig !== undefined && meta.slot !== undefined) pending.add(meta);
   }
   const checks: ArmorChecks = { metas, pending, out };
+  const rootKey = closure.root.identity.key;
   for (const asset of Object.values(hir.assets)) {
     const skeleton = hir.skeletons[asset.skeleton.key];
     const hostRig = skeleton === undefined ? undefined : hir.rigs[skeleton.rig.key];
     if (!hostRig) continue;
-    checkRootArmorMetas(closure.root.identity.key, hostRig, checks);
+    checkRootArmorMetas(rootKey, hostRig, checks);
     checkAssemblyArmorConnections(closure, hir, asset, hostRig, checks);
   }
   checkStandaloneArmorSlots(pending, reference, hir, out);
@@ -636,9 +640,11 @@ const lowerGeometryStage = (
     plans,
     bones,
     (path, span, code, message, hint, details) =>
-      geometryIssues.push(
-        freeze({ ...declFailure(code, message, span, details), path, ...(hint && { hint }) }),
-      ),
+      geometryIssues.push({
+        ...declFailure(code, message, span, details),
+        path,
+        ...(hint && { hint }),
+      }),
   );
   if (geometryIssues.length > 0) return { ok: false, diagnostics: geometryIssues };
   if (geometry === null) return { ok: false, diagnostics: [geometryFailureDiagnostic(location)] };
@@ -654,23 +660,6 @@ const collectAuthoringTelemetry = (
   const textureTelemetry: Record<string, TextureAuthoringTelemetry> = Object.create(null);
   for (const plan of plans)
     if (plan.telemetry !== undefined) textureTelemetry[plan.texture.id] = plan.telemetry;
-  const anchors = Object.values(ir.anchors ?? {})
-    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-    .map((a) => ({
-      id: a.id,
-      ...(a.role && { role: a.role }),
-      jointId: a.joint,
-      offset: a.offset,
-    }));
-  const rigSockets = (ir.rigSockets ?? []).map(({ joint: jointId, ...rest }) => ({
-    ...rest,
-    jointId,
-  }));
-  const boneRoles = ir.bones.map((b) => ({
-    boneId: b.id,
-    semanticJoint: b.semanticJoint,
-    ...jointBinding(b),
-  }));
   return {
     ...(unit.kind === 'asset' && unit.waivers && { waivers: unit.waivers }),
     motionPurposes,
@@ -682,9 +671,20 @@ const collectAuthoringTelemetry = (
       fromPort: c.fromPort,
       toPort: c.toPort,
     })),
-    anchors,
-    rigSockets,
-    boneRoles,
+    anchors: Object.values(ir.anchors ?? {})
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+      .map((a) => ({
+        id: a.id,
+        ...(a.role && { role: a.role }),
+        jointId: a.joint,
+        offset: a.offset,
+      })),
+    rigSockets: (ir.rigSockets ?? []).map(({ joint: jointId, ...rest }) => ({ ...rest, jointId })),
+    boneRoles: ir.bones.map((b) => ({
+      boneId: b.id,
+      semanticJoint: b.semanticJoint,
+      ...jointBinding(b),
+    })),
   };
 };
 
@@ -778,7 +778,6 @@ const failClosed = <T>(
   }
 };
 
-/** Internal lowering returning model, build identity, and pre-grain authoring telemetry. */
 const compileResolvedAssetWorkspaceEntryDetailed = (
   workspaceHash: Sha256Digest,
   resolved: WorkspaceEntryCompilation,
@@ -843,16 +842,6 @@ type CompileWorkspaceCandidateResult =
     }>
   | Readonly<{ readonly ok: false; readonly diagnostics: readonly WorkspaceDiagnostic[] }>;
 
-const workspaceDiagnosticKey = (item: WorkspaceDiagnostic): string =>
-  [
-    item.code,
-    item.source?.packageName ?? '',
-    item.source?.path ?? '',
-    item.source?.start.offset ?? -1,
-    item.source?.end.offset ?? -1,
-    item.message,
-  ].join('\u0000');
-
 interface DiagnosticSink {
   readonly diagnostics: WorkspaceDiagnostic[];
   readonly push: (values: readonly WorkspaceDiagnostic[]) => boolean;
@@ -864,11 +853,18 @@ const createDiagnosticSink = (maxDiagnostics: number): DiagnosticSink => {
   return {
     diagnostics,
     push: (values) => {
-      for (const value of values) {
-        const key = workspaceDiagnosticKey(value);
+      for (const item of values) {
+        const key = [
+          item.code,
+          item.source?.packageName ?? '',
+          item.source?.path ?? '',
+          item.source?.start.offset ?? -1,
+          item.source?.end.offset ?? -1,
+          item.message,
+        ].join('\u0000');
         if (emitted.has(key)) continue;
         emitted.add(key);
-        diagnostics.push(value);
+        diagnostics.push(item);
         if (diagnostics.length >= maxDiagnostics) return false;
       }
       return true;
@@ -904,8 +900,11 @@ const compileWorkspaceEntries = (
     for (const node of resolved.build.nodes)
       if (node.kind === 'module') reachableModules.add(`${node.packageName}\u0000${node.path}`);
     const compiled = compileResolvedAssetWorkspaceEntryDetailed(snapshot.workspaceHash, resolved);
-    if (!compiled.ok && !sink.push(compiled.diagnostics)) break;
-    if (compiled.ok) products.push(buildCandidateProduct(resolved, compiled));
+    if (!compiled.ok) {
+      if (!sink.push(compiled.diagnostics)) break;
+      continue;
+    }
+    products.push(buildCandidateProduct(resolved, compiled));
   }
   return { reachableModules, products };
 };

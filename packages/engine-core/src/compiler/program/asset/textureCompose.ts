@@ -1,5 +1,4 @@
 import { clamp01, clampByte } from '@ashfox/internal-contracts';
-import { freeze } from '../../../immutable';
 import { createLazyValue } from '../../../lazy';
 import {
   cylinderLocalBounds,
@@ -44,10 +43,11 @@ import {
   hasRectMargin,
   writeRgba,
 } from '../../rasterKernel';
-import type {
-  InstantiatedAssetIr,
-  InstantiatedGeometryNode,
-  InstantiatedGeometryProperty,
+import {
+  fractionToFloat,
+  type InstantiatedAssetIr,
+  type InstantiatedGeometryNode,
+  type InstantiatedGeometryProperty,
 } from './ir';
 import {
   applyAoToGrid,
@@ -99,14 +99,12 @@ export interface ChartPbrSettings {
   readonly normalStrength?: number;
   readonly edgeWear: number;
 }
-
-export const DEFAULT_CHART_PBR: ChartPbrSettings = Object.freeze({
+export const DEFAULT_CHART_PBR: ChartPbrSettings = {
   roughness: 0.88,
   metallic: 0.0,
   roughnessVariation: 0.0,
   edgeWear: 0.0,
-});
-
+};
 export interface PreparedChart {
   readonly paintKey: string;
   readonly fillRole: string;
@@ -120,7 +118,6 @@ export interface PreparedChart {
   readonly pbr: ChartPbrSettings;
   readonly surfaceRole?: string;
 }
-
 export interface PreparedTexture {
   readonly width: number;
   readonly height: number;
@@ -156,9 +153,6 @@ const UNIT_BASIS: readonly [Vec3, Vec3, Vec3] = [
   [0, 0, 1],
 ];
 
-const numVal = (v: { readonly numerator: bigint; readonly denominator: bigint }): number =>
-  Number(v.numerator) / Number(v.denominator);
-
 const vecProp = (
   props: readonly InstantiatedGeometryProperty[],
   name: string,
@@ -166,7 +160,7 @@ const vecProp = (
 ): readonly number[] | null => {
   const entry = props.find((p) => p.name === name);
   if (entry?.value.kind !== 'vector' || entry.value.values.length !== len) return null;
-  const nums = entry.value.values.map((v) => numVal(v.value));
+  const nums = entry.value.values.map((v) => fractionToFloat(v.value));
   return nums.every(Number.isFinite) ? nums : null;
 };
 
@@ -186,7 +180,7 @@ const scalarProp = (
 ): number => {
   const entry = props.find((p) => p.name === name);
   if (entry?.value.kind !== 'number') return fallback;
-  const val = numVal(entry.value.value);
+  const val = fractionToFloat(entry.value.value);
   return Number.isFinite(val) ? val : fallback;
 };
 
@@ -258,9 +252,8 @@ const buildNodeObb = (
   offset: Vec3,
   ancestors: readonly TransformLink[],
 ): SceneObb | null => {
-  const chartKey =
-    node.surface === null ? null : `${node.surface.surface.key}\u0000${node.surface.chart}`;
-  if (node.kind === 'cube' || node.kind === 'taper' || node.kind === 'wedge') {
+  const chartKey = node.surface ? `${node.surface.surface.key}\u0000${node.surface.chart}` : null;
+  if (node.kind === 'cube' || node.kind === 'taper' || node.kind === 'wedge')
     return buildBoxObb(
       node,
       chartKey,
@@ -270,7 +263,6 @@ const buildNodeObb = (
       vec3Prop(node.properties, 'size', [1, 1, 1]),
       scalarProp(node.properties, 'inflate', 0),
     );
-  }
   if (node.kind === 'cylinder') {
     const org = add3(vec3Prop(node.properties, 'at'), offset);
     const radius = scalarProp(node.properties, 'radius', 1);
@@ -398,7 +390,9 @@ export const buildTextureSceneContext = (ir: InstantiatedAssetIr): TextureSceneC
   for (const instance of ir.instances) {
     const o = instance.placement.origin;
     const offset: Vec3 =
-      instance.placementAuthority === 'socket' ? [numVal(o[0]), numVal(o[1]), numVal(o[2])] : ZERO3;
+      instance.placementAuthority === 'socket'
+        ? [fractionToFloat(o[0]), fractionToFloat(o[1]), fractionToFloat(o[2])]
+        : ZERO3;
     collectObbs(instance.geometry, offset, [], obbs);
   }
   const min: [number, number, number] =
@@ -455,9 +449,8 @@ const collectAoNeighbors = (
       other.aabbMin[1] > owner.aabbMax[1] + pad ||
       other.aabbMax[2] < owner.aabbMin[2] - pad ||
       other.aabbMin[2] > owner.aabbMax[2] + pad
-    ) {
+    )
       continue;
-    }
     if (nearby.length === maxNeighbors) return null;
     nearby.push(other);
   }
@@ -522,14 +515,13 @@ const readAoRadius = (
 ): number | null => {
   if (entry === undefined) return 1.5;
   const val = context.evaluate(entry.value);
-  if (val?.kind !== 'number' || (val.value.unit !== 'unit' && val.value.unit !== 'texel')) {
+  if (val?.kind !== 'number' || (val.value.unit !== 'unit' && val.value.unit !== 'texel'))
     return report.fail(
       entry.value.span,
       'asset.texture.invalid-pattern',
       'AO radius requires a unit or texel scalar.',
     );
-  }
-  const num = numVal(val.value);
+  const num = fractionToFloat(val.value);
   return !Number.isFinite(num) || num <= 0 || num > 16
     ? report.fail(
         entry.value.span,
@@ -612,13 +604,12 @@ const applyPatternStatement = (
   scene: TextureSceneContext | undefined,
   report: TextureReporter,
 ): boolean => {
-  if (stampSeen && statement.algorithm !== 'ao') {
+  if (stampSeen && statement.algorithm !== 'ao')
     return report.reject(
       statement.span,
       'asset.texture.order',
       'Procedural patterns must precede stamp placement.',
     );
-  }
   const schema = modelSchemas.patterns[statement.algorithm] ?? modelSchemas.patterns.blotch!;
   const entries = properties(
     statement.properties,
@@ -749,9 +740,8 @@ const createChartDetailEmitter = (
     isCutoutChart(chart, backgroundAlpha) ||
     !chart.autoPacked ||
     !hasRectMargin(ox, oy, w, h, atlasWidth, atlasHeight)
-  ) {
+  )
     return { emitDetail: emit, emitGutter: () => true };
-  }
   const topRow: TextureCanvasDetail[] = [];
   const bottomRow: TextureCanvasDetail[] = [];
   const leftColors = new Array<string | undefined>(h);
@@ -916,7 +906,7 @@ const snapshotChartPreGrain = (
       if (role !== baseRoleId || hasAo) counts[1] += 1;
     });
   }
-  return freeze({
+  return {
     id,
     layout,
     visibleTexels: counts[0],
@@ -924,9 +914,9 @@ const snapshotChartPreGrain = (
     aoTexels: counts[2],
     protectedTexels: counts[3],
     distinctRoles: roles.size,
-    regionGrainModes: freeze(regionGrainModes),
-    faceSymmetry: freeze(faceSymmetry),
-  });
+    regionGrainModes,
+    faceSymmetry,
+  };
 };
 
 // ── PBR reading & atlas synthesis ────────────────────────────────────────────────────────────
@@ -970,13 +960,13 @@ export const readPbrProperties = (
   const normalStrength = scalar(PBR_PROPERTY.normalStrength, defaults.normalStrength);
   if ([roughness, metallic, roughnessVariation, edgeWear, normalStrength].includes(null))
     return null;
-  return Object.freeze({
+  return {
     roughness: roughness!,
     metallic: metallic!,
     roughnessVariation: roughnessVariation!,
     edgeWear: edgeWear!,
     ...(normalStrength !== undefined ? { normalStrength: normalStrength! } : {}),
-  });
+  };
 };
 
 const hasCurvature = (entry: ChartPbrGridEntry): boolean =>
@@ -1158,12 +1148,12 @@ const synthesizeAtlasPbr = (
     metallic === DEFAULT_CHART_PBR.metallic
   )
     return undefined;
-  return Object.freeze({
+  return {
     roughness,
     metallic,
     ...(metallicRoughness ? { metallicRoughness } : {}),
     ...(normal ? { normal } : {}),
-  });
+  };
 };
 
 // ── Chart composition ────────────────────────────────────────────────────────────────────────
@@ -1182,7 +1172,6 @@ interface ComposeContext {
   readonly usedStamps: Set<string>;
   readonly grainSeed: () => number | null;
 }
-
 interface ChartRunState {
   readonly chart: ProgramTextureChart;
   readonly regions: readonly TextureRegion[];
@@ -1228,7 +1217,7 @@ const runOneStatement = (
         'A mask belongs only to chart scope.',
       )
     );
-  if (statement.kind === 'pattern') {
+  if (statement.kind === 'pattern')
     return applyPatternStatement(
       statement,
       `${compose.surfaceKey}\u0000${state.chart.id}`,
@@ -1240,7 +1229,6 @@ const runOneStatement = (
       compose.scene,
       compose.report,
     );
-  }
   if (statement.kind === 'stamp') {
     state.stampSeen = true;
     if (state.chart.layout === 'box' && root)
@@ -1273,9 +1261,8 @@ const runSubStatements = (
   root: boolean,
 ): boolean => {
   let valid = true;
-  for (const statement of statements) {
+  for (const statement of statements)
     if (!runOneStatement(statement, state, regions, compose, root)) valid = false;
-  }
   return valid;
 };
 
@@ -1349,13 +1336,12 @@ const applyDeferredMirrors = (state: ChartRunState, compose: ComposeContext): bo
   const mirroredDirs = new Set(state.deferredMirrors.map((e) => e.statement.direction));
   for (const item of state.deferredMirrors) {
     const srcName = item.prop.value.kind === 'name' ? item.prop.value.value : '';
-    if (mirroredDirs.has(srcName as FaceStatement['direction'])) {
+    if (mirroredDirs.has(srcName as FaceStatement['direction']))
       return compose.report.reject(
         item.prop.value.span,
         'asset.texture.invalid-mirror',
         'Face mirror cannot target another mirrored face.',
       );
-    }
     if (
       !copyMirroredFace(
         item.prop,
@@ -1499,11 +1485,8 @@ const finalizeChartResult = (
       'asset.texture-budget',
       'Texture raster layers exceed the bounded detail budget.',
     );
-  return Object.freeze({
-    telemetry: Object.freeze({
-      ...telemetry,
-      tonalArea: tonalArea(grid, chart.regions, authoredSides),
-    }),
+  return {
+    telemetry: { ...telemetry, tonalArea: tonalArea(grid, chart.regions, authoredSides) },
     pbrGrid: {
       origin: chart.origin,
       width: chart.abiWidth,
@@ -1517,7 +1500,7 @@ const finalizeChartResult = (
       isCutout: isCutoutChart(chart, prepared.backgroundAlpha),
       ...(curvature ? { curvature } : {}),
     } as ChartPbrGridEntry,
-  });
+  };
 };
 
 const applyChart = (chart: PreparedChart, compose: ComposeContext, owner: string) => {
@@ -1554,13 +1537,12 @@ const readGrainSeed = (
     prepared.grain.seed === null
       ? 0n
       : readInteger(prepared.grain.seed.value, context, 'plain', report, prepared.grain.seed.span);
-  if (seed === null || seed < 0n || seed > 0xffffffffn) {
+  if (seed === null || seed < 0n || seed > 0xffffffffn)
     return report.fail(
       prepared.grain.seed?.value.span ?? prepared.grain.span,
       'asset.texture.invalid-grain',
       'Grain seed must be an unsigned 32-bit integer.',
     );
-  }
   return Number(seed);
 };
 
@@ -1601,7 +1583,7 @@ export const composeTextureCharts = (
     if (result === null) return null;
     chartTelemetry.push(result.telemetry);
     pbrGrids.push(result.pbrGrid);
-    charts[chart.chart.id] = Object.freeze({
+    charts[chart.chart.id] = {
       id: chart.chart.id,
       layout: chart.chart.layout,
       origin: chart.origin,
@@ -1610,7 +1592,7 @@ export const composeTextureCharts = (
       density: prepared.density,
       coverage: chart.coverage,
       span: chart.chart.span,
-    });
+    };
   }
   let unused = false;
   for (const [name, stamp] of prepared.stamps) {
@@ -1630,11 +1612,11 @@ export const composeTextureCharts = (
     prepared.defaultPbr,
     prepared.renderMode,
   );
-  return Object.freeze({
-    details: Object.freeze(layers.details),
-    masks: Object.freeze(layers.masks),
-    charts: Object.freeze(charts),
-    chartTelemetry: Object.freeze(chartTelemetry),
+  return {
+    details: layers.details,
+    masks: layers.masks,
+    charts,
+    chartTelemetry,
     ...(pbr ? { pbr } : {}),
-  });
+  };
 };
