@@ -721,51 +721,62 @@ export class AshfoxPostGraph {
     this.savedMats.length = 0;
     this.hiddenObjects.length = 0;
 
-    scene.traverse((obj) => {
-      if (!obj.visible) return;
-      if (obj instanceof THREE.Points || obj instanceof THREE.Line) {
-        this.hiddenObjects.push(obj);
-        obj.visible = false;
-        return;
-      }
-      if (!(obj instanceof THREE.Mesh) || Array.isArray(obj.material)) return;
-      const isWater = isWorldWaterMesh(obj);
-      if (obj.material.depthWrite === false && !isWater) {
-        this.hiddenObjects.push(obj);
-        obj.visible = false;
-        return;
-      }
-      const proxy = this.getOrCreateProxy(obj.material, isWater);
-      this.syncProxy(
-        proxy,
-        obj,
-        isWater,
-        surfaceWetness,
-        puddleCoverage,
-        windTime,
-        waveTime,
-        resetMotion,
-      );
-      this.swappedMeshes.push(obj);
-      this.savedMats.push(obj.material);
-      obj.material = proxy.material;
-    });
-
     const prevBg = scene.background;
     const prevAutoClear = this.renderer.autoClear;
     const prevClearAlpha = this.renderer.getClearAlpha();
+    const prevTarget = this.renderer.getRenderTarget();
     this.renderer.getClearColor(this.clearColorTmp);
-    scene.background = null;
-    this.renderer.setRenderTarget(this.gbufferTarget!);
-    this.renderer.setClearColor(0x000000, 0);
-    this.renderer.autoClear = true;
-    this.renderer.clear(true, true, false);
+    let swapped = 0;
+    let sceneStateMutated = false;
+
     try {
+      scene.traverse((obj) => {
+        if (!obj.visible) return;
+        if (obj instanceof THREE.Points || obj instanceof THREE.Line) {
+          this.hiddenObjects.push(obj);
+          obj.visible = false;
+          return;
+        }
+        if (!(obj instanceof THREE.Mesh)) return;
+        const srcMat = obj.material;
+        if (Array.isArray(srcMat) || !srcMat.visible) return;
+        const isWater = isWorldWaterMesh(obj);
+        if (srcMat.depthWrite === false && !isWater) {
+          this.hiddenObjects.push(obj);
+          obj.visible = false;
+          return;
+        }
+        const proxy = this.getOrCreateProxy(srcMat, isWater);
+        this.syncProxy(
+          proxy,
+          obj,
+          isWater,
+          surfaceWetness,
+          puddleCoverage,
+          windTime,
+          waveTime,
+          resetMotion,
+        );
+        this.swappedMeshes.push(obj);
+        this.savedMats.push(srcMat);
+        obj.material = proxy.material;
+      });
+
+      sceneStateMutated = true;
+      scene.background = null;
+      this.renderer.setRenderTarget(this.gbufferTarget!);
+      this.renderer.setClearColor(0x000000, 0);
+      this.renderer.autoClear = true;
+      this.renderer.clear(true, true, false);
       this.renderer.render(scene, camera);
+      swapped = this.swappedMeshes.length;
     } finally {
-      scene.background = prevBg;
-      this.renderer.setClearColor(this.clearColorTmp, prevClearAlpha);
-      this.renderer.autoClear = prevAutoClear;
+      if (sceneStateMutated) {
+        scene.background = prevBg;
+        this.renderer.setRenderTarget(prevTarget);
+        this.renderer.setClearColor(this.clearColorTmp, prevClearAlpha);
+        this.renderer.autoClear = prevAutoClear;
+      }
       for (let i = 0; i < this.swappedMeshes.length; i += 1) {
         const mesh = this.swappedMeshes[i]!;
         mesh.material = this.savedMats[i]!;
@@ -779,8 +790,11 @@ export class AshfoxPostGraph {
       for (let i = 0; i < this.hiddenObjects.length; i += 1) {
         this.hiddenObjects[i]!.visible = true;
       }
+      this.swappedMeshes.length = 0;
+      this.savedMats.length = 0;
+      this.hiddenObjects.length = 0;
     }
-    return this.swappedMeshes.length;
+    return swapped;
   }
 
   private runAutoExposure(
@@ -978,10 +992,13 @@ export class AshfoxPostGraph {
       if (options?.transparent) {
         const prevAlpha = this.renderer.getClearAlpha();
         this.renderer.getClearColor(this.clearColorTmp);
-        this.renderer.setClearColor(0x000000, 0);
-        this.renderer.clear(true, true, false);
-        this.renderer.render(scene, camera);
-        this.renderer.setClearColor(this.clearColorTmp, prevAlpha);
+        try {
+          this.renderer.setClearColor(0x000000, 0);
+          this.renderer.clear(true, true, false);
+          this.renderer.render(scene, camera);
+        } finally {
+          this.renderer.setClearColor(this.clearColorTmp, prevAlpha);
+        }
       } else {
         this.renderer.clear(true, true, false);
         this.renderer.render(scene, camera);

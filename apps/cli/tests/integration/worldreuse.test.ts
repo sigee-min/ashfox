@@ -154,4 +154,7 @@ describe('world render reuse', () => {
     checkWaterElevation(capture!.browser));
   it('preserves PNG parity and disposes ripple textures on scope change', () =>
     checkWaterScope(capture!));
+  it('keeps hidden materials hidden and restores post-pass state on throw', async () => {
+    assert.equal(await capture!.browser.evaluate('WorldTextureTest.verifyPostState()'), true);
+  });
 });
