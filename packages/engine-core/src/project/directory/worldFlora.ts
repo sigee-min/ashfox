@@ -36,12 +36,13 @@ const standardFloraIndex = createLazyValue(() => {
     imports.flatMap(({ path }) => {
       const stdPath = resolveImportPath(STANDARD_FLORA_CATALOG_PATH, path);
       if (!stdPath) throw new Error(`Invalid standard flora module import "${path}"`);
-      return (parseSpriteSource(readEmbeddedSource(stdPath), stdPath).tiles ?? []).map(({ id }) =>
-        Object.freeze({
-          id: id as FloraCellId,
-          path: `assets/sprites/flora/${id}.ashfox`,
-          stdPath,
-        }),
+      return Object.values(parseSpriteSource(readEmbeddedSource(stdPath), stdPath).tiles ?? {}).map(
+        ({ id }) =>
+          Object.freeze({
+            id: id as FloraCellId,
+            path: `assets/sprites/flora/${id}.ashfox`,
+            stdPath,
+          }),
       );
     }),
   );

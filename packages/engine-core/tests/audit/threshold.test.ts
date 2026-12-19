@@ -4,13 +4,17 @@ import path from 'node:path';
 import { DEFAULT_AUDIT_THRESHOLD } from '@ashfox/internal-contracts';
 import {
   DEFAULT_ASHFOX_SETTINGS,
+  SourceFailureError,
   SpriteInputError,
+  compileExportedModuleTile,
   compileSpriteDocument,
   decodePngBytesRgba,
   evaluateAssetQuality,
   evaluateSpriteQuality,
   parseSpriteSource,
 } from '../../src';
+import { compileWorkspaceSprite } from '../../src/compiler/directory/sprite';
+import { createSpriteWorkspaceCache } from '../../src/compiler/directory/workspace';
 import { testAtlas, testLayer, testSpec } from '../support/atlas';
 import { compileDirModel, minimalRootRig } from './harness';
 
@@ -174,12 +178,12 @@ for (const [body, expected, actual, column, endColumn] of [
     body,
   );
 }
-assert.deepEqual(parseTile('canvas = (32px, 64px);').tiles?.[0]?.canvas, [32, 64]);
-assert.deepEqual(parseTile('').tiles?.[0]?.canvas, [64, 64]);
+assert.deepEqual(parseTile('canvas = (32px, 64px);').tiles?.flower?.canvas, [32, 64]);
+assert.deepEqual(parseTile('').tiles?.flower?.canvas, [64, 64]);
 const ordered = parseTile(
   'circle first { at = (16px, 16px); radius = 4px; material = paint; shade { form = flat; } } ' +
     'circle second { at = (32px, 32px); radius = 4px; material = paint; shade { form = flat; } }',
-).tiles?.[0];
+).tiles?.flower;
 assert.deepEqual(
   ordered?.layers.map((layer) => layer.id),
   ['first', 'second'],
@@ -188,7 +192,7 @@ assert.equal(ordered?.id, 'flower');
 assert.equal(ordered?.profile, 'tile');
 for (const name of ['blooms.ashfox', 'grasses.ashfox']) {
   const file = path.resolve(__dirname, `../../../library/std/sprite/flora/${name}`);
-  const tiles = parseSpriteSource(fs.readFileSync(file, 'utf8'), name).tiles ?? [];
+  const tiles = Object.values(parseSpriteSource(fs.readFileSync(file, 'utf8'), name).tiles ?? {});
   assert.ok(tiles.length > 0);
   for (const tile of tiles) {
     assert.deepEqual(tile.canvas, [64, 64]);
@@ -196,4 +200,114 @@ for (const name of ['blooms.ashfox', 'grasses.ashfox']) {
     assert.ok(tile.layers.length > 0);
   }
 }
+
+// Duplicate exported tile IDs fail at the second declaration across parser, compiler, and cache.
+const tileBlock = (id: string, roughness: number) =>
+  `  export resource ${id} : tile {\n` +
+  `    roughness = ${roughness};\n` +
+  `    fill base {\n` +
+  `      material = slate;\n` +
+  `      pattern voronoi { cells = 5; jitter = 0.6; edge_width = 1px; seed = 7; edge_material = grout; }\n` +
+  `    }\n` +
+  `  }`;
+const tileModule = (blocks: readonly string[]) =>
+  `ashfox 1\n` +
+  `module demo {\n` +
+  `  export resource slate : material { ramp { mode = auto; base = #6a7078; preset = stone; } }\n` +
+  `  export resource grout : material { ramp { mode = auto; base = #e2c795; preset = warm; } }\n` +
+  `${blocks.join('\n')}\n` +
+  `}`;
+const assertDupTileDiag = (
+  diag: {
+    readonly code: string;
+    readonly file: string;
+    readonly message: string;
+    readonly expected?: { readonly type?: string };
+    readonly actual?: string;
+    readonly location?: {
+      readonly file: string;
+      readonly line: number;
+      readonly column: number;
+      readonly span?: { readonly end: { readonly line: number; readonly column: number } };
+    };
+  },
+  file: string,
+) => {
+  assert.equal(diag.code, 'sprite.syntax');
+  assert.equal(diag.file, file);
+  assert.equal(diag.expected?.type, 'unique tile declaration');
+  assert.equal(diag.actual, 'flower');
+  assert.match(diag.message, /flower/);
+  assert.equal(diag.location?.file, file);
+  assert.equal(diag.location?.line, 12);
+  assert.equal(diag.location?.column, 10);
+  assert.equal(diag.location?.span?.end.line, 18);
+  assert.equal(diag.location?.span?.end.column, 4);
+};
+for (const [first, second] of [
+  [0.2, 0.8],
+  [0.8, 0.2],
+] as const) {
+  const source = tileModule([tileBlock('flower', first), tileBlock('flower', second)]);
+  const files = new Map([['dup.ashfox', { path: 'dup.ashfox', source }]]);
+  assert.throws(
+    () => parseSpriteSource(source, 'dup.ashfox'),
+    (error: unknown) => {
+      assert.ok(error instanceof SpriteInputError);
+      assertDupTileDiag(error.diagnostics[0]!, 'dup.ashfox');
+      return true;
+    },
+  );
+  assert.throws(
+    () => compileExportedModuleTile(files, 'dup.ashfox', 'flower'),
+    (error: unknown) => {
+      assert.ok(error instanceof SourceFailureError);
+      assertDupTileDiag(error.diagnostics[0]!, 'dup.ashfox');
+      return true;
+    },
+  );
+}
+const distinctFiles = new Map([
+  [
+    'distinct.ashfox',
+    {
+      path: 'distinct.ashfox',
+      source: tileModule([tileBlock('flower', 0.2), tileBlock('other', 0.8)]),
+    },
+  ],
+]);
+assert.equal(compileExportedModuleTile(distinctFiles, 'distinct.ashfox', 'flower').roughness, 0.2);
+assert.equal(compileExportedModuleTile(distinctFiles, 'distinct.ashfox', 'other').roughness, 0.8);
+const separateFiles = new Map([
+  ['a.ashfox', { path: 'a.ashfox', source: tileModule([tileBlock('flower', 0.2)]) }],
+  ['b.ashfox', { path: 'b.ashfox', source: tileModule([tileBlock('flower', 0.8)]) }],
+]);
+assert.equal(compileExportedModuleTile(separateFiles, 'a.ashfox', 'flower').roughness, 0.2);
+assert.equal(compileExportedModuleTile(separateFiles, 'b.ashfox', 'flower').roughness, 0.8);
+const spriteCache = createSpriteWorkspaceCache();
+const validFiles = new Map([
+  ['dup.ashfox', { path: 'dup.ashfox', source: tileModule([tileBlock('flower', 0.2)]) }],
+]);
+const firstCompile = compileWorkspaceSprite(validFiles, 'dup.ashfox', spriteCache, 'flower');
+assert.equal(firstCompile.result.ok, true);
+const prevUnit = spriteCache.spriteUnits.get('dup.ashfox');
+const prevProducts = spriteCache.spriteProducts.size;
+const dupFiles = new Map([
+  [
+    'dup.ashfox',
+    {
+      path: 'dup.ashfox',
+      source: tileModule([tileBlock('flower', 0.2), tileBlock('flower', 0.8)]),
+    },
+  ],
+]);
+const secondCompile = compileWorkspaceSprite(dupFiles, 'dup.ashfox', spriteCache, 'flower');
+assert.equal(secondCompile.result.ok, false);
+assert.equal(secondCompile.result.diagnostics[0]?.code, 'sprite.syntax');
+assert.equal(secondCompile.result.diagnostics[0]?.file, 'dup.ashfox');
+assert.equal(secondCompile.result.diagnostics[0]?.actual, 'flower');
+assert.equal(secondCompile.result.diagnostics[0]?.span?.start.line, 12);
+assert.equal(secondCompile.result.diagnostics[0]?.span?.start.column, 10);
+assert.equal(spriteCache.spriteUnits.get('dup.ashfox'), prevUnit);
+assert.equal(spriteCache.spriteProducts.size, prevProducts);
 console.log('sprite and model audit threshold boundaries ok');

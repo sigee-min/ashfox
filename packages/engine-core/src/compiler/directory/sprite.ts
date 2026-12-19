@@ -271,6 +271,9 @@ const buildRawSpriteDocument = (
   return { masks, materials, item: { ...resolved, layers } as Record<string, unknown> };
 };
 
+const exportedTile = (unit: SpriteSourceUnit, tileId: string) =>
+  unit.tiles && Object.hasOwn(unit.tiles, tileId) ? unit.tiles[tileId] : undefined;
+
 export const compileWorkspaceSprite = (
   files: FilesByPath,
   path: string,
@@ -298,7 +301,7 @@ export const compileWorkspaceSprite = (
       if (!root.item) throw new Error('Entry must declare sprite');
       baseItem = root.item;
     } else {
-      const tile = root.tiles?.find((t) => t.id === tileId);
+      const tile = exportedTile(root, tileId);
       if (!tile) throw new Error(`Missing exported tile "${tileId}" in ${path}`);
       baseItem = { id: tile.id, profile: tile.profile, canvas: tile.canvas, layers: tile.layers };
     }
@@ -352,9 +355,7 @@ export const compileExportedModuleTile = (
     tileId,
   );
   if (!result.ok) throw new SourceFailureError(result.diagnostics.flatMap(inputFailures));
-  const { roughness, metallic, normalStrength } = parsed
-    .get(modulePath)!
-    .tiles!.find((t) => t.id === tileId)!;
+  const { roughness, metallic, normalStrength } = exportedTile(parsed.get(modulePath)!, tileId)!;
   return { product: result.products[0]!, roughness, metallic, normalStrength };
 };
 
