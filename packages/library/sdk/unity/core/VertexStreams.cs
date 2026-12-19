@@ -230,29 +230,6 @@
             return true;
         }
 
-        internal static bool TryReadGlbChunks(byte[] glb, out string json, out int binOffset, out int binLength)
-        {
-            json = null; binOffset = 0; binLength = 0;
-            if (glb == null || glb.Length < 20 || BitConverter.ToUInt32(glb, 0) != 0x46546C67u ||
-                BitConverter.ToUInt32(glb, 4) != 2u || BitConverter.ToUInt32(glb, 8) != (uint)glb.Length ||
-                BitConverter.ToUInt32(glb, 16) != 0x4E4F534Au) return false;
-            long jsonEnd = 20L + BitConverter.ToUInt32(glb, 12);
-            if (jsonEnd <= 20 || jsonEnd > glb.Length || (jsonEnd & 3) != 0) return false;
-            long offset = jsonEnd;
-            while (offset < glb.Length)
-            {
-                if (offset + 8 > glb.Length) return false;
-                uint chunkLen = BitConverter.ToUInt32(glb, (int)offset);
-                uint chunkType = BitConverter.ToUInt32(glb, (int)offset + 4);
-                long end = offset + 8L + chunkLen;
-                if (end > glb.Length || (end & 3) != 0) return false;
-                if (offset == jsonEnd && chunkType == 0x004E4942u) { binOffset = (int)offset + 8; binLength = (int)chunkLen; }
-                offset = end;
-            }
-            json = Encoding.UTF8.GetString(glb, 20, (int)(jsonEnd - 20));
-            return true;
-        }
-
         private static AshfoxGltfNodeDocument ParseNodeDoc(string json)
         {
             if (string.IsNullOrEmpty(json)) return null;
@@ -266,7 +243,7 @@
 
         public static int BindSkyExposureFromGlb(GameObject root, byte[] glb)
         {
-            if (root == null || !TryReadGlbChunks(glb, out string json, out int binOffset, out int binLength)) return 0;
+            if (root == null || !ResolvedCamera.TryReadGlbChunks(glb, out string json, out int binOffset, out int binLength)) return 0;
             var doc = ParseNodeDoc(json);
             if (doc?.meshes == null || doc.meshes.Length == 0) return 0;
             int bound = 0;
@@ -286,7 +263,7 @@
 
         public static int AttachNodeMetaFromGlb(GameObject root, byte[] glb)
         {
-            if (root == null || !TryReadGlbChunks(glb, out string json, out int binOffset, out int binLength)) return 0;
+            if (root == null || !ResolvedCamera.TryReadGlbChunks(glb, out string json, out int binOffset, out int binLength)) return 0;
             var doc = ParseNodeDoc(json);
             if (doc == null) return 0;
             bool bind = doc.meshes != null && doc.meshes.Length > 0;

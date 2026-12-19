@@ -259,7 +259,7 @@
 
         public static Dictionary<string, AshfoxClipMeta> LoadClipMetaFromGlb(byte[] glb)
         {
-            if (!AshfoxWorldBatch.TryReadGlbChunks(glb, out string json, out _, out _))
+            if (!ResolvedCamera.TryReadGlbChunks(glb, out string json, out _, out _))
                 throw new InvalidDataException("ashfox: clip metadata needs the exported binary glTF (.glb)");
             return LoadClipMetaFromGltfJson(json);
         }
