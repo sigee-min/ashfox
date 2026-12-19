@@ -1,6 +1,5 @@
 import type { WindowStyle } from '../../../../compiler/world/contract';
-import type { Vec3 } from '../../../../model/identity';
-import { emitChunkArchFace } from './worldArchTrims';
+import { createArchFaceScratch, emitChunkArchFace, type ArchFaceScratch } from './worldArchTrims';
 
 import type { TerrainMeshBuffers } from './worldBuffer';
 import type { FaceExposureSampler } from './worldSkyExposure';
@@ -34,8 +33,10 @@ const emitPane = (
   pane: SubVoxelEntry,
   opaque: TerrainMeshBuffers,
   windows: TerrainMeshBuffers,
-  windowTones?: WindowToneBufferMap,
-  exposure?: FaceExposureSampler,
+  windowTones: WindowToneBufferMap | undefined,
+  exposure: FaceExposureSampler | undefined,
+  scratch: ArchFaceScratch,
+  bounds: { minX: number; maxX: number; minZ: number; maxZ: number },
 ): void => {
   if (pane.frameLayer === undefined) {
     throw new Error(
@@ -47,32 +48,41 @@ const emitPane = (
   const x = vol.originX + pane.x * vol.stepM;
   const y = vol.minY + pane.y * vol.stepY;
   const z = vol.originZ + pane.z * vol.stepM;
-  const point = (u: number, v: number, depth: number): Vec3 =>
-    alongX ? [x + u, y + v, z + depth] : [x + depth, y + v, z + u];
-  const bounds = { minX: x, maxX: x + 1, minZ: z, maxZ: z + 1 };
+  bounds.minX = x;
+  bounds.maxX = x + 1;
+  bounds.minZ = z;
+  bounds.maxZ = z + 1;
+  const { low, high } = scratch;
+  const setBox = (u0: number, v0: number, d0: number, u1: number, v1: number, d1: number) => {
+    low[0] = x + (alongX ? u0 : d0);
+    low[1] = y + v0;
+    low[2] = z + (alongX ? d0 : u0);
+    high[0] = x + (alongX ? u1 : d1);
+    high[1] = y + v1;
+    high[2] = z + (alongX ? d1 : u1);
+  };
   const front = alongX ? 'south' : 'east';
   const back = alongX ? 'north' : 'west';
   const tone = pane.windowTone ?? 'amber';
   const glassTarget =
     tone !== 'amber' && windowTones ? getWindowToneBuffer(windowTones, tone) : windows;
-  emitChunkArchFace(glassTarget, pane.layer, point(0, 0, 0.5), point(1, 1, 0.5), front, bounds);
-  const bars = [
-    [0, 0, BAR_HALF, 1],
-    [1 - BAR_HALF, 0, 1, 1],
-    [BAR_HALF, 0, 1 - BAR_HALF, BAR_HALF],
-    [BAR_HALF, 1 - BAR_HALF, 1 - BAR_HALF, 1],
-  ];
-  const [columns, rows] = pane.paneGrid ?? [2, 1];
+  setBox(0, 0, 0.5, 1, 1, 0.5);
+  emitChunkArchFace(glassTarget, pane.layer, low, high, front, bounds, undefined, scratch);
+  const bar = (u0: number, v0: number, u1: number, v1: number): void => {
+    setBox(u0, v0, 0.5 - GLASS_INSET, u1, v1, 0.5 + GLASS_INSET);
+    emitChunkArchFace(opaque, frameLayer, low, high, front, bounds, exposure, scratch);
+    emitChunkArchFace(opaque, frameLayer, low, high, back, bounds, exposure, scratch);
+  };
+  bar(0, 0, BAR_HALF, 1);
+  bar(1 - BAR_HALF, 0, 1, 1);
+  bar(BAR_HALF, 0, 1 - BAR_HALF, BAR_HALF);
+  bar(BAR_HALF, 1 - BAR_HALF, 1 - BAR_HALF, 1);
+  const columns = pane.paneGrid ? pane.paneGrid[0] : 2;
+  const rows = pane.paneGrid ? pane.paneGrid[1] : 1;
   for (let i = 1; i < columns; i++)
-    bars.push([i / columns - BAR_HALF, BAR_HALF, i / columns + BAR_HALF, 1 - BAR_HALF]);
+    bar(i / columns - BAR_HALF, BAR_HALF, i / columns + BAR_HALF, 1 - BAR_HALF);
   for (let i = 1; i < rows; i++)
-    bars.push([BAR_HALF, i / rows - BAR_HALF, 1 - BAR_HALF, i / rows + BAR_HALF]);
-  for (const [u0, v0, u1, v1] of bars) {
-    const low = point(u0!, v0!, 0.5 - GLASS_INSET);
-    const high = point(u1!, v1!, 0.5 + GLASS_INSET);
-    emitChunkArchFace(opaque, frameLayer, low, high, front, bounds, exposure);
-    emitChunkArchFace(opaque, frameLayer, low, high, back, bounds, exposure);
-  }
+    bar(BAR_HALF, i / rows - BAR_HALF, 1 - BAR_HALF, i / rows + BAR_HALF);
 };
 
 /**
@@ -87,9 +97,13 @@ export const emitWorldGlass = (
   exposure?: FaceExposureSampler,
 ): ChunkVoxelVolume => {
   const opaque: SubVoxelEntry[] = [];
+  let scratch: ArchFaceScratch | undefined;
+  let bounds: { minX: number; maxX: number; minZ: number; maxZ: number } | undefined;
   for (const voxel of vol.subVoxels) {
     if (vol.surface.traits[voxel.layer]?.paneLod !== undefined) {
-      emitPane(vol, voxel, terrain, windows, windowTones, exposure);
+      scratch ??= createArchFaceScratch();
+      bounds ??= { minX: 0, maxX: 0, minZ: 0, maxZ: 0 };
+      emitPane(vol, voxel, terrain, windows, windowTones, exposure, scratch, bounds);
     } else opaque.push(voxel);
   }
   return { ...vol, subVoxels: opaque };
