@@ -78,42 +78,47 @@ interface SceneSnapshot {
   readonly envIntensity: number;
   readonly bg: THREE.Scene['background'];
   readonly fog: THREE.Scene['fog'];
-  readonly exposure: number;
-  readonly clearColor: THREE.Color;
-  readonly clearAlpha: number;
   readonly meta: readonly (readonly [string, boolean, unknown])[];
 }
 
-const snapshotScene = (scene: THREE.Scene, renderer: THREE.WebGLRenderer): SceneSnapshot => {
+interface RendererSnapshot {
+  readonly exposure: number;
+  readonly clearColor: THREE.Color;
+  readonly clearAlpha: number;
+}
+
+const snapshotScene = (scene: THREE.Scene): SceneSnapshot => {
   const ud = scene.userData as Record<string, unknown>;
   return {
     env: scene.environment,
     envIntensity: scene.environmentIntensity,
     bg: scene.background,
     fog: scene.fog,
-    exposure: renderer.toneMappingExposure,
-    clearColor: renderer.getClearColor(new THREE.Color()),
-    clearAlpha: renderer.getClearAlpha(),
     meta: SCENE_META_KEYS.map((k) => [k, Object.prototype.hasOwnProperty.call(ud, k), ud[k]]),
   };
 };
 
-const restoreScene = (
-  scene: THREE.Scene,
-  renderer: THREE.WebGLRenderer,
-  snap: SceneSnapshot,
-): void => {
+const restoreScene = (scene: THREE.Scene, snap: SceneSnapshot): void => {
   scene.environment = snap.env;
   scene.environmentIntensity = snap.envIntensity;
   scene.background = snap.bg;
   scene.fog = snap.fog;
-  renderer.toneMappingExposure = snap.exposure;
-  renderer.setClearColor(snap.clearColor, snap.clearAlpha);
   const ud = scene.userData as Record<string, unknown>;
   for (const [k, had, val] of snap.meta) {
     if (had) ud[k] = val;
     else delete ud[k];
   }
+};
+
+const snapshotRenderer = (renderer: THREE.WebGLRenderer): RendererSnapshot => ({
+  exposure: renderer.toneMappingExposure,
+  clearColor: renderer.getClearColor(new THREE.Color()),
+  clearAlpha: renderer.getClearAlpha(),
+});
+
+const restoreRenderer = (renderer: THREE.WebGLRenderer, snap: RendererSnapshot): void => {
+  renderer.toneMappingExposure = snap.exposure;
+  renderer.setClearColor(snap.clearColor, snap.clearAlpha);
 };
 
 /** Single live render-core asset viewer owning viewport, orbit camera, playback clock, resize, and teardown. */
@@ -127,6 +132,7 @@ export class AssetViewer {
   private activeRoot: THREE.Object3D | null = null;
   private environment: StudioEnvironment | null = null;
   private sceneBaseline: SceneSnapshot | null = null;
+  private rendererBaseline: RendererSnapshot | null = null;
   private disposeContent: () => void = () => {};
   private ready = false;
   private contextLost = false;
@@ -218,8 +224,12 @@ export class AssetViewer {
     this.environment?.dispose();
     this.environment = null;
     if (this.sceneBaseline) {
-      restoreScene(this.scene, this.viewport.renderer, this.sceneBaseline);
+      restoreScene(this.scene, this.sceneBaseline);
       this.sceneBaseline = null;
+    }
+    if (this.rendererBaseline) {
+      restoreRenderer(this.viewport.renderer, this.rendererBaseline);
+      this.rendererBaseline = null;
     }
     if (this.activeRoot) this.scene.remove(this.activeRoot);
     this.activeRoot = null;
@@ -238,13 +248,17 @@ export class AssetViewer {
     const renderer = this.viewport.renderer;
     let nextEnv: StudioEnvironment | null = null;
     let nextBaseline: SceneSnapshot | null = null;
+    let nextRendererBaseline: RendererSnapshot | null = null;
     let nextActive: SceneSnapshot | null = null;
+    let nextRendererActive: RendererSnapshot | null = null;
     if (spec.look) {
       const sameScene = scene === this.scene;
-      nextBaseline =
-        sameScene && this.sceneBaseline ? this.sceneBaseline : snapshotScene(scene, renderer);
-      const prevActive = sameScene && this.environment ? snapshotScene(scene, renderer) : null;
-      if (prevActive) restoreScene(scene, renderer, nextBaseline);
+      nextBaseline = sameScene && this.sceneBaseline ? this.sceneBaseline : snapshotScene(scene);
+      nextRendererBaseline = this.rendererBaseline ?? snapshotRenderer(renderer);
+      const prevActive = sameScene && this.environment ? snapshotScene(scene) : null;
+      const prevRendererActive = this.environment ? snapshotRenderer(renderer) : null;
+      if (prevActive) restoreScene(scene, nextBaseline);
+      if (prevRendererActive) restoreRenderer(renderer, nextRendererBaseline);
       const makeStudio = this.opts.createStudioEnvironment ?? defaultCreateStudioEnvironment;
       try {
         nextEnv = makeStudio(renderer, scene, this.orbit.camera, {
@@ -253,10 +267,12 @@ export class AssetViewer {
           quality: 'balanced',
         });
         nextEnv.prepare(spec.root);
-        nextActive = snapshotScene(scene, renderer);
+        nextActive = snapshotScene(scene);
+        nextRendererActive = snapshotRenderer(renderer);
       } catch (error) {
         nextEnv?.dispose();
-        restoreScene(scene, renderer, prevActive ?? nextBaseline);
+        restoreScene(scene, prevActive ?? nextBaseline);
+        restoreRenderer(renderer, prevRendererActive ?? nextRendererBaseline);
         spec.dispose?.();
         throw error;
       }
@@ -264,10 +280,12 @@ export class AssetViewer {
     this.clearContent(scene, spec.dispose);
     this.environment = nextEnv;
     this.sceneBaseline = nextBaseline;
+    this.rendererBaseline = nextRendererBaseline;
     if (nextActive) {
-      restoreScene(scene, renderer, nextActive);
+      restoreScene(scene, nextActive);
       fitDirectionalShadowBounds(scene, bounds);
     }
+    if (nextRendererActive) restoreRenderer(renderer, nextRendererActive);
     if (spec.addToScene !== false) scene.add((this.activeRoot = spec.root));
     if (!spec.framed) {
       this.orbit.frameBounds(bounds, { domain, ...spec.frameOptions });

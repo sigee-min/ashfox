@@ -97,9 +97,17 @@ const BROWSER_MODULE = `
       vp.style.cssText = 'position:fixed;left:0;top:0;width:80px;height:60px;';
       document.body.append(vp);
       let failPrepare = false;
+      const seenRenderers: string[] = [];
+      const readRenderer = (r: THREE.WebGLRenderer) =>
+        [
+          r.toneMappingExposure,
+          '#' + r.getClearColor(new THREE.Color()).getHexString(),
+          r.getClearAlpha(),
+        ].join(',');
       const viewer = createAssetViewer(vp, {
         enableDblClickReset: false,
         createStudioEnvironment: (r, s, c, opts) => {
+          seenRenderers.push(readRenderer(r));
           const env = createStudioEnvironment(r, s, c, opts);
           return failPrepare ? { ...env, prepare: () => { throw new Error('prepare failed'); } } : env;
         },
@@ -137,6 +145,10 @@ const BROWSER_MODULE = `
       baseScene.environmentIntensity = 0.42;
       baseScene.fog = baseFog;
       baseScene.background = baseBg;
+      viewer.renderer.toneMappingExposure = 1;
+      viewer.renderer.setClearColor(0x112233, 0.25);
+      const baseRenderer = readRenderer(viewer.renderer);
+      eq(baseRenderer, '1,#112233,0.25', 'initial renderer baseline');
       const baseTextures = viewer.renderer.info.memory.textures;
       const readSun = (s: THREE.Scene) =>
         (s.getObjectsByProperty('isDirectionalLight', true) as THREE.DirectionalLight[]).map((l) => [l.intensity, ...l.color.toArray()]);
@@ -179,6 +191,10 @@ const BROWSER_MODULE = `
         eq(baseScene.fog, fogB, 'fogB survives frame');
         ok(rgbDist(rgbA, rgbB) > 15, 'commit B lighting differs from A (' + rgbDist(rgbA, rgbB).toFixed(1) + ')');
 
+        const activeRendererB = '2.5,#aa2211,0.8';
+        viewer.renderer.toneMappingExposure = 2.5;
+        viewer.renderer.setClearColor(0xaa2211, 0.8);
+        eq(readRenderer(viewer.renderer), activeRendererB, 'active renderer B seeded');
         failPrepare = true;
         let threw = false;
         try {
@@ -191,6 +207,7 @@ const BROWSER_MODULE = `
         eq(baseScene.fog, fogB, 'failed prepare preserves fogB');
         eq(baseScene.environmentIntensity, envIntB, 'failed prepare preserves envIntensityB');
         eq(baseScene.background, null, 'failed prepare preserves sky bg');
+        eq(readRenderer(viewer.renderer), activeRendererB, 'failed prepare preserves active renderer B');
         eq(JSON.stringify(readSun(baseScene)), sunB, 'failed prepare preserves sun lighting');
         eq(baseScene.children.length, childrenB, 'failed prepare leaves no extra children');
         eq(viewer.renderer.info.memory.textures, texA, 'failed prepare leaks no textures');
@@ -205,7 +222,25 @@ const BROWSER_MODULE = `
         freshScene.environmentIntensity = 0.77;
         freshScene.fog = freshFog;
         freshScene.background = freshBg;
+        viewer.renderer.toneMappingExposure = 2.5;
+        viewer.renderer.setClearColor(0xaa2211, 0.8);
+        let freshThrew = false;
+        failPrepare = true;
+        const boxFailFresh = mkBox();
+        try {
+          viewer.commitContent({ scene: freshScene, root: boxFailFresh, look: payload.look, dispose: () => { counts.fail += 1; boxFailFresh.geometry.dispose(); boxFailFresh.material.dispose(); } });
+        } catch (e) { freshThrew = /prepare failed/.test(String(e)); }
+        failPrepare = false;
+        ok(freshThrew && counts.fail === 2, 'failed fresh-scene prepare throws and disposes candidate once');
+        eq(viewer.scene, baseScene, 'failed fresh-scene prepare keeps baseScene');
+        eq(readRenderer(viewer.renderer), activeRendererB, 'failed fresh-scene prepare preserves active renderer B');
+        eq(freshScene.environment, freshEnv, 'failed fresh-scene prepare restores freshEnv');
+        eq(freshScene.environmentIntensity, 0.77, 'failed fresh-scene prepare restores fresh envIntensity');
+        eq(freshScene.fog, freshFog, 'failed fresh-scene prepare restores freshFog');
+        eq(freshScene.background, freshBg, 'failed fresh-scene prepare restores freshBg');
+        eq(freshScene.children.length, 0, 'failed fresh-scene prepare leaves no studio children');
         viewer.commitContent({ scene: freshScene, root: boxFresh, look: payload.look, dispose: () => { counts.fresh += 1; boxFresh.geometry.dispose(); boxFresh.material.dispose(); } });
+        eq(seenRenderers.every((s) => s === baseRenderer), true, 'every studio sees original renderer baseline: ' + JSON.stringify(seenRenderers));
         eq(baseScene.environment, baseEnv, 'fresh scene restores baseEnv');
         eq(baseScene.environmentIntensity, 0.42, 'fresh scene restores base envIntensity');
         eq(baseScene.fog, baseFog, 'fresh scene restores baseFog');
@@ -234,6 +269,7 @@ const BROWSER_MODULE = `
         eq(freshScene.userData.__ashfoxAerial, undefined, 'final dispose restores fresh aerial meta');
         eq(freshScene.userData.__ashfoxStage, undefined, 'final dispose restores fresh stage meta');
         eq(freshScene.children.length, 0, 'final dispose leaves no studio children');
+        eq(readRenderer(viewer.renderer), baseRenderer, 'final dispose restores original renderer baseline');
         eq(viewer.renderer.getContext().getError(), 0, 'zero WebGL errors');
         eq(viewer.renderer.info.memory.textures, baseTextures, 'zero leaked textures');
         baseEnv.dispose();
