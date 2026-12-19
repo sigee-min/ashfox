@@ -1172,249 +1172,248 @@ export class AshfoxPostGraph {
           exposureEv: ev,
           taaActive: false,
         };
-        return;
-      }
-
-      // 2. MRT G-buffer pass (depthNormal + material + emissive + unjittered velocity).
-      gbufferSwaps = this.renderGbuffer(
-        scene,
-        camera,
-        options?.surfaceWetness ?? 0,
-        options?.puddleCoverage ?? 0,
-        windTime,
-        waveTime,
-        resetMotion,
-      );
-      passesExecuted += 1;
-
-      const dnTex = this.gbufferTarget!.textures[0]!;
-      const matTex = this.gbufferTarget!.textures[1]!;
-      const emTex = this.gbufferTarget!.textures[2]!;
-      const velTex = this.gbufferTarget!.textures[3]!;
-      const sw = this.gbufferTarget!.width;
-      const sh = this.gbufferTarget!.height;
-      this.texelSsr.set(1 / sw, 1 / sh);
-      this.texelFull.set(1 / width, 1 / height);
-      this.invProjTmp.copy(this.savedCameraInvProj);
-
-      // 3. GTAO + separable edge-aware bilateral filter.
-      if (useGtao) {
-        const gu = this.gtaoMat.uniforms as Record<string, UniformValue>;
-        gu.uDepthNormalTex!.value = dnTex;
-        gu.uMaterialTex!.value = matTex;
-        gu.uEmissiveTex!.value = emTex;
-        gu.uInvProj!.value = this.invProjTmp;
-        gu.uDirections!.value = spec.gtaoDirections;
-        gu.uSteps!.value = spec.gtaoSteps;
-        gu.uRadiusM!.value = spec.gtaoRadiusM;
-        gu.uPower!.value = spec.gtaoPower;
-        this.drawQuad(this.gtaoMat, this.gtaoA!);
-
-        const bu = this.gtaoBlurMat.uniforms as Record<string, UniformValue>;
-        bu.uDepthNormalTex!.value = dnTex;
-        bu.uGtaoTex!.value = this.gtaoA!.texture;
-        bu.uAxis!.value = this.axisX;
-        this.drawQuad(this.gtaoBlurMat, this.gtaoB!);
-        bu.uGtaoTex!.value = this.gtaoB!.texture;
-        bu.uAxis!.value = this.axisY;
-        this.drawQuad(this.gtaoBlurMat, this.gtaoA!);
-        passesExecuted += 3;
-      }
-
-      // 4. Bounded SSR + motion-reprojected temporal AABB clamped history.
-      const readHist = this.historyRead === 0 ? this.historyA! : this.historyB!;
-      const writeHist = this.historyRead === 0 ? this.historyB! : this.historyA!;
-
-      if (useSsr) {
-        const su = this.ssrMat.uniforms as Record<string, UniformValue>;
-        su.uSceneColorTex!.value = this.sceneTarget!.texture;
-        su.uDepthNormalTex!.value = dnTex;
-        su.uMaterialTex!.value = matTex;
-        su.uHistoryTex!.value = readHist.texture;
-        su.uVelocityTex!.value = velTex;
-        (su.uProj!.value as THREE.Matrix4).copy(this.savedCameraProj);
-        su.uInvProj!.value = this.invProjTmp;
-        su.uSteps!.value = spec.ssrSteps;
-        su.uMaxDistM!.value = spec.ssrMaxDistM;
-        su.uHistoryValid!.value = ssrReset ? 0 : 1;
-        su.uHistoryAlpha!.value = spec.historyAlpha;
-        su.uUseHistory!.value = useHistory ? 1 : 0;
-        (su.uEnvHorizon!.value as THREE.Color).copy(options?.envHorizon ?? DEFAULT_ENV_HORIZON);
-        (su.uEnvZenith!.value as THREE.Color).copy(options?.envZenith ?? DEFAULT_ENV_ZENITH);
-        this.drawQuad(this.ssrMat, writeHist);
-        this.historyRead = 1 - this.historyRead;
-        this.historyHasData = true;
-        producers?.setSsrHandoff(writeHist.texture, 1);
-        passesExecuted += 1;
       } else {
-        producers?.setSsrHandoff(null, 0);
-      }
-
-      // 4b. Render half-resolution volumetric shafts after SSR; sample directly in metering/TAA/composite (zero full-res copy).
-      const litSceneTex: THREE.Texture = this.sceneTarget!.texture;
-      const sunVis = producers && !producers.isDisposed() ? producers.sunVisibility : undefined;
-      const shaftIntensity = Math.max(0, options?.shaftIntensity ?? 1);
-      let shaftTex: THREE.Texture = this.fallbackTex;
-      let shaftSigmaM = 1;
-      let useShafts = false;
-      if (
-        sunVis?.active &&
-        shaftIntensity > 0.0001 &&
-        sunVis.uniforms.uAshfoxSunVisReady.value > 0.5 &&
-        sunVis.uniforms.uAshfoxSunVisDir.value.w > 0.001 &&
-        this.sceneTarget!.depthTexture &&
-        !options?.transparent
-      ) {
-        const halfShaft = sunVis.renderShafts(
-          this.renderer,
+        // 2. MRT G-buffer pass (depthNormal + material + emissive + unjittered velocity).
+        gbufferSwaps = this.renderGbuffer(
+          scene,
           camera,
-          this.sceneTarget!.depthTexture,
+          options?.surfaceWetness ?? 0,
+          options?.puddleCoverage ?? 0,
+          windTime,
+          waveTime,
+          resetMotion,
+        );
+        passesExecuted += 1;
+
+        const dnTex = this.gbufferTarget!.textures[0]!;
+        const matTex = this.gbufferTarget!.textures[1]!;
+        const emTex = this.gbufferTarget!.textures[2]!;
+        const velTex = this.gbufferTarget!.textures[3]!;
+        const sw = this.gbufferTarget!.width;
+        const sh = this.gbufferTarget!.height;
+        this.texelSsr.set(1 / sw, 1 / sh);
+        this.texelFull.set(1 / width, 1 / height);
+        this.invProjTmp.copy(this.savedCameraInvProj);
+
+        // 3. GTAO + separable edge-aware bilateral filter.
+        if (useGtao) {
+          const gu = this.gtaoMat.uniforms as Record<string, UniformValue>;
+          gu.uDepthNormalTex!.value = dnTex;
+          gu.uMaterialTex!.value = matTex;
+          gu.uEmissiveTex!.value = emTex;
+          gu.uInvProj!.value = this.invProjTmp;
+          gu.uDirections!.value = spec.gtaoDirections;
+          gu.uSteps!.value = spec.gtaoSteps;
+          gu.uRadiusM!.value = spec.gtaoRadiusM;
+          gu.uPower!.value = spec.gtaoPower;
+          this.drawQuad(this.gtaoMat, this.gtaoA!);
+
+          const bu = this.gtaoBlurMat.uniforms as Record<string, UniformValue>;
+          bu.uDepthNormalTex!.value = dnTex;
+          bu.uGtaoTex!.value = this.gtaoA!.texture;
+          bu.uAxis!.value = this.axisX;
+          this.drawQuad(this.gtaoBlurMat, this.gtaoB!);
+          bu.uGtaoTex!.value = this.gtaoB!.texture;
+          bu.uAxis!.value = this.axisY;
+          this.drawQuad(this.gtaoBlurMat, this.gtaoA!);
+          passesExecuted += 3;
+        }
+
+        // 4. Bounded SSR + motion-reprojected temporal AABB clamped history.
+        const readHist = this.historyRead === 0 ? this.historyA! : this.historyB!;
+        const writeHist = this.historyRead === 0 ? this.historyB! : this.historyA!;
+
+        if (useSsr) {
+          const su = this.ssrMat.uniforms as Record<string, UniformValue>;
+          su.uSceneColorTex!.value = this.sceneTarget!.texture;
+          su.uDepthNormalTex!.value = dnTex;
+          su.uMaterialTex!.value = matTex;
+          su.uHistoryTex!.value = readHist.texture;
+          su.uVelocityTex!.value = velTex;
+          (su.uProj!.value as THREE.Matrix4).copy(this.savedCameraProj);
+          su.uInvProj!.value = this.invProjTmp;
+          su.uSteps!.value = spec.ssrSteps;
+          su.uMaxDistM!.value = spec.ssrMaxDistM;
+          su.uHistoryValid!.value = ssrReset ? 0 : 1;
+          su.uHistoryAlpha!.value = spec.historyAlpha;
+          su.uUseHistory!.value = useHistory ? 1 : 0;
+          (su.uEnvHorizon!.value as THREE.Color).copy(options?.envHorizon ?? DEFAULT_ENV_HORIZON);
+          (su.uEnvZenith!.value as THREE.Color).copy(options?.envZenith ?? DEFAULT_ENV_ZENITH);
+          this.drawQuad(this.ssrMat, writeHist);
+          this.historyRead = 1 - this.historyRead;
+          this.historyHasData = true;
+          producers?.setSsrHandoff(writeHist.texture, 1);
+          passesExecuted += 1;
+        } else {
+          producers?.setSsrHandoff(null, 0);
+        }
+
+        // 4b. Render half-resolution volumetric shafts after SSR; sample directly in metering/TAA/composite (zero full-res copy).
+        const litSceneTex: THREE.Texture = this.sceneTarget!.texture;
+        const sunVis = producers && !producers.isDisposed() ? producers.sunVisibility : undefined;
+        const shaftIntensity = Math.max(0, options?.shaftIntensity ?? 1);
+        let shaftTex: THREE.Texture = this.fallbackTex;
+        let shaftSigmaM = 1;
+        let useShafts = false;
+        if (
+          sunVis?.active &&
+          shaftIntensity > 0.0001 &&
+          sunVis.uniforms.uAshfoxSunVisReady.value > 0.5 &&
+          sunVis.uniforms.uAshfoxSunVisDir.value.w > 0.001 &&
+          this.sceneTarget!.depthTexture &&
+          !options?.transparent
+        ) {
+          const halfShaft = sunVis.renderShafts(
+            this.renderer,
+            camera,
+            this.sceneTarget!.depthTexture,
+            width,
+            height,
+          );
+          if (halfShaft) {
+            shaftTex = halfShaft.texture;
+            this.shaftHalfTexel.set(
+              1 / Math.max(1, halfShaft.width),
+              1 / Math.max(1, halfShaft.height),
+            );
+            shaftSigmaM = sunVis.uniforms.uAshfoxShaftParams.value.w;
+            useShafts = true;
+            passesExecuted += 1;
+          }
+        }
+
+        // 5. Luminance metering pyramid (64->16->4) & inline 4x4->1x1 asymmetric exposure adaptation.
+        const expRes = this.runAutoExposure(
+          litSceneTex,
+          useAutoExposure,
+          ev,
+          dtSeconds,
+          frameReset,
+          aeConfig,
+          shaftTex,
+          useShafts,
+          shaftIntensity,
+        );
+        passesExecuted += expRes.passes;
+
+        // 6. Temporal HDR resolve (unjittered + Catmull-Rom + YCoCg variance clamp + reactive weights).
+        const readTaa = this.taaHistoryRead === 0 ? this.taaHistoryA! : this.taaHistoryB!;
+        const writeTaa = this.taaHistoryRead === 0 ? this.taaHistoryB! : this.taaHistoryA!;
+        if (useTaa) {
+          const tu = this.taaMat.uniforms as Record<string, UniformValue>;
+          tu.uSceneColorTex!.value = litSceneTex;
+          tu.uTaaHistoryTex!.value = readTaa.texture;
+          tu.uDepthNormalTex!.value = dnTex;
+          tu.uVelocityTex!.value = velTex;
+          tu.uExposureTex!.value = expRes.tex;
+          tu.uShaftTex!.value = shaftTex;
+          tu.uShaftSigmaM!.value = shaftSigmaM;
+          tu.uShaftIntensity!.value = shaftIntensity;
+          tu.uCameraFar!.value = camera.far;
+          tu.uHistoryValid!.value = taaReset ? 0 : 1;
+          tu.uBaseAlpha!.value = camSpec.taaBaseAlpha;
+          tu.uUseTaa!.value = 1;
+          tu.uUseShafts!.value = useShafts ? 1 : 0;
+          this.drawQuad(this.taaMat, writeTaa);
+          this.taaHistoryRead = 1 - this.taaHistoryRead;
+          this.taaHistoryHasData = true;
+          this.frameIndex = (this.frameIndex + 1) % Math.max(1, camSpec.jitterFrames);
+          passesExecuted += 1;
+        }
+
+        // 7. Selective emissive-only HDR bloom pyramid.
+        let bloomResultTex: THREE.Texture = this.fallbackTex;
+        if (useBloom && this.bloomDown.length > 0) {
+          const eu = this.bloomExtractMat.uniforms as Record<string, UniformValue>;
+          eu.uEmissiveTex!.value = emTex;
+          eu.uThreshold!.value = spec.bloomThreshold;
+          eu.uKnee!.value = spec.bloomKnee;
+          this.drawQuad(this.bloomExtractMat, this.bloomDown[0]!);
+          passesExecuted += 1;
+
+          for (let i = 1; i < this.bloomDown.length; i += 1) {
+            const prev = this.bloomDown[i - 1]!;
+            const curr = this.bloomDown[i]!;
+            const du = this.bloomDownMat.uniforms as Record<string, UniformValue>;
+            du.uSourceTex!.value = prev.texture;
+            this.texelTmp.set(1 / prev.width, 1 / prev.height);
+            this.drawQuad(this.bloomDownMat, curr);
+            passesExecuted += 1;
+          }
+
+          let currentTex = this.bloomDown[this.bloomDown.length - 1]!.texture;
+          for (let i = this.bloomUp.length - 2; i >= 0; i -= 1) {
+            const low = this.bloomDown[i + 1]!;
+            const base = this.bloomDown[i]!;
+            const out = this.bloomUp[i]!;
+            const uu = this.bloomUpMat.uniforms as Record<string, UniformValue>;
+            uu.uSourceTex!.value = currentTex;
+            uu.uBaseTex!.value = base.texture;
+            this.texelTmp.set(1 / low.width, 1 / low.height);
+            this.drawQuad(this.bloomUpMat, out);
+            currentTex = out.texture;
+            passesExecuted += 1;
+          }
+          bloomResultTex = currentTex;
+        }
+
+        // 8. Composite + single exposure apply before AgX + single linear->sRGB encode.
+        const cu = this.compositeMat.uniforms as Record<string, UniformValue>;
+        cu.uSceneColorTex!.value = litSceneTex;
+        cu.uDepthNormalTex!.value = dnTex;
+        cu.uMaterialTex!.value = matTex;
+        cu.uEmissiveTex!.value = emTex;
+        cu.uGtaoTex!.value = this.gtaoA!.texture;
+        cu.uSsrTex!.value = writeHist.texture;
+        cu.uBloomTex!.value = bloomResultTex;
+        cu.uHistoryTex!.value = readHist.texture;
+        cu.uVelocityTex!.value = velTex;
+        cu.uTaaTex!.value = writeTaa.texture;
+        cu.uExposureTex!.value = expRes.tex;
+        cu.uShaftTex!.value = shaftTex;
+        cu.uShaftSigmaM!.value = shaftSigmaM;
+        cu.uShaftIntensity!.value = shaftIntensity;
+        cu.uCameraFar!.value = camera.far;
+        cu.uExposureMul!.value = exposureMul;
+        cu.uBloomIntensity!.value = spec.bloomIntensity;
+        cu.uIndirectShare!.value = options?.indirectShare ?? 0.85;
+        cu.uUseGtao!.value = useGtao ? 1 : 0;
+        cu.uUseSsr!.value = useSsr ? 1 : 0;
+        cu.uUseBloom!.value = useBloom ? 1 : 0;
+        cu.uUseAgx!.value = useAgx ? 1 : 0;
+        cu.uUseTaa!.value = useTaa ? 1 : 0;
+        cu.uUseAutoExposure!.value = useAutoExposure ? 1 : 0;
+        cu.uUseShafts!.value = useShafts ? 1 : 0;
+        cu.uDebugView!.value = DEBUG_VIEW_INDEX[options?.debugView ?? 'final'];
+        this.drawQuad(this.compositeMat, null);
+        passesExecuted += 1;
+
+        this.prevUnjitteredViewProj.copy(this.currUnjitteredViewProj);
+        this.prevWindTime = windTime;
+        this.prevWaveTime = waveTime;
+        this.lastScene = scene;
+        this.lastWorldKey = options?.worldKey;
+        this.lastProducers = producers;
+
+        this.stats = {
           width,
           height,
-        );
-        if (halfShaft) {
-          shaftTex = halfShaft.texture;
-          this.shaftHalfTexel.set(
-            1 / Math.max(1, halfShaft.width),
-            1 / Math.max(1, halfShaft.height),
-          );
-          shaftSigmaM = sunVis.uniforms.uAshfoxShaftParams.value.w;
-          useShafts = true;
-          passesExecuted += 1;
-        }
+          tier: this.tier,
+          transientBytes: estimatePostTransientBytes(width, height, this.tier),
+          budgetBytes: spec.transientBudgetMb * 1024 * 1024,
+          temporalBytes: estimateTemporalCameraBytes(width, height, this.tier, spec.ssrScale),
+          temporalBudgetBytes: camSpec.extraBudgetMb * 1024 * 1024,
+          gbufferSwaps,
+          historyResets: this.historyResets,
+          targetAllocations: this.targetAllocations,
+          passesExecuted,
+          jitterIndex: activeJitterIndex,
+          jitterFrames: useTaa ? camSpec.jitterFrames : 0,
+          exposureMode,
+          exposureEv: useAutoExposure ? Number.NaN : ev,
+          taaActive: useTaa,
+        };
       }
-
-      // 5. Luminance metering pyramid (64->16->4) & inline 4x4->1x1 asymmetric exposure adaptation.
-      const expRes = this.runAutoExposure(
-        litSceneTex,
-        useAutoExposure,
-        ev,
-        dtSeconds,
-        frameReset,
-        aeConfig,
-        shaftTex,
-        useShafts,
-        shaftIntensity,
-      );
-      passesExecuted += expRes.passes;
-
-      // 6. Temporal HDR resolve (unjittered + Catmull-Rom + YCoCg variance clamp + reactive weights).
-      const readTaa = this.taaHistoryRead === 0 ? this.taaHistoryA! : this.taaHistoryB!;
-      const writeTaa = this.taaHistoryRead === 0 ? this.taaHistoryB! : this.taaHistoryA!;
-      if (useTaa) {
-        const tu = this.taaMat.uniforms as Record<string, UniformValue>;
-        tu.uSceneColorTex!.value = litSceneTex;
-        tu.uTaaHistoryTex!.value = readTaa.texture;
-        tu.uDepthNormalTex!.value = dnTex;
-        tu.uVelocityTex!.value = velTex;
-        tu.uExposureTex!.value = expRes.tex;
-        tu.uShaftTex!.value = shaftTex;
-        tu.uShaftSigmaM!.value = shaftSigmaM;
-        tu.uShaftIntensity!.value = shaftIntensity;
-        tu.uCameraFar!.value = camera.far;
-        tu.uHistoryValid!.value = taaReset ? 0 : 1;
-        tu.uBaseAlpha!.value = camSpec.taaBaseAlpha;
-        tu.uUseTaa!.value = 1;
-        tu.uUseShafts!.value = useShafts ? 1 : 0;
-        this.drawQuad(this.taaMat, writeTaa);
-        this.taaHistoryRead = 1 - this.taaHistoryRead;
-        this.taaHistoryHasData = true;
-        this.frameIndex = (this.frameIndex + 1) % Math.max(1, camSpec.jitterFrames);
-        passesExecuted += 1;
-      }
-
-      // 7. Selective emissive-only HDR bloom pyramid.
-      let bloomResultTex: THREE.Texture = this.fallbackTex;
-      if (useBloom && this.bloomDown.length > 0) {
-        const eu = this.bloomExtractMat.uniforms as Record<string, UniformValue>;
-        eu.uEmissiveTex!.value = emTex;
-        eu.uThreshold!.value = spec.bloomThreshold;
-        eu.uKnee!.value = spec.bloomKnee;
-        this.drawQuad(this.bloomExtractMat, this.bloomDown[0]!);
-        passesExecuted += 1;
-
-        for (let i = 1; i < this.bloomDown.length; i += 1) {
-          const prev = this.bloomDown[i - 1]!;
-          const curr = this.bloomDown[i]!;
-          const du = this.bloomDownMat.uniforms as Record<string, UniformValue>;
-          du.uSourceTex!.value = prev.texture;
-          this.texelTmp.set(1 / prev.width, 1 / prev.height);
-          this.drawQuad(this.bloomDownMat, curr);
-          passesExecuted += 1;
-        }
-
-        let currentTex = this.bloomDown[this.bloomDown.length - 1]!.texture;
-        for (let i = this.bloomUp.length - 2; i >= 0; i -= 1) {
-          const low = this.bloomDown[i + 1]!;
-          const base = this.bloomDown[i]!;
-          const out = this.bloomUp[i]!;
-          const uu = this.bloomUpMat.uniforms as Record<string, UniformValue>;
-          uu.uSourceTex!.value = currentTex;
-          uu.uBaseTex!.value = base.texture;
-          this.texelTmp.set(1 / low.width, 1 / low.height);
-          this.drawQuad(this.bloomUpMat, out);
-          currentTex = out.texture;
-          passesExecuted += 1;
-        }
-        bloomResultTex = currentTex;
-      }
-
-      // 8. Composite + single exposure apply before AgX + single linear->sRGB encode.
-      const cu = this.compositeMat.uniforms as Record<string, UniformValue>;
-      cu.uSceneColorTex!.value = litSceneTex;
-      cu.uDepthNormalTex!.value = dnTex;
-      cu.uMaterialTex!.value = matTex;
-      cu.uEmissiveTex!.value = emTex;
-      cu.uGtaoTex!.value = this.gtaoA!.texture;
-      cu.uSsrTex!.value = writeHist.texture;
-      cu.uBloomTex!.value = bloomResultTex;
-      cu.uHistoryTex!.value = readHist.texture;
-      cu.uVelocityTex!.value = velTex;
-      cu.uTaaTex!.value = writeTaa.texture;
-      cu.uExposureTex!.value = expRes.tex;
-      cu.uShaftTex!.value = shaftTex;
-      cu.uShaftSigmaM!.value = shaftSigmaM;
-      cu.uShaftIntensity!.value = shaftIntensity;
-      cu.uCameraFar!.value = camera.far;
-      cu.uExposureMul!.value = exposureMul;
-      cu.uBloomIntensity!.value = spec.bloomIntensity;
-      cu.uIndirectShare!.value = options?.indirectShare ?? 0.85;
-      cu.uUseGtao!.value = useGtao ? 1 : 0;
-      cu.uUseSsr!.value = useSsr ? 1 : 0;
-      cu.uUseBloom!.value = useBloom ? 1 : 0;
-      cu.uUseAgx!.value = useAgx ? 1 : 0;
-      cu.uUseTaa!.value = useTaa ? 1 : 0;
-      cu.uUseAutoExposure!.value = useAutoExposure ? 1 : 0;
-      cu.uUseShafts!.value = useShafts ? 1 : 0;
-      cu.uDebugView!.value = DEBUG_VIEW_INDEX[options?.debugView ?? 'final'];
-      this.drawQuad(this.compositeMat, null);
-      passesExecuted += 1;
-
-      this.prevUnjitteredViewProj.copy(this.currUnjitteredViewProj);
-      this.prevWindTime = windTime;
-      this.prevWaveTime = waveTime;
-      this.lastScene = scene;
-      this.lastWorldKey = options?.worldKey;
-      this.lastProducers = producers;
-
-      this.stats = {
-        width,
-        height,
-        tier: this.tier,
-        transientBytes: estimatePostTransientBytes(width, height, this.tier),
-        budgetBytes: spec.transientBudgetMb * 1024 * 1024,
-        temporalBytes: estimateTemporalCameraBytes(width, height, this.tier, spec.ssrScale),
-        temporalBudgetBytes: camSpec.extraBudgetMb * 1024 * 1024,
-        gbufferSwaps,
-        historyResets: this.historyResets,
-        targetAllocations: this.targetAllocations,
-        passesExecuted,
-        jitterIndex: activeJitterIndex,
-        jitterFrames: useTaa ? camSpec.jitterFrames : 0,
-        exposureMode,
-        exposureEv: useAutoExposure ? Number.NaN : ev,
-        taaActive: useTaa,
-      };
     } finally {
       this.waterMeshesTmp.length = 0;
       this.waterSetTmp.clear();
