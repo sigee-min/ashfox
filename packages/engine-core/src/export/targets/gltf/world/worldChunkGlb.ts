@@ -3,7 +3,6 @@ import {
   DEFAULT_ASHFOX_SETTINGS,
   resolveSettings,
   type AshfoxSettingsOverride,
-  type AshfoxWaterSettings,
 } from '../../../../settings';
 import type { CompiledGltf, GltfMaterial, GltfMesh, GltfNode } from '../contract';
 import { buildLodDocumentMetadata, DEFAULT_LOD_HYSTERESIS } from '../lod/lodEmit';
@@ -309,7 +308,7 @@ const encodeChunkGlbBytes = (
   sphere: readonly [number, number, number, number],
   props: readonly InstancedWorldProp[],
   night: number,
-  waterSettings?: AshfoxWaterSettings,
+  waterOverride?: AshfoxSettingsOverride['water'],
   aoStrength?: number,
   scatterExposure?: PointExposureSampler,
 ) => {
@@ -326,7 +325,7 @@ const encodeChunkGlbBytes = (
     product,
     writer,
     waterPlans,
-    waterSettings,
+    waterOverride,
     aoStrength,
     includeNormal,
   );
@@ -402,7 +401,7 @@ export const prepareSingleChunkGlb = (
     sphere,
     props,
     worldWindowNight(product),
-    resolved.water,
+    settings?.water,
     resolved.world.aoStrength,
     scatterExposure,
   );

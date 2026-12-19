@@ -1,4 +1,4 @@
-import { isDeliveryPath, type AshfoxSettings } from '@ashfox/engine-core/exports/nonWorld';
+import { isDeliveryPath, type AshfoxSettingsOverride } from '@ashfox/engine-core/exports/nonWorld';
 import type { SoundProduct } from '@ashfox/audio-core';
 import { compareText, encodeUtf8 } from '@ashfox/internal-contracts';
 import {
@@ -492,7 +492,7 @@ export const finalizeNodeBundle = async (
   toolchain: string,
   cache: DiskCacheContext,
   signal?: AbortSignal,
-  settings?: AshfoxSettings,
+  settings?: AshfoxSettingsOverride,
   worldAmbience?: WorldAmbienceAdapter,
 ): Promise<CompiledBundle> => {
   const { assets, artifacts, hashesByPath } = assembleCatalogAndArtifacts(

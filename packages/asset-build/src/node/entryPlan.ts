@@ -6,6 +6,7 @@ import {
   readDirectoryWorkspace,
   resolveSettings,
   type AshfoxSettings,
+  type AshfoxSettingsOverride,
   isStdLibraryLogicalPath,
   summarizeSourceModularity,
   supportsDeliveryFormat,
@@ -403,7 +404,7 @@ export const planWorkspaceExecution = (
   snapshot: Snapshot,
   cache: DiskCacheContext,
   sdk: readonly SdkTarget[] = [],
-  settings: AshfoxSettings = resolveSettings(snapshot.config.settings),
+  settings?: AshfoxSettingsOverride,
 ): WorkspaceExecutionPlan => {
   const config = readDirectoryWorkspace(snapshot.configuration);
   // The sealed snapshot owns the complete import closure, including absent sources.
@@ -442,7 +443,9 @@ export const planWorkspaceExecution = (
     config,
     files,
     filesDigest,
-    resolved.planned.some((e) => e.kind === 'world') ? settings.world : undefined,
+    resolved.planned.some((e) => e.kind === 'world')
+      ? resolveSettings(snapshot.config.settings, settings).world
+      : undefined,
     cache,
   );
   hooks.commit();

@@ -5,6 +5,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
+import * as THREE from 'three';
+import { readWorldManifest } from '../../../../packages/library/sdk/spec/worldManifest';
+import { mountAshfoxWorldWater } from '../../../../packages/library/sdk/three/adapters/v185';
+import { parseGlbJson } from '../../../../packages/engine-core/tests/support/glb';
 const cli = CLI_BIN;
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-config-'));
 const folder = "Mira's Game – Jo’s Edition";
@@ -184,6 +188,161 @@ void (async () => {
       assert.ok(!checked.report.diagnostics[0].message.includes('TypeError'));
       assert.ok(!checked.report.diagnostics[0].message.includes('primitive'));
     }
+    // World water settings CLI integration: defaults, env, --set, precedence, zeroes, validation, runtime mount.
+    const waterRoot = path.join(temp, 'water-settings-cli');
+    fs.mkdirSync(path.join(waterRoot, 'assets/worlds'), { recursive: true });
+    const waterSourcePath = path.join(waterRoot, 'assets/worlds/bay.ashfox');
+    const waterSource = (extra = '') => `ashfox 1
+world bay {
+  terrain { size = 64u; chunk_size = 64u; seed = 7; edge = ocean; hydrology { rivers = 1; lakes = true; } }
+  region peak { landform = ridged_spire; at = (0, 0); radius = 24; elevation = 48; climate = tundra; blend = 6; }
+  region basin { landform = continent; at = (0, 0); radius = 44; elevation = 4; climate = temperate; blend = 0; }
+${extra}}`;
+    fs.writeFileSync(waterSourcePath, waterSource());
+    const waterCfgPath = path.join(waterRoot, '.ashfoxworkspace');
+    const writeWaterCfg = (settings?: Record<string, unknown>) =>
+      fs.writeFileSync(
+        waterCfgPath,
+        JSON.stringify({
+          format: 'ashfox-workspace',
+          version: 1,
+          name: 'water_settings_cli',
+          packages: [
+            {
+              name: 'worlds',
+              root: 'assets/worlds',
+              manifest: {
+                format: 'ashfox-package',
+                version: 1,
+                entries: [{ name: 'bay', path: 'bay.ashfox' }],
+                modules: [],
+                dependencies: [],
+              },
+            },
+          ],
+          include: ['assets/**/*.ashfox'],
+          ignore: [],
+          build: { directory: 'build/compiler' },
+          exports: [
+            {
+              name: 'bay',
+              entry: { packageName: 'worlds', entryName: 'bay' },
+              format: 'glb',
+              directory: 'dist/bay',
+            },
+          ],
+          ...(settings ? { settings } : {}),
+        }),
+      );
+    const buildWater = async (extraArgs: string[], extraEnv: Record<string, string> = {}) => {
+      const res = await commandOutput(
+        ['build', waterCfgPath, '--json', '--no-cache', ...extraArgs],
+        { timeout: 120000, executable: cli, env: { ...process.env, ...extraEnv } },
+      );
+      return { status: res.status, report: JSON.parse(String(res.stdout)) };
+    };
+    const readWaterOut = (report: { result: { bundlePath: string } }) => {
+      const outDir = path.join(report.result.bundlePath, 'assets/bay');
+      const manifestRaw = fs.readFileSync(path.join(outDir, 'bay.world.json'), 'utf8');
+      const horizon = fs.readFileSync(path.join(outDir, 'world_horizon.glb'));
+      const chunk = fs.readFileSync(path.join(outDir, 'chunks/c_0_0.glb'));
+      return { manifestRaw, manifest: readWorldManifest(JSON.parse(manifestRaw)), horizon, chunk };
+    };
+
+    writeWaterCfg();
+    const defA = await buildWater([]);
+    assert.equal(defA.status, 0, JSON.stringify(defA.report));
+    const defB = await buildWater([]);
+    assert.equal(defB.status, 0, JSON.stringify(defB.report));
+    const outA = readWaterOut(defA.report);
+    const outB = readWaterOut(defB.report);
+    assert.equal(outA.manifestRaw, outB.manifestRaw);
+    assert.equal(Buffer.compare(outA.horizon, outB.horizon), 0);
+    assert.equal(Buffer.compare(outA.chunk, outB.chunk), 0);
+
+    const blocksRes = await buildWater(['--set', 'blocks.tilePx=64']);
+    assert.equal(blocksRes.status, 0, JSON.stringify(blocksRes.report));
+    const blocksOut = readWaterOut(blocksRes.report);
+    assert.deepEqual(blocksOut.manifest.water, outA.manifest.water);
+    assert.equal(blocksOut.manifest.waterFlowSpeed, outA.manifest.waterFlowSpeed);
+    assert.equal(Buffer.compare(blocksOut.horizon, outA.horizon), 0);
+
+    const riverId = outA.manifest.water!.find((w) => w.kind === 'stream' || w.kind === 'river')!.id;
+    const eqDefault = await buildWater(['--set', 'water.clarity=0.7']);
+    assert.equal(eqDefault.status, 0, JSON.stringify(eqDefault.report));
+    const eqRiver = readWaterOut(eqDefault.report).manifest.water!.find((w) => w.id === riverId)!;
+    assert.equal(eqRiver.clarity, 0.7);
+
+    fs.writeFileSync(waterSourcePath, waterSource(`  water ${riverId} { clarity = 0.25; }\n`));
+    writeWaterCfg({ water: { clarity: 0.4, waveHeight: 2.0, foamStrength: 1.2 } });
+    const precRes = await buildWater(
+      [
+        '--set',
+        'water.foamStrength=0',
+        '--set',
+        'water.causticsStrength=1.8',
+        '--set',
+        'water.flowSpeed=4',
+      ],
+      {
+        ASHFOX_WATER_WAVE_HEIGHT: '2.5',
+        ASHFOX_WATER_FOAM_STRENGTH: '1.5',
+        ASHFOX_WATER_REFRACTION: '1.4',
+      },
+    );
+    assert.equal(precRes.status, 0, JSON.stringify(precRes.report));
+    const precOut = readWaterOut(precRes.report);
+    assert.equal(precOut.manifest.waterFlowSpeed, 4);
+    const seaIdx = precOut.manifest.water!.findIndex((w) => w.id === 'sea');
+    const riverIdx = precOut.manifest.water!.findIndex((w) => w.id === riverId);
+    const sea = precOut.manifest.water![seaIdx]!;
+    const river = precOut.manifest.water![riverIdx]!;
+    assert.equal(sea.clarity, 0.4);
+    assert.equal(river.clarity, 0.25);
+    for (const body of [sea, river]) {
+      assert.equal(body.waveScale, 2.5);
+      assert.equal(body.refractionStrength, 1.4);
+      assert.equal(body.foamStrength, 0);
+      assert.equal(body.causticStrength, 1.8);
+    }
+    const horizonDoc = parseGlbJson(precOut.horizon);
+    const hPrims = horizonDoc.meshes!.find((m) => m.name === 'bay_horizon_water')!.primitives;
+    const hMat = (idx: number) =>
+      hPrims
+        .map((p) => horizonDoc.materials![p.material ?? -1]!)
+        .find((m) => m.extras?.ashfoxWater?.bodyIndex === idx)!;
+    assert.equal(hMat(seaIdx).pbrMetallicRoughness?.baseColorFactor?.[3], 0.87);
+    assert.equal(hMat(riverIdx).pbrMetallicRoughness?.baseColorFactor?.[3], 0.915);
+    assert.equal(hMat(seaIdx).extras?.ashfoxWater?.flowSpeed, 4);
+    const wRoot = new THREE.Group();
+    wRoot.userData.worldMeta = precOut.manifest;
+    const wMeshes: THREE.Mesh[] = [seaIdx, riverIdx].map((idx) => {
+      const m = new THREE.MeshStandardMaterial({ name: 'world_water' });
+      m.userData.ashfoxWater = hMat(idx).extras!.ashfoxWater;
+      return new THREE.Mesh(new THREE.PlaneGeometry(4, 4), m);
+    });
+    wRoot.add(...wMeshes);
+    const mounted = mountAshfoxWorldWater(wRoot);
+    const uSea = (wMeshes[0]!.material as THREE.ShaderMaterial).uniforms;
+    const uRiver = (wMeshes[1]!.material as THREE.ShaderMaterial).uniforms;
+    assert.equal(uSea.uMotionSpeed!.value, 4);
+    assert.equal(uSea.uClarity!.value, 0.4);
+    assert.equal(uRiver.uClarity!.value, 0.25);
+    assert.equal(uSea.uWaveHeight!.value, 2.5);
+    assert.equal(uSea.uRefraction!.value, 1.4);
+    assert.equal(uSea.uFoamStrength!.value, 0);
+    assert.equal(uSea.uCausticsStrength!.value, 1.8);
+    mounted.dispose();
+
+    for (const [args, env] of [
+      [['--set', 'water.waveHeight=4'], {}],
+      [[], { ASHFOX_WATER_CLARITY: '1.5' }],
+    ] as const) {
+      const bad = await buildWater([...args], env);
+      assert.equal(bad.status, 2);
+      assert.equal(bad.report.diagnostics[0].code, 'cli.settings');
+    }
+
     console.log(
       'Executable workspace: grouped starter, adapter, clean rebuild, invalid config and ambiguity pass',
     );

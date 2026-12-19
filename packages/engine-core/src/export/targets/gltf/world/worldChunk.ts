@@ -4,12 +4,8 @@ import { atmosphereFromLook } from '../../../../../../../packages/library/sdk/sp
 import { sourceTable } from './surfaceRegistry';
 import type { FloraCellId } from '../../../../project/directory/worldFlora';
 import { canonicalJsonString } from '../../../../canonicalJson';
-import {
-  DEFAULT_ASHFOX_SETTINGS,
-  resolveSettings,
-  type AshfoxSettingsOverride,
-  type AshfoxWaterSettings,
-} from '../../../../settings';
+import { resolveProductWater } from '../../../../compiler/world/waterLook';
+import { DEFAULT_ASHFOX_SETTINGS, type AshfoxSettingsOverride } from '../../../../settings';
 import type { GltfMaterial } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { compileWorkspaceSprite } from '../../../../compiler/directory/models';
@@ -225,14 +221,8 @@ export const buildWorldManifestJson = (
   const hf = product.heightfield;
   const playableBounds = computeWorldPlayableBounds(product, chunkMetas);
   const cameraSpawn = resolveWorldCameraSpawn(product);
-  const waterSettings = settings ? resolveSettings(settings).water : null;
-  const water = waterSettings
-    ? product.water.map((b) => ({
-        ...b,
-        godRayStrength: waterSettings.godRayStrength,
-        underwaterClarity: waterSettings.underwaterClarity,
-      }))
-    : product.water;
+  const resolvedProduct = resolveProductWater(product, settings);
+  const waterFlowSpeed = settings?.water?.flowSpeed ?? DEFAULT_ASHFOX_SETTINGS.water.flowSpeed;
   return canonicalJsonString({
     schemaVersion: WORLD_MANIFEST_SCHEMA_VERSION,
     id: product.id,
@@ -256,8 +246,8 @@ export const buildWorldManifestJson = (
     ...manifestNetworkFields(product),
     waterfalls: product.waterfalls,
     lakes: product.lakes,
-    water,
-    waterFlowSpeed: (waterSettings ?? DEFAULT_ASHFOX_SETTINGS.water).flowSpeed,
+    water: resolvedProduct.water,
+    waterFlowSpeed,
     crossings: product.crossings,
     bridges: product.bridges.map(({ profile, ...bridge }) => ({ ...bridge, style: profile.kit })),
     pois: product.pois,
@@ -315,7 +305,7 @@ export const buildChunkMaterials = (
   world: WorldProduct,
   writer: GltfBinaryWriter,
   waterBodies: readonly WaterBodyMaterialPlan[],
-  waterSettings: AshfoxWaterSettings = DEFAULT_ASHFOX_SETTINGS.water,
+  waterOverride: AshfoxSettingsOverride['water'] | undefined,
   aoStrength: number = DEFAULT_ASHFOX_SETTINGS.world.aoStrength,
   includeNormal = true,
 ): {
@@ -338,7 +328,9 @@ export const buildChunkMaterials = (
           waterIdx,
           waterSamplerIdx,
           waterIdx - 1,
-          waterSettings,
+          waterOverride?.flowSpeed ?? DEFAULT_ASHFOX_SETTINGS.water.flowSpeed,
+          waterOverride?.clarity !== undefined,
+          world.water,
           waterBodies,
         )
       : null;

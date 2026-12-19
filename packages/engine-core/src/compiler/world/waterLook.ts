@@ -1,3 +1,8 @@
+import {
+  validateSettingsLayer,
+  type AshfoxSettingsOverride,
+  type AshfoxWaterSettings,
+} from '../../settings';
 import { presetScope, ZERO_SPAN } from './presetScope';
 import { compareText } from '@ashfox/internal-contracts';
 import {
@@ -22,6 +27,7 @@ import type {
   WorldCompiledSettlement,
   WorldHeightfield,
   WorldLake,
+  WorldProduct,
   WorldRiver,
   WorldWaterfall,
 } from './contract';
@@ -403,4 +409,73 @@ export const resolveWorldWaterBodies = (
   });
   resolved.sort((a, b) => compareText(a.id, b.id));
   return Object.freeze(resolved);
+};
+
+const WATER_SETTING_MAP: readonly (readonly [
+  keyof AshfoxWaterSettings,
+  keyof WorldWaterOverrideSpec & keyof ResolvedWater,
+])[] = [
+  ['clarity', 'clarity'],
+  ['waveHeight', 'waveScale'],
+  ['refraction', 'refractionStrength'],
+  ['foamStrength', 'foamStrength'],
+  ['causticsStrength', 'causticStrength'],
+];
+
+const hasWaterBodySettings = (w: AshfoxSettingsOverride['water'] | undefined): boolean =>
+  w !== undefined &&
+  (WATER_SETTING_MAP.some(([k]) => w[k] !== undefined) ||
+    w.godRayStrength !== undefined ||
+    w.underwaterClarity !== undefined);
+
+const applyBodyWaterSettings = (
+  body: ResolvedWater,
+  ov: NonNullable<AshfoxSettingsOverride['water']>,
+  worldOv: WorldWaterOverrideSpec | undefined,
+  bodyOv: WorldWaterOverrideSpec | undefined,
+): ResolvedWater => {
+  const isExplicit = (key: keyof WorldWaterOverrideSpec): boolean =>
+    bodyOv?.[key] !== undefined || worldOv?.[key] !== undefined;
+  const patch: { -readonly [K in keyof ResolvedWater]?: ResolvedWater[K] } = {};
+  let changed = false;
+  for (const [settingKey, bodyKey] of WATER_SETTING_MAP) {
+    const val = ov[settingKey];
+    if (val === undefined || isExplicit(bodyKey) || val === body[bodyKey]) continue;
+    (patch as Record<string, number>)[bodyKey] = val;
+    changed = true;
+    if (bodyKey === 'clarity') {
+      patch.extinctionPerMeter = scaleExtinction(body.extinctionPerMeter, body.clarity, val);
+      patch.shoreExtinctionPerMeter = scaleExtinction(
+        body.shoreExtinctionPerMeter,
+        body.clarity,
+        val,
+      );
+    }
+  }
+  for (const key of ['godRayStrength', 'underwaterClarity'] as const) {
+    const val = ov[key];
+    if (val !== undefined && val !== body[key]) {
+      patch[key] = val;
+      changed = true;
+    }
+  }
+  return changed ? Object.freeze({ ...body, ...patch }) : body;
+};
+
+/** Applies validated water settings with precedence: preset < settings < explicit source. */
+export const resolveProductWater = (
+  product: WorldProduct,
+  settings?: AshfoxSettingsOverride,
+): WorldProduct => {
+  const ov = settings ? validateSettingsLayer(settings).water : undefined;
+  if (!hasWaterBodySettings(ov) || !ov) return product;
+  const worldOv = product.source.water;
+  const bodyOvs = new Map(product.source.waterBodies?.map((b) => [b.bodyId, b]));
+  let changed = false;
+  const water = product.water.map((b) => {
+    const next = applyBodyWaterSettings(b, ov, worldOv, bodyOvs.get(b.id));
+    if (next !== b) changed = true;
+    return next;
+  });
+  return changed ? { ...product, water: Object.freeze(water) } : product;
 };

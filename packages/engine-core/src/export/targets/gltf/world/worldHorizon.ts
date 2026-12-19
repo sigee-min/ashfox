@@ -1,4 +1,6 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
+import { resolveProductWater } from '../../../../compiler/world/waterLook';
+import type { AshfoxSettingsOverride } from '../../../../settings';
 import { worldHorizonStep } from '../../../../project/world/limits';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
@@ -253,10 +255,20 @@ const compileHorizonWater = (
   writer: GltfBinaryWriter,
   mesh: HorizonMesh,
   product: WorldProduct,
+  waterOverride?: AshfoxSettingsOverride['water'],
 ) => {
   const slices = splitWaterBuffersByBody(mesh.water, product);
   const water = slices.length
-    ? buildWaterMaterialSlots(writer, 1, 1, 1, undefined, collectWaterBodyMaterialPlans([slices]))
+    ? buildWaterMaterialSlots(
+        writer,
+        1,
+        1,
+        1,
+        waterOverride?.flowSpeed,
+        waterOverride?.clarity !== undefined,
+        product.water,
+        collectWaterBodyMaterialPlans([slices]),
+      )
     : null;
   const materials: GltfMaterial[] = [
     {
@@ -329,10 +341,14 @@ const applyHorizonMountainTones = (
  * Builds the macro voxel horizon (`world_horizon.glb`): one opaque terrain draw sampling the
  * one-row albedo palette (no `COLOR_0`) and, when the world has water, one separate water node/mesh.
  */
-export const buildWorldHorizonGlb = (product: WorldProduct): Uint8Array => {
-  const palette = new HorizonPalette(product);
-  const mesh = buildHorizonMesh(product);
-  applyHorizonMountainTones(product, mesh, palette);
+export const buildWorldHorizonGlb = (
+  product: WorldProduct,
+  settings?: AshfoxSettingsOverride,
+): Uint8Array => {
+  const resolvedProduct = resolveProductWater(product, settings);
+  const palette = new HorizonPalette(resolvedProduct);
+  const mesh = buildHorizonMesh(resolvedProduct);
+  applyHorizonMountainTones(resolvedProduct, mesh, palette);
   const width = palette.width;
   const uvs: number[] = [];
   for (const e of mesh.entries) uvs.push((e + 0.5) / width, 0.5);
@@ -348,7 +364,12 @@ export const buildWorldHorizonGlb = (product: WorldProduct): Uint8Array => {
     () => 0,
   );
   const imgBv = writer.addBufferView(palette.encodePng());
-  const { water, waterBounds, materials, primitives } = compileHorizonWater(writer, mesh, product);
+  const { water, waterBounds, materials, primitives } = compileHorizonWater(
+    writer,
+    mesh,
+    resolvedProduct,
+    settings?.water,
+  );
   const proxyMesh = buildTowerProxyMesh(product);
   const proxyTex = water ? 2 : 1;
   const proxy = proxyMesh

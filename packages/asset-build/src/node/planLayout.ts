@@ -1,6 +1,8 @@
 import {
-  DEFAULT_ASHFOX_SETTINGS,
   collectEntryClosure,
+  hasSettingsOverride,
+  mergeSettingsOverrides,
+  validateSettingsLayer,
   workspaceEntryDeclarations,
   declaredFiles,
   elaborateModelVariants,
@@ -9,11 +11,10 @@ import {
   inspectNativeSource,
   joinPackagePath,
   readDirectoryWorkspace,
-  resolveSettings,
   sliceWorkspace,
   prepareDirectoryModelGraph,
   validateWorkspaceLayout,
-  type AshfoxSettings,
+  type AshfoxSettingsOverride,
   type DeclaredAssetKind,
   type DirectoryFile,
   type DirectoryWorkspace,
@@ -40,24 +41,20 @@ export { joinPackagePath, type DeclaredAssetKind as AssetEntryKind, type NativeS
 export const entrySelectorKey = (entry: WorkspaceEntrySelector): string =>
   JSON.stringify([entry.packageName, entry.entryName]);
 
-const DEFAULT_SETTINGS_JSON = json(DEFAULT_ASHFOX_SETTINGS);
-
-// Keep explicit resets when a worker will reapply the workspace layer.
+// Keep explicit overrides only so downstream world water resolution distinguishes
+// unset leaves from explicit overrides that happen to equal built-in defaults.
 export const resolveBuildOptions = (
   snapshot: Snapshot,
   options?: NodeBuildOptions,
 ): Omit<NodeBuildOptions, 'settings'> & {
-  readonly settings?: AshfoxSettings;
+  readonly settings?: AshfoxSettingsOverride;
 } => {
   const { settings, ...rest } = options ?? {};
-  const workspaceSettings = snapshot.config.settings;
-  const effective = resolveSettings(workspaceSettings, settings);
-  if (
-    workspaceSettings === undefined &&
-    (effective === DEFAULT_ASHFOX_SETTINGS || json(effective) === DEFAULT_SETTINGS_JSON)
-  )
-    return rest;
-  return { ...rest, settings: effective };
+  const effective = mergeSettingsOverrides(
+    validateSettingsLayer(snapshot.config.settings, 'workspace.settings'),
+    validateSettingsLayer(settings, 'settings'),
+  );
+  return hasSettingsOverride(effective) ? { ...rest, settings: effective } : rest;
 };
 
 /**
