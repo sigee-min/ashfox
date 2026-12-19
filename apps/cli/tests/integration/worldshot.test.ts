@@ -5,7 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { runInThisContext } from 'node:vm';
 import * as THREE from 'three';
-import { compileNodeBundle, prepareWorldSnapshot, readSnapshot } from '@ashfox/asset-build';
+import {
+  checkSnapshot,
+  compileNodeBundle,
+  prepareWorldSnapshot,
+  readSnapshot,
+} from '@ashfox/asset-build';
 import { decodePngBytesRgba, readWorldManifest } from '@ashfox/engine-core';
 import {
   worldModelBindings,
@@ -13,6 +18,7 @@ import {
   worldNpcFile,
   type AshfoxSettingsOverride,
 } from '@ashfox/engine-core/exports/nonWorld';
+import { buildWorldGltfBundle } from '@ashfox/engine-core/exports/world';
 import { decodeUtf8, isClosedContractRecord } from '@ashfox/internal-contracts';
 import { readRenderControls } from '@ashfox/render-core/observation/contract';
 import { buildWorldManifestJson } from '../../../../packages/engine-core/src/export/targets/gltf/world/worldChunk';
@@ -20,7 +26,11 @@ import { WORLD_WIRE_FIXTURE } from '../../../../packages/engine-core/tests/proje
 import { testCameraResolver } from '../../../../packages/engine-core/tests/support/camera';
 import type { createAshfoxRuntime } from '../../../../packages/library/sdk/three/adapters/v185';
 import { renderWorldTopMedia } from '../../src/observe/operations';
-import { sealObservation } from '../../src/observe/prepare';
+import {
+  prepareObservation,
+  readObservationFileSnapshot,
+  sealObservation,
+} from '../../src/observe/prepare';
 import { buildPreviewView } from '../../src/observe/worldView';
 import { writeWorldPreview } from './support/cameraPanel';
 import { bundleWorldRender } from './support/worldcapture';
@@ -355,8 +365,74 @@ const verifyStdAssetWorldNpcs = async (): Promise<void> => {
   }
 };
 
+const verifyObservationFloraAtlas = async (): Promise<void> => {
+  const floraPng = (textures: readonly { readonly path: string; readonly bytes: Uint8Array }[]) =>
+    textures.find((t) => t.path === 'chunks/textures/flora_base.png')!.bytes;
+
+  // Custom flora world matches full build cells/slots/atlas bytes and strips raster methods for transfer.
+  const keplerFile = path.join(outpostRoot, 'assets/worlds/kepler_relay.ashfox');
+  const fullCompiled = checkSnapshot(readSnapshot(keplerFile));
+  const fullWorld = fullCompiled.products.find((p) => p.kind === 'world')!.world;
+  const fullFloraPng = floraPng(buildWorldGltfBundle(fullWorld).textures);
+
+  const obs = await prepareObservation(readObservationFileSnapshot(keplerFile), {
+    previewViews: ['approach'],
+  });
+  const obsWorld = obs.worldView!.world;
+  const obsFloraPng = floraPng(obs.worldView!.bundles.get('approach')!.textures);
+  assert.deepEqual(obsWorld.flora.cells, fullWorld.flora.cells);
+  assert.ok(obsWorld.flora.cells.includes('coral_fan'));
+  assert.equal(Buffer.compare(Buffer.from(obsFloraPng), Buffer.from(fullFloraPng)), 0);
+  assert.equal('floraSprites' in obsWorld, false);
+  const cloned = structuredClone(obs);
+  assert.equal('floraSprites' in cloned.worldView!.world, false);
+
+  // Standard-only world builds matching flora atlas and strips floraSprites.
+  const stdSource = `ashfox 1 world std_flora {
+ terrain { size = 64u; chunk_size = 32u; chunk_quads = 4; seed = 11; edge = ocean; sea_level = 6; hydrology { rivers = 0; lakes = false; } }
+ region island { landform = island; at = (0, 0); radius = 14; elevation = 10; climate = temperate; }
+ preview approach { camera = perspective; at = (20, 14, 20); target = (0, 8, 0); size = (160, 120); }
+}`;
+  const stdSnap = sealObservation({ source: stdSource, name: 'std_flora.ashfox' });
+  const stdFull = prepareWorldSnapshot(stdSnap);
+  const stdObs = await prepareObservation(stdSnap, { previewViews: ['approach'] });
+  assert.deepEqual(stdObs.worldView!.world.flora.cells, stdFull.world.flora.cells);
+  assert.equal(
+    Buffer.compare(
+      Buffer.from(floraPng(stdObs.worldView!.bundles.get('approach')!.textures)),
+      Buffer.from(floraPng(buildWorldGltfBundle(stdFull.world).textures)),
+    ),
+    0,
+  );
+  assert.equal('floraSprites' in stdObs.worldView!.world, false);
+  assert.equal('floraSprites' in structuredClone(stdObs).worldView!.world, false);
+
+  // Top-only view on custom flora world keeps flora cells, skips bundles, and stays transferable.
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-world-flora-')));
+  try {
+    copyOutpost(dir, (root) => {
+      replaceText(
+        path.join(root, 'assets/worlds/kepler_relay.ashfox'),
+        '  preview approach {',
+        '  preview map { camera = top; size = (96, 64); }\n  preview approach {',
+      );
+    });
+    const topObs = await prepareObservation(
+      readObservationFileSnapshot(path.join(dir, 'assets/worlds/kepler_relay.ashfox')),
+      { previewViews: ['map'] },
+    );
+    assert.equal(topObs.worldView!.bundles.size, 0);
+    assert.deepEqual(topObs.worldView!.world.flora.cells, fullWorld.flora.cells);
+    assert.equal('floraSprites' in topObs.worldView!.world, false);
+    assert.equal('floraSprites' in structuredClone(topObs).worldView!.world, false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 verifyBundledLifeUpdate()
   .then(verifyStdAssetWorldNpcs)
+  .then(verifyObservationFloraAtlas)
   .catch((error) => {
     console.error(error);
     process.exitCode = 1;
