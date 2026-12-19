@@ -56,48 +56,7 @@ export interface AshfoxWorldLifeMeta {
   readonly vehicles?: readonly AshfoxWorldVehicleLoop[];
 }
 
-export interface AshfoxWorldLifeOptions {
-  /** Draws residents and animals; turn off to place your own models on `agents`. */
-  readonly proxies?: boolean;
-  /**
-   * Loaded `npcs/<archetype>.*` sidecars (see `loadWorldNpcKit`). Required whenever `proxies`
-   * draws residents, livestock, birds or traffic; the controller owns it from here and releases it on `dispose()`.
-   */
-  readonly npcs?: AshfoxWorldNpcKit;
-  /** Metres from the viewer beyond which proxies are not drawn. */
-  readonly viewRadius?: number;
-  /** Quality tier controlling ambient particle count and cull distance. */
-  readonly quality?: LookQualityTier;
-  /** Shared particle budget coordinating ambient emitters with camera-local weather VFX. */
-  readonly particleBudget?: WorldParticleBudget;
-}
-
-export interface AshfoxWorldLifeController {
-  readonly group: THREE.Group;
-  readonly agents: readonly AshfoxWorldLifeAgent[];
-  readonly particles?: AshfoxWorldParticlesController;
-  /** Advances by `dt` seconds. `wind` is metres per second in world X and Z. */
-  update: WorldLifeUpdateFn;
-  /** Reset stateless GPU life clocks and particles for an independent still capture. */
-  reset(): void;
-  dispose(): void;
-}
-
 const LIFE_CALM: LifeGroundPoint = { x: 0.7, z: 0.3 };
-
-/** Residents render only as loaded showcase archetypes; a world with residents and no kit fails. */
-function createLifeNpcs(
-  residents: readonly {
-    readonly walker: LifeWalker;
-    readonly archetype: string;
-    readonly carry: 'none' | 'night' | 'dusk';
-  }[],
-  kit: AshfoxWorldNpcKit | undefined,
-): LifeNpcs | undefined {
-  if (residents.length === 0) return undefined;
-  if (!kit) throw new Error('Ashfox world life has residents but no loaded NPC archetypes');
-  return new LifeNpcs(residents, kit);
-}
 
 /**
  * Brings a world's `worldState.life` to life under `root`: stateless GPU ambient particles,
@@ -106,8 +65,21 @@ function createLifeNpcs(
 export function createWorldLifeController(
   root: THREE.Object3D,
   life: AshfoxWorldLifeMeta | undefined,
-  options: AshfoxWorldLifeOptions = {},
-): AshfoxWorldLifeController {
+  options: {
+    readonly proxies?: boolean;
+    readonly npcs?: AshfoxWorldNpcKit;
+    readonly viewRadius?: number;
+    readonly quality?: LookQualityTier;
+    readonly particleBudget?: WorldParticleBudget;
+  } = {},
+): {
+  readonly group: THREE.Group;
+  readonly agents: readonly AshfoxWorldLifeAgent[];
+  readonly particles?: AshfoxWorldParticlesController;
+  update: WorldLifeUpdateFn;
+  reset(): void;
+  dispose(): void;
+} {
   const { proxies = true, viewRadius = 140, quality } = options;
   const group = new THREE.Group();
   group.name = 'ashfoxWorldLife';
@@ -117,7 +89,8 @@ export function createWorldLifeController(
   let cast: LifeCast | undefined;
   let vehicles: LifeVehicles | undefined;
   let particles: AshfoxWorldParticlesController | undefined;
-  const dispose = (): void => {
+  let isDisposed = false;
+  const teardown = (): void => {
     particles?.dispose();
     cast?.dispose();
     npcs?.dispose();
@@ -137,7 +110,10 @@ export function createWorldLifeController(
       (a) => new LifeWalker(a.id, a.species, a.loops, a.speedMps),
     );
     agents = [...residents.map((r) => r.walker), ...animals];
-    npcs = proxies ? createLifeNpcs(residents, kit) : undefined;
+    if (proxies && residents.length > 0) {
+      if (!kit) throw new Error('Ashfox world life has residents but no loaded NPC archetypes');
+      npcs = new LifeNpcs(residents, kit);
+    }
     if (!proxies) {
       kit?.release();
       kit = undefined;
@@ -158,24 +134,10 @@ export function createWorldLifeController(
     if (npcs) group.add(npcs.group);
     root.add(group);
   } catch (err) {
-    dispose();
+    teardown();
     throw err;
   }
-  return lifePlayback(group, agents, particles, cast, npcs, vehicles, viewRadius, dispose);
-}
-
-function lifePlayback(
-  group: THREE.Group,
-  agents: readonly LifeWalker[],
-  particles: AshfoxWorldParticlesController | undefined,
-  cast: LifeCast | undefined,
-  npcs: LifeNpcs | undefined,
-  vehicles: LifeVehicles | undefined,
-  viewRadius: number,
-  dispose: () => void,
-): AshfoxWorldLifeController {
   const frame: LifeFrame = { dt: 0, stage: '', snap: true };
-  let isDisposed = false;
   return {
     group,
     agents,
@@ -208,7 +170,7 @@ function lifePlayback(
     dispose() {
       if (isDisposed) return;
       isDisposed = true;
-      dispose();
+      teardown();
     },
   };
 }

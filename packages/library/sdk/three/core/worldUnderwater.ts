@@ -21,18 +21,6 @@ export interface WaterGridBounds {
   readonly maxZ: number;
 }
 
-export interface AshfoxUnderwaterController {
-  refreshMeshes(meshes: Set<THREE.Mesh>, seaLevel?: number): boolean;
-  getWaterGrid(): AshfoxWaterElevationGrid;
-  updateUnderwater(
-    scene: THREE.Scene,
-    camera: THREE.Camera | undefined,
-    mats: Set<THREE.ShaderMaterial>,
-    uwClarity: number,
-  ): number;
-  dispose(scene: THREE.Scene): void;
-}
-
 interface MeshStamp {
   readonly geometry: THREE.BufferGeometry;
   readonly matrix: THREE.Matrix4;
@@ -146,7 +134,7 @@ const stampValid = (hit: MeshStamp | undefined, m: THREE.Mesh): hit is MeshStamp
 export function createAshfoxUnderwaterController(
   waterTuning: WaterTuningSpec = WORLD_WATER_TUNING,
   fixedBounds?: WaterGridBounds,
-): AshfoxUnderwaterController {
+) {
   let grid = createEmptyElevationGrid(-1, -1, 1, 1);
   let scratch: AshfoxWaterElevationGrid | null = null;
   let layoutKey = '';
@@ -188,7 +176,7 @@ export function createAshfoxUnderwaterController(
   };
 
   return {
-    refreshMeshes(meshes, seaLevel = 0) {
+    refreshMeshes(meshes: Set<THREE.Mesh>, seaLevel = 0) {
       seaFallback = seaLevel;
       const { lod0, bounds } = collectLod0Meshes(meshes, fixedBounds);
       const nextKey = `${bounds.minX},${bounds.minZ},${bounds.maxX},${bounds.maxZ}`;
@@ -246,7 +234,12 @@ export function createAshfoxUnderwaterController(
       return true;
     },
     getWaterGrid: () => grid,
-    updateUnderwater(scene, camera, mats, uwClarity) {
+    updateUnderwater(
+      scene: THREE.Scene,
+      camera: THREE.Camera | undefined,
+      mats: Set<THREE.ShaderMaterial>,
+      uwClarity: number,
+    ) {
       if (!camera) return 0;
       refreshWorldTransform(camera);
       if (!sampleValid || !lastCamWorld.equals(camera.matrixWorld)) {
@@ -269,7 +262,7 @@ export function createAshfoxUnderwaterController(
       } else restoreFog(scene);
       return uwBlend;
     },
-    dispose(scene) {
+    dispose(scene: THREE.Scene) {
       meshCache.clear();
       scratch = null;
       layoutKey = '';

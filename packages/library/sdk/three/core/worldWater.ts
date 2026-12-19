@@ -220,34 +220,6 @@ export function createAshfoxWaterMaterial(
   return mat;
 }
 
-export function createAshfoxWaterVariant(
-  baseMat: THREE.ShaderMaterial,
-  opts: {
-    readonly cascade?: boolean;
-    readonly hasSkyExposure: boolean;
-    readonly hasSkyAccess: boolean;
-    readonly hasDepth: boolean;
-  },
-): THREE.ShaderMaterial {
-  const cascade = Boolean(opts.cascade);
-  const mat = new THREE.ShaderMaterial({
-    vertexShader: baseMat.vertexShader,
-    fragmentShader: baseMat.fragmentShader,
-    transparent: true,
-    depthWrite: false,
-    side: cascade ? THREE.FrontSide : THREE.DoubleSide,
-    uniforms: {
-      ...baseMat.uniforms,
-      uHasSkyExposure: { value: opts.hasSkyExposure ? 1 : 0 },
-      uHasSkyAccess: { value: opts.hasSkyAccess ? 1 : 0 },
-      uHasDepth: { value: opts.hasDepth ? 1 : 0 },
-    },
-  });
-  mat.onBeforeRender = baseMat.onBeforeRender;
-  mat.name = cascade ? 'world_water_cascade' : 'world_water';
-  return mat;
-}
-
 /** A geometry-local shader signature; all variants share the base's live simulation uniforms. */
 export function waterMaterialForGeometry(
   base: THREE.ShaderMaterial,
@@ -255,19 +227,26 @@ export function waterMaterialForGeometry(
   mesh: THREE.Mesh,
   cascade: boolean,
 ): THREE.ShaderMaterial {
-  const hasSkyEdge = Boolean(mesh.geometry?.getAttribute('_sky_edge'));
-  const hasSkyExposure = hasSkyEdge;
-  const hasSkyAccess = hasSkyEdge;
+  const hasSky = Boolean(mesh.geometry?.getAttribute('_sky_edge'));
   const hasDepth = Boolean(mesh.geometry?.getAttribute('_water_depth'));
-  const key = [cascade, hasSkyExposure, hasSkyAccess, hasDepth].map(Number).join('');
+  const key = `${cascade ? 1 : 0}${hasSky ? 1 : 0}${hasDepth ? 1 : 0}`;
   let variant = variants.get(key);
   if (!variant) {
-    variant = createAshfoxWaterVariant(base, {
-      cascade,
-      hasSkyExposure,
-      hasSkyAccess,
-      hasDepth,
+    variant = new THREE.ShaderMaterial({
+      vertexShader: base.vertexShader,
+      fragmentShader: base.fragmentShader,
+      transparent: true,
+      depthWrite: false,
+      side: cascade ? THREE.FrontSide : THREE.DoubleSide,
+      uniforms: {
+        ...base.uniforms,
+        uHasSkyExposure: { value: hasSky ? 1 : 0 },
+        uHasSkyAccess: { value: hasSky ? 1 : 0 },
+        uHasDepth: { value: hasDepth ? 1 : 0 },
+      },
     });
+    variant.onBeforeRender = base.onBeforeRender;
+    variant.name = cascade ? 'world_water_cascade' : 'world_water';
     variants.set(key, variant);
   }
   return variant;

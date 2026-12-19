@@ -82,13 +82,6 @@
             if (_reportedMissing.Add(nodeName)) Debug.LogError("ashfox: " + AssetId + " has no GLB node \"" + nodeName + "\"; anchors and hitzones resolve only from the exported GLB nodes", this);
         }
 
-        private Transform FindBoneTransform(string boneName)
-        {
-            if (string.IsNullOrEmpty(boneName)) return transform;
-            string leaf = boneName.Substring(boneName.LastIndexOf('/') + 1);
-            return _bones.TryGetValue(leaf, out var tr) ? tr : transform;
-        }
-
         private void AttachColliders(AshfoxColliderSet set)
         {
             _hitZones.Clear();

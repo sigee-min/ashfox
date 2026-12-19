@@ -2,14 +2,14 @@ import * as THREE from 'three';
 import { WORLD_ATMO_TUNING, type AtmoTuningSpec } from '../../spec/atmo';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 
-const linearTint = (channel: number): number => {
-  const v = channel / 255.0;
-  return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
-};
 const gradeTint = (rgb: readonly [number, number, number], out: THREE.Vector3): void => {
-  const [r, g, b] = [linearTint(rgb[0]), linearTint(rgb[1]), linearTint(rgb[2])];
-  const weight = 0.35 / Math.max(0.2126 * r + 0.7152 * g + 0.0722 * b, 0.001);
-  out.set(0.65 + r * weight, 0.65 + g * weight, 0.65 + b * weight);
+  const lin = (c: number) => {
+    const v = c / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  const [r, g, b] = [lin(rgb[0]), lin(rgb[1]), lin(rgb[2])];
+  const w = 0.35 / Math.max(0.2126 * r + 0.7152 * g + 0.0722 * b, 0.001);
+  out.set(0.65 + r * w, 0.65 + g * w, 0.65 + b * w);
 };
 const scaleColor = (c: THREE.Color, v: THREE.Vector3): THREE.Color =>
   c.setRGB(c.r * v.x, c.g * v.y, c.b * v.z);
@@ -98,14 +98,6 @@ const NO_SHADOW_MATERIALS = new Set([
   'world_canopy',
   'world_horizon',
 ]);
-export interface AshfoxAtmoOptions {
-  readonly tuning?: AtmoTuningSpec;
-  readonly waterTuning?: WaterTuningSpec;
-  readonly wetnessTuning?: WetnessTuningSpec;
-  readonly wetnessController?: WetnessController;
-  readonly quality?: LookQualityTier;
-}
-
 export interface AshfoxAerialUniforms {
   readonly uAerialHorizonBase: { value: THREE.Vector3 };
   readonly uAerialHorizonRayleigh: { value: THREE.Vector3 };
@@ -285,9 +277,6 @@ const WET_MODE_DEFINES: readonly (readonly [Exclude<WetExposureMode, 'none'>, st
   ['dyn', 'ASHFOX_DYNAMIC_WET_EXPOSURE'],
 ];
 
-const materialWetMode = (std: THREE.MeshStandardMaterial): WetExposureMode =>
-  WET_MODE_DEFINES.find(([, key]) => std.defines?.[key])?.[0] ?? 'none';
-
 function applySkyDefines(
   defines: Record<string, unknown>,
   hasSky: boolean,
@@ -437,7 +426,7 @@ function bindAerialWorldMaterial(
   const csmCompile = csm ? hooks.read(std).compile : undefined;
   hooks.install(std, {
     cacheKey: () =>
-      `${baseKey ? baseKey.call(std) : ''}|wet:${materialWetMode(std)}|${csm ? 'csm' : ''}${std.defines?.ASHFOX_CSM_PCSS ? '|pcss' : ''}|${std.defines?.ASHFOX_HAS_SKY_ACCESS ? 'sky' : 'nosky'}${std.defines?.ASHFOX_HAS_LIGHT_BAKE ? '|lightbake' : ''}|aerial${scatter ? JSON.stringify(scatter) : ''}`,
+      `${baseKey ? baseKey.call(std) : ''}|wet:${WET_MODE_DEFINES.find(([, key]) => std.defines?.[key])?.[0] ?? 'none'}|${csm ? 'csm' : ''}${std.defines?.ASHFOX_CSM_PCSS ? '|pcss' : ''}|${std.defines?.ASHFOX_HAS_SKY_ACCESS ? 'sky' : 'nosky'}${std.defines?.ASHFOX_HAS_LIGHT_BAKE ? '|lightbake' : ''}|aerial${scatter ? JSON.stringify(scatter) : ''}`,
     compile: (shader, r) => {
       if (baseCompile && baseCompile !== csmCompile) baseCompile.call(std, shader, r);
       if (csmCompile) csmCompile.call(std, shader, r);
@@ -668,7 +657,13 @@ interface WorldAtmoMeta {
 export function createAshfoxWorldAtmosphere(
   scene: THREE.Scene,
   renderer?: THREE.WebGLRenderer,
-  options?: AshfoxAtmoOptions,
+  options?: {
+    readonly tuning?: AtmoTuningSpec;
+    readonly waterTuning?: WaterTuningSpec;
+    readonly wetnessTuning?: WetnessTuningSpec;
+    readonly wetnessController?: WetnessController;
+    readonly quality?: LookQualityTier;
+  },
 ): AshfoxWorldAtmosphere {
   const tuning = options?.tuning ?? WORLD_ATMO_TUNING;
   const tier: LookQualityTier = options?.quality ?? 'balanced';

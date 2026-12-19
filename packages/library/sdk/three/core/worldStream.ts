@@ -41,12 +41,10 @@ import { bindStaticScatterWetExposure, forEachStaticScatter } from './worldWetEx
 
 const NO_SHELTER_BOXES = [] as const;
 
-interface LoadedChunkRecord {
-  readonly handle: AshfoxWorldChunkHandle;
-  readonly release: () => void;
-}
+const CHUNK_RETRY_BASE_MS = 1000;
+const CHUNK_RETRY_MAX_MS = 30_000;
 
-export interface WorldStreamerDeps {
+export function createWorldStreamer(deps: {
   readonly manifest: AshfoxWorldManifest;
   readonly worldBaseUrl: string | undefined;
   readonly templates: AshfoxTemplateCache;
@@ -72,36 +70,29 @@ export interface WorldStreamerDeps {
     meshes?: readonly THREE.Mesh[],
   ) => (() => void) | void;
   readonly quality?: LookQualityTier;
-}
-
-const CHUNK_RETRY_BASE_MS = 1000;
-const CHUNK_RETRY_MAX_MS = 30_000;
-
-function normalizeChunkMeta(
-  meta: AshfoxWorldChunkMeta,
-  manifest: AshfoxWorldManifest,
-): AshfoxWorldChunkMeta {
-  if (meta.boundsMin && meta.boundsMax) return meta;
-  const origin = -manifest.size * 0.5;
-  const minX = origin + meta.cx * manifest.chunkSize;
-  const minZ = origin + meta.cz * manifest.chunkSize;
-  const heightMin = meta.heightMin ?? manifest.heightMin;
-  const heightMax = meta.heightMax ?? manifest.heightMax;
-  return {
-    ...meta,
-    boundsMin: [minX, heightMin, minZ],
-    boundsMax: [minX + manifest.chunkSize, heightMax, minZ + manifest.chunkSize],
-    heightMin,
-    heightMax,
-  };
-}
-
-export function createWorldStreamer(deps: WorldStreamerDeps) {
+}) {
   const { manifest, worldBaseUrl, templates, fetchFn, root, waterMeshes } = deps;
-  const loaded = new Map<string, LoadedChunkRecord>();
+  const loaded = new Map<
+    string,
+    { readonly handle: AshfoxWorldChunkHandle; readonly release: () => void }
+  >();
   const chunkKeyByCoord = new Map<number, Map<number, string>>();
   const normalizedChunks = manifest.chunks.map((meta) => {
-    const norm = normalizeChunkMeta(meta, manifest);
+    const origin = -manifest.size * 0.5;
+    const minX = origin + meta.cx * manifest.chunkSize;
+    const minZ = origin + meta.cz * manifest.chunkSize;
+    const heightMin = meta.heightMin ?? manifest.heightMin;
+    const heightMax = meta.heightMax ?? manifest.heightMax;
+    const norm: AshfoxWorldChunkMeta =
+      meta.boundsMin && meta.boundsMax
+        ? meta
+        : {
+            ...meta,
+            boundsMin: [minX, heightMin, minZ],
+            boundsMax: [minX + manifest.chunkSize, heightMax, minZ + manifest.chunkSize],
+            heightMin,
+            heightMax,
+          };
     let col = chunkKeyByCoord.get(norm.cx);
     if (!col) {
       col = new Map();

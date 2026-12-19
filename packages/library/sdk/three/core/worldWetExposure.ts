@@ -267,27 +267,6 @@ function syncWetCrowd(crowd: WetCrowd, query: WorldWetExposureQuery): void {
   }
 }
 
-/**
- * Updates a non-instanced dynamic entity's (actor, equipped armor/weapons) isolated sky-exposure
- * uniform ref without mutating shared template geometries or triggering shader recompiles.
- */
-export function applyDynamicWetExposure(root: THREE.Object3D, exposure: number): void {
-  const clamped = Math.min(1, Math.max(0, Number.isFinite(exposure) ? exposure : 1));
-  const ref = prepareDynamicEntityWetExposure(root);
-  ref.value = clamped;
-  root.traverse((obj) => {
-    const inst = obj as THREE.InstancedMesh;
-    if (inst.isInstancedMesh && inst.geometry) {
-      const attr = ensureInstancedWetExposureAttr(inst);
-      (attr.array as Float32Array).fill(clamped);
-      attr.needsUpdate = true;
-      return;
-    }
-    const childRef = ENTITY_EXPOSURE_REFS.get(obj);
-    if (childRef && childRef !== ref) childRef.value = clamped;
-  });
-}
-
 /** Samples roof occlusion at a dynamic entity's world position and updates its exposure ref and descendants. */
 export function syncDynamicEntityWetExposure(
   root: THREE.Object3D,

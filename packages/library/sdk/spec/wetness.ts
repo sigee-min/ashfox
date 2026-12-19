@@ -82,23 +82,6 @@ const WETNESS_SUBSTEP_SEC = 0.25;
 /** Sub-step ceiling so pathological `dt` stays bounded; the integrator stays stable beyond it. */
 const WETNESS_MAX_SUBSTEPS = 2048;
 
-/**
- * Exact solution of `y' = (g(t) - y) / timeSec` over `dt` when the target `g`
- * moves linearly from `g0` to `g1`; reduces to plain exponential decay when
- * the target is constant.
- */
-const approachMoving = (
-  y0: number,
-  g0: number,
-  g1: number,
-  dt: number,
-  timeSec: number,
-): number => {
-  const decay = Math.exp(-dt / timeSec);
-  const lag = ((g1 - g0) * timeSec * (1 - decay)) / dt;
-  return g1 + (y0 - g0) * decay - lag;
-};
-
 /** Advances `y` toward a linearly moving target with separate rise and fall time constants. */
 const approachAsymmetric = (
   y0: number,
@@ -107,7 +90,11 @@ const approachAsymmetric = (
   dt: number,
   riseSec: number,
   fallSec: number,
-): number => approachMoving(y0, g0, g1, dt, (g0 + g1) / 2 > y0 ? riseSec : fallSec);
+): number => {
+  const timeSec = (g0 + g1) / 2 > y0 ? riseSec : fallSec;
+  const decay = Math.exp(-dt / timeSec);
+  return g1 + (y0 - g0) * decay - ((g1 - g0) * timeSec * (1 - decay)) / dt;
+};
 
 export const puddleTargetFor = (
   wetness: number,
@@ -379,42 +366,40 @@ function shelterAxisRange(
   return [mid, mid];
 }
 
-function buildShelterColumnGrid(colliders: readonly WetShelterBox[]): ShelterColumnGrid | null {
-  const boxes = colliders.filter((c) => SHELTER_KINDS.has(c.kind));
-  if (boxes.length === 0) return null;
-  let [minX, maxX, minZ, maxZ] = [Infinity, -Infinity, Infinity, -Infinity];
-  for (const c of boxes) {
-    if (c.min[0] < minX) minX = c.min[0];
-    if (c.max[0] > maxX) maxX = c.max[0];
-    if (c.min[2] < minZ) minZ = c.min[2];
-    if (c.max[2] > maxZ) maxZ = c.max[2];
-  }
-  const span = Math.max(SHELTER_CELL_M, maxX - minX, maxZ - minZ);
-  const cellSize = Math.max(SHELTER_CELL_M, Math.ceil((span / SHELTER_MAX_GRID_DIM) * 2) * 0.5);
-  const originX = Math.floor(minX / cellSize) * cellSize;
-  const originZ = Math.floor(minZ / cellSize) * cellSize;
-  const cols = Math.max(1, Math.ceil((maxX - originX) / cellSize));
-  const rows = Math.max(1, Math.ceil((maxZ - originZ) / cellSize));
-  const maxTopY = new Float32Array(cols * rows).fill(-Infinity);
-  for (const c of boxes) {
-    const [gx0, gx1] = shelterAxisRange(c.min[0], c.max[0], originX, cellSize, cols);
-    const [gz0, gz1] = shelterAxisRange(c.min[2], c.max[2], originZ, cellSize, rows);
-    const topY = c.max[1];
-    for (let gz = gz0; gz <= gz1; gz += 1) {
-      const rowOff = gz * cols;
-      for (let gx = gx0; gx <= gx1; gx += 1) {
-        if (topY > maxTopY[rowOff + gx]!) maxTopY[rowOff + gx] = topY;
-      }
-    }
-  }
-  return { minX: originX, minZ: originZ, cellSize, cols, rows, maxTopY };
-}
-
 export function getShelterColumnGrid(
   colliders: readonly WetShelterBox[],
 ): ShelterColumnGrid | null {
   if (SHELTER_GRID_CACHE.has(colliders)) return SHELTER_GRID_CACHE.get(colliders) ?? null;
-  const grid = buildShelterColumnGrid(colliders);
+  const boxes = colliders.filter((c) => SHELTER_KINDS.has(c.kind));
+  let grid: ShelterColumnGrid | null = null;
+  if (boxes.length > 0) {
+    let [minX, maxX, minZ, maxZ] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (const c of boxes) {
+      if (c.min[0] < minX) minX = c.min[0];
+      if (c.max[0] > maxX) maxX = c.max[0];
+      if (c.min[2] < minZ) minZ = c.min[2];
+      if (c.max[2] > maxZ) maxZ = c.max[2];
+    }
+    const span = Math.max(SHELTER_CELL_M, maxX - minX, maxZ - minZ);
+    const cellSize = Math.max(SHELTER_CELL_M, Math.ceil((span / SHELTER_MAX_GRID_DIM) * 2) * 0.5);
+    const originX = Math.floor(minX / cellSize) * cellSize;
+    const originZ = Math.floor(minZ / cellSize) * cellSize;
+    const cols = Math.max(1, Math.ceil((maxX - originX) / cellSize));
+    const rows = Math.max(1, Math.ceil((maxZ - originZ) / cellSize));
+    const maxTopY = new Float32Array(cols * rows).fill(-Infinity);
+    for (const c of boxes) {
+      const [gx0, gx1] = shelterAxisRange(c.min[0], c.max[0], originX, cellSize, cols);
+      const [gz0, gz1] = shelterAxisRange(c.min[2], c.max[2], originZ, cellSize, rows);
+      const topY = c.max[1];
+      for (let gz = gz0; gz <= gz1; gz += 1) {
+        const rowOff = gz * cols;
+        for (let gx = gx0; gx <= gx1; gx += 1) {
+          if (topY > maxTopY[rowOff + gx]!) maxTopY[rowOff + gx] = topY;
+        }
+      }
+    }
+    grid = { minX: originX, minZ: originZ, cellSize, cols, rows, maxTopY };
+  }
   SHELTER_GRID_CACHE.set(colliders, grid);
   return grid;
 }

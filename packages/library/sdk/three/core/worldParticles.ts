@@ -20,26 +20,14 @@ import { threeAdapter } from './adapter';
 import { lifeHash, type LifeGroundPoint } from './worldLifeWalk';
 import { refreshWorldTransform, WorldFrameClock } from './worldFrame';
 
-export type AmbientEngineKinematics = AmbientPresetRule['motion'];
-export const AMBIENT_ENGINE_KINEMATICS = Object.freeze(
+const AMBIENT_ENGINE_KINEMATICS = Object.freeze(
   Object.fromEntries(
     (Object.keys(effectRules) as (keyof typeof effectRules)[]).map((id) => [
       id,
       effectRules[id].motion,
     ]),
-  ) as Record<AmbientPresetId, AmbientEngineKinematics>,
+  ) as Record<AmbientPresetId, AmbientPresetRule['motion']>,
 );
-
-export interface AshfoxWorldParticleStats {
-  readonly quality: LookQualityTier;
-  readonly maxParticles: number;
-  readonly maxDrawCalls: number;
-  readonly maxDistanceM: number;
-  readonly totalEmitters: number;
-  readonly visibleEmitters: number;
-  readonly visibleParticles: number;
-  readonly drawCalls: number;
-}
 
 /** Single-authority shared particle budget coordinating ambient emitters and weather VFX. */
 export interface WorldParticleBudget {
@@ -108,15 +96,6 @@ export function createWorldParticleBudget(
   };
 }
 
-export interface AshfoxWorldParticlesOptions {
-  readonly quality?: LookQualityTier;
-  readonly tuning?: AmbientTuningSpec;
-  /** Resolved authored presets from `worldState.life.ambientPresets` (`std/core/vfx/ambient.ashfox`). */
-  readonly presets?: WorldAmbientPresetMap;
-  /** Shared particle budget coordinating ambient emitters with camera-local weather VFX. */
-  readonly particleBudget?: WorldParticleBudget;
-}
-
 export type WorldLifeUpdateFn = (
   dt: number,
   timeStage: string,
@@ -133,7 +112,16 @@ export interface AshfoxWorldParticlesController {
   setQuality(tier: LookQualityTier): void;
   /** Reset particle clock and culling state for an independent still capture. */
   reset(): void;
-  getStats(): AshfoxWorldParticleStats;
+  getStats(): {
+    readonly quality: LookQualityTier;
+    readonly maxParticles: number;
+    readonly maxDrawCalls: number;
+    readonly maxDistanceM: number;
+    readonly totalEmitters: number;
+    readonly visibleEmitters: number;
+    readonly visibleParticles: number;
+    readonly drawCalls: number;
+  };
   dispose(): void;
 }
 
@@ -220,7 +208,7 @@ function packAmbientEmitter(
   bucketIndex: number,
   emitter: WorldAmbientEmitter,
   preset: WorldAmbientPreset,
-  kinematics: AmbientEngineKinematics,
+  kinematics: AmbientPresetRule['motion'],
   tuning: AmbientTuningSpec,
   c: THREE.Color,
 ): PackedAmbientEmitter {
@@ -634,7 +622,12 @@ function syncParticleBuckets(
 export function createWorldParticlesController(
   root: THREE.Object3D,
   emitters: readonly WorldAmbientEmitter[] | undefined,
-  options: AshfoxWorldParticlesOptions = {},
+  options: {
+    readonly quality?: LookQualityTier;
+    readonly tuning?: AmbientTuningSpec;
+    readonly presets?: WorldAmbientPresetMap;
+    readonly particleBudget?: WorldParticleBudget;
+  } = {},
 ): AshfoxWorldParticlesController {
   const tuning = options.tuning ?? WORLD_AMBIENT_TUNING;
   const sharedBudget =

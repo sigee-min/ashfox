@@ -5,11 +5,8 @@ import * as THREE from 'three';
 /** Samples the highest occluder Y at world `(wx, wz)` (roof, bridge, canopy, or ground). */
 export type WeatherOcclusionHeightQuery = (wx: number, wz: number) => number;
 
-export type WeatherOcclusionStats = AshfoxWorldWeatherOcclusionStats;
-
 export const WEATHER_OCCLUSION_RES = WEATHER_GRID.resolution;
 export const WEATHER_OCCLUSION_SPAN_M = WEATHER_GRID.span;
-export const WEATHER_OCCLUSION_CELL_M = WEATHER_OCCLUSION_SPAN_M / WEATHER_OCCLUSION_RES;
 const MAX_SPLASH_SLOPE_M = WEATHER_GRID.maxSplashSlope;
 const HEIGHT_MIN_DEFAULT = -32;
 const HEIGHT_MAX_DEFAULT = 160;
@@ -141,7 +138,7 @@ export class WeatherOcclusionMap {
     return this.data[base + 3]! > 127 && this.data[base + 2]! > 127;
   }
 
-  getStats(): WeatherOcclusionStats {
+  getStats(): AshfoxWorldWeatherOcclusionStats {
     return {
       allocated: this.texture !== undefined,
       resolution: this.res,
