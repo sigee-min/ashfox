@@ -51,6 +51,9 @@ export const MOLDING_STYLES = [
 ] as const;
 export type MoldingStyle = (typeof MOLDING_STYLES)[number];
 
+export const DRAPERY_TARGETS = ['windows', 'doors', 'ceiling_span', 'wall', 'shelf'] as const;
+export type InteriorDraperyTarget = (typeof DRAPERY_TARGETS)[number];
+
 const MOUNT_SURFACES = ['floor', 'wall', 'ceiling', 'counter_top', 'alcove'] as const;
 export type MountSurface = (typeof MOUNT_SURFACES)[number];
 
@@ -160,7 +163,7 @@ export interface InteriorPropAst {
 export interface InteriorDraperyAst {
   readonly id: string;
   readonly kind: (typeof interiorKinds.drapery)[number];
-  readonly on_target: string;
+  readonly on_target: InteriorDraperyTarget;
   readonly from_16?: readonly [number, number, number];
   readonly to_16?: readonly [number, number, number];
   readonly facing?: CardinalFacing;

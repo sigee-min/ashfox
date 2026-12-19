@@ -23,7 +23,6 @@ import {
   InteriorContractError,
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorDraperySpec,
-  type InteriorDraperyTarget,
   type InteriorPropSpec,
   type InteriorRoomInput,
   type InteriorRoomPalette,
@@ -503,7 +502,7 @@ const lowerDrapery = (
         return {
           id: `${d.id}_${i}`,
           kind: d.kind,
-          on_target: d.on_target as InteriorDraperyTarget,
+          on_target: d.on_target,
           from_16: [op.from[0] * u + offX, (op.to[1] + 1) * u, op.from[2] * u + offZ],
           to_16: [(op.to[0] + 1) * u + offX, op.from[1] * u, (op.to[2] + 1) * u + offZ],
           sag_16: d.sag_16 ?? 4,
@@ -534,7 +533,7 @@ const lowerDrapery = (
     {
       id: d.id,
       kind: d.kind,
-      on_target: d.on_target as InteriorDraperyTarget,
+      on_target: d.on_target,
       from_16: d.from_16 ?? localFrom,
       to_16: d.to_16 ?? localTo,
       sag_16: d.sag_16 ?? (hasExplicit ? 4 : 6),

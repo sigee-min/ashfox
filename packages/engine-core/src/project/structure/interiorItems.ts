@@ -13,7 +13,6 @@ import {
   asIntVec2,
   asNum,
   asOptFacing,
-  asOptStr,
   asStr,
   asSubvoxel16,
   failAst,
@@ -22,8 +21,10 @@ import {
   type AttrEntry,
 } from './grammar';
 import {
+  DRAPERY_TARGETS,
   FLOOR_PATTERN_STYLES,
   type InteriorDraperyAst,
+  type InteriorDraperyTarget,
   type InteriorGroupAst,
   type InteriorStoryAst,
   type InteriorSubItemAst,
@@ -296,16 +297,43 @@ const readPartitionBounds = (
   };
 };
 
+const atValueSpan = (entry: AttrEntry): AttrEntry => ({ ...entry, span: entry.source.span });
+
+const readPartitionAxis = (attrs: Record<string, AttrEntry>, file: string): 'x' | 'z' => {
+  const onFacing = attrs.on
+    ? asFacing(file, attrs.on.source.span, atValueSpan(attrs.on))
+    : undefined;
+  const derivedAxis =
+    onFacing === undefined ? undefined : onFacing === 'east' || onFacing === 'west' ? 'z' : 'x';
+  const explicitAxis = attrs.axis
+    ? enumField(
+        asStr(file, attrs.axis.source.span, atValueSpan(attrs.axis), 'axis = x|z'),
+        ['x', 'z'],
+        file,
+        attrs.axis.source.span,
+        'axis = x|z',
+        failAst,
+      )
+    : undefined;
+  if (explicitAxis !== undefined && derivedAxis !== undefined && explicitAxis !== derivedAxis) {
+    failAst(
+      file,
+      attrs.axis!.source.span,
+      `axis = ${derivedAxis} (matching on = ${onFacing})`,
+      explicitAxis,
+      [derivedAxis],
+    );
+  }
+  return explicitAxis ?? derivedAxis ?? 'x';
+};
+
 export const parsePartition = (
   stmt: AshfoxNamedBlock,
   file: string,
   seq: { count: number },
 ): InteriorVolumeAst => {
   const attrs = attributes(stmt.block, file, fields.partition);
-  const axis = (attrs.axis?.value ??
-    (attrs.on?.value === 'east' || attrs.on?.value === 'west' ? 'z' : 'x')) as 'x' | 'z';
-  if (axis !== 'x' && axis !== 'z')
-    failAst(file, stmt.span, 'axis = x|z', String(axis), ['x', 'z']);
+  const axis = readPartitionAxis(attrs, file);
   return {
     kind: 'partition',
     id: nextId(seq, 'partition', stmt.name),
@@ -421,10 +449,20 @@ export const parseDrapery = (
     'split_panels',
     MAX_DRAPERY_PANELS,
   );
+  const on_target: InteriorDraperyTarget = attrs.on
+    ? enumField(
+        asStr(file, attrs.on.source.span, atValueSpan(attrs.on), DRAPERY_TARGETS.join('|')),
+        DRAPERY_TARGETS,
+        file,
+        attrs.on.source.span,
+        DRAPERY_TARGETS.join('|'),
+        failAst,
+      )
+    : 'windows';
   return {
     id: nextId(seq, 'drape', null),
     kind,
-    on_target: asOptStr(file, stmt.span, attrs.on, 'on') ?? 'windows',
+    on_target,
     ...(from16 ? { from_16: from16 } : {}),
     ...(to16 ? { to_16: to16 } : {}),
     ...(attrs.facing ? { facing: asOptFacing(file, stmt.span, attrs.facing) } : {}),
