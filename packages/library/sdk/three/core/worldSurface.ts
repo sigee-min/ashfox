@@ -1,9 +1,15 @@
 import * as THREE from 'three';
-import { SURFACE_CLASSES, type SurfaceClassSpec } from '../../spec/surface';
+import {
+  SURFACE_CLASS_INDEX,
+  SURFACE_CLASS_OPTICS,
+  SURFACE_VARIATION_MASK,
+  type SurfaceClassId,
+  type SurfaceVariation,
+} from '../../spec/surface';
 import { ASHFOX_SURFACE_CLASS_COUNT, MAX_ASHFOX_SURFACE_LAYERS } from './adapter';
 
-export type AshfoxTerrainSurfaceVariation = 'rot4' | 'mirror' | 'offset' | 'none';
-export type AshfoxTerrainSurfaceClassId = keyof typeof SURFACE_CLASSES;
+export type AshfoxTerrainSurfaceVariation = SurfaceVariation;
+export type AshfoxTerrainSurfaceClassId = SurfaceClassId;
 
 export interface AshfoxTerrainSurfaceLayerMeta {
   readonly wet: boolean;
@@ -16,54 +22,23 @@ export interface AshfoxTerrainSurfaceLayerMeta {
   readonly weatheringClass?: string;
 }
 
-const SURFACE_CLASS_INDEX: Readonly<Record<AshfoxTerrainSurfaceClassId, number>> = Object.freeze({
-  stone: 0,
-  brick: 1,
-  cobble: 2,
-  plaster: 3,
-  wood: 4,
-  metal: 5,
-  glass: 6,
-  ceramic_tile: 7,
-  soil: 8,
-  foliage: 9,
-});
-
-const packClassOptics = (spec: SurfaceClassSpec<number | 'albedo'>): THREE.Vector4 =>
-  new THREE.Vector4(
-    spec.f0 === 'albedo' ? -1 : spec.f0,
-    spec.microRoughnessAmp,
-    spec.clearcoat,
-    spec.clearcoatRoughness,
-  );
-
 /** Packed per-class optical table uploaded once per program: (f0|-1, microRoughnessAmp, clearcoat, clearcoatRoughness). */
-export const ASHFOX_SURFACE_CLASS_UNIFORMS: readonly THREE.Vector4[] = Object.freeze([
-  packClassOptics(SURFACE_CLASSES.stone),
-  packClassOptics(SURFACE_CLASSES.brick),
-  packClassOptics(SURFACE_CLASSES.cobble),
-  packClassOptics(SURFACE_CLASSES.plaster),
-  packClassOptics(SURFACE_CLASSES.wood),
-  packClassOptics(SURFACE_CLASSES.metal),
-  packClassOptics(SURFACE_CLASSES.glass),
-  packClassOptics(SURFACE_CLASSES.ceramic_tile),
-  packClassOptics(SURFACE_CLASSES.soil),
-  packClassOptics(SURFACE_CLASSES.foliage),
-]);
+export const ASHFOX_SURFACE_CLASS_UNIFORMS: readonly THREE.Vector4[] = Object.freeze(
+  SURFACE_CLASS_OPTICS.map(([x, y, z, w]) => new THREE.Vector4(x, y, z, w)),
+);
 
-/** Encodes a terrain layer variation mode into the shader-core bitmask (1=rot4, 2=mirror, 4=offset). */
+/** Encodes a terrain layer variation mode into the shader-core bitmask. */
 export function terrainVariationToMask(variation?: AshfoxTerrainSurfaceVariation): number {
-  if (variation === 'rot4') return 1;
-  if (variation === 'mirror') return 2;
-  if (variation === 'offset') return 4;
-  return 0;
+  return variation && Object.hasOwn(SURFACE_VARIATION_MASK, variation)
+    ? SURFACE_VARIATION_MASK[variation]
+    : 0;
 }
 
 /** Resolves a surface class id to its deterministic index in `ASHFOX_SURFACE_CLASS_UNIFORMS`. */
 export function terrainSurfaceClassIndex(surfaceClass?: AshfoxTerrainSurfaceClassId): number {
-  if (!surfaceClass) return 0;
+  if (!surfaceClass || !Object.hasOwn(SURFACE_CLASS_INDEX, surfaceClass)) return 0;
   const idx = SURFACE_CLASS_INDEX[surfaceClass];
-  return idx !== undefined && idx < ASHFOX_SURFACE_CLASS_COUNT ? idx : 0;
+  return idx < ASHFOX_SURFACE_CLASS_COUNT ? idx : 0;
 }
 
 /**

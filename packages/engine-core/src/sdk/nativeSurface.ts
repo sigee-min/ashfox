@@ -1,13 +1,15 @@
 import {
   SURFACE_CLASSES,
+  SURFACE_CLASS_IDS,
+  SURFACE_CLASS_OPTICS,
   SURFACE_TUNING,
+  SURFACE_VARIATION_MASK,
   WEATHERING_CLASSES,
 } from '../../../library/sdk/spec/surface';
 import { WORLD_FACE_EDGE } from '../../../library/sdk/spec/worldManifest';
 import { translateHlsl } from '../../../library/sdk/shader-core/emit';
 
-export const surfaceIds = Object.keys(SURFACE_CLASSES);
-export const surfaceVariation = { none: 0, rot4: 1, mirror: 2, offset: 4 };
+export { SURFACE_CLASS_IDS as surfaceIds, SURFACE_VARIATION_MASK as surfaceVariation };
 const f = (n: number) => (Number.isInteger(n) ? n + '.0' : String(n));
 const vector = (values: readonly number[]) =>
   'vec' + values.length + '(' + values.map(f).join(', ') + ')';
@@ -15,16 +17,10 @@ export function nativeSurface(
   dialect: 'hlsl' | 'gdshader',
   t = SURFACE_TUNING,
   edge = WORLD_FACE_EDGE,
-  classes = SURFACE_CLASSES,
 ) {
-  const optics = Object.values(classes).map((c, i) => {
-    const values = [
-      c.f0 === 'albedo' ? -1 : c.f0,
-      c.microRoughnessAmp,
-      c.clearcoat,
-      c.clearcoatRoughness,
-    ];
-    return `if (id == ${i}) { climate = ${WEATHERING_CLASSES.indexOf(c.weatheringClass)}; return ${vector(values)}; }`;
+  const optics = SURFACE_CLASS_IDS.map((id, i) => {
+    const climate = WEATHERING_CLASSES.indexOf(SURFACE_CLASSES[id].weatheringClass);
+    return `if (id == ${i}) { climate = ${climate}; return ${vector(SURFACE_CLASS_OPTICS[i]!)}; }`;
   });
   const responses = WEATHERING_CLASSES.map(
     (name, i) => `if (id == ${i}) return ${vector(t.weatherResponse[name])};`,
