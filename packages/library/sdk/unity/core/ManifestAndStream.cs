@@ -164,8 +164,42 @@ namespace Ashfox.Runtime
 
     [Serializable] public sealed class AshfoxWorldTimeStage { public string stage = ""; public float sunElevationDeg; public float sunAzimuthDeg; public string skyColor = ""; public string horizonColor = ""; public string fogColor = ""; public float fogDensity; public float[] ambientRgb = Array.Empty<float>(); }
     [Serializable] public struct AshfoxWetnessState { public float rainIntensity; public float surfaceWetness; public float puddleCoverage; }
-    [Serializable] public sealed class WeatherResponse { public float wetness, cloud; public string impact; }
-    [Serializable] public sealed class AshfoxWorldWeatherPreset { public WeatherResponse response; public string preset = "clear"; public string[] climates = Array.Empty<string>(); public float fogMultiplier = 1f; public float windSpeed; public string precipKind, precipPreset; public float precipIntensity; }
+    [Serializable] public sealed class WeatherResponse
+    {
+        public float wetness, cloud, rain, puddleLevel, rippleRate;
+        public string impact;
+        [NonSerialized] public bool hasRain, hasPuddleLevel, hasRippleRate;
+
+        internal void Bind(Dictionary<string, object> raw)
+        {
+            wetness = (float)(double)raw["wetness"];
+            cloud = (float)(double)raw["cloud"];
+            impact = raw["impact"] as string;
+            hasRain = raw.TryGetValue("rain", out var rv);
+            rain = hasRain ? (float)(double)rv : 0f;
+            hasPuddleLevel = raw.TryGetValue("puddleLevel", out var pv);
+            puddleLevel = hasPuddleLevel ? (float)(double)pv : 0f;
+            hasRippleRate = raw.TryGetValue("rippleRate", out var hv);
+            rippleRate = hasRippleRate ? (float)(double)hv : 0f;
+        }
+    }
+    [Serializable] public sealed class AshfoxWorldWeatherPreset
+    {
+        public WeatherResponse response;
+        public string preset = "clear";
+        public string[] climates = Array.Empty<string>();
+        public float fogMultiplier = 1f;
+        public float windSpeed;
+        public string precipKind, precipPreset;
+        public float precipIntensity;
+
+        internal void Bind(Dictionary<string, object> raw)
+        {
+            if (!raw.TryGetValue("response", out var rv) || !(rv is Dictionary<string, object> dict)) { response = null; return; }
+            response = new WeatherResponse();
+            response.Bind(dict);
+        }
+    }
     [Serializable] public sealed class AshfoxWorldNightLight
     {
         private static readonly Dictionary<string, double> FixtureWeights = new Dictionary<string, double>

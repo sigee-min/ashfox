@@ -78,6 +78,8 @@ class AshfoxWorldWire:
 		var sections := {"grade": LOOK_GRADE, "clouds": LOOK_CLOUDS}
 		if doc.has("valleyMist"):
 			sections.valleyMist = LOOK_VALLEY_MIST
+		if doc.has("weather"):
+			sections.weather = LOOK_WEATHER
 		if nested:
 			sections.merge({"sky": LOOK_SKY, "sun": LOOK_SUN, "bounce": LOOK_BOUNCE, "fog": LOOK_FOG})
 		for key in sections:
@@ -100,6 +102,10 @@ class AshfoxWorldWire:
 			return label + " cloud coverage outside [0,1]"
 		if doc.has("valleyMist") and (doc.valleyMist.density < 0 or doc.valleyMist.density > 1):
 			return label + " mist density outside [0,1]"
+		if doc.has("weather"):
+			for key in ["rain", "wetness", "puddleLevel"]:
+				if doc.weather[key] > 1:
+					return label + ".weather." + key + " must be in [0, 1]"
 		return ""
 
 	# @ashfox:ambient-wire

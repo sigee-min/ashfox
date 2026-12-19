@@ -212,6 +212,9 @@
             Shader.SetGlobalColor("_AshfoxHorizonColor", horizon);
             Shader.SetGlobalFloat("_AshfoxFogDensity", fogDensity);
             Shader.SetGlobalFloat("_AshfoxFogHeightFalloff", Look?.fogHeightFalloff ?? Atmo.defaultFogHeightFalloff);
+            var clouds = Look?.clouds;
+            _cloudDensity = clouds != null && clouds.hasDensity ? Mathf.Max(0f, clouds.density) : Atmo.defaultCloudDensity;
+            _cloudContrast = clouds != null && clouds.hasContrast ? Mathf.Max(0f, clouds.contrast) : Atmo.defaultCloudContrast;
             Shader.SetGlobalFloat("_AshfoxFogRefY", Manifest.seaLevel);
             var mist = Look?.valleyMist;
             Shader.SetGlobalVector("_AshfoxValleyMist", new Vector4(mist?.altitude ?? 0f,

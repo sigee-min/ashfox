@@ -221,7 +221,33 @@
     [Serializable] public sealed class AshfoxWorldZone { public string name = ""; public string kind = ""; public AshfoxWorldZoneBounds bounds = new AshfoxWorldZoneBounds(); public float danger; public AshfoxWorldEncounterSpec encounter; [NonSerialized] public readonly List<Vector3> spawnPoints = new List<Vector3>(); }
     [Serializable] public sealed class AshfoxWorldPlayableBounds { public float[] min = Array.Empty<float>(); public float[] max = Array.Empty<float>(); }
     [Serializable] public sealed class AshfoxGrade { public float[] coolRgb, warmRgb; }
-    [Serializable] public sealed class AshfoxClouds { public float coverage, altitude; }
+    [Serializable] public sealed class AshfoxClouds
+    {
+        public float coverage, altitude, density, contrast;
+        [NonSerialized] public bool hasDensity, hasContrast;
+
+        internal void Bind(Dictionary<string, object> raw)
+        {
+            coverage = (float)(double)raw["coverage"];
+            altitude = (float)(double)raw["altitude"];
+            hasDensity = raw.TryGetValue("density", out var dv);
+            density = hasDensity ? (float)(double)dv : 0f;
+            hasContrast = raw.TryGetValue("contrast", out var cv);
+            contrast = hasContrast ? (float)(double)cv : 0f;
+        }
+    }
+    [Serializable] public sealed class AshfoxWeather
+    {
+        public float rain, wetness, puddleLevel, rippleRate;
+
+        internal void Bind(Dictionary<string, object> raw)
+        {
+            rain = (float)(double)raw["rain"];
+            wetness = (float)(double)raw["wetness"];
+            puddleLevel = (float)(double)raw["puddleLevel"];
+            rippleRate = (float)(double)raw["rippleRate"];
+        }
+    }
     [Serializable] public sealed class AshfoxValleyMist { public float altitude, density; }
     [Serializable] public sealed class AshfoxAtmosphere
     {
@@ -232,6 +258,22 @@
         public AshfoxGrade grade;
         public AshfoxClouds clouds;
         public AshfoxValleyMist valleyMist;
+        public AshfoxWeather weather;
+
+        internal void BindWeatherAndClouds(Dictionary<string, object> raw)
+        {
+            if (raw.TryGetValue("clouds", out var cv) && cv is Dictionary<string, object> cd)
+            {
+                if (clouds == null) clouds = new AshfoxClouds();
+                clouds.Bind(cd);
+            }
+            if (raw.TryGetValue("weather", out var wv) && wv is Dictionary<string, object> wd)
+            {
+                if (weather == null) weather = new AshfoxWeather();
+                weather.Bind(wd);
+            }
+            else weather = null;
+        }
     }
     [Serializable] public sealed class AshfoxWorldCameraSpawn { public ResolvedCamera camera { get; internal set; } public float[] position = Array.Empty<float>(); public float[] target = Array.Empty<float>(); public float fovDeg = 46f; public float minDistance = 6f; public float maxDistance = 300f; }
     [Serializable] public sealed class AshfoxWorldManifest
@@ -305,6 +347,7 @@
             ActiveWeather = manifest.worldState?.weatherPresets != null && manifest.worldState.weatherPresets.Length > 0 ? manifest.worldState.weatherPresets[0].preset : "clear";
             (_waterSkyColor, _waterHorizonColor) = ReadAtmosphereSkyColors(ResolveActiveTimeStage());
             BuildAmbient(manifest.worldState?.life);
+            ApplyLookWeather();
             Root = new GameObject("world_" + manifest.id); Root.transform.SetParent(parent, false);
         }
         private static float SampleHeight01(byte[] heightBin, int n, float fx, float fz)

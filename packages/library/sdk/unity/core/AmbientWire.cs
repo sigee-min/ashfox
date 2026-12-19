@@ -52,7 +52,13 @@
             string err = RecordError(value, WeatherResponseFields, label, false);
             if (err != null) return err;
             var r = (Dictionary<string, object>)value;
-            if (r.Count != 3 || !r.ContainsKey("impact") || (double)r["wetness"] > 1 || (double)r["cloud"] > 1)
+            foreach (var key in r.Keys)
+                if (key != "impact" && Array.FindIndex(WeatherResponseFields, f => f.Key == key) < 0)
+                    return label + " has unknown field '" + key + "'";
+            if (!r.ContainsKey("impact") || (r["impact"] != null && (!(r["impact"] is string imp) || imp.Length == 0)) ||
+                (double)r["wetness"] > 1 || (double)r["cloud"] > 1 ||
+                (r.ContainsKey("rain") && (double)r["rain"] > 1) ||
+                (r.ContainsKey("puddleLevel") && (double)r["puddleLevel"] > 1))
                 return label + " invalid response";
             if (!row.TryGetValue("precipPreset", out object effect) || effect == null)
                 return r["impact"] == null ? null : label + " impact requires precipitation";

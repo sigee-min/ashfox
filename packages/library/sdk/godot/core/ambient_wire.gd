@@ -47,10 +47,15 @@
 			if row.has("response"):
 				var r: Dictionary = row.response
 				var label := "worldState.weatherPresets[%d].response" % i
+				for key in r:
+					if not WEATHER_RESPONSE_FIELDS.has(key) and key != "impact":
+						return "%s has unknown field '%s'" % [label, key]
 				err = _record_error(r, WEATHER_RESPONSE_FIELDS, label, false)
 				if err != "":
 					return err
-				if r.size() != 3 or not r.has("impact") or r.wetness > 1 or r.cloud > 1:
+				var bad_impact: bool = not r.has("impact") or (r.impact != null and (typeof(r.impact) != TYPE_STRING or String(r.impact).is_empty()))
+				var bad_unit: bool = r.wetness > 1 or r.cloud > 1 or (r.has("rain") and r.rain > 1) or (r.has("puddleLevel") and r.puddleLevel > 1)
+				if bad_impact or bad_unit:
 					return label + " invalid response"
 				var effect = row.get("precipPreset")
 				if effect == null and r.impact != null:

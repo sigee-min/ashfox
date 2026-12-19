@@ -59,9 +59,10 @@ float ashfoxRayleighPhase(float cosTheta) {
   return 0.0596831 * (1.0 + cosTheta * cosTheta);
 }
 
-float ashfoxHgPhase(float cosTheta, float g) {
+// Cornette-Shanks Mie phase function matching aerial perspective forward scattering.
+float ashfoxMiePhase(float cosTheta, float g) {
   float g2 = g * g;
-  return (1.0 - g2) / (4.0 * 3.1415926 * pow(max(1.0 + g2 - 2.0 * g * cosTheta, 0.001), 1.5));
+  return 0.1193662 * (1.0 - g2) * (1.0 + cosTheta * cosTheta) / ((2.0 + g2) * pow(max(1.0 + g2 - 2.0 * g * cosTheta, 0.001), 1.5));
 }
 
 // Analytic distance from radius r along direction cosine mu to concentric sphere of radius targetR.
@@ -111,7 +112,6 @@ vec3 ashfoxEvalPhysicalSky(
   float tMax = ashfoxAtmoRayDist(r0, mu, 6420.0);
   float cosTheta = clamp(dot(dir, sunDir), -1.0, 1.0);
   float phaseR = ashfoxRayleighPhase(cosTheta);
-  float phaseM = ashfoxHgPhase(cosTheta, 0.76);
 
   vec3 betaR = vec3(0.005802, 0.013558, 0.0331);
   float mieScale = 0.65 + clamp(mieHalo, 0.0, 2.0) * 1.45;
@@ -149,7 +149,11 @@ vec3 ashfoxEvalPhysicalSky(
     sumM += trans * dM;
   }
 
-  vec3 scatter = (sumR * betaR * phaseR + sumM * (betaMScat * phaseM)) * 18.0 * sunColor * sunLift;
+  vec3 rTerm = sumR * betaR * (18.0 * sunColor * sunLift);
+  vec3 mTerm = sumM * (betaMScat * 18.0 * sunColor * sunLift);
+  float mieRatio = length(mTerm) / max(length(rTerm) + length(mTerm), 0.0001);
+  float mieG = clamp(0.76 + 0.06 * smoothstep(0.18, 0.45, mieRatio), 0.72, 0.86);
+  vec3 scatter = rTerm * phaseR + mTerm * ashfoxMiePhase(cosTheta, mieG);
   float lowHorizon = exp(-mu * 5.5) * smoothstep(-0.08, 0.04, sunDir.y) * clamp(alpenglow, 0.0, 1.5);
   scatter += sunColor * vec3(0.24, 0.11, 0.03) * lowHorizon * (0.4 + 0.6 * max(cosTheta, 0.0));
 
@@ -190,12 +194,12 @@ vec4 ashfoxEvalCloudLayers(
   float cloudDay = smoothstep(0.04, 0.42, skyLum);
   float sdRaw = clamp(dot(dir, sunDir), -1.0, 1.0);
   float sd = max(sdRaw, 0.0);
-  float forward = pow(sd, 4.0) * 0.34 + ashfoxHgPhase(sdRaw, 0.68) * 0.14;
+  float forward = pow(sd, 6.0) * 0.52 + ashfoxMiePhase(sdRaw, 0.78) * 0.16;
   float kContrast = max(contrast, 0.0);
-  vec3 dayTop = mix(vec3(1.0, 0.99, 0.97), sunColor * 1.08, 0.28) * (1.0 + forward);
+  vec3 dayTop = mix(vec3(1.0, 0.99, 0.96), sunColor * 1.14, 0.32) * (1.0 + forward);
   vec3 cloudTop = mix(mix(skyHorizon * 1.35, skyZenith * 1.65, 0.45), dayTop, cloudDay);
-  vec3 dayShade = mix(vec3(0.32, 0.40, 0.54), skyZenith, 0.42) * 0.72;
-  vec3 cloudShade = mix(skyZenith * 0.78, dayShade, cloudDay);
+  vec3 dayShade = mix(vec3(0.18, 0.24, 0.36), skyZenith * 0.85, 0.38) * 0.62;
+  vec3 cloudShade = mix(skyZenith * 0.68, dayShade, cloudDay);
   // Storm-deck darkening scales smoothly with optical density via Beer-Lambert attenuation.
   float stormAtten = exp(-max(optDensity - 1.0, 0.0) * 0.45 * coverage);
   cloudTop *= mix(0.68, 1.0, stormAtten);
@@ -221,7 +225,7 @@ vec4 ashfoxEvalCloudLayers(
     float thr1 = 0.69 - coverage * 0.36;
     float d1 = smoothstep(thr1, thr1 + 0.16, n1);
     float a1 = 1.0 - exp(-d1 * optDensity * 1.02);
-    float s1 = clamp(smoothstep(0.42, 0.78, n1) * (0.65 + 0.35 * kContrast), 0.0, 1.0);
+    float s1 = clamp(smoothstep(0.38, 0.74, n1) * (0.72 + 0.42 * kContrast), 0.0, 1.0);
     vec3 c1 = mix(cloudTop * 0.98, cloudShade * 1.04, s1);
     accCol = mix(accCol, c1, a1);
     accAlpha = a1 + accAlpha * (1.0 - a1);
@@ -229,16 +233,16 @@ vec4 ashfoxEvalCloudLayers(
 
   vec2 uv0 = (dir.xz / (dir.y + 0.16)) * (0.42 / altScale) + vec2(time * 0.009, time * 0.0035);
   float n0 = ashfoxCloudFbm3(uv0);
-  float n0Sun = ashfoxCloudFbm3(uv0 + sunDir.xz * 0.06);
+  float n0Sun = ashfoxCloudFbm3(uv0 + sunDir.xz * 0.085);
   float thr0 = 0.66 - coverage * 0.42;
   float d0 = smoothstep(thr0, thr0 + 0.14, n0);
   float a0 = 1.0 - exp(-d0 * optDensity * 1.65);
-  float selfShadow = smoothstep(-0.12, 0.14, n0Sun - n0);
-  float underShade = smoothstep(0.36, 0.78, n0);
-  float shadeT = clamp(selfShadow * 0.62 + underShade * 0.38, 0.0, 1.0);
-  float beer = exp(-shadeT * optDensity * 1.15);
-  float powder = 1.0 - exp(-d0 * optDensity * 2.2);
-  float litWeight = clamp(0.5 + (mix(beer, beer * (0.72 + 0.56 * powder), sd) - 0.5) * kContrast, 0.0, 1.0);
+  float selfShadow = smoothstep(-0.14, 0.14, n0Sun - n0);
+  float underShade = smoothstep(0.32, 0.76, n0);
+  float shadeT = clamp(selfShadow * 0.64 + underShade * 0.36, 0.0, 1.0);
+  float beer = exp(-shadeT * optDensity * 1.55);
+  float powder = 1.0 - exp(-d0 * optDensity * 2.6);
+  float litWeight = clamp(0.5 + (mix(beer, beer * (0.68 + 0.66 * powder), sd) - 0.5) * kContrast, 0.0, 1.0);
   vec3 c0 = mix(cloudShade, cloudTop, litWeight);
   accCol = mix(accCol, c0, a0);
   accAlpha = a0 + accAlpha * (1.0 - a0);
@@ -247,11 +251,13 @@ vec4 ashfoxEvalCloudLayers(
   return vec4(accCol * fade, clamp(accAlpha * fade, 0.0, 0.98));
 }
 
-// Physical solar disc blended smoothly above the horizon.
+// Physical solar disc and low-sun forward Mie aureole blended outside the sky LUT.
 vec3 ashfoxEvalSunDisc(vec3 dir, vec3 sunDir, vec3 sunColor) {
   float sd = max(dot(dir, sunDir), 0.0);
-  float disc = smoothstep(0.99955, 0.99978, sd) * smoothstep(-0.02, 0.04, sunDir.y);
-  return sunColor * disc * 5.5;
+  float vis = smoothstep(-0.02, 0.04, sunDir.y);
+  float disc = smoothstep(0.99955, 0.99978, sd) * vis;
+  float aureole = pow(sd, 64.0) * 0.42 + pow(sd, 8.0) * 0.09 * (1.0 - clamp(sunDir.y, 0.0, 1.0));
+  return sunColor * (disc * 5.5 + aureole * vis);
 }
 
 void main() {

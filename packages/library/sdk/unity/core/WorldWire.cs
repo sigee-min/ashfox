@@ -172,7 +172,7 @@ namespace Ashfox.Runtime
             var record = (Dictionary<string, object>)value;
             string Nested(string key, (string Key, string Kind, bool Required, object Value)[] rules) =>
                 record.TryGetValue(key, out object child) ? RecordError(child, rules, root + "." + key, true) : null;
-            error = Nested("grade", Grade) ?? Nested("clouds", Clouds) ?? Nested("valleyMist", Valley);
+            error = Nested("grade", Grade) ?? Nested("clouds", Clouds) ?? Nested("valleyMist", Valley) ?? Nested("weather", Weather);
             if (glb) error = error ?? Nested("sky", Sky) ?? Nested("sun", Sun) ?? Nested("bounce", Bounce) ?? Nested("fog", Fog);
             if (error != null) return error;
             string fog = glb ? (string)((Dictionary<string, object>)record["fog"])["color"] : (string)record["fogColor"];
@@ -183,6 +183,11 @@ namespace Ashfox.Runtime
             if (record.TryGetValue("valleyMist", out var mist)) {
                 double density = (double)((Dictionary<string, object>)mist)["density"];
                 if (density < 0 || density > 1) return root + ".valleyMist.density outside [0,1]";
+            }
+            if (record.TryGetValue("weather", out var weather)) {
+                var w = (Dictionary<string, object>)weather;
+                foreach (var key in new[] { "rain", "wetness", "puddleLevel" })
+                    if ((double)w[key] > 1) return root + ".weather." + key + " must be in [0, 1]";
             }
             return ColorError(record, root);
         }

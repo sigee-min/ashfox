@@ -23,6 +23,7 @@ import {
   LOOK_SKY_WIRE,
   LOOK_SUN_WIRE,
   LOOK_VALLEY_MIST_WIRE,
+  LOOK_WEATHER_WIRE,
   RESOLVED_LOOK_WIRE,
   WORLD_ATMOSPHERE_WIRE,
 } from '../../../../packages/library/sdk/spec/lookWire';
@@ -80,6 +81,7 @@ const WIRE_GROUPS = {
     ['Fog', 'LOOK_FOG', LOOK_FOG_WIRE],
     ['Clouds', 'LOOK_CLOUDS', LOOK_CLOUDS_WIRE],
     ['Valley', 'LOOK_VALLEY_MIST', LOOK_VALLEY_MIST_WIRE],
+    ['Weather', 'LOOK_WEATHER', LOOK_WEATHER_WIRE],
     ['Grade', 'LOOK_GRADE', LOOK_GRADE_WIRE],
   ],
   ambient: [

@@ -182,6 +182,13 @@
             string wireError = AshfoxWorldWire.ManifestError(worldJson, out var document);
             if (wireError != null) throw new FormatException("World manifest: " + wireError);
             var manifest = JsonUtility.FromJson<AshfoxWorldManifest>(worldJson);
+            if (document.TryGetValue("atmosphere", out var atmoRaw) && atmoRaw is Dictionary<string, object> atmoDoc && manifest.atmosphere != null)
+                manifest.atmosphere.BindWeatherAndClouds(atmoDoc);
+            if (document.TryGetValue("worldState", out var wsRaw) && wsRaw is Dictionary<string, object> wsDoc &&
+                wsDoc.TryGetValue("weatherPresets", out var wpRaw) && wpRaw is List<object> wpList &&
+                manifest.worldState?.weatherPresets != null)
+                for (int i = 0; i < wpList.Count && i < manifest.worldState.weatherPresets.Length; i++)
+                    if (wpList[i] is Dictionary<string, object> row) manifest.worldState.weatherPresets[i].Bind(row);
             if (document.TryGetValue("cameraSpawn", out var spawn))
                 manifest.cameraSpawn.camera = ResolvedCamera.FromSpawn(spawn);
             if (manifest.worldState != null && !(document.TryGetValue("worldState", out var state)

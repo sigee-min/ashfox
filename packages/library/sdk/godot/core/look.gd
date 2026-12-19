@@ -9,7 +9,21 @@
 	func _initialize_look(quality: String) -> void:
 		_tier = LOOK_QUALITY_TIERS[quality]
 		_look = manifest.get("atmosphere", {})
+		_apply_look_weather()
 		_apply_atmosphere_stage()
+
+	func _apply_look_weather() -> void:
+		if not _look.has("weather"):
+			return
+		var w: Dictionary = _look.weather
+		_wet_rain_intensity = _clamp_unit(w.rain, 0.0)
+		_wet_target_rain = _wet_rain_intensity
+		_drops = _wet_rain_intensity
+		_drops_target = _wet_rain_intensity
+		_wet_surface = _clamp_unit(w.wetness, 0.0)
+		_wet_puddle = _clamp_unit(w.puddleLevel, 0.0)
+		_wet_ripple_rate = maxf(0.0, float(w.rippleRate))
+		_push_wetness_params()
 
 	func configure_world_atmosphere(sun_light: DirectionalLight3D = null) -> void:
 		if _look.is_empty():
@@ -72,6 +86,7 @@
 			"skyColor": _rgb8(value.sky.zenithRgb), "horizonColor": _rgb8(value.sky.horizonRgb),
 			"fogColor": value.fog.color, "fogDensity": value.fog.density
 		}
+		_apply_look_weather()
 		_apply_atmosphere_stage()
 		return true
 
@@ -180,8 +195,8 @@
 		_aerial_fog_color = Color(stage.get("fogColor", _look.get("fogColor"))).lerp(_aerial_horizon_color, WORLD_ATMO_TUNING.fogHorizonMix)
 		_aerial_fog_density = maxf(0, stage.get("fogDensity", _look.get("fogDensity"))) * _active_weather_mult()
 		var clouds: Dictionary = _look.get("clouds", {})
-		_cloud_density = maxf(0.0, float(clouds.get("density", 1.0)))
-		_cloud_contrast = maxf(0.0, float(clouds.get("contrast", 1.0)))
+		_cloud_density = maxf(0.0, float(clouds.get("density", WORLD_ATMO_TUNING.defaultCloudDensity)))
+		_cloud_contrast = maxf(0.0, float(clouds.get("contrast", WORLD_ATMO_TUNING.defaultCloudContrast)))
 		_update_physical_horizon_basis()
 		_flora_sun_dir = _aerial_sun_dir
 		_has_aerial_params = true

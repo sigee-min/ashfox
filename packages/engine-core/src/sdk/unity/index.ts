@@ -146,14 +146,29 @@ const composeWorldAdapter = (major: SdkMajor<'unity'>, source: string): string =
       '// @ashfox:weather',
       Object.values(environment.profiles)
         .map(
-          ({ preset, wetness, impact, cloud }) =>
+          ({
+            preset,
+            wetness,
+            impact,
+            cloud,
+            precipKind,
+            precipIntensity,
+            puddleLevel,
+            rippleRate,
+          }) =>
             '[' +
             JSON.stringify(preset) +
             '] = new WeatherResponse { wetness = ' +
             wetness +
             'f, cloud = ' +
             cloud +
-            'f, impact = ' +
+            'f, rain = ' +
+            (precipKind === 'rain' ? precipIntensity : 0) +
+            'f, puddleLevel = ' +
+            puddleLevel +
+            'f, rippleRate = ' +
+            rippleRate +
+            'f, hasRain = true, hasPuddleLevel = true, hasRippleRate = true, impact = ' +
             JSON.stringify(impact) +
             ' },',
         )

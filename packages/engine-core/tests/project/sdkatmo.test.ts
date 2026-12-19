@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { generateAllRuntimeSdks } from '../../src';
-import { checkWorldWeather } from '../../../../packages/library/sdk/spec/ambientWire';
+import { environment } from '../../../../packages/library/sdk/spec/ambient';
+import {
+  checkWorldWeather,
+  WORLD_WEATHER_RESPONSE_WIRE,
+} from '../../../../packages/library/sdk/spec/ambientWire';
+import {
+  LOOK_CLOUDS_WIRE,
+  LOOK_WEATHER_WIRE,
+} from '../../../../packages/library/sdk/spec/lookWire';
 import { WetnessController } from '../../../../packages/library/sdk/spec/wetness';
 import {
   GOLDEN,
@@ -20,7 +28,10 @@ import {
 import { registerTest } from '../support/pending';
 
 const run = async (): Promise<void> => {
-  const threeTs = generateAllRuntimeSdks(['world.alpine']).three[0]!.content;
+  const sdks = generateAllRuntimeSdks(['world.alpine']);
+  const threeTs = sdks.three[0]!.content;
+  const godotGd = sdks.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
+  const unityCs = sdks.unity.find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
 
   // Real Chrome WebGL2: compiled world GLB via GLTFLoader, atmosphere lifecycle, rendered
   // frames, real GPU PMREM bake invalidation, load failure, remount & GPU teardown.
@@ -447,6 +458,43 @@ world atmo_probe {
   assert.deepEqual(rip![1]!.slice(0, 3), [0, 1, 0]);
   assert.ok(Math.abs(rip![2]![0]!) + Math.abs(rip![2]![2]!) > 1e-4);
   assert.ok(rip![3]!.slice(0, 3).every((v) => v >= 0 && v < 30));
+
+  // Cross-engine weather/atmosphere wire schema, profile record & uniform parity.
+  const ln = (s: string, q: string) => s.split('\n').find((l) => l.includes(q))!;
+  assert.ok(!godotGd.includes('r.size() != 3') && !unityCs.includes('r.Count != 3'));
+  for (const [gn, un, t] of [
+    ['WEATHER_RESPONSE_FIELDS', 'WeatherResponseFields', WORLD_WEATHER_RESPONSE_WIRE],
+    ['LOOK_WEATHER', 'Weather', LOOK_WEATHER_WIRE],
+    ['LOOK_CLOUDS', 'Clouds', LOOK_CLOUDS_WIRE],
+  ] as const) {
+    const [gl, ul] = [ln(godotGd, `const ${gn} :=`), ln(unityCs, `[] ${un} =`)];
+    for (const [k, r] of Object.entries(t)) {
+      const ok = gl.includes(`"${k}":["${r.kind}",${r.required}]`);
+      assert.ok(ok && ul.includes(`("${k}", "${r.kind}", ${r.required},`), `${gn}.${k}`);
+    }
+  }
+  const gDef = JSON.parse(ln(godotGd, 'const WEATHER_DEFAULTS :=').split(':= ')[1]!);
+  for (const p of Object.values(environment.profiles)) {
+    const r = p.precipKind === 'rain' ? p.precipIntensity : 0;
+    const w = `wetness = ${p.wetness}f, cloud = ${p.cloud}f, rain = ${r}f, puddleLevel = ${p.puddleLevel}f, rippleRate = ${p.rippleRate}f, hasRain = true, hasPuddleLevel = true, hasRippleRate = true, impact = ${JSON.stringify(p.impact)}`;
+    assert.deepEqual(gDef[p.preset], p, p.preset);
+    assert.ok(ln(unityCs, `["${p.preset}"] = new WeatherResponse`).includes(w), p.preset);
+  }
+  const pairs: readonly (readonly [string, string])[] = [
+    ['uCloudDensity', '_CloudDensity'],
+    ['uCloudContrast', '_CloudContrast'],
+    ['fog_height_falloff', '_AshfoxFogHeightFalloff'],
+    ['uAshfoxRippleRate', '_AshfoxRippleRate'],
+    ['_wet_ripple_rate > 0.0', '_wetRippleRate > 0f'],
+    ['sections.weather = LOOK_WEATHER', 'Nested("weather", Weather)'],
+    ['if not WEATHER_RESPONSE_FIELDS.has(key) and key != "impact":', 'BindWeatherAndClouds'],
+  ];
+  for (const [g, u] of pairs) assert.ok(godotGd.includes(g) && unityCs.includes(u), u);
+  assert.ok(
+    ['hasRain', 'hasPuddleLevel', 'hasRippleRate', 'hasDensity', 'hasContrast'].every((k) =>
+      unityCs.includes(k),
+    ),
+  );
 
   console.log(
     'sdkatmo: cross-engine parity + real WebGL2 compiled GLB atmosphere, PMREM & world intent verified',
