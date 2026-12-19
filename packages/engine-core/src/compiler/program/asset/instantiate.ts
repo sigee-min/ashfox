@@ -1,6 +1,5 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { freeze } from '../../../immutable';
-import { jointBinding } from '../../../model/joint';
 import type { AssetDiagnostic } from '../../../project/program/asset/contract';
 import type { SourceSpan } from '../../../project/source/contract';
 import {
@@ -8,23 +7,18 @@ import {
   AssetBudgetAbort,
   abortResult,
   composeAssetFrames,
-  fractionToFloat,
   identityTypedFrame,
   invertAssetFrame,
-  type AssetBudgetDimension,
-  type AssetBudgetLedger,
   type AssetExactFrame,
   type AssetInstantiationResult,
   type AssetSymbolId,
   type InstantiatedAssetIr,
-  type InstantiatedBone,
   type InstantiatedComponentInstance,
   type InstantiatedExpressionVariant,
   type InstantiatedGeometryNode,
   type InstantiatedGeometryProperty,
   type InstantiatedGeometrySurface,
   type InstantiatedSocketConnection,
-  type InstantiatedSocketEndpoint,
   type InstantiatedSurfaceBinding,
   type TypedAssetAssembly,
   type TypedAssetHir,
@@ -37,6 +31,7 @@ import {
   type TypedPoseEntry,
   type TypedRigContract,
   type TypedSkeleton,
+  type TypedSocketBinding,
 } from './ir';
 import {
   addExact,
@@ -53,21 +48,22 @@ import {
 
 // ── Budget ledger & instantiation session ────────────────────────────────────────────────────
 
-const INSTANTIATION_LIMITS: Readonly<Record<AssetBudgetDimension, number>> = freeze({
+type InstantiationBudgetDimension = 'instances' | 'bones' | 'nodes' | 'faces' | 'motionKeys';
+
+const INSTANTIATION_LIMITS: Readonly<Record<InstantiationBudgetDimension, number>> = freeze({
   instances: 1024,
   bones: 4096,
   nodes: 16384,
   faces: 65536,
-  motionKeys: 65536,
-  diagnostics: ASSET_BUDGET.diagnostics,
+  motionKeys: ASSET_BUDGET.motionKeys,
 });
 
 const createLedger = (
   issue: (path: string, span: SourceSpan, code: string, msg: string) => void,
 ) => {
-  const values = new Map<AssetBudgetDimension, number>();
+  const values = new Map<InstantiationBudgetDimension, number>();
   return {
-    use(dim: AssetBudgetDimension, path: string, span: SourceSpan, amount = 1): void {
+    use(dim: InstantiationBudgetDimension, path: string, span: SourceSpan, amount = 1): void {
       const used = values.get(dim) ?? 0;
       if (amount > INSTANTIATION_LIMITS[dim] - used) {
         issue(
@@ -80,15 +76,7 @@ const createLedger = (
       }
       values.set(dim, used + amount);
     },
-    note(dim: AssetBudgetDimension): void {
-      values.set(dim, (values.get(dim) ?? 0) + 1);
-    },
-    snapshot(): AssetBudgetLedger {
-      const used = Object.create(null) as Record<AssetBudgetDimension, number>;
-      for (const key of Object.keys(INSTANTIATION_LIMITS) as AssetBudgetDimension[])
-        used[key] = values.get(key) ?? 0;
-      return { limits: INSTANTIATION_LIMITS, used };
-    },
+    used: (dim: InstantiationBudgetDimension): number => values.get(dim) ?? 0,
   };
 };
 type InstantiationLedger = ReturnType<typeof createLedger>;
@@ -97,7 +85,7 @@ interface ComponentBindingIndex {
   readonly placementAuthority: InstantiatedComponentInstance['placementAuthority'];
   readonly contractByPort: ReadonlyMap<string, AssetSymbolId>;
   readonly semanticByBone: ReadonlyMap<string, string>;
-  readonly endpointByPort: ReadonlyMap<string, number>;
+  readonly socketByPort: ReadonlyMap<string, TypedSocketBinding>;
 }
 
 interface InstantiationSession {
@@ -392,16 +380,19 @@ const instantiateStatements = (
 
 // ── Socket connection placement & motion frame mapping ───────────────────────────────────────
 
+interface ResolvedSocketEndpoint {
+  readonly geometryBoneId: string;
+  readonly frame: AssetExactFrame;
+  readonly socketRole: AssetSymbolId['socketRole'];
+}
+
 const resolveProvider = (
   conn: TypedAssetAssembly['connections'][number],
   rig: TypedRigContract,
   byId: ReadonlyMap<string, InstantiatedComponentInstance>,
   skeletonWorld: ReadonlyMap<string, AssetExactFrame>,
   placements: ReadonlyMap<string, AssetExactFrame>,
-  endpointOf: (
-    inst: InstantiatedComponentInstance,
-    port: string,
-  ) => InstantiatedSocketEndpoint | null,
+  endpointOf: (inst: InstantiatedComponentInstance, port: string) => ResolvedSocketEndpoint | null,
 ) => {
   if (conn.fromInstance === 'skeleton') {
     const socket = rig.sockets[conn.fromPort];
@@ -441,9 +432,19 @@ const placeConnections = (
     if (!bucket) outgoing.set(edge.fromInstance, (bucket = []));
     bucket.push(edge);
   }
-  const endpointOf = (instance: InstantiatedComponentInstance, port: string) => {
-    const index = session.componentBindings.get(instance.component.key)!.endpointByPort.get(port);
-    return index === undefined ? null : instance.socketEndpoints[index]!;
+  const endpointOf = (
+    instance: InstantiatedComponentInstance,
+    port: string,
+  ): ResolvedSocketEndpoint | null => {
+    const binding = session.componentBindings.get(instance.component.key)!;
+    const socket = binding.socketByPort.get(port);
+    if (!socket) return null;
+    return {
+      geometryBoneId:
+        binding.semanticByBone.get(socket.geometryBone) ?? `${instance.id}/${socket.geometryBone}`,
+      frame: socket.frame,
+      socketRole: binding.contractByPort.get(port)!.socketRole,
+    };
   };
   const pending = new Set(asset.connections);
   const connections: InstantiatedSocketConnection[] = [];
@@ -479,7 +480,7 @@ const placeConnections = (
         fromPort: conn.fromPort,
         toInstance,
         toPort,
-        role: required.contract.socketRole,
+        role: required.socketRole,
         targetBoneId: required.geometryBoneId,
         parentBoneId: provider.parentBoneId,
         parentPlacement,
@@ -631,8 +632,8 @@ interface BoneBuildContext {
   readonly rig: TypedRigContract;
   readonly skeleton: TypedSkeleton;
   readonly path: string;
-  readonly bones: InstantiatedBone[];
   readonly world: Map<string, AssetExactFrame>;
+  readonly layouts: Map<string, AssetExactFrame>;
   readonly active: Set<string>;
 }
 
@@ -643,9 +644,19 @@ const addBone = (id: string, ctx: BoneBuildContext): AssetExactFrame | null => {
   if (!joint || !local || ctx.active.has(id)) return null;
   ctx.active.add(id);
   const parentWorld = joint.parent === null ? identityTypedFrame() : addBone(joint.parent, ctx);
+  const parentOrigin =
+    joint.parent === null
+      ? identityTypedFrame().origin
+      : (ctx.layouts.get(joint.parent)?.origin ?? null);
   const restFrame = parentWorld ? composeAssetFrames(parentWorld, local) : null;
+  const layout =
+    joint.parent === null
+      ? restFrame
+      : parentOrigin
+        ? composeAssetFrames({ ...identityTypedFrame(), origin: parentOrigin }, local)
+        : null;
   ctx.active.delete(id);
-  if (!restFrame) {
+  if (!restFrame || !layout) {
     ctx.session.issue(
       ctx.path,
       joint.span,
@@ -656,18 +667,7 @@ const addBone = (id: string, ctx: BoneBuildContext): AssetExactFrame | null => {
   }
   ctx.session.ledger.use('bones', ctx.path, joint.span);
   ctx.world.set(id, restFrame);
-  ctx.bones.push({
-    id,
-    semanticJoint: id,
-    parentId: joint.parent,
-    parentRestFrame: local,
-    ...jointBinding(joint),
-    channels: joint.channels,
-    mirror: joint.mirror,
-    limits: joint.limits,
-    sourcePath: ctx.path,
-    span: joint.span,
-  });
+  ctx.layouts.set(id, layout);
   return restFrame;
 };
 
@@ -682,7 +682,7 @@ const buildInstance = (
   const surfaceBindings = Object.create(null) as Record<string, AssetSymbolId>;
   for (const [port, symbol] of Object.entries(use.portBindings))
     if (session.hir.surfaces[symbol.key]) surfaceBindings[port] = symbol;
-  const { placementAuthority, contractByPort, semanticByBone } = (() => {
+  const { placementAuthority, semanticByBone } = (() => {
     let entry = session.componentBindings.get(component.symbol.key);
     if (!entry) {
       const contracts = new Map<string, AssetSymbolId>();
@@ -695,20 +695,12 @@ const buildInstance = (
         placementAuthority: authority,
         contractByPort: contracts,
         semanticByBone: new Map(component.jointBindings.map((j) => [j.geometryBone, j.rigJoint])),
-        endpointByPort: new Map(component.socketBindings.map((b, i) => [b.port, i])),
+        socketByPort: new Map(component.socketBindings.map((b) => [b.port, b])),
       };
       session.componentBindings.set(component.symbol.key, entry);
     }
     return entry;
   })();
-  const socketEndpoints: InstantiatedSocketEndpoint[] = component.socketBindings.map((b) => ({
-    port: b.port,
-    geometryBoneId: semanticByBone.get(b.geometryBone) ?? `${use.id}/${b.geometryBone}`,
-    frame: b.frame,
-    contract: contractByPort.get(b.port)!,
-    sourcePath: componentPath,
-    span: b.span,
-  }));
   const geometry: InstantiatedGeometryNode[] = [];
   instantiateStatements(
     {
@@ -730,7 +722,6 @@ const buildInstance = (
     placementAuthority,
     placement: identityTypedFrame(),
     parameters: use.parameters,
-    socketEndpoints,
     geometry,
     sourcePath: session.hir.rootPath,
     span: use.span,
@@ -764,13 +755,11 @@ const createSession = (
   diagnostics: AssetDiagnostic[],
 ): InstantiationSession => {
   const modulePaths = new Map(Object.entries(hir.modules).map(([key, mod]) => [key, mod.path]));
-  let ledger!: InstantiationLedger;
   const issue = (path: string, span: SourceSpan, code: string, message: string): void => {
-    if (diagnostics.length >= INSTANTIATION_LIMITS.diagnostics) throw new AssetBudgetAbort();
+    if (diagnostics.length >= ASSET_BUDGET.diagnostics) throw new AssetBudgetAbort();
     diagnostics.push(freeze({ severity: 'error', code, message, path, span }));
-    if (ledger !== undefined) ledger.note('diagnostics');
   };
-  ledger = createLedger(issue);
+  const ledger = createLedger(issue);
   return {
     hir,
     diagnostics,
@@ -826,12 +815,11 @@ export const instantiateAsset = (hir: TypedAssetHir): AssetInstantiationResult =
       rig,
       skeleton,
       path: session.pathFor(rig.symbol),
-      bones: [],
       world: new Map(),
+      layouts: new Map(),
       active: new Set(),
     };
     for (const id of Object.keys(rig.joints).sort(compareText)) addBone(id, boneCtx);
-    boneCtx.bones.sort((a, b) => compareText(a.id, b.id));
     const rawInstances = asset.uses.flatMap((use) => buildInstance(session, use) ?? []);
     const placed = placeConnections(session, asset, rawInstances, boneCtx.world);
     const ir: InstantiatedAssetIr = {
@@ -846,32 +834,13 @@ export const instantiateAsset = (hir: TypedAssetHir): AssetInstantiationResult =
       },
       rig: rig.symbol,
       skeleton: skeleton.symbol,
-      bones: boneCtx.bones,
-      chains: rig.chains,
-      ikLimbs: rig.ikLimbs,
-      anchors: rig.anchors,
-      rigSockets: Object.entries(rig.sockets)
-        .sort(([a], [b]) => compareText(a, b))
-        .map(([id, s]) => ({
-          id,
-          contract: s.contract.name,
-          role: s.contract.socketRole,
-          joint: s.joint,
-          origin: [
-            fractionToFloat(s.frame.origin[0]),
-            fractionToFloat(s.frame.origin[1]),
-            fractionToFloat(s.frame.origin[2]),
-          ] as const,
-          xAxis: [...s.frame.xAxis] as const,
-          upAxis: [...s.frame.yAxis] as const,
-          zAxis: [...s.frame.zAxis] as const,
-        })),
+      boneLayouts: boneCtx.layouts,
       instances: placed.instances,
       surfaces: collectSelectedSurfaces(hir, asset),
       connections: placed.connections,
       motions: buildInstantiatedMotions(session, asset),
       ...(asset.hitzones?.length ? { hitzones: asset.hitzones } : {}),
-      budget: session.ledger.snapshot(),
+      motionKeysUsed: session.ledger.used('motionKeys'),
     };
     if (diagnostics.length > 0) throw new AssetBudgetAbort();
     return { ok: true, ir };

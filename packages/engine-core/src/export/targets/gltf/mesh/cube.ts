@@ -1,31 +1,19 @@
 import {
   CUBE_FACE_DIRECTIONS,
-  type CubeFaceDirection,
-  type CubeNode,
-  type ProjectDocument,
-  type TextureAsset,
-  type Vec2,
-  type Vec3,
-} from '../../../../model';
-import {
   FACE_UV_WEIGHTS,
   cubeFaceCorners,
   cubeGeometryPivot,
   cubeUnrotatedBounds,
+  type CubeNode,
+  type ProjectDocument,
+  type TextureAsset,
+  type Vec2,
 } from '../../../../model';
+import { CUBE_FACE_FRAMES } from '../../../../model/scene';
 import type { GltfPrimitiveData } from '../contract';
 import { insetChartUvs, remapUvsByRect, uvInsetTexelsFor } from '../material/atlasPack';
 import { scale3 } from '../../../../math/vec3';
 import type { GltfSceneCompileOptions } from './binary';
-
-const FACE_NORMALS: Record<CubeFaceDirection, Vec3> = {
-  north: [0, 0, -1],
-  south: [0, 0, 1],
-  east: [1, 0, 0],
-  west: [-1, 0, 0],
-  up: [0, 1, 0],
-  down: [0, -1, 0],
-};
 
 const rotateUvs = (
   uvs: [Vec2, Vec2, Vec2, Vec2],
@@ -80,7 +68,7 @@ export const compileGltfCubePrimitiveData = (
     const positions = cubeFaceCorners(direction, from, to).flatMap((position) =>
       scale3(position, options.unitScale),
     );
-    const normal = FACE_NORMALS[direction];
+    const normal = CUBE_FACE_FRAMES[direction].normal;
     const normals = [normal, normal, normal, normal].flatMap((value) => value);
     const rawUvs = compileFaceUvs(texture, face.uv, face.rotation ?? 0);
     const uvs =

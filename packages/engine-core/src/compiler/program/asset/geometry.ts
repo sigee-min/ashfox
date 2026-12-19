@@ -47,7 +47,6 @@ import {
   type InstantiatedSocketConnection,
   type RootLocation,
 } from './ir';
-import type { BoneIndex } from './rig';
 import type { AssetTextureChartPlan, AssetTexturePlan } from './textureRaster';
 import {
   AssetValueNumericLimitError,
@@ -791,7 +790,7 @@ interface Layout {
 }
 
 interface GeometryIndex {
-  readonly bones: BoneIndex;
+  readonly boneLayouts: ReadonlyMap<string, AssetExactFrame>;
   readonly geomBones: ReadonlyMap<string, InstantiatedGeometryNode>;
   readonly connections: ReadonlyMap<string, InstantiatedSocketConnection>;
   readonly parentCache: Map<string, string | null>;
@@ -812,9 +811,11 @@ const resolveNodeParent = (node: InstantiatedGeometryNode, idx: GeometryIndex): 
     idx.parentCache.set(node.id, null);
     return null;
   }
-  const parent = idx.bones.byId.has(requested)
+  const parent = idx.boneLayouts.has(requested)
     ? requested
-    : (idx.bones.semanticToId.get(requested) ?? (idx.geomBones.has(requested) ? requested : null));
+    : idx.geomBones.has(requested)
+      ? requested
+      : null;
   if (parent === null || parent === node.id)
     idx.context.fail(
       node,
@@ -827,29 +828,15 @@ const resolveNodeParent = (node: InstantiatedGeometryNode, idx: GeometryIndex): 
 
 const resolveLayout = (start: string, idx: GeometryIndex): Layout | null =>
   resolveChain(
-    idx.bones.semanticToId.get(start) ?? start,
+    start,
     idx.layoutCache,
     (id) => {
-      const rigBone = idx.bones.byId.get(id);
-      if (rigBone)
-        return rigBone.parentId === null
-          ? null
-          : (idx.bones.semanticToId.get(rigBone.parentId) ?? rigBone.parentId);
       const geomBone = idx.geomBones.get(id);
       if (!geomBone) return undefined;
-      const p = resolveNodeParent(geomBone, idx);
-      return p === null ? undefined : (idx.bones.semanticToId.get(p) ?? p);
+      return resolveNodeParent(geomBone, idx) ?? undefined;
     },
     () => ({ origin: ZERO_EXACT, componentOffset: ZERO_EXACT }),
     (id, parent) => {
-      const rigBone = idx.bones.byId.get(id);
-      if (rigBone) {
-        const frame = composeAssetFrames(
-          { ...identityTypedFrame(), origin: parent.origin },
-          rigBone.parentRestFrame,
-        );
-        return frame ? { origin: frame.origin, componentOffset: ZERO_EXACT } : null;
-      }
       const conn = idx.connections.get(id);
       if (conn) {
         const frame = composeAssetFrames(
@@ -994,7 +981,6 @@ const emitNodes = (
 export const lowerIndexedAssetGeometry = (
   ir: InstantiatedAssetIr,
   plans: readonly AssetTexturePlan[],
-  bones: BoneIndex,
   issue: AssetIssue,
 ): Readonly<{ readonly nodes: readonly SceneNode[] }> | null => {
   const context: Context = {
@@ -1032,11 +1018,16 @@ export const lowerIndexedAssetGeometry = (
     for (const inst of [...ir.instances].sort((l, r) => compareText(l.id, r.id)))
       walk(inst.geometry);
     const idx: GeometryIndex = {
-      bones,
+      boneLayouts: ir.boneLayouts,
       geomBones,
       connections,
       parentCache: new Map(),
-      layoutCache: new Map(),
+      layoutCache: new Map(
+        [...ir.boneLayouts].map(([id, frame]) => [
+          id,
+          { origin: frame.origin, componentOffset: ZERO_EXACT },
+        ]),
+      ),
       context,
     };
     const parentOf = new Map<string, string>();
@@ -1064,7 +1055,10 @@ export const lowerIndexedAssetGeometry = (
       : deepFreeze({ nodes: output.sort((l, r) => compareText(l.id, r.id)) });
   } catch {
     const span =
-      ir.instances[0]?.span ?? ir.bones[0]?.span ?? ir.surfaces[0]?.span ?? ir.connections[0]?.span;
+      ir.instances[0]?.span ??
+      ir.surfaces[0]?.span ??
+      ir.connections[0]?.span ??
+      ir.motions[0]?.span;
     if (span !== undefined)
       context.report(
         ir.instances[0]?.sourcePath ?? ir.asset.key,
