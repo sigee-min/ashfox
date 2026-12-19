@@ -115,10 +115,11 @@
                 float stride = hit.z / (light.z * _AshfoxPomShadowSteps);
                 float2 advance = light.xy * (stride * depth);
                 float rise = hit.z / _AshfoxPomShadowSteps;
+                float shadowRange = min(depth * 2.5, 0.25);
                 float obstruction = 0;
                 for (int k = 1; k <= _AshfoxPomShadowSteps; ++k)
                 {
-                    float2 uv = ashfoxPomClamp(origin, hit.xy - origin + advance * k, depth, bounds);
+                    float2 uv = ashfoxPomClamp(origin, hit.xy - origin + advance * k, shadowRange, bounds);
                     float ray = 1 - hit.z + k * rise;
                     obstruction = max(obstruction, ashfoxPomShadowStep(Height(uv, layer), ray, k * stride));
                 }
@@ -297,7 +298,7 @@
                 mapN.xy += tilt.zw;
                 i.worldNorm = normalize(mapN.x * i.tangentWS + mapN.y * i.bitangentWS + mapN.z * i.worldNorm
                     + surfaceTilt(tilt.xy, faceUv, i.worldPos));
-                float skyAo = SAMPLE_TEXTURE2D(_AoLut, sampler_AoLut, float2(i.uv1.x, 0.5)).r * ashfoxPomAo(ormh.r);
+                float skyAo = SAMPLE_TEXTURE2D(_AoLut, sampler_AoLut, float2(i.uv1.x, 0.5)).r * ashfoxPomAo(ormh.r) * ashfoxPomCavityAmbient(ormh.r, ormh.a, transmission);
                 if (!receiver)
                 {
                     col.rgb = Irradiance(i, skyAo, transmission, ormh.r, col.rgb, rough, optics);
@@ -306,7 +307,7 @@
                         float3 rimView = GetWorldSpaceNormalizeViewDir(i.worldPos);
                         float pomRim = ashfoxPomBacklitRim(normalize(i.worldNorm), rimView, normalize(_AshfoxSunDir.xyz), ormh.a, ormh.r);
                         if (pomRim > 0.001)
-                            col.rgb += _AshfoxSunColor.rgb * pomRim * lerp(float3(1.0, 1.0, 1.0), col.rgb, 0.35);
+                            col.rgb += _AshfoxSunColor.rgb * (pomRim * lerp(0.25, 1.0, transmission)) * lerp(float3(1.0, 1.0, 1.0), col.rgb, 0.35);
                     }
                 }
                 col.rgb += _AshfoxBlockLight.rgb * i.bake.a;

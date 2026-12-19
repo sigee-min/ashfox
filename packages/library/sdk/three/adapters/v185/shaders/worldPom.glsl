@@ -258,9 +258,9 @@ if (ashfoxVarMask != 0u) {
 #endif
 float ashfoxF0 = ashfoxVaries && ashfoxClassOptics.x >= 0.0 ? ashfoxClassOptics.x : 0.04;
 float ashfoxNormAlpha = 0.0;
+float ashfoxSunTransmission = 1.0;
 vec2 ashfoxSampleUv = ashfoxDomUv;
 #if ASHFOX_POM_STEPS > 0
-float ashfoxSunTransmission = 1.0;
 float ashfoxPomFade = ashfoxPomDistanceFade(ashfoxDist, uAshfoxPomFadeStart, uAshfoxPomFadeEnd);
 #ifdef ASHFOX_ATLAS_COUNT
 vec2 ashfoxTileSize = vec2(textureSize(roughnessMap,0)) * uAshfoxRects[ashfoxLayerIdx].zw;
@@ -505,6 +505,8 @@ if ((ashfoxSurfaceFlags & 64u) != 0u && uAshfoxSurfaceWetness > 0.0) {
   float ashfoxSurfAffinity = ashfoxSurfacePuddleAffinity(ashfoxSurfaceFlags, 0.0);
   float ashfoxPooled = ashfoxPooledPuddleCoverage(ashfoxBasinPot, ashfoxSurfAffinity, ashfoxSurfPorosity, uAshfoxSurfaceWetness, uAshfoxPuddleCoverage, clamp(ashfoxWorldNormal.y, -1.0, 1.0));
   if (ashfoxPooled > 0.001) {
+    material.diffuseColor *= 1.0 - 0.38 * ashfoxPooled * ashfoxSurfPorosity;
+    material.diffuseContribution = material.diffuseColor * (1.0 - metalnessFactor);
     material.roughness = mix(material.roughness, 0.08, ashfoxPooled);
     material.specularColor = mix(material.specularColor, vec3(0.06), ashfoxPooled);
     material.specularColorBlended = mix(material.specularColor, diffuseColor.rgb, metalnessFactor);
@@ -519,7 +521,7 @@ if ((ashfoxSurfaceFlags & 64u) != 0u && uAshfoxSurfaceWetness > 0.0) {
 #include <aomap_fragment>
 #endif
 if (uAshfoxHasOrmhArr > 0.5) {
-  float ashfoxCrevice = ashfoxPomAo(ashfoxOrmh.r);
+  float ashfoxCrevice = ashfoxPomAo(ashfoxOrmh.r) * ashfoxPomCavityAmbient(ashfoxOrmh.r, ashfoxOrmh.a, ashfoxSunTransmission);
   reflectedLight.indirectDiffuse *= ashfoxCrevice;
   reflectedLight.indirectSpecular *= ashfoxCrevice;
 }
@@ -535,7 +537,8 @@ if (ashfoxCoat.x > 0.0) {
 if (uAshfoxHasOrmhArr > 0.5 && !ashfoxFarTier) {
   float ashfoxRim = ashfoxPomBacklitRim(normal, geometryViewDir, directionalLights[0].direction, ashfoxOrmh.a, ashfoxOrmh.r);
   if (ashfoxRim > 0.001) {
-    outgoingLight += directionalLights[0].color * ashfoxRim * mix(vec3(1.0), diffuseColor.rgb, 0.35);
+    float ashfoxRimVis = mix(0.25, 1.0, ashfoxSunTransmission);
+    outgoingLight += directionalLights[0].color * (ashfoxRim * ashfoxRimVis) * mix(vec3(1.0), diffuseColor.rgb, 0.35);
   }
 }
 #endif

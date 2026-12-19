@@ -200,13 +200,13 @@ const sampleMasonryBevel = (
   const bSpanY = Math.max(widthY + 0.01, bevel * (rows / Math.max(1, cols)));
   const bevX = smoothstep(widthX, bSpanX, edgeX);
   const bevY = smoothstep(widthY, bSpanY, edgeY);
-  const chamfer = Math.pow(Math.min(bevX, bevY), 0.72);
+  const chamfer = Math.pow(Math.min(bevX, bevY), 0.85);
   const blockH = (hash2d(colIdx, rowIdx, seed + 41) - 0.5) * 0.1;
   const tiltX = (hash2d(colIdx, rowIdx, seed + 109) - 0.5) * 0.05 * lx;
   const tiltY = (hash2d(colIdx, rowIdx, seed + 173) - 0.5) * 0.05 * ly;
-  const wear = (periodicFbm2(u, v, cols * 3, rows * 3, 2, seed + 239) - 0.5) * 0.06;
-  const mortarFloor = Math.max(0.1, 0.36 - jointDepth * 0.36);
-  const faceHeight = 0.58 + 0.18 * chamfer + blockH + tiltX + tiltY + wear;
+  const wear = (periodicFbm2(u, v, cols * 3, rows * 3, 2, seed + 239) - 0.5) * 0.07;
+  const mortarFloor = Math.max(0.02, 0.2 - jointDepth * 0.28);
+  const faceHeight = 0.44 + 0.24 * chamfer + blockH + tiltX + tiltY + wear;
   return clamp01(lerp(mortarFloor + wear * 0.3, faceHeight, mortarMask));
 };
 
@@ -233,7 +233,7 @@ const sampleMicroFracture = (
   const crack2 =
     branchMask * (1 - smoothstep(0, Math.max(0.002, width * 0.75), secondary.edge)) * 0.65;
   const crack = Math.max(crack1, crack2);
-  return clamp01(0.76 - crack * depth * 0.68);
+  return clamp01(0.5 - crack * depth * 0.68);
 };
 
 const samplePlankGrain = (
@@ -268,8 +268,8 @@ const samplePlankGrain = (
   const rings = 0.5 + 0.5 * Math.sin(ringPhase * Math.PI * 2);
   const fibers = periodicFbm2(u, v, 3, rCount * 14, 2, rowSeed + 71);
   const shift = (hash2d(plankCol, rowIdx, seed + 59) - 0.5) * 0.09;
-  const woodFace = 0.58 + 0.14 * chamfer + shift + (rings - 0.5) * 0.06 + (fibers - 0.5) * 0.07;
-  let h = lerp(Math.max(0.12, 0.36 - depth * 0.32), woodFace, seamMask);
+  const woodFace = 0.44 + 0.2 * chamfer + shift + (rings - 0.5) * 0.08 + (fibers - 0.5) * 0.09;
+  let h = lerp(Math.max(0.11, 0.26 - depth * 0.25), woodFace, seamMask);
   if (nails && seamMask > 0.6) {
     const ux = fract(x);
     const vy = fract(y);

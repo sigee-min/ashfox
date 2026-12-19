@@ -227,7 +227,7 @@ float ashfoxMacroValue(vec3 worldPos, vec2 macroScales) {
 }
 
 float ashfoxPomShadowStep(float sampleHeight, float rayHeight, float t) {
-  return (sampleHeight - rayHeight) * 2.0 / t;
+  return (sampleHeight - rayHeight) * 3.0 / max(t, 0.05);
 }
 
 float ashfoxPomTransmissionFloor() {
@@ -271,7 +271,7 @@ float ashfoxPomDirectCrevice(float ao, float nDotL) {
 
 // Smooth grazing transition for bounded deep POM self-shadowing across oblique view/sun angles.
 float ashfoxPomGrazingShadowFade(float nDotV, float nDotL) {
-  return smoothstep(0.08, 0.28, nDotV) * smoothstep(0.02, 0.18, nDotL);
+  return smoothstep(0.05, 0.14, nDotV) * smoothstep(0.01, 0.08, nDotL);
 }
 
 // Canonical distant POM fade shared across terrain adapters.
@@ -282,11 +282,19 @@ float ashfoxPomDistanceFade(float dist, float fadeStart, float fadeEnd) {
 // Bounded deep POM self-shadowing factor for recessed masonry/wood relief under low-angle light.
 float ashfoxPomDeepShadow(float baseTransmission, float hitDepth, float nDotL, float fade) {
   if (nDotL <= 0.0 || fade <= 0.0) return 1.0;
-  float reliefMask = smoothstep(0.08, 0.55, hitDepth);
-  float angleWeight = mix(1.0, 0.35, clamp(nDotL, 0.0, 1.0));
-  float occluded = clamp(1.0 - baseTransmission, 0.0, 1.0);
+  float reliefMask = smoothstep(0.03, 0.34, hitDepth);
+  float angleWeight = mix(1.0, 0.45, clamp(nDotL, 0.0, 1.0));
+  float occluded = smoothstep(0.0, 0.55, clamp(1.0 - baseTransmission, 0.0, 1.0));
   float deepened = mix(baseTransmission, 0.18, reliefMask * angleWeight * occluded);
   return mix(1.0, max(deepened, 0.18), fade);
+}
+
+// Darkens ambient bounce inside recessed mortar/bevel cavities while preserving raised faces.
+float ashfoxPomCavityAmbient(float ao, float heightNorm, float sunTransmission) {
+  float crevice = 1.0 - clamp(ao, 0.0, 1.0);
+  float low = 1.0 - smoothstep(0.14, 0.56, clamp(heightNorm, 0.0, 1.0));
+  float occ = clamp(1.0 - sunTransmission, 0.0, 1.0);
+  return clamp(1.0 - max(crevice * (0.45 + 0.55 * low), occ * low * 0.55), 0.22, 1.0);
 }
 
 // Physical backlit edge rim highlight derived strictly from surface normal, height, and cavity AO.
@@ -294,10 +302,10 @@ float ashfoxPomDeepShadow(float baseTransmission, float hitDepth, float nDotL, f
 float ashfoxPomBacklitRim(vec3 n, vec3 viewDir, vec3 sunDir, float heightNorm, float ao) {
   float backAlign = pow(clamp(dot(-viewDir, sunDir), 0.0, 1.0), 3.0);
   if (backAlign <= 0.001) return 0.0;
-  float fresnel = pow(1.0 - clamp(dot(n, viewDir), 0.0, 1.0), 3.0);
-  float raisedEdge = smoothstep(0.42, 0.88, clamp(heightNorm, 0.0, 1.0));
-  float exposed = smoothstep(0.35, 0.95, clamp(ao, 0.0, 1.0));
-  return clamp(backAlign * fresnel * raisedEdge * exposed * 0.45, 0.0, 0.42);
+  float fresnel = pow(1.0 - clamp(dot(n, viewDir), 0.0, 1.0), 4.0);
+  float raisedEdge = smoothstep(0.46, 0.72, clamp(heightNorm, 0.0, 1.0));
+  float exposed = smoothstep(0.55, 0.92, clamp(ao, 0.0, 1.0));
+  return clamp(backAlign * fresnel * raisedEdge * exposed * 0.28, 0.0, 0.42);
 }
 
 // Legacy normal.a = 255 has bit 6 clear and MUST evaluate to basin potential 0.
@@ -518,10 +526,11 @@ float ashfoxPomSun(vec3 hit, vec2 origin, vec3 ray, float layer, float depth, fl
 	float obstruction = 0.0;
 	float rise = hit.z / float(pom_shadow_steps);
 	float stride = rise / ray.z;
+	float shadow_range = min(depth * 2.5, 0.25);
 	for (int i = 1; i <= pom_shadow_steps; ++i) {
 		float t = float(i) * stride;
 		vec2 offset_uv = hit.xy - origin + ray.xy * (t * depth);
-		vec2 uv = ashfoxPomClamp(origin, offset_uv, depth, bounds);
+		vec2 uv = ashfoxPomClamp(origin, offset_uv, shadow_range, bounds);
 		float height = 1.0 - hit.z + float(i) * rise;
 		obstruction = max(obstruction, ashfoxPomShadowStep(ashfoxPomFetch(uv, layer), height, t));
 	}
@@ -721,13 +730,13 @@ void fragment() {
 		vec3 rim_sun_view = normalize((VIEW_MATRIX * vec4(sun_dir, 0.0)).xyz);
 		float pom_rim = ashfoxPomBacklitRim(NORMAL, VIEW, rim_sun_view, ormh.a, ormh.r);
 		if (pom_rim > 0.001) {
-			EMISSION += mix(vec3(1.0), ALBEDO, 0.35) * pom_rim * max(sun_dir.y * 2.0 + 0.35, 0.0);
+			EMISSION += mix(vec3(1.0), ALBEDO, 0.35) * (pom_rim * mix(0.25, 1.0, sun_transmission)) * max(sun_dir.y * 2.0 + 0.35, 0.0);
 		}
 	}
 	ALBEDO *= vec3(1.0) + baked_light.rgb * stage_light_scale;
 	ROUGHNESS = rough;
 	METALLIC = optics.x < 0.0 ? 1.0 : ormh.b;
 	// Forward+ combines material AO and screen-space occlusion on indirect light.
-	AO = min(texture(ao_lut, vec2(UV2.x, 0.5)).r * v_sky_access, ashfoxPomAo(ormh.r));
+	AO = min(texture(ao_lut, vec2(UV2.x, 0.5)).r * v_sky_access, ashfoxPomAo(ormh.r) * ashfoxPomCavityAmbient(ormh.r, ormh.a, sun_transmission));
 	AO_LIGHT_AFFECT = 0.0;
 }
