@@ -1,5 +1,6 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { WorldSurface } from '../../../../compiler/surface/surfaces';
+import { resolveSurfaceDescriptor } from '../../../../compiler/surface/layer';
 import {
   DEFAULT_ASHFOX_SETTINGS,
   resolveSettings,
@@ -8,7 +9,7 @@ import {
 import { bakeSurfaceTexture } from '../../../../textures/surface/kernel';
 import { tileSurfaceNormals, type TileSurface } from '../../../../textures/surface/normals';
 import { encodeAtlasPng } from '../material/atlasPack';
-import { terrainAtlasSpec, type TerrainAtlasSpec } from './worldAtlasSpec';
+import { TERRAIN_TILE_PX, terrainAtlasSpec, type TerrainAtlasSpec } from './worldAtlasSpec';
 
 /** Ownership of atlas PNG backing bytes after one world bundle build. */
 export interface WorldAtlasPng {
@@ -18,8 +19,9 @@ export interface WorldAtlasPng {
 
 export interface TerrainPbrAtlas {
   readonly baseColorPng: WorldAtlasPng;
-  /** ORMH texture packing: R = AO, G = Roughness, B = Metallic, A = Height (for POM). */
+  /** ORMH texture packing: R = AO, G = Roughness, B = Metallic, A = Height (linear [0, 1]). */
   readonly metallicRoughnessPng: WorldAtlasPng;
+  /** Normal+basin packing (v2): R/G/B = OpenGL +Y tangent normal, A = static basin potential [0, 1]. */
   readonly normalPng: WorldAtlasPng;
 }
 
@@ -44,7 +46,7 @@ const writeSlot = (
   normRgba: Uint8Array,
 ): void => {
   const { surface, heightScale, normals } = source;
-  const { size: n, rgba, ao, roughness, height } = surface;
+  const { size: n, rgba, ao, basinPotential, roughness, height } = surface;
   const tx = (slotIdx % spec.cols) * spec.slotPx;
   const ty = Math.floor(slotIdx / spec.cols) * spec.slotPx;
   const roughByte =
@@ -71,7 +73,7 @@ const writeSlot = (
       normRgba[dst] = packUnit(normals[p3]!);
       normRgba[dst + 1] = packUnit(normals[p3 + 1]!);
       normRgba[dst + 2] = packUnit(normals[p3 + 2]!);
-      normRgba[dst + 3] = 255;
+      normRgba[dst + 3] = basinPotential ? Math.round(clamp01(basinPotential[p]!) * 255) : 0;
     }
   }
 };
@@ -81,7 +83,8 @@ export const packSurfaceAtlas = (
   settings?: AshfoxSettingsOverride,
 ): TerrainPbrAtlas => {
   const { blocks } = resolveSettings(settings);
-  const spec = terrainAtlasSpec(blocks.tilePx, records.length);
+  const tilePx = settings?.blocks?.tilePx ?? TERRAIN_TILE_PX;
+  const spec = terrainAtlasSpec(tilePx, records.length);
   const normalStrength = blocks.normalStrength / DEFAULT_ASHFOX_SETTINGS.blocks.normalStrength;
   const surfaces = new Map<string, TileSurface>();
   const sources = new Map<string, AtlasSource>();
@@ -90,16 +93,21 @@ export const packSurfaceAtlas = (
   const baseRgba = new Uint8Array(byteLen);
   const mrRgba = new Uint8Array(byteLen);
   const normRgba = new Uint8Array(byteLen);
-  records.forEach(({ recipe, value }, i) => {
-    const strength = 'shape' in recipe.value ? 1 : (value.height ?? 1);
-    const tile = `${recipe.file}#${recipe.id}\u0000${strength}`;
+  records.forEach((record, i) => {
+    const { recipe, value } = record;
+    const isLeaf = 'shape' in recipe.value;
+    const desc = resolveSurfaceDescriptor(record);
+    const bakeScale = isLeaf
+      ? 1
+      : (desc.reliefDepthM * desc.legacyHeightScale) / recipe.value.relief;
+    const tile = `${recipe.file}#${recipe.id}\u0000${desc.reliefDepthM}\u0000${desc.legacyHeightScale}`;
     let source = sources.get(tile);
     if (!source) {
-      const surface = bakeSurfaceTexture(recipe.value, blocks.tilePx, blocks, strength);
+      const surface = bakeSurfaceTexture(recipe.value, tilePx, blocks, bakeScale);
       surfaces.set(tile, surface);
       source = {
         surface,
-        heightScale: 1 / recipe.value.relief,
+        heightScale: 1 / desc.reliefDepthM,
         metallicByte: Math.round(clamp01(recipe.value.metallic) * 255),
         normals: tileSurfaceNormals(tile, surfaces, normalStrength),
       };

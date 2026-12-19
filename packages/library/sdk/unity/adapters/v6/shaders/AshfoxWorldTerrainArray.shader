@@ -349,6 +349,69 @@ Shader "Ashfox/WorldTerrainArray"
               float strength = lerp(0.45, 0.18, clamp(nDotL, 0.0, 1.0));
               return clamp(1.0 - cavity * strength, 0.55, 1.0);
             }
+
+            // Smooth grazing transition for bounded deep POM self-shadowing across oblique view/sun angles.
+            float ashfoxPomGrazingShadowFade(float nDotV, float nDotL) {
+              return smoothstep(0.08, 0.28, nDotV) * smoothstep(0.02, 0.18, nDotL);
+            }
+
+            // Canonical distant POM fade shared across terrain adapters.
+            float ashfoxPomDistanceFade(float dist, float fadeStart, float fadeEnd) {
+              return 1.0 - smoothstep(fadeStart, max(fadeEnd, fadeStart + 0.001), dist);
+            }
+
+            // Bounded deep POM self-shadowing factor for recessed masonry/wood relief under low-angle light.
+            float ashfoxPomDeepShadow(float baseTransmission, float hitDepth, float nDotL, float fade) {
+              if (nDotL <= 0.0 || fade <= 0.0) return 1.0;
+              float reliefMask = smoothstep(0.08, 0.55, hitDepth);
+              float angleWeight = lerp(1.0, 0.35, clamp(nDotL, 0.0, 1.0));
+              float occluded = clamp(1.0 - baseTransmission, 0.0, 1.0);
+              float deepened = lerp(baseTransmission, 0.18, reliefMask * angleWeight * occluded);
+              return lerp(1.0, max(deepened, 0.18), fade);
+            }
+
+            // Physical backlit edge rim highlight derived strictly from surface normal, height, and cavity AO.
+            // Recessed mortar/cracks stay deeply shadowed while raised beveled edges catch low backlight.
+            float ashfoxPomBacklitRim(float3 n, float3 viewDir, float3 sunDir, float heightNorm, float ao) {
+              float backAlign = pow(clamp(dot(-viewDir, sunDir), 0.0, 1.0), 3.0);
+              if (backAlign <= 0.001) return 0.0;
+              float fresnel = pow(1.0 - clamp(dot(n, viewDir), 0.0, 1.0), 3.0);
+              float raisedEdge = smoothstep(0.42, 0.88, clamp(heightNorm, 0.0, 1.0));
+              float exposed = smoothstep(0.35, 0.95, clamp(ao, 0.0, 1.0));
+              return clamp(backAlign * fresnel * raisedEdge * exposed * 0.45, 0.0, 0.42);
+            }
+
+            // Legacy normal.a = 255 has bit 6 clear and MUST evaluate to basin potential 0.
+            float ashfoxPomBasinPotential(float normalAlpha, uint surfaceFlags) {
+              return (surfaceFlags & 64u) != 0u ? clamp(normalAlpha, 0.0, 1.0) : 0.0;
+            }
+
+            float ashfoxSurfacePorosity(uint surfaceFlags, float fallbackPorosity) {
+              return (surfaceFlags & 64u) != 0u
+                ? float((surfaceFlags >> 7u) & 255u) / 255.0
+                : clamp(fallbackPorosity, 0.0, 1.0);
+            }
+
+            float ashfoxSurfacePuddleAffinity(uint surfaceFlags, float fallbackAffinity) {
+              return (surfaceFlags & 64u) != 0u
+                ? float((surfaceFlags >> 15u) & 255u) / 255.0
+                : clamp(fallbackAffinity, 0.0, 1.0);
+            }
+
+            // Single canonical pooled coverage from static basin potential, surface affinity/porosity,
+            // runtime wetness, and puddle level. Flat or dry surfaces strictly stay 0.
+            float ashfoxPooledPuddleCoverage(float basinPotential, float affinity, float porosity, float wetness, float puddleLevel, float upFacing) {
+              float w = clamp(wetness, 0.0, 1.0);
+              float lvl = clamp(puddleLevel, 0.0, 1.0);
+              float pot = clamp(basinPotential, 0.0, 1.0);
+              float aff = clamp(affinity, 0.0, 1.0);
+              if (w <= 0.001 || lvl <= 0.001 || pot <= 0.001 || aff <= 0.001) return 0.0;
+              float up = smoothstep(0.82, 0.97, upFacing);
+              float drain = 1.0 - 0.35 * clamp(porosity, 0.0, 1.0);
+              float drive = w * lvl * aff * drain;
+              float threshold = 1.0 - drive;
+              return up * w * smoothstep(threshold - 0.12, threshold + 0.12, pot);
+            }
             // @ashfox:generated-end terrainPom
 
             // @ashfox:generated-start aerial

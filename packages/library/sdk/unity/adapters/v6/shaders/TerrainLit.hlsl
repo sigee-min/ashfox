@@ -129,7 +129,7 @@
             {
                 transmission = 1;
                 if (_AshfoxPomEnable < 0.5 || _AshfoxPomSteps <= 0 || dist >= _PomFadeEnd) return i.uv;
-                float fade = 1 - smoothstep(_PomFadeStart, _PomFadeEnd, dist);
+                float fade = ashfoxPomDistanceFade(dist, _PomFadeStart, _PomFadeEnd);
                 fade *= ashfoxPomEdgeFade(i.worldPos, normalize(i.worldNorm), _TileSize);
                 float3 view = i.tView / max(dist, 0.0001);
                 float layerDepth = _AshfoxDepths[(int)layer].x;
@@ -138,7 +138,9 @@
                 float2 tile = floor(i.uv);
                 float4 bounds = float4(tile, tile + 1.0 - 0.0001);
                 float3 hit = March(i.uv, layer, view, depth, bounds);
-                transmission = SunTransmission(hit, i.uv, i.tSun, layer, depth, fade, bounds);
+                float shadowFade = fade * ashfoxPomGrazingShadowFade(view.z, i.tSun.z);
+                float baseTrans = SunTransmission(hit, i.uv, i.tSun, layer, depth, shadowFade, bounds);
+                transmission = ashfoxPomDeepShadow(baseTrans, hit.z, i.tSun.z, shadowFade);
                 return hit.xy;
             }
 
@@ -185,7 +187,8 @@
                 float3 wnFace = normalize(i.worldNorm);
                 float2 hexUv = ashfoxHexPlaneUv(i.worldPos, wnFace);
                 float2 hexDx = ddx(hexUv), hexDy = ddy(hexUv);
-                uint mode = surfaceGates.w > 0.5 ? uint(surfaceLayers[(int)layer].x) & 7u : 0u;
+                uint surfFlags = uint(surfaceLayers[(int)layer].x);
+                uint mode = surfaceGates.w > 0.5 ? surfFlags & 7u : 0u;
                 bool varies = mode != 0u;
                 float2 tapUv0 = i.uv, tapUv1 = i.uv, tapUv2 = i.uv;
                 float2 tapDx0 = dx, tapDy0 = dy, tapDx1 = dx, tapDy1 = dy, tapDx2 = dx, tapDy2 = dy;
@@ -252,40 +255,60 @@
                 float4 tilt;
                 float4 optics = surfaceFinish(i.worldPos, i.worldNorm, dist, layer, d, kinds, i.face, i.vAshfoxMacroVal, col.rgb, rough, tilt);
                 float3 mapN = float3(0.0, 0.0, 1.0);
+                float normAlpha = 0.0;
                 if (!farTier)
                 {
                     if (!varies)
                     {
-                        mapN = _NormArr.SampleGrad(sampler_NormArr, float3(sampleUv, layer), dx, dy).xyz * 2.0 - 1.0;
+                        float4 ns = _NormArr.SampleGrad(sampler_NormArr, float3(sampleUv, layer), dx, dy);
+                        mapN = ns.xyz * 2.0 - 1.0;
+                        normAlpha = ns.a;
                     }
                     else
                     {
                         mapN = float3(0.0, 0.0, 0.0);
                         if (hexW.x > 0.0005)
                         {
-                            float3 n0 = _NormArr.SampleGrad(sampler_NormArr, float3(tapUv0, layer), tapDx0, tapDy0).xyz * 2.0 - 1.0;
+                            float4 n0s = _NormArr.SampleGrad(sampler_NormArr, float3(tapUv0, layer), tapDx0, tapDy0);
+                            float3 n0 = n0s.xyz * 2.0 - 1.0;
                             n0.xy = ashfoxLinMulT(tapLin0, n0.xy);
                             mapN += hexW.x * n0;
+                            normAlpha += hexW.x * n0s.a;
                         }
                         if (hexW.y > 0.0005)
                         {
-                            float3 n1 = _NormArr.SampleGrad(sampler_NormArr, float3(tapUv1, layer), tapDx1, tapDy1).xyz * 2.0 - 1.0;
+                            float4 n1s = _NormArr.SampleGrad(sampler_NormArr, float3(tapUv1, layer), tapDx1, tapDy1);
+                            float3 n1 = n1s.xyz * 2.0 - 1.0;
                             n1.xy = ashfoxLinMulT(tapLin1, n1.xy);
                             mapN += hexW.y * n1;
+                            normAlpha += hexW.y * n1s.a;
                         }
                         if (hexW.z > 0.0005)
                         {
-                            float3 n2 = _NormArr.SampleGrad(sampler_NormArr, float3(tapUv2, layer), tapDx2, tapDy2).xyz * 2.0 - 1.0;
+                            float4 n2s = _NormArr.SampleGrad(sampler_NormArr, float3(tapUv2, layer), tapDx2, tapDy2);
+                            float3 n2 = n2s.xyz * 2.0 - 1.0;
                             n2.xy = ashfoxLinMulT(tapLin2, n2.xy);
                             mapN += hexW.z * n2;
+                            normAlpha += hexW.z * n2s.a;
                         }
                     }
                 }
+                float basinPot = ashfoxPomBasinPotential(normAlpha, surfFlags);
                 mapN.xy += tilt.zw;
                 i.worldNorm = normalize(mapN.x * i.tangentWS + mapN.y * i.bitangentWS + mapN.z * i.worldNorm
                     + surfaceTilt(tilt.xy, faceUv, i.worldPos));
                 float skyAo = SAMPLE_TEXTURE2D(_AoLut, sampler_AoLut, float2(i.uv1.x, 0.5)).r * ashfoxPomAo(ormh.r);
-                if (!receiver) col.rgb = Irradiance(i, skyAo, transmission, ormh.r, col.rgb, rough, optics);
+                if (!receiver)
+                {
+                    col.rgb = Irradiance(i, skyAo, transmission, ormh.r, col.rgb, rough, optics);
+                    if (!farTier)
+                    {
+                        float3 rimView = GetWorldSpaceNormalizeViewDir(i.worldPos);
+                        float pomRim = ashfoxPomBacklitRim(normalize(i.worldNorm), rimView, normalize(_AshfoxSunDir.xyz), ormh.a, ormh.r);
+                        if (pomRim > 0.001)
+                            col.rgb += _AshfoxSunColor.rgb * pomRim * lerp(float3(1.0, 1.0, 1.0), col.rgb, 0.35);
+                    }
+                }
                 col.rgb += _AshfoxBlockLight.rgb * i.bake.a;
                 if (uAshfoxSurfaceWetness > 0.0 || _AshfoxShoreRange.z > 0.5)
                 {
@@ -304,12 +327,21 @@
                         }
                     }
                     float wetMask = max(rainWet, shoreWet);
-                    float cavity = 0.65 * ashfoxValueNoise(i.worldPos.xz * 0.22) + 0.35 * ashfoxValueNoise(i.worldPos.xz * 0.78);
-                    float puddleMask = ashfoxWetPuddleMask(rainWet, uAshfoxPuddleCoverage, cavity, upFacing);
+                    float porosity = ashfoxSurfacePorosity(surfFlags, (1.0 - ormh.b) * clamp(rough, 0.15, 1.0));
+                    float affinity = ashfoxSurfacePuddleAffinity(surfFlags, 0.0);
+                    float puddleMask = 0.0;
+                    if ((surfFlags & 64u) != 0u)
+                    {
+                        puddleMask = ashfoxPooledPuddleCoverage(basinPot, affinity, porosity, rainWet, uAshfoxPuddleCoverage, upFacing);
+                    }
+                    else
+                    {
+                        float cavity = 0.65 * ashfoxValueNoise(i.worldPos.xz * 0.22) + 0.35 * ashfoxValueNoise(i.worldPos.xz * 0.78);
+                        puddleMask = ashfoxWetPuddleMask(rainWet, uAshfoxPuddleCoverage, cavity, upFacing);
+                    }
                     if (wetMask > 0.0 || puddleMask > 0.0)
                     {
                         float wetRough = rough;
-                        float porosity = (1.0 - ormh.b) * clamp(wetRough, 0.15, 1.0);
                         ashfoxApplyWetnessPbr(
                             col.rgb,
                             wetRough,

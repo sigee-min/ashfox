@@ -1,5 +1,9 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import { SURFACE_TUNING } from '../../../../../../../packages/library/sdk/spec/surface';
+import {
+  SURFACE_TUNING,
+  TERRAIN_ATLAS_CHANNEL_LAYOUT,
+  TERRAIN_ATLAS_VERSION,
+} from '../../../../../../../packages/library/sdk/spec/surface';
 import { sourceTable } from './surfaceRegistry';
 import type { GltfMaterial } from '../contract';
 
@@ -70,6 +74,9 @@ export const buildTerrainPbrMaterial = (
       layerCount: sourceTable(world).layers.length,
       uvScale: TERRAIN_UV_TRANSFORM_SCALE,
       hasOrmhHeight: true,
+      atlasVersion: TERRAIN_ATLAS_VERSION,
+      channelLayout: TERRAIN_ATLAS_CHANNEL_LAYOUT,
+      hasBasinPotential: true,
       pomDepthM: sourceTable(world).pomDepthM,
       layers: sourceTable(world).layers,
       macroScaleM: [SURFACE_TUNING.macroNearM, SURFACE_TUNING.macroFarM],

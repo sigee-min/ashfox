@@ -12,22 +12,27 @@ type Catalog = Pick<WorldProduct, 'id' | 'surfaces'> & Partial<Pick<WorldProduct
 type Surface = WorldProduct['surfaces'][number];
 export const trimSurfaceLayer = (world: Catalog, id: string) => sourceTable(world).index(id);
 
-const projectMetadata = (records: readonly Surface[], indices: ReadonlyMap<string, number>) => ({
-  layers: Object.freeze(records.map((record) => Object.freeze(layerMetadata(record, indices)))),
-  pomDepthM: records.map(({ recipe }) => recipe.value.relief),
-  emissiveLayers: records.flatMap(({ value: { emissive, tiles }, id }, layer) =>
-    emissive && emissive.intensity > 0
-      ? [
-          {
-            layer,
-            role: tiles[0] ?? id,
-            rgb: emissive.color,
-            intensity: emissive.intensity,
-          },
-        ]
-      : [],
-  ),
-});
+const projectMetadata = (records: readonly Surface[], indices: ReadonlyMap<string, number>) => {
+  const layers = Object.freeze(
+    records.map((record) => Object.freeze(layerMetadata(record, indices))),
+  );
+  return {
+    layers,
+    pomDepthM: layers.map((layer) => layer.reliefDepthM),
+    emissiveLayers: records.flatMap(({ value: { emissive, tiles }, id }, layer) =>
+      emissive && emissive.intensity > 0
+        ? [
+            {
+              layer,
+              role: tiles[0] ?? id,
+              rgb: emissive.color,
+              intensity: emissive.intensity,
+            },
+          ]
+        : [],
+    ),
+  };
+};
 
 // A stamped block is solid through both depths. Terrain caps replace those layers
 // with their geological profile, resolved once against this world's source slots.

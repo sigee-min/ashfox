@@ -525,6 +525,9 @@ for (const rows of [8, 12, 5]) {
         under_contrast: 1.35,
         border: 0.14,
         recess: 0.42,
+        bevel: undefined,
+        fracture_density: undefined,
+        nails: undefined,
       },
     ],
     roughness: { base: 0.85, from_height: -0.1 },
@@ -578,3 +581,131 @@ for (const rows of [8, 12, 5]) {
     assert.ok(hi - lo > 0.35, `expected strong seam relief, got ${hi - lo}`);
   }
 }
+
+// #3033: surface physical descriptors, 256 px masonry_bevel/micro_fracture/plank_grain, basin potential,
+// packed flag contract, pooled coverage probes, and lossless low-alpha normal readback.
+{
+  const parseSurf = (body: string) =>
+    readRecordModule(
+      'surf.ashfox',
+      `ashfox 1 module s { export design d : surface { texture = t.tex; flags = { wet = true; snow = true; }; ${body} } }`,
+    );
+  assert.throws(() => parseSurf('relief_depth = 0.06m;'));
+  assert.throws(() => parseSurf('relief_depth = 0m;'));
+  assert.throws(() => parseSurf('porosity = 1.2;'));
+  assert.throws(() => parseSurf('puddle_affinity = -0.1;'));
+  const valid = parseSurf(
+    'relief_depth = 0.03m; porosity = 0.4; puddle_affinity = 0.8; height = 0.5;',
+  );
+  const dv = valid.typedDesigns.get('d')!;
+  assert.equal(dv.schema, 'surface');
+  if (dv.schema === 'surface') {
+    assert.equal(dv.value.relief_depth, 0.03);
+    assert.equal(dv.value.height, 0.5);
+    assert.equal(dv.value.porosity, 0.4);
+    assert.equal(dv.value.puddle_affinity, 0.8);
+  }
+  const [packedV2] = packTerrainSurfaceLayerUniforms(
+    [
+      {
+        wet: true,
+        snow: true,
+        triplanar: false,
+        variation: 'none',
+        surfaceClass: 'stone',
+        borderLayer: -1,
+        connectClass: 0,
+        porosity: 0.4,
+        puddleAffinity: 0.8,
+      },
+    ],
+    true,
+  );
+  const f = packedV2!.x;
+  assert.equal((f & 64) !== 0, true);
+  assert.equal((f >> 7) & 255, Math.round(0.4 * 255));
+  assert.equal((f >> 15) & 255, Math.round(0.8 * 255));
+  for (const id of ['cobble_road_texture', 'bridge_timber_texture'] as const) {
+    const r = worldRecipes.get(id)!;
+    assert.equal(r.size, 256);
+    const b1 = bakeSurfaceTexture(r, 256);
+    const b2 = bakeSurfaceTexture(r, 256);
+    assert.deepEqual(b1.basinPotential, b2.basinPotential);
+    assert.ok(
+      b1.basinPotential.some((v) => v > 0.2),
+      `${id} has concave basins`,
+    );
+    for (let i = 0; i < 256; i += 16) {
+      assert.ok(Math.abs(b1.height[i]! - b1.height[255 * 256 + i]!) < 0.015, `${id} v-seam`);
+      assert.ok(Math.abs(b1.height[i * 256]! - b1.height[i * 256 + 255]!) < 0.015, `${id} u-seam`);
+    }
+  }
+  const flatRecipe = {
+    ...worldRecipes.get('cobble_road_texture')!,
+    contrast: 0.1,
+    layers: [
+      {
+        ...worldRecipes.get('cobble_road_texture')!.layers[0]!,
+        kernel: 'stripes' as const,
+        width: 0,
+        joint_depth: 0,
+      },
+    ],
+  };
+  assert.ok(bakeSurfaceTexture(flatRecipe, 64).basinPotential.every((v) => v === 0));
+}
+
+registerTest(
+  (async () => {
+    const flagsV2 = (64 | (128 << 7) | (230 << 15)) + 'u';
+    const probes = [
+      `vec4(ashfoxPomBasinPotential(1.0, 0u), ashfoxPomBasinPotential(0.75, ${flagsV2}), ashfoxSurfacePorosity(${flagsV2}, 0.0), ashfoxSurfacePuddleAffinity(${flagsV2}, 0.0))`,
+      `vec4(ashfoxPooledPuddleCoverage(0.0, 1.0, 0.2, 1.0, 1.0, 1.0), ashfoxPooledPuddleCoverage(0.8, 0.9, 0.2, 0.0, 1.0, 1.0), ashfoxPooledPuddleCoverage(0.8, 0.9, 0.2, 0.4, 0.8, 1.0), ashfoxPooledPuddleCoverage(0.8, 0.9, 0.2, 1.0, 0.8, 1.0))`,
+      `vec4(ashfoxPooledPuddleCoverage(0.8, 0.9, 0.9, 0.8, 0.8, 1.0), ashfoxPooledPuddleCoverage(0.8, 0.9, 0.1, 0.8, 0.8, 1.0), ashfoxPomGrazingShadowFade(0.05, 0.5), ashfoxPomGrazingShadowFade(0.5, 0.5))`,
+      `vec4(ashfoxPomDeepShadow(0.4, 0.7, 0.2, 1.0), ashfoxPomDeepShadow(1.0, 0.0, 0.5, 1.0), ashfoxPomBacklitRim(normalize(vec3(0.0, 0.9, 0.4)), vec3(0.0, 0.1, -0.99), vec3(0.0, 0.1, 0.99), 0.92, 1.0), ashfoxPomBacklitRim(normalize(vec3(0.0, 0.9, 0.4)), vec3(0.0, 0.1, -0.99), vec3(0.0, 0.1, 0.99), 0.1, 1.0))`,
+    ];
+    const [rows] = await runWebgl2Probes([
+      {
+        label: 'sdksurface-3033-pool',
+        glsl: emitGlslCore('noise', 'surface', 'terrainPom'),
+        main: probeSwitch(probes),
+        count: probes.length,
+      },
+    ]);
+    assert.equal(rows![0]![0], 0, 'legacy normal.a=255 must yield basin potential 0');
+    assert.ok(Math.abs(rows![0]![1]! - 0.75) < 1e-4);
+    assert.equal(rows![1]![0], 0, 'flat surface stays dry');
+    assert.equal(rows![1]![1], 0, 'dry wetness stays dry');
+    assert.ok(rows![1]![3]! >= rows![1]![2]! && rows![1]![3]! > 0.2, 'monotonic wetting');
+    assert.ok(rows![2]![1]! >= rows![2]![0]!, 'lower porosity increases pooling');
+    assert.ok(rows![2]![2]! === 0 && rows![2]![3]! > 0.9, 'grazing shadow fade');
+    assert.ok(rows![3]![0]! < 0.35 && rows![3]![0]! >= 0.18, 'deep POM self-shadowing');
+    assert.equal(rows![3]![1], 1, 'flat open face stays unshadowed');
+    assert.ok(rows![3]![2]! > 0.05 && rows![3]![2]! <= 0.42 && rows![3]![3]! === 0, 'backlit rim');
+    const kept = await runBrowserModule<number[]>(`
+      import * as THREE from 'three';
+      import { bindWorldRootPom } from './packages/library/sdk/three/adapters/v185';
+      export async function run() {
+        const c = document.createElement('canvas'); c.width = 2; c.height = 1;
+        const g = c.getContext('2d')!;
+        const id = g.createImageData(2, 1);
+        id.data.set([128, 200, 255, 0, 90, 175, 240, 1]);
+        const bmp = await createImageBitmap(id, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+        const normTex = new THREE.Texture(bmp); normTex.needsUpdate = true;
+        const baseTex = new THREE.DataTexture(new Uint8Array([200,200,200,255, 200,200,200,255]), 2, 1); baseTex.needsUpdate = true;
+        const mat = new THREE.MeshStandardMaterial({ name: 't', map: baseTex, normalMap: normTex });
+        mat.userData.ashfoxTerrainArray = { cols: 2, rows: 1, tilePx: 1, layerCount: 2, atlasVersion: 2, hasBasinPotential: true, pomDepthM: [0.03, 0.03], layers: [{ wet: true, snow: true, triplanar: false, variation: 'none', surfaceClass: 'stone', borderLayer: -1, connectClass: 0 }, { wet: true, snow: true, triplanar: false, variation: 'none', surfaceClass: 'stone', borderLayer: -1, connectClass: 0 }] };
+        const root = new THREE.Group();
+        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat); root.add(mesh);
+        bindWorldRootPom(root, root, { quality: 'high' });
+        const arr = (root.userData.__ashfoxArrCache as Map<string, THREE.DataArrayTexture>).get('terrain_normal|2|2|1|0')!;
+        return Array.from((arr.image as { data: Uint8Array }).data);
+      }
+    `);
+    assert.deepEqual(
+      kept,
+      [128, 200, 255, 0, 90, 175, 240, 1],
+      'lossless low/zero-alpha normal RGB',
+    );
+  })(),
+);

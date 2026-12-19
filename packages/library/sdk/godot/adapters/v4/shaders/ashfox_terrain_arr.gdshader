@@ -268,6 +268,69 @@ float ashfoxPomDirectCrevice(float ao, float nDotL) {
   float strength = mix(0.45, 0.18, clamp(nDotL, 0.0, 1.0));
   return clamp(1.0 - cavity * strength, 0.55, 1.0);
 }
+
+// Smooth grazing transition for bounded deep POM self-shadowing across oblique view/sun angles.
+float ashfoxPomGrazingShadowFade(float nDotV, float nDotL) {
+  return smoothstep(0.08, 0.28, nDotV) * smoothstep(0.02, 0.18, nDotL);
+}
+
+// Canonical distant POM fade shared across terrain adapters.
+float ashfoxPomDistanceFade(float dist, float fadeStart, float fadeEnd) {
+  return 1.0 - smoothstep(fadeStart, max(fadeEnd, fadeStart + 0.001), dist);
+}
+
+// Bounded deep POM self-shadowing factor for recessed masonry/wood relief under low-angle light.
+float ashfoxPomDeepShadow(float baseTransmission, float hitDepth, float nDotL, float fade) {
+  if (nDotL <= 0.0 || fade <= 0.0) return 1.0;
+  float reliefMask = smoothstep(0.08, 0.55, hitDepth);
+  float angleWeight = mix(1.0, 0.35, clamp(nDotL, 0.0, 1.0));
+  float occluded = clamp(1.0 - baseTransmission, 0.0, 1.0);
+  float deepened = mix(baseTransmission, 0.18, reliefMask * angleWeight * occluded);
+  return mix(1.0, max(deepened, 0.18), fade);
+}
+
+// Physical backlit edge rim highlight derived strictly from surface normal, height, and cavity AO.
+// Recessed mortar/cracks stay deeply shadowed while raised beveled edges catch low backlight.
+float ashfoxPomBacklitRim(vec3 n, vec3 viewDir, vec3 sunDir, float heightNorm, float ao) {
+  float backAlign = pow(clamp(dot(-viewDir, sunDir), 0.0, 1.0), 3.0);
+  if (backAlign <= 0.001) return 0.0;
+  float fresnel = pow(1.0 - clamp(dot(n, viewDir), 0.0, 1.0), 3.0);
+  float raisedEdge = smoothstep(0.42, 0.88, clamp(heightNorm, 0.0, 1.0));
+  float exposed = smoothstep(0.35, 0.95, clamp(ao, 0.0, 1.0));
+  return clamp(backAlign * fresnel * raisedEdge * exposed * 0.45, 0.0, 0.42);
+}
+
+// Legacy normal.a = 255 has bit 6 clear and MUST evaluate to basin potential 0.
+float ashfoxPomBasinPotential(float normalAlpha, uint surfaceFlags) {
+  return (surfaceFlags & 64u) != 0u ? clamp(normalAlpha, 0.0, 1.0) : 0.0;
+}
+
+float ashfoxSurfacePorosity(uint surfaceFlags, float fallbackPorosity) {
+  return (surfaceFlags & 64u) != 0u
+    ? float((surfaceFlags >> 7u) & 255u) / 255.0
+    : clamp(fallbackPorosity, 0.0, 1.0);
+}
+
+float ashfoxSurfacePuddleAffinity(uint surfaceFlags, float fallbackAffinity) {
+  return (surfaceFlags & 64u) != 0u
+    ? float((surfaceFlags >> 15u) & 255u) / 255.0
+    : clamp(fallbackAffinity, 0.0, 1.0);
+}
+
+// Single canonical pooled coverage from static basin potential, surface affinity/porosity,
+// runtime wetness, and puddle level. Flat or dry surfaces strictly stay 0.
+float ashfoxPooledPuddleCoverage(float basinPotential, float affinity, float porosity, float wetness, float puddleLevel, float upFacing) {
+  float w = clamp(wetness, 0.0, 1.0);
+  float lvl = clamp(puddleLevel, 0.0, 1.0);
+  float pot = clamp(basinPotential, 0.0, 1.0);
+  float aff = clamp(affinity, 0.0, 1.0);
+  if (w <= 0.001 || lvl <= 0.001 || pot <= 0.001 || aff <= 0.001) return 0.0;
+  float up = smoothstep(0.82, 0.97, upFacing);
+  float drain = 1.0 - 0.35 * clamp(porosity, 0.0, 1.0);
+  float drive = w * lvl * aff * drain;
+  float threshold = 1.0 - drive;
+  return up * w * smoothstep(threshold - 0.12, threshold + 0.12, pot);
+}
 // @ashfox:generated-end terrainPom
 
 // @ashfox:generated-start aerial
@@ -479,7 +542,8 @@ void fragment() {
 	vec2 hex_uv = ashfoxHexPlaneUv(v_wet_world_pos, wn_face);
 	vec2 hex_dx = dFdx(hex_uv);
 	vec2 hex_dy = dFdy(hex_uv);
-	uint mode = surfaceGates.w > 0.5 ? uint(surfaceLayers[int(layer)].x) & 7u : 0u;
+	uint surf_flags = uint(surfaceLayers[int(layer)].x);
+	uint mode = surfaceGates.w > 0.5 ? surf_flags & 7u : 0u;
 	bool varies = mode != 0u;
 	vec2 tap_uv0 = UV;
 	vec2 tap_uv1 = UV;
@@ -517,14 +581,17 @@ void fragment() {
 	vec2 sample_uv = origin;
 	sun_transmission = 1.0;
 	if (pom_steps > 0 && dist < pom_fade_end) {
-		float fade = 1.0 - smoothstep(pom_fade_start, pom_fade_end, dist);
+		float fade = ashfoxPomDistanceFade(dist, pom_fade_start, pom_fade_end);
 		fade *= ashfoxPomEdgeFade(v_wet_world_pos, wn_face, float(textureSize(base_arr, 0).x));
 		float depth = ashfoxPomDepth(pom_depth_m[int(layer)], vAshfoxTView.z) * fade;
 		if (depth > 0.0) {
 			vec4 bounds = vec4(floor(origin), floor(origin) + 1.0 - 0.0001);
 			vec3 hit = ashfoxTerrainPomUv(origin, vec3(ashfoxLinMul(dom_lin, vAshfoxTView.xy), vAshfoxTView.z), layer, depth, bounds);
 			sample_uv = hit.xy;
-			sun_transmission = ashfoxPomSun(hit, origin, vec3(ashfoxLinMul(dom_lin, tangent_sun.xy), tangent_sun.z), layer, depth, fade, bounds);
+			vec3 rot_sun = vec3(ashfoxLinMul(dom_lin, tangent_sun.xy), tangent_sun.z);
+			float shadow_fade = fade * ashfoxPomGrazingShadowFade(vAshfoxTView.z, rot_sun.z);
+			float base_trans = ashfoxPomSun(hit, origin, rot_sun, layer, depth, shadow_fade, bounds);
+			sun_transmission = ashfoxPomDeepShadow(base_trans, hit.z, rot_sun.z, shadow_fade);
 			if (varies) {
 				vec2 face_offset = ashfoxLinMulT(dom_lin, hit.xy - origin);
 				tap_uv0 += ashfoxLinMul(tap_lin0, face_offset);
@@ -565,6 +632,39 @@ void fragment() {
 	voxel_optics = optics;
 	CLEARCOAT = optics.z;
 	CLEARCOAT_ROUGHNESS = optics.w;
+	vec3 map_n = vec3(0.0, 0.0, 1.0);
+	float norm_alpha = 0.0;
+	if (!far_tier) {
+		if (!varies) {
+			vec4 ns = textureGrad(norm_arr, vec3(sample_uv, layer), dx, dy);
+			map_n = ns.rgb * 2.0 - 1.0;
+			norm_alpha = ns.a;
+		} else {
+			map_n = vec3(0.0);
+			if (hex_w.x > 0.0005) {
+				vec4 n0s = textureGrad(norm_arr, vec3(tap_uv0, layer), tap_dx0, tap_dy0);
+				vec3 n0 = n0s.rgb * 2.0 - 1.0;
+				n0.xy = ashfoxLinMulT(tap_lin0, n0.xy);
+				map_n += hex_w.x * n0;
+				norm_alpha += hex_w.x * n0s.a;
+			}
+			if (hex_w.y > 0.0005) {
+				vec4 n1s = textureGrad(norm_arr, vec3(tap_uv1, layer), tap_dx1, tap_dy1);
+				vec3 n1 = n1s.rgb * 2.0 - 1.0;
+				n1.xy = ashfoxLinMulT(tap_lin1, n1.xy);
+				map_n += hex_w.y * n1;
+				norm_alpha += hex_w.y * n1s.a;
+			}
+			if (hex_w.z > 0.0005) {
+				vec4 n2s = textureGrad(norm_arr, vec3(tap_uv2, layer), tap_dx2, tap_dy2);
+				vec3 n2 = n2s.rgb * 2.0 - 1.0;
+				n2.xy = ashfoxLinMulT(tap_lin2, n2.xy);
+				map_n += hex_w.z * n2;
+				norm_alpha += hex_w.z * n2s.a;
+			}
+		}
+	}
+	float basin_pot = ashfoxPomBasinPotential(norm_alpha, surf_flags);
 	float puddle_mask = 0.0;
 	if (uAshfoxSurfaceWetness > 0.0 || shore_range.z > 0.5) {
 		float up_facing = clamp(wet_n.y, -1.0, 1.0);
@@ -579,10 +679,15 @@ void fragment() {
 			}
 		}
 		float wet_mask = max(rain_wet, shore_wet);
-		float cavity = 0.65 * ashfoxValueNoise(v_wet_world_pos.xz * 0.22) + 0.35 * ashfoxValueNoise(v_wet_world_pos.xz * 0.78);
-		puddle_mask = ashfoxWetPuddleMask(rain_wet, uAshfoxPuddleCoverage, cavity, up_facing);
+		float porosity = ashfoxSurfacePorosity(surf_flags, (1.0 - ormh.b) * clamp(rough, 0.15, 1.0));
+		float affinity = ashfoxSurfacePuddleAffinity(surf_flags, 0.0);
+		if ((surf_flags & 64u) != 0u) {
+			puddle_mask = ashfoxPooledPuddleCoverage(basin_pot, affinity, porosity, rain_wet, uAshfoxPuddleCoverage, up_facing);
+		} else {
+			float cavity = 0.65 * ashfoxValueNoise(v_wet_world_pos.xz * 0.22) + 0.35 * ashfoxValueNoise(v_wet_world_pos.xz * 0.78);
+			puddle_mask = ashfoxWetPuddleMask(rain_wet, uAshfoxPuddleCoverage, cavity, up_facing);
+		}
 		if (wet_mask > 0.0 || puddle_mask > 0.0) {
-			float porosity = (1.0 - ormh.b) * clamp(rough, 0.15, 1.0);
 			ashfoxApplyWetnessPbr(
 				col,
 				rough,
@@ -604,29 +709,6 @@ void fragment() {
 		}
 	}
 	ALBEDO = mix(col, vAshfoxAerial.rgb, vAshfoxAerial.a);
-	vec3 map_n = vec3(0.0, 0.0, 1.0);
-	if (!far_tier) {
-		if (!varies) {
-			map_n = textureGrad(norm_arr, vec3(sample_uv, layer), dx, dy).rgb * 2.0 - 1.0;
-		} else {
-			map_n = vec3(0.0);
-			if (hex_w.x > 0.0005) {
-				vec3 n0 = textureGrad(norm_arr, vec3(tap_uv0, layer), tap_dx0, tap_dy0).rgb * 2.0 - 1.0;
-				n0.xy = ashfoxLinMulT(tap_lin0, n0.xy);
-				map_n += hex_w.x * n0;
-			}
-			if (hex_w.y > 0.0005) {
-				vec3 n1 = textureGrad(norm_arr, vec3(tap_uv1, layer), tap_dx1, tap_dy1).rgb * 2.0 - 1.0;
-				n1.xy = ashfoxLinMulT(tap_lin1, n1.xy);
-				map_n += hex_w.y * n1;
-			}
-			if (hex_w.z > 0.0005) {
-				vec3 n2 = textureGrad(norm_arr, vec3(tap_uv2, layer), tap_dx2, tap_dy2).rgb * 2.0 - 1.0;
-				n2.xy = ashfoxLinMulT(tap_lin2, n2.xy);
-				map_n += hex_w.z * n2;
-			}
-		}
-	}
 	map_n.xy += tilt.zw;
 	NORMAL = normalize(mat3(normalize(v_view_t), normalize(v_view_b), normalize(NORMAL)) * map_n
 		+ mat3(VIEW_MATRIX) * surfaceTilt(tilt.xy, UV, v_wet_world_pos));
@@ -635,6 +717,13 @@ void fragment() {
 		NORMAL = normalize(mix(NORMAL, wet_view_n, clamp(puddle_mask * ASHFOX_WET_NORMAL_FLATTEN, 0.0, 1.0)));
 	}
 	EMISSION += ALBEDO * baked_light.a * block_light_rgb * block_light_gain;
+	if (!far_tier) {
+		vec3 rim_sun_view = normalize((VIEW_MATRIX * vec4(sun_dir, 0.0)).xyz);
+		float pom_rim = ashfoxPomBacklitRim(NORMAL, VIEW, rim_sun_view, ormh.a, ormh.r);
+		if (pom_rim > 0.001) {
+			EMISSION += mix(vec3(1.0), ALBEDO, 0.35) * pom_rim * max(sun_dir.y * 2.0 + 0.35, 0.0);
+		}
+	}
 	ALBEDO *= vec3(1.0) + baked_light.rgb * stage_light_scale;
 	ROUGHNESS = rough;
 	METALLIC = optics.x < 0.0 ? 1.0 : ormh.b;
