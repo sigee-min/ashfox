@@ -41,6 +41,7 @@ import {
   type TypedWaveBinding,
 } from './ir';
 import {
+  addExact,
   assetExactNumber,
   assetNumberValue,
   AssetValueNumericLimitError,
@@ -66,30 +67,29 @@ const INSTANTIATION_LIMITS: Readonly<Record<AssetBudgetDimension, number>> = fre
 class InstantiationLedger {
   private readonly values = new Map<AssetBudgetDimension, number>();
   constructor(
-    private readonly issue: (path: string, span: SourceSpan, code: string, message: string) => void,
+    private readonly issue: (path: string, span: SourceSpan, code: string, msg: string) => void,
   ) {}
-  use(dimension: AssetBudgetDimension, path: string, span: SourceSpan, amount = 1): void {
-    const used = this.values.get(dimension) ?? 0;
-    if (amount > INSTANTIATION_LIMITS[dimension] - used) {
+  use(dim: AssetBudgetDimension, path: string, span: SourceSpan, amount = 1): void {
+    const used = this.values.get(dim) ?? 0;
+    if (amount > INSTANTIATION_LIMITS[dim] - used) {
       this.issue(
         path,
         span,
         'asset.instantiation-limit',
-        `Asset instantiation exceeds the ${dimension} budget.`,
+        `Asset instantiation exceeds the ${dim} budget.`,
       );
       throw new AssetBudgetAbort();
     }
-    this.values.set(dimension, used + amount);
+    this.values.set(dim, used + amount);
   }
-  note(dimension: AssetBudgetDimension): void {
-    this.values.set(dimension, (this.values.get(dimension) ?? 0) + 1);
+  note(dim: AssetBudgetDimension): void {
+    this.values.set(dim, (this.values.get(dim) ?? 0) + 1);
   }
   snapshot(): AssetBudgetLedger {
     const used = Object.create(null) as Record<AssetBudgetDimension, number>;
-    for (const key of Object.keys(INSTANTIATION_LIMITS) as AssetBudgetDimension[]) {
+    for (const key of Object.keys(INSTANTIATION_LIMITS) as AssetBudgetDimension[])
       used[key] = this.values.get(key) ?? 0;
-    }
-    return freeze({ limits: INSTANTIATION_LIMITS, used: freeze(used) });
+    return { limits: INSTANTIATION_LIMITS, used };
   }
 }
 
@@ -123,10 +123,8 @@ interface GeometryWalkContext {
   readonly jointBindings: ReadonlyMap<string, string>;
 }
 
-const negNum = (entry: AssetNumberValue): AssetNumberValue =>
-  assetNumberValue(
-    assetExactNumber(-entry.value.numerator, entry.value.denominator, entry.value.unit),
-  );
+const negNum = (e: AssetNumberValue): AssetNumberValue =>
+  assetNumberValue(assetExactNumber(-e.value.numerator, e.value.denominator, e.value.unit));
 
 const negMask = (
   vec: AssetVectorValue,
@@ -137,33 +135,17 @@ const negMask = (
     vec.type,
   );
 
-const mirrorSpanX = (origin: AssetVectorValue, span: AssetNumberValue): AssetVectorValue => {
-  if (origin.values.length !== 3) return negMask(origin, [true, false, false]);
-  const ox = origin.values[0]!.value;
-  const sx = span.value;
-  const mx = assetNumberValue(
-    assetExactNumber(
-      -(ox.numerator * sx.denominator + sx.numerator * ox.denominator),
-      ox.denominator * sx.denominator,
-      ox.unit,
-    ),
-  );
-  return assetVectorValue([mx, origin.values[1]!, origin.values[2]!], origin.type);
-};
-
-const addScaled = (
-  v: AssetNumberValue,
-  f: AssetNumberValue,
-  s: AssetNumberValue,
-): AssetNumberValue =>
-  assetNumberValue(
-    assetExactNumber(
-      v.value.numerator * f.value.denominator * s.value.denominator +
-        f.value.numerator * s.value.numerator * v.value.denominator,
-      v.value.denominator * f.value.denominator * s.value.denominator,
-      v.value.unit,
-    ),
-  );
+const mirrorSpanX = (origin: AssetVectorValue, span: AssetNumberValue): AssetVectorValue =>
+  origin.values.length !== 3
+    ? negMask(origin, [true, false, false])
+    : assetVectorValue(
+        [
+          negNum(assetNumberValue(addExact(origin.values[0]!.value, span.value))),
+          origin.values[1]!,
+          origin.values[2]!,
+        ],
+        origin.type,
+      );
 
 const propValue = (props: readonly InstantiatedGeometryProperty[], name: string) =>
   props.find((p) => p.name === name)?.value;
@@ -176,12 +158,22 @@ const mirrorAt = (
   if (node.kind === 'plane') {
     const reflected = negMask(v, [true, false, false]);
     const u = propValue(node.properties, 'u_axis');
-    if (u?.kind !== 'vector' || size === undefined) return reflected;
-    const w = size.values[0]!;
+    if (u?.kind !== 'vector' || !size) return reflected;
+    const w = size.values[0]!.value;
     return assetVectorValue(
-      reflected.values.map((e, i) =>
-        addScaled(e, i === 0 ? negNum(u.values[i]!) : u.values[i]!, w),
-      ),
+      reflected.values.map((e, i) => {
+        const f = i === 0 ? negNum(u.values[i]!).value : u.values[i]!.value;
+        return assetNumberValue(
+          addExact(
+            e.value,
+            assetExactNumber(
+              f.numerator * w.numerator,
+              f.denominator * w.denominator,
+              e.value.unit,
+            ),
+          ),
+        );
+      }),
       reflected.type,
     );
   }
@@ -216,32 +208,30 @@ const mirrorProperties = (
 ): readonly InstantiatedGeometryProperty[] => {
   const rawSize = propValue(node.properties, 'size');
   const size = rawSize?.kind === 'vector' ? rawSize : undefined;
-  const mapped = node.properties.map((p) =>
-    freeze({ name: p.name, value: mirrorValue(p, node, size), span: p.span }),
-  );
-  if (node.kind !== 'cylinder' || node.axis !== 'x') return freeze(mapped);
-  const r = propValue(node.properties, 'radius');
-  const rTop = propValue(node.properties, 'radius_top');
+  const mapped = node.properties.map((p) => ({
+    name: p.name,
+    value: mirrorValue(p, node, size),
+    span: p.span,
+  }));
+  if (node.kind !== 'cylinder' || node.axis !== 'x') return mapped;
+  const [r, rTop] = [
+    propValue(node.properties, 'radius'),
+    propValue(node.properties, 'radius_top'),
+  ];
   if (
     r?.kind !== 'number' ||
     r.value.unit !== 'unit' ||
     rTop?.kind !== 'number' ||
     rTop.value.unit !== 'unit'
   )
-    return freeze(mapped);
-  return freeze(
-    mapped.map((p) =>
-      p.name === 'radius'
-        ? freeze({ ...p, value: rTop })
-        : p.name === 'radius_top'
-          ? freeze({ ...p, value: r })
-          : p,
-    ),
+    return mapped;
+  return mapped.map((p) =>
+    p.name === 'radius' ? { ...p, value: rTop } : p.name === 'radius_top' ? { ...p, value: r } : p,
   );
 };
 
-const swapEastWest = <T extends string | undefined>(value: T): T =>
-  (value === 'east' ? 'west' : value === 'west' ? 'east' : value) as T;
+const swapEastWest = <T extends string | undefined>(v: T): T =>
+  (v === 'east' ? 'west' : v === 'west' ? 'east' : v) as T;
 
 const mirrorNode = (
   node: InstantiatedGeometryNode,
@@ -250,14 +240,12 @@ const mirrorNode = (
 ): InstantiatedGeometryNode => {
   const hasUvMirror = BOX_KINDS.has(node.kind) || node.kind === 'plane';
   const slope = swapEastWest(node.slope);
-  const children = freeze(
-    node.children.map((child) => {
-      const slash = child.id.lastIndexOf('/');
-      const suffix = swapEastWest(slash >= 0 ? child.id.slice(slash + 1) : child.id);
-      return freeze({ ...child, id: `${mirroredId}/${suffix}` });
-    }),
-  );
-  return freeze({
+  const children = node.children.map((child) => {
+    const slash = child.id.lastIndexOf('/');
+    const suffix = swapEastWest(slash >= 0 ? child.id.slice(slash + 1) : child.id);
+    return { ...child, id: `${mirroredId}/${suffix}` };
+  });
+  return {
     kind: node.kind,
     id: mirroredId,
     attachmentBoneId: node.attachmentBoneId,
@@ -269,7 +257,7 @@ const mirrorNode = (
     ...(slope !== undefined ? { slope } : {}),
     sourcePath: node.sourcePath,
     span,
-  });
+  };
 };
 
 const resolveSurface = (
@@ -277,19 +265,19 @@ const resolveSurface = (
   port: string,
   chart: string,
   span: SourceSpan,
-  messagePrefix: string,
+  prefix: string,
 ): InstantiatedGeometrySurface | null => {
   const surface = ctx.surfaceBindings[port];
-  if (surface === undefined || ctx.session.hir.surfaces[surface.key] === undefined) {
+  if (!surface || !ctx.session.hir.surfaces[surface.key]) {
     ctx.session.issue(
       ctx.path,
       span,
       'asset.missing-surface-binding',
-      `${messagePrefix} "${port}" has no concrete binding.`,
+      `${prefix} "${port}" has no concrete binding.`,
     );
     return null;
   }
-  return freeze({ port, chart, surface, span });
+  return { port, chart, surface, span };
 };
 
 const registerNodeId = (
@@ -298,14 +286,13 @@ const registerNodeId = (
   span: SourceSpan,
   kind: InstantiatedGeometryNode['kind'],
 ): void => {
-  if (ctx.session.nodeIds.has(id)) {
+  if (ctx.session.nodeIds.has(id))
     ctx.session.issue(
       ctx.path,
       span,
       'asset.duplicate-emitted-id',
       `Instantiated node id "${id}" is not unique.`,
     );
-  }
   ctx.session.nodeIds.add(id);
   ctx.session.ledger.use(kind === 'face' ? 'faces' : 'nodes', ctx.path, span);
 };
@@ -336,28 +323,17 @@ const applyGeomStatement = (
   stmt: TypedGeometryStatement,
   parts: BlockParts,
 ): void => {
-  if (stmt.kind === 'typed-geometry-block') {
-    parts.childBlocks.push(stmt);
-    return;
-  }
-  if (stmt.kind === 'typed-geometry-mirror') {
-    parts.mirrorBind ??= stmt;
-    return;
-  }
-  if (stmt.kind === 'typed-geometry-option') {
-    applyGeomOption(stmt, parts);
-    return;
-  }
-  if (stmt.kind === 'typed-geometry-surface-bind') {
-    parts.surface ??= resolveSurface(
+  if (stmt.kind === 'typed-geometry-block') return void parts.childBlocks.push(stmt);
+  if (stmt.kind === 'typed-geometry-mirror') return void (parts.mirrorBind ??= stmt);
+  if (stmt.kind === 'typed-geometry-option') return applyGeomOption(stmt, parts);
+  if (stmt.kind === 'typed-geometry-surface-bind')
+    return void (parts.surface ??= resolveSurface(
       ctx,
       stmt.surfacePort,
       stmt.chart,
       stmt.span,
       'Geometry surface port',
-    );
-    return;
-  }
+    ));
   if (stmt.kind === 'typed-geometry-expr-variant') {
     if (keyword !== 'expression_slot') return;
     const surface = resolveSurface(
@@ -367,15 +343,13 @@ const applyGeomStatement = (
       stmt.span,
       'Expression variant port',
     );
-    if (surface !== null)
-      parts.variants.push(freeze({ variant: stmt.variant, surface, span: stmt.span }));
+    if (surface) parts.variants.push({ variant: stmt.variant, surface, span: stmt.span });
     return;
   }
-  const result = evaluateAssetExpression(stmt.expression, ctx.environment, stmt.type);
-  if (result.ok)
-    parts.properties.push(freeze({ name: stmt.name, value: result.value, span: stmt.span }));
+  const res = evaluateAssetExpression(stmt.expression, ctx.environment, stmt.type);
+  if (res.ok) parts.properties.push({ name: stmt.name, value: res.value, span: stmt.span });
   else
-    for (const item of result.diagnostics)
+    for (const item of res.diagnostics)
       ctx.session.issue(ctx.path, item.span, item.code, item.message);
 };
 
@@ -410,10 +384,7 @@ const instantiateBlock = (
 ): void => {
   const nextPath = [...lexicalPath, stmt.id];
   const bound = stmt.keyword === 'bone' ? ctx.jointBindings.get(stmt.id) : undefined;
-  if (bound !== undefined) {
-    instantiateStatements(ctx, stmt.statements, bound, nextPath, out);
-    return;
-  }
+  if (bound !== undefined) return instantiateStatements(ctx, stmt.statements, bound, nextPath, out);
   const id = [ctx.instanceId, ...nextPath].join('/');
   registerNodeId(ctx, id, stmt.span, stmt.keyword);
   const parts: BlockParts = {
@@ -432,22 +403,22 @@ const instantiateBlock = (
     nextPath,
     children,
   );
-  const node: InstantiatedGeometryNode = freeze({
+  const node: InstantiatedGeometryNode = {
     kind: stmt.keyword,
     id,
     attachmentBoneId: attachment,
-    properties: freeze(parts.properties),
+    properties: parts.properties,
     surface: parts.surface,
-    children: freeze(children),
+    children,
     ...(parts.axis !== undefined ? { axis: parts.axis } : {}),
     ...(parts.slope !== undefined ? { slope: parts.slope } : {}),
     ...(parts.placement !== undefined ? { placement: parts.placement } : {}),
-    ...(stmt.keyword === 'expression_slot' ? { expressionVariants: freeze(parts.variants) } : {}),
+    ...(stmt.keyword === 'expression_slot' ? { expressionVariants: parts.variants } : {}),
     sourcePath: ctx.path,
     span: stmt.span,
-  });
+  };
   out.push(node);
-  if (parts.mirrorBind !== null)
+  if (parts.mirrorBind)
     emitMirrored(ctx, node, parts.mirrorBind.targetId, parts.mirrorBind.span, lexicalPath, out);
 };
 
@@ -458,10 +429,9 @@ const instantiateStatements = (
   lexicalPath: readonly string[],
   out: InstantiatedGeometryNode[],
 ): void => {
-  for (const stmt of statements) {
+  for (const stmt of statements)
     if (stmt.kind === 'typed-geometry-block')
       instantiateBlock(ctx, stmt, attachment, lexicalPath, out);
-  }
 };
 
 // ── Socket connection placement & motion frame mapping ───────────────────────────────────────
@@ -477,41 +447,36 @@ const endpointOf = (
 
 const resolveProviderPlacement = (
   session: InstantiationSession,
-  connection: TypedAssetAssembly['connections'][number],
+  conn: TypedAssetAssembly['connections'][number],
   byId: ReadonlyMap<string, InstantiatedComponentInstance>,
   rig: TypedRigContract,
   skeletonWorld: ReadonlyMap<string, AssetExactFrame>,
   placements: ReadonlyMap<string, AssetExactFrame>,
-): Readonly<{
-  readonly providerWorld: AssetExactFrame;
-  readonly providerLocal: AssetExactFrame;
-  readonly parentBoneId: string;
-}> | null => {
-  if (connection.fromInstance === 'skeleton') {
-    const socket = rig.sockets[connection.fromPort];
-    const jointWorld = socket === undefined ? undefined : skeletonWorld.get(socket.joint);
-    if (socket === undefined || jointWorld === undefined) return null;
-    const providerWorld = composeAssetFrames(jointWorld, socket.frame);
-    return providerWorld === null
-      ? null
-      : { providerWorld, providerLocal: socket.frame, parentBoneId: socket.joint };
+) => {
+  if (conn.fromInstance === 'skeleton') {
+    const socket = rig.sockets[conn.fromPort];
+    const jointWorld = socket ? skeletonWorld.get(socket.joint) : undefined;
+    const providerWorld =
+      socket && jointWorld ? composeAssetFrames(jointWorld, socket.frame) : null;
+    return providerWorld
+      ? { providerWorld, providerLocal: socket!.frame, parentBoneId: socket!.joint }
+      : null;
   }
-  const provider = byId.get(connection.fromInstance);
-  const provided =
-    provider === undefined ? null : endpointOf(session, provider, connection.fromPort);
+  const provider = byId.get(conn.fromInstance);
+  const provided = provider ? endpointOf(session, provider, conn.fromPort) : null;
   const ownerWorld =
-    (provided === null ? undefined : skeletonWorld.get(provided.geometryBoneId)) ??
-    (provider === undefined ? undefined : placements.get(provider.id));
-  if (provided === null || ownerWorld === undefined) return null;
-  const providerWorld = composeAssetFrames(ownerWorld, provided.frame);
-  return providerWorld === null
-    ? null
-    : { providerWorld, providerLocal: provided.frame, parentBoneId: provided.geometryBoneId };
+    (provided ? skeletonWorld.get(provided.geometryBoneId) : undefined) ??
+    (provider ? placements.get(provider.id) : undefined);
+  const providerWorld =
+    provided && ownerWorld ? composeAssetFrames(ownerWorld, provided.frame) : null;
+  return providerWorld
+    ? { providerWorld, providerLocal: provided!.frame, parentBoneId: provided!.geometryBoneId }
+    : null;
 };
 
 const tryPlaceConnection = (
   session: InstantiationSession,
-  connection: TypedAssetAssembly['connections'][number],
+  conn: TypedAssetAssembly['connections'][number],
   byId: ReadonlyMap<string, InstantiatedComponentInstance>,
   rig: TypedRigContract,
   skeletonWorld: ReadonlyMap<string, AssetExactFrame>,
@@ -519,25 +484,18 @@ const tryPlaceConnection = (
   ready: string[],
   connections: InstantiatedSocketConnection[],
 ): boolean => {
-  const { toInstance, toPort } = connection;
+  const { toInstance, toPort } = conn;
   const target = byId.get(toInstance);
-  const required = target === undefined ? null : endpointOf(session, target, toPort);
-  const provider = resolveProviderPlacement(
-    session,
-    connection,
-    byId,
-    rig,
-    skeletonWorld,
-    placements,
-  );
-  if (provider === null || required === null) return false;
+  const required = target ? endpointOf(session, target, toPort) : null;
+  const provider = resolveProviderPlacement(session, conn, byId, rig, skeletonWorld, placements);
+  if (!provider || !required) return false;
   const inverse = invertAssetFrame(required.frame);
   const parentPlacement = inverse && composeAssetFrames(provider.providerLocal, inverse);
   const placement = inverse && composeAssetFrames(provider.providerWorld, inverse);
-  if (parentPlacement === null || placement === null) {
+  if (!parentPlacement || !placement) {
     session.issue(
       session.hir.rootPath,
-      connection.span,
+      conn.span,
       'asset.connection-frame',
       'Socket connection frames cannot be composed exactly.',
     );
@@ -545,20 +503,18 @@ const tryPlaceConnection = (
   }
   if (!placements.has(toInstance)) ready.push(toInstance);
   placements.set(toInstance, placement);
-  connections.push(
-    freeze({
-      id: `${connection.fromInstance}.${connection.fromPort}->${toInstance}.${toPort}`,
-      fromInstance: connection.fromInstance,
-      fromPort: connection.fromPort,
-      toInstance,
-      toPort,
-      role: required.contract.socketRole,
-      targetBoneId: required.geometryBoneId,
-      parentBoneId: provider.parentBoneId,
-      parentPlacement,
-      span: connection.span,
-    }),
-  );
+  connections.push({
+    id: `${conn.fromInstance}.${conn.fromPort}->${toInstance}.${toPort}`,
+    fromInstance: conn.fromInstance,
+    fromPort: conn.fromPort,
+    toInstance,
+    toPort,
+    role: required.contract.socketRole,
+    targetBoneId: required.geometryBoneId,
+    parentBoneId: provider.parentBoneId,
+    parentPlacement,
+    span: conn.span,
+  });
   return true;
 };
 
@@ -567,21 +523,17 @@ const placeConnections = (
   asset: TypedAssetAssembly,
   instances: readonly InstantiatedComponentInstance[],
   skeletonWorld: ReadonlyMap<string, AssetExactFrame>,
-): Readonly<{
-  readonly instances: readonly InstantiatedComponentInstance[];
-  readonly connections: readonly InstantiatedSocketConnection[];
-}> => {
-  const skeleton = session.hir.skeletons[asset.skeleton.key]!;
-  const rig = session.hir.rigs[skeleton.rig.key]!;
-  const byId = new Map(instances.map((instance) => [instance.id, instance]));
+) => {
+  const rig = session.hir.rigs[session.hir.skeletons[asset.skeleton.key]!.rig.key]!;
+  const byId = new Map(instances.map((i) => [i.id, i]));
   const placements = new Map(
     instances.filter((i) => i.placementAuthority === 'rig').map((i) => [i.id, i.placement]),
   );
   const outgoing = new Map<string, TypedAssetAssembly['connections'][number][]>();
   for (const edge of asset.connections) {
-    const bucket = outgoing.get(edge.fromInstance);
-    if (bucket) bucket.push(edge);
-    else outgoing.set(edge.fromInstance, [edge]);
+    let bucket = outgoing.get(edge.fromInstance);
+    if (!bucket) outgoing.set(edge.fromInstance, (bucket = []));
+    bucket.push(edge);
   }
   const pending = new Set(asset.connections);
   const connections: InstantiatedSocketConnection[] = [];
@@ -590,28 +542,24 @@ const placeConnections = (
     const edges = outgoing.get(provider);
     if (!edges) continue;
     outgoing.delete(provider);
-    for (const edge of edges) {
+    for (const edge of edges)
       if (
         tryPlaceConnection(session, edge, byId, rig, skeletonWorld, placements, ready, connections)
       )
         pending.delete(edge);
-    }
   }
-  for (const conn of pending) {
+  for (const conn of pending)
     session.issue(
       session.hir.rootPath,
       conn.span,
       'asset.connection-order',
       'Socket connection cannot resolve a provider placement.',
     );
-  }
   connections.sort((a, b) => compareText(a.id, b.id));
-  return freeze({
-    instances: freeze(
-      instances.map((i) => freeze({ ...i, placement: placements.get(i.id) ?? i.placement })),
-    ),
-    connections: freeze(connections),
-  });
+  return {
+    instances: instances.map((i) => ({ ...i, placement: placements.get(i.id) ?? i.placement })),
+    connections,
+  };
 };
 
 const axisDot = (l: readonly number[], r: readonly number[]): -1 | 0 | 1 =>
@@ -624,7 +572,7 @@ const bindList = <T>(items: readonly T[], bind: (item: T) => T | null): readonly
     if (bound !== item) changed ??= items.slice(0, index);
     if (bound !== null) changed?.push(bound);
   }
-  return changed ? freeze(changed) : items;
+  return changed ?? items;
 };
 
 const AXIS_NAMES = ['x', 'y', 'z'] as const;
@@ -634,8 +582,7 @@ const createFrameMapping = (rig: TypedRigContract, skeleton: TypedSkeleton) => {
   return (target: string) => {
     const known = cache.get(target);
     if (known) return known;
-    const semantic = rig.joints[target]?.frame;
-    const concrete = skeleton.binds[target];
+    const [semantic, concrete] = [rig.joints[target]?.frame, skeleton.binds[target]];
     if (!semantic || !concrete) return [];
     const source = [semantic.xAxis, semantic.yAxis, semantic.zAxis];
     const mapping = [concrete.xAxis, concrete.yAxis, concrete.zAxis].map((axis) => {
@@ -662,14 +609,13 @@ const bindMotionValue = <T extends TypedMotionKey | TypedPoseEntry>(
       value.values.length === 3 &&
       value.values.every((v) => v.type === assetVectorDescriptor(value.type)?.component) &&
       map.every(({ index, sign }, i) => index === i && (property === 'scale' || sign === 1))
-    ) {
+    )
       return key;
-    }
     const values = map.map(({ index, sign }) => {
       const input = value.values[index]!;
       return sign === 1 || property === 'scale' ? input : negNum(input);
     });
-    return freeze({ ...key, value: assetVectorValue(values, value.type) });
+    return { ...key, value: assetVectorValue(values, value.type) };
   } catch {
     issue(
       sourcePath,
@@ -690,7 +636,7 @@ const bindWave = (
   if (i < 0) return wave;
   const axis = AXIS_NAMES[i]!;
   const scale = wave.property === 'scale' ? wave.scale : wave.scale * map[i]!.sign;
-  return axis === wave.axis && scale === wave.scale ? wave : freeze({ ...wave, axis, scale });
+  return axis === wave.axis && scale === wave.scale ? wave : { ...wave, axis, scale };
 };
 
 const bindMotionLayer = <T extends TypedMotion | TypedMotionLayer>(
@@ -705,7 +651,7 @@ const bindMotionLayer = <T extends TypedMotion | TypedMotionLayer>(
       session.ledger.use('motionKeys', sourcePath, key.span);
       return bindMotionValue(mapping, session.issue, sourcePath, track, key);
     });
-    return keyframes === track.keyframes ? track : freeze({ ...track, keyframes });
+    return keyframes === track.keyframes ? track : { ...track, keyframes };
   });
   const waves = bindList(layer.waves, (wave) => bindWave(mapping, wave));
   for (const { poseId, span } of layer.poseKeys) {
@@ -713,9 +659,7 @@ const bindMotionLayer = <T extends TypedMotion | TypedMotionLayer>(
     if (count === undefined) throw new TypeError('Typed pose key has no resolved pose.');
     session.ledger.use('motionKeys', sourcePath, span, count);
   }
-  return tracks === layer.tracks && waves === layer.waves
-    ? layer
-    : freeze({ ...layer, tracks, waves });
+  return tracks === layer.tracks && waves === layer.waves ? layer : { ...layer, tracks, waves };
 };
 
 const buildInstantiatedMotions = (
@@ -733,16 +677,16 @@ const buildInstantiatedMotions = (
         bindMotionValue(mapping, session.issue, sourcePath, entry, entry),
       );
       counts.set(pose.id, new Set(entries.map((e) => `${e.target}:${e.property}`)).size);
-      return entries === pose.entries ? pose : freeze({ ...pose, entries });
+      return entries === pose.entries ? pose : { ...pose, entries };
     });
-    return freeze({
+    return {
       ...bindMotionLayer(motion, mapping, session, sourcePath, counts),
       sourcePath,
       poses,
       layers: bindList(motion.layers, (layer) =>
         bindMotionLayer(layer, mapping, session, sourcePath, counts),
       ),
-    });
+    };
   });
 };
 
@@ -761,14 +705,13 @@ interface BoneBuildContext {
 const addBone = (id: string, ctx: BoneBuildContext): AssetExactFrame | null => {
   const known = ctx.world.get(id);
   if (known !== undefined) return known;
-  const joint = ctx.rig.joints[id];
-  const local = ctx.skeleton.binds[id];
-  if (joint === undefined || local === undefined || ctx.active.has(id)) return null;
+  const [joint, local] = [ctx.rig.joints[id], ctx.skeleton.binds[id]];
+  if (!joint || !local || ctx.active.has(id)) return null;
   ctx.active.add(id);
   const parentWorld = joint.parent === null ? identityTypedFrame() : addBone(joint.parent, ctx);
-  const restFrame = parentWorld === null ? null : composeAssetFrames(parentWorld, local);
+  const restFrame = parentWorld ? composeAssetFrames(parentWorld, local) : null;
   ctx.active.delete(id);
-  if (restFrame === null) {
+  if (!restFrame) {
     ctx.session.issue(
       ctx.path,
       joint.span,
@@ -779,20 +722,18 @@ const addBone = (id: string, ctx: BoneBuildContext): AssetExactFrame | null => {
   }
   ctx.session.ledger.use('bones', ctx.path, joint.span);
   ctx.world.set(id, restFrame);
-  ctx.bones.push(
-    freeze({
-      id,
-      semanticJoint: id,
-      parentId: joint.parent,
-      parentRestFrame: local,
-      ...jointBinding(joint),
-      channels: joint.channels,
-      mirror: joint.mirror,
-      limits: joint.limits,
-      sourcePath: ctx.path,
-      span: joint.span,
-    }),
-  );
+  ctx.bones.push({
+    id,
+    semanticJoint: id,
+    parentId: joint.parent,
+    parentRestFrame: local,
+    ...jointBinding(joint),
+    channels: joint.channels,
+    mirror: joint.mirror,
+    limits: joint.limits,
+    sourcePath: ctx.path,
+    span: joint.span,
+  });
   return restFrame;
 };
 
@@ -808,9 +749,12 @@ const indexComponentBindings = (
     if (port.domain === 'socket') contractByPort.set(port.id, port.type);
     if (port.domain === 'rig' && port.direction === 'requires') placementAuthority = 'rig';
   }
-  const semanticByBone = new Map(component.jointBindings.map((j) => [j.geometryBone, j.rigJoint]));
-  const endpointByPort = new Map(component.socketBindings.map((b, i) => [b.port, i]));
-  const index = { placementAuthority, contractByPort, semanticByBone, endpointByPort };
+  const index: ComponentBindingIndex = {
+    placementAuthority,
+    contractByPort,
+    semanticByBone: new Map(component.jointBindings.map((j) => [j.geometryBone, j.rigJoint])),
+    endpointByPort: new Map(component.socketBindings.map((b, i) => [b.port, i])),
+  };
   session.componentBindings.set(component.symbol.key, index);
   return index;
 };
@@ -820,49 +764,50 @@ const buildInstance = (
   use: TypedAssetAssembly['uses'][number],
 ): InstantiatedComponentInstance | null => {
   const component = session.hir.components[use.component.key];
-  if (component === undefined) return null;
+  if (!component) return null;
   const componentPath = session.pathFor(component.symbol);
   session.ledger.use('instances', session.hir.rootPath, use.span);
   const surfaceBindings = Object.create(null) as Record<string, AssetSymbolId>;
-  for (const [port, symbol] of Object.entries(use.portBindings)) {
-    if (session.hir.surfaces[symbol.key] !== undefined) surfaceBindings[port] = symbol;
-  }
+  for (const [port, symbol] of Object.entries(use.portBindings))
+    if (session.hir.surfaces[symbol.key]) surfaceBindings[port] = symbol;
   const { placementAuthority, contractByPort, semanticByBone } = indexComponentBindings(
     session,
     component,
   );
-  const socketEndpoints: InstantiatedSocketEndpoint[] = component.socketBindings.map((binding) =>
-    freeze({
-      port: binding.port,
-      geometryBoneId:
-        semanticByBone.get(binding.geometryBone) ?? `${use.id}/${binding.geometryBone}`,
-      frame: binding.frame,
-      contract: contractByPort.get(binding.port)!,
-      sourcePath: componentPath,
-      span: binding.span,
-    }),
-  );
-  const geomCtx: GeometryWalkContext = {
-    session,
-    path: componentPath,
-    instanceId: use.id,
-    environment: new Map(Object.entries(use.parameters)),
-    surfaceBindings: freeze(surfaceBindings),
-    jointBindings: semanticByBone,
-  };
+  const socketEndpoints: InstantiatedSocketEndpoint[] = component.socketBindings.map((b) => ({
+    port: b.port,
+    geometryBoneId: semanticByBone.get(b.geometryBone) ?? `${use.id}/${b.geometryBone}`,
+    frame: b.frame,
+    contract: contractByPort.get(b.port)!,
+    sourcePath: componentPath,
+    span: b.span,
+  }));
   const geometry: InstantiatedGeometryNode[] = [];
-  instantiateStatements(geomCtx, component.geometry.statements, null, [], geometry);
-  return freeze({
+  instantiateStatements(
+    {
+      session,
+      path: componentPath,
+      instanceId: use.id,
+      environment: new Map(Object.entries(use.parameters)),
+      surfaceBindings,
+      jointBindings: semanticByBone,
+    },
+    component.geometry.statements,
+    null,
+    [],
+    geometry,
+  );
+  return {
     id: use.id,
     component: component.symbol,
     placementAuthority,
     placement: identityTypedFrame(),
     parameters: use.parameters,
-    socketEndpoints: freeze(socketEndpoints),
-    geometry: freeze(geometry),
+    socketEndpoints,
+    geometry,
     sourcePath: session.hir.rootPath,
     span: use.span,
-  });
+  };
 };
 
 const collectSelectedSurfaces = (
@@ -873,47 +818,39 @@ const collectSelectedSurfaces = (
   for (const use of asset.uses) {
     for (const symbol of Object.values(use.portBindings)) {
       const surface = hir.surfaces[symbol.key];
-      const contract =
-        surface === undefined ? undefined : hir.surfaceContracts[surface.contract.key];
-      if (surface === undefined || contract === undefined || selected.has(symbol.key)) continue;
-      selected.set(
-        symbol.key,
-        freeze({
-          surface: symbol,
-          contract: contract.symbol,
-          material: surface.material,
-          charts: freeze(Object.keys(contract.charts).sort(compareText)),
-          span: surface.span,
-        }),
-      );
+      const contract = surface ? hir.surfaceContracts[surface.contract.key] : undefined;
+      if (!surface || !contract || selected.has(symbol.key)) continue;
+      selected.set(symbol.key, {
+        surface: symbol,
+        contract: contract.symbol,
+        material: surface.material,
+        charts: Object.keys(contract.charts).sort(compareText),
+        span: surface.span,
+      });
     }
   }
-  return freeze([...selected.values()].sort((a, b) => compareText(a.surface.key, b.surface.key)));
+  return [...selected.values()].sort((a, b) => compareText(a.surface.key, b.surface.key));
 };
 
 const collectRigSockets = (rig: TypedRigContract) =>
-  freeze(
-    Object.entries(rig.sockets)
-      .sort(([a], [b]) => compareText(a, b))
-      .map(([id, s]) =>
-        freeze({
-          id,
-          contract: s.contract.name,
-          role: s.contract.socketRole,
-          joint: s.joint,
-          origin: freeze([
-            fractionToFloat(s.frame.origin[0]),
-            fractionToFloat(s.frame.origin[1]),
-            fractionToFloat(s.frame.origin[2]),
-          ] as const),
-          xAxis: freeze([s.frame.xAxis[0], s.frame.xAxis[1], s.frame.xAxis[2]] as const),
-          upAxis: freeze([s.frame.yAxis[0], s.frame.yAxis[1], s.frame.yAxis[2]] as const),
-          zAxis: freeze([s.frame.zAxis[0], s.frame.zAxis[1], s.frame.zAxis[2]] as const),
-        }),
-      ),
-  );
+  Object.entries(rig.sockets)
+    .sort(([a], [b]) => compareText(a, b))
+    .map(([id, s]) => ({
+      id,
+      contract: s.contract.name,
+      role: s.contract.socketRole,
+      joint: s.joint,
+      origin: [
+        fractionToFloat(s.frame.origin[0]),
+        fractionToFloat(s.frame.origin[1]),
+        fractionToFloat(s.frame.origin[2]),
+      ] as const,
+      xAxis: [s.frame.xAxis[0], s.frame.xAxis[1], s.frame.xAxis[2]] as const,
+      upAxis: [s.frame.yAxis[0], s.frame.yAxis[1], s.frame.yAxis[2]] as const,
+      zAxis: [s.frame.zAxis[0], s.frame.zAxis[1], s.frame.zAxis[2]] as const,
+    }));
 
-const createInstantiationSession = (
+const createSession = (
   hir: TypedAssetHir,
   diagnostics: AssetDiagnostic[],
 ): InstantiationSession => {
@@ -925,83 +862,56 @@ const createInstantiationSession = (
     if (ledger !== undefined) ledger.note('diagnostics');
   };
   ledger = new InstantiationLedger(issue);
-  return freeze({
+  return {
     hir,
     diagnostics,
     ledger,
-    componentBindings: new Map<string, ComponentBindingIndex>(),
-    nodeIds: new Set<string>(),
-    pathFor: (symbol: AssetSymbolId) => modulePaths.get(symbol.modulePath) ?? hir.rootPath,
+    componentBindings: new Map(),
+    nodeIds: new Set(),
+    pathFor: (sym) => modulePaths.get(sym.modulePath) ?? hir.rootPath,
     issue,
-  });
+  };
 };
 
-const buildAssetIr = (
-  session: InstantiationSession,
-  asset: TypedAssetAssembly,
-  rig: TypedRigContract,
-  skeleton: TypedSkeleton,
-  bones: readonly InstantiatedBone[],
-  placed: ReturnType<typeof placeConnections>,
-): InstantiatedAssetIr =>
-  freeze({
-    asset: asset.symbol,
-    settings: freeze({
-      density: asset.settings.density,
-      forward: asset.settings.forward!,
-      profile: asset.settings.profile,
-      ...(asset.settings.crowd === true
-        ? { crowd: true, crowdFps: asset.settings.crowdFps ?? 30 }
-        : {}),
-    }),
-    rig: rig.symbol,
-    skeleton: skeleton.symbol,
-    bones,
-    chains: rig.chains,
-    ikLimbs: rig.ikLimbs,
-    anchors: rig.anchors,
-    rigSockets: collectRigSockets(rig),
-    instances: placed.instances,
-    surfaces: collectSelectedSurfaces(session.hir, asset),
-    connections: placed.connections,
-    motions: freeze(buildInstantiatedMotions(session, asset)),
-    ...(asset.hitzones && asset.hitzones.length > 0 ? { hitzones: asset.hitzones } : {}),
-    budget: session.ledger.snapshot(),
-  });
+const resolveRootAsset = (session: InstantiationSession) => {
+  const { hir, issue } = session;
+  const rootKeys = new Set(
+    Object.entries(hir.modules)
+      .filter(([, m]) => m.path === hir.rootPath)
+      .map(([k]) => k),
+  );
+  const matches = Object.values(hir.assets).filter((a) => rootKeys.has(a.symbol.modulePath));
+  const asset = matches.length === 1 ? matches[0]! : null;
+  if (!asset || asset.settings.forward === null) {
+    const owner = asset ?? Object.values(hir.assets)[0];
+    if (!owner) throw new TypeError('Typed HIR has no selected root asset span.');
+    issue(
+      session.pathFor(owner.symbol),
+      owner.span,
+      'asset.root-entry',
+      'Typed HIR must contain one selected root asset.',
+    );
+    throw new AssetBudgetAbort();
+  }
+  const skeleton = hir.skeletons[asset.skeleton.key];
+  const rig = skeleton ? hir.rigs[skeleton.rig.key] : undefined;
+  if (!skeleton || !rig) {
+    issue(
+      session.pathFor(asset.symbol),
+      asset.span,
+      'asset.missing-skeleton',
+      'Selected asset requires a complete typed skeleton and rig.',
+    );
+    throw new AssetBudgetAbort();
+  }
+  return { asset, skeleton, rig, forward: asset.settings.forward };
+};
 
 export const instantiateAsset = (hir: TypedAssetHir): AssetInstantiationResult => {
   const diagnostics: AssetDiagnostic[] = [];
-  const session = createInstantiationSession(hir, diagnostics);
+  const session = createSession(hir, diagnostics);
   try {
-    const rootKeys = new Set(
-      Object.entries(hir.modules)
-        .filter(([, m]) => m.path === hir.rootPath)
-        .map(([k]) => k),
-    );
-    const matches = Object.values(hir.assets).filter((a) => rootKeys.has(a.symbol.modulePath));
-    const asset = matches.length === 1 ? matches[0]! : null;
-    if (asset === null || asset.settings.forward === null) {
-      const owner = asset ?? Object.values(hir.assets)[0];
-      if (owner === undefined) throw new TypeError('Typed HIR has no selected root asset span.');
-      session.issue(
-        session.pathFor(owner.symbol),
-        owner.span,
-        'asset.root-entry',
-        'Typed HIR must contain one selected root asset.',
-      );
-      throw new AssetBudgetAbort();
-    }
-    const skeleton = hir.skeletons[asset.skeleton.key];
-    const rig = skeleton === undefined ? undefined : hir.rigs[skeleton.rig.key];
-    if (skeleton === undefined || rig === undefined) {
-      session.issue(
-        session.pathFor(asset.symbol),
-        asset.span,
-        'asset.missing-skeleton',
-        'Selected asset requires a complete typed skeleton and rig.',
-      );
-      throw new AssetBudgetAbort();
-    }
+    const { asset, skeleton, rig, forward } = resolveRootAsset(session);
     const boneCtx: BoneBuildContext = {
       session,
       rig,
@@ -1015,9 +925,32 @@ export const instantiateAsset = (hir: TypedAssetHir): AssetInstantiationResult =
     boneCtx.bones.sort((a, b) => compareText(a.id, b.id));
     const rawInstances = asset.uses.flatMap((use) => buildInstance(session, use) ?? []);
     const placed = placeConnections(session, asset, rawInstances, boneCtx.world);
-    const ir = buildAssetIr(session, asset, rig, skeleton, freeze(boneCtx.bones), placed);
+    const ir: InstantiatedAssetIr = {
+      asset: asset.symbol,
+      settings: {
+        density: asset.settings.density,
+        forward,
+        profile: asset.settings.profile,
+        ...(asset.settings.crowd === true
+          ? { crowd: true, crowdFps: asset.settings.crowdFps ?? 30 }
+          : {}),
+      },
+      rig: rig.symbol,
+      skeleton: skeleton.symbol,
+      bones: boneCtx.bones,
+      chains: rig.chains,
+      ikLimbs: rig.ikLimbs,
+      anchors: rig.anchors,
+      rigSockets: collectRigSockets(rig),
+      instances: placed.instances,
+      surfaces: collectSelectedSurfaces(hir, asset),
+      connections: placed.connections,
+      motions: buildInstantiatedMotions(session, asset),
+      ...(asset.hitzones?.length ? { hitzones: asset.hitzones } : {}),
+      budget: session.ledger.snapshot(),
+    };
     if (diagnostics.length > 0) throw new AssetBudgetAbort();
-    return freeze({ ok: true, ir });
+    return { ok: true, ir };
   } catch (error) {
     if (!(error instanceof AssetBudgetAbort)) throw error;
     return freeze({ ok: false, diagnostics: freeze([...diagnostics].sort(compareDiagnostics)) });
