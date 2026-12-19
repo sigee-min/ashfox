@@ -59,6 +59,12 @@ export interface SpriteTileDecl {
   readonly layers: readonly Record<string, unknown>[];
 }
 
+export interface SpriteTileDraft {
+  canvas?: readonly [number, number];
+  readonly layers: Record<string, unknown>[];
+  readonly properties: Record<string, unknown>;
+}
+
 const syntaxFail = (file: string, span: SourceSpan, expected: string, actual: string): never => {
   throw new SpriteInputError({
     code: 'sprite.syntax',
@@ -69,24 +75,18 @@ const syntaxFail = (file: string, span: SourceSpan, expected: string, actual: st
   });
 };
 
-/** Lowers an `export tile <id> { ... }` sprite module block (64x64 default canvas). */
+/** Lowers an `export resource <id> : tile { ... }` block (64x64 default when canvas is omitted). */
 export const lowerSpriteTileDecl = (
   file: string,
   decl: AshfoxNamedBlock,
-  lowerStmt: (stmt: AshfoxStatement, target: Record<string, unknown>) => void,
+  lowerStmt: (stmt: AshfoxStatement, draft: SpriteTileDraft) => void,
   blocks: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
 ): SpriteTileDecl => {
-  const item: Record<string, unknown> = {
-    id: decl.name!,
-    profile: 'tile',
-    canvas: [64, 64],
-    layers: [],
-  };
-  SourceFailureError.readStatements(decl.block.statements, (stmt) => lowerStmt(stmt, item));
+  const draft: SpriteTileDraft = { layers: [], properties: {} };
+  SourceFailureError.readStatements(decl.block.statements, (stmt) => lowerStmt(stmt, draft));
   const schema = declarationSchemas.sprite.tile;
   const span = decl.span;
-  const { id: _id, profile: _profile, canvas, layers, ...properties } = item;
-  const entries = Object.entries(properties).map(([key, value]) => ({
+  const entries = Object.entries(draft.properties).map(([key, value]) => ({
     key,
     value: { ...literalExpression(value), span },
     span,
@@ -106,14 +106,14 @@ export const lowerSpriteTileDecl = (
   return {
     id: decl.name!,
     profile: 'tile',
-    canvas: canvas as readonly [number, number],
+    canvas: draft.canvas ?? [64, 64],
     roughness: fields.roughness as number,
     metallic: fields.metallic as number,
     normalStrength: resolveSettingsValue(
       fields.normal_strength as number | undefined,
       blocks.normalStrength,
     ),
-    layers: layers as readonly Record<string, unknown>[],
+    layers: draft.layers,
   };
 };
 

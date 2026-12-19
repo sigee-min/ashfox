@@ -25,7 +25,7 @@ import { extractExportedDesignData, type DesignCheck } from '../program/syntax/d
 import { lowerDesignValue } from '../program/syntax/designBuiltins';
 import { parseHooksSource } from '../../hooks/parse';
 import { collectUsedHookAliases } from '../../hooks/resolve';
-import { copySourceSpans, keySourceSpan, noteSourceSpan } from '../source/spans';
+import { copySourceSpans, noteSourceSpan } from '../source/spans';
 import { ASHFOX_UNITS } from '../source/suggest';
 import { SpriteInputError } from './contract';
 import {
@@ -33,6 +33,7 @@ import {
   deriveCylinderAxis,
   lowerSpriteTileDecl,
   type SpriteTileDecl,
+  type SpriteTileDraft,
 } from './sourceTile';
 
 export interface SpriteSourceUnit {
@@ -63,11 +64,13 @@ interface ParsedMembers {
   readonly tiles: SpriteTileDecl[];
   readonly designs: Record<string, Record<string, unknown>>;
   readonly rawDesigns: Record<string, Record<string, AshfoxExpr>>;
+  readonly layers: Record<string, unknown>[];
   readonly item: Record<string, unknown>;
 }
 
 const LAYER_OPS = new Set(['fill', 'part', 'erase', 'outline', 'pattern']);
 const DECL_KINDS = new Set(['mask', 'material']);
+const TILE_OWNED_FIELDS = new Set(['id', 'profile', 'layers']);
 
 const SPRITE_PLAIN_UNITS: ReadonlySet<AshfoxUnit> = new Set(['plain', 'ratio']);
 const SPRITE_PIXEL_UNITS: ReadonlySet<AshfoxUnit> = new Set(['plain', 'texel']);
@@ -97,11 +100,38 @@ const exprNumber = (expr: AshfoxExpr, file: string, pixels: boolean, sign: numbe
   );
 };
 
+const signedExprNumber = (expr: AshfoxExpr, file: string, pixels: boolean): number =>
+  expr.kind === 'unary' && expr.operand.kind === 'number'
+    ? exprNumber(expr.operand, file, pixels, expr.operator === '-' ? -1 : 1)
+    : exprNumber(expr, file, pixels, 1);
+
+const parseTileCanvas = (expr: AshfoxExpr, file: string): readonly [number, number] => {
+  if (expr.kind !== 'tuple' && expr.kind !== 'list') {
+    return failSyntax(file, expr.span, 'two positive integer pixel dimensions', expr.kind);
+  }
+  if (expr.elements.length !== 2) {
+    const count = expr.elements.length;
+    return failSyntax(
+      file,
+      expr.span,
+      'two positive integer pixel dimensions',
+      `${count} element${count === 1 ? '' : 's'}`,
+    );
+  }
+  const dim = (elem: AshfoxExpr): number => {
+    const value = signedExprNumber(elem, file, true);
+    if (!Number.isSafeInteger(value) || value <= 0) {
+      return failSyntax(file, elem.span, 'positive integer pixel dimension', String(value));
+    }
+    return value;
+  };
+  return [dim(expr.elements[0]!), dim(expr.elements[1]!)];
+};
+
 const exprToValue = (expr: AshfoxExpr, file: string, pixels: boolean, depth = 0): unknown => {
   if (depth > 16) failSyntax(file, expr.span, 'nesting <= 16', 'deep expression');
-  if (expr.kind === 'number') return exprNumber(expr, file, pixels, 1);
-  if (expr.kind === 'unary' && expr.operand.kind === 'number') {
-    return exprNumber(expr.operand, file, pixels, expr.operator === '-' ? -1 : 1);
+  if (expr.kind === 'number' || (expr.kind === 'unary' && expr.operand.kind === 'number')) {
+    return signedExprNumber(expr, file, pixels);
   }
   if (expr.kind === 'string' || expr.kind === 'color' || expr.kind === 'boolean') {
     return expr.value;
@@ -200,10 +230,9 @@ const lowerAssign = (
   stmt: AshfoxAssignStmt,
   record: Record<string, unknown>,
   file: string,
-  alreadyAssigned = Object.hasOwn(record, stmt.path),
 ): void => {
   assertSimpleAssign(stmt, file, failSyntax);
-  if (alreadyAssigned) {
+  if (Object.hasOwn(record, stmt.path)) {
     failSyntax(file, stmt.span, 'unique property ' + stmt.path, stmt.path);
   }
   record[stmt.path] = exprToValue(stmt.value, file, PIXEL_KEYS.has(stmt.path));
@@ -230,18 +259,43 @@ const lowerBlock = (
 const lowerTileStmt = (
   members: ParsedMembers,
   stmt: AshfoxStatement,
-  target: Record<string, unknown>,
+  draft: SpriteTileDraft,
 ): void => {
   if (stmt.kind === 'assign') {
-    // The tile record is seeded with defaults. Only authored properties have source spans.
-    const alreadyAssigned =
-      Object.hasOwn(target, stmt.path) && keySourceSpan(target, stmt.path) !== undefined;
-    lowerAssign(stmt, target, members.file, alreadyAssigned);
+    assertSimpleAssign(stmt, members.file, failSyntax);
+    if (TILE_OWNED_FIELDS.has(stmt.path)) {
+      failSyntax(members.file, stmt.span, `declaration-owned ${stmt.path}`, stmt.path);
+    }
+    if (stmt.path === 'canvas') {
+      if (draft.canvas !== undefined) {
+        failSyntax(members.file, stmt.span, 'unique property canvas', 'canvas');
+      }
+      draft.canvas = parseTileCanvas(stmt.value, members.file);
+      return;
+    }
+    lowerAssign(stmt, draft.properties, members.file);
     return;
   }
   if (stmt.kind === 'named-block') {
-    const inner: ParsedMembers = { ...members, kind: 'sprite', item: target };
-    handleTopNamedBlock(inner, stmt);
+    if (TILE_OWNED_FIELDS.has(stmt.blockKind) || stmt.blockKind === 'canvas') {
+      failSyntax(
+        members.file,
+        stmt.span,
+        stmt.blockKind === 'canvas'
+          ? 'canvas = (width, height);'
+          : `declaration-owned ${stmt.blockKind}`,
+        stmt.blockKind,
+      );
+    }
+    handleTopNamedBlock(
+      {
+        ...members,
+        kind: 'sprite',
+        layers: draft.layers,
+        item: draft.properties,
+      },
+      stmt,
+    );
     return;
   }
   failSyntax(members.file, stmt.span, 'tile layer or property', stmt.kind);
@@ -256,7 +310,7 @@ const addExportedDecl = (members: ParsedMembers, decl: AshfoxNamedBlock): void =
       failSyntax(members.file, decl.span, 'named tile declaration', decl.blockKind);
     }
     members.tiles.push(
-      lowerSpriteTileDecl(members.file, decl, (stmt, item) => lowerTileStmt(members, stmt, item)),
+      lowerSpriteTileDecl(members.file, decl, (stmt, draft) => lowerTileStmt(members, stmt, draft)),
     );
     return;
   }
@@ -293,7 +347,7 @@ const addShapeLayer = (members: ParsedMembers, stmt: AshfoxNamedBlock): void => 
   const layer = copySourceSpans(body, { id: stmt.name, op: 'shape', shape, ...layerBody });
   noteSourceSpan(layer, '', members.file, stmt.span);
   noteSourceSpan(layer, 'shape', members.file, stmt.span);
-  (members.item.layers as unknown[]).push(layer);
+  members.layers.push(layer);
 };
 
 const addLayerBlock = (members: ParsedMembers, stmt: AshfoxNamedBlock): void => {
@@ -304,7 +358,7 @@ const addLayerBlock = (members: ParsedMembers, stmt: AshfoxNamedBlock): void => 
   }
   const layer = copySourceSpans(body, { id: stmt.name, op: stmt.blockKind, ...body });
   noteSourceSpan(layer, '', members.file, stmt.span);
-  (members.item.layers as unknown[]).push(layer);
+  members.layers.push(layer);
 };
 
 const handleTopNamedBlock = (members: ParsedMembers, stmt: AshfoxNamedBlock): void => {
@@ -408,6 +462,7 @@ const collectSpriteDesigns = (
 export const parseSpriteSource = (source: string, file: string): SpriteSourceUnit => {
   const top = parseAshfoxTop(source, file, ['sprite', 'module'], failSyntax);
   const kind: 'sprite' | 'module' = top.kind === 'sprite' ? 'sprite' : 'module';
+  const layers: Record<string, unknown>[] = [];
   const members: ParsedMembers = {
     file,
     kind,
@@ -420,7 +475,8 @@ export const parseSpriteSource = (source: string, file: string): SpriteSourceUni
     tiles: [],
     designs: {},
     rawDesigns: {},
-    item: { id: top.name, layers: [] },
+    layers,
+    item: { id: top.name, layers },
   };
   noteSourceSpan(members.item, '', file, top.span);
   SourceFailureError.readStatements(top.block.statements, (stmt) =>
