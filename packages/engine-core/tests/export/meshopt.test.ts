@@ -5,7 +5,7 @@ import { align4 } from '@ashfox/internal-contracts';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 import type { CompiledGltf } from '../../src/export/targets/gltf/contract';
 import type { GltfDocument } from '../../src/export/targets/gltf/contract';
-import { glbByteLength } from '../../src/export/targets/gltf/mesh/binary';
+import { glbByteLength, GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import {
   encodeGlbContainer,
   buildGlb,
@@ -478,6 +478,91 @@ const verifySharedMesh = (size: number) => {
   }
 };
 
+const verifyPackedBounds = (): void => {
+  const countReads = (arr: readonly number[]) => {
+    let reads = 0;
+    const proxy = new Proxy(arr, {
+      get(target, prop, receiver) {
+        if (typeof prop === 'string' && /^(?:0|[1-9]\d*)$/.test(prop)) reads++;
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    return { proxy, get: () => reads };
+  };
+  const qPos = [-1, -0, 1, -0.5, 0, 0.5, 0.25, -0.25, 0.25];
+  const norms = [0, 1, 0, 0, -1, 0, 1, 0, 0];
+  const qRead = countReads(qPos);
+  const origRound = Math.round;
+  let rounds = 0;
+  Math.round = (x) => {
+    rounds++;
+    return origRound(x);
+  };
+  const qw = new GltfBinaryWriter();
+  let qAttr;
+  try {
+    qAttr = qw.addInterleavedVertexAccessors(qRead.proxy, norms, [0, 0, 0.5, 1, 1, 0], [0, 1, 256]);
+  } finally {
+    Math.round = origRound;
+  }
+  // 1x pre-layout allNormalizedSigned + 1x combined write/bounds (no post-pack rescan).
+  assert.equal(qRead.get(), qPos.length * 2);
+  // 1x qNorm per quantized pos (9), norm (9), uv (6), and 1x Math.round per joint (3).
+  assert.equal(rounds, qPos.length + norms.length + 6 + 3);
+  const qDoc = qw.assembleDocument({ name: 'q', nodes: [{ mesh: 0 }] });
+  assert.deepEqual(qDoc.document.extensionsUsed, ['KHR_mesh_quantization']);
+  const qAcc = qDoc.document.accessors![qAttr.position]!;
+  assert.deepEqual(qAcc.min, [-32767, -8192, 8192]);
+  assert.deepEqual(qAcc.max, [8192, 0, 32767]);
+  assert.equal(qDoc.document.accessors![qAttr.joints!]!.componentType, 5123);
+  assert.equal(qDoc.document.accessors![qAttr.weights!]!.componentType, 5121);
+  assert.equal(qDoc.document.bufferViews![qAcc.bufferView!]!.byteStride! % 4, 0);
+  const wView = new DataView(qDoc.binary.buffer, qDoc.binary.byteOffset);
+  assert.equal(wView.getUint8(qDoc.document.accessors![qAttr.weights!]!.byteOffset!), 255);
+  assert.equal(wView.getInt16(0, true), -32767);
+  assert.equal(Object.is(wView.getInt16(2, true), 0), true);
+  assert.equal(wView.getInt16(4, true), 32767);
+
+  // Raw float position + bounded float accessor: single read, raw extrema, -0 & degenerate bounds.
+  const rawPos = [12.5, -0, 3, 12.5, -0, 3];
+  const rawFloat = [2, -4, 0.5, 2, -4, 0.5];
+  const rawRead = countReads(rawPos);
+  const floatRead = countReads(rawFloat);
+  const rw = new GltfBinaryWriter();
+  const rAttr = rw.addInterleavedVertexAccessors(
+    rawRead.proxy,
+    [0, 2, 0, 0, 2, 0],
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    false,
+  );
+  const fAccIdx = rw.addFloatAccessor(floatRead.proxy, 3, true);
+  const rDoc = rw.assembleDocument({ name: 'r', nodes: [] });
+  assert.equal(rawRead.get(), rawPos.length);
+  assert.equal(floatRead.get(), rawFloat.length);
+  assert.equal(rDoc.document.extensionsUsed, undefined);
+  assert.deepEqual(rDoc.document.accessors![rAttr.position]!.min, [12.5, -0, 3]);
+  assert.deepEqual(rDoc.document.accessors![rAttr.position]!.max, [12.5, -0, 3]);
+  assert.equal(Object.is(rDoc.document.accessors![rAttr.position]!.min![1], -0), true);
+  assert.deepEqual(rDoc.document.accessors![fAccIdx]!.min, [2, -4, 0.5]);
+  assert.deepEqual(rDoc.document.accessors![fAccIdx]!.max, [2, -4, 0.5]);
+
+  // Empty accessors omit min/max; non-empty NaN propagates identically to Math.min/max.
+  const ew = new GltfBinaryWriter();
+  const eAttr = ew.addInterleavedVertexAccessors([], [], []);
+  const eFloat = ew.addFloatAccessor([], 3, true);
+  const nanAcc = ew.addFloatAccessor([Number.NaN, 1, 2, -1], 2, true);
+  const eDoc = ew.assembleDocument({ name: 'e', nodes: [] });
+  assert.equal('min' in eDoc.document.accessors![eAttr.position]!, false);
+  assert.equal('max' in eDoc.document.accessors![eAttr.position]!, false);
+  assert.equal('min' in eDoc.document.accessors![eFloat]!, false);
+  assert.equal('max' in eDoc.document.accessors![eFloat]!, false);
+  assert.ok(Number.isNaN(eDoc.document.accessors![nanAcc]!.min![0]));
+  assert.ok(Number.isNaN(eDoc.document.accessors![nanAcc]!.max![0]));
+};
+
 const run = async (): Promise<void> => {
   await waitForMeshoptEncoder();
   verifyContracts();
@@ -491,5 +576,6 @@ const run = async (): Promise<void> => {
   verifySelection();
   await verifyFixture(false, '0e4d3ddca8fdc51dd8bb729b444d83e0795b0e6c54743bf215add34829ea6756');
   await verifyFixture(true, '0e7b39d87e1c2db38eda6aba080c328e03453e4f5877ba731c96464e2188481c');
+  verifyPackedBounds();
 };
 registerTest(run());
