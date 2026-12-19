@@ -118,8 +118,7 @@ function syncWaterEnvUniforms(mat: THREE.ShaderMaterial, env?: WaterEnvUpdate): 
   if ('envMap' in env) applyWaterEnvMap(u, env.envMap);
 }
 
-/** Single-authority water surface, variant, ripple, and underwater registry shared by worlds and standalone mounts. */
-export function createWaterSurfaceRegistry(opts: {
+function createWaterRegistryInternal(opts: {
   readonly seaLevel?: number;
   readonly waterBodies?: readonly ResolvedWater[];
   readonly worldFlowSpeed?: number;
@@ -220,7 +219,7 @@ export function createWaterSurfaceRegistry(opts: {
     if (underwater.refreshMeshes(meshes, seaLevel)) opts.onShoreGridChange?.(hasMeshes);
   };
 
-  return {
+  const api = {
     meshes,
     time,
     underwater,
@@ -267,16 +266,18 @@ export function createWaterSurfaceRegistry(opts: {
     },
     updateUnderwater(scene: THREE.Scene, camera?: THREE.Camera, writeTime = false): number {
       const uw = underwater.updateUnderwater(scene, camera, activeMats, underwaterClarity);
-      const ud = scene.userData as {
-        __ashfoxUnderwater?: number;
-        __ashfoxUnderwaterTime?: number;
-      };
-      ud.__ashfoxUnderwater = uw;
-      if (writeTime) ud.__ashfoxUnderwaterTime = time.value;
+      if (camera) {
+        const ud = scene.userData as {
+          __ashfoxUnderwater?: number;
+          __ashfoxUnderwaterTime?: number;
+        };
+        ud.__ashfoxUnderwater = uw;
+        if (writeTime) ud.__ashfoxUnderwaterTime = time.value;
+      }
       return uw;
     },
     dispose(scene?: THREE.Scene | null) {
-      if (scene) underwater.dispose(scene);
+      underwater.dispose(scene);
       meshes.clear();
       activeMats.clear();
       for (const { surface, variants } of bodyMats.values()) {
@@ -287,6 +288,19 @@ export function createWaterSurfaceRegistry(opts: {
       bodyMats.clear();
     },
   };
+  return {
+    api,
+    releaseUnderwater: (next: THREE.Scene | null) => {
+      underwater.updateUnderwater(next, undefined, activeMats, underwaterClarity);
+    },
+  };
+}
+
+/** Single-authority water surface, variant, ripple, and underwater registry shared by worlds and standalone mounts. */
+export function createWaterSurfaceRegistry(
+  opts: Parameters<typeof createWaterRegistryInternal>[0],
+) {
+  return createWaterRegistryInternal(opts).api;
 }
 
 function setSceneHook(scene: THREE.Scene | null, hook: BeforeRenderHook, add: boolean): void {
@@ -315,7 +329,7 @@ export function mountAshfoxWorldWater(
         __ashfoxWaterMountChunk?: (chunk: THREE.Object3D) => void;
       }
     | undefined;
-  const registry = createWaterSurfaceRegistry({
+  const { api: registry, releaseUnderwater } = createWaterRegistryInternal({
     seaLevel: udRoot?.worldMeta?.seaLevel,
     waterBodies: udRoot?.worldMeta?.water,
     worldFlowSpeed: udRoot?.worldMeta?.waterFlowSpeed,
@@ -334,6 +348,7 @@ export function mountAshfoxWorldWater(
     if (next === hookScene) return;
     setSceneHook(hookScene, runBeforeRender, false);
     setSceneHook((hookScene = next), runBeforeRender, true);
+    releaseUnderwater(next);
   };
   const bindScope = (scope?: THREE.Object3D): void => {
     if (!scope || disposed) return;

@@ -98,6 +98,174 @@ const waterPrimitives = (doc: GlbDoc, meshName: string) =>
   mounted.dispose();
 }
 
+// 1b. Standalone water mount ownership across scene move, detach, direct handoff, null fog, and disposal.
+{
+  const makeAerial = (uw = 0, density = 0) => ({
+    uAshfoxUnderwater: { value: uw },
+    uAshfoxUnderwaterDensity: { value: density },
+    uAshfoxUnderwaterTint: { value: new THREE.Vector3() },
+  });
+  const makeWaterMount = (seaLevel = 10) => {
+    const root = new THREE.Group();
+    root.userData.worldMeta = { seaLevel };
+    const geo = new THREE.PlaneGeometry(32, 32);
+    geo.rotateX(-Math.PI / 2);
+    const mesh: THREE.Mesh = new THREE.Mesh(
+      geo,
+      new THREE.MeshStandardMaterial({ name: 'world_water' }),
+    );
+    mesh.position.set(0, seaLevel, 0);
+    mesh.userData.ashfoxRole = 'water';
+    root.add(mesh);
+    return { root, mesh, disposeGeo: () => geo.dispose() };
+  };
+  const cam = new THREE.PerspectiveCamera(60, 1, 0.1, 200);
+  const hooksOf = (s: THREE.Scene) =>
+    ((s.userData as { __ashfoxBeforeRender?: unknown[] }).__ashfoxBeforeRender ?? []).length;
+
+  // Move A -> B: restore A immediately, transfer hook, preserve material and B's independent state.
+  {
+    const fogA = new THREE.FogExp2(0x88aacc, 0.002);
+    const fogB = new THREE.FogExp2(0xff3333, 0.01);
+    const sceneA = new THREE.Scene();
+    const sceneB = new THREE.Scene();
+    sceneA.fog = fogA;
+    sceneB.fog = fogB;
+    const aerialA = makeAerial();
+    const aerialB = makeAerial(0.4, 0.03);
+    sceneA.userData.__ashfoxAerial = aerialA;
+    sceneB.userData.__ashfoxAerial = aerialB;
+    const { root, mesh, disposeGeo } = makeWaterMount(10);
+    sceneA.add(root);
+    const mounted = mountAshfoxWorldWater(root);
+    const matBefore = mesh.material as THREE.ShaderMaterial;
+
+    cam.position.set(0, 6, 0);
+    mounted.prepareCamera(sceneA, cam);
+    assert.notEqual(sceneA.fog, fogA);
+    assert.equal(aerialA.uAshfoxUnderwater.value, 1);
+    assert.equal(sceneA.userData.__ashfoxUnderwater, 1);
+    assert.equal(hooksOf(sceneA), 1);
+
+    sceneB.add(root);
+    mounted.update(0.016);
+    assert.equal(sceneA.fog, fogA);
+    assert.equal(aerialA.uAshfoxUnderwater.value, 0);
+    assert.equal(aerialA.uAshfoxUnderwaterDensity.value, 0);
+    assert.equal(sceneA.userData.__ashfoxUnderwater, 0);
+    assert.equal(hooksOf(sceneA), 0);
+    assert.equal(hooksOf(sceneB), 1);
+    assert.equal(mesh.material, matBefore);
+    assert.equal(matBefore.uniforms.uIsUnderwater!.value, 0);
+    assert.equal(sceneB.fog, fogB);
+    assert.equal(aerialB.uAshfoxUnderwater.value, 0.4);
+    assert.equal(aerialB.uAshfoxUnderwaterDensity.value, 0.03);
+
+    cam.position.set(0, 20, 0);
+    mounted.prepareCamera(sceneB, cam);
+    assert.equal(sceneA.fog, fogA);
+    assert.equal(sceneB.fog, fogB);
+    assert.equal(aerialB.uAshfoxUnderwater.value, 0.4);
+
+    mounted.dispose();
+    mounted.dispose();
+    assert.equal(sceneA.fog, fogA);
+    assert.equal(sceneB.fog, fogB);
+    assert.equal(hooksOf(sceneB), 0);
+    disposeGeo();
+  }
+
+  // Detach (removeFromParent): release A's fog, aerial, underwater flag, hook, and uniform.
+  {
+    const fogA = new THREE.FogExp2(0x88aacc, 0.002);
+    const sceneA = new THREE.Scene();
+    sceneA.fog = fogA;
+    const aerialA = makeAerial();
+    sceneA.userData.__ashfoxAerial = aerialA;
+    const { root, mesh, disposeGeo } = makeWaterMount(10);
+    sceneA.add(root);
+    const mounted = mountAshfoxWorldWater(root);
+
+    cam.position.set(0, 6, 0);
+    mounted.prepareCamera(sceneA, cam);
+    assert.notEqual(sceneA.fog, fogA);
+    assert.equal(aerialA.uAshfoxUnderwater.value, 1);
+
+    root.removeFromParent();
+    mounted.update(0.016);
+    assert.equal(sceneA.fog, fogA);
+    assert.equal(aerialA.uAshfoxUnderwater.value, 0);
+    assert.equal(sceneA.userData.__ashfoxUnderwater, 0);
+    assert.equal(hooksOf(sceneA), 0);
+    assert.equal((mesh.material as THREE.ShaderMaterial).uniforms.uIsUnderwater!.value, 0);
+
+    mounted.dispose();
+    mounted.dispose();
+    assert.equal(sceneA.fog, fogA);
+    disposeGeo();
+  }
+
+  // Direct camera handoff with null starting fog and repeated disposal.
+  {
+    const fogB = new THREE.FogExp2(0xff3333, 0.01);
+    const sceneA = new THREE.Scene();
+    const sceneB = new THREE.Scene();
+    sceneA.fog = null;
+    sceneB.fog = fogB;
+    const { root, disposeGeo } = makeWaterMount(10);
+    sceneA.add(root);
+    const mounted = mountAshfoxWorldWater(root);
+
+    cam.position.set(0, 6, 0);
+    mounted.prepareCamera(sceneA, cam);
+    assert.notEqual(sceneA.fog, null);
+    assert.equal(sceneA.userData.__ashfoxUnderwater, 1);
+
+    mounted.prepareCamera(sceneB, cam);
+    assert.equal(sceneA.fog, null);
+    assert.equal(sceneA.userData.__ashfoxUnderwater, 0);
+    assert.notEqual(sceneB.fog, fogB);
+    assert.equal(sceneB.userData.__ashfoxUnderwater, 1);
+
+    mounted.dispose();
+    mounted.dispose();
+    assert.equal(sceneA.fog, null);
+    assert.equal(sceneB.fog, fogB);
+    assert.equal(sceneB.userData.__ashfoxUnderwater, 0);
+    disposeGeo();
+  }
+
+  // Same-scene control and external fog replacement preservation.
+  {
+    const fogA = new THREE.FogExp2(0x88aacc, 0.002);
+    const customFog = new THREE.FogExp2(0x223344, 0.02);
+    const sceneA = new THREE.Scene();
+    sceneA.fog = fogA;
+    const aerialA = makeAerial();
+    sceneA.userData.__ashfoxAerial = aerialA;
+    const { root, disposeGeo } = makeWaterMount(10);
+    sceneA.add(root);
+    const mounted = mountAshfoxWorldWater(root);
+
+    cam.position.set(0, 6, 0);
+    mounted.prepareCamera(sceneA, cam);
+    assert.notEqual(sceneA.fog, fogA);
+    cam.position.set(0, 20, 0);
+    mounted.prepareCamera(sceneA, cam);
+    assert.equal(sceneA.fog, fogA);
+    assert.equal(aerialA.uAshfoxUnderwater.value, 0);
+
+    cam.position.set(0, 6, 0);
+    mounted.prepareCamera(sceneA, cam);
+    sceneA.fog = customFog;
+    mounted.dispose();
+    assert.equal(sceneA.fog, customFog);
+    assert.equal(aerialA.uAshfoxUnderwater.value, 0);
+    assert.equal(hooksOf(sceneA), 0);
+    disposeGeo();
+  }
+}
+
 // 2. Named water body override binding and unmatched-ID diagnostics.
 {
   const baseWater = compileWithStdLook(
@@ -457,6 +625,7 @@ import './packages/library/sdk/three/adapters/v185';
 import {
   bindChunkWaterMeshes,
   createWaterSurfaceRegistry,
+  mountAshfoxWorldWater,
 } from './packages/library/sdk/three/core/worldWaterMount';
 ${THREE_TEST_PRELUDE}
 const wetCount = (g: { readonly wetMask: Uint8Array }) => {
@@ -590,6 +759,65 @@ export async function run() {
       chunkA.mesh.geometry.dispose();
       chunkB.mesh.geometry.dispose();
       customMat?.dispose();
+    }
+
+    // Cross-scene standalone mount in real WebGL2: destination submerges/surfaces independently.
+    {
+      const sceneA = new THREE.Scene();
+      const sceneB = new THREE.Scene();
+      const fogA = new THREE.FogExp2('#88aacc', 0.002);
+      const fogB = new THREE.FogExp2('#ff3333', 0.01);
+      sceneA.fog = fogA;
+      sceneB.fog = fogB;
+      const root = new THREE.Group();
+      root.userData.worldMeta = { seaLevel: 10 };
+      const geo = new THREE.PlaneGeometry(32, 32).rotateX(-Math.PI / 2);
+      const waterMesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ name: 'world_water' }));
+      waterMesh.position.set(0, 10, 0);
+      waterMesh.userData.ashfoxRole = 'water';
+      root.add(waterMesh);
+      sceneA.add(root);
+      const mounted = mountAshfoxWorldWater(root);
+      const mat = waterMesh.material as THREE.ShaderMaterial;
+      const cam = new THREE.PerspectiveCamera(60, 1, 0.1, 200);
+
+      cam.position.set(0, 6, 0);
+      mounted.prepareCamera(sceneA, cam);
+      eq(mat.uniforms.uIsUnderwater!.value, 1, 'cross-scene: A submerged uniform');
+      ok(sceneA.fog !== fogA, 'cross-scene: A submerged fog');
+      renderer.render(sceneA, cam);
+      eq(gl.getError(), gl.NO_ERROR, 'cross-scene: GL render A submerged');
+
+      sceneB.add(root);
+      mounted.update(0.016);
+      eq(sceneA.fog, fogA, 'cross-scene: A restored on move');
+      eq(sceneB.fog, fogB, 'cross-scene: B untouched on move');
+      eq(waterMesh.material, mat, 'cross-scene: material preserved');
+      eq(mat.uniforms.uIsUnderwater!.value, 0, 'cross-scene: uniform cleared on move');
+
+      cam.position.set(0, 6, 0);
+      mounted.prepareCamera(sceneB, cam);
+      eq(mat.uniforms.uIsUnderwater!.value, 1, 'cross-scene: B submerged uniform');
+      ok(sceneB.fog !== fogB, 'cross-scene: B submerged fog');
+      eq(sceneA.fog, fogA, 'cross-scene: A stays restored while B submerged');
+      renderer.render(sceneB, cam);
+      eq(gl.getError(), gl.NO_ERROR, 'cross-scene: GL render B submerged');
+
+      cam.position.set(0, 20, 0);
+      mounted.prepareCamera(sceneB, cam);
+      eq(mat.uniforms.uIsUnderwater!.value, 0, 'cross-scene: B surfaced uniform');
+      eq(sceneB.fog, fogB, 'cross-scene: B surfaced fog');
+      renderer.render(sceneB, cam);
+      eq(gl.getError(), gl.NO_ERROR, 'cross-scene: GL render B surfaced');
+
+      cam.position.set(0, 6, 0);
+      mounted.prepareCamera(sceneB, cam);
+      ok(sceneB.fog !== fogB, 'cross-scene: B re-submerged fog');
+      mounted.dispose();
+      mounted.dispose();
+      eq(sceneA.fog, fogA, 'cross-scene: A fog after dispose');
+      eq(sceneB.fog, fogB, 'cross-scene: B fog after dispose');
+      geo.dispose();
     }
   } finally {
     renderer.dispose();
