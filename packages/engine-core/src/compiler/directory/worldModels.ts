@@ -3,6 +3,7 @@ import type { CompiledModel } from '../../model/compiled';
 import { entryBucketViolation } from '../../project/directory/canonicalLayout';
 import { joinPackagePath } from '../../project/directory/closure';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
+import type { AssetDeclarations } from '../../project/directory/declarations';
 import type { NativeSourceMetadata } from '../../project/directory/source';
 import { withStandardAssets } from '../../project/directory/slice';
 import { SourceFailureError } from '../../project/source/failure';
@@ -16,7 +17,6 @@ import { resolveNaturalPropAsset } from '../world/naturalCatalog';
 import { streetwallSettlementName } from '../world/streetwallStage';
 import { importedTreeSpecies, resolveTreeUse } from '../world/treeImports';
 import { compileModels, type ModelCompileFailure, type ModelCompileProduct } from './models';
-import type { DirectoryWorldPlan, PendingWorld } from './world';
 import {
   collectHookModuleClosure,
   inspectCachedSource,
@@ -38,6 +38,24 @@ export interface WorldModelImports {
   readonly byArchetype: ReadonlyMap<string, string>;
   readonly queryOnly: readonly AssetImport[];
 }
+
+export interface DirectoryWorldPlan {
+  readonly dressingAssets: ReadonlySet<string>;
+  readonly fixtures: WorldCompileInputs['ambient']['fixtures'];
+  readonly ambience: WorldCompileInputs['ambience'];
+  readonly previews?: AssetDeclarations;
+  readonly unit: WorldSourceUnit;
+  readonly build: (models?: WorldModels) => WorldProduct;
+  readonly cameraViews: WorldProduct['cameraViews'];
+  readonly paths: ReadonlySet<string>;
+  readonly propModelSources: ReadonlyMap<string, string>;
+}
+
+export type PendingWorld = EntryProductBase & {
+  readonly bindings?: WorldModels;
+  readonly kind: 'world';
+  readonly plan: DirectoryWorldPlan;
+};
 
 const modelAssetIds = (meta: NativeSourceMetadata): readonly string[] =>
   meta.variantIds ? [meta.id, ...meta.variantIds] : [meta.id];

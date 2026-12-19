@@ -1,9 +1,6 @@
 import { entryBucketViolation } from '../../project/directory/canonicalLayout';
 import type { DirectoryWorkspace } from '../../project/directory/contract';
-import {
-  validateAssetDeclarations,
-  type AssetDeclarations,
-} from '../../project/directory/declarations';
+import { validateAssetDeclarations } from '../../project/directory/declarations';
 import { SourceFailureError } from '../../project/source/failure';
 import { createRecordScope, floraKey, type RecordScope } from '../../project/stdlib/records';
 import {
@@ -51,7 +48,6 @@ import {
 import { resolveWorldAmbience } from '../world/ambienceDesign';
 import { resolveWorldAmbient } from '../world/ambientDesign';
 import { resolveCivilProfiles } from '../world/civilProfiles';
-import type { WorldCompileInputs } from '../world/compileCatalogs';
 import { kitReferences } from '../world/dressing/kits';
 import { plantSelector } from '../world/flora/product';
 import type { Growth } from '../world/growth';
@@ -73,8 +69,8 @@ import {
 import {
   assertWorldResidentModels,
   resolveWorldModelImports,
+  type DirectoryWorldPlan,
   type WorldModelImports,
-  type WorldModels,
 } from './worldModels';
 import {
   collectImportDependencyPaths,
@@ -89,28 +85,10 @@ import {
 
 type AssetImport = WorldSourceUnit['entryImports'][number];
 
-export interface DirectoryWorldPlan {
-  readonly dressingAssets: ReadonlySet<string>;
-  readonly fixtures: WorldCompileInputs['ambient']['fixtures'];
-  readonly ambience: WorldCompileInputs['ambience'];
-  readonly previews?: AssetDeclarations;
-  readonly unit: WorldSourceUnit;
-  readonly build: (models?: WorldModels) => WorldProduct;
-  readonly cameraViews: WorldProduct['cameraViews'];
-  readonly paths: ReadonlySet<string>;
-  readonly propModelSources: ReadonlyMap<string, string>;
-}
-
 export type WorldDirectoryProduct = EntryProductBase & {
   readonly kind: 'world';
   readonly world: WorldProduct;
   readonly propModelSources: ReadonlyMap<string, string>;
-};
-
-export type PendingWorld = EntryProductBase & {
-  readonly bindings?: WorldModels;
-  readonly kind: 'world';
-  readonly plan: DirectoryWorldPlan;
 };
 
 const FACING_DIR: Readonly<Record<CardinalFacing, readonly [number, number, number]>> = {
