@@ -1,7 +1,23 @@
 shader_type spatial;
 render_mode cull_disabled, depth_prepass_alpha, fog_disabled;
 // @ashfox:tuning
-uniform sampler2D albedo_tex : source_color, filter_nearest_mipmap, repeat_disable;
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_disable;
+uniform bool has_normal = false;
+uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap, repeat_disable;
+uniform float normal_scale = 0.75;
+uniform bool has_rough_tex = false;
+uniform sampler2D rough_tex : filter_linear_mipmap, repeat_disable;
+uniform int rough_channel = 1;
+uniform bool has_metal_tex = false;
+uniform sampler2D metal_tex : filter_linear_mipmap, repeat_disable;
+uniform int metal_channel = 2;
+uniform bool has_ao_tex = false;
+uniform sampler2D ao_tex : filter_linear_mipmap, repeat_disable;
+uniform int ao_channel = 0;
+uniform float metal_val = 0.0;
+uniform float ao_light_affect = 0.0;
+uniform vec2 uv_scale = vec2(1.0);
+uniform vec2 uv_offset = vec2(0.0);
 uniform vec4 albedo_col = vec4(1.0);
 uniform float alpha_cut = 0.5;
 uniform float rough_val = 0.96;
@@ -19,6 +35,9 @@ uniform float fog_height_falloff = 0.01;
 uniform float fog_ref_y = 0.0;
 uniform vec2 valley_mist = vec2(0.0, 0.0);
 uniform float camera_subterranean_factor = 0.0;
+uniform vec3 block_light_rgb : source_color = vec3(1.0, 0.85, 0.55);
+uniform float block_light_gain = 0.0;
+uniform float stage_light_scale = 1.0;
 instance uniform float has_sky_exposure = 0.0;
 uniform float uAshfoxRainIntensity = 0.0;
 uniform float uAshfoxSurfaceWetness = 0.0;
@@ -26,9 +45,12 @@ uniform float uAshfoxPuddleCoverage = 0.0;
 uniform float uAshfoxRippleTime = 0.0;
 varying vec3 v_vn;
 varying vec3 v_world_norm;
+varying vec3 v_world_tan;
+varying vec3 v_world_bitan;
 varying vec3 v_view_dir;
 varying float v_flora_fade;
 varying float v_sky_exposure;
+varying vec4 v_baked_light;
 varying vec4 vAshfoxAerial;
 
 // @ashfox:generated-start noise
@@ -186,7 +208,7 @@ vec4 ashfoxEvalNativeAerial(vec3 camPos, vec3 worldPos, float refY, float densit
 // @ashfox:generated-end aerial
 // @ashfox:generated-start flora
 // Generated from packages/library/sdk/shader-core/flora.core.glsl (gdshader); do not edit.
-// Pure foliage distance-collapse and cantilever wind-sway kernels.
+// Pure foliage distance-collapse, cantilever wind-sway and two-sided lighting kernels.
 float ashfoxFloraFade(float camDist) {
   return 1.0 - smoothstep(95.0, 130.0, camDist);
 }
@@ -224,6 +246,14 @@ vec3 ashfoxFloraLocalDisp(vec3 worldDisp, vec3 c0, vec3 c1, vec3 c2) {
     dot(worldDisp, c2) / max(1e-8, dot(c2, c2))
   );
 }
+
+vec3 ashfoxFloraSssWrap(vec3 normal, vec3 sunDir, vec3 viewDir, vec3 sunColor, float sssPower, float transmission, float dayFade) {
+  vec3 sssHalf = normalize(sunDir + normal * 0.45);
+  float backDot = pow(max(clamp(dot(viewDir, -sssHalf), 0.0, 1.0), 0.00001), sssPower);
+  float wrapK = mix(0.25, 0.5, clamp(sunColor.r - sunColor.b, 0.0, 1.0));
+  float wrapSun = clamp(wrapK - (1.0 - wrapK) * dot(normal, sunDir), 0.0, 1.0);
+  return sunColor * (backDot * 0.95 + 0.16 * wrapSun) * transmission * dayFade;
+}
 // @ashfox:generated-end flora
 
 void vertex() {
@@ -239,29 +269,53 @@ void vertex() {
 	v_vn = normalize(MODELVIEW_NORMAL_MATRIX * NORMAL);
 	vec3 world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_world_norm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	vec3 tan_raw = (MODEL_MATRIX * vec4(TANGENT, 0.0)).xyz;
+	float tan_len = length(tan_raw);
+	v_world_tan = tan_len > 0.0001 ? tan_raw / tan_len : normalize(cross(abs(v_world_norm.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), v_world_norm));
+	vec3 bitan_raw = (MODEL_MATRIX * vec4(BINORMAL, 0.0)).xyz;
+	float bitan_len = length(bitan_raw);
+	v_world_bitan = bitan_len > 0.0001 ? bitan_raw / bitan_len : normalize(cross(v_world_norm, v_world_tan));
 	v_sky_exposure = has_sky_exposure > 0.5 && CUSTOM0.r >= 0.0 ? clamp(CUSTOM0.r, 0.0, 1.0) : 1.0;
+	int packed_tint = int(CUSTOM3.x);
+	vec3 tint_idx = vec3(float(packed_tint & 3), float((packed_tint >> 2) & 3), float((packed_tint >> 4) & 3));
+	v_baked_light = vec4(min(tint_idx, vec3(2.0)) * 0.175, clamp(CUSTOM3.y / 30.0, 0.0, 1.0));
 	vec3 cam_vec = cam_pos - world_pos;
 	v_view_dir = cam_vec / max(length(cam_vec), 0.0001);
 	vAshfoxAerial = ashfoxEvalNativeAerial(cam_pos, world_pos, fog_ref_y, fog_density, fog_height_falloff, valley_mist, aerial_horizon_base, aerial_horizon_rayleigh, aerial_horizon_mie, aerial_upper_rayleigh, sun_dir, 1.0, camera_subterranean_factor);
 }
 
 // @ashfox:foliage
+float flora_channel(vec4 value, int channel) {
+	if (channel == 4) {
+		return dot(value.rgb, vec3(0.333333));
+	}
+	return value[channel];
+}
+
 void fragment() {
 	if (v_flora_fade <= 0.002) {
 		discard;
 	}
-	vec4 c = ashfoxFoliageSample(UV) * albedo_col * COLOR;
+	vec2 uv = UV * uv_scale + uv_offset;
+	vec4 c = ashfoxFoliageSample(uv) * albedo_col * COLOR;
 	vec3 sdir = normalize(sun_dir);
 	vec3 vdir = normalize(v_view_dir);
 	vec3 wn = normalize(v_world_norm);
-	vec3 sss_half = normalize(sdir + wn * 0.45);
-	float sss_raw = clamp(dot(vdir, -sss_half), 0.0, 1.0);
-	float back_dot = sss_raw * sss_raw;
-	float wrap_sun = clamp(0.35 - 0.65 * dot(wn, sdir), 0.0, 1.0);
+	vec3 nm_rgb = has_normal ? texture(normal_tex, uv).rgb : vec3(0.5, 0.5, 1.0);
+	if (has_normal) {
+		vec3 ts_n = nm_rgb * 2.0 - 1.0;
+		ts_n.xy *= normal_scale;
+		vec3 mapped_wn = v_world_tan * ts_n.x + v_world_bitan * ts_n.y + wn * ts_n.z;
+		float m_len = length(mapped_wn);
+		if (m_len > 0.0001) {
+			wn = mapped_wn / m_len;
+		}
+	}
 	float day_fade = clamp(sdir.y * 1.5 + 0.2, 0.0, 1.0);
-	float back_face = FRONT_FACING ? 1.0 : 0.65;
-	vec3 col = c.rgb * back_face;
-	float rough = rough_val;
+	vec3 col = c.rgb * (vec3(1.0) + v_baked_light.rgb * stage_light_scale);
+	float rough = rough_val * (has_rough_tex ? flora_channel(texture(rough_tex, uv), rough_channel) : 1.0);
+	float metal = metal_val * (has_metal_tex ? flora_channel(texture(metal_tex, uv), metal_channel) : 1.0);
+	float ao = has_ao_tex ? flora_channel(texture(ao_tex, uv), ao_channel) : 1.0;
 	float wet_mask = ashfoxWetSkyMask(v_sky_exposure, uAshfoxSurfaceWetness, ASHFOX_WET_DRY_CUTOFF);
 	if (wet_mask > 0.0) {
 		ashfoxApplyWetnessPbr(
@@ -279,7 +333,16 @@ void fragment() {
 	ALPHA_SCISSOR_THRESHOLD = alpha_cut;
 	// coverage
 	ROUGHNESS = rough;
+	METALLIC = metal;
+	AO = ao;
+	AO_LIGHT_AFFECT = ao_light_affect;
 	NORMAL = normalize(v_vn);
-	BACKLIGHT = c.rgb * sun_color * 0.42 * day_fade;
-	EMISSION = c.rgb * sun_color * (back_dot * 0.32 + wrap_sun * 0.06) * day_fade;
+	if (has_normal) {
+		NORMAL_MAP = nm_rgb;
+		NORMAL_MAP_DEPTH = normal_scale;
+	}
+	BACKLIGHT = vec3(0.0);
+	vec3 sss_fill = col * ashfoxFloraSssWrap(wn, sdir, vdir, sun_color, 2.2, 0.22, day_fade);
+	vec3 block_fill = col * v_baked_light.a * block_light_rgb * block_light_gain;
+	EMISSION = sss_fill + block_fill;
 }

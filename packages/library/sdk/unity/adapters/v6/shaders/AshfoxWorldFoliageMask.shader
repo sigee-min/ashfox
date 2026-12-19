@@ -3,6 +3,18 @@ Shader "Ashfox/WorldFoliageMask"
     Properties
     {
         _MainTex ("Albedo (RGB) Alpha (A)", 2D) = "white" {}
+        _BumpMap ("Normal Map", 2D) = "bump" {}
+        _BumpScale ("Normal Scale", Float) = 0.75
+        _MetallicGlossMap ("ORM / MetallicRoughness", 2D) = "white" {}
+        _OcclusionMap ("Occlusion", 2D) = "white" {}
+        _OcclusionStrength ("Occlusion Strength", Range(0, 1)) = 1.0
+        _Roughness ("Roughness", Range(0, 1)) = 1.0
+        _Metallic ("Metallic", Range(0, 1)) = 0.0
+        _Glossiness ("Smoothness", Range(0, 1)) = 0.0
+        _HasNormalMap ("Has Normal Map", Float) = 0
+        _HasMetallicGlossMap ("Has Metallic Gloss Map", Float) = 0
+        _HasOcclusionMap ("Has Occlusion Map", Float) = 0
+        _GltfOrmPacked ("glTF Packed ORM", Float) = 0
         _Color ("Tint", Color) = (1,1,1,1)
         _Cutoff ("Alpha Cutoff", Range(0, 1)) = 0.5
         _FloraAmp ("Flora Amp", Float) = 0.09
@@ -20,10 +32,25 @@ Shader "Ashfox/WorldFoliageMask"
             // @ashfox:tuning
 
             sampler2D _MainTex;
+            sampler2D _BumpMap;
+            sampler2D _MetallicGlossMap;
+            sampler2D _OcclusionMap;
         // @ashfox:foliage
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _MainTex_ST;
+                float4 _BumpMap_ST;
+                float4 _MetallicGlossMap_ST;
+                float4 _OcclusionMap_ST;
+                float _BumpScale;
+                float _OcclusionStrength;
+                float _Roughness;
+                float _Metallic;
+                float _Glossiness;
+                float _HasNormalMap;
+                float _HasMetallicGlossMap;
+                float _HasOcclusionMap;
+                float _GltfOrmPacked;
                 fixed4 _Color;
                 float _Cutoff;
                 float _FloraAmp;
@@ -32,6 +59,7 @@ Shader "Ashfox/WorldFoliageMask"
             CBUFFER_END
 
             float _AshfoxFloraTime;
+            float4 _AshfoxBlockLight;
             float4 _AshfoxSunDir;
             float4 _AshfoxSunColor;
             float4 _AshfoxZenithColor;
@@ -210,7 +238,7 @@ Shader "Ashfox/WorldFoliageMask"
             // @ashfox:generated-end aerial
             // @ashfox:generated-start flora
             // Generated from packages/library/sdk/shader-core/flora.core.glsl (hlsl); do not edit.
-            // Pure foliage distance-collapse and cantilever wind-sway kernels.
+            // Pure foliage distance-collapse, cantilever wind-sway and two-sided lighting kernels.
             float ashfoxFloraFade(float camDist) {
               return 1.0 - smoothstep(95.0, 130.0, camDist);
             }
@@ -248,6 +276,14 @@ Shader "Ashfox/WorldFoliageMask"
                 dot(worldDisp, c2) / max(1e-8, dot(c2, c2))
               );
             }
+
+            float3 ashfoxFloraSssWrap(float3 normal, float3 sunDir, float3 viewDir, float3 sunColor, float sssPower, float transmission, float dayFade) {
+              float3 sssHalf = normalize(sunDir + normal * 0.45);
+              float backDot = pow(max(saturate(dot(viewDir, -sssHalf)), 0.00001), sssPower);
+              float wrapK = lerp(0.25, 0.5, saturate(sunColor.r - sunColor.b));
+              float wrapSun = saturate(wrapK - (1.0 - wrapK) * dot(normal, sunDir));
+              return sunColor * (backDot * 0.95 + 0.16 * wrapSun) * transmission * dayFade;
+            }
             // @ashfox:generated-end flora
 
             float ashfoxFloraSkyAccess(float3 wp)
@@ -276,9 +312,11 @@ Shader "Ashfox/WorldFoliageMask"
             {
                 float4 vertex : POSITION;
                 float3 normal : NORMAL;
+                float4 tangent : TANGENT;
                 float2 uv : TEXCOORD0;
                 float2 uv1 : TEXCOORD1;
                 float2 uv2 : TEXCOORD2;
+                float4 lightSt : TEXCOORD5;
                 fixed4 color : COLOR;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
@@ -286,14 +324,14 @@ Shader "Ashfox/WorldFoliageMask"
             struct v2f
             {
                 float4 pos : SV_POSITION;
-                float2 uv : TEXCOORD0;
+                float4 uv : TEXCOORD0;
                 fixed4 color : COLOR;
                 SHADOW_COORDS(1)
-                float3 worldNorm : TEXCOORD2;
-                float3 vViewDir : TEXCOORD3;
-                float vFloraFade : TEXCOORD4;
+                float4 worldNorm : TEXCOORD2;
+                float4 vViewDir : TEXCOORD3;
+                float4 worldTan : TEXCOORD4;
                 float4 vAshfoxAerial : TEXCOORD5;
-                float vSkyExposure : TEXCOORD6;
+                float4 vLightBake : TEXCOORD6;
             };
 
             v2f vert(appdata v)
@@ -302,7 +340,6 @@ Shader "Ashfox/WorldFoliageMask"
                 v2f o;
                 float3 baseWorld = mul(unity_ObjectToWorld, float4(v.vertex.xyz, 1.0)).xyz;
                 float floraCollapse = ashfoxFloraFade(length(_WorldSpaceCameraPos - baseWorld));
-                o.vFloraFade = floraCollapse;
                 if (v.uv1.y > 0.0)
                 {
                     float4x4 floraM = UNITY_MATRIX_M;
@@ -311,32 +348,63 @@ Shader "Ashfox/WorldFoliageMask"
                     v.vertex.xyz += ashfoxFloraLocalDisp(worldDisp, float3(floraM._m00, floraM._m10, floraM._m20), float3(floraM._m01, floraM._m11, floraM._m21), float3(floraM._m02, floraM._m12, floraM._m22));
                 }
                 o.pos = UnityObjectToClipPos(float4(v.vertex.xyz, 1.0));
-                o.uv = TRANSFORM_TEX(v.uv, _MainTex);
+                o.uv = float4(TRANSFORM_TEX(v.uv, _MainTex), v.uv);
                 o.color = v.color * _Color;
                 TRANSFER_SHADOW(o);
                 float3 worldPos = mul(unity_ObjectToWorld, float4(v.vertex.xyz, 1.0)).xyz;
-                o.worldNorm = normalize(mul((float3x3)unity_ObjectToWorld, v.normal));
+                float3 wn = normalize(mul((float3x3)unity_ObjectToWorld, v.normal));
+                float3 rawTan = mul((float3x3)unity_ObjectToWorld, v.tangent.xyz);
+                float tanLen = length(rawTan);
+                float3 wt = tanLen > 0.0001
+                    ? rawTan / tanLen
+                    : normalize(cross(abs(wn.y) < 0.99 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0), wn));
+                float tanSign = (v.tangent.w == 0.0 ? 1.0 : v.tangent.w) * unity_WorldTransformParams.w;
                 float3 camVec = _WorldSpaceCameraPos - worldPos;
-                o.vViewDir = camVec / max(length(camVec), 0.0001);
+                float skyExposure = _AshfoxHasSkyExposure > 0.5 && v.uv2.x >= 0.0 ? saturate(v.uv2.x) : 1.0;
+                o.worldNorm = float4(wn, skyExposure);
+                o.vViewDir = float4(camVec / max(length(camVec), 0.0001), floraCollapse);
+                o.worldTan = float4(wt, tanSign);
                 float skyAccess = ashfoxFloraSkyAccess(worldPos);
                 o.vAshfoxAerial = ashfoxEvalNativeAerial(_WorldSpaceCameraPos, worldPos,
                     _AshfoxFogRefY, _AshfoxFogDensity, _AshfoxFogHeightFalloff, _AshfoxValleyMist.xy,
                     _AshfoxHorizonBase.rgb, _AshfoxHorizonRayleigh.rgb, _AshfoxHorizonMie.rgb,
                     _AshfoxUpperRayleigh.rgb, _AshfoxSunDir.xyz, skyAccess, _AshfoxCameraSubterranean);
-                o.vSkyExposure = _AshfoxHasSkyExposure > 0.5 && v.uv2.x >= 0.0 ? saturate(v.uv2.x) : 1.0;
+                uint packedTint = (uint)v.lightSt.x;
+                uint3 tintIdx = uint3(packedTint, packedTint >> 2, packedTint >> 4) & 3u;
+                float3 bounce = 1.0 + min(float3(tintIdx), 2.0) * 0.175;
+                o.vLightBake = float4(bounce, saturate(v.lightSt.y / 30.0));
                 return o;
             }
 
             float4 shade(v2f i, bool receiver)
             {
-                if (i.vFloraFade <= 0.002) discard;
-                fixed4 col = ashfoxFoliageSample(i.uv) * i.color;
+                if (i.vViewDir.w <= 0.002) discard;
+                fixed4 col = ashfoxFoliageSample(i.uv.xy) * i.color;
                 clip(col.a - _Cutoff);
+                bool gltf = _GltfOrmPacked > 0.5;
                 float3 sunDir = length(_AshfoxSunDir.xyz) > 0.001 ? normalize(_AshfoxSunDir.xyz) : normalize(float3(0.45, 0.78, -0.42));
-                float3 viewDirW = normalize(i.vViewDir);
-                float3 n = normalize(i.worldNorm);
-                float wetMask = ashfoxWetSkyMask(i.vSkyExposure, uAshfoxSurfaceWetness, ASHFOX_WET_DRY_CUTOFF);
-                float wetRough = 0.92;
+                float3 viewDirW = normalize(i.vViewDir.xyz);
+                float3 n = normalize(i.worldNorm.xyz);
+                if (_HasNormalMap > 0.5)
+                {
+                    float2 normalUv = i.uv.zw * _BumpMap_ST.xy + _BumpMap_ST.zw;
+                    float4 packed = tex2D(_BumpMap, normalUv);
+                    float3 tsN = gltf ? (packed.rgb * 2.0 - 1.0) : UnpackNormal(packed);
+                    tsN.xy *= _BumpScale;
+                    float3 t = normalize(i.worldTan.xyz);
+                    float3 b = cross(n, t) * i.worldTan.w;
+                    float3 mappedN = t * tsN.x + b * tsN.y + n * tsN.z;
+                    float mLen = length(mappedN);
+                    if (mLen > 0.0001) n = mappedN / mLen;
+                }
+                float2 mrUv = i.uv.zw * _MetallicGlossMap_ST.xy + _MetallicGlossMap_ST.zw;
+                float4 mg = _HasMetallicGlossMap > 0.5 ? tex2D(_MetallicGlossMap, mrUv) : float4(1.0, 1.0, 1.0, 1.0);
+                float metallic = (gltf ? mg.b : mg.r) * _Metallic;
+                float wetRough = gltf ? mg.g * _Roughness : saturate(1.0 - mg.a * _Glossiness);
+                float2 aoUv = i.uv.zw * _OcclusionMap_ST.xy + _OcclusionMap_ST.zw;
+                float aoSample = _HasOcclusionMap > 0.5 ? (gltf ? tex2D(_OcclusionMap, aoUv).r : tex2D(_OcclusionMap, aoUv).g) : 1.0;
+                float ao = lerp(1.0, aoSample, _OcclusionStrength);
+                float wetMask = ashfoxWetSkyMask(i.worldNorm.w, uAshfoxSurfaceWetness, ASHFOX_WET_DRY_CUTOFF);
                 if (wetMask > 0.0)
                 {
                     ashfoxApplyWetnessPbr(
@@ -350,15 +418,23 @@ Shader "Ashfox/WorldFoliageMask"
                     );
                 }
                 if (receiver) return float4(n, 0.0);
-                float ndl = saturate(dot(n, sunDir) * 0.5 + 0.5);
+                float ndl = saturate(dot(n, sunDir));
                 float hemiUp = 0.5 + 0.5 * n.y;
-                float3 sssHalf = normalize(sunDir + n * 0.45);
-                float sssRaw = saturate(dot(viewDirW, -sssHalf));
-                float backDot = sssRaw * sssRaw;
                 float dayFade = saturate(sunDir.y * 1.5 + 0.2);
-                float3 ambient = lerp(_AshfoxHorizonColor.rgb * 0.45, _AshfoxZenithColor.rgb * 0.55, hemiUp) * max(0.15, dayFade);
-                float3 direct = _AshfoxSunColor.rgb * (0.65 * ndl + backDot * 0.36 * dayFade);
-                float3 lit = col.rgb * (ambient + direct * SHADOW_ATTENUATION(i));
+                float3 baseCol = col.rgb * i.vLightBake.rgb;
+                float3 diffuseAlbedo = baseCol * (1.0 - metallic);
+                float3 f0 = lerp(float3(0.04, 0.04, 0.04), baseCol, metallic);
+                float3 hVec = normalize(sunDir + viewDirW);
+                float ndh = saturate(dot(n, hVec));
+                float specPow = exp2(10.0 * saturate(1.0 - wetRough) + 1.0);
+                float specNorm = (specPow + 2.0) * 0.125;
+                float3 spec = f0 * _AshfoxSunColor.rgb * (pow(max(ndh, 0.00001), specPow) * specNorm * ndl * (1.0 - wetRough * 0.5));
+                float3 ambient = lerp(_AshfoxHorizonColor.rgb * 0.45, _AshfoxZenithColor.rgb * 0.55, hemiUp) * max(0.15, dayFade) * ao;
+                float3 sssWrap = ashfoxFloraSssWrap(n, sunDir, viewDirW, _AshfoxSunColor.rgb, 2.2, 0.22, dayFade);
+                float3 direct = _AshfoxSunColor.rgb * ndl + sssWrap;
+                float3 blockFill = _AshfoxBlockLight.rgb * i.vLightBake.w;
+                float shadow = SHADOW_ATTENUATION(i);
+                float3 lit = diffuseAlbedo * (ambient + direct * shadow + blockFill) + spec * shadow;
                 lit = lerp(lit, i.vAshfoxAerial.rgb, i.vAshfoxAerial.a);
                 return fixed4(lit, col.a);
             }

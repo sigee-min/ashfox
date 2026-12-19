@@ -1,11 +1,11 @@
 ashfox 1
 sprite coral_fan {
   profile = item;
-  canvas = (64px,64px);
+  canvas = (128px,128px);
   export resource violet : material { ramp { mode = auto; base = #642585; preset = organic; } }
   export resource mint : material { ramp { mode = auto; base = #55efd9; preset = organic; } }
-  ellipse spine { at = (32px, 36px); rx = 4px; ry = 27px; material = violet; shade { form = flat; } }
-  ellipse lobe { at = (24px, 40px); rx = 6px; ry = 14px; material = violet; shade { form = flat; } }
-  ellipse bud { at = (32px, 13px); rx = 6px; ry = 10px; material = mint; shade { form = round; light = top_left; contrast = 2; } }
-  ellipse curl { at = (22px, 28px); rx = 5px; ry = 6px; material = mint; shade { form = flat; } }
+  ellipse spine { at = (64px, 72px); rx = 8px; ry = 54px; material = violet; shade { form = flat; } }
+  ellipse lobe { at = (48px, 80px); rx = 12px; ry = 28px; material = violet; shade { form = flat; } }
+  ellipse bud { at = (64px, 26px); rx = 12px; ry = 20px; material = mint; shade { form = round; light = top_left; contrast = 2; } }
+  ellipse curl { at = (44px, 56px); rx = 10px; ry = 12px; material = mint; shade { form = flat; } }
 }

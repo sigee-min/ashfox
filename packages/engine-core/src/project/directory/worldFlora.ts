@@ -4,17 +4,19 @@ import { parseSpriteSource } from '../sprite/source';
 import { extractSourceImports, resolveImportPath } from '../stdlib/resolve';
 import type { DirectoryFile } from './contract';
 
-export const FLORA_CELL_PX = 64;
-export const FLORA_ATLAS_PX = 512;
-export const FLORA_CELL_GUTTER_PX = 8;
+export const FLORA_CELL_PX = 128;
+export const FLORA_ATLAS_PX = 1024;
+export const FLORA_CELL_GUTTER_PX = 16;
 export const FLORA_CELL_STRIDE_PX = FLORA_CELL_PX + FLORA_CELL_GUTTER_PX * 2;
 export const FLORA_ATLAS_COLS = Math.floor(FLORA_ATLAS_PX / FLORA_CELL_STRIDE_PX);
+export const FLORA_ATLAS_CAPACITY = FLORA_ATLAS_COLS ** 2;
 const STANDARD_FLORA_CATALOG_PATH = 'library/std/sprite/flora/catalog.ashfox';
 export const FLORA_CATALOG_PATH = 'assets/sprites/flora/catalog.ashfox';
 
 export const assertFloraCapacity = (count: number): void => {
-  const capacity = FLORA_ATLAS_COLS ** 2;
-  if (count > capacity) throw new Error(`Flora atlas supports at most ${capacity} cells`);
+  if (count > FLORA_ATLAS_CAPACITY) {
+    throw new Error(`Flora atlas supports at most ${FLORA_ATLAS_CAPACITY} cells`);
+  }
 };
 
 export const assertFloraCanvas = (id: string, width: number, height: number): void => {

@@ -16,6 +16,6 @@ export interface WorldFloraProduct {
     readonly cells: readonly string[];
     readonly habitats: Readonly<Record<string, readonly BiomeFloraProfile[]>>;
   };
-  /** Optional compiled 64x64 native `.ashfox` ground flora sprites keyed by `FloraCellId`. */
+  /** Optional compiled 128x128 native `.ashfox` ground flora sprites keyed by `FloraCellId`. */
   readonly floraSprites?: ReadonlyMap<FloraCellId, SpriteProduct>;
 }

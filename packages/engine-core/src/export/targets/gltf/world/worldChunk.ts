@@ -11,7 +11,7 @@ import type { GltfBinaryWriter } from '../mesh/binary';
 import { compileWorkspaceSprite } from '../../../../compiler/directory/sprite';
 import { packSurfaceAtlas, type TerrainPbrAtlas, type WorldAtlasPng } from './worldAtlasCustom';
 import type { WorldBoxCollider } from '../../../../compiler/world/contract';
-import { createFloraAtlasBuilder } from './floraAtlas';
+import { createFloraPbrAtlasBuilder } from './floraAtlas';
 import { TERRAIN_TEXTURE_URIS } from './worldLeafTex';
 import { buildTerrainAoLutPng } from './worldTerrainAo';
 import {
@@ -266,9 +266,9 @@ export interface WorldTextureArtifact extends WorldAtlasPng {
   readonly path: string;
 }
 
-const buildFloraAtlasPng = createFloraAtlasBuilder(compileWorkspaceSprite);
+const buildFloraPbrAtlases = createFloraPbrAtlasBuilder(compileWorkspaceSprite);
 
-/** The shared terrain, flora, and 128x128 leaf cluster atlas images at their bundle paths. */
+/** The shared terrain, flora PBR (albedo/normal/ORM), and AO LUT images at their bundle paths. */
 export const buildWorldTerrainTextures = (
   registry: Pick<import('./surfaceRegistry').SurfaceRegistry, 'records'>,
   settings?: AshfoxSettingsOverride,
@@ -276,12 +276,15 @@ export const buildWorldTerrainTextures = (
   cells?: readonly string[],
 ): readonly WorldTextureArtifact[] => {
   const atlas: TerrainPbrAtlas = packSurfaceAtlas(registry.records, settings);
+  const flora = buildFloraPbrAtlases(floraSprites, cells);
   const pngs = [
     atlas.baseColorPng,
     atlas.metallicRoughnessPng,
     atlas.normalPng,
     buildTerrainAoLutPng(),
-    buildFloraAtlasPng(floraSprites, cells),
+    flora.base,
+    flora.normal,
+    flora.orm,
   ];
   return TERRAIN_TEXTURE_URIS.map(([, uri], i) => ({
     path: `chunks/${uri}`,
@@ -289,13 +292,22 @@ export const buildWorldTerrainTextures = (
   }));
 };
 
-/** Returns per-chunk GLB texture indices depending on whether scatter normal map is included. */
-export const chunkTextureSlotLayout = (includeNormal: boolean) => ({
-  aoLut: includeNormal ? 3 : 2,
-  flora: includeNormal ? 4 : 3,
-  leaf: includeNormal ? 5 : 4,
-  mediaCount: includeNormal ? 6 : 5,
-});
+/** Returns per-chunk GLB texture indices derived from a single layout, with or without terrain normals. */
+export const chunkTextureSlotLayout = (includeNormal: boolean) => {
+  const aoLut = includeNormal ? 3 : 2;
+  const flora = aoLut + 1;
+  const floraNormal = flora + 1;
+  const floraOrm = floraNormal + 1;
+  const leaf = floraOrm + 1;
+  return {
+    aoLut,
+    flora,
+    floraNormal,
+    floraOrm,
+    leaf,
+    mediaCount: leaf + 1,
+  };
+};
 
 /**
  * Terrain and water PBR materials of a chunk GLB. All terrain LODs share the 2D TextureArray

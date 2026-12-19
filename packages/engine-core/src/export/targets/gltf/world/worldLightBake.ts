@@ -30,6 +30,13 @@ const layerAlbedo = (product: WorldProduct): Float32Array => {
 };
 
 const scratch = createVoxelScratch();
+const ACTIVE_CHUNK_BAKE = new WeakMap<
+  WorldProduct,
+  { readonly key: string; readonly field: LightBakeField; readonly gen: number }
+>();
+
+const chunkBakeKey = (originX: number, originZ: number, n: number, stepM: number): string =>
+  `${originX},${originZ},${n},${stepM}`;
 
 export interface LightBakeField {
   readonly vol: ChunkVoxelVolume;
@@ -116,7 +123,7 @@ export const bakeLightField = (
     },
     scratch,
   );
-  return {
+  const field: LightBakeField = {
     vol,
     block,
     sampler,
@@ -126,6 +133,35 @@ export const bakeLightField = (
       padding: [1, 0, 1],
     },
   };
+  ACTIVE_CHUNK_BAKE.set(product, {
+    key: chunkBakeKey(vol.originX, vol.originZ, vol.n, vol.stepM),
+    field,
+    gen: scratch.gen,
+  });
+  return field;
+};
+
+/** Returns the active chunk's baked light field when it still owns the module scratch buffer. */
+export const activeChunkLightBake = (
+  product: WorldProduct,
+  originX: number,
+  originZ: number,
+  n: number,
+  stepM: number,
+): LightBakeField | undefined => {
+  const entry = ACTIVE_CHUNK_BAKE.get(product);
+  if (!entry || entry.gen !== scratch.gen) return undefined;
+  return entry.key === chunkBakeKey(originX, originZ, n, stepM) ? entry.field : undefined;
+};
+
+export const sampleVertexLightBake = (
+  f: LightBakeField,
+  positions: ArrayLike<number>,
+  at: number,
+  normal: readonly [number, number, number],
+  out: number[],
+): void => {
+  appendLightRgba(f.sampler.vertexRgba(positions, at, normal, f.frame), out);
 };
 
 export const sampleQuadLightBake = (
