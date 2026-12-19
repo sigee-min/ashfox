@@ -6,11 +6,13 @@ export const TERRAIN_TEXTURE_URIS = [
   ['terrain_normal', 'textures/terrain_normal.png'],
   ['terrain_ao_lut', 'textures/terrain_ao_lut.png'],
   ['flora_base', 'textures/flora_base.png'],
+  ['flora_normal', 'textures/flora_normal.png'],
+  ['flora_orm', 'textures/flora_orm.png'],
 ] as const;
 
 const samplerForChunkTex = (name: string): number => {
   if (name === 'terrain_ao_lut') return 2;
-  if (name === 'flora_base') return 1;
+  if (name === 'flora_base' || name === 'flora_normal' || name === 'flora_orm') return 1;
   return 0;
 };
 
@@ -35,11 +37,13 @@ export const buildChunkMediaArrays = (water: WaterMediaSlot | null, includeNorma
     source,
     name,
   }));
-  // 0: packed terrain/prop sheets (bilinear within a tile, no cross-tile mips), 1: ground flora (nearest mag + mip), 2: AO LUT (linear clamp),
-  // 3: 128x128 leaf cluster cutout tiles (nearest texel centers with aligned mips for ashfoxFoliageSample).
+  // 0: packed terrain/prop sheets (bilinear within a tile, no cross-tile mips)
+  // 1: ground flora PBR atlases (padded bilinear + trilinear mipmap, clamp)
+  // 2: AO LUT (linear clamp)
+  // 3: 128x128 leaf cluster cutout tiles (nearest mag + mip for world_leaf_block)
   const samplers: GltfSampler[] = [
     { ...resolvePackedAtlasFilter('linear'), wrapS: 33071, wrapT: 33071 },
-    { magFilter: 9728, minFilter: 9986, wrapS: 33071, wrapT: 33071 },
+    { magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071 },
     { magFilter: 9729, minFilter: 9729, wrapS: 33071, wrapT: 33071 },
     { magFilter: 9728, minFilter: 9986, wrapS: 33071, wrapT: 33071 },
   ];

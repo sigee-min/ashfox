@@ -1,4 +1,4 @@
-// Pure foliage distance-collapse and cantilever wind-sway kernels.
+// Pure foliage distance-collapse, cantilever wind-sway and two-sided lighting kernels.
 float ashfoxFloraFade(float camDist) {
   return 1.0 - smoothstep(95.0, 130.0, camDist);
 }
@@ -35,4 +35,12 @@ vec3 ashfoxFloraLocalDisp(vec3 worldDisp, vec3 c0, vec3 c1, vec3 c2) {
     dot(worldDisp, c1) / max(1e-8, dot(c1, c1)),
     dot(worldDisp, c2) / max(1e-8, dot(c2, c2))
   );
+}
+
+vec3 ashfoxFloraSssWrap(vec3 normal, vec3 sunDir, vec3 viewDir, vec3 sunColor, float sssPower, float transmission, float dayFade) {
+  vec3 sssHalf = normalize(sunDir + normal * 0.45);
+  float backDot = pow(max(saturate(dot(viewDir, -sssHalf)), 0.00001), sssPower);
+  float wrapK = mix(0.25, 0.5, saturate(sunColor.r - sunColor.b));
+  float wrapSun = saturate(wrapK - (1.0 - wrapK) * dot(normal, sunDir));
+  return sunColor * (backDot * 0.95 + 0.16 * wrapSun) * transmission * dayFade;
 }

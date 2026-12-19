@@ -282,8 +282,27 @@ void fragment() {
 		sm.set_shader_parameter("sun_dir", sun_dir.normalized())
 		return sm
 
+	static func _flora_pbr_key(mat: Material) -> String:
+		if not (mat is BaseMaterial3D):
+			return ""
+		var bm := mat as BaseMaterial3D
+		var is_orm := bm is ORMMaterial3D
+		var norm_id := str(bm.normal_texture.get_instance_id()) if (bm.normal_enabled and bm.normal_texture != null) else "0"
+		var orm_id := ("orm:" + str(bm.orm_texture.get_instance_id())) if (is_orm and bm.orm_texture != null) else "%s:%d:%s:%d:%s:%d" % [
+			str(bm.roughness_texture.get_instance_id()) if bm.roughness_texture != null else "0", bm.roughness_texture_channel,
+			str(bm.metallic_texture.get_instance_id()) if bm.metallic_texture != null else "0", bm.metallic_texture_channel,
+			str(bm.ao_texture.get_instance_id()) if (bm.ao_enabled and bm.ao_texture != null) else "0", bm.ao_texture_channel,
+		]
+		var alb_id := str(bm.albedo_texture.get_instance_id()) if bm.albedo_texture != null else "0"
+		return "|pbr:%s:%s:%s:%d:%.3f:%.3f:%.3f:%.3f:%s:%s" % [
+			alb_id, norm_id, orm_id, 1 if is_orm else 0,
+			bm.normal_scale, bm.roughness, bm.metallic, bm.ao_light_affect,
+			str(bm.uv1_scale), str(bm.uv1_offset),
+		]
+
 	func _bind_flora_surface(mi: MeshInstance3D, s: int, mat: Material, scatter: bool, ground: bool, leaf: bool) -> String:
-		var key := _canonical_mat_key(mi, mat) + ("|scatter_sh" if scatter else ("|leaf_sh" if leaf else "|flora_sh"))
+		var suffix := "|scatter_sh" if scatter else ("|leaf_sh" if leaf else "|flora_sh" + _flora_pbr_key(mat))
+		var key := _canonical_mat_key(mi, mat) + suffix
 		var shader_mat := _shared_chunk_mats.get(key) as ShaderMaterial
 		if shader_mat == null:
 			shader_mat = _build_scatter_shader_mat(mat) if scatter else (_build_leaf_block_shader_mat(mat, _flora_sun_dir) if leaf else _build_flora_shader_mat(mat, ground, false, _flora_sun_dir))
@@ -297,9 +316,11 @@ void fragment() {
 		var role := AshfoxWorldBatch.node_role(mi)
 		var has_shadow_surface := false
 		for s in range(maxi(1, _surface_count(mi))):
-			var mat := _share_surface(mi, s, owned)
+			var raw_mat := _surface_mat(mi, s)
+			var raw_name := raw_mat.resource_name if raw_mat != null else ""
+			var is_ground_flora := role == "flora_ground" or raw_name == "world_flora_mask"
+			var mat := raw_mat if is_ground_flora else _share_surface(mi, s, owned)
 			var mat_name := mat.resource_name if mat != null else ""
-			var is_ground_flora := role == "flora_ground" or mat_name == "world_flora_mask"
 			var is_leaf_block := role == "leaf_block" or mat_name == "world_leaf_block"
 			var scatter := mat_name == "world_scatter"
 			has_shadow_surface = has_shadow_surface or not is_ground_flora

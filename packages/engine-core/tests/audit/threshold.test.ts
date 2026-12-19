@@ -196,7 +196,7 @@ for (const name of ['blooms.ashfox', 'grasses.ashfox']) {
   const tiles = Object.values(parseSpriteSource(fs.readFileSync(file, 'utf8'), name).tiles ?? {});
   assert.ok(tiles.length > 0);
   for (const tile of tiles) {
-    assert.deepEqual(tile.canvas, [64, 64]);
+    assert.deepEqual(tile.canvas, [128, 128]);
     assert.equal(tile.profile, 'tile');
     assert.ok(tile.layers.length > 0);
   }

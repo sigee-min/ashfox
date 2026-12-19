@@ -1,11 +1,16 @@
-/** Both 80px ground slots and 16px leaf tiles end on a 16px boundary.
- * The next box-filter level mixes slots. Texture alpha stores linear area
- * coverage, RGB is sRGB decoded to linear by the texture unit. */
+/** Both 160px ground slots (128px + 16px gutter) and 16px leaf tiles end on a 16px boundary.
+ * Texture alpha stores linear area coverage, RGB is sRGB decoded to linear by the texture unit. */
 export const FOLIAGE_MAX_LOD = 4;
 export const FOLIAGE_CUTOFF = 0.5;
 
-/** Use explicit texel centres even with a host-supplied bilinear sampler.
- * Blend adjacent levels in premultiplied space, returning straight albedo. */
+/** Shared two-sided ground flora lighting constants (Three, Godot, Unity). */
+export const FLORA_SSS_POWER = 2.2;
+export const FLORA_GROUND_SSS_STRENGTH = 0.22;
+export const FLORA_SSS_HALF_BIAS = 0.45;
+export const FLORA_SSS_BACK_GAIN = 0.95;
+export const FLORA_WRAP_GAIN = 0.16;
+
+/** Padded bilinear mip sampling blended in premultiplied alpha space, returning straight albedo. */
 export function foliageSampler(target: 'three' | 'godot' | 'unity'): string {
   const unity = target === 'unity';
   const vec = unity ? 'float' : 'vec';
@@ -15,13 +20,12 @@ export function foliageSampler(target: 'three' | 'godot' | 'unity'): string {
   const tex = target === 'three' ? 'map' : target === 'godot' ? 'albedo_tex' : '_MainTex';
   const size = unity ? '_MainTex_TexelSize.zw' : `vec2(textureSize(${tex}, 0))`;
   const fetch = unity
-    ? 'tex2Dlod(_MainTex, float4(centerUv, 0.0, level))'
-    : `textureLod(${tex}, centerUv, level)`;
+    ? 'tex2Dlod(_MainTex, float4(levelUv, 0.0, level))'
+    : `textureLod(${tex}, levelUv, level)`;
   return `
 ${unity ? 'float4 _MainTex_TexelSize;' : ''}
 ${vec}4 ashfoxFoliageLevel(${vec}2 pixels, float level) {
-  float scale = exp2(level);
-  ${vec}2 centerUv = (floor(pixels / scale) + 0.5) * scale / ${size};
+  ${vec}2 levelUv = pixels / ${size};
   return ${fetch};
 }
 ${vec}4 ashfoxFoliageSample(${vec}2 atlasUv) {

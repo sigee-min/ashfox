@@ -1,23 +1,23 @@
 ashfox 1
 module plants {
-  export design PlantCattailReedsLower : flora { tags = [cattail_reeds_lower]; form = cross; texture = cattail_reeds_lower; upper = cattail_reeds_upper; tint = false; wind = 1; }
-  export design PlantDoubleTallGrassLower : flora { tags = [double_tall_grass_lower]; form = cross; texture = double_tall_grass_lower; upper = double_tall_grass_upper; tint = true; wind = 1; }
-  export design PlantTallGrass : flora { tags = [tall_grass]; form = cross; texture = tall_grass; tint = true; wind = 1; }
-  export design PlantShortGrass : flora { tags = [short_grass]; form = cross; texture = short_grass; tint = true; wind = 1; }
-  export design PlantLargeFernLower : flora { tags = [large_fern_lower]; form = cross; texture = large_fern_lower; upper = large_fern_upper; tint = true; wind = 1; }
-  export design PlantFlowerbedClover : flora { tags = [flowerbed_clover]; form = pad; texture = flowerbed_clover; tint = true; wind = 0; }
-  export design PlantFlowerbedPetals : flora { tags = [flowerbed_petals]; form = pad; texture = flowerbed_petals; tint = false; wind = 0; }
-  export design PlantOxeyeDaisy : flora { tags = [oxeye_daisy]; form = cross; texture = oxeye_daisy; tint = false; wind = 1; }
-  export design PlantDandelion : flora { tags = [dandelion]; form = cross; texture = dandelion; tint = false; wind = 1; }
-  export design PlantCornflower : flora { tags = [cornflower]; form = cross; texture = cornflower; tint = false; wind = 1; }
-  export design PlantFern : flora { tags = [fern]; form = cross; texture = fern; tint = true; wind = 1; }
-  export design PlantRedMushroom : flora { tags = [red_mushroom]; form = cross; texture = red_mushroom; tint = false; wind = 0; }
-  export design PlantBrownMushroom : flora { tags = [brown_mushroom]; form = cross; texture = brown_mushroom; tint = false; wind = 0; }
-  export design PlantPoppy : flora { tags = [poppy]; form = cross; texture = poppy; tint = false; wind = 1; }
-  export design PlantAlpineSedge : flora { tags = [alpine_sedge]; form = cross; texture = alpine_sedge; tint = true; wind = 1; }
-  export design PlantAridScrub : flora { tags = [arid_scrub]; form = cross; texture = arid_scrub; tint = true; wind = 1; }
-  export design PlantAllium : flora { tags = [allium]; form = cross; texture = allium; tint = false; wind = 1; }
-  export design PlantLilacLower : flora { tags = [lilac_lower]; form = cross; texture = lilac_lower; upper = lilac_upper; tint = false; wind = 1; }
+  export design PlantCattailReedsLower : flora { tags = [cattail_reeds_lower]; form = cross; texture = cattail_reeds_lower; upper = cattail_reeds_upper; height = (0.75, 1.05); card_width = 0.64; blades = 3; bend = 0.12; tint = false; wind = 1; }
+  export design PlantDoubleTallGrassLower : flora { tags = [double_tall_grass_lower]; form = cross; texture = double_tall_grass_lower; upper = double_tall_grass_upper; height = (0.72, 1.05); card_width = 0.68; blades = 3; bend = 0.16; tint = true; wind = 1; }
+  export design PlantTallGrass : flora { tags = [tall_grass]; form = cross; texture = tall_grass; height = (0.60, 0.90); card_width = 0.58; blades = 3; bend = 0.18; tint = true; wind = 1; }
+  export design PlantShortGrass : flora { tags = [short_grass]; form = cross; texture = short_grass; height = (0.32, 0.52); card_width = 0.46; blades = 3; bend = 0.14; tint = true; wind = 1; }
+  export design PlantLargeFernLower : flora { tags = [large_fern_lower]; form = cross; texture = large_fern_lower; upper = large_fern_upper; height = (0.70, 1.02); card_width = 0.88; blades = 3; bend = 0.18; tint = true; wind = 1; }
+  export design PlantFlowerbedClover : flora { tags = [flowerbed_clover]; form = pad; texture = flowerbed_clover; height = (0.25, 0.40); card_width = 0.72; tint = false; wind = 0; }
+  export design PlantFlowerbedPetals : flora { tags = [flowerbed_petals]; form = pad; texture = flowerbed_petals; card_width = 0.78; tint = false; wind = 0; }
+  export design PlantOxeyeDaisy : flora { tags = [oxeye_daisy]; form = cross; texture = oxeye_daisy; height = (0.42, 0.65); card_width = 0.46; blades = 2; bend = 0.12; tint = false; wind = 1; }
+  export design PlantDandelion : flora { tags = [dandelion]; form = cross; texture = dandelion; height = (0.40, 0.60); card_width = 0.44; blades = 2; bend = 0.12; tint = false; wind = 1; }
+  export design PlantCornflower : flora { tags = [cornflower]; form = cross; texture = cornflower; height = (0.42, 0.65); card_width = 0.44; blades = 2; bend = 0.12; tint = false; wind = 1; }
+  export design PlantFern : flora { tags = [fern]; form = cross; texture = fern; height = (0.65, 0.95); card_width = 0.78; blades = 3; bend = 0.20; tint = true; wind = 1; }
+  export design PlantRedMushroom : flora { tags = [red_mushroom]; form = cross; texture = red_mushroom; height = (0.26, 0.44); card_width = 0.42; blades = 2; bend = 0.04; tint = false; wind = 0; }
+  export design PlantBrownMushroom : flora { tags = [brown_mushroom]; form = cross; texture = brown_mushroom; height = (0.24, 0.40); card_width = 0.40; blades = 2; bend = 0.04; tint = false; wind = 0; }
+  export design PlantPoppy : flora { tags = [poppy]; form = cross; texture = poppy; height = (0.42, 0.64); card_width = 0.46; blades = 2; bend = 0.12; tint = false; wind = 1; }
+  export design PlantAlpineSedge : flora { tags = [alpine_sedge]; form = cross; texture = alpine_sedge; height = (0.30, 0.48); card_width = 0.44; blades = 3; bend = 0.16; tint = true; wind = 1; }
+  export design PlantAridScrub : flora { tags = [arid_scrub]; form = cross; texture = arid_scrub; height = (0.48, 0.78); card_width = 0.66; blades = 3; bend = 0.08; tint = false; wind = 1; }
+  export design PlantAllium : flora { tags = [allium]; form = cross; texture = allium; height = (0.48, 0.72); card_width = 0.46; blades = 2; bend = 0.10; tint = false; wind = 1; }
+  export design PlantLilacLower : flora { tags = [lilac_lower]; form = cross; texture = lilac_lower; upper = lilac_upper; height = (0.72, 1.02); card_width = 0.82; blades = 3; bend = 0.12; tint = false; wind = 1; }
   export design Patch20 : flora_patch {
     habitats = [temperate_grass, temperate_forest]; density = 0.4; shade = true; meadow_gt = 0.3;
     species = [{ plant = PlantFern; weight = 34; },

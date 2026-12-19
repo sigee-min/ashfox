@@ -1,392 +1,488 @@
 ashfox 1
 module grasses {
-  import "std/sprite/tile/flora" as flora;
-  export resource short_grass : tile {
-    blade left_outer {
-      from = (18px, 64px); to = (6px, 34px);
-      base_width = 7px; tip_width = 1.5px; belly = 1px; curve = -3px;
-      material = flora.biome_leaf;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade left_inner {
-      from = (26px, 64px); to = (18px, 26px);
-      base_width = 8px; tip_width = 1.5px; belly = 1.5px; curve = -2px;
-      material = flora.biome_leaf;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade center_blade {
-      from = (32px, 64px); to = (34px, 22px);
-      base_width = 9px; tip_width = 1.5px; belly = 1.5px; curve = 2px;
-      material = flora.biome_leaf_tip;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade right_inner {
-      from = (40px, 64px); to = (47px, 28px);
-      base_width = 8px; tip_width = 1.5px; belly = 1.5px; curve = 2px;
-      material = flora.biome_leaf;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade right_outer {
-      from = (47px, 64px); to = (58px, 36px);
-      base_width = 7px; tip_width = 1.5px; belly = 1px; curve = 3px;
-      material = flora.biome_leaf;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-  }
-  export resource tall_grass : tile {
-    blade left_outer {
-      from = (16px, 64px); to = (5px, 20px);
-      base_width = 7px; tip_width = 1.5px; belly = 1.5px; curve = -4px;
-      material = flora.biome_leaf;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade left_mid {
-      from = (24px, 64px); to = (15px, 9px);
-      base_width = 8px; tip_width = 1.5px; belly = 1.5px; curve = -3px;
-      material = flora.biome_leaf_tip;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade center_tall {
-      from = (32px, 64px); to = (31px, 4px);
-      base_width = 9px; tip_width = 1.5px; belly = 1.5px; curve = 2px;
-      material = flora.biome_leaf_tip;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade right_mid {
-      from = (40px, 64px); to = (48px, 10px);
-      base_width = 8px; tip_width = 1.5px; belly = 1.5px; curve = 3px;
-      material = flora.biome_leaf;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade right_outer {
-      from = (48px, 64px); to = (59px, 22px);
-      base_width = 7px; tip_width = 1.5px; belly = 1.5px; curve = 4px;
-      material = flora.biome_leaf;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-  }
-  export resource double_tall_grass_lower : tile {
-    blade left_stalk {
-      from = (16px, 64px); to = (11px, 0px);
-      base_width = 9px; tip_width = 5px; belly = 1px; curve = -2px;
-      material = flora.biome_leaf;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade left_mid {
-      from = (25px, 64px); to = (22px, 0px);
-      base_width = 9px; tip_width = 5px; belly = 1px; curve = -1px;
-      material = flora.biome_leaf;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade center_stalk {
-      from = (33px, 64px); to = (33px, 0px);
-      base_width = 10px; tip_width = 5.5px; belly = 1px; curve = 1px;
-      material = flora.biome_leaf_tip;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade right_mid {
-      from = (42px, 64px); to = (44px, 0px);
-      base_width = 9px; tip_width = 5px; belly = 1px; curve = 2px;
-      material = flora.biome_leaf;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade right_stalk {
-      from = (50px, 64px); to = (54px, 4px);
-      base_width = 8px; tip_width = 4.5px; belly = 1px; curve = 3px;
-      material = flora.biome_leaf;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-  }
-  export resource double_tall_grass_upper : tile {
-    blade left_tip {
-      from = (12px, 64px); to = (4px, 18px);
-      base_width = 6px; tip_width = 1.2px; belly = 1px; curve = -4px;
-      material = flora.biome_leaf;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade left_mid_tip {
-      from = (22px, 64px); to = (16px, 8px);
-      base_width = 6px; tip_width = 1.2px; belly = 1px; curve = -3px;
-      material = flora.biome_leaf_tip;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade center_tip {
-      from = (33px, 64px); to = (35px, 4px);
-      base_width = 6.5px; tip_width = 1.2px; belly = 1px; curve = 2px;
-      material = flora.biome_leaf_tip;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade right_mid_tip {
-      from = (44px, 64px); to = (50px, 12px);
-      base_width = 6px; tip_width = 1.2px; belly = 1px; curve = 3px;
-      material = flora.biome_leaf;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade right_tip {
-      from = (53px, 64px); to = (60px, 24px);
-      base_width = 5.5px; tip_width = 1.2px; belly = 1px; curve = 4px;
-      material = flora.biome_leaf;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-  }
-  export resource fern : tile {
-    capsule spine {
-      from = (32px, 64px); to = (32px, 14px);
-      radius = 3px; r2 = 1.2px;
-      material = flora.biome_leaf;
-      shade { form = cylinder; light = top_left; contrast = 2; }
-    }
-    blade frond_l1 {
-      from = (30px, 54px); to = (7px, 42px);
-      base_width = 8px; tip_width = 1.5px; belly = 2px; curve = -3px;
-      material = flora.biome_leaf;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade frond_r1 {
-      from = (34px, 54px); to = (57px, 42px);
-      base_width = 8px; tip_width = 1.5px; belly = 2px; curve = 3px;
-      material = flora.biome_leaf;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade frond_l2 {
-      from = (30px, 40px); to = (9px, 26px);
-      base_width = 7.5px; tip_width = 1.5px; belly = 2px; curve = -3px;
-      material = flora.biome_leaf_tip;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade frond_r2 {
-      from = (34px, 40px); to = (55px, 26px);
-      base_width = 7.5px; tip_width = 1.5px; belly = 2px; curve = 3px;
-      material = flora.biome_leaf_tip;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade frond_l3 {
-      from = (31px, 26px); to = (17px, 14px);
-      base_width = 6px; tip_width = 1.2px; belly = 1.5px; curve = -2px;
-      material = flora.biome_leaf_tip;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade frond_r3 {
-      from = (33px, 26px); to = (47px, 14px);
-      base_width = 6px; tip_width = 1.2px; belly = 1.5px; curve = 2px;
-      material = flora.biome_leaf_tip;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-  }
-  export resource large_fern_lower : tile {
-    capsule spine {
-      from = (32px, 64px); to = (32px, 0px);
-      radius = 4px; r2 = 3px;
-      material = flora.biome_leaf;
-      shade { form = cylinder; light = top_left; contrast = 2; }
-    }
-    blade frond_l1 {
-      from = (30px, 56px); to = (4px, 42px);
-      base_width = 10px; tip_width = 2px; belly = 2.5px; curve = -4px;
-      material = flora.biome_leaf;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade frond_r1 {
-      from = (34px, 56px); to = (60px, 42px);
-      base_width = 10px; tip_width = 2px; belly = 2.5px; curve = 4px;
-      material = flora.biome_leaf;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade frond_l2 {
-      from = (30px, 34px); to = (5px, 18px);
-      base_width = 9.5px; tip_width = 2px; belly = 2.5px; curve = -4px;
-      material = flora.biome_leaf_tip;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade frond_r2 {
-      from = (34px, 34px); to = (59px, 18px);
-      base_width = 9.5px; tip_width = 2px; belly = 2.5px; curve = 4px;
-      material = flora.biome_leaf_tip;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade frond_l3 {
-      from = (30px, 14px); to = (10px, 2px);
-      base_width = 8px; tip_width = 1.8px; belly = 2px; curve = -2px;
-      material = flora.biome_leaf;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade frond_r3 {
-      from = (34px, 14px); to = (54px, 2px);
-      base_width = 8px; tip_width = 1.8px; belly = 2px; curve = 2px;
-      material = flora.biome_leaf;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-  }
-  export resource large_fern_upper : tile {
-    capsule spine {
-      from = (32px, 64px); to = (32px, 8px);
-      radius = 3px; r2 = 1.2px;
-      material = flora.biome_leaf;
-      shade { form = cylinder; light = top_left; contrast = 2; }
-    }
-    blade frond_l1 {
-      from = (30px, 52px); to = (8px, 36px);
-      base_width = 8.5px; tip_width = 1.6px; belly = 2px; curve = -3px;
-      material = flora.biome_leaf;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade frond_r1 {
-      from = (34px, 52px); to = (56px, 36px);
-      base_width = 8.5px; tip_width = 1.6px; belly = 2px; curve = 3px;
-      material = flora.biome_leaf;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade frond_l2 {
-      from = (30px, 34px); to = (13px, 18px);
-      base_width = 7px; tip_width = 1.4px; belly = 1.5px; curve = -2px;
-      material = flora.biome_leaf_tip;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade frond_r2 {
-      from = (34px, 34px); to = (51px, 18px);
-      base_width = 7px; tip_width = 1.4px; belly = 1.5px; curve = 2px;
-      material = flora.biome_leaf_tip;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade crown {
-      from = (32px, 20px); to = (32px, 5px);
-      base_width = 6px; tip_width = 1.2px; belly = 1px; curve = 0px;
-      material = flora.biome_leaf_tip;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-  }
-  export resource arid_scrub : tile {
-    capsule trunk {
-      from = (32px, 64px); to = (32px, 42px);
-      radius = 4.2px; r2 = 3px;
-      material = flora.brown_cap;
-      shade { form = cylinder; light = top_left; contrast = 2; }
-    }
-    capsule left_branch {
-      from = (31px, 46px); to = (9px, 24px);
-      radius = 3.2px; r2 = 1.6px;
-      material = flora.arid_twig;
-      shade { form = cylinder; light = top_left; contrast = 2; }
-    }
-    capsule left_fork {
-      from = (20px, 35px); to = (15px, 13px);
-      radius = 2.6px; r2 = 1.4px;
-      material = flora.arid_twig;
-      shade { form = cylinder; light = top_left; contrast = 2; }
-    }
-    capsule right_branch {
-      from = (33px, 46px); to = (55px, 26px);
-      radius = 3.2px; r2 = 1.6px;
-      material = flora.arid_twig;
-      shade { form = cylinder; light = top_left; contrast = 2; }
-    }
-    capsule right_fork {
-      from = (44px, 36px); to = (49px, 14px);
-      radius = 2.6px; r2 = 1.4px;
-      material = flora.arid_twig;
-      shade { form = cylinder; light = top_left; contrast = 2; }
-    }
-    capsule center_twig {
-      from = (32px, 44px); to = (34px, 13px);
-      radius = 2.8px; r2 = 1.4px;
-      material = flora.arid_twig;
-      shade { form = cylinder; light = top_left; contrast = 2; }
-    }
-  }
-  export resource alpine_sedge : tile {
-    blade tuft_l1 {
-      from = (22px, 64px); to = (8px, 38px);
-      base_width = 6px; tip_width = 1.4px; belly = 1px; curve = -4px;
-      material = flora.biome_leaf;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade tuft_l2 {
-      from = (28px, 64px); to = (18px, 28px);
-      base_width = 6.5px; tip_width = 1.4px; belly = 1px; curve = -2px;
-      material = flora.biome_leaf_tip;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade tuft_c {
-      from = (32px, 64px); to = (32px, 24px);
-      base_width = 7px; tip_width = 1.4px; belly = 1px; curve = 1px;
-      material = flora.biome_leaf_tip;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade tuft_r1 {
-      from = (37px, 64px); to = (46px, 29px);
-      base_width = 6.5px; tip_width = 1.4px; belly = 1px; curve = 2px;
-      material = flora.biome_leaf;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade tuft_r2 {
-      from = (43px, 64px); to = (56px, 39px);
-      base_width = 6px; tip_width = 1.4px; belly = 1px; curve = 4px;
-      material = flora.biome_leaf;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-  }
-  export resource cattail_reeds_lower : tile {
-    capsule stem_left {
-      from = (22px, 64px); to = (21px, 0px);
-      radius = 2.8px; r2 = 2.4px;
-      material = flora.reed_stem;
-      shade { form = cylinder; light = top_left; contrast = 2; }
-    }
-    capsule stem_right {
-      from = (40px, 64px); to = (41px, 0px);
-      radius = 2.8px; r2 = 2.4px;
-      material = flora.reed_stem;
-      shade { form = cylinder; light = top_left; contrast = 2; }
-    }
-    blade leaf_left {
-      from = (20px, 64px); to = (6px, 14px);
-      base_width = 6.5px; tip_width = 1.5px; belly = 1px; curve = -4px;
-      material = flora.reed_stem;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade leaf_mid {
-      from = (32px, 64px); to = (30px, 6px);
-      base_width = 6px; tip_width = 1.5px; belly = 1px; curve = -2px;
-      material = flora.reed_stem;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-    blade leaf_right {
-      from = (43px, 64px); to = (57px, 18px);
-      base_width = 6.5px; tip_width = 1.5px; belly = 1px; curve = 4px;
-      material = flora.reed_stem;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-  }
-  export resource cattail_reeds_upper : tile {
-    capsule stem_left {
-      from = (21px, 64px); to = (20px, 6px);
-      radius = 2.2px; r2 = 1.2px;
-      material = flora.reed_stem;
-      shade { form = cylinder; light = top_left; contrast = 2; }
-    }
-    capsule stem_right {
-      from = (41px, 64px); to = (42px, 12px);
-      radius = 2.2px; r2 = 1.2px;
-      material = flora.reed_stem;
-      shade { form = cylinder; light = top_left; contrast = 2; }
-    }
-    capsule head_left {
-      from = (20px, 34px); to = (20px, 16px);
-      radius = 4.5px; r2 = 4.2px;
-      material = flora.cattail_head;
-      shade { form = cylinder; light = top_left; contrast = 2; }
-    }
-    capsule head_right {
-      from = (42px, 42px); to = (42px, 24px);
-      radius = 4.4px; r2 = 4.1px;
-      material = flora.cattail_head;
-      shade { form = cylinder; light = top_left; contrast = 2; }
-    }
-    blade reed_tip {
-      from = (30px, 64px); to = (28px, 10px);
-      base_width = 4.5px; tip_width = 1.2px; belly = 1px; curve = -2px;
-      material = flora.reed_stem;
-      shade { form = round; light = top_left; contrast = 2; }
-    }
-  }
+import "std/sprite/tile/flora" as flora;
+export resource short_grass : tile {
+canvas=(128, 128);
+blade back_l {
+from=(34px,128px);to=(18px,66px);
+base_width=11px;tip_width=3.2px;belly=2px;curve=-7px;
+material=flora.biome_leaf_dark;
+shade {form=flat;}
+}
+blade back_cl {
+from=(54px,128px);to=(44px,46px);
+base_width=12px;tip_width=3.2px;belly=2.5px;curve=-6px;
+material=flora.biome_leaf_dark;
+shade {form=flat;}
+}
+blade back_cr {
+from=(78px,128px);to=(88px,52px);
+base_width=11px;tip_width=3px;belly=2px;curve=7px;
+material=flora.biome_leaf_dark;
+shade {form=flat;}
+}
+blade back_r {
+from=(96px,128px);to=(114px,74px);
+base_width=10px;tip_width=3px;belly=2px;curve=8px;
+material=flora.biome_leaf_dark;
+shade {form=flat;}
+}
+blade mid_far_l {
+from=(24px,128px);to=(8px,76px);
+base_width=10px;tip_width=3px;belly=2px;curve=-9px;
+material=flora.biome_leaf;
+shade {form=flat;}
+}
+blade mid_l {
+from=(42px,128px);to=(28px,40px);
+base_width=12px;tip_width=3.4px;belly=2.5px;curve=-10px;
+material=flora.biome_leaf;
+shade {form=flat;}
+}
+blade mid_c {
+from=(62px,128px);to=(72px,28px);
+base_width=13px;tip_width=3.4px;belly=2.5px;curve=8px;
+material=flora.biome_leaf;
+shade {form=flat;}
+}
+blade mid_r {
+from=(84px,128px);to=(104px,48px);
+base_width=11px;tip_width=3.2px;belly=2px;curve=10px;
+material=flora.biome_leaf;
+shade {form=flat;}
+}
+blade tip_l {
+from=(48px,128px);to=(56px,50px);
+base_width=9px;tip_width=2.8px;belly=1.8px;curve=5px;
+material=flora.biome_leaf_tip;
+shade {form=flat;}
+}
+blade tip_c {
+from=(68px,128px);to=(58px,22px);
+base_width=10px;tip_width=2.8px;belly=2px;curve=-7px;
+material=flora.biome_leaf_tip;
+shade {form=flat;}
+}
+blade tip_r {
+from=(90px,128px);to=(118px,64px);
+base_width=9px;tip_width=2.8px;belly=1.8px;curve=9px;
+material=flora.biome_leaf_tip;
+shade {form=flat;}
+}
+}
+export resource tall_grass : tile {
+canvas=(128, 128);
+blade back_l {
+from=(32px,128px);to=(12px,48px);
+base_width=11px;tip_width=3px;belly=2px;curve=-10px;
+material=flora.biome_leaf_dark;
+shade {form=flat;}
+}
+blade back_cl {
+from=(50px,128px);to=(36px,18px);
+base_width=12px;tip_width=3.2px;belly=2.5px;curve=-9px;
+material=flora.biome_leaf_dark;
+shade {form=flat;}
+}
+blade back_cr {
+from=(74px,128px);to=(92px,24px);
+base_width=11px;tip_width=3px;belly=2.2px;curve=10px;
+material=flora.biome_leaf_dark;
+shade {form=flat;}
+}
+blade back_r {
+from=(96px,128px);to=(116px,56px);
+base_width=10px;tip_width=3px;belly=2px;curve=11px;
+material=flora.biome_leaf_dark;
+shade {form=flat;}
+}
+blade mid_ll {
+from=(22px,128px);to=(6px,62px);
+base_width=9.5px;tip_width=2.8px;belly=2px;curve=-11px;
+material=flora.biome_leaf;
+shade {form=flat;}
+}
+blade mid_l {
+from=(42px,128px);to=(24px,24px);
+base_width=12px;tip_width=3.2px;belly=2.5px;curve=-12px;
+material=flora.biome_leaf;
+shade {form=flat;}
+}
+blade mid_c {
+from=(60px,128px);to=(74px,8px);
+base_width=12.5px;tip_width=3.2px;belly=2.5px;curve=11px;
+material=flora.biome_leaf;
+shade {form=flat;}
+}
+blade mid_r {
+from=(82px,128px);to=(108px,34px);
+base_width=11px;tip_width=3px;belly=2.2px;curve=13px;
+material=flora.biome_leaf;
+shade {form=flat;}
+}
+blade fg_l {
+from=(52px,128px);to=(44px,12px);
+base_width=9.5px;tip_width=2.8px;belly=1.8px;curve=-7px;
+material=flora.biome_leaf_tip;
+shade {form=flat;}
+}
+blade fg_r {
+from=(70px,128px);to=(58px,28px);
+base_width=9px;tip_width=2.8px;belly=1.8px;curve=-8px;
+material=flora.biome_leaf_tip;
+shade {form=flat;}
+}
+blade fg_far_r {
+from=(88px,128px);to=(120px,46px);
+base_width=8.5px;tip_width=2.8px;belly=1.8px;curve=12px;
+material=flora.biome_leaf_tip;
+shade {form=flat;}
+}
+blade short_tuft_l {
+from=(34px,128px);to=(18px,82px);
+base_width=9px;tip_width=2.8px;belly=1.6px;curve=-7px;
+material=flora.biome_leaf;
+shade {form=flat;}
+}
+}
+export resource double_tall_grass_lower : tile {
+canvas=(128, 128);
+blade back_a {
+from=(34px,128px);to=(22px,0px);
+base_width=13px;tip_width=8.5px;belly=2px;curve=-5px;
+material=flora.biome_leaf_dark;
+shade {form=flat;}
+}
+blade back_b {
+from=(72px,128px);to=(82px,0px);
+base_width=13.5px;tip_width=8.5px;belly=2px;curve=5px;
+material=flora.biome_leaf_dark;
+shade {form=flat;}
+}
+blade stalk_l {
+from=(48px,128px);to=(42px,0px);
+base_width=13px;tip_width=9px;belly=2px;curve=-3px;
+material=flora.biome_leaf;
+shade {form=flat;}
+}
+blade stalk_c {
+from=(63px,128px);to=(61px,0px);
+base_width=14px;tip_width=9.5px;belly=2px;curve=2px;
+material=flora.biome_leaf_tip;
+shade {form=flat;}
+}
+blade stalk_r {
+from=(94px,128px);to=(102px,0px);
+base_width=12px;tip_width=8px;belly=2px;curve=4px;
+material=flora.biome_leaf;
+shade {form=flat;}
+}
+blade shoot_ll {
+from=(20px,128px);to=(6px,52px);
+base_width=10px;tip_width=3px;belly=2px;curve=-8px;
+material=flora.biome_leaf;
+shade {form=flat;}
+}
+blade shoot_ml {
+from=(56px,128px);to=(28px,38px);
+base_width=9.5px;tip_width=2.8px;belly=1.8px;curve=-9px;
+material=flora.biome_leaf_tip;
+shade {form=flat;}
+}
+blade shoot_mr {
+from=(84px,128px);to=(116px,44px);
+base_width=9.5px;tip_width=2.8px;belly=1.8px;curve=10px;
+material=flora.biome_leaf_tip;
+shade {form=flat;}
+}
+blade basal_l {
+from=(38px,128px);to=(14px,84px);
+base_width=9.5px;tip_width=3px;belly=1.5px;curve=-6px;
+material=flora.biome_leaf_dark;
+shade {form=flat;}
+}
+blade basal_r {
+from=(78px,128px);to=(112px,86px);
+base_width=9px;tip_width=3px;belly=1.5px;curve=7px;
+material=flora.biome_leaf_dark;
+shade {form=flat;}
+}
+}
+export resource double_tall_grass_upper : tile {
+canvas=(128, 128);
+blade back_a {
+from=(22px,128px);to=(8px,42px);
+base_width=8.5px;tip_width=2.8px;belly=1.6px;curve=-10px;
+material=flora.biome_leaf_dark;
+shade {form=flat;}
+}
+blade back_b {
+from=(82px,128px);to=(106px,26px);
+base_width=8.5px;tip_width=2.8px;belly=1.6px;curve=12px;
+material=flora.biome_leaf_dark;
+shade {form=flat;}
+}
+blade stalk_l {
+from=(42px,128px);to=(24px,16px);
+base_width=9px;tip_width=2.8px;belly=1.8px;curve=-11px;
+material=flora.biome_leaf;
+shade {form=flat;}
+}
+blade stalk_c {
+from=(61px,128px);to=(74px,6px);
+base_width=9.5px;tip_width=2.8px;belly=1.8px;curve=9px;
+material=flora.biome_leaf_tip;
+shade {form=flat;}
+}
+blade stalk_r {
+from=(102px,128px);to=(120px,52px);
+base_width=8px;tip_width=2.8px;belly=1.5px;curve=11px;
+material=flora.biome_leaf;
+shade {form=flat;}
+}
+blade wisp_l {
+from=(46px,108px);to=(52px,22px);
+base_width=7px;tip_width=2.6px;belly=1.2px;curve=-5px;
+material=flora.biome_leaf_tip;
+shade {form=flat;}
+}
+blade wisp_r {
+from=(78px,102px);to=(92px,40px);
+base_width=6.5px;tip_width=2.6px;belly=1.2px;curve=7px;
+material=flora.biome_leaf_tip;
+shade {form=flat;}
+}
+}
+export resource fern : tile {
+canvas=(128, 128);
+capsule rachis_bg {
+from=(58px,128px);to=(24px,56px);
+radius=3.2px;r2=1.5px;
+material=flora.biome_leaf_dark;
+shade {form=flat;}
+}
+blade bg_l1 {from=(50px,108px);to=(18px,100px);base_width=9px;tip_width=2.8px;belly=2px;curve=-3px;material=flora.biome_leaf_dark;shade {form=flat;}}
+blade bg_r1 {from=(52px,104px);to=(78px,90px);base_width=8.5px;tip_width=2.8px;belly=2px;curve=3px;material=flora.biome_leaf_dark;shade {form=flat;}}
+blade bg_l2 {from=(42px,90px);to=(10px,80px);base_width=8.5px;tip_width=2.8px;belly=2px;curve=-3px;material=flora.biome_leaf_dark;shade {form=flat;}}
+blade bg_r2 {from=(44px,86px);to=(68px,70px);base_width=8px;tip_width=2.8px;belly=2px;curve=3px;material=flora.biome_leaf_dark;shade {form=flat;}}
+blade bg_l3 {from=(33px,73px);to=(12px,60px);base_width=7px;tip_width=2.6px;belly=1.5px;curve=-2px;material=flora.biome_leaf_dark;shade {form=flat;}}
+capsule rachis {
+from=(62px,128px);to=(82px,14px);
+radius=4px;r2=1.8px;
+material=flora.biome_leaf;
+shade {form=flat;}
+}
+blade p_l1 {from=(62px,114px);to=(24px,106px);base_width=10px;tip_width=3px;belly=2.4px;curve=-4px;material=flora.biome_leaf;shade {form=flat;}}
+blade p_r1 {from=(65px,110px);to=(108px,102px);base_width=10.5px;tip_width=3px;belly=2.4px;curve=4px;material=flora.biome_leaf;shade {form=flat;}}
+blade p_l2 {from=(65px,94px);to=(18px,82px);base_width=11px;tip_width=3px;belly=2.5px;curve=-4px;material=flora.biome_leaf;shade {form=flat;}}
+blade p_r2 {from=(68px,89px);to=(114px,78px);base_width=11px;tip_width=3px;belly=2.5px;curve=5px;material=flora.biome_leaf;shade {form=flat;}}
+blade p_l3 {from=(69px,74px);to=(24px,60px);base_width=10.5px;tip_width=2.8px;belly=2.2px;curve=-4px;material=flora.biome_leaf;shade {form=flat;}}
+blade p_r3 {from=(72px,69px);to=(116px,56px);base_width=10px;tip_width=2.8px;belly=2.2px;curve=4px;material=flora.biome_leaf_tip;shade {form=flat;}}
+blade p_l4 {from=(73px,55px);to=(34px,40px);base_width=9.5px;tip_width=2.8px;belly=2px;curve=-3px;material=flora.biome_leaf_tip;shade {form=flat;}}
+blade p_r4 {from=(76px,50px);to=(112px,38px);base_width=9px;tip_width=2.8px;belly=2px;curve=4px;material=flora.biome_leaf_tip;shade {form=flat;}}
+blade p_l5 {from=(76px,37px);to=(48px,24px);base_width=8px;tip_width=2.6px;belly=1.6px;curve=-2px;material=flora.biome_leaf_tip;shade {form=flat;}}
+blade p_r5 {from=(79px,32px);to=(104px,22px);base_width=7.5px;tip_width=2.6px;belly=1.6px;curve=3px;material=flora.biome_leaf_tip;shade {form=flat;}}
+blade p_tip {from=(80px,22px);to=(86px,8px);base_width=7px;tip_width=2.6px;belly=1.4px;curve=2px;material=flora.biome_leaf_tip;shade {form=flat;}}
+}
+export resource large_fern_lower : tile {
+canvas=(128, 128);
+capsule rachis_bg {
+from=(50px,128px);to=(42px,0px);
+radius=3.8px;r2=3px;
+material=flora.biome_leaf_dark;
+shade {form=flat;}
+}
+capsule rachis_main {
+from=(68px,128px);to=(66px,0px);
+radius=5px;r2=4px;
+material=flora.biome_leaf;
+shade {form=flat;}
+}
+blade lp_l1 {from=(64px,118px);to=(14px,108px);base_width=12px;tip_width=3.2px;belly=2.8px;curve=-5px;material=flora.biome_leaf_dark;shade {form=flat;}}
+blade lp_r1 {from=(68px,112px);to=(116px,102px);base_width=12px;tip_width=3.2px;belly=2.8px;curve=5px;material=flora.biome_leaf;shade {form=flat;}}
+blade lp_l2 {from=(62px,94px);to=(8px,80px);base_width=13px;tip_width=3.4px;belly=3px;curve=-6px;material=flora.biome_leaf;shade {form=flat;}}
+blade lp_r2 {from=(68px,88px);to=(120px,74px);base_width=13px;tip_width=3.4px;belly=3px;curve=6px;material=flora.biome_leaf;shade {form=flat;}}
+blade lp_l3 {from=(60px,68px);to=(6px,50px);base_width=13px;tip_width=3.2px;belly=3px;curve=-6px;material=flora.biome_leaf;shade {form=flat;}}
+blade lp_r3 {from=(67px,62px);to=(122px,46px);base_width=12.5px;tip_width=3.2px;belly=2.8px;curve=6px;material=flora.biome_leaf_tip;shade {form=flat;}}
+blade lp_l4 {from=(58px,42px);to=(12px,24px);base_width=12px;tip_width=3px;belly=2.6px;curve=-5px;material=flora.biome_leaf_tip;shade {form=flat;}}
+blade lp_r4 {from=(67px,36px);to=(116px,20px);base_width=11.5px;tip_width=3px;belly=2.6px;curve=5px;material=flora.biome_leaf_tip;shade {form=flat;}}
+blade lp_l5 {from=(56px,18px);to=(22px,4px);base_width=10.5px;tip_width=2.8px;belly=2.2px;curve=-4px;material=flora.biome_leaf;shade {form=flat;}}
+blade lp_r5 {from=(66px,14px);to=(108px,2px);base_width=10px;tip_width=2.8px;belly=2px;curve=4px;material=flora.biome_leaf;shade {form=flat;}}
+}
+export resource large_fern_upper : tile {
+canvas=(128, 128);
+capsule rachis_bg {
+from=(42px,128px);to=(26px,46px);
+radius=3px;r2=1.6px;
+material=flora.biome_leaf_dark;
+shade {form=flat;}
+}
+capsule rachis_main {
+from=(66px,128px);to=(78px,12px);
+radius=4px;r2=1.8px;
+material=flora.biome_leaf;
+shade {form=flat;}
+}
+blade up_l1 {from=(64px,114px);to=(16px,98px);base_width=11.5px;tip_width=3px;belly=2.5px;curve=-5px;material=flora.biome_leaf;shade {form=flat;}}
+blade up_r1 {from=(68px,108px);to=(114px,90px);base_width=11px;tip_width=3px;belly=2.4px;curve=5px;material=flora.biome_leaf;shade {form=flat;}}
+blade up_l2 {from=(66px,88px);to=(22px,70px);base_width=10.5px;tip_width=2.8px;belly=2.2px;curve=-4px;material=flora.biome_leaf_tip;shade {form=flat;}}
+blade up_r2 {from=(70px,82px);to=(112px,64px);base_width=10px;tip_width=2.8px;belly=2.2px;curve=4px;material=flora.biome_leaf_tip;shade {form=flat;}}
+blade up_l3 {from=(70px,62px);to=(34px,44px);base_width=9px;tip_width=2.8px;belly=1.8px;curve=-3px;material=flora.biome_leaf_tip;shade {form=flat;}}
+blade up_r3 {from=(73px,56px);to=(106px,40px);base_width=8.5px;tip_width=2.8px;belly=1.8px;curve=3px;material=flora.biome_leaf_tip;shade {form=flat;}}
+blade up_l4 {from=(74px,38px);to=(48px,24px);base_width=7.5px;tip_width=2.6px;belly=1.4px;curve=-2px;material=flora.biome_leaf_tip;shade {form=flat;}}
+blade up_r4 {from=(76px,34px);to=(98px,20px);base_width=7px;tip_width=2.6px;belly=1.4px;curve=2px;material=flora.biome_leaf_tip;shade {form=flat;}}
+blade crown {from=(76px,22px);to=(82px,6px);base_width=6.5px;tip_width=2.6px;belly=1.2px;curve=2px;material=flora.biome_leaf_tip;shade {form=flat;}}
+}
+export resource arid_scrub : tile {
+canvas=(128, 128);
+capsule root_trunk {
+from=(62px,128px);to=(58px,84px);
+radius=7px;r2=5px;
+material=flora.arid_bark;
+shade {form=flat;}
+}
+capsule sub_root {
+from=(72px,128px);to=(78px,92px);
+radius=5px;r2=3.5px;
+material=flora.arid_bark;
+shade {form=flat;}
+}
+capsule branch_l {
+from=(58px,90px);to=(18px,50px);
+radius=4.6px;r2=2.4px;
+material=flora.arid_twig;
+shade {form=flat;}
+}
+capsule fork_ll {
+from=(38px,70px);to=(12px,64px);
+radius=3px;r2=1.8px;
+material=flora.arid_twig_tip;
+shade {form=flat;}
+}
+capsule fork_lu {
+from=(42px,72px);to=(34px,24px);
+radius=3.6px;r2=1.8px;
+material=flora.arid_twig_tip;
+shade {form=flat;}
+}
+capsule center_b {
+from=(60px,88px);to=(70px,22px);
+radius=4.2px;r2=2px;
+material=flora.arid_twig;
+shade {form=flat;}
+}
+capsule fork_cu {
+from=(64px,54px);to=(52px,26px);
+radius=2.8px;r2=1.8px;
+material=flora.arid_twig_tip;
+shade {form=flat;}
+}
+capsule branch_r {
+from=(76px,94px);to=(112px,52px);
+radius=4.4px;r2=2.2px;
+material=flora.arid_twig;
+shade {form=flat;}
+}
+capsule fork_ru {
+from=(90px,78px);to=(94px,28px);
+radius=3.4px;r2=1.8px;
+material=flora.arid_twig_tip;
+shade {form=flat;}
+}
+capsule fork_rl {
+from=(98px,66px);to=(118px,74px);
+radius=2.8px;r2=1.8px;
+material=flora.arid_twig_tip;
+shade {form=flat;}
+}
+blade dry_l {from=(22px,54px);to=(16px,36px);base_width=5.5px;tip_width=2.4px;belly=1px;curve=-3px;material=flora.arid_twig_tip;shade {form=flat;}}
+blade dry_c {from=(68px,38px);to=(82px,18px);base_width=5px;tip_width=2.4px;belly=1px;curve=4px;material=flora.arid_twig_tip;shade {form=flat;}}
+blade dry_r {from=(106px,58px);to=(116px,38px);base_width=5px;tip_width=2.4px;belly=1px;curve=3px;material=flora.arid_twig_tip;shade {form=flat;}}
+}
+export resource alpine_sedge : tile {
+canvas=(128, 128);
+blade b1 {from=(36px,128px);to=(12px,76px);base_width=9px;tip_width=2.8px;belly=1.5px;curve=-10px;material=flora.biome_leaf_dark;shade {form=flat;}}
+blade b2 {from=(54px,128px);to=(38px,56px);base_width=10px;tip_width=2.8px;belly=1.8px;curve=-9px;material=flora.biome_leaf_dark;shade {form=flat;}}
+blade b3 {from=(76px,128px);to=(96px,60px);base_width=10px;tip_width=2.8px;belly=1.8px;curve=10px;material=flora.biome_leaf_dark;shade {form=flat;}}
+blade b4 {from=(94px,128px);to=(118px,82px);base_width=8.5px;tip_width=2.8px;belly=1.4px;curve=9px;material=flora.biome_leaf_dark;shade {form=flat;}}
+blade m1 {from=(28px,128px);to=(8px,86px);base_width=8.5px;tip_width=2.8px;belly=1.4px;curve=-9px;material=flora.biome_leaf;shade {form=flat;}}
+blade m2 {from=(46px,128px);to=(24px,60px);base_width=9.5px;tip_width=2.8px;belly=1.6px;curve=-10px;material=flora.biome_leaf;shade {form=flat;}}
+blade m3 {from=(64px,128px);to=(78px,46px);base_width=10.5px;tip_width=3px;belly=1.8px;curve=9px;material=flora.biome_leaf;shade {form=flat;}}
+blade m4 {from=(84px,128px);to=(110px,68px);base_width=9px;tip_width=2.8px;belly=1.5px;curve=11px;material=flora.biome_leaf;shade {form=flat;}}
+blade t1 {from=(50px,128px);to=(60px,50px);base_width=8.5px;tip_width=2.6px;belly=1.4px;curve=6px;material=flora.biome_leaf_tip;shade {form=flat;}}
+blade t2 {from=(70px,128px);to=(52px,56px);base_width=8px;tip_width=2.6px;belly=1.4px;curve=-7px;material=flora.biome_leaf_tip;shade {form=flat;}}
+}
+export resource cattail_reeds_lower : tile {
+canvas=(128, 128);
+blade back_reed_l {from=(36px,128px);to=(12px,24px);base_width=11px;tip_width=3px;belly=2px;curve=-11px;material=flora.reed_stem_dark;shade {form=flat;}}
+blade back_reed_r {from=(90px,128px);to=(114px,32px);base_width=11px;tip_width=3px;belly=2px;curve=11px;material=flora.reed_stem_dark;shade {form=flat;}}
+capsule stem_left {
+from=(46px,128px);to=(42px,0px);
+radius=4.6px;r2=4.2px;
+material=flora.reed_stem;
+shade {form=flat;}
+}
+capsule stem_right {
+from=(78px,128px);to=(82px,0px);
+radius=4.6px;r2=4.2px;
+material=flora.reed_stem;
+shade {form=flat;}
+}
+blade leaf_mid {from=(64px,128px);to=(62px,0px);base_width=11px;tip_width=7px;belly=1.8px;curve=-3px;material=flora.reed_tip;shade {form=flat;}}
+blade leaf_sw_l {from=(54px,128px);to=(18px,44px);base_width=9.5px;tip_width=2.8px;belly=1.8px;curve=-9px;material=flora.reed_stem;shade {form=flat;}}
+blade leaf_sw_r {from=(72px,128px);to=(104px,48px);base_width=9.5px;tip_width=2.8px;belly=1.8px;curve=9px;material=flora.reed_stem;shade {form=flat;}}
+blade basal_l {from=(28px,128px);to=(10px,78px);base_width=8.5px;tip_width=2.8px;belly=1.5px;curve=-6px;material=flora.reed_tip;shade {form=flat;}}
+blade basal_r {from=(96px,128px);to=(118px,82px);base_width=8.5px;tip_width=2.8px;belly=1.5px;curve=7px;material=flora.reed_tip;shade {form=flat;}}
+}
+export resource cattail_reeds_upper : tile {
+canvas=(128, 128);
+capsule stem_left {
+from=(42px,128px);to=(36px,12px);
+radius=4.2px;r2=2px;
+material=flora.reed_stem;
+shade {form=flat;}
+}
+capsule stem_right {
+from=(82px,128px);to=(90px,28px);
+radius=4.2px;r2=2px;
+material=flora.reed_stem;
+shade {form=flat;}
+}
+blade leaf_mid {
+from=(62px,128px);to=(52px,18px);
+base_width=7px;tip_width=2.6px;belly=1.4px;curve=-7px;
+material=flora.reed_tip;
+shade {form=flat;}
+}
+capsule head_l_back {
+from=(37px,68px);to=(35px,28px);
+radius=8.5px;r2=8px;
+material=flora.cattail_head_dark;
+shade {form=flat;}
+}
+capsule head_l {
+from=(37px,66px);to=(35px,30px);
+radius=7px;r2=6.5px;
+material=flora.cattail_head;
+shade {form=flat;}
+}
+capsule head_r_back {
+from=(88px,84px);to=(90px,48px);
+radius=8px;r2=7.6px;
+material=flora.cattail_head_dark;
+shade {form=flat;}
+}
+capsule head_r {
+from=(88px,82px);to=(90px,50px);
+radius=6.6px;r2=6.2px;
+material=flora.cattail_head;
+shade {form=flat;}
+}
+blade top_leaf_r {
+from=(80px,124px);to=(114px,54px);
+base_width=6.5px;tip_width=2.6px;belly=1.2px;curve=10px;
+material=flora.reed_stem_dark;
+shade {form=flat;}
+}
+}
 }

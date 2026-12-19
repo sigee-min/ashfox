@@ -1,69 +1,138 @@
 ashfox 1
 module flora {
   export resource biome_leaf : material {
-    ramp { mode = auto; base = #c8d6be; preset = organic; }
+    ramp { mode = auto; base = #e2e2df; preset = cloth; }
+  }
+  export resource biome_leaf_dark : material {
+    ramp { mode = auto; base = #c4c4c0; preset = cloth; }
   }
   export resource biome_leaf_tip : material {
-    ramp { mode = auto; base = #e4eedc; preset = organic; }
+    ramp { mode = auto; base = #f4f4f0; preset = cloth; }
   }
   export resource arid_twig : material {
-    ramp { mode = auto; base = #9c7a52; preset = warm; }
+    ramp { mode = auto; base = #a8875e; preset = warm; }
+  }
+  export resource arid_twig_tip : material {
+    ramp { mode = auto; base = #c7a97e; preset = warm; }
+  }
+  export resource arid_bark : material {
+    ramp { mode = auto; base = #7b5d3f; preset = warm; }
   }
   export resource reed_stem : material {
-    ramp { mode = auto; base = #528e3c; preset = organic; }
+    ramp { mode = auto; base = #5c9e44; preset = organic; }
+  }
+  export resource reed_stem_dark : material {
+    ramp { mode = auto; base = #437632; preset = organic; }
+  }
+  export resource reed_tip : material {
+    ramp { mode = auto; base = #80b85a; preset = organic; }
   }
   export resource cattail_head : material {
-    ramp { mode = auto; base = #6e4022; preset = warm; }
+    ramp { mode = auto; base = #6e4124; preset = warm; }
+  }
+  export resource cattail_head_dark : material {
+    ramp { mode = auto; base = #4f2c17; preset = warm; }
   }
   export resource flower_stem : material {
-    ramp { mode = auto; base = #4c8a38; preset = organic; }
+    ramp { mode = auto; base = #54943c; preset = organic; }
+  }
+  export resource flower_stem_dark : material {
+    ramp { mode = auto; base = #3d702c; preset = organic; }
+  }
+  export resource flower_stem_light : material {
+    ramp { mode = auto; base = #74b054; preset = organic; }
   }
   export resource poppy_petal : material {
-    ramp { mode = auto; base = #d82c26; preset = vivid; }
+    ramp { mode = auto; base = #e0342b; preset = vivid; }
+  }
+  export resource poppy_petal_deep : material {
+    ramp { mode = auto; base = #b4211e; preset = vivid; }
   }
   export resource poppy_core : material {
-    ramp { mode = auto; base = #26181a; preset = cool; }
+    ramp { mode = auto; base = #24171a; preset = cool; }
   }
   export resource dandelion_gold : material {
-    ramp { mode = auto; base = #f2c428; preset = vivid; }
+    ramp { mode = auto; base = #f4cb30; preset = vivid; }
+  }
+  export resource dandelion_deep : material {
+    ramp { mode = auto; base = #d89b1c; preset = warm; }
   }
   export resource cornflower_blue : material {
-    ramp { mode = auto; base = #4270e6; preset = vivid; }
+    ramp { mode = auto; base = #4a78eb; preset = vivid; }
+  }
+  export resource cornflower_deep : material {
+    ramp { mode = auto; base = #2e52b6; preset = cool; }
   }
   export resource cornflower_core : material {
-    ramp { mode = auto; base = #1f2e64; preset = cool; }
+    ramp { mode = auto; base = #1c295c; preset = cool; }
   }
   export resource daisy_white : material {
-    ramp { mode = auto; base = #eef2ee; preset = cool; }
+    ramp { mode = auto; base = #f2f4ef; preset = cool; }
+  }
+  export resource daisy_shade : material {
+    ramp { mode = auto; base = #d5dad0; preset = cool; }
   }
   export resource daisy_gold : material {
-    ramp { mode = auto; base = #ebb82a; preset = warm; }
+    ramp { mode = auto; base = #efb92c; preset = warm; }
+  }
+  export resource daisy_gold_deep : material {
+    ramp { mode = auto; base = #c98c1a; preset = warm; }
   }
   export resource allium_violet : material {
-    ramp { mode = auto; base = #a86ee0; preset = vivid; }
+    ramp { mode = auto; base = #b278e8; preset = vivid; }
+  }
+  export resource allium_deep : material {
+    ramp { mode = auto; base = #7d48b5; preset = cool; }
+  }
+  export resource allium_light : material {
+    ramp { mode = auto; base = #cea0f4; preset = vivid; }
   }
   export resource lilac_bloom : material {
-    ramp { mode = auto; base = #c87ed2; preset = vivid; }
+    ramp { mode = auto; base = #cd86d8; preset = vivid; }
+  }
+  export resource lilac_deep : material {
+    ramp { mode = auto; base = #9c54aa; preset = cool; }
+  }
+  export resource lilac_light : material {
+    ramp { mode = auto; base = #e2aae9; preset = vivid; }
   }
   export resource clover_leaf : material {
-    ramp { mode = auto; base = #5a9c42; preset = organic; }
+    ramp { mode = auto; base = #5ea844; preset = organic; }
+  }
+  export resource clover_leaf_dark : material {
+    ramp { mode = auto; base = #427f30; preset = organic; }
+  }
+  export resource clover_leaf_light : material {
+    ramp { mode = auto; base = #7cc45c; preset = organic; }
   }
   export resource petal_pink : material {
-    ramp { mode = auto; base = #e68cb4; preset = vivid; }
+    ramp { mode = auto; base = #ea94ba; preset = vivid; }
+  }
+  export resource petal_pink_deep : material {
+    ramp { mode = auto; base = #c86a94; preset = warm; }
   }
   export resource petal_cream : material {
-    ramp { mode = auto; base = #f6f0d8; preset = warm; }
+    ramp { mode = auto; base = #f7f1db; preset = warm; }
   }
   export resource mushroom_stem : material {
-    ramp { mode = auto; base = #dfd2bc; preset = warm; }
+    ramp { mode = auto; base = #e5d8c0; preset = warm; }
+  }
+  export resource mushroom_gill : material {
+    ramp { mode = auto; base = #bfa88c; preset = warm; }
   }
   export resource red_cap : material {
-    ramp { mode = auto; base = #d42e26; preset = vivid; }
+    ramp { mode = auto; base = #d93228; preset = vivid; }
+  }
+  export resource red_cap_deep : material {
+    ramp { mode = auto; base = #a6201a; preset = warm; }
   }
   export resource cap_spot : material {
-    ramp { mode = auto; base = #f6f2e8; preset = warm; }
+    ramp { mode = auto; base = #f7f3ea; preset = warm; }
   }
   export resource brown_cap : material {
-    ramp { mode = auto; base = #8e6444; preset = warm; }
+    ramp { mode = auto; base = #9b704d; preset = warm; }
+  }
+  export resource brown_cap_deep : material {
+    ramp { mode = auto; base = #6e4c32; preset = warm; }
   }
 }

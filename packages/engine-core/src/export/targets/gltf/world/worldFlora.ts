@@ -6,7 +6,7 @@ import { srgb, toLinear } from '../../../../textures/colorSpace';
 import { createVertexColorWriter, type VertexColorWriter } from '../../../../textures/vertexColor';
 import type { GltfMaterial, GltfPrimitive } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
-import { compileGltfPrimitive } from '../mesh/primitive';
+import { compileGltfPrimitive, lightBakeStream } from '../mesh/primitive';
 import { sourceTable } from './surfaceRegistry';
 
 import { columnGridIndex, isWetColumn, type ChunkColumnScratch } from './worldColumns';
@@ -15,6 +15,7 @@ import { emitFloraPlant, type FloraMeshBuffer } from './worldFloraCard';
 import { allowedFloraLandUse, isUnderCanopyShade, patchFbm2d } from './worldFloraData';
 import { getChunkTreeCentersIndexed } from './worldTreeIndex';
 import { chunkFloraFeatures, insideAnyBox, type ExclusionBox } from './worldFloraIndex';
+import { activeChunkLightBake, type LightBakeField } from './worldLightBake';
 import { sampleAoColumn } from './worldTerrainAo';
 
 export type { FloraMeshBuffer } from './worldFloraCard';
@@ -152,6 +153,7 @@ interface ChunkFloraCtx {
   readonly features: ReturnType<typeof chunkFloraFeatures>;
   readonly landUse: LandUseView;
   readonly treeCenters: readonly (readonly [number, number])[];
+  readonly light?: LightBakeField;
 }
 
 const canEmitFloraColumn = (
@@ -233,13 +235,17 @@ const emitColumnFlora = (ctx: ChunkFloraCtx, lx: number, lz: number): void => {
     patchClump,
     isYard,
     edgeClamp: edgeClamp || nearAnyExclusion(wx, wz, stepM, ctx.features.exclusions),
+    minX: ctx.originX,
+    maxX: ctx.originX + n * stepM,
+    minZ: ctx.originZ,
+    maxZ: ctx.originZ + n * stepM,
+    light: ctx.light,
   });
 };
 
 /**
- * Generates uniform 1/16m-scale 16x16 pixel-art ground flora for one LOD0 chunk (`null` when empty or `floraDensity <= 0`).
- * Emits at most one plant per voxel column: upright 45°/135° X-Cross plants, 2-block double-plant vertical stacks,
- * or flat horizontal ground flowerbed overlays.
+ * Generates rooted, curved, splayed 128x128 PBR ground flora for one LOD0 chunk (`null` when empty or `floraDensity <= 0`).
+ * Emits at most one plant cluster per voxel column with dome normals, ~0.55 root AO, wind `TEXCOORD_1`, and baked `_LIGHT_ST`.
  */
 export const buildChunkFloraMesh = (
   product: WorldProduct,
@@ -251,13 +257,16 @@ export const buildChunkFloraMesh = (
   floraDensity: number,
 ): FloraMeshBuffer | null => {
   if (floraDensity <= 0) return null;
+  const light = activeChunkLightBake(product, originX, originZ, n, stepM);
   const dst: FloraMeshBuffer<VertexColorWriter> = {
     positions: [],
     normals: [],
     uvs: [],
     uv1: [],
+    tangents: [],
     indices: [],
     colors: createVertexColorWriter(4),
+    ...(light ? { lightBake: [] } : {}),
   };
   const ctx: ChunkFloraCtx = {
     dst,
@@ -271,6 +280,7 @@ export const buildChunkFloraMesh = (
     features: chunkFloraFeatures(product, originX, originZ, n * stepM),
     landUse: fullLandUse(product.landUse),
     treeCenters: getChunkTreeCentersIndexed(product, originX, originZ),
+    light,
   };
   for (let lz = 0; lz < n; lz += 1) {
     for (let lx = 0; lx < n; lx += 1) emitColumnFlora(ctx, lx, lz);
@@ -281,19 +291,24 @@ export const buildChunkFloraMesh = (
     normals: dst.normals,
     uvs: dst.uvs,
     uv1: dst.uv1,
+    ...(dst.tangents?.length ? { tangents: dst.tangents } : {}),
     colors: dst.colors.finish(),
     indices: dst.indices,
+    ...(dst.lightBake?.length ? { lightBake: dst.lightBake } : {}),
   };
 };
 
-/** Dedicated alpha-cutout flora material (`world_flora_mask`) with restrained wind-sway metadata. */
+/** Dedicated alpha-cutout flora material (`world_flora_mask`) with aligned PBR maps derived from `floraBaseTexIdx`. */
 export const buildFloraMaterial = (floraBaseTexIdx: number): GltfMaterial => ({
   name: 'world_flora_mask',
   pbrMetallicRoughness: {
-    baseColorTexture: { index: floraBaseTexIdx },
+    baseColorTexture: { index: floraBaseTexIdx, texCoord: 0 },
+    metallicRoughnessTexture: { index: floraBaseTexIdx + 2, texCoord: 0 },
     metallicFactor: 0,
-    roughnessFactor: 0.88,
+    roughnessFactor: 1,
   },
+  normalTexture: { index: floraBaseTexIdx + 1, texCoord: 0, scale: 0.75 },
+  occlusionTexture: { index: floraBaseTexIdx + 2, texCoord: 0, strength: 1 },
   alphaMode: 'MASK',
   alphaCutoff: FOLIAGE_CUTOFF,
   doubleSided: true,
@@ -302,7 +317,7 @@ export const buildFloraMaterial = (floraBaseTexIdx: number): GltfMaterial => ({
   },
 });
 
-/** Compiles one LOD0 ground flora mesh primitive with linear vertex colors and tip-sway `TEXCOORD_1`. */
+/** Compiles one LOD0 ground flora mesh primitive with linear vertex colors, wind `TEXCOORD_1`, and baked `_LIGHT_ST`. */
 export const compileFloraPrimitive = (
   writer: GltfBinaryWriter,
   buf: FloraMeshBuffer,
@@ -317,6 +332,11 @@ export const compileFloraPrimitive = (
     material,
     buf.indices,
     buf.colors,
-    undefined,
+    buf.tangents,
     buf.uv1,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    lightBakeStream(buf.lightBake, buf.positions.length / 3),
   );

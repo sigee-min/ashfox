@@ -169,6 +169,58 @@
             bool hasSkyExp = meta != null && meta.ashfoxHasSkyExposure;
             return (meta?.hasLightBake == true ? "baked|" : "") + (lod12 ? baseName + "|lod12" : baseName + "|lod0") + (hasSkyExp ? "|skyexp:1" : "|skyexp:0");
         }
+        private static bool IsGltfFloraMaterial(Material src)
+        {
+            return src.HasProperty("baseColorTexture") || src.HasProperty("normalTexture") || src.HasProperty("metallicRoughnessTexture") || src.HasProperty("occlusionTexture");
+        }
+        private static string FloraTexKey(Material src, string prop)
+        {
+            if (!src.HasProperty(prop)) return "0";
+            var tex = src.GetTexture(prop);
+            var s = src.GetTextureScale(prop);
+            var o = src.GetTextureOffset(prop);
+            return (tex != null ? tex.GetInstanceID().ToString() : "0") + "@" + s.x.ToString("F3") + "," + s.y.ToString("F3") + "," + o.x.ToString("F3") + "," + o.y.ToString("F3");
+        }
+        private static string FloraPbrKey(Material src)
+        {
+            bool gltf = IsGltfFloraMaterial(src);
+            string alb = src.HasProperty("baseColorTexture") ? "baseColorTexture" : src.HasProperty("_BaseMap") ? "_BaseMap" : "_MainTex";
+            string norm = gltf && src.HasProperty("normalTexture") ? "normalTexture" : "_BumpMap";
+            string mr = gltf && src.HasProperty("metallicRoughnessTexture") ? "metallicRoughnessTexture" : "_MetallicGlossMap";
+            string ao = gltf && src.HasProperty("occlusionTexture") ? "occlusionTexture" : "_OcclusionMap";
+            float bump = gltf && src.HasProperty("normalTexture_scale") ? src.GetFloat("normalTexture_scale") : (src.HasProperty("_BumpScale") ? src.GetFloat("_BumpScale") : 0.75f);
+            float rough = gltf && src.HasProperty("roughnessFactor") ? src.GetFloat("roughnessFactor") : 1f;
+            float metal = gltf && src.HasProperty("metallicFactor") ? src.GetFloat("metallicFactor") : (src.HasProperty("_Metallic") ? src.GetFloat("_Metallic") : 0f);
+            float gloss = src.HasProperty("_Glossiness") ? src.GetFloat("_Glossiness") : (src.HasProperty("_Smoothness") ? src.GetFloat("_Smoothness") : 0f);
+            float occ = gltf && src.HasProperty("occlusionTexture_strength") ? src.GetFloat("occlusionTexture_strength") : (src.HasProperty("_OcclusionStrength") ? src.GetFloat("_OcclusionStrength") : 1f);
+            return "|pbr:" + (gltf ? "g" : "u") + ":" + FloraTexKey(src, alb) + ":" + FloraTexKey(src, norm) + ":" + FloraTexKey(src, mr) + ":" + FloraTexKey(src, ao) + ":" + bump.ToString("F3") + ":" + rough.ToString("F3") + ":" + metal.ToString("F3") + ":" + gloss.ToString("F3") + ":" + occ.ToString("F3");
+        }
+        private static bool CopyFloraTex(Material src, Material dst, string from, string to)
+        {
+            if (!src.HasProperty(from)) { dst.SetTexture(to, null); return false; }
+            var tex = src.GetTexture(from);
+            dst.SetTexture(to, tex);
+            dst.SetTextureScale(to, src.GetTextureScale(from));
+            dst.SetTextureOffset(to, src.GetTextureOffset(from));
+            return tex != null;
+        }
+        private static void BindGroundFloraPbr(Material src, Material dst)
+        {
+            bool gltf = IsGltfFloraMaterial(src);
+            dst.SetFloat("_GltfOrmPacked", gltf ? 1f : 0f);
+            bool hasNorm = CopyFloraTex(src, dst, gltf && src.HasProperty("normalTexture") ? "normalTexture" : "_BumpMap", "_BumpMap");
+            dst.SetFloat("_HasNormalMap", hasNorm ? 1f : 0f);
+            dst.SetFloat("_BumpScale", gltf && src.HasProperty("normalTexture_scale") ? src.GetFloat("normalTexture_scale") : (src.HasProperty("_BumpScale") ? src.GetFloat("_BumpScale") : 0.75f));
+            bool hasMr = CopyFloraTex(src, dst, gltf && src.HasProperty("metallicRoughnessTexture") ? "metallicRoughnessTexture" : "_MetallicGlossMap", "_MetallicGlossMap");
+            dst.SetFloat("_HasMetallicGlossMap", hasMr ? 1f : 0f);
+            dst.SetFloat("_Roughness", gltf && src.HasProperty("roughnessFactor") ? src.GetFloat("roughnessFactor") : 1f);
+            dst.SetFloat("_Metallic", gltf && src.HasProperty("metallicFactor") ? src.GetFloat("metallicFactor") : (src.HasProperty("_Metallic") ? src.GetFloat("_Metallic") : 0f));
+            float gloss = src.HasProperty("_Glossiness") ? src.GetFloat("_Glossiness") : (src.HasProperty("_Smoothness") ? src.GetFloat("_Smoothness") : 0f);
+            dst.SetFloat("_Glossiness", gloss);
+            bool hasAo = CopyFloraTex(src, dst, gltf && src.HasProperty("occlusionTexture") ? "occlusionTexture" : "_OcclusionMap", "_OcclusionMap");
+            dst.SetFloat("_HasOcclusionMap", hasAo ? 1f : 0f);
+            dst.SetFloat("_OcclusionStrength", gltf && src.HasProperty("occlusionTexture_strength") ? src.GetFloat("occlusionTexture_strength") : (src.HasProperty("_OcclusionStrength") ? src.GetFloat("_OcclusionStrength") : 1f));
+        }
         private static void BindWaterMaterial(ResolvedWater r, Material m)
         {
             m.name = r.id + " (" + r.kind + ", " + r.preset + ")";
@@ -254,6 +306,8 @@
                 {
                     var m = mats[i];
                     if (m == null) continue;
+                    string mName = AshfoxWorldBatch.NormalizeMaterialName(m.name);
+                    if (role == "flora_ground" || mName == "world_flora_mask") continue;
                     string key = CanonicalMaterialKey(meta, flags, m);
                     if (_sharedChunkMaterials.TryGetValue(key, out var canonical) && canonical != null)
                     {
@@ -310,7 +364,7 @@
                 if (targetSh != null && r.sharedMaterial != null && (r.sharedMaterial.shader != targetSh || isScatter))
                 {
                     var src = r.sharedMaterial;
-                    string floraKey = CanonicalMaterialKey(meta, flags, src) + "|flora_sh";
+                    string floraKey = CanonicalMaterialKey(meta, flags, src) + "|flora_sh" + (isGround ? FloraPbrKey(src) : "");
                     if (!_sharedChunkMaterials.TryGetValue(floraKey, out var dst) || dst == null)
                     {
                         dst = src.shader == targetSh ? new Material(src) : new Material(targetSh);
@@ -324,6 +378,7 @@
                         }
                         string tint = src.HasProperty("baseColorFactor") ? "baseColorFactor" : src.HasProperty("_BaseColor") ? "_BaseColor" : "_Color";
                         if (src.HasProperty(tint)) dst.SetColor("_Color", src.GetColor(tint));
+                        if (isGround) BindGroundFloraPbr(src, dst);
                         if (isLeafBlock || isScatter)
                         {
                             void CopyTex(string k) { if (src.HasProperty(k)) dst.SetTexture(k, src.GetTexture(k)); }

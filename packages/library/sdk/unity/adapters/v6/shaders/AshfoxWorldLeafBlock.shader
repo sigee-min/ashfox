@@ -225,7 +225,7 @@ Shader "Ashfox/WorldLeafBlock"
         // @ashfox:generated-end wetness
         // @ashfox:generated-start flora
         // Generated from packages/library/sdk/shader-core/flora.core.glsl (hlsl); do not edit.
-        // Pure foliage distance-collapse and cantilever wind-sway kernels.
+        // Pure foliage distance-collapse, cantilever wind-sway and two-sided lighting kernels.
         float ashfoxFloraFade(float camDist) {
           return 1.0 - smoothstep(95.0, 130.0, camDist);
         }
@@ -262,6 +262,14 @@ Shader "Ashfox/WorldLeafBlock"
             dot(worldDisp, c1) / max(1e-8, dot(c1, c1)),
             dot(worldDisp, c2) / max(1e-8, dot(c2, c2))
           );
+        }
+
+        float3 ashfoxFloraSssWrap(float3 normal, float3 sunDir, float3 viewDir, float3 sunColor, float sssPower, float transmission, float dayFade) {
+          float3 sssHalf = normalize(sunDir + normal * 0.45);
+          float backDot = pow(max(saturate(dot(viewDir, -sssHalf)), 0.00001), sssPower);
+          float wrapK = lerp(0.25, 0.5, saturate(sunColor.r - sunColor.b));
+          float wrapSun = saturate(wrapK - (1.0 - wrapK) * dot(normal, sunDir));
+          return sunColor * (backDot * 0.95 + 0.16 * wrapSun) * transmission * dayFade;
         }
         // @ashfox:generated-end flora
 // @ashfox:actor-input-end

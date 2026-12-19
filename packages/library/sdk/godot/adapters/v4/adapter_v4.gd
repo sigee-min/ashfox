@@ -230,6 +230,31 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 				_apply_shore_params_to_mat(shader_mat)
 		mi.set_meta("ashfox_actor_wet_variants", owned)
 
+	static func _bind_flora_pbr(sm: ShaderMaterial, bm: BaseMaterial3D) -> void:
+		# ORMMaterial3D reads R/G/B directly. Unit factors preserve those samples.
+		var is_orm := bm is ORMMaterial3D
+		var orm := is_orm and bm.orm_texture != null
+		var src_orm: Texture2D = bm.orm_texture if orm else null
+		_set_water_uniforms(sm, {
+			"uv_scale": Vector2(bm.uv1_scale.x, bm.uv1_scale.y),
+			"uv_offset": Vector2(bm.uv1_offset.x, bm.uv1_offset.y),
+			"has_normal": bm.normal_enabled and bm.normal_texture != null,
+			"normal_tex": bm.normal_texture,
+			"normal_scale": bm.normal_scale,
+			"rough_val": 1.0 if is_orm else bm.roughness,
+			"metal_val": 1.0 if is_orm else bm.metallic,
+			"ao_light_affect": bm.ao_light_affect,
+			"has_rough_tex": orm or bm.roughness_texture != null,
+			"rough_tex": src_orm if orm else bm.roughness_texture,
+			"rough_channel": BaseMaterial3D.TEXTURE_CHANNEL_GREEN if orm else bm.roughness_texture_channel,
+			"has_metal_tex": orm or bm.metallic_texture != null,
+			"metal_tex": src_orm if orm else bm.metallic_texture,
+			"metal_channel": BaseMaterial3D.TEXTURE_CHANNEL_BLUE if orm else bm.metallic_texture_channel,
+			"has_ao_tex": orm or (bm.ao_enabled and bm.ao_texture != null),
+			"ao_tex": src_orm if orm else bm.ao_texture,
+			"ao_channel": BaseMaterial3D.TEXTURE_CHANNEL_RED if orm else bm.ao_texture_channel,
+		})
+
 	func _build_flora_shader_mat(mat: Material, is_ground: bool = true, is_leaf_block: bool = false, sun_dir: Vector3 = Vector3.ZERO) -> ShaderMaterial:
 		if not (mat is BaseMaterial3D):
 			return null
@@ -239,7 +264,7 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 		if _tier.msaaSamples >= 2 and _tier.alphaToCoverage:
 			# ShaderMaterial equivalent of BaseMaterial3D.alpha_antialiasing_mode.
 			code = code.replace("render_mode ", "render_mode alpha_to_coverage, ")
-			code = code.replace("// coverage", "ALPHA_ANTIALIASING_EDGE = alpha_cut * 0.5; ALPHA_TEXTURE_COORDINATE = UV * vec2(textureSize(albedo_tex, 0));")
+			code = code.replace("// coverage", "ALPHA_ANTIALIASING_EDGE = alpha_cut * 0.5; ALPHA_TEXTURE_COORDINATE = uv * vec2(textureSize(albedo_tex, 0));")
 		sh.code = code
 		var sm := ShaderMaterial.new()
 		sm.shader = sh
@@ -247,7 +272,7 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 		sm.set_shader_parameter("albedo_tex", bm.albedo_texture)
 		sm.set_shader_parameter("albedo_col", bm.albedo_color)
 		sm.set_shader_parameter("alpha_cut", 0.5)
-		sm.set_shader_parameter("rough_val", bm.roughness)
+		_bind_flora_pbr(sm, bm)
 		var base_amp := float(WEATHER_TUNING.floraGroundAmp if is_ground else WEATHER_TUNING.floraCanopyAmp)
 		sm.set_meta("ashfox_flora_amp", base_amp)
 		sm.set_shader_parameter("flora_amp", clampf(base_amp * _wind_speed, 0.0, WEATHER_TUNING.floraMaxAmp))
