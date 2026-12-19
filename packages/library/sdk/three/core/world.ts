@@ -278,13 +278,10 @@ function createWorldHandle(
   };
   let disposed = false;
   let stillLodHeld = false;
-  const syncWaterWetness = (): void => {
+  const syncWaterAtmo = (wetOnly = false): void => {
     const wet = wetness.getState();
     water.syncWetness(wet.rainIntensity, wet.surfaceWetness, wetness.getRippleTime());
-  };
-  const syncWaterAtmo = (): void => {
-    syncWaterWetness();
-    if (!atmosphere) return;
+    if (wetOnly || !atmosphere) return;
     floraSunDirUniform.value.copy(atmosphere.getSunDirection());
     sunElevation.value = activeTime === 'night' ? 0 : floraSunDirUniform.value.y;
     floraEnvironment.sunColor.value.copy(atmosphere.getSunColor());
@@ -398,33 +395,10 @@ function createWorldHandle(
     quality,
     sunElevation,
   );
-  const updateInteriorProps = (camera?: THREE.Camera): void => {
-    if (!camera || interiorProps.length === 0) return;
-    const pos = camera.position;
-    for (let i = 0; i < interiorProps.length; i += 1) {
-      const p = interiorProps[i]!;
-      p.obj.visible = p.pos.distanceToSquared(pos) <= p.cullDistSq;
-    }
-  };
-
   const updateWater = (dt: number): void => {
     if (disposed || !(dt > 0)) return;
     water.advanceTime(dt);
     floraTimeUniform.advance(dt);
-  };
-
-  const syncCameraSubterranean = (camera: THREE.Camera): void => {
-    const subFactor = hasLoadedChunks
-      ? computeSubterraneanCameraFactor(
-          streamer.chunkAt(camera.position.x, camera.position.z),
-          manifest,
-          camera.position.x,
-          camera.position.y,
-          camera.position.z,
-        )
-      : 0;
-    atmosphere?.setSubterraneanFactor(subFactor);
-    water.setSubterraneanFactor(subFactor);
   };
 
   const syncFrameVisuals = (dt: number, camera: THREE.Camera | undefined, still: boolean): void => {
@@ -432,9 +406,22 @@ function createWorldHandle(
     updateWater(dt);
     water.updateUnderwater(scene, camera);
     if (camera) {
-      updateInteriorProps(camera);
+      for (let i = 0; i < interiorProps.length; i += 1) {
+        const p = interiorProps[i]!;
+        p.obj.visible = p.pos.distanceToSquared(camera.position) <= p.cullDistSq;
+      }
       if (effectiveFogMult(camera) !== appliedFogMult) applyAtmo(false, camera);
-      syncCameraSubterranean(camera);
+      const subFactor = hasLoadedChunks
+        ? computeSubterraneanCameraFactor(
+            streamer.chunkAt(camera.position.x, camera.position.z),
+            manifest,
+            camera.position.x,
+            camera.position.y,
+            camera.position.z,
+          )
+        : 0;
+      atmosphere?.setSubterraneanFactor(subFactor);
+      water.setSubterraneanFactor(subFactor);
     }
     if (!still) wetness.update(dt);
     if (atmosphere?.isActive()) {
@@ -461,8 +448,7 @@ function createWorldHandle(
       atmosphere?.getSkyColor(),
       activeProfile?.preset ?? '',
     );
-    if (still) syncWaterAtmo();
-    else syncWaterWetness();
+    syncWaterAtmo(!still);
     const wetState = wetness.getState();
     if (!still && ambience) {
       let maxWind = 1;
@@ -550,13 +536,13 @@ function createWorldHandle(
       windVec.z = hit.windSpeed * WEATHER_TUNING.windDirZ;
       atmosphere?.syncWetness();
       applyAtmo();
-      syncWaterWetness();
+      syncWaterAtmo(true);
       return hit;
     },
     setWetness(partial) {
       const next = wetness.setWetness(partial);
       atmosphere?.syncWetness();
-      syncWaterWetness();
+      syncWaterAtmo(true);
       return next;
     },
     getWetness: () => wetness.getState(),

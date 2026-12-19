@@ -54,55 +54,48 @@ type WireNamedTable = readonly [name: string, table: WireTable];
 
 const CAMERA_WIRE: WireTable = { ...CAMERA_LENS_WIRE, exposure: wireRequired('record') };
 
-const WORLD_CORE_TABLES: readonly WireSpecEntry[] = [
-  ['Manifest', 'MANIFEST', WORLD_MANIFEST_WIRE],
-  ['HeightBin', 'HEIGHT_BIN', WORLD_HEIGHT_BIN_WIRE],
-  ['Chunk', 'CHUNK', WORLD_CHUNK_WIRE],
-  ['Life', 'LIFE', WORLD_LIFE_WIRE],
-  ['WeatherResponseFields', 'WEATHER_RESPONSE_FIELDS', WORLD_WEATHER_RESPONSE_WIRE],
-  ['WeatherPreset', 'WEATHER_PRESET', WORLD_WEATHER_PRESET_WIRE],
-];
+const WIRE_GROUPS = {
+  core: [
+    ['Manifest', 'MANIFEST', WORLD_MANIFEST_WIRE],
+    ['HeightBin', 'HEIGHT_BIN', WORLD_HEIGHT_BIN_WIRE],
+    ['Chunk', 'CHUNK', WORLD_CHUNK_WIRE],
+    ['Life', 'LIFE', WORLD_LIFE_WIRE],
+    ['WeatherResponseFields', 'WEATHER_RESPONSE_FIELDS', WORLD_WEATHER_RESPONSE_WIRE],
+    ['WeatherPreset', 'WEATHER_PRESET', WORLD_WEATHER_PRESET_WIRE],
+  ],
+  water: [['Water', 'WATER', WORLD_WATER_WIRE]],
+  camera: [
+    ['Spawn', 'SPAWN', WORLD_SPAWN_WIRE],
+    ['Preview', 'PREVIEW', WORLD_PREVIEW_WIRE],
+    ['Lens', 'CAMERA', CAMERA_WIRE],
+    ['Meter', 'EXPOSURE', CAMERA_EXPOSURE_WIRE],
+  ],
+  look: [
+    ['Atmosphere', 'WORLD_ATMOSPHERE', WORLD_ATMOSPHERE_WIRE],
+    ['Look', 'RESOLVED_LOOK', RESOLVED_LOOK_WIRE],
+    ['Sky', 'LOOK_SKY', LOOK_SKY_WIRE],
+    ['Sun', 'LOOK_SUN', LOOK_SUN_WIRE],
+    ['Bounce', 'LOOK_BOUNCE', LOOK_BOUNCE_WIRE],
+    ['Fog', 'LOOK_FOG', LOOK_FOG_WIRE],
+    ['Clouds', 'LOOK_CLOUDS', LOOK_CLOUDS_WIRE],
+    ['Valley', 'LOOK_VALLEY_MIST', LOOK_VALLEY_MIST_WIRE],
+    ['Grade', 'LOOK_GRADE', LOOK_GRADE_WIRE],
+  ],
+  ambient: [
+    ['AmbientPreset', 'AMBIENT_PRESET', WORLD_AMBIENT_PRESET_WIRE],
+    ['AmbientEmitter', 'AMBIENT_EMITTER', WORLD_AMBIENT_EMITTER_WIRE],
+  ],
+  game: [
+    ['GameManifest', 'GAME_MANIFEST', GAME_ASSETS_WIRE],
+    ['GameFile', 'GAME_FILE', GAME_FILE_WIRE],
+    ['GameSpriteAtlas', 'GAME_SPRITE_ATLAS', GAME_SPRITE_ATLAS_WIRE],
+  ],
+} satisfies Record<string, readonly WireSpecEntry[]>;
 
-const WORLD_WATER_ENTRY: WireSpecEntry = ['Water', 'WATER', WORLD_WATER_WIRE];
-
-const WORLD_CAMERA_TABLES: readonly WireSpecEntry[] = [
-  ['Spawn', 'SPAWN', WORLD_SPAWN_WIRE],
-  ['Preview', 'PREVIEW', WORLD_PREVIEW_WIRE],
-  ['Lens', 'CAMERA', CAMERA_WIRE],
-  ['Meter', 'EXPOSURE', CAMERA_EXPOSURE_WIRE],
-];
-
-const WORLD_LOOK_TABLES: readonly WireSpecEntry[] = [
-  ['Atmosphere', 'WORLD_ATMOSPHERE', WORLD_ATMOSPHERE_WIRE],
-  ['Look', 'RESOLVED_LOOK', RESOLVED_LOOK_WIRE],
-  ['Sky', 'LOOK_SKY', LOOK_SKY_WIRE],
-  ['Sun', 'LOOK_SUN', LOOK_SUN_WIRE],
-  ['Bounce', 'LOOK_BOUNCE', LOOK_BOUNCE_WIRE],
-  ['Fog', 'LOOK_FOG', LOOK_FOG_WIRE],
-  ['Clouds', 'LOOK_CLOUDS', LOOK_CLOUDS_WIRE],
-  ['Valley', 'LOOK_VALLEY_MIST', LOOK_VALLEY_MIST_WIRE],
-  ['Grade', 'LOOK_GRADE', LOOK_GRADE_WIRE],
-];
-
-const WORLD_AMBIENT_TABLES: readonly WireSpecEntry[] = [
-  ['AmbientPreset', 'AMBIENT_PRESET', WORLD_AMBIENT_PRESET_WIRE],
-  ['AmbientEmitter', 'AMBIENT_EMITTER', WORLD_AMBIENT_EMITTER_WIRE],
-];
-
-const GAME_ENVELOPE_TABLES: readonly WireSpecEntry[] = [
-  ['GameManifest', 'GAME_MANIFEST', GAME_ASSETS_WIRE],
-  ['GameFile', 'GAME_FILE', GAME_FILE_WIRE],
-  ['GameSpriteAtlas', 'GAME_SPRITE_ATLAS', GAME_SPRITE_ATLAS_WIRE],
-];
-
-const pickTables = (
+const mapTables = (
   entries: readonly WireSpecEntry[],
   target: 'unity' | 'godot',
-): readonly WireNamedTable[] =>
-  entries.map(([unityName, godotName, table]) => [
-    target === 'unity' ? unityName : godotName,
-    table,
-  ]);
+): WireNamedTable[] => entries.map(([u, g, table]) => [target === 'unity' ? u : g, table]);
 
 /** Replaces the single `marker` in a library template, failing closed when the template lost it. */
 export const injectRequiredMarker = (
@@ -146,41 +139,44 @@ export const extractMarkedSection = (
 
 const godotRuleDict = (table: WireTable): Record<string, unknown> =>
   Object.fromEntries(
-    Object.entries(table).map(([key, rule]) => [
+    Object.entries(table).map(([key, r]) => [
       key,
-      rule.value === undefined
-        ? [rule.kind, rule.required]
-        : [rule.kind, rule.required, rule.value],
+      r.value === undefined ? [r.kind, r.required] : [r.kind, r.required, r.value],
     ]),
   );
 
-const buildGodotWireRules = (tables: readonly WireNamedTable[]): string =>
+const godotRules = (tables: readonly WireNamedTable[]): string =>
   tables
     .map(([name, table]) => `\tconst ${name} := ${JSON.stringify(godotRuleDict(table))}`)
     .join('\n');
 
 const godotTableMap = (tables: Readonly<Record<string, WireTable>>): string =>
   JSON.stringify(
-    Object.fromEntries(Object.entries(tables).map(([name, table]) => [name, godotRuleDict(table)])),
+    Object.fromEntries(Object.entries(tables).map(([name, t]) => [name, godotRuleDict(t)])),
   );
 
+const GODOT_WATER_TYPES: Readonly<Record<string, string>> = {
+  vec3: 'Vector3',
+  enum: 'String',
+  text: 'String',
+  positive: 'float',
+  nonneg: 'float',
+};
+
 export const resolvedWaterClass = (): string => {
-  const fields = Object.entries(WORLD_WATER_WIRE);
-  const fieldType = (kind: string): string => {
-    if (kind === 'vec3') return 'Vector3';
-    if (kind === 'enum' || kind === 'text') return 'String';
-    if (kind === 'positive' || kind === 'nonneg') return 'float';
-    throw new Error('Unsupported Godot water field kind ' + kind);
-  };
+  const fields = Object.entries(WORLD_WATER_WIRE).map(([key, { kind }]) => {
+    const type = GODOT_WATER_TYPES[kind];
+    if (!type) throw new Error('Unsupported Godot water field kind ' + kind);
+    return { key, kind, type };
+  });
   return [
     'class ResolvedWater:',
-    ...fields.map(([key, rule]) => `\tvar ${key}: ${fieldType(rule.kind)}`),
+    ...fields.map(({ key, type }) => `\tvar ${key}: ${type}`),
     '\tfunc _init(row: Dictionary) -> void:',
-    ...fields.map(([key, rule]) => {
-      const value = `row.${key}`;
-      const rhs = rule.kind === 'vec3' ? `Vector3(${value}[0], ${value}[1], ${value}[2])` : value;
-      return `\t\t${key} = ${rhs}`;
-    }),
+    ...fields.map(
+      ({ key, kind }) =>
+        `\t\t${key} = ${kind === 'vec3' ? `Vector3(row.${key}[0], row.${key}[1], row.${key}[2])` : `row.${key}`}`,
+    ),
   ].join('\n');
 };
 
@@ -193,6 +189,13 @@ export const buildGodotWire = (
     readSdkCoreFile('godot', 'ambient_wire.gd').trimEnd(),
     'world_wire.gd',
   );
+  const worldTables = [
+    ...WIRE_GROUPS.core,
+    ...WIRE_GROUPS.water,
+    ...WIRE_GROUPS.camera,
+    ...WIRE_GROUPS.look,
+    ...WIRE_GROUPS.ambient,
+  ];
   const main = injectRequiredMarkers(
     extractMarkedSection(
       worldSrc,
@@ -205,18 +208,7 @@ export const buildGodotWire = (
       [
         '\t# @ashfox:world-wire-rules',
         [
-          buildGodotWireRules(
-            pickTables(
-              [
-                ...WORLD_CORE_TABLES,
-                WORLD_WATER_ENTRY,
-                ...WORLD_CAMERA_TABLES,
-                ...WORLD_LOOK_TABLES,
-                ...WORLD_AMBIENT_TABLES,
-              ],
-              'godot',
-            ),
-          ),
+          godotRules(mapTables(worldTables, 'godot')),
           `\tconst AMBIENT_RULES := ${JSON.stringify(rules)}`,
           `\tconst WEATHER_DEFAULTS := ${JSON.stringify(environment.profiles)}`,
           `\tconst TIME_STAGES := ${JSON.stringify(WORLD_TIME_STAGES)}`,
@@ -225,7 +217,7 @@ export const buildGodotWire = (
       [
         '\t# @ashfox:game-wire-rules',
         [
-          buildGodotWireRules(pickTables(GAME_ENVELOPE_TABLES, 'godot')),
+          godotRules(mapTables(WIRE_GROUPS.game, 'godot')),
           `\tconst GAME_ASSETS := ${godotTableMap(GAME_ASSET_WIRES)}`,
           `\tconst GAME_NESTED := ${godotTableMap(GAME_NESTED_WIRES)}`,
           `\tconst GAME_LIMITS := ${JSON.stringify(GAME_WIRE_LIMITS)}`,
@@ -237,18 +229,16 @@ export const buildGodotWire = (
     `\tconst LENS := ${JSON.stringify(CAMERA_LENS_LIMITS)}\n` +
       readSdkCoreFile('godot', 'camera_wire.gd'),
   );
-  const ambienceTables: WireNamedTable[] = Object.entries(WORLD_AMBIENCE_WIRES).map(
-    ([name, table]) => [
-      (name === 'Ambience' ? name : name.replace(/^Ambience/, '')).toUpperCase(),
-      table,
-    ],
-  );
+  const ambienceTables: WireNamedTable[] = Object.entries(WORLD_AMBIENCE_WIRES).map(([n, t]) => [
+    (n === 'Ambience' ? n : n.replace(/^Ambience/, '')).toUpperCase(),
+    t,
+  ]);
   return [
     main,
     injectRequiredMarker(
       readSdkCoreFile('godot', 'ambience_wire.gd'),
       '\t# @ashfox:ambience-wire-rules',
-      buildGodotWireRules(ambienceTables),
+      godotRules(ambienceTables),
       'ambience_wire.gd',
     ),
   ].join('\n');
@@ -257,53 +247,45 @@ export const buildGodotWire = (
 // --- Unity wire projection ---
 
 const RULE_TUPLE = '(string Key, string Kind, bool Required, object Value)';
-
-const csScalar = (value: number | string): string =>
-  typeof value === 'string' ? JSON.stringify(value) : `${value}d`;
-
-const csLiteral = (value: WireValue): string => {
-  if (value === undefined) return 'null';
-  if (typeof value === 'string' || typeof value === 'number') return csScalar(value);
-  return `new object[] { ${value.map(csScalar).join(', ')} }`;
-};
-
+const csScalar = (v: number | string): string =>
+  typeof v === 'string' ? JSON.stringify(v) : `${v}d`;
+const csLiteral = (v: WireValue): string =>
+  v === undefined
+    ? 'null'
+    : typeof v === 'string' || typeof v === 'number'
+      ? csScalar(v)
+      : `new object[] { ${v.map(csScalar).join(', ')} }`;
+const csStringList = (values: readonly string[]): string =>
+  values.map((v) => JSON.stringify(v)).join(', ');
 const unityRuleTuples = (table: WireTable): string =>
   Object.entries(table)
     .map(
-      ([key, rule]) =>
-        `(${JSON.stringify(key)}, ${JSON.stringify(rule.kind)}, ${rule.required}, ${csLiteral(rule.value)})`,
+      ([k, r]) =>
+        `(${JSON.stringify(k)}, ${JSON.stringify(r.kind)}, ${r.required}, ${csLiteral(r.value)})`,
     )
     .join(', ');
-
-const buildUnityWireRules = (tables: readonly WireNamedTable[]): string =>
+const unityRules = (tables: readonly WireNamedTable[]): string =>
   tables
     .map(
       ([name, table]) =>
         `        private static readonly ${RULE_TUPLE}[] ${name} = { ${unityRuleTuples(table)} };`,
     )
     .join('\n');
-
 const unityRuleDict = (tables: Readonly<Record<string, WireTable>>): string =>
-  Object.entries(tables)
-    .map(
-      ([name, table]) =>
-        `[${JSON.stringify(name)}] = new ${RULE_TUPLE}[] { ${unityRuleTuples(table)} }`,
-    )
-    .join(', ');
-
-const csStringList = (values: readonly string[]): string =>
-  values.map((value) => JSON.stringify(value)).join(', ');
+  `new Dictionary<string, ${RULE_TUPLE}[]> { ${Object.entries(tables)
+    .map(([k, t]) => `[${JSON.stringify(k)}] = new ${RULE_TUPLE}[] { ${unityRuleTuples(t)} }`)
+    .join(', ')} }`;
 
 export const buildUnityWire = (): string => {
   const ambientIds = Object.keys(effectRules) as (keyof typeof effectRules)[];
-  const ambientWireBlock = [
-    `private static readonly string[] AmbientIds = { ${csStringList(ambientIds)} };`,
-    `private static readonly string[] RadiusPresets = { ${csStringList(ambientIds.filter((id) => effectRules[id].requiresRadius))} };`,
-    readSdkCoreFile('unity', 'AmbientWire.cs'),
-  ].join('\n        ');
   const limits = Object.entries(GAME_WIRE_LIMITS)
-    .map(([key, value]) => `[${JSON.stringify(key)}] = ${value}d`)
+    .map(([k, v]) => `[${JSON.stringify(k)}] = ${v}d`)
     .join(', ');
+  const worldTables = [
+    ...WIRE_GROUPS.core,
+    ...[...WIRE_GROUPS.ambient].reverse(),
+    ...WIRE_GROUPS.look,
+  ];
   const main = injectRequiredMarkers(
     extractMarkedSection(
       readSdkCoreFile('unity', 'WorldWire.cs'),
@@ -316,50 +298,45 @@ export const buildUnityWire = (): string => {
       [
         '        // @ashfox:world-wire-rules',
         [
-          buildUnityWireRules(
-            pickTables(
-              [...WORLD_CORE_TABLES, ...[...WORLD_AMBIENT_TABLES].reverse(), ...WORLD_LOOK_TABLES],
-              'unity',
-            ),
-          ),
-          `        ${ambientWireBlock}`,
+          unityRules(mapTables(worldTables, 'unity')),
+          `        private static readonly string[] AmbientIds = { ${csStringList(ambientIds)} };`,
+          `        private static readonly string[] RadiusPresets = { ${csStringList(ambientIds.filter((id) => effectRules[id].requiresRadius))} };`,
+          `        ${readSdkCoreFile('unity', 'AmbientWire.cs')}`,
           `        private static readonly string[] TimeStages = { ${csStringList(WORLD_TIME_STAGES)} };`,
         ].join('\n'),
       ],
       [
         '        // @ashfox:game-wire-rules',
         [
-          buildUnityWireRules(pickTables(GAME_ENVELOPE_TABLES, 'unity')),
-          `        private static readonly Dictionary<string, ${RULE_TUPLE}[]> GameAssets = new Dictionary<string, ${RULE_TUPLE}[]> { ${unityRuleDict(GAME_ASSET_WIRES)} };`,
-          `        private static readonly Dictionary<string, ${RULE_TUPLE}[]> GameNested = new Dictionary<string, ${RULE_TUPLE}[]> { ${unityRuleDict(GAME_NESTED_WIRES)} };`,
+          unityRules(mapTables(WIRE_GROUPS.game, 'unity')),
+          `        private static readonly Dictionary<string, ${RULE_TUPLE}[]> GameAssets = ${unityRuleDict(GAME_ASSET_WIRES)};`,
+          `        private static readonly Dictionary<string, ${RULE_TUPLE}[]> GameNested = ${unityRuleDict(GAME_NESTED_WIRES)};`,
           `        private static readonly Dictionary<string, double> GameLimits = new Dictionary<string, double> { ${limits} };`,
         ].join('\n'),
       ],
     ],
   );
+  const cameraLimits = Object.entries(CAMERA_LENS_LIMITS)
+    .map(([k, v]) => `internal const double ${k} = ${v}d;`)
+    .join(' ');
   return [
     main,
     injectRequiredMarker(
       readSdkCoreFile('unity', 'AmbienceWire.cs'),
       '        // @ashfox:ambience-wire-rules',
-      buildUnityWireRules(Object.entries(WORLD_AMBIENCE_WIRES)),
+      unityRules(Object.entries(WORLD_AMBIENCE_WIRES)),
       'AmbienceWire.cs',
     ),
     injectRequiredMarker(
       readSdkCoreFile('unity', 'CameraWire.cs'),
       '        // @ashfox:camera-rules',
-      buildUnityWireRules(pickTables(WORLD_CAMERA_TABLES, 'unity')) +
-        '\n        private static class Limits { ' +
-        Object.entries(CAMERA_LENS_LIMITS)
-          .map(([key, value]) => `internal const double ${key} = ${value}d;`)
-          .join(' ') +
-        ' }',
+      `${unityRules(mapTables(WIRE_GROUPS.camera, 'unity'))}\n        private static class Limits { ${cameraLimits} }`,
       'CameraWire.cs',
     ),
     injectRequiredMarker(
       readSdkCoreFile('unity', 'Water.cs'),
       '        // @ashfox:water-rules',
-      buildUnityWireRules(pickTables([WORLD_WATER_ENTRY], 'unity')),
+      unityRules(mapTables(WIRE_GROUPS.water, 'unity')),
       'Water.cs',
     ),
   ].join('\n');

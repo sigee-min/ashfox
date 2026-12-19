@@ -41,14 +41,11 @@ export function readExportedWaterConfig(
   for (const m of asMats(mats)) {
     const raw = (m?.userData as { ashfoxWater?: Record<string, unknown> } | undefined)?.ashfoxWater;
     if (!raw || typeof raw !== 'object') continue;
-    return {
-      ...(typeof raw.bodyIndex === 'number' ? { bodyIndex: raw.bodyIndex } : {}),
-      ...(typeof raw.flowSpeed === 'number' ? { flowSpeed: raw.flowSpeed } : {}),
-      ...(typeof raw.godRayStrength === 'number' ? { godRayStrength: raw.godRayStrength } : {}),
-      ...(typeof raw.underwaterClarity === 'number'
-        ? { underwaterClarity: raw.underwaterClarity }
-        : {}),
-    };
+    const out: Record<string, number> = {};
+    for (const k of ['bodyIndex', 'flowSpeed', 'godRayStrength', 'underwaterClarity'] as const) {
+      if (typeof raw[k] === 'number') out[k] = raw[k];
+    }
+    return out as AshfoxExportedWaterConfig;
   }
   return undefined;
 }
@@ -246,8 +243,7 @@ function getFloraSwayDepthMaterial(
     released = true;
     byKey!.delete(key);
     for (const t of targets) t.removeEventListener('dispose', release);
-    mat.map = null;
-    mat.alphaMap = null;
+    mat.map = mat.alphaMap = null;
     mat.dispose();
   };
   for (const t of targets) t.addEventListener('dispose', release);
@@ -515,35 +511,33 @@ function matScalarSignature(mat: THREE.Material): string {
   const common = `${alphaMode}|${mat.alphaTest}|${mat.opacity}|${mat.side}|${mat.vertexColors ? 1 : 0}|${mat.blending}|${mat.depthWrite ? 1 : 0}|${mat.depthTest ? 1 : 0}|${mat.alphaToCoverage ? 1 : 0}`;
   const std = mat as THREE.MeshStandardMaterial;
   if (!std.isMeshStandardMaterial) return common;
-  const physical = std as THREE.MeshPhysicalMaterial;
-  const physicalValues = physical.isMeshPhysicalMaterial
+  const p = std as THREE.MeshPhysicalMaterial;
+  const phys = p.isMeshPhysicalMaterial
     ? [
-        physical.ior,
-        physical.specularIntensity,
-        ...physical.specularColor.toArray(),
-        physical.anisotropy,
-        physical.anisotropyRotation,
-        physical.clearcoat,
-        physical.clearcoatRoughness,
-        physical.clearcoatNormalScale.x,
-        physical.clearcoatNormalScale.y,
-        physical.iridescence,
-        physical.iridescenceIOR,
-        ...physical.iridescenceThicknessRange,
-        physical.sheen,
-        physical.sheenRoughness,
-        ...physical.sheenColor.toArray(),
-        physical.transmission,
-        physical.thickness,
-        physical.attenuationDistance,
-        ...physical.attenuationColor.toArray(),
-        physical.dispersion,
+        p.ior,
+        p.specularIntensity,
+        ...p.specularColor.toArray(),
+        p.anisotropy,
+        p.anisotropyRotation,
+        p.clearcoat,
+        p.clearcoatRoughness,
+        p.clearcoatNormalScale.x,
+        p.clearcoatNormalScale.y,
+        p.iridescence,
+        p.iridescenceIOR,
+        ...p.iridescenceThicknessRange,
+        p.sheen,
+        p.sheenRoughness,
+        ...p.sheenColor.toArray(),
+        p.transmission,
+        p.thickness,
+        p.attenuationDistance,
+        ...p.attenuationColor.toArray(),
+        p.dispersion,
       ].join('|')
     : '';
-  const col = std.color?.getHexString() ?? '';
-  const em = std.emissive?.getHexString() ?? '';
   const ns = std.normalScale ? `${std.normalScale.x},${std.normalScale.y}` : '';
-  return `${common}|${col}|${std.roughness}|${std.metalness}|${em}|${std.emissiveIntensity}|${ns}|${std.aoMapIntensity}|${std.envMapIntensity}|${std.flatShading ? 1 : 0}|${physicalValues}`;
+  return `${common}|${std.color?.getHexString() ?? ''}|${std.roughness}|${std.metalness}|${std.emissive?.getHexString() ?? ''}|${std.emissiveIntensity}|${ns}|${std.aoMapIntensity}|${std.envMapIntensity}|${std.flatShading ? 1 : 0}|${phys}`;
 }
 
 function worldMaterialKey(mat: THREE.Material, isLod12: boolean): string {
@@ -667,16 +661,16 @@ export function initPartTextures(
       );
       for (const val of Object.values(mat)) {
         const tex = val as THREE.Texture | null | undefined;
-        if (!tex || !tex.isTexture || seen.has(tex)) continue;
+        if (!tex?.isTexture || seen.has(tex)) continue;
+        const std = mat as THREE.MeshStandardMaterial;
         if (
           isArrBound &&
-          (tex === (mat as THREE.MeshStandardMaterial).map ||
-            tex === (mat as THREE.MeshStandardMaterial).roughnessMap ||
-            tex === (mat as THREE.MeshStandardMaterial).metalnessMap ||
-            tex === (mat as THREE.MeshStandardMaterial).normalMap)
-        ) {
+          (tex === std.map ||
+            tex === std.roughnessMap ||
+            tex === std.metalnessMap ||
+            tex === std.normalMap)
+        )
           continue;
-        }
         seen.add(tex);
         renderer.initTexture(tex);
       }

@@ -247,7 +247,7 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
     if (this.disposed || this.budget.tier === this.tier) return;
     this.tier = this.budget.tier;
     this.tierSpec = LOOK_QUALITY_TIERS[this.tier];
-    if (!this.tierSpec.weatherSplashes) this.hideLayer(this.splashLayer);
+    if (!this.tierSpec.weatherSplashes) this.setLayerState(this.splashLayer, 0, 0);
     if (this.activeKind !== 'none' && this.effects[this.activeKind] !== null) {
       this.syncLayers(this.activeKind, this.activeIntensity);
     }
@@ -363,20 +363,17 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
     this.group.clear();
   }
 
-  private setLayerState(layer: WeatherLayer, intensity: number, count: number): void {
+  private setLayerState(layer: WeatherLayer | undefined, intensity: number, count: number): void {
+    if (!layer) return;
     layer.material.uniforms.uIntensity!.value = count > 0 ? intensity : 0;
     layer.geometry.instanceCount = count;
     layer.mesh.visible = count > 0;
   }
 
-  private hideLayer(layer: WeatherLayer | undefined): void {
-    if (layer) this.setLayerState(layer, 0, 0);
-  }
-
   private hideLayers(): void {
     this.budget.reserveWeather(0);
-    this.hideLayer(this.precipLayer);
-    this.hideLayer(this.splashLayer);
+    this.setLayerState(this.precipLayer, 0, 0);
+    this.setLayerState(this.splashLayer, 0, 0);
     this.visibleParticles = this.visibleSplashes = this.drawCalls = 0;
   }
 

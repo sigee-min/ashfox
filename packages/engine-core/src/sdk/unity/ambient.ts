@@ -8,32 +8,31 @@ import { WORLD_AMBIENT_PRESET_WIRE } from '../../../../library/sdk/spec/ambientW
 import { readSdkCoreFile } from '../library';
 
 const ids = Object.keys(effectRules) as (keyof typeof effectRules)[];
-const list = (ids: readonly string[]) => ids.map((id) => JSON.stringify(id)).join(', ');
+const CAST_BY_KIND: Readonly<Record<string, string>> = {
+  flag: '(bool)',
+  text: '(string)',
+  enum: '(string)',
+};
 
-export const ambientModels = () => {
-  const cases = ids.map((id) => {
-    const { motion, weather } = effectRules[id];
-    return `case "${id}": return new AmbientRule(${id}, ${motion.initSpeedY}f, ${motion.spreadSpeed}f, "${weather}");`;
-  });
-  return readSdkCoreFile('unity', 'AmbientModels.cs')
+export const ambientModels = () =>
+  readSdkCoreFile('unity', 'AmbientModels.cs')
     .replace('// @ashfox:presets', `public WorldAmbientPreset ${ids.join(', ')};`)
     .replace(
       '// @ashfox:binding',
       Object.entries(WORLD_AMBIENT_PRESET_WIRE)
         .filter(([, rule]) => rule.required)
-        .map(([field, { kind }]) => {
-          const cast =
-            kind === 'flag'
-              ? '(bool)'
-              : kind === 'text' || kind === 'enum'
-                ? '(string)'
-                : '(float)(double)';
-          return field + ' = ' + cast + 'row["' + field + '"],';
-        })
+        .map(([f, { kind }]) => `${f} = ${CAST_BY_KIND[kind] ?? '(float)(double)'}row["${f}"],`)
         .join('\n                    '),
     )
-    .replace('// @ashfox:rules', cases.join('\n                '));
-};
+    .replace(
+      '// @ashfox:rules',
+      ids
+        .map((id) => {
+          const { motion, weather } = effectRules[id];
+          return `case "${id}": return new AmbientRule(${id}, ${motion.initSpeedY}f, ${motion.spreadSpeed}f, "${weather}");`;
+        })
+        .join('\n                '),
+    );
 
 export const ambienceModels = () =>
   [
@@ -41,10 +40,10 @@ export const ambienceModels = () =>
       '// @ashfox:ambience-tuning',
       [
         ...Object.entries(WORLD_AMBIENCE_TUNING).map(
-          ([name, value]) => `internal const double ${name} = ${value}d;`,
+          ([k, v]) => `internal const double ${k} = ${v}d;`,
         ),
         `internal const string RainRegion = ${JSON.stringify(AMBIENCE_RAIN_REGION)};`,
-        `internal static readonly string[] Spaces = { ${list(AMBIENCE_ACOUSTIC_SPACES)} };`,
+        `internal static readonly string[] Spaces = { ${AMBIENCE_ACOUSTIC_SPACES.map((id) => JSON.stringify(id)).join(', ')} };`,
       ].join('\n        '),
     ),
     readSdkCoreFile('unity', 'AmbienceGrid.cs'),

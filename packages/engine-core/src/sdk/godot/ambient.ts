@@ -35,7 +35,7 @@ export const ambientTypes = (major: SdkMajor<'godot'>, bake: string): string => 
     softFadeEndM,
     distanceFadeStartM,
     distanceFadeEndM,
-    maxEmittersPerChunk: _maxEmittersPerChunk,
+    maxEmittersPerChunk: _max,
     ...ambientTuning
   } = WORLD_AMBIENT_TUNING;
   const particles = shader('particles.gdshader').replace(/\r\n?/g, '\n');
@@ -60,7 +60,7 @@ export const ambientTypes = (major: SdkMajor<'godot'>, bake: string): string => 
     PARTICLE_FADE: distanceFadeStartM / distanceFadeEndM,
   };
   return Object.entries(values)
-    .map(([key, value]) => 'const ' + key + ' := ' + JSON.stringify(value))
+    .map(([k, v]) => `const ${k} := ${JSON.stringify(v)}`)
     .join('\n');
 };
 

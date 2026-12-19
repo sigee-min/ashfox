@@ -9,29 +9,10 @@ class AshfoxWorldWire:
 
 	static func _whole(v, lo: float) -> bool:
 		# Godot's decimal float parser rounds 9007199254740991.0 down by one.
-		# Convert the exact integer literal to a float instead.
 		return _is_num(v) and float(v) == floorf(float(v)) and float(v) >= lo and float(v) <= float(9007199254740991)
 
-	static func _texts(v) -> bool:
-		if typeof(v) != TYPE_ARRAY:
-			return false
-		for item in v:
-			if typeof(item) != TYPE_STRING or String(item).is_empty():
-				return false
-		return true
-
 	static func _const_ok(v, want) -> bool:
-		if typeof(want) == TYPE_STRING:
-			return typeof(v) == TYPE_STRING and String(v) == String(want)
-		return _is_num(v) and float(v) == float(want)
-
-	static func _enum_ok(v, opts) -> bool:
-		if typeof(opts) != TYPE_ARRAY:
-			return false
-		for opt in opts:
-			if _const_ok(v, opt):
-				return true
-		return false
+		return (typeof(v) == TYPE_STRING and String(v) == String(want)) if typeof(want) == TYPE_STRING else (_is_num(v) and float(v) == float(want))
 
 	static func _vec3(v) -> bool:
 		return typeof(v) == TYPE_ARRAY and v.size() == 3 and _is_num(v[0]) and _is_num(v[1]) and _is_num(v[2])
@@ -39,7 +20,11 @@ class AshfoxWorldWire:
 	static func _kind_ok(v, rule: Array) -> bool:
 		match String(rule[0]):
 			"const": return _const_ok(v, rule[2])
-			"enum": return _enum_ok(v, rule[2])
+			"enum":
+				if typeof(rule[2]) != TYPE_ARRAY: return false
+				for opt in rule[2]:
+					if _const_ok(v, opt): return true
+				return false
 			"text": return typeof(v) == TYPE_STRING and not String(v).is_empty()
 			"flag": return typeof(v) == TYPE_BOOL
 			"positive": return _is_num(v) and float(v) > 0.0
@@ -50,39 +35,36 @@ class AshfoxWorldWire:
 			"vec3": return _vec3(v)
 			"record": return typeof(v) == TYPE_DICTIONARY
 			"list": return typeof(v) == TYPE_ARRAY
-			"texts": return _texts(v)
+			"texts":
+				if typeof(v) != TYPE_ARRAY: return false
+				for item in v:
+					if typeof(item) != TYPE_STRING or String(item).is_empty(): return false
+				return true
 		return false
 
 	static func _record_error(v, wire: Dictionary, label: String, closed: bool) -> String:
-		if typeof(v) != TYPE_DICTIONARY:
-			return "%s must be an object" % label
+		if typeof(v) != TYPE_DICTIONARY: return "%s must be an object" % label
 		if closed:
 			for key in v:
-				if not wire.has(key):
-					return "%s has unknown field '%s'" % [label, key]
+				if not wire.has(key): return "%s has unknown field '%s'" % [label, key]
 		for key in wire:
 			var rule: Array = wire[key]
 			if not v.has(key):
-				if rule[1]:
-					return "%s is missing required field '%s'" % [label, key]
+				if rule[1]: return "%s is missing required field '%s'" % [label, key]
 				continue
-			if not _kind_ok(v[key], rule):
-				return "%s.%s is not a valid %s" % [label, key, rule[0]]
+			if not _kind_ok(v[key], rule): return "%s.%s is not a valid %s" % [label, key, rule[0]]
 		return ""
 
 	static func _chunks_error(chunks: Array, per_axis: int) -> String:
 		var seen := {}
 		for i in range(chunks.size()):
 			var err := _record_error(chunks[i], CHUNK, "chunks[%d]" % i, false)
-			if err != "":
-				return err
+			if err != "": return err
 			var cx: int = int(chunks[i]["cx"])
 			var cz: int = int(chunks[i]["cz"])
-			if cx >= per_axis or cz >= per_axis:
-				return "chunks[%d] (%d, %d) is outside the grid" % [i, cx, cz]
+			if cx >= per_axis or cz >= per_axis: return "chunks[%d] (%d, %d) is outside the grid" % [i, cx, cz]
 			var key: int = cz * per_axis + cx
-			if seen.has(key):
-				return "chunks[%d] duplicates chunk (%d, %d)" % [i, cx, cz]
+			if seen.has(key): return "chunks[%d] duplicates chunk (%d, %d)" % [i, cx, cz]
 			seen[key] = true
 		return ""
 
@@ -224,87 +206,65 @@ class AshfoxWorldWire:
 class AshfoxGameWire:
 	# @ashfox:game-wire-rules
 
-	static func _files_error(files, label: String) -> String:
-		if typeof(files) != TYPE_ARRAY or files.is_empty():
+	static func _game_records_error(items, wire: Dictionary, label: String, non_empty: bool) -> String:
+		if typeof(items) != TYPE_ARRAY or (non_empty and items.is_empty()):
 			return "%s must be a non-empty list" % label
-		for i in range(files.size()):
-			var err := AshfoxWorldWire._record_error(files[i], GAME_FILE, "%s[%d]" % [label, i], true)
-			if err != "":
-				return err
+		for i in range(items.size()):
+			var err := AshfoxWorldWire._record_error(items[i], wire, "%s[%d]" % [label, i], true)
+			if err != "": return err
 		return ""
 
 	static func _collider_item_error(item, label: String) -> String:
-		if typeof(item) != TYPE_DICTIONARY:
-			return "%s must be an object" % label
+		if typeof(item) != TYPE_DICTIONARY: return "%s must be an object" % label
 		var shape = item.get("shape")
-		if typeof(shape) == TYPE_STRING and String(shape) == "capsule":
-			return AshfoxWorldWire._record_error(item, GAME_NESTED["GameColliderCapsule"], label, true)
-		if typeof(shape) == TYPE_STRING and String(shape) == "box":
-			return AshfoxWorldWire._record_error(item, GAME_NESTED["GameColliderBox"], label, true)
+		if typeof(shape) == TYPE_STRING and (String(shape) == "capsule" or String(shape) == "box"):
+			return AshfoxWorldWire._record_error(item, GAME_NESTED["GameColliderCapsule" if String(shape) == "capsule" else "GameColliderBox"], label, true)
 		return "%s.shape must be 'capsule' or 'box'" % label
 
 	static func _colliders_error(raw, label: String) -> String:
 		var err := AshfoxWorldWire._record_error(raw, GAME_NESTED["GameColliderSet"], label, true)
-		if err != "":
-			return err
+		if err != "": return err
 		err = AshfoxWorldWire._record_error(raw["aabb"], GAME_NESTED["GameAabb"], label + ".aabb", true)
-		if err != "":
-			return err
+		if err != "": return err
 		var colliders: Array = raw["colliders"]
 		for i in range(colliders.size()):
 			err = _collider_item_error(colliders[i], "%s.colliders[%d]" % [label, i])
-			if err != "":
-				return err
-		if not raw.has("hitzones"):
-			return ""
-		var hitzones: Array = raw["hitzones"]
-		for i in range(hitzones.size()):
-			err = AshfoxWorldWire._record_error(hitzones[i], GAME_NESTED["GameHitZone"], "%s.hitzones[%d]" % [label, i], true)
-			if err != "":
-				return err
-		return ""
+			if err != "": return err
+		return _game_records_error(raw["hitzones"], GAME_NESTED["GameHitZone"], label + ".hitzones", false) if raw.has("hitzones") else ""
 
 	static func _rig_error(raw, label: String) -> String:
 		var err := AshfoxWorldWire._record_error(raw, GAME_NESTED["GameRig"], label, true)
-		if err != "":
-			return err
+		if err != "": return err
 		var seen := {}
 		for slot in raw["slots"]:
 			var key := String(slot)
-			if seen.has(key):
-				return "%s.slots duplicates slot '%s'" % [label, key]
+			if seen.has(key): return "%s.slots duplicates slot '%s'" % [label, key]
 			seen[key] = true
 		return ""
 
 	static func _crowd_error(raw, label: String) -> String:
 		var err := AshfoxWorldWire._record_error(raw, GAME_NESTED["GameCrowd"], label, true)
-		if err != "":
-			return err
-		if float(raw["width"]) != float(raw["boneCount"]) * 3.0:
-			return "%s.width must equal boneCount * 3" % label
+		if err != "": return err
+		if float(raw["width"]) != float(raw["boneCount"]) * 3.0: return "%s.width must equal boneCount * 3" % label
 		var max_fps: float = float(GAME_LIMITS["crowdMaxFps"])
-		if float(raw["fps"]) > max_fps:
-			return "%s.fps must be <= %d" % [label, int(max_fps)]
+		if float(raw["fps"]) > max_fps: return "%s.fps must be <= %d" % [label, int(max_fps)]
 		if raw.has("normalScale"):
 			for v in raw["normalScale"]:
-				if float(v) < 0.0:
-					return "%s.normalScale entries must be non-negative" % label
+				if float(v) < 0.0: return "%s.normalScale entries must be non-negative" % label
 		var clips: Dictionary = raw["clips"]
 		for name in clips.keys():
 			err = AshfoxWorldWire._record_error(clips[name], GAME_NESTED["GameCrowdClip"], "%s.clips.%s" % [label, name], true)
-			if err != "":
-				return err
+			if err != "": return err
 		return ""
 
 	static func _model_payload_error(asset: Dictionary, label: String) -> String:
-		for i in range(asset["clips"].size()):
-			var err := AshfoxWorldWire._record_error(asset["clips"][i], GAME_NESTED["GameModelClip"], "%s.clips[%d]" % [label, i], true)
-			if err != "": return err
+		var err := _game_records_error(asset["clips"], GAME_NESTED["GameModelClip"], label + ".clips", false)
+		if err != "": return err
 		for check in [["colliders", ""], ["damageState", "GameDamageState"], ["rig", ""], ["armor", "GameArmor"], ["crowd", ""]]:
 			var key: String = check[0]
 			if not asset.has(key): continue
 			var sub := label + "." + key
-			var err := (
+			err = (
 				AshfoxWorldWire._record_error(asset[key], GAME_NESTED[check[1]], sub, true)
 				if check[1] != ""
 				else (_colliders_error(asset[key], sub) if key == "colliders" else (_rig_error(asset[key], sub) if key == "rig" else _crowd_error(asset[key], sub)))
@@ -340,90 +300,69 @@ class AshfoxGameWire:
 			return "" if frames >= min_f else "%s loop requires at least %d delivered frames" % [label, min_f]
 		return "%s.kind must be 'oneshot' or 'loop'" % label
 
-	static func _sound_variant_error(raw, codec: String, ids: Dictionary, label: String) -> String:
-		var err := AshfoxWorldWire._record_error(raw, GAME_NESTED["GameSoundVariant"], label, true)
-		if err != "": return err
-		var id := String(raw["id"])
-		if ids.has(id): return "%s duplicates variant id '%s'" % [label, id]
-		var frames: int = int(raw["frames"])
-		var max_f: int = int(GAME_LIMITS["soundMaxFrames"])
-		if frames > max_f: return "%s.frames must not exceed %d" % [label, max_f]
-		var rate: float = float(GAME_LIMITS["soundSampleRate"])
-		if roundf(float(raw["durationSeconds"]) * rate) != float(frames):
-			return "%s.durationSeconds must equal frames / %d" % [label, int(rate)]
-		err = _playback_error(raw["playback"], frames, label + ".playback")
-		if err != "": return err
-		var want_stream: bool = String(raw["playback"]["kind"]) == "loop" or float(frames) >= float(GAME_LIMITS["soundStreamMinSeconds"]) * rate
-		if bool(raw["stream"]) != want_stream: return "%s.stream does not match playback/duration streaming policy" % label
-		if raw.has("codec") and (codec != "wav" or not bool(raw["stream"])):
-			return "%s.codec override is only valid for streamed variants in wav packs" % label
-		ids[id] = true
-		return ""
-
 	static func _sound_payload_error(asset: Dictionary, label: String) -> String:
 		var variants: Array = asset["variants"]
 		if variants.is_empty(): return "%s.variants must be a non-empty list" % label
 		var codec := String(asset["codec"])
+		var max_f: int = int(GAME_LIMITS["soundMaxFrames"])
+		var rate: float = float(GAME_LIMITS["soundSampleRate"])
+		var stream_frames: float = float(GAME_LIMITS["soundStreamMinSeconds"]) * rate
 		var ids := {}
 		for i in range(variants.size()):
-			var err := _sound_variant_error(variants[i], codec, ids, "%s.variants[%d]" % [label, i])
+			var raw = variants[i]
+			var vlabel := "%s.variants[%d]" % [label, i]
+			var err := AshfoxWorldWire._record_error(raw, GAME_NESTED["GameSoundVariant"], vlabel, true)
 			if err != "": return err
-		return ""
-
-	static func _asset_payload_error(asset: Dictionary, kind: String, label: String) -> String:
-		match kind:
-			"model": return _model_payload_error(asset, label)
-			"structure": return _structure_payload_error(asset, label)
-			"sprite": return _sprite_payload_error(asset, label)
-			"sound": return _sound_payload_error(asset, label)
+			var id := String(raw["id"])
+			if ids.has(id): return "%s duplicates variant id '%s'" % [vlabel, id]
+			var frames: int = int(raw["frames"])
+			if frames > max_f: return "%s.frames must not exceed %d" % [vlabel, max_f]
+			if roundf(float(raw["durationSeconds"]) * rate) != float(frames): return "%s.durationSeconds must equal frames / %d" % [vlabel, int(rate)]
+			err = _playback_error(raw["playback"], frames, vlabel + ".playback")
+			if err != "": return err
+			var want_stream: bool = String(raw["playback"]["kind"]) == "loop" or float(frames) >= stream_frames
+			if bool(raw["stream"]) != want_stream: return "%s.stream does not match playback/duration streaming policy" % vlabel
+			if raw.has("codec") and (codec != "wav" or not bool(raw["stream"])):
+				return "%s.codec override is only valid for streamed variants in wav packs" % vlabel
+			ids[id] = true
 		return ""
 
 	static func _asset_error(asset, label: String, ids: Dictionary) -> String:
 		var kind = asset.get("kind") if typeof(asset) == TYPE_DICTIONARY else null
-		if typeof(kind) != TYPE_STRING or not GAME_ASSETS.has(kind):
-			return "%s.kind is not a known asset kind" % label
+		if typeof(kind) != TYPE_STRING or not GAME_ASSETS.has(kind): return "%s.kind is not a known asset kind" % label
 		var err := AshfoxWorldWire._record_error(asset, GAME_ASSETS[kind], label, true)
+		if err == "": err = _game_records_error(asset["files"], GAME_FILE, label + ".files", true)
 		if err == "":
-			err = _files_error(asset["files"], label + ".files")
-		if err == "":
-			err = _asset_payload_error(asset, String(kind), label)
-		if err != "":
-			return err
+			match String(kind):
+				"model": err = _model_payload_error(asset, label)
+				"structure": err = _structure_payload_error(asset, label)
+				"sprite": err = _sprite_payload_error(asset, label)
+				"sound": err = _sound_payload_error(asset, label)
+		if err != "": return err
 		var id := String(asset["id"])
-		if ids.has(id):
-			return "%s duplicates asset id '%s'" % [label, id]
+		if ids.has(id): return "%s duplicates asset id '%s'" % [label, id]
 		ids[id] = true
 		return ""
-
-	static func _atlas_error(atlas) -> String:
-		var err := AshfoxWorldWire._record_error(atlas, GAME_SPRITE_ATLAS, "spriteAtlas", true)
-		if err == "":
-			err = AshfoxWorldWire._record_error(atlas["image"], GAME_FILE, "spriteAtlas.image", true)
-		if err == "":
-			err = AshfoxWorldWire._record_error(atlas["manifest"], GAME_FILE, "spriteAtlas.manifest", true)
-		return err
 
 	## Returns "" and normalizes sound durations from frames for a valid game asset manifest,
 	## else returns the first wire violation without modifying the document.
 	static func manifest_error(doc) -> String:
 		var err := AshfoxWorldWire._record_error(doc, GAME_MANIFEST, "manifest", true)
-		if err == "" and doc.has("sharedTextures"):
-			err = _files_error(doc["sharedTextures"], "sharedTextures")
+		if err == "" and doc.has("sharedTextures"): err = _game_records_error(doc["sharedTextures"], GAME_FILE, "sharedTextures", true)
 		if err == "" and doc.has("spriteAtlas"):
-			err = _atlas_error(doc["spriteAtlas"])
-		if err != "":
-			return err
+			var atlas = doc["spriteAtlas"]
+			err = AshfoxWorldWire._record_error(atlas, GAME_SPRITE_ATLAS, "spriteAtlas", true)
+			if err == "": err = AshfoxWorldWire._record_error(atlas["image"], GAME_FILE, "spriteAtlas.image", true)
+			if err == "": err = AshfoxWorldWire._record_error(atlas["manifest"], GAME_FILE, "spriteAtlas.manifest", true)
+		if err != "": return err
 		var assets: Array = doc["assets"]
-		if assets.is_empty():
-			return "manifest.assets must be non-empty"
+		if assets.is_empty(): return "manifest.assets must be non-empty"
 		var ids := {}
 		var sound_variants: Array = []
 		for i in range(assets.size()):
 			err = _asset_error(assets[i], "assets[%d]" % i, ids)
-			if err != "":
-				return err
-			if assets[i]["kind"] == "sound":
-				sound_variants.append(assets[i]["variants"])
+			if err != "": return err
+			if assets[i]["kind"] == "sound": sound_variants.append(assets[i]["variants"])
 		var rate: float = float(GAME_LIMITS["soundSampleRate"])
 		for variants in sound_variants:
 			for variant in variants:

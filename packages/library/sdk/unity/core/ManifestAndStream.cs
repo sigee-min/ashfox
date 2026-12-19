@@ -142,12 +142,10 @@ namespace Ashfox.Runtime
             for (int start = 0; start < _matrices.Count; start += MaxBatch)
             {
                 int count = Math.Min(MaxBatch, _matrices.Count - start);
-                _matrices.CopyTo(start, _buffer, 0, count);
-                AshfoxCrowdDrawAdapter.DrawInstancedBatch(_mesh, _subMesh, _material, _buffer, count);
+                _matrices.CopyTo(start, _matBuf, 0, count);
+                AshfoxCrowdDrawAdapter.DrawInstancedBatch(_mesh, _subMesh, _material, _matBuf, count);
             }
         }
-
-        private Matrix4x4[] _buffer => _matBuf;
     }
 
     public readonly struct AshfoxInstanceHandle

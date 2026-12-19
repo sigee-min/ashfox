@@ -51,10 +51,13 @@ func setup(runtime: AshfoxRuntime, id: String, hooks_doc: Dictionary, colliders:
 	var ds: Dictionary = hooks_doc.get("damageState", {})
 	if ds.has("state"):
 		damage_state = str(ds.get("state", "intact"))
-	_anim_player = _find_animation_player(self)
+	_anim_player = null
 	_bones.clear()
-	_index_bones(self)
-	_collect_anchors(hooks_doc)
+	anchors.clear()
+	_index_node(self)
+	for decl in hooks_doc.get("anchors", []):
+		var aid: String = str(decl.get("id", ""))
+		if not aid.is_empty() and not anchors.has(aid): _report_missing_node("anchor_" + aid)
 	_attach_colliders(colliders)
 
 func get_anchor(anchor_id: String) -> Node3D:
@@ -169,12 +172,13 @@ func equip(socket: String, scene_res: PackedScene, equip_id: String = "", hooks_
 	_apply_equipped_offhand_ik()
 	return child
 
-func _index_bones(node: Node) -> void:
-	if node is Node3D and not node.name.begins_with("anchor_") and not node.name.begins_with("hitzone_"):
-		if not _bones.has(node.name):
-			_bones[node.name] = node
+func _index_node(node: Node) -> void:
+	if _anim_player == null and node is AnimationPlayer: _anim_player = node
+	if node is Node3D:
+		if node.name.begins_with("anchor_"): anchors[node.name.substr(7)] = node
+		elif not node.name.begins_with("hitzone_") and not _bones.has(node.name): _bones[node.name] = node
 	for child in node.get_children():
-		_index_bones(child)
+		_index_node(child)
 
 func _relative_to_ancestor(node: Node3D, ancestor: Node3D) -> Transform3D:
 	var t := Transform3D.IDENTITY
@@ -357,27 +361,11 @@ func trigger_event_cue(cue_name: String, anchor_id: String = "", payload: Dictio
 	cue_triggered.emit(cue_name, anchor.global_position, payload)
 
 func _find_animation_player(root: Node) -> AnimationPlayer:
-	if root is AnimationPlayer:
-		return root
+	if root is AnimationPlayer: return root
 	for child in root.get_children():
 		var found := _find_animation_player(child)
-		if found != null:
-			return found
+		if found != null: return found
 	return null
-
-func _collect_anchors(hooks_doc: Dictionary) -> void:
-	anchors.clear()
-	_scan_anchor_nodes(self)
-	for decl in hooks_doc.get("anchors", []):
-		var aid: String = str(decl.get("id", ""))
-		if not aid.is_empty() and not anchors.has(aid):
-			_report_missing_node("anchor_" + aid)
-
-func _scan_anchor_nodes(node: Node) -> void:
-	if node is Node3D and node.name.begins_with("anchor_"):
-		anchors[node.name.substr(7)] = node
-	for child in node.get_children():
-		_scan_anchor_nodes(child)
 
 # @ashfox:actor_collision
 

@@ -214,28 +214,33 @@ interface ParticleRuntimeScratch {
   cullValid: boolean;
 }
 
-function writeParticleEmitterRow(
+function packAmbientEmitter(
   data: Float32Array,
   row: number,
+  bucketIndex: number,
   emitter: WorldAmbientEmitter,
   preset: WorldAmbientPreset,
   kinematics: AmbientEngineKinematics,
   tuning: AmbientTuningSpec,
   c: THREE.Color,
-): void {
+): PackedAmbientEmitter {
   const isPoint = emitter.shape === 'point';
-  const r = emitter.radius ?? tuning.pointRadiusM;
+  const radius = emitter.radius ?? tuning.pointRadiusM;
+  const [minX, minY, minZ] = isPoint ? emitter.position : emitter.min;
+  const [maxX, maxY, maxZ] = isPoint ? emitter.position : emitter.max;
+  const m = emitter.stageMask;
   c.set(preset.colorStart);
   const [sr, sg, sb] = [c.r, c.g, c.b];
   c.set(preset.colorEnd);
-  const m = emitter.stageMask;
   data.set(
     [
-      ...(isPoint ? emitter.position : emitter.min),
+      minX,
+      minY,
+      minZ,
       AMBIENT_EMITTER_SHAPES.indexOf(emitter.shape),
-      isPoint ? r : emitter.max[0] - emitter.min[0],
-      isPoint ? r : emitter.max[1] - emitter.min[1],
-      isPoint ? r : emitter.max[2] - emitter.min[2],
+      isPoint ? radius : maxX - minX,
+      isPoint ? radius : maxY - minY,
+      isPoint ? radius : maxZ - minZ,
       lifeHash(emitter.seed, row),
       preset.lifetime,
       preset.sizeStart,
@@ -265,16 +270,6 @@ function writeParticleEmitterRow(
     ],
     row * PARTICLE_TEX_COLS * 4,
   );
-}
-
-function buildPackedAmbientEmitter(
-  row: number,
-  bucketIndex: number,
-  emitter: WorldAmbientEmitter,
-  preset: WorldAmbientPreset,
-  kinematics: AmbientEngineKinematics,
-  tuning: AmbientTuningSpec,
-): PackedAmbientEmitter {
   const t = Math.max(preset.lifetime, 0.05);
   const k = Math.max(preset.drag, 0);
   const x = k * t;
@@ -285,52 +280,21 @@ function buildPackedAmbientEmitter(
     d1 = decay / k;
     d2 = (x - decay) / (k * k);
   }
-  const horizSpread = Math.abs(kinematics.spreadSpeed) * d1;
   const vy0 = kinematics.initSpeedY * 0.75;
   const vy1 = kinematics.initSpeedY * 1.25;
   const dispMinY = Math.min(0, vy0, vy1) * d1 + Math.min(0, preset.buoyancy * d2);
   const dispMaxY = Math.max(0, vy0, vy1) * d1 + Math.max(0, preset.buoyancy * d2);
   const curlPad = 4 * Math.max(0, preset.curlStrength) * Math.min(1, t * 0.85);
-  const isPoint = emitter.shape === 'point';
-  const radius = emitter.radius ?? tuning.pointRadiusM;
-  const radiusBoost = isPoint ? Math.min(1.8, Math.max(1.0, radius / 0.5)) : 1.0;
-  const spritePad = 1.45 * Math.max(preset.sizeStart, preset.sizeEnd, 0) * radiusBoost * 1.2;
-  const padXZ = horizSpread + curlPad;
-  const windExtentFactor =
-    Math.max(0, preset.windCoupling * tuning.windCouplingScale) * Math.max(t - d1, 0);
-
-  const [minX, minY, minZ] = isPoint ? emitter.position : emitter.min;
-  const [maxX, maxY, maxZ] = isPoint ? emitter.position : emitter.max;
+  const padXZ = Math.abs(kinematics.spreadSpeed) * d1 + curlPad;
   const spawnXZ = isPoint ? radius * 0.5 : 0;
-  const spawnMinY = isPoint ? -radius * 0.1 : 0;
-  const spawnMaxY = isPoint
-    ? maxY + radius * 0.1
-    : emitter.shape === 'surface'
-      ? minY + Math.min(maxY - minY, 0.35)
-      : maxY;
   const rawCount = preset.spawnRate * preset.lifetime * emitter.rateScale;
-  const baseCount = isPoint
-    ? Math.max(1, Math.min(tuning.pointParticleCap, Math.round(rawCount)))
-    : Math.max(
-        1,
-        Math.min(
-          tuning.volumeParticleCap,
-          Math.round(
-            rawCount *
-              Math.min(
-                tuning.volumeScaleMax,
-                Math.max(
-                  tuning.volumeScaleMin,
-                  Math.sqrt(
-                    (Math.max(1, emitter.max[0] - emitter.min[0]) *
-                      Math.max(1, emitter.max[2] - emitter.min[2])) /
-                      tuning.volumeAreaM2,
-                  ),
-                ),
-              ),
-          ),
-        ),
-      );
+  const areaScale = Math.min(
+    tuning.volumeScaleMax,
+    Math.max(
+      tuning.volumeScaleMin,
+      Math.sqrt((Math.max(1, maxX - minX) * Math.max(1, maxZ - minZ)) / tuning.volumeAreaM2),
+    ),
+  );
   return {
     row,
     bucketIndex,
@@ -339,8 +303,10 @@ function buildPackedAmbientEmitter(
       preset.initSpeedY === undefined
         ? effectRules[emitter.preset].weather
         : (preset.condition ?? ''),
-    stageMask: emitter.stageMask,
-    baseCount,
+    stageMask: m,
+    baseCount: isPoint
+      ? Math.max(1, Math.min(tuning.pointParticleCap, Math.round(rawCount)))
+      : Math.max(1, Math.min(tuning.volumeParticleCap, Math.round(rawCount * areaScale))),
     distMinX: minX,
     distMinY: minY,
     distMinZ: minZ,
@@ -348,13 +314,25 @@ function buildPackedAmbientEmitter(
     distMaxY: maxY,
     distMaxZ: maxZ,
     boundMinX: minX - spawnXZ - padXZ,
-    boundMinY: minY + spawnMinY + dispMinY - curlPad,
+    boundMinY: minY + (isPoint ? -radius * 0.1 : 0) + dispMinY - curlPad,
     boundMinZ: minZ - spawnXZ - padXZ,
     boundMaxX: maxX + spawnXZ + padXZ,
-    boundMaxY: spawnMaxY + dispMaxY + curlPad,
+    boundMaxY:
+      (isPoint
+        ? maxY + radius * 0.1
+        : emitter.shape === 'surface'
+          ? minY + Math.min(maxY - minY, 0.35)
+          : maxY) +
+      dispMaxY +
+      curlPad,
     boundMaxZ: maxZ + spawnXZ + padXZ,
-    spritePad,
-    windExtentFactor,
+    spritePad:
+      1.45 *
+      Math.max(preset.sizeStart, preset.sizeEnd, 0) *
+      (isPoint ? Math.min(1.8, Math.max(1.0, radius / 0.5)) : 1.0) *
+      1.2,
+    windExtentFactor:
+      Math.max(0, preset.windCoupling * tuning.windCouplingScale) * Math.max(t - d1, 0),
   };
 }
 
@@ -737,10 +715,9 @@ export function createWorldParticlesController(
         maxPossible: 0,
       });
     }
-    const item = buildPackedAmbientEmitter(i, bIdx, em, preset, kinematics, tuning);
+    const item = packAmbientEmitter(texData, i, bIdx, em, preset, kinematics, tuning, colorScratch);
     packed.push(item);
     bucketSpecs[bIdx]!.maxPossible += item.baseCount;
-    writeParticleEmitterRow(texData, i, em, preset, kinematics, tuning, colorScratch);
   }
   emitterTex.needsUpdate = true;
 

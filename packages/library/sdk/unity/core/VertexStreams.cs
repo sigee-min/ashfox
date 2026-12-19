@@ -31,33 +31,22 @@
                         {
                             for (int j = 0; j < lim; j++) dst[(b + g + j) * stride + k] = (byte)prev;
                         }
-                        else if (bits == 1)
+                        else if (bits == 3)
                         {
-                            int pack = pos; pos += 4;
                             for (int j = 0; j < 16; j++)
                             {
-                                int d = (src[pack + (j >> 2)] >> (6 - (j & 3) * 2)) & 3;
-                                if (d == 3) d = src[pos++];
-                                prev = (prev + UnzigzagByte(d)) & 0xFF;
-                                if (j < lim) dst[(b + g + j) * stride + k] = (byte)prev;
-                            }
-                        }
-                        else if (bits == 2)
-                        {
-                            int pack = pos; pos += 8;
-                            for (int j = 0; j < 16; j++)
-                            {
-                                int d = (src[pack + (j >> 1)] >> (4 - (j & 1) * 4)) & 15;
-                                if (d == 15) d = src[pos++];
-                                prev = (prev + UnzigzagByte(d)) & 0xFF;
+                                prev = (prev + UnzigzagByte(src[pos++])) & 0xFF;
                                 if (j < lim) dst[(b + g + j) * stride + k] = (byte)prev;
                             }
                         }
                         else
                         {
+                            int pack = pos, bw = bits * 2, mask = (1 << bw) - 1, perByte = 8 / bw;
+                            pos += bw * 2;
                             for (int j = 0; j < 16; j++)
                             {
-                                int d = src[pos++];
+                                int d = (src[pack + j / perByte] >> (8 - bw - (j % perByte) * bw)) & mask;
+                                if (d == mask) d = src[pos++];
                                 prev = (prev + UnzigzagByte(d)) & 0xFF;
                                 if (j < lim) dst[(b + g + j) * stride + k] = (byte)prev;
                             }

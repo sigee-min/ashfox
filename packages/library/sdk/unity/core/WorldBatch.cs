@@ -12,12 +12,18 @@
             return meta != null && !string.IsNullOrEmpty(meta.ashfoxRole) ? meta.ashfoxRole : "";
         }
 
-        public static bool IsUnderRole(Transform t, Transform stop, string role)
+        private static bool AnyAncestor(Transform t, Transform stop, Func<AshfoxNodeMeta, bool> pred)
         {
             for (var cur = t; cur != null && cur != stop; cur = cur.parent)
-                if (ReadAshfoxRole(cur) == role) return true;
+            {
+                var meta = cur.GetComponent<AshfoxNodeMeta>();
+                if (meta != null && pred(meta)) return true;
+            }
             return false;
         }
+
+        public static bool IsUnderRole(Transform t, Transform stop, string role) =>
+            AnyAncestor(t, stop, m => m.ashfoxRole == role);
 
         public static Transform FindInstancedScatterOwner(Transform t)
         {
@@ -29,22 +35,11 @@
             return null;
         }
 
-        public static bool IsUnderLodTier(Transform t, Transform stop, int tier)
-        {
-            for (var cur = t; cur != null && cur != stop; cur = cur.parent)
-                if (ReadAshfoxTier(cur) == tier) return true;
-            return false;
-        }
+        public static bool IsUnderLodTier(Transform t, Transform stop, int tier) =>
+            AnyAncestor(t, stop, m => m.ashfoxTier >= 0 && m.ashfoxTier <= 2 && m.ashfoxTier == tier);
 
-        public static bool HasNoShadowMeta(Transform t, Transform stop)
-        {
-            for (var cur = t; cur != null && cur != stop; cur = cur.parent)
-            {
-                var meta = cur.GetComponent<AshfoxNodeMeta>();
-                if (meta != null && meta.hasCastShadow && !meta.ashfoxCastShadow) return true;
-            }
-            return false;
-        }
+        public static bool HasNoShadowMeta(Transform t, Transform stop) =>
+            AnyAncestor(t, stop, m => m.hasCastShadow && !m.ashfoxCastShadow);
 
         public static bool IsGroundFloraRenderer(Renderer r)
         {
@@ -112,14 +107,8 @@
         public static bool ShouldDisableShadows(Renderer r, Transform stop)
         {
             if (r == null) return false;
-            for (var cur = r.transform; cur != null && cur != stop; cur = cur.parent)
-            {
-                var meta = cur.GetComponent<AshfoxNodeMeta>();
-                if (meta == null) continue;
-                if ((meta.hasCastShadow && !meta.ashfoxCastShadow) || meta.ashfoxTier == 2) return true;
-                string role = meta.ashfoxRole;
-                if (role == "horizon" || role == "interior_props" || role == "flora_ground") return true;
-            }
+            if (AnyAncestor(r.transform, stop, m => (m.hasCastShadow && !m.ashfoxCastShadow) || m.ashfoxTier == 2 || m.ashfoxRole == "horizon" || m.ashfoxRole == "interior_props" || m.ashfoxRole == "flora_ground"))
+                return true;
             foreach (var m in r.sharedMaterials)
                 if (m != null && NormalizeMaterialName(m.name) == "world_flora_mask") return true;
             return false;

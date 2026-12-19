@@ -68,13 +68,10 @@ func register_audio_stream(sound_id: String, stream: AudioStream) -> void:
 	_registered_audio[sound_id] = stream
 
 func _audio_stream(sound_id: String) -> AudioStream:
-	if _registered_audio.has(sound_id):
-		return _registered_audio[sound_id]
-	return _loaded_audio.get(sound_id)
+	return _registered_audio[sound_id] if _registered_audio.has(sound_id) else _loaded_audio.get(sound_id)
 
 func _prepare_sound(sound_id: String) -> void:
-	if _audio_stream(sound_id) == null:
-		load_audio_stream(sound_id, _manifest_dir)
+	if _audio_stream(sound_id) == null: load_audio_stream(sound_id, _manifest_dir)
 
 func _primary_variant(sound_id: String) -> Dictionary:
 	var variants: Array = _assets_by_id.get(sound_id, {}).get("variants", [])
@@ -86,24 +83,15 @@ func is_streamed(sound_id: String) -> bool:
 
 func variant_codec(sound_id: String) -> String:
 	var codec: String = str(_primary_variant(sound_id).get("codec", ""))
-	if codec.is_empty():
-		codec = str(_assets_by_id.get(sound_id, {}).get("codec", "wav"))
-	return codec
+	return codec if not codec.is_empty() else str(_assets_by_id.get(sound_id, {}).get("codec", "wav"))
 
 func load_audio_stream(sound_id: String, base_dir: String) -> AudioStream:
-	if _registered_audio.has(sound_id):
-		return _registered_audio[sound_id]
+	if _registered_audio.has(sound_id): return _registered_audio[sound_id]
 	var file: String = str(_primary_variant(sound_id).get("file", ""))
-	if file.is_empty():
-		return null
+	if file.is_empty(): return null
 	var path := base_dir.path_join(file)
-	var stream: AudioStream = null
-	if variant_codec(sound_id) == "ogg":
-		stream = AudioStreamOggVorbis.load_from_file(path)
-	else:
-		stream = AudioStreamWAV.load_from_file(path)
-	if stream == null:
-		return null
+	var stream: AudioStream = AudioStreamOggVorbis.load_from_file(path) if variant_codec(sound_id) == "ogg" else AudioStreamWAV.load_from_file(path)
+	if stream == null: return null
 	stream.set_meta("ashfox_stream", is_streamed(sound_id))
 	_loaded_audio[sound_id] = stream
 	return stream
@@ -159,8 +147,7 @@ func apply_vfx_materials(vfx_id: String, root: Node) -> void:
 
 func _instantiate_vfx(vfx_id: String, scene_res: PackedScene) -> Node3D:
 	var node := scene_res.instantiate() as Node3D
-	if node != null:
-		apply_vfx_materials(vfx_id, node)
+	if node != null: apply_vfx_materials(vfx_id, node)
 	return node
 
 func register_model_glb(asset_id: String, glb_path: String) -> void:

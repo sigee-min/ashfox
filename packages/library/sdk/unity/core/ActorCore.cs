@@ -62,16 +62,14 @@
             _bones.Clear(); _anchors.Clear(); _damageNodes.Clear(); _renderers.Clear();
             foreach (var tr in GetComponentsInChildren<Transform>(true))
             {
-                if (!_bones.ContainsKey(tr.name)) _bones[tr.name] = tr;
-                if (tr.name.StartsWith("anchor_", StringComparison.Ordinal)) _anchors[tr.name.Substring(7)] = tr;
-                if (IsDamageNode(tr.name)) _damageNodes.Add(tr);
+                string n = tr.name;
+                if (!_bones.ContainsKey(n)) _bones[n] = tr;
+                if (n.StartsWith("anchor_", StringComparison.Ordinal)) _anchors[n.Substring(7)] = tr;
+                if (n.EndsWith("_intact", StringComparison.Ordinal) || n.EndsWith("_damaged", StringComparison.Ordinal) || n.EndsWith("_destroyed", StringComparison.Ordinal)) _damageNodes.Add(tr);
                 var r = tr.GetComponent<Renderer>();
                 if (r != null) _renderers.Add(r);
             }
         }
-
-        private static bool IsDamageNode(string name) =>
-            name.EndsWith("_intact", StringComparison.Ordinal) || name.EndsWith("_damaged", StringComparison.Ordinal) || name.EndsWith("_destroyed", StringComparison.Ordinal);
 
         private void ValidateAnchors(AshfoxHooksDocument hooks)
         {

@@ -162,6 +162,14 @@ export function createActorInstance(
     }
   };
 
+  const validateChildArmor = (socket: string, child: AshfoxActor): THREE.Object3D =>
+    validateEquipBinding(
+      anchors,
+      hostRig,
+      socket,
+      readAshfoxArmorMeta(child.root, undefined, socket) ?? child.armor,
+    );
+
   const commitEquippedChild = (
     socket: string,
     mount: THREE.Object3D,
@@ -185,17 +193,6 @@ export function createActorInstance(
     prev.dispose();
     equipped.delete(socket);
     applyEquippedOffhandIk(root, anchors, indexActorBones(root), equipped);
-  };
-
-  const disposeStaged = (staged: readonly { readonly child: AshfoxActor | null }[]): void => {
-    for (const item of staged) item.child?.dispose();
-  };
-
-  const toggleDamageVisibility = (nextState: AshfoxDamageStateKind): void => {
-    root.traverse((obj) => {
-      const m = /^(?:damage_|.+_)(intact|damaged|destroyed)$/.exec(obj.name);
-      if (m) obj.visible = m[1] === nextState;
-    });
   };
 
   const disposeClonedSkeletons = (target: THREE.Object3D): void => {
@@ -304,7 +301,10 @@ export function createActorInstance(
         commitDamageTemplate(next, target, nextAnchors);
       }
       currentDamageState = nextState;
-      toggleDamageVisibility(nextState);
+      root.traverse((obj) => {
+        const m = /^(?:damage_|.+_)(intact|damaged|destroyed)$/.exec(obj.name);
+        if (m) obj.visible = m[1] === nextState;
+      });
       if (nextState !== 'intact') {
         if (targetMeta?.breakVfx) void services.spawnVfx(targetMeta.breakVfx, root, soundOwner);
         if (targetMeta?.breakSound)
@@ -341,7 +341,7 @@ export function createActorInstance(
           child.dispose();
           return null;
         }
-        const targetMount = validateEquipBinding(anchors, hostRig, socket, childArmor);
+        const targetMount = validateChildArmor(socket, child);
         commitEquippedChild(socket, targetMount, child);
       } catch (err) {
         child.dispose();
@@ -352,7 +352,8 @@ export function createActorInstance(
     },
     async equipArmorSet(pieces) {
       const entries = Object.entries(pieces);
-      assertNotDisposed(entries[0]?.[0] ?? 'armor_set');
+      const lead = entries[0]?.[0] ?? 'armor_set';
+      assertNotDisposed(lead);
       for (const [socket] of entries) resolveSocketMount(anchors, socket);
       const tokens = new Map<string, number>();
       for (const [socket] of entries) tokens.set(socket, equipGen.next(socket));
@@ -360,51 +361,38 @@ export function createActorInstance(
       const isSetCurrent = (): boolean =>
         entries.every(([s]) => equipGen.isCurrent(s, tokens.get(s)!)) &&
         armorEpoch === armorUnequipSeq;
-      const staged: { socket: string; child: AshfoxActor | null }[] = [];
-      let committed: { socket: string; mount: THREE.Object3D; child: AshfoxActor | null }[];
+      const staged: { socket: string; mount: THREE.Object3D; child: AshfoxActor | null }[] = [];
       try {
         for (const [socket, assetId] of entries) {
           if (assetId === null) {
-            staged.push({ socket, child: null });
+            staged.push({ socket, mount: resolveSocketMount(anchors, socket), child: null });
             continue;
           }
           const child = await spawnChild(assetId);
-          staged.push({ socket, child });
+          staged.push({ socket, mount: anchors[socket]!, child });
           assertNotDisposed(socket);
           if (!isSetCurrent()) {
-            disposeStaged(staged);
+            for (const item of staged) item.child?.dispose();
             return {};
           }
-          validateEquipBinding(
-            anchors,
-            hostRig,
-            socket,
-            readAshfoxArmorMeta(child.root, undefined, socket) ?? child.armor,
-          );
+          validateChildArmor(socket, child);
         }
-        assertNotDisposed(entries[0]?.[0] ?? 'armor_set');
+        assertNotDisposed(lead);
         if (!isSetCurrent()) {
-          disposeStaged(staged);
+          for (const item of staged) item.child?.dispose();
           return {};
         }
-        committed = staged.map(({ socket, child }) => ({
-          socket,
-          mount: child
-            ? validateEquipBinding(
-                anchors,
-                hostRig,
-                socket,
-                readAshfoxArmorMeta(child.root, undefined, socket) ?? child.armor,
-              )
-            : resolveSocketMount(anchors, socket),
-          child,
-        }));
+        for (const item of staged) {
+          item.mount = item.child
+            ? validateChildArmor(item.socket, item.child)
+            : resolveSocketMount(anchors, item.socket);
+        }
       } catch (err) {
-        disposeStaged(staged);
+        for (const item of staged) item.child?.dispose();
         throw err;
       }
       const result: Record<string, AshfoxActor | null> = {};
-      for (const { socket, mount, child } of committed) {
+      for (const { socket, mount, child } of staged) {
         commitEquippedChild(socket, mount, child);
         result[socket] = child;
       }

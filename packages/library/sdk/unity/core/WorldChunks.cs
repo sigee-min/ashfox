@@ -171,11 +171,9 @@
         }
         private static void BindWaterMaterial(ResolvedWater r, Material m)
         {
-            static Vector4 Rgb(float[] v) => new Vector4(v[0], v[1], v[2], 0);
             m.name = r.id + " (" + r.kind + ", " + r.preset + ")";
-            m.SetVector("_Extinction", Rgb(r.extinctionPerMeter));
-            m.SetVector("_ShoreExtinction", Rgb(r.shoreExtinctionPerMeter));
-            m.SetVector("_ScatterAlbedo", Rgb(r.scatterAlbedo));
+            foreach (var (k, v) in new (string, float[])[] { ("_Extinction", r.extinctionPerMeter), ("_ShoreExtinction", r.shoreExtinctionPerMeter), ("_ScatterAlbedo", r.scatterAlbedo) })
+                m.SetVector(k, new Vector4(v[0], v[1], v[2], 0));
             foreach (var (k, v) in new (string, float)[] {
                 ("_FresnelF0", r.fresnelF0), ("_FresnelMax", r.fresnelMax), ("_MinAlpha", r.minSurfaceAlpha),
                 ("_Roughness", r.ggxRoughness), ("_ToksvigDistance", r.toksvigDistMeters), ("_ToksvigGain", r.toksvigRoughnessGain),

@@ -266,38 +266,24 @@
 		_water_grid_y.clear()
 		_chunk_meta_by_key.clear()
 		manifest = {}
-		_release_world_nodes()
-
-	func _release_world_nodes() -> void:
 		for sn in _settlement_nodes:
-			if sn != null and is_instance_valid(sn):
-				sn.queue_free()
+			if sn != null and is_instance_valid(sn): sn.queue_free()
 		_settlement_nodes.clear()
 		for k in _chunks.keys():
 			var entry: Dictionary = _chunks[k]
 			var cb = entry.get("collider_body", null)
-			if cb != null and is_instance_valid(cb):
-				cb.queue_free()
+			if cb != null and is_instance_valid(cb): cb.queue_free()
 			var n = entry.get("node", null)
-			if n != null and is_instance_valid(n):
-				n.queue_free()
+			if n != null and is_instance_valid(n): n.queue_free()
 		_chunks.clear()
-		if root != null and is_instance_valid(root):
-			root.queue_free()
+		if root != null and is_instance_valid(root): root.queue_free()
 		root = null
 
 	func _release_world_materials() -> void:
 		_water_shader = null
-		_water_by_body.clear()
 		_water_material = null
-		_water_meshes.clear()
-		_water_shader_mats.clear()
-		_water_base_mats.clear()
-		_water_mat_refs.clear()
-		_flora_mats.clear()
-		_flora_slots.clear()
-		_static_materials.clear()
-		_material_refs.clear()
-		_baked_materials.clear()
 		_terrain_material = null
-		_terrain_arr_mats.clear()
+		for arr in [_water_meshes, _water_shader_mats, _water_base_mats, _flora_mats, _terrain_arr_mats]:
+			arr.clear()
+		for dict in [_water_by_body, _water_mat_refs, _flora_slots, _static_materials, _material_refs, _baked_materials]:
+			dict.clear()
