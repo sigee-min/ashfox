@@ -118,7 +118,15 @@ assert.equal(
 );
 
 const defPng = testAtlas().baseColorPng.bytes;
-assert.equal(Buffer.compare(defPng, testAtlas(DEFAULT_ASHFOX_SETTINGS).baseColorPng.bytes), 0);
+// #3033: world terrain defaults to TERRAIN_TILE_PX (256) while DEFAULT_ASHFOX_SETTINGS.blocks.tilePx stays 128.
+const { tilePx: _blockTilePx, ...defaultWorldBlocks } = DEFAULT_ASHFOX_SETTINGS.blocks;
+assert.equal(
+  Buffer.compare(
+    defPng,
+    testAtlas({ ...DEFAULT_ASHFOX_SETTINGS, blocks: defaultWorldBlocks }).baseColorPng.bytes,
+  ),
+  0,
+);
 const decoded = decodePngBytesRgba(testAtlas({ blocks: { noiseStrength: 0 } }).baseColorPng.bytes);
 assert.ok(decoded);
 // terracotta is noise-only (fbm + fbm); grass_top now uses the structural turf kernel.
