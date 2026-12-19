@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ENCOUNTER_SEED_MIX, ENCOUNTER_XORSHIFT } from '../../spec/runtime';
 import { attachLodTiers } from './helpers';
-import { isWorldWaterMesh } from './worldFlora';
+import { isWorldWaterMesh } from './worldWaterMount';
 import type {
   AshfoxWorldChunkMeta,
   AshfoxWorldEncounterRoll,

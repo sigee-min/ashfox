@@ -7,10 +7,9 @@ import type { LookQualityTier } from '../../spec/look';
 import { readWorldManifest } from '../../spec/worldManifest';
 import { collectRootMeshes, resolveRelUrl } from './helpers';
 import type { AshfoxManifest } from './types';
-import { createWaterSurfaceRegistry } from './worldWaterMount';
+import { bindChunkWaterMeshes, createWaterSurfaceRegistry } from './worldWaterMount';
 import { createAshfoxWorldAtmosphere } from './worldAtmo';
 import {
-  bindChunkWaterMeshes,
   deduplicateWorldMaterials,
   initPartTextures,
   releaseFloraDepthMaterials,
