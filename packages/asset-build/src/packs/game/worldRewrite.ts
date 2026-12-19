@@ -58,22 +58,7 @@ const appendChunkToProp = (prop: PropRewriteTarget, bytes: Uint8Array): number =
 
 type AccessorSpan = NonNullable<ReturnType<typeof accessorByteSpan>>;
 
-const indexAccessorSpans = (gltf: GlbJson): Map<number, AccessorSpan[]> => {
-  const byView = new Map<number, AccessorSpan[]>();
-  (gltf.accessors ?? []).forEach((_, idx) => {
-    const span = accessorByteSpan(gltf, idx);
-    if (!span) return;
-    const spans = byView.get(span.bv) ?? [];
-    spans.push(span);
-    byView.set(span.bv, spans);
-  });
-  return byView;
-};
-
-const validLaneSpan = ({ stride, start, elemBytes }: AccessorSpan): boolean =>
-  stride === undefined || (stride > 0 && stride <= 256 && (start % stride) + elemBytes <= stride);
-
-const indexLaneSpans = (spans: readonly AccessorSpan[]): Map<number, AccessorSpan[]> => {
+const markLaneOverlaps = (spans: readonly AccessorSpan[], overlapping: Set<number>): void => {
   const lanes = new Map<number, AccessorSpan[]>();
   for (const span of spans) {
     const start = span.stride ? span.start % span.stride : 0;
@@ -84,47 +69,51 @@ const indexLaneSpans = (spans: readonly AccessorSpan[]): Map<number, AccessorSpa
       lanes.set(lane, list);
     }
   }
-  return lanes;
-};
-
-const markOverlappingSpans = (spans: AccessorSpan[], overlapping: Set<number>): void => {
-  spans.sort((a, b) => a.start - b.start);
-  let precedingEnd = -Infinity;
-  for (let i = 0; i < spans.length; i += 1) {
-    const span = spans[i]!;
-    if (precedingEnd > span.start || (spans[i + 1]?.start ?? Infinity) < span.end) {
-      overlapping.add(span.idx);
+  for (const lane of lanes.values()) {
+    if (lane.length <= 1) continue;
+    lane.sort((a, b) => a.start - b.start);
+    let precedingEnd = -Infinity;
+    for (let i = 0; i < lane.length; i += 1) {
+      const span = lane[i]!;
+      if (precedingEnd > span.start || (lane[i + 1]?.start ?? Infinity) < span.end) {
+        overlapping.add(span.idx);
+      }
+      precedingEnd = Math.max(precedingEnd, span.end);
     }
-    precedingEnd = Math.max(precedingEnd, span.end);
   }
-};
-
-const protectedBufferViews = (gltf: GlbJson): Set<number> => {
-  const protectedViews = new Set<number>();
-  for (const img of gltf.images ?? []) {
-    if (img.bufferView !== undefined) protectedViews.add(img.bufferView);
-  }
-  for (const acc of gltf.accessors ?? []) {
-    if (acc.sparse?.indices) protectedViews.add(acc.sparse.indices.bufferView);
-    if (acc.sparse?.values) protectedViews.add(acc.sparse.values.bufferView);
-  }
-  return protectedViews;
 };
 
 // Interleaved lanes are bounded by glTF's maximum stride, so sorting intervals
 // once per lane avoids pairwise full-accessor scans even for densely aliased views.
 const indexNonExclusiveAccessors = (gltf: GlbJson): Set<number> => {
   const overlapping = new Set<number>();
-  const protectedViews = protectedBufferViews(gltf);
-  for (const [view, spans] of indexAccessorSpans(gltf)) {
-    if (protectedViews.has(view) || !spans.every(validLaneSpan)) {
+  const protectedViews = new Set<number>();
+  for (const img of gltf.images ?? []) {
+    if (img.bufferView !== undefined) protectedViews.add(img.bufferView);
+  }
+  const byView = new Map<number, AccessorSpan[]>();
+  (gltf.accessors ?? []).forEach((acc, idx) => {
+    if (acc.sparse?.indices) protectedViews.add(acc.sparse.indices.bufferView);
+    if (acc.sparse?.values) protectedViews.add(acc.sparse.values.bufferView);
+    const span = accessorByteSpan(gltf, idx);
+    if (!span) return;
+    const spans = byView.get(span.bv) ?? [];
+    spans.push(span);
+    byView.set(span.bv, spans);
+  });
+  for (const [view, spans] of byView) {
+    if (
+      protectedViews.has(view) ||
+      !spans.every(
+        ({ stride, start, elemBytes }) =>
+          stride === undefined ||
+          (stride > 0 && stride <= 256 && (start % stride) + elemBytes <= stride),
+      )
+    ) {
       for (const span of spans) overlapping.add(span.idx);
       continue;
     }
-    if (spans.length < 2) continue;
-    for (const lane of indexLaneSpans(spans).values()) {
-      if (lane.length > 1) markOverlappingSpans(lane, overlapping);
-    }
+    if (spans.length >= 2) markLaneOverlaps(spans, overlapping);
   }
   return overlapping;
 };
@@ -135,49 +124,6 @@ interface AccessorRewrite {
   readonly attribute: 'TEXCOORD_0' | typeof POM_BOUNDS_ATTRIBUTE;
 }
 
-const rewriteSignature = (plan: MaterialRewritePlan): string =>
-  JSON.stringify([
-    plan.atlas.basePath,
-    plan.slotKey,
-    plan.transform?.offset ?? [0, 0],
-    plan.transform?.scale ?? [1, 1],
-  ]);
-
-const collectPrimitiveRewrite = (
-  prim: GlbPrimitive,
-  plan: MaterialRewritePlan | undefined,
-  rewrites: Map<number, Map<string, AccessorRewrite>>,
-  raw: Set<number>,
-): void => {
-  if (prim.indices !== undefined) raw.add(prim.indices);
-  for (const [attribute, idx] of Object.entries(prim.attributes)) {
-    if (!plan || (attribute !== 'TEXCOORD_0' && attribute !== POM_BOUNDS_ATTRIBUTE)) {
-      raw.add(idx);
-      continue;
-    }
-    const signatures = rewrites.get(idx) ?? new Map<string, AccessorRewrite>();
-    const key = rewriteSignature(plan);
-    const group: AccessorRewrite = signatures.get(key) ?? { plan, attribute, primitives: [] };
-    group.primitives.push(prim);
-    signatures.set(key, group);
-    rewrites.set(idx, signatures);
-  }
-};
-
-const uvOutput = ({ plan, primitives, attribute }: AccessorRewrite): UvOutput => {
-  const { atlas, transform } = plan;
-  const slot = atlas.slotByKey.get(plan.slotKey)!;
-  const [sx, sy] = transform?.scale ?? [1, 1];
-  const [ox, oy] = transform?.offset ?? [0, 0];
-  return {
-    u: (u) => (slot.x + clamp01(u * sx + ox) * slot.width) / atlas.width,
-    v: (v) => (slot.y + clamp01(v * sy + oy) * slot.height) / atlas.height,
-    bind: (idx) => {
-      for (const prim of primitives) prim.attributes[attribute] = idx;
-    },
-  };
-};
-
 const remapPropUvs = (
   prop: PropRewriteTarget,
   matPlan: ReadonlyMap<number, MaterialRewritePlan>,
@@ -187,11 +133,45 @@ const remapPropUvs = (
   for (const mesh of prop.gltf.meshes ?? []) {
     for (const prim of mesh.primitives) {
       const plan = prim.material !== undefined ? matPlan.get(prim.material) : undefined;
-      collectPrimitiveRewrite(prim, plan, rewrites, raw);
+      if (prim.indices !== undefined) raw.add(prim.indices);
+      for (const [attribute, idx] of Object.entries(prim.attributes)) {
+        if (!plan || (attribute !== 'TEXCOORD_0' && attribute !== POM_BOUNDS_ATTRIBUTE)) {
+          raw.add(idx);
+          continue;
+        }
+        const signatures = rewrites.get(idx) ?? new Map<string, AccessorRewrite>();
+        const key = JSON.stringify([
+          plan.atlas.basePath,
+          plan.slotKey,
+          plan.transform?.offset ?? [0, 0],
+          plan.transform?.scale ?? [1, 1],
+        ]);
+        const group: AccessorRewrite = signatures.get(key) ?? { plan, attribute, primitives: [] };
+        group.primitives.push(prim);
+        signatures.set(key, group);
+        rewrites.set(idx, signatures);
+      }
     }
   }
   const outputs = new Map<number, UvOutput[]>();
-  for (const [idx, groups] of rewrites) outputs.set(idx, Array.from(groups.values(), uvOutput));
+  for (const [idx, groups] of rewrites) {
+    outputs.set(
+      idx,
+      Array.from(groups.values(), ({ plan, primitives, attribute }) => {
+        const { atlas, transform } = plan;
+        const slot = atlas.slotByKey.get(plan.slotKey)!;
+        const [sx, sy] = transform?.scale ?? [1, 1];
+        const [ox, oy] = transform?.offset ?? [0, 0];
+        return {
+          u: (u) => (slot.x + clamp01(u * sx + ox) * slot.width) / atlas.width,
+          v: (v) => (slot.y + clamp01(v * sy + oy) * slot.height) / atlas.height,
+          bind: (outIdx) => {
+            for (const prim of primitives) prim.attributes[attribute] = outIdx;
+          },
+        };
+      }),
+    );
+  }
   const protectedIndices = indexNonExclusiveAccessors(prop.gltf);
   for (const idx of raw) protectedIndices.add(idx);
   rewriteUvAccessorViews(prop.gltf, prop.binChunk, outputs, protectedIndices, (bytes) =>

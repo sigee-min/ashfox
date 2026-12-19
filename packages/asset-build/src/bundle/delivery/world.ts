@@ -4,8 +4,6 @@ import { BuildFailure, type Artifact } from '../contract';
 import type { DeliveryArtifacts, DeliveryTarget, ProductDeliveryStrategy } from './contract';
 import { worldManifestPath } from './worldArtifacts';
 
-export { hasWorldArtifacts } from './worldArtifacts';
-
 type WorldCompiledProduct = Extract<DirectoryProduct, { readonly kind: 'world' }>;
 
 // Terrain worker output: the coordinator joins required NPC sidecars before caching or publishing.

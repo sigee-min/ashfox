@@ -1,5 +1,5 @@
 import { vfxExportWarnings, type DirectoryFile } from '@ashfox/engine-core/exports/nonWorld';
-import { checkNonWorldSnapshot, makeTransientSnapshot } from '../bundle/compileCore';
+import { checkNonWorldSnapshot } from '../bundle/compileCore';
 import {
   BuildFailure,
   type Artifact,
@@ -24,8 +24,7 @@ export const runBuildVfxTask = async (task: {
   readonly warnings: readonly FailureDiagnostic[];
   readonly targets: readonly { readonly targetName: string; readonly files: readonly Artifact[] }[];
 }> => {
-  const checked = checkNonWorldSnapshot(makeTransientSnapshot(task.configuration, task.files));
-  const product = checked.products[0];
+  const product = checkNonWorldSnapshot(task).products[0];
   if (product?.kind !== 'vfx') throw new BuildFailure('export.kind', 'Expected vfx');
   const firstTargetName = task.targets[0]?.name ?? product.entry.entryName;
   const audited = prepareNonWorldDelivery(product, firstTargetName);

@@ -75,10 +75,15 @@
 			return
 		_last_sources = sources
 		_last_faces = textures
+		if _last_sources.is_empty():
+			return
 		for mat in _receivers:
-			_bind_point_material(mat)
+			mat.set_shader_parameter("point_sources", _last_sources)
+			mat.set_shader_parameter("point_faces", _last_faces)
 
 	func _track_point_receiver(mat: ShaderMaterial) -> void:
 		if not _receivers.has(mat):
 			_receivers[mat] = true
-			_bind_point_material(mat)
+			if not _last_sources.is_empty():
+				mat.set_shader_parameter("point_sources", _last_sources)
+				mat.set_shader_parameter("point_faces", _last_faces)

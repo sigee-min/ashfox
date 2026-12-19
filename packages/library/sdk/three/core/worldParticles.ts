@@ -154,7 +154,6 @@ interface PackedAmbientEmitter {
   readonly row: number;
   readonly bucketIndex: number;
   readonly priority: 0 | 1;
-  readonly shapeCode: 0 | 1 | 2;
   readonly weatherGate: string;
   readonly stageMask: number;
   readonly baseCount: number;
@@ -215,23 +214,6 @@ interface ParticleRuntimeScratch {
   cullValid: boolean;
 }
 
-function particleBaseCount(
-  emitter: WorldAmbientEmitter,
-  preset: WorldAmbientPreset,
-  tuning: AmbientTuningSpec,
-): number {
-  const raw = preset.spawnRate * preset.lifetime * emitter.rateScale;
-  if (emitter.shape === 'point')
-    return Math.max(1, Math.min(tuning.pointParticleCap, Math.round(raw)));
-  const dx = Math.max(1, emitter.max[0] - emitter.min[0]);
-  const dz = Math.max(1, emitter.max[2] - emitter.min[2]);
-  const volumeScale = Math.min(
-    tuning.volumeScaleMax,
-    Math.max(tuning.volumeScaleMin, Math.sqrt((dx * dz) / tuning.volumeAreaM2)),
-  );
-  return Math.max(1, Math.min(tuning.volumeParticleCap, Math.round(raw * volumeScale)));
-}
-
 function writeParticleEmitterRow(
   data: Float32Array,
   row: number,
@@ -285,23 +267,6 @@ function writeParticleEmitterRow(
   );
 }
 
-function particleIntegrateBounds(
-  lifetime: number,
-  drag: number,
-): { readonly d1: number; readonly d2: number; readonly w: number } {
-  const t = Math.max(lifetime, 0.05);
-  const k = Math.max(drag, 0);
-  const x = k * t;
-  let d1 = t * (1 - 0.5 * x + x * x * 0.1666667);
-  let d2 = t * t * (0.5 - x * 0.1666667 + x * x * 0.0416667);
-  if (x > 0.001) {
-    const decay = 1 - Math.exp(-x);
-    d1 = decay / k;
-    d2 = (x - decay) / (k * k);
-  }
-  return { d1, d2, w: Math.max(t - d1, 0) };
-}
-
 function buildPackedAmbientEmitter(
   row: number,
   bucketIndex: number,
@@ -310,21 +275,29 @@ function buildPackedAmbientEmitter(
   kinematics: AmbientEngineKinematics,
   tuning: AmbientTuningSpec,
 ): PackedAmbientEmitter {
-  const safeLife = Math.max(preset.lifetime, 0.05);
-  const { d1, d2, w } = particleIntegrateBounds(safeLife, preset.drag);
+  const t = Math.max(preset.lifetime, 0.05);
+  const k = Math.max(preset.drag, 0);
+  const x = k * t;
+  let d1 = t * (1 - 0.5 * x + x * x * 0.1666667);
+  let d2 = t * t * (0.5 - x * 0.1666667 + x * x * 0.0416667);
+  if (x > 0.001) {
+    const decay = 1 - Math.exp(-x);
+    d1 = decay / k;
+    d2 = (x - decay) / (k * k);
+  }
   const horizSpread = Math.abs(kinematics.spreadSpeed) * d1;
   const vy0 = kinematics.initSpeedY * 0.75;
   const vy1 = kinematics.initSpeedY * 1.25;
   const dispMinY = Math.min(0, vy0, vy1) * d1 + Math.min(0, preset.buoyancy * d2);
   const dispMaxY = Math.max(0, vy0, vy1) * d1 + Math.max(0, preset.buoyancy * d2);
-  const curlPad = 4 * Math.max(0, preset.curlStrength) * Math.min(1, safeLife * 0.85);
+  const curlPad = 4 * Math.max(0, preset.curlStrength) * Math.min(1, t * 0.85);
   const isPoint = emitter.shape === 'point';
   const radius = emitter.radius ?? tuning.pointRadiusM;
   const radiusBoost = isPoint ? Math.min(1.8, Math.max(1.0, radius / 0.5)) : 1.0;
   const spritePad = 1.45 * Math.max(preset.sizeStart, preset.sizeEnd, 0) * radiusBoost * 1.2;
   const padXZ = horizSpread + curlPad;
-  const padY = curlPad;
-  const windExtentFactor = Math.max(0, preset.windCoupling * tuning.windCouplingScale) * w;
+  const windExtentFactor =
+    Math.max(0, preset.windCoupling * tuning.windCouplingScale) * Math.max(t - d1, 0);
 
   const [minX, minY, minZ] = isPoint ? emitter.position : emitter.min;
   const [maxX, maxY, maxZ] = isPoint ? emitter.position : emitter.max;
@@ -335,17 +308,39 @@ function buildPackedAmbientEmitter(
     : emitter.shape === 'surface'
       ? minY + Math.min(maxY - minY, 0.35)
       : maxY;
+  const rawCount = preset.spawnRate * preset.lifetime * emitter.rateScale;
+  const baseCount = isPoint
+    ? Math.max(1, Math.min(tuning.pointParticleCap, Math.round(rawCount)))
+    : Math.max(
+        1,
+        Math.min(
+          tuning.volumeParticleCap,
+          Math.round(
+            rawCount *
+              Math.min(
+                tuning.volumeScaleMax,
+                Math.max(
+                  tuning.volumeScaleMin,
+                  Math.sqrt(
+                    (Math.max(1, emitter.max[0] - emitter.min[0]) *
+                      Math.max(1, emitter.max[2] - emitter.min[2])) /
+                      tuning.volumeAreaM2,
+                  ),
+                ),
+              ),
+          ),
+        ),
+      );
   return {
     row,
     bucketIndex,
     priority: isPoint ? 0 : 1,
-    shapeCode: isPoint ? 0 : emitter.shape === 'box' ? 1 : 2,
     weatherGate:
       preset.initSpeedY === undefined
         ? effectRules[emitter.preset].weather
         : (preset.condition ?? ''),
     stageMask: emitter.stageMask,
-    baseCount: particleBaseCount(emitter, preset, tuning),
+    baseCount,
     distMinX: minX,
     distMinY: minY,
     distMinZ: minZ,
@@ -353,10 +348,10 @@ function buildPackedAmbientEmitter(
     distMaxY: maxY,
     distMaxZ: maxZ,
     boundMinX: minX - spawnXZ - padXZ,
-    boundMinY: minY + spawnMinY + dispMinY - padY,
+    boundMinY: minY + spawnMinY + dispMinY - curlPad,
     boundMinZ: minZ - spawnXZ - padXZ,
     boundMaxX: maxX + spawnXZ + padXZ,
-    boundMaxY: spawnMaxY + dispMaxY + padY,
+    boundMaxY: spawnMaxY + dispMaxY + curlPad,
     boundMaxZ: maxZ + spawnXZ + padXZ,
     spritePad,
     windExtentFactor,
@@ -377,107 +372,6 @@ function createParticleGeometry(capacity: number): {
   geometry.setAttribute('aInstanceMeta', metaAttr);
   geometry.instanceCount = 0;
   return { geometry, metaArray, metaAttr, capacity: safeCap };
-}
-
-function createParticleBucket(
-  sprite: AmbientSpriteShape,
-  blend: AmbientBlendMode,
-  capacity: number,
-  maxPossible: number,
-  uniforms: ParticleSharedUniforms,
-  vertexShader: string,
-  fragmentShader: string,
-): ParticleBucket {
-  const { geometry, metaArray, metaAttr, capacity: safeCap } = createParticleGeometry(capacity);
-
-  const isAdditive = blend === 'additive';
-  const mesh = particleMesh(
-    geometry,
-    `ashfoxWorldParticles_${sprite}_${blend}`,
-    isAdditive ? 5 : 4,
-    isAdditive,
-    {
-      vertexShader,
-      fragmentShader,
-      uniforms: THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
-    },
-  );
-  const { material } = mesh;
-  Object.assign(material.uniforms, {
-    uTime: uniforms.time,
-    uStage: uniforms.stage,
-    uWind: uniforms.wind,
-    uSkyTint: uniforms.skyTint,
-    uEmitterTex: uniforms.emitterTex,
-    uEmitterTexSize: uniforms.emitterTexSize,
-    uSpriteShape: { value: AMBIENT_SPRITE_SHAPES.indexOf(sprite) },
-    uIsAdditive: { value: isAdditive ? 1 : 0 },
-  });
-
-  return {
-    geometry,
-    material,
-    mesh,
-    maxPossible,
-    capacity: safeCap,
-    metaArray,
-    metaAttr,
-  };
-}
-
-function advanceParticleStage(
-  stage: THREE.Vector4,
-  timeStage: string,
-  step: number,
-  snap: boolean,
-): boolean {
-  const delta = snap ? 1 : step / PARTICLE_STAGE_FADE_S;
-  let settled = true;
-  for (let i = 0; i < WORLD_TIME_STAGES.length; i += 1) {
-    const target = WORLD_TIME_STAGES[i] === timeStage ? 1 : 0;
-    const cur = stage.getComponent(i);
-    const next = snap
-      ? target
-      : cur < target
-        ? Math.min(target, cur + delta)
-        : Math.max(target, cur - delta);
-    if (cur !== next) stage.setComponent(i, next);
-    if (next !== target) settled = false;
-  }
-  return settled;
-}
-
-function updateParticleSkyTint(
-  skyTint: THREE.Vector3,
-  stage: THREE.Vector4,
-  skyColor?: THREE.Color,
-): void {
-  let r = 0;
-  let g = 0;
-  let b = 0;
-  for (let i = 0; i < WORLD_TIME_STAGES.length; i += 1) {
-    const w = stage.getComponent(i);
-    const day = PARTICLE_DAYLIGHT[i]!;
-    r += day[0] * w;
-    g += day[1] * w;
-    b += day[2] * w;
-  }
-  if (skyColor) {
-    const lum = Math.max(0.25, 0.2126 * r + 0.7152 * g + 0.0722 * b);
-    r = r * 0.55 + skyColor.r * lum * 0.45;
-    g = g * 0.55 + skyColor.g * lum * 0.45;
-    b = b * 0.55 + skyColor.b * lum * 0.45;
-  }
-  skyTint.set(r, g, b);
-}
-
-function particleStageWeight(stageMask: number, stage: THREE.Vector4): number {
-  let w = 0;
-  if ((stageMask & 1) !== 0) w += stage.x;
-  if ((stageMask & 2) !== 0) w += stage.y;
-  if ((stageMask & 4) !== 0) w += stage.z;
-  if ((stageMask & 8) !== 0) w += stage.w;
-  return w;
 }
 
 function distributeParticleBudget(
@@ -565,24 +459,6 @@ function transformAabb(
   return AABB_OUT;
 }
 
-function boxInFrustum(b: Float64Array, planes: Float64Array): boolean {
-  for (let pi = 0; pi < 24; pi += 4) {
-    const nx = planes[pi]!;
-    const ny = planes[pi + 1]!;
-    const nz = planes[pi + 2]!;
-    if (
-      nx * (nx > 0 ? b[1]! : b[0]!) +
-        ny * (ny > 0 ? b[3]! : b[2]!) +
-        nz * (nz > 0 ? b[5]! : b[4]!) +
-        planes[pi + 3]! <
-      0
-    ) {
-      return false;
-    }
-  }
-  return true;
-}
-
 function cullAmbientEmitters(
   packed: readonly PackedAmbientEmitter[],
   bucketCount: number,
@@ -659,10 +535,16 @@ function cullAmbientEmitters(
     const em = packed[i]!;
     scratch.desired[i] = 0;
     scratch.distScale[i] = 0;
+    const m = em.stageMask;
+    const stageWeight =
+      ((m & 1) !== 0 ? stage.x : 0) +
+      ((m & 2) !== 0 ? stage.y : 0) +
+      ((m & 4) !== 0 ? stage.z : 0) +
+      ((m & 8) !== 0 ? stage.w : 0);
     if (
       em.bucketIndex >= bucketCount ||
       (em.weatherGate !== '' && em.weatherGate !== weather) ||
-      particleStageWeight(em.stageMask, stage) <= 0.001
+      stageWeight <= 0.001
     )
       continue;
 
@@ -682,7 +564,24 @@ function cullAmbientEmitters(
     if (dScale <= 0.005) continue;
 
     if (hasCamera) {
-      if (!boxInFrustum(transformAabb(mv, em, false, wind), planes)) continue;
+      const b = transformAabb(mv, em, false, wind);
+      let inside = true;
+      for (let pi = 0; pi < 24; pi += 4) {
+        const nx = planes[pi]!;
+        const ny = planes[pi + 1]!;
+        const nz = planes[pi + 2]!;
+        if (
+          nx * (nx > 0 ? b[1]! : b[0]!) +
+            ny * (ny > 0 ? b[3]! : b[2]!) +
+            nz * (nz > 0 ? b[5]! : b[4]!) +
+            planes[pi + 3]! <
+          0
+        ) {
+          inside = false;
+          break;
+        }
+      }
+      if (!inside) continue;
     }
     scratch.distScale[i] = dScale;
     scratch.desired[i] = Math.max(1, Math.round(em.baseCount * dScale));
@@ -858,19 +757,38 @@ export function createWorldParticlesController(
   const buckets: ParticleBucket[] = [];
   for (let i = 0; i < bucketSpecs.length && i < tierSpec.ambientDrawCallsMax; i += 1) {
     const spec = bucketSpecs[i]!;
-    const cap = Math.min(tierSpec.ambientParticlesMax, spec.maxPossible);
-    const bucket = createParticleBucket(
-      spec.sprite,
-      spec.blend,
-      cap,
-      spec.maxPossible,
-      uniforms,
-      vertexShader,
-      fragmentShader,
+    const { geometry, metaArray, metaAttr, capacity } = createParticleGeometry(
+      Math.min(tierSpec.ambientParticlesMax, spec.maxPossible),
     );
-    bucket.material.uniforms.uParticleAtlas = { value: atlas };
-    buckets.push(bucket);
-    group.add(bucket.mesh);
+    const isAdditive = spec.blend === 'additive';
+    const mesh = particleMesh(
+      geometry,
+      `ashfoxWorldParticles_${spec.sprite}_${spec.blend}`,
+      isAdditive ? 5 : 4,
+      isAdditive,
+      { vertexShader, fragmentShader, uniforms: THREE.UniformsUtils.clone(THREE.UniformsLib.fog) },
+    );
+    Object.assign(mesh.material.uniforms, {
+      uTime: uniforms.time,
+      uStage: uniforms.stage,
+      uWind: uniforms.wind,
+      uSkyTint: uniforms.skyTint,
+      uEmitterTex: uniforms.emitterTex,
+      uEmitterTexSize: uniforms.emitterTexSize,
+      uSpriteShape: { value: AMBIENT_SPRITE_SHAPES.indexOf(spec.sprite) },
+      uIsAdditive: { value: isAdditive ? 1 : 0 },
+      uParticleAtlas: { value: atlas },
+    });
+    buckets.push({
+      geometry,
+      material: mesh.material,
+      mesh,
+      maxPossible: spec.maxPossible,
+      capacity,
+      metaArray,
+      metaAttr,
+    });
+    group.add(mesh);
   }
   root.add(group);
 
@@ -965,7 +883,19 @@ export function createWorldParticlesController(
       uniforms.time.advance(step);
       const stageChanged = snap || lastStageName !== timeStage || !stageSettled;
       if (stageChanged) {
-        stageSettled = advanceParticleStage(uniforms.stage.value, timeStage, step, snap);
+        const delta = snap ? 1 : step / PARTICLE_STAGE_FADE_S;
+        stageSettled = true;
+        for (let i = 0; i < WORLD_TIME_STAGES.length; i += 1) {
+          const target = WORLD_TIME_STAGES[i] === timeStage ? 1 : 0;
+          const cur = uniforms.stage.value.getComponent(i);
+          const next = snap
+            ? target
+            : cur < target
+              ? Math.min(target, cur + delta)
+              : Math.max(target, cur - delta);
+          if (cur !== next) uniforms.stage.value.setComponent(i, next);
+          if (next !== target) stageSettled = false;
+        }
         lastStageName = timeStage;
       }
       if (snap || uniforms.wind.value.x !== wind.x || uniforms.wind.value.y !== wind.z) {
@@ -978,7 +908,23 @@ export function createWorldParticlesController(
         hadSkyColor !== Boolean(skyColor) ||
         (skyColor && !lastSkyColor.equals(skyColor))
       ) {
-        updateParticleSkyTint(uniforms.skyTint.value, uniforms.stage.value, skyColor);
+        let r = 0;
+        let g = 0;
+        let b = 0;
+        for (let i = 0; i < WORLD_TIME_STAGES.length; i += 1) {
+          const w = uniforms.stage.value.getComponent(i);
+          const day = PARTICLE_DAYLIGHT[i]!;
+          r += day[0] * w;
+          g += day[1] * w;
+          b += day[2] * w;
+        }
+        if (skyColor) {
+          const lum = Math.max(0.25, 0.2126 * r + 0.7152 * g + 0.0722 * b);
+          r = r * 0.55 + skyColor.r * lum * 0.45;
+          g = g * 0.55 + skyColor.g * lum * 0.45;
+          b = b * 0.55 + skyColor.b * lum * 0.45;
+        }
+        uniforms.skyTint.value.set(r, g, b);
         hadSkyColor = Boolean(skyColor);
         if (skyColor) lastSkyColor.copy(skyColor);
       }

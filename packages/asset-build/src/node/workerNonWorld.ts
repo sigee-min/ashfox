@@ -5,7 +5,7 @@ import {
   type DirectoryFile,
   type ModelDamageStateMeta,
 } from '@ashfox/engine-core/exports/nonWorld';
-import { checkNonWorldSnapshot, makeTransientSnapshot } from '../bundle/compileCore';
+import { checkNonWorldSnapshot } from '../bundle/compileCore';
 import { BuildFailure, type FailureDiagnostic } from '../bundle/contract';
 import { openModelProject } from '../bundle/delivery/model';
 import {
@@ -32,13 +32,8 @@ if (!isMainThread) {
 
 const runCheckNonWorldTask = (
   task: Extract<NonWorldWorkerTaskInput, { readonly kind: 'check-entry' }>,
-): NonWorldWorkerTaskResult => {
-  const product = checkNonWorldSnapshot(
-    makeTransientSnapshot(task.configuration, task.files),
-    task.settings,
-  ).products[0]!;
-  return projectCheckReply(product);
-};
+): NonWorldWorkerTaskResult =>
+  projectCheckReply(checkNonWorldSnapshot(task, task.settings).products[0]!);
 
 const deliverNonWorldTargets = async (
   audited: ReturnType<typeof prepareNonWorldDelivery>,
@@ -68,8 +63,7 @@ const compileNonWorldEntry = <K extends 'sprite' | 'structure' | 'model'>(
   kind: K,
   task: { readonly configuration: string; readonly files: readonly DirectoryFile[] },
 ) => {
-  const product = checkNonWorldSnapshot(makeTransientSnapshot(task.configuration, task.files))
-    .products[0]!;
+  const product = checkNonWorldSnapshot(task).products[0]!;
   if (product.kind !== kind) throw new BuildFailure('workspace.compile', `Expected ${kind}`, 3);
   return product as Extract<typeof product, { readonly kind: K }>;
 };

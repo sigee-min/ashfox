@@ -65,9 +65,3 @@
 		if mat != null and _receivers.erase(mat):
 			mat.set_shader_parameter("point_sources", null)
 			mat.set_shader_parameter("point_faces", null)
-
-	func _bind_point_material(mat: ShaderMaterial) -> void:
-		if _last_sources.is_empty():
-			return
-		mat.set_shader_parameter("point_sources", _last_sources)
-		mat.set_shader_parameter("point_faces", _last_faces)
