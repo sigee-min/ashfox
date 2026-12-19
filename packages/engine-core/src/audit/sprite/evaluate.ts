@@ -4,6 +4,11 @@ import {
   ramp,
   rankTopAuditDeductions,
   round2,
+  type AuditDeductionShape,
+  type AuditGateResultShape,
+  type AuditPillarReportShape,
+  type AuditReportShape,
+  type AuditSubmetricShape,
 } from '@ashfox/internal-contracts';
 import {
   DEFAULT_ASHFOX_SETTINGS,
@@ -13,7 +18,7 @@ import {
 import type { SpriteAuthoringTelemetry } from '../../compiler/sprite/contract';
 import type { SpriteNineSlice, SpriteProfile } from '../../project/sprite/contract';
 import type { CanonicalTextureRaster } from '../../textures/textureRecipe/raster';
-import type { AuditProfileSource, AuditSubmetric, QualityGrade } from '../contract';
+import type { AuditProfileSource } from '../contract';
 import { nonTileEdgeDefinitionScore } from './profiles';
 import {
   analyzeSpriteAuditRaster,
@@ -45,28 +50,11 @@ type SpriteGateId =
   | 'decal_soft_alpha'
   | 'decal_no_border_clip';
 
-export interface SpriteAuditGateResult {
-  readonly id: SpriteGateId;
-  readonly passed: boolean;
-  readonly message: string;
-  readonly fix: string;
-}
+export type SpriteAuditGateResult = AuditGateResultShape<SpriteGateId>;
 
-export interface SpriteAuditPillarReport {
-  readonly id: SpriteAuditPillarId;
-  readonly label: string;
-  readonly score: number;
-  readonly maxScore: number;
-  readonly metrics: readonly AuditSubmetric[];
-}
+export type SpriteAuditPillarReport = AuditPillarReportShape<SpriteAuditPillarId>;
 
-export interface SpriteAuditDeduction {
-  readonly metricId: string;
-  readonly pillar: SpriteAuditPillarId | 'gate';
-  readonly lostPoints: number;
-  readonly summary: string;
-  readonly fix: string;
-}
+export type SpriteAuditDeduction = AuditDeductionShape<SpriteAuditPillarId>;
 
 interface SpriteAuditInput {
   readonly profile: SpriteProfile;
@@ -81,17 +69,13 @@ interface SpriteAuditOptions {
   readonly settings?: AshfoxSettingsOverride;
 }
 
-export interface SpriteAuditReport {
-  readonly schemaVersion: 1;
-  readonly profile: SpriteProfile;
+export interface SpriteAuditReport extends AuditReportShape<
+  SpriteProfile,
+  SpriteAuditGateResult,
+  SpriteAuditPillarReport,
+  SpriteAuditDeduction
+> {
   readonly profileSource: AuditProfileSource;
-  readonly threshold: number;
-  readonly passed: boolean;
-  readonly score: number;
-  readonly grade: QualityGrade;
-  readonly hardGates: readonly SpriteAuditGateResult[];
-  readonly pillars: readonly SpriteAuditPillarReport[];
-  readonly topDeductions: readonly SpriteAuditDeduction[];
 }
 
 const spriteGate = (
@@ -491,7 +475,7 @@ const buildPillar = (
   readonly pillar: SpriteAuditPillarReport;
   readonly deductions: readonly SpriteAuditDeduction[];
 } => {
-  const metrics: AuditSubmetric[] = [];
+  const metrics: AuditSubmetricShape[] = [];
   const deductions: SpriteAuditDeduction[] = [];
   let score = 0;
   for (const { metric, fix } of specs) {

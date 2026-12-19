@@ -352,16 +352,6 @@ const evaluateCueSync = (
   };
 };
 
-const makeMotionMetric = (
-  id: string,
-  label: string,
-  ratio: number,
-  maxScore: number,
-  value: number,
-  target: number,
-  detail: string,
-): MotionAuditMetric => auditSubmetric(id, label, ratio, maxScore, value, target, detail);
-
 const buildDynamicsMetrics = (
   input: MotionAuditInput,
   samplers: PreparedBakedChannels,
@@ -371,7 +361,7 @@ const buildDynamicsMetrics = (
   const sec = evaluateSecondaryOverlap(input.clips, input.chains, input.joints, samplers);
   const timing = evaluateTimingContrast(input.clips, samplers);
   return [
-    makeMotionMetric(
+    auditSubmetric(
       'motion.loopContinuity',
       'Loop Pose & C1 Velocity Continuity',
       loop.ratio,
@@ -380,7 +370,7 @@ const buildDynamicsMetrics = (
       8,
       `maxLoopVelocityDiff=${round2(loop.maxVelDiff)}deg/s`,
     ),
-    makeMotionMetric(
+    auditSubmetric(
       'motion.weightAndRoot',
       'Root/Pelvis Weight & Bounce',
       weight.ratio,
@@ -389,7 +379,7 @@ const buildDynamicsMetrics = (
       0.4,
       `rootBounceAmp=${round2(weight.maxAmp)}u`,
     ),
-    makeMotionMetric(
+    auditSubmetric(
       'motion.secondaryOverlap',
       'Secondary Follow-Through Phase Lag',
       sec.ratio,
@@ -398,7 +388,7 @@ const buildDynamicsMetrics = (
       60,
       `crossCorrLag=${round2(sec.lagMs)}ms`,
     ),
-    makeMotionMetric(
+    auditSubmetric(
       'motion.timingContrast',
       'Easing & Velocity Contrast (CV)',
       timing.ratio,
@@ -418,7 +408,7 @@ const buildGroundingAndCueMetrics = (
   const sil = evaluateSilhouetteDelta(input.clips, samplers);
   const cue = evaluateCueSync(input.clips);
   return [
-    makeMotionMetric(
+    auditSubmetric(
       'motion.groundContact',
       'Foot Ground Pin & Zero Slide',
       ground.ratio,
@@ -427,7 +417,7 @@ const buildGroundingAndCueMetrics = (
       0.5,
       `minY=${round2(ground.minPenetration)}u, maxSlide=${round2(ground.maxSlide)}u/s`,
     ),
-    makeMotionMetric(
+    auditSubmetric(
       'motion.silhouetteDelta',
       'Extreme Pose Silhouette Readability',
       sil.ratio,
@@ -436,7 +426,7 @@ const buildGroundingAndCueMetrics = (
       28,
       `maxRotationSpan=${round2(sil.maxDeg)}deg`,
     ),
-    makeMotionMetric(
+    auditSubmetric(
       'motion.cueSync',
       'Audio/VFX Cue Sync & Clip Coverage',
       cue.ratio,

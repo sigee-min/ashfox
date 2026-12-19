@@ -2,6 +2,8 @@ import {
   DEFAULT_AUDIT_THRESHOLD,
   gradeForAudit,
   rankTopAuditDeductions,
+  type AuditGateResultShape,
+  type AuditReportShape,
 } from '@ashfox/internal-contracts';
 import type { SoundProduct, SoundProfile } from './contract';
 import { analyzeSoundProducts, type AnalyzedVariant, type SoundAnalysis } from './soundVariants';
@@ -28,24 +30,15 @@ type SoundGateId =
   | 'stereo_phase'
   | 'variant_distinctness';
 
-interface SoundAuditGateResult {
-  readonly id: SoundGateId;
-  readonly passed: boolean;
-  readonly message: string;
-  readonly fix: string;
-}
+type SoundAuditGateResult = AuditGateResultShape<SoundGateId>;
 
-export interface SoundAuditReport {
-  readonly schemaVersion: 1;
-  readonly profile: SoundProfile;
+export interface SoundAuditReport extends AuditReportShape<
+  SoundProfile,
+  SoundAuditGateResult,
+  SoundAuditPillarReport,
+  SoundAuditDeduction
+> {
   readonly profileSource: 'authored' | 'override';
-  readonly threshold: number;
-  readonly passed: boolean;
-  readonly score: number;
-  readonly grade: 'fail' | 'needs_work' | 'pass' | 'excellent';
-  readonly hardGates: readonly SoundAuditGateResult[];
-  readonly pillars: readonly SoundAuditPillarReport[];
-  readonly topDeductions: readonly SoundAuditDeduction[];
 }
 
 const variantGate = (
