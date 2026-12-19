@@ -118,19 +118,45 @@ assert.equal(floraCoverage(LOOK_QUALITY_TIERS.high, 2), true);
   assert.deepEqual(Object.values(post.normalizePostMaterialInput()), [1, 0, 0, 1]);
   const cut = { historyValid: true, resized: false, tierChanged: false, cameraCut: true };
   assert.equal(post.shouldResetPostHistory(cut), true);
+  assert.equal(post.shouldResetPostHistory({ ...cut, cameraCut: false, worldChanged: true }), true);
+  assert.equal(
+    post.shouldResetPostHistory({ ...cut, cameraCut: false, invalidHistory: true }),
+    true,
+  );
   for (const t of ['balanced', 'high', 'ultra'] as const) {
     assert.ok(
       post.estimatePostTransientBytes(1920, 1080, t) <=
         post.POST_QUALITY_TIERS[t].transientBudgetMb * 2 ** 20,
     );
+    assert.ok(
+      post.estimateTemporalCameraBytes(1920, 1080, t, post.POST_QUALITY_TIERS[t].ssrScale) <=
+        post.TEMPORAL_CAMERA_TIERS[t].extraBudgetMb * 2 ** 20,
+    );
   }
+  assert.deepEqual(
+    ['mobile', 'balanced', 'high', 'ultra'].map(
+      (t) => post.TEMPORAL_CAMERA_TIERS[t as LookQualityTier].jitterFrames,
+    ),
+    [0, 8, 16, 32],
+  );
+  let ev60 = 2;
+  for (let i = 0; i < 60; i += 1) ev60 = post.adaptExposureEv(ev60, -2, 1 / 60);
+  const ev1 = post.adaptExposureEv(2, -2, 1);
+  assert.ok(Math.abs(ev60 - ev1) < 1e-6, 'frame-rate independent adaptation');
+  const brightStep = Math.abs(post.adaptExposureEv(2, -2, 0.5) - 2);
+  const darkStep = Math.abs(post.adaptExposureEv(-2, 2, 0.5) - -2);
+  assert.ok(brightStep > darkStep, 'asymmetric: bright adapts faster than dark');
+  assert.ok(
+    post.validateAutoExposureConfig({ ...post.DEFAULT_AUTO_EXPOSURE, maxEv: -8 }).length > 0,
+  );
+  assert.ok(post.jitterOffsetPx(3, 16).every((v) => v >= -0.5 && v <= 0.5));
   const gd = generateRuntimeSdk('godot', ['m']).find((x) => x.fileName === 'ashfox_post.gdshader')!;
   const cs = generateRuntimeSdk('unity', ['m']).find(
     (x) => x.fileName === 'AshfoxPostProcess.shader',
   )!;
   const three = readRepo('packages/library/sdk/three/adapters/v185/shaders/post.glsl');
   const syms =
-    'AgxLinear BloomThreshold SsrWeight SsrHitValid ClipAabb BilateralWeight GtaoSliceOccl LinearToSrgb'.split(
+    'AgxLinear BloomThreshold SsrWeight SsrHitValid ClipAabb BilateralWeight GtaoSliceOccl LinearToSrgb LogLum TargetEv AdaptEv MotionUv ReliefMotionUv RgbToYCoCg TaaAlpha TaaResolve'.split(
       ' ',
     );
   for (const s of [three, gd.content, cs.content]) {
@@ -156,6 +182,8 @@ registerTest(
       `vec4(ashfoxPostBloomThreshold(vec3(0.2), 0.72, 0.35).r, ashfoxPostBloomThreshold(vec3(2.0), 0.72, 0.35).r, ashfoxPostHistoryWeight(10.0, 15.0, 0.1, 1.0), ashfoxPostHistoryWeight(10.0, 10.1, 0.1, 1.0))`,
       `vec4(ashfoxPostAgxLinear(vec3(0.18), 1.0).r, ashfoxPostAgxLinear(vec3(1.0), 1.0).r, ashfoxPostAgxLinear(vec3(4.0), 1.0).r, ashfoxPostAgxLinear(vec3(16.0), 1.0).r)`,
       `vec4(ashfoxPostClipAabb(vec3(0.1), vec3(0.3), vec3(1.0, 0.2, 0.2)), 1.0)`,
+      `vec4(ashfoxPostAdaptEv(2.0, -2.0, 0.5, 1.8, 0.6, -4.0, 4.0), ashfoxPostAdaptEv(-2.0, 2.0, 0.5, 1.8, 0.6, -4.0, 4.0), ashfoxPostTaaAlpha(0.08, 0.0, 0.0, 10.0, 20.0, 1.0, 1.0, 1.0, 0), ashfoxPostTaaAlpha(0.08, 0.65, 0.0, 10.0, 10.0, 1.0, 1.0, 1.0, 0))`,
+      `vec4(ashfoxPostMotionUv(vec4(0.0, 0.0, 0.5, 1.0), vec4(0.2, -0.4, 0.5, 1.0)), ashfoxPostTargetEv(log(0.18), 0.18, 0.0, -4.0, 4.0), ashfoxPostTargetEv(10.0, 0.18, 0.0, -4.0, 4.0))`,
     ];
     const pomGlsl = emitGlslCore('noise', 'surface', 'terrainPom');
     const [sRows, cRows, pRows] = await runWebgl2Probes([
@@ -261,11 +289,16 @@ registerTest(
         } finally { renderer.dispose(); renderer.forceContextLoss(); }
       }
     `);
-    const [p0, p1, p2, p3] = pRows!;
+    const [p0, p1, p2, p3, p4, p5] = pRows!;
     assert.ok(p0![0]! < 0.01 && p0![1]! > 0.2 && p0![2] === 1 && p0![3] === 0);
     assert.ok(p1![0] === 0 && p1![1]! > 1 && p1![2] === 1 && Math.abs(p1![3]! - 0.1) < 1e-5);
     assert.ok(p2!.every((v, i) => v > 0.1 && v <= 1 && (i === 0 || v > p2![i - 1]!)));
     assert.ok(p3![0]! <= 0.301 && p3![0]! >= 0.099);
+    assert.ok(Math.abs(p4![0]! - post.adaptExposureEv(2, -2, 0.5)) < 1e-4);
+    assert.ok(Math.abs(p4![1]! - post.adaptExposureEv(-2, 2, 0.5)) < 1e-4);
+    assert.ok(p4![2] === 1 && Math.abs(p4![3]! - 0.65) < 1e-5);
+    assert.ok(Math.abs(p5![0]! - 0.1) < 1e-5 && Math.abs(p5![1]! + 0.2) < 1e-5);
+    assert.ok(Math.abs(p5![2]!) < 1e-4 && p5![3] === -4);
 
     assert.equal(compiled.glErr, 0);
     assert.equal(compiled.threwBadDepth, true);

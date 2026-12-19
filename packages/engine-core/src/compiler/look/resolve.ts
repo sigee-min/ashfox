@@ -384,6 +384,10 @@ export const resolveLook = (
     fail('look preset', ref.id);
   }
   const design = readLookDesign(source, modulePath, designName, fail, readSource);
+  const ev = design.num('exposure_ev');
+  if (!Number.isFinite(ev) || ev < -126 || ev > 127) {
+    fail('exposure_ev in [-126, 127]', String(ev));
+  }
   const preset = ref.kind === 'std' ? presetLabel(design.designName) : `${ref.alias}.${ref.design}`;
   return {
     look: readResolvedLook(buildResolvedLook(preset, design, spec)),

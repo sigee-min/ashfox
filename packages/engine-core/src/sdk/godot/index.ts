@@ -12,6 +12,11 @@ import {
   type SdkMajor,
 } from '../contract';
 import { readSdkAdapterFile, readSdkCoreFile } from '../library';
+import {
+  discoverLookPhase2Core,
+  discoverLookPhase2Shaders,
+  moduleShaderSymbol,
+} from '../temporalCamera/discovery';
 import { emitGodotHookSchemas } from '../nativeHookSchemas';
 import { POINT_SHADOW_FACE_COUNT } from '../../../../library/sdk/spec/pointShadows';
 import {
@@ -217,6 +222,24 @@ export const emitGodotSdk = (options?: SdkGenerationOptions): readonly Generated
   );
   const actorRaw = composeGodotActor(major, adapterSrc);
   const postCore = readSdkCoreFile('godot', 'post.gd').trimEnd();
+  const discoveredCore = discoverLookPhase2Core('godot', ['.gd']);
+  const discoveredShaders = discoverLookPhase2Shaders('godot', major, ['.gdshader', '.glsl']);
+  const p2ShaderConsts = discoveredShaders
+    .map(
+      (file) =>
+        `const ${moduleShaderSymbol(file.module, file.relativePath, 'ASHFOX_P2_SHADER_').toUpperCase()} := ${JSON.stringify(file.content)}`,
+    )
+    .join('\n');
+  const p2CoreText = discoveredCore.map((file) => file.content.trimEnd()).join('\n\n');
+  const p2ShaderFiles = discoveredShaders
+    .filter((file) => file.relativePath.endsWith('.gdshader'))
+    .map((file) =>
+      Object.freeze({
+        target: 'godot' as const,
+        fileName: `ashfox_${file.module}_${file.relativePath.replace(/\//gu, '_')}`,
+        content: file.content,
+      }),
+    );
   return Object.freeze([
     Object.freeze({
       target: 'godot',
@@ -226,10 +249,11 @@ export const emitGodotSdk = (options?: SdkGenerationOptions): readonly Generated
         runtimeRaw.replace(
           '# @ashfox:water-source',
           () =>
-            `const WATER_SHADER := ${JSON.stringify(waterShader)}\nconst ASHFOX_POST_SHADER := ${JSON.stringify(postShader)}`,
+            `const WATER_SHADER := ${JSON.stringify(waterShader)}\nconst ASHFOX_POST_SHADER := ${JSON.stringify(postShader)}${p2ShaderConsts ? `\n${p2ShaderConsts}` : ''}`,
         ) +
         '\n' +
         postCore +
+        (p2CoreText ? `\n\n${p2CoreText}` : '') +
         '\n' +
         hookSuffix,
     }),
@@ -244,5 +268,6 @@ export const emitGodotSdk = (options?: SdkGenerationOptions): readonly Generated
       fileName: 'ashfox_post.gdshader',
       content: postShader,
     }),
+    ...p2ShaderFiles,
   ]);
 };

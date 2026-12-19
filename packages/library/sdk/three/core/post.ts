@@ -9,13 +9,21 @@
 import * as THREE from 'three';
 import type { LookQualityTier } from '../../spec/look';
 import {
+  DEFAULT_AUTO_EXPOSURE,
   DEFAULT_POST_PASS_FLAGS,
+  LUMA_PYRAMID_SIZES,
   POST_CONTRACT_VERSION,
   POST_LEGACY_DEFAULTS,
   POST_QUALITY_TIERS,
+  TEMPORAL_CAMERA_TIERS,
   estimatePostTransientBytes,
+  estimateTemporalCameraBytes,
+  jitterOffsetPx,
   shouldResetPostHistory,
+  validateAutoExposureConfig,
   validatePostFrameInput,
+  type AutoExposureConfig,
+  type ExposureMode,
   type PostDebugView,
   type PostPassFlags,
 } from '../../spec/post';
@@ -25,6 +33,14 @@ import { isWorldWaterMesh } from './worldWaterMount';
 
 export interface PostRenderOptions {
   readonly exposureEv?: number;
+  readonly exposureMode?: ExposureMode;
+  readonly autoExposure?: boolean | Partial<AutoExposureConfig>;
+  readonly taa?: boolean;
+  readonly dtSeconds?: number;
+  readonly worldKey?: string;
+  readonly invalidHistory?: boolean;
+  readonly windTime?: number;
+  readonly waveTime?: number;
   readonly surfaceWetness?: number;
   readonly puddleCoverage?: number;
   readonly envHorizon?: THREE.Color;
@@ -43,10 +59,17 @@ export interface PostFrameStats {
   readonly tier: LookQualityTier;
   readonly transientBytes: number;
   readonly budgetBytes: number;
+  readonly temporalBytes: number;
+  readonly temporalBudgetBytes: number;
   readonly gbufferSwaps: number;
   readonly historyResets: number;
   readonly targetAllocations: number;
   readonly passesExecuted: number;
+  readonly jitterIndex: number;
+  readonly jitterFrames: number;
+  readonly exposureMode: ExposureMode;
+  readonly exposureEv: number;
+  readonly taaActive: boolean;
 }
 
 const DEBUG_VIEW_INDEX: Readonly<Record<PostDebugView, number>> = {
@@ -60,6 +83,9 @@ const DEBUG_VIEW_INDEX: Readonly<Record<PostDebugView, number>> = {
   ssr: 7,
   bloom: 8,
   history: 9,
+  velocity: 10,
+  taa: 11,
+  reactive: 12,
 };
 
 const createQuadGeometry = (): THREE.BufferGeometry => {
@@ -126,7 +152,7 @@ const makeTarget = (
 
 const makeGbufferTarget = (w: number, h: number): THREE.WebGLRenderTarget => {
   const target = new THREE.WebGLRenderTarget(w, h, {
-    count: 3,
+    count: 4,
     format: THREE.RGBAFormat,
     type: THREE.HalfFloatType,
     minFilter: THREE.NearestFilter,
@@ -137,7 +163,7 @@ const makeGbufferTarget = (w: number, h: number): THREE.WebGLRenderTarget => {
     stencilBuffer: false,
     generateMipmaps: false,
   });
-  // Slot 0: depthNormal (RGBA16F), Slot 1: material (RGBA8), Slot 2: emissive (RGBA16F).
+  // Slot 0: depthNormal (RGBA16F), Slot 1: material (RGBA8), Slot 2: emissive (RGBA16F), Slot 3: velocity (RGBA16F).
   target.textures[0]!.minFilter = THREE.NearestFilter;
   target.textures[0]!.magFilter = THREE.NearestFilter;
   target.textures[1]!.type = THREE.UnsignedByteType;
@@ -145,6 +171,8 @@ const makeGbufferTarget = (w: number, h: number): THREE.WebGLRenderTarget => {
   target.textures[1]!.magFilter = THREE.NearestFilter;
   target.textures[2]!.minFilter = THREE.LinearFilter;
   target.textures[2]!.magFilter = THREE.LinearFilter;
+  target.textures[3]!.minFilter = THREE.NearestFilter;
+  target.textures[3]!.magFilter = THREE.NearestFilter;
   return target;
 };
 
@@ -179,6 +207,10 @@ export class AshfoxPostGraph {
   private readonly bloomExtractMat: THREE.ShaderMaterial;
   private readonly bloomDownMat: THREE.ShaderMaterial;
   private readonly bloomUpMat: THREE.ShaderMaterial;
+  private readonly lumaInitMat: THREE.ShaderMaterial;
+  private readonly lumaDownMat: THREE.ShaderMaterial;
+  private readonly lumaAdaptMat: THREE.ShaderMaterial;
+  private readonly taaMat: THREE.ShaderMaterial;
   private readonly compositeMat: THREE.ShaderMaterial;
 
   private sceneTarget?: THREE.WebGLRenderTarget;
@@ -188,6 +220,11 @@ export class AshfoxPostGraph {
   private ssrTarget?: THREE.WebGLRenderTarget;
   private historyA?: THREE.WebGLRenderTarget;
   private historyB?: THREE.WebGLRenderTarget;
+  private taaHistoryA?: THREE.WebGLRenderTarget;
+  private taaHistoryB?: THREE.WebGLRenderTarget;
+  private lumaMips: THREE.WebGLRenderTarget[] = [];
+  private exposureA?: THREE.WebGLRenderTarget;
+  private exposureB?: THREE.WebGLRenderTarget;
   private bloomDown: THREE.WebGLRenderTarget[] = [];
   private bloomUp: THREE.WebGLRenderTarget[] = [];
 
@@ -196,22 +233,40 @@ export class AshfoxPostGraph {
   private tier: LookQualityTier = 'high';
   private historyRead = 0;
   private historyHasData = false;
+  private taaHistoryRead = 0;
+  private taaHistoryHasData = false;
+  private exposureRead = 0;
+  private exposureHasData = false;
+  private frameIndex = 0;
   private historyResets = 0;
   private targetAllocations = 0;
+  private lastScene?: THREE.Scene;
+  private lastWorldKey?: string;
+  private prevWindTime = 0;
+  private prevWaveTime = 0;
   private disposed = false;
 
   private readonly proxies = new WeakMap<THREE.Material, ProxyEntry>();
+  private readonly prevModelMatrices = new WeakMap<THREE.Object3D, THREE.Matrix4>();
   private readonly swappedMeshes: THREE.Mesh[] = [];
   private readonly savedMats: (THREE.Material | THREE.Material[])[] = [];
   private readonly hiddenObjects: THREE.Object3D[] = [];
+  private readonly uiObjects: THREE.Object3D[] = [];
   private readonly clearColorTmp = new THREE.Color();
   private readonly envHorizonTmp = new THREE.Color(0.28, 0.36, 0.48);
   private readonly envZenithTmp = new THREE.Color(0.08, 0.14, 0.28);
   private readonly invProjTmp = new THREE.Matrix4();
+  private readonly savedCameraProj = new THREE.Matrix4();
+  private readonly savedCameraInvProj = new THREE.Matrix4();
+  private readonly currUnjitteredViewProj = new THREE.Matrix4();
+  private readonly prevUnjitteredViewProj = new THREE.Matrix4();
   private readonly texelSsr = new THREE.Vector2();
+  private readonly texelFull = new THREE.Vector2();
   private readonly texelTmp = new THREE.Vector2();
+  private readonly jitterUv = new THREE.Vector2();
   private readonly axisX = new THREE.Vector2(1, 0);
   private readonly axisY = new THREE.Vector2(0, 1);
+  private readonly readExpBuf = new Uint16Array(4);
   private lastValidW = 0;
   private lastValidH = 0;
   private lastValidNear = 0;
@@ -224,10 +279,17 @@ export class AshfoxPostGraph {
     tier: 'high',
     transientBytes: 0,
     budgetBytes: 0,
+    temporalBytes: 0,
+    temporalBudgetBytes: 0,
     gbufferSwaps: 0,
     historyResets: 0,
     targetAllocations: 0,
     passesExecuted: 0,
+    jitterIndex: 0,
+    jitterFrames: TEMPORAL_CAMERA_TIERS.high.jitterFrames,
+    exposureMode: 'manual',
+    exposureEv: 0,
+    taaActive: false,
   };
 
   constructor(
@@ -263,6 +325,7 @@ export class AshfoxPostGraph {
       uDepthNormalTex: { value: this.fallbackTex },
       uMaterialTex: { value: this.fallbackTex },
       uHistoryTex: { value: this.fallbackTex },
+      uVelocityTex: { value: this.fallbackTex },
       uProj: { value: new THREE.Matrix4() },
       uInvProj: { value: this.invProjTmp },
       uTexelSize: { value: this.texelSsr },
@@ -292,6 +355,43 @@ export class AshfoxPostGraph {
       uBaseTex: { value: this.fallbackTex },
       uTexelSize: { value: this.texelTmp },
     });
+    this.lumaInitMat = makePostPassMaterial(vert, `${core}\n${this.sections.lumaInitFrag!}`, {
+      uSceneColorTex: { value: this.fallbackTex },
+      uTexelSize: { value: this.texelFull },
+      uMinLum: { value: DEFAULT_AUTO_EXPOSURE.minLuminance },
+      uMaxLum: { value: DEFAULT_AUTO_EXPOSURE.maxLuminance },
+      uVignetteWeight: { value: DEFAULT_AUTO_EXPOSURE.vignetteWeight },
+    });
+    this.lumaDownMat = makePostPassMaterial(vert, `${core}\n${this.sections.lumaDownFrag!}`, {
+      uLumaTex: { value: this.fallbackTex },
+      uTexelSize: { value: this.texelTmp },
+    });
+    this.lumaAdaptMat = makePostPassMaterial(vert, `${core}\n${this.sections.lumaAdaptFrag!}`, {
+      uLumaTex: { value: this.fallbackTex },
+      uPrevExposureTex: { value: this.fallbackTex },
+      uKeyValue: { value: DEFAULT_AUTO_EXPOSURE.keyValue },
+      uCompEv: { value: DEFAULT_AUTO_EXPOSURE.compensationEv },
+      uMinEv: { value: DEFAULT_AUTO_EXPOSURE.minEv },
+      uMaxEv: { value: DEFAULT_AUTO_EXPOSURE.maxEv },
+      uBrightSpeed: { value: DEFAULT_AUTO_EXPOSURE.adaptBrightSpeed },
+      uDarkSpeed: { value: DEFAULT_AUTO_EXPOSURE.adaptDarkSpeed },
+      uDtSeconds: { value: 1 / 60 },
+      uManualEv: { value: 0 },
+      uAutoExposure: { value: 0 },
+      uReset: { value: 1 },
+    });
+    this.taaMat = makePostPassMaterial(vert, `${core}\n${this.sections.taaFrag!}`, {
+      uSceneColorTex: { value: this.fallbackTex },
+      uTaaHistoryTex: { value: this.fallbackTex },
+      uDepthNormalTex: { value: this.fallbackTex },
+      uVelocityTex: { value: this.fallbackTex },
+      uExposureTex: { value: this.fallbackTex },
+      uTexelSize: { value: this.texelFull },
+      uJitterUv: { value: this.jitterUv },
+      uHistoryValid: { value: 0 },
+      uBaseAlpha: { value: TEMPORAL_CAMERA_TIERS.high.taaBaseAlpha },
+      uUseTaa: { value: 1 },
+    });
     this.compositeMat = makePostPassMaterial(vert, `${core}\n${this.sections.compositeFrag!}`, {
       uSceneColorTex: { value: this.fallbackTex },
       uDepthNormalTex: { value: this.fallbackTex },
@@ -301,6 +401,9 @@ export class AshfoxPostGraph {
       uSsrTex: { value: this.fallbackTex },
       uBloomTex: { value: this.fallbackTex },
       uHistoryTex: { value: this.fallbackTex },
+      uVelocityTex: { value: this.fallbackTex },
+      uTaaTex: { value: this.fallbackTex },
+      uExposureTex: { value: this.fallbackTex },
       uExposureMul: { value: 1 },
       uBloomIntensity: { value: 0.22 },
       uIndirectShare: { value: 0.65 },
@@ -308,6 +411,8 @@ export class AshfoxPostGraph {
       uUseSsr: { value: 1 },
       uUseBloom: { value: 1 },
       uUseAgx: { value: 1 },
+      uUseTaa: { value: 0 },
+      uUseAutoExposure: { value: 0 },
       uDebugView: { value: 0 },
     });
     this.quadMesh = new THREE.Mesh(this.quadGeo, this.compositeMat);
@@ -323,13 +428,33 @@ export class AshfoxPostGraph {
     if (this.tier === tier) return;
     this.tier = tier;
     this.releaseTargets();
-    this.historyHasData = false;
-    this.historyResets += 1;
+    this.resetHistory();
   }
 
   resetHistory(): void {
     this.historyHasData = false;
+    this.taaHistoryHasData = false;
+    this.exposureHasData = false;
+    this.frameIndex = 0;
     this.historyResets += 1;
+  }
+
+  /** Explicit GPU readback for test/capture exposure traces (never called during render). */
+  readExposureState(): {
+    readonly adaptedEv: number;
+    readonly targetEv: number;
+    readonly exposureMul: number;
+    readonly prevExposureMul: number;
+  } | null {
+    const rt = this.exposureRead === 0 ? this.exposureA : this.exposureB;
+    if (!rt) return null;
+    this.renderer.readRenderTargetPixels(rt, 0, 0, 1, 1, this.readExpBuf);
+    return {
+      adaptedEv: THREE.DataUtils.fromHalfFloat(this.readExpBuf[0]!),
+      targetEv: THREE.DataUtils.fromHalfFloat(this.readExpBuf[1]!),
+      exposureMul: THREE.DataUtils.fromHalfFloat(this.readExpBuf[2]!),
+      prevExposureMul: THREE.DataUtils.fromHalfFloat(this.readExpBuf[3]!),
+    };
   }
 
   private releaseTargets(): void {
@@ -340,6 +465,11 @@ export class AshfoxPostGraph {
     this.ssrTarget?.dispose();
     this.historyA?.dispose();
     this.historyB?.dispose();
+    this.taaHistoryA?.dispose();
+    this.taaHistoryB?.dispose();
+    for (const t of this.lumaMips) t.dispose();
+    this.exposureA?.dispose();
+    this.exposureB?.dispose();
     for (const t of this.bloomDown) t.dispose();
     for (const t of this.bloomUp) t.dispose();
     this.sceneTarget = undefined;
@@ -349,6 +479,11 @@ export class AshfoxPostGraph {
     this.ssrTarget = undefined;
     this.historyA = undefined;
     this.historyB = undefined;
+    this.taaHistoryA = undefined;
+    this.taaHistoryB = undefined;
+    this.lumaMips = [];
+    this.exposureA = undefined;
+    this.exposureB = undefined;
     this.bloomDown = [];
     this.bloomUp = [];
   }
@@ -359,6 +494,8 @@ export class AshfoxPostGraph {
     this.width = width;
     this.height = height;
     this.historyHasData = false;
+    this.taaHistoryHasData = false;
+    this.exposureHasData = false;
     this.historyResets += 1;
     this.targetAllocations += 1;
 
@@ -374,6 +511,17 @@ export class AshfoxPostGraph {
     this.ssrTarget = makeTarget(sw, sh, THREE.RGBAFormat, THREE.HalfFloatType, false);
     this.historyA = makeTarget(sw, sh, THREE.RGBAFormat, THREE.HalfFloatType, false);
     this.historyB = makeTarget(sw, sh, THREE.RGBAFormat, THREE.HalfFloatType, false);
+    this.taaHistoryA = makeTarget(width, height, THREE.RGBAFormat, THREE.HalfFloatType, false);
+    this.taaHistoryB = makeTarget(width, height, THREE.RGBAFormat, THREE.HalfFloatType, false);
+    for (const dim of LUMA_PYRAMID_SIZES) {
+      this.lumaMips.push(makeTarget(dim, dim, THREE.RGFormat, THREE.HalfFloatType, false));
+    }
+    this.exposureA = makeTarget(1, 1, THREE.RGBAFormat, THREE.HalfFloatType, false);
+    this.exposureB = makeTarget(1, 1, THREE.RGBAFormat, THREE.HalfFloatType, false);
+    this.exposureA.texture.minFilter = THREE.NearestFilter;
+    this.exposureA.texture.magFilter = THREE.NearestFilter;
+    this.exposureB.texture.minFilter = THREE.NearestFilter;
+    this.exposureB.texture.magFilter = THREE.NearestFilter;
 
     let bw = Math.max(1, Math.floor(width * 0.5));
     let bh = Math.max(1, Math.floor(height * 0.5));
@@ -395,7 +543,7 @@ export class AshfoxPostGraph {
     const mat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
       vertexShader: this.sections.gbufferVert!,
-      fragmentShader: this.sections.gbufferFrag!,
+      fragmentShader: `${this.sections.postCore!}\n${this.sections.gbufferFrag!}`,
       side: source.side,
       depthTest: true,
       depthWrite: true,
@@ -421,9 +569,20 @@ export class AshfoxPostGraph {
         uEmissiveIntensity: { value: 0 },
         uIsTransparent: { value: isTransparent ? 1 : 0 },
         uStaticAo: { value: POST_LEGACY_DEFAULTS.ao },
+        uPomDepthM: { value: 0 },
+        uPrevModelMatrix: { value: new THREE.Matrix4() },
+        uCurrUnjitteredViewProj: { value: this.currUnjitteredViewProj },
+        uPrevViewProj: { value: this.prevUnjitteredViewProj },
+        uWindTime: { value: 0 },
+        uWindPrevTime: { value: 0 },
+        uWindAmp: { value: 0 },
+        uWaveHeight: { value: 0 },
+        uWaveTime: { value: 0 },
+        uWavePrevTime: { value: 0 },
+        uIsWater: { value: 0 },
       },
     });
-    mat.customProgramCacheKey = () => 'ashfox_post_gbuffer_v1';
+    mat.customProgramCacheKey = () => 'ashfox_post_gbuffer_v2';
     const entry: ProxyEntry = { material: mat, source, isTransparent };
     this.proxies.set(source, entry);
     return entry;
@@ -431,9 +590,13 @@ export class AshfoxPostGraph {
 
   private syncProxy(
     entry: ProxyEntry,
+    mesh: THREE.Mesh,
     isWaterSurface: boolean,
     surfaceWetness: number,
     puddleCoverage: number,
+    windTime: number,
+    waveTime: number,
+    resetMotion: boolean,
   ): void {
     const src = entry.source;
     const u = entry.material.uniforms as Record<string, UniformValue>;
@@ -443,6 +606,8 @@ export class AshfoxPostGraph {
       ashfoxWater?: unknown;
       ashfoxPuddleCoverage?: number;
       ashfoxReflectMask?: number;
+      ashfoxFlora?: { windSway?: boolean; swayAmplitude?: number };
+      pomDepthM?: number;
       ashfoxEmissive?: { intensity?: number; color?: readonly [number, number, number] };
     };
     const isWater =
@@ -469,6 +634,21 @@ export class AshfoxPostGraph {
     u.uIsTransparent!.value = entry.isTransparent || isWater ? 1 : 0;
     u.uAlphaTest!.value = std ? std.alphaTest : src.alphaTest;
     u.uStaticAo!.value = std && std.aoMap ? std.aoMapIntensity : 1;
+    u.uPomDepthM!.value =
+      typeof ud.pomDepthM === 'number' && Number.isFinite(ud.pomDepthM)
+        ? Math.max(0, Math.min(0.05, ud.pomDepthM))
+        : 0;
+    u.uIsWater!.value = isWater ? 1 : 0;
+    u.uWindAmp!.value = ud.ashfoxFlora?.windSway ? (ud.ashfoxFlora.swayAmplitude ?? 0.08) : 0;
+    u.uWindTime!.value = windTime;
+    u.uWindPrevTime!.value = resetMotion ? windTime : this.prevWindTime;
+    const prevMat = this.prevModelMatrices.get(mesh);
+    const targetPrev = u.uPrevModelMatrix!.value as THREE.Matrix4;
+    if (prevMat && !resetMotion) {
+      targetPrev.copy(prevMat);
+    } else {
+      targetPrev.copy(mesh.matrixWorld);
+    }
 
     if (std?.map) {
       u.uHasMap!.value = 1;
@@ -490,8 +670,11 @@ export class AshfoxPostGraph {
     const rippleGain = waveHeight > 0 ? waveHeight * chop : isWater ? 0.25 : 0;
     const rippleParams = u.uRippleParams!.value as THREE.Vector3;
     rippleParams.set(rippleGain, 0, 0);
-    u.uRippleTime!.value =
-      readUniformFloat(src, 'uTime', 0) * Math.max(0, readUniformFloat(src, 'uFlowSpeed', 1));
+    const matWaveTime = readUniformFloat(src, 'uTime', waveTime);
+    u.uWaveHeight!.value = waveHeight;
+    u.uWaveTime!.value = matWaveTime;
+    u.uWavePrevTime!.value = resetMotion ? matWaveTime : this.prevWaveTime;
+    u.uRippleTime!.value = matWaveTime * Math.max(0, readUniformFloat(src, 'uFlowSpeed', 1));
     if (rippleTex && readUniformFloat(src, 'uHasRippleMap', 0) > 0.5) {
       u.uHasNormalMap!.value = 1;
       u.uNormalMap!.value = rippleTex;
@@ -529,6 +712,9 @@ export class AshfoxPostGraph {
     camera: THREE.Camera,
     surfaceWetness: number,
     puddleCoverage: number,
+    windTime: number,
+    waveTime: number,
+    resetMotion: boolean,
   ): number {
     this.swappedMeshes.length = 0;
     this.savedMats.length = 0;
@@ -549,7 +735,16 @@ export class AshfoxPostGraph {
         return;
       }
       const proxy = this.getOrCreateProxy(obj.material, isWater);
-      this.syncProxy(proxy, isWater, surfaceWetness, puddleCoverage);
+      this.syncProxy(
+        proxy,
+        obj,
+        isWater,
+        surfaceWetness,
+        puddleCoverage,
+        windTime,
+        waveTime,
+        resetMotion,
+      );
       this.swappedMeshes.push(obj);
       this.savedMats.push(obj.material);
       obj.material = proxy.material;
@@ -571,13 +766,90 @@ export class AshfoxPostGraph {
       this.renderer.setClearColor(this.clearColorTmp, prevClearAlpha);
       this.renderer.autoClear = prevAutoClear;
       for (let i = 0; i < this.swappedMeshes.length; i += 1) {
-        this.swappedMeshes[i]!.material = this.savedMats[i]!;
+        const mesh = this.swappedMeshes[i]!;
+        mesh.material = this.savedMats[i]!;
+        let stored = this.prevModelMatrices.get(mesh);
+        if (!stored) {
+          stored = new THREE.Matrix4();
+          this.prevModelMatrices.set(mesh, stored);
+        }
+        stored.copy(mesh.matrixWorld);
       }
       for (let i = 0; i < this.hiddenObjects.length; i += 1) {
         this.hiddenObjects[i]!.visible = true;
       }
     }
     return this.swappedMeshes.length;
+  }
+
+  private runAutoExposure(
+    useAutoExposure: boolean,
+    manualEv: number,
+    dtSeconds: number,
+    reset: boolean,
+    aeConfig: AutoExposureConfig,
+  ): { readonly tex: THREE.Texture; readonly passes: number } {
+    const readExp = this.exposureRead === 0 ? this.exposureA! : this.exposureB!;
+    const writeExp = this.exposureRead === 0 ? this.exposureB! : this.exposureA!;
+    let passes = 0;
+    if (useAutoExposure) {
+      const lu = this.lumaInitMat.uniforms as Record<string, UniformValue>;
+      lu.uSceneColorTex!.value = this.sceneTarget!.texture;
+      lu.uMinLum!.value = aeConfig.minLuminance;
+      lu.uMaxLum!.value = aeConfig.maxLuminance;
+      lu.uVignetteWeight!.value = aeConfig.vignetteWeight;
+      this.drawQuad(this.lumaInitMat, this.lumaMips[0]!);
+      passes += 1;
+
+      for (let i = 1; i < this.lumaMips.length; i += 1) {
+        const prev = this.lumaMips[i - 1]!;
+        const curr = this.lumaMips[i]!;
+        const du = this.lumaDownMat.uniforms as Record<string, UniformValue>;
+        du.uLumaTex!.value = prev.texture;
+        this.texelTmp.set(1 / prev.width, 1 / prev.height);
+        this.drawQuad(this.lumaDownMat, curr);
+        passes += 1;
+      }
+    }
+    const au = this.lumaAdaptMat.uniforms as Record<string, UniformValue>;
+    au.uLumaTex!.value = this.lumaMips[this.lumaMips.length - 1]!.texture;
+    au.uPrevExposureTex!.value = readExp.texture;
+    au.uKeyValue!.value = aeConfig.keyValue;
+    au.uCompEv!.value = aeConfig.compensationEv;
+    au.uMinEv!.value = aeConfig.minEv;
+    au.uMaxEv!.value = aeConfig.maxEv;
+    au.uBrightSpeed!.value = aeConfig.adaptBrightSpeed;
+    au.uDarkSpeed!.value = aeConfig.adaptDarkSpeed;
+    au.uDtSeconds!.value = dtSeconds;
+    au.uManualEv!.value = manualEv;
+    au.uAutoExposure!.value = useAutoExposure ? 1 : 0;
+    au.uReset!.value = reset || !this.exposureHasData ? 1 : 0;
+    this.drawQuad(this.lumaAdaptMat, writeExp);
+    this.exposureRead = 1 - this.exposureRead;
+    this.exposureHasData = true;
+    passes += 1;
+    return { tex: writeExp.texture, passes };
+  }
+
+  private resolveUiObjects(scene: THREE.Scene): void {
+    this.uiObjects.length = 0;
+    scene.traverse((obj) => {
+      if (obj.visible && (obj.userData as { ashfoxUi?: boolean }).ashfoxUi === true) {
+        this.uiObjects.push(obj);
+      }
+    });
+  }
+
+  private resolveAutoExposureConfig(
+    input?: boolean | Partial<AutoExposureConfig>,
+  ): AutoExposureConfig {
+    if (!input || input === true) return DEFAULT_AUTO_EXPOSURE;
+    const cfg: AutoExposureConfig = { ...DEFAULT_AUTO_EXPOSURE, ...input };
+    const errs = validateAutoExposureConfig(cfg);
+    if (errs.length > 0) {
+      throw new Error(`Invalid auto-exposure config: ${errs.join('; ')}`);
+    }
+    return cfg;
   }
 
   private drawQuad(material: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget | null): void {
@@ -626,17 +898,74 @@ export class AshfoxPostGraph {
     }
 
     const resized = this.width !== width || this.height !== height;
+    const worldChanged =
+      (this.lastScene !== undefined && this.lastScene !== scene) ||
+      (this.lastWorldKey !== undefined &&
+        options?.worldKey !== undefined &&
+        this.lastWorldKey !== options.worldKey);
     this.ensureTargets(width, height);
     const spec = POST_QUALITY_TIERS[this.tier];
+    const camSpec = TEMPORAL_CAMERA_TIERS[this.tier];
     const po = options?.passes;
     const useGtao = po?.gtao ?? DEFAULT_POST_PASS_FLAGS.gtao;
     const useSsr = po?.ssr ?? DEFAULT_POST_PASS_FLAGS.ssr;
     const useBloom = po?.bloom ?? DEFAULT_POST_PASS_FLAGS.bloom;
     const useHistory = po?.history ?? DEFAULT_POST_PASS_FLAGS.history;
     const useAgx = po?.agx ?? DEFAULT_POST_PASS_FLAGS.agx;
+    const useTaa = Boolean(
+      spec.enabled &&
+        camSpec.enabled &&
+        !options?.transparent &&
+        (options?.taa ?? po?.taa ?? DEFAULT_POST_PASS_FLAGS.taa),
+    );
+    const useAutoExposure =
+      spec.enabled &&
+      (options?.exposureMode === 'auto' ||
+        (options?.exposureMode !== 'manual' &&
+          (Boolean(options?.autoExposure) || Boolean(po?.autoExposure))));
+    const exposureMode: ExposureMode = useAutoExposure ? 'auto' : 'manual';
+    const aeConfig = this.resolveAutoExposureConfig(options?.autoExposure);
+    const dtSeconds = Math.max(0, options?.dtSeconds ?? 1 / 60);
+    const windTime = options?.windTime ?? 0;
+    const waveTime = options?.waveTime ?? 0;
     const exposureMul = Math.pow(2, ev);
     const prevToneMapping = this.renderer.toneMapping;
     const prevExposure = this.renderer.toneMappingExposure;
+
+    const histReset = shouldResetPostHistory({
+      historyValid: options?.historyValid ?? this.historyHasData,
+      resized,
+      tierChanged: false,
+      cameraCut: Boolean(options?.cameraCut),
+      worldChanged,
+      invalidHistory: Boolean(options?.invalidHistory),
+    });
+    if (histReset && (this.historyHasData || this.taaHistoryHasData)) this.historyResets += 1;
+
+    // Save unjittered camera projection & view-projection before applying sub-pixel Halton jitter.
+    this.savedCameraProj.copy(camera.projectionMatrix);
+    this.savedCameraInvProj.copy(camera.projectionMatrixInverse);
+    this.currUnjitteredViewProj.multiplyMatrices(this.savedCameraProj, camera.matrixWorldInverse);
+    if (histReset || !this.taaHistoryHasData) {
+      this.prevUnjitteredViewProj.copy(this.currUnjitteredViewProj);
+    }
+
+    const activeJitterIndex = useTaa ? this.frameIndex : 0;
+    if (useTaa && camSpec.jitterFrames > 0 && !histReset) {
+      const [jx, jy] = jitterOffsetPx(activeJitterIndex, camSpec.jitterFrames);
+      this.jitterUv.set(jx / width, jy / height);
+      camera.projectionMatrix.elements[8] += (2 * jx) / width;
+      camera.projectionMatrix.elements[9] += (2 * jy) / height;
+      camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+    } else {
+      this.jitterUv.set(0, 0);
+    }
+
+    // Separate UI objects so they stay outside metering, G-buffer, and temporal filtering.
+    this.resolveUiObjects(scene);
+    for (let i = 0; i < this.uiObjects.length; i += 1) {
+      this.uiObjects[i]!.visible = false;
+    }
 
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.toneMappingExposure = 1;
@@ -667,6 +996,8 @@ export class AshfoxPostGraph {
         cu.uUseSsr!.value = 0;
         cu.uUseBloom!.value = 0;
         cu.uUseAgx!.value = useAgx ? 1 : 0;
+        cu.uUseTaa!.value = 0;
+        cu.uUseAutoExposure!.value = 0;
         cu.uDebugView!.value = DEBUG_VIEW_INDEX[options?.debugView ?? 'final'];
         this.drawQuad(this.compositeMat, null);
         passesExecuted += 1;
@@ -676,30 +1007,42 @@ export class AshfoxPostGraph {
           tier: this.tier,
           transientBytes: 0,
           budgetBytes: 0,
+          temporalBytes: 0,
+          temporalBudgetBytes: 0,
           gbufferSwaps: 0,
           historyResets: this.historyResets,
           targetAllocations: this.targetAllocations,
           passesExecuted,
+          jitterIndex: 0,
+          jitterFrames: 0,
+          exposureMode: 'manual',
+          exposureEv: ev,
+          taaActive: false,
         };
         return;
       }
 
-      // 2. MRT G-buffer pass (depthNormal + material + emissive).
+      // 2. MRT G-buffer pass (depthNormal + material + emissive + unjittered velocity).
       gbufferSwaps = this.renderGbuffer(
         scene,
         camera,
         options?.surfaceWetness ?? 0,
         options?.puddleCoverage ?? 0,
+        windTime,
+        waveTime,
+        histReset,
       );
       passesExecuted += 1;
 
       const dnTex = this.gbufferTarget!.textures[0]!;
       const matTex = this.gbufferTarget!.textures[1]!;
       const emTex = this.gbufferTarget!.textures[2]!;
+      const velTex = this.gbufferTarget!.textures[3]!;
       const sw = this.gbufferTarget!.width;
       const sh = this.gbufferTarget!.height;
       this.texelSsr.set(1 / sw, 1 / sh);
-      this.invProjTmp.copy(camera.projectionMatrixInverse);
+      this.texelFull.set(1 / width, 1 / height);
+      this.invProjTmp.copy(this.savedCameraInvProj);
 
       // 3. GTAO + separable edge-aware bilateral filter.
       if (useGtao) {
@@ -725,14 +1068,7 @@ export class AshfoxPostGraph {
         passesExecuted += 3;
       }
 
-      // 4. Bounded SSR + temporal AABB clamped history.
-      const histReset = shouldResetPostHistory({
-        historyValid: options?.historyValid ?? this.historyHasData,
-        resized,
-        tierChanged: false,
-        cameraCut: Boolean(options?.cameraCut),
-      });
-      if (histReset && this.historyHasData) this.historyResets += 1;
+      // 4. Bounded SSR + motion-reprojected temporal AABB clamped history.
       const readHist = this.historyRead === 0 ? this.historyA! : this.historyB!;
       const writeHist = this.historyRead === 0 ? this.historyB! : this.historyA!;
 
@@ -742,7 +1078,8 @@ export class AshfoxPostGraph {
         su.uDepthNormalTex!.value = dnTex;
         su.uMaterialTex!.value = matTex;
         su.uHistoryTex!.value = readHist.texture;
-        (su.uProj!.value as THREE.Matrix4).copy(camera.projectionMatrix);
+        su.uVelocityTex!.value = velTex;
+        (su.uProj!.value as THREE.Matrix4).copy(this.savedCameraProj);
         su.uInvProj!.value = this.invProjTmp;
         su.uSteps!.value = spec.ssrSteps;
         su.uMaxDistM!.value = spec.ssrMaxDistM;
@@ -757,7 +1094,31 @@ export class AshfoxPostGraph {
         passesExecuted += 1;
       }
 
-      // 5. Selective emissive-only HDR bloom pyramid.
+      // 5. Luminance metering pyramid (64->16->4->1) & asymmetric exposure adaptation (1x1).
+      const expRes = this.runAutoExposure(useAutoExposure, ev, dtSeconds, histReset, aeConfig);
+      passesExecuted += expRes.passes;
+
+      // 6. Temporal HDR resolve (unjittered + Catmull-Rom + YCoCg variance clamp + reactive weights).
+      const readTaa = this.taaHistoryRead === 0 ? this.taaHistoryA! : this.taaHistoryB!;
+      const writeTaa = this.taaHistoryRead === 0 ? this.taaHistoryB! : this.taaHistoryA!;
+      if (useTaa) {
+        const tu = this.taaMat.uniforms as Record<string, UniformValue>;
+        tu.uSceneColorTex!.value = this.sceneTarget!.texture;
+        tu.uTaaHistoryTex!.value = readTaa.texture;
+        tu.uDepthNormalTex!.value = dnTex;
+        tu.uVelocityTex!.value = velTex;
+        tu.uExposureTex!.value = expRes.tex;
+        tu.uHistoryValid!.value = histReset || !this.taaHistoryHasData ? 0 : 1;
+        tu.uBaseAlpha!.value = camSpec.taaBaseAlpha;
+        tu.uUseTaa!.value = 1;
+        this.drawQuad(this.taaMat, writeTaa);
+        this.taaHistoryRead = 1 - this.taaHistoryRead;
+        this.taaHistoryHasData = true;
+        this.frameIndex = (this.frameIndex + 1) % Math.max(1, camSpec.jitterFrames);
+        passesExecuted += 1;
+      }
+
+      // 7. Selective emissive-only HDR bloom pyramid.
       let bloomResultTex: THREE.Texture = this.fallbackTex;
       if (useBloom && this.bloomDown.length > 0) {
         const eu = this.bloomExtractMat.uniforms as Record<string, UniformValue>;
@@ -793,7 +1154,7 @@ export class AshfoxPostGraph {
         bloomResultTex = currentTex;
       }
 
-      // 6. Composite + single AgX tone map + single linear->sRGB encode.
+      // 8. Composite + single exposure apply before AgX + single linear->sRGB encode.
       const cu = this.compositeMat.uniforms as Record<string, UniformValue>;
       cu.uSceneColorTex!.value = this.sceneTarget!.texture;
       cu.uDepthNormalTex!.value = dnTex;
@@ -803,6 +1164,9 @@ export class AshfoxPostGraph {
       cu.uSsrTex!.value = writeHist.texture;
       cu.uBloomTex!.value = bloomResultTex;
       cu.uHistoryTex!.value = readHist.texture;
+      cu.uVelocityTex!.value = velTex;
+      cu.uTaaTex!.value = writeTaa.texture;
+      cu.uExposureTex!.value = expRes.tex;
       cu.uExposureMul!.value = exposureMul;
       cu.uBloomIntensity!.value = spec.bloomIntensity;
       cu.uIndirectShare!.value = options?.indirectShare ?? 0.85;
@@ -810,9 +1174,17 @@ export class AshfoxPostGraph {
       cu.uUseSsr!.value = useSsr ? 1 : 0;
       cu.uUseBloom!.value = useBloom ? 1 : 0;
       cu.uUseAgx!.value = useAgx ? 1 : 0;
+      cu.uUseTaa!.value = useTaa ? 1 : 0;
+      cu.uUseAutoExposure!.value = useAutoExposure ? 1 : 0;
       cu.uDebugView!.value = DEBUG_VIEW_INDEX[options?.debugView ?? 'final'];
       this.drawQuad(this.compositeMat, null);
       passesExecuted += 1;
+
+      this.prevUnjitteredViewProj.copy(this.currUnjitteredViewProj);
+      this.prevWindTime = windTime;
+      this.prevWaveTime = waveTime;
+      this.lastScene = scene;
+      this.lastWorldKey = options?.worldKey;
 
       this.stats = {
         width,
@@ -820,15 +1192,49 @@ export class AshfoxPostGraph {
         tier: this.tier,
         transientBytes: estimatePostTransientBytes(width, height, this.tier),
         budgetBytes: spec.transientBudgetMb * 1024 * 1024,
+        temporalBytes: estimateTemporalCameraBytes(width, height, this.tier, spec.ssrScale),
+        temporalBudgetBytes: camSpec.extraBudgetMb * 1024 * 1024,
         gbufferSwaps,
         historyResets: this.historyResets,
         targetAllocations: this.targetAllocations,
         passesExecuted,
+        jitterIndex: activeJitterIndex,
+        jitterFrames: useTaa ? camSpec.jitterFrames : 0,
+        exposureMode,
+        exposureEv: useAutoExposure ? Number.NaN : ev,
+        taaActive: useTaa,
       };
     } finally {
+      camera.projectionMatrix.copy(this.savedCameraProj);
+      camera.projectionMatrixInverse.copy(this.savedCameraInvProj);
+      for (let i = 0; i < this.uiObjects.length; i += 1) {
+        this.uiObjects[i]!.visible = true;
+      }
       this.renderer.setRenderTarget(null);
       this.renderer.toneMapping = prevToneMapping;
       this.renderer.toneMappingExposure = prevExposure;
+    }
+
+    // 9. UI overlay rendered strictly outside metering, temporal filtering, and AgX.
+    if (this.uiObjects.length > 0) {
+      const prevAutoClear = this.renderer.autoClear;
+      this.renderer.autoClear = false;
+      this.hiddenObjects.length = 0;
+      for (let i = 0; i < scene.children.length; i += 1) {
+        const child = scene.children[i]!;
+        if (child.visible && (child.userData as { ashfoxUi?: boolean }).ashfoxUi !== true) {
+          this.hiddenObjects.push(child);
+          child.visible = false;
+        }
+      }
+      try {
+        this.renderer.render(scene, camera);
+      } finally {
+        for (let i = 0; i < this.hiddenObjects.length; i += 1) {
+          this.hiddenObjects[i]!.visible = true;
+        }
+        this.renderer.autoClear = prevAutoClear;
+      }
     }
   }
 
@@ -844,6 +1250,10 @@ export class AshfoxPostGraph {
     this.bloomExtractMat.dispose();
     this.bloomDownMat.dispose();
     this.bloomUpMat.dispose();
+    this.lumaInitMat.dispose();
+    this.lumaDownMat.dispose();
+    this.lumaAdaptMat.dispose();
+    this.taaMat.dispose();
     this.compositeMat.dispose();
   }
 }

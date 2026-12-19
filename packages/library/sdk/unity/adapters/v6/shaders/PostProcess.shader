@@ -22,12 +22,17 @@ Shader "Hidden/Ashfox/PostProcess"
         sampler2D _AshfoxSsrTex;
         sampler2D _AshfoxBloomTex;
         sampler2D _AshfoxHistoryTex;
+        sampler2D _AshfoxVelocityTex;
+        sampler2D _AshfoxTaaHistoryTex;
+        sampler2D _AshfoxLumaTex;
+        sampler2D _AshfoxExposureTex;
         sampler2D _AshfoxSourceTex;
         sampler2D _AshfoxBaseTex;
 
         float4x4 _AshfoxProj;
         float4x4 _AshfoxInvProj;
         float2 _AshfoxTexelSize;
+        float2 _AshfoxJitterUv;
         float2 _AshfoxAxis;
         int _AshfoxDirections;
         int _AshfoxSteps;
@@ -37,10 +42,25 @@ Shader "Hidden/Ashfox/PostProcess"
         float _AshfoxMaxDistM;
         float _AshfoxHistoryValid;
         float _AshfoxHistoryAlpha;
+        float _AshfoxTaaAlpha;
         int _AshfoxUseHistory;
+        int _AshfoxUseTaa;
+        int _AshfoxUseAutoExposure;
+        int _AshfoxResetExposure;
         float _AshfoxThreshold;
         float _AshfoxKnee;
         float _AshfoxExposureMul;
+        float _AshfoxManualEv;
+        float _AshfoxKeyValue;
+        float _AshfoxCompEv;
+        float _AshfoxMinEv;
+        float _AshfoxMaxEv;
+        float _AshfoxBrightSpeed;
+        float _AshfoxDarkSpeed;
+        float _AshfoxDtSeconds;
+        float _AshfoxMinLum;
+        float _AshfoxMaxLum;
+        float _AshfoxVignetteWeight;
         float _AshfoxBloomIntensity;
         float _AshfoxIndirectShare;
         int _AshfoxUseGtao;
@@ -296,6 +316,139 @@ Shader "Hidden/Ashfox/PostProcess"
             return ashfoxPostAgxLinear(lit, exposureMul);
           }
           return clamp(lit * exposureMul, ((float3)(0.0)), ((float3)(1.0)));
+        }
+
+        // Phase 2 camera optics: auto-exposure metering, asymmetric adaptation, and TAA resolve.
+
+        float ashfoxPostLogLum(float3 colorLinear, float minLum, float maxLum) {
+          float luma = clamp(ashfoxPostLuma(max(colorLinear, ((float3)(0.0)))), max(minLum, 1e-6), max(maxLum, 1e-5));
+          return log(luma);
+        }
+
+        float ashfoxPostLuminanceWeight(float2 uv, float sceneAlpha, float vignetteWeight) {
+          if (sceneAlpha <= 0.01) {
+            return 0.0;
+          }
+          float2 centered = uv * 2.0 - 1.0;
+          float r2 = dot(centered, centered);
+          float center = exp(-r2 * 0.85);
+          return lerp(1.0, center, saturate(vignetteWeight));
+        }
+
+        float ashfoxPostTargetEv(
+          float avgLogLum,
+          float keyValue,
+          float compEv,
+          float minEv,
+          float maxEv
+        ) {
+          float lum = max(exp(clamp(avgLogLum, -16.0, 16.0)), 1e-6);
+          float rawEv = log2(max(keyValue, 1e-6) / lum) + compEv;
+          return clamp(rawEv, minEv, maxEv);
+        }
+
+        float ashfoxPostAdaptEv(
+          float currentEv,
+          float targetEv,
+          float dtSeconds,
+          float brightSpeed,
+          float darkSpeed,
+          float minEv,
+          float maxEv
+        ) {
+          float dt = max(dtSeconds, 0.0);
+          float cur = clamp(currentEv, minEv, maxEv);
+          float tgt = clamp(targetEv, minEv, maxEv);
+          float speed = tgt < cur ? max(brightSpeed, 0.0) : max(darkSpeed, 0.0);
+          float alpha = 1.0 - exp(-speed * dt);
+          return clamp(cur + (tgt - cur) * alpha, minEv, maxEv);
+        }
+
+        float2 ashfoxPostMotionUv(float4 currClip, float4 prevClip) {
+          float cw = abs(currClip.w) > 1e-6 ? currClip.w : 1.0;
+          float pw = abs(prevClip.w) > 1e-6 ? prevClip.w : 1.0;
+          float2 currNdc = currClip.xy / cw;
+          float2 prevNdc = prevClip.xy / pw;
+          return (prevNdc - currNdc) * 0.5;
+        }
+
+        float2 ashfoxPostReliefMotionUv(
+          float2 currViewDirXy,
+          float2 prevViewDirXy,
+          float pomDepthM,
+          float viewDirZ
+        ) {
+          float denom = max(abs(viewDirZ), 0.25);
+          return (currViewDirXy - prevViewDirXy) * (pomDepthM / denom);
+        }
+
+        float3 ashfoxPostRgbToYCoCg(float3 c) {
+          float y = dot(c, float3(0.25, 0.5, 0.25));
+          float co = dot(c, float3(0.5, 0.0, -0.5));
+          float cg = dot(c, float3(-0.25, 0.5, -0.25));
+          return float3(y, co, cg);
+        }
+
+        float3 ashfoxPostYCoCgToRgb(float3 ycocg) {
+          float y = ycocg.x;
+          float co = ycocg.y;
+          float cg = ycocg.z;
+          return max(float3(y + co - cg, y + cg, y - co - cg), ((float3)(0.0)));
+        }
+
+        float ashfoxPostTaaExposureWeight(float prevExpMul, float currExpMul, float baseAlpha) {
+          float p = max(prevExpMul, 1e-6);
+          float c = max(currExpMul, 1e-6);
+          float jump = abs(log2(c / p));
+          float relax = saturate(jump * 0.5);
+          return clamp(lerp(baseAlpha, 1.0, relax), 0.0, 1.0);
+        }
+
+        float3 ashfoxPostCompensateExposure(float3 colorLinear, float prevExpMul, float currExpMul) {
+          float ratio = clamp(max(currExpMul, 1e-6) / max(prevExpMul, 1e-6), 0.25, 4.0);
+          return max(colorLinear * ratio, ((float3)(0.0)));
+        }
+
+        float ashfoxPostTaaAlpha(
+          float baseAlpha,
+          float reactiveWeight,
+          float reliefWeight,
+          float prevDepthM,
+          float currDepthM,
+          float prevExpMul,
+          float currExpMul,
+          float historyValid,
+          int outOfBounds
+        ) {
+          if (historyValid < 0.5 || outOfBounds != 0) {
+            return 1.0;
+          }
+          if ((prevDepthM <= 0.0) != (currDepthM <= 0.0)) {
+            return 1.0;
+          }
+          if (currDepthM > 0.0 && prevDepthM > 0.0) {
+            float relDepth = abs(prevDepthM - currDepthM) / max(currDepthM, 0.25);
+            if (relDepth > 0.1) {
+              return 1.0;
+            }
+          }
+          float expAlpha = ashfoxPostTaaExposureWeight(prevExpMul, currExpMul, baseAlpha);
+          float reactive = saturate(reactiveWeight);
+          float relief = saturate(reliefWeight) * 0.45;
+          return clamp(max(expAlpha, max(reactive, relief)), 0.03, 1.0);
+        }
+
+        float3 ashfoxPostTaaResolve(
+          float3 currLinear,
+          float3 prevLinear,
+          float3 minYCoCg,
+          float3 maxYCoCg,
+          float alpha
+        ) {
+          float3 prevY = ashfoxPostRgbToYCoCg(max(prevLinear, ((float3)(0.0))));
+          float3 clampedY = ashfoxPostClipAabb(minYCoCg, maxYCoCg, prevY);
+          float3 clampedRgb = ashfoxPostYCoCgToRgb(clampedY);
+          return max(lerp(clampedRgb, max(currLinear, ((float3)(0.0))), clamp(alpha, 0.0, 1.0)), ((float3)(0.0)));
         }
         // @ashfox:generated-end post
 
@@ -575,19 +728,169 @@ Shader "Hidden/Ashfox/PostProcess"
                 if (_AshfoxDebugView == 7) return float4(ashfoxPostLinearToSrgb(saturate(ssr.rgb * ssr.a)), 1.0);
                 if (_AshfoxDebugView == 8) return float4(ashfoxPostLinearToSrgb(saturate(bloom)), 1.0);
                 if (_AshfoxDebugView == 9) return float4(ashfoxPostLinearToSrgb(saturate(tex2D(_AshfoxHistoryTex, i.uv).rgb)), 1.0);
+                if (_AshfoxDebugView == 10) return float4(ashfoxPostLinearToSrgb(saturate(float3(abs(tex2D(_AshfoxVelocityTex, i.uv).xy) * 20.0, 0.0))), 1.0);
+                if (_AshfoxDebugView == 11) return float4(ashfoxPostLinearToSrgb(saturate(tex2D(_AshfoxTaaHistoryTex, i.uv).rgb)), 1.0);
+                if (_AshfoxDebugView == 12) return float4(ashfoxPostLinearToSrgb(saturate(float3(tex2D(_AshfoxVelocityTex, i.uv).ba, 0.0))), 1.0);
+                float3 baseLin = _AshfoxUseTaa != 0 ? tex2D(_AshfoxTaaHistoryTex, i.uv).rgb : scene.rgb;
+                float expMul = _AshfoxUseAutoExposure != 0 ? tex2D(_AshfoxExposureTex, float2(0.5, 0.5)).b : _AshfoxExposureMul;
                 float3 lin = ashfoxPostComposite(
-                    scene.rgb,
+                    baseLin,
                     em.rgb * em.a,
                     ao,
                     ssr.rgb,
                     ssr.a,
                     bloom,
-                    _AshfoxExposureMul,
+                    expMul,
                     _AshfoxBloomIntensity,
                     _AshfoxIndirectShare,
                     _AshfoxUseAgx
                 );
                 return float4(ashfoxPostLinearToSrgb(lin), scene.a);
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "LumaInit"
+            HLSLPROGRAM
+            #pragma vertex AshfoxPostVert
+            #pragma fragment FragLumaInit
+
+            float4 FragLumaInit(Varyings i) : SV_Target
+            {
+                float sumLog = 0.0;
+                float sumW = 0.0;
+                for (int y = 0; y < 2; y++)
+                {
+                    for (int x = 0; x < 2; x++)
+                    {
+                        float2 suv = saturate(i.uv + float2((float)x - 0.5, (float)y - 0.5) * _AshfoxTexelSize);
+                        float4 s = tex2D(_MainTex, suv);
+                        float w = ashfoxPostLuminanceWeight(suv, s.a, _AshfoxVignetteWeight);
+                        if (w > 0.0)
+                        {
+                            sumLog += ashfoxPostLogLum(s.rgb, _AshfoxMinLum, _AshfoxMaxLum) * w;
+                            sumW += w;
+                        }
+                    }
+                }
+                return float4(sumLog, sumW, 0.0, 1.0);
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "LumaDown"
+            HLSLPROGRAM
+            #pragma vertex AshfoxPostVert
+            #pragma fragment FragLumaDown
+
+            float4 FragLumaDown(Varyings i) : SV_Target
+            {
+                float2 sum = float2(0.0, 0.0);
+                for (int y = -2; y < 2; y++)
+                {
+                    for (int x = -2; x < 2; x++)
+                    {
+                        float2 suv = saturate(i.uv + (float2((float)x, (float)y) + 0.5) * _AshfoxTexelSize);
+                        sum += tex2D(_AshfoxLumaTex, suv).rg;
+                    }
+                }
+                return float4(sum, 0.0, 1.0);
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "LumaAdapt"
+            HLSLPROGRAM
+            #pragma vertex AshfoxPostVert
+            #pragma fragment FragLumaAdapt
+
+            float4 FragLumaAdapt(Varyings i) : SV_Target
+            {
+                if (_AshfoxUseAutoExposure == 0)
+                {
+                    float mul = exp2(_AshfoxManualEv);
+                    return float4(_AshfoxManualEv, _AshfoxManualEv, mul, mul);
+                }
+                float2 luma = tex2D(_AshfoxLumaTex, float2(0.5, 0.5)).rg;
+                float avgLog = luma.g > 1e-4 ? (luma.r / luma.g) : log(max(_AshfoxKeyValue, 1e-4));
+                float targetEv = ashfoxPostTargetEv(avgLog, _AshfoxKeyValue, _AshfoxCompEv, _AshfoxMinEv, _AshfoxMaxEv);
+                float4 prev = tex2D(_AshfoxExposureTex, float2(0.5, 0.5));
+                float adaptedEv = _AshfoxResetExposure != 0
+                    ? targetEv
+                    : ashfoxPostAdaptEv(prev.r, targetEv, _AshfoxDtSeconds, _AshfoxBrightSpeed, _AshfoxDarkSpeed, _AshfoxMinEv, _AshfoxMaxEv);
+                float prevMul = _AshfoxResetExposure != 0 ? exp2(targetEv) : max(prev.b, 1e-6);
+                return float4(adaptedEv, targetEv, exp2(adaptedEv), prevMul);
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "Taa"
+            HLSLPROGRAM
+            #pragma vertex AshfoxPostVert
+            #pragma fragment FragTaa
+
+            float4 FragTaa(Varyings i) : SV_Target
+            {
+                float2 currUv = saturate(i.uv + _AshfoxJitterUv);
+                float3 curr = max(tex2D(_MainTex, currUv).rgb, float3(0.0, 0.0, 0.0));
+                float currDepth = tex2D(_AshfoxDepthNormalTex, i.uv).a;
+                if (_AshfoxUseTaa == 0 || _AshfoxHistoryValid < 0.5) return float4(curr, currDepth);
+
+                float2 bestUv = i.uv;
+                float bestDepth = currDepth > 0.0 ? currDepth : 1e6;
+                float3 cy0 = ashfoxPostRgbToYCoCg(curr);
+                float kw0 = ashfoxPostKarisWeight(curr);
+                float3 m1 = cy0 * kw0;
+                float3 m2 = cy0 * cy0 * kw0;
+                float wSum = kw0;
+                float3 minY = cy0;
+                float3 maxY = cy0;
+                float2 ofsX = float2(_AshfoxTexelSize.x, 0.0);
+                float2 ofsY = float2(0.0, _AshfoxTexelSize.y);
+                float2 uv0 = saturate(i.uv - ofsX);
+                float2 uv1 = saturate(i.uv + ofsX);
+                float2 uv2 = saturate(i.uv - ofsY);
+                float2 uv3 = saturate(i.uv + ofsY);
+                float d0 = tex2D(_AshfoxDepthNormalTex, uv0).a;
+                if (d0 > 0.0 && d0 < bestDepth) { bestDepth = d0; bestUv = uv0; }
+                float d1 = tex2D(_AshfoxDepthNormalTex, uv1).a;
+                if (d1 > 0.0 && d1 < bestDepth) { bestDepth = d1; bestUv = uv1; }
+                float d2 = tex2D(_AshfoxDepthNormalTex, uv2).a;
+                if (d2 > 0.0 && d2 < bestDepth) { bestDepth = d2; bestUv = uv2; }
+                float d3 = tex2D(_AshfoxDepthNormalTex, uv3).a;
+                if (d3 > 0.0 && d3 < bestDepth) { bestDepth = d3; bestUv = uv3; }
+                float3 c0 = max(tex2D(_MainTex, saturate(currUv - ofsX)).rgb, float3(0.0, 0.0, 0.0));
+                float3 c1 = max(tex2D(_MainTex, saturate(currUv + ofsX)).rgb, float3(0.0, 0.0, 0.0));
+                float3 c2 = max(tex2D(_MainTex, saturate(currUv - ofsY)).rgb, float3(0.0, 0.0, 0.0));
+                float3 c3 = max(tex2D(_MainTex, saturate(currUv + ofsY)).rgb, float3(0.0, 0.0, 0.0));
+                float3 y0 = ashfoxPostRgbToYCoCg(c0); float k0 = ashfoxPostKarisWeight(c0);
+                float3 y1 = ashfoxPostRgbToYCoCg(c1); float k1 = ashfoxPostKarisWeight(c1);
+                float3 y2 = ashfoxPostRgbToYCoCg(c2); float k2 = ashfoxPostKarisWeight(c2);
+                float3 y3 = ashfoxPostRgbToYCoCg(c3); float k3 = ashfoxPostKarisWeight(c3);
+                m1 += y0 * k0 + y1 * k1 + y2 * k2 + y3 * k3;
+                m2 += y0 * y0 * k0 + y1 * y1 * k1 + y2 * y2 * k2 + y3 * y3 * k3;
+                wSum += k0 + k1 + k2 + k3;
+                minY = min(minY, min(min(y0, y1), min(y2, y3)));
+                maxY = max(maxY, max(max(y0, y1), max(y2, y3)));
+                float3 mu = m1 / max(wSum, 1e-4);
+                float3 sigma = sqrt(max(m2 / max(wSum, 1e-4) - mu * mu, float3(0.0, 0.0, 0.0)));
+                float3 boxMin = max(minY, mu - sigma * 1.25);
+                float3 boxMax = min(maxY, mu + sigma * 1.25);
+                float4 vel = tex2D(_AshfoxVelocityTex, bestUv);
+                float2 prevUv = i.uv + vel.xy;
+                int oob = (prevUv.x < 0.0 || prevUv.x > 1.0 || prevUv.y < 0.0 || prevUv.y > 1.0) ? 1 : 0;
+                float4 hist = oob == 0 ? tex2D(_AshfoxTaaHistoryTex, prevUv) : float4(curr, currDepth);
+                float4 expState = tex2D(_AshfoxExposureTex, float2(0.5, 0.5));
+                float alpha = ashfoxPostTaaAlpha(_AshfoxTaaAlpha, vel.b, vel.a, hist.a, currDepth, expState.a, expState.b, _AshfoxHistoryValid, oob);
+                return float4(ashfoxPostTaaResolve(curr, hist.rgb, boxMin, boxMax, alpha), currDepth);
             }
             ENDHLSL
         }
