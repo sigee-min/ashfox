@@ -4,10 +4,14 @@ import { POM_BOUNDS_ATTRIBUTE, POM_BOUNDS_LAYOUT } from '../../../library/sdk/sp
 import { WORLD_WATER_TUNING } from '../../../library/sdk/spec/water';
 import { bindWorldRootPom } from '../../../library/sdk/three/adapters/v185';
 import { buildStructureGlbBytes, compileStructureUnits, parseStructureSource } from '../../src';
+import { decodePngBytesRgba } from '../../src/audit/raster/pngDecode';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
+import { tileSurfaceNormals, type TileSurface } from '../../src/textures/surface/normals';
+import { testAtlas, testLayer } from '../support/atlas';
+import { terrainAtlasSpec } from '../../src/export/targets/gltf/world/worldAtlasSpec';
 import { emitGlslCore, gf, gv, probeSwitch, runWebgl2Probes } from '../support/chromeHarness';
 import { glbDecoderReady, parseGlb, readAccessor, type BufferViewCache } from '../support/glb';
-import { testStructureCatalog } from '../support/look';
+import { testStructureCatalog, testSurfaceCatalog } from '../support/look';
 import { registerTest } from '../support/pending';
 
 const file = 'wall.ashfox';
@@ -102,6 +106,78 @@ function checkGlb(glb: Uint8Array, compressed: boolean): void {
 }
 
 checkGlb(buildStructureGlbBytes(product), false);
+
+// Periodic Sobel normals: cyclic shift equivariance across all edges/corners, size edges, and authored bypass.
+const makeTestTile = (size: number, height: Float32Array, normals?: Float32Array): TileSurface => ({
+  size,
+  rgba: new Uint8Array(size * size * 4),
+  height,
+  reliefDepthM: 0.1,
+  ao: new Float32Array(size * size),
+  roughness: new Float32Array(size * size),
+  normals,
+  regions: [],
+  authored: { height: true, roughness: true },
+});
+{
+  const n = 5;
+  const h = new Float32Array(n * n);
+  for (let i = 0; i < h.length; i++) h[i] = ((i * 7 + (i % n) * 3) % 13) / 100;
+  const baseN = tileSurfaceNormals('t', new Map([['t', makeTestTile(n, h)]]), 1.5);
+  const dx = 2;
+  const dy = 3;
+  const hs = new Float32Array(n * n);
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      hs[((y + dy) % n) * n + ((x + dx) % n)] = h[y * n + x]!;
+    }
+  }
+  const shiftedN = tileSurfaceNormals('t', new Map([['t', makeTestTile(n, hs)]]), 1.5);
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const a = (y * n + x) * 3;
+      const b = (((y + dy) % n) * n + ((x + dx) % n)) * 3;
+      assert.deepEqual(shiftedN.subarray(b, b + 3), baseN.subarray(a, a + 3));
+    }
+  }
+  // OpenGL +Y: height increasing toward +y yields positive ny at y=1 for a linear vertical ramp.
+  const ramp = new Float32Array([
+    0, 0, 0, 0, 0.1, 0.1, 0.1, 0.1, 0.2, 0.2, 0.2, 0.2, 0.3, 0.3, 0.3, 0.3,
+  ]);
+  const rampN = tileSurfaceNormals('t', new Map([['t', makeTestTile(4, ramp)]]), 1);
+  assert.ok(rampN[(4 + 1) * 3 + 1]! > 0 && rampN[(4 + 1) * 3 + 2]! > 0);
+  // Degenerate sizes 1 and 2 stay finite; authored normals bypass Sobel directly.
+  for (const s of [1, 2]) {
+    const out = tileSurfaceNormals('t', new Map([['t', makeTestTile(s, new Float32Array(s * s))]]));
+    assert.equal(out.length, s * s * 3);
+    assert.ok(out.every((v) => Number.isFinite(v)));
+  }
+  const authored = new Float32Array([0, 0, 1]);
+  assert.equal(
+    tileSurfaceNormals('t', new Map([['t', makeTestTile(1, new Float32Array(1), authored)]])),
+    authored,
+  );
+  // Real packSurfaceAtlas contract: distinct X/Y sampling, roughness floor, and normal alpha=255.
+  const atlas = testAtlas({ blocks: { tilePx: 16 } });
+  const basePng = decodePngBytesRgba(atlas.baseColorPng.bytes)!;
+  const mrPng = decodePngBytesRgba(atlas.metallicRoughnessPng.bytes)!;
+  const normPng = decodePngBytesRgba(atlas.normalPng.bytes)!;
+  const spec16 = terrainAtlasSpec(16, testSurfaceCatalog.surfaces.length);
+  const slot = testLayer('bricks');
+  const sx0 = (slot % spec16.cols) * spec16.slotPx;
+  const sy0 = Math.floor(slot / spec16.cols) * spec16.slotPx;
+  const colSet = new Set<number>();
+  const rowSet = new Set<number>();
+  for (let i = 0; i < 16; i++) {
+    const ci = (sy0 * basePng.width + sx0 + i) * 4;
+    const ri = ((sy0 + i) * basePng.width + sx0) * 4;
+    colSet.add((basePng.rgba[ci]! << 16) | (basePng.rgba[ci + 1]! << 8) | basePng.rgba[ci + 2]!);
+    rowSet.add((basePng.rgba[ri]! << 16) | (basePng.rgba[ri + 1]! << 8) | basePng.rgba[ri + 2]!);
+    assert.equal(normPng.rgba[ci + 3], 255);
+    assert.ok(mrPng.rgba[ci + 1]! >= Math.round(0.04 * 255));
+  }
+  assert.ok(colSet.size > 1 && rowSet.size > 1);
+}
 
 registerTest(
   (async () => {

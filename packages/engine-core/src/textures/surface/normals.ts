@@ -16,38 +16,6 @@ export interface TileSurface {
   readonly authored: { readonly height: boolean; readonly roughness: boolean };
 }
 
-const mod = (v: number, n: number): number => ((v % n) + n) % n;
-
-// Each recipe is periodic and can be packed without any neighbour.
-export const resolveTileTexel = (
-  tile: string,
-  x: number,
-  y: number,
-  n: number,
-): readonly [string, number, number] => [tile, mod(x, n), mod(y, n)];
-
-const paddedHeights = (tile: string, surfaces: ReadonlyMap<string, TileSurface>): Float32Array => {
-  const surface = surfaces.get(tile)!;
-  const n = surface.size;
-  const stride = n + 2;
-  const heights = new Float32Array(stride * stride);
-  const edgeHeight = (x: number, y: number): number => {
-    const [id, sx, sy] = resolveTileTexel(tile, x, y, n);
-    return surfaces.get(id)!.height[sy * n + sx]!;
-  };
-  for (let y = 0; y < n; y++) {
-    const offset = (y + 1) * stride;
-    heights.set(surface.height.subarray(y * n, (y + 1) * n), offset + 1);
-    heights[offset] = edgeHeight(-1, y);
-    heights[offset + stride - 1] = edgeHeight(n, y);
-  }
-  for (let x = -1; x <= n; x++) {
-    heights[x + 1] = edgeHeight(x, -1);
-    heights[(n + 1) * stride + x + 1] = edgeHeight(x, n);
-  }
-  return heights;
-};
-
 /** Tangent-space normals (OpenGL +Y) from the procedural height field, Sobel at source resolution. */
 export const tileSurfaceNormals = (
   tile: string,
@@ -57,26 +25,32 @@ export const tileSurfaceNormals = (
   const surface = surfaces.get(tile)!;
   if (surface.normals) return surface.normals;
   const n = surface.size;
-  const heights = paddedHeights(tile, surfaces);
-  const stride = n + 2;
+  const h = surface.height;
   const scale = strength * n;
   const out = new Float32Array(n * n * 3);
+  const last = n - 1;
   for (let y = 0; y < n; y += 1) {
+    const rowU = (y === 0 ? last : y - 1) * n;
+    const rowC = y * n;
+    const rowD = (y === last ? 0 : y + 1) * n;
+    let hUL = h[rowU + last]!;
+    let hU = h[rowU]!;
+    let hL = h[rowC + last]!;
+    let hC = h[rowC]!;
+    let hDL = h[rowD + last]!;
+    let hD = h[rowD]!;
     for (let x = 0; x < n; x += 1) {
-      const i = (y + 1) * stride + x + 1;
-      writeSobelNormal(
-        out,
-        y * n + x,
-        heights[i - stride - 1]!,
-        heights[i - stride]!,
-        heights[i - stride + 1]!,
-        heights[i - 1]!,
-        heights[i + 1]!,
-        heights[i + stride - 1]!,
-        heights[i + stride]!,
-        heights[i + stride + 1]!,
-        scale,
-      );
+      const xR = x === last ? 0 : x + 1;
+      const hUR = h[rowU + xR]!;
+      const hR = h[rowC + xR]!;
+      const hDR = h[rowD + xR]!;
+      writeSobelNormal(out, rowC + x, hUL, hU, hUR, hL, hR, hDL, hD, hDR, scale);
+      hUL = hU;
+      hU = hUR;
+      hL = hC;
+      hC = hR;
+      hDL = hD;
+      hD = hDR;
     }
   }
   return out;
