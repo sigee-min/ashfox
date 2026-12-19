@@ -613,5 +613,113 @@ structure jamb_cut {
       0,
       'real door uncut jamb tops stay covered beneath header',
     );
+
+    // Multi-word slice bitset, tall vLen>64 resize, and cross-size scratch reset parity.
+    const stIdx = structure.grid.states.findIndex((s) => s.block === 'stone_bricks');
+    const okIdx = structure.grid.states.findIndex((s) => s.block === 'oak_planks');
+    assert.ok(stIdx > 0 && okIdx > 0, 'expected stone_bricks and oak_planks states');
+    const makeSparseGrid = (
+      id: string,
+      size: readonly [number, number, number],
+      fill: (set: (x: number, y: number, z: number, v: number) => void) => void,
+    ): StructureGrid => {
+      const [w, h, d] = size;
+      const voxels = new Int32Array(w * h * d);
+      fill((x, y, z, v) => {
+        voxels[(y * d + z) * w + x] = v;
+      });
+      return {
+        ...structure.grid,
+        id,
+        size,
+        voxels: publishReadonly(voxels),
+        customTags: new Array<string | null>(w * h * d).fill(null),
+        customPlacements: [],
+        floors: [],
+        rooms: [],
+        openings: [],
+        sockets: [],
+      };
+    };
+    const bakeSparse = (grid: StructureGrid) =>
+      buildStructureBakedMesh(
+        structure,
+        grid,
+        {
+          size: grid.size,
+          sky: new Uint8Array(grid.size[0] * grid.size[1] * grid.size[2]).fill(255),
+        },
+        {},
+        { blockSettings: structure.blockSettings },
+      );
+    const snapshotMesh = (mesh: StructureBakedMesh) => ({
+      rawFaceCount: mesh.rawFaceCount,
+      mergedQuadCount: mesh.mergedQuadCount,
+      batches: mesh.batches.map((b) => ({
+        layer: b.layer,
+        textureId: b.textureId,
+        positions: [...b.positions],
+        normals: [...b.normals],
+        uvs: [...b.uvs],
+        colors: [...b.colors],
+        indices: [...b.indices],
+      })),
+    });
+    const wideGrid = makeSparseGrid('wide_70', [70, 10, 40], (set) => {
+      for (let x = 0; x < 68; x += 1) {
+        for (let y = 2; y <= 4; y += 1) set(x, y, 10, stIdx);
+      }
+      // Same rows in word 2 (u=69) starting at y=3 so clearRectRowBits on the 0..67 band must preserve them.
+      for (let y = 3; y <= 4; y += 1) set(69, y, 10, okIdx);
+      set(0, 0, 0, okIdx);
+      set(69, 9, 39, stIdx);
+    });
+    const tallGrid = makeSparseGrid('tall_70', [4, 70, 4], (set) => {
+      for (let y = 0; y < 70; y += 1) set(1, y, 2, y === 69 ? okIdx : stIdx);
+    });
+    const singleGrid = makeSparseGrid('single_40', [40, 40, 40], (set) => {
+      set(27, 19, 33, stIdx);
+    });
+    const [wide1, tall1, single1] = [
+      bakeSparse(wideGrid),
+      bakeSparse(tallGrid),
+      bakeSparse(singleGrid),
+    ];
+    const [wide2, tall2, single2] = [
+      bakeSparse(wideGrid),
+      bakeSparse(tallGrid),
+      bakeSparse(singleGrid),
+    ];
+    assert.deepEqual(snapshotMesh(wide2), snapshotMesh(wide1), 'wide repeat parity after resize');
+    assert.deepEqual(snapshotMesh(tall2), snapshotMesh(tall1), 'tall repeat parity after resize');
+    assert.deepEqual(snapshotMesh(single2), snapshotMesh(single1), 'single repeat parity');
+    // Single voxel: exactly 6 merged quads spanning [7,8] x [19,20] x [13,14].
+    assert.equal(single1.rawFaceCount, 6);
+    assert.equal(single1.mergedQuadCount, 6);
+    assert.equal(single1.batches.length, 1);
+    const sPos = single1.batches[0]!.positions;
+    assert.equal(single1.batches[0]!.indices.length, 36);
+    const axisRange = (pos: ArrayLike<number>, offset: number) => {
+      let [lo, hi] = [Infinity, -Infinity];
+      for (let i = offset; i < pos.length; i += 3) {
+        lo = Math.min(lo, pos[i]!);
+        hi = Math.max(hi, pos[i]!);
+      }
+      return [lo, hi] as const;
+    };
+    assert.deepEqual(axisRange(sPos, 0), [7, 8]);
+    assert.deepEqual(axisRange(sPos, 1), [19, 20]);
+    assert.deepEqual(axisRange(sPos, 2), [13, 14]);
+    // Tall column with vLen=70 (>64) and area=280 (<=4096) keeps top oak cap at y=70.
+    assert.equal(tall1.rawFaceCount, 282);
+    assert.equal(tall1.mergedQuadCount, 10);
+    assert.equal(Math.max(...tall1.batches.map((b) => axisRange(b.positions, 1)[1])), 70);
+    // Wide multi-word grid keeps band (68x3), same-row oak strip (u=69), and both corners.
+    const wideQuads = wide1.batches.reduce((n, b) => n + b.indices.length / 6, 0);
+    assert.equal(wide1.rawFaceCount, 572);
+    assert.equal(wide1.mergedQuadCount, 24);
+    assert.equal(wideQuads, 28, 'wide multi-word packed quad count');
+    assert.deepEqual(axisRange(wide1.batches[0]!.positions, 0), [-35, 35]);
+    assert.deepEqual(axisRange(wide1.batches[0]!.positions, 1), [0, 10]);
   })(),
 );
