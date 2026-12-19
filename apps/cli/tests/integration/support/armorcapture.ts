@@ -205,6 +205,55 @@ const captureViews = (prefix: string, secondClip: string): readonly CaptureViewS
 const KNIGHT_CAPTURE_VIEWS = captureViews('pair', 'reach');
 const BARDING_CAPTURE_VIEWS = captureViews('herd', 'gallop');
 
+interface ExpectedCaptureFailure {
+  readonly reason: string;
+  readonly socket: string;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const parseJsonRecord = (raw: string, label: string): Record<string, unknown> => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    assert.fail(`${label}: malformed JSON (${String(error)}): ${raw}`);
+  }
+  assert.ok(isRecord(parsed), `${label}: expected JSON object`);
+  return parsed;
+};
+
+const normalizeExceptionHeadline = (value: string): string =>
+  (value.split(/\r?\n/, 1)[0] ?? '').replace(/^Uncaught (?:\(in promise\) )?/, '');
+
+const assertNestedCaptureFailure = (
+  stderr: Buffer,
+  expected: ExpectedCaptureFailure,
+  label: string,
+): void => {
+  const raw = stderr.toString('utf8');
+  const envelope = parseJsonRecord(raw, `${label} stderr`);
+  assert.equal(envelope.ok, false, `${label}: expected ok=false`);
+  assert.ok(isRecord(envelope.error), `${label}: expected error object`);
+  assert.equal(envelope.error.code, 'capture.render', `${label}: expected capture.render code`);
+  const message = envelope.error.message;
+  assert.ok(typeof message === 'string', `${label}: expected string error.message`);
+  const details = parseJsonRecord(message, `${label} capture.render message`);
+  const desc =
+    isRecord(details.exception) && typeof details.exception.description === 'string'
+      ? normalizeExceptionHeadline(details.exception.description)
+      : '';
+  const text = typeof details.text === 'string' ? normalizeExceptionHeadline(details.text) : '';
+  const headline = desc || text;
+  assert.ok(headline.length > 0, `${label}: missing exception text`);
+  const prefix = `AshfoxEquipError: ${expected.reason} "${expected.socket}":`;
+  assert.ok(
+    headline.startsWith(prefix),
+    `${label}: expected "${prefix}" in exception headline, got "${headline}"`,
+  );
+};
+
 export const verifyCrossRigNegatives = async (dir: string, runAsync?: RunCli): Promise<void> => {
   const { host: human, slots: biped } = writeArmorFixture(dir, 'BipedRig', 'pair');
   const { host: horse, slots: quad } = writeArmorFixture(dir, 'QuadrupedRig', 'herd');
@@ -221,10 +270,18 @@ export const verifyCrossRigNegatives = async (dir: string, runAsync?: RunCli): P
     );
     return;
   }
-  const cases = [
-    [human, `armor_saddle=${quad.armor_saddle}`, 'Unknown socket "armor_saddle"'],
-    [horse, `armor_head=${biped.armor_head}`, 'Armor rig mismatch on socket "armor_head"'],
-  ] as const;
+  const cases: readonly (readonly [string, string, ExpectedCaptureFailure])[] = [
+    [
+      human,
+      `armor_saddle=${quad.armor_saddle}`,
+      { reason: 'Unknown socket', socket: 'armor_saddle' },
+    ],
+    [
+      horse,
+      `armor_head=${biped.armor_head}`,
+      { reason: 'Armor rig mismatch on socket', socket: 'armor_head' },
+    ],
+  ];
   const results = await Promise.all(
     cases.map(([host, equip]) => runAsync(['render', host, '--equip', equip])),
   );
@@ -232,7 +289,7 @@ export const verifyCrossRigNegatives = async (dir: string, runAsync?: RunCli): P
     const r = results[i]!;
     assert.notEqual(r.status, 0);
     assert.equal(r.stdout.length, 0);
-    assert.ok(r.stderr.toString('utf8').includes(expected), r.stderr.toString('utf8'));
+    assertNestedCaptureFailure(r.stderr, expected, `cross-rig[${expected.socket}]`);
   });
 };
 
