@@ -116,6 +116,7 @@ interface VfxInstance {
   duration: number;
   loop: boolean;
   stopped: boolean;
+  activation: number;
   owner: object | null;
   id: string;
   generation: number;
@@ -140,6 +141,7 @@ function createVfxService(
   const vfxPool = new Map<string, VfxInstance[]>();
   const activeVfx: VfxInstance[] = [];
   let generation = 0;
+  let nextActivation = 0;
   const releaseVfxInst = (inst: VfxInstance): void => {
     inst.effect.dispose();
     inst.mixer.stopAllAction();
@@ -192,6 +194,7 @@ function createVfxService(
       duration: asset.durationSeconds!,
       loop,
       stopped: false,
+      activation: 0,
       owner: null,
       id,
       generation: gen,
@@ -200,6 +203,7 @@ function createVfxService(
   };
   const retire = (index: number): void => {
     const inst = activeVfx[index]!;
+    inst.activation = 0;
     inst.effect.detach();
     inst.root.visible = false;
     inst.root.removeFromParent();
@@ -235,6 +239,8 @@ function createVfxService(
         releaseVfxInst(inst);
         return null;
       }
+      const activation = ++nextActivation;
+      inst.activation = activation;
       inst.elapsed = 0;
       inst.stopped = false;
       inst.owner = owner;
@@ -250,7 +256,7 @@ function createVfxService(
         object: inst.root,
         loop: inst.loop,
         stop: () => {
-          inst.stopped = true;
+          if (inst.activation === activation) inst.stopped = true;
         },
       };
     } catch (err) {
@@ -290,6 +296,7 @@ function createVfxService(
     },
     dispose: (): void => {
       for (const inst of activeVfx) {
+        inst.activation = 0;
         inst.root.removeFromParent();
         releaseVfxInst(inst);
       }
