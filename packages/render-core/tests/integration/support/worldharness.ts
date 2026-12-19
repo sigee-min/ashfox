@@ -345,3 +345,60 @@ export const verifyWaterScopeTextureDisposal = async (
     obs.dispose();
   }
 };
+
+/** Verify hidden materials stay out of depth/G-buffer and post passes restore state on throw. */
+export const verifyPostState = (): boolean => {
+  const [gl, scene, cc] = [createProbeRenderer(false), new THREE.Scene(), new THREE.Color()];
+  const bg = (scene.background = new THREE.Color(0x224466));
+  const clearFn = gl.clear.bind(gl);
+  const cam = new THREE.PerspectiveCamera(45, PROBE_WIDTH / PROBE_HEIGHT, 0.5, 40);
+  cam.position.set(0, 0, 10);
+  const recvMat = new THREE.MeshStandardMaterial({ color: 0x336699 });
+  const occlMat = new THREE.MeshStandardMaterial({ color: 0xee4422, visible: false });
+  const recv = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), recvMat);
+  const occl = new THREE.Mesh(new THREE.BoxGeometry(4, 4, 2), occlMat);
+  occl.position.z = 3;
+  const line = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial());
+  scene.add(recv, line);
+  const out = new LookPostOutput(gl, scene, 'high');
+  const depth = () => {
+    out.render(cam, { debugView: 'depth', passes: { history: false } });
+    return readProbePixels(gl);
+  };
+  const diff = (a: Uint8Array, b: Uint8Array) =>
+    a.reduce((m, v, i) => Math.max(m, Math.abs(v - b[i]!)), 0);
+  try {
+    const base = depth();
+    scene.add(occl);
+    if (diff(base, depth())) throw new Error('hidden material leaked into depth');
+    occlMat.visible = true;
+    if (diff(base, depth()) <= 10) throw new Error('visible control missing from depth');
+    for (const transparent of [false, true]) {
+      const err = new Error(transparent ? 'transparent' : 'gbuffer');
+      let [n, caught] = [0, undefined as unknown];
+      gl.setClearColor(0x112233, 0.5);
+      gl.autoClear = false;
+      gl.clear = (...a) => {
+        if (++n === (transparent ? 1 : 2)) throw err;
+        clearFn(...a);
+      };
+      try {
+        out.render(cam, { transparent, passes: { history: false } });
+      } catch (e) {
+        caught = e;
+      } finally {
+        gl.clear = clearFn;
+      }
+      const mOk = recv.material === recvMat && occl.material === occlMat && line.visible;
+      const gOk = scene.background === bg && !gl.autoClear && gl.getRenderTarget() === null;
+      const cOk = gl.getClearColor(cc).getHex() === 0x112233 && gl.getClearAlpha() === 0.5;
+      out.render(cam, { transparent, passes: { history: false } });
+      if (caught !== err || !mOk || !gOk || !cOk || out.getStats().passesExecuted <= 0)
+        throw new Error(`${err.message} restore failed`);
+    }
+    return true;
+  } finally {
+    for (const d of [recv.geometry, occl.geometry, line.geometry]) d.dispose();
+    for (const d of [recvMat, occlMat, line.material, out, gl]) d.dispose();
+  }
+};
