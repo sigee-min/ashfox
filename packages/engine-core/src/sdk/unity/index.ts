@@ -7,6 +7,7 @@ import {
   wetnessBindings,
   wetnessDefines,
 } from '../shaderDefines';
+import { postDefines } from '../post';
 import { nativeSurface, surfaceKernel, surfaceIds, surfaceVariation } from '../nativeSurface';
 import { WEATHERING_CLASSES } from '../../../../library/sdk/spec/surface';
 import { environment } from '../../../../library/sdk/spec/ambient';
@@ -184,6 +185,7 @@ const composeUnityRuntime = (
     readSdkCoreFile('unity', 'WorldChunks.cs'),
     readSdkCoreFile('unity', 'WorldQueries.cs'),
     readSdkCoreFile('unity', 'AssetRuntime.cs'),
+    readSdkCoreFile('unity', 'PostGraph.cs'),
     readSdkCoreFile('unity', 'AssetInstances.cs'),
   ]
     .join('\n')
@@ -283,5 +285,12 @@ export const emitUnitySdk = (options?: SdkGenerationOptions): readonly Generated
     ),
     unityFile('AshfoxWorldFoliageMask.shader', shaders.foliageMaskShader),
     unityFile('AshfoxWorldLeafBlock.shader', shaders.leafBlockShader),
+    unityFile(
+      'AshfoxPostProcess.shader',
+      readSdkAdapterFile('unity', major, 'shaders/PostProcess.shader').replace(
+        '// @ashfox:post-defines',
+        postDefines('unity'),
+      ),
+    ),
   ]);
 };

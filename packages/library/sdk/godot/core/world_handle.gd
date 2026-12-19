@@ -58,6 +58,7 @@ class AshfoxWorldHandle:
 	var _water_grid_y: PackedFloat32Array = PackedFloat32Array()
 	var _water_grid_w: int = 0
 	var _has_water_grid: bool = false
+	var _post_graph: AshfoxPostGraph = null
 
 	func _init(data: Dictionary, dir_path: String, parent_node: AshfoxRuntime) -> void:
 		_runtime = parent_node
@@ -145,3 +146,15 @@ class AshfoxWorldHandle:
 			return
 		if _ambience != null:
 			_ambience.update(self, point, dt)
+
+	func ensure_post_graph(tier: String = "high") -> AshfoxPostGraph:
+		if _post_graph == null:
+			_post_graph = AshfoxPostGraph.new(tier)
+		else:
+			_post_graph.set_tier(tier)
+		return _post_graph
+
+	func dispose_post_graph() -> void:
+		if _post_graph != null:
+			_post_graph.dispose()
+			_post_graph = null

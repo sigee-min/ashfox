@@ -13,6 +13,7 @@ export * from '../../core/glbPrepare';
 export * from '../../core/glslSections';
 export * from '../../core/helpers';
 export * from '../../core/hotReload';
+export * from '../../core/post';
 export * from '../../core/runtime';
 export * from '../../core/soundPool';
 export * from '../../core/sprite';
