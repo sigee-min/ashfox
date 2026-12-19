@@ -79,10 +79,16 @@ namespace UnityEngine
         public static Vector2 operator +(Vector2 a, Vector2 b) => new(a.x + b.x, a.y + b.y);
         public static Vector2 operator -(Vector2 a, Vector2 b) => new(a.x - b.x, a.y - b.y);
         public static Vector2 operator *(Vector2 a, float b) => new(a.x * b, a.y * b);
+        public static Vector2 operator /(Vector2 a, float b) => new(a.x / b, a.y / b);
     }
     public readonly record struct Vector2Int(int x, int y)
     {
         public static Vector2Int operator -(Vector2Int a, Vector2Int b) => new(a.x - b.x, a.y - b.y);
+    }
+    public readonly record struct Vector3Int(int x, int y, int z)
+    {
+        public static Vector3Int operator +(Vector3Int a, Vector3Int b) => new(a.x + b.x, a.y + b.y, a.z + b.z);
+        public static Vector3Int operator -(Vector3Int a, Vector3Int b) => new(a.x - b.x, a.y - b.y, a.z - b.z);
     }
     public struct Vector3
     {
@@ -254,6 +260,7 @@ namespace UnityEngine
     public class Shader : Object
     {
         public static Shader Find(string name) => default;
+        public static int PropertyToID(string name) => 0;
         public int FindPropertyIndex(string propName) => -1;
         public ShaderPropertyFlags GetPropertyFlags(int index) => ShaderPropertyFlags.None;
         public static void SetGlobalFloat(string k, float v) {}
@@ -272,12 +279,14 @@ namespace UnityEngine
         public void CopyPropertiesFromMaterial(Material other) {}
         public bool HasProperty(string k) => false;
         public void SetFloat(string k, float v) {} public float GetFloat(string k) => 0f;
+        public void SetFloat(int id, float v) {}
         public void SetInt(string k, int v) {}
         public void SetMatrix(string k, Matrix4x4 v) {}
         public void SetColor(string k, Color v) {} public Color GetColor(string k) => Color.white;
         public void SetVector(string k, Vector4 v) {} public Vector4 GetVector(string k) => Vector4.zero;
         public void SetVectorArray(string k, Vector4[] v) {}
         public void SetTexture(string k, Texture v) {} public Texture GetTexture(string k) => default;
+        public void SetTexture(int id, Texture v) {}
         public void SetTextureScale(string k, Vector2 v) {} public Vector2 GetTextureScale(string k) => Vector2.one;
         public void SetTextureOffset(string k, Vector2 v) {} public Vector2 GetTextureOffset(string k) => Vector2.zero;
         public void SetOverrideTag(string k, string v) {} public string GetTag(string k, bool searchFallbacks, string fallback = "") => fallback;

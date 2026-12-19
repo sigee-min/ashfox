@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import type { LookQualityTier } from '../../../spec/look';
-import { threeAdapter, type ThreeCsm } from '../adapter';
+import { threeAdapter, type ThreeCsm, type ThreeProgramHook } from '../adapter';
 import { createPhase2Producers } from './producers';
 
 export interface Phase2VoxelGiProducer {
@@ -260,11 +260,21 @@ const syncSunUniformMap = (
   if (target.uAshfoxShaftParams) target.uAshfoxShaftParams.value = source.uAshfoxShaftParams.value;
 };
 
-const installGiHook = (mat: THREE.MeshStandardMaterial, uniforms: Phase2GiUniforms): void => {
+const readOwnHook = (mat: THREE.Material): ThreeProgramHook => ({
+  compile: Object.hasOwn(mat, 'onBeforeCompile') ? mat.onBeforeCompile : undefined,
+  cacheKey: Object.hasOwn(mat, 'customProgramCacheKey') ? mat.customProgramCacheKey : undefined,
+});
+
+const installGiHook = (
+  mat: THREE.MeshStandardMaterial,
+  uniforms: Phase2GiUniforms,
+  hooked: Map<THREE.MeshStandardMaterial, ThreeProgramHook>,
+): void => {
   const ud = mat.userData as GiHookState;
   if (ud.__ashfoxGiBound) return;
   ud.__ashfoxGiBound = true;
   const hooks = threeAdapter().materialHooks;
+  hooked.set(mat, readOwnHook(mat));
   const prior = hooks.read(mat);
   hooks.install(mat, {
     cacheKey: () => `${prior.cacheKey ? prior.cacheKey.call(mat) : ''}|ashfoxGi`,
@@ -285,6 +295,9 @@ export function createPhase2FrameController(
 ): Phase2ProducerBundle {
   const runtime = createPhase2Producers(ctx);
   const boundWaterMats = new Set<THREE.ShaderMaterial>();
+  const hookedGiMats = new Map<THREE.MeshStandardMaterial, ThreeProgramHook>();
+  const boundGiShaderMats = new Set<THREE.ShaderMaterial>();
+  const boundSunShaderMats = new Set<THREE.ShaderMaterial>();
   let disposed = false;
   let lastSsrTex: THREE.Texture | null = null;
   let lastSsrWeight = 0;
@@ -394,9 +407,10 @@ export function createPhase2FrameController(
       for (const mat of mats) {
         if (!mat || !mat.visible) continue;
         if (mat instanceof THREE.ShaderMaterial) {
+          boundGiShaderMats.add(mat);
           syncGiUniformMap(mat.uniforms, giUniforms);
         } else if (mat instanceof THREE.MeshStandardMaterial && !mat.transparent) {
-          installGiHook(mat, giUniforms);
+          installGiHook(mat, giUniforms, hookedGiMats);
         }
       }
     });
@@ -414,7 +428,10 @@ export function createPhase2FrameController(
       if (!(obj instanceof THREE.Mesh) || obj === sun.hookObject) return;
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
       for (const mat of mats) {
-        if (mat instanceof THREE.ShaderMaterial) syncSunUniformMap(mat.uniforms, sun.uniforms);
+        if (mat instanceof THREE.ShaderMaterial) {
+          boundSunShaderMats.add(mat);
+          syncSunUniformMap(mat.uniforms, sun.uniforms);
+        }
       }
     });
   };
@@ -471,6 +488,22 @@ export function createPhase2FrameController(
       disposed = true;
       onInvalidate();
       clearGiUniforms();
+      for (const mat of boundGiShaderMats) syncGiUniformMap(mat.uniforms, giUniforms);
+      boundGiShaderMats.clear();
+      if (hookedGiMats.size > 0) {
+        const hooks = threeAdapter().materialHooks;
+        for (const [mat, prior] of hookedGiMats) {
+          hooks.install(mat, prior);
+          delete (mat.userData as GiHookState).__ashfoxGiBound;
+          mat.needsUpdate = true;
+        }
+        hookedGiMats.clear();
+      }
+      for (const mat of boundSunShaderMats) {
+        if (mat.uniforms.uAshfoxSunDepthAtlas) mat.uniforms.uAshfoxSunDepthAtlas.value = null;
+        if (mat.uniforms.uAshfoxSunVisReady) mat.uniforms.uAshfoxSunVisReady.value = 0;
+      }
+      boundSunShaderMats.clear();
       disposeGiPacker();
       if (runtime.depthSurface && boundWaterMats.size > 0) {
         runtime.depthSurface.unbindMaterials([...boundWaterMats]);
