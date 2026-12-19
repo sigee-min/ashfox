@@ -136,23 +136,29 @@
         }
 
         public void DisposeCrowds() { for (int i = _crowds.Count - 1; i >= 0; i--) _crowds[i].Dispose(); _crowds.Clear(); }
-        private static void IndexWorldSpawnPoints(string json, AshfoxWorldManifest manifest)
+        private static void BindWorldSpawnPoints(Dictionary<string, object> document, AshfoxWorldManifest manifest)
         {
-            if (string.IsNullOrEmpty(json) || manifest?.zones == null) return;
-            int zonesIdx = json.IndexOf("\"zones\":[", StringComparison.Ordinal); if (zonesIdx < 0) return;
-            foreach (var z in manifest.zones) {
-                z.spawnPoints.Clear();
-                int nIdx = json.IndexOf("\"name\":\"" + z.name + "\"", zonesIdx, StringComparison.Ordinal); if (nIdx < 0) continue;
-                int spIdx = json.IndexOf("\"spawnPoints\":[", nIdx, StringComparison.Ordinal); if (spIdx < 0) continue;
-                int arrStart = spIdx + 14; int depth = 0; int end = arrStart;
-                for (; end < json.Length; end++) { char c = json[end]; if (c == '[') depth++; else if (c == ']' && --depth == 0) break; }
-                string block = json.Substring(arrStart + 1, Math.Max(0, end - arrStart - 1));
-                int p = 0;
-                while (p < block.Length) {
-                    int s = block.IndexOf('[', p); int e = s >= 0 ? block.IndexOf(']', s + 1) : -1; if (e < 0) break;
-                    string[] parts = block.Substring(s + 1, e - s - 1).Split(',');
-                    if (parts.Length >= 3 && float.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out float x) && float.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float y) && float.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float zz)) z.spawnPoints.Add(AshfoxGltfSpace.ToUnity(new Vector3(x, y, zz)));
-                    p = e + 1;
+            if (manifest == null || !document.TryGetValue("zones", out var rawZones)) return;
+            if (!(rawZones is List<object> zones) || manifest.zones == null || zones.Count != manifest.zones.Length)
+                throw new FormatException("World manifest: zones array mismatch");
+            for (int i = 0; i < zones.Count; i++)
+            {
+                if (!(zones[i] is Dictionary<string, object> rawZone) || manifest.zones[i] == null)
+                    throw new FormatException($"World manifest: zones[{i}] must be an object");
+                var target = manifest.zones[i].spawnPoints;
+                target.Clear();
+                if (!rawZone.TryGetValue("spawnPoints", out var rawPoints)) continue;
+                if (!(rawPoints is List<object> points))
+                    throw new FormatException($"World manifest: zones[{i}].spawnPoints must be a list");
+                foreach (var pt in points)
+                {
+                    if (!AshfoxWorldWire.Vec3Ok(pt))
+                        throw new FormatException($"World manifest: zones[{i}].spawnPoints must contain vec3 tuples");
+                    var p = (List<object>)pt;
+                    float x = (float)(double)p[0], y = (float)(double)p[1], z = (float)(double)p[2];
+                    if (!float.IsFinite(x) || !float.IsFinite(y) || !float.IsFinite(z))
+                        throw new FormatException($"World manifest: zones[{i}].spawnPoints must be finite");
+                    target.Add(AshfoxGltfSpace.ToUnity(new Vector3(x, y, z)));
                 }
             }
         }
@@ -182,7 +188,7 @@
                 && state is Dictionary<string, object> fields && fields.ContainsKey("life")))
                 manifest.worldState.life = null;
             manifest.worldState?.life?.ambientPresets?.Bind(document);
-            IndexWorldSpawnPoints(worldJson, manifest);
+            BindWorldSpawnPoints(document, manifest);
             AshfoxWorldHandle handle = null;
             handle = new AshfoxWorldHandle(manifest, baseDir, transform, () => DisposeWorldEntities(handle));
             if (document.TryGetValue("ambience", out var ambience)) handle.BindAmbience(this, ambience);

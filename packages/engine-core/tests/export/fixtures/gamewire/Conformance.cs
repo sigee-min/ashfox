@@ -695,6 +695,122 @@ internal static class Program
         return $"{validLen}:{invalidCases.Length}:{ownedBatch.Count}:{borrowedBatch.Count}";
     }
 
+    static string RunZoneSpawnPoints(JsonElement wetRoot)
+    {
+        static bool SameVec3(Vector3 a, Vector3 b) =>
+            Near(a.x, b.x, 1e-5) && Near(a.y, b.y, 1e-5) && Near(a.z, b.z, 1e-5);
+        static JsonObject Encounter(string model) => new()
+        {
+            ["cooldown"] = 30,
+            ["maxActive"] = 4,
+            ["entries"] = new JsonArray(new JsonObject
+            {
+                ["model"] = model,
+                ["weight"] = 1,
+                ["countMin"] = 1,
+                ["countMax"] = 1,
+                ["time"] = "any",
+                ["crowd"] = 0,
+            }),
+        };
+        static JsonObject Zone(string name, string model, JsonNode spawnPoints, bool spawnsFirst, bool includeSpawns)
+        {
+            var z = new JsonObject();
+            if (spawnsFirst && includeSpawns) z["spawnPoints"] = spawnPoints;
+            z["name"] = name;
+            z["kind"] = "wild";
+            z["bounds"] = new JsonObject { ["minX"] = -10, ["minZ"] = -10, ["maxX"] = 10, ["maxZ"] = 10 };
+            z["danger"] = 1;
+            z["encounter"] = Encounter(model);
+            if (!spawnsFirst && includeSpawns) z["spawnPoints"] = spawnPoints;
+            return z;
+        }
+        string WithZones(JsonArray zones, bool pretty = false)
+        {
+            var doc = JsonNode.Parse(wetRoot.GetProperty("manifest").GetRawText()).AsObject();
+            doc["zones"] = zones;
+            return pretty ? doc.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) : doc.ToJsonString();
+        }
+        JsonArray TwoZones(bool spawnsFirst) => new(
+            Zone("zone_a", "slime", new JsonArray(new JsonArray(2, 3, 4), new JsonArray(6, 7, 8)), spawnsFirst, true),
+            Zone("zone_b", "wolf", new JsonArray(new JsonArray(10, 11, 12)), false, true));
+
+        var runtime = new AshfoxRuntime();
+        string compactJson = WithZones(TwoZones(false));
+        string prettyJson = WithZones(TwoZones(false), pretty: true);
+        string reorderedJson = WithZones(TwoZones(true));
+        string escapedJson = compactJson.Replace("\"name\":\"zone_a\"", "\"name\":\"zone\\\"a\"");
+        Check(prettyJson.Contains("\"zones\": ["), "pretty JSON must contain space after zones colon");
+        Check(reorderedJson.IndexOf("\"spawnPoints\":[", StringComparison.Ordinal) < reorderedJson.IndexOf("\"name\":\"zone_a\"", StringComparison.Ordinal),
+            "reordered JSON must place spawnPoints before name");
+        Check(escapedJson != compactJson, "escaped zone name variant must differ");
+
+        var expA42 = new Vector3(-2f, 3f, 4f);
+        var expA1 = new Vector3(-6f, 7f, 8f);
+        var expB = new Vector3(-10f, 11f, 12f);
+
+        void CheckPair(string label, string json, string zoneAName)
+        {
+            var world = runtime.LoadWorldFromJson(json);
+            Check(world.Manifest.zones.Length == 2
+                && world.Manifest.zones[0].spawnPoints.Count == 2
+                && SameVec3(world.Manifest.zones[0].spawnPoints[0], expA42)
+                && SameVec3(world.Manifest.zones[0].spawnPoints[1], expA1)
+                && world.Manifest.zones[1].spawnPoints.Count == 1
+                && SameVec3(world.Manifest.zones[1].spawnPoints[0], expB),
+                label + " ordered Unity spawn points");
+            var a42 = world.RollEncounter(zoneAName, 42);
+            var a1 = world.RollEncounter(zoneAName, 1);
+            var b42 = world.RollEncounter("zone_b", 42);
+            Check(a42 != null && a42.model == "slime" && a42.count == 1 && SameVec3(a42.position, expA42),
+                label + " zone A seed 42");
+            Check(a1 != null && a1.model == "slime" && a1.count == 1 && SameVec3(a1.position, expA1),
+                label + " zone A seed 1");
+            Check(b42 != null && b42.model == "wolf" && b42.count == 1 && SameVec3(b42.position, expB),
+                label + " zone B seed 42");
+            world.Dispose();
+        }
+
+        CheckPair("compact", compactJson, "zone_a");
+        CheckPair("pretty", prettyJson, "zone_a");
+        CheckPair("reordered", reorderedJson, "zone_a");
+        CheckPair("escaped", escapedJson, "zone\"a");
+
+        foreach (var (label, first) in new[] {
+            ("empty", Zone("zone_a", "slime", new JsonArray(), false, true)),
+            ("absent", Zone("zone_a", "slime", null, false, false)),
+        })
+        {
+            var world = runtime.LoadWorldFromJson(WithZones(new JsonArray(
+                first,
+                Zone("zone_b", "wolf", new JsonArray(new JsonArray(10, 11, 12)), false, true))));
+            Check(world.Manifest.zones[0].spawnPoints.Count == 0
+                && world.RollEncounter("zone_a", 42) == null,
+                label + " first zone must not borrow second zone spawn points");
+            var b = world.RollEncounter("zone_b", 42);
+            Check(b != null && SameVec3(b.position, expB), label + " second zone keeps own spawn point");
+            world.Dispose();
+        }
+
+        foreach (var bad in new[] {
+            "[[1,2]]",
+            "[[1,2,3,4]]",
+            "[[1,\"2\",3]]",
+            "[1,2,3]",
+            "\"bad\"",
+            "null",
+            "[[1e40,0,0]]",
+        })
+        {
+            string badJson = WithZones(new JsonArray(Zone("zone_a", "slime", JsonNode.Parse(bad), false, true)));
+            ExpectThrows<FormatException>(() => runtime.LoadWorldFromJson(badJson),
+                "LoadWorldFromJson must reject malformed spawnPoints " + bad);
+        }
+
+        runtime.DisposeWorlds();
+        return $"{FormatDouble(expA42.x)},{FormatDouble(expA1.x)},{FormatDouble(expB.x)}";
+    }
+
     static string RunPass()
     {
         using var wetDoc = JsonDocument.Parse(File.ReadAllText("wet.json"));
@@ -705,7 +821,8 @@ internal static class Program
             RunAmbience(wetRoot),
             RunCamera(wetRoot),
             RunAmbientAndPopulation(wetRoot),
-            RunCrowdBat(wetRoot));
+            RunCrowdBat(wetRoot),
+            RunZoneSpawnPoints(wetRoot));
     }
 
     static void Main()
