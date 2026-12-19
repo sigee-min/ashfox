@@ -767,14 +767,18 @@ structure jamb_cut {
       };
     };
     const pilasterLighting = { size: [5, 6, 5] as const, sky: new Uint8Array(5 * 6 * 5).fill(255) };
-    const bakePilaster = (grid: StructureGrid, cutawayY: number) =>
+    const bakePilaster = (
+      grid: StructureGrid,
+      cutawayY: number,
+      arch: 'dungeon' | 'desert' = 'dungeon',
+    ) =>
       buildStructureBakedMesh(
         jambProduct,
         grid,
         pilasterLighting,
         {},
         {
-          arch: 'dungeon',
+          arch,
           cutawayY,
           blockSettings: jambProduct.blockSettings,
         },
@@ -789,6 +793,10 @@ structure jamb_cut {
         u1: number;
         v0: number;
         v1: number;
+        uSpan: number;
+        vSpan: number;
+        layer: string;
+        textureId: string;
       }[] = [];
       for (const b of mesh.batches) {
         for (let i = 0; i < b.indices.length; i += 3) {
@@ -816,21 +824,23 @@ structure jamb_cut {
           if (Math.abs(midX) < 1.18 || Math.abs(midZ) < 1.18) continue;
           const crossY = (v1[2] - v0[2]) * (v2[0] - v0[0]) - (v1[0] - v0[0]) * (v2[2] - v0[2]);
           assert.ok(crossY > 0, `expected outward +Y pilaster winding, got crossY=${crossY}`);
+          const rawU0 = Math.min(b.uvs[i0 * 2]!, b.uvs[i1 * 2]!, b.uvs[i2 * 2]!);
+          const rawU1 = Math.max(b.uvs[i0 * 2]!, b.uvs[i1 * 2]!, b.uvs[i2 * 2]!);
+          const rawV0 = Math.min(b.uvs[i0 * 2 + 1]!, b.uvs[i1 * 2 + 1]!, b.uvs[i2 * 2 + 1]!);
+          const rawV1 = Math.max(b.uvs[i0 * 2 + 1]!, b.uvs[i1 * 2 + 1]!, b.uvs[i2 * 2 + 1]!);
           caps.push({
             x0: Math.round(x0 * 1e4) / 1e4,
             x1: Math.round(x1 * 1e4) / 1e4,
             z0: Math.round(z0 * 1e4) / 1e4,
             z1: Math.round(z1 * 1e4) / 1e4,
-            u0: Math.round(Math.min(b.uvs[i0 * 2]!, b.uvs[i1 * 2]!, b.uvs[i2 * 2]!) * 1e4) / 1e4,
-            u1: Math.round(Math.max(b.uvs[i0 * 2]!, b.uvs[i1 * 2]!, b.uvs[i2 * 2]!) * 1e4) / 1e4,
-            v0:
-              Math.round(
-                Math.min(b.uvs[i0 * 2 + 1]!, b.uvs[i1 * 2 + 1]!, b.uvs[i2 * 2 + 1]!) * 1e4,
-              ) / 1e4,
-            v1:
-              Math.round(
-                Math.max(b.uvs[i0 * 2 + 1]!, b.uvs[i1 * 2 + 1]!, b.uvs[i2 * 2 + 1]!) * 1e4,
-              ) / 1e4,
+            u0: Math.round(rawU0 * 1e4) / 1e4,
+            u1: Math.round(rawU1 * 1e4) / 1e4,
+            v0: Math.round(rawV0 * 1e4) / 1e4,
+            v1: Math.round(rawV1 * 1e4) / 1e4,
+            uSpan: rawU1 - rawU0,
+            vSpan: rawV1 - rawV0,
+            layer: b.layer,
+            textureId: b.textureId,
           });
         }
       }
@@ -863,12 +873,18 @@ structure jamb_cut {
       }
     };
     const pilasterGrid = makePilasterGrid(false);
+    const dungeonCut5Mesh = bakePilaster(pilasterGrid, 5);
     const pilasterCut3 = collectPilasterUpCaps(bakePilaster(pilasterGrid, 3), 3);
-    const pilasterCut5 = collectPilasterUpCaps(bakePilaster(pilasterGrid, 5), 5);
+    const pilasterCut5 = collectPilasterUpCaps(dungeonCut5Mesh, 5);
     const pilasterUncut6 = collectPilasterUpCaps(bakePilaster(pilasterGrid, 6), 5);
     assertPilasterCaps(pilasterCut3, 'pilaster cutaway maxY=3');
     assertPilasterCaps(pilasterCut5, 'pilaster cutaway maxY=5');
     assert.deepEqual(pilasterCut5, pilasterUncut6, 'maxY=5 matches maxY=6 with air row above');
+    assert.equal(
+      collectPilasterUpCaps(dungeonCut5Mesh, 4.75).length,
+      0,
+      'narrower gusset_collar accent emits no exposed ledge at capLo',
+    );
 
     const coveredPilasterGrid = makePilasterGrid(true);
     assert.equal(
@@ -884,6 +900,103 @@ structure jamb_cut {
     assertPilasterCaps(
       collectPilasterUpCaps(bakePilaster(coveredPilasterGrid, 4), 4),
       'pilaster cutaway maxY=4 exposes covered join',
+    );
+
+    // desert uses tie_beam_cap (d=1.6, capital d+0.6=2.2, accent d+0.8=2.4): 12 disjoint ledge strips.
+    const expectedTieBeamLedgeRects: readonly [number, number, number, number][] = [
+      [-1.65, -1.6375, -1.65, -1.1875],
+      [-1.65, -1.6375, 1.1875, 1.65],
+      [-1.6375, -1.5, -1.65, -1.6375],
+      [-1.6375, -1.5, 1.6375, 1.65],
+      [-1.5, -1.1875, -1.65, -1.6375],
+      [-1.5, -1.1875, 1.6375, 1.65],
+      [1.1875, 1.5, -1.65, -1.6375],
+      [1.1875, 1.5, 1.6375, 1.65],
+      [1.5, 1.6375, -1.65, -1.6375],
+      [1.5, 1.6375, 1.6375, 1.65],
+      [1.6375, 1.65, -1.65, -1.1875],
+      [1.6375, 1.65, 1.1875, 1.65],
+    ];
+    const assertTieBeamLedge = (
+      caps: ReturnType<typeof collectPilasterUpCaps>,
+      refCap: ReturnType<typeof collectPilasterUpCaps>[number],
+      label: string,
+    ) => {
+      assert.equal(caps.length, 24, `${label}: expected 2 triangles per ledge strip (12 strips)`);
+      const byRect = new Map<string, number>();
+      const rects: [number, number, number, number][] = [];
+      let totalArea = 0;
+      const refUScale = refCap.uSpan / (refCap.x1 - refCap.x0);
+      const refVScale = refCap.vSpan / (refCap.z1 - refCap.z0);
+      for (const c of caps) {
+        const key = `${c.x0},${c.x1},${c.z0},${c.z1}`;
+        if (!byRect.has(key)) rects.push([c.x0, c.x1, c.z0, c.z1]);
+        byRect.set(key, (byRect.get(key) ?? 0) + 1);
+        totalArea += ((c.x1 - c.x0) * (c.z1 - c.z0)) / 2;
+        assert.equal(c.layer, refCap.layer, `${label}: ledge preserves capital layer`);
+        assert.equal(c.textureId, refCap.textureId, `${label}: ledge preserves capital batch`);
+        assert.ok(
+          Math.abs(c.uSpan / (c.x1 - c.x0) - refUScale) < 1e-4 &&
+            Math.abs(c.vSpan / (c.z1 - c.z0) - refVScale) < 1e-4,
+          `${label}: ledge preserves capital UV scale`,
+        );
+      }
+      assert.deepEqual(
+        [...byRect.keys()].sort(),
+        expectedTieBeamLedgeRects.map((r) => r.join(',')).sort(),
+        `${label}: exact tie_beam_cap ledge footprints across all 4 corners`,
+      );
+      for (const [key, count] of byRect) {
+        assert.equal(count, 2, `${label}: no duplicate ledge triangles for ${key}`);
+      }
+      for (let i = 0; i < rects.length; i += 1) {
+        const a = rects[i]!;
+        assert.ok(
+          a[1] <= -1.6375 + 1e-5 ||
+            a[0] >= 1.6375 - 1e-5 ||
+            a[3] <= -1.6375 + 1e-5 ||
+            a[2] >= 1.6375 - 1e-5,
+          `${label}: ledge does not overlap covered capital footprint`,
+        );
+        for (let j = i + 1; j < rects.length; j += 1) {
+          const b = rects[j]!;
+          const overlap = a[0] < b[1] && a[1] > b[0] && a[2] < b[3] && a[3] > b[2];
+          assert.equal(overlap, false, `${label}: ledge strips must not overlap`);
+        }
+      }
+      const expectedArea = (4 * (2.4 * 12.4 - 2.2 * 12.2)) / 256;
+      assert.ok(
+        Math.abs(totalArea - expectedArea) < 1e-6,
+        `${label}: exact exposed ledge area ${totalArea} vs ${expectedArea}`,
+      );
+    };
+    const desertCut5Mesh = bakePilaster(pilasterGrid, 5, 'desert');
+    const desertUncut6Mesh = bakePilaster(pilasterGrid, 6, 'desert');
+    const desertCut3Mesh = bakePilaster(pilasterGrid, 3, 'desert');
+    const desertRefCap = collectPilasterUpCaps(desertCut5Mesh, 5)[0]!;
+    const desertLedgeCut5 = collectPilasterUpCaps(desertCut5Mesh, 4.75);
+    const desertLedgeUncut6 = collectPilasterUpCaps(desertUncut6Mesh, 4.75);
+    assertTieBeamLedge(desertLedgeCut5, desertRefCap, 'tie_beam_cap maxY=5');
+    assert.deepEqual(
+      desertLedgeCut5,
+      desertLedgeUncut6,
+      'tie_beam_cap maxY=5 matches maxY=6 with air row above',
+    );
+    assertTieBeamLedge(
+      collectPilasterUpCaps(desertCut3Mesh, 2.75),
+      collectPilasterUpCaps(desertCut3Mesh, 3)[0]!,
+      'tie_beam_cap cutaway maxY=3',
+    );
+    assert.equal(
+      collectPilasterUpCaps(desertCut5Mesh, 3.75).length,
+      0,
+      'tie_beam_cap interior shaft emits no ledge at y=3.75',
+    );
+    const desertCoveredCut4Mesh = bakePilaster(coveredPilasterGrid, 4, 'desert');
+    assertTieBeamLedge(
+      collectPilasterUpCaps(desertCoveredCut4Mesh, 3.75),
+      collectPilasterUpCaps(desertCoveredCut4Mesh, 4)[0]!,
+      'tie_beam_cap cutaway maxY=4 exposes ledge at y=3.75',
     );
   })(),
 );
