@@ -7,7 +7,14 @@ import {
   WEATHERING_CLASSES,
   type SurfaceClassSpec,
 } from '../../../spec/surface';
-import { WORLD_WATER_TUNING, type WaterTuningSpec } from '../../../spec/water';
+import {
+  WORLD_WATER_TUNING,
+  deriveLightBakeRanges,
+  waterShaderValues,
+  type WaterShaderKey,
+  type WaterShaderValue,
+  type WaterTuningSpec,
+} from '../../../spec/water';
 import { WETNESS_TUNING } from '../../../spec/wetness';
 import {
   WORLD_FACE_EDGE,
@@ -57,40 +64,36 @@ function defineBlock(entries: readonly (readonly [string, string])[]): string {
   return entries.map(([name, val]) => `#define ${name} ${val}`).join('\n') + '\n';
 }
 
+const THREE_EXCLUDED_WATER_KEYS: ReadonlySet<WaterShaderKey> = new Set<WaterShaderKey>([
+  'FLOW_ALONG_FREQ',
+  'FLOW_ACROSS_FREQ',
+  'FLOW_STRIDE_M',
+  'WATER_EXTINCTION_RGB',
+  'WATER_SHALLOW_SCATTER_RGB',
+  'WATER_DEEP_SCATTER_RGB',
+  'WATER_SSS_TINT_RGB',
+  'DEFAULT_CLARITY',
+  'STREAK_ALONG_FREQ',
+  'STREAK_ACROSS_FREQ',
+  'STREAK_HIGHLIGHT_GAIN',
+  'RAPIDS_DETAIL_FREQ',
+]);
+
+function fmtWater(value: WaterShaderValue): string {
+  return typeof value === 'number' ? fmtFloat(value) : fmtVec3(value);
+}
+
 function buildWaterTuningHeader(water: WaterTuningSpec): string {
+  const values = waterShaderValues(water);
   return defineBlock([
-    ['ASHFOX_BLOOM_SAFE_MAX_LUM', fmtFloat(water.bloomSafeMaxLum)],
-    ['ASHFOX_FALL_VERT_MIN', fmtFloat(water.fallVertMin)],
-    ['ASHFOX_FALL_VERT_MAX', fmtFloat(water.fallVertMax)],
-    ['ASHFOX_FLOW_PHASE_RATE', fmtFloat(water.flowPhaseRate)],
-    ['ASHFOX_TOKSVIG_DIST_M', fmtFloat(water.toksvigDistMeters)],
-    ['ASHFOX_TOKSVIG_FAR_M', fmtFloat(water.toksvigDistMeters * 5.0)],
-    ['ASHFOX_WATER_UV_METRES', fmtFloat(water.uvMetres)],
-    ['ASHFOX_DEFAULT_CAUSTICS_STRENGTH', fmtFloat(water.defaultCausticsStrength)],
-    ['ASHFOX_FRESNEL_F0', fmtFloat(water.fresnelF0)],
-    ['ASHFOX_FRESNEL_MAX', fmtFloat(water.fresnelMax)],
-    ['ASHFOX_WATER_MIN_ALPHA', fmtFloat(water.minSurfaceAlpha)],
-    ['ASHFOX_WATER_ROUGHNESS', fmtFloat(water.roughness)],
-    ['ASHFOX_TOKSVIG_ROUGHNESS_GAIN', fmtFloat(water.toksvigRoughnessGain)],
-    ['ASHFOX_WATER_MARINE_EXTINCTION_RGB', fmtVec3(water.marineExtinctionPerMeter)],
-    ['ASHFOX_CONTACT_FOAM_DEPTH_M', fmtFloat(water.contactFoamDepthM)],
-    ['ASHFOX_RAPIDS_SLOPE_MIN', fmtFloat(water.rapidsSlopeMin)],
-    ['ASHFOX_RAPIDS_SLOPE_MAX', fmtFloat(water.rapidsSlopeMax)],
-    ['ASHFOX_RAPIDS_FLOW_MIN', fmtFloat(water.rapidsFlowMin)],
-    ['ASHFOX_RAPIDS_FLOW_MAX', fmtFloat(water.rapidsFlowMax)],
-    ['ASHFOX_RAPIDS_MACRO_FREQ', fmtFloat(water.rapidsMacroFreq)],
-    ['ASHFOX_RAPIDS_THRESHOLD_MIN', fmtFloat(water.rapidsThresholdMin)],
-    ['ASHFOX_RAPIDS_THRESHOLD_MAX', fmtFloat(water.rapidsThresholdMax)],
-    ['ASHFOX_DEFAULT_FOAM_STRENGTH', fmtFloat(water.defaultFoamStrength)],
-    ['ASHFOX_FOAM_RGB', fmtVec3(water.foamColor)],
-    ['ASHFOX_CASCADE_CORE_ALPHA_MIN', fmtFloat(water.cascadeCoreAlphaMin)],
-    ['ASHFOX_CASCADE_CORE_ALPHA_MAX', fmtFloat(water.cascadeCoreAlphaMax)],
-    ['ASHFOX_SNELL_CRIT_MIN', fmtFloat(water.snellCritCos - 0.05)],
-    ['ASHFOX_SNELL_CRIT_MAX', fmtFloat(water.snellCritCos + 0.05)],
-    ['ASHFOX_SNELL_CRIT_COS', fmtFloat(water.snellCritCos)],
-    ['ASHFOX_UW_TINT_RGB', fmtVec3(water.underwaterTint)],
-    ['ASHFOX_UW_EXT_RGB', fmtVec3(water.underwaterExtinction)],
-    ['ASHFOX_DEFAULT_GOD_RAY_STRENGTH', fmtFloat(water.defaultGodRayStrength)],
+    ...(Object.keys(values) as WaterShaderKey[])
+      .filter((key) => !THREE_EXCLUDED_WATER_KEYS.has(key))
+      .flatMap((key): (readonly [string, string])[] => {
+        const entry = [`ASHFOX_${key}`, fmtWater(values[key])] as const;
+        return key === 'TOKSVIG_DIST_M'
+          ? [entry, ['ASHFOX_TOKSVIG_FAR_M', fmtFloat(water.toksvigDistMeters * 5.0)]]
+          : [entry];
+      }),
     ['ASHFOX_WET_DRY_CUTOFF', fmtFloat(WETNESS_TUNING.skyExposureDryCutoff)],
     ['ASHFOX_WET_RIPPLE_FREQ', fmtFloat(WETNESS_TUNING.rippleFrequency)],
     ['ASHFOX_WET_RIPPLE_SPEED', fmtFloat(WETNESS_TUNING.rippleSpeed)],
@@ -182,11 +185,15 @@ function buildParticlesTuningHeader(ambient: AmbientTuningSpec): string {
 }
 
 function buildLightBakeHeader(bake: WorldLightBakeSpec = WORLD_LIGHT_BAKE): string {
-  const maxTint = 1 + Math.max(0, bake.tintLevels - 1) * bake.tintStep;
-  const blockScale = 255 / Math.max(1, bake.blockLightLevels * bake.blockLightSubdivisions);
+  const { tintScale, tintMax, blockScale } = deriveLightBakeRanges(
+    bake.tintLevels,
+    bake.tintStep,
+    bake.blockLightLevels,
+    bake.blockLightSubdivisions,
+  );
   return defineBlock([
-    ['ASHFOX_LIGHT_BAKE_TINT_SCALE', fmtFloat(255 * bake.tintStep)],
-    ['ASHFOX_LIGHT_BAKE_TINT_MAX', fmtFloat(maxTint)],
+    ['ASHFOX_LIGHT_BAKE_TINT_SCALE', fmtFloat(tintScale)],
+    ['ASHFOX_LIGHT_BAKE_TINT_MAX', fmtFloat(tintMax)],
     ['ASHFOX_LIGHT_BAKE_BLOCK_SCALE', fmtFloat(blockScale)],
   ]);
 }

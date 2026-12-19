@@ -17,6 +17,7 @@ import {
 import { readSdkAdapterFile, readSdkCoreFile } from '../library';
 import { emitUnityHookSchemas } from '../nativeHookSchemas';
 import { POINT_SHADOW_MAP_SIZE } from '../../../../library/sdk/spec/pointShadows';
+import { deriveLightBakeRanges } from '../../../../library/sdk/spec/water';
 import { WORLD_FACE_EDGE, WORLD_LIGHT_BAKE } from '../../../../library/sdk/spec/worldManifest';
 import { WORLD_WATER_TUNING, formatShaderFloat } from '../../settings';
 import { MAX_SHADOW_LIGHTS, buildUnityRuntimeTuningBlock } from '../nativeTuning';
@@ -69,22 +70,25 @@ const actorShader = (
   return source.replace('// @ashfox:urp-actor', urp).replace('        // @ashfox:tuning', defines);
 };
 
-const unityPomDefines = (): string =>
-  shaderDefines('unity', [
+const unityPomDefines = (): string => {
+  const b = WORLD_LIGHT_BAKE;
+  const r = deriveLightBakeRanges(
+    b.tintLevels,
+    b.tintStep,
+    b.blockLightLevels,
+    b.blockLightSubdivisions,
+  );
+  return shaderDefines('unity', [
     ['POM_MID_TIER_MAX_M', formatShaderFloat(WORLD_WATER_TUNING.pomMidTierMaxM)],
     ['MAX_CUBES', String(MAX_SHADOW_LIGHTS)],
     ['FACE_SIZE', formatShaderFloat(POINT_SHADOW_MAP_SIZE)],
     ['TINT_BITS', String(WORLD_FACE_EDGE.tintBits)],
-    ['TINT_MAX', String(WORLD_LIGHT_BAKE.tintLevels - 1)],
-    ['TINT_STEP', formatShaderFloat(WORLD_LIGHT_BAKE.tintStep)],
-    [
-      'BLOCK_RANGE',
-      formatShaderFloat(
-        WORLD_LIGHT_BAKE.blockLightLevels * WORLD_LIGHT_BAKE.blockLightSubdivisions,
-      ),
-    ],
+    ['TINT_MAX', String(r.tintTop)],
+    ['TINT_STEP', formatShaderFloat(b.tintStep)],
+    ['BLOCK_RANGE', formatShaderFloat(r.blockRange)],
     ...wetnessBindings,
   ]);
+};
 
 const unityLighting = (major: SdkMajor<'unity'>) =>
   [

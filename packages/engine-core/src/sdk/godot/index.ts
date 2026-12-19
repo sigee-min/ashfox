@@ -19,6 +19,7 @@ import {
 import { readSdkAdapterFile, readSdkCoreFile } from '../library';
 import { emitGodotHookSchemas } from '../nativeHookSchemas';
 import { POINT_SHADOW_FACE_COUNT } from '../../../../library/sdk/spec/pointShadows';
+import { deriveLightBakeRanges } from '../../../../library/sdk/spec/water';
 import { WORLD_FACE_EDGE, WORLD_LIGHT_BAKE } from '../../../../library/sdk/spec/worldManifest';
 import { formatShaderFloat } from '../../settings';
 import {
@@ -39,23 +40,26 @@ import {
 const godotSection = (source: string, tag: string, label: string): string =>
   extractMarkedSection(source, `# @ashfox:${tag}-start`, `# @ashfox:${tag}-end`, label);
 
-const buildBakeDefines = (): string =>
-  [
+const buildBakeDefines = (): string => {
+  const b = WORLD_LIGHT_BAKE;
+  const r = deriveLightBakeRanges(
+    b.tintLevels,
+    b.tintStep,
+    b.blockLightLevels,
+    b.blockLightSubdivisions,
+  );
+  return [
     ['MAX_SHADOW_LIGHTS', String(MAX_SHADOW_LIGHTS)],
     ['MAX_SHADOW_FACES', String(MAX_SHADOW_LIGHTS * POINT_SHADOW_FACE_COUNT)],
     ['CUBE_FACES', String(POINT_SHADOW_FACE_COUNT)],
     ['TINT_BITS', String(WORLD_FACE_EDGE.tintBits)],
-    ['TINT_STEP', formatShaderFloat(WORLD_LIGHT_BAKE.tintStep)],
-    ['TINT_MAX', formatShaderFloat(WORLD_LIGHT_BAKE.tintLevels - 1)],
-    [
-      'BLOCK_MAX',
-      formatShaderFloat(
-        WORLD_LIGHT_BAKE.blockLightLevels * WORLD_LIGHT_BAKE.blockLightSubdivisions,
-      ),
-    ],
+    ['TINT_STEP', formatShaderFloat(b.tintStep)],
+    ['TINT_MAX', formatShaderFloat(r.tintTop)],
+    ['BLOCK_MAX', formatShaderFloat(r.blockRange)],
   ]
     .map(([k, v]) => `#define ${k} ${v}`)
     .join('\n');
+};
 
 const buildGodotShaderConsts = (major: SdkMajor<'godot'>): string => {
   const bake =
