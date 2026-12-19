@@ -1,87 +1,5 @@
 type LinearRgb = readonly [number, number, number];
-
-/** Canonical engine-agnostic water tuning contract (Layer 1 spec SSOT). */
-export interface WaterTuningSpec {
-  readonly defaultFlowSpeed: number;
-  readonly defaultClarity: number;
-  readonly defaultWaveHeight: number;
-  readonly defaultRefraction: number;
-  readonly defaultFoamStrength: number;
-  readonly defaultCausticsStrength: number;
-  readonly defaultGodRayStrength: number;
-  readonly defaultUnderwaterClarity: number;
-  readonly ior: number;
-  readonly uvMetres: number;
-  readonly ripplePx: number;
-  readonly normalScale: number;
-  readonly roughness: number;
-  readonly baseColor: readonly [number, number, number];
-  readonly baseAlphaFallback: number;
-  readonly shoreFoamMaxDepth: number;
-  readonly shoreMacroFreq: number;
-  readonly shoreDetailFreq: number;
-  readonly shoreThresholdMin: number;
-  readonly shoreThresholdMax: number;
-  readonly shorePulseAmp: number;
-  readonly shoreEdgeBias: number;
-  readonly rapidsSlopeMin: number;
-  readonly rapidsSlopeMax: number;
-  readonly rapidsFlowMin: number;
-  readonly rapidsFlowMax: number;
-  readonly rapidsMacroFreq: number;
-  readonly rapidsDetailFreq: number;
-  readonly rapidsThresholdMin: number;
-  readonly rapidsThresholdMax: number;
-  readonly fallVertMin: number;
-  readonly fallVertMax: number;
-  readonly fallBaseWeight: number;
-  readonly fallStreakWeight: number;
-  readonly foamColor: readonly [number, number, number];
-  readonly peakFoamOpacity: number;
-  readonly foamAlphaBoostMax: number;
-  readonly streakHighlightGain: number;
-  readonly flowStrideMeters: number;
-  readonly flowPhaseRate: number;
-  readonly flowAlongFreq: number;
-  readonly flowAcrossFreq: number;
-  readonly streakAlongFreq: number;
-  readonly streakAcrossFreq: number;
-  readonly fresnelF0: number;
-  readonly fresnelMax: number;
-  readonly minSurfaceAlpha: number;
-  readonly extinctionPerMeter: LinearRgb;
-  readonly marineExtinctionPerMeter: LinearRgb;
-  readonly shallowScatter: LinearRgb;
-  readonly deepScatter: LinearRgb;
-  readonly sssTint: LinearRgb;
-  readonly contactFoamDepthM: number;
-  readonly cascadeThicknessM: number;
-  readonly boilApronMeters: number;
-  readonly cascadeCoreAlphaMin: number;
-  readonly cascadeCoreAlphaMax: number;
-  readonly bloomSafeMaxLum: number;
-  readonly snellCritCos: number;
-  readonly underwaterExtinction: readonly [number, number, number];
-  readonly underwaterTint: readonly [number, number, number];
-  readonly toksvigDistMeters: number;
-  readonly toksvigRoughnessGain: number;
-  readonly pomFadeStartM: number;
-  readonly pomFadeEndM: number;
-  readonly pomMidTierMaxM: number;
-  readonly pomHeightScale: number;
-}
-
-/** Schlick normal-incidence reflectance of an air/water interface (IOR 1.33). */
-const WATER_FRESNEL_F0 = 0.02;
-
-/** Grazing Schlick reflectance ceiling shared by every engine (no artificial 0.72 cap). */
-const WATER_FRESNEL_MAX = 0.96;
-
-/** Surface alpha floor that keeps clear shallows transparent over the refracted bed. */
-const WATER_MIN_SURFACE_ALPHA = 0.06;
-
-const WATER_TOKSVIG_DIST_M = 38.0;
-const WATER_TOKSVIG_ROUGHNESS_GAIN = 0.28;
+const rgb = (r: number, g: number, b: number): LinearRgb => Object.freeze([r, g, b]);
 
 export type WaterPresetId = string;
 
@@ -109,7 +27,7 @@ export const ASHFOX_WATER_COMPOSITE_LAYER = 2;
  * Single cross-engine tuning authority for water look, flow, and restrained foam
  * across Three.js GLSL, Unity HLSL, Godot GDShader, glTF water look, and landing viewer.
  */
-export const WORLD_WATER_TUNING: WaterTuningSpec = Object.freeze({
+const WATER_TUNING_DATA = {
   defaultFlowSpeed: 1.0,
   defaultClarity: 0.7,
   defaultWaveHeight: 1.0,
@@ -123,7 +41,7 @@ export const WORLD_WATER_TUNING: WaterTuningSpec = Object.freeze({
   ripplePx: 128,
   normalScale: 0.45,
   roughness: 0.06,
-  baseColor: Object.freeze([0.033, 0.171, 0.262] as const),
+  baseColor: rgb(0.033, 0.171, 0.262),
   baseAlphaFallback: 0.78,
   shoreFoamMaxDepth: 0.06,
   shoreMacroFreq: 6.5,
@@ -144,7 +62,7 @@ export const WORLD_WATER_TUNING: WaterTuningSpec = Object.freeze({
   fallVertMax: 0.85,
   fallBaseWeight: 0.2,
   fallStreakWeight: 0.45,
-  foamColor: Object.freeze([0.88, 0.94, 0.98] as const),
+  foamColor: rgb(0.88, 0.94, 0.98),
   peakFoamOpacity: 0.28,
   foamAlphaBoostMax: 0.42,
   streakHighlightGain: 0.1,
@@ -154,14 +72,14 @@ export const WORLD_WATER_TUNING: WaterTuningSpec = Object.freeze({
   flowAcrossFreq: 1.85,
   streakAlongFreq: 0.22,
   streakAcrossFreq: 2.4,
-  fresnelF0: WATER_FRESNEL_F0,
-  fresnelMax: WATER_FRESNEL_MAX,
-  minSurfaceAlpha: WATER_MIN_SURFACE_ALPHA,
-  extinctionPerMeter: Object.freeze([0.62, 0.28, 0.24] as const),
-  marineExtinctionPerMeter: Object.freeze([0.48, 0.072, 0.032] as const),
-  shallowScatter: Object.freeze([0.06, 0.052, 0.03] as const),
-  deepScatter: Object.freeze([0.004, 0.012, 0.03] as const),
-  sssTint: Object.freeze([0.05, 0.085, 0.075] as const),
+  fresnelF0: 0.02, // Schlick normal-incidence reflectance of air/water (IOR 1.33)
+  fresnelMax: 0.96, // Grazing Schlick reflectance ceiling (no artificial 0.72 cap)
+  minSurfaceAlpha: 0.06, // Alpha floor keeping clear shallows transparent over the bed
+  extinctionPerMeter: rgb(0.62, 0.28, 0.24),
+  marineExtinctionPerMeter: rgb(0.48, 0.072, 0.032),
+  shallowScatter: rgb(0.06, 0.052, 0.03),
+  deepScatter: rgb(0.004, 0.012, 0.03),
+  sssTint: rgb(0.05, 0.085, 0.075),
   contactFoamDepthM: 0.38,
   cascadeThicknessM: 0.18,
   boilApronMeters: 0.9,
@@ -169,15 +87,21 @@ export const WORLD_WATER_TUNING: WaterTuningSpec = Object.freeze({
   cascadeCoreAlphaMax: 0.66,
   bloomSafeMaxLum: 1.18,
   snellCritCos: 0.6614,
-  underwaterExtinction: Object.freeze([0.22, 0.065, 0.038] as const),
-  underwaterTint: Object.freeze([0.025, 0.19, 0.27] as const),
-  toksvigDistMeters: WATER_TOKSVIG_DIST_M,
-  toksvigRoughnessGain: WATER_TOKSVIG_ROUGHNESS_GAIN,
+  underwaterExtinction: rgb(0.22, 0.065, 0.038),
+  underwaterTint: rgb(0.025, 0.19, 0.27),
+  toksvigDistMeters: 38.0,
+  toksvigRoughnessGain: 0.28,
   pomFadeStartM: 5.0,
   pomFadeEndM: 10.0,
   pomMidTierMaxM: 120.0,
   pomHeightScale: 0.035,
-});
+};
+
+export const WORLD_WATER_TUNING: Readonly<typeof WATER_TUNING_DATA> =
+  Object.freeze(WATER_TUNING_DATA);
+
+/** Canonical engine-agnostic water tuning contract (Layer 1 spec SSOT). */
+export type WaterTuningSpec = typeof WORLD_WATER_TUNING;
 
 /** Default per-world water look settings derived from {@link WORLD_WATER_TUNING}. */
 export const WORLD_WATER_DEFAULT_SETTINGS = Object.freeze({
@@ -190,3 +114,74 @@ export const WORLD_WATER_DEFAULT_SETTINGS = Object.freeze({
   godRayStrength: WORLD_WATER_TUNING.defaultGodRayStrength,
   underwaterClarity: WORLD_WATER_TUNING.defaultUnderwaterClarity,
 });
+
+export type WaterShaderValue = number | LinearRgb;
+
+/** Canonical cross-engine water shader constants derived once from {@link WaterTuningSpec}. */
+export function waterShaderValues(t: WaterTuningSpec = WORLD_WATER_TUNING) {
+  return {
+    WATER_UV_METRES: t.uvMetres,
+    FLOW_PHASE_RATE: t.flowPhaseRate,
+    FLOW_ALONG_FREQ: t.flowAlongFreq,
+    FLOW_ACROSS_FREQ: t.flowAcrossFreq,
+    FLOW_STRIDE_M: t.flowStrideMeters,
+    TOKSVIG_DIST_M: t.toksvigDistMeters,
+    FALL_VERT_MIN: t.fallVertMin,
+    FALL_VERT_MAX: t.fallVertMax,
+    DEFAULT_CAUSTICS_STRENGTH: t.defaultCausticsStrength,
+    DEFAULT_GOD_RAY_STRENGTH: t.defaultGodRayStrength,
+    FRESNEL_F0: t.fresnelF0,
+    FRESNEL_MAX: t.fresnelMax,
+    WATER_MIN_ALPHA: t.minSurfaceAlpha,
+    WATER_ROUGHNESS: t.roughness,
+    WATER_EXTINCTION_RGB: t.extinctionPerMeter,
+    WATER_MARINE_EXTINCTION_RGB: t.marineExtinctionPerMeter,
+    WATER_SHALLOW_SCATTER_RGB: t.shallowScatter,
+    WATER_DEEP_SCATTER_RGB: t.deepScatter,
+    WATER_SSS_TINT_RGB: t.sssTint,
+    DEFAULT_CLARITY: t.defaultClarity,
+    TOKSVIG_ROUGHNESS_GAIN: t.toksvigRoughnessGain,
+    STREAK_ALONG_FREQ: t.streakAlongFreq,
+    STREAK_ACROSS_FREQ: t.streakAcrossFreq,
+    STREAK_HIGHLIGHT_GAIN: t.streakHighlightGain,
+    RAPIDS_SLOPE_MIN: t.rapidsSlopeMin,
+    RAPIDS_SLOPE_MAX: t.rapidsSlopeMax,
+    RAPIDS_FLOW_MIN: t.rapidsFlowMin,
+    RAPIDS_FLOW_MAX: t.rapidsFlowMax,
+    RAPIDS_MACRO_FREQ: t.rapidsMacroFreq,
+    RAPIDS_DETAIL_FREQ: t.rapidsDetailFreq,
+    RAPIDS_THRESHOLD_MIN: t.rapidsThresholdMin,
+    RAPIDS_THRESHOLD_MAX: t.rapidsThresholdMax,
+    CONTACT_FOAM_DEPTH_M: t.contactFoamDepthM,
+    DEFAULT_FOAM_STRENGTH: t.defaultFoamStrength,
+    FOAM_RGB: t.foamColor,
+    CASCADE_CORE_ALPHA_MIN: t.cascadeCoreAlphaMin,
+    CASCADE_CORE_ALPHA_MAX: t.cascadeCoreAlphaMax,
+    SNELL_CRIT_MIN: t.snellCritCos - 0.05,
+    SNELL_CRIT_MAX: t.snellCritCos + 0.05,
+    SNELL_CRIT_COS: t.snellCritCos,
+    UW_TINT_RGB: t.underwaterTint,
+    UW_EXT_RGB: t.underwaterExtinction,
+    BLOOM_SAFE_MAX_LUM: t.bloomSafeMaxLum,
+  } as const;
+}
+
+export type WaterShaderKey = keyof ReturnType<typeof waterShaderValues>;
+
+/** Shared tint and block-light range derivations for Three, Godot and Unity light-bake shaders. */
+export function deriveLightBakeRanges(
+  tintLevels: number,
+  tintStep: number,
+  blockLightLevels: number,
+  blockLightSubdivisions: number,
+) {
+  const tintTop = Math.max(0, tintLevels - 1);
+  const blockRange = Math.max(1, blockLightLevels * blockLightSubdivisions);
+  return {
+    tintTop,
+    tintMax: 1 + tintTop * tintStep,
+    tintScale: 255 * tintStep,
+    blockRange,
+    blockScale: 255 / blockRange,
+  };
+}
