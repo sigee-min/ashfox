@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { compileDirectoryWorkspace, type DirectoryFile, type DirectoryProduct } from '../../../src';
-import { compileExportedModuleTile } from '../../../src/compiler/directory/models';
+import { compileExportedModuleTile } from '../../../src/compiler/directory/sprite';
 import { makeDirectoryConfig } from '../../project/harness';
 import { motionCueIds, scanStdLibrary, type StdExport } from './scan';
 import {

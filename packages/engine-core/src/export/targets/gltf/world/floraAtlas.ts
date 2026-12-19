@@ -15,7 +15,7 @@ import {
   type FloraCellId,
 } from '../../../../project/directory/worldFlora';
 import { createLazyValue } from '../../../../lazy';
-import { compileWorkspaceSprite } from '../../../../compiler/directory/models';
+import { compileWorkspaceSprite } from '../../../../compiler/directory/sprite';
 import { createSpriteWorkspaceCache } from '../../../../compiler/directory/workspace';
 import { readEmbeddedSource } from '../../../../sdk/library';
 import { encodeAtlasPng } from '../material/atlasPack';

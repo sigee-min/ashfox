@@ -6,7 +6,7 @@ import {
   encodeCanonicalPng,
   rasterizeCanonicalTexture,
 } from '../../src';
-import { compileDirectoryVfx } from '../../src/compiler/directory/models';
+import { compileDirectoryVfx } from '../../src/compiler/directory/vfx';
 import { exportProducts } from '../../src/export/directoryCore';
 import { compileNonWorldDirectory } from '../../src/exports/nonWorld';
 import { compileDirectoryWorkspace } from '../../src/exports/workspace';

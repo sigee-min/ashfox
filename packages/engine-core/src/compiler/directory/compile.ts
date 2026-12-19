@@ -23,16 +23,11 @@ import { attachPreviewCameras, resolveCameraViews } from '../camera/views';
 import { createPresetLookResolver, resolveLook } from '../look/resolve';
 import type { SpriteProduct } from '../sprite/contract';
 import type { StructureAuditEvaluator, StructureProduct } from '../structure/contract';
-import {
-  compileDirectoryStructure,
-  compileDirectoryVfx,
-  compileModels,
-  compileWorkspaceSprite,
-  vfxExportWarnings,
-  type ModelCompileFailure,
-  type ModelCompileProduct,
-} from './models';
+import { compileModels, type ModelCompileFailure, type ModelCompileProduct } from './models';
 import { compilePreparedSound, prepareSoundGraph } from './sound';
+import { compileWorkspaceSprite } from './sprite';
+import { compileDirectoryStructure } from './structure';
+import { compileDirectoryVfx, vfxExportWarnings } from './vfx';
 import {
   assertSoundWorkspaceBudget,
   cameraPath,

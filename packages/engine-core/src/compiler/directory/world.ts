@@ -72,15 +72,13 @@ import {
   type WorldTreeVariant,
 } from '../world/treeVariant';
 import { resolveWorldWaterModule } from '../world/waterLook';
+import { compileModels, type ModelCompileFailure, type ModelCompileProduct } from './models';
+import { resolveWorldFloraSprites } from './sprite';
 import {
   collectStructureGraph,
-  compileModels,
   resolveStructureImportPath,
-  resolveWorldFloraSprites,
-  type ModelCompileFailure,
-  type ModelCompileProduct,
   type StructureGraphOptions,
-} from './models';
+} from './structure';
 import {
   collectHookModuleClosure,
   collectImportDependencyPaths,
