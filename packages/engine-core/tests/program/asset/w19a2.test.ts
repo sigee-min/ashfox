@@ -647,6 +647,7 @@ const num = (
   kind: 'number',
   numerator,
   denominator,
+  text: String(numerator),
   unit,
   rawUnit: unit === 'plain' ? '' : 'u',
   span: sp,
