@@ -14,6 +14,7 @@ import {
   type AshfoxSettings,
 } from '@ashfox/engine-core';
 import { reviveTransportBytes } from '@ashfox/internal-contracts';
+import { needsStructureClipPlane } from '../../../../packages/render-core/src/glbStruct';
 import type { ChromeRenderer } from '../../src/observe/chrome';
 import { renderMedia } from '../../src/observe/operations';
 import { prepare, sealObservation } from '../../src/observe/prepare';
@@ -575,6 +576,13 @@ const testStructureCutawayObservation = async (
   );
   assert.equal(ovrWidthA, ovrWidthB, 'repeated override width stable');
   assert.equal(DEFAULT_ASHFOX_SETTINGS.blocks.tilePx, 128);
+  const sampleGlb = new Uint8Array([1, 2, 3]);
+  assert.equal(needsStructureClipPlane({}), false);
+  assert.equal(needsStructureClipPlane({ glb: sampleGlb }), false);
+  assert.equal(needsStructureClipPlane({ clipY: 4 }), true);
+  assert.equal(needsStructureClipPlane({ clipY: 4, glb: sampleGlb }), false);
+  assert.equal(needsStructureClipPlane({ clipY: 0 }), true);
+  assert.equal(needsStructureClipPlane({ clipY: 0, glb: sampleGlb }), false);
 };
 
 const structures = showcasePackageEntries('structures');
