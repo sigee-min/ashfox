@@ -46,9 +46,7 @@ const projectGallery = (catalog, t, lang) => {
 };
 
 const segmented = (label, attr, options, active, groupAttrs = '') =>
-  `<div class="segmented-strip" role="group" aria-label="${label}"${groupAttrs}>${Object.entries(
-    options,
-  )
+  `<div class="segmented-strip" role="group" aria-label="${label}"${groupAttrs}>${options
     .map(
       ([value, text]) =>
         `<button type="button" ${attr}="${value}"${active === undefined ? '' : ` aria-pressed="${String(value === active)}"`}>${text}</button>`,
@@ -73,13 +71,46 @@ const render3dStage = (t) => `
             <summary>${t('hudView')}</summary>
             <div class="hud-menu-panel">
               <span class="hud-menu-label">${t('hudBackdrop')}</span>
-              ${segmented(t('hudBackdrop'), 'data-hud-backdrop', { obsidian: t('backdropObsidian'), slate: t('backdropSlate'), light: t('backdropLight') }, 'obsidian')}
+              ${segmented(
+                t('hudBackdrop'),
+                'data-hud-backdrop',
+                [
+                  ['obsidian', t('backdropObsidian')],
+                  ['slate', t('backdropSlate')],
+                  ['light', t('backdropLight')],
+                ],
+                'obsidian',
+              )}
               <span class="hud-menu-label">${t('hudCamera')}</span>
-              ${segmented(t('hudCamera'), 'data-hud-cam-mode', { orbit: t('camModeOrbit'), fly: t('camModeFly') }, 'orbit')}
-              ${segmented(t('hudCamera'), 'data-hud-cam', { iso: t('camIso'), front: t('camFront'), side: t('camSide'), top: t('camTop'), reset: t('camReset') })}
+              ${segmented(
+                t('hudCamera'),
+                'data-hud-cam-mode',
+                [
+                  ['orbit', t('camModeOrbit')],
+                  ['fly', t('camModeFly')],
+                ],
+                'orbit',
+              )}
+              ${segmented(t('hudCamera'), 'data-hud-cam', [
+                ['iso', t('camIso')],
+                ['front', t('camFront')],
+                ['side', t('camSide')],
+                ['top', t('camTop')],
+                ['reset', t('camReset')],
+              ])}
               <div class="hud-menu-lod" data-hud-lod-wrap hidden>
                 <span class="hud-menu-label">${t('hudLod')}</span>
-                ${segmented(t('hudLod'), 'data-hud-lod', { auto: t('lodAuto'), LOD0: '0', LOD1: '1', LOD2: '2' }, 'auto')}
+                ${segmented(
+                  t('hudLod'),
+                  'data-hud-lod',
+                  [
+                    ['auto', t('lodAuto')],
+                    ['LOD0', '0'],
+                    ['LOD1', '1'],
+                    ['LOD2', '2'],
+                  ],
+                  'auto',
+                )}
               </div>
             </div>
           </details>
@@ -95,7 +126,16 @@ const render3dStage = (t) => `
           <button type="button" class="motion-play" data-motion-play aria-pressed="true">⏸ ${t('motionPause')}</button>
           <div class="motion-clips" data-motion-clips></div>
           <input class="motion-scrub" type="range" min="0" max="1000" value="0" data-motion-scrub aria-label="${t('motionTimeline')}">
-          ${segmented(t('motionSpeed'), 'data-motion-speed', { 0.5: '0.5x', 1: '1x', 2: '2x' }, '1')}
+          ${segmented(
+            t('motionSpeed'),
+            'data-motion-speed',
+            [
+              ['0.5', '0.5x'],
+              ['1', '1x'],
+              ['2', '2x'],
+            ],
+            '1',
+          )}
           <button type="button" class="motion-play" data-vfx-replay hidden>↻ ${t('motionReplay')}</button>
         </div>
       </div>`;
@@ -105,8 +145,27 @@ const render2dStage = (t) => {
   return `
       <div class="studio-2d" data-stage-2d data-backdrop="checker" hidden>
         <div class="hud-top">
-          ${segmented(t('hudBackdrop'), 'data-2d-backdrop', { checker: t('backdropChecker'), obsidian: t('backdropObsidian'), light: t('backdropLight') }, 'checker')}
-          ${segmented(t('pixelZoom'), 'data-2d-zoom', { 1: '1x', 4: '4x', 8: '8x' }, '4', ' data-2d-canvas-controls hidden')}
+          ${segmented(
+            t('hudBackdrop'),
+            'data-2d-backdrop',
+            [
+              ['checker', t('backdropChecker')],
+              ['obsidian', t('backdropObsidian')],
+              ['light', t('backdropLight')],
+            ],
+            'checker',
+          )}
+          ${segmented(
+            t('pixelZoom'),
+            'data-2d-zoom',
+            [
+              ['1', '1x'],
+              ['4', '4x'],
+              ['8', '8x'],
+            ],
+            '4',
+            ' data-2d-canvas-controls hidden',
+          )}
           <div class="hud-pill" data-2d-canvas-controls hidden>
             <button type="button" data-2d-grid aria-pressed="false">${t('pixelGrid')}</button>
             <button type="button" data-2d-tile-toggle aria-pressed="true" hidden>${t('studioToggleTile')}</button>
@@ -132,7 +191,16 @@ const render2dStage = (t) => {
             </div>
           </div>
           <div class="crosshair-stage" data-crosshair-stage hidden>
-            ${segmented(t('hudBackdrop'), 'data-crosshair-bg', { dark: t('crosshairDark'), light: t('crosshairLight'), hud: t('crosshairHud') }, 'hud')}
+            ${segmented(
+              t('hudBackdrop'),
+              'data-crosshair-bg',
+              [
+                ['dark', t('crosshairDark')],
+                ['light', t('crosshairLight')],
+                ['hud', t('crosshairHud')],
+              ],
+              'hud',
+            )}
             <div class="crosshair-preview" data-crosshair-preview data-crosshair-theme="hud"><img data-crosshair-img alt=""></div>
           </div>
         </div>
