@@ -446,7 +446,11 @@ const captureStructurePayload = async (
   });
   assert.equal(prepared.product?.kind, 'structure');
   let captured: {
-    structure: { glb: unknown; cutSlices?: { label: string; cutY: number; glb: unknown }[] };
+    structure: {
+      glb: unknown;
+      bakedCutawayY?: number;
+      cutSlices?: { label: string; cutY: number; glb: unknown; bakedCutawayY?: number }[];
+    };
   } | null = null;
   const renderer = {
     start: async () => undefined,
@@ -464,7 +468,11 @@ const captureStructurePayload = async (
     structure: prepared.product.structure,
     payload: (
       captured as {
-        structure: { glb: unknown; cutSlices?: { label: string; cutY: number; glb: unknown }[] };
+        structure: {
+          glb: unknown;
+          bakedCutawayY?: number;
+          cutSlices?: { label: string; cutY: number; glb: unknown; bakedCutawayY?: number }[];
+        };
       }
     ).structure,
   };
@@ -509,6 +517,7 @@ const testStructureCutawayObservation = async (
     expectedFlatNormal: boolean,
   ) => {
     const full = await captureStructurePayload(houseFile, 'default', blocks);
+    assert.equal(full.payload.bakedCutawayY, undefined, `${label} full view is raw`);
     const fullGlb = reviveTransportBytes(full.payload.glb);
     assert.equal(
       sha256(fullGlb),
@@ -516,6 +525,7 @@ const testStructureCutawayObservation = async (
       `${label} full view unchanged`,
     );
     const slice = await captureStructurePayload(houseFile, 'slice', blocks);
+    assert.equal(slice.payload.bakedCutawayY, 4, `${label} slice records baked cutaway height`);
     const sliceGlb = reviveTransportBytes(slice.payload.glb);
     const expectedSlice = directCut(slice.structure, 4);
     assert.equal(sha256(sliceGlb), sha256(expectedSlice), `${label} explicit slice matches bake`);
@@ -540,6 +550,11 @@ const testStructureCutawayObservation = async (
     assert.ok(sheet.payload.cutSlices && sheet.payload.cutSlices.length === bands.length);
     assert.ok(bands.length > 0, `${label} generated cutaway bands`);
     for (let i = 0; i < bands.length; i += 1) {
+      assert.equal(
+        sheet.payload.cutSlices[i]!.bakedCutawayY,
+        bands[i]!.cutY,
+        `${label} cutaway band ${bands[i]!.label} records baked height`,
+      );
       const bandGlb = reviveTransportBytes(sheet.payload.cutSlices[i]!.glb);
       const expectedBand = directCut(sheet.structure, bands[i]!.cutY);
       assert.equal(
@@ -580,9 +595,11 @@ const testStructureCutawayObservation = async (
   assert.equal(needsStructureClipPlane({}), false);
   assert.equal(needsStructureClipPlane({ glb: sampleGlb }), false);
   assert.equal(needsStructureClipPlane({ clipY: 4 }), true);
-  assert.equal(needsStructureClipPlane({ clipY: 4, glb: sampleGlb }), false);
+  assert.equal(needsStructureClipPlane({ clipY: 4, glb: sampleGlb }), true);
+  assert.equal(needsStructureClipPlane({ clipY: 4, glb: sampleGlb, bakedCutawayY: 4 }), false);
+  assert.equal(needsStructureClipPlane({ clipY: 4, glb: sampleGlb, bakedCutawayY: 2 }), true);
   assert.equal(needsStructureClipPlane({ clipY: 0 }), true);
-  assert.equal(needsStructureClipPlane({ clipY: 0, glb: sampleGlb }), false);
+  assert.equal(needsStructureClipPlane({ clipY: 0, glb: sampleGlb, bakedCutawayY: 0 }), false);
 };
 
 const structures = showcasePackageEntries('structures');

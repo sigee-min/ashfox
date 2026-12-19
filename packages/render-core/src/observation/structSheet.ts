@@ -7,7 +7,9 @@ import { createCaptureSurface, disposeCaptureSurface, resetCaptureView } from '.
 import {
   buildStructureScene,
   needsStructureClipPlane,
+  resolveStructureSceneSource,
   type StructureObservationPayload,
+  type StructureObservationSlice,
   type StructureSceneBuildOptions,
   type StructureSceneHandle,
 } from '../glbStruct';
@@ -41,6 +43,7 @@ type SceneCacheEntry = {
 
 const sameSceneOptions = (a: StructureSceneBuildOptions, b: StructureSceneBuildOptions): boolean =>
   a.glb === b.glb &&
+  a.bakedCutawayY === b.bakedCutawayY &&
   a.clipY === b.clipY &&
   (a.twilight ?? false) === (b.twilight ?? false) &&
   (a.interiorFill ?? false) === (b.interiorFill ?? false) &&
@@ -49,7 +52,6 @@ const sameSceneOptions = (a: StructureSceneBuildOptions, b: StructureSceneBuildO
 const buildSheetPlan = (
   payload: StructureObservationPayload,
   v: StudioView,
-  bakedGlb?: Uint8Array,
 ): { cols: number; rows: number; tiles: readonly SheetTileConfig[]; sheetBg?: string } => {
   const frontAz = detectFrontAzimuth(payload);
   if (v.sheet === 'exterior' || v.sheet === 'turnaround') {
@@ -66,17 +68,18 @@ const buildSheetPlan = (
     };
   }
   if (v.sheet === 'cutaway') {
-    const slices: readonly {
-      readonly label: string;
-      readonly cutY: number;
-      readonly glb?: Uint8Array;
-    }[] =
+    const slices: readonly StructureObservationSlice[] =
       payload.cutSlices && payload.cutSlices.length > 0
         ? payload.cutSlices
         : collectStructureCutBands(payload.floors, payload.size[1]);
     const tiles: SheetTileConfig[] = slices.map((s) => ({
       label: s.label,
-      glb: s.glb,
+      ...(s.glb !== undefined
+        ? {
+            glb: s.glb,
+            ...(s.bakedCutawayY !== undefined ? { bakedCutawayY: s.bakedCutawayY } : {}),
+          }
+        : {}),
       clipY: s.cutY,
       positionCamera: (b, cam) => frameBoxAtAngles(cam, b, 35, 58, v.zoom * 1.18, cam.fov, 1.04),
     }));
@@ -119,7 +122,6 @@ const buildSheetPlan = (
     tiles: [
       {
         label: '',
-        ...(bakedGlb !== undefined ? { glb: bakedGlb } : {}),
         clipY: v.cutaway,
         ...(el < 0 ? { dioramaBase: false } : {}),
         positionCamera: (b, cam) => frameHeroAngles(cam, b, az, el, v.zoom),
@@ -132,9 +134,8 @@ const buildSheetPlan = (
 export const captureStructureObservation = async (
   payload: StructureObservationPayload,
   v: StudioView,
-  bakedGlb?: Uint8Array,
 ): Promise<{ mime: string; data: string }> => {
-  const { cols, rows, tiles, sheetBg } = buildSheetPlan(payload, v, bakedGlb);
+  const { cols, rows, tiles, sheetBg } = buildSheetPlan(payload, v);
   const tileW = Math.max(16, Math.floor(v.width / cols));
   const tileH = Math.max(16, Math.floor(v.height / rows));
   const sheetCanvas = createCanvas2d(v.width, v.height);
@@ -155,10 +156,17 @@ export const captureStructureObservation = async (
       if (!tile) continue;
       if (idx > 0)
         resetCaptureView(surface, { width: tileW, height: tileH }, v.studio.resolvedCamera);
-      surface.renderer.localClippingEnabled = needsStructureClipPlane(tile);
-      let hit = sceneCache.find((entry) => sameSceneOptions(entry.opts, tile));
+      const resolved = resolveStructureSceneSource(payload, tile);
+      surface.renderer.localClippingEnabled = needsStructureClipPlane(resolved);
+      const cacheOpts: StructureSceneBuildOptions = {
+        ...tile,
+        glb: resolved.glb,
+        bakedCutawayY: resolved.bakedCutawayY,
+        clipY: resolved.clipY,
+      };
+      let hit = sceneCache.find((entry) => sameSceneOptions(entry.opts, cacheOpts));
       if (!hit) {
-        hit = { opts: tile, handle: await buildStructureScene(payload, tile) };
+        hit = { opts: cacheOpts, handle: await buildStructureScene(payload, cacheOpts) };
         sceneCache.push(hit);
       }
       if (tile.twilight) {
@@ -198,16 +206,12 @@ export const captureStructureObservation = async (
 export const captureStructureGif = async (
   payload: StructureObservationPayload,
   v: StudioView,
-  bakedGlb?: Uint8Array,
 ): Promise<{ mime: string; data: string }> => {
   const plan = planReplayFrames(v.duration ?? 3, v.fps);
   if (plan.frames > 300 || plan.frames * v.width * v.height > 100000000)
     throw new Error('Replay exceeds 300 frames or 100 million pixels');
-  const sceneOptions: StructureSceneBuildOptions = {
-    clipY: v.cutaway,
-    ...(bakedGlb !== undefined ? { glb: bakedGlb } : {}),
-  };
-  const handle = await buildStructureScene(payload, sceneOptions);
+  const resolved = resolveStructureSceneSource(payload, { clipY: v.cutaway });
+  const handle = await buildStructureScene(payload, resolved);
   const surface = createCaptureSurface({
     width: v.width,
     height: v.height,
@@ -229,7 +233,7 @@ export const captureStructureGif = async (
         for (const mat of mats) if (mat) mat.clippingPlanes = [clipPlane];
       });
     } else {
-      surface.renderer.localClippingEnabled = needsStructureClipPlane(sceneOptions);
+      surface.renderer.localClippingEnabled = needsStructureClipPlane(resolved);
     }
     const baseAz = resolveSingleAzimuth(payload, v);
     const el = v.elevation ?? (v.camera === 'top' ? 88 : v.camera === 'bottom' ? -88 : 22);

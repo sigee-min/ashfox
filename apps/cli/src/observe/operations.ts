@@ -74,12 +74,17 @@ const cutStructureGlb = (structure: StructureProduct, cutawayY?: number): Uint8A
     { includeLods: false },
   );
 
-export const projectStructurePayload = (structure: StructureProduct, glb: Uint8Array) => ({
+export const projectStructurePayload = (
+  structure: StructureProduct,
+  glb: Uint8Array,
+  bakedCutawayY?: number,
+) => ({
   id: structure.id,
   size: structure.grid.size,
   surfaces: structure.surfaces,
   isTree: structure.grid.auditProfile === 'tree',
   glb,
+  ...(bakedCutawayY !== undefined ? { bakedCutawayY } : {}),
   playableMeta: structure.playableMeta,
   floors: structure.grid.floors,
   rooms: structure.grid.rooms,
@@ -125,13 +130,17 @@ const mediaPayload = (asset: Prepared, v: ViewOptions): unknown => {
       const structure = asset.product.structure;
       return {
         structure: {
-          ...projectStructurePayload(structure, cutStructureGlb(structure, v.cutaway)),
+          ...projectStructurePayload(structure, cutStructureGlb(structure, v.cutaway), v.cutaway),
           ...(v.sheet === 'cutaway'
             ? {
                 cutSlices: collectStructureCutBands(
                   structure.grid.floors,
                   structure.grid.size[1],
-                ).map((entry) => ({ ...entry, glb: cutStructureGlb(structure, entry.cutY) })),
+                ).map((entry) => ({
+                  ...entry,
+                  glb: cutStructureGlb(structure, entry.cutY),
+                  bakedCutawayY: entry.cutY,
+                })),
               }
             : {}),
         },

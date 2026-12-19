@@ -504,6 +504,41 @@ async function testCutawayCapObserver(browser: ChromeRenderer) {
       resolvedCamera: resolvedView.resolvedCamera,
     },
   };
+  const gifView = { ...view, mode: 'turntable' as const, duration: 0.4, fps: 5 };
+  const lowView = { ...view, cutaway: 2 };
+  const uncutView = { ...view, cutaway: undefined };
+  await browser.evaluate(
+    `AshfoxObserver.load(JSON.parse(${JSON.stringify(encodeTransportJson({ structure: basePayload, studio: view.studio }))}))`,
+  );
+  const browserRaw = (await browser.evaluate(`(async () => ({
+    still: await AshfoxObserver.capture(${JSON.stringify(view)}, false),
+    gif: await AshfoxObserver.capture(${JSON.stringify(gifView)}, true),
+    low: await AshfoxObserver.capture(${JSON.stringify(lowView)}, false),
+    uncut: await AshfoxObserver.capture(${JSON.stringify(uncutView)}, false),
+  }))()`)) as {
+    still: { mime: string; data: string };
+    gif: { mime: string; data: string };
+    low: { mime: string; data: string };
+    uncut: { mime: string; data: string };
+  };
+  await browser.evaluate(
+    `AshfoxObserver.load(JSON.parse(${JSON.stringify(encodeTransportJson({ structure: { ...basePayload, glb: bakedSliceGlb, bakedCutawayY: 4 }, studio: view.studio }))}))`,
+  );
+  const browserBaked = (await browser.evaluate(`(async () => {
+    const captureErr = async (v) => {
+      try { await AshfoxObserver.capture(v, false); return null; }
+      catch (e) { return String(e); }
+    };
+    return {
+      still: await AshfoxObserver.capture(${JSON.stringify(view)}, false),
+      mismatchHeight: await captureErr(${JSON.stringify(lowView)}),
+      mismatchUncut: await captureErr(${JSON.stringify(uncutView)}),
+    };
+  })()`)) as {
+    still: { mime: string; data: string };
+    mismatchHeight: string | null;
+    mismatchUncut: string | null;
+  };
   await withObserverBundle(harnessBundle, async (harness) => {
     const res = (await harness.evaluate(`(async () => {
       const payload = JSON.parse(${JSON.stringify(encodeTransportJson(basePayload))});
@@ -529,40 +564,66 @@ async function testCutawayCapObserver(browser: ChromeRenderer) {
         return { planeConstants: [...new Set(planeConstants)], lightYs: lightYs.sort(), hasDiorama };
       };
       const rawScene = await inspectScene({ clipY: 4 });
-      const bakedScene = await inspectScene({ clipY: 4, glb: bakedGlb });
+      const unlabelledScene = await inspectScene({ clipY: 4, glb: payload.glb });
+      const bakedScene = await inspectScene({ clipY: 4, glb: bakedGlb, bakedCutawayY: 4 });
+      const mismatchScene = await inspectScene({ clipY: 2, glb: bakedGlb, bakedCutawayY: 4 });
       const uncutScene = await inspectScene({});
-      const controlStill = await CutCapHarness.captureStructureObservation(payload, view, bakedGlb);
-      const rawStill = await CutCapHarness.captureStructureObservation(payload, view);
-      const rawGif = await CutCapHarness.captureStructureGif(
-        payload,
-        { ...view, mode: 'turntable', duration: 0.4, fps: 5 },
+      const controlStill = await CutCapHarness.captureStructureObservation(
+        { ...payload, glb: bakedGlb, bakedCutawayY: 4 },
+        view,
       );
+      const rawStill = await CutCapHarness.captureStructureObservation(payload, view);
+      const rawLowStill = await CutCapHarness.captureStructureObservation(
+        payload,
+        ${JSON.stringify(lowView)},
+      );
+      const rawGif = await CutCapHarness.captureStructureGif(payload, ${JSON.stringify(gifView)});
       const mixedSheet = await CutCapHarness.captureStructureObservation(
         {
           ...payload,
           cutSlices: [
             { label: 'RAW', cutY: 4 },
-            { label: 'BAKED', cutY: 4, glb: bakedGlb },
+            { label: 'BAKED', cutY: 4, glb: bakedGlb, bakedCutawayY: 4 },
           ],
         },
         { ...view, width: 256, height: 96, cutaway: undefined, sheet: 'cutaway' },
       );
-      return { rawScene, bakedScene, uncutScene, controlStill, rawStill, rawGif, mixedSheet };
+      return {
+        rawScene,
+        unlabelledScene,
+        bakedScene,
+        mismatchScene,
+        uncutScene,
+        controlStill,
+        rawStill,
+        rawLowStill,
+        rawGif,
+        mixedSheet,
+      };
     })()`)) as {
       rawScene: { planeConstants: number[]; lightYs: number[]; hasDiorama: boolean };
+      unlabelledScene: { planeConstants: number[]; lightYs: number[]; hasDiorama: boolean };
       bakedScene: { planeConstants: number[]; lightYs: number[]; hasDiorama: boolean };
+      mismatchScene: { planeConstants: number[]; lightYs: number[]; hasDiorama: boolean };
       uncutScene: { planeConstants: number[]; lightYs: number[]; hasDiorama: boolean };
       controlStill: { mime: string; data: string };
       rawStill: { mime: string; data: string };
+      rawLowStill: { mime: string; data: string };
       rawGif: { mime: string; data: string };
       mixedSheet: { mime: string; data: string };
     };
     assert.deepEqual(res.rawScene.planeConstants, [3.95], 'raw scene clip plane');
     assert.deepEqual(res.rawScene.lightYs, [2], 'raw scene light filter');
     assert.equal(res.rawScene.hasDiorama, false, 'raw cut hides diorama base');
+    assert.deepEqual(res.unlabelledScene.planeConstants, [3.95], 'unlabelled glb still clips');
     assert.deepEqual(res.bakedScene.planeConstants, [], 'baked scene has no clip plane');
     assert.deepEqual(res.bakedScene.lightYs, [2], 'baked scene light filter');
     assert.equal(res.bakedScene.hasDiorama, false, 'baked cut hides diorama base');
+    assert.deepEqual(
+      res.mismatchScene.planeConstants,
+      [1.95],
+      'mismatched bake falls back to raw clip plane',
+    );
     assert.deepEqual(res.uncutScene.planeConstants, [], 'uncut scene has no clip plane');
     assert.deepEqual(res.uncutScene.lightYs, [2, 6], 'uncut scene keeps all lights');
     assert.equal(res.uncutScene.hasDiorama, true, 'uncut scene keeps diorama base');
@@ -573,6 +634,15 @@ async function testCutawayCapObserver(browser: ChromeRenderer) {
       0,
       'observer slice still must match single-cut control pixel-for-pixel',
     );
+    const browserBakedImg = decodePngBytesRgba(Buffer.from(browserBaked.still.data, 'base64'))!;
+    assert.equal(
+      Buffer.compare(browserBakedImg.rgba, stillImg.rgba),
+      0,
+      'browser baked still must match CLI baked still pixel-for-pixel',
+    );
+    assert.match(browserBaked.mismatchHeight ?? '', /baked at cutaway 4/);
+    assert.match(browserBaked.mismatchUncut ?? '', /baked at cutaway 4/);
+
     const rawStillImg = decodePngBytesRgba(Buffer.from(res.rawStill.data, 'base64'))!;
     const rawStillCounts = countCutawayColors(
       rawStillImg.rgba,
@@ -583,11 +653,65 @@ async function testCutawayCapObserver(browser: ChromeRenderer) {
       rawStillCounts.gold < 200 && rawStillCounts.bg > stillCounts.bg + 4000,
       `raw fallback still must clip cap: ${JSON.stringify(rawStillCounts)}`,
     );
+    const browserRawStillImg = decodePngBytesRgba(Buffer.from(browserRaw.still.data, 'base64'))!;
+    assert.equal(
+      Buffer.compare(browserRawStillImg.rgba, rawStillImg.rgba),
+      0,
+      'browser raw still must match direct raw control pixel-for-pixel',
+    );
+    const browserRawStillCounts = countCutawayColors(
+      browserRawStillImg.rgba,
+      browserRawStillImg.width,
+      browserRawStillImg.height,
+    );
+    assert.equal(browserRawStillCounts.cyan, 0, 'browser raw still has no above-cut pixels');
+
+    const rawLowImg = decodePngBytesRgba(Buffer.from(res.rawLowStill.data, 'base64'))!;
+    const browserRawLowImg = decodePngBytesRgba(Buffer.from(browserRaw.low.data, 'base64'))!;
+    assert.equal(
+      Buffer.compare(browserRawLowImg.rgba, rawLowImg.rgba),
+      0,
+      'repeated browser raw capture at cutaway 2 must match direct raw control pixel-for-pixel',
+    );
+    const browserRawLowCounts = countCutawayColors(
+      browserRawLowImg.rgba,
+      browserRawLowImg.width,
+      browserRawLowImg.height,
+    );
+    assert.equal(browserRawLowCounts.cyan, 0, 'browser raw cutaway 2 has no above-cut pixels');
+    assert.ok(
+      browserRawLowCounts.bg > browserRawStillCounts.bg,
+      `cutaway 2 must expose more background than cutaway 4: ${JSON.stringify({ browserRawLowCounts, browserRawStillCounts })}`,
+    );
+
+    const browserRawUncutImg = decodePngBytesRgba(Buffer.from(browserRaw.uncut.data, 'base64'))!;
+    const browserRawUncutCounts = countCutawayColors(
+      browserRawUncutImg.rgba,
+      browserRawUncutImg.width,
+      browserRawUncutImg.height,
+    );
+    assert.ok(
+      browserRawUncutCounts.cyan > 3000,
+      `browser raw uncut control must keep above-cut cyan: ${JSON.stringify(browserRawUncutCounts)}`,
+    );
+
     const rawGifFrames = decodeGifFrames(Buffer.from(res.rawGif.data, 'base64'));
+    const browserRawGifFrames = decodeGifFrames(Buffer.from(browserRaw.gif.data, 'base64'));
     assert.equal(rawGifFrames.length, 2);
-    for (const f of rawGifFrames) {
-      const c = countCutawayColors(f.rgba, f.width, f.height);
-      assert.ok(c.gold < 200, `raw fallback gif must clip cap: ${JSON.stringify(c)}`);
+    assert.equal(browserRawGifFrames.length, 2);
+    for (let i = 0; i < rawGifFrames.length; i += 1) {
+      const f = rawGifFrames[i]!;
+      const bf = browserRawGifFrames[i]!;
+      assert.equal(
+        Buffer.compare(bf.rgba, f.rgba),
+        0,
+        `browser raw gif frame ${i} must match direct raw control pixel-for-pixel`,
+      );
+      const c = countCutawayColors(bf.rgba, bf.width, bf.height);
+      assert.ok(
+        c.gold < 200 && c.cyan === 0,
+        `browser raw gif[${i}] must clip: ${JSON.stringify(c)}`,
+      );
     }
     const mixedImg = decodePngBytesRgba(Buffer.from(res.mixedSheet.data, 'base64'))!;
     const rawHalf = countCutawayColors(mixedImg.rgba, mixedImg.width, mixedImg.height, 0, 128);
