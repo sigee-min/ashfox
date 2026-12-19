@@ -16,7 +16,7 @@ import {
 import { matchingPlacements } from './placementAssets';
 import { countFloatingBoxes } from './support';
 import { deepFreeze } from '../../../immutable';
-import { type CardinalFacing, type IntVec3 } from '../../../project/structure/contract';
+import { type CardinalFacing } from '../../../project/structure/contract';
 import {
   auditSubmetric,
   type AuditSubmetricShape,
@@ -85,9 +85,9 @@ const checkStairSideGate = (
   }
   const label = kind === 'entry' ? 'bottom entry' : 'top exit';
   return makeGate(
-    kind === 'entry' ? 'stair_entry_blocked' : 'stair_exit_blocked',
-    blocked.length === 0,
-    blocked.length === 0
+    `stair_${kind}_blocked`,
+    !blocked.length,
+    !blocked.length
       ? `All staircase ${label} landings are clear and inside walkable room bounds.`
       : `Blocked staircase ${label}: ${blocked.join(', ')}.`,
     `Keep >= 2 walkable blocks clear in front of every staircase ${label}.`,
@@ -95,50 +95,44 @@ const checkStairSideGate = (
   );
 };
 
-const checkDoorToStairGate = (
+const evaluateInteriorCirculationGates = (
   room: InteriorRoomInput,
   snapshot: CirculationSnapshot,
-): InteriorAuditGate => {
+): readonly InteriorAuditGate[] => {
   const { floorY } = snapshot.bounds;
   const doors = room.openings.filter(
     (o) =>
       (o.kind === 'door' || o.kind === 'arch' || o.kind === 'arcade') && o.from[1] <= floorY + 1,
   );
-  const stairTargets: { readonly id: string; readonly cell: IntVec3 }[] = [];
-  for (const st of room.stairs ?? []) {
-    const c =
+  const stairTargets = (room.stairs ?? []).flatMap((st) => {
+    const cell =
       st.entry_cells.find((p) => p[1] === floorY) ?? st.exit_cells.find((p) => p[1] === floorY);
-    if (c) stairTargets.push({ id: st.id, cell: c });
-  }
+    return cell ? [{ id: st.id, cell }] : [];
+  });
   const broken: string[] = [];
   for (const op of doors) {
     const [dx, , dz] = openingInwardCell(op);
     const doorRegion = regionAt(snapshot, dx, dz);
     for (const st of stairTargets) {
-      if (doorRegion === 0 || regionAt(snapshot, st.cell[0], st.cell[2]) !== doorRegion)
+      if (doorRegion === 0 || regionAt(snapshot, st.cell[0], st.cell[2]) !== doorRegion) {
         broken.push(`${op.id}->${st.id}`);
+      }
     }
   }
-  return makeGate(
-    'door_to_stair_disconnected',
-    broken.length === 0,
-    broken.length === 0
-      ? 'All room doorways connect cleanly to staircase landings.'
-      : `Disconnected door-to-stair paths: ${broken.join(', ')}.`,
-    'Ensure the Circulation Spine connects every doorway to every staircase without furniture obstruction.',
-    broken,
-  );
+  return [
+    checkStairSideGate(room, snapshot, 'entry'),
+    checkStairSideGate(room, snapshot, 'exit'),
+    makeGate(
+      'door_to_stair_disconnected',
+      !broken.length,
+      !broken.length
+        ? 'All room doorways connect cleanly to staircase landings.'
+        : `Disconnected door-to-stair paths: ${broken.join(', ')}.`,
+      'Ensure the Circulation Spine connects every doorway to every staircase without furniture obstruction.',
+      broken,
+    ),
+  ];
 };
-
-/** Evaluates stair entry/exit clearance and door-to-stair connectivity hard gates for one room. */
-const evaluateInteriorCirculationGates = (
-  room: InteriorRoomInput,
-  snapshot: CirculationSnapshot,
-): readonly InteriorAuditGate[] => [
-  checkStairSideGate(room, snapshot, 'entry'),
-  checkStairSideGate(room, snapshot, 'exit'),
-  checkDoorToStairGate(room, snapshot),
-];
 
 const findAdjacentFocal = (
   rect: CellRect,
@@ -288,38 +282,13 @@ const evaluateInteriorSemanticGates = (
   ];
 };
 
-const buildVanillaGates = (nbt: VanillaNbtLoweringIR | undefined): readonly InteriorAuditGate[] => {
-  if (!nbt) return [];
-  const { clearance } = nbt;
-  return [
-    makeGate(
-      'vanilla_headroom',
-      clearance.min_headroom_b >= MIN_VANILLA_HEADROOM_BLOCKS,
-      `Vanilla NBT headroom is ${clearance.min_headroom_b.toFixed(2)}b (min ${MIN_VANILLA_HEADROOM_BLOCKS}b).`,
-      'Keep at least 2 blocks clear in the lowered vanilla target.',
-    ),
-    makeGate(
-      'vanilla_unblocked_openings',
-      clearance.blocked_opening_count === 0,
-      `Vanilla NBT: ${clearance.blocked_opening_count} blocked protected opening cell(s).`,
-      'Keep the vanilla opening clearance cells clear.',
-    ),
-    makeGate(
-      'vanilla_clearance',
-      clearance.passed,
-      `Vanilla NBT clearance ${clearance.passed ? 'passed' : 'failed'}.`,
-      'Resolve clearance violations in the vanilla target.',
-    ),
-  ];
-};
-
 const buildGates = (
   metrics: InteriorAuditMetrics,
   input: InteriorAuditInput,
   finishCheck: { readonly passed: boolean; readonly reason: string },
 ): readonly InteriorAuditGate[] => {
-  const { circulation } = input;
-  return [
+  const { circulation, nbt } = input;
+  const gates: InteriorAuditGate[] = [
     makeGate(
       'no_floating_blocks',
       metrics.floating_block_count === 0,
@@ -366,10 +335,35 @@ const buildGates = (
       `Canonical geometry clearance: ${circulation.blocked_seat_count} blocked seat/station access(es), ${circulation.blocked_stair_count} blocked mezzanine stair(s), ${circulation.blocked_opening_count} blocked opening(s), ${circulation.min_headroom_b.toFixed(2)}b headroom (min ${MIN_VANILLA_HEADROOM_BLOCKS}b), ${circulation.clear_path_cells.length} reachable cell(s) (min 1).`,
       'Keep required circulation cells, openings, stairs, and seat/station access clear.',
     ),
-    ...buildVanillaGates(input.nbt),
+  ];
+  if (nbt) {
+    const { clearance: c } = nbt;
+    gates.push(
+      makeGate(
+        'vanilla_headroom',
+        c.min_headroom_b >= MIN_VANILLA_HEADROOM_BLOCKS,
+        `Vanilla NBT headroom is ${c.min_headroom_b.toFixed(2)}b (min ${MIN_VANILLA_HEADROOM_BLOCKS}b).`,
+        'Keep at least 2 blocks clear in the lowered vanilla target.',
+      ),
+      makeGate(
+        'vanilla_unblocked_openings',
+        c.blocked_opening_count === 0,
+        `Vanilla NBT: ${c.blocked_opening_count} blocked protected opening cell(s).`,
+        'Keep the vanilla opening clearance cells clear.',
+      ),
+      makeGate(
+        'vanilla_clearance',
+        c.passed,
+        `Vanilla NBT clearance ${c.passed ? 'passed' : 'failed'}.`,
+        'Resolve clearance violations in the vanilla target.',
+      ),
+    );
+  }
+  gates.push(
     ...evaluateInteriorCirculationGates(input.room, circulation),
     ...evaluateInteriorSemanticGates(input.room, circulation),
-  ];
+  );
+  return gates;
 };
 
 const buildSubmetrics = (

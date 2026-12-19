@@ -14,6 +14,21 @@ import { SourceFailureError, sourceLocation } from '../../project/source/failure
 import { themeKits } from './dressing/kits';
 import { villageProfile } from './village/profiles';
 
+const failTheme = (
+  file: string,
+  message: string,
+  span?: RecordEntry<'settlement_theme'>['span'],
+): never => {
+  throw new SourceFailureError([
+    {
+      file,
+      code: 'world.theme',
+      ...(span ? { location: sourceLocation(file, span) } : {}),
+      message,
+    },
+  ]);
+};
+
 const modelProfile = <T extends { readonly model: string }>(value: T) => ({
   ...value,
   model: value.model.split('.').at(-1)!,
@@ -27,16 +42,10 @@ const residentProfile = (
   for (const { from, to } of value.schedule) {
     const end = to < from ? to + 24 : to;
     for (let h = from; h < end; h++) {
-      if (hours.has(h % 24))
-        throw new SourceFailureError([
-          { file, code: 'world.theme', message: 'Overlapping schedule for ' + id },
-        ]);
+      if (hours.has(h % 24)) failTheme(file, 'Overlapping schedule for ' + id);
       hours.add(h % 24);
     }
-    if (from === to)
-      throw new SourceFailureError([
-        { file, code: 'world.theme', message: 'Empty activity period for ' + id },
-      ]);
+    if (from === to) failTheme(file, 'Empty activity period for ' + id);
   }
   const { corridor, ...resident } = modelProfile(value);
   const profile = { ...resident, trade: value.trade ?? id };
@@ -45,20 +54,12 @@ const residentProfile = (
 };
 
 const validate = ({ file, value, span }: RecordEntry<'settlement_theme'>) => {
-  if (value.flock !== undefined && !isLifeName(value.flock))
-    throw new SourceFailureError([
-      {
-        file,
-        code: 'world.theme',
-        location: sourceLocation(file, span),
-        message: 'Invalid flock model ' + value.flock,
-      },
-    ]);
+  if (value.flock !== undefined && !isLifeName(value.flock)) {
+    failTheme(file, 'Invalid flock model ' + value.flock, span);
+  }
   for (const rule of [value.plaza_trees, value.alley_trees, value.yard_trees]) {
-    const {
-      counts: [min, max],
-      coverage: [lo, hi],
-    } = rule;
+    const [min, max] = rule.counts;
+    const [lo, hi] = rule.coverage;
     Object.freeze(rule.coverage);
     Object.freeze(rule.counts);
     Object.freeze(rule);
@@ -70,14 +71,9 @@ const validate = ({ file, value, span }: RecordEntry<'settlement_theme'>) => {
       lo < 0 ||
       hi > 1 ||
       hi < lo
-    )
-      throw new SourceFailureError([
-        {
-          file,
-          code: 'world.theme',
-          message: 'Expected ordered nonnegative tree counts and canopy fractions within [0,1]',
-        },
-      ]);
+    ) {
+      failTheme(file, 'Expected ordered nonnegative tree counts and canopy fractions within [0,1]');
+    }
   }
   const names = new Set<string>();
   for (const {
@@ -91,10 +87,9 @@ const validate = ({ file, value, span }: RecordEntry<'settlement_theme'>) => {
       hi > 1 ||
       hi < lo ||
       (height && (height[0] < 0 || height[1] < height[0]))
-    )
-      throw new SourceFailureError([
-        { file, code: 'world.theme', message: 'Invalid district name or range for ' + id },
-      ]);
+    ) {
+      failTheme(file, 'Invalid district name or range for ' + id);
+    }
     names.add(id);
   }
 };
@@ -126,31 +121,13 @@ const resolveRoad = (
   };
 };
 
-const validateWindows = (records: RecordRegistry) => {
-  for (const row of records.all('window_style')) {
-    const { file, value: windowStyle } = row;
-    if (
-      ![1, 24].includes(windowStyle.lit_share.length) ||
-      windowStyle.grid.some((n) => !Number.isInteger(n) || n < 1 || n > 16)
-    )
-      throw new SourceFailureError([
-        {
-          file,
-          code: 'world.theme',
-          message: 'Expected grid dimensions from 1 to 16 and one or 24 lit fractions',
-        },
-      ]);
-  }
-};
 const defaultTheme = (
   spec: WorldSettlementSpec,
   value: RecordEntry<'settlement_defaults'>['value'],
 ) => {
   const { v, tier } = villageProfile(spec);
-  const grid = v.palette
-    ? value.grid_palettes.includes(v.palette)
-    : v.plan === 'grid' && !v.fortified;
-  if (grid) return value.grid;
+  if (v.palette ? value.grid_palettes.includes(v.palette) : v.plan === 'grid' && !v.fortified)
+    return value.grid;
   if (
     v.plan === 'citadel' ||
     (v.fortified && v.palette && value.fortified_palettes.includes(v.palette))
@@ -158,6 +135,7 @@ const defaultTheme = (
     return value.fortified;
   return tier === 'hamlet' ? value.compact : value.general;
 };
+
 export interface ThemeLife {
   readonly flock: string | undefined;
   readonly budget: number;
@@ -168,31 +146,26 @@ export const resolveThemes = (records: RecordRegistry, bindings: RoadBindings) =
   const defaults = records.all('settlement_defaults');
   const row = defaults[0];
   if (!row || defaults.length !== 1)
-    throw new SourceFailureError([
-      {
-        file: row?.file ?? '',
-        code: 'world.theme',
-        message: 'Expected one set of settlement defaults',
-      },
-    ]);
-  const { file, value } = row;
-  validateWindows(records);
-  for (const { file, value } of records.all('vehicle'))
-    if (!value.colors.length)
-      throw new SourceFailureError([
-        { file, code: 'world.theme', message: 'Expected at least one vehicle paint' },
-      ]);
+    failTheme(row?.file ?? '', 'Expected one set of settlement defaults');
+  const { file, value } = row!;
+  for (const { file: wFile, value: w } of records.all('window_style')) {
+    if (
+      ![1, 24].includes(w.lit_share.length) ||
+      w.grid.some((n) => !Number.isInteger(n) || n < 1 || n > 16)
+    ) {
+      failTheme(wFile, 'Expected grid dimensions from 1 to 16 and one or 24 lit fractions');
+    }
+  }
+  for (const { file: vFile, value: v } of records.all('vehicle')) {
+    if (!v.colors.length) failTheme(vFile, 'Expected at least one vehicle paint');
+  }
   const roads = new Map(
-    records.all('road_profile').map((row) => [row, resolveRoad(records, bindings, row)]),
+    records.all('road_profile').map((r) => [r, resolveRoad(records, bindings, r)]),
   );
   const life = new Map<SettlementTheme, ThemeLife>();
   const themes = new Map(
     records.all('settlement_theme').map((entry) => {
       validate(entry);
-      const crossings = records.get('bridge_rules', {
-        file: entry.file,
-        id: entry.value.crossings,
-      }).id;
       const {
         kit_set,
         scale,
@@ -206,8 +179,6 @@ export const resolveThemes = (records: RecordRegistry, bindings: RoadBindings) =
       const section = (id: string) =>
         roads.get(records.get('road_profile', { file: entry.file, id }))!;
       const street = section(road);
-      const windowStyle = records.get('window_style', { file: entry.file, id: windows }).value;
-      const limits = records.get('settlement_scale', { file: entry.file, id: scale }).value;
       const corridors = new Map<SettlementTheme['population'][number], readonly WorldTimeStage[]>();
       const resolved = Object.freeze({
         ...theme,
@@ -223,10 +194,10 @@ export const resolveThemes = (records: RecordRegistry, bindings: RoadBindings) =
         road: street,
         avenue: section(avenue),
         curb: street.edge.height,
-        windowStyle,
-        scale: limits,
+        windowStyle: records.get('window_style', { file: entry.file, id: windows }).value,
+        scale: records.get('settlement_scale', { file: entry.file, id: scale }).value,
         dressing: themeKits(records, entry),
-        crossings,
+        crossings: records.get('bridge_rules', { file: entry.file, id: entry.value.crossings }).id,
       });
       life.set(resolved, { flock, budget: resident_budget, corridors });
       return [entry, resolved] as const;
@@ -235,10 +206,8 @@ export const resolveThemes = (records: RecordRegistry, bindings: RoadBindings) =
   const get = (id: string, owner = file) =>
     themes.get(records.get('settlement_theme', { file: owner, id }))!;
   const boulevard = get(value.boulevard);
-  const choose = (spec: WorldSettlementSpec, owner: string) => {
-    if (spec.themeRef) return get(spec.themeRef, owner);
-    return get(defaultTheme(spec, value));
-  };
+  const choose = (spec: WorldSettlementSpec, owner: string) =>
+    spec.themeRef ? get(spec.themeRef, owner) : get(defaultTheme(spec, value));
   return {
     get,
     life,
@@ -247,7 +216,7 @@ export const resolveThemes = (records: RecordRegistry, bindings: RoadBindings) =
       if (unit.boulevards.length) selected.push(boulevard);
       const lifeModels = new Set([
         ...(['resident', 'animal', 'vehicle'] as const).flatMap((kind) =>
-          records.all(kind).map(({ value }) => value.model),
+          records.all(kind).map((r) => r.value.model),
         ),
         ...selected.flatMap((theme) => life.get(theme)?.flock ?? []),
       ]);

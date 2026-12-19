@@ -151,9 +151,6 @@ const aliasCacheByPackages = new WeakMap<
   ReadonlyMap<string, string>
 >();
 
-const unitSourceOf = (unit: object): string | undefined =>
-  unitSources.get(unit) ?? (unit as { readonly [SOUND_UNIT_SOURCE]?: string })[SOUND_UNIT_SOURCE];
-
 export const readUnit = <T extends object>(
   units: Map<string, T> | undefined,
   parse: (source: string, path: string) => T,
@@ -161,7 +158,13 @@ export const readUnit = <T extends object>(
   path: string,
 ): T => {
   const cached = units?.get(path);
-  if (cached && unitSourceOf(cached) === source) return cached;
+  if (
+    cached &&
+    (unitSources.get(cached) ??
+      (cached as { readonly [SOUND_UNIT_SOURCE]?: string })[SOUND_UNIT_SOURCE]) === source
+  ) {
+    return cached;
+  }
   const unit = parse(source, path);
   if (units) {
     units.set(path, unit);
@@ -259,54 +262,33 @@ export const MAX_WORKSPACE_FILES = 512;
 export const MAX_STD_FILES = 1024;
 export const MAX_WORKSPACE_SOURCE_BYTES = 8 * 1024 * 1024;
 
-const budgetExceeded = (): never => {
-  throw new SourceFailureError([
-    {
-      code: 'source.budget',
-      file: '.ashfoxworkspace',
-      message: 'Workspace source budget exceeded',
-    },
-  ]);
-};
-
-const bundledSourceAt = (
-  path: string,
-  bundled?: ReadonlyMap<string, string>,
-): string | undefined => {
-  const spec = virtualLibrarySpecifierFromPath(path);
-  return spec === null ? undefined : bundled?.get(spec);
-};
-
 export const assertSourceBudget = (
   files: readonly DirectoryFile[],
   bundledLibraries?: ReadonlyMap<string, string>,
 ): ((bundledSource: string) => void) => {
-  if (files.length > MAX_WORKSPACE_FILES + MAX_STD_FILES) budgetExceeded();
-  if (files.length > MAX_WORKSPACE_FILES) {
-    let workspaceFiles = 0;
-    for (const { path } of files) {
-      if (
-        bundledSourceAt(path, bundledLibraries) === undefined &&
-        ++workspaceFiles > MAX_WORKSPACE_FILES
-      ) {
-        budgetExceeded();
-      }
-    }
-  }
+  const fail = (): never => {
+    throw new SourceFailureError([
+      {
+        code: 'source.budget',
+        file: '.ashfoxworkspace',
+        message: 'Workspace source budget exceeded',
+      },
+    ]);
+  };
+  if (files.length > MAX_WORKSPACE_FILES + MAX_STD_FILES) fail();
   const remainingFiles = { workspace: MAX_WORKSPACE_FILES, stdlib: MAX_STD_FILES };
   let remainingBytes = MAX_WORKSPACE_SOURCE_BYTES;
   const consume = (source: string, budget: 'workspace' | 'stdlib') => {
-    if (remainingFiles[budget] === 0) budgetExceeded();
+    if (remainingFiles[budget] === 0) fail();
     const bytes = utf8ContractByteLength(source, remainingBytes);
-    if (bytes > remainingBytes) budgetExceeded();
+    if (bytes > remainingBytes) fail();
     remainingFiles[budget] -= 1;
     remainingBytes -= bytes;
   };
   for (const file of files) {
-    consume(
-      file.source,
-      file.source === bundledSourceAt(file.path, bundledLibraries) ? 'stdlib' : 'workspace',
-    );
+    const spec = virtualLibrarySpecifierFromPath(file.path);
+    const bundled = spec === null ? undefined : bundledLibraries?.get(spec);
+    consume(file.source, file.source === bundled ? 'stdlib' : 'workspace');
   }
   return (bundledSource) => consume(bundledSource, 'stdlib');
 };
