@@ -230,32 +230,22 @@
             return true;
         }
 
-        private static bool TryReadGlbJsonLength(byte[] glb, out int jsonLength)
+        private static AshfoxGltfNodeDocument ParseNodeDoc(string json)
         {
-            jsonLength = 0;
-            if (glb == null || glb.Length < 20 || BitConverter.ToUInt32(glb, 0) != 0x46546C67u) return false;
-            jsonLength = (int)BitConverter.ToUInt32(glb, 12);
-            return BitConverter.ToUInt32(glb, 16) == 0x4E4F534Au && jsonLength > 0 && 20 + jsonLength <= glb.Length;
-        }
-
-        public static int BindSkyExposureFromGlb(GameObject root, byte[] glb)
-        {
-            if (root == null || !TryReadGlbJsonLength(glb, out int jsonLength)) return 0;
-            int binHeader = 20 + jsonLength;
-            int binOffset = 0, binLength = 0;
-            if (binHeader + 8 <= glb.Length && BitConverter.ToUInt32(glb, binHeader + 4) == 0x004E4942u)
-            {
-                binLength = (int)BitConverter.ToUInt32(glb, binHeader);
-                binOffset = binHeader + 8;
-                if (binOffset + binLength > glb.Length) binLength = Math.Max(0, glb.Length - binOffset);
-            }
-            var json = Encoding.UTF8.GetString(glb, 20, jsonLength);
+            if (string.IsNullOrEmpty(json)) return null;
             // JsonUtility cannot deserialize nested numeric arrays. Flatten only atlas rectangles.
             if (json.Contains("\"rects\""))
                 json = System.Text.RegularExpressions.Regex.Replace(json, @"""rects""\s*:\s*\[((?:\s*\[[0-9eE.,+\s-]+\]\s*,?)+)\]",
                     m => "\"surfaceRects\":[" + m.Groups[1].Value.Replace("[","").Replace("]","") + "]");
             var doc = JsonUtility.FromJson<AshfoxGltfNodeDocument>(json);
-            if (doc?.nodes == null || doc.nodes.Length == 0 || doc.meshes == null || doc.meshes.Length == 0) return 0;
+            return doc?.nodes != null && doc.nodes.Length > 0 ? doc : null;
+        }
+
+        public static int BindSkyExposureFromGlb(GameObject root, byte[] glb)
+        {
+            if (root == null || !ResolvedCamera.TryReadGlbChunks(glb, out string json, out int binOffset, out int binLength)) return 0;
+            var doc = ParseNodeDoc(json);
+            if (doc?.meshes == null || doc.meshes.Length == 0) return 0;
             int bound = 0;
             VisitGltfSceneRoots(root.transform, doc, (tr, gn) =>
             {
@@ -273,9 +263,16 @@
 
         public static int AttachNodeMetaFromGlb(GameObject root, byte[] glb)
         {
-            if (root == null || !TryReadGlbJsonLength(glb, out int jsonLength)) return 0;
-            int stamped = AttachNodeMetaFromGltfJson(root, Encoding.UTF8.GetString(glb, 20, jsonLength));
-            BindSkyExposureFromGlb(root, glb);
+            if (root == null || !ResolvedCamera.TryReadGlbChunks(glb, out string json, out int binOffset, out int binLength)) return 0;
+            var doc = ParseNodeDoc(json);
+            if (doc == null) return 0;
+            bool bind = doc.meshes != null && doc.meshes.Length > 0;
+            int stamped = 0;
+            VisitGltfSceneRoots(root.transform, doc, (tr, node) =>
+            {
+                if (StampGltfNodeMeta(tr, node)) stamped++;
+                if (bind && node.mesh >= 0) BindSkyExposureOnTransform(tr, doc, glb, binOffset, binLength, node.mesh);
+            });
             return stamped;
         }
 
@@ -372,25 +369,29 @@
             return roots.ToArray();
         }
 
+        private static bool StampGltfNodeMeta(Transform tr, AshfoxGltfNode node)
+        {
+            bool stamped = false;
+            var ex = node.extras;
+            if (ex != null && (ex.ashfoxTier >= 0 || !string.IsNullOrEmpty(ex.ashfoxRole) || !ex.ashfoxCastShadow))
+            {
+                StampNodeMeta(tr, ex.ashfoxRole, ex.ashfoxTier, ex.ashfoxCastShadow ? (bool?)null : false);
+                stamped = true;
+            }
+            if (ex?.ashfoxRole == "scatter_solid" && node.extensions?.EXT_mesh_gpu_instancing?.attributes != null)
+            {
+                var meta = tr.GetComponent<AshfoxNodeMeta>() ?? tr.gameObject.AddComponent<AshfoxNodeMeta>();
+                meta.ashfoxInstancedScatter = true;
+            }
+            return stamped;
+        }
+
         public static int AttachNodeMetaFromGltfJson(GameObject root, string json)
         {
-            if (root == null || string.IsNullOrEmpty(json)) return 0;
-            var doc = JsonUtility.FromJson<AshfoxGltfNodeDocument>(json);
-            if (doc?.nodes == null || doc.nodes.Length == 0) return 0;
+            if (root == null) return 0;
+            var doc = ParseNodeDoc(json);
+            if (doc == null) return 0;
             int stamped = 0;
-            VisitGltfSceneRoots(root.transform, doc, (tr, node) =>
-            {
-                var ex = node.extras;
-                if (ex != null && (ex.ashfoxTier >= 0 || !string.IsNullOrEmpty(ex.ashfoxRole) || !ex.ashfoxCastShadow))
-                {
-                    StampNodeMeta(tr, ex.ashfoxRole, ex.ashfoxTier, ex.ashfoxCastShadow ? (bool?)null : false);
-                    stamped++;
-                }
-                if (ex?.ashfoxRole == "scatter_solid" && node.extensions?.EXT_mesh_gpu_instancing?.attributes != null)
-                {
-                    var meta = tr.GetComponent<AshfoxNodeMeta>() ?? tr.gameObject.AddComponent<AshfoxNodeMeta>();
-                    meta.ashfoxInstancedScatter = true;
-                }
-            });
+            VisitGltfSceneRoots(root.transform, doc, (tr, node) => { if (StampGltfNodeMeta(tr, node)) stamped++; });
             return stamped;
         }

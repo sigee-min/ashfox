@@ -47,7 +47,16 @@
             }
             Manifest = manifest;
             _assets.Clear(); _crowdClips.Clear();
-            foreach (var entry in Manifest.assets) { _assets[entry.id] = entry; IndexManifestCrowdClips(json, entry); }
+            for (int i = 0; i < Manifest.assets.Length; i++)
+            {
+                var asset = Manifest.assets[i];
+                _assets[asset.id] = asset;
+                if (asset.crowd != null && !string.IsNullOrEmpty(asset.crowd.texture) && ((Dictionary<string, object>)entries[i]).TryGetValue("crowd", out var crowdObj) && crowdObj is Dictionary<string, object> crowd)
+                {
+                    var parsed = ReadCrowdClips(crowd);
+                    if (parsed.Count > 0) _crowdClips[asset.id] = parsed;
+                }
+            }
             return Manifest;
         }
         public AshfoxManifest LoadManifestFromStreamingAssets(string relativePath = "manifest.json")
@@ -250,10 +259,9 @@
 
         public static Dictionary<string, AshfoxClipMeta> LoadClipMetaFromGlb(byte[] glb)
         {
-            if (glb == null || glb.Length < 20 || BitConverter.ToUInt32(glb, 0) != 0x46546C67u) throw new InvalidDataException("ashfox: clip metadata needs the exported binary glTF (.glb)");
-            int jsonLength = (int)BitConverter.ToUInt32(glb, 12);
-            if (BitConverter.ToUInt32(glb, 16) != 0x4E4F534Au || jsonLength < 0 || 20 + jsonLength > glb.Length) throw new InvalidDataException("ashfox: GLB has no JSON chunk");
-            return LoadClipMetaFromGltfJson(Encoding.UTF8.GetString(glb, 20, jsonLength));
+            if (!ResolvedCamera.TryReadGlbChunks(glb, out string json, out _, out _))
+                throw new InvalidDataException("ashfox: clip metadata needs the exported binary glTF (.glb)");
+            return LoadClipMetaFromGltfJson(json);
         }
 
         public static Dictionary<string, AshfoxClipMeta> LoadClipMetaFromGltfJson(string json)

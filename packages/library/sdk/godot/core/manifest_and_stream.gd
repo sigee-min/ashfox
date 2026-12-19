@@ -157,14 +157,11 @@ func find_clip_meta(asset_id: String, clip_name: String) -> Dictionary:
 	return _clip_meta.get(asset_id, {}).get(clip_name, {})
 
 static func load_clip_meta_from_glb(glb: PackedByteArray) -> Dictionary:
-	if glb.size() < 20 or glb.decode_u32(0) != 0x46546C67 or glb.decode_u32(16) != 0x4E4F534A:
+	var container := AshfoxWorldBatch._parse_glb_chunks(glb)
+	if container.is_empty():
 		push_error("ashfox: clip metadata needs the exported binary glTF (.glb)")
 		return {}
-	var json_length := glb.decode_u32(12)
-	var parsed = JSON.parse_string(glb.slice(20, 20 + json_length).get_string_from_utf8())
-	if typeof(parsed) != TYPE_DICTIONARY:
-		push_error("ashfox: GLB JSON chunk is not an object")
-		return {}
+	var parsed: Dictionary = container["doc"]
 	var result: Dictionary = {}
 	for anim in parsed.get("animations", []):
 		var clip_name: String = str(anim.get("name", ""))

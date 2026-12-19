@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { VFX_RUNTIME_BLEND } from '../../spec/vfx';
-import { applyWorldInitialLod0 } from './helpers';
 
 const THREE_BLENDING_BY_NAME: Readonly<
   Record<'AdditiveBlending' | 'NormalBlending', THREE.Blending>
@@ -16,46 +15,55 @@ const ASHFOX_VFX_BLENDING: Readonly<Record<string, THREE.Blending>> = Object.fro
   ]),
 );
 
-function applyAshfoxMaterials(root: THREE.Object3D): void {
-  root.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh || !mesh.material) return;
-    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    for (const mat of mats) {
-      const ud = mat.userData as
-        { ashfoxBlendMode?: string; KHR_materials_unlit?: unknown } | undefined;
-      const mode = ud?.ashfoxBlendMode;
-      if (mode !== undefined) {
-        const blending = ASHFOX_VFX_BLENDING[mode];
-        if (blending === undefined) {
-          throw new Error(
-            `ashfox: unknown ashfoxBlendMode "${mode}" on material "${mat.name}"; regenerate the SDK for this asset build`,
-          );
-        }
-        mat.blending = blending;
-        mat.premultipliedAlpha = false;
-        mat.transparent = true;
-        mat.depthWrite = false;
-        mat.needsUpdate = true;
-      }
-      if (ud?.KHR_materials_unlit !== undefined || mat.type === 'MeshBasicMaterial') {
-        mat.toneMapped = false;
-      }
+function prepareMaterial(mat: THREE.Material): void {
+  const ud = mat.userData as
+    { ashfoxBlendMode?: string; KHR_materials_unlit?: unknown } | undefined;
+  const mode = ud?.ashfoxBlendMode;
+  if (mode !== undefined) {
+    const blending = ASHFOX_VFX_BLENDING[mode];
+    if (blending === undefined) {
+      throw new Error(
+        `ashfox: unknown ashfoxBlendMode "${mode}" on material "${mat.name}"; regenerate the SDK for this asset build`,
+      );
     }
-  });
+    mat.blending = blending;
+    mat.premultipliedAlpha = false;
+    mat.transparent = true;
+    mat.depthWrite = false;
+    mat.needsUpdate = true;
+  }
+  if (ud?.KHR_materials_unlit !== undefined || mat.type === 'MeshBasicMaterial') {
+    mat.toneMapped = false;
+  }
+}
+
+function prepareNode(obj: THREE.Object3D, isRoot: boolean, isInsideTier: boolean): void {
+  const mesh = obj as THREE.Mesh;
+  if (mesh.isMesh && mesh.material) {
+    if (Array.isArray(mesh.material)) {
+      for (let i = 0; i < mesh.material.length; i += 1) prepareMaterial(mesh.material[i]!);
+    } else prepareMaterial(mesh.material);
+  }
+  let nextInsideTier = isInsideTier;
+  if (!isRoot && !isInsideTier) {
+    const tier = (obj.userData as { ashfoxTier?: unknown } | undefined)?.ashfoxTier;
+    if (tier === 0 || tier === 1 || tier === 2) {
+      obj.visible = tier === 0;
+      nextInsideTier = true;
+    }
+  }
+  if ((obj as THREE.InstancedMesh).isInstancedMesh) {
+    const inst = obj as THREE.InstancedMesh;
+    inst.computeBoundingBox();
+    inst.computeBoundingSphere();
+  }
+  const { children } = obj;
+  for (let i = 0; i < children.length; i += 1) prepareNode(children[i]!, false, nextInsideTier);
 }
 
 /** One-time template preparation shared by every clone: material flags, initial LOD0 visibility, and InstancedMesh bounds. */
 export function prepareAshfoxTemplate(root: THREE.Object3D): void {
-  applyAshfoxMaterials(root);
-  applyWorldInitialLod0(root);
-  root.traverse((obj) => {
-    if ((obj as THREE.InstancedMesh).isInstancedMesh) {
-      const inst = obj as THREE.InstancedMesh;
-      inst.computeBoundingBox();
-      inst.computeBoundingSphere();
-    }
-  });
+  prepareNode(root, true, false);
 }
 
 /** Exported `ashfoxLoop`: only "loop" repeats; once and hold_on_last_frame stop on the last frame. */

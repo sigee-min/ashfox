@@ -92,13 +92,33 @@
             return new ResolvedCamera((Dictionary<string, object>)raw);
         }
 
+        internal static bool TryReadGlbChunks(byte[] glb, out string json, out int binOffset, out int binLength)
+        {
+            json = null; binOffset = 0; binLength = 0;
+            if (glb == null || glb.Length < 20 || BitConverter.ToUInt32(glb, 0) != 0x46546C67u ||
+                BitConverter.ToUInt32(glb, 4) != 2u || BitConverter.ToUInt32(glb, 8) != (uint)glb.Length ||
+                BitConverter.ToUInt32(glb, 16) != 0x4E4F534Au) return false;
+            long jsonEnd = 20L + BitConverter.ToUInt32(glb, 12);
+            if (jsonEnd <= 20 || jsonEnd > glb.Length || (jsonEnd & 3) != 0) return false;
+            long offset = jsonEnd;
+            while (offset < glb.Length)
+            {
+                if (offset + 8 > glb.Length) return false;
+                uint chunkLen = BitConverter.ToUInt32(glb, (int)offset);
+                uint chunkType = BitConverter.ToUInt32(glb, (int)offset + 4);
+                long end = offset + 8L + chunkLen;
+                if (end > glb.Length || (end & 3) != 0) return false;
+                if (offset == jsonEnd && chunkType == 0x004E4942u) { binOffset = (int)offset + 8; binLength = (int)chunkLen; }
+                offset = end;
+            }
+            json = Encoding.UTF8.GetString(glb, 20, (int)(jsonEnd - 20));
+            return true;
+        }
+
         public static ResolvedCamera FromGlb(byte[] glb)
         {
-            if (glb == null || glb.Length < 20 || BitConverter.ToUInt32(glb, 0) != 0x46546C67u ||
-                BitConverter.ToUInt32(glb, 4) != 2 || BitConverter.ToUInt32(glb, 8) != glb.Length ||
-                BitConverter.ToUInt32(glb, 16) != 0x4E4F534Au || BitConverter.ToUInt32(glb, 12) > glb.Length - 20)
+            if (!TryReadGlbChunks(glb, out string json, out _, out _))
                 throw new FormatException("Invalid camera GLB");
-            var json = Encoding.UTF8.GetString(glb, 20, BitConverter.ToInt32(glb, 12));
             object value = new AshfoxWorldWire.JsonCursor(json).ReadDocument();
             foreach (var key in new[] { "extras", "ashfox", "camera" })
                 if (!(value is Dictionary<string, object> record) || !record.TryGetValue(key, out value))

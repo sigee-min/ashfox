@@ -2,8 +2,10 @@ import { waterDefines, wetnessDefines } from '../shaderDefines';
 import { nativeSurface, surfaceKernel, surfaceIds, surfaceVariation } from '../nativeSurface';
 import { WEATHERING_CLASSES } from '../../../../library/sdk/spec/surface';
 import {
+  BYTES_PER_RGBA16F,
   MAX_CROWD_BAT_AXIS_TEXELS,
   MAX_CROWD_BAT_BYTES,
+  TEXELS_PER_BONE,
 } from '../../export/targets/gltf/animation/crowdLayout';
 import { MAX_DECODED_VIEW_BYTES } from '../../export/targets/gltf/mesh/meshoptSpec';
 import { ambientRuntime, ambientTypes } from './ambient';
@@ -146,7 +148,7 @@ const composeWorldRuntime = (major: SdkMajor<'godot'>): string =>
     )
     .replace(
       '# @ashfox:bat-limits',
-      `const BAT_MAX_AXIS := ${MAX_CROWD_BAT_AXIS_TEXELS}\nconst BAT_MAX_BYTES := ${MAX_CROWD_BAT_BYTES}`,
+      `const BAT_MAX_AXIS := ${MAX_CROWD_BAT_AXIS_TEXELS}\nconst BAT_MAX_BYTES := ${MAX_CROWD_BAT_BYTES}\nconst BAT_TEXELS_PER_BONE := ${TEXELS_PER_BONE}\nconst BAT_BYTES_PER_TEXEL := ${BYTES_PER_RGBA16F}`,
     )
     .replace('# @ashfox:life-models', readSdkCoreFile('godot', 'life_models.gd'))
     .replace('# @ashfox:tuning-consts', buildGodotRuntimeTuningConsts)
