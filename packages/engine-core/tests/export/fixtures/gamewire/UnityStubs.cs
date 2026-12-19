@@ -13,9 +13,10 @@ namespace UnityEngine
 {
     public class Object
     {
+        public static readonly List<Object> Destroyed = new();
         public string name; public HideFlags hideFlags;
-        public static void Destroy(Object value) {}
-        public static T Instantiate<T>(T source) where T : Object => default;
+        public static void Destroy(Object value) { if (value != null) Destroyed.Add(value); }
+        public static T Instantiate<T>(T source) where T : Object => source is Mesh m ? (T)(Object)new Mesh { bounds = m.bounds } : default;
         public static T Instantiate<T>(T source, Vector3 pos, Quaternion rot) where T : Object => default;
         public static T Instantiate<T>(T source, Transform parent) where T : Object => default;
         public static T Instantiate<T>(T source, Transform parent, bool worldPositionStays) where T : Object => default;
@@ -39,7 +40,7 @@ namespace UnityEngine
     public class GameObject : Object
     {
         public Transform transform; public int layer; public bool activeSelf; public bool activeInHierarchy;
-        public GameObject(string name = "") { this.name = name; }
+        public GameObject(string name = "") { this.name = name; transform = new Transform(); }
         public T AddComponent<T>() where T : Component => default;
         public Component AddComponent(Type type) => default;
         public T GetComponent<T>() where T : Component => default;
@@ -221,17 +222,21 @@ namespace UnityEngine
     public class Texture : Object { public int width, height; public FilterMode filterMode; public TextureWrapMode wrapMode; public int anisoLevel; }
     public class Texture2D : Texture
     {
+        public static int CreatedCount, RawUploadCount, ApplyCount, LastRawBytesLength;
         public TextureFormat format;
         public static Texture2D blackTexture, whiteTexture;
-        public Texture2D(int w, int h, TextureFormat f = TextureFormat.RGBA32, bool mip = false, bool linear = false) {}
+        public Texture2D(int w, int h, TextureFormat f = TextureFormat.RGBA32, bool mip = false, bool linear = false)
+        {
+            CreatedCount++; width = w; height = h; format = f;
+        }
         public void SetPixelData(float[] data, int mip) {}
         public void SetPixels(Color[] data) {}
         public void SetPixels32(Color32[] data) {}
         public Color[] GetPixels() => Array.Empty<Color>();
         public void SetPixel(int x, int y, Color c) {}
         public Color GetPixel(int x, int y) => Color.white;
-        public void Apply(bool updateMipmaps = true, bool makeNoLongerReadable = false) {}
-        public void LoadRawTextureData(byte[] bytes) {}
+        public void Apply(bool updateMipmaps = true, bool makeNoLongerReadable = false) { ApplyCount++; }
+        public void LoadRawTextureData(byte[] bytes) { RawUploadCount++; LastRawBytesLength = bytes?.Length ?? -1; }
     }
     public class Texture2DArray : Texture
     {
@@ -280,15 +285,18 @@ namespace UnityEngine
     }
     public class MaterialPropertyBlock
     {
-        public void Clear() {}
+        public readonly Dictionary<string, Texture> Textures = new();
+        public readonly Dictionary<string, float> Floats = new();
+        public readonly Dictionary<string, Vector4[]> VectorArrays = new();
+        public void Clear() { Textures.Clear(); Floats.Clear(); VectorArrays.Clear(); }
         public void SetBuffer(string k, GraphicsBuffer v) {}
         public void SetInt(string k, int v) {}
         public void SetMatrix(string k, Matrix4x4 v) {}
-        public void SetFloat(string k, float v) {}
+        public void SetFloat(string k, float v) { Floats[k] = v; }
         public void SetFloatArray(string k, float[] v) {}
-        public void SetTexture(string k, Texture v) {}
+        public void SetTexture(string k, Texture v) { Textures[k] = v; }
         public void SetVector(string k, Vector4 v) {}
-        public void SetVectorArray(string k, Vector4[] v) {}
+        public void SetVectorArray(string k, Vector4[] v) { VectorArrays[k] = (Vector4[])v.Clone(); }
     }
     public struct RenderParams
     {
@@ -337,9 +345,15 @@ namespace UnityEngine
     public static class QualitySettings { public static float lodBias, shadowDistance, shadowCascade2Split; public static int maximumLODLevel, shadowCascades; public static ColorSpace activeColorSpace = ColorSpace.Linear; }
     public static class Graphics
     {
+        public static int DrawMeshInstancedCount;
+        public static MaterialPropertyBlock LastBlock;
         public static void RenderPrimitives(RenderParams draw, MeshTopology topology, int vertices, int count) {}
         public static void ExecuteCommandBuffer(CommandBuffer c) {}
-        public static void DrawMeshInstanced(Mesh mesh, int subMesh, Material material, Matrix4x4[] matrices, int count, MaterialPropertyBlock block = null, ShadowCastingMode shadow = ShadowCastingMode.On, bool receive = true, int layer = 0, Camera camera = null) {}
+        public static void DrawMeshInstanced(Mesh mesh, int subMesh, Material material, Matrix4x4[] matrices, int count, MaterialPropertyBlock block = null, ShadowCastingMode shadow = ShadowCastingMode.On, bool receive = true, int layer = 0, Camera camera = null)
+        {
+            DrawMeshInstancedCount++;
+            LastBlock = block;
+        }
         public static void CopyTexture(Texture src, int se, int sm, Texture dst, int de, int dm) {}
         public static void CopyTexture(Texture src, int se, int sm, int sx, int sy, int sw, int sh, Texture dst, int de, int dm, int dx, int dy) {}
     }

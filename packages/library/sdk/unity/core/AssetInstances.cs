@@ -80,6 +80,17 @@
 
         public static Texture2D LoadBatTexture(byte[] rawBytes, int width, int height)
         {
+            long maxAxis = (long)AshfoxGameWire.Limit("crowdBatMaxAxis");
+            long texelsPerBone = (long)AshfoxGameWire.Limit("crowdBatTexelsPerBone");
+            long bytesPerTexel = (long)AshfoxGameWire.Limit("crowdBatBytesPerTexel");
+            long maxBytes = (long)AshfoxGameWire.Limit("crowdBatMaxBytes");
+            if (rawBytes == null)
+                throw new ArgumentNullException(nameof(rawBytes));
+            if (width <= 0 || width > maxAxis || height <= 0 || height > maxAxis || width % texelsPerBone != 0)
+                throw new ArgumentException($"Invalid crowd BAT dimensions {width}x{height} (max axis {maxAxis}, width multiple of {texelsPerBone}).");
+            long expectedBytes = (long)width * height * bytesPerTexel;
+            if (expectedBytes > maxBytes || rawBytes.LongLength != expectedBytes)
+                throw new ArgumentException($"Invalid crowd BAT size {rawBytes.LongLength} bytes for {width}x{height} (expected {expectedBytes}, max {maxBytes}).");
             var tex = new Texture2D(width, height, TextureFormat.RGBAHalf, false, true);
             tex.filterMode = FilterMode.Point; tex.wrapMode = TextureWrapMode.Clamp;
             tex.LoadRawTextureData(rawBytes); tex.Apply(false, true);

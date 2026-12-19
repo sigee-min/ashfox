@@ -540,6 +540,107 @@ internal static class Program
         return digest.ToString();
     }
 
+    static string RunCrowdBat(JsonElement wetRoot)
+    {
+        int maxAxis = (int)AshfoxGameWire.Limit("crowdBatMaxAxis");
+        int texelsPerBone = (int)AshfoxGameWire.Limit("crowdBatTexelsPerBone");
+        int bytesPerTexel = (int)AshfoxGameWire.Limit("crowdBatBytesPerTexel");
+        int maxBytes = (int)AshfoxGameWire.Limit("crowdBatMaxBytes");
+        int batVer = (int)AshfoxGameWire.Limit("crowdBatVersion");
+        void ResetTex()
+        {
+            Texture2D.CreatedCount = 0;
+            Texture2D.RawUploadCount = 0;
+            Texture2D.ApplyCount = 0;
+            Texture2D.LastRawBytesLength = -1;
+        }
+        void CheckRejected(Action call, string label)
+        {
+            ResetTex();
+            ExpectThrows<ArgumentException>(call, label);
+            Check(Texture2D.CreatedCount == 0 && Texture2D.RawUploadCount == 0 && Texture2D.ApplyCount == 0,
+                label + " must not allocate or upload Texture2D");
+        }
+
+        // Valid aligned control (width 3, height 1, 24 bytes).
+        ResetTex();
+        int validLen = texelsPerBone * bytesPerTexel;
+        var validTex = AshfoxRuntime.LoadBatTexture(new byte[validLen], texelsPerBone, 1);
+        Check(validTex != null && validTex.width == texelsPerBone && validTex.height == 1
+            && validTex.format == TextureFormat.RGBAHalf && validTex.filterMode == FilterMode.Point
+            && validTex.wrapMode == TextureWrapMode.Clamp
+            && Texture2D.CreatedCount == 1 && Texture2D.RawUploadCount == 1
+            && Texture2D.ApplyCount == 1 && Texture2D.LastRawBytesLength == validLen,
+            "valid aligned BAT texture uploaded");
+
+        // Invalid raw BAT layouts must fail before constructing Texture2D or allocating large buffers.
+        int alignedMaxW = maxAxis - (maxAxis % texelsPerBone);
+        int overBytesH = (int)((long)maxBytes / (3072L * bytesPerTexel)) + 1;
+        var invalidCases = new (string label, byte[] bytes, int w, int h)[]
+        {
+            ("misaligned byte-exact 4x1", new byte[4 * bytesPerTexel], texelsPerBone + 1, 1),
+            ("null bytes", null, texelsPerBone, 1),
+            ("truncated", new byte[validLen - 1], texelsPerBone, 1),
+            ("extra byte", new byte[validLen + 1], texelsPerBone, 1),
+            ("zero width", Array.Empty<byte>(), 0, 1),
+            ("zero height", Array.Empty<byte>(), texelsPerBone, 0),
+            ("negative width", new byte[validLen], -texelsPerBone, 1),
+            ("negative height", new byte[validLen], texelsPerBone, -1),
+            ("width over maxAxis", new byte[1], maxAxis + texelsPerBone, 1),
+            ("height over maxAxis", new byte[1], texelsPerBone, maxAxis + 1),
+            ("area overflows int32 and exceeds maxBytes", new byte[1], alignedMaxW, maxAxis),
+            ("exact byte budget exceeded", new byte[1], 3072, overBytesH),
+        };
+        foreach (var (label, bytes, w, h) in invalidCases)
+            CheckRejected(() => AshfoxRuntime.LoadBatTexture(bytes, w, h), "LoadBatTexture rejected " + label);
+
+        // Crowd playback and caller-owned vs owned GPU texture disposal.
+        var runtime = new AshfoxRuntime();
+        var world = runtime.LoadWorldFromJson(wetRoot.GetProperty("manifest").GetRawText());
+        var clips = AshfoxRuntime.ParseBatClipsJson(
+            $"{{\"schemaVersion\":{batVer},\"clips\":{{\"idle\":{{\"id\":0,\"startRow\":0,\"frameCount\":2,\"durationSeconds\":1,\"loop\":\"loop\"}},\"walk\":{{\"id\":1,\"startRow\":2,\"frameCount\":3,\"durationSeconds\":0.5,\"loop\":\"loop\"}}}}}}");
+        var mesh = new Mesh { bounds = new Bounds(Vector3.zero, Vector3.one) };
+        var mat = new Material((Shader)null);
+
+        CheckRejected(() => runtime.CreateCrowd("npc", mesh, mat, new byte[4 * bytesPerTexel], texelsPerBone + 1, 1, world, clips),
+            "CreateCrowd rejected misaligned byte-exact 4x1");
+        Check(runtime.CrowdDrawCalls == 0, "rejected CreateCrowd must not register a batch");
+
+        ResetTex();
+        var ownedBatch = runtime.CreateCrowd("npc", mesh, mat, new byte[validLen], texelsPerBone, 1, world, clips);
+        Check(Texture2D.CreatedCount == 1 && Texture2D.RawUploadCount == 1 && Texture2D.ApplyCount == 1,
+            "CreateCrowd byte-array overload uploaded valid BAT texture");
+        int id = ownedBatch.Add(Matrix4x4.identity, "idle");
+        Check(id == 0 && ownedBatch.Count == 1 && runtime.CrowdDrawCalls == 1, "owned crowd instance added");
+        Check(ownedBatch.Play(id, "walk", true, 0.25f, 1.5f) && !ownedBatch.Play(id, "missing"), "crowd clip playback");
+        ownedBatch.Update(0.5f);
+        Graphics.DrawMeshInstancedCount = 0;
+        ownedBatch.Render();
+        var ownedTex = Graphics.LastBlock.Textures["_AshfoxBatTex"];
+        var walkClip = Graphics.LastBlock.VectorArrays["_AshfoxBatClip"][0];
+        var walkState = Graphics.LastBlock.VectorArrays["_AshfoxBatState"][0];
+        Check(Graphics.DrawMeshInstancedCount == 1 && ownedTex is Texture2D
+            && Near(Graphics.LastBlock.Floats["_AshfoxBatTime"], 0.5, 1e-5)
+            && Near(walkClip.x, 2, 1e-5) && Near(walkClip.y, 3, 1e-5)
+            && Near(walkClip.z, 0.5, 1e-5) && Near(walkClip.w, 1, 1e-5)
+            && Near(walkState.x, -0.25, 1e-5) && Near(walkState.y, 1.5, 1e-5),
+            "crowd render bound BAT texture and clip state");
+        UnityEngine.Object.Destroyed.Clear();
+        ownedBatch.Dispose();
+        Check(runtime.CrowdDrawCalls == 0 && UnityEngine.Object.Destroyed.Contains(ownedTex),
+            "owned crowd disposal destroys allocated BAT texture");
+
+        var borrowedBatch = runtime.CreateCrowd("npc", mesh, mat, validTex, world, clips);
+        Check(borrowedBatch.Add(Matrix4x4.identity) == 0 && runtime.CrowdDrawCalls == 1, "borrowed crowd instance added");
+        UnityEngine.Object.Destroyed.Clear();
+        borrowedBatch.Dispose();
+        Check(runtime.CrowdDrawCalls == 0 && !UnityEngine.Object.Destroyed.Contains(validTex),
+            "borrowed crowd disposal keeps caller-owned BAT texture");
+        world.Dispose();
+        runtime.DisposeWorlds();
+        return $"{validLen}:{invalidCases.Length}:{ownedBatch.Count}:{borrowedBatch.Count}";
+    }
+
     static string RunPass()
     {
         using var wetDoc = JsonDocument.Parse(File.ReadAllText("wet.json"));
@@ -549,7 +650,8 @@ internal static class Program
             RunWetAndMeshopt(wetRoot),
             RunAmbience(wetRoot),
             RunCamera(wetRoot),
-            RunAmbientAndPopulation(wetRoot));
+            RunAmbientAndPopulation(wetRoot),
+            RunCrowdBat(wetRoot));
     }
 
     static void Main()
