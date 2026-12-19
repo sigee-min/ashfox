@@ -108,52 +108,52 @@ export interface SliceScratch {
   keys: Int32Array;
   meta: Uint32Array;
   colors: Float64Array;
+  rowMinU: Int32Array;
+  rowMaxU: Int32Array;
+  rowBits: Uint32Array;
+  minV: number;
+  maxV: number;
+  wordsPerRow: number;
 }
 
 const SLICE_SCRATCH: SliceScratch = {
   keys: new Int32Array(4096),
   meta: new Uint32Array(4096),
   colors: new Float64Array(4096 * 12),
+  rowMinU: new Int32Array(64),
+  rowMaxU: new Int32Array(64),
+  rowBits: new Uint32Array(128),
+  minV: 0,
+  maxV: -1,
+  wordsPerRow: 1,
 };
 
-export const ensureSliceScratch = (area: number): SliceScratch => {
+const growCap = (current: number, needed: number): number => {
+  let cap = Math.max(1, current);
+  while (cap < needed) cap *= 2;
+  return cap;
+};
+
+export const ensureSliceScratch = (uLen: number, vLen: number): SliceScratch => {
+  const area = uLen * vLen;
+  const wordsPerRow = (uLen + 31) >>> 5;
+  const bitWords = vLen * wordsPerRow;
   if (area > SLICE_SCRATCH.keys.length) {
-    let cap = SLICE_SCRATCH.keys.length;
-    while (cap < area) cap *= 2;
+    const cap = growCap(SLICE_SCRATCH.keys.length, area);
     SLICE_SCRATCH.keys = new Int32Array(cap);
     SLICE_SCRATCH.meta = new Uint32Array(cap);
     SLICE_SCRATCH.colors = new Float64Array(cap * 12);
   }
+  if (vLen > SLICE_SCRATCH.rowMinU.length) {
+    const cap = growCap(SLICE_SCRATCH.rowMinU.length, vLen);
+    SLICE_SCRATCH.rowMinU = new Int32Array(cap);
+    SLICE_SCRATCH.rowMaxU = new Int32Array(cap);
+  }
+  if (bitWords > SLICE_SCRATCH.rowBits.length) {
+    SLICE_SCRATCH.rowBits = new Uint32Array(growCap(SLICE_SCRATCH.rowBits.length, bitWords));
+  }
+  SLICE_SCRATCH.wordsPerRow = wordsPerRow;
   return SLICE_SCRATCH;
-};
-
-const registerTileSlot = (
-  byKey: Map<string, number>,
-  desc: BlockDescriptor,
-  dir: CubeFaceDirection,
-  cached: CachedBlockState,
-  interior: 0 | 1,
-  continuousBark: boolean,
-  tileIds: string[],
-  layers: BlockRenderLayer[],
-  repeatKeys: string[],
-  rotated: number[],
-  isInterior: number[],
-): number => {
-  const tileId = tileForFace(desc, dir, cached, continuousBark);
-  const key = `${desc.layer}:${structureTileTextureId(desc.layer, tileId)}`;
-  const rot = isPillarSideRotated(desc, dir, cached.axis) ? 1 : 0;
-  const slotKey = `${key}${rot ? ':r' : ''}${interior ? ':i' : ''}`;
-  const existing = byKey.get(slotKey);
-  if (existing !== undefined) return existing;
-  const tileIdx = layers.length;
-  byKey.set(slotKey, tileIdx);
-  layers.push(desc.layer);
-  tileIds.push(tileId);
-  repeatKeys.push(key);
-  rotated.push(rot);
-  isInterior.push(interior);
-  return tileIdx;
 };
 
 export const buildTileTable = (ctx: MeshCtx): TileTable => {
@@ -176,19 +176,22 @@ export const buildTileTable = (ctx: MeshCtx): TileTable => {
     const cached = ctx.parsedStates[v]!;
     const interior: 0 | 1 = isInteriorVoxelDescriptor(desc) ? 1 : 0;
     for (let d = 0; d < DIRS6.length; d += 1) {
-      stateDirTileIdx[v * DIRS6.length + d] = registerTileSlot(
-        byKey,
-        desc,
-        DIRS6[d]!,
-        cached,
-        interior,
-        continuousBark,
-        tileIds,
-        layers,
-        repeatKeys,
-        rotated,
-        isInterior,
-      );
+      const dir = DIRS6[d]!;
+      const tileId = tileForFace(desc, dir, cached, continuousBark);
+      const key = `${desc.layer}:${structureTileTextureId(desc.layer, tileId)}`;
+      const rot = isPillarSideRotated(desc, dir, cached.axis) ? 1 : 0;
+      const slotKey = `${key}${rot ? ':r' : ''}${interior ? ':i' : ''}`;
+      let tileIdx = byKey.get(slotKey);
+      if (tileIdx === undefined) {
+        tileIdx = layers.length;
+        byKey.set(slotKey, tileIdx);
+        layers.push(desc.layer);
+        tileIds.push(tileId);
+        repeatKeys.push(key);
+        rotated.push(rot);
+        isInterior.push(interior);
+      }
+      stateDirTileIdx[v * DIRS6.length + d] = tileIdx;
     }
   }
   return {
@@ -297,6 +300,8 @@ const stopsInRange = (
   return stops.filter((v, i) => i === 0 || v !== stops[i - 1]);
 };
 
+type ShapeLookup = (v: number, x: number, y: number, z: number) => readonly LocalBoxSpec[];
+
 const isRectCoveredByBoxes = (
   boxes: readonly LocalBoxSpec[],
   uAxis: 0 | 1 | 2,
@@ -307,56 +312,21 @@ const isRectCoveredByBoxes = (
   v1: number,
 ): boolean => {
   if (boxes.length === 0) return false;
-  if (
+  const covers = (cu0: number, cu1: number, cv0: number, cv1: number) =>
     boxes.some(
-      (b) => b.from[uAxis] <= u0 && b.to[uAxis] >= u1 && b.from[vAxis] <= v0 && b.to[vAxis] >= v1,
-    )
-  ) {
-    return true;
-  }
+      (b) =>
+        b.from[uAxis] <= cu0 && b.to[uAxis] >= cu1 && b.from[vAxis] <= cv0 && b.to[vAxis] >= cv1,
+    );
+  if (covers(u0, u1, v0, v1)) return true;
   const us = stopsInRange(boxes, uAxis, u0, u1);
   const vs = stopsInRange(boxes, vAxis, v0, v1);
   for (let i = 1; i < us.length; i += 1) {
-    const [cu0, cu1] = [us[i - 1]!, us[i]!];
     for (let j = 1; j < vs.length; j += 1) {
-      const [cv0, cv1] = [vs[j - 1]!, vs[j]!];
-      if (
-        !boxes.some(
-          (b) =>
-            b.from[uAxis] <= cu0 &&
-            b.to[uAxis] >= cu1 &&
-            b.from[vAxis] <= cv0 &&
-            b.to[vAxis] >= cv1,
-        )
-      ) {
-        return false;
-      }
+      if (!covers(us[i - 1]!, us[i]!, vs[j - 1]!, vs[j]!)) return false;
     }
   }
   return true;
 };
-
-const isFaceCoveredByNeighbor = (
-  boxes: readonly LocalBoxSpec[],
-  spec: LocalBoxSpec,
-  frame: CubeFaceFrame,
-): boolean => {
-  const [axis, uAxis, vAxis] = frame.axes;
-  const [u0, u1, v0, v1] = [spec.from[uAxis], spec.to[uAxis], spec.from[vAxis], spec.to[vAxis]];
-  const opposing = boxes.filter(
-    (b) =>
-      (frame.normalSign > 0
-        ? b.from[axis] <= 0 && b.to[axis] > 0
-        : b.to[axis] >= 16 && b.from[axis] < 16) &&
-      b.from[uAxis] < u1 &&
-      b.to[uAxis] > u0 &&
-      b.from[vAxis] < v1 &&
-      b.to[vAxis] > v0,
-  );
-  return isRectCoveredByBoxes(opposing, uAxis, vAxis, u0, u1, v0, v1);
-};
-
-export type ShapeLookup = (v: number, x: number, y: number, z: number) => readonly LocalBoxSpec[];
 
 /** Shared box-face occlusion for detailed and simplified sub-block meshes. */
 export const isBoxBoundaryOccluded = (
@@ -373,25 +343,29 @@ export const isBoxBoundaryOccluded = (
 ): boolean => {
   const frame = CUBE_FACE_FRAMES[DIRS6[dirIdx]!];
   if (((spec.skipMask ?? 0) & frame.bit) !== 0) return true;
-  const axis = frame.axes[0];
+  const [axis, uAxis, vAxis] = frame.axes;
   if (frame.normalSign > 0 ? spec.to[axis] < 16 : spec.from[axis] > 0) return false;
-  const n = frame.normal;
-  const nx = x + n[0];
-  const ny = y + n[1];
-  const nz = z + n[2];
+  const [nx, ny, nz] = [x + frame.normal[0], y + frame.normal[1], z + frame.normal[2]];
   if (ny >= maxY) return false;
   const nv = voxelAt(grid, nx, ny, nz);
-  if (nv <= 0) return false;
-  const [w, , d] = grid.size;
-  if (grid.customTags[(ny * d + nz) * w + nx] !== null) return false;
+  if (nv <= 0 || grid.customTags[(ny * grid.size[2] + nz) * grid.size[0] + nx] !== null)
+    return false;
   const ndesc = descriptors[nv]!;
   if (ndesc.solidOpaque) return true;
-  return (
-    boxesAt !== null &&
-    (shape === 'pane' || shape === 'door') &&
-    ndesc.shape === shape &&
-    isFaceCoveredByNeighbor(boxesAt(nv, nx, ny, nz), spec, frame)
+  if (boxesAt === null || (shape !== 'pane' && shape !== 'door') || ndesc.shape !== shape)
+    return false;
+  const [u0, u1, v0, v1] = [spec.from[uAxis], spec.to[uAxis], spec.from[vAxis], spec.to[vAxis]];
+  const opposing = boxesAt(nv, nx, ny, nz).filter(
+    (b) =>
+      (frame.normalSign > 0
+        ? b.from[axis] <= 0 && b.to[axis] > 0
+        : b.to[axis] >= 16 && b.from[axis] < 16) &&
+      b.from[uAxis] < u1 &&
+      b.to[uAxis] > u0 &&
+      b.from[vAxis] < v1 &&
+      b.to[vAxis] > v0,
   );
+  return isRectCoveredByBoxes(opposing, uAxis, vAxis, u0, u1, v0, v1);
 };
 
 const safeOcclusionKey = (ctx: MeshCtx, x: number, y: number, z: number): number => {

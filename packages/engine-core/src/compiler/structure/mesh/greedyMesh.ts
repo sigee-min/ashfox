@@ -9,7 +9,6 @@ import {
   emitBoxSpecFaces,
   ensureSliceScratch,
   samePerpNeighbors,
-  type ShapeLookup,
   shiftInstanceOriginY,
   type SliceDims,
   sliceDimsFor,
@@ -84,46 +83,6 @@ interface GreedyState {
   readonly shadeScratch: MutableFaceShadeInfo;
 }
 
-const fillSliceCell = (
-  g: GreedyState,
-  dir: CubeFaceDirection,
-  dirIdx: number,
-  voxel: number,
-  nxOff: number,
-  nyOff: number,
-  nzOff: number,
-  x: number,
-  y: number,
-  z: number,
-  cellIdx: number,
-  slice: SliceScratch,
-): boolean => {
-  const { grid, descriptors, lighting, maxY } = g.ctx;
-  const desc = descriptors[voxel]!;
-  if (isFaceCulled(g, voxel, desc, x + nxOff, y + nyOff, z + nzOff)) return false;
-  const tileIdx = g.tiles.stateDirTileIdx[voxel * 6 + dirIdx]!;
-  const shade = computeFaceShade(
-    grid,
-    descriptors,
-    lighting,
-    x,
-    y,
-    z,
-    dir,
-    desc.layer === 'emissive',
-    maxY,
-    true,
-    g.scratch.colors,
-    g.shadeScratch,
-  );
-  const flipBit = shade.flip ? 1 : 0;
-  // Match AO exactly and limit sky variation to 31/255 across the interpolated span.
-  slice.keys[cellIdx] = (shade.aoCode << 3) | (shade.skyByte >>> 5);
-  slice.meta[cellIdx] = (tileIdx << 1) | flipBit;
-  writeSpanColors(slice.colors, cellIdx, g.scratch.colors);
-  return true;
-};
-
 const fillSliceRow = (
   g: GreedyState,
   dir: CubeFaceDirection,
@@ -134,67 +93,107 @@ const fillSliceRow = (
   slice: SliceScratch,
 ): number => {
   const n = FACE_BASIS[dir].normal;
-  const size = g.ctx.grid.size;
-  const w = size[0];
+  const { grid, descriptors, lighting, maxY } = g.ctx;
+  const [w, , d] = grid.size;
   const axis = dims.axis;
-  const voxels = g.ctx.grid.voxels;
-  const customTags = g.ctx.grid.customTags;
+  const voxels = grid.voxels;
+  const customTags = grid.customTags;
   const isFull = g.tiles.isFull;
   const vStep = axis === 0 ? w : 1;
-  let vIdx = sliceRowStart(axis, s, v, w, size[2]);
+  let vIdx = sliceRowStart(axis, s, v, w, d);
   const x0 = axis === 0 ? s : 0;
   const y = axis === 1 ? s : v;
   const z0 = axis === 2 ? s : axis === 0 ? 0 : v;
   const uX = axis === 0 ? 0 : 1;
   const uZ = axis === 0 ? 1 : 0;
   const rowBase = v * dims.uLen;
+  const bitBase = v * slice.wordsPerRow;
+  const rowBits = slice.rowBits;
+  let minU = -1;
+  let maxU = -1;
   let rowFaces = 0;
   for (let u = 0; u < dims.uLen; u += 1, vIdx += vStep) {
     const voxel = voxels[vIdx]!;
     if (
       voxel <= 0 ||
       isFull[voxel] === 0 ||
-      g.ctx.descriptors[voxel]!.foliage ||
+      descriptors[voxel]!.foliage ||
       customTags[vIdx] !== null
     )
       continue;
     const x = x0 + u * uX;
     const z = z0 + u * uZ;
-    if (fillSliceCell(g, dir, dirIdx, voxel, n[0], n[1], n[2], x, y, z, rowBase + u, slice))
-      rowFaces += 1;
+    const desc = descriptors[voxel]!;
+    if (isFaceCulled(g, voxel, desc, x + n[0], y + n[1], z + n[2])) continue;
+    const shade = computeFaceShade(
+      grid,
+      descriptors,
+      lighting,
+      x,
+      y,
+      z,
+      dir,
+      desc.layer === 'emissive',
+      maxY,
+      true,
+      g.scratch.colors,
+      g.shadeScratch,
+    );
+    const cellIdx = rowBase + u;
+    const tileIdx = g.tiles.stateDirTileIdx[voxel * 6 + dirIdx]!;
+    // Match AO exactly and limit sky variation to 31/255 across the interpolated span.
+    slice.keys[cellIdx] = (shade.aoCode << 3) | (shade.skyByte >>> 5);
+    slice.meta[cellIdx] = (tileIdx << 1) | (shade.flip ? 1 : 0);
+    writeSpanColors(slice.colors, cellIdx, g.scratch.colors);
+    const bw = bitBase + (u >>> 5);
+    rowBits[bw] = rowBits[bw]! | (1 << (u & 31));
+    if (minU < 0) minU = u;
+    maxU = u;
+    rowFaces += 1;
   }
+  if (maxU >= 0) slice.rowMinU[v] = minU;
+  slice.rowMaxU[v] = maxU;
   return rowFaces;
 };
 
-const fillSliceMask = (
-  g: GreedyState,
-  dir: CubeFaceDirection,
-  dirIdx: number,
-  s: number,
-  dims: SliceDims,
-  slice: SliceScratch,
-): number => {
-  let rawFaces = 0;
-  for (let v = 0; v < dims.vLen; v += 1) {
-    rawFaces += fillSliceRow(g, dir, dirIdx, s, v, dims, slice);
+const clearRectRowBits = (
+  rowBits: Uint32Array,
+  wordsPerRow: number,
+  vStart: number,
+  vEnd: number,
+  u0: number,
+  u1: number,
+): void => {
+  const w0 = u0 >>> 5;
+  const w1 = (u1 - 1) >>> 5;
+  const leftMask = (u0 & 31) === 0 ? 0 : -1 >>> (32 - (u0 & 31));
+  const rightMask = (u1 & 31) === 0 ? 0 : -1 << (u1 & 31);
+  for (let r = vStart; r < vEnd; r += 1) {
+    const rb = r * wordsPerRow;
+    if (w0 === w1) {
+      rowBits[rb + w0] = rowBits[rb + w0]! & (leftMask | rightMask);
+      continue;
+    }
+    rowBits[rb + w0] = rowBits[rb + w0]! & leftMask;
+    for (let k = w0 + 1; k < w1; k += 1) rowBits[rb + k] = 0;
+    rowBits[rb + w1] = rowBits[rb + w1]! & rightMask;
   }
-  return rawFaces;
 };
 
-const batchForTile = (g: GreedyState, tileIdx: number): BatchDraft => {
+const batchForSpan = (g: GreedyState, tileIdx: number, mw: number, mh: number): BatchDraft => {
+  const interior = g.tiles.isInterior[tileIdx] === 1;
   let batch = g.tiles.batches[tileIdx];
   if (batch === undefined) {
-    const store = g.tiles.isInterior[tileIdx] === 1 ? g.intFullBatches : g.fullBatches;
-    batch = store.get(g.tiles.layers[tileIdx]!, g.tiles.tileIds[tileIdx]!);
+    batch = (interior ? g.intFullBatches : g.fullBatches).get(
+      g.tiles.layers[tileIdx]!,
+      g.tiles.tileIds[tileIdx]!,
+    );
     g.tiles.batches[tileIdx] = batch;
   }
+  if (mw > 1 || mh > 1) {
+    (interior ? g.intRepeatingKeys : g.repeatingKeys).add(g.tiles.repeatKeys[tileIdx]!);
+  }
   return batch;
-};
-
-const recordRepeatingKey = (g: GreedyState, tileIdx: number, mw: number, mh: number): void => {
-  if (mw <= 1 && mh <= 1) return;
-  const keys = g.tiles.isInterior[tileIdx] === 1 ? g.intRepeatingKeys : g.repeatingKeys;
-  keys.add(g.tiles.repeatKeys[tileIdx]!);
 };
 
 const emitMergedSliceQuads = (
@@ -206,31 +205,59 @@ const emitMergedSliceQuads = (
 ): number => {
   const hw = g.ctx.grid.size[0] / 2;
   const hd = g.ctx.grid.size[2] / 2;
-  const uLen = dims.uLen;
-  const vLen = dims.vLen;
-  const keys = slice.keys;
-  const meta = slice.meta;
+  const { uLen, vLen, axis } = dims;
+  const { keys, meta, rowMinU, rowMaxU, rowBits, wordsPerRow } = slice;
+  const basis = FACE_BASIS[dir];
   let merged = 0;
-  for (let v = 0; v < vLen; v += 1) {
+  for (let v = slice.minV; v <= slice.maxV; v += 1) {
+    const maxU = rowMaxU[v]!;
+    if (maxU < 0) continue;
     const rowBase = v * uLen;
-    for (let u = 0; u < uLen; u += 1) {
-      const cellIdx = rowBase + u;
-      const m = meta[cellIdx]!;
-      if (m === 0) continue;
-      const tileIdx = m >>> 1;
-      const flip = (m & 1) === 1;
-      const packedSpan = consumeGreedyRectangle(meta, uLen, cellIdx, uLen - u, vLen - v, keys);
-      const mw = packedSpan >>> 16;
-      const mh = packedSpan & 0xffff;
-      copySpanColors(slice.colors, cellIdx, FACE_BASIS[dir], mw, mh, uLen, g.scratch.colors);
-      writeSliceBounds(dims.axis, s, u, v, mw, mh, hw, hd, g.scratch.from, g.scratch.to);
-      const writeUv = g.tiles.rotated[tileIdx] === 1 ? writeQuadUvRotated : writeQuadUv;
-      writeUv(g.scratch.uvs, 0, 0, mw, mh);
-      const batch = batchForTile(g, tileIdx);
-      recordRepeatingKey(g, tileIdx, mw, mh);
-      pushQuad(batch, dir, g.scratch.from, g.scratch.to, g.scratch.uvs, g.scratch.colors, flip);
-      u += mw - 1;
-      merged += 1;
+    const bitBase = v * wordsPerRow;
+    const wEnd = maxU >>> 5;
+    for (let wi = rowMinU[v]! >>> 5; wi <= wEnd; wi += 1) {
+      let word = rowBits[bitBase + wi]!;
+      rowBits[bitBase + wi] = 0;
+      while (word !== 0) {
+        const u = (wi << 5) + 31 - Math.clz32(word & -word);
+        const cellIdx = rowBase + u;
+        const m = meta[cellIdx]!;
+        const tileIdx = m >>> 1;
+        const packed = consumeGreedyRectangle(meta, uLen, cellIdx, uLen - u, vLen - v, keys);
+        const mw = packed >>> 16;
+        const mh = packed & 0xffff;
+        copySpanColors(slice.colors, cellIdx, basis, mw, mh, uLen, g.scratch.colors);
+        writeSliceBounds(axis, s, u, v, mw, mh, hw, hd, g.scratch.from, g.scratch.to);
+        (g.tiles.rotated[tileIdx] === 1 ? writeQuadUvRotated : writeQuadUv)(
+          g.scratch.uvs,
+          0,
+          0,
+          mw,
+          mh,
+        );
+        pushQuad(
+          batchForSpan(g, tileIdx, mw, mh),
+          dir,
+          g.scratch.from,
+          g.scratch.to,
+          g.scratch.uvs,
+          g.scratch.colors,
+          (m & 1) === 1,
+        );
+        merged += 1;
+        const nextU = u + mw;
+        if (mh > 1) clearRectRowBits(rowBits, wordsPerRow, v + 1, v + mh, u, nextU);
+        const nextWi = nextU >>> 5;
+        if (nextWi > wi) {
+          const limit = nextWi > wEnd ? wEnd + 1 : nextWi;
+          for (let k = wi + 1; k < limit; k += 1) rowBits[bitBase + k] = 0;
+          if (nextWi > wEnd) break;
+          wi = nextWi;
+          word = rowBits[bitBase + wi]!;
+          rowBits[bitBase + wi] = 0;
+        }
+        word &= -1 << (nextU & 31);
+      }
     }
   }
   return merged;
@@ -244,12 +271,23 @@ const greedyMeshFullBlocks = (g: GreedyState) => {
   for (let dirIdx = 0; dirIdx < 6; dirIdx += 1) {
     const dir = DIRS6[dirIdx]!;
     const dims = sliceDimsFor(dir, w, g.ctx.maxY, d);
-    const slice = ensureSliceScratch(dims.uLen * dims.vLen);
+    const slice = ensureSliceScratch(dims.uLen, dims.vLen);
     slice.meta.fill(0, 0, dims.uLen * dims.vLen);
+    slice.rowBits.fill(0, 0, dims.vLen * slice.wordsPerRow);
     for (let s = 0; s < dims.sliceLen; s += 1) {
-      const sliceRaw = fillSliceMask(g, dir, dirIdx, s, dims, slice);
-      if (sliceRaw === 0) continue;
-      rawFaces += sliceRaw;
+      let minV = dims.vLen;
+      let maxV = -1;
+      for (let v = 0; v < dims.vLen; v += 1) {
+        const rowFaces = fillSliceRow(g, dir, dirIdx, s, v, dims, slice);
+        if (rowFaces > 0) {
+          rawFaces += rowFaces;
+          if (maxV < 0) minV = v;
+          maxV = v;
+        }
+      }
+      if (maxV < 0) continue;
+      slice.minV = minV;
+      slice.maxV = maxV;
       mergedQuads += emitMergedSliceQuads(g, dir, s, dims, slice);
     }
   }
@@ -289,46 +327,6 @@ const scanGridShapeRun = (
   return { axis, len };
 };
 
-const emitSingleNonFullVoxel = (
-  g: GreedyState,
-  visited: Uint8Array,
-  emitShellQuad: EmitCulledQuadFn,
-  emitIntQuad: EmitCulledQuadFn,
-  idx: number,
-  v: number,
-  desc: BlockDescriptor,
-  boxesAt: ShapeLookup,
-): number => {
-  const { ctx, scratch } = g;
-  const [w, _h, d] = ctx.grid.size;
-  const [x, row] = [idx % w, (idx / w) | 0];
-  const [z, y] = [row % d, (row / d) | 0];
-  const cached = ctx.parsedStates[v]!;
-  const interior = isInteriorVoxelDescriptor(desc);
-  if (desc.shape === 'stair' || desc.shape === 'slab') {
-    visited[idx] = 1;
-    const run = scanGridShapeRun(ctx, visited, v, desc, cached, x, y, z);
-    return emitCulledGridShape(
-      ctx,
-      interior ? emitIntQuad : emitShellQuad,
-      desc,
-      cached,
-      x,
-      y,
-      z,
-      scratch,
-      run,
-    );
-  }
-  if (g.windowCoverage?.[idx] === 1 && isGlazedPane(desc)) return 0;
-  const targetBatches = interior ? g.intBatches : ctx.batches;
-  let count = 0;
-  for (const spec of boxesAt(v, x, y, z)) {
-    count += emitBoxSpecFaces(ctx, boxesAt, targetBatches, desc, cached, spec, x, y, z, scratch);
-  }
-  return count;
-};
-
 const makeEmitQuad =
   (full: BatchStore, nonRep: BatchStore, repKeys: Set<string>): EmitCulledQuadFn =>
   (layer, tile, dir, from, to, uvs, cols, flip, stretch) => {
@@ -341,28 +339,45 @@ const emitNonFullBlocks = (
   g: GreedyState,
   baseProfile: ReturnType<typeof resolveStructureTrimProfile>,
 ): number => {
-  const [w, _h, d] = g.ctx.grid.size;
-  const boxesAt = createShapeLookup(g.ctx, baseProfile);
-  const visited = new Uint8Array(g.ctx.maxY * d * w);
-  const emitShellQuad = makeEmitQuad(g.fullBatches, g.ctx.batches, g.repeatingKeys);
+  const { ctx, scratch } = g;
+  const [w, _h, d] = ctx.grid.size;
+  const boxesAt = createShapeLookup(ctx, baseProfile);
+  const total = ctx.maxY * d * w;
+  const visited = new Uint8Array(total);
+  const emitShellQuad = makeEmitQuad(g.fullBatches, ctx.batches, g.repeatingKeys);
   const emitIntQuad = makeEmitQuad(g.intFullBatches, g.intBatches, g.intRepeatingKeys);
-  const { voxels, customTags } = g.ctx.grid;
-  const total = g.ctx.maxY * d * w;
+  const { voxels, customTags } = ctx.grid;
   let count = 0;
   for (let idx = 0; idx < total; idx += 1) {
     if (visited[idx] !== 0) continue;
     const v = voxels[idx]!;
     if (v <= 0 || g.tiles.isFull[v] === 1 || customTags[idx] !== null) continue;
-    count += emitSingleNonFullVoxel(
-      g,
-      visited,
-      emitShellQuad,
-      emitIntQuad,
-      idx,
-      v,
-      g.ctx.descriptors[v]!,
-      boxesAt,
-    );
+    const [x, row] = [idx % w, (idx / w) | 0];
+    const [z, y] = [row % d, (row / d) | 0];
+    const desc = ctx.descriptors[v]!;
+    const cached = ctx.parsedStates[v]!;
+    const interior = isInteriorVoxelDescriptor(desc);
+    if (desc.shape === 'stair' || desc.shape === 'slab') {
+      visited[idx] = 1;
+      const run = scanGridShapeRun(ctx, visited, v, desc, cached, x, y, z);
+      count += emitCulledGridShape(
+        ctx,
+        interior ? emitIntQuad : emitShellQuad,
+        desc,
+        cached,
+        x,
+        y,
+        z,
+        scratch,
+        run,
+      );
+      continue;
+    }
+    if (g.windowCoverage?.[idx] === 1 && isGlazedPane(desc)) continue;
+    const targetBatches = interior ? g.intBatches : ctx.batches;
+    for (const spec of boxesAt(v, x, y, z)) {
+      count += emitBoxSpecFaces(ctx, boxesAt, targetBatches, desc, cached, spec, x, y, z, scratch);
+    }
   }
   return count;
 };
