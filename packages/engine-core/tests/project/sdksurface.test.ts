@@ -286,6 +286,49 @@ const blockRecipes = loadRecipes('packages/library/std/structure/surface/blocks.
     surfaceSampler({ ...overhangBase, layers: [{ ...ovLayer, under_roughness: undefined }] }),
   );
   assert.throws(() => surfaceSampler({ ...overhangBase, layers: [ovLayer, ovLayer] }));
+  assert.throws(() =>
+    surfaceSampler({ ...overhangBase, layers: [{ ...ovLayer, amount: 0 }, ovLayer] }),
+  );
+  assert.throws(() =>
+    surfaceSampler({
+      ...overhangBase,
+      layers: [{ ...ovLayer, amount: 0, under_roughness: undefined }],
+    }),
+  );
+}
+
+// Zero-weight overhang must be inert before composition and seed assignment.
+{
+  const grass = worldRecipes.get('grass_top_texture')!;
+  const ovLayer = worldRecipes.get('grass_side_texture')!.layers[0]!;
+  const zeroOverhang = { ...ovLayer, amount: 0 };
+  const baseSamp = surfaceSampler(grass);
+  const beforeSamp = surfaceSampler({ ...grass, layers: [zeroOverhang, ...grass.layers] });
+  const afterSamp = surfaceSampler({ ...grass, layers: [...grass.layers, zeroOverhang] });
+  const activeSamp = surfaceSampler({
+    ...grass,
+    layers: [...grass.layers, { ...ovLayer, amount: 0.5 }],
+  });
+  for (const [u, v] of [
+    [0.25, 0.05],
+    [0.5, 0.05],
+    [0.5, 0.24],
+    [0.25, 0.5],
+    [0.5, 0.8],
+  ] as const) {
+    const base = baseSamp(u, v, grass.size);
+    assert.deepEqual(beforeSamp(u, v, grass.size), base, `zero overhang before at (${u}, ${v})`);
+    assert.deepEqual(afterSamp(u, v, grass.size), base, `zero overhang after at (${u}, ${v})`);
+  }
+  const baseBelow = baseSamp(0.5, 0.8, grass.size);
+  const activeBelow = activeSamp(0.5, 0.8, grass.size);
+  assert.notEqual(activeBelow.height, baseBelow.height, 'positive overhang changes height');
+  assert.notDeepEqual(activeBelow.rgb, baseBelow.rgb, 'positive overhang changes rgb');
+  assert.notEqual(
+    activeBelow.roughness,
+    baseBelow.roughness,
+    'positive overhang changes roughness',
+  );
 }
 
 // grass_side_texture at 128 px and 64 px: zero dirt above lip, wavy lower edge, dirt continuity, horizontal seam.
