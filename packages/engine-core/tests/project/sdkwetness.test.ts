@@ -12,10 +12,20 @@ import {
 } from '../../../../packages/library/sdk/three/adapters/v185';
 import { environment } from '../../src/compiler/world/weather';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
-import { emitGlslCore, gf, probeSwitch, runWebgl2Probes } from '../support/chromeHarness';
+import {
+  emitGlslCore,
+  gf,
+  probeSwitch,
+  runBrowserModule,
+  runWebgl2Probes,
+  THREE_TEST_PRELUDE,
+} from '../support/chromeHarness';
 import { district } from '../support/district';
 import { parseGlb, readAccessor } from '../support/glb';
+import { testWorldAmbient } from '../support/look';
 import { registerTest } from '../support/pending';
+import { compileWorldBundlePayload } from '../support/worldatmo';
+import { STD_AMBIENT_PATH, STD_AMBIENT_SOURCE } from '../support/worldparticles';
 
 // 1. WetnessController physics + _SKY_EDGE GLB attribute + roof occlusion lookup.
 {
@@ -59,9 +69,43 @@ import { registerTest } from '../support/pending';
   assert.equal(queryChunkWetExposure(chunk, manifest, 13, 1.2, 13), 1);
 }
 
-// 2. Real Chrome WebGL2 execution of wetness, shore-wetness & PBR ripple kernels.
+// 2. Real Chrome WebGL2 execution of wetness, shore-wetness & PBR ripple kernels + puddle targets.
+const pD = (i: string, x: string) =>
+  `export design ${i} : weather_preset { label = ${i}; climates = [temperate]; fog = 1; wind = 1; cloud = 1; precipitation = rain; intensity = 1; wetness = 1; ripple_rate = 1; ${x} }`;
+const pA = (s: string) => testWorldAmbient('p.ashfox', new Map([[STD_AMBIENT_PATH, s]])).weather;
+const pX = `${pD('p_dry', 'puddle_level = 0;')}\n${pD('p_high', 'puddle_level = 0.8;')}\n${pD('p_omit', '')}\n}`;
+const pS = pA(STD_AMBIENT_SOURCE.replace(/}\s*$/, pX));
+const pK = STD_AMBIENT_SOURCE.replace('splash;', 'splash; puddle_level = 0.321111111111111;');
+const pR = (i: string, m = pS) =>
+  (m.get(i)!.profile as { response?: { puddleLevel?: number } }).response;
+assert.deepEqual([pR('p_dry')?.puddleLevel, pR('p_high')?.puddleLevel], [0, 0.8]);
+assert.equal('puddleLevel' in pR('p_omit')!, false);
+assert.equal(pR('rain', pA(pK))?.puddleLevel, 0.321111111111111);
+const pW =
+  'ashfox 1\nworld p { terrain { size = 64u; chunk_size = 64u; seed = 7; hydrology { rivers = 0; lakes = false; } } region c { landform = continent; at = (0, 0); radius = 28; elevation = 8; climate = temperate; blend = 6; } }';
+const pB = compileWorldBundlePayload('p', pW, false);
+
 registerTest(
   (async () => {
+    await runBrowserModule<void, unknown>(
+      `import * as THREE from 'three'; import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'; import { MeshoptDecoder } from 'meshoptimizer'; import { createAshfoxRuntime } from './packages/library/sdk/three/adapters/v185';
+      ${THREE_TEST_PRELUDE}
+      export async function run(p: { manifest: Record<string, unknown>; horizonB64: string; ps: unknown[] }) {
+        await MeshoptDecoder.ready;
+        const url = b64Blob(p.horizonB64), renderer = new THREE.WebGLRenderer({ antialias: false }), cam = new THREE.PerspectiveCamera(60, 1, 0.1, 200), loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+        const manifest = { ...p.manifest, horizonFile: url, chunks: [], worldState: { ...(p.manifest.worldState as object), weatherPresets: p.ps } } as never;
+        const seqs: [string, number, number][][] = [[['p_dry', 120, 0]], [['p_omit', 120, 0.6389423960552447]], [['rain', 240, 0.8210591040563714]], [['p_high', 120, 0.6917317734107099], ['p_dry', 60, 0.5387212468076324], ['p_omit', 60, 0.7354740766665852]]];
+        try {
+          await Promise.all(seqs.map(async (seq) => {
+            const rt = createAshfoxRuntime({ scene: new THREE.Scene(), loader, renderer }), w = await rt.loadWorld('p', { manifest, enableAtmosphere: true, streamSidecars: false });
+            for (const [id, dt, exp] of seq) { w.setWeather(id); w.update(dt, cam); const v = w.atmosphere!.getWetnessUniforms().uAshfoxPuddleCoverage.value; ok(exp === 0 ? v === 0 : Math.abs(v - exp) < 1e-12, id + ' ' + v); }
+            w.dispose(); rt.dispose();
+          }));
+          eq(renderer.getContext().getError(), 0, 'glErr');
+        } finally { URL.revokeObjectURL(url); renderer.dispose(); renderer.forceContextLoss(); }
+      }`,
+      { ...pB, ps: [...pS.values()].map((r) => r.profile) },
+    );
     const scene = new THREE.Scene();
     const atmo = createAshfoxWorldAtmosphere(scene);
     const grid = {

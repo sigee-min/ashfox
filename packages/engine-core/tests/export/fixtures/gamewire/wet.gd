@@ -468,6 +468,19 @@ func verify_wetness_nonfinite_rain(runtime: AshfoxRuntime, data: Dictionary) -> 
 	var held_mid := overridden.update_wetness(2.0)
 	check(is_equal_approx(float(held_mid["rainIntensity"]), cur) and is_equal_approx(overridden._drops, cur), "mid-transition finite override holds overridden intensity")
 	overridden.dispose()
+	var pdoc: Dictionary = data["manifest"].duplicate(true)
+	var base := {"wetness": 1.0, "cloud": 1.0, "rain": 1.0, "rippleRate": 1.0, "impact": null}
+	var mkp := func(id: String, resp):
+		var row := {"preset": id, "climates": ["temperate"], "fogMultiplier": 1.0, "windSpeed": 1.0, "precipKind": "rain", "precipIntensity": 1.0}
+		if resp != null: row["response"] = resp
+		return row
+	pdoc["worldState"]["weatherPresets"] = [mkp.call("p_dry", base.merged({"puddleLevel": 0.0})), mkp.call("p_high", base.merged({"puddleLevel": 0.8})), mkp.call("p_omit", base), mkp.call("rain", null)]
+	for seq in [[["p_dry", 120.0, 0.0]], [["p_omit", 120.0, 0.6389423960552447]], [["rain", 240.0, 0.8210591040563714]], [["p_high", 120.0, 0.6917317734107099], ["p_dry", 60.0, 0.5387212468076324], ["p_omit", 60.0, 0.7354740766665852]]]:
+		var pw := runtime.load_world_from_dict(pdoc.duplicate(true))
+		for step in seq:
+			pw.set_weather(step[0])
+			check(is_equal_approx(float(pw.update_wetness(step[1])["puddleCoverage"]), float(step[2])), "puddle " + step[0])
+		pw.dispose()
 
 func verify_water_unload(runtime: AshfoxRuntime, data: Dictionary) -> void:
 	var mk := func(y: float) -> Node3D:

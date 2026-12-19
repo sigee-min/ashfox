@@ -845,6 +845,17 @@ internal static class Program
         Check(Near(world.ResolveWaterYAt(Vector3.zero), 2f, 1e-5), "Unity lower replacement replaces max");
         t.GetMethod("RebuildWaterGrid", Priv).Invoke(world, null);
         Check(!(bool)t.GetField("_hasWaterGridData", Priv).GetValue(world) && Near(world.ResolveWaterYAt(Vector3.zero), 0f, 1e-5), "Unity RebuildWaterGrid clears unstamped cell");
+        var pDoc = JsonNode.Parse(wetRoot.GetProperty("manifest").GetRawText()).AsObject();
+        string MkP(string id, string r) => $"{{\"preset\":\"{id}\",\"climates\":[\"temperate\"],\"fogMultiplier\":1,\"windSpeed\":1,\"precipKind\":\"rain\",\"precipIntensity\":1{r}}}";
+        string Rb(string p) => $",\"response\":{{\"wetness\":1,\"cloud\":1,\"rain\":1,{p}\"rippleRate\":1,\"impact\":null}}";
+        pDoc["worldState"]["weatherPresets"] = JsonNode.Parse($"[{MkP("p_dry", Rb("\"puddleLevel\":0,"))},{MkP("p_high", Rb("\"puddleLevel\":0.8,"))},{MkP("p_omit", Rb(""))},{MkP("rain", "")}]");
+        string pJson = pDoc.ToJsonString();
+        foreach (var seq in new[] { new[] { ("p_dry", 120f, 0.0) }, new[] { ("p_omit", 120f, 0.6389423960552447) }, new[] { ("rain", 240f, 0.8210591040563714) }, new[] { ("p_high", 120f, 0.6917317734107099), ("p_dry", 60f, 0.5387212468076324), ("p_omit", 60f, 0.7354740766665852) } })
+        {
+            var pw = runtime.LoadWorldFromJson(pJson);
+            foreach (var (id, dt, exp) in seq) { pw.SetWeather(id); Check(Near(pw.UpdateWetness(dt).puddleCoverage, exp, 1e-4), "puddle " + id); }
+            pw.Dispose();
+        }
         world.Dispose();
         runtime.DisposeWorlds();
         return $"{staleTex.width}:{range.z}";
