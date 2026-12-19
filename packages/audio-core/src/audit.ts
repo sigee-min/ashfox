@@ -196,7 +196,7 @@ export const evaluateSoundAnalysis = (
     threshold,
     passed,
     score,
-    grade: gradeForAudit(allGates, score, passed),
+    grade: gradeForAudit(allGates, score, passed, threshold),
     hardGates,
     pillars: [dyn.pillar, spec.pillar, pol.pillar],
     topDeductions: rankTopAuditDeductions(

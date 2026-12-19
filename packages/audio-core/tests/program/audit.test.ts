@@ -42,6 +42,7 @@ sound impact_demo {
 const impactAudit = evaluateSoundQuality(craftedImpact);
 assert.equal(impactAudit.passed, true, formatSoundGateFailure('impact_demo', impactAudit));
 assert.ok(impactAudit.score >= 85, `expected >= 85, got ${impactAudit.score}`);
+assert.equal(impactAudit.grade, 'excellent');
 const sheet1 = renderSoundInspectSheet(craftedImpact, impactAudit);
 const sheet2 = renderSoundInspectSheet(craftedImpact, impactAudit);
 assert.deepEqual([sheet1.width, sheet1.height, sheet1.rgba.length], [800, 520, 800 * 520 * 4]);
@@ -54,9 +55,13 @@ const bareSine = compileSoundSource(
 );
 const badAudit = evaluateSoundQuality(bareSine);
 assert.equal(badAudit.passed, false);
+assert.equal(badAudit.grade, 'fail');
 assert.ok(badAudit.hardGates.some((g) => g.id === 'spectral_non_trivial' && !g.passed));
 assert.ok(badAudit.hardGates.some((g) => g.id === 'variant_distinctness' && !g.passed));
 assert.match(formatSoundGateFailure('bare_beep', badAudit), /failed quality gate/);
+const badLowThreshold = evaluateSoundQuality(bareSine, { threshold: badAudit.score - 1 });
+assert.equal(badLowThreshold.passed, false);
+assert.equal(badLowThreshold.grade, 'fail');
 
 // 3. Inverted stereo fails stereo_phase; weak variant fails audible_headroom.
 const inverted = Uint8Array.from(craftedImpact[0]!.wav);
@@ -75,4 +80,55 @@ assert.ok(
   ]).hardGates.some((g) => g.id === 'audible_headroom' && !g.passed),
 );
 
-console.log(`sound audit calibration ok: impact=${impactAudit.score} bad=${badAudit.score}`);
+// 4. Effective threshold drives both passed and grade for a passing-gates mid-score sound.
+const midSound = compileSoundSource(
+  `ashfox 1
+sound mid_ambient {
+  profile = ambient; duration = 1.0s; sample_rate = 48000hz; channels = 1; seed = 7;
+  voice n : noise { color = white; highpass = 100hz; lowpass = 3500hz; gain { env = ad; attack = 200ms; peak = 0.7; } }
+  seq s { step a { voice = n; at = 0.3s; duration = 220ms; } }
+  variants { base = 1; }
+  playback = oneshot;
+  master { gain = 3db; peak = -3db; limit = true; }
+}`,
+  'mid_ambient.ashfox',
+);
+const midBase = evaluateSoundQuality(midSound);
+assert.ok(
+  midBase.hardGates.every((g) => g.passed),
+  formatSoundGateFailure('mid_ambient', midBase),
+);
+const midScore = midBase.score;
+assert.ok(midScore >= 50 && midScore <= 74, `expected 50..74, got ${midScore}`);
+for (const row of [
+  { threshold: undefined, expectedThreshold: 75, passed: false, grade: 'needs_work' },
+  { threshold: midScore - 1, expectedThreshold: midScore - 1, passed: true, grade: 'pass' },
+  { threshold: midScore, expectedThreshold: midScore, passed: true, grade: 'pass' },
+  { threshold: midScore + 1, expectedThreshold: midScore + 1, passed: false, grade: 'needs_work' },
+] as const) {
+  const report = evaluateSoundQuality(
+    midSound,
+    row.threshold === undefined ? undefined : { threshold: row.threshold },
+  );
+  assert.equal(report.threshold, row.expectedThreshold);
+  assert.equal(report.score, midScore);
+  assert.equal(report.passed, row.passed);
+  assert.equal(report.grade, row.grade);
+}
+
+// 5. Sub-50 sound remains fail even with a lower explicit threshold.
+const sub50Sound = compileSoundSource(
+  `ashfox 1\nsound sub50_beep { profile = ui; duration = 1.0s; seed = 1; voice sine : osc { waveform = sine; pitch = 440hz; gain { env = ad; attack = 150ms; peak = 0.8; } } seq s { step n { voice = sine; at = 0.4s; duration = 160ms; } } variants { a = 1; b = 2; } master { gain = -12db; peak = -6db; } }`,
+  'sub50.ashfox',
+);
+const sub50Base = evaluateSoundQuality(sub50Sound);
+assert.ok(sub50Base.score < 50, `expected < 50, got ${sub50Base.score}`);
+assert.equal(sub50Base.passed, false);
+assert.equal(sub50Base.grade, 'fail');
+const sub50Low = evaluateSoundQuality(sub50Sound, { threshold: sub50Base.score - 1 });
+assert.equal(sub50Low.passed, false);
+assert.equal(sub50Low.grade, 'fail');
+
+console.log(
+  `sound audit calibration ok: impact=${impactAudit.score} mid=${midScore} bad=${badAudit.score} sub50=${sub50Base.score}`,
+);
