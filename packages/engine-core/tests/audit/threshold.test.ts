@@ -121,7 +121,8 @@ const defPng = testAtlas().baseColorPng.bytes;
 assert.equal(Buffer.compare(defPng, testAtlas(DEFAULT_ASHFOX_SETTINGS).baseColorPng.bytes), 0);
 const decoded = decodePngBytesRgba(testAtlas({ blocks: { noiseStrength: 0 } }).baseColorPng.bytes);
 assert.ok(decoded);
-const slot = testLayer('grass_top');
+// terracotta is noise-only (fbm + fbm); grass_top now uses the structural turf kernel.
+const slot = testLayer('terracotta');
 const x0 = (slot % testSpec.cols) * testSpec.slotPx + testSpec.gutterPx;
 const y0 = Math.floor(slot / testSpec.cols) * testSpec.slotPx + testSpec.gutterPx;
 const colors = new Set<number>();
