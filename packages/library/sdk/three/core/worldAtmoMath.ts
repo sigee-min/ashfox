@@ -50,7 +50,6 @@ function rgbLuma(r: number, g: number, b: number): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-/** Converts an sRGB `[0..255]` grading swatch into a luma-normalized linear tint multiplier. */
 export function computeGradeTint(rgb: readonly [number, number, number], out: Vec3Mut): void {
   const lin = (c: number) => {
     const v = c / 255;
@@ -63,7 +62,6 @@ export function computeGradeTint(rgb: readonly [number, number, number], out: Ve
   out.z = 0.65 + b * w;
 }
 
-/** Desaturates `target` toward cool or neutral rain mist without allocating scratch vectors. */
 export function blendRainMistInto(
   target: Vec3Mut,
   mistMix: number,
@@ -245,10 +243,8 @@ export function computeWorldFogDensity(
   return Math.max(0, fogDensity) * Math.max(0.1, weatherMultiplier);
 }
 
-/** Computes pure lighting, grading, rain-haze and fog scalars for an active world stage. */
 export function computeWorldStageParams(
   resolved: ResolvedWorldAtmoStage,
-  worldSize: number,
   weatherMult: number,
   urbanStageLighting: boolean | undefined,
   tuning: AtmoTuningSpec = WORLD_ATMO_TUNING,
@@ -263,12 +259,11 @@ export function computeWorldStageParams(
   const sbMax = Math.max(sbr, sbg, sbb, 1e-4);
   return {
     sun,
-    isNight,
     nightness,
     horizonDaylight,
     rainHaze,
     fogDensity:
-      computeWorldFogDensity(worldSize, resolved.fogDensity, weatherMult) *
+      computeWorldFogDensity(0, resolved.fogDensity, weatherMult) *
       fogDensityScale *
       (1 + rainHaze * 0.55),
     hemiIntensity:
