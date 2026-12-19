@@ -28,8 +28,14 @@ import { loadBundledStdLibrary } from './stdlib';
 import { assertNotAborted } from './workerPool';
 
 type WorldImportKind = 'structure' | 'model';
-type WorldImportOwner = {
-  readonly source: Pick<WorldProduct['source'], 'id' | 'entryImports'>;
+export type WorldImportOwner = {
+  readonly source: {
+    readonly id: string;
+    readonly entryImports: readonly Pick<
+      WorldProduct['source']['entryImports'][number],
+      'kind' | 'path'
+    >[];
+  };
 };
 type ImportEntry = {
   readonly names: readonly string[];

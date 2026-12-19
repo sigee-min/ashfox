@@ -1,9 +1,19 @@
 import './groupedcamera';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { runInThisContext } from 'node:vm';
 import * as THREE from 'three';
-import { prepareWorldSnapshot } from '@ashfox/asset-build';
+import { compileNodeBundle, prepareWorldSnapshot, readSnapshot } from '@ashfox/asset-build';
 import { decodePngBytesRgba, readWorldManifest } from '@ashfox/engine-core';
+import {
+  worldModelBindings,
+  worldModelFiles,
+  worldNpcFile,
+  type AshfoxSettingsOverride,
+} from '@ashfox/engine-core/exports/nonWorld';
+import { decodeUtf8, isClosedContractRecord } from '@ashfox/internal-contracts';
 import { readRenderControls } from '@ashfox/render-core/observation/contract';
 import { buildWorldManifestJson } from '../../../../packages/engine-core/src/export/targets/gltf/world/worldChunk';
 import { WORLD_WIRE_FIXTURE } from '../../../../packages/engine-core/tests/project/worldwirefix';
@@ -146,7 +156,208 @@ for (const viewKind of ['model', 'structure'] as const) {
   );
 }
 
-verifyBundledLifeUpdate().catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+// 4. Resolved std asset life model sidecars, effective overrides, cache, and controls.
+const outpostRoot = path.resolve(__dirname, '../../../../docs/showcase/outpost');
+
+const copyOutpost = (dst: string, mutate?: (dir: string) => void): string => {
+  fs.cpSync(outpostRoot, dst, { recursive: true });
+  mutate?.(dst);
+  const cfgPath = path.join(dst, '.ashfoxworkspace');
+  const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
+    exports: { entry: { packageName: string } }[];
+    settings?: AshfoxSettingsOverride;
+  };
+  cfg.exports = cfg.exports.filter((e) => e.entry.packageName === 'worlds');
+  fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
+  return cfgPath;
+};
+
+const replaceText = (file: string, from: string, to: string): void => {
+  const text = fs.readFileSync(file, 'utf8');
+  assert.ok(text.includes(from), `expected ${from} in ${file}`);
+  fs.writeFileSync(file, text.replace(from, to));
+};
+
+const inspectWorldNpcs = (bundle: Awaited<ReturnType<typeof compileNodeBundle>>) => {
+  const manifestBytes = bundle.artifacts.find((a) => a.path.endsWith('.world.json'))!.bytes;
+  const manifest = readWorldManifest(JSON.parse(decodeUtf8(manifestBytes)));
+  const state = 'worldState' in manifest ? manifest.worldState : undefined;
+  const bindings =
+    isClosedContractRecord(state) && isClosedContractRecord(state.life)
+      ? worldModelBindings(state.life)
+      : [];
+  const expected = bindings
+    .flatMap((m) =>
+      worldModelFiles(m).map((kind) => `assets/kepler_relay/${worldNpcFile(m.id, kind)}`),
+    )
+    .sort();
+  const actual = bundle.artifacts
+    .filter((a) => a.path.includes('/npcs/'))
+    .map((a) => a.path)
+    .sort();
+  assert.deepEqual(actual, expected);
+  return { bindings, actual };
+};
+
+const observeNpcCompilerCalls = async <T>(run: () => Promise<T>) => {
+  const worldEntry = require(require.resolve('@ashfox/asset-build/entries/world')) as {
+    createWorldNpcCompiler: typeof import('../../../../packages/asset-build/src/node/worldImports').createWorldNpcCompiler;
+  };
+  const desc = Object.getOwnPropertyDescriptor(worldEntry, 'createWorldNpcCompiler')!;
+  const orig = worldEntry.createWorldNpcCompiler;
+  const calls: {
+    entryImports: readonly { readonly kind: string; readonly path: string }[];
+    settings: AshfoxSettingsOverride | undefined;
+  }[] = [];
+  Object.defineProperty(worldEntry, 'createWorldNpcCompiler', {
+    configurable: true,
+    enumerable: true,
+    value: (signal?: AbortSignal) => {
+      const compile = orig(signal);
+      return async (
+        world: Parameters<typeof compile>[0],
+        models: Parameters<typeof compile>[1],
+        sources: Parameters<typeof compile>[2],
+      ) => {
+        calls.push({ entryImports: world.source.entryImports, settings: sources.settings });
+        return compile(world, models, sources);
+      };
+    },
+  });
+  try {
+    return { result: await run(), calls };
+  } finally {
+    Object.defineProperty(worldEntry, 'createWorldNpcCompiler', desc);
+  }
+};
+
+const verifyStdAssetWorldNpcs = async (): Promise<void> => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-world-npc-')));
+  try {
+    const stdDir = path.join(dir, 'std');
+    const cacheDir = path.join(dir, 'cache');
+    const useStdBarrel = (root: string): void => {
+      replaceText(
+        path.join(root, 'assets/worlds/kepler_relay.ashfox'),
+        'import "../models/ion_sled.ashfox" as ion_sled;',
+        'import "std/asset/furniture/barrel" as barrel;',
+      );
+      replaceText(
+        path.join(root, 'assets/module/lab/colony.ashfox'),
+        'model = ion_sled;',
+        'model = barrel;',
+      );
+    };
+    const stdCfg = copyOutpost(stdDir, useStdBarrel);
+    const snap = readSnapshot(stdCfg);
+    const { result: cold, calls: coldCalls } = await observeNpcCompilerCalls(() =>
+      compileNodeBundle(snap, 'worldshot-npc', undefined, { cacheDir, offloadSingleTask: true }),
+    );
+    const coldInfo = inspectWorldNpcs(cold);
+    assert.ok(coldInfo.bindings.some((b) => b.id === 'barrel'));
+    assert.ok(!coldInfo.bindings.some((b) => b.id === 'ion_sled'));
+    const barrelBytes = cold.artifacts.find((a) => a.path.endsWith('/npcs/barrel.glb'))!.bytes;
+    assert.equal(
+      new DataView(barrelBytes.buffer, barrelBytes.byteOffset, 4).getUint32(0, true),
+      0x46546c67,
+    );
+    assert.equal(coldCalls.length, 1);
+    assert.deepEqual(
+      coldCalls[0]!.entryImports.find((imp) => imp.path === 'std/asset/furniture/barrel'),
+      { kind: 'model', path: 'std/asset/furniture/barrel' },
+    );
+    assert.equal(coldCalls[0]!.settings, undefined);
+
+    const warm = await compileNodeBundle(snap, 'worldshot-npc', undefined, {
+      cacheDir,
+      offloadSingleTask: true,
+    });
+    assert.equal(warm.bundleHash, cold.bundleHash);
+    assert.equal(warm.receipt.requestKey, cold.receipt.requestKey);
+    assert.deepEqual(warm.receipt.files, cold.receipt.files);
+    assert.deepEqual(inspectWorldNpcs(warm), coldInfo);
+
+    const overrideDir = path.join(dir, 'override');
+    const overrideCfg = copyOutpost(overrideDir, (root) => {
+      useStdBarrel(root);
+      const cfgPath = path.join(root, '.ashfoxworkspace');
+      const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
+        settings?: AshfoxSettingsOverride;
+      };
+      cfg.settings = { blocks: { tilePx: 128 } };
+      fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
+    });
+    const { result: overridden, calls: overrideCalls } = await observeNpcCompilerCalls(() =>
+      compileNodeBundle(readSnapshot(overrideCfg), 'worldshot-npc', undefined, {
+        cacheDir,
+        offloadSingleTask: true,
+        settings: { blocks: { tilePx: 64 } },
+      }),
+    );
+    assert.deepEqual(inspectWorldNpcs(overridden).actual, coldInfo.actual);
+    assert.equal(overrideCalls.length, 1);
+    assert.deepEqual(overrideCalls[0]!.settings, { blocks: { tilePx: 64 } });
+    assert.notEqual(overridden.receipt.requestKey, cold.receipt.requestKey);
+    assert.notEqual(overridden.bundleHash, cold.bundleHash);
+
+    const localCfg = copyOutpost(path.join(dir, 'local'));
+    const localInfo = inspectWorldNpcs(
+      await compileNodeBundle(readSnapshot(localCfg), 'worldshot-npc', undefined, {
+        noCache: true,
+        offloadSingleTask: true,
+      }),
+    );
+    assert.ok(localInfo.bindings.some((b) => b.id === 'ion_sled'));
+    assert.ok(!localInfo.bindings.some((b) => b.id === 'barrel'));
+
+    const noNpcCfg = copyOutpost(path.join(dir, 'none'), (root) => {
+      replaceText(
+        path.join(root, 'assets/module/lab/colony.ashfox'),
+        'flock = survey_drone;\n',
+        '',
+      );
+      replaceText(
+        path.join(root, 'assets/module/lab/colony.ashfox'),
+        'population = [orbital_pilot, trauma_tech]; vehicles = [maglev];',
+        '',
+      );
+      for (const imp of ['probe_pilot', 'field_medic', 'ion_sled', 'survey_drone']) {
+        replaceText(
+          path.join(root, 'assets/worlds/kepler_relay.ashfox'),
+          `import "../models/${imp}.ashfox" as ${imp};\n`,
+          '',
+        );
+      }
+    });
+    const noNpcInfo = inspectWorldNpcs(
+      await compileNodeBundle(readSnapshot(noNpcCfg), 'worldshot-npc', undefined, {
+        noCache: true,
+        offloadSingleTask: true,
+      }),
+    );
+    assert.deepEqual(noNpcInfo.actual, []);
+    assert.deepEqual(noNpcInfo.bindings, []);
+
+    const missingCfg = copyOutpost(path.join(dir, 'missing'), (root) => {
+      replaceText(
+        path.join(root, 'assets/worlds/kepler_relay.ashfox'),
+        'import "../models/ion_sled.ashfox" as ion_sled;\n',
+        '',
+      );
+    });
+    await assert.rejects(
+      () =>
+        compileNodeBundle(readSnapshot(missingCfg), 'worldshot-npc', undefined, { noCache: true }),
+      /missing ion_sled/,
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+verifyBundledLifeUpdate()
+  .then(verifyStdAssetWorldNpcs)
+  .catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
