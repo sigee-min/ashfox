@@ -30,12 +30,16 @@ import { subterraneanIndex } from './worldSubIndex';
 import { collectInstancedProps } from './worldScatterBatch';
 import { chunkStandingProps, getExactChunkScatters } from './worldTreeIndex';
 import { worldChunkFile } from '../../../../../../../packages/library/sdk/spec/worldManifest';
+import {
+  ASUB_WIRE,
+  readAsubSubData,
+} from '../../../../../../../packages/library/sdk/spec/worldWire';
 
 const encodeChunkSubBin = (
   product: WorldProduct,
   originX: number,
   originZ: number,
-): { readonly subRes: number; readonly spanCount: number; readonly bytes: Uint8Array } | null => {
+): { readonly spanCount: number; readonly bytes: Uint8Array } | null => {
   const { chunkQuads, chunkSize } = product.heightfield;
   const subRes = subResolution(chunkQuads);
   const sub = subterraneanIndex(product);
@@ -49,13 +53,7 @@ const encodeChunkSubBin = (
   )
     return null;
   const step = chunkSize / subRes;
-  const spans: {
-    cellIdx: number;
-    flags: number;
-    skyAccess: number;
-    floorY: number;
-    ceilingY: number;
-  }[] = [];
+  const spans: [number, number, number, number, number][] = [];
   for (let lz = 0; lz < subRes; lz += 1) {
     const wz = originZ + (lz + 0.5) * step;
     for (let lx = 0; lx < subRes; lx += 1) {
@@ -65,33 +63,34 @@ const encodeChunkSubBin = (
       const flags = sub.subFlagsAt(wx, wz);
       for (const [floorY, ceilingY] of cuts) {
         if (ceilingY - floorY < 1.8) continue;
-        spans.push({
-          cellIdx: lz * subRes + lx,
+        spans.push([
+          lz * subRes + lx,
           flags,
-          skyAccess: computePointSkyAccess(product, wx, floorY + 0.5, wz, true),
+          computePointSkyAccess(product, wx, floorY + 0.5, wz, true),
           floorY,
           ceilingY,
-        });
+        ]);
       }
     }
   }
   if (!spans.length) return null;
-  const bytes = new Uint8Array(12 + spans.length * 12);
+  const w = ASUB_WIRE;
+  const bytes = new Uint8Array(w.headerBytes + spans.length * w.recordBytes);
   const view = new DataView(bytes.buffer);
-  bytes.set([65, 83, 85, 66], 0);
-  view.setUint16(4, 1, true);
-  view.setUint16(6, subRes, true);
-  view.setUint32(8, spans.length, true);
+  bytes.set(w.magic, 0);
+  view.setUint16(w.versionOff, w.version, true);
+  view.setUint16(w.subResOff, subRes, true);
+  view.setUint32(w.countOff, spans.length, true);
   for (let i = 0; i < spans.length; i += 1) {
-    const sp = spans[i]!;
-    const off = 12 + i * 12;
-    view.setUint16(off, sp.cellIdx, true);
-    view.setUint8(off + 2, sp.flags);
-    view.setUint8(off + 3, Math.round(sp.skyAccess * 255));
-    view.setFloat32(off + 4, sp.floorY, true);
-    view.setFloat32(off + 8, sp.ceilingY, true);
+    const [cellIdx, flags, skyAccess, floorY, ceilingY] = spans[i]!;
+    const off = w.headerBytes + i * w.recordBytes;
+    view.setUint16(off + w.cellOff, cellIdx, true);
+    view.setUint8(off + w.flagsOff, flags);
+    view.setUint8(off + w.skyOff, Math.round(skyAccess * w.skyScale));
+    view.setFloat32(off + w.floorOff, floorY, true);
+    view.setFloat32(off + w.ceilingOff, ceilingY, true);
   }
-  return { subRes, spanCount: spans.length, bytes };
+  return { spanCount: spans.length, bytes };
 };
 
 export interface WorldChunkArtifact {
@@ -147,56 +146,13 @@ const collectChunkProps = (
   return { scatters, pois, allProps, customProps };
 };
 
-/** Decode only the ASUB fields needed for the shared roof query, from the very bytes shipped. */
-const shelterSubData = (sub: ReturnType<typeof encodeChunkSubBin>): WetShelterChunk['subData'] => {
-  if (!sub) return undefined;
-  const byCell = new Map<number, { floorY: number; ceilingY: number }[]>();
-  const view = new DataView(sub.bytes.buffer, sub.bytes.byteOffset, sub.bytes.byteLength);
-  for (let i = 0; i < sub.spanCount; i++) {
-    const off = 12 + i * 12;
-    const cell = view.getUint16(off, true);
-    const spans = byCell.get(cell) ?? [];
-    spans.push({
-      floorY: view.getFloat32(off + 4, true),
-      ceilingY: view.getFloat32(off + 8, true),
-    });
-    byCell.set(cell, spans);
-  }
-  return { subRes: sub.subRes, byCell };
-};
-
-const buildShelter = (
-  product: WorldProduct,
-  cx: number,
-  cz: number,
-  x: number,
-  z: number,
-  props: ReturnType<typeof collectChunkProps>,
-) => {
-  const hf = product.heightfield;
-  const colliders = buildChunkBoxColliders(
-    product,
-    x,
-    z,
-    props.allProps,
-    collectChunkOverhangColliders(product, x, z, chunkLodSteps(hf)[0]),
-  );
-  const subRaw = encodeChunkSubBin(product, x, z);
-  const subData = shelterSubData(subRaw);
-  const chunk: WetShelterChunk = {
-    cx,
-    cz,
-    boxColliders: colliders,
-    ...(subData ? { subData } : {}),
-  };
-  return { colliders, subRaw, chunk };
-};
-
 interface PreparedChunk {
   readonly originX: number;
   readonly originZ: number;
   readonly props: ReturnType<typeof collectChunkProps>;
-  readonly shelter: ReturnType<typeof buildShelter>;
+  readonly colliders: ReturnType<typeof buildChunkBoxColliders>;
+  readonly subRaw: ReturnType<typeof encodeChunkSubBin>;
+  readonly chunk: WetShelterChunk;
 }
 
 const prepareChunk = (
@@ -212,8 +168,25 @@ const prepareChunk = (
   const originX = -hf.size * 0.5 + cx * hf.chunkSize;
   const originZ = -hf.size * 0.5 + cz * hf.chunkSize;
   const props = collectChunkProps(product, cx, cz, originX, originZ);
-  const shelter = buildShelter(product, cx, cz, originX, originZ, props);
-  const prepared: PreparedChunk = { originX, originZ, props, shelter };
+  const colliders = buildChunkBoxColliders(
+    product,
+    originX,
+    originZ,
+    props.allProps,
+    collectChunkOverhangColliders(product, originX, originZ, chunkLodSteps(hf)[0]),
+  );
+  const subRaw = encodeChunkSubBin(product, originX, originZ);
+  const subData = readAsubSubData(subRaw?.bytes, (_c, _f, _s, floorY, ceilingY) => ({
+    floorY,
+    ceilingY,
+  }));
+  const chunk: WetShelterChunk = {
+    cx,
+    cz,
+    boxColliders: colliders,
+    ...(subData ? { subData } : {}),
+  };
+  const prepared: PreparedChunk = { originX, originZ, props, colliders, subRaw, chunk };
   cache.set(key, prepared);
   return prepared;
 };
@@ -222,7 +195,7 @@ const scatterSampler = (product: WorldProduct, cache: Map<string, PreparedChunk>
   const hf = product.heightfield;
   return createWetShelterSampler(hf, (cx, cz) => {
     if (cx < 0 || cz < 0 || cx >= hf.chunksPerAxis || cz >= hf.chunksPerAxis) return undefined;
-    return prepareChunk(product, cx, cz, cache).shelter.chunk;
+    return prepareChunk(product, cx, cz, cache).chunk;
   });
 };
 
@@ -230,15 +203,11 @@ const buildSubMetaArtifact = (
   product: WorldProduct,
   cx: number,
   cz: number,
-  originX: number,
-  originZ: number,
+  { originX, originZ, props, colliders, subRaw }: PreparedChunk,
   built: ReturnType<typeof prepareSingleChunkGlb>,
-  props: ReturnType<typeof collectChunkProps>,
   hBin: ReturnType<typeof encodeChunkHeightBin>,
   nav: ReturnType<typeof encodeChunkNavBin>,
-  shelter: ReturnType<typeof buildShelter>,
 ): WorldChunkDraft => {
-  const { colliders, subRaw } = shelter;
   const subPath = worldChunkFile(cx, cz, 'sub');
   const meta = collectChunkMeta(
     product,
@@ -281,23 +250,23 @@ const buildWorldChunkArtifactWithCache = (
   prepCache: Map<string, PreparedChunk>,
   settings?: AshfoxSettingsOverride,
 ): WorldChunkDraft => {
-  const { originX, originZ, props, shelter } = prepareChunk(product, cx, cz, prepCache);
-  const hBin = encodeChunkHeightBin(product, originX, originZ);
-  const nav = encodeChunkNavBin(product, originX, originZ);
+  const prepared = prepareChunk(product, cx, cz, prepCache);
+  const hBin = encodeChunkHeightBin(product, prepared.originX, prepared.originZ);
+  const nav = encodeChunkNavBin(product, prepared.originX, prepared.originZ);
   const built = prepareSingleChunkGlb(
     product,
     cx,
     cz,
-    originX,
-    originZ,
+    prepared.originX,
+    prepared.originZ,
     hBin.min,
     hBin.max,
-    props.customProps,
+    prepared.props.customProps,
     settings,
     true,
     scatterSampler(product, prepCache),
   );
-  return buildSubMetaArtifact(product, cx, cz, originX, originZ, built, props, hBin, nav, shelter);
+  return buildSubMetaArtifact(product, cx, cz, prepared, built, hBin, nav);
 };
 
 /** Compiles one terrain chunk's GLB, height bin, nav bin, and metadata. */

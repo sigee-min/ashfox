@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import * as THREE from 'three';
 import { generateRuntimeSdk } from '../../src';
 import { buildGodotWire, buildUnityWire } from '../../src/sdk/worldWire';
@@ -16,6 +20,21 @@ import {
 } from '../support/nativewire/native';
 import { ambienceManifestCases } from '../support/worldcases';
 import { GAME_WIRE_LIMITS } from '../../../../packages/library/sdk/spec/gameManifest';
+import {
+  queryChunkOccluderTop,
+  queryChunkWetExposure,
+  type WetShelterChunk,
+} from '../../../../packages/library/sdk/spec/wetness';
+import { readAsubSubData } from '../../../../packages/library/sdk/spec/worldWire';
+import {
+  decodeAshfoxSubSpans,
+  queryChunkWalkableAt,
+  sampleSubVerticalSpanAt,
+} from '../../../../packages/library/sdk/three/core/worldSubQuery';
+import type {
+  AshfoxWorldChunkHandle,
+  AshfoxWorldManifest,
+} from '../../../../packages/library/sdk/three/core/worldTypes';
 
 type Doc = Record<string, unknown>;
 const MANIFEST_URL = 'https://fixture.invalid/manifest.json';
@@ -241,6 +260,286 @@ const testSoundDuration = async (): Promise<SoundDurationVectors> => {
   return { acceptedJson: json, expectedJson: JSON.stringify(expected), rejectedJsons };
 };
 
+const makeAsub = (
+  subRes: number,
+  records: readonly (readonly [number, number, number, number, number])[],
+  patch?: { magic?: readonly number[]; version?: number; count?: number; bytes?: number },
+): Uint8Array => {
+  const count = patch?.count ?? records.length;
+  const buf = new Uint8Array(patch?.bytes ?? 12 + records.length * 12);
+  const view = new DataView(buf.buffer);
+  buf.set(patch?.magic ?? [65, 83, 85, 66], 0);
+  if (buf.byteLength >= 6) view.setUint16(4, patch?.version ?? 1, true);
+  if (buf.byteLength >= 8) view.setUint16(6, subRes, true);
+  if (buf.byteLength >= 12) view.setUint32(8, count, true);
+  records.forEach(([cell, flags, sky, floorY, ceilY], i) => {
+    const o = 12 + i * 12;
+    if (o + 12 > buf.byteLength) return;
+    view.setUint16(o, cell, true);
+    view.setUint8(o + 2, flags);
+    view.setUint8(o + 3, sky);
+    view.setFloat32(o + 4, floorY, true);
+    view.setFloat32(o + 8, ceilY, true);
+  });
+  return buf;
+};
+
+const testAsubConformance = (tools: ReturnType<typeof nativeTools>): void => {
+  const records: readonly (readonly [number, number, number, number, number])[] = [
+    [0, 3, 64, 1.3, 5.7],
+    [0, 5, 191, -8.25, -3.1],
+    [3, 0, 255, 2.5, 6.2],
+  ];
+  const valid = makeAsub(2, records);
+  const empty = makeAsub(2, []);
+  const invalid: readonly (readonly [string, Uint8Array])[] = [
+    ['empty', new Uint8Array(0)],
+    ['short header 1', new Uint8Array(1)],
+    ['short header 11', new Uint8Array(11)],
+    ['bad magic 0', makeAsub(2, [], { magic: [66, 83, 85, 66] })],
+    ['bad magic 1', makeAsub(2, [], { magic: [65, 84, 85, 66] })],
+    ['bad magic 2', makeAsub(2, [], { magic: [65, 83, 86, 66] })],
+    ['bad magic 3', makeAsub(2, [], { magic: [65, 83, 85, 67] })],
+    ['version 0', makeAsub(2, [], { version: 0 })],
+    ['version 2', makeAsub(2, [], { version: 2 })],
+    ['subRes 0', makeAsub(0, [])],
+    ['truncated count 1 at 12', makeAsub(2, [], { count: 1, bytes: 12 })],
+    ['truncated count 1 at 23', makeAsub(2, [], { count: 1, bytes: 23 })],
+    ['truncated count 3 at 47', makeAsub(2, records, { count: 3, bytes: 47 })],
+    ['overflow count int32', makeAsub(2, [], { count: 0x15555556, bytes: 12 })],
+    ['overflow count u32max', makeAsub(2, [], { count: 0xffffffff, bytes: 12 })],
+  ];
+  const f32 = Math.fround;
+  assert.equal(
+    readAsubSubData(undefined, () => 0),
+    undefined,
+  );
+  assert.equal(decodeAshfoxSubSpans(undefined), undefined);
+  for (const [label, bytes] of invalid) {
+    assert.equal(
+      readAsubSubData(bytes, () => 0),
+      undefined,
+      `spec reject ${label}`,
+    );
+    assert.equal(decodeAshfoxSubSpans(bytes), undefined, `three reject ${label}`);
+  }
+  const emptyDecoded = decodeAshfoxSubSpans(empty);
+  assert.equal(emptyDecoded?.subRes, 2);
+  assert.equal(emptyDecoded?.byCell.size, 0);
+
+  const padded = new Uint8Array(valid.byteLength + 7);
+  padded.set(valid, 3);
+  const subData = decodeAshfoxSubSpans(padded.subarray(3, 3 + valid.byteLength))!;
+  assert.equal(subData.subRes, 2);
+  assert.deepEqual(subData.byCell.get(0), [
+    {
+      cellIdx: 0,
+      walkable: true,
+      portal: true,
+      road: false,
+      skyAccess: 64 / 255,
+      floorY: f32(1.3),
+      ceilingY: f32(5.7),
+    },
+    {
+      cellIdx: 0,
+      walkable: true,
+      portal: false,
+      road: true,
+      skyAccess: 191 / 255,
+      floorY: f32(-8.25),
+      ceilingY: f32(-3.1),
+    },
+  ]);
+  assert.deepEqual(subData.byCell.get(3), [
+    {
+      cellIdx: 3,
+      walkable: false,
+      portal: false,
+      road: false,
+      skyAccess: 1,
+      floorY: f32(2.5),
+      ceilingY: f32(6.2),
+    },
+  ]);
+
+  const manifest: AshfoxWorldManifest = {
+    schemaVersion: 1,
+    id: 'asub_fixture',
+    size: 64,
+    chunkSize: 64,
+    chunksPerAxis: 1,
+    seaLevel: 0,
+    heightMin: -10,
+    heightMax: 10,
+    heightBin: {
+      layout: 'column_top_u16',
+      samplesPerAxis: 2,
+      spacing: 32,
+      decodeMin: -10,
+      decodeMax: 10,
+    },
+    chunks: [],
+  };
+  const shelter = readAsubSubData(valid, (_c, _f, _s, floorY, ceilingY) => ({
+    floorY,
+    ceilingY,
+  }))!;
+  const shelterChunk: WetShelterChunk = { cx: 0, cz: 0, boxColliders: [], subData: shelter };
+  assert.equal(queryChunkWetExposure(shelterChunk, manifest, -16, 2.0, -16), 0);
+  assert.equal(queryChunkWetExposure(shelterChunk, manifest, -16, -6.0, -16), 0);
+  assert.equal(queryChunkWetExposure(shelterChunk, manifest, -16, 10.0, -16), 1);
+  assert.equal(queryChunkWetExposure(shelterChunk, manifest, 16, 2.0, -16), 1);
+  assert.equal(queryChunkOccluderTop(shelterChunk, manifest, -16, -16), f32(5.7));
+  assert.equal(queryChunkOccluderTop(shelterChunk, manifest, 16, -16), -Infinity);
+
+  const threeChunk: AshfoxWorldChunkHandle = {
+    cx: 0,
+    cz: 0,
+    root: new THREE.Object3D(),
+    boxColliders: [],
+    meta: {
+      cx: 0,
+      cz: 0,
+      boundsMin: [-32, -10, -32],
+      boundsMax: [32, 10, 32],
+      heightMin: -10,
+      heightMax: 10,
+    },
+    subData,
+  };
+  const upper = sampleSubVerticalSpanAt(threeChunk, manifest, -16, -16, 2.0)!;
+  assert.equal(upper.subterranean, true);
+  assert.equal(upper.floorY, f32(1.3));
+  assert.equal(upper.skyAccess, 64 / 255);
+  const lower = sampleSubVerticalSpanAt(threeChunk, manifest, -16, -16, -6.0)!;
+  assert.equal(lower.floorY, f32(-8.25));
+  assert.equal(lower.skyAccess, 191 / 255);
+  assert.equal(queryChunkWalkableAt(threeChunk, manifest, -16, -16, 2.0), true);
+  assert.equal(queryChunkWalkableAt(threeChunk, manifest, 16, 16, 3.0), false);
+
+  if (!tools.command && !tools.framework) return;
+  const payload = JSON.stringify({
+    valid: Buffer.from(valid).toString('base64'),
+    empty: Buffer.from(empty).toString('base64'),
+    invalid: invalid.map(([label, bytes]) => ({
+      label,
+      b64: Buffer.from(bytes).toString('base64'),
+    })),
+    f0: f32(1.3),
+    c0: f32(5.7),
+    f1: f32(-8.25),
+    c1: f32(-3.1),
+    f2: f32(2.5),
+    c2: f32(6.2),
+  });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-native-asub-'));
+  const runChecked = (cmd: string, args: string[]) => {
+    const res = spawnSync(cmd, args, { cwd: dir, encoding: 'utf8', timeout: 120000 });
+    assert.ifError(res.error);
+    assert.equal(res.status, 0, `${cmd}: ${res.stdout}\n${res.stderr}`);
+  };
+  try {
+    fs.writeFileSync(path.join(dir, 'asub.json'), payload);
+    if (tools.command) {
+      fs.writeFileSync(
+        path.join(dir, 'project.godot'),
+        'config_version=5\n[application]\nconfig/name="Ashfox ASUB"\n',
+      );
+      for (const file of generateRuntimeSdk('godot')) {
+        fs.writeFileSync(path.join(dir, file.fileName), file.content);
+      }
+      fs.writeFileSync(
+        path.join(dir, 'asub_check.gd'),
+        `extends SceneTree
+func _initialize() -> void:
+\tvar doc = JSON.parse_string(FileAccess.get_file_as_string("res://asub.json"))
+\tvar got: Dictionary = AshfoxRuntime.AshfoxWorldHandle._decode_sub_spans(Marshalls.base64_to_raw(doc["valid"]))
+\tvar ok: bool = int(got.get("subRes", -1)) == 2 and got.get("byCell", {}).has(0) and got.get("byCell", {}).has(3)
+\tif ok:
+\t\tvar c0: Array = got["byCell"][0]
+\t\tvar c3: Array = got["byCell"][3]
+\t\tok = c0.size() == 2 and c3.size() == 1
+\t\tok = ok and c0[0]["walkable"] == true and c0[0]["portal"] == true and c0[0]["road"] == false
+\t\tok = ok and c0[1]["walkable"] == true and c0[1]["portal"] == false and c0[1]["road"] == true
+\t\tok = ok and c3[0]["walkable"] == false and c3[0]["portal"] == false and c3[0]["road"] == false
+\t\tok = ok and absf(float(c0[0]["skyAccess"]) - 64.0 / 255.0) < 1e-6 and absf(float(c0[1]["skyAccess"]) - 191.0 / 255.0) < 1e-6 and float(c3[0]["skyAccess"]) == 1.0
+\t\tok = ok and absf(float(c0[0]["floorY"]) - float(doc["f0"])) < 1e-5 and absf(float(c0[0]["ceilingY"]) - float(doc["c0"])) < 1e-5
+\t\tok = ok and absf(float(c0[1]["floorY"]) - float(doc["f1"])) < 1e-5 and absf(float(c0[1]["ceilingY"]) - float(doc["c1"])) < 1e-5
+\t\tok = ok and absf(float(c3[0]["floorY"]) - float(doc["f2"])) < 1e-5 and absf(float(c3[0]["ceilingY"]) - float(doc["c2"])) < 1e-5
+\tvar emp: Dictionary = AshfoxRuntime.AshfoxWorldHandle._decode_sub_spans(Marshalls.base64_to_raw(doc["empty"]))
+\tok = ok and int(emp.get("subRes", -1)) == 2 and emp.get("byCell", {}).is_empty()
+\tfor item in doc["invalid"]:
+\t\tvar raw := PackedByteArray() if String(item["b64"]).is_empty() else Marshalls.base64_to_raw(item["b64"])
+\t\tok = ok and AshfoxRuntime.AshfoxWorldHandle._decode_sub_spans(raw).is_empty()
+\tquit(0 if ok else 1)
+`,
+      );
+      runChecked(tools.command, ['--headless', '--editor', '--path', dir, '--import', '--quit']);
+      runChecked(tools.command, [
+        '--headless',
+        '--path',
+        dir,
+        '--script',
+        'asub_check.gd',
+        '--quit-after',
+        '200',
+      ]);
+    }
+    if (tools.framework) {
+      const fixtureDir = path.join(__dirname, 'fixtures/gamewire');
+      fs.writeFileSync(
+        path.join(dir, 'NuGet.Config'),
+        '<configuration><packageSources><clear /></packageSources></configuration>',
+      );
+      fs.writeFileSync(
+        path.join(dir, 'Asub.csproj'),
+        `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>${tools.framework}</TargetFramework><RestoreSources></RestoreSources><NuGetAudit>false</NuGetAudit></PropertyGroup></Project>`,
+      );
+      fs.writeFileSync(
+        path.join(dir, 'UnityStubs.cs'),
+        fs.readFileSync(path.join(fixtureDir, 'UnityStubs.cs')),
+      );
+      for (const file of generateRuntimeSdk('unity')) {
+        if (file.fileName.endsWith('.cs')) {
+          fs.writeFileSync(path.join(dir, file.fileName), file.content);
+        }
+      }
+      fs.writeFileSync(
+        path.join(dir, 'Program.cs'),
+        `using System;
+using System.IO;
+using System.Reflection;
+using System.Text.Json;
+using Ashfox.Runtime;
+using var doc = JsonDocument.Parse(File.ReadAllText("asub.json"));
+var r = doc.RootElement;
+var m = typeof(AshfoxWorldHandle).GetMethod("DecodeSubSpans", BindingFlags.NonPublic | BindingFlags.Static);
+if (m == null) throw new Exception("missing DecodeSubSpans");
+AshfoxSubChunkData Dec(string b64) => (AshfoxSubChunkData)m.Invoke(null, new object[] { Convert.FromBase64String(b64) });
+void Eq(bool ok, string msg) { if (!ok) throw new Exception(msg); }
+var got = Dec(r.GetProperty("valid").GetString());
+Eq(got != null && got.subRes == 2 && got.byCell[0].Count == 2 && got.byCell[3].Count == 1, "valid shape");
+var a = got.byCell[0][0]; var b = got.byCell[0][1]; var c = got.byCell[3][0];
+Eq(a.walkable && a.portal && !a.road && b.walkable && !b.portal && b.road && !c.walkable && !c.portal && !c.road, "flags");
+Eq(a.skyAccess == 64 / 255f && b.skyAccess == 191 / 255f && c.skyAccess == 1f, "sky");
+Eq(a.floorY == (float)r.GetProperty("f0").GetDouble() && a.ceilingY == (float)r.GetProperty("c0").GetDouble(), "span0");
+Eq(b.floorY == (float)r.GetProperty("f1").GetDouble() && b.ceilingY == (float)r.GetProperty("c1").GetDouble(), "span1");
+Eq(c.floorY == (float)r.GetProperty("f2").GetDouble() && c.ceilingY == (float)r.GetProperty("c2").GetDouble(), "span2");
+var emp = Dec(r.GetProperty("empty").GetString());
+Eq(emp != null && emp.subRes == 2 && emp.byCell.Count == 0, "empty");
+Eq(m.Invoke(null, new object[] { null }) == null, "null");
+foreach (var item in r.GetProperty("invalid").EnumerateArray())
+  Eq(Dec(item.GetProperty("b64").GetString()) == null, item.GetProperty("label").GetString());
+`,
+      );
+      runChecked('dotnet', ['run', '--project', 'Asub.csproj']);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 const testManifestParity = async (): Promise<void> => {
   const gd = buildGodotWire();
   const cs = buildUnityWire();
@@ -260,6 +559,7 @@ const testManifestParity = async (): Promise<void> => {
   assert.notEqual(gdMutant, gd);
   assert.notEqual(csMutant, cs);
   const tools = nativeTools();
+  testAsubConformance(tools);
   checkNativeWire(tools, gd, cs, cases, ambienceManifestCases, {
     gdMutant,
     csMutant,
