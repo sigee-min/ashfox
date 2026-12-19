@@ -49,6 +49,46 @@ assert.equal(
   true,
 );
 
+// 1b. Buffer mutation, index replacement & interleaved updates refresh the grid and stationary camera.
+const bufMesh = mkW('buf_LOD0', 0);
+const bufCtrl = createAshfoxUnderwaterController(undefined, bounds);
+const bufSet = new Set([bufMesh]);
+const bufScene = new THREE.Scene();
+const bufCam = new THREE.PerspectiveCamera(46, 1, 0.25, 1000);
+bufCam.position.set(0, 1, 0);
+assert.equal(bufCtrl.refreshMeshes(bufSet, 0), true);
+assert.equal(bufCtrl.updateUnderwater(bufScene, bufCam, new Set(), 0.5), 0);
+bufMesh.geometry.translate(0, 3, 0);
+assert.equal(bufCtrl.refreshMeshes(bufSet, 0), true);
+const freshCtrl = createAshfoxUnderwaterController(undefined, bounds);
+freshCtrl.refreshMeshes(bufSet, 0);
+assert.deepEqual(
+  resolveCameraWaterSample(bufCtrl.getWaterGrid(), bufCam.position, 0),
+  resolveCameraWaterSample(freshCtrl.getWaterGrid(), bufCam.position, 0),
+);
+assert.equal(resolveCameraWaterSample(bufCtrl.getWaterGrid(), bufCam.position, 0).waterY, 3);
+assert.equal(bufCtrl.updateUnderwater(bufScene, bufCam, new Set(), 0.5), 1);
+assert.equal(bufCtrl.refreshMeshes(bufSet, 0), false);
+bufMesh.geometry.setIndex(new THREE.BufferAttribute(new Uint16Array([0, 0, 0]), 1));
+assert.equal(bufCtrl.refreshMeshes(bufSet, 0), true);
+assert.equal(resolveCameraWaterSample(bufCtrl.getWaterGrid(), bufCam.position, 0).submerged, false);
+assert.equal(bufCtrl.updateUnderwater(bufScene, bufCam, new Set(), 0.5), 0);
+assert.equal(bufCtrl.refreshMeshes(bufSet, 0), false);
+const ib = new THREE.InterleavedBuffer(new Float32Array([-4, 0, -4, 8, 0, -4, -4, 0, 8]), 3);
+bufMesh.geometry.setAttribute('position', new THREE.InterleavedBufferAttribute(ib, 3, 0));
+bufMesh.geometry.setIndex([0, 2, 1]);
+assert.equal(bufCtrl.refreshMeshes(bufSet, 0), true);
+assert.equal(bufCtrl.updateUnderwater(bufScene, bufCam, new Set(), 0.5), 0);
+ib.array[1] = ib.array[4] = ib.array[7] = 3;
+ib.needsUpdate = true;
+assert.equal(bufCtrl.refreshMeshes(bufSet, 0), true);
+assert.equal(bufCtrl.updateUnderwater(bufScene, bufCam, new Set(), 0.5), 1);
+assert.equal(bufCtrl.refreshMeshes(bufSet, 0), false);
+bufCtrl.dispose(bufScene);
+freshCtrl.dispose(bufScene);
+bufMesh.geometry.dispose();
+(bufMesh.material as THREE.Material).dispose();
+
 // 2. Atmosphere + mounted water lifecycle & underwater state transitions.
 const scene = new THREE.Scene();
 const root = new THREE.Group();
