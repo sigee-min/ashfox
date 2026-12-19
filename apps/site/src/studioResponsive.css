@@ -1,0 +1,117 @@
+/* ---------- Responsive ---------- */
+@media (max-width: 1079px) {
+  .studio-bar {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      'title tools'
+      'chips chips';
+  }
+
+  .studio-tools {
+    justify-content: flex-end;
+  }
+
+  .studio-detail {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+    min-height: 0;
+  }
+
+  .detail-stage {
+    height: min(68svh, 620px);
+    min-height: 380px;
+  }
+
+  .studio-panel {
+    border-top: 1px solid var(--line-soft);
+    border-left: 0;
+  }
+
+  .panel-body {
+    overflow: visible;
+  }
+
+  .panel-code {
+    max-height: 560px;
+  }
+}
+
+@media (max-width: 720px) {
+  .studio-head {
+    position: static;
+  }
+
+  .studio-bar {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'title'
+      'tools'
+      'chips';
+  }
+
+  .studio-tools {
+    width: 100%;
+  }
+
+  .studio-search {
+    flex: 1 1 auto;
+    width: auto;
+  }
+
+  .studio-search kbd,
+  .asset-card-kicker,
+  .motion-bar .segmented-strip,
+  .spectator-keys {
+    display: none;
+  }
+
+  .asset-grid {
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 10px;
+  }
+
+  .studio-gallery {
+    padding-top: 14px;
+  }
+
+  .hud-pill button {
+    padding: 0 8px;
+  }
+
+  .motion-bar {
+    flex-wrap: wrap;
+  }
+
+  .motion-clips {
+    max-width: 100%;
+  }
+}
+
+@keyframes studio-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes studio-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes studio-shimmer {
+  from {
+    background-position: 120% 0;
+  }
+
+  to {
+    background-position: -120% 0;
+  }
+}
+
+@keyframes studio-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}

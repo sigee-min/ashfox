@@ -14,7 +14,17 @@ const require = createRequire(import.meta.url);
 const { readWorldManifest } = require('../../../../packages/library/sdk/spec/worldManifest.ts');
 const execFileAsync = promisify(execFile);
 
-const CSS_FILES = ['tokens.css', 'shell.css', 'landing.css', 'studio.css', 'docs.css'];
+const CSS_FILES = [
+  'tokens.css',
+  'shell.css',
+  'landing.css',
+  'studio.css',
+  'studioGallery.css',
+  'studioStage.css',
+  'studioInspector.css',
+  'studioResponsive.css',
+  'docs.css',
+];
 const JS_TAIL_FILES = ['viewerReady.js', 'landing.js', 'docs-client.js'];
 
 const shortHash = (bytes) => createHash('sha256').update(bytes).digest('hex').slice(0, 12);
@@ -68,7 +78,8 @@ const writeWorldWindow = async (outputRoot, entry, { chunkSpan, diorama }) => {
   const hi = lo + chunkSpan - 1;
   const half = manifest.size / 2;
   const edge = (index) => index * manifest.chunkSize - half;
-  const inside = ([x, , z]) => x >= edge(lo) && x <= edge(hi + 1) && z >= edge(lo) && z <= edge(hi + 1);
+  const inside = ([x, , z]) =>
+    x >= edge(lo) && x <= edge(hi + 1) && z >= edge(lo) && z <= edge(hi + 1);
   const settlements = (manifest.settlements ?? [])
     .map((s) => ({ ...s, placements: (s.placements ?? []).filter((p) => inside(p.position)) }))
     .filter((s) => s.placements.length);
@@ -89,7 +100,8 @@ const writeWorldWindows = async (outputRoot, catalog, assets) => {
   assets.worldWindows = {};
   for (const world of WINDOWED_WORLDS) {
     const entry = catalog.find((item) => item.id === world.id);
-    if (entry?.outputHref) assets.worldWindows[world.id] = await writeWorldWindow(outputRoot, entry, world);
+    if (entry?.outputHref)
+      assets.worldWindows[world.id] = await writeWorldWindow(outputRoot, entry, world);
   }
 };
 
