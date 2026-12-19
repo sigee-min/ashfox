@@ -4,14 +4,13 @@ import type {
   WorldModelBinding,
   AshfoxSettingsOverride,
   DirectoryFile,
-  DirectoryWorkspace,
   GlbPerformanceMetrics,
   ModelDamageStateMeta,
   StructureAuditReport,
   WorkspaceCueModelTarget,
   WorkspaceEntrySelector,
-  parseWorldSource,
 } from '@ashfox/engine-core/exports/nonWorld';
+import type { WorldImportOwner, WorldImportSources } from './worldImports';
 import {
   BuildFailure,
   type Artifact,
@@ -65,7 +64,7 @@ export type NonWorldWorkerTaskInput =
   | (TargetTaskBase & { readonly kind: 'build-model'; readonly damageState?: ModelDamageStateMeta })
   | (TargetTaskBase & { readonly kind: 'build-vfx' });
 
-interface BuildWorldTaskInput extends TargetTaskBase {
+export interface BuildWorldTaskInput extends TargetTaskBase {
   readonly kind: 'build-world';
   readonly settings?: AshfoxSettingsOverride;
   readonly chunkWorkers?: number;
@@ -87,9 +86,10 @@ type BuildEntryReply = {
   };
 }[WorkerBuildKind];
 
-interface BuildWorldReply {
+export interface BuildWorldReply {
   readonly kind: 'build-world';
   readonly models: readonly WorldModelBinding[];
+  readonly entryImports: WorldImportOwner['source']['entryImports'];
   readonly productKind: 'world';
   readonly metadata: MetadataByKind['world'];
   readonly targets: readonly { readonly targetName: string; readonly files: readonly Artifact[] }[];
@@ -113,14 +113,12 @@ export type NonWorldWorkerTaskResult =
 
 export type EntryWorkerTaskResult = NonWorldWorkerTaskResult | BuildWorldReply;
 
-export type WorldNpcCompilerFactory = (signal?: AbortSignal) => (
-  world: { readonly source: Pick<ReturnType<typeof parseWorldSource>, 'id' | 'entryImports'> },
+export type WorldNpcCompilerFactory = (
+  signal?: AbortSignal,
+) => (
+  world: WorldImportOwner,
   models: readonly WorldModelBinding[],
-  sources: {
-    readonly sourcePath: string;
-    readonly files: readonly DirectoryFile[];
-    readonly workspace: DirectoryWorkspace;
-  },
+  sources: WorldImportSources,
 ) => Promise<readonly Artifact[]>;
 
 export interface DomainBuildExecutor {

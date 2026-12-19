@@ -1,20 +1,18 @@
 import { markAsUntransferable } from 'node:worker_threads';
 import {
   worldModelBindings,
-  type WorldModelBinding,
   type AshfoxSettingsOverride,
   type DirectoryFile,
 } from '@ashfox/engine-core/exports/nonWorld';
 import { evaluateWorldAudit, prepareWorldWorkspaceEntry } from '@ashfox/engine-core/exports/world';
 import { failureFromDiagnostics } from '../bundle/failure';
-import type { Artifact, MetadataByKind } from '../bundle/contract';
-import type { DeliveryTarget } from '../bundle/delivery/contract';
 import {
   PRODUCT_DELIVERY_REGISTRY,
   deliverAuditedTarget,
   prepareProductDelivery,
   type ProductByKind,
 } from '../bundle/delivery/registry';
+import type { BuildWorldReply, BuildWorldTaskInput } from './workerCore';
 import { compileWorldBundleParallel } from './worldChunkPool';
 
 const buildWorldEntryProduct = async (
@@ -50,19 +48,7 @@ const buildWorldEntryProduct = async (
   };
 };
 
-export const runBuildWorldTask = async (task: {
-  readonly configuration: string;
-  readonly files: readonly DirectoryFile[];
-  readonly targets: readonly DeliveryTarget[];
-  readonly settings?: AshfoxSettingsOverride;
-  readonly chunkWorkers?: number;
-}): Promise<{
-  readonly kind: 'build-world';
-  readonly models: readonly WorldModelBinding[];
-  readonly productKind: 'world';
-  readonly metadata: MetadataByKind['world'];
-  readonly targets: readonly { readonly targetName: string; readonly files: readonly Artifact[] }[];
-}> => {
+export const runBuildWorldTask = async (task: BuildWorldTaskInput): Promise<BuildWorldReply> => {
   const product = await buildWorldEntryProduct(
     task.configuration,
     task.files,
@@ -84,6 +70,7 @@ export const runBuildWorldTask = async (task: {
   return {
     kind: 'build-world',
     models: worldModelBindings(product.world.worldState.life),
+    entryImports: product.world.source.entryImports.map(({ kind, path }) => ({ kind, path })),
     productKind: 'world',
     metadata: PRODUCT_DELIVERY_REGISTRY.world.buildMetadata(product),
     targets,

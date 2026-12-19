@@ -1,5 +1,4 @@
 import {
-  parseWorldSource,
   readDirectoryWorkspace,
   type AshfoxSettingsOverride,
   type StructureAuditReport,
@@ -168,7 +167,7 @@ const buildEntryTask = (
 type BuildReply = EntryWorkerTaskResult;
 type CompleteEntryReply =
   | Extract<BuildReply, { kind: 'build-entry' }>
-  | (Omit<Extract<BuildReply, { kind: 'build-world' }>, 'kind' | 'models'> & {
+  | (Omit<Extract<BuildReply, { kind: 'build-world' }>, 'kind' | 'models' | 'entryImports'> & {
       readonly kind: 'build-entry';
       readonly cueSummary?: never;
       readonly warnings?: never;
@@ -182,19 +181,20 @@ const attachWorldNpcArtifacts = async (
   reply: BuildReply,
   entry: PlannedEntry,
   compileNpcs: ReturnType<WorldNpcCompilerFactory> | undefined,
+  settings?: AshfoxSettingsOverride,
 ): Promise<CompleteReply> => {
   if (reply.kind !== 'build-world') return reply;
   if (!compileNpcs) {
     throw new BuildFailure('build.worker', 'World build entry missing NPC compiler', 3);
   }
-  const source = entry.files.find((f) => f.path === entry.sourcePath)!;
   const npcs = await compileNpcs(
-    { source: parseWorldSource(source.source, source.path) },
+    { source: { id: entry.entry.entryName, entryImports: reply.entryImports } },
     reply.models,
     {
       sourcePath: entry.sourcePath,
       files: entry.files,
       workspace: readDirectoryWorkspace(entry.subConfigJson),
+      ...(settings ? { settings } : {}),
     },
   );
   return {
@@ -268,7 +268,9 @@ const resolveUncachedOtherBuilds = async (
   const replies = await pool.run(tasks, executor.executeWorkerTask, signal);
   const compileNpcs = executor.createWorldNpcCompiler?.(signal);
   const complete = await Promise.all(
-    replies.map((reply, idx) => attachWorldNpcArtifacts(reply, uncachedOther[idx]!, compileNpcs)),
+    replies.map((reply, idx) =>
+      attachWorldNpcArtifacts(reply, uncachedOther[idx]!, compileNpcs, settings),
+    ),
   );
   assertNotAborted(signal);
   uncachedOther.forEach((entry, idx) =>
