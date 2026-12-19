@@ -1,8 +1,7 @@
-import { suggestionText } from '@ashfox/internal-contracts';
+import { compareText, suggestionText } from '@ashfox/internal-contracts';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { BuildFailure, loadBundledStdLibrary } from '@ashfox/asset-build';
-import { compareText } from '@ashfox/internal-contracts';
 import {
   describeVirtualModule,
   filterVirtualLibraries,
@@ -19,108 +18,21 @@ import {
 import { formatCliResult } from '../onboarding/cli';
 import {
   formatModuleListText,
-  formatWorkspaceImports,
   formatNamespacesText,
   formatSearchResultsText,
+  formatWorkspaceImports,
   toModuleDetail,
   toModuleSummary,
   toSearchMatchSummary,
-  type LibraryModuleSummary,
-  type LibraryNamespaceSummary,
 } from './format';
 import { buildLibraryCatalog } from './catalog';
 
 const DEFAULT_EJECT_DIR = 'assets/module';
 const DEFAULT_SEARCH_LIMIT = 20;
 const LIBRARY_NAMESPACE = 'std';
-
-interface LibraryFlags {
-  readonly supplied: Set<LibraryOptionFlag>;
-  json: boolean;
-  force: boolean;
-  toDir?: string;
-  workspaces: string[];
-  domain?: string;
-  kind?: string;
-  limit?: number;
-}
-
-interface ResolvedLibraryPositionals {
-  readonly action: LibraryAction;
-  readonly namespace?: string;
-  readonly target?: string;
-}
-
-interface ParsedLibraryArgs extends ResolvedLibraryPositionals {
-  readonly toDir: string;
-  readonly force: boolean;
-  readonly json: boolean;
-  readonly workspaces: readonly string[];
-  readonly domain?: string;
-  readonly kind?: string;
-  readonly limit?: number;
-}
-
 const USAGE = `Usage: ${Object.values(LIBRARY_ACTIONS)
   .map((spec) => spec.usage)
   .join(' | ')}`;
-
-const isLibraryOptionFlag = (value: string): value is LibraryOptionFlag =>
-  Object.hasOwn(LIBRARY_OPTIONS, value);
-
-const readOptionValue = (args: readonly string[], index: number, flag: string): string => {
-  const val = args[index + 1];
-  if (!val || val.startsWith('--')) {
-    throw new BuildFailure('cli.arguments', `Missing value after ${flag}`, 2);
-  }
-  return val;
-};
-
-const readPositiveIntOption = (args: readonly string[], index: number, flag: string): number => {
-  const parsed = Number(readOptionValue(args, index, flag));
-  if (!Number.isInteger(parsed) || parsed < 1) {
-    throw new BuildFailure(
-      'cli.arguments',
-      `Invalid ${flag} value; expected a positive integer`,
-      2,
-    );
-  }
-  return parsed;
-};
-
-const readLibraryFlag = (args: readonly string[], index: number, state: LibraryFlags): number => {
-  const arg = args[index]!;
-  if (!isLibraryOptionFlag(arg)) {
-    throw new BuildFailure('cli.arguments', `Unknown option "${arg}" for ashfox library`, 2);
-  }
-  if (!LIBRARY_OPTIONS[arg].repeatable && state.supplied.has(arg)) {
-    throw new BuildFailure('cli.arguments', `Duplicate ${arg}`, 2);
-  }
-  state.supplied.add(arg);
-  if (arg === '--json') {
-    state.json = true;
-    return index;
-  }
-  if (arg === '--force') {
-    state.force = true;
-    return index;
-  }
-  if (arg === '--to') {
-    state.toDir = readOptionValue(args, index, '--to');
-    return index + 1;
-  }
-  if (arg === '--workspace') {
-    state.workspaces.push(readOptionValue(args, index, '--workspace'));
-    return index + 1;
-  }
-  if (arg === '--domain' || arg === '--kind') {
-    state[arg === '--domain' ? 'domain' : 'kind'] = readOptionValue(args, index, arg);
-    return index + 1;
-  }
-  state.limit = readPositiveIntOption(args, index, '--limit');
-  return index + 1;
-};
-
 const NAMESPACED_ARITY: Readonly<
   Record<Exclude<LibraryAction, 'namespaces'>, readonly [number, number]>
 > = Object.freeze({
@@ -131,82 +43,78 @@ const NAMESPACED_ARITY: Readonly<
   eject: [3, 3],
 });
 
-const resolveLibraryPositionals = (positionals: readonly string[]): ResolvedLibraryPositionals => {
-  if (positionals.length === 0 || (positionals.length === 1 && positionals[0] === 'list')) {
+const resolveLibraryPositionals = (
+  positionals: readonly string[],
+): { action: LibraryAction; namespace?: string; target?: string } => {
+  if (positionals.length === 0 || (positionals.length === 1 && positionals[0] === 'list'))
     return { action: 'namespaces' };
-  }
   if (positionals[0] === 'search') {
     if (positionals.length !== 2) throw new BuildFailure('cli.arguments', USAGE, 2);
     return { action: 'search', target: positionals[1] };
   }
   const [namespace, sub, target] = positionals;
-  if (sub && Object.hasOwn(NAMESPACED_ARITY, sub)) {
-    const action = sub as Exclude<LibraryAction, 'namespaces'>;
-    const [minLen, maxLen] = NAMESPACED_ARITY[action];
-    if (positionals.length >= minLen && positionals.length <= maxLen) {
-      return { action, namespace, target };
-    }
-  }
-  throw new BuildFailure('cli.arguments', USAGE, 2);
+  if (!sub || !Object.hasOwn(NAMESPACED_ARITY, sub))
+    throw new BuildFailure('cli.arguments', USAGE, 2);
+  const action = sub as Exclude<LibraryAction, 'namespaces'>;
+  const [minLen, maxLen] = NAMESPACED_ARITY[action];
+  if (positionals.length < minLen || positionals.length > maxLen)
+    throw new BuildFailure('cli.arguments', USAGE, 2);
+  return { action, namespace, target };
 };
 
-const assertAllowedOptions = (
-  action: LibraryAction,
-  supplied: ReadonlySet<LibraryOptionFlag>,
-): void => {
-  const allowed = LIBRARY_ACTIONS[action].options;
-  for (const flag of supplied) {
-    if (!allowed.includes(flag)) {
-      throw new BuildFailure('cli.arguments', USAGE, 2);
-    }
-  }
-};
-
-const parseLibraryArgs = (args: readonly string[]): ParsedLibraryArgs => {
-  const flags: LibraryFlags = {
-    supplied: new Set(),
-    json: false,
-    force: false,
-    workspaces: [],
-  };
+const parseLibraryArgs = (args: readonly string[]) => {
+  const supplied = new Set<LibraryOptionFlag>();
+  const workspaces: string[] = [];
   const positionals: string[] = [];
+  let json = false;
+  let force = false;
+  let toDir = DEFAULT_EJECT_DIR;
+  let domain: string | undefined;
+  let kind: string | undefined;
+  let limit = DEFAULT_SEARCH_LIMIT;
   for (let i = 1; i < args.length; i += 1) {
     const arg = args[i]!;
-    if (arg.startsWith('--')) i = readLibraryFlag(args, i, flags);
-    else positionals.push(arg);
+    if (!arg.startsWith('--')) {
+      positionals.push(arg);
+      continue;
+    }
+    if (!Object.hasOwn(LIBRARY_OPTIONS, arg))
+      throw new BuildFailure('cli.arguments', `Unknown option "${arg}" for ashfox library`, 2);
+    const flag = arg as LibraryOptionFlag;
+    if (!LIBRARY_OPTIONS[flag].repeatable && supplied.has(flag))
+      throw new BuildFailure('cli.arguments', `Duplicate ${flag}`, 2);
+    supplied.add(flag);
+    if (flag === '--json') json = true;
+    else if (flag === '--force') force = true;
+    else {
+      const val = args[++i];
+      if (!val || val.startsWith('--'))
+        throw new BuildFailure('cli.arguments', `Missing value after ${flag}`, 2);
+      if (flag === '--to') toDir = val;
+      else if (flag === '--workspace') workspaces.push(val);
+      else if (flag === '--domain') domain = val;
+      else if (flag === '--kind') kind = val;
+      else {
+        limit = Number(val);
+        if (!Number.isInteger(limit) || limit < 1)
+          throw new BuildFailure(
+            'cli.arguments',
+            `Invalid ${flag} value; expected a positive integer`,
+            2,
+          );
+      }
+    }
   }
   const resolved = resolveLibraryPositionals(positionals);
-  assertAllowedOptions(resolved.action, flags.supplied);
-  return {
-    ...resolved,
-    toDir: flags.toDir ?? DEFAULT_EJECT_DIR,
-    force: flags.force,
-    json: flags.json,
-    workspaces: flags.workspaces,
-    domain: flags.domain,
-    kind: flags.kind,
-    limit: flags.limit,
-  };
+  const allowed = LIBRARY_ACTIONS[resolved.action].options;
+  for (const flag of supplied) {
+    if (!allowed.includes(flag)) throw new BuildFailure('cli.arguments', USAGE, 2);
+  }
+  return { ...resolved, toDir, force, json, workspaces, domain, kind, limit };
 };
 
-const listNamespaces = (
-  entries: ReadonlyMap<string, string>,
-): readonly LibraryNamespaceSummary[] => {
-  const descriptors = listVirtualLibraries(entries);
-  const domains = [...new Set(descriptors.map((d) => d.domain))].sort(compareText);
-  return [{ namespace: LIBRARY_NAMESPACE, moduleCount: descriptors.length, domains }];
-};
-
-const assertKnownNamespace = (namespace: string): void => {
-  if (namespace === LIBRARY_NAMESPACE) return;
-  const suggestion = suggestionText(namespace, [LIBRARY_NAMESPACE]);
-  throw new BuildFailure(
-    'library.unknown-namespace',
-    `Unknown library namespace "${namespace}".${suggestion}`,
-    2,
-    undefined,
-    "Hint: run 'ashfox library std list'",
-  );
+const emit = (json: boolean, payload: unknown, text: string): void => {
+  process.stdout.write(json ? formatCliResult('library', true, payload) : text);
 };
 
 const resolveModuleDescription = (
@@ -219,8 +127,10 @@ const resolveModuleDescription = (
   const specifier = normalized.startsWith(prefix) ? normalized : prefix + normalized;
   const source = entries.get(specifier);
   if (typeof source !== 'string') {
-    const moduleIds = listVirtualLibraries(entries).map((d) => d.id);
-    const suggestion = suggestionText(normalized, moduleIds);
+    const suggestion = suggestionText(
+      normalized,
+      listVirtualLibraries(entries).map((d) => d.id),
+    );
     throw new BuildFailure(
       'library.unknown-module',
       `Unknown module "${rawModule}" in namespace "${namespace}".${suggestion}`,
@@ -230,55 +140,6 @@ const resolveModuleDescription = (
     );
   }
   return describeVirtualModule(specifier, source);
-};
-
-const executeList = (
-  namespace: string,
-  prefix: string | undefined,
-  entries: ReadonlyMap<string, string>,
-  json: boolean,
-): void => {
-  const cleanPrefix = prefix ? prefix.replace(/^\/+|\/+$/gu, '') : undefined;
-  const summaries: readonly LibraryModuleSummary[] = filterVirtualLibraries(
-    entries,
-    cleanPrefix,
-  ).map((descriptor) => {
-    const source = entries.get(descriptor.specifier)!;
-    return toModuleSummary(describeVirtualModule(descriptor.specifier, source));
-  });
-  if (json) {
-    process.stdout.write(
-      formatCliResult('library', true, {
-        namespace,
-        prefix: cleanPrefix ?? null,
-        modules: summaries,
-      }),
-    );
-    return;
-  }
-  process.stdout.write(formatModuleListText(namespace, summaries));
-};
-
-const executeShow = (namespace: string, desc: VirtualModuleDescription, json: boolean): void => {
-  if (json) {
-    process.stdout.write(
-      formatCliResult('library', true, {
-        namespace,
-        ...toModuleDetail(desc),
-      }),
-    );
-    return;
-  }
-  process.stdout.write(desc.source.endsWith('\n') ? desc.source : `${desc.source}\n`);
-};
-
-const cleanupStagingDir = (staging: string): void => {
-  try {
-    fs.rmSync(staging, { recursive: true, force: true });
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    process.stderr.write(`Warning: failed to remove staging directory ${staging}: ${detail}\n`);
-  }
 };
 
 const publishEjectedSource = (destination: string, source: string, force: boolean): boolean => {
@@ -308,114 +169,94 @@ const publishEjectedSource = (destination: string, source: string, force: boolea
     }
     return false;
   } finally {
-    cleanupStagingDir(staging);
+    try {
+      fs.rmSync(staging, { recursive: true, force: true });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      process.stderr.write(`Warning: failed to remove staging directory ${staging}: ${detail}\n`);
+    }
   }
-};
-
-const executeEject = (
-  namespace: string,
-  desc: VirtualModuleDescription,
-  toDir: string,
-  force: boolean,
-  json: boolean,
-): void => {
-  const name = path.posix.basename(desc.id);
-  const destination = path.resolve(toDir, `${name}.ashfox`);
-  const existed = publishEjectedSource(destination, desc.source, force);
-  if (json) {
-    process.stdout.write(
-      formatCliResult('library', true, {
-        namespace,
-        module: desc.id,
-        specifier: desc.specifier,
-        path: destination,
-        overwritten: existed,
-      }),
-    );
-    return;
-  }
-  process.stdout.write(`Ejected ${desc.specifier} to ${destination}\n`);
-};
-
-const executeSearch = (parsed: ParsedLibraryArgs, entries: ReadonlyMap<string, string>): void => {
-  const query = parsed.target ?? '';
-  const limit = parsed.limit ?? DEFAULT_SEARCH_LIMIT;
-  const allMatches = searchVirtualLibraries(entries, query, {
-    namespace: parsed.namespace,
-    domain: parsed.domain,
-    kind: parsed.kind,
-  });
-  const summaries = allMatches.slice(0, limit).map(toSearchMatchSummary);
-  if (parsed.json) {
-    process.stdout.write(
-      formatCliResult('library', true, {
-        namespace: parsed.namespace ?? null,
-        query,
-        domain: parsed.domain ?? null,
-        kind: parsed.kind ?? null,
-        limit,
-        totalMatches: allMatches.length,
-        matches: summaries,
-      }),
-    );
-    return;
-  }
-  process.stdout.write(
-    formatSearchResultsText(query, summaries, allMatches.length, parsed.namespace),
-  );
-};
-
-const executeCatalog = (
-  namespace: string,
-  workspaces: readonly string[],
-  entries: ReadonlyMap<string, string>,
-  json: boolean,
-): void => {
-  const modules = buildLibraryCatalog(entries, workspaces);
-  if (json) {
-    process.stdout.write(
-      formatCliResult('library', true, {
-        namespace,
-        workspaces,
-        modules,
-      }),
-    );
-    return;
-  }
-  process.stdout.write(formatModuleListText(namespace, modules));
-  if (workspaces.length) process.stdout.write(formatWorkspaceImports(modules));
 };
 
 export const runLibraryCommand = (args: readonly string[]): void => {
   const parsed = parseLibraryArgs(args);
-  if (parsed.namespace !== undefined) assertKnownNamespace(parsed.namespace);
+  if (parsed.namespace !== undefined && parsed.namespace !== LIBRARY_NAMESPACE) {
+    throw new BuildFailure(
+      'library.unknown-namespace',
+      `Unknown library namespace "${parsed.namespace}".${suggestionText(parsed.namespace, [LIBRARY_NAMESPACE])}`,
+      2,
+      undefined,
+      "Hint: run 'ashfox library std list'",
+    );
+  }
   const entries = loadBundledStdLibrary();
   if (parsed.action === 'namespaces') {
-    const namespaces = listNamespaces(entries);
-    if (parsed.json) {
-      process.stdout.write(formatCliResult('library', true, { namespaces }));
-    } else {
-      process.stdout.write(formatNamespacesText(namespaces));
-    }
-    return;
+    const descriptors = listVirtualLibraries(entries);
+    const namespaces = [
+      {
+        namespace: LIBRARY_NAMESPACE,
+        moduleCount: descriptors.length,
+        domains: [...new Set(descriptors.map((d) => d.domain))].sort(compareText),
+      },
+    ];
+    return emit(parsed.json, { namespaces }, formatNamespacesText(namespaces));
   }
   if (parsed.action === 'search') {
-    executeSearch(parsed, entries);
-    return;
+    const query = parsed.target ?? '';
+    const allMatches = searchVirtualLibraries(entries, query, {
+      namespace: parsed.namespace,
+      domain: parsed.domain,
+      kind: parsed.kind,
+    });
+    const matches = allMatches.slice(0, parsed.limit).map(toSearchMatchSummary);
+    return emit(
+      parsed.json,
+      {
+        namespace: parsed.namespace ?? null,
+        query,
+        domain: parsed.domain ?? null,
+        kind: parsed.kind ?? null,
+        limit: parsed.limit,
+        totalMatches: allMatches.length,
+        matches,
+      },
+      formatSearchResultsText(query, matches, allMatches.length, parsed.namespace),
+    );
   }
-  const ns = parsed.namespace!;
+  const namespace = parsed.namespace!;
   if (parsed.action === 'list') {
-    executeList(ns, parsed.target, entries, parsed.json);
-    return;
+    const cleanPrefix = parsed.target ? parsed.target.replace(/^\/+|\/+$/gu, '') : undefined;
+    const modules = filterVirtualLibraries(entries, cleanPrefix).map((d) =>
+      toModuleSummary(describeVirtualModule(d.specifier, entries.get(d.specifier)!)),
+    );
+    return emit(
+      parsed.json,
+      { namespace, prefix: cleanPrefix ?? null, modules },
+      formatModuleListText(namespace, modules),
+    );
   }
   if (parsed.action === 'catalog') {
-    executeCatalog(ns, parsed.workspaces, entries, parsed.json);
-    return;
+    const modules = buildLibraryCatalog(entries, parsed.workspaces);
+    return emit(
+      parsed.json,
+      { namespace, workspaces: parsed.workspaces, modules },
+      formatModuleListText(namespace, modules) +
+        (parsed.workspaces.length ? formatWorkspaceImports(modules) : ''),
+    );
   }
-  const desc = resolveModuleDescription(ns, parsed.target!, entries);
+  const desc = resolveModuleDescription(namespace, parsed.target!, entries);
   if (parsed.action === 'show') {
-    executeShow(ns, desc, parsed.json);
-    return;
+    return emit(
+      parsed.json,
+      { namespace, ...toModuleDetail(desc) },
+      desc.source.endsWith('\n') ? desc.source : `${desc.source}\n`,
+    );
   }
-  executeEject(ns, desc, parsed.toDir, parsed.force, parsed.json);
+  const destination = path.resolve(parsed.toDir, `${path.posix.basename(desc.id)}.ashfox`);
+  const overwritten = publishEjectedSource(destination, desc.source, parsed.force);
+  emit(
+    parsed.json,
+    { namespace, module: desc.id, specifier: desc.specifier, path: destination, overwritten },
+    `Ejected ${desc.specifier} to ${destination}\n`,
+  );
 };

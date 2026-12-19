@@ -4,7 +4,6 @@ import {
   rankTopAuditDeductions,
 } from '@ashfox/internal-contracts';
 import type { SoundProduct, SoundProfile } from './contract';
-import { type SoundMetrics } from './auditMetrics';
 import { analyzeSoundProducts, type AnalyzedVariant, type SoundAnalysis } from './soundVariants';
 import {
   evaluateDynamics,
@@ -16,7 +15,6 @@ import {
   type SoundAuditPillarReport,
 } from './auditScoring';
 
-type SoundQualityGrade = 'fail' | 'needs_work' | 'pass' | 'excellent';
 type SoundGateId =
   | 'audible_headroom'
   | 'no_dc_offset'
@@ -37,11 +35,6 @@ interface SoundAuditGateResult {
   readonly fix: string;
 }
 
-interface SoundAuditOptions {
-  readonly profile?: SoundProfile;
-  readonly threshold?: number;
-}
-
 export interface SoundAuditReport {
   readonly schemaVersion: 1;
   readonly profile: SoundProfile;
@@ -49,19 +42,11 @@ export interface SoundAuditReport {
   readonly threshold: number;
   readonly passed: boolean;
   readonly score: number;
-  readonly grade: SoundQualityGrade;
+  readonly grade: 'fail' | 'needs_work' | 'pass' | 'excellent';
   readonly hardGates: readonly SoundAuditGateResult[];
   readonly pillars: readonly SoundAuditPillarReport[];
   readonly topDeductions: readonly SoundAuditDeduction[];
 }
-
-const gate = (
-  id: SoundGateId,
-  passed: boolean,
-  okMessage: string,
-  failMessage: string,
-  fix: string,
-): SoundAuditGateResult => ({ id, passed, message: passed ? okMessage : failMessage, fix });
 
 const variantGate = (
   id: SoundGateId,
@@ -72,19 +57,20 @@ const variantGate = (
   fix: string,
 ): SoundAuditGateResult => {
   const bad = samples.find((s) => !ok(s));
-  return gate(id, !bad, okMessage, bad ? failMessage(bad) : '', fix);
+  return { id, passed: !bad, message: bad ? failMessage(bad) : okMessage, fix };
 };
 
-const evaluateSignalGates = (
-  samples: readonly AnalyzedVariant[],
+const evaluateGates = (
+  m: SoundAnalysis,
   profile: SoundProfile,
-  m: SoundMetrics,
-  isLoop: boolean,
 ): readonly SoundAuditGateResult[] => {
+  const samples = m.variants;
+  const isLoop = samples[0]!.product.playback.kind === 'loop';
   const b = PROFILE_SPECTRAL_BUDGET[profile];
   const needsInstantOnset =
     !isLoop && (profile === 'impact' || profile === 'foley' || profile === 'ui');
   const crestFloor = isLoop ? 2.5 : b.crestFloor;
+  const distinctOk = samples.length < 2 || m.variantDistinctness >= 0.002;
   return [
     variantGate(
       'audible_headroom',
@@ -130,16 +116,6 @@ const evaluateSignalGates = (
         `Variant "${s.product.variant}" weak transient punch (crest=${s.metrics.crestDb.toFixed(1)}dB < ${crestFloor.toFixed(1)}dB).`,
       'Increase transient snap, punch, or dynamic contrast so crest factor meets profile floor.',
     ),
-  ];
-};
-
-const evaluateSpectralGates = (
-  samples: readonly AnalyzedVariant[],
-  profile: SoundProfile,
-  m: SoundMetrics,
-): readonly SoundAuditGateResult[] => {
-  const b = PROFILE_SPECTRAL_BUDGET[profile];
-  return [
     variantGate(
       'spectral_non_trivial',
       samples,
@@ -170,18 +146,6 @@ const evaluateSpectralGates = (
       },
       'Tame >12kHz ultrasonic energy, balance 6-12kHz air, damp narrowband >3kHz ringing/aliasing, or reduce 2.5-5kHz congestion.',
     ),
-  ];
-};
-
-const evaluateGates = (
-  m: SoundAnalysis,
-  profile: SoundProfile,
-): readonly SoundAuditGateResult[] => {
-  const samples = m.variants;
-  const isLoop = samples[0]!.product.playback.kind === 'loop';
-  return [
-    ...evaluateSignalGates(samples, profile, m, isLoop),
-    ...evaluateSpectralGates(samples, profile, m),
     variantGate(
       'loop_continuity',
       samples,
@@ -200,28 +164,27 @@ const evaluateGates = (
         `Variant "${s.product.variant}" out-of-phase stereo (${s.metrics.stereoCorrelation.toFixed(2)} < -0.25).`,
       'Reduce extreme stereo width or pan inversion so L/R sum cleanly in mono.',
     ),
-    gate(
-      'variant_distinctness',
-      samples.length < 2 || m.variantDistinctness >= 0.002,
-      `Variant delta ${m.variantDistinctness.toFixed(3)}.`,
-      'Declared variants produce identical waveforms.',
-      'Add pitch/timing/gain/duration vary or noise/breath/excitation randomness.',
-    ),
+    {
+      id: 'variant_distinctness',
+      passed: distinctOk,
+      message: distinctOk
+        ? `Variant delta ${m.variantDistinctness.toFixed(3)}.`
+        : 'Declared variants produce identical waveforms.',
+      fix: 'Add pitch/timing/gain/duration vary or noise/breath/excitation randomness.',
+    },
   ];
 };
 
 export const evaluateSoundQuality = (
   products: readonly SoundProduct[],
-  options?: SoundAuditOptions,
+  options?: { readonly profile?: SoundProfile; readonly threshold?: number },
 ): SoundAuditReport => evaluateSoundAnalysis(analyzeSoundProducts(products), options);
 
 export const evaluateSoundAnalysis = (
   metrics: SoundAnalysis,
-  options: SoundAuditOptions = {},
+  options: { readonly profile?: SoundProfile; readonly threshold?: number } = {},
 ): SoundAuditReport => {
-  const primary = metrics.products[0]!;
-  const profile = options.profile ?? primary.profile;
-  const profileSource = options.profile !== undefined ? 'override' : 'authored';
+  const profile = options.profile ?? metrics.products[0]!.profile;
   const threshold = options.threshold ?? DEFAULT_AUDIT_THRESHOLD;
   const hardGates = evaluateGates(metrics, profile);
   const dyn = evaluateDynamics(profile, metrics);
@@ -233,30 +196,28 @@ export const evaluateSoundAnalysis = (
   );
   const allGates = hardGates.every((g) => g.passed);
   const passed = allGates && score >= threshold;
-  const gateDeductions: SoundAuditDeduction[] = hardGates
-    .filter((g) => !g.passed)
-    .map((g) => ({
-      metricId: `gate.${g.id}`,
-      pillar: 'gate',
-      lostPoints: 100,
-      summary: g.message,
-      fix: g.fix,
-    }));
   return Object.freeze({
     schemaVersion: 1 as const,
     profile,
-    profileSource,
+    profileSource: options.profile !== undefined ? 'override' : 'authored',
     threshold,
     passed,
     score,
     grade: gradeForAudit(allGates, score, passed),
     hardGates,
     pillars: [dyn.pillar, spec.pillar, pol.pillar],
-    topDeductions: rankTopAuditDeductions(gateDeductions, [
-      ...dyn.deductions,
-      ...spec.deductions,
-      ...pol.deductions,
-    ]),
+    topDeductions: rankTopAuditDeductions(
+      hardGates
+        .filter((g) => !g.passed)
+        .map((g) => ({
+          metricId: `gate.${g.id}`,
+          pillar: 'gate' as const,
+          lostPoints: 100,
+          summary: g.message,
+          fix: g.fix,
+        })),
+      [...dyn.deductions, ...spec.deductions, ...pol.deductions],
+    ),
   });
 };
 

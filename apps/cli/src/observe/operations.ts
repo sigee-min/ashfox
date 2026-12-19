@@ -26,7 +26,7 @@ import {
 } from '@ashfox/render-core/observation/contract';
 import { assertObservationActive } from './cancellation';
 import type { ChromeRenderer } from './chrome';
-import type { Media, Prepared, WorldViewPrepared } from './contract';
+import type { Media, Prepared } from './contract';
 import { captureStudio, presetLook } from './studioLook';
 import { traceRender } from './trace';
 import { resolveValidatedPreviewView } from './viewValidation';
@@ -34,78 +34,45 @@ import { startWorldAssetServer } from './worldServer';
 import { resolveWorldViewCamera, worldIntent } from './worldView';
 
 export const MEDIA_LIMIT_BYTES = 32 * 1024 * 1024;
-
-const resolveTexture = (document: NonNullable<Prepared['document']>, selector: string) => {
-  const texture =
-    document.textures[selector] ??
-    Object.values(document.textures).find((t) => t.name === selector);
-  if (!texture) throw new BuildFailure('observe.texture', 'Unknown texture', 2);
-  return Buffer.from(encodeCanonicalPng(rasterizeTexture(document, texture))).toString('base64');
-};
-
 const WAV_PCM_HEADER_BYTES = 44;
-
-const binPeak = (view: DataView, channels: number, start: number, end: number): number => {
-  let peak = 0;
-  for (let i = start; i < end; i++) {
-    for (let ch = 0; ch < channels; ch++) {
-      const sample = view.getInt16(WAV_PCM_HEADER_BYTES + (i * channels + ch) * 2, true);
-      peak = Math.max(peak, Math.abs(sample / 32768));
-    }
-  }
-  return peak;
-};
-
-const selectSound = (asset: Prepared, variant?: string) => {
-  if (asset.product?.kind !== 'sound')
-    throw new BuildFailure('observe.kind', 'Expected a sound', 2);
-  const sound = variant
-    ? asset.product.sounds.find((s) => s.variant === variant)
-    : asset.product.sounds[0];
-  if (!sound) throw new BuildFailure('observe.variant', 'Unknown variant: ' + variant, 2);
-  return sound;
-};
+const CAPTURE_REPLY_KEYS = new Set(['mime', 'data']);
 
 /** Peak-per-bin waveform of a 16-bit PCM sound; the one waveform authority for capture and dev. */
 export const soundWaveBins = (
-  sound: {
-    readonly wav: Uint8Array;
-    readonly frames: number;
-    readonly channels: number;
-  },
+  sound: { readonly wav: Uint8Array; readonly frames: number; readonly channels: number },
   bins: number,
 ): number[] => {
   const view = new DataView(sound.wav.buffer, sound.wav.byteOffset, sound.wav.byteLength);
   return Array.from({ length: bins }, (_, x) => {
     const start = Math.floor((x * sound.frames) / bins);
     const end = Math.floor(((x + 1) * sound.frames) / bins);
-    return binPeak(view, sound.channels, start, end);
+    let peak = 0;
+    for (let i = start; i < end; i++) {
+      for (let ch = 0; ch < sound.channels; ch++) {
+        const sample = view.getInt16(WAV_PCM_HEADER_BYTES + (i * sound.channels + ch) * 2, true);
+        peak = Math.max(peak, Math.abs(sample / 32768));
+      }
+    }
+    return peak;
   });
 };
 
-const soundWavePayload = (asset: Prepared, v: ViewOptions): { readonly wave: number[] } => ({
-  wave: soundWaveBins(selectSound(asset, v.variant), v.width),
-});
-
-const buildStructureCutSlices = (
-  structure: Extract<NonNullable<Prepared['product']>, { kind: 'structure' }>['structure'],
-) =>
-  collectStructureCutBands(structure.grid.floors, structure.grid.size[1]).map((entry) => ({
-    ...entry,
-    glb: buildStructureGlbBytes(
-      {
-        ...structure,
-        bakedMesh: buildStructureBakedMesh(
-          structure,
-          structure.grid,
-          structure.lighting,
-          structure.customModels,
-          { cutawayY: entry.cutY },
-        ),
-      },
-      { includeLods: false },
-    ),
-  }));
+const cutStructureGlb = (structure: StructureProduct, cutawayY?: number): Uint8Array =>
+  buildStructureGlbBytes(
+    cutawayY === undefined
+      ? structure
+      : {
+          ...structure,
+          bakedMesh: buildStructureBakedMesh(
+            structure,
+            structure.grid,
+            structure.lighting,
+            structure.customModels,
+            { cutawayY },
+          ),
+        },
+    { includeLods: false },
+  );
 
 export const projectStructurePayload = (structure: StructureProduct, glb: Uint8Array) => ({
   id: structure.id,
@@ -117,34 +84,6 @@ export const projectStructurePayload = (structure: StructureProduct, glb: Uint8A
   floors: structure.grid.floors,
   rooms: structure.grid.rooms,
 });
-
-const structurePayload = (
-  structure: Extract<NonNullable<Prepared['product']>, { kind: 'structure' }>['structure'],
-  v: ViewOptions,
-) => {
-  const cutStructure =
-    v.cutaway !== undefined
-      ? {
-          ...structure,
-          bakedMesh: buildStructureBakedMesh(
-            structure,
-            structure.grid,
-            structure.lighting,
-            structure.customModels,
-            { cutawayY: v.cutaway },
-          ),
-        }
-      : structure;
-  return {
-    structure: {
-      ...projectStructurePayload(
-        structure,
-        buildStructureGlbBytes(cutStructure, { includeLods: false }),
-      ),
-      ...(v.sheet === 'cutaway' ? { cutSlices: buildStructureCutSlices(structure) } : {}),
-    },
-  };
-};
 
 /** Extracts compiled GLB hook/rig-socket metadata for model observation and dev viewer reloads. */
 export const extractModelGlbMeta = (asset: Prepared) =>
@@ -169,36 +108,59 @@ export const projectVfxPayload = (
     flipbookManifest: product.vfx.flipbookManifest,
   }) as const;
 
-const modelMediaPayload = (asset: Prepared, v: ViewOptions) => {
-  const glbMeta = extractModelGlbMeta(asset);
-  if (!glbMeta)
-    throw new BuildFailure('observe.kind', 'Model observation requires a compiled model', 2);
-  return {
-    studio: captureStudio(v, glbMeta.look),
-    document: asset.document,
-    glbMeta,
-    ...(asset.equipment ? { equipment: asset.equipment } : {}),
-  };
-};
-
 const mediaPayload = (asset: Prepared, v: ViewOptions): unknown => {
   if (asset.document) {
-    if (v.texture) return { png: resolveTexture(asset.document, v.texture) };
-    if (asset.product?.kind === 'structure') {
+    if (v.texture) {
+      const texture =
+        asset.document.textures[v.texture] ??
+        Object.values(asset.document.textures).find((t) => t.name === v.texture);
+      if (!texture) throw new BuildFailure('observe.texture', 'Unknown texture', 2);
       return {
-        ...structurePayload(asset.product.structure, v),
+        png: Buffer.from(encodeCanonicalPng(rasterizeTexture(asset.document, texture))).toString(
+          'base64',
+        ),
+      };
+    }
+    if (asset.product?.kind === 'structure') {
+      const structure = asset.product.structure;
+      return {
+        structure: {
+          ...projectStructurePayload(structure, cutStructureGlb(structure, v.cutaway)),
+          ...(v.sheet === 'cutaway'
+            ? {
+                cutSlices: collectStructureCutBands(
+                  structure.grid.floors,
+                  structure.grid.size[1],
+                ).map((entry) => ({ ...entry, glb: cutStructureGlb(structure, entry.cutY) })),
+              }
+            : {}),
+        },
         studio: captureStudio(v, asset.product.look),
         ...(v.sheet === 'exterior' ? { twilight: presetLook('golden_hour') } : {}),
       };
     }
-    return modelMediaPayload(asset, v);
+    const glbMeta = extractModelGlbMeta(asset);
+    if (!glbMeta)
+      throw new BuildFailure('observe.kind', 'Model observation requires a compiled model', 2);
+    return {
+      studio: captureStudio(v, glbMeta.look),
+      document: asset.document,
+      glbMeta,
+      ...(asset.equipment ? { equipment: asset.equipment } : {}),
+    };
   }
   if (asset.kind === 'sprite') {
     if (asset.sprite?.kind !== 'stage' || asset.sprite.stage !== v.stage)
       throw new BuildFailure('observe.stage', 'Requested sprite stage was not prepared', 2);
     return { png: Buffer.from(asset.sprite.png).toString('base64') };
   }
-  if (asset.product?.kind === 'sound') return soundWavePayload(asset, v);
+  if (asset.product?.kind === 'sound') {
+    const sound = v.variant
+      ? asset.product.sounds.find((s) => s.variant === v.variant)
+      : asset.product.sounds[0];
+    if (!sound) throw new BuildFailure('observe.variant', 'Unknown variant: ' + v.variant, 2);
+    return { wave: soundWaveBins(sound, v.width) };
+  }
   if (asset.product?.kind === 'vfx') {
     const vfx = projectVfxPayload(asset.product);
     return { vfx, studio: captureStudio(v, vfx.look) };
@@ -228,24 +190,6 @@ const assertMediaBudget = (bytes: number): void => {
     );
 };
 
-const CAPTURE_REPLY_KEYS = new Set(['mime', 'data']);
-
-const decodeChromeMedia = (reply: unknown): Media => {
-  if (
-    !isClosedContractRecord(reply) ||
-    !hasExactContractKeys(reply, CAPTURE_REPLY_KEYS) ||
-    typeof reply.mime !== 'string' ||
-    typeof reply.data !== 'string'
-  )
-    throw new BuildFailure('capture.render', 'Malformed renderer media reply', 3);
-
-  // The renderer emits padded base64. Count its decoded bytes without allocating the buffer.
-  assertMediaBudget(Buffer.byteLength(reply.data, 'base64'));
-  const bytes = Buffer.from(reply.data, 'base64');
-  assertMediaBudget(bytes.length);
-  return { mime: reply.mime, bytes };
-};
-
 const captureChromeMedia = async (
   renderer: ChromeRenderer,
   loadPayload: unknown,
@@ -265,58 +209,19 @@ const captureChromeMedia = async (
     'AshfoxObserver.capture(' + JSON.stringify(v) + ',' + gif + ')',
   );
   assertObservationActive(signal);
-  return decodeChromeMedia(reply);
+  if (
+    !isClosedContractRecord(reply) ||
+    !hasExactContractKeys(reply, CAPTURE_REPLY_KEYS) ||
+    typeof reply.mime !== 'string' ||
+    typeof reply.data !== 'string'
+  )
+    throw new BuildFailure('capture.render', 'Malformed renderer media reply', 3);
+  // The renderer emits padded base64. Count its decoded bytes without allocating the buffer.
+  assertMediaBudget(Buffer.byteLength(reply.data, 'base64'));
+  const bytes = Buffer.from(reply.data, 'base64');
+  assertMediaBudget(bytes.length);
+  return { mime: reply.mime, bytes };
 };
-
-const renderWorldWebglMedia = async (
-  { world, bundles, sourcePath, workspace }: WorldViewPrepared,
-  viewName: string,
-  sourceFiles: Prepared['files'],
-  v: ViewOptions,
-  renderer: ChromeRenderer,
-  signal: AbortSignal,
-): Promise<Media> => {
-  const bundle = bundles.get(viewName);
-  if (!bundle) {
-    throw new BuildFailure('observe.world', 'World view bundle was not prepared', 3);
-  }
-  const view = resolveWorldViewCamera(world, v);
-  const { camPos, lookAt } = view;
-  const structures = selectVisibleSettlementStructures(world, view);
-  const server = await renderer.worldAssets(bundle, structures, () =>
-    startWorldAssetServer(world, bundle, { sourcePath, files: sourceFiles, workspace }, structures),
-  );
-  return captureChromeMedia(
-    renderer,
-    {
-      world: {
-        manifestUrl: server.manifestUrl,
-        structures: server.structures,
-        camPos,
-        lookAt,
-        ...worldIntent(v),
-        ...(v.stage !== 'final' ? { stage: v.stage } : {}),
-        look: resolveWorldObservationLook(v),
-        transparent: v.background === 'transparent',
-      } satisfies WorldObservationPayload,
-    },
-    v,
-    false,
-    signal,
-  );
-};
-
-const renderWorldObserveMedia = (
-  product: WorldViewPrepared,
-  viewName: string,
-  sourceFiles: Prepared['files'],
-  v: ViewOptions,
-  renderer: ChromeRenderer,
-  signal: AbortSignal,
-): Promise<Media> | Media =>
-  v.camera === 'top'
-    ? { mime: 'image/png', bytes: renderWorldTopMedia(product.world, v) }
-    : renderWorldWebglMedia(product, viewName, sourceFiles, v, renderer, signal);
 
 export const renderMedia = async (
   asset: Prepared,
@@ -356,12 +261,42 @@ export const renderMedia = async (
   }
   if (v.sheet === 'inspect' && asset.product?.kind === 'sound') {
     const sheet = renderSoundInspectSheet(asset.product.sounds);
-    return {
-      mime: 'image/png',
-      bytes: encodeRgbaBufferPng(sheet.rgba, sheet.width, sheet.height),
-    };
+    return { mime: 'image/png', bytes: encodeRgbaBufferPng(sheet.rgba, sheet.width, sheet.height) };
   }
-  if (asset.worldView)
-    return renderWorldObserveMedia(asset.worldView, viewName, asset.files, v, renderer, signal);
+  if (asset.worldView) {
+    if (v.camera === 'top')
+      return { mime: 'image/png', bytes: renderWorldTopMedia(asset.worldView.world, v) };
+    const { world, bundles, sourcePath, workspace } = asset.worldView;
+    const bundle = bundles.get(viewName);
+    if (!bundle) throw new BuildFailure('observe.world', 'World view bundle was not prepared', 3);
+    const view = resolveWorldViewCamera(world, v);
+    const structures = selectVisibleSettlementStructures(world, view);
+    const server = await renderer.worldAssets(bundle, structures, () =>
+      startWorldAssetServer(
+        world,
+        bundle,
+        { sourcePath, files: asset.files, workspace },
+        structures,
+      ),
+    );
+    return captureChromeMedia(
+      renderer,
+      {
+        world: {
+          manifestUrl: server.manifestUrl,
+          structures: server.structures,
+          camPos: view.camPos,
+          lookAt: view.lookAt,
+          ...worldIntent(v),
+          ...(v.stage !== 'final' ? { stage: v.stage } : {}),
+          look: resolveWorldObservationLook(v),
+          transparent: v.background === 'transparent',
+        } satisfies WorldObservationPayload,
+      },
+      v,
+      false,
+      signal,
+    );
+  }
   return captureChromeMedia(renderer, mediaPayload(asset, v), v, gif, signal);
 };

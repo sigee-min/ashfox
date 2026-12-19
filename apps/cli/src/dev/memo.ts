@@ -1,7 +1,7 @@
 import { BuildFailure, toBuildFailure, type Snapshot } from '@ashfox/asset-build';
 import type { DevDiagnostic } from '@ashfox/render-core';
 
-export type Outcome<T> =
+type Outcome<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly diagnostics: readonly DevDiagnostic[] };
 

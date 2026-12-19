@@ -16,133 +16,86 @@ import { CLI_USAGE } from './usage';
 
 const BUILD_USAGE = `Usage: ashfox ${CLI_USAGE.build.synopsis}`;
 const SDK_TARGET_USAGE = SDK_TARGETS.join('|');
-type ExplicitSdkTargets = NonNullable<Parameters<typeof compileNodeBundle>[3]>['sdk'];
 
-const parseSdkTargetList = (raw: string | undefined): readonly SdkTarget[] => {
-  if (raw === undefined || raw.startsWith('--')) {
+const readSdkTargets = (raw: string | undefined, targets: Set<SdkTarget>): void => {
+  if (raw === undefined || raw.startsWith('--'))
     throw new BuildFailure(
       'cli.arguments',
       `Missing target list after --sdk (${SDK_TARGET_USAGE})`,
       2,
     );
-  }
   const parts = raw
     .split(',')
-    .map((part) => part.trim())
+    .map((p) => p.trim())
     .filter(Boolean);
-  if (parts.length === 0) {
+  if (parts.length === 0)
     throw new BuildFailure(
       'cli.arguments',
       `Expected at least one --sdk target (${SDK_TARGET_USAGE})`,
       2,
     );
-  }
-  return parts.map((part) => {
-    const target = SDK_TARGETS.find((candidate) => candidate === part);
-    if (target === undefined) {
+  for (const part of parts) {
+    const target = SDK_TARGETS.find((c) => c === part);
+    if (target === undefined)
       throw new BuildFailure(
         'cli.arguments',
         `Unknown --sdk target "${part}"; expected ${SDK_TARGET_USAGE}`,
         2,
       );
-    }
-    return target;
-  });
+    targets.add(target);
+  }
 };
 
-const parseSdkTargets = (args: readonly string[]): ExplicitSdkTargets => {
+const parseBuildArgs = (args: readonly string[]) => {
+  let json = false;
+  let noCache = false;
+  let strict = false;
   const targets = new Set<SdkTarget>();
-  for (let i = 1; i < args.length; i += 1) {
-    if (args[i] !== '--sdk') continue;
-    for (const target of parseSdkTargetList(args[i + 1])) targets.add(target);
-    i += 1;
-  }
-  const [first, ...rest] = targets;
-  return first === undefined ? undefined : [first, ...rest];
-};
-
-const parseSetFlags = (args: readonly string[]): readonly string[] => {
-  const out: string[] = [];
-  for (let i = 1; i < args.length; i += 1) {
-    const arg = args[i]!;
-    if (arg === '--set') {
-      const next = args[i + 1];
-      if (!next || next.startsWith('--')) {
-        throw new BuildFailure('cli.arguments', 'Missing key=value after --set', 2);
-      }
-      out.push(next);
-      i += 1;
-    } else if (arg.startsWith('--set=')) {
-      out.push(arg.slice('--set='.length));
-    }
-  }
-  return out;
-};
-
-const collectBuildPositionals = (args: readonly string[]): readonly string[] => {
+  const setValues: string[] = [];
   const positional: string[] = [];
   for (let i = 1; i < args.length; i += 1) {
-    const a = args[i]!;
-    if (a === '--json' || a === '--no-cache' || a === '--strict' || a.startsWith('--set=')) {
-      continue;
+    const arg = args[i]!;
+    if (arg === '--json') {
+      if (json) throw new BuildFailure('cli.arguments', 'Duplicate --json', 2);
+      json = true;
+    } else if (arg === '--no-cache') {
+      if (noCache) throw new BuildFailure('cli.arguments', 'Duplicate --no-cache', 2);
+      noCache = true;
+    } else if (arg === '--strict') {
+      if (strict) throw new BuildFailure('cli.arguments', 'Duplicate --strict', 2);
+      strict = true;
+    } else if (arg === '--sdk') {
+      readSdkTargets(args[++i], targets);
+    } else if (arg === '--set') {
+      const next = args[++i];
+      if (!next || next.startsWith('--'))
+        throw new BuildFailure('cli.arguments', 'Missing key=value after --set', 2);
+      setValues.push(next);
+    } else if (arg.startsWith('--set=')) {
+      setValues.push(arg.slice('--set='.length));
+    } else if (arg.startsWith('--')) {
+      throw new BuildFailure('cli.arguments', `Unknown option "${arg}". ${BUILD_USAGE}`, 2);
+    } else {
+      positional.push(arg);
     }
-    if (a === '--sdk' || a === '--set') {
-      i += 1;
-      continue;
-    }
-    if (a.startsWith('--')) {
-      throw new BuildFailure('cli.arguments', `Unknown option "${a}". ${BUILD_USAGE}`, 2);
-    }
-    positional.push(a);
   }
-  return positional;
-};
-
-const parseBuildArgs = (
-  args: readonly string[],
-): {
-  readonly input: string;
-  readonly noCache: boolean;
-  readonly strict: boolean;
-  readonly sdk: ExplicitSdkTargets;
-  readonly setValues: readonly string[];
-} => {
-  const jsonCount = args.filter((a) => a === '--json').length;
-  const noCacheCount = args.filter((a) => a === '--no-cache').length;
-  const strictCount = args.filter((a) => a === '--strict').length;
-  const sdk = parseSdkTargets(args);
-  const setValues = parseSetFlags(args);
-  const positional = collectBuildPositionals(args);
-  if (jsonCount > 1) throw new BuildFailure('cli.arguments', 'Duplicate --json', 2);
-  if (noCacheCount > 1) throw new BuildFailure('cli.arguments', 'Duplicate --no-cache', 2);
-  if (strictCount > 1) throw new BuildFailure('cli.arguments', 'Duplicate --strict', 2);
-  if (positional.length === 0) {
+  if (positional.length === 0)
     throw new BuildFailure('cli.arguments', `Missing <input>. ${BUILD_USAGE}`, 2);
-  }
-  if (positional.length > 1) {
+  if (positional.length > 1)
     throw new BuildFailure(
       'cli.arguments',
       `Unexpected argument "${positional[1]}"; build takes one <input>. ${BUILD_USAGE}`,
       2,
     );
-  }
+  const [first, ...rest] = targets;
   return {
     input: positional[0]!,
-    noCache: noCacheCount === 1,
-    strict: strictCount === 1,
-    sdk,
+    noCache,
+    strict,
+    sdk: first === undefined ? undefined : ([first, ...rest] as const),
     setValues,
   };
 };
-
-const buildToolchainFingerprint = (executable: string): string =>
-  JSON.stringify({
-    code: crypto.createHash('sha256').update(fs.readFileSync(executable)).digest('hex'),
-    node: process.version,
-    v8: process.versions.v8,
-    platform: os.platform(),
-    arch: os.arch(),
-  });
 
 /** Executes `ashfox build` in-process using the worker-pooled compiler under output locks and publishes artifacts. */
 export const runBuildCommand = async (
@@ -154,7 +107,13 @@ export const runBuildCommand = async (
   const parsedSettings = parseCliSettings(process.env, setValues);
   const settings = hasSettingsOverride(parsedSettings) ? parsedSettings : undefined;
   const snapshot = readSnapshot(input);
-  const toolchain = buildToolchainFingerprint(executable);
+  const toolchain = JSON.stringify({
+    code: crypto.createHash('sha256').update(fs.readFileSync(executable)).digest('hex'),
+    node: process.version,
+    v8: process.versions.v8,
+    platform: os.platform(),
+    arch: os.arch(),
+  });
   const { warnings, ...bundleRest } = await withOutputLocks(snapshot, async () => {
     const bundle = await compileNodeBundle(snapshot, toolchain, signal, {
       noCache,

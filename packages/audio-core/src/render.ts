@@ -2,7 +2,7 @@ import { clamp } from '@ashfox/internal-contracts';
 import type { MasterSpec, SoundRecipe, SoundVariant } from './contract';
 import { evaluate, frame } from './curve';
 import { evaluateGain } from './envelope';
-import { createStereoFilterBank, updateFilterCoeffs, type StereoFilterBank } from './filter';
+import { createStereoFilterBank, updateFilterCoeffs } from './filter';
 import { createVoiceFxRack } from './fx';
 import { applyMasterBus } from './master';
 import {
@@ -21,11 +21,11 @@ import { fail } from './validate';
 
 export const measure = (pcm: Float64Array, channels: 1 | 2 = 1) => {
   const frames = pcm.length / channels;
-  let peak = 0;
-  let sum = 0;
-  let dc = 0;
-  let maxAdjacentDelta = 0;
-  let seamDelta = 0;
+  let peak = 0,
+    sum = 0,
+    dc = 0,
+    maxAdjacentDelta = 0,
+    seamDelta = 0;
   for (let i = 0; i < pcm.length; i++) {
     const value = pcm[i]!;
     if (!Number.isFinite(value)) throw new Error('sound.nonfinite: non-finite PCM');
@@ -35,12 +35,11 @@ export const measure = (pcm: Float64Array, channels: 1 | 2 = 1) => {
   }
   for (let ch = 0; ch < channels; ch++) {
     seamDelta = Math.max(seamDelta, Math.abs(pcm[ch]! - pcm[(frames - 1) * channels + ch]!));
-    for (let i = 1; i < frames; i++) {
+    for (let i = 1; i < frames; i++)
       maxAdjacentDelta = Math.max(
         maxAdjacentDelta,
         Math.abs(pcm[i * channels + ch]! - pcm[(i - 1) * channels + ch]!),
       );
-    }
   }
   return {
     peak,
@@ -53,8 +52,7 @@ export const measure = (pcm: Float64Array, channels: 1 | 2 = 1) => {
 
 const panGains = (pan: number, out: Float64Array): void => {
   if (pan === 0) {
-    out[0] = 1;
-    out[1] = 1;
+    out[0] = out[1] = 1;
     return;
   }
   const angle = ((clamp(pan, -1, 1) + 1) * Math.PI) / 4;
@@ -62,94 +60,8 @@ const panGains = (pan: number, out: Float64Array): void => {
   out[1] = Math.SQRT2 * Math.sin(angle);
 };
 
-interface ControlCache {
-  readonly panDynamic: boolean;
-  readonly panLR: Float64Array;
-  readonly hasEqOrDrive: boolean;
-  readonly hasDrift: boolean;
-  readonly gainIsScalar: boolean;
-  readonly scalarGain: number;
-  readonly driftSeed: number;
-  driftVal: number;
-  gainDrift: number;
-  cutoffScale: number;
-}
-
-const createControlCache = (event: Event, channels: 1 | 2, driftSeed: number): ControlCache => {
-  const { voice } = event;
-  const panLR = new Float64Array([1, 1]);
-  const panDynamic =
-    channels === 2 && (typeof voice.pan === 'object' || voice.drift?.target === 'pan');
-  if (channels === 2 && !panDynamic && typeof voice.pan === 'number') {
-    panGains(voice.pan, panLR);
-  }
-  const gainIsScalar = typeof voice.gain === 'number';
-  return {
-    panDynamic,
-    panLR,
-    hasEqOrDrive:
-      voice.eq !== undefined || voice.drive !== undefined || voice.exciter !== undefined,
-    hasDrift: voice.drift !== undefined,
-    gainIsScalar,
-    scalarGain: gainIsScalar ? (voice.gain as number) * event.gain : event.gain,
-    driftSeed,
-    driftVal: 0,
-    gainDrift: 1,
-    cutoffScale: 1,
-  };
-};
-
-const refreshControlBlock = (
-  event: Event,
-  i: number,
-  invLen: number,
-  rate: number,
-  totalFrames: number,
-  loopFrames: number | undefined,
-  filters: StereoFilterBank,
-  ctrl: ControlCache,
-): void => {
-  const { voice, start } = event;
-  const u = i * invLen;
-  if (ctrl.hasDrift && voice.drift) {
-    const timelineSpan = Math.max(1, totalFrames - 1);
-    ctrl.driftVal = sampleCircularDrift(
-      rate,
-      (start + i) / timelineSpan,
-      totalFrames,
-      voice.drift,
-      ctrl.driftSeed,
-      loopFrames,
-    );
-    if (voice.drift.target === 'cutoff') ctrl.cutoffScale = 2 ** ctrl.driftVal;
-    else if (voice.drift.target === 'gain') ctrl.gainDrift = Math.max(0, 1 + ctrl.driftVal);
-  }
-  if (ctrl.panDynamic) {
-    const basePan = voice.pan !== undefined ? evaluate(voice.pan, u) : 0;
-    panGains(basePan + (voice.drift?.target === 'pan' ? ctrl.driftVal : 0), ctrl.panLR);
-  }
-  if (filters.anyDynamic) updateFilterCoeffs(voice, u, ctrl.cutoffScale, filters);
-};
-
-const applyFilterAndFxSample = (
-  lr: Float64Array,
-  filters: StereoFilterBank,
-  fxRack: ReturnType<typeof createVoiceFxRack>,
-  ctrl: ControlCache,
-  channels: 1 | 2,
-): void => {
-  if (channels === 2) {
-    lr[0] = lr[0]! * ctrl.panLR[0]!;
-    lr[1] = lr[1]! * ctrl.panLR[1]!;
-  }
-  if (filters.hp) filters.hp.process(lr);
-  if (filters.svf) filters.svf.process(lr);
-  if (filters.lp) filters.lp.process(lr);
-  if (ctrl.hasEqOrDrive) fxRack.applyEqAndDrive(lr);
-};
-
 const writeFrame = (
-  voiceBuf: Float64Array,
+  pcm: Float64Array,
   channels: 1 | 2,
   dst: number,
   lr: Float64Array,
@@ -159,41 +71,35 @@ const writeFrame = (
 ): void => {
   const l = lr[0]! * gain;
   const r = lr[1]! * gain;
-  if (!Number.isFinite(l) || !Number.isFinite(r)) {
+  if (!Number.isFinite(l) || !Number.isFinite(r))
     fail(path, `non-finite DSP sample at frame ${localFrame}`);
-  }
-  if (channels === 1) voiceBuf[dst] = voiceBuf[dst]! + 0.5 * (l + r);
+  if (channels === 1) pcm[dst] = pcm[dst]! + 0.5 * (l + r);
   else {
-    voiceBuf[dst * 2] = voiceBuf[dst * 2]! + l;
-    voiceBuf[dst * 2 + 1] = voiceBuf[dst * 2 + 1]! + r;
+    pcm[dst * 2] = pcm[dst * 2]! + l;
+    pcm[dst * 2 + 1] = pcm[dst * 2 + 1]! + r;
   }
 };
 
-/**
- * Source sampler for one event. Pitch drift is a centred delay line, so the
- * source runs `latency` frames ahead of it: output frame i reads source frame
- * i (no fixed latency, the envelope attack stays on the transient).
- */
 const createVoiceSampler = (
   event: Event,
   rate: number,
   channels: 1 | 2,
-  ctrl: ControlCache,
+  getDrift: () => number,
 ): ReturnType<typeof createSourceSampler> => {
-  const sampler = createSourceSampler(event, rate, channels);
+  const baseSampler = createSourceSampler(event, rate, channels);
   const { voice, frames: length } = event;
-  if (voice.drift?.target !== 'pitch') return sampler;
+  if (voice.drift?.target !== 'pitch') return baseSampler;
   const drift = createPitchDrift(rate, voice.drift);
   const lead = Math.min(drift.latency, length);
-  const lr = new Float64Array(2);
+  const pre = new Float64Array(2);
   for (let i = 0; i < lead; i++) {
-    sampler(i, lr);
-    drift.process(lr[0]!, lr[1]!, 0, lr);
+    baseSampler(i, pre);
+    drift.process(pre[0]!, pre[1]!, 0, pre);
   }
   return (i, out) => {
-    if (i + lead < length) sampler(i + lead, out);
+    if (i + lead < length) baseSampler(i + lead, out);
     else out.fill(0);
-    drift.process(out[0]!, out[1]!, ctrl.driftVal, out);
+    drift.process(out[0]!, out[1]!, getDrift(), out);
   };
 };
 
@@ -201,6 +107,24 @@ interface VoiceBuffer {
   readonly start: number;
   readonly pcm: Float64Array;
 }
+
+const applySampleFilters = (
+  lr: Float64Array,
+  filters: ReturnType<typeof createStereoFilterBank>,
+  fxRack: ReturnType<typeof createVoiceFxRack>,
+  panLR: Float64Array,
+  channels: 1 | 2,
+  hasEqOrDrive: boolean,
+): void => {
+  if (channels === 2) {
+    lr[0] = lr[0]! * panLR[0]!;
+    lr[1] = lr[1]! * panLR[1]!;
+  }
+  if (filters.hp) filters.hp.process(lr);
+  if (filters.svf) filters.svf.process(lr);
+  if (filters.lp) filters.lp.process(lr);
+  if (hasEqOrDrive) fxRack.applyEqAndDrive(lr);
+};
 
 const renderEventIntoVoice = (
   event: Event,
@@ -214,88 +138,51 @@ const renderEventIntoVoice = (
   const { voice, frames: length, start } = event;
   const filters = createStereoFilterBank(voice, rate);
   const fxRack = createVoiceFxRack(voice, rate);
-  const ctrl = createControlCache(event, channels, driftSeed);
-  const sampler = createVoiceSampler(event, rate, channels, ctrl);
+  const panLR = new Float64Array([1, 1]);
+  const panDynamic =
+    channels === 2 && (typeof voice.pan === 'object' || voice.drift?.target === 'pan');
+  if (channels === 2 && !panDynamic && typeof voice.pan === 'number') panGains(voice.pan, panLR);
+  const hasEqOrDrive =
+    voice.eq !== undefined || voice.drive !== undefined || voice.exciter !== undefined;
+  const gainIsScalar = typeof voice.gain === 'number';
+  const scalarGain = gainIsScalar ? (voice.gain as number) * event.gain : event.gain;
+  let driftVal = 0,
+    gainDrift = 1,
+    cutoffScale = 1;
+  const sampler = createVoiceSampler(event, rate, channels, () => driftVal);
   const lr = new Float64Array(2);
   const invLen = 1 / Math.max(1, length - 1);
   const end = Math.min(length, totalFrames - start);
   const offset = start - buffer.start;
+  const timelineSpan = Math.max(1, totalFrames - 1);
 
   for (let i = 0; i < end; i++) {
     if ((i & 15) === 0) {
-      refreshControlBlock(event, i, invLen, rate, totalFrames, loopFrames, filters, ctrl);
+      const u = i * invLen;
+      if (voice.drift) {
+        driftVal = sampleCircularDrift(
+          rate,
+          (start + i) / timelineSpan,
+          totalFrames,
+          voice.drift,
+          driftSeed,
+          loopFrames,
+        );
+        if (voice.drift.target === 'cutoff') cutoffScale = 2 ** driftVal;
+        else if (voice.drift.target === 'gain') gainDrift = Math.max(0, 1 + driftVal);
+      }
+      if (panDynamic) {
+        const basePan = voice.pan !== undefined ? evaluate(voice.pan, u) : 0;
+        panGains(basePan + (voice.drift?.target === 'pan' ? driftVal : 0), panLR);
+      }
+      if (filters.anyDynamic) updateFilterCoeffs(voice, u, cutoffScale, filters);
     }
     sampler(i, lr);
-    applyFilterAndFxSample(lr, filters, fxRack, ctrl, channels);
+    applySampleFilters(lr, filters, fxRack, panLR, channels, hasEqOrDrive);
     const gain =
-      (ctrl.gainIsScalar
-        ? ctrl.scalarGain
-        : evaluateGain(voice.gain, i, length, rate) * event.gain) * ctrl.gainDrift;
+      (gainIsScalar ? scalarGain : evaluateGain(voice.gain, i, length, rate) * event.gain) *
+      gainDrift;
     writeFrame(buffer.pcm, channels, offset + i, lr, gain, event.path, i);
-  }
-};
-
-const resolveVoiceDucking = (
-  plan: VoicePlan,
-  trigger: VoiceBuffer | undefined,
-  channels: 1 | 2,
-  rate: number,
-) => {
-  const duck = plan.events[0]!.voice.duck;
-  if (!duck || !trigger) return undefined;
-  const start = Math.max(plan.start, trigger.start);
-  const envelope = computeDuckEnvelope(
-    trigger.pcm,
-    channels,
-    rate,
-    duck.releaseMs,
-    start - trigger.start,
-    plan.end - trigger.start,
-  );
-  return { envelope, offset: (start - plan.start) * channels, amount: duck.amount };
-};
-
-const createVoiceRenderer = (
-  plans: ReadonlyMap<string, VoicePlan>,
-  driftSeeds: ReadonlyMap<string, number>,
-  channels: 1 | 2,
-  rate: number,
-  totalFrames: number,
-  loopFrames: number | undefined,
-): ((id: string) => VoiceBuffer) => {
-  const scratchSamples = Math.max(
-    0,
-    ...Array.from(plans.values(), ({ start, end }) => (end - start) * channels),
-  );
-  const scratch = new Float64Array(scratchSamples);
-  return createVoicePassResolver<VoiceBuffer>(plans, totalFrames, (plan, trigger, retain) => {
-    // Compute the envelope before overwriting the trigger's potentially shared scratch.
-    const duck = resolveVoiceDucking(plan, trigger, channels, rate);
-    const { start, end, events, fx } = plan;
-    const samples = (end - start) * channels;
-    const pcm = retain ? new Float64Array(samples) : scratch.subarray(0, samples);
-    if (!retain) pcm.fill(0);
-    const buffer = { start, pcm };
-    for (const event of events) {
-      renderEventIntoVoice(
-        event,
-        rate,
-        channels,
-        totalFrames,
-        loopFrames,
-        buffer,
-        driftSeeds.get(event.voice.id)!,
-      );
-    }
-    fx?.applyStereoFx(pcm, channels, start);
-    if (duck) applyDuckEnvelope(pcm.subarray(duck.offset), channels, duck.envelope, duck.amount);
-    return buffer;
-  });
-};
-
-const assertFiniteSamples = (pcm: Float64Array): void => {
-  for (let i = 0; i < pcm.length; i++) {
-    if (!Number.isFinite(pcm[i])) throw new Error('sound.nonfinite: non-finite PCM');
   }
 };
 
@@ -310,17 +197,63 @@ export const renderValidatedRecipe = (recipe: SoundRecipe, variantId?: string): 
     recipe.playback.kind === 'loop'
       ? frame(recipe.playback.end) - frame(recipe.playback.start) - frame(recipe.playback.crossfade)
       : undefined;
-  const plans = planVoiceBuffers(schedule(recipe, variant), rate, totalFrames);
+  const plans: ReadonlyMap<string, VoicePlan> = planVoiceBuffers(
+    schedule(recipe, variant),
+    rate,
+    totalFrames,
+  );
   const driftSeeds = new Map(
     recipe.voices.map((v) => [v.id, resolveDriftSeed(recipe, variant, v)]),
   );
-  const renderVoice = createVoiceRenderer(
+  const scratch = new Float64Array(
+    Math.max(0, ...Array.from(plans.values(), ({ start, end }) => (end - start) * channels)),
+  );
+  const renderVoice = createVoicePassResolver<VoiceBuffer>(
     plans,
-    driftSeeds,
-    channels,
-    rate,
     totalFrames,
-    loopFrames,
+    (plan, trigger, retain) => {
+      // Compute the envelope before overwriting the trigger's potentially shared scratch.
+      const duck = plan.events[0]!.voice.duck;
+      const duckInfo =
+        duck && trigger
+          ? {
+              envelope: computeDuckEnvelope(
+                trigger.pcm,
+                channels,
+                rate,
+                duck.releaseMs,
+                Math.max(plan.start, trigger.start) - trigger.start,
+                plan.end - trigger.start,
+              ),
+              offset: (Math.max(plan.start, trigger.start) - plan.start) * channels,
+              amount: duck.amount,
+            }
+          : undefined;
+      const { start, end, events, fx } = plan;
+      const samples = (end - start) * channels;
+      const pcm = retain ? new Float64Array(samples) : scratch.subarray(0, samples);
+      if (!retain) pcm.fill(0);
+      const buffer = { start, pcm };
+      for (const event of events)
+        renderEventIntoVoice(
+          event,
+          rate,
+          channels,
+          totalFrames,
+          loopFrames,
+          buffer,
+          driftSeeds.get(event.voice.id)!,
+        );
+      fx?.applyStereoFx(pcm, channels, start);
+      if (duckInfo)
+        applyDuckEnvelope(
+          pcm.subarray(duckInfo.offset),
+          channels,
+          duckInfo.envelope,
+          duckInfo.amount,
+        );
+      return buffer;
+    },
   );
   const result = new Float64Array(totalFrames * channels);
   for (const id of plans.keys()) {
@@ -329,7 +262,8 @@ export const renderValidatedRecipe = (recipe: SoundRecipe, variantId?: string): 
     for (let i = 0; i < pcm.length; i++) result[offset + i] = result[offset + i]! + pcm[i]!;
   }
   const spaced = applySpace(result, channels, rate, recipe.space);
-  assertFiniteSamples(spaced);
+  for (let i = 0; i < spaced.length; i++)
+    if (!Number.isFinite(spaced[i])) throw new Error('sound.nonfinite: non-finite PCM');
   return spaced;
 };
 

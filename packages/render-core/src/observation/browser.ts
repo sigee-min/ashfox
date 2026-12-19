@@ -51,81 +51,6 @@ interface Payload {
   readonly png?: string;
   readonly wave?: readonly number[];
 }
-let loaded: Payload = {};
-let worldRenderer: WorldObservationRenderer | undefined;
-export const load = (payload: Payload): void => {
-  if (!payload.world) {
-    worldRenderer?.dispose();
-    worldRenderer = undefined;
-  }
-  idleModel?.dispose();
-  idleModel = undefined;
-  loaded = payload;
-};
-
-const capturePngAsset = async (
-  png: string,
-  v: ViewOptions,
-): Promise<{ mime: string; data: string }> => {
-  const img = new Image();
-  img.src = 'data:image/png;base64,' + png;
-  await img.decode();
-  const width = img.width * v.scale;
-  const height = img.height * v.scale;
-  if (width > 4096 || height > 4096) throw new Error('Scaled image exceeds 4096 pixels');
-  const { canvas, context } = createCanvas2d(width, height);
-  fillBackground(
-    context,
-    width,
-    height,
-    v.background === 'environment' ? 'transparent' : v.background,
-  );
-  context.imageSmoothingEnabled = false;
-  context.drawImage(img, 0, 0, width, height);
-  return { mime: 'image/png', data: canvas.toDataURL('image/png').split(',')[1] };
-};
-
-const captureWaveAsset = (
-  wave: readonly number[],
-  v: ViewOptions,
-): { mime: string; data: string } => {
-  const { canvas, context } = createCanvas2d(v.width, v.height);
-  fillBackground(context, v.width, v.height, v.background);
-  context.strokeStyle = '#dca35f';
-  context.beginPath();
-  wave.forEach((amplitude, x) => {
-    const px = (x / (wave.length - 1)) * v.width;
-    context.moveTo(px, ((1 - amplitude) * v.height) / 2);
-    context.lineTo(px, ((1 + amplitude) * v.height) / 2);
-  });
-  context.stroke();
-  return { mime: 'image/png', data: canvas.toDataURL('image/png').split(',')[1] };
-};
-
-const captureNonModelAsset = async (v: ViewOptions): Promise<{ mime: string; data: string }> => {
-  if (loaded.png) return capturePngAsset(loaded.png, v);
-  if (loaded.wave) return captureWaveAsset(loaded.wave, v);
-  throw new Error('No renderable asset loaded');
-};
-
-const captureBuildReplay = async (
-  model: ProjectDocument,
-  v: StudioView,
-): Promise<{ mime: string; data: string }> => {
-  const err = validateModelBuildPreview({ ...v, gif: true });
-  if (err) throw new Error(err);
-  if (!isModelBuildCamera(v.camera)) {
-    throw new Error(
-      `Build replay camera supports ${MODEL_BUILD_PREVIEW_CONTRACT.cameras.join('/')}`,
-    );
-  }
-  const result = await renderBuildGif({
-    document: model,
-    studio: v.studio,
-    cameraMode: v.camera,
-  });
-  return { mime: 'image/gif', data: encodeBase64Bytes(result.bytes) };
-};
 
 interface SheetTileSpec {
   readonly label: string;
@@ -158,20 +83,18 @@ const SHEET_TILES: Readonly<Record<'turnaround' | 'inspect', readonly SheetTileS
   ],
 };
 
-const drawTileBadge = (
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  label: string,
-): void => {
-  ctx.font = 'bold 11px monospace';
-  const padX = 6;
-  const textWidth = Math.ceil(ctx.measureText(label).width);
-  ctx.fillStyle = 'rgba(15, 18, 24, 0.78)';
-  ctx.fillRect(x + 6, y + 6, textWidth + padX * 2, 18);
-  ctx.fillStyle = '#f0f4f8';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(label, x + 6 + padX, y + 15);
+let loaded: Payload = {};
+let worldRenderer: WorldObservationRenderer | undefined;
+let idleModel: ModelSession | undefined;
+
+export const load = (payload: Payload): void => {
+  if (!payload.world) {
+    worldRenderer?.dispose();
+    worldRenderer = undefined;
+  }
+  idleModel?.dispose();
+  idleModel = undefined;
+  loaded = payload;
 };
 
 const createModelSession = async (
@@ -180,7 +103,7 @@ const createModelSession = async (
   size: CaptureDimensions,
   payload: Payload,
 ) => {
-  const load = await compileModelGlbScene(model, { glbMeta: payload.glbMeta });
+  const loadGlb = await compileModelGlbScene(model, { glbMeta: payload.glbMeta });
   const surface = createCaptureSurface({
     ...size,
     cameraMode: 'perspective',
@@ -194,7 +117,7 @@ const createModelSession = async (
       const key = JSON.stringify([view.skeleton, view.textures, view.wireframe]);
       const hit = models.get(key);
       if (hit) return hit;
-      const handle = await load({
+      const handle = await loadGlb({
         showSkeleton: view.skeleton,
         showTextures: view.textures,
         showWireframe: view.wireframe,
@@ -211,7 +134,6 @@ const createModelSession = async (
 };
 
 type ModelSession = Awaited<ReturnType<typeof createModelSession>>;
-let idleModel: ModelSession | undefined;
 
 // One idle session belongs to the current payload. Concurrent captures borrow
 // independent surfaces and a stale or failed capture never returns to the cache.
@@ -235,53 +157,6 @@ const withModelSession = async (
   }
 };
 
-const captureModelSheet = (
-  model: ProjectDocument,
-  v: StudioView,
-  clip: ProjectDocument['animations'][string] | undefined,
-) => {
-  const count = v.sheet === 'flipbook' ? 4 : 2;
-  const size = {
-    width: Math.max(16, Math.floor(v.width / count)),
-    height: Math.max(16, Math.floor(v.height / count)),
-  };
-  return withModelSession(model, v, size, async (session) =>
-    v.sheet === 'flipbook'
-      ? captureModelFlipbook(model, v, clip, await session.acquire(v), session.surface)
-      : captureSheet(model, v, clip, session),
-  );
-};
-
-const renderSheetTile = async (
-  model: ProjectDocument,
-  v: StudioView,
-  clip: ProjectDocument['animations'][string] | undefined,
-  tileCanvas: ReturnType<typeof createCanvas2d>,
-  spec: SheetTileSpec,
-  models: ModelSession,
-): Promise<void> => {
-  const { surface } = models;
-  const tv: StudioView = {
-    ...v,
-    width: tileCanvas.canvas.width,
-    height: tileCanvas.canvas.height,
-    camera: spec.camera,
-    azimuth: spec.azimuth,
-    elevation: spec.elevation,
-    wireframe: spec.wireframe ?? v.wireframe,
-    skeleton: spec.skeleton ?? v.skeleton,
-    sheet: undefined,
-  };
-  const modelHandle = await models.acquire(tv);
-  surface.scene.add(modelHandle.root);
-  try {
-    const framing = computeTargetFraming(model, modelHandle, surface, tv, false, clip);
-    paintModelFrames(modelHandle, surface, tileCanvas.context, tv, clip, framing);
-  } finally {
-    surface.scene.remove(modelHandle.root);
-  }
-};
-
 const captureSheet = async (
   model: ProjectDocument,
   v: StudioView,
@@ -298,18 +173,40 @@ const captureSheet = async (
     v.background === 'environment' ? 'transparent' : v.background,
   );
   const tileCanvas = createCanvas2d(tileW, tileH);
-  const sheetTiles =
-    v.sheet === 'turnaround' || v.sheet === 'inspect'
-      ? SHEET_TILES[v.sheet]
-      : SHEET_TILES.turnaround;
-  for (const [idx, spec] of sheetTiles.entries()) {
+  const tiles = v.sheet === 'inspect' ? SHEET_TILES.inspect : SHEET_TILES.turnaround;
+  for (const [idx, spec] of tiles.entries()) {
     if (idx > 0)
       resetCaptureView(surface, { width: tileW, height: tileH }, v.studio.resolvedCamera);
-    await renderSheetTile(model, v, clip, tileCanvas, spec, models);
+    const tv: StudioView = {
+      ...v,
+      width: tileW,
+      height: tileH,
+      camera: spec.camera,
+      azimuth: spec.azimuth,
+      elevation: spec.elevation,
+      wireframe: spec.wireframe ?? v.wireframe,
+      skeleton: spec.skeleton ?? v.skeleton,
+      sheet: undefined,
+    };
+    const modelHandle = await models.acquire(tv);
+    surface.scene.add(modelHandle.root);
+    try {
+      const framing = computeTargetFraming(model, modelHandle, surface, tv, false, clip);
+      paintModelFrames(modelHandle, surface, tileCanvas.context, tv, clip, framing);
+    } finally {
+      surface.scene.remove(modelHandle.root);
+    }
     const dx = (idx % 2) * tileW;
     const dy = Math.floor(idx / 2) * tileH;
-    sheetCanvas.context.drawImage(tileCanvas.canvas, dx, dy);
-    drawTileBadge(sheetCanvas.context, dx, dy, spec.label);
+    const ctx = sheetCanvas.context;
+    ctx.drawImage(tileCanvas.canvas, dx, dy);
+    ctx.font = 'bold 11px monospace';
+    const textWidth = Math.ceil(ctx.measureText(spec.label).width);
+    ctx.fillStyle = 'rgba(15, 18, 24, 0.78)';
+    ctx.fillRect(dx + 6, dy + 6, textWidth + 12, 18);
+    ctx.fillStyle = '#f0f4f8';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(spec.label, dx + 12, dy + 15);
   }
   sheetCanvas.context.fillStyle = '#16191f';
   sheetCanvas.context.fillRect(tileW - 1, 0, 2, v.height);
@@ -317,33 +214,44 @@ const captureSheet = async (
   return { mime: 'image/png', data: sheetCanvas.canvas.toDataURL('image/png').split(',')[1] };
 };
 
-const resolveValidatedClip = (
+const captureModelMedia = async (
   model: ProjectDocument,
   v: StudioView,
-): ProjectDocument['animations'][string] | undefined => {
+  replay: boolean,
+): Promise<{ mime: string; data: string }> => {
+  if (v.mode === 'build') {
+    const err = validateModelBuildPreview({ ...v, gif: replay });
+    if (err) throw new Error(err);
+    if (!replay) throw new Error('model preview with mode = "build" requires kind = "gif"');
+    if (!isModelBuildCamera(v.camera))
+      throw new Error(
+        `Build replay camera supports ${MODEL_BUILD_PREVIEW_CONTRACT.cameras.join('/')}`,
+      );
+    const result = await renderBuildGif({
+      document: model,
+      studio: v.studio,
+      cameraMode: v.camera,
+    });
+    return { mime: 'image/gif', data: encodeBase64Bytes(result.bytes) };
+  }
   const clip = v.clip
     ? Object.values(model.animations).find((c) => c.id === v.clip || c.name === v.clip)
     : undefined;
   if (v.clip && !clip) throw new Error('Unknown clip: ' + v.clip);
   if (v.time > 0 && !clip) throw new Error('A nonzero time requires --clip');
   if (clip && v.time > clip.durationSeconds) throw new Error('Time exceeds clip duration');
-  return clip;
-};
-
-const captureModelMedia = async (
-  model: NonNullable<typeof loaded.document>,
-  v: StudioView,
-  replay: boolean,
-): Promise<{ mime: string; data: string }> => {
-  if (v.mode === 'build') {
-    if (!replay) {
-      const err = validateModelBuildPreview({ ...v, gif: false });
-      throw new Error(err ?? 'model preview with mode = "build" requires kind = "gif"');
-    }
-    return captureBuildReplay(model, v);
+  if (!replay && v.sheet !== undefined) {
+    const count = v.sheet === 'flipbook' ? 4 : 2;
+    const size = {
+      width: Math.max(16, Math.floor(v.width / count)),
+      height: Math.max(16, Math.floor(v.height / count)),
+    };
+    return withModelSession(model, v, size, async (session) =>
+      v.sheet === 'flipbook'
+        ? captureModelFlipbook(model, v, clip, await session.acquire(v), session.surface)
+        : captureSheet(model, v, clip, session),
+    );
   }
-  const clip = resolveValidatedClip(model, v);
-  if (!replay && v.sheet !== undefined) return captureModelSheet(model, v, clip);
   const durationSeconds = v.duration ?? clip?.durationSeconds ?? 3;
   const frames = replay
     ? requestedReplayFrameCount(durationSeconds, v.fps)
@@ -374,38 +282,73 @@ const captureModelMedia = async (
   });
 };
 
-const loadedAssetKind = (): DeclaredAssetKind => {
-  if (loaded.structure) return 'structure';
-  if (loaded.vfx) return 'vfx';
-  if (loaded.world) return 'world';
-  if (loaded.document) return 'model';
-  if (loaded.png) return 'sprite';
-  if (loaded.wave) return 'sound';
-  throw new Error('No renderable asset loaded');
-};
-
 export const capture = async (
   v: ViewOptions,
   replay: boolean,
 ): Promise<{ mime: string; data: string }> => {
-  const failure = validateCapturePreview(loadedAssetKind(), replay, v);
+  const kind: DeclaredAssetKind = loaded.structure
+    ? 'structure'
+    : loaded.vfx
+      ? 'vfx'
+      : loaded.world
+        ? 'world'
+        : loaded.document
+          ? 'model'
+          : loaded.png
+            ? 'sprite'
+            : loaded.wave
+              ? 'sound'
+              : (() => {
+                  throw new Error('No renderable asset loaded');
+                })();
+  const failure = validateCapturePreview(kind, replay, v);
   if (failure) throw new Error(failure.message);
   if (loaded.world) {
     worldRenderer ??= new WorldObservationRenderer(v.width, v.height);
     return worldRenderer.capture(loaded.world, v.width, v.height);
   }
-  if (!loaded.document && !loaded.structure && !loaded.vfx) return captureNonModelAsset(v);
+  if (loaded.png) {
+    const img = new Image();
+    img.src = 'data:image/png;base64,' + loaded.png;
+    await img.decode();
+    const width = img.width * v.scale;
+    const height = img.height * v.scale;
+    if (width > 4096 || height > 4096) throw new Error('Scaled image exceeds 4096 pixels');
+    const { canvas, context } = createCanvas2d(width, height);
+    fillBackground(
+      context,
+      width,
+      height,
+      v.background === 'environment' ? 'transparent' : v.background,
+    );
+    context.imageSmoothingEnabled = false;
+    context.drawImage(img, 0, 0, width, height);
+    return { mime: 'image/png', data: canvas.toDataURL('image/png').split(',')[1] };
+  }
+  if (loaded.wave) {
+    const wave = loaded.wave;
+    const { canvas, context } = createCanvas2d(v.width, v.height);
+    fillBackground(context, v.width, v.height, v.background);
+    context.strokeStyle = '#dca35f';
+    context.beginPath();
+    wave.forEach((amplitude, x) => {
+      const px = (x / (wave.length - 1)) * v.width;
+      context.moveTo(px, ((1 - amplitude) * v.height) / 2);
+      context.lineTo(px, ((1 + amplitude) * v.height) / 2);
+    });
+    context.stroke();
+    return { mime: 'image/png', data: canvas.toDataURL('image/png').split(',')[1] };
+  }
   if (!loaded.studio) throw new Error('Missing resolved studio look');
   const view: StudioView = {
     ...v,
     studio: { ...loaded.studio, resolvedCamera: v.resolvedCamera },
     twilight: loaded.twilight,
   };
-  if (loaded.structure) {
+  if (loaded.structure)
     return replay
       ? captureStructureGif(loaded.structure, view)
       : captureStructureObservation(loaded.structure, view);
-  }
   if (loaded.vfx) return captureVfxMedia(loaded.vfx, view, replay);
   return captureModelMedia(loaded.document!, view, replay);
 };

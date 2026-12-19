@@ -26,27 +26,18 @@ const MODEL_ONLY_VIEW_KEYS = [
   'textures',
   'texture',
 ] as const;
-
-const assertNonModelViewDefaults = (v: ViewOptions, allowVfx: boolean): void => {
-  for (const key of MODEL_ONLY_VIEW_KEYS) {
-    if (
-      allowVfx &&
-      (key === 'camera' ||
-        key === 'azimuth' ||
-        key === 'elevation' ||
-        key === 'zoom' ||
-        key === 'time')
-    ) {
-      continue;
-    }
-    if (v[key] !== DEFAULT_VIEW[key])
-      throw new BuildFailure('observe.option', key + ' requires a model or structure', 2);
-  }
-};
-
+const VFX_WORLD_VIEW_KEYS = new Set(['camera', 'azimuth', 'elevation', 'zoom', 'time']);
 const WORLD_SUPPORTED_BACKGROUNDS = new Set(['environment', 'transparent']);
 const SPRITE_STAGES = new Set<ViewOptions['stage']>(['final', 'silhouette', 'shade', 'grain']);
 const WORLD_STAGES = new Set<ViewOptions['stage']>(WORLD_TIME_STAGES);
+
+export const indexPreviews = ({ previews }: Prepared['declarations']): PreviewIndex => {
+  const index = new Map<string, (typeof previews)[number]>();
+  for (const spec of previews) {
+    if (!index.has(spec.name)) index.set(spec.name, spec);
+  }
+  return index;
+};
 
 const assertWorldRenderOptions = (v: ViewOptions): void => {
   if (!WORLD_SUPPORTED_BACKGROUNDS.has(v.background))
@@ -73,66 +64,12 @@ const assertWorldRenderOptions = (v: ViewOptions): void => {
     v.camera !== 'top' &&
     v.camera !== 'perspective' &&
     WORLD_DIRECTIONAL_AZIMUTH[v.camera] === undefined
-  ) {
+  )
     throw new BuildFailure(
       'observe.option',
       `world preview does not support camera = "${v.camera}"`,
       2,
     );
-  }
-};
-
-const assertStageAndFramingOptions = (kind: Prepared['kind'], v: ViewOptions): void => {
-  if (kind === 'sprite' && !SPRITE_STAGES.has(v.stage)) {
-    throw new BuildFailure(
-      'observe.option',
-      `sprite preview does not support stage = "${v.stage}"`,
-      2,
-    );
-  }
-  if (kind !== 'sprite' && kind !== 'world' && v.stage !== 'final') {
-    throw new BuildFailure('observe.option', 'stage requires a sprite or world source', 2);
-  }
-  const hasWorldCam = v.position !== undefined || v.target !== undefined;
-  if (kind !== 'world' && hasWorldCam) {
-    throw new BuildFailure('observe.option', 'position and target require a world source', 2);
-  }
-};
-
-const assertRenderOptions = (
-  kind: Prepared['kind'],
-  hasEquipment: boolean,
-  v: ViewOptions,
-  gif: boolean,
-): void => {
-  const captureFailure = validateCapturePreview(kind, gif, v);
-  if (captureFailure)
-    throw new BuildFailure('observe.option', captureFailure.observationMessage, 2);
-  if (kind !== 'model' && kind !== 'structure') {
-    assertNonModelViewDefaults(v, kind === 'vfx' || kind === 'world');
-  }
-  if (v.cutaway !== undefined && kind !== 'structure')
-    throw new BuildFailure('observe.option', 'cutaway requires a structure source', 2);
-  if (kind === 'model' && v.mode === 'build') {
-    const err = validateModelBuildPreview({ ...v, gif });
-    if (err) throw new BuildFailure('observe.option', err, 2);
-  }
-  if (kind === 'world') assertWorldRenderOptions(v);
-  if (kind !== 'model' && hasEquipment)
-    throw new BuildFailure('observe.option', 'equipment requires a model source', 2);
-  assertStageAndFramingOptions(kind, v);
-  assertWorldWeatherOptions(kind, v);
-  if (kind !== 'sound' && v.variant !== undefined)
-    throw new BuildFailure('observe.option', 'variant requires a sound source', 2);
-};
-
-export const indexPreviews = ({ previews }: Prepared['declarations']): PreviewIndex => {
-  const index = new Map<string, (typeof previews)[number]>();
-  for (const spec of previews) {
-    const name = spec.name;
-    if (!index.has(name)) index.set(name, spec);
-  }
-  return index;
 };
 
 /** Resolves and validates a declared preview view and its render options for an asset kind. */
@@ -155,7 +92,39 @@ export const resolveValidatedPreviewView = (
   if (failure) throw new BuildFailure(failure.code, failure.message, 2);
   const gif = spec?.kind === 'gif';
   const { cameraOverrides: _camera, ...lighting } = controls ?? {};
-  const view = { ...buildPreviewView(spec), ...lighting };
-  assertRenderOptions(kind, hasEquipment, view, gif);
-  return { view, gif };
+  const v: ViewOptions = { ...buildPreviewView(spec), ...lighting };
+  const captureFailure = validateCapturePreview(kind, gif, v);
+  if (captureFailure)
+    throw new BuildFailure('observe.option', captureFailure.observationMessage, 2);
+  if (kind !== 'model' && kind !== 'structure') {
+    const allowVfx = kind === 'vfx' || kind === 'world';
+    for (const key of MODEL_ONLY_VIEW_KEYS) {
+      if (allowVfx && VFX_WORLD_VIEW_KEYS.has(key)) continue;
+      if (v[key] !== DEFAULT_VIEW[key])
+        throw new BuildFailure('observe.option', key + ' requires a model or structure', 2);
+    }
+  }
+  if (v.cutaway !== undefined && kind !== 'structure')
+    throw new BuildFailure('observe.option', 'cutaway requires a structure source', 2);
+  if (kind === 'model' && v.mode === 'build') {
+    const err = validateModelBuildPreview({ ...v, gif });
+    if (err) throw new BuildFailure('observe.option', err, 2);
+  }
+  if (kind === 'world') assertWorldRenderOptions(v);
+  if (kind !== 'model' && hasEquipment)
+    throw new BuildFailure('observe.option', 'equipment requires a model source', 2);
+  if (kind === 'sprite' && !SPRITE_STAGES.has(v.stage))
+    throw new BuildFailure(
+      'observe.option',
+      `sprite preview does not support stage = "${v.stage}"`,
+      2,
+    );
+  if (kind !== 'sprite' && kind !== 'world' && v.stage !== 'final')
+    throw new BuildFailure('observe.option', 'stage requires a sprite or world source', 2);
+  if (kind !== 'world' && (v.position !== undefined || v.target !== undefined))
+    throw new BuildFailure('observe.option', 'position and target require a world source', 2);
+  assertWorldWeatherOptions(kind, v);
+  if (kind !== 'sound' && v.variant !== undefined)
+    throw new BuildFailure('observe.option', 'variant requires a sound source', 2);
+  return { view: v, gif };
 };

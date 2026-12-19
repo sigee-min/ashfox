@@ -35,19 +35,6 @@ export const mergeEquipmentSpecs = (
   return Object.keys(merged).length > 0 ? merged : undefined;
 };
 
-const findWorkspaceEntryPath = (workspace: Snapshot, target: string): string | undefined => {
-  for (const pkg of workspace.config.packages) {
-    for (const entry of pkg.manifest.entries) {
-      const slashId = `${pkg.name}/${entry.name}`;
-      const dotId = `${pkg.name}.${entry.name}`;
-      if (entry.name === target || slashId === target || dotId === target) {
-        return joinPackagePath(pkg.root, entry.path);
-      }
-    }
-  }
-  return undefined;
-};
-
 const compilePreparedEquipment = async (
   prepared: Awaited<ReturnType<typeof prepareWorker>>,
   label: string,
@@ -66,81 +53,19 @@ const compilePreparedEquipment = async (
   };
 };
 
-const compileEquipmentMemory = async (
-  targetKey: string,
-  files: Readonly<Record<string, string>>,
-  executable: string,
-  signal: AbortSignal,
-): Promise<ModelEquipmentInput> => {
-  const source = files[targetKey];
-  if (typeof source !== 'string') {
-    throw new BuildFailure('observe.equipment', `Equipment source not found: ${targetKey}`, 2);
+const findWorkspaceEntryPath = (workspace: Snapshot, target: string): string | undefined => {
+  for (const pkg of workspace.config.packages) {
+    for (const entry of pkg.manifest.entries) {
+      if (
+        entry.name === target ||
+        `${pkg.name}/${entry.name}` === target ||
+        `${pkg.name}.${entry.name}` === target
+      ) {
+        return joinPackagePath(pkg.root, entry.path);
+      }
+    }
   }
-  const deps = collectMemoryDependencies(files, targetKey);
-  assertObservationActive(signal);
-  const sealed = sealObservation({
-    source,
-    name: targetKey,
-    ...(Object.keys(deps).length > 0 ? { files: deps } : {}),
-  });
-  const prepared = await prepareWorker(executable, sealed, signal);
-  return compilePreparedEquipment(prepared, targetKey);
-};
-
-const compileEquipmentFile = async (
-  resolvedPath: string,
-  executable: string,
-  signal: AbortSignal,
-): Promise<ModelEquipmentInput> => {
-  if (!fs.existsSync(resolvedPath)) {
-    throw new BuildFailure('observe.equipment', `Equipment file not found: ${resolvedPath}`, 2);
-  }
-  if (resolvedPath.endsWith('.glb')) {
-    const buf = fs.readFileSync(resolvedPath);
-    return { kind: 'glb', bytes: new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength) };
-  }
-  if (!resolvedPath.endsWith('.ashfox')) {
-    throw new BuildFailure(
-      'observe.equipment',
-      `Equipment file must end in .ashfox or .glb: ${resolvedPath}`,
-      2,
-    );
-  }
-  assertObservationActive(signal);
-  const sealed = sealObservation({ file: resolvedPath });
-  const prepared = await prepareWorker(executable, sealed, signal, undefined, resolvedPath);
-  return compilePreparedEquipment(prepared, resolvedPath);
-};
-
-const compileWorkspaceEquipment = async (
-  hostFile: string,
-  target: string,
-): Promise<ModelEquipmentInput> => {
-  const workspace = readSnapshot(path.resolve(hostFile));
-  const entryPath = findWorkspaceEntryPath(workspace, target);
-  if (!entryPath) {
-    throw new BuildFailure('observe.equipment', `Equipment asset not found: ${target}`, 2);
-  }
-  const narrowed = narrowSnapshotToEntries(workspace, [entryPath]);
-  return compilePreparedEquipment(prepare(narrowed), target);
-};
-
-const resolveSingleEquipment = async (
-  target: string,
-  input: SourceInput,
-  baseDir: string,
-  executable: string,
-  signal: AbortSignal,
-): Promise<ModelEquipmentInput> => {
-  const memKey = memoryKey(target);
-  if (input.files && memKey !== undefined && Object.hasOwn(input.files, memKey)) {
-    return compileEquipmentMemory(memKey, input.files, executable, signal);
-  }
-  if (target.endsWith('.glb') || target.endsWith('.ashfox')) {
-    return compileEquipmentFile(path.resolve(baseDir, target), executable, signal);
-  }
-  if (input.file) return compileWorkspaceEquipment(input.file, target);
-  throw new BuildFailure('observe.equipment', `Equipment asset not found: ${target}`, 2);
+  return undefined;
 };
 
 /** Resolves declarative equipment bindings into canonical compiled GLB payloads for observation. */
@@ -155,8 +80,52 @@ export const resolveRenderEquipment = async (
   for (const [slot, target] of Object.entries(input.equipment).sort(([a], [b]) =>
     a < b ? -1 : a > b ? 1 : 0,
   )) {
+    const memKey = memoryKey(target);
+    let value: ModelEquipmentInput;
+    if (input.files && memKey !== undefined && Object.hasOwn(input.files, memKey)) {
+      const source = input.files[memKey];
+      if (typeof source !== 'string')
+        throw new BuildFailure('observe.equipment', `Equipment source not found: ${memKey}`, 2);
+      const deps = collectMemoryDependencies(input.files, memKey);
+      assertObservationActive(signal);
+      const sealed = sealObservation({
+        source,
+        name: memKey,
+        ...(Object.keys(deps).length > 0 ? { files: deps } : {}),
+      });
+      value = await compilePreparedEquipment(
+        await prepareWorker(executable, sealed, signal),
+        memKey,
+      );
+    } else if (target.endsWith('.glb') || target.endsWith('.ashfox')) {
+      const resolvedPath = path.resolve(baseDir, target);
+      if (!fs.existsSync(resolvedPath))
+        throw new BuildFailure('observe.equipment', `Equipment file not found: ${resolvedPath}`, 2);
+      if (resolvedPath.endsWith('.glb')) {
+        const buf = fs.readFileSync(resolvedPath);
+        value = { kind: 'glb', bytes: new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength) };
+      } else {
+        assertObservationActive(signal);
+        const sealed = sealObservation({ file: resolvedPath });
+        value = await compilePreparedEquipment(
+          await prepareWorker(executable, sealed, signal, undefined, resolvedPath),
+          resolvedPath,
+        );
+      }
+    } else if (input.file) {
+      const workspace = readSnapshot(path.resolve(input.file));
+      const entryPath = findWorkspaceEntryPath(workspace, target);
+      if (!entryPath)
+        throw new BuildFailure('observe.equipment', `Equipment asset not found: ${target}`, 2);
+      value = await compilePreparedEquipment(
+        prepare(narrowSnapshotToEntries(workspace, [entryPath])),
+        target,
+      );
+    } else {
+      throw new BuildFailure('observe.equipment', `Equipment asset not found: ${target}`, 2);
+    }
     Object.defineProperty(out, slot, {
-      value: await resolveSingleEquipment(target, input, baseDir, executable, signal),
+      value,
       enumerable: true,
       writable: true,
       configurable: true,
