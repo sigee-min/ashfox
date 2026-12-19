@@ -71,12 +71,13 @@ const response = (scope: RecordScope, row: RecordEntry<'weather_preset'>, effect
     impact: resolve('impact'),
     wetness: v.wetness,
     cloud: v.cloud,
-    ...(v.puddle_level !== undefined || v.ripple_rate !== undefined
-      ? { rain, puddleLevel, rippleRate }
-      : {}),
+    ...(v.puddle_level !== undefined ? { puddleLevel } : {}),
+    ...(v.puddle_level !== undefined || v.ripple_rate !== undefined ? { rain, rippleRate } : {}),
   };
   const defaults = weatherResponse(profile);
   const same =
+    v.puddle_level === undefined &&
+    v.ripple_rate === undefined &&
     defaults &&
     defaults.impact === values.impact &&
     defaults.wetness === values.wetness &&

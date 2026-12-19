@@ -845,6 +845,26 @@ internal static class Program
         Check(Near(world.ResolveWaterYAt(Vector3.zero), 2f, 1e-5), "Unity lower replacement replaces max");
         t.GetMethod("RebuildWaterGrid", Priv).Invoke(world, null);
         Check(!(bool)t.GetField("_hasWaterGridData", Priv).GetValue(world) && Near(world.ResolveWaterYAt(Vector3.zero), 0f, 1e-5), "Unity RebuildWaterGrid clears unstamped cell");
+        var pDoc = JsonNode.Parse(wetRoot.GetProperty("manifest").GetRawText()).AsObject();
+        string MkP(string id, string r) => $"{{\"preset\":\"{id}\",\"climates\":[\"temperate\"],\"fogMultiplier\":1,\"windSpeed\":1,\"precipKind\":\"rain\",\"precipIntensity\":1{r}}}";
+        pDoc["worldState"]["weatherPresets"] = JsonNode.Parse($"[{MkP("p_dry", ",\"response\":{\"wetness\":1,\"cloud\":1,\"rain\":1,\"puddleLevel\":0,\"rippleRate\":1,\"impact\":null}")},{MkP("p_high", ",\"response\":{\"wetness\":1,\"cloud\":1,\"rain\":1,\"puddleLevel\":0.8,\"rippleRate\":1,\"impact\":null}")},{MkP("p_omit", ",\"response\":{\"wetness\":1,\"cloud\":1,\"rain\":1,\"rippleRate\":1,\"impact\":null}")},{MkP("rain", "")}]");
+        string pJson = pDoc.ToJsonString();
+        double expHigh = 0.8 * (1.0 - Math.Exp(-2.0));
+        foreach (var (id, exp) in new[] { ("p_dry", 0.0), ("p_high", expHigh), ("p_omit", 0.6389423960552447) })
+        {
+            var pw = runtime.LoadWorldFromJson(pJson); pw.SetWeather(id);
+            Check(Near(pw.UpdateWetness(120f).puddleCoverage, exp, 1e-4), "puddle target " + id); pw.Dispose();
+        }
+        var sw = runtime.LoadWorldFromJson(pJson);
+        sw.SetWeather("p_high"); sw.UpdateWetness(60f);
+        Check(Near(sw.UpdateWetness(60f).puddleCoverage, expHigh, 1e-4), "puddle partition 60+60");
+        sw.SetWeather("p_dry");
+        Check(Near(sw.UpdateWetness(60f).puddleCoverage, expHigh * Math.Exp(-0.25), 1e-4), "puddle drain");
+        sw.SetWeather("p_omit");
+        Check(!(bool)t.GetField("_hasWetPuddleTarget", Priv).GetValue(sw), "puddle omitted clears override");
+        sw.SetWeather("rain");
+        Check(!(bool)t.GetField("_hasWetPuddleTarget", Priv).GetValue(sw) && sw.UpdateWetness(240f).puddleCoverage > 0.5f, "default rain derived");
+        sw.Dispose();
         world.Dispose();
         runtime.DisposeWorlds();
         return $"{staleTex.width}:{range.z}";

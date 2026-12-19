@@ -468,6 +468,34 @@ func verify_wetness_nonfinite_rain(runtime: AshfoxRuntime, data: Dictionary) -> 
 	var held_mid := overridden.update_wetness(2.0)
 	check(is_equal_approx(float(held_mid["rainIntensity"]), cur) and is_equal_approx(overridden._drops, cur), "mid-transition finite override holds overridden intensity")
 	overridden.dispose()
+	var pdoc: Dictionary = data["manifest"].duplicate(true)
+	var mkp := func(id: String, resp):
+		var row := {"preset": id, "climates": ["temperate"], "fogMultiplier": 1.0, "windSpeed": 1.0, "precipKind": "rain", "precipIntensity": 1.0}
+		if resp != null: row["response"] = resp
+		return row
+	pdoc["worldState"]["weatherPresets"] = [
+		mkp.call("p_dry", {"wetness": 1.0, "cloud": 1.0, "rain": 1.0, "puddleLevel": 0.0, "rippleRate": 1.0, "impact": null}),
+		mkp.call("p_high", {"wetness": 1.0, "cloud": 1.0, "rain": 1.0, "puddleLevel": 0.8, "rippleRate": 1.0, "impact": null}),
+		mkp.call("p_omit", {"wetness": 1.0, "cloud": 1.0, "rain": 1.0, "rippleRate": 1.0, "impact": null}),
+		mkp.call("rain", null),
+	]
+	var exp_high := 0.8 * (1.0 - exp(-2.0))
+	for pair in [["p_dry", 0.0], ["p_high", exp_high], ["p_omit", 0.6389423960552447]]:
+		var pw := runtime.load_world_from_dict(pdoc.duplicate(true))
+		pw.set_weather(pair[0])
+		check(is_equal_approx(float(pw.update_wetness(120.0)["puddleCoverage"]), float(pair[1])), "puddle target " + pair[0])
+		pw.dispose()
+	var sw := runtime.load_world_from_dict(pdoc.duplicate(true))
+	sw.set_weather("p_high")
+	sw.update_wetness(60.0)
+	check(is_equal_approx(float(sw.update_wetness(60.0)["puddleCoverage"]), exp_high), "puddle partition 60+60")
+	sw.set_weather("p_dry")
+	check(is_equal_approx(float(sw.update_wetness(60.0)["puddleCoverage"]), exp_high * exp(-0.25)), "puddle switch to zero drains")
+	sw.set_weather("p_omit")
+	check(not sw._wet_has_puddle_target, "puddle switch to omitted clears override")
+	sw.set_weather("rain")
+	check(not sw._wet_has_puddle_target and float(sw.update_wetness(240.0)["puddleCoverage"]) > 0.5, "default rain stays wetness-derived")
+	sw.dispose()
 
 func verify_water_unload(runtime: AshfoxRuntime, data: Dictionary) -> void:
 	var mk := func(y: float) -> Node3D:
