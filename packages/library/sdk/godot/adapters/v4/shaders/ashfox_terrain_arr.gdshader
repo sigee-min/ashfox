@@ -78,10 +78,84 @@ vec2 ashfoxStochasticUvGrad(vec2 uv, vec2 dx, vec2 dy, uint hash, uint mask, out
   return ashfoxStochasticUv(uv, hash, mask);
 }
 
+vec2 ashfoxLinMul(vec4 lin, vec2 v) {
+  return vec2(lin.x * v.x + lin.z * v.y, lin.y * v.x + lin.w * v.y);
+}
+
+vec2 ashfoxLinMulT(vec4 lin, vec2 v) {
+  return vec2(lin.x * v.x + lin.y * v.y, lin.z * v.x + lin.w * v.y);
+}
+
+int ashfoxHexPlaneId(vec3 worldNormal) {
+  vec3 a = abs(worldNormal);
+  if (a.y >= a.x && a.y >= a.z) return worldNormal.y >= 0.0 ? 2 : 3;
+  if (a.x >= a.z) return worldNormal.x >= 0.0 ? 0 : 1;
+  return worldNormal.z >= 0.0 ? 4 : 5;
+}
+
+vec2 ashfoxHexPlaneUv(vec3 worldPos, vec3 worldNormal) {
+  vec3 a = abs(worldNormal);
+  if (a.y >= a.x && a.y >= a.z) return worldPos.xz;
+  if (a.x >= a.z) return vec2(worldNormal.x >= 0.0 ? -worldPos.z : worldPos.z, -worldPos.y);
+  return vec2(worldNormal.z >= 0.0 ? worldPos.x : -worldPos.x, -worldPos.y);
+}
+
+// Skewed equilateral triangular lattice over hexagonal neighborhoods.
+// Weights are C5-continuous across every edge, normalized, and invariant across chunk origins and negative coordinates.
+void ashfoxHexLattice(vec2 worldUv, out ivec2 v1, out ivec2 v2, out ivec2 v3, out vec3 weights) {
+  float freq = 0.85;
+  vec2 p = vec2(worldUv.x - worldUv.y * 0.57735027, worldUv.y * 1.15470054) * freq;
+  vec2 base = floor(p);
+  vec2 f = p - base;
+  ivec2 ibase = ivec2(int(base.x), int(base.y));
+  vec3 w;
+  if (f.x + f.y <= 1.0) {
+    v1 = ibase;
+    v2 = ibase + ivec2(1, 0);
+    v3 = ibase + ivec2(0, 1);
+    w = vec3(1.0 - f.x - f.y, f.x, f.y);
+  } else {
+    v1 = ibase + ivec2(1, 1);
+    v2 = ibase + ivec2(1, 0);
+    v3 = ibase + ivec2(0, 1);
+    w = vec3(f.x + f.y - 1.0, 1.0 - f.y, 1.0 - f.x);
+  }
+  w = max(w, vec3(0.0, 0.0, 0.0));
+  vec3 w2 = w * w;
+  w = w2 * w2 * w2;
+  weights = w / max(w.x + w.y + w.z, 0.000001);
+}
+
+// Deterministic per-vertex stochastic tap: continuous rotation+offset for offset-only natural ground (mask==4u),
+// orthogonal quarter-turn/mirror basis for discrete architectural/tile materials.
+vec2 ashfoxHexTap(vec2 worldUv, vec2 dx, vec2 dy, ivec2 cell, int plane, uint mask, out vec2 tapDx, out vec2 tapDy, out vec4 lin) {
+  uint h = ashfoxBlockHash(ivec3(cell.x, plane, cell.y));
+  vec2 offset = vec2(0.0, 0.0);
+  if (mask == 4u) {
+    float angle = float(h & 1023u) * 0.00613592315;
+    float ca = cos(angle);
+    float sa = sin(angle);
+    lin = vec4(ca, sa, -sa, ca);
+    offset = vec2(float((h >> 10u) & 1023u), float((h >> 20u) & 1023u)) / 1024.0;
+  } else {
+    vec2 c0 = ashfoxUvLinear(vec2(1.0, 0.0), h, mask, 0.0);
+    vec2 c1 = ashfoxUvLinear(vec2(0.0, 1.0), h, mask, 0.0);
+    lin = vec4(c0.x, c0.y, c1.x, c1.y);
+    if ((mask & 4u) != 0u) {
+      offset = vec2(float((h >> 8u) & 255u), float((h >> 16u) & 255u)) / 256.0;
+    }
+  }
+  tapDx = ashfoxLinMul(lin, dx);
+  tapDy = ashfoxLinMul(lin, dy);
+  return ashfoxLinMul(lin, worldUv) + offset;
+}
+
 float ashfoxSurfaceMacroSignal(vec3 worldPos, vec2 macroScales) {
+  float microNoise = ashfoxValueNoise(worldPos.xz / 6.0 + worldPos.y * 0.03 + vec2(5.7, 13.4)) * 2.0 - 1.0;
   float nearNoise = ashfoxValueNoise(worldPos.xz / max(macroScales.x, 1.0) + worldPos.y * 0.015) * 2.0 - 1.0;
   float farNoise = ashfoxValueNoise(worldPos.xz / max(macroScales.y, 1.0) + vec2(17.3, 9.1)) * 2.0 - 1.0;
-  return clamp(0.65 * nearNoise + 0.35 * farNoise, -1.0, 1.0);
+  float microW = 0.35;
+  return clamp((1.0 - microW) * (0.65 * nearNoise + 0.35 * farNoise) + microW * microNoise, -1.0, 1.0);
 }
 
 // Components: relative albedo value, hue shift, relative roughness.
@@ -397,27 +471,89 @@ void fragment() {
 	float pixel_scale = PROJECTION_MATRIX[3].w == 0.0 ? -VERTEX.z : 1.0;
 	vec2 dx = v_uv_footprint.xy * pixel_scale;
 	vec2 dy = v_uv_footprint.zw * pixel_scale;
-	uint seed;
-	uint mode;
-	vec2 origin = surfaceUv(UV,v_wet_world_pos,normalize(v_wet_world_norm),layer,dx,dy,seed,mode);
+	vec3 wn_face = normalize(v_wet_world_norm);
+	vec2 hex_uv = ashfoxHexPlaneUv(v_wet_world_pos, wn_face);
+	vec2 hex_dx = dFdx(hex_uv);
+	vec2 hex_dy = dFdy(hex_uv);
+	uint mode = surfaceGates.w > 0.5 ? uint(surfaceLayers[int(layer)].x) & 7u : 0u;
+	bool varies = mode != 0u;
+	vec2 tap_uv0 = UV;
+	vec2 tap_uv1 = UV;
+	vec2 tap_uv2 = UV;
+	vec2 tap_dx0 = dx;
+	vec2 tap_dy0 = dy;
+	vec2 tap_dx1 = dx;
+	vec2 tap_dy1 = dy;
+	vec2 tap_dx2 = dx;
+	vec2 tap_dy2 = dy;
+	vec4 tap_lin0 = vec4(1.0, 0.0, 0.0, 1.0);
+	vec4 tap_lin1 = vec4(1.0, 0.0, 0.0, 1.0);
+	vec4 tap_lin2 = vec4(1.0, 0.0, 0.0, 1.0);
+	vec3 hex_w = vec3(1.0, 0.0, 0.0);
+	vec2 origin = UV;
+	vec4 dom_lin = vec4(1.0, 0.0, 0.0, 1.0);
+	if (varies) {
+		ivec2 v1, v2, v3;
+		ashfoxHexLattice(hex_uv, v1, v2, v3, hex_w);
+		int plane = ashfoxHexPlaneId(wn_face);
+		tap_uv0 = ashfoxHexTap(hex_uv, hex_dx, hex_dy, v1, plane, mode, tap_dx0, tap_dy0, tap_lin0);
+		tap_uv1 = ashfoxHexTap(hex_uv, hex_dx, hex_dy, v2, plane, mode, tap_dx1, tap_dy1, tap_lin1);
+		tap_uv2 = ashfoxHexTap(hex_uv, hex_dx, hex_dy, v3, plane, mode, tap_dx2, tap_dy2, tap_lin2);
+		if (hex_w.x >= hex_w.y && hex_w.x >= hex_w.z) {
+			origin = tap_uv0;
+			dom_lin = tap_lin0;
+		} else if (hex_w.y >= hex_w.z) {
+			origin = tap_uv1;
+			dom_lin = tap_lin1;
+		} else {
+			origin = tap_uv2;
+			dom_lin = tap_lin2;
+		}
+	}
 	vec2 sample_uv = origin;
 	sun_transmission = 1.0;
 	if (pom_steps > 0 && dist < pom_fade_end) {
 		float fade = 1.0 - smoothstep(pom_fade_start, pom_fade_end, dist);
-		fade *= ashfoxPomEdgeFade(v_wet_world_pos, normalize(v_wet_world_norm), float(textureSize(base_arr, 0).x));
+		fade *= ashfoxPomEdgeFade(v_wet_world_pos, wn_face, float(textureSize(base_arr, 0).x));
 		float depth = ashfoxPomDepth(pom_depth_m[int(layer)], vAshfoxTView.z) * fade;
 		if (depth > 0.0) {
 			vec4 bounds = vec4(floor(origin), floor(origin) + 1.0 - 0.0001);
-			vec3 hit = ashfoxTerrainPomUv(origin, vec3(ashfoxUvLinear(vAshfoxTView.xy,seed,mode,0.0),vAshfoxTView.z), layer, depth, bounds);
+			vec3 hit = ashfoxTerrainPomUv(origin, vec3(ashfoxLinMul(dom_lin, vAshfoxTView.xy), vAshfoxTView.z), layer, depth, bounds);
 			sample_uv = hit.xy;
-			sun_transmission = ashfoxPomSun(hit, origin, vec3(ashfoxUvLinear(tangent_sun.xy,seed,mode,0.0),tangent_sun.z), layer, depth, fade, bounds);
+			sun_transmission = ashfoxPomSun(hit, origin, vec3(ashfoxLinMul(dom_lin, tangent_sun.xy), tangent_sun.z), layer, depth, fade, bounds);
+			if (varies) {
+				vec2 face_offset = ashfoxLinMulT(dom_lin, hit.xy - origin);
+				tap_uv0 += ashfoxLinMul(tap_lin0, face_offset);
+				tap_uv1 += ashfoxLinMul(tap_lin1, face_offset);
+				tap_uv2 += ashfoxLinMul(tap_lin2, face_offset);
+			}
 		}
 	}
-	vec4 ormh = textureGrad(ormh_arr, vec3(sample_uv,layer), dx,dy);
+	vec4 ormh;
+	vec3 col;
+	if (!varies) {
+		ormh = textureGrad(ormh_arr, vec3(sample_uv, layer), dx, dy);
+		col = textureGrad(base_arr, vec3(sample_uv, layer), dx, dy).rgb * v_sky_access;
+	} else {
+		ormh = vec4(0.0);
+		vec3 base_rgb = vec3(0.0);
+		if (hex_w.x > 0.0005) {
+			ormh += hex_w.x * textureGrad(ormh_arr, vec3(tap_uv0, layer), tap_dx0, tap_dy0);
+			base_rgb += hex_w.x * textureGrad(base_arr, vec3(tap_uv0, layer), tap_dx0, tap_dy0).rgb;
+		}
+		if (hex_w.y > 0.0005) {
+			ormh += hex_w.y * textureGrad(ormh_arr, vec3(tap_uv1, layer), tap_dx1, tap_dy1);
+			base_rgb += hex_w.y * textureGrad(base_arr, vec3(tap_uv1, layer), tap_dx1, tap_dy1).rgb;
+		}
+		if (hex_w.z > 0.0005) {
+			ormh += hex_w.z * textureGrad(ormh_arr, vec3(tap_uv2, layer), tap_dx2, tap_dy2);
+			base_rgb += hex_w.z * textureGrad(base_arr, vec3(tap_uv2, layer), tap_dx2, tap_dy2).rgb;
+		}
+		col = base_rgb * v_sky_access;
+	}
 	v_pom_ao = ormh.r;
-	vec3 col = textureGrad(base_arr, vec3(sample_uv,layer),dx,dy).rgb * v_sky_access;
 	float rough = ormh.g;
-	vec3 wet_n = normalize(v_wet_world_norm);
+	vec3 wet_n = wn_face;
 	vec4 tilt;
 	vec4 optics = surfaceFinish(v_wet_world_pos,wet_n,dist,layer,d,kinds,voxel_face,vAshfoxMacroVal,col,rough,tilt);
 	float f0 = optics.x < 0.0 ? 0.5 : sqrt(optics.x / 0.16);
@@ -464,8 +600,30 @@ void fragment() {
 		}
 	}
 	ALBEDO = mix(col, vAshfoxAerial.rgb, vAshfoxAerial.a);
-	vec3 map_n = far_tier ? vec3(0.0,0.0,1.0) : textureGrad(norm_arr,vec3(sample_uv,layer),dx,dy).rgb*2.0-1.0;
-	map_n.xy = surfaceNormal(map_n.xy,seed,mode)+tilt.zw;
+	vec3 map_n = vec3(0.0, 0.0, 1.0);
+	if (!far_tier) {
+		if (!varies) {
+			map_n = textureGrad(norm_arr, vec3(sample_uv, layer), dx, dy).rgb * 2.0 - 1.0;
+		} else {
+			map_n = vec3(0.0);
+			if (hex_w.x > 0.0005) {
+				vec3 n0 = textureGrad(norm_arr, vec3(tap_uv0, layer), tap_dx0, tap_dy0).rgb * 2.0 - 1.0;
+				n0.xy = ashfoxLinMulT(tap_lin0, n0.xy);
+				map_n += hex_w.x * n0;
+			}
+			if (hex_w.y > 0.0005) {
+				vec3 n1 = textureGrad(norm_arr, vec3(tap_uv1, layer), tap_dx1, tap_dy1).rgb * 2.0 - 1.0;
+				n1.xy = ashfoxLinMulT(tap_lin1, n1.xy);
+				map_n += hex_w.y * n1;
+			}
+			if (hex_w.z > 0.0005) {
+				vec3 n2 = textureGrad(norm_arr, vec3(tap_uv2, layer), tap_dx2, tap_dy2).rgb * 2.0 - 1.0;
+				n2.xy = ashfoxLinMulT(tap_lin2, n2.xy);
+				map_n += hex_w.z * n2;
+			}
+		}
+	}
+	map_n.xy += tilt.zw;
 	NORMAL = normalize(mat3(normalize(v_view_t), normalize(v_view_b), normalize(NORMAL)) * map_n
 		+ mat3(VIEW_MATRIX) * surfaceTilt(tilt.xy, UV, v_wet_world_pos));
 	if (puddle_mask > 0.001) {

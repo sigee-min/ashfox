@@ -67,6 +67,9 @@ export const SURFACE_VARIATION_MASK = Object.freeze({ none: 0, rot4: 1, mirror: 
 export type SurfaceVariation = keyof typeof SURFACE_VARIATION_MASK;
 
 type SurfaceTuningSpec = Readonly<{
+  macroMicroM: number;
+  macroMicroWeight: number;
+  hexLatticeFreq: number;
   macroNearM: number;
   macroFarM: number;
   macroAlbedoAmp: number;
@@ -92,6 +95,9 @@ type SurfaceTuningSpec = Readonly<{
 
 /** Physical lengths in metres; amplitudes are signed-signal magnitudes. */
 export const SURFACE_TUNING = Object.freeze({
+  macroMicroM: 6,
+  macroMicroWeight: 0.35,
+  hexLatticeFreq: 0.85,
   macroNearM: 24,
   macroFarM: 96,
   macroAlbedoAmp: 0.07,

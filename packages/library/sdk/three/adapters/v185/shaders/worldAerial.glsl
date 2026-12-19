@@ -79,10 +79,84 @@ vec2 ashfoxStochasticUvGrad(vec2 uv, vec2 dx, vec2 dy, uint hash, uint mask, out
   return ashfoxStochasticUv(uv, hash, mask);
 }
 
+vec2 ashfoxLinMul(vec4 lin, vec2 v) {
+  return vec2(lin.x * v.x + lin.z * v.y, lin.y * v.x + lin.w * v.y);
+}
+
+vec2 ashfoxLinMulT(vec4 lin, vec2 v) {
+  return vec2(lin.x * v.x + lin.y * v.y, lin.z * v.x + lin.w * v.y);
+}
+
+int ashfoxHexPlaneId(vec3 worldNormal) {
+  vec3 a = abs(worldNormal);
+  if (a.y >= a.x && a.y >= a.z) return worldNormal.y >= 0.0 ? 2 : 3;
+  if (a.x >= a.z) return worldNormal.x >= 0.0 ? 0 : 1;
+  return worldNormal.z >= 0.0 ? 4 : 5;
+}
+
+vec2 ashfoxHexPlaneUv(vec3 worldPos, vec3 worldNormal) {
+  vec3 a = abs(worldNormal);
+  if (a.y >= a.x && a.y >= a.z) return worldPos.xz;
+  if (a.x >= a.z) return vec2(worldNormal.x >= 0.0 ? -worldPos.z : worldPos.z, -worldPos.y);
+  return vec2(worldNormal.z >= 0.0 ? worldPos.x : -worldPos.x, -worldPos.y);
+}
+
+// Skewed equilateral triangular lattice over hexagonal neighborhoods.
+// Weights are C5-continuous across every edge, normalized, and invariant across chunk origins and negative coordinates.
+void ashfoxHexLattice(vec2 worldUv, out ivec2 v1, out ivec2 v2, out ivec2 v3, out vec3 weights) {
+  float freq = 0.85;
+  vec2 p = vec2(worldUv.x - worldUv.y * 0.57735027, worldUv.y * 1.15470054) * freq;
+  vec2 base = floor(p);
+  vec2 f = p - base;
+  ivec2 ibase = ivec2(int(base.x), int(base.y));
+  vec3 w;
+  if (f.x + f.y <= 1.0) {
+    v1 = ibase;
+    v2 = ibase + ivec2(1, 0);
+    v3 = ibase + ivec2(0, 1);
+    w = vec3(1.0 - f.x - f.y, f.x, f.y);
+  } else {
+    v1 = ibase + ivec2(1, 1);
+    v2 = ibase + ivec2(1, 0);
+    v3 = ibase + ivec2(0, 1);
+    w = vec3(f.x + f.y - 1.0, 1.0 - f.y, 1.0 - f.x);
+  }
+  w = max(w, vec3(0.0, 0.0, 0.0));
+  vec3 w2 = w * w;
+  w = w2 * w2 * w2;
+  weights = w / max(w.x + w.y + w.z, 0.000001);
+}
+
+// Deterministic per-vertex stochastic tap: continuous rotation+offset for offset-only natural ground (mask==4u),
+// orthogonal quarter-turn/mirror basis for discrete architectural/tile materials.
+vec2 ashfoxHexTap(vec2 worldUv, vec2 dx, vec2 dy, ivec2 cell, int plane, uint mask, out vec2 tapDx, out vec2 tapDy, out vec4 lin) {
+  uint h = ashfoxBlockHash(ivec3(cell.x, plane, cell.y));
+  vec2 offset = vec2(0.0, 0.0);
+  if (mask == 4u) {
+    float angle = float(h & 1023u) * 0.00613592315;
+    float ca = cos(angle);
+    float sa = sin(angle);
+    lin = vec4(ca, sa, -sa, ca);
+    offset = vec2(float((h >> 10u) & 1023u), float((h >> 20u) & 1023u)) / 1024.0;
+  } else {
+    vec2 c0 = ashfoxUvLinear(vec2(1.0, 0.0), h, mask, 0.0);
+    vec2 c1 = ashfoxUvLinear(vec2(0.0, 1.0), h, mask, 0.0);
+    lin = vec4(c0.x, c0.y, c1.x, c1.y);
+    if ((mask & 4u) != 0u) {
+      offset = vec2(float((h >> 8u) & 255u), float((h >> 16u) & 255u)) / 256.0;
+    }
+  }
+  tapDx = ashfoxLinMul(lin, dx);
+  tapDy = ashfoxLinMul(lin, dy);
+  return ashfoxLinMul(lin, worldUv) + offset;
+}
+
 float ashfoxSurfaceMacroSignal(vec3 worldPos, vec2 macroScales) {
+  float microNoise = ashfoxValueNoise(worldPos.xz / 6.0 + worldPos.y * 0.03 + vec2(5.7, 13.4)) * 2.0 - 1.0;
   float nearNoise = ashfoxValueNoise(worldPos.xz / max(macroScales.x, 1.0) + worldPos.y * 0.015) * 2.0 - 1.0;
   float farNoise = ashfoxValueNoise(worldPos.xz / max(macroScales.y, 1.0) + vec2(17.3, 9.1)) * 2.0 - 1.0;
-  return clamp(0.65 * nearNoise + 0.35 * farNoise, -1.0, 1.0);
+  float microW = 0.35;
+  return clamp((1.0 - microW) * (0.65 * nearNoise + 0.35 * farNoise) + microW * microNoise, -1.0, 1.0);
 }
 
 // Components: relative albedo value, hue shift, relative roughness.

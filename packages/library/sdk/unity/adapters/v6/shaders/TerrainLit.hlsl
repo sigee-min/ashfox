@@ -182,20 +182,106 @@
                 layer = surfaceLayer(layer, d, kinds);
                 float2 faceUv = i.uv;
                 float2 dx = ddx(i.uv), dy = ddy(i.uv);
-                uint seed, mode;
-                i.uv = surfaceUv(i.uv, i.worldPos, normalize(i.worldNorm), layer, dx, dy, seed, mode);
-                i.tView.xy = ashfoxUvLinear(i.tView.xy, seed, mode, 0.0);
-                i.tSun.xy = ashfoxUvLinear(i.tSun.xy, seed, mode, 0.0);
+                float3 wnFace = normalize(i.worldNorm);
+                float2 hexUv = ashfoxHexPlaneUv(i.worldPos, wnFace);
+                float2 hexDx = ddx(hexUv), hexDy = ddy(hexUv);
+                uint mode = surfaceGates.w > 0.5 ? uint(surfaceLayers[(int)layer].x) & 7u : 0u;
+                bool varies = mode != 0u;
+                float2 tapUv0 = i.uv, tapUv1 = i.uv, tapUv2 = i.uv;
+                float2 tapDx0 = dx, tapDy0 = dy, tapDx1 = dx, tapDy1 = dy, tapDx2 = dx, tapDy2 = dy;
+                float4 tapLin0 = float4(1.0, 0.0, 0.0, 1.0), tapLin1 = tapLin0, tapLin2 = tapLin0;
+                float3 hexW = float3(1.0, 0.0, 0.0);
+                float4 domLin = tapLin0;
+                float2 domUv = i.uv;
+                if (varies)
+                {
+                    int2 v1, v2, v3;
+                    ashfoxHexLattice(hexUv, v1, v2, v3, hexW);
+                    int plane = ashfoxHexPlaneId(wnFace);
+                    tapUv0 = ashfoxHexTap(hexUv, hexDx, hexDy, v1, plane, mode, tapDx0, tapDy0, tapLin0);
+                    tapUv1 = ashfoxHexTap(hexUv, hexDx, hexDy, v2, plane, mode, tapDx1, tapDy1, tapLin1);
+                    tapUv2 = ashfoxHexTap(hexUv, hexDx, hexDy, v3, plane, mode, tapDx2, tapDy2, tapLin2);
+                    if (hexW.x >= hexW.y && hexW.x >= hexW.z) { domUv = tapUv0; domLin = tapLin0; }
+                    else if (hexW.y >= hexW.z) { domUv = tapUv1; domLin = tapLin1; }
+                    else { domUv = tapUv2; domLin = tapLin2; }
+                    i.uv = domUv;
+                    i.tView.xy = ashfoxLinMul(domLin, i.tView.xy);
+                    i.tSun.xy = ashfoxLinMul(domLin, i.tSun.xy);
+                }
                 float transmission;
                 float2 sampleUv = Relief(i, layer, dist, transmission);
-                float3 coord = float3(sampleUv, layer);
-                float4 col = _BaseArr.SampleGrad(sampler_BaseArr, coord, dx, dy);
-                float4 ormh = _OrmhArr.SampleGrad(sampler_OrmhArr, coord, dx, dy);
+                if (varies)
+                {
+                    float2 faceOffset = ashfoxLinMulT(domLin, sampleUv - domUv);
+                    tapUv0 += ashfoxLinMul(tapLin0, faceOffset);
+                    tapUv1 += ashfoxLinMul(tapLin1, faceOffset);
+                    tapUv2 += ashfoxLinMul(tapLin2, faceOffset);
+                }
+                float4 col;
+                float4 ormh;
+                if (!varies)
+                {
+                    float3 coord = float3(sampleUv, layer);
+                    col = _BaseArr.SampleGrad(sampler_BaseArr, coord, dx, dy);
+                    ormh = _OrmhArr.SampleGrad(sampler_OrmhArr, coord, dx, dy);
+                }
+                else
+                {
+                    col = float4(0.0, 0.0, 0.0, 0.0);
+                    ormh = float4(0.0, 0.0, 0.0, 0.0);
+                    if (hexW.x > 0.0005)
+                    {
+                        float3 c0 = float3(tapUv0, layer);
+                        col += hexW.x * _BaseArr.SampleGrad(sampler_BaseArr, c0, tapDx0, tapDy0);
+                        ormh += hexW.x * _OrmhArr.SampleGrad(sampler_OrmhArr, c0, tapDx0, tapDy0);
+                    }
+                    if (hexW.y > 0.0005)
+                    {
+                        float3 c1 = float3(tapUv1, layer);
+                        col += hexW.y * _BaseArr.SampleGrad(sampler_BaseArr, c1, tapDx1, tapDy1);
+                        ormh += hexW.y * _OrmhArr.SampleGrad(sampler_OrmhArr, c1, tapDx1, tapDy1);
+                    }
+                    if (hexW.z > 0.0005)
+                    {
+                        float3 c2 = float3(tapUv2, layer);
+                        col += hexW.z * _BaseArr.SampleGrad(sampler_BaseArr, c2, tapDx2, tapDy2);
+                        ormh += hexW.z * _OrmhArr.SampleGrad(sampler_OrmhArr, c2, tapDx2, tapDy2);
+                    }
+                }
                 float rough = ormh.g;
                 float4 tilt;
                 float4 optics = surfaceFinish(i.worldPos, i.worldNorm, dist, layer, d, kinds, i.face, i.vAshfoxMacroVal, col.rgb, rough, tilt);
-                float3 mapN = farTier ? float3(0,0,1) : _NormArr.SampleGrad(sampler_NormArr, coord, dx, dy).xyz * 2.0 - 1.0;
-                mapN.xy = surfaceNormal(mapN.xy, seed, mode) + tilt.zw;
+                float3 mapN = float3(0.0, 0.0, 1.0);
+                if (!farTier)
+                {
+                    if (!varies)
+                    {
+                        mapN = _NormArr.SampleGrad(sampler_NormArr, float3(sampleUv, layer), dx, dy).xyz * 2.0 - 1.0;
+                    }
+                    else
+                    {
+                        mapN = float3(0.0, 0.0, 0.0);
+                        if (hexW.x > 0.0005)
+                        {
+                            float3 n0 = _NormArr.SampleGrad(sampler_NormArr, float3(tapUv0, layer), tapDx0, tapDy0).xyz * 2.0 - 1.0;
+                            n0.xy = ashfoxLinMulT(tapLin0, n0.xy);
+                            mapN += hexW.x * n0;
+                        }
+                        if (hexW.y > 0.0005)
+                        {
+                            float3 n1 = _NormArr.SampleGrad(sampler_NormArr, float3(tapUv1, layer), tapDx1, tapDy1).xyz * 2.0 - 1.0;
+                            n1.xy = ashfoxLinMulT(tapLin1, n1.xy);
+                            mapN += hexW.y * n1;
+                        }
+                        if (hexW.z > 0.0005)
+                        {
+                            float3 n2 = _NormArr.SampleGrad(sampler_NormArr, float3(tapUv2, layer), tapDx2, tapDy2).xyz * 2.0 - 1.0;
+                            n2.xy = ashfoxLinMulT(tapLin2, n2.xy);
+                            mapN += hexW.z * n2;
+                        }
+                    }
+                }
+                mapN.xy += tilt.zw;
                 i.worldNorm = normalize(mapN.x * i.tangentWS + mapN.y * i.bitangentWS + mapN.z * i.worldNorm
                     + surfaceTilt(tilt.xy, faceUv, i.worldPos));
                 float skyAo = SAMPLE_TEXTURE2D(_AoLut, sampler_AoLut, float2(i.uv1.x, 0.5)).r * ashfoxPomAo(ormh.r);
