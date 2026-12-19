@@ -20,6 +20,7 @@ export interface StructureObservationSlice {
   readonly label: string;
   readonly cutY: number;
   readonly glb?: Uint8Array;
+  readonly bakedCutawayY?: number;
 }
 
 export interface StructureObservationPayload {
@@ -28,6 +29,7 @@ export interface StructureObservationPayload {
   readonly isTree: boolean;
   readonly size: readonly [number, number, number];
   readonly glb: Uint8Array;
+  readonly bakedCutawayY?: number;
   readonly playableMeta: StructureProduct['playableMeta'];
   readonly floors: readonly StructureProduct['grid']['floors'][number][];
   readonly rooms: readonly StructureProduct['grid']['rooms'][number][];
@@ -36,6 +38,7 @@ export interface StructureObservationPayload {
 
 export interface StructureSceneBuildOptions {
   readonly glb?: Uint8Array;
+  readonly bakedCutawayY?: number;
   readonly twilight?: boolean;
   readonly interiorFill?: boolean;
   readonly clipY?: number;
@@ -79,20 +82,45 @@ const configureStructureScene = (
   });
 };
 
-/** True when `options` clip raw full `payload.glb` rather than rendering a pre-baked cut GLB. */
+/** True when `options` clip geometry rather than rendering a GLB baked at `options.clipY`. */
 export const needsStructureClipPlane = (options: StructureSceneBuildOptions): boolean =>
-  options.clipY !== undefined && options.glb === undefined;
+  options.clipY !== undefined && options.bakedCutawayY !== options.clipY;
+
+/** Selects the GLB and bake height for `options`, falling back to raw geometry on mismatch. */
+export const resolveStructureSceneSource = (
+  payload: StructureObservationPayload,
+  options: StructureSceneBuildOptions,
+): {
+  readonly glb: Uint8Array;
+  readonly bakedCutawayY: number | undefined;
+  readonly clipY: number | undefined;
+} => {
+  const hasOverride = options.glb !== undefined;
+  const candidateGlb = hasOverride ? options.glb! : payload.glb;
+  const candidateBakedY = hasOverride ? options.bakedCutawayY : payload.bakedCutawayY;
+  if (candidateBakedY !== undefined && candidateBakedY !== options.clipY) {
+    if (payload.bakedCutawayY === undefined && hasOverride) {
+      return { glb: payload.glb, bakedCutawayY: undefined, clipY: options.clipY };
+    }
+    const requested = options.clipY === undefined ? 'uncut' : `cutaway ${options.clipY}`;
+    throw new Error(
+      `Cannot render ${requested}: structure GLB is baked at cutaway ${candidateBakedY}`,
+    );
+  }
+  return { glb: candidateGlb, bakedCutawayY: candidateBakedY, clipY: options.clipY };
+};
 
 /** Loads a canonical structure `.glb` scene for observation sheets and the dev viewer. */
 export const buildStructureScene = async (
   payload: StructureObservationPayload,
   options: StructureSceneBuildOptions = {},
 ): Promise<StructureSceneHandle> => {
-  const gltf = await parseGlbBytes(reviveTransportBytes(options.glb ?? payload.glb));
+  const source = resolveStructureSceneSource(payload, options);
+  const gltf = await parseGlbBytes(reviveTransportBytes(source.glb));
   prepareAshfoxTemplate(gltf.scene);
   const twilight = options.twilight ?? false;
-  const clipPlanes = needsStructureClipPlane(options)
-    ? [new THREE.Plane(new THREE.Vector3(0, -1, 0), options.clipY! - 0.05)]
+  const clipPlanes = needsStructureClipPlane(source)
+    ? [new THREE.Plane(new THREE.Vector3(0, -1, 0), source.clipY! - 0.05)]
     : null;
   configureStructureScene(gltf.scene, twilight, clipPlanes);
   const floraTimeUniform = { value: 0 };
@@ -111,7 +139,7 @@ export const buildStructureScene = async (
   ];
   const scale = twilight ? 2.8 : options.interiorFill ? 1.65 : 1.15;
   for (const light of payload.playableMeta.lights
-    .filter((l) => options.clipY === undefined || l.position[1] < options.clipY + 0.5)
+    .filter((l) => source.clipY === undefined || l.position[1] < source.clipY + 0.5)
     .slice(0, MAX_POINT_LIGHTS)) {
     const point = new THREE.PointLight(
       light.color,
@@ -128,7 +156,7 @@ export const buildStructureScene = async (
   if (bounds.isEmpty()) {
     bounds.set(new THREE.Vector3(-w / 2, 0, -d / 2), new THREE.Vector3(w / 2, h, d / 2));
   }
-  if (options.dioramaBase ?? (options.clipY === undefined && !options.interiorFill)) {
+  if (options.dioramaBase ?? (source.clipY === undefined && !options.interiorFill)) {
     root.add(
       createObservationDiorama(
         payload.surfaces,
