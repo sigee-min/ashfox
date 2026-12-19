@@ -310,4 +310,38 @@ assert.equal(secondCompile.result.diagnostics[0]?.span?.start.line, 12);
 assert.equal(secondCompile.result.diagnostics[0]?.span?.start.column, 10);
 assert.equal(spriteCache.spriteUnits.get('dup.ashfox'), prevUnit);
 assert.equal(spriteCache.spriteProducts.size, prevProducts);
+
+// Regression: blade spine scratch must not leak into a later overlapping metal non-blade layer.
+const compileMetalOverlap = (withBlade: boolean) => {
+  const blade = withBlade
+    ? `blade b { from = (8px, 32px); to = (56px, 32px); base_width = 24px; tip_width = 24px; belly = 0px; curve = 0px; material = steel; shade { model = metal; form = round; light = top_left; contrast = 2; } }`
+    : '';
+  const source = `ashfox 1
+sprite spine_leak {
+  export resource steel : material { ramp { mode = auto; base = #7f9bb8; preset = metal; } }
+  profile = item; canvas = (64px, 64px);
+  ${blade}
+  ellipse cap { at = (32px, 32px); rx = 18px; ry = 18px; material = steel; shade { model = metal; form = round; light = top_left; contrast = 2; } }
+}`;
+  const parsed = parseSpriteSource(source, 'spine_leak.ashfox');
+  assert.ok(parsed.item);
+  const compiled = compileSpriteDocument(
+    { masks: parsed.masks, materials: parsed.materials, item: parsed.item },
+    'spine_leak.ashfox',
+  );
+  assert.ok(compiled.ok);
+  return compiled.products[0]!.raster.rgba.copy();
+};
+const withBladeRgba = compileMetalOverlap(true);
+const onlyMetalRgba = compileMetalOverlap(false);
+for (let y = 24; y < 40; y += 1) {
+  for (let x = 24; x < 40; x += 1) {
+    const o = (y * 64 + x) * 4;
+    assert.deepEqual(
+      Array.from(withBladeRgba.slice(o, o + 4)),
+      Array.from(onlyMetalRgba.slice(o, o + 4)),
+      `spine leaked into metal ellipse at (${x}, ${y})`,
+    );
+  }
+}
 console.log('sprite and model audit threshold boundaries ok');
