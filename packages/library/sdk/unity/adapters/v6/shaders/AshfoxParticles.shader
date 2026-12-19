@@ -180,9 +180,10 @@ Shader "Ashfox/Particles"
 
             float3 Weather(float mode, float3 hash, float3 delta, inout float alpha)
             {
-                // Wrap in world space so camera motion only recycles boundary particles.
+                // Wrap in world space with positive modulo matching ashfoxWeatherOffset across engines.
                 float3 box = float3(30, 20, 30);
-                float3 center = _Eye.xyz + box * (frac(hash + (delta - _Eye.xyz) / box) - 0.5);
+                float3 rel = hash * box + delta - (_Eye.xyz - box * 0.5);
+                float3 center = (_Eye.xyz - box * 0.5) + (rel - box * floor(rel / box));
                 float2 uv = (center.xz - _Grid.xy) / _Grid.z;
                 float top = Roof(uv);
                 float height = center.y;

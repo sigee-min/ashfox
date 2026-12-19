@@ -99,7 +99,8 @@ vec3 ashfoxWeatherOffset(vec4 seed, vec3 box, vec3 base, vec3 speed, float clock
     float t = clockTime * (1.1 + seed.w * 0.9) + seed.x * 29.0;
     raw.xz += vec2(sin(t), cos(t * 0.83 + seed.z * 19.0)) * sway * 0.65;
   }
-  return mod(raw - base, box);
+  vec3 d = raw - base;
+  return d - box * floor(d / box);
 }
 
 float ashfoxWeatherScale(float seed) {

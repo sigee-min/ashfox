@@ -13,6 +13,7 @@
 	var _dry_kind := "snow"
 	var _snow := 0.0
 	var _snow_target := 0.0
+	var _wet_ripple_rate := 0.0
 	var _wind_speed := 1.0
 	var _weather_wind := Vector2(WEATHER_TUNING.calmWindX, WEATHER_TUNING.calmWindZ)
 
@@ -25,7 +26,8 @@
 				_precip_kind = kind
 				var response: Dictionary = w.get("response", AshfoxWorldWire.WEATHER_DEFAULTS.get(preset, {}))
 				_wet_target_rain = float(response.get("wetness", 0.0))
-				_drops_target = precip if kind == "rain" else 0.0
+				_drops_target = _clamp_unit(response["rain"], 0.0) if response.has("rain") else (precip if kind == "rain" else 0.0)
+				_wet_ripple_rate = maxf(0.0, float(response["rippleRate"])) if response.has("rippleRate") else (float(AshfoxWorldWire.WEATHER_DEFAULTS.get("rain", {}).get("rippleRate", 0.0)) if _drops_target > 0.0 else 0.0)
 				if kind != "none":
 					_weather_effects.erase(kind)
 					_impacts.erase(kind)
@@ -68,6 +70,12 @@
 				_drops_target = _wet_rain_intensity
 		if state.has("surfaceWetness"): _wet_surface = _clamp_unit(state["surfaceWetness"], _wet_surface)
 		if state.has("puddleCoverage"): _wet_puddle = _clamp_unit(state["puddleCoverage"], _wet_puddle)
+		if state.has("rippleRate"):
+			var hz: float = float(state["rippleRate"])
+			if not is_nan(hz) and not is_inf(hz):
+				_wet_ripple_rate = maxf(0.0, hz)
+		elif state.has("rainIntensity"):
+			_wet_ripple_rate = float(AshfoxWorldWire.WEATHER_DEFAULTS.get("rain", {}).get("rippleRate", 0.0)) if _wet_rain_intensity > 0.0 else 0.0
 		_push_wetness_params()
 		return get_wetness()
 
@@ -100,7 +108,7 @@
 		_wet_rain_intensity = clampf(_wet_target_rain + (prev_r - _wet_target_rain) * decay, 0.0, 1.0)
 		_wet_surface = clampf(wetness, 0.0, 1.0)
 		_wet_puddle = clampf(puddles, 0.0, 1.0)
-		if _wet_rain_intensity > 0.0 or _wet_surface > 0.0: _wet_ripple_time = fmod(_wet_ripple_time + dt, 3600.0)
+		if _wet_ripple_rate > 0.0 and (_wet_rain_intensity > 0.0 or _wet_surface > 0.0): _wet_ripple_time = fmod(_wet_ripple_time + dt, 3600.0)
 		if _wet_rain_intensity != prev_r or _wet_surface != prev_w or _wet_puddle != prev_p or _wet_ripple_time != prev_t:
 			_push_wetness_params()
 		return get_wetness()

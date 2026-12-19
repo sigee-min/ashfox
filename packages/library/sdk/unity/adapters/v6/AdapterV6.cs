@@ -158,6 +158,7 @@
             Shader.SetGlobalFloat("uAshfoxSurfaceWetness", _wetSurface);
             Shader.SetGlobalFloat("uAshfoxPuddleCoverage", _wetPuddle);
             Shader.SetGlobalFloat("uAshfoxRippleTime", _wetRippleTime);
+            Shader.SetGlobalFloat("_AshfoxRippleRate", _wetRippleRate);
         }
         private void PushShoreGlobals()
         {
@@ -211,6 +212,9 @@
             Shader.SetGlobalColor("_AshfoxHorizonColor", horizon);
             Shader.SetGlobalFloat("_AshfoxFogDensity", fogDensity);
             Shader.SetGlobalFloat("_AshfoxFogHeightFalloff", Look?.fogHeightFalloff ?? Atmo.defaultFogHeightFalloff);
+            var clouds = Look?.clouds;
+            _cloudDensity = clouds != null && clouds.hasDensity ? Mathf.Max(0f, clouds.density) : Atmo.defaultCloudDensity;
+            _cloudContrast = clouds != null && clouds.hasContrast ? Mathf.Max(0f, clouds.contrast) : Atmo.defaultCloudContrast;
             Shader.SetGlobalFloat("_AshfoxFogRefY", Manifest.seaLevel);
             var mist = Look?.valleyMist;
             Shader.SetGlobalVector("_AshfoxValleyMist", new Vector4(mist?.altitude ?? 0f,
@@ -320,6 +324,8 @@
             if (m.HasProperty("_WaterCausticOctaves")) m.SetFloat("_WaterCausticOctaves", _tier.waterCausticOctaves);
             if (!_hasWaterAtmosphere) return;
             if (Look != null && m.HasProperty("_CloudCoverage")) m.SetFloat("_CloudCoverage", Look.clouds.coverage);
+            if (m.HasProperty("_CloudDensity")) m.SetFloat("_CloudDensity", _cloudDensity);
+            if (m.HasProperty("_CloudContrast")) m.SetFloat("_CloudContrast", _cloudContrast);
             if (m.HasProperty("_SunDir")) m.SetVector("_SunDir", _waterSunDir);
             if (m.HasProperty("_SunColor")) m.SetColor("_SunColor", _waterSunColor);
             if (m.HasProperty("_SkyColor")) m.SetColor("_SkyColor", _waterSkyColor);

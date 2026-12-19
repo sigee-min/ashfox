@@ -307,13 +307,38 @@ const buildResolvedLook = (
     color: spec.fogColor ?? design.hex('fog_color'),
     density: spec.fogDensity ?? design.num('fog_density'),
     warmMix: design.num('fog_warm_mix'),
-    heightFalloff: design.num('fog_height_falloff'),
+    heightFalloff: spec.fogHeightFalloff ?? design.num('fog_height_falloff'),
   },
-  clouds: spec.clouds ?? {
-    altitude: design.num('cloud_altitude'),
-    coverage: design.num('cloud_coverage'),
-  },
+  clouds: (() => {
+    const base = spec.clouds ?? {
+      altitude: design.num('cloud_altitude'),
+      coverage: design.num('cloud_coverage'),
+    };
+    const density = base.density ?? design.num('cloud_density');
+    const contrast = base.contrast ?? design.num('cloud_contrast');
+    return {
+      altitude: base.altitude,
+      coverage: base.coverage,
+      ...(density !== 1 ? { density } : {}),
+      ...(contrast !== 1 ? { contrast } : {}),
+    };
+  })(),
   ...(spec.valleyMist ? { valleyMist: spec.valleyMist } : {}),
+  ...(() => {
+    const weather = spec.weather ?? {
+      rain: design.num('weather_rain'),
+      wetness: design.num('weather_wetness'),
+      puddleLevel: design.num('weather_puddle_level'),
+      rippleRate: design.num('weather_ripple_rate'),
+    };
+    const active =
+      spec.weather !== undefined ||
+      weather.rain > 0 ||
+      weather.wetness > 0 ||
+      weather.puddleLevel > 0 ||
+      weather.rippleRate > 0;
+    return active ? { weather } : {};
+  })(),
   exposureEv: design.num('exposure_ev'),
   grade: {
     warmRgb: design.rgb8('grade_warm'),

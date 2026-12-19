@@ -5,7 +5,7 @@
         private readonly List<Camera> _expired = new List<Camera>();
         private readonly Dictionary<(string, bool), (int source, int bucket)> _precipitation =
             new Dictionary<(string, bool), (int, int)>();
-        private float _dryIntensity, _windSpeed = 1f, _drops, _dropTarget, _ambientTime;
+        private float _dryIntensity, _windSpeed = 1f, _drops, _dropTarget, _ambientTime, _wetRippleRate;
         private string _rainProfile, _dryProfile;
         private static readonly Dictionary<string, WeatherResponse> Responses =
             new Dictionary<string, WeatherResponse> {
@@ -33,11 +33,17 @@
 
         private void SelectPrecipitation(AshfoxWorldWeatherPreset w)
         {
+            var response = Response(w);
             _windSpeed = w.windSpeed;
-            _wetTargetRain = Mathf.Clamp01(Response(w)?.wetness ?? 0f);
+            _wetTargetRain = Mathf.Clamp01(response?.wetness ?? 0f);
             if (w.precipKind == "rain") _rainProfile = w.preset;
             if ((w.precipKind == "snow" || w.precipKind == "ash")) _dryProfile = w.preset;
-            _dropTarget = w.precipKind == "rain" ? Mathf.Clamp01(w.precipIntensity) : 0f;
+            _dropTarget = response != null && response.hasRain
+                ? Mathf.Clamp01(response.rain)
+                : (w.precipKind == "rain" ? Mathf.Clamp01(w.precipIntensity) : 0f);
+            _wetRippleRate = response != null && response.hasRippleRate
+                ? Mathf.Max(0f, response.rippleRate)
+                : (_dropTarget > 0f && Responses.TryGetValue("rain", out var rp) ? rp.rippleRate : 0f);
             _dryIntensity = (w.precipKind == "snow" || w.precipKind == "ash") ? Mathf.Clamp01(w.precipIntensity) : 0f;
         }
 

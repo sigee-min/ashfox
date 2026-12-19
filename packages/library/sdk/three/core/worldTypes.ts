@@ -41,9 +41,12 @@ export interface AshfoxWorldWaterEnv {
   readonly skyIrradiance: THREE.Color;
   readonly daylight: number;
   readonly cloudCoverage?: number;
+  readonly cloudDensity?: number;
+  readonly cloudContrast?: number;
   readonly rainIntensity: number;
   readonly wetness: number;
   readonly rippleTime: number;
+  readonly rippleRate?: number;
 }
 
 export interface AshfoxWorldAtmosphere {

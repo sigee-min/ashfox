@@ -107,7 +107,7 @@ float ashfoxWetPuddleMask(float wetMask, float puddleCoverage, float cavity, flo
 
 vec3 ashfoxWetRippleNormal(vec2 worldXZ, float time, float rainIntensity, vec2 frequencySpeed) {
   float rain = clamp(rainIntensity, 0.0, 1.0);
-  if (rain <= 0.0) {
+  if (rain <= 0.0 || frequencySpeed.y <= 0.0) {
     return vec3(0.0, 1.0, 0.0);
   }
   float freq = max(frequencySpeed.x, 0.1) * 1.15;
@@ -199,7 +199,11 @@ vec4 ashfoxEvalNativeAerial(vec3 camPos, vec3 worldPos, float refY, float densit
   float cosTheta = clamp(dot(dir, sDir), -1.0, 1.0);
   float dm = max(clamp(dir.y, 0.001, 1.0) - 0.001, 0.0);
   float phaseR = 0.0596831 * (1.0 + cosTheta * cosTheta);
-  float phaseM = 0.4224 / (12.5663704 * pow(max(1.5776 - 1.52 * cosTheta, 0.001), 1.5));
+  // Cornette-Shanks Mie phase with anisotropy g derived from the physical Mie-to-total scattering ratio.
+  float mieRatio = length(horizonMie) / max(length(horizonRayleigh) + length(horizonMie), 0.0001);
+  float g = clamp(0.76 + 0.06 * smoothstep(0.18, 0.45, mieRatio), 0.72, 0.86);
+  float g2 = g * g;
+  float phaseM = 0.1193662 * (1.0 - g2) * (1.0 + cosTheta * cosTheta) / ((2.0 + g2) * pow(max(1.0 + g2 - 2.0 * g * cosTheta, 0.001), 1.5));
   vec3 rVec = mix(horizonRayleigh, upperRayleigh, clamp(dm / 0.139, 0.0, 1.0));
   vec3 mVec = horizonMie / (1.0 + dm * 38.0);
   vec3 scatter = max(horizonBase + rVec * phaseR + mVec * phaseM, vec3(0.0, 0.0, 0.0));

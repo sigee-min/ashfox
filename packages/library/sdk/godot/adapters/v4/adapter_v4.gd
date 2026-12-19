@@ -284,6 +284,8 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 		var mist: Dictionary = _look.get("valleyMist", {})
 		_set_water_uniforms(sm, {
 			"uCloudCoverage": _look.clouds.coverage,
+			"uCloudDensity": _cloud_density,
+			"uCloudContrast": _cloud_contrast,
 			"uSkyIrradiance": Vector3(_look.skyBounceRgb[0], _look.skyBounceRgb[1], _look.skyBounceRgb[2]),
 			"uDaylight": clampf((rad_to_deg(asin(_aerial_sun_dir.y)) + 6.0) / 24.0, 0, 1),
 			"sun_dir": _aerial_sun_dir, "sun_color": _aerial_sun_color,
@@ -303,7 +305,7 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 			sm.set_shader_parameter("flora_amp", clampf(float(sm.get_meta("ashfox_flora_amp")) * _wind_speed, 0.0, WEATHER_TUNING.floraMaxAmp))
 
 	func _apply_wetness_params_to_mat(sm: ShaderMaterial) -> void:
-		_set_water_uniforms(sm, {"uAshfoxRainIntensity": _wet_rain_intensity, "uAshfoxSurfaceWetness": _wet_surface, "uAshfoxPuddleCoverage": _wet_puddle, "uAshfoxRippleTime": _wet_ripple_time})
+		_set_water_uniforms(sm, {"uAshfoxRainIntensity": _wet_rain_intensity, "uAshfoxSurfaceWetness": _wet_surface, "uAshfoxPuddleCoverage": _wet_puddle, "uAshfoxRippleTime": _wet_ripple_time, "uAshfoxRippleRate": _wet_ripple_rate})
 
 	func _apply_shore_params_to_mat(sm: ShaderMaterial) -> void:
 		_set_water_uniforms(sm, {"shore_map": _shore_tex, "shore_bounds": _shore_bounds, "shore_range": _shore_range})

@@ -19,6 +19,16 @@ export const LOOK_GRADE_WIRE = {
 export const LOOK_CLOUDS_WIRE = {
   altitude: wireRequired('finite'),
   coverage: wireRequired('finite'),
+  density: wireOptional('nonneg'),
+  contrast: wireOptional('nonneg'),
+} as const satisfies WireTable;
+
+/** Closed key set of `weather` shared by `ResolvedLook` and world manifest `atmosphere`. */
+export const LOOK_WEATHER_WIRE = {
+  rain: wireRequired('nonneg'),
+  wetness: wireRequired('nonneg'),
+  puddleLevel: wireRequired('nonneg'),
+  rippleRate: wireRequired('nonneg'),
 } as const satisfies WireTable;
 
 /** Closed key set of `valleyMist` shared by `ResolvedLook` and world manifest `atmosphere`. */
@@ -63,6 +73,7 @@ export const RESOLVED_LOOK_WIRE = {
   fog: wireRequired('record'),
   clouds: wireRequired('record'),
   valleyMist: wireOptional('record'),
+  weather: wireOptional('record'),
   exposureEv: wireRequired('finite'),
   grade: wireRequired('record'),
   blockLightRgb: wireRequired('vec3'),
@@ -129,6 +140,12 @@ function assertResolvedLook(value: unknown): asserts value is ResolvedLook {
       failLookWire('look.valleyMist.density must be in [0, 1]');
     }
   }
+  if (doc.weather !== undefined) {
+    const w = checkLookRecord(doc.weather, LOOK_WEATHER_WIRE, 'look.weather');
+    for (const key of ['rain', 'wetness', 'puddleLevel'] as const) {
+      if (Number(w[key]) > 1) failLookWire(`look.weather.${key} must be in [0, 1]`);
+    }
+  }
   const grade = checkLookRecord(doc.grade, LOOK_GRADE_WIRE, 'look.grade');
   checkLookRgb8(grade.warmRgb, 'look.grade.warmRgb');
   checkLookRgb8(grade.coolRgb, 'look.grade.coolRgb');
@@ -158,6 +175,7 @@ export const WORLD_ATMOSPHERE_WIRE = {
   fogHeightFalloff: wireRequired('nonneg'),
   clouds: wireRequired('record'),
   valleyMist: wireOptional('record'),
+  weather: wireOptional('record'),
   alpenglow: wireRequired('finite'),
   mieHalo: wireRequired('finite'),
   exposureEv: wireRequired('finite'),
@@ -173,7 +191,16 @@ export const checkWorldAtmosphere = (atmosphere: unknown): void => {
   const grade = checkWireRecord(atmo.grade, LOOK_GRADE_WIRE, 'atmosphere.grade', true);
   checkLookRgb8(grade.warmRgb, 'atmosphere.grade.warmRgb', failWorldWire);
   checkLookRgb8(grade.coolRgb, 'atmosphere.grade.coolRgb', failWorldWire);
-  checkWireRecord(atmo.clouds, LOOK_CLOUDS_WIRE, 'atmosphere.clouds', true);
+  const clouds = checkWireRecord(atmo.clouds, LOOK_CLOUDS_WIRE, 'atmosphere.clouds', true);
+  if (Number(clouds.coverage) < 0 || Number(clouds.coverage) > 1) {
+    failWorldWire('atmosphere.clouds.coverage must be in [0, 1]');
+  }
   if (atmo.valleyMist !== undefined)
     checkWireRecord(atmo.valleyMist, LOOK_VALLEY_MIST_WIRE, 'atmosphere.valleyMist', true);
+  if (atmo.weather !== undefined) {
+    const w = checkWireRecord(atmo.weather, LOOK_WEATHER_WIRE, 'atmosphere.weather', true);
+    for (const key of ['rain', 'wetness', 'puddleLevel'] as const) {
+      if (Number(w[key]) > 1) failWorldWire(`atmosphere.weather.${key} must be in [0, 1]`);
+    }
+  }
 };

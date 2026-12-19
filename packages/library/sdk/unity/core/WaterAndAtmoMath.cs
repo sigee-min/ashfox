@@ -289,7 +289,7 @@
             surfaceWetness = _wetSurface,
             puddleCoverage = _wetPuddle,
         };
-        public AshfoxWetnessState SetWetness(float? rainIntensity = null, float? surfaceWetness = null, float? puddleCoverage = null)
+        public AshfoxWetnessState SetWetness(float? rainIntensity = null, float? surfaceWetness = null, float? puddleCoverage = null, float? rippleRate = null)
         {
             if (rainIntensity.HasValue && float.IsFinite(rainIntensity.Value))
             {
@@ -298,6 +298,9 @@
             }
             if (surfaceWetness.HasValue && float.IsFinite(surfaceWetness.Value)) _wetSurface = Mathf.Clamp01(surfaceWetness.Value);
             if (puddleCoverage.HasValue && float.IsFinite(puddleCoverage.Value)) _wetPuddle = Mathf.Clamp01(puddleCoverage.Value);
+            if (rippleRate.HasValue && float.IsFinite(rippleRate.Value)) _wetRippleRate = Mathf.Max(0f, rippleRate.Value);
+            else if (rainIntensity.HasValue && float.IsFinite(rainIntensity.Value))
+                _wetRippleRate = _wetRainIntensity > 0f && Responses.TryGetValue("rain", out var rp) ? rp.rippleRate : 0f;
             PushWetnessGlobals();
             return GetWetness();
         }
@@ -323,7 +326,7 @@
             _wetRainIntensity = Mathf.Clamp01(_wetTargetRain + (prevR - _wetTargetRain) * decay);
             _wetSurface = Mathf.Clamp01(wetness);
             _wetPuddle = Mathf.Clamp01(puddles);
-            if (_wetRainIntensity > 0f || _wetSurface > 0f) _wetRippleTime = Mathf.Repeat(_wetRippleTime + dt, 3600f);
+            if (_wetRippleRate > 0f && (_wetRainIntensity > 0f || _wetSurface > 0f)) _wetRippleTime = Mathf.Repeat(_wetRippleTime + dt, 3600f);
             if (_wetRainIntensity != prevR || _wetSurface != prevW || _wetPuddle != prevP || _wetRippleTime != prevT) PushWetnessGlobals();
             return GetWetness();
         }

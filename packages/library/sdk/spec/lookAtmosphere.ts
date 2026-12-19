@@ -14,6 +14,7 @@ export const atmosphereFromLook = (look: ResolvedLook): WorldAtmosphereWire => (
   fogHeightFalloff: look.fog.heightFalloff,
   clouds: look.clouds,
   ...(look.valleyMist ? { valleyMist: look.valleyMist } : {}),
+  ...(look.weather ? { weather: look.weather } : {}),
   alpenglow: look.sky.alpenglow,
   mieHalo: look.sky.mieHalo,
   exposureEv: look.exposureEv,

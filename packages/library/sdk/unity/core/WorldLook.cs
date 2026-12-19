@@ -15,6 +15,7 @@
             public AshfoxClouds clouds;
             public AshfoxGrade grade;
             public AshfoxValleyMist valleyMist;
+            public AshfoxWeather weather;
             public float exposureEv, nightEmissiveGain;
             public float[] blockLightRgb;
 
@@ -23,13 +24,14 @@
                 sunKeyRgb = sun.keyRgb, skyBounceRgb = bounce.skyRgb, groundBounceRgb = bounce.groundRgb,
                 fogColor = fog.color, fogDensity = fog.density, fogHeightFalloff = fog.heightFalloff,
                 clouds = clouds, alpenglow = sky.alpenglow, mieHalo = sky.mieHalo,
-                exposureEv = exposureEv, grade = grade, valleyMist = valleyMist,
+                exposureEv = exposureEv, grade = grade, valleyMist = valleyMist, weather = weather,
                 blockLightRgb = blockLightRgb, nightEmissiveGain = nightEmissiveGain
             };
         }
 
         private ResolvedLook _glbLook;
         private AshfoxAtmosphere _projectedLook;
+        private float _cloudDensity = 1f, _cloudContrast = 1f;
         private AshfoxAtmosphere Look => _projectedLook ?? Manifest.atmosphere;
         private static AshfoxSdkTuning.Atmosphere Atmo => AshfoxSdkTuning.WORLD_ATMO_TUNING;
 
@@ -41,9 +43,23 @@
             if (error != null) throw new InvalidDataException(error);
             var look = JsonUtility.FromJson<LookDocument>(json).extras.ashfox.look;
             _projectedLook = look.Project();
+            var doc = (Dictionary<string, object>)new AshfoxWorldWire.JsonCursor(json).ReadDocument();
+            var lookDoc = (Dictionary<string, object>)((Dictionary<string, object>)((Dictionary<string, object>)doc["extras"])["ashfox"])["look"];
+            _projectedLook.BindWeatherAndClouds(lookDoc);
             _glbLook = look;
             ActiveTimeStage = look.anchorStage;
+            ApplyLookWeather();
             ApplyAtmosphereStage();
+        }
+
+        private void ApplyLookWeather()
+        {
+            var w = Look?.weather;
+            if (w == null) return;
+            _wetRainIntensity = _wetTargetRain = _drops = _dropTarget = Mathf.Clamp01(w.rain);
+            _wetSurface = Mathf.Clamp01(w.wetness);
+            _wetPuddle = Mathf.Clamp01(w.puddleLevel);
+            _wetRippleRate = Mathf.Max(0f, w.rippleRate);
         }
 
         private AshfoxWorldTimeStage AnchorStage() => new AshfoxWorldTimeStage {

@@ -214,9 +214,21 @@ export interface ResolvedLook {
     readonly warmMix: number;
     readonly heightFalloff: number;
   };
-  readonly clouds: { readonly altitude: number; readonly coverage: number };
+  readonly clouds: {
+    readonly altitude: number;
+    readonly coverage: number;
+    readonly density?: number;
+    readonly contrast?: number;
+  };
   /** Optional low valley mist band; only sources declare it. */
   readonly valleyMist?: { readonly altitude: number; readonly density: number };
+  /** Optional physical weather initial state declared in `look { weather { ... } }`. */
+  readonly weather?: {
+    readonly rain: number;
+    readonly wetness: number;
+    readonly puddleLevel: number;
+    readonly rippleRate: number;
+  };
   readonly exposureEv: number;
   readonly grade: {
     readonly warmRgb: LookRgb8;

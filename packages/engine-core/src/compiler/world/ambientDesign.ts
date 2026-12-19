@@ -178,9 +178,9 @@ export const projectSdkEnvironment = (
       ]),
     ),
     profiles: Object.fromEntries(
-      Array.from(weather, ([id, { profile, impact, wetness, cloud }]) => {
+      Array.from(weather, ([id, { profile, impact, wetness, cloud, puddleLevel, rippleRate }]) => {
         const { response: _ignored, ...base } = profile as typeof profile & { response?: unknown };
-        return [id, { ...base, impact, wetness, cloud }];
+        return [id, { ...base, impact, wetness, cloud, puddleLevel, rippleRate }];
       }),
     ),
   };
