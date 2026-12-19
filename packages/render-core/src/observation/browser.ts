@@ -340,8 +340,8 @@ export const capture = async (
   };
   if (loaded.structure)
     return replay
-      ? captureStructureGif(loaded.structure, view)
-      : captureStructureObservation(loaded.structure, view);
+      ? captureStructureGif(loaded.structure, view, loaded.structure.glb)
+      : captureStructureObservation(loaded.structure, view, loaded.structure.glb);
   if (loaded.vfx) return captureVfxMedia(loaded.vfx, view, replay);
   return captureModelMedia(loaded.document!, view, replay);
 };

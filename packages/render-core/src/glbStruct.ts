@@ -79,6 +79,10 @@ const configureStructureScene = (
   });
 };
 
+/** True when `options` clip raw full `payload.glb` rather than rendering a pre-baked cut GLB. */
+export const needsStructureClipPlane = (options: StructureSceneBuildOptions): boolean =>
+  options.clipY !== undefined && options.glb === undefined;
+
 /** Loads a canonical structure `.glb` scene for observation sheets and the dev viewer. */
 export const buildStructureScene = async (
   payload: StructureObservationPayload,
@@ -87,10 +91,9 @@ export const buildStructureScene = async (
   const gltf = await parseGlbBytes(reviveTransportBytes(options.glb ?? payload.glb));
   prepareAshfoxTemplate(gltf.scene);
   const twilight = options.twilight ?? false;
-  const clipPlanes =
-    options.clipY !== undefined && options.glb === undefined
-      ? [new THREE.Plane(new THREE.Vector3(0, -1, 0), options.clipY - 0.05)]
-      : null;
+  const clipPlanes = needsStructureClipPlane(options)
+    ? [new THREE.Plane(new THREE.Vector3(0, -1, 0), options.clipY! - 0.05)]
+    : null;
   configureStructureScene(gltf.scene, twilight, clipPlanes);
   const floraTimeUniform = { value: 0 };
   const floraClones = new Map<THREE.Material, THREE.Material>();

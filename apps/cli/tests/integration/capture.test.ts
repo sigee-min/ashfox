@@ -3,15 +3,22 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { decodePngBytesRgba } from '@ashfox/engine-core';
+import {
+  buildStructureBakedMesh,
+  buildStructureGlbBytes,
+  decodePngBytesRgba,
+} from '@ashfox/engine-core';
 import { encodeTransportJson } from '@ashfox/internal-contracts';
 import {
   DEFAULT_VIEW,
   resolveWorldObservationLook,
 } from '@ashfox/render-core/observation/contract';
+import { build as esbuild, type BuildOptions } from 'esbuild';
 import { testCameraResolver } from '../../../../packages/engine-core/tests/support/camera';
 import type { ChromeRenderer } from '../../src/observe/chrome';
+import { projectStructurePayload, renderMedia } from '../../src/observe/operations';
 import { prepare, sealObservation } from '../../src/observe/prepare';
+import { resolveValidatedPreviewView } from '../../src/observe/viewValidation';
 import { captureStudio } from '../../src/observe/studioLook';
 import { worldIntent } from '../../src/observe/worldView';
 import {
@@ -175,6 +182,423 @@ const withObserver = async (run: (browser: ChromeRenderer) => Promise<void>) =>
     run,
   );
 
+const CUT_CAP_SOURCE = `ashfox 1
+structure cut_cap_stack {
+  size = (6b, 8b, 6b);
+  palette {
+    base = red_terracotta;
+    cap = gold_block;
+    top = cyan_concrete;
+    lamp = lantern(hanging = false);
+  }
+  box { from = (0b, 0b, 0b); to = (5b, 2b, 5b); block = base; }
+  box { from = (0b, 3b, 0b); to = (5b, 3b, 5b); block = cap; }
+  box { from = (0b, 4b, 0b); to = (5b, 7b, 5b); block = top; }
+  set { at = (2b, 6b, 2b); block = lamp; }
+  preview slice {
+    cutaway = 4; camera = perspective; elevation = 58; azimuth = 35; zoom = 1.18;
+    size = (128, 96); background = dark;
+  }
+  preview slice_gif {
+    kind = gif; mode = turntable; cutaway = 4; camera = perspective; elevation = 58;
+    azimuth = 35; zoom = 1.18; size = (128, 96); duration = 0.4; fps = 5; background = dark;
+  }
+  preview build_gif {
+    kind = gif; mode = build; camera = perspective; elevation = 35; azimuth = 35; zoom = 1.18;
+    size = (128, 96); duration = 0.6; fps = 5; background = dark;
+  }
+  preview uncut {
+    camera = perspective; elevation = 58; azimuth = 35; zoom = 1.18;
+    size = (128, 96); background = dark;
+  }
+  preview cutaway { sheet = cutaway; size = (256, 192); background = dark; }
+}`;
+
+const decodeGifFrames = (buf: Buffer): { width: number; height: number; rgba: Uint8Array }[] => {
+  const width = buf.readUInt16LE(6);
+  const height = buf.readUInt16LE(8);
+  const packed = buf[10]!;
+  let pos = 13;
+  let gct: Buffer | null = null;
+  if (packed & 0x80) {
+    const size = 1 << ((packed & 7) + 1);
+    gct = buf.subarray(pos, pos + size * 3);
+    pos += size * 3;
+  }
+  const frames: { width: number; height: number; rgba: Uint8Array }[] = [];
+  while (pos < buf.length) {
+    const tag = buf[pos++]!;
+    if (tag === 0x3b) break;
+    if (tag === 0x21) {
+      pos += 1;
+      while (pos < buf.length && buf[pos] !== 0) pos += buf[pos]! + 1;
+      pos += 1;
+      continue;
+    }
+    if (tag !== 0x2c) throw new Error(`Unexpected GIF block 0x${tag.toString(16)}`);
+    const [fx, fy, fw, fh] = [
+      buf.readUInt16LE(pos),
+      buf.readUInt16LE(pos + 2),
+      buf.readUInt16LE(pos + 4),
+      buf.readUInt16LE(pos + 6),
+    ];
+    const lp = buf[pos + 8]!;
+    pos += 9;
+    let ct = gct;
+    if (lp & 0x80) {
+      const size = 1 << ((lp & 7) + 1);
+      ct = buf.subarray(pos, pos + size * 3);
+      pos += size * 3;
+    }
+    assert.ok(ct, 'missing GIF color table');
+    const minCode = buf[pos++]!;
+    const chunks: Buffer[] = [];
+    while (buf[pos] !== 0) {
+      const n = buf[pos++]!;
+      chunks.push(buf.subarray(pos, pos + n));
+      pos += n;
+    }
+    pos += 1;
+    const lzw = Buffer.concat(chunks);
+    const clearCode = 1 << minCode;
+    const eoiCode = clearCode + 1;
+    let codeSize = minCode + 1;
+    let bitPos = 0;
+    const readCode = () => {
+      let code = 0;
+      for (let b = 0; b < codeSize; b += 1) {
+        const byteIdx = bitPos >> 3;
+        if (byteIdx < lzw.length) code |= ((lzw[byteIdx]! >> (bitPos & 7)) & 1) << b;
+        bitPos += 1;
+      }
+      return code;
+    };
+    let dict: number[][] = [];
+    const resetDict = () => {
+      dict = Array.from({ length: clearCode }, (_, i) => [i]);
+      dict.push([], []);
+      codeSize = minCode + 1;
+    };
+    resetDict();
+    const indices: number[] = [];
+    let prev: number[] | null = null;
+    while (true) {
+      const code = readCode();
+      if (code === clearCode) {
+        resetDict();
+        prev = null;
+        continue;
+      }
+      if (code === eoiCode) break;
+      const entry: number[] =
+        code < dict.length
+          ? dict[code]!
+          : code === dict.length && prev
+            ? [...prev, prev[0]!]
+            : (() => {
+                throw new Error(`Invalid GIF LZW code ${code}`);
+              })();
+      for (const px of entry) indices.push(px);
+      if (prev && dict.length < 4096) {
+        dict.push([...prev, entry[0]!]);
+        if (dict.length === 1 << codeSize && codeSize < 12) codeSize += 1;
+      }
+      prev = entry;
+    }
+    const rgba = new Uint8Array(width * height * 4);
+    for (let i = 0; i < indices.length; i += 1) {
+      const c = indices[i]! * 3;
+      const o = ((fy + Math.floor(i / fw)) * width + (fx + (i % fw))) * 4;
+      rgba[o] = ct[c]!;
+      rgba[o + 1] = ct[c + 1]!;
+      rgba[o + 2] = ct[c + 2]!;
+      rgba[o + 3] = 255;
+    }
+    frames.push({ width, height, rgba });
+  }
+  return frames;
+};
+
+const countCutawayColors = (
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  x0 = 0,
+  x1 = width,
+) => {
+  let gold = 0;
+  let cyan = 0;
+  let red = 0;
+  let bg = 0;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = x0; x < x1; x += 1) {
+      const o = (y * width + x) * 4;
+      const r = rgba[o]!;
+      const g = rgba[o + 1]!;
+      const b = rgba[o + 2]!;
+      if (r > 35 && g > 25 && g > b + 15 && r > g && r - g < 28) gold += 1;
+      else if (b > r + 20 && g > r + 15) cyan += 1;
+      else if (r > g + 30 && r > b + 30) red += 1;
+      else if (r < 48 && g < 48 && b < 60 && b >= r) bg += 1;
+    }
+  }
+  return { gold, cyan, red, bg };
+};
+
+async function testCutawayCapCli() {
+  const input = JSON.stringify({
+    source: CUT_CAP_SOURCE,
+    name: 'cut_cap_stack.ashfox',
+    files: {},
+  });
+  const [sliceRes, sliceGifRes, buildGifRes, uncutRes, sheetRes] = await Promise.all([
+    runAsync(['render', '--input-json', '--view', 'slice'], { input }),
+    runAsync(['render', '--input-json', '--view', 'slice_gif'], { input }),
+    runAsync(['render', '--input-json', '--view', 'build_gif'], { input }),
+    runAsync(['render', '--input-json', '--view', 'uncut'], { input }),
+    runAsync(['render', '--input-json', '--view', 'cutaway'], { input }),
+  ]);
+  for (const [label, res] of [
+    ['slice', sliceRes],
+    ['slice_gif', sliceGifRes],
+    ['build_gif', buildGifRes],
+    ['uncut', uncutRes],
+    ['cutaway', sheetRes],
+  ] as const) {
+    assert.equal(res.status, 0, `${label}: ${res.stderr.toString()}`);
+    assert.equal(res.stderr.length, 0, `${label} stderr`);
+  }
+  assertPng(sliceRes.stdout, 128, 96);
+  const still = decodePngBytesRgba(sliceRes.stdout)!;
+  const stillCounts = countCutawayColors(still.rgba, still.width, still.height);
+  assert.ok(stillCounts.gold > 3000, `slice gold cap missing: ${JSON.stringify(stillCounts)}`);
+  assert.equal(stillCounts.cyan, 0, `slice geometry above N: ${JSON.stringify(stillCounts)}`);
+  assert.ok(stillCounts.red > 50, `slice red base missing: ${JSON.stringify(stillCounts)}`);
+
+  const sliceFrames = decodeGifFrames(sliceGifRes.stdout);
+  assert.equal(sliceFrames.length, 2, 'slice_gif frame count');
+  sliceFrames.forEach((frame, i) => {
+    const counts = countCutawayColors(frame.rgba, frame.width, frame.height);
+    assert.ok(counts.gold > 3000, `slice_gif[${i}] gold cap missing: ${JSON.stringify(counts)}`);
+    assert.equal(counts.cyan, 0, `slice_gif[${i}] geometry above N: ${JSON.stringify(counts)}`);
+  });
+
+  const buildFrames = decodeGifFrames(buildGifRes.stdout);
+  assert.equal(buildFrames.length, 3, 'build_gif frame count');
+  const firstBuild = countCutawayColors(
+    buildFrames[0]!.rgba,
+    buildFrames[0]!.width,
+    buildFrames[0]!.height,
+  );
+  const lastBuild = countCutawayColors(
+    buildFrames[buildFrames.length - 1]!.rgba,
+    buildFrames[buildFrames.length - 1]!.width,
+    buildFrames[buildFrames.length - 1]!.height,
+  );
+  assert.ok(
+    lastBuild.cyan > firstBuild.cyan + 500,
+    `build_gif moving clip plane: ${JSON.stringify({ firstBuild, lastBuild })}`,
+  );
+
+  assertPng(uncutRes.stdout, 128, 96);
+  const uncut = decodePngBytesRgba(uncutRes.stdout)!;
+  const uncutCounts = countCutawayColors(uncut.rgba, uncut.width, uncut.height);
+  assert.ok(uncutCounts.cyan > 3000, `uncut cyan missing: ${JSON.stringify(uncutCounts)}`);
+
+  assertPng(sheetRes.stdout, 256, 192);
+  const sheet = decodePngBytesRgba(sheetRes.stdout)!;
+  const sheetCounts = countCutawayColors(sheet.rgba, sheet.width, sheet.height);
+  assert.ok(sheetCounts.gold > 500, `cutaway sheet gold missing: ${JSON.stringify(sheetCounts)}`);
+}
+
+async function testCutawayCapObserver(browser: ChromeRenderer) {
+  const prepared = prepare(
+    sealObservation({ source: CUT_CAP_SOURCE, name: 'cut_cap_stack.ashfox' }),
+  );
+  assert.equal(prepared.product?.kind, 'structure');
+  const s = prepared.product.structure;
+  const fullGlb = buildStructureGlbBytes(s, { includeLods: false });
+  const bakedSliceGlb = buildStructureGlbBytes(
+    {
+      ...s,
+      bakedMesh: buildStructureBakedMesh(s, s.grid, s.lighting, s.customModels, {
+        cutawayY: 4,
+        blockSettings: s.blockSettings,
+      }),
+    },
+    { includeLods: false },
+  );
+  const stillMedia = await renderMedia(prepared, 'slice', browser, new AbortController().signal);
+  const gifMedia = await renderMedia(prepared, 'slice_gif', browser, new AbortController().signal);
+  const stillImg = decodePngBytesRgba(stillMedia.bytes)!;
+  const stillCounts = countCutawayColors(stillImg.rgba, stillImg.width, stillImg.height);
+  assert.ok(stillCounts.gold > 3000, `observer still gold: ${JSON.stringify(stillCounts)}`);
+  assert.equal(stillCounts.cyan, 0, `observer still cyan: ${JSON.stringify(stillCounts)}`);
+  const gifFrames = decodeGifFrames(Buffer.from(gifMedia.bytes));
+  assert.equal(gifFrames.length, 2, 'observer slice_gif frame count');
+  gifFrames.forEach((f, i) => {
+    const c = countCutawayColors(f.rgba, f.width, f.height);
+    assert.ok(c.gold > 3000, `observer slice_gif[${i}] gold: ${JSON.stringify(c)}`);
+    assert.equal(c.cyan, 0, `observer slice_gif[${i}] cyan: ${JSON.stringify(c)}`);
+  });
+
+  const { SDK_TEXT_LOADERS } = require('../../../../scripts/shared/sdkLibrary') as {
+    readonly SDK_TEXT_LOADERS: BuildOptions['loader'];
+  };
+  const harnessBundle = (
+    await esbuild({
+      stdin: {
+        contents: `
+          export { buildStructureScene } from './packages/render-core/src/glbStruct';
+          export { captureStructureObservation, captureStructureGif } from './packages/render-core/src/observation/structSheet';
+        `,
+        resolveDir: root,
+        loader: 'ts',
+      },
+      bundle: true,
+      platform: 'browser',
+      format: 'iife',
+      globalName: 'CutCapHarness',
+      loader: SDK_TEXT_LOADERS,
+      write: false,
+    })
+  ).outputFiles[0]!.text;
+  const basePayload = projectStructurePayload(s, fullGlb);
+  const lightPayload = projectStructurePayload(
+    {
+      ...s,
+      playableMeta: {
+        ...s.playableMeta,
+        lights: [
+          {
+            id: 'low',
+            color: '#ffd28a',
+            intensity: 2,
+            position: [0, 2, 0],
+            radius: 6,
+            kind: 'lantern',
+          },
+          {
+            id: 'high',
+            color: '#8ad2ff',
+            intensity: 2,
+            position: [0, 6, 0],
+            radius: 6,
+            kind: 'lantern',
+          },
+        ],
+      },
+    },
+    fullGlb,
+  );
+  const { view: resolvedView } = resolveValidatedPreviewView(
+    prepared.kind,
+    prepared.declarations,
+    'slice',
+    false,
+  );
+  const view = {
+    ...resolvedView,
+    studio: {
+      ...captureStudio(resolvedView, prepared.product.look),
+      resolvedCamera: resolvedView.resolvedCamera,
+    },
+  };
+  await withObserverBundle(harnessBundle, async (harness) => {
+    const res = (await harness.evaluate(`(async () => {
+      const payload = JSON.parse(${JSON.stringify(encodeTransportJson(basePayload))});
+      const lightPayload = JSON.parse(${JSON.stringify(encodeTransportJson(lightPayload))});
+      const bakedGlb = JSON.parse(${JSON.stringify(encodeTransportJson(bakedSliceGlb))});
+      const view = ${JSON.stringify(view)};
+      const inspectScene = async (opts) => {
+        const h = await CutCapHarness.buildStructureScene(lightPayload, opts);
+        let planeConstants = [];
+        let lightYs = [];
+        let hasDiorama = false;
+        h.root.traverse((o) => {
+          if (o.isPointLight) lightYs.push(o.position.y);
+          if (o.name === 'ashfoxObservationDiorama') hasDiorama = true;
+          if (o.isMesh) {
+            const mats = Array.isArray(o.material) ? o.material : [o.material];
+            for (const m of mats) {
+              if (m?.clippingPlanes?.length) planeConstants.push(...m.clippingPlanes.map((p) => p.constant));
+            }
+          }
+        });
+        h.dispose();
+        return { planeConstants: [...new Set(planeConstants)], lightYs: lightYs.sort(), hasDiorama };
+      };
+      const rawScene = await inspectScene({ clipY: 4 });
+      const bakedScene = await inspectScene({ clipY: 4, glb: bakedGlb });
+      const uncutScene = await inspectScene({});
+      const controlStill = await CutCapHarness.captureStructureObservation(payload, view, bakedGlb);
+      const rawStill = await CutCapHarness.captureStructureObservation(payload, view);
+      const rawGif = await CutCapHarness.captureStructureGif(
+        payload,
+        { ...view, mode: 'turntable', duration: 0.4, fps: 5 },
+      );
+      const mixedSheet = await CutCapHarness.captureStructureObservation(
+        {
+          ...payload,
+          cutSlices: [
+            { label: 'RAW', cutY: 4 },
+            { label: 'BAKED', cutY: 4, glb: bakedGlb },
+          ],
+        },
+        { ...view, width: 256, height: 96, cutaway: undefined, sheet: 'cutaway' },
+      );
+      return { rawScene, bakedScene, uncutScene, controlStill, rawStill, rawGif, mixedSheet };
+    })()`)) as {
+      rawScene: { planeConstants: number[]; lightYs: number[]; hasDiorama: boolean };
+      bakedScene: { planeConstants: number[]; lightYs: number[]; hasDiorama: boolean };
+      uncutScene: { planeConstants: number[]; lightYs: number[]; hasDiorama: boolean };
+      controlStill: { mime: string; data: string };
+      rawStill: { mime: string; data: string };
+      rawGif: { mime: string; data: string };
+      mixedSheet: { mime: string; data: string };
+    };
+    assert.deepEqual(res.rawScene.planeConstants, [3.95], 'raw scene clip plane');
+    assert.deepEqual(res.rawScene.lightYs, [2], 'raw scene light filter');
+    assert.equal(res.rawScene.hasDiorama, false, 'raw cut hides diorama base');
+    assert.deepEqual(res.bakedScene.planeConstants, [], 'baked scene has no clip plane');
+    assert.deepEqual(res.bakedScene.lightYs, [2], 'baked scene light filter');
+    assert.equal(res.bakedScene.hasDiorama, false, 'baked cut hides diorama base');
+    assert.deepEqual(res.uncutScene.planeConstants, [], 'uncut scene has no clip plane');
+    assert.deepEqual(res.uncutScene.lightYs, [2, 6], 'uncut scene keeps all lights');
+    assert.equal(res.uncutScene.hasDiorama, true, 'uncut scene keeps diorama base');
+
+    const controlImg = decodePngBytesRgba(Buffer.from(res.controlStill.data, 'base64'))!;
+    assert.equal(
+      Buffer.compare(stillImg.rgba, controlImg.rgba),
+      0,
+      'observer slice still must match single-cut control pixel-for-pixel',
+    );
+    const rawStillImg = decodePngBytesRgba(Buffer.from(res.rawStill.data, 'base64'))!;
+    const rawStillCounts = countCutawayColors(
+      rawStillImg.rgba,
+      rawStillImg.width,
+      rawStillImg.height,
+    );
+    assert.ok(
+      rawStillCounts.gold < 200 && rawStillCounts.bg > stillCounts.bg + 4000,
+      `raw fallback still must clip cap: ${JSON.stringify(rawStillCounts)}`,
+    );
+    const rawGifFrames = decodeGifFrames(Buffer.from(res.rawGif.data, 'base64'));
+    assert.equal(rawGifFrames.length, 2);
+    for (const f of rawGifFrames) {
+      const c = countCutawayColors(f.rgba, f.width, f.height);
+      assert.ok(c.gold < 200, `raw fallback gif must clip cap: ${JSON.stringify(c)}`);
+    }
+    const mixedImg = decodePngBytesRgba(Buffer.from(res.mixedSheet.data, 'base64'))!;
+    const rawHalf = countCutawayColors(mixedImg.rgba, mixedImg.width, mixedImg.height, 0, 128);
+    const bakedHalf = countCutawayColors(mixedImg.rgba, mixedImg.width, mixedImg.height, 128, 256);
+    assert.ok(
+      rawHalf.gold < 200 && bakedHalf.gold > 2500,
+      `scene cache isolation failed: ${JSON.stringify({ rawHalf, bakedHalf })}`,
+    );
+  });
+}
+
 async function testModelSheetEncodes(browser: ChromeRenderer) {
   const prepared = prepare(sealObservation({ source: inlineBoxSource, name: 'box_demo.ashfox' }));
   assert.ok(prepared.document && prepared.product?.kind === 'model');
@@ -280,6 +704,7 @@ async function testCliGroup() {
   longRender.kill('SIGINT');
   assert.notEqual(await new Promise<number | null>((r) => longRender.once('exit', r)), 0);
   assert.deepEqual(fs.readdirSync(temp), []);
+  await testCutawayCapCli();
 }
 
 const CAPTURE_GROUP_FILES = require('./captureGroups.json') as Readonly<Record<string, string>>;
@@ -296,6 +721,7 @@ const GROUP_TESTS: Readonly<Record<string, () => Promise<void>>> = {
   'model-sheet-encodes': () =>
     withObserver(async (b) => {
       await testModelSheetEncodes(b);
+      await testCutawayCapObserver(b);
       await testStudioLooks(root, b);
     }),
   'world-road': () => testWorldTextures('road'),
