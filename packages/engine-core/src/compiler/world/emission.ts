@@ -94,7 +94,6 @@ const mergeClusterMembers = (members: readonly WorldNightLight[]): WorldNightLig
   let lg = 0;
   let lb = 0;
   let lead = members[0]!;
-  let leadEnergy = lightEnergy(lead);
   for (const m of members) {
     const e = lightEnergy(m);
     const rgb = hexToLinearRgb(m.color);
@@ -106,12 +105,7 @@ const mergeClusterMembers = (members: readonly WorldNightLight[]): WorldNightLig
     lr += rgb[0] * e;
     lg += rgb[1] * e;
     lb += rgb[2] * e;
-    if (m.id < lead.id) {
-      lead = m;
-      leadEnergy = e;
-    } else if (e > leadEnergy && lead.id !== m.id) {
-      leadEnergy = e;
-    }
+    if (m.id < lead.id) lead = m;
   }
   const inv = totalEnergy > 0 ? 1 / totalEnergy : 0;
   const cx = round2(px * inv);
