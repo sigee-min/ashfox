@@ -44,9 +44,9 @@ export const relativeLuminance = (hex: string): number => weightedSrgbLuminance(
 
 export const hexToOklch = (hex: string): OklchColor => {
   const [sr, sg, sb] = hexToRgb01(hex);
-  const r = srgbChannelToLinear(sr),
-    g = srgbChannelToLinear(sg),
-    b = srgbChannelToLinear(sb);
+  const r = srgbChannelToLinear(sr);
+  const g = srgbChannelToLinear(sg);
+  const b = srgbChannelToLinear(sb);
   const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
   const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
   const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
@@ -54,8 +54,11 @@ export const hexToOklch = (hex: string): OklchColor => {
   const a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
   const bv = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
   const c = Math.hypot(a, bv);
-  const h = c < ACHROMATIC_CHROMA ? 0 : ((Math.atan2(bv, a) * 180) / Math.PI + 360) % 360;
-  return { l: L, c, h };
+  return {
+    l: L,
+    c,
+    h: c < ACHROMATIC_CHROMA ? 0 : ((Math.atan2(bv, a) * 180) / Math.PI + 360) % 360,
+  };
 };
 
 const oklchToLinearRgb = (color: OklchColor): readonly [number, number, number] => {
@@ -65,9 +68,9 @@ const oklchToLinearRgb = (color: OklchColor): readonly [number, number, number] 
   const l_ = color.l + 0.3963377774 * a + 0.2158037573 * bv;
   const m_ = color.l - 0.1055613458 * a - 0.0638541728 * bv;
   const s_ = color.l - 0.0894841775 * a - 1.291485548 * bv;
-  const l = l_ * l_ * l_,
-    m = m_ * m_ * m_,
-    s = s_ * s_ * s_;
+  const l = l_ * l_ * l_;
+  const m = m_ * m_ * m_;
+  const s = s_ * s_ * s_;
   return [
     +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
     -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
@@ -105,8 +108,6 @@ export const oklchToHex = (color: OklchColor): string => {
   );
 };
 
-const shortestHueDelta = (from: number, to: number): number => ((to - from + 540) % 360) - 180;
-
 /**
  * Rotate `hue` toward `target` along the shortest arc. The rotation is
  * `amount * sin(delta)` degrees-scaled, so it fades to zero at the antipode
@@ -114,14 +115,8 @@ const shortestHueDelta = (from: number, to: number): number => ((to - from + 540
  * always yields a continuous result.
  */
 export const shiftHueToward = (hue: number, target: number, amount: number): number => {
-  const delta = (shortestHueDelta(hue, target) * Math.PI) / 180;
+  const delta = ((((target - hue + 540) % 360) - 180) * Math.PI) / 180;
   return (hue + (amount * Math.sin(delta) * 180) / Math.PI + 360) % 360;
-};
-
-const toOklab = (hex: string): readonly [number, number, number] => {
-  const { l, c, h } = hexToOklch(hex);
-  const rad = (h * Math.PI) / 180;
-  return [l, c * Math.cos(rad), c * Math.sin(rad)];
 };
 
 /**
@@ -130,18 +125,21 @@ const toOklab = (hex: string): readonly [number, number, number] => {
  * appear in neither endpoint, and a near-neutral endpoint carries no stray hue.
  */
 export const mixOklabHex = (leftHex: string, rightHex: string, t: number): string => {
-  const a = toOklab(leftHex);
-  const b = toOklab(rightHex);
+  const left = hexToOklch(leftHex);
+  const right = hexToOklch(rightHex);
+  const lr = (left.h * Math.PI) / 180;
+  const rr = (right.h * Math.PI) / 180;
   const w = clamp01(t);
-  const l = a[0] + (b[0] - a[0]) * w;
-  const ca = a[1] + (b[1] - a[1]) * w;
-  const cb = a[2] + (b[2] - a[2]) * w;
+  const l = left.l + (right.l - left.l) * w;
+  const ca = left.c * Math.cos(lr) + (right.c * Math.cos(rr) - left.c * Math.cos(lr)) * w;
+  const cb = left.c * Math.sin(lr) + (right.c * Math.sin(rr) - left.c * Math.sin(lr)) * w;
   const c = Math.hypot(ca, cb);
-  const h = c < ACHROMATIC_CHROMA ? 0 : ((Math.atan2(cb, ca) * 180) / Math.PI + 360) % 360;
-  return oklchToHex({ l, c, h });
+  return oklchToHex({
+    l,
+    c,
+    h: c < ACHROMATIC_CHROMA ? 0 : ((Math.atan2(cb, ca) * 180) / Math.PI + 360) % 360,
+  });
 };
-
-const neutralResponse = { hueThreshold: 0.02, tintGain: 0, tintLimit: 0 };
 
 interface PresetProfile {
   readonly hueThreshold: number;
@@ -157,119 +155,43 @@ interface PresetProfile {
   readonly lightChromaScale: number;
 }
 
+const makeProfile = (
+  shadowHueTarget: number,
+  shadowHuePull: number,
+  lightHueTarget: number,
+  lightHuePull: number,
+  shadowDrop: number,
+  lightLift: number,
+  shadowChromaScale: number,
+  lightChromaScale: number,
+  hueThreshold = 0.02,
+  tintGain = 0,
+  tintLimit = 0,
+): PresetProfile => ({
+  hueThreshold,
+  tintGain,
+  tintLimit,
+  shadowHueTarget,
+  shadowHuePull,
+  lightHueTarget,
+  lightHuePull,
+  shadowDrop,
+  lightLift,
+  shadowChromaScale,
+  lightChromaScale,
+});
+
 export const PRESET_PROFILES: Readonly<Record<RampPreset, PresetProfile>> = {
-  warm: {
-    ...neutralResponse,
-    shadowHueTarget: 355,
-    shadowHuePull: 0.28,
-    lightHueTarget: 78,
-    lightHuePull: 0.24,
-    shadowDrop: 0.32,
-    lightLift: 0.38,
-    shadowChromaScale: 0.72,
-    lightChromaScale: 0.72,
-  },
-  cool: {
-    ...neutralResponse,
-    shadowHueTarget: 260,
-    shadowHuePull: 0.28,
-    lightHueTarget: 195,
-    lightHuePull: 0.22,
-    shadowDrop: 0.31,
-    lightLift: 0.38,
-    shadowChromaScale: 0.74,
-    lightChromaScale: 0.7,
-  },
-  metal: {
-    ...neutralResponse,
-    shadowHueTarget: 252,
-    shadowHuePull: 0.28,
-    lightHueTarget: 205,
-    lightHuePull: 0.18,
-    shadowDrop: 0.36,
-    lightLift: 0.42,
-    shadowChromaScale: 0.76,
-    lightChromaScale: 0.44,
-  },
-  gem: {
-    ...neutralResponse,
-    shadowHueTarget: 270,
-    shadowHuePull: 0.24,
-    lightHueTarget: 190,
-    lightHuePull: 0.22,
-    shadowDrop: 0.34,
-    lightLift: 0.4,
-    shadowChromaScale: 0.78,
-    lightChromaScale: 0.58,
-  },
-  wood: {
-    ...neutralResponse,
-    shadowHueTarget: 38,
-    shadowHuePull: 0.24,
-    lightHueTarget: 82,
-    lightHuePull: 0.22,
-    shadowDrop: 0.32,
-    lightLift: 0.35,
-    shadowChromaScale: 0.68,
-    lightChromaScale: 0.72,
-  },
-  stone: {
-    hueThreshold: ACHROMATIC_CHROMA,
-    tintGain: 2,
-    tintLimit: 0.03,
-    shadowHueTarget: 250,
-    shadowHuePull: 0.2,
-    lightHueTarget: 215,
-    lightHuePull: 0.18,
-    shadowDrop: 0.31,
-    lightLift: 0.34,
-    shadowChromaScale: 0.66,
-    lightChromaScale: 0.72,
-  },
-  organic: {
-    ...neutralResponse,
-    shadowHueTarget: 210,
-    shadowHuePull: 0.22,
-    lightHueTarget: 98,
-    lightHuePull: 0.24,
-    shadowDrop: 0.23,
-    lightLift: 0.33,
-    shadowChromaScale: 0.72,
-    lightChromaScale: 0.76,
-  },
-  cloth: {
-    ...neutralResponse,
-    shadowHueTarget: 275,
-    shadowHuePull: 0.22,
-    lightHueTarget: 82,
-    lightHuePull: 0.18,
-    shadowDrop: 0.3,
-    lightLift: 0.35,
-    shadowChromaScale: 0.7,
-    lightChromaScale: 0.7,
-  },
-  emissive: {
-    ...neutralResponse,
-    shadowHueTarget: 285,
-    shadowHuePull: 0.14,
-    lightHueTarget: 88,
-    lightHuePull: 0.24,
-    shadowDrop: 0.31,
-    lightLift: 0.4,
-    shadowChromaScale: 0.74,
-    lightChromaScale: 0.62,
-  },
-  vivid: {
-    ...neutralResponse,
-    shadowHueTarget: 275,
-    shadowHuePull: 0.24,
-    lightHueTarget: 75,
-    lightHuePull: 0.28,
-    shadowDrop: 0.32,
-    lightLift: 0.38,
-    shadowChromaScale: 0.78,
-    lightChromaScale: 0.74,
-  },
+  warm: makeProfile(355, 0.28, 78, 0.24, 0.32, 0.38, 0.72, 0.72),
+  cool: makeProfile(260, 0.28, 195, 0.22, 0.31, 0.38, 0.74, 0.7),
+  metal: makeProfile(252, 0.28, 205, 0.18, 0.36, 0.42, 0.76, 0.44),
+  gem: makeProfile(270, 0.24, 190, 0.22, 0.34, 0.4, 0.78, 0.58),
+  wood: makeProfile(38, 0.24, 82, 0.22, 0.32, 0.35, 0.68, 0.72),
+  stone: makeProfile(250, 0.2, 215, 0.18, 0.31, 0.34, 0.66, 0.72, ACHROMATIC_CHROMA, 2, 0.03),
+  organic: makeProfile(210, 0.22, 98, 0.24, 0.23, 0.33, 0.72, 0.76),
+  cloth: makeProfile(275, 0.22, 82, 0.18, 0.3, 0.35, 0.7, 0.7),
+  emissive: makeProfile(285, 0.14, 88, 0.24, 0.31, 0.4, 0.74, 0.62),
+  vivid: makeProfile(275, 0.24, 75, 0.28, 0.32, 0.38, 0.78, 0.74),
 };
 
 export const rampFromProfile = (

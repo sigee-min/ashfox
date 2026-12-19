@@ -89,8 +89,15 @@ export const validatePlane = (
   validatePlaneShape(plane, document, path, add);
   const faces = plane.faces as Partial<Record<PlaneFaceDirection, CubeFace>>;
   for (const direction of PLANE_FACE_DIRECTIONS) {
-    validateFaceRecord(faces[direction], direction, plane, document, path, 'plane', add, {
-      validateEnabled: (face, facePath) => {
+    validateFaceRecord(
+      faces[direction],
+      direction,
+      plane,
+      document,
+      path,
+      'plane',
+      add,
+      (face, facePath) => {
         const expectedEnabled = direction === 'front' || plane.sidedness === 'double';
         if (face.enabled !== expectedEnabled) {
           add({
@@ -102,6 +109,6 @@ export const validatePlane = (
           });
         }
       },
-    });
+    );
   }
 };

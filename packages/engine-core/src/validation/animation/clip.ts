@@ -7,7 +7,14 @@ import { validateTriggerTracks } from './trigger';
 
 const LOOP_MODES = new Set<string>(['once', 'loop', 'hold_on_last_frame']);
 
-const validateClipMetadata = ({ clip, path, add }: ClipValidationContext): void => {
+export const validateAnimationClip = (
+  clip: AnimationClip,
+  document: ProjectDocument,
+  path: string,
+  add: FindingSink,
+  registerId: IdRegistrar,
+): void => {
+  const context: ClipValidationContext = { clip, document, path, add, registerId };
   if (!isNonEmptyString(clip.name)) {
     add({
       code: 'document.required_value',
@@ -44,15 +51,12 @@ const validateClipMetadata = ({ clip, path, add }: ClipValidationContext): void 
       clipIds: [clip.id],
     });
   }
-};
-
-const validateClipExpressions = ({ clip, path, add }: ClipValidationContext): void => {
-  for (const [field, expression] of [
+  for (const [field, expr] of [
     ['startDelay', clip.startDelay],
     ['loopDelay', clip.loopDelay],
     ['animationTimeUpdate', clip.animationTimeUpdate],
   ] as const) {
-    if (expression && !isValidMolang(expression)) {
+    if (expr && !isValidMolang(expr)) {
       add({
         code: 'animation.invalid_value',
         severity: 'error',
@@ -62,9 +66,8 @@ const validateClipExpressions = ({ clip, path, add }: ClipValidationContext): vo
       });
     }
   }
-  if (clip.blendWeight !== undefined) {
+  if (clip.blendWeight !== undefined)
     validateAnimationScalar(clip.blendWeight, `${path}.blendWeight`, clip.id, add);
-  }
   if (
     clip.overridePreviousAnimation !== undefined &&
     typeof clip.overridePreviousAnimation !== 'boolean'
@@ -77,24 +80,6 @@ const validateClipExpressions = ({ clip, path, add }: ClipValidationContext): vo
       clipIds: [clip.id],
     });
   }
-};
-
-export const validateAnimationClip = (
-  clip: AnimationClip,
-  document: ProjectDocument,
-  path: string,
-  add: FindingSink,
-  registerId: IdRegistrar,
-): void => {
-  const context: ClipValidationContext = {
-    clip,
-    document,
-    path,
-    add,
-    registerId,
-  };
-  validateClipMetadata(context);
-  validateClipExpressions(context);
   validateTransformChannels(context);
   validateTriggerTracks(context);
 };

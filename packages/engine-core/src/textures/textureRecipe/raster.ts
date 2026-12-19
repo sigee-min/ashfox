@@ -1,6 +1,10 @@
-import type { ProjectDocument, TextureAsset } from '../../model';
+import type {
+  ProjectDocument,
+  TextureAlphaMask,
+  TextureAsset,
+  TextureCanvasDetail,
+} from '../../model';
 import type { TextureRaster } from '../../model/texture';
-import type { TextureComposition } from './types';
 import { parseSurfaceColor, type RgbColor } from '../color';
 import {
   assertTextureDimensions,
@@ -8,7 +12,15 @@ import {
   PRESERVE_RASTER_MAX_DETAILS,
   PRESERVE_RASTER_MAX_TOTAL_DETAILS,
 } from '../limits';
-import { composeTextureRaster } from './composition';
+
+/** Deterministic composition of one source-owned explicit raster. */
+interface TextureComposition {
+  background: string;
+  backgroundAlpha: number;
+  alphaMode?: 'binary' | 'soft';
+  canvasDetails: readonly TextureCanvasDetail[];
+  alphaMasks: readonly TextureAlphaMask[];
+}
 
 /**
  * Read-only canonical RGBA bytes.
@@ -29,6 +41,9 @@ export interface CanonicalTextureRaster {
   readonly rgba: CanonicalRgbaBytes;
 }
 
+const isAllowedAlpha = (alpha: number, soft: boolean): boolean =>
+  soft ? Number.isSafeInteger(alpha) && alpha >= 0 && alpha <= 255 : alpha === 0 || alpha === 255;
+
 const fill = (
   rgba: Uint8Array,
   width: number,
@@ -39,11 +54,8 @@ const fill = (
   color: RgbColor,
   alpha: number,
 ): void => {
-  const r = color.r;
-  const g = color.g;
-  const b = color.b;
-  const endY = y + fillHeight;
-  for (let targetY = y; targetY < endY; targetY += 1) {
+  const { r, g, b } = color;
+  for (let targetY = y; targetY < y + fillHeight; targetY += 1) {
     let offset = (targetY * width + x) * 4;
     const endOffset = offset + fillWidth * 4;
     while (offset < endOffset) {
@@ -81,39 +93,6 @@ const assertTextureRect = (
   }
 };
 
-const isAllowedAlpha = (alpha: number, soft: boolean): boolean =>
-  soft ? Number.isSafeInteger(alpha) && alpha >= 0 && alpha <= 255 : alpha === 0 || alpha === 255;
-
-const assertCanvasDetail = (
-  detail: TextureComposition['canvasDetails'][number],
-  index: number,
-  width: number,
-  height: number,
-  soft: boolean,
-): RgbColor => {
-  if (detail === null || typeof detail !== 'object') {
-    throw new TypeError(`Texture raster detail ${index} must be an object.`);
-  }
-  const color = parseSurfaceColor(detail.color);
-  if (!isAllowedAlpha(detail.alpha, soft)) {
-    throw new RangeError(
-      soft
-        ? `Texture raster detail ${index} soft alpha must be an integer 0..255.`
-        : `Texture raster detail ${index} alpha must be 0 or 255.`,
-    );
-  }
-  assertTextureRect(
-    detail.x,
-    detail.y,
-    detail.width,
-    detail.height,
-    width,
-    height,
-    `Texture raster detail ${index}`,
-  );
-  return color;
-};
-
 const isBinaryBits = (bits: string): boolean => {
   if (bits.length === 0) return false;
   for (let i = 0; i < bits.length; i += 1) {
@@ -123,43 +102,11 @@ const isBinaryBits = (bits: string): boolean => {
   return true;
 };
 
-const assertAlphaMask = (
-  mask: TextureComposition['alphaMasks'][number],
-  index: number,
-  width: number,
-  height: number,
-): void => {
-  if (mask === null || typeof mask !== 'object') {
-    throw new TypeError(`Texture alpha mask ${index} must be an object.`);
-  }
-  assertTextureRect(
-    mask.x,
-    mask.y,
-    mask.width,
-    mask.height,
-    width,
-    height,
-    `Texture alpha mask ${index}`,
-  );
-  if (
-    typeof mask.bits !== 'string' ||
-    mask.bits.length !== mask.width * mask.height ||
-    !isBinaryBits(mask.bits)
-  ) {
-    throw new RangeError(`Texture alpha mask ${index} must exactly fill its binary rectangle.`);
-  }
-};
-
-interface ParsedTextureComposition {
-  readonly background: RgbColor;
-  readonly detailColors: readonly RgbColor[];
-}
-
 const assertTextureComposition = (
   width: number,
   height: number,
   composition: TextureComposition,
-): ParsedTextureComposition => {
+): { readonly background: RgbColor; readonly detailColors: readonly RgbColor[] } => {
   if (composition === null || typeof composition !== 'object') {
     throw new TypeError('Texture composition must be an object.');
   }
@@ -172,36 +119,65 @@ const assertTextureComposition = (
         : 'Texture background alpha must be exactly 0 or 255.',
     );
   }
-  if (!Array.isArray(composition.canvasDetails) || !Array.isArray(composition.alphaMasks)) {
+  const { canvasDetails, alphaMasks } = composition;
+  if (!Array.isArray(canvasDetails) || !Array.isArray(alphaMasks)) {
     throw new TypeError('Texture composition details and masks must be arrays.');
   }
   if (
-    composition.canvasDetails.length > PRESERVE_RASTER_MAX_DETAILS ||
-    composition.alphaMasks.length > PRESERVE_RASTER_MAX_DETAILS ||
-    composition.canvasDetails.length + composition.alphaMasks.length >
-      PRESERVE_RASTER_MAX_TOTAL_DETAILS
+    canvasDetails.length > PRESERVE_RASTER_MAX_DETAILS ||
+    alphaMasks.length > PRESERVE_RASTER_MAX_DETAILS ||
+    canvasDetails.length + alphaMasks.length > PRESERVE_RASTER_MAX_TOTAL_DETAILS
   ) {
     throw new RangeError('Texture raster details exceed the bounded asset budget.');
   }
-  return validatePaint(width, height, composition, soft, background);
-};
-const validatePaint = (
-  width: number,
-  height: number,
-  composition: TextureComposition,
-  soft: boolean,
-  background: RgbColor,
-) => {
   const admits = texturePaintBudget(width, height);
   const detailColors: RgbColor[] = [];
-  for (const [index, detail] of composition.canvasDetails.entries()) {
-    detailColors.push(assertCanvasDetail(detail, index, width, height, soft));
+  for (const [index, detail] of canvasDetails.entries()) {
+    if (detail === null || typeof detail !== 'object') {
+      throw new TypeError(`Texture raster detail ${index} must be an object.`);
+    }
+    detailColors.push(parseSurfaceColor(detail.color));
+    if (!isAllowedAlpha(detail.alpha, soft)) {
+      throw new RangeError(
+        soft
+          ? `Texture raster detail ${index} soft alpha must be an integer 0..255.`
+          : `Texture raster detail ${index} alpha must be 0 or 255.`,
+      );
+    }
+    assertTextureRect(
+      detail.x,
+      detail.y,
+      detail.width,
+      detail.height,
+      width,
+      height,
+      `Texture raster detail ${index}`,
+    );
     if (!admits(detail)) throw new RangeError('Texture raster exceeds the paint work budget.');
   }
-  for (const [index, mask] of composition.alphaMasks.entries()) {
-    if (mask && !admits(mask))
+  for (const [index, mask] of alphaMasks.entries()) {
+    if (mask && !admits(mask)) {
       throw new RangeError('Texture raster exceeds the paint work budget.');
-    assertAlphaMask(mask, index, width, height);
+    }
+    if (mask === null || typeof mask !== 'object') {
+      throw new TypeError(`Texture alpha mask ${index} must be an object.`);
+    }
+    assertTextureRect(
+      mask.x,
+      mask.y,
+      mask.width,
+      mask.height,
+      width,
+      height,
+      `Texture alpha mask ${index}`,
+    );
+    if (
+      typeof mask.bits !== 'string' ||
+      mask.bits.length !== mask.width * mask.height ||
+      !isBinaryBits(mask.bits)
+    ) {
+      throw new RangeError(`Texture alpha mask ${index} must exactly fill its binary rectangle.`);
+    }
   }
   return { background, detailColors };
 };
@@ -217,27 +193,24 @@ export const canonicalRgbaBackingBuffer = (bytes: CanonicalRgbaBytes): Uint8Arra
 export const sealCanonicalRgba = (rgba: Uint8Array): CanonicalRgbaBytes => {
   // The caller transfers this freshly allocated buffer and never retains it.
   // Keeping it in the closure avoids a second full-size allocation at peak.
-  const bytes = rgba;
   const view: CanonicalRgbaBytes = {
     get length(): number {
-      return bytes.length;
+      return rgba.length;
     },
     at(index: number): number | undefined {
-      return Number.isSafeInteger(index) && index >= 0 && index < bytes.length
-        ? bytes[index]
+      return Number.isSafeInteger(index) && index >= 0 && index < rgba.length
+        ? rgba[index]
         : undefined;
     },
     copy(): Uint8Array {
-      return new Uint8Array(bytes);
+      return new Uint8Array(rgba);
     },
     *[Symbol.iterator](): Iterator<number> {
-      for (let index = 0; index < bytes.length; index += 1) {
-        yield bytes[index]!;
-      }
+      for (let index = 0; index < rgba.length; index += 1) yield rgba[index]!;
     },
   };
   Object.freeze(view);
-  canonicalByteBuffers.set(view, bytes);
+  canonicalByteBuffers.set(view, rgba);
   return view;
 };
 
@@ -249,9 +222,9 @@ export const assertCanonicalTextureRaster = (value: unknown): void => {
   const [width, height] = assertTextureDimensions(raster.width, raster.height, 'Canonical texture');
   const expectedLength = width * height * 4;
   const bytes = raster.rgba;
+  const msg = 'Canonical texture RGBA bytes must contain exactly four bytes per texel.';
   if (
-    bytes === undefined ||
-    bytes === null ||
+    !bytes ||
     typeof bytes !== 'object' ||
     !Object.isFrozen(bytes) ||
     !Number.isSafeInteger(bytes.length) ||
@@ -260,11 +233,10 @@ export const assertCanonicalTextureRaster = (value: unknown): void => {
     typeof bytes.copy !== 'function' ||
     typeof bytes[Symbol.iterator] !== 'function'
   ) {
-    throw new RangeError('Canonical texture RGBA bytes must contain exactly four bytes per texel.');
+    throw new RangeError(msg);
   }
-  // These exact views own private Uint8Array storage and expose copies only.
-  // Their constructor already guarantees immutable dense bytes; foreign views
-  // must still pass the full scan even when they are frozen.
+  // Exact views own private Uint8Array storage and expose copies only; foreign
+  // views must still pass the full scan even when frozen.
   if (canonicalByteBuffers.has(bytes)) return;
   let index = 0;
   for (const byte of bytes) {
@@ -275,59 +247,25 @@ export const assertCanonicalTextureRaster = (value: unknown): void => {
       byte > 255 ||
       bytes.at(index) !== byte
     ) {
-      throw new RangeError(
-        'Canonical texture RGBA bytes must contain exactly four bytes per texel.',
-      );
+      throw new RangeError(msg);
     }
     index += 1;
   }
-  if (index !== expectedLength) {
-    throw new RangeError('Canonical texture RGBA bytes must contain exactly four bytes per texel.');
-  }
+  if (index !== expectedLength) throw new RangeError(msg);
 };
 
-const applyAlphaMasks = (
-  rgba: Uint8Array,
-  width: number,
-  masks: readonly TextureComposition['alphaMasks'][number][],
-): void => {
-  for (let m = 0; m < masks.length; m += 1) {
-    const mask = masks[m]!;
-    const mw = mask.width;
-    const mh = mask.height;
-    const mx = mask.x;
-    const my = mask.y;
-    const bits = mask.bits;
-    for (let row = 0; row < mh; row += 1) {
-      let alphaOffset = ((my + row) * width + mx) * 4 + 3;
-      const bitStart = row * mw;
-      for (let column = 0; column < mw; column += 1) {
-        // Alpha is intentionally the final raster operation. Color paint
-        // cannot overwrite a source-owned coverage decision.
-        rgba[alphaOffset] = bits.charCodeAt(bitStart + column) === 49 ? 255 : 0;
-        alphaOffset += 4;
-      }
-    }
-  }
-};
-
-interface CachedRasterEntry {
-  readonly width: number;
-  readonly height: number;
-  readonly raster: CanonicalTextureRaster;
-}
-
-const textureRasterCache = new WeakMap<TextureRaster, CachedRasterEntry>();
-
-const allFrozen = (items: readonly object[]): boolean =>
-  items.every((item) => Object.isFrozen(item));
+const textureRasterCache = new WeakMap<
+  TextureRaster,
+  { readonly width: number; readonly height: number; readonly raster: CanonicalTextureRaster }
+>();
 
 const isFrozenTextureRaster = (raster: TextureRaster): boolean =>
   Object.isFrozen(raster) &&
   Object.isFrozen(raster.canvasDetails) &&
-  allFrozen(raster.canvasDetails) &&
+  raster.canvasDetails.every((item) => Object.isFrozen(item)) &&
   (raster.alphaMasks === undefined ||
-    (Object.isFrozen(raster.alphaMasks) && allFrozen(raster.alphaMasks)));
+    (Object.isFrozen(raster.alphaMasks) &&
+      raster.alphaMasks.every((item) => Object.isFrozen(item))));
 
 export const createCanonicalTextureRaster = (
   width: number,
@@ -359,7 +297,19 @@ export const rasterizeCanonicalTexture = (
       detail.alpha,
     );
   }
-  applyAlphaMasks(rgba, width, composition.alphaMasks);
+  // Alpha is intentionally the final raster operation. Color paint cannot
+  // overwrite a source-owned coverage decision.
+  for (const mask of composition.alphaMasks) {
+    const { width: mw, height: mh, x: mx, y: my, bits } = mask;
+    for (let row = 0; row < mh; row += 1) {
+      let alphaOffset = ((my + row) * width + mx) * 4 + 3;
+      const bitStart = row * mw;
+      for (let col = 0; col < mw; col += 1) {
+        rgba[alphaOffset] = bits.charCodeAt(bitStart + col) === 49 ? 255 : 0;
+        alphaOffset += 4;
+      }
+    }
+  }
   return Object.freeze({ width, height, rgba: sealCanonicalRgba(rgba) });
 };
 
@@ -388,28 +338,18 @@ export const rasterizeTextureSpec = (
 };
 
 export const rasterizeTexture = (
-  document: ProjectDocument,
+  _document: ProjectDocument,
   texture: TextureAsset,
 ): CanonicalTextureRaster => {
   assertTextureDimensions(texture.width, texture.height, 'Canonical texture');
-  if (texture.raster !== undefined) {
-    const cached = textureRasterCache.get(texture.raster);
-    if (
-      cached !== undefined &&
-      cached.width === texture.width &&
-      cached.height === texture.height
-    ) {
-      return cached.raster;
-    }
+  const raster = texture.raster;
+  const soft = raster?.alphaMode === 'soft';
+  if (
+    raster === undefined ||
+    !isAllowedAlpha(raster.backgroundAlpha, soft) ||
+    raster.canvasDetails.some((detail) => !isAllowedAlpha(detail.alpha, soft))
+  ) {
+    throw new TypeError('Texture raster alpha must be explicit.');
   }
-  const composition = composeTextureRaster(document, texture);
-  const raster = rasterizeCanonicalTexture(texture.width, texture.height, composition);
-  if (texture.raster !== undefined && isFrozenTextureRaster(texture.raster)) {
-    textureRasterCache.set(texture.raster, {
-      width: texture.width,
-      height: texture.height,
-      raster,
-    });
-  }
-  return raster;
+  return rasterizeTextureSpec(texture.width, texture.height, raster);
 };

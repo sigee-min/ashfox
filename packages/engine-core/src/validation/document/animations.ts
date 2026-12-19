@@ -10,7 +10,6 @@ import {
   reject,
   validateRecordMap,
   type ContractContext,
-  type ContractRecord,
 } from './shared';
 
 const validateMolang = (value: unknown, path: string, context: ContractContext): void => {
@@ -21,70 +20,33 @@ const validateMolang = (value: unknown, path: string, context: ContractContext):
 };
 
 const validateAnimationScalar = (value: unknown, path: string, context: ContractContext): void => {
-  if (typeof value === 'number') {
-    expectFiniteNumber(value, path, context);
-    return;
-  }
-  validateMolang(value, path, context);
+  if (typeof value === 'number') expectFiniteNumber(value, path, context);
+  else validateMolang(value, path, context);
 };
 
 const validateAnimationVec3 = (value: unknown, path: string, context: ContractContext): void => {
   const values = expectArray(value, path, context);
   if (!values) return;
-  if (values.length !== 3) {
-    reject(context, path, `${path} must contain exactly 3 components.`);
-  }
-  values.forEach((entry, index) => {
-    validateAnimationScalar(entry, `${path}[${index}]`, context);
-  });
+  if (values.length !== 3) reject(context, path, `${path} must contain exactly 3 components.`);
+  values.forEach((entry, i) => validateAnimationScalar(entry, `${path}[${i}]`, context));
 };
 
-const validateEasing = (value: unknown, path: string, context: ContractContext): void => {
-  const record = closedRecord(value, path, ['type'], ['arguments'], context);
-  if (!record) return;
-  expectString(record.type, `${path}.type`, context);
-  if (hasOwn(record, 'arguments')) {
-    const values = expectArray(record.arguments, `${path}.arguments`, context);
-    values?.forEach((entry, index) => {
-      validateAnimationScalar(entry, `${path}.arguments[${index}]`, context);
-    });
-  }
-};
-
-const validateTransformKey = (value: unknown, path: string, context: ContractContext): void => {
+const validateAnimationEffect = (value: unknown, path: string, context: ContractContext): void => {
   const record = closedRecord(
     value,
     path,
-    ['id', 'timeSeconds', 'value', 'interpolation'],
-    ['quaternion', 'preValue', 'postValue', 'easing'],
+    ['effect'],
+    ['locatorId', 'preEffectScript', 'bindToActor'],
     context,
   );
   if (!record) return;
-  expectString(record.id, `${path}.id`, context);
-  expectFiniteNumber(record.timeSeconds, `${path}.timeSeconds`, context);
-  validateAnimationVec3(record.value, `${path}.value`, context);
-  if (hasOwn(record, 'quaternion')) {
-    const q = expectArray(record.quaternion, `${path}.quaternion`, context);
-    if (q && q.length !== 4)
-      reject(context, `${path}.quaternion`, `${path}.quaternion must have 4 numbers.`);
-    q?.forEach((entry, index) =>
-      expectFiniteNumber(entry, `${path}.quaternion[${index}]`, context),
-    );
+  expectString(record.effect, `${path}.effect`, context);
+  if (hasOwn(record, 'locatorId')) expectString(record.locatorId, `${path}.locatorId`, context);
+  if (hasOwn(record, 'preEffectScript')) {
+    validateMolang(record.preEffectScript, `${path}.preEffectScript`, context);
   }
-  expectLiteral(
-    record.interpolation,
-    ['linear', 'step', 'catmullrom'],
-    `${path}.interpolation`,
-    context,
-  );
-  if (hasOwn(record, 'preValue')) {
-    validateAnimationVec3(record.preValue, `${path}.preValue`, context);
-  }
-  if (hasOwn(record, 'postValue')) {
-    validateAnimationVec3(record.postValue, `${path}.postValue`, context);
-  }
-  if (hasOwn(record, 'easing')) {
-    validateEasing(record.easing, `${path}.easing`, context);
+  if (hasOwn(record, 'bindToActor')) {
+    expectBoolean(record.bindToActor, `${path}.bindToActor`, context);
   }
 };
 
@@ -103,42 +65,47 @@ const validateChannel = (value: unknown, path: string, context: ContractContext)
   if (hasOwn(record, 'rotationSpace')) {
     expectLiteral(record.rotationSpace, ['bone', 'entity'], `${path}.rotationSpace`, context);
   }
-  const keys = expectArray(record.keys, `${path}.keys`, context);
-  keys?.forEach((entry, index) => {
-    validateTransformKey(entry, `${path}.keys[${index}]`, context);
+  expectArray(record.keys, `${path}.keys`, context)?.forEach((entry, i) => {
+    const kp = `${path}.keys[${i}]`;
+    const kf = closedRecord(
+      entry,
+      kp,
+      ['id', 'timeSeconds', 'value', 'interpolation'],
+      ['quaternion', 'preValue', 'postValue', 'easing'],
+      context,
+    );
+    if (!kf) return;
+    expectString(kf.id, `${kp}.id`, context);
+    expectFiniteNumber(kf.timeSeconds, `${kp}.timeSeconds`, context);
+    validateAnimationVec3(kf.value, `${kp}.value`, context);
+    if (hasOwn(kf, 'quaternion')) {
+      const q = expectArray(kf.quaternion, `${kp}.quaternion`, context);
+      if (q && q.length !== 4) {
+        reject(context, `${kp}.quaternion`, `${kp}.quaternion must have 4 numbers.`);
+      }
+      q?.forEach((e, j) => expectFiniteNumber(e, `${kp}.quaternion[${j}]`, context));
+    }
+    expectLiteral(
+      kf.interpolation,
+      ['linear', 'step', 'catmullrom'],
+      `${kp}.interpolation`,
+      context,
+    );
+    if (hasOwn(kf, 'preValue')) validateAnimationVec3(kf.preValue, `${kp}.preValue`, context);
+    if (hasOwn(kf, 'postValue')) validateAnimationVec3(kf.postValue, `${kp}.postValue`, context);
+    if (hasOwn(kf, 'easing')) {
+      const ep = `${kp}.easing`;
+      const e = closedRecord(kf.easing, ep, ['type'], ['arguments'], context);
+      if (e) {
+        expectString(e.type, `${ep}.type`, context);
+        if (hasOwn(e, 'arguments')) {
+          expectArray(e.arguments, `${ep}.arguments`, context)?.forEach((a, j) =>
+            validateAnimationScalar(a, `${ep}.arguments[${j}]`, context),
+          );
+        }
+      }
+    }
   });
-};
-
-const validateAnimationEffect = (value: unknown, path: string, context: ContractContext): void => {
-  const record = closedRecord(
-    value,
-    path,
-    ['effect'],
-    ['locatorId', 'preEffectScript', 'bindToActor'],
-    context,
-  );
-  if (!record) return;
-  expectString(record.effect, `${path}.effect`, context);
-  if (hasOwn(record, 'locatorId')) {
-    expectString(record.locatorId, `${path}.locatorId`, context);
-  }
-  if (hasOwn(record, 'preEffectScript')) {
-    validateMolang(record.preEffectScript, `${path}.preEffectScript`, context);
-  }
-  if (hasOwn(record, 'bindToActor')) {
-    expectBoolean(record.bindToActor, `${path}.bindToActor`, context);
-  }
-};
-
-const validateEffectValue = (value: unknown, path: string, context: ContractContext): void => {
-  if (Array.isArray(value)) {
-    const values = expectArray(value, path, context);
-    values?.forEach((entry, index) => {
-      validateAnimationEffect(entry, `${path}[${index}]`, context);
-    });
-    return;
-  }
-  validateAnimationEffect(value, path, context);
 };
 
 const validateTriggerTrack = (value: unknown, path: string, context: ContractContext): void => {
@@ -151,114 +118,98 @@ const validateTriggerTrack = (value: unknown, path: string, context: ContractCon
     `${path}.type`,
     context,
   );
-  const keys = expectArray(record.keys, `${path}.keys`, context);
-  keys?.forEach((entry, index) => {
-    const keyPath = `${path}.keys[${index}]`;
-    const key = closedRecord(entry, keyPath, ['id', 'timeSeconds', 'value'], [], context);
+  expectArray(record.keys, `${path}.keys`, context)?.forEach((entry, i) => {
+    const kp = `${path}.keys[${i}]`;
+    const key = closedRecord(entry, kp, ['id', 'timeSeconds', 'value'], [], context);
     if (!key) return;
-    expectString(key.id, `${keyPath}.id`, context);
-    expectFiniteNumber(key.timeSeconds, `${keyPath}.timeSeconds`, context);
+    expectString(key.id, `${kp}.id`, context);
+    expectFiniteNumber(key.timeSeconds, `${kp}.timeSeconds`, context);
     if (!typeValid) return;
     if (record.type === 'timeline') {
-      if (typeof key.value === 'string') return;
-      expectStringArray(key.value, `${keyPath}.value`, context);
-      return;
+      if (typeof key.value !== 'string') expectStringArray(key.value, `${kp}.value`, context);
+    } else if (Array.isArray(key.value)) {
+      expectArray(key.value, `${kp}.value`, context)?.forEach((e, j) =>
+        validateAnimationEffect(e, `${kp}.value[${j}]`, context),
+      );
+    } else {
+      validateAnimationEffect(key.value, `${kp}.value`, context);
     }
-    validateEffectValue(key.value, `${keyPath}.value`, context);
   });
 };
 
-const checkCueWindow = (
-  record: ContractRecord,
-  duration: unknown,
-  path: string,
-  context: ContractContext,
-): void => {
-  const { time, endTime } = record;
-  if (typeof time !== 'number' || typeof duration !== 'number') return;
-  const end = typeof endTime === 'number' ? endTime : time;
-  if (time < 0 || end < time || end > duration) {
-    reject(context, path, `${path} must satisfy 0 <= time <= endTime <= durationSeconds.`);
-  }
-};
-
 const validateCue = (
-  value: unknown,
-  path: string,
-  duration: unknown,
+  cueEntry: unknown,
+  cp: string,
+  durationSeconds: unknown,
   context: ContractContext,
 ): void => {
-  const record = closedRecord(
-    value,
-    path,
+  const cue = closedRecord(
+    cueEntry,
+    cp,
     ['kind', 'time', 'name'],
     ['endTime', 'anchor', 'payload'],
     context,
   );
-  if (!record) return;
-  expectLiteral(record.kind, ['sound', 'vfx', 'event'], `${path}.kind`, context);
-  expectFiniteNumber(record.time, `${path}.time`, context);
-  expectString(record.name, `${path}.name`, context);
-  if (hasOwn(record, 'endTime')) expectFiniteNumber(record.endTime, `${path}.endTime`, context);
-  if (hasOwn(record, 'anchor')) expectString(record.anchor, `${path}.anchor`, context);
-  checkCueWindow(record, duration, path, context);
-  if (hasOwn(record, 'payload')) {
-    validateRecordMap(record.payload, `${path}.payload`, context, (entry, entryPath) => {
-      if (typeof entry !== 'string' && typeof entry !== 'boolean') {
-        expectFiniteNumber(entry, entryPath, context);
-      }
-    });
-  }
-};
-
-const validateAnimationClip = (value: unknown, path: string, context: ContractContext): void => {
-  const record = closedRecord(
-    value,
-    path,
-    ['id', 'name', 'durationSeconds', 'fps', 'loop', 'channels', 'triggers'],
-    [
-      'startDelay',
-      'loopDelay',
-      'animationTimeUpdate',
-      'blendWeight',
-      'overridePreviousAnimation',
-      'cues',
-    ],
-    context,
-  );
-  if (!record) return;
-  expectString(record.id, `${path}.id`, context);
-  expectString(record.name, `${path}.name`, context);
-  expectFiniteNumber(record.durationSeconds, `${path}.durationSeconds`, context);
-  expectFiniteNumber(record.fps, `${path}.fps`, context);
-  expectLiteral(record.loop, ['once', 'loop', 'hold_on_last_frame'], `${path}.loop`, context);
-  for (const key of ['startDelay', 'loopDelay', 'animationTimeUpdate'] as const) {
-    if (hasOwn(record, key)) {
-      validateMolang(record[key], `${path}.${key}`, context);
+  if (!cue) return;
+  expectLiteral(cue.kind, ['sound', 'vfx', 'event'], `${cp}.kind`, context);
+  expectFiniteNumber(cue.time, `${cp}.time`, context);
+  expectString(cue.name, `${cp}.name`, context);
+  if (hasOwn(cue, 'endTime')) expectFiniteNumber(cue.endTime, `${cp}.endTime`, context);
+  if (hasOwn(cue, 'anchor')) expectString(cue.anchor, `${cp}.anchor`, context);
+  if (typeof cue.time === 'number' && typeof durationSeconds === 'number') {
+    const end = typeof cue.endTime === 'number' ? cue.endTime : cue.time;
+    if (cue.time < 0 || end < cue.time || end > durationSeconds) {
+      reject(context, cp, `${cp} must satisfy 0 <= time <= endTime <= durationSeconds.`);
     }
   }
-  if (hasOwn(record, 'blendWeight')) {
-    validateAnimationScalar(record.blendWeight, `${path}.blendWeight`, context);
-  }
-  if (hasOwn(record, 'overridePreviousAnimation')) {
-    expectBoolean(record.overridePreviousAnimation, `${path}.overridePreviousAnimation`, context);
-  }
-  validateRecordMap(record.channels, `${path}.channels`, context, (entry, entryPath) =>
-    validateChannel(entry, entryPath, context),
-  );
-  validateRecordMap(record.triggers, `${path}.triggers`, context, (entry, entryPath) =>
-    validateTriggerTrack(entry, entryPath, context),
-  );
-  if (hasOwn(record, 'cues')) {
-    const cues = expectArray(record.cues, `${path}.cues`, context);
-    cues?.forEach((entry, index) =>
-      validateCue(entry, `${path}.cues[${index}]`, record.durationSeconds, context),
-    );
+  if (hasOwn(cue, 'payload')) {
+    validateRecordMap(cue.payload, `${cp}.payload`, context, (e, ep) => {
+      if (typeof e !== 'string' && typeof e !== 'boolean') expectFiniteNumber(e, ep, context);
+    });
   }
 };
 
 export const validateAnimations = (value: unknown, context: ContractContext): void => {
   validateRecordMap(value, 'animations', context, (entry, path) => {
-    validateAnimationClip(entry, path, context);
+    const record = closedRecord(
+      entry,
+      path,
+      ['id', 'name', 'durationSeconds', 'fps', 'loop', 'channels', 'triggers'],
+      [
+        'startDelay',
+        'loopDelay',
+        'animationTimeUpdate',
+        'blendWeight',
+        'overridePreviousAnimation',
+        'cues',
+      ],
+      context,
+    );
+    if (!record) return;
+    expectString(record.id, `${path}.id`, context);
+    expectString(record.name, `${path}.name`, context);
+    expectFiniteNumber(record.durationSeconds, `${path}.durationSeconds`, context);
+    expectFiniteNumber(record.fps, `${path}.fps`, context);
+    expectLiteral(record.loop, ['once', 'loop', 'hold_on_last_frame'], `${path}.loop`, context);
+    for (const key of ['startDelay', 'loopDelay', 'animationTimeUpdate'] as const) {
+      if (hasOwn(record, key)) validateMolang(record[key], `${path}.${key}`, context);
+    }
+    if (hasOwn(record, 'blendWeight')) {
+      validateAnimationScalar(record.blendWeight, `${path}.blendWeight`, context);
+    }
+    if (hasOwn(record, 'overridePreviousAnimation')) {
+      expectBoolean(record.overridePreviousAnimation, `${path}.overridePreviousAnimation`, context);
+    }
+    validateRecordMap(record.channels, `${path}.channels`, context, (e, p) =>
+      validateChannel(e, p, context),
+    );
+    validateRecordMap(record.triggers, `${path}.triggers`, context, (e, p) =>
+      validateTriggerTrack(e, p, context),
+    );
+    if (hasOwn(record, 'cues')) {
+      expectArray(record.cues, `${path}.cues`, context)?.forEach((cueEntry, i) =>
+        validateCue(cueEntry, `${path}.cues[${i}]`, record.durationSeconds, context),
+      );
+    }
   });
 };

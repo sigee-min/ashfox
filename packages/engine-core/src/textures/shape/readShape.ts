@@ -3,8 +3,6 @@ import {
   BADGE_GLYPHS,
   BADGE_VARIANTS,
   isStrokedBadge,
-  type BadgeGlyph,
-  type BadgeVariant,
   type Point,
   type ShapeSpec,
 } from './contract';
@@ -16,259 +14,7 @@ import {
   readNum,
   spriteObject,
   spriteBlock,
-  type RecordValue,
 } from '../../project/sprite/readHelp';
-
-const readCoordPoint = (
-  file: string,
-  value: unknown,
-  pointer: string,
-  min: number,
-  maxX: number,
-  maxY = maxX,
-): Point => {
-  const list = readList(file, value, pointer, 2);
-  if (list.length !== 2) failSprite(file, pointer, '[x, y]', value);
-  return [
-    readNum(file, list[0], `${pointer}/0`, min, maxX),
-    readNum(file, list[1], `${pointer}/1`, min, maxY),
-  ];
-};
-
-const pointFields = <X extends string, Y extends string>(
-  file: string,
-  r: RecordValue,
-  pointer: string,
-  key: string,
-  x: X,
-  y: Y,
-  min: number,
-  maxX: number,
-  maxY = maxX,
-) => {
-  const [a, b] = readCoordPoint(file, r[key], pointer + '/' + key, min, maxX, maxY);
-  return { [x]: a, [y]: b } as Record<X | Y, number>;
-};
-const readRectShape = (
-  file: string,
-  r: RecordValue,
-  w: number,
-  h: number,
-  pointer: string,
-): ShapeSpec => {
-  spriteBlock(file, r, pointer, declarationSchemas.sprite.rect);
-  const maxDim = Math.max(w, h);
-  const radius =
-    r.radius === undefined ? undefined : readNum(file, r.radius, `${pointer}/radius`, 0, maxDim);
-  const chamfer =
-    r.chamfer === undefined ? undefined : readNum(file, r.chamfer, `${pointer}/chamfer`, 0, maxDim);
-  const rotation =
-    r.rotate === undefined ? undefined : readNum(file, r.rotate, `${pointer}/rotate`, -360, 360);
-  return {
-    kind: 'rect',
-    ...pointFields(file, r, pointer, 'at', 'x', 'y', -maxDim, w, h),
-    ...pointFields(file, r, pointer, 'size', 'width', 'height', 0.25, w * 2, h * 2),
-    ...(radius !== undefined ? { radius } : {}),
-    ...(chamfer !== undefined ? { chamfer } : {}),
-    ...(rotation !== undefined ? { rotation } : {}),
-  };
-};
-
-const readEllipseOrCapsule = (
-  file: string,
-  r: RecordValue,
-  kind: 'ellipse' | 'capsule',
-  w: number,
-  h: number,
-  pointer: string,
-): ShapeSpec => {
-  const maxDim = Math.max(w, h);
-  if (kind === 'ellipse') {
-    spriteBlock(file, r, pointer, declarationSchemas.sprite.ellipse);
-    const rotation =
-      r.rotate === undefined ? undefined : readNum(file, r.rotate, `${pointer}/rotate`, -360, 360);
-    return {
-      kind,
-      ...pointFields(file, r, pointer, 'at', 'cx', 'cy', -maxDim, maxDim * 2),
-      rx: readNum(file, r.rx, `${pointer}/rx`, 0.25, maxDim * 2),
-      ry: readNum(file, r.ry, `${pointer}/ry`, 0.25, maxDim * 2),
-      ...(rotation !== undefined ? { rotation } : {}),
-    };
-  }
-  spriteBlock(file, r, pointer, declarationSchemas.sprite.capsule);
-  const r2 = r.r2 === undefined ? undefined : readNum(file, r.r2, `${pointer}/r2`, 0.1, maxDim);
-  return {
-    kind,
-    ...pointFields(file, r, pointer, 'from', 'x1', 'y1', -maxDim, maxDim * 2),
-    ...pointFields(file, r, pointer, 'to', 'x2', 'y2', -maxDim, maxDim * 2),
-    radius: readNum(file, r.radius, `${pointer}/radius`, 0.2, maxDim),
-    ...(r2 !== undefined ? { r2 } : {}),
-  };
-};
-
-const readPolygonOrLine = (
-  file: string,
-  r: RecordValue,
-  kind: 'polygon' | 'line',
-  w: number,
-  h: number,
-  pointer: string,
-): ShapeSpec => {
-  const maxDim = Math.max(w, h);
-  if (kind === 'line') {
-    spriteBlock(file, r, pointer, declarationSchemas.sprite.line);
-    return {
-      kind,
-      ...pointFields(file, r, pointer, 'from', 'x1', 'y1', -maxDim, maxDim * 2),
-      ...pointFields(file, r, pointer, 'to', 'x2', 'y2', -maxDim, maxDim * 2),
-      thickness: readNum(file, r.thickness, `${pointer}/thickness`, 0.25, maxDim),
-    };
-  }
-  spriteBlock(file, r, pointer, declarationSchemas.sprite.polygon);
-  const pts = readList(file, r.points, `${pointer}/points`, 32);
-  if (pts.length < 3) failSprite(file, `${pointer}/points`, '>= 3 points', pts.length);
-  const radius =
-    r.radius === undefined ? undefined : readNum(file, r.radius, `${pointer}/radius`, 0, maxDim);
-  return {
-    kind,
-    points: pts.map((pt, i) =>
-      readCoordPoint(file, pt, `${pointer}/points/${i}`, -maxDim, maxDim * 2),
-    ),
-    ...(radius !== undefined ? { radius } : {}),
-  };
-};
-
-const readBladeOrArc = (
-  file: string,
-  r: RecordValue,
-  kind: 'blade' | 'arc',
-  w: number,
-  h: number,
-  pointer: string,
-): ShapeSpec => {
-  const maxDim = Math.max(w, h);
-  if (kind === 'blade') {
-    spriteBlock(file, r, pointer, declarationSchemas.sprite.blade);
-    return {
-      kind,
-      ...pointFields(file, r, pointer, 'from', 'x1', 'y1', -maxDim, maxDim * 2),
-      ...pointFields(file, r, pointer, 'to', 'x2', 'y2', -maxDim, maxDim * 2),
-      base_width: readNum(file, r.base_width, `${pointer}/base_width`, 0.5, maxDim),
-      tip_width:
-        r.tip_width === undefined
-          ? 0.5
-          : readNum(file, r.tip_width, `${pointer}/tip_width`, 0, maxDim),
-      belly:
-        r.belly === undefined ? 0 : readNum(file, r.belly, `${pointer}/belly`, -maxDim, maxDim),
-      curve:
-        r.curve === undefined ? 0 : readNum(file, r.curve, `${pointer}/curve`, -maxDim, maxDim),
-    };
-  }
-  spriteBlock(file, r, pointer, declarationSchemas.sprite.arc);
-  return {
-    kind,
-    ...pointFields(file, r, pointer, 'at', 'cx', 'cy', -maxDim, maxDim * 2),
-    radius: readNum(file, r.radius, `${pointer}/radius`, 0.5, maxDim * 2),
-    thickness: readNum(file, r.thickness, `${pointer}/thickness`, 0.25, maxDim),
-    start_deg: readNum(file, r.start_deg, `${pointer}/start_deg`, -720, 720),
-    end_deg: readNum(file, r.end_deg, `${pointer}/end_deg`, -720, 720),
-    cap:
-      r.cap === undefined ? 'round' : spriteEnum(file, r.cap, `${pointer}/cap`, ['round', 'flat']),
-  };
-};
-
-const readRingOrStar = (
-  file: string,
-  r: RecordValue,
-  kind: 'ring' | 'star',
-  w: number,
-  h: number,
-  pointer: string,
-): ShapeSpec => {
-  const maxDim = Math.max(w, h);
-  if (kind === 'ring') {
-    spriteBlock(file, r, pointer, declarationSchemas.sprite.ring);
-    return {
-      kind,
-      ...pointFields(file, r, pointer, 'at', 'cx', 'cy', -maxDim, maxDim * 2),
-      radius: readNum(file, r.radius, `${pointer}/radius`, 0.5, maxDim * 2),
-      thickness: readNum(file, r.thickness, `${pointer}/thickness`, 0.25, maxDim),
-    };
-  }
-  spriteBlock(file, r, pointer, declarationSchemas.sprite.star);
-  const outer = readNum(file, r.outer_r, `${pointer}/outer_r`, 1, maxDim * 2);
-  return {
-    kind,
-    ...pointFields(file, r, pointer, 'at', 'cx', 'cy', -maxDim, maxDim * 2),
-    outer_r: outer,
-    inner_r: readNum(file, r.inner_r, `${pointer}/inner_r`, 0.25, outer),
-    points: readInt(file, r.points, `${pointer}/points`, 3, 24),
-    rotation: r.rotate === undefined ? 0 : readNum(file, r.rotate, `${pointer}/rotate`, -360, 360),
-    roundness:
-      r.roundness === undefined ? 0 : readNum(file, r.roundness, `${pointer}/roundness`, 0, maxDim),
-  };
-};
-
-const readBezierOrBadge = (
-  file: string,
-  r: RecordValue,
-  kind: 'bezier' | 'badge',
-  w: number,
-  h: number,
-  pointer: string,
-): ShapeSpec => {
-  const maxDim = Math.max(w, h);
-  if (kind === 'bezier') {
-    spriteBlock(file, r, pointer, declarationSchemas.sprite.bezier);
-    const pts = readList(file, r.points, `${pointer}/points`, 4);
-    if (pts.length < 3 || pts.length > 4) {
-      failSprite(file, `${pointer}/points`, '3 or 4 control points', pts.length);
-    }
-    const endThick =
-      r.end_thickness === undefined
-        ? undefined
-        : readNum(file, r.end_thickness, `${pointer}/end_thickness`, 0.1, maxDim);
-    return {
-      kind,
-      points: pts.map((pt, i) =>
-        readCoordPoint(file, pt, `${pointer}/points/${i}`, -maxDim, maxDim * 2),
-      ),
-      thickness: readNum(file, r.thickness, `${pointer}/thickness`, 0.25, maxDim),
-      ...(endThick !== undefined ? { end_thickness: endThick } : {}),
-    };
-  }
-  spriteBlock(file, r, pointer, declarationSchemas.sprite.badge);
-  const variant = spriteEnum(file, r.variant, `${pointer}/variant`, BADGE_VARIANTS);
-  const text = readBadgeText(file, r.text, variant, `${pointer}/text`);
-  if (r.stroke !== undefined && !isStrokedBadge(variant)) {
-    failSprite(file, `${pointer}/stroke`, `omit stroke for ${variant}`, r.stroke);
-  }
-  const stroke =
-    r.stroke === undefined ? undefined : readNum(file, r.stroke, `${pointer}/stroke`, 0.25, maxDim);
-  return {
-    kind,
-    variant,
-    ...pointFields(file, r, pointer, 'at', 'cx', 'cy', -maxDim, maxDim * 2),
-    rx: readNum(file, r.rx, `${pointer}/rx`, 0.5, maxDim * 2),
-    ry: readNum(file, r.ry, `${pointer}/ry`, 0.5, maxDim * 2),
-    rotation: r.rotate === undefined ? 0 : readNum(file, r.rotate, `${pointer}/rotate`, -360, 360),
-    ...(text !== undefined ? { text } : {}),
-    ...(stroke !== undefined ? { stroke } : {}),
-  };
-};
-
-const readBadgeText = (
-  file: string,
-  raw: unknown,
-  variant: BadgeVariant,
-  pointer: string,
-): BadgeGlyph | undefined => {
-  if (variant !== 'glyph') {
-    if (raw !== undefined) failSprite(file, pointer, 'omit text unless variant=glyph', raw);
-    return undefined;
-  }
-  return spriteEnum(file, raw, pointer, BADGE_GLYPHS);
-};
 
 const SHAPE_KINDS_ALLOWED = [
   'rect',
@@ -284,28 +30,184 @@ const SHAPE_KINDS_ALLOWED = [
   'badge',
 ] as const;
 
+const readBadgeShape = (
+  file: string,
+  r: Record<string, unknown>,
+  pointer: string,
+  maxDim: number,
+  pt2: <X extends string, Y extends string>(key: string, x: X, y: Y) => Record<X | Y, number>,
+  num: (key: string, min: number, max: number) => number,
+  optNum: (key: string, min: number, max: number) => number | undefined,
+): ShapeSpec => {
+  const variant = spriteEnum(file, r.variant, `${pointer}/variant`, BADGE_VARIANTS);
+  let text: (typeof BADGE_GLYPHS)[number] | undefined;
+  if (variant === 'glyph') {
+    text = spriteEnum(file, r.text, `${pointer}/text`, BADGE_GLYPHS);
+  } else if (r.text !== undefined) {
+    failSprite(file, `${pointer}/text`, 'omit text unless variant=glyph', r.text);
+  }
+  if (r.stroke !== undefined && !isStrokedBadge(variant)) {
+    failSprite(file, `${pointer}/stroke`, `omit stroke for ${variant}`, r.stroke);
+  }
+  const stroke = optNum('stroke', 0.25, maxDim);
+  return {
+    kind: 'badge',
+    variant,
+    ...pt2('at', 'cx', 'cy'),
+    rx: num('rx', 0.5, maxDim * 2),
+    ry: num('ry', 0.5, maxDim * 2),
+    rotation: optNum('rotate', -360, 360) ?? 0,
+    ...(text !== undefined ? { text } : {}),
+    ...(stroke !== undefined ? { stroke } : {}),
+  };
+};
+
 /** Validates and normalizes an analytical SDF shape record. */
 export const readShape = (
   file: string,
   raw: unknown,
-  width: number,
-  height: number,
+  w: number,
+  h: number,
   pointer: string,
 ): ShapeSpec => {
   const r = spriteObject(file, raw, pointer);
   const kind = spriteEnum(file, r.kind, `${pointer}/kind`, SHAPE_KINDS_ALLOWED);
-  if (kind === 'rect') return readRectShape(file, r, width, height, pointer);
-  if (kind === 'ellipse' || kind === 'capsule') {
-    return readEllipseOrCapsule(file, r, kind, width, height, pointer);
+  const maxDim = Math.max(w, h);
+  const num = (key: string, min: number, max: number) =>
+    readNum(file, r[key], `${pointer}/${key}`, min, max);
+  const optNum = (key: string, min: number, max: number) =>
+    r[key] === undefined ? undefined : num(key, min, max);
+  const pt = (val: unknown, p: string, maxX: number, maxY = maxX): Point => {
+    const list = readList(file, val, p, 2);
+    if (list.length !== 2) failSprite(file, p, '[x, y]', val);
+    return [
+      readNum(file, list[0], `${p}/0`, -maxDim, maxX),
+      readNum(file, list[1], `${p}/1`, -maxDim, maxY),
+    ];
+  };
+  const pt2 = <X extends string, Y extends string>(
+    key: string,
+    x: X,
+    y: Y,
+    maxX = maxDim * 2,
+    maxY = maxX,
+  ) => {
+    const [a, b] = pt(r[key], `${pointer}/${key}`, maxX, maxY);
+    return { [x]: a, [y]: b } as Record<X | Y, number>;
+  };
+  spriteBlock(file, r, pointer, declarationSchemas.sprite[kind]);
+  switch (kind) {
+    case 'rect': {
+      const radius = optNum('radius', 0, maxDim);
+      const chamfer = optNum('chamfer', 0, maxDim);
+      const rotation = optNum('rotate', -360, 360);
+      const at = pt(r.at, `${pointer}/at`, w, h);
+      const list = readList(file, r.size, `${pointer}/size`, 2);
+      if (list.length !== 2) failSprite(file, `${pointer}/size`, '[x, y]', r.size);
+      return {
+        kind,
+        x: at[0],
+        y: at[1],
+        width: readNum(file, list[0], `${pointer}/size/0`, 0.25, w * 2),
+        height: readNum(file, list[1], `${pointer}/size/1`, 0.25, h * 2),
+        ...(radius !== undefined ? { radius } : {}),
+        ...(chamfer !== undefined ? { chamfer } : {}),
+        ...(rotation !== undefined ? { rotation } : {}),
+      };
+    }
+    case 'ellipse': {
+      const rotation = optNum('rotate', -360, 360);
+      return {
+        kind,
+        ...pt2('at', 'cx', 'cy'),
+        rx: num('rx', 0.25, maxDim * 2),
+        ry: num('ry', 0.25, maxDim * 2),
+        ...(rotation !== undefined ? { rotation } : {}),
+      };
+    }
+    case 'capsule': {
+      const r2 = optNum('r2', 0.1, maxDim);
+      return {
+        kind,
+        ...pt2('from', 'x1', 'y1'),
+        ...pt2('to', 'x2', 'y2'),
+        radius: num('radius', 0.2, maxDim),
+        ...(r2 !== undefined ? { r2 } : {}),
+      };
+    }
+    case 'line':
+      return {
+        kind,
+        ...pt2('from', 'x1', 'y1'),
+        ...pt2('to', 'x2', 'y2'),
+        thickness: num('thickness', 0.25, maxDim),
+      };
+    case 'polygon': {
+      const pts = readList(file, r.points, `${pointer}/points`, 32);
+      if (pts.length < 3) failSprite(file, `${pointer}/points`, '>= 3 points', pts.length);
+      const radius = optNum('radius', 0, maxDim);
+      return {
+        kind,
+        points: pts.map((p, i) => pt(p, `${pointer}/points/${i}`, maxDim * 2)),
+        ...(radius !== undefined ? { radius } : {}),
+      };
+    }
+    case 'blade':
+      return {
+        kind,
+        ...pt2('from', 'x1', 'y1'),
+        ...pt2('to', 'x2', 'y2'),
+        base_width: num('base_width', 0.5, maxDim),
+        tip_width: optNum('tip_width', 0, maxDim) ?? 0.5,
+        belly: optNum('belly', -maxDim, maxDim) ?? 0,
+        curve: optNum('curve', -maxDim, maxDim) ?? 0,
+      };
+    case 'arc':
+      return {
+        kind,
+        ...pt2('at', 'cx', 'cy'),
+        radius: num('radius', 0.5, maxDim * 2),
+        thickness: num('thickness', 0.25, maxDim),
+        start_deg: num('start_deg', -720, 720),
+        end_deg: num('end_deg', -720, 720),
+        cap:
+          r.cap === undefined
+            ? 'round'
+            : spriteEnum(file, r.cap, `${pointer}/cap`, ['round', 'flat']),
+      };
+    case 'ring':
+      return {
+        kind,
+        ...pt2('at', 'cx', 'cy'),
+        radius: num('radius', 0.5, maxDim * 2),
+        thickness: num('thickness', 0.25, maxDim),
+      };
+    case 'star': {
+      const outer = num('outer_r', 1, maxDim * 2);
+      return {
+        kind,
+        ...pt2('at', 'cx', 'cy'),
+        outer_r: outer,
+        inner_r: num('inner_r', 0.25, outer),
+        points: readInt(file, r.points, `${pointer}/points`, 3, 24),
+        rotation: optNum('rotate', -360, 360) ?? 0,
+        roundness: optNum('roundness', 0, maxDim) ?? 0,
+      };
+    }
+    case 'bezier': {
+      const pts = readList(file, r.points, `${pointer}/points`, 4);
+      if (pts.length < 3 || pts.length > 4) {
+        failSprite(file, `${pointer}/points`, '3 or 4 control points', pts.length);
+      }
+      const endThick = optNum('end_thickness', 0.1, maxDim);
+      return {
+        kind,
+        points: pts.map((p, i) => pt(p, `${pointer}/points/${i}`, maxDim * 2)),
+        thickness: num('thickness', 0.25, maxDim),
+        ...(endThick !== undefined ? { end_thickness: endThick } : {}),
+      };
+    }
+    case 'badge':
+      return readBadgeShape(file, r, pointer, maxDim, pt2, num, optNum);
   }
-  if (kind === 'polygon' || kind === 'line') {
-    return readPolygonOrLine(file, r, kind, width, height, pointer);
-  }
-  if (kind === 'blade' || kind === 'arc') {
-    return readBladeOrArc(file, r, kind, width, height, pointer);
-  }
-  if (kind === 'ring' || kind === 'star') {
-    return readRingOrStar(file, r, kind, width, height, pointer);
-  }
-  return readBezierOrBadge(file, r, kind, width, height, pointer);
 };
