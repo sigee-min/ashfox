@@ -1,5 +1,5 @@
 import { windowNightLevel } from '../../../../../../library/sdk/spec/timeStages';
-import { windowToneAt } from '../../../../compiler/world/windowStyle';
+import { windowToneForBox } from '../../../../compiler/world/windowStyle';
 import type {
   WindowStyle,
   WorldCompiledPlacement,
@@ -101,22 +101,6 @@ const FACADE_WINDOWS = new WeakMap<WorldProduct, WorldSpatialBins<FacadeWindow>>
 const isExteriorWindow = (opening: StructureGrid['openings'][number]): boolean =>
   (opening.kind === 'window' || opening.kind === 'bay_window') && !opening.connectsRooms?.length;
 
-const openingWindowTone = (
-  placement: WorldCompiledPlacement,
-  a: Vec3,
-  b: Vec3,
-  style: WindowStyle | undefined,
-): WorldWindowTone =>
-  style
-    ? windowToneAt(
-        style,
-        (a[0] + b[0]) * 0.5,
-        (a[1] + b[1]) * 0.5,
-        (a[2] + b[2]) * 0.5,
-        a[1] - placement.padElevation <= 4,
-      )
-    : 'amber';
-
 /**
  * Builds a local voxel-index -> canonical opening tone map for one placement so fine LOD0
  * pane stamping carries the exact owning opening tone with zero reverse-query tolerance drift.
@@ -142,7 +126,7 @@ export const buildPlacementWindowToneGrid = (
       opening.to[1] + 1 + dy,
       opening.to[2] + 1 + dz,
     ]);
-    const tone = openingWindowTone(placement, a, b, style);
+    const tone = windowToneForBox(style, a, b, placement.padElevation);
     for (let gy = opening.from[1]; gy <= opening.to[1]; gy += 1) {
       for (let gz = opening.from[2]; gz <= opening.to[2]; gz += 1) {
         for (let gx = opening.from[0]; gx <= opening.to[0]; gx += 1) {
@@ -209,7 +193,7 @@ function facadeWindows(product: WorldProduct): WorldSpatialBins<FacadeWindow> {
             axis: nx ? 0 : 2,
             sign: nx || nz,
             face: faceForNormal(normal),
-            tone: openingWindowTone(placement, a, b, style),
+            tone: windowToneForBox(style, a, b, placement.padElevation),
             layer: resolveOpeningWindowLayer(surface, grid, opening, style),
           },
         );

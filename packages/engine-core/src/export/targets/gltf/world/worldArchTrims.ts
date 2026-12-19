@@ -1,5 +1,5 @@
 import { mapTrimQuad, type OrientedTrim } from '../../../../compiler/world/facade';
-import { windowToneAt } from '../../../../compiler/world/windowStyle';
+import { windowToneForBox } from '../../../../compiler/world/windowStyle';
 import type { WindowTone, WorldProduct } from '../../../../compiler/world/contract';
 import { DIRS6 } from '../../../../compiler/structure/spatial';
 import { FACE_BASIS, FACE_CORNER_TABLE } from '../../../../compiler/structure/mesh/lighting';
@@ -73,13 +73,9 @@ const indexWorldTrims = (product: WorldProduct): WorldSpatialBins<WorldTrim> => 
             faces: directions.filter((_, bit) => (trim.skip & (1 << bit)) === 0),
             layer,
             glass,
-            tone: windowToneAt(
-              settlement.windowStyle,
-              (low[0] + high[0]) * 0.5,
-              (low[1] + high[1]) * 0.5,
-              (low[2] + high[2]) * 0.5,
-              true,
-            ),
+            tone: glass
+              ? windowToneForBox(settlement.windowStyle, low, high, placement.padElevation)
+              : 'amber',
           },
         );
       }
