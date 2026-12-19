@@ -12,17 +12,9 @@ import {
 import { resolveRenderEquipment } from '../../../src/observe/equipment';
 import { prepare, sealObservation } from '../../../src/observe/prepare';
 import { writeArmorFixture } from './armorfixture';
-import { CLI_BIN, withTempDir } from './observecheck';
+import { CLI_BIN, type CliRunResult, withTempDir } from './observecheck';
 
-interface CaptureRunResult {
-  readonly status: number | null;
-  readonly signal?: NodeJS.Signals | null;
-  readonly timedOut?: boolean;
-  readonly error?: string;
-  readonly stdout: Buffer;
-  readonly stderr: Buffer;
-}
-type RunCli = (args: string[]) => Promise<CaptureRunResult>;
+type RunCli = (args: string[]) => Promise<Pick<CliRunResult, 'status' | 'stdout' | 'stderr'>>;
 interface CaptureViewSpec {
   readonly view: string;
   readonly width: number;
@@ -293,9 +285,6 @@ export const verifyCrossRigNegatives = async (dir: string, runAsync?: RunCli): P
   });
 };
 
-export const withGlbDir = (run: (glbDir: string) => Promise<void>): Promise<void> =>
-  withTempDir('ashfox-armor-glbs-', run);
-
 const captureArmorSet = async (
   tools: ArmorCaptureTools,
   rig: 'BipedRig' | 'QuadrupedRig',
@@ -303,7 +292,7 @@ const captureArmorSet = async (
   views: readonly CaptureViewSpec[],
   clips?: readonly string[],
 ): Promise<void> =>
-  withGlbDir(async (glbDir) => {
+  withTempDir('ashfox-armor-glbs-', async (glbDir) => {
     const { host, slots } = writeArmorFixture(glbDir, rig, setId);
     const glbs = clips
       ? await verifyRigTracking(host, slots, rig, setId, clips, glbDir)
@@ -328,7 +317,7 @@ export const testBardingArmorCapture = async (tools: ArmorCaptureTools): Promise
     'walk',
     'gallop',
   ]);
-  await withGlbDir((dir) => verifyCrossRigNegatives(dir, tools.runAsync));
+  await withTempDir('ashfox-armor-glbs-', (dir) => verifyCrossRigNegatives(dir, tools.runAsync));
 };
 export const testBardingFlipbookCapture = (tools: ArmorCaptureTools): Promise<void> =>
   captureArmorSet(tools, 'QuadrupedRig', 'herd', BARDING_CAPTURE_VIEWS.slice(1));

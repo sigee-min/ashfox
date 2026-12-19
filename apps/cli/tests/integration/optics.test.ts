@@ -27,17 +27,23 @@ import {
 import { saveWorldCaptureArtifacts, streetFile } from './support/worldgates';
 
 type Scene = Parameters<typeof saveWorldCaptureArtifacts>[0];
+const preview = (name: string, stage: string, pos: string, target: string) =>
+  `preview ${name} { camera = perspective; stage = ${stage}; at = (${pos}); target = (${target}); size = (640, 400); }`;
 const fixture = (world: Scene) => {
   if (world === 'district' || world === 'transit') return streetFile(world, 32);
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-water-'));
   process.once('exit', () => fs.rmSync(temp, { recursive: true, force: true }));
   const file = path.join(temp, world + '.ashfox');
   const coast = world === 'coast';
-  const shot = (name: string, stage: string) =>
-    `preview ${name} { camera = perspective; stage = ${stage}; at = (${coast ? 25 : 19}, 11, 4); target = (12, 5, 1); size = (640, 400); }`;
+  const pos = `${coast ? 25 : 19}, 11, 4`;
+  const views = coast
+    ? preview('harbor_day', 'noon', pos, '12, 5, 1') +
+      preview('harbor_dusk', 'golden_hour', pos, '12, 5, 1') +
+      preview('harbor_night', 'night', pos, '12, 5, 1')
+    : preview('alpine_lake_shore', 'noon', pos, '12, 5, 1');
   fs.writeFileSync(
     file,
-    `ashfox 1\nworld ${world} {\n terrain { size = 64u; chunk_size = 32u; seed = ${coast ? 13 : 21}; edge = ocean; sea_level = 6; hydrology { rivers = 0; lakes = false; } }\n ${coast ? shot('harbor_day', 'noon') + shot('harbor_dusk', 'golden_hour') + shot('harbor_night', 'night') : shot('alpine_lake_shore', 'noon')}\n region delta { landform = island; at = (0, 0); radius = 20; elevation = 12; climate = ${coast ? 'temperate' : 'tundra'}; }\n}`,
+    `ashfox 1\nworld ${world} {\n terrain { size = 64u; chunk_size = 32u; seed = ${coast ? 13 : 21}; edge = ocean; sea_level = 6; hydrology { rivers = 0; lakes = false; } }\n ${views}\n region delta { landform = island; at = (0, 0); radius = 20; elevation = 12; climate = ${coast ? 'temperate' : 'tundra'}; }\n}`,
   );
   return file;
 };

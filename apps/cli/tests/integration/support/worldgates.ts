@@ -1,3 +1,10 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { LifeWalker } from '../../../../../packages/library/sdk/three/adapters/v185';
+import type { WorldProduct } from '@ashfox/engine-core';
+import type { prepare } from '../../../src/observe/prepare';
 import { testDressingIds } from '../../../../../packages/engine-core/tests/support/fixtures';
 import { WORLD_FAUNA_CLIPS } from '../../../../../packages/engine-core/tests/support/propmodel';
 import {
@@ -17,6 +24,22 @@ import {
   naturalSource,
   treeSource,
 } from '../../../../../packages/engine-core/tests/support/stamps';
+import {
+  auditLifeShadow,
+  startWorldCapture,
+  captureWorldFrames,
+  declaredWorldShot,
+  type SharedViews,
+  type WorldShot,
+} from './worldcapture';
+import {
+  measureFrame,
+  verifyNightGateBoundaries,
+  verifyNightGrade,
+  verifyPlazaGrade,
+} from './nightgrade';
+import { verifyNpcCloseup, verifyNpcGateBoundaries } from './npcgrade';
+import { assertPng, writeFiles } from './observecheck';
 
 type Street = 'district' | 'transit';
 const structures = (name: Street) => {
@@ -50,36 +73,36 @@ const structures = (name: Street) => {
 const view = (
   id: string,
   stage: string,
-  position: string,
+  pos: string,
   target: string,
   fov = 60,
-  [width, height] = [960, 600],
-) => `
- preview ${id} { camera = perspective; at = (${position}); target = (${target}); camera { fov = ${fov}; } stage = ${stage}; size = (${width}, ${height}); }`;
+  size = [960, 600],
+) =>
+  `\n preview ${id} { camera = perspective; at = (${pos}); target = (${target}); camera { fov = ${fov}; } stage = ${stage}; size = (${size[0]}, ${size[1]}); }`;
 const rainView = (dry: string, weather: string) =>
   dry.replace(/preview (\w+)/, 'preview $1_rain').replace('}', '} ' + weather);
 const rain = 'weather = rain; wetness = 0.9; rain = 0.7; quality = high;';
 const room = view('lodge', 'night', '5.5,33.2,11', '5.5,33.2,18', 60, [640, 400]);
+const paving = view('paving', 'night', '-9,32.6,0', '-2,32,1');
+const avenue = view('day_avenue', 'noon', '0,28,21', '0,48,-12');
+const asphalt = view('asphalt', 'night', '-2,19.6,25', '1,19,-9');
 const views = (name: Street) =>
   name === 'district'
     ? 'look { preset = sunlit_voxel; fog_density = 0.009; }\n' +
       view('npc_closeup', 'noon', '48.8,31.55,13.35', '47.5,30.86,9.5', 26) +
       view('plaza_day', 'noon', '0,35,6', '-9,45,-18') +
       view('plaza_night', 'night', '0,35,6', '-9,45,-18') +
-      view('paving', 'night', '-9,32.6,0', '-2,32,1') +
-      rainView(view('paving', 'night', '-9,32.6,0', '-2,32,1'), rain) +
+      paving +
+      rainView(paving, rain) +
       room +
       rainView(room, 'weather = rain; wetness = 1; rain = 0.8; quality = high;')
     : `preview overview { camera = perspective; azimuth = 40; elevation = 30; zoom = 1; size = (512, 512); }` +
       view('npc_closeup', 'noon', '-4.45,19.1,3.7', '-6.5,18.86,6.5', 26) +
-      view('day_avenue', 'noon', '0,28,21', '0,48,-12') +
+      avenue +
       view('night_neon', 'night', '-3,23,3', '-4,34,-24') +
-      rainView(
-        view('day_avenue', 'noon', '0,28,21', '0,48,-12'),
-        'weather = rain; wetness = 0.85; rain = 0.6; quality = balanced;',
-      ) +
-      view('asphalt', 'night', '-2,19.6,25', '1,19,-9') +
-      rainView(view('asphalt', 'night', '-2,19.6,25', '1,19,-9'), rain) +
+      rainView(avenue, 'weather = rain; wetness = 0.85; rain = 0.6; quality = balanced;') +
+      asphalt +
+      rainView(asphalt, rain) +
       view('back_alley', 'golden_hour', '-2,20,25', '1,20,-9');
 
 const writeStreet = (temp: string, name: Street, chunkSize?: 32 | 64) => {
@@ -107,46 +130,15 @@ const writeStreet = (temp: string, name: Street, chunkSize?: 32 | 64) => {
     )
     .join('\n');
   const entry = 'assets/worlds/' + name + '.ashfox';
-  const files = [
-    ...buildings,
-    ...models.files,
-    ...actorFiles(people),
-    {
-      path: entry,
-      source: world.replace('{', '{\n' + imports + '\n').replace(/}$/, views(name) + '}'),
-    },
-  ];
-  const config = streetConfig(name, models.cfg, people, buildings);
-  for (const f of files) {
-    const file = path.join(root, f.path);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, f.source);
-  }
-  fs.writeFileSync(path.join(root, '.ashfoxworkspace'), JSON.stringify(config));
+  writeFiles(root, {
+    ...Object.fromEntries(
+      [...buildings, ...models.files, ...actorFiles(people)].map((f) => [f.path, f.source]),
+    ),
+    [entry]: world.replace('{', '{\n' + imports + '\n').replace(/}$/, views(name) + '}'),
+    '.ashfoxworkspace': JSON.stringify(streetConfig(name, models.cfg, people, buildings)),
+  });
   return path.join(root, entry);
 };
-import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { LifeWalker } from '../../../../../packages/library/sdk/three/adapters/v185';
-import type { WorldProduct } from '@ashfox/engine-core';
-import type { prepare } from '../../../src/observe/prepare';
-import {
-  auditLifeShadow,
-  startWorldCapture,
-  captureWorldFrames,
-  declaredWorldShot,
-  type SharedViews,
-  type WorldShot,
-} from './worldcapture';
-import {
-  measureFrame,
-  verifyNightGateBoundaries,
-  verifyNightGrade,
-  verifyPlazaGrade,
-} from './nightgrade';
-import { verifyNpcCloseup, verifyNpcGateBoundaries } from './npcgrade';
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-streets-'));
 process.once('exit', () => fs.rmSync(temp, { recursive: true, force: true }));
@@ -333,13 +325,9 @@ const captureGate = async (
   plan: Parameters<typeof captureWorldFrames>[1],
   options: Parameters<typeof captureWorldFrames>[2],
 ): Promise<Buffer[]> => {
-  const source = streetFile(world);
-  const frames = await captureWorldFrames(source, plan, options);
+  const frames = await captureWorldFrames(streetFile(world), plan, options);
   saveWorldCaptureArtifacts(world, names, frames);
-  for (const frame of frames) {
-    assert.equal(frame.readUInt32BE(16), 960);
-    assert.equal(frame.readUInt32BE(20), 600);
-  }
+  for (const frame of frames) assertPng(frame, 960, 600);
   return frames;
 };
 

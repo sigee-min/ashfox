@@ -174,35 +174,35 @@ export const scanStdLibrary = (): ReadonlyMap<string, StdModule> => {
   return modules;
 };
 
+const scanTopLevel = (body: readonly StdToken[], visit: (i: number) => void): void => {
+  for (let i = 0; i < body.length; i += 1) {
+    if (body[i]!.value === '{') i = matchClose(body, i);
+    else visit(i);
+  }
+};
+
 /** Top-level `requires <role> <param>: <ref>;` statements of an exported component body. */
 export const componentRequires = (decl: StdExport, module: StdModule): StdRequire[] => {
   const out: StdRequire[] = [];
-  const body = decl.body;
-  for (let i = 0; i < body.length; i += 1) {
-    if (body[i]!.value === '{') {
-      i = matchClose(body, i);
-      continue;
-    }
-    if (body[i]!.value !== 'requires') continue;
-    const role = body[i + 1]!.value as StdRequire['role'];
-    const param = body[i + 2]!.value;
-    const [ref] = readRef(body, i + 4);
+  scanTopLevel(decl.body, (i) => {
+    if (decl.body[i]!.value !== 'requires') return;
+    const role = decl.body[i + 1]!.value as StdRequire['role'];
+    const param = decl.body[i + 2]!.value;
+    const [ref] = readRef(decl.body, i + 4);
     out.push({ role, param, ref: resolveRef(module.spec, module.imports, ref) });
-  }
+  });
   return out;
 };
 
 /** Top-level `provides socket <id>: <ref>` statements of an exported component body. */
 export const componentProvides = (decl: StdExport, module: StdModule): [string, StdRef][] => {
   const out: [string, StdRef][] = [];
-  const body = decl.body;
-  for (let i = 0; i < body.length; i += 1) {
-    if (body[i]!.value === '{') i = matchClose(body, i);
-    else if (body[i]!.value === 'provides' && body[i + 1]?.value === 'socket') {
-      const [ref] = readRef(body, i + 4);
-      out.push([body[i + 2]!.value, resolveRef(module.spec, module.imports, ref)]);
+  scanTopLevel(decl.body, (i) => {
+    if (decl.body[i]!.value === 'provides' && decl.body[i + 1]?.value === 'socket') {
+      const [ref] = readRef(decl.body, i + 4);
+      out.push([decl.body[i + 2]!.value, resolveRef(module.spec, module.imports, ref)]);
     }
-  }
+  });
   return out;
 };
 

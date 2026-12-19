@@ -8,6 +8,7 @@ import { exportProject } from '../../../../packages/engine-core/tests/export/fix
 import {
   closeSharedChrome,
   runBrowserModule,
+  THREE_TEST_PRELUDE,
 } from '../../../../packages/engine-core/tests/support/chromeHarness';
 import { loadModelGlbScene } from '../../../../packages/render-core/src/glbModel';
 import { isThreeMesh } from '../../../../packages/render-core/src/threeGuards';
@@ -41,11 +42,11 @@ function meanRgb(r: THREE.WebGLRenderer, w: number, h: number): [number, number,
   for (let i = 0; i < px.length; i += 4) { R += px[i]!; G += px[i + 1]!; B += px[i + 2]!; }
   return [R / (w * h), G / (w * h), B / (w * h)];
 }
+${THREE_TEST_PRELUDE}
 export async function run(cases: Record<string, StudioOptions>) {
   const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
   renderer.setSize(80, 60);
-  renderer.debug.checkShaderErrors = true;
-  renderer.debug.onShaderError = (gl, p, v, f) => { throw new Error((gl.getProgramInfoLog(p) || '') + '\\n' + (gl.getShaderInfoLog(v) || '') + '\\n' + (gl.getShaderInfoLog(f) || '')); };
+  failOnShaderError(renderer);
   const gl = renderer.getContext();
   const out: Record<string, any> = {};
   {

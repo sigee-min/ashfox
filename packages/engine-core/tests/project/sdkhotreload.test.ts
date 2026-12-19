@@ -8,7 +8,7 @@ import { exportGltfResolved } from '../../src/export/targets/gltf/exporter';
 import { canonicalTextureBytes } from '../../src/export/bundle';
 import { binaryFiles, exportProject } from '../export/fixture';
 import { VALID_ASSET_SOURCE } from '../program/asset/fixture';
-import { getSharedChrome } from '../support/chromeHarness';
+import { getSharedChrome, THREE_TEST_PRELUDE } from '../support/chromeHarness';
 import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 import { registerTest } from '../support/pending';
 
@@ -79,9 +79,8 @@ const buildClientBundle = (sdkSource: string): string =>
         import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
         import { MeshoptDecoder } from 'meshoptimizer';
         ${sdkSource}
+        ${THREE_TEST_PRELUDE}
         const dryWorld = { bindDynamicEntity: () => () => {}, queryWetExposureAt: () => 1 };
-        const eq = (a: unknown, b: unknown, m: string) => { if (a !== b) throw new Error(m + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
-        const ok = (c: unknown, m: string) => { if (!c) throw new Error(m); };
         const waitFor = async (fn: () => boolean, label: string) => {
           for (let i = 0; i < 150; i += 1) { if (fn()) return; await new Promise((r) => setTimeout(r, 20)); }
           throw new Error('Timed out waiting for ' + label);

@@ -38,23 +38,35 @@ import {
 // this file sets the parallel job count explicitly.
 process.env.ASHFOX_JOBS = PARALLEL_JOBS;
 
-const runTests = async (): Promise<void> => {
-  const unit = parseWorldSource(parallelVale(true), WORLD_ENTRY);
-  const resolved = resolveWorldStructures(testStructureCatalog, unit, WORLD_ENTRY, readWorldSource);
-  const product = compileWorld(unit, {
-    look: resolveLook(unit.look, WORLD_ENTRY, readWorldSource).look,
+const compileFixtureWorld = (
+  source: string,
+  file: string,
+  extra: Partial<Parameters<typeof compileWorld>[1]> = {},
+) => {
+  const unit = parseWorldSource(source, file);
+  return compileWorld(unit, {
+    look: resolveLook(unit.look, file, readWorldSource).look,
     civilProfiles: testBridgeProfiles,
     stampKits: testStampKits,
     surfaces: testSurfaces,
     cameraResolver: testCameraResolver(),
-    ambient: resolveWorldAmbient(WORLD_ENTRY, readWorldSource).ambient,
-    water: resolveWorldWaterModule(WORLD_ENTRY, readWorldSource).water,
-    ambience: resolveWorldAmbience(WORLD_ENTRY, readWorldSource).ambience,
+    ambient: resolveWorldAmbient(file, readWorldSource).ambient,
+    water: resolveWorldWaterModule(file, readWorldSource).water,
+    ambience: resolveWorldAmbience(file, readWorldSource).ambience,
+    structures: new Map(),
+    resolvePreset: createPresetLookResolver(file, readWorldSource),
+    file,
+    ...extra,
+  });
+};
+
+const runTests = async (): Promise<void> => {
+  const unit = parseWorldSource(parallelVale(true), WORLD_ENTRY);
+  const resolved = resolveWorldStructures(testStructureCatalog, unit, WORLD_ENTRY, readWorldSource);
+  const product = compileFixtureWorld(parallelVale(true), WORLD_ENTRY, {
     structures: resolved.structures,
     trees: resolved.trees,
     models: testPropModels(),
-    resolvePreset: createPresetLookResolver(WORLD_ENTRY, readWorldSource),
-    file: WORLD_ENTRY,
   });
   assert.ok(product.trees?.english_oak, 'imported oak species reaches the product');
   assert.equal(product.heightfield.chunksPerAxis, 2);
@@ -137,20 +149,7 @@ const runTests = async (): Promise<void> => {
   assertBundlesBitIdentical(singleBundle, sabBundle, 'SharedArrayBuffer');
   assertBundlesBitIdentical(singleBundle, transferBundle, 'Transferable fallback');
 
-  const smallUnit = parseWorldSource(SMALL_WORLD, 'tiny_isle.ashfox');
-  const smallProduct = compileWorld(smallUnit, {
-    look: resolveLook(smallUnit.look, 'tiny_isle.ashfox', readWorldSource).look,
-    civilProfiles: testBridgeProfiles,
-    stampKits: testStampKits,
-    surfaces: testSurfaces,
-    cameraResolver: testCameraResolver(),
-    ambient: resolveWorldAmbient('tiny_isle.ashfox', readWorldSource).ambient,
-    water: resolveWorldWaterModule('tiny_isle.ashfox', readWorldSource).water,
-    ambience: resolveWorldAmbience('tiny_isle.ashfox', readWorldSource).ambience,
-    structures: new Map(),
-    resolvePreset: createPresetLookResolver('tiny_isle.ashfox', readWorldSource),
-    file: 'tiny_isle.ashfox',
-  });
+  const smallProduct = compileFixtureWorld(SMALL_WORLD, 'tiny_isle.ashfox');
   const smallSingle = await compileWorldBundleParallel(smallProduct, {
     singleThreaded: true,
   });

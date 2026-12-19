@@ -1,6 +1,6 @@
 'use strict';
 import { bumpHexColor, editSource } from './dev';
-import { commandOutput, REPO_ROOT } from './observecheck';
+import { commandOutput, REPO_ROOT, writeFiles } from './observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -72,12 +72,13 @@ const copyShowcaseProbe = (dest: string, full: boolean): string => {
   );
   assert.equal(packs.length, 1);
   assert.ok(packs[0]!.assets.length >= 3);
-  for (const file of probe.files) {
-    const target = path.join(dest, file.path);
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.writeFileSync(target, file.source);
-  }
-  fs.writeFileSync(configPath, JSON.stringify({ ...probe.config, exports, packs }));
+  writeFiles(
+    dest,
+    Object.fromEntries([
+      ...probe.files.map((file) => [file.path, file.source] as const),
+      ['.ashfoxworkspace', JSON.stringify({ ...probe.config, exports, packs })],
+    ]),
+  );
   return configPath;
 };
 

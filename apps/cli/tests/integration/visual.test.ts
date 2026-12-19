@@ -9,9 +9,12 @@ import {
   countDiffPixels,
   verifyCrossRigNegatives,
   verifyRigTracking,
-  withGlbDir,
 } from './support/armorcapture';
 import { writeArmorFixture } from './support/armorfixture';
+import { withTempDir } from './support/observecheck';
+
+const withGlbDir = (run: (glbDir: string) => Promise<void>) =>
+  withTempDir('ashfox-armor-glbs-', run);
 
 type Color = readonly [number, number, number];
 const png = (width: number, height: number, color: (x: number, y: number) => Color) => {

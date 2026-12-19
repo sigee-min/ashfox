@@ -223,19 +223,27 @@ const facades = (frame: Pixels) =>
     ] as const
   ).map(([a, b]) => count(frame, a, b, 10, 190, glass(frame)) / ((b - a) * 180));
 const depth = (frame: Pixels) =>
-  [
-    [0, 130, 535, 620],
-    [208, 270, 450, 512],
-    [286, 311, 409, 434],
-  ].map(([a, b, c, d]) => {
-    let sum = 0;
-    let squares = 0;
-    let n = 0;
-    for (const [x, y] of [
-      [a, b],
-      [c, d],
-    ])
-      count(frame, x!, y!, 10, 190, (r, g, b) => {
+  (
+    [
+      [
+        [0, 130],
+        [535, 620],
+      ],
+      [
+        [208, 270],
+        [450, 512],
+      ],
+      [
+        [286, 311],
+        [409, 434],
+      ],
+    ] as const
+  ).map((spans) => {
+    let sum = 0,
+      squares = 0,
+      n = 0;
+    for (const [x, y] of spans)
+      count(frame, x, y, 10, 190, (r, g, b) => {
         const l = displayLuma(r, g, b);
         sum += l;
         squares += l * l;
@@ -278,28 +286,24 @@ const lightMetrics = (dayFrame: Pixels, frame: Pixels, world: WorldProduct, shot
   return { lamps, windows };
 };
 
-let directory: string;
-const artifacts = () => {
-  if (!directory) {
-    const output = process.env.ASHFOX_CAPTURE_EVIDENCE ?? os.tmpdir();
-    fs.mkdirSync(output, { recursive: true });
-    directory = fs.mkdtempSync(path.join(output, 'ashfox-cbd-'));
-  }
-  return directory;
-};
+const directory = (() => {
+  const output = process.env.ASHFOX_CAPTURE_EVIDENCE ?? os.tmpdir();
+  fs.mkdirSync(output, { recursive: true });
+  return fs.mkdtempSync(path.join(output, 'ashfox-cbd-'));
+})();
 const save = (name: string, frame: Buffer) => {
-  fs.writeFileSync(path.join(artifacts(), `${name}.png`), frame);
+  fs.writeFileSync(path.join(directory, `${name}.png`), frame);
   return decode(frame);
 };
 const report = (name: string, metrics: object) => {
   const json = JSON.stringify(metrics);
-  fs.writeFileSync(path.join(artifacts(), `${name}.json`), `${json}\n`);
+  fs.writeFileSync(path.join(directory, `${name}.json`), `${json}\n`);
   console.log(name, json);
 };
 const temporaryCbd = <T>(dressed: boolean, run: (file: string, root: string) => Promise<T>) =>
   withTempDir('ashfox-boulevard-', (root) => {
     const file = cbdFile(root, dressed);
-    fs.copyFileSync(file, path.join(artifacts(), dressed ? 'composed.ashfox' : 'control.ashfox'));
+    fs.copyFileSync(file, path.join(directory, dressed ? 'composed.ashfox' : 'control.ashfox'));
     return run(file, root);
   });
 const verifyGlass = (coverage: number[]) =>
@@ -310,7 +314,7 @@ const verifyGlass = (coverage: number[]) =>
 
 export const captureAxes = async () =>
   temporaryCbd(true, async (file, root) => {
-    console.log('CBD capture evidence', artifacts());
+    console.log('CBD capture evidence', directory);
     let world!: WorldProduct;
     let bundle!: WorldGltfBundle;
     let shot!: WorldShot;

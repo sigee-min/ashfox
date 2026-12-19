@@ -14,7 +14,7 @@ const parseLastErrorJson = (text: string) => {
     .trim()
     .split('\n')
     .reverse()
-    .find((entry) => entry.startsWith('{'));
+    .find((e) => e.startsWith('{'));
   assert.ok(line, `expected JSON diagnostic line in:\n${text}`);
   return JSON.parse(line) as {
     readonly ok: boolean;
@@ -28,65 +28,55 @@ const checkChromeUnavailableAndPrecedence = async (world: string, root: string):
   };
   const gear = path.join(root, 'gear.glb');
   fs.writeFileSync(gear, Uint8Array.of(1, 2, 3));
-  const equipOut = path.join(root, 'equip-rejected.png');
-  const browserOut = path.join(root, 'browser-missing.png');
-  const unknownOut = path.join(root, 'unknown-view.png');
-  const weatherOut = path.join(root, 'invalid-weather.png');
-  const topOut = path.join(root, 'top-no-chrome.png');
-  const multiOut = path.join(root, 'multi-no-chrome');
+  const out = (name: string) => path.join(root, name);
+  const [equipOut, browserOut, unknownOut, weatherOut, topOut, multiOut] = [
+    'equip-rejected.png',
+    'browser-missing.png',
+    'unknown-view.png',
+    'invalid-weather.png',
+    'top-no-chrome.png',
+    'multi-no-chrome',
+  ].map(out);
+  const cases = [
+    ['render', world, '--view', 'east', '--equip', `main_hand=${gear}`, '--output', equipOut!],
+    ['render', world, '--view', 'missing_view', '--output', unknownOut!],
+    ['render', world, '--view', 'invalid_weather', '--output', weatherOut!],
+    ['render', world, '--view', 'east', '--output', browserOut!],
+    ['render', world, '--view', 'top_map', '--output', topOut!],
+    ['render', world, '--view', 'east', '--view', 'missing_view', '--output', multiOut!],
+    ['render', world, '--view', 'east', '--view', 'east'],
+  ];
   const [equipRes, unknownRes, weatherRes, browserRes, topRes, multiRes, argsRes] =
-    await Promise.all([
-      commandOutput(
-        ['render', world, '--view', 'east', '--equip', `main_hand=${gear}`, '--output', equipOut],
-        options,
-      ),
-      commandOutput(['render', world, '--view', 'missing_view', '--output', unknownOut], options),
-      commandOutput(
-        ['render', world, '--view', 'invalid_weather', '--output', weatherOut],
-        options,
-      ),
-      commandOutput(['render', world, '--view', 'east', '--output', browserOut], options),
-      commandOutput(['render', world, '--view', 'top_map', '--output', topOut], options),
-      commandOutput(
-        ['render', world, '--view', 'east', '--view', 'missing_view', '--output', multiOut],
-        options,
-      ),
-      commandOutput(['render', world, '--view', 'east', '--view', 'east'], options),
-    ]);
-  assert.equal(equipRes.status, 2, equipRes.stdout + equipRes.stderr);
-  const equipErr = parseLastErrorJson(equipRes.stderr);
-  assert.equal(equipErr.error.code, 'observe.option');
-  assert.equal(equipErr.error.message, 'equipment requires a model source');
-  assert.ok(!fs.existsSync(equipOut));
-
-  assert.equal(unknownRes.status, 2, unknownRes.stdout + unknownRes.stderr);
-  assert.equal(parseLastErrorJson(unknownRes.stderr).error.code, 'observe.view');
-  assert.ok(!fs.existsSync(unknownOut));
-
-  assert.equal(weatherRes.status, 2, weatherRes.stdout + weatherRes.stderr);
-  assert.equal(parseLastErrorJson(weatherRes.stderr).error.code, 'observe.option');
-  assert.ok(!fs.existsSync(weatherOut));
-
-  assert.equal(browserRes.status, 3, browserRes.stdout + browserRes.stderr);
-  const browserErr = parseLastErrorJson(browserRes.stderr);
-  assert.equal(browserErr.error.code, 'capture.browser');
-  assert.match(browserErr.error.message, /Chrome\/Chromium is required for rendering/);
-  assert.ok(!fs.existsSync(browserOut));
-
-  assert.equal(topRes.status, 0, topRes.stdout + topRes.stderr);
-  assert.ok(decodePngBytesRgba(fs.readFileSync(topOut)), 'top_map renders without Chrome');
-  assert.equal(multiRes.status, 3, multiRes.stdout + multiRes.stderr);
-  assert.deepEqual(parseLastErrorJson(multiRes.stderr), browserErr);
-  assert.ok(!fs.existsSync(multiOut));
+    await Promise.all(cases.map((args) => commandOutput(args, options)));
+  const expectErr = (
+    res: { status: number | null; stdout: string; stderr: string },
+    status: number,
+    code: string,
+    missing?: string,
+  ) => {
+    assert.equal(res.status, status, res.stdout + res.stderr);
+    const err = parseLastErrorJson(res.stderr).error;
+    assert.equal(err.code, code);
+    if (missing) assert.ok(!fs.existsSync(missing));
+    return err;
+  };
+  assert.equal(
+    expectErr(equipRes!, 2, 'observe.option', equipOut).message,
+    'equipment requires a model source',
+  );
+  const unknownErr = expectErr(unknownRes!, 2, 'observe.view', unknownOut);
+  expectErr(weatherRes!, 2, 'observe.option', weatherOut);
+  const browserErr = expectErr(browserRes!, 3, 'capture.browser', browserOut);
+  assert.match(browserErr.message, /Chrome\/Chromium is required for rendering/);
+  assert.equal(topRes!.status, 0, topRes!.stdout + topRes!.stderr);
+  assert.ok(decodePngBytesRgba(fs.readFileSync(topOut!)), 'top_map renders without Chrome');
+  assert.deepEqual(expectErr(multiRes!, 3, 'capture.browser', multiOut), browserErr);
   const cpuFirst = await commandOutput(
-    ['render', world, '--view', 'top_map', '--view', 'missing_view', '--output', multiOut],
+    ['render', world, '--view', 'top_map', '--view', 'missing_view', '--output', multiOut!],
     options,
   );
-  assert.equal(cpuFirst.status, 2, cpuFirst.stdout + cpuFirst.stderr);
-  assert.deepEqual(parseLastErrorJson(cpuFirst.stderr), parseLastErrorJson(unknownRes.stderr));
-  assert.ok(!fs.existsSync(multiOut));
-  assert.equal(argsRes.status, 2, argsRes.stdout + argsRes.stderr);
-  assert.equal(parseLastErrorJson(argsRes.stderr).error.code, 'observe.arguments');
+  assert.deepEqual(expectErr(cpuFirst, 2, 'observe.view', multiOut), unknownErr);
+  expectErr(argsRes!, 2, 'observe.arguments');
 };
 
 const checkCpuBeforeBrowserFailure = async (world: string, root: string): Promise<void> => {

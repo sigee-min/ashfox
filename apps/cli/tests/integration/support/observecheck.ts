@@ -47,6 +47,63 @@ export const runCliBin = (
 export const spawnCli = (args: readonly string[], options: SpawnOptions = {}): ChildProcess =>
   spawn(process.execPath, [CLI_BIN, ...args], options);
 
+export interface CliRunResult {
+  readonly status: number | null;
+  readonly signal: NodeJS.Signals | null;
+  readonly timedOut: boolean;
+  readonly error?: string;
+  readonly stdout: Buffer;
+  readonly stderr: Buffer;
+}
+
+export const runCliAsync = (
+  args: readonly string[],
+  options: {
+    readonly cwd?: string;
+    readonly input?: string;
+    readonly env?: NodeJS.ProcessEnv;
+    readonly timeoutMs?: number;
+  } = {},
+): Promise<CliRunResult> =>
+  new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [CLI_BIN, ...args], {
+      cwd: options.cwd,
+      env: options.env ?? process.env,
+      stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+    });
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+    let timedOut = false;
+    child.stdout?.on('data', (c: Buffer) => out.push(c));
+    child.stderr?.on('data', (c: Buffer) => err.push(c));
+    child.on('error', reject);
+    const timeoutMs = options.timeoutMs ?? 180_000;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill('SIGKILL');
+    }, timeoutMs);
+    child.on('close', (status, signal) => {
+      clearTimeout(timer);
+      resolve({
+        status,
+        signal,
+        timedOut,
+        error: timedOut ? `timed out after ${timeoutMs}ms` : undefined,
+        stdout: Buffer.concat(out),
+        stderr: Buffer.concat(err),
+      });
+    });
+    if (options.input !== undefined) child.stdin?.end(options.input);
+  });
+
+export const assertPng = (bytes: Buffer, width?: number, height?: number): void => {
+  assert.ok(bytes.length > 24);
+  assert.deepEqual(bytes.subarray(0, 4), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  if (width !== undefined && height !== undefined) {
+    assert.deepEqual([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], [width, height]);
+  }
+};
+
 export const showcaseSource = (rel: string): string =>
   fs.readFileSync(path.join(SHOWCASE_ROOT, 'assets', rel), 'utf8');
 

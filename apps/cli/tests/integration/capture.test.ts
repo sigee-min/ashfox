@@ -9,9 +9,8 @@ import {
   DEFAULT_VIEW,
   resolveWorldObservationLook,
 } from '@ashfox/render-core/observation/contract';
-import { build, type BuildOptions } from 'esbuild';
 import { testCameraResolver } from '../../../../packages/engine-core/tests/support/camera';
-import { ChromeRenderer } from '../../src/observe/chrome';
+import type { ChromeRenderer } from '../../src/observe/chrome';
 import { prepare, sealObservation } from '../../src/observe/prepare';
 import { captureStudio } from '../../src/observe/studioLook';
 import { worldIntent } from '../../src/observe/worldView';
@@ -29,9 +28,10 @@ import {
   testVillagePlaza,
 } from './support/captureCbd';
 import { measureFrame, verifyLitStreet } from './support/nightgrade';
+import { assertPng, runCliAsync } from './support/observecheck';
 import { inlineBoxSource, testStudioLooks } from './support/studiocapture';
 import { verifyTexturePatches, type TexturePatch } from './support/texturegrade';
-import { captureWorldFrames } from './support/worldcapture';
+import { bundleObserver, captureWorldFrames, withObserverBundle } from './support/worldcapture';
 import {
   saveWorldCaptureArtifacts,
   streetFile,
@@ -44,60 +44,17 @@ import {
 
 const root = path.resolve(__dirname, '../../../..');
 const cli = path.join(__dirname, '../../dist/ashfox.cjs');
-const heron = path.join(root, 'docs/showcase/assets/models/tideline_heron.ashfox');
-const gecko = path.join(root, 'docs/showcase/assets/models/climbing_gecko.ashfox');
-const dial = path.join(root, 'docs/showcase/assets/sprites/wayfinder_dial.ashfox');
-const pavilion = path.join(root, 'docs/showcase/assets/structures/carousel_pavilion.ashfox');
+const showcase = (rel: string) => path.join(root, 'docs/showcase/assets', rel);
+const heron = showcase('models/tideline_heron.ashfox');
+const gecko = showcase('models/climbing_gecko.ashfox');
+const dial = showcase('sprites/wayfinder_dial.ashfox');
+const pavilion = showcase('structures/carousel_pavilion.ashfox');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-capture-test-'));
 
-interface RunResult {
-  status: number | null;
-  signal: NodeJS.Signals | null;
-  timedOut: boolean;
-  error?: string;
-  stdout: Buffer;
-  stderr: Buffer;
-}
 const runAsync = (
-  args: string[],
+  args: readonly string[],
   options: { input?: string; env?: NodeJS.ProcessEnv; timeoutMs?: number } = {},
-): Promise<RunResult> =>
-  new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [cli, ...args], {
-      cwd: temp,
-      env: options.env ?? process.env,
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
-    const out: Buffer[] = [],
-      err: Buffer[] = [];
-    let timedOut = false;
-    child.stdout.on('data', (c: Buffer) => out.push(c));
-    child.stderr.on('data', (c: Buffer) => err.push(c));
-    child.on('error', reject);
-    const timeoutMs = options.timeoutMs ?? 180000;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      child.kill('SIGKILL');
-    }, timeoutMs);
-    child.on('close', (status, signal) => {
-      clearTimeout(timer);
-      resolve({
-        status,
-        signal,
-        timedOut,
-        error: timedOut ? `timed out after ${timeoutMs}ms` : undefined,
-        stdout: Buffer.concat(out),
-        stderr: Buffer.concat(err),
-      });
-    });
-    child.stdin.end(options.input);
-  });
-
-const png = (bytes: Buffer, width: number, height: number) => {
-  assert.ok(bytes.length > 24);
-  assert.deepEqual(bytes.subarray(0, 4), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
-  assert.deepEqual([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], [width, height]);
-};
+) => runCliAsync(args, { cwd: temp, ...options });
 
 const countChromaticPixels = (bytes: Buffer, minChroma = 40): number => {
   const decoded = decodePngBytesRgba(bytes);
@@ -105,9 +62,7 @@ const countChromaticPixels = (bytes: Buffer, minChroma = 40): number => {
   let chromatic = 0;
   for (let i = 0; i < decoded.rgba.length; i += 4) {
     if (decoded.rgba[i + 3]! < 16) continue;
-    const r = decoded.rgba[i]!,
-      g = decoded.rgba[i + 1]!,
-      b = decoded.rgba[i + 2]!;
+    const [r, g, b] = [decoded.rgba[i]!, decoded.rgba[i + 1]!, decoded.rgba[i + 2]!];
     if (Math.max(r, g, b) - Math.min(r, g, b) >= minChroma) chromatic += 1;
   }
   return chromatic;
@@ -179,7 +134,7 @@ const testWorldTextures = async (viewName: string): Promise<void> => {
     },
     { atlasAudit: true },
   );
-  png(frame!, 1152, 720);
+  assertPng(frame!, 1152, 720);
   saveWorldCaptureArtifacts('district', [viewName], [frame!]);
   verifyTexturePatches(frame!, patches);
 };
@@ -187,21 +142,18 @@ const testWorldTextures = async (viewName: string): Promise<void> => {
 const testTransitCliCaptures = async (): Promise<void> => {
   const source = streetFile('transit');
   const views = {
-    overview: { width: 512, height: 512 },
-    back_alley: { width: 960, height: 600 },
+    overview: [512, 512],
+    back_alley: [960, 600],
   } as const;
   await Promise.all(
     (Object.keys(views) as (keyof typeof views)[]).map(async (name) => {
-      const result = await runAsync(['render', source, '--view', name], {
-        timeoutMs: 180_000,
-      });
+      const result = await runAsync(['render', source, '--view', name]);
       assert.equal(result.status, 0, result.stderr.toString());
       assert.equal(result.stderr.length, 0);
-      png(result.stdout, views[name].width, views[name].height);
+      assertPng(result.stdout, ...views[name]);
       if (name === 'back_alley') {
-        const metrics = measureFrame(result.stdout);
         saveWorldCaptureArtifacts('transit', [name], [result.stdout]);
-        verifyLitStreet(metrics, name);
+        verifyLitStreet(measureFrame(result.stdout), name);
       }
     }),
   );
@@ -214,34 +166,14 @@ const boxInputJson = (body: string) =>
     files: {},
   });
 
-async function withObserver(run: (browser: ChromeRenderer) => Promise<void>) {
-  const { SDK_TEXT_LOADERS } = require('../../../../scripts/shared/sdkLibrary') as {
-    readonly SDK_TEXT_LOADERS: BuildOptions['loader'];
-  };
-  const bundle = await build({
-    entryPoints: [path.join(root, 'packages/render-core/src/observation/browser.ts')],
-    bundle: true,
-    platform: 'browser',
-    format: 'iife',
-    globalName: 'AshfoxObserver',
-    loader: SDK_TEXT_LOADERS,
-    write: false,
-  });
-  const g = globalThis as typeof globalThis & {
-    ASHFOX_OBSERVER_BUNDLE?: string;
-  };
-  const prev = g.ASHFOX_OBSERVER_BUNDLE;
-  const browser = new ChromeRenderer();
-  g.ASHFOX_OBSERVER_BUNDLE = bundle.outputFiles[0]!.text;
-  try {
-    await browser.start();
-    await run(browser);
-  } finally {
-    if (prev === undefined) delete g.ASHFOX_OBSERVER_BUNDLE;
-    else g.ASHFOX_OBSERVER_BUNDLE = prev;
-    await browser.close();
-  }
-}
+const withObserver = async (run: (browser: ChromeRenderer) => Promise<void>) =>
+  withObserverBundle(
+    await bundleObserver(
+      path.join(root, 'packages/render-core/src/observation/browser.ts'),
+      'AshfoxObserver',
+    ),
+    run,
+  );
 
 async function testModelSheetEncodes(browser: ChromeRenderer) {
   const prepared = prepare(sealObservation({ source: inlineBoxSource, name: 'box_demo.ashfox' }));
@@ -272,7 +204,7 @@ async function testModelSheetEncodes(browser: ChromeRenderer) {
     assert.equal(reply.contexts, sheet === 'flipbook' ? 1 : 0);
     assert.deepEqual(reply.pngSizes, [[view.width, view.height]], sheet);
     assert.equal(reply.mime, 'image/png');
-    png(Buffer.from(reply.data, 'base64'), view.width, view.height);
+    assertPng(Buffer.from(reply.data, 'base64'), view.width, view.height);
   }
 }
 
@@ -313,7 +245,7 @@ async function testCliGroup() {
 
   assert.equal(smokeRes.status, 0, smokeRes.stderr.toString());
   assert.equal(smokeRes.stderr.length, 0);
-  png(smokeRes.stdout, 160, 128);
+  assertPng(smokeRes.stdout, 160, 128);
   const checker = decodePngBytesRgba(smokeRes.stdout);
   assert.ok(checker && countChromaticPixels(smokeRes.stdout, 35) > 200);
   assert.deepEqual(
@@ -350,7 +282,7 @@ const CAPTURE_GROUP_FILES = require('./captureGroups.json') as Readonly<Record<s
 const CAPTURE_GROUPS = Object.entries(CAPTURE_GROUP_FILES)
   .filter(([, file]) => file === path.basename(__filename))
   .map(([g]) => g);
-const armorTools = { runAsync, png, countChromaticPixels };
+const armorTools = { runAsync, png: assertPng, countChromaticPixels };
 const GROUP_TESTS: Readonly<Record<string, () => Promise<void>>> = {
   cli: testCliGroup,
   knight: () => testKnightArmorCapture(armorTools),
