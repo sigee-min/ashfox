@@ -20,6 +20,8 @@ import {
   type WaveKind,
   type WaveSpec,
 } from '../../../../animation/contract';
+import { resolveRootPositionJointId } from '../../../../animation/layerSample';
+import { flapComLiftAmp } from '../../../../animation/wave';
 import type {
   AssetCombatOpDecl,
   AssetCueDecl,
@@ -327,9 +329,7 @@ const buildSingleCombatOp = (
       ...(joint && { jointId: joint }),
     } as HitstopOp;
     if (hs.shake === 0) return hs;
-    const hasRoot = Object.values(m.rig.joints).some(
-      (j) => (j.role === 'root' || j.role === 'hips') && j.channels.includes('position'),
-    );
+    const hasRoot = resolveRootPositionJointId(Object.values(m.rig.joints)) !== undefined;
     if (joint !== null) checkJointChannel(m.s, m.rig, joint, 'position', op.span);
     else if (!hasRoot)
       m.s.issue(
@@ -524,11 +524,21 @@ const buildWaves = (
         (expr ? s.scalar(expr, rawType === 'amp' ? scaleType : rawType) : null) ?? fallback;
       if (val !== undefined) spec[outKey] = val;
     }
+    const waveSpec = spec as WaveSpec;
+    if (
+      flapComLiftAmp(waveSpec) !== 0 &&
+      resolveRootPositionJointId(Object.values(rig.joints)) === undefined
+    )
+      s.issue(
+        decl.span,
+        'asset.motion-channel',
+        'Flap com_lift lands on root/hips-role joints, but none exposes position; add position to a root/hips joint or set com_lift = 0u.',
+      );
     result.push({
       target: decl.target,
       property: decl.property,
       axis: decl.axis,
-      spec: spec as WaveSpec,
+      spec: waveSpec,
       scale,
       span: decl.span,
     });

@@ -19,7 +19,7 @@ import {
 } from './bakeDecimate';
 import { evaluateCombatForJoint, evaluateHitstop } from './combat';
 import { applyIkLimbPass } from './ik';
-import { trackKey } from './layerSample';
+import { isRootOrHipsRole, trackKey } from './layerSample';
 import {
   evaluateLayerStack,
   prepareLayerEvaluator,
@@ -117,9 +117,7 @@ const applyCombatPass = (frames: SampledFrame[], clip: ClipSpec): void => {
       const curr = frame.pose[j.id]!;
       const applyShake =
         hit.frozen &&
-        (hit.shakeJointId !== undefined
-          ? hit.shakeJointId === j.id
-          : j.role === 'root' || j.role === 'hips');
+        (hit.shakeJointId !== undefined ? hit.shakeJointId === j.id : isRootOrHipsRole(j.role));
       const shake: Vec3 = applyShake ? hit.shakeOffset : [0, 0, 0];
       frame.pose[j.id] = {
         position: add3(curr.position, add3(mod.positionOffset, shake)),

@@ -122,6 +122,10 @@ interface WaveSample {
   readonly comLift: number;
 }
 
+/** Effective vertical CoM lift amplitude for a flap wave (0 for non-flap waves). */
+export const flapComLiftAmp = (spec: WaveSpec): number =>
+  spec.kind === 'flap' ? (spec.comLiftAmp ?? 0.5 * (spec.amp ?? 1)) : 0;
+
 /** Evaluate any WaveSpec at `time` over clip `duration`. */
 export const evaluateWave = (spec: WaveSpec, time: number, duration: number): WaveSample => {
   const period = spec.period > 1e-6 ? spec.period : Math.max(0.1, duration);
@@ -133,7 +137,7 @@ export const evaluateWave = (spec: WaveSpec, time: number, duration: number): Wa
     };
   }
   if (spec.kind === 'flap') {
-    const flap = evaluateFlap(time, period, spec.downRatio ?? 0.38, spec.comLiftAmp ?? 0.5 * amp);
+    const flap = evaluateFlap(time, period, spec.downRatio ?? 0.38, flapComLiftAmp(spec));
     return {
       value: flap.wing * amp,
       comLift: flap.comLift,
