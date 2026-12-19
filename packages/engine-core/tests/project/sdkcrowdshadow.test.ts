@@ -9,6 +9,10 @@ import {
 import { readRecordModule } from '../../src/project/stdlib/records';
 import { LANGUAGE_SCHEMAS } from '../../src/project/program/syntax/schemas';
 import { surface } from '../../src/project/world/surfaceSchema';
+import { emissionEmits, emissionEmitsPointLight } from '../../src/project/program/syntax/emission';
+import { compileStructureUnits, parseStructureSource } from '../../src/index';
+import { prepareStructureLightBake } from '../../src/compiler/structure/mesh/lightBake';
+import { testStructureCatalog } from '../support/look';
 import { canonicalizeWorldLights, clusterWorldLights } from '../../src/compiler/world/emission';
 import { canonicalizeSeedTriples } from '../../src/export/targets/gltf/world/worldEmission';
 import {
@@ -244,3 +248,36 @@ assert.ok(
   unityRuntime.includes('_seenLightIds.Add(fixture.id)') &&
     unityRuntime.includes('string.CompareOrdinal(x.fixture.id ?? "", y.fixture.id ?? "")'),
 );
+const emCases = [
+  [{ intensity: 1, color: [0, 0, 0] as const, radius: 4 }, false, false],
+  [{ intensity: 1, color: [0, 0.25, 0] as const, radius: 4 }, true, true],
+  [{ intensity: 0, color: [1, 0, 0] as const, radius: 4 }, false, false],
+  [{ intensity: 1, color: [1, 0, 0] as const, radius: 0 }, true, false],
+] as const;
+for (const [rec, emits, pt] of emCases) {
+  assert.equal(emissionEmits(rec), emits);
+  assert.equal(emissionEmitsPointLight(rec), pt);
+}
+const b = testStructureCatalog.blocks.get('stone_bricks')!;
+const s = parseStructureSource(
+  'ashfox 1 structure em { size=(3b,3b,3b); palette { s=stone_bricks; e=em_t; } box { from=(0b,0b,0b); to=(2b,0b,2b); block=s; } box { from=(1b,1b,1b); to=(1b,1b,1b); block=e; } }',
+  'em.ashfox',
+);
+const emMap = new Map([['em.ashfox', s]]);
+const runEm = (emissive: (typeof emCases)[number][0]) => {
+  const blocks = new Map(testStructureCatalog.blocks);
+  blocks.set('em_t', { ...b, id: 'em_t', value: { ...b.value, layer: 'emissive', emissive } });
+  const cat = { ...testStructureCatalog, blocks };
+  const p = compileStructureUnits(cat, 'em.ashfox', emMap, {}, (_, x) => x);
+  const d = p.grid.states.find((st) => st.block === 'em_t')!.descriptor;
+  const px = prepareStructureLightBake(p)({ positions: [1, 1, 0], normals: [0, 1, 0] });
+  return [d.light, d.emissive, p.playableMeta.lights, px] as const;
+};
+const emBlk = runEm(emCases[0][0]);
+const emZero = runEm(emCases[2][0]);
+const emPos = runEm(emCases[1][0]);
+assert.deepEqual(emBlk, [false, emCases[0][0], [], emZero[3]]);
+assert.deepEqual(runEm(emCases[0][0]), emBlk);
+assert.equal(emPos[0], true);
+assert.equal(emPos[2].length, 1);
+assert.ok(emPos[3][3]! > emZero[3][3]!);

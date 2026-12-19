@@ -13,7 +13,7 @@ import {
   type VoxelFrame,
 } from '../../../lighting/voxelBounce';
 import { propagateBlockLight } from '../../../lighting/voxelLight';
-import { emissionEmitsPointLight } from '../../../project/program/syntax/emission';
+import { emissionEmitsPointLight, hexToLinearRgb } from '../../../project/program/syntax/emission';
 import { aoQuadFlip } from '../../../math/voxelAo';
 import { type CubeFaceDirection } from '../../../model/scene';
 import { srgbChannelToLinear } from '../../../textures/colorSpace';
@@ -153,10 +153,11 @@ const collectSeeds = (
   const seeds: number[] = [];
   for (const {
     position: [x, y, z],
+    color,
     intensity,
     radius,
   } of product.playableMeta.lights) {
-    if (!(intensity > 0 && radius > 0)) continue;
+    if (!emissionEmitsPointLight({ intensity, color: hexToLinearRgb(color), radius })) continue;
     seedCell(
       seeds,
       cells,
