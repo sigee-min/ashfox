@@ -6,6 +6,7 @@ import { chunkLodSteps } from './worldBorder';
 import { collectChunkOverhangColliders } from './worldMesh';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { encodeChunkNavBin } from '../../../../compiler/world/navGraph';
+import { resolveProductWater } from '../../../../compiler/world/waterLook';
 import { canonicalJsonString } from '../../../../canonicalJson';
 import type { AshfoxSettingsOverride } from '../../../../settings';
 import { buildDeclaredCanopyGlb } from './worldCanopy';
@@ -305,7 +306,14 @@ export const prepareWorldChunk = (
   cx: number,
   cz: number,
   settings?: AshfoxSettingsOverride,
-): WorldChunkDraft => buildWorldChunkArtifactWithCache(product, cx, cz, new Map(), settings);
+): WorldChunkDraft =>
+  buildWorldChunkArtifactWithCache(
+    resolveProductWater(product, settings),
+    cx,
+    cz,
+    new Map(),
+    settings,
+  );
 
 export const buildWorldChunkArtifact = (
   ...args: Parameters<typeof prepareWorldChunk>
@@ -333,20 +341,21 @@ export const assembleWorldGltfBundle = (
   settings?: AshfoxSettingsOverride,
   options?: { readonly partial?: boolean },
 ): WorldGltfBundle => {
+  const resolvedProduct = resolveProductWater(product, settings);
   const drafts = [...rawChunks].sort((a, b) => a.cz - b.cz || a.cx - b.cx);
   // The manifest lists every POI; each must be drawn by exactly one chunk in a full export.
   if (!options?.partial) {
     const chunkPois = drafts.reduce((sum, c) => sum + c.meta.poiCount, 0);
-    if (chunkPois !== product.pois.length) {
+    if (chunkPois !== resolvedProduct.pois.length) {
       throw new Error(
-        `World ${product.id}: ${product.pois.length} manifest POIs but ${chunkPois} chunk POIs`,
+        `World ${resolvedProduct.id}: ${resolvedProduct.pois.length} manifest POIs but ${chunkPois} chunk POIs`,
       );
     }
   }
-  const horizonGlbBytes = prebuiltHorizon ?? buildWorldHorizonGlb(product);
+  const horizonGlbBytes = prebuiltHorizon ?? buildWorldHorizonGlb(resolvedProduct, settings);
   const canopyGlbBytes =
-    prebuiltCanopy !== undefined ? prebuiltCanopy : buildDeclaredCanopyGlb(product);
-  const registry = packWorldSurfaces(product, drafts, settings);
+    prebuiltCanopy !== undefined ? prebuiltCanopy : buildDeclaredCanopyGlb(resolvedProduct);
+  const registry = packWorldSurfaces(resolvedProduct, drafts, settings);
   const chunks = drafts.map(({ draft, ...chunk }) => ({
     ...chunk,
     glbBytes: encodeChunkDraft(draft),
@@ -354,21 +363,21 @@ export const assembleWorldGltfBundle = (
   const textures = buildWorldTerrainTextures(
     registry,
     settings,
-    product.floraSprites,
-    product.flora.cells,
+    resolvedProduct.floraSprites,
+    resolvedProduct.flora.cells,
   );
   return {
     surfaceIds: registry.ids,
-    chunkSize: product.heightfield.chunkSize,
+    chunkSize: resolvedProduct.heightfield.chunkSize,
     chunks,
     horizonGlbPath: 'world_horizon.glb',
     horizonGlbBytes,
     horizonDrawCalls: countGlbPrimitives(horizonGlbBytes),
     textures,
     ...(canopyGlbBytes ? { canopyGlbPath: 'world_canopy.glb', canopyGlbBytes } : {}),
-    manifestPath: `${product.id}.world.json`,
+    manifestPath: `${resolvedProduct.id}.world.json`,
     manifestJson: buildWorldManifestJson(
-      product,
+      resolvedProduct,
       chunks.map((c) => c.meta),
       canopyGlbBytes !== undefined,
       textures.map((t) => t.path),
@@ -382,12 +391,13 @@ export const buildWorldGltfBundle = (
   product: WorldProduct,
   settings?: AshfoxSettingsOverride,
 ): WorldGltfBundle => {
-  const hf = product.heightfield;
+  const resolvedProduct = resolveProductWater(product, settings);
+  const hf = resolvedProduct.heightfield;
   const prepCache = new Map<string, PreparedChunk>();
   const chunks: WorldChunkDraft[] = [];
   for (let cz = 0; cz < hf.chunksPerAxis; cz += 1) {
     for (let cx = 0; cx < hf.chunksPerAxis; cx += 1)
-      chunks.push(buildWorldChunkArtifactWithCache(product, cx, cz, prepCache, settings));
+      chunks.push(buildWorldChunkArtifactWithCache(resolvedProduct, cx, cz, prepCache, settings));
   }
-  return assembleWorldGltfBundle(product, chunks, undefined, undefined, settings);
+  return assembleWorldGltfBundle(resolvedProduct, chunks, undefined, undefined, settings);
 };

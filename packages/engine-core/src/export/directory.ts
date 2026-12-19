@@ -4,7 +4,12 @@ import { evaluateWorldAudit, type WorldAuditReport } from '../audit/world/evalua
 import { compileDirectoryWorkspace } from '../compiler/directory/compileWorld';
 import type { DirectoryCompilationOf } from '../compiler/directory/workspace';
 import type { WorldDirectoryProduct } from '../compiler/directory/compileWorld';
-import { resolveSettings, type AshfoxSettingsOverride } from '../settings';
+import {
+  hasSettingsOverride,
+  mergeSettingsOverrides,
+  validateSettingsLayer,
+  type AshfoxSettingsOverride,
+} from '../settings';
 import { exportProducts, type NonWorldExportProduct } from './directoryCore';
 import { buildWorldGltfBundle, type WorldGltfBundle } from './targets/gltf/world/worldGltf';
 
@@ -31,10 +36,14 @@ export const exportDirectoryWorkspace = (
     virtualLibraries,
     override,
   );
-  const settings =
+  const merged =
     compiled.ok && (compiled.config.settings || override)
-      ? resolveSettings(compiled.config.settings, override)
+      ? mergeSettingsOverrides(
+          validateSettingsLayer(compiled.config.settings, 'workspace.settings'),
+          validateSettingsLayer(override, 'settings'),
+        )
       : undefined;
+  const settings = hasSettingsOverride(merged) ? merged : undefined;
   return exportProducts(compiled, (product: WorldDirectoryProduct) => {
     const bundle = buildWorldGltfBundle(product.world, settings);
     return { ...product, bundle, audit: evaluateWorldAudit(product.world, bundle) };

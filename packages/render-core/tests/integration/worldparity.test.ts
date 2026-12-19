@@ -113,6 +113,35 @@ const PARITY_MANIFEST = {
       placements: [{ structure: 'lodge', position: [0, 0, 0] as const, facingDeg: 0 }],
     },
   ],
+  waterFlowSpeed: 3,
+  water: [
+    {
+      id: 'sea',
+      kind: 'ocean',
+      preset: 'open_ocean',
+      extinctionPerMeter: [0.5, 0.1, 0.05] as const,
+      shoreExtinctionPerMeter: [0.6, 0.25, 0.2] as const,
+      scatterAlbedo: [0.06, 0.052, 0.03] as const,
+      fresnelF0: 0.02,
+      fresnelMax: 0.96,
+      minSurfaceAlpha: 0.06,
+      ggxRoughness: 0.06,
+      toksvigDistMeters: 38,
+      toksvigRoughnessGain: 0.28,
+      refractionStrength: 1.4,
+      causticStrength: 1.8,
+      foamStyle: 'contact',
+      foamStrength: 0,
+      foamBandWidthM: 0.38,
+      foamPersistenceS: 1.8,
+      waveScale: 2.5,
+      choppiness: 0.35,
+      flowSpeedScale: 1,
+      clarity: 0.4,
+      godRayStrength: 0.35,
+      underwaterClarity: 0.75,
+    },
+  ],
   worldState: PARITY_WORLD_STATE,
 };
 
@@ -127,6 +156,13 @@ const makeMockGltf = (url: string) => {
     group.add(interior);
   } else {
     group.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()));
+    if (url.includes('c_0_0')) {
+      const wm = new THREE.MeshStandardMaterial({ name: 'world_water' });
+      wm.userData.ashfoxWater = { bodyIndex: 0, flowSpeed: 3 };
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), wm);
+      mesh.name = 'chunk_0_0_water';
+      group.add(mesh);
+    }
   }
   return { scene: group, animations: [] } as never;
 };
@@ -225,6 +261,30 @@ const testCliSdkParity = async (): Promise<void> => {
         snapshotWorldView(sdk.scene, sdk.world),
       );
     }
+    const readWaterUniforms = (world: AshfoxWorldHandle) => {
+      const mesh = world.root.getObjectByName('chunk_0_0_water') as THREE.Mesh;
+      const u = (mesh.material as THREE.ShaderMaterial).uniforms;
+      return {
+        motion: u.uMotionSpeed!.value,
+        flow: u.uFlowSpeed!.value,
+        clarity: u.uClarity!.value,
+        wave: u.uWaveHeight!.value,
+        refraction: u.uRefraction!.value,
+        foam: u.uFoamStrength!.value,
+        caustics: u.uCausticsStrength!.value,
+      };
+    };
+    const expectedWater = {
+      motion: 3,
+      flow: 3,
+      clarity: 0.4,
+      wave: 2.5,
+      refraction: 1.4,
+      foam: 0,
+      caustics: 1.8,
+    };
+    assert.deepEqual(readWaterUniforms(sdk.world), expectedWater);
+    assert.deepEqual(readWaterUniforms(cli.world), expectedWater);
     assert.equal(sdk.world.root.getObjectByName('lodge_interior')?.visible, true);
     applyView(sdk.world, 'night', 'clear', farCam);
     assert.equal(sdk.world.root.getObjectByName('lodge_interior')?.visible, false);

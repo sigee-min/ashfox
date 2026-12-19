@@ -1,11 +1,8 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { createLazyValue } from '../../../../lazy';
-import {
-  DEFAULT_ASHFOX_SETTINGS,
-  WORLD_WATER_TUNING,
-  type AshfoxWaterSettings,
-} from '../../../../settings';
+import type { ResolvedWater } from '../../../../../../../packages/library/sdk/spec/worldManifest';
+import { DEFAULT_ASHFOX_SETTINGS, WORLD_WATER_TUNING } from '../../../../settings';
 import { tangentNormalFromHeightGradient } from '../../../../textures/normalMap';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
@@ -343,36 +340,41 @@ export const compileWaterBodyPrimitives = (
 /** The water material: dielectric (metallic 0, IOR 1.33), blended, ripple-normal mapped. */
 const buildWaterMaterial = (
   normalTexture: number,
-  water: AshfoxWaterSettings | undefined,
+  body: ResolvedWater | undefined,
+  flowSpeed: number | undefined,
+  useBodyClarityAlpha: boolean,
   doubleSided = true,
   name = 'world_water',
   bodyIndex = 0,
-): GltfMaterial => ({
-  name,
-  pbrMetallicRoughness: {
-    baseColorFactor: [
-      WATER_BASE_COLOR[0],
-      WATER_BASE_COLOR[1],
-      WATER_BASE_COLOR[2],
-      Math.round(clamp01(0.99 - (water ?? DEFAULT_ASHFOX_SETTINGS.water).clarity * 0.3) * 1000) /
-        1000,
-    ],
-    metallicFactor: 0,
-    roughnessFactor: WORLD_WATER_TUNING.roughness,
-  },
-  normalTexture: {
-    index: normalTexture,
-    scale: WORLD_WATER_TUNING.normalScale,
-  },
-  alphaMode: 'BLEND',
-  doubleSided,
-  extras: {
-    ashfoxWater: {
-      bodyIndex,
-      ...(water ? { flowSpeed: water.flowSpeed } : {}),
+): GltfMaterial => {
+  const alphaClarity =
+    useBodyClarityAlpha && body ? body.clarity : DEFAULT_ASHFOX_SETTINGS.water.clarity;
+  return {
+    name,
+    pbrMetallicRoughness: {
+      baseColorFactor: [
+        WATER_BASE_COLOR[0],
+        WATER_BASE_COLOR[1],
+        WATER_BASE_COLOR[2],
+        Math.round(clamp01(0.99 - alphaClarity * 0.3) * 1000) / 1000,
+      ],
+      metallicFactor: 0,
+      roughnessFactor: WORLD_WATER_TUNING.roughness,
     },
-  },
-});
+    normalTexture: {
+      index: normalTexture,
+      scale: WORLD_WATER_TUNING.normalScale,
+    },
+    alphaMode: 'BLEND',
+    doubleSided,
+    extras: {
+      ashfoxWater: {
+        bodyIndex,
+        ...(flowSpeed !== undefined ? { flowSpeed } : {}),
+      },
+    },
+  };
+};
 
 /** Glb document slots for the water material(s), appended after a document's own slots. */
 interface WaterMaterialSlots {
@@ -392,28 +394,43 @@ export const buildWaterMaterialSlots = (
   textureIndex: number,
   samplerIndex: number,
   imageIndex: number,
-  water: AshfoxWaterSettings | undefined,
+  flowSpeed: number | undefined,
+  useBodyClarityAlpha: boolean,
+  resolvedBodies: readonly ResolvedWater[],
   bodies: readonly WaterBodyMaterialPlan[],
 ): WaterMaterialSlots => ({
-  materials: bodies.map((b) => ({
-    bodyIndex: b.bodyIndex,
-    ...(b.hasSurface
-      ? {
-          surface: buildWaterMaterial(textureIndex, water, true, 'world_water', b.bodyIndex),
-        }
-      : {}),
-    ...(b.hasCascade
-      ? {
-          cascade: buildWaterMaterial(
-            textureIndex,
-            water,
-            false,
-            'world_water_cascade',
-            b.bodyIndex,
-          ),
-        }
-      : {}),
-  })),
+  materials: bodies.map((b) => {
+    const body = resolvedBodies[b.bodyIndex];
+    return {
+      bodyIndex: b.bodyIndex,
+      ...(b.hasSurface
+        ? {
+            surface: buildWaterMaterial(
+              textureIndex,
+              body,
+              flowSpeed,
+              useBodyClarityAlpha,
+              true,
+              'world_water',
+              b.bodyIndex,
+            ),
+          }
+        : {}),
+      ...(b.hasCascade
+        ? {
+            cascade: buildWaterMaterial(
+              textureIndex,
+              body,
+              flowSpeed,
+              useBodyClarityAlpha,
+              false,
+              'world_water_cascade',
+              b.bodyIndex,
+            ),
+          }
+        : {}),
+    };
+  }),
   image: {
     bufferView: writer.addBufferView(waterRippleNormalPng()),
     mimeType: 'image/png',

@@ -117,7 +117,7 @@ export const compileWorldBundleParallel = async (
       options?.signal,
       useShared ? undefined : chunkTransferables,
     );
-    const horizon = buildWorldHorizonGlb(product);
+    const horizon = buildWorldHorizonGlb(product, options?.settings);
     const canopy = buildDeclaredCanopyGlb(product);
     const replies = await chunksPromise;
     const chunks: WorldChunkDraft[] = replies.flatMap((r) => r.chunks);

@@ -9,6 +9,7 @@ import {
   createAshfoxWaterMaterial,
   mountAshfoxWorldWater,
 } from '../../../../packages/library/sdk/three/adapters/v185';
+import { SettingsInputError, type AshfoxSettingsOverride } from '../../src/settings';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { parseWorldSource, WorldInputError } from '../../src/project/world';
 import { emitGlslCore, gf, gv, probeSwitch, runWebgl2Probes } from '../support/chromeHarness';
@@ -85,6 +86,7 @@ const waterPrimitives = (doc: GlbDoc, meshName: string) =>
   assert.equal((seaMesh.material as THREE.ShaderMaterial).uniforms.uFoamStyle!.value, 2);
   assert.equal((fallMesh.material as THREE.ShaderMaterial).uniforms.uFoamStyle!.value, 3);
   assert.equal((seaMesh.material as THREE.ShaderMaterial).uniforms.uFlowSpeed!.value, 0);
+  assert.equal(seaPrim.material.extras?.ashfoxWater?.flowSpeed, 0);
   mounted.dispose();
 }
 
@@ -203,6 +205,188 @@ const waterPrimitives = (doc: GlbDoc, meshName: string) =>
   );
 }
 
+// 2b. Table-driven water settings overrides, isolated fields, zeroes, source precedence, and validation.
+{
+  const baseProd = compileWithStdLook(parseWorldSource(multiBodyWorld(), 'multibody_probe.ashfox'));
+  const riverId = baseProd.water.find((w) => w.kind === 'stream' || w.kind === 'river')!.id;
+  const srcProd = compileWithStdLook(
+    parseWorldSource(
+      multiBodyWorld(
+        `  water { refraction_strength = 0.3; }\n` +
+          `  water ${riverId} { clarity = 0.25; foam_strength = 0; }\n`,
+      ),
+      'multibody_probe.ashfox',
+    ),
+  );
+  const defBundle = buildWorldGltfBundle(baseProd);
+  const defManifest = readWorldManifest(JSON.parse(defBundle.manifestJson));
+  for (const emptySettings of [undefined, {}, { water: {} }] as (
+    AshfoxSettingsOverride | undefined
+  )[]) {
+    const again = buildWorldGltfBundle(baseProd, emptySettings);
+    assert.equal(again.manifestJson, defBundle.manifestJson);
+    assert.deepEqual(again.horizonGlbBytes, defBundle.horizonGlbBytes);
+    assert.deepEqual(
+      again.chunks.map((c) => c.glbBytes),
+      defBundle.chunks.map((c) => c.glbBytes),
+    );
+  }
+  const blocksOnly = buildWorldGltfBundle(baseProd, { blocks: { tilePx: 64 } });
+  const blocksManifest = readWorldManifest(JSON.parse(blocksOnly.manifestJson));
+  assert.deepEqual(blocksManifest.water, defManifest.water);
+  assert.equal(blocksManifest.waterFlowSpeed, defManifest.waterFlowSpeed);
+  assert.deepEqual(blocksOnly.horizonGlbBytes, defBundle.horizonGlbBytes);
+
+  const isolatedCases = [
+    ['clarity', 0.99, 'clarity'],
+    ['waveHeight', 3, 'waveScale'],
+    ['refraction', 2, 'refractionStrength'],
+    ['foamStrength', 2, 'foamStrength'],
+    ['causticsStrength', 2, 'causticStrength'],
+    ['godRayStrength', 1.5, 'godRayStrength'],
+    ['underwaterClarity', 0.2, 'underwaterClarity'],
+  ] as const;
+  for (const [settingKey, val, manifestKey] of isolatedCases) {
+    const b = buildWorldGltfBundle(baseProd, { water: { [settingKey]: val } });
+    const m = readWorldManifest(JSON.parse(b.manifestJson));
+    assert.equal(m.waterFlowSpeed, 1);
+    for (let i = 0; i < m.water!.length; i += 1) {
+      const actual = m.water![i]!;
+      const expected = defManifest.water![i]!;
+      assert.equal(actual[manifestKey], val, `${settingKey} -> ${manifestKey}`);
+      for (const [, , otherKey] of isolatedCases) {
+        if (otherKey !== manifestKey) assert.equal(actual[otherKey], expected[otherKey]);
+      }
+      if (settingKey === 'clarity') {
+        assert.notDeepEqual(actual.extinctionPerMeter, expected.extinctionPerMeter);
+      } else {
+        assert.deepEqual(actual.extinctionPerMeter, expected.extinctionPerMeter);
+      }
+    }
+    if (settingKey === 'waveHeight') {
+      const verts = readGlbWaterVertices(b.horizonGlbBytes, '_horizon_water');
+      assert.ok(verts.some((v) => v.motion?.[0] === 3));
+    }
+  }
+
+  const zeroBundle = buildWorldGltfBundle(baseProd, {
+    water: {
+      clarity: 0,
+      waveHeight: 0,
+      refraction: 0,
+      foamStrength: 0,
+      causticsStrength: 0,
+      godRayStrength: 0,
+      underwaterClarity: 0,
+      flowSpeed: 0,
+    },
+  });
+  const zeroManifest = readWorldManifest(JSON.parse(zeroBundle.manifestJson));
+  assert.equal(zeroManifest.waterFlowSpeed, 0);
+  for (const w of zeroManifest.water!) {
+    assert.equal(w.clarity, 0);
+    assert.equal(w.waveScale, 0);
+    assert.equal(w.refractionStrength, 0);
+    assert.equal(w.foamStrength, 0);
+    assert.equal(w.causticStrength, 0);
+    assert.equal(w.godRayStrength, 0);
+    assert.equal(w.underwaterClarity, 0);
+  }
+  const zeroHorizon = waterPrimitives(
+    parseGlbJson(zeroBundle.horizonGlbBytes),
+    'multibody_probe_horizon_water',
+  );
+  for (const p of zeroHorizon) {
+    assert.equal(p.material.pbrMetallicRoughness?.baseColorFactor?.[3], 0.99);
+    assert.equal(p.material.extras?.ashfoxWater?.flowSpeed, 0);
+  }
+
+  const precSettings: AshfoxSettingsOverride = {
+    water: {
+      clarity: 0.99,
+      waveHeight: 3,
+      refraction: 2,
+      foamStrength: 2,
+      causticsStrength: 2,
+      godRayStrength: 1.5,
+      underwaterClarity: 0.2,
+      flowSpeed: 5,
+    },
+  };
+  const precBundle = buildWorldGltfBundle(srcProd, precSettings);
+  const precManifest = readWorldManifest(JSON.parse(precBundle.manifestJson));
+  assert.equal(precManifest.waterFlowSpeed, 5);
+  const seaIdx = precManifest.water!.findIndex((w) => w.id === 'sea');
+  const riverIdx = precManifest.water!.findIndex((w) => w.id === riverId);
+  const sea = precManifest.water![seaIdx]!;
+  const river = precManifest.water![riverIdx]!;
+  assert.equal(sea.clarity, 0.99);
+  assert.equal(sea.refractionStrength, 0.3);
+  assert.equal(sea.waveScale, 3);
+  assert.equal(sea.foamStrength, 2);
+  assert.equal(sea.causticStrength, 2);
+  assert.equal(river.clarity, 0.25);
+  assert.equal(river.refractionStrength, 0.3);
+  assert.equal(river.foamStrength, 0);
+  assert.equal(river.waveScale, 3);
+  assert.equal(river.causticStrength, 2);
+  const precHorizon = waterPrimitives(
+    parseGlbJson(precBundle.horizonGlbBytes),
+    'multibody_probe_horizon_water',
+  );
+  const findMat = (idx: number) =>
+    precHorizon.find((p) => p.material.extras?.ashfoxWater?.bodyIndex === idx)!.material;
+  assert.equal(findMat(seaIdx).pbrMetallicRoughness?.baseColorFactor?.[3], 0.693);
+  assert.equal(findMat(riverIdx).pbrMetallicRoughness?.baseColorFactor?.[3], 0.915);
+  assert.equal(findMat(seaIdx).extras?.ashfoxWater?.flowSpeed, 5);
+
+  const root = new THREE.Group();
+  root.userData.worldMeta = precManifest;
+  const meshes: THREE.Mesh[] = [seaIdx, riverIdx].map((idx) => {
+    const mat = new THREE.MeshStandardMaterial({ name: 'world_water' });
+    mat.userData.ashfoxWater = findMat(idx).extras!.ashfoxWater;
+    return new THREE.Mesh(new THREE.PlaneGeometry(4, 4), mat);
+  });
+  root.add(...meshes);
+  const mounted = mountAshfoxWorldWater(root);
+  for (const [mesh, body] of [
+    [meshes[0]!, sea],
+    [meshes[1]!, river],
+  ] as const) {
+    const u = (mesh.material as THREE.ShaderMaterial).uniforms;
+    assert.equal(u.uMotionSpeed!.value, 5);
+    assert.equal(u.uFlowSpeed!.value, 5 * body.flowSpeedScale);
+    assert.equal(u.uClarity!.value, body.clarity);
+    assert.equal(u.uWaveHeight!.value, body.waveScale);
+    assert.equal(u.uRefraction!.value, body.refractionStrength);
+    assert.equal(u.uFoamStrength!.value, body.foamStrength);
+    assert.equal(u.uCausticsStrength!.value, body.causticStrength);
+    assert.equal(u.uGodRayStrength!.value, body.godRayStrength);
+    assert.equal(u.uUnderwaterClarity!.value, body.underwaterClarity);
+    assert.deepEqual((u.uWaterAbsorbCoeff!.value as THREE.Vector3).toArray(), [
+      ...body.extinctionPerMeter,
+    ]);
+  }
+  mounted.dispose();
+
+  for (const [key, bad] of [
+    ['clarity', 1.1],
+    ['clarity', -0.1],
+    ['waveHeight', 3.5],
+    ['refraction', 2.5],
+    ['foamStrength', -0.5],
+    ['causticsStrength', 2.1],
+    ['godRayStrength', 2.1],
+    ['underwaterClarity', 1.1],
+    ['flowSpeed', 11],
+  ] as const) {
+    assert.throws(
+      () => buildWorldGltfBundle(baseProd, { water: { [key]: bad } }),
+      (err: unknown) => err instanceof SettingsInputError && err.pointer === `/water/${key}`,
+    );
+  }
+}
+
 // 3. Real Chrome WebGL2 extinction and foam controls.
 registerTest(
   (async () => {
@@ -220,12 +404,31 @@ registerTest(
     ]);
     mat.dispose();
 
-    const glsl = emitGlslCore('noise', 'waterOptics', 'waterSurface');
+    const glsl = emitGlslCore('noise', 'waterMotion', 'waterOptics', 'waterSurface');
     const marExt = WORLD_WATER_TUNING.marineExtinctionPerMeter;
+    const clearProd = compileWithStdLook(parseWorldSource(multiBodyWorld(), 'w2.ashfox'));
+    const clearSea = readWorldManifest(
+      JSON.parse(
+        buildWorldGltfBundle(clearProd, {
+          water: { clarity: 0.99, waveHeight: 3, refraction: 2, foamStrength: 2 },
+        }).manifestJson,
+      ),
+    ).water!.find((w) => w.id === 'sea')!;
+    const zeroSea = readWorldManifest(
+      JSON.parse(
+        buildWorldGltfBundle(clearProd, {
+          water: { clarity: 0, waveHeight: 0, refraction: 0, foamStrength: 0 },
+        }).manifestJson,
+      ),
+    ).water!.find((w) => w.id === 'sea')!;
     const probes = [
       `vec4(ashfoxBeerLambert(${gv(murky.extinctionPerMeter)}, 2.0), 1.0)`,
       `vec4(ashfoxBeerLambert(ashfoxWaterExtinction(${gv(murky.extinctionPerMeter)}, ${gv(marExt)}, 1.0, ${gf(murky.clarity)}), 2.0), 1.0)`,
       `vec4(ashfoxWaterFoam(0.03, vec2(1.2, 0.7), 0.5, 0.85, 0.0, 0.75, 0.38, 1.8), ashfoxWaterFoam(0.03, vec2(1.2, 0.7), 0.5, 0.0, 1.0, 0.75, 0.38, 1.8), ashfoxWaterFoam(5.0, vec2(1.2, 0.7), 0.5, 0.85, 3.0, 0.75, 0.38, 1.8), ashfoxWaterFoam(5.0, vec2(1.2, 0.7), 0.5, 0.0, 2.0, 0.75, 0.38, 1.8))`,
+      `vec4(ashfoxBeerLambert(${gv(clearSea.extinctionPerMeter)}, 2.0), ashfoxWaterFoam(0.03, vec2(1.2, 0.7), 0.5, 0.0, 1.0, ${gf(clearSea.foamStrength)}, 0.38, 1.8))`,
+      `vec4(ashfoxBeerLambert(${gv(zeroSea.extinctionPerMeter)}, 2.0), ashfoxWaterFoam(0.03, vec2(1.2, 0.7), 0.5, 0.0, 1.0, ${gf(zeroSea.foamStrength)}, 0.38, 1.8))`,
+      `vec4(ashfoxWaterRefractOffset(vec3(0.5, 0.2, 0.8), 1.0, ${gf(clearSea.refractionStrength)}, 24.0), ashfoxWaterRefractOffset(vec3(0.5, 0.2, 0.8), 1.0, ${gf(zeroSea.refractionStrength)}, 24.0))`,
+      `vec4(ashfoxWaterMotion(vec2(2.0, 1.0), vec2(1.0, 0.0), 128.5, vec2(0.0), vec3(${gf(clearSea.waveScale)}, 0.5, 1.0), 1.2, vec3(1.0, 0.0, 0.0)), ashfoxWaterMotion(vec2(2.0, 1.0), vec2(1.0, 0.0), 128.5, vec2(0.0), vec3(${gf(zeroSea.waveScale)}, 0.5, 1.0), 1.2, vec3(1.0, 0.0, 0.0)).y)`,
     ];
     const [rows] = await runWebgl2Probes([
       { label: 'water-bind', glsl, main: probeSwitch(probes), count: probes.length },
@@ -234,6 +437,10 @@ registerTest(
     assert.equal(rows![2]![0], 0);
     assert.ok(rows![2]![1] > 0 && rows![2]![2] > 0);
     assert.equal(rows![2]![3], 0);
+    assert.ok(rows![3]![0] > rows![4]![0], 'higher clarity transmits more light');
+    assert.ok(rows![3]![3] > 0 && rows![4]![3] === 0, 'foamStrength 0 disables foam');
+    assert.ok(Math.abs(rows![5]![0]) > 0 && rows![5]![2] === 0, 'refraction 0 disables offset');
+    assert.ok(Math.abs(rows![6]![1]) > 0 && rows![6]![3] === 0, 'waveHeight 0 flattens wave');
     console.log('worldwaterbind tests ok');
   })(),
 );
