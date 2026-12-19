@@ -11,6 +11,7 @@ export const bakeSurfaceTexture = (
   recipe: Texture,
   size: BlockTilePx,
   blocks: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
+  heightScale = 1,
 ) =>
   'shape' in recipe
     ? bakeLeafCluster(recipe, size)
@@ -18,6 +19,6 @@ export const bakeSurfaceTexture = (
         size,
         recipe.metallic,
         'surface',
-        recipe.relief,
+        recipe.relief * heightScale,
         surfaceSampler(recipe, blocks),
       );
