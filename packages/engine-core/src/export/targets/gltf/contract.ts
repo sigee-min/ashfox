@@ -10,6 +10,7 @@ import type { ModelArmorMeta, ModelRigMeta } from '../../../hooks/armor/contract
 import type { BoneNode, MotionCue, AssetId } from '../../../model';
 import type { TextureMapRole } from '../../../model/texture';
 import type { ResolvedBlob } from '../../contract';
+import type { MeshoptViewSpec } from './mesh/meshoptSpec';
 
 export interface MegaAtlasRect {
   readonly u0: number;
@@ -55,14 +56,10 @@ export interface GltfBufferView {
   byteStride?: number;
   target?: 34962 | 34963;
   extensions?: {
-    EXT_meshopt_compression: {
+    EXT_meshopt_compression: MeshoptViewSpec & {
       buffer: number;
       byteOffset: number;
       byteLength: number;
-      byteStride: number;
-      count: number;
-      mode: 'ATTRIBUTES' | 'TRIANGLES' | 'INDICES';
-      filter?: 'NONE' | 'OCTAHEDRAL' | 'QUATERNION' | 'EXPONENTIAL';
     };
   };
 }
@@ -208,14 +205,14 @@ export interface GltfSampler {
   wrapT: 10497 | 33071;
 }
 
-interface GltfKhrTextureTransform {
+export interface GltfKhrTextureTransform {
   offset?: [number, number];
   rotation?: number;
   scale?: [number, number];
   texCoord?: number;
 }
 
-interface GltfTextureInfo {
+export interface GltfTextureInfo {
   index: number;
   texCoord?: number;
   extensions?: {

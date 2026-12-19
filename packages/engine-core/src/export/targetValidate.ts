@@ -27,12 +27,6 @@ import { validateJavaBlockProfile } from './targetCheck/block';
 import { validateGltfProfile } from './targetCheck/gltf';
 import { exportPresetForProfile, type ExportPreset } from './targetPlan';
 
-interface ExportTargetValidation<TProfileId extends ExportFormatProfile['id']> {
-  profileId: TProfileId;
-  errorMessage: string;
-  snapshot?: { path: string; errorMessage: string };
-}
-
 export interface ValidatedExportTarget<TProfileId extends ExportFormatProfile['id']> {
   document: ExportAdaptedDocument;
   profile: Extract<ExportFormatProfile, { id: TProfileId }>;
@@ -131,7 +125,11 @@ const ownDocument = (
 export const validateExportTarget = <TProfileId extends ExportFormatProfile['id']>(
   input: ProjectDocument,
   adapter: ExportAdapterInput,
-  target: ExportTargetValidation<TProfileId>,
+  target: {
+    profileId: TProfileId;
+    errorMessage: string;
+    snapshot?: { path: string; errorMessage: string };
+  },
 ) => {
   const { path, errorMessage } = target.snapshot ?? {
     path: 'document',

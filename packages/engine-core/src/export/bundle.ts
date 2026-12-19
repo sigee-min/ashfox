@@ -11,7 +11,7 @@ import { sha256ByteDigest, sha256Utf8Summary } from '../provenance/digest';
 import { encodeCanonicalPng, encodeCanonicalPngWithDigest } from '../textures/textureRecipe/png';
 import { rasterizeTexture } from '../textures/textureRecipe/raster';
 import type { InvariantFinding } from '../validation/contract';
-import type { BaseTextureBinding, ExportAdaptedDocument, ExportTextureAsset } from './adapter';
+import type { ExportAdaptedDocument, ExportTextureAsset, MinecraftTextureBinding } from './adapter';
 import {
   EXPORT_BUNDLE_SCHEMA_VERSION,
   type BinaryExportFile,
@@ -58,7 +58,7 @@ interface OwnedExportFile {
   readonly path: string;
   readonly role: BinaryExportFile['role'];
   readonly contentType: BinaryExportFile['contentType'];
-  readonly textureBinding: BaseTextureBinding | null;
+  readonly textureBinding: MinecraftTextureBinding | null;
   digest?(): string;
 }
 
@@ -85,7 +85,7 @@ export const encodeOwnedGlb = (
 };
 
 type MaterializedTextureFile =
-  (BlobCopyExportFile & { readonly textureBinding: BaseTextureBinding }) | OwnedExportFile;
+  (BlobCopyExportFile & { readonly textureBinding: MinecraftTextureBinding }) | OwnedExportFile;
 
 export const canonicalTextureBytes = (
   document: ProjectDocument,
@@ -324,7 +324,9 @@ const embeddedImages = (content: ExportBundleContent, ids: readonly string[]) =>
 };
 
 type ExportContentFile =
-  ExportFile | OwnedExportFile | (ExportFile & { readonly textureBinding: BaseTextureBinding });
+  | ExportFile
+  | OwnedExportFile
+  | (ExportFile & { readonly textureBinding: MinecraftTextureBinding });
 
 interface ExportBundleContent<File = ExportFile> {
   target: { id: ExportTargetId; version: string };
@@ -382,7 +384,7 @@ const bindTexturePath = (
   document: ExportAdaptedDocument,
   paths: Map<string, string>,
   path: string,
-  binding: BaseTextureBinding | null,
+  binding: MinecraftTextureBinding | null,
 ): void => {
   if (binding?.mapRole !== 'baseColor') throw new TypeError('Invalid texture map role');
   const { sourceId } = binding;

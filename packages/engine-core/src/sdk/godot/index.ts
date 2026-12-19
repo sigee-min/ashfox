@@ -13,7 +13,6 @@ import {
   type GeneratedSdkFile,
   type SdkGenerationOptions,
   type SdkMajor,
-  type SdkTargetStrategy,
 } from '../contract';
 import { readSdkAdapterFile, readSdkCoreFile } from '../library';
 import { emitGodotHookSchemas } from '../nativeHookSchemas';
@@ -118,9 +117,6 @@ const composeCore = (
     template,
   );
 
-const composeAdapter = (major: SdkMajor<'godot'>, name: string, parts: readonly string[]): string =>
-  composeCore(name, parts, readSdkAdapterFile('godot', major, name));
-
 const composeWorldRuntime = (major: SdkMajor<'godot'>): string =>
   composeCore('manifest_and_stream.gd', [
     'ambience_math',
@@ -142,7 +138,11 @@ const composeWorldRuntime = (major: SdkMajor<'godot'>): string =>
     .replace('\t# @ashfox:lighting', readSdkAdapterFile('godot', major, 'lighting.gd'))
     .replace(
       '\t# @ashfox:points',
-      composeAdapter(major, 'points.gd', ['point_lights', 'point_rank', 'casters']),
+      composeCore(
+        'points.gd',
+        ['point_lights', 'point_rank', 'casters'],
+        readSdkAdapterFile('godot', major, 'points.gd'),
+      ),
     )
     .replace(
       '# @ashfox:bat-limits',
@@ -203,7 +203,7 @@ const composeGodotActor = (major: SdkMajor<'godot'>, adapterSrc: string): string
     ],
   ]);
 
-const emitGodotSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile[] => {
+export const emitGodotSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile[] => {
   const major = resolveSdkMajor('godot', options?.major);
   const manifestComment = options?.assetIds
     ? `# Manifest assets (${options.assetIds.length}): ${options.assetIds.join(', ')}\n`
@@ -249,8 +249,3 @@ const emitGodotSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
     }),
   ]);
 };
-
-export const GODOT_SDK_STRATEGY: SdkTargetStrategy = Object.freeze({
-  target: 'godot',
-  files: emitGodotSdk,
-});

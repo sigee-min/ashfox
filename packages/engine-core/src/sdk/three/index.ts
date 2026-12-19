@@ -5,7 +5,6 @@ import {
   type GeneratedSdkFile,
   type SdkGenerationOptions,
   type SdkMajor,
-  type SdkTargetStrategy,
 } from '../contract';
 import { readSdkAdapterFile, readSdkCoreFile, readSdkSpecFile } from '../library';
 import { emitThreeHookSchemas } from './hookSchemas';
@@ -120,12 +119,6 @@ const THREE_CORE_MODULES: readonly string[] = [
 const SHADER_IMPORT_RE =
   /^import\s+([A-Za-z0-9_$]+)\s+from\s+['"]\.\/(shaders\/[^'"]+\.glsl)['"];?\s*$/;
 
-const isSingleLineImport = (line: string): boolean =>
-  /\bfrom\s+['"][^'"]+['"]/.test(line) || /^import\s+['"][^'"]+['"]/.test(line);
-
-const isImportEnd = (line: string): boolean =>
-  line.includes(';') || /\bfrom\s+['"][^'"]+['"]/.test(line);
-
 const REEXPORT_LOCAL_RE = /^export\s+(?:type\s+)?\{[^}]*\}\s+from\s+['"]\.\/[^'"]+['"];?\s*$/;
 
 const stripImportsAndInlineShaders = (source: string, major: SdkMajor<'three'>): string => {
@@ -133,7 +126,7 @@ const stripImportsAndInlineShaders = (source: string, major: SdkMajor<'three'>):
   let inImport = false;
   for (const line of source.split('\n')) {
     if (inImport) {
-      if (isImportEnd(line)) inImport = false;
+      if (line.includes(';') || /\bfrom\s+['"][^'"]+['"]/.test(line)) inImport = false;
       continue;
     }
     const shaderMatch = SHADER_IMPORT_RE.exec(line);
@@ -144,7 +137,7 @@ const stripImportsAndInlineShaders = (source: string, major: SdkMajor<'three'>):
     }
     if (REEXPORT_LOCAL_RE.test(line)) continue;
     if (line.startsWith('import ') || line === 'import {') {
-      inImport = !isSingleLineImport(line);
+      inImport = !(/\bfrom\s+['"][^'"]+['"]/.test(line) || /^import\s+['"][^'"]+['"]/.test(line));
       continue;
     }
     out.push(line);
@@ -157,39 +150,29 @@ const TS_TOP_LEVEL_TYPE_RE =
 const TS_IMPORT_NS_RE = /^import\s+\*\s+as\s+([A-Za-z_$][A-Za-z0-9_$]*)\b/;
 const TS_IMPORT_NAMED_RE = /^import\s+(?:type\s+)?\{([^}]+)\}/;
 
-const addNamedImportBindings = (specList: string, declared: Set<string>): void => {
-  for (const spec of specList.split(',')) {
-    const cleaned = spec.trim().replace(/^type\s+/, '');
-    if (cleaned.length === 0) continue;
-    const parts = cleaned.split(/\s+as\s+/);
-    declared.add(parts[parts.length - 1]!.trim());
-  }
-};
-
-const collectTsDeclaredTypeFromLine = (line: string, declared: Set<string>): void => {
-  const typeMatch = TS_TOP_LEVEL_TYPE_RE.exec(line);
-  if (typeMatch) {
-    declared.add(typeMatch[1]!);
-    return;
-  }
-  const nsMatch = TS_IMPORT_NS_RE.exec(line);
-  if (nsMatch) {
-    declared.add(nsMatch[1]!);
-    return;
-  }
-  const namedMatch = TS_IMPORT_NAMED_RE.exec(line);
-  if (namedMatch) addNamedImportBindings(namedMatch[1]!, declared);
-};
-
 const collectTsDeclaredTypes = (sources: readonly string[]): ReadonlySet<string> => {
   const declared = new Set<string>();
   for (const source of sources) {
-    for (const line of source.split('\n')) collectTsDeclaredTypeFromLine(line, declared);
+    for (const line of source.split('\n')) {
+      const typeMatch = TS_TOP_LEVEL_TYPE_RE.exec(line) ?? TS_IMPORT_NS_RE.exec(line);
+      if (typeMatch) {
+        declared.add(typeMatch[1]!);
+        continue;
+      }
+      const namedMatch = TS_IMPORT_NAMED_RE.exec(line);
+      if (!namedMatch) continue;
+      for (const spec of namedMatch[1]!.split(',')) {
+        const cleaned = spec.trim().replace(/^type\s+/, '');
+        if (!cleaned) continue;
+        const parts = cleaned.split(/\s+as\s+/);
+        declared.add(parts[parts.length - 1]!.trim());
+      }
+    }
   }
   return declared;
 };
 
-const emitThreeSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile[] => {
+export const emitThreeSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile[] => {
   const major = resolveSdkMajor('three', options?.major);
   const manifestBanner = options?.assetIds
     ? `export const ASHFOX_GENERATED_ASSET_IDS = ${JSON.stringify(options.assetIds)} as const;\n`
@@ -216,8 +199,3 @@ const emitThreeSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
   const content = sections.filter((section) => section.length > 0).join('\n\n') + '\n';
   return Object.freeze([Object.freeze({ target: 'three', fileName: 'ashfox-three.ts', content })]);
 };
-
-export const THREE_SDK_STRATEGY: SdkTargetStrategy = Object.freeze({
-  target: 'three',
-  files: emitThreeSdk,
-});

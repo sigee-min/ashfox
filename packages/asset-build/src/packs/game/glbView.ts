@@ -1,23 +1,16 @@
 import {
   decodeMeshoptGltfView,
   meshoptDecodedSize,
-  type MeshoptViewSpec,
+  type GltfBufferView,
 } from '@ashfox/engine-core/exports/atlas';
 
-export interface GlbBufferView {
+export type GlbBufferView = Omit<GltfBufferView, 'buffer' | 'target' | 'extensions'> & {
   buffer?: number;
-  byteOffset?: number;
-  byteLength: number;
-  byteStride?: number;
   target?: number;
   extensions?: {
-    EXT_meshopt_compression?: MeshoptViewSpec & {
-      buffer: number;
-      byteOffset: number;
-      byteLength: number;
-    };
+    EXT_meshopt_compression?: NonNullable<GltfBufferView['extensions']>['EXT_meshopt_compression'];
   };
-}
+};
 
 export const fitsRange = (offset: number, length: number, capacity: number): boolean =>
   Number.isSafeInteger(offset) &&

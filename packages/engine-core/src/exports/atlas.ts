@@ -19,6 +19,19 @@ export {
   encodeAtlasPng,
 } from '../export/targets/gltf/material/atlasPack';
 export { encodeGlbContainer, parseGlbContainer } from '../export/targets/gltf/mesh/glb';
+export type {
+  GltfAccessor,
+  GltfBufferView,
+  GltfDocument,
+  GltfImage,
+  GltfKhrTextureTransform,
+  GltfMaterial,
+  GltfMesh,
+  GltfPrimitive,
+  GltfSampler,
+  GltfTexture,
+  GltfTextureInfo,
+} from '../export/targets/gltf/contract';
 export {
   MAX_DECODED_VIEW_BYTES,
   meshoptDecodedSize,

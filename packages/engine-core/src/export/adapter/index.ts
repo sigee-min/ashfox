@@ -8,12 +8,9 @@ import { readExportAdapterInput, type ExportAdapterInput } from '../../project/e
 import { bakeMirroredBoneFrames } from './mirrorBake';
 
 /** A transient Minecraft resource binding derived immediately for delivery. */
-export interface BaseTextureBinding {
+export interface MinecraftTextureBinding {
   readonly mapRole: Extract<TextureMapRole, 'baseColor'>;
   readonly sourceId: string;
-}
-
-export interface MinecraftTextureBinding extends BaseTextureBinding {
   key: string;
   resource: { namespace: string; path: string };
   extension: 'png';
