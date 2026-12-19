@@ -188,116 +188,80 @@ const validateCommonFieldNames = (
   }
 };
 
-const validateUnitySchema = (
+const validateTargetSchema = (
+  target: 'unity' | 'godot',
   schema: HookSchemaDecl,
   typeName: string,
   fields: readonly HookSchemaField[],
   namespaceTypes: Map<string, string>,
 ): void => {
-  const csFields = new Set<string>();
+  const isUnity = target === 'unity';
+  const reserved = isUnity ? new Set(['SchemaId']) : GD_RESERVED_MEMBERS;
+  const fieldIds = new Map<string, string>();
   for (const field of fields) {
     const pointer = `${schema.id}.${field.name}`;
-    if (field.name === 'SchemaId') {
+    const id = isUnity ? field.name : safeGdField(field.name);
+    if (reserved.has(id)) {
       collisionError(
         field.span,
         pointer,
         'a field name not reserved by generated schema classes',
-        '"SchemaId" which collides with generated constant "SchemaId"',
+        `"${id}" which collides with generated constant "${id}"`,
         'Rename the field so it does not collide with generated schema metadata.',
       );
     }
-    if (field.name === typeName) {
+    if (isUnity && id === typeName) {
       collisionError(
         field.span,
         pointer,
         `a field name distinct from enclosing Unity class "${typeName}"`,
-        `"${field.name}" which collides with enclosing class "${typeName}" (CS0542)`,
+        `"${id}" which collides with enclosing class "${typeName}" (CS0542)`,
         'Rename the field or schema so the field name does not match its enclosing class.',
       );
     }
-    csFields.add(field.name);
-  }
-  for (const field of fields) {
-    if (field.type.kind !== 'union') continue;
-    const pointer = `${schema.id}.${field.name}`;
-    const enumFull = `${typeName}${toPascalCase(field.name)}`;
-    const prevNamespace = namespaceTypes.get(enumFull);
-    if (prevNamespace !== undefined) {
-      collisionError(
-        field.span,
-        pointer,
-        'a unique generated hook enum type name',
-        `"${enumFull}" which collides with ${prevNamespace}`,
-        'Rename the schema or union field so their generated PascalCase type names differ.',
-      );
-    }
-    if (csFields.has(enumFull)) {
-      collisionError(
-        field.span,
-        pointer,
-        `a generated union enum type name distinct from schema fields in "${schema.id}"`,
-        `"${enumFull}" which collides with field "${enumFull}"`,
-        'Rename the union field or colliding field so their generated identifiers differ.',
-      );
-    }
-    namespaceTypes.set(enumFull, `union field "${schema.id}.${field.name}"`);
-    validateEnumMembers(schema.id, field, toEnumMemberPascal);
-  }
-};
-
-const validateGodotSchema = (schema: HookSchemaDecl, fields: readonly HookSchemaField[]): void => {
-  const gdSeen = new Map<string, string>();
-  for (const field of fields) {
-    const pointer = `${schema.id}.${field.name}`;
-    const gdName = safeGdField(field.name);
-    if (GD_RESERVED_MEMBERS.has(gdName)) {
-      collisionError(
-        field.span,
-        pointer,
-        'a field name not reserved by generated schema classes',
-        `"${gdName}" which collides with generated constant "${gdName}"`,
-        'Rename the field so it does not collide with generated schema metadata.',
-      );
-    }
-    const prevGd = gdSeen.get(gdName);
-    if (prevGd !== undefined) {
+    const prev = fieldIds.get(id);
+    if (!isUnity && prev !== undefined) {
       collisionError(
         field.span,
         pointer,
         `a unique generated field identifier within schema "${schema.id}"`,
-        `"${gdName}" which collides with field "${prevGd}"`,
+        `"${id}" which collides with field "${prev}"`,
         'Rename one of the fields so their escaped target identifiers differ.',
       );
     }
-    gdSeen.set(gdName, field.name);
+    fieldIds.set(id, field.name);
   }
-  const schemaEnums = new Map<string, string>();
+  const enumScope = isUnity ? namespaceTypes : new Map<string, string>();
+  const formatMember = isUnity ? toEnumMemberPascal : toScreamingSnake;
   for (const field of fields) {
     if (field.type.kind !== 'union') continue;
     const pointer = `${schema.id}.${field.name}`;
-    const enumShort = toPascalCase(field.name);
-    const prevLocal = schemaEnums.get(enumShort);
-    if (prevLocal !== undefined) {
+    const enumName = isUnity ? `${typeName}${toPascalCase(field.name)}` : toPascalCase(field.name);
+    const prevEnum = enumScope.get(enumName);
+    if (prevEnum !== undefined) {
+      const scopeHint = isUnity
+        ? 'a unique generated hook enum type name'
+        : `a unique generated union enum type name within schema "${schema.id}"`;
       collisionError(
         field.span,
         pointer,
-        `a unique generated union enum type name within schema "${schema.id}"`,
-        `"${enumShort}" which collides with union field "${prevLocal}"`,
-        'Rename one of the union fields so their PascalCase enum names differ.',
+        scopeHint,
+        `"${enumName}" which collides with ${prevEnum}`,
+        'Rename the schema or union field so their generated PascalCase type names differ.',
       );
     }
-    const collidingField = gdSeen.get(enumShort);
+    const collidingField = fieldIds.get(enumName);
     if (collidingField !== undefined) {
       collisionError(
         field.span,
         pointer,
         `a generated union enum type name distinct from schema fields in "${schema.id}"`,
-        `"${enumShort}" which collides with field "${collidingField}"`,
+        `"${enumName}" which collides with field "${collidingField}"`,
         'Rename the union field or colliding field so their generated identifiers differ.',
       );
     }
-    schemaEnums.set(enumShort, field.name);
-    validateEnumMembers(schema.id, field, toScreamingSnake);
+    enumScope.set(enumName, `union field "${schema.id}.${field.name}"`);
+    validateEnumMembers(schema.id, field, formatMember);
   }
 };
 
@@ -354,8 +318,7 @@ export const prepareHookSchemas = (
   return resolved.map(({ schema, typeName }) => {
     const fields = sortedFields(schema.fields);
     validateCommonFieldNames(schema, fields);
-    if (target === 'unity') validateUnitySchema(schema, typeName, fields, namespaceTypes);
-    else if (target === 'godot') validateGodotSchema(schema, fields);
+    if (target !== 'three') validateTargetSchema(target, schema, typeName, fields, namespaceTypes);
     return { schema, typeName, fields };
   });
 };

@@ -48,11 +48,7 @@ const DEFAULT_WATER_FLOW_UPDATE_SPEED = 0.08 * DEFAULT_ASHFOX_SETTINGS.water.flo
 const ENCOUNTER_HEX = ENCOUNTER_SEED_MIX.toString(16).toUpperCase();
 const [ENCOUNTER_XA, ENCOUNTER_XB, ENCOUNTER_XC] = ENCOUNTER_XORSHIFT;
 
-const WETNESS_RUNTIME_FIELDS: readonly (readonly [
-  unityName: string,
-  godotName: string,
-  value: number,
-])[] = [
+const WETNESS_RUNTIME_FIELDS: readonly (readonly [string, string, number])[] = [
   ['ScatterWetProbeY', 'ASHFOX_SCATTER_WET_PROBE_Y', SCATTER_WET_PROBE_Y],
   ['WetSaturationRain', 'ASHFOX_WET_SATURATION_RAIN', W.wetSaturationRain],
   ['WetPuddleThreshold', 'ASHFOX_WET_PUDDLE_THRESHOLD', W.puddleThreshold],
@@ -103,7 +99,7 @@ export const buildGodotRuntimeTuningConsts = (): string => {
     `const ASHFOX_VFX_BURST_PREFIX := ${JSON.stringify(VFX_BURST_MATERIAL_PREFIX)}`,
     ...godotSurfaceConstants,
     `const ASHFOX_WATER_DEFAULT_FLOW_UPDATE_SPEED := ${DEFAULT_WATER_FLOW_UPDATE_SPEED}`,
-    ...Object.entries(jsonConsts).map(([key, value]) => `const ${key} := ${JSON.stringify(value)}`),
+    ...Object.entries(jsonConsts).map(([k, v]) => `const ${k} := ${JSON.stringify(v)}`),
     `const FACE_NEAR := ${f(POINT_SHADOW_NEAR_M)}`,
     `const FACE_AGE := ${POINT_SHADOW_MAX_AGE}`,
     `const FADE_FRAMES := ${POINT_SHADOW_FADE_FRAMES}`,
@@ -111,7 +107,7 @@ export const buildGodotRuntimeTuningConsts = (): string => {
     `const ASHFOX_ENCOUNTER_XA: int = ${ENCOUNTER_XA}`,
     `const ASHFOX_ENCOUNTER_XB: int = ${ENCOUNTER_XB}`,
     `const ASHFOX_ENCOUNTER_XC: int = ${ENCOUNTER_XC}`,
-    ...WETNESS_RUNTIME_FIELDS.map(([, gdName, value]) => `const ${gdName}: float = ${f(value)}`),
+    ...WETNESS_RUNTIME_FIELDS.map(([, gd, v]) => `const ${gd}: float = ${f(v)}`),
   ].join('\n');
 };
 

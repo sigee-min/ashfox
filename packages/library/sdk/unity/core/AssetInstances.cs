@@ -65,7 +65,7 @@
                 if (colon < 0) return;
                 int objOpen = colon + 1; while (objOpen < json.Length && char.IsWhiteSpace(json[objOpen])) objOpen++;
                 if (objOpen >= json.Length || json[objOpen] != (char)123) { pos = objOpen + 1; continue; }
-                int objClose = FindMatchingBrace(json, objOpen);
+                int objClose = MatchJsonObject(json, objOpen);
                 if (objClose < 0) return;
                 if (json.IndexOf(needle, objOpen, objClose - objOpen, StringComparison.Ordinal) >= 0)
                 {
@@ -83,22 +83,6 @@
                 || !meta.TryGetValue("schemaVersion", out object version) || !Equals(version, @BAT_VERSION@d))
                 throw new FormatException("Unsupported crowd BAT schemaVersion");
             return ExtractCrowdClipsInRange(batJson, 0, batJson.Length);
-        }
-
-        private static int FindMatchingBrace(string json, int openIdx)
-        {
-            int depth = 0; bool inStr = false; bool esc = false;
-            for (int i = openIdx; i < json.Length; i++)
-            {
-                char ch = json[i];
-                if (esc) { esc = false; continue; }
-                if (ch == '\\' && inStr) { esc = true; continue; }
-                if (ch == '"') { inStr = !inStr; continue; }
-                if (inStr) continue;
-                if (ch == (char)123) depth++;
-                else if (ch == (char)125 && --depth == 0) return i;
-            }
-            return -1;
         }
 
         private static string ReadJsonFieldRaw(string body, string field)
@@ -127,7 +111,7 @@
                 if (colon < 0) return map;
                 int pos = colon + 1; while (pos < limit && char.IsWhiteSpace(json[pos])) pos++;
                 if (pos >= limit || json[pos] != (char)123) { search = pos + 1; continue; }
-                int close = FindMatchingBrace(json, pos);
+                int close = MatchJsonObject(json, pos);
                 if (close < 0 || close >= limit) return map;
                 int cur = pos + 1;
                 while (cur < close)
@@ -136,7 +120,7 @@
                     int q1 = json.IndexOf('"', q0 + 1); if (q1 < 0 || q1 >= close) break;
                     string clipName = json.Substring(q0 + 1, q1 - q0 - 1);
                     int objOpen = json.IndexOf((char)123, q1 + 1); if (objOpen < 0 || objOpen >= close) break;
-                    int objClose = FindMatchingBrace(json, objOpen); if (objClose < 0 || objClose > close) break;
+                    int objClose = MatchJsonObject(json, objOpen); if (objClose < 0 || objClose > close) break;
                     string body = json.Substring(objOpen + 1, objClose - objOpen - 1);
                     int.TryParse(ReadJsonFieldRaw(body, "id"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int cid);
                     int.TryParse(ReadJsonFieldRaw(body, "startRow"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int sr);
@@ -172,22 +156,19 @@
             throw new ArgumentException($"Ashfox crowd '{assetId}' requires clip metadata (load manifest/bat.json or pass explicit clips).");
         }
 
-        public AshfoxCrowdBatch CreateCrowd(string assetId, Mesh mesh, Material material, Texture2D batTexture, AshfoxWorldHandle world, IReadOnlyDictionary<string, AshfoxCrowdClip> clips = null, int capacity = 1024, int subMesh = 0)
-        {
-            if (world == null || world.IsDisposed || !_worlds.Contains(world)) throw new ArgumentException("Crowd requires a live owning world", nameof(world));
-            var resolved = ResolveCrowdClips(assetId, clips);
-            AshfoxCrowdBatch batch = null;
-            batch = new AshfoxCrowdBatch(batTexture, false, mesh, material, subMesh, resolved, capacity, world, () => _crowds.Remove(batch), ResolveNormalScale(assetId));
-            _crowds.Add(batch); return batch;
-        }
+        public AshfoxCrowdBatch CreateCrowd(string assetId, Mesh mesh, Material material, Texture2D batTexture, AshfoxWorldHandle world, IReadOnlyDictionary<string, AshfoxCrowdClip> clips = null, int capacity = 1024, int subMesh = 0) =>
+            CreateCrowdCore(assetId, mesh, material, batTexture, false, world, clips, capacity, subMesh);
 
-        public AshfoxCrowdBatch CreateCrowd(string assetId, Mesh mesh, Material material, byte[] batBytes, int width, int height, AshfoxWorldHandle world, IReadOnlyDictionary<string, AshfoxCrowdClip> clips = null, int capacity = 1024, int subMesh = 0)
+        public AshfoxCrowdBatch CreateCrowd(string assetId, Mesh mesh, Material material, byte[] batBytes, int width, int height, AshfoxWorldHandle world, IReadOnlyDictionary<string, AshfoxCrowdClip> clips = null, int capacity = 1024, int subMesh = 0) =>
+            CreateCrowdCore(assetId, mesh, material, null, true, world, clips, capacity, subMesh, batBytes, width, height);
+
+        private AshfoxCrowdBatch CreateCrowdCore(string assetId, Mesh mesh, Material material, Texture2D batTexture, bool ownsTex, AshfoxWorldHandle world, IReadOnlyDictionary<string, AshfoxCrowdClip> clips, int capacity, int subMesh, byte[] batBytes = null, int width = 0, int height = 0)
         {
             if (world == null || world.IsDisposed || !_worlds.Contains(world)) throw new ArgumentException("Crowd requires a live owning world", nameof(world));
             var resolved = ResolveCrowdClips(assetId, clips);
-            var tex = LoadBatTexture(batBytes, width, height);
+            var tex = ownsTex ? LoadBatTexture(batBytes, width, height) : batTexture;
             AshfoxCrowdBatch batch = null;
-            batch = new AshfoxCrowdBatch(tex, true, mesh, material, subMesh, resolved, capacity, world, () => _crowds.Remove(batch), ResolveNormalScale(assetId));
+            batch = new AshfoxCrowdBatch(tex, ownsTex, mesh, material, subMesh, resolved, capacity, world, () => _crowds.Remove(batch), ResolveNormalScale(assetId));
             _crowds.Add(batch); return batch;
         }
 

@@ -138,8 +138,14 @@ function syncAerialHorizonBasis(
   mie: number,
   alp: number,
 ): void {
-  const rgb = (c: THREE.Color): readonly [number, number, number] => [c.r, c.g, c.b];
-  const b = evalPhysicalSkyHorizonBasis(sunY, rgb(sun), rgb(zen), rgb(hor), mie, alp);
+  const b = evalPhysicalSkyHorizonBasis(
+    sunY,
+    [sun.r, sun.g, sun.b],
+    [zen.r, zen.g, zen.b],
+    [hor.r, hor.g, hor.b],
+    mie,
+    alp,
+  );
   a.uAerialHorizonBase.value.set(...b[0]);
   a.uAerialHorizonRayleigh.value.set(...b[1]);
   a.uAerialHorizonMie.value.set(...b[2]);
@@ -148,19 +154,13 @@ function syncAerialHorizonBasis(
 
 const uVal = <T>(value: T): { value: T } => ({ value });
 
-const setDefine = (defines: Record<string, unknown>, key: string, on: boolean): void => {
-  if (on) defines[key] = 1;
-  else delete defines[key];
-};
-
 export function createAerialUniforms(t: AtmoTuningSpec): AshfoxAerialUniforms {
   const sunDir = new THREE.Vector3(0.45, 0.78, -0.42).normalize();
-  const v3 = () => uVal(new THREE.Vector3());
   const a: AshfoxAerialUniforms = {
-    uAerialHorizonBase: v3(),
-    uAerialHorizonRayleigh: v3(),
-    uAerialHorizonMie: v3(),
-    uAerialUpperRayleigh: v3(),
+    uAerialHorizonBase: uVal(new THREE.Vector3()),
+    uAerialHorizonRayleigh: uVal(new THREE.Vector3()),
+    uAerialHorizonMie: uVal(new THREE.Vector3()),
+    uAerialUpperRayleigh: uVal(new THREE.Vector3()),
     uAerialSunDir: uVal(sunDir),
     uAerialFogDensity: uVal(t.fallbackFogDensity),
     uAerialHeightFalloff: uVal(t.defaultFogHeightFalloff),
@@ -288,19 +288,20 @@ const WET_MODE_DEFINES: readonly (readonly [Exclude<WetExposureMode, 'none'>, st
 const materialWetMode = (std: THREE.MeshStandardMaterial): WetExposureMode =>
   WET_MODE_DEFINES.find(([, key]) => std.defines?.[key])?.[0] ?? 'none';
 
-const entityExposureRefOf = (mesh: THREE.Mesh): AshfoxEntityWetExposureRef | undefined =>
-  (mesh.userData as { __ashfoxEntityWetExposureRef?: AshfoxEntityWetExposureRef } | undefined)
-    ?.__ashfoxEntityWetExposureRef;
-
 function applySkyDefines(
   defines: Record<string, unknown>,
   hasSky: boolean,
   hasBake: boolean,
   wetMode: WetExposureMode,
 ): void {
-  setDefine(defines, 'ASHFOX_HAS_SKY_ACCESS', hasSky);
-  setDefine(defines, 'ASHFOX_HAS_LIGHT_BAKE', hasBake);
-  for (const [mode, key] of WET_MODE_DEFINES) setDefine(defines, key, mode === wetMode);
+  if (hasSky) defines.ASHFOX_HAS_SKY_ACCESS = 1;
+  else delete defines.ASHFOX_HAS_SKY_ACCESS;
+  if (hasBake) defines.ASHFOX_HAS_LIGHT_BAKE = 1;
+  else delete defines.ASHFOX_HAS_LIGHT_BAKE;
+  for (const [mode, key] of WET_MODE_DEFINES) {
+    if (mode === wetMode) defines[key] = 1;
+    else delete defines[key];
+  }
 }
 
 interface AerialMaterialState extends AshfoxAerialMaterialState {
@@ -523,7 +524,9 @@ function resolveWorldMaterialVariants(
 ): THREE.Material[] {
   const hasSky = Boolean(mesh.geometry?.getAttribute(SKY_EDGE_ATTR));
   const hasBake = Boolean(mesh.geometry?.getAttribute(LIGHT_BAKE_ATTR));
-  const entityRef = entityExposureRefOf(mesh);
+  const entityRef = (
+    mesh.userData as { __ashfoxEntityWetExposureRef?: AshfoxEntityWetExposureRef } | undefined
+  )?.__ashfoxEntityWetExposureRef;
   const raw = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
   let replaced = false;
   const register = (source: THREE.Material, sig: string, clone: THREE.Material) => {

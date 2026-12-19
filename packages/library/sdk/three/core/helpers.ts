@@ -523,27 +523,25 @@ export function reconcileSharedTexClones(
   st: SharedTexSourceMap,
 ): void {
   if (!scene) return;
+  const mats: THREE.MeshStandardMaterial[] = [];
+  scene.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      mats.push(mat as THREE.MeshStandardMaterial);
+    }
+  });
   // Pass 1: lock transforms of textures used directly so KHR_texture_transform clones cannot overwrite them.
-  scene.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-      for (const slot of SHARED_TEX_SLOTS) {
-        const val = (mat as THREE.MeshStandardMaterial)[slot];
-        if (val?.isTexture && st.keyOf.has(val) && !st.txSig.has(val)) {
-          st.txSig.set(val, texTransformSig(val));
-        }
+  for (const mat of mats) {
+    for (const slot of SHARED_TEX_SLOTS) {
+      const val = mat[slot];
+      if (val?.isTexture && st.keyOf.has(val) && !st.txSig.has(val)) {
+        st.txSig.set(val, texTransformSig(val));
       }
     }
-  });
+  }
   // Pass 2: deduplicate cloned texture wrappers only when source, sampler and UV transform match.
-  scene.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-      for (const slot of SHARED_TEX_SLOTS) {
-        reconcileSlotTex(mat as THREE.MeshStandardMaterial, slot, st);
-      }
-    }
-  });
+  for (const mat of mats) {
+    for (const slot of SHARED_TEX_SLOTS) reconcileSlotTex(mat, slot, st);
+  }
 }

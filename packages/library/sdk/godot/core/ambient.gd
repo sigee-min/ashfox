@@ -361,21 +361,10 @@
 		return _vfx_stats.duplicate()
 
 	func _dispose_ambient() -> void:
-		_vfx_bins.clear()
 		_vfx_presets = {}
 		_weather_effects.clear()
-		_vfx_groups.clear()
-		_vfx_active.clear()
-		_vfx_streams.clear()
-		_vfx_entries.clear()
-		_vfx_bucket_presets.clear()
-		_vfx_nodes.clear()
-		_vfx_shaders.clear()
 		_vfx_texture = null
 		_columns = null
 		_column_pixels = null
-		_column_heights.clear()
-		_column_changes.clear()
-		_column_regions.clear()
-		_column_extremes.clear()
-		_vfx_stats.clear()
+		for c in [_vfx_bins, _vfx_groups, _vfx_active, _vfx_streams, _vfx_entries, _vfx_bucket_presets, _vfx_nodes, _vfx_shaders, _column_heights, _column_changes, _column_regions, _column_extremes, _vfx_stats]:
+			c.clear()

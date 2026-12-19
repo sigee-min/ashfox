@@ -2,31 +2,22 @@ class AshfoxAmbienceWire:
 	# @ashfox:ambience-wire-rules
 
 	static func _box_ordered(box: Dictionary) -> bool:
-		for axis in range(3):
-			if box["min"][axis] > box["max"][axis]:
-				return false
-		return true
+		return box["min"][0] <= box["max"][0] and box["min"][1] <= box["max"][1] and box["min"][2] <= box["max"][2]
 
 	static func _boxes_overlap(a: Dictionary, b: Dictionary) -> bool:
 		for axis in range(3):
-			if a["min"][axis] > b["max"][axis] or b["min"][axis] > a["max"][axis]:
-				return false
+			if a["min"][axis] > b["max"][axis] or b["min"][axis] > a["max"][axis]: return false
 		return true
 
 	static func _enclosure_error(raw, label: String, index: int, total: int, seen: Dictionary) -> String:
 		var err := AshfoxWorldWire._record_error(raw, ENCLOSURE, label, true)
-		if err != "":
-			return err
-		if not _box_ordered(raw):
-			return label + " min must not exceed max"
-		if raw["openness"] > 1:
-			return label + ".openness must be in 0..1"
+		if err != "": return err
+		if not _box_ordered(raw): return label + " min must not exceed max"
+		if raw["openness"] > 1: return label + ".openness must be in 0..1"
 		for other in raw["adjacent"]:
-			if not AshfoxWorldWire._whole(other, 0) or other >= total or other == index:
-				return label + ".adjacent contains an invalid neighbour index"
+			if not AshfoxWorldWire._whole(other, 0) or other >= total or other == index: return label + ".adjacent contains an invalid neighbour index"
 			var target := int(other)
-			if seen.has(target):
-				return label + ".adjacent contains a duplicated index"
+			if seen.has(target): return label + ".adjacent contains a duplicated index"
 			seen[target] = true
 		return ""
 
@@ -35,29 +26,22 @@ class AshfoxAmbienceWire:
 		for i in range(enclosures.size()):
 			var seen := {}
 			var err := _enclosure_error(enclosures[i], "ambience.enclosures[%d]" % i, i, enclosures.size(), seen)
-			if err != "":
-				return err
+			if err != "": return err
 			links.append(seen)
 		for i in range(enclosures.size()):
 			for other in enclosures[i]["adjacent"]:
-				var reverse: Dictionary = links[int(other)]
-				if not reverse.has(i):
-					return "ambience.enclosures[%d].adjacent is asymmetric" % i
+				if not (links[int(other)] as Dictionary).has(i): return "ambience.enclosures[%d].adjacent is asymmetric" % i
 		return ""
 
 	static func _shape_error(emitter: Dictionary, label: String) -> String:
 		var fields: Array = {"point": ["position"], "box": ["min", "max"], "polyline": ["points"]}[emitter["shape"]]
 		for key in ["position", "min", "max", "points"]:
-			if emitter.has(key) != fields.has(key):
-				return label + " has fields inconsistent with " + str(emitter["shape"]) + " shape"
-		if emitter["shape"] == "box" and not _box_ordered(emitter):
-			return label + " min must not exceed max"
+			if emitter.has(key) != fields.has(key): return label + " has fields inconsistent with " + str(emitter["shape"]) + " shape"
+		if emitter["shape"] == "box" and not _box_ordered(emitter): return label + " min must not exceed max"
 		if emitter["shape"] == "polyline":
-			if emitter["points"].size() < 2:
-				return label + ".points must contain at least 2 finite vec3 points"
+			if emitter["points"].size() < 2: return label + ".points must contain at least 2 finite vec3 points"
 			for point in emitter["points"]:
-				if not AshfoxWorldWire._vec3(point):
-					return label + ".points must contain at least 2 finite vec3 points"
+				if not AshfoxWorldWire._vec3(point): return label + ".points must contain at least 2 finite vec3 points"
 		return ""
 
 	static func _emitters_error(emitters: Array, enclosures: Array, presets: Dictionary, used: Dictionary) -> String:

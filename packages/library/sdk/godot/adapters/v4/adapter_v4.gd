@@ -88,13 +88,15 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 		return code
 
 	static func _bind_actor_coverage(sm: ShaderMaterial, bm: BaseMaterial3D) -> void:
-		sm.set_shader_parameter("has_albedo", bm.albedo_texture != null)
-		sm.set_shader_parameter("albedo_tex", bm.albedo_texture)
-		sm.set_shader_parameter("albedo_col", bm.albedo_color)
-		sm.set_shader_parameter("actor_vertex_color", bm.vertex_color_use_as_albedo)
-		sm.set_shader_parameter("actor_uv_scale", Vector2(bm.uv1_scale.x, bm.uv1_scale.y))
-		sm.set_shader_parameter("actor_uv_offset", Vector2(bm.uv1_offset.x, bm.uv1_offset.y))
-		sm.set_shader_parameter("actor_alpha_cutoff", bm.alpha_scissor_threshold)
+		_set_water_uniforms(sm, {
+			"has_albedo": bm.albedo_texture != null,
+			"albedo_tex": bm.albedo_texture,
+			"albedo_col": bm.albedo_color,
+			"actor_vertex_color": bm.vertex_color_use_as_albedo,
+			"actor_uv_scale": Vector2(bm.uv1_scale.x, bm.uv1_scale.y),
+			"actor_uv_offset": Vector2(bm.uv1_offset.x, bm.uv1_offset.y),
+			"actor_alpha_cutoff": bm.alpha_scissor_threshold,
+		})
 
 	# Imported glTF PBR materials use one isolated actor variant per mesh/surface.
 	func _build_actor_shader_mat(bm: BaseMaterial3D) -> ShaderMaterial:
@@ -126,32 +128,35 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 		return sm
 
 	static func _bind_actor_pbr(sm: ShaderMaterial, bm: BaseMaterial3D) -> void:
-		sm.set_shader_parameter("actor_material", true)
-		sm.set_shader_parameter("has_normal", bm.normal_enabled and bm.normal_texture != null)
-		sm.set_shader_parameter("normal_tex", bm.normal_texture)
 		# ORMMaterial3D reads G/B directly. Unit factors preserve those samples.
 		var is_orm := bm is ORMMaterial3D
-		sm.set_shader_parameter("actor_roughness", 1.0 if is_orm else bm.roughness)
-		sm.set_shader_parameter("actor_metallic", 1.0 if is_orm else bm.metallic)
-		sm.set_shader_parameter("actor_specular", bm.metallic_specular)
-		sm.set_shader_parameter("actor_normal_scale", bm.normal_scale)
-		sm.set_shader_parameter("actor_alpha_hash_scale", bm.alpha_hash_scale)
 		var orm := is_orm and bm.orm_texture != null
-		sm.set_shader_parameter("actor_metallic_tex", bm.orm_texture if orm else bm.metallic_texture)
-		sm.set_shader_parameter("actor_has_metallic_tex", orm or bm.metallic_texture != null)
-		sm.set_shader_parameter("actor_metallic_channel", BaseMaterial3D.TEXTURE_CHANNEL_BLUE if orm else bm.metallic_texture_channel)
-		sm.set_shader_parameter("actor_roughness_tex", bm.orm_texture if orm else bm.roughness_texture)
-		sm.set_shader_parameter("actor_has_roughness_tex", orm or bm.roughness_texture != null)
-		sm.set_shader_parameter("actor_roughness_channel", BaseMaterial3D.TEXTURE_CHANNEL_GREEN if orm else bm.roughness_texture_channel)
-		sm.set_shader_parameter("actor_emission_tex", bm.emission_texture)
-		sm.set_shader_parameter("actor_has_emission_tex", bm.emission_texture != null)
-		sm.set_shader_parameter("actor_emission", bm.emission if bm.emission_enabled else Color.BLACK)
-		sm.set_shader_parameter("actor_emission_energy", bm.emission_energy_multiplier if bm.emission_enabled else 0.0)
-		sm.set_shader_parameter("actor_emission_operator", bm.emission_operator)
-		sm.set_shader_parameter("actor_ao_tex", bm.orm_texture if orm else bm.ao_texture)
-		sm.set_shader_parameter("actor_has_ao", orm or (bm.ao_enabled and bm.ao_texture != null))
-		sm.set_shader_parameter("actor_ao_channel", BaseMaterial3D.TEXTURE_CHANNEL_RED if orm else bm.ao_texture_channel)
-		sm.set_shader_parameter("actor_ao_light_affect", bm.ao_light_affect)
+		var src_orm: Texture2D = bm.orm_texture if orm else null
+		_set_water_uniforms(sm, {
+			"actor_material": true,
+			"has_normal": bm.normal_enabled and bm.normal_texture != null,
+			"normal_tex": bm.normal_texture,
+			"actor_roughness": 1.0 if is_orm else bm.roughness,
+			"actor_metallic": 1.0 if is_orm else bm.metallic,
+			"actor_specular": bm.metallic_specular,
+			"actor_normal_scale": bm.normal_scale,
+			"actor_alpha_hash_scale": bm.alpha_hash_scale,
+			"actor_metallic_tex": src_orm if orm else bm.metallic_texture,
+			"actor_has_metallic_tex": orm or bm.metallic_texture != null,
+			"actor_metallic_channel": BaseMaterial3D.TEXTURE_CHANNEL_BLUE if orm else bm.metallic_texture_channel,
+			"actor_roughness_tex": src_orm if orm else bm.roughness_texture,
+			"actor_has_roughness_tex": orm or bm.roughness_texture != null,
+			"actor_roughness_channel": BaseMaterial3D.TEXTURE_CHANNEL_GREEN if orm else bm.roughness_texture_channel,
+			"actor_emission_tex": bm.emission_texture,
+			"actor_has_emission_tex": bm.emission_texture != null,
+			"actor_emission": bm.emission if bm.emission_enabled else Color.BLACK,
+			"actor_emission_energy": bm.emission_energy_multiplier if bm.emission_enabled else 0.0,
+			"actor_emission_operator": bm.emission_operator,
+			"actor_ao_tex": src_orm if orm else bm.ao_texture,
+			"actor_has_ao": orm or (bm.ao_enabled and bm.ao_texture != null),
+			"actor_ao_channel": BaseMaterial3D.TEXTURE_CHANNEL_RED if orm else bm.ao_texture_channel,
+			"actor_ao_light_affect": bm.ao_light_affect,
+		})
 
 	func _actor_shader_exposure_binding(mat: ShaderMaterial) -> String:
 		if mat.shader == null:
@@ -251,38 +256,32 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 		return sm
 
 	func _apply_aerial_params_to_mat(sm: ShaderMaterial) -> void:
-		sm.set_shader_parameter("uCloudCoverage", _look.clouds.coverage)
-		sm.set_shader_parameter("uSkyIrradiance", Vector3(_look.skyBounceRgb[0], _look.skyBounceRgb[1], _look.skyBounceRgb[2]))
-		sm.set_shader_parameter("uDaylight", clampf((rad_to_deg(asin(_aerial_sun_dir.y)) + 6.0) / 24.0, 0, 1))
-		sm.set_shader_parameter("sun_dir", _aerial_sun_dir)
-		sm.set_shader_parameter("sun_color", _aerial_sun_color)
-		sm.set_shader_parameter("sky_color", _aerial_sky_color)
-		sm.set_shader_parameter("horizon_color", _aerial_horizon_color)
-		sm.set_shader_parameter("aerial_horizon_base", _aerial_horizon_base)
-		sm.set_shader_parameter("aerial_horizon_rayleigh", _aerial_horizon_rayleigh)
-		sm.set_shader_parameter("aerial_horizon_mie", _aerial_horizon_mie)
-		sm.set_shader_parameter("aerial_upper_rayleigh", _aerial_upper_rayleigh)
-		sm.set_shader_parameter("fog_density", _aerial_fog_density)
-		sm.set_shader_parameter("block_light_rgb", _rgb8(_look.blockLightRgb))
-		sm.set_shader_parameter("block_light_gain", _block_gain)
-		sm.set_shader_parameter("stage_light_scale", _stage_scale)
-		sm.set_shader_parameter("fog_height_falloff", _look.fogHeightFalloff)
-		sm.set_shader_parameter("fog_ref_y", manifest.get("seaLevel", 0.0))
 		var mist: Dictionary = _look.get("valleyMist", {})
-		sm.set_shader_parameter("valley_mist", Vector2(mist.get("altitude", 0), mist.get("density", 0) * WORLD_ATMO_TUNING.valleyMistExtinctionScale))
+		_set_water_uniforms(sm, {
+			"uCloudCoverage": _look.clouds.coverage,
+			"uSkyIrradiance": Vector3(_look.skyBounceRgb[0], _look.skyBounceRgb[1], _look.skyBounceRgb[2]),
+			"uDaylight": clampf((rad_to_deg(asin(_aerial_sun_dir.y)) + 6.0) / 24.0, 0, 1),
+			"sun_dir": _aerial_sun_dir, "sun_color": _aerial_sun_color,
+			"sky_color": _aerial_sky_color, "horizon_color": _aerial_horizon_color,
+			"aerial_horizon_base": _aerial_horizon_base,
+			"aerial_horizon_rayleigh": _aerial_horizon_rayleigh,
+			"aerial_horizon_mie": _aerial_horizon_mie,
+			"aerial_upper_rayleigh": _aerial_upper_rayleigh,
+			"fog_density": _aerial_fog_density,
+			"block_light_rgb": _rgb8(_look.blockLightRgb),
+			"block_light_gain": _block_gain, "stage_light_scale": _stage_scale,
+			"fog_height_falloff": _look.fogHeightFalloff,
+			"fog_ref_y": manifest.get("seaLevel", 0.0),
+			"valley_mist": Vector2(mist.get("altitude", 0), mist.get("density", 0) * WORLD_ATMO_TUNING.valleyMistExtinctionScale),
+		})
 		if sm.has_meta("ashfox_flora_amp"):
 			sm.set_shader_parameter("flora_amp", clampf(float(sm.get_meta("ashfox_flora_amp")) * _wind_speed, 0.0, WEATHER_TUNING.floraMaxAmp))
 
 	func _apply_wetness_params_to_mat(sm: ShaderMaterial) -> void:
-		sm.set_shader_parameter("uAshfoxRainIntensity", _wet_rain_intensity)
-		sm.set_shader_parameter("uAshfoxSurfaceWetness", _wet_surface)
-		sm.set_shader_parameter("uAshfoxPuddleCoverage", _wet_puddle)
-		sm.set_shader_parameter("uAshfoxRippleTime", _wet_ripple_time)
+		_set_water_uniforms(sm, {"uAshfoxRainIntensity": _wet_rain_intensity, "uAshfoxSurfaceWetness": _wet_surface, "uAshfoxPuddleCoverage": _wet_puddle, "uAshfoxRippleTime": _wet_ripple_time})
 
 	func _apply_shore_params_to_mat(sm: ShaderMaterial) -> void:
-		sm.set_shader_parameter("shore_map", _shore_tex)
-		sm.set_shader_parameter("shore_bounds", _shore_bounds)
-		sm.set_shader_parameter("shore_range", _shore_range)
+		_set_water_uniforms(sm, {"shore_map": _shore_tex, "shore_bounds": _shore_bounds, "shore_range": _shore_range})
 
 	func _bind_water_receiver(sm: ShaderMaterial) -> void:
 		_bind_sub_shader_params(sm)
@@ -321,13 +320,6 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 
 	func _push_water_param(param: String, val: Variant) -> void:
 		_deliver(_water_shader_mats, Callable(), param, val)
-
-	static func _apply_subterranean_params_to_mat(sm: ShaderMaterial, info: Dictionary) -> void:
-		sm.set_shader_parameter("sub_opening_count", info["oc"])
-		sm.set_shader_parameter("sub_openings", info["openings"])
-		sm.set_shader_parameter("sub_zone_count", info["zc"])
-		sm.set_shader_parameter("sub_zones_xz", info["xz"])
-		sm.set_shader_parameter("sub_zones_y", info["y"])
 
 # @ashfox:terrain
 # @ashfox:adapter-world-end

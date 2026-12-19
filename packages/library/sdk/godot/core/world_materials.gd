@@ -5,7 +5,8 @@
 		_water_meshes.append(mi)
 
 	func _bind_sub_shader_params(mat: Material) -> void:
-		if mat is ShaderMaterial: _apply_subterranean_params_to_mat(mat as ShaderMaterial, _sub_shader_uniforms)
+		if mat is ShaderMaterial:
+			_set_water_uniforms(mat, {"sub_opening_count": _sub_shader_uniforms["oc"], "sub_openings": _sub_shader_uniforms["openings"], "sub_zone_count": _sub_shader_uniforms["zc"], "sub_zones_xz": _sub_shader_uniforms["xz"], "sub_zones_y": _sub_shader_uniforms["y"]})
 
 	func _track_water_mat(mat: Material) -> void:
 		if not (mat is ShaderMaterial or mat is BaseMaterial3D): return
@@ -59,8 +60,9 @@
 			else:
 				_shared_chunk_mats.erase(key)
 
-	func _track_flora_mat(mat: Material, owned: Dictionary) -> void:
+	func _track_flora_mat(mat: Material, owned: Dictionary, track_point: bool = false) -> void:
 		if not mat is ShaderMaterial: return
+		if track_point: _track_point_receiver(mat)
 		_retain_material(owned, mat)
 		if not _flora_slots.has(mat):
 			_flora_slots[mat] = _flora_mats.size()
@@ -138,15 +140,10 @@
 				mat = _shared_chunk_mats[key]
 			if mat is ShaderMaterial:
 				node.material_override = mat
-				_track_scatter_material(mat, owned)
+				_track_flora_mat(mat, owned, true)
 		node.set_instance_shader_parameter("scatter_instance_buffer", true)
 		if AshfoxWorldBatch.is_under_lod_tier(node, null, 2):
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-
-	func _track_scatter_material(mat: Material, owned: Dictionary) -> void:
-		if mat is ShaderMaterial:
-			_track_point_receiver(mat)
-			_track_flora_mat(mat, owned)
 
 	func _index_and_share_scope(scope: Node, water_out: Array, flora_out: Dictionary, caster_ids: Array = []) -> void:
 		if scope == null:
@@ -218,10 +215,7 @@
 				var key := _bind_flora_surface(mi, s, mat, scatter, is_ground_flora, is_leaf_block)
 				if not key.is_empty():
 					_retain_material(owned, key)
-				if scatter:
-					_track_scatter_material(_surface_mat(mi, s), owned)
-				else:
-					_track_flora_mat(_surface_mat(mi, s), owned)
+				_track_flora_mat(_surface_mat(mi, s), owned, scatter)
 			else:
 				_bind_lit_surface(mi, s, role, mat, owned)
 			_bind_sub_shader_params(mi.get_active_material(s))

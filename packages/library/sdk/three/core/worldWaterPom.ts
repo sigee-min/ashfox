@@ -48,29 +48,30 @@ function getScratch2dContext(
   height: number,
 ): OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null {
   if (typeof OffscreenCanvas !== 'undefined') {
-    if (!(scratchCanvas instanceof OffscreenCanvas)) {
+    if (!(scratchCanvas instanceof OffscreenCanvas))
       scratchCanvas = new OffscreenCanvas(width, height);
-    } else if (scratchCanvas.width !== width || scratchCanvas.height !== height) {
-      scratchCanvas.width = width;
-      scratchCanvas.height = height;
-    }
-    const ctx = scratchCanvas.getContext('2d', { willReadFrequently: true });
-    if (ctx) {
-      ctx.clearRect(0, 0, width, height);
-      return ctx;
-    }
+  } else if (typeof document !== 'undefined') {
+    if (!(scratchCanvas instanceof HTMLCanvasElement))
+      scratchCanvas = document.createElement('canvas');
+  } else {
+    return null;
   }
-  if (typeof document === 'undefined') return null;
-  if (!(scratchCanvas instanceof HTMLCanvasElement))
-    scratchCanvas = document.createElement('canvas');
   if (scratchCanvas.width !== width || scratchCanvas.height !== height) {
     scratchCanvas.width = width;
     scratchCanvas.height = height;
   }
   const ctx = scratchCanvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) return null;
-  ctx.clearRect(0, 0, width, height);
-  return ctx;
+  if (ctx) {
+    ctx.clearRect(0, 0, width, height);
+    return ctx;
+  }
+  if (typeof document === 'undefined' || scratchCanvas instanceof HTMLCanvasElement) return null;
+  scratchCanvas = document.createElement('canvas');
+  scratchCanvas.width = width;
+  scratchCanvas.height = height;
+  const domCtx = scratchCanvas.getContext('2d', { willReadFrequently: true });
+  domCtx?.clearRect(0, 0, width, height);
+  return domCtx;
 }
 
 function terrainImage(tex: THREE.Texture, meta: AshfoxTerrainArrayMeta) {
@@ -283,17 +284,10 @@ function patchTerrainProgram(
 
 function isPomExcludedNode(obj: THREE.Object3D): boolean {
   for (let cur: THREE.Object3D | null = obj; cur; cur = cur.parent) {
-    const role = (cur.userData as { ashfoxRole?: unknown } | undefined)?.ashfoxRole;
-    if (role === 'horizon') return true;
+    if ((cur.userData as { ashfoxRole?: unknown } | undefined)?.ashfoxRole === 'horizon')
+      return true;
   }
   return false;
-}
-
-function findOwnerBaseTex(owners: Map<string, THREE.Texture>): THREE.Texture | null {
-  for (const [key, val] of owners) {
-    if (key.startsWith('terrain_base|')) return val;
-  }
-  return null;
 }
 
 function retainMapWithUvTransform(
@@ -302,12 +296,9 @@ function retainMapWithUvTransform(
 ): THREE.Texture | null {
   if (!ownerBase) return null;
   if (
-    src.offset.x === ownerBase.offset.x &&
-    src.offset.y === ownerBase.offset.y &&
-    src.repeat.x === ownerBase.repeat.x &&
-    src.repeat.y === ownerBase.repeat.y &&
-    src.center.x === ownerBase.center.x &&
-    src.center.y === ownerBase.center.y &&
+    src.offset.equals(ownerBase.offset) &&
+    src.repeat.equals(ownerBase.repeat) &&
+    src.center.equals(ownerBase.center) &&
     src.rotation === ownerBase.rotation &&
     src.channel === ownerBase.channel
   ) {
@@ -330,12 +321,17 @@ function disposeDuplicateAtlasTextures(
   worldRoot: THREE.Object3D | null,
   protectedResources: ReadonlySet<unknown>,
 ): void {
-  if (!worldRoot) return;
-  const owners = (worldRoot.userData as { __ashfoxArrOwners?: Map<string, THREE.Texture> })
-    .__ashfoxArrOwners;
-  if (!owners || owners.size === 0) return;
+  const owners = (worldRoot?.userData as { __ashfoxArrOwners?: Map<string, THREE.Texture> })
+    ?.__ashfoxArrOwners;
+  if (!owners?.size) return;
   const ownerSet = new Set(owners.values());
-  const ownerBase = findOwnerBaseTex(owners);
+  let ownerBase: THREE.Texture | null = null;
+  for (const [key, val] of owners) {
+    if (key.startsWith('terrain_base|')) {
+      ownerBase = val;
+      break;
+    }
+  }
   for (const slot of TERRAIN_ATLAS_SLOTS) {
     const tex = std[slot];
     if (!tex || !tex.isTexture || ownerSet.has(tex) || protectedResources.has(tex)) continue;
@@ -394,66 +390,13 @@ interface TerrainMaterialUses {
   readonly protectedResources: Set<unknown>;
 }
 
-function applyReplacements(
-  uses: TerrainMaterialUses,
-  replacements: Map<THREE.Material, THREE.Material>,
-) {
-  if (!replacements.size) return;
-  for (const mesh of uses.meshes) {
-    const source = mesh.material;
-    if (Array.isArray(source)) {
-      const bounded = hasAtlasBounds(mesh);
-      const replacement = (mat: THREE.Material) =>
-        bounded || uses.terrain.has(mat) ? replacements.get(mat) : undefined;
-      if (source.some(replacement)) mesh.material = source.map((mat) => replacement(mat) ?? mat);
-    } else {
-      const next = replacements.get(source);
-      if (next) mesh.material = next;
-    }
-  }
-  for (const mat of replacements.keys()) if (!uses.excluded.has(mat)) mat.dispose();
-}
-
-function collectProtectedTextures(mat: THREE.Material, textures: Set<unknown>): void {
-  const std = mat as THREE.MeshStandardMaterial;
-  for (const slot of TERRAIN_ATLAS_SLOTS) {
-    const texture = std[slot];
-    if (texture?.isTexture) textures.add(texture).add(texture.image);
-  }
-  const extraNormal = (mat.userData as { __ashfoxNormalTex?: THREE.Texture }).__ashfoxNormalTex;
-  if (extraNormal?.isTexture) textures.add(extraNormal).add(extraNormal.image);
-}
-
-function collectMaterialUse(
-  uses: TerrainMaterialUses,
-  mesh: THREE.Mesh,
-  mat: THREE.Material,
-  excluded: boolean,
-): void {
-  const surface = atlasSurface(mat);
-  const isTerrain =
-    !surface && Boolean((mat.userData as { ashfoxTerrainArray?: unknown }).ashfoxTerrainArray);
-  if (excluded || !isTerrain) collectProtectedTextures(mat, uses.protectedResources);
-  if (excluded) {
-    uses.excluded.add(mat);
-    return;
-  }
-  if (mat.blending === THREE.AdditiveBlending) return;
-  if (!isTerrain && (!validPomDepth(mat.userData.pomDepthM) || !hasAtlasBounds(mesh))) {
-    unbindAtlasPom(mat);
-    uses.excluded.add(mat);
-    return;
-  }
-  if (surface) bindAtlasLayers(mesh, surface);
-  const group = isTerrain ? uses.terrain : uses.atlas;
-  group.add(mat);
-  uses.meshes.add(mesh);
-}
-
-function collectTerrainMaterialUses(
+/** Binds atlas relief, terrain array POM and physical surface optics, excluding horizon nodes. */
+export function bindWorldRootPom(
   root: THREE.Object3D,
+  worldRoot: THREE.Object3D | null = root,
+  options?: BindWorldPomOptions,
   meshes?: readonly THREE.Mesh[],
-): TerrainMaterialUses {
+): void {
   const uses: TerrainMaterialUses = {
     atlas: new Set(),
     terrain: new Set(),
@@ -462,23 +405,36 @@ function collectTerrainMaterialUses(
     protectedResources: new Set(),
   };
   for (const mesh of meshes ?? collectRootMeshes(root)) {
-    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     const excluded = isPomExcludedNode(mesh);
-    for (const mat of materials) {
-      if (mat) collectMaterialUse(uses, mesh, mat, excluded);
+    for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      if (!mat) continue;
+      const surface = atlasSurface(mat);
+      const isTerrain =
+        !surface && Boolean((mat.userData as { ashfoxTerrainArray?: unknown }).ashfoxTerrainArray);
+      if (excluded || !isTerrain) {
+        const std = mat as THREE.MeshStandardMaterial;
+        for (const slot of TERRAIN_ATLAS_SLOTS) {
+          const t = std[slot];
+          if (t?.isTexture) uses.protectedResources.add(t).add(t.image);
+        }
+        const extra = (mat.userData as { __ashfoxNormalTex?: THREE.Texture }).__ashfoxNormalTex;
+        if (extra?.isTexture) uses.protectedResources.add(extra).add(extra.image);
+      }
+      if (excluded) {
+        uses.excluded.add(mat);
+        continue;
+      }
+      if (mat.blending === THREE.AdditiveBlending) continue;
+      if (!isTerrain && (!validPomDepth(mat.userData.pomDepthM) || !hasAtlasBounds(mesh))) {
+        unbindAtlasPom(mat);
+        uses.excluded.add(mat);
+        continue;
+      }
+      if (surface) bindAtlasLayers(mesh, surface);
+      (isTerrain ? uses.terrain : uses.atlas).add(mat);
+      uses.meshes.add(mesh);
     }
   }
-  return uses;
-}
-
-/** Binds atlas relief, terrain array POM and physical surface optics, excluding horizon nodes. */
-export function bindWorldRootPom(
-  root: THREE.Object3D,
-  worldRoot: THREE.Object3D | null = root,
-  options?: BindWorldPomOptions,
-  meshes?: readonly THREE.Mesh[],
-): void {
-  const uses = collectTerrainMaterialUses(root, meshes);
   const replacements = new Map<THREE.Material, THREE.Material>();
   for (const mat of uses.atlas) {
     const source = uses.excluded.has(mat) ? mat.clone() : mat;
@@ -492,5 +448,18 @@ export function bindWorldRootPom(
     const physical = bindWorldMaterialPom(mat, worldRoot, options, uses.protectedResources);
     if (physical !== mat) replacements.set(mat, physical);
   }
-  applyReplacements(uses, replacements);
+  if (!replacements.size) return;
+  for (const mesh of uses.meshes) {
+    const source = mesh.material;
+    if (Array.isArray(source)) {
+      const bounded = hasAtlasBounds(mesh);
+      const rep = (mat: THREE.Material) =>
+        bounded || uses.terrain.has(mat) ? replacements.get(mat) : undefined;
+      if (source.some(rep)) mesh.material = source.map((mat) => rep(mat) ?? mat);
+    } else {
+      const next = replacements.get(source);
+      if (next) mesh.material = next;
+    }
+  }
+  for (const mat of replacements.keys()) if (!uses.excluded.has(mat)) mat.dispose();
 }

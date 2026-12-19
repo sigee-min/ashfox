@@ -329,24 +329,14 @@
         private void PushWaterAtmosphere()
         {
             ApplyWaterAtmosphere(_waterMaterial);
-            for (int i = _waterMaterials.Count - 1; i >= 0; i--)
-            {
-                var m = _waterMaterials[i];
-                if (m == null) { _waterMaterials.RemoveAt(i); continue; }
-                ApplyWaterAtmosphere(m);
-            }
+            ForEachLiveMaterial(_waterMaterials, ApplyWaterAtmosphere);
         }
         private void PushWaterFloat(string prop, float val, Camera camera)
         {
             Shader.SetGlobalFloat(prop, val);
             if (_waterMaterial != null && _waterMaterial.HasProperty(prop)) _waterMaterial.SetFloat(prop, val);
             if (!HasVisibleWaterInFrustum(camera)) return;
-            for (int i = _waterMaterials.Count - 1; i >= 0; i--)
-            {
-                var m = _waterMaterials[i];
-                if (m == null) { _waterMaterials.RemoveAt(i); continue; }
-                if (m.HasProperty(prop)) m.SetFloat(prop, val);
-            }
+            ForEachLiveMaterial(_waterMaterials, m => { if (m.HasProperty(prop)) m.SetFloat(prop, val); });
         }
         public static void ConfigureInteriorPropCulling(Camera cam)
         {
