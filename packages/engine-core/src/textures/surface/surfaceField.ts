@@ -383,21 +383,23 @@ export const surfaceSampler = (
   blocks: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
 ) => {
   for (const layer of recipe.layers) validateLayer(layer);
-  const overhangIndices = recipe.layers
-    .map((layer, index) => (layer.kernel === 'overhang' ? index : -1))
-    .filter((index) => index >= 0);
-  if (overhangIndices.length > 1) throw new RangeError('overhang cannot be composed recursively');
+  const overhangCount = recipe.layers.filter((layer) => layer.kernel === 'overhang').length;
+  if (overhangCount > 1) throw new RangeError('overhang cannot be composed recursively');
+
+  const layers = recipe.layers.filter(
+    (layer) => !(layer.kernel === 'overhang' && layer.amount <= 0),
+  );
+  const overhangIdx = layers.findIndex((layer) => layer.kernel === 'overhang');
 
   const colors = recipe.ramp.map((c) => toLinear(srgbFromHex(c)));
   const { base, from_height } = recipe.roughness;
   const quantizeSteps =
     blocks.maxColors === DEFAULT_ASHFOX_SETTINGS.blocks.maxColors ? 0 : blocks.maxColors - 1;
 
-  if (overhangIndices.length === 1) {
-    const overhangIdx = overhangIndices[0]!;
-    const overhangLayer = recipe.layers[overhangIdx]!;
+  if (overhangIdx >= 0) {
+    const overhangLayer = layers[overhangIdx]!;
     const overhangSeed = recipe.seed + overhangIdx * 103;
-    const turfLayers = recipe.layers.filter((l) => l.kernel !== 'overhang' && l.amount > 0);
+    const turfLayers = layers.filter((l) => l.kernel !== 'overhang' && l.amount > 0);
     const hasCustomTurf = turfLayers.length > 0;
     const turfSample = hasCustomTurf
       ? heightSampler(turfLayers, recipe.seed, recipe.size, recipe.contrast, blocks)
@@ -448,7 +450,7 @@ export const surfaceSampler = (
     };
   }
 
-  const sample = heightSampler(recipe.layers, recipe.seed, recipe.size, recipe.contrast, blocks);
+  const sample = heightSampler(layers, recipe.seed, recipe.size, recipe.contrast, blocks);
   return (u: number, v: number) => {
     const height = sample(u, v);
     return {
