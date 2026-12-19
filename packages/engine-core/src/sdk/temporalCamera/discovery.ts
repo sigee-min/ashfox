@@ -41,10 +41,15 @@ const discoverUnder = (
   const seenSymbols = new Set<string>();
   for (const module of LOOK_PHASE2_MODULES) {
     const prefix = prefixForModule(module);
-    const matching = keys
-      .filter((key) => key.startsWith(prefix) && matchesExt(key, extensions))
+    const underPrefix = keys
+      .filter((key) => key.startsWith(prefix))
       .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-    for (const key of matching) {
+    for (const key of underPrefix) {
+      if (!matchesExt(key, extensions)) {
+        throw new Error(
+          `Unexpected Phase 2 producer file "${key}" (expected ${extensions.join(', ')})`,
+        );
+      }
       const relativePath = key.slice(prefix.length);
       const content = readEmbeddedSource(key);
       if (content.trim().length === 0) {

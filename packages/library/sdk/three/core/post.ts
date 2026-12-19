@@ -192,6 +192,9 @@ const makePostPassMaterial = (
     toneMapped: false,
   });
 
+const DEFAULT_ENV_HORIZON = new THREE.Color(0.28, 0.36, 0.48);
+const DEFAULT_ENV_ZENITH = new THREE.Color(0.08, 0.14, 0.28);
+
 /** Reusable zero-alloc-per-frame Look C post graph for Three.js WebGL2. */
 export class AshfoxPostGraph {
   private readonly sections: Record<string, string>;
@@ -252,9 +255,11 @@ export class AshfoxPostGraph {
   private readonly savedMats: (THREE.Material | THREE.Material[])[] = [];
   private readonly hiddenObjects: THREE.Object3D[] = [];
   private readonly uiObjects: THREE.Object3D[] = [];
+  private readonly uiKeep = new Set<THREE.Object3D>();
+  private readonly uiRoots = new Set<THREE.Object3D>();
   private readonly clearColorTmp = new THREE.Color();
-  private readonly envHorizonTmp = new THREE.Color(0.28, 0.36, 0.48);
-  private readonly envZenithTmp = new THREE.Color(0.08, 0.14, 0.28);
+  private readonly envHorizonTmp = new THREE.Color().copy(DEFAULT_ENV_HORIZON);
+  private readonly envZenithTmp = new THREE.Color().copy(DEFAULT_ENV_ZENITH);
   private readonly invProjTmp = new THREE.Matrix4();
   private readonly savedCameraProj = new THREE.Matrix4();
   private readonly savedCameraInvProj = new THREE.Matrix4();
@@ -847,11 +852,21 @@ export class AshfoxPostGraph {
 
   private resolveUiObjects(scene: THREE.Scene): void {
     this.uiObjects.length = 0;
-    scene.traverse((obj) => {
-      if (obj.visible && (obj.userData as { ashfoxUi?: boolean }).ashfoxUi === true) {
+    this.uiRoots.clear();
+    const visit = (obj: THREE.Object3D): void => {
+      if (!obj.visible) return;
+      if ((obj.userData as { ashfoxUi?: boolean }).ashfoxUi === true) {
         this.uiObjects.push(obj);
+        this.uiRoots.add(obj);
+        return;
       }
-    });
+      for (let i = 0; i < obj.children.length; i += 1) {
+        visit(obj.children[i]!);
+      }
+    };
+    for (let i = 0; i < scene.children.length; i += 1) {
+      visit(scene.children[i]!);
+    }
   }
 
   private resolveAutoExposureConfig(
@@ -946,26 +961,39 @@ export class AshfoxPostGraph {
     const prevToneMapping = this.renderer.toneMapping;
     const prevExposure = this.renderer.toneMappingExposure;
 
-    const histReset = shouldResetPostHistory({
-      historyValid: options?.historyValid ?? this.historyHasData,
+    const frameReset = shouldResetPostHistory({
+      historyValid: options?.historyValid ?? true,
       resized,
       tierChanged: false,
       cameraCut: Boolean(options?.cameraCut),
       worldChanged,
       invalidHistory: Boolean(options?.invalidHistory),
     });
-    if (histReset && (this.historyHasData || this.taaHistoryHasData)) this.historyResets += 1;
+    if (frameReset) {
+      if (this.historyHasData || this.taaHistoryHasData || this.exposureHasData) {
+        this.historyResets += 1;
+      }
+      this.historyHasData = false;
+      this.taaHistoryHasData = false;
+      this.exposureHasData = false;
+    }
+    if (!spec.enabled || !useSsr) this.historyHasData = false;
+    if (!spec.enabled || !useTaa) this.taaHistoryHasData = false;
+    if (!spec.enabled || !useAutoExposure) this.exposureHasData = false;
+    const ssrReset = frameReset || !this.historyHasData;
+    const taaReset = frameReset || !this.taaHistoryHasData;
+    const resetMotion = frameReset || (!this.historyHasData && !this.taaHistoryHasData);
 
     // Save unjittered camera projection & view-projection before applying sub-pixel Halton jitter.
     this.savedCameraProj.copy(camera.projectionMatrix);
     this.savedCameraInvProj.copy(camera.projectionMatrixInverse);
     this.currUnjitteredViewProj.multiplyMatrices(this.savedCameraProj, camera.matrixWorldInverse);
-    if (histReset || !this.taaHistoryHasData) {
+    if (resetMotion) {
       this.prevUnjitteredViewProj.copy(this.currUnjitteredViewProj);
     }
 
     const activeJitterIndex = useTaa ? this.frameIndex : 0;
-    if (useTaa && camSpec.jitterFrames > 0 && !histReset) {
+    if (useTaa && camSpec.jitterFrames > 0 && !taaReset) {
       const [jx, jy] = jitterOffsetPx(activeJitterIndex, camSpec.jitterFrames);
       this.jitterUv.set(jx / width, jy / height);
       camera.projectionMatrix.elements[8] += (2 * jx) / width;
@@ -1047,7 +1075,7 @@ export class AshfoxPostGraph {
         options?.puddleCoverage ?? 0,
         windTime,
         waveTime,
-        histReset,
+        resetMotion,
       );
       passesExecuted += 1;
 
@@ -1100,11 +1128,11 @@ export class AshfoxPostGraph {
         su.uInvProj!.value = this.invProjTmp;
         su.uSteps!.value = spec.ssrSteps;
         su.uMaxDistM!.value = spec.ssrMaxDistM;
-        su.uHistoryValid!.value = histReset ? 0 : 1;
+        su.uHistoryValid!.value = ssrReset ? 0 : 1;
         su.uHistoryAlpha!.value = spec.historyAlpha;
         su.uUseHistory!.value = useHistory ? 1 : 0;
-        if (options?.envHorizon) (su.uEnvHorizon!.value as THREE.Color).copy(options.envHorizon);
-        if (options?.envZenith) (su.uEnvZenith!.value as THREE.Color).copy(options.envZenith);
+        (su.uEnvHorizon!.value as THREE.Color).copy(options?.envHorizon ?? DEFAULT_ENV_HORIZON);
+        (su.uEnvZenith!.value as THREE.Color).copy(options?.envZenith ?? DEFAULT_ENV_ZENITH);
         this.drawQuad(this.ssrMat, writeHist);
         this.historyRead = 1 - this.historyRead;
         this.historyHasData = true;
@@ -1112,7 +1140,7 @@ export class AshfoxPostGraph {
       }
 
       // 5. Luminance metering pyramid (64->16->4) & inline 4x4->1x1 asymmetric exposure adaptation.
-      const expRes = this.runAutoExposure(useAutoExposure, ev, dtSeconds, histReset, aeConfig);
+      const expRes = this.runAutoExposure(useAutoExposure, ev, dtSeconds, frameReset, aeConfig);
       passesExecuted += expRes.passes;
 
       // 6. Temporal HDR resolve (unjittered + Catmull-Rom + YCoCg variance clamp + reactive weights).
@@ -1125,7 +1153,7 @@ export class AshfoxPostGraph {
         tu.uDepthNormalTex!.value = dnTex;
         tu.uVelocityTex!.value = velTex;
         tu.uExposureTex!.value = expRes.tex;
-        tu.uHistoryValid!.value = histReset || !this.taaHistoryHasData ? 0 : 1;
+        tu.uHistoryValid!.value = taaReset ? 0 : 1;
         tu.uBaseAlpha!.value = camSpec.taaBaseAlpha;
         tu.uUseTaa!.value = 1;
         this.drawQuad(this.taaMat, writeTaa);
@@ -1237,12 +1265,27 @@ export class AshfoxPostGraph {
       const prevAutoClear = this.renderer.autoClear;
       this.renderer.autoClear = false;
       this.hiddenObjects.length = 0;
-      for (let i = 0; i < scene.children.length; i += 1) {
-        const child = scene.children[i]!;
-        if (child.visible && (child.userData as { ashfoxUi?: boolean }).ashfoxUi !== true) {
-          this.hiddenObjects.push(child);
-          child.visible = false;
+      this.uiKeep.clear();
+      for (let i = 0; i < this.uiObjects.length; i += 1) {
+        let cur: THREE.Object3D | null = this.uiObjects[i]!;
+        while (cur && cur !== scene) {
+          this.uiKeep.add(cur);
+          cur = cur.parent;
         }
+      }
+      const hideNonUi = (obj: THREE.Object3D): void => {
+        if (!obj.visible || this.uiRoots.has(obj)) return;
+        if (!this.uiKeep.has(obj)) {
+          this.hiddenObjects.push(obj);
+          obj.visible = false;
+          return;
+        }
+        for (let i = 0; i < obj.children.length; i += 1) {
+          hideNonUi(obj.children[i]!);
+        }
+      };
+      for (let i = 0; i < scene.children.length; i += 1) {
+        hideNonUi(scene.children[i]!);
       }
       try {
         this.renderer.render(scene, camera);
@@ -1250,6 +1293,9 @@ export class AshfoxPostGraph {
         for (let i = 0; i < this.hiddenObjects.length; i += 1) {
           this.hiddenObjects[i]!.visible = true;
         }
+        this.hiddenObjects.length = 0;
+        this.uiKeep.clear();
+        this.uiRoots.clear();
         this.renderer.autoClear = prevAutoClear;
       }
     }

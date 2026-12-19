@@ -160,6 +160,44 @@ assert.equal(floraCoverage(LOOK_QUALITY_TIERS.high, 2), true);
   for (const s of [three, gd.content, cs.content]) {
     assert.ok(syms.every((k) => s.includes(`ashfoxPost${k}`)) && !s.includes('ashfoxMulMat4Vec4'));
   }
+  // 1c. Phase 2 producer discovery: 0/1/multi order, consumption, removal & fail-closed errors.
+  const host = globalThis as { ASHFOX_SDK_LIBRARY?: Readonly<Record<string, string | undefined>> };
+  const baseLib = host.ASHFOX_SDK_LIBRARY!;
+  const withLib = (extra: Record<string, string | undefined>, fn: () => void): void => {
+    host.ASHFOX_SDK_LIBRARY = { ...baseLib, ...extra };
+    try {
+      fn();
+    } finally {
+      host.ASHFOX_SDK_LIBRARY = baseLib;
+    }
+  };
+  const sh = (m: string, f: string): string => `three/adapters/v185/shaders/${m}/${f}`;
+  const emit3 = (): string =>
+    generateRuntimeSdk('three', ['m']).find((f) => f.fileName === 'ashfox-three.ts')!.content;
+  assert.ok(!emit3().includes('ashfoxP2Shader_'));
+  const order = ['voxelGi', 'sunVisibility', 'depthSurface', 'temporalCamera'] as const;
+  withLib({ [sh('voxelGi', 'gi.glsl')]: '/*gi*/' }, () =>
+    assert.ok(emit3().includes('ashfoxP2Shader_voxelGi_gi') && emit3().includes('/*gi*/')),
+  );
+  assert.ok(!emit3().includes('ashfoxP2Shader_voxelGi_gi'));
+  withLib(
+    Object.fromEntries([...order].reverse().map((m, i) => [sh(m, 'p.glsl'), `/*p${i}*/`])),
+    () => {
+      const out = emit3();
+      const idx = order.map((m) => out.indexOf(`ashfoxP2Shader_${m}_p`));
+      assert.ok(idx.every((v, i) => v >= 0 && (i === 0 || v > idx[i - 1]!)));
+      assert.ok([0, 1, 2, 3].every((i) => out.includes(`/*p${i}*/`)));
+    },
+  );
+  for (const [extra, re] of [
+    [{ [sh('voxelGi', 'a-b.glsl')]: 'x', [sh('voxelGi', 'a_b.glsl')]: 'y' }, /Duplicate Phase 2/],
+    [{ [sh('voxelGi', 'empty.glsl')]: '   ' }, /Empty Phase 2/],
+    [{ [sh('voxelGi', 'miss.glsl')]: undefined }, /Missing SDK library file/],
+    [{ [sh('voxelGi', 'bad.txt')]: 'x' }, /Unexpected Phase 2/],
+    [{ 'three/core/voxelGi/bad.glsl': 'x' }, /Unexpected Phase 2/],
+  ] as [Record<string, string | undefined>, RegExp][]) {
+    withLib(extra, () => assert.throws(emit3, re));
+  }
 }
 
 // 2. Real Chrome WebGL2 execution of shipped terrainPom.core.glsl + Three.js POM & flora binding.
@@ -184,7 +222,10 @@ registerTest(
       `vec4(ashfoxPostMotionUv(vec4(0.0, 0.0, 0.5, 1.0), vec4(0.2, -0.4, 0.5, 1.0)), ashfoxPostTargetEv(log(0.18), 0.18, 0.0, -4.0, 4.0), ashfoxPostTargetEv(10.0, 0.18, 0.0, -4.0, 4.0))`,
     ];
     const pomGlsl = emitGlslCore('noise', 'surface', 'terrainPom');
-    const [sRows, cRows, pRows] = await runWebgl2Probes([
+    const deformFn = readRepo('packages/library/sdk/three/adapters/v185/shaders/post.glsl').match(
+      /vec3 ashfoxDeformOffset[\s\S]*?\n\}/,
+    )![0];
+    const [sRows, cRows, pRows, wRows] = await runWebgl2Probes([
       {
         label: 'sdkparity-pom-scalar',
         glsl: pomGlsl,
@@ -202,6 +243,14 @@ registerTest(
         glsl: emitGlslCore('post'),
         main: probeSwitch(postProbes),
         count: postProbes.length,
+      },
+      {
+        label: 'sdkparity-water-deform',
+        glsl: `const float uWindAmp = 0.0;\nconst float uIsWater = 1.0;\nconst float uWaveHeight = 1.0;\n${deformFn}`,
+        main: probeSwitch([
+          'vec4(ashfoxDeformOffset(vec3(1.0, 0.0, 1.0), vec2(0.5), 5.0, 2.0).y - ashfoxDeformOffset(vec3(1.0, 0.0, 1.0), vec2(0.5), 5.0, 0.0).y, 0.0, 0.0, 1.0)',
+        ]),
+        count: 1,
       },
     ]);
     assert.deepEqual(sRows![0]!.slice(0, 3), [1, 1, 1]);
@@ -300,6 +349,7 @@ registerTest(
 
     assert.equal(compiled.glErr, 0);
     assert.equal(compiled.threwBadDepth, true);
+    assert.ok(Math.abs(wRows![0]![0]!) > 0.1, 'water motion uses independent waveTime');
     console.log('sdkparity: cross-engine parity & real WebGL2 POM/flora/post verified');
   })(),
 );

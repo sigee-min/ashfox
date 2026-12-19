@@ -52,9 +52,11 @@ export async function run() {
   const scene = new THREE.Scene();
   const box = new THREE.Mesh(new THREE.BoxGeometry(4, 4, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.02, 0.02, 0.02) }));
   const ui = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(50, 50, 50) }));
-  ui.position.set(0, 0, 2); ui.userData.ashfoxUi = true;
-  scene.add(box, ui);
+  ui.position.set(0, 0.5, 2); ui.userData.ashfoxUi = true;
+  const uiGroup = new THREE.Group(); uiGroup.add(ui);
+  scene.add(box, uiGroup);
   graph.render(scene, cam, { autoExposure: true, taa: true, dtSeconds: 0.5, cameraCut: true, worldKey: 'w1' });
+  const uiPx = new Uint8Array(4); gl.readPixels(16, 12, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, uiPx);
   const darkEv = graph.readExposureState()?.adaptedEv ?? NaN;
   const projAfter = [...cam.projectionMatrix.elements];
   const s1 = graph.getStats();
@@ -64,9 +66,23 @@ export async function run() {
   const s2 = graph.getStats();
   graph.render(scene, cam, { autoExposure: true, taa: true, dtSeconds: 1 / 60, worldKey: 'w2' });
   const s3 = graph.getStats();
+  const draws: [string, number, ...number[]][] = [];
+  const origRender = renderer.render.bind(renderer);
+  renderer.render = (sc, cm) => {
+    const u = (sc.children[0] as THREE.Mesh | undefined)?.material as THREE.ShaderMaterial | undefined;
+    if (u?.uniforms?.uEnvHorizon) draws.push(['ssr', u.uniforms.uHistoryValid.value, ...u.uniforms.uEnvHorizon.value.toArray(), ...u.uniforms.uEnvZenith.value.toArray()]);
+    else if (u?.uniforms?.uUseTaa && u?.uniforms?.uBaseAlpha) draws.push(['taa', u.uniforms.uHistoryValid.value]);
+    return origRender(sc, cm);
+  };
+  const seq: [number, number][] = [];
+  for (const opts of [{ envHorizon: new THREE.Color(1, 0, 0), envZenith: new THREE.Color(0, 1, 0) }, { passes: { ssr: false }, cameraCut: true }, {}, {}, { invalidHistory: true }, {}, { passes: { ssr: false }, taa: true }, { passes: { ssr: false }, taa: true }]) {
+    graph.render(scene, cam, opts);
+    const st = graph.getStats(); seq.push([st.jitterIndex, st.historyResets]);
+  }
+  renderer.render = origRender;
   const glErr = gl.getError();
   graph.dispose(); renderer.dispose();
-  return { skyPixels, glErr, darkEv, brightEv, savedProj, projAfter, s1, s2, s3 };
+  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq };
 }
 `;
 
@@ -76,11 +92,14 @@ const runSkyWebgl = async (): Promise<void> => {
     glErr: number;
     darkEv: number;
     brightEv: number;
+    uiPx: number[];
     savedProj: number[];
     projAfter: number[];
     s1: { jitterFrames: number; taaActive: boolean };
     s2: { jitterIndex: number; historyResets: number };
     s3: { historyResets: number };
+    draws: [string, number, ...number[]][];
+    seq: [number, number][];
   }>(BROWSER_SKY, undefined, path.resolve(__dirname, '../support'));
   assert.equal(r.glErr, 0, 'zero WebGL2 errors during direct sky + post camera optics');
   for (const [mode, px] of Object.entries(r.skyPixels)) {
@@ -88,9 +107,24 @@ const runSkyWebgl = async (): Promise<void> => {
     assert.ok(px[0]! + px[1]! + px[2]! > 30, `sky mode ${mode} non-black`);
   }
   assert.ok(r.darkEv > 1.5 && r.brightEv < r.darkEv, 'UI excluded & adapts down on bright');
+  assert.ok(r.uiPx[0]! > 240 && r.uiPx[1]! > 240 && r.uiPx[2]! > 240, `nested ui ${r.uiPx}`);
   assert.deepEqual(r.projAfter, r.savedProj, 'camera projection restored unjittered');
   assert.ok(r.s1.taaActive && r.s1.jitterFrames === 16 && r.s2.jitterIndex === 1);
   assert.ok(r.s3.historyResets > r.s2.historyResets, 'world change resets history');
+  const ssrDraws = r.draws.filter((d) => d[0] === 'ssr');
+  assert.deepEqual(
+    ssrDraws.map((d) => d[1]),
+    [1, 0, 1, 0, 1],
+    'SSR cut/default/invalid/reuse',
+  );
+  for (const d of ssrDraws.slice(1)) {
+    assert.deepEqual(d.slice(2), [0.28, 0.36, 0.48, 0.08, 0.14, 0.28], 'default env');
+  }
+  assert.deepEqual(
+    r.draws.filter((d) => d[0] === 'taa').map((d) => d[1]),
+    [1, 0, 1, 1, 0, 1, 1, 1],
+  );
+  assert.ok(r.seq[7]![1] === r.seq[6]![1] && r.seq[7]![0] !== r.seq[6]![0], 'TAA runs w/ SSR off');
   console.log('worldpostfx: quality specs + direct WebGL2 sky + auto-exposure/TAA verified');
 };
 

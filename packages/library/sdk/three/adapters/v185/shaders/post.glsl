@@ -410,18 +410,18 @@ out vec4 vPrevClip;
 out vec3 vCurrViewDir;
 out vec3 vPrevViewDir;
 
-vec3 ashfoxDeformOffset(vec3 localPos, vec2 uvCoord, float t) {
+vec3 ashfoxDeformOffset(vec3 localPos, vec2 uvCoord, float windTime, float waveTime) {
   vec3 d = vec3(0.0);
   if (uWindAmp > 0.0001) {
     float phase = localPos.x * 0.73 + localPos.z * 0.59 + localPos.y * 0.31;
-    float sway = sin(t * 1.9 + phase) * 0.65 + sin(t * 3.1 + phase * 1.7) * 0.35;
+    float sway = sin(windTime * 1.9 + phase) * 0.65 + sin(windTime * 3.1 + phase * 1.7) * 0.35;
     float weight = clamp(uvCoord.y, 0.0, 1.0);
     d.x += sway * uWindAmp * weight;
-    d.z += cos(t * 1.5 + phase * 0.9) * uWindAmp * 0.55 * weight;
+    d.z += cos(windTime * 1.5 + phase * 0.9) * uWindAmp * 0.55 * weight;
   }
   if (uIsWater > 0.5 && uWaveHeight > 0.0001) {
     float wp = localPos.x * 0.45 + localPos.z * 0.37;
-    d.y += sin(t * 1.6 + wp) * uWaveHeight * 0.35;
+    d.y += sin(waveTime * 1.6 + wp) * uWaveHeight * 0.35;
   }
   return d;
 }
@@ -429,10 +429,11 @@ vec3 ashfoxDeformOffset(vec3 localPos, vec2 uvCoord, float t) {
 void main() {
   vUv = uv;
   vec4 baseLocalPos = vec4(position, 1.0);
-  float currT = uWindTime > 0.0 ? uWindTime : uWaveTime;
-  float prevT = uWindTime > 0.0 ? uWindPrevTime : uWavePrevTime;
-  vec4 localPos = vec4(position + ashfoxDeformOffset(position, uv, currT), 1.0);
-  vec4 prevLocalPos = vec4(position + ashfoxDeformOffset(position, uv, prevT), 1.0);
+  vec4 localPos = vec4(position + ashfoxDeformOffset(position, uv, uWindTime, uWaveTime), 1.0);
+  vec4 prevLocalPos = vec4(
+    position + ashfoxDeformOffset(position, uv, uWindPrevTime, uWavePrevTime),
+    1.0
+  );
   vec3 localNorm = normal;
   #ifdef USE_INSTANCING
     baseLocalPos = instanceMatrix * baseLocalPos;
