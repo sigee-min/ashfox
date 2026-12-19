@@ -1,6 +1,6 @@
 ashfox 1
 world lantern_harbor {
-  import "../models/props/tide_light.ashfox" as guide;
+  import "std/asset/prop/village_lantern" as guide;
 
   terrain {
     seed = 216; size = 128u; chunk_size = 64u; streaming = true;

@@ -133,10 +133,6 @@
             "path": "colony.ashfox"
           },
           {
-            "subpath": "./crust",
-            "path": "crust.ashfox"
-          },
-          {
             "subpath": "./haze",
             "path": "haze.ashfox"
           },

@@ -1,6 +1,11 @@
 ashfox 1
 module basin {
-  import "./crust.ashfox" as ground;
+  import "std/structure/orbital/crust" as ground;
+  export design ferric_surface : surface {
+    tiles = [red_drift]; hosts = [ochre_basin]; strata = [red_drift]; horizon = true;
+    texture = ground.regolith_ink; material = soil; variation = rot4;
+    flags = { natural = true; };
+  }
   export design ember_reed : flora { tags = [ionophyte]; texture = coral_fan; form = blades; tint = false; wind = 0.7; height = (0.4m,0.8m); }
   export design pulse_bud : flora { tags = [ionophyte]; texture = coral_fan; form = cross; tint = false; wind = 0.2; height = (0.2m,0.4m); }
   export design prism_kelp : flora { tags = [ionophyte]; texture = coral_fan; form = card_cluster; tint = false; wind = 0.6; height = (0.9m,1.4m); }
@@ -9,10 +14,10 @@ module basin {
   export design ochre_basin : biome {
     tags = [ionized]; splat = rock;
     climate = { temperature = (0,1); humidity = (0,1); };
-    strata = [ground.cobalt_surface, ground.ferric_surface];
+    strata = [ground.cobalt_surface, ferric_surface];
     surfaces = [
       { surface = ground.cobalt_surface; when = { slope = (38deg,90deg); }; },
-      { surface = ground.ferric_surface; }
+      { surface = ferric_surface; }
     ];
     horizon = #cf785b;
   }

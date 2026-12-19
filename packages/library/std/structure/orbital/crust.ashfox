@@ -18,11 +18,6 @@ module crust {
     layers = [{ kernel = stripes; scale = 6; width = 3px; amount = 0.6; }];
     roughness = { base = 0.58; from_height = -0.08; };
   }
-  export design ferric_surface : surface {
-    tiles = [red_drift]; hosts = [ochre_basin]; strata = [red_drift]; horizon = true;
-    texture = regolith_ink; material = soil; variation = rot4;
-    flags = { natural = true; };
-  }
   export design pearl_surface : surface {
     tiles = [lunar_pearl]; texture = ceramic_ink; material = metal; variation = none;
     finish = anodized_metal; relief_pattern = seam; contact = metal;
