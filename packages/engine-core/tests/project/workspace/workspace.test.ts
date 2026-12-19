@@ -9,9 +9,21 @@ import {
   type WorkspaceFile,
 } from '../../../src/project/workspace';
 import { compileAssetWorkspaceEntry, openAssetProject } from '../../../src';
+import {
+  buildWorldGltfBundle,
+  compileDirectoryWorkspace,
+  readWorldManifest,
+} from '../../../src/exports/world';
 import { readDirectoryWorkspace } from '../../../src/project/directory/read';
 import { SpriteInputError } from '../../../src/project/sprite/contract';
-import { SettingsInputError, resolveSettings, validateSettingsLayer } from '../../../src/settings';
+import {
+  DEFAULT_ASHFOX_SETTINGS,
+  SettingsInputError,
+  resolveSettings,
+  validateSettingsLayer,
+  type AshfoxSettingsOverride,
+} from '../../../src/settings';
+import { loadStdLibsCached } from '../../support/showcasecache';
 import { inputDiagnostic, workspacePackages } from '../../../src/project/workspace/contract';
 import type { WorkspaceReadResult } from '../../../src/project/workspace/diagnostic';
 import {
@@ -369,6 +381,162 @@ const sel = (entryName = 'main', packageName = 'dragon') => ({ packageName, entr
       }
     }
   }
+}
+
+// 5. Directory build identity projects output-affecting settings canonically.
+{
+  const stdLibs = loadStdLibsCached();
+  const showcaseDir = path.resolve(__dirname, '../../../../../docs/showcase');
+  const showcaseConfig = JSON.parse(
+    fs.readFileSync(path.join(showcaseDir, '.ashfoxworkspace'), 'utf8'),
+  ) as Record<string, unknown>;
+  const makeConfig = (
+    name: string,
+    pkg: string,
+    entry: string,
+    settings?: AshfoxSettingsOverride,
+  ) =>
+    JSON.stringify({
+      format: showcaseConfig.format,
+      version: showcaseConfig.version,
+      name,
+      include: ['assets/**/*.ashfox'],
+      ignore: [],
+      build: { directory: 'dist/build' },
+      ...(settings ? { settings } : {}),
+      packages: [
+        {
+          name: pkg,
+          root: `assets/${pkg}`,
+          manifest: {
+            format: ASHFOX_PACKAGE_FORMAT,
+            version: ASHFOX_PACKAGE_VERSION,
+            entries: [{ name: entry, path: `${entry}.ashfox` }],
+            modules: [],
+            dependencies: [],
+          },
+        },
+      ],
+      exports: [
+        {
+          name: entry,
+          entry: { packageName: pkg, entryName: entry },
+          format: 'glb',
+          directory: `exports/${entry}`,
+        },
+      ],
+    });
+  const kilnSrc = fs
+    .readFileSync(path.join(showcaseDir, 'assets/structures/kiln_hall.ashfox'), 'utf8')
+    .replace(/  (?:import .* as quay;|place quay\.QuayBeacon .*})\n/g, '');
+  const kilnFile = { path: 'assets/structures/kiln_hall.ashfox', source: kilnSrc };
+  const compileStruct = (
+    wsSettings: AshfoxSettingsOverride | undefined,
+    override?: AshfoxSettingsOverride,
+  ) => {
+    const res = compileDirectoryWorkspace(
+      makeConfig('id_struct', 'structures', 'kiln_hall', wsSettings),
+      [kilnFile],
+      stdLibs,
+      override,
+    );
+    assert.equal(res.ok, true);
+    if (!res.ok) throw new Error('unreachable');
+    const p = res.products[0]!;
+    assert.equal(p.kind, 'structure');
+    const atlas = p.structure.bakedMesh.textures.struct_atlas_opaque!;
+    return {
+      sourceHash: res.sourceHash,
+      buildKey: res.buildKey,
+      atlasDims: `${atlas.width}x${atlas.height}`,
+    };
+  };
+
+  // Structure: repeatability, explicit defaults, normalized equivalents, irrelevant overrides, and atlas diff.
+  const sA = compileStruct(undefined);
+  const sARepeat = compileStruct(undefined);
+  const sDefault = compileStruct(undefined, { blocks: { tilePx: 128 } });
+  const s32 = compileStruct(undefined, { blocks: { tilePx: 32 } });
+  const s32Equiv = compileStruct(undefined, {
+    blocks: { tilePx: 32, maxColors: DEFAULT_ASHFOX_SETTINGS.blocks.maxColors },
+  });
+  const sWater = compileStruct(undefined, { water: { flowSpeed: 2 } });
+  const sWorld = compileStruct(undefined, { world: { aoStrength: 0.2 } });
+  const sAudit = compileStruct(undefined, { audit: { maxConfettiRatio: 0 } });
+  assert.deepEqual(sARepeat, sA);
+  assert.deepEqual(sDefault, sA);
+  assert.deepEqual(s32Equiv, s32);
+  assert.deepEqual(sWater, sA);
+  assert.deepEqual(sWorld, sA);
+  assert.deepEqual(sAudit, sA);
+  assert.equal(s32.sourceHash, sA.sourceHash);
+  assert.notEqual(s32.atlasDims, sA.atlasDims);
+  assert.notEqual(s32.buildKey, sA.buildKey);
+
+  // Workspace vs caller precedence on unchanged workspace config and sources.
+  const ws32 = compileStruct({ blocks: { tilePx: 32 } });
+  const ws32Same = compileStruct({ blocks: { tilePx: 32 } }, { blocks: { tilePx: 32 } });
+  const ws32To64 = compileStruct({ blocks: { tilePx: 32 } }, { blocks: { tilePx: 64 } });
+  const ws32To128 = compileStruct({ blocks: { tilePx: 32 } }, { blocks: { tilePx: 128 } });
+  assert.equal(ws32Same.buildKey, ws32.buildKey);
+  assert.equal(ws32To64.sourceHash, ws32.sourceHash);
+  assert.equal(ws32To128.sourceHash, ws32.sourceHash);
+  assert.equal(new Set([ws32.buildKey, ws32To64.buildKey, ws32To128.buildKey]).size, 3);
+  assert.notEqual(ws32To64.atlasDims, ws32.atlasDims);
+  assert.notEqual(ws32To128.atlasDims, ws32To64.atlasDims);
+
+  // World with visible water: water, blocks and world settings affect buildKey; audit does not.
+  const wetFile = {
+    path: 'assets/worlds/wet_probe.ashfox',
+    source: `ashfox 1
+world wet_probe {
+  terrain { size = 64u; chunk_size = 64u; seed = 7; edge = ocean; hydrology { rivers = 1; lakes = true; } }
+  region peak { landform = ridged_spire; at = (0, 0); radius = 24; elevation = 48; climate = tundra; blend = 6; }
+  region basin { landform = continent; at = (0, 0); radius = 44; elevation = 4; climate = temperate; blend = 0; }
+}`,
+  };
+  const compileWet = (override?: AshfoxSettingsOverride) => {
+    const res = compileDirectoryWorkspace(
+      makeConfig('id_world', 'worlds', 'wet_probe'),
+      [wetFile],
+      stdLibs,
+      override,
+    );
+    assert.equal(res.ok, true);
+    if (!res.ok) throw new Error('unreachable');
+    const p = res.products[0]!;
+    assert.equal(p.kind, 'world');
+    assert.ok(p.world.water.length > 0);
+    return { sourceHash: res.sourceHash, buildKey: res.buildKey, world: p.world };
+  };
+  const wA = compileWet();
+  const wDefault = compileWet({
+    blocks: { tilePx: 128 },
+    water: { flowSpeed: DEFAULT_ASHFOX_SETTINGS.water.flowSpeed },
+    world: { aoStrength: DEFAULT_ASHFOX_SETTINGS.world.aoStrength },
+  });
+  const wAudit = compileWet({ audit: { maxConfettiRatio: 0 } });
+  const wClarity = compileWet({ water: { clarity: 0.2 } });
+  const wFlow = compileWet({ water: { flowSpeed: 2 } });
+  const wTile = compileWet({ blocks: { tilePx: 32 } });
+  const wAo = compileWet({ world: { aoStrength: 0.2 } });
+  assert.equal(wDefault.buildKey, wA.buildKey);
+  assert.equal(wAudit.buildKey, wA.buildKey);
+  assert.equal(wClarity.sourceHash, wA.sourceHash);
+  assert.equal(wFlow.sourceHash, wA.sourceHash);
+  assert.equal(wTile.sourceHash, wA.sourceHash);
+  assert.equal(wAo.sourceHash, wA.sourceHash);
+  assert.equal(
+    new Set([wA.buildKey, wClarity.buildKey, wFlow.buildKey, wTile.buildKey, wAo.buildKey]).size,
+    5,
+  );
+  const manifestOf = (world: typeof wA.world, override?: AshfoxSettingsOverride) =>
+    readWorldManifest(JSON.parse(buildWorldGltfBundle(world, override).manifestJson));
+  const mBase = manifestOf(wA.world);
+  const mClarity = manifestOf(wClarity.world, { water: { clarity: 0.2 } });
+  const mFlow = manifestOf(wFlow.world, { water: { flowSpeed: 2 } });
+  assert.notEqual(mClarity.water![0]!.clarity, mBase.water![0]!.clarity);
+  assert.notEqual(mFlow.waterFlowSpeed, mBase.waterFlowSpeed);
 }
 
 console.log('workspace contract, budget, graph, openAssetProject and settings checks ok');

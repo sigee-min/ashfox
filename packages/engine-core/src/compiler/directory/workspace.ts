@@ -51,7 +51,12 @@ import {
 } from '../../project/workspace';
 import { isSourcePath } from '../../project/workspace/path';
 import { sha256Digest } from '../../provenance/digest';
-import { resolveSettings, type AshfoxSettings, type AshfoxSettingsOverride } from '../../settings';
+import {
+  DEFAULT_ASHFOX_SETTINGS,
+  resolveSettings,
+  type AshfoxSettings,
+  type AshfoxSettingsOverride,
+} from '../../settings';
 import { createPropMeasure } from '../assets/assetProfile';
 import type { AssetProfile } from '../assets/contract';
 import { createCameraResolver, type CameraResolver } from '../camera/views';
@@ -554,11 +559,30 @@ export const compileFailure = (error: unknown): DirectoryFailure => {
   };
 };
 
+const projectBuildSettings = (
+  settings: AshfoxSettings,
+  hasWorld: boolean,
+  hasStructure: boolean,
+): unknown => {
+  const diff = <K extends 'blocks' | 'water'>(k: K) =>
+    canonicalJsonString(settings[k]) !== canonicalJsonString(DEFAULT_ASHFOX_SETTINGS[k])
+      ? settings[k]
+      : undefined;
+  const blocks = hasWorld || hasStructure ? diff('blocks') : undefined;
+  const water = hasWorld ? diff('water') : undefined;
+  if (!hasWorld) return blocks && { blocks };
+  return blocks || water
+    ? { ...(blocks && { blocks }), ...(water && { water }), world: settings.world }
+    : settings.world;
+};
+
 /** The one source-hash and build-key authority for directory workspaces. */
 export const computeDirectoryBuildIdentity = (
   config: DirectoryWorkspace,
   effectiveFiles: readonly DirectoryFile[],
-  world: AshfoxSettings['world'] | undefined,
+  settings?: AshfoxSettings,
+  hasWorld = false,
+  hasStructure = false,
 ): { readonly sourceHash: string; readonly buildKey: string } => {
   const sourceHash = sha256Digest(
     canonicalJsonString({
@@ -566,13 +590,14 @@ export const computeDirectoryBuildIdentity = (
       files: [...effectiveFiles].sort((a, b) => compareText(a.path, b.path)),
     }),
   );
+  const projected = settings && projectBuildSettings(settings, hasWorld, hasStructure);
   const buildKey = sha256Digest(
     sourceHash +
       SPRITE_POLICY +
       AUDIO_POLICY +
       ASHFOX_WORKSPACE_COMPILER_FINGERPRINT +
       ':directory-v2' +
-      (world ? canonicalJsonString(world) : ''),
+      (projected ? canonicalJsonString(projected) : ''),
   );
   return { sourceHash, buildKey };
 };

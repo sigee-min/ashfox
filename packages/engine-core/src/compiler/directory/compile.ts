@@ -407,7 +407,9 @@ export const compileDirectoryPipeline = <
   const { sourceHash, buildKey } = computeDirectoryBuildIdentity(
     config,
     effectiveFiles,
-    products.some((p) => p.kind === 'world') ? effectiveSettings.world : undefined,
+    effectiveSettings,
+    products.some((p) => p.kind === 'world'),
+    products.some((p) => p.kind === 'structure'),
   );
   const warnings = [
     ...cueCheck.warnings,
