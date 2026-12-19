@@ -6,11 +6,7 @@ import {
   type AshfoxSettingsOverride,
 } from '../../../../settings';
 import { bakeSurfaceTexture } from '../../../../textures/surface/kernel';
-import {
-  resolveTileTexel,
-  tileSurfaceNormals,
-  type TileSurface,
-} from '../../../../textures/surface/normals';
+import { tileSurfaceNormals, type TileSurface } from '../../../../textures/surface/normals';
 import { encodeAtlasPng } from '../material/atlasPack';
 import { terrainAtlasSpec, type TerrainAtlasSpec } from './worldAtlasSpec';
 
@@ -28,7 +24,6 @@ export interface TerrainPbrAtlas {
 }
 
 interface AtlasSource {
-  readonly tile: string;
   readonly surface: TileSurface;
   readonly heightScale: number;
   readonly metallicByte: number;
@@ -36,50 +31,49 @@ interface AtlasSource {
 }
 
 const packUnit = (v: number): number => Math.round((v * 0.5 + 0.5) * 255);
+const wrapIndex = (v: number, n: number): number => ((v % n) + n) % n;
 
 const writeSlot = (
   spec: TerrainAtlasSpec,
   slotIdx: number,
   source: AtlasSource,
+  xMap: Int32Array,
   props: { readonly roughness?: number; readonly metallic?: number; readonly height?: number },
   baseRgba: Uint8Array,
   mrRgba: Uint8Array,
   normRgba: Uint8Array,
 ): void => {
-  const { tile, surface } = source;
+  const { surface, heightScale, normals } = source;
   const { size: n, rgba, ao, roughness, height } = surface;
   const tx = (slotIdx % spec.cols) * spec.slotPx;
   const ty = Math.floor(slotIdx / spec.cols) * spec.slotPx;
   const strength = props.height ?? 1;
+  const isUnit = strength === 1;
+  const roughByte =
+    props.roughness === undefined
+      ? undefined
+      : Math.round(Math.max(0.04, Math.min(1, props.roughness)) * 255);
   const metallicByte =
     props.metallic === undefined ? source.metallicByte : Math.round(props.metallic * 255);
   for (let sy = 0; sy < spec.slotPx; sy += 1) {
-    const py = Math.floor(((sy - spec.gutterPx) * n) / spec.tilePx);
-    const rowDst = ((ty + sy) * spec.width + tx) * 4;
-    for (let sx = 0; sx < spec.slotPx; sx += 1) {
-      const [, lx, ly] = resolveTileTexel(
-        tile,
-        Math.floor(((sx - spec.gutterPx) * n) / spec.tilePx),
-        py,
-        n,
-      );
-      const p = ly * n + lx;
-      const dst = rowDst + sx * 4;
+    const rowSrc = wrapIndex(Math.floor(((sy - spec.gutterPx) * n) / spec.tilePx), n) * n;
+    let dst = ((ty + sy) * spec.width + tx) * 4;
+    for (let sx = 0; sx < spec.slotPx; sx += 1, dst += 4) {
+      const p = rowSrc + xMap[sx]!;
       const src4 = p * 4;
+      const p3 = p * 3;
       baseRgba[dst] = rgba[src4]!;
       baseRgba[dst + 1] = rgba[src4 + 1]!;
       baseRgba[dst + 2] = rgba[src4 + 2]!;
       baseRgba[dst + 3] = rgba[src4 + 3]!;
       mrRgba[dst] = Math.round(clamp01(ao[p]!) * 255);
-      mrRgba[dst + 1] = Math.round(
-        Math.max(0.04, Math.min(1, props.roughness ?? roughness[p]!)) * 255,
-      );
+      mrRgba[dst + 1] = roughByte ?? Math.round(Math.max(0.04, Math.min(1, roughness[p]!)) * 255);
       mrRgba[dst + 2] = metallicByte;
-      mrRgba[dst + 3] = Math.round(clamp01(height[p]! * source.heightScale * strength) * 255);
-      const x = source.normals[p * 3]! * strength;
-      const y = source.normals[p * 3 + 1]! * strength;
-      const z = source.normals[p * 3 + 2]!;
-      const len = strength === 1 ? 1 : Math.hypot(x, y, z);
+      mrRgba[dst + 3] = Math.round(clamp01(height[p]! * heightScale * strength) * 255);
+      const x = normals[p3]! * strength;
+      const y = normals[p3 + 1]! * strength;
+      const z = normals[p3 + 2]!;
+      const len = isUnit ? 1 : Math.hypot(x, y, z);
       normRgba[dst] = packUnit(x / len);
       normRgba[dst + 1] = packUnit(y / len);
       normRgba[dst + 2] = packUnit(z / len);
@@ -97,6 +91,7 @@ export const packSurfaceAtlas = (
   const normalStrength = blocks.normalStrength / DEFAULT_ASHFOX_SETTINGS.blocks.normalStrength;
   const surfaces = new Map<string, TileSurface>();
   const sources = new Map<string, AtlasSource>();
+  const xMaps = new Map<number, Int32Array>();
   const byteLen = spec.width * spec.height * 4;
   const baseRgba = new Uint8Array(byteLen);
   const mrRgba = new Uint8Array(byteLen);
@@ -108,7 +103,6 @@ export const packSurfaceAtlas = (
       const surface = bakeSurfaceTexture(recipe.value, blocks.tilePx, blocks);
       surfaces.set(tile, surface);
       source = {
-        tile,
         surface,
         heightScale: 1 / recipe.value.relief,
         metallicByte: Math.round(clamp01(recipe.value.metallic) * 255),
@@ -116,7 +110,16 @@ export const packSurfaceAtlas = (
       };
       sources.set(tile, source);
     }
-    writeSlot(spec, i, source, value, baseRgba, mrRgba, normRgba);
+    const n = source.surface.size;
+    let xMap = xMaps.get(n);
+    if (!xMap) {
+      xMap = new Int32Array(spec.slotPx);
+      for (let sx = 0; sx < spec.slotPx; sx += 1) {
+        xMap[sx] = wrapIndex(Math.floor(((sx - spec.gutterPx) * n) / spec.tilePx), n);
+      }
+      xMaps.set(n, xMap);
+    }
+    writeSlot(spec, i, source, xMap, value, baseRgba, mrRgba, normRgba);
   });
   const encode = (rgba: Uint8Array): WorldAtlasPng => ({
     bytes: encodeAtlasPng(spec.width, spec.height, rgba),
