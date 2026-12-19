@@ -9,6 +9,7 @@ import {
   checkSnapshot,
   compileWorldBundleParallel,
   prepareWorldSnapshot,
+  resolveBuildOptions,
   type Snapshot,
 } from '@ashfox/asset-build';
 import {
@@ -163,13 +164,18 @@ const prepareWorldView = async (
     previewViews,
     controls,
     warmupChannel,
+    settings,
   }: Extract<PrepareOptions, { readonly previewViews: readonly string[] }>,
   signal?: AbortSignal,
 ): Promise<Prepared> => {
+  const { settings: effectiveSettings } = resolveBuildOptions(
+    snapshot,
+    settings ? { settings } : undefined,
+  );
   let usesWebgl = false;
   let prepared: ReturnType<typeof prepareWorldSnapshot>;
   try {
-    prepared = prepareWorldSnapshot(snapshot, undefined, {
+    prepared = prepareWorldSnapshot(snapshot, settings, {
       previewViews,
       controls,
       onPerspectiveView: () => {
@@ -203,7 +209,11 @@ const prepareWorldView = async (
     const key = JSON.stringify([...coords].sort(([ax, az], [bx, bz]) => az - bz || ax - bx));
     let bundle = byChunks.get(key);
     if (!bundle) {
-      bundle = await compileWorldBundleParallel(world, { signal, coordinates: coords });
+      bundle = await compileWorldBundleParallel(world, {
+        signal,
+        coordinates: coords,
+        ...(effectiveSettings ? { settings: effectiveSettings } : {}),
+      });
       byChunks.set(key, bundle);
       await traceRender(`world chunks ${coords.length}/${world.heightfield.chunksPerAxis ** 2}`);
     }
