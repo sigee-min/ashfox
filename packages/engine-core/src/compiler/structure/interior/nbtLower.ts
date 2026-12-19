@@ -109,7 +109,11 @@ const WALL_MOUNT_SHAPES = new Set<BlockShapeKind>(['trapdoor', 'pane', 'fence', 
 
 const isWallMountableState = (c: LowerCtx, s: BlockState) => {
   const desc = c.describe(s);
-  return desc.hanging || desc.emissive === 'torch' || WALL_MOUNT_SHAPES.has(desc.shape);
+  return (
+    desc.hanging ||
+    (desc.overlay && desc.passable && desc.light) ||
+    WALL_MOUNT_SHAPES.has(desc.shape)
+  );
 };
 
 const isHangingState = (c: LowerCtx, state: BlockState) =>

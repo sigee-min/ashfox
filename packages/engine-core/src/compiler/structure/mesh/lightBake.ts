@@ -13,6 +13,7 @@ import {
   type VoxelFrame,
 } from '../../../lighting/voxelBounce';
 import { propagateBlockLight } from '../../../lighting/voxelLight';
+import { emissionEmitsPointLight } from '../../../project/program/syntax/emission';
 import { aoQuadFlip } from '../../../math/voxelAo';
 import { type CubeFaceDirection } from '../../../model/scene';
 import { srgbChannelToLinear } from '../../../textures/colorSpace';
@@ -152,7 +153,10 @@ const collectSeeds = (
   const seeds: number[] = [];
   for (const {
     position: [x, y, z],
+    intensity,
+    radius,
   } of product.playableMeta.lights) {
+    if (!(intensity > 0 && radius > 0)) continue;
     seedCell(
       seeds,
       cells,
@@ -194,7 +198,12 @@ const projectShell = (
     cells.sky[cell] = lighting.sky[i]!;
     if (state <= 0 || grid.customTags[i] !== null) continue;
     const desc = descs[state]!;
-    if (desc.emissive || desc.layer === 'emissive') seeds.push(cell);
+    if (
+      emissionEmitsPointLight(desc.emissive) ||
+      (desc.layer === 'emissive' && desc.emissive === null)
+    ) {
+      seeds.push(cell);
+    }
     if (desc.solidOpaque || desc.doorOpen === false) cells.lightOccluders[cell] = 1;
     if (desc.solidOpaque) {
       cells.materials[cell] = state;

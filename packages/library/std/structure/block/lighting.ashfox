@@ -17,7 +17,7 @@ module lighting {
     form = boxes; surface = torch; minecraft = "torch";
     tags = [stone, interior, overlay];
     layer = emissive;
-    emissive = torch;
+    emissive = { intensity = 0.95; color = (1,0.5457,0.1559); radius = 6m; };
     passable = true;
     boxes = [
       { from = (6.5,0,6.5); to = (9.5,1.5,9.5); surface = iron_flue; layer = opaque; },
@@ -31,7 +31,7 @@ module lighting {
     form = boxes; surface = torch; minecraft = "wall_torch";
     tags = [stone, interior, overlay];
     layer = emissive;
-    emissive = torch;
+    emissive = { intensity = 0.95; color = (1,0.5457,0.1559); radius = 6m; };
     passable = true;
     boxes = [
       { from = (6.5,4,14.5); to = (9.5,8,16); surface = iron_flue; layer = opaque; },
@@ -46,7 +46,7 @@ module lighting {
     form = boxes; surface = lantern; minecraft = "lantern";
     tags = [metal];
     layer = emissive;
-    emissive = warm;
+    emissive = { intensity = 1.2; color = (1,0.6308,0.2159); radius = 8m; };
     passable = true;
     keys = [hanging, waterlogged];
     boxes = [
@@ -78,7 +78,7 @@ module lighting {
     form = boxes; surface = soul_lantern; minecraft = "soul_lantern";
     tags = [metal];
     layer = emissive;
-    emissive = soul;
+    emissive = { intensity = 1.15; color = (0.1878,0.8308,1); radius = 7m; };
     passable = true;
     keys = [hanging, waterlogged];
     boxes = [
@@ -110,7 +110,7 @@ module lighting {
     form = boxes; surface = campfire; minecraft = "campfire";
     tags = [breachable, stone, furniture, interior];
     layer = emissive;
-    emissive = fire;
+    emissive = { intensity = 1.35; color = (1,0.3763,0.0908); radius = 9m; };
     keys = [facing, lit, signal_fire, waterlogged];
     boxes = [
       { from = (1,0,2); to = (15,4,6); surface = spruce_planks; layer = opaque; },
@@ -126,7 +126,7 @@ module lighting {
     form = boxes; surface = campfire; minecraft = "soul_campfire";
     tags = [breachable, stone, furniture, interior];
     layer = emissive;
-    emissive = fire;
+    emissive = { intensity = 1.35; color = (1,0.3763,0.0908); radius = 9m; };
     keys = [facing, lit, signal_fire, waterlogged];
     boxes = [
       { from = (1,0,2); to = (15,4,6); surface = spruce_planks; layer = opaque; },

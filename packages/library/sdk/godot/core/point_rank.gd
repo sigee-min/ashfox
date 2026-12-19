@@ -8,13 +8,19 @@
 	static func _index_point_sources(state: Dictionary, bins: Dictionary) -> void:
 		var bin_metres: float = float(WORLD_POINT_LIGHT.binMetres)
 		var mounted := {}
+		var seen_ids := {}
 		var id := 0
 		for field in AshfoxWorldWire.LIGHT_LISTS:
 			var outdoor: bool = field == "nightLights"
 			var scale: float = WORLD_POINT_LIGHT.outdoorRadius if outdoor else WORLD_POINT_LIGHT.interiorRadius
 			for data in state.get(field, []):
-				if data.radius <= 0 or data.intensity <= 0 or _duplicate_mount(data, mounted):
+				var light_id: String = str(data.get("id", ""))
+				if light_id != "" and seen_ids.has(light_id):
 					continue
+				if not is_finite(data.radius) or not is_finite(data.intensity) or data.radius <= 0 or data.intensity <= 0 or _duplicate_mount(data, mounted):
+					continue
+				if light_id != "":
+					seen_ids[light_id] = true
 				var p: Array = data.position
 				var cell: Vector2i = Vector2i(floori(p[0] / bin_metres), floori(p[2] / bin_metres))
 				if not bins.has(cell):
@@ -61,6 +67,10 @@
 			return a.score < b.score
 		if a.distance != b.distance:
 			return a.distance < b.distance
+		var aid: String = str(a.data.get("id", ""))
+		var bid: String = str(b.data.get("id", ""))
+		if aid != bid:
+			return aid < bid
 		return a.order < b.order
 
 	static func _insert_rank(items: Array, entry: Dictionary, limit: int, local: bool) -> void:

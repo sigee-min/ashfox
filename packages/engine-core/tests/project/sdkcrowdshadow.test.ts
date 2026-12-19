@@ -6,6 +6,15 @@ import {
   BYTES_PER_RGBA16F,
   TEXELS_PER_BONE,
 } from '../../src/export/targets/gltf/animation/crowdLayout';
+import { readRecordModule } from '../../src/project/stdlib/records';
+import { LANGUAGE_SCHEMAS } from '../../src/project/program/syntax/schemas';
+import { surface } from '../../src/project/world/surfaceSchema';
+import { canonicalizeWorldLights, clusterWorldLights } from '../../src/compiler/world/emission';
+import { canonicalizeSeedTriples } from '../../src/export/targets/gltf/world/worldEmission';
+import {
+  binWorldLights,
+  selectNearbyLights,
+} from '../../../../packages/library/sdk/three/core/worldLightRank';
 import {
   type AshfoxCrowdMeta,
   createCrowdGroup,
@@ -159,3 +168,85 @@ for (const [key, expected] of Object.entries(batLimits)) {
 }
 assert.match(unityRuntime, /internal static double Limit\(string key\) => GameLimits\[key\];/);
 assert.match(unityRuntime, /!Equals\(version, AshfoxGameWire\.Limit\("crowdBatVersion"\)\)/);
+
+// Emission IR composition, normalization, invalid/contradictory rejection, and light determinism.
+for (const [k, field] of Object.entries(surface.fields)) {
+  if (k !== 'emissive')
+    assert.equal(LANGUAGE_SCHEMAS.surface.fields[k as keyof typeof surface.fields], field);
+}
+const readEm = (src: string) => readRecordModule('test.ashfox', `ashfox 1 module t { ${src} }`);
+const recMod = readEm(
+  'export design b : block { form = full; surface = s; emissive = { intensity = 2; color = (1, 0.5, 0.25); radius = 9m; }; }',
+);
+const recDesign = recMod.typedDesigns.get('b');
+assert.equal(recDesign?.schema, 'block');
+assert.deepEqual(recDesign.value.emissive, { intensity: 2, color: [1, 0.5, 0.25], radius: 9 });
+const profMod = readEm('export design b : block { form = full; surface = s; emissive = warm; }');
+const profDesign = profMod.typedDesigns.get('b');
+assert.equal(profDesign?.schema, 'block');
+assert.deepEqual(profDesign.value.emissive, {
+  intensity: 1.2,
+  color: [1, 0.6308, 0.2159],
+  radius: 8,
+});
+const numSurf = readEm(
+  'export design s : surface { texture = t.x; flags = { wet = false; snow = false; }; emissive = 2; emission_color = (1, 0.5, 0); }',
+);
+const surfDesign = numSurf.typedDesigns.get('s');
+assert.equal(surfDesign?.schema, 'surface');
+assert.deepEqual(surfDesign.value.emissive, { intensity: 2, color: [1, 0.5, 0], radius: 6 });
+for (const bad of [
+  'export design b : block { form = full; surface = s; emissive = { intensity = -1; color = (1, 0, 0); radius = 4m; }; }',
+  'export design b : block { form = full; surface = s; emissive = bogus; }',
+  'export design s : surface { texture = t.x; flags = { wet = false; snow = false; }; emissive = { intensity = 1; color = (1, 0, 0); radius = 4m; }; emission_color = (1, 0, 0); }',
+  'export design s : surface { texture = t.x; flags = { wet = false; snow = false; }; emissive = 0; emission_color = (1, 0, 0); }',
+])
+  assert.throws(() => readEm(bad));
+const lA = {
+  id: 'a',
+  sourceKind: 'poi' as const,
+  fixture: 'lantern',
+  position: [0, 2, 0] as const,
+  color: '#ff8800',
+  radius: 8,
+  intensity: 1.5,
+};
+const lB = { ...lA, id: 'b', position: [1, 2, 0] as const };
+const lZero = { ...lA, intensity: 0 };
+assert.deepEqual(canonicalizeWorldLights([lB, lA, lA]), canonicalizeWorldLights([lA, lB]));
+assert.deepEqual(
+  canonicalizeWorldLights([lA, lB, lZero]).map((l) => l.id),
+  ['b'],
+);
+assert.deepEqual(
+  clusterWorldLights([lB, lA], { maxPerGroup: 1 }),
+  clusterWorldLights([lA, lB], { maxPerGroup: 1 }),
+);
+assert.deepEqual(canonicalizeSeedTriples([4, 2, 1, 0, 2, 1, 4, 2, 1]), [0, 2, 1, 4, 2, 1]);
+const rankedA = selectNearbyLights(
+  binWorldLights({
+    defaultStage: 'night',
+    timeStages: [],
+    weatherPresets: [],
+    nightLights: [
+      { ...lA, fixture: 'door_lantern' },
+      { ...lB, fixture: 'door_lantern', position: [0, 2, 0] as const },
+      { ...lA, fixture: 'door_lantern' },
+    ],
+  }),
+  new THREE.Vector3(0, 2, 0),
+  new THREE.Vector3(0, 0, 1),
+  4,
+  1,
+);
+assert.deepEqual(
+  rankedA.map((r) => r.source.data.id),
+  ['a', 'b'],
+);
+assert.ok(
+  godotRuntime.includes('seen_ids.has(light_id)') && godotRuntime.includes('return aid < bid'),
+);
+assert.ok(
+  unityRuntime.includes('_seenLightIds.Add(fixture.id)') &&
+    unityRuntime.includes('string.CompareOrdinal(x.fixture.id ?? "", y.fixture.id ?? "")'),
+);
