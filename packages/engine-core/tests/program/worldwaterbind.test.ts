@@ -10,7 +10,7 @@ import {
   mountAshfoxWorldWater,
 } from '../../../../packages/library/sdk/three/adapters/v185';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
-import { parseWorldSource } from '../../src/project/world';
+import { parseWorldSource, WorldInputError } from '../../src/project/world';
 import { emitGlslCore, gf, gv, probeSwitch, runWebgl2Probes } from '../support/chromeHarness';
 import { parseGlbJson, type GlbDoc } from '../support/glb';
 import { compileWithStdLook, testWorldWater } from '../support/look';
@@ -88,7 +88,122 @@ const waterPrimitives = (doc: GlbDoc, meshName: string) =>
   mounted.dispose();
 }
 
-// 2. Real Chrome WebGL2 extinction and foam controls.
+// 2. Named water body override binding and unmatched-ID diagnostics.
+{
+  const baseWater = compileWithStdLook(
+    parseWorldSource(multiBodyWorld(), 'multibody_probe.ashfox'),
+  ).water;
+  const baseIds = baseWater.map((w) => w.id);
+  const riverId = baseWater.find((w) => w.kind === 'stream' || w.kind === 'river')!.id;
+  assert.deepEqual(baseIds, ['river_1', 'river_1_fall_1', 'sea']);
+  const byId = (water: readonly ResolvedWater[], id: string) => water.find((w) => w.id === id)!;
+  const declLineCol = (src: string, needle: string) => {
+    const offset = src.indexOf(needle);
+    assert.ok(offset >= 0, `missing needle: ${needle}`);
+    const before = src.slice(0, offset).split('\n');
+    return { offset, line: before.length, column: before[before.length - 1]!.length + 1 };
+  };
+
+  const validCases = [
+    {
+      label: 'matched sea control',
+      decls: ['  water sea { preset = deep_ocean; clarity = 0.2; foam_strength = 0.95; }'],
+      check: (water: readonly ResolvedWater[]) => {
+        const sea = byId(water, 'sea');
+        assert.equal(sea.preset, 'deep_ocean');
+        assert.equal(sea.clarity, 0.2);
+        assert.equal(sea.foamStrength, 0.95);
+        assert.deepEqual(byId(water, riverId), byId(baseWater, riverId));
+      },
+    },
+    {
+      label: 'valid generated river_1',
+      decls: [`  water ${riverId} { preset = swamp; clarity = 0.25; foam_strength = 0.75; }`],
+      check: (water: readonly ResolvedWater[]) => {
+        const river = byId(water, riverId);
+        assert.equal(river.preset, 'swamp');
+        assert.equal(river.clarity, 0.25);
+        assert.equal(river.foamStrength, 0.75);
+        assert.deepEqual(byId(water, 'sea'), byId(baseWater, 'sea'));
+      },
+    },
+  ];
+  for (const tc of validCases) {
+    const compiled = compileWithStdLook(
+      parseWorldSource(multiBodyWorld(`${tc.decls.join('\n')}\n`), 'multibody_probe.ashfox'),
+    );
+    assert.deepEqual(
+      compiled.water.map((w) => w.id),
+      baseIds,
+      tc.label,
+    );
+    tc.check(compiled.water);
+  }
+
+  const invalidCases = [
+    {
+      label: 'unmatched water ocean',
+      decls: ['  water ocean { preset = deep_ocean; clarity = 0.2; foam_strength = 0.95; }'],
+      expectedIds: ['ocean'],
+    },
+    {
+      label: 'mixed valid sea and unmatched ocean',
+      decls: [
+        '  water sea { preset = deep_ocean; clarity = 0.2; foam_strength = 0.95; }',
+        '  water ocean { preset = deep_ocean; clarity = 0.2; }',
+        '  water lagoon { preset = murky_pond; }',
+      ],
+      expectedIds: ['ocean', 'lagoon'],
+    },
+  ];
+  for (const tc of invalidCases) {
+    const src = multiBodyWorld(`${tc.decls.join('\n')}\n`);
+    let caught: unknown;
+    try {
+      compileWithStdLook(parseWorldSource(src, 'multibody_probe.ashfox'));
+    } catch (err) {
+      caught = err;
+    }
+    assert.ok(caught instanceof WorldInputError, `${tc.label}: expected WorldInputError`);
+    const { diagnostics } = caught;
+    assert.equal(diagnostics.length, tc.expectedIds.length, tc.label);
+    for (let i = 0; i < tc.expectedIds.length; i += 1) {
+      const id = tc.expectedIds[i]!;
+      const diag = diagnostics[i]!;
+      const needle = `water ${id} {`;
+      const pos = declLineCol(src, needle);
+      assert.equal(diag.code, 'world.syntax', tc.label);
+      assert.equal(diag.actual, id, tc.label);
+      assert.match(diag.message, new RegExp(`water body id.*${id}`), tc.label);
+      assert.deepEqual(diag.expected, { type: 'water body id', fields: baseIds }, tc.label);
+      assert.equal(diag.location?.file, 'multibody_probe.ashfox', tc.label);
+      assert.equal(diag.location?.line, pos.line, tc.label);
+      assert.equal(diag.location?.column, pos.column, tc.label);
+      assert.equal(diag.location?.span?.start.offset, pos.offset, tc.label);
+    }
+  }
+
+  // Existing preset diagnostics remain intact for valid water body IDs.
+  assert.throws(
+    () =>
+      compileWithStdLook(
+        parseWorldSource(
+          multiBodyWorld('  water sea { preset = no_such_preset; }\n'),
+          'multibody_probe.ashfox',
+        ),
+      ),
+    (err: unknown) =>
+      err instanceof WorldInputError &&
+      err.diagnostics.some(
+        (d) =>
+          d.code === 'world.syntax' &&
+          d.actual === 'no_such_preset' &&
+          /water preset/.test(d.message),
+      ),
+  );
+}
+
+// 3. Real Chrome WebGL2 extinction and foam controls.
 registerTest(
   (async () => {
     const lib = testWorldWater('extinction_probe.ashfox');

@@ -69,6 +69,17 @@ const runTests = (): Promise<void> =>
       assert.notEqual(bad.status, 0);
       assert.match(bad.stdout + bad.stderr, diagnostic);
     }
+
+    const badWaterFile = path.join(temp, 'assets/worlds', 'bad-water-override.ashfox');
+    fs.writeFileSync(
+      badWaterFile,
+      'ashfox 1\nworld bad_water {\n  terrain { size = 64u; chunk_size = 64u; seed = 7; edge = ocean; hydrology { rivers = 1; lakes = true; } }\n  region peak { landform = ridged_spire; at = (0, 0); radius = 24; elevation = 48; climate = tundra; blend = 6; }\n  region basin { landform = continent; at = (0, 0); radius = 44; elevation = 4; climate = temperate; blend = 0; }\n  water ocean { preset = deep_ocean; clarity = 0.2; foam_strength = 0.95; }\n}\n',
+    );
+    const badWater = await commandOutput(['build', badWaterFile, '--json', '--no-cache'], {
+      timeout: 300000,
+    });
+    assert.notEqual(badWater.status, 0);
+    assert.match(badWater.stdout + badWater.stderr, /expected water body id; got ocean/);
   });
 
 runTests()

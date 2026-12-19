@@ -16,6 +16,7 @@ import {
   type WorldSourceUnit,
   type WorldWaterOverrideSpec,
 } from '../../project/world/contract';
+import { SourceFailureError } from '../../project/source/failure';
 import { failWorld } from '../../project/world/parseSpec';
 import type {
   WorldCompiledSettlement,
@@ -378,6 +379,11 @@ export const resolveWorldWaterBodies = (
   file = source.id,
 ): readonly ResolvedWater[] => {
   const candidates = collectHydroCandidates(source, env);
+  const bodyIds = candidates.map((c) => c.id).sort(compareText);
+  const knownIds = new Set(bodyIds);
+  SourceFailureError.readStatements(source.waterBodies ?? [], (ov) => {
+    if (!knownIds.has(ov.bodyId)) failWorld(file, ov.span, 'water body id', ov.bodyId, bodyIds);
+  });
   const world = source.water && bindWaterOverride(lib, file, source.water);
   const bodyOverrides = new Map(
     source.waterBodies?.map((ov) => [ov.bodyId, bindWaterOverride(lib, file, ov)]),
