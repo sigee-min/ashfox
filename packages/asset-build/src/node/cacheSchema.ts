@@ -47,6 +47,14 @@ const {
   boolean,
 } = cacheShape;
 
+export const recordOf =
+  <T>(check: Guard<T>): Guard<Readonly<Record<string, T>>> =>
+  (value): value is Readonly<Record<string, T>> =>
+    cacheShape.object(value) && Object.values(value).every(check);
+
+/** Byte slice descriptor for packed typed-array buffers. */
+export const bufferSlice = record({ offset: count, length: count });
+
 const sourceMetadata = record({
   kind: union(cacheShape.kind, literal('module')),
   id: text,
@@ -221,6 +229,7 @@ const entryExtras = {
   cueSummary: optional(cueSummary),
   warnings: optional(cacheMetadata.diagnostics),
 };
+const fileMeta = record({ path: safePath, byteCount: count, sha256: hash });
 const checkEntry = record({ productKind: cacheShape.kind, ...entryExtras });
 const buildEntry = record({
   productKind: literal(...cachedBuildKinds),
@@ -229,7 +238,7 @@ const buildEntry = record({
   targets: array(
     record({
       targetName: text,
-      files: array(record({ path: safePath, byteCount: count, sha256: hash })),
+      files: array(fileMeta),
       lineageTemplate: optional(lineage),
       performance: optional(performance),
       diagnostics: optional(array(diagnostic)),
@@ -271,10 +280,9 @@ const stageMeta = record({
   sharedPaths: array(safePath),
   byteCounts: array(count),
 });
-const packMeta = record({
-  files: array(record({ path: safePath, sha256: hash, byteCount: count })),
-});
+const packMeta = record({ files: array(fileMeta) });
 const oggMeta = record({ ok: literal(true), byteCount: count });
+type GuardValue<G> = G extends Guard<infer T> ? T : never;
 
 const validMetadata = (kind: ProductKind, metadata: unknown): boolean => {
   try {
@@ -380,22 +388,15 @@ export const validateBuildEntry =
     });
   };
 
-export const validateOggEntry: BinaryGuard<{ readonly ok: true; readonly byteCount: number }> = (
+export const validateOggEntry: BinaryGuard<GuardValue<typeof oggMeta>> = (
   value,
   blobs,
-): value is { readonly ok: true; readonly byteCount: number } =>
+): value is GuardValue<typeof oggMeta> =>
   oggMeta(value) && value.byteCount > 0 && matchingBlobLengths(blobs, [value.byteCount]);
 
 export const validateGlbStageEntry =
   (glbCount: number, occupied: ReadonlySet<string>) =>
-  (
-    value: unknown,
-    blobs: BlobLayout,
-  ): value is {
-    readonly glbCount: number;
-    readonly sharedPaths: readonly string[];
-    readonly byteCounts: readonly number[];
-  } =>
+  (value: unknown, blobs: BlobLayout): value is GuardValue<typeof stageMeta> =>
     stageMeta(value) &&
     value.glbCount === glbCount &&
     value.byteCounts.length === value.glbCount + value.sharedPaths.length &&
@@ -404,22 +405,10 @@ export const validateGlbStageEntry =
     value.sharedPaths.every((p) => !occupied.has(p.toLowerCase())) &&
     matchingBlobLengths(blobs, value.byteCounts);
 
-export const validatePackEntry: BinaryGuard<{
-  readonly files: readonly {
-    readonly path: string;
-    readonly sha256: string;
-    readonly byteCount: number;
-  }[];
-}> = (
+export const validatePackEntry: BinaryGuard<{ readonly files: readonly CachedFileMeta[] }> = (
   value,
   blobs,
-): value is {
-  readonly files: readonly {
-    readonly path: string;
-    readonly sha256: string;
-    readonly byteCount: number;
-  }[];
-} =>
+): value is { readonly files: readonly CachedFileMeta[] } =>
   packMeta(value) &&
   value.files.length > 0 &&
   uniqueLower(value.files.map((f) => f.path)) &&

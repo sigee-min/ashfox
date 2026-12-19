@@ -9,39 +9,68 @@ import {
 } from '@ashfox/engine-core/exports/nonWorld';
 import type { WorldProduct } from '@ashfox/engine-core/exports/world';
 import { align4, encodeUtf8 } from '@ashfox/internal-contracts';
+import { bufferSlice, recordOf } from './cacheSchema';
+import { cacheShape } from './cacheShape';
 
 interface BufferSliceSpec {
   readonly offset: number;
   readonly length: number;
 }
 
-export interface WorldSharedLayout {
-  readonly heights: BufferSliceSpec;
-  readonly normals: BufferSliceSpec;
-  readonly temperature: BufferSliceSpec;
-  readonly moisture: BufferSliceSpec;
-  readonly climates: BufferSliceSpec;
-  readonly biomes: BufferSliceSpec;
-  readonly splatmap: BufferSliceSpec;
-  readonly roadMask: BufferSliceSpec;
-  readonly roadSurface: BufferSliceSpec;
-  readonly riverMask: BufferSliceSpec;
-  readonly waterLevel: BufferSliceSpec;
-  readonly cavePortalMask: BufferSliceSpec;
-  readonly skylight: BufferSliceSpec;
-  readonly landUse: BufferSliceSpec;
+const HEIGHTFIELD_SLICE_SPECS = [
+  ['heights', 'f32'],
+  ['normals', 'f32'],
+  ['temperature', 'f32'],
+  ['moisture', 'f32'],
+  ['climates', 'u8'],
+  ['biomes', 'u8'],
+  ['splatmap', 'u8'],
+  ['roadMask', 'f32'],
+  ['roadSurface', 'u8'],
+  ['riverMask', 'f32'],
+  ['waterLevel', 'f32'],
+  ['cavePortalMask', 'u8'],
+  ['skylight', 'f32'],
+] as const;
+
+type HeightfieldSliceKey = (typeof HEIGHTFIELD_SLICE_SPECS)[number][0];
+
+export type WorldSharedLayout = {
+  readonly [K in HeightfieldSliceKey | 'landUse']: BufferSliceSpec;
+} & {
   readonly metaOffset: number;
   readonly metaLength: number;
-}
-
-type SerializedGrid = Omit<
-  NonNullable<WorldProduct['structures']>[string]['grid'] & object,
-  'voxels'
-> & {
-  readonly voxels: BufferSliceSpec;
 };
 
+const PBR_MAP_KEYS = ['baseColor', 'metallicRoughness', 'normal'] as const;
+const HEIGHTFIELD_NUMBER_KEYS = [
+  'size',
+  'chunkSize',
+  'cellSize',
+  'seaLevel',
+  'oceanFloor',
+  'heightMin',
+  'heightMax',
+] as const;
+const HEIGHTFIELD_COUNT_KEYS = [
+  'chunksPerAxis',
+  'chunkQuads',
+  'gridSize',
+  'primaryClimate',
+] as const;
+const HEIGHTFIELD_SCALAR_KEYS = [
+  ...HEIGHTFIELD_NUMBER_KEYS,
+  ...HEIGHTFIELD_COUNT_KEYS,
+  'roadTiles',
+  'roadBindings',
+  'biomeProfiles',
+  'climateProfiles',
+] as const;
+
 type StructureRef = NonNullable<WorldProduct['structures']>[string];
+type SerializedGrid = Omit<NonNullable<StructureRef['grid']>, 'voxels'> & {
+  readonly voxels: BufferSliceSpec;
+};
 type SerializedStructureRef =
   | Extract<StructureRef, { readonly grid?: never }>
   | (Omit<Extract<StructureRef, { readonly grid: object }>, 'grid'> & {
@@ -50,189 +79,242 @@ type SerializedStructureRef =
 
 type TexturePbrMaterial = NonNullable<TextureAsset['pbr']>;
 type TexturePbrMapRaster = NonNullable<TexturePbrMaterial['baseColor']>;
-
 type SerializedPbrMap = {
   readonly width: number;
   readonly height: number;
   readonly rgba: BufferSliceSpec;
 };
-
-type SerializedPbrMaterial = Omit<
-  TexturePbrMaterial,
-  'baseColor' | 'metallicRoughness' | 'normal'
-> & {
-  readonly baseColor?: SerializedPbrMap;
-  readonly metallicRoughness?: SerializedPbrMap;
-  readonly normal?: SerializedPbrMap;
-};
-
+type SerializedPbrMaterial = Omit<TexturePbrMaterial, (typeof PBR_MAP_KEYS)[number]> &
+  Partial<Record<(typeof PBR_MAP_KEYS)[number], SerializedPbrMap>>;
 type SerializedTextureAsset = Omit<TextureAsset, 'pbr'> & {
   readonly pbr?: SerializedPbrMaterial;
 };
-
 type SerializedCompiledModel = Omit<CompiledModel, 'textures'> & {
   readonly textures: Readonly<Record<string, SerializedTextureAsset>>;
 };
-
-type WorldScalarMeta = Omit<WorldProduct, 'heightfield' | 'structures' | 'landUse' | 'models'> & {
+type WorldScalarMeta = Omit<
+  WorldProduct,
+  'heightfield' | 'structures' | 'landUse' | 'models' | 'floraSprites'
+> & {
   readonly landUse: Omit<WorldProduct['landUse'], 'cells'>;
-  readonly heightfield: Pick<
-    WorldProduct['heightfield'],
-    | 'size'
-    | 'chunkSize'
-    | 'chunksPerAxis'
-    | 'chunkQuads'
-    | 'gridSize'
-    | 'cellSize'
-    | 'seaLevel'
-    | 'roadTiles'
-    | 'roadBindings'
-    | 'biomeProfiles'
-    | 'climateProfiles'
-    | 'primaryClimate'
-    | 'oceanFloor'
-    | 'heightMin'
-    | 'heightMax'
-  >;
+  readonly heightfield: Pick<WorldProduct['heightfield'], (typeof HEIGHTFIELD_SCALAR_KEYS)[number]>;
   readonly structures?: Readonly<Record<string, SerializedStructureRef>>;
   readonly models?: readonly (readonly [string, SerializedCompiledModel])[];
 };
 
 type WorldTypedSlice = Float32Array | Uint8Array | ReadonlyInt32Array | ReadonlyUint8Array;
 type AllocateSlice = (array: WorldTypedSlice) => BufferSliceSpec;
+type AnyBuffer = SharedArrayBuffer | ArrayBuffer;
 
-const serializePbrMap = (map: TexturePbrMapRaster, alloc: AllocateSlice): SerializedPbrMap => ({
-  width: map.width,
-  height: map.height,
-  rgba: alloc(map.rgba),
+const {
+  text,
+  number,
+  count,
+  boolean,
+  object,
+  fields,
+  record,
+  array,
+  literal,
+  optional,
+  union,
+  tuple,
+} = cacheShape;
+
+const serializedPbrMap = record({ width: count, height: count, rgba: bufferSlice });
+const serializedPbrMaterial = record({
+  roughness: number,
+  metallic: number,
+  normalScale: optional(number),
+  pomDepthM: optional(number),
+  ...fields(optional(serializedPbrMap), ...PBR_MAP_KEYS),
 });
+const serializedTexture = record({
+  id: text,
+  name: text,
+  width: count,
+  height: count,
+  source: object,
+  visible: boolean,
+  sampling: literal('nearest', 'linear'),
+  colorSpace: literal('srgb', 'linear'),
+  renderMode: literal('default', 'emissive', 'additive', 'layered'),
+  renderSides: literal('auto', 'front', 'double'),
+  packedAtlas: optional(literal(true)),
+  surfaceTiles: optional(array(object)),
+  surfaceRoles: optional(array(object)),
+  defaultSurfaceRole: optional(text),
+  pbr: optional(serializedPbrMaterial),
+  raster: optional(object),
+  metadata: optional(recordOf(union(text, number, boolean))),
+});
+const serializedCompiledModel = record({
+  id: text,
+  name: text,
+  forward: literal('north', 'south', 'east', 'west'),
+  profile: optional(literal('creature', 'prop', 'block')),
+  crowd: optional(boolean),
+  crowdFps: optional(number),
+  textureDensity: literal(16),
+  textureResolution: tuple(count, count),
+  scene: object,
+  textures: recordOf(serializedTexture),
+  animations: object,
+  hitzones: optional(array(object)),
+  damageState: optional(object),
+});
+const serializedStructureRef = record({
+  id: text,
+  size: tuple(count, count, count),
+  distantProxy: optional(object),
+  facadeTrim: optional(array(object)),
+  building: optional(object),
+  subterraneanVolumes: optional(array(object)),
+  subterraneanSockets: optional(array(object)),
+  blockDescriptors: optional(array(object)),
+  doorThresholds: optional(array(object)),
+  customPlacements: optional(array(object)),
+  interiorProps: optional(array(object)),
+  grid: optional(object),
+  emissiveAliases: optional(recordOf(literal(true))),
+});
+const worldScalarMetaShape = record({
+  kind: literal('world'),
+  id: text,
+  source: object,
+  landUse: record({ gridSize: count, size: number, cellSize: number }),
+  cameraViews: record({ camera: object, previews: array(object) }),
+  curbProfile: record({ height: number, cells: recordOf(number) }),
+  flora: record({ cells: array(text), habitats: recordOf(array(object)) }),
+  heightfield: record({
+    ...fields(number, ...HEIGHTFIELD_NUMBER_KEYS),
+    ...fields(count, ...HEIGHTFIELD_COUNT_KEYS),
+    roadTiles: optional(object),
+    roadBindings: object,
+    biomeProfiles: array(object),
+    climateProfiles: array(object),
+  }),
+  ...fields(
+    object,
+    'growth',
+    'stampKits',
+    'fixtures',
+    'look',
+    'worldState',
+    'ambience',
+    'navGraph',
+  ),
+  ...fields(
+    array(object),
+    'water',
+    'lakes',
+    'rivers',
+    'waterfalls',
+    'crossings',
+    'bridges',
+    'caves',
+    'pois',
+    'landmarks',
+    'settlements',
+    'roads',
+    'boulevards',
+    'scatters',
+    'zones',
+    'surfaces',
+  ),
+  climateOrder: array(text),
+  structures: optional(recordOf(serializedStructureRef)),
+  civilBlocks: optional(array(object)),
+  z3Civil: optional(object),
+  trees: optional(object),
+  naturalProps: optional(object),
+  models: optional(array(tuple(text, serializedCompiledModel))),
+});
+
+const fitsBuffer = (spec: BufferSliceSpec, byteLength: number, stride = 1): boolean =>
+  spec.offset % stride === 0 &&
+  spec.offset <= byteLength &&
+  spec.length <= (byteLength - spec.offset) / stride;
+
+const isWorldScalarMeta = (value: unknown, byteLength: number): value is WorldScalarMeta =>
+  worldScalarMetaShape(value) &&
+  value.source.kind === 'world' &&
+  text(value.source.id) &&
+  (value.structures === undefined ||
+    Object.values(value.structures).every((ref) =>
+      ref.grid === undefined
+        ? ref.emissiveAliases === undefined
+        : ref.emissiveAliases !== undefined &&
+          bufferSlice(ref.grid.voxels) &&
+          fitsBuffer(ref.grid.voxels, byteLength, Int32Array.BYTES_PER_ELEMENT),
+    )) &&
+  (value.models === undefined ||
+    value.models.every(([, model]) =>
+      Object.values(model.textures).every((tex) =>
+        PBR_MAP_KEYS.every((key) => {
+          const map = tex.pbr?.[key];
+          return map === undefined || fitsBuffer(map.rgba, byteLength);
+        }),
+      ),
+    ));
+
+const mapPbrMaps = <In extends { readonly width: number; readonly height: number }, Out>(
+  pbr: { readonly [K in (typeof PBR_MAP_KEYS)[number]]?: In },
+  transform: (map: In) => Out,
+): Partial<Record<(typeof PBR_MAP_KEYS)[number], Out>> => {
+  const out: Partial<Record<(typeof PBR_MAP_KEYS)[number], Out>> = {};
+  for (const key of PBR_MAP_KEYS) {
+    const map = pbr[key];
+    if (map) out[key] = transform(map);
+  }
+  return out;
+};
+
+const mapRecord = <In, Out>(
+  entries: Readonly<Record<string, In>>,
+  transform: (value: In) => Out,
+): Record<string, Out> => {
+  const out: Record<string, Out> = {};
+  for (const [key, value] of Object.entries(entries)) out[key] = transform(value);
+  return out;
+};
 
 const serializeTexture = (tex: TextureAsset, alloc: AllocateSlice): SerializedTextureAsset => {
   if (!tex.pbr) {
     const { pbr: _pbr, ...rest } = tex;
     return rest;
   }
-  const { baseColor, metallicRoughness, normal, ...restPbr } = tex.pbr;
+  const { baseColor: _b, metallicRoughness: _m, normal: _n, ...restPbr } = tex.pbr;
   return {
     ...tex,
     pbr: {
       ...restPbr,
-      ...(baseColor ? { baseColor: serializePbrMap(baseColor, alloc) } : {}),
-      ...(metallicRoughness
-        ? { metallicRoughness: serializePbrMap(metallicRoughness, alloc) }
-        : {}),
-      ...(normal ? { normal: serializePbrMap(normal, alloc) } : {}),
+      ...mapPbrMaps(tex.pbr, (map): SerializedPbrMap => ({
+        width: map.width,
+        height: map.height,
+        rgba: alloc(map.rgba),
+      })),
     },
   };
 };
 
-const serializeModels = (
-  models: WorldProduct['models'],
-  alloc: AllocateSlice,
-): readonly (readonly [string, SerializedCompiledModel])[] | undefined => {
-  if (!models || models.size === 0) return undefined;
-  const out: [string, SerializedCompiledModel][] = [];
-  for (const [id, model] of models) {
-    const textures: Record<string, SerializedTextureAsset> = {};
-    for (const [texId, tex] of Object.entries(model.textures)) {
-      textures[texId] = serializeTexture(tex, alloc);
-    }
-    out.push([id, { ...model, textures }]);
-  }
-  return out.length > 0 ? out : undefined;
-};
-
-const restorePbrMap = (
-  buffer: SharedArrayBuffer | ArrayBuffer,
-  map: SerializedPbrMap,
-): TexturePbrMapRaster => ({
-  width: map.width,
-  height: map.height,
-  rgba: publishReadonly(new Uint8Array(buffer, map.rgba.offset, map.rgba.length)),
-});
-
-const restorePbrMaterial = (
-  buffer: SharedArrayBuffer | ArrayBuffer,
-  raw: SerializedPbrMaterial,
-): TexturePbrMaterial => {
-  const { baseColor, metallicRoughness, normal, ...rest } = raw;
+const restorePbrMaterial = (buffer: AnyBuffer, raw: SerializedPbrMaterial): TexturePbrMaterial => {
+  const { baseColor: _b, metallicRoughness: _m, normal: _n, ...rest } = raw;
   return {
     ...rest,
-    ...(baseColor ? { baseColor: restorePbrMap(buffer, baseColor) } : {}),
-    ...(metallicRoughness ? { metallicRoughness: restorePbrMap(buffer, metallicRoughness) } : {}),
-    ...(normal ? { normal: restorePbrMap(buffer, normal) } : {}),
+    ...mapPbrMaps(raw, (map): TexturePbrMapRaster => ({
+      width: map.width,
+      height: map.height,
+      rgba: publishReadonly(new Uint8Array(buffer, map.rgba.offset, map.rgba.length)),
+    })),
   };
 };
 
-const restoreTexture = (
-  buffer: SharedArrayBuffer | ArrayBuffer,
-  tex: SerializedTextureAsset,
-): TextureAsset => {
+const restoreTexture = (buffer: AnyBuffer, tex: SerializedTextureAsset): TextureAsset => {
   const { pbr: rawPbr, ...restTex } = tex;
   const raster = restTex.raster ? sealCanonicalTextureRaster(restTex.raster) : undefined;
   const pbr = rawPbr ? restorePbrMaterial(buffer, rawPbr) : undefined;
-  return {
-    ...restTex,
-    ...(raster ? { raster } : {}),
-    ...(pbr ? { pbr } : {}),
-  };
-};
-
-const restoreModels = (
-  buffer: SharedArrayBuffer | ArrayBuffer,
-  models: readonly (readonly [string, SerializedCompiledModel])[] | undefined,
-): WorldProduct['models'] => {
-  if (!models || models.length === 0) return undefined;
-  const out = new Map<string, CompiledModel>();
-  for (const [id, model] of models) {
-    const textures: Record<string, TextureAsset> = {};
-    for (const [texId, tex] of Object.entries(model.textures)) {
-      textures[texId] = restoreTexture(buffer, tex);
-    }
-    out.set(id, { ...model, textures });
-  }
-  return out;
-};
-
-const serializeStructures = (
-  structures: WorldProduct['structures'],
-  alloc: AllocateSlice,
-): Readonly<Record<string, SerializedStructureRef>> | undefined => {
-  if (!structures) return undefined;
-  const out: Record<string, SerializedStructureRef> = {};
-  for (const [key, ref] of Object.entries(structures)) {
-    if (ref.grid) {
-      out[key] = {
-        ...ref,
-        grid: { ...ref.grid, voxels: alloc(ref.grid.voxels) },
-      };
-    } else {
-      const { grid: _unused, ...rest } = ref;
-      out[key] = rest;
-    }
-  }
-  return out;
-};
-
-const restoreStructures = (
-  buffer: SharedArrayBuffer | ArrayBuffer,
-  structures: Readonly<Record<string, SerializedStructureRef>> | undefined,
-): WorldProduct['structures'] => {
-  if (!structures) return undefined;
-  const out: Record<string, NonNullable<WorldProduct['structures']>[string]> = {};
-  for (const [key, ref] of Object.entries(structures)) {
-    if (ref.grid) {
-      const { offset, length } = ref.grid.voxels;
-      out[key] = {
-        ...ref,
-        grid: { ...ref.grid, voxels: publishReadonly(new Int32Array(buffer, offset, length)) },
-      };
-    } else {
-      const { grid: _unused, ...rest } = ref;
-      out[key] = rest;
-    }
-  }
-  return out;
+  return { ...restTex, ...(raster ? { raster } : {}), ...(pbr ? { pbr } : {}) };
 };
 
 const utf8Decoder = new TextDecoder();
@@ -240,72 +322,52 @@ const cachedWorld = readonlyCache(new Map<string, WorldProduct>(), (product) =>
   Object.values(product.structures ?? {}).flatMap((ref) => (ref.grid ? [ref.grid.voxels] : [])),
 );
 
+const pickHeightfieldScalars = (
+  hf: WorldProduct['heightfield'],
+): WorldScalarMeta['heightfield'] => {
+  const out: Partial<Record<(typeof HEIGHTFIELD_SCALAR_KEYS)[number], unknown>> = {};
+  for (const key of HEIGHTFIELD_SCALAR_KEYS) {
+    if (hf[key] !== undefined) out[key] = hf[key];
+  }
+  return out as WorldScalarMeta['heightfield'];
+};
+
 const serializeWorldMeta = (product: WorldProduct, alloc: AllocateSlice): Uint8Array => {
-  const hf = product.heightfield;
-  const { cells: _cells, ...landUse } = product.landUse;
+  const {
+    heightfield,
+    landUse: { cells: _cells, ...landUse },
+    structures,
+    models,
+    floraSprites: _floraSprites,
+    ...rest
+  } = product;
+  const serializedModels: readonly (readonly [string, SerializedCompiledModel])[] | undefined =
+    models && models.size > 0
+      ? [...models].map(([id, model]) => [
+          id,
+          { ...model, textures: mapRecord(model.textures, (tex) => serializeTexture(tex, alloc)) },
+        ])
+      : undefined;
   const meta: WorldScalarMeta = {
+    ...rest,
     landUse,
-    kind: product.kind,
-    growth: product.growth,
-    flora: product.flora,
-    curbProfile: product.curbProfile,
-    stampKits: product.stampKits,
-    fixtures: product.fixtures,
-    id: product.id,
-    source: product.source,
-    look: product.look,
-    cameraViews: product.cameraViews,
-    water: product.water,
-    heightfield: {
-      size: hf.size,
-      chunkSize: hf.chunkSize,
-      chunksPerAxis: hf.chunksPerAxis,
-      chunkQuads: hf.chunkQuads,
-      gridSize: hf.gridSize,
-      cellSize: hf.cellSize,
-      seaLevel: hf.seaLevel,
-      roadTiles: hf.roadTiles,
-      roadBindings: hf.roadBindings,
-      biomeProfiles: hf.biomeProfiles,
-      climateProfiles: hf.climateProfiles,
-      primaryClimate: hf.primaryClimate,
-      oceanFloor: hf.oceanFloor,
-      heightMin: hf.heightMin,
-      heightMax: hf.heightMax,
-    },
-    lakes: product.lakes,
-    rivers: product.rivers,
-    waterfalls: product.waterfalls,
-    crossings: product.crossings,
-    bridges: product.bridges,
-    caves: product.caves,
-    pois: product.pois,
-    landmarks: product.landmarks,
-    settlements: product.settlements,
-    roads: product.roads,
-    boulevards: product.boulevards,
-    scatters: product.scatters,
-    zones: product.zones,
-    worldState: product.worldState,
-    surfaces: product.surfaces,
-    ambience: product.ambience,
-    navGraph: product.navGraph,
-    climateOrder: product.climateOrder,
-    ...(product.structures ? { structures: serializeStructures(product.structures, alloc) } : {}),
-    ...(product.civilBlocks ? { civilBlocks: product.civilBlocks } : {}),
-    ...(product.z3Civil ? { z3Civil: product.z3Civil } : {}),
-    ...(product.trees ? { trees: product.trees } : {}),
-    ...(product.naturalProps ? { naturalProps: product.naturalProps } : {}),
-    ...(product.models ? { models: serializeModels(product.models, alloc) } : {}),
+    heightfield: pickHeightfieldScalars(heightfield),
+    ...(structures
+      ? {
+          structures: mapRecord(structures, (ref): SerializedStructureRef => {
+            if (ref.grid) return { ...ref, grid: { ...ref.grid, voxels: alloc(ref.grid.voxels) } };
+            const { grid: _unused, ...stripped } = ref;
+            return stripped;
+          }),
+        }
+      : {}),
+    ...(serializedModels ? { models: serializedModels } : {}),
   };
   return encodeUtf8(JSON.stringify(meta));
 };
 
 const createSliceAllocator = () => {
-  const slices: {
-    readonly offset: number;
-    readonly source: WorldTypedSlice;
-  }[] = [];
+  const slices: { readonly offset: number; readonly source: WorldTypedSlice }[] = [];
   let cursor = 0;
   const alloc: AllocateSlice = (source) => {
     const offset = align4(cursor);
@@ -332,80 +394,87 @@ const createSliceAllocator = () => {
 export const packWorldBuffer = (
   product: WorldProduct,
   useShared: boolean,
-): {
-  readonly buffer: SharedArrayBuffer | ArrayBuffer;
-  readonly layout: WorldSharedLayout;
-} => {
+): { readonly buffer: AnyBuffer; readonly layout: WorldSharedLayout } => {
   const hf = product.heightfield;
   const { alloc, alignedEnd, copyInto } = createSliceAllocator();
   const metaBytes = serializeWorldMeta(product, alloc);
-  const layout: WorldSharedLayout = {
-    heights: alloc(hf.heights),
-    normals: alloc(hf.normals),
-    temperature: alloc(hf.temperature),
-    moisture: alloc(hf.moisture),
-    climates: alloc(hf.climates),
-    biomes: alloc(hf.biomes),
-    splatmap: alloc(hf.splatmap),
-    roadMask: alloc(hf.roadMask),
-    roadSurface: alloc(hf.roadSurface),
-    riverMask: alloc(hf.riverMask),
-    waterLevel: alloc(hf.waterLevel),
-    cavePortalMask: alloc(hf.cavePortalMask),
-    skylight: alloc(hf.skylight),
-    landUse: alloc(product.landUse.cells),
+  const slices: Partial<Record<HeightfieldSliceKey | 'landUse', BufferSliceSpec>> = {};
+  for (const [key] of HEIGHTFIELD_SLICE_SPECS) slices[key] = alloc(hf[key]);
+  slices.landUse = alloc(product.landUse.cells);
+  const layout = {
+    ...slices,
     metaOffset: alignedEnd(),
     metaLength: metaBytes.byteLength,
-  };
-  const totalBytes = layout.metaOffset + layout.metaLength;
-  const buffer = useShared ? new SharedArrayBuffer(totalBytes) : new ArrayBuffer(totalBytes);
+  } as WorldSharedLayout;
+  const buffer = useShared
+    ? new SharedArrayBuffer(layout.metaOffset + layout.metaLength)
+    : new ArrayBuffer(layout.metaOffset + layout.metaLength);
   const dst = new Uint8Array(buffer);
   copyInto(dst);
   dst.set(metaBytes, layout.metaOffset);
   return { buffer, layout };
 };
 
-const viewFloat32 = (
-  buffer: SharedArrayBuffer | ArrayBuffer,
-  spec: BufferSliceSpec,
-): Float32Array => new Float32Array(buffer, spec.offset, spec.length);
-
-const viewUint8 = (buffer: SharedArrayBuffer | ArrayBuffer, spec: BufferSliceSpec): Uint8Array =>
-  new Uint8Array(buffer, spec.offset, spec.length);
+const decodeWorldScalarMeta = (buffer: AnyBuffer, layout: WorldSharedLayout): WorldScalarMeta => {
+  const metaJson = utf8Decoder.decode(new Uint8Array(buffer, layout.metaOffset, layout.metaLength));
+  const parsed: unknown = JSON.parse(metaJson);
+  if (!isWorldScalarMeta(parsed, buffer.byteLength)) {
+    throw new Error('Invalid world buffer metadata');
+  }
+  return parsed;
+};
 
 /** Reconstructs a zero-copy `WorldProduct` over a `SharedArrayBuffer` or transferred `ArrayBuffer`. */
 export const unpackWorldFromBuffer = (
   worldKey: string,
-  buffer: SharedArrayBuffer | ArrayBuffer,
+  buffer: AnyBuffer,
   layout: WorldSharedLayout,
 ): WorldProduct => {
   const cached = cachedWorld.get(worldKey);
   if (cached) return cached;
-  const metaJson = utf8Decoder.decode(new Uint8Array(buffer, layout.metaOffset, layout.metaLength));
-  const meta = JSON.parse(metaJson) as WorldScalarMeta;
+  const meta = decodeWorldScalarMeta(buffer, layout);
   const { structures: rawStructures, models: rawModels, ...restMeta } = meta;
-  const structures = restoreStructures(buffer, rawStructures);
-  const models = restoreModels(buffer, rawModels);
+  const structures = rawStructures
+    ? mapRecord(rawStructures, (ref): StructureRef => {
+        if (ref.grid) {
+          const { offset, length } = ref.grid.voxels;
+          return {
+            ...ref,
+            grid: { ...ref.grid, voxels: publishReadonly(new Int32Array(buffer, offset, length)) },
+          };
+        }
+        const { grid: _unused, ...stripped } = ref;
+        return stripped;
+      })
+    : undefined;
+  const models =
+    rawModels && rawModels.length > 0
+      ? new Map<string, CompiledModel>(
+          rawModels.map(([id, model]) => [
+            id,
+            { ...model, textures: mapRecord(model.textures, (tex) => restoreTexture(buffer, tex)) },
+          ]),
+        )
+      : undefined;
+  const hfViews: Record<string, Float32Array | Uint8Array> = {};
+  for (const [key, kind] of HEIGHTFIELD_SLICE_SPECS) {
+    const spec = layout[key];
+    hfViews[key] =
+      kind === 'f32'
+        ? new Float32Array(buffer, spec.offset, spec.length)
+        : new Uint8Array(buffer, spec.offset, spec.length);
+  }
   const product: WorldProduct = {
     ...restMeta,
-    landUse: { ...meta.landUse, cells: viewUint8(buffer, layout.landUse) },
+    landUse: {
+      ...meta.landUse,
+      cells: new Uint8Array(buffer, layout.landUse.offset, layout.landUse.length),
+    },
     ...(structures ? { structures } : {}),
     ...(models ? { models } : {}),
     heightfield: {
       ...meta.heightfield,
-      heights: viewFloat32(buffer, layout.heights),
-      normals: viewFloat32(buffer, layout.normals),
-      temperature: viewFloat32(buffer, layout.temperature),
-      moisture: viewFloat32(buffer, layout.moisture),
-      climates: viewUint8(buffer, layout.climates),
-      biomes: viewUint8(buffer, layout.biomes),
-      splatmap: viewUint8(buffer, layout.splatmap),
-      roadMask: viewFloat32(buffer, layout.roadMask),
-      roadSurface: viewUint8(buffer, layout.roadSurface),
-      riverMask: viewFloat32(buffer, layout.riverMask),
-      waterLevel: viewFloat32(buffer, layout.waterLevel),
-      cavePortalMask: viewUint8(buffer, layout.cavePortalMask),
-      skylight: viewFloat32(buffer, layout.skylight),
+      ...(hfViews as Pick<WorldProduct['heightfield'], HeightfieldSliceKey>),
     },
   };
   cachedWorld.clear();
