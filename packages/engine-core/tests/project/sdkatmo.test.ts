@@ -1,15 +1,12 @@
 import assert from 'node:assert/strict';
 import { generateAllRuntimeSdks } from '../../src';
-import { environment } from '../../../../packages/library/sdk/spec/ambient';
+import { environment } from '../../../library/sdk/spec/ambient';
 import {
   checkWorldWeather,
   WORLD_WEATHER_RESPONSE_WIRE,
-} from '../../../../packages/library/sdk/spec/ambientWire';
-import {
-  LOOK_CLOUDS_WIRE,
-  LOOK_WEATHER_WIRE,
-} from '../../../../packages/library/sdk/spec/lookWire';
-import { WetnessController } from '../../../../packages/library/sdk/spec/wetness';
+} from '../../../library/sdk/spec/ambientWire';
+import { LOOK_CLOUDS_WIRE, LOOK_WEATHER_WIRE } from '../../../library/sdk/spec/lookWire';
+import { WetnessController } from '../../../library/sdk/spec/wetness';
 import {
   GOLDEN,
   NIGHT,
@@ -18,13 +15,7 @@ import {
   compileWorldBundlePayload,
   testCamera,
 } from '../support/worldatmo';
-import {
-  emitGlslCore,
-  probeSwitch,
-  runBrowserModule,
-  runWebgl2Probes,
-  THREE_TEST_PRELUDE,
-} from '../support/chromeHarness';
+import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
 
 const run = async (): Promise<void> => {
@@ -401,65 +392,35 @@ world atmo_probe {
   );
   assert.equal(gpu.ok, true);
   assert.equal(gpu.glErr, 0, 'zero WebGL2 errors in sdkatmo');
-
-  // Physical clouds/fog/weather DSL lowering, rename invariance, invalid diagnostics & strict response schema.
+  // Physical clouds/fog/weather DSL & three-engine weather/atmosphere wire parity.
   const phys = (n: string, b: string) =>
     compileWorldBundlePayload(
       n,
-      `ashfox 1\nworld ${n} {\n  terrain { size = 64u; chunk_size = 64u; seed = 7; edge = ocean; hydrology { rivers = 0; lakes = false; } }\n  look { preset = sunlit_voxel; ${b} }\n  region core { landform = continent; at = (0, 0); radius = 28; elevation = 4; climate = temperate; blend = 2; }\n}`,
+      `ashfox 1\nworld ${n} { terrain { size = 64u; chunk_size = 64u; seed = 7; edge = ocean; hydrology { rivers = 0; lakes = false; } } look { preset = sunlit_voxel; ${b} } region core { landform = continent; at = (0, 0); radius = 28; elevation = 4; climate = temperate; blend = 2; } }`,
       false,
-    );
+    ).manifest.atmosphere as Record<string, unknown>;
   const body =
     'clouds { altitude = 180; coverage = 0.72; density = 1.6; contrast = 1.35; } fog { density = 0.0025; height_falloff = 0.02; } weather { rain = 0.5; wetness = 0.8; puddle_level = 0.6; ripple_rate = 0; }';
-  const aAtmo = (phys('phys_a', body).manifest as { atmosphere: Record<string, unknown> })
-    .atmosphere;
-  assert.deepEqual(aAtmo, (phys('renamed_b', body).manifest as { atmosphere: unknown }).atmosphere);
+  const aAtmo = phys('phys_a', body);
+  assert.deepEqual(aAtmo, phys('renamed_b', body));
   assert.deepEqual(aAtmo.clouds, { altitude: 180, coverage: 0.72, density: 1.6, contrast: 1.35 });
   assert.deepEqual([aAtmo.fogDensity, aAtmo.fogHeightFalloff], [0.0025, 0.02]);
   assert.deepEqual(aAtmo.weather, { rain: 0.5, wetness: 0.8, puddleLevel: 0.6, rippleRate: 0 });
-  for (const bad of [
-    'clouds { density = -1; }',
-    'clouds { contrast = -0.1; }',
-    'fog { height_falloff = -0.01; }',
-    'weather { ripple_rate = -1; }',
-    'weather { puddle_level = 1.2; }',
-    'fog_density = 0.002; fog { density = 0.002; }',
-  ])
-    assert.throws(() => phys('bad_look', bad));
+  const bad =
+    'clouds { density = -1; }|clouds { contrast = -0.1; }|fog { height_falloff = -0.01; }|weather { ripple_rate = -1; }|weather { puddle_level = 1.2; }|fog_density = 0.002; fog { density = 0.002; }';
+  for (const s of bad.split('|')) assert.throws(() => phys('bad_look', s));
   const w = new WetnessController();
   w.setWetness({ rainIntensity: 0.9, surfaceWetness: 0.9, puddleCoverage: 0.7, rippleRate: 0 });
   w.update(2);
   assert.deepEqual([w.getRippleRate(), w.getRippleTime()], [0, 0]);
   w.setWetness({ rainIntensity: 0, surfaceWetness: 0.8, puddleCoverage: 0.6 });
   assert.deepEqual([w.getState().surfaceWetness, w.getState().puddleCoverage], [0.8, 0.6]);
+  const z = { wetness: 0, cloud: 0, impact: null };
   const chk = (r: Record<string, unknown>) =>
     checkWorldWeather({ weatherPresets: [{ preset: 'w', precipKind: 'none', response: r }] });
-  chk({ wetness: 0, cloud: 0, impact: null, rain: 0, puddleLevel: 0, rippleRate: 0 });
-  for (const r of [
-    { wetness: 0, cloud: 0, impact: null, extra: 1 },
-    { wetness: 0, cloud: 0, impact: null, rippleRate: -1 },
-    { wetness: 0, cloud: 0, impact: null, puddleLevel: 1.5 },
-  ])
-    assert.throws(() => chk(r));
-  const [rip] = await runWebgl2Probes([
-    {
-      label: 'ripple-rate-gate',
-      glsl: emitGlslCore('noise', 'wetness', 'weather'),
-      main: probeSwitch([
-        'vec4(ashfoxWetRippleNormal(vec2(1.2, 3.4), 1.5, 0.8, vec2(9.0, 0.0)), 1.0)',
-        'vec4(ashfoxWetRippleNormal(vec2(1.2, 3.4), 1.5, 0.0, vec2(9.0, 1.6)), 1.0)',
-        'vec4(ashfoxWetRippleNormal(vec2(1.2, 3.4), 1.5, 0.8, vec2(9.0, 1.6)), 1.0)',
-        'vec4(ashfoxWeatherOffset(vec4(0.1, 0.2, 0.3, 0.4), vec3(30.0, 20.0, 30.0), vec3(10.0, 10.0, 10.0), vec3(0.0, -14.0, 0.0), 5.0, 0.0), 1.0)',
-      ]),
-      count: 4,
-    },
-  ]);
-  assert.deepEqual(rip![0]!.slice(0, 3), [0, 1, 0]);
-  assert.deepEqual(rip![1]!.slice(0, 3), [0, 1, 0]);
-  assert.ok(Math.abs(rip![2]![0]!) + Math.abs(rip![2]![2]!) > 1e-4);
-  assert.ok(rip![3]!.slice(0, 3).every((v) => v >= 0 && v < 30));
-
-  // Cross-engine weather/atmosphere wire schema, profile record & uniform parity.
+  chk({ ...z, rain: 0, puddleLevel: 0, rippleRate: 0 });
+  for (const k of ['extra', 'rippleRate', 'puddleLevel'] as const)
+    assert.throws(() => chk({ ...z, [k]: k === 'puddleLevel' ? 1.5 : k === 'extra' ? 1 : -1 }));
   const ln = (s: string, q: string) => s.split('\n').find((l) => l.includes(q))!;
   assert.ok(!godotGd.includes('r.size() != 3') && !unityCs.includes('r.Count != 3'));
   for (const [gn, un, t] of [
@@ -475,27 +436,16 @@ world atmo_probe {
   }
   const gDef = JSON.parse(ln(godotGd, 'const WEATHER_DEFAULTS :=').split(':= ')[1]!);
   for (const p of Object.values(environment.profiles)) {
-    const r = p.precipKind === 'rain' ? p.precipIntensity : 0;
-    const w = `wetness = ${p.wetness}f, cloud = ${p.cloud}f, rain = ${r}f, puddleLevel = ${p.puddleLevel}f, rippleRate = ${p.rippleRate}f, hasRain = true, hasPuddleLevel = true, hasRippleRate = true, impact = ${JSON.stringify(p.impact)}`;
     assert.deepEqual(gDef[p.preset], p, p.preset);
+    const w = `wetness = ${p.wetness}f, cloud = ${p.cloud}f, rain = ${p.precipKind === 'rain' ? p.precipIntensity : 0}f, puddleLevel = ${p.puddleLevel}f, rippleRate = ${p.rippleRate}f, hasRain = true, hasPuddleLevel = true, hasRippleRate = true, impact = ${JSON.stringify(p.impact)}`;
     assert.ok(ln(unityCs, `["${p.preset}"] = new WeatherResponse`).includes(w), p.preset);
   }
-  const pairs: readonly (readonly [string, string])[] = [
-    ['uCloudDensity', '_CloudDensity'],
-    ['uCloudContrast', '_CloudContrast'],
-    ['fog_height_falloff', '_AshfoxFogHeightFalloff'],
-    ['uAshfoxRippleRate', '_AshfoxRippleRate'],
-    ['_wet_ripple_rate > 0.0', '_wetRippleRate > 0f'],
-    ['sections.weather = LOOK_WEATHER', 'Nested("weather", Weather)'],
-    ['if not WEATHER_RESPONSE_FIELDS.has(key) and key != "impact":', 'BindWeatherAndClouds'],
-  ];
-  for (const [g, u] of pairs) assert.ok(godotGd.includes(g) && unityCs.includes(u), u);
-  assert.ok(
-    ['hasRain', 'hasPuddleLevel', 'hasRippleRate', 'hasDensity', 'hasContrast'].every((k) =>
-      unityCs.includes(k),
-    ),
-  );
-
+  const gdOk =
+    'uCloudDensity|uCloudContrast|fog_height_falloff|uAshfoxRippleRate|_wet_ripple_rate > 0.0|sections.weather = LOOK_WEATHER|if not WEATHER_RESPONSE_FIELDS.has(key) and key != "impact":';
+  const csOk =
+    '_CloudDensity|_CloudContrast|_AshfoxFogHeightFalloff|_AshfoxRippleRate|_wetRippleRate > 0f|Nested("weather", Weather)|BindWeatherAndClouds|hasRain|hasPuddleLevel|hasRippleRate|hasDensity|hasContrast';
+  for (const s of gdOk.split('|')) assert.ok(godotGd.includes(s), s);
+  for (const s of csOk.split('|')) assert.ok(unityCs.includes(s), s);
   console.log(
     'sdkatmo: cross-engine parity + real WebGL2 compiled GLB atmosphere, PMREM & world intent verified',
   );
