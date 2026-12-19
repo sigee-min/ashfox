@@ -135,8 +135,21 @@ export async function run(arg: { manifest: AshfoxWorldManifest; cameraSpawn: any
         atmo.update(camera, 1 / 60); lighting.renderPointShadows(renderer, scene, camera); renderer.render(scene, camera);
       }
       completedFullShadow = previouslyShadowed.every((l) => l.shadow.intensity === 1 && !l.shadow.needsUpdate);
+      const priorPos = previouslyShadowed.map((l) => l.position.toArray());
+      const priorMaps = previouslyShadowed.map((l) => l.shadow.map);
       camera.position.z = 25; camera.lookAt(0, 0, 0); atmo.update(camera, 0.1);
-      if (spec.shadowedPointLights > 0) reassignedSlot = previouslyShadowed.some((l) => !l.castShadow);
+      if (spec.shadowedPointLights > 0) {
+        const moved = previouslyShadowed.some(
+          (l, i) =>
+            l.position.x !== priorPos[i]![0] ||
+            l.position.y !== priorPos[i]![1] ||
+            l.position.z !== priorPos[i]![2],
+        );
+        const keptMembershipAndMaps = previouslyShadowed.every(
+          (l, i) => l.castShadow && l.visible && l.shadow.map === priorMaps[i],
+        );
+        reassignedSlot = moved && keptMembershipAndMaps;
+      }
       lighting.renderPointShadows(renderer, scene, camera); renderer.render(scene, camera);
       activeMapsAfterMove = slots.filter((l) => l.shadow.map).length;
     } finally {

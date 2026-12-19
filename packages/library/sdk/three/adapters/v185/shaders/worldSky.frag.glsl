@@ -15,6 +15,8 @@ uniform vec3 uGradeWarm;
 uniform float uRainHaze;
 uniform float uAshfoxUnderwater;
 uniform vec3 uAshfoxUnderwaterTint;
+uniform sampler2D uSkyLut;
+uniform float uHasSkyLut;
 varying vec3 vDir;
 
 // @ashfox:generated-start noise
@@ -235,9 +237,25 @@ vec3 ashfoxEvalSunDisc(vec3 dir, vec3 sunDir, vec3 sunColor) {
 }
 
 void main() {
+#ifdef ASHFOX_SKY_LUT_BAKE
+  vec2 lutUv = gl_FragCoord.xy / vec2(128.0, 64.0);
+  float phi = (lutUv.x - 0.5) * 6.283185307179586;
+  float theta = (lutUv.y - 0.5) * 3.141592653589793;
+  float cosT = cos(theta);
+  vec3 lutDir = normalize(vec3(cosT * cos(phi), sin(theta), cosT * sin(phi)));
+  vec3 baked = ashfoxEvalPhysicalSky(lutDir, uSunDir, uSunColor, uZenith, uHorizon, uMieHalo, uAlpenglow);
+  gl_FragColor = vec4(baked, 1.0);
+#else
   vec3 dir = normalize(vDir);
   float h = dir.y;
-  vec3 scatter = ashfoxEvalPhysicalSky(dir, uSunDir, uSunColor, uZenith, uHorizon, uMieHalo, uAlpenglow);
+  vec3 scatter;
+  if (uHasSkyLut > 0.5) {
+    float u = atan(dir.z, dir.x) * 0.15915494309189535 + 0.5;
+    float v = clamp(asin(clamp(h, -1.0, 1.0)) * 0.3183098861837907 + 0.5, 0.5 / 64.0, 1.0 - 0.5 / 64.0);
+    scatter = texture2D(uSkyLut, vec2(u, v)).rgb;
+  } else {
+    scatter = ashfoxEvalPhysicalSky(dir, uSunDir, uSunColor, uZenith, uHorizon, uMieHalo, uAlpenglow);
+  }
   vec4 cloud = ashfoxEvalCloudLayers(uCloudLayers, dir, uSunDir, uSunColor, uHorizon, uZenith, uCloudCover, uCloudAltitude, uTime);
 
   vec3 col = mix(scatter, mix(uHaze, uGround, 0.45), 1.0 - smoothstep(-0.18, 0.0, h));
@@ -258,4 +276,5 @@ void main() {
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
+#endif
 }

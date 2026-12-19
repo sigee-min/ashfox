@@ -273,6 +273,11 @@ float ashfoxWaterCausticPattern(vec2 surfXZ, float time, float octaves) {
   return pattern;
 }
 
+// Distance fade for Voronoi bed caustics: full detail within 24 m, skipped beyond 64 m.
+float ashfoxWaterCausticDistanceFade(float viewDistM) {
+  return 1.0 - smoothstep(24.0, 64.0, viewDistM);
+}
+
 // Sun-driven bed caustics: Snell-projects bedWorld to surfaceY along refracted sunDir (n = 1.333),
 // evaluates 1 or 2 cellular octaves, and scales by sun N.L, daylight, and sun-path Beer-Lambert.
 vec3 ashfoxWaterSunCaustics(vec3 bedWorld, float surfaceY, vec3 sunDir, float time, float strength, vec3 rgbExtinction, float octaves) {
@@ -479,16 +484,19 @@ void main() {
   if (ocean) {
     gain *= 1.0 - smoothstep(0.04, 0.32, footprint);
   }
-  mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);
-  vec2 uvA = ocean ? baseUv * turn : baseUv;
-  vec2 uvB = ocean ? turn * baseUv * 2.37 : baseUv * 1.85 - flowOffset1;
-  vec3 nA = sampleRipple(uvA * 1.45 - (ocean ? vec2(0.0) : flowOffset0) + vec2(t * 0.015, -t * 0.011), gain);
-  vec3 nB = sampleRipple(uvB + vec2(-t * 0.013, t * 0.018) + vec2(0.37, 0.61), gain);
-  if (ocean) {
-    nA.xz = turn * nA.xz;
-    nB.xz = nB.xz * turn;
+  vec3 tangN = vec3(0.0, 1.0, 0.0);
+  if (gain > 0.002) {
+    mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);
+    vec2 uvA = ocean ? baseUv * turn : baseUv;
+    vec2 uvB = ocean ? turn * baseUv * 2.37 : baseUv * 1.85 - flowOffset1;
+    vec3 nA = sampleRipple(uvA * 1.45 - (ocean ? vec2(0.0) : flowOffset0) + vec2(t * 0.015, -t * 0.011), gain);
+    vec3 nB = sampleRipple(uvB + vec2(-t * 0.013, t * 0.018) + vec2(0.37, 0.61), gain);
+    if (ocean) {
+      nA.xz = turn * nA.xz;
+      nB.xz = nB.xz * turn;
+    }
+    tangN = normalize(mix(nA, nB, ocean ? 0.38 : pBlend));
   }
-  vec3 tangN = normalize(mix(nA, nB, ocean ? 0.38 : pBlend));
 
   vec3 N = surfN;
   if (isVert < 0.35) {
@@ -565,12 +573,15 @@ void main() {
   float reflWeight = fresnel * reflAccess;
 
   float clearSkyGate = (1.0 - smoothstep(0.55, 0.80, clamp(uCloudCoverage, 0.0, 1.0))) * (1.0 - rainOvercast * 0.85);
+  float causticDistFade = ashfoxWaterCausticDistanceFade(dist);
   float causticGain = max(uCausticsStrength, 0.0) / ASHFOX_DEFAULT_CAUSTICS_STRENGTH;
-  vec3 causticRgb = transmit * sunIrrad;
-  float causticVis = max(causticRgb.r, max(causticRgb.g, causticRgb.b)) * (1.0 - reflWeight) * clearSkyGate * (1.0 - fallMask) * causticGain * clamp(L.y, 0.0, 1.0);
-  if (vertDepthM > 0.0 && L.y > 0.0 && causticVis > 0.002) {
-    vec3 rawCaustics = ashfoxWaterSunCaustics(bedWorldPos, vWorldPos.y, L, t, causticGain, extinction, uWaterCausticOctaves);
-    body += waterBedCausticLight(rawCaustics, sunIrrad, extinction, viewPathM) * (clearSkyGate * (1.0 - fallMask) * smoothstep(0.002, 0.012, causticVis));
+  if (uDaylight > 0.002 && vertDepthM > 0.0 && L.y > 0.0 && causticDistFade > 0.0 && clearSkyGate > 0.002 && fallMask < 0.999) {
+    vec3 causticRgb = transmit * sunIrrad;
+    float causticVis = max(causticRgb.r, max(causticRgb.g, causticRgb.b)) * (1.0 - reflWeight) * clearSkyGate * (1.0 - fallMask) * causticGain * clamp(L.y, 0.0, 1.0) * causticDistFade;
+    if (causticVis > 0.002) {
+      vec3 rawCaustics = ashfoxWaterSunCaustics(bedWorldPos, vWorldPos.y, L, t, causticGain, extinction, uWaterCausticOctaves);
+      body += waterBedCausticLight(rawCaustics, sunIrrad, extinction, viewPathM) * (clearSkyGate * (1.0 - fallMask) * causticDistFade * smoothstep(0.002, 0.012, causticVis));
+    }
   }
 
   float sssWeight = clamp(vWaveCrest * 0.75 + crestMask * 0.95 + fallMask * 0.45, 0.0, 1.2);
@@ -615,7 +626,7 @@ void main() {
     vec3 winSky = ashfoxWaterSkyFallback(refrAirDir, L, uHorizonColor, uSkyColor, uSunColor);
     vec3 tirCol = vec3(ASHFOX_UW_TINT_RGB) * 0.62 + body * 0.45;
     float godRayGain = uGodRayStrength / ASHFOX_DEFAULT_GOD_RAY_STRENGTH;
-    float uwRays = waterUnderwaterRays(worldXZ, t, L.y, clearSkyGate * (1.0 - fallMask), godRayGain);
+    float uwRays = uDaylight > 0.002 ? waterUnderwaterRays(worldXZ, t, L.y, clearSkyGate * (1.0 - fallMask), godRayGain) : 0.0;
     vec3 uwSurfCol = mix(tirCol, winSky, winMask) + vec3(ASHFOX_UW_TINT_RGB) * sunIrrad * uwRays * (0.35 + 0.65 * winMask);
     vec3 uwAtten = exp(-dist * vec3(ASHFOX_UW_EXT_RGB) * mix(1.4, 0.6, clamp(uUnderwaterClarity, 0.05, 0.99)));
     vec3 uwFinal = mix(vec3(ASHFOX_UW_TINT_RGB), uwSurfCol, uwAtten);

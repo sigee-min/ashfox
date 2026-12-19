@@ -80,6 +80,7 @@ export const buildDeclaredCanopyGlb = (product: WorldProduct): Uint8Array | unde
       materials: [
         {
           name: 'world_canopy',
+          extensions: { KHR_materials_unlit: {} },
           pbrMetallicRoughness: {
             baseColorFactor: [1, 1, 1, 0.42],
             metallicFactor: 0,

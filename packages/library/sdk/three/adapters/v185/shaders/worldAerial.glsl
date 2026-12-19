@@ -541,8 +541,11 @@ if (uAshfoxSurfaceWetness > 0.0 || uAshfoxShoreRange.z > 0.5) {
     }
   }
   float ashfoxWetMask = max(ashfoxRainWet, ashfoxShoreWet);
-  float ashfoxCavity = 0.65 * ashfoxValueNoise(vAshfoxWetPos.xz * 0.22) + 0.35 * ashfoxValueNoise(vAshfoxWetPos.xz * 0.78);
-  float ashfoxPuddleMask = ashfoxWetPuddleMask(ashfoxRainWet, uAshfoxPuddleCoverage, ashfoxCavity, ashfoxUpFacing);
+  float ashfoxPuddleMask = 0.0;
+  if (ashfoxRainWet > 0.0 && uAshfoxPuddleCoverage > 0.0) {
+    float ashfoxCavity = 0.65 * ashfoxValueNoise(vAshfoxWetPos.xz * 0.22) + 0.35 * ashfoxValueNoise(vAshfoxWetPos.xz * 0.78);
+    ashfoxPuddleMask = ashfoxWetPuddleMask(ashfoxRainWet, uAshfoxPuddleCoverage, ashfoxCavity, ashfoxUpFacing);
+  }
   if (ashfoxWetMask > 0.0 || ashfoxPuddleMask > 0.0) {
     vec3 ashfoxWetAlbedo = material.diffuseColor;
     float ashfoxWetRough = material.roughness;

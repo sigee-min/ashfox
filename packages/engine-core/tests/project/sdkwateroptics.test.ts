@@ -74,7 +74,18 @@ registerTest(
         `vec4(ashfoxWaterMotion(vec2(${gf(v.x)}, ${gf(v.z)}), vec2(${gf(v.fx)}, ${gf(v.fz)}), ${gf(v.depth * 64 + v.marine)}, vec2(${gf(v.cascX)}, ${gf(v.cascY)}), ${gv(v.motion!)}, ${gf(t)}, vec3(1.0, 0.0, 0.0)), 1.0)`,
     );
 
-    const [r1, r2, r3] = await runWebgl2Probes([
+    const p4Glsl = `
+vec4 ashfoxTestWaveSurface() {
+  vec3 d;
+  vec3 n;
+  ashfoxWaterSurface(vec2(${gf(ref.x)}, ${gf(ref.z)}), vec2(${gf(ref.fx)}, ${gf(ref.fz)}), ${gf(ref.depth * 64 + ref.marine)}, vec2(${gf(ref.cascX)}, ${gf(ref.cascY)}), ${gv(ref.motion!)}, ${gf(0.73)}, vec3(0.0, 1.0, 0.0), d, n);
+  return vec4(d, n.y);
+}`;
+    const p4Exprs = [
+      `vec4(ashfoxWaterCausticDistanceFade(0.0), ashfoxWaterCausticDistanceFade(24.0), ashfoxWaterCausticDistanceFade(44.0), ashfoxWaterCausticDistanceFade(64.0))`,
+      `ashfoxTestWaveSurface()`,
+    ];
+    const [r1, r2, r3, r4] = await runWebgl2Probes([
       { label: 'water-optics-1', glsl: opticsGlsl, main: probeSwitch(p1), count: p1.length },
       {
         label: 'water-optics-2',
@@ -83,6 +94,12 @@ registerTest(
         count: p2.length,
       },
       { label: 'water-motion', glsl: opticsGlsl, main: probeSwitch(p3), count: p3.length },
+      {
+        label: 'water-surface-fade',
+        glsl: `${opticsGlsl}\n${p4Glsl}`,
+        main: probeSwitch(p4Exprs),
+        count: p4Exprs.length,
+      },
     ]);
 
     ggxCases.forEach(([label, , , contributes], i) => {
@@ -111,6 +128,14 @@ registerTest(
       near(v.y + disp[1], exp[1], 1e-4);
       near(v.z + disp[2], exp[2], 1e-4);
     });
+    near(r4![0]![0], 1, 1e-5, 'caustic fade 0m');
+    near(r4![0]![1], 1, 1e-5, 'caustic fade 24m');
+    assert.ok(r4![0]![2] > 0 && r4![0]![2] < 1, 'caustic fade 44m');
+    near(r4![0]![3], 0, 1e-5, 'caustic fade 64m');
+    near(r4![1]![0], r3![1]![0], 1e-5, 'surface disp x matches motion');
+    near(r4![1]![1], r3![1]![1], 1e-5, 'surface disp y matches motion');
+    near(r4![1]![2], r3![1]![2], 1e-5, 'surface disp z matches motion');
+    assert.ok(r4![1]![3] > 0.5 && r4![1]![3] <= 1, 'surface normal y valid');
 
     const pixels = await runBrowserModule<{ day: number[]; night: number[] }>(`
       import * as THREE from 'three';
