@@ -4,6 +4,7 @@ import path from 'node:path';
 import { DEFAULT_AUDIT_THRESHOLD } from '@ashfox/internal-contracts';
 import {
   DEFAULT_ASHFOX_SETTINGS,
+  SpriteInputError,
   compileSpriteDocument,
   decodePngBytesRgba,
   evaluateAssetQuality,
@@ -127,4 +128,72 @@ for (let y = y0; y < y0 + testSpec.tilePx; y += 1) {
   }
 }
 assert.equal(colors.size, 1);
+
+// Exported tile boundary: reject malformed canvas and reserved field assignments with exact spans.
+const parseTile = (body: string, file = 'tile.ashfox') =>
+  parseSpriteSource(`ashfox 1\nmodule demo { export resource flower : tile { ${body} } }`, file);
+for (const [body, expected, actual, column, endColumn] of [
+  ['canvas = "bad";', 'two positive integer pixel dimensions', 'string', 56, 61],
+  ['canvas = 7;', 'two positive integer pixel dimensions', 'number', 56, 57],
+  ['canvas = [1, 2, 3];', 'two positive integer pixel dimensions', '3 elements', 56, 65],
+  ['canvas = [32];', 'two positive integer pixel dimensions', '1 element', 56, 60],
+  ['canvas = [];', 'two positive integer pixel dimensions', '0 elements', 56, 58],
+  ['canvas = (32px, 64px, 16px);', 'two positive integer pixel dimensions', '3 elements', 56, 74],
+  ['canvas = (0px, 64px);', 'positive integer pixel dimension', '0', 57, 60],
+  ['canvas = (-32px, 64px);', 'positive integer pixel dimension', '-32', 57, 62],
+  ['canvas = (32.5px, 64px);', 'positive integer pixel dimension', '32.5', 57, 63],
+  ['canvas = (32%, 64px);', 'pixel literal', '32%', 57, 60],
+  ['canvas = (32m, 64px);', 'px or number', 'm', 57, 60],
+  ['canvas = ("32", 64);', 'number', 'string', 57, 61],
+  ['canvas = (32px, 64px); canvas = (64px, 64px);', 'unique property canvas', 'canvas', 70, 92],
+  ['roughness = 0.5; roughness = 0.8;', 'unique property roughness', 'roughness', 64, 80],
+  ['layers = 1;', 'declaration-owned layers', 'layers', 47, 58],
+  ['id = "x";', 'declaration-owned id', 'id', 47, 56],
+  ['profile = item;', 'declaration-owned profile', 'profile', 47, 62],
+  ['layers { }', 'declaration-owned layers', 'layers', 47, 57],
+  ['id { }', 'declaration-owned id', 'id', 47, 53],
+  ['profile { }', 'declaration-owned profile', 'profile', 47, 58],
+  ['canvas { }', 'canvas = (width, height);', 'canvas', 47, 57],
+  ['roughness = 2;', 'number 0..1', '2', 22, 63],
+] as const) {
+  assert.throws(
+    () => parseTile(body),
+    (error: unknown) => {
+      assert.ok(error instanceof SpriteInputError);
+      const diag = error.diagnostics[0];
+      assert.ok(diag);
+      assert.equal(diag.code, 'sprite.syntax');
+      assert.equal(diag.file, 'tile.ashfox');
+      assert.equal(diag.expected?.type, expected);
+      assert.equal(diag.actual, actual);
+      assert.equal(diag.location?.line, 2);
+      assert.equal(diag.location?.column, column);
+      assert.equal(diag.location?.span?.end.column, endColumn);
+      return true;
+    },
+    body,
+  );
+}
+assert.deepEqual(parseTile('canvas = (32px, 64px);').tiles?.[0]?.canvas, [32, 64]);
+assert.deepEqual(parseTile('').tiles?.[0]?.canvas, [64, 64]);
+const ordered = parseTile(
+  'circle first { at = (16px, 16px); radius = 4px; material = paint; shade { form = flat; } } ' +
+    'circle second { at = (32px, 32px); radius = 4px; material = paint; shade { form = flat; } }',
+).tiles?.[0];
+assert.deepEqual(
+  ordered?.layers.map((layer) => layer.id),
+  ['first', 'second'],
+);
+assert.equal(ordered?.id, 'flower');
+assert.equal(ordered?.profile, 'tile');
+for (const name of ['blooms.ashfox', 'grasses.ashfox']) {
+  const file = path.resolve(__dirname, `../../../library/std/sprite/flora/${name}`);
+  const tiles = parseSpriteSource(fs.readFileSync(file, 'utf8'), name).tiles ?? [];
+  assert.ok(tiles.length > 0);
+  for (const tile of tiles) {
+    assert.deepEqual(tile.canvas, [64, 64]);
+    assert.equal(tile.profile, 'tile');
+    assert.ok(tile.layers.length > 0);
+  }
+}
 console.log('sprite and model audit threshold boundaries ok');
