@@ -144,11 +144,6 @@ function readLampGlow(material: THREE.Material): LampGlow | undefined {
   };
 }
 
-/** The lamp gain of a stage; stages without their own (overcast, storm) read as noon. */
-export function lampGlowLevel(glow: LampGlow, stage: string): number {
-  return stage === 'night' || stage === 'golden_hour' || stage === 'dawn' ? glow[stage] : glow.noon;
-}
-
 /** Tints the emissive map by the vertex colour, so one atlas tile glows amber, white or neon. */
 function tintEmissiveByVertexColor(material: THREE.MeshStandardMaterial) {
   threeAdapter().materialHooks.install(material, {
@@ -183,7 +178,8 @@ function stageMaterial(material: THREE.MeshStandardMaterial): StagedMaterial | u
   return {
     material: clone,
     apply: (stage) => {
-      clone.emissiveIntensity = lampGlowLevel(lamp, stage);
+      clone.emissiveIntensity =
+        stage === 'night' || stage === 'golden_hour' || stage === 'dawn' ? lamp[stage] : lamp.noon;
     },
     refs: 0,
   };

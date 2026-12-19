@@ -284,7 +284,6 @@ function createSharedTextures() {
 }
 
 const ashfoxSharedTextures = createSharedTextures();
-export const sharedTexturePlugin = ashfoxSharedTextures.plugin;
 
 export const isSharedTexture = (tex: THREE.Texture): boolean => ashfoxSharedTextures.isShared(tex);
 export const hasSharedTextureSource = (tex: THREE.Texture): boolean =>

@@ -20,32 +20,9 @@ type BeforeRenderHook = (
   camera: THREE.Camera,
 ) => void;
 
-export interface AshfoxMountedWorldWater {
-  update(
-    dt: number,
-    env?: Partial<AshfoxWorldWaterEnv> & {
-      readonly envMap?: THREE.Texture | null;
-    },
-  ): void;
-  prepareCamera(scene: THREE.Scene, camera: THREE.Camera): void;
-  dispose(): void;
-}
-
 type WaterEnvUpdate = Partial<AshfoxWorldWaterEnv> & { readonly envMap?: THREE.Texture | null };
 
-type WaterRootUserData = {
-  worldMeta?: Partial<Pick<WorldManifestWire, 'seaLevel' | 'water' | 'waterFlowSpeed'>>;
-  __ashfoxWaterMountChunk?: (chunk: THREE.Object3D) => void;
-};
-
-function findAncestorScene(obj?: THREE.Object3D): THREE.Scene | null {
-  for (let cur: THREE.Object3D | null | undefined = obj; cur; cur = cur.parent) {
-    if ((cur as THREE.Scene).isScene) return cur as THREE.Scene;
-  }
-  return null;
-}
-
-export function syncWaterEnvUniforms(mat: THREE.ShaderMaterial, env?: WaterEnvUpdate): void {
+function syncWaterEnvUniforms(mat: THREE.ShaderMaterial, env?: WaterEnvUpdate): void {
   if (!env) return;
   const u = mat.uniforms;
   if (env.sunDir) (u.uSunDir!.value as THREE.Vector3).copy(env.sunDir).normalize();
@@ -239,34 +216,32 @@ export function createWaterSurfaceRegistry(opts: {
   };
 }
 
-function unregisterSceneHook(scene: THREE.Scene | null, hook: BeforeRenderHook): void {
-  const hooks = (scene?.userData as { __ashfoxBeforeRender?: BeforeRenderHook[] } | undefined)
-    ?.__ashfoxBeforeRender;
-  if (!hooks) return;
-  const idx = hooks.indexOf(hook);
-  if (idx >= 0) hooks.splice(idx, 1);
-}
-
-function syncMountScene(
-  hookScene: THREE.Scene | null,
-  root: THREE.Object3D | undefined,
-  hook: BeforeRenderHook,
-): THREE.Scene | null {
-  const next = findAncestorScene(root);
-  if (next === hookScene) return hookScene;
-  unregisterSceneHook(hookScene, hook);
-  if (!next) return null;
-  const ud = next.userData as { __ashfoxBeforeRender?: BeforeRenderHook[] };
-  (ud.__ashfoxBeforeRender ??= []).push(hook);
-  return next;
+function setSceneHook(scene: THREE.Scene | null, hook: BeforeRenderHook, add: boolean): void {
+  if (!scene) return;
+  const ud = scene.userData as { __ashfoxBeforeRender?: BeforeRenderHook[] };
+  if (add) {
+    (ud.__ashfoxBeforeRender ??= []).push(hook);
+    return;
+  }
+  const idx = ud.__ashfoxBeforeRender?.indexOf(hook) ?? -1;
+  if (idx >= 0) ud.__ashfoxBeforeRender!.splice(idx, 1);
 }
 
 /** Mounts AAA WorldWaterShader onto `*_water` meshes with Snell/Rayleigh optics. */
 export function mountAshfoxWorldWater(
   root?: THREE.Object3D,
   opts?: { readonly quality?: LookQualityTier },
-): AshfoxMountedWorldWater {
-  const udRoot = root?.userData as WaterRootUserData | undefined;
+): {
+  update(dt: number, env?: WaterEnvUpdate): void;
+  prepareCamera(scene: THREE.Scene, camera: THREE.Camera): void;
+  dispose(): void;
+} {
+  const udRoot = root?.userData as
+    | {
+        worldMeta?: Partial<Pick<WorldManifestWire, 'seaLevel' | 'water' | 'waterFlowSpeed'>>;
+        __ashfoxWaterMountChunk?: (chunk: THREE.Object3D) => void;
+      }
+    | undefined;
   const registry = createWaterSurfaceRegistry({
     seaLevel: udRoot?.worldMeta?.seaLevel,
     waterBodies: udRoot?.worldMeta?.water,
@@ -275,37 +250,49 @@ export function mountAshfoxWorldWater(
   });
   let disposed = false;
   let hookScene: THREE.Scene | null = null;
+  const syncScene = (): void => {
+    let next: THREE.Scene | null = null;
+    for (let cur: THREE.Object3D | null | undefined = root; cur; cur = cur.parent) {
+      if ((cur as THREE.Scene).isScene) {
+        next = cur as THREE.Scene;
+        break;
+      }
+    }
+    if (next === hookScene) return;
+    setSceneHook(hookScene, runBeforeRender, false);
+    setSceneHook((hookScene = next), runBeforeRender, true);
+  };
   const bindScope = (scope?: THREE.Object3D): void => {
     if (!scope || disposed) return;
     const prevSize = registry.meshes.size;
     bindChunkWaterMeshes(scope, registry.meshes, null, registry.adoptExportedConfig);
     if (registry.meshes.size > prevSize) registry.syncBinding();
   };
-  const prepareCamera: AshfoxMountedWorldWater['prepareCamera'] = (scene, camera) => {
+  const prepareCamera = (scene: THREE.Scene, camera: THREE.Camera): void => {
     if (!disposed && registry.meshes.size > 0) registry.updateUnderwater(scene, camera, true);
   };
   const runBeforeRender: BeforeRenderHook = (_renderer, scene, camera) =>
     prepareCamera(scene, camera);
   const mountChunk = (chunkRoot: THREE.Object3D) => {
     bindScope(chunkRoot);
-    if (!hookScene) hookScene = syncMountScene(hookScene, root, runBeforeRender);
+    if (!hookScene) syncScene();
   };
   bindScope(root);
   if (udRoot) udRoot.__ashfoxWaterMountChunk = mountChunk;
-  hookScene = syncMountScene(null, root, runBeforeRender);
+  syncScene();
   return {
     update(dt, env) {
       if (disposed || !(dt >= 0)) return;
       registry.advanceTime(dt);
       registry.syncEnv(env);
-      hookScene = syncMountScene(hookScene, root, runBeforeRender);
+      syncScene();
     },
     prepareCamera,
     dispose() {
       if (disposed) return;
       disposed = true;
       if (udRoot?.__ashfoxWaterMountChunk === mountChunk) delete udRoot.__ashfoxWaterMountChunk;
-      unregisterSceneHook(hookScene, runBeforeRender);
+      setSceneHook(hookScene, runBeforeRender, false);
       registry.dispose(hookScene);
     },
   };

@@ -165,21 +165,6 @@ export const WORLD_AMBIENT_TUNING: AmbientTuningSpec = Object.freeze({
   splashMaxCount: 2048,
 });
 
-/** Tier-invariant scattering controls for the reduced-resolution volume. */
-export interface VolumetricSpec {
-  readonly anisotropy: number;
-  readonly extinctionScale: number;
-  readonly jitterSequenceLength: number;
-  readonly haloRadiusMaxM: number;
-}
-
-export const VOLUMETRIC: VolumetricSpec = Object.freeze({
-  anisotropy: 0.55,
-  extinctionScale: 0.85,
-  jitterSequenceLength: 16,
-  haloRadiusMaxM: 5,
-});
-
 /** Tier-invariant precipitation, sky tint, and foliage wind coefficients shared across SDKs. */
 const WEATHER_TUNING_DATA = {
   calmWindX: 0.7,

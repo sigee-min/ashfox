@@ -299,10 +299,17 @@ export function createPointShadowRenderer(): ThreePointShadowRenderer {
         typeof renderer.getContext === 'function'
           ? (renderer.getContext() as WebGL2RenderingContext | null)
           : null;
-      const props = (renderer as unknown as { readonly properties?: CubeFboProps }).properties;
+      const props = (renderer as THREE.WebGLRenderer & { readonly properties?: CubeFboProps })
+        .properties;
       if (!gl || typeof gl.blitFramebuffer !== 'function' || !props?.get) return false;
-      const srcFbo = cubeFaceFramebuffer(props.get(staticCube)?.__webglFramebuffer, face);
-      const dstFbo = cubeFaceFramebuffer(props.get(map)?.__webglFramebuffer, face);
+      const srcFbo = cubeFaceFramebuffer(
+        (props.get(staticCube) as { __webglFramebuffer?: unknown } | undefined)?.__webglFramebuffer,
+        face,
+      );
+      const dstFbo = cubeFaceFramebuffer(
+        (props.get(map) as { __webglFramebuffer?: unknown } | undefined)?.__webglFramebuffer,
+        face,
+      );
       if (!srcFbo || !dstFbo) return false;
       const size = map.width;
       const prevRead = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;

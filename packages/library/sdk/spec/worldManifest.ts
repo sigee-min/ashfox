@@ -255,11 +255,6 @@ export interface WorldHeightBinFormat {
   readonly decodeMax: number;
 }
 
-export interface WorldManifestChunkWire {
-  readonly cx: number;
-  readonly cz: number;
-}
-
 /** Fields every reader may rely on after `readWorldManifest`. */
 export interface WorldManifestWire {
   readonly schemaVersion: typeof WORLD_MANIFEST_SCHEMA_VERSION;
@@ -290,7 +285,7 @@ export interface WorldManifestWire {
   readonly canopyFile?: string;
   readonly textureFiles?: readonly string[];
   readonly heightBin: WorldHeightBinFormat;
-  readonly chunks: readonly WorldManifestChunkWire[];
+  readonly chunks: readonly { readonly cx: number; readonly cz: number }[];
 }
 
 /** Decoded `.height.bin` column tops in world metres. */
@@ -299,57 +294,6 @@ export interface WorldHeightField {
   readonly spacing: number;
   readonly heights: Float32Array;
 }
-
-const checkWorldGrid = (doc: Readonly<Record<string, unknown>>): void => {
-  const size = Number(doc.size);
-  const span = Number(doc.chunkSize) * Number(doc.chunksPerAxis);
-  if (Math.abs(span - size) > 1e-6 * size)
-    failWorldWire(`chunkSize * chunksPerAxis (${span}) does not equal size (${size})`);
-  if (Number(doc.heightMax) < Number(doc.heightMin)) failWorldWire('heightMax is below heightMin');
-};
-
-const checkWorldChunks = (chunks: readonly unknown[], perAxis: number): void => {
-  const seen = new Set<number>();
-  chunks.forEach((chunk, i) => {
-    const c = checkWireRecord(chunk, WORLD_CHUNK_WIRE, `chunks[${i}]`, false);
-    const cx = Number(c.cx);
-    const cz = Number(c.cz);
-    if (cx >= perAxis || cz >= perAxis)
-      failWorldWire(`chunks[${i}] (${cx}, ${cz}) is outside the grid`);
-    const key = cz * perAxis + cx;
-    if (seen.has(key)) failWorldWire(`chunks[${i}] duplicates chunk (${cx}, ${cz})`);
-    seen.add(key);
-  });
-};
-
-const checkWorldStages = (state: unknown): void => {
-  if (!isWireRecord(state)) return;
-  if ('urbanStageLighting' in state && typeof state.urbanStageLighting !== 'boolean')
-    failWorldWire('worldState.urbanStageLighting must be a boolean');
-  if ('defaultStage' in state && !isWorldTimeStage(state.defaultStage))
-    failWorldWire('worldState.defaultStage is not a time stage');
-  if (!('timeStages' in state)) return;
-  if (!Array.isArray(state.timeStages)) failWorldWire('worldState.timeStages must be a list');
-  (state.timeStages as readonly unknown[]).forEach((entry, i) => {
-    if (!isWireRecord(entry) || !isWorldTimeStage(entry.stage))
-      return failWorldWire(`worldState.timeStages[${i}].stage is not a time stage`);
-    for (const key of ['skyColor', 'horizonColor', 'fogColor']) {
-      if (key in entry)
-        readLookHex(entry[key], `worldState.timeStages[${i}].${key}`, failWorldWire);
-    }
-  });
-};
-
-const checkResidentModels = (listed: unknown): readonly string[] => {
-  if (!Array.isArray(listed)) failWorldWire('worldState.life.residentModels must be a list');
-  const ids = listed as readonly unknown[];
-  ids.forEach((id, i) => {
-    if (!isLifeName(id)) failWorldWire(`worldState.life.residentModels[${i}] is not a model`);
-    if (i > 0 && String(ids[i - 1]) >= String(id))
-      failWorldWire('worldState.life.residentModels must be sorted and unique');
-  });
-  return ids as readonly string[];
-};
 
 /** Closed key set of `worldState.life`; rejects retired fields such as legacy sound zones. */
 export const WORLD_LIFE_WIRE = {
@@ -362,35 +306,6 @@ export const WORLD_LIFE_WIRE = {
   vehicles: wireOptional('list'),
 } as const satisfies WireTable;
 
-/** `worldState.life`: every resident names a listed model and every listed one is used. */
-const checkWorldLife = (state: unknown): void => {
-  if (!isWireRecord(state) || !('life' in state)) return;
-  const life = state.life;
-  if (!isWireRecord(life)) return failWorldWire('worldState.life must be an object');
-  checkLifeAmbientEmitters(life);
-  checkWireRecord(life, WORLD_LIFE_WIRE, 'worldState.life', true);
-  const listed = checkResidentModels(life.residentModels);
-  worldModelBindings(life);
-  const residents: readonly unknown[] = Array.isArray(life.residents) ? life.residents : [];
-  const used = new Set<string>();
-  residents.forEach((resident, i) => {
-    const model = isWireRecord(resident) ? resident.model : undefined;
-    if (
-      !isLifeName(model) ||
-      !listed.includes(model) ||
-      !isWireRecord(resident) ||
-      (resident.carry !== 'none' && resident.carry !== 'night' && resident.carry !== 'dusk') ||
-      typeof resident.speedMps !== 'number' ||
-      !Number.isFinite(resident.speedMps) ||
-      resident.speedMps <= 0
-    )
-      failWorldWire(`worldState.life.residents[${i}].model is not a listed model`);
-    used.add(String(model));
-  });
-  if (used.size !== listed.length)
-    failWorldWire('worldState.life.residentModels lists a model no resident uses');
-};
-
 export const WORLD_SPAWN_WIRE = {
   position: wireRequired('vec3'),
   target: wireRequired('vec3'),
@@ -401,7 +316,13 @@ export const WORLD_SPAWN_WIRE = {
 };
 export const WORLD_PREVIEW_WIRE = { name: wireRequired('text'), camera: wireRequired('record') };
 
-const checkWorldCameraRecords = (doc: Readonly<Record<string, unknown>>): void => {
+function assertWorldManifest(value: unknown): asserts value is WorldManifestWire {
+  const doc = checkWireRecord(value, WORLD_MANIFEST_WIRE, 'manifest', true);
+  const size = Number(doc.size);
+  const span = Number(doc.chunkSize) * Number(doc.chunksPerAxis);
+  if (Math.abs(span - size) > 1e-6 * size)
+    failWorldWire(`chunkSize * chunksPerAxis (${span}) does not equal size (${size})`);
+  if (Number(doc.heightMax) < Number(doc.heightMin)) failWorldWire('heightMax is below heightMin');
   if (doc.cameraSpawn !== undefined) {
     const spawn = checkWireRecord(doc.cameraSpawn, WORLD_SPAWN_WIRE, 'cameraSpawn', true);
     const camera = readResolvedCamera(spawn.camera);
@@ -410,33 +331,89 @@ const checkWorldCameraRecords = (doc: Readonly<Record<string, unknown>>): void =
     if (spawn.fovDeg !== camera.fov)
       failWorldWire('cameraSpawn.fovDeg must match resolved camera.fov');
   }
-  if (!Array.isArray(doc.previews)) return;
-  const names = new Set<unknown>();
-  for (const preview of doc.previews) {
-    const entry = checkWireRecord(preview, WORLD_PREVIEW_WIRE, 'preview', true);
-    const camera = readResolvedCamera(entry.camera);
-    if (camera.viewKind !== 'world_preview')
-      failWorldWire('preview.camera must resolve a world_preview view');
-    if (names.has(entry.name)) failWorldWire('Duplicate world preview name');
-    names.add(entry.name);
+  if (Array.isArray(doc.previews)) {
+    const names = new Set<unknown>();
+    for (const preview of doc.previews) {
+      const entry = checkWireRecord(preview, WORLD_PREVIEW_WIRE, 'preview', true);
+      const camera = readResolvedCamera(entry.camera);
+      if (camera.viewKind !== 'world_preview')
+        failWorldWire('preview.camera must resolve a world_preview view');
+      if (names.has(entry.name)) failWorldWire('Duplicate world preview name');
+      names.add(entry.name);
+    }
   }
-};
-
-function assertWorldManifest(value: unknown): asserts value is WorldManifestWire {
-  const doc = checkWireRecord(value, WORLD_MANIFEST_WIRE, 'manifest', true);
-  checkWorldGrid(doc);
-  checkWorldCameraRecords(doc);
-  checkWorldStages(doc.worldState);
-  checkWorldWeather(doc.worldState);
+  const state = doc.worldState;
+  if (isWireRecord(state)) {
+    if ('urbanStageLighting' in state && typeof state.urbanStageLighting !== 'boolean')
+      failWorldWire('worldState.urbanStageLighting must be a boolean');
+    if ('defaultStage' in state && !isWorldTimeStage(state.defaultStage))
+      failWorldWire('worldState.defaultStage is not a time stage');
+    if ('timeStages' in state) {
+      if (!Array.isArray(state.timeStages)) failWorldWire('worldState.timeStages must be a list');
+      (state.timeStages as readonly unknown[]).forEach((entry, i) => {
+        if (!isWireRecord(entry) || !isWorldTimeStage(entry.stage))
+          return failWorldWire(`worldState.timeStages[${i}].stage is not a time stage`);
+        for (const key of ['skyColor', 'horizonColor', 'fogColor']) {
+          if (key in entry)
+            readLookHex(entry[key], `worldState.timeStages[${i}].${key}`, failWorldWire);
+        }
+      });
+    }
+  }
+  checkWorldWeather(state);
   checkWorldAtmosphere(doc.atmosphere);
   checkWorldWater(doc.water);
   checkWorldAmbience(doc.ambience);
-  checkWorldLife(doc.worldState);
+  if (isWireRecord(state) && 'life' in state) {
+    const life = state.life;
+    if (!isWireRecord(life)) failWorldWire('worldState.life must be an object');
+    else {
+      checkLifeAmbientEmitters(life);
+      checkWireRecord(life, WORLD_LIFE_WIRE, 'worldState.life', true);
+      if (!Array.isArray(life.residentModels))
+        failWorldWire('worldState.life.residentModels must be a list');
+      const listed = life.residentModels as readonly unknown[];
+      listed.forEach((id, i) => {
+        if (!isLifeName(id)) failWorldWire(`worldState.life.residentModels[${i}] is not a model`);
+        if (i > 0 && String(listed[i - 1]) >= String(id))
+          failWorldWire('worldState.life.residentModels must be sorted and unique');
+      });
+      worldModelBindings(life);
+      const residents: readonly unknown[] = Array.isArray(life.residents) ? life.residents : [];
+      const used = new Set<string>();
+      residents.forEach((resident, i) => {
+        const model = isWireRecord(resident) ? resident.model : undefined;
+        if (
+          !isLifeName(model) ||
+          !listed.includes(model) ||
+          !isWireRecord(resident) ||
+          (resident.carry !== 'none' && resident.carry !== 'night' && resident.carry !== 'dusk') ||
+          typeof resident.speedMps !== 'number' ||
+          !Number.isFinite(resident.speedMps) ||
+          resident.speedMps <= 0
+        )
+          failWorldWire(`worldState.life.residents[${i}].model is not a listed model`);
+        used.add(String(model));
+      });
+      if (used.size !== listed.length)
+        failWorldWire('worldState.life.residentModels lists a model no resident uses');
+    }
+  }
   const bin = checkWireRecord(doc.heightBin, WORLD_HEIGHT_BIN_WIRE, 'heightBin', true);
   if (Number(bin.decodeMax) <= Number(bin.decodeMin))
     failWorldWire('heightBin.decodeMax must exceed decodeMin');
-  const chunks: readonly unknown[] = Array.isArray(doc.chunks) ? doc.chunks : [];
-  checkWorldChunks(chunks, Number(doc.chunksPerAxis));
+  const perAxis = Number(doc.chunksPerAxis);
+  const seen = new Set<number>();
+  (Array.isArray(doc.chunks) ? doc.chunks : []).forEach((chunk, i) => {
+    const c = checkWireRecord(chunk, WORLD_CHUNK_WIRE, `chunks[${i}]`, false);
+    const cx = Number(c.cx);
+    const cz = Number(c.cz);
+    if (cx >= perAxis || cz >= perAxis)
+      failWorldWire(`chunks[${i}] (${cx}, ${cz}) is outside the grid`);
+    const key = cz * perAxis + cx;
+    if (seen.has(key)) failWorldWire(`chunks[${i}] duplicates chunk (${cx}, ${cz})`);
+    seen.add(key);
+  });
 }
 
 /** Validates a parsed `.world.json` against the canonical wire schema, throwing on any violation. */

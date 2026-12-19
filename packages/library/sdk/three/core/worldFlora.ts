@@ -119,11 +119,6 @@ export function releaseFloraDepthMaterials(timeUniform: { value: number }): void
   FLORA_DEPTH_MATS.delete(timeUniform);
 }
 
-/** Number of live cached sway depth materials owned by `timeUniform`. */
-export function floraDepthMaterialCacheSize(timeUniform: { value: number }): number {
-  return FLORA_DEPTH_MATS.get(timeUniform)?.size ?? 0;
-}
-
 export function floraCoverage(quality: LookQualitySpec, samples: number): boolean {
   return quality.alphaToCoverage && samples >= 2;
 }
@@ -541,7 +536,7 @@ function matScalarSignature(mat: THREE.Material): string {
 }
 
 function worldMaterialKey(mat: THREE.Material, isLod12: boolean): string {
-  const rec = mat as unknown as Record<string, unknown>;
+  const phys = mat as THREE.MeshPhysicalMaterial;
   const ud = mat.userData as {
     __ashfoxTerrainArr?: THREE.Texture;
     ashfoxTerrainArray?: unknown;
@@ -550,7 +545,7 @@ function worldMaterialKey(mat: THREE.Material, isLod12: boolean): string {
   };
   const arrKey = ud?.__ashfoxTerrainArr ? `arr:${texIdentityKey(ud.__ashfoxTerrainArr)}` : '';
   const texSig = MAT_TEX_SLOTS.map((slot) => {
-    const tex = rec[slot] as THREE.Texture | undefined;
+    const tex = phys[slot];
     if (arrKey && TERRAIN_ARR_SLOTS.has(slot)) {
       return slot === 'map' ? `${arrKey}@${texUvKey(tex)}` : arrKey;
     }
@@ -622,9 +617,9 @@ export function deduplicateWorldMaterials(
   protectMatTextures(survivingLocal, protectedResources);
   for (const dup of superseded) {
     if (survivingLocal.has(dup)) continue;
-    const rec = dup as unknown as Record<string, unknown>;
+    const phys = dup as THREE.MeshPhysicalMaterial;
     for (const slot of MAT_TEX_SLOTS) {
-      const tex = rec[slot] as THREE.Texture | undefined;
+      const tex = phys[slot];
       if (!tex?.isTexture || protectedResources.has(tex) || isSharedTexture(tex)) continue;
       protectedResources.add(tex);
       const img = tex.image as { close?: () => void } | undefined;
@@ -637,7 +632,7 @@ export function deduplicateWorldMaterials(
         img.close();
       }
       tex.dispose();
-      rec[slot] = null;
+      phys[slot] = null;
     }
     dup.dispose();
   }

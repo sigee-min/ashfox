@@ -280,10 +280,17 @@ function evalSkySlice(mu: number, sunY: number, s: Vec3, mie: number, lift: numb
     }
   }
   const sc = 18 * lift;
-  return [
-    sumR.map((v, k) => v * BETA_R[k]! * sc * s[k]!) as unknown as Vec3,
-    sumM.map((v, k) => v * 0.003996 * mSc * sc * s[k]!) as unknown as Vec3,
+  const r: Vec3 = [
+    sumR[0]! * BETA_R[0]! * sc * s[0]!,
+    sumR[1]! * BETA_R[1]! * sc * s[1]!,
+    sumR[2]! * BETA_R[2]! * sc * s[2]!,
   ];
+  const m: Vec3 = [
+    sumM[0]! * 0.003996 * mSc * sc * s[0]!,
+    sumM[1]! * 0.003996 * mSc * sc * s[1]!,
+    sumM[2]! * 0.003996 * mSc * sc * s[2]!,
+  ];
+  return [r, m];
 }
 
 /** Precomputes `[horizonBase, horizonRayleigh, horizonMie, upperRayleigh]` matching `ashfoxEvalPhysicalSky`. */
@@ -301,11 +308,11 @@ export function evalPhysicalSkyHorizonBasis(
   const nb: Vec3 = [0.052, 0.068, 0.11];
   const ng: Vec3 = [0.024, 0.036, 0.068];
   const gl: Vec3 = [0.24, 0.11, 0.03];
-  const base = [0, 1, 2].map((k) => {
-    const floor =
-      lerpNum(nb[k]!, ng[k]!, 0.00349388) + lerpNum(horTint[k]!, zenTint[k]!, 0.003992) * 0.18;
-    return floor + sunCol[k]! * gl[k]! * lowH;
-  }) as unknown as Vec3;
+  const baseChannel = (k: 0 | 1 | 2): number =>
+    lerpNum(nb[k], ng[k], 0.00349388) +
+    lerpNum(horTint[k], zenTint[k], 0.003992) * 0.18 +
+    sunCol[k] * gl[k] * lowH;
+  const base: Vec3 = [baseChannel(0), baseChannel(1), baseChannel(2)];
   if (lift <= 0) return [base, [0, 0, 0], [0, 0, 0], [0, 0, 0]];
   const [hR, hM] = evalSkySlice(0.001, sunY, sunCol, mieHalo, lift);
   return [base, hR, hM, evalSkySlice(0.14, sunY, sunCol, mieHalo, lift)[0]];
