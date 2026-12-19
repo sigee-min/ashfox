@@ -193,3 +193,37 @@ assert.equal((scene.userData as { __ashfoxAerial?: unknown }).__ashfoxAerial, un
   m.geometry.dispose();
   (m.material as THREE.Material).dispose();
 });
+
+// 3. Attached-root removal, equal-size replacement, empty release, reattachment & fast path.
+for (const origFog of [null, new THREE.FogExp2('#88aacc', 0.002)]) {
+  const [ms, mr] = [new THREE.Scene(), new THREE.Group()];
+  const mc = new THREE.PerspectiveCamera(46, 1, 0.25, 1000);
+  const ma = { uAshfoxUnderwater: { value: 0 }, uAshfoxUnderwaterDensity: { value: 0 } };
+  ((ms.fog = origFog), (ms.userData.__ashfoxAerial = ma));
+  const [hi, lo, rep] = [mkW('c_0_0_water', 10), mkW('c_0_1_water', 2), mkW('c_0_2_water', 10)];
+  const origMats = [hi, lo, rep].map((x) => x.material as THREE.Material);
+  (mr.add(hi, lo), ms.add(mr), mc.position.set(0, 8, 0));
+  const m = mountWorldWater(mr);
+  let wm = 0;
+  for (const x of [hi, rep]) {
+    const f = x.updateWorldMatrix.bind(x);
+    x.updateWorldMatrix = (...a) => ((wm += 1), f(...a));
+  }
+  const okWet = (on: boolean) => {
+    const d = ma.uAshfoxUnderwaterDensity.value;
+    assert.deepEqual(
+      [ma.uAshfoxUnderwater.value, on ? d > 0 : d === 0, ms.fog !== origFog],
+      [on ? 1 : 0, true, on],
+    );
+    assert.equal(ms.userData.__ashfoxUnderwater, on ? 1 : 0);
+  };
+  const step = (c = true) => (m.update(0.016), c && m.prepareCamera(ms, mc));
+  (step(), okWet(true), (wm = 0), step(), assert.equal(wm, 0));
+  (mr.remove(hi), step(), okWet(false));
+  (mr.remove(lo), mr.add(rep), step(), okWet(true), (wm = 0), step(), assert.equal(wm, 0));
+  const repMat = rep.material;
+  (mr.remove(rep), step(false), okWet(false));
+  (mr.add(rep), step(), okWet(true), assert.equal(rep.material, repMat));
+  (m.dispose(), m.dispose(), okWet(false));
+  ([hi, lo, rep].forEach((x) => x.geometry.dispose()), origMats.forEach((mat) => mat.dispose()));
+}
