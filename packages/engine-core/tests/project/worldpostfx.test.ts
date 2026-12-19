@@ -147,11 +147,29 @@ export async function run() {
   renderer.render = () => { mFailCalls += 1; throw new Error('scene fail'); };
   try { mGraph.render(scene, cam, { exposureEv: 0 }); } catch { mFailThrew = true; }
   renderer.render = origRender;
+  const darkM = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.04, 0.18, 0.5) });
+  const darkSc = new THREE.Scene().add(new THREE.Mesh(new THREE.PlaneGeometry(8, 8), darkM));
+  const darkMob = new AshfoxPostGraph(renderer, 'mobile');
+  darkMob.render(darkSc, cam, { exposureEv: 0, passes: { agx: false } }); const mDark = mRead(16, 12);
+  darkMob.render(darkSc, cam, { exposureEv: 0, passes: { agx: true } }); const mAgx0 = mRead(16, 12);
+  darkMob.render(darkSc, cam, { exposureEv: 1, passes: { agx: true } }); const mAgx1 = mRead(16, 12);
+  darkM.transparent = true; darkM.opacity = 0.5; darkM.needsUpdate = true;
+  darkMob.render(darkSc, cam, { exposureEv: 0, transparent: true, passes: { agx: false } }); const mTrans = mRead(16, 12);
+  darkMob.dispose(); darkM.transparent = false; darkM.opacity = 1; darkM.needsUpdate = true;
+  const emSc = new THREE.Scene().add(new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.MeshStandardMaterial({ color: 0, emissive: new THREE.Color(0, 0.8, 0), emissiveIntensity: 1 })));
+  const emOpts = { exposureEv: 0, passes: { gtao: false, ssr: false, bloom: false, agx: false }, debugView: 'emissive' as const };
+  graph.render(emSc, cam, { ...emOpts, cameraCut: true }); const emH1 = mRead(16, 12);
+  graph.setTier('mobile');
+  graph.render(darkSc, cam, { exposureEv: 0, passes: { agx: false } }); const mSwDark = mRead(16, 12);
+  graph.render(darkSc, cam, emOpts); const mSwEm = mRead(16, 12);
+  graph.setTier('high');
+  graph.render(emSc, cam, { ...emOpts, cameraCut: true }); const emH2 = mRead(16, 12);
+  const darkCheck = [mDark, mAgx0, mAgx1, mTrans, emH1, mSwDark, mSwEm, emH2];
   const mob = [mUiPx, mScenePx, mHiddenPx, mSceneNoUiPx, mCalls, mOk, [mFailThrew, mFailCalls, ...mSnap()], [mSt.tier, mSt.transientBytes, mSt.temporalBytes, mSt.targetAllocations, mSt.passesExecuted, mSt.exposureMode, mSt.exposureEv, mSt.taaActive]];
   mGraph.dispose();
   const glErr = gl.getError();
   graph.dispose(); renderer.dispose();
-  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsAutoClearAfter, shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob };
+  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsAutoClearAfter, shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck };
 }
 `;
 
@@ -184,6 +202,7 @@ const runSkyWebgl = async (): Promise<void> => {
       (boolean | number)[],
       (string | number | boolean)[],
     ];
+    darkCheck: number[][];
   }>(BROWSER_SKY, undefined, path.resolve(__dirname, '../support'));
   assert.equal(r.glErr, 0, 'zero WebGL2 errors during direct sky + post camera optics');
   for (const [mode, px] of Object.entries(r.skyPixels)) {
@@ -236,6 +255,31 @@ const runSkyWebgl = async (): Promise<void> => {
     },
   );
   assert.deepEqual([mOk, mFail], [ok, [true, 1, ...ok]], 'mobile success/fail state & visibility');
+  const [mDark, mAgx0, mAgx1, mTrans, emH1, mSwDark, mSwEm, emH2] = r.darkCheck;
+  const srgb = (c: number) =>
+    Math.round((c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055) * 255);
+  const expDark = [...[0.04, 0.18, 0.5].map(srgb), 255];
+  const expTrans = [...[0.04, 0.18, 0.5].map((c) => Math.round((srgb(c) / 255) * 128)), 128];
+  for (const [got, exp, tag] of [
+    [mDark!, expDark, 'mobile fresh dark EV0'],
+    [mSwDark!, expDark, 'mobile high->mobile dark EV0'],
+    [mTrans!, expTrans, 'mobile transparent alpha=0.5'],
+  ] as const) {
+    assert.ok(
+      got.every((v, i) => Math.abs(v - exp[i]!) <= 2),
+      `${tag}: got=${got} exp=${exp}`,
+    );
+  }
+  assert.ok(mAgx0![0]! < mAgx0![1]! && mAgx0![1]! < mAgx0![2]!, `AgX channels=${mAgx0}`);
+  assert.ok(
+    mAgx1!.slice(0, 3).every((v, i) => v > mAgx0![i]!),
+    `AgX EV+1=${mAgx1} EV0=${mAgx0}`,
+  );
+  assert.ok(
+    emH1![1]! > 200 && emH1![0]! < 5 && emH1![2]! < 5 && mSwEm![1]! < 5,
+    `em=${emH1}/${mSwEm}`,
+  );
+  assert.deepEqual(emH2, emH1, 'emissive restored after high->mobile->high');
   console.log('worldpostfx: quality specs + direct WebGL2 sky + auto-exposure/TAA verified');
 };
 
