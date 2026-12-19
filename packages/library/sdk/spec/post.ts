@@ -6,6 +6,41 @@
  * fail-closed validation across Three WebGL2, Godot 4, and Unity 6 URP.
  */
 import type { LookQualityTier } from './look.ts';
+import {
+  DEFAULT_AUTO_EXPOSURE,
+  LUMA_PYRAMID_SIZES,
+  TEMPORAL_CAMERA_CONTRACT_VERSION,
+  TEMPORAL_CAMERA_TIERS,
+  adaptExposureEv,
+  computeUnjitteredUvMotion,
+  estimateTemporalCameraBytes,
+  halton,
+  jitterOffsetPx,
+  shouldResetTemporalCamera,
+  targetEvFromLogLuminance,
+  validateAutoExposureConfig,
+  type AutoExposureConfig,
+  type ExposureMode,
+  type TemporalCameraTierSpec,
+} from './temporalCamera/index.ts';
+
+export {
+  DEFAULT_AUTO_EXPOSURE,
+  LUMA_PYRAMID_SIZES,
+  TEMPORAL_CAMERA_CONTRACT_VERSION,
+  TEMPORAL_CAMERA_TIERS,
+  adaptExposureEv,
+  computeUnjitteredUvMotion,
+  estimateTemporalCameraBytes,
+  halton,
+  jitterOffsetPx,
+  shouldResetTemporalCamera,
+  targetEvFromLogLuminance,
+  validateAutoExposureConfig,
+  type AutoExposureConfig,
+  type ExposureMode,
+  type TemporalCameraTierSpec,
+};
 
 export const POST_CONTRACT_VERSION = 1 as const;
 
@@ -22,7 +57,10 @@ export type PostDebugView =
   | 'gtao'
   | 'ssr'
   | 'bloom'
-  | 'history';
+  | 'history'
+  | 'velocity'
+  | 'taa'
+  | 'reactive';
 
 export interface PostBufferSlotSpec {
   readonly format: PostBufferFormat;
@@ -98,6 +136,40 @@ export const POST_BUFFER_LAYOUT: Readonly<Record<string, PostBufferSlotSpec>> = 
     colorSpace: 'linear',
     clear: Object.freeze([0, 0, 0, 0] as const),
     channels: 'rgb=temporally clamped SSR radiance, a=history validity weight',
+  }),
+  velocity: Object.freeze({
+    format: 'RGBA16F',
+    bytesPerPixel: 8,
+    scale: 'ssr',
+    colorSpace: 'non-color',
+    clear: Object.freeze([0, 0, 0, 0] as const),
+    channels:
+      'rg=curr-to-prev unjittered UV motion, b=reactive alpha/reflection weight, a=relief shift weight',
+  }),
+  taaHistory: Object.freeze({
+    format: 'RGBA16F',
+    bytesPerPixel: 8,
+    scale: 'full',
+    colorSpace: 'linear',
+    clear: Object.freeze([0, 0, 0, 0] as const),
+    channels: 'rgb=resolved scene-linear HDR radiance, a=positive view-space depth (m)',
+  }),
+  lumaMeter: Object.freeze({
+    format: 'RG16F',
+    bytesPerPixel: 4,
+    scale: 'half',
+    colorSpace: 'non-color',
+    clear: Object.freeze([0, 0, 0, 0] as const),
+    channels: 'r=weighted log-luminance sum, g=weight sum (fixed 64->16->4->1 reduction)',
+  }),
+  exposureState: Object.freeze({
+    format: 'RGBA16F',
+    bytesPerPixel: 8,
+    scale: 'half',
+    colorSpace: 'non-color',
+    clear: Object.freeze([0, 0, 1, 1] as const),
+    channels:
+      'r=adapted EV, g=target EV, b=exposure multiplier, a=previous exposure multiplier (1x1)',
   }),
 });
 
@@ -202,6 +274,8 @@ export interface PostPassFlags {
   readonly bloom: boolean;
   readonly history: boolean;
   readonly agx: boolean;
+  readonly taa: boolean;
+  readonly autoExposure: boolean;
 }
 
 export const DEFAULT_POST_PASS_FLAGS: PostPassFlags = Object.freeze({
@@ -210,6 +284,8 @@ export const DEFAULT_POST_PASS_FLAGS: PostPassFlags = Object.freeze({
   bloom: true,
   history: true,
   agx: true,
+  taa: true,
+  autoExposure: false,
 });
 
 export interface PostFrameContractInput {
@@ -382,13 +458,15 @@ export const linearizePostDepth = (
   return convention === 'ndc-gl' ? (2 * nearM * farM) / denom : (nearM * farM) / denom;
 };
 
-/** Returns true when temporal history must be discarded (resize, tier change, camera cut, invalid flag). */
+/** Returns true when temporal history must be discarded (resize, tier, world, cut, or invalid history). */
 export const shouldResetPostHistory = (params: {
   readonly historyValid: boolean;
   readonly resized: boolean;
   readonly tierChanged: boolean;
   readonly cameraCut: boolean;
-}): boolean => !params.historyValid || params.resized || params.tierChanged || params.cameraCut;
+  readonly worldChanged?: boolean;
+  readonly invalidHistory?: boolean;
+}): boolean => shouldResetTemporalCamera(params);
 
 /** Computes exact pooled transient GPU target bytes for a viewport and tier. */
 export const estimatePostTransientBytes = (

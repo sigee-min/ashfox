@@ -1,19 +1,24 @@
 class AshfoxPostGraph:
 	const CONTRACT_VERSION := 1
 	const MAX_EXTENT := 8192
+	const LUMA_PYRAMID_SIZES := [64, 16, 4, 1]
+	const AUTO_EXPOSURE_DEFAULTS := {"min_ev": -4.0, "max_ev": 4.0, "key_value": 0.18, "bright_speed": 1.8, "dark_speed": 0.6, "min_lum": 0.0001, "max_lum": 64.0, "vignette_weight": 0.35}
 	const TIER_SPECS := {
-		"ultra": {"enabled": true, "ssr_scale": 1.0, "ssr_steps": 40, "ssr_max_dist_m": 48.0, "gtao_dirs": 8, "gtao_steps": 4, "gtao_radius_m": 1.6, "gtao_power": 1.35, "bloom_mips": 5, "bloom_threshold": 0.72, "bloom_knee": 0.35, "bloom_intensity": 0.24, "history_alpha": 0.08, "budget_mb": 160},
-		"high": {"enabled": true, "ssr_scale": 0.5, "ssr_steps": 24, "ssr_max_dist_m": 32.0, "gtao_dirs": 6, "gtao_steps": 3, "gtao_radius_m": 1.4, "gtao_power": 1.3, "bloom_mips": 4, "bloom_threshold": 0.72, "bloom_knee": 0.35, "bloom_intensity": 0.22, "history_alpha": 0.1, "budget_mb": 96},
-		"balanced": {"enabled": true, "ssr_scale": 0.5, "ssr_steps": 12, "ssr_max_dist_m": 24.0, "gtao_dirs": 4, "gtao_steps": 2, "gtao_radius_m": 1.2, "gtao_power": 1.25, "bloom_mips": 3, "bloom_threshold": 0.75, "bloom_knee": 0.35, "bloom_intensity": 0.2, "history_alpha": 0.12, "budget_mb": 64},
-		"mobile": {"enabled": false, "ssr_scale": 0.0, "ssr_steps": 0, "ssr_max_dist_m": 0.0, "gtao_dirs": 0, "gtao_steps": 0, "gtao_radius_m": 0.0, "gtao_power": 1.0, "bloom_mips": 0, "bloom_threshold": 1.0, "bloom_knee": 0.2, "bloom_intensity": 0.0, "history_alpha": 0.0, "budget_mb": 0},
+		"ultra": {"enabled": true, "ssr_scale": 1.0, "ssr_steps": 40, "ssr_max_dist_m": 48.0, "gtao_dirs": 8, "gtao_steps": 4, "gtao_radius_m": 1.6, "gtao_power": 1.35, "bloom_mips": 5, "bloom_threshold": 0.72, "bloom_knee": 0.35, "bloom_intensity": 0.24, "history_alpha": 0.08, "jitter_frames": 32, "taa_alpha": 0.05, "extra_budget_mb": 144, "budget_mb": 160},
+		"high": {"enabled": true, "ssr_scale": 0.5, "ssr_steps": 24, "ssr_max_dist_m": 32.0, "gtao_dirs": 6, "gtao_steps": 3, "gtao_radius_m": 1.4, "gtao_power": 1.3, "bloom_mips": 4, "bloom_threshold": 0.72, "bloom_knee": 0.35, "bloom_intensity": 0.22, "history_alpha": 0.1, "jitter_frames": 16, "taa_alpha": 0.08, "extra_budget_mb": 96, "budget_mb": 96},
+		"balanced": {"enabled": true, "ssr_scale": 0.5, "ssr_steps": 12, "ssr_max_dist_m": 24.0, "gtao_dirs": 4, "gtao_steps": 2, "gtao_radius_m": 1.2, "gtao_power": 1.25, "bloom_mips": 3, "bloom_threshold": 0.75, "bloom_knee": 0.35, "bloom_intensity": 0.2, "history_alpha": 0.12, "jitter_frames": 8, "taa_alpha": 0.125, "extra_budget_mb": 64, "budget_mb": 64},
+		"mobile": {"enabled": false, "ssr_scale": 0.0, "ssr_steps": 0, "ssr_max_dist_m": 0.0, "gtao_dirs": 0, "gtao_steps": 0, "gtao_radius_m": 0.0, "gtao_power": 1.0, "bloom_mips": 0, "bloom_threshold": 1.0, "bloom_knee": 0.2, "bloom_intensity": 0.0, "history_alpha": 0.0, "jitter_frames": 0, "taa_alpha": 1.0, "extra_budget_mb": 0, "budget_mb": 0},
 	}
 
 	var _tier: String = "high"
 	var _width: int = 0
 	var _height: int = 0
+	var _frame_index: int = 0
 	var _history_valid: bool = false
+	var _exposure_valid: bool = false
 	var _history_resets: int = 0
 	var _target_allocs: int = 0
+	var _world_key: String = ""
 	var _disposed: bool = false
 	var _targets: Dictionary = {}
 	var _shader: Shader = null
@@ -69,6 +74,57 @@ class AshfoxPostGraph:
 			bh = maxi(1, bh / 2)
 		return total
 
+	static func estimate_temporal_bytes(width: int, height: int, tier: String) -> int:
+		var spec: Dictionary = TIER_SPECS.get(tier, TIER_SPECS["high"])
+		if not bool(spec["enabled"]):
+			return 0
+		var w: int = maxi(1, width)
+		var h: int = maxi(1, height)
+		var sw: int = maxi(1, int(floor(float(w) * float(spec["ssr_scale"]))))
+		var sh: int = maxi(1, int(floor(float(h) * float(spec["ssr_scale"]))))
+		var total: int = sw * sh * 8 + w * h * 8 * 2 + 8 * 2
+		for dim in LUMA_PYRAMID_SIZES:
+			total += int(dim) * int(dim) * 4
+		return total
+
+	static func halton(index: int, base: int) -> float:
+		var result: float = 0.0
+		var f: float = 1.0 / float(base)
+		var i: int = maxi(1, index)
+		while i > 0:
+			result += f * float(i % base)
+			i = int(i / base)
+			f /= float(base)
+		return result
+
+	static func jitter_offset_px(frame_index: int, sequence_length: int) -> Vector2:
+		if sequence_length <= 0:
+			return Vector2.ZERO
+		var idx: int = ((frame_index % sequence_length) + sequence_length) % sequence_length + 1
+		return Vector2(halton(idx, 2) - 0.5, halton(idx, 3) - 0.5)
+
+	static func adapt_exposure_ev(current_ev: float, target_ev: float, dt_seconds: float, bright_speed: float = 1.8, dark_speed: float = 0.6, min_ev: float = -4.0, max_ev: float = 4.0) -> float:
+		var dt: float = maxf(0.0, dt_seconds)
+		var cur: float = clampf(current_ev, min_ev, max_ev)
+		var tgt: float = clampf(target_ev, min_ev, max_ev)
+		var speed: float = bright_speed if tgt < cur else dark_speed
+		var alpha: float = 1.0 - exp(-speed * dt)
+		return clampf(cur + (tgt - cur) * alpha, min_ev, max_ev)
+
+	func set_world_key(world_key: String) -> void:
+		if world_key != _world_key:
+			_world_key = world_key
+			reset_history()
+
+	func next_jitter_uv(width: int, height: int) -> Vector2:
+		var spec: Dictionary = TIER_SPECS[_tier]
+		var frames: int = int(spec["jitter_frames"])
+		if frames <= 0 or width <= 0 or height <= 0:
+			return Vector2.ZERO
+		var ofs: Vector2 = jitter_offset_px(_frame_index, frames)
+		_frame_index = (_frame_index + 1) % frames
+		return Vector2(ofs.x / float(width), ofs.y / float(height))
+
 	func set_tier(tier: String) -> void:
 		if _disposed or not TIER_SPECS.has(tier) or _tier == tier:
 			return
@@ -78,6 +134,8 @@ class AshfoxPostGraph:
 
 	func reset_history() -> void:
 		_history_valid = false
+		_exposure_valid = false
+		_frame_index = 0
 		_history_resets += 1
 
 	func ensure_targets(width: int, height: int) -> void:
@@ -97,6 +155,13 @@ class AshfoxPostGraph:
 		_targets["gtao_b"] = _alloc_viewport(sw, sh)
 		_targets["history_a"] = _alloc_viewport(sw, sh)
 		_targets["history_b"] = _alloc_viewport(sw, sh)
+		_targets["taa_a"] = _alloc_viewport(width, height)
+		_targets["taa_b"] = _alloc_viewport(width, height)
+		_targets["exposure_a"] = _alloc_viewport(1, 1)
+		_targets["exposure_b"] = _alloc_viewport(1, 1)
+		_targets["luma_mips"] = []
+		for dim in LUMA_PYRAMID_SIZES:
+			_targets["luma_mips"].append(_alloc_viewport(int(dim), int(dim)))
 		_targets["bloom_down"] = []
 		_targets["bloom_up"] = []
 		var bw: int = maxi(1, width / 2)

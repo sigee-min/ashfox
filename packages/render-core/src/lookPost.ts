@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import type { LookQualityTier } from '../../../packages/library/sdk/spec/look';
-import type { PostDebugView, PostPassFlags } from '../../../packages/library/sdk/spec/post';
+import type {
+  AutoExposureConfig,
+  ExposureMode,
+  PostDebugView,
+  PostPassFlags,
+} from '../../../packages/library/sdk/spec/post';
 import {
   AshfoxPostGraph,
   type PostFrameStats,
@@ -15,6 +20,14 @@ interface BeforeRenderSceneData {
 export interface LookPostRenderOptions {
   readonly transparent?: boolean;
   readonly exposureEv?: number;
+  readonly exposureMode?: ExposureMode;
+  readonly autoExposure?: boolean | Partial<AutoExposureConfig>;
+  readonly taa?: boolean;
+  readonly dtSeconds?: number;
+  readonly worldKey?: string;
+  readonly invalidHistory?: boolean;
+  readonly windTime?: number;
+  readonly waveTime?: number;
   readonly surfaceWetness?: number;
   readonly puddleCoverage?: number;
   readonly envHorizon?: THREE.Color;
@@ -48,6 +61,10 @@ export class LookPostOutput {
 
   getStats(): PostFrameStats {
     return this.post.getStats();
+  }
+
+  readExposureState(): ReturnType<AshfoxPostGraph['readExposureState']> {
+    return this.post.readExposureState();
   }
 
   render(camera: THREE.PerspectiveCamera, options?: LookPostRenderOptions): void {

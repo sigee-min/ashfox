@@ -7,6 +7,12 @@ import {
   type SdkMajor,
 } from '../contract';
 import { readSdkAdapterFile, readSdkCoreFile, readSdkSpecFile } from '../library';
+import {
+  discoverLookPhase2Core,
+  discoverLookPhase2Shaders,
+  discoverLookPhase2Specs,
+  moduleShaderSymbol,
+} from '../temporalCamera/discovery';
 import { emitThreeHookSchemas } from './hookSchemas';
 
 const THREE_MOD = 'three';
@@ -128,9 +134,14 @@ const REEXPORT_LOCAL_RE = /^export\s+(?:type\s+)?\{[^}]*\}\s+from\s+['"]\.\/[^'"
 const stripImportsAndInlineShaders = (source: string, major: SdkMajor<'three'>): string => {
   const out: string[] = [];
   let inImport = false;
+  let inReexport = false;
   for (const line of source.split('\n')) {
     if (inImport) {
       if (line.includes(';') || /\bfrom\s+['"][^'"]+['"]/.test(line)) inImport = false;
+      continue;
+    }
+    if (inReexport) {
+      if (line.includes('}')) inReexport = false;
       continue;
     }
     const shaderMatch = SHADER_IMPORT_RE.exec(line);
@@ -140,6 +151,11 @@ const stripImportsAndInlineShaders = (source: string, major: SdkMajor<'three'>):
       continue;
     }
     if (REEXPORT_LOCAL_RE.test(line)) continue;
+    if (/^export\s+(?:type\s+)?\{/.test(line) && !line.includes('}')) {
+      inReexport = true;
+      continue;
+    }
+    if (/^export\s+(?:type\s+)?\{[^}]*\};?\s*$/.test(line)) continue;
     if (line.startsWith('import ') || line === 'import {') {
       inImport = !(/\bfrom\s+['"][^'"]+['"]/.test(line) || /^import\s+['"][^'"]+['"]/.test(line));
       continue;
@@ -185,14 +201,27 @@ export const emitThreeSdk = (options?: SdkGenerationOptions): readonly Generated
   const fixtureSeed = worldLightFixtures
     .entries()
     .map(([id, weight]) => [id, weight, worldLightFixtures.require(id).halo] as const);
+  const discoveredSpecs = discoverLookPhase2Specs();
+  const discoveredCore = discoverLookPhase2Core('three', ['.ts']);
+  const discoveredShaders = discoverLookPhase2Shaders('three', major, ['.glsl']);
+  const postSpecIdx = THREE_SPEC_MODULES.indexOf('post.ts');
+  const specBeforePost = THREE_SPEC_MODULES.slice(0, postSpecIdx);
+  const specFromPost = THREE_SPEC_MODULES.slice(postSpecIdx);
   const bodyModules = [
     `const WORLD_LIGHT_SEED = ${JSON.stringify(fixtureSeed)} as const;`,
     `const WORLD_LIFE_CATALOG = ${JSON.stringify(WORLD_LIFE_CATALOG)} as const;`,
     `const postGlsl = ${JSON.stringify(readSdkAdapterFile('three', major, 'shaders/post.glsl'))};`,
-    ...THREE_SPEC_MODULES.map((file) => strip(readSdkSpecFile(file))),
+    ...discoveredShaders.map(
+      (file) =>
+        `const ${moduleShaderSymbol(file.module, file.relativePath, 'ashfoxP2Shader_')} = ${JSON.stringify(file.content)};`,
+    ),
+    ...specBeforePost.map((file) => strip(readSdkSpecFile(file))),
+    ...discoveredSpecs.map((file) => strip(file.content)),
+    ...specFromPost.map((file) => strip(readSdkSpecFile(file))),
     ...THREE_CORE_CONTRACT_MODULES.map((file) => strip(readSdkCoreFile('three', file))),
     ...THREE_ADAPTER_MODULES.map((file) => strip(readSdkAdapterFile('three', major, file))),
     ...THREE_CORE_MODULES.map((file) => strip(readSdkCoreFile('three', file))),
+    ...discoveredCore.map((file) => strip(file.content)),
   ];
   const runtimeReservedTypes = collectTsDeclaredTypes([THREE_HEADER, ...bodyModules]);
   const hookSchemaSection = emitThreeHookSchemas(

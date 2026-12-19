@@ -242,3 +242,136 @@ vec3 ashfoxPostComposite(
   }
   return clamp(lit * exposureMul, ashfoxVec3(0.0), ashfoxVec3(1.0));
 }
+
+// Phase 2 camera optics: auto-exposure metering, asymmetric adaptation, and TAA resolve.
+
+float ashfoxPostLogLum(vec3 colorLinear, float minLum, float maxLum) {
+  float luma = clamp(ashfoxPostLuma(max(colorLinear, ashfoxVec3(0.0))), max(minLum, 1e-6), max(maxLum, 1e-5));
+  return log(luma);
+}
+
+float ashfoxPostLuminanceWeight(vec2 uv, float sceneAlpha, float vignetteWeight) {
+  if (sceneAlpha <= 0.01) {
+    return 0.0;
+  }
+  vec2 centered = uv * 2.0 - 1.0;
+  float r2 = dot(centered, centered);
+  float center = exp(-r2 * 0.85);
+  return mix(1.0, center, saturate(vignetteWeight));
+}
+
+float ashfoxPostTargetEv(
+  float avgLogLum,
+  float keyValue,
+  float compEv,
+  float minEv,
+  float maxEv
+) {
+  float lum = max(exp(clamp(avgLogLum, -16.0, 16.0)), 1e-6);
+  float rawEv = log2(max(keyValue, 1e-6) / lum) + compEv;
+  return clamp(rawEv, minEv, maxEv);
+}
+
+float ashfoxPostAdaptEv(
+  float currentEv,
+  float targetEv,
+  float dtSeconds,
+  float brightSpeed,
+  float darkSpeed,
+  float minEv,
+  float maxEv
+) {
+  float dt = max(dtSeconds, 0.0);
+  float cur = clamp(currentEv, minEv, maxEv);
+  float tgt = clamp(targetEv, minEv, maxEv);
+  float speed = tgt < cur ? max(brightSpeed, 0.0) : max(darkSpeed, 0.0);
+  float alpha = 1.0 - exp(-speed * dt);
+  return clamp(cur + (tgt - cur) * alpha, minEv, maxEv);
+}
+
+vec2 ashfoxPostMotionUv(vec4 currClip, vec4 prevClip) {
+  float cw = abs(currClip.w) > 1e-6 ? currClip.w : 1.0;
+  float pw = abs(prevClip.w) > 1e-6 ? prevClip.w : 1.0;
+  vec2 currNdc = currClip.xy / cw;
+  vec2 prevNdc = prevClip.xy / pw;
+  return (prevNdc - currNdc) * 0.5;
+}
+
+vec2 ashfoxPostReliefMotionUv(
+  vec2 currViewDirXy,
+  vec2 prevViewDirXy,
+  float pomDepthM,
+  float viewDirZ
+) {
+  float denom = max(abs(viewDirZ), 0.25);
+  return (currViewDirXy - prevViewDirXy) * (pomDepthM / denom);
+}
+
+vec3 ashfoxPostRgbToYCoCg(vec3 c) {
+  float y = dot(c, vec3(0.25, 0.5, 0.25));
+  float co = dot(c, vec3(0.5, 0.0, -0.5));
+  float cg = dot(c, vec3(-0.25, 0.5, -0.25));
+  return vec3(y, co, cg);
+}
+
+vec3 ashfoxPostYCoCgToRgb(vec3 ycocg) {
+  float y = ycocg.x;
+  float co = ycocg.y;
+  float cg = ycocg.z;
+  return max(vec3(y + co - cg, y + cg, y - co - cg), ashfoxVec3(0.0));
+}
+
+float ashfoxPostTaaExposureWeight(float prevExpMul, float currExpMul, float baseAlpha) {
+  float p = max(prevExpMul, 1e-6);
+  float c = max(currExpMul, 1e-6);
+  float jump = abs(log2(c / p));
+  float relax = saturate(jump * 0.5);
+  return clamp(mix(baseAlpha, 1.0, relax), 0.0, 1.0);
+}
+
+vec3 ashfoxPostCompensateExposure(vec3 colorLinear, float prevExpMul, float currExpMul) {
+  float ratio = clamp(max(currExpMul, 1e-6) / max(prevExpMul, 1e-6), 0.25, 4.0);
+  return max(colorLinear * ratio, ashfoxVec3(0.0));
+}
+
+float ashfoxPostTaaAlpha(
+  float baseAlpha,
+  float reactiveWeight,
+  float reliefWeight,
+  float prevDepthM,
+  float currDepthM,
+  float prevExpMul,
+  float currExpMul,
+  float historyValid,
+  int outOfBounds
+) {
+  if (historyValid < 0.5 || outOfBounds != 0) {
+    return 1.0;
+  }
+  if ((prevDepthM <= 0.0) != (currDepthM <= 0.0)) {
+    return 1.0;
+  }
+  if (currDepthM > 0.0 && prevDepthM > 0.0) {
+    float relDepth = abs(prevDepthM - currDepthM) / max(currDepthM, 0.25);
+    if (relDepth > 0.1) {
+      return 1.0;
+    }
+  }
+  float expAlpha = ashfoxPostTaaExposureWeight(prevExpMul, currExpMul, baseAlpha);
+  float reactive = saturate(reactiveWeight);
+  float relief = saturate(reliefWeight) * 0.45;
+  return clamp(max(expAlpha, max(reactive, relief)), 0.03, 1.0);
+}
+
+vec3 ashfoxPostTaaResolve(
+  vec3 currLinear,
+  vec3 prevLinear,
+  vec3 minYCoCg,
+  vec3 maxYCoCg,
+  float alpha
+) {
+  vec3 prevY = ashfoxPostRgbToYCoCg(max(prevLinear, ashfoxVec3(0.0)));
+  vec3 clampedY = ashfoxPostClipAabb(minYCoCg, maxYCoCg, prevY);
+  vec3 clampedRgb = ashfoxPostYCoCgToRgb(clampedY);
+  return max(mix(clampedRgb, max(currLinear, ashfoxVec3(0.0)), clamp(alpha, 0.0, 1.0)), ashfoxVec3(0.0));
+}

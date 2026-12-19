@@ -11,12 +11,17 @@ uniform sampler2D u_gtao : filter_linear, repeat_disable;
 uniform sampler2D u_ssr : filter_linear, repeat_disable;
 uniform sampler2D u_bloom : filter_linear, repeat_disable;
 uniform sampler2D u_history : filter_linear, repeat_disable;
+uniform sampler2D u_velocity : filter_nearest, repeat_disable;
+uniform sampler2D u_taa_history : filter_linear, repeat_disable;
+uniform sampler2D u_luma : filter_nearest, repeat_disable;
+uniform sampler2D u_exposure : filter_nearest, repeat_disable;
 uniform sampler2D u_source : filter_linear, repeat_disable;
 uniform sampler2D u_base : filter_linear, repeat_disable;
 
 uniform mat4 u_proj;
 uniform mat4 u_inv_proj;
 uniform vec2 u_texel_size;
+uniform vec2 u_jitter_uv = vec2(0.0);
 uniform vec2 u_axis;
 uniform int u_pass_mode = 6;
 uniform int u_debug_view = 0;
@@ -28,10 +33,25 @@ uniform float u_power = 1.3;
 uniform float u_max_dist_m = 32.0;
 uniform float u_history_valid = 0.0;
 uniform float u_history_alpha = 0.1;
+uniform float u_taa_alpha = 0.08;
 uniform int u_use_history = 1;
+uniform int u_use_taa = 1;
+uniform int u_use_auto_exposure = 0;
+uniform int u_reset_exposure = 0;
 uniform float u_threshold = 0.72;
 uniform float u_knee = 0.35;
 uniform float u_exposure_mul = 1.0;
+uniform float u_manual_ev = 0.0;
+uniform float u_key_value = 0.18;
+uniform float u_comp_ev = 0.0;
+uniform float u_min_ev = -4.0;
+uniform float u_max_ev = 4.0;
+uniform float u_bright_speed = 1.8;
+uniform float u_dark_speed = 0.6;
+uniform float u_dt_seconds = 0.0166667;
+uniform float u_min_lum = 0.0001;
+uniform float u_max_lum = 64.0;
+uniform float u_vignette_weight = 0.35;
 uniform float u_bloom_intensity = 0.22;
 uniform float u_indirect_share = 0.65;
 uniform int u_use_gtao = 1;
@@ -287,6 +307,139 @@ vec3 ashfoxPostComposite(
   }
   return clamp(lit * exposureMul, vec3(0.0), vec3(1.0));
 }
+
+// Phase 2 camera optics: auto-exposure metering, asymmetric adaptation, and TAA resolve.
+
+float ashfoxPostLogLum(vec3 colorLinear, float minLum, float maxLum) {
+  float luma = clamp(ashfoxPostLuma(max(colorLinear, vec3(0.0))), max(minLum, 1e-6), max(maxLum, 1e-5));
+  return log(luma);
+}
+
+float ashfoxPostLuminanceWeight(vec2 uv, float sceneAlpha, float vignetteWeight) {
+  if (sceneAlpha <= 0.01) {
+    return 0.0;
+  }
+  vec2 centered = uv * 2.0 - 1.0;
+  float r2 = dot(centered, centered);
+  float center = exp(-r2 * 0.85);
+  return mix(1.0, center, clamp(vignetteWeight, 0.0, 1.0));
+}
+
+float ashfoxPostTargetEv(
+  float avgLogLum,
+  float keyValue,
+  float compEv,
+  float minEv,
+  float maxEv
+) {
+  float lum = max(exp(clamp(avgLogLum, -16.0, 16.0)), 1e-6);
+  float rawEv = log2(max(keyValue, 1e-6) / lum) + compEv;
+  return clamp(rawEv, minEv, maxEv);
+}
+
+float ashfoxPostAdaptEv(
+  float currentEv,
+  float targetEv,
+  float dtSeconds,
+  float brightSpeed,
+  float darkSpeed,
+  float minEv,
+  float maxEv
+) {
+  float dt = max(dtSeconds, 0.0);
+  float cur = clamp(currentEv, minEv, maxEv);
+  float tgt = clamp(targetEv, minEv, maxEv);
+  float speed = tgt < cur ? max(brightSpeed, 0.0) : max(darkSpeed, 0.0);
+  float alpha = 1.0 - exp(-speed * dt);
+  return clamp(cur + (tgt - cur) * alpha, minEv, maxEv);
+}
+
+vec2 ashfoxPostMotionUv(vec4 currClip, vec4 prevClip) {
+  float cw = abs(currClip.w) > 1e-6 ? currClip.w : 1.0;
+  float pw = abs(prevClip.w) > 1e-6 ? prevClip.w : 1.0;
+  vec2 currNdc = currClip.xy / cw;
+  vec2 prevNdc = prevClip.xy / pw;
+  return (prevNdc - currNdc) * 0.5;
+}
+
+vec2 ashfoxPostReliefMotionUv(
+  vec2 currViewDirXy,
+  vec2 prevViewDirXy,
+  float pomDepthM,
+  float viewDirZ
+) {
+  float denom = max(abs(viewDirZ), 0.25);
+  return (currViewDirXy - prevViewDirXy) * (pomDepthM / denom);
+}
+
+vec3 ashfoxPostRgbToYCoCg(vec3 c) {
+  float y = dot(c, vec3(0.25, 0.5, 0.25));
+  float co = dot(c, vec3(0.5, 0.0, -0.5));
+  float cg = dot(c, vec3(-0.25, 0.5, -0.25));
+  return vec3(y, co, cg);
+}
+
+vec3 ashfoxPostYCoCgToRgb(vec3 ycocg) {
+  float y = ycocg.x;
+  float co = ycocg.y;
+  float cg = ycocg.z;
+  return max(vec3(y + co - cg, y + cg, y - co - cg), vec3(0.0));
+}
+
+float ashfoxPostTaaExposureWeight(float prevExpMul, float currExpMul, float baseAlpha) {
+  float p = max(prevExpMul, 1e-6);
+  float c = max(currExpMul, 1e-6);
+  float jump = abs(log2(c / p));
+  float relax = clamp(jump * 0.5, 0.0, 1.0);
+  return clamp(mix(baseAlpha, 1.0, relax), 0.0, 1.0);
+}
+
+vec3 ashfoxPostCompensateExposure(vec3 colorLinear, float prevExpMul, float currExpMul) {
+  float ratio = clamp(max(currExpMul, 1e-6) / max(prevExpMul, 1e-6), 0.25, 4.0);
+  return max(colorLinear * ratio, vec3(0.0));
+}
+
+float ashfoxPostTaaAlpha(
+  float baseAlpha,
+  float reactiveWeight,
+  float reliefWeight,
+  float prevDepthM,
+  float currDepthM,
+  float prevExpMul,
+  float currExpMul,
+  float historyValid,
+  int outOfBounds
+) {
+  if (historyValid < 0.5 || outOfBounds != 0) {
+    return 1.0;
+  }
+  if ((prevDepthM <= 0.0) != (currDepthM <= 0.0)) {
+    return 1.0;
+  }
+  if (currDepthM > 0.0 && prevDepthM > 0.0) {
+    float relDepth = abs(prevDepthM - currDepthM) / max(currDepthM, 0.25);
+    if (relDepth > 0.1) {
+      return 1.0;
+    }
+  }
+  float expAlpha = ashfoxPostTaaExposureWeight(prevExpMul, currExpMul, baseAlpha);
+  float reactive = clamp(reactiveWeight, 0.0, 1.0);
+  float relief = clamp(reliefWeight, 0.0, 1.0) * 0.45;
+  return clamp(max(expAlpha, max(reactive, relief)), 0.03, 1.0);
+}
+
+vec3 ashfoxPostTaaResolve(
+  vec3 currLinear,
+  vec3 prevLinear,
+  vec3 minYCoCg,
+  vec3 maxYCoCg,
+  float alpha
+) {
+  vec3 prevY = ashfoxPostRgbToYCoCg(max(prevLinear, vec3(0.0)));
+  vec3 clampedY = ashfoxPostClipAabb(minYCoCg, maxYCoCg, prevY);
+  vec3 clampedRgb = ashfoxPostYCoCgToRgb(clampedY);
+  return max(mix(clampedRgb, max(currLinear, vec3(0.0)), clamp(alpha, 0.0, 1.0)), vec3(0.0));
+}
 // @ashfox:generated-end post
 
 float _ashfox_hash12(vec2 p) {
@@ -475,6 +628,107 @@ vec4 _ashfox_pass_bloom_up(vec2 uv) {
 	return vec4(texture(u_base, uv).rgb + s * (1.0 / 16.0), 1.0);
 }
 
+vec4 _ashfox_pass_luma_init(vec2 uv) {
+	vec2 o = u_texel_size;
+	float sum_log = 0.0;
+	float sum_w = 0.0;
+	for (int y = 0; y < 2; y++) {
+		for (int x = 0; x < 2; x++) {
+			vec2 suv = clamp(uv + vec2(float(x) - 0.5, float(y) - 0.5) * o, vec2(0.0), vec2(1.0));
+			vec4 s = texture(u_scene_color, suv);
+			float w = ashfoxPostLuminanceWeight(suv, s.a, u_vignette_weight);
+			if (w > 0.0) {
+				sum_log += ashfoxPostLogLum(s.rgb, u_min_lum, u_max_lum) * w;
+				sum_w += w;
+			}
+		}
+	}
+	return vec4(sum_log, sum_w, 0.0, 1.0);
+}
+
+vec4 _ashfox_pass_luma_down(vec2 uv) {
+	vec2 sum = vec2(0.0);
+	for (int y = -2; y < 2; y++) {
+		for (int x = -2; x < 2; x++) {
+			vec2 suv = clamp(uv + (vec2(float(x), float(y)) + 0.5) * u_texel_size, vec2(0.0), vec2(1.0));
+			sum += texture(u_luma, suv).rg;
+		}
+	}
+	return vec4(sum, 0.0, 1.0);
+}
+
+vec4 _ashfox_pass_luma_adapt() {
+	if (u_use_auto_exposure == 0) {
+		float mul = exp2(u_manual_ev);
+		return vec4(u_manual_ev, u_manual_ev, mul, mul);
+	}
+	vec2 luma = texture(u_luma, vec2(0.5)).rg;
+	float avg_log = luma.g > 1e-4 ? (luma.r / luma.g) : log(max(u_key_value, 1e-4));
+	float target_ev = ashfoxPostTargetEv(avg_log, u_key_value, u_comp_ev, u_min_ev, u_max_ev);
+	vec4 prev = texture(u_exposure, vec2(0.5));
+	float adapted_ev = u_reset_exposure != 0
+		? target_ev
+		: ashfoxPostAdaptEv(prev.r, target_ev, u_dt_seconds, u_bright_speed, u_dark_speed, u_min_ev, u_max_ev);
+	float prev_mul = u_reset_exposure != 0 ? exp2(target_ev) : max(prev.b, 1e-6);
+	return vec4(adapted_ev, target_ev, exp2(adapted_ev), prev_mul);
+}
+
+vec4 _ashfox_pass_taa(vec2 uv) {
+	vec2 curr_uv = clamp(uv + u_jitter_uv, vec2(0.0), vec2(1.0));
+	vec3 curr = max(texture(u_scene_color, curr_uv).rgb, vec3(0.0));
+	float curr_depth = texture(u_depth_normal, uv).a;
+	if (u_use_taa == 0 || u_history_valid < 0.5) {
+		return vec4(curr, curr_depth);
+	}
+	vec2 best_uv = uv;
+	float best_depth = curr_depth > 0.0 ? curr_depth : 1e6;
+	vec3 cy0 = ashfoxPostRgbToYCoCg(curr);
+	float kw0 = ashfoxPostKarisWeight(curr);
+	vec3 m1 = cy0 * kw0;
+	vec3 m2 = cy0 * cy0 * kw0;
+	float w_sum = kw0;
+	vec3 min_y = cy0;
+	vec3 max_y = cy0;
+	vec2 ofs_x = vec2(u_texel_size.x, 0.0);
+	vec2 ofs_y = vec2(0.0, u_texel_size.y);
+	vec2 uv0 = clamp(uv - ofs_x, vec2(0.0), vec2(1.0));
+	vec2 uv1 = clamp(uv + ofs_x, vec2(0.0), vec2(1.0));
+	vec2 uv2 = clamp(uv - ofs_y, vec2(0.0), vec2(1.0));
+	vec2 uv3 = clamp(uv + ofs_y, vec2(0.0), vec2(1.0));
+	float d0 = texture(u_depth_normal, uv0).a;
+	if (d0 > 0.0 && d0 < best_depth) { best_depth = d0; best_uv = uv0; }
+	float d1 = texture(u_depth_normal, uv1).a;
+	if (d1 > 0.0 && d1 < best_depth) { best_depth = d1; best_uv = uv1; }
+	float d2 = texture(u_depth_normal, uv2).a;
+	if (d2 > 0.0 && d2 < best_depth) { best_depth = d2; best_uv = uv2; }
+	float d3 = texture(u_depth_normal, uv3).a;
+	if (d3 > 0.0 && d3 < best_depth) { best_depth = d3; best_uv = uv3; }
+	vec3 c0 = max(texture(u_scene_color, clamp(curr_uv - ofs_x, vec2(0.0), vec2(1.0))).rgb, vec3(0.0));
+	vec3 c1 = max(texture(u_scene_color, clamp(curr_uv + ofs_x, vec2(0.0), vec2(1.0))).rgb, vec3(0.0));
+	vec3 c2 = max(texture(u_scene_color, clamp(curr_uv - ofs_y, vec2(0.0), vec2(1.0))).rgb, vec3(0.0));
+	vec3 c3 = max(texture(u_scene_color, clamp(curr_uv + ofs_y, vec2(0.0), vec2(1.0))).rgb, vec3(0.0));
+	vec3 y0 = ashfoxPostRgbToYCoCg(c0); float k0 = ashfoxPostKarisWeight(c0);
+	vec3 y1 = ashfoxPostRgbToYCoCg(c1); float k1 = ashfoxPostKarisWeight(c1);
+	vec3 y2 = ashfoxPostRgbToYCoCg(c2); float k2 = ashfoxPostKarisWeight(c2);
+	vec3 y3 = ashfoxPostRgbToYCoCg(c3); float k3 = ashfoxPostKarisWeight(c3);
+	m1 += y0 * k0 + y1 * k1 + y2 * k2 + y3 * k3;
+	m2 += y0 * y0 * k0 + y1 * y1 * k1 + y2 * y2 * k2 + y3 * y3 * k3;
+	w_sum += k0 + k1 + k2 + k3;
+	min_y = min(min_y, min(min(y0, y1), min(y2, y3)));
+	max_y = max(max_y, max(max(y0, y1), max(y2, y3)));
+	vec3 mu = m1 / max(w_sum, 1e-4);
+	vec3 sigma = sqrt(max(m2 / max(w_sum, 1e-4) - mu * mu, vec3(0.0)));
+	vec3 box_min = max(min_y, mu - sigma * 1.25);
+	vec3 box_max = min(max_y, mu + sigma * 1.25);
+	vec4 vel = texture(u_velocity, best_uv);
+	vec2 prev_uv = uv + vel.xy;
+	int oob = (prev_uv.x < 0.0 || prev_uv.x > 1.0 || prev_uv.y < 0.0 || prev_uv.y > 1.0) ? 1 : 0;
+	vec4 hist = oob == 0 ? texture(u_taa_history, prev_uv) : vec4(curr, curr_depth);
+	vec4 exp_state = texture(u_exposure, vec2(0.5));
+	float alpha = ashfoxPostTaaAlpha(u_taa_alpha, vel.b, vel.a, hist.a, curr_depth, exp_state.a, exp_state.b, u_history_valid, oob);
+	return vec4(ashfoxPostTaaResolve(curr, hist.rgb, box_min, box_max, alpha), curr_depth);
+}
+
 void fragment() {
 	if (u_pass_mode == 0) {
 		COLOR = _ashfox_pass_gtao(UV, FRAGCOORD.xy);
@@ -489,6 +743,14 @@ void fragment() {
 		COLOR = _ashfox_pass_bloom_down(UV);
 	} else if (u_pass_mode == 5) {
 		COLOR = _ashfox_pass_bloom_up(UV);
+	} else if (u_pass_mode == 7) {
+		COLOR = _ashfox_pass_luma_init(UV);
+	} else if (u_pass_mode == 8) {
+		COLOR = _ashfox_pass_luma_down(UV);
+	} else if (u_pass_mode == 9) {
+		COLOR = _ashfox_pass_luma_adapt();
+	} else if (u_pass_mode == 10) {
+		COLOR = _ashfox_pass_taa(UV);
 	} else {
 		vec4 scene = texture(u_scene_color, UV);
 		vec4 dn = texture(u_depth_normal, UV);
@@ -517,15 +779,25 @@ void fragment() {
 		} else if (u_debug_view == 9) {
 			vec4 hist = texture(u_history, UV);
 			COLOR = vec4(ashfoxPostLinearToSrgb(clamp(hist.rgb, 0.0, 1.0)), 1.0);
+		} else if (u_debug_view == 10) {
+			vec4 vel = texture(u_velocity, UV);
+			COLOR = vec4(ashfoxPostLinearToSrgb(clamp(vec3(abs(vel.xy) * 20.0, 0.0), 0.0, 1.0)), 1.0);
+		} else if (u_debug_view == 11) {
+			COLOR = vec4(ashfoxPostLinearToSrgb(clamp(texture(u_taa_history, UV).rgb, 0.0, 1.0)), 1.0);
+		} else if (u_debug_view == 12) {
+			vec4 vel = texture(u_velocity, UV);
+			COLOR = vec4(ashfoxPostLinearToSrgb(clamp(vec3(vel.b, vel.a, 0.0), 0.0, 1.0)), 1.0);
 		} else {
+			vec3 base_lin = u_use_taa != 0 ? texture(u_taa_history, UV).rgb : scene.rgb;
+			float exp_mul = u_use_auto_exposure != 0 ? texture(u_exposure, vec2(0.5)).b : u_exposure_mul;
 			vec3 lin = ashfoxPostComposite(
-				scene.rgb,
+				base_lin,
 				em.rgb * em.a,
 				ao,
 				ssr.rgb,
 				ssr.a,
 				bloom,
-				u_exposure_mul,
+				exp_mul,
 				u_bloom_intensity,
 				u_indirect_share,
 				u_use_agx

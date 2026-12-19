@@ -21,6 +21,7 @@ import {
   type SdkMajor,
 } from '../contract';
 import { readSdkAdapterFile, readSdkCoreFile } from '../library';
+import { discoverLookPhase2Core, discoverLookPhase2Shaders } from '../temporalCamera/discovery';
 import { emitUnityHookSchemas } from '../nativeHookSchemas';
 import { POINT_SHADOW_MAP_SIZE } from '../../../../library/sdk/spec/pointShadows';
 import { WORLD_WATER_TUNING, formatShaderFloat } from '../../settings';
@@ -201,6 +202,7 @@ const composeUnityRuntime = (
     readSdkCoreFile('unity', 'WorldQueries.cs'),
     readSdkCoreFile('unity', 'AssetRuntime.cs'),
     readSdkCoreFile('unity', 'PostGraph.cs'),
+    ...discoverLookPhase2Core('unity', ['.cs']).map((file) => file.content),
     readSdkCoreFile('unity', 'AssetInstances.cs'),
   ]
     .join('\n')
@@ -306,6 +308,9 @@ export const emitUnitySdk = (options?: SdkGenerationOptions): readonly Generated
         '// @ashfox:post-defines',
         postDefines('unity'),
       ),
+    ),
+    ...discoverLookPhase2Shaders('unity', major, ['.shader', '.hlsl']).map((file) =>
+      unityFile(`Ashfox_${file.module}_${file.relativePath.replace(/\//gu, '_')}`, file.content),
     ),
   ]);
 };

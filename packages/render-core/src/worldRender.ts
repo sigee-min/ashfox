@@ -97,7 +97,17 @@ interface CaptureHooks {
   readonly onPrepared?: WorldPreparedHook;
   readonly post?: Pick<
     LookPostRenderOptions,
-    'passes' | 'debugView' | 'cameraCut' | 'historyValid'
+    | 'passes'
+    | 'debugView'
+    | 'cameraCut'
+    | 'historyValid'
+    | 'exposureMode'
+    | 'autoExposure'
+    | 'taa'
+    | 'dtSeconds'
+    | 'invalidHistory'
+    | 'windTime'
+    | 'waveTime'
   >;
 }
 
@@ -243,6 +253,7 @@ class ObservationWorld {
       output.render(camera, {
         transparent: Boolean(payload.transparent),
         exposureEv,
+        worldKey: this.manifestUrl,
         surfaceWetness: wet.surfaceWetness,
         puddleCoverage: wet.puddleCoverage,
         envHorizon,
