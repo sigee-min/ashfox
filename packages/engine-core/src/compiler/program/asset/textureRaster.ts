@@ -18,12 +18,7 @@ import type {
 import { PBR_PROPERTY, STAMP_USE_KEYS } from '../../../project/program/syntax/contract';
 import type { SourceSpan } from '../../../project/source/contract';
 import { docsHint } from '../../../project/source/suggest';
-import {
-  MAX_TEXTURE_WORK,
-  PRESERVE_RASTER_MAX_DETAILS,
-  PRESERVE_RASTER_MAX_TOTAL_DETAILS,
-  TEXTURE_MAX_RESOLUTION,
-} from '../../../textures/limits';
+import { MAX_TEXTURE_WORK, TEXTURE_MAX_RESOLUTION } from '../../../textures/limits';
 import { RAMP_PRESETS, relativeLuminance, type RampPreset } from '../../../textures/oklch';
 import { expandRampFive, generateHueShiftedRamp } from '../../../textures/paletteRamp';
 import { applyPrimitive, primitiveWork } from '../../../textures/shape/mask';
@@ -68,15 +63,6 @@ export interface AssetTextureChartPlan {
   readonly height: number;
   readonly density: 1 | 2 | 4;
   readonly coverage: string | null;
-  readonly span: SourceSpan;
-}
-export interface AssetTextureUsage {
-  readonly path: string;
-  readonly chart: string;
-  readonly shape: Readonly<
-    | { readonly kind: 'box'; readonly size: readonly [number, number, number] }
-    | { readonly kind: 'flat'; readonly size: readonly [number, number] }
-  >;
   readonly span: SourceSpan;
 }
 export interface AssetTexturePlan {
@@ -985,33 +971,6 @@ export const maskFor = (
   height: number,
   bits: string,
 ): TextureAlphaMask => ({ id, x: origin[0], y: origin[1], width, height, bits });
-
-export interface AtlasLayers {
-  readonly details: readonly TextureCanvasDetail[];
-  readonly masks: readonly TextureAlphaMask[];
-  readonly emitDetail: EmitDetail;
-  readonly emitMask: (mask: TextureAlphaMask) => boolean;
-}
-
-export const createAtlasLayers = (): AtlasLayers => {
-  const details: TextureCanvasDetail[] = [];
-  const masks: TextureAlphaMask[] = [];
-  const append = <T>(layer: T[], value: T): boolean => {
-    if (
-      layer.length >= PRESERVE_RASTER_MAX_DETAILS ||
-      details.length + masks.length >= PRESERVE_RASTER_MAX_TOTAL_DETAILS
-    )
-      return false;
-    layer.push(value);
-    return true;
-  };
-  return {
-    details,
-    masks,
-    emitDetail: (d) => append(details, d),
-    emitMask: (m) => append(masks, m),
-  };
-};
 
 // ── Face operations & grain ──────────────────────────────────────────────────────────────────
 

@@ -101,36 +101,18 @@ const SOUND_BODY_KEYS = [
   ...Object.keys(ROOT_SCALARS),
 ];
 
-interface SoundUnitDraft {
-  readonly kind: 'sound' | 'module';
-  readonly imports: SoundImportDecl[];
-  readonly aliases: Set<string>;
-  readonly hookAliases: Set<string>;
-  readonly params: Record<string, SoundParameter>;
-  readonly designs: Record<string, Record<string, ParamEntry>>;
-  readonly pendingDesigns: PendingSoundDesign[];
-  readonly outputs: SoundOutputRaw[];
-  readonly previews: SoundPreviewRaw[];
-  readonly voices: SoundNamedDecl[];
-  readonly sequences: SoundNamedDecl[];
-  readonly sequenceNames: Set<string>;
-  readonly voiceNames: Set<string>;
-  readonly body: Record<string, unknown>;
-  seenNonImport: boolean;
-}
-
-const checkExportScope = (cursor: SoundParser, exported: boolean, draft: SoundUnitDraft): void => {
-  if (exported && draft.kind !== 'module') cursor.fail('export applies only inside module');
-  if (draft.kind === 'module' && !exported) cursor.fail('module declarations must be exported');
-};
-
 const parseNamedItem = (
   cursor: SoundParser,
+  unitKind: 'sound' | 'module',
   kind: 'voice' | 'seq',
   exported: boolean,
-  draft: SoundUnitDraft,
+  voices: SoundNamedDecl[],
+  voiceNames: Set<string>,
+  sequences: SoundNamedDecl[],
+  sequenceNames: Set<string>,
 ): void => {
-  checkExportScope(cursor, exported, draft);
+  if (exported && unitKind !== 'module') cursor.fail('export applies only inside module');
+  if (unitKind === 'module' && !exported) cursor.fail('module declarations must be exported');
   const id = cursor.name();
   if (kind === 'voice') {
     cursor.take(':');
@@ -142,24 +124,24 @@ const parseNamedItem = (
           undefined,
           choices(rawType, SOUND_SOURCE_KINDS),
         );
-    if (draft.voiceNames.has(id)) cursor.fail(`duplicate voice ${id}`);
-    draft.voiceNames.add(id);
-    cursor.markAfter(`recipe.voices[${draft.voices.length}]`);
-    draft.voices.push({
+    if (voiceNames.has(id)) cursor.fail(`duplicate voice ${id}`);
+    voiceNames.add(id);
+    cursor.markAfter(`recipe.voices[${voices.length}]`);
+    voices.push({
       exported,
       id,
-      value: parseVoiceBlock(cursor, `voice.${id}`, sourceKind, draft.voices.length),
+      value: parseVoiceBlock(cursor, `voice.${id}`, sourceKind, voices.length),
     });
     return;
   }
-  if (draft.sequenceNames.has(id)) {
+  if (sequenceNames.has(id)) {
     const point = cursor.tokens[cursor.index - 1]!.span.end;
     cursor.failAt({ start: point, end: point }, `duplicate seq ${id}`);
   }
-  draft.sequenceNames.add(id);
-  const path = `recipe.sequences[${draft.sequences.length}]`;
+  sequenceNames.add(id);
+  const path = `recipe.sequences[${sequences.length}]`;
   cursor.markAfter(path);
-  if (draft.sequences.length === MAX_SOUND_SEQUENCES) cursor.markAfter('recipe.sequences');
+  if (sequences.length === MAX_SOUND_SEQUENCES) cursor.markAfter('recipe.sequences');
   if (cursor.tryTake('=')) {
     // `seq <id> = alias.seq_id;` instantiates an exported module sequence in the owning unit.
     if (exported)
@@ -173,10 +155,10 @@ const parseNamedItem = (
         'sound.seq-reference',
       );
     cursor.take(';');
-    draft.sequences.push({ exported, id, value: { $seq: ref } });
+    sequences.push({ exported, id, value: { $seq: ref } });
     return;
   }
-  draft.sequences.push({ exported, id, value: parseSeqDecl(cursor, `sequence.${id}`, path) });
+  sequences.push({ exported, id, value: parseSeqDecl(cursor, `sequence.${id}`, path) });
 };
 
 const parsePreview = (cursor: SoundParser, start: number): SoundPreviewRaw => {
@@ -214,13 +196,15 @@ const parseSoundBodyStmt = (
   cursor: SoundParser,
   first: string,
   keyOffset: number,
-  draft: SoundUnitDraft,
+  outputs: SoundOutputRaw[],
+  previews: SoundPreviewRaw[],
+  body: Record<string, unknown>,
 ): void => {
   if (first === 'outputs') {
     cursor.take('=');
     cursor.take('[');
     while (cursor.symbol !== ']') {
-      draft.outputs.push({ format: cursor.name(), attributes: {} });
+      outputs.push({ format: cursor.name(), attributes: {} });
       if (!cursor.tryTake(',')) break;
     }
     cursor.take(']');
@@ -228,23 +212,21 @@ const parseSoundBodyStmt = (
     return;
   }
   if (first === 'preview') {
-    draft.previews.push(parsePreview(cursor, keyOffset));
+    previews.push(parsePreview(cursor, keyOffset));
     return;
   }
   if (first === 'variants') {
-    if (Object.hasOwn(draft.body, 'variants')) cursor.fail('duplicate variants');
-    draft.body.variants = Object.entries(soundAssignments(cursor, 'variants')).map(
-      ([id, seed]) => ({
-        id,
-        seed,
-      }),
-    );
+    if (Object.hasOwn(body, 'variants')) cursor.fail('duplicate variants');
+    body.variants = Object.entries(soundAssignments(cursor, 'variants')).map(([id, seed]) => ({
+      id,
+      seed,
+    }));
     return;
   }
   if (Object.hasOwn(BODY_BLOCKS, first)) {
     const [field, fn] = BODY_BLOCKS[first]!;
-    if (Object.hasOwn(draft.body, field)) cursor.fail(`duplicate ${first}`);
-    draft.body[field] = fn(cursor);
+    if (Object.hasOwn(body, field)) cursor.fail(`duplicate ${first}`);
+    body[field] = fn(cursor);
     return;
   }
   if (!Object.hasOwn(ROOT_SCALARS, first))
@@ -255,14 +237,14 @@ const parseSoundBodyStmt = (
     );
   const dim = ROOT_SCALARS[first]!;
   cursor.mark(`recipe.${first}`, keyOffset);
-  if (Object.hasOwn(draft.body, first)) cursor.fail(`duplicate property ${first}`);
+  if (Object.hasOwn(body, first)) cursor.fail(`duplicate property ${first}`);
   cursor.take('=');
-  if (dim === 'enum') draft.body[first] = parseEnumIdent(cursor);
+  if (dim === 'enum') body[first] = parseEnumIdent(cursor);
   else if (dim === 'playback') {
     if (parseEnumIdent(cursor) !== 'oneshot')
       cursor.fail('playback accepts only oneshot; use loop { ... }');
-    draft.body.playback = { kind: 'oneshot' };
-  } else draft.body[first] = parseUnitScalar(cursor, dim);
+    body.playback = { kind: 'oneshot' };
+  } else body[first] = parseUnitScalar(cursor, dim);
   cursor.take(';');
 };
 
@@ -277,8 +259,12 @@ const designExpression = (cursor: SoundParser): DesignAstExpr => {
   return { ...expr, span };
 };
 
-const parseSoundDesignDecl = (cursor: SoundParser, draft: SoundUnitDraft): void => {
-  if (draft.kind !== 'module') cursor.fail('export design applies only inside module');
+const parseSoundDesignDecl = (
+  cursor: SoundParser,
+  unitKind: 'sound' | 'module',
+  pendingDesigns: PendingSoundDesign[],
+): void => {
+  if (unitKind !== 'module') cursor.fail('export design applies only inside module');
   const designId = cursor.name();
   cursor.take('{');
   const fields: Record<string, ParamEntry> = {};
@@ -315,7 +301,7 @@ const parseSoundDesignDecl = (cursor: SoundParser, draft: SoundUnitDraft): void 
         : coerceDesignExprUnit(expr, DECLARED_DESIGN_UNITS[fieldType] ?? null);
   });
   cursor.take('}');
-  draft.pendingDesigns.push({ designId, fields, rawDesigns, checks });
+  pendingDesigns.push({ designId, fields, rawDesigns, checks });
 };
 
 const readHookReferences = (cursor: SoundParser, aliases: Set<string>) => {
@@ -332,38 +318,10 @@ const readHookReferences = (cursor: SoundParser, aliases: Set<string>) => {
   }
 };
 
-const parseUnitStatement = (cursor: SoundParser, draft: SoundUnitDraft): void => {
-  const keyOffset = cursor.index;
-  const first = cursor.name();
-  if (first === 'import') {
-    if (draft.seenNonImport) cursor.fail('imports must appear at top of block');
-    const { value: p, span: pathSpan } = cursor.read('string');
-    if (cursor.name() !== 'as') cursor.fail('expected as after import path');
-    const alias = cursor.name();
-    const params = cursor.symbol === '{' ? parseParamBlock(cursor) : undefined;
-    if (params) cursor.tryTake(';');
-    else cursor.take(';');
-    if (draft.aliases.has(alias)) cursor.fail(`duplicate import alias ${alias}`);
-    draft.aliases.add(alias);
-    draft.imports.push({ path: p, pathSpan, alias, ...(params ? { params } : {}) });
-    return;
-  }
-  draft.seenNonImport = true;
-  if (first === 'params') parseParamBlock(cursor, draft.params);
-  else if (first === 'voice' || first === 'seq') parseNamedItem(cursor, first, false, draft);
-  else if (HOOK_PASS_KINDS.has(first)) readHookReferences(cursor, draft.hookAliases);
-  else if (first === 'export') {
-    const k = cursor.name();
-    if (k === 'voice' || k === 'seq') parseNamedItem(cursor, k, true, draft);
-    else if (k === 'design') parseSoundDesignDecl(cursor, draft);
-    else if (k === 'schema') readHookReferences(cursor, draft.hookAliases);
-    else cursor.fail('expected voice, seq, design, or schema after export');
-  } else if (draft.kind === 'module')
-    cursor.fail('module allows only import, params, and export voice/seq/design/schema');
-  else parseSoundBodyStmt(cursor, first, keyOffset, draft);
-};
-
-export const parseSoundUnit = (source: string, file = 'sound.ashfox'): SoundSourceUnit => {
+const readSoundCursor = (
+  source: string,
+  file: string,
+): { readonly cursor: SoundParser; readonly tokens: ReturnType<typeof scanProgram>['tokens'] } => {
   if (exceedsUtf8ByteLimit(source, MAX_SOUND_SOURCE_BYTES))
     throw new SoundSyntaxError(
       file,
@@ -394,44 +352,91 @@ export const parseSoundUnit = (source: string, file = 'sound.ashfox'): SoundSour
   const cursor = new SoundParser(tokens, file);
   if (tokens.length > 16001) cursor.failAt(tokens[16000]!.span, 'token budget exceeded');
   cursor.index = 2;
-  const rawKind = cursor.name();
-  if (rawKind !== 'sound' && rawKind !== 'module') return cursor.fail('expected sound or module');
+  return { cursor, tokens };
+};
+
+const parseSoundImport = (
+  cursor: SoundParser,
+  imports: SoundImportDecl[],
+  aliases: Set<string>,
+): void => {
+  const { value: path, span: pathSpan } = cursor.read('string');
+  if (cursor.name() !== 'as') cursor.fail('expected as after import path');
+  const alias = cursor.name();
+  const params = cursor.symbol === '{' ? parseParamBlock(cursor) : undefined;
+  if (params) cursor.tryTake(';');
+  else cursor.take(';');
+  if (aliases.has(alias)) cursor.fail(`duplicate import alias ${alias}`);
+  aliases.add(alias);
+  imports.push({ path, pathSpan, alias, ...(params ? { params } : {}) });
+};
+
+export const parseSoundUnit = (source: string, file = 'sound.ashfox'): SoundSourceUnit => {
+  const { cursor, tokens } = readSoundCursor(source, file);
+  const kind = cursor.name();
+  if (kind !== 'sound' && kind !== 'module') return cursor.fail('expected sound or module');
   cursor.mark('recipe.id');
-  const draft: SoundUnitDraft = {
-    kind: rawKind,
-    imports: [],
-    aliases: new Set(),
-    hookAliases: new Set(),
-    params: Object.create(null),
-    designs: Object.create(null),
-    pendingDesigns: [],
-    outputs: [],
-    previews: [],
-    voices: [],
-    sequences: [],
-    sequenceNames: new Set(),
-    voiceNames: new Set(),
-    body: Object.create(null),
-    seenNonImport: false,
-  };
+  const imports: SoundImportDecl[] = [];
+  const aliases = new Set<string>();
+  const hookAliases = new Set<string>();
+  const params: Record<string, SoundParameter> = Object.create(null);
+  const designs: Record<string, Record<string, ParamEntry>> = Object.create(null);
+  const pendingDesigns: PendingSoundDesign[] = [];
+  const outputs: SoundOutputRaw[] = [];
+  const previews: SoundPreviewRaw[] = [];
+  const voices: SoundNamedDecl[] = [];
+  const sequences: SoundNamedDecl[] = [];
+  const sequenceNames = new Set<string>();
+  const voiceNames = new Set<string>();
+  const body: Record<string, unknown> = Object.create(null);
+  let seenNonImport = false;
   const id = cursor.name();
   cursor.take('{');
-  cursor.statements(() => parseUnitStatement(cursor, draft));
+  cursor.statements(() => {
+    const keyOffset = cursor.index;
+    const first = cursor.name();
+    if (first === 'import') {
+      if (seenNonImport) cursor.fail('imports must appear at top of block');
+      parseSoundImport(cursor, imports, aliases);
+      return;
+    }
+    seenNonImport = true;
+    if (first === 'params') parseParamBlock(cursor, params);
+    else if (first === 'voice' || first === 'seq')
+      parseNamedItem(cursor, kind, first, false, voices, voiceNames, sequences, sequenceNames);
+    else if (HOOK_PASS_KINDS.has(first)) readHookReferences(cursor, hookAliases);
+    else if (first === 'export') {
+      const k = cursor.name();
+      if (k === 'voice' || k === 'seq')
+        parseNamedItem(cursor, kind, k, true, voices, voiceNames, sequences, sequenceNames);
+      else if (k === 'design') parseSoundDesignDecl(cursor, kind, pendingDesigns);
+      else if (k === 'schema') readHookReferences(cursor, hookAliases);
+      else cursor.fail('expected voice, seq, design, or schema after export');
+    } else if (kind === 'module')
+      cursor.fail('module allows only import, params, and export voice/seq/design/schema');
+    else parseSoundBodyStmt(cursor, first, keyOffset, outputs, previews, body);
+  });
   cursor.take('}');
   if (cursor.current.kind !== 'eof') cursor.fail('unexpected trailing source');
   resolvePendingSoundDesigns(
-    draft.pendingDesigns,
-    draft.designs,
+    pendingDesigns,
+    designs,
     (offset, msg) => cursor.failAt(tokens.find((t) => t.span.start.offset === offset)!.span, msg),
-    draft.imports.length > 0,
+    imports.length > 0,
   );
-  const { pendingDesigns, sequenceNames: _seq, voiceNames: _voices, ...unitDraft } = draft;
   return {
-    ...unitDraft,
-    ...(Object.keys(draft.designs).length > 0 ? { designs: draft.designs } : {}),
-    ...(pendingDesigns.length > 0 ? { pendingDesigns } : {}),
-    hookAliases: [...draft.hookAliases],
+    kind,
     id,
+    imports,
+    hookAliases: [...hookAliases],
+    params,
+    ...(Object.keys(designs).length > 0 ? { designs } : {}),
+    ...(pendingDesigns.length > 0 ? { pendingDesigns } : {}),
+    outputs,
+    previews,
+    voices,
+    sequences,
+    body,
     report: (e: unknown) => cursor.report(e),
     [SOUND_UNIT_SOURCE]: source,
   };

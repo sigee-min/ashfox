@@ -11,6 +11,7 @@ import {
 import { add3, cross3, scale3, sub3 } from '../../../math/vec3';
 import { cylinderTexelToLocal } from '../../../model/cylinderLayout';
 import type { Vec3 } from '../../../model/identity';
+import { CUBE_FACE_FRAMES } from '../../../model/scene';
 import type { ChartAuthoringTelemetry, GrainMode } from '../../../model/telemetry';
 import type {
   TextureAlphaMask,
@@ -31,7 +32,11 @@ import {
   bakeChartCurvatureMask,
   type ChartCurvatureMask,
 } from '../../../textures/curvature';
-import { MAX_TEXTURE_WORK } from '../../../textures/limits';
+import {
+  MAX_TEXTURE_WORK,
+  PRESERVE_RASTER_MAX_DETAILS,
+  PRESERVE_RASTER_MAX_TOTAL_DETAILS,
+} from '../../../textures/limits';
 import { synthesizeNormalMapRgba, type NormalRegionBounds } from '../../../textures/normalMap';
 import { relativeLuminance } from '../../../textures/oklch';
 import { modelSurfaceField, modelSurfaceRoughness } from '../../../textures/surface/surfaceField';
@@ -57,7 +62,6 @@ import {
   applyVoxelTone,
   boxSurfacePoint,
   copyMirroredFace,
-  createAtlasLayers,
   createPaintGridFactory,
   fill,
   forEachMutableRampTexel,
@@ -73,7 +77,6 @@ import {
   shiftRampTone,
   stampUse,
   type AssetTextureChartPlan,
-  type AtlasLayers,
   type EmitDetail,
   type FaceDirection,
   type PaintGrid,
@@ -138,14 +141,6 @@ export interface PreparedTexture {
 
 // ── Scene OBB index for Contact AO, Bent AO, and model-space gradients ───────────────────────
 
-const FACE_NORMALS: Readonly<Record<FaceDirection, Vec3>> = {
-  north: [0, 0, -1],
-  south: [0, 0, 1],
-  west: [-1, 0, 0],
-  east: [1, 0, 0],
-  up: [0, 1, 0],
-  down: [0, -1, 0],
-};
 const ZERO3: Vec3 = [0, 0, 0];
 const UNIT_BASIS: readonly [Vec3, Vec3, Vec3] = [
   [1, 0, 0],
@@ -345,7 +340,7 @@ const texelSurfaceAndNormal = (
       sub3(add3(obb.origin, boxSurfacePoint(region, x, y)), obb.pivot),
       obb.chain,
     ),
-    normal: rotateDirByChain(FACE_NORMALS[dir], obb.chain),
+    normal: rotateDirByChain(CUBE_FACE_FRAMES[dir].normal, obb.chain),
   };
 };
 
@@ -987,7 +982,8 @@ type FaceStatement = Extract<ChartStatement, { kind: 'face' }>;
 
 interface ComposeContext {
   readonly createGrid: PaintGridFactory;
-  readonly layers: AtlasLayers;
+  readonly emitDetail: EmitDetail;
+  readonly emitMask: (mask: TextureAlphaMask) => boolean;
   readonly surfaceKey: string;
   readonly prepared: PreparedTexture;
   readonly context: TextureExpressionContext;
@@ -1182,7 +1178,7 @@ const finalizeChartResult = (
   delete grid.gradientSide;
   const seed = compose.grainSeed();
   if (seed === null) return null;
-  const { layers, prepared } = compose;
+  const { prepared } = compose;
   if (prepared.renderMode === 'emissive') {
     if (prepared.tone === 'voxel') applyVoxelTone(grid, chart.regions);
     else if (prepared.tone === 'painterly') {
@@ -1218,7 +1214,7 @@ const finalizeChartResult = (
     prepared.height,
     prepared.backgroundAlpha,
     detailKey,
-    layers.emitDetail,
+    compose.emitDetail,
   );
   const bakeContactAo = prepared.renderMode === 'default' && compose.scene !== undefined;
   const bentAo = bakeContactAo
@@ -1256,7 +1252,7 @@ const finalizeChartResult = (
       prepared.width,
       prepared.height,
       prepared.backgroundAlpha,
-      layers.emitMask,
+      compose.emitMask,
     );
   if (!ok)
     return compose.report.fail(
@@ -1346,12 +1342,23 @@ export const composeTextureCharts = (
   readonly chartTelemetry: readonly ChartAuthoringTelemetry[];
   readonly pbr?: TexturePbrMaterial;
 }> | null => {
-  const layers = createAtlasLayers();
+  const details: TextureCanvasDetail[] = [];
+  const masks: TextureAlphaMask[] = [];
+  const emitBounded = <T>(layer: T[], value: T): boolean => {
+    if (
+      layer.length >= PRESERVE_RASTER_MAX_DETAILS ||
+      details.length + masks.length >= PRESERVE_RASTER_MAX_TOTAL_DETAILS
+    )
+      return false;
+    layer.push(value);
+    return true;
+  };
   const chartTelemetry: ChartAuthoringTelemetry[] = [];
   const pbrGrids: ChartPbrGridEntry[] = [];
   const charts = Object.create(null) as Record<string, AssetTextureChartPlan>;
   const compose: ComposeContext = {
-    layers,
+    emitDetail: (d) => emitBounded(details, d),
+    emitMask: (m) => emitBounded(masks, m),
     surfaceKey,
     prepared,
     context,
@@ -1416,8 +1423,8 @@ export const composeTextureCharts = (
     prepared.renderMode,
   );
   return {
-    details: layers.details,
-    masks: layers.masks,
+    details,
+    masks,
     charts,
     chartTelemetry,
     ...(pbr ? { pbr } : {}),

@@ -1,8 +1,14 @@
-import { PBR_MAP_KEYS, type TextureAsset } from '../../../../model/texture';
+import {
+  PBR_MAP_KEYS,
+  type TextureAsset,
+  type TexturePbrMapRaster,
+} from '../../../../model/texture';
 import { resolveAssetTextureFilter } from '../../../../model/textureFilter';
-import { resolvePbrMapPngBytes } from '../../../../textures/pbrMaps';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
-import { rasterizeTexture } from '../../../../textures/textureRecipe/raster';
+import {
+  createCanonicalTextureRaster,
+  rasterizeTexture,
+} from '../../../../textures/textureRecipe/raster';
 import type { ExportAdaptedDocument } from '../../../adapter';
 import type {
   BoundGltf,
@@ -157,14 +163,20 @@ const compileSingleGltfTexture = (
     acc,
     texture.source.contentType,
   );
-  const mrBytes = resolvePbrMapPngBytes(texture.pbr?.metallicRoughness);
-  const mrTexIdx = mrBytes
-    ? pushGltfImageTexture(mrBytes, `${texture.name}_mr`, samplerIdx, writer, acc)
-    : undefined;
-  const normalBytes = resolvePbrMapPngBytes(texture.pbr?.normal);
-  const normalTexIdx = normalBytes
-    ? pushGltfImageTexture(normalBytes, `${texture.name}_normal`, samplerIdx, writer, acc)
-    : undefined;
+  const pushPbrTex = (raster: TexturePbrMapRaster | undefined, suffix: string) =>
+    raster
+      ? pushGltfImageTexture(
+          encodeCanonicalPng(
+            createCanonicalTextureRaster(raster.width, raster.height, raster.rgba),
+          ),
+          `${texture.name}_${suffix}`,
+          samplerIdx,
+          writer,
+          acc,
+        )
+      : undefined;
+  const mrTexIdx = pushPbrTex(texture.pbr?.metallicRoughness, 'mr');
+  const normalTexIdx = pushPbrTex(texture.pbr?.normal, 'normal');
   const onPlane = usage.planeTextureIds.has(texture.id);
   const onNonPlane = usage.nonPlaneTextureIds.has(texture.id) || !onPlane;
   if (onPlane && !onNonPlane && texture.renderSides === 'double') {
