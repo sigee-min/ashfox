@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {
+  buildStructureBakedMesh,
   buildStructureGlbBytes,
   compileStructureUnits,
   decodePngBytesRgba,
@@ -8,10 +9,13 @@ import {
   exportStructureGltfResolved,
   parseStructureSource,
   type AshfoxSettings,
+  type StructureBakedMesh,
+  type StructureGrid,
   type StructureProduct,
 } from '../../src/index';
 import { exportNonWorldDirectoryWorkspace } from '../../src/export/directoryCore';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
+import { publishReadonly } from '../../src/readonlyBuffer';
 import { canonicalTextureBytes } from '../../src/export/bundle';
 import type { TextureAsset } from '../../src/model';
 import { sha256ByteDigest } from '../../src/provenance/digest';
@@ -450,5 +454,164 @@ structure mini_oak {
       'equal tilePx with different normalStrength must differ',
     );
     assert.equal(DEFAULT_ASHFOX_SETTINGS.blocks.tilePx, 128);
+
+    // Cutaway plane must expose projecting jamb top caps while keeping in-range occluders culled.
+    const jambSrc = `ashfox 1
+structure jamb_cut {
+  size = (7b, 6b, 7b);
+  palette {
+    wall = stone_bricks;
+    floor = oak_planks;
+    door = oak_door(facing = north, half = lower, hinge = left, open = false);
+  }
+  floor ground {
+    at = 0b; height = 5b;
+    room hall {
+      from = (1b, 1b); size = (5b, 5b); kind = living;
+      wall = wall; floor = floor; ceiling = wall;
+    }
+    facade hall.north {
+      door { at = center; size = (1b, 2b); block = door; }
+    }
+  }
+}`;
+    const jambProduct = compileStructureUnits(
+      testStructureCatalog,
+      'jamb_cut.ashfox',
+      new Map([['jamb_cut.ashfox', parseStructureSource(jambSrc, 'jamb_cut.ashfox')]]),
+      {},
+      relativePosix,
+    );
+    const wallState = jambProduct.grid.states.findIndex((s) => s.block === 'stone_bricks');
+    assert.ok(wallState > 0, 'expected stone_bricks state');
+    const makeDoorGrid = (colHeight: number, opToY: number): StructureGrid => {
+      const [w, h, d] = [5, 3, 3];
+      const voxels = new Int32Array(w * h * d).fill(-1);
+      const cell = (x: number, y: number, z: number) => (y * d + z) * w + x;
+      for (let y = 0; y < colHeight; y += 1) {
+        voxels[cell(1, y, 1)] = wallState;
+        voxels[cell(3, y, 1)] = wallState;
+      }
+      for (let y = 0; y <= opToY; y += 1) voxels[cell(2, y, 1)] = 0;
+      return {
+        trim: jambProduct.grid.trim,
+        id: 'jamb_5x3x3',
+        dataVersion: jambProduct.grid.dataVersion,
+        density: jambProduct.grid.density,
+        seed: jambProduct.grid.seed,
+        size: [w, h, d],
+        states: jambProduct.grid.states,
+        voxels: publishReadonly(voxels),
+        customTags: new Array<string | null>(w * h * d).fill(null),
+        customPlacements: [],
+        floors: [],
+        rooms: [],
+        openings: [{ kind: 'door', room: 'r', wall: 'north', from: [2, 0, 1], to: [2, opToY, 1] }],
+        sockets: [],
+        hasRoofTrim: false,
+        roofCount: 0,
+        dormerCount: 0,
+        chimneyCount: 0,
+        semanticStats: {
+          roomCount: 0,
+          facadeCount: 0,
+          stairCount: 0,
+          weatheringCount: 0,
+          rawSetCount: 0,
+        },
+      };
+    };
+    const collectUpCaps = (mesh: StructureBakedMesh, targetY: number, wallZ: number) => {
+      const caps: { x0: number; x1: number; z0: number; z1: number }[] = [];
+      for (const b of mesh.batches) {
+        for (let i = 0; i < b.indices.length; i += 3) {
+          const i0 = b.indices[i]!;
+          const i1 = b.indices[i + 1]!;
+          const i2 = b.indices[i + 2]!;
+          const p = (idx: number): [number, number, number] => [
+            b.positions[idx * 3]!,
+            b.positions[idx * 3 + 1]!,
+            b.positions[idx * 3 + 2]!,
+          ];
+          const [v0, v1, v2] = [p(i0), p(i1), p(i2)];
+          if (Math.abs(v0[1] - targetY) > 1e-4) continue;
+          if (Math.abs(v1[1] - targetY) > 1e-4 || Math.abs(v2[1] - targetY) > 1e-4) continue;
+          const n0y = b.normals[i0 * 3 + 1]!;
+          if (n0y < 0.99) continue;
+          const z0 = Math.min(v0[2], v1[2], v2[2]);
+          const z1 = Math.max(v0[2], v1[2], v2[2]);
+          if (z0 >= wallZ - 1e-4) continue;
+          // Verify outward (+Y) counter-clockwise triangle winding.
+          const e1x = v1[0] - v0[0];
+          const e1z = v1[2] - v0[2];
+          const e2x = v2[0] - v0[0];
+          const e2z = v2[2] - v0[2];
+          const crossY = e1z * e2x - e1x * e2z;
+          assert.ok(crossY > 0, `expected outward +Y winding, got crossY=${crossY}`);
+          caps.push({
+            x0: Math.min(v0[0], v1[0], v2[0]),
+            x1: Math.max(v0[0], v1[0], v2[0]),
+            z0,
+            z1,
+          });
+        }
+      }
+      return caps.sort((a, b) => a.x0 - b.x0 || a.z0 - b.z0);
+    };
+    const assertJambCaps = (
+      caps: ReturnType<typeof collectUpCaps>,
+      wallZ: number,
+      label: string,
+    ) => {
+      assert.equal(caps.length, 4, `${label}: expected 2 triangles per jamb cap (no duplicates)`);
+      const left = caps.slice(0, 2);
+      const right = caps.slice(2, 4);
+      for (const [side, expectedX] of [
+        [left, [-0.75, -0.5]],
+        [right, [0.5, 0.75]],
+      ] as const) {
+        for (const tri of side) {
+          assert.equal(tri.x0, expectedX[0], `${label}: x0`);
+          assert.equal(tri.x1, expectedX[1], `${label}: x1`);
+          assert.equal(tri.z0, wallZ - 0.125, `${label}: z0`);
+          assert.equal(tri.z1, wallZ, `${label}: z1`);
+        }
+      }
+    };
+    const doorLighting = { size: [5, 3, 3] as const, sky: new Uint8Array(5 * 3 * 3).fill(255) };
+    const bakeDoor = (colH: number, opToY: number, cutawayY: number) =>
+      buildStructureBakedMesh(
+        jambProduct,
+        makeDoorGrid(colH, opToY),
+        doorLighting,
+        {},
+        {
+          cutawayY,
+          blockSettings: jambProduct.blockSettings,
+        },
+      );
+    const cut3Caps = collectUpCaps(bakeDoor(3, 2, 2), 2, -0.5);
+    const cut2Caps = collectUpCaps(bakeDoor(2, 2, 2), 2, -0.5);
+    const uncut2Caps = collectUpCaps(bakeDoor(2, 2, 3), 2, -0.5);
+    const coveredCaps = collectUpCaps(bakeDoor(3, 1, 3), 2, -0.5);
+    assertJambCaps(cut3Caps, -0.5, 'cut maxY=2 with 3-high columns');
+    assertJambCaps(cut2Caps, -0.5, 'cut maxY=2 with 2-high columns');
+    assert.deepEqual(uncut2Caps, cut2Caps, 'uncut 2-high jamb caps match cutaway');
+    assert.equal(coveredCaps.length, 0, 'in-range occluded jamb top stays hidden');
+
+    // Real compiled north-facing door cutaway caps both jamb strips; uncut keeps header coverage.
+    const realCut = buildStructureBakedMesh(
+      jambProduct,
+      jambProduct.grid,
+      jambProduct.lighting,
+      jambProduct.customModels,
+      { cutawayY: 2, blockSettings: jambProduct.blockSettings },
+    );
+    assertJambCaps(collectUpCaps(realCut, 2, -2.5), -2.5, 'real door cutaway y=2');
+    assert.equal(
+      collectUpCaps(jambProduct.bakedMesh, 3, -2.5).length,
+      0,
+      'real door uncut jamb tops stay covered beneath header',
+    );
   })(),
 );
