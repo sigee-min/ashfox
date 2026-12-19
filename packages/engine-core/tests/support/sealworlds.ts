@@ -1,5 +1,17 @@
 import { NATURAL_PROP_IMPORTS, VILLAGE_TREE_IMPORTS } from './world';
 
+const settlement = (
+  name: string,
+  at: string,
+  radius: number,
+  blend: number,
+  buildings: string,
+) => `  settlement ${name} {
+    at = ${at}; radius = ${radius}; safe_zone = ${radius + 4}; flatten { blend = ${blend}; }
+    plan = main_street; center = none; dressing = low; infill = false;
+    buildings { ${buildings} }
+  }`;
+
 export const RIVER_PROBE_WORLD = `ashfox 1
 world river_probe {
   import "../structures/trees/english_oak.ashfox" as english_oak;
@@ -40,33 +52,8 @@ ${NATURAL_PROP_IMPORTS}
     climate = tundra;
     blend = 18;
   }
-  settlement greenvale {
-    at = (-56, 46);
-    radius = 22;
-    safe_zone = 26;
-    flatten { blend = 14; }
-    plan = main_street;
-    center = none;
-    dressing = low;
-    infill = false;
-    buildings {
-      use north_shelter : shelter { offset = (-4, 0, -4); facing = south; }
-      use hall : depot { offset = (8, 0, 6); facing = west; }
-    }
-  }
-  settlement spire_outpost {
-    at = (64, -44);
-    radius = 16;
-    safe_zone = 20;
-    flatten { blend = 10; }
-    plan = main_street;
-    center = none;
-    dressing = low;
-    infill = false;
-    buildings {
-      use gate_tower : outlook { offset = (0, 0, 0); facing = south; }
-    }
-  }
+${settlement('greenvale', '(-56, 46)', 22, 14, 'use north_shelter : shelter { offset = (-4, 0, -4); facing = south; }\n      use hall : depot { offset = (8, 0, 6); facing = west; }')}
+${settlement('spire_outpost', '(64, -44)', 16, 10, 'use gate_tower : outlook { offset = (0, 0, 0); facing = south; }')}
   road king_road {
     from = greenvale;
     through = [(-16, 30), (26, 8)];
@@ -126,16 +113,8 @@ world shattered_realms {
   region palm_atoll { landform = archipelago; at = (115, -90); radius = 110; elevation = 52; climate = tropical; blend = 30; }
   region ember_caldera { landform = caldera; at = (110, 118); radius = 95; elevation = 108; climate = volcanic; blend = 28; }
   region red_canyon { landform = canyon; at = (-115, 115); radius = 110; elevation = 78; climate = arid; blend = 32; }
-  settlement port_haven {
-    at = (-75, -62); radius = 22; safe_zone = 26; flatten { blend = 14; }
-    plan = main_street; center = none; dressing = low; infill = false;
-    buildings { use harbor : harbor_inn { offset = (0, 0, 0); facing = east; } }
-  }
-  settlement mesa_camp {
-    at = (-112, 84); radius = 18; safe_zone = 22; flatten { blend = 12; }
-    plan = main_street; center = none; dressing = low; infill = false;
-    buildings { use mesa_gate : outpost { offset = (0, 0, 0); facing = north; } }
-  }
+${settlement('port_haven', '(-75, -62)', 22, 14, 'use harbor : harbor_inn { offset = (0, 0, 0); facing = east; }')}
+${settlement('mesa_camp', '(-112, 84)', 18, 12, 'use mesa_gate : outpost { offset = (0, 0, 0); facing = north; }')}
   road west_tradeway { from = port_haven; through = [(-98, 10)]; to = mesa_camp; width = 6; max_slope = 0.25; surface = cobble; }
   bridge west_bridge { on = west_tradeway; at = (-133.7, 2.8); span = 16; width = 6; style = timber; }
   route sea_ferry { kind = ferry; from = port_haven; to = palm_atoll; width = 8; }
@@ -168,32 +147,8 @@ world eldermere {
     climate = temperate;
     blend = 24;
   }
-  settlement dawnwatch {
-    at = (-48, 36);
-    radius = 18;
-    safe_zone = 22;
-    flatten { blend = 12; }
-    plan = main_street;
-    center = none;
-    dressing = low;
-    infill = false;
-    buildings {
-      use watch_inn : inn { offset = (0, 0, 0); facing = east; }
-    }
-  }
-  settlement north_keep {
-    at = (46, -34);
-    radius = 16;
-    safe_zone = 20;
-    flatten { blend = 10; }
-    plan = main_street;
-    center = none;
-    dressing = low;
-    infill = false;
-    buildings {
-      use keep_tower : tower { offset = (0, 0, 0); facing = south; }
-    }
-  }
+${settlement('dawnwatch', '(-48, 36)', 18, 12, 'use watch_inn : inn { offset = (0, 0, 0); facing = east; }')}
+${settlement('north_keep', '(46, -34)', 16, 10, 'use keep_tower : tower { offset = (0, 0, 0); facing = south; }')}
   road high_road {
     from = dawnwatch;
     through = [(-8, 12), (22, -10)];

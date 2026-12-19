@@ -12,6 +12,7 @@ import {
   withTempDir,
 } from './support/observecheck';
 import { runeBricksSource } from './support/runebricks';
+import { inlineBoxSource } from './support/studiocapture';
 
 const input = {
   source: APPLE_SPRITE_SOURCE,
@@ -19,16 +20,11 @@ const input = {
   files: { 'module/shared.ashfox': APPLE_SHARED_MODULE },
 };
 
-const bareBoxSource = (profileLine: string) => `ashfox 1
-model box_demo {
-  resource Rig : rig_contract { joint root { parent = none; role = root; channels = rotation; } }
-  skeleton Skel : Rig { bind root { parent_origin = (0u, 0u, 0u); } }
-  resource Surf : surface_contract { chart body { layout = box; coverage = opaque; } material = opaque; }
-  surface coat: Surf { material = opaque; texture atlas { background = bg; background_alpha = 255; palette { bg = #101014; tone = (#7a5230, #9a6e44, #bc8e60); } chart body { layout = box; fill = tone; } } }
-  component Box { requires rig skeleton: Rig; requires surface skin: Surf; bind bone root to skeleton.root; geometry { bone root { cube body { at = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.body; } } } }
-  settings { density = 16; forward = north; ${profileLine} }
-  skeleton = Skel; use model : Box { skeleton = Rig; skin = coat; }
-}`;
+const bareBoxSource = (profileLine: string) =>
+  inlineBoxSource
+    .replace(/\s*motion idle : Rig \{[\s\S]*?\n  \}/, '')
+    .replace('  motions = [idle];\n', '')
+    .replace('profile = prop;', profileLine);
 
 void withTempDir('ashfox-observe-test-', async (temp) => {
   const ok = async (args: string[], stdin?: string | Buffer) => {

@@ -1,13 +1,10 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { decodePngBytesRgba } from '@ashfox/engine-core';
-
-/* Shared CLI render + frame metrics for the #345 catalog tree capture units. */
-
 import type { TreeSpeciesId } from '../../../../../packages/engine-core/src/compiler/world/treeCatalog';
 import { treeSource } from '../../../../../packages/engine-core/tests/support/stamps';
+import { runCliAsync } from './observecheck';
 
 export const writeTree = (temp: string, id: TreeSpeciesId) => {
   const file = path.join(temp, id + '.ashfox');
@@ -39,11 +36,8 @@ export const writeGrove = (temp: string, alpine: boolean) => {
   return file;
 };
 
-const cli = path.join(__dirname, '../../../dist/ashfox.cjs');
-const RENDER_TIMEOUT_MS = 120_000;
-
 /** Runs `ashfox check --json --no-cache <file>` and returns the parsed JSON result. */
-export const checkTreeJson = (
+export const checkTreeJson = async (
   cwd: string,
   file: string,
 ): Promise<{
@@ -51,52 +45,27 @@ export const checkTreeJson = (
     readonly passed: boolean;
     readonly hardGates: readonly { readonly id: string; readonly passed: boolean }[];
   };
-}> =>
-  new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [cli, 'check', '--json', '--no-cache', file], {
-      cwd,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    const out: Buffer[] = [];
-    const err: Buffer[] = [];
-    child.stdout.on('data', (chunk: Buffer) => out.push(chunk));
-    child.stderr.on('data', (chunk: Buffer) => err.push(chunk));
-    child.on('error', reject);
-    child.on('close', () => {
-      try {
-        const parsed = JSON.parse(Buffer.concat(out).toString());
-        resolve(parsed.result ?? parsed);
-      } catch (e) {
-        reject(
-          new Error(
-            `check ${file} failed to parse JSON: ${Buffer.concat(err).toString()} (${String(e)})`,
-          ),
-        );
-      }
-    });
-  });
+}> => {
+  const res = await runCliAsync(['check', '--json', '--no-cache', file], { cwd });
+  try {
+    const parsed = JSON.parse(res.stdout.toString());
+    return parsed.result ?? parsed;
+  } catch (e) {
+    throw new Error(`check ${file} failed to parse JSON: ${res.stderr.toString()} (${String(e)})`);
+  }
+};
 
 /** Renders through the real CLI (`ashfox render ...`) from `cwd`, resolving the PNG bytes. */
-export const renderPng = (cwd: string, args: readonly string[]): Promise<Buffer> =>
-  new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [cli, 'render', ...args], {
-      cwd,
-      env: { ...process.env, ASHFOX_RENDER_TRACE: '1' },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    const out: Buffer[] = [];
-    const err: Buffer[] = [];
-    child.stdout.on('data', (chunk: Buffer) => out.push(chunk));
-    child.stderr.on('data', (chunk: Buffer) => err.push(chunk));
-    child.on('error', reject);
-    const timer = setTimeout(() => child.kill('SIGKILL'), RENDER_TIMEOUT_MS);
-    child.on('close', (status) => {
-      clearTimeout(timer);
-      const stderr = Buffer.concat(err).toString();
-      if (status !== 0) reject(new Error(`render ${args.join(' ')} exited ${status}: ${stderr}`));
-      else resolve(Buffer.concat(out));
-    });
+export const renderPng = async (cwd: string, args: readonly string[]): Promise<Buffer> => {
+  const res = await runCliAsync(['render', ...args], {
+    cwd,
+    env: { ...process.env, ASHFOX_RENDER_TRACE: '1' },
+    timeoutMs: 120_000,
   });
+  if (res.status !== 0)
+    throw new Error(`render ${args.join(' ')} exited ${res.status}: ${res.stderr.toString()}`);
+  return res.stdout;
+};
 
 type PixelClass = 'sky' | 'green' | 'teal' | 'blossom' | 'autumn';
 

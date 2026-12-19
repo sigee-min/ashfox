@@ -79,33 +79,75 @@ function animalShadowFixture(
   };
 }
 
+/** Runs a two-frame silhouette/shadow parity & motion check on a live life controller. */
+interface ShadowCheckSpec {
+  readonly lifeMeta: AshfoxWorldLifeMeta;
+  readonly kitMeta: unknown;
+  readonly bounds: number;
+  readonly pos: readonly [number, number, number];
+  readonly target: readonly [number, number, number];
+  readonly dt2: number;
+}
+type ShadowFrameFn = (
+  renderer: THREE.WebGLRenderer,
+  target: THREE.WebGLRenderTarget,
+  scene: THREE.Scene,
+  camera: THREE.OrthographicCamera,
+  life: ReturnType<typeof createWorldLifeController>,
+  elapsed: number,
+) => Uint8Array;
+const runShadowCheck = async (
+  manifestUrl: string,
+  spec: ShadowCheckSpec,
+  capture: ShadowFrameFn,
+): Promise<void> => {
+  const kit = await loadResidentKit(manifestUrl, spec.kitMeta);
+  const scene = new THREE.Scene();
+  scene.add(new THREE.AmbientLight(0xffffff, 1));
+  const life = createWorldLifeController(scene, spec.lifeMeta, { npcs: kit });
+  const renderer = new THREE.WebGLRenderer({ alpha: true });
+  const target = new THREE.WebGLRenderTarget(SIDE, SIDE);
+  renderer.setClearColor(0, 0);
+  renderer.setRenderTarget(target);
+  const b = spec.bounds;
+  const camera = new THREE.OrthographicCamera(-b, b, b, -b, 0.1, b * 6);
+  camera.position.set(...spec.pos);
+  camera.lookAt(...spec.target);
+  try {
+    assertShadowMotion(
+      capture(renderer, target, scene, camera, life, 0),
+      capture(renderer, target, scene, camera, life, spec.dt2),
+    );
+  } finally {
+    renderer.setRenderTarget(null);
+    target.dispose();
+    life.dispose();
+    renderer.dispose();
+  }
+};
+
 /** Compare the actual rasterized animal silhouette with its directional shadow caster. */
 const auditAnimalShadow = async (
   manifestUrl: string,
   animal: Animal | undefined,
   flock: Flock | undefined,
 ): Promise<void> => {
-  const species = animal?.species;
   const fixture = animalShadowFixture(animal, flock);
-  const kit = await loadResidentKit(manifestUrl, fixture);
-  const scene = new THREE.Scene();
-  scene.add(new THREE.AmbientLight(0xffffff, 1));
   const bird = !animal;
-  const life = createWorldLifeController(scene, fixture, { npcs: kit });
-  const body = life.group.getObjectByName(bird ? 'ashfoxWorldBirds' : 'ashfoxWorldLife_' + species);
-  if (!(body instanceof THREE.InstancedMesh) || !body.customDepthMaterial) {
-    life.dispose();
-    throw new Error('Missing BAT shadow caster');
-  }
-  const renderer = new THREE.WebGLRenderer({ alpha: true });
-  const target = new THREE.WebGLRenderTarget(SIDE, SIDE);
-  renderer.setClearColor(0, 0);
-  renderer.setRenderTarget(target);
-  const camera = new THREE.OrthographicCamera(-1.8, 1.8, 1.8, -1.8, 0.1, 12);
-  camera.position.set(3, 2, 5);
-  camera.lookAt(0, 0.6, 0);
-
-  const frame = (elapsed: number): Uint8Array => {
+  const meshName = bird ? 'ashfoxWorldBirds' : 'ashfoxWorldLife_' + animal?.species;
+  const spec = {
+    lifeMeta: fixture,
+    kitMeta: fixture,
+    bounds: 1.8,
+    pos: [3, 2, 5],
+    target: [0, 0.6, 0],
+    dt2: 0.55,
+  } as const;
+  await runShadowCheck(manifestUrl, spec, (renderer, target, scene, camera, life, elapsed) => {
+    const body = life.group.getObjectByName(meshName);
+    if (!(body instanceof THREE.InstancedMesh) || !body.customDepthMaterial) {
+      throw new Error('Missing BAT shadow caster');
+    }
     life.update(elapsed, 'noon');
     if (bird) {
       const matrix = new THREE.Matrix4();
@@ -117,21 +159,10 @@ const auditAnimalShadow = async (
       camera.updateProjectionMatrix();
     }
     const visible = readSilhouette(renderer, target, scene, camera, null);
-    const shadow = readSilhouette(renderer, target, scene, camera, body.customDepthMaterial!);
+    const shadow = readSilhouette(renderer, target, scene, camera, body.customDepthMaterial);
     assertShadowMask(visible, shadow);
     return shadow;
-  };
-
-  try {
-    const head = frame(0);
-    const grazing = frame(0.55);
-    assertShadowMotion(head, grazing);
-  } finally {
-    renderer.setRenderTarget(null);
-    target.dispose();
-    life.dispose();
-    renderer.dispose();
-  }
+  });
 };
 
 const readNpcShadow = (
@@ -201,25 +232,27 @@ const auditResidentShadows = async (manifestUrl: string): Promise<void> => {
   const manifest = (await (await fetch(manifestUrl)).json()) as AshfoxWorldManifest;
   const archetypes = manifest.worldState?.life?.residentModels ?? [];
   if (archetypes.length < 2) throw new Error('Expected multiple real resident archetypes');
-  const animal = manifest.worldState?.life?.animals[0];
-  await auditAnimalShadow(manifestUrl, animal, manifest.worldState?.life?.flocks[0]);
-  const kit = await loadResidentKit(manifestUrl, { residentModels: archetypes });
-  const residents = residentShadowFixture(archetypes);
-  const scene = new THREE.Scene();
-  scene.add(new THREE.AmbientLight(0xffffff, 1));
-  const life = createWorldLifeController(
-    scene,
-    { residentModels: archetypes, residents, ambientEmitters: [], flocks: [], animals: [] },
-    { npcs: kit },
+  await auditAnimalShadow(
+    manifestUrl,
+    manifest.worldState?.life?.animals[0],
+    manifest.worldState?.life?.flocks[0],
   );
-  const renderer = new THREE.WebGLRenderer({ alpha: true });
-  const target = new THREE.WebGLRenderTarget(SIDE, SIDE);
-  renderer.setClearColor(0, 0);
-  renderer.setRenderTarget(target);
-  const camera = new THREE.OrthographicCamera(-4.8, 4.8, 4.8, -4.8, 0.1, 24);
-  camera.position.set(5, 6, 9);
-  camera.lookAt(0, 0.9, 0);
-  const frame = (dt: number): Uint8Array => {
+  const lifeMeta = {
+    residentModels: archetypes,
+    residents: residentShadowFixture(archetypes),
+    ambientEmitters: [],
+    flocks: [],
+    animals: [],
+  };
+  const spec = {
+    lifeMeta,
+    kitMeta: { residentModels: archetypes },
+    bounds: 4.8,
+    pos: [5, 6, 9],
+    target: [0, 0.9, 0],
+    dt2: 0.33,
+  } as const;
+  await runShadowCheck(manifestUrl, spec, (renderer, target, scene, camera, life, dt) => {
     life.update(dt, 'noon');
     if (life.agents.filter((a) => a.present && a.activity === 'tend_field').length !== 30)
       throw new Error('All 30 resident actors must be visible and working');
@@ -229,17 +262,7 @@ const auditResidentShadows = async (manifestUrl: string): Promise<void> => {
     const shadow = readNpcShadow(renderer, target, scene, camera);
     assertShadowMask(visible, shadow);
     return shadow;
-  };
-  try {
-    const initial = frame(0);
-    const posed = frame(0.33);
-    assertShadowMotion(initial, posed);
-  } finally {
-    renderer.setRenderTarget(null);
-    target.dispose();
-    life.dispose();
-    renderer.dispose();
-  }
+  });
 };
 
 /** Actual browser depth silhouette parity for animated animals and compiled NPC sidecars. */

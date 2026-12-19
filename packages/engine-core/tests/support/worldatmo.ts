@@ -21,6 +21,17 @@ export const NOON: AshfoxWorldTimeStage = {
   ambientRgb: [0.86, 0.9, 0.98],
 };
 
+export const WEATHER_NOON: AshfoxWorldTimeStage = {
+  stage: 'noon',
+  sunElevationDeg: 55,
+  sunAzimuthDeg: 180,
+  skyColor: '#4c88d4',
+  horizonColor: '#c4def5',
+  fogColor: '#cfe4f7',
+  fogDensity: 0.001,
+  ambientRgb: [0.9, 0.92, 0.96],
+};
+
 export const GOLDEN: AshfoxWorldTimeStage = {
   stage: 'golden_hour',
   sunElevationDeg: 22,
@@ -121,6 +132,39 @@ export const makeWeatherParticlePresets = () => {
     rain: { ...base, sprite: 'shard' as const, buoyancy: -14, lifetime: 0.7 },
     snow: { ...base, sprite: 'puff' as const, buoyancy: -1.4, lifetime: 4 },
     splash: { ...base, sprite: 'puff' as const, buoyancy: -8, lifetime: 0.35 },
+  };
+};
+
+import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
+import { compileWithStdLook } from './look';
+import { parseWorldSource } from '../../src/project/world';
+
+export const compileWorldBundlePayload = (
+  name: string,
+  source: string,
+  includeChunk = true,
+  includeTextures = false,
+) => {
+  const file = `${name}.ashfox`;
+  const world = compileWithStdLook(parseWorldSource(source, file), {
+    structures: new Map(),
+    models: new Map(),
+    file,
+  });
+  const bundle = buildWorldGltfBundle(world);
+  return {
+    manifest: JSON.parse(bundle.manifestJson) as Record<string, unknown>,
+    horizonB64: Buffer.from(bundle.horizonGlbBytes).toString('base64'),
+    ...(includeChunk
+      ? { chunkB64: Buffer.from(bundle.chunks[0]!.glbBytes).toString('base64') }
+      : {}),
+    ...(includeTextures
+      ? {
+          textures: bundle.textures.map(
+            (t) => [t.path, Buffer.from(t.bytes).toString('base64')] as const,
+          ),
+        }
+      : {}),
   };
 };
 

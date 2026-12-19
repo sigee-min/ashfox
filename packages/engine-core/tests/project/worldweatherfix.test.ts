@@ -1,39 +1,29 @@
 import assert from 'node:assert/strict';
 import { environment } from '../../src/compiler/world/weather';
-import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
-import { parseWorldSource } from '../../src/project/world';
-import { runBrowserModule } from '../support/chromeHarness';
-import { compileWithStdLook } from '../support/look';
+import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
-import { makeWeatherParticlePresets } from '../support/worldatmo';
+import {
+  compileWorldBundlePayload,
+  makeWeatherParticlePresets,
+  WEATHER_NOON,
+} from '../support/worldatmo';
 
 const { leaf_fall, rain, snow, splash } = makeWeatherParticlePresets();
 const TEST_PRESETS = { leaf_fall, rain, snow, splash };
 
-const compileWeatherFixWorld = () => {
-  const world = compileWithStdLook(
-    parseWorldSource(
-      `ashfox 1
+// Real Chrome WebGL2: FrontSide rain rasterization, compiled world GLB roof/bridge occlusion,
+// explicit precipIntensity 0, shifted parent/rig alignment, load failure, remount & GPU teardown.
+const testWeatherFixGpu = async (): Promise<void> => {
+  const compiled = compileWorldBundlePayload(
+    'weather_fix',
+    `ashfox 1
 world weather_fix {
   terrain { size = 64u; chunk_size = 64u; seed = 13; hydrology { rivers = 0; lakes = false; } }
   region core { landform = continent; at = (0, 0); radius = 28; elevation = 8; climate = temperate; blend = 6; }
 }`,
-      'weather_fix.ashfox',
-    ),
+    true,
+    true,
   );
-  const bundle = buildWorldGltfBundle(world);
-  return {
-    manifest: JSON.parse(bundle.manifestJson) as Record<string, unknown>,
-    horizonB64: Buffer.from(bundle.horizonGlbBytes).toString('base64'),
-    chunkB64: Buffer.from(bundle.chunks[0]!.glbBytes).toString('base64'),
-    textures: bundle.textures.map((t) => [t.path, Buffer.from(t.bytes).toString('base64')]),
-  };
-};
-
-// Real Chrome WebGL2: FrontSide rain rasterization, compiled world GLB roof/bridge occlusion,
-// explicit precipIntensity 0, shifted parent/rig alignment, load failure, remount & GPU teardown.
-const testWeatherFixGpu = async (): Promise<void> => {
-  const compiled = compileWeatherFixWorld();
   const res = await runBrowserModule<{ ok: boolean; glErr: number }, unknown>(
     `
     import * as THREE from 'three';
@@ -41,11 +31,7 @@ const testWeatherFixGpu = async (): Promise<void> => {
     import { MeshoptDecoder } from 'meshoptimizer';
     import { WetnessController } from './packages/library/sdk/spec/wetness';
     import { createAshfoxRuntime, createWorldWeatherController } from './packages/library/sdk/three/adapters/v185';
-    const b64Blob = (b64: string, mime = 'model/gltf-binary') => {
-      const bin = atob(b64), out = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
-      return URL.createObjectURL(new Blob([out], { type: mime }));
-    };
+    ${THREE_TEST_PRELUDE}
     const decodeTexel = (tex: THREE.DataTexture, ox: number, oz: number, span: number, range: [number, number], wx: number, wz: number) => {
       const res = tex.image.width as number, cell = span / res;
       const base = (Math.floor((wz - oz) / cell) * res + Math.floor((wx - ox) / cell)) * 4;
@@ -53,8 +39,6 @@ const testWeatherFixGpu = async (): Promise<void> => {
       return d[base + 3]! < 128 ? -Infinity : range[0] + ((d[base]! * 256 + d[base + 1]!) / 65535) * range[1];
     };
     export async function run(p: any) {
-      const eq = (a: unknown, b: unknown, m: string) => { if (a !== b) throw new Error(m + ': ' + a + ' !== ' + b); };
-      const ok = (c: unknown, m: string) => { if (!c) throw new Error(m); };
       await MeshoptDecoder.ready;
       const horizonUrl = b64Blob(p.compiled.horizonB64);
       const chunkUrl = b64Blob(p.compiled.chunkB64);
@@ -86,7 +70,7 @@ const testWeatherFixGpu = async (): Promise<void> => {
         heightMin: 0, heightMax: 16,
         worldState: {
           defaultStage: 'noon',
-          timeStages: [{ stage: 'noon', sunElevationDeg: 55, sunAzimuthDeg: 180, skyColor: '#4c88d4', horizonColor: '#c4def5', fogColor: '#cfe4f7', fogDensity: 0.001, ambientRgb: [0.9, 0.92, 0.96] }],
+          timeStages: [p.noon],
           weatherPresets: p.profiles,
           nightLights: [],
         },
@@ -158,7 +142,7 @@ const testWeatherFixGpu = async (): Promise<void> => {
             manifest: mkManifest({
               worldState: {
                 defaultStage: 'noon',
-                timeStages: [{ stage: 'noon', sunElevationDeg: 55, sunAzimuthDeg: 180, skyColor: '#4c88d4', horizonColor: '#c4def5', fogColor: '#cfe4f7', fogDensity: 0.001, ambientRgb: [0.9, 0.92, 0.96] }],
+                timeStages: [p.noon],
                 weatherPresets: [
                   p.clearProfile,
                   { preset: 'dry_rain', climates: ['temperate'], fogMultiplier: 1.2, windSpeed: 3, precipIntensity: 0, precipKind: 'rain' },
@@ -201,7 +185,7 @@ const testWeatherFixGpu = async (): Promise<void> => {
             manifest: mkManifest({
               worldState: {
                 defaultStage: 'noon',
-                timeStages: [{ stage: 'noon', sunElevationDeg: 55, sunAzimuthDeg: 180, skyColor: '#4c88d4', horizonColor: '#c4def5', fogColor: '#cfe4f7', fogDensity: 0.001, ambientRgb: [0.9, 0.92, 0.96] }],
+                timeStages: [p.noon],
                 weatherPresets: p.profiles,
                 nightLights: [],
                 life: {
@@ -254,6 +238,7 @@ const testWeatherFixGpu = async (): Promise<void> => {
     `,
     {
       compiled,
+      noon: WEATHER_NOON,
       profiles: Object.values(environment.profiles),
       clearProfile: environment.profiles.clear,
       presets: TEST_PRESETS,

@@ -12,6 +12,7 @@ import {
   unityFields,
   withRealPack,
 } from './support/sdkreal';
+import { writeFiles } from './support/observecheck';
 
 const root = path.resolve(__dirname, '../../../../docs/showcase/outpost');
 const sources = fs
@@ -32,7 +33,7 @@ for (const { source } of sources) {
     identities.add((id ?? label)!);
   assert.doesNotMatch(source, /\bminecraft\b/);
 }
-for (const [key, count] of Object.entries({
+const EXPECTED_COUNTS = {
   settlement_theme: 1,
   road_profile: 1,
   dressing_kit: 2,
@@ -48,7 +49,8 @@ for (const [key, count] of Object.entries({
   weather_preset: 1,
   look_preset: 1,
   asset_ref: 6,
-}))
+};
+for (const [key, count] of Object.entries(EXPECTED_COUNTS))
   assert.equal(counts.get(key), count, key);
 
 type Entry = { kind: string; id: string; meta: string; model: string; files: { path: string }[] };
@@ -67,14 +69,11 @@ const workspace = (replace: Identity) => {
       return { kind, id: kind + '.' + name, source: name, path: entry.packageName + '/' + name };
     }),
     materialize(dir: string) {
-      for (const { file, source } of files) {
-        const target = path.join(dir, file);
-        fs.mkdirSync(path.dirname(target), { recursive: true });
-        fs.writeFileSync(target, source);
-      }
-      const cfg = path.join(dir, '.ashfoxworkspace');
-      fs.writeFileSync(cfg, config);
-      return cfg;
+      writeFiles(dir, {
+        ...Object.fromEntries(files.map(({ file, source }) => [file, source])),
+        '.ashfoxworkspace': config,
+      });
+      return path.join(dir, '.ashfoxworkspace');
     },
   };
 };

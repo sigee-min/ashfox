@@ -5,7 +5,7 @@ import {
   type LookQualityTier,
 } from '../../../../packages/library/sdk/spec/look';
 import type { AshfoxWorldManifest } from '../../../../packages/library/sdk/three/core/worldTypes';
-import { runBrowserModule } from '../support/chromeHarness';
+import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
 import { NOON, baseAtmosphere, makeStreetLamps, testCamera } from '../support/worldatmo';
 import { WORLD_WIRE_FIXTURE } from './worldwirefix';
@@ -56,14 +56,12 @@ import {
 } from '../../../../packages/library/sdk/three/adapters/v185';
 import type { AshfoxWorldManifest } from '../../../../packages/library/sdk/three/core/worldTypes';
 
+${THREE_TEST_PRELUDE}
 export async function run(arg: { manifest: AshfoxWorldManifest; cameraSpawn: any }) {
   const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
   renderer.setSize(64, 48);
   renderer.shadowMap.enabled = true;
-  renderer.debug.checkShaderErrors = true;
-  renderer.debug.onShaderError = (gl, p, v, f) => {
-    throw new Error((gl.getProgramInfoLog(p) || '') + '\\n' + (gl.getShaderInfoLog(v) || '') + '\\n' + (gl.getShaderInfoLog(f) || ''));
-  };
+  failOnShaderError(renderer);
   const gl = renderer.getContext();
 
   const expScene = new THREE.Scene();

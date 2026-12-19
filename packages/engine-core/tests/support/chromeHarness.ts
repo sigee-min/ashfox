@@ -54,6 +54,23 @@ export async function closeSharedChrome(): Promise<void> {
   if (browser) await browser.close();
 }
 
+/** Shared tiny assertions & WebGL2 helpers for browser-module test scripts. */
+export const THREE_TEST_PRELUDE = `
+const eq = (a: unknown, b: unknown, m: string) => { if (a !== b) throw new Error(m + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
+const ok = (c: unknown, m: string) => { if (!c) throw new Error(m); };
+const b64Blob = (b64: string, type = 'model/gltf-binary') => {
+  const bin = atob(b64), out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+  return URL.createObjectURL(new Blob([out], { type }));
+};
+const failOnShaderError = (renderer: any) => {
+  renderer.debug.checkShaderErrors = true;
+  renderer.debug.onShaderError = (gl: any, p: any, v: any, f: any) => {
+    throw new Error((gl.getProgramInfoLog(p) || '') + '\\n' + (gl.getShaderInfoLog(v) || '') + '\\n' + (gl.getShaderInfoLog(f) || ''));
+  };
+};
+`;
+
 /**
  * Bundles a browser module (with real `three`, SDK modules, WebGL2, or `OfflineAudioContext`)
  * and runs its exported `run(payload)` inside an isolated tab of the shared headless Chrome.

@@ -17,6 +17,15 @@ import { wetFixture } from './wetfixture';
 import type { ManifestCase } from '../gamecases';
 
 const PREFIX = 'ASHFOX_WIRE_RESULT:';
+const RAW_GLB_PREFIX = 'ASHFOX_RAW_GLB_SHA256:';
+
+const writeDirFiles = (dir: string, entries: Readonly<Record<string, string | Uint8Array>>) => {
+  for (const [rel, data] of Object.entries(entries)) {
+    const target = path.join(dir, rel);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, data);
+  }
+};
 
 const probe = (command: string, args: string[]): string | null => {
   const result = spawnSync(command, args, { encoding: 'utf8', timeout: 10000 });
@@ -26,25 +35,23 @@ const probe = (command: string, args: string[]): string | null => {
   return result.stdout.trim();
 };
 
+const spawnChecked = (command: string, args: string[], cwd: string, maxBuffer: number) => {
+  const result = spawnSync(command, args, { cwd, encoding: 'utf8', timeout: 120000, maxBuffer });
+  assert.ifError(result.error);
+  const output = result.stdout + result.stderr;
+  assert.equal(result.status, 0, `${command}: ${output}`);
+  return { stdout: result.stdout, output };
+};
+
 const run = (
   command: string,
   args: string[],
   cwd: string,
   cases: readonly ManifestCase[],
 ): void => {
-  const result = spawnSync(command, args, {
-    cwd,
-    encoding: 'utf8',
-    timeout: 120000,
-    maxBuffer: 4 * 1024 * 1024,
-  });
-  if (result.error) throw result.error;
-  assert.equal(result.status, 0, `${command}: ${result.stderr}\n${result.stdout}`);
-  const output = result.stdout.split('\n').find((line) => line.startsWith(PREFIX));
-  assert.ok(
-    output,
-    `${command} returned no conformance results: ${result.stderr}\n${result.stdout}`,
-  );
+  const { stdout } = spawnChecked(command, args, cwd, 4 * 1024 * 1024);
+  const output = stdout.split('\n').find((line) => line.startsWith(PREFIX));
+  assert.ok(output, `${command} returned no conformance results:\n${stdout}`);
   const errors: unknown = JSON.parse(output.slice(PREFIX.length));
   assert.ok(Array.isArray(errors));
   assert.equal(errors.length, cases.length);
@@ -152,24 +159,19 @@ func _initialize():
 \tprint("${PREFIX}" + JSON.stringify(results))
 \tquit()
 `;
-  fs.writeFileSync(path.join(root, 'sound.json'), JSON.stringify(godotSoundVectors(sound)));
-  fs.writeFileSync(
-    path.join(root, 'project.godot'),
-    'config_version=5\n[application]\nconfig/name="Ashfox wire test"\n',
-  );
-  fs.writeFileSync(path.join(root, 'wire.gd'), script);
+  writeDirFiles(root, {
+    'sound.json': JSON.stringify(godotSoundVectors(sound)),
+    'project.godot': 'config_version=5\n[application]\nconfig/name="Ashfox wire test"\n',
+    'wire.gd': script,
+  });
   run(command, ['--headless', '--path', root, '--script', 'wire.gd'], root, cases);
 };
 
 const writeDotnetProject = (dir: string, name: string, framework: string): void => {
-  fs.writeFileSync(
-    path.join(dir, 'NuGet.Config'),
-    '<configuration><packageSources><clear /></packageSources></configuration>',
-  );
-  fs.writeFileSync(
-    path.join(dir, `${name}.csproj`),
-    `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>${framework}</TargetFramework><RestoreSources></RestoreSources><NuGetAudit>false</NuGetAudit></PropertyGroup></Project>`,
-  );
+  writeDirFiles(dir, {
+    'NuGet.Config': '<configuration><packageSources><clear /></packageSources></configuration>',
+    [`${name}.csproj`]: `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>${framework}</TargetFramework><RestoreSources></RestoreSources><NuGetAudit>false</NuGetAudit></PropertyGroup></Project>`,
+  });
 };
 
 const unity = (
@@ -181,16 +183,12 @@ const unity = (
   sound: SoundDurationVectors,
 ): void => {
   // The emitted wire reader has no UnityEngine dependency: compile and run its actual C# on .NET.
-  fs.writeFileSync(path.join(root, 'sound.json'), JSON.stringify(sound));
   writeDotnetProject(root, 'Wire', framework);
-  fs.writeFileSync(
-    path.join(root, 'Wire.cs'),
-    `using System;\nusing System.Collections.Generic;\nusing System.Globalization;\nusing System.Text;\nnamespace Ashfox.Runtime {\n${source}\n}\n`,
-  );
-  fs.writeFileSync(
-    path.join(root, 'Program.cs'),
-    `using System;\nusing System.IO;\nusing System.Text.Json;\nusing System.Linq;\nusing Ashfox.Runtime;\nvar corpus = JsonSerializer.Deserialize<string[]>(File.ReadAllText("corpus.json"));\nusing var sound = JsonDocument.Parse(File.ReadAllText("sound.json"));\nvar accJson = sound.RootElement.GetProperty("acceptedJson").GetString();\nif (AshfoxGameWire.ManifestError(accJson) != null) throw new Exception("accepted sound duration rejected");\nusing var exp = JsonDocument.Parse(sound.RootElement.GetProperty("expectedJson").GetString());\nforeach (var v in exp.RootElement.GetProperty("assets")[0].GetProperty("variants").EnumerateArray())\n  if (AshfoxGameWire.SoundDurationSeconds(v.GetProperty("frames").GetDouble()) != v.GetProperty("durationSeconds").GetDouble()) throw new Exception("frame-derived duration mismatch");\nforeach (var bad in sound.RootElement.GetProperty("rejectedJsons").EnumerateArray()) {\n  var err = AshfoxGameWire.ManifestError(bad.GetString());\n  if (err == null || !err.EndsWith("durationSeconds must equal frames / 48000")) throw new Exception("expected duration error: " + err);\n}\nConsole.WriteLine("${PREFIX}" + JsonSerializer.Serialize(corpus.Select((wire, i) => i == corpus.Length - 1 ? Ashfox.Runtime.Mutant.AshfoxGameWire.ManifestError(wire) : i < ${gameCount} ? AshfoxGameWire.ManifestError(wire) : AshfoxWorldWire.ManifestError(wire))));\n`,
-  );
+  writeDirFiles(root, {
+    'sound.json': JSON.stringify(sound),
+    'Wire.cs': `using System;\nusing System.Collections.Generic;\nusing System.Globalization;\nusing System.Text;\nnamespace Ashfox.Runtime {\n${source}\n}\n`,
+    'Program.cs': `using System;\nusing System.IO;\nusing System.Text.Json;\nusing System.Linq;\nusing Ashfox.Runtime;\nvar corpus = JsonSerializer.Deserialize<string[]>(File.ReadAllText("corpus.json"));\nusing var sound = JsonDocument.Parse(File.ReadAllText("sound.json"));\nvar accJson = sound.RootElement.GetProperty("acceptedJson").GetString();\nif (AshfoxGameWire.ManifestError(accJson) != null) throw new Exception("accepted sound duration rejected");\nusing var exp = JsonDocument.Parse(sound.RootElement.GetProperty("expectedJson").GetString());\nforeach (var v in exp.RootElement.GetProperty("assets")[0].GetProperty("variants").EnumerateArray())\n  if (AshfoxGameWire.SoundDurationSeconds(v.GetProperty("frames").GetDouble()) != v.GetProperty("durationSeconds").GetDouble()) throw new Exception("frame-derived duration mismatch");\nforeach (var bad in sound.RootElement.GetProperty("rejectedJsons").EnumerateArray()) {\n  var err = AshfoxGameWire.ManifestError(bad.GetString());\n  if (err == null || !err.EndsWith("durationSeconds must equal frames / 48000")) throw new Exception("expected duration error: " + err);\n}\nConsole.WriteLine("${PREFIX}" + JsonSerializer.Serialize(corpus.Select((wire, i) => i == corpus.Length - 1 ? Ashfox.Runtime.Mutant.AshfoxGameWire.ManifestError(wire) : i < ${gameCount} ? AshfoxGameWire.ManifestError(wire) : AshfoxWorldWire.ManifestError(wire))));\n`,
+  });
   run('dotnet', ['run', '--project', 'Wire.csproj'], root, cases);
 };
 
@@ -240,15 +238,7 @@ const nativeFixtureCommand = (
   marker?: string,
   expectedErrors: readonly RegExp[] = [],
 ): string => {
-  const result = spawnSync(command, args, {
-    cwd,
-    encoding: 'utf8',
-    timeout: 120000,
-    maxBuffer: 16 * 1024 * 1024,
-  });
-  assert.ifError(result.error);
-  const output = result.stdout + result.stderr;
-  assert.equal(result.status, 0, `${command}: ${output}`);
+  const { output } = spawnChecked(command, args, cwd, 16 * 1024 * 1024);
   const lines = output.split('\n');
   const isFailure = (line: string): boolean =>
     /SCRIPT ERROR|SHADER ERROR|Shader compilation failed|Failed to load script|ERROR:|at:.*gd:/.test(
@@ -388,8 +378,6 @@ function cameraCases() {
 
 const sha256Hex = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 
-const RAW_GLB_PREFIX = 'ASHFOX_RAW_GLB_SHA256:';
-
 function writeSharedFixtures(dir: string, fixture: ReturnType<typeof wetFixture>) {
   const life = {
     residentModels: ['miner'],
@@ -414,13 +402,15 @@ function writeSharedFixtures(dir: string, fixture: ReturnType<typeof wetFixture>
   );
   assert.throws(() => read({ ...life, vehicles: [{ kind: 'utility' }] }));
   assert.throws(() => read({ ...life, animals: [{ species: 'elk' }] }));
-  fs.writeFileSync(path.join(dir, 'population.json'), JSON.stringify(life));
-  fs.mkdirSync(path.join(dir, 'npcs'));
-  // Sidecars are read as bytes by the SDK, outside Godot's scene importer.
-  fs.writeFileSync(path.join(dir, 'npcs/.gdignore'), '');
+  const files: Record<string, string | Uint8Array> = {
+    'population.json': JSON.stringify(life),
+    // Sidecars are read as bytes by the SDK, outside Godot's scene importer.
+    'npcs/.gdignore': '',
+    'raw/.gdignore': '',
+  };
   for (const { id, clips } of worldModelBindings(life)) {
-    const base = path.join(dir, 'npcs', id);
-    fs.writeFileSync(base + '.glb', fixture.glb);
+    const base = `npcs/${id}`;
+    files[`${base}.glb`] = fixture.glb;
     if (!clips.length) continue;
     const meta = {
       schemaVersion: GAME_WIRE_LIMITS.crowdBatVersion,
@@ -431,55 +421,35 @@ function writeSharedFixtures(dir: string, fixture: ReturnType<typeof wetFixture>
       clips: Object.fromEntries(
         clips.map((name, i) => [
           name,
-          {
-            id: i,
-            startRow: i,
-            frameCount: 1,
-            durationSeconds: 1 / 15,
-            loop: 'loop',
-          },
+          { id: i, startRow: i, frameCount: 1, durationSeconds: 1 / 15, loop: 'loop' },
         ]),
       ),
     };
-    fs.writeFileSync(base + '.bat.json', JSON.stringify(meta));
-    fs.writeFileSync(base + '.bat.bin', Buffer.alloc(meta.width * meta.height * 8));
+    files[`${base}.bat.json`] = JSON.stringify(meta);
+    files[`${base}.bat.bin`] = Buffer.alloc(meta.width * meta.height * 8);
   }
   const spawn = testCamera(0, { preset: 'street_level' });
-  const { camera } = testCamera(0, {
-    preset: 'portrait_subject',
-    fov: 32,
-  });
-  fs.writeFileSync(
-    path.join(dir, 'view.json'),
-    JSON.stringify({ spawn, ambience: audioFixture(), fov: camera.fov }),
+  const { camera } = testCamera(0, { preset: 'portrait_subject', fov: 32 });
+  const cameraBytes = encodeGlbContainer(
+    {
+      asset: { version: '2.0' },
+      extras: { ashfox: { camera, look: fixture.look } },
+      scene: 0,
+      scenes: [{ nodes: [] }],
+      nodes: [],
+      meshes: [],
+      materials: [],
+      buffers: [],
+      bufferViews: [],
+      accessors: [],
+    },
+    new Uint8Array(),
   );
-  const cameraDoc = {
-    asset: { version: '2.0' },
-    extras: { ashfox: { camera, look: fixture.look } },
-    scene: 0,
-    scenes: [{ nodes: [] }],
-    nodes: [],
-    meshes: [],
-    materials: [],
-    buffers: [],
-    bufferViews: [],
-    accessors: [],
-  };
-  const cameraBytes = encodeGlbContainer(cameraDoc, new Uint8Array());
   // Wire-only scope: raw GLB byte fixtures live under a fixture-only .gdignore directory
   // (matching npcs/.gdignore) so both Godot FileAccess and .NET File.ReadAllBytes read the
   // unchanged compiled bytes while keeping Godot editor import enabled for scripts/shaders.
   // Canonical Godot GLB scene/mesh import (KHR_mesh_quantization + EXT_meshopt_compression)
   // is tracked separately in #2609.
-  const rawDir = path.join(dir, 'raw');
-  fs.mkdirSync(rawDir);
-  fs.writeFileSync(path.join(rawDir, '.gdignore'), '');
-  fs.writeFileSync(path.join(rawDir, 'camera.glb'), cameraBytes);
-  fs.writeFileSync(path.join(rawDir, 'chunk.glb'), fixture.glb);
-  assert.ok(
-    fs.readdirSync(dir).every((name) => !name.endsWith('.glb')),
-    'raw GLB fixtures must live under a .gdignore directory, not at the project root',
-  );
   const rawGlb = {
     chunkPath: 'raw/chunk.glb',
     chunkBytes: fixture.glb.byteLength,
@@ -488,27 +458,30 @@ function writeSharedFixtures(dir: string, fixture: ReturnType<typeof wetFixture>
     cameraBytes: cameraBytes.byteLength,
     cameraSha256: sha256Hex(cameraBytes),
   };
-  fs.copyFileSync(
+  files['view.json'] = JSON.stringify({ spawn, ambience: audioFixture(), fov: camera.fov });
+  files['raw/camera.glb'] = cameraBytes;
+  files['raw/chunk.glb'] = fixture.glb;
+  files['ambience.json'] = fs.readFileSync(
     path.join(__dirname, '../../../../library/sdk/spec/ambience.vectors.json'),
-    path.join(dir, 'ambience.json'),
   );
-  fs.copyFileSync(
+  files['points.json'] = fs.readFileSync(
     path.join(__dirname, '../../../../library/sdk/spec/pointShadowVectors.json'),
-    path.join(dir, 'points.json'),
   );
-  fs.writeFileSync(
-    path.join(dir, 'wet.json'),
-    JSON.stringify({
-      manifest: fixture.manifest,
-      look: fixture.look,
-      golden: fixture.golden,
-      scatterGolden: fixture.scatterGolden,
-      meshopt: fixture.meshopt,
-      rawGlb,
-      presets: ALL_STD_PRESETS,
-      cameraCases: cameraCases(),
-      ambienceFixture,
-    }),
+  files['wet.json'] = JSON.stringify({
+    manifest: fixture.manifest,
+    look: fixture.look,
+    golden: fixture.golden,
+    scatterGolden: fixture.scatterGolden,
+    meshopt: fixture.meshopt,
+    rawGlb,
+    presets: ALL_STD_PRESETS,
+    cameraCases: cameraCases(),
+    ambienceFixture,
+  });
+  writeDirFiles(dir, files);
+  assert.ok(
+    fs.readdirSync(dir).every((name) => !name.endsWith('.glb')),
+    'raw GLB fixtures must live under a .gdignore directory, not at the project root',
   );
   return rawGlb;
 }
@@ -541,17 +514,10 @@ export const checkNativeWetBinding = async ({
     let godotDigest: string | undefined;
     let dotnetDigest: string | undefined;
     if (godot) {
-      for (const file of generateRuntimeSdk('godot'))
-        fs.writeFileSync(path.join(dir, file.fileName), file.content);
-      fs.writeFileSync(
-        path.join(dir, 'project.godot'),
-        'config_version=5\n[application]\nconfig/name="Ashfox wet binding"\n[rendering]\nrenderer/rendering_method="gl_compatibility"\n',
-      );
-      for (const script of ['wet.gd', 'lighting.gd', 'conformance.gd'])
-        fs.copyFileSync(path.join(fixtureDir, script), path.join(dir, script));
-      fs.writeFileSync(
-        path.join(dir, 'bat_reject.gd'),
-        `extends SceneTree
+      const entries: Record<string, string | Uint8Array> = {
+        'project.godot':
+          'config_version=5\n[application]\nconfig/name="Ashfox wet binding"\n[rendering]\nrenderer/rendering_method="gl_compatibility"\n',
+        'bat_reject.gd': `extends SceneTree
 func _initialize() -> void:
 \tvar ok := AshfoxRuntime.AshfoxLifeModels._valid_bat_version("a.bat.json", 2)
 \tok = ok and not AshfoxRuntime.AshfoxLifeModels._valid_bat_version("a.bat.json", 1)
@@ -560,19 +526,25 @@ func _initialize() -> void:
 \t\tprint("ASHFOX_NATIVE_BAT_REJECT_OK")
 \tquit(0 if ok else 1)
 `,
-      );
+      };
+      for (const file of generateRuntimeSdk('godot')) entries[file.fileName] = file.content;
+      for (const script of ['wet.gd', 'lighting.gd', 'conformance.gd'])
+        entries[script] = fs.readFileSync(path.join(fixtureDir, script));
+      writeDirFiles(dir, entries);
       nativeFixtureCommand(
         godot,
         ['--headless', '--editor', '--path', dir, '--import', '--quit'],
         dir,
       );
-      const godotOutput = nativeFixtureCommand(
-        godot,
-        ['--headless', '--path', dir, '--script', 'wet.gd', '--quit-after', '200'],
-        dir,
-        'ASHFOX_NATIVE_WET_OK',
+      godotDigest = extractRawGlbDigest(
+        nativeFixtureCommand(
+          godot,
+          ['--headless', '--path', dir, '--script', 'wet.gd', '--quit-after', '200'],
+          dir,
+          'ASHFOX_NATIVE_WET_OK',
+        ),
+        'godot',
       );
-      godotDigest = extractRawGlbDigest(godotOutput, 'godot');
       assert.equal(godotDigest, expectedDigest, 'Godot raw GLB digest mismatch');
       nativeFixtureCommand(
         godot,
@@ -587,19 +559,23 @@ func _initialize() -> void:
     }
     if (framework) {
       // Compile the complete generated Unity SDK against minimal compile declarations and run shipped pure C#.
+      const entries: Record<string, string | Uint8Array> = {
+        'UnityStubs.cs': fs.readFileSync(path.join(fixtureDir, 'UnityStubs.cs')),
+        'Program.cs': fs.readFileSync(path.join(fixtureDir, 'Conformance.cs')),
+      };
       for (const file of generateRuntimeSdk('unity'))
-        if (file.fileName.endsWith('.cs'))
-          fs.writeFileSync(path.join(dir, file.fileName), file.content);
-      fs.copyFileSync(path.join(fixtureDir, 'UnityStubs.cs'), path.join(dir, 'UnityStubs.cs'));
-      fs.copyFileSync(path.join(fixtureDir, 'Conformance.cs'), path.join(dir, 'Program.cs'));
+        if (file.fileName.endsWith('.cs')) entries[file.fileName] = file.content;
+      writeDirFiles(dir, entries);
       writeDotnetProject(dir, 'Conformance', framework);
-      const dotnetOutput = nativeFixtureCommand(
+      dotnetDigest = extractRawGlbDigest(
+        nativeFixtureCommand(
+          'dotnet',
+          ['run', '--project', 'Conformance.csproj'],
+          dir,
+          'ASHFOX_NATIVE_CONFORMANCE_OK',
+        ),
         'dotnet',
-        ['run', '--project', 'Conformance.csproj'],
-        dir,
-        'ASHFOX_NATIVE_CONFORMANCE_OK',
       );
-      dotnetDigest = extractRawGlbDigest(dotnetOutput, 'dotnet');
       assert.equal(dotnetDigest, expectedDigest, '.NET raw GLB digest mismatch');
     }
     if (godotDigest && dotnetDigest)

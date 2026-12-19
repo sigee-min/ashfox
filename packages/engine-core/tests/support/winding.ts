@@ -54,24 +54,26 @@ export const assertWindingMatchesNormals = (streams: WindingStreams, label: stri
   );
 };
 
-const collectMeshWorldScales = (
-  nodes: readonly GlbNode[] = [],
-): Map<number, [number, number, number]> => {
+const parentChain = (nodes: readonly GlbNode[], start: number): number[] => {
   const parents = new Map<number, number>();
   nodes.forEach((n, i) => {
     for (const c of n.children ?? []) parents.set(c, i);
   });
+  const chain: number[] = [];
+  for (let cur: number | undefined = start; cur !== undefined; cur = parents.get(cur))
+    chain.push(cur);
+  return chain;
+};
+
+const collectMeshWorldScales = (
+  nodes: readonly GlbNode[] = [],
+): Map<number, [number, number, number]> => {
   const scales = new Map<number, [number, number, number]>();
   nodes.forEach((n, i) => {
     if (n.mesh === undefined || scales.has(n.mesh)) return;
-    const chain: number[] = [];
-    for (let cur: number | undefined = i; cur !== undefined; cur = parents.get(cur))
-      chain.push(cur);
-    let sx = 1;
-    let sy = 1;
-    let sz = 1;
-    for (let k = chain.length - 1; k >= 0; k -= 1) {
-      const node = nodes[chain[k]!]!;
+    let [sx, sy, sz] = [1, 1, 1];
+    for (const idx of parentChain(nodes, i).reverse()) {
+      const node = nodes[idx]!;
       if (node.rotation || node.matrix) return;
       if (node.scale) {
         sx *= node.scale[0]!;
@@ -102,15 +104,9 @@ const applyNodeChainToPositions = (
   meshIdx: number,
   pos: Float64Array | number[],
 ): void => {
-  const parents = new Map<number, number>();
-  nodes.forEach((n, i) => {
-    for (const c of n.children ?? []) parents.set(c, i);
-  });
   const start = nodes.findIndex((n) => n.mesh === meshIdx);
   if (start < 0) return;
-  const chain: number[] = [];
-  for (let cur: number | undefined = start; cur !== undefined; cur = parents.get(cur))
-    chain.push(cur);
+  const chain = parentChain(nodes, start);
   for (let i = 0; i < pos.length; i += 3) {
     let [x, y, z] = [pos[i]!, pos[i + 1]!, pos[i + 2]!];
     for (const ni of chain) {

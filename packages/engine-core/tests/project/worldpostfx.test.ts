@@ -4,7 +4,7 @@ import {
   LOOK_QUALITY_TIERS,
   type LookQualityTier,
 } from '../../../../packages/library/sdk/spec/look';
-import { runBrowserModule } from '../support/chromeHarness';
+import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
 
 // 1. Pure data: per-tier quality specs.
@@ -28,15 +28,13 @@ const BROWSER_SKY = `
 import * as THREE from 'three';
 import { renderSky, skyModes } from './skypixels';
 
+${THREE_TEST_PRELUDE}
 export async function run() {
   const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
   renderer.setSize(32, 24);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NeutralToneMapping;
-  renderer.debug.checkShaderErrors = true;
-  renderer.debug.onShaderError = (gl, p, v, f) => {
-    throw new Error((gl.getProgramInfoLog(p) || '') + '\\n' + (gl.getShaderInfoLog(v) || '') + '\\n' + (gl.getShaderInfoLog(f) || ''));
-  };
+  failOnShaderError(renderer);
   const gl = renderer.getContext();
   const skyPixels: Record<string, number[]> = {};
   for (const mode of skyModes) {

@@ -1,54 +1,38 @@
 import assert from 'node:assert/strict';
 import { generateAllRuntimeSdks } from '../../src';
-import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
-import { parseWorldSource } from '../../src/project/world';
-import { GOLDEN, NIGHT, NOON, baseAtmosphere, testCamera } from '../support/worldatmo';
-import { compileWithStdLook } from '../support/look';
-import { runBrowserModule } from '../support/chromeHarness';
+import {
+  GOLDEN,
+  NIGHT,
+  NOON,
+  baseAtmosphere,
+  compileWorldBundlePayload,
+  testCamera,
+} from '../support/worldatmo';
+import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
-
-const compileAtmoWorld = () => {
-  const world = compileWithStdLook(
-    parseWorldSource(
-      `ashfox 1
-world atmo_probe {
-  terrain { size = 64u; chunk_size = 64u; seed = 7; edge = ocean; hydrology { rivers = 0; lakes = false; } }
-  region peak { landform = ridged_spire; at = (0, 0); radius = 24; elevation = 24; climate = tundra; blend = 6; }
-  region basin { landform = continent; at = (0, 0); radius = 44; elevation = 4; climate = temperate; blend = 0; }
-}`,
-      'atmo_probe.ashfox',
-    ),
-    { structures: new Map(), models: new Map(), file: 'atmo_probe.ashfox' },
-  );
-  const bundle = buildWorldGltfBundle(world);
-  return {
-    manifest: JSON.parse(bundle.manifestJson) as Record<string, unknown>,
-    horizonB64: Buffer.from(bundle.horizonGlbBytes).toString('base64'),
-    chunkB64: Buffer.from(bundle.chunks[0]!.glbBytes).toString('base64'),
-  };
-};
 
 const run = async (): Promise<void> => {
   const threeTs = generateAllRuntimeSdks(['world.alpine']).three[0]!.content;
 
   // Real Chrome WebGL2: compiled world GLB via GLTFLoader, atmosphere lifecycle, rendered
   // frames, real GPU PMREM bake invalidation, load failure, remount & GPU teardown.
-  const compiled = compileAtmoWorld();
+  const compiled = compileWorldBundlePayload(
+    'atmo_probe',
+    `ashfox 1
+world atmo_probe {
+  terrain { size = 64u; chunk_size = 64u; seed = 7; edge = ocean; hydrology { rivers = 0; lakes = false; } }
+  region peak { landform = ridged_spire; at = (0, 0); radius = 24; elevation = 24; climate = tundra; blend = 6; }
+  region basin { landform = continent; at = (0, 0); radius = 44; elevation = 4; climate = temperate; blend = 0; }
+}`,
+  );
   const gpu = await runBrowserModule<{ readonly ok: boolean; readonly glErr: number }, unknown>(
     `
     import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
     import { MeshoptDecoder } from 'meshoptimizer';
     ${threeTs}
-    const b64Blob = (b64: string, type: string) => {
-      const bin = atob(b64);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
-      return URL.createObjectURL(new Blob([bytes], { type }));
-    };
+    ${THREE_TEST_PRELUDE}
     export async function run(p: any) {
       const { GOLDEN, NIGHT, NOON, atmosphere, compiled, cams } = p;
-      const eq = (a: unknown, b: unknown, m: string) => { if (a !== b) throw new Error(m + ': ' + a + ' !== ' + b); };
-      const ok = (c: unknown, m: string) => { if (!c) throw new Error(m); };
       await MeshoptDecoder.ready;
       const gltfLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
       const horizonUrl = b64Blob(compiled.horizonB64, 'model/gltf-binary');

@@ -2,30 +2,20 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { THREE_V185_SHADERS } from '../../../../packages/library/sdk/three/adapters/v185/shaderAdapter';
 import { environment } from '../../src/compiler/world/weather';
-import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
-import { parseWorldSource } from '../../src/project/world';
-import { gf, gv, probeSwitch, runBrowserModule, runWebgl2Probes } from '../support/chromeHarness';
-import { compileWithStdLook } from '../support/look';
+import {
+  gf,
+  gv,
+  probeSwitch,
+  runBrowserModule,
+  runWebgl2Probes,
+  THREE_TEST_PRELUDE,
+} from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
-import { makeWeatherParticlePresets } from '../support/worldatmo';
-
-const compileWeatherWorld = () => {
-  const world = compileWithStdLook(
-    parseWorldSource(
-      `ashfox 1
-world weather_r3 {
-  terrain { size = 64u; chunk_size = 64u; seed = 11; hydrology { rivers = 0; lakes = false; } }
-  region core { landform = continent; at = (0, 0); radius = 28; elevation = 8; climate = temperate; blend = 6; }
-}`,
-      'weather_r3.ashfox',
-    ),
-  );
-  const bundle = buildWorldGltfBundle(world);
-  return {
-    manifest: JSON.parse(bundle.manifestJson) as Record<string, unknown>,
-    horizonB64: Buffer.from(bundle.horizonGlbBytes).toString('base64'),
-  };
-};
+import {
+  compileWorldBundlePayload,
+  makeWeatherParticlePresets,
+  WEATHER_NOON,
+} from '../support/worldatmo';
 
 // Real Chrome WebGL2: execute actual GLSL `isWeatherQuadOutsideFrustum` from `worldWeather.vert.glsl`.
 const testWeatherQuadFrustumCullingGpu = async (): Promise<void> => {
@@ -87,7 +77,15 @@ const testWeatherQuadFrustumCullingGpu = async (): Promise<void> => {
 // 3. Real Chrome WebGL2: compiled world GLB via GLTFLoader, deterministic local rain,
 //    direct weather.update() shared particle cap, load failure, remount & GPU teardown.
 const testCompiledWeatherCapGpu = async (): Promise<void> => {
-  const compiled = compileWeatherWorld();
+  const compiled = compileWorldBundlePayload(
+    'weather_r3',
+    `ashfox 1
+world weather_r3 {
+  terrain { size = 64u; chunk_size = 64u; seed = 11; hydrology { rivers = 0; lakes = false; } }
+  region core { landform = continent; at = (0, 0); radius = 28; elevation = 8; climate = temperate; blend = 6; }
+}`,
+    false,
+  );
   const res = await runBrowserModule<{ ok: boolean; glErr: number }, unknown>(
     `
     import * as THREE from 'three';
@@ -95,11 +93,7 @@ const testCompiledWeatherCapGpu = async (): Promise<void> => {
     import { MeshoptDecoder } from 'meshoptimizer';
     import { LOOK_QUALITY_TIERS } from './packages/library/sdk/spec/look';
     import { createAshfoxRuntime } from './packages/library/sdk/three/adapters/v185';
-    const b64Blob = (b64: string) => {
-      const bin = atob(b64), out = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
-      return URL.createObjectURL(new Blob([out], { type: 'model/gltf-binary' }));
-    };
+    ${THREE_TEST_PRELUDE}
     const sumInst = (g: THREE.Object3D | undefined): number => {
       let n = 0;
       g?.traverse((o) => {
@@ -108,8 +102,6 @@ const testCompiledWeatherCapGpu = async (): Promise<void> => {
       return n;
     };
     export async function run(p: any) {
-      const eq = (a: unknown, b: unknown, m: string) => { if (a !== b) throw new Error(m + ': ' + a + ' !== ' + b); };
-      const ok = (c: unknown, m: string) => { if (!c) throw new Error(m); };
       await MeshoptDecoder.ready;
       const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
       const horizonUrl = b64Blob(p.compiled.horizonB64);
@@ -133,7 +125,7 @@ const testCompiledWeatherCapGpu = async (): Promise<void> => {
         chunks: [],
         worldState: {
           defaultStage: 'noon',
-          timeStages: [{ stage: 'noon', sunElevationDeg: 55, sunAzimuthDeg: 180, skyColor: '#4c88d4', horizonColor: '#c4def5', fogColor: '#cfe4f7', fogDensity: 0.001, ambientRgb: [0.9, 0.92, 0.96] }],
+          timeStages: [p.noon],
           weatherPresets: p.profiles,
           nightLights: [],
           life: { ambientPresets: p.presets, ambientEmitters: emitters, residents: [], residentModels: [], animals: [], flocks: [] },
@@ -220,6 +212,7 @@ const testCompiledWeatherCapGpu = async (): Promise<void> => {
     `,
     {
       compiled,
+      noon: WEATHER_NOON,
       profiles: Object.values(environment.profiles),
       presets: makeWeatherParticlePresets(),
     },

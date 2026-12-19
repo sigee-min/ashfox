@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { POINT_SHADOW_FADE_FRAMES } from '../../../../packages/library/sdk/spec/pointShadows';
-import { runBrowserModule } from '../support/chromeHarness';
+import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
 
 // Real Chrome WebGL2 execution: real hardware/SwiftShader depth-blit static/dynamic cubemap
@@ -42,16 +42,14 @@ function meanLuma(px: Uint8Array): number {
   return sum / (px.length / 4);
 }
 
+${THREE_TEST_PRELUDE}
 export async function run() {
   const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
   renderer.setSize(SIZE, SIZE);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.BasicShadowMap;
   renderer.toneMapping = THREE.NoToneMapping;
-  renderer.debug.checkShaderErrors = true;
-  renderer.debug.onShaderError = (gl, p, v, f) => {
-    throw new Error((gl.getProgramInfoLog(p) || '') + '\\n' + (gl.getShaderInfoLog(v) || '') + '\\n' + (gl.getShaderInfoLog(f) || ''));
-  };
+  failOnShaderError(renderer);
   const gl = renderer.getContext();
   const baseTextures = renderer.info.memory.textures;
 

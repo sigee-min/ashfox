@@ -1,14 +1,12 @@
 import { testDressingIds } from '../../../../../packages/engine-core/tests/support/fixtures';
 import { treeSource, kitSource } from '../../../../../packages/engine-core/tests/support/stamps';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-
 import path from 'node:path';
 import { resolveWorkspaceImport } from '../../../../../packages/engine-core/src/project/directory/closure';
 import { testModelWorkspace } from '../../../../../packages/engine-core/tests/support/propbundle';
+import { writeFiles } from './observecheck';
 
 const props = testModelWorkspace([...testDressingIds, 'chicken', 'flock_bird']);
-// Standalone model imports must use normalized ./ paths without parent segments.
 const standalonePropPaths = new Map(
   props.files.map(({ path: sourcePath }) => [
     sourcePath,
@@ -16,14 +14,13 @@ const standalonePropPaths = new Map(
   ]),
 );
 assert.equal(new Set(standalonePropPaths.values()).size, props.files.length);
-const propImports = props.entries.map(({ name, path: entryPath }) => {
-  const relative = path.posix.relative('assets/worlds', standalonePropPaths.get(entryPath)!);
-  return `  import "${relative}" as ${name};`;
-});
+const propImports = props.entries.map(
+  ({ name, path: entryPath }) =>
+    `  import "${path.posix.relative('assets/worlds', standalonePropPaths.get(entryPath)!)}" as ${name};`,
+);
 
 const worldFixture = (chunkSize: number) => `ashfox 1
 world greenvale {
-
   import "../structures/tavern.ashfox" as tavern;
 ${propImports.join('\n')}
   import "../structures/trees/scots_pine.ashfox" as scots_pine;
@@ -116,60 +113,32 @@ ${propImports.join('\n')}
   }
 }`;
 
-const writeGreenvaleProps = (temp: string): void => {
-  for (const file of props.files) {
-    const localPath = standalonePropPaths.get(file.path)!;
-    const destination = path.join(temp, localPath);
-    fs.mkdirSync(path.dirname(destination), { recursive: true });
-    // The standalone snapshot resolves relative imports with no package manifest.
-    const source = file.source.replace(/(\bimport\s+)"([^"]+)"/g, (statement, prefix, spec) => {
-      const target = resolveWorkspaceImport(props.packages, file.path, spec, true);
-      const localTarget = target && standalonePropPaths.get(target);
-      if (!localTarget) return statement;
-      return `${prefix}"./${path.posix.basename(localTarget)}"`;
-    });
-    fs.writeFileSync(destination, source);
-  }
-};
-
-/**
- * Writes the greenvale world, its tavern and its imported fixture assets under `temp`;
- * returns the world source path.
- */
+/** Writes the greenvale world, its tavern and its imported fixture assets under `temp`. */
 export const writeGreenvaleWorkspace = (temp: string, chunkSize = 64): string => {
-  const worldPath = path.join(temp, 'assets/worlds/greenvale.ashfox');
-  fs.mkdirSync(path.dirname(worldPath), { recursive: true });
-  fs.writeFileSync(worldPath, worldFixture(chunkSize), 'utf8');
-  const tavernPath = path.join(temp, 'assets/structures/tavern.ashfox');
-  fs.mkdirSync(path.dirname(tavernPath), { recursive: true });
-  fs.writeFileSync(
-    tavernPath,
-    'ashfox 1\nstructure tavern {\n  import "std/structure/arch/medieval" as arch;\n  size = (9b, 6b, 7b);\n' +
-      '  palette { stone = stone_bricks; }\n' +
-      '  box { from = (0b, 0b, 0b); to = (8b, 0b, 6b); block = stone; }\n' +
-      '  place arch.StoneArchway { at = (1b, 1b, 1b); }\n}\n',
-    'utf8',
-  );
-  for (const asset of [
-    'structures/trees/scots_pine.ashfox',
-    'structures/civil/bridge_arch.ashfox',
-  ]) {
-    const target = path.join(temp, 'assets', asset);
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    const name = path.basename(asset, '.ashfox');
-    const source =
-      name === 'scots_pine'
-        ? treeSource(name)
-            .replace(
-              'traits { tags = [tree]; }',
-              'import "std/structure/tree/palette" as wood; traits { tags = [tree]; }',
-            )
-            .replace('conifer_leaves', 'wood.Spruce.leaves')
-        : kitSource(name);
-    fs.writeFileSync(target, source);
+  const files: Record<string, string> = {
+    'assets/worlds/greenvale.ashfox': worldFixture(chunkSize),
+    'assets/structures/tavern.ashfox':
+      'ashfox 1\nstructure tavern {\n  import "std/structure/arch/medieval" as arch;\n  size = (9b, 6b, 7b);\n  palette { stone = stone_bricks; }\n  box { from = (0b, 0b, 0b); to = (8b, 0b, 6b); block = stone; }\n  place arch.StoneArchway { at = (1b, 1b, 1b); }\n}\n',
+    'assets/structures/trees/scots_pine.ashfox': treeSource('scots_pine')
+      .replace(
+        'traits { tags = [tree]; }',
+        'import "std/structure/tree/palette" as wood; traits { tags = [tree]; }',
+      )
+      .replace('conifer_leaves', 'wood.Spruce.leaves'),
+    'assets/structures/civil/bridge_arch.ashfox': kitSource('bridge_arch'),
+  };
+  for (const file of props.files) {
+    files[standalonePropPaths.get(file.path)!] = file.source.replace(
+      /(\bimport\s+)"([^"]+)"/g,
+      (statement, prefix, spec) => {
+        const target = resolveWorkspaceImport(props.packages, file.path, spec, true);
+        const localTarget = target && standalonePropPaths.get(target);
+        return localTarget ? `${prefix}"./${path.posix.basename(localTarget)}"` : statement;
+      },
+    );
   }
-  writeGreenvaleProps(temp);
-  return worldPath;
+  writeFiles(temp, files);
+  return path.join(temp, 'assets/worlds/greenvale.ashfox');
 };
 
 export const isPngBytes = (bytes: Buffer): boolean =>

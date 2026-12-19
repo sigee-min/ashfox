@@ -68,26 +68,58 @@ export const declaredWorldShot = (
   };
 };
 
+/** Bundles a browser observation script against SDK text loaders. */
+export const bundleObserver = async (
+  entryPoint: string,
+  globalName: string,
+  define?: Record<string, string>,
+): Promise<string> =>
+  (
+    await build({
+      entryPoints: [entryPoint],
+      bundle: true,
+      platform: 'browser',
+      format: 'iife',
+      globalName,
+      loader: SDK_TEXT_LOADERS,
+      ...(define ? { define } : {}),
+      write: false,
+    })
+  ).outputFiles[0]!.text;
+
+/** Runs `fn` with a fresh ChromeRenderer and restores `ASHFOX_OBSERVER_BUNDLE` afterwards. */
+export const withObserverBundle = async <T>(
+  bundleText: string,
+  run: (browser: ChromeRenderer) => Promise<T>,
+  setup?: (browser: ChromeRenderer) => Promise<void>,
+): Promise<T> => {
+  const globals = globalThis as typeof globalThis & { ASHFOX_OBSERVER_BUNDLE?: string };
+  const prev = globals.ASHFOX_OBSERVER_BUNDLE;
+  const browser = new ChromeRenderer();
+  try {
+    if (setup) await setup(browser);
+    globals.ASHFOX_OBSERVER_BUNDLE = bundleText;
+    await browser.start();
+    return await run(browser);
+  } finally {
+    if (prev === undefined) delete globals.ASHFOX_OBSERVER_BUNDLE;
+    else globals.ASHFOX_OBSERVER_BUNDLE = prev;
+    await browser.close();
+  }
+};
+
 /** Bundles the world capture harness against the canonical WorldObservationRenderer seam. */
-export const bundleWorldRender = async (): Promise<string> => {
+export const bundleWorldRender = (): Promise<string> => {
   const sdkLibrary = (globalThis as { ASHFOX_SDK_LIBRARY?: Readonly<Record<string, string>> })
     .ASHFOX_SDK_LIBRARY;
   const flora =
     sdkLibrary &&
     Object.fromEntries(standardFloraAssetPaths().map((key) => [key, sdkLibrary[key]]));
-  const result = await build({
-    entryPoints: [
-      require.resolve('../../../../../packages/render-core/tests/integration/support/worldharness'),
-    ],
-    bundle: true,
-    platform: 'browser',
-    format: 'iife',
-    globalName: 'WorldTextureTest',
-    loader: SDK_TEXT_LOADERS,
-    ...(flora ? { define: { ASHFOX_SDK_LIBRARY: JSON.stringify(flora) } } : {}),
-    write: false,
-  });
-  return result.outputFiles[0]!.text;
+  return bundleObserver(
+    require.resolve('../../../../../packages/render-core/tests/integration/support/worldharness'),
+    'WorldTextureTest',
+    flora ? { ASHFOX_SDK_LIBRARY: JSON.stringify(flora) } : undefined,
+  );
 };
 
 // Reserve one CPU for the world compile while workers build imported structures.
@@ -252,34 +284,6 @@ export const startWorldCapture = async (file: string, views: SharedViews) => {
   }
 };
 
-/** Keep a comparison pair in one WebGL context so the second still reuses the
- * loaded world, NPC templates, textures and compiled shader programs. */
-const renderPlannedShots = async (
-  planned: readonly WorldShot[],
-  servers: Parameters<typeof renderShot>[2],
-  browser: ChromeRenderer,
-  auditLife: boolean,
-  atlasAudit: boolean,
-  auditGraphics: boolean,
-): Promise<Buffer[]> => {
-  await browser.start();
-  if (auditGraphics) await browser.evaluate(monitor);
-  const frames: Buffer[] = [];
-  for (const shot of planned) {
-    frames.push(await renderShot(browser, shot, servers, auditLife && !frames.length, atlasAudit));
-    if (auditGraphics) assert.deepEqual(await browser.evaluate('window.checkGraphics()'), []);
-  }
-  return frames;
-};
-
-const prepareCapture = async (snapshot: Snapshot, views?: SharedViews) => {
-  if (views) return prepareSharedViews(snapshot, views);
-  const prepared = prepare(snapshot);
-  assert.equal(prepared.product?.kind, 'world');
-  const { world, bundle, sourcePath } = prepared.product;
-  return { prepared, world, bundle, sourcePath };
-};
-
 /** Compile once and return frames in plan order, optionally auditing shadows before the first frame. */
 export const captureWorldFrames = async (
   file: string,
@@ -297,22 +301,28 @@ export const captureWorldFrames = async (
   );
   const bundled = bundleWorldRender();
   bundled.catch(() => undefined);
-  const globals = globalThis as typeof globalThis & { ASHFOX_OBSERVER_BUNDLE?: string };
-  const previousBundle = globals.ASHFOX_OBSERVER_BUNDLE;
-  const browser = new ChromeRenderer();
-  const closers: (() => Promise<void>)[] = [];
+  let closeServer: (() => Promise<void>) | undefined;
   try {
-    // The world compile builds its GLB bundle, so meshopt must be ready before it starts.
     await waitForMeshoptEncoder();
     const snapshot = sealObservation({ file });
-    // A narrowed workspace keeps module-only packages too; the world is its one entry.
     const [sourcePath, ...extra] = snapshot.config.packages.flatMap((pkg) =>
       pkg.manifest.entries.map((entry) => joinPackagePath(pkg.root, entry.path)),
     );
     assert.ok(sourcePath && extra.length === 0, `expected one world entry in ${file}`);
     const structures = compileImportedStructures(workers, sourcePath, snapshot);
     structures.catch(() => undefined);
-    const capture = await prepareCapture(snapshot, options.sharedViews);
+    const capture = options.sharedViews
+      ? await prepareSharedViews(snapshot, options.sharedViews)
+      : (() => {
+          const prepared = prepare(snapshot);
+          assert.equal(prepared.product?.kind, 'world');
+          return {
+            prepared,
+            world: prepared.product.world,
+            bundle: prepared.product.bundle,
+            sourcePath: prepared.product.sourcePath,
+          };
+        })();
     assert.equal(capture.sourcePath, sourcePath);
     const { prepared, world, bundle } = capture;
     const npcs = await compileWorldLifeModels(world, {
@@ -326,22 +336,28 @@ export const captureWorldFrames = async (
       placedStructureGlbs(world, await structures),
       npcs,
     );
-    closers.push(served.close);
-    globals.ASHFOX_OBSERVER_BUNDLE = await bundled;
+    closeServer = served.close;
     const servers = { manifestUrl: served.manifestUrl, structures: served.structures };
-    return await renderPlannedShots(
-      shots(prepared),
-      servers,
-      browser,
-      options.lifeShadow === true,
-      options.atlasAudit === true,
-      options.auditGraphics === true,
-    );
+    return await withObserverBundle(await bundled, async (browser) => {
+      if (options.auditGraphics) await browser.evaluate(monitor);
+      const frames: Buffer[] = [];
+      for (const shot of shots(prepared)) {
+        frames.push(
+          await renderShot(
+            browser,
+            shot,
+            servers,
+            options.lifeShadow === true && !frames.length,
+            options.atlasAudit === true,
+          ),
+        );
+        if (options.auditGraphics)
+          assert.deepEqual(await browser.evaluate('window.checkGraphics()'), []);
+      }
+      return frames;
+    });
   } finally {
-    if (previousBundle === undefined) delete globals.ASHFOX_OBSERVER_BUNDLE;
-    else globals.ASHFOX_OBSERVER_BUNDLE = previousBundle;
-    await browser.close();
-    for (const close of closers) await close();
+    await closeServer?.();
     await Promise.all(workers.map((worker) => worker.terminate()));
   }
 };
