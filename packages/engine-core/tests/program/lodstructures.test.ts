@@ -70,6 +70,35 @@ const assertOpenAndEnclosedLodContracts = (): void => {
   );
   assert.equal(open.lod2.batches.length, 1);
   assert.equal(open.lod2.batches[0]!.uvs.length, 0);
+  const stairFacing = bg.states[stair]!.facing ?? 'north';
+  const stairAlongX = stairFacing === 'north' || stairFacing === 'south';
+  const buildStairs = (offsets: readonly number[]) =>
+    build((v) => {
+      for (const offset of offsets)
+        v[stairAlongX ? at(2 + offset, 1, 2) : at(2, 1, 2 + offset)] = stair;
+    }, []);
+  const assertStairStats = (
+    offsets: readonly number[],
+    raw: number,
+    merged: number,
+    label: string,
+  ) => {
+    const levels = buildStairs(offsets);
+    for (const [tier, mesh] of [
+      ['lod1', levels.lod1],
+      ['lod2', levels.lod2],
+    ] as const) {
+      assert.equal(mesh.rawFaceCount, raw, `${label} ${tier} rawFaceCount`);
+      assert.equal(mesh.mergedQuadCount, merged, `${label} ${tier} mergedQuadCount`);
+      const verts = mesh.batches.reduce((sum, b) => sum + b.positions.length / 3, 0);
+      const indices = mesh.batches.reduce((sum, b) => sum + b.indices.length, 0);
+      assert.equal(verts, merged * 4, `${label} ${tier} vertex count`);
+      assert.equal(indices, merged * 6, `${label} ${tier} index count`);
+    }
+  };
+  assertStairStats([0], 1, 1, 'single stair');
+  assertStairStats([0, 1, 2, 3, 4], 5, 1, 'five-cell stair run');
+  assertStairStats([0, 1, 3, 4, 5], 5, 2, 'two separated stair runs');
   const enclosed = build(
     (v) => {
       for (let y = 0; y <= 4; y += 1)
