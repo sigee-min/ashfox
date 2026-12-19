@@ -346,11 +346,13 @@ const heightSampler = (
   contrastIn: number,
   blocks: AshfoxBlockSettings,
 ): Field => {
+  const total = layers.reduce((sum, layer) => sum + layer.amount, 0);
+  if (!Number.isFinite(total) || total <= 0)
+    throw new RangeError('surface_texture requires a positive total layer weight');
   const fields = layers.map((layer, i) => {
     const unitScale = layer.kernel === 'bricks' ? (layer.rows ?? 2 * layer.scale) : layer.scale;
     return surfaceKernels[layer.kernel](layer, seed + i * 103, (layer.width * unitScale) / size);
   });
-  const total = layers.reduce((sum, layer) => sum + layer.amount, 0);
   const defaults = DEFAULT_ASHFOX_SETTINGS.blocks;
   const noiseScale =
     blocks.noiseStrength === defaults.noiseStrength
