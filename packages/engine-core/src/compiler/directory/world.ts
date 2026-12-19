@@ -1,18 +1,9 @@
-import { worldModelBindings } from '../../../../../packages/library/sdk/spec/lifeModels';
-import type { NativeSourceMetadata } from '../../project/directory/source';
-import { resolveNaturalPropAsset } from '../world/naturalCatalog';
-import { streetwallSettlementName } from '../world/streetwallStage';
-import { importedTreeSpecies, resolveTreeUse } from '../world/treeImports';
-import type { NaturalPropFamily, WorldNaturalCatalog } from '../world/naturalCatalog';
-import type { CompiledModel } from '../../model/compiled';
 import { entryBucketViolation } from '../../project/directory/canonicalLayout';
-import { joinPackagePath } from '../../project/directory/closure';
-import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
+import type { DirectoryWorkspace } from '../../project/directory/contract';
 import {
   validateAssetDeclarations,
   type AssetDeclarations,
 } from '../../project/directory/declarations';
-import { withStandardAssets } from '../../project/directory/slice';
 import { SourceFailureError } from '../../project/source/failure';
 import { createRecordScope, floraKey, type RecordScope } from '../../project/stdlib/records';
 import {
@@ -64,6 +55,7 @@ import type { WorldCompileInputs } from '../world/compileCatalogs';
 import { kitReferences } from '../world/dressing/kits';
 import { plantSelector } from '../world/flora/product';
 import type { Growth } from '../world/growth';
+import type { NaturalPropFamily, WorldNaturalCatalog } from '../world/naturalCatalog';
 import { resolveStampKits, stampAliases } from '../world/stampKits';
 import type { TreeSpeciesId } from '../world/treeCatalog';
 import {
@@ -72,7 +64,6 @@ import {
   type WorldTreeVariant,
 } from '../world/treeVariant';
 import { resolveWorldWaterModule } from '../world/waterLook';
-import { compileModels, type ModelCompileFailure, type ModelCompileProduct } from './models';
 import { resolveWorldFloraSprites } from './sprite';
 import {
   collectStructureGraph,
@@ -80,25 +71,25 @@ import {
   type StructureGraphOptions,
 } from './structure';
 import {
-  collectHookModuleClosure,
+  assertWorldResidentModels,
+  resolveWorldModelImports,
+  type WorldModelImports,
+  type WorldModels,
+} from './worldModels';
+import {
   collectImportDependencyPaths,
   createCameraLookup,
   inspectCachedSource,
-  readTopKind,
   readUnit,
   resolveCachedImport,
-  type DirectoryEntry,
-  type DirectoryResources,
   type DirectoryWorkspaceCache,
   type EntryProductBase,
   type FilesByPath,
 } from './workspace';
 
 type AssetImport = WorldSourceUnit['entryImports'][number];
-type WorldModels = Pick<WorldCompileInputs, 'models' | 'implicitModels' | 'profiles'>;
-type PropModule = DirectoryEntry & { readonly relativePath: string };
 
-interface DirectoryWorldPlan {
+export interface DirectoryWorldPlan {
   readonly dressingAssets: ReadonlySet<string>;
   readonly fixtures: WorldCompileInputs['ambient']['fixtures'];
   readonly ambience: WorldCompileInputs['ambience'];
@@ -129,9 +120,6 @@ const FACING_DIR: Readonly<Record<CardinalFacing, readonly [number, number, numb
   west: [-1, 0, 0],
 };
 
-const modelAssetIds = (meta: NativeSourceMetadata): readonly string[] =>
-  meta.variantIds ? [meta.id, ...meta.variantIds] : [meta.id];
-
 // --- World structure refs ---
 
 const worldStructureRef = (
@@ -143,16 +131,8 @@ const worldStructureRef = (
 ): WorldStructureRef => {
   const [w, , d] = unit.size!;
   const [hw, hd] = [w / 2, d / 2];
-  const subterraneanVolumes: {
-    readonly id: string;
-    readonly min: readonly [number, number, number];
-    readonly max: readonly [number, number, number];
-  }[] = [];
-  const subterraneanSockets: {
-    readonly id: string;
-    readonly position: readonly [number, number, number];
-    readonly normal: readonly [number, number, number];
-  }[] = [];
+  const subterraneanVolumes: NonNullable<WorldStructureRef['subterraneanVolumes']>[number][] = [];
+  const subterraneanSockets: NonNullable<WorldStructureRef['subterraneanSockets']>[number][] = [];
   for (const op of unit.ops) {
     if (op.op === 'floor') {
       const fy = evaluateScalarInt(op.y, unit.params, path);
@@ -281,16 +261,12 @@ const classifyWorldAssets = (
   growth: Growth,
   cache?: DirectoryWorkspaceCache,
 ): WorldSourceUnit => {
-  const resolvedUnit: WorldSourceUnit = !unit.floraQueries
-    ? unit
-    : {
-        ...unit,
-        floraQueries: unit.floraQueries.map((rule) => {
-          if (rule.query) return rule;
-          const row = scope.records.get('flora', { file, id: rule.asset });
-          return { ...rule, asset: floraKey(row.file, row.id) };
-        }),
-      };
+  const floraQueries = unit.floraQueries?.map((rule) => {
+    if (rule.query) return rule;
+    const row = scope.records.get('flora', { file, id: rule.asset });
+    return { ...rule, asset: floraKey(row.file, row.id) };
+  });
+  const resolvedUnit: WorldSourceUnit = floraQueries ? { ...unit, floraQueries } : unit;
   const selected = new Map<string, AssetImport>();
   for (const { kind, span, query } of resolvedUnit.growthQueries ?? []) {
     const matches = tagMatcher(query);
@@ -385,32 +361,26 @@ const resolveScatterQueries = (
 
 // --- World structures, stamps and planning ---
 
-const validateSurfaceBindings = (
-  { surfaces, blocks }: StructureCatalog,
-  biomes: ReadonlySet<string>,
-) => {
+const validateSurfaceBindings = ({
+  surfaces,
+  blocks,
+  biomeIds,
+}: StructureCatalog & { biomeIds: ReadonlySet<string> }) => {
+  const fail = (file: string, code: string, message: string): never => {
+    throw new SourceFailureError([{ file, code, message }]);
+  };
   for (const { value, id, file } of surfaces) {
-    const invalid = value.hosts.find((name) => !biomes.has(name));
-    if (invalid) {
-      throw new SourceFailureError([
-        {
-          file,
-          code: 'surface.unknown',
-          message: id + '.hosts references unknown biome ' + invalid,
-        },
-      ]);
-    }
+    const invalid = value.hosts.find((name) => !biomeIds.has(name));
+    if (invalid) fail(file, 'surface.unknown', `${id}.hosts references unknown biome ${invalid}`);
   }
   const leafBlocks = leafBindings(surfaces);
   for (const [block, id] of leafBlocks) {
     if (!blocks.has(block)) {
-      throw new SourceFailureError([
-        {
-          code: 'surface.leaf',
-          file: surfaces.find((r) => r.id === id)!.file,
-          message: id + '.leaf_blocks references unknown block ' + block,
-        },
-      ]);
+      fail(
+        surfaces.find((r) => r.id === id)!.file,
+        'surface.leaf',
+        `${id}.leaf_blocks references unknown block ${block}`,
+      );
     }
   }
   return leafBlocks;
@@ -433,7 +403,7 @@ export const resolveWorldStructures = (
   readonly naturalProps: WorldNaturalCatalog;
   readonly paths: readonly string[];
 } => {
-  const leafBlocks = validateSurfaceBindings(catalog, catalog.biomeIds);
+  const leafBlocks = validateSurfaceBindings(catalog);
   const paths = new Set<string>();
   const graphOptions: StructureGraphOptions = {
     cache: {
@@ -612,8 +582,6 @@ export const planDirectoryWorld = (
   );
   const { water } = resolveWorldWaterModule(entryPath, readSource, scope);
   const { ambience } = resolveWorldAmbience(entryPath, readSource, scope, unit.ambienceRules);
-  for (const path of lookPaths) paths.add(path);
-  for (const path of resolved.paths) paths.add(path);
   const civilProfiles = resolveCivilProfiles(scope.records);
   const { dressing, lifeModels } = civilProfiles.themes.imports(unit, entryPath);
   const { fixtures: dressingAssets, stamps } = kitReferences(ambient.kits, dressing);
@@ -626,7 +594,7 @@ export const planDirectoryWorld = (
     lifeModels,
   );
   const flora = resolveWorldFloraSprites(filesByPath, cache);
-  for (const path of flora.paths) paths.add(path);
+  for (const path of [...lookPaths, ...resolved.paths, ...flora.paths]) paths.add(path);
   const inputs = {
     civilProfiles,
     stampKits,
@@ -657,369 +625,4 @@ export const planDirectoryWorld = (
     cameraViews: resolveWorldCameraViews(unit, inputs),
     propModelSources: modelImports.byProp,
   };
-};
-
-// --- World prop model compilation and binding ---
-
-const indexPropSources = (
-  config: DirectoryWorkspace,
-  filesByPath: FilesByPath,
-  entries: readonly DirectoryEntry[] = [],
-  cache?: DirectoryWorkspaceCache,
-) => {
-  const providers = new Map<string, Set<string>>();
-  const modules = new Map<string, PropModule>();
-  const indexOne = (path: string): string | undefined => {
-    const file = filesByPath.get(path);
-    if (!file || readTopKind(path, file.source, cache?.topKinds) !== 'model') return undefined;
-    const meta = inspectCachedSource(file.source, path, cache);
-    for (const asset of modelAssetIds(meta)) {
-      const paths = providers.get(asset) ?? new Set<string>();
-      paths.add(path);
-      providers.set(asset, paths);
-    }
-    return meta.id;
-  };
-  for (const { path } of entries) indexOne(path);
-  for (const pkg of config.packages) {
-    for (const mod of pkg.manifest.modules) {
-      const path = joinPackagePath(pkg.root, mod.path);
-      const entryName = indexOne(path);
-      if (entryName) {
-        modules.set(path, {
-          entry: { packageName: pkg.name, entryName },
-          path,
-          relativePath: mod.path,
-        });
-      }
-    }
-  }
-  return { providers, modules };
-};
-
-const bindWorldPropModels = (
-  target: DirectoryWorldPlan,
-  sourcePath: string,
-  providers: ReadonlyMap<string, ReadonlySet<string>>,
-  load: (path: string) => readonly ModelCompileProduct[],
-): WorldModels => {
-  const required = new Set(target.propModelSources.keys());
-  for (const { asset } of [...target.unit.pois, ...target.unit.scatters]) {
-    if (Object.hasOwn(target.fixtures, asset)) required.add(asset);
-  }
-  const models = new Map<string, CompiledModel>();
-  const profiles = new Map<string, ModelCompileProduct['assetProfile']>();
-  const implicitModels = new Map<string, () => CompiledModel | undefined>();
-  const bind = (asset: string): CompiledModel | undefined => {
-    const explicit = target.propModelSources.get(asset);
-    const paths = providers.get(asset);
-    if (!explicit && paths && paths.size > 1) {
-      failWorldImport(
-        sourcePath,
-        target.unit.look.span,
-        `one implicit model provider or an explicit model import for "${asset}"`,
-        `ambiguous providers: ${[...paths].sort().join(', ')}`,
-      );
-    }
-    const path = explicit ?? paths?.values().next().value;
-    if (!path) return undefined;
-    const variants = new Set(target.fixtures[asset]?.paints);
-    let first: CompiledModel | undefined;
-    for (const { entry, model, assetProfile } of load(path)) {
-      if (asset.endsWith('.' + entry.entryName)) {
-        profiles.set(asset, assetProfile);
-        models.set(asset, model);
-        return model;
-      }
-      if (entry.entryName !== asset && !variants.has(entry.entryName)) continue;
-      models.set(entry.entryName, model);
-      first ??= model;
-    }
-    return first;
-  };
-  for (const asset of required) bind(asset);
-  for (const asset of target.dressingAssets) {
-    if (!required.has(asset) && providers.has(asset)) implicitModels.set(asset, () => bind(asset));
-  }
-  return { models, implicitModels, profiles };
-};
-
-const createPropLoader = (
-  config: DirectoryWorkspace,
-  filesByPath: FilesByPath,
-  modules: ReadonlyMap<string, PropModule>,
-  products: readonly ModelCompileProduct[],
-  resources: DirectoryResources,
-) => {
-  const compiled = new Map<string, ModelCompileProduct[]>();
-  for (const product of products) {
-    const list = compiled.get(product.sourcePath) ?? [];
-    list.push(product);
-    compiled.set(product.sourcePath, list);
-  }
-  const selectedConfig: DirectoryWorkspace = {
-    ...config,
-    packages: withStandardAssets(config.packages, filesByPath.keys()),
-  };
-  return (path: string): readonly ModelCompileProduct[] => {
-    const hit = compiled.get(path);
-    if (hit) return hit;
-    let mod = modules.get(path);
-    if (!mod && isStdAssetPath(path)) {
-      const pkg = selectedConfig.packages.find((p) => p.name === 'std')!;
-      mod = {
-        entry: {
-          packageName: pkg.name,
-          entryName: inspectCachedSource(filesByPath.get(path)!.source, path, resources.cache).id,
-        },
-        path,
-        relativePath: path.slice(pkg.root.length + 1),
-      };
-    }
-    if (!mod) return [];
-    const privateProducts: ModelCompileProduct[] = [];
-    const closure = collectHookModuleClosure([path], filesByPath, selectedConfig.packages);
-    const sources = new Map([...closure].map((file) => [file, filesByPath.get(file)!]));
-    const promoted: DirectoryWorkspace = {
-      ...selectedConfig,
-      packages: selectedConfig.packages.map((pkg) =>
-        pkg.name === mod!.entry.packageName
-          ? {
-              ...pkg,
-              manifest: {
-                ...pkg.manifest,
-                entries: [{ name: mod!.entry.entryName, path: mod!.relativePath }],
-                modules: pkg.manifest.modules.filter((m) => m.path !== mod!.relativePath),
-              },
-            }
-          : pkg,
-      ),
-    };
-    const failure = compileModels(
-      promoted,
-      [...sources.values()],
-      sources,
-      {
-        products: privateProducts,
-        nonModelPaths: new Set(closure),
-        structureCustomPaths: new Set(),
-        modelEntries: [mod],
-      },
-      resources,
-    );
-    if (failure) throw new SourceFailureError(failure.diagnostics);
-    compiled.set(path, privateProducts);
-    return privateProducts;
-  };
-};
-
-export const compileDirectoryModelsWithWorlds = <TProduct extends EntryProductBase>(
-  config: DirectoryWorkspace,
-  files: readonly DirectoryFile[],
-  filesByPath: FilesByPath,
-  output: {
-    readonly products: (TProduct | ModelCompileProduct | PendingWorld)[];
-    readonly nonModelPaths: Set<string>;
-    readonly structureCustomPaths: Set<string>;
-    readonly modelEntries: DirectoryEntry[];
-  },
-  resources: DirectoryResources,
-): ModelCompileFailure | null => {
-  const worlds = output.products.flatMap((product, index) =>
-    'kind' in product && product.kind === 'world'
-      ? [{ product: product as PendingWorld, index }]
-      : [],
-  );
-  if (worlds.length === 0) return compileModels(config, files, filesByPath, output, resources);
-  const { providers, modules } = indexPropSources(
-    config,
-    filesByPath,
-    output.modelEntries,
-    resources.cache,
-  );
-  const privatePaths = collectHookModuleClosure([...modules.keys()], filesByPath, config.packages);
-  const failure = compileModels(
-    config,
-    files,
-    filesByPath,
-    { ...output, nonModelPaths: new Set([...output.nonModelPaths, ...privatePaths]) },
-    resources,
-  );
-  if (failure) return failure;
-  const modelProducts = output.products.filter(
-    (p): p is ModelCompileProduct => 'kind' in p && p.kind === 'model',
-  );
-  const load = createPropLoader(config, filesByPath, modules, modelProducts, resources);
-  for (const { product, index } of worlds) {
-    output.products[index] = {
-      ...product,
-      bindings: bindWorldPropModels(product.plan, product.sourcePath, providers, load),
-    };
-  }
-  return null;
-};
-
-export const attachSingleWorldPropModels = (
-  config: DirectoryWorkspace,
-  filesByPath: FilesByPath,
-  sourcePath: string,
-  target: DirectoryWorldPlan,
-  resources: DirectoryResources,
-): WorldProduct => {
-  const { providers, modules } = indexPropSources(config, filesByPath, [], resources.cache);
-  const load = createPropLoader(config, filesByPath, modules, [], resources);
-  return target.build(bindWorldPropModels(target, sourcePath, providers, load));
-};
-
-interface WorldModelImports {
-  readonly byProp: ReadonlyMap<string, string>;
-  readonly byArchetype: ReadonlyMap<string, string>;
-  readonly queryOnly: readonly AssetImport[];
-}
-
-const resolveWorldModelImports = (
-  unit: WorldSourceUnit,
-  entryPath: string,
-  readSource: (path: string) => string | undefined,
-  cache?: DirectoryWorkspaceCache,
-  dressing: ReadonlySet<string> = new Set(),
-  lifeModels: ReadonlySet<string> = new Set(),
-): WorldModelImports => {
-  const byProp = new Map<string, string>();
-  const byArchetype = new Map<string, string>();
-  const queryOnly: AssetImport[] = [];
-  const queries = unit.scatters.some((rule) => rule.query);
-  const used = new Set([
-    ...dressing,
-    ...unit.pois.map((p) => p.asset),
-    ...unit.scatters.map((s) => s.asset),
-  ]);
-  for (const imp of unit.entryImports.filter((i) => i.kind === 'model')) {
-    const path = resolveImportPath(entryPath, imp.path);
-    if (!path || entryBucketViolation(path, 'model')) {
-      return failWorldImport(entryPath, imp.span, 'model source under assets/models/', imp.path);
-    }
-    const source = readSource(path);
-    if (source === undefined) {
-      return failWorldImport(entryPath, imp.span, 'workspace model source', imp.path);
-    }
-    const meta = inspectCachedSource(source, path, cache);
-    const ids = meta.kind === 'model' ? modelAssetIds(meta) : [];
-    const bound = bindModelIds(ids, imp, path, entryPath, used, lifeModels, byProp, byArchetype);
-    if (queries) ids.forEach((id) => byProp.set(imp.alias + '.' + id, path));
-    if (bound) continue;
-    if (queries) queryOnly.push(imp);
-    else {
-      failWorldImport(
-        entryPath,
-        imp.span,
-        'model providing a life archetype or a referenced prop',
-        imp.path,
-        [...lifeModels],
-      );
-    }
-  }
-  for (const { asset, span } of [...unit.pois, ...unit.scatters]) {
-    if (asset.includes('.') && !byProp.has(asset)) {
-      failWorldImport(entryPath, span, 'imported model variant', asset);
-    }
-  }
-  return { byProp, byArchetype, queryOnly };
-};
-
-const bindModelIds = (
-  ids: readonly string[],
-  imp: AssetImport,
-  path: string,
-  entryPath: string,
-  used: ReadonlySet<string>,
-  lifeModels: ReadonlySet<string>,
-  byProp: Map<string, string>,
-  byArchetype: Map<string, string>,
-): boolean => {
-  let bound = false;
-  for (const id of ids) {
-    const ref = imp.alias + '.' + id;
-    if (lifeModels.has(id) || lifeModels.has(ref)) {
-      if (byArchetype.has(id)) {
-        failWorldImport(entryPath, imp.span, 'one model import per archetype', id);
-      }
-      byArchetype.set(id, path);
-      bound = true;
-    }
-    if (used.has(ref)) {
-      byProp.set(ref, path);
-      bound = true;
-    } else if (used.has(id)) {
-      const existing = byProp.get(id);
-      if (existing && existing !== path) {
-        failWorldImport(
-          entryPath,
-          imp.span,
-          'one model source per catalog prop',
-          `${id}: ${existing}, ${path}`,
-        );
-      }
-      byProp.set(id, path);
-      bound = true;
-    }
-  }
-  return bound;
-};
-
-const assertWorldResidentModels = (
-  unit: WorldSourceUnit,
-  world: WorldProduct,
-  entryPath: string,
-  models: WorldModelImports,
-  kitStamps: ReadonlySet<string>,
-): void => {
-  const pieces = [
-    ...world.bridges.flatMap((b) => b.kit ?? []),
-    ...world.settlements.flatMap((s) => s.village?.fortification?.kit ?? []),
-  ];
-  const stamps = new Set([...kitStamps, ...pieces.map((p) => p.structure.split('.')[0]!)]);
-  const { pois, scatters } = world.source;
-  const available = importedTreeSpecies(world.growth, world.trees ?? {});
-  for (const scatter of scatters) {
-    const tree = resolveTreeUse(world.growth, { kind: 'scatter', ...scatter }, available);
-    if (tree && 'species' in tree) for (const id of tree.species) stamps.add(id);
-  }
-  for (const { asset } of [...pois, ...scatters]) {
-    const natural = resolveNaturalPropAsset(world.growth, asset);
-    if (natural) stamps.add(natural.family);
-  }
-  validateEntryImports(unit.entryImports, unit, entryPath, stamps);
-  const life = world.worldState.life;
-  if (!life) return;
-  const owner = (id: string) => {
-    const settlement =
-      life.flocks.find((f) => f.model === id)?.settlement ??
-      life.residents.find((r) => r.model === id)?.settlement ??
-      life.animals.find((a) => a.species === id)?.settlement ??
-      life.vehicles?.find((v) => v.model === id)?.settlement;
-    return (
-      unit.settlements.find((s) => s.name === settlement)?.span ??
-      unit.boulevards.find((b) => streetwallSettlementName(b.name) === settlement)?.streetwall
-        ?.span ??
-      unit.look.span
-    );
-  };
-  const bindings = worldModelBindings(life, (id) =>
-    failWorldImport(
-      entryPath,
-      owner(id),
-      'one compatible role per model',
-      'Conflicting life model ' + id,
-    ),
-  );
-  const missing = bindings.filter(({ id }) => !models.byArchetype.has(id)).map(({ id }) => id);
-  if (missing.length > 0) {
-    failWorldImport(
-      entryPath,
-      owner(missing[0]!),
-      `model imports providing life models for world "${unit.id}"`,
-      `missing ${missing.join(', ')}`,
-    );
-  }
 };
