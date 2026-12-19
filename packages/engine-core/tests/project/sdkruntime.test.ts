@@ -149,6 +149,30 @@ interface RuntimeAudioReport {
     readonly actorTplDisposedBefore: number;
     readonly actorTplDisposedAfter: number;
   }[];
+  readonly vfxStopIsolation: {
+    readonly burstLoads: number;
+    readonly anchorAAfterNatural: number;
+    readonly statsAfterNatural: { readonly active: number; readonly pooled: number };
+    readonly reusedOnB: boolean;
+    readonly anchorBAfterStale: number;
+    readonly activeAfterStale: number;
+    readonly pooledAfterStale: number;
+    readonly anchorBAfterCurrent: number;
+    readonly statsAfterCurrent: { readonly active: number; readonly pooled: number };
+    readonly reusedOnC: boolean;
+    readonly anchorCAfterRepeatStale: number;
+    readonly activeAfterRepeatStale: number;
+    readonly anchorCAfterRepeatCurrent: number;
+    readonly statsAfterRepeatCurrent: { readonly active: number; readonly pooled: number };
+    readonly reusedOnD: boolean;
+    readonly anchorDAfterStale: number;
+    readonly activeAfterStaleOnD: number;
+    readonly anchorDAfterDispose: number;
+    readonly statsAfterDispose: { readonly active: number; readonly pooled: number };
+    readonly statsAfterPostDisposeStop: { readonly active: number; readonly pooled: number };
+    readonly burstTplDisposedBeforeDispose: number;
+    readonly burstTplDisposedAfterDispose: number;
+  };
   readonly deathCues: {
     readonly preHitFetches: number;
     readonly deathFetches: number;
@@ -550,6 +574,94 @@ export async function run(manifest: Record<string, unknown>) {
     }
   }
 
+  // Pooled VFX stop handles must stay isolated to a single activation.
+  let poolBurstLoads = 0;
+  const poolBurstTpl = makeTrackedTemplate('vfx_marker', []);
+  const poolLoader = {
+    setMeshoptDecoder: () => poolLoader,
+    loadAsync: async () => {
+      poolBurstLoads += 1;
+      return poolBurstTpl;
+    },
+  };
+  const poolRt = createAshfoxRuntime({
+    scene: new THREE.Scene(),
+    manifest: manifest as never,
+    loader: poolLoader as never,
+    fetchFn: fetchFn as typeof fetch,
+  });
+  const anchorA = new THREE.Group();
+  const anchorB = new THREE.Group();
+  const anchorC = new THREE.Group();
+  const anchorD = new THREE.Group();
+  const h1 = await poolRt.spawnVfx('vfx.burst', anchorA);
+  poolRt.update(0.6);
+  const anchorAAfterNatural = countVfxChildren(anchorA);
+  const statsAfterNatural = { ...poolRt.getStats().vfx };
+  const h2 = await poolRt.spawnVfx('vfx.burst', anchorB);
+  const reusedOnB = h1 !== null && h2 !== null && h1.object === h2.object;
+  h1?.stop();
+  h1?.stop();
+  poolRt.update(0.05);
+  const anchorBAfterStale = countVfxChildren(anchorB);
+  const activeAfterStale = poolRt.getStats().vfx.active;
+  const pooledAfterStale = poolRt.getStats().vfx.pooled;
+  h2?.stop();
+  poolRt.update(0.05);
+  const anchorBAfterCurrent = countVfxChildren(anchorB);
+  const statsAfterCurrent = { ...poolRt.getStats().vfx };
+  const h3 = await poolRt.spawnVfx('vfx.burst', anchorC);
+  const reusedOnC = h2 !== null && h3 !== null && h2.object === h3.object;
+  h2?.stop();
+  h2?.stop();
+  h1?.stop();
+  poolRt.update(0.05);
+  const anchorCAfterRepeatStale = countVfxChildren(anchorC);
+  const activeAfterRepeatStale = poolRt.getStats().vfx.active;
+  h3?.stop();
+  h3?.stop();
+  poolRt.update(0.05);
+  const anchorCAfterRepeatCurrent = countVfxChildren(anchorC);
+  const statsAfterRepeatCurrent = { ...poolRt.getStats().vfx };
+  const h4 = await poolRt.spawnVfx('vfx.burst', anchorD);
+  const reusedOnD = h3 !== null && h4 !== null && h3.object === h4.object;
+  h3?.stop();
+  poolRt.update(0.05);
+  const anchorDAfterStale = countVfxChildren(anchorD);
+  const activeAfterStaleOnD = poolRt.getStats().vfx.active;
+  const burstTplDisposedBeforeDispose = poolBurstTpl.getDisposed();
+  poolRt.dispose();
+  const anchorDAfterDispose = countVfxChildren(anchorD);
+  const statsAfterDispose = { ...poolRt.getStats().vfx };
+  h4?.stop();
+  poolRt.update(0.05);
+  const statsAfterPostDisposeStop = { ...poolRt.getStats().vfx };
+  const burstTplDisposedAfterDispose = poolBurstTpl.getDisposed();
+  const vfxStopIsolation = {
+    burstLoads: poolBurstLoads,
+    anchorAAfterNatural,
+    statsAfterNatural,
+    reusedOnB,
+    anchorBAfterStale,
+    activeAfterStale,
+    pooledAfterStale,
+    anchorBAfterCurrent,
+    statsAfterCurrent,
+    reusedOnC,
+    anchorCAfterRepeatStale,
+    activeAfterRepeatStale,
+    anchorCAfterRepeatCurrent,
+    statsAfterRepeatCurrent,
+    reusedOnD,
+    anchorDAfterStale,
+    activeAfterStaleOnD,
+    anchorDAfterDispose,
+    statsAfterDispose,
+    statsAfterPostDisposeStop,
+    burstTplDisposedBeforeDispose,
+    burstTplDisposedAfterDispose,
+  };
+
   // Death clip preserves its own audio (real scheduling + RMS) and VFX while stale pre-death work stays retired.
   const deathCtx = new OfflineAudioContext(1, RATE, RATE);
   const origDeathPanner = deathCtx.createPanner.bind(deathCtx);
@@ -716,6 +828,7 @@ export async function run(manifest: Record<string, unknown>) {
     activeAfterRuntimeDispose: liveRuntime.getStats().sounds.active,
     streamClearedAfterDispose: streamEl.getAttribute('src') === null,
     vfxMatrix,
+    vfxStopIsolation,
     deathCues: {
       preHitFetches: deathFetches.get('audio/hit.wav') ?? 0,
       deathFetches: deathFetches.get('audio/death.wav') ?? 0,
@@ -775,6 +888,37 @@ const runAll = async (): Promise<void> => {
     assert.equal(row.actorTplDisposedBefore, 0, `${row.key}: actor template held by live control`);
     assert.equal(row.actorTplDisposedAfter, 1, `${row.key}: actor template released once`);
   }
+  const vs = audio.vfxStopIsolation;
+  assert.equal(vs.burstLoads, 1, 'pooled VFX template loaded once');
+  assert.equal(vs.anchorAAfterNatural, 0, 'natural retirement detached VFX child');
+  assert.deepEqual(vs.statsAfterNatural, { active: 0, pooled: 1 }, 'natural retirement pooled');
+  assert.equal(vs.reusedOnB, true, 'second activation reused pooled instance');
+  assert.equal(vs.anchorBAfterStale, 1, 'stale stop left second activation attached');
+  assert.equal(vs.activeAfterStale, 1, 'stale stop kept second activation active');
+  assert.equal(vs.pooledAfterStale, 0, 'stale stop did not re-pool second activation');
+  assert.equal(vs.anchorBAfterCurrent, 0, 'current handle detached second activation');
+  assert.deepEqual(vs.statsAfterCurrent, { active: 0, pooled: 1 }, 'current stop pooled once');
+  assert.equal(vs.reusedOnC, true, 'third activation reused pooled instance');
+  assert.equal(vs.anchorCAfterRepeatStale, 1, 'repeated stale stops left third activation alive');
+  assert.equal(vs.activeAfterRepeatStale, 1, 'repeated stale stops kept third activation active');
+  assert.equal(vs.anchorCAfterRepeatCurrent, 0, 'repeated current stop detached third activation');
+  assert.deepEqual(
+    vs.statsAfterRepeatCurrent,
+    { active: 0, pooled: 1 },
+    'repeated current stop pooled exactly once',
+  );
+  assert.equal(vs.reusedOnD, true, 'fourth activation reused pooled instance');
+  assert.equal(vs.anchorDAfterStale, 1, 'stale stop after repeat left fourth activation alive');
+  assert.equal(vs.activeAfterStaleOnD, 1, 'stale stop after repeat kept fourth activation active');
+  assert.equal(vs.burstTplDisposedBeforeDispose, 0, 'template retained while active');
+  assert.equal(vs.anchorDAfterDispose, 0, 'dispose detached active VFX child');
+  assert.deepEqual(vs.statsAfterDispose, { active: 0, pooled: 0 }, 'dispose cleared VFX state');
+  assert.deepEqual(
+    vs.statsAfterPostDisposeStop,
+    { active: 0, pooled: 0 },
+    'stop after dispose is a no-op',
+  );
+  assert.equal(vs.burstTplDisposedAfterDispose, 1, 'template released once on dispose');
   const dc = audio.deathCues;
   assert.equal(dc.preHitFetches, 0, 'retired pre-death sound skipped fetch');
   assert.equal(dc.deathFetches, 1, 'death sound fetched once');
