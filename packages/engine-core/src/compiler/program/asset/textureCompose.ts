@@ -24,6 +24,7 @@ import {
   type TextureExpressionContext,
 } from './textureBinding';
 import { hashText } from './textureGrain';
+import { dispatchPattern } from './texturePatterns';
 import { synthesizeAtlasPbr, type ChartPbrGridEntry, type ChartPbrSettings } from './texturePbr';
 import {
   applyAoToGrid,
@@ -37,7 +38,6 @@ import {
   gridDetails,
   maskFor,
   parseGrainMode,
-  PATTERN_OPS,
   readGrainModeProperty,
   roleId,
   shiftRampTone,
@@ -224,12 +224,6 @@ interface ChartRunState {
   stampSeen: boolean;
 }
 
-const applyPatternOp = (
-  algorithm: Exclude<PatternApplyCtx['statement']['algorithm'], 'ao'>,
-  p: PatternApplyCtx,
-): boolean =>
-  (Object.hasOwn(PATTERN_OPS, algorithm) ? PATTERN_OPS[algorithm] : PATTERN_OPS.blotch)(p);
-
 const runSubStatements = (
   statements: readonly ChartStatement[],
   state: ChartRunState,
@@ -278,7 +272,7 @@ const runSubStatements = (
           ok =
             statement.algorithm === 'ao'
               ? applyAoPattern(p)
-              : applyPatternOp(statement.algorithm, p);
+              : dispatchPattern(statement.algorithm, p);
         }
       }
     } else if (statement.kind === 'stamp') {
