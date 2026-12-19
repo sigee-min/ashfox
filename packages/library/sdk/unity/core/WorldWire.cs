@@ -314,7 +314,8 @@ namespace Ashfox.Runtime
         {
             string err = AshfoxWorldWire.RecordError(raw, GameNested["GameCrowd"], label, true); if (err != null) return err;
             var d = (Dictionary<string, object>)raw;
-            if ((double)d["width"] != (double)d["boneCount"] * 3d) return label + ".width must equal boneCount * 3";
+            double stride = GameLimits["crowdBatTexelsPerBone"];
+            if ((double)d["width"] != (double)d["boneCount"] * stride) return label + ".width must equal boneCount * " + (long)stride;
             double maxFps = GameLimits["crowdMaxFps"];
             if ((double)d["fps"] > maxFps) return label + ".fps must be <= " + (long)maxFps;
             if (d.TryGetValue("normalScale", out object nsObj))

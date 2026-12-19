@@ -232,8 +232,9 @@ const crowdValidator =
   (raw: unknown, label: string): string | null => {
     const err = wireRecordError(raw, wire, label, true);
     if (err !== null || !isWireRecord(raw)) return err;
-    const boneCount = Number(raw.boneCount);
-    if (Number(raw.width) !== boneCount * 3) return `${label}.width must equal boneCount * 3`;
+    const stride = GAME_WIRE_LIMITS.crowdBatTexelsPerBone;
+    if (Number(raw.width) !== Number(raw.boneCount) * stride)
+      return `${label}.width must equal boneCount * ${stride}`;
     if (Number(raw.fps) > GAME_WIRE_LIMITS.crowdMaxFps)
       return `${label}.fps must be <= ${GAME_WIRE_LIMITS.crowdMaxFps}`;
     if (Object.hasOwn(raw, 'normalScale')) {
