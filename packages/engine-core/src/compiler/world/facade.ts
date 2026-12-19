@@ -1,6 +1,6 @@
 import { structureFrameOffset } from '../structure/spatial';
 import { cacheBlockState } from '../structure/mesh/atlasTiles';
-import type { TrimOrientedQuad } from '../structure/trim/gableTruss';
+import type { OrientedPrismQuad } from '../structure/mesh/shapes';
 import { writeSpecBoxBounds } from '../structure/mesh/batch';
 import { describeBlockState, type BlockDescriptor } from '../structure/tiles';
 import { emitTrimBoxes } from '../structure/trim/gableTruss';
@@ -18,16 +18,16 @@ interface LocalBoxTrim {
 export interface OrientedTrim {
   readonly kind: 'oriented';
   readonly tile: string;
-  readonly quad: TrimOrientedQuad;
+  readonly quad: OrientedPrismQuad;
 }
 
 export type LocalTrim = LocalBoxTrim | OrientedTrim;
 
 export const mapTrimQuad = (
-  quad: TrimOrientedQuad,
+  quad: OrientedPrismQuad,
   map: (point: Vec3) => Vec3,
   normal: Vec3,
-): TrimOrientedQuad => ({
+): OrientedPrismQuad => ({
   v0: map(quad.v0),
   v1: map(quad.v1),
   v2: map(quad.v2),

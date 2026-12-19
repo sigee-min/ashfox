@@ -10,7 +10,6 @@ import {
   tileIdentity,
 } from './atlasTiles';
 import { deepFreeze } from '../../../immutable';
-import { GrowableFloat64, GrowableUint32 } from '../../../math/typedBuffer';
 import {
   sealCanonicalTextureRaster,
   type TextureAsset,
@@ -330,22 +329,6 @@ export const buildStructureTileTextures = (
   return textures;
 };
 
-export interface DemotableBatch {
-  readonly positions: GrowableFloat64;
-  readonly normals: GrowableFloat64;
-  readonly uvs: GrowableFloat64;
-  readonly colors: GrowableFloat64;
-  readonly indices: GrowableUint32;
-}
-
-export interface ReadableMeshBatch {
-  readonly positions: ArrayLike<number>;
-  readonly normals: ArrayLike<number>;
-  readonly uvs: ArrayLike<number>;
-  readonly colors: ArrayLike<number>;
-  readonly indices: ArrayLike<number>;
-}
-
 export interface AxisSplit {
   readonly count: number;
   readonly start: number;
@@ -360,5 +343,3 @@ export interface QuadUvPlan<T = AxisSplit> {
   readonly alpha: T;
   readonly beta: T;
 }
-
-/** Tolerance outside [0, 1] before UV tiling demotion splits or wraps a quad. */

@@ -22,7 +22,6 @@ import {
   resolveStructureTrimProfile,
   type TrimBoxEmitter,
   type TrimCtx,
-  type TrimOrientedQuad,
   type TrimStrutEmitter,
 } from './context';
 import { CARDINALS, OPPOSITE, OUTWARD } from '../spatial';
@@ -39,7 +38,7 @@ import { emitCornerQuoins, emitFacadeAccents, emitPlinthCourses } from './plinth
 import type { TrimProfile } from './profile';
 import { emitEntryCanopies } from './winSills';
 
-export { resolveStructureTrimProfile, type TrimOrientedQuad };
+export { resolveStructureTrimProfile };
 
 const resolveGableTrussTiles = (
   prof: TrimProfile,

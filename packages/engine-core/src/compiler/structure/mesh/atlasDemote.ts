@@ -1,14 +1,22 @@
-import {
-  type AxisSplit,
-  type DemotableBatch,
-  type QuadUvPlan,
-  type ReadableMeshBatch,
-} from './atlasSheet';
+import { type AxisSplit, type QuadUvPlan } from './atlasSheet';
 import { packedU, packedV } from './atlasTiles';
 import { GrowableFloat64, GrowableUint32 } from '../../../math/typedBuffer';
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { UvRemapRect } from '../contract';
 
+export interface MeshBatchBuffers<Float = ArrayLike<number>, Index = Float> {
+  readonly positions: Float;
+  readonly normals: Float;
+  readonly uvs: Float;
+  readonly colors: Float;
+  readonly indices: Index;
+}
+
+export type DemotableBatch = MeshBatchBuffers<GrowableFloat64, GrowableUint32>;
+
+export type ReadableMeshBatch = MeshBatchBuffers;
+
+/** Tolerance outside [0, 1] before UV tiling demotion splits or wraps a quad. */
 export const DEMOTE_UV_EPS = 1e-4;
 
 export const createMeshBatchBuffers = (): DemotableBatch => ({
