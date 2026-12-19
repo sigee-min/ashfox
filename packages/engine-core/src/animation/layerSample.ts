@@ -14,7 +14,7 @@ import type {
 } from './contract';
 import type { Vec3 } from '../model/identity';
 import { evaluateCurve, prepareVec3Curve, type Vec3Sampler } from './curves';
-import { keySample, trackClock, type TrackSample } from './timing';
+import { keySample, trackClock } from './timing';
 import {
   IDENTITY_QUAT,
   mirrorQuatAcrossX,
@@ -65,55 +65,16 @@ export interface PreparedLayer {
   readonly posesByJoint: ReadonlyMap<string, PreparedJointPose>;
   readonly wavesByJoint: ReadonlyMap<string, PreparedJointWaves>;
   readonly maskSet: ReadonlySet<string> | null;
-  /** `joint:property` pairs this layer animates; replacing blends touch nothing else. */
   readonly touched: ReadonlySet<string>;
 }
 
-/** Canonical map key for a `(jointId, property)` channel pair. */
 export const trackKey = (jointId: string, prop: JointTrack['property']): string =>
   `${jointId}:${prop}`;
 
-const appendGrouped = <T>(map: Map<string, T[]>, id: string, item: T): void => {
+const pushMap = <T>(map: Map<string, T[]>, id: string, item: T): void => {
   const list = map.get(id);
   if (list) list.push(item);
   else map.set(id, [item]);
-};
-
-interface PoseChannelBuckets {
-  readonly pos: Map<string, TransformKeyframe[]>;
-  readonly rot: Map<string, QuatKey[]>;
-  readonly scale: Map<string, TransformKeyframe[]>;
-  readonly joints: Set<string>;
-}
-
-const collectPoseKeyframe = (
-  pk: PoseKeyframe,
-  posesById: ReadonlyMap<string, MotionPose>,
-  buckets: PoseChannelBuckets,
-): void => {
-  const joints = posesById.get(pk.poseId)?.joints;
-  if (!joints) return;
-  for (const [jointId, entry] of Object.entries(joints)) {
-    const pos = entry.position;
-    const rot = entry.rotationDeg;
-    const scl = entry.scale;
-    if (pos) {
-      appendGrouped(buckets.pos, jointId, { time: pk.time, value: pos, curve: pk.curve });
-      buckets.joints.add(jointId);
-    }
-    if (rot) {
-      appendGrouped(buckets.rot, jointId, {
-        time: pk.time,
-        quat: quatFromEulerXyzDeg(rot),
-        curve: pk.curve,
-      });
-      buckets.joints.add(jointId);
-    }
-    if (scl) {
-      appendGrouped(buckets.scale, jointId, { time: pk.time, value: scl, curve: pk.curve });
-      buckets.joints.add(jointId);
-    }
-  }
 };
 
 /** Prepare authored pose position, rotation, and scale samplers once per layer. */
@@ -124,20 +85,37 @@ export const preparePoseChannels = (
   duration: number,
 ): ReadonlyMap<string, PreparedJointPose> => {
   if (poseKeys.length === 0) return new Map();
-  const buckets: PoseChannelBuckets = {
-    pos: new Map(),
-    rot: new Map(),
-    scale: new Map(),
-    joints: new Set(),
-  };
+  const posMap = new Map<string, TransformKeyframe[]>();
+  const rotMap = new Map<string, QuatKey[]>();
+  const scaleMap = new Map<string, TransformKeyframe[]>();
+  const joints = new Set<string>();
   for (const pk of [...poseKeys].sort((a, b) => a.time - b.time)) {
-    collectPoseKeyframe(pk, posesById, buckets);
+    const entryJoints = posesById.get(pk.poseId)?.joints;
+    if (!entryJoints) continue;
+    for (const [jointId, entry] of Object.entries(entryJoints)) {
+      if (entry.position) {
+        pushMap(posMap, jointId, { time: pk.time, value: entry.position, curve: pk.curve });
+        joints.add(jointId);
+      }
+      if (entry.rotationDeg) {
+        pushMap(rotMap, jointId, {
+          time: pk.time,
+          quat: quatFromEulerXyzDeg(entry.rotationDeg),
+          curve: pk.curve,
+        });
+        joints.add(jointId);
+      }
+      if (entry.scale) {
+        pushMap(scaleMap, jointId, { time: pk.time, value: entry.scale, curve: pk.curve });
+        joints.add(jointId);
+      }
+    }
   }
   const prepared = new Map<string, PreparedJointPose>();
-  for (const jointId of buckets.joints) {
-    const pos = buckets.pos.get(jointId);
-    const rot = buckets.rot.get(jointId);
-    const scl = buckets.scale.get(jointId);
+  for (const jointId of joints) {
+    const pos = posMap.get(jointId);
+    const rot = rotMap.get(jointId);
+    const scl = scaleMap.get(jointId);
     prepared.set(jointId, {
       ...(pos ? { position: prepareVec3Curve(pos, ZERO_VEC3, loop, duration) } : {}),
       ...(rot ? { rotation: prepareQuatCurve(rot, loop, duration) } : {}),
@@ -147,38 +125,24 @@ export const preparePoseChannels = (
   return prepared;
 };
 
-interface MutableJointWaves {
-  position?: PreparedWaveEntry[];
-  rotation?: PreparedWaveEntry[];
-  scale?: PreparedWaveEntry[];
-}
-
-const pushWaveEntry = (
-  byJoint: Map<string, MutableJointWaves>,
-  jointId: string,
-  prop: JointTrack['property'],
-  entry: PreparedWaveEntry,
-): void => {
-  let bucket = byJoint.get(jointId);
-  if (!bucket) {
-    bucket = {};
-    byJoint.set(jointId, bucket);
-  }
-  const list = bucket[prop];
-  if (list) list.push(entry);
-  else bucket[prop] = [entry];
-};
-
 /** Pre-index wave bindings by target `(jointId, property)` so unrelated waves are never evaluated. */
 export const prepareLayerWaves = (
   waves: readonly WaveTrackBinding[] | undefined,
 ): ReadonlyMap<string, PreparedJointWaves> => {
   if (!waves || waves.length === 0) return new Map();
-  const byJoint = new Map<string, MutableJointWaves>();
+  const byJoint = new Map<
+    string,
+    { position?: PreparedWaveEntry[]; rotation?: PreparedWaveEntry[]; scale?: PreparedWaveEntry[] }
+  >();
+  const add = (jointId: string, prop: JointTrack['property'], entry: PreparedWaveEntry) => {
+    let bucket = byJoint.get(jointId);
+    if (!bucket) byJoint.set(jointId, (bucket = {}));
+    (bucket[prop] ??= []).push(entry);
+  };
   for (const w of waves) {
     const scale = w.scale ?? 1;
     if (w.spec.kind !== 'flap') {
-      pushWaveEntry(byJoint, w.jointId, w.property, {
+      add(w.jointId, w.property, {
         spec: w.spec,
         axis: w.axis,
         scale,
@@ -188,7 +152,7 @@ export const prepareLayerWaves = (
       continue;
     }
     for (const liftJoint of ['pelvis', 'root'] as const) {
-      pushWaveEntry(byJoint, liftJoint, 'position', {
+      add(liftJoint, 'position', {
         spec: w.spec,
         axis: w.axis,
         scale,
@@ -196,10 +160,8 @@ export const prepareLayerWaves = (
         applyComLift: true,
       });
     }
-    const targetsLiftJoint =
-      (w.jointId === 'pelvis' || w.jointId === 'root') && w.property === 'position';
-    if (!targetsLiftJoint) {
-      pushWaveEntry(byJoint, w.jointId, w.property, {
+    if (!((w.jointId === 'pelvis' || w.jointId === 'root') && w.property === 'position')) {
+      add(w.jointId, w.property, {
         spec: w.spec,
         axis: w.axis,
         scale,
@@ -225,13 +187,7 @@ export const resolveTrackSource = (
   };
 };
 
-/**
- * The one rule deciding how authored rotation keys interpolate: a track with
- * any per-axis step of 120 degrees or more follows its declared Euler winding
- * (continuous Euler), otherwise keys blend by quaternion SLERP/Hermite.  The
- * compiler routes such tracks through the bake so every target reads the same
- * sampled path.
- */
+/** True when any adjacent rotation key pair changes by >= 120 degrees on any axis. */
 export const hasLargeEulerStep = (
   keys: readonly Pick<JointTrack['keys'][number], 'value'>[],
 ): boolean => {
@@ -240,53 +196,6 @@ export const hasLargeEulerStep = (
     if ([0, 1, 2].some((k) => Math.abs(b[k]! - a[k]!) >= 120)) return true;
   }
   return false;
-};
-
-interface PreparedEulerKey {
-  readonly time: number;
-  readonly value: Vec3;
-  readonly curve?: CurveSpec;
-}
-
-const sampleContinuousEulerQuat = (
-  sorted: readonly PreparedEulerKey[],
-  sample: TrackSample,
-): Quat => {
-  if (sorted.length === 0) return IDENTITY_QUAT;
-  const { index, progress } = keySample(sorted, sample);
-  const a = sorted[index]!;
-  if (progress === 0 || a.curve?.kind === 'step') return quatFromEulerXyzDeg(a.value);
-  const b = sorted[index + 1]!;
-  const eased = evaluateCurve(a.curve, progress);
-  return quatFromEulerXyzDeg([
-    a.value[0] + (b.value[0] - a.value[0]) * eased,
-    a.value[1] + (b.value[1] - a.value[1]) * eased,
-    a.value[2] + (b.value[2] - a.value[2]) * eased,
-  ]);
-};
-
-const prepareRotationTrack = (track: JointTrack, loop: boolean, duration: number): QuatSampler => {
-  const sorted: readonly PreparedEulerKey[] = track.keys
-    .map((k) => {
-      const val = k.value;
-      return { time: k.time, value: [val[0], val[1], val[2]] as Vec3, curve: k.curve };
-    })
-    .sort((a, b) => a.time - b.time);
-  if (hasLargeEulerStep(sorted)) {
-    const directClock = trackClock(duration, loop);
-    const mirroredClock = trackClock(duration, loop, true);
-    return (time, antiphase) =>
-      sampleContinuousEulerQuat(sorted, (antiphase ? mirroredClock : directClock).sample(time));
-  }
-  return prepareQuatCurve(
-    sorted.map((k) => ({
-      time: k.time,
-      quat: quatFromEulerXyzDeg(k.value),
-      curve: k.curve,
-    })),
-    loop,
-    duration,
-  );
 };
 
 /** Prepare immutable per-joint position, rotation, and scale samplers once per layer. */
@@ -301,10 +210,60 @@ export const prepareJointTrackSamplers = (
   const rotationsByKey = new Map<string, QuatSampler>();
   for (const [key, track] of tracks) {
     if (track.property === 'rotation') {
-      rotationsByKey.set(key, prepareRotationTrack(track, loop, duration));
+      const sorted: readonly {
+        readonly time: number;
+        readonly value: Vec3;
+        readonly curve?: CurveSpec;
+      }[] = track.keys
+        .map((k) => ({
+          time: k.time,
+          value: [k.value[0], k.value[1], k.value[2]] as Vec3,
+          curve: k.curve,
+        }))
+        .sort((a, b) => a.time - b.time);
+      if (hasLargeEulerStep(sorted)) {
+        const directClock = trackClock(duration, loop);
+        const mirroredClock = trackClock(duration, loop, true);
+        rotationsByKey.set(key, (time, antiphase) => {
+          if (sorted.length === 0) return IDENTITY_QUAT;
+          const { index, progress } = keySample(
+            sorted,
+            (antiphase ? mirroredClock : directClock).sample(time),
+          );
+          const a = sorted[index]!;
+          if (progress === 0 || a.curve?.kind === 'step') return quatFromEulerXyzDeg(a.value);
+          const b = sorted[index + 1]!;
+          const eased = evaluateCurve(a.curve, progress);
+          return quatFromEulerXyzDeg([
+            a.value[0] + (b.value[0] - a.value[0]) * eased,
+            a.value[1] + (b.value[1] - a.value[1]) * eased,
+            a.value[2] + (b.value[2] - a.value[2]) * eased,
+          ]);
+        });
+      } else {
+        rotationsByKey.set(
+          key,
+          prepareQuatCurve(
+            sorted.map((k) => ({
+              time: k.time,
+              quat: quatFromEulerXyzDeg(k.value),
+              curve: k.curve,
+            })),
+            loop,
+            duration,
+          ),
+        );
+      }
     } else {
-      const fallback = track.property === 'position' ? ZERO_VEC3 : ONE_VEC3;
-      vec3ByKey.set(key, prepareVec3Curve(track.keys, fallback, loop, duration));
+      vec3ByKey.set(
+        key,
+        prepareVec3Curve(
+          track.keys,
+          track.property === 'position' ? ZERO_VEC3 : ONE_VEC3,
+          loop,
+          duration,
+        ),
+      );
     }
   }
   const byJoint = new Map<string, PreparedJointTracks>();
@@ -329,11 +288,10 @@ export const samplePreparedTracks = (
   if (!entry) return { position: ZERO_VEC3, rotation: IDENTITY_QUAT, scale: ONE_VEC3 };
   const rawPos = entry.position ? entry.position(time, entry.antiphase) : ZERO_VEC3;
   const rawRot = entry.rotation ? entry.rotation(time, entry.antiphase) : IDENTITY_QUAT;
-  const scl = entry.scale ? entry.scale(time, entry.antiphase) : ONE_VEC3;
   return {
     position: entry.mirrored ? [-rawPos[0], rawPos[1], rawPos[2]] : rawPos,
     rotation: entry.mirrored ? mirrorQuatAcrossX(rawRot) : rawRot,
-    scale: scl,
+    scale: entry.scale ? entry.scale(time, entry.antiphase) : ONE_VEC3,
   };
 };
 
@@ -350,10 +308,7 @@ const evalWaveEntries = (
   time: number,
   duration: number,
 ): { readonly vec: Vec3; readonly comLift: number } => {
-  let x = 0;
-  let y = 0;
-  let z = 0;
-  let comLift = 0;
+  let [x, y, z, comLift] = [0, 0, 0, 0];
   for (const entry of entries) {
     const sample = evaluateWave(entry.spec, time, duration);
     if (entry.applyComLift) comLift += sample.comLift;
@@ -372,26 +327,22 @@ export const applyPreparedWaves = (
   time: number,
   dur: number,
   acc: { position: Vec3; rotation: Quat; scale: Vec3 },
-): {
-  readonly position: Vec3;
-  readonly rotation: Quat;
-  readonly scale: Vec3;
-} => {
+): { readonly position: Vec3; readonly rotation: Quat; readonly scale: Vec3 } => {
   if (!jointWaves) return acc;
-  let position = acc.position;
-  let rotation = acc.rotation;
-  let scale = acc.scale;
+  let { position, rotation, scale } = acc;
   if (jointWaves.position) {
-    const posWave = evalWaveEntries(jointWaves.position, time, dur);
-    position = add3(position, [posWave.vec[0], posWave.vec[1] + posWave.comLift, posWave.vec[2]]);
+    const w = evalWaveEntries(jointWaves.position, time, dur);
+    position = add3(position, [w.vec[0], w.vec[1] + w.comLift, w.vec[2]]);
   }
   if (jointWaves.rotation) {
-    const rotWave = evalWaveEntries(jointWaves.rotation, time, dur);
-    rotation = mulQuat(rotation, quatFromEulerXyzDeg(rotWave.vec));
+    rotation = mulQuat(
+      rotation,
+      quatFromEulerXyzDeg(evalWaveEntries(jointWaves.rotation, time, dur).vec),
+    );
   }
   if (jointWaves.scale) {
-    const sclWave = evalWaveEntries(jointWaves.scale, time, dur);
-    scale = mul3(scale, [1 + sclWave.vec[0], 1 + sclWave.vec[1], 1 + sclWave.vec[2]]);
+    const w = evalWaveEntries(jointWaves.scale, time, dur).vec;
+    scale = mul3(scale, [1 + w[0], 1 + w[1], 1 + w[2]]);
   }
   return { position, rotation, scale };
 };

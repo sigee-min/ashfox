@@ -1,7 +1,6 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import {
   isStrokedBadge,
-  type StrokedBadgeVariant,
   type BadgeGlyph,
   type BadgeVariant,
   type Point,
@@ -15,60 +14,21 @@ import {
   segmentDistSq,
 } from './sdfPrimitives';
 
-const sdHeartN = (px: number, py: number): number => {
-  const x = Math.abs(px);
-  const y = 0.58 - py * 0.72;
-  if (y + x > 1) return Math.hypot(x - 0.25, y - 0.75) - Math.SQRT2 * 0.25;
-  const d1 = Math.hypot(x, y - 1);
-  const d2 = Math.hypot(x - 0.5 * Math.max(x + y, 0), y - 0.5 * Math.max(x + y, 0));
-  return Math.min(d1, d2) * Math.sign(x - y);
-};
+type Segment = readonly [number, number, number, number];
 
 const sdShieldN = (px: number, py: number): number => {
   const x = Math.abs(px);
   if (py < -0.92) return Math.hypot(Math.max(0, x - 0.92), -0.92 - py);
-  const topD = -0.92 - py;
   const t = clamp01((py + 0.92) / 1.88);
   const widthAtY = 0.92 * (1 - 0.14 * t - 0.86 * t * t * t);
-  const sideD = (x - widthAtY) * 0.85;
-  const tipD = py - 0.96;
-  return Math.max(topD, Math.max(sideD, tipD));
+  return Math.max(-0.92 - py, (x - widthAtY) * 0.85, py - 0.96);
 };
 
-const sdCrestN = (px: number, py: number): number => {
-  const base = sdShieldN(px, py);
-  const notchL = Math.hypot(Math.abs(px) - 0.95, py + 0.62) - 0.22;
-  return Math.max(base, -notchL);
-};
-
-const sdHexN = (px: number, py: number): number => {
-  const x = Math.abs(px);
-  const y = Math.abs(py);
-  const dot = 0.8660254 * x + 0.5 * y;
-  return Math.max(dot, y) - 0.866;
-};
-
-const sdOctagonN = (px: number, py: number): number => {
-  const x = Math.abs(px);
-  const y = Math.abs(py);
-  return Math.max(x, y, (x + y) * Math.SQRT1_2 * 0.92) - 0.88;
-};
-
-const sdDropN = (px: number, py: number): number => {
-  const t = clamp01((py + 0.95) / 1.9);
-  const r = 0.72 * Math.sin(t * Math.PI * 0.76);
-  const cx = Math.abs(px) - r;
-  return Math.max(cx, Math.abs(py) - 0.92) * 0.85;
-};
-
-const sdFlameN = (px: number, py: number): number => {
-  const lean = 0.14 * Math.sin((py + 0.9) * 2.2);
-  const main = sdDropN(px - lean, py);
-  const lick = sdSegment(px, py, 0.25, 0.45, 0.55, -0.35) - 0.18;
-  return Math.min(main, lick);
-};
-
-type Segment = readonly [number, number, number, number];
+const sdDropN = (px: number, py: number): number =>
+  Math.max(
+    Math.abs(px) - 0.72 * Math.sin(clamp01((py + 0.95) / 1.9) * Math.PI * 0.76),
+    Math.abs(py) - 0.92,
+  ) * 0.85;
 
 const GLYPH_SEGMENTS: Readonly<Record<BadgeGlyph, readonly Segment[]>> = {
   '0': [
@@ -167,24 +127,6 @@ const CHEVRON_SEGMENTS: readonly Segment[] = [
   [-0.68, -0.42, 0, 0.42],
   [0, 0.42, 0.68, -0.42],
 ];
-
-const strokeSegments = (variant: StrokedBadgeVariant, text?: BadgeGlyph): readonly Segment[] =>
-  variant === 'glyph' ? GLYPH_SEGMENTS[text ?? '1'] : CHEVRON_SEGMENTS;
-
-const normalizedStroke = (scale: number, stroke?: number): number =>
-  (stroke ?? scale * 0.24) / Math.max(1e-4, scale);
-
-const prepareStrokedBadge =
-  (segments: readonly Segment[], strokeNorm: number) =>
-  (px: number, py: number): number => {
-    let minSq = Infinity;
-    for (const [ax, ay, bx, by] of segments) {
-      const dSq = segmentDistSq(px, py, ax, ay, bx, by);
-      if (dSq < minSq) minSq = dSq;
-    }
-    return Math.sqrt(minSq) - strokeNorm;
-  };
-
 const CROWN_PTS: readonly Point[] = [
   [-0.9, 0.7],
   [-0.95, -0.45],
@@ -194,7 +136,6 @@ const CROWN_PTS: readonly Point[] = [
   [0.95, -0.45],
   [0.9, 0.7],
 ];
-
 const ARROW_PTS: readonly Point[] = [
   [-0.9, -0.26],
   [0.05, -0.26],
@@ -204,7 +145,6 @@ const ARROW_PTS: readonly Point[] = [
   [0.05, 0.26],
   [-0.9, 0.26],
 ];
-
 const BOLT_PTS: readonly Point[] = [
   [0.18, -0.95],
   [-0.52, 0.08],
@@ -214,39 +154,8 @@ const BOLT_PTS: readonly Point[] = [
   [0.02, -0.12],
 ];
 
-const sdFilledBadgeN = (
-  variant: Exclude<BadgeVariant, StrokedBadgeVariant>,
-  u: number,
-  v: number,
-): number => {
-  if (variant === 'diamond') return (Math.abs(u) + Math.abs(v) - 0.95) * Math.SQRT1_2;
-  if (variant === 'hex') return sdHexN(u, v);
-  if (variant === 'octagon') return sdOctagonN(u, v);
-  if (variant === 'shield') return sdShieldN(u, v);
-  if (variant === 'crest') return sdCrestN(u, v);
-  if (variant === 'heart') return sdHeartN(u, v);
-  if (variant === 'drop') return sdDropN(u, v);
-  if (variant === 'flame') return sdFlameN(u, v);
-  if (variant === 'arrow') return sdPolygon(u, v, ARROW_PTS);
-  if (variant === 'bolt') return sdPolygon(u, v, BOLT_PTS);
-  if (variant === 'crown') return sdPolygon(u, v, CROWN_PTS);
-  if (variant === 'cross') {
-    return Math.min(sdRoundedBox(u, v, 0.88, 0.3, 0.08), sdRoundedBox(u, v, 0.3, 0.88, 0.08));
-  }
-  const d1 = Math.hypot(u + 0.62, v) - 1.12;
-  const d2 = Math.hypot(u - 0.62, v) - 1.12;
-  return Math.max(d1, d2);
-};
-
-const segmentHalfExtents = (segments: readonly Segment[]): Point => {
-  let u = 0;
-  let v = 0;
-  for (const [ax, ay, bx, by] of segments) {
-    u = Math.max(u, Math.abs(ax), Math.abs(bx));
-    v = Math.max(v, Math.abs(ay), Math.abs(by));
-  }
-  return [u, v];
-};
+const normalizedStroke = (scale: number, stroke?: number): number =>
+  (stroke ?? scale * 0.24) / Math.max(1e-4, scale);
 
 /** Encloses the badge SDF's coverage level set in world-space pixel units. */
 export const badgeHalfExtents = (
@@ -256,7 +165,18 @@ export const badgeHalfExtents = (
   const scale = Math.min(rx, ry);
   const haloNorm = coverageHalo / scale;
   const stroked = isStrokedBadge(variant);
-  const [u, v] = stroked ? segmentHalfExtents(strokeSegments(variant, text)) : [1, 1];
+  let u = 1;
+  let v = 1;
+  if (stroked) {
+    u = 0;
+    v = 0;
+    for (const [ax, ay, bx, by] of variant === 'glyph'
+      ? GLYPH_SEGMENTS[text ?? '1']
+      : CHEVRON_SEGMENTS) {
+      u = Math.max(u, Math.abs(ax), Math.abs(bx));
+      v = Math.max(v, Math.abs(ay), Math.abs(by));
+    }
+  }
   // Filled badges fit the unit box. Outside it their approximate distances
   // grow by at least half the displacement along an exceeded axis.
   const pad = stroked ? normalizedStroke(scale, stroke) + haloNorm : 2 * haloNorm;
@@ -264,7 +184,6 @@ export const badgeHalfExtents = (
   const y = (v + pad) * ry;
   if (rotation % 180 === 0) return [x, y];
   if (rotation % 90 === 0) return [y, x];
-  // The scaled box fits a circle of this radius at every rotation.
   const radius = Math.hypot(x, y);
   return [radius, radius];
 };
@@ -282,14 +201,80 @@ export const prepareBadgeSdf = (
 ): ((px: number, py: number) => number) => {
   const rot = prepareRotation(rotationDeg);
   const scale = Math.min(rx, ry);
-  const evaluate = isStrokedBadge(variant)
-    ? prepareStrokedBadge(strokeSegments(variant, text), normalizedStroke(scale, stroke))
-    : (u: number, v: number) => sdFilledBadgeN(variant, u, v);
+  const stroked = isStrokedBadge(variant);
+  const segments = stroked
+    ? variant === 'glyph'
+      ? GLYPH_SEGMENTS[text ?? '1']
+      : CHEVRON_SEGMENTS
+    : [];
+  const strokeNorm = stroked ? normalizedStroke(scale, stroke) : 0;
   return (px, py) => {
     const dx = px - cx;
     const dy = py - cy;
-    const lx = rot.rotated ? dx * rot.cos - dy * rot.sin : dx;
-    const ly = rot.rotated ? dx * rot.sin + dy * rot.cos : dy;
-    return evaluate(lx / rx, ly / ry) * scale;
+    const u = (rot.rotated ? dx * rot.cos - dy * rot.sin : dx) / rx;
+    const v = (rot.rotated ? dx * rot.sin + dy * rot.cos : dy) / ry;
+    if (stroked) {
+      let minSq = Infinity;
+      for (const [ax, ay, bx, by] of segments) {
+        const dSq = segmentDistSq(u, v, ax, ay, bx, by);
+        if (dSq < minSq) minSq = dSq;
+      }
+      return (Math.sqrt(minSq) - strokeNorm) * scale;
+    }
+    let d: number;
+    switch (variant) {
+      case 'diamond':
+        d = (Math.abs(u) + Math.abs(v) - 0.95) * Math.SQRT1_2;
+        break;
+      case 'hex':
+        d = Math.max(0.8660254 * Math.abs(u) + 0.5 * Math.abs(v), Math.abs(v)) - 0.866;
+        break;
+      case 'octagon': {
+        const ax = Math.abs(u);
+        const ay = Math.abs(v);
+        d = Math.max(ax, ay, (ax + ay) * Math.SQRT1_2 * 0.92) - 0.88;
+        break;
+      }
+      case 'shield':
+        d = sdShieldN(u, v);
+        break;
+      case 'crest':
+        d = Math.max(sdShieldN(u, v), -(Math.hypot(Math.abs(u) - 0.95, v + 0.62) - 0.22));
+        break;
+      case 'heart': {
+        const hx = Math.abs(u);
+        const hy = 0.58 - v * 0.72;
+        if (hy + hx > 1) d = Math.hypot(hx - 0.25, hy - 0.75) - Math.SQRT2 * 0.25;
+        else {
+          const k = 0.5 * Math.max(hx + hy, 0);
+          d = Math.min(Math.hypot(hx, hy - 1), Math.hypot(hx - k, hy - k)) * Math.sign(hx - hy);
+        }
+        break;
+      }
+      case 'drop':
+        d = sdDropN(u, v);
+        break;
+      case 'flame':
+        d = Math.min(
+          sdDropN(u - 0.14 * Math.sin((v + 0.9) * 2.2), v),
+          sdSegment(u, v, 0.25, 0.45, 0.55, -0.35) - 0.18,
+        );
+        break;
+      case 'arrow':
+        d = sdPolygon(u, v, ARROW_PTS);
+        break;
+      case 'bolt':
+        d = sdPolygon(u, v, BOLT_PTS);
+        break;
+      case 'crown':
+        d = sdPolygon(u, v, CROWN_PTS);
+        break;
+      case 'cross':
+        d = Math.min(sdRoundedBox(u, v, 0.88, 0.3, 0.08), sdRoundedBox(u, v, 0.3, 0.88, 0.08));
+        break;
+      default:
+        d = Math.max(Math.hypot(u + 0.62, v) - 1.12, Math.hypot(u - 0.62, v) - 1.12);
+    }
+    return d * scale;
   };
 };

@@ -21,7 +21,7 @@ export const BADGE_VARIANTS = Object.freeze([
 export type BadgeVariant = (typeof BADGE_VARIANTS)[number];
 
 const STROKED_BADGES = ['glyph', 'chevron'] as const satisfies readonly BadgeVariant[];
-export type StrokedBadgeVariant = (typeof STROKED_BADGES)[number];
+type StrokedBadgeVariant = (typeof STROKED_BADGES)[number];
 export const isStrokedBadge = (variant: BadgeVariant): variant is StrokedBadgeVariant =>
   STROKED_BADGES.some((name) => name === variant);
 
