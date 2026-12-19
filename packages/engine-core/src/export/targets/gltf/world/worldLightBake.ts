@@ -330,7 +330,7 @@ const fillBrickCell = (
  * Derives a deterministic haloed `VoxelGiBrick` from occupied voxels, actual subvoxel coverage,
  * foliage transmittance, linear albedo, and #3034 emission records.
  */
-export const bakeChunkGiBrick = (
+const bakeChunkGiBrick = (
   vol: ChunkVoxelVolume,
   product: WorldProduct,
   options: {
