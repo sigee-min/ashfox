@@ -4,27 +4,27 @@
     "balanced": {
       "blockerTaps": 4,
       "filterTaps": 8,
-      "shaftSteps": 8,
-      "shaftScale": 0.5,
-      "depthAtlasScale": 0.5,
+      "shaftSteps": 6,
+      "shaftScale": 0.25,
+      "depthAtlasScale": 0.25,
       "maxPenumbraTexels": 6,
       "cloudLayers": 2
     },
     "high": {
       "blockerTaps": 8,
       "filterTaps": 12,
-      "shaftSteps": 12,
-      "shaftScale": 0.5,
-      "depthAtlasScale": 0.5,
+      "shaftSteps": 8,
+      "shaftScale": 0.25,
+      "depthAtlasScale": 0.25,
       "maxPenumbraTexels": 8,
       "cloudLayers": 2
     },
     "ultra": {
       "blockerTaps": 12,
       "filterTaps": 16,
-      "shaftSteps": 16,
-      "shaftScale": 0.5,
-      "depthAtlasScale": 0.5,
+      "shaftSteps": 12,
+      "shaftScale": 0.25,
+      "depthAtlasScale": 0.25,
       "maxPenumbraTexels": 12,
       "cloudLayers": 3
     }

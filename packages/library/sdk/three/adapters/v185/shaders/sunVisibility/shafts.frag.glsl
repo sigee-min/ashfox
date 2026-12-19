@@ -50,7 +50,7 @@ void main() {
     gl_FragColor = vec4(0.0, 0.0, 0.0, linearDepthM);
     return;
   }
-  vec3 camPos = (uCameraMatrixWorld * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+  vec3 camPos = uCameraMatrixWorld[3].xyz;
   vec3 farWorld = ashfoxReconstructWorldPos(vUv, rawDepth);
   vec3 rayVec = farWorld - camPos;
   float rayLen = max(length(rayVec), 0.0001);
@@ -60,21 +60,35 @@ void main() {
   vec3 sunDir = normalize(uAshfoxSunVisDir.xyz);
   float cosTheta = dot(rayDir, sunDir);
   float phase = ashfoxSunVisHgPhase(cosTheta, anisotropy);
+  if (phase <= 0.0001) {
+    gl_FragColor = vec4(0.0, 0.0, 0.0, linearDepthM);
+    return;
+  }
+  float cloudTrans = 1.0;
+  if (uAshfoxCloudShadow.y > 0.001 && uAshfoxCloudShadow.z > 0.001) {
+    int cloudLayers = int(uAshfoxCloudWind.w + 0.5);
+    vec3 cloudMidPos = camPos + rayDir * (marchDist * 0.5);
+    cloudTrans = ashfoxSunVisCloudTransmittance(
+      cloudMidPos,
+      sunDir,
+      uAshfoxCloudShadow.x,
+      uAshfoxCloudShadow.y,
+      uAshfoxCloudShadow.z,
+      uAshfoxCloudWind.z,
+      uAshfoxCloudShadow.w,
+      uAshfoxCloudWind.xy,
+      cloudLayers
+    );
+    if (cloudTrans <= 0.0001) {
+      gl_FragColor = vec4(0.0, 0.0, 0.0, linearDepthM);
+      return;
+    }
+  }
   float stepLen = marchDist / float(steps);
   float jitter = ashfoxShaftIgn(gl_FragCoord.xy);
-  int cloudLayers = int(uAshfoxCloudWind.w + 0.5);
-  vec3 cloudMidPos = camPos + rayDir * (marchDist * 0.5);
-  float cloudTrans = ashfoxSunVisCloudTransmittance(
-    cloudMidPos,
-    sunDir,
-    uAshfoxCloudShadow.x,
-    uAshfoxCloudShadow.y,
-    uAshfoxCloudShadow.z,
-    uAshfoxCloudWind.z,
-    uAshfoxCloudShadow.w,
-    uAshfoxCloudWind.xy,
-    cloudLayers
-  );
+  // Hoist loop-invariant Beer-Lambert transmittance and scattering weight out of the raymarch loop.
+  float stepTrans = exp(-max(extinction, 0.0) * max(stepLen, 0.0));
+  float stepWeight = clamp(cloudTrans, 0.0, 1.0) * max(phase, 0.0) * (1.0 - stepTrans);
 
   float invCount = 1.0 / float(max(cascadeCount, 1));
   int curIdx = -1;
@@ -111,9 +125,8 @@ void main() {
         sunVis = p.z - curBias <= texture2D(uAshfoxSunDepthAtlas, atlasUv).r ? 1.0 : 0.0;
       }
     }
-    vec2 stepRes = ashfoxSunVisShaftStep(sunVis, cloudTrans, phase, extinction, stepLen, viewTrans);
-    scatterAcc += stepRes.x;
-    viewTrans = stepRes.y;
+    scatterAcc += viewTrans * sunVis * stepWeight;
+    viewTrans *= stepTrans;
   }
 
   vec3 radiance = uAshfoxSunVisSunColor * scatterAcc * daylightGate;

@@ -114,9 +114,9 @@ namespace Ashfox.Sdk.SunVisibility
             {
                 switch (tier)
                 {
-                    case "balanced": return new SunVisibilityTierSpec(4, 8, 8, 0.5f, 0.5f, 6f, 2);
-                    case "high": return new SunVisibilityTierSpec(8, 12, 12, 0.5f, 0.5f, 8f, 2);
-                    case "ultra": return new SunVisibilityTierSpec(12, 16, 16, 0.5f, 0.5f, 12f, 3);
+                    case "balanced": return new SunVisibilityTierSpec(4, 8, 6, 0.25f, 0.25f, 6f, 2);
+                    case "high": return new SunVisibilityTierSpec(8, 12, 8, 0.25f, 0.25f, 8f, 2);
+                    case "ultra": return new SunVisibilityTierSpec(12, 16, 12, 0.25f, 0.25f, 12f, 3);
                     case "mobile": return new SunVisibilityTierSpec(0, 0, 0, 0f, 0f, 0f, 1);
                     default: throw new ArgumentOutOfRangeException(nameof(tier), $"sunVisibility: unknown quality tier '{tier}'");
                 }

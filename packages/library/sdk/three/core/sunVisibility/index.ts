@@ -189,7 +189,7 @@ export class SunVisibilityPass {
     { length: SUN_VIS_MAX_CASCADES },
     () => null,
   );
-  private readonly verifiedSrcMaps = new WeakSet<THREE.RenderTarget>();
+  private readonly srcFbos = new WeakMap<THREE.RenderTarget, WebGLFramebuffer>();
   private readonly verifiedSceneMaps = new WeakSet<THREE.RenderTarget>();
   private depthSyncCount = 0;
   private shaftRenderCount = 0;
@@ -493,8 +493,14 @@ export class SunVisibilityPass {
     const prevTarget = renderer.getRenderTarget();
     const prevFace = renderer.getActiveCubeFace();
     const prevMip = renderer.getActiveMipmapLevel();
-    const prevRead = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-    const prevDraw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+    const prevFbo = prevTarget
+      ? (this.srcFbos.get(prevTarget) ??
+        (gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null))
+      : null;
+    if (prevTarget && prevFbo && !this.srcFbos.has(prevTarget)) {
+      this.srcFbos.set(prevTarget, prevFbo);
+    }
+    let switchedTarget = false;
     try {
       for (let i = 0; i < count; i++) {
         const srcMap = csm.lights[i]!.shadow.map;
@@ -502,38 +508,38 @@ export class SunVisibilityPass {
         const need =
           !this.depthSyncedOnce || this.syncedMaps[i] !== srcMap || (dirtyMask & (1 << i)) !== 0;
         if (!need) continue;
-        renderer.setRenderTarget(srcMap);
-        const srcFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-        if (!srcFbo) continue;
+        let srcFbo = this.srcFbos.get(srcMap) ?? null;
+        if (!srcFbo) {
+          renderer.setRenderTarget(srcMap);
+          switchedTarget = true;
+          const candidate = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+          if (!candidate) continue;
+          if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) continue;
+          this.srcFbos.set(srcMap, candidate);
+          srcFbo = candidate;
+        }
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, srcFbo);
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.atlasFbo);
-        let ready = this.verifiedSrcMaps.has(srcMap);
-        if (!ready) {
-          ready = gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
-          if (ready) this.verifiedSrcMaps.add(srcMap);
-        }
-        if (ready) {
-          const dstX = i * this.atlasTileSize;
-          gl.blitFramebuffer(
-            0,
-            0,
-            srcMap.width,
-            srcMap.height,
-            dstX,
-            0,
-            dstX + this.atlasTileSize,
-            this.atlasTileSize,
-            gl.DEPTH_BUFFER_BIT,
-            gl.NEAREST,
-          );
-          this.syncedMaps[i] = srcMap;
-          synced += 1;
-        }
+        const dstX = i * this.atlasTileSize;
+        gl.blitFramebuffer(
+          0,
+          0,
+          srcMap.width,
+          srcMap.height,
+          dstX,
+          0,
+          dstX + this.atlasTileSize,
+          this.atlasTileSize,
+          gl.DEPTH_BUFFER_BIT,
+          gl.NEAREST,
+        );
+        this.syncedMaps[i] = srcMap;
+        synced += 1;
       }
     } finally {
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, prevRead);
-      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, prevDraw);
-      renderer.setRenderTarget(prevTarget, prevFace, prevMip);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, prevFbo);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, prevFbo);
+      if (switchedTarget) renderer.setRenderTarget(prevTarget, prevFace, prevMip);
     }
     if (synced > 0) {
       this.depthSyncedOnce = true;
