@@ -35,6 +35,9 @@ Shader "Ashfox/WorldWater"
         _FogDensity ("Fog Density", Float) = 0.0012
         _HasDepthTex ("Use Camera Depth", Float) = 0
         _HasOpaqueTex ("Use Camera Opaque Color", Float) = 0
+        _HasExternalSsr ("Use External SSR", Float) = 0
+        _SsrColorMap ("External SSR Texture", 2D) = "black" {}
+        _SsrWeight ("External SSR Weight", Range(0, 1)) = 1.0
         _AshfoxHasSkyExposure ("Has Sky Exposure", Float) = 0
     }
             // Shared by both SubShaders. The surface is one opaque forward pass drawn after opaques: it
@@ -49,6 +52,7 @@ Shader "Ashfox/WorldWater"
             sampler2D _CameraDepthTexture;
             sampler2D _CameraOpaqueTexture;
             sampler2D _AshfoxWaterGrab;
+            sampler2D _SsrColorMap;
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _RippleMap_ST;
@@ -84,6 +88,8 @@ Shader "Ashfox/WorldWater"
                 float _FogDensity;
                 float _HasDepthTex;
                 float _HasOpaqueTex;
+                float _HasExternalSsr;
+                float _SsrWeight;
                 float _AshfoxHasSkyExposure;
             CBUFFER_END
 
@@ -340,6 +346,20 @@ Shader "Ashfox/WorldWater"
                 return mul(unity_CameraToWorld, float4(view.xyz / view.w, 1.0)).xyz;
             }
 
+            bool waterUvInside(float2 uv, float margin)
+            {
+                return uv.x > margin && uv.x < 1.0 - margin && uv.y > margin && uv.y < 1.0 - margin;
+            }
+
+            bool waterRawDepthValid(float rawDepth)
+            {
+                #if defined(UNITY_REVERSED_Z)
+                    return rawDepth > 0.000001 && rawDepth <= 1.0;
+                #else
+                    return rawDepth >= 0.0 && rawDepth < 0.999999;
+                #endif
+            }
+
             // Scene colour captured after opaques: source 2 = Built-in named GrabPass, otherwise the URP
             // camera opaque texture. Neither has mips, so an explicit LOD keeps the branch gradient-free.
             float3 ashfoxWaterSceneSample(float2 screenUv, float sceneSource)
@@ -432,15 +452,29 @@ Shader "Ashfox/WorldWater"
                 float3 bedWorldPos = i.worldPos - float3(0.0, depth, 0.0);
                 if (_HasDepthTex > 0.5) {
                     float centerDepth = SAMPLE_DEPTH_TEXTURE(_CameraDepthTexture, screenUv);
-                    float3 centerBed = waterScenePosition(screenUv, centerDepth);
                     float viewZ = -mul(UNITY_MATRIX_V, float4(i.worldPos, 1.0)).z;
-                    depth = max(0.0, -mul(UNITY_MATRIX_V, float4(centerBed, 1.0)).z - viewZ);
+                    bool centerValid = waterRawDepthValid(centerDepth);
+                    float3 centerBed = centerValid ? waterScenePosition(screenUv, centerDepth) : i.worldPos;
+                    float centerBedZ = -mul(UNITY_MATRIX_V, float4(centerBed, 1.0)).z;
+                    depth = (centerValid && centerBedZ >= viewZ - 0.025) ? max(0.0, centerBedZ - viewZ) : 0.0;
                     float thickness = unity_OrthoParams.w > 0.5 ? depth : depth * dist / max(viewZ, 0.0001);
-                    float2 offsetPx = ashfoxWaterRefractOffset(tangN, thickness, _Refraction * lerp(1.0, 0.75, fallMask), 24.0);
-                    float2 refrUv = clamp(screenUv + offsetPx / _ScreenParams.xy, 0.002, 0.998);
-                    float3 refrBed = waterScenePosition(refrUv, SAMPLE_DEPTH_TEXTURE(_CameraDepthTexture, refrUv));
-                    bool validRefr = -mul(UNITY_MATRIX_V, float4(refrBed, 1.0)).z >= viewZ - 0.015;
-                    safeRefrUv = validRefr ? refrUv : screenUv;
+                    float3 waveDelta = N - surfN;
+                    float3 refrNormal = isVert < 0.35
+                        ? normalize(float3(waveDelta.x, max(abs(N.y), 0.15), waveDelta.z))
+                        : tangN;
+                    float2 offsetPx = ashfoxWaterRefractOffset(refrNormal, thickness, _Refraction * lerp(1.0, 0.75, fallMask), 24.0);
+                    float2 refrUvRaw = screenUv + offsetPx / _ScreenParams.xy;
+                    bool validRefr = false;
+                    float3 refrBed = centerBed;
+                    if (dot(offsetPx, offsetPx) > 0.0 && waterUvInside(refrUvRaw, 0.002)) {
+                        float refrRawDepth = SAMPLE_DEPTH_TEXTURE(_CameraDepthTexture, refrUvRaw);
+                        if (waterRawDepthValid(refrRawDepth)) {
+                            refrBed = waterScenePosition(refrUvRaw, refrRawDepth);
+                            float refrViewZ = -mul(UNITY_MATRIX_V, float4(refrBed, 1.0)).z;
+                            validRefr = refrViewZ > 0.0 && refrViewZ < 1000000.0 && refrViewZ >= viewZ - 0.015;
+                        }
+                    }
+                    safeRefrUv = validRefr ? refrUvRaw : screenUv;
                     bedWorldPos = validRefr ? refrBed : centerBed;
                 }
                 float2 opticalDepths = waterOpticalDepths(i.worldPos, bedWorldPos);
@@ -485,7 +519,12 @@ Shader "Ashfox/WorldWater"
 
                 float3 reflDir = reflect(-V, N);
                 reflDir.y = max(reflDir.y, 0.03);
-                float3 skyReflCol = ashfoxWaterSkyFallback(reflDir, L, _HorizonColor.rgb, _SkyColor.rgb, _SunColor.rgb);
+                // Pure sky horizon-to-zenith env miss (zero duplicate sun lobe; GGX sun specular added once below).
+                float3 skyReflCol = lerp(_HorizonColor.rgb, _SkyColor.rgb, pow(clamp(reflDir.y, 0.0, 1.0), 0.55));
+                if (_HasExternalSsr > 0.5) {
+                    float4 ssrSample = tex2Dlod(_SsrColorMap, float4(screenUv, 0.0, 0.0));
+                    skyReflCol = lerp(skyReflCol, ssrSample.rgb, saturate(ssrSample.a * _SsrWeight));
+                }
                 float3 reflCol = skyReflCol * reflAccess;
                 float surfaceAlpha = ashfoxWaterSurfaceAlpha(transmit, reflWeight, _MinAlpha);
                 float3 col = ashfoxWaterComposite(body, reflCol, transmit, reflWeight, surfaceAlpha, hasSceneColor);

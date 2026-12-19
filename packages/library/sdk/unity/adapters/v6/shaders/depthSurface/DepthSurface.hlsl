@@ -1,0 +1,42 @@
+#ifndef ASHFOX_DEPTH_SURFACE_INCLUDED
+#define ASHFOX_DEPTH_SURFACE_INCLUDED
+
+// Unity 6 Look P2-C producer include (depth-writing POM + water refraction/SSR handoff).
+
+float ashfoxDsPomEffectiveSteps(float baseSteps)
+{
+    if (baseSteps <= 0.0) return 0.0;
+    if (baseSteps <= 6.0) return 12.0;
+    if (baseSteps <= 8.0) return 20.0;
+    return 32.0;
+}
+
+float ashfoxDsPomDepthOffsetM(float hitNorm, float depthM, float nDotV)
+{
+    float h = clamp(hitNorm, 0.0, 1.0);
+    float d = max(depthM, 0.0);
+    if (h <= 0.0 || d <= 0.0) return 0.0;
+    return min(h * d / max(nDotV, 0.15), min(d * 4.0, 0.25));
+}
+
+float ashfoxDsPomProjectedDepth(float viewZ, float deltaRayM, float p22, float p23, int reversedDepth, int isOrtho)
+{
+    float zNew = max(viewZ, 0.001) + max(deltaRayM, 0.0);
+    float clipZ = p22 * (-zNew) + p23;
+    float clipW = isOrtho != 0 ? 1.0 : zNew;
+    float ndcZ = clipZ / clipW;
+    return clamp(reversedDepth == 0 ? ndcZ * 0.5 + 0.5 : ndcZ, 0.0, 1.0);
+}
+
+bool ashfoxDsWaterUvInside(float2 uv, float margin)
+{
+    return uv.x > margin && uv.x < 1.0 - margin && uv.y > margin && uv.y < 1.0 - margin;
+}
+
+float3 ashfoxDsWaterCompositeOnce(float3 body, float3 envMiss, float3 ssrRgb, float ssrConf, float fresnelWeight, float3 sunSpec)
+{
+    float3 refl = lerp(envMiss, ssrRgb, saturate(ssrConf));
+    return lerp(body, refl, saturate(fresnelWeight)) + sunSpec;
+}
+
+#endif

@@ -16,6 +16,9 @@ uniform float uWaterCausticOctaves;
 uniform float uCloudCoverage;
 uniform float uDaylight = 1.0;
 uniform vec3 uSkyIrradiance;
+uniform float uHasExternalSsr = 0.0;
+uniform float uSsrWeight = 1.0;
+uniform sampler2D uSsrColorMap : hint_default_black, filter_linear;
 
 // @ashfox:ripple-start
 vec3 sampleRipple(vec2 uv, float gain) {
@@ -36,11 +39,21 @@ vec3 sceneViewPosition(vec2 uv, mat4 invProjection) {
   return view.xyz / view.w;
 }
 
+bool waterUvInside(vec2 uv, float margin) {
+  return uv.x > margin && uv.x < 1.0 - margin && uv.y > margin && uv.y < 1.0 - margin;
+}
+
+bool waterRawDepthValid(float rawDepth) {
+  return rawDepth > 0.000001 && rawDepth <= 1.0;
+}
+
 void fragment() {
   float vViewZ = max(-VERTEX.z, 0.001);
-  vec3 centerView = sceneViewPosition(SCREEN_UV, INV_PROJECTION_MATRIX);
+  float centerRawDepth = texture(depth_texture, SCREEN_UV).r;
+  bool centerDepthOk = waterRawDepthValid(centerRawDepth);
+  vec3 centerView = centerDepthOk ? sceneViewPosition(SCREEN_UV, INV_PROJECTION_MATRIX) : vec3(0.0, 0.0, -10000.0);
   float centerSceneZ = -centerView.z;
-  if (centerSceneZ + 0.025 < vViewZ) discard;
+  if (centerDepthOk && centerSceneZ + 0.025 < vViewZ) discard;
   vec3 toCam = CAMERA_POSITION_WORLD - v_world_pos;
   float dist = length(toCam);
   vec3 V = dist > 0.001 ? toCam / dist : vec3(0.0, 1.0, 0.0);
@@ -103,14 +116,29 @@ void fragment() {
   }
 
 // @ashfox:surface-end
-  float contactDepthM = max(centerSceneZ - vViewZ, 0.0);
+  float contactDepthM = centerDepthOk ? max(centerSceneZ - vViewZ, 0.0) : 0.0;
   float thickness = PROJECTION_MATRIX[3][3] == 1.0 ? contactDepthM : contactDepthM * dist / vViewZ;
-  vec2 offset = ashfoxWaterRefractOffset(tangN, thickness, refraction * mix(1.0, 0.75, fallMask), 24.0);
-  vec2 refrUv = clamp(SCREEN_UV + offset / VIEWPORT_SIZE, vec2(0.002), vec2(0.998));
-  vec3 refrView = sceneViewPosition(refrUv, INV_PROJECTION_MATRIX);
-  bool validRefr = -refrView.z >= vViewZ - 0.015;
-  vec2 safeRefrUv = validRefr ? refrUv : SCREEN_UV;
-  vec3 bedView = validRefr ? refrView : centerView;
+  vec3 waveDelta = N - surfN;
+  vec3 refrNormal = isVert < 0.35
+    ? normalize(vec3(waveDelta.x, max(abs(N.y), 0.15), waveDelta.z))
+    : tangN;
+  vec2 offset = ashfoxWaterRefractOffset(refrNormal, thickness, refraction * mix(1.0, 0.75, fallMask), 24.0);
+  vec2 refrUvRaw = SCREEN_UV + offset / VIEWPORT_SIZE;
+  bool validRefr = false;
+  vec2 safeRefrUv = SCREEN_UV;
+  vec3 bedView = centerView;
+  if (dot(offset, offset) > 0.0 && waterUvInside(refrUvRaw, 0.002)) {
+    float rawRefrDepth = texture(depth_texture, refrUvRaw).r;
+    if (waterRawDepthValid(rawRefrDepth)) {
+      vec3 refrView = sceneViewPosition(refrUvRaw, INV_PROJECTION_MATRIX);
+      float refrViewZ = -refrView.z;
+      if (refrViewZ > 0.0 && refrViewZ < 1000000.0 && refrViewZ >= vViewZ - 0.015) {
+        validRefr = true;
+        safeRefrUv = refrUvRaw;
+        bedView = refrView;
+      }
+    }
+  }
   vec3 bedWorldPos = (INV_VIEW_MATRIX * vec4(bedView, 1.0)).xyz;
   vec2 opticalDepths = waterOpticalDepths(v_world_pos, bedWorldPos);
   float viewPathM = opticalDepths.x;
@@ -154,8 +182,13 @@ void fragment() {
 
   vec3 R = reflect(-V, N);
   R.y = max(R.y, 0.03);
-  vec3 envRefl = ashfoxWaterSkyFallback(R, L, horizon_color, sky_color, sun_color);
-  vec3 refl = envRefl * reflAccess;
+  // Pure sky horizon-to-zenith env miss (no duplicate sun lobe; GGX sun specular added once below).
+  vec3 envMiss = mix(horizon_color, sky_color, pow(clamp(R.y, 0.0, 1.0), 0.55));
+  if (uHasExternalSsr > 0.5) {
+    vec4 ssrSample = texture(uSsrColorMap, SCREEN_UV);
+    envMiss = mix(envMiss, ssrSample.rgb, clamp(ssrSample.a * uSsrWeight, 0.0, 1.0));
+  }
+  vec3 refl = envMiss * reflAccess;
 
   float surfaceAlpha = ashfoxWaterSurfaceAlpha(transmit, reflWeight, min_alpha);
   vec3 col = ashfoxWaterComposite(body, refl, transmit, reflWeight, surfaceAlpha, ASHFOX_WATER_HAS_SCENE_COLOR);

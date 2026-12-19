@@ -25,6 +25,7 @@ varying vec2 vAshfoxTerrainUv1;
 varying vec3 vAshfoxTView;
 varying vec3 vAshfoxViewT;
 varying vec3 vAshfoxViewB;
+flat varying vec2 vAshfoxProjZ;
 
 // @section arr_vert_body
 #include <worldpos_vertex>
@@ -96,6 +97,7 @@ vec3 ashfoxCamVec = cameraPosition - ashfoxArrWp.xyz;
 vAshfoxTView = vec3(dot(ashfoxCamVec, ashfoxVoxelT), dot(ashfoxCamVec, ashfoxVoxelB), dot(ashfoxCamVec, ashfoxWorldN));
 vAshfoxViewT = normalize((viewMatrix * vec4(ashfoxVoxelT, 0.0)).xyz);
 vAshfoxViewB = normalize((viewMatrix * vec4(ashfoxVoxelB, 0.0)).xyz);
+vAshfoxProjZ = vec2(projectionMatrix[2][2], projectionMatrix[3][2]);
 
 // @section arr_frag_pars
 #define ASHFOX_TERRAIN_FLAGS
@@ -126,6 +128,7 @@ varying vec2 vAshfoxTerrainUv1;
 varying vec3 vAshfoxTView;
 varying vec3 vAshfoxViewT;
 varying vec3 vAshfoxViewB;
+flat varying vec2 vAshfoxProjZ;
 
 // @section terrain_surface
 vec4 ashfoxSampleOrmhTap(vec2 uv, float layer, vec2 gradX, vec2 gradY) {
@@ -163,6 +166,52 @@ vec3 ashfoxTerrainTangentNormal(vec2 uv, float layer, vec2 gradX, vec2 gradY, ve
 }
 #endif
 
+#if ASHFOX_POM_STEPS > 0
+// Refined tangent-space POM march: 12/20/32 tier steps + 4 binary refinement steps + secant polish.
+vec3 ashfoxRefinedTerrainPomUv(vec2 baseUv, vec2 gradX, vec2 gradY, vec3 tView, float layer, float depth, bool varied, vec4 bounds) {
+  int steps = int(ashfoxPomEffectiveSteps(float(ASHFOX_POM_STEPS)));
+  float safeVz = max(tView.z, 0.15);
+  vec2 travel = -tView.xy * (depth / safeVz);
+  vec2 tile = floor(baseUv);
+  vec2 local = baseUv - tile;
+  vec4 localBounds = bounds - tile.xyxy;
+  float stride = 1.0 / float(steps);
+  vec2 advance = travel * stride;
+  float hi = 1.0;
+  float lo = 0.0;
+  float above = 1.0;
+  float below = 0.0;
+  for (int i = 1; i <= 32; ++i) {
+    if (i > steps) break;
+    hi = float(i) * stride;
+    vec2 uv = ashfoxPomClamp(local, advance * float(i), depth, localBounds);
+    float h = ashfoxPomFetch(uv, layer);
+    below = hi - (1.0 - h);
+    if (below >= 0.0) {
+      lo = max(0.0, hi - stride);
+      break;
+    }
+    above = -below;
+    lo = hi;
+  }
+  if (hi == stride) above = max(0.0, stride - below);
+  for (int b = 0; b < 4; ++b) {
+    float mid = 0.5 * (lo + hi);
+    vec2 midUv = ashfoxPomClamp(local, travel * mid, depth, localBounds);
+    float midDiff = mid - (1.0 - ashfoxPomFetch(midUv, layer));
+    if (midDiff >= 0.0) {
+      hi = mid;
+      below = midDiff;
+    } else {
+      lo = mid;
+      above = -midDiff;
+    }
+  }
+  float hit = clamp(mix(lo, hi, above / max(above + below, 0.00001)), 0.0, 1.0);
+  return vec3(ashfoxPomClamp(baseUv, travel * hit, depth, bounds), hit);
+}
+#endif
+
 // @section arr_frag_setup
 #include <logdepthbuf_fragment>
 
@@ -196,7 +245,8 @@ if (ashfoxLayerMeta.z >= 0.0 && frame < ASHFOX_BORDER_WIDTH) {
 #endif
 #if ASHFOX_BEVEL
 vec3 ashfoxBevel = nearEdge ? ashfoxEdgeBevel(edgeDist, uvec4(equal(edgeKinds, uvec4(ASHFOX_CONVEX)))) : vec3(0.0);
-vec3 ashfoxEdgeTilt = ashfoxTilt(ashfoxBevel.xy);
+vec2 ashfoxBevelTiltUv = nearEdge ? ashfoxPomExposedBevel(edgeDist, edgeKinds, ASHFOX_CONVEX, ASHFOX_EDGE_WIDTH * 0.4375, 0.65) : vec2(0.0);
+vec3 ashfoxEdgeTilt = ashfoxTilt(ashfoxBevelTiltUv);
 #endif
 #if ASHFOX_WEATHERING
 vec4 ashfoxWeather = hasFace ? ashfoxWeatherResponse(edgeDist, edgeKinds, ashfoxCavity, int(ashfoxLayerMeta.y)) : vec4(0.0);
@@ -259,6 +309,9 @@ if (ashfoxVarMask != 0u) {
 float ashfoxF0 = ashfoxVaries && ashfoxClassOptics.x >= 0.0 ? ashfoxClassOptics.x : 0.04;
 float ashfoxNormAlpha = 0.0;
 float ashfoxSunTransmission = 1.0;
+float ashfoxPomActiveFade = 0.0;
+float ashfoxPomDepthM = 0.0;
+float ashfoxPomRayOffsetM = 0.0;
 vec2 ashfoxSampleUv = ashfoxDomUv;
 #if ASHFOX_POM_STEPS > 0
 float ashfoxPomFade = ashfoxPomDistanceFade(ashfoxDist, uAshfoxPomFadeStart, uAshfoxPomFadeEnd);
@@ -273,17 +326,22 @@ float ashfoxTileSize = float(textureSize(uAshfoxTerrainBaseArr, 0).x);
 ashfoxPomFade *= ashfoxPomEdgeFade(vAshfoxWorldPos, ashfoxWorldNormal, ashfoxTileSize);
 float ashfoxLayerDepth = uAshfoxPomDepth[ashfoxLayerIdx / 4][ashfoxLayerIdx % 4];
 #endif
+ashfoxPomActiveFade = ashfoxPomFade;
+ashfoxPomDepthM = ashfoxLayerDepth;
 float ashfoxPomScale = ashfoxPomDepth(ashfoxLayerDepth, ashfoxRotTView.z) * ashfoxPomFade;
 if (ashfoxPomScale > 0.0) {
-  vec3 hit = ashfoxTerrainPomUv(ashfoxDomUv, ashfoxDomDx, ashfoxDomDy, ashfoxRotTView, ashfoxArrLayer, ashfoxPomScale, ashfoxVaries, ashfoxTileBounds(ashfoxDomUv));
+  vec3 hit = ashfoxRefinedTerrainPomUv(ashfoxDomUv, ashfoxDomDx, ashfoxDomDy, ashfoxRotTView, ashfoxArrLayer, ashfoxPomScale, ashfoxVaries, ashfoxTileBounds(ashfoxDomUv));
   ashfoxSampleUv = hit.xy;
+  ashfoxPomRayOffsetM = ashfoxPomDepthOffsetM(hit.z, ashfoxPomScale, ashfoxRotTView.z);
   #if ASHFOX_POM_SHADOW_STEPS > 0 && NUM_DIR_LIGHTS > 0
     vec3 sun = directionalLights[0].direction;
     vec3 tangentSun = vec3(dot(sun, vAshfoxViewT), dot(sun, vAshfoxViewB), dot(sun, normalize(vNormal)));
     vec3 rotSun = vec3(ashfoxLinMul(ashfoxDomLin, tangentSun.xy), tangentSun.z);
     float ashfoxShadowFade = ashfoxPomFade * ashfoxPomGrazingShadowFade(ashfoxRotTView.z, rotSun.z);
     float ashfoxBaseTrans = ashfoxPomSun(hit, ashfoxDomUv, rotSun, ashfoxArrLayer, ashfoxPomScale, ashfoxShadowFade, ashfoxTileBounds(ashfoxDomUv));
-    ashfoxSunTransmission = ashfoxPomDeepShadow(ashfoxBaseTrans, hit.z, rotSun.z, ashfoxShadowFade);
+    float ashfoxDeepTrans = ashfoxPomDeepShadow(ashfoxBaseTrans, hit.z, rotSun.z, ashfoxShadowFade);
+    float ashfoxContactTrans = ashfoxPomContactShadow(1.0 - ashfoxBaseTrans, hit.z, rotSun.z, ashfoxPomScale * 0.5, ashfoxShadowFade);
+    ashfoxSunTransmission = min(ashfoxDeepTrans, ashfoxContactTrans);
   #endif
   if (ashfoxVaries) {
     vec2 ashfoxFacePomOffset = ashfoxLinMulT(ashfoxDomLin, hit.xy - ashfoxDomUv);
@@ -292,6 +350,18 @@ if (ashfoxPomScale > 0.0) {
     ashfoxTapUv2 += ashfoxLinMul(ashfoxTapLin2, ashfoxFacePomOffset);
   }
 }
+#ifndef USE_LOGDEPTHBUF
+float ashfoxOutDepth = gl_FragCoord.z;
+if (ashfoxPomRayOffsetM > 0.0) {
+  #ifdef USE_REVERSED_DEPTH_BUFFER
+    const int ashfoxRevDepth = 1;
+  #else
+    const int ashfoxRevDepth = 0;
+  #endif
+  ashfoxOutDepth = ashfoxPomProjectedDepth(max(vViewPosition.z, 0.001), ashfoxPomRayOffsetM, vAshfoxProjZ.x, vAshfoxProjZ.y, ashfoxRevDepth, isOrthographic ? 1 : 0);
+}
+gl_FragDepth = ashfoxOutDepth;
+#endif
 #endif
 vec4 ashfoxOrmh;
 if (!ashfoxVaries || uAshfoxHasOrmhArr < 0.5) {
@@ -443,6 +513,19 @@ if (!ashfoxVaries) {
   }
 #endif
 }
+
+#if ASHFOX_POM_STEPS > 0
+if (!ashfoxFarTier && uAshfoxHasOrmhArr > 0.5 && ashfoxPomActiveFade > 0.01 && ashfoxPomDepthM > 0.0005) {
+  vec2 ashfoxTexelUv = vec2(1.0) / max(vec2(ashfoxTileSize), vec2(1.0));
+  vec2 ashfoxLocalHit = fract(ashfoxSampleUv);
+  float ashfoxHL = ashfoxPomFetch(fract(ashfoxLocalHit - vec2(ashfoxTexelUv.x, 0.0)), ashfoxArrLayer);
+  float ashfoxHR = ashfoxPomFetch(fract(ashfoxLocalHit + vec2(ashfoxTexelUv.x, 0.0)), ashfoxArrLayer);
+  float ashfoxHD = ashfoxPomFetch(fract(ashfoxLocalHit - vec2(0.0, ashfoxTexelUv.y)), ashfoxArrLayer);
+  float ashfoxHU = ashfoxPomFetch(fract(ashfoxLocalHit + vec2(0.0, ashfoxTexelUv.y)), ashfoxArrLayer);
+  vec2 ashfoxHGrad = ashfoxPomHeightGradient(ashfoxHL, ashfoxHR, ashfoxHD, ashfoxHU, max(ashfoxTexelUv.x, ashfoxTexelUv.y), ashfoxPomDepthM, ashfoxPomActiveFade);
+  normal = normalize(normal + normalize(vAshfoxViewT) * (ashfoxHGrad.x * 0.35) + normalize(vAshfoxViewB) * (ashfoxHGrad.y * 0.35));
+}
+#endif
 
 #if ASHFOX_BEVEL
 if (ashfoxBevel.z > 0.0) normal = normalize(normal + ASHFOX_BEVEL_STRENGTH * ashfoxEdgeTilt);

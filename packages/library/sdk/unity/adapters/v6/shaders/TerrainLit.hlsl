@@ -88,24 +88,35 @@
 
             float3 March(float2 origin, float layer, float3 view, float depth, float4 bounds)
             {
-                float2 travel = -view.xy * (depth / view.z);
-                float stride = 1.0 / _AshfoxPomSteps;
-                float hi = 1, above = 1, below = 0;
-                for (int k = 1; k <= _AshfoxPomSteps; ++k)
+                int steps = (int)ashfoxPomEffectiveSteps(_AshfoxPomSteps);
+                float safeVz = max(view.z, 0.15);
+                float2 travel = -view.xy * (depth / safeVz);
+                float stride = 1.0 / (float)steps;
+                float hi = 1.0, lo = 0.0, above = 1.0, below = 0.0;
+                for (int k = 1; k <= 32; ++k)
                 {
+                    if (k > steps) break;
                     hi = k * stride;
                     float2 uv = ashfoxPomClamp(origin, travel * hi, depth, bounds);
-                    below = hi - (1 - Height(uv, layer));
-                    if (below >= 0) break;
+                    below = hi - (1.0 - Height(uv, layer));
+                    if (below >= 0.0)
+                    {
+                        lo = max(0.0, hi - stride);
+                        break;
+                    }
                     above = -below;
+                    lo = hi;
                 }
                 if (hi == stride) above = max(0.0, stride - below);
-                stride *= 0.5;
-                float2 midUv = ashfoxPomClamp(origin, travel * (hi - stride), depth, bounds);
-                float mid = hi - stride - (1 - Height(midUv, layer));
-                if (mid >= 0) { hi -= stride; below = mid; }
-                else above = -mid;
-                float hit = max(0.0, hi - stride * below / max(above + below, 0.00001));
+                for (int b = 0; b < 4; ++b)
+                {
+                    float mid = 0.5 * (lo + hi);
+                    float2 midUv = ashfoxPomClamp(origin, travel * mid, depth, bounds);
+                    float midDiff = mid - (1.0 - Height(midUv, layer));
+                    if (midDiff >= 0.0) { hi = mid; below = midDiff; }
+                    else { lo = mid; above = -midDiff; }
+                }
+                float hit = clamp(lerp(lo, hi, above / max(above + below, 0.00001)), 0.0, 1.0);
                 return float3(ashfoxPomClamp(origin, travel * hit, depth, bounds), hit);
             }
 
@@ -126,22 +137,31 @@
                 return ashfoxPomTransmission(obstruction, fade, light.z);
             }
 
-            float2 Relief(v2f i, float layer, float dist, out float transmission)
+            float2 Relief(v2f i, float layer, float dist, out float transmission, out float pomFadeOut, out float pomDepthOut, out float rayOffsetM)
             {
                 transmission = 1;
+                pomFadeOut = 0;
+                pomDepthOut = 0;
+                rayOffsetM = 0;
                 if (_AshfoxPomEnable < 0.5 || _AshfoxPomSteps <= 0 || dist >= _PomFadeEnd) return i.uv;
                 float fade = ashfoxPomDistanceFade(dist, _PomFadeStart, _PomFadeEnd);
                 fade *= ashfoxPomEdgeFade(i.worldPos, normalize(i.worldNorm), _TileSize);
                 float3 view = i.tView / max(dist, 0.0001);
                 float layerDepth = _AshfoxDepths[(int)layer].x;
-                float depth = ashfoxPomDepth(min(layerDepth > 0 ? layerDepth : _PomScale, 0.05), view.z) * fade;
+                float clampedDepth = min(layerDepth > 0 ? layerDepth : _PomScale, 0.05);
+                float depth = ashfoxPomDepth(clampedDepth, view.z) * fade;
                 if (depth <= 0) return i.uv;
+                pomFadeOut = fade;
+                pomDepthOut = clampedDepth;
                 float2 tile = floor(i.uv);
                 float4 bounds = float4(tile, tile + 1.0 - 0.0001);
                 float3 hit = March(i.uv, layer, view, depth, bounds);
+                rayOffsetM = ashfoxPomDepthOffsetM(hit.z, depth, view.z);
                 float shadowFade = fade * ashfoxPomGrazingShadowFade(view.z, i.tSun.z);
                 float baseTrans = SunTransmission(hit, i.uv, i.tSun, layer, depth, shadowFade, bounds);
-                transmission = ashfoxPomDeepShadow(baseTrans, hit.z, i.tSun.z, shadowFade);
+                float deepTrans = ashfoxPomDeepShadow(baseTrans, hit.z, i.tSun.z, shadowFade);
+                float contactTrans = ashfoxPomContactShadow(1.0 - baseTrans, hit.z, i.tSun.z, depth * 0.5, shadowFade);
+                transmission = min(deepTrans, contactTrans);
                 return hit.xy;
             }
 
@@ -175,8 +195,9 @@
                 return direct + indirect * brdf.diffuse;
             }
 
-            half4 shade(v2f i, bool receiver)
+            half4 shade(v2f i, bool receiver, out float outDepth)
             {
+                outDepth = i.pos.z;
                 float layer = clamp(floor(i.uv1.y * 255.0 + 0.5), 0.0, 255.0);
                 float dist = sqrt(dot(i.tView,i.tView));
                 bool farTier = dist > ASHFOX_POM_MID_TIER_MAX_M;
@@ -213,7 +234,21 @@
                     i.tSun.xy = ashfoxLinMul(domLin, i.tSun.xy);
                 }
                 float transmission;
-                float2 sampleUv = Relief(i, layer, dist, transmission);
+                float pomFadeOut;
+                float pomDepthOut;
+                float rayOffsetM;
+                float2 sampleUv = Relief(i, layer, dist, transmission, pomFadeOut, pomDepthOut, rayOffsetM);
+                if (rayOffsetM > 0.0)
+                {
+                    #if defined(UNITY_REVERSED_Z)
+                        const int ashfoxRevDepth = 1;
+                    #else
+                        const int ashfoxRevDepth = 2;
+                    #endif
+                    float viewZ = max(-mul(UNITY_MATRIX_V, float4(i.worldPos, 1.0)).z, 0.001);
+                    int isOrtho = unity_OrthoParams.w > 0.5 ? 1 : 0;
+                    outDepth = ashfoxPomProjectedDepth(viewZ, rayOffsetM, UNITY_MATRIX_P[2][2], UNITY_MATRIX_P[2][3], ashfoxRevDepth, isOrtho);
+                }
                 if (varies)
                 {
                     float2 faceOffset = ashfoxLinMulT(domLin, sampleUv - domUv);
@@ -295,9 +330,19 @@
                     }
                 }
                 float basinPot = ashfoxPomBasinPotential(normAlpha, surfFlags);
+                if (!farTier && pomFadeOut > 0.01 && pomDepthOut > 0.0005)
+                {
+                    float texelUv = 1.0 / max(_TileSize, 1.0);
+                    float hL = Height(sampleUv - float2(texelUv, 0.0), layer);
+                    float hR = Height(sampleUv + float2(texelUv, 0.0), layer);
+                    float hD = Height(sampleUv - float2(0.0, texelUv), layer);
+                    float hU = Height(sampleUv + float2(0.0, texelUv), layer);
+                    mapN.xy += ashfoxPomHeightGradient(hL, hR, hD, hU, texelUv, pomDepthOut, pomFadeOut) * 0.35;
+                }
+                float2 exposedBevel = ashfoxPomExposedBevel(d, kinds, 1u, 0.035, 0.65);
                 mapN.xy += tilt.zw;
                 i.worldNorm = normalize(mapN.x * i.tangentWS + mapN.y * i.bitangentWS + mapN.z * i.worldNorm
-                    + surfaceTilt(tilt.xy, faceUv, i.worldPos));
+                    + surfaceTilt(exposedBevel, faceUv, i.worldPos));
                 float skyAo = SAMPLE_TEXTURE2D(_AoLut, sampler_AoLut, float2(i.uv1.x, 0.5)).r * ashfoxPomAo(ormh.r) * ashfoxPomCavityAmbient(ormh.r, ormh.a, transmission);
                 if (!receiver)
                 {
@@ -387,4 +432,4 @@
                 return col;
             }
 
-            half4 frag(v2f i) : SV_Target { return shade(i, false); }
+            half4 frag(v2f i, out float outDepth : SV_Depth) : SV_Target { return shade(i, false, outDepth); }

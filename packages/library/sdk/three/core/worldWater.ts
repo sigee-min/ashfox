@@ -9,8 +9,16 @@ import {
   type WaterTuningSpec,
 } from '../../spec/water';
 import type { ResolvedWater } from '../../spec/worldManifest';
+import { DEPTH_SURFACE_NEUTRAL_DEFAULTS, DEPTH_SURFACE_TUNING } from '../../spec/depthSurface';
 import { threeAdapter } from './adapter';
+import {
+  ThreeWaterSnapshotPool,
+  type WaterSnapshotStats,
+  type WaterSsrHandoff,
+} from './depthSurface';
 import type { AshfoxExportedWaterConfig } from './worldTypes';
+
+export { ThreeWaterSnapshotPool, type WaterSnapshotStats, type WaterSsrHandoff };
 
 const FOAM_STYLE_CODE: Readonly<Record<WaterFoamStyle, number>> = {
   none: 0,
@@ -54,8 +62,8 @@ function resolveWaterTuning(opts?: WaterShaderOptions): WaterTuningSpec {
   if (!resolved) return base;
   return {
     ...base,
-    fresnelF0: resolved.fresnelF0,
-    fresnelMax: resolved.fresnelMax,
+    fresnelF0: resolved.fresnelF0 ?? DEPTH_SURFACE_TUNING.waterFresnelF0,
+    fresnelMax: resolved.fresnelMax ?? DEPTH_SURFACE_TUNING.waterFresnelMax,
     minSurfaceAlpha: resolved.minSurfaceAlpha,
     roughness: resolved.ggxRoughness,
     toksvigDistMeters: resolved.toksvigDistMeters,
@@ -103,6 +111,17 @@ export function applyWaterEnvMap(
   const isEquirect = Boolean(envMap && envMap.mapping === THREE.EquirectangularReflectionMapping);
   uniforms.uEnvMap!.value = isEquirect ? envMap : null;
   uniforms.uHasEnvMap!.value = isEquirect ? 1 : 0;
+}
+
+/** Zero-alloc setter for pre-resolved #3035 SSR handoff onto a water material. */
+export function applyWaterSsrHandoff(
+  uniforms: Record<string, THREE.IUniform>,
+  ssrTexture: THREE.Texture | null,
+  weight: number = DEPTH_SURFACE_NEUTRAL_DEFAULTS.ssrWeight,
+): void {
+  if (uniforms.uHasExternalSsr) uniforms.uHasExternalSsr.value = ssrTexture ? 1 : 0;
+  if (uniforms.uSsrColorMap) uniforms.uSsrColorMap.value = ssrTexture;
+  if (uniforms.uSsrWeight) uniforms.uSsrWeight.value = weight;
 }
 
 export function applyWaterUniformConfig(
@@ -183,9 +202,12 @@ export function createAshfoxWaterMaterial(
       uRippleMap: { value: ripple },
       uHasEnvMap: { value: 0 },
       uEnvMap: { value: null },
-      uHasSceneDepth: { value: 0 },
+      uHasSceneDepth: { value: DEPTH_SURFACE_NEUTRAL_DEFAULTS.hasSceneDepth ? 1 : 0 },
       uSceneColorMap: { value: null },
       uSceneDepthMap: { value: null },
+      uHasExternalSsr: { value: DEPTH_SURFACE_NEUTRAL_DEFAULTS.hasExternalSsr ? 1 : 0 },
+      uSsrColorMap: { value: null },
+      uSsrWeight: { value: DEPTH_SURFACE_NEUTRAL_DEFAULTS.ssrWeight },
       uSceneProjectionInverse: { value: new THREE.Matrix4() },
       uResolution: { value: new THREE.Vector2(1, 1) },
       uIsUnderwater: { value: 0 },
