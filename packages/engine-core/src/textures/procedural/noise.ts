@@ -1,4 +1,4 @@
-import { clamp, clamp01, lerp, modInt, smoothstep } from '@ashfox/internal-contracts';
+import { clamp, clamp01, lerp, modInt } from '@ashfox/internal-contracts';
 import { hash2d } from '../../math/noise';
 import type { BlockTilePx } from '../../settings';
 import { linearChannelToSrgb } from '../colorSpace';
@@ -136,6 +136,103 @@ export const writeSobelNormal = (
   out[idx * 3 + 2] = 1 / len;
 };
 
+const CAVITY_REF_SIZE = 128;
+const CAVITY_REF_RADII = [1, 4, 8] as const;
+const CAVITY_AO_FLOOR = 0.35;
+
+/** Distinct integer sample radii scaled from 128 px `[1, 4, 8]`, deduplicated to prevent double counting. */
+const scaledCavityRadii = (size: number): number[] => {
+  const radii: number[] = [];
+  for (const ref of CAVITY_REF_RADII) {
+    const r = Math.max(1, Math.round((ref * size) / CAVITY_REF_SIZE));
+    if (radii[radii.length - 1] !== r) radii.push(r);
+  }
+  return radii;
+};
+
+/** Symmetric-pair horizon elevation (`sin(theta)`) in `[0, 1)`: neutral on flat planes, slopes, and ridges. */
+const pairHorizon = (
+  c: number,
+  a: number,
+  b: number,
+  distSq: number,
+  reliefDepthM: number,
+): number => {
+  const dz = ((a + b) * 0.5 - c) * reliefDepthM;
+  return dz <= 0 ? 0 : dz / Math.sqrt(distSq + dz * dz);
+};
+
+/**
+ * Periodic, isotropic, relief-aware multiscale cavity AO from a binary32 `[0, 1]` height field.
+ * Running max horizon per symmetric axis pair avoids double-counting one wall across scales,
+ * while zero relief and flat or linearly sloped surfaces stay identically neutral at 1.
+ */
+const bakeMultiscaleCavityAo = (
+  height: Float32Array,
+  size: number,
+  reliefDepthM: number,
+  aoStrength: number,
+): Float32Array => {
+  const ao = new Float32Array(size * size);
+  if (
+    size <= 0 ||
+    !Number.isFinite(reliefDepthM) ||
+    reliefDepthM <= 0 ||
+    !Number.isFinite(aoStrength) ||
+    aoStrength <= 0
+  ) {
+    ao.fill(1);
+    return ao;
+  }
+  const invSize = 1 / size;
+  const bands = scaledCavityRadii(size).map((r) => {
+    const d = Math.max(1, Math.round(r * Math.SQRT1_2));
+    const axial = r * invSize;
+    const diag = d * Math.SQRT2 * invSize;
+    return { r, d, axialSq: axial * axial, diagSq: diag * diag };
+  });
+  for (let y = 0; y < size; y += 1) {
+    const rowC = y * size;
+    for (let x = 0; x < size; x += 1) {
+      const c = height[rowC + x]!;
+      let hE = 0;
+      let hN = 0;
+      let hNE = 0;
+      let hNW = 0;
+      for (let b = 0; b < bands.length; b += 1) {
+        const { r, d, axialSq, diagSq } = bands[b]!;
+        const xPR = modInt(x + r, size);
+        const xMR = modInt(x - r, size);
+        const yPR = modInt(y + r, size) * size;
+        const yMR = modInt(y - r, size) * size;
+        const xPD = modInt(x + d, size);
+        const xMD = modInt(x - d, size);
+        const yPD = modInt(y + d, size) * size;
+        const yMD = modInt(y - d, size) * size;
+        hE = Math.max(
+          hE,
+          pairHorizon(c, height[rowC + xPR]!, height[rowC + xMR]!, axialSq, reliefDepthM),
+        );
+        hN = Math.max(
+          hN,
+          pairHorizon(c, height[yPR + x]!, height[yMR + x]!, axialSq, reliefDepthM),
+        );
+        hNE = Math.max(
+          hNE,
+          pairHorizon(c, height[yPD + xPD]!, height[yMD + xMD]!, diagSq, reliefDepthM),
+        );
+        hNW = Math.max(
+          hNW,
+          pairHorizon(c, height[yPD + xMD]!, height[yMD + xPD]!, diagSq, reliefDepthM),
+        );
+      }
+      const occ = (hE + hN + hNE + hNW) * 0.25;
+      ao[rowC + x] = clamp(1 - occ * aoStrength, CAVITY_AO_FLOOR, 1);
+    }
+  }
+  return ao;
+};
+
 /** Bakes a continuous procedural texel sampler into RGBA8 sRGB, height, cavity AO, and roughness. */
 export const bakeProceduralSurface = (
   size: BlockTilePx,
@@ -159,37 +256,12 @@ export const bakeProceduralSurface = (
       rgba[i * 4 + 1] = Math.round(linearChannelToSrgb(px.rgb[1]) * 255);
       rgba[i * 4 + 2] = Math.round(linearChannelToSrgb(px.rgb[2]) * 255);
       rgba[i * 4 + 3] = Math.round(clamp01(px.alpha ?? 1) * 255);
-      // Narrow once explicitly: wear must consume the same binary32 height as the AO field.
-      const h = Math.fround(clamp01(px.height));
-      height[i] = h;
-      const worn = clamp(0.72 + 0.26 * px.roughness - 0.52 * h, 0.35, 0.98);
-      roughness[i] =
-        metallic > 0
-          ? px.roughness
-          : px.roughness >= 0.5
-            ? worn
-            : lerp(px.roughness, worn, smoothstep(0.2, 0.5, px.roughness));
+      height[i] = clamp01(px.height);
+      roughness[i] = clamp01(px.roughness);
       regions[i] = px.region ?? defaultRegion;
     }
   }
-  const ao = new Float32Array(count);
-  const step = Math.max(1, Math.round(size / 64));
-  const at = (x: number, y: number) => height[modInt(y, size) * size + modInt(x, size)]!;
-  for (let y = 0; y < size; y += 1) {
-    for (let x = 0; x < size; x += 1) {
-      const idx = y * size + x;
-      const c = height[idx]!;
-      const avgNear = (at(x - 1, y) + at(x + 1, y) + at(x, y - 1) + at(x, y + 1)) * 0.25;
-      const avgWide =
-        (at(x - step, y - step) +
-          at(x + step, y - step) +
-          at(x - step, y + step) +
-          at(x + step, y + step)) *
-        0.25;
-      const dip = Math.max(0, avgNear - c) * 1.4 + Math.max(0, avgWide - c) * 0.9;
-      ao[idx] = clamp(1 - dip * 1.85 * aoStrength, 0.44, 1);
-    }
-  }
+  const ao = bakeMultiscaleCavityAo(height, size, reliefDepthM, aoStrength);
   for (let i = 0; i < count; i += 1) height[i] = height[i]! * reliefDepthM;
   return {
     size,

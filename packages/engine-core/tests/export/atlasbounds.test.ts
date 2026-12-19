@@ -6,7 +6,10 @@ import { bindWorldRootPom } from '../../../library/sdk/three/adapters/v185';
 import { buildStructureGlbBytes, compileStructureUnits, parseStructureSource } from '../../src';
 import { decodePngBytesRgba } from '../../src/audit/raster/pngDecode';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
+import { bakeProceduralSurface } from '../../src/textures/procedural/noise';
+import { bakeSurfaceTexture } from '../../src/textures/surface/kernel';
 import { tileSurfaceNormals, type TileSurface } from '../../src/textures/surface/normals';
+import { surfaceSampler } from '../../src/textures/surface/surfaceField';
 import { testAtlas, testLayer } from '../support/atlas';
 import { terrainAtlasSpec } from '../../src/export/targets/gltf/world/worldAtlasSpec';
 import { emitGlslCore, gf, gv, probeSwitch, runWebgl2Probes } from '../support/chromeHarness';
@@ -177,6 +180,168 @@ const makeTestTile = (size: number, height: Float32Array, normals?: Float32Array
     assert.ok(mrPng.rgba[ci + 1]! >= Math.round(0.04 * 255));
   }
   assert.ok(colSet.size > 1 && rowSet.size > 1);
+}
+
+// Authored roughness preservation and periodic, relief-aware multiscale cavity AO contract.
+{
+  const findRecipe = (id: string) => {
+    const entry = testSurfaceCatalog.surfaces.find((e) => e.recipe.id === id);
+    assert.ok(entry && !('shape' in entry.recipe.value), `missing stdlib surface recipe ${id}`);
+    return entry.recipe.value;
+  };
+  const checkAuthoredRoughness = (id: string) => {
+    const recipe = findRecipe(id);
+    const raw = surfaceSampler(recipe);
+    const baked = bakeSurfaceTexture(recipe, 128);
+    let maxErr = 0;
+    for (let y = 0; y < 128; y++) {
+      for (let x = 0; x < 128; x++) {
+        const expected = raw((x + 0.5) / 128, (y + 0.5) / 128).roughness;
+        const actual = baked.roughness[y * 128 + x]!;
+        maxErr = Math.max(maxErr, Math.abs(actual - expected));
+      }
+    }
+    assert.ok(maxErr < 1e-6, `${id} roughness drifted from authored value by ${maxErr}`);
+    return baked;
+  };
+  // Dry grass, dirt, oak planks, metal, and intentional gloss all preserve authored roughness.
+  const grass = checkAuthoredRoughness('grass_top_texture');
+  assert.ok(
+    Math.min(...grass.roughness) >= 0.76 - 1e-5 && Math.max(...grass.roughness) <= 0.88 + 1e-5,
+  );
+  assert.ok(Math.min(...grass.ao) > 0.75);
+  assert.ok(grass.ao.reduce((s, v) => s + v, 0) / grass.ao.length > 0.94);
+  const dirt = checkAuthoredRoughness('dirt_texture');
+  assert.ok(
+    Math.min(...dirt.roughness) >= 0.76 - 1e-5 && Math.max(...dirt.roughness) <= 0.88 + 1e-5,
+  );
+  const oak = checkAuthoredRoughness('block_oak_planks');
+  assert.ok(
+    Math.min(...oak.roughness) >= 0.663 - 1e-5 && Math.max(...oak.roughness) <= 0.763 + 1e-5,
+  );
+  checkAuthoredRoughness('arch_iron_texture');
+  const glass = checkAuthoredRoughness('arch_glass_texture');
+  assert.ok(Math.min(...glass.ao) > 0.9);
+  assert.ok(glass.ao.reduce((s, v) => s + v, 0) / glass.ao.length > 0.98);
+
+  const bakeField = (
+    size: 16 | 32 | 64 | 128,
+    relief: number,
+    fn: (u: number, v: number) => number,
+    aoStrength = 1,
+  ) =>
+    bakeProceduralSurface(
+      size,
+      0,
+      'surface',
+      relief,
+      (u, v) => ({ rgb: [0.5, 0.5, 0.5], height: fn(u, v), roughness: 0.82 }),
+      aoStrength,
+    );
+  // Roughness clamping on out-of-range inputs and exact matte passthrough at height = 1.
+  const clamped = bakeProceduralSurface(16, 0, 'surface', 0.05, (u) => ({
+    rgb: [0.5, 0.5, 0.5],
+    height: 1,
+    roughness: u < 0.25 ? -0.2 : u > 0.75 ? 1.5 : 0.82,
+  }));
+  assert.equal(clamped.roughness[0], 0);
+  assert.ok(Math.abs(clamped.roughness[8]! - 0.82) < 1e-6);
+  assert.equal(clamped.roughness[15], 1);
+
+  // Flat surface, zero relief, and zero aoStrength stay identically neutral at 1.
+  const flat = bakeField(128, 0.05, () => 0.5);
+  assert.ok(flat.ao.every((v) => v === 1));
+  const grooveFn = (u: number) => (Math.abs(u - 0.5) < 1 / 128 ? 0 : 1);
+  assert.ok(bakeField(128, 0, grooveFn).ao.every((v) => v === 1));
+  assert.ok(bakeField(128, 0.05, grooveFn, 0).ao.every((v) => v === 1));
+
+  // Linear ramp interior away from the periodic wrap seam stays neutral (no blanket slope darkening).
+  const ramp = bakeField(128, 0.05, (u) => u);
+  for (let x = 10; x <= 117; x++) assert.equal(ramp.ao[64 * 128 + x], 1);
+
+  // Narrow groove, broad circular recess, wide trough, and raised ridge.
+  const narrow = bakeField(128, 0.05, grooveFn);
+  assert.ok(narrow.ao[64 * 128 + 64]! < 0.5);
+  const recessFn = (u: number, v: number) => {
+    const d = Math.hypot(u - 0.5, v - 0.5);
+    return d < 5 / 128 ? 0 : d < 9 / 128 ? (d - 5 / 128) / (4 / 128) : 1;
+  };
+  const broad = bakeField(128, 0.05, recessFn);
+  const broadDeep = bakeField(128, 0.1, recessFn);
+  assert.ok(broad.ao[64 * 128 + 64]! < 0.65);
+  assert.ok(broadDeep.ao[64 * 128 + 64]! < broad.ao[64 * 128 + 64]!);
+  const trough = bakeField(128, 0.05, (u) => (Math.abs(u - 0.5) < 6 / 128 ? 0 : 1));
+  assert.ok(trough.ao[64 * 128 + 64]! < 0.85);
+  const ridge = bakeField(128, 0.05, (u) => (Math.abs(u - 0.5) < 2 / 128 ? 1 : 0));
+  assert.equal(ridge.ao[64 * 128 + 64], 1);
+
+  // Resolution scaling keeps multiscale recess AO consistent and bounded without double counting.
+  const centeredRecess = (sz: 16 | 32 | 64 | 128) => {
+    const c0 = ((sz >> 1) + 0.5) / sz;
+    return bakeField(sz, 0.05, (u, v) => {
+      const d = Math.hypot(u - c0, v - c0);
+      return d < 5 / 128 ? 0 : d < 9 / 128 ? (d - 5 / 128) / (4 / 128) : 1;
+    });
+  };
+  const recess128 = centeredRecess(128);
+  const recess64 = centeredRecess(64);
+  assert.ok(recess64.ao.every((v) => v >= 0.35 && v <= 1));
+  assert.ok(Math.abs(recess64.ao[32 * 64 + 32]! - recess128.ao[64 * 128 + 64]!) < 0.01);
+  for (const sz of [16, 32] as const) {
+    const scaled = centeredRecess(sz);
+    assert.ok(scaled.ao.every((v) => v >= 0.35 && v <= 1));
+    assert.ok(scaled.ao[(sz >> 1) * sz + (sz >> 1)]! < 0.7);
+  }
+
+  // Wrapped seams (cyclic shift equivariance) and 90-degree rotational isotropy (no directional light).
+  const n = 64;
+  const wrap01 = (t: number) => t - Math.floor(t);
+  const asymFn = (u: number, v: number) => {
+    const wu = wrap01(u);
+    const wv = wrap01(v);
+    return Math.hypot(wu - 0.02, wv - 0.98) < 0.08
+      ? 0
+      : wu > 0.4 && wu < 0.48 && wv > 0.2 && wv < 0.7
+        ? 0.2
+        : 1;
+  };
+  const baseAsym = bakeField(n, 0.05, asymFn);
+  const sx = 17;
+  const sy = 29;
+  const shiftedAsym = bakeField(n, 0.05, (u, v) => asymFn(u - sx / n, v - sy / n));
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      assert.equal(shiftedAsym.ao[((y + sy) % n) * n + ((x + sx) % n)], baseAsym.ao[y * n + x]);
+    }
+  }
+  const rotAsym = bakeField(n, 0.05, (u, v) => asymFn(v, 1 - u));
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const a = baseAsym.ao[y * n + x]!;
+      const b = rotAsym.ao[x * n + (n - 1 - y)]!;
+      assert.ok(Math.abs(a - b) < 1e-6);
+    }
+  }
+  // Degenerate sizes stay finite and neutral at smallest tile size.
+  const smallest = bakeField(16, 0.05, () => 0.3);
+  assert.ok(smallest.ao.every((v) => Number.isFinite(v) && v === 1));
+  // Real packSurfaceAtlas preserves authored bricks roughness in ORMH G channel.
+  const brickRecipe = findRecipe('block_bricks');
+  assert.ok(brickRecipe.roughness.base > 0.6);
+  const atlas128 = testAtlas({ blocks: { tilePx: 16 } });
+  const mr128 = decodePngBytesRgba(atlas128.metallicRoughnessPng.bytes)!;
+  const spec16 = terrainAtlasSpec(16, testSurfaceCatalog.surfaces.length);
+  const bSlot = testLayer('bricks');
+  const bx0 = (bSlot % spec16.cols) * spec16.slotPx + spec16.gutterPx;
+  const by0 = Math.floor(bSlot / spec16.cols) * spec16.slotPx + spec16.gutterPx;
+  let minBrickR = 1;
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      const r = mr128.rgba[((by0 + y) * mr128.width + (bx0 + x)) * 4 + 1]! / 255;
+      if (r < minBrickR) minBrickR = r;
+    }
+  }
+  assert.ok(minBrickR >= 0.58, `bricks atlas roughness dropped to ${minBrickR}`);
 }
 
 registerTest(
