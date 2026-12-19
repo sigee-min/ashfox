@@ -20,6 +20,46 @@ export interface AuditDeductionRankable {
   readonly lostPoints: number;
 }
 
+export interface AuditGateResultShape<TGateId extends string = string> {
+  readonly id: TGateId;
+  readonly passed: boolean;
+  readonly message: string;
+  readonly fix: string;
+}
+
+export interface AuditPillarReportShape<TPillarId extends string = string> {
+  readonly id: TPillarId;
+  readonly label: string;
+  readonly score: number;
+  readonly maxScore: number;
+  readonly metrics: readonly AuditSubmetricShape[];
+}
+
+export interface AuditDeductionShape<
+  TPillarId extends string = string,
+> extends AuditDeductionRankable {
+  readonly pillar: TPillarId | 'gate';
+  readonly summary: string;
+  readonly fix: string;
+}
+
+export interface AuditReportShape<
+  TProfile extends string,
+  TGate extends AuditGateResultShape,
+  TPillar extends AuditPillarReportShape,
+  TDeduction extends AuditDeductionShape,
+> {
+  readonly schemaVersion: 1;
+  readonly profile: TProfile;
+  readonly threshold: number;
+  readonly passed: boolean;
+  readonly score: number;
+  readonly grade: AuditQualityGrade;
+  readonly hardGates: readonly TGate[];
+  readonly pillars: readonly TPillar[];
+  readonly topDeductions: readonly TDeduction[];
+}
+
 export type ContractEasing = 'linear' | 'smooth' | 'ease_in' | 'ease_out' | 'ease_in_out' | 'snap';
 export type EasingSnapMode = 'step' | 'power';
 

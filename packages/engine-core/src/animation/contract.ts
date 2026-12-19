@@ -1,3 +1,4 @@
+import type { AuditSubmetricShape } from '@ashfox/internal-contracts';
 import type { GaitKind } from '../../../library/sdk/language/gait';
 import type { JointBinding } from '../model/joint';
 import type { Vec3 } from '../model/identity';
@@ -284,15 +285,7 @@ export interface BakedClip {
   readonly sampledFrames: number;
 }
 
-export interface MotionAuditMetric {
-  readonly id: string;
-  readonly label: string;
-  readonly score: number;
-  readonly maxScore: number;
-  readonly value: number;
-  readonly target: number;
-  readonly detail: string;
-}
+export type MotionAuditMetric = AuditSubmetricShape;
 
 export interface MotionAuditReport {
   readonly schemaVersion: 1;

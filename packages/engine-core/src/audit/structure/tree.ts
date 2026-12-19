@@ -4,6 +4,7 @@ import {
   clamp01,
   gradeForAudit,
   rankTopAuditDeductions,
+  round2,
 } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../immutable';
 import type {
@@ -501,7 +502,7 @@ const pillarDeductions = (
       .map((m) => ({
         metricId: `${p.id}.${m.id}`,
         pillar: p.id,
-        lostPoints: Math.round((m.maxScore - m.score) * 100) / 100,
+        lostPoints: round2(m.maxScore - m.score),
         summary: `${m.label} ${m.value} below target ${m.target}.`,
         targets: [],
         fix: 'Use smoothly tapered connected limbs, sub-metre twigs, and branch-supported crown lobes.',

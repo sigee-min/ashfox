@@ -1,34 +1,18 @@
-import { auditSubmetric, ramp, round2 } from '@ashfox/internal-contracts';
+import {
+  auditSubmetric,
+  ramp,
+  round2,
+  type AuditDeductionShape,
+  type AuditPillarReportShape,
+} from '@ashfox/internal-contracts';
 import type { SoundProduct, SoundProfile } from './contract';
 import type { SoundMetrics } from './auditMetrics';
 
 type SoundAuditPillarId = 'dynamics' | 'spectrum' | 'polish';
 
-interface SoundAuditSubmetric {
-  readonly id: string;
-  readonly label: string;
-  readonly score: number;
-  readonly maxScore: number;
-  readonly value: number;
-  readonly target: number;
-  readonly detail: string;
-}
+export type SoundAuditPillarReport = AuditPillarReportShape<SoundAuditPillarId>;
 
-export interface SoundAuditPillarReport {
-  readonly id: SoundAuditPillarId;
-  readonly label: string;
-  readonly score: number;
-  readonly maxScore: number;
-  readonly metrics: readonly SoundAuditSubmetric[];
-}
-
-export interface SoundAuditDeduction {
-  readonly metricId: string;
-  readonly pillar: SoundAuditPillarId | 'gate';
-  readonly lostPoints: number;
-  readonly summary: string;
-  readonly fix: string;
-}
+export type SoundAuditDeduction = AuditDeductionShape<SoundAuditPillarId>;
 
 interface PillarEvaluation {
   readonly pillar: SoundAuditPillarReport;

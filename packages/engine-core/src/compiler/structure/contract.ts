@@ -1,6 +1,6 @@
 import { type AuthoredCanopyLobe } from './tree/crownLobes';
 import { type TreeHierarchy } from './tree/limbSample';
-import type { AuditSuggestedFix } from '../../audit/contract';
+import type { AuditDeductionBase, AuditGateBase } from '../../audit/contract';
 import type { HooksDocument } from '../../hooks/contract';
 import type { CompiledModel } from '../../model/compiled';
 import type { ProjectDocument } from '../../model/document';
@@ -18,7 +18,7 @@ import type {
 } from '../../project/structure/contract';
 import type { RoomProgram } from '../../project/program/syntax/schemas';
 import type { ReadonlyInt32Array } from '../../readonlyBuffer';
-import type { AuditQualityGrade, AuditSubmetricShape } from '@ashfox/internal-contracts';
+import type { AuditPillarReportShape, AuditReportShape } from '@ashfox/internal-contracts';
 import type { AssetProfile } from '../assets/contract';
 import type { WorldSurface } from '../surface/surfaceLookup';
 import type {
@@ -35,32 +35,11 @@ export * from './interior/contract';
 
 type StructureAuditPillarId = 'architecture' | 'facade' | 'interior' | 'craft';
 
-export interface StructureAuditGate {
-  readonly id: string;
-  readonly passed: boolean;
-  readonly message: string;
-  readonly targets: readonly string[];
-  readonly fix: string;
-  readonly suggestedFix?: AuditSuggestedFix;
-}
+export type StructureAuditGate = AuditGateBase;
 
-export interface StructureAuditPillar {
-  readonly id: StructureAuditPillarId;
-  readonly label: string;
-  readonly score: number;
-  readonly maxScore: number;
-  readonly metrics: readonly AuditSubmetricShape[];
-}
+export type StructureAuditPillar = AuditPillarReportShape<StructureAuditPillarId>;
 
-export interface StructureAuditDeduction {
-  readonly metricId: string;
-  readonly pillar: StructureAuditPillarId | 'gate';
-  readonly lostPoints: number;
-  readonly summary: string;
-  readonly targets: readonly string[];
-  readonly fix: string;
-  readonly suggestedFix?: AuditSuggestedFix;
-}
+export type StructureAuditDeduction = AuditDeductionBase<StructureAuditPillarId>;
 
 export interface StructureCustomPlacement {
   readonly x: number;
@@ -309,16 +288,12 @@ export interface StructureAuditMetrics {
 /** Non-default structure audit profiles; absent means the building `structure` profile. */
 export type StructureAuditProfile = 'tree';
 
-export interface StructureAuditReport {
-  readonly schemaVersion: 1;
-  readonly profile: 'structure' | StructureAuditProfile;
-  readonly threshold: number;
-  readonly passed: boolean;
-  readonly score: number;
-  readonly grade: AuditQualityGrade;
-  readonly hardGates: readonly StructureAuditGate[];
-  readonly pillars: readonly StructureAuditPillar[];
-  readonly topDeductions: readonly StructureAuditDeduction[];
+export interface StructureAuditReport extends AuditReportShape<
+  'structure' | StructureAuditProfile,
+  StructureAuditGate,
+  StructureAuditPillar,
+  StructureAuditDeduction
+> {
   readonly metrics: StructureAuditMetrics;
 }
 

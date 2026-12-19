@@ -2,13 +2,15 @@ import type { AuditGateId } from '../../../library/sdk/language/audit';
 import {
   auditSubmetric,
   round2,
-  type AuditQualityGrade,
+  type AuditDeductionShape,
+  type AuditGateResultShape,
+  type AuditPillarReportShape,
+  type AuditReportShape,
   type AuditSubmetricShape,
 } from '@ashfox/internal-contracts';
 import type { AssetQualityProfile, CompiledModel } from '../model/compiled';
 import type { AssetAuthoringTelemetry } from '../model/telemetry';
 
-export type QualityGrade = AuditQualityGrade;
 export type AuditProfileSource = 'authored' | 'override' | 'inferred';
 type AuditPillarId = 'form' | 'texture' | 'rig';
 
@@ -21,43 +23,29 @@ export interface AuditSuggestedFix {
   readonly hint: string;
 }
 
-export interface AuditGateResult {
+export interface AuditGateBase<
+  TGateId extends string = string,
+> extends AuditGateResultShape<TGateId> {
+  readonly targets: readonly string[];
+  readonly suggestedFix?: AuditSuggestedFix;
+}
+
+export interface AuditGateResult extends AuditGateBase<AuditGateId> {
   readonly waivedReason?: string;
-  readonly id: AuditGateId;
-  readonly passed: boolean;
-  readonly message: string;
+}
+
+export type AuditSubmetric = AuditSubmetricShape;
+
+export type AuditPillarReport = AuditPillarReportShape<AuditPillarId>;
+
+export interface AuditDeductionBase<
+  TPillarId extends string = string,
+> extends AuditDeductionShape<TPillarId> {
   readonly targets: readonly string[];
-  readonly fix: string;
   readonly suggestedFix?: AuditSuggestedFix;
 }
 
-export interface AuditSubmetric {
-  readonly id: string;
-  readonly label: string;
-  readonly score: number;
-  readonly maxScore: number;
-  readonly value: number;
-  readonly target: number;
-  readonly detail: string;
-}
-
-export interface AuditPillarReport {
-  readonly id: AuditPillarId;
-  readonly label: string;
-  readonly score: number;
-  readonly maxScore: number;
-  readonly metrics: readonly AuditSubmetric[];
-}
-
-export interface AuditDeduction {
-  readonly metricId: string;
-  readonly pillar: AuditPillarId | 'gate';
-  readonly lostPoints: number;
-  readonly summary: string;
-  readonly targets: readonly string[];
-  readonly fix: string;
-  readonly suggestedFix?: AuditSuggestedFix;
-}
+export type AuditDeduction = AuditDeductionBase<AuditPillarId>;
 
 export interface AuditModelInput {
   readonly model: CompiledModel;
@@ -69,17 +57,13 @@ export interface AuditOptions {
   readonly threshold?: number;
 }
 
-export interface AuditReport {
-  readonly schemaVersion: 1;
-  readonly profile: AssetQualityProfile;
+export interface AuditReport extends AuditReportShape<
+  AssetQualityProfile,
+  AuditGateResult,
+  AuditPillarReport,
+  AuditDeduction
+> {
   readonly profileSource: AuditProfileSource;
-  readonly threshold: number;
-  readonly passed: boolean;
-  readonly score: number;
-  readonly grade: QualityGrade;
-  readonly hardGates: readonly AuditGateResult[];
-  readonly pillars: readonly AuditPillarReport[];
-  readonly topDeductions: readonly AuditDeduction[];
   readonly telemetryAvailable: boolean;
 }
 
@@ -156,24 +140,10 @@ export const scoreStructureSpecs = <P extends string>(
 ): {
   readonly score: number;
   readonly metrics: readonly AuditSubmetricShape[];
-  readonly deductions: readonly {
-    readonly metricId: string;
-    readonly pillar: P;
-    readonly lostPoints: number;
-    readonly summary: string;
-    readonly targets: readonly string[];
-    readonly fix: string;
-  }[];
+  readonly deductions: readonly AuditDeductionBase<P>[];
 } => {
   const metrics: AuditSubmetricShape[] = [];
-  const deductions: Array<{
-    readonly metricId: string;
-    readonly pillar: P;
-    readonly lostPoints: number;
-    readonly summary: string;
-    readonly targets: readonly string[];
-    readonly fix: string;
-  }> = [];
+  const deductions: AuditDeductionBase<P>[] = [];
   let score = 0;
   for (const [id, label, ratio, maxScore, value, target, detail, fix] of specs) {
     const metric = auditSubmetric(id, label, ratio, maxScore, value, target, detail);
@@ -216,16 +186,8 @@ export const makePillarDeduction = (
 };
 
 export const failedGateDeductions = (
-  gates: readonly {
-    readonly id: string;
-    readonly passed: boolean;
-    readonly waivedReason?: string;
-    readonly message: string;
-    readonly targets: readonly string[];
-    readonly fix: string;
-    readonly suggestedFix?: AuditSuggestedFix;
-  }[],
-) =>
+  gates: readonly (AuditGateBase & { readonly waivedReason?: string })[],
+): readonly AuditDeductionBase<never>[] =>
   gates
     .filter((g) => !g.passed && !g.waivedReason)
     .map((g) => ({
