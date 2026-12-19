@@ -80,9 +80,56 @@ export async function run() {
     const st = graph.getStats(); seq.push([st.jitterIndex, st.historyResets]);
   }
   renderer.render = origRender;
+  const dsScene = new THREE.Scene();
+  const dsWater = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(0, 0, 1) }));
+  dsWater.userData.ashfoxRole = 'water'; dsScene.add(dsWater);
+  const opaqueScene = new THREE.Scene();
+  const dsOpaque = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0, 0) }));
+  dsOpaque.position.set(0, 0, 1); opaqueScene.add(dsOpaque);
+  const dsProducers = {
+    ids: ['depthSurface'], giUniforms: {}, isDisposed: () => false, setTier() {}, onInvalidate() {},
+    updateAtmosphere() {}, syncGi() {}, syncSun() {}, trackWaterMaterials() {},
+    consumeSsrHandoff: () => ({ texture: null, weight: 0 }), setSsrHandoff() {}, dispose() {},
+    depthSurface: {
+      getStats: () => ({ width: 32, height: 24, allocations: 0, captures: 0, estimatedBytes: 0, disposed: false }),
+      getTexture: () => null, getDepthTexture: () => null, ensureSize: () => false,
+      capture() {}, bindMaterials() {}, unbindMaterials() {}, dispose() {},
+      presentOpaque(r: THREE.WebGLRenderer) {
+        const prev = r.autoClear; r.autoClear = false;
+        try { r.render(opaqueScene, cam); } finally { r.autoClear = prev; }
+      },
+    },
+  };
+  renderer.autoClear = true;
+  graph.render(dsScene, cam, { producers: dsProducers as never, passes: { gtao: false, ssr: false, bloom: false, agx: false }, cameraCut: true });
+  const dsPx = new Uint8Array(4); gl.readPixels(16, 12, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dsPx);
+  const dsAutoClearAfter = renderer.autoClear;
+  const shaftData = new Uint16Array([0, THREE.DataUtils.toHalfFloat(1), 0, THREE.DataUtils.toHalfFloat(10)]);
+  const shaftRt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false });
+  const shaftTex = new THREE.DataTexture(shaftData, 1, 1, THREE.RGBAFormat, THREE.HalfFloatType);
+  shaftTex.minFilter = THREE.LinearFilter; shaftTex.magFilter = THREE.LinearFilter; shaftTex.needsUpdate = true;
+  Object.defineProperty(shaftRt, 'texture', { value: shaftTex });
+  let shaftCompositeCalls = 0;
+  const svProducers = {
+    ...dsProducers, depthSurface: undefined, ids: ['sunVisibility'],
+    sunVisibility: {
+      active: true,
+      uniforms: { uAshfoxSunVisReady: { value: 1 }, uAshfoxSunVisDir: { value: new THREE.Vector4(0, 1, 0, 1) }, uAshfoxShaftParams: { value: new THREE.Vector4(1, 0, 50, 100) } },
+      renderShafts: () => shaftRt,
+      compositeShafts: () => { shaftCompositeCalls += 1; },
+      getShaftTarget: () => shaftRt,
+    },
+  };
+  const svScene = new THREE.Scene();
+  svScene.add(new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.MeshBasicMaterial({ color: 0 })));
+  graph.render(svScene, cam, { producers: svProducers as never, passes: { gtao: false, ssr: false, bloom: false, agx: false }, taa: false, cameraCut: true });
+  const svNoTaa = new Uint8Array(4); gl.readPixels(16, 12, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, svNoTaa);
+  graph.render(svScene, cam, { producers: svProducers as never, passes: { gtao: false, ssr: false, bloom: false, agx: false }, taa: true, cameraCut: true });
+  const svTaa = new Uint8Array(4); gl.readPixels(16, 12, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, svTaa);
+  shaftTex.dispose(); shaftRt.dispose();
   const glErr = gl.getError();
   graph.dispose(); renderer.dispose();
-  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq };
+  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsAutoClearAfter, shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa] };
 }
 `;
 
@@ -100,6 +147,11 @@ const runSkyWebgl = async (): Promise<void> => {
     s3: { historyResets: number };
     draws: [string, number, ...number[]][];
     seq: [number, number][];
+    dsPx: number[];
+    dsAutoClearAfter: boolean;
+    shaftCompositeCalls: number;
+    svNoTaa: number[];
+    svTaa: number[];
   }>(BROWSER_SKY, undefined, path.resolve(__dirname, '../support'));
   assert.equal(r.glErr, 0, 'zero WebGL2 errors during direct sky + post camera optics');
   for (const [mode, px] of Object.entries(r.skyPixels)) {
@@ -125,6 +177,16 @@ const runSkyWebgl = async (): Promise<void> => {
     [1, 0, 1, 1, 0, 1, 1, 1],
   );
   assert.ok(r.seq[7]![1] === r.seq[6]![1] && r.seq[7]![0] !== r.seq[6]![0], 'TAA runs w/ SSR off');
+  assert.deepEqual(
+    r.dsPx,
+    [255, 0, 0, 255],
+    'depthSurface continuation preserves opaque color+depth',
+  );
+  assert.equal(r.dsAutoClearAfter, true, 'depthSurface continuation restores autoClear');
+  assert.ok(
+    r.shaftCompositeCalls === 0 && r.svNoTaa[1]! > 200 && r.svTaa[1]! > 200,
+    `direct half-res shaft sampling: calls=${r.shaftCompositeCalls} noTaa=${r.svNoTaa} taa=${r.svTaa}`,
+  );
   console.log('worldpostfx: quality specs + direct WebGL2 sky + auto-exposure/TAA verified');
 };
 

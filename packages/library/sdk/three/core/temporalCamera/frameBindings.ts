@@ -144,11 +144,7 @@ export interface Phase2ProducerRuntime {
 }
 
 interface Phase2GiUniforms {
-  readonly uAshfoxGiShR: { value: THREE.Texture | null };
-  readonly uAshfoxGiShG: { value: THREE.Texture | null };
-  readonly uAshfoxGiShB: { value: THREE.Texture | null };
-  readonly uAshfoxGiGeomOpacity: { value: THREE.Texture | null };
-  readonly uAshfoxGiSkyVisibility: { value: THREE.Texture | null };
+  readonly uAshfoxGiPacked: { value: THREE.Texture | null };
   readonly uAshfoxGiAtlasSize: { value: THREE.Vector2 };
   readonly uAshfoxGiReady: { value: number };
 }
@@ -186,12 +182,35 @@ interface GiHookState {
   __ashfoxGiBound?: boolean;
 }
 
+const GI_PACK_VERT = /* glsl */ `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = vec4(position.xy, 0.0, 1.0);
+}
+`;
+
+const GI_PACK_FRAG = /* glsl */ `
+uniform sampler2D uSrcShR;
+uniform sampler2D uSrcShG;
+uniform sampler2D uSrcShB;
+uniform sampler2D uSrcGeomOpacity;
+varying vec2 vUv;
+void main() {
+  vec4 g = texture2D(uSrcGeomOpacity, vUv);
+  float skyVis = clamp(g.b, 0.0, 1.0);
+  float pass = clamp(1.0 - g.r, 0.0, 1.0);
+  vec3 irr = max(vec3(
+    texture2D(uSrcShR, vUv).r,
+    texture2D(uSrcShG, vUv).r,
+    texture2D(uSrcShB, vUv).r
+  ) * 0.88622693, vec3(0.0));
+  gl_FragColor = vec4(irr, skyVis * pass);
+}
+`;
+
 const GI_FRAG_PARS = /* glsl */ `
-uniform sampler2D uAshfoxGiShR;
-uniform sampler2D uAshfoxGiShG;
-uniform sampler2D uAshfoxGiShB;
-uniform sampler2D uAshfoxGiGeomOpacity;
-uniform sampler2D uAshfoxGiSkyVisibility;
+uniform sampler2D uAshfoxGiPacked;
 uniform vec2 uAshfoxGiAtlasSize;
 uniform float uAshfoxGiReady;
 `;
@@ -200,15 +219,8 @@ const GI_INDIRECT_BODY = /* glsl */ `
 #include <lights_fragment_end>
 if (uAshfoxGiReady > 0.5) {
   vec2 ashfoxGiUv = fract((gl_FragCoord.xy + vec2(0.5)) / max(uAshfoxGiAtlasSize, vec2(1.0)));
-  vec4 ashfoxGiGeom = texture2D(uAshfoxGiGeomOpacity, ashfoxGiUv);
-  float ashfoxGiSkyVis = clamp(texture2D(uAshfoxGiSkyVisibility, ashfoxGiUv).b, 0.0, 1.0);
-  float ashfoxGiPass = clamp(1.0 - ashfoxGiGeom.r, 0.0, 1.0);
-  vec3 ashfoxGiIrr = max(vec3(
-    texture2D(uAshfoxGiShR, ashfoxGiUv).r,
-    texture2D(uAshfoxGiShG, ashfoxGiUv).r,
-    texture2D(uAshfoxGiShB, ashfoxGiUv).r
-  ) * 0.88622693, vec3(0.0));
-  reflectedLight.indirectDiffuse += diffuseColor.rgb * ashfoxGiIrr * ashfoxGiSkyVis * ashfoxGiPass;
+  vec4 ashfoxGi = texture2D(uAshfoxGiPacked, ashfoxGiUv);
+  reflectedLight.indirectDiffuse += diffuseColor.rgb * ashfoxGi.rgb * ashfoxGi.a;
 }
 `;
 
@@ -216,15 +228,7 @@ const syncGiUniformMap = (
   target: Record<string, THREE.IUniform>,
   source: Phase2GiUniforms,
 ): void => {
-  if (target.uAshfoxGiShR) target.uAshfoxGiShR.value = source.uAshfoxGiShR.value;
-  if (target.uAshfoxGiShG) target.uAshfoxGiShG.value = source.uAshfoxGiShG.value;
-  if (target.uAshfoxGiShB) target.uAshfoxGiShB.value = source.uAshfoxGiShB.value;
-  if (target.uAshfoxGiGeomOpacity) {
-    target.uAshfoxGiGeomOpacity.value = source.uAshfoxGiGeomOpacity.value;
-  }
-  if (target.uAshfoxGiSkyVisibility) {
-    target.uAshfoxGiSkyVisibility.value = source.uAshfoxGiSkyVisibility.value;
-  }
+  if (target.uAshfoxGiPacked) target.uAshfoxGiPacked.value = source.uAshfoxGiPacked.value;
   if (target.uAshfoxGiAtlasSize) target.uAshfoxGiAtlasSize.value = source.uAshfoxGiAtlasSize.value;
   if (target.uAshfoxGiReady) target.uAshfoxGiReady.value = source.uAshfoxGiReady.value;
 };
@@ -285,45 +289,105 @@ export function createPhase2FrameController(
   let lastSsrTex: THREE.Texture | null = null;
   let lastSsrWeight = 0;
 
+  let giPackTarget: THREE.WebGLRenderTarget | null = null;
+  let giPackGeo: THREE.PlaneGeometry | null = null;
+  let giPackMat: THREE.ShaderMaterial | null = null;
+  let giPackScene: THREE.Scene | null = null;
+  let giPackCam: THREE.OrthographicCamera | null = null;
+
   const giUniforms: Phase2GiUniforms = {
-    uAshfoxGiShR: { value: null },
-    uAshfoxGiShG: { value: null },
-    uAshfoxGiShB: { value: null },
-    uAshfoxGiGeomOpacity: { value: null },
-    uAshfoxGiSkyVisibility: { value: null },
+    uAshfoxGiPacked: { value: null },
     uAshfoxGiAtlasSize: {
       value: new THREE.Vector2(runtime.voxelGi?.atlasWidth ?? 1, runtime.voxelGi?.atlasHeight ?? 1),
     },
     uAshfoxGiReady: { value: 0 },
   };
 
-  const refreshGiUniforms = (): void => {
-    const gi = runtime.voxelGi;
-    if (!gi || disposed) {
-      giUniforms.uAshfoxGiReady.value = 0;
-      giUniforms.uAshfoxGiShR.value = null;
-      giUniforms.uAshfoxGiShG.value = null;
-      giUniforms.uAshfoxGiShB.value = null;
-      giUniforms.uAshfoxGiGeomOpacity.value = null;
-      giUniforms.uAshfoxGiSkyVisibility.value = null;
-      return;
+  const clearGiUniforms = (): void => {
+    giUniforms.uAshfoxGiReady.value = 0;
+    giUniforms.uAshfoxGiPacked.value = null;
+  };
+
+  const disposeGiPacker = (): void => {
+    giPackTarget?.dispose();
+    giPackTarget = null;
+    giPackGeo?.dispose();
+    giPackGeo = null;
+    giPackMat?.dispose();
+    giPackMat = null;
+    giPackScene = null;
+    giPackCam = null;
+  };
+
+  const packGiAtlas = (gi: Phase2VoxelGiProducer, renderer: THREE.WebGLRenderer): void => {
+    const w = Math.max(1, gi.atlasWidth);
+    const h = Math.max(1, gi.atlasHeight);
+    if (!giPackTarget || giPackTarget.width !== w || giPackTarget.height !== h) {
+      giPackTarget?.dispose();
+      giPackTarget = new THREE.WebGLRenderTarget(w, h, {
+        type: THREE.HalfFloatType,
+        format: THREE.RGBAFormat,
+        minFilter: THREE.NearestFilter,
+        magFilter: THREE.NearestFilter,
+        wrapS: THREE.ClampToEdgeWrapping,
+        wrapT: THREE.ClampToEdgeWrapping,
+        depthBuffer: false,
+        stencilBuffer: false,
+        generateMipmaps: false,
+      });
+    }
+    if (!giPackMat || !giPackScene || !giPackCam) {
+      giPackGeo = new THREE.PlaneGeometry(2, 2);
+      giPackMat = new THREE.ShaderMaterial({
+        uniforms: {
+          uSrcShR: { value: null },
+          uSrcShG: { value: null },
+          uSrcShB: { value: null },
+          uSrcGeomOpacity: { value: null },
+        },
+        vertexShader: GI_PACK_VERT,
+        fragmentShader: GI_PACK_FRAG,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+      });
+      const quad = new THREE.Mesh(giPackGeo, giPackMat);
+      quad.frustumCulled = false;
+      giPackScene = new THREE.Scene();
+      giPackScene.add(quad);
+      giPackCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     }
     const tex = gi.getTextures();
-    giUniforms.uAshfoxGiShR.value = tex.shR;
-    giUniforms.uAshfoxGiShG.value = tex.shG;
-    giUniforms.uAshfoxGiShB.value = tex.shB;
-    giUniforms.uAshfoxGiGeomOpacity.value = tex.geomOpacity;
-    // PR #3060 packs skyVisibility into geomOpacity.b (single texture, zero extra memory).
-    giUniforms.uAshfoxGiSkyVisibility.value = tex.geomOpacity;
-    giUniforms.uAshfoxGiAtlasSize.value.set(gi.atlasWidth, gi.atlasHeight);
-    giUniforms.uAshfoxGiReady.value = gi.activeBrickCount() > 0 ? 1 : 0;
+    giPackMat.uniforms.uSrcShR!.value = tex.shR;
+    giPackMat.uniforms.uSrcShG!.value = tex.shG;
+    giPackMat.uniforms.uSrcShB!.value = tex.shB;
+    giPackMat.uniforms.uSrcGeomOpacity!.value = tex.geomOpacity;
+    const prevTarget = renderer.getRenderTarget();
+    const prevFace = renderer.getActiveCubeFace();
+    const prevMip = renderer.getActiveMipmapLevel();
+    const prevAutoClear = renderer.autoClear;
+    try {
+      renderer.autoClear = false;
+      renderer.setRenderTarget(giPackTarget);
+      renderer.render(giPackScene, giPackCam);
+    } finally {
+      renderer.autoClear = prevAutoClear;
+      renderer.setRenderTarget(prevTarget, prevFace, prevMip);
+    }
+    giUniforms.uAshfoxGiPacked.value = giPackTarget.texture;
+    giUniforms.uAshfoxGiAtlasSize.value.set(w, h);
+    giUniforms.uAshfoxGiReady.value = 1;
   };
 
   const syncGi = (scene: THREE.Scene): void => {
     const gi = runtime.voxelGi;
     if (!gi || disposed) return;
-    if (gi.activeBrickCount() > 0) gi.propagate();
-    refreshGiUniforms();
+    if (gi.activeBrickCount() === 0 || !ctx.renderer) {
+      clearGiUniforms();
+      return;
+    }
+    gi.propagate();
+    packGiAtlas(gi, ctx.renderer);
     scene.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
@@ -406,7 +470,8 @@ export function createPhase2FrameController(
       if (disposed) return;
       disposed = true;
       onInvalidate();
-      refreshGiUniforms();
+      clearGiUniforms();
+      disposeGiPacker();
       if (runtime.depthSurface && boundWaterMats.size > 0) {
         runtime.depthSurface.unbindMaterials([...boundWaterMats]);
       }
