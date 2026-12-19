@@ -363,7 +363,13 @@ const readProps = (
     else if (spec[2] === 'vec3') val = (p ? s.vec3(p.value, spec[3]) : undefined) ?? spec[4];
     else {
       const v = nameValue(p?.value);
-      val = (v === 'x' || v === 'y' || v === 'z' ? v : undefined) ?? spec[3];
+      if (p && v !== 'x' && v !== 'y' && v !== 'z')
+        s.issue(
+          p.value.span,
+          'asset.invalid-property',
+          `Property "${spec[0]}" must be one of x, y, or z.`,
+        );
+      else val = v ?? spec[3];
     }
     if (val !== undefined) out[spec[1]] = val;
   }
@@ -3169,7 +3175,7 @@ const buildAssemblySettings = (
     );
   const crowdEval = st?.crowd ? s.eval(st.crowd, 'bool') : null;
   let crowdFps = 30;
-  if (crowdEval?.kind === 'boolean' && crowdEval.value && st?.crowdFps) {
+  if (st?.crowdFps) {
     const fpsEval = s.num(st.crowdFps, 'integer');
     if (fpsEval) {
       const conv = toAssetCanonicalNumber(

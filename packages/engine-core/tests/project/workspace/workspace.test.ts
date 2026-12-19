@@ -261,4 +261,114 @@ const sel = (entryName = 'main', packageName = 'dragon') => ({ packageName, entr
   );
 }
 
+// 4. Invalid combat axes and crowd_fps are diagnosed before lowering defaults.
+{
+  const wolfEntry = { packageName: 'wolf', entryName: 'wolf' };
+  const compileWolf = (settings: string, motion?: string) => {
+    const source = validAssetWorkspace().files[0]!.source.replace(
+      'settings { density = 16; forward = north; }',
+      `settings { density = 16; forward = north;${settings ? ` ${settings}` : ''} }${
+        motion
+          ? `\n  motion strike : CreatureRig {\n    duration = 0.5s; fps = 20; loop = once;\n    ${motion}\n  }\n  motions = [strike];`
+          : ''
+      }`,
+    );
+    return { source, result: compileAssetWorkspaceEntry(validAssetWorkspace(source), wolfEntry) };
+  };
+  const sliceAt = (source: string, range: { start: { offset: number }; end: { offset: number } }) =>
+    source.slice(range.start.offset, range.end.offset);
+  const expectValueDiag = (
+    settings: string,
+    motion: string | undefined,
+    expectedValue: string,
+    label: string,
+  ) => {
+    const { source, result } = compileWolf(settings, motion);
+    assert.equal(result.ok, false, `${label}: expected compile failure`);
+    if (!result.ok) {
+      assert.ok(
+        result.diagnostics.some(
+          (d) => d.source !== undefined && sliceAt(source, d.source) === expectedValue,
+        ),
+        `${label}: expected diagnostic spanning "${expectedValue}", got ${JSON.stringify(
+          result.diagnostics.map((d) => ({
+            code: d.code,
+            message: d.message,
+            span: d.source ? sliceAt(source, d.source) : null,
+          })),
+        )}`,
+      );
+    }
+  };
+  const combatOp = (kind: 'squash' | 'smear', axis?: string) =>
+    `${kind} root { ${kind === 'smear' ? 'range = 0.1s..0.3s;' : 'at = 0.2s;'} ${
+      axis === undefined ? '' : `axis = ${axis};`
+    } }`;
+
+  for (const kind of ['squash', 'smear'] as const) {
+    for (const bad of ['diagonal', '99']) {
+      expectValueDiag('', combatOp(kind, bad), bad, `${kind} axis=${bad}`);
+    }
+    const omitted = compileWolf('', combatOp(kind)).result;
+    assert.equal(omitted.ok, true, `${kind} omitted axis`);
+    for (const axis of ['x', 'y', 'z'] as const) {
+      const valid = compileWolf('', combatOp(kind, axis)).result;
+      assert.equal(valid.ok, true, `${kind} axis=${axis}`);
+      if (omitted.ok && valid.ok) {
+        if (axis === 'y')
+          assert.deepEqual(
+            valid.model.animations,
+            omitted.model.animations,
+            `${kind} omitted axis matches axis=y`,
+          );
+        else
+          assert.notDeepEqual(
+            valid.model.animations,
+            omitted.model.animations,
+            `${kind} axis=${axis} differs from default y`,
+          );
+      }
+    }
+  }
+
+  for (const crowd of ['', 'crowd = false;', 'crowd = true;'] as const) {
+    const crowdLabel = crowd || 'crowd omitted';
+    const crowdOn = crowd === 'crowd = true;';
+    for (const bad of ['0', '121', '15.5', 'fast', 'true']) {
+      expectValueDiag(
+        `${crowd} crowd_fps = ${bad};`,
+        undefined,
+        bad,
+        `${crowdLabel} crowd_fps=${bad}`,
+      );
+    }
+    for (const fps of [undefined, '1', '120'] as const) {
+      const settings = `${crowd}${fps === undefined ? '' : ` crowd_fps = ${fps};`}`;
+      const compiled = compileWolf(settings).result;
+      assert.equal(compiled.ok, true, `${crowdLabel} crowd_fps=${fps ?? 'omitted'}`);
+      if (compiled.ok) {
+        if (crowdOn) {
+          assert.equal(compiled.model.crowd, true, `${crowdLabel} crowd_fps=${fps ?? 'omitted'}`);
+          assert.equal(
+            compiled.model.crowdFps,
+            fps === undefined ? 30 : Number(fps),
+            `${crowdLabel} crowd_fps=${fps ?? 'omitted'}`,
+          );
+        } else {
+          assert.equal(
+            compiled.model.crowd,
+            undefined,
+            `${crowdLabel} stays disabled (${fps ?? 'omitted'})`,
+          );
+          assert.equal(
+            compiled.model.crowdFps,
+            undefined,
+            `${crowdLabel} omits crowdFps (${fps ?? 'omitted'})`,
+          );
+        }
+      }
+    }
+  }
+}
+
 console.log('workspace contract, budget, graph, openAssetProject and settings checks ok');
