@@ -250,11 +250,12 @@ Shader "Hidden/Ashfox/PostProcess"
           c = ashfoxPostAgxContrast(c);
           c = ashfoxPostAgxOutset(c);
           c = max(c, ((float3)(0.0)));
-          // Canonical AgX Punchy display look: power + saturation preservation without white clip.
+          // Filmic AgX Punchy display look: anchored deep blacks, crisp midtones, smooth highlight roll-off.
           float3 lin = clamp(pow(c, ((float3)(2.2))), ((float3)(0.0)), ((float3)(1.0)));
+          lin = max(lin - ((float3)(0.002)), ((float3)(0.0))) * 1.06;
+          lin = pow(clamp(lin, ((float3)(0.0)), ((float3)(1.0))), ((float3)(1.26)));
           float luma = ashfoxPostLuma(lin);
-          lin = max(lerp(((float3)(luma)), lin, 1.24), ((float3)(0.0)));
-          lin = pow(clamp(lin, ((float3)(0.0)), ((float3)(1.0))), ((float3)(1.16)));
+          lin = max(lerp(((float3)(luma)), lin, 1.18), ((float3)(0.0)));
           return clamp(lin, ((float3)(0.0)), ((float3)(1.0)));
         }
 

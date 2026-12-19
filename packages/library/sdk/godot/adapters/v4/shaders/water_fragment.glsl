@@ -198,4 +198,7 @@ void fragment() {
     col = ashfoxWaterSceneComposite(col, textureLod(screen_texture, SCREEN_UV, 0.0).rgb, alpha);
   }
   ALBEDO = col;
+  NORMAL = normalize((VIEW_MATRIX * vec4(N, 0.0)).xyz);
+  ROUGHNESS = clamp(ggx_roughness, 0.04, 0.08);
+  SPECULAR = clamp(reflWeight, 0.0, 1.0);
 }

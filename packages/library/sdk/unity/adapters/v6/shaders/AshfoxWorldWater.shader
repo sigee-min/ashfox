@@ -571,7 +571,7 @@ Shader "Ashfox/WorldWater"
                 float fade;
                 float3 n = waterNormal(i, surfN, vertical, fall, i.worldPos.xz, y, stretch,
                     _AshfoxWaterTime * max(_FlowSpeed, 0.0), ripple, fade);
-                return float4(n, 0.0);
+                return float4(n, saturate(clamp(_Roughness, 0.04, 0.08)));
             }
             ENDHLSL
         }

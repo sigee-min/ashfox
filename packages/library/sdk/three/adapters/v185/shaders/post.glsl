@@ -198,11 +198,12 @@ vec3 ashfoxPostAgxLinear(vec3 colorLinear, float exposureMul) {
   c = ashfoxPostAgxContrast(c);
   c = ashfoxPostAgxOutset(c);
   c = max(c, vec3(0.0));
-  // Canonical AgX Punchy display look: power + saturation preservation without white clip.
+  // Filmic AgX Punchy display look: anchored deep blacks, crisp midtones, smooth highlight roll-off.
   vec3 lin = clamp(pow(c, vec3(2.2)), vec3(0.0), vec3(1.0));
+  lin = max(lin - vec3(0.002), vec3(0.0)) * 1.06;
+  lin = pow(clamp(lin, vec3(0.0), vec3(1.0)), vec3(1.26));
   float luma = ashfoxPostLuma(lin);
-  lin = max(mix(vec3(luma), lin, 1.24), vec3(0.0));
-  lin = pow(clamp(lin, vec3(0.0), vec3(1.0)), vec3(1.16));
+  lin = max(mix(vec3(luma), lin, 1.18), vec3(0.0));
   return clamp(lin, vec3(0.0), vec3(1.0));
 }
 
@@ -256,6 +257,8 @@ void main() {
 // @section gbufferVert
 out vec3 vViewPos;
 out vec3 vViewNormal;
+out vec3 vWorldPos;
+out vec3 vWorldNormal;
 out vec2 vUv;
 out float vWorldUp;
 
@@ -269,9 +272,12 @@ void main() {
   #endif
   vec4 worldPos = modelMatrix * localPos;
   vec4 viewPos = viewMatrix * worldPos;
+  vec3 worldNorm = normalize(mat3(modelMatrix) * localNorm);
+  vWorldPos = worldPos.xyz;
+  vWorldNormal = worldNorm;
   vViewPos = viewPos.xyz;
-  vViewNormal = normalize(mat3(viewMatrix) * (mat3(modelMatrix) * localNorm));
-  vWorldUp = normalize(mat3(modelMatrix) * localNorm).y;
+  vViewNormal = normalize(mat3(viewMatrix) * worldNorm);
+  vWorldUp = worldNorm.y;
   gl_Position = projectionMatrix * viewPos;
 }
 
@@ -285,6 +291,10 @@ uniform float uHasMap;
 uniform sampler2D uMap;
 uniform float uHasRoughnessMap;
 uniform sampler2D uRoughnessMap;
+uniform float uHasNormalMap;
+uniform sampler2D uNormalMap;
+uniform vec3 uRippleParams;
+uniform float uRippleTime;
 uniform float uHasEmissiveMap;
 uniform sampler2D uEmissiveMap;
 uniform vec3 uEmissiveColor;
@@ -294,6 +304,8 @@ uniform float uStaticAo;
 
 in vec3 vViewPos;
 in vec3 vViewNormal;
+in vec3 vWorldPos;
+in vec3 vWorldNormal;
 in vec2 vUv;
 in float vWorldUp;
 
@@ -301,12 +313,60 @@ layout(location = 0) out vec4 outDepthNormal;
 layout(location = 1) out vec4 outMaterial;
 layout(location = 2) out vec4 outEmissive;
 
+float gbufHash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+}
+
+float gbufNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(gbufHash(i), gbufHash(i + vec2(1.0, 0.0)), u.x),
+    mix(gbufHash(i + vec2(0.0, 1.0)), gbufHash(i + vec2(1.0, 1.0)), u.x),
+    u.y
+  );
+}
+
+vec3 gbufSampleRipple(vec2 uv, float gain) {
+  if (uHasNormalMap > 0.5) {
+    vec3 m = texture(uNormalMap, uv).xyz * 2.0 - 1.0;
+    return normalize(vec3(m.x * gain, 1.0, m.y * gain));
+  }
+  float hL = gbufNoise(uv * 8.0 + vec2(-0.08, 0.0));
+  float hR = gbufNoise(uv * 8.0 + vec2(0.08, 0.0));
+  float hD = gbufNoise(uv * 8.0 + vec2(0.0, -0.08));
+  float hU = gbufNoise(uv * 8.0 + vec2(0.0, 0.08));
+  return normalize(vec3((hL - hR) * gain * 0.55, 1.0, (hD - hU) * gain * 0.55));
+}
+
 void main() {
   if (uAlphaTest > 0.0 && uHasMap > 0.5) {
     float a = texture(uMap, vUv).a;
     if (a < uAlphaTest) discard;
   }
   vec3 n = normalize(vViewNormal);
+  if (uRippleParams.x > 0.002 && uAlphaTest <= 0.0) {
+    vec3 surfN = normalize(vWorldNormal);
+    float distM = max(-vViewPos.z, 0.001);
+    float fade = 1.0 - smoothstep(45.0, 160.0, distM);
+    float gain = clamp(uRippleParams.x * 0.14, 0.0, 0.18) * fade;
+    if (gain > 0.002) {
+      float t = uRippleTime;
+      vec2 baseUv = vWorldPos.xz / 4.5;
+      mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);
+      vec3 nA = gbufSampleRipple(baseUv * turn * 1.45 + vec2(t * 0.015, -t * 0.011), gain);
+      vec3 nB = gbufSampleRipple(turn * baseUv * 2.37 + vec2(-t * 0.013, t * 0.018) + vec2(0.37, 0.61), gain);
+      nA.xz = turn * nA.xz;
+      nB.xz = nB.xz * turn;
+      vec3 tangN = normalize(mix(nA, nB, 0.38));
+      vec3 upRef = abs(surfN.z) < 0.95 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+      vec3 Tvec = normalize(cross(upRef, surfN));
+      vec3 Bvec = cross(surfN, Tvec);
+      vec3 worldN = normalize(Tvec * tangN.x + surfN * tangN.y + Bvec * tangN.z);
+      n = normalize(mat3(viewMatrix) * worldN);
+    }
+  }
   if (!gl_FrontFacing) n = -n;
   float depthM = max(-vViewPos.z, 0.001);
 
@@ -410,7 +470,7 @@ void main() {
       }
     }
   }
-  float ao = weightSum > 0.0 ? 1.0 - clamp(occSum / weightSum * 1.45, 0.0, 0.92) : 1.0;
+  float ao = weightSum > 0.0 ? 1.0 - clamp(occSum / weightSum * 1.75, 0.0, 0.96) : 1.0;
   ao = pow(clamp(ao * mat.a, 0.0, 1.0), uPower);
   outColor = vec4(ao, depthM, 0.0, 1.0);
 }
@@ -494,17 +554,21 @@ void main() {
   }
 
   vec3 reflDir = reflect(viewDir, viewNorm);
-  vec3 envMiss = ashfoxPostEnvMissRadiance(reflDir, uEnvHorizon, uEnvZenith, rough) * 0.45;
+  vec3 envMiss = ashfoxPostEnvMissRadiance(reflDir, uEnvHorizon, uEnvZenith, rough) * 0.85;
   vec3 currColor = envMiss;
   float hitConf = 0.0;
 
   if (reflDir.z < 0.95) {
-    float stepLen = uMaxDistM / float(max(uSteps, 1));
-    float thicknessM = max(0.35, stepLen * 1.45);
-    vec3 rayPos = viewPos + viewNorm * max(0.04, depthM * 0.004);
+    float invSteps = 1.0 / float(max(uSteps, 1));
+    vec3 rayPos = viewPos + viewNorm * max(0.18, depthM * 0.012);
+    float prevT = 0.0;
+    bool hit = false;
+    vec2 bestUv = vec2(-1.0);
     for (int i = 1; i <= 40; i++) {
       if (i > uSteps) break;
-      float t = (float(i) - 0.5) * stepLen * (0.65 + 0.7 * float(i) / float(max(uSteps, 1)));
+      float frac = float(i) * invSteps;
+      float t = 0.25 + uMaxDistM * frac * frac;
+      float thicknessM = max(0.55, (t - prevT) * 1.65);
       vec3 samplePos = rayPos + reflDir * t;
       float rayDepthM = -samplePos.z;
       if (rayDepthM <= 0.05) break;
@@ -518,11 +582,44 @@ void main() {
         dot(ashfoxPostSafeNormalize(hitDn.rgb), reflDir)
       );
       if (valid > 0.5) {
-        float fade = ashfoxPostSsrEdgeFade(hitUv, 0.08);
-        vec3 hitRgb = texture(uSceneColorTex, hitUv).rgb;
-        currColor = mix(envMiss, hitRgb, fade);
-        hitConf = fade;
+        float lo = prevT;
+        float hi = t;
+        bestUv = hitUv;
+        for (int b = 0; b < 4; b++) {
+          float mid = 0.5 * (lo + hi);
+          vec3 mp = rayPos + reflDir * mid;
+          vec2 muv = projectViewToUv(mp, uProj);
+          if (muv.x >= 0.0 && muv.x <= 1.0 && muv.y >= 0.0 && muv.y <= 1.0) {
+            vec4 mdn = texture(uDepthNormalTex, muv);
+            if (mdn.a > 0.0 && -mp.z >= mdn.a) {
+              hi = mid;
+              bestUv = muv;
+            } else {
+              lo = mid;
+            }
+          } else {
+            hi = mid;
+          }
+        }
+        hit = true;
         break;
+      }
+      prevT = t;
+    }
+    if (hit) {
+      float fade = ashfoxPostSsrEdgeFade(bestUv, 0.08);
+      vec3 hitRgb = texture(uSceneColorTex, bestUv).rgb;
+      currColor = mix(envMiss, hitRgb, fade);
+      hitConf = fade;
+    } else if (reflDir.y > -0.02) {
+      // Sample the rendered sky/clouds along the reflected ray when it misses foreground geometry.
+      vec2 skyUv = projectViewToUv(viewPos + reflDir * 120.0, uProj);
+      if (skyUv.x > 0.0 && skyUv.x < 1.0 && skyUv.y > 0.0 && skyUv.y < 1.0) {
+        if (texture(uDepthNormalTex, skyUv).a <= 0.0) {
+          float skyFade = ashfoxPostSsrEdgeFade(skyUv, 0.12) * smoothstep(-0.02, 0.12, reflDir.y);
+          currColor = mix(envMiss, texture(uSceneColorTex, skyUv).rgb, skyFade);
+          hitConf = skyFade * 0.85;
+        }
       }
     }
   }
@@ -557,10 +654,12 @@ out vec4 outColor;
 void main() {
   vec4 em = texture(uEmissiveTex, vUv);
   vec3 bloom = ashfoxPostBloomThreshold(em.rgb * em.a, uThreshold, uKnee);
+  bloom *= ashfoxPostKarisWeight(bloom) * 1.5;
   outColor = vec4(bloom, 1.0);
 }
 
 // @section bloomDownFrag
+// Dual-Kawase 5-tap downsample (pooled mip pyramid, allocated once).
 uniform sampler2D uSourceTex;
 uniform vec2 uTexelSize;
 
@@ -569,21 +668,16 @@ out vec4 outColor;
 
 void main() {
   vec2 o = uTexelSize;
-  vec3 c0 = texture(uSourceTex, vUv).rgb;
-  vec3 c1 = texture(uSourceTex, clamp(vUv + vec2(-o.x, -o.y), vec2(0.0), vec2(1.0))).rgb;
-  vec3 c2 = texture(uSourceTex, clamp(vUv + vec2(o.x, -o.y), vec2(0.0), vec2(1.0))).rgb;
-  vec3 c3 = texture(uSourceTex, clamp(vUv + vec2(-o.x, o.y), vec2(0.0), vec2(1.0))).rgb;
-  vec3 c4 = texture(uSourceTex, clamp(vUv + vec2(o.x, o.y), vec2(0.0), vec2(1.0))).rgb;
-  float w0 = ashfoxPostKarisWeight(c0) * 0.4;
-  float w1 = ashfoxPostKarisWeight(c1) * 0.15;
-  float w2 = ashfoxPostKarisWeight(c2) * 0.15;
-  float w3 = ashfoxPostKarisWeight(c3) * 0.15;
-  float w4 = ashfoxPostKarisWeight(c4) * 0.15;
-  float sumW = max(w0 + w1 + w2 + w3 + w4, 1e-4);
-  outColor = vec4((c0 * w0 + c1 * w1 + c2 * w2 + c3 * w3 + c4 * w4) / sumW, 1.0);
+  vec3 sum = texture(uSourceTex, vUv).rgb * 4.0;
+  sum += texture(uSourceTex, clamp(vUv + vec2(-o.x, -o.y), vec2(0.0), vec2(1.0))).rgb;
+  sum += texture(uSourceTex, clamp(vUv + vec2(o.x, -o.y), vec2(0.0), vec2(1.0))).rgb;
+  sum += texture(uSourceTex, clamp(vUv + vec2(-o.x, o.y), vec2(0.0), vec2(1.0))).rgb;
+  sum += texture(uSourceTex, clamp(vUv + vec2(o.x, o.y), vec2(0.0), vec2(1.0))).rgb;
+  outColor = vec4(sum * 0.125, 1.0);
 }
 
 // @section bloomUpFrag
+// Dual-Kawase 8-tap tent upsample accumulated into pooled mip base.
 uniform sampler2D uSourceTex;
 uniform sampler2D uBaseTex;
 uniform vec2 uTexelSize;
@@ -592,18 +686,17 @@ in vec2 vUv;
 out vec4 outColor;
 
 void main() {
-  vec2 o = uTexelSize * 1.25;
-  vec3 s = texture(uSourceTex, vUv).rgb * 4.0;
-  s += texture(uSourceTex, clamp(vUv + vec2(-o.x, 0.0), vec2(0.0), vec2(1.0))).rgb * 2.0;
-  s += texture(uSourceTex, clamp(vUv + vec2(o.x, 0.0), vec2(0.0), vec2(1.0))).rgb * 2.0;
-  s += texture(uSourceTex, clamp(vUv + vec2(0.0, -o.y), vec2(0.0), vec2(1.0))).rgb * 2.0;
-  s += texture(uSourceTex, clamp(vUv + vec2(0.0, o.y), vec2(0.0), vec2(1.0))).rgb * 2.0;
-  s += texture(uSourceTex, clamp(vUv + vec2(-o.x, -o.y), vec2(0.0), vec2(1.0))).rgb;
-  s += texture(uSourceTex, clamp(vUv + vec2(o.x, -o.y), vec2(0.0), vec2(1.0))).rgb;
-  s += texture(uSourceTex, clamp(vUv + vec2(-o.x, o.y), vec2(0.0), vec2(1.0))).rgb;
-  s += texture(uSourceTex, clamp(vUv + vec2(o.x, o.y), vec2(0.0), vec2(1.0))).rgb;
+  vec2 o = uTexelSize;
+  vec3 s = texture(uSourceTex, clamp(vUv + vec2(-o.x * 2.0, 0.0), vec2(0.0), vec2(1.0))).rgb;
+  s += texture(uSourceTex, clamp(vUv + vec2(-o.x, o.y), vec2(0.0), vec2(1.0))).rgb * 2.0;
+  s += texture(uSourceTex, clamp(vUv + vec2(0.0, o.y * 2.0), vec2(0.0), vec2(1.0))).rgb;
+  s += texture(uSourceTex, clamp(vUv + vec2(o.x, o.y), vec2(0.0), vec2(1.0))).rgb * 2.0;
+  s += texture(uSourceTex, clamp(vUv + vec2(o.x * 2.0, 0.0), vec2(0.0), vec2(1.0))).rgb;
+  s += texture(uSourceTex, clamp(vUv + vec2(o.x, -o.y), vec2(0.0), vec2(1.0))).rgb * 2.0;
+  s += texture(uSourceTex, clamp(vUv + vec2(0.0, -o.y * 2.0), vec2(0.0), vec2(1.0))).rgb;
+  s += texture(uSourceTex, clamp(vUv + vec2(-o.x, -o.y), vec2(0.0), vec2(1.0))).rgb * 2.0;
   vec3 base = texture(uBaseTex, vUv).rgb;
-  outColor = vec4(base + s * (1.0 / 16.0), 1.0);
+  outColor = vec4(base + s * (1.0 / 12.0), 1.0);
 }
 
 // @section compositeFrag
@@ -675,8 +768,10 @@ void main() {
     return;
   }
 
+  // Unpremultiply before tone-mapping and OETF so transparent pixels stay valid premultiplied sRGB.
+  vec3 raw = scene.a > 1e-5 ? scene.rgb / scene.a : vec3(0.0);
   vec3 lin = ashfoxPostComposite(
-    scene.rgb,
+    raw,
     em.rgb * em.a,
     ao,
     ssr.rgb,
@@ -687,5 +782,5 @@ void main() {
     uIndirectShare,
     uUseAgx
   );
-  outColor = vec4(ashfoxPostLinearToSrgb(lin), scene.a);
+  outColor = vec4(ashfoxPostLinearToSrgb(lin) * scene.a, scene.a);
 }

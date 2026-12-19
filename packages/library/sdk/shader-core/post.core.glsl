@@ -195,11 +195,12 @@ vec3 ashfoxPostAgxLinear(vec3 colorLinear, float exposureMul) {
   c = ashfoxPostAgxContrast(c);
   c = ashfoxPostAgxOutset(c);
   c = max(c, ashfoxVec3(0.0));
-  // Canonical AgX Punchy display look: power + saturation preservation without white clip.
+  // Filmic AgX Punchy display look: anchored deep blacks, crisp midtones, smooth highlight roll-off.
   vec3 lin = clamp(pow(c, ashfoxVec3(2.2)), ashfoxVec3(0.0), ashfoxVec3(1.0));
+  lin = max(lin - ashfoxVec3(0.002), ashfoxVec3(0.0)) * 1.06;
+  lin = pow(clamp(lin, ashfoxVec3(0.0), ashfoxVec3(1.0)), ashfoxVec3(1.26));
   float luma = ashfoxPostLuma(lin);
-  lin = max(mix(ashfoxVec3(luma), lin, 1.24), ashfoxVec3(0.0));
-  lin = pow(clamp(lin, ashfoxVec3(0.0), ashfoxVec3(1.0)), ashfoxVec3(1.16));
+  lin = max(mix(ashfoxVec3(luma), lin, 1.18), ashfoxVec3(0.0));
   return clamp(lin, ashfoxVec3(0.0), ashfoxVec3(1.0));
 }
 

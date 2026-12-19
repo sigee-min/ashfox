@@ -94,6 +94,12 @@ const readUniformFloat = (mat: THREE.Material, key: string, fallback: number): n
   return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
 };
 
+const readUniformTexture = (mat: THREE.Material, key: string): THREE.Texture | undefined => {
+  const rec = (mat as { uniforms?: Record<string, { value?: unknown }> }).uniforms;
+  const v = rec?.[key]?.value;
+  return v instanceof THREE.Texture ? v : undefined;
+};
+
 const makeTarget = (
   w: number,
   h: number,
@@ -405,6 +411,10 @@ export class AshfoxPostGraph {
         uMap: { value: this.fallbackTex },
         uHasRoughnessMap: { value: 0 },
         uRoughnessMap: { value: this.fallbackTex },
+        uHasNormalMap: { value: 0 },
+        uNormalMap: { value: this.fallbackTex },
+        uRippleParams: { value: new THREE.Vector3(0, 0, 0) },
+        uRippleTime: { value: 0 },
         uHasEmissiveMap: { value: 0 },
         uEmissiveMap: { value: this.fallbackTex },
         uEmissiveColor: { value: new THREE.Color(0, 0, 0) },
@@ -473,6 +483,21 @@ export class AshfoxPostGraph {
     } else {
       u.uHasRoughnessMap!.value = 0;
       u.uRoughnessMap!.value = this.fallbackTex;
+    }
+    const rippleTex = readUniformTexture(src, 'uRippleMap');
+    const waveHeight = Math.max(0, readUniformFloat(src, 'uWaveHeight', 0));
+    const chop = Math.max(0.25, Math.min(2.5, readUniformFloat(src, 'uChoppiness', 0.35) / 0.35));
+    const rippleGain = waveHeight > 0 ? waveHeight * chop : isWater ? 0.25 : 0;
+    const rippleParams = u.uRippleParams!.value as THREE.Vector3;
+    rippleParams.set(rippleGain, 0, 0);
+    u.uRippleTime!.value =
+      readUniformFloat(src, 'uTime', 0) * Math.max(0, readUniformFloat(src, 'uFlowSpeed', 1));
+    if (rippleTex && readUniformFloat(src, 'uHasRippleMap', 0) > 0.5) {
+      u.uHasNormalMap!.value = 1;
+      u.uNormalMap!.value = rippleTex;
+    } else {
+      u.uHasNormalMap!.value = 0;
+      u.uNormalMap!.value = this.fallbackTex;
     }
     if (std?.emissiveMap) {
       u.uHasEmissiveMap!.value = 1;
@@ -780,7 +805,7 @@ export class AshfoxPostGraph {
       cu.uHistoryTex!.value = readHist.texture;
       cu.uExposureMul!.value = exposureMul;
       cu.uBloomIntensity!.value = spec.bloomIntensity;
-      cu.uIndirectShare!.value = options?.indirectShare ?? 0.65;
+      cu.uIndirectShare!.value = options?.indirectShare ?? 0.85;
       cu.uUseGtao!.value = useGtao ? 1 : 0;
       cu.uUseSsr!.value = useSsr ? 1 : 0;
       cu.uUseBloom!.value = useBloom ? 1 : 0;
