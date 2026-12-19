@@ -296,15 +296,8 @@
                 if (matsChanged) r.sharedMaterials = mats;
                 bool underInterior = (flags & AshfoxWorldBatch.ScopeFlags.InteriorProps) != 0;
                 bool horizonOrLod2 = (flags & (AshfoxWorldBatch.ScopeFlags.HorizonOrNoShadow | AshfoxWorldBatch.ScopeFlags.Lod2)) != 0;
-                if (underInterior)
-                {
-                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                    r.gameObject.layer = AshfoxInteriorPropLayer;
-                }
-                else if (horizonOrLod2)
-                {
-                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                }
+                if (underInterior || horizonOrLod2) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                if (underInterior) r.gameObject.layer = AshfoxInteriorPropLayer;
                 string matName = r.sharedMaterial != null ? AshfoxWorldBatch.NormalizeMaterialName(r.sharedMaterial.name) : "";
                 bool isGround = role == "flora_ground" || matName == "world_flora_mask";
                 if (_sharedBaseArr != null) ApplyTerrainArraysToRenderer(r, _sharedBaseArr, _sharedOrmhArr, _sharedNormArr, AshfoxSdkTuning.PomHeightScale, AshfoxSdkTuning.PomFadeEndM);
@@ -335,11 +328,11 @@
                         if (src.HasProperty(tint)) dst.SetColor("_Color", src.GetColor(tint));
                         if (isLeafBlock || isScatter)
                         {
-                            if (src.HasProperty("_BumpMap")) dst.SetTexture("_BumpMap", src.GetTexture("_BumpMap"));
-                            if (src.HasProperty("_BumpScale")) dst.SetFloat("_BumpScale", src.GetFloat("_BumpScale"));
-                            if (src.HasProperty("_MetallicGlossMap")) dst.SetTexture("_MetallicGlossMap", src.GetTexture("_MetallicGlossMap"));
-                            if (src.HasProperty("_Glossiness")) dst.SetFloat("_Glossiness", src.GetFloat("_Glossiness")); else if (src.HasProperty("_Smoothness")) dst.SetFloat("_Glossiness", src.GetFloat("_Smoothness"));
-                            if (src.HasProperty("_Metallic")) dst.SetFloat("_Metallic", src.GetFloat("_Metallic"));
+                            void CopyTex(string k) { if (src.HasProperty(k)) dst.SetTexture(k, src.GetTexture(k)); }
+                            void CopyFlt(string k) { if (src.HasProperty(k)) dst.SetFloat(k, src.GetFloat(k)); }
+                            CopyTex("_BumpMap"); CopyFlt("_BumpScale"); CopyTex("_MetallicGlossMap"); CopyFlt("_Metallic");
+                            if (src.HasProperty("_Glossiness")) dst.SetFloat("_Glossiness", src.GetFloat("_Glossiness"));
+                            else if (src.HasProperty("_Smoothness")) dst.SetFloat("_Glossiness", src.GetFloat("_Smoothness"));
                             if (isScatter) { dst.SetFloat("_IsOpaque", 1f); dst.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Geometry; dst.SetOverrideTag("RenderType", "Opaque"); _scatterMaterials.Add(dst); ApplyScatterReflection(dst); }
                             else { dst.SetFloat("_IsOpaque", 0f); dst.SetFloat("_Cull", 0f); }
                         }

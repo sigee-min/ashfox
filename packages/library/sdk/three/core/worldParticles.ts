@@ -58,14 +58,21 @@ export function createWorldParticleBudget(
   quality: LookQualityTier = 'balanced',
 ): WorldParticleBudget {
   let tier: LookQualityTier = quality;
-  const initSpec: LookQualitySpec = LOOK_QUALITY_TIERS[tier];
-  let totalMax = initSpec.ambientParticlesMax;
-  let weatherMax = Math.min(initSpec.weatherParticlesMax, totalMax);
+  let totalMax = 0;
+  let weatherMax = 0;
   let weatherUsed = 0;
   const listeners = new Set<() => void>();
   const notify = (): void => {
     for (const listener of listeners) listener();
   };
+  const applyTier = (nextTier: LookQualityTier): void => {
+    tier = nextTier;
+    const spec: LookQualitySpec = LOOK_QUALITY_TIERS[tier];
+    totalMax = spec.ambientParticlesMax;
+    weatherMax = Math.min(spec.weatherParticlesMax, totalMax);
+    if (weatherUsed > weatherMax) weatherUsed = weatherMax;
+  };
+  applyTier(quality);
   return {
     get tier() {
       return tier;
@@ -88,23 +95,15 @@ export function createWorldParticleBudget(
       }
       return clamped;
     },
-    ambientAvailable() {
-      return Math.max(0, totalMax - weatherUsed);
-    },
+    ambientAvailable: () => Math.max(0, totalMax - weatherUsed),
     setQuality(nextTier) {
       if (nextTier === tier) return;
-      tier = nextTier;
-      const nextSpec: LookQualitySpec = LOOK_QUALITY_TIERS[tier];
-      totalMax = nextSpec.ambientParticlesMax;
-      weatherMax = Math.min(nextSpec.weatherParticlesMax, totalMax);
-      if (weatherUsed > weatherMax) weatherUsed = weatherMax;
+      applyTier(nextTier);
       notify();
     },
     subscribe(listener) {
       listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
+      return () => void listeners.delete(listener);
     },
   };
 }
@@ -404,14 +403,16 @@ function createParticleBucket(
     },
   );
   const { material } = mesh;
-  material.uniforms.uTime = uniforms.time;
-  material.uniforms.uStage = uniforms.stage;
-  material.uniforms.uWind = uniforms.wind;
-  material.uniforms.uSkyTint = uniforms.skyTint;
-  material.uniforms.uEmitterTex = uniforms.emitterTex;
-  material.uniforms.uEmitterTexSize = uniforms.emitterTexSize;
-  material.uniforms.uSpriteShape = { value: AMBIENT_SPRITE_SHAPES.indexOf(sprite) };
-  material.uniforms.uIsAdditive = { value: isAdditive ? 1 : 0 };
+  Object.assign(material.uniforms, {
+    uTime: uniforms.time,
+    uStage: uniforms.stage,
+    uWind: uniforms.wind,
+    uSkyTint: uniforms.skyTint,
+    uEmitterTex: uniforms.emitterTex,
+    uEmitterTexSize: uniforms.emitterTexSize,
+    uSpriteShape: { value: AMBIENT_SPRITE_SHAPES.indexOf(sprite) },
+    uIsAdditive: { value: isAdditive ? 1 : 0 },
+  });
 
   return {
     geometry,
@@ -534,32 +535,15 @@ function transformAabb(
   distOnly: boolean,
   wind: THREE.Vector2,
 ): Float64Array {
-  let minX: number;
-  let minY: number;
-  let minZ: number;
-  let maxX: number;
-  let maxY: number;
-  let maxZ: number;
-  let padXY: number;
-  if (distOnly) {
-    minX = em.distMinX;
-    minY = em.distMinY;
-    minZ = em.distMinZ;
-    maxX = em.distMaxX;
-    maxY = em.distMaxY;
-    maxZ = em.distMaxZ;
-    padXY = 0;
-  } else {
-    const wx = wind.x * em.windExtentFactor;
-    const wz = wind.y * em.windExtentFactor;
-    minX = em.boundMinX + (wx < 0 ? wx : 0);
-    minY = em.boundMinY;
-    minZ = em.boundMinZ + (wz < 0 ? wz : 0);
-    maxX = em.boundMaxX + (wx > 0 ? wx : 0);
-    maxY = em.boundMaxY;
-    maxZ = em.boundMaxZ + (wz > 0 ? wz : 0);
-    padXY = em.spritePad;
-  }
+  const wx = distOnly ? 0 : wind.x * em.windExtentFactor;
+  const wz = distOnly ? 0 : wind.y * em.windExtentFactor;
+  const minX = distOnly ? em.distMinX : em.boundMinX + (wx < 0 ? wx : 0);
+  const minY = distOnly ? em.distMinY : em.boundMinY;
+  const minZ = distOnly ? em.distMinZ : em.boundMinZ + (wz < 0 ? wz : 0);
+  const maxX = distOnly ? em.distMaxX : em.boundMaxX + (wx > 0 ? wx : 0);
+  const maxY = distOnly ? em.distMaxY : em.boundMaxY;
+  const maxZ = distOnly ? em.distMaxZ : em.boundMaxZ + (wz > 0 ? wz : 0);
+  const padXY = distOnly ? 0 : em.spritePad;
   const cx = (minX + maxX) * 0.5;
   const cy = (minY + maxY) * 0.5;
   const cz = (minZ + maxZ) * 0.5;
@@ -685,15 +669,9 @@ function cullAmbientEmitters(
     let dScale = 1;
     if (hasViewer) {
       const b = transformAabb(gm, em, true, wind);
-      const b0 = b[0]!;
-      const b1 = b[1]!;
-      const b2 = b[2]!;
-      const b3 = b[3]!;
-      const b4 = b[4]!;
-      const b5 = b[5]!;
-      const dx = vx - (vx < b0 ? b0 : vx > b1 ? b1 : vx);
-      const dy = hasCamera ? vy - (vy < b2 ? b2 : vy > b3 ? b3 : vy) : 0;
-      const dz = vz - (vz < b4 ? b4 : vz > b5 ? b5 : vz);
+      const dx = vx - (vx < b[0]! ? b[0]! : vx > b[1]! ? b[1]! : vx);
+      const dy = hasCamera ? vy - (vy < b[2]! ? b[2]! : vy > b[3]! ? b[3]! : vy) : 0;
+      const dz = vz - (vz < b[4]! ? b[4]! : vz > b[5]! ? b[5]! : vz);
       const distSq = dx * dx + dy * dy + dz * dz;
       if (distSq >= maxDistSq) continue;
       if (distSq > fadeStartSq) {
@@ -938,10 +916,7 @@ export function createWorldParticlesController(
       if (needed <= bucket.capacity) continue;
       const oldGeometry = bucket.geometry;
       const next = createParticleGeometry(needed);
-      bucket.geometry = next.geometry;
-      bucket.metaArray = next.metaArray;
-      bucket.metaAttr = next.metaAttr;
-      bucket.capacity = next.capacity;
+      Object.assign(bucket, next);
       bucket.mesh.geometry = next.geometry;
       oldGeometry.dispose();
     }

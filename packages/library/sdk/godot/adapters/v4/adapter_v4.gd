@@ -98,16 +98,14 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 
 	# Imported glTF PBR materials use one isolated actor variant per mesh/surface.
 	func _build_actor_shader_mat(bm: BaseMaterial3D) -> ShaderMaterial:
-		var code: String = ASHFOX_WORLD_SCATTER_SHADER.replace(", fog_disabled", "").replace("uniform vec4 albedo_col =", "uniform vec4 albedo_col : source_color =")
-		code = _actor_sampler(code, bm)
-		if bm.no_depth_test:
-			code = code.replace("render_mode ", "render_mode depth_test_disabled, ")
-		if bm.cull_mode == BaseMaterial3D.CULL_DISABLED:
-			code = code.replace("cull_back", "cull_disabled")
-		elif bm.cull_mode == BaseMaterial3D.CULL_FRONT:
-			code = code.replace("cull_back", "cull_front")
-		var modes := ["blend_mix", "blend_add", "blend_sub", "blend_mul", "blend_premul_alpha"]
-		code = code.replace("render_mode ", "render_mode " + modes[bm.blend_mode] + ", ")
+		var code: String = _actor_sampler(ASHFOX_WORLD_SCATTER_SHADER.replace(", fog_disabled", "").replace("uniform vec4 albedo_col =", "uniform vec4 albedo_col : source_color ="), bm)
+		if bm.cull_mode != BaseMaterial3D.CULL_BACK:
+			code = code.replace("cull_back", "cull_disabled" if bm.cull_mode == BaseMaterial3D.CULL_DISABLED else "cull_front")
+		var modes := PackedStringArray([["blend_mix", "blend_add", "blend_sub", "blend_mul", "blend_premul_alpha"][bm.blend_mode]])
+		if bm.no_depth_test: modes.append("depth_test_disabled")
+		if bm.depth_draw_mode == BaseMaterial3D.DEPTH_DRAW_ALWAYS: modes.append("depth_draw_always")
+		elif bm.depth_draw_mode == BaseMaterial3D.DEPTH_DRAW_DISABLED: modes.append("depth_draw_never")
+		if bm.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED: modes.append("unshaded")
 		var sm: ShaderMaterial = ScissorMaterial.new() if _is_scissor(bm) else ShaderMaterial.new()
 		if sm is ScissorMaterial:
 			sm.depth = _build_scissor_depth(bm)
@@ -116,14 +114,8 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 			code = code.replace("ROUGHNESS = rough;", "ROUGHNESS = rough; ALPHA = c.a; ALPHA_HASH_SCALE = actor_alpha_hash_scale;")
 		elif bm.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
 			code = code.replace("ROUGHNESS = rough;", "ROUGHNESS = rough; ALPHA = c.a;")
-			if bm.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS:
-				code = code.replace("render_mode ", "render_mode depth_prepass_alpha, ")
-		if bm.depth_draw_mode == BaseMaterial3D.DEPTH_DRAW_ALWAYS:
-			code = code.replace("render_mode ", "render_mode depth_draw_always, ")
-		elif bm.depth_draw_mode == BaseMaterial3D.DEPTH_DRAW_DISABLED:
-			code = code.replace("render_mode ", "render_mode depth_draw_never, ")
-		if bm.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED:
-			code = code.replace("render_mode ", "render_mode unshaded, ")
+			if bm.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS: modes.append("depth_prepass_alpha")
+		code = code.replace("render_mode ", "render_mode " + ", ".join(modes) + ", ")
 		var sh := Shader.new()
 		sh.code = code
 		sm.shader = sh
@@ -144,31 +136,22 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 		sm.set_shader_parameter("actor_specular", bm.metallic_specular)
 		sm.set_shader_parameter("actor_normal_scale", bm.normal_scale)
 		sm.set_shader_parameter("actor_alpha_hash_scale", bm.alpha_hash_scale)
-		sm.set_shader_parameter("actor_metallic_tex", bm.metallic_texture)
-		sm.set_shader_parameter("actor_has_metallic_tex", bm.metallic_texture != null)
-		sm.set_shader_parameter("actor_metallic_channel", bm.metallic_texture_channel)
-		sm.set_shader_parameter("actor_roughness_tex", bm.roughness_texture)
-		sm.set_shader_parameter("actor_has_roughness_tex", bm.roughness_texture != null)
-		sm.set_shader_parameter("actor_roughness_channel", bm.roughness_texture_channel)
+		var orm := is_orm and bm.orm_texture != null
+		sm.set_shader_parameter("actor_metallic_tex", bm.orm_texture if orm else bm.metallic_texture)
+		sm.set_shader_parameter("actor_has_metallic_tex", orm or bm.metallic_texture != null)
+		sm.set_shader_parameter("actor_metallic_channel", BaseMaterial3D.TEXTURE_CHANNEL_BLUE if orm else bm.metallic_texture_channel)
+		sm.set_shader_parameter("actor_roughness_tex", bm.orm_texture if orm else bm.roughness_texture)
+		sm.set_shader_parameter("actor_has_roughness_tex", orm or bm.roughness_texture != null)
+		sm.set_shader_parameter("actor_roughness_channel", BaseMaterial3D.TEXTURE_CHANNEL_GREEN if orm else bm.roughness_texture_channel)
 		sm.set_shader_parameter("actor_emission_tex", bm.emission_texture)
 		sm.set_shader_parameter("actor_has_emission_tex", bm.emission_texture != null)
 		sm.set_shader_parameter("actor_emission", bm.emission if bm.emission_enabled else Color.BLACK)
 		sm.set_shader_parameter("actor_emission_energy", bm.emission_energy_multiplier if bm.emission_enabled else 0.0)
 		sm.set_shader_parameter("actor_emission_operator", bm.emission_operator)
-		sm.set_shader_parameter("actor_ao_tex", bm.ao_texture)
-		sm.set_shader_parameter("actor_has_ao", bm.ao_enabled and bm.ao_texture != null)
-		sm.set_shader_parameter("actor_ao_channel", bm.ao_texture_channel)
+		sm.set_shader_parameter("actor_ao_tex", bm.orm_texture if orm else bm.ao_texture)
+		sm.set_shader_parameter("actor_has_ao", orm or (bm.ao_enabled and bm.ao_texture != null))
+		sm.set_shader_parameter("actor_ao_channel", BaseMaterial3D.TEXTURE_CHANNEL_RED if orm else bm.ao_texture_channel)
 		sm.set_shader_parameter("actor_ao_light_affect", bm.ao_light_affect)
-		if is_orm and bm.orm_texture != null:
-			sm.set_shader_parameter("actor_metallic_tex", bm.orm_texture)
-			sm.set_shader_parameter("actor_has_metallic_tex", true)
-			sm.set_shader_parameter("actor_metallic_channel", BaseMaterial3D.TEXTURE_CHANNEL_BLUE)
-			sm.set_shader_parameter("actor_roughness_tex", bm.orm_texture)
-			sm.set_shader_parameter("actor_has_roughness_tex", true)
-			sm.set_shader_parameter("actor_roughness_channel", BaseMaterial3D.TEXTURE_CHANNEL_GREEN)
-			sm.set_shader_parameter("actor_ao_tex", bm.orm_texture)
-			sm.set_shader_parameter("actor_has_ao", true)
-			sm.set_shader_parameter("actor_ao_channel", BaseMaterial3D.TEXTURE_CHANNEL_RED)
 
 	func _actor_shader_exposure_binding(mat: ShaderMaterial) -> String:
 		if mat.shader == null:

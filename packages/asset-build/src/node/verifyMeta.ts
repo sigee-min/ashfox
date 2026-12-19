@@ -106,8 +106,22 @@ const verifyAudioVariantMetadata = (raw: unknown) => {
   };
 };
 
-const STRUCTURE_META_KEYS = [
-  'size',
+const requireNonNegativeInt = (value: unknown): number => {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0)
+    fail('Invalid structure metadata');
+  return value as number;
+};
+
+const requireNonNegativeInts = <K extends string>(
+  r: Record<string, unknown>,
+  keys: readonly K[],
+): Record<K, number> => {
+  const out = {} as Record<K, number>;
+  for (const k of keys) out[k] = requireNonNegativeInt(r[k]);
+  return out;
+};
+
+const STRUCTURE_INT_KEYS = [
   'blockCount',
   'interiorCells',
   'zoneCount',
@@ -115,16 +129,10 @@ const STRUCTURE_META_KEYS = [
   'interactableCount',
 ] as const;
 
-const requireNonNegativeInt = (value: unknown): number => {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
-    fail('Invalid structure metadata');
-  }
-  return value as number;
-};
-
 const verifyStructureMetadata = (value: unknown): MetadataByKind['structure'] => {
   const hasPerf = isClosedContractRecord(value) && 'performance' in value;
-  const r = record(value, hasPerf ? [...STRUCTURE_META_KEYS, 'performance'] : STRUCTURE_META_KEYS);
+  const keys = ['size', ...STRUCTURE_INT_KEYS];
+  const r = record(value, hasPerf ? [...keys, 'performance'] : keys);
   if (
     !Array.isArray(r.size) ||
     r.size.length !== 3 ||
@@ -133,22 +141,17 @@ const verifyStructureMetadata = (value: unknown): MetadataByKind['structure'] =>
     fail('Invalid structure metadata');
   }
   const s = r.size as [number, number, number];
-  const blockCount = requireNonNegativeInt(r.blockCount);
-  const interiorCells = requireNonNegativeInt(r.interiorCells);
-  const perf = hasPerf ? { performance: verifyPerformanceMetrics(r.performance) } : {};
   return {
     size: [s[0], s[1], s[2]],
-    blockCount,
-    interiorCells,
-    zoneCount: requireNonNegativeInt(r.zoneCount),
-    lightCount: requireNonNegativeInt(r.lightCount),
-    interactableCount: requireNonNegativeInt(r.interactableCount),
-    ...perf,
+    ...requireNonNegativeInts(r, STRUCTURE_INT_KEYS),
+    ...(hasPerf && { performance: verifyPerformanceMetrics(r.performance) }),
   };
 };
 
+const VFX_INT_KEYS = ['drawCalls', 'triangles', 'particleCount'] as const;
+
 const verifyVfxMetadata = (value: unknown): MetadataByKind['vfx'] => {
-  const r = record(value, ['durationSeconds', 'fps', 'drawCalls', 'triangles', 'particleCount']);
+  const r = record(value, ['durationSeconds', 'fps', ...VFX_INT_KEYS]);
   if (
     typeof r.durationSeconds !== 'number' ||
     !Number.isFinite(r.durationSeconds) ||
@@ -161,35 +164,28 @@ const verifyVfxMetadata = (value: unknown): MetadataByKind['vfx'] => {
   return {
     durationSeconds: r.durationSeconds as number,
     fps: r.fps as number,
-    drawCalls: requireNonNegativeInt(r.drawCalls),
-    triangles: requireNonNegativeInt(r.triangles),
-    particleCount: requireNonNegativeInt(r.particleCount),
+    ...requireNonNegativeInts(r, VFX_INT_KEYS),
   };
 };
 
+const WORLD_INT_KEYS = [
+  'size',
+  'chunkSize',
+  'chunkCount',
+  'settlementCount',
+  'roadCount',
+  'riverCount',
+  'scatterCount',
+] as const;
+
 const verifyWorldMetadata = (value: unknown): MetadataByKind['world'] => {
-  const r = record(value, [
-    'size',
-    'chunkSize',
-    'chunkCount',
-    'seaLevel',
-    'settlementCount',
-    'roadCount',
-    'riverCount',
-    'scatterCount',
-  ]);
+  const r = record(value, [...WORLD_INT_KEYS, 'seaLevel']);
   if (typeof r.seaLevel !== 'number' || !Number.isFinite(r.seaLevel)) {
     return fail('Invalid world metadata');
   }
   return {
-    size: requireNonNegativeInt(r.size),
-    chunkSize: requireNonNegativeInt(r.chunkSize),
-    chunkCount: requireNonNegativeInt(r.chunkCount),
     seaLevel: r.seaLevel as number,
-    settlementCount: requireNonNegativeInt(r.settlementCount),
-    roadCount: requireNonNegativeInt(r.roadCount),
-    riverCount: requireNonNegativeInt(r.riverCount),
-    scatterCount: requireNonNegativeInt(r.scatterCount),
+    ...requireNonNegativeInts(r, WORLD_INT_KEYS),
   };
 };
 

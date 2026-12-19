@@ -363,19 +363,21 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
     this.group.clear();
   }
 
+  private setLayerState(layer: WeatherLayer, intensity: number, count: number): void {
+    layer.material.uniforms.uIntensity!.value = count > 0 ? intensity : 0;
+    layer.geometry.instanceCount = count;
+    layer.mesh.visible = count > 0;
+  }
+
   private hideLayer(layer: WeatherLayer | undefined): void {
-    if (!layer) return;
-    layer.geometry.instanceCount = 0;
-    layer.mesh.visible = false;
+    if (layer) this.setLayerState(layer, 0, 0);
   }
 
   private hideLayers(): void {
     this.budget.reserveWeather(0);
     this.hideLayer(this.precipLayer);
     this.hideLayer(this.splashLayer);
-    this.visibleParticles = 0;
-    this.visibleSplashes = 0;
-    this.drawCalls = 0;
+    this.visibleParticles = this.visibleSplashes = this.drawCalls = 0;
   }
 
   private worldToLocalPoint(wx: number, wy: number, wz: number, out: THREE.Vector3): THREE.Vector3 {
@@ -385,23 +387,21 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
   }
 
   private syncVolumeAndOcclusion(camera?: THREE.Camera): void {
-    let camX = 0;
-    let camY = 0;
-    let camZ = 0;
-    if (camera) {
-      refreshWorldTransform(camera);
-      const ce = camera.matrixWorld.elements;
-      const local = this.worldToLocalPoint(ce[12]!, ce[13]!, ce[14]!, this.localScratch);
-      camX = local.x;
-      camY = local.y;
-      camZ = local.z;
-    }
+    const local = camera
+      ? (refreshWorldTransform(camera),
+        this.worldToLocalPoint(
+          camera.matrixWorld.elements[12]!,
+          camera.matrixWorld.elements[13]!,
+          camera.matrixWorld.elements[14]!,
+          this.localScratch,
+        ))
+      : this.localScratch.set(0, 0, 0);
     this.shared.volumeOrigin.value.set(
-      camX - WEATHER_VOLUME.width * 0.5,
-      camY - WEATHER_VOLUME.belowCamera,
-      camZ - WEATHER_VOLUME.width * 0.5,
+      local.x - WEATHER_VOLUME.width * 0.5,
+      local.y - WEATHER_VOLUME.belowCamera,
+      local.z - WEATHER_VOLUME.width * 0.5,
     );
-    if (this.occlusion.update(camX, camZ) || !this.shared.occlusionMap.value) {
+    if (this.occlusion.update(local.x, local.z) || !this.shared.occlusionMap.value) {
       this.shared.occlusionMap.value = this.occlusion.getTexture() ?? null;
       this.shared.occlusionBounds.value.set(
         this.occlusion.getOriginX(),
@@ -426,15 +426,15 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
   }
 
   private syncLayers(kind: Exclude<WorldPrecipKind, 'none'>, intensity: number): void {
-    const spec: LookQualitySpec = this.tierSpec;
-    const desired = Math.max(1, Math.round(this.budget.weatherMax * intensity));
-    const total = this.budget.reserveWeather(desired);
+    const total = this.budget.reserveWeather(
+      Math.max(1, Math.round(this.budget.weatherMax * intensity)),
+    );
     if (total <= 0) {
       this.hideLayers();
       return;
     }
     const splashCount =
-      this.impacts[kind] !== null && spec.weatherSplashes
+      this.impacts[kind] !== null && this.tierSpec.weatherSplashes
         ? Math.min(
             WORLD_AMBIENT_TUNING.splashMaxCount,
             Math.floor(total * WORLD_AMBIENT_TUNING.splashShare),
@@ -451,16 +451,11 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
       applyPrecipPreset(this.precipLayer!.material, kind, this.effects[kind] ?? undefined);
       this.appliedKind = kind;
     }
-    this.precipLayer!.material.uniforms.uIntensity!.value = intensity;
-    this.precipLayer!.geometry.instanceCount = precipCount;
-    this.precipLayer!.mesh.visible = precipCount > 0;
+    this.setLayerState(this.precipLayer!, intensity, precipCount);
     this.visibleParticles = precipCount;
     const showSplash = splashCount > 0 && Boolean(this.splashLayer);
-    if (this.splashLayer) {
-      this.splashLayer.material.uniforms.uIntensity!.value = showSplash ? intensity : 0;
-      this.splashLayer.geometry.instanceCount = showSplash ? splashCount : 0;
-      this.splashLayer.mesh.visible = showSplash;
-    }
+    if (this.splashLayer)
+      this.setLayerState(this.splashLayer, intensity, showSplash ? splashCount : 0);
     this.visibleSplashes = showSplash ? splashCount : 0;
     this.drawCalls = showSplash ? 2 : 1;
   }

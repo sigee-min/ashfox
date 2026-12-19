@@ -73,6 +73,9 @@ type ResolvedDeliveryEntry = {
 
 export type ResolvedBuildEntry = ResolvedCheckEntry | ResolvedDeliveryEntry;
 
+const entryCacheKey = (prefix: string, closureHash: string, cache: DiskCacheContext): string =>
+  `${prefix}-${closureHash}-${cache.fingerprint}`;
+
 const readCachedSpriteEntry = (
   entry: PlannedEntry,
   targets: readonly TargetExportSpec[],
@@ -80,7 +83,7 @@ const readCachedSpriteEntry = (
 ): ResolvedBuildEntry | null => {
   const hit = readCacheBinary<CachedSpriteEntry>(
     cache,
-    `b-spr-${entry.closureHash}-${cache.fingerprint}`,
+    entryCacheKey('b-spr', entry.closureHash, cache),
     validateSpriteEntry,
   );
   if (!hit) return null;
@@ -136,15 +139,16 @@ const readCachedSoundEntry = (
 ): ResolvedBuildEntry | null => {
   const hit = readCacheBinary<CachedSoundEntry>(
     cache,
-    `b-snd-${entry.closureHash}-${cache.fingerprint}`,
+    entryCacheKey('b-snd', entry.closureHash, cache),
     validateSoundEntry,
   );
   if (!hit) return null;
-  const sounds: SoundProduct[] = hit.meta.sounds.map((s, idx) => ({
-    ...s,
-    wav: hit.blobs[idx]!,
-  }));
-  return resolveSoundDeliveryEntry(entry, targets, sounds, hit.meta.wavHashes);
+  return resolveSoundDeliveryEntry(
+    entry,
+    targets,
+    hit.meta.sounds.map((s, idx) => ({ ...s, wav: hit.blobs[idx]! })),
+    hit.meta.wavHashes,
+  );
 };
 
 const readCachedCheckEntry = (
@@ -153,7 +157,7 @@ const readCachedCheckEntry = (
 ): ResolvedBuildEntry | null => {
   const hit = readCacheJson<CachedCheckBuildEntry>(
     cache,
-    `b-chk-${entry.closureHash}-${cache.fingerprint}`,
+    entryCacheKey('b-chk', entry.closureHash, cache),
     checkBuildEntry(entry.kind),
   );
   return hit ? { ...hit, entry, state: 'checked' } : null;
@@ -321,28 +325,13 @@ const finalizeLineageBytes = (
 const catalogMetadataForTarget = (
   item: ResolvedDeliveryEntry,
   performance: TargetOutput['performance'],
-): CatalogMetadata<ProductKind> => {
-  switch (item.productKind) {
-    case 'model':
-      return {
+): CatalogMetadata<ProductKind> =>
+  item.productKind === 'model' || item.productKind === 'structure'
+    ? ({
         kind: item.productKind,
-        metadata: { ...item.metadata, ...(performance ? { performance } : {}) },
-      };
-    case 'structure':
-      return {
-        kind: item.productKind,
-        metadata: { ...item.metadata, ...(performance ? { performance } : {}) },
-      };
-    case 'sprite':
-      return { kind: item.productKind, metadata: item.metadata };
-    case 'sound':
-      return { kind: item.productKind, metadata: item.metadata };
-    case 'vfx':
-      return { kind: item.productKind, metadata: item.metadata };
-    case 'world':
-      return { kind: item.productKind, metadata: item.metadata };
-  }
-};
+        metadata: { ...item.metadata, ...(performance && { performance }) },
+      } as CatalogMetadata<ProductKind>)
+    : ({ kind: item.productKind, metadata: item.metadata } as CatalogMetadata<ProductKind>);
 
 const assembleCatalogAndArtifacts = (
   plan: WorkspaceExecutionPlan,

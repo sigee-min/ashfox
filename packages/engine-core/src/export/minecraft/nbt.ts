@@ -65,6 +65,24 @@ class NbtWriter {
     this.pos += bytes.length;
   }
 
+  strField(name: string, value: string): void {
+    this.named(TAG_STRING, name);
+    this.str(value);
+  }
+
+  intField(name: string, value: number): void {
+    this.named(TAG_INT, name);
+    this.int(value);
+  }
+
+  int3List(name: string, x: number, y: number, z: number): void {
+    this.named(TAG_LIST, name);
+    this.listHeader(TAG_INT, 3);
+    this.int(x);
+    this.int(y);
+    this.int(z);
+  }
+
   named(tag: number, name: string): void {
     this.byte(tag);
     this.str(name);
@@ -119,15 +137,11 @@ const writePalette = (w: NbtWriter, states: readonly ParsedBlockState[]): void =
   w.named(TAG_LIST, 'palette');
   w.listHeader(TAG_COMPOUND, states.length);
   for (const parsed of states) {
-    w.named(TAG_STRING, 'Name');
-    w.str(parsed.name);
+    w.strField('Name', parsed.name);
     const propKeys = Object.keys(parsed.properties).sort(compareText);
     if (propKeys.length > 0) {
       w.named(TAG_COMPOUND, 'Properties');
-      for (const k of propKeys) {
-        w.named(TAG_STRING, k);
-        w.str(parsed.properties[k]!);
-      }
+      for (const k of propKeys) w.strField(k, parsed.properties[k]!);
       w.byte(TAG_END);
     }
     w.byte(TAG_END);
@@ -144,10 +158,7 @@ const writeJigsawCompound = (blocks: BlockCatalog, w: NbtWriter, nbt: JigsawBloc
     ['final_state', formatBlockState(javaBlockState(blocks, nbt.finalState))],
     ['joint', nbt.joint],
   ];
-  for (const [k, v] of fields) {
-    w.named(TAG_STRING, k);
-    w.str(v);
-  }
+  for (const [k, v] of fields) w.strField(k, v);
   w.byte(TAG_END);
 };
 
@@ -199,33 +210,12 @@ const dominantLimbAxis = (limb: TreeLimb, idx: number): 'x' | 'y' | 'z' => {
   return ay >= ax && ay >= az ? 'y' : ax >= az ? 'x' : 'z';
 };
 
-const stampLimbSlice = (
-  grid: StructureGrid,
-  bx: number,
-  gy: number,
-  bz: number,
-  dy: number,
-  ir: number,
-  r2: number,
-  stateString: string,
-  overrides: Map<number, Override>,
-): void => {
-  const [w, , d] = grid.size;
-  const z0 = Math.max(0, bz - ir);
-  const z1 = Math.min(d - 1, bz + ir);
-  const x0 = Math.max(0, bx - ir);
-  const x1 = Math.min(w - 1, bx + ir);
-  for (let gz = z0; gz <= z1; gz += 1) {
-    const dz = gz - bz;
-    const base = (gy * d + gz) * w;
-    for (let gx = x0; gx <= x1; gx += 1) {
-      const dx = gx - bx;
-      if (ir > 0 && dx * dx + dy * dy + dz * dz > r2) continue;
-      const index = base + gx;
-      if (grid.voxels[index]! <= 0) overrides.set(index, { stateString });
-    }
-  }
-};
+const voxelIndex = (
+  [w, h, d]: readonly [number, number, number],
+  x: number,
+  y: number,
+  z: number,
+): number => (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d ? -1 : (y * d + z) * w + x);
 
 const stampLimbSphere = (
   grid: StructureGrid,
@@ -236,13 +226,22 @@ const stampLimbSphere = (
   stateString: string,
   overrides: Map<number, Override>,
 ): void => {
-  const [, h] = grid.size;
+  const [w, h, d] = grid.size;
   const ir = Math.floor(r);
   const r2 = r * r + 0.35;
-  const y0 = Math.max(0, by - ir);
-  const y1 = Math.min(h - 1, by + ir);
+  const [x0, x1] = [Math.max(0, bx - ir), Math.min(w - 1, bx + ir)];
+  const [y0, y1] = [Math.max(0, by - ir), Math.min(h - 1, by + ir)];
+  const [z0, z1] = [Math.max(0, bz - ir), Math.min(d - 1, bz + ir)];
   for (let gy = y0; gy <= y1; gy += 1) {
-    stampLimbSlice(grid, bx, gy, bz, gy - by, ir, r2, stateString, overrides);
+    const dy2 = (gy - by) * (gy - by);
+    for (let gz = z0; gz <= z1; gz += 1) {
+      const yz2 = dy2 + (gz - bz) * (gz - bz);
+      const base = (gy * d + gz) * w;
+      for (let gx = x0; gx <= x1; gx += 1) {
+        if (ir > 0 && (gx - bx) * (gx - bx) + yz2 > r2) continue;
+        if (grid.voxels[base + gx]! <= 0) overrides.set(base + gx, { stateString });
+      }
+    }
   }
 };
 
@@ -334,45 +333,27 @@ const keepNbtLobeCell = (
   return true;
 };
 
-interface NbtLobeRasterContext {
-  readonly grid: StructureGrid;
-  readonly lobe: CrownLobe;
-  readonly center: readonly [number, number, number];
-  readonly hollow: number;
-  readonly stateString: string;
-  readonly protectedAir: ReadonlySet<number>;
-  readonly overrides: Map<number, Override>;
-  readonly lowest: Map<string, readonly [number, number, number]>;
-}
-
-const rasterizeLobeSlice = (
-  ctx: NbtLobeRasterContext,
+const stampLobeCell = (
+  grid: StructureGrid,
+  lobe: CrownLobe,
+  hollow: number,
+  stateString: string,
+  protectedAir: ReadonlySet<number>,
+  overrides: Map<number, Override>,
+  lowest: Map<string, readonly [number, number, number]>,
+  gx: number,
   gy: number,
-  x0: number,
-  x1: number,
-  z0: number,
-  z1: number,
+  gz: number,
+  q: number,
 ): void => {
-  const { grid, lobe, center, hollow, stateString, protectedAir, overrides, lowest } = ctx;
+  if (!keepNbtLobeCell(q, lobe.density, hollow, gx, gy, gz, grid.seed)) return;
   const [w, , d] = grid.size;
-  const [cx, cy, cz] = center;
-  const [rx, ry, rz] = lobe.extent;
-  const dy = (gy - cy) / Math.max(0.5, ry);
-  const dy2 = dy * dy;
-  for (let gz = z0; gz <= z1; gz += 1) {
-    const dz = (gz - cz) / Math.max(0.5, rz);
-    const yz2 = dy2 + dz * dz;
-    for (let gx = x0; gx <= x1; gx += 1) {
-      const dx = (gx - cx) / Math.max(0.5, rx);
-      if (!keepNbtLobeCell(dx * dx + yz2, lobe.density, hollow, gx, gy, gz, grid.seed)) continue;
-      const index = (gy * d + gz) * w + gx;
-      if (grid.voxels[index]! > 0 || protectedAir.has(index) || overrides.has(index)) continue;
-      overrides.set(index, { stateString });
-      const colKey = `${gx},${gz}`;
-      const prev = lowest.get(colKey);
-      if (!prev || gy < prev[1]) lowest.set(colKey, [gx, gy, gz]);
-    }
-  }
+  const index = (gy * d + gz) * w + gx;
+  if (grid.voxels[index]! > 0 || protectedAir.has(index) || overrides.has(index)) return;
+  overrides.set(index, { stateString });
+  const colKey = `${gx},${gz}`;
+  const prev = lowest.get(colKey);
+  if (!prev || gy < prev[1]) lowest.set(colKey, [gx, gy, gz]);
 };
 
 const rasterizeLobeForNbt = (
@@ -383,34 +364,41 @@ const rasterizeLobeForNbt = (
   overrides: Map<number, Override>,
 ): void => {
   const [w, h, d] = grid.size;
-  const oy = grid.originY ?? 0;
   const stateString = formatBlockState(javaBlockState(blocks, { block: lobe.species }));
   const cx = lobe.center[0] + w * 0.5 - 0.5;
-  const cy = lobe.center[1] - oy;
+  const cy = lobe.center[1] - (grid.originY ?? 0);
   const cz = lobe.center[2] + d * 0.5 - 0.5;
   const [rx, ry, rz] = lobe.extent;
+  const [rxS, ryS, rzS] = [Math.max(0.5, rx), Math.max(0.5, ry), Math.max(0.5, rz)];
   const hollow = grid.crownLobes?.[lobe.lobeIndex]?.hollow ?? 0;
-  const ex = Math.ceil(rx * 1.15);
-  const ey = Math.ceil(ry * 1.15);
-  const ez = Math.ceil(rz * 1.15);
+  const [ex, ey, ez] = [Math.ceil(rx * 1.15), Math.ceil(ry * 1.15), Math.ceil(rz * 1.15)];
   const lowest = new Map<string, readonly [number, number, number]>();
-  const y0 = Math.max(0, Math.floor(cy - ey));
-  const y1 = Math.min(h - 1, Math.ceil(cy + ey));
-  const z0 = Math.max(0, Math.floor(cz - ez));
-  const z1 = Math.min(d - 1, Math.ceil(cz + ez));
-  const x0 = Math.max(0, Math.floor(cx - ex));
-  const x1 = Math.min(w - 1, Math.ceil(cx + ex));
-  const ctx: NbtLobeRasterContext = {
-    grid,
-    lobe,
-    center: [cx, cy, cz],
-    hollow,
-    stateString,
-    protectedAir,
-    overrides,
-    lowest,
-  };
-  for (let gy = y0; gy <= y1; gy += 1) rasterizeLobeSlice(ctx, gy, x0, x1, z0, z1);
+  const [x0, x1] = [Math.max(0, Math.floor(cx - ex)), Math.min(w - 1, Math.ceil(cx + ex))];
+  const [y0, y1] = [Math.max(0, Math.floor(cy - ey)), Math.min(h - 1, Math.ceil(cy + ey))];
+  const [z0, z1] = [Math.max(0, Math.floor(cz - ez)), Math.min(d - 1, Math.ceil(cz + ez))];
+  for (let gy = y0; gy <= y1; gy += 1) {
+    const dy = (gy - cy) / ryS;
+    for (let gz = z0; gz <= z1; gz += 1) {
+      const dz = (gz - cz) / rzS;
+      const yz2 = dy * dy + dz * dz;
+      for (let gx = x0; gx <= x1; gx += 1) {
+        const dx = (gx - cx) / rxS;
+        stampLobeCell(
+          grid,
+          lobe,
+          hollow,
+          stateString,
+          protectedAir,
+          overrides,
+          lowest,
+          gx,
+          gy,
+          gz,
+          dx * dx + yz2,
+        );
+      }
+    }
+  }
   stampLobeDroop(grid, lobe, cx, cz, lowest, stateString, protectedAir, overrides);
 };
 
@@ -432,7 +420,7 @@ const collectOverrides = (
   blocks: BlockCatalog,
   hooks?: HooksDocument,
 ): ReadonlyMap<number, Override> => {
-  const [w, h, d] = grid.size;
+  const [w, , d] = grid.size;
   const overrides = new Map<number, Override>();
   // Apply in increasing precedence so only winning states enter the palette.
   applyTreeHierarchyNbtRaster(grid, blocks, overrides);
@@ -443,11 +431,13 @@ const collectOverrides = (
   }
   for (const anchor of hooks?.anchors ?? []) {
     if (!anchor.mcBlock) continue;
-    const x = Math.floor(anchor.position[0]);
-    const y = Math.floor(anchor.position[1]);
-    const z = Math.floor(anchor.position[2]);
-    if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) continue;
-    overrides.set((y * d + z) * w + x, { stateString: anchor.mcBlock });
+    const idx = voxelIndex(
+      grid.size,
+      Math.floor(anchor.position[0]),
+      Math.floor(anchor.position[1]),
+      Math.floor(anchor.position[2]),
+    );
+    if (idx >= 0) overrides.set(idx, { stateString: anchor.mcBlock });
   }
   reconcileSuspensions(grid, overrides, blocks);
   return overrides;
@@ -458,17 +448,10 @@ const applyRoomNbtAdditions = (
   interior: NonNullable<StructureGrid['interiors']>[number],
   byIndex: Map<number, Override>,
 ): void => {
-  const [w, h, d] = grid.size;
   const [ox, oy, oz] = interior.input.bounds_from;
   for (const cell of interior.nbt_lowering.blocks) {
-    const [lx, ly, lz] = cell.pos;
-    const [wx, wy, wz] = [ox + lx, oy + ly, oz + lz];
-    if (wx < 0 || wx >= w || wy < 0 || wy >= h || wz < 0 || wz >= d) continue;
-    const index = (wy * d + wz) * w + wx;
-    const v = grid.voxels[index]!;
-    if (v <= 0) {
-      byIndex.set(index, cell.state);
-    }
+    const idx = voxelIndex(grid.size, ox + cell.pos[0], oy + cell.pos[1], oz + cell.pos[2]);
+    if (idx >= 0 && grid.voxels[idx]! <= 0) byIndex.set(idx, cell.state);
   }
 };
 
@@ -522,13 +505,8 @@ const writeBlocks = (
       if (!hasRoomAir(roomAirRows[row], x)) continue;
       state = 0;
     }
-    w.named(TAG_LIST, 'pos');
-    w.listHeader(TAG_INT, 3);
-    w.int(x);
-    w.int(Math.floor(row / depth));
-    w.int(row % depth);
-    w.named(TAG_INT, 'state');
-    w.int(state);
+    w.int3List('pos', x, Math.floor(row / depth), row % depth);
+    w.intField('state', state);
     if (typeof override === 'object' && 'joint' in override)
       writeJigsawCompound(blocks, w, override);
     w.byte(TAG_END);
@@ -557,13 +535,8 @@ export const exportStructureNbt = ({
   }
   const w = new NbtWriter();
   w.named(TAG_COMPOUND, '');
-  w.named(TAG_INT, 'DataVersion');
-  w.int(grid.dataVersion);
-  w.named(TAG_LIST, 'size');
-  w.listHeader(TAG_INT, 3);
-  w.int(wDim);
-  w.int(hDim);
-  w.int(dDim);
+  w.intField('DataVersion', grid.dataVersion);
+  w.int3List('size', wDim, hDim, dDim);
   writePalette(w, states);
   w.named(TAG_LIST, 'blocks');
   w.compoundList(() => writeBlocks(blocks, w, grid, overrides, indices));

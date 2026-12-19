@@ -2,6 +2,7 @@ import { isMainThread } from 'node:worker_threads';
 import {
   collectModelCueTarget,
   waitForMeshoptEncoder,
+  type DirectoryFile,
   type ModelDamageStateMeta,
 } from '@ashfox/engine-core/exports/nonWorld';
 import { checkNonWorldSnapshot, makeTransientSnapshot } from '../bundle/compileCore';
@@ -39,21 +40,52 @@ const runCheckNonWorldTask = (
   return projectCheckReply(product);
 };
 
+const deliverNonWorldTargets = async (
+  audited: ReturnType<typeof prepareNonWorldDelivery>,
+  targets: readonly Extract<
+    NonWorldWorkerTaskInput,
+    { readonly targets: unknown }
+  >['targets'][number][],
+  context: Parameters<typeof deliverNonWorldTarget>[2],
+) => {
+  const outputs: TargetOutput[] = [];
+  const warnings: FailureDiagnostic[] = [];
+  for (const target of targets) {
+    const delivered = await deliverNonWorldTarget(audited, target, context);
+    warnings.push(...delivered.warnings);
+    outputs.push({
+      targetName: target.name,
+      files: delivered.files,
+      ...(delivered.lineageTemplate && { lineageTemplate: delivered.lineageTemplate }),
+      ...(delivered.performance && { performance: delivered.performance }),
+      ...(delivered.diagnostics && { diagnostics: delivered.diagnostics }),
+    });
+  }
+  return { targets: outputs, ...(warnings.length > 0 && { warnings }) };
+};
+
+const compileNonWorldEntry = <K extends 'sprite' | 'structure' | 'model'>(
+  kind: K,
+  task: { readonly configuration: string; readonly files: readonly DirectoryFile[] },
+) => {
+  const product = checkNonWorldSnapshot(makeTransientSnapshot(task.configuration, task.files))
+    .products[0]!;
+  if (product.kind !== kind) throw new BuildFailure('workspace.compile', `Expected ${kind}`, 3);
+  return product as Extract<typeof product, { readonly kind: K }>;
+};
+
 const runBuildSpriteTask = async (
   task: Extract<NonWorldWorkerTaskInput, { readonly kind: 'build-sprite' }>,
 ): Promise<NonWorldWorkerTaskResult> => {
-  const product = checkNonWorldSnapshot(makeTransientSnapshot(task.configuration, task.files))
-    .products[0]!;
-  if (product.kind !== 'sprite') throw new BuildFailure('workspace.compile', 'Expected sprite', 3);
-  const firstTargetName = task.targets[0]?.name ?? product.entry.entryName;
-  const audited = prepareNonWorldDelivery(product, firstTargetName, task.settings);
-  const targets: TargetOutput[] = [];
-  for (const target of task.targets) {
-    const delivered = await deliverNonWorldTarget(audited, target, {
-      buildKey: LINEAGE_PLACEHOLDER_KEY,
-    });
-    targets.push({ targetName: target.name, files: delivered.files });
-  }
+  const product = compileNonWorldEntry('sprite', task);
+  const audited = prepareNonWorldDelivery(
+    product,
+    task.targets[0]?.name ?? product.entry.entryName,
+    task.settings,
+  );
+  const { targets } = await deliverNonWorldTargets(audited, task.targets, {
+    buildKey: LINEAGE_PLACEHOLDER_KEY,
+  });
   return {
     kind: 'build-entry',
     productKind: 'sprite',
@@ -65,36 +97,20 @@ const runBuildSpriteTask = async (
 const runBuildStructureTask = async (
   task: Extract<NonWorldWorkerTaskInput, { readonly kind: 'build-structure' }>,
 ): Promise<NonWorldWorkerTaskResult> => {
-  const product = checkNonWorldSnapshot(makeTransientSnapshot(task.configuration, task.files))
-    .products[0]!;
-  if (product.kind !== 'structure') {
-    throw new BuildFailure('workspace.compile', 'Expected structure', 3);
-  }
-  const firstTargetName = task.targets[0]?.name ?? product.entry.entryName;
-  const audited = prepareNonWorldDelivery(product, firstTargetName);
-  const targets: TargetOutput[] = [];
-  const warnings: FailureDiagnostic[] = [];
-  for (const target of task.targets) {
-    const delivered = await deliverNonWorldTarget(audited, target, {
-      buildKey: LINEAGE_PLACEHOLDER_KEY,
-      extractLineage: true,
-    });
-    warnings.push(...delivered.warnings);
-    targets.push({
-      targetName: target.name,
-      files: delivered.files,
-      ...(delivered.lineageTemplate ? { lineageTemplate: delivered.lineageTemplate } : {}),
-      ...(delivered.performance ? { performance: delivered.performance } : {}),
-      ...(delivered.diagnostics ? { diagnostics: delivered.diagnostics } : {}),
-    });
-  }
+  const product = compileNonWorldEntry('structure', task);
+  const audited = prepareNonWorldDelivery(
+    product,
+    task.targets[0]?.name ?? product.entry.entryName,
+  );
   return {
     kind: 'build-entry',
     productKind: 'structure',
     metadata: NON_WORLD_DELIVERY_REGISTRY.structure.buildMetadata(product),
     audit: product.structure.audit,
-    ...(warnings.length > 0 ? { warnings } : {}),
-    targets,
+    ...(await deliverNonWorldTargets(audited, task.targets, {
+      buildKey: LINEAGE_PLACEHOLDER_KEY,
+      extractLineage: true,
+    })),
   };
 };
 
@@ -128,30 +144,13 @@ const withVariantDamageState = <
 const runBuildModelTask = async (
   task: Extract<NonWorldWorkerTaskInput, { readonly kind: 'build-model' }>,
 ): Promise<NonWorldWorkerTaskResult> => {
-  const rawProduct = checkNonWorldSnapshot(makeTransientSnapshot(task.configuration, task.files))
-    .products[0]!;
-  if (rawProduct.kind !== 'model') throw new BuildFailure('workspace.compile', 'Expected model', 3);
+  const rawProduct = compileNonWorldEntry('model', task);
   const product = withVariantDamageState(rawProduct, task.damageState);
-  const firstTargetName = task.targets[0]?.name ?? product.entry.entryName;
-  const audited = prepareNonWorldDelivery(product, firstTargetName);
+  const audited = prepareNonWorldDelivery(
+    product,
+    task.targets[0]?.name ?? product.entry.entryName,
+  );
   const opened = openModelProject(rawProduct, LINEAGE_PLACEHOLDER_KEY);
-  const targets: TargetOutput[] = [];
-  const warnings: FailureDiagnostic[] = [];
-  for (const target of task.targets) {
-    const delivered = await deliverNonWorldTarget(audited, target, {
-      buildKey: LINEAGE_PLACEHOLDER_KEY,
-      extractLineage: true,
-      resolveModelProject: () => opened,
-    });
-    warnings.push(...delivered.warnings);
-    targets.push({
-      targetName: target.name,
-      files: delivered.files,
-      ...(delivered.lineageTemplate ? { lineageTemplate: delivered.lineageTemplate } : {}),
-      ...(delivered.performance ? { performance: delivered.performance } : {}),
-      ...(delivered.diagnostics ? { diagnostics: delivered.diagnostics } : {}),
-    });
-  }
   return {
     kind: 'build-entry',
     productKind: 'model',
@@ -163,8 +162,11 @@ const runBuildModelTask = async (
       product.hooks,
       product.telemetry?.anchors?.map((a) => a.id),
     ),
-    ...(warnings.length > 0 ? { warnings } : {}),
-    targets,
+    ...(await deliverNonWorldTargets(audited, task.targets, {
+      buildKey: LINEAGE_PLACEHOLDER_KEY,
+      extractLineage: true,
+      resolveModelProject: () => opened,
+    })),
   };
 };
 

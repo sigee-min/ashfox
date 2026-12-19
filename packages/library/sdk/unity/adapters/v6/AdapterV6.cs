@@ -120,38 +120,31 @@
             Shader.SetGlobalVectorArray("_AshfoxSubZonesXZ", zonesXZ);
             Shader.SetGlobalVectorArray("_AshfoxSubZonesY", zonesY);
         }
+        private static void ForEachLiveMaterial(List<Material> mats, Action<Material> apply)
+        {
+            for (int i = mats.Count - 1; i >= 0; i--)
+            {
+                var m = mats[i];
+                if (m == null) { mats.RemoveAt(i); continue; }
+                apply(m);
+            }
+        }
         private void PushWaterTime(float waterTime, Vector2 off)
         {
             Shader.SetGlobalFloat("_AshfoxWaterTime", waterTime);
-            if (_waterMaterial != null) { _waterMaterial.mainTextureOffset = off; if (_waterMaterial.HasProperty("_BumpMap")) _waterMaterial.SetTextureOffset("_BumpMap", off); return; }
-            for (int i = _waterMaterials.Count - 1; i >= 0; i--)
-            {
-                var m = _waterMaterials[i];
-                if (m == null) { _waterMaterials.RemoveAt(i); continue; }
-                m.mainTextureOffset = off;
-                if (m.HasProperty("_BumpMap")) m.SetTextureOffset("_BumpMap", off);
-            }
+            Action<Material> setOff = m => { m.mainTextureOffset = off; if (m.HasProperty("_BumpMap")) m.SetTextureOffset("_BumpMap", off); };
+            if (_waterMaterial != null) { setOff(_waterMaterial); return; }
+            ForEachLiveMaterial(_waterMaterials, setOff);
         }
         private void PushFloraTime(float floraTime)
         {
             Shader.SetGlobalFloat("_AshfoxFloraTime", floraTime);
-            for (int i = _floraMaterials.Count - 1; i >= 0; i--)
-            {
-                var m = _floraMaterials[i];
-                if (m == null) { _floraMaterials.RemoveAt(i); continue; }
-                if (m.HasProperty("_FloraTime")) m.SetFloat("_FloraTime", floraTime);
-            }
+            ForEachLiveMaterial(_floraMaterials, m => { if (m.HasProperty("_FloraTime")) m.SetFloat("_FloraTime", floraTime); });
         }
         private void PushFloraWind()
         {
             float maxAmp = AshfoxSdkTuning.WEATHER_TUNING.floraMaxAmp;
-            for (int i = _floraMaterials.Count - 1; i >= 0; i--)
-            {
-                var m = _floraMaterials[i];
-                if (m == null) { _floraMaterials.RemoveAt(i); continue; }
-                if (m.HasProperty("_FloraAmp") && _floraBaseAmp.TryGetValue(m, out float baseAmp))
-                    m.SetFloat("_FloraAmp", Mathf.Clamp(baseAmp * _windSpeed, 0f, maxAmp));
-            }
+            ForEachLiveMaterial(_floraMaterials, m => { if (m.HasProperty("_FloraAmp") && _floraBaseAmp.TryGetValue(m, out float baseAmp)) m.SetFloat("_FloraAmp", Mathf.Clamp(baseAmp * _windSpeed, 0f, maxAmp)); });
         }
         private void ApplyScatterReflection(Material material)
         {
