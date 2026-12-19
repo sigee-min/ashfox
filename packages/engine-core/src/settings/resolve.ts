@@ -5,6 +5,7 @@ import {
   type AshfoxSettings,
   type AshfoxSettingsOverride,
   type BlockTilePx,
+  type TerrainTilePx,
 } from './contract';
 
 type FieldValidator<T> = (val: unknown, sourceLabel: string, pointer: string) => T;
@@ -81,6 +82,11 @@ export const SETTINGS_DESCRIPTORS: readonly SettingsDescriptor[] = Object.freeze
   descriptor('world.village.prop_density', 'ASHFOX_WORLD_VILLAGE_PROP_DENSITY', numberField(0, 2)),
   descriptor('world.floraDensity', 'ASHFOX_WORLD_FLORA_DENSITY', numberField(0, 2)),
   descriptor('world.aoStrength', 'ASHFOX_WORLD_AO_STRENGTH', numberField(0, 1)),
+  descriptor(
+    'world.terrainTilePx',
+    'ASHFOX_WORLD_TERRAIN_TILE_PX',
+    enumField<TerrainTilePx>([16, 32, 64, 128, 256], '16 | 32 | 64 | 128 | 256'),
+  ),
 ]);
 
 interface SchemaBranch {

@@ -1,6 +1,6 @@
 import { clamp01, clampByte } from '@ashfox/internal-contracts';
 import type { RecordEntry } from '../../project/stdlib/records';
-import type { BlockTilePx } from '../../settings';
+import type { ProceduralTileSize } from '../procedural/contract';
 import { parseHexRgbBytes } from '../color';
 import { visitNearest } from '../procedural/cutout';
 import { sampleLeafBlade, type LeafShapeKind } from './leafShapes';
@@ -554,7 +554,7 @@ const paintAccents = (
  * cluster texture with albedo, binary cutout alpha, analytic tangent-space normals, cavity AO,
  * and per-texel roughness. All channels are dilated across transparent pixels for clean mips.
  */
-export const bakeLeafCluster = (cluster: LeafCluster, size: BlockTilePx) => {
+export const bakeLeafCluster = (cluster: LeafCluster, size: ProceduralTileSize) => {
   const rng = { s: (cluster.seed | 0) ^ 0x4b1d92f3 };
   const ramp = cluster.ramp.map((hex) => parseHexRgbBytes(hex)!);
   const accentRamp = cluster.accent_ramp.map((hex) => parseHexRgbBytes(hex)!);
@@ -597,6 +597,7 @@ export const bakeLeafCluster = (cluster: LeafCluster, size: BlockTilePx) => {
     height: c.height,
     roughness: c.roughness,
     ao: c.ao,
+    basinPotential: new Float32Array(n),
     normals: c.normals,
     metallic: cluster.metallic,
     reliefDepthM: cluster.relief,

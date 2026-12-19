@@ -52,7 +52,13 @@ export const surface = modSchema(
     metallic: opt(T_RATIO, 'Metal fraction.'),
     emissive: def(num(0), 0, 'Emission intensity.'),
     emission_color: opt(T_VEC3, 'Linear RGB emission tint.'),
-    height: opt(T_RATIO, 'Relief.'),
+    relief_depth: opt(num(0.0001, 0.05, 'metre'), 'Physical relief depth in metres.'),
+    porosity: opt(T_RATIO, 'Surface porosity in [0, 1] controlling wet darkening and absorption.'),
+    puddle_affinity: opt(T_RATIO, 'Static puddle accumulation affinity in [0, 1].'),
+    height: opt(
+      T_RATIO,
+      'Legacy dimensionless relief scale in [0, 1]; distinct from relief_depth in metres.',
+    ),
     variants: def(
       { ...num(1, 255), integer: true },
       1,

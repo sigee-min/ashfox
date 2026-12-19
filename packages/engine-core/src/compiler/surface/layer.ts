@@ -1,28 +1,86 @@
-import { SURFACE_CLASSES } from '../../../../library/sdk/spec/surface';
+import { SURFACE_CLASSES, validPomDepth } from '../../../../library/sdk/spec/surface';
+import { SourceFailureError } from '../../project/source/failure';
 import type { SurfaceCatalog } from './surfaceLookup';
 type Surface = SurfaceCatalog['surfaces'][number];
 type OpticalClass = keyof typeof SURFACE_CLASSES;
+
+const assertUnitField = (file: string, id: string, field: string, value: number | undefined) => {
+  if (value === undefined) return;
+  if (!Number.isFinite(value) || value < 0 || value > 1) {
+    throw new SourceFailureError([
+      {
+        file,
+        code: 'surface.range',
+        message: `${id}.${field} must be a finite number in [0, 1].`,
+      },
+    ]);
+  }
+};
+
 export const resolveLayer = (indices: ReadonlyMap<string, number>, id: string) => {
   const index = indices.get(id);
   if (index === undefined) throw new Error('Missing collected surface ' + id);
   return index;
 };
 
-export const layerMetadata = (record: Surface, indices: ReadonlyMap<string, number>) => {
-  const { material, variation, border, connect } = record.value;
-  const { flags } = record.value;
+/** Validates and lowers one surface declaration into its typed physical descriptor. */
+export const resolveSurfaceDescriptor = (record: Surface) => {
+  const { value, recipe, id, file } = record;
+  const { flags, material } = value;
+  assertUnitField(file, id, 'porosity', value.porosity);
+  assertUnitField(file, id, 'puddle_affinity', value.puddle_affinity);
+  assertUnitField(file, id, 'height', value.height);
+  if (value.relief_depth !== undefined && !validPomDepth(value.relief_depth)) {
+    throw new SourceFailureError([
+      {
+        file,
+        code: 'surface.relief_depth',
+        message: `${id}.relief_depth must be a finite depth in metres within (0, 0.05].`,
+      },
+    ]);
+  }
+  const reliefDepthM = value.relief_depth ?? recipe.value.relief;
+  if (!validPomDepth(reliefDepthM)) {
+    throw new SourceFailureError([
+      {
+        file,
+        code: 'surface.relief_depth',
+        message: `${id} resolved texture relief must be a finite depth in metres within (0, 0.05].`,
+      },
+    ]);
+  }
+  // Keep legacy dimensionless `height` strictly distinct from metric `relief_depth`.
+  const legacyHeightScale = value.relief_depth !== undefined ? 1 : (value.height ?? 1);
   const surfaceClass = flags.water
     ? 'glass'
     : flags.foliage
       ? 'foliage'
       : (material as OpticalClass);
+  const spec = SURFACE_CLASSES[surfaceClass];
   return {
     surfaceClass,
+    reliefDepthM,
+    legacyHeightScale,
+    porosity: value.porosity ?? spec.porosity,
+    puddleAffinity: value.puddle_affinity ?? spec.puddleAffinity,
+    weatheringClass: spec.weatheringClass,
+  };
+};
+
+export const layerMetadata = (record: Surface, indices: ReadonlyMap<string, number>) => {
+  const { variation, border, connect, flags } = record.value;
+  const descriptor = resolveSurfaceDescriptor(record);
+  return {
+    surfaceClass: descriptor.surfaceClass,
     ...flags,
     triplanar: flags.triplanar && record.value.tiling === 'world',
     variation,
     connectClass: connect,
     borderLayer: border ? resolveLayer(indices, border) : -1,
-    weatheringClass: SURFACE_CLASSES[surfaceClass].weatheringClass,
+    weatheringClass: descriptor.weatheringClass,
+    reliefDepthM: descriptor.reliefDepthM,
+    legacyHeightScale: descriptor.legacyHeightScale,
+    porosity: descriptor.porosity,
+    puddleAffinity: descriptor.puddleAffinity,
   };
 };

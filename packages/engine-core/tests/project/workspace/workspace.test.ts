@@ -256,6 +256,17 @@ const sel = (entryName = 'main', packageName = 'dragon') => ({ packageName, entr
   }
   assert.equal(conversions, 0);
   assert.equal(resolveSettings({ blocks: { tilePx: 32 } }).blocks.tilePx, 32);
+  assert.equal(DEFAULT_ASHFOX_SETTINGS.world.terrainTilePx, 256);
+  for (const bad of [8, 96, 512, '128', {}]) {
+    assert.throws(
+      () => validateSettingsLayer({ world: { terrainTilePx: bad } }),
+      (error: unknown) =>
+        error instanceof SettingsInputError && error.pointer === '/world/terrainTilePx',
+    );
+  }
+  for (const px of [16, 32, 64, 128, 256] as const) {
+    assert.equal(resolveSettings({ world: { terrainTilePx: px } }).world.terrainTilePx, px);
+  }
 
   const showcaseConfig = JSON.parse(
     fs.readFileSync(
@@ -461,7 +472,7 @@ const sel = (entryName = 'main', packageName = 'dragon') => ({ packageName, entr
     blocks: { tilePx: 32, maxColors: DEFAULT_ASHFOX_SETTINGS.blocks.maxColors },
   });
   const sWater = compileStruct(undefined, { water: { flowSpeed: 2 } });
-  const sWorld = compileStruct(undefined, { world: { aoStrength: 0.2 } });
+  const sWorld = compileStruct(undefined, { world: { aoStrength: 0.2, terrainTilePx: 16 } });
   const sAudit = compileStruct(undefined, { audit: { maxConfettiRatio: 0 } });
   assert.deepEqual(sARepeat, sA);
   assert.deepEqual(sDefault, sA);

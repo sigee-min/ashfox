@@ -44,8 +44,6 @@ import { GltfBinaryWriter } from '../mesh/binary';
 import { primitiveDataForGltfNode, transformPrimitiveByWorldMat4 } from '../mesh/transform';
 import { computeRestWorldMatrices } from '../scene';
 
-import { TERRAIN_TILE_PX } from './worldAtlasSpec';
-
 export interface PropGeometry {
   readonly faces?: {
     readonly edge: readonly number[];
@@ -96,7 +94,6 @@ interface RasterSampleCache {
 }
 
 const DEFAULT_ALBEDO: LinearRgb = linearFactor(0.75, 0.75, 0.75);
-const ATLAS_TILE_INSET = 0.51 / TERRAIN_TILE_PX;
 const bundleCache = new WeakMap<CompiledModel, ModelPropBundle>();
 
 const createDraft = (): PropDraft => ({
@@ -265,8 +262,7 @@ const resolvePropSurfaceRole = (tex: TextureAsset | undefined, u: number, v: num
   throw new Error(`Missing authored surface_role for texture "${tex.name}" at (${px}, ${py}).`);
 };
 
-const insetUv = (value: number) =>
-  ATLAS_TILE_INSET + (1 - 2 * ATLAS_TILE_INSET) * clamp(value, 0, 1);
+const clampUnitUv = (value: number) => clamp(value, 0, 1);
 const emitFlattenedPrimitive = (
   item: FlattenedPrim,
   draft: PropDraft,
@@ -295,7 +291,7 @@ const emitFlattenedPrimitive = (
       const v = prim.uvs?.[vi * 2 + 1] ?? 0.5;
       su += u;
       sv += v;
-      draft.uvs.push(insetUv(u), insetUv(v));
+      draft.uvs.push(clampUnitUv(u), clampUnitUv(v));
       draft.colors.corner(sampleCorner(raster, u, v), 1, 1);
       draft.indices.push(base + c);
     }
@@ -346,7 +342,7 @@ const appendFixture = (
     draft.colors.corner(linearFactor(prim.colors[i]!, prim.colors[i + 1]!, prim.colors[i + 2]!));
     draft.roles.push(id);
   }
-  for (const uv of prim.uvs) draft.uvs.push(insetUv(uv));
+  for (const uv of prim.uvs) draft.uvs.push(clampUnitUv(uv));
   for (const index of prim.indices) draft.indices.push(base + index);
 };
 

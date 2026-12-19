@@ -11,7 +11,7 @@ import {
 import { bindPomTier, refreshPomTier, type BindWorldPomOptions } from './worldPomTier';
 import * as THREE from 'three';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec } from '../../spec/look';
-import { validPomDepth } from '../../spec/surface';
+import { TERRAIN_ATLAS_VERSION, validPomDepth } from '../../spec/surface';
 import { MAX_ASHFOX_SURFACE_LAYERS, threeAdapter } from './adapter';
 import { hasSharedTextureSource, isSharedTexture } from './assets';
 import { collectRootMeshes } from './helpers';
@@ -91,9 +91,72 @@ function terrainImage(tex: THREE.Texture, meta: AshfoxTerrainArrayMeta) {
   return { tex, img, width, height };
 }
 
+let readbackGl: WebGL2RenderingContext | null | undefined;
+
+function getReadbackGl(): WebGL2RenderingContext | null {
+  if (readbackGl !== undefined) return readbackGl;
+  if (typeof WebGL2RenderingContext === 'undefined') {
+    readbackGl = null;
+    return null;
+  }
+  const canvas =
+    typeof OffscreenCanvas !== 'undefined'
+      ? new OffscreenCanvas(1, 1)
+      : typeof document !== 'undefined'
+        ? document.createElement('canvas')
+        : null;
+  readbackGl = canvas
+    ? canvas.getContext('webgl2', { premultipliedAlpha: false, preserveDrawingBuffer: false })
+    : null;
+  return readbackGl;
+}
+
+/** Lossless RGBA8 readback via WebGL2 (avoids 2D canvas alpha premultiplication destroying low-alpha normal RGB). */
+function readImagePixelsLossless(
+  gl: WebGL2RenderingContext,
+  img: TexImageSource,
+  width: number,
+  height: number,
+): Uint8Array {
+  const tex = gl.createTexture();
+  const fbo = gl.createFramebuffer();
+  if (!tex || !fbo) {
+    if (tex) gl.deleteTexture(tex);
+    if (fbo) gl.deleteFramebuffer(fbo);
+    throw new Error('Failed to allocate lossless atlas readback target');
+  }
+  const out = new Uint8Array(width * height * 4);
+  const prevFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+  const prevTex = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
+  try {
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, out);
+    return out;
+  } finally {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, prevFbo);
+    gl.bindTexture(gl.TEXTURE_2D, prevTex);
+    gl.deleteFramebuffer(fbo);
+    gl.deleteTexture(tex);
+  }
+}
+
+export function isTexImageSource(img: unknown): img is TexImageSource {
+  return !(typeof SVGImageElement !== 'undefined' && img instanceof SVGImageElement);
+}
+
 function extractAshfoxTexPixels({ img, width, height }: ReturnType<typeof terrainImage>) {
   const data = img.data;
   if (data) return { data, width, height };
+  const gl = getReadbackGl();
+  if (gl && isTexImageSource(img)) {
+    return { data: readImagePixelsLossless(gl, img, width, height), width, height };
+  }
   const ctx = getScratch2dContext(width, height);
   if (!ctx) return null;
   ctx.drawImage(img, 0, 0, width, height);
@@ -163,26 +226,30 @@ function buildAshfoxArrayTex(
 
 function resolveSurfaceLayerTable(
   layers: readonly AshfoxTerrainSurfaceLayerMeta[] | undefined,
+  hasBasinPotential: boolean,
   worldRoot?: THREE.Object3D | null,
 ): THREE.Vector4[] {
   if (worldRoot) {
     const ud = worldRoot.userData as {
       __ashfoxSurfaceLayerTable?: THREE.Vector4[];
       __ashfoxSurfaceLayerCount?: number;
+      __ashfoxSurfaceLayerBasin?: boolean;
     };
     const nextCount = layers?.length ?? 0;
     if (
       ud.__ashfoxSurfaceLayerTable &&
+      ud.__ashfoxSurfaceLayerBasin === hasBasinPotential &&
       (ud.__ashfoxSurfaceLayerCount === nextCount || nextCount === 0)
     ) {
       return ud.__ashfoxSurfaceLayerTable;
     }
-    const packed = packTerrainSurfaceLayerUniforms(layers);
+    const packed = packTerrainSurfaceLayerUniforms(layers, hasBasinPotential);
     ud.__ashfoxSurfaceLayerTable = packed;
     ud.__ashfoxSurfaceLayerCount = nextCount;
+    ud.__ashfoxSurfaceLayerBasin = hasBasinPotential;
     return packed;
   }
-  return packTerrainSurfaceLayerUniforms(layers);
+  return packTerrainSurfaceLayerUniforms(layers, hasBasinPotential);
 }
 
 export function injectAshfoxTerrainArrayShader(
@@ -202,6 +269,7 @@ function patchTerrainProgram(
     waterTuning: WaterTuningSpec;
     quality: LookQualitySpec;
     sunElevation: { value: number };
+    hasAerialWetness?: boolean;
   },
 ): void {
   const { waterTuning, quality } = settings;
@@ -241,7 +309,9 @@ function patchTerrainProgram(
     bundle.ormh ? quality : { ...quality, pomSteps: 0, pomShadowSteps: 0 },
   );
   shader.vertexShader = patched.vertexShader;
-  shader.fragmentShader = patched.fragmentShader;
+  shader.fragmentShader = settings.hasAerialWetness
+    ? '#define ASHFOX_HAS_AERIAL_WETNESS\n' + patched.fragmentShader
+    : patched.fragmentShader;
 }
 
 function isPomExcludedNode(obj: THREE.Object3D): boolean {
@@ -329,6 +399,8 @@ function bindWorldMaterialPom(
         scatter?: boolean;
         cols?: number;
         rows?: number;
+        atlasVersion?: number;
+        hasBasinPotential?: boolean;
       };
     }
   ).ashfoxTerrainArray;
@@ -370,7 +442,11 @@ function bindWorldMaterialPom(
       : null,
     uvScale: meta.uvScale ?? std.map.repeat.x,
     emissiveLayers: meta.emissiveLayers ?? [],
-    surfaceLayers: resolveSurfaceLayerTable(meta.layers, worldRoot),
+    surfaceLayers: resolveSurfaceLayerTable(
+      meta.layers,
+      meta.hasBasinPotential === true || meta.atlasVersion === TERRAIN_ATLAS_VERSION,
+      worldRoot,
+    ),
   };
   const physical = terrainPhysicalMaterial(std);
   if (meta.scatter)
@@ -385,7 +461,12 @@ function bindWorldMaterialPom(
   ud.__ashfoxTerrainArr = bundle.base;
   ud.__ashfoxPomBound = true;
   installPomMaterialHook(physical, program.tag, (shader) =>
-    patchTerrainProgram(shader, bundle, program),
+    patchTerrainProgram(shader, bundle, {
+      ...program,
+      hasAerialWetness: Boolean(
+        (physical.userData as { __ashfoxAerialBound?: boolean }).__ashfoxAerialBound,
+      ),
+    }),
   );
   return physical;
 }

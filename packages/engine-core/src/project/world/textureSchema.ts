@@ -1,5 +1,15 @@
 import type { RegisteredSchema } from '@ashfox/internal-contracts';
-import { T_COLOR, def, enm, lst, modSchema, opt, rec, req } from '../program/syntax/schemaDsl';
+import {
+  T_BOOL,
+  T_COLOR,
+  def,
+  enm,
+  lst,
+  modSchema,
+  opt,
+  rec,
+  req,
+} from '../program/syntax/schemaDsl';
 
 const kinds = ['module', 'world'] as const;
 const scalar = (min: number, max: number, unit: 'none' | 'texel' = 'none', integer = false) =>
@@ -28,6 +38,9 @@ const layer = modSchema(
         'turf',
         'overhang',
         'bevel_frame',
+        'masonry_bevel',
+        'micro_fracture',
+        'plank_grain',
       ]),
       'Periodic pattern.',
     ),
@@ -48,6 +61,9 @@ const layer = modSchema(
     under_contrast: def(scalar(0.1, 8), 1.35, 'Substrate height contrast for overhang.'),
     border: def(scalar(0.02, 0.45), 0.14, 'Bevel frame border width in tile fraction.'),
     recess: def(scalar(0, 1), 0.42, 'Bevel frame inner panel recess depth.'),
+    bevel: opt(scalar(0.01, 0.3), 'Chamfer width fraction per masonry block.'),
+    fracture_density: opt(scalar(0, 1), 'Branching crack density in [0, 1].'),
+    nails: opt(T_BOOL, 'Seat recessed nail heads along plank butt ends.'),
   },
   { kinds, name: 'grain' },
 );

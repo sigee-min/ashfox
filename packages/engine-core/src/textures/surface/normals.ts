@@ -1,5 +1,5 @@
 import { writeSobelNormal } from '../procedural/noise';
-/** Procedural source-resolution surface of one tile: albedo, height, cavity AO, and roughness. */
+/** Procedural source-resolution surface of one tile: albedo, height, cavity AO, basin potential, and roughness. */
 export interface TileSurface {
   readonly size: number;
   readonly rgba: Uint8Array;
@@ -7,6 +7,8 @@ export interface TileSurface {
   readonly height: Float32Array;
   readonly reliefDepthM: number;
   readonly ao: ArrayLike<number>;
+  /** Static concavity-derived puddle basin potential in [0, 1]. */
+  readonly basinPotential?: Float32Array;
   readonly roughness: Float32Array;
   /** Optional analytic tangent-space unit normals (3 floats/texel, OpenGL +Y). */
   readonly normals?: Float32Array;

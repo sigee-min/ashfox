@@ -7,6 +7,9 @@ import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldG
 import { collectStandingProps } from '../../src/export/targets/gltf/world/worldScatterBatch';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { testFixtures } from '../support/fixtures';
+import { glbDecoderReady, parseGlb, readAccessor, type GlbDoc } from '../support/glb';
+import { compileWithStdLook } from '../support/look';
+import { registerTest } from '../support/pending';
 import { testPropModels } from '../support/propbundle';
 import { assertDistrict } from '../support/villagelife';
 import { FLAT_TEST_TERRAIN, assertTierPlanShapes } from '../support/villageplans';
@@ -55,6 +58,47 @@ for (const asset of ['alarm_bell', 'war_banner', 'wall_lantern']) {
   assert.equal(drawnGate(known).passed, true);
   assert.equal(collectStandingProps(known, () => true).pois[0]!.asset, asset);
 }
+registerTest(
+  glbDecoderReady.then(() => {
+    const bell = compileWithStdLook(
+      parseWorldSource(
+        `ashfox 1\nworld uv_probe { ${FLAT_TEST_TERRAIN} poi relic { asset = alarm_bell; at = (4,4); } }`,
+        'uv_probe.ashfox',
+      ),
+      { models: propModels, structures: new Map(), file: 'uv_probe.ashfox' },
+    );
+    const minUvMargin = (tilePx?: 128) => {
+      const b = buildWorldGltfBundle(
+        bell,
+        tilePx ? { world: { terrainTilePx: tilePx } } : undefined,
+      );
+      type ScatterDoc = Pick<GlbDoc, 'accessors' | 'bufferViews' | 'meshes'> & {
+        materials: {
+          name: string;
+          extras?: { ashfoxScatterGrid?: { packed: [number, number] } };
+        }[];
+      };
+      const { doc, bin } = parseGlb<ScatterDoc>(
+        b.chunks.find((c) => Buffer.from(c.glbBytes).includes('world_scatter'))!.glbBytes,
+      );
+      const matIdx = doc.materials.findIndex((m) => m.name === 'world_scatter');
+      const prim = doc.meshes.flatMap((m) => m.primitives).find((p) => p.material === matIdx)!;
+      const uv = readAccessor(doc, bin, prim.attributes.TEXCOORD_0!);
+      const [cols, rows] = doc.materials[matIdx]!.extras!.ashfoxScatterGrid!.packed;
+      let m = 1;
+      for (let i = 0; i < uv.length; i += 2)
+        m = Math.min(
+          m,
+          (uv[i]! * cols) % 1,
+          1 - ((uv[i]! * cols) % 1),
+          (uv[i + 1]! * rows) % 1,
+          1 - ((uv[i + 1]! * rows) % 1),
+        );
+      return m;
+    };
+    assert.ok(minUvMargin(128) - minUvMargin() > 0.0015);
+  }),
+);
 
 // 3. Overfull village fails closed + district/tier plan contracts.
 assert.throws(

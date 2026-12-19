@@ -50,11 +50,13 @@ module terrain {
   export design BridgeArchSurface : surface {
     tiles = [bridge_arch]; strata = [alpine_cliff];
     texture = textures.bridge_arch_texture; material = brick; variation = mirror; connect = 1;
+    relief_depth = 0.036m; porosity = 0.52; puddle_affinity = 0.72;
     flags = { wet = true; snow = true; };
   }
   export design BridgeTimberSurface : surface {
     tiles = [bridge_timber]; strata = [dirt, alpine_cliff];
     texture = textures.bridge_timber_texture; material = wood; variation = none;
+    relief_depth = 0.028m; porosity = 0.62; puddle_affinity = 0.45;
     flags = { wet = true; snow = true; };
   }
   export design CaveStoneSurface : surface {
@@ -80,16 +82,19 @@ module terrain {
   export design CobbleRoadSurface : surface {
     tiles = [cobble_road]; strata = [alpine_cliff];
     texture = textures.cobble_road_texture; material = cobble; variation = rot4; connect = 2;
+    relief_depth = 0.04m; porosity = 0.42; puddle_affinity = 0.88;
     flags = { wet = true; snow = true; };
   }
   export design ConcreteSlabSurface : surface {
     tiles = [concrete_slab]; strata = [alpine_cliff];
     texture = textures.concrete_slab_texture; material = stone; variation = rot4; connect = 2; border = curb_stone;
+    relief_depth = 0.022m; porosity = 0.55; puddle_affinity = 0.78;
     flags = { wet = true; snow = true; };
   }
   export design CurbStoneSurface : surface {
     tiles = [curb_stone]; strata = [alpine_cliff]; verge = curb;
     texture = textures.curb_stone_texture; material = stone; variation = none; connect = 3;
+    relief_depth = 0.026m; porosity = 0.48; puddle_affinity = 0.62;
     flags = { wet = true; snow = true; };
   }
   export design DarkBasaltSurface : surface {
@@ -219,6 +224,7 @@ module terrain {
   export design SidewalkPaverSurface : surface {
     tiles = [sidewalk_paver]; strata = [alpine_cliff]; verge = curb;
     texture = textures.sidewalk_paver_texture; material = ceramic_tile; variation = mirror; connect = 2; border = curb_stone;
+    relief_depth = 0.024m; porosity = 0.36; puddle_affinity = 0.8;
     flags = { wet = true; snow = true; };
   }
   export design SnowTopSurface : surface {

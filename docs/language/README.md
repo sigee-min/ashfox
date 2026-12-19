@@ -1081,7 +1081,10 @@ World material
 | `metallic` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Metal fraction. |
 | `emissive` | `{"kind":"record","schema":"emission"}` | true | — | Emission record { intensity, color, radius }. |
 | `emission_color` | `{"kind":"vec3","unit":"none"}` | true | — | Linear RGB emission tint. |
-| `height` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Relief. |
+| `relief_depth` | `{"kind":"number","unit":"metre","min":0.0001,"max":0.05}` | true | — | Physical relief depth in metres. |
+| `porosity` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Surface porosity in [0, 1] controlling wet darkening and absorption. |
+| `puddle_affinity` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Static puddle accumulation affinity in [0, 1]. |
+| `height` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Legacy dimensionless relief scale in [0, 1]; distinct from relief_depth in metres. |
 | `variants` | `{"kind":"number","unit":"none","min":1,"max":255,"integer":true}` | true | `1` | Seeded texture choices per surface, selected by world block position. |
 | `tiling` | `{"kind":"enum","values":["world","local"]}` | true | `"world"` | World repeats per metre. Local maps a single tile across the merged face. |
 | `flags` | `{"kind":"record","schema":"surface_flags"}` | false | — | Interaction flags. |
@@ -1186,7 +1189,7 @@ Height operation
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `kernel` | `{"kind":"enum","values":["fbm","voronoi","cracks","planks","bricks","tiles","strata","speckle","fibers","bark","ripples","stripes","blotch","turf","overhang","bevel_frame"]}` | false | — | Periodic pattern. |
+| `kernel` | `{"kind":"enum","values":["fbm","voronoi","cracks","planks","bricks","tiles","strata","speckle","fibers","bark","ripples","stripes","blotch","turf","overhang","bevel_frame","masonry_bevel","micro_fracture","plank_grain"]}` | false | — | Periodic pattern. |
 | `scale` | `{"kind":"number","unit":"none","min":1,"max":256,"integer":true}` | true | `6` | Periods per tile. |
 | `rows` | `{"kind":"number","unit":"none","min":1,"max":256,"integer":true}` | true | — | Brick course count per tile. |
 | `stagger` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | true | `0.5` | Horizontal brick row stagger in cells. |
@@ -1204,6 +1207,9 @@ Height operation
 | `under_contrast` | `{"kind":"number","unit":"none","min":0.1,"max":8,"integer":false}` | true | `1.35` | Substrate height contrast for overhang. |
 | `border` | `{"kind":"number","unit":"none","min":0.02,"max":0.45,"integer":false}` | true | `0.14` | Bevel frame border width in tile fraction. |
 | `recess` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | true | `0.42` | Bevel frame inner panel recess depth. |
+| `bevel` | `{"kind":"number","unit":"none","min":0.01,"max":0.3,"integer":false}` | true | — | Chamfer width fraction per masonry block. |
+| `fracture_density` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | true | — | Branching crack density in [0, 1]. |
+| `nails` | `{"kind":"bool"}` | true | — | Seat recessed nail heads along plank butt ends. |
 
 ### `texture_roughness`
 

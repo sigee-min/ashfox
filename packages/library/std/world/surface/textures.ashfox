@@ -43,10 +43,10 @@ module textures {
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design cobble_road_texture : surface_texture {
-    contrast = 2.95; size = 128px; seed = 14; relief = 0.04; metallic = 0;
-    ramp = [#5f5b55, #716d67, #837f79];
-    layers = [{ kernel = voronoi; scale = 13; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
-    roughness = { base = 0.88; from_height = -0.12; };
+    contrast = 1.65; size = 256px; seed = 14; relief = 0.04; metallic = 0;
+    ramp = [#524e48, #69655f, #7d7973, #8f8b85];
+    layers = [{ kernel = masonry_bevel; scale = 5; rows = 10; stagger = 0.45; bevel = 0.14; width = 3px; joint_depth = 0.62; amount = 0.72; }, { kernel = micro_fracture; scale = 6; fracture_density = 0.4; width = 2px; joint_depth = 0.42; amount = 0.14; }, { kernel = fbm; scale = 28; octaves = 2; amount = 0.14; }];
+    roughness = { base = 0.88; from_height = -0.14; };
   }
   export design asphalt_road_texture : surface_texture {
     contrast = 1.55; size = 128px; seed = 15; relief = 0.02; metallic = 0;
@@ -67,21 +67,21 @@ module textures {
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design concrete_slab_texture : surface_texture {
-    contrast = 2.65; size = 128px; seed = 18; relief = 0.02; metallic = 0;
-    ramp = [#7b7e81, #939699, #abaeb1];
-    layers = [{ kernel = tiles; scale = 3; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    contrast = 1.85; size = 256px; seed = 18; relief = 0.022; metallic = 0;
+    ramp = [#777a7e, #8f9296, #a6a9ad];
+    layers = [{ kernel = masonry_bevel; scale = 2; rows = 2; stagger = 0; bevel = 0.05; width = 3px; joint_depth = 0.48; amount = 0.72; }, { kernel = micro_fracture; scale = 5; fracture_density = 0.28; width = 1.5px; joint_depth = 0.32; amount = 0.1; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.18; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design sidewalk_paver_texture : surface_texture {
-    contrast = 2.4; size = 128px; seed = 19; relief = 0.02; metallic = 0;
-    ramp = [#777b7e, #8f9396, #a7abae];
-    layers = [{ kernel = tiles; scale = 3; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    contrast = 1.8; size = 256px; seed = 19; relief = 0.024; metallic = 0;
+    ramp = [#75797d, #8d9195, #a4a8ac];
+    layers = [{ kernel = masonry_bevel; scale = 3; rows = 3; stagger = 0.5; bevel = 0.07; width = 3px; joint_depth = 0.5; amount = 0.74; }, { kernel = micro_fracture; scale = 6; fracture_density = 0.25; width = 1.5px; joint_depth = 0.28; amount = 0.1; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.16; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design curb_stone_texture : surface_texture {
-    contrast = 2.4; size = 128px; seed = 20; relief = 0.02; metallic = 0;
-    ramp = [#797d83, #91959b, #a9adb3];
-    layers = [{ kernel = tiles; scale = 3; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    contrast = 1.8; size = 256px; seed = 20; relief = 0.026; metallic = 0;
+    ramp = [#777b81, #8f9399, #a6aab0];
+    layers = [{ kernel = masonry_bevel; scale = 2; rows = 2; stagger = 0; bevel = 0.08; width = 3px; joint_depth = 0.52; amount = 0.74; }, { kernel = micro_fracture; scale = 5; fracture_density = 0.3; width = 1.5px; joint_depth = 0.32; amount = 0.1; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.16; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design storm_drain_grate_texture : surface_texture {
@@ -127,16 +127,16 @@ module textures {
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design bridge_timber_texture : surface_texture {
-    contrast = 1.35; size = 128px; seed = 28; relief = 0.025; metallic = 0;
-    ramp = [#52371e, #66452c, #7b573d, #8d684c];
-    layers = [{ kernel = planks; scale = 6; width = 2px; joint_depth = 0.38; amount = 0.82; }, { kernel = fbm; scale = 25; octaves = 2; amount = 0.18; }];
-    roughness = { base = 0.88; from_height = -0.1; };
+    contrast = 1.4; size = 256px; seed = 28; relief = 0.028; metallic = 0;
+    ramp = [#4e331b, #64432a, #7b573d, #8d684c];
+    layers = [{ kernel = plank_grain; scale = 6; stagger = 0.5; width = 3px; joint_depth = 0.48; nails = true; amount = 0.84; }, { kernel = fbm; scale = 28; octaves = 2; amount = 0.16; }];
+    roughness = { base = 0.88; from_height = -0.12; };
   }
   export design bridge_arch_texture : surface_texture {
-    contrast = 1.35; size = 128px; seed = 29; relief = 0.032; metallic = 0;
-    ramp = [#534e47, #6d6860, #858077, #9c968d];
-    layers = [{ kernel = bricks; scale = 4; rows = 8; width = 2px; joint_depth = 0.4; amount = 0.82; }, { kernel = fbm; scale = 25; octaves = 2; amount = 0.18; }];
-    roughness = { base = 0.88; from_height = -0.1; };
+    contrast = 1.45; size = 256px; seed = 29; relief = 0.036; metallic = 0;
+    ramp = [#504b44, #6b665e, #847f76, #9b958c];
+    layers = [{ kernel = masonry_bevel; scale = 4; rows = 8; stagger = 0.5; bevel = 0.09; width = 3px; joint_depth = 0.54; amount = 0.72; }, { kernel = micro_fracture; scale = 6; fracture_density = 0.36; width = 1.5px; joint_depth = 0.36; amount = 0.12; }, { kernel = fbm; scale = 28; octaves = 2; amount = 0.16; }];
+    roughness = { base = 0.88; from_height = -0.12; };
   }
   export design dirt_texture : surface_texture {
     contrast = 1.35; size = 128px; seed = 30; relief = 0.02; metallic = 0;
@@ -247,15 +247,15 @@ module textures {
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design prop_stone_cut_texture : surface_texture {
-    contrast = 2.4; size = 128px; seed = 48; relief = 0.05; metallic = 0;
-    ramp = [#c1c1c1, #d9d9d9, #f1f1f1];
-    layers = [{ kernel = tiles; scale = 3; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    contrast = 1.75; size = 256px; seed = 48; relief = 0.04; metallic = 0;
+    ramp = [#bebebe, #d6d6d6, #eeeeee];
+    layers = [{ kernel = masonry_bevel; scale = 3; rows = 6; stagger = 0.5; bevel = 0.08; width = 3px; joint_depth = 0.5; amount = 0.74; }, { kernel = micro_fracture; scale = 6; fracture_density = 0.3; width = 1.5px; joint_depth = 0.3; amount = 0.1; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.16; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design prop_wood_plank_texture : surface_texture {
-    contrast = 2.4; size = 128px; seed = 49; relief = 0.015; metallic = 0;
-    ramp = [#bebebe, #d6d6d6, #eeeeee];
-    layers = [{ kernel = planks; scale = 6; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    contrast = 1.55; size = 256px; seed = 49; relief = 0.022; metallic = 0;
+    ramp = [#bdbdbd, #d5d5d5, #ededed];
+    layers = [{ kernel = plank_grain; scale = 6; stagger = 0.5; width = 3px; joint_depth = 0.44; nails = true; amount = 0.82; }, { kernel = fbm; scale = 26; octaves = 2; amount = 0.18; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design prop_thatch_texture : surface_texture {

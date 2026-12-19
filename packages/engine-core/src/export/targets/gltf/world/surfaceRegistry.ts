@@ -6,28 +6,34 @@ export { surfaceOf };
 import { compareText } from '@ashfox/internal-contracts';
 import { layerMetadata, resolveLayer } from '../../../../compiler/surface/layer';
 
-import { TERRAIN_TILE_PX, terrainAtlasSpec, type TerrainTilePx } from './worldAtlasSpec';
+import { DEFAULT_ASHFOX_SETTINGS, type TerrainTilePx } from '../../../../settings';
+import { terrainAtlasSpec } from './worldAtlasSpec';
 
 type Catalog = Pick<WorldProduct, 'id' | 'surfaces'> & Partial<Pick<WorldProduct, 'heightfield'>>;
 type Surface = WorldProduct['surfaces'][number];
 export const trimSurfaceLayer = (world: Catalog, id: string) => sourceTable(world).index(id);
 
-const projectMetadata = (records: readonly Surface[], indices: ReadonlyMap<string, number>) => ({
-  layers: Object.freeze(records.map((record) => Object.freeze(layerMetadata(record, indices)))),
-  pomDepthM: records.map(({ recipe }) => recipe.value.relief),
-  emissiveLayers: records.flatMap(({ value: { emissive, tiles }, id }, layer) =>
-    emissive && emissive.intensity > 0
-      ? [
-          {
-            layer,
-            role: tiles[0] ?? id,
-            rgb: emissive.color,
-            intensity: emissive.intensity,
-          },
-        ]
-      : [],
-  ),
-});
+const projectMetadata = (records: readonly Surface[], indices: ReadonlyMap<string, number>) => {
+  const layers = Object.freeze(
+    records.map((record) => Object.freeze(layerMetadata(record, indices))),
+  );
+  return {
+    layers,
+    pomDepthM: layers.map((layer) => layer.reliefDepthM),
+    emissiveLayers: records.flatMap(({ value: { emissive, tiles }, id }, layer) =>
+      emissive && emissive.intensity > 0
+        ? [
+            {
+              layer,
+              role: tiles[0] ?? id,
+              rgb: emissive.color,
+              intensity: emissive.intensity,
+            },
+          ]
+        : [],
+    ),
+  };
+};
 
 // A stamped block is solid through both depths. Terrain caps replace those layers
 // with their geological profile, resolved once against this world's source slots.
@@ -126,7 +132,7 @@ const buildSourceTable = (world: Catalog) => {
         value.strata?.length ? resolveStrata(indices, value.strata) : ([slot, slot] as const),
       ),
     ),
-    draftSpec: terrainAtlasSpec(TERRAIN_TILE_PX, records.length),
+    draftSpec: terrainAtlasSpec(DEFAULT_ASHFOX_SETTINGS.world.terrainTilePx, records.length),
     ...projectMetadata(records, indices),
     index: (id: string) => indices.get(id) ?? resolveLayer(indices, surfaceOf(world, id).id),
     id: (slot: number) => records[slot]!.id,

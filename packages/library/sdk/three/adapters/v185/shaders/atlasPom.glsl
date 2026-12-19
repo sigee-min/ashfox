@@ -148,13 +148,14 @@ float ashfoxPomSun(vec3 hit, vec2 origin, vec3 light, float layer, float depth, 
   float stride = hit.z / (light.z * float(ASHFOX_POM_SHADOW_STEPS));
   vec2 advance = light.xy * (stride * depth);
   float rise = hit.z / float(ASHFOX_POM_SHADOW_STEPS);
+  float shadowRange = min(depth * 2.5, 0.25);
   vec2 tile = floor(origin);
   vec2 local = origin - tile;
   vec4 localBounds = bounds - tile.xyxy;
   for (int i = 1; i <= ASHFOX_POM_SHADOW_STEPS; ++i) {
     float t = float(i) * stride;
     vec2 offsetUv = hit.xy - origin + advance * float(i);
-    vec2 uv = ashfoxPomClamp(local, offsetUv, depth, localBounds);
+    vec2 uv = ashfoxPomClamp(local, offsetUv, shadowRange, localBounds);
     float sampled = ashfoxPomFetch(uv, layer);
     float ray = 1.0 - hit.z + float(i) * rise;
     obstruction = max(obstruction, ashfoxPomShadowStep(sampled, ray, t));

@@ -1,8 +1,13 @@
 import { clamp, clamp01, lerp, modInt } from '@ashfox/internal-contracts';
 import { hash2d } from '../../math/noise';
-import type { BlockTilePx } from '../../settings';
 import { linearChannelToSrgb } from '../colorSpace';
-import type { LinearTriple, ProceduralSurface, ProceduralTileFn, TexelSample } from './contract';
+import type {
+  LinearTriple,
+  ProceduralSurface,
+  ProceduralTileFn,
+  ProceduralTileSize,
+  TexelSample,
+} from './contract';
 
 export const fract = (x: number): number => x - Math.floor(x);
 
@@ -233,9 +238,61 @@ const bakeMultiscaleCavityAo = (
   return ao;
 };
 
-/** Bakes a continuous procedural texel sampler into RGBA8 sRGB, height, cavity AO, and roughness. */
+const BASIN_REF_RADII = [2, 6, 12] as const;
+
+/**
+ * Periodic, scale-normalized static basin potential in [0, 1] derived strictly from concavity.
+ * Flat planes, uniform slopes, and convex ridges evaluate to exactly 0.
+ */
+const bakeBasinPotential = (
+  heightNorm: Float32Array,
+  ao: Float32Array,
+  size: number,
+  reliefDepthM: number,
+): Float32Array => {
+  const out = new Float32Array(size * size);
+  if (size <= 0 || !Number.isFinite(reliefDepthM) || reliefDepthM <= 0) return out;
+  const radii: number[] = [];
+  for (const ref of BASIN_REF_RADII) {
+    const r = Math.max(1, Math.round((ref * size) / CAVITY_REF_SIZE));
+    if (radii[radii.length - 1] !== r) radii.push(r);
+  }
+  const depthNorm = Math.max(0.004, reliefDepthM * 0.25);
+  for (let y = 0; y < size; y += 1) {
+    const rowC = y * size;
+    for (let x = 0; x < size; x += 1) {
+      const c = heightNorm[rowC + x]!;
+      let concavity = 0;
+      for (let b = 0; b < radii.length; b += 1) {
+        const r = radii[b]!;
+        const xP = modInt(x + r, size);
+        const xM = modInt(x - r, size);
+        const yP = modInt(y + r, size) * size;
+        const yM = modInt(y - r, size) * size;
+        const avg =
+          (heightNorm[rowC + xP]! +
+            heightNorm[rowC + xM]! +
+            heightNorm[yP + x]! +
+            heightNorm[yM + x]!) *
+          0.25;
+        const diff = (avg - c) * reliefDepthM;
+        if (diff > concavity) concavity = diff;
+      }
+      if (concavity <= 1e-5) continue;
+      const aoCavity = clamp01((1 - ao[rowC + x]!) / (1 - CAVITY_AO_FLOOR));
+      const hBasin = clamp01(concavity / depthNorm);
+      // Dead-zone suppresses flat/micro-rippled dry surfaces while preserving recessed seams & basins.
+      const combined = hBasin * 0.65 + aoCavity * 0.35;
+      const t = clamp01((combined - 0.14) / 0.66);
+      out[rowC + x] = t * t * (3 - 2 * t);
+    }
+  }
+  return out;
+};
+
+/** Bakes a continuous procedural texel sampler into RGBA8 sRGB, height, cavity AO, basin potential, and roughness. */
 export const bakeProceduralSurface = (
-  size: BlockTilePx,
+  size: ProceduralTileSize,
   metallic: number,
   defaultRegion: string,
   reliefDepthM: number,
@@ -262,12 +319,14 @@ export const bakeProceduralSurface = (
     }
   }
   const ao = bakeMultiscaleCavityAo(height, size, reliefDepthM, aoStrength);
+  const basinPotential = bakeBasinPotential(height, ao, size, reliefDepthM);
   for (let i = 0; i < count; i += 1) height[i] = height[i]! * reliefDepthM;
   return {
     size,
     rgba,
     height,
     ao,
+    basinPotential,
     roughness,
     metallic,
     reliefDepthM,

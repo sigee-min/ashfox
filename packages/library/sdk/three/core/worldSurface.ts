@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   SURFACE_CLASS_INDEX,
   SURFACE_CLASS_OPTICS,
+  SURFACE_FLAG_BITS,
   SURFACE_VARIATION_MASK,
   type SurfaceClassId,
   type SurfaceVariation,
@@ -20,7 +21,15 @@ export interface AshfoxTerrainSurfaceLayerMeta {
   readonly borderLayer: number;
   readonly connectClass: number;
   readonly weatheringClass?: string;
+  readonly porosity?: number;
+  readonly puddleAffinity?: number;
+  readonly hasBasinPotential?: boolean;
 }
+
+const packUnitByte = (value: number | undefined): number =>
+  typeof value === 'number' && Number.isFinite(value)
+    ? Math.round(Math.max(0, Math.min(1, value)) * SURFACE_FLAG_BITS.byteMask)
+    : 0;
 
 /** Packed per-class optical table uploaded once per program: (f0|-1, microRoughnessAmp, clearcoat, clearcoatRoughness). */
 export const ASHFOX_SURFACE_CLASS_UNIFORMS: readonly THREE.Vector4[] = Object.freeze(
@@ -43,10 +52,11 @@ export function terrainSurfaceClassIndex(surfaceClass?: AshfoxTerrainSurfaceClas
 
 /**
  * Packs `extras.ashfoxTerrainArray.layers[]` into a fixed-length uniform `vec4` array:
- * `(variationMask | dry:8 | snowFree:16 | triplanar:32, classIndex, borderLayer, connectClass)`.
+ * `(flags[0..22]: variation|dry:8|snowFree:16|triplanar:32|hasBasin:64|porosity<<7|affinity<<15, classIndex, borderLayer, connectClass)`.
  */
 export function packTerrainSurfaceLayerUniforms(
   layers?: readonly AshfoxTerrainSurfaceLayerMeta[],
+  hasBasinPotential = false,
 ): THREE.Vector4[] {
   const packed: THREE.Vector4[] = [];
   const count = layers?.length ?? 0;
@@ -55,12 +65,19 @@ export function packTerrainSurfaceLayerUniforms(
   for (let i = 0; i < MAX_ASHFOX_SURFACE_LAYERS; i += 1) {
     if (i < count) {
       const entry = layers![i]!;
+      const hasBasin = hasBasinPotential || entry.hasBasinPotential === true;
+      const surfaceProps = hasBasin
+        ? SURFACE_FLAG_BITS.hasBasinPotential |
+          (packUnitByte(entry.porosity) << SURFACE_FLAG_BITS.porosityShift) |
+          (packUnitByte(entry.puddleAffinity) << SURFACE_FLAG_BITS.puddleAffinityShift)
+        : 0;
       packed.push(
         new THREE.Vector4(
           terrainVariationToMask(entry.variation) |
-            (entry.wet ? 0 : 8) |
-            (entry.snow ? 0 : 16) |
-            (entry.triplanar ? 32 : 0),
+            (entry.wet ? 0 : SURFACE_FLAG_BITS.dry) |
+            (entry.snow ? 0 : SURFACE_FLAG_BITS.snowFree) |
+            (entry.triplanar ? SURFACE_FLAG_BITS.triplanar : 0) |
+            surfaceProps,
           terrainSurfaceClassIndex(entry.surfaceClass),
           Number.isFinite(entry.borderLayer) ? entry.borderLayer : -1,
           Number.isFinite(entry.connectClass) ? entry.connectClass : 0,

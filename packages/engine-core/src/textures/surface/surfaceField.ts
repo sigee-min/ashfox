@@ -8,8 +8,11 @@ import type { LinearTriple } from '../procedural/contract';
 import { fract, mixRgb, periodicFbm2, periodicVoronoi2 } from '../procedural/noise';
 
 type Recipe = RecordEntry<'surface_texture'>['value'];
-export type Texture = Recipe | RecordEntry<'leaf_cluster'>['value'];
-type Layer = Recipe['layers'][number];
+type RawLayer = Recipe['layers'][number];
+type Layer = Omit<RawLayer, 'bevel' | 'fracture_density' | 'nails'> &
+  Partial<Pick<RawLayer, 'bevel' | 'fracture_density' | 'nails'>>;
+type RecipeInput = Omit<Recipe, 'layers'> & { readonly layers: readonly Layer[] };
+export type Texture = RecipeInput | RecordEntry<'leaf_cluster'>['value'];
 type Field = (u: number, v: number) => number;
 type KernelLayer = Pick<Layer, 'scale' | 'octaves' | 'phase' | 'pattern' | 'joint_depth'> & {
   jitter?: number;
@@ -19,6 +22,9 @@ type KernelLayer = Pick<Layer, 'scale' | 'octaves' | 'phase' | 'pattern' | 'join
   amplitude?: number;
   border?: number;
   recess?: number;
+  bevel?: number;
+  fracture_density?: number;
+  nails?: boolean;
 };
 type Kernel = (layer: KernelLayer, seed: number, width: number) => Field;
 
@@ -167,6 +173,119 @@ const sampleBevelFrame = (
   return Math.max(0.04, Math.min(0.96, h));
 };
 
+const sampleMasonryBevel = (
+  u: number,
+  v: number,
+  cols: number,
+  rows: number,
+  stagger: number,
+  jointDepth: number,
+  bevel: number,
+  widthX: number,
+  widthY: number,
+  seed: number,
+): number => {
+  const yShift = v * rows;
+  const rowIdx = wrapIdx(Math.floor(yShift), rows);
+  const xShift = u * cols + 0.25 + stagger * (rowIdx % 2);
+  const colIdx = wrapIdx(Math.floor(xShift), cols);
+  const lx = fract(xShift) - 0.5;
+  const ly = fract(yShift) - 0.5;
+  const edgeX = edge(xShift);
+  const edgeY = edge(yShift);
+  const mX = smoothstep(0, Math.max(1e-4, widthX), edgeX);
+  const mY = smoothstep(0, Math.max(1e-4, widthY), edgeY);
+  const mortarMask = Math.min(mX, mY);
+  const bSpanX = Math.max(widthX + 0.01, bevel);
+  const bSpanY = Math.max(widthY + 0.01, bevel * (rows / Math.max(1, cols)));
+  const bevX = smoothstep(widthX, bSpanX, edgeX);
+  const bevY = smoothstep(widthY, bSpanY, edgeY);
+  const chamfer = Math.pow(Math.min(bevX, bevY), 0.85);
+  const blockH = (hash2d(colIdx, rowIdx, seed + 41) - 0.5) * 0.1;
+  const tiltX = (hash2d(colIdx, rowIdx, seed + 109) - 0.5) * 0.05 * lx;
+  const tiltY = (hash2d(colIdx, rowIdx, seed + 173) - 0.5) * 0.05 * ly;
+  const wear = (periodicFbm2(u, v, cols * 3, rows * 3, 2, seed + 239) - 0.5) * 0.07;
+  const mortarFloor = Math.max(0.02, 0.2 - jointDepth * 0.28);
+  const faceHeight = 0.44 + 0.24 * chamfer + blockH + tiltX + tiltY + wear;
+  return clamp01(lerp(mortarFloor + wear * 0.3, faceHeight, mortarMask));
+};
+
+const sampleMicroFracture = (
+  u: number,
+  v: number,
+  scale: number,
+  density: number,
+  depth: number,
+  width: number,
+  seed: number,
+): number => {
+  const warpX =
+    (periodicFbm2(u, v, Math.max(2, scale), Math.max(2, scale), 2, seed + 31) - 0.5) * 0.06;
+  const warpY =
+    (periodicFbm2(u, v, Math.max(2, scale), Math.max(2, scale), 2, seed + 67) - 0.5) * 0.06;
+  const wu = fract(u + warpX);
+  const wv = fract(v + warpY);
+  const primary = periodicVoronoi2(wu, wv, scale, scale, 0.9, seed);
+  const crack1 = 1 - smoothstep(0, Math.max(0.003, width * 1.1), primary.edge);
+  const secondaryScale = scale * 2;
+  const secondary = periodicVoronoi2(wu, wv, secondaryScale, secondaryScale, 0.92, seed + 157);
+  const branchMask = smoothstep(1 - clamp01(density), 1, primary.cellHash2);
+  const crack2 =
+    branchMask * (1 - smoothstep(0, Math.max(0.002, width * 0.75), secondary.edge)) * 0.65;
+  const crack = Math.max(crack1, crack2);
+  return clamp01(0.5 - crack * depth * 0.68);
+};
+
+const samplePlankGrain = (
+  u: number,
+  v: number,
+  rows: number,
+  stagger: number,
+  depth: number,
+  width: number,
+  nails: boolean,
+  seed: number,
+): number => {
+  const rCount = Math.max(1, Math.round(rows));
+  const y = v * rCount;
+  const rowIdx = wrapIdx(Math.floor(y), rCount);
+  const buttOffset = (rowIdx % 2) * stagger + hash2d(0, rowIdx, seed + 13) * 0.35;
+  const x = u + buttOffset;
+  const plankCol = wrapIdx(Math.floor(x), 1);
+  const distLong = edge(y);
+  const distButt = edge(x);
+  const wx = Math.max(1e-4, width / rCount);
+  const wy = Math.max(1e-4, width);
+  const seamLong = smoothstep(0, wy, distLong);
+  const seamButt = smoothstep(0, wx, distButt);
+  const seamMask = Math.min(seamLong, seamButt);
+  const bevelLong = smoothstep(wy, wy + 0.09, distLong);
+  const bevelButt = smoothstep(wx, wx + 0.035, distButt);
+  const chamfer = Math.min(bevelLong, bevelButt);
+  const rowSeed = seed + rowIdx * 97 + plankCol * 31;
+  const ringWarp = periodicFbm2(u, v, 2, rCount * 3, 2, rowSeed + 19) * 0.35;
+  const ringPhase = (y * 3.8 + ringWarp * 4.5 + hash2d(plankCol, rowIdx, seed + 53)) % 1;
+  const rings = 0.5 + 0.5 * Math.sin(ringPhase * Math.PI * 2);
+  const fibers = periodicFbm2(u, v, 3, rCount * 14, 2, rowSeed + 71);
+  const shift = (hash2d(plankCol, rowIdx, seed + 59) - 0.5) * 0.09;
+  const woodFace = 0.44 + 0.2 * chamfer + shift + (rings - 0.5) * 0.08 + (fibers - 0.5) * 0.09;
+  let h = lerp(Math.max(0.11, 0.26 - depth * 0.25), woodFace, seamMask);
+  if (nails && seamMask > 0.6) {
+    const ux = fract(x);
+    const vy = fract(y);
+    const nearLeft = Math.abs(ux - 0.055);
+    const nearRight = Math.abs(ux - 0.945);
+    const dxNail = Math.min(nearLeft, nearRight);
+    for (const ny of [0.27, 0.73] as const) {
+      const dNail = Math.hypot(dxNail * rCount * 0.85, (vy - ny) * 0.85);
+      const recess = 1 - smoothstep(0.025, 0.062, dNail);
+      const head = 1 - smoothstep(0.012, 0.032, dNail);
+      h = h - recess * 0.18 + head * 0.09;
+    }
+  }
+  return clamp01(h);
+};
+
 export const surfaceKernels: Record<Layer['kernel'], Kernel> = {
   fbm:
     ({ scale: s, octaves }, seed) =>
@@ -270,6 +389,26 @@ export const surfaceKernels: Record<Layer['kernel'], Kernel> = {
     ({ scale: s, border = 0.14, recess = 0.42, joint_depth: depth }, _seed, w) =>
     (u, v) =>
       sampleBevelFrame(u, v, border, recess, w / s, depth, s),
+  masonry_bevel: (
+    { scale: s, rows = 2 * s, stagger = 0.5, joint_depth: depth, bevel = 0.08 },
+    seed,
+    w,
+  ) => {
+    const cols = Math.max(1, Math.round(s));
+    const rowCount = Math.max(1, Math.round(rows));
+    const widthX = w * (cols / rowCount);
+    const widthY = w;
+    return (u, v) =>
+      sampleMasonryBevel(u, v, cols, rowCount, stagger, depth, bevel, widthX, widthY, seed);
+  },
+  micro_fracture:
+    ({ scale: s, fracture_density = 0.35, joint_depth: depth }, seed, w) =>
+    (u, v) =>
+      sampleMicroFracture(u, v, Math.max(1, Math.round(s)), fracture_density, depth, w, seed),
+  plank_grain:
+    ({ scale: s, stagger = 0.5, joint_depth: depth, nails = true }, seed, w) =>
+    (u, v) =>
+      samplePlankGrain(u, v, s, stagger, depth, w, nails, seed),
 };
 
 // Ease high-frequency displacements into the periodic boundary. Match the
@@ -290,6 +429,9 @@ const EXACT_PERIODIC_KERNELS: ReadonlySet<Layer['kernel']> = new Set([
   'bricks',
   'planks',
   'tiles',
+  'masonry_bevel',
+  'micro_fracture',
+  'plank_grain',
 ]);
 const INTEGER_PERIODIC_KERNELS: ReadonlySet<Layer['kernel']> = new Set([
   'fbm',
@@ -326,6 +468,9 @@ const SUBSTRATE_LAYER_BASE = {
   under_contrast: 1.35,
   border: 0.14,
   recess: 0.42,
+  bevel: 0.08,
+  fracture_density: 0.35,
+  nails: true,
 } as const;
 
 const SUBSTRATE_LAYERS: readonly Layer[] = [
@@ -333,21 +478,41 @@ const SUBSTRATE_LAYERS: readonly Layer[] = [
   { ...SUBSTRATE_LAYER_BASE, kernel: 'fbm', scale: 25, width: 1, amount: 0.35 },
 ];
 
+const assertUnitOpt = (name: string, field: string, value: number | undefined): void => {
+  if (value !== undefined && (!Number.isFinite(value) || value < 0 || value > 1))
+    throw new RangeError(`${name} requires finite ${field} in [0, 1]`);
+};
+
+const assertOpenRange = (
+  name: string,
+  field: string,
+  value: number | undefined,
+  max: number,
+): void => {
+  if (value !== undefined && (!Number.isFinite(value) || value <= 0 || value >= max))
+    throw new RangeError(`${name} requires finite ${field} strictly between 0 and ${max}`);
+};
+
+const assertPosOpt = (name: string, field: string, value: number | undefined): void => {
+  if (value !== undefined && (!Number.isFinite(value) || value <= 0))
+    throw new RangeError(`${name} requires positive finite ${field}`);
+};
+
 const validateLayer = (layer: Layer): void => {
-  if (!Number.isFinite(layer.scale) || layer.scale <= 0)
-    throw new RangeError(`${layer.kernel} requires positive finite scale`);
+  assertPosOpt(layer.kernel, 'scale', layer.scale);
   if (!Number.isFinite(layer.width) || layer.width < 0)
     throw new RangeError(`${layer.kernel} requires non-negative finite width`);
   if (!Number.isFinite(layer.amount) || layer.amount < 0 || layer.amount > 1)
     throw new RangeError(`${layer.kernel} requires finite amount in [0, 1]`);
-  if (layer.kernel === 'bricks' && layer.rows !== undefined) {
-    if (!Number.isFinite(layer.rows) || layer.rows <= 0)
-      throw new RangeError('bricks requires positive finite rows');
+  if (layer.kernel === 'bricks' || layer.kernel === 'masonry_bevel') {
+    assertPosOpt(layer.kernel, 'rows', layer.rows);
+    if (layer.kernel === 'masonry_bevel')
+      assertOpenRange('masonry_bevel', 'bevel', layer.bevel, 0.45);
   }
-  if (layer.kernel === 'bevel_frame') {
-    if (layer.border <= 0 || layer.border >= 0.5)
-      throw new RangeError('bevel_frame requires border strictly between 0 and 0.5');
+  if (layer.kernel === 'micro_fracture') {
+    assertUnitOpt('micro_fracture', 'fracture_density', layer.fracture_density);
   }
+  if (layer.kernel === 'bevel_frame') assertOpenRange('bevel_frame', 'border', layer.border, 0.5);
   if (layer.kernel === 'overhang') {
     if (layer.amplitude < 0 || layer.amplitude >= layer.lip)
       throw new RangeError('overhang requires 0 <= amplitude < lip');
@@ -380,7 +545,10 @@ const heightSampler = (
   if (!Number.isFinite(total) || total <= 0)
     throw new RangeError('surface_texture requires a positive total layer weight');
   const fields = layers.map((layer, i) => {
-    const unitScale = layer.kernel === 'bricks' ? (layer.rows ?? 2 * layer.scale) : layer.scale;
+    const unitScale =
+      layer.kernel === 'bricks' || layer.kernel === 'masonry_bevel'
+        ? (layer.rows ?? 2 * layer.scale)
+        : layer.scale;
     return surfaceKernels[layer.kernel](layer, seed + i * 103, (layer.width * unitScale) / size);
   });
   const defaults = DEFAULT_ASHFOX_SETTINGS.blocks;
@@ -412,7 +580,7 @@ const heightSampler = (
 };
 
 export const surfaceSampler = (
-  recipe: Recipe,
+  recipe: RecipeInput,
   blocks: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
 ) => {
   for (const layer of recipe.layers) validateLayer(layer);

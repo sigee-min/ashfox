@@ -119,6 +119,9 @@ assert.equal(
 
 const defPng = testAtlas().baseColorPng.bytes;
 assert.equal(Buffer.compare(defPng, testAtlas(DEFAULT_ASHFOX_SETTINGS).baseColorPng.bytes), 0);
+for (const s of [{}, { blocks: { tilePx: 16 as const } }]) {
+  assert.equal(Buffer.compare(defPng, testAtlas(s).baseColorPng.bytes), 0);
+}
 const decoded = decodePngBytesRgba(testAtlas({ blocks: { noiseStrength: 0 } }).baseColorPng.bytes);
 assert.ok(decoded);
 // terracotta is noise-only (fbm + fbm); grass_top now uses the structural turf kernel.

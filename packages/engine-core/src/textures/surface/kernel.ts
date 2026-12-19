@@ -1,15 +1,12 @@
 import { bakeLeafCluster } from './leafCluster';
-import {
-  DEFAULT_ASHFOX_SETTINGS,
-  type AshfoxBlockSettings,
-  type BlockTilePx,
-} from '../../settings';
+import { DEFAULT_ASHFOX_SETTINGS, type AshfoxBlockSettings } from '../../settings';
+import type { ProceduralTileSize } from '../procedural/contract';
 import { bakeProceduralSurface } from '../procedural/noise';
 import { type Texture, surfaceSampler } from './surfaceField';
 
 export const bakeSurfaceTexture = (
   recipe: Texture,
-  size: BlockTilePx,
+  size: ProceduralTileSize,
   blocks: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
   heightScale = 1,
 ) =>

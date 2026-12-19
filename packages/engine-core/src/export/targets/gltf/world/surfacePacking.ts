@@ -139,7 +139,7 @@ export const packWorldSurfaces = (
   const registry = buildSurfaceRegistry(
     product,
     [...slots].map((slot) => sourceTable(product).id(slot)),
-    resolveSettings(settings).blocks.tilePx,
+    resolveSettings(settings).world.terrainTilePx,
   );
   applySurfaceRegistry(chunks, registry, channels);
   return registry;

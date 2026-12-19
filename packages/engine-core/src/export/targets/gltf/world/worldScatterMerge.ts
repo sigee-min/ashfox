@@ -176,6 +176,7 @@ const compileMergedScatter = (
         toPropGeometry(buf),
         mats.surface,
         matIdx,
+        mats.tilePx,
         new Float32Array(buf.uv1),
         bounds,
       ),

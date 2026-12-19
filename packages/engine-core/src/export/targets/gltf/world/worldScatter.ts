@@ -1,3 +1,4 @@
+import type { TerrainTilePx } from '../../../../settings';
 import type { sourceTable } from './surfaceRegistry';
 import { SCATTER_WET_PROBE_Y } from '../../../../../../../packages/library/sdk/spec/wetness';
 import {
@@ -24,6 +25,7 @@ export { collectStandingProps, type CompiledPropModels, type InstancedWorldProp 
 export interface ScatterMaterialSlots {
   readonly solid: number;
   readonly surface: ReturnType<typeof sourceTable>;
+  readonly tilePx: TerrainTilePx;
   /** `-1` when no prop in the chunk carries glow faces. */
   readonly emissive: number;
 }
@@ -52,15 +54,19 @@ export const compilePropPrimitive = (
   geom: PropGeometry,
   surface: ScatterMaterialSlots['surface'],
   materialIdx: number,
+  tilePx: TerrainTilePx,
   uv1?: Float32Array,
   bounds?: PositionBounds,
 ): GltfPrimitive => {
   const { cols, rows } = surface.draftSpec;
+  const inset = 0.51 / tilePx;
   const uvs = new Array<number>(geom.uvs.length);
   for (let i = 0; i < geom.roles.length; i++) {
     const slot = surface.index(geom.roles[i]!);
-    uvs[2 * i] = ((slot % cols) + geom.uvs[2 * i]!) / cols;
-    uvs[2 * i + 1] = (Math.floor(slot / cols) + geom.uvs[2 * i + 1]!) / rows;
+    const u = inset + (1 - 2 * inset) * geom.uvs[2 * i]!;
+    const v = inset + (1 - 2 * inset) * geom.uvs[2 * i + 1]!;
+    uvs[2 * i] = ((slot % cols) + u) / cols;
+    uvs[2 * i + 1] = (Math.floor(slot / cols) + v) / rows;
   }
   const tangents = computeOrthogonalTangents(geom.positions, geom.normals, uvs, geom.indices);
   return compileGltfPrimitive(

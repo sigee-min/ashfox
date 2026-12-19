@@ -412,6 +412,20 @@ const waterPrimitives = (doc: GlbDoc, meshName: string) =>
   assert.deepEqual(blocksManifest.water, defManifest.water);
   assert.equal(blocksManifest.waterFlowSpeed, defManifest.waterFlowSpeed);
   assert.deepEqual(blocksOnly.horizonGlbBytes, defBundle.horizonGlbBytes);
+  assert.deepEqual(blocksOnly.textures[0]!.bytes, defBundle.textures[0]!.bytes);
+  const halfWorld = buildWorldGltfBundle(baseProd, { world: { terrainTilePx: 128 } });
+  const pngDims = (bytes: Uint8Array) => {
+    const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    return [v.getUint32(16), v.getUint32(20)] as const;
+  };
+  assert.deepEqual(
+    pngDims(halfWorld.textures[0]!.bytes),
+    pngDims(defBundle.textures[0]!.bytes).map((n) => n / 2),
+  );
+  const halfTerrain = parseGlbJson<{
+    materials?: { extras?: { ashfoxTerrainArray?: { tilePx?: number } } }[];
+  }>(halfWorld.chunks[0]!.glbBytes).materials!.find((m) => m.extras?.ashfoxTerrainArray)!;
+  assert.equal(halfTerrain.extras!.ashfoxTerrainArray!.tilePx, 128);
 
   const isolatedCases = [
     ['clarity', 0.99, 'clarity'],

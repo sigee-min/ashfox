@@ -1,8 +1,10 @@
 import type { RecordRegistry } from '../../project/stdlib/records';
 import { SourceFailureError } from '../../project/source/failure';
+import { resolveSurfaceDescriptor } from './layer';
 import { surfaceIndex } from './surfaceLookup';
 import type { WorldSurface } from './surfaceLookup';
 export type { WorldSurface };
+export { resolveSurfaceDescriptor };
 export const resolveSurfaces = (records: RecordRegistry): readonly WorldSurface[] => {
   for (const { file, id, value } of records.all('surface_texture')) {
     if (value.ramp.length < 2 || !value.layers.some((l) => l.amount > 0))
@@ -46,7 +48,9 @@ export const resolveSurfaces = (records: RecordRegistry): readonly WorldSurface[
   const surfaces = records.all('surface').map((record) => {
     const id = record.value.texture;
     const schema = leaves.has(id.slice(id.indexOf('.') + 1)) ? 'leaf_cluster' : 'surface_texture';
-    return { ...record, recipe: records.get(schema, { file: record.file, id }) };
+    const resolved = { ...record, recipe: records.get(schema, { file: record.file, id }) };
+    resolveSurfaceDescriptor(resolved);
+    return resolved;
   });
   surfaceIndex({ id: 'surfaces', surfaces });
   return surfaces;

@@ -4,12 +4,13 @@
  * Props that sample the packed sheet use inset UVs and a single-level sampler.
  */
 
-import { DEFAULT_ASHFOX_SETTINGS, type BlockTilePx } from '../../../../settings';
+import type { TerrainTilePx } from '../../../../settings';
+import {
+  TERRAIN_ATLAS_CHANNEL_LAYOUT,
+  TERRAIN_ATLAS_VERSION,
+} from '../../../../../../../packages/library/sdk/spec/surface';
 
-export type TerrainTilePx = BlockTilePx;
-
-/** Owner of the terrain block texture resolution (texels per block face edge). */
-export const TERRAIN_TILE_PX: TerrainTilePx = DEFAULT_ASHFOX_SETTINGS.blocks.tilePx;
+export { TERRAIN_ATLAS_CHANNEL_LAYOUT, TERRAIN_ATLAS_VERSION };
 
 export interface TerrainAtlasSpec {
   readonly tilePx: TerrainTilePx;
