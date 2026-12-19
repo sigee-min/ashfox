@@ -325,12 +325,14 @@ const countCutawayColors = (
   height: number,
   x0 = 0,
   x1 = width,
+  y0 = 0,
+  y1 = height,
 ) => {
   let gold = 0;
   let cyan = 0;
   let red = 0;
   let bg = 0;
-  for (let y = 0; y < height; y += 1) {
+  for (let y = y0; y < y1; y += 1) {
     for (let x = x0; x < x1; x += 1) {
       const o = (y * width + x) * 4;
       const r = rgba[o]!;
@@ -533,11 +535,15 @@ async function testCutawayCapObserver(browser: ChromeRenderer) {
       still: await AshfoxObserver.capture(${JSON.stringify(view)}, false),
       mismatchHeight: await captureErr(${JSON.stringify(lowView)}),
       mismatchUncut: await captureErr(${JSON.stringify(uncutView)}),
+      conflictExterior: await captureErr(${JSON.stringify({ ...view, sheet: 'exterior' })}),
+      conflictCutaway: await captureErr(${JSON.stringify({ ...view, sheet: 'cutaway' })}),
     };
   })()`)) as {
     still: { mime: string; data: string };
     mismatchHeight: string | null;
     mismatchUncut: string | null;
+    conflictExterior: string | null;
+    conflictCutaway: string | null;
   };
   await withObserverBundle(harnessBundle, async (harness) => {
     const res = (await harness.evaluate(`(async () => {
@@ -588,6 +594,25 @@ async function testCutawayCapObserver(browser: ChromeRenderer) {
         },
         { ...view, width: 256, height: 96, cutaway: undefined, sheet: 'cutaway' },
       );
+      const threeSliceSheet = await CutCapHarness.captureStructureObservation(
+        {
+          ...payload,
+          cutSlices: [
+            { label: 'S1', cutY: 3 },
+            { label: 'S2', cutY: 4, glb: bakedGlb, bakedCutawayY: 4 },
+            { label: 'ROOF', cutY: 8 },
+          ],
+        },
+        { ...view, width: 256, height: 192, cutaway: undefined, sheet: 'cutaway' },
+      );
+      const exteriorSheet = await CutCapHarness.captureStructureObservation(payload, {
+        ...view,
+        width: 256,
+        height: 288,
+        cutaway: undefined,
+        sheet: 'exterior',
+        twilight: view.studio.look,
+      });
       return {
         rawScene,
         unlabelledScene,
@@ -599,6 +624,8 @@ async function testCutawayCapObserver(browser: ChromeRenderer) {
         rawLowStill,
         rawGif,
         mixedSheet,
+        threeSliceSheet,
+        exteriorSheet,
       };
     })()`)) as {
       rawScene: { planeConstants: number[]; lightYs: number[]; hasDiorama: boolean };
@@ -611,6 +638,8 @@ async function testCutawayCapObserver(browser: ChromeRenderer) {
       rawLowStill: { mime: string; data: string };
       rawGif: { mime: string; data: string };
       mixedSheet: { mime: string; data: string };
+      threeSliceSheet: { mime: string; data: string };
+      exteriorSheet: { mime: string; data: string };
     };
     assert.deepEqual(res.rawScene.planeConstants, [3.95], 'raw scene clip plane');
     assert.deepEqual(res.rawScene.lightYs, [2], 'raw scene light filter');
@@ -642,6 +671,8 @@ async function testCutawayCapObserver(browser: ChromeRenderer) {
     );
     assert.match(browserBaked.mismatchHeight ?? '', /baked at cutaway 4/);
     assert.match(browserBaked.mismatchUncut ?? '', /baked at cutaway 4/);
+    assert.match(browserBaked.conflictExterior ?? '', /sheet = "exterior" cannot specify cutaway/);
+    assert.match(browserBaked.conflictCutaway ?? '', /sheet = "cutaway" cannot specify cutaway/);
 
     const rawStillImg = decodePngBytesRgba(Buffer.from(res.rawStill.data, 'base64'))!;
     const rawStillCounts = countCutawayColors(
@@ -719,6 +750,35 @@ async function testCutawayCapObserver(browser: ChromeRenderer) {
     assert.ok(
       rawHalf.gold < 200 && bakedHalf.gold > 2500,
       `scene cache isolation failed: ${JSON.stringify({ rawHalf, bakedHalf })}`,
+    );
+    const threeImg = decodePngBytesRgba(Buffer.from(res.threeSliceSheet.data, 'base64'))!;
+    const slice2Tile = countCutawayColors(
+      threeImg.rgba,
+      threeImg.width,
+      threeImg.height,
+      128,
+      256,
+      0,
+      96,
+    );
+    const overviewTile = countCutawayColors(
+      threeImg.rgba,
+      threeImg.width,
+      threeImg.height,
+      128,
+      256,
+      96,
+      192,
+    );
+    assert.ok(
+      slice2Tile.gold > 2500 && slice2Tile.cyan === 0 && overviewTile.cyan > 500,
+      `three-slice cutaway + overview failed: ${JSON.stringify({ slice2Tile, overviewTile })}`,
+    );
+    const extBytes = Buffer.from(res.exteriorSheet.data, 'base64');
+    assertPng(extBytes, 256, 288);
+    assert.ok(
+      countChromaticPixels(extBytes, 35) > 2000,
+      'exterior sheet must render chromatic structure pixels',
     );
   });
 }

@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { unzipSync } from 'fflate';
+import { BuildFailure } from '@ashfox/asset-build';
 import {
   buildStructureBakedMesh,
   buildStructureGlbBytes,
@@ -600,6 +601,80 @@ const testStructureCutawayObservation = async (
   assert.equal(needsStructureClipPlane({ clipY: 4, glb: sampleGlb, bakedCutawayY: 2 }), true);
   assert.equal(needsStructureClipPlane({ clipY: 0 }), true);
   assert.equal(needsStructureClipPlane({ clipY: 0, glb: sampleGlb, bakedCutawayY: 0 }), false);
+
+  const conflictSource = (sheet: 'exterior' | 'cutaway') => `ashfox 1
+structure conflict_demo {
+  size = (6b, 8b, 6b);
+  palette { base = stone; }
+  box { from = (0b, 0b, 0b); to = (5b, 3b, 5b); block = base; }
+  preview bad {
+    sheet = ${sheet};
+    cutaway = 4;
+  }
+}
+`;
+  const basePrepared = prepare(sealObservation({ file: houseFile }), { previewViews: ['slice'] });
+  for (const sheet of ['exterior', 'cutaway'] as const) {
+    assert.throws(
+      () => prepare(sealObservation({ source: conflictSource(sheet), name: 'conflict.ashfox' })),
+      (err: unknown) => {
+        const diag = (
+          err as {
+            code?: string;
+            diagnostics?: {
+              code: string;
+              message: string;
+              file?: string;
+              location?: { line: number; column: number };
+            }[];
+          }
+        ).diagnostics?.[0];
+        assert.equal((err as { code?: string }).code, 'declaration.contract');
+        assert.ok(diag);
+        assert.equal(diag.code, 'declaration.contract');
+        assert.equal(diag.file, 'conflict.ashfox');
+        assert.equal(diag.location?.line, 8);
+        assert.equal(diag.location?.column, 5);
+        assert.match(diag.message, new RegExp(`sheet = "${sheet}" cannot specify cutaway`));
+        return true;
+      },
+      `expected early declaration rejection for ${sheet}+cutaway`,
+    );
+    let rendererCalls = 0;
+    const guardRenderer = {
+      start: async () => {
+        rendererCalls += 1;
+      },
+      evaluate: async () => {
+        rendererCalls += 1;
+        return { mime: 'image/png', data: '' };
+      },
+    } as unknown as ChromeRenderer;
+    await assert.rejects(
+      () =>
+        renderMedia(
+          {
+            ...basePrepared,
+            declarations: {
+              ...basePrepared.declarations,
+              previews: [{ name: 'bad', sheet, cutaway: 4 }],
+            },
+          },
+          'bad',
+          guardRenderer,
+          new AbortController().signal,
+        ),
+      (err: unknown) => {
+        assert.ok(err instanceof BuildFailure);
+        assert.equal(err.code, 'observe.option');
+        assert.equal(err.exitCode, 2);
+        assert.match(err.message, new RegExp(`sheet = "${sheet}" cannot specify cutaway`));
+        return true;
+      },
+      `expected early renderMedia rejection for resolved ${sheet}+cutaway`,
+    );
+    assert.equal(rendererCalls, 0, `${sheet}+cutaway must reject before launching renderer`);
+  }
 };
 
 const structures = showcasePackageEntries('structures');
