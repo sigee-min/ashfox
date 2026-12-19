@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  StructureInputError,
   buildStructureGlbBytes,
   compileStructureUnits,
   parseStructureSource,
@@ -107,8 +108,162 @@ ${VILLAGE_TREE_IMPORTS}
   }
 };
 
+const DRAPERY_CHOICES = ['windows', 'doors', 'ceiling_span', 'wall', 'shelf'] as const;
+const FACING_CHOICES = ['north', 'south', 'east', 'west'] as const;
+
+const interiorSource = (item: string): string => `ashfox 1
+structure target_room {
+  size = (9b, 6b, 9b);
+  palette {
+    wall = stone_bricks;
+    floor = oak_planks;
+    glass = glass_pane;
+    door = oak_door(facing = south, half = lower, hinge = left, open = false);
+  }
+  floor ground {
+    at = 0b; height = 5b;
+    room hall {
+      from = (1b, 1b); size = (7b, 7b); kind = living;
+      wall = wall; floor = floor; ceiling = wall;
+      interior {
+        dna { arch = rustic; }
+        ${item}
+      }
+    }
+    facade hall.east { window { at = center; size = (2b, 2b); y_offset = 1b; glass = glass; } }
+    facade hall.south { door { at = center; size = (1b, 2b); block = door; } }
+  }
+}`;
+
+const compileInterior = (src: string) =>
+  compileStructureUnits(
+    testStructureCatalog,
+    'target_room.ashfox',
+    new Map([['target_room.ashfox', parseStructureSource(src, 'target_room.ashfox')]]),
+    {},
+    (_o, spec) => spec,
+  );
+
+const assertRejectedTarget = (
+  item: string,
+  offending: string,
+  choices: readonly string[],
+): void => {
+  const src = interiorSource(item);
+  for (const run of [
+    () => parseStructureSource(src, 'target_room.ashfox'),
+    () => compileInterior(src),
+  ]) {
+    assert.throws(run, (err: unknown) => {
+      assert.ok(err instanceof StructureInputError, `expected StructureInputError for ${item}`);
+      const issue = err.diagnostics[0];
+      assert.ok(issue?.location?.span, `expected source span for ${item}`);
+      const { start, end } = issue.location.span;
+      assert.equal(src.slice(start.offset, end.offset), offending);
+      assert.ok(
+        err.message.includes(offending),
+        `message should name ${offending}: ${err.message}`,
+      );
+      for (const choice of choices) {
+        assert.ok(err.message.includes(choice), `message should list ${choice}: ${err.message}`);
+      }
+      return true;
+    });
+  }
+};
+
+const testInteriorTargetValidation = (): void => {
+  const invalidCases: readonly (readonly [string, string, readonly string[]])[] = [
+    ['drapery curtains { on = window; }', 'window', DRAPERY_CHOICES],
+    ['drapery noren { on = door; }', 'door', DRAPERY_CHOICES],
+    ['drapery banner { on = bogus; }', 'bogus', DRAPERY_CHOICES],
+    ['drapery curtains { on = 99; }', '99', DRAPERY_CHOICES],
+    [
+      'partition screen { style = sliding_shoji; on = diagonal; at = 5; }',
+      'diagonal',
+      FACING_CHOICES,
+    ],
+    ['partition screen { style = sliding_shoji; on = 99; at = 5; }', '99', FACING_CHOICES],
+    [
+      'partition screen { style = sliding_shoji; on = diagonal; axis = x; at = 5; }',
+      'diagonal',
+      FACING_CHOICES,
+    ],
+    [
+      'partition screen { style = sliding_shoji; on = 99; axis = z; at = 5; }',
+      '99',
+      FACING_CHOICES,
+    ],
+    ['partition screen { style = sliding_shoji; axis = y; at = 5; }', 'y', ['x', 'z']],
+    [
+      'partition screen { style = sliding_shoji; on = east; axis = x; at = 5; }',
+      'x',
+      ['east', 'z'],
+    ],
+    [
+      'partition screen { style = sliding_shoji; on = north; axis = z; at = 5; }',
+      'z',
+      ['north', 'x'],
+    ],
+  ];
+  for (const [item, offending, choices] of invalidCases) {
+    assertRejectedTarget(item, offending, choices);
+  }
+
+  const draperyCases: readonly (readonly [string, string, 'window' | 'door' | 'span'])[] = [
+    ['drapery curtains { on = windows; }', 'windows', 'window'],
+    ['drapery curtains { }', 'windows', 'window'],
+    ['drapery noren { on = doors; }', 'doors', 'door'],
+    ['drapery banner { on = ceiling_span; }', 'ceiling_span', 'span'],
+    ['drapery tapestry { on = wall; }', 'wall', 'span'],
+    ['drapery trailing_vine { on = shelf; }', 'shelf', 'span'],
+    ['drapery curtains { on = wall; from = (32, 64, 32); to = (64, 48, 32); }', 'wall', 'span'],
+    [
+      'drapery curtains { on = windows; from = (32, 64, 32); to = (64, 48, 32); }',
+      'windows',
+      'span',
+    ],
+  ];
+  for (const [item, expectedTarget, mode] of draperyCases) {
+    const product = compileInterior(interiorSource(item));
+    const room = product.grid.interiors?.[0];
+    assert.ok(room, `expected compiled interior for ${item}`);
+    const draped = room.input.draperies?.[0];
+    assert.ok(draped, `expected lowered drapery for ${item}`);
+    assert.equal(draped.on_target, expectedTarget);
+    if (mode === 'window') assert.equal(draped.facing, 'east');
+    else if (mode === 'door') assert.equal(draped.facing, 'south');
+    assert.ok(
+      room.ir.boxes.some((b) => b.semantic_tag?.startsWith('drapery:')),
+      `expected emitted drapery boxes for ${item}`,
+    );
+  }
+
+  const partitionCases: readonly (readonly [string, 'x' | 'z'])[] = [
+    ['partition screen { style = sliding_shoji; at = 5; }', 'x'],
+    ['partition screen { style = sliding_shoji; on = east; at = 5; }', 'z'],
+    ['partition screen { style = sliding_shoji; on = west; at = 5; }', 'z'],
+    ['partition screen { style = sliding_shoji; on = north; at = 5; }', 'x'],
+    ['partition screen { style = sliding_shoji; on = south; at = 5; }', 'x'],
+    ['partition screen { style = sliding_shoji; axis = x; at = 5; }', 'x'],
+    ['partition screen { style = sliding_shoji; axis = z; at = 5; }', 'z'],
+    ['partition screen { style = sliding_shoji; on = east; axis = z; at = 5; }', 'z'],
+    ['partition screen { style = sliding_shoji; on = west; axis = z; at = 5; }', 'z'],
+    ['partition screen { style = sliding_shoji; on = north; axis = x; at = 5; }', 'x'],
+    ['partition screen { style = sliding_shoji; on = south; axis = x; at = 5; }', 'x'],
+  ];
+  for (const [item, expectedAxis] of partitionCases) {
+    const product = compileInterior(interiorSource(item));
+    const room = product.grid.interiors?.[0];
+    const part = room?.input.volumes.find((v) => v.kind === 'partition');
+    assert.ok(part && part.kind === 'partition', `expected partition volume for ${item}`);
+    assert.equal(part.axis, expectedAxis, item);
+  }
+};
+
 registerTest(
   (async () => {
+    testInteriorTargetValidation();
     await testOrthogonalShellAndLosslessInteriorSplit();
     await testShowcaseInteriorsInGlb(showcaseEntryNames('structures'));
     testInfillCatalogKeyAndBasements();

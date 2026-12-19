@@ -155,10 +155,69 @@ const testStandaloneStructureChecks = async (temp: string): Promise<void> => {
   assert.ok(custom.result.structure.customAssets.length >= 1);
 };
 
+const testRejectsInvalidInteriorTargets = async (temp: string, seed: string): Promise<void> => {
+  const entryName = seed.split('/')[1]!;
+  const cases: readonly (readonly [string, string, readonly string[]])[] = [
+    [
+      'drapery curtains { on = window; }',
+      'window',
+      ['windows', 'doors', 'ceiling_span', 'wall', 'shelf'],
+    ],
+    [
+      'partition screen { style = sliding_shoji; on = diagonal; axis = x; at = 5; }',
+      'diagonal',
+      ['north', 'south', 'east', 'west'],
+    ],
+  ];
+  for (const [idx, [stmt, offending, choices]] of cases.entries()) {
+    const wsDir = path.join(temp, `invalid_interior_${idx}`);
+    const cfgPath = materializeShowcaseSlice(wsDir, [seed]);
+    const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
+      exports: { name: string; entry: { packageName: string }; directory: string }[];
+      packs: unknown[];
+    };
+    cfg.packs = [];
+    cfg.exports = cfg.exports.filter((e) => e.entry.packageName === 'structures');
+    fs.writeFileSync(cfgPath, `${JSON.stringify(cfg, null, 2)}\n`);
+    const structFile = path.join(wsDir, 'assets/structures', `${entryName}.ashfox`);
+    const source = fs.readFileSync(structFile, 'utf8');
+    const updated = source.replace(/^( +interior \{)$/m, `$1\n        ${stmt}`);
+    assert.notEqual(updated, source, `expected interior block in ${entryName}.ashfox`);
+    fs.writeFileSync(structFile, updated);
+    const res = await commandOutput(['build', cfgPath, '--json'], { timeout: 120000 });
+    assert.notEqual(res.status, 0, `expected build failure for ${stmt}`);
+    const payload = JSON.parse(res.stdout) as {
+      ok: boolean;
+      result: unknown;
+      diagnostics: { code: string; message: string; file?: string }[];
+    };
+    assert.equal(payload.ok, false);
+    assert.equal(payload.result, null);
+    const diag = payload.diagnostics[0];
+    assert.ok(diag, `expected diagnostic for ${stmt}: ${res.stdout}`);
+    assert.equal(diag.code, 'structure.syntax');
+    assert.ok(
+      diag.message.includes(offending),
+      `expected ${offending} in CLI error: ${diag.message}`,
+    );
+    for (const choice of choices) {
+      assert.ok(diag.message.includes(choice), `expected ${choice} in CLI error: ${diag.message}`);
+    }
+    for (const exp of cfg.exports) {
+      const dir = path.join(wsDir, exp.directory);
+      const exported = fs.existsSync(dir)
+        ? fs.readdirSync(dir).filter((name) => name !== 'owner.json')
+        : [];
+      assert.deepEqual(exported, [], `unexpected exported files in ${exp.directory}`);
+    }
+  }
+};
+
 const structures = showcasePackageEntries('structures');
 assert.ok(structures.length >= 3);
 void withTempDir('ashfox-structbuild-', async (temp) => {
   await testStandaloneStructureChecks(temp);
+  await testRejectsInvalidInteriorTargets(temp, structures[0]!);
   await buildStructures(path.join(temp, 'structures'), structures);
 }).catch((error) => {
   console.error(error);

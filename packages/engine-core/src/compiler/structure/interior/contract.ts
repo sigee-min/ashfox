@@ -14,6 +14,7 @@ import {
   type CeilingFinish,
   type CeilingStyle,
   type FloorPatternStyle,
+  type InteriorDraperyTarget,
   type InteriorPropAst,
   type MoldingStyle,
   type MountSurface,
@@ -106,6 +107,7 @@ export {
   type CeilingFinish,
   type CeilingStyle,
   type FloorPatternStyle,
+  type InteriorDraperyTarget,
   type MoldingStyle,
   type MountSurface,
   type WainscotStyle,
@@ -190,8 +192,6 @@ export interface InteriorStorySpec {
 }
 
 export type InteriorDraperyKind = (typeof interiorKinds.drapery)[number];
-
-export type InteriorDraperyTarget = 'windows' | 'doors' | 'ceiling_span' | 'wall' | 'shelf';
 
 export interface InteriorDraperySpec {
   readonly id: string;
