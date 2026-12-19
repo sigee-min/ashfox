@@ -132,11 +132,7 @@ export const readObservationFileSnapshot = (file: string): Snapshot => {
     standalone = readSingleSnapshot(resolved);
   } catch (error) {
     if (!(error instanceof BuildFailure) || error.code !== 'source.import') throw error;
-    try {
-      return selectWorkspaceEntry(resolved);
-    } catch {
-      throw error;
-    }
+    return selectWorkspaceEntry(resolved);
   }
   if (!isSingleWorldSnapshot(standalone)) return standalone;
   try {
