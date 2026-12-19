@@ -22,7 +22,7 @@ import { sourceTable } from './surfaceRegistry';
 import { chunkLodBlockSizes } from './worldBorder';
 import { type GreedyMeshBuffers } from './worldBuffer';
 import { appendOceanExtension } from './worldOceanMesh';
-import { appendOuterHorizonRings } from './worldLodRing';
+import { appendOuterHorizonRings, type HorizonMesh } from './worldLodRing';
 import { buildVoxelRegionMesh } from './worldMesh';
 import { buildTowerProxyMesh, compileTowerProxy, type TowerProxyGltf } from './worldTowerProxy';
 import { worldWindowNight } from './worldWindowLod';
@@ -66,14 +66,6 @@ class HorizonPalette {
     this.colors.forEach((c, i) => rgba.set([c[0], c[1], c[2], 255], i * 4));
     return encodeCanonicalPng(createCanonicalTextureRaster(w, 1, rgba));
   }
-}
-
-interface HorizonMesh {
-  readonly positions: number[];
-  readonly normals: number[];
-  readonly entries: number[];
-  readonly indices: number[];
-  readonly water: GreedyMeshBuffers;
 }
 
 const appendIndexed = (

@@ -1,4 +1,5 @@
 import { clamp } from '@ashfox/internal-contracts';
+import type { CrownClusterMeshBuffer } from '../../../../compiler/structure/tree/crownMesh';
 import { emitTreeWoodQuads, type TreeWoodQuad } from '../../../../compiler/structure/tree/woodMesh';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import {
@@ -32,11 +33,7 @@ import { buildChunkFloraMesh, type FloraMeshBuffer } from './worldFlora';
 import { emitTerrainSkirts, type SkirtNeighbours } from './worldSkirts';
 import { emitBitboardGreedyMesh, TERRAIN_AO_STEPS } from './worldGreedyMesh';
 import { collectTerrainSeal, type ChunkTerrainSeal } from './worldSeal';
-import {
-  attenuateSkyLightUnderLeaves,
-  emitWorldCrownClusters,
-  type LeafBlockMeshBuffer,
-} from './worldLeafBlocks';
+import { attenuateSkyLightUnderLeaves, emitWorldCrownClusters } from './worldLeafBlocks';
 import { bakeLightField, sampleQuadLightBake, type LightBakeField } from './worldLightBake';
 import { blockLightReaches, blockOwnerRadius } from './worldBlockLight';
 import { fillDownsampledColumnScratch, type RegionDownsample } from './worldPyramid';
@@ -74,7 +71,7 @@ export interface VoxelRegionMesh {
   readonly water: GreedyMeshBuffers | null;
   readonly flora: FloraMeshBuffer | null;
   readonly treeWood?: TerrainMeshBuffers | null;
-  readonly leaves: LeafBlockMeshBuffer | null;
+  readonly leaves: CrownClusterMeshBuffer | null;
   readonly overhangColliders: readonly OverhangColliderBox[];
   readonly skyExposureSampler?: PointExposureSampler;
 }

@@ -78,7 +78,7 @@ export const measureChunkBoundsFromLods = (
   };
 };
 
-interface OuterHorizonTarget {
+export interface HorizonMesh {
   readonly positions: number[];
   readonly normals: number[];
   readonly entries: number[];
@@ -86,7 +86,7 @@ interface OuterHorizonTarget {
   readonly water: GreedyMeshBuffers;
 }
 
-interface OuterRing extends OuterHorizonTarget {
+interface OuterRing extends HorizonMesh {
   readonly surface: ReturnType<typeof sourceTable>;
 }
 
@@ -117,7 +117,7 @@ const pickOuterBiome = (
 };
 
 const pushOuterQuad = (
-  dst: OuterHorizonTarget,
+  dst: HorizonMesh,
   corners: readonly number[],
   normal: readonly [number, number, number],
   slot: number,
@@ -192,7 +192,7 @@ const collectFaceSegments = (
 };
 
 const emitStitchedWall = (
-  dst: OuterHorizonTarget,
+  dst: HorizonMesh,
   seg: OuterWallSegment,
   h: number,
   wallSlot: number,
@@ -277,7 +277,7 @@ const emitOuterChunkTile = (
  * Appends concentric 800m-2048m+ distant voxel mountain rings strictly aligned inside virtual
  * `chunkSize` tiles outside `[0, chunksPerAxis)^2`, preserving `#R6-18` chunk-containment.
  */
-export const appendOuterHorizonRings = (product: WorldProduct, dst: OuterHorizonTarget): void => {
+export const appendOuterHorizonRings = (product: WorldProduct, dst: HorizonMesh): void => {
   const hf = product.heightfield;
   const cs = hf.chunkSize;
   const half = hf.size * 0.5;

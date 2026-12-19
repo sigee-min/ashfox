@@ -1,7 +1,11 @@
 import { type CrownLobe, rotateVecByQuat, type Vec3Tuple } from './crownLobes';
 import { worldBlockHash } from '../../../math/blockHash';
 import { linearFactor } from '../../../textures/colorSpace';
-import { createVertexColorWriter, type LinearVertexColors } from '../../../textures/vertexColor';
+import {
+  createVertexColorWriter,
+  type LinearVertexColors,
+  type VertexColorWriter,
+} from '../../../textures/vertexColor';
 import { clamp01, smoothstep } from '@ashfox/internal-contracts';
 
 export interface CrownSpeciesMaterialInfo {
@@ -35,12 +39,13 @@ interface CrownClusterEmitOptions {
   ) => void;
 }
 
-interface CrownClusterMeshBuffer {
+export interface CrownClusterMeshBuffer<Colors = LinearVertexColors> {
   readonly positions: number[];
   readonly normals: number[];
   readonly uvs: number[];
   readonly uv1: number[];
-  readonly colors: LinearVertexColors;
+  readonly colors: Colors;
+  /** `_LIGHT_ST` bytes, 4 per vertex; empty when no light field was baked. */
   readonly lightBake: number[];
   readonly indices: number[];
 }
@@ -390,18 +395,8 @@ const cardUvCorners = (
   return rot90 ? [pts[1]!, pts[2]!, pts[3]!, pts[0]!] : pts;
 };
 
-interface EmitTarget {
-  readonly positions: number[];
-  readonly normals: number[];
-  readonly uvs: number[];
-  readonly uv1: number[];
-  readonly colors: ReturnType<typeof createVertexColorWriter>;
-  readonly lightBake: number[];
-  readonly indices: number[];
-}
-
 const emitCardQuad = (
-  dst: EmitTarget,
+  dst: CrownClusterMeshBuffer<VertexColorWriter>,
   lobe: CrownLobe,
   siblings: readonly CrownLobe[],
   site: TuftSite,
@@ -487,7 +482,7 @@ const cardHalfExtents = (
 };
 
 const emitLobeCluster = (
-  dst: EmitTarget,
+  dst: CrownClusterMeshBuffer<VertexColorWriter>,
   lobe: CrownLobe,
   siblings: readonly CrownLobe[],
   options: CrownClusterEmitOptions,
@@ -517,7 +512,7 @@ export const emitCrownClusterMesh = (
   options: CrownClusterEmitOptions,
 ): CrownClusterMeshBuffer | null => {
   if (lobes.length === 0) return null;
-  const dst: EmitTarget = {
+  const dst: CrownClusterMeshBuffer<VertexColorWriter> = {
     positions: [],
     normals: [],
     uvs: [],

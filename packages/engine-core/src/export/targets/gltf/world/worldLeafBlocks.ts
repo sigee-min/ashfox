@@ -6,6 +6,7 @@ import { clamp, compareText } from '@ashfox/internal-contracts';
 import type { SurfaceCatalog } from '../../../../compiler/surface/surfaceLookup';
 import {
   emitCrownClusterMesh,
+  type CrownClusterMeshBuffer,
   type CrownSpeciesMaterialInfo,
   type CrownVertexOcclusion,
 } from '../../../../compiler/structure/tree/crownMesh';
@@ -14,8 +15,8 @@ import {
   type CrownLobe,
 } from '../../../../compiler/structure/tree/crownLobes';
 import type { WorldProduct } from '../../../../compiler/world/contract';
+import type { BlockStampEntry } from '../../../../compiler/world/worldTreePlan';
 import { srgbFromHex, toLinear } from '../../../../textures/colorSpace';
-import type { LinearVertexColors } from '../../../../textures/vertexColor';
 import type { GltfPrimitive } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { compileGltfPrimitive, lightBakeStream } from '../mesh/primitive';
@@ -30,23 +31,12 @@ import {
   type ChunkLeafVolume,
 } from './worldLeafVolume';
 import { sampleQuadLightBake, type LightBakeField } from './worldLightBake';
-import { getChunkBlockProps, type BlockPropEntry } from './worldTreeIndex';
+import { getChunkBlockProps } from './worldTreeIndex';
 import {
   isWorldPointOwnedByChunk,
   resolveWorldTreeHierarchy,
   worldTreeInstanceId,
 } from './worldTreeResolve';
-
-export interface LeafBlockMeshBuffer {
-  readonly positions: number[];
-  readonly normals: number[];
-  readonly uvs: number[];
-  readonly uv1: number[];
-  readonly colors: LinearVertexColors;
-  /** `_LIGHT_ST` bytes, 4 per vertex; empty when no light field was baked. */
-  readonly lightBake: number[];
-  readonly indices: number[];
-}
 
 const SPECIES_ASPECT: Readonly<Record<string, number>> = {
   willow_leaves: 0.72,
@@ -138,7 +128,7 @@ export const attenuateSkyLightUnderLeaves = (
 };
 
 const fallbackVariantLobes = (
-  entry: BlockPropEntry,
+  entry: BlockStampEntry,
   leavesCodes: ReadonlyMap<string, number>,
 ): readonly CrownLobe[] => {
   const { variant } = entry.stamp;
@@ -193,7 +183,7 @@ const fallbackVariantLobes = (
 
 const appendEntryCrownLobes = (
   product: WorldProduct,
-  entry: BlockPropEntry,
+  entry: BlockStampEntry,
   leafCodes: ReadonlyMap<string, number>,
   originX: number,
   originZ: number,
@@ -365,7 +355,7 @@ const emitCrownMeshFromLobes = (
   lod: 0 | 1 | 2,
   sampleOcclusion?: (x: number, y: number, z: number) => CrownVertexOcclusion,
   light?: LightBakeField,
-): LeafBlockMeshBuffer | null => {
+): CrownClusterMeshBuffer | null => {
   if (lobes.length === 0) return null;
   const mesh = emitCrownClusterMesh(lobes, {
     lod,
@@ -394,7 +384,7 @@ export const emitWorldCrownClusters = (
   vol: ChunkVoxelVolume,
   lod: 0 | 1 | 2,
   light?: LightBakeField,
-): LeafBlockMeshBuffer | null => {
+): CrownClusterMeshBuffer | null => {
   const spanM = vol.n * vol.stepM;
   const lobes = collectChunkCrownLobes(product, vol.originX, vol.originZ, spanM);
   if (lobes.length === 0) return null;
@@ -410,7 +400,7 @@ export const emitWorldCrownClusters = (
 /** Compiles quantized crown leaf-cluster geometry within `bounds`. */
 export const compileLeafBlocksPrimitive = (
   writer: GltfBinaryWriter,
-  buf: LeafBlockMeshBuffer,
+  buf: CrownClusterMeshBuffer,
   bounds: PositionBounds,
   materialIdx: number,
   includeTangents = true,

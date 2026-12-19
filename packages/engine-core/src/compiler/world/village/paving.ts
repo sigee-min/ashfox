@@ -17,6 +17,7 @@ import {
 import { distToPolyline2d } from '../landUse';
 import { URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from '../roadSurface';
 import { siteProfile } from './roles';
+import type { WorldXzBounds } from '../spatialBins';
 
 export const STONE_SURFACE = surfaceIndexOf('stone');
 export const COBBLE_SURFACE = surfaceIndexOf('cobble');
@@ -215,13 +216,6 @@ const repaveLane = (
 
 const ROADWAY_MASK = 0.85;
 
-interface PavingGridBounds {
-  readonly minX: number;
-  readonly maxX: number;
-  readonly minZ: number;
-  readonly maxZ: number;
-}
-
 type WorldBox = [minX: number, maxX: number, minZ: number, maxZ: number];
 
 const copyOverride = <T>(
@@ -254,7 +248,7 @@ const settlementPavingBounds = (
   env: VillageTerrainEnv,
   village: PlannedVillage,
   lanes: readonly WorldCompiledLane[],
-): PavingGridBounds | null => {
+): WorldXzBounds | null => {
   if (env.gridSize <= 0) return null;
   const box: WorldBox = [Infinity, -Infinity, Infinity, -Infinity];
   expandWorldBox(box, village.plazaCenter[0], village.plazaCenter[1], village.plazaRadius + 2.0);
@@ -279,7 +273,7 @@ const settlementPavingBounds = (
   };
 };
 
-const captureRoadwayCells = (env: VillageTerrainEnv, bounds: PavingGridBounds) => {
+const captureRoadwayCells = (env: VillageTerrainEnv, bounds: WorldXzBounds) => {
   const tiles: NonNullable<VillageTerrainEnv['roadTiles']> = {};
   const curbs: Record<number, number> = {};
   const indices: number[] = [];

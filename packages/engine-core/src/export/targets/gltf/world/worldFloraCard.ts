@@ -1,28 +1,19 @@
 import { groundCoverForm } from '../../../../../../library/sdk/language/world';
 import { linearFactor, type LinearRgb } from '../../../../textures/colorSpace';
-import { createVertexColorWriter, type LinearVertexColors } from '../../../../textures/vertexColor';
+import type { LinearVertexColors, VertexColorWriter } from '../../../../textures/vertexColor';
 import { worldBlockHash } from '../../../../math/blockHash';
 import { pickSpecies } from './worldFloraData';
 import type { BiomeFloraProfile, FloraSpecies } from '../../../../compiler/world/flora/contract';
 
 import { floraCellUvRect } from './floraAtlas';
 
-export interface FloraMeshBuffer {
+export interface FloraMeshBuffer<Colors = LinearVertexColors> {
   readonly positions: number[];
   readonly normals: number[];
   readonly uvs: number[];
   readonly uv1: number[];
-  readonly colors: LinearVertexColors;
+  readonly colors: Colors;
   readonly indices: number[];
-}
-
-export interface FloraEmitTarget {
-  readonly positions: number[];
-  readonly normals: number[];
-  readonly uvs: number[];
-  readonly uv1: number[];
-  readonly indices: number[];
-  readonly colors: ReturnType<typeof createVertexColorWriter>;
 }
 
 interface CellPlantParams {
@@ -99,7 +90,11 @@ const resolvePlantColors = (
   ];
 };
 
-const pushUprightQuad = (dst: FloraEmitTarget, a: CrossLayerArgs, angle: number): void => {
+const pushUprightQuad = (
+  dst: FloraMeshBuffer<VertexColorWriter>,
+  a: CrossLayerArgs,
+  angle: number,
+): void => {
   const [u0, v0, u1, v1] = floraCellUvRect(a.cell);
   const [ca, sa] = [Math.cos(angle), Math.sin(angle)];
   const [dx, dz] = [ca * a.width * 0.5, sa * a.width * 0.5];
@@ -126,12 +121,12 @@ const pushUprightQuad = (dst: FloraEmitTarget, a: CrossLayerArgs, angle: number)
   dst.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
 };
 
-const pushCrossPair = (dst: FloraEmitTarget, layer: CrossLayerArgs): void => {
+const pushCrossPair = (dst: FloraMeshBuffer<VertexColorWriter>, layer: CrossLayerArgs): void => {
   for (const angle of CROSS_ANGLES) pushUprightQuad(dst, layer, angle);
 };
 
 const pushFlowerbedQuad = (
-  dst: FloraEmitTarget,
+  dst: FloraMeshBuffer<VertexColorWriter>,
   spec: FloraSpecies,
   p: CellPlantParams,
   rotSteps: number,
@@ -187,7 +182,7 @@ const packFloraUv1X = (totalHeightM: number, phase01: number, sway: boolean): nu
 };
 
 const emitCrossPlant = (
-  dst: FloraEmitTarget,
+  dst: FloraMeshBuffer<VertexColorWriter>,
   spec: FloraSpecies,
   p: CellPlantParams,
   th: number,
@@ -224,7 +219,10 @@ const emitCrossPlant = (
 };
 
 /** Emits at most 1 voxel-pixel plant per block: upright 45°/135° X-Cross, 2-block double stack, or flat flowerbed. */
-export const emitFloraPlant = (dst: FloraEmitTarget, p: CellPlantParams): void => {
+export const emitFloraPlant = (
+  dst: FloraMeshBuffer<VertexColorWriter>,
+  p: CellPlantParams,
+): void => {
   if (dst.positions.length / 3 >= MAX_CHUNK_FLORA_VERTS) return;
   const hash = worldBlockHash(Math.floor(p.wx), p.h, Math.floor(p.wz), p.seed + 7919);
   if (!shouldEmitCellPlant(p, hash)) return;

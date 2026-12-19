@@ -12,7 +12,7 @@ import { resolveNaturalPropAsset, type NaturalPropSpecies } from './naturalCatal
 import { worldBlockHash } from '../../math/blockHash';
 import { type BlockStampPlan, type TreeStampPlan, resolveTreeStamp } from './treeStamp';
 
-interface NaturalStampPlan extends BlockStampPlan {
+export interface NaturalStampPlan extends BlockStampPlan {
   readonly species: NaturalPropSpecies;
 }
 
@@ -91,7 +91,7 @@ export const treeChunkMarginM = (product: WorldProduct): number => {
 
 export type StampCatalog = Pick<WorldProduct, 'growth' | 'source' | 'trees' | 'naturalProps'>;
 
-type BlockStampEntry = {
+export type BlockStampEntry = {
   readonly asset: string;
   readonly stamp: TreeStampPlan | NaturalStampPlan;
   readonly tree: TreeStampPlan | null;
