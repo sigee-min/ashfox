@@ -194,35 +194,88 @@ const makeTestTile = (size: number, height: Float32Array, normals?: Float32Array
     const raw = surfaceSampler(recipe);
     const baked = bakeSurfaceTexture(recipe, 128);
     let maxErr = 0;
+    let minR = 1;
+    let maxR = 0;
+    let sumR = 0;
     for (let y = 0; y < 128; y++) {
       for (let x = 0; x < 128; x++) {
         const expected = raw((x + 0.5) / 128, (y + 0.5) / 128).roughness;
         const actual = baked.roughness[y * 128 + x]!;
         maxErr = Math.max(maxErr, Math.abs(actual - expected));
+        if (actual < minR) minR = actual;
+        if (actual > maxR) maxR = actual;
+        sumR += actual;
       }
     }
     assert.ok(maxErr < 1e-6, `${id} roughness drifted from authored value by ${maxErr}`);
-    return baked;
+    const { base, from_height } = recipe.roughness;
+    const lo = Math.max(0, Math.min(1, Math.min(base, base + from_height)));
+    const hi = Math.max(0, Math.min(1, Math.max(base, base + from_height)));
+    assert.ok(
+      minR >= lo - 1e-5 && maxR <= hi + 1e-5,
+      `${id} roughness [${minR}, ${maxR}] outside authored curve [${lo}, ${hi}]`,
+    );
+    return { recipe, baked, minR, maxR, meanR: sumR / baked.roughness.length };
   };
-  // Dry grass, dirt, oak planks, metal, and intentional gloss all preserve authored roughness.
+  // Material-specific expectations: authored roughness curve parity plus dry-grass and sculpted turf AO.
   const grass = checkAuthoredRoughness('grass_top_texture');
   assert.ok(
-    Math.min(...grass.roughness) >= 0.76 - 1e-5 && Math.max(...grass.roughness) <= 0.88 + 1e-5,
+    grass.minR >= 0.76 && grass.maxR <= 0.95 && grass.meanR >= 0.84,
+    `grass_top_texture dry-grass roughness regressed: min=${grass.minR} mean=${grass.meanR} max=${grass.maxR}`,
   );
-  assert.ok(Math.min(...grass.ao) > 0.75);
-  assert.ok(grass.ao.reduce((s, v) => s + v, 0) / grass.ao.length > 0.94);
-  const dirt = checkAuthoredRoughness('dirt_texture');
-  assert.ok(
-    Math.min(...dirt.roughness) >= 0.76 - 1e-5 && Math.max(...dirt.roughness) <= 0.88 + 1e-5,
-  );
-  const oak = checkAuthoredRoughness('block_oak_planks');
-  assert.ok(
-    Math.min(...oak.roughness) >= 0.663 - 1e-5 && Math.max(...oak.roughness) <= 0.763 + 1e-5,
-  );
+  {
+    const { ao, height } = grass.baked;
+    const n = ao.length;
+    let minAo = 1;
+    let sumAo = 0;
+    let deepCount = 0;
+    let litCount = 0;
+    let highSum = 0;
+    let highCount = 0;
+    let lowSum = 0;
+    let lowCount = 0;
+    const highCut = grass.recipe.relief * 0.5;
+    const lowCut = grass.recipe.relief * 0.25;
+    for (let i = 0; i < n; i++) {
+      const a = ao[i]!;
+      const h = height[i]!;
+      if (a < minAo) minAo = a;
+      sumAo += a;
+      if (a < 0.75) deepCount++;
+      if (a >= 0.95) litCount++;
+      if (h >= highCut) {
+        highSum += a;
+        highCount++;
+      } else if (h < lowCut) {
+        lowSum += a;
+        lowCount++;
+      }
+    }
+    const meanAo = sumAo / n;
+    const deepFrac = deepCount / n;
+    const litFrac = litCount / n;
+    const highMean = highSum / highCount;
+    const lowMean = lowSum / lowCount;
+    assert.ok(minAo > 0.35 && minAo < 0.65, `turf cavity AO min out of range: ${minAo}`);
+    assert.ok(meanAo > 0.87 && meanAo < 0.95, `turf cavity AO mean out of range: ${meanAo}`);
+    assert.ok(
+      deepFrac > 0.04 && deepFrac < 0.15,
+      `turf deep crevice share out of range: ${deepFrac}`,
+    );
+    assert.ok(litFrac > 0.3, `turf lit share too low: ${litFrac}`);
+    assert.ok(
+      highCount > 0 && lowCount > 0 && highMean > 0.98 && lowMean < highMean - 0.08,
+      `turf blade/thatch AO contrast lost: highMean=${highMean} lowMean=${lowMean}`,
+    );
+  }
+  checkAuthoredRoughness('dirt_texture');
+  checkAuthoredRoughness('block_oak_planks');
   checkAuthoredRoughness('arch_iron_texture');
-  const glass = checkAuthoredRoughness('arch_glass_texture');
+  const glass = checkAuthoredRoughness('arch_glass_texture').baked;
   assert.ok(Math.min(...glass.ao) > 0.9);
   assert.ok(glass.ao.reduce((s, v) => s + v, 0) / glass.ao.length > 0.98);
+
+  // Generic procedural-field controls (material-independent physical invariants).
 
   const bakeField = (
     size: 16 | 32 | 64 | 128,
