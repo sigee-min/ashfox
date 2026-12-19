@@ -35,134 +35,12 @@ export interface HookParseOptions {
 
 const UNIT_KINDS = new Set<string>(['module', 'structure', 'model', 'sprite', 'sound', 'vfx']);
 
-const parseAnchorDecl = (state: ParseState): void => {
-  const start = take(state, 'anchor');
-  const id = readIdent(state, 'anchor id').value;
+const readDeclHead = (state: ParseState, kw: string) => {
+  const start = take(state, kw);
+  const id = readIdent(state, `${kw} id`).value;
   take(state, ':');
   const schema = readQualified(state, 'schema id').value;
-  const body = readHookBody(state);
-  state.anchors.push(
-    Object.freeze({
-      kind: 'anchor',
-      id,
-      schema,
-      ...(body.parent ? { parent: body.parent } : {}),
-      ...(body.atVec ? { at: body.atVec } : {}),
-      space: body.space,
-      ...(body.facing ? { facing: body.facing } : {}),
-      ...(body.normal ? { normal: body.normal } : {}),
-      ...(body.rotate ? { rotate: body.rotate } : {}),
-      ...(body.mcBlock ? { mcBlock: body.mcBlock } : {}),
-      props: Object.freeze(body.props),
-      span: spanFrom(state, start, body.end),
-    }),
-  );
-};
-
-const parseVolumeDecl = (state: ParseState): void => {
-  const start = take(state, 'volume');
-  const id = readIdent(state, 'volume id').value;
-  take(state, ':');
-  const schema = readQualified(state, 'schema id').value;
-  const body = readHookBody(state);
-  const enclosure = buildEnclosure(body);
-  state.volumes.push(
-    Object.freeze({
-      kind: 'volume',
-      id,
-      schema,
-      ...(body.parent ? { parent: body.parent } : {}),
-      ...(body.fromVec ? { from: body.fromVec } : {}),
-      ...(body.toVec ? { to: body.toVec } : {}),
-      space: body.space,
-      ...(body.rotate ? { rotate: body.rotate } : {}),
-      ...(enclosure ? { enclosure } : {}),
-      ...(body.mcBlock ? { mcBlock: body.mcBlock } : {}),
-      props: Object.freeze(body.props),
-      span: spanFrom(state, start, body.end),
-    }),
-  );
-};
-
-const parseCueDecl = (state: ParseState): void => {
-  const start = take(state, 'cue');
-  const id = readIdent(state, 'cue id').value;
-  take(state, ':');
-  const schema = readQualified(state, 'schema id').value;
-  const body = readHookBody(state);
-  state.cues.push(
-    Object.freeze({
-      kind: 'cue',
-      id,
-      schema,
-      ...(body.clip ? { clip: body.clip } : {}),
-      ...(body.atNum !== undefined ? { at: body.atNum } : {}),
-      ...(body.fromNum !== undefined ? { from: body.fromNum } : {}),
-      ...(body.toNum !== undefined ? { to: body.toNum } : {}),
-      ...(body.frame !== undefined ? { frame: body.frame } : {}),
-      props: Object.freeze(body.props),
-      span: spanFrom(state, start, body.end),
-    }),
-  );
-};
-
-const parseMetaDecl = (state: ParseState): void => {
-  const start = take(state, 'meta');
-  const id = readIdent(state, 'meta id').value;
-  take(state, ':');
-  const schema = readQualified(state, 'schema id').value;
-  const body = readHookBody(state, 'meta');
-  state.meta.push(
-    Object.freeze({
-      kind: 'meta',
-      id,
-      schema,
-      ...(body.target ? { target: body.target } : {}),
-      props: Object.freeze(body.props),
-      span: spanFrom(state, start, body.end),
-    }),
-  );
-};
-
-const parseZoneDecl = (state: ParseState): void => {
-  const start = take(state, 'zone');
-  const id = readIdent(state, 'zone id').value;
-  let schema: string | undefined;
-  if (peek(state).value === ':') {
-    take(state, ':');
-    schema = readQualified(state, 'schema id').value;
-  }
-  const body = readHookBody(state);
-  const enclosure: HookEnclosure =
-    buildEnclosure(body) ?? Object.freeze({ kind: 'enclosed', enclosed: true });
-  state.zones.push(
-    Object.freeze({
-      kind: 'zone',
-      id,
-      ...(schema ? { schema } : {}),
-      ...(body.parent ? { parent: body.parent } : {}),
-      ...(body.fromVec ? { from: body.fromVec } : {}),
-      ...(body.toVec ? { to: body.toVec } : {}),
-      enclosure,
-      ...(body.shape ? { shape: body.shape } : {}),
-      props: Object.freeze(body.props),
-      span: spanFrom(state, start, body.end),
-    }),
-  );
-};
-
-const parseTarget = (state: ParseState): void => {
-  const start = take(state, 'target');
-  const targetId = readIdent(state, 'hook target id').value;
-  const blockState = readMinecraftTarget(state);
-  state.mcBlocks.push(
-    Object.freeze({
-      kind: 'target',
-      targetId,
-      blockState,
-      span: spanFrom(state, start, peek(state, -1)),
-    }),
-  );
+  return { start, id, schema, body: readHookBody(state, kw === 'meta' ? 'meta' : 'anchor') };
 };
 
 const skipOptionalImportParams = (state: ParseState, fallbackEnd: ReturnType<typeof peek>) => {
@@ -181,37 +59,19 @@ const skipOptionalImportParams = (state: ParseState, fallbackEnd: ReturnType<typ
   return peek(state).value === ';' ? take(state, ';') : end;
 };
 
-const parseImportDecl = (state: ParseState): void => {
-  const start = take(state, 'import');
-  const pathTok = peek(state);
-  if (pathTok.kind !== 'string') {
-    return fail(state, 'hooks.syntax', 'Expected import path string.', pathTok);
-  }
-  const path = take(state).value;
-  take(state, 'as');
-  const alias = readIdent(state, 'import alias').value;
-  const end = skipOptionalImportParams(state, peek(state, -1));
-  state.imports.push(Object.freeze({ path, alias, span: spanFrom(state, start, end) }));
-};
-
-const skipHostBlockBody = (state: ParseState): void => {
-  take(state, '{');
-  while (peek(state).kind !== 'eof' && peek(state).value !== '}') {
-    readHookStatement(state, () => parseStatement(state));
-  }
-  if (peek(state).value === '}') take(state, '}');
-};
-
 const skipHostStatement = (state: ParseState): void => {
   const first = peek(state);
-  const isContainer = first.value === 'floor' || first.value === 'room';
-  if (isContainer) {
+  if (first.value === 'floor' || first.value === 'room') {
     const kind = take(state).value as 'floor' | 'room';
     const idTok = peek(state);
     if (idTok.kind === 'identifier' && peek(state, 1).value === '{') {
       take(state);
       state.parentStack.push(Object.freeze({ kind, id: idTok.value }));
-      skipHostBlockBody(state);
+      take(state, '{');
+      while (peek(state).kind !== 'eof' && peek(state).value !== '}') {
+        readHookStatement(state, () => parseStatement(state));
+      }
+      if (peek(state).value === '}') take(state, '}');
       state.parentStack.pop();
       return;
     }
@@ -227,15 +87,130 @@ const skipHostStatement = (state: ParseState): void => {
   }
 };
 
+const parseImportDecl = (state: ParseState): void => {
+  const start = take(state, 'import');
+  const pathTok = peek(state);
+  if (pathTok.kind !== 'string') {
+    return fail(state, 'hooks.syntax', 'Expected import path string.', pathTok);
+  }
+  const path = take(state).value;
+  take(state, 'as');
+  const alias = readIdent(state, 'import alias').value;
+  const end = skipOptionalImportParams(state, peek(state, -1));
+  state.imports.push(Object.freeze({ path, alias, span: spanFrom(state, start, end) }));
+};
+
 const DECL_PARSERS: Readonly<Record<string, (state: ParseState) => void>> = {
   import: parseImportDecl,
   schema: (s) => parseSchemaDecl(s, false),
-  anchor: parseAnchorDecl,
-  volume: parseVolumeDecl,
-  cue: parseCueDecl,
-  meta: parseMetaDecl,
-  zone: parseZoneDecl,
-  target: parseTarget,
+  anchor: (state) => {
+    const { start, id, schema, body } = readDeclHead(state, 'anchor');
+    state.anchors.push(
+      Object.freeze({
+        kind: 'anchor',
+        id,
+        schema,
+        ...(body.parent ? { parent: body.parent } : {}),
+        ...(body.atVec ? { at: body.atVec } : {}),
+        space: body.space,
+        ...(body.facing ? { facing: body.facing } : {}),
+        ...(body.normal ? { normal: body.normal } : {}),
+        ...(body.rotate ? { rotate: body.rotate } : {}),
+        ...(body.mcBlock ? { mcBlock: body.mcBlock } : {}),
+        props: Object.freeze(body.props),
+        span: spanFrom(state, start, body.end),
+      }),
+    );
+  },
+  volume: (state) => {
+    const { start, id, schema, body } = readDeclHead(state, 'volume');
+    const enclosure = buildEnclosure(body);
+    state.volumes.push(
+      Object.freeze({
+        kind: 'volume',
+        id,
+        schema,
+        ...(body.parent ? { parent: body.parent } : {}),
+        ...(body.fromVec ? { from: body.fromVec } : {}),
+        ...(body.toVec ? { to: body.toVec } : {}),
+        space: body.space,
+        ...(body.rotate ? { rotate: body.rotate } : {}),
+        ...(enclosure ? { enclosure } : {}),
+        ...(body.mcBlock ? { mcBlock: body.mcBlock } : {}),
+        props: Object.freeze(body.props),
+        span: spanFrom(state, start, body.end),
+      }),
+    );
+  },
+  cue: (state) => {
+    const { start, id, schema, body } = readDeclHead(state, 'cue');
+    state.cues.push(
+      Object.freeze({
+        kind: 'cue',
+        id,
+        schema,
+        ...(body.clip ? { clip: body.clip } : {}),
+        ...(body.atNum !== undefined ? { at: body.atNum } : {}),
+        ...(body.fromNum !== undefined ? { from: body.fromNum } : {}),
+        ...(body.toNum !== undefined ? { to: body.toNum } : {}),
+        ...(body.frame !== undefined ? { frame: body.frame } : {}),
+        props: Object.freeze(body.props),
+        span: spanFrom(state, start, body.end),
+      }),
+    );
+  },
+  meta: (state) => {
+    const { start, id, schema, body } = readDeclHead(state, 'meta');
+    state.meta.push(
+      Object.freeze({
+        kind: 'meta',
+        id,
+        schema,
+        ...(body.target ? { target: body.target } : {}),
+        props: Object.freeze(body.props),
+        span: spanFrom(state, start, body.end),
+      }),
+    );
+  },
+  zone: (state) => {
+    const start = take(state, 'zone');
+    const id = readIdent(state, 'zone id').value;
+    let schema: string | undefined;
+    if (peek(state).value === ':') {
+      take(state, ':');
+      schema = readQualified(state, 'schema id').value;
+    }
+    const body = readHookBody(state);
+    const enclosure: HookEnclosure =
+      buildEnclosure(body) ?? Object.freeze({ kind: 'enclosed', enclosed: true });
+    state.zones.push(
+      Object.freeze({
+        kind: 'zone',
+        id,
+        ...(schema ? { schema } : {}),
+        ...(body.parent ? { parent: body.parent } : {}),
+        ...(body.fromVec ? { from: body.fromVec } : {}),
+        ...(body.toVec ? { to: body.toVec } : {}),
+        enclosure,
+        ...(body.shape ? { shape: body.shape } : {}),
+        props: Object.freeze(body.props),
+        span: spanFrom(state, start, body.end),
+      }),
+    );
+  },
+  target: (state) => {
+    const start = take(state, 'target');
+    const targetId = readIdent(state, 'hook target id').value;
+    const blockState = readMinecraftTarget(state);
+    state.mcBlocks.push(
+      Object.freeze({
+        kind: 'target',
+        targetId,
+        blockState,
+        span: spanFrom(state, start, peek(state, -1)),
+      }),
+    );
+  },
   mc_block: (state) => fail(state, 'hooks.syntax', 'Use target <id> { minecraft = "..."; }.'),
 };
 

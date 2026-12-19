@@ -194,6 +194,27 @@ export const scoreStructureSpecs = <P extends string>(
   return { score: round2(score), metrics, deductions };
 };
 
+export const makePillarDeduction = (
+  pillar: AuditPillarId,
+  metric: AuditSubmetric,
+  summary: string,
+  fix: string,
+  targets: readonly string[] = [],
+  suggestedFix?: AuditSuggestedFix,
+): AuditDeduction | null => {
+  const lostPoints = round2(metric.maxScore - metric.score);
+  if (lostPoints < 0.5) return null;
+  return {
+    metricId: metric.id,
+    pillar,
+    lostPoints,
+    summary,
+    targets,
+    fix,
+    ...(suggestedFix ? { suggestedFix } : {}),
+  };
+};
+
 export const failedGateDeductions = (
   gates: readonly {
     readonly id: string;

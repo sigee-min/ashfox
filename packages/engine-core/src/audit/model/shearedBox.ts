@@ -32,25 +32,6 @@ const minAxisOverlap = (
   return Math.min(best, depth);
 };
 
-const minCrossOverlap = (
-  a: AuditObb,
-  b: AuditObb,
-  delta: Vec3,
-  best: number,
-  cutoff: number,
-): number => {
-  let overlap = best;
-  for (let i = 0; i < 3; i += 1) {
-    const u = obbAxisVec(a, i);
-    for (let j = 0; j < 3; j += 1) {
-      const v = obbAxisVec(b, j);
-      overlap = minAxisOverlap(a, b, delta, cross3(u, v), overlap);
-      if (overlap < cutoff) return overlap;
-    }
-  }
-  return overlap;
-};
-
 const minSatOverlap = (a: AuditObb, b: AuditObb, delta: Vec3, cutoff: number): number => {
   let best = Infinity;
   for (let i = 0; i < 3; i += 1) {
@@ -59,7 +40,14 @@ const minSatOverlap = (a: AuditObb, b: AuditObb, delta: Vec3, cutoff: number): n
     best = minAxisOverlap(a, b, delta, obbFaceNormal(b, i), best);
     if (best < cutoff) return best;
   }
-  return minCrossOverlap(a, b, delta, best, cutoff);
+  for (let i = 0; i < 3; i += 1) {
+    const u = obbAxisVec(a, i);
+    for (let j = 0; j < 3; j += 1) {
+      best = minAxisOverlap(a, b, delta, cross3(u, obbAxisVec(b, j)), best);
+      if (best < cutoff) return best;
+    }
+  }
+  return best;
 };
 
 /** Exact 15-axis SAT penetration depth between two affine boxes (parallelepipeds) in world units (0 when separated). */

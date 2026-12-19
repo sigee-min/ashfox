@@ -7,7 +7,6 @@ import {
 import type { CompiledAnchor, HooksDocument } from '../../../hooks/contract';
 import { emptyHooksDocument } from '../../../hooks/resolve';
 import { extractEulerDegrees, extractEulerDegreesFromMat } from '../../../hooks/transform';
-import type { ModelHitZone } from '../../../model/hitzone';
 import type { RigSocketAuthoringTelemetry } from '../../../model/telemetry';
 import { canonicalQuaternionFromEuler } from '../../../model/transform';
 import { quatFromMat4 } from '../../../animation/quat';
@@ -48,38 +47,6 @@ interface HookEmitCtx {
   readonly unitScale: number;
   readonly offset: readonly [number, number, number];
 }
-
-const buildBoneIndexMap = (nodes: readonly GltfNode[]): ReadonlyMap<string, number> => {
-  const byId = new Map<string, number>();
-  nodes.forEach((node, index) => {
-    if (node.extras?.ashfoxKind === undefined || node.extras.ashfoxKind === 'bone') {
-      if (node.extras?.ashfoxId) byId.set(node.extras.ashfoxId, index);
-      if (node.name && !byId.has(node.name)) byId.set(node.name, index);
-    }
-  });
-  return byId;
-};
-
-const computeWorldMatrices = (nodes: readonly GltfNode[], roots: readonly number[]): Mat4[] => {
-  const world: Mat4[] = nodes.map(() => identityMat4());
-  const stack = roots.map((idx) => ({ idx, parent: identityMat4() }));
-  while (stack.length > 0) {
-    const { idx, parent } = stack.pop()!;
-    const node = nodes[idx];
-    if (!node) continue;
-    const mat = multiplyMat4(
-      parent,
-      trsMat4(
-        node.translation ?? [0, 0, 0],
-        node.rotation ?? [0, 0, 0, 1],
-        node.scale ?? [1, 1, 1],
-      ),
-    );
-    world[idx] = mat;
-    for (const child of node.children ?? []) stack.push({ idx: child, parent: mat });
-  }
-  return world;
-};
 
 /** Re-expresses a model-space meter pose as `inverse(boneWorld) * world`, or root-offset pose without a bone. */
 const localPoseUnderBone = (
@@ -204,8 +171,11 @@ const appendAnchorAndHitzoneNodes = (ctx: HookEmitCtx, hooks: HooksDocument | un
       ctx.offset,
       boneIdx === undefined ? undefined : ctx.worldMats[boneIdx],
     );
-    const node = posedEmptyNode(`anchor_${anchor.id}`, pose, anchorHookExtras(anchor));
-    attachChild(ctx, boneIdx, ctx.nodes.push(node) - 1);
+    attachChild(
+      ctx,
+      boneIdx,
+      ctx.nodes.push(posedEmptyNode(`anchor_${anchor.id}`, pose, anchorHookExtras(anchor))) - 1,
+    );
   }
   for (const hz of hooks?.colliders?.hitzones ?? []) {
     const boneIdx = ctx.boneMap.get(hz.bone);
@@ -215,17 +185,16 @@ const appendAnchorAndHitzoneNodes = (ctx: HookEmitCtx, hooks: HooksDocument | un
       ctx.offset,
       boneIdx === undefined ? undefined : ctx.worldMats[boneIdx],
     );
-    const hzData: ModelHitZone = hz;
-    const node = posedEmptyNode(`hitzone_${hzData.id}`, pose, {
+    const node = posedEmptyNode(`hitzone_${hz.id}`, pose, {
       hitzone: {
-        id: hzData.id,
-        bone: hzData.bone,
-        shape: hzData.shape,
-        multiplier: hzData.multiplier,
-        tag: hzData.tag,
-        ...(hzData.size ? { size: [...hzData.size] } : {}),
-        ...(hzData.radius !== undefined ? { radius: hzData.radius } : {}),
-        ...(hzData.height !== undefined ? { height: hzData.height } : {}),
+        id: hz.id,
+        bone: hz.bone,
+        shape: hz.shape,
+        multiplier: hz.multiplier,
+        tag: hz.tag,
+        ...(hz.size ? { size: [...hz.size] } : {}),
+        ...(hz.radius !== undefined ? { radius: hz.radius } : {}),
+        ...(hz.height !== undefined ? { height: hz.height } : {}),
       },
     });
     attachChild(ctx, boneIdx, ctx.nodes.push(node) - 1);
@@ -318,19 +287,6 @@ const collectRigSocketAnchors = (
   return added;
 };
 
-const hasGlbHookItems = (hooks: HooksDocument | undefined): hooks is HooksDocument =>
-  Boolean(
-    hooks &&
-    (hooks.schemas.length ||
-      hooks.anchors.length ||
-      hooks.volumes.length ||
-      hooks.cues.length ||
-      hooks.meta.length ||
-      hooks.zones.length ||
-      hooks.colliders?.hitzones?.length ||
-      hooks.damageState !== undefined),
-  );
-
 const mergeAshfoxExtras = (
   base: object | undefined,
   patch: RootAshfoxExtras,
@@ -345,32 +301,20 @@ const mergeAshfoxExtras = (
   },
 });
 
-const resolveArmorExtras = (hooks: HooksDocument | undefined): ModelArmorMeta | undefined => {
-  const meta = hooks?.meta.find((m) => !m.target && isArmorPieceMetaSchema(m.schema));
-  const rig = typeof meta?.props.rig === 'string' ? meta.props.rig : '';
-  const slot = typeof meta?.props.slot === 'string' ? meta.props.slot : '';
-  const clearanceU = meta?.props.clearance_u;
-  if (!meta || !rig || !slot || typeof clearanceU !== 'number' || !Number.isFinite(clearanceU)) {
-    return undefined;
-  }
-  const setId = typeof meta.props.set_id === 'string' ? meta.props.set_id : '';
-  return { rig, slot, clearanceU, ...(setId ? { setId } : {}) };
-};
-
 const ensureArmorMount = (
   ctx: HookEmitCtx,
   armor: ModelArmorMeta | undefined,
 ): CompiledAnchor[] => {
-  const rootIdx =
+  const rootBoneIdx =
     armor && !ctx.nodes.some((n) => n.name === 'anchor_mount')
       ? ctx.boneMap.get('root')
       : undefined;
-  if (rootIdx === undefined) return [];
-  const mat = ctx.worldMats[rootIdx];
+  if (rootBoneIdx === undefined) return [];
+  const mat = ctx.worldMats[rootBoneIdx];
   const inv = ctx.unitScale > 0 ? 1 / ctx.unitScale : 1;
   attachChild(
     ctx,
-    rootIdx,
+    rootBoneIdx,
     ctx.nodes.push(
       posedEmptyNode(
         'anchor_mount',
@@ -404,6 +348,63 @@ const ensureArmorMount = (
       props: {},
     },
   ];
+};
+
+const resolveArmorExtras = (hooks: HooksDocument | undefined): ModelArmorMeta | undefined => {
+  const meta = hooks?.meta.find((m) => !m.target && isArmorPieceMetaSchema(m.schema));
+  const rig = typeof meta?.props.rig === 'string' ? meta.props.rig : '';
+  const slot = typeof meta?.props.slot === 'string' ? meta.props.slot : '';
+  const clearanceU = meta?.props.clearance_u;
+  if (!meta || !rig || !slot || typeof clearanceU !== 'number' || !Number.isFinite(clearanceU)) {
+    return undefined;
+  }
+  const setId = typeof meta.props.set_id === 'string' ? meta.props.set_id : '';
+  return { rig, slot, clearanceU, ...(setId ? { setId } : {}) };
+};
+
+const computeWorldMatrices = (nodes: readonly GltfNode[], roots: readonly number[]): Mat4[] => {
+  const worldMats: Mat4[] = nodes.map(() => identityMat4());
+  const stack = roots.map((idx) => ({ idx, parent: identityMat4() }));
+  while (stack.length > 0) {
+    const { idx, parent } = stack.pop()!;
+    const node = nodes[idx];
+    if (!node) continue;
+    const mat = multiplyMat4(
+      parent,
+      trsMat4(
+        node.translation ?? [0, 0, 0],
+        node.rotation ?? [0, 0, 0, 1],
+        node.scale ?? [1, 1, 1],
+      ),
+    );
+    worldMats[idx] = mat;
+    for (const child of node.children ?? []) stack.push({ idx: child, parent: mat });
+  }
+  return worldMats;
+};
+
+const hasGlbHookItems = (hooks: HooksDocument | undefined): hooks is HooksDocument =>
+  Boolean(
+    hooks &&
+    (hooks.schemas.length ||
+      hooks.anchors.length ||
+      hooks.volumes.length ||
+      hooks.cues.length ||
+      hooks.meta.length ||
+      hooks.zones.length ||
+      hooks.colliders?.hitzones?.length ||
+      hooks.damageState !== undefined),
+  );
+
+const buildBoneIndexMap = (nodes: readonly GltfNode[]): ReadonlyMap<string, number> => {
+  const boneMap = new Map<string, number>();
+  nodes.forEach((node, index) => {
+    if (node.extras?.ashfoxKind === undefined || node.extras.ashfoxKind === 'bone') {
+      if (node.extras?.ashfoxId) boneMap.set(node.extras.ashfoxId, index);
+      if (node.name && !boneMap.has(node.name)) boneMap.set(node.name, index);
+    }
+  });
+  return boneMap;
 };
 
 /**
@@ -466,10 +467,7 @@ export const appendHooksToGltfDocument = <T extends GltfDocument>(
     : undefined;
   const rootExtras: RootAshfoxExtras = { hooks: finalHooks, weapon, rig, armor };
   if ((rig || armor) && scenes[0]) {
-    scenes[0] = {
-      ...scenes[0],
-      extras: mergeAshfoxExtras(scenes[0].extras, { rig, armor }),
-    };
+    scenes[0] = { ...scenes[0], extras: mergeAshfoxExtras(scenes[0].extras, { rig, armor }) };
   }
   const rootIdx = scenes[0]?.nodes[0];
   if ((finalHooks || rig || armor) && rootIdx !== undefined && nodes[rootIdx]) {

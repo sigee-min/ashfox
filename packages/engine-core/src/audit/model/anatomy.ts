@@ -2,8 +2,7 @@ import type { CompiledModel } from '../../model/compiled';
 import type { AuditSuggestedFix } from '../contract';
 import { ramp, round2 } from '@ashfox/internal-contracts';
 import { forEachCandidatePair } from './broadPhase';
-import type { AuditSceneGeometry } from './geometry';
-import type { AuditObb } from './geometry';
+import type { AuditObb, AuditSceneGeometry } from './geometry';
 import { inverseObbOriginDelta, poseBonesAt, type PosedTransform } from './poseObb';
 
 export interface AuditAnatomyReport {
@@ -14,71 +13,6 @@ export interface AuditAnatomyReport {
   readonly overlapPenalty: number;
   readonly overlapSuggestedFix?: AuditSuggestedFix;
 }
-
-interface OverlapPolicy {
-  readonly maxContainmentRatio: number;
-}
-
-/** Principled socket insertion allows direct bone parent-child joins up to 72% containment. */
-const DIRECT_JOINT_SOCKET_POLICY: OverlapPolicy = {
-  maxContainmentRatio: 0.72,
-};
-
-/** Same-bone siblings and unrelated parts keep strict 25% severe overlap protection. */
-const GENERAL_OVERLAP_POLICY: OverlapPolicy = {
-  maxContainmentRatio: 0.25,
-};
-
-const isDirectBoneParentChild = (
-  a: AuditObb,
-  b: AuditObb,
-  boneParents?: ReadonlyMap<string, string | null>,
-): boolean => {
-  if (!boneParents || a.parentId === null || b.parentId === null || a.parentId === b.parentId) {
-    return false;
-  }
-  return boneParents.get(a.parentId) === b.parentId || boneParents.get(b.parentId) === a.parentId;
-};
-
-const resolveOverlapPolicy = (
-  a: AuditObb,
-  b: AuditObb,
-  boneParents?: ReadonlyMap<string, string | null>,
-): OverlapPolicy =>
-  isDirectBoneParentChild(a, b, boneParents) ? DIRECT_JOINT_SOCKET_POLICY : GENERAL_OVERLAP_POLICY;
-
-const isMicroSpeck = (obb: AuditObb, totalVolume: number): boolean =>
-  !obb.isPlane && totalVolume > 0 && obb.volume < 0.0018 * totalVolume;
-
-const groupVolumesScore = (group: readonly AuditObb[]): number => {
-  if (group.length < 2) return 0;
-  const vols = group.map((o) => Math.max(0.01, o.volume));
-  const taperRatio = Math.max(...vols) / Math.min(...vols);
-  return ramp(taperRatio, 1.25, 2.2);
-};
-
-const evaluateTaperAndArticulation = (
-  scene: AuditSceneGeometry,
-  structural: readonly AuditObb[],
-): number => {
-  if (structural.length < 2) return 0;
-  const groups = new Map<string, AuditObb[]>();
-  for (const obb of structural) {
-    const key = obb.parentId ?? 'root';
-    const list = groups.get(key);
-    if (list) list.push(obb);
-    else groups.set(key, [obb]);
-  }
-  const multiGroups = [...groups.values()].filter((g) => g.length >= 2);
-  const meanGroupTaper =
-    multiGroups.length > 0
-      ? multiGroups.reduce((s, g) => s + groupVolumesScore(g), 0) / multiGroups.length
-      : 0;
-  const volSet = new Set(structural.map((o) => Math.round(o.volume * 10)));
-  const sizeDiversity = ramp(volSet.size / structural.length, 0.3, 0.78);
-  const depthRichness = ramp(scene.maxBoneDepth, 1, 4);
-  return 0.4 * meanGroupTaper + 0.3 * depthRichness + 0.3 * sizeDiversity;
-};
 
 export const pointInsideObb = (px: number, py: number, pz: number, target: AuditObb): boolean => {
   const dx = px - target.center[0];
@@ -95,36 +29,45 @@ export const pointInsideObb = (px: number, py: number, pz: number, target: Audit
 const cubeContainmentRatio = (small: AuditObb, large: AuditObb): number => {
   const steps = [-0.65, 0, 0.65] as const;
   let inside = 0;
-  const cx = small.center[0];
-  const cy = small.center[1];
-  const cz = small.center[2];
-  const axx = small.half[0] * small.ax[0];
-  const axy = small.half[0] * small.ax[1];
-  const axz = small.half[0] * small.ax[2];
-  const ayx = small.half[1] * small.ay[0];
-  const ayy = small.half[1] * small.ay[1];
-  const ayz = small.half[1] * small.ay[2];
-  const azx = small.half[2] * small.az[0];
-  const azy = small.half[2] * small.az[1];
-  const azz = small.half[2] * small.az[2];
-  for (let i = 0; i < 3; i += 1) {
-    const sx = steps[i]!;
-    const bx = cx + sx * axx;
-    const by = cy + sx * axy;
-    const bz = cz + sx * axz;
-    for (let j = 0; j < 3; j += 1) {
-      const sy = steps[j]!;
-      const mx = bx + sy * ayx;
-      const my = by + sy * ayy;
-      const mz = bz + sy * ayz;
-      for (let k = 0; k < 3; k += 1) {
-        const sz = steps[k]!;
-        if (pointInsideObb(mx + sz * azx, my + sz * azy, mz + sz * azz, large)) inside += 1;
+  const [cx, cy, cz] = small.center;
+  const [hx, hy, hz] = small.half;
+  for (const sx of steps) {
+    const bx = cx + sx * hx * small.ax[0];
+    const by = cy + sx * hx * small.ax[1];
+    const bz = cz + sx * hx * small.ax[2];
+    for (const sy of steps) {
+      const mx = bx + sy * hy * small.ay[0];
+      const my = by + sy * hy * small.ay[1];
+      const mz = bz + sy * hy * small.ay[2];
+      for (const sz of steps) {
+        if (
+          pointInsideObb(
+            mx + sz * hz * small.az[0],
+            my + sz * hz * small.az[1],
+            mz + sz * hz * small.az[2],
+            large,
+          )
+        ) {
+          inside += 1;
+        }
       }
     }
   }
   return inside / 27;
 };
+
+const isDirectBoneParentChild = (
+  a: AuditObb,
+  b: AuditObb,
+  boneParents?: ReadonlyMap<string, string | null>,
+): boolean =>
+  Boolean(
+    boneParents &&
+    a.parentId !== null &&
+    b.parentId !== null &&
+    a.parentId !== b.parentId &&
+    (boneParents.get(a.parentId) === b.parentId || boneParents.get(b.parentId) === a.parentId),
+  );
 
 const aabbsDisjoint = (a: AuditObb, b: AuditObb, tol: number): boolean =>
   a.aabbMax[0] < b.aabbMin[0] - tol ||
@@ -134,28 +77,19 @@ const aabbsDisjoint = (a: AuditObb, b: AuditObb, tol: number): boolean =>
   a.aabbMax[2] < b.aabbMin[2] - tol ||
   b.aabbMax[2] < a.aabbMin[2] - tol;
 
-const hasSevereOverlap = (
+const buildOverlapSuggestedFix = (
   a: AuditObb,
   b: AuditObb,
-  boneParents?: ReadonlyMap<string, string | null>,
-): boolean => {
-  if (aabbsDisjoint(a, b, 0.02)) return false;
-  const policy = resolveOverlapPolicy(a, b, boneParents);
+  restWorld: ReadonlyMap<string, PosedTransform>,
+): AuditSuggestedFix => {
   const small = a.volume <= b.volume ? a : b;
   const large = a.volume <= b.volume ? b : a;
-  return cubeContainmentRatio(small, large) > policy.maxContainmentRatio;
-};
-
-const aabbSeparationDelta = (
-  move: AuditObb,
-  anchor: AuditObb,
-): readonly [number, number, number] => {
   let bestAxis = 0;
   let bestMag = Infinity;
   let bestShift = 0.05;
   for (let axis = 0; axis < 3; axis += 1) {
-    const posShift = anchor.aabbMax[axis]! - move.aabbMin[axis]!;
-    const negShift = anchor.aabbMin[axis]! - move.aabbMax[axis]!;
+    const posShift = large.aabbMax[axis]! - small.aabbMin[axis]!;
+    const negShift = large.aabbMin[axis]! - small.aabbMax[axis]!;
     const shift = Math.abs(posShift) <= Math.abs(negShift) ? posShift : negShift;
     const mag = Math.abs(shift);
     if (mag < bestMag) {
@@ -164,20 +98,10 @@ const aabbSeparationDelta = (
       bestShift = mag < 0.01 ? 0.05 : shift;
     }
   }
-  const out: [number, number, number] = [0, 0, 0];
-  out[bestAxis] = round2(bestShift);
-  return out;
-};
-
-const buildOverlapSuggestedFix = (
-  a: AuditObb,
-  b: AuditObb,
-  restWorld: ReadonlyMap<string, PosedTransform>,
-): AuditSuggestedFix => {
-  const small = a.volume <= b.volume ? a : b;
-  const large = a.volume <= b.volume ? b : a;
+  const sep: [number, number, number] = [0, 0, 0];
+  sep[bestAxis] = round2(bestShift);
   const delta = inverseObbOriginDelta(
-    aabbSeparationDelta(small, large),
+    sep,
     small,
     small.parentId ? restWorld.get(small.parentId) : undefined,
   );
@@ -195,73 +119,6 @@ const buildOverlapSuggestedFix = (
   };
 };
 
-interface OverlapAcc {
-  severeCount: number;
-  firstI: number;
-  firstJ: number;
-  firstA?: AuditObb;
-  firstB?: AuditObb;
-}
-
-const recordOverlapPair = (
-  idxA: number,
-  idxB: number,
-  a: AuditObb,
-  b: AuditObb,
-  acc: OverlapAcc,
-  boneParents?: ReadonlyMap<string, string | null>,
-): void => {
-  if (!hasSevereOverlap(a, b, boneParents)) return;
-  acc.severeCount += 1;
-  if (idxA < acc.firstI || (idxA === acc.firstI && idxB < acc.firstJ)) {
-    acc.firstI = idxA;
-    acc.firstJ = idxB;
-    acc.firstA = a;
-    acc.firstB = b;
-  }
-};
-
-const computeOverlapSummary = (
-  scene: AuditSceneGeometry,
-  structural: readonly AuditObb[],
-  restWorld: ReadonlyMap<string, PosedTransform>,
-  boneParents?: ReadonlyMap<string, string | null>,
-): { readonly penalty: number; readonly suggestedFix?: AuditSuggestedFix } => {
-  const obbs = scene.broadPhase.obbs;
-  const structuralSet = structural.length === obbs.length ? null : new Set<AuditObb>(structural);
-  const eligible = new Uint8Array(obbs.length);
-  for (let i = 0; i < obbs.length; i += 1) {
-    const o = obbs[i]!;
-    if (!o.isPlane && o.opaque && (structuralSet === null || structuralSet.has(o))) {
-      eligible[i] = 1;
-    }
-  }
-  const acc: OverlapAcc = {
-    severeCount: 0,
-    firstI: Infinity,
-    firstJ: Infinity,
-  };
-  forEachCandidatePair(
-    scene.broadPhase,
-    0.02,
-    (idxA, idxB) => {
-      const lo = idxA < idxB ? idxA : idxB;
-      const hi = idxA < idxB ? idxB : idxA;
-      recordOverlapPair(lo, hi, obbs[lo]!, obbs[hi]!, acc, boneParents);
-    },
-    eligible,
-  );
-  const intersectPenalty = ramp(acc.severeCount, 0, 2.5) * 0.65;
-  const suggestedFix =
-    acc.firstA && acc.firstB
-      ? buildOverlapSuggestedFix(acc.firstA, acc.firstB, restWorld)
-      : undefined;
-  return {
-    penalty: Math.min(1, intersectPenalty),
-    ...(suggestedFix ? { suggestedFix } : {}),
-  };
-};
-
 /** Analyze structural taper, micro-specks, solid planes, and policy-aware cube overlaps. */
 export const analyzeAnatomy = (
   scene: AuditSceneGeometry,
@@ -271,17 +128,75 @@ export const analyzeAnatomy = (
     : new Map(),
 ): AuditAnatomyReport => {
   const totalVol = scene.obbs.reduce((s, o) => s + (o.isPlane ? 0 : o.volume), 0);
-  const structural = scene.obbs.filter((o) => !isMicroSpeck(o, totalVol));
+  const structural = scene.obbs.filter(
+    (o) => !(!o.isPlane && totalVol > 0 && o.volume < 0.0018 * totalVol),
+  );
   const used = structural.length > 0 ? structural : scene.obbs;
   const microSpeckCount = Math.max(0, scene.obbs.length - structural.length);
   const solidPlaneCount = used.filter((o) => o.solidPlane).length;
-  const overlap = computeOverlapSummary(scene, used, restWorld, scene.boneParents);
+
+  const groups = new Map<string, AuditObb[]>();
+  for (const obb of used) {
+    const key = obb.parentId ?? 'root';
+    const list = groups.get(key);
+    if (list) list.push(obb);
+    else groups.set(key, [obb]);
+  }
+  const multiGroups = [...groups.values()].filter((g) => g.length >= 2);
+  const meanGroupTaper =
+    multiGroups.length > 0
+      ? multiGroups.reduce((s, g) => {
+          const vols = g.map((o) => Math.max(0.01, o.volume));
+          return s + ramp(Math.max(...vols) / Math.min(...vols), 1.25, 2.2);
+        }, 0) / multiGroups.length
+      : 0;
+  const taperAndArticulationScore =
+    used.length < 2
+      ? 0
+      : 0.4 * meanGroupTaper +
+        0.3 * ramp(scene.maxBoneDepth, 1, 4) +
+        0.3 *
+          ramp(new Set(used.map((o) => Math.round(o.volume * 10))).size / used.length, 0.3, 0.78);
+
+  const obbs = scene.broadPhase.obbs;
+  const structuralSet = used.length === obbs.length ? null : new Set<AuditObb>(used);
+  const eligible = new Uint8Array(obbs.length);
+  for (let i = 0; i < obbs.length; i += 1) {
+    const o = obbs[i]!;
+    if (!o.isPlane && o.opaque && (structuralSet === null || structuralSet.has(o))) {
+      eligible[i] = 1;
+    }
+  }
+  let severeCount = 0;
+  let firstPair: [number, number, AuditObb, AuditObb] | undefined;
+  forEachCandidatePair(
+    scene.broadPhase,
+    0.02,
+    (idxA, idxB) => {
+      const [lo, hi] = idxA < idxB ? [idxA, idxB] : [idxB, idxA];
+      const a = obbs[lo]!;
+      const b = obbs[hi]!;
+      if (aabbsDisjoint(a, b, 0.02)) return;
+      // Direct bone parent-child socket insertion allows up to 72%; unrelated parts stay at 25%.
+      const maxRatio = isDirectBoneParentChild(a, b, scene.boneParents) ? 0.72 : 0.25;
+      const [small, large] = a.volume <= b.volume ? [a, b] : [b, a];
+      if (cubeContainmentRatio(small, large) <= maxRatio) return;
+      severeCount += 1;
+      if (!firstPair || lo < firstPair[0] || (lo === firstPair[0] && hi < firstPair[1])) {
+        firstPair = [lo, hi, a, b];
+      }
+    },
+    eligible,
+  );
+  const overlapSuggestedFix = firstPair
+    ? buildOverlapSuggestedFix(firstPair[2], firstPair[3], restWorld)
+    : undefined;
   return {
     structuralObbs: used,
     microSpeckCount,
     solidPlaneCount,
-    taperAndArticulationScore: evaluateTaperAndArticulation(scene, used),
-    overlapPenalty: overlap.penalty,
-    ...(overlap.suggestedFix ? { overlapSuggestedFix: overlap.suggestedFix } : {}),
+    taperAndArticulationScore,
+    overlapPenalty: Math.min(1, ramp(severeCount, 0, 2.5) * 0.65),
+    ...(overlapSuggestedFix ? { overlapSuggestedFix } : {}),
   };
 };

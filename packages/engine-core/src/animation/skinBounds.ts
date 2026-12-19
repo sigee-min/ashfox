@@ -1,17 +1,8 @@
 import { add3, mul3, sub3 } from '../math/vec3';
 import { isExpressionVariantNode } from '../model/expression';
 import type { Vec3 } from '../model/identity';
-import { primitiveLocalVertices } from '../model/primitives';
-import {
-  cubeGeometryPivot,
-  cubeGeometryRotation,
-  cubeUnrotatedBounds,
-  nodeOrigin,
-  type BoneNode,
-  type CubeNode,
-  type PlaneNode,
-  type SceneNode,
-} from '../model/scene';
+import { localCorners } from '../model/measurement/geometry';
+import { nodeOrigin, type BoneNode, type SceneNode } from '../model/scene';
 import { canonicalRotatePoint } from '../model/transform';
 import type { SkinBonePoints } from './contract';
 import { quatFromEulerXyzDeg } from './quat';
@@ -24,45 +15,6 @@ import {
 } from './worldPose';
 
 export { nodeOrigin } from '../model/scene';
-
-const cubeLocalCorners = (node: CubeNode): readonly Vec3[] => {
-  const b = cubeUnrotatedBounds(node);
-  const pivot = cubeGeometryPivot(node);
-  const rot = cubeGeometryRotation(node);
-  const pts: Vec3[] = [];
-  for (const x of [b.from[0] - node.inflate, b.to[0] + node.inflate])
-    for (const y of [b.from[1] - node.inflate, b.to[1] + node.inflate])
-      for (const z of [b.from[2] - node.inflate, b.to[2] + node.inflate]) {
-        const rel = sub3([x, y, z], pivot);
-        pts.push(
-          node.geometryMode === 'oriented-box' ? add3(canonicalRotatePoint(rel, rot), pivot) : rel,
-        );
-      }
-  return pts;
-};
-
-const planeLocalCorners = (node: PlaneNode): readonly Vec3[] => {
-  const { uAxis: u, vAxis: v, normal: n } = node.basis;
-  const p = node.transform.pivot;
-  const pts: Vec3[] = [];
-  for (const x of [0, node.size[0]])
-    for (const y of [0, node.size[1]])
-      pts.push([
-        u[0] * (x - p[0]) + v[0] * (y - p[1]) - n[0] * p[2],
-        u[1] * (x - p[0]) + v[1] * (y - p[1]) - n[1] * p[2],
-        u[2] * (x - p[0]) + v[2] * (y - p[1]) - n[2] * p[2],
-      ]);
-  return pts;
-};
-
-const nodeLocalVertices = (node: SceneNode): readonly Vec3[] => {
-  if (node.kind === 'cube') return cubeLocalCorners(node);
-  if (node.kind === 'plane') return planeLocalCorners(node);
-  if (node.kind === 'taper' || node.kind === 'wedge' || node.kind === 'cylinder') {
-    return primitiveLocalVertices(node).map((pt) => sub3(pt, node.transform.pivot));
-  }
-  return [];
-};
 
 const nodeGeometryRotation = (node: SceneNode): Vec3 =>
   node.kind === 'plane' ? [0, 0, 0] : node.transform.rotation;
@@ -138,7 +90,7 @@ const appendNodeBounds = (
   const rw = owned ? restWorld.get(owned.bone.id) : undefined;
   if (!owned || !rw) return;
   const list = byBone.get(owned.bone.id) ?? [];
-  for (const lv of nodeLocalVertices(node)) {
+  for (const lv of localCorners(node, true)) {
     const pt = toRestWorld(lv, owned.chain);
     list.push(localVectorOf(rw, sub3(pt, rw.pos)));
   }

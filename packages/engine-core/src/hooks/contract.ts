@@ -190,9 +190,6 @@ export interface HookMcBlockDecl {
   readonly span: HookSourceSpan;
 }
 
-export type HookDecl =
-  HookAnchorDecl | HookVolumeDecl | HookCueDecl | HookMetaDecl | HookZoneDecl | HookMcBlockDecl;
-
 export interface HookSourceUnit {
   readonly header: string | null;
   readonly unitKind: HookUnitKind;

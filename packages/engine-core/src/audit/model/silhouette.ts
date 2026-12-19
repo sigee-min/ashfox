@@ -24,8 +24,9 @@ const findRoot = (parent: Int32Array, x: number): number => {
   return root;
 };
 
-const sweepAndConnectObbs = (index: ObbBroadPhase, margin: number): Int32Array => {
+export const findFloatingComponents = (index: ObbBroadPhase, margin = 0.15): readonly string[] => {
   const obbs = index.obbs;
+  if (obbs.length <= 1) return [];
   const parent = new Int32Array(obbs.length);
   for (let i = 0; i < obbs.length; i += 1) parent[i] = i;
   forEachCandidatePair(index, margin, (idxA, idxB) => {
@@ -35,13 +36,6 @@ const sweepAndConnectObbs = (index: ObbBroadPhase, margin: number): Int32Array =
       parent[rootB] = rootA;
     }
   });
-  return parent;
-};
-
-export const findFloatingComponents = (index: ObbBroadPhase, margin = 0.15): readonly string[] => {
-  const obbs = index.obbs;
-  if (obbs.length <= 1) return [];
-  const parent = sweepAndConnectObbs(index, margin);
   const compByRoot = new Map<number, number[]>();
   for (let i = 0; i < obbs.length; i += 1) {
     const root = findRoot(parent, i);
@@ -67,35 +61,30 @@ export const findFloatingComponents = (index: ObbBroadPhase, margin = 0.15): rea
   return floating.sort(compareText);
 };
 
-const aabbContainsWithMargin = (inner: AuditObb, outer: AuditObb, margin: number): boolean =>
-  inner.aabbMin[0] >= outer.aabbMin[0] - margin &&
-  inner.aabbMax[0] <= outer.aabbMax[0] + margin &&
-  inner.aabbMin[1] >= outer.aabbMin[1] - margin &&
-  inner.aabbMax[1] <= outer.aabbMax[1] + margin &&
-  inner.aabbMin[2] >= outer.aabbMin[2] - margin &&
-  inner.aabbMax[2] <= outer.aabbMax[2] + margin;
-
-const cornerInsideObb = (corner: Vec3, outer: AuditObb): boolean => {
-  const dx = corner[0] - outer.center[0];
-  const dy = corner[1] - outer.center[1];
-  const dz = corner[2] - outer.center[2];
-  return (
-    Math.abs(dx * outer.ax[0] + dy * outer.ax[1] + dz * outer.ax[2]) <= outer.half[0] + 0.05 &&
-    Math.abs(dx * outer.ay[0] + dy * outer.ay[1] + dz * outer.ay[2]) <= outer.half[1] + 0.05 &&
-    Math.abs(dx * outer.az[0] + dy * outer.az[1] + dz * outer.az[2]) <= outer.half[2] + 0.05
-  );
-};
-
 const isObbBuriedIn = (inner: AuditObb, outer: AuditObb): boolean => {
   if (
     outer.nodeId === inner.nodeId ||
     !outer.opaque ||
     outer.volume < inner.volume - 1e-4 ||
-    !aabbContainsWithMargin(inner, outer, 0.1)
+    inner.aabbMin[0] < outer.aabbMin[0] - 0.1 ||
+    inner.aabbMax[0] > outer.aabbMax[0] + 0.1 ||
+    inner.aabbMin[1] < outer.aabbMin[1] - 0.1 ||
+    inner.aabbMax[1] > outer.aabbMax[1] + 0.1 ||
+    inner.aabbMin[2] < outer.aabbMin[2] - 0.1 ||
+    inner.aabbMax[2] > outer.aabbMax[2] + 0.1
   ) {
     return false;
   }
-  return inner.corners.every((corner) => cornerInsideObb(corner, outer));
+  return inner.corners.every((corner) => {
+    const dx = corner[0] - outer.center[0];
+    const dy = corner[1] - outer.center[1];
+    const dz = corner[2] - outer.center[2];
+    return (
+      Math.abs(dx * outer.ax[0] + dy * outer.ax[1] + dz * outer.ax[2]) <= outer.half[0] + 0.05 &&
+      Math.abs(dx * outer.ay[0] + dy * outer.ay[1] + dz * outer.ay[2]) <= outer.half[1] + 0.05 &&
+      Math.abs(dx * outer.az[0] + dy * outer.az[1] + dz * outer.az[2]) <= outer.half[2] + 0.05
+    );
+  });
 };
 
 export const findEnclosingOpaqueSolid = (

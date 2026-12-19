@@ -1,5 +1,4 @@
-import { rootDiagnostics } from '@ashfox/internal-contracts';
-import { compareText } from '@ashfox/internal-contracts';
+import { compareText, rootDiagnostics } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../model/identity';
 import {
   HOOKS_DOCUMENT_SCHEMA_VERSION,
@@ -31,13 +30,15 @@ import {
   type ValidationContext,
 } from './validateChecks';
 
+const ZERO3: Vec3 = Object.freeze([0, 0, 0]);
+const DEFAULT_NORMAL: Vec3 = Object.freeze([0, 0, 1]);
+
 const validateBoxBounds = (
   ctx: ValidationContext,
   hook: HookVolumeDecl | HookZoneDecl,
 ): { readonly min: Vec3; readonly max: Vec3 } => {
-  const zero: Vec3 = Object.freeze([0, 0, 0]);
-  const from = hook.from ?? zero;
-  const to = hook.to ?? zero;
+  const from = hook.from ?? ZERO3;
+  const to = hook.to ?? ZERO3;
   if (hook.from && hook.to && (from[0] > to[0] || from[1] > to[1] || from[2] > to[2])) {
     pushDiag(
       ctx,
@@ -49,46 +50,6 @@ const validateBoxBounds = (
   }
   return { min: from, max: to };
 };
-
-const validateCueTiming = (ctx: ValidationContext, cue: HookCueDecl): void => {
-  if (cue.at !== undefined && (cue.from !== undefined || cue.to !== undefined)) {
-    pushDiag(
-      ctx,
-      'hooks.invalid-cue-timing',
-      `Cue "${cue.id}" mixes "at" and "from..to".`,
-      cue.span,
-      cue.id,
-    );
-  }
-  const neg =
-    (cue.at !== undefined && cue.at < 0) ||
-    (cue.from !== undefined && cue.from < 0) ||
-    (cue.to !== undefined && cue.to < 0);
-  if (neg) {
-    pushDiag(
-      ctx,
-      'hooks.invalid-cue-timing',
-      `Cue "${cue.id}" timing must be >= 0.`,
-      cue.span,
-      cue.id,
-    );
-  }
-  if (cue.from !== undefined && cue.to !== undefined && cue.from > cue.to) {
-    pushDiag(ctx, 'hooks.invalid-cue-timing', `Cue "${cue.id}" has from > to.`, cue.span, cue.id);
-  }
-  if (cue.frame !== undefined && (!Number.isInteger(cue.frame) || cue.frame < 0)) {
-    pushDiag(
-      ctx,
-      'hooks.invalid-cue-timing',
-      `Cue "${cue.id}" frame must be >= 0 int.`,
-      cue.span,
-      cue.id,
-    );
-  }
-};
-
-const ZERO3: Vec3 = Object.freeze([0, 0, 0]);
-const DEFAULT_NORMAL: Vec3 = Object.freeze([0, 0, 1]);
 
 const parentTags = (
   parent: HookParentRef | undefined,
@@ -108,46 +69,23 @@ const checkUniqueId = (
   seen.add(id);
 };
 
-const resolveMcOverrides = (
-  ctx: ValidationContext,
-  spatialIds: ReadonlySet<string>,
-): ReadonlyMap<string, string> => {
-  const map = new Map<string, string>();
-  for (const decl of ctx.unit.mcBlocks) {
-    if (!spatialIds.has(decl.targetId)) {
-      pushDiag(
-        ctx,
-        'hooks.unknown-mc-block-target',
-        `Hook target "${decl.targetId}" does not exist.`,
-        decl.span,
-        decl.targetId,
-      );
-    }
-    if (!isValidMcBlockState(decl.blockState)) {
-      pushDiag(
-        ctx,
-        'hooks.invalid-mc-block',
-        `Invalid Minecraft state "${decl.blockState}".`,
-        decl.span,
-        decl.blockState,
-      );
-    }
-    map.set(decl.targetId, decl.blockState);
-  }
-  return map;
-};
-
 const renderMcBlockTemplate = (
   template: string | undefined,
   facing: string | undefined,
   props: Readonly<Record<string, unknown>>,
-): string | undefined => {
-  if (!template) return undefined;
-  return template.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_all, key: string) => {
-    if (key === 'facing') return facing ?? 'north';
-    const val = props[key];
-    return val === undefined ? '' : String(val);
-  });
+): string | undefined =>
+  template?.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_all, key: string) =>
+    key === 'facing' ? (facing ?? 'north') : props[key] === undefined ? '' : String(props[key]),
+  );
+
+const checkMcBlock = (
+  ctx: ValidationContext,
+  mcBlock: string | undefined,
+  span: HookSourceSpan,
+): void => {
+  if (mcBlock !== undefined && !isValidMcBlockState(mcBlock)) {
+    pushDiag(ctx, 'hooks.invalid-mc-block', `Invalid Minecraft state "${mcBlock}".`, span, mcBlock);
+  }
 };
 
 const compileAnchor = (
@@ -159,26 +97,17 @@ const compileAnchor = (
   checkUniqueId(ctx, seenIds, a.id, a.span);
   checkParentValid(ctx, a.parent, a.id, a.span);
   const compiled = compilePropsAgainstSchema(ctx, a.schema, 'anchor', a.props, a.span);
-  const schemaMc = renderMcBlockTemplate(compiled.schemaMcBlock, a.facing, compiled.props);
-  const mcBlock = mcOverrides.get(a.id) ?? a.mcBlock ?? schemaMc;
-  if (mcBlock !== undefined && !isValidMcBlockState(mcBlock)) {
-    pushDiag(
-      ctx,
-      'hooks.invalid-mc-block',
-      `Invalid Minecraft state "${mcBlock}".`,
-      a.span,
-      mcBlock,
-    );
-  }
-  const normal: Vec3 = a.normal ?? (a.facing ? facingToNormal(a.facing) : DEFAULT_NORMAL);
-  const rotation: Vec3 =
-    a.rotate ?? Object.freeze([0, a.facing ? facingToYawDegrees(a.facing) : 0, 0]);
+  const mcBlock =
+    mcOverrides.get(a.id) ??
+    a.mcBlock ??
+    renderMcBlockTemplate(compiled.schemaMcBlock, a.facing, compiled.props);
+  checkMcBlock(ctx, mcBlock, a.span);
   return Object.freeze({
     id: a.id,
     schema: compiled.canonicalSchema,
     position: a.at ?? ZERO3,
-    normal,
-    rotation,
+    normal: a.normal ?? (a.facing ? facingToNormal(a.facing) : DEFAULT_NORMAL),
+    rotation: a.rotate ?? Object.freeze([0, a.facing ? facingToYawDegrees(a.facing) : 0, 0]),
     space: a.space,
     ...(a.parent ? { parent: a.parent } : {}),
     ...parentTags(a.parent),
@@ -199,17 +128,11 @@ const compileVolume = (
   const bounds = validateBoxBounds(ctx, v);
   const obb = buildObbFromBox(bounds.min, bounds.max, v.rotate);
   const aabb = obbToAabb(obb);
-  const schemaMc = renderMcBlockTemplate(compiled.schemaMcBlock, undefined, compiled.props);
-  const mcBlock = mcOverrides.get(v.id) ?? v.mcBlock ?? schemaMc;
-  if (mcBlock !== undefined && !isValidMcBlockState(mcBlock)) {
-    pushDiag(
-      ctx,
-      'hooks.invalid-mc-block',
-      `Invalid Minecraft state "${mcBlock}".`,
-      v.span,
-      mcBlock,
-    );
-  }
+  const mcBlock =
+    mcOverrides.get(v.id) ??
+    v.mcBlock ??
+    renderMcBlockTemplate(compiled.schemaMcBlock, undefined, compiled.props);
+  checkMcBlock(ctx, mcBlock, v.span);
   return Object.freeze({
     id: v.id,
     schema: compiled.canonicalSchema,
@@ -227,7 +150,34 @@ const compileVolume = (
 
 const compileCue = (ctx: ValidationContext, c: HookCueDecl, seenIds: Set<string>): CompiledCue => {
   checkUniqueId(ctx, seenIds, c.id, c.span);
-  validateCueTiming(ctx, c);
+  if (c.at !== undefined && (c.from !== undefined || c.to !== undefined)) {
+    pushDiag(
+      ctx,
+      'hooks.invalid-cue-timing',
+      `Cue "${c.id}" mixes "at" and "from..to".`,
+      c.span,
+      c.id,
+    );
+  }
+  if (
+    (c.at !== undefined && c.at < 0) ||
+    (c.from !== undefined && c.from < 0) ||
+    (c.to !== undefined && c.to < 0)
+  ) {
+    pushDiag(ctx, 'hooks.invalid-cue-timing', `Cue "${c.id}" timing must be >= 0.`, c.span, c.id);
+  }
+  if (c.from !== undefined && c.to !== undefined && c.from > c.to) {
+    pushDiag(ctx, 'hooks.invalid-cue-timing', `Cue "${c.id}" has from > to.`, c.span, c.id);
+  }
+  if (c.frame !== undefined && (!Number.isInteger(c.frame) || c.frame < 0)) {
+    pushDiag(
+      ctx,
+      'hooks.invalid-cue-timing',
+      `Cue "${c.id}" frame must be >= 0 int.`,
+      c.span,
+      c.id,
+    );
+  }
   const compiled = compilePropsAgainstSchema(ctx, c.schema, 'cue', c.props, c.span);
   return Object.freeze({
     id: c.id,
@@ -241,32 +191,6 @@ const compileCue = (ctx: ValidationContext, c: HookCueDecl, seenIds: Set<string>
   });
 };
 
-const validateArmorPieceMetaHook = (
-  ctx: ValidationContext,
-  m: HookMetaDecl,
-  props: Readonly<Record<string, unknown>>,
-): void => {
-  const rig = typeof props.rig === 'string' ? props.rig : undefined;
-  const slot = typeof props.slot === 'string' ? props.slot : undefined;
-  const clearanceU = typeof props.clearance_u === 'number' ? props.clearance_u : undefined;
-  const slots = ctx.options.armorSlots;
-  if (slots && rig !== undefined && slot !== undefined && !slots.get(rig)?.has(slot)) {
-    pushDiag(
-      ctx,
-      'armor.unsupported-slot',
-      `Armor slot "${slot}" is not declared on rig contract "${rig}".`,
-      m.span,
-      slot,
-    );
-  }
-  if (clearanceU !== undefined) {
-    const clearanceIssue = validateArmorClearance(clearanceU);
-    if (clearanceIssue) {
-      pushDiag(ctx, clearanceIssue.code, clearanceIssue.message, m.span, String(clearanceU));
-    }
-  }
-};
-
 const compileMeta = (
   ctx: ValidationContext,
   m: HookMetaDecl,
@@ -275,38 +199,33 @@ const compileMeta = (
   checkUniqueId(ctx, seenIds, m.id, m.span);
   const compiled = compilePropsAgainstSchema(ctx, m.schema, 'meta', m.props, m.span);
   if (isArmorPieceMetaSchema(compiled.canonicalSchema)) {
-    validateArmorPieceMetaHook(ctx, m, compiled.props);
+    const rig = typeof compiled.props.rig === 'string' ? compiled.props.rig : undefined;
+    const slot = typeof compiled.props.slot === 'string' ? compiled.props.slot : undefined;
+    const clearanceU =
+      typeof compiled.props.clearance_u === 'number' ? compiled.props.clearance_u : undefined;
+    if (
+      ctx.options.armorSlots &&
+      rig !== undefined &&
+      slot !== undefined &&
+      !ctx.options.armorSlots.get(rig)?.has(slot)
+    ) {
+      pushDiag(
+        ctx,
+        'armor.unsupported-slot',
+        `Armor slot "${slot}" is not declared on rig contract "${rig}".`,
+        m.span,
+        slot,
+      );
+    }
+    if (clearanceU !== undefined) {
+      const issue = validateArmorClearance(clearanceU);
+      if (issue) pushDiag(ctx, issue.code, issue.message, m.span, String(clearanceU));
+    }
   }
   return Object.freeze({
     id: m.id,
     schema: compiled.canonicalSchema,
     ...(m.target ? { target: m.target } : {}),
-    props: compiled.props,
-  });
-};
-
-const compileZone = (
-  ctx: ValidationContext,
-  z: HookZoneDecl,
-  seenIds: Set<string>,
-): CompiledZone => {
-  checkUniqueId(ctx, seenIds, z.id, z.span);
-  checkParentValid(ctx, z.parent, z.id, z.span);
-  const bounds = validateBoxBounds(ctx, z);
-  const obb = buildObbFromBox(bounds.min, bounds.max);
-  const aabb = obbToAabb(obb);
-  const compiled = z.schema
-    ? compilePropsAgainstSchema(ctx, z.schema, 'volume', z.props, z.span)
-    : { canonicalSchema: undefined, props: Object.freeze({}) };
-  return Object.freeze({
-    id: z.id,
-    ...(compiled.canonicalSchema ? { schema: compiled.canonicalSchema } : {}),
-    min: aabb.min,
-    max: aabb.max,
-    obb,
-    enclosure: z.enclosure,
-    ...(z.shape ? { shape: z.shape } : {}),
-    ...(z.parent ? { parent: z.parent } : {}),
     props: compiled.props,
   });
 };
@@ -329,8 +248,42 @@ export const validateHooksUnit = (
     ...unit.anchors.map((a) => a.id),
     ...unit.volumes.map((v) => v.id),
   ]);
-  const mcOverrides = resolveMcOverrides(ctx, spatialIds);
+  const mcOverrides = new Map<string, string>();
+  for (const decl of unit.mcBlocks) {
+    if (!spatialIds.has(decl.targetId)) {
+      pushDiag(
+        ctx,
+        'hooks.unknown-mc-block-target',
+        `Hook target "${decl.targetId}" does not exist.`,
+        decl.span,
+        decl.targetId,
+      );
+    }
+    checkMcBlock(ctx, decl.blockState, decl.span);
+    mcOverrides.set(decl.targetId, decl.blockState);
+  }
   const byId = <T extends { readonly id: string }>(a: T, b: T): number => compareText(a.id, b.id);
+  const zones: CompiledZone[] = unit.zones.map((z) => {
+    checkUniqueId(ctx, seenIds, z.id, z.span);
+    checkParentValid(ctx, z.parent, z.id, z.span);
+    const bounds = validateBoxBounds(ctx, z);
+    const obb = buildObbFromBox(bounds.min, bounds.max);
+    const aabb = obbToAabb(obb);
+    const compiled = z.schema
+      ? compilePropsAgainstSchema(ctx, z.schema, 'volume', z.props, z.span)
+      : { canonicalSchema: undefined, props: Object.freeze({}) };
+    return Object.freeze({
+      id: z.id,
+      ...(compiled.canonicalSchema ? { schema: compiled.canonicalSchema } : {}),
+      min: aabb.min,
+      max: aabb.max,
+      obb,
+      enclosure: z.enclosure,
+      ...(z.shape ? { shape: z.shape } : {}),
+      ...(z.parent ? { parent: z.parent } : {}),
+      props: compiled.props,
+    });
+  });
   const document: HooksDocument = Object.freeze({
     schemaVersion: HOOKS_DOCUMENT_SCHEMA_VERSION,
     assetId: unit.id,
@@ -343,7 +296,7 @@ export const validateHooksUnit = (
     ),
     cues: Object.freeze(unit.cues.map((c) => compileCue(ctx, c, seenIds)).sort(byId)),
     meta: Object.freeze(unit.meta.map((m) => compileMeta(ctx, m, seenIds)).sort(byId)),
-    zones: Object.freeze(unit.zones.map((z) => compileZone(ctx, z, seenIds)).sort(byId)),
+    zones: Object.freeze(zones.sort(byId)),
   });
   return Object.freeze({
     ok: ctx.diagnostics.length === 0,
