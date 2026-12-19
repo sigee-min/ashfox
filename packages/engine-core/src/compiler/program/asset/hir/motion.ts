@@ -518,10 +518,10 @@ const buildWaves = (
       kind: decl.waveKind,
       period: 0,
     };
-    const ampType = decl.property === 'position' ? 'unit' : 'degree';
     for (const [param, outKey, rawType, fallback] of WAVE_SPECS[decl.waveKind]) {
       const expr = bound.get(param);
-      const val = (expr ? s.scalar(expr, rawType === 'amp' ? ampType : rawType) : null) ?? fallback;
+      const val =
+        (expr ? s.scalar(expr, rawType === 'amp' ? scaleType : rawType) : null) ?? fallback;
       if (val !== undefined) spec[outKey] = val;
     }
     result.push({
