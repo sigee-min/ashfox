@@ -24,6 +24,7 @@
         private bool _disposed;
         public event Action<AshfoxAssetUpdateEvent> OnAssetUpdated;
         private readonly List<AshfoxWorldHandle> _worlds = new List<AshfoxWorldHandle>();
+        private AshfoxPostGraph _postGraph;
         private readonly Dictionary<string, Dictionary<string, AshfoxClipMeta>> _clipMeta = new Dictionary<string, Dictionary<string, AshfoxClipMeta>>();
         private sealed class AshfoxActiveVfx { public string id; public GameObject go; public float elapsed; public float duration; public bool loop; }
         private readonly Dictionary<GameObject,List<EffectDraw>> _effects = new Dictionary<GameObject,List<EffectDraw>>();
@@ -395,11 +396,19 @@
             if (_latestRequest != null) { _latestRequest.Abort(); _latestRequest.Dispose(); _latestRequest = null; }
         }
 
+        public AshfoxPostGraph EnsurePostGraph(Shader postShader, string tier = "high")
+        {
+            if (_postGraph == null) _postGraph = new AshfoxPostGraph(postShader, tier);
+            else _postGraph.SetTier(tier);
+            return _postGraph;
+        }
+
         public void Dispose()
         {
             _disposed = true;
             DisableHotReload();
             OnAssetUpdated = null;
+            if (_postGraph != null) { _postGraph.Dispose(); _postGraph = null; }
             foreach (var actor in _actors) if (actor != null) Destroy(actor.gameObject);
             _actors.Clear(); _instanced.Clear(); _audioClips.Clear(); DisposeCrowds(); DisposeWorlds();
             DisposeVfx();

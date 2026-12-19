@@ -56,7 +56,7 @@ const checkFoggedRain = async (browser: ChromeRenderer): Promise<void> => {
   assert.ok(result.fogShiftMax >= 15, `expected active fog color shift, got ${result.fogShiftMax}`);
   assert.ok(
     result.maxChannelDelta <= 1,
-    `ObservationOutput fogged transparent rain diverged from SDK coverage output by ${result.maxChannelDelta}`,
+    `LookPostOutput fogged transparent rain diverged from SDK coverage output by ${result.maxChannelDelta}`,
   );
 };
 

@@ -10,7 +10,7 @@ import {
   isWorldWaterMesh,
   mountAshfoxWorldWater,
 } from '../../../../../packages/library/sdk/three/adapters/v185';
-import { ObservationOutput } from '../../../../../packages/render-core/src/worldOutput';
+import { LookPostOutput } from '../../../../../packages/render-core/src/lookPost';
 import { WorldObservationRenderer } from '../../../../../packages/render-core/src/worldRender';
 import { renderSky, skyModes } from '../../../../../packages/engine-core/tests/support/skypixels';
 import { auditWorldAtlas } from './terrainpixels';
@@ -51,9 +51,9 @@ export const renderWorldObservation = async (
 const PROBE_WIDTH = 96;
 const PROBE_HEIGHT = 64;
 
-const createProbeRenderer = (): THREE.WebGLRenderer => {
+const createProbeRenderer = (antialias = true): THREE.WebGLRenderer => {
   const renderer = new THREE.WebGLRenderer({
-    antialias: true,
+    antialias,
     preserveDrawingBuffer: true,
     alpha: true,
   });
@@ -116,7 +116,8 @@ export const verifyFoggedRainCoverage = (): {
   readonly fogShiftMax: number;
   readonly maxChannelDelta: number;
 } => {
-  const glRenderer = createProbeRenderer();
+  // Match LookPostOutput's non-MSAA linear target; reference encodes sRGB once per straight channel.
+  const glRenderer = createProbeRenderer(false);
   glRenderer.setClearColor(0x000000, 0);
 
   const scene = new THREE.Scene();
@@ -133,16 +134,39 @@ export const verifyFoggedRainCoverage = (): {
   const stats = weather.getStats();
   if (stats.visibleParticles <= 0) throw new Error('expected GPU rain particles');
 
-  const output = new ObservationOutput(glRenderer, scene);
-  try {
+  const refTarget = new THREE.WebGLRenderTarget(PROBE_WIDTH, PROBE_HEIGHT, {
+    type: THREE.HalfFloatType,
+    format: THREE.RGBAFormat,
+  });
+  const readLinearRef = (): Uint8Array => {
+    const raw = new Uint16Array(PROBE_WIDTH * PROBE_HEIGHT * 4);
+    glRenderer.setRenderTarget(refTarget);
+    glRenderer.clear();
     glRenderer.render(scene, camera);
-    const unfogged = readProbePixels(glRenderer);
+    glRenderer.readRenderTargetPixels(refTarget, 0, 0, PROBE_WIDTH, PROBE_HEIGHT, raw);
+    glRenderer.setRenderTarget(null);
+    const out = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i += 4) {
+      const a = Math.max(0, Math.min(1, THREE.DataUtils.fromHalfFloat(raw[i + 3]!)));
+      out[i + 3] = Math.round(a * 255);
+      if (a <= 1e-5) continue;
+      for (let c = 0; c < 3; c++) {
+        const s = Math.max(0, Math.min(1, THREE.DataUtils.fromHalfFloat(raw[i + c]!) / a));
+        const enc = s <= 0.0031308 ? s * 12.92 : 1.055 * Math.pow(s, 1 / 2.4) - 0.055;
+        out[i + c] = Math.round(enc * a * 255);
+      }
+    }
+    return out;
+  };
+
+  const output = new LookPostOutput(glRenderer, scene);
+  try {
+    const unfogged = readLinearRef();
 
     scene.fog = new THREE.FogExp2(0xd89050, 0.25);
-    glRenderer.render(scene, camera);
-    const reference = readProbePixels(glRenderer);
+    const reference = readLinearRef();
 
-    output.render(camera, true);
+    output.render(camera, { transparent: true, passes: { agx: false } });
     const observed = readProbePixels(glRenderer);
 
     let foregroundPixels = 0;
@@ -157,6 +181,7 @@ export const verifyFoggedRainCoverage = (): {
     }
     return { foregroundPixels, fogShiftMax, maxChannelDelta };
   } finally {
+    refTarget.dispose();
     output.dispose();
     weather.dispose();
     glRenderer.dispose();

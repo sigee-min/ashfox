@@ -14,7 +14,7 @@ import {
 import { captureWorldState } from './captureStages';
 import { attachMeshoptDecoder } from './meshoptDecoder';
 import type { WorldObservationLook, WorldObservationPayload } from './observation/contract';
-import { ObservationOutput } from './worldOutput';
+import { LookPostOutput, type LookPostRenderOptions } from './lookPost';
 
 const createWorldRenderer = (
   canvas: HTMLCanvasElement,
@@ -28,7 +28,8 @@ const createWorldRenderer = (
     alpha: true,
   });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.NeutralToneMapping;
+  // Linear HDR scene pass; LookPostOutput applies AgX tone mapping and sRGB encode exactly once.
+  renderer.toneMapping = THREE.NoToneMapping;
   renderer.toneMappingExposure = 1;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -94,6 +95,10 @@ type WorldPreparedHook = (frame: {
 
 interface CaptureHooks {
   readonly onPrepared?: WorldPreparedHook;
+  readonly post?: Pick<
+    LookPostRenderOptions,
+    'passes' | 'debugView' | 'cameraCut' | 'historyValid'
+  >;
 }
 
 interface WorldRenderHost {
@@ -101,7 +106,7 @@ interface WorldRenderHost {
   readonly scene: THREE.Scene;
   readonly renderer: THREE.WebGLRenderer;
   readonly runtime: AshfoxRuntime;
-  readonly output: ObservationOutput;
+  readonly output: LookPostOutput;
 }
 
 const structureKey = (payload: WorldObservationPayload): string =>
@@ -220,9 +225,31 @@ class ObservationWorld {
         camera.projectionMatrix.elements,
         stageName,
       ]);
-      renderer.shadowMap.autoUpdate =
-        Boolean(onPrepared) || !this.staticShadows || shadowView !== this.lastShadowView;
-      output.render(camera, Boolean(payload.transparent));
+      const viewChanged = shadowView !== this.lastShadowView;
+      renderer.shadowMap.autoUpdate = Boolean(onPrepared) || !this.staticShadows || viewChanged;
+      const wet = this.handle.getWetness();
+      const sky = payload.resolvedLook.sky;
+      const envHorizon = new THREE.Color(
+        sky.horizonRgb[0] / 255,
+        sky.horizonRgb[1] / 255,
+        sky.horizonRgb[2] / 255,
+      ).convertSRGBToLinear();
+      const envZenith = new THREE.Color(
+        sky.zenithRgb[0] / 255,
+        sky.zenithRgb[1] / 255,
+        sky.zenithRgb[2] / 255,
+      ).convertSRGBToLinear();
+      const exposureEv = Math.log2(Math.max(renderer.toneMappingExposure, 1e-4));
+      output.render(camera, {
+        transparent: Boolean(payload.transparent),
+        exposureEv,
+        surfaceWetness: wet.surfaceWetness,
+        puddleCoverage: wet.puddleCoverage,
+        envHorizon,
+        envZenith,
+        cameraCut: viewChanged,
+        ...hooks?.post,
+      });
       this.lastShadowView = shadowView;
     } finally {
       lifeGroup.visible = prevLifeVis;
@@ -259,7 +286,7 @@ export class WorldObservationRenderer {
       loader: this.loader,
       fetchFn: fetch,
     });
-    const output = new ObservationOutput(this.renderer, scene);
+    const output = new LookPostOutput(this.renderer, scene, quality);
     this.host = { quality, scene, renderer: this.renderer, runtime, output };
     return this.host;
   }
