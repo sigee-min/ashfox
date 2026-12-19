@@ -12,7 +12,15 @@ import {
 import { SettingsInputError, type AshfoxSettingsOverride } from '../../src/settings';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { parseWorldSource, WorldInputError } from '../../src/project/world';
-import { emitGlslCore, gf, gv, probeSwitch, runWebgl2Probes } from '../support/chromeHarness';
+import {
+  emitGlslCore,
+  gf,
+  gv,
+  probeSwitch,
+  runBrowserModule,
+  runWebgl2Probes,
+  THREE_TEST_PRELUDE,
+} from '../support/chromeHarness';
 import { parseGlbJson, type GlbDoc } from '../support/glb';
 import { compileWithStdLook, testWorldWater } from '../support/look';
 import { registerTest } from '../support/pending';
@@ -441,6 +449,153 @@ registerTest(
     assert.ok(rows![3]![3] > 0 && rows![4]![3] === 0, 'foamStrength 0 disables foam');
     assert.ok(Math.abs(rows![5]![0]) > 0 && rows![5]![2] === 0, 'refraction 0 disables offset');
     assert.ok(Math.abs(rows![6]![1]) > 0 && rows![6]![3] === 0, 'waveHeight 0 flattens wave');
+
+    // 4. Streamed world without horizon water: unload/reload/partial/custom/dispose in real WebGL2.
+    await runBrowserModule(`
+import * as THREE from 'three';
+import './packages/library/sdk/three/adapters/v185';
+import {
+  bindChunkWaterMeshes,
+  createWaterSurfaceRegistry,
+} from './packages/library/sdk/three/core/worldWaterMount';
+${THREE_TEST_PRELUDE}
+const wetCount = (g: { readonly wetMask: Uint8Array }) => {
+  let n = 0;
+  for (let i = 0; i < g.wetMask.length; i += 1) n += g.wetMask[i]!;
+  return n;
+};
+const makeWaterChunk = (x: number, z: number, y: number) => {
+  const grp = new THREE.Group();
+  const geo = new THREE.PlaneGeometry(8, 8);
+  geo.rotateX(-Math.PI / 2);
+  const mat = new THREE.MeshStandardMaterial({ name: 'world_water' });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(x, y, z);
+  mesh.userData.ashfoxRole = 'water';
+  grp.add(mesh);
+  return { grp, mesh };
+};
+export async function run() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
+  failOnShaderError(renderer);
+  const gl = renderer.getContext();
+  try {
+    for (const mode of ['default', 'custom'] as const) {
+      const scene = new THREE.Scene();
+      const origFog = new THREE.FogExp2('#88aacc', 0.002);
+      scene.fog = origFog;
+      const cam = new THREE.PerspectiveCamera(60, 1, 0.1, 200);
+      cam.position.set(0, 6, 0);
+      const shoreEvents: boolean[] = [];
+      const reg = createWaterSurfaceRegistry({
+        seaLevel: 10,
+        gridBounds: { minX: -64, minZ: -64, maxX: 64, maxZ: 64 },
+        onShoreGridChange: (hasWater) => shoreEvents.push(hasWater),
+      });
+      const customMat =
+        mode === 'custom'
+          ? new THREE.ShaderMaterial({
+              vertexShader: 'void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+              fragmentShader: 'uniform float uIsUnderwater; void main(){gl_FragColor=vec4(0.0,0.4,0.8+0.1*uIsUnderwater,1.0);}',
+              uniforms: { uIsUnderwater: { value: 0 } },
+            })
+          : null;
+      if (customMat) reg.setCustomMaterial(customMat);
+
+      // Initial empty sync (no horizon water) is idempotent on repeat.
+      reg.syncBinding();
+      const initCalls = shoreEvents.length;
+      reg.syncBinding();
+      eq(shoreEvents.length, initCalls, mode + ': repeat initial empty sync');
+
+      // Load one wet chunk and move camera underwater.
+      const chunkA = makeWaterChunk(0, 0, 10);
+      scene.add(chunkA.grp);
+      bindChunkWaterMeshes(chunkA.grp, reg.meshes, customMat, reg.adoptExportedConfig);
+      reg.syncBinding();
+      const boundMatA = chunkA.mesh.material as THREE.ShaderMaterial;
+      ok(wetCount(reg.underwater.getWaterGrid()) > 0, mode + ': chunkA wet cells');
+      eq(shoreEvents[shoreEvents.length - 1], true, mode + ': shore added');
+      eq(reg.updateUnderwater(scene, cam), 1, mode + ': underwater=1');
+      eq(scene.userData.__ashfoxUnderwater, 1, mode + ': scene underwater=1');
+      ok(scene.fog !== origFog, mode + ': fog switched underwater');
+      eq(boundMatA.uniforms.uIsUnderwater!.value, 1, mode + ': uIsUnderwater=1');
+      renderer.render(scene, cam);
+      eq(gl.getError(), gl.NO_ERROR, mode + ': GL render underwater');
+
+      // Unload the last wet chunk -> clear wet cells, material state, fog, and shore once.
+      const callsBeforeUnload = shoreEvents.length;
+      reg.meshes.delete(chunkA.mesh);
+      chunkA.grp.removeFromParent();
+      reg.syncBinding();
+      eq(wetCount(reg.underwater.getWaterGrid()), 0, mode + ': wet cells cleared');
+      eq(reg.underwater.getWaterGrid().skirtY, -Infinity, mode + ': skirtY cleared');
+      eq(boundMatA.uniforms.uIsUnderwater!.value, 0, mode + ': uIsUnderwater cleared on unload');
+      eq(shoreEvents.length, callsBeforeUnload + 1, mode + ': shore removal signaled once');
+      eq(shoreEvents[shoreEvents.length - 1], false, mode + ': shore false');
+      // Sentinel proves activeMats dropped the unloaded material reference.
+      boundMatA.uniforms.uIsUnderwater!.value = 0.77;
+      eq(reg.updateUnderwater(scene, cam), 0, mode + ': underwater=0 after unload');
+      eq(scene.userData.__ashfoxUnderwater, 0, mode + ': scene underwater=0 after unload');
+      eq(scene.fog, origFog, mode + ': original fog restored');
+      eq(boundMatA.uniforms.uIsUnderwater!.value, 0.77, mode + ': no stale activeMat ref');
+      renderer.render(scene, cam);
+      eq(gl.getError(), gl.NO_ERROR, mode + ': GL render dry');
+
+      // Repeated empty sync stays idempotent.
+      const callsAfterUnload = shoreEvents.length;
+      reg.syncBinding();
+      reg.syncBinding();
+      eq(shoreEvents.length, callsAfterUnload, mode + ': repeated empty sync idempotent');
+      eq(scene.fog, origFog, mode + ': fog stays original');
+
+      // Reload the exact same chunk (proves meshCache dropped chunkA on unload).
+      scene.add(chunkA.grp);
+      bindChunkWaterMeshes(chunkA.grp, reg.meshes, customMat, reg.adoptExportedConfig);
+      reg.syncBinding();
+      eq(shoreEvents.length, callsAfterUnload + 1, mode + ': reload signals shore again');
+      eq(shoreEvents[shoreEvents.length - 1], true, mode + ': reload shore true');
+      ok(wetCount(reg.underwater.getWaterGrid()) > 0, mode + ': reload wet cells');
+      eq(reg.updateUnderwater(scene, cam), 1, mode + ': reload underwater=1');
+      ok(scene.fog !== origFog, mode + ': reload fog underwater');
+
+      // Load second surface, unload first: remaining surface stays active.
+      const chunkB = makeWaterChunk(32, 0, 10);
+      scene.add(chunkB.grp);
+      bindChunkWaterMeshes(chunkB.grp, reg.meshes, customMat, reg.adoptExportedConfig);
+      reg.syncBinding();
+      reg.meshes.delete(chunkA.mesh);
+      chunkA.grp.removeFromParent();
+      const callsPartial = shoreEvents.length;
+      reg.syncBinding();
+      eq(shoreEvents.length, callsPartial + 1, mode + ': partial unload updates shore');
+      eq(shoreEvents[shoreEvents.length - 1], true, mode + ': remaining surface keeps shore true');
+      cam.position.set(0, 6, 0);
+      eq(reg.updateUnderwater(scene, cam), 0, mode + ': dry over unloaded chunkA');
+      eq(scene.fog, origFog, mode + ': fog restored over unloaded chunkA');
+      cam.position.set(32, 6, 0);
+      eq(reg.updateUnderwater(scene, cam), 1, mode + ': still underwater over chunkB');
+      ok(scene.fog !== origFog, mode + ': fog underwater over chunkB');
+      renderer.render(scene, cam);
+      eq(gl.getError(), gl.NO_ERROR, mode + ': GL render chunkB underwater');
+
+      // Dispose while underwater restores original fog and cleans up.
+      reg.dispose(scene);
+      eq(scene.fog, origFog, mode + ': dispose restores original fog');
+      eq(reg.meshes.size, 0, mode + ': dispose clears meshes');
+      chunkB.grp.removeFromParent();
+      chunkA.mesh.geometry.dispose();
+      chunkB.mesh.geometry.dispose();
+      customMat?.dispose();
+    }
+  } finally {
+    renderer.dispose();
+  }
+}
+`);
     console.log('worldwaterbind tests ok');
   })(),
 );
