@@ -48,7 +48,6 @@ export const measureChunkBoundsFromLods = (
     readonly windows?: { readonly positions: readonly number[] };
     readonly water?: { readonly positions: readonly number[] } | null;
     readonly flora?: { readonly positions: readonly number[] } | null;
-    readonly treeWood?: { readonly positions: readonly number[] } | null;
     readonly leaves?: { readonly positions: readonly number[] } | null;
   }[],
   fallbackMin: readonly [number, number, number],
@@ -66,7 +65,6 @@ export const measureChunkBoundsFromLods = (
     expandPositionsBounds(reg.windows?.positions, min, max);
     expandPositionsBounds(reg.water?.positions, min, max);
     expandPositionsBounds(reg.flora?.positions, min, max);
-    expandPositionsBounds(reg.treeWood?.positions, min, max);
     expandPositionsBounds(reg.leaves?.positions, min, max);
   }
   expandExtras?.(min, max);

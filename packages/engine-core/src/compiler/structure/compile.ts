@@ -55,7 +55,6 @@ import {
   voxelAt,
 } from './spatial';
 import { describeBlockState, type StructureCatalog } from './tiles';
-import { buildTreeHierarchy } from './tree/hierarchy';
 
 // --- Structure evaluation ---
 
@@ -112,42 +111,25 @@ const assertExitCellValid = (
     );
 };
 
-const collectProtectedAir = (state: EvalState): readonly number[] => {
-  const out: number[] = [];
-  for (let i = 0; i < state.voxels.length; i += 1)
-    if (state.carvedAir[i] || state.protectedAir[i]) out.push(i);
-  return out;
-};
-
 const attachGridExtras = (
   baseGrid: StructureGrid,
   stairs: readonly StructureStairMeta[],
   state: EvalState,
   originY: number,
   root: ResolvedStructureUnit,
-): StructureGrid => {
-  const hasTreeGeom = state.treeLimbs.length > 0 || state.crownLobes.length > 0;
-  const treeHierarchy = hasTreeGeom
-    ? buildTreeHierarchy(state.seed, state.treeLimbs, state.crownLobes)
-    : undefined;
-  const protectedAirIndices = hasTreeGeom ? collectProtectedAir(state) : [];
-  return {
-    ...baseGrid,
-    ...(state.nbtSuspensions.length ? { nbtSuspensions: state.nbtSuspensions } : {}),
-    ...(originY < 0 ? { originY } : {}),
-    ...(state.catalog.building(root.traits.tags).policy?.stamp === 'tree'
-      ? { auditProfile: 'tree' as const }
-      : {}),
-    ...(stairs.length > 0 ? { stairs } : {}),
-    ...(state.intentionalBreaches.length > 0
-      ? { intentionalBreaches: state.intentionalBreaches }
-      : {}),
-    ...(state.chimneyTops.length > 0 ? { chimneyTops: state.chimneyTops } : {}),
-    ...(state.crownLobes.length > 0 ? { crownLobes: state.crownLobes } : {}),
-    ...(treeHierarchy ? { treeHierarchy } : {}),
-    ...(protectedAirIndices.length > 0 ? { protectedAirIndices } : {}),
-  };
-};
+): StructureGrid => ({
+  ...baseGrid,
+  ...(state.nbtSuspensions.length ? { nbtSuspensions: state.nbtSuspensions } : {}),
+  ...(originY < 0 ? { originY } : {}),
+  ...(state.catalog.building(root.traits.tags).policy?.stamp === 'tree'
+    ? { auditProfile: 'tree' as const }
+    : {}),
+  ...(stairs.length > 0 ? { stairs } : {}),
+  ...(state.intentionalBreaches.length > 0
+    ? { intentionalBreaches: state.intentionalBreaches }
+    : {}),
+  ...(state.chimneyTops.length > 0 ? { chimneyTops: state.chimneyTops } : {}),
+});
 
 const finalizeEvalResult = (
   rootPath: string,

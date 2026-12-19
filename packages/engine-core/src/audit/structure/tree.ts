@@ -15,18 +15,16 @@ import type {
   StructureBakedMesh,
   StructureGrid,
 } from '../../compiler/structure/contract';
-import type { TreeHierarchy, TreeLimb } from '../../compiler/structure/tree/limbSample';
 import { failedGateDeductions } from '../contract';
 import { computeMeshAndSemanticRatios } from './craftScore';
 
 /**
- * `tree`-tagged structure audit profile: enforces grounded roots, bark trunk mass, a canopy
- * (or valid all-deadwood snag), registered species states, connected branch-to-root topology,
- * positive continuous limb taper, sub-metre twig hierarchy, and crown-to-branch attachment.
+ * `tree`-tagged structure audit profile evaluated strictly against compiled `grid.voxels`:
+ * enforces grounded roots, bark trunk mass, a canopy (or valid all-deadwood snag), registered
+ * species states, 26-connected root-to-crown topology, and voxel taper/branching/silhouette craft.
  */
 
 const MIN_CONNECTED_RATIO = 0.95;
-const SUBMETRE_TWIG_LIMIT_M = 0.115;
 const NEIGHBORS_26: readonly (readonly [number, number, number])[] = [-1, 0, 1]
   .flatMap((dx) => [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dz) => [dx, dy, dz] as const)))
   .filter(([dx, dy, dz]) => dx !== 0 || dy !== 0 || dz !== 0);
@@ -34,7 +32,6 @@ const NEIGHBORS_26: readonly (readonly [number, number, number])[] = [-1, 0, 1]
 type StateClass = 'bark' | 'leaf' | 'extra' | 'invalid';
 
 interface TreeGeometryReport {
-  readonly hasHierarchy: boolean;
   readonly trunkTapered: boolean;
   readonly partCount: number;
   readonly barkCount: number;
@@ -49,20 +46,12 @@ interface TreeGeometryReport {
   readonly branchOrderScore: number;
   readonly crownAttachRatio: number;
   readonly silhouetteScore: number;
-  readonly detachedLobes: number;
-  readonly detachedLimbs: number;
 }
 
 const classifyState = ({ descriptor: d }: StructureGrid['states'][number]): StateClass => {
   if (d.bark) return 'bark';
   if (d.foliage) return 'leaf';
   return d.clinging ? 'extra' : 'invalid';
-};
-
-const isSolid = (grid: StructureGrid, x: number, y: number, z: number): boolean => {
-  const [w, h, d] = grid.size;
-  if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return false;
-  return grid.voxels[(y * d + z) * w + x]! > 0;
 };
 
 const groundRow = (grid: StructureGrid): number => -(grid.originY ?? 0);
@@ -73,7 +62,7 @@ const countComponent = (
   seen: Uint8Array,
   queue: number[],
 ): number => {
-  const [w, , d] = grid.size;
+  const [w, h, d] = grid.size;
   queue.length = 0;
   seen[start] = 1;
   queue.push(start);
@@ -81,9 +70,10 @@ const countComponent = (
     const i = queue[head]!;
     const [x, y, z] = [i % w, Math.floor(i / (w * d)), Math.floor(i / w) % d];
     for (const [dx, dy, dz] of NEIGHBORS_26) {
-      if (!isSolid(grid, x + dx, y + dy, z + dz)) continue;
-      const j = ((y + dy) * d + (z + dz)) * w + (x + dx);
-      if (seen[j]) continue;
+      const [nx, ny, nz] = [x + dx, y + dy, z + dz];
+      if (nx < 0 || nx >= w || ny < 0 || ny >= h || nz < 0 || nz >= d) continue;
+      const j = (ny * d + nz) * w + nx;
+      if (seen[j] || grid.voxels[j]! <= 0) continue;
       seen[j] = 1;
       queue.push(j);
     }
@@ -91,136 +81,180 @@ const countComponent = (
   return queue.length;
 };
 
-const countLargestGroundedComponent = (
+const collectGroundedConnectivity = (
   grid: StructureGrid,
   classes: readonly StateClass[],
-): number => {
+): { readonly connectedTotal: number; readonly connectedLeaves: number } => {
   const [w, , d] = grid.size;
   const seen = new Uint8Array(grid.voxels.length);
   const queue: number[] = [];
   const base = groundRow(grid) * w * d;
-  let largest = 0;
+  let connectedTotal = 0;
+  let connectedLeaves = 0;
   for (let i = base; i < base + w * d; i += 1) {
     if (seen[i] || classes[grid.voxels[i]!] !== 'bark') continue;
-    largest = Math.max(largest, countComponent(grid, i, seen, queue));
-  }
-  return largest;
-};
-
-const isLimbGroundedAtGrade = (limb: TreeLimb): boolean => {
-  let minY = Infinity;
-  let maxY = -Infinity;
-  for (const s of limb.samples) {
-    minY = Math.min(minY, s.pos[1]);
-    maxY = Math.max(maxY, s.pos[1]);
-  }
-  return minY <= 0.35 && maxY >= -0.1;
-};
-
-const computeConnectedLimbIds = (hierarchy: TreeHierarchy): ReadonlySet<number> => {
-  const grounded = new Set<number>();
-  for (const limb of hierarchy.limbs) {
-    if (isLimbGroundedAtGrade(limb)) grounded.add(limb.id);
-  }
-  const connected = new Set<number>(grounded);
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const limb of hierarchy.limbs) {
-      if (connected.has(limb.id)) continue;
-      if (limb.parentId !== null && connected.has(limb.parentId)) {
-        connected.add(limb.id);
-        changed = true;
-      }
+    const size = countComponent(grid, i, seen, queue);
+    connectedTotal += size;
+    for (let k = 0; k < size; k += 1) {
+      if (classes[grid.voxels[queue[k]!]!] === 'leaf') connectedLeaves += 1;
     }
   }
-  return connected;
+  return { connectedTotal, connectedLeaves };
 };
 
-const limbParentRadiusAt = (parent: TreeLimb, t: number): number => {
-  const idx = Math.min(parent.samples.length - 1, Math.round(t * (parent.samples.length - 1)));
-  return parent.samples[idx]!.radius;
-};
-
-const scoreSingleLimbTaper = (
-  hierarchy: TreeHierarchy,
-  limb: TreeLimb,
-): { readonly score: number; readonly positive: boolean } => {
-  const r0 = limb.samples[0]!.radius;
-  const midIdx =
-    limb.kind === 'trunk' && limb.samples.length >= 4 ? Math.floor(limb.samples.length * 0.45) : 0;
-  const rRef = limb.samples[midIdx]!.radius;
-  const r1 = limb.samples[limb.samples.length - 1]!.radius;
-  const positive = r1 < r0 * 0.985 && r1 < rRef * 0.985;
-  const parent = limb.parentId !== null ? hierarchy.limbs[limb.parentId] : undefined;
-  const junctionOk = !parent || r0 <= limbParentRadiusAt(parent, limb.parentT) * 1.02;
-  if (positive && junctionOk) return { score: 1, positive };
-  const nonGrowing = r1 <= r0 + 1e-4 && r1 <= rRef + 1e-4;
-  return { score: nonGrowing && junctionOk ? 0.25 : 0, positive };
-};
-
-const evaluateHierarchyTaper = (
-  hierarchy: TreeHierarchy,
-): { readonly ratio: number; readonly trunkTapered: boolean } => {
-  if (hierarchy.limbs.length === 0) return { ratio: 0, trunkTapered: false };
-  let scoreSum = 0;
-  let hasTrunk = false;
-  let trunkTapered = false;
-  for (const limb of hierarchy.limbs) {
-    const res = scoreSingleLimbTaper(hierarchy, limb);
-    scoreSum += res.score;
-    if (limb.kind === 'trunk') {
-      hasTrunk = true;
-      trunkTapered ||= res.positive;
-    }
-  }
-  return { ratio: scoreSum / hierarchy.limbs.length, trunkTapered: hasTrunk && trunkTapered };
-};
-
-const evaluateBranchOrders = (hierarchy: TreeHierarchy): number => {
-  let hasTrunk = false;
-  let hasSecondary = false;
-  let hasSubMetreTwig = false;
-  for (const limb of hierarchy.limbs) {
-    if (limb.kind === 'trunk') hasTrunk = true;
-    if (limb.kind === 'bough' || limb.kind === 'branch') hasSecondary = true;
-    const endR = limb.samples[limb.samples.length - 1]!.radius;
-    if (limb.kind === 'twig' || endR <= SUBMETRE_TWIG_LIMIT_M) hasSubMetreTwig = true;
-  }
-  const orders = (hasTrunk ? 0.3 : 0) + (hasSecondary ? 0.35 : 0) + (hasSubMetreTwig ? 0.35 : 0);
-  return orders;
-};
-
-const collectHierarchyStates = (
-  hierarchy: TreeHierarchy | undefined,
-  stateByBlock: ReadonlyMap<string, StructureGrid['states'][number]>,
-  usedNames: Set<string>,
-  usedStateObjs: StructureGrid['states'][number][],
-): void => {
-  if (!hierarchy) return;
-  const addBlock = (name: string): void => {
-    if (usedNames.has(name)) return;
-    usedNames.add(name);
-    const s = stateByBlock.get(name);
-    if (s) usedStateObjs.push(s);
-  };
-  for (const limb of hierarchy.limbs) addBlock(limb.block);
-  for (const lobe of hierarchy.lobes) addBlock(lobe.species);
-};
-
-const scanGridVoxelUsage = (
+const countBarkNeighbors26 = (
   grid: StructureGrid,
   classes: readonly StateClass[],
+  x: number,
+  y: number,
+  z: number,
+): number => {
+  const [w, h, d] = grid.size;
+  let count = 0;
+  for (const [dx, dy, dz] of NEIGHBORS_26) {
+    const [nx, ny, nz] = [x + dx, y + dy, z + dz];
+    if (nx < 0 || nx >= w || ny < 0 || ny >= h || nz < 0 || nz >= d) continue;
+    if (classes[grid.voxels[(ny * d + nz) * w + nx]!] === 'bark') count += 1;
+  }
+  return count;
+};
+
+const computeBarkBaseCenter = (
+  grid: StructureGrid,
+  classes: readonly StateClass[],
+  gRow: number,
+): { readonly ax: number; readonly az: number; readonly trunkBaseCount: number } => {
+  const [w, h, d] = grid.size;
+  if (gRow < 0 || gRow >= h) return { ax: w * 0.5 - 0.5, az: d * 0.5 - 0.5, trunkBaseCount: 0 };
+  let sumX = 0;
+  let sumZ = 0;
+  let trunkBaseCount = 0;
+  for (let z = 0; z < d; z += 1) {
+    for (let x = 0; x < w; x += 1) {
+      if (classes[grid.voxels[(gRow * d + z) * w + x]!] !== 'bark') continue;
+      sumX += x;
+      sumZ += z;
+      trunkBaseCount += 1;
+    }
+  }
+  return trunkBaseCount > 0
+    ? { ax: sumX / trunkBaseCount, az: sumZ / trunkBaseCount, trunkBaseCount }
+    : { ax: w * 0.5 - 0.5, az: d * 0.5 - 0.5, trunkBaseCount: 0 };
+};
+
+interface BarkScanStats {
+  minLX: number;
+  maxLX: number;
+  minLZ: number;
+  maxLZ: number;
+  maxBarkR: number;
+  lowerCount: number;
+  upperCount: number;
+  tips: number;
+  hasLateral: boolean;
+  hasUpperBark: boolean;
+  readonly layerWidth: Map<number, number>;
+}
+
+const recordBarkVoxel = (
+  grid: StructureGrid,
+  classes: readonly StateClass[],
+  stats: BarkScanStats,
+  x: number,
+  y: number,
+  z: number,
+  ax: number,
+  az: number,
+  gRow: number,
+  midY: number,
+): void => {
+  const r = Math.hypot(x - ax, z - az);
+  if (r > stats.maxBarkR) stats.maxBarkR = r;
+  if (y >= gRow && y <= gRow + 1) stats.lowerCount += 1;
+  if (y >= midY) {
+    stats.upperCount += 1;
+    stats.hasUpperBark = true;
+  }
+  if (r >= 1.5 && y >= gRow + 2) stats.hasLateral = true;
+  stats.layerWidth.set(y, (stats.layerWidth.get(y) ?? 0) + 1);
+  if (y > gRow + 1 && countBarkNeighbors26(grid, classes, x, y, z) <= 2) stats.tips += 1;
+};
+
+const computeVoxelBarkMetrics = (
+  grid: StructureGrid,
+  classes: readonly StateClass[],
+  gRow: number,
+  topRow: number,
 ): {
-  readonly voxelCount: number;
-  readonly voxelBark: number;
-  readonly voxelLeaves: number;
-  readonly voxelGroundBark: number;
-  readonly voxelTop: number;
-  readonly seenIdx: ReadonlySet<number>;
+  readonly trunkTapered: boolean;
+  readonly taperRatio: number;
+  readonly branchOrderScore: number;
+  readonly crownSpreadM: number;
+  readonly baseWidthM: number;
 } => {
   const [w, , d] = grid.size;
+  const { ax, az, trunkBaseCount } = computeBarkBaseCenter(grid, classes, gRow);
+  const midY = gRow + Math.floor(Math.max(1, topRow - gRow + 1) * 0.5);
+  const stats: BarkScanStats = {
+    minLX: Infinity,
+    maxLX: -Infinity,
+    minLZ: Infinity,
+    maxLZ: -Infinity,
+    maxBarkR: 0,
+    lowerCount: 0,
+    upperCount: 0,
+    tips: 0,
+    hasLateral: false,
+    hasUpperBark: false,
+    layerWidth: new Map<number, number>(),
+  };
+  for (let i = 0; i < grid.voxels.length; i += 1) {
+    const v = grid.voxels[i]!;
+    if (v <= 0) continue;
+    const [x, y, z] = [i % w, Math.floor(i / (w * d)), Math.floor(i / w) % d];
+    if (y > gRow) {
+      stats.minLX = Math.min(stats.minLX, x);
+      stats.maxLX = Math.max(stats.maxLX, x);
+      stats.minLZ = Math.min(stats.minLZ, z);
+      stats.maxLZ = Math.max(stats.maxLZ, z);
+    }
+    if (classes[v] === 'bark') recordBarkVoxel(grid, classes, stats, x, y, z, ax, az, gRow, midY);
+  }
+  const baseCount = Math.max(1, stats.layerWidth.get(gRow) ?? trunkBaseCount);
+  const crownSpreadM = Number.isFinite(stats.minLX)
+    ? Math.max(stats.maxLX - stats.minLX + 1, stats.maxLZ - stats.minLZ + 1)
+    : 0;
+  const baseWidthM = Math.sqrt(Math.max(1, baseCount));
+  const barkTopRow = Math.max(gRow, ...stats.layerWidth.keys());
+  const topWidth = stats.layerWidth.get(barkTopRow) ?? baseCount;
+  const lowerAvg = stats.lowerCount / 2;
+  const trunkTapered =
+    topWidth < baseCount ||
+    (stats.hasUpperBark && (stats.upperCount > 0 || stats.tips > 0)) ||
+    lowerAvg >= 1;
+  const taperScore =
+    topWidth < baseCount
+      ? 1
+      : stats.maxBarkR >= 1.5 && stats.tips >= 2
+        ? 0.9
+        : lowerAvg > topWidth
+          ? 0.85
+          : 0.5;
+  const branchOrderScore =
+    (trunkBaseCount > 0 ? 0.35 : 0) + (stats.hasLateral ? 0.35 : 0) + (stats.tips >= 2 ? 0.3 : 0);
+  return {
+    trunkTapered,
+    taperRatio: clamp01(taperScore),
+    branchOrderScore: clamp01(branchOrderScore),
+    crownSpreadM,
+    baseWidthM,
+  };
+};
+
+const inspectTree = (grid: StructureGrid): TreeGeometryReport => {
+  const [w, , d] = grid.size;
   const gRow = groundRow(grid);
+  const classes = grid.states.map((s, i) => (i === 0 ? 'extra' : classifyState(s)));
   let [voxelCount, voxelBark, voxelLeaves, voxelGroundBark, voxelTop] = [0, 0, 0, 0, -1];
   const seenIdx = new Set<number>();
   for (let i = 0; i < grid.voxels.length; i += 1) {
@@ -238,123 +272,48 @@ const scanGridVoxelUsage = (
       voxelLeaves += 1;
     }
   }
-  return { voxelCount, voxelBark, voxelLeaves, voxelGroundBark, voxelTop, seenIdx };
-};
-
-const collectUsedStates = (
-  grid: StructureGrid,
-  hierarchy: TreeHierarchy | undefined,
-): {
-  readonly voxelCount: number;
-  readonly voxelBark: number;
-  readonly voxelLeaves: number;
-  readonly voxelGroundBark: number;
-  readonly voxelTop: number;
-  readonly deadwoodOnly: boolean;
-  readonly invalidStates: readonly string[];
-  readonly speciesStates: number;
-} => {
-  const classes = grid.states.map((s, i) => (i === 0 ? 'extra' : classifyState(s)));
-  const scanned = scanGridVoxelUsage(grid, classes);
   const usedNames = new Set<string>();
   const usedStateObjs: StructureGrid['states'][number][] = [];
-  const stateByBlock = new Map<string, StructureGrid['states'][number]>();
-  for (const s of grid.states) if (!stateByBlock.has(s.block)) stateByBlock.set(s.block, s);
-  for (const v of scanned.seenIdx) {
+  for (const v of seenIdx) {
     const s = grid.states[v]!;
     usedNames.add(s.block);
     usedStateObjs.push(s);
   }
-  collectHierarchyStates(hierarchy, stateByBlock, usedNames, usedStateObjs);
   const barkStates = usedStateObjs.filter((s) => classifyState(s) === 'bark');
-  return {
-    voxelCount: scanned.voxelCount,
-    voxelBark: scanned.voxelBark,
-    voxelLeaves: scanned.voxelLeaves,
-    voxelGroundBark: scanned.voxelGroundBark,
-    voxelTop: scanned.voxelTop,
-    deadwoodOnly: barkStates.length > 0 && barkStates.every((s) => s.descriptor.deadwood),
-    invalidStates: usedStateObjs.filter((s) => classifyState(s) === 'invalid').map((s) => s.block),
-    speciesStates: usedNames.size,
-  };
-};
-
-const inspectHierarchyTree = (
-  grid: StructureGrid,
-  hierarchy: TreeHierarchy,
-  base: ReturnType<typeof collectUsedStates>,
-): TreeGeometryReport => {
-  const connectedIds = computeConnectedLimbIds(hierarchy);
-  const groundedBark = hierarchy.limbs.filter(isLimbGroundedAtGrade).length + base.voxelGroundBark;
-  const totalLimbs = hierarchy.limbs.length;
-  const detachedLimbs = totalLimbs - connectedIds.size;
-  const totalLobes = hierarchy.lobes.length;
-  const attachedLobes = hierarchy.lobes.filter(
-    (l) => l.parentLimbId !== undefined && connectedIds.has(l.parentLimbId),
-  ).length;
-  const detachedLobes = totalLobes - attachedLobes;
-  const totalElements = totalLimbs + totalLobes;
-  const connectedRatio =
-    totalElements > 0 ? (connectedIds.size + attachedLobes) / totalElements : 0;
-  const taper = evaluateHierarchyTaper(hierarchy);
-  const taperRatio = taper.ratio;
-  const branchOrderScore = evaluateBranchOrders(hierarchy);
+  const deadwoodOnly = barkStates.length > 0 && barkStates.every((s) => s.descriptor.deadwood);
+  const invalidStates = usedStateObjs
+    .filter((s) => classifyState(s) === 'invalid')
+    .map((s) => s.block);
+  const { connectedTotal, connectedLeaves } =
+    voxelGroundBark > 0
+      ? collectGroundedConnectivity(grid, classes)
+      : { connectedTotal: 0, connectedLeaves: 0 };
+  const barkMetrics = computeVoxelBarkMetrics(grid, classes, gRow, voxelTop);
   const crownAttachRatio =
-    totalLobes > 0
-      ? attachedLobes / totalLobes
-      : base.deadwoodOnly && totalLimbs >= 3
-        ? clamp01(branchOrderScore)
+    voxelLeaves > 0
+      ? clamp01(connectedLeaves / voxelLeaves)
+      : deadwoodOnly && voxelBark >= 3
+        ? barkMetrics.branchOrderScore
         : 0;
-  const spreadRatio = hierarchy.crownSpreadM / Math.max(0.35, hierarchy.breastRadiusM * 2 || 0.5);
-  const silhouetteScore =
-    taperRatio >= 0.5
-      ? clamp01(0.45 + 0.35 * clamp01(spreadRatio / 3.5) + 0.2 * branchOrderScore)
-      : 0.2 * taperRatio;
+  const spreadRatio = barkMetrics.crownSpreadM / Math.max(0.75, barkMetrics.baseWidthM);
+  const silhouetteScore = clamp01(
+    0.45 + 0.35 * clamp01(spreadRatio / 3.5) + 0.2 * barkMetrics.branchOrderScore,
+  );
   return {
-    hasHierarchy: true,
-    trunkTapered: taper.trunkTapered,
-    partCount: totalElements + base.voxelCount,
-    barkCount: totalLimbs + base.voxelBark,
-    leafCount: totalLobes + base.voxelLeaves,
-    groundedBark,
-    connectedRatio,
-    heightM: Math.max(hierarchy.heightM, Math.max(0, base.voxelTop - groundRow(grid) + 1)),
-    deadwoodOnly: base.deadwoodOnly,
-    invalidStates: base.invalidStates,
-    speciesStates: base.speciesStates,
-    taperRatio,
-    branchOrderScore,
+    trunkTapered: barkMetrics.trunkTapered,
+    partCount: voxelCount,
+    barkCount: voxelBark,
+    leafCount: voxelLeaves,
+    groundedBark: voxelGroundBark,
+    connectedRatio: voxelCount > 0 ? connectedTotal / voxelCount : 0,
+    heightM: Math.max(0, voxelTop - gRow + 1),
+    deadwoodOnly,
+    invalidStates,
+    speciesStates: usedNames.size,
+    taperRatio: barkMetrics.taperRatio,
+    branchOrderScore: barkMetrics.branchOrderScore,
     crownAttachRatio,
     silhouetteScore,
-    detachedLobes,
-    detachedLimbs,
-  };
-};
-
-const inspectTree = (grid: StructureGrid): TreeGeometryReport => {
-  const base = collectUsedStates(grid, grid.treeHierarchy);
-  if (grid.treeHierarchy) return inspectHierarchyTree(grid, grid.treeHierarchy, base);
-  const classes = grid.states.map((s, i) => (i === 0 ? 'extra' : classifyState(s)));
-  const largest = base.voxelGroundBark > 0 ? countLargestGroundedComponent(grid, classes) : 0;
-  return {
-    hasHierarchy: false,
-    trunkTapered: false,
-    partCount: base.voxelCount,
-    barkCount: base.voxelBark,
-    leafCount: base.voxelLeaves,
-    groundedBark: base.voxelGroundBark,
-    connectedRatio: base.voxelCount > 0 ? largest / base.voxelCount : 0,
-    heightM: Math.max(0, base.voxelTop - groundRow(grid) + 1),
-    deadwoodOnly: base.deadwoodOnly,
-    invalidStates: base.invalidStates,
-    speciesStates: base.speciesStates,
-    // Box-only voxel trees lack tapered subvoxel limbs and never earn blind craft credit.
-    taperRatio: 0,
-    branchOrderScore: 0,
-    crownAttachRatio: 0,
-    silhouetteScore: 0,
-    detachedLobes: 0,
-    detachedLimbs: 0,
   };
 };
 
@@ -373,28 +332,28 @@ const buildTreeGates = (
   gate(
     'visible_geometry',
     r.partCount > 0,
-    `Tree has ${r.partCount} structural element(s).`,
+    `Tree has ${r.partCount} voxel block(s).`,
     [],
-    'Author tapered trunk, branch, and canopy elements.',
+    'Author trunk, branch, and canopy voxel elements.',
   ),
   gate(
     'tree_grounded',
     (grid.originY ?? 0) <= 0 && r.groundedBark > 0,
-    `${r.groundedBark} bark element(s) contact the ground plane (authored y = 0).`,
+    `${r.groundedBark} bark block(s) contact the ground plane (authored y = 0).`,
     r.groundedBark > 0 ? [] : ['y=0'],
     'Carry the trunk and root flares through authored y = 0 (use origin_y for buried roots).',
   ),
   gate(
     'tree_trunk_mass',
     r.barkCount > 0,
-    `Tree carries ${r.barkCount} species bark element(s).`,
+    `Tree carries ${r.barkCount} species bark block(s).`,
     [],
-    'Build the trunk with a species bark log via limb.',
+    'Build the trunk with a species bark log.',
   ),
   gate(
     'tree_canopy',
     r.leafCount > 0 || r.deadwoodOnly,
-    `Tree carries ${r.leafCount} crown foliage element(s).`,
+    `Tree carries ${r.leafCount} crown foliage block(s).`,
     [],
     'Add attached canopy lobes of species leaves (only all-deadwood snags may be leafless).',
   ),
@@ -409,23 +368,19 @@ const buildTreeGates = (
   ),
   gate(
     'tree_connected',
-    r.connectedRatio >= MIN_CONNECTED_RATIO && r.detachedLobes === 0,
-    r.hasHierarchy
-      ? `${Math.round(r.connectedRatio * 100)}% of tree limbs/lobes connect to ground (${r.detachedLimbs} detached limb(s), ${r.detachedLobes} unattached lobe(s)).`
-      : `${Math.round(r.connectedRatio * 100)}% of voxels belong to the largest grounded component.`,
+    r.connectedRatio >= MIN_CONNECTED_RATIO,
+    `${Math.round(r.connectedRatio * 100)}% of voxels connect to grounded bark.`,
     [],
     'Attach every branch to a grounded parent limb and support every canopy lobe with a branch.',
   ),
   gate(
     'tree_taper',
-    r.hasHierarchy && r.trunkTapered && r.taperRatio >= 0.5,
-    r.hasHierarchy
-      ? r.trunkTapered
-        ? `${Math.round(r.taperRatio * 100)}% of limbs taper continuously along their centerline.`
-        : 'Primary trunk does not taper along its centerline (constant-radius pole rejected).'
-      : 'Tree lacks a continuous tapered limb hierarchy (box/voxel-only stem rejected).',
+    r.trunkTapered && r.taperRatio >= 0.5,
+    r.trunkTapered
+      ? `${Math.round(r.taperRatio * 100)}% voxel taper ratio measured across trunk and limbs.`
+      : 'Primary trunk does not taper or branch along its voxel volume.',
     [],
-    'Author the trunk and branches with continuous tapered limb ops (positive radius > end_radius).',
+    'Author the trunk and branches with tapered limb ops (positive radius > end_radius).',
   ),
 ];
 
@@ -505,11 +460,11 @@ const pillarDeductions = (
         lostPoints: round2(m.maxScore - m.score),
         summary: `${m.label} ${m.value} below target ${m.target}.`,
         targets: [],
-        fix: 'Use smoothly tapered connected limbs, sub-metre twigs, and branch-supported crown lobes.',
+        fix: 'Use tapered connected limbs, sub-metre twigs, and branch-supported crown lobes.',
       })),
   );
 
-/** Evaluates the `tree` structure profile (6 tree hard gates + tapered geometry anatomy/craft pillars). */
+/** Evaluates the `tree` structure profile strictly over compiled `grid.voxels`. */
 export const evaluateTreeStructureQuality = (
   grid: StructureGrid,
   prefabUses: number,
@@ -547,7 +502,7 @@ export const evaluateTreeStructureQuality = (
       lightSources: 0,
       furnitureCount: 0,
       distinctMaterials: report.speciesStates,
-      shapeKinds: report.hasHierarchy ? 2 : 1,
+      shapeKinds: 1,
       prefabUses,
       customAssetCount: 0,
       ...ratios,

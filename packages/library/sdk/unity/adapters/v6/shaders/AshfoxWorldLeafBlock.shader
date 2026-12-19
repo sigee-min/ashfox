@@ -366,12 +366,17 @@ Shader "Ashfox/WorldLeafBlock"
             o.vActorUv = float4(v.texcoord.xy, v.texcoord1.xy);
 // @ashfox:sway-start
             float tSway = _AshfoxEntitySkyExposure >= 0.0 ? 0.0 : v.texcoord1.y;
-            if (tSway > 0.0)
+            if (tSway > 0.0 && _IsOpaque < 0.5)
             {
                 float4x4 floraM = unity_ObjectToWorld;
-                float3 baseWorld = mul(floraM, float4(v.vertex.xyz, 1.0)).xyz;
-                float3 dispGltf = ashfoxFloraWindDisp(v.texcoord1.xy, float2(-baseWorld.x, baseWorld.z), _AshfoxFloraTime, _FloraAmp, _FloraFreq, 1.0);
-                float3 worldDisp = float3(-dispGltf.x, dispGltf.y, dispGltf.z);
+                float3 leafWp = mul(floraM, float4(v.vertex.xyz, 1.0)).xyz;
+                float tW = _AshfoxFloraTime * _FloraFreq;
+                float p1 = dot(leafWp.xz, float2(0.29, 0.21)) + leafWp.y * 0.14;
+                float p2 = dot(leafWp.xz, float2(-0.17, 0.26)) + leafWp.y * 0.09;
+                float gust = sin(tW + p1) * (0.68 + 0.32 * sin(tW * 0.43 + p2));
+                float flutter = 0.22 * sin(tW * 1.85 + dot(leafWp, float3(0.71, 0.53, -0.61)));
+                float wSway = clamp(tSway, 0.0, 0.75) * _FloraAmp;
+                float3 worldDisp = float3((0.82 * gust - 0.57 * flutter) * wSway, 0.12 * flutter * wSway, (0.57 * gust + 0.82 * flutter) * wSway);
                 v.vertex.xyz += ashfoxFloraLocalDisp(worldDisp, float3(floraM._m00, floraM._m10, floraM._m20), float3(floraM._m01, floraM._m11, floraM._m21), float3(floraM._m02, floraM._m12, floraM._m22));
             }
 // @ashfox:sway-end
@@ -461,15 +466,15 @@ Shader "Ashfox/WorldLeafBlock"
             if (_IsOpaque < 0.5 && _AshfoxEntitySkyExposure < 0.0)
             {
                 float3 orientedN = worldN;
-                o.Albedo = albedo * (IN.facing >= 0.0 ? 1.0 : 0.65);
+                o.Albedo = albedo * (IN.facing >= 0.0 ? 1.0 : 0.86);
                 float3 viewDirW = normalize(IN.vViewDir);
                 float3 sunDir = length(_AshfoxSunDir.xyz) > 0.001 ? normalize(_AshfoxSunDir.xyz) : normalize(float3(0.45, 0.78, -0.42));
-                float3 sssHalf = normalize(sunDir + orientedN * 0.45);
+                float3 sssHalf = normalize(sunDir + orientedN * 0.42);
                 float sssRaw = saturate(dot(viewDirW, -sssHalf));
-                float backDot = sssRaw * sssRaw;
-                float wrapSun = saturate(0.35 - 0.65 * dot(orientedN, sunDir));
+                float backDot = pow(sssRaw, 2.2);
+                float wrapSun = saturate(0.45 - 0.55 * dot(orientedN, sunDir));
                 float dayFade = saturate(sunDir.y * 1.5 + 0.2);
-                o.Emission = albedo * _AshfoxSunColor.rgb * (backDot * 0.36 + wrapSun * 0.07) * dayFade;
+                o.Emission = albedo * _AshfoxSunColor.rgb * (backDot * 0.28 + wrapSun * 0.08) * dayFade;
             }
             if (_ActorMaterial > 0.5)
             {

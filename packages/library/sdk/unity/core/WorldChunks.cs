@@ -299,9 +299,9 @@
                 string matName = r.sharedMaterial != null ? AshfoxWorldBatch.NormalizeMaterialName(r.sharedMaterial.name) : "";
                 bool isGround = role == "flora_ground" || matName == "world_flora_mask";
                 if (_sharedBaseArr != null) ApplyTerrainArraysToRenderer(r, _sharedBaseArr, _sharedOrmhArr, _sharedNormArr, AshfoxSdkTuning.PomHeightScale, AshfoxSdkTuning.PomFadeEndM);
-                bool isFlora = (flags & (AshfoxWorldBatch.ScopeFlags.FloraGround | AshfoxWorldBatch.ScopeFlags.LeafShell)) != 0 || (r.sharedMaterial != null && AshfoxWorldBatch.IsFloraMaterialName(r.sharedMaterial.name));
+                bool isFlora = (flags & (AshfoxWorldBatch.ScopeFlags.FloraGround | AshfoxWorldBatch.ScopeFlags.LeafBlock)) != 0 || (r.sharedMaterial != null && AshfoxWorldBatch.IsFloraMaterialName(r.sharedMaterial.name));
                 if (!isFlora) continue;
-                bool isLeafBlock = role == "leaf_shell" || matName == "world_leaf_block";
+                bool isLeafBlock = role == "leaf_block" || matName == "world_leaf_block";
                 bool isScatter = matName == "world_scatter";
                 if (!underInterior && !horizonOrLod2)
                     r.shadowCastingMode = isGround ? UnityEngine.Rendering.ShadowCastingMode.Off : UnityEngine.Rendering.ShadowCastingMode.On;
@@ -336,10 +336,10 @@
                         }
                         if (!isScatter) dst.SetFloat("_Cutoff", 0.5f);
                         var wt = AshfoxSdkTuning.WEATHER_TUNING;
-                        float baseAmp = isGround ? wt.floraGroundAmp : wt.floraCanopyAmp;
+                        float baseAmp = isGround ? wt.floraGroundAmp : (isLeafBlock ? 0.032f : wt.floraCanopyAmp);
                         _floraBaseAmp[dst] = baseAmp;
                         dst.SetFloat("_FloraAmp", Mathf.Clamp(baseAmp * _windSpeed, 0f, wt.floraMaxAmp));
-                        dst.SetFloat("_FloraFreq", isGround ? wt.floraGroundFreq : wt.floraCanopyFreq);
+                        dst.SetFloat("_FloraFreq", isGround ? wt.floraGroundFreq : (isLeafBlock ? 1.05f : wt.floraCanopyFreq));
                         if (dst.HasProperty("_AshfoxHasSkyExposure")) dst.SetFloat("_AshfoxHasSkyExposure", hasSkyExp ? 1f : 0f);
                         _sharedChunkMaterials[floraKey] = dst;
                         _ownedChunkMaterials.Track(dst);

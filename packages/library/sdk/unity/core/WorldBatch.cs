@@ -51,7 +51,7 @@
         }
 
         [Flags]
-        internal enum ScopeFlags { None = 0, InteriorProps = 1, HorizonOrNoShadow = 2, Lod1 = 4, Lod2 = 8, Water = 16, FloraGround = 32, LeafShell = 64 }
+        internal enum ScopeFlags { None = 0, InteriorProps = 1, HorizonOrNoShadow = 2, Lod1 = 4, Lod2 = 8, Water = 16, FloraGround = 32, LeafBlock = 64 }
 
         private static ScopeFlags ApplyMetaFlags(AshfoxNodeMeta m, ScopeFlags f)
         {
@@ -60,7 +60,7 @@
             string role = m.ashfoxRole;
             if (role == "water") f |= ScopeFlags.Water;
             else if (role == "flora_ground") f |= ScopeFlags.FloraGround;
-            else if (role == "leaf_shell") f |= ScopeFlags.LeafShell;
+            else if (role == "leaf_block") f |= ScopeFlags.LeafBlock;
             return f;
         }
 

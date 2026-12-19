@@ -219,7 +219,7 @@ const emitStaticMesh = (
         ? { ashfoxRole: 'structure_shell' as const, ashfoxCastShadow: true }
         : { ashfoxCastShadow: false },
     ],
-    [true, `${id}_leaves`, { ashfoxRole: 'leaf_shell' as const, ashfoxCastShadow: true }],
+    [true, `${id}_leaves`, { ashfoxRole: 'leaf_block' as const, ashfoxCastShadow: true }],
   ];
   for (const [foliage, name, extras] of passes) {
     const compiled = compileBakedVoxelMesh(

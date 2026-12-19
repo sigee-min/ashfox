@@ -34,7 +34,7 @@ import {
 import { FACE_BASIS, isInsideEnclosedRoom, isNearEnclosedRoom } from './lighting';
 import { CARDINALS, DIRS6, northForwardInstanceYaw } from '../spatial';
 import { describeBlockState, type BlockDescriptor, type BlockRenderLayer } from '../tiles';
-import { emitStructureCrownBatch, emitStructureTreeWood } from '../tree/structureTree';
+import { emitVoxelFoliageBatch } from './foliageBatch';
 import type { SurfaceCatalog } from '../../surface/surfaceLookup';
 
 type Vec3Mut = [number, number, number];
@@ -560,33 +560,47 @@ export const buildStructureLodLevels = (
       for (let s = 0; s < sliceLen; s += 1) emitSlice(ctx, dir, dirIdx, s);
     }
     for (let i = 0; i < vol; i += 1) emitNonFull(ctx, vis, i);
-    const woodQuads = emitStructureTreeWood(
+    if (horizon) {
+      for (let i = 0; i < vol; i += 1) {
+        const v = grid.voxels[i]!;
+        if (v <= 0 || !descs[v]!.foliage || grid.customTags[i] !== null) continue;
+        const y = Math.floor(i / ctx.strides[1]);
+        const rem = i - y * ctx.strides[1];
+        const z = Math.floor(rem / w);
+        const x = rem - z * w;
+        const c = emitQuads(ctx, x, y, z, 'opaque', descs[v]!.side, DIRS6);
+        ctx.raw += c;
+        ctx.merged += c;
+      }
+      return {
+        batches: [...ctx.nonRep.values()]
+          .filter((b) => b.indices.length > 0)
+          .map((b) => finalizeBatchDraft(b, grid.originY ?? 0)),
+        textures: {},
+        instances: [],
+        rawFaceCount: ctx.raw,
+        mergedQuadCount: ctx.merged,
+        trimCount: 0,
+      };
+    }
+    const packed = packStructureBatches(
+      ctx.full.batches,
+      ctx.rep,
+      ctx.nonRep.batches,
+      grid,
+      catalog,
+      blockSettings,
+      options?.tileTextureCache,
+    );
+    const crown = emitVoxelFoliageBatch(
+      catalog,
       grid,
       lighting,
-      ctx.nonRep,
-      horizon ? 2 : 1,
+      descs,
       h,
-      horizon,
       blockSettings,
-      catalog,
+      'struct_lod1_leaf_atlas',
     );
-    const packed = horizon
-      ? {
-          batches: [...ctx.nonRep.values()]
-            .filter((b) => b.indices.length > 0)
-            .map((b) => finalizeBatchDraft(b, grid.originY ?? 0)),
-          textures: {},
-        }
-      : packStructureBatches(
-          ctx.full.batches,
-          ctx.rep,
-          ctx.nonRep.batches,
-          grid,
-          catalog,
-          blockSettings,
-          options?.tileTextureCache,
-        );
-    const crown = emitStructureCrownBatch(catalog, grid, lighting, horizon ? 2 : 1, blockSettings);
     const allBatches = crown.batch ? [...packed.batches, crown.batch] : packed.batches;
     return {
       batches: [...allBatches].sort(
@@ -594,8 +608,8 @@ export const buildStructureLodLevels = (
       ),
       textures: crown.batch ? { ...packed.textures, ...crown.textures } : packed.textures,
       instances: buildInstances(grid, lighting, customModels, horizon, hasEnc),
-      rawFaceCount: ctx.raw + woodQuads,
-      mergedQuadCount: ctx.merged + woodQuads,
+      rawFaceCount: ctx.raw + crown.faceCount,
+      mergedQuadCount: ctx.merged + crown.faceCount,
       trimCount: 0,
     };
   };

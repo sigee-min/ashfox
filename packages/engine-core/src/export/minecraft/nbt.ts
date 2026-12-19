@@ -7,9 +7,6 @@ import type { StructureGrid } from '../../compiler/structure/contract';
 import { javaBlockState } from './block';
 import { toBlockState, type BlockState } from '../../project/structure/block';
 import type { BlockCatalog } from '../../compiler/structure/tiles';
-import { worldBlockHash } from '../../math/blockHash';
-import type { TreeLimb } from '../../compiler/structure/tree/limbSample';
-import type { CrownLobe } from '../../compiler/structure/tree/crownLobes';
 
 import {
   TAG_END,
@@ -157,163 +154,6 @@ const reconcileSuspensions = (
   }
 };
 
-const stampLimbSphere = (
-  grid: StructureGrid,
-  bx: number,
-  by: number,
-  bz: number,
-  r: number,
-  state: string,
-  overrides: Map<number, string>,
-): void => {
-  const [w, h, d] = grid.size;
-  const ir = Math.floor(r);
-  const r2 = r * r + 0.35;
-  for (let gy = Math.max(0, by - ir); gy <= Math.min(h - 1, by + ir); gy += 1) {
-    const dy2 = (gy - by) * (gy - by);
-    for (let gz = Math.max(0, bz - ir); gz <= Math.min(d - 1, bz + ir); gz += 1) {
-      const yz2 = dy2 + (gz - bz) * (gz - bz);
-      const base = (gy * d + gz) * w;
-      for (let gx = Math.max(0, bx - ir); gx <= Math.min(w - 1, bx + ir); gx += 1) {
-        if (ir > 0 && (gx - bx) * (gx - bx) + yz2 > r2) continue;
-        if (grid.voxels[base + gx]! <= 0) overrides.set(base + gx, state);
-      }
-    }
-  }
-};
-
-const rasterizeLimbForNbt = (
-  grid: StructureGrid,
-  blocks: BlockCatalog,
-  limb: TreeLimb,
-  overrides: Map<number, string>,
-): void => {
-  const [w, , d] = grid.size;
-  const oy = grid.originY ?? 0;
-  const [hw, hd] = [w * 0.5, d * 0.5];
-  const isBark = grid.states.some((s) => s.block === limb.block && s.descriptor.bark);
-  for (let i = 0; i + 1 < limb.samples.length; i += 1) {
-    const a = limb.samples[i]!;
-    const b = limb.samples[i + 1]!;
-    const prev = limb.samples[Math.max(0, i - 1)]!.pos;
-    const next = limb.samples[Math.min(limb.samples.length - 1, i + 1)]!.pos;
-    const [ax, ay, az] = [
-      Math.abs(next[0] - prev[0]),
-      Math.abs(next[1] - prev[1]),
-      Math.abs(next[2] - prev[2]),
-    ];
-    const axis = ay >= ax && ay >= az ? 'y' : ax >= az ? 'x' : 'z';
-    const state = formatBlockState(
-      javaBlockState(blocks, isBark ? { block: limb.block, axis } : { block: limb.block }),
-    );
-    const len = Math.hypot(b.pos[0] - a.pos[0], b.pos[1] - a.pos[1], b.pos[2] - a.pos[2]);
-    const steps = Math.max(1, Math.ceil(len * 2));
-    for (let s = 0; s <= steps; s += 1) {
-      const f = s / steps;
-      stampLimbSphere(
-        grid,
-        Math.round(a.pos[0] + (b.pos[0] - a.pos[0]) * f + hw - 0.5),
-        Math.round(a.pos[1] + (b.pos[1] - a.pos[1]) * f - oy),
-        Math.round(a.pos[2] + (b.pos[2] - a.pos[2]) * f + hd - 0.5),
-        Math.max(0, a.radius + (b.radius - a.radius) * f - 0.15),
-        state,
-        overrides,
-      );
-    }
-  }
-};
-
-const keepLobeCell = (
-  q: number,
-  density: number,
-  hollow: number,
-  gx: number,
-  gy: number,
-  gz: number,
-  seed: number,
-): boolean => {
-  if (q > 1.32) return false;
-  const roll = (worldBlockHash(gx, gy, gz, seed ^ 0x17) % 100) / 100;
-  return q > 1.0
-    ? roll < density * 0.33
-    : q > 0.56
-      ? roll < density
-      : hollow > 0
-        ? roll >= hollow
-        : true;
-};
-
-const rasterizeLobeForNbt = (
-  grid: StructureGrid,
-  blocks: BlockCatalog,
-  lobe: CrownLobe,
-  protectedAir: ReadonlySet<number>,
-  overrides: Map<number, string>,
-): void => {
-  const [w, h, d] = grid.size;
-  const state = formatBlockState(javaBlockState(blocks, { block: lobe.species }));
-  const cx = lobe.center[0] + w * 0.5 - 0.5;
-  const cy = lobe.center[1] - (grid.originY ?? 0);
-  const cz = lobe.center[2] + d * 0.5 - 0.5;
-  const [rx, ry, rz] = lobe.extent;
-  const [rxS, ryS, rzS] = [Math.max(0.5, rx), Math.max(0.5, ry), Math.max(0.5, rz)];
-  const hollow = grid.crownLobes?.[lobe.lobeIndex]?.hollow ?? 0;
-  const [ex, ey, ez] = [Math.ceil(rx * 1.15), Math.ceil(ry * 1.15), Math.ceil(rz * 1.15)];
-  const lowest = new Map<number, readonly [number, number, number]>();
-  for (
-    let gy = Math.max(0, Math.floor(cy - ey));
-    gy <= Math.min(h - 1, Math.ceil(cy + ey));
-    gy += 1
-  ) {
-    const dy = (gy - cy) / ryS;
-    for (
-      let gz = Math.max(0, Math.floor(cz - ez));
-      gz <= Math.min(d - 1, Math.ceil(cz + ez));
-      gz += 1
-    ) {
-      const dz = (gz - cz) / rzS;
-      const yz2 = dy * dy + dz * dz;
-      const base = (gy * d + gz) * w;
-      for (
-        let gx = Math.max(0, Math.floor(cx - ex));
-        gx <= Math.min(w - 1, Math.ceil(cx + ex));
-        gx += 1
-      ) {
-        const dx = (gx - cx) / rxS;
-        const index = base + gx;
-        if (
-          grid.voxels[index]! > 0 ||
-          protectedAir.has(index) ||
-          overrides.has(index) ||
-          !keepLobeCell(dx * dx + yz2, lobe.density, hollow, gx, gy, gz, grid.seed)
-        ) {
-          continue;
-        }
-        overrides.set(index, state);
-        const colKey = gz * w + gx;
-        const prev = lowest.get(colKey);
-        if (!prev || gy < prev[1]) lowest.set(colKey, [gx, gy, gz]);
-      }
-    }
-  }
-  const droop = Math.round(lobe.droopM);
-  if (droop <= 0) return;
-  for (const [gx, gy, gz] of lowest.values()) {
-    const dx = (gx - cx) / rxS;
-    const dz = (gz - cz) / rzS;
-    if (dx * dx + dz * dz < 0.5) continue;
-    const hash = worldBlockHash(gx, 0, gz, grid.seed ^ 0x29);
-    if (hash % 100 >= 55) continue;
-    const len = 1 + ((hash >>> 8) % droop);
-    for (let k = 1; k <= len && gy - k >= 0; k += 1) {
-      const index = ((gy - k) * d + gz) * w + gx;
-      if (grid.voxels[index]! <= 0 && !protectedAir.has(index) && !overrides.has(index)) {
-        overrides.set(index, state);
-      }
-    }
-  }
-};
-
 interface JigsawBlockEntity {
   readonly stateString: string;
   readonly id: 'minecraft:jigsaw';
@@ -339,12 +179,6 @@ const collectOverrides = (
 } => {
   const overrides = new Map<number, string>();
   const jigsaws = new Map<number, JigsawBlockEntity>();
-  if (grid.treeHierarchy) {
-    const protectedAir = new Set<number>(grid.protectedAirIndices ?? []);
-    for (const limb of grid.treeHierarchy.limbs) rasterizeLimbForNbt(grid, blocks, limb, overrides);
-    for (const lobe of grid.treeHierarchy.lobes)
-      rasterizeLobeForNbt(grid, blocks, lobe, protectedAir, overrides);
-  }
   const roomStateCache = new Map<string, string>();
   for (const room of grid.interiors ?? []) {
     const [ox, oy, oz] = room.input.bounds_from;

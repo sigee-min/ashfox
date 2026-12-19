@@ -424,8 +424,8 @@ const testStructureBlockSettingsCli = async (temp: string): Promise<void> => {
   assert.equal(crownDef.base.width, crownOvr.base.width * 4, 'crown atlas width 128px -> 32px');
   assert.equal(crownDef.base.height, crownOvr.base.height * 4, 'crown atlas height 128px -> 32px');
   assert.notDeepEqual(crownOvr.uvs, crownDef.uvs, 'crown UVs must adjust for tilePx=32');
-  const barkDef = treeDefMats.get('struct_atlas_opaque')!;
-  const barkOvr = treeOvrMats.get('struct_atlas_opaque')!;
+  const barkDef = treeDefMats.get('orchard_tree_atlas_opaque')!;
+  const barkOvr = treeOvrMats.get('orchard_tree_atlas_opaque')!;
   assert.ok(
     barkDef && barkOvr,
     `expected orchard_tree bark atlas, got: ${[...treeDefMats.keys()].join(', ')}`,

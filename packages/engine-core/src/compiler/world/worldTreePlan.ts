@@ -51,21 +51,13 @@ const planNaturalStamp = (
   };
 };
 
-/** World `(dx, dz)` of a variant's local `(lx, lz)` under continuous yaw/scale or prop quarter-turn. */
+/** World `(dx, dz)` of a variant's local `(lx, lz)` under quarter-turn rotation and X mirror. */
 export const placeTreeOffset = (
   plan: BlockStampPlan,
   lx: number,
   lz: number,
 ): readonly [number, number] => {
   const mx = plan.mirrorX ? -lx : lx;
-  if (plan.yawRad !== undefined && plan.variant.hierarchy) {
-    const scale = plan.scale ?? 1;
-    const sx = mx * scale;
-    const sz = lz * scale;
-    const c = Math.cos(plan.yawRad);
-    const s = Math.sin(plan.yawRad);
-    return [sx * c + sz * s, -sx * s + sz * c];
-  }
   const [x, , z] = placementWorldDirection({ facingDeg: plan.rotSteps * 90 }, [mx, 0, lz]);
   return [x, z];
 };
@@ -79,7 +71,7 @@ export const treeChunkMarginM = (product: WorldProduct): number => {
   if (hit !== undefined) return hit;
   let reach = 0;
   for (const variants of Object.values(product.trees ?? {})) {
-    for (const v of variants ?? []) reach = Math.max(reach, Math.ceil(v.maxRadius * 1.16));
+    for (const v of variants ?? []) reach = Math.max(reach, v.maxRadius);
   }
   for (const variants of Object.values(product.naturalProps ?? {})) {
     for (const v of variants ?? []) reach = Math.max(reach, v.maxRadius);
