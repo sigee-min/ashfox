@@ -6,6 +6,14 @@
             {
                 var drop = new HashSet<Renderer>(entry.water);
                 _waterRenderers.RemoveAll(r => r == null || drop.Contains(r));
+                RebuildWaterGrid();
+                if (!_hasWaterGridData)
+                {
+                    PushGlobalFloat("_UnderwaterFactor", 0f);
+                    ApplyUnderwaterOptics(0f);
+                    if (_waterMaterial != null && _waterMaterial.HasProperty("_UnderwaterFactor")) _waterMaterial.SetFloat("_UnderwaterFactor", 0f);
+                    ForEachLiveMaterial(_waterMaterials, m => { if (m.HasProperty("_UnderwaterFactor")) m.SetFloat("_UnderwaterFactor", 0f); });
+                }
             }
             if (entry.flora != null && entry.flora.Count > 0)
             {
