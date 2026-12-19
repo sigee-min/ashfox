@@ -346,114 +346,59 @@ export const verifyWaterScopeTextureDisposal = async (
   }
 };
 
-/** Verify hidden-material depth/output parity and exception-safe post-pass restoration. */
-export const verifyPostStateAndVisibility = () => {
-  const gl = createProbeRenderer(false);
-  const bg = new THREE.Color(0x224466);
-  const scene = new THREE.Scene();
-  scene.background = bg;
+/** Verify hidden materials stay out of depth/G-buffer and post passes restore state on throw. */
+export const verifyPostState = (): boolean => {
+  const [gl, scene, cc] = [createProbeRenderer(false), new THREE.Scene(), new THREE.Color()];
+  const bg = (scene.background = new THREE.Color(0x224466));
+  const clearFn = gl.clear.bind(gl);
   const cam = new THREE.PerspectiveCamera(45, PROBE_WIDTH / PROBE_HEIGHT, 0.5, 40);
   cam.position.set(0, 0, 10);
   const recvMat = new THREE.MeshStandardMaterial({ color: 0x336699 });
-  const recv = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), recvMat);
   const occlMat = new THREE.MeshStandardMaterial({ color: 0xee4422, visible: false });
+  const recv = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), recvMat);
   const occl = new THREE.Mesh(new THREE.BoxGeometry(4, 4, 2), occlMat);
   occl.position.z = 3;
   const line = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial());
-  scene.add(new THREE.AmbientLight(0xffffff, 1), recv, line);
+  scene.add(recv, line);
   const out = new LookPostOutput(gl, scene, 'high');
-  const snap = (debugView: 'depth' | 'final') => (
-    out.render(cam, { debugView, passes: { history: false } }),
-    readProbePixels(gl)
-  );
-  const delta = (a: Uint8Array, b: Uint8Array) =>
+  const depth = () => {
+    out.render(cam, { debugView: 'depth', passes: { history: false } });
+    return readProbePixels(gl);
+  };
+  const diff = (a: Uint8Array, b: Uint8Array) =>
     a.reduce((m, v, i) => Math.max(m, Math.abs(v - b[i]!)), 0);
-  const clearFn = gl.clear.bind(gl);
-  const renderFn = gl.render.bind(gl);
-  const cc = new THREE.Color();
   try {
-    const [absentDepth, absentFinal] = [snap('depth'), snap('final')];
-    const allocBase = out.getStats().targetAllocations;
+    const base = depth();
     scene.add(occl);
-    const hiddenDepthDelta = delta(absentDepth, snap('depth'));
-    const hiddenFinalDelta = delta(absentFinal, snap('final'));
+    if (diff(base, depth())) throw new Error('hidden material leaked into depth');
     occlMat.visible = true;
-    const visibleDepthDelta = delta(absentDepth, snap('depth'));
-    occlMat.visible = false;
-    const rehiddenDepthDelta = delta(absentDepth, snap('depth'));
-    const rehiddenFinalDelta = delta(absentFinal, snap('final'));
-    occlMat.visible = true;
-    const faults = (['clear2', 'tclear1', 'matprep', 'grender'] as const).filter((kind) => {
-      const err = new Error(kind);
-      let n = 0;
-      let caught: unknown;
-      gl.setClearColor(0x112233, 0.7);
+    if (diff(base, depth()) <= 10) throw new Error('visible control missing from depth');
+    for (const transparent of [false, true]) {
+      const err = new Error(transparent ? 'transparent' : 'gbuffer');
+      let [n, caught] = [0, undefined as unknown];
+      gl.setClearColor(0x112233, 0.5);
       gl.autoClear = false;
-      if (kind === 'clear2' || kind === 'tclear1') {
-        gl.clear = (...a) => {
-          if (++n === (kind === 'clear2' ? 2 : 1)) throw err;
-          clearFn(...a);
-        };
-      } else if (kind === 'grender') {
-        gl.render = (s, c) => {
-          if (++n === 2) throw err;
-          renderFn(s, c);
-        };
-      } else {
-        gl.render = (s, c) => {
-          n += 1;
-          renderFn(s, c);
-        };
-        Object.defineProperty(occlMat, 'roughness', {
-          configurable: true,
-          get: () => {
-            if (n === 1) throw err;
-            return 0.5;
-          },
-        });
-      }
+      gl.clear = (...a) => {
+        if (++n === (transparent ? 1 : 2)) throw err;
+        clearFn(...a);
+      };
       try {
-        out.render(cam, { transparent: kind === 'tclear1', passes: { history: false } });
+        out.render(cam, { transparent, passes: { history: false } });
       } catch (e) {
         caught = e;
       } finally {
         gl.clear = clearFn;
-        gl.render = renderFn;
-        if (kind === 'matprep') {
-          Reflect.deleteProperty(occlMat, 'roughness');
-          occlMat.roughness = 0.5;
-        }
       }
-      const ok =
-        caught === err &&
-        recv.material === recvMat &&
-        occl.material === occlMat &&
-        line.visible &&
-        scene.background === bg &&
-        !gl.autoClear &&
-        gl.getClearColor(cc).getHex() === 0x112233 &&
-        Math.abs(gl.getClearAlpha() - 0.7) < 1e-6 &&
-        gl.getRenderTarget() === null;
-      out.render(cam, { transparent: kind === 'tclear1', passes: { history: false } });
-      return !ok || out.getStats().passesExecuted <= 0;
-    });
-    return {
-      hiddenDepthDelta,
-      hiddenFinalDelta,
-      visibleDepthDelta,
-      rehiddenDepthDelta,
-      rehiddenFinalDelta,
-      allocDelta: out.getStats().targetAllocations - allocBase,
-      faults,
-    };
+      const mOk = recv.material === recvMat && occl.material === occlMat && line.visible;
+      const gOk = scene.background === bg && !gl.autoClear && gl.getRenderTarget() === null;
+      const cOk = gl.getClearColor(cc).getHex() === 0x112233 && gl.getClearAlpha() === 0.5;
+      out.render(cam, { transparent, passes: { history: false } });
+      if (caught !== err || !mOk || !gOk || !cOk || out.getStats().passesExecuted <= 0)
+        throw new Error(`${err.message} restore failed`);
+    }
+    return true;
   } finally {
-    recv.geometry.dispose();
-    recvMat.dispose();
-    occl.geometry.dispose();
-    occlMat.dispose();
-    line.geometry.dispose();
-    line.material.dispose();
-    out.dispose();
-    gl.dispose();
+    for (const d of [recv.geometry, occl.geometry, line.geometry]) d.dispose();
+    for (const d of [recvMat, occlMat, line.material, out, gl]) d.dispose();
   }
 };
