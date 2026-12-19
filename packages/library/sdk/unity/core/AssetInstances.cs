@@ -63,6 +63,13 @@
         private static int ReadClipInt(Dictionary<string, object> body, string field) =>
             body.TryGetValue(field, out var v) && v is double d && d == Math.Truncate(d) && d >= int.MinValue && d <= int.MaxValue ? (int)d : 0;
 
+        private static int RequireClipInt(Dictionary<string, object> body, string clipName, string field, int min)
+        {
+            if (!body.TryGetValue(field, out var v) || !AshfoxWorldWire.Whole(v, min) || (double)v > int.MaxValue)
+                throw new FormatException($"Crowd clip '{clipName}'.{field} must be an integer >= {min}.");
+            return (int)(double)v;
+        }
+
         private static Dictionary<string, AshfoxCrowdClip> ReadCrowdClips(Dictionary<string, object> meta)
         {
             var map = new Dictionary<string, AshfoxCrowdClip>();
@@ -70,10 +77,11 @@
             foreach (var pair in clips)
             {
                 if (!(pair.Value is Dictionary<string, object> body)) continue;
-                int fc = ReadClipInt(body, "frameCount");
+                int startRow = RequireClipInt(body, pair.Key, "startRow", 0);
+                int fc = RequireClipInt(body, pair.Key, "frameCount", 1);
                 float dur = body.TryGetValue("durationSeconds", out var dv) && dv is double dd ? (float)dd : 0f;
                 bool isLoop = body.TryGetValue("loop", out var lv) && lv is string ls && ls == "loop";
-                map[pair.Key] = new AshfoxCrowdClip(pair.Key, ReadClipInt(body, "id"), ReadClipInt(body, "startRow"), Math.Max(1, fc), dur, isLoop);
+                map[pair.Key] = new AshfoxCrowdClip(pair.Key, ReadClipInt(body, "id"), startRow, fc, dur, isLoop);
             }
             return map;
         }
@@ -120,9 +128,10 @@
         {
             if (world == null || world.IsDisposed || !_worlds.Contains(world)) throw new ArgumentException("Crowd requires a live owning world", nameof(world));
             var resolved = ResolveCrowdClips(assetId, clips);
+            var validated = AshfoxCrowdBatch.SnapshotClips(resolved, ownsTex ? height : (batTexture != null ? batTexture.height : 0));
             var tex = ownsTex ? LoadBatTexture(batBytes, width, height) : batTexture;
             AshfoxCrowdBatch batch = null;
-            batch = new AshfoxCrowdBatch(tex, ownsTex, mesh, material, subMesh, resolved, capacity, world, () => _crowds.Remove(batch), ResolveNormalScale(assetId));
+            batch = new AshfoxCrowdBatch(tex, ownsTex, mesh, material, subMesh, validated, capacity, world, () => _crowds.Remove(batch), ResolveNormalScale(assetId));
             _crowds.Add(batch); return batch;
         }
 
