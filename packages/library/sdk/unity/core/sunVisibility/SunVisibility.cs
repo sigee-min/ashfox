@@ -1,3 +1,8 @@
+using System;
+using UnityEngine;
+
+namespace Ashfox.Sdk.SunVisibility
+{
     public static class AshfoxSunVisibility
     {
         public readonly struct SunVisibilityTierSpec
@@ -267,3 +272,4 @@
             }
         }
     }
+}

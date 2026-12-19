@@ -11,7 +11,13 @@ import {
 import type { WorldAtmosphereWire } from '../../spec/worldManifest';
 import { threeAdapter, type ThreeCsm, type ThreeSkyEnvironmentBaker } from './adapter';
 import { getWorldLighting } from './worldLights';
-import { SunVisibilityPass } from './sunVisibility/index';
+import {
+  createSunVisUniforms,
+  getWorldSunVisibilityPass,
+  SunVisibilityPass,
+  syncSunVisUniformValues,
+} from './sunVisibility/index';
+import { SUN_VISIBILITY_TIERS } from '../../spec/sunVisibility/index';
 import { WorldCascades } from './worldCascades';
 import { WorldFrameClock } from './worldFrame';
 import {
@@ -336,8 +342,33 @@ export function createAshfoxWorldAtmosphere(
   const qualitySpec: LookQualitySpec = LOOK_QUALITY_TIERS[tier];
   const aerial = createAerialUniforms(tuning);
   let skyVisibleRef: THREE.Mesh | null = null;
-  const sunVis = new SunVisibilityPass(tier, () => Boolean(skyVisibleRef?.visible));
-  const worldMaterialAerial = { ...aerial, ...sunVis.uniforms };
+  let localSunVis: SunVisibilityPass | null = null;
+  let sharedSunVis: SunVisibilityPass | null = null;
+  const sunVisUniforms = createSunVisUniforms(SUN_VISIBILITY_TIERS[tier]);
+  const worldMaterialAerial = { ...aerial, ...sunVisUniforms };
+  const resolveSunVis = (createIfMissing = false): SunVisibilityPass | null => {
+    const registered = worldRoot ? getWorldSunVisibilityPass(worldRoot) : undefined;
+    if (registered) {
+      if (localSunVis) {
+        localSunVis.dispose();
+        localSunVis = null;
+      }
+      if (sharedSunVis !== registered) {
+        sharedSunVis?.setUniformMirror(null);
+        sharedSunVis = registered;
+      }
+      registered.setUniformMirror(sunVisUniforms);
+      return registered;
+    }
+    sharedSunVis?.setUniformMirror(null);
+    sharedSunVis = null;
+    if (!localSunVis && createIfMissing) {
+      localSunVis = new SunVisibilityPass(tier, () => Boolean(skyVisibleRef?.visible));
+      localSunVis.setUniformMirror(sunVisUniforms);
+      localSunVis.attachToGroup(group);
+    }
+    return localSunVis;
+  };
   const skyU = {
     uZenith: uVal(new THREE.Color(tuning.fallbackSkyColor)),
     uHorizon: uVal(new THREE.Color(tuning.fallbackHorizonColor)),
@@ -383,7 +414,6 @@ export function createAshfoxWorldAtmosphere(
   const group = new THREE.Group();
   group.name = 'ashfoxWorldAtmosphere';
   group.add(sky, hemi);
-  sunVis.attachToGroup(group);
   group.visible = false;
   scene.add(group);
   const wTune = options?.wetnessTuning ?? WETNESS_TUNING;
@@ -476,6 +506,8 @@ export function createAshfoxWorldAtmosphere(
   let environmentIntensity = WORLD_SCENE_ENV_BASE;
   const cascades = new WorldCascades();
   const syncSunVisibility = (): void => {
+    const sunVis = resolveSunVis();
+    if (!sunVis) return;
     const wet = wetness.getState();
     const windScale = 1 + wet.rainIntensity * 2;
     sunVis.updateFromAtmosphere(
@@ -496,6 +528,7 @@ export function createAshfoxWorldAtmosphere(
       },
       renderer,
     );
+    syncSunVisUniformValues(sunVisUniforms, sunVis.uniforms);
   };
   const clearEnvBake = (pending: boolean, disposeBaker = false): void => {
     envRT?.dispose();
@@ -644,7 +677,8 @@ export function createAshfoxWorldAtmosphere(
       }
     });
     cascades.reset();
-    if (renderer) sunVis.ensureAtlas(renderer, csm);
+    const sunVis = resolveSunVis(true);
+    if (renderer && sunVis) sunVis.ensureAtlas(renderer, csm);
     syncSunVisibility();
     if (worldRoot && attached) prepareMeshes(worldRoot);
   };
@@ -857,6 +891,7 @@ export function createAshfoxWorldAtmosphere(
   const api: AshfoxWorldAtmosphere = {
     attach(root, camera) {
       worldRoot = root;
+      resolveSunVis(true);
       getWorldLighting(root)?.attachPointShadows(scene);
       fog = null;
       clearEnvBake(true);
@@ -888,7 +923,11 @@ export function createAshfoxWorldAtmosphere(
       fog = null;
       clearEnvBake(false, true);
       skyLut.dispose();
-      sunVis.dispose();
+      sharedSunVis?.detachCsm(csm);
+      sharedSunVis?.setUniformMirror(null);
+      sharedSunVis = null;
+      localSunVis?.dispose();
+      localSunVis = null;
       csm?.remove();
       for (const light of csm?.lights ?? []) light.dispose();
       csm?.dispose();
