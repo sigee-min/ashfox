@@ -88,10 +88,7 @@ export const readCatalogVfxSpec = (
   return { loop: spec.loop, durationSeconds: spec.durationSeconds };
 };
 
-const projectSoundVariantBase = (
-  variant: SoundVariantMeta,
-  file: string,
-): GameSoundVariant => {
+const projectSoundVariantBase = (variant: SoundVariantMeta, file: string): GameSoundVariant => {
   const sampleRate = GAME_WIRE_LIMITS.soundSampleRate;
   if (variant.sampleRate !== sampleRate)
     throw new BuildFailure('pack.source', `${variant.id}: expected ${sampleRate} Hz sound`);
