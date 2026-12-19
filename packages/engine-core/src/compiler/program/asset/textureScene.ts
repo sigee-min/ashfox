@@ -1,0 +1,410 @@
+import {
+  cylinderLocalBounds,
+  distanceToObb,
+  rotateDirByChain,
+  transformPointByChain,
+  worldAabbFromBasis,
+  type TransformLink,
+} from '../../../math/obb';
+import { add3, cross3, scale3, sub3 } from '../../../math/vec3';
+import { cylinderTexelToLocal } from '../../../model/cylinderLayout';
+import type { Vec3 } from '../../../model/identity';
+import { CUBE_FACE_FRAMES } from '../../../model/scene';
+import { MAX_TEXTURE_WORK } from '../../../textures/limits';
+import { forEachRect } from '../../rasterKernel';
+import {
+  fractionToFloat,
+  type InstantiatedAssetIr,
+  type InstantiatedGeometryNode,
+  type InstantiatedGeometryProperty,
+} from './ir';
+import {
+  boxSurfacePoint,
+  readBoundedRatio,
+  sampleBudget,
+  type PatternApplyCtx,
+  type PlaneBasisSpec,
+  type SceneObb,
+  type TextureRegion,
+  type TextureSceneContext,
+} from './textureRaster';
+
+const ZERO3: Vec3 = [0, 0, 0];
+const UNIT_BASIS: readonly [Vec3, Vec3, Vec3] = [
+  [1, 0, 0],
+  [0, 1, 0],
+  [0, 0, 1],
+];
+const CONTACT_PROBE_OFFSET = 0.08;
+const BENT_PROBE_OFFSET = 0.2;
+const BENT_AO_RADIUS = 1.6;
+const SURFACE_COST = 6;
+
+const vecProp = (
+  props: readonly InstantiatedGeometryProperty[],
+  name: string,
+  len: 2 | 3,
+): readonly number[] | null => {
+  const entry = props.find((p) => p.name === name);
+  if (entry?.value.kind !== 'vector' || entry.value.values.length !== len) return null;
+  const nums = entry.value.values.map((v) => fractionToFloat(v.value));
+  return nums.every(Number.isFinite) ? nums : null;
+};
+
+const vec3Prop = (
+  props: readonly InstantiatedGeometryProperty[],
+  name: string,
+  fb = ZERO3,
+): Vec3 => {
+  const nums = vecProp(props, name, 3);
+  return nums ? [nums[0]!, nums[1]!, nums[2]!] : fb;
+};
+
+const scalarProp = (props: readonly InstantiatedGeometryProperty[], name: string, fb: number) => {
+  const entry = props.find((p) => p.name === name);
+  if (entry?.value.kind !== 'number') return fb;
+  const val = fractionToFloat(entry.value.value);
+  return Number.isFinite(val) ? val : fb;
+};
+
+const buildNodeObb = (
+  node: InstantiatedGeometryNode,
+  offset: Vec3,
+  ancestors: readonly TransformLink[],
+): SceneObb | null => {
+  const v3 = (k: string, fb?: Vec3) => vec3Prop(node.properties, k, fb);
+  const sc = (k: string, fb: number) => scalarProp(node.properties, k, fb);
+  let origin: Vec3;
+  let pivot: Vec3;
+  let position: Vec3;
+  let localCenter: Vec3;
+  let half: Vec3;
+  let basis: readonly [Vec3, Vec3, Vec3] = UNIT_BASIS;
+  let planeBasis: PlaneBasisSpec | undefined;
+  let cylinder: SceneObb['cylinder'];
+  if (
+    node.kind === 'cube' ||
+    node.kind === 'taper' ||
+    node.kind === 'wedge' ||
+    node.kind === 'cylinder'
+  ) {
+    const at = add3(v3('at'), offset);
+    let size: Vec3;
+    let inflate = 0;
+    if (node.kind === 'cylinder') {
+      const radius = sc('radius', 1);
+      const radiusTop = sc('radius_top', radius);
+      const height = sc('height', 1);
+      const axis = node.axis ?? 'y';
+      const [from, to] = cylinderLocalBounds(at, radius, radiusTop, height, axis);
+      origin = from;
+      size = sub3(to, from);
+      cylinder = { origin: at, radius, radiusTop, height, sides: sc('sides', 8), axis };
+    } else {
+      origin = at;
+      size = v3('size', [1, 1, 1]);
+      inflate = sc('inflate', 0);
+    }
+    pivot = add3(v3('pivot'), offset);
+    position = v3('offset');
+    localCenter = sub3(
+      [origin[0] + size[0] / 2, origin[1] + size[1] / 2, origin[2] + size[2] / 2],
+      pivot,
+    );
+    half = [size[0] / 2 + inflate, size[1] / 2 + inflate, size[2] / 2 + inflate];
+  } else if (node.kind === 'plane') {
+    const size2 = vecProp(node.properties, 'size', 2);
+    if (size2 === null) return null;
+    origin = v3('at');
+    pivot = v3('pivot');
+    position = add3(origin, offset);
+    const u = v3('u_axis', [1, 0, 0]);
+    const v = v3('v_axis', [0, 1, 0]);
+    const normal = cross3(u, v);
+    half = [size2[0]! / 2, size2[1]! / 2, 0.02];
+    localCenter = add3(
+      add3(scale3(u, half[0] - pivot[0]), scale3(v, half[1] - pivot[1])),
+      scale3(normal, -pivot[2]),
+    );
+    basis = [u, v, normal];
+    planeBasis = { u, v, normal };
+  } else return null;
+  const chain: readonly TransformLink[] = [
+    { origin: add3(pivot, position), rotation: v3('rotate') },
+    ...ancestors,
+  ];
+  const center = transformPointByChain(localCenter, chain);
+  const ax = rotateDirByChain(basis[0], chain);
+  const ay = rotateDirByChain(basis[1], chain);
+  const az = rotateDirByChain(basis[2], chain);
+  return {
+    id: node.id,
+    chartKey: node.surface ? `${node.surface.surface.key}\u0000${node.surface.chart}` : null,
+    origin,
+    pivot,
+    chain,
+    ...(planeBasis ? { planeBasis } : {}),
+    ...(cylinder ? { cylinder } : {}),
+    center,
+    half,
+    ax,
+    ay,
+    az,
+    ...worldAabbFromBasis(center, ax, ay, az, half),
+  };
+};
+
+const collectObbs = (
+  nodes: readonly InstantiatedGeometryNode[],
+  offset: Vec3,
+  ancestors: readonly TransformLink[],
+  out: SceneObb[],
+): void => {
+  for (const node of nodes) {
+    const vis = node.properties.find((p) => p.name === 'visible');
+    if (vis?.value.kind === 'boolean' && !vis.value.value) continue;
+    if (node.kind === 'bone') {
+      const pivot = add3(vec3Prop(node.properties, 'pivot'), offset);
+      collectObbs(
+        node.children,
+        offset,
+        [
+          {
+            origin: add3(pivot, vec3Prop(node.properties, 'at')),
+            rotation: vec3Prop(node.properties, 'rotate'),
+          },
+          ...ancestors,
+        ],
+        out,
+      );
+      continue;
+    }
+    const obb = buildNodeObb(node, offset, ancestors);
+    if (obb !== null) out.push(obb);
+    if (node.children.length > 0) collectObbs(node.children, offset, ancestors, out);
+  }
+};
+
+const localPointAt = (obb: SceneObb, region: TextureRegion, x: number, y: number): Vec3 => {
+  if (obb.planeBasis !== undefined) {
+    const { u, v, normal } = obb.planeBasis;
+    const s = region.density ?? 1;
+    const du = (x + 0.5) / s - obb.pivot[0];
+    const dv = (region.height - 0.5 - y) / s - obb.pivot[1];
+    return [
+      u[0] * du + v[0] * dv - normal[0] * obb.pivot[2],
+      u[1] * du + v[1] * dv - normal[1] * obb.pivot[2],
+      u[2] * du + v[2] * dv - normal[2] * obb.pivot[2],
+    ];
+  }
+  return sub3(add3(obb.origin, boxSurfacePoint(region, x, y)), obb.pivot);
+};
+
+export const buildTextureSceneContext = (ir: InstantiatedAssetIr): TextureSceneContext => {
+  const obbs: SceneObb[] = [];
+  for (const instance of ir.instances) {
+    const o = instance.placement.origin;
+    const offset: Vec3 =
+      instance.placementAuthority === 'socket'
+        ? [fractionToFloat(o[0]), fractionToFloat(o[1]), fractionToFloat(o[2])]
+        : ZERO3;
+    collectObbs(instance.geometry, offset, [], obbs);
+  }
+  const min: [number, number, number] =
+    obbs.length === 0 ? [0, 0, 0] : [Infinity, Infinity, Infinity];
+  const max: [number, number, number] =
+    obbs.length === 0 ? [1, 1, 1] : [-Infinity, -Infinity, -Infinity];
+  const byChart = new Map<string, SceneObb[]>();
+  for (const obb of obbs) {
+    for (let i = 0; i < 3; i += 1) {
+      min[i] = Math.min(min[i]!, obb.aabbMin[i]!);
+      max[i] = Math.max(max[i]!, obb.aabbMax[i]!);
+    }
+    if (obb.chartKey !== null) {
+      let list = byChart.get(obb.chartKey);
+      if (!list) byChart.set(obb.chartKey, (list = []));
+      list.push(obb);
+    }
+  }
+  return {
+    obbs,
+    byChart,
+    boundsMin: min,
+    boundsMax: max,
+    worldPointFor: (chartKey, region, x, y) => {
+      const obb = byChart.get(chartKey)?.[0];
+      if (obb === undefined) return boxSurfacePoint(region, x, y);
+      const local =
+        obb.cylinder !== undefined && obb.planeBasis === undefined
+          ? sub3(
+              cylinderTexelToLocal(
+                obb.cylinder,
+                region.direction ?? 'north',
+                (x + 0.5) / region.width,
+                (y + 0.5) / region.height,
+              ).point,
+              obb.pivot,
+            )
+          : localPointAt(obb, region, x, y);
+      return transformPointByChain(local, obb.chain);
+    },
+  };
+};
+
+const collectAoNeighbors = (
+  owner: SceneObb | undefined,
+  scene: TextureSceneContext | undefined,
+  radius: number,
+  probeOffset: number,
+  hasBack: boolean,
+  regions: readonly TextureRegion[],
+): readonly SceneObb[] | null => {
+  const setup = sampleBudget(regions, SURFACE_COST);
+  if (setup === null) return null;
+  if (setup === 0 || owner === undefined || scene === undefined) return [];
+  const maxNeighbors = Math.floor(
+    (MAX_TEXTURE_WORK - setup) / ((setup / SURFACE_COST) * (hasBack ? 2 : 1)),
+  );
+  const pad = radius + probeOffset;
+  const nearby: SceneObb[] = [];
+  for (const other of scene.obbs) {
+    let skip = other.id === owner.id;
+    for (let i = 0; !skip && i < 3; i += 1)
+      skip =
+        other.aabbMax[i]! < owner.aabbMin[i]! - pad || other.aabbMin[i]! > owner.aabbMax[i]! + pad;
+    if (skip) continue;
+    if (nearby.length === maxNeighbors) return null;
+    nearby.push(other);
+  }
+  return nearby;
+};
+
+const sampleRegionAo = (
+  regions: readonly TextureRegion[],
+  stride: number,
+  owner: SceneObb,
+  probeOffset: number,
+  hasBack: boolean,
+  nearby: readonly SceneObb[],
+  radius: number,
+  write: (idx: number, nearest: number) => void,
+): void => {
+  for (const r of regions) {
+    const dir = r.direction ?? 'north';
+    const isCyl = owner.planeBasis === undefined && owner.cylinder !== undefined;
+    const fn = isCyl
+      ? ZERO3
+      : scale3(
+          rotateDirByChain(
+            owner.planeBasis ? owner.planeBasis.normal : CUBE_FACE_FRAMES[dir].normal,
+            owner.chain,
+          ),
+          probeOffset,
+        );
+    forEachRect(r.x, r.y, r.width, r.height, stride, (x, y, idx) => {
+      let local: Vec3;
+      let [nx, ny, nz] = fn;
+      if (isCyl) {
+        const s = cylinderTexelToLocal(
+          owner.cylinder!,
+          dir,
+          (x + 0.5) / r.width,
+          (y + 0.5) / r.height,
+        );
+        local = sub3(s.point, owner.pivot);
+        [nx, ny, nz] = scale3(rotateDirByChain(s.normal, owner.chain), probeOffset);
+      } else local = localPointAt(owner, r, x, y);
+      const [px, py, pz] = transformPointByChain(local, owner.chain);
+      let nearest = Infinity;
+      for (const other of nearby) {
+        const front = distanceToObb(px + nx, py + ny, pz + nz, other, radius);
+        const dist = hasBack
+          ? Math.min(front, distanceToObb(px - nx, py - ny, pz - nz, other, radius))
+          : front;
+        if (dist < nearest) nearest = dist;
+        if (nearest === 0) break;
+      }
+      write(idx, nearest);
+    });
+  }
+};
+
+export const applyAoPattern = (p: PatternApplyCtx): boolean => {
+  const { statement, entries, chartKey, regions, context, grid, scene, report } = p;
+  const strength = readBoundedRatio(entries.get('strength'), 0.8, 'AO strength', context, report);
+  let radius: number | null = 1.5;
+  const radProp = entries.get('radius');
+  if (radProp !== undefined) {
+    const val = context.evaluate(radProp.value);
+    const num = val?.kind === 'number' ? fractionToFloat(val.value) : NaN;
+    const err =
+      val?.kind !== 'number' || (val.value.unit !== 'unit' && val.value.unit !== 'texel')
+        ? 'AO radius requires a unit or texel scalar.'
+        : !Number.isFinite(num) || num <= 0 || num > 16
+          ? 'AO radius must be positive and at most 16.'
+          : undefined;
+    radius = err ? report.fail(radProp.value.span, 'asset.texture.invalid-pattern', err) : num;
+  }
+  if (strength === null || radius === null) return false;
+  const owner = scene?.byChart.get(chartKey)?.[0];
+  const hasBack = owner?.planeBasis !== undefined;
+  const nearby = collectAoNeighbors(owner, scene, radius, CONTACT_PROBE_OFFSET, hasBack, regions);
+  if (nearby === null)
+    return report.reject(
+      statement.span,
+      'asset.texture-budget',
+      'Contact AO exceeds the bounded work budget.',
+    );
+  if (owner === undefined || nearby.length === 0) return true;
+  sampleRegionAo(
+    regions,
+    grid.width,
+    owner,
+    CONTACT_PROBE_OFFSET,
+    hasBack,
+    nearby,
+    radius,
+    (idx, d) => {
+      if (d >= radius) return;
+      const factor = strength * (1 - d / radius);
+      const step = factor >= 0.55 ? 2 : factor >= 0.2 ? 1 : 0;
+      if (step > grid.ao[idx]!) grid.ao[idx] = step;
+    },
+  );
+  return true;
+};
+
+export const computeBentAoForChart = (
+  chartKey: string,
+  width: number,
+  height: number,
+  regions: readonly TextureRegion[],
+  scene: TextureSceneContext | undefined,
+): Float32Array | undefined => {
+  const owners = scene?.byChart.get(chartKey);
+  if (scene === undefined || owners === undefined || owners.length !== 1) return undefined;
+  const owner = owners[0]!;
+  const nearby = collectAoNeighbors(
+    owner,
+    scene,
+    BENT_AO_RADIUS,
+    BENT_PROBE_OFFSET,
+    false,
+    regions,
+  );
+  if (nearby === null || nearby.length === 0) return undefined;
+  const out = new Float32Array(width * height);
+  sampleRegionAo(
+    regions,
+    width,
+    owner,
+    BENT_PROBE_OFFSET,
+    false,
+    nearby,
+    BENT_AO_RADIUS,
+    (idx, d) => {
+      out[idx] = d >= BENT_AO_RADIUS ? 0 : 1 - d / BENT_AO_RADIUS;
+    },
+  );
+  return out;
+};

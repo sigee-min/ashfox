@@ -1,22 +1,8 @@
-import { clamp01, clampByte } from '@ashfox/internal-contracts';
 import { createLazyValue } from '../../../lazy';
-import {
-  cylinderLocalBounds,
-  distanceToObb,
-  rotateDirByChain,
-  transformPointByChain,
-  worldAabbFromBasis,
-  type TransformLink,
-} from '../../../math/obb';
-import { add3, cross3, scale3, sub3 } from '../../../math/vec3';
-import { cylinderTexelToLocal } from '../../../model/cylinderLayout';
-import type { Vec3 } from '../../../model/identity';
-import { CUBE_FACE_FRAMES } from '../../../model/scene';
 import type { ChartAuthoringTelemetry, GrainMode } from '../../../model/telemetry';
 import type {
   TextureAlphaMask,
   TextureCanvasDetail,
-  TexturePbrMapRaster,
   TexturePbrMaterial,
 } from '../../../model/texture';
 import type {
@@ -24,43 +10,20 @@ import type {
   ProgramTextureChart,
   ProgramTextureGrain,
 } from '../../../project/program/syntax/contract';
-import { PBR_PROPERTY } from '../../../project/program/syntax/contract';
 import { modelSchemas } from '../../../project/program/syntax/modelSchema';
-import { publishReadonly } from '../../../readonlyBuffer';
+import { bakeChartCurvatureMask } from '../../../textures/curvature';
 import {
-  applyCurvaturePbr,
-  bakeChartCurvatureMask,
-  type ChartCurvatureMask,
-} from '../../../textures/curvature';
-import {
-  MAX_TEXTURE_WORK,
   PRESERVE_RASTER_MAX_DETAILS,
   PRESERVE_RASTER_MAX_TOTAL_DETAILS,
 } from '../../../textures/limits';
-import { synthesizeNormalMapRgba, type NormalRegionBounds } from '../../../textures/normalMap';
-import { relativeLuminance } from '../../../textures/oklch';
-import { modelSurfaceField, modelSurfaceRoughness } from '../../../textures/surface/surfaceField';
-import {
-  fillRgbaRect,
-  forEachRect,
-  freezeDetailSpan,
-  groupBy,
-  hasRectMargin,
-  writeRgba,
-} from '../../rasterKernel';
-import {
-  fractionToFloat,
-  type InstantiatedAssetIr,
-  type InstantiatedGeometryNode,
-  type InstantiatedGeometryProperty,
-} from './ir';
+import { freezeDetailSpan, hasRectMargin } from '../../rasterKernel';
+import { synthesizeAtlasPbr, type ChartPbrGridEntry, type ChartPbrSettings } from './texturePbr';
 import {
   applyAoToGrid,
   applyFaceFill,
   applyGrainModes,
   applyRasterPattern,
   applyVoxelTone,
-  boxSurfacePoint,
   copyMirroredFace,
   createPaintGridFactory,
   fill,
@@ -69,45 +32,29 @@ import {
   hashText,
   maskFor,
   properties,
-  readBoundedRatio,
   readGrainModeProperty,
   readInteger,
   roleId,
-  sampleBudget,
   shiftRampTone,
   stampUse,
   type AssetTextureChartPlan,
   type EmitDetail,
-  type FaceDirection,
   type PaintGrid,
   type PaintGridFactory,
   type PaintTone,
   type PaletteRole,
   type PatternApplyCtx,
-  type PlaneBasisSpec,
-  type SceneObb,
   type TextureExpressionContext,
   type TextureRegion,
   type TextureReporter,
   type TextureSceneContext,
   type TextureStamp,
 } from './textureRaster';
+import { applyAoPattern, computeBentAoForChart } from './textureScene';
+import { snapshotChartPreGrain, tonalArea } from './textureTelemetry';
 
 // ── Prepared chart & texture contracts ───────────────────────────────────────────────────────
 
-export interface ChartPbrSettings {
-  readonly roughness: number;
-  readonly metallic: number;
-  readonly roughnessVariation: number;
-  readonly normalStrength?: number;
-  readonly edgeWear: number;
-}
-export const DEFAULT_CHART_PBR: ChartPbrSettings = {
-  roughness: 0.88,
-  metallic: 0.0,
-  roughnessVariation: 0.0,
-  edgeWear: 0.0,
-};
 export interface PreparedChart {
   readonly paintKey: string;
   readonly fillRole: string;
@@ -139,391 +86,6 @@ export interface PreparedTexture {
   readonly defaultSurfaceRole?: string;
 }
 
-// ── Scene OBB index for Contact AO, Bent AO, and model-space gradients ───────────────────────
-
-const ZERO3: Vec3 = [0, 0, 0];
-const UNIT_BASIS: readonly [Vec3, Vec3, Vec3] = [
-  [1, 0, 0],
-  [0, 1, 0],
-  [0, 0, 1],
-];
-
-const vecProp = (
-  props: readonly InstantiatedGeometryProperty[],
-  name: string,
-  len: 2 | 3,
-): readonly number[] | null => {
-  const entry = props.find((p) => p.name === name);
-  if (entry?.value.kind !== 'vector' || entry.value.values.length !== len) return null;
-  const nums = entry.value.values.map((v) => fractionToFloat(v.value));
-  return nums.every(Number.isFinite) ? nums : null;
-};
-
-const vec3Prop = (
-  props: readonly InstantiatedGeometryProperty[],
-  name: string,
-  fallback: Vec3 = ZERO3,
-): Vec3 => {
-  const nums = vecProp(props, name, 3);
-  return nums ? [nums[0]!, nums[1]!, nums[2]!] : fallback;
-};
-
-const scalarProp = (
-  props: readonly InstantiatedGeometryProperty[],
-  name: string,
-  fallback: number,
-): number => {
-  const entry = props.find((p) => p.name === name);
-  if (entry?.value.kind !== 'number') return fallback;
-  const val = fractionToFloat(entry.value.value);
-  return Number.isFinite(val) ? val : fallback;
-};
-
-const buildNodeObb = (
-  node: InstantiatedGeometryNode,
-  offset: Vec3,
-  ancestors: readonly TransformLink[],
-): SceneObb | null => {
-  const chartKey = node.surface ? `${node.surface.surface.key}\u0000${node.surface.chart}` : null;
-  const finish = (
-    origin: Vec3,
-    pivot: Vec3,
-    position: Vec3,
-    rotation: Vec3,
-    localCenter: Vec3,
-    half: Vec3,
-    basis: readonly [Vec3, Vec3, Vec3],
-    planeBasis?: PlaneBasisSpec,
-  ): SceneObb => {
-    const chain: readonly TransformLink[] = [
-      { origin: add3(pivot, position), rotation },
-      ...ancestors,
-    ];
-    const center = transformPointByChain(localCenter, chain);
-    const [ax, ay, az] = [
-      rotateDirByChain(basis[0], chain),
-      rotateDirByChain(basis[1], chain),
-      rotateDirByChain(basis[2], chain),
-    ];
-    return {
-      id: node.id,
-      chartKey,
-      origin,
-      pivot,
-      chain,
-      ...(planeBasis ? { planeBasis } : {}),
-      center,
-      half,
-      ax,
-      ay,
-      az,
-      ...worldAabbFromBasis(center, ax, ay, az, half),
-    };
-  };
-  const v3 = (k: string, fb?: Vec3) => vec3Prop(node.properties, k, fb);
-  const sc = (k: string, fb: number) => scalarProp(node.properties, k, fb);
-  const makeBox = (origin: Vec3, size: Vec3, inflate: number): SceneObb => {
-    const pivot = add3(v3('pivot'), offset);
-    return finish(
-      origin,
-      pivot,
-      v3('offset'),
-      v3('rotate'),
-      sub3([origin[0] + size[0] / 2, origin[1] + size[1] / 2, origin[2] + size[2] / 2], pivot),
-      [size[0] / 2 + inflate, size[1] / 2 + inflate, size[2] / 2 + inflate],
-      UNIT_BASIS,
-    );
-  };
-  if (node.kind === 'cube' || node.kind === 'taper' || node.kind === 'wedge')
-    return makeBox(add3(v3('at'), offset), v3('size', [1, 1, 1]), sc('inflate', 0));
-  if (node.kind === 'cylinder') {
-    const org = add3(v3('at'), offset);
-    const radius = sc('radius', 1);
-    const radiusTop = sc('radius_top', radius);
-    const height = sc('height', 1);
-    const axis = node.axis ?? 'y';
-    const [from, to] = cylinderLocalBounds(org, radius, radiusTop, height, axis);
-    return {
-      ...makeBox(from, sub3(to, from), 0),
-      cylinder: { origin: org, radius, radiusTop, height, sides: sc('sides', 8), axis },
-    };
-  }
-  if (node.kind !== 'plane') return null;
-  const size2 = vecProp(node.properties, 'size', 2);
-  if (size2 === null) return null;
-  const [rawOrigin, pivot] = [v3('at'), v3('pivot')];
-  const [u, v] = [v3('u_axis', [1, 0, 0]), v3('v_axis', [0, 1, 0])];
-  const normal = cross3(u, v);
-  const half: Vec3 = [size2[0]! / 2, size2[1]! / 2, 0.02];
-  return finish(
-    rawOrigin,
-    pivot,
-    add3(rawOrigin, offset),
-    v3('rotate'),
-    add3(
-      add3(scale3(u, half[0] - pivot[0]), scale3(v, half[1] - pivot[1])),
-      scale3(normal, -pivot[2]),
-    ),
-    half,
-    [u, v, normal],
-    { u, v, normal },
-  );
-};
-
-const collectObbs = (
-  nodes: readonly InstantiatedGeometryNode[],
-  offset: Vec3,
-  ancestors: readonly TransformLink[],
-  out: SceneObb[],
-): void => {
-  for (const node of nodes) {
-    const vis = node.properties.find((p) => p.name === 'visible');
-    if (vis?.value.kind === 'boolean' && !vis.value.value) continue;
-    if (node.kind === 'bone') {
-      const pivot = add3(vec3Prop(node.properties, 'pivot'), offset);
-      collectObbs(
-        node.children,
-        offset,
-        [
-          {
-            origin: add3(pivot, vec3Prop(node.properties, 'at')),
-            rotation: vec3Prop(node.properties, 'rotate'),
-          },
-          ...ancestors,
-        ],
-        out,
-      );
-      continue;
-    }
-    const obb = buildNodeObb(node, offset, ancestors);
-    if (obb !== null) out.push(obb);
-    if (node.children.length > 0) collectObbs(node.children, offset, ancestors, out);
-  }
-};
-
-const texelSurfaceAndNormal = (
-  obb: SceneObb,
-  region: TextureRegion,
-  x: number,
-  y: number,
-): Readonly<{ readonly point: Vec3; readonly normal: Vec3 }> => {
-  if (obb.planeBasis !== undefined) {
-    const { u, v, normal } = obb.planeBasis;
-    const s = region.density ?? 1;
-    const local = add3(
-      add3(
-        scale3(u, (x + 0.5) / s - obb.pivot[0]),
-        scale3(v, (region.height - 0.5 - y) / s - obb.pivot[1]),
-      ),
-      scale3(normal, -obb.pivot[2]),
-    );
-    return {
-      point: transformPointByChain(local, obb.chain),
-      normal: rotateDirByChain(normal, obb.chain),
-    };
-  }
-  const dir = region.direction ?? 'north';
-  if (obb.cylinder !== undefined) {
-    const surface = cylinderTexelToLocal(
-      obb.cylinder,
-      dir,
-      (x + 0.5) / region.width,
-      (y + 0.5) / region.height,
-    );
-    return {
-      point: transformPointByChain(sub3(surface.point, obb.pivot), obb.chain),
-      normal: rotateDirByChain(surface.normal, obb.chain),
-    };
-  }
-  return {
-    point: transformPointByChain(
-      sub3(add3(obb.origin, boxSurfacePoint(region, x, y)), obb.pivot),
-      obb.chain,
-    ),
-    normal: rotateDirByChain(CUBE_FACE_FRAMES[dir].normal, obb.chain),
-  };
-};
-
-export const buildTextureSceneContext = (ir: InstantiatedAssetIr): TextureSceneContext => {
-  const obbs: SceneObb[] = [];
-  for (const instance of ir.instances) {
-    const o = instance.placement.origin;
-    const offset: Vec3 =
-      instance.placementAuthority === 'socket'
-        ? [fractionToFloat(o[0]), fractionToFloat(o[1]), fractionToFloat(o[2])]
-        : ZERO3;
-    collectObbs(instance.geometry, offset, [], obbs);
-  }
-  const min: [number, number, number] =
-    obbs.length === 0 ? [0, 0, 0] : [Infinity, Infinity, Infinity];
-  const max: [number, number, number] =
-    obbs.length === 0 ? [1, 1, 1] : [-Infinity, -Infinity, -Infinity];
-  for (const obb of obbs) {
-    for (let i = 0; i < 3; i += 1) {
-      min[i] = Math.min(min[i]!, obb.aabbMin[i]!);
-      max[i] = Math.max(max[i]!, obb.aabbMax[i]!);
-    }
-  }
-  const byChart = groupBy(
-    obbs.filter((obb): obb is SceneObb & { readonly chartKey: string } => obb.chartKey !== null),
-    (obb) => obb.chartKey,
-  );
-  return {
-    obbs,
-    byChart,
-    boundsMin: min,
-    boundsMax: max,
-    worldPointFor: (chartKey, region, x, y) => {
-      const obb = byChart.get(chartKey)?.[0];
-      return obb === undefined
-        ? boxSurfacePoint(region, x, y)
-        : texelSurfaceAndNormal(obb, region, x, y).point;
-    },
-  };
-};
-
-// ── Contact AO & Bent AO ─────────────────────────────────────────────────────────────────────
-
-const CONTACT_PROBE_OFFSET = 0.08;
-const BENT_PROBE_OFFSET = 0.2;
-const SURFACE_COST = 6;
-
-const collectAoNeighbors = (
-  owner: SceneObb | undefined,
-  scene: TextureSceneContext | undefined,
-  radius: number,
-  regions: readonly TextureRegion[],
-  mode: 'contact' | 'bent',
-): readonly SceneObb[] | null => {
-  const setup = sampleBudget(regions, SURFACE_COST);
-  if (setup === null) return null;
-  if (setup === 0 || owner === undefined || scene === undefined) return [];
-  const probes = mode === 'contact' && owner.planeBasis !== undefined ? 2 : 1;
-  const maxNeighbors = Math.floor((MAX_TEXTURE_WORK - setup) / ((setup / SURFACE_COST) * probes));
-  const pad = radius + (mode === 'contact' ? CONTACT_PROBE_OFFSET : BENT_PROBE_OFFSET);
-  const nearby: SceneObb[] = [];
-  for (const other of scene.obbs) {
-    if (
-      other.id === owner.id ||
-      other.aabbMax[0] < owner.aabbMin[0] - pad ||
-      other.aabbMin[0] > owner.aabbMax[0] + pad ||
-      other.aabbMax[1] < owner.aabbMin[1] - pad ||
-      other.aabbMin[1] > owner.aabbMax[1] + pad ||
-      other.aabbMax[2] < owner.aabbMin[2] - pad ||
-      other.aabbMin[2] > owner.aabbMax[2] + pad
-    )
-      continue;
-    if (nearby.length === maxNeighbors) return null;
-    nearby.push(other);
-  }
-  return nearby;
-};
-
-const sampleRegionAo = (
-  regions: readonly TextureRegion[],
-  stride: number,
-  owner: SceneObb,
-  probeOffset: number,
-  hasBack: boolean,
-  nearby: readonly SceneObb[],
-  radius: number,
-  write: (idx: number, nearest: number) => void,
-): void => {
-  for (const r of regions) {
-    forEachRect(r.x, r.y, r.width, r.height, stride, (x, y, idx) => {
-      const { point, normal } = texelSurfaceAndNormal(owner, r, x, y);
-      const [px, py, pz] = point;
-      const [nx, ny, nz] = [
-        normal[0] * probeOffset,
-        normal[1] * probeOffset,
-        normal[2] * probeOffset,
-      ];
-      let nearest = Infinity;
-      for (const other of nearby) {
-        const front = distanceToObb(px + nx, py + ny, pz + nz, other, radius);
-        const dist = hasBack
-          ? Math.min(front, distanceToObb(px - nx, py - ny, pz - nz, other, radius))
-          : front;
-        if (dist < nearest) nearest = dist;
-        if (nearest === 0) break;
-      }
-      write(idx, nearest);
-    });
-  }
-};
-
-const applyAoPattern = (p: PatternApplyCtx): boolean => {
-  const { statement, entries, chartKey, regions, context, grid, scene, report } = p;
-  const strength = readBoundedRatio(entries.get('strength'), 0.8, 'AO strength', context, report);
-  let radius: number | null = 1.5;
-  const radProp = entries.get('radius');
-  if (radProp !== undefined) {
-    const val = context.evaluate(radProp.value);
-    const num = val?.kind === 'number' ? fractionToFloat(val.value) : NaN;
-    if (val?.kind !== 'number' || (val.value.unit !== 'unit' && val.value.unit !== 'texel'))
-      radius = report.fail(
-        radProp.value.span,
-        'asset.texture.invalid-pattern',
-        'AO radius requires a unit or texel scalar.',
-      );
-    else
-      radius =
-        !Number.isFinite(num) || num <= 0 || num > 16
-          ? report.fail(
-              radProp.value.span,
-              'asset.texture.invalid-pattern',
-              'AO radius must be positive and at most 16.',
-            )
-          : num;
-  }
-  if (strength === null || radius === null) return false;
-  const owner = scene?.byChart.get(chartKey)?.[0];
-  const nearby = collectAoNeighbors(owner, scene, radius, regions, 'contact');
-  if (nearby === null)
-    return report.reject(
-      statement.span,
-      'asset.texture-budget',
-      'Contact AO exceeds the bounded work budget.',
-    );
-  if (owner === undefined || nearby.length === 0) return true;
-  sampleRegionAo(
-    regions,
-    grid.width,
-    owner,
-    CONTACT_PROBE_OFFSET,
-    owner.planeBasis !== undefined,
-    nearby,
-    radius,
-    (idx, d) => {
-      if (d >= radius) return;
-      const factor = strength * (1 - d / radius);
-      const step = factor >= 0.55 ? 2 : factor >= 0.2 ? 1 : 0;
-      if (step > grid.ao[idx]!) grid.ao[idx] = step;
-    },
-  );
-  return true;
-};
-
-const computeBentAoForChart = (
-  chartKey: string,
-  width: number,
-  height: number,
-  regions: readonly TextureRegion[],
-  scene: TextureSceneContext | undefined,
-): Float32Array | undefined => {
-  const owners = scene?.byChart.get(chartKey);
-  if (scene === undefined || owners === undefined || owners.length !== 1) return undefined;
-  const owner = owners[0]!;
-  const radius = 1.6;
-  const nearby = collectAoNeighbors(owner, scene, radius, regions, 'bent');
-  if (nearby === null || nearby.length === 0) return undefined;
-  const out = new Float32Array(width * height);
-  sampleRegionAo(regions, width, owner, BENT_PROBE_OFFSET, false, nearby, radius, (idx, d) => {
-    out[idx] = d >= radius ? 0 : 1 - d / radius;
-  });
-  return out;
-};
-
 // ── Gutter bleed & cutout masks ──────────────────────────────────────────────────────────────
 
 const isCutoutChart = (chart: PreparedChart, backgroundAlpha: 0 | 255): boolean =>
@@ -547,15 +109,13 @@ const emitGutterAlphaMasks = (
     !hasRectMargin(ox, oy, w, h, atlasWidth, atlasHeight)
   )
     return true;
+  const horiz = '0'.repeat(w + 2);
+  const vert = '0'.repeat(h);
   return (
-    [
-      ['gtop', ox - 1, oy - 1, w + 2, 1],
-      ['gbot', ox - 1, oy + h, w + 2, 1],
-      ['gl', ox - 1, oy, 1, h],
-      ['gr', ox + w, oy, 1, h],
-    ] as const
-  ).every(([tag, mx, my, mw, mh]) =>
-    emit(maskFor(`${id}:${tag}`, [mx, my], mw, mh, '0'.repeat(mw * mh))),
+    emit(maskFor(`${id}:gtop`, [ox - 1, oy - 1], w + 2, 1, horiz)) &&
+    emit(maskFor(`${id}:gbot`, [ox - 1, oy + h], w + 2, 1, horiz)) &&
+    emit(maskFor(`${id}:gl`, [ox - 1, oy], 1, h, vert)) &&
+    emit(maskFor(`${id}:gr`, [ox + w, oy], 1, h, vert))
   );
 };
 
@@ -628,350 +188,6 @@ const createChartDetailEmitter = (
       emitRow(bottomRow, oy + h, 'bottom') &&
       emitCol(leftColors, ox - 1, 'left') &&
       emitCol(rightColors, ox + w, 'right'),
-  };
-};
-
-// ── Tonal area & pre-grain telemetry ─────────────────────────────────────────────────────────
-
-interface TonalBand {
-  role: number;
-  luma: number;
-  samples: number;
-  patches: number;
-  area: number;
-}
-type TonalBands = Map<number, TonalBand>;
-
-const recordTonalBand = (
-  bands: TonalBands,
-  grid: PaintGrid,
-  i: number,
-  interior: boolean,
-  covered: Uint8Array,
-  bit: number,
-  sides?: Uint8Array,
-): void => {
-  const role = grid.values[i]!;
-  const palette = grid.roles[role];
-  if (palette?.kind !== 'ramp') return;
-  const tone = grid.tones[i]!;
-  const key = role * 5 + tone;
-  let band = bands.get(key);
-  if (!band) {
-    band = { role, luma: relativeLuminance(palette.tones[tone]!), samples: 0, patches: 0, area: 0 };
-    bands.set(key, band);
-  }
-  band.samples += 1;
-  if (!interior) return;
-  const indices = [i, i + 1, i + grid.width, i + grid.width + 1];
-  for (const j of indices)
-    if (grid.values[j] !== role || grid.tones[j] !== tone || sides?.[j] !== sides?.[i]) return;
-  band.patches += 1;
-  for (const j of indices) {
-    if ((covered[j]! & bit) === 0) band.area += 1;
-    covered[j] = covered[j]! | bit;
-  }
-};
-
-const supportedTonalArea = (left: TonalBands, right = left): number => {
-  let total = 0;
-  for (const b of left.values()) total += b.samples;
-  if (left !== right) for (const b of right.values()) total += b.samples;
-  const isDense = (b: TonalBand) => b.patches / b.samples > (b.samples / total) ** 3 + 0.04;
-  const candidates = [...right.values()].filter(isDense);
-  let support = 0;
-  for (const a of left.values()) {
-    if (!isDense(a)) continue;
-    for (const b of candidates) {
-      if ((left === right || a.role !== b.role) && Math.abs(a.luma - b.luma) >= 0.035)
-        support = Math.max(support, Math.min(a.area, b.area));
-    }
-  }
-  return support;
-};
-
-const tonalArea = (
-  grid: PaintGrid,
-  regions: readonly TextureRegion[],
-  sides?: Uint8Array,
-): number => {
-  const covered = new Uint8Array(grid.values.length);
-  const roles: TonalBands[] = grid.roles.map(() => new Map());
-  let gradients = 0;
-  for (const r of regions) {
-    const [start, end]: [TonalBands, TonalBands] = [new Map(), new Map()];
-    forEachRect(r.x, r.y, r.width, r.height, grid.width, (x, y, i) => {
-      const interior = x + 1 < r.width && y + 1 < r.height;
-      recordTonalBand(roles[grid.values[i]!]!, grid, i, interior, covered, 1);
-      if (sides?.[i])
-        recordTonalBand(sides[i] === 1 ? start : end, grid, i, interior, covered, 2, sides);
-    });
-    gradients += supportedTonalArea(start, end);
-  }
-  let within = 0;
-  for (const bands of roles) within += supportedTonalArea(bands);
-  return Math.max(within, gradients);
-};
-
-const snapshotChartPreGrain = (
-  id: string,
-  layout: 'box' | 'flat',
-  grid: PaintGrid,
-  regions: readonly TextureRegion[],
-  baseRoleId: number,
-  modeFor: (region: TextureRegion) => GrainMode,
-): Omit<ChartAuthoringTelemetry, 'tonalArea'> => {
-  const counts: [number, number, number, number] = [0, 0, 0, 0];
-  const roles = new Set<number>();
-  const regionGrainModes: Record<string, GrainMode> = {};
-  const faceSymmetry: Record<string, number> = {};
-  for (const r of regions) {
-    const key: FaceDirection | 'flat' = r.direction ?? 'flat';
-    regionGrainModes[key] = modeFor(r);
-    let [symTotal, symMatched] = [0, 0];
-    if (r.width > 1) {
-      forEachRect(r.x, r.y, Math.floor(r.width / 2), r.height, grid.width, (x, y, leftIdx) => {
-        const rightIdx = (r.y + y) * grid.width + r.x + (r.width - 1 - x);
-        const [lVal, rVal] = [grid.values[leftIdx]!, grid.values[rightIdx]!];
-        if (lVal === 0 && rVal === 0) return;
-        symTotal += 1;
-        if (lVal === rVal && grid.tones[leftIdx] === grid.tones[rightIdx]) symMatched += 1;
-      });
-    }
-    faceSymmetry[key] = symTotal === 0 ? 1 : symMatched / symTotal;
-    forEachRect(r.x, r.y, r.width, r.height, grid.width, (_x, _y, idx) => {
-      const role = grid.values[idx]!;
-      if (role === 0) return;
-      counts[0] += 1;
-      roles.add(role);
-      const hasAo = grid.ao[idx]! > 0;
-      if (hasAo) counts[2] += 1;
-      if (grid.fixed[idx] !== 0) counts[3] += 1;
-      if (role !== baseRoleId || hasAo) counts[1] += 1;
-    });
-  }
-  return {
-    id,
-    layout,
-    visibleTexels: counts[0],
-    authoredDeltaTexels: counts[1],
-    aoTexels: counts[2],
-    protectedTexels: counts[3],
-    distinctRoles: roles.size,
-    regionGrainModes,
-    faceSymmetry,
-  };
-};
-
-// ── PBR reading & atlas synthesis ────────────────────────────────────────────────────────────
-
-interface ChartPbrGridEntry {
-  readonly origin: readonly [number, number];
-  readonly width: number;
-  readonly height: number;
-  readonly pbr: ChartPbrSettings;
-  readonly grid: PaintGrid;
-  readonly regions: readonly TextureRegion[];
-  readonly regionGrainModes: readonly GrainMode[];
-  readonly seed?: number;
-  readonly autoPacked?: boolean;
-  readonly isCutout?: boolean;
-  readonly curvature?: ChartCurvatureMask;
-}
-
-const GRAIN_NORMAL_DEFAULT: Readonly<Record<GrainMode, number>> = {
-  clustered: 0.3,
-  wood: 0.26,
-  brushed: 0.26,
-  fur: 0.26,
-  cloth: 0.24,
-  soft: 0.1,
-  none: 0,
-};
-
-const PBR_FIELDS = [
-  [PBR_PROPERTY.roughness, 'roughness'],
-  [PBR_PROPERTY.metallic, 'metallic'],
-  [PBR_PROPERTY.roughnessVariation, 'roughnessVariation'],
-  [PBR_PROPERTY.edgeWear, 'edgeWear'],
-  [PBR_PROPERTY.normalStrength, 'normalStrength'],
-] as const;
-
-export const readPbrProperties = (
-  entries: ReadonlyMap<string, ProgramProperty>,
-  defaults: ChartPbrSettings,
-  context: TextureExpressionContext,
-  report: TextureReporter,
-): ChartPbrSettings | null => {
-  const out: { -readonly [K in keyof ChartPbrSettings]: ChartPbrSettings[K] } = { ...defaults };
-  let ok = true;
-  for (const [key, field] of PBR_FIELDS) {
-    const val = readBoundedRatio(entries.get(key), defaults[field], 'PBR', context, report);
-    if (val === null) ok = false;
-    else if (val !== undefined) out[field] = val;
-  }
-  return ok ? out : null;
-};
-
-const fillOrmRect = (
-  orm: Uint8Array,
-  stride: number,
-  rect: readonly [number, number, number, number],
-  pbr: ChartPbrSettings,
-): void =>
-  fillRgbaRect(
-    orm,
-    stride,
-    rect,
-    255,
-    clampByte(pbr.roughness * 255),
-    clampByte(pbr.metallic * 255),
-    255,
-  );
-
-const extrudePbrBorder = (
-  rgba: Uint8Array,
-  atlasWidth: number,
-  atlasHeight: number,
-  entry: ChartPbrGridEntry,
-): void => {
-  const [ox, oy] = entry.origin;
-  const { width: w, height: h } = entry;
-  if (!entry.autoPacked || entry.isCutout || !hasRectMargin(ox, oy, w, h, atlasWidth, atlasHeight))
-    return;
-  for (let dy = -1; dy <= h; dy += 1) {
-    const sy = Math.max(0, Math.min(h - 1, dy));
-    for (let dx = -1; dx <= w; dx += 1) {
-      if (dy >= 0 && dy < h && dx >= 0 && dx < w) continue;
-      const sx = Math.max(0, Math.min(w - 1, dx));
-      const src = ((oy + sy) * atlasWidth + (ox + sx)) * 4;
-      rgba.copyWithin(((oy + dy) * atlasWidth + (ox + dx)) * 4, src, src + 4);
-    }
-  }
-};
-
-const applyPbrEntry = (
-  width: number,
-  height: number,
-  entry: ChartPbrGridEntry,
-  orm: Uint8Array | undefined,
-  ormAo: boolean,
-  normalRegions: NormalRegionBounds[],
-  heights: Float32Array | undefined,
-): Float32Array | undefined => {
-  const [ox, oy] = entry.origin;
-  const metallicByte = clampByte(entry.pbr.metallic * 255);
-  if (orm) fillOrmRect(orm, width, [ox, oy, entry.width, entry.height], entry.pbr);
-  for (let i = 0; i < entry.regions.length; i += 1) {
-    const region = entry.regions[i]!;
-    const grain = entry.regionGrainModes[i] ?? 'none';
-    const strength = entry.pbr.normalStrength ?? (ormAo ? GRAIN_NORMAL_DEFAULT[grain] : 0);
-    if (strength > 0) {
-      heights ??= new Float32Array(width * height).fill(0.5);
-      normalRegions.push({
-        x: ox + region.x,
-        y: oy + region.y,
-        width: region.width,
-        height: region.height,
-        strength,
-      });
-    }
-    if (!orm && strength <= 0) continue;
-    const span = 16 * (region.density ?? 1);
-    const sampleH =
-      strength > 0 || (orm && entry.pbr.roughnessVariation > 0)
-        ? modelSurfaceField(grain, entry.seed ?? 0)
-        : () => 0.5;
-    forEachRect(
-      ox + region.x,
-      oy + region.y,
-      region.width,
-      region.height,
-      width,
-      (lx, ly, atlasIdx) => {
-        const [gx, gy] = [region.x + lx, region.y + ly];
-        const h = clamp01(sampleH((gx + 0.5) / span, (gy + 0.5) / span));
-        if (strength > 0 && heights) heights[atlasIdx] = h;
-        if (!orm) return;
-        const src = gy * entry.width + gx;
-        const varied =
-          entry.pbr.roughnessVariation > 0
-            ? modelSurfaceRoughness(entry.pbr.roughness, h, entry.pbr.roughnessVariation)
-            : entry.pbr.roughness;
-        const aoByte = ormAo ? ([255, 196, 140][entry.grid.ao[src] ?? 0] ?? 140) : 255;
-        const curved = applyCurvaturePbr(
-          varied,
-          aoByte,
-          entry.curvature?.convex[src] ?? 0,
-          entry.curvature?.concave[src] ?? 0,
-          entry.pbr.edgeWear,
-        );
-        writeRgba(
-          orm,
-          atlasIdx * 4,
-          curved.aoByte,
-          clampByte(curved.roughness * 255),
-          metallicByte,
-          255,
-        );
-      },
-    );
-  }
-  if (orm) extrudePbrBorder(orm, width, height, entry);
-  return heights;
-};
-
-const synthesizeAtlasPbr = (
-  width: number,
-  height: number,
-  entries: readonly ChartPbrGridEntry[],
-  defaults: ChartPbrSettings,
-  renderMode: 'default' | 'emissive' = 'default',
-): TexturePbrMaterial | undefined => {
-  const first = entries[0]?.pbr;
-  const uniform =
-    entries.length === 0
-      ? defaults.roughnessVariation === 0 && defaults.edgeWear === 0
-      : entries.every(
-          (e) =>
-            e.pbr.roughnessVariation === 0 &&
-            e.pbr.roughness === first!.roughness &&
-            e.pbr.metallic === first!.metallic &&
-            !(
-              e.curvature &&
-              (e.curvature.concave.some((v) => v > 0) ||
-                (e.pbr.edgeWear > 0 && e.curvature.convex.some((v) => v > 0)))
-            ) &&
-            !(renderMode === 'default' && e.grid.ao.some((step) => step > 0)),
-        );
-  const orm = uniform ? undefined : new Uint8Array(width * height * 4);
-  if (orm) fillOrmRect(orm, width, [0, 0, width, height], defaults);
-  const normalRegions: NormalRegionBounds[] = [];
-  let heights: Float32Array | undefined;
-  const ormAo = renderMode === 'default';
-  for (const entry of entries)
-    heights = applyPbrEntry(width, height, entry, orm, ormAo, normalRegions, heights);
-  const metallicRoughness: TexturePbrMapRaster | undefined = orm
-    ? { width, height, rgba: publishReadonly(orm) }
-    : undefined;
-  const normal = heights
-    ? synthesizeNormalMapRgba(width, height, heights, normalRegions)
-    : undefined;
-  const sample = first ?? defaults;
-  const roughness = metallicRoughness ? defaults.roughness : sample.roughness;
-  const metallic = metallicRoughness ? defaults.metallic : sample.metallic;
-  if (
-    !metallicRoughness &&
-    !normal &&
-    roughness === DEFAULT_CHART_PBR.roughness &&
-    metallic === DEFAULT_CHART_PBR.metallic
-  )
-    return undefined;
-  return {
-    roughness,
-    metallic,
-    ...(metallicRoughness ? { metallicRoughness } : {}),
-    ...(normal ? { normal } : {}),
   };
 };
 
@@ -1137,13 +353,8 @@ const applyFaceStatement = (
   return runSubStatements(statement.statements, state, [region], compose, false);
 };
 
-const painterlyToneAt = (
-  dir: FaceDirection | undefined,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-): PaintTone => {
+const painterlyToneAt = (r: TextureRegion, x: number, y: number): PaintTone => {
+  const { direction: dir, width: w, height: h } = r;
   if (dir === 'up') return w >= 4 && h >= 4 && x >= 1 && x <= w - 2 && y >= 1 && y <= h - 2 ? 4 : 3;
   if (dir === 'down') return 1;
   if (h <= 2) return y === 0 ? 3 : 2;
@@ -1151,20 +362,21 @@ const painterlyToneAt = (
   return v < 0.35 ? 3 : v < 0.75 ? 2 : 1;
 };
 
-const finalizeChartResult = (
+const finalizeChart = (
   chart: PreparedChart,
-  grid: PaintGrid,
+  state: ChartRunState,
   baseRoleId: number,
-  faceGrain: ReadonlyMap<TextureRegion, GrainMode>,
   chartGrain: GrainMode | undefined,
   compose: ComposeContext,
   detailKey: string,
 ) => {
+  const { grid, faceGrain } = state;
+  const { prepared } = compose;
   if (chart.coverage !== null)
     for (let i = 0; i < chart.coverage.length; i += 1)
       if (chart.coverage[i] === '0')
         ((grid.fixed[i] = 1), (grid.values[i] = 0), (grid.tones[i] = 0));
-  const fallbackGrain = chartGrain ?? compose.prepared.grain.algorithm;
+  const fallbackGrain = chartGrain ?? prepared.grain.algorithm;
   const modeFor = (region: TextureRegion): GrainMode => faceGrain.get(region) ?? fallbackGrain;
   const telemetry = snapshotChartPreGrain(
     chart.chart.id,
@@ -1178,22 +390,12 @@ const finalizeChartResult = (
   delete grid.gradientSide;
   const seed = compose.grainSeed();
   if (seed === null) return null;
-  const { prepared } = compose;
   if (prepared.renderMode === 'emissive') {
     if (prepared.tone === 'voxel') applyVoxelTone(grid, chart.regions);
-    else if (prepared.tone === 'painterly') {
+    else if (prepared.tone === 'painterly')
       forEachMutableRampTexel(grid, chart.regions, (r, x, y, idx, rid) =>
-        shiftRampTone(
-          grid,
-          r,
-          x,
-          y,
-          idx,
-          rid,
-          painterlyToneAt(r.direction, x, y, r.width, r.height) - 2,
-        ),
+        shiftRampTone(grid, r, x, y, idx, rid, painterlyToneAt(r, x, y) - 2),
       );
-    }
     applyAoToGrid(grid);
   }
   if (
@@ -1216,16 +418,16 @@ const finalizeChartResult = (
     detailKey,
     compose.emitDetail,
   );
-  const bakeContactAo = prepared.renderMode === 'default' && compose.scene !== undefined;
-  const bentAo = bakeContactAo
-    ? computeBentAoForChart(
-        `${compose.surfaceKey}\u0000${chart.chart.id}`,
-        chart.abiWidth,
-        chart.abiHeight,
-        chart.regions,
-        compose.scene,
-      )
-    : undefined;
+  const bentAo =
+    prepared.renderMode === 'default' && compose.scene !== undefined
+      ? computeBentAoForChart(
+          `${compose.surfaceKey}\u0000${chart.chart.id}`,
+          chart.abiWidth,
+          chart.abiHeight,
+          chart.regions,
+          compose.scene,
+        )
+      : undefined;
   const curvature =
     chart.pbr.edgeWear > 0 || bentAo !== undefined
       ? bakeChartCurvatureMask(
@@ -1274,11 +476,11 @@ const finalizeChartResult = (
       autoPacked: chart.autoPacked,
       isCutout: isCutoutChart(chart, prepared.backgroundAlpha),
       ...(curvature ? { curvature } : {}),
-    } as ChartPbrGridEntry,
+    } satisfies ChartPbrGridEntry,
   };
 };
 
-const applyChart = (chart: PreparedChart, compose: ComposeContext, owner: string) => {
+const applyChart = (chart: PreparedChart, compose: ComposeContext, detailKey: string) => {
   const grid = compose.createGrid(chart.abiWidth, chart.abiHeight);
   const baseRoleId = roleId(grid, chart.fillRole);
   if (baseRoleId === null) throw new Error(`Missing prepared chart fill ${chart.fillRole}`);
@@ -1323,8 +525,9 @@ const applyChart = (chart: PreparedChart, compose: ComposeContext, owner: string
     )
       return null;
   }
-  if (compose.report.bad) return null;
-  return finalizeChartResult(chart, grid, baseRoleId, state.faceGrain, chartGrain, compose, owner);
+  return compose.report.bad
+    ? null
+    : finalizeChart(chart, state, baseRoleId, chartGrain, compose, detailKey);
 };
 
 export const composeTextureCharts = (
