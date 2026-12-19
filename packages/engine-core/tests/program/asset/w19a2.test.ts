@@ -655,6 +655,199 @@ const num = (
 const emptyTypes = new Map();
 const emptyVals = new Map();
 
+const bin = (
+  operator: '+' | '-' | '*' | '/' | '%' | '<',
+  left: ProgramExpr,
+  right: ProgramExpr,
+): ProgramExpr => ({ kind: 'binary', operator, left, right, span: sp });
+const unitVal = (numerator: bigint, denominator = 1n) => ({
+  ok: true as const,
+  value: {
+    kind: 'number' as const,
+    type: 'unit' as const,
+    value: { numerator, denominator, unit: 'unit' as const },
+  },
+});
+const intVal = (numerator: bigint) => ({
+  ok: true as const,
+  value: {
+    kind: 'number' as const,
+    type: 'integer' as const,
+    value: { numerator, denominator: 1n, unit: 'plain' as const },
+  },
+});
+
+// Exact fractional intermediates stay consistent across checking and evaluation (#2959).
+for (const [label, expr] of [
+  ['4u * 0.5', bin('*', num(4n, 1n, 'unit'), num(1n, 2n))],
+  ['0.5 * 4u', bin('*', num(1n, 2n), num(4n, 1n, 'unit'))],
+] as const) {
+  assert.deepEqual(
+    checkAssetExpression(expr, emptyTypes, 'unit'),
+    { ok: true, value: 'unit' },
+    label,
+  );
+  assert.deepEqual(evaluateAssetExpression(expr, emptyVals, 'unit'), unitVal(2n), label);
+}
+assert.deepEqual(
+  evaluateAssetExpression(bin('*', num(4n, 1n, 'unit'), num(2n)), emptyVals, 'unit'),
+  unitVal(8n),
+  '4u * 2 control',
+);
+for (const [label, expr] of [
+  ['1.5 * 3', bin('*', num(3n, 2n), num(3n))],
+  ['3 * 1.5', bin('*', num(3n), num(3n, 2n))],
+] as const) {
+  assert.deepEqual(checkAssetExpression(expr, emptyTypes), { ok: true, value: 'plain' }, label);
+  const evalPlain = evaluateAssetExpression(expr, emptyVals);
+  assert.equal(evalPlain.ok, false, `${label} eval plain`);
+  assert.equal(evalPlain.diagnostics[0]?.code, 'asset.value.invalid-type', `${label} eval plain`);
+  const checkInt = checkAssetExpression(expr, emptyTypes, 'integer');
+  assert.equal(checkInt.ok, false, `${label} check integer`);
+  assert.equal(
+    checkInt.diagnostics[0]?.code,
+    'asset.value.type-mismatch',
+    `${label} check integer`,
+  );
+  const evalInt = evaluateAssetExpression(expr, emptyVals, 'integer');
+  assert.equal(evalInt.ok, false, `${label} eval integer`);
+  assert.equal(evalInt.diagnostics[0]?.code, 'asset.value.type-mismatch', `${label} eval integer`);
+}
+for (const [label, expr] of [
+  ['1.5 * 2', bin('*', num(3n, 2n), num(2n))],
+  ['2 * 1.5', bin('*', num(2n), num(3n, 2n))],
+] as const) {
+  assert.deepEqual(checkAssetExpression(expr, emptyTypes), { ok: true, value: 'integer' }, label);
+  assert.deepEqual(evaluateAssetExpression(expr, emptyVals), intVal(3n), label);
+}
+assert.deepEqual(
+  evaluateAssetExpression(
+    bin('*', { kind: 'unary', operator: '-', operand: num(1n, 2n), span: sp }, num(4n, 1n, 'unit')),
+    emptyVals,
+    'unit',
+  ),
+  unitVal(-2n),
+  '-0.5 * 4u',
+);
+assert.deepEqual(
+  evaluateAssetExpression(
+    bin('*', bin('+', num(1n, 2n), num(1n, 4n)), num(4n, 1n, 'unit')),
+    emptyVals,
+    'unit',
+  ),
+  unitVal(3n),
+  '(0.5 + 0.25) * 4u',
+);
+assert.deepEqual(
+  evaluateAssetExpression(bin('/', num(4n, 1n, 'unit'), num(1n, 2n)), emptyVals, 'unit'),
+  unitVal(8n),
+  '4u / 0.5',
+);
+assert.deepEqual(
+  evaluateAssetExpression(bin('<', num(3n, 2n), num(2n)), emptyVals),
+  { ok: true, value: { kind: 'boolean', type: 'bool', value: true } },
+  '1.5 < 2',
+);
+for (const [label, args] of [
+  ['min(1.5, 2)', [num(3n, 2n), num(2n)]],
+  ['min(2, 1.5)', [num(2n), num(3n, 2n)]],
+] as const) {
+  const expr: ProgramExpr = { kind: 'call', name: 'min', args, span: sp };
+  assert.deepEqual(checkAssetExpression(expr, emptyTypes), { ok: true, value: 'plain' }, label);
+  const evalMin = evaluateAssetExpression(expr, emptyVals);
+  assert.equal(evalMin.ok, false, `${label} eval`);
+  assert.equal(evalMin.diagnostics[0]?.code, 'asset.value.invalid-type', `${label} eval`);
+}
+assert.deepEqual(
+  evaluateAssetExpression(num(1n, 2n), emptyVals, undefined, 'ratio'),
+  {
+    ok: true,
+    value: {
+      kind: 'number',
+      type: 'ratio',
+      value: { numerator: 1n, denominator: 2n, unit: 'ratio' },
+    },
+  },
+  'ratio mode literal',
+);
+assert.deepEqual(
+  evaluateAssetExpression(bin('%', num(1n), num(2n)), emptyVals, undefined, 'ratio'),
+  {
+    ok: true,
+    value: {
+      kind: 'number',
+      type: 'ratio',
+      value: { numerator: 1n, denominator: 1n, unit: 'ratio' },
+    },
+  },
+  'ratio mode modulo',
+);
+const namedIntTypes = new Map([['x', 'integer' as const]]);
+const namedIntVals = new Map([
+  [
+    'x',
+    {
+      kind: 'number' as const,
+      type: 'integer' as const,
+      value: { numerator: 2n, denominator: 1n, unit: 'plain' as const },
+    },
+  ],
+]);
+const namedFrac = bin('*', { kind: 'name', value: 'x', span: sp }, num(1n, 2n));
+assert.deepEqual(checkAssetExpression(namedFrac, namedIntTypes), { ok: true, value: 'plain' });
+assert.equal(evaluateAssetExpression(namedFrac, namedIntVals).ok, false);
+assert.deepEqual(
+  evaluateAssetExpression(bin('*', num(4n, 1n, 'unit'), namedFrac), namedIntVals, 'unit'),
+  unitVal(4n),
+  '4u * (x * 0.5)',
+);
+const mulOverflow = bin('*', num(1n << 500n), num(1n << 20n));
+const checkOverflow = checkAssetExpression(mulOverflow, emptyTypes);
+assert.equal(checkOverflow.ok, false, 'mulOverflow check');
+assert.equal(checkOverflow.diagnostics[0]?.code, 'asset.value.rational-limit');
+const evalOverflow = evaluateAssetExpression(mulOverflow, emptyVals);
+assert.equal(evalOverflow.ok, false, 'mulOverflow eval');
+assert.equal(evalOverflow.diagnostics[0]?.code, 'asset.value.rational-limit');
+
+const fracGeom = compile(
+  'frac_geom',
+  `ashfox 1
+model frac_geom {
+  export resource R : rig_contract {
+    handedness = right; ${F}
+    joint root { parent = none; role = root; ${F} channels = (position, rotation, scale); mirror = none; }
+  }
+  export skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); ${F} } }
+  export resource Surf : surface_contract {
+    chart body { layout = box; size = (16px, 8px); coverage = opaque; }
+    material = opaque;
+  }
+  export surface skin : Surf {
+    material = opaque;
+    texture atlas {
+      atlas = (16px, 8px); background = bg; background_alpha = 255;
+      palette { bg = #111111; fur = (#222222, #444444, #666666); }
+      chart body { layout = box; at = (0px, 0px); fill = fur; }
+      tone voxel;
+    }
+  }
+  export component Body {
+    requires rig skeleton: R;
+    requires surface s: Surf;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube torso { at = (-0.5 * 4u, 0u, -4u * 0.5); size = (8u * 0.5, 0.5 * 8u, 4u); surface = s.body; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; }
+  skeleton = S;
+  use body : Body { skeleton = R; s = skin; }
+}`,
+);
+assert.equal(fracGeom.ok, true, 'frac_geom');
+
 assert.deepEqual(
   evaluateAssetExpression(
     { kind: 'binary', operator: '/', left: num(6n), right: num(3n), span: sp },
