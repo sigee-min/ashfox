@@ -614,9 +614,52 @@ structure conflict_demo {
 }
 `;
   const basePrepared = prepare(sealObservation({ file: houseFile }), { previewViews: ['slice'] });
-  for (const sheet of ['exterior', 'cutaway'] as const) {
+  const conflictCases: {
+    readonly label: string;
+    readonly viewName: string;
+    readonly source: string;
+    readonly line: number;
+    readonly preview: {
+      readonly name: string;
+      readonly kind?: 'gif';
+      readonly mode?: 'build';
+      readonly sheet?: 'exterior' | 'cutaway';
+      readonly cutaway: number;
+    };
+    readonly pattern: RegExp;
+  }[] = [
+    ...(['exterior', 'cutaway'] as const).map((sheet) => ({
+      label: `${sheet}+cutaway`,
+      viewName: 'bad',
+      source: conflictSource(sheet),
+      line: 8,
+      preview: { name: 'bad', sheet, cutaway: 4 },
+      pattern: new RegExp(`sheet = "${sheet}" cannot specify cutaway`),
+    })),
+    {
+      label: 'build_gif+cutaway',
+      viewName: 'build_gif',
+      source: `ashfox 1
+structure conflict_demo {
+  size = (6b, 8b, 6b);
+  palette { base = stone; }
+  box { from = (0b, 0b, 0b); to = (5b, 3b, 5b); block = base; }
+  preview build_gif {
+    kind = gif;
+    mode = build;
+    cutaway = 4;
+  }
+}
+`,
+      line: 9,
+      preview: { name: 'build_gif', kind: 'gif', mode: 'build', cutaway: 4 },
+      pattern:
+        /kind = "gif" and mode = "build" cannot specify cutaway; omit cutaway .*mode = "turntable" or kind = "still"/,
+    },
+  ];
+  for (const c of conflictCases) {
     assert.throws(
-      () => prepare(sealObservation({ source: conflictSource(sheet), name: 'conflict.ashfox' })),
+      () => prepare(sealObservation({ source: c.source, name: 'conflict.ashfox' })),
       (err: unknown) => {
         const diag = (
           err as {
@@ -633,12 +676,12 @@ structure conflict_demo {
         assert.ok(diag);
         assert.equal(diag.code, 'declaration.contract');
         assert.equal(diag.file, 'conflict.ashfox');
-        assert.equal(diag.location?.line, 8);
+        assert.equal(diag.location?.line, c.line);
         assert.equal(diag.location?.column, 5);
-        assert.match(diag.message, new RegExp(`sheet = "${sheet}" cannot specify cutaway`));
+        assert.match(diag.message, c.pattern);
         return true;
       },
-      `expected early declaration rejection for ${sheet}+cutaway`,
+      `expected early declaration rejection for ${c.label}`,
     );
     let rendererCalls = 0;
     const guardRenderer = {
@@ -657,10 +700,10 @@ structure conflict_demo {
             ...basePrepared,
             declarations: {
               ...basePrepared.declarations,
-              previews: [{ name: 'bad', sheet, cutaway: 4 }],
+              previews: [c.preview],
             },
           },
-          'bad',
+          c.viewName,
           guardRenderer,
           new AbortController().signal,
         ),
@@ -668,12 +711,12 @@ structure conflict_demo {
         assert.ok(err instanceof BuildFailure);
         assert.equal(err.code, 'observe.option');
         assert.equal(err.exitCode, 2);
-        assert.match(err.message, new RegExp(`sheet = "${sheet}" cannot specify cutaway`));
+        assert.match(err.message, c.pattern);
         return true;
       },
-      `expected early renderMedia rejection for resolved ${sheet}+cutaway`,
+      `expected early renderMedia rejection for resolved ${c.label}`,
     );
-    assert.equal(rendererCalls, 0, `${sheet}+cutaway must reject before launching renderer`);
+    assert.equal(rendererCalls, 0, `${c.label} must reject before launching renderer`);
   }
 };
 
