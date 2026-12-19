@@ -78,7 +78,12 @@ export const createStudioEnvironment = (
     scene.background = sky.visible ? null : (color ?? null);
     clearBackdrop();
   };
-  const dispose = () => atmosphere.dispose();
+  let disposed = false;
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    atmosphere.dispose();
+  };
   try {
     const setCamera: StudioEnvironment['setCamera'] = (view, intent) => {
       resolvedCamera = intent;

@@ -71,6 +71,51 @@ export const computeAssetBounds = (root: THREE.Object3D, domain = 'model'): THRE
     : b;
 };
 
+const SCENE_META_KEYS = ['__ashfoxAerial', '__ashfoxStage', '__ashfoxAtmosphereProfile'] as const;
+
+interface SceneSnapshot {
+  readonly env: THREE.Texture | null;
+  readonly envIntensity: number;
+  readonly bg: THREE.Scene['background'];
+  readonly fog: THREE.Scene['fog'];
+  readonly exposure: number;
+  readonly clearColor: THREE.Color;
+  readonly clearAlpha: number;
+  readonly meta: readonly (readonly [string, boolean, unknown])[];
+}
+
+const snapshotScene = (scene: THREE.Scene, renderer: THREE.WebGLRenderer): SceneSnapshot => {
+  const ud = scene.userData as Record<string, unknown>;
+  return {
+    env: scene.environment,
+    envIntensity: scene.environmentIntensity,
+    bg: scene.background,
+    fog: scene.fog,
+    exposure: renderer.toneMappingExposure,
+    clearColor: renderer.getClearColor(new THREE.Color()),
+    clearAlpha: renderer.getClearAlpha(),
+    meta: SCENE_META_KEYS.map((k) => [k, Object.prototype.hasOwnProperty.call(ud, k), ud[k]]),
+  };
+};
+
+const restoreScene = (
+  scene: THREE.Scene,
+  renderer: THREE.WebGLRenderer,
+  snap: SceneSnapshot,
+): void => {
+  scene.environment = snap.env;
+  scene.environmentIntensity = snap.envIntensity;
+  scene.background = snap.bg;
+  scene.fog = snap.fog;
+  renderer.toneMappingExposure = snap.exposure;
+  renderer.setClearColor(snap.clearColor, snap.clearAlpha);
+  const ud = scene.userData as Record<string, unknown>;
+  for (const [k, had, val] of snap.meta) {
+    if (had) ud[k] = val;
+    else delete ud[k];
+  }
+};
+
 /** Single live render-core asset viewer owning viewport, orbit camera, playback clock, resize, and teardown. */
 export class AssetViewer {
   readonly viewport: ReturnType<typeof createViewportHost>;
@@ -81,6 +126,7 @@ export class AssetViewer {
   disposed = false;
   private activeRoot: THREE.Object3D | null = null;
   private environment: StudioEnvironment | null = null;
+  private sceneBaseline: SceneSnapshot | null = null;
   private disposeContent: () => void = () => {};
   private ready = false;
   private contextLost = false;
@@ -171,6 +217,10 @@ export class AssetViewer {
     this.playback.dispose();
     this.environment?.dispose();
     this.environment = null;
+    if (this.sceneBaseline) {
+      restoreScene(this.scene, this.viewport.renderer, this.sceneBaseline);
+      this.sceneBaseline = null;
+    }
     if (this.activeRoot) this.scene.remove(this.activeRoot);
     this.activeRoot = null;
     const prev = this.disposeContent;
@@ -185,25 +235,39 @@ export class AssetViewer {
     const domain = spec.domain ?? 'model';
     const scene = spec.scene ?? this.scene;
     const bounds = spec.bounds ?? computeAssetBounds(spec.root, domain);
+    const renderer = this.viewport.renderer;
     let nextEnv: StudioEnvironment | null = null;
+    let nextBaseline: SceneSnapshot | null = null;
+    let nextActive: SceneSnapshot | null = null;
     if (spec.look) {
+      const sameScene = scene === this.scene;
+      nextBaseline =
+        sameScene && this.sceneBaseline ? this.sceneBaseline : snapshotScene(scene, renderer);
+      const prevActive = sameScene && this.environment ? snapshotScene(scene, renderer) : null;
+      if (prevActive) restoreScene(scene, renderer, nextBaseline);
       const makeStudio = this.opts.createStudioEnvironment ?? defaultCreateStudioEnvironment;
       try {
-        nextEnv = makeStudio(this.viewport.renderer, scene, this.orbit.camera, {
+        nextEnv = makeStudio(renderer, scene, this.orbit.camera, {
           look: spec.look,
           backdrop: 'sky',
           quality: 'balanced',
         });
         nextEnv.prepare(spec.root);
-        fitDirectionalShadowBounds(scene, bounds);
+        nextActive = snapshotScene(scene, renderer);
       } catch (error) {
         nextEnv?.dispose();
+        restoreScene(scene, renderer, prevActive ?? nextBaseline);
         spec.dispose?.();
         throw error;
       }
     }
     this.clearContent(scene, spec.dispose);
     this.environment = nextEnv;
+    this.sceneBaseline = nextBaseline;
+    if (nextActive) {
+      restoreScene(scene, renderer, nextActive);
+      fitDirectionalShadowBounds(scene, bounds);
+    }
     if (spec.addToScene !== false) scene.add((this.activeRoot = spec.root));
     if (!spec.framed) {
       this.orbit.frameBounds(bounds, { domain, ...spec.frameOptions });
