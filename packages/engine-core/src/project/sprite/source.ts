@@ -45,7 +45,7 @@ export interface SpriteSourceUnit {
   readonly previews: readonly RawDeclaredPreview[];
   readonly masks: readonly Record<string, unknown>[];
   readonly materials: readonly Record<string, unknown>[];
-  readonly tiles?: readonly SpriteTileDecl[];
+  readonly tiles?: Readonly<Record<string, SpriteTileDecl>>;
   readonly designs?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   readonly rawDesigns?: Readonly<Record<string, Readonly<Record<string, AshfoxExpr>>>>;
   readonly designChecks?: Readonly<Record<string, readonly DesignCheck[]>>;
@@ -61,7 +61,7 @@ interface ParsedMembers {
   readonly previews: RawDeclaredPreview[];
   readonly masks: Record<string, unknown>[];
   readonly materials: Record<string, unknown>[];
-  readonly tiles: SpriteTileDecl[];
+  readonly tiles: Record<string, SpriteTileDecl>;
   readonly designs: Record<string, Record<string, unknown>>;
   readonly rawDesigns: Record<string, Record<string, AshfoxExpr>>;
   readonly layers: Record<string, unknown>[];
@@ -306,11 +306,15 @@ const addExportedDecl = (members: ParsedMembers, decl: AshfoxNamedBlock): void =
     failSyntax(members.file, decl.span, 'resource', decl.blockKind);
   const type = decl.typeRef ?? '';
   if (type === 'tile') {
-    if (!decl.name) {
-      failSyntax(members.file, decl.span, 'named tile declaration', decl.blockKind);
+    const name = decl.name;
+    if (!name) {
+      return failSyntax(members.file, decl.span, 'named tile declaration', decl.blockKind);
     }
-    members.tiles.push(
-      lowerSpriteTileDecl(members.file, decl, (stmt, draft) => lowerTileStmt(members, stmt, draft)),
+    if (Object.hasOwn(members.tiles, name)) {
+      return failSyntax(members.file, decl.span, 'unique tile declaration', name);
+    }
+    members.tiles[name] = lowerSpriteTileDecl(members.file, decl, (stmt, draft) =>
+      lowerTileStmt(members, stmt, draft),
     );
     return;
   }
@@ -472,7 +476,7 @@ export const parseSpriteSource = (source: string, file: string): SpriteSourceUni
     previews: [],
     masks: [],
     materials: [],
-    tiles: [],
+    tiles: Object.create(null),
     designs: {},
     rawDesigns: {},
     layers,
@@ -495,7 +499,7 @@ export const parseSpriteSource = (source: string, file: string): SpriteSourceUni
     previews: members.previews,
     masks: members.masks,
     materials: members.materials,
-    ...(members.tiles.length > 0 ? { tiles: members.tiles } : {}),
+    ...(Object.keys(members.tiles).length > 0 ? { tiles: members.tiles } : {}),
     ...(Object.keys(members.designs).length > 0 ? { designs: members.designs } : {}),
     ...(Object.keys(members.rawDesigns).length > 0 ? { rawDesigns: members.rawDesigns } : {}),
     ...(Object.keys(designChecks).length > 0 ? { designChecks } : {}),
