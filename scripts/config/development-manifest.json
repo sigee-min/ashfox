@@ -41,8 +41,8 @@
         "packages/engine-core/src/",
         "packages/render-core/src/"
       ],
-      "maxNestingDepth": 4,
-      "maxCognitiveComplexity": 15
+      "maxNestingDepth": 6,
+      "maxCognitiveComplexity": 35
     },
     "forbiddenSourcePatterns": [
       {

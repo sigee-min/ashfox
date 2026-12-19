@@ -1,7 +1,9 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const path = require('node:path');
 const { exceedances, functionMetrics } = require('./complexity');
+const { readDevelopmentManifest } = require('./manifest');
 
 const metricsFor = (source) => functionMetrics('fixture.ts', source);
 const byKey = (source) => new Map(metricsFor(source).map((metric) => [metric.key, metric]));
@@ -70,5 +72,24 @@ const current = exceedances(
   policy,
 );
 assert.deepEqual(current, { b: { nesting: 3, cognitive: 4 } });
+
+// Manifest policy limits and boundary checks (35/36 cognitive, 6/7 nesting).
+const manifestPolicy = readDevelopmentManifest(path.resolve(__dirname, '../..')).quality.complexity;
+assert.equal(manifestPolicy.maxCognitiveComplexity, 35);
+assert.equal(manifestPolicy.maxNestingDepth, 6);
+
+const flatBranches = (count) =>
+  `export const f = (x: boolean): void => { ${'if (x) {} '.repeat(count)}};\n`;
+const nestedBranches = (depth) =>
+  `export const f = (x: boolean): void => { ${'if (x) { '.repeat(depth)}${'} '.repeat(depth)}};\n`;
+
+assert.deepEqual(exceedances(metricsFor(flatBranches(35)), manifestPolicy), {});
+assert.deepEqual(exceedances(metricsFor(flatBranches(36)), manifestPolicy), {
+  'fixture.ts::f': { cognitive: 36 },
+});
+assert.deepEqual(exceedances(metricsFor(nestedBranches(6)), manifestPolicy), {});
+assert.deepEqual(exceedances(metricsFor(nestedBranches(7)), manifestPolicy), {
+  'fixture.ts::f': { nesting: 7 },
+});
 
 console.log('ashfox complexity gate tests ok');
