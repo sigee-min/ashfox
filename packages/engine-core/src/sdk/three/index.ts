@@ -8,10 +8,8 @@ import {
 } from '../contract';
 import { readSdkAdapterFile, readSdkCoreFile, readSdkSpecFile } from '../library';
 import {
-  discoverLookPhase2Core,
-  discoverLookPhase2Shaders,
-  discoverLookPhase2Specs,
-  moduleShaderSymbol,
+  discoverLookPhase2Inventory,
+  renderThreeProducerRegistry,
 } from '../temporalCamera/discovery';
 import { emitThreeHookSchemas } from './hookSchemas';
 
@@ -32,6 +30,7 @@ const THREE_SPEC_MODULES: readonly string[] = [
   'ambient.ts',
   'atmo.ts',
   'look.ts',
+  'temporalCamera/index.ts',
   'post.ts',
   'lightFixtures.ts',
   'pointShadows.ts',
@@ -126,12 +125,137 @@ const THREE_CORE_MODULES: readonly string[] = [
   'runtime.ts',
 ];
 
-const SHADER_IMPORT_RE =
-  /^import\s+([A-Za-z0-9_$]+)\s+from\s+['"]\.\/(shaders\/[^'"]+\.glsl)['"];?\s*$/;
+const SHADER_IMPORT_RE = /^\s*import\s+([A-Za-z0-9_$]+)\s+from\s+['"]([^'"]+\.glsl)['"];?\s*$/;
+const ANY_GLSL_IMPORT_RE = /^\s*import\b[^;\n]*\.glsl['"]/;
+const REEXPORT_LOCAL_RE =
+  /^export\s+(?:\*|type\s+\*|(?:type\s+)?\{[^}]*\})\s+from\s+['"]\.\/[^'"]+['"];?\s*$/;
+const ADAPTER_SHADER_KEY_RE = /^three\/adapters\/([^/]+)\/shaders\/(.+\.glsl)$/u;
 
-const REEXPORT_LOCAL_RE = /^export\s+(?:type\s+)?\{[^}]*\}\s+from\s+['"]\.\/[^'"]+['"];?\s*$/;
+const readBundleMap = (): Readonly<Record<string, string | undefined>> => {
+  const map =
+    typeof ASHFOX_SDK_LIBRARY !== 'undefined' ? ASHFOX_SDK_LIBRARY : globalThis.ASHFOX_SDK_LIBRARY;
+  if (!map || typeof map !== 'object') {
+    throw new Error(
+      'Missing ASHFOX_SDK_LIBRARY bundle: build with ASHFOX_SDK_LIBRARY define or load tsRegister.',
+    );
+  }
+  return map;
+};
 
-const stripImportsAndInlineShaders = (source: string, major: SdkMajor<'three'>): string => {
+const dirnamePosix = (key: string): string => {
+  const idx = key.lastIndexOf('/');
+  return idx >= 0 ? key.slice(0, idx) : '';
+};
+
+const resolveRelativeShaderKey = (
+  fromKey: string,
+  specifier: string,
+  major: SdkMajor<'three'>,
+  library: Readonly<Record<string, string | undefined>>,
+): { readonly canonicalKey: string; readonly content: string } => {
+  if (!specifier.startsWith('./') && !specifier.startsWith('../')) {
+    throw new Error(`Out-of-root shader import "${specifier}" from "${fromKey}"`);
+  }
+  const baseParts = dirnamePosix(fromKey).split('/').filter(Boolean);
+  for (const part of specifier.split('/')) {
+    if (!part || part === '.') continue;
+    if (part === '..') {
+      if (baseParts.length === 0) {
+        throw new Error(`Out-of-root shader import "${specifier}" from "${fromKey}"`);
+      }
+      baseParts.pop();
+      continue;
+    }
+    baseParts.push(part);
+  }
+  const resolved = baseParts.join('/');
+  const match = ADAPTER_SHADER_KEY_RE.exec(resolved);
+  if (!match) {
+    throw new Error(`Out-of-root shader import "${specifier}" from "${fromKey}"`);
+  }
+  const canonicalKey = `three/adapters/${major}/shaders/${match[2]!}`;
+  const lower = canonicalKey.toLowerCase();
+  const ciMatches = Object.keys(library).filter((k) => k.toLowerCase() === lower);
+  if (ciMatches.length > 1) {
+    throw new Error(
+      `Ambiguous shader import "${specifier}" from "${fromKey}" (matches ${ciMatches.join(', ')})`,
+    );
+  }
+  const content = library[canonicalKey];
+  if (typeof content !== 'string') {
+    throw new Error(
+      `Unresolved shader import "${specifier}" from "${fromKey}" (expected "${canonicalKey}")`,
+    );
+  }
+  return { canonicalKey, content };
+};
+
+interface ShaderTable {
+  readonly payloads: Map<string, { readonly symbol: string; readonly content: string }>;
+  readonly aliases: Map<string, { readonly canonicalKey: string; readonly payloadSymbol: string }>;
+  readonly register: (fromKey: string, localName: string, specifier: string) => void;
+  readonly emit: () => readonly string[];
+}
+
+const createShaderTable = (
+  major: SdkMajor<'three'>,
+  library: Readonly<Record<string, string | undefined>>,
+): ShaderTable => {
+  const payloads = new Map<string, { readonly symbol: string; readonly content: string }>();
+  const aliases = new Map<
+    string,
+    { readonly canonicalKey: string; readonly payloadSymbol: string }
+  >();
+  return {
+    payloads,
+    aliases,
+    register(fromKey, localName, specifier) {
+      const { canonicalKey, content } = resolveRelativeShaderKey(
+        fromKey,
+        specifier,
+        major,
+        library,
+      );
+      let entry = payloads.get(canonicalKey);
+      if (!entry) {
+        const prefix = `three/adapters/${major}/shaders/`;
+        const slug = canonicalKey
+          .slice(prefix.length)
+          .replace(/[^A-Za-z0-9]+/gu, '_')
+          .replace(/^_+|_+$/gu, '');
+        entry = { symbol: `__ashfoxShader_${slug}`, content };
+        payloads.set(canonicalKey, entry);
+      }
+      const prev = aliases.get(localName);
+      if (prev && prev.canonicalKey !== canonicalKey) {
+        throw new Error(
+          `Ambiguous shader alias "${localName}" from "${fromKey}" (binds both "${prev.canonicalKey}" and "${canonicalKey}")`,
+        );
+      }
+      if (!prev) {
+        aliases.set(localName, { canonicalKey, payloadSymbol: entry.symbol });
+      }
+    },
+    emit() {
+      const lines: string[] = [];
+      for (const key of [...payloads.keys()].sort()) {
+        const entry = payloads.get(key)!;
+        lines.push(`const ${entry.symbol} = ${JSON.stringify(entry.content)};`);
+      }
+      for (const alias of [...aliases.keys()].sort()) {
+        const entry = aliases.get(alias)!;
+        lines.push(`const ${alias} = ${entry.payloadSymbol};`);
+      }
+      return lines;
+    },
+  };
+};
+
+const stripImportsAndCollectShaders = (
+  source: string,
+  fromKey: string,
+  shaders: ShaderTable,
+): string => {
   const out: string[] = [];
   let inImport = false;
   let inReexport = false;
@@ -146,9 +270,11 @@ const stripImportsAndInlineShaders = (source: string, major: SdkMajor<'three'>):
     }
     const shaderMatch = SHADER_IMPORT_RE.exec(line);
     if (shaderMatch) {
-      const shaderText = readSdkAdapterFile('three', major, shaderMatch[2]!);
-      out.push(`const ${shaderMatch[1]} = ${JSON.stringify(shaderText)};`);
+      shaders.register(fromKey, shaderMatch[1]!, shaderMatch[2]!);
       continue;
+    }
+    if (ANY_GLSL_IMPORT_RE.test(line)) {
+      throw new Error(`Unsupported shader import syntax in "${fromKey}": ${line.trim()}`);
     }
     if (REEXPORT_LOCAL_RE.test(line)) continue;
     if (/^export\s+(?:type\s+)?\{/.test(line) && !line.includes('}')) {
@@ -194,34 +320,47 @@ const collectTsDeclaredTypes = (sources: readonly string[]): ReadonlySet<string>
 
 export const emitThreeSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile[] => {
   const major = resolveSdkMajor('three', options?.major);
+  const library = readBundleMap();
   const manifestBanner = options?.assetIds
     ? `export const ASHFOX_GENERATED_ASSET_IDS = ${JSON.stringify(options.assetIds)} as const;\n`
     : '';
-  const strip = (source: string): string => stripImportsAndInlineShaders(source, major);
+  const shaders = createShaderTable(major, library);
+  const strip = (source: string, key: string): string =>
+    stripImportsAndCollectShaders(source, key, shaders);
   const fixtureSeed = worldLightFixtures
     .entries()
     .map(([id, weight]) => [id, weight, worldLightFixtures.require(id).halo] as const);
-  const discoveredSpecs = discoverLookPhase2Specs();
-  const discoveredCore = discoverLookPhase2Core('three', ['.ts']);
-  const discoveredShaders = discoverLookPhase2Shaders('three', major, ['.glsl']);
+  const inventory = discoverLookPhase2Inventory('three', major, library);
+  const discoveredSpecs = inventory.producers.flatMap((p) => p.specs);
+  const discoveredCore = inventory.producers.flatMap((p) => p.core);
   const postSpecIdx = THREE_SPEC_MODULES.indexOf('post.ts');
   const specBeforePost = THREE_SPEC_MODULES.slice(0, postSpecIdx);
   const specFromPost = THREE_SPEC_MODULES.slice(postSpecIdx);
+  const moduleSections = [
+    ...specBeforePost.map((file) => strip(readSdkSpecFile(file), `spec/${file}`)),
+    ...discoveredSpecs.map((file) => strip(file.content, file.key)),
+    ...specFromPost.map((file) => strip(readSdkSpecFile(file), `spec/${file}`)),
+    ...THREE_CORE_CONTRACT_MODULES.map((file) =>
+      strip(readSdkCoreFile('three', file), `three/core/${file}`),
+    ),
+    ...THREE_ADAPTER_MODULES.map((file) =>
+      strip(readSdkAdapterFile('three', major, file), `three/adapters/${major}/${file}`),
+    ),
+    ...discoveredCore.map((file) => strip(file.content, file.key)),
+    renderThreeProducerRegistry(inventory, { mode: 'inline' }).trim(),
+    strip(
+      readSdkCoreFile('three', 'temporalCamera/frameBindings.ts'),
+      'three/core/temporalCamera/frameBindings.ts',
+    ),
+    ...THREE_CORE_MODULES.map((file) =>
+      strip(readSdkCoreFile('three', file), `three/core/${file}`),
+    ),
+  ];
   const bodyModules = [
     `const WORLD_LIGHT_SEED = ${JSON.stringify(fixtureSeed)} as const;`,
     `const WORLD_LIFE_CATALOG = ${JSON.stringify(WORLD_LIFE_CATALOG)} as const;`,
-    `const postGlsl = ${JSON.stringify(readSdkAdapterFile('three', major, 'shaders/post.glsl'))};`,
-    ...discoveredShaders.map(
-      (file) =>
-        `const ${moduleShaderSymbol(file.module, file.relativePath, 'ashfoxP2Shader_')} = ${JSON.stringify(file.content)};`,
-    ),
-    ...specBeforePost.map((file) => strip(readSdkSpecFile(file))),
-    ...discoveredSpecs.map((file) => strip(file.content)),
-    ...specFromPost.map((file) => strip(readSdkSpecFile(file))),
-    ...THREE_CORE_CONTRACT_MODULES.map((file) => strip(readSdkCoreFile('three', file))),
-    ...THREE_ADAPTER_MODULES.map((file) => strip(readSdkAdapterFile('three', major, file))),
-    ...THREE_CORE_MODULES.map((file) => strip(readSdkCoreFile('three', file))),
-    ...discoveredCore.map((file) => strip(file.content)),
+    ...shaders.emit(),
+    ...moduleSections,
   ];
   const runtimeReservedTypes = collectTsDeclaredTypes([THREE_HEADER, ...bodyModules]);
   const hookSchemaSection = emitThreeHookSchemas(

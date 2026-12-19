@@ -259,6 +259,7 @@ class ObservationWorld {
         envHorizon,
         envZenith,
         cameraCut: viewChanged,
+        producers: this.handle.producers,
         ...hooks?.post,
       });
       this.lastShadowView = shadowView;
