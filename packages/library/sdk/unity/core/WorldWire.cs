@@ -365,6 +365,7 @@ namespace Ashfox.Runtime
             return label + ".kind must be 'oneshot' or 'loop'";
         }
 
+        internal static double Limit(string key) => GameLimits[key];
         internal static double SoundDurationSeconds(double frames) => frames / GameLimits["soundSampleRate"];
 
         private static string SoundPayloadError(Dictionary<string, object> a, string label)

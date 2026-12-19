@@ -1,6 +1,7 @@
-# @ashfox:bat-limits
 static func _valid_bat_size(data: PackedByteArray, width: int, height: int) -> bool:
-	return width > 0 and width <= BAT_MAX_AXIS and width % BAT_TEXELS_PER_BONE == 0 and height > 0 and height <= BAT_MAX_AXIS and data.size() <= BAT_MAX_BYTES and data.size() == width * height * BAT_BYTES_PER_TEXEL
+	var limits: Dictionary = AshfoxGameWire.GAME_LIMITS
+	var max_axis: int = int(limits["crowdBatMaxAxis"])
+	return width > 0 and width <= max_axis and width % int(limits["crowdBatTexelsPerBone"]) == 0 and height > 0 and height <= max_axis and data.size() <= int(limits["crowdBatMaxBytes"]) and data.size() == width * height * int(limits["crowdBatBytesPerTexel"])
 
 static func load_bat_texture(bat_bytes: PackedByteArray, width: int, height: int) -> ImageTexture:
 	if not _valid_bat_size(bat_bytes, width, height):
@@ -9,8 +10,10 @@ static func load_bat_texture(bat_bytes: PackedByteArray, width: int, height: int
 	return ImageTexture.create_from_image(img)
 
 static func _bat_motion_limit(data: PackedByteArray, width: int, height: int) -> int:
+	var limits: Dictionary = AshfoxGameWire.GAME_LIMITS
+	var bytes: int = int(limits["crowdBatBytesPerTexel"])
 	var bases := {}
-	for off in range(data.size() - width * BAT_BYTES_PER_TEXEL, data.size(), BAT_TEXELS_PER_BONE * BAT_BYTES_PER_TEXEL):
+	for off in range(data.size() - width * bytes, data.size(), int(limits["crowdBatTexelsPerBone"]) * bytes):
 		if data.decode_u64(off + 8) != 0 or data.decode_u64(off + 16) != 0:
 			return height
 		if data.decode_u64(off) == 0:
@@ -18,7 +21,7 @@ static func _bat_motion_limit(data: PackedByteArray, width: int, height: int) ->
 		var version := -data.decode_half(off + 4)
 		if version <= 0.0:
 			return height
-		if version != AshfoxGameWire.GAME_LIMITS["crowdBatVersion"]:
+		if version != float(limits["crowdBatVersion"]):
 			return 0
 		var digits := Vector3(data.decode_half(off), data.decode_half(off + 2), data.decode_half(off + 6)) * 256.0
 		if digits != digits.floor() or digits != digits.clamp(Vector3.ZERO, Vector3.ONE * 255.0):
@@ -73,7 +76,8 @@ func _bat_sample(data: PackedByteArray, width: int, height: int, clips: Dictiona
 			_bat_cache.append(entry)
 			return entry
 		size += entry.data.size()
-	while _bat_cache.size() >= 8 or size > BAT_MAX_BYTES:
+	var max_bytes: int = int(AshfoxGameWire.GAME_LIMITS["crowdBatMaxBytes"])
+	while _bat_cache.size() >= 8 or size > max_bytes:
 		size -= _bat_cache[0].data.size()
 		_bat_cache.pop_front()
 	var sample := BatSample.new()
@@ -86,14 +90,17 @@ func _bat_sample(data: PackedByteArray, width: int, height: int, clips: Dictiona
 static func _compute_bat_aabb(sample: BatSample, rest_aabb: AABB) -> AABB:
 	if sample.boxes.has(rest_aabb):
 		return sample.boxes[rest_aabb]
-	var bones := int(float(sample.texture.get_width()) / float(BAT_TEXELS_PER_BONE))
+	var limits: Dictionary = AshfoxGameWire.GAME_LIMITS
+	var texels: int = int(limits["crowdBatTexelsPerBone"])
+	var stride: int = texels * int(limits["crowdBatBytesPerTexel"])
+	var bones := int(float(sample.texture.get_width()) / float(texels))
 	var data := sample.data
 	var center := rest_aabb.get_center()
 	var ext := rest_aabb.size * 0.5
 	var out_aabb := rest_aabb
 	for r in range(sample.rows):
 		for b in range(bones):
-			var off: int = (r * bones + b) * (BAT_TEXELS_PER_BONE * BAT_BYTES_PER_TEXEL)
+			var off: int = (r * bones + b) * stride
 			var r0 := Vector3(data.decode_half(off), data.decode_half(off + 2), data.decode_half(off + 4))
 			var r1 := Vector3(data.decode_half(off + 8), data.decode_half(off + 10), data.decode_half(off + 12))
 			var r2 := Vector3(data.decode_half(off + 16), data.decode_half(off + 18), data.decode_half(off + 20))
