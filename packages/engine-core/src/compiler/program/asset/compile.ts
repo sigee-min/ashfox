@@ -61,8 +61,8 @@ import {
   type TypedAssetHir,
   type TypedRigContract,
 } from './ir';
-import * as rigModule from './rig';
-import { planMotionExpressions, validateMotionExpressionRefs } from './rig';
+import { lowerAssetRigAndMotions } from './rig';
+import { planMotionExpressions, validateMotionExpressionRefs } from './rigExpression';
 import { lowerAssetTextures } from './texturePlan';
 import { isFillToneProperty } from './textureRaster';
 import { dottedExprName, exprChildren } from './value';
@@ -626,7 +626,7 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
   if (!instantiated.ok) return failWith(instantiated.diagnostics);
   const textures = lowerAssetTextures(hir.hir, instantiated.ir);
   if (!textures.ok) return failWith(textures.diagnostics);
-  const rig = rigModule.lowerAssetRigAndMotions(hir.hir, instantiated.ir);
+  const rig = lowerAssetRigAndMotions(hir.hir, instantiated.ir);
   if (!rig.ok) return failWith(rig.diagnostics);
   const geometryIssues: AssetDiagnostic[] = [];
   const geometry = lowerIndexedAssetGeometry(
