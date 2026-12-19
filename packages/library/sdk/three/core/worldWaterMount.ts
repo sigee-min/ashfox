@@ -152,17 +152,14 @@ export function createWaterSurfaceRegistry(opts: {
   };
 
   const syncBinding = (): void => {
-    if (meshes.size === 0 && !customMat) return;
+    const hasMeshes = meshes.size > 0;
+    if (!hasMeshes) for (const m of activeMats) m.uniforms.uIsUnderwater!.value = 0;
     activeMats.clear();
-    if (customMat) {
-      for (const mesh of meshes) {
-        mesh.material = customMat;
-        mesh.layers.enable(0);
-        mesh.layers.enable(ASHFOX_WATER_COMPOSITE_LAYER);
-      }
+    if (hasMeshes && customMat) {
+      for (const mesh of meshes) mesh.material = customMat;
       const shader = customMat as THREE.ShaderMaterial;
       if (shader.isShaderMaterial && shader.uniforms?.uIsUnderwater) activeMats.add(shader);
-    } else {
+    } else if (hasMeshes) {
       const groups = new Map<
         number,
         { readonly meshes: Set<THREE.Mesh>; cfg?: AshfoxExportedWaterConfig }
@@ -213,12 +210,14 @@ export function createWaterSurfaceRegistry(opts: {
           const variant = waterMaterialForGeometry(surface, variants, mesh, isCascade);
           mesh.material = variant;
           activeMats.add(variant);
-          mesh.layers.enable(0);
-          mesh.layers.enable(ASHFOX_WATER_COMPOSITE_LAYER);
         }
       }
     }
-    if (underwater.refreshMeshes(meshes, seaLevel)) opts.onShoreGridChange?.(meshes.size > 0);
+    for (const mesh of meshes) {
+      mesh.layers.enable(0);
+      mesh.layers.enable(ASHFOX_WATER_COMPOSITE_LAYER);
+    }
+    if (underwater.refreshMeshes(meshes, seaLevel)) opts.onShoreGridChange?.(hasMeshes);
   };
 
   return {
