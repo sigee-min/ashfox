@@ -31,7 +31,7 @@ const emitOpeningJambs = (
       (y0, y1) => {
         const cap =
           (y0 === 0 || trimSolid(t, x, y0 - 1, z) ? DIR_BIT.down : 0) |
-          (y1 + 1 >= t.ctx.maxY || trimSolid(t, x, y1 + 1, z) ? DIR_BIT.up : 0);
+          (y1 + 1 < t.ctx.maxY && trimSolid(t, x, y1 + 1, z) ? DIR_BIT.up : 0);
         return emitTrimStrip(t, [x, y0, z], op.wall, [
           depth,
           u0,
