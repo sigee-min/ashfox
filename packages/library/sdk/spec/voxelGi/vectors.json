@@ -25,29 +25,9 @@
     "r": 0,
     "skyVisibility": 1
   },
-  "canopyDisp": [
-    0.005984,
-    0.000198,
-    0.006166
-  ],
-  "canopySafeNormal": [
-    0,
-    1,
-    0
-  ],
-  "canopyBlendNormal": [
-    0.382683,
-    0.92388,
-    0
-  ],
-  "canopyTransmissionThin": [
-    0.043111,
-    0.073304,
-    0.015204
-  ],
-  "canopyTransmissionThick": [
-    0.006103,
-    0.010377,
-    0.002152
-  ]
+  "canopyDisp": [0.005984, 0.000198, 0.006166],
+  "canopySafeNormal": [0, 1, 0],
+  "canopyBlendNormal": [0.382683, 0.92388, 0],
+  "canopyTransmissionThin": [0.043111, 0.073304, 0.015204],
+  "canopyTransmissionThick": [0.006103, 0.010377, 0.002152]
 }
