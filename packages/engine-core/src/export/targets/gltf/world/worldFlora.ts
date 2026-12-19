@@ -3,7 +3,7 @@ import { fullLandUse, type LandUseView } from '../../../../compiler/world/landUs
 import type { WorldBiomeId, WorldLandUse, WorldProduct } from '../../../../compiler/world/contract';
 
 import { srgb, toLinear } from '../../../../textures/colorSpace';
-import { createVertexColorWriter } from '../../../../textures/vertexColor';
+import { createVertexColorWriter, type VertexColorWriter } from '../../../../textures/vertexColor';
 import type { GltfMaterial, GltfPrimitive } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { compileGltfPrimitive } from '../mesh/primitive';
@@ -11,7 +11,7 @@ import { sourceTable } from './surfaceRegistry';
 
 import { columnGridIndex, isWetColumn, type ChunkColumnScratch } from './worldColumns';
 import { foliageMotion } from '../material/material';
-import { emitFloraPlant, type FloraEmitTarget, type FloraMeshBuffer } from './worldFloraCard';
+import { emitFloraPlant, type FloraMeshBuffer } from './worldFloraCard';
 import { allowedFloraLandUse, isUnderCanopyShade, patchFbm2d } from './worldFloraData';
 import { getChunkTreeCentersIndexed } from './worldTreeIndex';
 import { chunkFloraFeatures, insideAnyBox, type ExclusionBox } from './worldFloraIndex';
@@ -141,7 +141,7 @@ const resolveColumnProfile = (
 };
 
 interface ChunkFloraCtx {
-  readonly dst: FloraEmitTarget;
+  readonly dst: FloraMeshBuffer<VertexColorWriter>;
   readonly product: WorldProduct;
   readonly scratch: ChunkColumnScratch;
   readonly n: number;
@@ -251,7 +251,7 @@ export const buildChunkFloraMesh = (
   floraDensity: number,
 ): FloraMeshBuffer | null => {
   if (floraDensity <= 0) return null;
-  const dst: FloraEmitTarget = {
+  const dst: FloraMeshBuffer<VertexColorWriter> = {
     positions: [],
     normals: [],
     uvs: [],

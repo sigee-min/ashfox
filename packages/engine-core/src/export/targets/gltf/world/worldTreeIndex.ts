@@ -6,8 +6,11 @@ import type {
 } from '../../../../compiler/world/contract';
 import { resolveNaturalPropAsset } from '../../../../compiler/world/naturalCatalog';
 import { isTreeAsset } from '../../../../compiler/world/treeCatalog';
-import { planBlockStamp, treeChunkMarginM } from '../../../../compiler/world/worldTreePlan';
-import { type BlockStampPlan, type TreeStampPlan } from '../../../../compiler/world/treeStamp';
+import {
+  planBlockStamp,
+  treeChunkMarginM,
+  type BlockStampEntry,
+} from '../../../../compiler/world/worldTreePlan';
 
 export type PlacedWorldProp = Pick<
   WorldScatterInstance,
@@ -20,22 +23,14 @@ export type PlacedWorldProp = Pick<
   readonly riseY?: number;
 };
 
-export interface BlockPropEntry {
-  readonly asset: string;
-  /** Resolved block-structure stamp of a catalog tree or natural prop. */
-  readonly stamp: BlockStampPlan;
-  /** The same plan when the entry is a catalog tree; `null` for every natural prop. */
-  readonly tree: TreeStampPlan | null;
-  readonly x: number;
-  readonly groundY: number;
-  readonly z: number;
-}
+// Retained for read-only consumer `./worldTreeStamp.ts` outside this issue's write list.
+export type BlockPropEntry = BlockStampEntry;
 
 interface WorldScatterChunkIndex {
   readonly chunkSize: number;
   readonly chunksPerAxis: number;
   readonly half: number;
-  readonly byChunkWithMargin: ReadonlyMap<string, readonly BlockPropEntry[]>;
+  readonly byChunkWithMargin: ReadonlyMap<string, readonly BlockStampEntry[]>;
   readonly exactScattersByChunk: ReadonlyMap<string, readonly WorldScatterInstance[]>;
   readonly treeCentersByChunk: ReadonlyMap<string, readonly (readonly [number, number])[]>;
   readonly poisByChunk: ReadonlyMap<number, readonly PlacedWorldProp[]>;
@@ -78,7 +73,7 @@ interface IndexBuild {
   readonly half: number;
   readonly chunkSize: number;
   readonly chunksPerAxis: number;
-  readonly byChunkWithMargin: Map<string, BlockPropEntry[]>;
+  readonly byChunkWithMargin: Map<string, BlockStampEntry[]>;
   readonly treeCentersByChunk: Map<string, (readonly [number, number])[]>;
 }
 
@@ -217,7 +212,7 @@ const chunkCoordsForOrigin = (
   Math.round((originZ + idx.half) / idx.chunkSize),
 ];
 
-const EMPTY_BLOCK_PROPS: readonly BlockPropEntry[] = [];
+const EMPTY_BLOCK_PROPS: readonly BlockStampEntry[] = [];
 const EMPTY_SCATTERS: readonly WorldScatterInstance[] = [];
 const EMPTY_CENTERS: readonly (readonly [number, number])[] = [];
 const EMPTY_STANDING: readonly PlacedWorldProp[] = [];
@@ -227,7 +222,7 @@ export const getChunkBlockProps = (
   product: WorldProduct,
   originX: number,
   originZ: number,
-): readonly BlockPropEntry[] => {
+): readonly BlockStampEntry[] => {
   const idx = getScatterIndex(product);
   const [cx, cz] = chunkCoordsForOrigin(idx, originX, originZ);
   return idx.byChunkWithMargin.get(`${cx}:${cz}`) ?? EMPTY_BLOCK_PROPS;

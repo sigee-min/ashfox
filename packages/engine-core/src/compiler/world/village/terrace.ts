@@ -9,13 +9,7 @@ import {
 } from './contract';
 import { solveHarmonicSettlementMembrane } from './harmonic';
 import { plazaGradeWeight, quinticFade } from './plazaGrade';
-
-interface TerraceBounds {
-  readonly minX: number;
-  readonly maxX: number;
-  readonly minZ: number;
-  readonly maxZ: number;
-}
+import type { WorldXzBounds } from '../spatialBins';
 
 interface PadBox {
   readonly position: readonly [number, number, number];
@@ -58,7 +52,7 @@ const villageTerraceBounds = (
   boxes: readonly PadBox[],
   env: VillageTerrainEnv,
   outerPad: number,
-): TerraceBounds => {
+): WorldXzBounds => {
   const reachR = village.radius + village.gradeWidth + 4;
   let minX = village.plazaCenter[0] - Math.max(village.plazaRadius + outerPad, reachR);
   let maxX = village.plazaCenter[0] + Math.max(village.plazaRadius + outerPad, reachR);

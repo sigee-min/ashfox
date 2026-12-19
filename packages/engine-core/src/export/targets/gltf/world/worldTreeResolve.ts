@@ -3,8 +3,8 @@ import { transformTreeHierarchyToWorld } from '../../../../compiler/structure/tr
 import type { TreeHierarchy } from '../../../../compiler/structure/tree/limbSample';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { sampleGridBilinear } from '../../../../compiler/world/noise';
+import type { BlockStampEntry } from '../../../../compiler/world/worldTreePlan';
 import { worldBlockHash } from '../../../../math/blockHash';
-import type { BlockPropEntry } from './worldTreeIndex';
 
 /** Single-chunk ownership test for a world-space point clamped inside the world boundary. */
 export const isWorldPointOwnedByChunk = (
@@ -41,7 +41,7 @@ export const worldTreeInstanceId = (
  */
 export const resolveWorldTreeHierarchy = (
   product: WorldProduct,
-  entry: BlockPropEntry,
+  entry: BlockStampEntry,
 ): TreeHierarchy | null => {
   const tree = entry.tree;
   const base = tree?.variant.hierarchy;
