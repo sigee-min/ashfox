@@ -74,19 +74,8 @@ export const exportProfileForAdapter = (input: ExportAdapterInput): ExportFormat
   };
 };
 
-type ExportTargetDescriptor<TTarget extends ExportPreset> = Readonly<{
-  readonly preset: TTarget;
-  readonly target: Readonly<{
-    readonly id: TargetEntryFor<TTarget>['profile']['id'];
-    readonly version: string;
-  }>;
-  readonly artifact: TargetEntryFor<TTarget>['artifact'];
-}>;
-
-export const exportTargetDescriptorForPreset = <TTarget extends ExportPreset>(
-  preset: TTarget,
-): ExportTargetDescriptor<TTarget> => {
-  const entry = findTarget(preset) as TargetEntryFor<TTarget> | undefined;
+export const exportTargetDescriptorForPreset = <TTarget extends ExportPreset>(preset: TTarget) => {
+  const entry = findTarget(preset);
   if (!entry) {
     throw new ExportTargetContractError(
       'exportAdapter.target',
@@ -97,7 +86,14 @@ export const exportTargetDescriptorForPreset = <TTarget extends ExportPreset>(
     preset: entry.target,
     target: Object.freeze({ id: entry.profile.id, version: targetVersion(entry) }),
     artifact: entry.artifact,
-  } as ExportTargetDescriptor<TTarget>;
+  } as Readonly<{
+    readonly preset: TTarget;
+    readonly target: Readonly<{
+      readonly id: TargetEntryFor<TTarget>['profile']['id'];
+      readonly version: string;
+    }>;
+    readonly artifact: TargetEntryFor<TTarget>['artifact'];
+  }>;
 };
 
 export const exportPresetForProfile = (profile: ExportFormatProfile): ExportPreset => {

@@ -18,13 +18,10 @@ export const LATEST_SDK_MAJOR = Object.freeze({
 
 export type SdkMajor<T extends SdkTarget = SdkTarget> = (typeof SUPPORTED_SDK_MAJORS)[T][number];
 
-interface ResolvedSdkSpec<T extends SdkTarget = SdkTarget> {
-  readonly target: T;
-  readonly major: SdkMajor<T>;
-}
-
 /** Resolve an explicit `target@v<major>` or bare `target` spec, failing closed on unsupported majors. */
-export const parseSdkTargetSpec = (spec: string): ResolvedSdkSpec => {
+export const parseSdkTargetSpec = (
+  spec: string,
+): { readonly target: SdkTarget; readonly major: SdkMajor } => {
   const raw = spec.trim();
   const at = raw.indexOf('@');
   const targetPart = at >= 0 ? raw.slice(0, at) : raw;
@@ -63,9 +60,4 @@ export interface SdkGenerationOptions {
   readonly classPrefix?: string;
   readonly assetIds?: readonly string[];
   readonly hookSchemas?: readonly HookSchemaDecl[];
-}
-
-export interface SdkTargetStrategy {
-  readonly target: SdkTarget;
-  readonly files: (options?: SdkGenerationOptions) => readonly GeneratedSdkFile[];
 }

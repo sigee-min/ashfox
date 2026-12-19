@@ -1,11 +1,10 @@
 import { POM_BOUNDS_ATTRIBUTE } from '../../../../library/sdk/spec/surface';
 import { canonicalJsonString } from '@ashfox/engine-core/exports/digest';
-import { resolvePackedAtlasFilter } from '@ashfox/engine-core/exports/atlas';
+import { encodeGlbContainer, resolvePackedAtlasFilter } from '@ashfox/engine-core/exports/atlas';
 import { align4, clamp01 } from '@ashfox/internal-contracts';
 import {
   accessorByteSpan,
   compactBufferViews,
-  encodeGlb,
   relativePackUri,
   type GlbJson,
   type GlbMaterial,
@@ -440,7 +439,7 @@ export const rewritePropGlbInPlace = (
 /** Compacts retained bufferViews once and encodes a dirty GLB target. */
 export const finalizeGlbTarget = (target: PropRewriteTarget): Uint8Array => {
   const compacted = compactBufferViews(target.gltf, target.binChunk, target.extraChunks);
-  const result = encodeGlb(target.gltf, compacted);
+  const result = encodeGlbContainer(target.gltf, compacted);
   const start = result.byteLength - align4(compacted.byteLength);
   target.binChunk = result.subarray(start, start + compacted.byteLength);
   target.extraChunks = undefined;

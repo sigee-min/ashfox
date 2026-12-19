@@ -3,11 +3,10 @@ import {
   type GeneratedSdkFile,
   type SdkGenerationOptions,
   type SdkTarget,
-  type SdkTargetStrategy,
 } from './contract';
-import { GODOT_SDK_STRATEGY } from './godot';
-import { THREE_SDK_STRATEGY } from './three';
-import { UNITY_SDK_STRATEGY } from './unity';
+import { emitGodotSdk } from './godot';
+import { emitThreeSdk } from './three';
+import { emitUnitySdk } from './unity';
 
 export {
   LATEST_SDK_MAJOR,
@@ -21,10 +20,12 @@ export {
   type SdkTarget,
 } from './contract';
 
-export const SDK_GENERATORS: Readonly<Record<SdkTarget, SdkTargetStrategy>> = Object.freeze({
-  three: THREE_SDK_STRATEGY,
-  unity: UNITY_SDK_STRATEGY,
-  godot: GODOT_SDK_STRATEGY,
+export const SDK_GENERATORS: Readonly<
+  Record<SdkTarget, (options?: SdkGenerationOptions) => readonly GeneratedSdkFile[]>
+> = Object.freeze({
+  three: emitThreeSdk,
+  unity: emitUnitySdk,
+  godot: emitGodotSdk,
 });
 
 /** Generate zero-dependency runtime SDK source files for a single target or `target@v<major>` spec. */
@@ -39,7 +40,7 @@ export const generateRuntimeSdk = (
       `Conflicting major version "${options.major}" vs "${major}" for SDK target "${target}".`,
     );
   }
-  return SDK_GENERATORS[target].files({
+  return SDK_GENERATORS[target]({
     ...options,
     major,
     ...(assetIds ? { assetIds } : {}),

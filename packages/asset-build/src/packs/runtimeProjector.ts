@@ -1,8 +1,8 @@
 import {
   GAME_WIRE_LIMITS,
   isStreamedSoundVariant,
-  type GameSoundVariant,
   type CrowdBatMetadata,
+  type GameSoundVariant,
   type ModelColliderSet,
   type ModelDamageStateMeta,
 } from '@ashfox/engine-core/exports/nonWorld';
@@ -11,17 +11,12 @@ import { BuildFailure, type CatalogAsset } from '../bundle/contract';
 import type { IndexedCatalogAssetFiles } from './sourceIndex';
 import type { RuntimeAsset } from './game/contract';
 
-interface CatalogHooksMeta {
-  readonly colliders?: ModelColliderSet;
-  readonly damageState?: ModelDamageStateMeta;
-}
-
 export type SoundVariantMeta = CatalogAsset<'sound'>['metadata']['variants'][number];
 
 export const readCatalogHooksMeta = (
   hooksPath: string | undefined,
   readBytes: (path: string) => Uint8Array | undefined,
-): CatalogHooksMeta => {
+): { readonly colliders?: ModelColliderSet; readonly damageState?: ModelDamageStateMeta } => {
   if (!hooksPath) return {};
   const bytes = readBytes(hooksPath);
   if (!bytes) return {};
@@ -88,13 +83,18 @@ export const readCatalogVfxSpec = (
   return { loop: spec.loop, durationSeconds: spec.durationSeconds };
 };
 
-const projectSoundVariantBase = (variant: SoundVariantMeta, file: string): GameSoundVariant => {
+export const planSoundVariantCodec = (
+  variant: SoundVariantMeta,
+  filePath: string,
+  packAudio: 'wav' | 'ogg',
+  canEncode: boolean,
+) => {
   const sampleRate = GAME_WIRE_LIMITS.soundSampleRate;
   if (variant.sampleRate !== sampleRate)
     throw new BuildFailure('pack.source', `${variant.id}: expected ${sampleRate} Hz sound`);
-  return {
+  const projected: GameSoundVariant = {
     id: variant.id,
-    file,
+    file: filePath,
     durationSeconds: variant.frames / sampleRate,
     sampleRate,
     channels: variant.channels,
@@ -102,15 +102,6 @@ const projectSoundVariantBase = (variant: SoundVariantMeta, file: string): GameS
     playback: variant.playback,
     stream: isStreamedSoundVariant(variant.playback.kind, variant.frames, sampleRate),
   };
-};
-
-export const planSoundVariantCodec = (
-  variant: SoundVariantMeta,
-  filePath: string,
-  packAudio: 'wav' | 'ogg',
-  canEncode: boolean,
-) => {
-  const projected = projectSoundVariantBase(variant, filePath);
   const transcode = projected.stream && packAudio === 'wav' && canEncode;
   const codec = transcode ? 'ogg' : packAudio;
   const loopMeta =

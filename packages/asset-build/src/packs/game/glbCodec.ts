@@ -1,124 +1,100 @@
 import { POM_BOUNDS_LAYOUT } from '../../../../library/sdk/spec/surface';
 import {
   MAX_DECODED_VIEW_BYTES,
-  encodeGlbContainer,
   parseGlbContainer,
+  type GltfAccessor,
+  type GltfDocument,
+  type GltfImage,
+  type GltfKhrTextureTransform,
+  type GltfMaterial,
+  type GltfMesh,
+  type GltfPrimitive,
+  type GltfSampler,
+  type GltfTexture,
+  type GltfTextureInfo,
 } from '@ashfox/engine-core/exports/atlas';
 import { align4 } from '@ashfox/internal-contracts';
 import { fitsRange, rangeKey, type GlbBufferView } from './glbView';
 
 export type { GlbBufferView } from './glbView';
 
-interface GlbImage {
-  bufferView?: number;
-  uri?: string;
-  mimeType?: string;
-  name?: string;
-}
-
-export interface GlbSampler {
-  magFilter?: number;
-  minFilter?: number;
-  wrapS?: number;
-  wrapT?: number;
-}
-
-interface GlbTexture {
-  sampler?: number;
-  source?: number;
-  name?: string;
-  extensions?: Record<string, { source?: number } & Record<string, unknown>>;
-}
-
-export interface GlbTextureTransform {
-  offset?: [number, number];
-  scale?: [number, number];
-  rotation?: number;
-}
-
-export interface GlbTextureInfo {
-  index: number;
-  texCoord?: number;
+export type GlbSampler = Partial<Record<keyof GltfSampler, number>>;
+export type GlbTextureTransform = Omit<GltfKhrTextureTransform, 'texCoord'>;
+export type GlbTextureInfo = Omit<GltfTextureInfo, 'extensions'> & {
   scale?: number;
   strength?: number;
-  extensions?: {
-    KHR_texture_transform?: GlbTextureTransform;
-    [key: string]: unknown;
-  };
-}
-
-export interface GlbMaterial {
-  name?: string;
-  pbrMetallicRoughness?: {
-    baseColorTexture?: GlbTextureInfo;
-    baseColorFactor?: [number, number, number, number];
-    metallicRoughnessTexture?: GlbTextureInfo;
-    metallicFactor?: number;
-    roughnessFactor?: number;
-  };
+  extensions?: { KHR_texture_transform?: GlbTextureTransform; [key: string]: unknown };
+};
+type GlbPbr = Partial<
+  Omit<GltfMaterial['pbrMetallicRoughness'], 'baseColorTexture' | 'metallicRoughnessTexture'>
+> & { baseColorTexture?: GlbTextureInfo; metallicRoughnessTexture?: GlbTextureInfo };
+export type GlbMaterial = Omit<
+  GltfMaterial,
+  | 'pbrMetallicRoughness'
+  | 'normalTexture'
+  | 'occlusionTexture'
+  | 'emissiveTexture'
+  | 'alphaMode'
+  | 'extensions'
+  | 'extras'
+> & {
+  pbrMetallicRoughness?: GlbPbr;
   normalTexture?: GlbTextureInfo;
   occlusionTexture?: GlbTextureInfo;
   emissiveTexture?: GlbTextureInfo;
-  emissiveFactor?: [number, number, number];
   alphaMode?: 'OPAQUE' | 'MASK' | 'BLEND';
-  alphaCutoff?: number;
-  doubleSided?: boolean;
   extensions?: Record<string, unknown>;
   extras?: Record<string, unknown>;
-}
-
-export interface GlbPrimitive {
+};
+export type GlbPrimitive = Omit<GltfPrimitive, 'attributes' | 'mode'> & {
   attributes: Record<string, number>;
-  indices?: number;
-  material?: number;
   mode?: number;
   extensions?: {
-    KHR_materials_variants?: {
-      mappings?: Array<{ material?: number; variants?: number[] }>;
-    };
+    KHR_materials_variants?: { mappings?: Array<{ material?: number; variants?: number[] }> };
     [key: string]: unknown;
   };
-}
-
-interface GlbMesh {
-  name?: string;
-  primitives: GlbPrimitive[];
-}
-
-interface GlbAccessor {
-  bufferView?: number;
-  byteOffset?: number;
+};
+type GlbAccessor = Omit<Partial<GltfAccessor>, 'componentType' | 'type'> & {
   componentType?: number;
-  normalized?: boolean;
-  count?: number;
   type?: string;
-  min?: number[];
-  max?: number[];
   sparse?: { indices?: { bufferView: number }; values?: { bufferView: number } };
-}
-
-export interface GlbJson {
-  buffers?: Array<{ byteLength: number; uri?: string }>;
+};
+type GlbImage = Omit<
+  Partial<Extract<GltfImage, { bufferView: number }> & Extract<GltfImage, { uri: string }>>,
+  'mimeType'
+> & { mimeType?: string };
+type GlbTexture = Partial<GltfTexture> & {
+  extensions?: Record<string, { source?: number } & Record<string, unknown>>;
+};
+export type GlbJson = Omit<
+  Partial<GltfDocument>,
+  | 'bufferViews'
+  | 'accessors'
+  | 'images'
+  | 'samplers'
+  | 'textures'
+  | 'materials'
+  | 'meshes'
+  | 'skins'
+  | 'animations'
+  | 'extensionsUsed'
+  | 'extensionsRequired'
+> & {
   bufferViews?: GlbBufferView[];
   accessors?: GlbAccessor[];
   images?: GlbImage[];
   samplers?: GlbSampler[];
   textures?: GlbTexture[];
   materials?: GlbMaterial[];
-  meshes?: GlbMesh[];
+  meshes?: Array<Omit<GltfMesh, 'primitives'> & { primitives: GlbPrimitive[] }>;
   skins?: unknown[];
   animations?: unknown[];
   extensionsUsed?: string[];
   extensionsRequired?: string[];
-}
+};
 
 export const parseGlb = (bytes: Uint8Array): { gltf: GlbJson; binChunk: Uint8Array } | null =>
   parseGlbContainer<GlbJson>(bytes);
-
-export const encodeGlb = (
-  gltf: GlbJson,
-  binChunk: Parameters<typeof encodeGlbContainer>[1],
-): Uint8Array => encodeGlbContainer(gltf, binChunk);
 
 export const relativePackUri = (glbPath: string, targetPath: string): string => {
   const slash = glbPath.lastIndexOf('/');
