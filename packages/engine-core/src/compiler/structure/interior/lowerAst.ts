@@ -32,7 +32,6 @@ import {
   type InteriorStorySpec,
   type InteriorSunShaftConfig,
   type InteriorVolumeSpec,
-  type PartitionVolumeSpec,
   type StructureOpeningMeta,
   type StructureRoomMeta,
   type StyleDna,
@@ -255,36 +254,6 @@ const lowerStoryAst = (story: InteriorStoryAst, acc: LowerAccum): InteriorStoryA
     ? { ...story, facing: transformFacing(story.facing, acc.frame) }
     : story;
 
-const lowerPartition = (
-  ast: Extract<InteriorVolumeAst, { kind: 'partition' }>,
-  acc: LowerAccum,
-): PartitionVolumeSpec => {
-  const v = resolveLocalPartition(
-    { bounds_from: acc.localRoom.from, bounds_to: acc.localRoom.to },
-    ast,
-  );
-  const f = acc.frame;
-  const ax = xformAxis(v.axis, f);
-  const pt = applyFrame(v.axis === 'x' ? [0, 0, v.at_pos] : [v.at_pos, 0, 0], f);
-  const mapU = (u: number): number => {
-    const p = applyFrame(v.axis === 'x' ? [u, 0, 0] : [0, 0, u], f);
-    return ax === 'x' ? p[0] : p[2];
-  };
-  const flipped = isAxisFlipped(v.axis, f);
-  return {
-    kind: 'partition',
-    id: v.id,
-    style: v.style,
-    axis: ax,
-    at_pos: ax === 'x' ? pt[2] : pt[0],
-    span_from: mapU(flipped ? v.span_to : v.span_from),
-    span_to: mapU(flipped ? v.span_from : v.span_to),
-    doorway_at: mapU(v.doorway_at + (flipped ? Math.max(0, v.doorway_width - 1) : 0)),
-    doorway_width: v.doorway_width,
-    ...(v.open_ratio !== undefined ? { open_ratio: v.open_ratio } : {}),
-  };
-};
-
 const lowerNestedItems = (
   items: readonly InteriorSubItemAst[],
   acc: LowerAccum,
@@ -305,10 +274,10 @@ const lowerNestedItems = (
   }
 };
 
-const resolvePlatformBounds = (
+const lowerPlatformVolume = (
   v: Extract<InteriorVolumeAst, { kind: 'platform' | 'sunken' }>,
   acc: LowerAccum,
-) => {
+): void => {
   const f = acc.frame;
   const baseSize: IntVec2 = v.size ?? [3, 2];
   const rect = !acc.identity && v.from ? xformRect(v.from, baseSize, f) : undefined;
@@ -320,15 +289,6 @@ const resolvePlatformBounds = (
       : baseSize;
   const fallbackOn = v.on ?? 'north';
   const on = acc.identity ? v.on : v.on || !v.from ? transformAnchor(fallbackOn, f) : undefined;
-  return { from, size, on, fallbackOn };
-};
-
-const lowerPlatformVolume = (
-  v: Extract<InteriorVolumeAst, { kind: 'platform' | 'sunken' }>,
-  acc: LowerAccum,
-): void => {
-  const f = acc.frame;
-  const { from, size, on, fallbackOn } = resolvePlatformBounds(v, acc);
   const volSpec: Extract<InteriorVolumeSpec, { kind: 'platform' | 'sunken' }> = {
     kind: v.kind,
     id: v.id,
@@ -348,79 +308,90 @@ const lowerPlatformVolume = (
   const zone = rectToFootprint(
     resolvePlatformRect({ bounds_from: acc.room.from, bounds_to: acc.room.to }, volSpec),
   );
-  const yB = acc.room.from[1] + 1 + v.height_16 / SUBVOXEL_UNITS_PER_BLOCK;
-  lowerNestedItems(v.nested, acc, fallbackOn, on ?? 'north', yB, v.id, zone);
+  lowerNestedItems(
+    v.nested,
+    acc,
+    fallbackOn,
+    on ?? 'north',
+    acc.room.from[1] + 1 + v.height_16 / SUBVOXEL_UNITS_PER_BLOCK,
+    v.id,
+    zone,
+  );
 };
 
-const lowerMezzanineVolume = (
-  v: Extract<InteriorVolumeAst, { kind: 'mezzanine' }>,
+const lowerPartition = (
+  v: Extract<InteriorVolumeAst, { kind: 'partition' }>,
   acc: LowerAccum,
 ): void => {
-  const on = acc.identity ? v.on : transformFacing(v.on, acc.frame);
-  const stairAt =
-    !acc.identity && v.stair_at
-      ? (() => {
-          const st = applyFrame([v.stair_at[0], 0, v.stair_at[1]], acc.frame);
-          return [st[0], st[2]] as IntVec2;
-        })()
-      : v.stair_at;
-  const yOff = resolveMezzanineYOffset(
-    { bounds_from: acc.room.from, bounds_to: acc.room.to },
-    v.y_offset_b,
+  const f = acc.frame;
+  const p = resolveLocalPartition(
+    { bounds_from: acc.localRoom.from, bounds_to: acc.localRoom.to },
+    v,
   );
-  const mezSpec: Extract<InteriorVolumeSpec, { kind: 'mezzanine' }> = {
-    kind: 'mezzanine',
-    id: v.id,
-    on,
-    depth: v.depth,
-    y_offset_b: yOff,
-    railing: v.railStyle,
-    ...(stairAt ? { stair_at: stairAt } : {}),
-    ...(v.support_pillars !== undefined ? { support_pillars: v.support_pillars } : {}),
+  const ax = xformAxis(p.axis, f);
+  const pt = applyFrame(p.axis === 'x' ? [0, 0, p.at_pos] : [p.at_pos, 0, 0], f);
+  const mapU = (u: number): number => {
+    const m = applyFrame(p.axis === 'x' ? [u, 0, 0] : [0, 0, u], f);
+    return ax === 'x' ? m[0] : m[2];
   };
-  acc.volumes.push(mezSpec);
-  const zone = rectToFootprint(
-    resolveMezzanineRect({ bounds_from: acc.room.from, bounds_to: acc.room.to }, mezSpec),
-  );
-  lowerNestedItems(v.nested, acc, v.on, on, acc.room.from[1] + 1 + yOff, v.id, zone);
+  const flipped = isAxisFlipped(p.axis, f);
+  acc.volumes.push({
+    kind: 'partition',
+    id: p.id,
+    style: p.style,
+    axis: ax,
+    at_pos: ax === 'x' ? pt[2] : pt[0],
+    span_from: mapU(flipped ? p.span_to : p.span_from),
+    span_to: mapU(flipped ? p.span_from : p.span_to),
+    doorway_at: mapU(p.doorway_at + (flipped ? Math.max(0, p.doorway_width - 1) : 0)),
+    doorway_width: p.doorway_width,
+    ...(p.open_ratio !== undefined ? { open_ratio: p.open_ratio } : {}),
+  });
 };
 
 const lowerVolumeAst = (v: InteriorVolumeAst, acc: LowerAccum): void => {
-  if (v.kind === 'platform' || v.kind === 'sunken') lowerPlatformVolume(v, acc);
-  else if (v.kind === 'mezzanine') lowerMezzanineVolume(v, acc);
-  else if (v.kind === 'partition') acc.volumes.push(lowerPartition(v, acc));
-  else if (v.kind === 'alcove') acc.volumes.push(lowerAlcove(v, acc, 'north'));
-  else if (v.kind === 'open_truss') {
+  const f = acc.frame;
+  if (v.kind === 'platform' || v.kind === 'sunken') {
+    lowerPlatformVolume(v, acc);
+  } else if (v.kind === 'mezzanine') {
+    const on = acc.identity ? v.on : transformFacing(v.on, f);
+    const st =
+      !acc.identity && v.stair_at ? applyFrame([v.stair_at[0], 0, v.stair_at[1]], f) : null;
+    const stairAt: IntVec2 | undefined = st ? [st[0], st[2]] : v.stair_at;
+    const yOff = resolveMezzanineYOffset(
+      { bounds_from: acc.room.from, bounds_to: acc.room.to },
+      v.y_offset_b,
+    );
+    const mezSpec: Extract<InteriorVolumeSpec, { kind: 'mezzanine' }> = {
+      kind: 'mezzanine',
+      id: v.id,
+      on,
+      depth: v.depth,
+      y_offset_b: yOff,
+      railing: v.railStyle,
+      ...(stairAt ? { stair_at: stairAt } : {}),
+      ...(v.support_pillars !== undefined ? { support_pillars: v.support_pillars } : {}),
+    };
+    acc.volumes.push(mezSpec);
+    const zone = rectToFootprint(
+      resolveMezzanineRect({ bounds_from: acc.room.from, bounds_to: acc.room.to }, mezSpec),
+    );
+    lowerNestedItems(v.nested, acc, v.on, on, acc.room.from[1] + 1 + yOff, v.id, zone);
+  } else if (v.kind === 'partition') {
+    lowerPartition(v, acc);
+  } else if (v.kind === 'alcove') {
+    acc.volumes.push(lowerAlcove(v, acc, 'north'));
+  } else if (v.kind === 'open_truss') {
     acc.volumes.push({
       kind: 'open_truss',
       id: v.id,
       style: v.style,
-      axis: acc.identity ? v.axis : xformAxis(v.axis, acc.frame),
+      axis: acc.identity ? v.axis : xformAxis(v.axis, f),
       ...(v.bay_spacing_b !== undefined ? { bay_spacing_b: v.bay_spacing_b } : {}),
       ...(v.ridge_height_16 !== undefined ? { ridge_height_16: v.ridge_height_16 } : {}),
       ...(v.chord_thickness_16 !== undefined ? { chord_thickness_16: v.chord_thickness_16 } : {}),
     });
   }
-};
-
-const scopeGroupSubItem = (
-  sub: InteriorSubItemAst,
-  suffix: string,
-  propIds: ReadonlySet<string>,
-): InteriorSubItemAst => {
-  if (sub.item !== 'story') {
-    return sub.item === 'alcove'
-      ? { item: 'alcove', spec: { ...sub.spec, id: `${sub.spec.id}${suffix}` } }
-      : { item: 'prop', spec: { ...sub.spec, id: `${sub.spec.id}${suffix}` } };
-  }
-  const onT =
-    sub.spec.on_target && propIds.has(sub.spec.on_target)
-      ? `${sub.spec.on_target}${suffix}`
-      : sub.spec.on_target;
-  return {
-    item: 'story',
-    spec: { ...sub.spec, id: `${sub.spec.id}${suffix}`, ...(onT ? { on_target: onT } : {}) },
-  };
 };
 
 const planWallLineProp = (
@@ -462,16 +433,33 @@ const lowerWallLineGroup = (g: InteriorGroupAst, acc: LowerAccum, measure: Measu
     const localWall = OPPOSITE[ANCHOR_FACING[anchor]];
     let cursor = 0;
     for (const rawSub of g.items) {
-      const sub = suffix ? scopeGroupSubItem(rawSub, suffix, propIds) : rawSub;
-      if (sub.item === 'alcove') acc.volumes.push(lowerAlcove(sub.spec, acc, localWall));
-      else if (sub.item === 'story') acc.stories.push(lowerStoryAst(sub.spec, acc));
-      else {
-        const { ast, advance } = planWallLineProp(measure(sub.spec), acc.localRoom, anchor, cursor);
+      const id = `${rawSub.spec.id}${suffix}`;
+      if (rawSub.item === 'alcove') {
+        acc.volumes.push(
+          lowerAlcove(suffix ? { ...rawSub.spec, id } : rawSub.spec, acc, localWall),
+        );
+      } else if (rawSub.item === 'story') {
+        const onT =
+          suffix && rawSub.spec.on_target && propIds.has(rawSub.spec.on_target)
+            ? `${rawSub.spec.on_target}${suffix}`
+            : rawSub.spec.on_target;
+        acc.stories.push(
+          lowerStoryAst(
+            suffix ? { ...rawSub.spec, id, ...(onT ? { on_target: onT } : {}) } : rawSub.spec,
+            acc,
+          ),
+        );
+      } else {
+        const { ast, advance } = planWallLineProp(
+          measure(suffix ? { ...rawSub.spec, id } : rawSub.spec),
+          acc.localRoom,
+          anchor,
+          cursor,
+        );
         cursor += advance;
-        const framed = xformPropAst(ast, acc.frame, anchor);
         acc.props.push(
           convertPropAst(
-            framed,
+            xformPropAst(ast, acc.frame, anchor),
             acc.room,
             worldAnchor,
             acc.room.from[1] + 1,
@@ -483,17 +471,6 @@ const lowerWallLineGroup = (g: InteriorGroupAst, acc: LowerAccum, measure: Measu
       }
     }
   }
-};
-
-const implicitCeilingSpan = (room: RoomBounds) => {
-  const u = SUBVOXEL_UNITS_PER_BLOCK;
-  const cy16 = room.to[1] * u - 4;
-  const midZ16 = ((room.from[2] + room.to[2] + 1) * u) / 2;
-  return {
-    from_16: [(room.from[0] + 1) * u + 8, cy16, midZ16] as const,
-    to_16: [room.to[0] * u - 8, cy16, midZ16] as const,
-    sag_16: 6,
-  };
 };
 
 const xform16 = (p: Vec3, f: FrameTransform, cellCentered: boolean): Vec3 => {
@@ -517,71 +494,58 @@ const buildDraperyOpt = (d: InteriorDraperyAst): Partial<InteriorDraperySpec> =>
     ['tile_id', d.tile_id],
   ]);
 
-const expandOpeningDrapery = (
-  raw: InteriorDraperyAst,
-  acc: LowerAccum,
-  openings: readonly InteriorOpeningSpan[],
-): readonly InteriorDraperySpec[] => {
-  const u = SUBVOXEL_UNITS_PER_BLOCK;
-  const d =
-    !acc.identity && raw.facing ? { ...raw, facing: transformFacing(raw.facing, acc.frame) } : raw;
-  const wantWindow = d.on_target === 'windows';
-  const matches = openings.filter((o) =>
-    wantWindow
-      ? o.kind === 'window' || o.kind === 'bay_window'
-      : o.kind === 'door' || o.kind === 'arch',
-  );
-  return matches.map((op, i) => {
-    const [dx, dz] = OUTWARD[OPPOSITE[op.wall]];
-    const [offX, offZ] = [dx * 9.5, dz * 9.5];
-    return {
-      id: `${d.id}_${i}`,
-      kind: d.kind,
-      on_target: d.on_target as InteriorDraperyTarget,
-      from_16: [op.from[0] * u + offX, (op.to[1] + 1) * u, op.from[2] * u + offZ],
-      to_16: [(op.to[0] + 1) * u + offX, op.from[1] * u, (op.to[2] + 1) * u + offZ],
-      sag_16: d.sag_16 ?? 4,
-      ...buildDraperyOpt(d),
-      facing: op.wall,
-      tieback: d.tieback ?? d.kind === 'curtains',
-    };
-  });
-};
-
-const frameSpanDrapery = (
-  raw: InteriorDraperyAst,
-  acc: LowerAccum,
-  localFrom: Vec3,
-  localTo: Vec3,
-  hasExplicit: boolean,
-  implicitSag?: number,
-): InteriorDraperyAst => {
-  if (acc.identity) return raw;
-  const localFacing =
-    raw.kind === 'cables' || raw.kind === 'pipes'
-      ? resolveRoutingFacing(localFrom, localTo, raw.facing)
-      : raw.facing;
-  return {
-    ...raw,
-    ...(localFacing ? { facing: transformFacing(localFacing, acc.frame) } : {}),
-    from_16: xform16(localFrom, acc.frame, !hasExplicit),
-    to_16: xform16(localTo, acc.frame, !hasExplicit),
-    ...(implicitSag !== undefined && raw.sag_16 === undefined ? { sag_16: implicitSag } : {}),
-  };
-};
-
 const lowerDrapery = (
   raw: InteriorDraperyAst,
   acc: LowerAccum,
   openings: readonly InteriorOpeningSpan[],
 ): readonly InteriorDraperySpec[] => {
+  const u = SUBVOXEL_UNITS_PER_BLOCK;
   const hasExplicit = Boolean(raw.from_16 && raw.to_16);
-  if (!hasExplicit && (raw.on_target === 'windows' || raw.on_target === 'doors'))
-    return expandOpeningDrapery(raw, acc, openings);
-  const implicit = hasExplicit ? null : implicitCeilingSpan(acc.localRoom);
-  const localFrom = raw.from_16 ?? implicit!.from_16;
-  const localTo = raw.to_16 ?? implicit!.to_16;
-  const d = frameSpanDrapery(raw, acc, localFrom, localTo, hasExplicit, implicit?.sag_16);
+  if (!hasExplicit && (raw.on_target === 'windows' || raw.on_target === 'doors')) {
+    const d =
+      !acc.identity && raw.facing
+        ? { ...raw, facing: transformFacing(raw.facing, acc.frame) }
+        : raw;
+    const wantWindow = d.on_target === 'windows';
+    return openings
+      .filter((o) =>
+        wantWindow
+          ? o.kind === 'window' || o.kind === 'bay_window'
+          : o.kind === 'door' || o.kind === 'arch',
+      )
+      .map((op, i) => {
+        const [dx, dz] = OUTWARD[OPPOSITE[op.wall]];
+        const [offX, offZ] = [dx * 9.5, dz * 9.5];
+        return {
+          id: `${d.id}_${i}`,
+          kind: d.kind,
+          on_target: d.on_target as InteriorDraperyTarget,
+          from_16: [op.from[0] * u + offX, (op.to[1] + 1) * u, op.from[2] * u + offZ],
+          to_16: [(op.to[0] + 1) * u + offX, op.from[1] * u, (op.to[2] + 1) * u + offZ],
+          sag_16: d.sag_16 ?? 4,
+          ...buildDraperyOpt(d),
+          facing: op.wall,
+          tieback: d.tieback ?? d.kind === 'curtains',
+        };
+      });
+  }
+  const cy16 = acc.localRoom.to[1] * u - 4;
+  const midZ16 = ((acc.localRoom.from[2] + acc.localRoom.to[2] + 1) * u) / 2;
+  const localFrom: Vec3 = raw.from_16 ?? [(acc.localRoom.from[0] + 1) * u + 8, cy16, midZ16];
+  const localTo: Vec3 = raw.to_16 ?? [acc.localRoom.to[0] * u - 8, cy16, midZ16];
+  const localFacing =
+    raw.kind === 'cables' || raw.kind === 'pipes'
+      ? resolveRoutingFacing(localFrom, localTo, raw.facing)
+      : raw.facing;
+  const d: InteriorDraperyAst = acc.identity
+    ? raw
+    : {
+        ...raw,
+        ...(localFacing ? { facing: transformFacing(localFacing, acc.frame) } : {}),
+        from_16: xform16(localFrom, acc.frame, !hasExplicit),
+        to_16: xform16(localTo, acc.frame, !hasExplicit),
+        ...(!hasExplicit && raw.sag_16 === undefined ? { sag_16: 6 } : {}),
+      };
   return [
     {
       id: d.id,
@@ -589,7 +553,7 @@ const lowerDrapery = (
       on_target: d.on_target as InteriorDraperyTarget,
       from_16: d.from_16 ?? localFrom,
       to_16: d.to_16 ?? localTo,
-      sag_16: d.sag_16 ?? (hasExplicit ? 4 : implicit!.sag_16),
+      sag_16: d.sag_16 ?? (hasExplicit ? 4 : 6),
       ...buildDraperyOpt(d),
     },
   ];
@@ -692,41 +656,11 @@ const lowerSingleStory = (
   };
 };
 
-const extractShaftConfig = (
-  sun: InteriorRoomOp['sunShaft'],
-  frame: FrameTransform,
-  identity: boolean,
-): Partial<InteriorSunShaftConfig> & { readonly enabled?: boolean } => {
-  if (!sun) return {};
-  const sunDir =
-    !identity && sun.sun_dir
-      ? (([lx, , lz]) => [lx, sun.sun_dir![1], lz] as const)(
-          applyLinear([sun.sun_dir[0], 0, sun.sun_dir[2]], frame),
-        )
-      : sun.sun_dir;
-  return optFields<InteriorSunShaftConfig & { readonly enabled?: boolean }>([
-    ['enabled', sun.enabled],
-    ['sun_dir', sunDir],
-    ['intensity', sun.intensity],
-    ['shaft_length_b', sun.shaft_length_b],
-  ]);
-};
-
 export interface LoweredInteriorContext {
   readonly roomInput: InteriorRoomInput;
   readonly contactAoStrength?: number;
   readonly sunShaftConfig: Partial<InteriorSunShaftConfig> & { readonly enabled?: boolean };
 }
-
-const toOpeningSpan = (o: StructureOpeningMeta, idx: number): InteriorOpeningSpan => ({
-  id: `${o.room}_${o.wall}_${o.kind}_${idx}`,
-  kind: o.kind,
-  wall: o.wall,
-  from: o.from,
-  to: o.to,
-  ...(o.hinge ? { hinge: o.hinge } : {}),
-  ...(o.stainedGlassColor ? { stained_glass_color: o.stainedGlassColor } : {}),
-});
 
 /** Transforms and lowers an InteriorRoomOp in one pass into InteriorRoomInput. */
 export const lowerInteriorRoomOp = (
@@ -773,7 +707,22 @@ export const lowerInteriorRoomOp = (
       axis: room.to[0] - room.from[0] >= room.to[2] - room.from[2] ? 'x' : 'z',
     });
   }
-  const openings = roomOpenings.map(toOpeningSpan);
+  const openings: InteriorOpeningSpan[] = roomOpenings.map((o, idx) => ({
+    id: `${o.room}_${o.wall}_${o.kind}_${idx}`,
+    kind: o.kind,
+    wall: o.wall,
+    from: o.from,
+    to: o.to,
+    ...(o.hinge ? { hinge: o.hinge } : {}),
+    ...(o.stainedGlassColor ? { stained_glass_color: o.stainedGlassColor } : {}),
+  }));
+  const sun = op.sunShaft;
+  const sunDir =
+    sun && !identity && sun.sun_dir
+      ? (([lx, , lz]) => [lx, sun.sun_dir![1], lz] as const)(
+          applyLinear([sun.sun_dir[0], 0, sun.sun_dir[2]], frame),
+        )
+      : sun?.sun_dir;
   return {
     roomInput: {
       room_id: room.name,
@@ -797,6 +746,13 @@ export const lowerInteriorRoomOp = (
     ...(op.lighting?.contact_ao_strength !== undefined
       ? { contactAoStrength: op.lighting.contact_ao_strength }
       : {}),
-    sunShaftConfig: extractShaftConfig(op.sunShaft, frame, identity),
+    sunShaftConfig: sun
+      ? optFields<InteriorSunShaftConfig & { readonly enabled?: boolean }>([
+          ['enabled', sun.enabled],
+          ['sun_dir', sunDir],
+          ['intensity', sun.intensity],
+          ['shaft_length_b', sun.shaft_length_b],
+        ])
+      : {},
   };
 };

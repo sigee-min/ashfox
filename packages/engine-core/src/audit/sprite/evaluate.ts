@@ -8,7 +8,6 @@ import {
 import {
   DEFAULT_ASHFOX_SETTINGS,
   resolveSettings,
-  type AshfoxAuditSettings,
   type AshfoxSettingsOverride,
 } from '../../settings';
 import type { SpriteAuthoringTelemetry } from '../../compiler/sprite/contract';
@@ -16,13 +15,11 @@ import type { SpriteNineSlice, SpriteProfile } from '../../project/sprite/contra
 import type { CanonicalTextureRaster } from '../../textures/textureRecipe/raster';
 import type { AuditProfileSource, AuditSubmetric, QualityGrade } from '../contract';
 import { nonTileEdgeDefinitionScore } from './profiles';
-import type { SpriteRasterStats } from './stats';
 import {
   analyzeSpriteAuditRaster,
   isCoverageValid,
   STRETCH_CENTER_FILL_MIN,
   STRETCH_DRIFT_LIMIT,
-  type ProfileStats,
   type SpriteAuditRasterStats,
   specialSilhouetteMetrics,
   spriteMetric,
@@ -143,76 +140,6 @@ const evaluateStructureGates = (
   ];
 };
 
-const evaluateWrapGate = (s: SpriteAuditRasterStats): SpriteAuditGateResult => {
-  const fix = 'Use wrapping tile patterns (brick, plank, voronoi, blotch) under profile = tile.';
-  if (s.profile !== 'tile') {
-    return spriteGate(
-      'tile_seamless_wrap',
-      true,
-      `Tile wrap seam not applicable to ${s.profile} profile.`,
-      fix,
-    );
-  }
-  const seamOk = s.wrapSeamJump <= 0.08;
-  return spriteGate(
-    'tile_seamless_wrap',
-    seamOk,
-    seamOk
-      ? `Wrap seam jump ${s.wrapSeamJump.toFixed(3)} <= 0.080.`
-      : `Tile wrap seam jump ${s.wrapSeamJump.toFixed(3)} exceeds 0.080.`,
-    fix,
-  );
-};
-
-const evaluateTileAuditGates = (
-  s: SpriteAuditRasterStats,
-  audit: AshfoxAuditSettings,
-): readonly SpriteAuditGateResult[] => {
-  if (s.profile !== 'tile') return [];
-  const defaults = DEFAULT_ASHFOX_SETTINGS.audit;
-  const gates: SpriteAuditGateResult[] = [];
-  if (audit.maxBlockColors !== defaults.maxBlockColors) {
-    const ok = s.quantizedColors <= audit.maxBlockColors;
-    gates.push(
-      spriteGate(
-        'tile_block_colors',
-        ok,
-        ok
-          ? `Tile palette uses ${s.quantizedColors} <= ${audit.maxBlockColors} color clusters.`
-          : `Tile palette uses ${s.quantizedColors} color clusters, exceeding audit.maxBlockColors (${audit.maxBlockColors}).`,
-        'Reduce tile ramp/material variation to stay within audit.maxBlockColors.',
-      ),
-    );
-  }
-  if (audit.maxConfettiRatio !== defaults.maxConfettiRatio) {
-    const ok = s.isolatedNoiseRate <= audit.maxConfettiRatio;
-    gates.push(
-      spriteGate(
-        'tile_confetti_ratio',
-        ok,
-        ok
-          ? `Tile confetti ratio ${(s.isolatedNoiseRate * 100).toFixed(2)}% <= ${(audit.maxConfettiRatio * 100).toFixed(2)}%.`
-          : `Tile confetti ratio ${(s.isolatedNoiseRate * 100).toFixed(2)}% exceeds audit.maxConfettiRatio (${(audit.maxConfettiRatio * 100).toFixed(2)}%).`,
-        'Replace isolated single-pixel speckles with clustered grain.',
-      ),
-    );
-  }
-  if (audit.maxGroundLuminanceSpread !== defaults.maxGroundLuminanceSpread) {
-    const ok = s.lumSpread <= audit.maxGroundLuminanceSpread;
-    gates.push(
-      spriteGate(
-        'tile_luminance_spread',
-        ok,
-        ok
-          ? `Tile luminance spread ${s.lumSpread.toFixed(3)} <= ${audit.maxGroundLuminanceSpread.toFixed(3)}.`
-          : `Tile luminance spread ${s.lumSpread.toFixed(3)} exceeds audit.maxGroundLuminanceSpread (${audit.maxGroundLuminanceSpread.toFixed(3)}).`,
-        'Narrow tile ramp luminance contrast to stay within audit.maxGroundLuminanceSpread.',
-      ),
-    );
-  }
-  return gates;
-};
-
 const evaluateSignalGates = (
   s: SpriteAuditRasterStats,
   options?: SpriteAuditOptions,
@@ -224,7 +151,10 @@ const evaluateSignalGates = (
   const noiseOk = isTile
     ? s.isolatedNoiseRate <= tileNoiseMax && s.checkerRate <= tileNoiseMax
     : s.isolatedNoiseRate <= 0.28 && s.checkerRate <= 0.22;
-  return [
+  const wrapFix =
+    'Use wrapping tile patterns (brick, plank, voronoi, blotch) under profile = tile.';
+  const seamOk = !isTile || s.wrapSeamJump <= 0.08;
+  const gates: SpriteAuditGateResult[] = [
     spriteGate(
       'tonal_contrast_headroom',
       headroomOk,
@@ -233,7 +163,16 @@ const evaluateSignalGates = (
         : `Flat tonal range (${s.lumRange.toFixed(2)}).`,
       'Use directional material shading for clear tonal headroom.',
     ),
-    evaluateWrapGate(s),
+    spriteGate(
+      'tile_seamless_wrap',
+      seamOk,
+      !isTile
+        ? `Tile wrap seam not applicable to ${s.profile} profile.`
+        : seamOk
+          ? `Wrap seam jump ${s.wrapSeamJump.toFixed(3)} <= 0.080.`
+          : `Tile wrap seam jump ${s.wrapSeamJump.toFixed(3)} exceeds 0.080.`,
+      wrapFix,
+    ),
     spriteGate(
       'anti_raw_noise',
       noiseOk,
@@ -242,46 +181,50 @@ const evaluateSignalGates = (
         : `Excessive 1px noise (${(s.isolatedNoiseRate * 100).toFixed(1)}%) or checker (${(s.checkerRate * 100).toFixed(1)}%).`,
       'Replace single-pixel confetti with clustered/directional grain and coherent shading.',
     ),
-    ...evaluateTileAuditGates(s, audit),
   ];
-};
-
-const evaluateDecalGates = (s: SpriteRasterStats): readonly SpriteAuditGateResult[] => {
-  const borderOk = s.borderAlphaCount === 0;
-  const softRatio = s.softAlphaCount / Math.max(1, s.opaqueCount);
-  const alphaOk = softRatio >= 0.05;
-  return [
-    spriteGate(
-      'decal_no_border_clip',
-      borderOk,
-      borderOk
-        ? 'Decal border transparent (0 clipped edge pixels).'
-        : `${s.borderAlphaCount} non-transparent pixels touch canvas border.`,
-      'Keep decal silhouette >= 1px inside canvas bounds so edges never clip.',
-    ),
-    spriteGate(
-      'decal_soft_alpha',
-      alphaOk,
-      alphaOk
-        ? `Decal uses 8-bit soft alpha (${(softRatio * 100).toFixed(0)}% translucent pixels).`
-        : 'Decal lacks 8-bit soft alpha falloff.',
-      'Use feather or soft alpha falloff on decal edges.',
-    ),
-  ];
-};
-
-const evaluateCrosshairGate = (s: ProfileStats<'crosshair'>): readonly SpriteAuditGateResult[] => {
-  const symOk = s.symmetryScore >= 0.78 && s.centerOffset <= 0.16 && s.lumP90 >= 0.5;
-  return [
-    spriteGate(
-      'crosshair_symmetry',
-      symOk,
-      symOk
-        ? `Crosshair centered symmetry ${(s.symmetryScore * 100).toFixed(0)}%, peak lum ${s.lumP90.toFixed(2)}.`
-        : `Crosshair failed symmetry/contrast (sym=${s.symmetryScore.toFixed(2)}, offset=${s.centerOffset.toFixed(2)}, peak=${s.lumP90.toFixed(2)}).`,
-      'Use symmetric mirrored reticle arms around canvas center with high-contrast core.',
-    ),
-  ];
+  if (isTile) {
+    const defaults = DEFAULT_ASHFOX_SETTINGS.audit;
+    if (audit.maxBlockColors !== defaults.maxBlockColors) {
+      const ok = s.quantizedColors <= audit.maxBlockColors;
+      gates.push(
+        spriteGate(
+          'tile_block_colors',
+          ok,
+          ok
+            ? `Tile palette uses ${s.quantizedColors} <= ${audit.maxBlockColors} color clusters.`
+            : `Tile palette uses ${s.quantizedColors} color clusters, exceeding audit.maxBlockColors (${audit.maxBlockColors}).`,
+          'Reduce tile ramp/material variation to stay within audit.maxBlockColors.',
+        ),
+      );
+    }
+    if (audit.maxConfettiRatio !== defaults.maxConfettiRatio) {
+      const ok = s.isolatedNoiseRate <= audit.maxConfettiRatio;
+      gates.push(
+        spriteGate(
+          'tile_confetti_ratio',
+          ok,
+          ok
+            ? `Tile confetti ratio ${(s.isolatedNoiseRate * 100).toFixed(2)}% <= ${(audit.maxConfettiRatio * 100).toFixed(2)}%.`
+            : `Tile confetti ratio ${(s.isolatedNoiseRate * 100).toFixed(2)}% exceeds audit.maxConfettiRatio (${(audit.maxConfettiRatio * 100).toFixed(2)}%).`,
+          'Replace isolated single-pixel speckles with clustered grain.',
+        ),
+      );
+    }
+    if (audit.maxGroundLuminanceSpread !== defaults.maxGroundLuminanceSpread) {
+      const ok = s.lumSpread <= audit.maxGroundLuminanceSpread;
+      gates.push(
+        spriteGate(
+          'tile_luminance_spread',
+          ok,
+          ok
+            ? `Tile luminance spread ${s.lumSpread.toFixed(3)} <= ${audit.maxGroundLuminanceSpread.toFixed(3)}.`
+            : `Tile luminance spread ${s.lumSpread.toFixed(3)} exceeds audit.maxGroundLuminanceSpread (${audit.maxGroundLuminanceSpread.toFixed(3)}).`,
+          'Narrow tile ramp luminance contrast to stay within audit.maxGroundLuminanceSpread.',
+        ),
+      );
+    }
+  }
+  return gates;
 };
 
 const evaluateProfileGates = (s: SpriteAuditRasterStats): readonly SpriteAuditGateResult[] => {
@@ -309,7 +252,19 @@ const evaluateProfileGates = (s: SpriteAuditRasterStats): readonly SpriteAuditGa
       ),
     ];
   }
-  if (s.profile === 'crosshair') return evaluateCrosshairGate(s);
+  if (s.profile === 'crosshair') {
+    const symOk = s.symmetryScore >= 0.78 && s.centerOffset <= 0.16 && s.lumP90 >= 0.5;
+    return [
+      spriteGate(
+        'crosshair_symmetry',
+        symOk,
+        symOk
+          ? `Crosshair centered symmetry ${(s.symmetryScore * 100).toFixed(0)}%, peak lum ${s.lumP90.toFixed(2)}.`
+          : `Crosshair failed symmetry/contrast (sym=${s.symmetryScore.toFixed(2)}, offset=${s.centerOffset.toFixed(2)}, peak=${s.lumP90.toFixed(2)}).`,
+        'Use symmetric mirrored reticle arms around canvas center with high-contrast core.',
+      ),
+    ];
+  }
   if (s.profile === 'hud_bar') {
     const sepOk = s.frameFillSeparation >= 0.1;
     return [
@@ -323,18 +278,29 @@ const evaluateProfileGates = (s: SpriteAuditRasterStats): readonly SpriteAuditGa
       ),
     ];
   }
-  return s.profile === 'decal' ? evaluateDecalGates(s) : [];
+  if (s.profile !== 'decal') return [];
+  const borderOk = s.borderAlphaCount === 0;
+  const softRatio = s.softAlphaCount / Math.max(1, s.opaqueCount);
+  const alphaOk = softRatio >= 0.05;
+  return [
+    spriteGate(
+      'decal_no_border_clip',
+      borderOk,
+      borderOk
+        ? 'Decal border transparent (0 clipped edge pixels).'
+        : `${s.borderAlphaCount} non-transparent pixels touch canvas border.`,
+      'Keep decal silhouette >= 1px inside canvas bounds so edges never clip.',
+    ),
+    spriteGate(
+      'decal_soft_alpha',
+      alphaOk,
+      alphaOk
+        ? `Decal uses 8-bit soft alpha (${(softRatio * 100).toFixed(0)}% translucent pixels).`
+        : 'Decal lacks 8-bit soft alpha falloff.',
+      'Use feather or soft alpha falloff on decal edges.',
+    ),
+  ];
 };
-
-const evaluateGates = (
-  sprite: SpriteAuditInput,
-  s: SpriteAuditRasterStats,
-  options?: SpriteAuditOptions,
-): readonly SpriteAuditGateResult[] => [
-  ...evaluateStructureGates(sprite, s),
-  ...evaluateSignalGates(s, options),
-  ...evaluateProfileGates(s),
-];
 
 const silhouetteMetrics = (
   sprite: SpriteAuditInput,
@@ -556,7 +522,11 @@ export const evaluateSpriteQuality = (
   const profileSource = options.profile !== undefined ? 'override' : 'authored';
   const threshold = options.threshold ?? DEFAULT_AUDIT_THRESHOLD;
   const stats = analyzeSpriteAuditRaster(sprite.raster, effectiveProfile, sprite.nineSlice);
-  const hardGates = evaluateGates(sprite, stats, options);
+  const hardGates = [
+    ...evaluateStructureGates(sprite, stats),
+    ...evaluateSignalGates(stats, options),
+    ...evaluateProfileGates(stats),
+  ];
   const sil = evaluateSilhouettePillar(sprite, stats);
   const col = evaluateColorPillar(stats);
   const surf = evaluateSurfacePillar(sprite, stats);

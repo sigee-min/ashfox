@@ -61,13 +61,6 @@ export const workspaceEntryDeclarations = (
   config: DirectoryWorkspace,
 ): readonly EntryDeclaration[] => declarations(config.packages).entries;
 
-const resolvePackageImport = (packages: Packages, specifier: string): string | null =>
-  declarations(packages).modules.get(specifier) ?? null;
-
-/**
- * Resolves a virtual `"std/..."`, relative (`./` / `../`), or (when `allowPackage`) workspace
- * package import specifier from `ownerPath`.
- */
 export const resolveWorkspaceImport = (
   packages: Packages,
   ownerPath: string,
@@ -78,7 +71,7 @@ export const resolveWorkspaceImport = (
   if (specifier.startsWith('./') || specifier.startsWith('../')) {
     return resolveImportPath(ownerPath, specifier);
   }
-  return allowPackage ? resolvePackageImport(packages, specifier) : null;
+  return allowPackage ? (declarations(packages).modules.get(specifier) ?? null) : null;
 };
 
 type ClosureFailure =
@@ -161,33 +154,6 @@ export const entrySourceImports = (
   return owner.imports;
 };
 
-const enqueueClosureImports = (
-  { path: cur, meta: owner, allowPkg }: ClosureSource,
-  packages: Packages,
-  metaByPath: Metadata,
-  queue: ClosureStack,
-  entry: NativeSourceMetadata,
-): ClosureFailure | null => {
-  for (const spec of entrySourceImports(owner, entry.kind, entry.needsStructureDesigns)) {
-    const target = resolveWorkspaceImport(packages, cur, spec, allowPkg);
-    const meta = target ? metaByPath.get(target) : undefined;
-    if (!target || !meta) {
-      return {
-        code: 'source.import',
-        file: cur,
-        specifier: spec,
-        message: `Unresolved import "${spec}" from "${cur}"`,
-      };
-    }
-    queue.push({
-      path: target,
-      meta,
-      allowPkg: allowPkg || meta.kind === 'model',
-    });
-  }
-  return null;
-};
-
 const worldRoots = (packages: Packages, metaByPath: Metadata): readonly ClosureSource[] => {
   const index = declarations(packages);
   const cached = index.worldRoots.get(metaByPath);
@@ -210,28 +176,8 @@ const worldRoots = (packages: Packages, metaByPath: Metadata): readonly ClosureS
   return roots;
 };
 
-const growthDependencies = (
-  queries: NonNullable<NativeSourceMetadata['growthQueries']>,
-  entryPath: string,
-  metaByPath: Metadata,
-  queue: ClosureStack,
-) => {
-  const selectors = queries.map(({ kind, query }) => ({ kind, matches: tagMatcher(query) }));
-  return (records: NonNullable<NativeSourceMetadata['growthRecords']>) => {
-    for (const row of records) {
-      if (!selectors.some((q) => q.kind === row.kind && q.matches(row.tags))) continue;
-      const path = resolveImportPath(entryPath, growthPath(row.kind, row.id));
-      const meta = path && metaByPath.get(path);
-      if (path && meta) queue.push({ path, meta, allowPkg: false });
-    }
-  };
-};
 import { growthPath } from '../world/contract';
-/**
- * Computes the sorted reachable file closure for an entry, preserving the source-owned
- * diagnostic when the entry or any transitive import is missing or invalid.
- * Package imports resolve inside model closures, including imported resident archetypes.
- */
+
 export const collectEntryClosure = (
   entryPath: string,
   packages: Packages,
@@ -263,12 +209,36 @@ export const collectEntryClosure = (
   if (entry.kind === 'world') {
     for (const root of worldRoots(packages, metaByPath)) queue.push(root);
   }
-  const enqueueGrowth =
-    entry.growthQueries && growthDependencies(entry.growthQueries, entryPath, metaByPath, queue);
+  const growthSelectors = entry.growthQueries?.map(({ kind, query }) => ({
+    kind,
+    matches: tagMatcher(query),
+  }));
   for (let next = queue.pop(); next; next = queue.pop()) {
-    const failure = enqueueClosureImports(next, packages, metaByPath, queue, entry);
-    if (failure) return { ok: false, failure };
-    if (next.meta.growthRecords) enqueueGrowth?.(next.meta.growthRecords);
+    const { path: cur, meta: owner, allowPkg } = next;
+    for (const spec of entrySourceImports(owner, entry.kind, entry.needsStructureDesigns)) {
+      const target = resolveWorkspaceImport(packages, cur, spec, allowPkg);
+      const meta = target ? metaByPath.get(target) : undefined;
+      if (!target || !meta) {
+        return {
+          ok: false,
+          failure: {
+            code: 'source.import',
+            file: cur,
+            specifier: spec,
+            message: `Unresolved import "${spec}" from "${cur}"`,
+          },
+        };
+      }
+      queue.push({ path: target, meta, allowPkg: allowPkg || meta.kind === 'model' });
+    }
+    if (growthSelectors && owner.growthRecords) {
+      for (const row of owner.growthRecords) {
+        if (!growthSelectors.some((q) => q.kind === row.kind && q.matches(row.tags))) continue;
+        const path = resolveImportPath(entryPath, growthPath(row.kind, row.id));
+        const meta = path && metaByPath.get(path);
+        if (path && meta) queue.push({ path, meta, allowPkg: false });
+      }
+    }
   }
   return { ok: true, kind: entry.kind, paths: [...queue.seen].sort(compareText) };
 };

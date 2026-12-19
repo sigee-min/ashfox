@@ -11,7 +11,7 @@ export const nonTileEdgeDefinitionScore = (
   s: Pick<SpriteRasterStats, 'edgeSmoothnessRatio' | 'edgeSpikeCount'>,
 ): number => Math.max(s.edgeSmoothnessRatio, 1 - ramp(s.edgeSpikeCount, 0, 4));
 
-export type ProfileStats<P extends SpriteProfile> = Extract<
+type ProfileStats<P extends SpriteProfile> = Extract<
   SpriteAuditRasterStats,
   { readonly profile: P }
 >;

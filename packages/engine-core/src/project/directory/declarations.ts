@@ -117,37 +117,6 @@ export const javaDataVersion = (outputs: readonly RawDeclaredOutput[], file: str
   return version;
 };
 
-const validateSingleOutput = (
-  kind: DeclaredAssetKind,
-  raw: RawDeclaredOutput,
-  seen: Set<string>,
-  file: string,
-): DeclaredOutputSpec => {
-  if (!isDeliveryFormat(raw.format)) {
-    failDecl(file, `Unknown output format "${raw.format}"`);
-  }
-  const format = raw.format;
-  if (!supportsDeliveryFormat(kind, format)) {
-    failDecl(file, `Output format "${format}" does not match ${kind} asset`);
-  }
-  if (seen.has(format)) failDecl(file, `Duplicate output format "${format}"`);
-  seen.add(format);
-  for (const attrKey of Object.keys(raw.attributes)) {
-    if (!['namespace', 'path', 'data_version'].includes(attrKey)) {
-      failDecl(file, `Unknown output attribute "${attrKey}"`);
-    }
-  }
-  const dataVersion = versionOption(raw, file);
-  const namespace = stringOption('namespace', format, raw.attributes, file);
-  const modelPath = stringOption('path', format, raw.attributes, file);
-  return Object.freeze({
-    format,
-    ...(dataVersion !== undefined ? { dataVersion } : {}),
-    ...(namespace !== undefined ? { namespace } : {}),
-    ...(modelPath !== undefined ? { modelPath } : {}),
-  }) as DeclaredOutputSpec;
-};
-
 export const validateAssetDeclarations = (
   kind: DeclaredAssetKind,
   rawOutputs: readonly RawDeclaredOutput[],
@@ -156,7 +125,29 @@ export const validateAssetDeclarations = (
   resolveLook?: (id: string) => unknown,
 ): AssetDeclarations => {
   const seenOutputs = new Set<string>();
-  const outputs = rawOutputs.map((entry) => validateSingleOutput(kind, entry, seenOutputs, file));
+  const outputs = rawOutputs.map((raw): DeclaredOutputSpec => {
+    if (!isDeliveryFormat(raw.format)) failDecl(file, `Unknown output format "${raw.format}"`);
+    const format = raw.format;
+    if (!supportsDeliveryFormat(kind, format)) {
+      failDecl(file, `Output format "${format}" does not match ${kind} asset`);
+    }
+    if (seenOutputs.has(format)) failDecl(file, `Duplicate output format "${format}"`);
+    seenOutputs.add(format);
+    for (const attrKey of Object.keys(raw.attributes)) {
+      if (!['namespace', 'path', 'data_version'].includes(attrKey)) {
+        failDecl(file, `Unknown output attribute "${attrKey}"`);
+      }
+    }
+    const dataVersion = versionOption(raw, file);
+    const namespace = stringOption('namespace', format, raw.attributes, file);
+    const modelPath = stringOption('path', format, raw.attributes, file);
+    return Object.freeze({
+      format,
+      ...(dataVersion !== undefined ? { dataVersion } : {}),
+      ...(namespace !== undefined ? { namespace } : {}),
+      ...(modelPath !== undefined ? { modelPath } : {}),
+    }) as DeclaredOutputSpec;
+  });
   const seenPreviews = new Set<string>();
   const previews = rawPreviews.map((entry) =>
     validateSinglePreview(kind, entry, seenPreviews, file, resolveLook),
@@ -167,32 +158,6 @@ export const validateAssetDeclarations = (
   });
 };
 
-const lowerBareOutputStmt = (stmt: AshfoxStatement, file: string): RawDeclaredOutput => {
-  if (stmt.kind !== 'bare') failDecl(file, 'Expected output format statement inside outputs');
-  const attributes = new Map<string, unknown>();
-  for (let i = 0; i < stmt.items.length; i += 3) {
-    const keyItem = stmt.items[i];
-    const eqItem = stmt.items[i + 1];
-    const valItem = stmt.items[i + 2];
-    if (
-      keyItem?.kind !== 'expr' ||
-      keyItem.value.kind !== 'path' ||
-      eqItem?.kind !== 'symbol' ||
-      eqItem.value !== '=' ||
-      valItem?.kind !== 'expr'
-    ) {
-      failDecl(file, 'Expected output attribute assignment');
-    }
-    const decoded = ashfoxScalarExprValue(valItem.value);
-    if (!decoded.ok) failDecl(file, `Unexpected declaration expression "${decoded.kind}"`);
-    const { value: key, span } = keyItem.value;
-    if (attributes.has(key)) failDecl(file, `Duplicate output attribute "${key}"`, span);
-    attributes.set(key, decoded.value);
-  }
-  return { format: stmt.stmtKind, attributes: Object.fromEntries(attributes) };
-};
-
-/** Lowers an `outputs` assignment or block statement, returning `null` for non-`outputs` statements. */
 export const lowerOutputsStmt = (
   stmt: AshfoxStatement,
   file: string,
@@ -205,11 +170,28 @@ export const lowerOutputsStmt = (
       return { format: elem.value, attributes: {} };
     });
   }
-  if (stmt.kind === 'named-block' && stmt.blockKind === 'outputs') {
-    if (stmt.name !== null || stmt.typeRef) {
-      failDecl(file, 'Unexpected outputs header clause');
+  if (stmt.kind !== 'named-block' || stmt.blockKind !== 'outputs') return null;
+  if (stmt.name !== null || stmt.typeRef) failDecl(file, 'Unexpected outputs header clause');
+  return stmt.block.statements.map((entry): RawDeclaredOutput => {
+    if (entry.kind !== 'bare') failDecl(file, 'Expected output format statement inside outputs');
+    const attributes = new Map<string, unknown>();
+    for (let i = 0; i < entry.items.length; i += 3) {
+      const [keyItem, eqItem, valItem] = [entry.items[i], entry.items[i + 1], entry.items[i + 2]];
+      if (
+        keyItem?.kind !== 'expr' ||
+        keyItem.value.kind !== 'path' ||
+        eqItem?.kind !== 'symbol' ||
+        eqItem.value !== '=' ||
+        valItem?.kind !== 'expr'
+      ) {
+        failDecl(file, 'Expected output attribute assignment');
+      }
+      const decoded = ashfoxScalarExprValue(valItem.value);
+      if (!decoded.ok) failDecl(file, `Unexpected declaration expression "${decoded.kind}"`);
+      const { value: key, span } = keyItem.value;
+      if (attributes.has(key)) failDecl(file, `Duplicate output attribute "${key}"`, span);
+      attributes.set(key, decoded.value);
     }
-    return stmt.block.statements.map((entry) => lowerBareOutputStmt(entry, file));
-  }
-  return null;
+    return { format: entry.stmtKind, attributes: Object.fromEntries(attributes) };
+  });
 };

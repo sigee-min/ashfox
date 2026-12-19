@@ -147,85 +147,6 @@ const collectLookProps = (
   return { exprs, spans };
 };
 
-const splitLookSubBlocks = (
-  block: AshfoxBlock,
-  file: string,
-  fail: FailLookSyntax,
-): { readonly exprs: Map<string, AshfoxExpr>; readonly subs: Map<string, AshfoxBlock> } => {
-  const allowedSubKinds = ['clouds', 'valley_mist'];
-  const exprs = new Map<string, AshfoxExpr>();
-  const spans = new Map<string, SourceSpan>();
-  const subs = new Map<string, AshfoxBlock>();
-  for (const child of block.statements) {
-    if (child.kind === 'assign') {
-      recordLookProp(exprs, spans, child, file, fail);
-    } else if (child.kind === 'named-block' && allowedSubKinds.includes(child.blockKind)) {
-      if (subs.has(child.blockKind)) {
-        fail(file, child.span, `single ${child.blockKind} block`, 'duplicate');
-      }
-      subs.set(child.blockKind, child.block);
-    } else {
-      fail(file, child.span, `property or ${allowedSubKinds.join('/')}`, child.kind);
-    }
-  }
-  assertClosedProps(exprs.keys(), LOOK_KEYS, block.span, (k) => spans.get(k)!, file, fail);
-  return { exprs, subs };
-};
-
-const readLookColorHex = (expr: AshfoxExpr, file: string, fail: FailLookSyntax): string => {
-  const expected = opaqueLookColor;
-  if (expr.kind !== 'color' && expr.kind !== 'string')
-    return fail(file, expr.span, expected, expr.kind);
-  return normalizeLookColor(expr.value) ?? fail(file, expr.span, expected, expr.value);
-};
-
-const readLookIdent = (expr: AshfoxExpr, file: string, fail: FailLookSyntax): string => {
-  if (expr.kind === 'path' || expr.kind === 'string') return expr.value;
-  return fail(file, expr.span, 'look preset', expr.kind);
-};
-
-const parseCloudsBlock = (
-  block: AshfoxBlock,
-  file: string,
-  fail: FailLookSyntax,
-): LookCloudsSpec => {
-  const { exprs } = collectLookProps(block, file, CLOUDS_KEYS, fail);
-  const altitude = exprs.has('altitude')
-    ? readLookNumber(exprs.get('altitude')!, 'altitude', 'cloud_altitude', file, fail)
-    : 95;
-  const coverage = exprs.has('coverage')
-    ? readLookNumber(exprs.get('coverage')!, 'coverage', 'cloud_coverage', file, fail)
-    : 0.45;
-  return { altitude, coverage };
-};
-
-const parseValleyMistBlock = (
-  block: AshfoxBlock,
-  file: string,
-  fail: FailLookSyntax,
-): LookValleyMistSpec => {
-  const { exprs } = collectLookProps(block, file, MIST_KEYS, fail);
-  const altitude = exprs.has('altitude')
-    ? readLookNumber(exprs.get('altitude')!, 'altitude', 'cloud_altitude', file, fail)
-    : 14;
-  const density = exprs.has('density')
-    ? readLookNumber(exprs.get('density')!, 'coverage', 'valley_mist.density', file, fail)
-    : 0.35;
-  return { altitude, density };
-};
-
-const readLookPreset = (
-  expr: AshfoxExpr,
-  file: string,
-  fail: FailLookSyntax,
-): ParsedLookPresetRef => {
-  if (expr.kind === 'path' && expr.segments.length === 2) {
-    return { kind: 'design', alias: expr.segments[0]!, design: expr.segments[1]! };
-  }
-  const id = readLookIdent(expr, file, fail);
-  return { kind: 'std', id };
-};
-
 /** The look of a source without a `look` block: the default std preset, no overrides. */
 export const defaultLookBlock = (span: SourceSpan): LookBlockSpec => ({
   preset: { kind: 'std' },
@@ -241,55 +162,86 @@ export const parseLookBlock = (
   file: string,
   fail: FailLookSyntax = failLook,
 ): ParsedLookBlock => {
-  const { exprs, subs } = splitLookSubBlocks(stmt.block, file, fail);
+  const allowedSubKinds = ['clouds', 'valley_mist'];
+  const exprs = new Map<string, AshfoxExpr>();
+  const spans = new Map<string, SourceSpan>();
+  const subs = new Map<string, AshfoxBlock>();
+  for (const child of stmt.block.statements) {
+    if (child.kind === 'assign') {
+      recordLookProp(exprs, spans, child, file, fail);
+    } else if (child.kind === 'named-block' && allowedSubKinds.includes(child.blockKind)) {
+      if (subs.has(child.blockKind)) {
+        fail(file, child.span, `single ${child.blockKind} block`, 'duplicate');
+      }
+      subs.set(child.blockKind, child.block);
+    } else {
+      fail(file, child.span, `property or ${allowedSubKinds.join('/')}`, child.kind);
+    }
+  }
+  assertClosedProps(exprs.keys(), LOOK_KEYS, stmt.block.span, (k) => spans.get(k)!, file, fail);
   const fogExpr = exprs.get('fog_density');
-  const fogDensity = fogExpr
-    ? readLookNumber(fogExpr, 'nonnegativeRatio', 'fog_density', file, fail)
-    : undefined;
   const elevation = exprs.get('sun_elevation');
   const azimuth = exprs.get('sun_azimuth');
   const fogColor = exprs.get('fog_color');
-  const clouds = subs.get('clouds');
-  const mist = subs.get('valley_mist');
-  const overrides = {
-    ...(elevation
-      ? {
-          sunElevationDeg: readLookNumber(elevation, 'degree', 'sun_elevation', file, fail),
-        }
-      : {}),
-    ...(azimuth
-      ? {
-          sunAzimuthDeg: readLookNumber(azimuth, 'degree', 'sun_azimuth', file, fail),
-        }
-      : {}),
-    ...(fogColor ? { fogColor: readLookColorHex(fogColor, file, fail) } : {}),
-    ...(fogDensity !== undefined ? { fogDensity } : {}),
-    ...(clouds ? { clouds: parseCloudsBlock(clouds, file, fail) } : {}),
-    ...(mist ? { valleyMist: parseValleyMistBlock(mist, file, fail) } : {}),
-  };
+  const cloudsBlock = subs.get('clouds');
+  const mistBlock = subs.get('valley_mist');
+  const optNum = (
+    map: ReadonlyMap<string, AshfoxExpr>,
+    key: string,
+    kind: NumericLookKind,
+    label: string,
+    fallback: number,
+  ) => (map.has(key) ? readLookNumber(map.get(key)!, kind, label, file, fail) : fallback);
+  const clouds = cloudsBlock
+    ? (() => {
+        const { exprs: ce } = collectLookProps(cloudsBlock, file, CLOUDS_KEYS, fail);
+        return {
+          altitude: optNum(ce, 'altitude', 'altitude', 'cloud_altitude', 95),
+          coverage: optNum(ce, 'coverage', 'coverage', 'cloud_coverage', 0.45),
+        };
+      })()
+    : undefined;
+  const valleyMist = mistBlock
+    ? (() => {
+        const { exprs: me } = collectLookProps(mistBlock, file, MIST_KEYS, fail);
+        return {
+          altitude: optNum(me, 'altitude', 'altitude', 'cloud_altitude', 14),
+          density: optNum(me, 'density', 'coverage', 'valley_mist.density', 0.35),
+        };
+      })()
+    : undefined;
   const presetExpr = exprs.get('preset');
   if (!presetExpr) return fail(file, stmt.span, 'look preset', 'missing');
-  return { preset: readLookPreset(presetExpr, file, fail), span: presetExpr.span, ...overrides };
-};
-
-const findLookBlockEnd = (
-  tokens: readonly ProgramToken[],
-  openIdx: number,
-  file: string,
-  fail: FailLookSyntax,
-): number => {
-  const open = tokens[openIdx];
-  if (!open || open.kind !== 'symbol' || open.value !== '{') {
-    const span = open?.span ?? tokens[openIdx - 1]!.span;
-    return fail(file, span, '{', open?.value ?? 'EOF');
-  }
-  let depth = 0;
-  for (let i = openIdx; i < tokens.length; i += 1) {
-    const tok = tokens[i]!;
-    if (tok.kind === 'symbol' && tok.value === '{') depth += 1;
-    else if (tok.kind === 'symbol' && tok.value === '}' && --depth === 0) return i;
-  }
-  return fail(file, open.span, '}', 'EOF');
+  const preset: ParsedLookPresetRef =
+    presetExpr.kind === 'path' && presetExpr.segments.length === 2
+      ? { kind: 'design', alias: presetExpr.segments[0]!, design: presetExpr.segments[1]! }
+      : presetExpr.kind === 'path' || presetExpr.kind === 'string'
+        ? { kind: 'std', id: presetExpr.value }
+        : fail(file, presetExpr.span, 'look preset', presetExpr.kind);
+  return {
+    preset,
+    span: presetExpr.span,
+    ...(elevation
+      ? { sunElevationDeg: readLookNumber(elevation, 'degree', 'sun_elevation', file, fail) }
+      : {}),
+    ...(azimuth
+      ? { sunAzimuthDeg: readLookNumber(azimuth, 'degree', 'sun_azimuth', file, fail) }
+      : {}),
+    ...(fogColor
+      ? {
+          fogColor:
+            fogColor.kind !== 'color' && fogColor.kind !== 'string'
+              ? fail(file, fogColor.span, opaqueLookColor, fogColor.kind)
+              : (normalizeLookColor(fogColor.value) ??
+                fail(file, fogColor.span, opaqueLookColor, fogColor.value)),
+        }
+      : {}),
+    ...(fogExpr
+      ? { fogDensity: readLookNumber(fogExpr, 'nonnegativeRatio', 'fog_density', file, fail) }
+      : {}),
+    ...(clouds ? { clouds } : {}),
+    ...(valleyMist ? { valleyMist } : {}),
+  };
 };
 
 /**
@@ -303,7 +255,22 @@ export const parseLookTokens = (
   file: string,
   fail: FailLookSyntax = failLook,
 ): { readonly look: ParsedLookBlock; readonly nextIndex: number } => {
-  const closeIdx = findLookBlockEnd(tokens, lookIndex + 1, file, fail);
+  const openIdx = lookIndex + 1;
+  const open = tokens[openIdx];
+  if (!open || open.kind !== 'symbol' || open.value !== '{') {
+    return fail(file, open?.span ?? tokens[openIdx - 1]!.span, '{', open?.value ?? 'EOF');
+  }
+  let closeIdx = -1;
+  let depth = 0;
+  for (let i = openIdx; i < tokens.length; i += 1) {
+    const tok = tokens[i]!;
+    if (tok.kind === 'symbol' && tok.value === '{') depth += 1;
+    else if (tok.kind === 'symbol' && tok.value === '}' && --depth === 0) {
+      closeIdx = i;
+      break;
+    }
+  }
+  if (closeIdx < 0) return fail(file, open.span, '}', 'EOF');
   const slice = tokens.slice(lookIndex, closeIdx + 1);
   const span = slice[0]!.span;
   const syn = (kind: ProgramToken['kind'], value: string): ProgramToken => ({ kind, value, span });

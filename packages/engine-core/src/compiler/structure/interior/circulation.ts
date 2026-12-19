@@ -7,7 +7,6 @@ import {
   type InteriorOpeningSpan,
   type InteriorRoomInput,
   MIN_VANILLA_HEADROOM_BLOCKS,
-  type PartitionVolumeSpec,
 } from '../contract';
 import {
   elevatedLevelKey,
@@ -72,33 +71,6 @@ export interface CirculationSpine {
 
 /** Final walkability and clearance verdict for one room, rasterized and validated together. */
 
-const addOpeningClear = (op: InteriorOpeningSpan, b: InteriorBounds, out: Set<number>): void => {
-  if (isWindowOpening(op) || op.from[1] > b.floorY + 1) return;
-  const [dx, dz] = OUTWARD[OPPOSITE[op.wall]];
-  for (let z = op.from[2]; z <= op.to[2]; z += 1) {
-    for (let x = op.from[0]; x <= op.to[0]; x += 1) {
-      for (const dist of [1, 2]) {
-        if (isInsideBounds(b, x + dx * dist, z + dz * dist))
-          out.add(packCellKey(x + dx * dist, z + dz * dist));
-      }
-    }
-  }
-};
-
-const addPartitionDoorClear = (
-  vol: PartitionVolumeSpec,
-  b: InteriorBounds,
-  out: Set<number>,
-): void => {
-  for (let u = vol.doorway_at; u < vol.doorway_at + vol.doorway_width; u += 1) {
-    for (const off of [-1, 0, 1]) {
-      const x = vol.axis === 'x' ? u : vol.at_pos + off;
-      const z = vol.axis === 'z' ? u : vol.at_pos + off;
-      if (isInsideBounds(b, x, z)) out.add(packCellKey(x, z));
-    }
-  }
-};
-
 const isSpinePassable = (structure: StructuralOccupancy, x: number, z: number): boolean => {
   const { bounds: b, solids, unsupportedFloor, stairs } = structure;
   if (!isInsideBounds(b, x, z)) return false;
@@ -141,7 +113,11 @@ interface SpineDijkstraGrid {
   readonly heap: MinHeap;
 }
 
-const collectPlatformCells = (room: InteriorRoomInput): ReadonlySet<number> => {
+const buildSpineGrid = (
+  room: InteriorRoomInput,
+  structure: StructuralOccupancy,
+): SpineDijkstraGrid => {
+  const b = structure.bounds;
   const platforms = new Set<number>();
   for (const vol of room.volumes) {
     if (vol.kind !== 'platform') continue;
@@ -149,15 +125,6 @@ const collectPlatformCells = (room: InteriorRoomInput): ReadonlySet<number> => {
     for (let z = r.oz; z < r.oz + r.d; z += 1)
       for (let x = r.ox; x < r.ox + r.w; x += 1) platforms.add(packCellKey(x, z));
   }
-  return platforms;
-};
-
-const buildSpineGrid = (
-  room: InteriorRoomInput,
-  structure: StructuralOccupancy,
-): SpineDijkstraGrid => {
-  const b = structure.bounds;
-  const platforms = collectPlatformCells(room);
   const [w, h] = [boundsWidth(b), boundsDepth(b)];
   const n = w * h;
   const flags = new Uint8Array(n);
@@ -180,25 +147,6 @@ const buildSpineGrid = (
   };
 };
 
-const relaxSpineNeighbors = (g: SpineDijkstraGrid, curIdx: number, curD: number): void => {
-  const [cx, cz] = [curIdx % g.w, (curIdx / g.w) | 0];
-  for (const [dx, dz] of DIRS4) {
-    const [nx, nz] = [cx + dx, cz + dz];
-    if (nx < 0 || nx >= g.w || nz < 0 || nz >= g.h) continue;
-    const nIdx = nz * g.w + nx;
-    const f = g.flags[nIdx]!;
-    if ((f & 1) === 0) continue;
-    const nextD = curD + 10 + ((f >> 1) & 1) + (f & 4 ? 3 : 0);
-    if (nextD < g.dist[nIdx]!) {
-      g.dist[nIdx] = nextD;
-      g.prev[nIdx] = curIdx;
-      g.heap.push(nIdx, nextD);
-    } else if (nextD === g.dist[nIdx]! && curIdx < g.prev[nIdx]!) {
-      g.prev[nIdx] = curIdx;
-    }
-  }
-};
-
 const traceShortestSpinePath = (
   g: SpineDijkstraGrid,
   from: IntVec2,
@@ -216,7 +164,23 @@ const traceShortestSpinePath = (
     const curIdx = g.heap.popIndex();
     const curD = g.heap.lastPriority;
     if (curIdx === goalIdx) break;
-    if (curD <= g.dist[curIdx]!) relaxSpineNeighbors(g, curIdx, curD);
+    if (curD > g.dist[curIdx]!) continue;
+    const [cx, cz] = [curIdx % g.w, (curIdx / g.w) | 0];
+    for (const [dx, dz] of DIRS4) {
+      const [nx, nz] = [cx + dx, cz + dz];
+      if (nx < 0 || nx >= g.w || nz < 0 || nz >= g.h) continue;
+      const nIdx = nz * g.w + nx;
+      const f = g.flags[nIdx]!;
+      if ((f & 1) === 0) continue;
+      const nextD = curD + 10 + ((f >> 1) & 1) + (f & 4 ? 3 : 0);
+      if (nextD < g.dist[nIdx]!) {
+        g.dist[nIdx] = nextD;
+        g.prev[nIdx] = curIdx;
+        g.heap.push(nIdx, nextD);
+      } else if (nextD === g.dist[nIdx]! && curIdx < g.prev[nIdx]!) {
+        g.prev[nIdx] = curIdx;
+      }
+    }
   }
   if (g.prev[goalIdx] === -1 && startIdx !== goalIdx) return [];
   const path: IntVec2[] = [];
@@ -224,18 +188,6 @@ const traceShortestSpinePath = (
     path.push([g.b.x0 + (cur % g.w), g.b.z0 + ((cur / g.w) | 0)]);
   }
   return path.reverse();
-};
-
-const firstPassable = (structure: StructuralOccupancy): IntVec2 | null => {
-  const b = structure.bounds;
-  for (let z = b.z0; z <= b.z1; z += 1)
-    for (let x = b.x0; x <= b.x1; x += 1) if (isSpinePassable(structure, x, z)) return [x, z];
-  return null;
-};
-
-const stairAnchor = (cells: readonly IntVec3[], b: InteriorBounds): IntVec2 | null => {
-  const hit = cells.find((c) => c[1] === b.floorY && isInsideBounds(b, c[0], c[2]));
-  return hit ? [hit[0], hit[2]] : null;
 };
 
 const collectSpineAnchors = (
@@ -263,10 +215,21 @@ const collectSpineAnchors = (
     push(isSpinePassable(structure, ix, iz) ? [ix, iz] : nearestPassable(structure, ix, iz));
   }
   for (const st of room.stairs ?? []) {
-    push(stairAnchor(st.entry_cells, b));
-    push(stairAnchor(st.exit_cells, b));
+    for (const cells of [st.entry_cells, st.exit_cells]) {
+      const hit = cells.find((c) => c[1] === b.floorY && isInsideBounds(b, c[0], c[2]));
+      if (hit) push([hit[0], hit[2]]);
+    }
   }
-  if (terminals.length === 0) push(firstPassable(structure));
+  if (terminals.length === 0) {
+    outer: for (let z = b.z0; z <= b.z1; z += 1) {
+      for (let x = b.x0; x <= b.x1; x += 1) {
+        if (isSpinePassable(structure, x, z)) {
+          push([x, z]);
+          break outer;
+        }
+      }
+    }
+  }
   return { center, terminals };
 };
 
@@ -275,9 +238,26 @@ const collectDoorwayClear = (
   b: InteriorBounds,
   out: Set<number>,
 ): void => {
-  for (const op of room.openings) addOpeningClear(op, b, out);
+  const add = (x: number, z: number) => {
+    if (isInsideBounds(b, x, z)) out.add(packCellKey(x, z));
+  };
+  for (const op of room.openings) {
+    if (isWindowOpening(op) || op.from[1] > b.floorY + 1) continue;
+    const [dx, dz] = OUTWARD[OPPOSITE[op.wall]];
+    for (let z = op.from[2]; z <= op.to[2]; z += 1) {
+      for (let x = op.from[0]; x <= op.to[0]; x += 1) {
+        add(x + dx, z + dz);
+        add(x + dx * 2, z + dz * 2);
+      }
+    }
+  }
   for (const vol of room.volumes) {
-    if (vol.kind === 'partition') addPartitionDoorClear(vol, b, out);
+    if (vol.kind !== 'partition') continue;
+    for (let u = vol.doorway_at; u < vol.doorway_at + vol.doorway_width; u += 1) {
+      for (const off of [-1, 0, 1]) {
+        add(vol.axis === 'x' ? u : vol.at_pos + off, vol.axis === 'z' ? u : vol.at_pos + off);
+      }
+    }
   }
 };
 
@@ -345,41 +325,6 @@ const hasSurfaceSupport = (
     : hasSpanSupport(s.floorSupports, k, y) || hasSpanSupport(extra, k, y);
 };
 
-const rasterizeCellSolids = (
-  spans: readonly { readonly y0: number; readonly y1: number }[] | undefined,
-  surfaceY: number,
-  current: number,
-): number =>
-  spans
-    ? spans.reduce(
-        (free, { y0, y1 }) => (y1 > surfaceY ? Math.min(free, Math.max(0, y0 - surfaceY)) : free),
-        current,
-      )
-    : current;
-
-const rasterizeBoxesInto = (
-  boxes: readonly ClearanceBox[],
-  b: InteriorBounds,
-  headroom: Float64Array,
-  surfaceAt: (idx: number) => number,
-  clip: ZoneFootprint,
-): void => {
-  for (const box of boxes) {
-    if (!isClearanceObstacle(box)) continue;
-    const [bx0, bz0, bx1, bz1] = boxCellRange16(box);
-    for (let z = Math.max(clip.z0, bz0); z <= Math.min(clip.z1, bz1); z += 1)
-      for (let x = Math.max(clip.x0, bx0); x <= Math.min(clip.x1, bx1); x += 1) {
-        const i = cellIndex(b, x, z);
-        const surface16 = surfaceAt(i) * SUBVOXEL_UNITS_PER_BLOCK;
-        if (box.to_16[1] - surface16 <= MAX_STEP_OVER_16) continue;
-        headroom[i] = Math.min(
-          headroom[i]!,
-          Math.max(0, (box.from_16[1] - surface16) / SUBVOXEL_UNITS_PER_BLOCK),
-        );
-      }
-  }
-};
-
 const rasterizeLevelHeadroom = (
   s: StructuralOccupancy,
   extra: ReadonlyOccupiedMap,
@@ -390,7 +335,7 @@ const rasterizeLevelHeadroom = (
 ): Float64Array => {
   const b = s.bounds;
   const headroom = new Float64Array(boundsWidth(b) * boundsDepth(b));
-  for (let z = clip.z0; z <= clip.z1; z += 1)
+  for (let z = clip.z0; z <= clip.z1; z += 1) {
     for (let x = clip.x0; x <= clip.x1; x += 1) {
       const [idx, k] = [cellIndex(b, x, z), packCellKey(x, z)];
       const surfY = surfaceAt(idx);
@@ -398,37 +343,32 @@ const rasterizeLevelHeadroom = (
         !isInsideBounds(b, x, z) ||
         !hasSurfaceSupport(s, extra, x, surfY, z) ||
         (groundLevel && (s.partitionCells.has(k) || s.stairs.stepCells.has(k)));
-      headroom[idx] = blocked
-        ? 0
-        : rasterizeCellSolids(s.gridSolids.get(k), surfY, Math.max(0, b.ceilY - surfY));
-    }
-  rasterizeBoxesInto(boxes, b, headroom, surfaceAt, clip);
-  return headroom;
-};
-
-const floodRegion = (
-  b: InteriorBounds,
-  headroom: Float64Array,
-  regions: Int32Array,
-  start: number,
-  id: number,
-  surfaces?: Float64Array,
-): void => {
-  const w = boundsWidth(b);
-  const queue = [start];
-  regions[start] = id;
-  for (let head = 0; head < queue.length; head += 1) {
-    const cur = queue[head]!;
-    const [x, z] = [b.x0 + (cur % w), b.z0 + Math.floor(cur / w)];
-    for (const [dx, dz] of DIRS4) {
-      if (!isInsideBounds(b, x + dx, z + dz)) continue;
-      const next = cellIndex(b, x + dx, z + dz);
-      if (regions[next] !== 0 || headroom[next]! < MIN_VANILLA_HEADROOM_BLOCKS) continue;
-      if (surfaces && Math.abs(surfaces[next]! - surfaces[cur]!) > STEP_TOLERANCE_B) continue;
-      regions[next] = id;
-      queue.push(next);
+      const spans = blocked ? undefined : s.gridSolids.get(k);
+      const baseFree = blocked ? 0 : Math.max(0, b.ceilY - surfY);
+      headroom[idx] = spans
+        ? spans.reduce(
+            (free, { y0, y1 }) => (y1 > surfY ? Math.min(free, Math.max(0, y0 - surfY)) : free),
+            baseFree,
+          )
+        : baseFree;
     }
   }
+  for (const box of boxes) {
+    if (!isClearanceObstacle(box)) continue;
+    const [bx0, bz0, bx1, bz1] = boxCellRange16(box);
+    for (let z = Math.max(clip.z0, bz0); z <= Math.min(clip.z1, bz1); z += 1) {
+      for (let x = Math.max(clip.x0, bx0); x <= Math.min(clip.x1, bx1); x += 1) {
+        const i = cellIndex(b, x, z);
+        const surface16 = surfaceAt(i) * SUBVOXEL_UNITS_PER_BLOCK;
+        if (box.to_16[1] - surface16 <= MAX_STEP_OVER_16) continue;
+        headroom[i] = Math.min(
+          headroom[i]!,
+          Math.max(0, (box.from_16[1] - surface16) / SUBVOXEL_UNITS_PER_BLOCK),
+        );
+      }
+    }
+  }
+  return headroom;
 };
 
 const labelRegions = (
@@ -437,10 +377,25 @@ const labelRegions = (
   surfaces?: Float64Array,
 ): Int32Array => {
   const regions = new Int32Array(headroom.length);
+  const w = boundsWidth(b);
   let nextId = 1;
   for (let start = 0; start < headroom.length; start += 1) {
     if (regions[start] !== 0 || headroom[start]! < MIN_VANILLA_HEADROOM_BLOCKS) continue;
-    floodRegion(b, headroom, regions, start, nextId++, surfaces);
+    const id = nextId++;
+    const queue = [start];
+    regions[start] = id;
+    for (let head = 0; head < queue.length; head += 1) {
+      const cur = queue[head]!;
+      const [x, z] = [b.x0 + (cur % w), b.z0 + Math.floor(cur / w)];
+      for (const [dx, dz] of DIRS4) {
+        if (!isInsideBounds(b, x + dx, z + dz)) continue;
+        const next = cellIndex(b, x + dx, z + dz);
+        if (regions[next] !== 0 || headroom[next]! < MIN_VANILLA_HEADROOM_BLOCKS) continue;
+        if (surfaces && Math.abs(surfaces[next]! - surfaces[cur]!) > STEP_TOLERANCE_B) continue;
+        regions[next] = id;
+        queue.push(next);
+      }
+    }
   }
   return regions;
 };

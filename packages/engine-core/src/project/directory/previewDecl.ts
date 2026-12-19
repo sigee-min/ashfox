@@ -258,71 +258,6 @@ const validatePreviewValue = (
 
 const VIEW_CAMERA_KEYS = new Set(['camera', 'azimuth', 'elevation', 'zoom']);
 
-const isAuxiliaryPreviewAllowed = (kind: DeclaredAssetKind, key: string): boolean => {
-  if (kind === 'vfx') return VIEW_CAMERA_KEYS.has(key) || key === 'time';
-  if (kind === 'world') return VIEW_CAMERA_KEYS.has(key);
-  return false;
-};
-
-const isVec3Value = (val: unknown): val is readonly [number, number, number] =>
-  Array.isArray(val) &&
-  val.length === 3 &&
-  val.every((entry) => typeof entry === 'number' && Number.isFinite(entry));
-
-const validateStageValue = (
-  kind: DeclaredAssetKind,
-  val: unknown,
-  file: string,
-  span?: SourceSpan,
-): string => {
-  if (kind === 'sprite') {
-    if (typeof val !== 'string' || !(SPRITE_PREVIEW_STAGES as readonly string[]).includes(val)) {
-      failDecl(file, `Invalid stage "${String(val)}"`, span);
-    }
-    return val;
-  }
-  if (kind === 'world') {
-    if (!isWorldTimeStage(val)) {
-      failDecl(file, `Invalid stage "${String(val)}"`, span);
-    }
-    return val;
-  }
-  failDecl(file, 'stage requires sprite or world asset', span);
-};
-
-const validateWorldCameraKey = (
-  kind: DeclaredAssetKind,
-  key: 'at' | 'target',
-  val: unknown,
-  file: string,
-  span?: SourceSpan,
-): unknown => {
-  if (kind !== 'world') failDecl(file, `${key} requires world asset`, span);
-  if (!isVec3Value(val)) failDecl(file, `Preview field ${key} must be a 3-number tuple`, span);
-  return val;
-};
-
-const assertPreviewDomain = (
-  kind: DeclaredAssetKind,
-  key: string,
-  file: string,
-  span?: SourceSpan,
-): void => {
-  if ((key === 'look' || key === 'quality') && (kind === 'sprite' || kind === 'sound'))
-    failDecl(file, `${key} requires a 3D asset`, span);
-  if (WORLD_WEATHER_KEYS.has(key) && kind !== 'world') {
-    failDecl(file, `${key} requires world asset`, span);
-  }
-  if (
-    MODEL_STRUCTURE_PREVIEW_KEYS.has(key) &&
-    kind !== 'model' &&
-    kind !== 'structure' &&
-    !isAuxiliaryPreviewAllowed(kind, key)
-  ) {
-    failDecl(file, `${key} requires model or structure asset`, span);
-  }
-};
-
 const validatePreviewField = (
   kind: DeclaredAssetKind,
   key: string,
@@ -331,15 +266,50 @@ const validatePreviewField = (
   span?: SourceSpan,
 ): unknown => {
   checkPreviewField(key, file, span);
-  if (key === 'cutaway' && kind !== 'structure')
+  if (key === 'cutaway' && kind !== 'structure') {
     failDecl(file, 'cutaway requires structure asset', span);
-  if (key === 'stage') return validateStageValue(kind, val, file, span);
+  }
+  if (key === 'stage') {
+    if (kind !== 'sprite' && kind !== 'world') {
+      failDecl(file, 'stage requires sprite or world asset', span);
+    }
+    const valid =
+      kind === 'sprite'
+        ? typeof val === 'string' && (SPRITE_PREVIEW_STAGES as readonly string[]).includes(val)
+        : isWorldTimeStage(val);
+    if (!valid) failDecl(file, `Invalid stage "${String(val)}"`, span);
+    return val;
+  }
   if (key === 'scale' && kind !== 'sprite') failDecl(file, 'scale requires sprite asset', span);
   if (key === 'variant' && kind !== 'sound') failDecl(file, 'variant requires sound asset', span);
   if (key === 'at' || key === 'target') {
-    return validateWorldCameraKey(kind, key, val, file, span);
+    if (kind !== 'world') failDecl(file, `${key} requires world asset`, span);
+    if (
+      !Array.isArray(val) ||
+      val.length !== 3 ||
+      !val.every((entry) => typeof entry === 'number' && Number.isFinite(entry))
+    ) {
+      failDecl(file, `Preview field ${key} must be a 3-number tuple`, span);
+    }
+    return val;
   }
-  assertPreviewDomain(kind, key, file, span);
+  if ((key === 'look' || key === 'quality') && (kind === 'sprite' || kind === 'sound')) {
+    failDecl(file, `${key} requires a 3D asset`, span);
+  }
+  if (WORLD_WEATHER_KEYS.has(key) && kind !== 'world') {
+    failDecl(file, `${key} requires world asset`, span);
+  }
+  const auxAllowed =
+    (kind === 'vfx' && (VIEW_CAMERA_KEYS.has(key) || key === 'time')) ||
+    (kind === 'world' && VIEW_CAMERA_KEYS.has(key));
+  if (
+    MODEL_STRUCTURE_PREVIEW_KEYS.has(key) &&
+    kind !== 'model' &&
+    kind !== 'structure' &&
+    !auxAllowed
+  ) {
+    failDecl(file, `${key} requires model or structure asset`, span);
+  }
   return validatePreviewValue(key, val, file, span);
 };
 
@@ -349,19 +319,6 @@ type MutablePreview = {
 
 const WORLD_SUPPORTED_CAMERAS = new Set(['perspective', 'top', 'front', 'back', 'left', 'right']);
 const WORLD_SUPPORTED_BACKGROUNDS = new Set(['environment', 'transparent']);
-
-const assertWorldPreviewSpec = (out: DeclaredPreviewSpec, file: string): void => {
-  if (out.fps !== undefined || out.duration !== undefined)
-    failDecl(file, 'world preview does not support fps or duration');
-  if (out.background !== undefined && !WORLD_SUPPORTED_BACKGROUNDS.has(out.background))
-    failDecl(file, `world preview does not support background = "${out.background}"`);
-  if (out.camera !== undefined && !WORLD_SUPPORTED_CAMERAS.has(out.camera)) {
-    failDecl(file, `world preview does not support camera = "${out.camera}"`);
-  }
-  if ((out.position !== undefined) !== (out.target !== undefined)) {
-    failDecl(file, 'world preview at and target must be specified together');
-  }
-};
 
 type CapturePreviewOptions = Pick<DeclaredPreviewSpec, 'sheet' | 'texture' | 'mode' | 'clip'>;
 
@@ -377,35 +334,37 @@ const captureError = (
   observationMessage = message,
 ): CapturePreviewFailure => ({ field, message, observationMessage });
 
-const sheetFailure = (
-  kind: DeclaredAssetKind,
-  sheet: DeclaredPreviewSpec['sheet'],
-): CapturePreviewFailure | null => {
-  if (sheet === undefined) return null;
-  if (kind === 'world')
-    return captureError('sheet', `world preview does not support sheet = "${sheet}"`);
-  if (sheet === 'turnaround' && kind !== 'model' && kind !== 'structure')
-    return captureError(
-      'sheet',
-      'sheet turnaround requires model or structure asset',
-      'sheet turnaround requires a model or structure',
-    );
-  if ((sheet === 'exterior' || sheet === 'cutaway' || sheet === 'interior') && kind !== 'structure')
-    return captureError(
-      'sheet',
-      `sheet ${sheet} requires structure asset`,
-      `sheet ${sheet} requires a structure source`,
-    );
-  return null;
-};
-
 /** Capture combinations shared by declarations and observation adapters. */
 export const validateCapturePreview = (
   kind: DeclaredAssetKind,
   gif: boolean,
   view: CapturePreviewOptions,
 ): CapturePreviewFailure | null => {
-  if (!gif) return sheetFailure(kind, view.sheet);
+  if (!gif) {
+    const { sheet } = view;
+    if (sheet === undefined) return null;
+    if (kind === 'world') {
+      return captureError('sheet', `world preview does not support sheet = "${sheet}"`);
+    }
+    if (sheet === 'turnaround' && kind !== 'model' && kind !== 'structure') {
+      return captureError(
+        'sheet',
+        'sheet turnaround requires model or structure asset',
+        'sheet turnaround requires a model or structure',
+      );
+    }
+    if (
+      (sheet === 'exterior' || sheet === 'cutaway' || sheet === 'interior') &&
+      kind !== 'structure'
+    ) {
+      return captureError(
+        'sheet',
+        `sheet ${sheet} requires structure asset`,
+        `sheet ${sheet} requires a structure source`,
+      );
+    }
+    return null;
+  }
   if (kind !== 'model' && kind !== 'structure' && kind !== 'vfx') {
     return captureError('kind', `${kind} preview does not support kind = "gif"`);
   }
@@ -427,35 +386,21 @@ export const validateCapturePreview = (
 const previewSpan = (raw: RawDeclaredPreview, key: string): SourceSpan | undefined =>
   raw.fieldSpans?.[key] ?? raw.fieldSpans?.[''];
 
-const assertCameraBlockKind = (
-  kind: DeclaredAssetKind,
-  raw: RawDeclaredPreview,
-  file: string,
-): void => {
-  if (kind === 'world' && raw.properties.camera === 'top' && raw.camera) {
-    const field = ['fov', 'focus', 'distance'].find((key) => Object.hasOwn(raw.camera!, key));
-    if (field)
-      failDecl(file, `Top-down maps do not support camera.${field}`, previewSpan(raw, 'camera'));
+const assertWorldPreviewSpec = (out: DeclaredPreviewSpec, file: string): void => {
+  if (out.fps !== undefined || out.duration !== undefined) {
+    failDecl(file, 'world preview does not support fps or duration');
   }
-  if (raw.camera && kind !== 'world' && kind !== 'model' && kind !== 'structure') {
-    failDecl(file, 'camera block requires world, model or structure', previewSpan(raw, ''));
+  if (out.background !== undefined && !WORLD_SUPPORTED_BACKGROUNDS.has(out.background)) {
+    failDecl(file, `world preview does not support background = "${out.background}"`);
+  }
+  if (out.camera !== undefined && !WORLD_SUPPORTED_CAMERAS.has(out.camera)) {
+    failDecl(file, `world preview does not support camera = "${out.camera}"`);
+  }
+  if ((out.position !== undefined) !== (out.target !== undefined)) {
+    failDecl(file, 'world preview at and target must be specified together');
   }
 };
 
-const previewProperties = (kind: DeclaredAssetKind, raw: RawDeclaredPreview, file: string) => {
-  const out: MutablePreview = { name: raw.name };
-  assertCameraBlockKind(kind, raw, file);
-  for (const [key, val] of Object.entries(raw.properties)) {
-    const value =
-      raw instanceof ModelPreview && kind === 'model'
-        ? val
-        : validatePreviewField(kind, key, val, file, previewSpan(raw, key));
-    if (key === 'size' && Array.isArray(value)) {
-      [out.width, out.height] = value;
-    } else Reflect.set(out, key === 'at' ? 'position' : key, value);
-  }
-  return out;
-};
 /** Validates and freezes a single `preview` declaration for an asset kind. */
 export const validateSinglePreview = (
   kind: DeclaredAssetKind,
@@ -469,7 +414,23 @@ export const validateSinglePreview = (
   }
   if (seen.has(raw.name)) failDecl(file, `Duplicate preview view "${raw.name}"`);
   seen.add(raw.name);
-  const out = previewProperties(kind, raw, file);
+  if (kind === 'world' && raw.properties.camera === 'top' && raw.camera) {
+    const field = ['fov', 'focus', 'distance'].find((key) => Object.hasOwn(raw.camera!, key));
+    if (field)
+      failDecl(file, `Top-down maps do not support camera.${field}`, previewSpan(raw, 'camera'));
+  }
+  if (raw.camera && kind !== 'world' && kind !== 'model' && kind !== 'structure') {
+    failDecl(file, 'camera block requires world, model or structure', previewSpan(raw, ''));
+  }
+  const out: MutablePreview = { name: raw.name };
+  for (const [key, val] of Object.entries(raw.properties)) {
+    const value =
+      raw instanceof ModelPreview && kind === 'model'
+        ? val
+        : validatePreviewField(kind, key, val, file, previewSpan(raw, key));
+    if (key === 'size' && Array.isArray(value)) [out.width, out.height] = value;
+    else Reflect.set(out, key === 'at' ? 'position' : key, value);
+  }
   if (out.look) resolveLook?.(out.look);
   const captureFailure = validateCapturePreview(kind, out.kind === 'gif', out);
   if (captureFailure) {
