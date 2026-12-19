@@ -597,19 +597,43 @@ internal static class Program
         // Crowd playback and caller-owned vs owned GPU texture disposal.
         var runtime = new AshfoxRuntime();
         var world = runtime.LoadWorldFromJson(wetRoot.GetProperty("manifest").GetRawText());
+        // Standalone clip JSON remains valid without a texture height until binding.
         var clips = AshfoxRuntime.ParseBatClipsJson(
             $"{{\"schemaVersion\":{batVer},\"clips\":{{\"idle\":{{\"id\":0,\"startRow\":0,\"frameCount\":2,\"durationSeconds\":1,\"loop\":\"loop\"}},\"walk\":{{\"id\":1,\"startRow\":2,\"frameCount\":3,\"durationSeconds\":0.5,\"loop\":\"loop\"}}}}}}");
+        foreach (var badJson in new[]
+        {
+            $"{{\"schemaVersion\":{batVer},\"clips\":{{\"bad\":{{\"id\":0,\"startRow\":-1,\"frameCount\":1}}}}}}",
+            $"{{\"schemaVersion\":{batVer},\"clips\":{{\"bad\":{{\"id\":0,\"startRow\":1.5,\"frameCount\":1}}}}}}",
+            $"{{\"schemaVersion\":{batVer},\"clips\":{{\"bad\":{{\"id\":0,\"startRow\":\"0\",\"frameCount\":1}}}}}}",
+            $"{{\"schemaVersion\":{batVer},\"clips\":{{\"bad\":{{\"id\":0,\"frameCount\":1}}}}}}",
+            $"{{\"schemaVersion\":{batVer},\"clips\":{{\"bad\":{{\"id\":0,\"startRow\":0,\"frameCount\":0}}}}}}",
+            $"{{\"schemaVersion\":{batVer},\"clips\":{{\"bad\":{{\"id\":0,\"startRow\":0,\"frameCount\":-2}}}}}}",
+            $"{{\"schemaVersion\":{batVer},\"clips\":{{\"bad\":{{\"id\":0,\"startRow\":0,\"frameCount\":1.5}}}}}}",
+        })
+            ExpectThrows<FormatException>(() => AshfoxRuntime.ParseBatClipsJson(badJson), "ParseBatClipsJson rejected " + badJson);
+
         var mesh = new Mesh { bounds = new Bounds(Vector3.zero, Vector3.one) };
         var mat = new Material((Shader)null);
+        const int crowdHeight = 5;
+        int crowdLen = validLen * crowdHeight;
 
-        CheckRejected(() => runtime.CreateCrowd("npc", mesh, mat, new byte[4 * bytesPerTexel], texelsPerBone + 1, 1, world, clips),
-            "CreateCrowd rejected misaligned byte-exact 4x1");
-        Check(runtime.CrowdDrawCalls == 0, "rejected CreateCrowd must not register a batch");
+        CheckRejected(() => runtime.CreateCrowd("npc", mesh, mat, new byte[4 * crowdHeight * bytesPerTexel], texelsPerBone + 1, crowdHeight, world, clips),
+            "CreateCrowd rejected misaligned byte-exact 4x5");
+        CheckRejected(() => runtime.CreateCrowd("npc", mesh, mat, new byte[validLen], texelsPerBone, 1, world, clips),
+            "CreateCrowd byte overload rejected 1-row texture for 5-row clips");
+        UnityEngine.Object.Destroyed.Clear();
+        CheckRejected(() => runtime.CreateCrowd("npc", mesh, mat, validTex, world, clips),
+            "CreateCrowd texture overload rejected 1-row texture for 5-row clips");
+        CheckRejected(() => runtime.CreateCrowd("npc", mesh, mat, (Texture2D)null, world, clips),
+            "CreateCrowd rejected null borrowed texture with clips");
+        Check(runtime.CrowdDrawCalls == 0 && !mat.enableInstancing && !UnityEngine.Object.Destroyed.Contains(validTex),
+            "rejected CreateCrowd must not register, mutate material, or destroy borrowed texture");
 
         ResetTex();
-        var ownedBatch = runtime.CreateCrowd("npc", mesh, mat, new byte[validLen], texelsPerBone, 1, world, clips);
-        Check(Texture2D.CreatedCount == 1 && Texture2D.RawUploadCount == 1 && Texture2D.ApplyCount == 1,
-            "CreateCrowd byte-array overload uploaded valid BAT texture");
+        var ownedBatch = runtime.CreateCrowd("npc", mesh, mat, new byte[crowdLen], texelsPerBone, crowdHeight, world, clips);
+        Check(Texture2D.CreatedCount == 1 && Texture2D.RawUploadCount == 1 && Texture2D.ApplyCount == 1
+            && Texture2D.LastRawBytesLength == crowdLen,
+            "CreateCrowd byte-array overload uploaded valid 5-row BAT texture");
         int id = ownedBatch.Add(Matrix4x4.identity, "idle");
         Check(id == 0 && ownedBatch.Count == 1 && runtime.CrowdDrawCalls == 1, "owned crowd instance added");
         Check(ownedBatch.Play(id, "walk", true, 0.25f, 1.5f) && !ownedBatch.Play(id, "missing"), "crowd clip playback");
@@ -619,22 +643,52 @@ internal static class Program
         var ownedTex = Graphics.LastBlock.Textures["_AshfoxBatTex"];
         var walkClip = Graphics.LastBlock.VectorArrays["_AshfoxBatClip"][0];
         var walkState = Graphics.LastBlock.VectorArrays["_AshfoxBatState"][0];
-        Check(Graphics.DrawMeshInstancedCount == 1 && ownedTex is Texture2D
+        Check(Graphics.DrawMeshInstancedCount == 1 && ownedTex is Texture2D && ownedTex.height == crowdHeight
             && Near(Graphics.LastBlock.Floats["_AshfoxBatTime"], 0.5, 1e-5)
             && Near(walkClip.x, 2, 1e-5) && Near(walkClip.y, 3, 1e-5)
             && Near(walkClip.z, 0.5, 1e-5) && Near(walkClip.w, 1, 1e-5)
             && Near(walkState.x, -0.25, 1e-5) && Near(walkState.y, 1.5, 1e-5),
             "crowd render bound BAT texture and clip state");
+
+        // Exact end succeeds; invalid DefineClip rejects without mutating state; caller mutation does not leak.
+        var mutable = new AshfoxCrowdClip("idle", 0, 4, 1, 2f, false);
+        ownedBatch.DefineClip(mutable);
+        mutable.StartRow = 99;
+        mutable.FrameCount = 0;
+        foreach (var bad in new[]
+        {
+            new AshfoxCrowdClip("idle", 0, 3, 3, 1f, true),
+            new AshfoxCrowdClip("idle", 0, 5, 1, 1f, true),
+            new AshfoxCrowdClip("idle", 0, -1, 1, 1f, true),
+            new AshfoxCrowdClip("idle", 0, 0, 0, 1f, true),
+            new AshfoxCrowdClip("idle", 0, 0, int.MaxValue, 1f, true),
+            new AshfoxCrowdClip("", 0, 0, 1, 1f, true),
+        })
+            ExpectThrows<ArgumentException>(() => ownedBatch.DefineClip(bad), "DefineClip rejected invalid range " + bad.StartRow + "+" + bad.FrameCount);
+        Check(ownedBatch.Play(id, "idle"), "play retained exact-end clip after failed replacements");
+        ownedBatch.Render();
+        var idleClip = Graphics.LastBlock.VectorArrays["_AshfoxBatClip"][0];
+        Check(Near(idleClip.x, 4, 1e-5) && Near(idleClip.y, 1, 1e-5) && Near(idleClip.z, 2, 1e-5),
+            "failed DefineClip and caller mutation did not alter stored clip");
+
         UnityEngine.Object.Destroyed.Clear();
         ownedBatch.Dispose();
         Check(runtime.CrowdDrawCalls == 0 && UnityEngine.Object.Destroyed.Contains(ownedTex),
             "owned crowd disposal destroys allocated BAT texture");
 
-        var borrowedBatch = runtime.CreateCrowd("npc", mesh, mat, validTex, world, clips);
+        ResetTex();
+        var crowdTex = AshfoxRuntime.LoadBatTexture(new byte[crowdLen], texelsPerBone, crowdHeight);
+        var borrowedClips = new Dictionary<string, AshfoxCrowdClip> { ["idle"] = new AshfoxCrowdClip("idle", 0, 0, 2, 1f, true) };
+        var borrowedBatch = runtime.CreateCrowd("npc", mesh, mat, crowdTex, world, borrowedClips);
+        borrowedClips["idle"].StartRow = 99;
         Check(borrowedBatch.Add(Matrix4x4.identity) == 0 && runtime.CrowdDrawCalls == 1, "borrowed crowd instance added");
+        borrowedBatch.Render();
+        var borrowedClip = Graphics.LastBlock.VectorArrays["_AshfoxBatClip"][0];
+        Check(Near(borrowedClip.x, 0, 1e-5) && Near(borrowedClip.y, 2, 1e-5),
+            "caller mutation after borrowed CreateCrowd did not affect playback");
         UnityEngine.Object.Destroyed.Clear();
         borrowedBatch.Dispose();
-        Check(runtime.CrowdDrawCalls == 0 && !UnityEngine.Object.Destroyed.Contains(validTex),
+        Check(runtime.CrowdDrawCalls == 0 && !UnityEngine.Object.Destroyed.Contains(crowdTex),
             "borrowed crowd disposal keeps caller-owned BAT texture");
         world.Dispose();
         runtime.DisposeWorlds();

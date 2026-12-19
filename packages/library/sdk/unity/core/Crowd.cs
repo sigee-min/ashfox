@@ -14,7 +14,7 @@
 
         private readonly Mesh _mesh; private readonly bool _ownsMesh; private readonly Material _material; private readonly int _subMesh;
         private readonly Texture2D _batTexture; private readonly bool _ownsTexture;
-        private readonly Dictionary<string, AshfoxCrowdClip> _clips = new Dictionary<string, AshfoxCrowdClip>();
+        private readonly Dictionary<string, AshfoxCrowdClip> _clips;
         private readonly List<Matrix4x4> _matrices = new List<Matrix4x4>();
         private readonly List<Vector4> _clipVecs = new List<Vector4>();
         private readonly List<Vector4> _stateVecs = new List<Vector4>();
@@ -26,9 +26,29 @@
         private readonly AshfoxCrowdDrawAdapter _drawAdapter = new AshfoxCrowdDrawAdapter();
         private readonly Action _onDispose; private AshfoxCrowdClip _defaultClip; private Vector4 _normScale = new Vector4(1f, 1f, 1f, 0f); private float _time; private int _nextId; private bool _disposed;
 
+        private static AshfoxCrowdClip ValidateAndCopyClip(string name, AshfoxCrowdClip clip, int height)
+        {
+            if (clip == null || string.IsNullOrEmpty(name))
+                throw new ArgumentException("Crowd clip and name must be non-null.");
+            if (height < 1 || clip.StartRow < 0 || clip.FrameCount < 1 || clip.StartRow > height - clip.FrameCount)
+                throw new ArgumentException($"Crowd clip '{name}' [{clip.StartRow}, +{clip.FrameCount}) exceeds BAT texture height {height}.");
+            return new AshfoxCrowdClip(name, clip.Id, clip.StartRow, clip.FrameCount, clip.DurationSeconds, clip.Loop);
+        }
+
+        internal static Dictionary<string, AshfoxCrowdClip> SnapshotClips(IReadOnlyDictionary<string, AshfoxCrowdClip> clips, int height)
+        {
+            var copy = new Dictionary<string, AshfoxCrowdClip>();
+            if (clips != null)
+                foreach (var kv in clips)
+                    copy[kv.Key] = ValidateAndCopyClip(kv.Key, kv.Value, height);
+            return copy;
+        }
+
         public AshfoxCrowdBatch(Texture2D batTexture, bool ownsTexture, Mesh mesh, Material material, int subMesh, IReadOnlyDictionary<string, AshfoxCrowdClip> clips, int capacity, AshfoxWorldHandle world, Action onDispose = null, Vector3? normalScale = null)
         {
             World = world ?? throw new ArgumentNullException(nameof(world));
+            _clips = SnapshotClips(clips, batTexture != null ? batTexture.height : 0);
+            foreach (var clip in _clips.Values) { _defaultClip = clip; break; }
             _batTexture = batTexture; _ownsTexture = ownsTexture; _material = material; _subMesh = subMesh; _onDispose = onDispose;
             if (mesh != null)
             {
@@ -38,14 +58,19 @@
             Capacity = Mathf.Max(0, capacity);
             if (normalScale.HasValue) _normScale = new Vector4(normalScale.Value.x, normalScale.Value.y, normalScale.Value.z, 0f);
             if (_material != null && !_material.enableInstancing) _material.enableInstancing = true;
-            if (clips != null) foreach (var kv in clips) { _clips[kv.Key] = kv.Value; if (_defaultClip == null) _defaultClip = kv.Value; }
         }
 
         public AshfoxWorldHandle World { get; }
         public int Capacity { get; }
         public int Count => _matrices.Count;
         public int DrawCallCount => (_matrices.Count + MaxBatch - 1) / MaxBatch;
-        public void DefineClip(AshfoxCrowdClip clip) { if (clip != null) { _clips[clip.Name] = clip; if (_defaultClip == null) _defaultClip = clip; } }
+        public void DefineClip(AshfoxCrowdClip clip)
+        {
+            if (clip == null) return;
+            var copy = ValidateAndCopyClip(clip.Name, clip, _batTexture != null ? _batTexture.height : 0);
+            _clips[copy.Name] = copy;
+            if (_defaultClip == null) _defaultClip = copy;
+        }
 
         public int Add(Matrix4x4 matrix, string clipName = null)
         {
