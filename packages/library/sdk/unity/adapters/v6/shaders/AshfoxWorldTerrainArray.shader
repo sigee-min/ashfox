@@ -159,10 +159,84 @@ Shader "Ashfox/WorldTerrainArray"
               return ashfoxStochasticUv(uv, hash, mask);
             }
 
+            float2 ashfoxLinMul(float4 lin, float2 v) {
+              return float2(lin.x * v.x + lin.z * v.y, lin.y * v.x + lin.w * v.y);
+            }
+
+            float2 ashfoxLinMulT(float4 lin, float2 v) {
+              return float2(lin.x * v.x + lin.y * v.y, lin.z * v.x + lin.w * v.y);
+            }
+
+            int ashfoxHexPlaneId(float3 worldNormal) {
+              float3 a = abs(worldNormal);
+              if (a.y >= a.x && a.y >= a.z) return worldNormal.y >= 0.0 ? 2 : 3;
+              if (a.x >= a.z) return worldNormal.x >= 0.0 ? 0 : 1;
+              return worldNormal.z >= 0.0 ? 4 : 5;
+            }
+
+            float2 ashfoxHexPlaneUv(float3 worldPos, float3 worldNormal) {
+              float3 a = abs(worldNormal);
+              if (a.y >= a.x && a.y >= a.z) return worldPos.xz;
+              if (a.x >= a.z) return float2(worldNormal.x >= 0.0 ? -worldPos.z : worldPos.z, -worldPos.y);
+              return float2(worldNormal.z >= 0.0 ? worldPos.x : -worldPos.x, -worldPos.y);
+            }
+
+            // Skewed equilateral triangular lattice over hexagonal neighborhoods.
+            // Weights are C5-continuous across every edge, normalized, and invariant across chunk origins and negative coordinates.
+            void ashfoxHexLattice(float2 worldUv, out int2 v1, out int2 v2, out int2 v3, out float3 weights) {
+              float freq = 0.85;
+              float2 p = float2(worldUv.x - worldUv.y * 0.57735027, worldUv.y * 1.15470054) * freq;
+              float2 base = floor(p);
+              float2 f = p - base;
+              int2 ibase = int2(int(base.x), int(base.y));
+              float3 w;
+              if (f.x + f.y <= 1.0) {
+                v1 = ibase;
+                v2 = ibase + int2(1, 0);
+                v3 = ibase + int2(0, 1);
+                w = float3(1.0 - f.x - f.y, f.x, f.y);
+              } else {
+                v1 = ibase + int2(1, 1);
+                v2 = ibase + int2(1, 0);
+                v3 = ibase + int2(0, 1);
+                w = float3(f.x + f.y - 1.0, 1.0 - f.y, 1.0 - f.x);
+              }
+              w = max(w, float3(0.0, 0.0, 0.0));
+              float3 w2 = w * w;
+              w = w2 * w2 * w2;
+              weights = w / max(w.x + w.y + w.z, 0.000001);
+            }
+
+            // Deterministic per-vertex stochastic tap: continuous rotation+offset for offset-only natural ground (mask==4u),
+            // orthogonal quarter-turn/mirror basis for discrete architectural/tile materials.
+            float2 ashfoxHexTap(float2 worldUv, float2 dx, float2 dy, int2 cell, int plane, uint mask, out float2 tapDx, out float2 tapDy, out float4 lin) {
+              uint h = ashfoxBlockHash(int3(cell.x, plane, cell.y));
+              float2 offset = float2(0.0, 0.0);
+              if (mask == 4u) {
+                float angle = float(h & 1023u) * 0.00613592315;
+                float ca = cos(angle);
+                float sa = sin(angle);
+                lin = float4(ca, sa, -sa, ca);
+                offset = float2(float((h >> 10u) & 1023u), float((h >> 20u) & 1023u)) / 1024.0;
+              } else {
+                float2 c0 = ashfoxUvLinear(float2(1.0, 0.0), h, mask, 0.0);
+                float2 c1 = ashfoxUvLinear(float2(0.0, 1.0), h, mask, 0.0);
+                lin = float4(c0.x, c0.y, c1.x, c1.y);
+                if ((mask & 4u) != 0u) {
+                  offset = float2(float((h >> 8u) & 255u), float((h >> 16u) & 255u)) / 256.0;
+                }
+              }
+              tapDx = ashfoxLinMul(lin, dx);
+              tapDy = ashfoxLinMul(lin, dy);
+              return ashfoxLinMul(lin, worldUv) + offset;
+            }
+
             float ashfoxSurfaceMacroSignal(float3 worldPos, float2 macroScales) {
+              float microNoise = ashfoxValueNoise(worldPos.xz / 6.0 + worldPos.y * 0.03 + float2(5.7, 13.4)) * 2.0 - 1.0;
               float nearNoise = ashfoxValueNoise(worldPos.xz / max(macroScales.x, 1.0) + worldPos.y * 0.015) * 2.0 - 1.0;
               float farNoise = ashfoxValueNoise(worldPos.xz / max(macroScales.y, 1.0) + float2(17.3, 9.1)) * 2.0 - 1.0;
-              return clamp(0.65 * nearNoise + 0.35 * farNoise, -1.0, 1.0);
+              float microW = 0.35;
+              return clamp((1.0 - microW) * (0.65 * nearNoise + 0.35 * farNoise) + microW * microNoise, -1.0, 1.0);
             }
 
             // Components: relative albedo value, hue shift, relative roughness.

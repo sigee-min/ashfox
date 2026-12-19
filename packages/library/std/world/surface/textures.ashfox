@@ -1,13 +1,13 @@
 ashfox 1
 module textures {
   export design grass_top_texture : surface_texture {
-    contrast = 1.35; size = 128px; seed = 7; relief = 0.024; metallic = 0;
+    contrast = 1.38; size = 128px; seed = 7; relief = 0.024; metallic = 0;
     ramp = [#3b4b22, #526731, #697f42, #829754];
     layers = [{ kernel = turf; scale = 12; width = 2px; amount = 0.88; }, { kernel = fbm; scale = 6; octaves = 2; amount = 0.12; }];
     roughness = { base = 0.9; from_height = -0.1; };
   }
   export design moss_texture : surface_texture {
-    contrast = 1.25; size = 128px; seed = 8; relief = 0.02; metallic = 0;
+    contrast = 1.32; size = 128px; seed = 8; relief = 0.02; metallic = 0;
     ramp = [#2f421f, #445c2a, #5a7439, #728c4b];
     layers = [{ kernel = turf; scale = 14; width = 2.2px; phase = 0.35; amount = 0.84; }, { kernel = blotch; scale = 4; amount = 0.16; }];
     roughness = { base = 0.92; from_height = -0.08; };
@@ -217,7 +217,7 @@ module textures {
     roughness = { base = 0.9; from_height = -0.1; };
   }
   export design grass_top_tropical_texture : surface_texture {
-    contrast = 1.3; size = 128px; seed = 43; relief = 0.025; metallic = 0;
+    contrast = 1.35; size = 128px; seed = 43; relief = 0.025; metallic = 0;
     ramp = [#2c4a20, #3f6a2e, #55843a, #6ea048];
     layers = [{ kernel = turf; scale = 13; width = 2.2px; phase = 0.08; amount = 0.88; }, { kernel = blotch; scale = 4; amount = 0.12; }];
     roughness = { base = 0.88; from_height = -0.1; };

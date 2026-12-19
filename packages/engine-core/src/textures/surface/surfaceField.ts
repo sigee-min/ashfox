@@ -37,50 +37,55 @@ const joints2 = (x: number, y: number, widthX: number, widthY: number, depth: nu
 const jointFaceMask = (x: number, y: number, widthX: number, widthY: number) =>
   smoothstep(0, 1, Math.min(edge(x) / Math.max(1e-4, widthX), edge(y) / Math.max(1e-4, widthY)));
 
-const sampleTurfBlades = (
+const sampleTurfLeaflets = (
   u: number,
   v: number,
   cells: number,
   bladeWidthTile: number,
-  baseAngle: number,
-  peakBase: number,
+  phase: number,
   seed: number,
 ): number => {
   const gx = u * cells;
   const gy = v * cells;
   const cx0 = Math.floor(gx);
   const cy0 = Math.floor(gy);
-  const widthFloor = Math.max(0.055, bladeWidthTile * cells * 0.55);
+  const widthFloor = Math.max(0.055, bladeWidthTile * cells * 0.42);
   let best = 0;
-  for (let oy = -1; oy <= 1; oy += 1) {
-    const ry = cy0 + oy;
-    const iy = wrapIdx(ry, cells);
-    for (let ox = -1; ox <= 1; ox += 1) {
-      const rx = cx0 + ox;
-      const ix = wrapIdx(rx, cells);
-      const px = rx + 0.5 + (hash2d(ix, iy, seed) - 0.5) * 0.56;
-      const py = ry + 0.5 + (hash2d(ix, iy, seed + 19) - 0.5) * 0.56;
-      const angle = baseAngle + (hash2d(ix, iy, seed + 37) - 0.5) * 0.42;
-      const ca = Math.cos(angle);
-      const sa = Math.sin(angle);
-      const dx = gx - px;
-      const dy = gy - py;
-      const halfLen = 0.48 + 0.28 * hash2d(ix, iy, seed + 61);
-      const along = dx * ca + dy * sa;
-      if (Math.abs(along) > halfLen) continue;
-      const t = along / halfLen;
-      const curve = (hash2d(ix, iy, seed + 97) - 0.5) * 0.65;
-      const perp = -dx * sa + dy * ca - curve * (t * t - 0.35) * halfLen;
-      const halfW = widthFloor * (0.64 + 0.36 * hash2d(ix, iy, seed + 79));
-      const wAt =
-        halfW * smoothstep(-1.05, -0.45, t) * smoothstep(1.02, 0.12, t) * (1 - 0.3 * (t + 1) * 0.5);
-      if (wAt <= 1e-4 || Math.abs(perp) >= wAt) continue;
-      const lat = perp / wAt;
-      const arch = Math.sqrt(Math.max(0, 1 - lat * lat));
-      const prof = 0.38 + 0.62 * (t + 1) * 0.5;
-      const peak = peakBase + 0.32 * hash2d(ix, iy, seed + 127);
-      const bladeH = peak * prof * (0.28 + 0.72 * arch);
-      if (bladeH > best) best = bladeH;
+  for (let k = 0; k < 2; k += 1) {
+    const ks = seed + k * 577;
+    for (let oy = -1; oy <= 1; oy += 1) {
+      const ry = cy0 + oy;
+      const iy = wrapIdx(ry, cells);
+      for (let ox = -1; ox <= 1; ox += 1) {
+        const rx = cx0 + ox;
+        const ix = wrapIdx(rx, cells);
+        const px = rx + 0.5 + (hash2d(ix, iy, ks) - 0.5) * 0.88;
+        const py = ry + 0.5 + (hash2d(ix, iy, ks + 19) - 0.5) * 0.88;
+        const angle = (hash2d(ix, iy, ks + 37) + phase) * Math.PI * 2;
+        const ca = Math.cos(angle);
+        const sa = Math.sin(angle);
+        const dx = gx - px;
+        const dy = gy - py;
+        const halfLen = 0.28 + 0.22 * hash2d(ix, iy, ks + 61);
+        const along = dx * ca + dy * sa;
+        if (Math.abs(along) > halfLen) continue;
+        const t = along / halfLen;
+        const curve = (hash2d(ix, iy, ks + 97) - 0.5) * 0.55;
+        const perp = -dx * sa + dy * ca - curve * (t * t - 0.35) * halfLen;
+        const halfW = widthFloor * (0.68 + 0.5 * hash2d(ix, iy, ks + 79));
+        const wAt =
+          halfW *
+          smoothstep(-1.02, -0.35, t) *
+          smoothstep(1.02, 0.18, t) *
+          (1 - 0.22 * (t + 1) * 0.5);
+        if (wAt <= 1e-4 || Math.abs(perp) >= wAt) continue;
+        const lat = perp / wAt;
+        const arch = Math.sqrt(Math.max(0, 1 - lat * lat));
+        const prof = 0.35 + 0.65 * (t + 1) * 0.5;
+        const peak = 0.6 + 0.28 * hash2d(ix, iy, ks + 127);
+        const leafH = peak * prof * (0.28 + 0.72 * arch);
+        if (leafH > best) best = leafH;
+      }
     }
   }
   return best;
@@ -96,16 +101,20 @@ const sampleTurfField = (
 ): number => {
   const fu = fract(u);
   const fv = fract(v);
-  const cells = Math.max(2, Math.round(scale));
-  const rot = phase * Math.PI * 2;
-  const bladesA = sampleTurfBlades(fu, fv, cells, bladeWidthTile, 0.44 + rot, 0.66, seed);
-  const bladesB = sampleTurfBlades(fu, fv, cells, bladeWidthTile, -0.72 + rot, 0.58, seed + 977);
-  const clumpP = Math.max(2, Math.round(cells / 2));
-  const clump = periodicFbm2(fu, fv, clumpP, clumpP, 2, seed + 53);
-  const thatchA = periodicFbm2(fu + fv, fv - fu, cells * 3, cells, 2, seed + 131);
-  const thatchB = periodicFbm2(fu + fv, fv - fu, cells, cells * 3, 2, seed + 257);
-  const thatch = 0.14 + 0.12 * clump + 0.16 * 0.5 * (thatchA + thatchB);
-  return clamp01(Math.max(thatch, bladesA, bladesB));
+  const cells = Math.max(8, Math.round(scale));
+  const fineCells = cells * 2;
+  const matMid = periodicFbm2(fu, fv, cells, cells, 2, seed + 131);
+  const matFine = periodicFbm2(fu, fv, fineCells, fineCells, 2, seed + 257);
+  const tuftMid = periodicVoronoi2(fu, fv, cells, cells, 0.92, seed + 53);
+  const tuftFine = periodicVoronoi2(fu, fv, fineCells, fineCells, 0.94, seed + 173);
+  const crownMid = (1 - clamp01(tuftMid.f1 * 1.45)) * (0.42 + 0.58 * tuftMid.cellHash);
+  const crownFine = (1 - clamp01(tuftFine.f1 * 1.4)) * (0.38 + 0.62 * tuftFine.cellHash);
+  const thatch = 0.1 + 0.07 * matMid + 0.09 * matFine + 0.12 * crownMid + 0.1 * crownFine;
+  const leafletCells = Math.max(8, Math.round(scale * 1.15));
+  const leaflets = sampleTurfLeaflets(fu, fv, leafletCells, bladeWidthTile, phase, seed);
+  // Crisp raised isotropic leaflets over a lower multi-scale thatch bed for clear cavity AO.
+  const combined = Math.max(thatch, leaflets * 0.94 + 0.06 * matFine);
+  return Math.max(0.16, Math.min(0.84, combined));
 };
 
 const overhangLipY = (u: number, lip: number, amplitude: number, seed: number): number => {
@@ -282,6 +291,25 @@ const EXACT_PERIODIC_KERNELS: ReadonlySet<Layer['kernel']> = new Set([
   'planks',
   'tiles',
 ]);
+const INTEGER_PERIODIC_KERNELS: ReadonlySet<Layer['kernel']> = new Set([
+  'fbm',
+  'speckle',
+  'blotch',
+  'fibers',
+  'voronoi',
+  'cracks',
+  'bark',
+  'strata',
+  'ripples',
+]);
+const isPeriodicLayer = (layer: Layer): boolean => {
+  if (EXACT_PERIODIC_KERNELS.has(layer.kernel)) return true;
+  if (INTEGER_PERIODIC_KERNELS.has(layer.kernel)) return Number.isInteger(layer.scale);
+  if (layer.kernel === 'stripes') {
+    return layer.pattern !== 'dashed' && layer.pattern !== 'rings' && Number.isInteger(layer.scale);
+  }
+  return false;
+};
 
 const SUBSTRATE_LAYER_BASE = {
   rows: undefined,
@@ -365,13 +393,14 @@ const heightSampler = (
       ? contrastIn
       : contrastIn * (blocks.groundContrastMax / defaults.groundContrastMax);
   const isNoise = layers.map((layer) => NOISE_KERNELS.has(layer.kernel));
-  const isExact = layers.map((layer) => EXACT_PERIODIC_KERNELS.has(layer.kernel));
+  const isExact = layers.map(isPeriodicLayer);
+  const needsWrap = isExact.some((periodic) => !periodic);
+  const span = Math.min(0.125, 4 / size);
   return (u, v) => {
-    const span = Math.min(0.125, 4 / size);
-    const wx = wrapCoordinate(u, span);
-    const wy = wrapCoordinate(v, span);
     const rx = fract(u);
     const ry = fract(v);
+    const wx = needsWrap ? wrapCoordinate(u, span) : rx;
+    const wy = needsWrap ? wrapCoordinate(v, span) : ry;
     let height = 0;
     for (let i = 0; i < fields.length; i++) {
       const raw = isExact[i] ? fields[i]!(rx, ry) : fields[i]!(wx, wy);
