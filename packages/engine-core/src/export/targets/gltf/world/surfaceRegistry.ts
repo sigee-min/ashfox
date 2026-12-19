@@ -15,14 +15,14 @@ export const trimSurfaceLayer = (world: Catalog, id: string) => sourceTable(worl
 const projectMetadata = (records: readonly Surface[], indices: ReadonlyMap<string, number>) => ({
   layers: Object.freeze(records.map((record) => Object.freeze(layerMetadata(record, indices)))),
   pomDepthM: records.map(({ recipe }) => recipe.value.relief),
-  emissiveLayers: records.flatMap(({ value: { emissive, emission_color, tiles }, id }, layer) =>
-    emissive
+  emissiveLayers: records.flatMap(({ value: { emissive, tiles }, id }, layer) =>
+    emissive && emissive.intensity > 0
       ? [
           {
             layer,
             role: tiles[0] ?? id,
-            rgb: emission_color ?? ([1, 1, 1] as const),
-            intensity: emissive,
+            rgb: emissive.color,
+            intensity: emissive.intensity,
           },
         ]
       : [],

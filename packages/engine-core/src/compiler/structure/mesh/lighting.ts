@@ -4,6 +4,12 @@ import { VOXEL_AO_CURVE, voxelAoLevel } from '../../../math/voxelAo';
 import type { CompiledModel } from '../../../model/compiled';
 import { CUBE_FACE_FRAMES, mapCubeFaces } from '../../../model/scene';
 import type { IntVec3 } from '../../../project/structure/contract';
+import {
+  emissionEmitsPointLight,
+  hexToLinearRgb,
+  linearRgbToHex,
+  type EmissionRecord,
+} from '../../../project/program/syntax/emission';
 import { clamp01 } from '@ashfox/internal-contracts';
 import {
   type EmissiveAliases,
@@ -210,29 +216,35 @@ export const FACE_BASIS = CUBE_FACE_FRAMES;
 
 export const FACE_CORNER_TABLE = mapCubeFaces((dir) => CUBE_FACE_FRAMES[dir].corners);
 
-/** Runtime light descriptor defaults for an emissive block or prop. */
-interface EmissiveProfile {
+/** Runtime light descriptor derived from a canonical linear `EmissionRecord`. */
+interface ActiveLightDescriptor {
   readonly kind: PlayableLight['kind'];
   readonly color: string;
   readonly intensity: number;
   readonly radius: number;
 }
 
-const profile = (
-  kind: PlayableLight['kind'],
-  color: string,
-  intensity: number,
-  radius: number,
-): EmissiveProfile => ({ kind, color, intensity, radius });
+const PROP_FALLBACK_EMISSION: EmissionRecord = Object.freeze({
+  intensity: 0.95,
+  color: Object.freeze(hexToLinearRgb('#6ee6f5') as [number, number, number]),
+  radius: 6,
+});
 
-const PROFILES = {
-  soul: profile('soul_lantern', '#78ebff', 1.15, 7),
-  prop: profile('emissive_prop', '#6ee6f5', 0.95, 6),
-  lantern: profile('lantern', '#ffd080', 1.2, 8),
-  hearth: profile('hearth', '#ffa555', 1.35, 9),
-  furnace: profile('hearth', '#ff964b', 0.95, 6),
-  torch: profile('torch', '#ffc36e', 0.95, 6),
-} as const satisfies Record<string, EmissiveProfile>;
+const PROP_FALLBACK_LIGHT: ActiveLightDescriptor = Object.freeze({
+  kind: 'emissive_prop',
+  color: '#6ee6f5',
+  intensity: PROP_FALLBACK_EMISSION.intensity,
+  radius: PROP_FALLBACK_EMISSION.radius,
+});
+
+const classifyBlockLightKind = (
+  desc: BlockDescriptor,
+  emission: EmissionRecord,
+): PlayableLight['kind'] => {
+  if (desc.interact === 'furnace' || (desc.furniture && !desc.overlay)) return 'hearth';
+  if (desc.overlay && desc.passable) return 'torch';
+  return emission.color[2] > emission.color[0] ? 'soul_lantern' : 'lantern';
+};
 
 export const collectEmissiveAliases = (
   customModels: Readonly<Record<string, CompiledModel>>,
@@ -251,8 +263,17 @@ export const collectEmissiveAliases = (
 
 const precomputeStateProfiles = (
   descs: readonly BlockDescriptor[],
-): readonly (EmissiveProfile | null)[] =>
-  descs.map((desc) => (desc.emissive ? PROFILES[desc.emissive] : null));
+): readonly (ActiveLightDescriptor | null)[] =>
+  descs.map((desc) => {
+    const emission = desc.emissive;
+    if (!emissionEmitsPointLight(emission)) return null;
+    return {
+      kind: classifyBlockLightKind(desc, emission),
+      color: linearRgbToHex(emission.color),
+      intensity: emission.intensity,
+      radius: emission.radius,
+    };
+  });
 
 interface RingQueue {
   readonly queue: Int32Array;
@@ -360,13 +381,13 @@ const floodSkyLight = (
 const lightProfileAt = (
   grid: StructureGrid,
   emissiveAliases: EmissiveAliases,
-  stateProfiles: readonly (EmissiveProfile | null)[],
+  stateProfiles: readonly (ActiveLightDescriptor | null)[],
   idx: number,
-): EmissiveProfile | null => {
+): ActiveLightDescriptor | null => {
   const v = grid.voxels[idx]!;
   if (v <= 0) return null;
   const tag = grid.customTags[idx]!;
-  return stateProfiles[v] ?? (tag && emissiveAliases[tag] === true ? PROFILES.prop : null);
+  return stateProfiles[v] ?? (tag && emissiveAliases[tag] === true ? PROP_FALLBACK_LIGHT : null);
 };
 
 /** Emits one runtime light descriptor per emissive block or prop; nothing is baked into COLOR_0. */
@@ -386,7 +407,7 @@ const collectBlockLights = (
     const z = Math.floor(idx / w) % d;
     const y = Math.floor(idx / (w * d));
     lights.push({
-      id: `light_${lights.length}`,
+      id: `light_${x}_${y}_${z}`,
       position: [x + 0.5 + dx, y + 0.5 + dy, z + 0.5 + dz],
       color: active.color,
       intensity: active.intensity,

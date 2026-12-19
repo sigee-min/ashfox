@@ -6,6 +6,15 @@ import {
   BYTES_PER_RGBA16F,
   TEXELS_PER_BONE,
 } from '../../src/export/targets/gltf/animation/crowdLayout';
+import { readRecordModule } from '../../src/project/stdlib/records';
+import { LANGUAGE_SCHEMAS } from '../../src/project/program/syntax/schemas';
+import { surface } from '../../src/project/world/surfaceSchema';
+import { canonicalizeWorldLights, clusterWorldLights } from '../../src/compiler/world/emission';
+import { canonicalizeSeedTriples } from '../../src/export/targets/gltf/world/worldEmission';
+import {
+  binWorldLights,
+  selectNearbyLights,
+} from '../../../../packages/library/sdk/three/core/worldLightRank';
 import {
   type AshfoxCrowdMeta,
   createCrowdGroup,
@@ -159,3 +168,79 @@ for (const [key, expected] of Object.entries(batLimits)) {
 }
 assert.match(unityRuntime, /internal static double Limit\(string key\) => GameLimits\[key\];/);
 assert.match(unityRuntime, /!Equals\(version, AshfoxGameWire\.Limit\("crowdBatVersion"\)\)/);
+
+// Emission IR composition, normalization, invalid/contradictory rejection, and light determinism.
+for (const [k, field] of Object.entries(surface.fields))
+  if (k !== 'emissive')
+    assert.equal(LANGUAGE_SCHEMAS.surface.fields[k as keyof typeof surface.fields], field);
+const readEm = (src: string) => readRecordModule('test.ashfox', `ashfox 1 module t { ${src} }`);
+const blk = (em: string) => `export design b : block { form = full; surface = s; ${em} }`;
+const srf = (em: string) =>
+  `export design s : surface { texture = t.x; flags = { wet = false; snow = false; }; ${em} }`;
+for (const [src, key, exp] of [
+  [
+    blk('emissive = { intensity = 2; color = (1, 0.5, 0.25); radius = 9m; };'),
+    'b',
+    { intensity: 2, color: [1, 0.5, 0.25], radius: 9 },
+  ],
+  [blk('emissive = warm;'), 'b', { intensity: 1.2, color: [1, 0.6308, 0.2159], radius: 8 }],
+  [
+    srf('emissive = 2; emission_color = (1, 0.5, 0);'),
+    's',
+    { intensity: 2, color: [1, 0.5, 0], radius: 6 },
+  ],
+] as const) {
+  const d = readEm(src).typedDesigns.get(key);
+  assert.ok(d && (d.schema === 'block' || d.schema === 'surface'));
+  assert.deepEqual(d.value.emissive, exp);
+}
+for (const bad of [
+  blk('emissive = { intensity = -1; color = (1, 0, 0); radius = 4m; };'),
+  blk('emissive = bogus;'),
+  srf('emissive = { intensity = 1; color = (1, 0, 0); radius = 4m; }; emission_color = (1, 0, 0);'),
+  srf('emissive = 0; emission_color = (1, 0, 0);'),
+])
+  assert.throws(() => readEm(bad));
+const lA = {
+  id: 'a',
+  sourceKind: 'poi' as const,
+  fixture: 'door_lantern',
+  position: [0, 2, 0] as const,
+  color: '#ff8800',
+  radius: 8,
+  intensity: 1.5,
+};
+const lB = { ...lA, id: 'b', position: [1, 2, 0] as const };
+assert.deepEqual(canonicalizeWorldLights([lB, lA, lA]), canonicalizeWorldLights([lA, lB]));
+assert.deepEqual(
+  canonicalizeWorldLights([lA, lB, { ...lA, intensity: 0 }]).map((l) => l.id),
+  ['b'],
+);
+assert.deepEqual(
+  clusterWorldLights([lB, lA], { maxPerGroup: 1 }),
+  clusterWorldLights([lA, lB], { maxPerGroup: 1 }),
+);
+assert.deepEqual(canonicalizeSeedTriples([4, 2, 1, 0, 2, 1, 4, 2, 1]), [0, 2, 1, 4, 2, 1]);
+const ranked = selectNearbyLights(
+  binWorldLights({
+    defaultStage: 'night',
+    timeStages: [],
+    weatherPresets: [],
+    nightLights: [lA, { ...lB, position: [0, 2, 0] as const }, lA],
+  }),
+  new THREE.Vector3(0, 2, 0),
+  new THREE.Vector3(0, 0, 1),
+  4,
+  1,
+);
+assert.deepEqual(
+  ranked.map((r) => r.source.data.id),
+  ['a', 'b'],
+);
+assert.ok(
+  godotRuntime.includes('seen_ids.has(light_id)') && godotRuntime.includes('return aid < bid'),
+);
+assert.ok(
+  unityRuntime.includes('_seenLightIds.Add(fixture.id)') &&
+    unityRuntime.includes('string.CompareOrdinal(x.fixture.id ?? "", y.fixture.id ?? "")'),
+);
