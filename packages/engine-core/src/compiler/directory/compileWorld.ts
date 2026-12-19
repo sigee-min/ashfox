@@ -18,13 +18,12 @@ import {
   type DirectoryEntry,
   type DirectoryFailure,
 } from './workspace';
+import { planDirectoryWorld, type WorldDirectoryProduct } from './world';
 import {
   attachSingleWorldPropModels,
   compileDirectoryModelsWithWorlds,
-  planDirectoryWorld,
   type PendingWorld,
-  type WorldDirectoryProduct,
-} from './world';
+} from './worldModels';
 
 export type { WorldDirectoryProduct };
 
