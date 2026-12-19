@@ -6,14 +6,9 @@ import {
   DEFAULT_WETNESS_STATE,
   WETNESS_TUNING,
   WetnessController,
-  type AshfoxWetnessState,
   type WetnessTuningSpec,
 } from '../../spec/wetness';
-import {
-  WORLD_LIGHT_ST_ATTRIBUTE,
-  WORLD_SKY_EDGE_ATTRIBUTE,
-  type WorldAtmosphereWire,
-} from '../../spec/worldManifest';
+import type { WorldAtmosphereWire } from '../../spec/worldManifest';
 import { threeAdapter, type ThreeCsm, type ThreeSkyEnvironmentBaker } from './adapter';
 import { getWorldLighting } from './worldLights';
 import { WorldCascades } from './worldCascades';
@@ -38,15 +33,11 @@ import type {
   AshfoxWorldTimeStage,
 } from './worldTypes';
 import { syncWorldFloraSunDir } from './worldFlora';
-import type { AshfoxWaterElevationGrid } from './worldWaterMath';
-import { installVariantHooks } from './atlasPom';
+import { createWorldMaterialStore } from './worldAtmoMaterials';
+import { createWorldShoreStore } from './worldShore';
 import { bindWorldRootPom } from './worldWaterPom';
-import { findEntityWetExposureOwner, type AshfoxEntityWetExposureRef } from './worldWetExposure';
-import {
-  collectRootMeshes,
-  splitAerialMaterialState,
-  type AshfoxAerialMaterialState,
-} from './helpers';
+import { findEntityWetExposureOwner } from './worldWetExposure';
+import { collectRootMeshes } from './helpers';
 
 const scaleColor = (c: THREE.Color, v: THREE.Vector3): THREE.Color =>
   c.setRGB(c.r * v.x, c.g * v.y, c.b * v.z);
@@ -61,26 +52,6 @@ const CSM_SHADOW_BIAS = -0.00035;
 const CSM_SHADOW_NORMAL_BIAS = 0.045;
 const CSM_SHADOW_RADIUS = 2.0;
 const SUN_DAY_BASE = 2.97;
-const ENV_MAP_TERRAIN = 0.55;
-const ENV_MAP_DEFAULT = 0.78;
-const LIGHT_BAKE_ATTR = WORLD_LIGHT_ST_ATTRIBUTE.toLowerCase();
-const SKY_EDGE_ATTR = WORLD_SKY_EDGE_ATTRIBUTE.toLowerCase();
-
-const SHADOW_CAST_ROLES = new Set([
-  'structure_shell',
-  'scatter_solid',
-  'terrain_lod0',
-  'terrain_lod1',
-]);
-const NO_SHADOW_ROLES = new Set(['water', 'flora_ground', 'horizon', 'sky', 'vfx', 'canopy_mist']);
-const NO_SHADOW_MATERIALS = new Set([
-  'world_water',
-  'world_water_cascade',
-  'world_flora_mask',
-  'world_sky',
-  'world_canopy',
-  'world_horizon',
-]);
 export interface AshfoxAerialUniforms {
   readonly uAerialHorizonBase: { value: THREE.Vector3 };
   readonly uAerialHorizonRayleigh: { value: THREE.Vector3 };
@@ -159,89 +130,6 @@ export function createAerialUniforms(t: AtmoTuningSpec): AshfoxAerialUniforms {
   return a;
 }
 
-function createShoreTexture(data: Uint8Array, width: number, height: number): THREE.DataTexture {
-  const tex = new THREE.DataTexture(data, width, height, THREE.RGBAFormat, THREE.UnsignedByteType);
-  tex.minFilter = tex.magFilter = THREE.NearestFilter;
-  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.generateMipmaps = false;
-  tex.needsUpdate = true;
-  return tex;
-}
-
-const SHORE_NEIGHBORS: readonly (readonly [number, number, number])[] = [
-  [-1, 0, 1],
-  [1, 0, 1],
-  [0, -1, 1],
-  [0, 1, 1],
-  [-1, -1, 0.72],
-  [1, -1, 0.72],
-  [-1, 1, 0.72],
-  [1, 1, 0.72],
-];
-
-function packShoreGridTexture(
-  grid: AshfoxWaterElevationGrid | null,
-  existing: THREE.DataTexture | null,
-) {
-  if (!grid || grid.cols <= 0 || grid.rows <= 0) return null;
-  let [minH, maxH] = [Infinity, -Infinity];
-  const total = grid.cols * grid.rows;
-  for (let i = 0; i < total; i += 1) {
-    const wy = grid.wetMask[i] === 1 ? grid.maxWaterY[i]! : NaN;
-    if (Number.isFinite(wy)) {
-      if (wy < minH) minH = wy;
-      if (wy > maxH) maxH = wy;
-    }
-  }
-  if (!Number.isFinite(minH)) return null;
-  minH -= 1;
-  const spanH = Math.max(1, maxH + 1 - minH);
-  const reusable =
-    existing &&
-    existing.image.width === grid.cols &&
-    existing.image.height === grid.rows &&
-    existing.image.data instanceof Uint8Array &&
-    existing.image.data.length === total * 4;
-  const data = reusable ? (existing.image.data as Uint8Array) : new Uint8Array(total * 4);
-  let dirty = !reusable;
-  for (let gz = 0; gz < grid.rows; gz += 1) {
-    for (let gx = 0; gx < grid.cols; gx += 1) {
-      const idx = gz * grid.cols + gx;
-      let [wy, prox] = [-Infinity, 0];
-      if (grid.wetMask[idx] === 1 && Number.isFinite(grid.maxWaterY[idx])) {
-        [wy, prox] = [grid.maxWaterY[idx]!, 1];
-      } else {
-        for (const [dx, dz, w] of SHORE_NEIGHBORS) {
-          const [nx, nz] = [gx + dx, gz + dz];
-          if (nx < 0 || nx >= grid.cols || nz < 0 || nz >= grid.rows) continue;
-          const nIdx = nz * grid.cols + nx;
-          const nw = grid.wetMask[nIdx] === 1 ? grid.maxWaterY[nIdx]! : NaN;
-          if (Number.isFinite(nw) && (w > prox || (w === prox && nw > wy))) [prox, wy] = [w, nw];
-        }
-      }
-      const o = idx * 4;
-      const valid = prox > 0 && Number.isFinite(wy);
-      const q = valid ? Math.round(clamp01((wy - minH) / spanH) * 65535) : 0;
-      const [r, g, b] = [(q >> 8) & 0xff, q & 0xff, valid ? Math.round(prox * 255) : 0];
-      if (data[o] !== r || data[o + 1] !== g || data[o + 2] !== b || data[o + 3] !== 255) {
-        [data[o], data[o + 1], data[o + 2], data[o + 3]] = [r, g, b, 255];
-        dirty = true;
-      }
-    }
-  }
-  const texture = reusable ? existing : createShoreTexture(data, grid.cols, grid.rows);
-  if (reusable && dirty) texture.needsUpdate = true;
-  return {
-    texture,
-    minH,
-    spanH,
-    minX: grid.minX,
-    minZ: grid.minZ,
-    invSpanX: 1 / Math.max(1e-4, grid.cols * grid.cellSize),
-    invSpanZ: 1 / Math.max(1e-4, grid.rows * grid.cellSize),
-  };
-}
-
 function syncWetnessUniforms(wu: AshfoxWetnessUniforms, ctrl: WetnessController): void {
   const st = ctrl.getState();
   wu.uAshfoxSnowIntensity.value = ctrl.getSnowIntensity();
@@ -249,364 +137,6 @@ function syncWetnessUniforms(wu: AshfoxWetnessUniforms, ctrl: WetnessController)
   wu.uAshfoxSurfaceWetness.value = st.surfaceWetness;
   wu.uAshfoxPuddleCoverage.value = st.puddleCoverage;
   wu.uAshfoxRippleTime.value = ctrl.getRippleTime();
-}
-
-type WetExposureMode = 'none' | 'attr' | 'scatter' | 'inst' | 'dyn';
-
-const WET_MODE_DEFINES: readonly (readonly [Exclude<WetExposureMode, 'none'>, string])[] = [
-  ['attr', 'ASHFOX_HAS_SKY_EXPOSURE'],
-  ['scatter', 'ASHFOX_SCATTER_SKY_EXPOSURE'],
-  ['inst', 'ASHFOX_HAS_INST_WET_EXPOSURE'],
-  ['dyn', 'ASHFOX_DYNAMIC_WET_EXPOSURE'],
-];
-
-function applySkyDefines(
-  defines: Record<string, unknown>,
-  hasSky: boolean,
-  hasBake: boolean,
-  wetMode: WetExposureMode,
-): void {
-  if (hasSky) defines.ASHFOX_HAS_SKY_ACCESS = 1;
-  else delete defines.ASHFOX_HAS_SKY_ACCESS;
-  if (hasBake) defines.ASHFOX_HAS_LIGHT_BAKE = 1;
-  else delete defines.ASHFOX_HAS_LIGHT_BAKE;
-  for (const [mode, key] of WET_MODE_DEFINES) {
-    if (mode === wetMode) defines[key] = 1;
-    else delete defines[key];
-  }
-}
-
-interface AerialMaterialState extends AshfoxAerialMaterialState {
-  __ashfoxCsm?: ThreeCsm | null;
-  __ashfoxEntityWetExposureRef?: AshfoxEntityWetExposureRef;
-}
-
-interface WetVariantStore {
-  readonly assignedSig: Map<THREE.Material, string>;
-  readonly variants: Map<
-    THREE.Material,
-    { readonly source: THREE.Material; readonly sig: string; readonly owners: Set<THREE.Object3D> }
-  >;
-  readonly sources: Map<
-    THREE.Material,
-    { readonly bySig: Map<string, THREE.Material>; readonly onDispose: () => void }
-  >;
-  readonly roots: Map<
-    THREE.Object3D,
-    { readonly meshes: Set<THREE.Mesh>; readonly variants: Set<THREE.Material> }
-  >;
-}
-
-function trackVariantUsage(
-  store: WetVariantStore,
-  ownerRoot: THREE.Object3D,
-  mesh: THREE.Mesh,
-  variant: THREE.Material,
-): void {
-  store.variants.get(variant)?.owners.add(ownerRoot);
-  let rootEntry = store.roots.get(ownerRoot);
-  if (!rootEntry) {
-    rootEntry = { meshes: new Set(), variants: new Set() };
-    store.roots.set(ownerRoot, rootEntry);
-  }
-  rootEntry.variants.add(variant);
-  rootEntry.meshes.add(mesh);
-}
-
-function restoreMeshVariants(store: WetVariantStore, mesh: THREE.Mesh): void {
-  const raw = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-  let changed = false;
-  const restored = raw.map((mat) => {
-    const src = store.variants.get(mat)?.source;
-    if (!src) return mat;
-    changed = true;
-    return src;
-  });
-  if (changed) mesh.material = Array.isArray(mesh.material) ? restored : restored[0]!;
-}
-
-function watchSourceDispose(store: WetVariantStore, source: THREE.Material) {
-  let entry = store.sources.get(source);
-  if (entry) return entry;
-  const onDispose = (): void => {
-    store.assignedSig.delete(source);
-    store.sources.delete(source);
-  };
-  entry = { bySig: new Map(), onDispose };
-  source.addEventListener('dispose', onDispose);
-  store.sources.set(source, entry);
-  return entry;
-}
-
-function releaseVariantRoot(store: WetVariantStore, ownerRoot: THREE.Object3D): void {
-  const rootEntry = store.roots.get(ownerRoot);
-  if (!rootEntry) return;
-  store.roots.delete(ownerRoot);
-  for (const mesh of rootEntry.meshes) restoreMeshVariants(store, mesh);
-  for (const mat of rootEntry.variants) {
-    const info = store.variants.get(mat);
-    if (!info) continue;
-    info.owners.delete(ownerRoot);
-    if (info.owners.size > 0) continue;
-    store.variants.delete(mat);
-    store.assignedSig.delete(mat);
-    const bySig = store.sources.get(info.source)?.bySig;
-    if (bySig?.get(info.sig) === mat) bySig.delete(info.sig);
-    mat.dispose();
-  }
-}
-
-// CSM.setupMaterial() keeps a strong map entry (material + compiled uniforms) until the CSM
-// itself is disposed; drop it when the material goes away so disposed crowds never accumulate.
-function releaseAerialCsm(event: { target: THREE.Material }): void {
-  const mat = event.target;
-  (mat.userData as AerialMaterialState).__ashfoxCsm?.shaders.delete(mat);
-}
-
-function bindAerialWorldMaterial(
-  mat: THREE.Material,
-  csm: ThreeCsm | null,
-  au: AshfoxAerialUniforms,
-  wu: AshfoxWetnessUniforms,
-  bake: AshfoxLightBakeUniforms,
-  usePcss: boolean,
-): void {
-  const std = mat as THREE.MeshStandardMaterial;
-  if (
-    !std ||
-    !std.isMeshStandardMaterial ||
-    std.name === 'world_water' ||
-    std.name === 'world_water_cascade'
-  )
-    return;
-  const ud = std.userData as AerialMaterialState;
-  if (!ud.__ashfoxBaseCompile) {
-    const authored = threeAdapter().materialHooks.read(std);
-    ud.__ashfoxBaseCompile = authored.compile;
-    ud.__ashfoxBaseKey = authored.cacheKey;
-  }
-  const scatter = std.userData.ashfoxScatterGrid;
-  const hasBake = Boolean(std.defines?.ASHFOX_HAS_LIGHT_BAKE);
-  const sig = `${usePcss ? 'pcss' : 'pcf'}|${hasBake ? 'bake' : 'nobake'}`;
-  if (
-    ud.__ashfoxAerialBound &&
-    ud.__ashfoxCsm === csm &&
-    ud.__ashfoxAerialSig === sig &&
-    (!csm || csm.shaders.has(std))
-  )
-    return;
-  if (ud.__ashfoxCsm !== csm) ud.__ashfoxCsm?.shaders.delete(std);
-  const baseCompile = ud.__ashfoxBaseCompile;
-  const baseKey = ud.__ashfoxBaseKey;
-  const entityRef = ud.__ashfoxEntityWetExposureRef;
-  if (csm) {
-    csm.setupMaterial(std);
-    std.addEventListener('dispose', releaseAerialCsm);
-  }
-  if (usePcss) std.defines = { ...std.defines, ASHFOX_CSM_PCSS: 1 };
-  else if (std.defines) delete std.defines.ASHFOX_CSM_PCSS;
-  const hooks = threeAdapter().materialHooks;
-  const csmCompile = csm ? hooks.read(std).compile : undefined;
-  hooks.install(std, {
-    cacheKey: () =>
-      `${baseKey ? baseKey.call(std) : ''}|wet:${WET_MODE_DEFINES.find(([, key]) => std.defines?.[key])?.[0] ?? 'none'}|${csm ? 'csm' : ''}${std.defines?.ASHFOX_CSM_PCSS ? '|pcss' : ''}|${std.defines?.ASHFOX_HAS_SKY_ACCESS ? 'sky' : 'nosky'}${std.defines?.ASHFOX_HAS_LIGHT_BAKE ? '|lightbake' : ''}|aerial${scatter ? JSON.stringify(scatter) : ''}`,
-    compile: (shader, r) => {
-      if (baseCompile && baseCompile !== csmCompile) baseCompile.call(std, shader, r);
-      if (csmCompile) csmCompile.call(std, shader, r);
-      const shaders = threeAdapter().shaders;
-      if (scatter) shaders.patchScatterGrid(shader, scatter);
-      Object.assign(shader.uniforms, au, wu);
-      if (entityRef) shader.uniforms.uAshfoxEntitySkyExposure = entityRef;
-      const aerial = shaders.aerial;
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', `#include <common>\n${aerial.vertPars}`)
-        .replace('#include <worldpos_vertex>', aerial.vertBody);
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\n${aerial.fragPars}`)
-        .replace(
-          '#include <lights_fragment_begin>',
-          `${aerial.wetnessBody}\n#include <lights_fragment_begin>`,
-        )
-        .replace('#include <aomap_fragment>', aerial.lightsBody)
-        // Physical sky radiance is linear HDR. Composite before the common tone map
-        // and output encoding, rather than treating it as already encoded fog color.
-        .replace('#include <opaque_fragment>', `#include <opaque_fragment>\n${aerial.fragBody}`)
-        .replace('#include <fog_fragment>', '');
-      const sb = shaders.shadowBake;
-      if (usePcss) {
-        shader.fragmentShader = shader.fragmentShader.replace(
-          '#include <shadowmap_pars_fragment>',
-          `#include <shadowmap_pars_fragment>\n${sb.pcssPars}`,
-        );
-      }
-      if (!std.defines?.ASHFOX_HAS_LIGHT_BAKE) return;
-      Object.assign(shader.uniforms, bake);
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', `#include <common>\n${sb.bakeVertPars}`)
-        .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>\n${sb.bakeVertBody}`);
-      shader.fragmentShader = shader.fragmentShader
-        .replace(
-          '#include <common>',
-          `#include <common>\n${shaders.lightBakeHeader()}${sb.bakeFragPars}`,
-        )
-        .replace(
-          '#include <lights_fragment_begin>',
-          `\n${sb.bakeFragBody}\n#include <lights_fragment_begin>`,
-        );
-    },
-  });
-  ud.__ashfoxAerialBound = true;
-  ud.__ashfoxAerialSig = sig;
-  ud.__ashfoxCsm = csm;
-  std.needsUpdate = true;
-}
-
-function cloneSkyAccessMaterial(
-  source: THREE.MeshStandardMaterial,
-  hasSky: boolean,
-  hasBake: boolean,
-  wetMode: WetExposureMode,
-  entityRef?: AshfoxEntityWetExposureRef,
-) {
-  const original = source.userData;
-  const { state, baseData } = splitAerialMaterialState(original);
-  // Three serializes userData when cloning; never serialize the live CSM or its shaders.
-  source.userData = baseData;
-  let clone: THREE.MeshStandardMaterial;
-  try {
-    clone = source.clone();
-  } finally {
-    source.userData = original;
-  }
-  clone.userData = entityRef ? { ...baseData, __ashfoxEntityWetExposureRef: entityRef } : baseData;
-  const authored = threeAdapter().materialHooks.read(source);
-  installVariantHooks(source, clone, {
-    compile: state.__ashfoxBaseCompile ?? authored.compile,
-    cacheKey: state.__ashfoxBaseKey ?? authored.cacheKey,
-  });
-  clone.defines = { ...source.defines };
-  applySkyDefines(clone.defines, hasSky, hasBake, wetMode);
-  return clone;
-}
-
-function resolveWorldMaterialVariants(
-  mesh: THREE.Mesh,
-  ownerRoot: THREE.Object3D,
-  store: WetVariantStore,
-): THREE.Material[] {
-  const hasSky = Boolean(mesh.geometry?.getAttribute(SKY_EDGE_ATTR));
-  const hasBake = Boolean(mesh.geometry?.getAttribute(LIGHT_BAKE_ATTR));
-  const entityRef = (
-    mesh.userData as { __ashfoxEntityWetExposureRef?: AshfoxEntityWetExposureRef } | undefined
-  )?.__ashfoxEntityWetExposureRef;
-  const raw = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-  let replaced = false;
-  const register = (source: THREE.Material, sig: string, clone: THREE.Material) => {
-    store.variants.set(clone, { source, sig, owners: new Set() });
-    store.assignedSig.set(clone, sig);
-    trackVariantUsage(store, ownerRoot, mesh, clone);
-    return clone;
-  };
-  const out = raw.map((m) => {
-    const std = m as THREE.MeshStandardMaterial;
-    if (!m || !std.isMeshStandardMaterial) return m;
-    const wetMode: WetExposureMode = mesh.geometry?.getAttribute('aAshfoxWetExposure')
-      ? 'inst'
-      : entityRef
-        ? 'dyn'
-        : hasSky
-          ? 'attr'
-          : (std.name === 'world_scatter' || std.name === 'world_scatter_emissive') &&
-              mesh.geometry?.getAttribute('uv1')
-            ? 'scatter'
-            : 'none';
-    const sig = `${hasSky ? 1 : 0}|${hasBake ? 1 : 0}|${wetMode}`;
-    const isOwned = store.variants.has(m);
-    const source = (store.variants.get(m)?.source ?? m) as THREE.MeshStandardMaterial;
-    if (wetMode === 'dyn' && entityRef) {
-      if (
-        isOwned &&
-        (std.userData as AerialMaterialState).__ashfoxEntityWetExposureRef === entityRef &&
-        store.assignedSig.get(m) === sig
-      ) {
-        trackVariantUsage(store, ownerRoot, mesh, m);
-        return m;
-      }
-      replaced = true;
-      return register(
-        source,
-        sig,
-        cloneSkyAccessMaterial(source, hasSky, hasBake, 'dyn', entityRef),
-      );
-    }
-    const existingSig = store.assignedSig.get(m);
-    if (existingSig === sig) {
-      if (isOwned) trackVariantUsage(store, ownerRoot, mesh, m);
-      return m;
-    }
-    if (
-      source === m &&
-      !existingSig &&
-      !(std.userData as AerialMaterialState).__ashfoxAerialBound
-    ) {
-      std.defines = { ...std.defines };
-      applySkyDefines(std.defines, hasSky, hasBake, wetMode);
-      store.assignedSig.set(m, sig);
-      watchSourceDispose(store, m);
-      return m;
-    }
-    const { bySig } = watchSourceDispose(store, source);
-    let clone = bySig.get(sig);
-    if (!clone) {
-      clone = cloneSkyAccessMaterial(source, hasSky, hasBake, wetMode);
-      bySig.set(sig, clone);
-      register(source, sig, clone);
-    } else {
-      trackVariantUsage(store, ownerRoot, mesh, clone);
-    }
-    replaced = true;
-    return clone;
-  });
-  if (replaced) mesh.material = Array.isArray(mesh.material) ? out : out[0]!;
-  return out;
-}
-
-function resolveMeshCastShadow(mesh: THREE.Mesh, mats: readonly THREE.Material[]): boolean {
-  if (
-    mats.some(
-      (m) =>
-        m &&
-        (m.blending === THREE.AdditiveBlending ||
-          (m.transparent && (m.opacity < 0.95 || m.depthWrite === false)) ||
-          NO_SHADOW_MATERIALS.has(m.name)),
-    )
-  )
-    return false;
-  let castFlag: boolean | undefined;
-  let role: string | undefined;
-  let tier: number | undefined;
-  for (let cur: THREE.Object3D | null = mesh; cur; cur = cur.parent) {
-    const ud = cur.userData as {
-      __ashfoxNoCastShadow?: boolean;
-      ashfoxCastShadow?: unknown;
-      ashfoxRole?: unknown;
-      ashfoxTier?: unknown;
-    };
-    if (ud.__ashfoxNoCastShadow) return false;
-    if (castFlag === undefined && typeof ud.ashfoxCastShadow === 'boolean')
-      castFlag = ud.ashfoxCastShadow;
-    if (role === undefined && typeof ud.ashfoxRole === 'string') role = ud.ashfoxRole;
-    if (tier === undefined && typeof ud.ashfoxTier === 'number') tier = ud.ashfoxTier;
-  }
-  if (typeof castFlag === 'boolean') return castFlag;
-  if (role !== undefined) {
-    return (
-      !NO_SHADOW_ROLES.has(role) &&
-      (role === 'terrain' || role === 'leaf_shell' || SHADOW_CAST_ROLES.has(role)) &&
-      tier !== 2
-    );
-  }
-  return tier !== 2;
 }
 
 /** Independent stills use the same shadow bounds as a newly constructed CSM. */
@@ -695,15 +225,14 @@ export function createAshfoxWorldAtmosphere(
   const wTune = options?.wetnessTuning ?? WETNESS_TUNING;
   const ownsWetness = !options?.wetnessController;
   const wetness = options?.wetnessController ?? new WetnessController(DEFAULT_WETNESS_STATE);
-  const emptyShoreTex = createShoreTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
-  let ownedShoreTex: THREE.DataTexture | null = null;
+  const shore = createWorldShoreStore();
   const wetnessUniforms: AshfoxWetnessUniforms = {
     uAshfoxSnowIntensity: uVal(0),
     uAshfoxRainIntensity: uVal(0),
     uAshfoxSurfaceWetness: uVal(0),
     uAshfoxPuddleCoverage: uVal(0),
     uAshfoxRippleTime: uVal(0),
-    uAshfoxShoreMap: uVal(emptyShoreTex),
+    uAshfoxShoreMap: uVal(shore.emptyTexture),
     uAshfoxShoreBounds: uVal(new THREE.Vector4(0, 0, 0, 0)),
     uAshfoxShoreRange: uVal(new THREE.Vector4(0, 1, 0, 0)),
     uAshfoxWetTuning: uVal(
@@ -724,19 +253,19 @@ export function createAshfoxWorldAtmosphere(
     ),
   };
   syncWetnessUniforms(wetnessUniforms, wetness);
-  const variantStore: WetVariantStore = {
-    assignedSig: new Map(),
-    variants: new Map(),
-    sources: new Map(),
-    roots: new Map(),
-  };
   const lightBake: AshfoxLightBakeUniforms = {
     uAshfoxBlockLightColor: uVal(new THREE.Color('#ffc27a')),
     uAshfoxBlockLightGain: uVal(0),
     uAshfoxStageLightScale: uVal(1),
   };
+  const materials = createWorldMaterialStore(aerial, wetnessUniforms, lightBake);
   const readMeta = (): WorldAtmoMeta | undefined =>
     (worldRoot?.userData as { worldMeta?: WorldAtmoMeta } | undefined)?.worldMeta;
+  const sceneUd = scene.userData as {
+    __ashfoxStage?: string;
+    __ashfoxAtmosphereProfile?: boolean;
+    __ashfoxAerial?: AshfoxAerialUniforms;
+  };
   const sunDir = new THREE.Vector3(0, 1, 0);
   const lightDir = new THREE.Vector3(0, 1, 0);
   const sunColor = new THREE.Color('#fff5e4');
@@ -845,34 +374,14 @@ export function createAshfoxWorldAtmosphere(
     bindWorldRootPom(
       root,
       worldRoot ?? root,
-      {
-        waterTuning: options?.waterTuning,
-        quality: tier,
-      },
+      { waterTuning: options?.waterTuning, quality: tier },
       meshes,
     );
     syncWorldFloraSunDir(root, sunDir, meshes);
     const bound = new Set<THREE.Material>();
     const usePcss = Boolean(csm && qualitySpec.shadowFilter === 'pcss');
     for (const mesh of meshes) {
-      const mats = resolveWorldMaterialVariants(
-        mesh,
-        findEntityWetExposureOwner(mesh) ?? root,
-        variantStore,
-      );
-      mesh.castShadow = resolveMeshCastShadow(mesh, mats);
-      mesh.receiveShadow = !mats.some((m) => m?.blending === THREE.AdditiveBlending);
-      for (const m of mats) {
-        if (!m) continue;
-        const std = m as THREE.MeshStandardMaterial;
-        if ('envMapIntensity' in std) {
-          std.envMapIntensity = /terrain|road/i.test(std.name) ? ENV_MAP_TERRAIN : ENV_MAP_DEFAULT;
-        }
-        if (m.blending !== THREE.AdditiveBlending && !bound.has(m)) {
-          bound.add(m);
-          bindAerialWorldMaterial(m, csm, aerial, wetnessUniforms, lightBake, usePcss);
-        }
-      }
+      materials.prepareMesh(mesh, findEntityWetExposureOwner(mesh) ?? root, csm, usePcss, bound);
     }
   };
 
@@ -1051,10 +560,6 @@ export function createAshfoxWorldAtmosphere(
     aerial.uAerialRefY.value = typeof meta?.seaLevel === 'number' ? meta.seaLevel : 0;
     aerial.uAerialMistAltitude.value = resolved.valleyMistAltitude;
     aerial.uAerialMistDensity.value = resolved.valleyMistDensity;
-    const sceneUd = scene.userData as {
-      __ashfoxStage?: string;
-      __ashfoxAtmosphereProfile?: boolean;
-    };
     sceneUd.__ashfoxStage = resolved.stage;
     sceneUd.__ashfoxAtmosphereProfile = metaProfile;
     gradeMie.set(
@@ -1094,13 +599,12 @@ export function createAshfoxWorldAtmosphere(
       }
       scene.background = null;
       scene.fog = fog;
-      (scene.userData as { __ashfoxAerial?: AshfoxAerialUniforms }).__ashfoxAerial = aerial;
+      sceneUd.__ashfoxAerial = aerial;
       lastAppliedEv = undefined;
       syncExposure();
       if (renderer && fog) renderer.setClearColor(fog.color, 1);
     } else if (savedState) {
-      const ud = scene.userData as { __ashfoxAerial?: AshfoxAerialUniforms };
-      if (ud.__ashfoxAerial === aerial) delete ud.__ashfoxAerial;
+      if (sceneUd.__ashfoxAerial === aerial) delete sceneUd.__ashfoxAerial;
       aerial.uAshfoxUnderwater.value = 0;
       scene.environment = savedState.env;
       scene.environmentIntensity = savedState.envIntensity;
@@ -1131,13 +635,7 @@ export function createAshfoxWorldAtmosphere(
     const resolved = applyStage(plain, weatherMult);
     const lightingStage = plain ? plain.stage : resolved.stage;
     if (worldRoot && lightingStage) getWorldLighting(worldRoot)?.setStage(lightingStage);
-    for (const [mat, info] of variantStore.variants) {
-      const src = info.source as THREE.MeshStandardMaterial;
-      const dst = mat as THREE.MeshStandardMaterial;
-      if (!src.isMeshStandardMaterial || !dst.isMeshStandardMaterial) continue;
-      dst.emissive.copy(src.emissive);
-      dst.emissiveIntensity = src.emissiveIntensity;
-    }
+    materials.syncEmissive();
     if (bake) scheduleBake(false);
   };
 
@@ -1156,22 +654,12 @@ export function createAshfoxWorldAtmosphere(
     prepareRoot: (root, meshes) => {
       if (attached) prepareMeshes(root, meshes);
     },
-    releaseRoot: (root) => releaseVariantRoot(variantStore, root),
+    releaseRoot: (root) => materials.releaseRoot(root),
     detach() {
       enabled = false;
       applyEnabled();
       attached = false;
-      for (const { meshes } of variantStore.roots.values()) {
-        for (const mesh of meshes) restoreMeshVariants(variantStore, mesh);
-      }
-      for (const [source, { onDispose }] of variantStore.sources) {
-        source.removeEventListener('dispose', onDispose);
-      }
-      for (const mat of [...variantStore.variants.keys()]) mat.dispose();
-      variantStore.roots.clear();
-      variantStore.sources.clear();
-      variantStore.assignedSig.clear();
-      variantStore.variants.clear();
+      materials.dispose();
       worldRoot = null;
       fog = null;
       clearEnvBake(false, true);
@@ -1226,33 +714,14 @@ export function createAshfoxWorldAtmosphere(
     setSubterraneanFactor: (factor) => {
       aerial.uCameraSubterraneanFactor.value = clamp01(factor);
     },
-    setWetness: (partial: Partial<AshfoxWetnessState>) => {
+    setWetness: (partial) => {
       const next = wetness.setWetness(partial);
       syncWetnessUniforms(wetnessUniforms, wetness);
       return next;
     },
     getWetness: () => wetness.getState(),
-    setShoreGrid: (grid: AshfoxWaterElevationGrid | null) => {
-      const packed = packShoreGridTexture(grid, ownedShoreTex);
-      if (ownedShoreTex && ownedShoreTex !== packed?.texture) ownedShoreTex.dispose();
-      ownedShoreTex = packed?.texture ?? null;
-      wetnessUniforms.uAshfoxShoreMap.value = packed?.texture ?? emptyShoreTex;
-      wetnessUniforms.uAshfoxShoreBounds.value.set(
-        packed?.minX ?? 0,
-        packed?.minZ ?? 0,
-        packed?.invSpanX ?? 0,
-        packed?.invSpanZ ?? 0,
-      );
-      wetnessUniforms.uAshfoxShoreRange.value.set(
-        packed?.minH ?? 0,
-        packed?.spanH ?? 1,
-        packed ? 1 : 0,
-        0,
-      );
-    },
-    syncWetness: () => {
-      syncWetnessUniforms(wetnessUniforms, wetness);
-    },
+    setShoreGrid: (grid) => shore.update(grid, wetnessUniforms),
+    syncWetness: () => syncWetnessUniforms(wetnessUniforms, wetness),
     getWetnessUniforms: () => wetnessUniforms,
     getWaterEnv: () => {
       const wet = wetness.getState();
@@ -1275,9 +744,7 @@ export function createAshfoxWorldAtmosphere(
     getSunColor: () => sunColor.clone(),
     dispose() {
       this.detach();
-      ownedShoreTex?.dispose();
-      ownedShoreTex = null;
-      emptyShoreTex.dispose();
+      shore.dispose();
       group.removeFromParent();
       sky.geometry.dispose();
       skyMat.dispose();
