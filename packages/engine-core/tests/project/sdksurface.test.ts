@@ -6,6 +6,7 @@ import {
   terrainSurfaceClassIndex,
   terrainVariationToMask,
 } from '../../../../packages/library/sdk/three/adapters/v185';
+import { bakeSurfaceTexture } from '../../src/index';
 import { nativeSurface, surfaceIds, surfaceVariation } from '../../src/sdk/nativeSurface';
 import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry';
 import { readRecordModule, type RecordEntry } from '../../src/project/stdlib/records';
@@ -329,6 +330,46 @@ const blockRecipes = loadRecipes('packages/library/std/structure/surface/blocks.
     baseBelow.roughness,
     'positive overhang changes roughness',
   );
+}
+
+// Public baker rejects zero-total layer weights before sampling while preserving valid controls.
+{
+  const ovLayer = worldRecipes.get('grass_side_texture')!.layers[0]!;
+  const zeroOverhang = { ...ovLayer, amount: 0 };
+  const fbmLayer = {
+    ...ovLayer,
+    kernel: 'fbm' as const,
+    scale: 6,
+    width: 1,
+    octaves: 3,
+    phase: 0,
+    amount: 0,
+    under_ramp: undefined,
+    under_roughness: undefined,
+    under_seed: undefined,
+  };
+  const recipe = {
+    size: 64 as const,
+    seed: 7,
+    ramp: ['#1d1f24', '#3c4049'],
+    roughness: { base: 0.85, from_height: -0.1 },
+    contrast: 1,
+    relief: 0.02,
+    metallic: 0,
+    layers: [],
+  };
+  for (const layers of [[fbmLayer], [zeroOverhang]]) {
+    assert.throws(
+      () => bakeSurfaceTexture({ ...recipe, layers }, 64),
+      (err) => err instanceof RangeError && /positive total layer weight/.test(err.message),
+    );
+  }
+  const positive = bakeSurfaceTexture({ ...recipe, layers: [{ ...fbmLayer, amount: 0.5 }] }, 64);
+  const mixed = bakeSurfaceTexture(
+    { ...recipe, layers: [{ ...fbmLayer, amount: 0.5 }, zeroOverhang] },
+    64,
+  );
+  assert.deepEqual(mixed, positive);
 }
 
 // grass_side_texture at 128 px and 64 px: zero dirt above lip, wavy lower edge, dirt continuity, horizontal seam.
