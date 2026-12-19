@@ -37,15 +37,9 @@ import {
   type TypedSurface,
   type TypedSurfaceContract,
 } from './ir';
-import {
-  buildTextureSceneContext,
-  composeTextureCharts,
-  DEFAULT_CHART_PBR,
-  readPbrProperties,
-  type ChartPbrSettings,
-  type PreparedChart,
-  type PreparedTexture,
-} from './textureCompose';
+import { composeTextureCharts, type PreparedChart, type PreparedTexture } from './textureCompose';
+import { DEFAULT_CHART_PBR, readPbrProperties, type ChartPbrSettings } from './texturePbr';
+import { buildTextureSceneContext } from './textureScene';
 import {
   boxRegions,
   createPropReader,
