@@ -103,8 +103,8 @@ const createQuadGeometry = (): THREE.BufferGeometry => {
   return geo;
 };
 
-const createFallbackTex = (): THREE.DataTexture => {
-  const tex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+const createSolidTex = (r: number, g: number, b: number, a: number): THREE.DataTexture => {
+  const tex = new THREE.DataTexture(new Uint8Array([r, g, b, a]), 1, 1);
   tex.needsUpdate = true;
   return tex;
 };
@@ -208,6 +208,7 @@ export class AshfoxPostGraph {
   private readonly quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly quadMesh: THREE.Mesh;
   private readonly fallbackTex: THREE.DataTexture;
+  private readonly emptyEmissiveTex: THREE.DataTexture;
 
   private readonly gtaoMat: THREE.ShaderMaterial;
   private readonly gtaoBlurMat: THREE.ShaderMaterial;
@@ -317,7 +318,8 @@ export class AshfoxPostGraph {
     const core = this.sections.postCore!;
     const vert = this.sections.quadVert!;
     this.quadGeo = createQuadGeometry();
-    this.fallbackTex = createFallbackTex();
+    this.fallbackTex = createSolidTex(255, 255, 255, 255);
+    this.emptyEmissiveTex = createSolidTex(0, 0, 0, 0);
 
     this.gtaoMat = makePostPassMaterial(vert, `${core}\n${this.sections.gtaoFrag!}`, {
       uDepthNormalTex: { value: this.fallbackTex },
@@ -421,7 +423,7 @@ export class AshfoxPostGraph {
       uSceneColorTex: { value: this.fallbackTex },
       uDepthNormalTex: { value: this.fallbackTex },
       uMaterialTex: { value: this.fallbackTex },
-      uEmissiveTex: { value: this.fallbackTex },
+      uEmissiveTex: { value: this.emptyEmissiveTex },
       uGtaoTex: { value: this.fallbackTex },
       uSsrTex: { value: this.fallbackTex },
       uBloomTex: { value: this.fallbackTex },
@@ -518,6 +520,8 @@ export class AshfoxPostGraph {
     this.exposureB = undefined;
     this.bloomDown = [];
     this.bloomUp = [];
+    (this.compositeMat.uniforms as Record<string, UniformValue>).uEmissiveTex!.value =
+      this.emptyEmissiveTex;
   }
 
   private ensureTargets(width: number, height: number): void {
@@ -1143,6 +1147,7 @@ export class AshfoxPostGraph {
       if (!spec.enabled) {
         const cu = this.compositeMat.uniforms as Record<string, UniformValue>;
         cu.uSceneColorTex!.value = this.sceneTarget!.texture;
+        cu.uEmissiveTex!.value = this.emptyEmissiveTex;
         cu.uExposureMul!.value = exposureMul;
         cu.uUseGtao!.value = 0;
         cu.uUseSsr!.value = 0;
@@ -1476,6 +1481,7 @@ export class AshfoxPostGraph {
     this.releaseTargets();
     this.quadGeo.dispose();
     this.fallbackTex.dispose();
+    this.emptyEmissiveTex.dispose();
     this.gtaoMat.dispose();
     this.gtaoBlurMat.dispose();
     this.ssrMat.dispose();
