@@ -59,12 +59,14 @@
 		var m := mi.mesh
 		for s in range(m.get_surface_count()):
 			var arrays := m.surface_get_arrays(s)
-			if arrays.size() <= Mesh.ARRAY_VERTEX:
+			if arrays.size() <= Mesh.ARRAY_VERTEX or arrays[Mesh.ARRAY_VERTEX] == null:
 				continue
 			var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 			if verts.is_empty():
 				continue
-			var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays.size() > Mesh.ARRAY_INDEX else PackedInt32Array()
+			var indices := PackedInt32Array()
+			if arrays.size() > Mesh.ARRAY_INDEX and arrays[Mesh.ARRAY_INDEX] != null:
+				indices = arrays[Mesh.ARRAY_INDEX]
 			if indices.is_empty():
 				var t: int = 0
 				while t + 2 < verts.size():
