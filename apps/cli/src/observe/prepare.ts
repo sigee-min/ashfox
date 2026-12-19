@@ -199,26 +199,31 @@ const prepareWorldView = async (
     );
   }
   if (warmupChannel && usesWebgl) notifyRendererWarmup(warmupChannel);
-  // Bundles already own the atlas. Keep compiler-local sprite raster methods off the worker wire.
-  const { floraSprites: _sprites, ...world } = prepared.world;
   const byChunks = new Map<string, WorldGltfBundle>();
   const bundles = new Map<string, WorldGltfBundle>();
   for (const [name, { view }] of selections) {
     if (view.camera === 'top') continue;
-    const coords = selectVisibleWorldChunks(world.heightfield, resolveWorldViewCamera(world, view));
+    const coords = selectVisibleWorldChunks(
+      prepared.world.heightfield,
+      resolveWorldViewCamera(prepared.world, view),
+    );
     const key = JSON.stringify([...coords].sort(([ax, az], [bx, bz]) => az - bz || ax - bx));
     let bundle = byChunks.get(key);
     if (!bundle) {
-      bundle = await compileWorldBundleParallel(world, {
+      bundle = await compileWorldBundleParallel(prepared.world, {
         signal,
         coordinates: coords,
         ...(effectiveSettings ? { settings: effectiveSettings } : {}),
       });
       byChunks.set(key, bundle);
-      await traceRender(`world chunks ${coords.length}/${world.heightfield.chunksPerAxis ** 2}`);
+      await traceRender(
+        `world chunks ${coords.length}/${prepared.world.heightfield.chunksPerAxis ** 2}`,
+      );
     }
     bundles.set(name, bundle);
   }
+  // Bundles already own the atlas. Keep compiler-local sprite raster methods off the worker wire.
+  const { floraSprites: _sprites, ...world } = prepared.world;
   return {
     kind: 'world',
     revision: snapshot.hash,
