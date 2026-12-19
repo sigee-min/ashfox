@@ -267,6 +267,39 @@ export async function run() {
     lighting.dispose();
   }
 
+  // C2. Unshadowed lights stay visible in idle shadow slots without stale shadow or realloc (#3043).
+  let unshadowedSlotOk = false;
+  {
+    const mk = (lights: any[], maxLights: number, shadowLights: number) => {
+      const s = new THREE.Scene(), r = new THREE.Group(); s.add(r);
+      const l = createWorldLighting(r, { defaultStage: 'night', timeStages: [], weatherPresets: [], nightLights: lights }, { quality: 'high', maxLights, shadowLights });
+      l.attachPointShadows(s);
+      return { s, l, slots: r.getObjectByName('ashfoxWorldLights')!.children.filter((c): c is THREE.PointLight => c instanceof THREE.PointLight) };
+    };
+    const cam = new THREE.PerspectiveCamera(46, 1, 0.25, 100);
+    const lookAtZ = (z: number) => { cam.position.set(0, 2, z); cam.lookAt(0, 2, z + 10); cam.updateMatrixWorld(); };
+    const lamp = (id: string, z: number, shadow: boolean) => ({ id, sourceKind: 'poi', fixture: 'street_lamp', position: [0, 3, z], color: '#ffc27a', radius: 12, intensity: 45, shadow, flicker: 0 });
+    const c = mk([lamp('near', 8, false), lamp('far', 1000, true)], 1, 1);
+    lookAtZ(0); for (let f = 0; f < 60; f++) c.l.update(cam, 1 / 60); renderer.render(c.s, cam);
+    const s0 = c.slots[0]!, m0 = s0.shadow.map, ok0 = c.slots.length === 1 && s0.visible && s0.castShadow && s0.shadow.intensity === 0 && Math.abs(s0.intensity - 23.2875) < 1e-4;
+    lookAtZ(992); for (let f = 0; f <= POINT_SHADOW_FADE_FRAMES + 1; f++) { c.l.update(cam, 1 / 60); renderer.render(c.s, cam); }
+    const orig = [gl.createFramebuffer.bind(gl), gl.texImage2D.bind(gl), gl.compileShader.bind(gl), gl.linkProgram.bind(gl)] as const;
+    let churn = 0, ok1 = false;
+    gl.createFramebuffer = () => (churn++, orig[0]()); gl.texImage2D = (...a: any[]) => (churn++, (orig[1] as any)(...a));
+    gl.compileShader = (s: any) => (churn++, orig[2](s)); gl.linkProgram = (p: any) => (churn++, orig[3](p));
+    try {
+      const farOk = s0.position.z === 1000 && s0.shadow.intensity === 1;
+      lookAtZ(0); c.l.update(cam, 1 / 60); renderer.render(c.s, cam);
+      const act: THREE.PointLight[] = []; c.l.forEachPointLight((l) => act.push(l));
+      ok1 = ok0 && farOk && act.length === 1 && act[0] === s0 && s0.position.z === 8 && s0.visible && s0.castShadow && s0.shadow.intensity === 0 && s0.shadow.map === m0 && churn === 0;
+    } finally { [gl.createFramebuffer, gl.texImage2D, gl.compileShader, gl.linkProgram] = orig; c.l.dispose(); }
+    const z0 = mk([lamp('near', 8, false), lamp('far', 1000, true)], 1, 0), mix = mk([lamp('near', 8, false), lamp('mid', 10, true)], 2, 1);
+    lookAtZ(0); z0.l.update(cam, 1 / 60); renderer.render(z0.s, cam); mix.l.update(cam, 1 / 60); renderer.render(mix.s, cam);
+    const zIds: number[] = []; mix.l.forEachPointLight((l) => zIds.push(l.position.z));
+    unshadowedSlotOk = ok1 && !z0.slots[0]!.castShadow && z0.slots[0]!.shadow.intensity === 0 && Math.abs(z0.slots[0]!.intensity - 23.2875) < 1e-4 && zIds.length === 2 && new Set(zIds).size === 2 && mix.slots[0]!.castShadow && mix.slots[0]!.position.z === 10 && !mix.slots[1]!.castShadow && mix.slots[1]!.position.z === 8;
+    z0.l.dispose(); mix.l.dispose();
+  }
+
   // D. Face renderer restores real WebGLRenderer state on draw error.
   let errorRestored = false;
   {
@@ -330,6 +363,7 @@ export async function run() {
     scheduledLampUnchanged,
     pooledReassignZeroAlloc,
     fixedMembership,
+    unshadowedSlotOk,
     errorRestored,
     glErr,
     leakedTextures,
@@ -348,6 +382,7 @@ const runPointShadows = async (): Promise<void> => {
     scheduledLampUnchanged: boolean;
     pooledReassignZeroAlloc: boolean;
     fixedMembership: boolean;
+    unshadowedSlotOk: boolean;
     errorRestored: boolean;
     glErr: number;
     leakedTextures: number;
@@ -387,6 +422,7 @@ const runPointShadows = async (): Promise<void> => {
     'reassigned shadow slots reuse pooled cube targets with zero FBO/texture allocations',
   );
   assert.equal(res.fixedMembership, true, 'slot visibility and castShadow membership stay fixed');
+  assert.equal(res.unshadowedSlotOk, true, 'unshadowed/shadow slot reuse & budgets stay clean');
   assert.equal(res.errorRestored, true, 'renderer & caster state restored on face draw error');
   assert.equal(res.leakedTextures, 0, 'zero leaked GPU textures after disposal');
   console.log('pointshadows: schedule vectors + real WebGL2 depth-blit cubemap shadows verified');
