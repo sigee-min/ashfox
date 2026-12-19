@@ -8,6 +8,7 @@ import {
   type CompiledBundle,
 } from '@ashfox/asset-build';
 import type { DevDiagnostic, DevEntryRef, DevViewerState } from '@ashfox/render-core';
+import { findWorkspaceConfigInDir } from '../commands/check';
 import { formatDiagnosticLine } from '../diagnostics';
 import { collectDistFiles, resolveHotReloadUrl } from './dist';
 import { createMemo, toViewerDiagnostics } from './memo';
@@ -47,9 +48,7 @@ const resolveSnapshotTarget = (resolvedInput: string) => {
       selectedFile: resolvedInput.endsWith('.ashfox') ? fs.realpathSync(resolvedInput) : undefined,
     };
   }
-  const config = ['.ashfoxworkspace', '.ashfoxworkspace.mjs']
-    .map((name) => path.join(resolvedInput, name))
-    .find((candidate) => fs.existsSync(candidate));
+  const config = findWorkspaceConfigInDir(resolvedInput);
   if (!config)
     throw new BuildFailure('dev.input', `No .ashfoxworkspace found in ${resolvedInput}`, 2);
   return { target: config, selectedFile: undefined };

@@ -14,7 +14,7 @@ import { createStudioEnvironment } from '../viewportEnvironment';
 import type { StudioView } from './contract';
 import { GifFrameRecorder } from '../capture/gifRecorder';
 import { planReplayFrames } from '../capture/replayTiming';
-import { createCanvas2d, fillBackground } from './modelRender';
+import { createCanvas2d, drawSheetDividers, drawTileLabel, fillBackground } from './modelRender';
 import {
   createInteriorCameraResolver,
   detectFrontAzimuth,
@@ -179,21 +179,10 @@ export const captureStructureObservation = async (
       }
       const dx = (idx % cols) * tileW;
       const dy = Math.floor(idx / cols) * tileH;
-      const ctx = sheetCanvas.context;
-      ctx.drawImage(tileCanvas.canvas, dx, dy);
-      if (tile.label.length > 0) {
-        ctx.font = 'bold 11px monospace';
-        const textWidth = Math.ceil(ctx.measureText(tile.label).width);
-        ctx.fillStyle = 'rgba(15, 18, 24, 0.82)';
-        ctx.fillRect(dx + 6, dy + 6, textWidth + 12, 18);
-        ctx.fillStyle = '#f0f4f8';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(tile.label, dx + 12, dy + 15);
-      }
+      sheetCanvas.context.drawImage(tileCanvas.canvas, dx, dy);
+      if (tile.label.length > 0) drawTileLabel(sheetCanvas.context, tile.label, dx, dy, 0.82);
     }
-    sheetCanvas.context.fillStyle = '#16191f';
-    for (let c = 1; c < cols; c += 1) sheetCanvas.context.fillRect(c * tileW - 1, 0, 2, v.height);
-    for (let r = 1; r < rows; r += 1) sheetCanvas.context.fillRect(0, r * tileH - 1, v.width, 2);
+    drawSheetDividers(sheetCanvas.context, v.width, v.height, cols, rows, tileW, tileH);
     return { mime: 'image/png', data: sheetCanvas.canvas.toDataURL('image/png').split(',')[1] };
   } finally {
     for (const entry of sceneCache) entry.handle.dispose();

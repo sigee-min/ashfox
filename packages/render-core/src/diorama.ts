@@ -4,7 +4,6 @@ import { bakeSurfaceTexture, type StructureProduct } from '@ashfox/engine-core';
 
 type PlayableMeta = StructureProduct['playableMeta'];
 type CardinalFacing = PlayableMeta['interactables'][number]['facing'];
-type Surfaces = StructureProduct['surfaces'];
 const FACING_DELTA: Readonly<Record<CardinalFacing, readonly [number, number]>> = {
   north: [0, -1],
   south: [0, 1],
@@ -13,7 +12,7 @@ const FACING_DELTA: Readonly<Record<CardinalFacing, readonly [number, number]>> 
 };
 
 const createSurfaceMaterial = (
-  surfaces: Surfaces,
+  surfaces: StructureProduct['surfaces'],
   tileName: string,
   repeatX: number,
   repeatZ: number,
@@ -26,10 +25,8 @@ const createSurfaceMaterial = (
   const surface = bakeSurfaceTexture(record.recipe.value, 128);
   const map = new THREE.DataTexture(surface.rgba, surface.size, surface.size, THREE.RGBAFormat);
   map.colorSpace = THREE.SRGBColorSpace;
-  map.magFilter = THREE.NearestFilter;
-  map.minFilter = THREE.NearestFilter;
-  map.wrapS = THREE.RepeatWrapping;
-  map.wrapT = THREE.RepeatWrapping;
+  map.magFilter = map.minFilter = THREE.NearestFilter;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
   map.repeat.set(Math.max(1, Math.round(repeatX)), Math.max(1, Math.round(repeatZ)));
   map.needsUpdate = true;
   const mat = new THREE.MeshStandardMaterial({ color: tint, map, roughness, metalness: 0.02 });
@@ -42,12 +39,8 @@ const createSurfaceMaterial = (
 
 const addStageBox = (
   group: THREE.Group,
-  w: number,
-  h: number,
-  d: number,
-  x: number,
-  y: number,
-  z: number,
+  [w, h, d]: readonly [number, number, number],
+  [x, y, z]: readonly [number, number, number],
   material: THREE.Material,
   disposables: (() => void)[],
 ): void => {
@@ -60,101 +53,36 @@ const addStageBox = (
   disposables.push(() => geometry.dispose());
 };
 
-interface EntryApron {
-  readonly x: number;
-  readonly z: number;
-  readonly facing: CardinalFacing;
-}
-
-const inferOutwardFacing = (x: number, z: number, halfW: number, halfD: number): CardinalFacing => {
-  const rx = Math.abs(x) / Math.max(1, halfW);
-  const rz = Math.abs(z) / Math.max(1, halfD);
-  if (rx > rz) return x >= 0 ? 'east' : 'west';
-  return z >= 0 ? 'south' : 'north';
-};
-
 const collectEntryAprons = (
-  size: readonly [number, number, number],
+  [w, , d]: readonly [number, number, number],
   playableMeta: PlayableMeta,
-): readonly EntryApron[] => {
-  const halfW = size[0] / 2;
-  const halfD = size[2] / 2;
-  const candidates: EntryApron[] = playableMeta.sockets
+) => {
+  const [halfW, halfD] = [w / 2, d / 2];
+  const candidates = playableMeta.sockets
     .filter((s) => s.schema === 'std.entry' && s.position[1] <= 2)
     .map((s) => ({ x: s.position[0], z: s.position[2], facing: s.normal }));
   if (candidates.length === 0) {
     for (const item of playableMeta.interactables) {
-      if (item.kind === 'door' && item.position[1] <= 2) {
-        const [wx, _wy, wz] = item.position;
-        candidates.push({ x: wx, z: wz, facing: inferOutwardFacing(wx, wz, halfW, halfD) });
-      }
+      if (item.kind !== 'door' || item.position[1] > 2) continue;
+      const [wx, , wz] = item.position;
+      const facing: CardinalFacing =
+        Math.abs(wx) / Math.max(1, halfW) > Math.abs(wz) / Math.max(1, halfD)
+          ? wx >= 0
+            ? 'east'
+            : 'west'
+          : wz >= 0
+            ? 'south'
+            : 'north';
+      candidates.push({ x: wx, z: wz, facing });
     }
   }
-  const unique: EntryApron[] = [];
+  const aprons: { x: number; z: number; facing: CardinalFacing }[] = [];
   for (const c of candidates) {
-    if (unique.some((u) => Math.hypot(u.x - c.x, u.z - c.z) < 1.6)) continue;
-    unique.push(c);
-    if (unique.length >= 3) break;
+    if (aprons.some((u) => Math.hypot(u.x - c.x, u.z - c.z) < 1.6)) continue;
+    aprons.push(c);
+    if (aprons.length >= 3) break;
   }
-  return unique;
-};
-
-const appendEntryPath = (
-  group: THREE.Group,
-  apron: EntryApron,
-  halfW: number,
-  halfD: number,
-  cobbleMat: THREE.Material,
-  mossMat: THREE.Material,
-  disposables: (() => void)[],
-): void => {
-  const [dx, dz] = FACING_DELTA[apron.facing];
-  const edgeDist =
-    dx !== 0 ? Math.max(1.2, halfW - dx * apron.x) : Math.max(1.2, halfD - dz * apron.z);
-  const pathLen = Math.min(edgeDist, 4.2);
-  const mainLen = pathLen * 0.72;
-  const cx = apron.x + dx * (mainLen * 0.5 + 0.25);
-  const cz = apron.z + dz * (mainLen * 0.5 + 0.25);
-  const isX = dx !== 0;
-  addStageBox(
-    group,
-    isX ? mainLen : 1.7,
-    0.024,
-    isX ? 1.7 : mainLen,
-    cx,
-    -0.012,
-    cz,
-    cobbleMat,
-    disposables,
-  );
-  const step1 = mainLen + 0.65;
-  const step2 = mainLen + 1.25;
-  if (step1 <= edgeDist) {
-    addStageBox(
-      group,
-      isX ? 0.65 : 1.15,
-      0.022,
-      isX ? 1.15 : 0.65,
-      apron.x + dx * step1 - dz * 0.18,
-      -0.011,
-      apron.z + dz * step1 + dx * 0.18,
-      mossMat,
-      disposables,
-    );
-  }
-  if (step2 <= edgeDist) {
-    addStageBox(
-      group,
-      isX ? 0.52 : 0.9,
-      0.02,
-      isX ? 0.9 : 0.52,
-      apron.x + dx * step2 + dz * 0.22,
-      -0.01,
-      apron.z + dz * step2 - dx * 0.22,
-      cobbleMat,
-      disposables,
-    );
-  }
+  return aprons;
 };
 
 /**
@@ -162,7 +90,7 @@ const appendEntryPath = (
  * procedural terrain tile surfaces (`bakeSurfaceTexture`).
  */
 export const createObservationDiorama = (
-  surfaces: Surfaces,
+  surfaces: StructureProduct['surfaces'],
   size: readonly [number, number, number],
   isTree: boolean,
   playableMeta: PlayableMeta,
@@ -173,35 +101,41 @@ export const createObservationDiorama = (
   group.name = 'ashfoxObservationDiorama';
   const tint = twilight ? '#8d9cb0' : '#ffffff';
   const margin = Math.max(2.2, Math.min(3.8, Math.max(size[0], size[2]) * 0.18));
-  const topW = size[0] + margin * 2;
-  const topD = size[2] + margin * 2;
+  const [topW, topD] = [size[0] + margin * 2, size[2] + margin * 2];
   // A grass plinth blends into the canopy under studio lighting and widens its silhouette.
-  const groundMat = createSurfaceMaterial(
-    surfaces,
-    isTree ? 'dirt' : 'grass_top',
-    topW / 2,
-    topD / 2,
-    tint,
-    0.94,
-    disposables,
-  );
-  const soilMat = createSurfaceMaterial(surfaces, 'dirt', topW / 2, 1, tint, 0.96, disposables);
-  const stoneMat = createSurfaceMaterial(
-    surfaces,
-    'alpine_rock',
-    topW / 2,
-    1,
-    tint,
-    0.92,
-    disposables,
-  );
-  const cobbleMat = createSurfaceMaterial(surfaces, 'cobble_road', 2, 2, tint, 0.9, disposables);
-  const mossMat = createSurfaceMaterial(surfaces, 'moss', 1, 1, tint, 0.92, disposables);
-  addStageBox(group, topW, 0.16, topD, 0, -0.088, 0, groundMat, disposables);
-  addStageBox(group, topW - 0.5, 0.29, topD - 0.5, 0, -0.313, 0, soilMat, disposables);
-  addStageBox(group, topW - 1.3, 0.39, topD - 1.3, 0, -0.653, 0, stoneMat, disposables);
+  const mat = (tile: string, rx: number, rz: number, rough: number) =>
+    createSurfaceMaterial(surfaces, tile, rx, rz, tint, rough, disposables);
+  const [groundMat, soilMat, stoneMat, cobbleMat, mossMat] = [
+    mat(isTree ? 'dirt' : 'grass_top', topW / 2, topD / 2, 0.94),
+    mat('dirt', topW / 2, 1, 0.96),
+    mat('alpine_rock', topW / 2, 1, 0.92),
+    mat('cobble_road', 2, 2, 0.9),
+    mat('moss', 1, 1, 0.92),
+  ];
+  addStageBox(group, [topW, 0.16, topD], [0, -0.088, 0], groundMat, disposables);
+  addStageBox(group, [topW - 0.5, 0.29, topD - 0.5], [0, -0.313, 0], soilMat, disposables);
+  addStageBox(group, [topW - 1.3, 0.39, topD - 1.3], [0, -0.653, 0], stoneMat, disposables);
+  const [limW, limD] = [topW / 2 - 0.3, topD / 2 - 0.3];
   for (const apron of collectEntryAprons(size, playableMeta)) {
-    appendEntryPath(group, apron, topW / 2 - 0.3, topD / 2 - 0.3, cobbleMat, mossMat, disposables);
+    const [dx, dz] = FACING_DELTA[apron.facing];
+    const isX = dx !== 0;
+    const edgeDist = isX ? Math.max(1.2, limW - dx * apron.x) : Math.max(1.2, limD - dz * apron.z);
+    const mainLen = Math.min(edgeDist, 4.2) * 0.72;
+    const slabs: readonly (readonly [number, number, number, number, number, THREE.Material])[] = [
+      [mainLen * 0.5 + 0.25, 0, mainLen, 1.7, 0.024, cobbleMat],
+      [mainLen + 0.65, -0.18, 0.65, 1.15, 0.022, mossMat],
+      [mainLen + 1.25, 0.22, 0.52, 0.9, 0.02, cobbleMat],
+    ];
+    for (const [fwd, side, along, across, h, material] of slabs) {
+      if (fwd > mainLen && fwd > edgeDist) continue;
+      addStageBox(
+        group,
+        [isX ? along : across, h, isX ? across : along],
+        [apron.x + dx * fwd + dz * side, -h / 2, apron.z + dz * fwd - dx * side],
+        material,
+        disposables,
+      );
+    }
   }
   return group;
 };

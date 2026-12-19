@@ -82,44 +82,23 @@ const reviveTransportDocument = (document: ProjectDocument): ProjectDocument => 
   const textures: Record<string, TextureAsset> = {};
   for (const [id, tex] of Object.entries(document.textures)) {
     const pbr = tex.pbr;
-    if (pbr) {
-      const baseColor = reviveRaster(pbr.baseColor);
-      const metallicRoughness = reviveRaster(pbr.metallicRoughness);
-      const normal = reviveRaster(pbr.normal);
-      if (
-        baseColor !== pbr.baseColor ||
-        metallicRoughness !== pbr.metallicRoughness ||
-        normal !== pbr.normal
-      ) {
-        changed = true;
-        textures[id] = {
-          ...tex,
-          pbr: {
-            ...pbr,
-            ...(baseColor ? { baseColor } : {}),
-            ...(metallicRoughness ? { metallicRoughness } : {}),
-            ...(normal ? { normal } : {}),
-          },
-        };
-        continue;
+    if (!pbr) {
+      textures[id] = tex;
+      continue;
+    }
+    let nextPbr = pbr;
+    for (const key of ['baseColor', 'metallicRoughness', 'normal'] as const) {
+      const revived = reviveRaster(pbr[key]);
+      if (revived !== pbr[key]) {
+        if (nextPbr === pbr) nextPbr = { ...pbr };
+        nextPbr = { ...nextPbr, [key]: revived };
       }
     }
-    textures[id] = tex;
+    if (nextPbr !== pbr) changed = true;
+    textures[id] = nextPbr === pbr ? tex : { ...tex, pbr: nextPbr };
   }
   return changed ? { ...document, textures } : document;
 };
-
-/**
- * Revives wire-transported raster byte buffers on `document` and compiles it to canonical `.glb`.
- */
-export const compileRenderModelGlb = async (
-  document: ProjectDocument,
-  { preservePartNodes }: Pick<ModelGlbCompileOptions, 'preservePartNodes'> = {},
-): Promise<Uint8Array> =>
-  compileModelGlbBytes(reviveTransportDocument(document), {
-    includeLods: false,
-    preservePartNodes,
-  });
 
 const mountModelEquipment = async (
   hostScene: THREE.Object3D,

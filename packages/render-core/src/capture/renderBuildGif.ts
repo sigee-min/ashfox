@@ -2,7 +2,6 @@ import type { ProjectDocument } from '@ashfox/engine-core';
 
 import { computeRenderedSceneBounds } from '../../../../packages/library/sdk/three/adapters/v185';
 import type { CameraMode } from '../cameraPresets';
-import { yieldCaptureFrame } from '../captureAbort';
 import { frameCaptureObject, requiredCaptureForward } from '../captureSurface';
 import { compileModelGlbScene, type GlbModelHandle } from '../glbModel';
 import {
@@ -12,21 +11,63 @@ import {
 } from '../viewportEnvironment';
 import { createBuildCapturePlan } from './buildCaptureTimeline';
 import {
+  GIF_CAPTURE_HEIGHT,
+  GIF_CAPTURE_WIDTH,
   createGifCaptureSurface,
   disposeGifCaptureSurface,
   encodeGifSurfaceFrame,
   finishGifCaptureSurface,
   type GifCaptureResult,
-  type GifCaptureSurface,
 } from './gifCaptureSurface';
-import { drawBuildFrameOverlay } from './gifFrameOverlay';
 import { replayClipTime } from './replayTiming';
 
-interface BuildGifCaptureOptions {
-  readonly document: ProjectDocument;
-  readonly studio: StudioOptions;
-  readonly cameraMode: CameraMode;
-}
+const yieldCaptureFrame = (): Promise<void> =>
+  new Promise((resolve) => {
+    let settled = false;
+    const finish = (): void => {
+      if (settled) return;
+      settled = true;
+      window.cancelAnimationFrame(frameId);
+      window.clearTimeout(timeoutId);
+      resolve();
+    };
+    const frameId = window.requestAnimationFrame(finish);
+    const timeoutId = window.setTimeout(finish, 50);
+  });
+
+const drawBuildFrameOverlay = (
+  ctx: CanvasRenderingContext2D,
+  label: string,
+  eventIndex: number,
+  eventCount: number,
+  progress: number,
+): void => {
+  ctx.save();
+  ctx.font = '600 12px ui-monospace, SFMono-Regular, Menlo, monospace';
+  const copy = label.slice(0, 58);
+  const panelW = Math.min(GIF_CAPTURE_WIDTH - 28, Math.max(184, ctx.measureText(copy).width + 24));
+  ctx.fillStyle = 'rgba(10, 14, 18, 0.78)';
+  ctx.beginPath();
+  ctx.roundRect(14, 14, panelW, 52, 7);
+  ctx.fill();
+  ctx.font = '700 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = '#f0b65d';
+  ctx.fillText(`REPLAY · ${eventIndex + 1}/${eventCount}`, 25, 33);
+  ctx.font = '600 12px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = '#f1e7d2';
+  ctx.fillText(copy, 25, 53);
+  const trackW = GIF_CAPTURE_WIDTH - 28;
+  ctx.fillStyle = 'rgba(10, 14, 18, 0.72)';
+  ctx.fillRect(14, GIF_CAPTURE_HEIGHT - 10, trackW, 3);
+  ctx.fillStyle = '#f0b65d';
+  ctx.fillRect(
+    14,
+    GIF_CAPTURE_HEIGHT - 10,
+    Math.max(2, trackW * Math.min(1, Math.max(0, progress))),
+    3,
+  );
+  ctx.restore();
+};
 
 const isRevealablePart = (node: ProjectDocument['scene']['nodes'][string]): boolean =>
   node.kind === 'cube' || node.kind === 'plane';
@@ -51,67 +92,14 @@ const showNode = (
 ): void => {
   const node = document.scene.nodes[nodeId];
   const object = model.objectsByAshfoxId.get(nodeId);
-  if (object && node && isRevealablePart(node)) {
-    object.visible = visible && node.visible;
-  }
+  if (object && node && isRevealablePart(node)) object.visible = visible && node.visible;
 };
 
-const applyBuildCaptureFrame = (
-  frame: ReturnType<typeof createBuildCapturePlan>['frames'][number],
-  document: ProjectDocument,
-  neutral: GlbModelHandle,
-  textured: GlbModelHandle,
-): void => {
-  const event = frame.event;
-  if (frame.eventFrameIndex === 0) {
-    if (event.category === 'geometry' && event.nodeId) {
-      showNode(neutral, document, event.nodeId, true);
-      return;
-    }
-    if (event.category === 'texture' && event.nodeId) {
-      showNode(neutral, document, event.nodeId, false);
-      showNode(textured, document, event.nodeId, true);
-      return;
-    }
-    if (event.category === 'motion' || event.category === 'complete') {
-      setRenderableVisibility(neutral, document, false);
-      setRenderableVisibility(textured, document, true);
-      if (event.category === 'complete') {
-        textured.poseAt(null, 0);
-      }
-    }
-  }
-  if (event.category === 'motion') {
-    textured.poseAt(event.clip.id, replayClipTime(event.clip, event.timing, frame.eventFrameIndex));
-  }
-};
-
-const recordBuildGifFrames = async (
-  plan: ReturnType<typeof createBuildCapturePlan>,
-  options: BuildGifCaptureOptions,
-  surface: GifCaptureSurface,
-  neutral: GlbModelHandle,
-  textured: GlbModelHandle,
-): Promise<Uint8Array> => {
-  for (const frame of plan.frames) {
-    applyBuildCaptureFrame(frame, options.document, neutral, textured);
-    encodeGifSurfaceFrame(surface, frame.delayMs, (context) =>
-      drawBuildFrameOverlay(
-        context,
-        frame.event.label,
-        frame.eventIndex,
-        plan.events.length,
-        frame.progress,
-      ),
-    );
-    await yieldCaptureFrame();
-  }
-  return finishGifCaptureSurface(surface);
-};
-
-export const renderBuildGif = async (
-  options: BuildGifCaptureOptions,
-): Promise<GifCaptureResult> => {
+export const renderBuildGif = async (options: {
+  readonly document: ProjectDocument;
+  readonly studio: StudioOptions;
+  readonly cameraMode: CameraMode;
+}): Promise<GifCaptureResult> => {
   const plan = createBuildCapturePlan(options.document);
   const surface = createGifCaptureSurface(
     options.studio,
@@ -124,7 +112,6 @@ export const renderBuildGif = async (
     compiled.then((load) => load({ showTextures: true })),
   ] as const;
   let groundShadow: ReturnType<typeof createGroundContactShadow> | null = null;
-
   try {
     const [neutral, textured] = await Promise.all(modelLoads);
     frameCaptureObject(surface, options.cameraMode, textured.root);
@@ -138,9 +125,39 @@ export const renderBuildGif = async (
     surface.scene.add(groundShadow.object, neutral.root, textured.root);
     surface.environment.prepare(neutral.root);
     surface.environment.prepare(textured.root);
-    const bytes = await recordBuildGifFrames(plan, options, surface, neutral, textured);
+    for (const frame of plan.frames) {
+      const event = frame.event;
+      if (frame.eventFrameIndex === 0) {
+        if (event.category === 'geometry' && event.nodeId) {
+          showNode(neutral, options.document, event.nodeId, true);
+        } else if (event.category === 'texture' && event.nodeId) {
+          showNode(neutral, options.document, event.nodeId, false);
+          showNode(textured, options.document, event.nodeId, true);
+        } else if (event.category === 'motion' || event.category === 'complete') {
+          setRenderableVisibility(neutral, options.document, false);
+          setRenderableVisibility(textured, options.document, true);
+          if (event.category === 'complete') textured.poseAt(null, 0);
+        }
+      }
+      if (event.category === 'motion') {
+        textured.poseAt(
+          event.clip.id,
+          replayClipTime(event.clip, event.timing, frame.eventFrameIndex),
+        );
+      }
+      encodeGifSurfaceFrame(surface, frame.delayMs, (ctx) =>
+        drawBuildFrameOverlay(
+          ctx,
+          event.label,
+          frame.eventIndex,
+          plan.events.length,
+          frame.progress,
+        ),
+      );
+      await yieldCaptureFrame();
+    }
     return {
-      bytes,
+      bytes: finishGifCaptureSurface(surface),
       width: surface.width,
       height: surface.height,
       frameCount: plan.frames.length,

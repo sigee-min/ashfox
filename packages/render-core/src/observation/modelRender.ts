@@ -88,6 +88,50 @@ export const computeTargetFraming = (
   return { target, distance };
 };
 
+export const orbitOffset = (
+  azimuthDeg: number,
+  elevationDeg: number,
+  distance: number,
+): THREE.Vector3 => {
+  const a = THREE.MathUtils.degToRad(azimuthDeg);
+  const e = THREE.MathUtils.degToRad(elevationDeg);
+  return new THREE.Vector3(
+    Math.sin(a) * Math.cos(e),
+    Math.sin(e),
+    -Math.cos(a) * Math.cos(e),
+  ).multiplyScalar(distance);
+};
+
+export const drawTileLabel = (
+  ctx: CanvasRenderingContext2D,
+  label: string,
+  dx: number,
+  dy: number,
+  alpha = 0.78,
+): void => {
+  ctx.font = 'bold 11px monospace';
+  const textWidth = Math.ceil(ctx.measureText(label).width);
+  ctx.fillStyle = `rgba(15, 18, 24, ${alpha})`;
+  ctx.fillRect(dx + 6, dy + 6, textWidth + 12, 18);
+  ctx.fillStyle = '#f0f4f8';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, dx + 12, dy + 15);
+};
+
+export const drawSheetDividers = (
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  cols: number,
+  rows: number,
+  tileW: number,
+  tileH: number,
+): void => {
+  ctx.fillStyle = '#16191f';
+  for (let c = 1; c < cols; c += 1) ctx.fillRect(c * tileW - 1, 0, 2, height);
+  for (let r = 1; r < rows; r += 1) ctx.fillRect(0, r * tileH - 1, width, 2);
+};
+
 const positionFrameCamera = (
   camera: THREE.PerspectiveCamera,
   v: ViewOptions,
@@ -105,18 +149,10 @@ const positionFrameCamera = (
     return;
   }
   const turntableOffset = replay && v.mode === 'turntable' ? (360 * frameIndex) / frames : 0;
-  const a = THREE.MathUtils.degToRad((v.azimuth ?? 45) + turntableOffset);
-  const e = THREE.MathUtils.degToRad(v.elevation ?? 20);
   camera.up.set(0, 1, 0);
   camera.position
     .copy(target)
-    .add(
-      new THREE.Vector3(
-        Math.sin(a) * Math.cos(e),
-        Math.sin(e),
-        -Math.cos(a) * Math.cos(e),
-      ).multiplyScalar(distance),
-    );
+    .add(orbitOffset((v.azimuth ?? 45) + turntableOffset, v.elevation ?? 20, distance));
   camera.lookAt(target);
 };
 

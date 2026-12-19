@@ -1,13 +1,7 @@
-export {
-  compileRenderModelGlb,
-  loadModelGlbScene,
-  type ModelEquipmentInput,
-  type ModelGlbMetaOptions,
-} from './glbModel';
+export { loadModelGlbScene, type ModelEquipmentInput, type ModelGlbMetaOptions } from './glbModel';
 export { buildStructureScene } from './glbStruct';
 export { loadVfxGlbScene } from './glbVfx';
 export { mountDevViewer } from './devViewer';
-export { createEntryIntent } from './devViewer/intent';
 export {
   applyAshfoxLoop,
   isAshfoxLoopClip,

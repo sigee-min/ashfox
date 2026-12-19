@@ -11,6 +11,7 @@ import {
   computeTargetFraming,
   createCanvas2d,
   fillBackground,
+  orbitOffset,
   paintModelFrames,
 } from './modelRender';
 
@@ -64,18 +65,10 @@ const setupVfxCamera = (
   surface.camera.far = Math.max(surface.camera.far, dist * 10);
   surface.camera.updateProjectionMatrix();
   const [azimuth, elevation] = VFX_CAMERA_ANGLES[v.camera];
-  const a = THREE.MathUtils.degToRad(v.azimuth ?? azimuth);
-  const e = THREE.MathUtils.degToRad(v.elevation ?? elevation);
   surface.camera.up.set(0, 1, 0);
   surface.camera.position
     .copy(target)
-    .add(
-      new THREE.Vector3(
-        Math.sin(a) * Math.cos(e),
-        Math.sin(e),
-        -Math.cos(a) * Math.cos(e),
-      ).multiplyScalar(dist),
-    );
+    .add(orbitOffset(v.azimuth ?? azimuth, v.elevation ?? elevation, dist));
   surface.camera.lookAt(target);
 };
 

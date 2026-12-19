@@ -33,6 +33,8 @@ import type { StudioView, ViewOptions, WorldObservationPayload } from './contrac
 import {
   computeTargetFraming,
   createCanvas2d,
+  drawSheetDividers,
+  drawTileLabel,
   fillBackground,
   paintModelFrames,
 } from './modelRender';
@@ -198,19 +200,10 @@ const captureSheet = async (
     }
     const dx = (idx % 2) * tileW;
     const dy = Math.floor(idx / 2) * tileH;
-    const ctx = sheetCanvas.context;
-    ctx.drawImage(tileCanvas.canvas, dx, dy);
-    ctx.font = 'bold 11px monospace';
-    const textWidth = Math.ceil(ctx.measureText(spec.label).width);
-    ctx.fillStyle = 'rgba(15, 18, 24, 0.78)';
-    ctx.fillRect(dx + 6, dy + 6, textWidth + 12, 18);
-    ctx.fillStyle = '#f0f4f8';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(spec.label, dx + 12, dy + 15);
+    sheetCanvas.context.drawImage(tileCanvas.canvas, dx, dy);
+    drawTileLabel(sheetCanvas.context, spec.label, dx, dy);
   }
-  sheetCanvas.context.fillStyle = '#16191f';
-  sheetCanvas.context.fillRect(tileW - 1, 0, 2, v.height);
-  sheetCanvas.context.fillRect(0, tileH - 1, v.width, 2);
+  drawSheetDividers(sheetCanvas.context, v.width, v.height, 2, 2, tileW, tileH);
   return { mime: 'image/png', data: sheetCanvas.canvas.toDataURL('image/png').split(',')[1] };
 };
 

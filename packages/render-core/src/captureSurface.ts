@@ -16,20 +16,9 @@ export interface CaptureDimensions {
   height: number;
 }
 
-interface CaptureSurfaceSharedOptions extends CaptureDimensions {
-  studio: StudioOptions;
-  forward?: ProjectForwardDirection;
-}
-
 /** Deterministic exports must use the explicit authored forward, never a camera default. */
 export const requiredCaptureForward = (document: ProjectDocument): ProjectForwardDirection =>
   document.settings.forward;
-
-type CaptureSurfaceOptions = Readonly<
-  CaptureSurfaceSharedOptions & {
-    cameraMode: CameraMode;
-  }
->;
 
 export interface CaptureSurface extends CaptureDimensions {
   renderer: THREE.WebGLRenderer;
@@ -42,47 +31,29 @@ export interface CaptureSurface extends CaptureDimensions {
   readonly focusTarget: THREE.Vector3;
 }
 
-const createRenderer = (
-  canvas: HTMLCanvasElement,
-  dimensions: CaptureDimensions,
-): THREE.WebGLRenderer => {
-  const renderer = new THREE.WebGLRenderer({
-    canvas,
-    antialias: false,
-    alpha: true,
-    preserveDrawingBuffer: true,
-    powerPreference: 'high-performance',
-  });
-  renderer.setPixelRatio(1);
-  renderer.setSize(dimensions.width, dimensions.height, false);
-  return renderer;
-};
-
-const captureCamera = (options: Omit<CaptureSurfaceOptions, 'studio'>) => {
-  const camera = new THREE.PerspectiveCamera(42, options.width / options.height, 0.05, 300);
-  const forward = options.forward ?? 'north';
-  applyCameraPreset(camera, options.cameraMode, undefined, forward);
-
+const captureCamera = (
+  width: number,
+  height: number,
+  cameraMode: CameraMode,
+  forward: ProjectForwardDirection,
+) => {
+  const camera = new THREE.PerspectiveCamera(42, width / height, 0.05, 300);
+  applyCameraPreset(camera, cameraMode, undefined, forward);
   return camera;
 };
 
 // A fresh camera resets focus and exposure while retaining the mounted look.
 export const resetCaptureView = (
   surface: CaptureSurface,
-  dimensions: CaptureDimensions,
+  { width, height }: CaptureDimensions,
   intent: StudioOptions['resolvedCamera'],
 ) => {
-  const { width, height } = dimensions;
   if (surface.width !== width || surface.height !== height) {
     surface.renderer.setSize(width, height, false);
     surface.width = width;
     surface.height = height;
   }
-  surface.camera = captureCamera({
-    ...dimensions,
-    forward: surface.forward,
-    cameraMode: 'perspective',
-  });
+  surface.camera = captureCamera(width, height, 'perspective', surface.forward);
   surface.environment.setCamera(surface.camera, intent);
 };
 
@@ -106,14 +77,28 @@ const createCaptureGround = () => {
   };
 };
 
-export const createCaptureSurface = (options: CaptureSurfaceOptions): CaptureSurface => {
+export const createCaptureSurface = (
+  options: Readonly<
+    CaptureDimensions & {
+      studio: StudioOptions;
+      cameraMode: CameraMode;
+      forward?: ProjectForwardDirection;
+    }
+  >,
+): CaptureSurface => {
   const renderCanvas = window.document.createElement('canvas');
-  const renderer = createRenderer(renderCanvas, options);
+  const renderer = new THREE.WebGLRenderer({
+    canvas: renderCanvas,
+    antialias: false,
+    alpha: true,
+    preserveDrawingBuffer: true,
+    powerPreference: 'high-performance',
+  });
+  renderer.setPixelRatio(1);
+  renderer.setSize(options.width, options.height, false);
   const scene = new THREE.Scene();
-
-  const camera = captureCamera(options);
   const forward = options.forward ?? 'north';
-
+  const camera = captureCamera(options.width, options.height, options.cameraMode, forward);
   let environment: StudioEnvironment;
   try {
     environment = createStudioEnvironment(renderer, scene, camera, options.studio);

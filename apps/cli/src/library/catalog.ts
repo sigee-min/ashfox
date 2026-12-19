@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import {
   assertWorkspaceLayout,
   BuildFailure,
+  isWorkspaceConfigFile,
   readSnapshot,
   requireEntryClosure,
   validateDeclaredSnapshotFiles,
@@ -19,8 +20,6 @@ import {
   type NativeSourceMetadata,
 } from '@ashfox/engine-core';
 import { toModuleDetail, type LibraryCatalogEntry, type LibraryCatalogUsedBy } from './format';
-
-const WORKSPACE_CONFIG_FILES = new Set(['.ashfoxworkspace', '.ashfoxworkspace.mjs']);
 
 interface UsedByRecord {
   readonly ref: LibraryCatalogUsedBy;
@@ -48,7 +47,7 @@ const recordWorkspaceUsage = (
   const absWsPath = path.resolve(wsPath);
   if (!fs.existsSync(absWsPath))
     throw new BuildFailure('library.workspace-not-found', `Workspace file not found: ${wsPath}`, 2);
-  if (!WORKSPACE_CONFIG_FILES.has(path.basename(absWsPath)))
+  if (!isWorkspaceConfigFile(path.basename(absWsPath)))
     throw new BuildFailure(
       'workspace.filename',
       'Expected .ashfoxworkspace or .ashfoxworkspace.mjs',

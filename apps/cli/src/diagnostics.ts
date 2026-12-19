@@ -51,7 +51,7 @@ export const assertNoStrictWarnings = (
   );
 };
 
-const failureDiagnostics = (failure: BuildFailure): readonly DiagnosticLike[] =>
+export const failureDiagnostics = (failure: BuildFailure): readonly DiagnosticLike[] =>
   failure.diagnostics && failure.diagnostics.length > 0
     ? failure.diagnostics
     : [

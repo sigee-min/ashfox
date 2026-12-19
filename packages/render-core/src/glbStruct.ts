@@ -11,14 +11,10 @@ import {
 import { createObservationDiorama } from './diorama';
 import { disposeGlbTree, parseGlbBytes } from './glbLoad';
 import { glbLook } from './viewportEnvironment';
-import { appendWarmPointLights } from './structStage';
 import { isThreeMesh, isThreeStandardMaterial } from './threeGuards';
 
-type PlayableMeta = StructureProduct['playableMeta'];
-type FloorMeta = StructureProduct['grid']['floors'][number];
-type RoomMeta = StructureProduct['grid']['rooms'][number];
-
 const TWILIGHT_EMISSIVE_BOOST = 2.75;
+const MAX_POINT_LIGHTS = 16;
 
 export interface StructureObservationSlice {
   readonly label: string;
@@ -32,9 +28,9 @@ export interface StructureObservationPayload {
   readonly isTree: boolean;
   readonly size: readonly [number, number, number];
   readonly glb: Uint8Array;
-  readonly playableMeta: PlayableMeta;
-  readonly floors: readonly FloorMeta[];
-  readonly rooms: readonly RoomMeta[];
+  readonly playableMeta: StructureProduct['playableMeta'];
+  readonly floors: readonly StructureProduct['grid']['floors'][number][];
+  readonly rooms: readonly StructureProduct['grid']['rooms'][number][];
   readonly cutSlices?: readonly StructureObservationSlice[];
 }
 
@@ -55,24 +51,13 @@ export interface StructureSceneHandle {
 
 const hasNoShadowAncestor = (obj: THREE.Object3D): boolean => {
   for (let cur: THREE.Object3D | null = obj; cur; cur = cur.parent) {
-    const ud = cur.userData as { ashfoxCastShadow?: boolean } | undefined;
-    if (ud?.ashfoxCastShadow === false) return true;
+    if ((cur.userData as { ashfoxCastShadow?: boolean } | undefined)?.ashfoxCastShadow === false)
+      return true;
   }
   return false;
 };
 
-const configureStructureMaterial = (
-  mat: THREE.Material,
-  twilight: boolean,
-  clipPlanes: THREE.Plane[] | null,
-): void => {
-  if (clipPlanes) mat.clippingPlanes = clipPlanes;
-  if (!twilight || !isThreeStandardMaterial(mat)) return;
-  const e = mat.emissive;
-  if (e.r + e.g + e.b > 0) mat.emissiveIntensity = TWILIGHT_EMISSIVE_BOOST;
-};
-
-const configureStructureGlbScene = (
+const configureStructureScene = (
   scene: THREE.Object3D,
   twilight: boolean,
   clipPlanes: THREE.Plane[] | null,
@@ -84,7 +69,13 @@ const configureStructureGlbScene = (
     obj.castShadow = !anyTransparent && !hasNoShadowAncestor(obj);
     obj.receiveShadow = true;
     if (anyTransparent) obj.renderOrder = 2;
-    for (const mat of mats) configureStructureMaterial(mat, twilight, clipPlanes);
+    for (const mat of mats) {
+      if (clipPlanes) mat.clippingPlanes = clipPlanes;
+      if (twilight && isThreeStandardMaterial(mat)) {
+        const e = mat.emissive;
+        if (e.r + e.g + e.b > 0) mat.emissiveIntensity = TWILIGHT_EMISSIVE_BOOST;
+      }
+    }
   });
 };
 
@@ -95,11 +86,12 @@ export const buildStructureScene = async (
 ): Promise<StructureSceneHandle> => {
   const gltf = await parseGlbBytes(reviveTransportBytes(options.glb ?? payload.glb));
   prepareAshfoxTemplate(gltf.scene);
+  const twilight = options.twilight ?? false;
   const clipPlanes =
     options.clipY !== undefined && options.glb === undefined
       ? [new THREE.Plane(new THREE.Vector3(0, -1, 0), options.clipY - 0.05)]
       : null;
-  configureStructureGlbScene(gltf.scene, options.twilight ?? false, clipPlanes);
+  configureStructureScene(gltf.scene, twilight, clipPlanes);
   const floraTimeUniform = { value: 0 };
   const floraClones = new Map<THREE.Material, THREE.Material>();
   bindChunkFloraMeshes(gltf.scene, floraTimeUniform, floraClones);
@@ -114,22 +106,33 @@ export const buildStructureScene = async (
       disposeGlbTree(gltf.scene);
     },
   ];
-  appendWarmPointLights(root, payload.playableMeta, options);
+  const scale = twilight ? 2.8 : options.interiorFill ? 1.65 : 1.15;
+  for (const light of payload.playableMeta.lights
+    .filter((l) => options.clipY === undefined || l.position[1] < options.clipY + 0.5)
+    .slice(0, MAX_POINT_LIGHTS)) {
+    const point = new THREE.PointLight(
+      light.color,
+      Math.max(1.5, light.intensity) * scale,
+      Math.max(6, light.radius),
+      1.4,
+    );
+    point.position.set(light.position[0], light.position[1], light.position[2]);
+    root.add(point);
+  }
+  if (options.interiorFill) root.add(new THREE.HemisphereLight('#ffe5c2', '#4c3e34', 0.95));
   const [w, h, d] = payload.size;
   const bounds = computeRenderedSceneBounds(root);
   if (bounds.isEmpty()) {
     bounds.set(new THREE.Vector3(-w / 2, 0, -d / 2), new THREE.Vector3(w / 2, h, d / 2));
   }
-  const attachDiorama =
-    options.dioramaBase ?? (options.clipY === undefined && !options.interiorFill);
-  if (attachDiorama) {
+  if (options.dioramaBase ?? (options.clipY === undefined && !options.interiorFill)) {
     root.add(
       createObservationDiorama(
         payload.surfaces,
         payload.size,
         payload.isTree,
         payload.playableMeta,
-        options.twilight ?? false,
+        twilight,
         disposables,
       ),
     );

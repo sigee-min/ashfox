@@ -4,7 +4,54 @@ import {
   readLodDistances,
   visitTierRoots,
 } from '../../../packages/library/sdk/three/adapters/v185';
-import { measureBaseGeometry, measureNodesGeometry, type MeshGeomStats } from './lodStats';
+import { isThreeInstancedMesh } from './threeGuards';
+
+interface MeshGeomStats {
+  triangles: number;
+  vertices: number;
+}
+
+const addMeshStats = (obj: THREE.Object3D, acc: MeshGeomStats): void => {
+  const mesh = obj as THREE.Mesh;
+  const pos = mesh.isMesh ? mesh.geometry?.attributes?.position : undefined;
+  if (!pos) return;
+  const count = isThreeInstancedMesh(mesh) ? mesh.count : 1;
+  acc.vertices += pos.count * count;
+  acc.triangles += Math.round(
+    ((mesh.geometry.index ? mesh.geometry.index.count : pos.count) / 3) * count,
+  );
+};
+
+const measureTierStats = (
+  tiers: Map<string, THREE.Object3D[]>,
+  tierRoots: Set<THREE.Object3D>,
+): Map<string, MeshGeomStats> => {
+  const map = new Map<string, MeshGeomStats>();
+  for (const [label, nodes] of tiers) {
+    const acc: MeshGeomStats = { triangles: 0, vertices: 0 };
+    for (const node of nodes) {
+      node.traverse((obj) => addMeshStats(obj, acc));
+      tierRoots.add(node);
+    }
+    map.set(label, acc);
+  }
+  return map;
+};
+
+const measureBaseGeometry = (
+  root: THREE.Object3D,
+  excluded: ReadonlySet<THREE.Object3D>,
+): MeshGeomStats => {
+  const acc: MeshGeomStats = { triangles: 0, vertices: 0 };
+  const stack: THREE.Object3D[] = [root];
+  while (stack.length > 0) {
+    const obj = stack.pop();
+    if (!obj || !obj.visible || excluded.has(obj)) continue;
+    addMeshStats(obj, acc);
+    for (const child of obj.children) stack.push(child);
+  }
+  return acc;
+};
 
 interface LodState {
   readonly lodMode: string;
@@ -99,10 +146,7 @@ const collectLodGroupSets = (root: THREE.Object3D) => {
   for (const [parent, set] of byParent) {
     if (set.tiers.size === 0) continue;
     if (set.lodNode) set.lodNode.autoUpdate = false;
-    for (const [label, nodes] of set.tiers) {
-      set.tierStats.set(label, measureNodesGeometry(nodes));
-      for (const node of nodes) tierRoots.add(node);
-    }
+    set.tierStats = measureTierStats(set.tiers, tierRoots);
     for (const child of parent.children) {
       if ((child.userData as { ashfoxRole?: unknown } | undefined)?.ashfoxRole === 'flora_ground')
         set.floraNodes.push(child);
@@ -196,12 +240,8 @@ const attachModel = (s: LodData, root: THREE.Object3D, bounds: THREE.Box3): void
     return;
   }
   s.groupSets = null;
-  s.singleTierStats = new Map();
   const tierRoots = new Set<THREE.Object3D>();
-  for (const [label, nodes] of s.tiers) {
-    s.singleTierStats.set(label, measureNodesGeometry(nodes));
-    for (const node of nodes) tierRoots.add(node);
-  }
+  s.singleTierStats = measureTierStats(s.tiers, tierRoots);
   s.stats = measureBaseGeometry(root, tierRoots);
   applyTierVisibility(s, s.availableLods[0] ?? null);
 };
