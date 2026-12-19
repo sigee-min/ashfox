@@ -90,12 +90,32 @@ function patchTerrainSun(): void {
   THREE.ShaderChunk.lights_fragment_begin = chunk.slice(0, start) + sun + chunk.slice(end);
 }
 
+function patchPointLightGuard(): void {
+  const chunk = THREE.ShaderChunk.lights_fragment_begin;
+  if (
+    typeof chunk !== 'string' ||
+    chunk.includes('dot( pointLight.color, pointLight.color ) > 0.0')
+  )
+    return;
+  const start = chunk.indexOf('pointLight = pointLights[ i ];');
+  const endMarker = '\n\t}\n\t#pragma unroll_loop_end\n#endif\n#if ( NUM_SPOT_LIGHTS > 0 )';
+  const end = start < 0 ? -1 : chunk.indexOf(endMarker, start);
+  if (start < 0 || end < 0) return;
+  const anchor = 'pointLight = pointLights[ i ];';
+  const head = chunk.slice(0, start + anchor.length);
+  const body = chunk.slice(start + anchor.length, end);
+  const tail = chunk.slice(end);
+  THREE.ShaderChunk.lights_fragment_begin = `${head}\n\t\tif ( dot( pointLight.color, pointLight.color ) > 0.0 ) {${body}\n\t\t}${tail}`;
+}
+
 patchTerrainSun();
+patchPointLightGuard();
 
 function createCsm(params: ConstructorParameters<typeof CSM>[0]): CSM {
   const csm = new CSM(params);
   patchCsmLightsChunkForPcss();
   patchTerrainSun();
+  patchPointLightGuard();
   return csm;
 }
 

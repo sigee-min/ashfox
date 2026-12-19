@@ -4,14 +4,32 @@ import {
   pointShadowFaceMask,
   type PointShadowLight,
 } from '../../spec/pointShadows';
-import { threeAdapter } from './adapter';
+import { threeAdapter, type ThreePointShadowCaster } from './adapter';
 import { createPointCasterIndex } from './shadowCasters';
 
-function pointLightShape(light: THREE.PointLight): PointShadowLight {
-  return {
-    position: light.getWorldPosition(new THREE.Vector3()).toArray(),
-    radius: light.distance,
-  };
+interface MutablePointShadowLight {
+  position: [number, number, number];
+  radius: number;
+}
+
+interface LightShapeBuffer {
+  readonly pair: [MutablePointShadowLight, MutablePointShadowLight];
+  next: 0 | 1;
+}
+
+function writePointLightShape(
+  light: THREE.PointLight,
+  buffer: LightShapeBuffer,
+  scratchPos: THREE.Vector3,
+): PointShadowLight {
+  light.getWorldPosition(scratchPos);
+  const target = buffer.pair[buffer.next];
+  buffer.next = buffer.next === 0 ? 1 : 0;
+  target.position[0] = scratchPos.x;
+  target.position[1] = scratchPos.y;
+  target.position[2] = scratchPos.z;
+  target.radius = light.distance;
+  return target;
 }
 
 type PointShadowSceneHook = (
@@ -57,6 +75,13 @@ export function createWorldPointShadows(budget: number) {
   const schedule = createPointShadowSchedule();
   const index = createPointCasterIndex();
   const active = new Map<number, THREE.PointLight>();
+  const pooledSlots = new Set<THREE.PointLight>();
+  const shapeBuffers = new Map<number, LightShapeBuffer>();
+  const activeShapes = new Map<number, PointShadowLight>();
+  const staticCasters: ThreePointShadowCaster[] = [];
+  const dynamicCasters: ThreePointShadowCaster[] = [];
+  const combinedCasters: ThreePointShadowCaster[] = [];
+  const scratchPos = new THREE.Vector3();
   const faceRenderer = threeAdapter().renderer.createPointShadowRenderer();
   const faceBudget = Math.max(0, Math.floor(budget));
   let frame = 0;
@@ -64,10 +89,26 @@ export function createWorldPointShadows(budget: number) {
   let submittedInFrame = 0;
   let detach: (() => void) | undefined;
   let attachedScene: THREE.Scene | undefined;
+  const getShapeBuffer = (id: number): LightShapeBuffer => {
+    let buffer = shapeBuffers.get(id);
+    if (!buffer) {
+      buffer = {
+        pair: [
+          { position: [0, 0, 0], radius: 0 },
+          { position: [0, 0, 0], radius: 0 },
+        ],
+        next: 0,
+      };
+      shapeBuffers.set(id, buffer);
+    }
+    return buffer;
+  };
   function retire(light: THREE.PointLight): void {
     if (!active.delete(light.id)) return;
     schedule.deactivate(light.id);
-    faceRenderer.releaseCube(light);
+    light.shadow.intensity = 0;
+    // Keep pooled cube targets allocated until teardown or real config change.
+    if (!pooledSlots.has(light)) faceRenderer.releaseCube(light);
     if (!active.size) index.clear();
   }
   function renderShadows(
@@ -77,32 +118,38 @@ export function createWorldPointShadows(budget: number) {
   ): void {
     if (
       renderedFrame === frame ||
-      !active.size ||
       !renderer.shadowMap.enabled ||
       (!renderer.shadowMap.autoUpdate && !renderer.shadowMap.needsUpdate)
     )
       return;
-    scene.updateMatrixWorld();
-    const shapes = new Map<number, PointShadowLight>();
-    for (const [id, light] of active) {
-      const shape = pointLightShape(light);
-      shapes.set(id, shape);
-      if (schedule.activate(id, shape, frame)) faceRenderer.releaseCube(light);
+    // Pre-allocate pooled cube targets for every fixed shadow slot during setup/warmup
+    // so mid-flight source activation performs zero FBO or texture allocations.
+    for (const light of pooledSlots) {
       if (!light.shadow.map) faceRenderer.prepareCube(renderer, light);
     }
-    const casters = [
-      ...index.collect(scene, camera, (previous, next, kind) =>
-        schedule.invalidate(previous, next, frame, kind),
-      ),
-    ];
+    if (!active.size) {
+      renderedFrame = frame;
+      return;
+    }
+    scene.updateMatrixWorld();
+    activeShapes.clear();
+    for (const [id, light] of active) {
+      const shape = writePointLightShape(light, getShapeBuffer(id), scratchPos);
+      activeShapes.set(id, shape);
+      const reassigned = schedule.activate(id, shape, frame);
+      if (reassigned || !light.shadow.map) faceRenderer.prepareCube(renderer, light);
+    }
+    const casters = index.collect(scene, camera, (previous, next, kind) =>
+      schedule.invalidate(previous, next, frame, kind),
+    );
     const remainingBudget = Math.max(0, faceBudget - submittedInFrame);
     for (const job of schedule.plan(frame, remainingBudget)) {
       submittedInFrame++;
       const light = active.get(job.light)!;
-      const shape = shapes.get(job.light)!;
+      const shape = activeShapes.get(job.light)!;
       const faceBit = 1 << job.face;
-      const staticCasters = [];
-      const dynamicCasters = [];
+      staticCasters.length = 0;
+      dynamicCasters.length = 0;
       for (const entry of casters) {
         if (!(pointShadowFaceMask(shape, entry.bounds) & faceBit)) continue;
         if (entry.dynamic) dynamicCasters.push(entry.caster);
@@ -117,14 +164,10 @@ export function createWorldPointShadows(budget: number) {
           faceRenderer.renderDynamicFace(renderer, light, job.face, dynamicCasters, camera, false);
         }
       } else {
-        faceRenderer.renderDynamicFace(
-          renderer,
-          light,
-          job.face,
-          [...staticCasters, ...dynamicCasters],
-          camera,
-          true,
-        );
+        combinedCasters.length = 0;
+        for (let i = 0; i < staticCasters.length; i++) combinedCasters.push(staticCasters[i]!);
+        for (let i = 0; i < dynamicCasters.length; i++) combinedCasters.push(dynamicCasters[i]!);
+        faceRenderer.renderDynamicFace(renderer, light, job.face, combinedCasters, camera, true);
       }
       schedule.complete(job, frame);
     }
@@ -134,6 +177,9 @@ export function createWorldPointShadows(budget: number) {
     renderedFrame = frame;
   }
   return {
+    registerSlot(light: THREE.PointLight) {
+      pooledSlots.add(light);
+    },
     advance() {
       frame++;
       submittedInFrame = 0;
@@ -142,7 +188,7 @@ export function createWorldPointShadows(budget: number) {
       // Managed world lights never enter Three's six-face refresh path.
       light.shadow.autoUpdate = false;
       light.shadow.needsUpdate = false;
-      light.castShadow = casts;
+      if (!pooledSlots.has(light)) light.castShadow = casts;
       if (casts) {
         if (!active.has(light.id)) {
           active.set(light.id, light);
@@ -164,7 +210,18 @@ export function createWorldPointShadows(budget: number) {
     },
     dispose() {
       detach?.();
-      for (const light of active.values()) retire(light);
+      for (const light of active.values()) {
+        schedule.deactivate(light.id);
+        faceRenderer.releaseCube(light);
+      }
+      active.clear();
+      for (const light of pooledSlots) faceRenderer.releaseCube(light);
+      pooledSlots.clear();
+      shapeBuffers.clear();
+      activeShapes.clear();
+      staticCasters.length = 0;
+      dynamicCasters.length = 0;
+      combinedCasters.length = 0;
       index.clear();
       faceRenderer.dispose();
     },

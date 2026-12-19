@@ -124,6 +124,8 @@ function prepareFixtures(
 export function binWorldLights(state: AshfoxWorldStateMeta | undefined) {
   const bins = new Map<number, Map<number, RankedLight[]>>();
   let binCount = 0;
+  let insertedCount = 0;
+  let shadowEligibleCount = 0;
   const buildingFixtures = new Set<string>();
   const buildingIds = new Set<string>();
   const insert = ({ data, fixture, key }: PreparedFixture, outdoor: boolean) => {
@@ -160,6 +162,8 @@ export function binWorldLights(state: AshfoxWorldStateMeta | undefined) {
       binCount += 1;
     }
     bin.push(candidate);
+    insertedCount += 1;
+    if ((data.shadow ?? WORLD_POINT_LIGHT.shadow) === true) shadowEligibleCount += 1;
   };
   const add = (lights: Iterable<AshfoxWorldNightLight>, field: LightField) => {
     for (const fixture of prepareFixtures(lights, field)) insert(fixture, field === 'nightLights');
@@ -170,6 +174,8 @@ export function binWorldLights(state: AshfoxWorldStateMeta | undefined) {
   return {
     bins,
     hasLights: () => binCount > 0,
+    totalLights: () => insertedCount,
+    eligibleShadowLights: () => shadowEligibleCount,
     hasBuildingLight: (id: string) => buildingIds.has(id),
     addInteriorLights(lights: Iterable<AshfoxWorldNightLight>) {
       add(lights, 'interiorLights');
@@ -210,7 +216,11 @@ export function createLightSelectionScratch(count: number): LightSelectionScratc
 }
 
 function compareLightRank(a: RankedLight, b: RankedLight): number {
-  return a.score - b.score || a.distance - b.distance || a.order - b.order;
+  const diff = a.score - b.score || a.distance - b.distance;
+  if (diff !== 0) return diff;
+  const aid = a.source.data.id;
+  const bid = b.source.data.id;
+  return aid < bid ? -1 : aid > bid ? 1 : a.order - b.order;
 }
 
 function compareLightReserve(a: RankedLight, b: RankedLight): number {

@@ -175,11 +175,16 @@ world atmo_probe {
           eq(u.uCloudAltitude?.value, 340, 'alt'); eq(u.uMieHalo?.value, 0.42, 'mie'); eq(u.uAlpenglow?.value, 0.75, 'alpen');
           const env1 = scene.environment;
           ok(env1 instanceof THREE.Texture, 'PMREM baked');
+          const lut1 = u.uSkyLut?.value;
+          eq(u.uHasSkyLut?.value, 1, 'sky LUT active');
+          ok(lut1 instanceof THREE.Texture, 'sky LUT baked');
           atmo.update(cam, 0.016); atmo.update(cam, 0.016);
           eq(scene.environment, env1, 'no per-frame rebake');
+          eq(u.uSkyLut?.value, lut1, 'no per-frame sky LUT rebake');
           atmo.setStage(NIGHT, { bake: true });
           const env2 = scene.environment;
           ok(env2 instanceof THREE.Texture && env2 !== env1, 'stage change rebakes');
+          eq(u.uSkyLut?.value, lut1, 'sky LUT reuses render target texture');
           atmo.setStage(NIGHT, { bake: true });
           eq(scene.environment, env2, 'same stage skips rebake');
           const palette = { ...NIGHT, skyColor: '#223344', horizonColor: '#445566', fogColor: '#667788' };
@@ -221,9 +226,9 @@ world atmo_probe {
             unattached.setQuality(tier);
             eq(unattached.atmosphere, undefined, 'no atmo');
             const lights = rtScene.getObjectsByProperty('isPointLight', true);
-            eq(lights.length, LOOK_QUALITY_TIERS[tier].maxPointLights, 'point lights');
+            eq(lights.length, 0, 'point lights fixed at min(budget, totalLights)=0');
             unattached.setQuality(tier);
-            eq(rtScene.getObjectsByProperty('isPointLight', true)[0], lights[0], 'reuses lights');
+            eq(rtScene.getObjectsByProperty('isPointLight', true).length, 0, 'stays zero lights');
           }
           let threw = false;
           try { unattached.setQuality('constructor' as never); } catch (e) { threw = /Invalid quality/.test(String(e)); }

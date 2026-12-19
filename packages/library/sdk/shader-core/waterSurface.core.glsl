@@ -48,6 +48,11 @@ float ashfoxWaterCausticPattern(vec2 surfXZ, float time, float octaves) {
   return pattern;
 }
 
+// Distance fade for Voronoi bed caustics: full detail within 24 m, skipped beyond 64 m.
+float ashfoxWaterCausticDistanceFade(float viewDistM) {
+  return 1.0 - smoothstep(24.0, 64.0, viewDistM);
+}
+
 // Sun-driven bed caustics: Snell-projects bedWorld to surfaceY along refracted sunDir (n = 1.333),
 // evaluates 1 or 2 cellular octaves, and scales by sun N.L, daylight, and sun-path Beer-Lambert.
 vec3 ashfoxWaterSunCaustics(vec3 bedWorld, float surfaceY, vec3 sunDir, float time, float strength, vec3 rgbExtinction, float octaves) {

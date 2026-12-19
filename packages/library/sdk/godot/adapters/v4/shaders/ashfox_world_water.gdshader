@@ -124,10 +124,63 @@ vec3 ashfoxWaterMotion(vec2 p, vec2 flow, float packedDepth, vec2 cascadeMask, v
   return disp + vec3(0.0, (a * 0.62 + b * 0.38) * 0.011 * river * chop, 0.0);
 }
 
+void ashfoxSwellFrame(vec2 p, vec2 dir, float k, float travel, float steep, float weight, vec2 gain, inout vec3 disp, inout vec3 dx, inout vec3 dz) {
+  float phase = k * (dot(dir, p) - travel);
+  float s = sin(phase);
+  float c = cos(phase);
+  float latAmp = steep * gain.y / k;
+  float hAmp = 0.032 * weight * gain.x;
+  float dLat = -latAmp * k * s;
+  float dH = hAmp * k * c;
+  disp += vec3(dir.x * latAmp * c, hAmp * s, dir.y * latAmp * c);
+  dx += vec3(dir.x * dLat * dir.x, dH * dir.x, dir.y * dLat * dir.x);
+  dz += vec3(dir.x * dLat * dir.y, dH * dir.y, dir.y * dLat * dir.y);
+}
+
+void ashfoxChopFrame(vec2 p, vec2 axis, float travel, float amp, inout float dispY, inout float dyDx, inout float dyDz) {
+  float phase = dot(axis, p) - travel;
+  float c = cos(phase) * amp;
+  dispY += sin(phase) * amp;
+  dyDx += axis.x * c;
+  dyDz += axis.y * c;
+}
+
+// Evaluates wave displacement and analytic normal together in one pass (single sin/cos per term).
+void ashfoxWaterSurface(vec2 p, vec2 flow, float packedDepth, vec2 cascadeMask, vec3 motion, float seconds, vec3 baseNormal, out vec3 outDisp, out vec3 outNormal) {
+  float marine = fract(packedDepth);
+  float shoreDamp = smoothstep(0.05, 0.95, floor(packedDepth) / 64.0);
+  float crest = clamp(max(cascadeMask.x * 2.0, cascadeMask.y * 20.0), 0.0, 1.0);
+  float scale = shoreDamp * (1.0 - crest) * max(motion.x, 0.0);
+  float chop = clamp(motion.y / 0.35, 0.15, 3.0);
+  float t = seconds * motion.z;
+  vec2 gain = vec2(scale * marine, shoreDamp * (1.0 - crest) * min(1.0, motion.x * chop) * marine);
+  vec3 disp = vec3(0.0);
+  vec3 dx = vec3(1.0, 0.0, 0.0);
+  vec3 dz = vec3(0.0, 0.0, 1.0);
+  ashfoxSwellFrame(p, vec2(0.860129, 0.510077), 0.46542113, 4.591044 * t, 0.22, 0.48, gain, disp, dx, dz);
+  ashfoxSwellFrame(p, vec2(0.419058, -0.907959), 0.87266463, 3.3528245 * t * 1.15, 0.18, 0.32, gain, disp, dx, dz);
+  ashfoxSwellFrame(p, vec2(-0.769039, 0.639201), 1.61107316, 2.467612 * t * 1.32, 0.14, 0.20, gain, disp, dx, dz);
+  float speed = sqrt(dot(flow, flow));
+  vec2 dir = flow / max(speed, 0.0001);
+  vec2 side = vec2(-dir.y, dir.x);
+  float river = (1.0 - marine) * smoothstep(0.02, 0.35, speed) * scale * 0.011 * chop;
+  float chopY = 0.0;
+  float chopDx = 0.0;
+  float chopDz = 0.0;
+  ashfoxChopFrame(p, dir * 2.4 + side * 1.1, t * 3.8, 0.62 * river, chopY, chopDx, chopDz);
+  ashfoxChopFrame(p, dir * 4.3 - side * 1.7, t * 5.2, 0.38 * river, chopY, chopDx, chopDz);
+  disp.y += chopY;
+  dx.y += chopDx;
+  dz.y += chopDz;
+  outDisp = disp;
+  outNormal = normalize(baseNormal + (cross(dz, dx) - vec3(0.0, 1.0, 0.0)) * baseNormal.y);
+}
+
 vec3 ashfoxWaterNormal(vec3 n, vec2 p, vec2 flow, float packedDepth, vec2 cascadeMask, vec3 motion, float seconds) {
-  vec3 dx = vec3(1.0, 0.0, 0.0) + ashfoxWaterMotion(p, flow, packedDepth, cascadeMask, motion, seconds, vec3(0.0, 1.0, 0.0));
-  vec3 dz = vec3(0.0, 0.0, 1.0) + ashfoxWaterMotion(p, flow, packedDepth, cascadeMask, motion, seconds, vec3(0.0, 0.0, 1.0));
-  return normalize(n + (cross(dz, dx) - vec3(0.0, 1.0, 0.0)) * n.y);
+  vec3 disp;
+  vec3 normal;
+  ashfoxWaterSurface(p, flow, packedDepth, cascadeMask, motion, seconds, n, disp, normal);
+  return normal;
 }
 // @ashfox:generated-end waterMotion
 
@@ -354,6 +407,11 @@ float ashfoxWaterCausticPattern(vec2 surfXZ, float time, float octaves) {
   return pattern;
 }
 
+// Distance fade for Voronoi bed caustics: full detail within 24 m, skipped beyond 64 m.
+float ashfoxWaterCausticDistanceFade(float viewDistM) {
+  return 1.0 - smoothstep(24.0, 64.0, viewDistM);
+}
+
 // Sun-driven bed caustics: Snell-projects bedWorld to surfaceY along refracted sunDir (n = 1.333),
 // evaluates 1 or 2 cellular octaves, and scales by sun N.L, daylight, and sun-path Beer-Lambert.
 vec3 ashfoxWaterSunCaustics(vec3 bedWorld, float surfaceY, vec3 sunDir, float time, float strength, vec3 rgbExtinction, float octaves) {
@@ -536,8 +594,10 @@ void vertex() {
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	vec3 wn = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 // @ashfox:displace-start
-	vec3 disp = ashfoxWaterMotion(wp.xz, CUSTOM1.xy, CUSTOM1.z, CUSTOM2.zw, vec3(CUSTOM2.xy, CUSTOM1.w), water_time, vec3(1.0, 0.0, 0.0));
-	wn = ashfoxWaterNormal(wn, wp.xz, CUSTOM1.xy, CUSTOM1.z, CUSTOM2.zw, vec3(CUSTOM2.xy, CUSTOM1.w), water_time);
+	vec3 disp;
+	vec3 wave_n;
+	ashfoxWaterSurface(wp.xz, CUSTOM1.xy, CUSTOM1.z, CUSTOM2.zw, vec3(CUSTOM2.xy, CUSTOM1.w), water_time, wn, disp, wave_n);
+	wn = wave_n;
 // @ashfox:displace-end
 	VERTEX += (inverse(MODEL_MATRIX) * vec4(disp, 0.0)).xyz;
 	v_wave_crest = clamp(disp.y / max(0.032 * CUSTOM2.x, 0.001), 0.0, 1.0);

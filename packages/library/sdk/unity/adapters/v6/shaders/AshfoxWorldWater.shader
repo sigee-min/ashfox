@@ -175,10 +175,63 @@ Shader "Ashfox/WorldWater"
               return disp + float3(0.0, (a * 0.62 + b * 0.38) * 0.011 * river * chop, 0.0);
             }
 
+            void ashfoxSwellFrame(float2 p, float2 dir, float k, float travel, float steep, float weight, float2 gain, inout float3 disp, inout float3 dx, inout float3 dz) {
+              float phase = k * (dot(dir, p) - travel);
+              float s = sin(phase);
+              float c = cos(phase);
+              float latAmp = steep * gain.y / k;
+              float hAmp = 0.032 * weight * gain.x;
+              float dLat = -latAmp * k * s;
+              float dH = hAmp * k * c;
+              disp += float3(dir.x * latAmp * c, hAmp * s, dir.y * latAmp * c);
+              dx += float3(dir.x * dLat * dir.x, dH * dir.x, dir.y * dLat * dir.x);
+              dz += float3(dir.x * dLat * dir.y, dH * dir.y, dir.y * dLat * dir.y);
+            }
+
+            void ashfoxChopFrame(float2 p, float2 axis, float travel, float amp, inout float dispY, inout float dyDx, inout float dyDz) {
+              float phase = dot(axis, p) - travel;
+              float c = cos(phase) * amp;
+              dispY += sin(phase) * amp;
+              dyDx += axis.x * c;
+              dyDz += axis.y * c;
+            }
+
+            // Evaluates wave displacement and analytic normal together in one pass (single sin/cos per term).
+            void ashfoxWaterSurface(float2 p, float2 flow, float packedDepth, float2 cascadeMask, float3 motion, float seconds, float3 baseNormal, out float3 outDisp, out float3 outNormal) {
+              float marine = frac(packedDepth);
+              float shoreDamp = smoothstep(0.05, 0.95, floor(packedDepth) / 64.0);
+              float crest = clamp(max(cascadeMask.x * 2.0, cascadeMask.y * 20.0), 0.0, 1.0);
+              float scale = shoreDamp * (1.0 - crest) * max(motion.x, 0.0);
+              float chop = clamp(motion.y / 0.35, 0.15, 3.0);
+              float t = seconds * motion.z;
+              float2 gain = float2(scale * marine, shoreDamp * (1.0 - crest) * min(1.0, motion.x * chop) * marine);
+              float3 disp = ((float3)(0.0));
+              float3 dx = float3(1.0, 0.0, 0.0);
+              float3 dz = float3(0.0, 0.0, 1.0);
+              ashfoxSwellFrame(p, float2(0.860129, 0.510077), 0.46542113, 4.591044 * t, 0.22, 0.48, gain, disp, dx, dz);
+              ashfoxSwellFrame(p, float2(0.419058, -0.907959), 0.87266463, 3.3528245 * t * 1.15, 0.18, 0.32, gain, disp, dx, dz);
+              ashfoxSwellFrame(p, float2(-0.769039, 0.639201), 1.61107316, 2.467612 * t * 1.32, 0.14, 0.20, gain, disp, dx, dz);
+              float speed = sqrt(dot(flow, flow));
+              float2 dir = flow / max(speed, 0.0001);
+              float2 side = float2(-dir.y, dir.x);
+              float river = (1.0 - marine) * smoothstep(0.02, 0.35, speed) * scale * 0.011 * chop;
+              float chopY = 0.0;
+              float chopDx = 0.0;
+              float chopDz = 0.0;
+              ashfoxChopFrame(p, dir * 2.4 + side * 1.1, t * 3.8, 0.62 * river, chopY, chopDx, chopDz);
+              ashfoxChopFrame(p, dir * 4.3 - side * 1.7, t * 5.2, 0.38 * river, chopY, chopDx, chopDz);
+              disp.y += chopY;
+              dx.y += chopDx;
+              dz.y += chopDz;
+              outDisp = disp;
+              outNormal = normalize(baseNormal + (cross(dz, dx) - float3(0.0, 1.0, 0.0)) * baseNormal.y);
+            }
+
             float3 ashfoxWaterNormal(float3 n, float2 p, float2 flow, float packedDepth, float2 cascadeMask, float3 motion, float seconds) {
-              float3 dx = float3(1.0, 0.0, 0.0) + ashfoxWaterMotion(p, flow, packedDepth, cascadeMask, motion, seconds, float3(0.0, 1.0, 0.0));
-              float3 dz = float3(0.0, 0.0, 1.0) + ashfoxWaterMotion(p, flow, packedDepth, cascadeMask, motion, seconds, float3(0.0, 0.0, 1.0));
-              return normalize(n + (cross(dz, dx) - float3(0.0, 1.0, 0.0)) * n.y);
+              float3 disp;
+              float3 normal;
+              ashfoxWaterSurface(p, flow, packedDepth, cascadeMask, motion, seconds, n, disp, normal);
+              return normal;
             }
             // @ashfox:generated-end waterMotion
             // @ashfox:generated-start aerial
@@ -248,8 +301,10 @@ Shader "Ashfox/WorldWater"
                 float3 wn = normalize(UnityObjectToWorldNormal(v.normal));
                 float3 basis = float3(-1.0, 1.0, 1.0);
                 float2 p = worldPos.xz * basis.xz;
-                float3 disp = ashfoxWaterMotion(p, v.wave.xy, v.wave.z, v.motion.zw, float3(v.motion.xy, v.wave.w), _AshfoxWaterTime, float3(1.0, 0.0, 0.0));
-                wn = basis * ashfoxWaterNormal(wn * basis, p, v.wave.xy, v.wave.z, v.motion.zw, float3(v.motion.xy, v.wave.w), _AshfoxWaterTime);
+                float3 disp;
+                float3 waveN;
+                ashfoxWaterSurface(p, v.wave.xy, v.wave.z, v.motion.zw, float3(v.motion.xy, v.wave.w), _AshfoxWaterTime, wn * basis, disp, waveN);
+                wn = basis * waveN;
                 worldPos += basis * disp;
                 o.waveCrest = saturate(disp.y / max(0.032 * v.motion.x, 0.001));
                 o.cascade = float4(v.motion.zw, v.impact, floor(v.wave.z) / 64.0);
@@ -315,7 +370,9 @@ Shader "Ashfox/WorldWater"
                 float chopGain = clamp(_Choppiness / 0.35, 0.25, 2.5);
                 float gain = (0.36 + 0.64 * distNormFade) * waveAmp * chopGain;
 
-                if (flowSpd < 0.04) {
+                if (gain <= 0.002) {
+                  tangN = float3(0.0, 1.0, 0.0);
+                } else if (flowSpd < 0.04) {
                   tangN = sampleRipple(baseUv * 1.45 + float2(t * 0.015, -t * 0.011), gain);
                 } else {
                   float3 nA = sampleRipple(baseUv * 1.45 - flowOffset0 + float2(t * 0.015, -t * 0.011), gain);
@@ -409,12 +466,15 @@ Shader "Ashfox/WorldWater"
                 float reflWeight = fresnel * reflAccess;
 
                 float clearSkyGate = (1.0 - smoothstep(0.55, 0.80, saturate(_CloudCoverage))) * (1.0 - rainOvercast * 0.85);
+                float causticDistFade = ashfoxWaterCausticDistanceFade(dist);
                 float causticGain = max(_CausticsStrength, 0.0) / ASHFOX_DEFAULT_CAUSTICS_STRENGTH;
-                float3 causticRgb = transmit * sunIrrad;
-                float causticVis = max(causticRgb.r, max(causticRgb.g, causticRgb.b)) * (1.0 - reflWeight) * clearSkyGate * (1.0 - fallMask) * causticGain * saturate(L.y);
-                if (vertDepthM > 0.0 && L.y > 0.0 && causticVis > 0.002) {
-                    float3 rawCaustics = ashfoxWaterSunCaustics(bedWorldPos, i.worldPos.y, L, t, causticGain, extinction, _WaterCausticOctaves);
-                    body += waterBedCausticLight(rawCaustics, sunIrrad, extinction, viewPathM) * (clearSkyGate * (1.0 - fallMask) * smoothstep(0.002, 0.012, causticVis));
+                if (vertDepthM > 0.0 && L.y > 0.0 && causticDistFade > 0.0 && clearSkyGate > 0.002 && fallMask < 0.999) {
+                    float3 causticRgb = transmit * sunIrrad;
+                    float causticVis = max(causticRgb.r, max(causticRgb.g, causticRgb.b)) * (1.0 - reflWeight) * clearSkyGate * (1.0 - fallMask) * causticGain * saturate(L.y) * causticDistFade;
+                    if (causticVis > 0.002) {
+                        float3 rawCaustics = ashfoxWaterSunCaustics(bedWorldPos, i.worldPos.y, L, t, causticGain, extinction, _WaterCausticOctaves);
+                        body += waterBedCausticLight(rawCaustics, sunIrrad, extinction, viewPathM) * (clearSkyGate * (1.0 - fallMask) * causticDistFade * smoothstep(0.002, 0.012, causticVis));
+                    }
                 }
                 float sssWeight = clamp(i.waveCrest * 0.75 + crestMask * 0.95 + fallMask * 0.45, 0.0, 1.2) * (0.35 + 0.65 * saturate(_Clarity));
                 body += ashfoxWaterSss(V, L, sunIrrad, float3(ASHFOX_WATER_SSS_TINT_RGB), sssWeight);

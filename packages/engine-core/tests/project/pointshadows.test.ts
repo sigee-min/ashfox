@@ -195,6 +195,8 @@ export async function run() {
   // C. Scheduled lamp intensity stays constant while shadows fade in over 7 frames on real WebGL2.
   let scheduledFadeExact = true;
   let scheduledLampUnchanged = true;
+  let pooledReassignZeroAlloc = true;
+  let fixedMembership = true;
   {
     const scene = new THREE.Scene();
     const root = new THREE.Group();
@@ -212,6 +214,7 @@ export async function run() {
         nightLights: [
           { id: 'lamp_a', sourceKind: 'poi', fixture: 'street_lamp', position: [-3, 3, 8], color: '#ffc27a', radius: 12, intensity: 45, shadow: true, flicker: 0 },
           { id: 'lamp_b', sourceKind: 'poi', fixture: 'street_lamp', position: [3, 3, 12], color: '#ffc27a', radius: 12, intensity: 45, shadow: true, flicker: 0 },
+          { id: 'lamp_c', sourceKind: 'poi', fixture: 'street_lamp', position: [0, 3, 40], color: '#ffc27a', radius: 12, intensity: 45, shadow: true, flicker: 0 },
         ],
       },
       { quality: 'high' },
@@ -221,11 +224,14 @@ export async function run() {
       [0, 0], [0.25, 0], [0.5, 0], [0.75, 0.25], [1, 0.5], [1, 0.75], [1, 1],
     ];
     let scheduledIntensity = 0;
+    const allSlots = root
+      .getObjectByName('ashfoxWorldLights')!
+      .children.filter((c): c is THREE.PointLight => c instanceof THREE.PointLight);
+    const initialCast = allSlots.map((l) => l.castShadow);
+    const initialVis = allSlots.map((l) => l.visible);
     for (let f = 0; f < expected.length; f++) {
       lighting.update(cam, f === 0 ? 0.1 : 1 / 60);
-      const lamps = root
-        .getObjectByName('ashfoxWorldLights')!
-        .children.filter((c): c is THREE.PointLight => c instanceof THREE.PointLight && c.castShadow);
+      const lamps = allSlots.filter((c) => c.castShadow);
       if (f === 0) scheduledIntensity = lamps[0]!.intensity;
       renderer.render(scene, cam);
       if (!lamps.every((l) => Math.abs(l.intensity - scheduledIntensity) < 1e-6 && scheduledIntensity > 0)) {
@@ -234,6 +240,29 @@ export async function run() {
       if (lamps[0]!.shadow.intensity !== expected[f]![0] || lamps[1]!.shadow.intensity !== expected[f]![1]) {
         scheduledFadeExact = false;
       }
+    }
+    // Move far enough to reassign shadow slots and confirm zero FBO/tex allocations & fixed membership.
+    const origCreateFbo = gl.createFramebuffer.bind(gl);
+    const origTexImage = gl.texImage2D.bind(gl);
+    let fboCount = 0;
+    let texCount = 0;
+    gl.createFramebuffer = () => { fboCount++; return origCreateFbo(); };
+    gl.texImage2D = (...a: any[]) => { texCount++; return (origTexImage as any)(...a); };
+    try {
+      const priorMaps = allSlots.map((l) => l.shadow.map);
+      cam.position.set(0, 2, 34);
+      cam.lookAt(0, 2, 42);
+      cam.updateMatrixWorld();
+      lighting.update(cam, 1 / 60);
+      renderer.render(scene, cam);
+      pooledReassignZeroAlloc =
+        fboCount === 0 && texCount === 0 && allSlots.every((l, i) => l.shadow.map === priorMaps[i]);
+      fixedMembership = allSlots.every(
+        (l, i) => l.castShadow === initialCast[i] && l.visible === initialVis[i] && l.visible === true,
+      );
+    } finally {
+      gl.createFramebuffer = origCreateFbo;
+      gl.texImage2D = origTexImage;
     }
     lighting.dispose();
   }
@@ -299,6 +328,8 @@ export async function run() {
     groupRestoreMatched,
     scheduledFadeExact,
     scheduledLampUnchanged,
+    pooledReassignZeroAlloc,
+    fixedMembership,
     errorRestored,
     glErr,
     leakedTextures,
@@ -315,6 +346,8 @@ const runPointShadows = async (): Promise<void> => {
     groupRestoreMatched: boolean;
     scheduledFadeExact: boolean;
     scheduledLampUnchanged: boolean;
+    pooledReassignZeroAlloc: boolean;
+    fixedMembership: boolean;
     errorRestored: boolean;
     glErr: number;
     leakedTextures: number;
@@ -348,6 +381,12 @@ const runPointShadows = async (): Promise<void> => {
     true,
     'scheduled lamp output stays full across activation',
   );
+  assert.equal(
+    res.pooledReassignZeroAlloc,
+    true,
+    'reassigned shadow slots reuse pooled cube targets with zero FBO/texture allocations',
+  );
+  assert.equal(res.fixedMembership, true, 'slot visibility and castShadow membership stay fixed');
   assert.equal(res.errorRestored, true, 'renderer & caster state restored on face draw error');
   assert.equal(res.leakedTextures, 0, 'zero leaked GPU textures after disposal');
   console.log('pointshadows: schedule vectors + real WebGL2 depth-blit cubemap shadows verified');

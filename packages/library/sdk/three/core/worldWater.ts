@@ -20,6 +20,16 @@ const FOAM_STYLE_CODE: Readonly<Record<WaterFoamStyle, number>> = {
 };
 const DEFAULT_FOAM_PERSISTENCE_S = 1.8;
 const DEFAULT_CHOPPINESS = 0.35;
+const RENDERER_ANISOTROPY_CACHE = new WeakMap<THREE.WebGLRenderer, number>();
+
+function cachedWaterAnisotropy(renderer: THREE.WebGLRenderer): number {
+  let limit = RENDERER_ANISOTROPY_CACHE.get(renderer);
+  if (limit === undefined) {
+    limit = Math.max(1, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+    RENDERER_ANISOTROPY_CACHE.set(renderer, limit);
+  }
+  return limit;
+}
 
 type WaterRgb = readonly [number, number, number];
 
@@ -198,6 +208,8 @@ export function createAshfoxWaterMaterial(
   });
   applyWaterUniformConfig(mat.uniforms, cfg, opts?.resolved, opts?.worldFlowSpeed);
   applyWaterEnvMap(mat.uniforms, extractWaterMap(meshes, 'envMap'));
+  let lastRenderer: THREE.WebGLRenderer | null = null;
+  let lastRippleMap: THREE.Texture | null = null;
   mat.onBeforeRender = function (renderer, scene, camera, geometry, object, group) {
     THREE.Material.prototype.onBeforeRender.call(
       this,
@@ -209,8 +221,10 @@ export function createAshfoxWaterMaterial(
       group,
     );
     const map = mat.uniforms.uRippleMap!.value as THREE.Texture | null;
-    if (!map) return;
-    const limit = Math.max(1, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+    if (!map || (renderer === lastRenderer && map === lastRippleMap)) return;
+    lastRenderer = renderer;
+    lastRippleMap = map;
+    const limit = cachedWaterAnisotropy(renderer);
     if (map.anisotropy !== limit) {
       map.anisotropy = limit;
       map.needsUpdate = true;

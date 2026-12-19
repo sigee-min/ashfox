@@ -39,6 +39,157 @@ import { bindWorldRootPom } from './worldWaterPom';
 import { findEntityWetExposureOwner } from './worldWetExposure';
 import { collectRootMeshes } from './helpers';
 
+const SKY_LUT_WIDTH = 128;
+const SKY_LUT_HEIGHT = 64;
+const SKY_LUT_VERT = 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }';
+
+interface SkyLutUniformSource {
+  readonly uSunDir: { value: THREE.Vector3 };
+  readonly uSunColor: { value: THREE.Color };
+  readonly uZenith: { value: THREE.Color };
+  readonly uHorizon: { value: THREE.Color };
+  readonly uMieHalo: { value: number };
+  readonly uAlpenglow: { value: number };
+  readonly uSkyLut: { value: THREE.Texture | null };
+  readonly uHasSkyLut: { value: number };
+}
+
+function skyLutOpticalKey(u: SkyLutUniformSource): string {
+  const s = u.uSunDir.value;
+  const sc = u.uSunColor.value;
+  const z = u.uZenith.value;
+  const h = u.uHorizon.value;
+  return `${s.x},${s.y},${s.z}|${sc.r},${sc.g},${sc.b}|${z.r},${z.g},${z.b}|${h.r},${h.g},${h.b}|${u.uMieHalo.value}|${u.uAlpenglow.value}`;
+}
+
+/** Reusable 128x64 equirectangular physical-sky scattering LUT; re-bakes only on input/stage change or context restore. */
+function createWorldSkyLut(skyU: SkyLutUniformSource) {
+  let target: THREE.WebGLRenderTarget | null = null;
+  let lutScene: THREE.Scene | null = null;
+  let lutCam: THREE.OrthographicCamera | null = null;
+  let geo: THREE.PlaneGeometry | null = null;
+  let mat: THREE.ShaderMaterial | null = null;
+  let boundRenderer: THREE.WebGLRenderer | null = null;
+  let lastKey: string | null = null;
+  let contextDirty = false;
+  const onContextRestored = (): void => {
+    contextDirty = true;
+    lastKey = null;
+  };
+  const detachRenderer = (): void => {
+    boundRenderer?.domElement?.removeEventListener('webglcontextrestored', onContextRestored);
+    boundRenderer = null;
+  };
+  const ensureResources = (renderer: THREE.WebGLRenderer): void => {
+    if (boundRenderer !== renderer) {
+      detachRenderer();
+      boundRenderer = renderer;
+      renderer.domElement?.addEventListener('webglcontextrestored', onContextRestored);
+    }
+    if (target && lutScene && lutCam && mat && geo) return;
+    target = new THREE.WebGLRenderTarget(SKY_LUT_WIDTH, SKY_LUT_HEIGHT, {
+      type: THREE.HalfFloatType,
+      format: THREE.RGBAFormat,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      wrapS: THREE.RepeatWrapping,
+      wrapT: THREE.ClampToEdgeWrapping,
+      depthBuffer: false,
+      stencilBuffer: false,
+      generateMipmaps: false,
+      colorSpace: THREE.LinearSRGBColorSpace,
+    });
+    target.texture.name = 'ashfoxWorldSkyLut';
+    geo = new THREE.PlaneGeometry(2, 2);
+    mat = new THREE.ShaderMaterial({
+      name: 'world_sky_lut_bake',
+      defines: { ASHFOX_SKY_LUT_BAKE: 1 },
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+      uniforms: {
+        uSunDir: skyU.uSunDir,
+        uSunColor: skyU.uSunColor,
+        uZenith: skyU.uZenith,
+        uHorizon: skyU.uHorizon,
+        uMieHalo: skyU.uMieHalo,
+        uAlpenglow: skyU.uAlpenglow,
+        uSkyLut: { value: null },
+        uHasSkyLut: { value: 0 },
+      },
+      vertexShader: SKY_LUT_VERT,
+      fragmentShader: threeAdapter().shaders.worldSkyFrag,
+    });
+    const quad = new THREE.Mesh(geo, mat);
+    quad.frustumCulled = false;
+    lutScene = new THREE.Scene();
+    lutScene.add(quad);
+    lutCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  };
+  const bake = (renderer: THREE.WebGLRenderer, force = false): void => {
+    const key = skyLutOpticalKey(skyU);
+    if (!force && !contextDirty && lastKey === key && target) {
+      skyU.uSkyLut.value = target.texture;
+      skyU.uHasSkyLut.value = 1;
+      return;
+    }
+    ensureResources(renderer);
+    const prevTarget = renderer.getRenderTarget();
+    const prevFace = renderer.getActiveCubeFace();
+    const prevMip = renderer.getActiveMipmapLevel();
+    const prevAutoClear = renderer.autoClear;
+    try {
+      renderer.autoClear = false;
+      renderer.setRenderTarget(target);
+      renderer.render(lutScene!, lutCam!);
+      lastKey = key;
+      contextDirty = false;
+      skyU.uSkyLut.value = target!.texture;
+      skyU.uHasSkyLut.value = 1;
+    } finally {
+      renderer.autoClear = prevAutoClear;
+      renderer.setRenderTarget(prevTarget, prevFace, prevMip);
+    }
+  };
+  return {
+    get texture(): THREE.Texture | null {
+      return target?.texture ?? null;
+    },
+    get needsRestore(): boolean {
+      return contextDirty;
+    },
+    ensureBaked: (renderer: THREE.WebGLRenderer, force = false): void => bake(renderer, force),
+    invalidate: (): void => {
+      lastKey = null;
+    },
+    dispose(): void {
+      detachRenderer();
+      skyU.uSkyLut.value = null;
+      skyU.uHasSkyLut.value = 0;
+      target?.dispose();
+      target = null;
+      mat?.dispose();
+      mat = null;
+      geo?.dispose();
+      geo = null;
+      lutScene = null;
+      lutCam = null;
+      lastKey = null;
+      contextDirty = false;
+    },
+  };
+}
+
+function isDedicatedCanopyMesh(mesh: THREE.Mesh): boolean {
+  for (let cur: THREE.Object3D | null = mesh; cur; cur = cur.parent) {
+    if ((cur.userData as { ashfoxRole?: unknown } | undefined)?.ashfoxRole === 'canopy_mist') {
+      return true;
+    }
+  }
+  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  return mats.some((m) => m && m.name === 'world_canopy');
+}
+
 const scaleColor = (c: THREE.Color, v: THREE.Vector3): THREE.Color =>
   c.setRGB(c.r * v.x, c.g * v.y, c.b * v.z);
 const setSrgbBytes = (c: THREE.Color, rgb: readonly [number, number, number]): THREE.Color =>
@@ -199,7 +350,10 @@ export function createAshfoxWorldAtmosphere(
     uRainHaze: uVal(0),
     uAshfoxUnderwater: aerial.uAshfoxUnderwater,
     uAshfoxUnderwaterTint: aerial.uAshfoxUnderwaterTint,
+    uSkyLut: uVal<THREE.Texture | null>(null),
+    uHasSkyLut: uVal(0),
   };
+  const skyLut = createWorldSkyLut(skyU);
   const skyMat = new THREE.ShaderMaterial({
     name: 'world_sky',
     side: THREE.BackSide,
@@ -328,7 +482,10 @@ export function createAshfoxWorldAtmosphere(
     // Cloud animation is frozen at a deterministic time in every environment bake.
     const key = JSON.stringify([
       ...Object.entries(skyMat.uniforms)
-        .filter(([name]) => name !== 'uTime' && name !== 'uRainHaze')
+        .filter(
+          ([name]) =>
+            name !== 'uTime' && name !== 'uRainHaze' && name !== 'uSkyLut' && name !== 'uHasSkyLut',
+        )
         .map(([name, { value }]) => [
           name,
           value instanceof THREE.Color || value instanceof THREE.Vector3 ? value.toArray() : value,
@@ -349,10 +506,12 @@ export function createAshfoxWorldAtmosphere(
     const savedTime = skyU.uTime.value;
     const savedZenith = skyU.uZenith.value.clone();
     const savedGround = skyU.uGround.value.clone();
+    const savedHasLut = skyU.uHasSkyLut.value;
     try {
       skyU.uTime.value = 0;
       skyU.uZenith.value.lerp(skyBounceColor, 0.35);
       skyU.uGround.value.lerp(groundBounceColor, 0.45);
+      skyU.uHasSkyLut.value = 0;
       envBaker ??= threeAdapter().materialHooks.createSkyEnvironmentBaker(renderer);
       envRT = envBaker.bake(envScene);
       lastBakedKey = key;
@@ -361,6 +520,7 @@ export function createAshfoxWorldAtmosphere(
       skyU.uTime.value = savedTime;
       skyU.uZenith.value.copy(savedZenith);
       skyU.uGround.value.copy(savedGround);
+      skyU.uHasSkyLut.value = savedHasLut;
     }
   };
 
@@ -381,6 +541,18 @@ export function createAshfoxWorldAtmosphere(
     const bound = new Set<THREE.Material>();
     const usePcss = Boolean(csm && qualitySpec.shadowFilter === 'pcss');
     for (const mesh of meshes) {
+      if (isDedicatedCanopyMesh(mesh)) {
+        mesh.castShadow = false;
+        mesh.receiveShadow = false;
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const mat of mats) {
+          if (!mat) continue;
+          mat.transparent = true;
+          mat.depthWrite = false;
+          mat.side = THREE.DoubleSide;
+        }
+        continue;
+      }
       materials.prepareMesh(mesh, findEntityWetExposureOwner(mesh) ?? root, csm, usePcss, bound);
     }
   };
@@ -474,7 +646,7 @@ export function createAshfoxWorldAtmosphere(
     skyU.uMieHalo.value = resolved.mieHalo;
     skyU.uAlpenglow.value = resolved.alpenglow;
     aerial.uAerialSunDir.value.copy(sunDir);
-    stageDaylight = sun.daylight;
+    stageDaylight = p.horizonDaylight;
     skyBounceColor.setRGB(...p.skyBounceNorm);
     setSrgbBytes(groundBounceColor, resolved.groundBounceRgb);
     setSrgbBytes(lightBake.uAshfoxBlockLightColor.value, resolved.blockLightRgb);
@@ -576,7 +748,10 @@ export function createAshfoxWorldAtmosphere(
     } else {
       fog = new THREE.FogExp2(new THREE.Color(gradeMie.x, gradeMie.y, gradeMie.z), p.fogDensity);
     }
-    if (attached && enabled && renderer) renderer.setClearColor(fog.color, 1);
+    if (attached && enabled && renderer) {
+      renderer.setClearColor(fog.color, 1);
+      skyLut.ensureBaked(renderer);
+    }
     if (worldRoot) syncWorldFloraSunDir(worldRoot, sunDir);
     return resolved;
   };
@@ -592,6 +767,7 @@ export function createAshfoxWorldAtmosphere(
         fog: scene.fog,
         exposure: renderer ? renderer.toneMappingExposure : null,
       };
+      if (renderer) skyLut.ensureBaked(renderer);
       if (pendingBake || !envRT) bakeEnvironment();
       if (envRT) {
         scene.environment = envRT.texture;
@@ -619,9 +795,11 @@ export function createAshfoxWorldAtmosphere(
 
   const scheduleBake = (force = false): void => {
     if (enabled) {
+      if (renderer) skyLut.ensureBaked(renderer, force);
       bakeEnvironment(force);
       applyEnabled();
     } else {
+      skyLut.invalidate();
       if (force) lastBakedKey = null;
       pendingBake = true;
     }
@@ -663,6 +841,7 @@ export function createAshfoxWorldAtmosphere(
       worldRoot = null;
       fog = null;
       clearEnvBake(false, true);
+      skyLut.dispose();
       csm?.remove();
       for (const light of csm?.lights ?? []) light.dispose();
       csm?.dispose();
@@ -676,6 +855,7 @@ export function createAshfoxWorldAtmosphere(
     },
     update(camera, delta = 0) {
       if (!attached || !enabled) return;
+      if (renderer && skyLut.needsRestore) skyLut.ensureBaked(renderer, true);
       syncExposure();
       skyU.uTime.advance(delta);
       if (ownsWetness && delta > 0) wetness.update(delta);
