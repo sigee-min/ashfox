@@ -332,7 +332,7 @@ const blockRecipes = loadRecipes('packages/library/std/structure/surface/blocks.
   );
 }
 
-// Public baker rejects zero-total layer weights before sampling while preserving valid controls.
+// Public baker rejects invalid per-layer and zero-total weights while preserving valid controls.
 {
   const ovLayer = worldRecipes.get('grass_side_texture')!.layers[0]!;
   const zeroOverhang = { ...ovLayer, amount: 0 };
@@ -358,18 +358,38 @@ const blockRecipes = loadRecipes('packages/library/std/structure/surface/blocks.
     metallic: 0,
     layers: [],
   };
+  const bake = (layers: RecordEntry<'surface_texture'>['value']['layers']) =>
+    bakeSurfaceTexture({ ...recipe, layers }, 64);
+  const halfFbm = { ...fbmLayer, amount: 0.5 };
+  for (const [label, layers] of [
+    ['overhang NaN', [{ ...ovLayer, amount: Number.NaN }]],
+    ['overhang +Infinity', [{ ...ovLayer, amount: Number.POSITIVE_INFINITY }]],
+    ['overhang -Infinity', [{ ...ovLayer, amount: Number.NEGATIVE_INFINITY }]],
+    ['overhang -0.25 + fbm 0.5', [{ ...ovLayer, amount: -0.25 }, halfFbm]],
+    ['overhang 1.25', [{ ...ovLayer, amount: 1.25 }]],
+    ['fbm -0.25 + 0.5', [{ ...fbmLayer, amount: -0.25 }, halfFbm]],
+    ['fbm 1.25 + 0.5', [{ ...fbmLayer, amount: 1.25 }, halfFbm]],
+  ] as const) {
+    assert.throws(
+      () => bake([...layers]),
+      (err) => err instanceof RangeError && /finite amount in \[0, 1\]/.test(err.message),
+      label,
+    );
+  }
   for (const layers of [[fbmLayer], [zeroOverhang]]) {
     assert.throws(
-      () => bakeSurfaceTexture({ ...recipe, layers }, 64),
+      () => bake(layers),
       (err) => err instanceof RangeError && /positive total layer weight/.test(err.message),
     );
   }
-  const positive = bakeSurfaceTexture({ ...recipe, layers: [{ ...fbmLayer, amount: 0.5 }] }, 64);
-  const mixed = bakeSurfaceTexture(
-    { ...recipe, layers: [{ ...fbmLayer, amount: 0.5 }, zeroOverhang] },
-    64,
-  );
-  assert.deepEqual(mixed, positive);
+  const positive = bake([halfFbm]);
+  assert.deepEqual(bake([halfFbm, zeroOverhang]), positive);
+  assert.deepEqual(bake([halfFbm, fbmLayer]), positive);
+  const fullFbm = bake([{ ...fbmLayer, amount: 1 }]);
+  assert.deepEqual(bake([{ ...fbmLayer, amount: 1 }, zeroOverhang]), fullFbm);
+  const fullOverhang = bake([{ ...ovLayer, amount: 1 }]);
+  assert.equal(fullOverhang.size, 64);
+  assert.deepEqual(bake([{ ...ovLayer, amount: 1 }, fbmLayer]), fullOverhang);
 }
 
 // grass_side_texture at 128 px and 64 px: zero dirt above lip, wavy lower edge, dirt continuity, horizontal seam.
