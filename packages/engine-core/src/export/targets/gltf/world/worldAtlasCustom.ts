@@ -9,7 +9,7 @@ import {
 import { bakeSurfaceTexture } from '../../../../textures/surface/kernel';
 import { tileSurfaceNormals, type TileSurface } from '../../../../textures/surface/normals';
 import { encodeAtlasPng } from '../material/atlasPack';
-import { TERRAIN_TILE_PX, terrainAtlasSpec, type TerrainAtlasSpec } from './worldAtlasSpec';
+import { terrainAtlasSpec, type TerrainAtlasSpec } from './worldAtlasSpec';
 
 /** Ownership of atlas PNG backing bytes after one world bundle build. */
 export interface WorldAtlasPng {
@@ -82,8 +82,8 @@ export const packSurfaceAtlas = (
   records: readonly WorldSurface[],
   settings?: AshfoxSettingsOverride,
 ): TerrainPbrAtlas => {
-  const { blocks } = resolveSettings(settings);
-  const tilePx = settings?.blocks?.tilePx ?? TERRAIN_TILE_PX;
+  const { blocks, world } = resolveSettings(settings);
+  const tilePx = world.terrainTilePx;
   const spec = terrainAtlasSpec(tilePx, records.length);
   const normalStrength = blocks.normalStrength / DEFAULT_ASHFOX_SETTINGS.blocks.normalStrength;
   const surfaces = new Map<string, TileSurface>();

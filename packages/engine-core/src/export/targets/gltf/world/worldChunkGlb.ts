@@ -3,6 +3,7 @@ import {
   DEFAULT_ASHFOX_SETTINGS,
   resolveSettings,
   type AshfoxSettingsOverride,
+  type TerrainTilePx,
 } from '../../../../settings';
 import type { CompiledGltf, GltfMaterial, GltfMesh, GltfNode } from '../contract';
 import { buildLodDocumentMetadata, DEFAULT_LOD_HYSTERESIS } from '../lod/lodEmit';
@@ -222,6 +223,7 @@ const buildLodMeshes = (
       surface: slots.surface,
       solid: extra.scatterMatIdx,
       emissive: extra.emissiveMatIdx,
+      tilePx: slots.terrainTilePx,
     },
     usesTextureTransform: true,
   };
@@ -305,6 +307,7 @@ const encodeChunkGlbBytes = (
   waterOverride?: AshfoxSettingsOverride['water'],
   aoStrength?: number,
   scatterExposure?: PointExposureSampler,
+  terrainTilePx?: TerrainTilePx,
 ) => {
   const [name, hasProps] = [`c_${cx}_${cz}`, props.length > 0];
   const writer = new GltfBinaryWriter({
@@ -322,6 +325,7 @@ const encodeChunkGlbBytes = (
     waterOverride,
     aoStrength,
     includeNormal,
+    terrainTilePx,
   );
   const built = buildLodMeshes(
     writer,
@@ -398,6 +402,7 @@ export const prepareSingleChunkGlb = (
     settings?.water,
     resolved.world.aoStrength,
     scatterExposure,
+    resolved.world.terrainTilePx,
   );
   return {
     draft,

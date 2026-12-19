@@ -2,6 +2,7 @@ import { deepFreeze } from '../immutable';
 import { WORLD_WATER_DEFAULT_SETTINGS } from '../../../../packages/library/sdk/spec/water';
 
 export type BlockTilePx = 16 | 32 | 64 | 128;
+export type TerrainTilePx = BlockTilePx | 256;
 export const WORLD_VILLAGE_DRESSINGS = ['low', 'medium', 'high'] as const;
 export type VillageDressingLevel = (typeof WORLD_VILLAGE_DRESSINGS)[number];
 
@@ -35,10 +36,11 @@ interface AshfoxVillageSettings {
   readonly prop_density: number;
 }
 
-interface AshfoxWorldSettings {
+export interface AshfoxWorldSettings {
   readonly village: AshfoxVillageSettings;
   readonly floraDensity: number;
   readonly aoStrength: number;
+  readonly terrainTilePx: TerrainTilePx;
 }
 
 export interface AshfoxSettings {
@@ -107,5 +109,6 @@ export const DEFAULT_ASHFOX_SETTINGS: AshfoxSettings = deepFreeze({
     },
     floraDensity: 1.0,
     aoStrength: 0.65,
+    terrainTilePx: 256,
   },
 });

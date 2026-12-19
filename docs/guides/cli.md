@@ -189,6 +189,7 @@ output identities, and migration from existing JSON workspaces.
 | `ASHFOX_WORLD_VILLAGE_PROP_DENSITY` | `world.village.prop_density` | `number in [0, 2]` |
 | `ASHFOX_WORLD_FLORA_DENSITY` | `world.floraDensity` | `number in [0, 2]` |
 | `ASHFOX_WORLD_AO_STRENGTH` | `world.aoStrength` | `number in [0, 1]` |
+| `ASHFOX_WORLD_TERRAIN_TILE_PX` | `world.terrainTilePx` | `16 \| 32 \| 64 \| 128 \| 256` |
 
 Both endpoints of each numeric range are inclusive.
 

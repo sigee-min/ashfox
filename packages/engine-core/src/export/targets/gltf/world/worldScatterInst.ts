@@ -187,6 +187,7 @@ export const emitGpuInstancedGroup = (
     solid,
     mats.surface,
     mats.solid,
+    mats.tilePx,
     uniformSkyExposureUv1(solid.positions.length / 3, 0),
     bounds,
   );

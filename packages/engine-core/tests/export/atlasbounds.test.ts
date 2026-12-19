@@ -164,7 +164,7 @@ const makeTestTile = (size: number, height: Float32Array, normals?: Float32Array
     authored,
   );
   // Real packSurfaceAtlas contract: distinct X/Y sampling, roughness floor, and baked normal.a basin potential.
-  const atlas = testAtlas({ blocks: { tilePx: 16 } });
+  const atlas = testAtlas({ world: { terrainTilePx: 16 } });
   const basePng = decodePngBytesRgba(atlas.baseColorPng.bytes)!;
   const mrPng = decodePngBytesRgba(atlas.metallicRoughnessPng.bytes)!;
   const normPng = decodePngBytesRgba(atlas.normalPng.bytes)!;
@@ -386,7 +386,7 @@ const makeTestTile = (size: number, height: Float32Array, normals?: Float32Array
   // Real packSurfaceAtlas preserves authored bricks roughness in ORMH G channel.
   const brickRecipe = findRecipe('block_bricks');
   assert.ok(brickRecipe.roughness.base > 0.6);
-  const atlas128 = testAtlas({ blocks: { tilePx: 16 } });
+  const atlas128 = testAtlas({ world: { terrainTilePx: 16 } });
   const mr128 = decodePngBytesRgba(atlas128.metallicRoughnessPng.bytes)!;
   const spec16 = terrainAtlasSpec(16, testSurfaceCatalog.surfaces.length);
   const bSlot = testLayer('bricks');
@@ -478,7 +478,7 @@ const makeTestTile = (size: number, height: Float32Array, normals?: Float32Array
     const checkAtlasOrder = (order: readonly number[]) => {
       const atlas = packSurfaceAtlas(
         order.map((idx) => records[idx]!),
-        { blocks: { tilePx } },
+        { world: { terrainTilePx: tilePx } },
       );
       const basePng = decodePngBytesRgba(atlas.baseColorPng.bytes)!;
       const mrPng = decodePngBytesRgba(atlas.metallicRoughnessPng.bytes)!;

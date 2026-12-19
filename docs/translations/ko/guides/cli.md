@@ -125,6 +125,7 @@ Three.js 월드 지형에서 `balanced`, `high`, `ultra` 등급은 모서리 하
 | `ASHFOX_WORLD_VILLAGE_PROP_DENSITY` | `world.village.prop_density` | `number in [0, 2]` |
 | `ASHFOX_WORLD_FLORA_DENSITY` | `world.floraDensity` | `number in [0, 2]` |
 | `ASHFOX_WORLD_AO_STRENGTH` | `world.aoStrength` | `number in [0, 1]` |
+| `ASHFOX_WORLD_TERRAIN_TILE_PX` | `world.terrainTilePx` | `16 \| 32 \| 64 \| 128 \| 256` |
 
 `integer`는 정수, `number`는 수를 뜻하며 각 수치 범위는 양 끝값을 포함합니다.
 

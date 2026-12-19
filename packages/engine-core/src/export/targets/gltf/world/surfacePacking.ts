@@ -1,6 +1,5 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import type { AshfoxSettingsOverride } from '../../../../settings';
-import { TERRAIN_TILE_PX } from './worldAtlasSpec';
+import { resolveSettings, type AshfoxSettingsOverride } from '../../../../settings';
 import type { CompiledGltf } from '../contract';
 import type { GltfMaterial } from '../contract';
 
@@ -140,7 +139,7 @@ export const packWorldSurfaces = (
   const registry = buildSurfaceRegistry(
     product,
     [...slots].map((slot) => sourceTable(product).id(slot)),
-    settings?.blocks?.tilePx ?? TERRAIN_TILE_PX,
+    resolveSettings(settings).world.terrainTilePx,
   );
   applySurfaceRegistry(chunks, registry, channels);
   return registry;

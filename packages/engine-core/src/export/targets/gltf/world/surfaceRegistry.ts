@@ -6,7 +6,8 @@ export { surfaceOf };
 import { compareText } from '@ashfox/internal-contracts';
 import { layerMetadata, resolveLayer } from '../../../../compiler/surface/layer';
 
-import { TERRAIN_TILE_PX, terrainAtlasSpec, type TerrainTilePx } from './worldAtlasSpec';
+import { DEFAULT_ASHFOX_SETTINGS, type TerrainTilePx } from '../../../../settings';
+import { terrainAtlasSpec } from './worldAtlasSpec';
 
 type Catalog = Pick<WorldProduct, 'id' | 'surfaces'> & Partial<Pick<WorldProduct, 'heightfield'>>;
 type Surface = WorldProduct['surfaces'][number];
@@ -131,7 +132,7 @@ const buildSourceTable = (world: Catalog) => {
         value.strata?.length ? resolveStrata(indices, value.strata) : ([slot, slot] as const),
       ),
     ),
-    draftSpec: terrainAtlasSpec(TERRAIN_TILE_PX, records.length),
+    draftSpec: terrainAtlasSpec(DEFAULT_ASHFOX_SETTINGS.world.terrainTilePx, records.length),
     ...projectMetadata(records, indices),
     index: (id: string) => indices.get(id) ?? resolveLayer(indices, surfaceOf(world, id).id),
     id: (slot: number) => records[slot]!.id,

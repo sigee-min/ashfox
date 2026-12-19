@@ -101,7 +101,9 @@ export {
   validateSettingsLayer,
   type AshfoxSettings,
   type AshfoxSettingsOverride,
+  type AshfoxWorldSettings,
   type BlockTilePx,
+  type TerrainTilePx,
 } from '../settings';
 export { prepareDirectorySound } from '../compiler/directory/sound';
 export type { JavaResourcePack, GameAssetPack, DirectoryPack } from '../project/directory/pack';

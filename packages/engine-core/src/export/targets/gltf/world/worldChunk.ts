@@ -5,7 +5,11 @@ import { sourceTable } from './surfaceRegistry';
 import type { FloraCellId } from '../../../../project/directory/worldFlora';
 import { canonicalJsonString } from '../../../../canonicalJson';
 import { resolveProductWater } from '../../../../compiler/world/waterLook';
-import { DEFAULT_ASHFOX_SETTINGS, type AshfoxSettingsOverride } from '../../../../settings';
+import {
+  DEFAULT_ASHFOX_SETTINGS,
+  type AshfoxSettingsOverride,
+  type TerrainTilePx,
+} from '../../../../settings';
 import type { GltfMaterial } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { compileWorkspaceSprite } from '../../../../compiler/directory/sprite';
@@ -320,15 +324,17 @@ export const buildChunkMaterials = (
   waterOverride: AshfoxSettingsOverride['water'] | undefined,
   aoStrength: number = DEFAULT_ASHFOX_SETTINGS.world.aoStrength,
   includeNormal = true,
+  terrainTilePx: TerrainTilePx = DEFAULT_ASHFOX_SETTINGS.world.terrainTilePx,
 ): {
   materials: GltfMaterial[];
   surface: ReturnType<typeof sourceTable>;
+  terrainTilePx: TerrainTilePx;
   waterBodyMats: ReturnType<typeof appendWaterMaterialIndices>;
   water: ReturnType<typeof buildWaterMaterialSlots> | null;
 } => {
   const slots = chunkTextureSlotLayout(includeNormal);
   const materials: GltfMaterial[] = [
-    buildTerrainPbrMaterial(world, aoStrength, true, undefined, slots.aoLut),
+    buildTerrainPbrMaterial(world, aoStrength, true, undefined, slots.aoLut, terrainTilePx),
   ];
   // Water owns image/texture directly after shared terrain/flora maps, and sampler index 4.
   const waterIdx = slots.mediaCount;
@@ -347,7 +353,7 @@ export const buildChunkMaterials = (
         )
       : null;
   const waterBodyMats = appendWaterMaterialIndices(materials, water);
-  return { materials, waterBodyMats, water, surface: sourceTable(world) };
+  return { materials, waterBodyMats, water, terrainTilePx, surface: sourceTable(world) };
 };
 
 export { buildWorldWindowMaterial, type WorldWindowTone } from './worldWindowLod';
