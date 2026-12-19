@@ -41,6 +41,7 @@ interface SunVisibilityMetrics {
   readonly shaftWidth: number;
   readonly shaftHeight: number;
   readonly shaftBytes: number;
+  readonly shaftDepthBytes: number;
   readonly totalBytes: number;
   readonly depthSyncCount: number;
   readonly shaftRenderCount: number;
@@ -66,21 +67,11 @@ interface SunVisibilityShaftOptions {
   readonly depthRejectSigmaM?: number;
 }
 
-const MAX_CASCADES = 4;
-const BYTES_PER_DEPTH24 = 4;
-const BYTES_PER_RGBA16F = 8;
+const SUN_VIS_MAX_CASCADES = 4;
+const SUN_VIS_BYTES_PER_DEPTH24 = 4;
+const SUN_VIS_BYTES_PER_RGBA16F = 8;
 
-const worldPassRegistry = new WeakMap<object, SunVisibilityPass>();
-
-export function registerWorldSunVisibilityPass(owner: object, pass: SunVisibilityPass): void {
-  worldPassRegistry.set(owner, pass);
-}
-
-export function getWorldSunVisibilityPass(owner: object): SunVisibilityPass | undefined {
-  return worldPassRegistry.get(owner);
-}
-
-function createUniforms(tierSpec: SunVisibilityTierSpec): SunVisibilityUniforms {
+function createSunVisUniforms(tierSpec: SunVisibilityTierSpec): SunVisibilityUniforms {
   return {
     uAshfoxSunDepthAtlas: { value: null },
     uAshfoxSunVisReady: { value: 0 },
@@ -96,7 +87,7 @@ function createUniforms(tierSpec: SunVisibilityTierSpec): SunVisibilityUniforms 
       ),
     },
     uAshfoxCascadeOrtho: {
-      value: Array.from({ length: MAX_CASCADES }, () => new THREE.Vector4(40, 40, 0.5, 400)),
+      value: Array.from({ length: SUN_VIS_MAX_CASCADES }, () => new THREE.Vector4(40, 40, 0.5, 400)),
     },
     uAshfoxCascadeSplits: { value: new THREE.Vector4(32, 90, 160, 220) },
     uAshfoxCloudShadow: { value: new THREE.Vector4(220, 0, 0, 0) },
@@ -116,7 +107,8 @@ function createUniforms(tierSpec: SunVisibilityTierSpec): SunVisibilityUniforms 
 
 /**
  * Owns preallocated raw cascade depth atlas (for exact linear PCSS blocker search),
- * half-resolution volumetric light shaft target, and depth-rejecting bilateral upsample.
+ * half-resolution volumetric light shaft target, full-resolution scene depth copy,
+ * and post-sky / pre-metering additive bilateral upsample inside the HDR scene target.
  * Zero steady-state allocations and zero shader recompiles after warmup.
  */
 export class SunVisibilityPass {
@@ -125,8 +117,9 @@ export class SunVisibilityPass {
   readonly uniforms: SunVisibilityUniforms;
   readonly active: boolean;
 
+  private readonly isSkyVisible: () => boolean;
   private readonly cascadeMatrices: THREE.Matrix4[] = Array.from(
-    { length: MAX_CASCADES },
+    { length: SUN_VIS_MAX_CASCADES },
     () => new THREE.Matrix4(),
   );
   private readonly invProjection = new THREE.Matrix4();
@@ -135,6 +128,10 @@ export class SunVisibilityPass {
   private readonly depthSyncHook: THREE.Mesh;
   private readonly syncGeo: THREE.BufferGeometry;
   private readonly syncMat: THREE.MeshBasicMaterial;
+  private readonly quadGeo: THREE.PlaneGeometry;
+  private readonly fallbackDepth: THREE.DataTexture;
+  private readonly upsampleMat: THREE.ShaderMaterial;
+  private readonly shaftCompositeMesh: THREE.Mesh;
 
   private atlasTarget: THREE.WebGLRenderTarget | null = null;
   private atlasFbo: WebGLFramebuffer | null = null;
@@ -145,32 +142,38 @@ export class SunVisibilityPass {
   private boundRenderer: THREE.WebGLRenderer | null = null;
   private depthSyncedOnce = false;
   private syncedMaps: (THREE.RenderTarget | null)[] = Array.from(
-    { length: MAX_CASCADES },
+    { length: SUN_VIS_MAX_CASCADES },
     () => null,
   );
   private readonly verifiedSrcMaps = new WeakSet<THREE.RenderTarget>();
+  private readonly verifiedSceneMaps = new WeakSet<THREE.RenderTarget>();
   private depthSyncCount = 0;
   private shaftRenderCount = 0;
   private resizes = 0;
   private lastCsm: ThreeCsm | null = null;
   private pendingDirtyMask = 0b1111;
+  private inShaftPass = false;
+  private shaftIntensity = 0.65;
+
+  private shaftDepthTarget: THREE.WebGLRenderTarget | null = null;
+  private shaftDepthFbo: WebGLFramebuffer | null = null;
+  private shaftDepthW = 0;
+  private shaftDepthH = 0;
+  private shaftDepthRenderer: THREE.WebGLRenderer | null = null;
 
   private shaftTarget: THREE.WebGLRenderTarget | null = null;
   private shaftW = 0;
   private shaftH = 0;
-  private quadGeo: THREE.PlaneGeometry | null = null;
   private shaftMat: THREE.ShaderMaterial | null = null;
   private shaftScene: THREE.Scene | null = null;
   private shaftCam: THREE.OrthographicCamera | null = null;
-  private upsampleMat: THREE.ShaderMaterial | null = null;
-  private upsampleScene: THREE.Scene | null = null;
-  private fallbackDepth: THREE.DataTexture | null = null;
 
-  constructor(tier: LookQualityTier) {
+  constructor(tier: LookQualityTier, isSkyVisible: () => boolean = () => true) {
     this.tier = tier;
     this.tierSpec = SUN_VISIBILITY_TIERS[tier];
     this.active = tier !== 'mobile';
-    this.uniforms = createUniforms(this.tierSpec);
+    this.isSkyVisible = isSkyVisible;
+    this.uniforms = createSunVisUniforms(this.tierSpec);
 
     // Zero-draw-call render hook executed immediately after shadowMap.render() and before opaque draws.
     this.syncGeo = new THREE.BufferGeometry();
@@ -197,28 +200,87 @@ export class SunVisibilityPass {
       this.pendingDirtyMask = 0;
     };
 
+    const data = new Uint8Array([255, 255, 255, 255]);
+    this.fallbackDepth = new THREE.DataTexture(data, 1, 1, THREE.RGBAFormat);
+    this.fallbackDepth.needsUpdate = true;
+    this.quadGeo = new THREE.PlaneGeometry(2, 2);
+    this.upsampleMat = new THREE.ShaderMaterial({
+      name: 'ashfox_sun_shafts_upsample',
+      depthTest: false,
+      depthWrite: false,
+      transparent: true,
+      toneMapped: false,
+      blending: THREE.CustomBlending,
+      blendEquation: THREE.AddEquation,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneFactor,
+      blendEquationAlpha: THREE.AddEquation,
+      blendSrcAlpha: THREE.ZeroFactor,
+      blendDstAlpha: THREE.OneFactor,
+      vertexShader: fullscreenVertGlsl,
+      fragmentShader: `${sunVisibilityCoreGlsl}\n${shaftUpsampleFragGlsl}`,
+      uniforms: {
+        uDepthTex: { value: this.fallbackDepth },
+        uShaftTex: { value: this.fallbackDepth },
+        uHalfTexel: { value: this.halfTexel },
+        uCameraNearFar: { value: this.nearFar },
+        uDepthRejectSigmaM: { value: SUN_VISIBILITY_DEPTH_REJECT_SIGMA_M },
+        uShaftIntensity: { value: 0 },
+      },
+    });
+    // Runs inside the linear HDR scene target after opaque, water, and sky (900),
+    // before auto-exposure metering, TAA, bloom, AgX, and UI.
+    this.shaftCompositeMesh = new THREE.Mesh(this.quadGeo, this.upsampleMat);
+    this.shaftCompositeMesh.name = 'ashfoxSunShaftsComposite';
+    this.shaftCompositeMesh.frustumCulled = false;
+    this.shaftCompositeMesh.castShadow = false;
+    this.shaftCompositeMesh.receiveShadow = false;
+    this.shaftCompositeMesh.renderOrder = 950;
+    this.shaftCompositeMesh.userData = { ashfoxRole: 'vfx' };
+    this.shaftCompositeMesh.onBeforeRender = (renderer, _scene, camera) => {
+      this.upsampleMat.uniforms.uShaftIntensity!.value = 0;
+      if (!this.active || !this.lastCsm || this.inShaftPass) return;
+      if (this.uniforms.uAshfoxSunVisDir.value.w <= 0.001 || !this.isSkyVisible()) return;
+      if (!(camera instanceof THREE.PerspectiveCamera)) return;
+      const target = renderer.getRenderTarget();
+      if (!(target instanceof THREE.WebGLRenderTarget) || !target.depthBuffer) return;
+      if (target.textures.length !== 1) return;
+      this.inShaftPass = true;
+      try {
+        if (!this.copySceneDepth(renderer, target) || !this.shaftDepthTarget?.depthTexture) return;
+        const shaftRt = this.renderShafts(
+          renderer,
+          camera,
+          this.shaftDepthTarget.depthTexture,
+          target.width,
+          target.height,
+        );
+        if (!shaftRt) return;
+        this.upsampleMat.uniforms.uDepthTex!.value = this.shaftDepthTarget.depthTexture;
+        this.upsampleMat.uniforms.uShaftTex!.value = shaftRt.texture;
+        this.upsampleMat.uniforms.uDepthRejectSigmaM!.value =
+          this.uniforms.uAshfoxShaftParams.value.w;
+        this.upsampleMat.uniforms.uShaftIntensity!.value = this.shaftIntensity;
+      } finally {
+        this.inShaftPass = false;
+      }
+    };
+
     if (!this.active) {
       this.depthSyncHook.visible = false;
+      this.shaftCompositeMesh.visible = false;
     }
-  }
-
-  get hookObject(): THREE.Mesh {
-    return this.depthSyncHook;
   }
 
   attachToGroup(group: THREE.Group): void {
     if (this.depthSyncHook.parent !== group) group.add(this.depthSyncHook);
-  }
-
-  setSolarAngularRadius(radians: number): void {
-    if (!Number.isFinite(radians) || radians <= 0) return;
-    this.uniforms.uAshfoxSunVisParams.value.x = radians;
+    if (this.shaftCompositeMesh.parent !== group) group.add(this.shaftCompositeMesh);
   }
 
   /** Preallocates the single non-compare raw depth atlas once for this CSM configuration. */
   ensureAtlas(renderer: THREE.WebGLRenderer, csm: ThreeCsm): void {
     if (!this.active) return;
-    const cascades = Math.min(MAX_CASCADES, Math.max(1, csm.lights.length));
+    const cascades = Math.min(SUN_VIS_MAX_CASCADES, Math.max(1, csm.lights.length));
     const tileSize = Math.max(128, Math.floor(csm.shadowMapSize * this.tierSpec.depthAtlasScale));
     if (
       this.atlasTarget &&
@@ -302,7 +364,7 @@ export class SunVisibilityPass {
       .multiplyScalar(Math.max(0, sunIntensity));
     if (!this.active || !csm) return;
     if (renderer) this.ensureAtlas(renderer, csm);
-    const count = Math.min(MAX_CASCADES, csm.lights.length);
+    const count = Math.min(SUN_VIS_MAX_CASCADES, csm.lights.length);
     this.uniforms.uAshfoxSunVisTier.value.w = count;
     const splits = this.uniforms.uAshfoxCascadeSplits.value;
     const splitArr = [splits.x, splits.y, splits.z, splits.w];
@@ -330,7 +392,7 @@ export class SunVisibilityPass {
     if (!this.atlasFbo || !this.atlasTarget) return 0;
     const gl = renderer.getContext() as WebGL2RenderingContext;
     if (typeof gl.blitFramebuffer !== 'function') return 0;
-    const count = Math.min(MAX_CASCADES, csm.lights.length, this.atlasCascades);
+    const count = Math.min(SUN_VIS_MAX_CASCADES, csm.lights.length, this.atlasCascades);
     let synced = 0;
     const prevTarget = renderer.getRenderTarget();
     const prevFace = renderer.getActiveCubeFace();
@@ -385,6 +447,95 @@ export class SunVisibilityPass {
     return synced;
   }
 
+  private ensureSceneDepthCopy(renderer: THREE.WebGLRenderer, width: number, height: number): void {
+    if (
+      this.shaftDepthTarget &&
+      this.shaftDepthRenderer === renderer &&
+      this.shaftDepthW === width &&
+      this.shaftDepthH === height
+    ) {
+      return;
+    }
+    this.disposeSceneDepthCopy();
+    this.shaftDepthRenderer = renderer;
+    this.shaftDepthW = width;
+    this.shaftDepthH = height;
+    const depthTex = new THREE.DepthTexture(width, height, THREE.UnsignedIntType);
+    depthTex.name = 'ashfoxShaftSceneDepthCopy';
+    depthTex.format = THREE.DepthFormat;
+    depthTex.compareFunction = null;
+    depthTex.minFilter = THREE.NearestFilter;
+    depthTex.magFilter = THREE.NearestFilter;
+    depthTex.wrapS = THREE.ClampToEdgeWrapping;
+    depthTex.wrapT = THREE.ClampToEdgeWrapping;
+    this.shaftDepthTarget = new THREE.WebGLRenderTarget(width, height, {
+      minFilter: THREE.NearestFilter,
+      magFilter: THREE.NearestFilter,
+      format: THREE.RGBAFormat,
+      type: THREE.UnsignedByteType,
+      depthBuffer: true,
+      stencilBuffer: false,
+      generateMipmaps: false,
+      depthTexture: depthTex,
+    });
+    const gl = renderer.getContext() as WebGL2RenderingContext;
+    const prevTarget = renderer.getRenderTarget();
+    const prevFace = renderer.getActiveCubeFace();
+    const prevMip = renderer.getActiveMipmapLevel();
+    try {
+      renderer.setRenderTarget(this.shaftDepthTarget);
+      this.shaftDepthFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        this.shaftDepthFbo = null;
+      }
+    } finally {
+      renderer.setRenderTarget(prevTarget, prevFace, prevMip);
+    }
+  }
+
+  private copySceneDepth(
+    renderer: THREE.WebGLRenderer,
+    srcTarget: THREE.WebGLRenderTarget,
+  ): boolean {
+    const gl = renderer.getContext() as WebGL2RenderingContext;
+    if (typeof gl.blitFramebuffer !== 'function') return false;
+    this.ensureSceneDepthCopy(renderer, srcTarget.width, srcTarget.height);
+    if (!this.shaftDepthFbo || !this.shaftDepthTarget) return false;
+    const prevFace = renderer.getActiveCubeFace();
+    const prevMip = renderer.getActiveMipmapLevel();
+    const prevRead = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+    const prevDraw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+    try {
+      const srcFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+      if (!srcFbo) return false;
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, srcFbo);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.shaftDepthFbo);
+      let ready = this.verifiedSceneMaps.has(srcTarget);
+      if (!ready) {
+        ready = gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+        if (ready) this.verifiedSceneMaps.add(srcTarget);
+      }
+      if (!ready) return false;
+      gl.blitFramebuffer(
+        0,
+        0,
+        srcTarget.width,
+        srcTarget.height,
+        0,
+        0,
+        this.shaftDepthW,
+        this.shaftDepthH,
+        gl.DEPTH_BUFFER_BIT,
+        gl.NEAREST,
+      );
+      return true;
+    } finally {
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, prevRead);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, prevDraw);
+      renderer.setRenderTarget(srcTarget, prevFace, prevMip);
+    }
+  }
+
   private ensureShaftResources(width: number, height: number): void {
     const hw = Math.max(1, Math.floor(width * this.tierSpec.shaftScale));
     const hh = Math.max(1, Math.floor(height * this.tierSpec.shaftScale));
@@ -406,12 +557,8 @@ export class SunVisibilityPass {
       this.shaftTarget.texture.name = 'ashfoxSunShaftsHalf';
       this.halfTexel.set(1 / hw, 1 / hh);
     }
-    if (!this.quadGeo) {
-      this.quadGeo = new THREE.PlaneGeometry(2, 2);
+    if (!this.shaftMat) {
       this.shaftCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-      const data = new Uint8Array([255, 255, 255, 255]);
-      this.fallbackDepth = new THREE.DataTexture(data, 1, 1, THREE.RGBAFormat);
-      this.fallbackDepth.needsUpdate = true;
       this.shaftMat = new THREE.ShaderMaterial({
         name: 'ashfox_sun_shafts_half',
         depthTest: false,
@@ -440,32 +587,8 @@ export class SunVisibilityPass {
       shaftQuad.frustumCulled = false;
       this.shaftScene = new THREE.Scene();
       this.shaftScene.add(shaftQuad);
-
-      this.upsampleMat = new THREE.ShaderMaterial({
-        name: 'ashfox_sun_shafts_upsample',
-        depthTest: false,
-        depthWrite: false,
-        toneMapped: false,
-        vertexShader: fullscreenVertGlsl,
-        fragmentShader: `${sunVisibilityCoreGlsl}\n${shaftUpsampleFragGlsl}`,
-        uniforms: {
-          uColorTex: { value: null },
-          uDepthTex: { value: this.fallbackDepth },
-          uShaftTex: { value: this.shaftTarget.texture },
-          uHalfTexel: { value: this.halfTexel },
-          uCameraNearFar: { value: this.nearFar },
-          uDepthRejectSigmaM: { value: SUN_VISIBILITY_DEPTH_REJECT_SIGMA_M },
-          uShaftIntensity: { value: 1 },
-        },
-      });
-      const upQuad = new THREE.Mesh(this.quadGeo, this.upsampleMat);
-      upQuad.frustumCulled = false;
-      this.upsampleScene = new THREE.Scene();
-      this.upsampleScene.add(upQuad);
     }
-    if (this.upsampleMat) {
-      this.upsampleMat.uniforms.uShaftTex!.value = this.shaftTarget.texture;
-    }
+    this.upsampleMat.uniforms.uShaftTex!.value = this.shaftTarget.texture;
   }
 
   /** Renders half-resolution volumetric light shafts reconstructed to opaque/water depth. */
@@ -481,6 +604,7 @@ export class SunVisibilityPass {
     this.ensureShaftResources(fullWidth, fullHeight);
     if (!this.shaftTarget || !this.shaftMat || !this.shaftScene || !this.shaftCam) return null;
     const p = this.uniforms.uAshfoxShaftParams.value;
+    if (options?.intensity !== undefined) this.shaftIntensity = options.intensity;
     if (options?.extinction !== undefined) p.x = options.extinction;
     if (options?.anisotropyG !== undefined) p.y = options.anisotropyG;
     if (options?.maxDistM !== undefined) p.z = options.maxDistM;
@@ -506,49 +630,10 @@ export class SunVisibilityPass {
     return this.shaftTarget;
   }
 
-  /** Composites half-res shafts onto `destination` using depth-rejecting bilateral upsampling. */
-  compositeShafts(
-    renderer: THREE.WebGLRenderer,
-    destination: THREE.WebGLRenderTarget | null,
-    colorTexture: THREE.Texture,
-    depthTexture: THREE.Texture,
-    intensity = 1,
-  ): void {
-    if (
-      !this.active ||
-      !this.shaftTarget ||
-      !this.upsampleMat ||
-      !this.upsampleScene ||
-      !this.shaftCam
-    ) {
-      return;
-    }
-    this.upsampleMat.uniforms.uColorTex!.value = colorTexture;
-    this.upsampleMat.uniforms.uDepthTex!.value = depthTexture;
-    this.upsampleMat.uniforms.uDepthRejectSigmaM!.value = this.uniforms.uAshfoxShaftParams.value.w;
-    this.upsampleMat.uniforms.uShaftIntensity!.value = intensity;
-
-    const prevTarget = renderer.getRenderTarget();
-    const prevFace = renderer.getActiveCubeFace();
-    const prevMip = renderer.getActiveMipmapLevel();
-    const prevAutoClear = renderer.autoClear;
-    try {
-      renderer.autoClear = false;
-      renderer.setRenderTarget(destination);
-      renderer.render(this.upsampleScene, this.shaftCam);
-    } finally {
-      renderer.autoClear = prevAutoClear;
-      renderer.setRenderTarget(prevTarget, prevFace, prevMip);
-    }
-  }
-
-  getShaftTarget(): THREE.WebGLRenderTarget | null {
-    return this.shaftTarget;
-  }
-
   getMetrics(): SunVisibilityMetrics {
-    const atlasBytes = this.atlasW * this.atlasH * BYTES_PER_DEPTH24;
-    const shaftBytes = this.shaftW * this.shaftH * BYTES_PER_RGBA16F;
+    const atlasBytes = this.atlasW * this.atlasH * SUN_VIS_BYTES_PER_DEPTH24;
+    const shaftBytes = this.shaftW * this.shaftH * SUN_VIS_BYTES_PER_RGBA16F;
+    const shaftDepthBytes = this.shaftDepthW * this.shaftDepthH * SUN_VIS_BYTES_PER_DEPTH24;
     return {
       tier: this.tier,
       active: this.active,
@@ -559,7 +644,8 @@ export class SunVisibilityPass {
       shaftWidth: this.shaftW,
       shaftHeight: this.shaftH,
       shaftBytes,
-      totalBytes: atlasBytes + shaftBytes,
+      shaftDepthBytes,
+      totalBytes: atlasBytes + shaftBytes + shaftDepthBytes,
       depthSyncCount: this.depthSyncCount,
       shaftRenderCount: this.shaftRenderCount,
       resizes: this.resizes,
@@ -581,24 +667,32 @@ export class SunVisibilityPass {
     this.syncedMaps.fill(null);
   }
 
+  private disposeSceneDepthCopy(): void {
+    this.shaftDepthTarget?.depthTexture?.dispose();
+    this.shaftDepthTarget?.dispose();
+    this.shaftDepthTarget = null;
+    this.shaftDepthFbo = null;
+    this.shaftDepthW = 0;
+    this.shaftDepthH = 0;
+    this.shaftDepthRenderer = null;
+  }
+
   dispose(): void {
     this.disposeAtlas();
+    this.disposeSceneDepthCopy();
     this.shaftTarget?.dispose();
     this.shaftTarget = null;
     this.shaftW = 0;
     this.shaftH = 0;
-    this.quadGeo?.dispose();
-    this.quadGeo = null;
+    this.quadGeo.dispose();
     this.shaftMat?.dispose();
     this.shaftMat = null;
-    this.upsampleMat?.dispose();
-    this.upsampleMat = null;
-    this.fallbackDepth?.dispose();
-    this.fallbackDepth = null;
+    this.upsampleMat.dispose();
+    this.fallbackDepth.dispose();
     this.shaftScene = null;
-    this.upsampleScene = null;
     this.shaftCam = null;
     this.depthSyncHook.removeFromParent();
+    this.shaftCompositeMesh.removeFromParent();
     this.syncGeo.dispose();
     this.syncMat.dispose();
     this.lastCsm = null;

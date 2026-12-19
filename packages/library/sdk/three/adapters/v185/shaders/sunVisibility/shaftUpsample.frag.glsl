@@ -1,7 +1,6 @@
 // Depth-rejecting bilateral half-to-full resolution volumetric shaft upsample (#3048 Track B).
 varying vec2 vUv;
 
-uniform sampler2D uColorTex;
 uniform sampler2D uDepthTex;
 uniform sampler2D uShaftTex;
 uniform vec2 uHalfTexel;
@@ -17,7 +16,7 @@ float ashfoxLinearViewDepth(float depthSample) {
 }
 
 void main() {
-  vec4 baseCol = texture2D(uColorTex, vUv);
+  if (uShaftIntensity <= 0.0001) discard;
   float centerDepthM = ashfoxLinearViewDepth(texture2D(uDepthTex, vUv).r);
   vec2 baseUv = floor(vUv / uHalfTexel) * uHalfTexel + uHalfTexel * 0.5;
 
@@ -33,5 +32,5 @@ void main() {
     }
   }
   vec3 shaft = wSum > 0.0001 ? acc / wSum : texture2D(uShaftTex, vUv).rgb;
-  gl_FragColor = vec4(baseCol.rgb + shaft * uShaftIntensity, baseCol.a);
+  gl_FragColor = vec4(shaft * uShaftIntensity, 0.0);
 }

@@ -5,7 +5,9 @@
  * on land and water, half-resolution volumetric light shafts, and bilateral depth-
  * rejecting upsampling. All units are SI metres, radians, seconds, and linear radiance.
  */
+import { WORLD_ATMO_TUNING } from '../atmo.ts';
 import type { LookQualityTier } from '../look.ts';
+import type { WorldAtmosphereWire } from '../worldManifest.ts';
 
 export const SUN_VISIBILITY_DEFAULT_ANGULAR_RADIUS_RAD = 0.00465;
 export const SUN_VISIBILITY_MIN_ANGULAR_RADIUS_RAD = 0.0005;
@@ -116,7 +118,7 @@ export interface SunVisibilityInput {
   readonly clockS?: number;
 }
 
-function requireBounded(name: string, value: number, min: number, max: number): number {
+function svRequireBounded(name: string, value: number, min: number, max: number): number {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
     throw new RangeError(
       `sunVisibility: '${name}' must be a finite number in [${min}, ${max}], got ${String(value)}`,
@@ -125,73 +127,73 @@ function requireBounded(name: string, value: number, min: number, max: number): 
   return value;
 }
 
-function isQualityTier(value: string): value is LookQualityTier {
+function svIsQualityTier(value: string): value is LookQualityTier {
   return Object.prototype.hasOwnProperty.call(SUN_VISIBILITY_TIERS, value);
 }
 
 /** Fail-closed validation of physical sun visibility declarations and defaults. */
 export function validateSunVisibilityConfig(input: SunVisibilityInput): SunVisibilityConfig {
-  if (!isQualityTier(input.tier)) {
+  if (!svIsQualityTier(input.tier)) {
     throw new RangeError(`sunVisibility: unknown quality tier '${input.tier}'`);
   }
   return Object.freeze({
     tier: input.tier,
-    solarAngularRadiusRad: requireBounded(
+    solarAngularRadiusRad: svRequireBounded(
       'solarAngularRadiusRad',
       input.solarAngularRadiusRad ?? SUN_VISIBILITY_DEFAULT_ANGULAR_RADIUS_RAD,
       SUN_VISIBILITY_MIN_ANGULAR_RADIUS_RAD,
       SUN_VISIBILITY_MAX_ANGULAR_RADIUS_RAD,
     ),
-    maxPenumbraM: requireBounded(
+    maxPenumbraM: svRequireBounded(
       'maxPenumbraM',
       input.maxPenumbraM ?? SUN_VISIBILITY_MAX_PENUMBRA_M,
       SUN_VISIBILITY_MIN_PENUMBRA_M,
       16,
     ),
-    shaftExtinction: requireBounded(
+    shaftExtinction: svRequireBounded(
       'shaftExtinction',
       input.shaftExtinction ?? SUN_VISIBILITY_SHAFT_EXTINCTION,
       0,
       1,
     ),
-    shaftAnisotropyG: requireBounded(
+    shaftAnisotropyG: svRequireBounded(
       'shaftAnisotropyG',
       input.shaftAnisotropyG ?? SUN_VISIBILITY_SHAFT_ANISOTROPY_G,
       -0.95,
       0.95,
     ),
-    shaftMaxDistM: requireBounded(
+    shaftMaxDistM: svRequireBounded(
       'shaftMaxDistM',
       input.shaftMaxDistM ?? SUN_VISIBILITY_SHAFT_MAX_DIST_M,
       1,
       500,
     ),
-    depthRejectSigmaM: requireBounded(
+    depthRejectSigmaM: svRequireBounded(
       'depthRejectSigmaM',
       input.depthRejectSigmaM ?? SUN_VISIBILITY_DEPTH_REJECT_SIGMA_M,
       0.001,
       10,
     ),
-    cloudAltitudeM: requireBounded(
+    cloudAltitudeM: svRequireBounded(
       'cloudAltitudeM',
       input.cloudAltitudeM ?? SUN_VISIBILITY_CLOUD_REF_ALT_M,
       SUN_VISIBILITY_CLOUD_ALT_MIN_M,
       SUN_VISIBILITY_CLOUD_ALT_MAX_M,
     ),
-    cloudCoverage: requireBounded('cloudCoverage', input.cloudCoverage ?? 0, 0, 1),
-    cloudDensity: requireBounded('cloudDensity', input.cloudDensity ?? 0, 0, 10),
-    storm: requireBounded('storm', input.storm ?? 0, 0, 1),
-    windScaleX: requireBounded('windScaleX', input.windScaleX ?? 1, -64, 64),
-    windScaleZ: requireBounded('windScaleZ', input.windScaleZ ?? 1, -64, 64),
-    clockS: requireBounded('clockS', input.clockS ?? 0, -1e7, 1e7),
+    cloudCoverage: svRequireBounded('cloudCoverage', input.cloudCoverage ?? 0, 0, 1),
+    cloudDensity: svRequireBounded('cloudDensity', input.cloudDensity ?? 0, 0, 10),
+    storm: svRequireBounded('storm', input.storm ?? 0, 0, 1),
+    windScaleX: svRequireBounded('windScaleX', input.windScaleX ?? 1, -64, 64),
+    windScaleZ: svRequireBounded('windScaleZ', input.windScaleZ ?? 1, -64, 64),
+    clockS: svRequireBounded('clockS', input.clockS ?? 0, -1e7, 1e7),
   });
 }
 
-const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
-const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
-const fract = (v: number): number => v - Math.floor(v);
-const smoothstep = (e0: number, e1: number, x: number): number => {
-  const t = clamp01((x - e0) / (e1 - e0));
+const svClamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
+const svClamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
+const svFract = (v: number): number => v - Math.floor(v);
+const svSmoothstep = (e0: number, e1: number, x: number): number => {
+  const t = svClamp01((x - e0) / (e1 - e0));
   return t * t * (3 - 2 * t);
 };
 
@@ -207,7 +209,7 @@ export function computeCascadeDepthBias(
 
 /** Linearizes orthographic shadow depth in `[0, 1]` to metres in `[nearM, farM]`. */
 export function linearizeOrthoDepth(depth01: number, nearM: number, farM: number): number {
-  return nearM + clamp01(depth01) * Math.max(farM - nearM, 0);
+  return nearM + svClamp01(depth01) * Math.max(farM - nearM, 0);
 }
 
 /** Bounded physical PCSS penumbra radius in metres from linear blocker/receiver distance and sun angle. */
@@ -218,7 +220,7 @@ export function computeLinearPenumbraMeters(
   maxPenumbraM = SUN_VISIBILITY_MAX_PENUMBRA_M,
 ): number {
   const gap = Math.max(0, receiverDistM - blockerDistM);
-  return clamp(gap * Math.tan(solarAngularRadiusRad), 0, maxPenumbraM);
+  return svClamp(gap * Math.tan(solarAngularRadiusRad), 0, maxPenumbraM);
 }
 
 /** Converts world-space penumbra radius in metres into bounded shadow-map UV radius. */
@@ -231,19 +233,19 @@ export function computeCascadePenumbraUv(
 ): number {
   const safeWidth = Math.max(orthoWidthM, 1e-3);
   const rawUv = Math.max(0, penumbraM) / safeWidth;
-  return clamp(rawUv, minTexels * texelSize, maxTexels * texelSize);
+  return svClamp(rawUv, minTexels * texelSize, maxTexels * texelSize);
 }
 
 /** Exact mirror of `ashfoxHash21` used by #3036 `worldSky.frag.glsl`. */
 export function cloudHash21(px: number, py: number): number {
-  let x = fract(px * 0.1031);
-  let y = fract(py * 0.1031);
-  let z = fract(px * 0.1031);
+  let x = svFract(px * 0.1031);
+  let y = svFract(py * 0.1031);
+  let z = svFract(px * 0.1031);
   const d = x * (y + 33.33) + y * (z + 33.33) + z * (x + 33.33);
   x += d;
   y += d;
   z += d;
-  return fract((x + y) * z);
+  return svFract((x + y) * z);
 }
 
 /** Exact mirror of `ashfoxValueNoise` used by #3036 `worldSky.frag.glsl`. */
@@ -289,7 +291,7 @@ export function computeCloudShadowUv(
   windScaleZ: number,
 ): readonly [number, number] {
   const altScale =
-    clamp(cloudAltM, SUN_VISIBILITY_CLOUD_ALT_MIN_M, SUN_VISIBILITY_CLOUD_ALT_MAX_M) /
+    svClamp(cloudAltM, SUN_VISIBILITY_CLOUD_ALT_MIN_M, SUN_VISIBILITY_CLOUD_ALT_MAX_M) /
     SUN_VISIBILITY_CLOUD_REF_ALT_M;
   const sy = Math.max(sunDir[1], 0.08);
   const dist = Math.max(0, cloudAltM - worldPos[1]) / sy;
@@ -317,7 +319,7 @@ export function computeCloudShadowTransmittance(
   windScaleZ: number,
   layerCount: number,
 ): number {
-  const s = clamp01(storm);
+  const s = svClamp01(storm);
   const effCover = coverage + (Math.max(coverage, 0.88) - coverage) * s;
   const effDensity = Math.max(density, 0) * (1 + s * 0.95);
   if (sunDir[1] <= 0.01 || effCover <= 0.001 || effDensity <= 0.001 || layerCount <= 0) {
@@ -339,7 +341,7 @@ export function computeCloudShadowTransmittance(
     windScaleZ,
   );
   const thr0 = 0.66 - effCover * 0.42;
-  const d0 = smoothstep(thr0, thr0 + 0.14, cloudFbm3(uv0[0], uv0[1]));
+  const d0 = svSmoothstep(thr0, thr0 + 0.14, cloudFbm3(uv0[0], uv0[1]));
   const a0 = 1 - Math.exp(-d0 * effDensity * 1.65);
   oneMinusA *= 1 - a0;
   if (layerCount >= 2) {
@@ -358,7 +360,7 @@ export function computeCloudShadowTransmittance(
       windScaleZ,
     );
     const thr1 = 0.69 - effCover * 0.36;
-    const d1 = smoothstep(thr1, thr1 + 0.16, cloudFbm3(uv1[0], uv1[1]));
+    const d1 = svSmoothstep(thr1, thr1 + 0.16, cloudFbm3(uv1[0], uv1[1]));
     const a1 = 1 - Math.exp(-d1 * effDensity * 1.02);
     oneMinusA *= 1 - a1;
   }
@@ -378,19 +380,19 @@ export function computeCloudShadowTransmittance(
       windScaleZ,
     );
     const thr2 = 0.72 - effCover * 0.3;
-    const d2 = smoothstep(thr2, thr2 + 0.18, cloudFbm3(uv2[0], uv2[1]));
+    const d2 = svSmoothstep(thr2, thr2 + 0.18, cloudFbm3(uv2[0], uv2[1]));
     const a2 = 1 - Math.exp(-d2 * effDensity * 0.52);
     oneMinusA *= 1 - a2;
   }
-  const horizonFade = smoothstep(0.01, 0.14, sunDir[1]);
-  const alpha = clamp(1 - oneMinusA, 0, 0.92) * horizonFade;
-  return clamp01(1 - alpha * 0.72);
+  const horizonFade = svSmoothstep(0.01, 0.14, sunDir[1]);
+  const alpha = svClamp(1 - oneMinusA, 0, 0.92) * horizonFade;
+  return svClamp01(1 - alpha * 0.72);
 }
 
 /** Normalized Henyey-Greenstein phase function for forward-scattered volumetric shafts. */
 export function computeHenyeyGreensteinPhase(cosTheta: number, g: number): number {
-  const c = clamp(cosTheta, -1, 1);
-  const gg = clamp(g, -0.95, 0.95);
+  const c = svClamp(cosTheta, -1, 1);
+  const gg = svClamp(g, -0.95, 0.95);
   const g2 = gg * gg;
   return (1 - g2) / (4 * Math.PI * Math.pow(Math.max(1 + g2 - 2 * gg * c, 1e-4), 1.5));
 }
@@ -407,7 +409,7 @@ export function computeShaftStep(
   const stepExt = Math.max(extinction, 0) * Math.max(stepLenM, 0);
   const stepTrans = Math.exp(-stepExt);
   const scatter =
-    viewTrans * clamp01(sunVis) * clamp01(cloudTrans) * Math.max(phase, 0) * (1 - stepTrans);
+    viewTrans * svClamp01(sunVis) * svClamp01(cloudTrans) * Math.max(phase, 0) * (1 - stepTrans);
   return [scatter, viewTrans * stepTrans];
 }
 
@@ -421,4 +423,113 @@ export function computeBilateralDepthWeight(
   const s = Math.max(sigmaM, 1e-4);
   const r = diff / s;
   return Math.exp(-r * r * 0.5);
+}
+
+interface SunVisibilityWeatherInput {
+  readonly windSpeedMps?: number;
+  readonly windDirX?: number;
+  readonly windDirZ?: number;
+  readonly rainIntensity?: number;
+  readonly clockS?: number;
+}
+
+interface SunVisibilityCompileOptions {
+  readonly solarAngularRadiusRad?: number;
+  readonly maxPenumbraM?: number;
+  readonly shaftExtinction?: number;
+  readonly shaftAnisotropyG?: number;
+  readonly shaftMaxDistM?: number;
+  readonly depthRejectSigmaM?: number;
+  readonly storm?: number;
+}
+
+interface SunVisibilityIr {
+  readonly config: SunVisibilityConfig;
+  readonly tierSpec: SunVisibilityTierSpec;
+  readonly sunElevationDeg: number;
+  readonly sunAzimuthDeg: number;
+  readonly sunDir: readonly [number, number, number];
+  readonly sunKeyRgb: readonly [number, number, number];
+}
+
+function svRequireFinite(name: string, value: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new RangeError(`sunVisibility IR: '${name}' must be finite, got ${String(value)}`);
+  }
+  return value;
+}
+
+function svSunDirectionFromAngles(azDeg: number, elDeg: number): readonly [number, number, number] {
+  const az = (svRequireFinite('sunAzimuthDeg', azDeg) * Math.PI) / 180;
+  const el = (svRequireFinite('sunElevationDeg', elDeg) * Math.PI) / 180;
+  const cosEl = Math.cos(el);
+  const x = Math.sin(az) * cosEl;
+  const y = Math.sin(el);
+  const z = Math.cos(az) * cosEl;
+  const len = Math.hypot(x, y, z) || 1;
+  return Object.freeze([x / len, y / len, z / len] as const);
+}
+
+/** Compiles validated atmosphere + weather declarations into deterministic `SunVisibilityIr`. */
+export function compileSunVisibilityIr(
+  atmosphere: WorldAtmosphereWire | undefined | null,
+  weather: SunVisibilityWeatherInput | undefined | null,
+  tier: LookQualityTier,
+  options?: SunVisibilityCompileOptions,
+): SunVisibilityIr {
+  const sunElevationDeg = svRequireFinite(
+    'sunElevationDeg',
+    atmosphere?.sunElevationDeg ?? WORLD_ATMO_TUNING.fallbackSunElevationDeg,
+  );
+  const sunAzimuthDeg = svRequireFinite(
+    'sunAzimuthDeg',
+    atmosphere?.sunAzimuthDeg ?? WORLD_ATMO_TUNING.fallbackSunAzimuthDeg,
+  );
+  const rawKey = atmosphere?.sunKeyRgb ?? WORLD_ATMO_TUNING.defaultSunKeyRgb;
+  const sunKeyRgb: readonly [number, number, number] = Object.freeze([
+    svRequireFinite('sunKeyRgb[0]', rawKey[0]),
+    svRequireFinite('sunKeyRgb[1]', rawKey[1]),
+    svRequireFinite('sunKeyRgb[2]', rawKey[2]),
+  ]);
+  const windSpeed = svRequireFinite('windSpeedMps', weather?.windSpeedMps ?? 2.5);
+  const windDirX = svRequireFinite('windDirX', weather?.windDirX ?? SUN_VISIBILITY_WIND_BASE_DIR_X);
+  const windDirZ = svRequireFinite('windDirZ', weather?.windDirZ ?? SUN_VISIBILITY_WIND_BASE_DIR_Z);
+  const refSpeed = 2.5;
+  const windScaleX =
+    windDirX !== 0 ? (windDirX / SUN_VISIBILITY_WIND_BASE_DIR_X) * (windSpeed / refSpeed) : 0;
+  const windScaleZ =
+    windDirZ !== 0 ? (windDirZ / SUN_VISIBILITY_WIND_BASE_DIR_Z) * (windSpeed / refSpeed) : 0;
+  const rain = svRequireFinite('rainIntensity', weather?.rainIntensity ?? 0);
+  const storm = options?.storm ?? Math.min(1, Math.max(0, rain));
+  const fogDensity = svRequireFinite(
+    'fogDensity',
+    atmosphere?.fogDensity ?? WORLD_ATMO_TUNING.fallbackFogDensity,
+  );
+  const config = validateSunVisibilityConfig({
+    tier,
+    solarAngularRadiusRad:
+      options?.solarAngularRadiusRad ?? SUN_VISIBILITY_DEFAULT_ANGULAR_RADIUS_RAD,
+    maxPenumbraM: options?.maxPenumbraM ?? SUN_VISIBILITY_MAX_PENUMBRA_M,
+    shaftExtinction:
+      options?.shaftExtinction ??
+      Math.min(1, Math.max(SUN_VISIBILITY_SHAFT_EXTINCTION, fogDensity * 2)),
+    shaftAnisotropyG: options?.shaftAnisotropyG ?? SUN_VISIBILITY_SHAFT_ANISOTROPY_G,
+    shaftMaxDistM: options?.shaftMaxDistM ?? SUN_VISIBILITY_SHAFT_MAX_DIST_M,
+    depthRejectSigmaM: options?.depthRejectSigmaM ?? SUN_VISIBILITY_DEPTH_REJECT_SIGMA_M,
+    cloudAltitudeM: atmosphere?.clouds.altitude ?? WORLD_ATMO_TUNING.defaultCloudAltitude,
+    cloudCoverage: atmosphere?.clouds.coverage ?? WORLD_ATMO_TUNING.defaultCloudCoverage,
+    cloudDensity: atmosphere?.clouds.density ?? WORLD_ATMO_TUNING.defaultCloudDensity,
+    storm,
+    windScaleX,
+    windScaleZ,
+    clockS: weather?.clockS ?? 0,
+  });
+  return Object.freeze({
+    config,
+    tierSpec: SUN_VISIBILITY_TIERS[config.tier],
+    sunElevationDeg,
+    sunAzimuthDeg,
+    sunDir: svSunDirectionFromAngles(sunAzimuthDeg, sunElevationDeg),
+    sunKeyRgb,
+  });
 }

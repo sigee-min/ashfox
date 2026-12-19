@@ -5,19 +5,9 @@ import {
   LOOK_QUALITY_TIERS,
   type LookQualityTier,
 } from '../../../../packages/library/sdk/spec/look';
-import {
-  computeBilateralDepthWeight,
-  computeCascadeDepthBias,
-  computeCascadePenumbraUv,
-  computeCloudShadowTransmittance,
-  computeHenyeyGreensteinPhase,
-  computeLinearPenumbraMeters,
-  computeShaftStep,
-  validateSunVisibilityConfig,
-} from '../../../../packages/library/sdk/spec/sunVisibility/index';
+import * as sv from '../../../../packages/library/sdk/spec/sunVisibility/index';
 import sunVisVectors from '../../../../packages/library/sdk/spec/sunVisibility/vectors.json';
 import { emitSunVisibilityShader } from '../../../../packages/library/sdk/shader-core/sunVisibility/emit';
-import { compileSunVisibilityIr } from '../../src/sdk/sunVisibility/index';
 import type { AshfoxWorldManifest } from '../../../../packages/library/sdk/three/core/worldTypes';
 import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
@@ -234,88 +224,77 @@ registerTest(
         tier,
       );
     }
-    assert.throws(() => validateSunVisibilityConfig({ tier: 'bogus' }));
-    assert.throws(() => validateSunVisibilityConfig({ tier: 'high', solarAngularRadiusRad: NaN }));
-    const ir = compileSunVisibilityIr(undefined, undefined, 'high');
-    assert.equal(ir.tierSpec.blockerTaps, 8);
-    for (const p of sunVisVectors.penumbra)
-      assert.ok(
-        Math.abs(
-          computeLinearPenumbraMeters(p.blockerM, p.receiverM, p.angularRadiusRad, p.maxM) -
-            p.expectedM,
-        ) < 1e-5,
+    assert.throws(() => sv.validateSunVisibilityConfig({ tier: 'bogus' }));
+    assert.throws(() =>
+      sv.validateSunVisibilityConfig({ tier: 'high', solarAngularRadiusRad: NaN }),
+    );
+    assert.equal(sv.compileSunVisibilityIr(undefined, undefined, 'high').tierSpec.blockerTaps, 8);
+    const near = (a: number, b: number, label: string) =>
+      assert.ok(Math.abs(a - b) < 1e-5, `${label}: ${a} vs ${b}`);
+    const V = sunVisVectors;
+    for (const p of V.penumbra)
+      near(
+        sv.computeLinearPenumbraMeters(p.blockerM, p.receiverM, p.angularRadiusRad, p.maxM),
+        p.expectedM,
         p.label,
       );
-    for (const b of sunVisVectors.bias)
-      assert.ok(
-        Math.abs(computeCascadeDepthBias(b.texelWidthM, b.depthSpanM) - b.expected) < 1e-5,
-        b.label,
-      );
-    for (const u of sunVisVectors.penumbraUv)
-      assert.ok(
-        Math.abs(
-          computeCascadePenumbraUv(
-            u.penumbraM,
-            u.orthoWidthM,
-            u.texelSize,
-            u.minTexels,
-            u.maxTexels,
-          ) - u.expected,
-        ) < 1e-5,
+    for (const b of V.bias)
+      near(sv.computeCascadeDepthBias(b.texelWidthM, b.depthSpanM), b.expected, b.label);
+    for (const u of V.penumbraUv)
+      near(
+        sv.computeCascadePenumbraUv(
+          u.penumbraM,
+          u.orthoWidthM,
+          u.texelSize,
+          u.minTexels,
+          u.maxTexels,
+        ),
+        u.expected,
         u.label,
       );
-    for (const c of sunVisVectors.clouds)
-      assert.ok(
-        Math.abs(
-          computeCloudShadowTransmittance(
-            c.pos as [number, number, number],
-            c.sunDir as [number, number, number],
-            c.altM,
-            c.cover,
-            c.density,
-            c.storm,
-            c.clockS,
-            c.wind[0]!,
-            c.wind[1]!,
-            c.layers,
-          ) - c.expected,
-        ) < 1e-5,
+    for (const c of V.clouds) {
+      const { pos: p3, sunDir: s3, wind: wd } = c;
+      near(
+        sv.computeCloudShadowTransmittance(
+          p3 as [number, number, number],
+          s3 as [number, number, number],
+          c.altM,
+          c.cover,
+          c.density,
+          c.storm,
+          c.clockS,
+          wd[0]!,
+          wd[1]!,
+          c.layers,
+        ),
+        c.expected,
         c.label,
       );
-    for (const s of sunVisVectors.shafts) {
-      const ph = computeHenyeyGreensteinPhase(s.cosTheta, s.g);
-      const [ds, nt] = computeShaftStep(s.sunVis, s.cloudTrans, ph, s.ext, s.stepM, s.viewTrans);
-      assert.ok(
-        Math.abs(ph - s.phase) < 1e-5 &&
-          Math.abs(ds - s.dScatter) < 1e-5 &&
-          Math.abs(nt - s.nextTrans) < 1e-5,
-        s.label,
-      );
     }
-    for (const w of sunVisVectors.bilateral)
-      assert.ok(
-        Math.abs(computeBilateralDepthWeight(w.centerM, w.sampleM, w.sigmaM) - w.expected) < 1e-5,
-        w.label,
-      );
-    const repo = path.resolve(__dirname, '../../../..');
+    for (const s of V.shafts) {
+      const ph = sv.computeHenyeyGreensteinPhase(s.cosTheta, s.g);
+      const [ds, nt] = sv.computeShaftStep(s.sunVis, s.cloudTrans, ph, s.ext, s.stepM, s.viewTrans);
+      near(ph, s.phase, s.label);
+      near(ds, s.dScatter, s.label);
+      near(nt, s.nextTrans, s.label);
+    }
+    for (const w of V.bilateral)
+      near(sv.computeBilateralDepthWeight(w.centerM, w.sampleM, w.sigmaM), w.expected, w.label);
+    const sdk = path.resolve(__dirname, '../../../../packages/library/sdk');
     const core = fs.readFileSync(
-      path.join(repo, 'packages/library/sdk/shader-core/sunVisibility/sunVisibility.core.glsl'),
+      path.join(sdk, 'shader-core/sunVisibility/sunVisibility.core.glsl'),
       'utf8',
     );
     for (const [d, rel] of [
-      ['glsl', 'packages/library/sdk/three/adapters/v185/shaders/sunVisibility/sunVisibility.glsl'],
-      [
-        'gdshader',
-        'packages/library/sdk/godot/adapters/v4/shaders/sunVisibility/sun_visibility.gdshaderinc',
-      ],
-      ['hlsl', 'packages/library/sdk/unity/adapters/v6/shaders/sunVisibility/SunVisibility.hlsl'],
-    ] as const) {
+      ['glsl', 'three/adapters/v185/shaders/sunVisibility/sunVisibility.glsl'],
+      ['gdshader', 'godot/adapters/v4/shaders/sunVisibility/sun_visibility.glsl'],
+      ['hlsl', 'unity/adapters/v6/shaders/sunVisibility/SunVisibility.hlsl'],
+    ] as const)
       assert.equal(
-        fs.readFileSync(path.join(repo, rel), 'utf8'),
+        fs.readFileSync(path.join(sdk, rel), 'utf8'),
         emitSunVisibilityShader(core, d),
         rel,
       );
-    }
     console.log('csmstream: real WebGL2 multi-tier shadows & post verified');
   })(),
 );

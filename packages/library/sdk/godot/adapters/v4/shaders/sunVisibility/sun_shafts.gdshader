@@ -2,7 +2,7 @@ shader_type canvas_item;
 render_mode unshaded;
 
 // Half-resolution volumetric light shafts and bilateral depth-rejecting upsample (#3048 Track B).
-#include "sun_visibility.gdshaderinc"
+#include "sun_visibility.glsl"
 
 uniform sampler2D depth_tex : filter_nearest;
 uniform sampler2D sun_depth_atlas : filter_nearest;

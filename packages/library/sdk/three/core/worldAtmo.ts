@@ -11,6 +11,7 @@ import {
 import type { WorldAtmosphereWire } from '../../spec/worldManifest';
 import { threeAdapter, type ThreeCsm, type ThreeSkyEnvironmentBaker } from './adapter';
 import { getWorldLighting } from './worldLights';
+import { SunVisibilityPass } from './sunVisibility/index';
 import { WorldCascades } from './worldCascades';
 import { WorldFrameClock } from './worldFrame';
 import {
@@ -203,288 +204,7 @@ const CSM_SHADOW_BIAS = -0.00035;
 const CSM_SHADOW_NORMAL_BIAS = 0.045;
 const CSM_SHADOW_RADIUS = 2.0;
 const SUN_DAY_BASE = 2.97;
-const SUN_VIS_MAX_CASCADES = 4;
-const SUN_VIS_DEFAULT_ANGULAR_RADIUS_RAD = 0.00465;
-const SUN_VIS_MAX_PENUMBRA_M = 2.5;
-const SUN_VIS_MIN_PENUMBRA_TEXELS = 0.65;
-const SUN_VIS_SHAFT_EXTINCTION = 0.008;
-const SUN_VIS_SHAFT_ANISOTROPY_G = 0.72;
-const SUN_VIS_SHAFT_MAX_DIST_M = 140;
-const SUN_VIS_DEPTH_REJECT_SIGMA_M = 0.35;
 
-const SUN_VIS_TIER_BUDGETS: Readonly<
-  Record<LookQualityTier, readonly [number, number, number, number, number]>
-> = Object.freeze({
-  // [blockerTaps, filterTaps, shaftSteps, maxPenumbraTexels, cloudLayers]
-  balanced: [4, 8, 8, 6, 2],
-  high: [8, 12, 12, 8, 2],
-  ultra: [12, 16, 16, 12, 3],
-  mobile: [0, 0, 0, 0, 1],
-});
-
-function createSunDepthUniforms(tier: LookQualityTier) {
-  const [blockerTaps, filterTaps, shaftSteps, maxPenTexels, cloudLayers] =
-    SUN_VIS_TIER_BUDGETS[tier];
-  return {
-    cloudLayers,
-    uniforms: {
-      uAshfoxSunDepthAtlas: { value: null as THREE.Texture | null },
-      uAshfoxSunVisReady: { value: 0 },
-      uAshfoxSunVisTier: { value: new THREE.Vector4(blockerTaps, filterTaps, shaftSteps, 1) },
-      uAshfoxSunVisParams: {
-        value: new THREE.Vector4(
-          SUN_VIS_DEFAULT_ANGULAR_RADIUS_RAD,
-          SUN_VIS_MAX_PENUMBRA_M,
-          SUN_VIS_MIN_PENUMBRA_TEXELS,
-          maxPenTexels,
-        ),
-      },
-      uAshfoxCascadeOrtho: {
-        value: Array.from(
-          { length: SUN_VIS_MAX_CASCADES },
-          () => new THREE.Vector4(40, 40, 0.5, 400),
-        ),
-      },
-      uAshfoxCascadeSplits: { value: new THREE.Vector4(32, 90, 160, 220) },
-      uAshfoxCloudShadow: { value: new THREE.Vector4(220, 0, 0, 0) },
-      uAshfoxCloudWind: { value: new THREE.Vector4(1, 1, 0, cloudLayers) },
-      uAshfoxSunVisDir: { value: new THREE.Vector4(0, 1, 0, 1) },
-      uAshfoxSunVisSunColor: { value: new THREE.Color(1, 1, 1) },
-      uAshfoxShaftParams: {
-        value: new THREE.Vector4(
-          SUN_VIS_SHAFT_EXTINCTION,
-          SUN_VIS_SHAFT_ANISOTROPY_G,
-          SUN_VIS_SHAFT_MAX_DIST_M,
-          SUN_VIS_DEPTH_REJECT_SIGMA_M,
-        ),
-      },
-    },
-  };
-}
-
-/** Preallocated non-compare raw cascade depth atlas for linear PCSS blocker search. */
-function createSunDepthAtlas(tier: LookQualityTier) {
-  const active = tier !== 'mobile';
-  const { uniforms, cloudLayers } = createSunDepthUniforms(tier);
-  let atlasTarget: THREE.WebGLRenderTarget | null = null;
-  let atlasFbo: WebGLFramebuffer | null = null;
-  let atlasTileSize = 0;
-  let atlasCascades = 0;
-  let boundRenderer: THREE.WebGLRenderer | null = null;
-  let syncedOnce = false;
-  let pendingDirtyMask = 0b1111;
-  let lastCsm: ThreeCsm | null = null;
-  const syncedMaps: (THREE.RenderTarget | null)[] = Array.from(
-    { length: SUN_VIS_MAX_CASCADES },
-    () => null,
-  );
-  const verifiedSrcMaps = new WeakSet<THREE.RenderTarget>();
-  const syncGeo = new THREE.BufferGeometry();
-  syncGeo.setAttribute(
-    'position',
-    new THREE.BufferAttribute(new Float32Array([0, 0, 0, 0, 0, 0, 0, 0, 0]), 3),
-  );
-  syncGeo.setDrawRange(0, 0);
-  const syncMat = new THREE.MeshBasicMaterial({
-    colorWrite: false,
-    depthWrite: false,
-    depthTest: false,
-  });
-  const hook = new THREE.Mesh(syncGeo, syncMat);
-  hook.name = 'ashfoxSunDepthSync';
-  hook.frustumCulled = false;
-  hook.castShadow = false;
-  hook.receiveShadow = false;
-  hook.renderOrder = -1000;
-  hook.userData = { ashfoxRole: 'vfx' };
-  hook.visible = active;
-
-  const disposeAtlas = (): void => {
-    uniforms.uAshfoxSunDepthAtlas.value = null;
-    uniforms.uAshfoxSunVisReady.value = 0;
-    atlasTarget?.depthTexture?.dispose();
-    atlasTarget?.dispose();
-    atlasTarget = null;
-    atlasFbo = null;
-    atlasTileSize = 0;
-    atlasCascades = 0;
-    syncedOnce = false;
-    syncedMaps.fill(null);
-  };
-
-  const ensureAtlas = (renderer: THREE.WebGLRenderer, csm: ThreeCsm): void => {
-    if (!active) return;
-    const cascades = Math.min(SUN_VIS_MAX_CASCADES, Math.max(1, csm.lights.length));
-    const tileSize = Math.max(128, Math.floor(csm.shadowMapSize * 0.5));
-    if (
-      atlasTarget &&
-      boundRenderer === renderer &&
-      atlasTileSize === tileSize &&
-      atlasCascades === cascades
-    ) {
-      return;
-    }
-    disposeAtlas();
-    boundRenderer = renderer;
-    atlasTileSize = tileSize;
-    atlasCascades = cascades;
-    const depthTex = new THREE.DepthTexture(tileSize * cascades, tileSize, THREE.UnsignedIntType);
-    depthTex.name = 'ashfoxSunDepthAtlas';
-    depthTex.format = THREE.DepthFormat;
-    depthTex.compareFunction = null;
-    depthTex.minFilter = THREE.NearestFilter;
-    depthTex.magFilter = THREE.NearestFilter;
-    depthTex.wrapS = THREE.ClampToEdgeWrapping;
-    depthTex.wrapT = THREE.ClampToEdgeWrapping;
-    atlasTarget = new THREE.WebGLRenderTarget(tileSize * cascades, tileSize, {
-      minFilter: THREE.NearestFilter,
-      magFilter: THREE.NearestFilter,
-      format: THREE.RGBAFormat,
-      type: THREE.UnsignedByteType,
-      depthBuffer: true,
-      stencilBuffer: false,
-      generateMipmaps: false,
-      depthTexture: depthTex,
-    });
-    const gl = renderer.getContext() as WebGL2RenderingContext;
-    const prevTarget = renderer.getRenderTarget();
-    const prevFace = renderer.getActiveCubeFace();
-    const prevMip = renderer.getActiveMipmapLevel();
-    try {
-      renderer.setRenderTarget(atlasTarget);
-      atlasFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) atlasFbo = null;
-      else gl.clearBufferfv(gl.DEPTH, 0, [1.0]);
-    } finally {
-      renderer.setRenderTarget(prevTarget, prevFace, prevMip);
-    }
-    uniforms.uAshfoxSunDepthAtlas.value = depthTex;
-    uniforms.uAshfoxSunVisTier.value.w = cascades;
-    pendingDirtyMask = (1 << cascades) - 1;
-  };
-
-  const syncDepth = (renderer: THREE.WebGLRenderer, csm: ThreeCsm, dirtyMask: number): void => {
-    if (!active) return;
-    ensureAtlas(renderer, csm);
-    if (!atlasFbo || !atlasTarget) return;
-    const gl = renderer.getContext() as WebGL2RenderingContext;
-    if (typeof gl.blitFramebuffer !== 'function') return;
-    const count = Math.min(SUN_VIS_MAX_CASCADES, csm.lights.length, atlasCascades);
-    let synced = 0;
-    const prevTarget = renderer.getRenderTarget();
-    const prevFace = renderer.getActiveCubeFace();
-    const prevMip = renderer.getActiveMipmapLevel();
-    const prevRead = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-    const prevDraw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-    try {
-      for (let i = 0; i < count; i++) {
-        const srcMap = csm.lights[i]!.shadow.map;
-        if (!(srcMap instanceof THREE.WebGLRenderTarget)) continue;
-        if (syncedOnce && syncedMaps[i] === srcMap && (dirtyMask & (1 << i)) === 0) continue;
-        renderer.setRenderTarget(srcMap);
-        const srcFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-        if (!srcFbo) continue;
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, srcFbo);
-        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, atlasFbo);
-        let ready = verifiedSrcMaps.has(srcMap);
-        if (!ready) {
-          ready = gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
-          if (ready) verifiedSrcMaps.add(srcMap);
-        }
-        if (ready) {
-          const dstX = i * atlasTileSize;
-          gl.blitFramebuffer(
-            0,
-            0,
-            srcMap.width,
-            srcMap.height,
-            dstX,
-            0,
-            dstX + atlasTileSize,
-            atlasTileSize,
-            gl.DEPTH_BUFFER_BIT,
-            gl.NEAREST,
-          );
-          syncedMaps[i] = srcMap;
-          synced += 1;
-        }
-      }
-    } finally {
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, prevRead);
-      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, prevDraw);
-      renderer.setRenderTarget(prevTarget, prevFace, prevMip);
-    }
-    if (synced > 0) {
-      syncedOnce = true;
-      uniforms.uAshfoxSunVisReady.value = 1;
-    }
-  };
-
-  hook.onBeforeRender = (r) => {
-    if (!active || !lastCsm) return;
-    syncDepth(r, lastCsm, pendingDirtyMask);
-    pendingDirtyMask = 0;
-  };
-
-  const updateUniforms = (
-    csm: ThreeCsm | null,
-    dirtyMask: number,
-    sunDir: THREE.Vector3,
-    sunColor: THREE.Color,
-    sunIntensity: number,
-    altM: number,
-    cover: number,
-    density: number,
-    storm: number,
-    clockS: number,
-    windBoost: number,
-    renderer?: THREE.WebGLRenderer,
-  ): void => {
-    lastCsm = csm;
-    uniforms.uAshfoxCloudShadow.value.set(altM, cover, density, clockS);
-    uniforms.uAshfoxCloudWind.value.set(windBoost, windBoost, storm, cloudLayers);
-    const daylightGate = Math.min(1, Math.max(0, (sunDir.y + 0.04) / 0.16));
-    uniforms.uAshfoxSunVisDir.value.set(sunDir.x, sunDir.y, sunDir.z, daylightGate);
-    uniforms.uAshfoxSunVisSunColor.value.copy(sunColor).multiplyScalar(Math.max(0, sunIntensity));
-    if (!active || !csm) return;
-    if (renderer) ensureAtlas(renderer, csm);
-    const count = Math.min(SUN_VIS_MAX_CASCADES, csm.lights.length);
-    uniforms.uAshfoxSunVisTier.value.w = count;
-    const splits = uniforms.uAshfoxCascadeSplits.value;
-    const s = [splits.x, splits.y, splits.z, splits.w];
-    for (let i = 0; i < count; i++) {
-      const cam = csm.lights[i]!.shadow.camera;
-      uniforms.uAshfoxCascadeOrtho.value[i]!.set(
-        Math.abs(cam.right - cam.left),
-        Math.abs(cam.top - cam.bottom),
-        cam.near,
-        cam.far,
-      );
-      const frac = csm.breaks[i];
-      if (typeof frac === 'number') s[i] = frac * csm.maxFar;
-    }
-    splits.set(s[0]!, s[1]!, s[2]!, s[3]!);
-    pendingDirtyMask |= dirtyMask | (syncedOnce ? 0 : (1 << count) - 1);
-  };
-
-  return {
-    uniforms,
-    cloudLayers,
-    attachToGroup(group: THREE.Group): void {
-      if (hook.parent !== group) group.add(hook);
-    },
-    ensureAtlas,
-    update: updateUniforms,
-    dispose(): void {
-      disposeAtlas();
-      hook.removeFromParent();
-      syncGeo.dispose();
-      syncMat.dispose();
-      lastCsm = null;
-      boundRenderer = null;
-    },
-  };
-}
 export interface AshfoxAerialUniforms {
   readonly uAerialHorizonBase: { value: THREE.Vector3 };
   readonly uAerialHorizonRayleigh: { value: THREE.Vector3 };
@@ -615,7 +335,8 @@ export function createAshfoxWorldAtmosphere(
   const tier: LookQualityTier = options?.quality ?? 'balanced';
   const qualitySpec: LookQualitySpec = LOOK_QUALITY_TIERS[tier];
   const aerial = createAerialUniforms(tuning);
-  const sunVis = createSunDepthAtlas(tier);
+  let skyVisibleRef: THREE.Mesh | null = null;
+  const sunVis = new SunVisibilityPass(tier, () => Boolean(skyVisibleRef?.visible));
   const worldMaterialAerial = { ...aerial, ...sunVis.uniforms };
   const skyU = {
     uZenith: uVal(new THREE.Color(tuning.fallbackSkyColor)),
@@ -656,6 +377,7 @@ export function createAshfoxWorldAtmosphere(
   sky.name = 'ashfoxWorldSky';
   sky.frustumCulled = false;
   sky.renderOrder = 900;
+  skyVisibleRef = sky;
   const hemi = new THREE.HemisphereLight('#bcd6f5', tuning.hemiGroundCoolHex, tuning.hemiDayBase);
   hemi.name = 'ashfoxWorldSkyFill';
   const group = new THREE.Group();
@@ -755,18 +477,23 @@ export function createAshfoxWorldAtmosphere(
   const cascades = new WorldCascades();
   const syncSunVisibility = (): void => {
     const wet = wetness.getState();
-    sunVis.update(
+    const windScale = 1 + wet.rainIntensity * 2;
+    sunVis.updateFromAtmosphere(
       csm,
       cascades.getDirtyMask(),
       sunDir,
       sunColor,
       sunIntensity,
-      skyU.uCloudAltitude.value,
-      skyU.uCloudCover.value,
-      skyU.uCloudDensity.value,
-      skyU.uRainHaze.value,
-      skyU.uTime.value,
-      1 + wet.rainIntensity * 2,
+      {
+        altitudeM: skyU.uCloudAltitude.value,
+        coverage: skyU.uCloudCover.value,
+        density: skyU.uCloudDensity.value,
+        storm: skyU.uRainHaze.value,
+        clockS: skyU.uTime.value,
+        windScaleX: windScale,
+        windScaleZ: windScale,
+        cloudLayers: sunVis.tierSpec.cloudLayers,
+      },
       renderer,
     );
   };
