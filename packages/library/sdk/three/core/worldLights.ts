@@ -442,10 +442,7 @@ export function createWorldLighting(
           );
           if (!targetSlot) continue;
           const displaced = targetSlot.source;
-          const displacedEntry =
-            displaced && !isShadowEligible(displaced)
-              ? findRankedLight(nearby, displaced)
-              : undefined;
+          const displacedEntry = displaced ? findRankedLight(nearby, displaced) : undefined;
           const displacedPower = targetSlot.power;
           const prevPower = existing ? existing.power : 0;
           pointShadows.replaceSource(targetSlot.light);
