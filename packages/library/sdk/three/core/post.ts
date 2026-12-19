@@ -28,7 +28,9 @@ import {
   type PostPassFlags,
 } from '../../spec/post';
 import postGlsl from '../adapters/v185/shaders/post.glsl';
+import type { ThreeCsm } from './adapter';
 import { parseGlslSections } from './glslSections';
+import type { Phase2ProducerBundle } from './temporalCamera/frameBindings';
 import { isWorldWaterMesh } from './worldWaterMount';
 
 export interface PostRenderOptions {
@@ -51,6 +53,9 @@ export interface PostRenderOptions {
   readonly debugView?: PostDebugView;
   readonly indirectShare?: number;
   readonly transparent?: boolean;
+  readonly producers?: Phase2ProducerBundle;
+  readonly csm?: ThreeCsm | null;
+  readonly shaftIntensity?: number;
 }
 
 export interface PostFrameStats {
@@ -217,6 +222,7 @@ export class AshfoxPostGraph {
   private readonly compositeMat: THREE.ShaderMaterial;
 
   private sceneTarget?: THREE.WebGLRenderTarget;
+  private shaftTarget?: THREE.WebGLRenderTarget;
   private gbufferTarget?: THREE.WebGLRenderTarget;
   private gtaoA?: THREE.WebGLRenderTarget;
   private gtaoB?: THREE.WebGLRenderTarget;
@@ -245,6 +251,7 @@ export class AshfoxPostGraph {
   private targetAllocations = 0;
   private lastScene?: THREE.Scene;
   private lastWorldKey?: string;
+  private lastProducers?: Phase2ProducerBundle;
   private prevWindTime = 0;
   private prevWaveTime = 0;
   private disposed = false;
@@ -254,6 +261,10 @@ export class AshfoxPostGraph {
   private readonly swappedMeshes: THREE.Mesh[] = [];
   private readonly savedMats: (THREE.Material | THREE.Material[])[] = [];
   private readonly hiddenObjects: THREE.Object3D[] = [];
+  private readonly waterMeshesTmp: THREE.Mesh[] = [];
+  private readonly waterSetTmp = new Set<THREE.Object3D>();
+  private readonly waterMatsTmp: THREE.ShaderMaterial[] = [];
+  private readonly waterHiddenTmp: THREE.Object3D[] = [];
   private readonly uiObjects: THREE.Object3D[] = [];
   private readonly uiKeep = new Set<THREE.Object3D>();
   private readonly uiRoots = new Set<THREE.Object3D>();
@@ -432,6 +443,7 @@ export class AshfoxPostGraph {
   setTier(tier: LookQualityTier): void {
     if (this.tier === tier) return;
     this.tier = tier;
+    this.lastProducers?.onInvalidate();
     this.releaseTargets();
     this.resetHistory();
   }
@@ -464,6 +476,7 @@ export class AshfoxPostGraph {
 
   private releaseTargets(): void {
     this.sceneTarget?.dispose();
+    this.shaftTarget?.dispose();
     this.gbufferTarget?.dispose();
     this.gtaoA?.dispose();
     this.gtaoB?.dispose();
@@ -478,6 +491,7 @@ export class AshfoxPostGraph {
     for (const t of this.bloomDown) t.dispose();
     for (const t of this.bloomUp) t.dispose();
     this.sceneTarget = undefined;
+    this.shaftTarget = undefined;
     this.gbufferTarget = undefined;
     this.gtaoA = undefined;
     this.gtaoB = undefined;
@@ -803,6 +817,7 @@ export class AshfoxPostGraph {
   }
 
   private runAutoExposure(
+    sceneColorTex: THREE.Texture,
     useAutoExposure: boolean,
     manualEv: number,
     dtSeconds: number,
@@ -814,7 +829,7 @@ export class AshfoxPostGraph {
     const writeExp = this.exposureRead === 0 ? this.exposureB! : this.exposureA!;
     let passes = 0;
     const lu = this.lumaInitMat.uniforms as Record<string, UniformValue>;
-    lu.uSceneColorTex!.value = this.sceneTarget!.texture;
+    lu.uSceneColorTex!.value = sceneColorTex;
     lu.uMinLum!.value = aeConfig.minLuminance;
     lu.uMaxLum!.value = aeConfig.maxLuminance;
     lu.uVignetteWeight!.value = aeConfig.vignetteWeight;
@@ -926,8 +941,14 @@ export class AshfoxPostGraph {
       this.lastValidEv = ev;
     }
 
+    const producers =
+      options?.producers ??
+      (scene.userData as { __ashfoxPhase2Producers?: Phase2ProducerBundle })
+        .__ashfoxPhase2Producers;
+    const producerChanged = this.lastProducers !== producers;
     const resized = this.width !== width || this.height !== height;
     const worldChanged =
+      producerChanged ||
       (this.lastScene !== undefined && this.lastScene !== scene) ||
       (this.lastWorldKey !== undefined &&
         options?.worldKey !== undefined &&
@@ -976,6 +997,8 @@ export class AshfoxPostGraph {
       this.historyHasData = false;
       this.taaHistoryHasData = false;
       this.exposureHasData = false;
+      this.lastProducers?.onInvalidate();
+      producers?.onInvalidate();
     }
     if (!spec.enabled || !useSsr) this.historyHasData = false;
     if (!spec.enabled || !useTaa) this.taaHistoryHasData = false;
@@ -1015,22 +1038,84 @@ export class AshfoxPostGraph {
     let gbufferSwaps = 0;
 
     try {
-      // 1. Main linear HDR scene pass (preserving alpha for UI/transparent captures).
-      this.renderer.setRenderTarget(this.sceneTarget!);
-      if (options?.transparent) {
-        const prevAlpha = this.renderer.getClearAlpha();
-        this.renderer.getClearColor(this.clearColorTmp);
+      // 0. Update Phase 2 GI & sun visibility producers before the opaque scene pass.
+      if (producers && !producers.isDisposed()) {
+        producers.syncGi(scene);
+        producers.syncSun(this.renderer, scene, options?.csm ?? null);
+      }
+
+      // 1. Main linear HDR scene pass (snapshot opaque color+depth before water when depthSurface is active).
+      this.waterMeshesTmp.length = 0;
+      this.waterSetTmp.clear();
+      this.waterMatsTmp.length = 0;
+      this.waterHiddenTmp.length = 0;
+      if (
+        producers?.depthSurface &&
+        !producers.isDisposed() &&
+        spec.enabled &&
+        !options?.transparent
+      ) {
+        scene.traverse((obj) => {
+          if (!obj.visible || !isWorldWaterMesh(obj)) return;
+          this.waterMeshesTmp.push(obj);
+          this.waterSetTmp.add(obj);
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const mat of mats) {
+            if (mat instanceof THREE.ShaderMaterial && !this.waterMatsTmp.includes(mat)) {
+              this.waterMatsTmp.push(mat);
+            }
+          }
+        });
+      }
+      if (producers?.depthSurface && this.waterMeshesTmp.length > 0) {
+        const ds = producers.depthSurface;
+        ds.ensureSize(width, height);
+        ds.capture(this.renderer, scene, camera, this.waterMeshesTmp);
+        producers.trackWaterMaterials(this.waterMatsTmp);
+        ds.bindMaterials(
+          this.waterMatsTmp,
+          camera,
+          frameReset ? { texture: null, weight: 0 } : producers.consumeSsrHandoff(),
+        );
+        this.renderer.setRenderTarget(this.sceneTarget!);
+        this.renderer.clear(true, true, false);
+        ds.presentOpaque(this.renderer);
+        scene.traverse((obj) => {
+          if (!obj.visible || !(obj instanceof THREE.Mesh) || this.waterSetTmp.has(obj)) return;
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          const isOpaque = mats.every((m) => m && !m.transparent && m.depthWrite !== false);
+          if (!isOpaque) return;
+          this.waterHiddenTmp.push(obj);
+          obj.visible = false;
+        });
         try {
-          this.renderer.setClearColor(0x000000, 0);
-          this.renderer.clear(true, true, false);
           this.renderer.render(scene, camera);
         } finally {
-          this.renderer.setClearColor(this.clearColorTmp, prevAlpha);
+          for (let i = 0; i < this.waterHiddenTmp.length; i += 1) {
+            this.waterHiddenTmp[i]!.visible = true;
+          }
+          this.waterHiddenTmp.length = 0;
         }
       } else {
-        this.renderer.clear(true, true, false);
-        this.renderer.render(scene, camera);
+        this.renderer.setRenderTarget(this.sceneTarget!);
+        if (options?.transparent) {
+          const prevAlpha = this.renderer.getClearAlpha();
+          this.renderer.getClearColor(this.clearColorTmp);
+          try {
+            this.renderer.setClearColor(0x000000, 0);
+            this.renderer.clear(true, true, false);
+            this.renderer.render(scene, camera);
+          } finally {
+            this.renderer.setClearColor(this.clearColorTmp, prevAlpha);
+          }
+        } else {
+          this.renderer.clear(true, true, false);
+          this.renderer.render(scene, camera);
+        }
       }
+      this.waterMeshesTmp.length = 0;
+      this.waterSetTmp.clear();
+      this.waterMatsTmp.length = 0;
       passesExecuted += 1;
 
       if (!spec.enabled) {
@@ -1136,11 +1221,51 @@ export class AshfoxPostGraph {
         this.drawQuad(this.ssrMat, writeHist);
         this.historyRead = 1 - this.historyRead;
         this.historyHasData = true;
+        producers?.setSsrHandoff(writeHist.texture, 1);
         passesExecuted += 1;
+      } else {
+        producers?.setSsrHandoff(null, 0);
+      }
+
+      // 4b. Integrate volumetric shafts after SSR and before luminance metering & TAA.
+      let litSceneTex: THREE.Texture = this.sceneTarget!.texture;
+      const sunVis = producers && !producers.isDisposed() ? producers.sunVisibility : undefined;
+      if (sunVis?.active && this.sceneTarget!.depthTexture && !options?.transparent) {
+        if (
+          !this.shaftTarget ||
+          this.shaftTarget.width !== width ||
+          this.shaftTarget.height !== height
+        ) {
+          this.shaftTarget?.dispose();
+          this.shaftTarget = makeTarget(
+            width,
+            height,
+            THREE.RGBAFormat,
+            THREE.HalfFloatType,
+            false,
+          );
+        }
+        sunVis.renderShafts(this.renderer, camera, this.sceneTarget!.depthTexture, width, height);
+        sunVis.compositeShafts(
+          this.renderer,
+          this.shaftTarget,
+          this.sceneTarget!.texture,
+          this.sceneTarget!.depthTexture,
+          options?.shaftIntensity ?? 1,
+        );
+        litSceneTex = this.shaftTarget.texture;
+        passesExecuted += 2;
       }
 
       // 5. Luminance metering pyramid (64->16->4) & inline 4x4->1x1 asymmetric exposure adaptation.
-      const expRes = this.runAutoExposure(useAutoExposure, ev, dtSeconds, frameReset, aeConfig);
+      const expRes = this.runAutoExposure(
+        litSceneTex,
+        useAutoExposure,
+        ev,
+        dtSeconds,
+        frameReset,
+        aeConfig,
+      );
       passesExecuted += expRes.passes;
 
       // 6. Temporal HDR resolve (unjittered + Catmull-Rom + YCoCg variance clamp + reactive weights).
@@ -1148,7 +1273,7 @@ export class AshfoxPostGraph {
       const writeTaa = this.taaHistoryRead === 0 ? this.taaHistoryB! : this.taaHistoryA!;
       if (useTaa) {
         const tu = this.taaMat.uniforms as Record<string, UniformValue>;
-        tu.uSceneColorTex!.value = this.sceneTarget!.texture;
+        tu.uSceneColorTex!.value = litSceneTex;
         tu.uTaaHistoryTex!.value = readTaa.texture;
         tu.uDepthNormalTex!.value = dnTex;
         tu.uVelocityTex!.value = velTex;
@@ -1201,7 +1326,7 @@ export class AshfoxPostGraph {
 
       // 8. Composite + single exposure apply before AgX + single linear->sRGB encode.
       const cu = this.compositeMat.uniforms as Record<string, UniformValue>;
-      cu.uSceneColorTex!.value = this.sceneTarget!.texture;
+      cu.uSceneColorTex!.value = litSceneTex;
       cu.uDepthNormalTex!.value = dnTex;
       cu.uMaterialTex!.value = matTex;
       cu.uEmissiveTex!.value = emTex;
@@ -1230,6 +1355,7 @@ export class AshfoxPostGraph {
       this.prevWaveTime = waveTime;
       this.lastScene = scene;
       this.lastWorldKey = options?.worldKey;
+      this.lastProducers = producers;
 
       this.stats = {
         width,
@@ -1250,6 +1376,10 @@ export class AshfoxPostGraph {
         taaActive: useTaa,
       };
     } finally {
+      this.waterMeshesTmp.length = 0;
+      this.waterSetTmp.clear();
+      this.waterMatsTmp.length = 0;
+      this.waterHiddenTmp.length = 0;
       camera.projectionMatrix.copy(this.savedCameraProj);
       camera.projectionMatrixInverse.copy(this.savedCameraInvProj);
       for (let i = 0; i < this.uiObjects.length; i += 1) {

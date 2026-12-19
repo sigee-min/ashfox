@@ -21,6 +21,7 @@ class AshfoxPostGraph:
 	var _world_key: String = ""
 	var _disposed: bool = false
 	var _targets: Dictionary = {}
+	var _p2_producers: Dictionary = {}
 	var _shader: Shader = null
 	var _materials: Array[ShaderMaterial] = []
 
@@ -130,6 +131,9 @@ class AshfoxPostGraph:
 			return
 		_tier = tier
 		_release_targets()
+		for p in _p2_producers.values():
+			if p != null and p.has_method("set_tier"):
+				p.set_tier(tier)
 		reset_history()
 
 	func reset_history() -> void:
@@ -201,10 +205,17 @@ class AshfoxPostGraph:
 						item.queue_free()
 		_targets.clear()
 
+	func attach_phase2_producers(producers: Dictionary) -> void:
+		_p2_producers = producers
+
 	func dispose() -> void:
 		if _disposed:
 			return
 		_disposed = true
+		for p in _p2_producers.values():
+			if p != null and p.has_method("dispose"):
+				p.dispose()
+		_p2_producers.clear()
 		_release_targets()
 		_materials.clear()
 		_shader = null

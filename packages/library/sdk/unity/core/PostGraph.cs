@@ -2,6 +2,7 @@
     {
         public const int ContractVersion = 1;
         public const int MaxExtent = 8192;
+        public static readonly string[] Phase2ProducerIds = /* @ashfox:p2-producer-ids */ Array.Empty<string>();
         private static readonly int[] LumaPyramidSizes = new[] { 64, 16, 4, 1 };
 
         public struct TierSpec
@@ -57,6 +58,7 @@
         private RenderTexture[] _lumaMips = Array.Empty<RenderTexture>();
         private RenderTexture[] _bloomDown = Array.Empty<RenderTexture>();
         private RenderTexture[] _bloomUp = Array.Empty<RenderTexture>();
+        private readonly List<IDisposable> _producers = new List<IDisposable>();
 
         public AshfoxPostGraph(Shader postShader, string tier = "high")
         {
@@ -401,10 +403,17 @@
             _bloomUp = Array.Empty<RenderTexture>();
         }
 
+        public void AttachPhase2Producer(IDisposable producer)
+        {
+            if (producer != null && !_disposed) _producers.Add(producer);
+        }
+
         public void Dispose()
         {
             if (_disposed) return;
             _disposed = true;
+            for (int i = 0; i < _producers.Count; i++) _producers[i]?.Dispose();
+            _producers.Clear();
             ReleaseTargets();
             if (_material != null) { UnityEngine.Object.Destroy(_material); _material = null; }
         }

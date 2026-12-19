@@ -1,6 +1,7 @@
 import './ambientpacking';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+import ts from 'typescript';
 import { generateRuntimeSdk } from '../../src';
 import {
   LOOK_QUALITY_TIERS,
@@ -160,11 +161,14 @@ assert.equal(floraCoverage(LOOK_QUALITY_TIERS.high, 2), true);
   for (const s of [three, gd.content, cs.content]) {
     assert.ok(syms.every((k) => s.includes(`ashfoxPost${k}`)) && !s.includes('ashfoxMulMat4Vec4'));
   }
-  // 1c. Phase 2 producer discovery: 0/1/multi order, consumption, removal & fail-closed errors.
+  // 1c. Phase 2 producer inventory, nested shader aliases, execution, removal & fail-closed errors.
   const host = globalThis as { ASHFOX_SDK_LIBRARY?: Readonly<Record<string, string | undefined>> };
   const baseLib = host.ASHFOX_SDK_LIBRARY!;
+  const emptyLib = Object.fromEntries(
+    Object.entries(baseLib).filter(([k]) => !/\/(voxelGi|sunVisibility|depthSurface)\//u.test(k)),
+  );
   const withLib = (extra: Record<string, string | undefined>, fn: () => void): void => {
-    host.ASHFOX_SDK_LIBRARY = { ...baseLib, ...extra };
+    host.ASHFOX_SDK_LIBRARY = { ...emptyLib, ...extra };
     try {
       fn();
     } finally {
@@ -174,27 +178,130 @@ assert.equal(floraCoverage(LOOK_QUALITY_TIERS.high, 2), true);
   const sh = (m: string, f: string): string => `three/adapters/v185/shaders/${m}/${f}`;
   const emit3 = (): string =>
     generateRuntimeSdk('three', ['m']).find((f) => f.fileName === 'ashfox-three.ts')!.content;
-  assert.ok(!emit3().includes('ashfoxP2Shader_'));
-  const order = ['voxelGi', 'sunVisibility', 'depthSurface', 'temporalCamera'] as const;
-  withLib({ [sh('voxelGi', 'gi.glsl')]: '/*gi*/' }, () =>
-    assert.ok(emit3().includes('ashfoxP2Shader_voxelGi_gi') && emit3().includes('/*gi*/')),
-  );
-  assert.ok(!emit3().includes('ashfoxP2Shader_voxelGi_gi'));
-  withLib(
-    Object.fromEntries([...order].reverse().map((m, i) => [sh(m, 'p.glsl'), `/*p${i}*/`])),
-    () => {
-      const out = emit3();
-      const idx = order.map((m) => out.indexOf(`ashfoxP2Shader_${m}_p`));
-      assert.ok(idx.every((v, i) => v >= 0 && (i === 0 || v > idx[i - 1]!)));
-      assert.ok([0, 1, 2, 3].every((i) => out.includes(`/*p${i}*/`)));
-    },
-  );
+  const runEmitted3 = (src: string) => {
+    const js = ts.transpileModule(src, {
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        target: ts.ScriptTarget.ES2022,
+        esModuleInterop: true,
+      },
+    }).outputText;
+    const mod = { exports: {} as Record<string, unknown> };
+    const stub = { GLTFLoader: class {}, CSM: class {}, MeshoptDecoder: undefined };
+    new Function('require', 'module', 'exports', js)(
+      (id: string) => (id === 'three' ? THREE : stub),
+      mod,
+      mod.exports,
+    );
+    return (
+      mod.exports as {
+        createPhase2FrameController: (c: {
+          root: THREE.Group;
+          renderer?: THREE.WebGLRenderer;
+          tier: 'high';
+        }) => {
+          ids: readonly string[];
+          voxelGi?: { __disposed: number };
+          sunVisibility?: { shaders: string[] };
+          depthSurface?: object;
+          dispose: () => void;
+        };
+      }
+    ).createPhase2FrameController({
+      root: new THREE.Group(),
+      renderer: {} as THREE.WebGLRenderer,
+      tier: 'high',
+    });
+  };
+  const fxGi = {
+    'three/core/voxelGi/index.ts':
+      'export const createThreeVoxelGiPass = () => ({ __disposed: 0, atlasWidth: 1, atlasHeight: 1, estimatedBytes: 0, activeBrickCount: () => 0, getTextures: () => ({}), propagate() {}, setTier() {}, warmup() {}, dispose() { this.__disposed += 1; } });',
+  };
+  const fxSun = {
+    [sh('sunVisibility', 'fullscreen.vert.glsl')]: '/*sv_v*/',
+    [sh('sunVisibility', 'sunVisibility.glsl')]: '/*sv_c*/',
+    [sh('sunVisibility', 'shafts.frag.glsl')]: '/*sv_s*/',
+    [sh('sunVisibility', 'shaftUpsample.frag.glsl')]: '/*sv_u*/',
+    'three/core/sunVisibility/index.ts':
+      "import a from '../../adapters/v185/shaders/sunVisibility/fullscreen.vert.glsl';\nimport b from '../../adapters/v185/shaders/sunVisibility/sunVisibility.glsl';\nimport c from '../../adapters/v185/shaders/sunVisibility/shafts.frag.glsl';\nimport d from '../../adapters/v185/shaders/sunVisibility/shaftUpsample.frag.glsl';\nexport class SunVisibilityPass { active = false; shaders = [a, b, c, d]; uniforms = {}; hookObject = new THREE.Mesh(); attachToGroup() {} dispose() {} }\nexport function registerWorldSunVisibilityPass() {}\nexport function getWorldSunVisibilityPass() { return undefined; }",
+  };
+  const fxDs = {
+    'three/core/depthSurface/index.ts': 'export class ThreeWaterSnapshotPool { dispose() {} }',
+  };
+  withLib({}, () => {
+    const out = emit3();
+    const p = runEmitted3(out);
+    assert.ok(
+      !out.includes('ashfoxP2Shader_') &&
+        p.ids.length === 0 &&
+        !p.voxelGi &&
+        !p.sunVisibility &&
+        !p.depthSurface,
+    );
+    p.dispose();
+  });
+  withLib(fxSun, () => {
+    const out = emit3();
+    const markers = ['/*sv_v*/', '/*sv_c*/', '/*sv_s*/', '/*sv_u*/'];
+    for (const m of markers) assert.equal(out.split(m).length - 1, 1);
+    const p = runEmitted3(out);
+    assert.deepEqual([p.ids, p.sunVisibility?.shaders], [['sunVisibility'], markers]);
+    p.dispose();
+  });
+  withLib({ ...fxDs, ...fxSun, ...fxGi }, () => {
+    const out = emit3();
+    const p = runEmitted3(out);
+    assert.deepEqual(p.ids, ['voxelGi', 'sunVisibility', 'depthSurface']);
+    assert.ok(!out.includes('ashfoxP2Shader_') && p.voxelGi && p.sunVisibility && p.depthSurface);
+    p.dispose();
+    p.dispose();
+    assert.equal(p.voxelGi.__disposed, 1);
+  });
+  withLib(fxGi, () => assert.ok(emit3().includes('__disposed')));
+  withLib({}, () => assert.ok(!emit3().includes('__disposed')));
   for (const [extra, re] of [
-    [{ [sh('voxelGi', 'a-b.glsl')]: 'x', [sh('voxelGi', 'a_b.glsl')]: 'y' }, /Duplicate Phase 2/],
+    [
+      { ...fxGi, [sh('voxelGi', 'a-b.glsl')]: 'x', [sh('voxelGi', 'a_b.glsl')]: 'y' },
+      /Duplicate Phase 2/,
+    ],
     [{ [sh('voxelGi', 'empty.glsl')]: '   ' }, /Empty Phase 2/],
     [{ [sh('voxelGi', 'miss.glsl')]: undefined }, /Missing SDK library file/],
     [{ [sh('voxelGi', 'bad.txt')]: 'x' }, /Unexpected Phase 2/],
     [{ 'three/core/voxelGi/bad.glsl': 'x' }, /Unexpected Phase 2/],
+    [{ [sh('voxelGi', 'only.glsl')]: '/*x*/' }, /Partial Phase 2/],
+    [{ 'three/core/voxelGi/index.ts': 'export const wrong = 1;' }, /Missing required Phase 2/],
+    [
+      {
+        'three/core/voxelGi/index.ts':
+          "import g from '../../adapters/v185/shaders/voxelGi/nope.glsl';\nexport const createThreeVoxelGiPass = () => g;",
+      },
+      /Unresolved shader import/,
+    ],
+    [
+      {
+        'three/core/voxelGi/index.ts':
+          "import g from '../../../../escape.glsl';\nexport const createThreeVoxelGiPass = () => g;",
+      },
+      /Out-of-root shader import/,
+    ],
+    [
+      {
+        [sh('voxelGi', 'Dup.glsl')]: 'a',
+        [sh('voxelGi', 'dup.glsl')]: 'b',
+        'three/core/voxelGi/index.ts':
+          "import g from '../../adapters/v185/shaders/voxelGi/dup.glsl';\nexport const createThreeVoxelGiPass = () => g;",
+      },
+      /Ambiguous shader import/,
+    ],
+    [
+      {
+        [sh('voxelGi', 'a.glsl')]: 'a',
+        [sh('voxelGi', 'b.glsl')]: 'b',
+        'three/core/voxelGi/index.ts':
+          "import g from '../../adapters/v185/shaders/voxelGi/a.glsl';\nimport g from '../../adapters/v185/shaders/voxelGi/b.glsl';\nexport const createThreeVoxelGiPass = () => g;",
+      },
+      /Ambiguous shader alias/,
+    ],
   ] as [Record<string, string | undefined>, RegExp][]) {
     withLib(extra, () => assert.throws(emit3, re));
   }

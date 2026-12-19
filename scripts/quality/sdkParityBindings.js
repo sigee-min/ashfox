@@ -9,8 +9,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
 const { getSourceAst } = require('./workspaceContext');
+const { loadSdkLibraryBundle } = require('../shared/sdkLibrary');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
+const THREE_PRODUCER_REGISTRY_REL = 'packages/library/sdk/three/core/temporalCamera/producers.ts';
 const ENGINES = Object.freeze({
   three: { dialect: 'glsl', generators: 'packages/engine-core/src/sdk/three' },
   godot: { dialect: 'gdshader', generators: 'packages/engine-core/src/sdk/godot' },
@@ -371,6 +373,41 @@ const boundTuningKeys = (sources, entry) => {
   return bound;
 };
 
+const generateThreeProducerRegistry = (root) => {
+  const { discoverLookPhase2Inventory, renderThreeProducerRegistry } = requireViaTsRegister(
+    path.join(REPO_ROOT, 'packages/engine-core/src/sdk/temporalCamera/discovery.ts'),
+  );
+  const library = loadSdkLibraryBundle(root);
+  const inventory = discoverLookPhase2Inventory('three', 'v185', library);
+  return renderThreeProducerRegistry(inventory, { mode: 'module' });
+};
+
+const syncProducerRegistry = (root, write = false) => {
+  const abs = path.join(root, THREE_PRODUCER_REGISTRY_REL);
+  let next;
+  try {
+    next = generateThreeProducerRegistry(root);
+  } catch (error) {
+    return {
+      written: false,
+      errors: [`${THREE_PRODUCER_REGISTRY_REL}: ${error.message}`],
+    };
+  }
+  const current = fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8').replace(/\r\n/g, '\n') : null;
+  if (current === next) return { written: false, errors: [] };
+  if (write) {
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    fs.writeFileSync(abs, next);
+    return { written: true, errors: [] };
+  }
+  return {
+    written: false,
+    errors: [
+      `${THREE_PRODUCER_REGISTRY_REL}: generated Phase 2 producer registry drifted; run node scripts/quality/sdkParityBindings.js --write`,
+    ],
+  };
+};
+
 const emittedSdkOutputs = (root) => {
   const entry = path.join(root, GENERATOR_ENTRYPOINT);
   const files = Object.fromEntries(Object.keys(ENGINES).map((engine) => [engine, []]));
@@ -381,6 +418,9 @@ const emittedSdkOutputs = (root) => {
     };
   }
   const errors = [];
+  if (root === REPO_ROOT) {
+    errors.push(...syncProducerRegistry(root, false).errors);
+  }
   let generateRuntimeSdk;
   try {
     ({ generateRuntimeSdk } = requireViaTsRegister(entry));
@@ -405,6 +445,20 @@ const emittedSdkOutputs = (root) => {
   }
   return { files, errors };
 };
+
+if (require.main === module) {
+  const write = process.argv.includes('--write');
+  const result = syncProducerRegistry(REPO_ROOT, write);
+  if (result.written) {
+    process.stdout.write(`sdk-parity: regenerated ${THREE_PRODUCER_REGISTRY_REL}\n`);
+  }
+  if (result.errors.length > 0) {
+    for (const err of result.errors) process.stderr.write(`sdk-parity: ${err}\n`);
+    process.exitCode = 1;
+  } else if (!result.written) {
+    process.stdout.write(`sdk-parity: ${THREE_PRODUCER_REGISTRY_REL} ok\n`);
+  }
+}
 
 module.exports = Object.freeze({
   ENGINES,

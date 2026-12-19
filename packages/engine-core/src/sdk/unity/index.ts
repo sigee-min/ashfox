@@ -21,7 +21,10 @@ import {
   type SdkMajor,
 } from '../contract';
 import { readSdkAdapterFile, readSdkCoreFile } from '../library';
-import { discoverLookPhase2Core, discoverLookPhase2Shaders } from '../temporalCamera/discovery';
+import {
+  discoverLookPhase2Inventory,
+  renderUnityProducerRegistry,
+} from '../temporalCamera/discovery';
 import { emitUnityHookSchemas } from '../nativeHookSchemas';
 import { POINT_SHADOW_MAP_SIZE } from '../../../../library/sdk/spec/pointShadows';
 import { WORLD_WATER_TUNING, formatShaderFloat } from '../../settings';
@@ -202,7 +205,6 @@ const composeUnityRuntime = (
     readSdkCoreFile('unity', 'WorldQueries.cs'),
     readSdkCoreFile('unity', 'AssetRuntime.cs'),
     readSdkCoreFile('unity', 'PostGraph.cs'),
-    ...discoverLookPhase2Core('unity', ['.cs']).map((file) => file.content),
     readSdkCoreFile('unity', 'AssetInstances.cs'),
   ]
     .join('\n')
@@ -272,10 +274,13 @@ export const emitUnitySdk = (options?: SdkGenerationOptions): readonly Generated
     shaders.terrainArrayShader,
     actorCoreSrc,
   );
+  const inventory = discoverLookPhase2Inventory('unity', major);
+  const p2IdsExpr = renderUnityProducerRegistry(inventory);
   const runtimeCs =
     applyNamespaceAndBanner(runtimeRaw, ns, manifestNote)
       .replace('/* @ashfox:surface-ids */', JSON.stringify(surfaceIds).slice(1, -1))
       .replace('/* @ashfox:climates */', JSON.stringify(WEATHERING_CLASSES).slice(1, -1))
+      .replace('/* @ashfox:p2-producer-ids */ Array.Empty<string>()', p2IdsExpr)
       .replace(
         '/* @ashfox:variations */',
         Object.entries(surfaceVariation)
@@ -284,6 +289,16 @@ export const emitUnitySdk = (options?: SdkGenerationOptions): readonly Generated
       ) + (hookSchemaLines.length > 0 ? `${hookSchemaLines.join('\n')}\n` : '');
   const actorRaw = `${unitySection(actorCoreSrc, 'actor', 'actor in ActorCore.cs')}\n`;
   const actorCs = applyNamespaceAndBanner(actorRaw, ns, '');
+  const p2CoreFiles = inventory.producers.flatMap((p) =>
+    p.core.map((file) =>
+      unityFile(`Ashfox_${file.module}_${file.relativePath.replace(/\//gu, '_')}`, file.content),
+    ),
+  );
+  const p2ShaderFiles = inventory.producers.flatMap((p) =>
+    p.shaders.map((file) =>
+      unityFile(`Ashfox_${file.module}_${file.relativePath.replace(/\//gu, '_')}`, file.content),
+    ),
+  );
   return Object.freeze([
     unityFile('AshfoxRuntime.cs', runtimeCs),
     unityFile('AshfoxAssetActor.cs', actorCs),
@@ -309,8 +324,7 @@ export const emitUnitySdk = (options?: SdkGenerationOptions): readonly Generated
         postDefines('unity'),
       ),
     ),
-    ...discoverLookPhase2Shaders('unity', major, ['.shader', '.hlsl']).map((file) =>
-      unityFile(`Ashfox_${file.module}_${file.relativePath.replace(/\//gu, '_')}`, file.content),
-    ),
+    ...p2CoreFiles,
+    ...p2ShaderFiles,
   ]);
 };

@@ -11,6 +11,7 @@ import type { AshfoxWaterElevationGrid } from './worldWaterMath';
 import type { WorldHeightField, WorldManifestWire } from '../../spec/worldManifest';
 import type { LookQualityTier } from '../../spec/look';
 import type { AshfoxWetnessState, WorldPrecipKind } from '../../spec/wetness';
+import type { Phase2ProducerBundle } from './temporalCamera/frameBindings';
 
 export interface AshfoxWetnessUniforms {
   readonly uAshfoxRainIntensity: { value: number };
@@ -348,6 +349,7 @@ export interface AshfoxWorldHandle {
   readonly activeWeather: string;
   readonly atmosphere?: AshfoxWorldAtmosphere;
   readonly weather?: AshfoxWorldWeatherController;
+  readonly producers?: Phase2ProducerBundle;
   loadChunk(cx: number, cz: number): Promise<AshfoxWorldChunkHandle | undefined>;
   unloadChunk(cx: number, cz: number): boolean;
   streamAround(

@@ -10,6 +10,7 @@ import {
   AshfoxPostGraph,
   type PostFrameStats,
 } from '../../../packages/library/sdk/three/adapters/v185';
+import type { Phase2ProducerBundle } from '../../../packages/library/sdk/three/core/temporalCamera/frameBindings';
 
 interface BeforeRenderSceneData {
   __ashfoxBeforeRender?: Array<
@@ -36,6 +37,8 @@ export interface LookPostRenderOptions {
   readonly cameraCut?: boolean;
   readonly passes?: Partial<PostPassFlags>;
   readonly debugView?: PostDebugView;
+  readonly producers?: Phase2ProducerBundle;
+  readonly shaftIntensity?: number;
 }
 
 /** Canonical Look C render-core output wrapping the pooled Three.js WebGL2 post graph. */
