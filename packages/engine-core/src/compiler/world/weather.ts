@@ -3,6 +3,7 @@ import type { WorldWeatherPresetSpec } from './contractWorldEnv';
 import type { RecordScope, RecordEntry } from '../../project/stdlib/records';
 import { failWorld } from '../../project/world/parseSpec';
 import { weatherResponse, type AmbientVolumePreset } from '../../../../library/sdk/spec/ambient';
+import { puddleTargetFor, WETNESS_TUNING } from '../../../../library/sdk/spec/wetness';
 type Effects = Readonly<Record<string, { readonly requiresRadius: boolean }>>;
 
 export const orderedRecords = <R extends { file: string; id: string }>(
@@ -57,14 +58,39 @@ const response = (scope: RecordScope, row: RecordEntry<'weather_preset'>, effect
     precipKind: v.precipitation,
     precipPreset: resolve('effect'),
   } satisfies WorldWeatherPresetSpec & { precipPreset: AmbientVolumePreset | null };
-  const values = { impact: resolve('impact'), wetness: v.wetness, cloud: v.cloud };
+  const puddleLevel =
+    v.puddle_level !== undefined ? v.puddle_level : v.wetness > 0 ? puddleTargetFor(v.wetness) : 0;
+  const rippleRate =
+    v.ripple_rate !== undefined
+      ? v.ripple_rate
+      : v.precipitation === 'rain' && v.intensity > 0
+        ? WETNESS_TUNING.rippleSpeed
+        : 0;
+  const rain = v.precipitation === 'rain' ? v.intensity : 0;
+  const values = {
+    impact: resolve('impact'),
+    wetness: v.wetness,
+    cloud: v.cloud,
+    ...(v.puddle_level !== undefined || v.ripple_rate !== undefined
+      ? { rain, puddleLevel, rippleRate }
+      : {}),
+  };
   const defaults = weatherResponse(profile);
   const same =
     defaults &&
     defaults.impact === values.impact &&
     defaults.wetness === values.wetness &&
-    defaults.cloud === values.cloud;
-  return { profile: same ? profile : { ...profile, response: values }, ...values };
+    defaults.cloud === values.cloud &&
+    (defaults.puddleLevel ?? 0) === puddleLevel &&
+    (defaults.rippleRate ?? 0) === rippleRate;
+  return {
+    profile: same ? profile : { ...profile, response: values },
+    impact: values.impact,
+    wetness: values.wetness,
+    cloud: values.cloud,
+    puddleLevel,
+    rippleRate,
+  };
 };
 export const resolveWeather = (scope: RecordScope, effects: Effects, standard: string) => {
   const profiles = new Map<string, ReturnType<typeof response>>();

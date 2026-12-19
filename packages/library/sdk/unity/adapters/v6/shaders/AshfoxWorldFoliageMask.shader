@@ -137,7 +137,7 @@ Shader "Ashfox/WorldFoliageMask"
 
             float3 ashfoxWetRippleNormal(float2 worldXZ, float time, float rainIntensity, float2 frequencySpeed) {
               float rain = saturate(rainIntensity);
-              if (rain <= 0.0) {
+              if (rain <= 0.0 || frequencySpeed.y <= 0.0) {
                 return float3(0.0, 1.0, 0.0);
               }
               float freq = max(frequencySpeed.x, 0.1) * 1.15;

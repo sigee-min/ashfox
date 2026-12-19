@@ -22,11 +22,19 @@ export interface ResolvedWorldAtmoStage extends AshfoxWorldTimeStage {
   readonly nightEmissiveGain: number;
   readonly cloudCoverage: number;
   readonly cloudAltitude: number;
+  readonly cloudDensity: number;
+  readonly cloudContrast: number;
   readonly alpenglow: number;
   readonly mieHalo: number;
   readonly fogHeightFalloff: number;
   readonly valleyMistAltitude: number;
   readonly valleyMistDensity: number;
+  readonly weather?: {
+    readonly rain: number;
+    readonly wetness: number;
+    readonly puddleLevel: number;
+    readonly rippleRate: number;
+  };
 }
 
 export interface ComputedWorldSunParams {
@@ -152,12 +160,15 @@ export function resolveWorldAtmoStage(
     nightEmissiveGain: atmosphere?.nightEmissiveGain ?? tuning.defaultNightEmissiveGain,
     cloudCoverage: atmosphere?.clouds.coverage ?? tuning.defaultCloudCoverage,
     cloudAltitude: atmosphere?.clouds.altitude ?? tuning.defaultCloudAltitude,
+    cloudDensity: atmosphere?.clouds.density ?? tuning.defaultCloudDensity,
+    cloudContrast: atmosphere?.clouds.contrast ?? tuning.defaultCloudContrast,
     alpenglow: atmosphere?.alpenglow ?? tuning.defaultAlpenglow,
     mieHalo: atmosphere?.mieHalo ?? tuning.defaultMieHalo,
     fogHeightFalloff: atmosphere?.fogHeightFalloff ?? tuning.defaultFogHeightFalloff,
     valleyMistAltitude: atmosphere?.valleyMist?.altitude ?? 0,
     valleyMistDensity:
       Math.max(0, atmosphere?.valleyMist?.density ?? 0) * tuning.valleyMistExtinctionScale,
+    ...(atmosphere?.weather ? { weather: atmosphere.weather } : {}),
   };
 }
 

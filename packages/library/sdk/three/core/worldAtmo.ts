@@ -288,6 +288,7 @@ function syncWetnessUniforms(wu: AshfoxWetnessUniforms, ctrl: WetnessController)
   wu.uAshfoxSurfaceWetness.value = st.surfaceWetness;
   wu.uAshfoxPuddleCoverage.value = st.puddleCoverage;
   wu.uAshfoxRippleTime.value = ctrl.getRippleTime();
+  wu.uAshfoxWetRipple.value.y = ctrl.getRippleRate();
 }
 
 /** Independent stills use the same shadow bounds as a newly constructed CSM. */
@@ -342,6 +343,8 @@ export function createAshfoxWorldAtmosphere(
     uTime: new WorldFrameClock(),
     uCloudCover: uVal(tuning.defaultCloudCoverage),
     uCloudAltitude: uVal(tuning.defaultCloudAltitude),
+    uCloudDensity: uVal(tuning.defaultCloudDensity),
+    uCloudContrast: uVal(tuning.defaultCloudContrast),
     uCloudLayers: uVal(qualitySpec.cloudLayers),
     uMieHalo: uVal(tuning.defaultMieHalo),
     uAlpenglow: uVal(tuning.defaultAlpenglow),
@@ -643,6 +646,8 @@ export function createAshfoxWorldAtmosphere(
     skyU.uHaze.value.set(resolved.fogColor);
     skyU.uCloudCover.value = resolved.cloudCoverage;
     skyU.uCloudAltitude.value = resolved.cloudAltitude;
+    skyU.uCloudDensity.value = resolved.cloudDensity;
+    skyU.uCloudContrast.value = resolved.cloudContrast;
     skyU.uMieHalo.value = resolved.mieHalo;
     skyU.uAlpenglow.value = resolved.alpenglow;
     aerial.uAerialSunDir.value.copy(sunDir);
@@ -823,7 +828,16 @@ export function createAshfoxWorldAtmosphere(
       getWorldLighting(root)?.attachPointShadows(scene);
       fog = null;
       clearEnvBake(true);
-      applyStage();
+      const initial = applyStage();
+      if (initial.weather) {
+        wetness.setWetness({
+          rainIntensity: initial.weather.rain,
+          surfaceWetness: initial.weather.wetness,
+          puddleCoverage: initial.weather.puddleLevel,
+          rippleRate: initial.weather.rippleRate,
+        });
+        syncWetnessUniforms(wetnessUniforms, wetness);
+      }
       if (camera) ensureCsm(camera);
       prepareMeshes(root);
       attached = true;
@@ -914,9 +928,12 @@ export function createAshfoxWorldAtmosphere(
         skyIrradiance,
         daylight: stageDaylight,
         cloudCoverage: skyU.uCloudCover.value,
+        cloudDensity: skyU.uCloudDensity.value,
+        cloudContrast: skyU.uCloudContrast.value,
         rainIntensity: wet.rainIntensity,
         wetness: wet.surfaceWetness,
         rippleTime: wetness.getRippleTime(),
+        rippleRate: wetness.getRippleRate(),
       };
     },
     getSkyColor: () => skyU.uZenith.value,

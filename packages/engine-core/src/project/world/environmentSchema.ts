@@ -145,6 +145,8 @@ export const environmentSchemas = {
       precipitation: req(enm(WORLD_PRECIP_KINDS), 'Particle simulation mode.'),
       intensity: req(T_RATIO, 'Precipitation intensity.'),
       wetness: req(T_RATIO, 'Liquid wetting target.'),
+      puddle_level: opt(T_RATIO, 'Standing puddle level target in [0, 1].'),
+      ripple_rate: opt(nonNeg, 'Surface rain ripple frequency in Hz.'),
       effect: opt(T_TAG, 'Precipitation effect.'),
       impact: opt(T_TAG, 'Impact effect.'),
     },

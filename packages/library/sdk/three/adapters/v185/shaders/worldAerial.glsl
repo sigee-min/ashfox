@@ -471,7 +471,7 @@ float ashfoxWetPuddleMask(float wetMask, float puddleCoverage, float cavity, flo
 
 vec3 ashfoxWetRippleNormal(vec2 worldXZ, float time, float rainIntensity, vec2 frequencySpeed) {
   float rain = clamp(rainIntensity, 0.0, 1.0);
-  if (rain <= 0.0) {
+  if (rain <= 0.0 || frequencySpeed.y <= 0.0) {
     return vec3(0.0, 1.0, 0.0);
   }
   float freq = max(frequencySpeed.x, 0.1) * 1.15;
@@ -559,7 +559,7 @@ if (uAshfoxSurfaceWetness > 0.0 || uAshfoxShoreRange.z > 0.5) {
       ashfoxPorosity,
       uAshfoxWetTuning
     );
-    if (ashfoxPuddleMask > 0.001 && uAshfoxRainIntensity > 0.001) {
+    if (ashfoxPuddleMask > 0.001 && uAshfoxRainIntensity > 0.001 && uAshfoxWetRipple.y > 0.0) {
       vec3 ashfoxRipN = ashfoxWetRippleNormal(vAshfoxWetPos.xz * 0.65, uAshfoxRippleTime, uAshfoxRainIntensity, uAshfoxWetRipple.xy);
       ashfoxWetN = normalize(mix(ashfoxWetN, ashfoxRipN, clamp(ashfoxPuddleMask * 0.55, 0.0, 0.55)));
     }

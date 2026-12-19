@@ -5,7 +5,7 @@
         private readonly List<Camera> _expired = new List<Camera>();
         private readonly Dictionary<(string, bool), (int source, int bucket)> _precipitation =
             new Dictionary<(string, bool), (int, int)>();
-        private float _dryIntensity, _windSpeed = 1f, _drops, _dropTarget, _ambientTime;
+        private float _dryIntensity, _windSpeed = 1f, _drops, _dropTarget, _ambientTime, _wetRippleRate;
         private string _rainProfile, _dryProfile;
         private static readonly Dictionary<string, WeatherResponse> Responses =
             new Dictionary<string, WeatherResponse> {
@@ -38,6 +38,7 @@
             if (w.precipKind == "rain") _rainProfile = w.preset;
             if ((w.precipKind == "snow" || w.precipKind == "ash")) _dryProfile = w.preset;
             _dropTarget = w.precipKind == "rain" ? Mathf.Clamp01(w.precipIntensity) : 0f;
+            _wetRippleRate = _dropTarget > 0f ? 1.6f : 0f;
             _dryIntensity = (w.precipKind == "snow" || w.precipKind == "ash") ? Mathf.Clamp01(w.precipIntensity) : 0f;
         }
 

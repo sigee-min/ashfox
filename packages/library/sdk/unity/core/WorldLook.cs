@@ -30,6 +30,7 @@
 
         private ResolvedLook _glbLook;
         private AshfoxAtmosphere _projectedLook;
+        private float _cloudDensity = 1f, _cloudContrast = 1f;
         private AshfoxAtmosphere Look => _projectedLook ?? Manifest.atmosphere;
         private static AshfoxSdkTuning.Atmosphere Atmo => AshfoxSdkTuning.WORLD_ATMO_TUNING;
 

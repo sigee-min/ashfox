@@ -7,6 +7,8 @@ uniform vec3 uSunColor;
 uniform float uTime;
 uniform float uCloudCover;
 uniform float uCloudAltitude;
+uniform float uCloudDensity;
+uniform float uCloudContrast;
 uniform int uCloudLayers;
 uniform float uMieHalo;
 uniform float uAlpenglow;
@@ -165,7 +167,7 @@ float ashfoxCloudFbm3(vec2 p) {
   return s;
 }
 
-// Evaluates 1..3 procedural cloud layers at distinct altitudes and drift speeds.
+// Evaluates 1..3 procedural cloud layers with optical density, contrast, and sun attenuation.
 vec4 ashfoxEvalCloudLayers(
   int layerCount,
   vec3 dir,
@@ -174,10 +176,13 @@ vec4 ashfoxEvalCloudLayers(
   vec3 skyHorizon,
   vec3 skyZenith,
   float coverage,
+  float density,
+  float contrast,
   float altitude,
   float time
 ) {
-  if (dir.y <= 0.01 || coverage <= 0.001 || layerCount <= 0) {
+  float optDensity = max(density, 0.0);
+  if (dir.y <= 0.01 || coverage <= 0.001 || optDensity <= 0.001 || layerCount <= 0) {
     return vec4(0.0, 0.0, 0.0, 0.0);
   }
   float altScale = clamp(altitude, 60.0, 1200.0) / 220.0;
@@ -185,11 +190,16 @@ vec4 ashfoxEvalCloudLayers(
   float cloudDay = smoothstep(0.04, 0.42, skyLum);
   float sdRaw = clamp(dot(dir, sunDir), -1.0, 1.0);
   float sd = max(sdRaw, 0.0);
-  float forward = pow(sd, 4.0) * 0.32 + ashfoxHgPhase(sdRaw, 0.62) * 0.10;
-  vec3 dayTop = mix(vec3(1.0, 0.99, 0.97), sunColor * 1.06, 0.26) * (1.0 + forward);
+  float forward = pow(sd, 4.0) * 0.34 + ashfoxHgPhase(sdRaw, 0.68) * 0.14;
+  float kContrast = max(contrast, 0.0);
+  vec3 dayTop = mix(vec3(1.0, 0.99, 0.97), sunColor * 1.08, 0.28) * (1.0 + forward);
   vec3 cloudTop = mix(mix(skyHorizon * 1.35, skyZenith * 1.65, 0.45), dayTop, cloudDay);
-  vec3 dayShade = mix(vec3(0.42, 0.52, 0.68), skyZenith, 0.46) * 0.82;
-  vec3 cloudShade = mix(skyZenith * 0.92, dayShade, cloudDay);
+  vec3 dayShade = mix(vec3(0.32, 0.40, 0.54), skyZenith, 0.42) * 0.72;
+  vec3 cloudShade = mix(skyZenith * 0.78, dayShade, cloudDay);
+  // Storm-deck darkening scales smoothly with optical density via Beer-Lambert attenuation.
+  float stormAtten = exp(-max(optDensity - 1.0, 0.0) * 0.45 * coverage);
+  cloudTop *= mix(0.68, 1.0, stormAtten);
+  cloudShade *= mix(0.50, 1.0, stormAtten);
 
   vec3 accCol = vec3(0.0);
   float accAlpha = 0.0;
@@ -198,7 +208,8 @@ vec4 ashfoxEvalCloudLayers(
     vec2 uv2 = (dir.xz / (dir.y + 0.10)) * vec2(1.45, 0.55) / (altScale * 2.8) + vec2(time * 0.024, time * 0.007) + vec2(-5.3, 4.1);
     float n2 = ashfoxCloudFbm3(uv2);
     float thr2 = 0.72 - coverage * 0.30;
-    float a2 = smoothstep(thr2, thr2 + 0.18, n2) * 0.38;
+    float d2 = smoothstep(thr2, thr2 + 0.18, n2);
+    float a2 = 1.0 - exp(-d2 * optDensity * 0.52);
     vec3 c2 = mix(cloudTop * 1.02, skyHorizon * 1.05, 0.25);
     accCol = c2 * a2;
     accAlpha = a2;
@@ -208,8 +219,10 @@ vec4 ashfoxEvalCloudLayers(
     vec2 uv1 = (dir.xz / (dir.y + 0.13)) * (0.72 / (altScale * 1.65)) + vec2(time * 0.015, time * 0.0055) + vec2(3.7, -2.1);
     float n1 = ashfoxCloudFbm3(uv1);
     float thr1 = 0.69 - coverage * 0.36;
-    float a1 = smoothstep(thr1, thr1 + 0.16, n1) * 0.62;
-    vec3 c1 = mix(cloudTop * 0.98, cloudShade * 1.06, smoothstep(0.42, 0.78, n1));
+    float d1 = smoothstep(thr1, thr1 + 0.16, n1);
+    float a1 = 1.0 - exp(-d1 * optDensity * 1.02);
+    float s1 = clamp(smoothstep(0.42, 0.78, n1) * (0.65 + 0.35 * kContrast), 0.0, 1.0);
+    vec3 c1 = mix(cloudTop * 0.98, cloudShade * 1.04, s1);
     accCol = mix(accCol, c1, a1);
     accAlpha = a1 + accAlpha * (1.0 - a1);
   }
@@ -218,15 +231,20 @@ vec4 ashfoxEvalCloudLayers(
   float n0 = ashfoxCloudFbm3(uv0);
   float n0Sun = ashfoxCloudFbm3(uv0 + sunDir.xz * 0.06);
   float thr0 = 0.66 - coverage * 0.42;
-  float a0 = smoothstep(thr0, thr0 + 0.14, n0);
+  float d0 = smoothstep(thr0, thr0 + 0.14, n0);
+  float a0 = 1.0 - exp(-d0 * optDensity * 1.65);
   float selfShadow = smoothstep(-0.12, 0.14, n0Sun - n0);
-  float underShade = smoothstep(0.38, 0.78, n0);
-  vec3 c0 = mix(cloudTop, cloudShade, clamp(selfShadow * 0.62 + underShade * 0.38, 0.0, 0.84));
+  float underShade = smoothstep(0.36, 0.78, n0);
+  float shadeT = clamp(selfShadow * 0.62 + underShade * 0.38, 0.0, 1.0);
+  float beer = exp(-shadeT * optDensity * 1.15);
+  float powder = 1.0 - exp(-d0 * optDensity * 2.2);
+  float litWeight = clamp(0.5 + (mix(beer, beer * (0.72 + 0.56 * powder), sd) - 0.5) * kContrast, 0.0, 1.0);
+  vec3 c0 = mix(cloudShade, cloudTop, litWeight);
   accCol = mix(accCol, c0, a0);
   accAlpha = a0 + accAlpha * (1.0 - a0);
 
   float fade = smoothstep(0.015, 0.12, dir.y) * 0.95;
-  return vec4(accCol * fade, accAlpha * fade);
+  return vec4(accCol * fade, clamp(accAlpha * fade, 0.0, 0.98));
 }
 
 // Physical solar disc blended smoothly above the horizon.
@@ -256,17 +274,22 @@ void main() {
   } else {
     scatter = ashfoxEvalPhysicalSky(dir, uSunDir, uSunColor, uZenith, uHorizon, uMieHalo, uAlpenglow);
   }
-  vec4 cloud = ashfoxEvalCloudLayers(uCloudLayers, dir, uSunDir, uSunColor, uHorizon, uZenith, uCloudCover, uCloudAltitude, uTime);
+  float storm = clamp(uRainHaze, 0.0, 1.0);
+  float effCover = mix(uCloudCover, max(uCloudCover, 0.88), storm);
+  float effDensity = max(uCloudDensity, 0.0) * (1.0 + storm * 0.95);
+  float effContrast = max(uCloudContrast, 0.0) * (1.0 + storm * 0.45);
+  vec4 cloud = ashfoxEvalCloudLayers(uCloudLayers, dir, uSunDir, uSunColor, uHorizon, uZenith, effCover, effDensity, effContrast, uCloudAltitude, uTime);
 
   vec3 col = mix(scatter, mix(uHaze, uGround, 0.45), 1.0 - smoothstep(-0.18, 0.0, h));
   col = col * (1.0 - cloud.a) + cloud.rgb;
 
-  col += ashfoxEvalSunDisc(dir, uSunDir, uSunColor);
+  float sunTrans = exp(-cloud.a * effDensity * 2.4);
+  col += ashfoxEvalSunDisc(dir, uSunDir, uSunColor) * sunTrans;
   float skyLuma = clamp(dot(col, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
   col *= mix(uGradeCool, uGradeWarm, skyLuma);
   if (uRainHaze > 0.001) {
     float hazeLuma = dot(uHaze, vec3(0.2126, 0.7152, 0.0722));
-    vec3 mistCol = mix(uHaze, vec3(hazeLuma), 0.55) * 1.12;
+    vec3 mistCol = mix(uHaze, vec3(hazeLuma), 0.55) * mix(1.12, 0.86, storm);
     float band = exp(-max(h, 0.0) * 5.0);
     col = mix(col, mistCol, clamp(uRainHaze * 0.62 * band, 0.0, 0.75));
   }

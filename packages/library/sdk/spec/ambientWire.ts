@@ -126,7 +126,19 @@ export const checkLifeAmbientEmitters = (life: Readonly<Record<string, unknown>>
 export const WORLD_WEATHER_RESPONSE_WIRE = {
   wetness: wireRequired('nonneg'),
   cloud: wireRequired('nonneg'),
+  rain: wireOptional('nonneg'),
+  puddleLevel: wireOptional('nonneg'),
+  rippleRate: wireOptional('nonneg'),
 } as const satisfies WireTable;
+
+const WEATHER_RESPONSE_KEYS = new Set([
+  'wetness',
+  'cloud',
+  'impact',
+  'rain',
+  'puddleLevel',
+  'rippleRate',
+]);
 
 export const WORLD_WEATHER_PRESET_WIRE = {
   response: wireOptional('record'),
@@ -149,13 +161,17 @@ export function checkWorldWeather(state: unknown): void {
     if (!isWireRecord(row) || !isWireRecord(row.response)) return;
     const label = `worldState.weatherPresets[${index}].response`;
     const r = row.response;
+    const unknown = Object.keys(r).find((key) => !WEATHER_RESPONSE_KEYS.has(key));
+    if (unknown !== undefined) failWorldWire(`${label} has unknown field '${unknown}'`);
     const rErr = wireRecordError(r, WORLD_WEATHER_RESPONSE_WIRE, label, false);
     if (rErr) failWorldWire(rErr);
     if (
-      Object.keys(r).length !== 3 ||
       !Object.hasOwn(r, 'impact') ||
+      (r.impact !== null && (typeof r.impact !== 'string' || r.impact.length === 0)) ||
       Number(r.wetness) > 1 ||
-      Number(r.cloud) > 1
+      Number(r.cloud) > 1 ||
+      (Object.hasOwn(r, 'rain') && Number(r.rain) > 1) ||
+      (Object.hasOwn(r, 'puddleLevel') && Number(r.puddleLevel) > 1)
     )
       failWorldWire(label + ' invalid response');
     if (row.precipPreset == null) {

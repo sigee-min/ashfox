@@ -3,6 +3,8 @@
 	var _anchor: Dictionary
 	var _stage_scale: float
 	var _block_gain: float
+	var _cloud_density: float = 1.0
+	var _cloud_contrast: float = 1.0
 
 	func _initialize_look(quality: String) -> void:
 		_tier = LOOK_QUALITY_TIERS[quality]
@@ -61,6 +63,8 @@
 		}
 		if value.has("valleyMist"):
 			_look.valleyMist = value.valleyMist
+		if value.has("weather"):
+			_look.weather = value.weather
 		active_time_stage = value.anchorStage
 		_anchor = {
 			"stage": active_time_stage, "ambientRgb": value.bounce.ambientRgb,
@@ -175,6 +179,9 @@
 		_aerial_horizon_color = Color(stage.get("horizonColor", WORLD_ATMO_TUNING.fallbackHorizonColor))
 		_aerial_fog_color = Color(stage.get("fogColor", _look.get("fogColor"))).lerp(_aerial_horizon_color, WORLD_ATMO_TUNING.fogHorizonMix)
 		_aerial_fog_density = maxf(0, stage.get("fogDensity", _look.get("fogDensity"))) * _active_weather_mult()
+		var clouds: Dictionary = _look.get("clouds", {})
+		_cloud_density = maxf(0.0, float(clouds.get("density", 1.0)))
+		_cloud_contrast = maxf(0.0, float(clouds.get("contrast", 1.0)))
 		_update_physical_horizon_basis()
 		_flora_sun_dir = _aerial_sun_dir
 		_has_aerial_params = true
