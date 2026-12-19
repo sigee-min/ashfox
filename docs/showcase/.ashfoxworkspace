@@ -47,10 +47,6 @@
           {
             "subpath": "./orchard_automaton_finish",
             "path": "finishes/orchard_automaton.ashfox"
-          },
-          {
-            "subpath": "./tide_light",
-            "path": "props/tide_light.ashfox"
           }
         ],
         "dependencies": []
@@ -200,20 +196,7 @@
             "path": "tidal_observatory.ashfox"
           }
         ],
-        "modules": [
-          {
-            "subpath": "./pomona",
-            "path": "trees/pomona.ashfox"
-          },
-          {
-            "subpath": "./evaporite",
-            "path": "nature/evaporite.ashfox"
-          },
-          {
-            "subpath": "./lock",
-            "path": "civil/lock.ashfox"
-          }
-        ],
+        "modules": [],
         "dependencies": []
       }
     },

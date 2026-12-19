@@ -306,8 +306,8 @@ const testStructureBlockSettingsCli = async (temp: string): Promise<void> => {
   const wsDir = path.join(temp, 'block_settings');
   const cfgPath = materializeShowcaseSlice(wsDir, ['structures/hillside_greenhouse']);
   fs.copyFileSync(
-    path.join(REPO_ROOT, 'docs/showcase/assets/structures/trees/pomona.ashfox'),
-    path.join(wsDir, 'assets/structures/pomona.ashfox'),
+    path.join(REPO_ROOT, 'packages/library/std/asset/tree/orchard_tree.ashfox'),
+    path.join(wsDir, 'assets/structures/orchard_tree.ashfox'),
   );
   const rawCfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
     packages: { name: string; manifest: { entries: { name: string; path: string }[] } }[];
@@ -321,7 +321,7 @@ const testStructureBlockSettingsCli = async (temp: string): Promise<void> => {
     settings?: { blocks?: Partial<AshfoxSettings['blocks']> };
   };
   const structPkg = rawCfg.packages.find((p) => p.name === 'structures')!;
-  structPkg.manifest.entries.push({ name: 'orchard_tree', path: 'pomona.ashfox' });
+  structPkg.manifest.entries.push({ name: 'orchard_tree', path: 'orchard_tree.ashfox' });
   rawCfg.packs = [];
   rawCfg.exports = [
     {

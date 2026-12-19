@@ -42,7 +42,6 @@ const EXPECTED_COUNTS = {
   tree_species: 1,
   room_program: 2,
   arrangement: 1,
-  block: 3,
   resident: 2,
   vehicle: 1,
   ambience_preset: 1,

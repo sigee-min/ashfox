@@ -1,6 +1,6 @@
 ashfox 1
 structure ion_spindle {
-  import "../../module/lab/crust.ashfox" as crust;
+  import "std/structure/orbital/crust" as crust;
   traits { tags = [tree]; }
   size = (5b, 11b, 5b);
   origin_y = -2;

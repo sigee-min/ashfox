@@ -1,6 +1,6 @@
 ashfox 1
 world geothermal_terraces {
-  import "../structures/nature/evaporite.ashfox" as natural_boulder;
+  import "std/asset/nature/natural_boulder" as natural_boulder;
 
   terrain {
     seed = 664; size = 128u; chunk_size = 64u; streaming = true;

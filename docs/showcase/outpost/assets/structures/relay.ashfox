@@ -1,7 +1,7 @@
 ashfox 1
 structure relay {
   import "../module/lab/orbitals.ashfox" as cabins;
-  import "../module/lab/crust.ashfox" as crust;
+  import "std/structure/orbital/crust" as crust;
   import "../models/flux_tower.ashfox" as antenna;
   import "../models/oxygen_bank.ashfox" as reservoir;
   size = (19b, 12b, 11b);

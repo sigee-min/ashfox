@@ -1,6 +1,6 @@
 ashfox 1
 world floating_orchard {
-  import "../structures/trees/pomona.ashfox" as orchard_tree;
+  import "std/asset/tree/orchard_tree" as orchard_tree;
 
   terrain {
     seed = 532; size = 128u; chunk_size = 64u; streaming = true;

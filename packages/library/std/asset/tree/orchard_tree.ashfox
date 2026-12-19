@@ -28,24 +28,25 @@ structure orchard_tree {
     fruit = wood.Orchard.fruit;
   }
 
-  // Broad apple tree: spreading vase scaffold with fruiting side shoots.
+  // Broad apple tree: spreading vase scaffold with fruiting side shoots and central crown twig.
   repeat { axis = y; count = apple;
-    limb { from = (4b, -1.6b, 4b); to = (3.88b, 4.0b, 4.08b); mid = (3.92b, 1.4b, 4.04b); radius = 0.28; end_radius = 0.16; block = bark; }
-    limb { from = (3.92b, 0.58b, 4.04b); to = (4.38b, -0.35b, 4.18b); mid = (4.22b, 0.12b, 4.12b); radius = 0.14; end_radius = 0.055; block = bark; }
-    limb { from = (3.92b, 0.56b, 4.04b); to = (3.62b, -0.35b, 3.86b); mid = (3.76b, 0.11b, 3.94b); radius = 0.14; end_radius = 0.055; block = bark; }
-    limb { from = (3.92b, 0.55b, 4.04b); to = (4.06b, -0.35b, 4.4b); mid = (4.0b, 0.1b, 4.24b); radius = 0.135; end_radius = 0.052; block = bark; }
-    limb { from = (3.92b, 0.54b, 4.04b); to = (3.9b, -0.35b, 3.64b); mid = (3.91b, 0.1b, 3.82b); radius = 0.135; end_radius = 0.052; block = bark; }
-    limb { from = (3.89b, 2.85b, 4.06b); to = (5.65b, 4.65b, 4.55b); mid = (4.88b, 3.8b, 4.38b); radius = 0.16; end_radius = 0.07; block = bark; }
-    limb { from = (3.88b, 3.05b, 4.07b); to = (2.35b, 4.75b, 4.75b); mid = (3.02b, 3.95b, 4.52b); radius = 0.155; end_radius = 0.068; block = bark; }
-    limb { from = (3.88b, 3.25b, 4.08b); to = (3.55b, 4.95b, 2.4b); mid = (3.68b, 4.15b, 3.12b); radius = 0.15; end_radius = 0.065; block = bark; }
-    limb { from = (3.88b, 3.55b, 4.08b); to = (4.55b, 5.55b, 3.45b); mid = (4.26b, 4.6b, 3.72b); radius = 0.135; end_radius = 0.055; block = bark; }
-    limb { from = (4.88b, 3.8b, 4.38b); to = (5.95b, 5.45b, 3.95b); radius = 0.08; end_radius = 0.036; block = bark; }
-    limb { from = (3.02b, 3.95b, 4.52b); to = (2.55b, 5.65b, 5.35b); radius = 0.078; end_radius = 0.035; block = bark; }
-    limb { from = (3.68b, 4.15b, 3.12b); to = (3.25b, 5.75b, 2.15b); radius = 0.075; end_radius = 0.035; block = bark; }
-    canopy { at = (5.25b, 5.05b, 4.35b); radii = (1.65, 1.35, 1.6); block = fruit; density = 86; hollow = 26; }
-    canopy { at = (2.85b, 5.15b, 4.75b); radii = (1.65, 1.35, 1.55); block = crown; density = 84; hollow = 28; }
-    canopy { at = (3.65b, 5.3b, 2.75b); radii = (1.6, 1.35, 1.6); block = fruit; density = 88; hollow = 24; }
-    canopy { at = (4.15b, 5.75b, 3.95b); radii = (1.85, 1.4, 1.8); block = crown; density = 85; hollow = 24; }
+    limb { from = (4b, -1.6b, 4b); to = (3.85b, 4.1b, 4.08b); mid = (3.9b, 1.5b, 4.04b); radius = 0.29; end_radius = 0.16; block = bark; }
+    limb { from = (4b, 0.72b, 4b); to = (4.85b, -0.4b, 4.24b); mid = (4.35b, 0.15b, 4.12b); radius = 0.16; end_radius = 0.055; block = bark; }
+    limb { from = (4b, 0.7b, 4b); to = (3.18b, -0.4b, 3.72b); mid = (3.65b, 0.15b, 3.86b); radius = 0.155; end_radius = 0.052; block = bark; }
+    limb { from = (4b, 0.68b, 4b); to = (4.18b, -0.4b, 4.82b); mid = (4.08b, 0.14b, 4.35b); radius = 0.15; end_radius = 0.05; block = bark; }
+    limb { from = (4b, 0.65b, 4b); to = (3.78b, -0.4b, 3.18b); mid = (3.88b, 0.14b, 3.62b); radius = 0.145; end_radius = 0.05; block = bark; }
+    limb { from = (3.88b, 2.75b, 4.06b); to = (5.75b, 4.6b, 4.45b); mid = (4.92b, 3.75b, 4.32b); radius = 0.165; end_radius = 0.072; block = bark; }
+    limb { from = (3.86b, 2.95b, 4.07b); to = (2.3b, 4.75b, 4.75b); mid = (3.0b, 3.9b, 4.5b); radius = 0.16; end_radius = 0.07; block = bark; }
+    limb { from = (3.85b, 3.15b, 4.08b); to = (3.5b, 4.9b, 2.35b); mid = (3.65b, 4.1b, 3.1b); radius = 0.155; end_radius = 0.068; block = bark; }
+    limb { from = (3.85b, 3.45b, 4.08b); to = (4.55b, 5.45b, 3.45b); mid = (4.25b, 4.45b, 3.72b); radius = 0.14; end_radius = 0.058; block = bark; }
+    limb { from = (4.92b, 3.75b, 4.32b); to = (5.95b, 5.4b, 3.85b); radius = 0.082; end_radius = 0.036; block = bark; }
+    limb { from = (3.0b, 3.9b, 4.5b); to = (2.5b, 5.5b, 5.4b); radius = 0.08; end_radius = 0.035; block = bark; }
+    limb { from = (3.65b, 4.1b, 3.1b); to = (3.2b, 5.6b, 2.1b); radius = 0.078; end_radius = 0.035; block = bark; }
+    limb { from = (4.25b, 4.45b, 3.72b); to = (4.1b, 6.15b, 4.55b); radius = 0.072; end_radius = 0.032; block = bark; }
+    canopy { at = (5.2b, 4.75b, 4.3b); radii = (1.75, 1.5, 1.75); block = fruit; density = 86; hollow = 26; }
+    canopy { at = (2.8b, 4.85b, 4.7b); radii = (1.75, 1.5, 1.6); block = crown; density = 84; hollow = 28; }
+    canopy { at = (3.6b, 5.05b, 2.75b); radii = (1.65, 1.5, 1.75); block = fruit; density = 88; hollow = 24; }
+    canopy { at = (4.1b, 5.6b, 3.95b); radii = (1.9, 1.55, 1.85); block = crown; density = 85; hollow = 24; }
   }
 
   // Pyramidal pear: taller upright leader with tiered ascending limbs.
