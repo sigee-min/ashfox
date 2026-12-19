@@ -49,20 +49,9 @@ export const createTerrainMeshBuffers = (): TerrainMeshBuffers => ({
   indices: [],
 });
 
-/** Appends one terrain quad: 4 corners (12 coords), one flat normal, 4 UV0 pairs, optional UV1 AO and diagonal flip. */
-const pushDefaultedQuadAttr = (
-  dst: number[] | undefined,
-  src: ArrayLike<number> | undefined,
-  defaults: readonly number[],
-): void => {
-  if (!dst) return;
-  if (src) {
-    for (let i = 0; i < defaults.length; i += 1) dst.push(src[i]!);
-    return;
-  }
-  dst.push(...defaults);
-};
+const DEFAULT_RGBA: readonly [number, number, number, number] = [1, 1, 1, 1];
 
+/** Appends one terrain quad: 4 corners (12 coords), one flat normal, 4 UV0 pairs, optional UV1 AO and diagonal flip. */
 const pushRepeatedPair = (
   dst: number[] | undefined,
   pair: readonly [number, number] | undefined,
@@ -91,8 +80,14 @@ export const pushTerrainQuad = (
   for (let i = 0; i < 12; i += 1) buf.positions.push(corners[i]!);
   for (let v = 0; v < 4; v += 1) buf.normals.push(normal[0], normal[1], normal[2]);
   for (let i = 0; i < 8; i += 1) buf.uvs.push(uvs[i]!);
-  pushDefaultedQuadAttr(buf.uv1, uv1, [1, 0.5, 1, 0.5, 1, 0.5, 1, 0.5]);
-  pushDefaultedQuadAttr(buf.skyAccess, skyAccess, [1, 1, 1, 1]);
+  if (buf.uv1) {
+    if (uv1) for (let i = 0; i < 8; i += 1) buf.uv1.push(uv1[i]!);
+    else buf.uv1.push(1, 0.5, 1, 0.5, 1, 0.5, 1, 0.5);
+  }
+  if (buf.skyAccess) {
+    if (skyAccess) for (let i = 0; i < 4; i += 1) buf.skyAccess.push(skyAccess[i]!);
+    else buf.skyAccess.push(1, 1, 1, 1);
+  }
   buf.skyExposure?.push(skyExposure, skyExposure, skyExposure, skyExposure);
   if (buf.lightBake && buf.lightSampler) buf.lightSampler(corners, normal, buf.lightBake);
   pushRepeatedPair(buf.faceEdge, faceEdge, 0, 0);
@@ -109,7 +104,7 @@ export const pushQuadFlat = (
   corners: ArrayLike<number>,
   normal: readonly [number, number, number],
   uvs: ArrayLike<number>,
-  rgba: readonly [number, number, number, number] = [1, 1, 1, 1],
+  rgba: readonly [number, number, number, number] = DEFAULT_RGBA,
 ): void => {
   const base = buf.positions.length / 3;
   for (let i = 0; i < 12; i += 1) buf.positions.push(corners[i]!);
