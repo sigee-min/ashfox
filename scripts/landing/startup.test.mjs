@@ -44,7 +44,7 @@ const checkStalledViewerPages = async (waitFor) => {
   const start = (frame) =>
     new Promise((resolve, reject) => {
       const deadline = Date.now() + 10000;
-      const timer = setTimeout(() => reject(Error(frame.src + ' did not initialize')), 10000);
+      const timer = setTimeout(() => reject(Error(`${frame.src} did not initialize`)), 10000);
       frame.addEventListener(
         'studio-document',
         () => {

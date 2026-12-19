@@ -55,17 +55,12 @@ const checkShortcut = ({ w, d, check }, dialog, input, opener, modifier, returnF
   check(d.activeElement === returnFocus, 'Search shortcut did not restore focus');
 };
 
-const checkCodeCopy = async ({ w, d, qa, check, until }) => {
+const checkCodeCopy = async ({ w, d, qa, check, until, mockClipboard }) => {
   const [first, second] = qa('.doc-article pre .copy-code');
   const labels = first.closest('[data-copy-label]').dataset;
   const status = (button) => button.parentElement.querySelector('[role="status"]');
   const writes = [];
-  Object.defineProperty(w.navigator, 'clipboard', {
-    configurable: true,
-    value: {
-      writeText: (text) => new Promise((resolve, reject) => writes.push({ text, resolve, reject })),
-    },
-  });
+  mockClipboard((text) => new Promise((resolve, reject) => writes.push({ text, resolve, reject })));
   const timers = new Map();
   let nextTimer = 0;
   const schedule = w.setTimeout;
@@ -126,11 +121,12 @@ const checkCodeCopy = async ({ w, d, qa, check, until }) => {
   check(d.activeElement === first, 'Temporary clipboard field lost focus on removal');
 };
 
-const runDocsChecks = async ({ w, d, q, qa, until, check }) => {
+const runDocsChecks = async (ctx) => {
+  const { w, d, q, qa, until, check } = ctx;
   const trigger = q('[data-docs-search-open]');
   const dialog = q('[data-docs-search-dialog]');
   const inp = q('[data-docs-search-input]');
-  activateSearch({ w, d, q, qa, check }, trigger, dialog);
+  activateSearch(ctx, trigger, dialog);
   await until(
     () => dialog.open && qa('[data-docs-search-results] a').length >= 1,
     'Docs search dialog failed',
@@ -156,15 +152,13 @@ const runDocsChecks = async ({ w, d, q, qa, until, check }) => {
   dialog.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
   check(!dialog.open, 'Search did not close when the backdrop was activated');
   check(d.activeElement === trigger, 'Pointer activation did not restore search button focus');
-  checkShortcut({ w, d, check }, dialog, inp, q('.doc-breadcrumb a'), 'ctrlKey');
-  checkShortcut({ w, d, check }, dialog, inp, trigger, 'metaKey');
+  checkShortcut(ctx, dialog, inp, q('.doc-breadcrumb a'), 'ctrlKey');
+  checkShortcut(ctx, dialog, inp, trigger, 'metaKey');
   trigger.blur();
-  checkShortcut({ w, d, check }, dialog, inp, d.body, 'ctrlKey', trigger);
+  checkShortcut(ctx, dialog, inp, d.body, 'ctrlKey', trigger);
   check(qa('.doc-article pre .copy-code').length >= 1, 'Docs code copy buttons missing');
-  await checkCodeCopy({ w, d, qa, check, until });
-  check(d.documentElement.scrollWidth <= w.innerWidth + 1, 'Docs horizontal overflow');
-  document.documentElement.dataset.result = 'passed';
-  document.querySelector('#status').textContent = 'passed: docs search + copy + toc';
+  await checkCodeCopy(ctx);
+  return 'passed: docs search + copy + toc';
 };
 
 const checkTableScroll = async ({ w, d, qa, check, until }) => {
@@ -198,13 +192,8 @@ const checkTableScroll = async ({ w, d, qa, check, until }) => {
     tables.length > 0 && (w.innerWidth > 320 || overflow > 0),
     'Expected real reference tables',
   );
-  check(
-    w.scrollX === 0 && d.documentElement.scrollWidth <= w.innerWidth + 1,
-    'Table widened the page',
-  );
-  document.documentElement.dataset.result = 'passed';
-  document.querySelector('#status').textContent =
-    `passed: ${overflow} wide tables of ${tables.length}`;
+  check(w.scrollX === 0, 'Table widened the page');
+  return `passed: ${overflow} wide tables of ${tables.length}`;
 };
 
 export const docsHarness = wrapHarness({

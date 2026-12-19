@@ -36,40 +36,21 @@ const runWorker = async (nextCase) => {
 };
 
 const isHeavyCase = (testCase) => !isFastLayoutCase(testCase) && !testCase[0].startsWith('docs');
-
-const createQueue = (items, isAborted) => {
-  let cursor = 0;
-  return () => {
-    if (isAborted() || cursor >= items.length) return null;
-    const item = items[cursor];
-    cursor += 1;
-    return item;
-  };
-};
-
-const buildWorkerQueues = (indexed, concurrency, isAborted) => {
-  const ordered = [
-    ...indexed.filter((item) => isHeavyCase(item.testCase)),
-    ...indexed.filter((item) => !isHeavyCase(item.testCase)),
-  ];
-  const sharedQueue = createQueue(ordered, isAborted);
-  return Array.from({ length: concurrency }, () => sharedQueue);
-};
-
-const main = async () => {
-  let failed = false;
-  const indexed = BROWSER_CASES.map((testCase, index) => ({ index, testCase }));
-  const queues = buildWorkerQueues(indexed, resolveConcurrency(), () => failed);
-  const settled = await Promise.allSettled(
-    queues.map((nextCase) =>
-      runWorker(nextCase).catch((error) => {
-        failed = true;
-        throw error;
-      }),
-    ),
-  );
-  const failure = settled.find((outcome) => outcome.status === 'rejected');
-  if (failure) throw failure.reason;
-};
-
-await main();
+let failed = false;
+let cursor = 0;
+const indexed = BROWSER_CASES.map((testCase, index) => ({ index, testCase }));
+const ordered = [
+  ...indexed.filter((item) => isHeavyCase(item.testCase)),
+  ...indexed.filter((item) => !isHeavyCase(item.testCase)),
+];
+const nextCase = () => (failed || cursor >= ordered.length ? null : ordered[cursor++]);
+const settled = await Promise.allSettled(
+  Array.from({ length: resolveConcurrency() }, () =>
+    runWorker(nextCase).catch((error) => {
+      failed = true;
+      throw error;
+    }),
+  ),
+);
+const failure = settled.find((outcome) => outcome.status === 'rejected');
+if (failure) throw failure.reason;

@@ -27,46 +27,37 @@ const makeGlb = (clips = []) => {
   const parts = [Buffer.from(pos.buffer)];
   const views = [{ buffer: 0, byteOffset: 0, byteLength: pos.byteLength }];
   const accessors = [
-    {
-      bufferView: 0,
-      componentType: 5126,
-      count: 3,
-      type: 'VEC3',
-      min: [0, 0, 0],
-      max: [1, 1, 0],
-    },
+    { bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] },
   ];
   let offset = pos.byteLength;
   const animations = clips.map(({ name, duration = 0.4, ashfoxLoop }) => {
     const t = new Float32Array([0, duration]);
     const v = new Float32Array([0, 0, 0, 0, 1, 0]);
-    const tBv = views.push({ buffer: 0, byteOffset: offset, byteLength: t.byteLength }) - 1;
-    offset += t.byteLength;
-    const vBv = views.push({ buffer: 0, byteOffset: offset, byteLength: v.byteLength }) - 1;
-    offset += v.byteLength;
-    parts.push(Buffer.from(t.buffer), Buffer.from(v.buffer));
-    const inAcc =
-      accessors.push({
-        bufferView: tBv,
-        componentType: 5126,
-        count: 2,
-        type: 'SCALAR',
-        min: [0],
-        max: [duration],
-      }) - 1;
-    const outAcc =
-      accessors.push({
-        bufferView: vBv,
-        componentType: 5126,
-        count: 2,
-        type: 'VEC3',
-        min: [0, 0, 0],
-        max: [0, 1, 0],
-      }) - 1;
+    const add = (buf, type, max) => {
+      const bv = views.push({ buffer: 0, byteOffset: offset, byteLength: buf.byteLength }) - 1;
+      offset += buf.byteLength;
+      parts.push(Buffer.from(buf.buffer));
+      return (
+        accessors.push({
+          bufferView: bv,
+          componentType: 5126,
+          count: 2,
+          type,
+          min: type === 'SCALAR' ? [0] : [0, 0, 0],
+          max,
+        }) - 1
+      );
+    };
     return {
       name,
       extras: { ashfoxLoop },
-      samplers: [{ input: inAcc, interpolation: 'LINEAR', output: outAcc }],
+      samplers: [
+        {
+          input: add(t, 'SCALAR', [duration]),
+          interpolation: 'LINEAR',
+          output: add(v, 'VEC3', [0, 1, 0]),
+        },
+      ],
       channels: [{ sampler: 0, target: { node: 0, path: 'translation' } }],
     };
   });
@@ -84,8 +75,8 @@ const makeGlb = (clips = []) => {
       ...(animations.length ? { animations } : {}),
     }),
   );
-  const jPad = Buffer.concat([json, Buffer.alloc((4 - (json.length % 4)) % 4, 0x20)]);
-  const bPad = Buffer.concat([bin, Buffer.alloc((4 - (bin.length % 4)) % 4, 0)]);
+  const pad = (b, fill) => Buffer.concat([b, Buffer.alloc((4 - (b.length % 4)) % 4, fill)]);
+  const [jPad, bPad] = [pad(json, 0x20), pad(bin, 0)];
   const out = Buffer.alloc(28 + jPad.length + bPad.length);
   out.writeUInt32LE(0x46546c67, 0);
   out.writeUInt32LE(2, 4);
@@ -109,18 +100,16 @@ try {
     declare const ASHFOX_DEFAULT_LOOK: any;
     const eq = (a: unknown, b: unknown, m: string) => { if (a !== b) throw new Error(m + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
     const ok = (c: unknown, m: string) => { if (!c) throw new Error(m); };
-    const mkHost = () => { const d = document.createElement('div'); d.style.cssText = 'width:64px;height:64px;'; document.body.append(d); return d; };
+    const mkHost = () => Object.assign(document.body.appendChild(document.createElement('div')), { style: 'width:64px;height:64px;' });
     export async function run() {
       const badR = new THREE.WebGLRenderer({ antialias: false });
-      let badDisposed = false;
+      let badDisposed = false, threw = false;
       const origDispose = badR.dispose.bind(badR);
       badR.setPixelRatio = () => { throw new Error('renderer configuration rejected'); };
       badR.dispose = () => { badDisposed = true; origDispose(); };
-      let threw = false;
       try { createViewportHost(document.createElement('div'), { createRenderer: () => badR }); } catch (e) { threw = /rejected/.test(String(e)); }
       badR.forceContextLoss();
       ok(threw && badDisposed, 'config throw disposes renderer');
-
       const [hostA, hostB] = [mkHost(), mkHost()];
       let framesA = 0, lost = 0, restored = 0;
       const vpA = createViewportHost(hostA, {
@@ -140,18 +129,15 @@ try {
       const snap = hostA.children[0] as HTMLCanvasElement;
       const px = snap.getContext('2d')!.getImageData(8, 8, 1, 1).data;
       ok(snap !== sharedDom && px[1]! > 100 && px[3]! > 200, 'fallback copied WebGL pixels');
-      vpB.dispose();
-      vpA.renderNow(0.016);
-      eq(sharedDom.parentNode, hostA, 'vpA reclaim');
-
+      vpB.dispose(); vpA.renderNow(0.016); eq(sharedDom.parentNode, hostA, 'vpA reclaim');
       const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
       const studio = createStudioEnvironment(vpA.renderer, scene, cam, { look: ASHFOX_DEFAULT_LOOK, quality: 'balanced', backdrop: 'sky' });
       const env1 = scene.environment;
       ok(env1 instanceof THREE.Texture, 'PMREM baked');
       studio.setBackdrop('neutral'); eq(scene.environment, env1, 'neutral reuses PMREM');
       const gl = vpA.renderer.getContext(), glErr = gl.getError(), loseExt = gl.getExtension('WEBGL_lose_context');
-      const lostP = new Promise<void>((r) => sharedDom.addEventListener('webglcontextlost', () => r(), { once: true }));
-      const restoredP = new Promise<void>((r) => sharedDom.addEventListener('webglcontextrestored', () => r(), { once: true }));
+      const once = (evt: string) => new Promise<void>((r) => sharedDom.addEventListener(evt, () => r(), { once: true }));
+      const lostP = once('webglcontextlost'), restoredP = once('webglcontextrestored');
       loseExt!.loseContext(); await lostP; eq(lost, 1, 'lost');
       await new Promise((r) => setTimeout(r, 20));
       loseExt!.restoreContext(); await restoredP; eq(restored, 1, 'restored');
@@ -165,20 +151,25 @@ try {
     repoRoot,
     landingLookDefines(),
   );
-  assert.equal(gpuRes.ok, true);
-  assert.equal(gpuRes.glErr, 0);
+  assert.deepEqual([gpuRes.ok, gpuRes.glErr], [true, 0]);
 
   // 2. Real built EN & KO landing & Studio pages in Chrome.
   const viewerReadySrc = await readFile(path.join(siteSrc, 'viewerReady.js'), 'utf8');
+  const glbByPath = new Map([
+    [
+      '/test-assets/oneshot.glb',
+      makeGlb([{ name: 'spore_bloom', duration: 0.125, ashfoxLoop: 'hold_on_last_frame' }]),
+    ],
+    ['/test-assets/loop.glb', makeGlb([{ name: 'idle', duration: 0.25, ashfoxLoop: 'loop' }])],
+    [
+      '/test-assets/motion-model.glb',
+      makeGlb([
+        { name: 'idle', ashfoxLoop: 'loop' },
+        { name: 'fish', ashfoxLoop: 'loop' },
+      ]),
+    ],
+  ]);
   const plainGlb = makeGlb();
-  const oneShotGlb = makeGlb([
-    { name: 'spore_bloom', duration: 0.125, ashfoxLoop: 'hold_on_last_frame' },
-  ]);
-  const loopGlb = makeGlb([{ name: 'idle', duration: 0.25, ashfoxLoop: 'loop' }]);
-  const modelGlb = makeGlb([
-    { name: 'idle', ashfoxLoop: 'loop' },
-    { name: 'fish', ashfoxLoop: 'loop' },
-  ]);
   const heightBin = new Uint8Array(WORLD_WIRE_FIXTURE.heightBin.samplesPerAxis ** 2 * 2);
   const worldJson = (id) =>
     JSON.stringify(
@@ -194,7 +185,7 @@ try {
   const held = new Map();
   let viewerMode = 'normal';
   let missingModel = false;
-  const server = createServer(async (req, res) => {
+  const server = createServer((req, res) => {
     const p = new URL(req.url, 'http://127.0.0.1').pathname;
     if (p.startsWith('/handshake/')) {
       const m = p.slice(11);
@@ -206,36 +197,30 @@ try {
           `<!doctype html><html><head>${tag}</head><body><script>${viewerReadySrc}</script></body></html>`,
         );
     }
-    if (p === '/static/viewer-test-ready.js') {
+    if (p === '/static/viewer-test-ready.js')
       return void res
         .writeHead(200, { 'content-type': 'application/javascript' })
         .end(
           'window.ashfoxViewer={ok:true};window.dispatchEvent(new Event("ashfox:viewer-ready"));',
         );
-    }
-    if (p === '/static/viewer-test-error.js') return void res.writeHead(404).end();
-    if (viewerMode === '404' && /^\/static\/viewer-.*\.js$/.test(p))
+    if (
+      p === '/static/viewer-test-error.js' ||
+      (viewerMode === '404' && /^\/static\/viewer-.*\.js$/.test(p)) ||
+      (missingModel && p.endsWith('/tideline-heron.glb')) ||
+      p === '/test-assets/missing.glb'
+    )
       return void res.writeHead(404).end();
-    if (missingModel && p.endsWith('/tideline-heron.glb')) return void res.writeHead(404).end();
     if (p.startsWith('/test-assets/held/')) return void held.set(p.slice(18), res);
-    if (p === '/test-assets/missing.glb') return void res.writeHead(404).end();
-    if (p === '/test-assets/oneshot.glb')
-      return void res.writeHead(200, { 'content-type': 'model/gltf-binary' }).end(oneShotGlb);
-    if (p === '/test-assets/loop.glb')
-      return void res.writeHead(200, { 'content-type': 'model/gltf-binary' }).end(loopGlb);
-    if (p === '/test-assets/motion-model.glb')
-      return void res.writeHead(200, { 'content-type': 'model/gltf-binary' }).end(modelGlb);
-    if (p.startsWith('/test-assets/') && p.endsWith('.world.json')) {
+    if (glbByPath.has(p) || (p.startsWith('/test-assets/') && p.endsWith('.glb')))
+      return void res
+        .writeHead(200, { 'content-type': 'model/gltf-binary' })
+        .end(glbByPath.get(p) ?? plainGlb);
+    if (p.startsWith('/test-assets/') && p.endsWith('.world.json'))
       return void res
         .writeHead(200, { 'content-type': 'application/json' })
         .end(worldJson(path.basename(p, '.world.json')));
-    }
-    if (p.startsWith('/test-assets/') && p.endsWith('.height.bin')) {
+    if (p.startsWith('/test-assets/') && p.endsWith('.height.bin'))
       return void res.writeHead(200, { 'content-type': 'application/octet-stream' }).end(heightBin);
-    }
-    if (p.startsWith('/test-assets/') && p.endsWith('.glb')) {
-      return void res.writeHead(200, { 'content-type': 'model/gltf-binary' }).end(plainGlb);
-    }
     serveStaticFile(req, res, { rootDir: siteDist, pathname: p });
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -243,12 +228,7 @@ try {
   const chrome = getSharedChrome();
   const setReduced = async (page, reduce) => {
     await page.cdp('Emulation.setEmulatedMedia', {
-      features: [
-        {
-          name: 'prefers-reduced-motion',
-          value: reduce ? 'reduce' : 'no-preference',
-        },
-      ],
+      features: [{ name: 'prefers-reduced-motion', value: reduce ? 'reduce' : 'no-preference' }],
     });
     await page.evaluate(
       'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))',
@@ -278,7 +258,6 @@ try {
       const suffix = locale.code === 'ko' ? '인터랙티브 3D 미리 보기' : 'interactive 3D preview';
       const generic = locale.code === 'ko' ? '인터랙티브 3D 미리 보기' : 'Interactive 3D preview';
       assert.deepEqual([copy.previewLabel, copy.previewAssetLabel], [generic, `{title} ${suffix}`]);
-
       await chrome.withPage(async (page) => {
         await page.cdp('Emulation.setDeviceMetricsOverride', {
           width: 800,
@@ -309,9 +288,9 @@ try {
           obs.disconnect();
           await ctrl.load('/test-assets/test.world.json', { domain: 'world', cameraMode: 'orbit' });
           const worldCanvasW = host.querySelector('canvas').width, worldHostW = host.clientWidth;
-          const sendKey = (t, key, code, extra = {}) => {
-            const d = new KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true, ...extra });
-            t.dispatchEvent(d); t.dispatchEvent(new KeyboardEvent('keyup', { key, code, bubbles: true, cancelable: true, ...extra }));
+          const sendKey = (t, key, code) => {
+            const d = new KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true });
+            t.dispatchEvent(d); t.dispatchEvent(new KeyboardEvent('keyup', { key, code, bubbles: true, cancelable: true }));
             return d.defaultPrevented;
           };
           const inp = document.createElement('input'); stage.append(inp);
@@ -372,32 +351,19 @@ try {
         eq(await viewer.mountScene(hosts[0], hosts[0].dataset.stageModel, { domain: 'model' }), null, '404 null');
         const sibling = await viewer.mountScene(hosts[1], hosts[1].dataset.stageModel, { domain: 'structure' });
         ok(sibling?.getState().ready, 'sibling mounts'); sibling.dispose();
-
-        const host = document.createElement('div');
-        host.style.cssText = 'position:fixed;left:0;top:0;width:160px;height:160px;z-index:9999;';
-        document.body.append(host);
+        const host = Object.assign(document.body.appendChild(document.createElement('div')), { style: 'position:fixed;left:0;top:0;width:160px;height:160px;z-index:9999;' });
         const snaps = [];
-        const oneCtrl = await viewer.mountScene(host, '/test-assets/oneshot.glb', {
-          domain: 'vfx',
-          onState: (s) => snaps.push({ at: performance.now(), playing: s.playing, progress: s.progress }),
-        });
+        const oneCtrl = await viewer.mountScene(host, '/test-assets/oneshot.glb', { domain: 'vfx', onState: (s) => snaps.push({ at: performance.now(), playing: s.playing, progress: s.progress }) });
         snaps.length = 0;
-        const waitEnd = Date.now() + 3000;
-        while (Date.now() < waitEnd && oneCtrl.getState().playing) await new Promise((r) => setTimeout(r, 20));
+        for (const end = Date.now() + 3000; Date.now() < end && oneCtrl.getState().playing;) await new Promise((r) => setTimeout(r, 20));
         await new Promise((r) => setTimeout(r, 150));
         const stopped = snaps.filter((s) => !s.playing);
         eq(stopped.length, 1, 'one terminal snapshot'); eq(stopped[0].progress, 1, 'progress=1');
-        oneCtrl.setPlaying(true); eq(oneCtrl.getState().playing, true, 'restarts');
-        oneCtrl.dispose();
-
+        oneCtrl.setPlaying(true); eq(oneCtrl.getState().playing, true, 'restarts'); oneCtrl.dispose();
         const loopSnaps = [];
-        const loopCtrl = await viewer.mountScene(host, '/test-assets/loop.glb', {
-          domain: 'model',
-          onState: (s) => loopSnaps.push({ at: performance.now(), playing: s.playing }),
-        });
+        const loopCtrl = await viewer.mountScene(host, '/test-assets/loop.glb', { domain: 'model', onState: (s) => loopSnaps.push({ at: performance.now(), playing: s.playing }) });
         loopSnaps.length = 0;
-        const loopEnd = Date.now() + 3000;
-        while (Date.now() < loopEnd && loopSnaps.length < 4) await new Promise((r) => setTimeout(r, 25));
+        for (const end = Date.now() + 3000; Date.now() < end && loopSnaps.length < 4;) await new Promise((r) => setTimeout(r, 25));
         loopCtrl.dispose(); host.remove();
         ok(loopSnaps.length >= 3 && loopSnaps.every((s) => s.playing), 'loop stays playing');
         for (let i = 1; i < loopSnaps.length; i += 1) ok(loopSnaps[i].at - loopSnaps[i - 1].at >= 75, 'throttled >= 75ms');
@@ -405,9 +371,7 @@ try {
 
       const loadCheck = page.evaluate(`(async () => {
         const { viewer } = await window.ashfoxWhenViewer();
-        const host = document.createElement('div');
-        host.style.cssText = 'position:fixed;left:0;top:0;width:160px;height:160px;z-index:9999;';
-        document.body.append(host);
+        const host = Object.assign(document.body.appendChild(document.createElement('div')), { style: 'position:fixed;left:0;top:0;width:160px;height:160px;z-index:9999;' });
         const ctrl = await viewer.mount(host, '/test-assets/initial.glb', { domain: 'model', autoRotate: false });
         const slowP = ctrl.load('/test-assets/held/slow.glb', { domain: 'model' });
         const midState = ctrl.getState();
@@ -441,7 +405,7 @@ try {
       );
     });
 
-    // 2d. Bundle failure fallback (404) on EN & KO landing & Studio.
+    // 2d. Bundle failure fallback (404) on EN & KO Studio.
     missingModel = false;
     viewerMode = '404';
     for (const locale of localeRegistry.locales) {
@@ -450,8 +414,7 @@ try {
         await page.navigate(`${baseUrl}${locale.prefix}/assets/`);
         const st = await page.evaluate(`(async () => {
           document.querySelector('[data-gallery-card]').click();
-          const end = Date.now() + 8000;
-          while (Date.now() < end) {
+          for (const end = Date.now() + 8000; Date.now() < end;) {
             const s = document.querySelector('[data-stage-3d] [role="status"]:not([hidden])');
             if (s) return { text: s.textContent, loadingHidden: document.querySelector('[data-stage-loading]').hidden, hostHidden: document.querySelector('[data-inspector-3d]').hidden };
             await new Promise((r) => setTimeout(r, 40));

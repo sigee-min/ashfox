@@ -14,51 +14,34 @@ const formatGlbSpecs = (entry, meta) => {
   const size = formatByteSize(meta.byteLength);
   if (entry.domain === 'world') {
     const dim = meta.worldSize ? `${meta.worldSize}×${meta.worldSize}m · ` : '';
-    const chunksEn = meta.chunks ? `${meta.chunks} chunks · ` : '';
-    const chunksKo = meta.chunks ? `${meta.chunks}청크 · ` : '';
     return {
-      en: `World · ${dim}${chunksEn}${trisEn} tris · ${size}`,
-      ko: `월드 · ${dim}${chunksKo}${trisKo} 트라이앵글 · ${size}`,
+      en: `World · ${dim}${meta.chunks ? `${meta.chunks} chunks · ` : ''}${trisEn} tris · ${size}`,
+      ko: `월드 · ${dim}${meta.chunks ? `${meta.chunks}청크 · ` : ''}${trisKo} 트라이앵글 · ${size}`,
     };
   }
   if (entry.domain === 'structure') {
-    return {
-      en: `Structure · ${trisEn} tris · ${size}`,
-      ko: `구조물 · ${trisKo} 트라이앵글 · ${size}`,
-    };
+    return { en: `Structure · ${trisEn} tris · ${size}`, ko: `구조물 · ${trisKo} 트라이앵글 · ${size}` };
   }
   if (entry.domain === 'vfx') {
-    const animEn = meta.clips.length > 0 ? 'animated' : 'static';
-    const animKo = meta.clips.length > 0 ? '애니메이션' : '정적';
+    const hasClips = meta.clips.length > 0;
     return {
-      en: `VFX · ${trisEn} tris · ${animEn} · ${size}`,
-      ko: `VFX · ${trisKo} 트라이앵글 · ${animKo} · ${size}`,
+      en: `VFX · ${trisEn} tris · ${hasClips ? 'animated' : 'static'} · ${size}`,
+      ko: `VFX · ${trisKo} 트라이앵글 · ${hasClips ? '애니메이션' : '정적'} · ${size}`,
     };
   }
-  const clipCount = meta.clips.length;
+  const n = meta.clips.length;
   return {
-    en:
-      clipCount > 0
-        ? `GLB · ${trisEn} tris · ${clipCount} clips · ${size}`
-        : `GLB · ${trisEn} tris · static prop · ${size}`,
-    ko:
-      clipCount > 0
-        ? `GLB · ${trisKo} 트라이앵글 · ${clipCount}개 동작 · ${size}`
-        : `GLB · ${trisKo} 트라이앵글 · 스태틱 프롭 · ${size}`,
+    en: `GLB · ${trisEn} tris · ${n > 0 ? `${n} clips` : 'static prop'} · ${size}`,
+    ko: `GLB · ${trisKo} 트라이앵글 · ${n > 0 ? `${n}개 동작` : '스태틱 프롭'} · ${size}`,
   };
 };
 
 const formatPngSpecs = (entry, meta) => {
   const dims = `${meta.width}x${meta.height} PNG`;
-  if (entry.domain === 'tile') {
-    return { en: `${dims} · 3x3 seamless`, ko: `${dims} · 3x3 심리스 타일` };
-  }
+  if (entry.domain === 'tile') return { en: `${dims} · 3x3 seamless`, ko: `${dims} · 3x3 심리스 타일` };
   if (meta.spriteProfile === 'ui_9slice' && meta.nineSlice) {
     const inset = meta.nineSlice.top;
-    return {
-      en: `${dims} · 9-slice (${inset}px)`,
-      ko: `${dims} · 9-슬라이스 (${inset}px)`,
-    };
+    return { en: `${dims} · 9-slice (${inset}px)`, ko: `${dims} · 9-슬라이스 (${inset}px)` };
   }
   if (meta.spriteProfile === 'crosshair') {
     return { en: `${dims} · crosshair reticle`, ko: `${dims} · 조준선 레티클` };
@@ -68,13 +51,10 @@ const formatPngSpecs = (entry, meta) => {
 
 const formatSoundSpecs = (meta) => {
   const rateKhz = `${Math.round(meta.sampleRate / 1000)}kHz`;
-  const chEn = meta.channels === 2 ? 'Stereo' : 'Mono';
-  const chKo = meta.channels === 2 ? '스테레오' : '모노';
-  const loopEn = meta.loop ? ' · loop' : '';
-  const loopKo = meta.loop ? ' · 루프' : '';
+  const stereo = meta.channels === 2;
   return {
-    en: `${rateKhz} ${chEn} WAV · ${meta.durationSec.toFixed(2)}s${loopEn}`,
-    ko: `${rateKhz} ${chKo} WAV · ${meta.durationSec.toFixed(2)}초${loopKo}`,
+    en: `${rateKhz} ${stereo ? 'Stereo' : 'Mono'} WAV · ${meta.durationSec.toFixed(2)}s${meta.loop ? ' · loop' : ''}`,
+    ko: `${rateKhz} ${stereo ? '스테레오' : '모노'} WAV · ${meta.durationSec.toFixed(2)}초${meta.loop ? ' · 루프' : ''}`,
   };
 };
 

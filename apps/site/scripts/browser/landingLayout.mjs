@@ -27,17 +27,10 @@ const checkSetupLayout = ({ d, q, check }) => {
   );
 };
 
-const checkClipboardCopy = async ({ w, q, until, check }) => {
+const checkClipboardCopy = async ({ w, q, until, check, mockClipboard }) => {
   const setup = q('[data-copy-agent-instruction]');
   let copiedText = '';
-  Object.defineProperty(w.navigator, 'clipboard', {
-    configurable: true,
-    value: {
-      writeText: async (text) => {
-        copiedText = text;
-      },
-    },
-  });
+  mockClipboard(async (text) => (copiedText = text));
   const centered = () => {
     const button = setup.getBoundingClientRect();
     const label = setup.querySelector('[data-copy-state]').getBoundingClientRect();

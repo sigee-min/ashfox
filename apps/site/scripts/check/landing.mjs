@@ -26,7 +26,6 @@ const REQUIRED_LANDING_MARKUP = [
   'id="engines"',
   '/docs/guides/sdk/',
 ];
-
 const REQUIRED_STUDIO_MARKUP = [
   'data-studio-app',
   'data-studio-gallery',
@@ -35,13 +34,11 @@ const REQUIRED_STUDIO_MARKUP = [
   'data-studio-audio',
   'data-genre-select',
 ];
-
 const REQUIRED_KO_MARKUP = [
   '<h1 id="hero-title">Assets as Code.</h1>',
   'id="stage"',
   '/ko/assets/?asset=',
 ];
-
 const VISUAL_MEDIA_PATTERNS = [
   /data-stage-model="\/media\/catalog\/tideline-heron\.glb\?v=[a-f0-9]{12}"/,
   /data-stage-model="\/media\/catalog\/tidal-observatory\.glb\?v=[a-f0-9]{12}"/,
@@ -51,24 +48,27 @@ const VISUAL_MEDIA_PATTERNS = [
   /data-stage-audio="\/media\/catalog\/evening-marsh\.wav\?v=[a-f0-9]{12}"/,
 ];
 
-const checkStudioFingerprints = async (outputRoot, studioHtml, failures) => {
-  const studioScriptMatch = studioHtml.match(
-    /<script defer src="(\/static\/studio-[a-f0-9]{12}\.js)"/,
-  );
-  if (!studioScriptMatch || !(await exists(path.join(outputRoot, studioScriptMatch[1])))) {
+export const checkLandingAndStudioPages = async ({
+  outputRoot,
+  landingHtml,
+  studioHtml,
+  koreanStudioHtml,
+  failures,
+}) => {
+  for (const r of REQUIRED_LANDING_MARKUP)
+    if (!landingHtml.includes(r)) failures.push(`Landing is missing ${r}`);
+  for (const r of REQUIRED_STUDIO_MARKUP) {
+    if (!studioHtml.includes(r)) failures.push(`Studio is missing ${r}`);
+    if (!koreanStudioHtml.includes(r)) failures.push(`Korean studio is missing ${r}`);
+  }
+  const studioJs = studioHtml.match(/<script defer src="(\/static\/studio-[a-f0-9]{12}\.js)"/)?.[1];
+  if (!studioJs || !(await exists(path.join(outputRoot, studioJs))))
     failures.push('Missing content-hashed studio.js');
-  }
-};
-
-const checkHeroFingerprints = async (outputRoot, landingHtml, failures) => {
   const viewer = landingHtml.match(/<script defer src="(\/static\/viewer-[a-f0-9]{12}\.js)"/)?.[1];
-  if (!viewer || !(await exists(path.join(outputRoot, viewer)))) {
+  if (!viewer || !(await exists(path.join(outputRoot, viewer))))
     failures.push('Missing content-hashed viewer js');
-  } else if (
-    !viewer.endsWith(`-${shortDigest(await readFile(path.join(outputRoot, viewer)))}.js`)
-  ) {
+  else if (!viewer.endsWith(`-${shortDigest(await readFile(path.join(outputRoot, viewer)))}.js`))
     failures.push('Stale viewer js fingerprint');
-  }
   for (const href of landingHtml.match(
     /\/media\/catalog\/worlds\/[^"?]+\/window\.world\.json\?v=[a-f0-9]{12}/g,
   ) ?? []) {
@@ -78,73 +78,34 @@ const checkHeroFingerprints = async (outputRoot, landingHtml, failures) => {
     else if (shortDigest(await readFile(filePath)) !== version)
       failures.push(`Stale world window ${file}`);
   }
-  if (/<audio[^>]*autoplay/u.test(landingHtml)) {
+  if (/<audio[^>]*autoplay/u.test(landingHtml))
     failures.push('Landing sound must require an explicit play action');
-  }
 };
-
-export const checkLandingAndStudioPages = async ({
-  outputRoot,
-  landingHtml,
-  studioHtml,
-  koreanStudioHtml,
-  failures,
-}) => {
-  for (const required of REQUIRED_LANDING_MARKUP) {
-    if (!landingHtml.includes(required)) failures.push(`Landing is missing ${required}`);
-  }
-  for (const required of REQUIRED_STUDIO_MARKUP) {
-    if (!studioHtml.includes(required)) failures.push(`Studio is missing ${required}`);
-    if (!koreanStudioHtml.includes(required)) failures.push(`Korean studio is missing ${required}`);
-  }
-  await checkStudioFingerprints(outputRoot, studioHtml, failures);
-  await checkHeroFingerprints(outputRoot, landingHtml, failures);
-};
-
-const requiredAssetsAsCodeMarkers = (landingMessages) => [
-  '<h1 id="hero-title">Assets as Code.</h1>',
-  landingMessages.heroSubtitle,
-  landingMessages.howTitle,
-  landingMessages.enginesTitle,
-];
 
 export const checkSetupButtons = (landingHtml, locale, failures) => {
-  const agentInstructionControlCount = (
-    landingHtml.match(/\sdata-copy-agent-instruction(?:\s|>)/g) ?? []
-  ).length;
-  const instructionButtons =
+  const count = (landingHtml.match(/\sdata-copy-agent-instruction(?:\s|>)/g) ?? []).length;
+  const buttons =
     landingHtml.match(/<button(?=[^>]*\sdata-copy-agent-instruction(?:\s|>))[^>]*>/gu) ?? [];
-  // One copy control in the hero and one in the closing call to action.
-  if (agentInstructionControlCount !== 2 || instructionButtons.length !== 2) {
+  if (count !== 2 || buttons.length !== 2) {
     failures.push(
-      `${locale.code} landing has ${agentInstructionControlCount} agent instruction controls (${instructionButtons.length} buttons), expected 2 buttons`,
+      `${locale.code} landing has ${count} agent instruction controls (${buttons.length} buttons), expected 2 buttons`,
     );
   }
-  // The page canonical URL records the configured deployment origin independently of the buttons.
   const canonical = landingHtml.match(/<link rel="canonical" href="([^"]+)"/u)?.[1];
   if (!canonical || !URL.canParse(canonical)) {
     failures.push(`${locale.code} landing is missing a valid canonical URL for agent setup`);
     return;
   }
-  const guide = agentGuideUrl({ siteOrigin: new URL(canonical).origin });
   const instruction = escapeHtml(
-    siteMessages(locale).instruction.replace('{agentGuideUrl}', guide),
+    siteMessages(locale).instruction.replace(
+      '{agentGuideUrl}',
+      agentGuideUrl({ siteOrigin: new URL(canonical).origin }),
+    ),
   );
-  if (instructionButtons.some((button) => attribute(button, 'data-instruction') !== instruction)) {
+  if (buttons.some((b) => attribute(b, 'data-instruction') !== instruction)) {
     failures.push(
       `${locale.code} landing: every setup button must copy the current agent instruction`,
     );
-  }
-};
-
-const checkLandingCopyMarkers = (landingHtml, landingMessages, failures) => {
-  if (!landingHtml.includes('id="start"') || !landingHtml.includes('href="/#start"')) {
-    failures.push('landing must provide a reachable agent setup');
-  }
-  for (const required of requiredAssetsAsCodeMarkers(landingMessages)) {
-    if (!landingHtml.includes(required)) {
-      failures.push(`Assets as Code landing is missing ${required}`);
-    }
   }
 };
 
@@ -155,52 +116,49 @@ export const checkLandingCopyAndHeaders = async ({
   landingMessages,
   failures,
 }) => {
-  checkLandingCopyMarkers(landingHtml, landingMessages, failures);
-  for (const requiredKo of REQUIRED_KO_MARKUP) {
-    if (!koreanLandingHtml.includes(requiredKo)) {
-      failures.push(`Korean landing is missing ${requiredKo}`);
-    }
-  }
-  for (const visualPattern of VISUAL_MEDIA_PATTERNS) {
-    if (!visualPattern.test(landingHtml)) {
-      failures.push(`Landing showcase missing versioned media: ${visualPattern}`);
-    }
-  }
-  const headersContent = await readFile(path.join(outputRoot, '_headers'), 'utf8');
+  if (!landingHtml.includes('id="start"') || !landingHtml.includes('href="/#start"'))
+    failures.push('landing must provide a reachable agent setup');
+  for (const r of [
+    '<h1 id="hero-title">Assets as Code.</h1>',
+    landingMessages.heroSubtitle,
+    landingMessages.howTitle,
+    landingMessages.enginesTitle,
+  ])
+    if (!landingHtml.includes(r)) failures.push(`Assets as Code landing is missing ${r}`);
+  for (const r of REQUIRED_KO_MARKUP)
+    if (!koreanLandingHtml.includes(r)) failures.push(`Korean landing is missing ${r}`);
+  for (const p of VISUAL_MEDIA_PATTERNS)
+    if (!p.test(landingHtml)) failures.push(`Landing showcase missing versioned media: ${p}`);
+  const headers = await readFile(path.join(outputRoot, '_headers'), 'utf8');
   if (
-    !/\/media\/\*\r?\n\s+Cache-Control:\s*public,\s*max-age=0,\s*must-revalidate/u.test(
-      headersContent,
-    ) ||
-    /\/media\/\*[\s\S]*?max-age=604800/u.test(headersContent.split('/media/catalog/*')[0] ?? '')
+    !/\/media\/\*\r?\n\s+Cache-Control:\s*public,\s*max-age=0,\s*must-revalidate/u.test(headers) ||
+    /\/media\/\*[\s\S]*?max-age=604800/u.test(headers.split('/media/catalog/*')[0] ?? '')
   ) {
     failures.push(
       '_headers must configure Cache-Control: public, max-age=0, must-revalidate for /media/*',
     );
   }
-  for (const [pattern, message] of [
+  for (const [pattern, msg] of [
     [
       /\/media\/catalog\/\*\r?\n\s+Cache-Control:\s*public,\s*max-age=0,\s*must-revalidate/u,
-      '_headers must configure Cache-Control: public, max-age=0, must-revalidate for /media/catalog/*',
+      'Cache-Control for /media/catalog/*',
     ],
     [
       /\/media\/catalog\/\*\.glb\r?\n\s+Content-Type:\s*model\/gltf-binary\r?\n\s+Cache-Control:\s*public,\s*max-age=0,\s*must-revalidate/u,
-      '_headers must configure Content-Type: model/gltf-binary and revalidation for /media/catalog/*.glb',
+      'Content-Type and revalidation for /media/catalog/*.glb',
     ],
     [
       /\/skills\/ashfox\/\*\r?\n\s+Cache-Control:\s*public,\s*max-age=0,\s*must-revalidate/u,
-      '_headers must configure Cache-Control: public, max-age=0, must-revalidate for /skills/ashfox/*',
+      'Cache-Control for /skills/ashfox/*',
     ],
     [
       /\/skills\/ashfox\/ashfox\.skill\r?\n\s+Content-Type:\s*application\/zip/u,
-      '_headers must configure Content-Type: application/zip for /skills/ashfox/ashfox.skill',
+      'Content-Type for /skills/ashfox/ashfox.skill',
     ],
   ]) {
-    if (!pattern.test(headersContent)) {
-      failures.push(message);
-    }
+    if (!pattern.test(headers)) failures.push(`_headers must configure ${msg}`);
   }
-  const siteScriptSource = landingHtml.match(/<script type="module" src="([^"]+)"/)?.[1];
-  if (!siteScriptSource || !(await exists(path.join(outputRoot, siteScriptSource)))) {
+  const siteJs = landingHtml.match(/<script type="module" src="([^"]+)"/)?.[1];
+  if (!siteJs || !(await exists(path.join(outputRoot, siteJs))))
     failures.push('landing module script is missing');
-  }
 };

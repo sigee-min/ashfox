@@ -1,31 +1,55 @@
 import * as THREE from 'three';
-import { computeAssetBounds } from '../../../packages/render-core/src/viewer/assetViewer.ts';
+import { createAshfoxRuntime } from '../../../packages/library/sdk/three/adapters/v185/index.ts';
+import { loadGlbFromCache } from '../../../packages/render-core/src/glbCache.ts';
 import { disposeGlbTree as disposeObjectResources } from '../../../packages/render-core/src/glbLoad.ts';
+import { computeAssetBounds } from '../../../packages/render-core/src/viewer/assetViewer.ts';
 import {
+  createGroundContactShadow,
   createStudioEnvironment,
   fitDirectionalShadowBounds,
-  createGroundContactShadow,
+  glbLook,
   groundContactY,
 } from '../../../packages/render-core/src/viewportEnvironment.ts';
 
 export { disposeObjectResources };
 
+// The landing build resolves the two std defaults once, outside the browser.
+export const landingLook = (gltf, domain) =>
+  glbLook(gltf) ?? (domain === 'vfx' ? ASHFOX_VFX_LOOK : ASHFOX_DEFAULT_LOOK);
+
+export const renderSceneWithLayers = (scene, camera, renderer) => {
+  camera.layers.enable(2);
+  renderer.render(scene, camera);
+  camera.layers.disable(2);
+};
+
+export const loadWorldRuntime = async ({ scene, renderer, camera, src, signal, structures }) => {
+  const runtime = createAshfoxRuntime({
+    scene,
+    renderer,
+    camera,
+    quality: 'balanced',
+    loader: { loadAsync: (url) => loadGlbFromCache(url, { signal }) },
+    fetchFn: fetch,
+  });
+  try {
+    const world = await runtime.loadWorld(src, {
+      signal,
+      structures,
+      enableAtmosphere: false,
+      streamSidecars: true,
+    });
+    return { runtime, world };
+  } catch (err) {
+    runtime.dispose();
+    throw err;
+  }
+};
+
 const BACKDROP_CONFIG = Object.freeze({
-  obsidian: {
-    background: null,
-    gridMain: 0x3b4352,
-    gridSub: 0x252b36,
-  },
-  slate: {
-    background: '#1e2531',
-    gridMain: 0x4c586b,
-    gridSub: 0x2f3847,
-  },
-  light: {
-    background: '#e3e8f0',
-    gridMain: 0x8e99aa,
-    gridSub: 0xc2cbd8,
-  },
+  obsidian: { background: null, gridMain: 0x3b4352, gridSub: 0x252b36 },
+  slate: { background: '#1e2531', gridMain: 0x4c586b, gridSub: 0x2f3847 },
+  light: { background: '#e3e8f0', gridMain: 0x8e99aa, gridSub: 0xc2cbd8 },
 });
 
 export const createStudioStage = (scene, renderer, host) => {
@@ -42,184 +66,132 @@ export const createStudioStage = (scene, renderer, host) => {
   let activeModelRoot = null;
   const originalWireframes = new WeakMap();
 
-  const applyWorldBackdrop = (mode, color) => {
-    const sky = scene.getObjectByName('ashfoxWorldSky');
-    if (sky) sky.visible = mode === 'sky';
-    scene.background = mode === 'sky' ? null : (color ?? null);
-    if (mode !== 'sky') renderer.setClearColor(0, 0);
-  };
-
   const disposeGround = () => {
     if (!groundShadow) return;
     scene.remove(groundShadow.object);
     groundShadow.dispose();
     groundShadow = null;
   };
-
-  const syncGround = () => {
-    if (
-      !activeBounds ||
-      activeBounds.isEmpty() ||
-      activeDomain === 'vfx' ||
-      activeDomain === 'world'
-    ) {
-      disposeGround();
-      return;
-    }
-    const studioStage = BACKDROP_CONFIG[activeBackdrop].background === null;
-    if (!groundShadow || groundStage !== studioStage) {
-      disposeGround();
-      groundShadow = createGroundContactShadow(activeBounds, { studioStage });
-      groundStage = studioStage;
-      scene.add(groundShadow.object);
-    } else {
-      groundShadow.update(activeBounds);
-    }
-  };
-
-  const applyBackdrop = (preset) => {
-    const next = BACKDROP_CONFIG[preset] ? preset : 'obsidian';
-    activeBackdrop = next;
-    const cfg = BACKDROP_CONFIG[next];
-    host.dataset.viewerBackdrop = next;
-
-    const mode = cfg.background === null ? 'sky' : 'neutral';
-    const color = cfg.background ? new THREE.Color(cfg.background) : undefined;
-    if (studio) studio.setBackdrop(mode, color);
-    else if (activeWorld) applyWorldBackdrop(mode, color);
-    syncGround();
-    rebuildGrid();
-    return activeBackdrop;
-  };
-
   const disposeGrid = () => {
     if (!gridHelper) return;
     scene.remove(gridHelper);
     disposeObjectResources(gridHelper);
     gridHelper = null;
   };
-
-  const rebuildGrid = () => {
-    disposeGrid();
-    if (!activeBounds || activeBounds.isEmpty()) return;
-
-    const center = activeBounds.getCenter(new THREE.Vector3());
-    const size = activeBounds.getSize(new THREE.Vector3());
-    const footprint = Math.max(size.x, size.z, 1);
-    const gridSize = Math.max(2, Math.ceil(footprint * 2.4));
-    const divisions = Math.min(24, Math.max(8, Math.round(gridSize * 2)));
+  const applyBackdrop = (preset) => {
+    activeBackdrop = BACKDROP_CONFIG[preset] ? preset : 'obsidian';
     const cfg = BACKDROP_CONFIG[activeBackdrop];
-    const grid = new THREE.GridHelper(gridSize, divisions, cfg.gridMain, cfg.gridSub);
-    grid.position.set(center.x, groundContactY(activeBounds) + 0.001, center.z);
-    grid.visible = gridVisible;
-    const mats = Array.isArray(grid.material) ? grid.material : [grid.material];
-    for (const mat of mats) {
-      mat.transparent = true;
-      mat.opacity = activeBackdrop === 'light' ? 0.5 : 0.65;
+    host.dataset.viewerBackdrop = activeBackdrop;
+    const mode = cfg.background === null ? 'sky' : 'neutral';
+    const color = cfg.background ? new THREE.Color(cfg.background) : undefined;
+    if (studio) studio.setBackdrop(mode, color);
+    else if (activeWorld) {
+      const sky = scene.getObjectByName('ashfoxWorldSky');
+      if (sky) sky.visible = mode === 'sky';
+      scene.background = mode === 'sky' ? null : (color ?? null);
+      if (mode !== 'sky') renderer.setClearColor(0, 0);
     }
-    gridHelper = grid;
-    scene.add(gridHelper);
+    if (
+      !activeBounds ||
+      activeBounds.isEmpty() ||
+      activeDomain === 'vfx' ||
+      activeDomain === 'world'
+    )
+      disposeGround();
+    else {
+      const studioStage = cfg.background === null;
+      if (!groundShadow || groundStage !== studioStage) {
+        disposeGround();
+        groundShadow = createGroundContactShadow(activeBounds, { studioStage });
+        groundStage = studioStage;
+        scene.add(groundShadow.object);
+      } else groundShadow.update(activeBounds);
+    }
+    disposeGrid();
+    if (activeBounds && !activeBounds.isEmpty()) {
+      const center = activeBounds.getCenter(new THREE.Vector3());
+      const size = activeBounds.getSize(new THREE.Vector3());
+      const gridSize = Math.max(2, Math.ceil(Math.max(size.x, size.z, 1) * 2.4));
+      const grid = new THREE.GridHelper(
+        gridSize,
+        Math.min(24, Math.max(8, Math.round(gridSize * 2))),
+        cfg.gridMain,
+        cfg.gridSub,
+      );
+      grid.position.set(center.x, groundContactY(activeBounds) + 0.001, center.z);
+      grid.visible = gridVisible;
+      for (const mat of Array.isArray(grid.material) ? grid.material : [grid.material]) {
+        mat.transparent = true;
+        mat.opacity = activeBackdrop === 'light' ? 0.5 : 0.65;
+      }
+      gridHelper = grid;
+      scene.add(grid);
+    }
+    return activeBackdrop;
   };
-
   const applyWireframe = (enabled) => {
     wireframeEnabled = Boolean(enabled);
-    if (!activeModelRoot) return wireframeEnabled;
-    activeModelRoot.traverse((obj) => {
+    activeModelRoot?.traverse((obj) => {
       if (!obj.isMesh || !obj.material) return;
-      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-      for (const mat of mats) {
-        if (!originalWireframes.has(mat)) {
-          originalWireframes.set(mat, Boolean(mat.wireframe));
-        }
+      for (const mat of Array.isArray(obj.material) ? obj.material : [obj.material]) {
+        if (!originalWireframes.has(mat)) originalWireframes.set(mat, Boolean(mat.wireframe));
         mat.wireframe = wireframeEnabled ? true : originalWireframes.get(mat);
       }
     });
     return wireframeEnabled;
   };
 
-  const attachModel = (
-    modelRoot,
-    domain = 'model',
-    camera = undefined,
-    precomputedBounds,
-    look,
-    world = null,
-  ) => {
-    activeModelRoot = modelRoot;
-    activeDomain = domain || 'model';
-    const isWorld = activeDomain === 'world';
-
-    modelRoot.updateMatrixWorld(true);
-    activeBounds = precomputedBounds ?? computeAssetBounds(modelRoot, activeDomain);
-
-    if (isWorld && world) {
-      activeWorld = world;
-      world.attachAtmosphere(renderer, camera);
-    } else {
-      studio = createStudioEnvironment(renderer, scene, camera, {
-        look,
-        quality: 'balanced',
-        backdrop: 'sky',
-      });
-      studio.prepare(modelRoot);
-      fitDirectionalShadowBounds(scene, activeBounds);
-    }
-    applyBackdrop(activeBackdrop);
-    applyWireframe(wireframeEnabled);
-    return activeBounds;
-  };
-
-  const setGrid = (visible) => {
-    gridVisible = Boolean(visible);
-    if (gridHelper) gridHelper.visible = gridVisible;
-    return gridVisible;
-  };
-
-  const disposeModel = (root, isWorld = Boolean(activeWorld && root === activeModelRoot)) => {
-    if (root === activeModelRoot) {
-      activeModelRoot = null;
-      activeWorld = null;
-      activeBounds = null;
-      if (groundShadow) groundShadow.object.visible = false;
-      studio?.dispose();
-      studio = null;
-    }
-    if (!isWorld) disposeObjectResources(root);
-  };
-
   applyBackdrop('obsidian');
 
   return {
-    attachModel,
-    disposeModel,
+    attachModel: (root, domain = 'model', camera, precomputedBounds, look, world = null) => {
+      activeModelRoot = root;
+      activeDomain = domain || 'model';
+      root.updateMatrixWorld(true);
+      activeBounds = precomputedBounds ?? computeAssetBounds(root, activeDomain);
+      if (activeDomain === 'world' && world) {
+        activeWorld = world;
+        world.attachAtmosphere(renderer, camera);
+      } else {
+        studio = createStudioEnvironment(renderer, scene, camera, {
+          look,
+          quality: 'balanced',
+          backdrop: 'sky',
+        });
+        studio.prepare(root);
+        fitDirectionalShadowBounds(scene, activeBounds);
+      }
+      applyBackdrop(activeBackdrop);
+      applyWireframe(wireframeEnabled);
+      return activeBounds;
+    },
+    disposeModel: (root, isWorld = Boolean(activeWorld && root === activeModelRoot)) => {
+      if (root === activeModelRoot) {
+        activeModelRoot = activeWorld = activeBounds = null;
+        if (groundShadow) groundShadow.object.visible = false;
+        studio?.dispose();
+        studio = null;
+      }
+      if (!isWorld) disposeObjectResources(root);
+    },
     setBackdrop: applyBackdrop,
-    setGrid,
+    setGrid: (visible) => {
+      gridVisible = Boolean(visible);
+      if (gridHelper) gridHelper.visible = gridVisible;
+      return gridVisible;
+    },
     setWireframe: applyWireframe,
     update: (camera, delta) => activeWorld?.update(delta, camera),
     rebakeAtmosphere: () => (studio ? studio.rebake() : activeWorld?.atmosphere?.rebake()),
-    /** Draw studio assets and outdoor worlds through the Three.js preview path. */
-    render: (camera) => {
-      if (studio) {
-        studio.render(camera);
-        return true;
-      }
-      if (!activeWorld) return false;
-      return activeWorld.render(camera);
-    },
+    render: (camera) =>
+      studio ? (studio.render(camera), true) : Boolean(activeWorld?.render(camera)),
     resize: () => {},
-    getState: () => ({
-      backdrop: activeBackdrop,
-      grid: gridVisible,
-      wireframe: wireframeEnabled,
-    }),
+    getState: () => ({ backdrop: activeBackdrop, grid: gridVisible, wireframe: wireframeEnabled }),
     dispose: () => {
       disposeGround();
       disposeGrid();
       studio?.dispose();
-      studio = null;
-      activeWorld = null;
-      activeModelRoot = null;
-      activeBounds = null;
+      studio = activeWorld = activeModelRoot = activeBounds = null;
     },
   };
 };

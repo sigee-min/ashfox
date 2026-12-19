@@ -5,17 +5,18 @@ import {
 } from '../../packages/render-core/src/viewer/assetViewer.ts';
 import { createLodController } from '../../packages/render-core/src/lodController.ts';
 import { loadGlbFromCache } from '../../packages/render-core/src/glbCache.ts';
-import { createAshfoxRuntime } from '../../packages/library/sdk/three/adapters/v185/index.ts';
 import { shortcutOwner } from '../../apps/site/src/studio/state.js';
 import {
   previewLabel as defaultPreviewLabel,
   previewAssetLabel as defaultPreviewAssetLabel,
 } from '../../apps/site/src/messages/en.json';
-import { landingLook } from './viewer/ibl.js';
-import { createStudioStage } from './viewer/scene.js';
+import {
+  createStudioStage,
+  landingLook,
+  loadWorldRuntime,
+  renderSceneWithLayers,
+} from './viewer/scene.js';
 import { mountWorldBackdrop } from './viewer/backdrop.js';
-import { createViewerMounts } from './viewer/mounts.js';
-import { createSectionCut } from './viewer/section.js';
 import { createSpectatorCameraController } from './viewer/spectatorCamera.js';
 import { createThumbnailController } from './viewer/thumbs.js';
 
@@ -54,29 +55,6 @@ const ownsStudioInput = (host, event) =>
     document.pointerLockElement === host ||
     (event.target?.nodeType && host.contains(event.target)));
 
-const loadWorldSource = async (viewer, src, opts, signal, onProgress) => {
-  onProgress?.(0.08);
-  const runtime = createAshfoxRuntime({
-    scene: viewer.scene,
-    renderer: viewer.renderer,
-    quality: 'balanced',
-    loader: { loadAsync: (url) => loadGlbFromCache(url, { signal }) },
-    fetchFn: fetch,
-  });
-  try {
-    const world = await runtime.loadWorld(src, {
-      signal,
-      structures: opts.structures,
-      enableAtmosphere: false,
-      streamSidecars: true,
-    });
-    return { runtime, world, gltf: { scene: world.root, animations: [] } };
-  } catch (err) {
-    runtime.dispose();
-    throw err;
-  }
-};
-
 const createStudioController = (host, initialOptions = {}) => {
   let currentSrc = '';
   let currentDomain = initialOptions.domain || 'model';
@@ -91,7 +69,29 @@ const createStudioController = (host, initialOptions = {}) => {
   let loadedChunkCount = 0;
   let lodChanged = false;
   let stage = null;
-  let section = null;
+  const sectionPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), Infinity);
+  let sectionBounds = null;
+  let sectionTarget = 1;
+  let sectionCurrent = 1;
+  const applySection = () => {
+    sectionPlane.constant =
+      sectionBounds && sectionCurrent < 0.999
+        ? sectionBounds.min.y + (sectionBounds.max.y - sectionBounds.min.y) * sectionCurrent
+        : Infinity;
+  };
+  const attachSection = (model, box) => {
+    sectionBounds = model && box ? box.clone() : null;
+    sectionTarget = sectionCurrent = 1;
+    applySection();
+    if (!model) return;
+    viewer.renderer.localClippingEnabled = true;
+    model.traverse((obj) => {
+      if (!obj.isMesh) return;
+      for (const mat of Array.isArray(obj.material) ? obj.material : [obj.material]) {
+        if (mat) mat.clippingPlanes = [sectionPlane];
+      }
+    });
+  };
   const lod = createLodController();
 
   const viewer = createAssetViewer(host, {
@@ -103,7 +103,11 @@ const createStudioController = (host, initialOptions = {}) => {
       ownsStudioInput(host, event) && shortcutOwner(event, mode) === 'camera',
     onResize: (w, h) => stage?.resize(w, h),
     onBeforeRender: (animDelta, cam) => {
-      section.update(animDelta);
+      if (sectionCurrent !== sectionTarget) {
+        sectionCurrent += (sectionTarget - sectionCurrent) * Math.min(1, animDelta * 4);
+        if (Math.abs(sectionTarget - sectionCurrent) < 1e-3) sectionCurrent = sectionTarget;
+        applySection();
+      }
       if (activeWorld && (!lastStreamPos || lastStreamPos.distanceToSquared(cam.position) >= 16)) {
         lastStreamPos = (lastStreamPos ?? new THREE.Vector3()).copy(cam.position);
         void activeWorld.streamAround(cam).then(() => {
@@ -118,10 +122,7 @@ const createStudioController = (host, initialOptions = {}) => {
       lodChanged = lod.update(cam.position);
     },
     renderScene: (scene, cam, renderer) => {
-      if (stage.render(cam)) return;
-      cam.layers.enable(2);
-      renderer.render(scene, cam);
-      cam.layers.disable(2);
+      if (!stage.render(cam)) renderSceneWithLayers(scene, cam, renderer);
     },
     onAfterRender: ({ wasPlaying, playback }) => {
       if (
@@ -138,7 +139,6 @@ const createStudioController = (host, initialOptions = {}) => {
 
   try {
     stage = createStudioStage(viewer.scene, viewer.renderer, host);
-    section = createSectionCut(viewer.renderer);
   } catch (error) {
     viewer.dispose();
     stage?.dispose();
@@ -153,7 +153,7 @@ const createStudioController = (host, initialOptions = {}) => {
       loading,
       error: errorMsg,
       fullscreen: document.fullscreenElement === host,
-      sectionCut: section.getCurrent(),
+      sectionCut: sectionCurrent,
       ...stage.getState(),
       ...core,
       ...(core.ready
@@ -162,7 +162,6 @@ const createStudioController = (host, initialOptions = {}) => {
       ...lod.getState(),
     };
   };
-
   const emitState = () => {
     if (viewer.disposed || !onStateCb) return;
     stateEmitSeq += 1;
@@ -170,18 +169,17 @@ const createStudioController = (host, initialOptions = {}) => {
     try {
       onStateCb(getState());
     } catch {
-      // Ignore external listener errors so the render loop stays alive.
+      // Keep the render loop alive if an external listener throws.
     }
   };
-
   const resetHostState = () => {
+    viewer.clearContent();
     activeWorld = lastStreamPos = null;
     loadedChunkCount = 0;
     lod.reset();
-    section.attach(null);
+    attachSection(null);
     viewer.viewport.setLocalClipping(false);
   };
-
   const load = async (src, opts = {}) => {
     if (viewer.disposed) return null;
     const { signal, isCurrent } = viewer.beginLoad();
@@ -206,10 +204,13 @@ const createStudioController = (host, initialOptions = {}) => {
     try {
       viewer.viewport.setAriaLabel(previewAriaLabel(host));
       pendingCameraMode = opts.cameraMode || (domain === 'world' ? 'fly' : 'orbit');
-      viewer.clearContent();
       resetHostState();
-      const maxDpr = resolveMaxDpr(domain, opts.maxPixelRatio ?? initialOptions.maxPixelRatio);
-      viewer.viewport.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+      viewer.viewport.setPixelRatio(
+        Math.min(
+          window.devicePixelRatio || 1,
+          resolveMaxDpr(domain, opts.maxPixelRatio ?? initialOptions.maxPixelRatio),
+        ),
+      );
       if (opts.backdrop !== undefined) stage.setBackdrop(opts.backdrop);
       if (typeof opts.grid === 'boolean') stage.setGrid(opts.grid);
       if (typeof opts.wireframe === 'boolean') stage.setWireframe(opts.wireframe);
@@ -217,18 +218,27 @@ const createStudioController = (host, initialOptions = {}) => {
       viewer.viewport.setPaused(false);
       emitState();
       const loaded = isWorldManifestUrl(src)
-        ? await loadWorldSource(viewer, src, opts, signal, onProgress)
+        ? await (async () => {
+            onProgress?.(0.08);
+            const { runtime, world } = await loadWorldRuntime({
+              scene: viewer.scene,
+              renderer: viewer.renderer,
+              src,
+              signal,
+              structures: opts.structures,
+            });
+            return { runtime, world, gltf: { scene: world.root, animations: [] } };
+          })()
         : { runtime: null, world: null, gltf: await loadGlbFromCache(src, { onProgress, signal }) };
       let disposed = false;
       let committed = false;
-      const disposeLoaded = () => {
+      disposeUncommitted = () => {
         if (disposed) return;
         disposed = true;
         if (committed || isCurrent()) resetHostState();
         stage.disposeModel(loaded.gltf.scene, Boolean(loaded.world));
         loaded.runtime?.dispose();
       };
-      disposeUncommitted = disposeLoaded;
       if (!isCurrent()) return (releaseUncommitted(), null);
       const root = loaded.gltf.scene;
       const bounds = computeAssetBounds(root, domain);
@@ -260,7 +270,7 @@ const createStudioController = (host, initialOptions = {}) => {
       );
       stage.resize(dims.w, dims.h);
       viewer.viewport.setLocalClipping(domain === 'structure');
-      if (domain === 'structure') section.attach(root, bounds);
+      if (domain === 'structure') attachSection(root, bounds);
       lod.attachModel(root, bounds);
       if (fallback) fallback.hidden = true;
       host.dataset.ready = 'true';
@@ -268,6 +278,8 @@ const createStudioController = (host, initialOptions = {}) => {
       loading = false;
       pendingCameraMode = null;
       committed = true;
+      const disposeLoaded = disposeUncommitted;
+      disposeUncommitted = null;
       viewer.commitContent({
         root,
         domain,
@@ -278,7 +290,6 @@ const createStudioController = (host, initialOptions = {}) => {
         previewClip: opts.previewClip,
         dispose: disposeLoaded,
       });
-      disposeUncommitted = null;
       emitState();
       return getState();
     } catch (err) {
@@ -287,7 +298,6 @@ const createStudioController = (host, initialOptions = {}) => {
       viewer.orbit.detachInput();
       loading = false;
       errorMsg = err?.message || 'Failed to load 3D asset';
-      viewer.clearContent();
       resetHostState();
       viewer.viewport.setPaused(true);
       delete host.dataset.ready;
@@ -324,7 +334,7 @@ const createStudioController = (host, initialOptions = {}) => {
     setLod: emitAfter(lod.setLod),
     setClip: playClip,
     playClip,
-    setSection: (ratio) => section.set(ratio),
+    setSection: (ratio) => (sectionTarget = ratio == null ? 1 : Math.min(1, Math.max(0, ratio))),
     setPlaying: emitAfter((v) => viewer.playback.setPlaying(v)),
     setSpeed: emitAfter((v) => viewer.playback.setSpeed(v)),
     seek: emitAfter((v) => viewer.playback.seek(v)),
@@ -357,10 +367,37 @@ const createStudioController = (host, initialOptions = {}) => {
   };
 };
 
-const mounts = createViewerMounts(createStudioController);
+// Single owner for the page's active Studio viewer; superseded mounts return null.
+let activeMount = null;
+let mountSeq = 0;
+let releaseMountSignal = null;
+const mount = async (host, src, options = {}) => {
+  const { signal, ...loadOptions } = options;
+  if (!host || signal?.aborted) return null;
+  const mySeq = ++mountSeq;
+  releaseMountSignal?.();
+  releaseMountSignal = null;
+  if (!activeMount || activeMount.disposed || activeMount.host !== host) {
+    activeMount?.dispose();
+    activeMount = createStudioController(host, loadOptions);
+  }
+  const instance = activeMount;
+  if (signal) {
+    const cancel = () => {
+      if (mySeq !== mountSeq || activeMount !== instance) return;
+      ++mountSeq;
+      releaseMountSignal = null;
+      instance.stop();
+    };
+    signal.addEventListener('abort', cancel, { once: true });
+    releaseMountSignal = () => signal.removeEventListener('abort', cancel);
+  }
+  const state = await instance.load(src, loadOptions);
+  return mySeq === mountSeq && state && activeMount === instance ? instance : null;
+};
+
 const thumbCtrl = createThumbnailController();
 const sceneControllers = new WeakMap();
-
 const mountScene = async (host, src, options = {}) => {
   if (!host) return null;
   let slot = sceneControllers.get(host);
@@ -387,8 +424,8 @@ const mountScene = async (host, src, options = {}) => {
 };
 
 window.ashfoxViewer = {
-  getExpressionVariantScales: () => mounts.active?.getExpressionVariantScales() ?? [],
-  mount: mounts.mount,
+  getExpressionVariantScales: () => activeMount?.getExpressionVariantScales() ?? [],
+  mount,
   mountBackdrop: mountWorldBackdrop,
   mountScene,
   observeThumbnails: (root) => thumbCtrl.observe(root),

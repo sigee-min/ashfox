@@ -14,31 +14,22 @@
   };
 
   const lightweightClient = () => {
-    const connection = navigator.connection;
-    if (connection?.saveData) return true;
-    if (/(^|-)2g$/u.test(connection?.effectiveType || '')) return true;
-    return window.matchMedia('(max-width: 720px)').matches;
+    const c = navigator.connection;
+    return (
+      Boolean(c?.saveData) ||
+      /(^|-)2g$/u.test(c?.effectiveType || '') ||
+      window.matchMedia('(max-width: 720px)').matches
+    );
   };
 
-  // Loading a model parses it on the main thread. Start each load only once the reader has stopped
-  // scrolling for a moment and the browser is idle, so loads never land in the middle of a scroll.
+  // Start each load once scrolling stops and the browser is idle so parses never stall a scroll.
   let lastScroll = 0;
-  window.addEventListener(
-    'scroll',
-    () => {
-      lastScroll = performance.now();
-    },
-    { passive: true },
-  );
-  const SCROLL_QUIET_MS = 220;
+  window.addEventListener('scroll', () => (lastScroll = performance.now()), { passive: true });
   const settle = () =>
     new Promise((resolve) => {
       const check = () => {
         const quiet = performance.now() - lastScroll;
-        if (quiet < SCROLL_QUIET_MS) {
-          window.setTimeout(check, SCROLL_QUIET_MS - quiet);
-          return;
-        }
+        if (quiet < 220) return void window.setTimeout(check, 220 - quiet);
         if ('requestIdleCallback' in window) window.requestIdleCallback(resolve, { timeout: 800 });
         else window.setTimeout(resolve, 16);
       };
@@ -56,42 +47,26 @@
   };
 
   const scenes = [...document.querySelectorAll('[data-scene]')];
-
-  // Live 3D scenes load one at a time, in page order, starting well before the stage is reached;
-  // the scene the reader is looking at jumps the queue. Once mounted a scene stays: the viewer
-  // stops drawing while its host is off screen, so scrolling back resumes it without a reload.
-  const INTERIOR_CUT = 0.2;
-  const VFX_REST_MS = 700;
   const controllers = new Map();
   const visibleHosts = new Set();
 
   const syncSection = (scene) => {
-    const host = scene?.querySelector('[data-stage-model]');
-    const controller = controllers.get(host);
+    const controller = controllers.get(scene?.querySelector('[data-stage-model]'));
     if (!controller) return;
     const pressed = scene.querySelector('[data-stage-section][aria-pressed="true"]');
-    controller.setSection?.(pressed?.dataset.stageSection === 'interior' ? INTERIOR_CUT : null);
+    controller.setSection?.(pressed?.dataset.stageSection === 'interior' ? 0.2 : null);
   };
 
   const setLoadStatus = (host, phase, ratio = 0) => {
     host.dataset.phase = phase;
+    host.querySelector('[data-scene-progress]')?.style.setProperty('--progress', String(ratio));
     const label = host.querySelector('[data-scene-status]');
-    const bar = host.querySelector('[data-scene-progress]');
-    bar?.style.setProperty('--progress', String(ratio));
-    if (!label) return;
-    const percent = Math.round(ratio * 100);
-    label.textContent =
-      phase === 'loading'
-        ? `${label.dataset.loading} ${percent}%`
-        : label.dataset[phase] || label.textContent;
-  };
-
-  // One-shot effects hold their last frame; replay them after a short rest while they are on screen.
-  const loopOneShot = (host, controller) => {
-    window.setInterval(() => {
-      if (reducedMotion.matches || !visibleHosts.has(host) || controller.getState().playing) return;
-      controller.replay?.({ auto: true });
-    }, VFX_REST_MS);
+    if (label) {
+      label.textContent =
+        phase === 'loading'
+          ? `${label.dataset.loading} ${Math.round(ratio * 100)}%`
+          : label.dataset[phase] || label.textContent;
+    }
   };
 
   const failScene = (host) => {
@@ -122,23 +97,26 @@
         controlsRoot: null,
         statusEl: null,
         structures: readStructures(host),
-        onProgress: (ratio) => {
-          if (mounting) {
-            setLoadStatus(host, ratio >= 1 ? 'building' : 'loading', Math.max(0.02, ratio));
-          }
-        },
+        onProgress: (r) =>
+          mounting && setLoadStatus(host, r >= 1 ? 'building' : 'loading', Math.max(0.02, r)),
       });
       if (!controller) return;
       controllers.set(host, controller);
       syncSection(host.closest('[data-scene]'));
-      if (host.dataset.stageDomain === 'vfx') loopOneShot(host, controller);
+      if (host.dataset.stageDomain === 'vfx') {
+        window.setInterval(() => {
+          if (!reducedMotion.matches && visibleHosts.has(host) && !controller.getState().playing) {
+            controller.replay?.({ auto: true });
+          }
+        }, 700);
+      }
       host.dataset.phase = 'ready';
     } catch {
       controllers.delete(host);
       try {
         controller?.dispose();
       } catch {
-        // A failed controller's cleanup must not block the next independent scene.
+        // Keep independent scenes mounting after a single failure.
       }
     } finally {
       mounting = false;
@@ -152,10 +130,8 @@
     const queue = [...hosts];
     const sceneViewer = window
       .ashfoxWhenViewer()
-      .then((result) =>
-        result.status === 'ready' && typeof result.viewer.mountScene === 'function'
-          ? result.viewer
-          : null,
+      .then((r) =>
+        r.status === 'ready' && typeof r.viewer.mountScene === 'function' ? r.viewer : null,
       );
     let running = false;
     const pump = async () => {
@@ -163,10 +139,7 @@
       running = true;
       try {
         const viewer = await sceneViewer;
-        if (!viewer) {
-          while (queue.length) failScene(queue.shift());
-          return;
-        }
+        if (!viewer) return queue.splice(0).forEach(failScene);
         await Promise.race([backdropReady, new Promise((r) => window.setTimeout(r, 4000))]);
         while (queue.length) {
           await settle();
@@ -176,34 +149,26 @@
         running = false;
       }
     };
-    const prioritize = (host) => {
-      const index = queue.indexOf(host);
-      if (index > 0) queue.unshift(...queue.splice(index, 1));
-    };
     const visibility = new IntersectionObserver((entries) => {
       for (const entry of entries) {
-        if (entry.isIntersecting) {
+        if (!entry.isIntersecting) visibleHosts.delete(entry.target);
+        else {
           visibleHosts.add(entry.target);
-          prioritize(entry.target);
-        } else visibleHosts.delete(entry.target);
+          const idx = queue.indexOf(entry.target);
+          if (idx > 0) queue.unshift(...queue.splice(idx, 1));
+        }
       }
     });
     for (const host of hosts) visibility.observe(host);
     const stage = document.querySelector('[data-stage]');
     const approach = new IntersectionObserver(
       (entries) => {
-        if (!entries.some((entry) => entry.isIntersecting)) return;
-        approach.disconnect();
-        void pump();
+        if (entries.some((e) => e.isIntersecting)) (approach.disconnect(), void pump());
       },
       { rootMargin: '1600px 0px' },
     );
     if (stage) approach.observe(stage);
-    void sceneViewer.then((viewer) => {
-      if (viewer) return;
-      approach.disconnect();
-      void pump();
-    });
+    void sceneViewer.then((viewer) => !viewer && (approach.disconnect(), void pump()));
   };
 
   for (const button of document.querySelectorAll('[data-stage-section]')) {
@@ -218,16 +183,12 @@
   let audio = null;
   for (const button of document.querySelectorAll('[data-stage-audio]')) {
     button.addEventListener('click', () => {
-      if (audio?.button === button && audio.stop) {
-        audio.stop();
-        return;
-      }
+      if (audio?.button === button && audio.stop) return audio.stop();
       audio?.stop?.();
       if (audio?.button !== button) {
         audio = { button, element: new Audio(button.dataset.stageAudio), stop: null };
       }
       const { element } = audio;
-      // Each play owns its cleanup, even when the same element is restarted.
       const stop = () => {
         if (audio.stop !== stop) return;
         audio.stop = null;
@@ -236,10 +197,8 @@
         button.setAttribute('aria-pressed', 'false');
         button.textContent = button.dataset.playLabel;
       };
-      const onEnded = () => {
-        // Ignore an ended event queued before the element was restarted.
-        if (element.ended) stop();
-      };
+      // Ignore an ended event queued before the element was restarted.
+      const onEnded = () => element.ended && stop();
       audio.stop = stop;
       element.addEventListener('ended', onEnded);
       element.currentTime = 0;
@@ -249,82 +208,56 @@
     });
   }
 
-  // Scene reveal: the request types itself out, then its source settles in, then the output lands.
-  const prepareTyping = (scene) => {
-    const target = scene.querySelector('[data-scene-typed]');
+  const playScene = (scene, target) => {
     const text = target.textContent;
-    const label = document.createElement('span');
-    const typed = document.createElement('span');
-    const cursor = document.createElement('span');
-    const rest = document.createElement('span');
-    label.className = 'scene-sr';
-    label.textContent = text;
-    cursor.className = 'scene-cursor';
-    rest.className = 'scene-ghost';
-    rest.textContent = text;
+    const mk = (cls, txt) =>
+      Object.assign(document.createElement('span'), { className: cls, textContent: txt });
+    const [label, typed, cursor, rest] = [
+      mk('scene-sr', text),
+      mk('', ''),
+      mk('scene-cursor', ''),
+      mk('scene-ghost', text),
+    ];
     for (const part of [typed, cursor, rest]) part.setAttribute('aria-hidden', 'true');
     target.replaceChildren(label, typed, cursor, rest);
-    return { text, typed, rest, cursor };
-  };
-
-  const playScene = (scene, typing) => {
-    const { text, typed, rest, cursor } = typing;
     const step = Math.min(28, Math.max(12, 1300 / text.length));
     const started = performance.now();
     const tick = (now) => {
       const count = Math.min(text.length, Math.floor((now - started) / step));
       typed.textContent = text.slice(0, count);
       rest.textContent = text.slice(count);
-      if (count < text.length) {
-        window.requestAnimationFrame(tick);
-        return;
-      }
+      if (count < text.length) return void window.requestAnimationFrame(tick);
       scene.classList.add('is-typed');
       window.setTimeout(() => scene.classList.add('is-built'), 280);
       window.setTimeout(() => cursor.remove(), 1600);
     };
-    window.requestAnimationFrame(tick);
+    return () => window.requestAnimationFrame(tick);
   };
 
-  const initSceneReveal = () => {
-    if (!canReveal) return;
-    document.querySelector('main.landing').classList.add('has-scenes');
-    const typings = new Map(scenes.map((scene) => [scene, prepareTyping(scene)]));
+  const observeOnce = (elements, rootMargin, onEnter) => {
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
           if (!entry.isIntersecting) continue;
           observer.unobserve(entry.target);
           entry.target.classList.add('is-in');
-          playScene(entry.target, typings.get(entry.target));
+          onEnter?.(entry.target);
         }
       },
-      { rootMargin: '0px 0px -25% 0px' },
+      { rootMargin },
     );
-    for (const scene of scenes) observer.observe(scene);
+    for (const el of elements) observer.observe(el);
   };
 
-  const initReveal = () => {
-    if (!canReveal) return;
-    document.querySelector('main.landing').classList.add('has-reveal');
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (!entry.isIntersecting) continue;
-          entry.target.classList.add('is-in');
-          observer.unobserve(entry.target);
-        }
-      },
-      { rootMargin: '0px 0px -10% 0px' },
-    );
-    for (const section of document.querySelectorAll('main.landing .section')) {
-      observer.observe(section);
-    }
-  };
-
-  // The hero backdrop goes first; scene loads queue behind it instead of competing for the thread.
   const backdropReady = initBackdrop().catch(() => {});
-  initReveal();
-  initSceneReveal();
+  if (canReveal) {
+    const main = document.querySelector('main.landing');
+    main.classList.add('has-reveal', 'has-scenes');
+    observeOnce(document.querySelectorAll('main.landing .section'), '0px 0px -10% 0px');
+    const starters = new Map(
+      scenes.map((s) => [s, playScene(s, s.querySelector('[data-scene-typed]'))]),
+    );
+    observeOnce(scenes, '0px 0px -25% 0px', (s) => starters.get(s)());
+  }
   if (!fastLayout && 'IntersectionObserver' in window) initLiveViews();
 })();

@@ -1,4 +1,4 @@
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -113,13 +113,7 @@ export const bundleLandingAndStudio = async ({
   assets,
   landingBuilt = false,
 }) => {
-  if (!landingBuilt) {
-    execFileSync(process.execPath, [path.join(repoRoot, 'scripts/landing/build.js')], {
-      cwd: repoRoot,
-      env: { ...process.env, ASHFOX_CLI_PREBUILT: '1' },
-      stdio: 'inherit',
-    });
-  }
+  if (!landingBuilt) await buildLandingOutputs(repoRoot);
   const [viewerBytes, studioBytes, catalogRaw] = await Promise.all([
     readFile(path.join(repoRoot, 'dist/landing/viewer.js')),
     readFile(path.join(repoRoot, 'dist/landing/studio.js')),
