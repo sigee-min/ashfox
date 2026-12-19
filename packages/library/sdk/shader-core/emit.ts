@@ -31,7 +31,8 @@ export type ShaderCoreModule =
   | 'effect'
   | 'particleMask'
   | 'weather'
-  | 'weatherMask';
+  | 'weatherMask'
+  | 'post';
 
 const DEPENDENCIES: Readonly<Record<ShaderCoreModule, readonly ShaderCoreModule[]>> = {
   noise: [],
@@ -51,6 +52,7 @@ const DEPENDENCIES: Readonly<Record<ShaderCoreModule, readonly ShaderCoreModule[
   particleMask: ['particleIds'],
   weather: ['noise'],
   weatherMask: [],
+  post: [],
 };
 
 export const SHADER_CORE_MODULES = Object.freeze(
@@ -110,15 +112,26 @@ const replaceCalls = (source: string, name: string, render: (args: string) => st
 
 const translateGlsl = (source: string): string =>
   replaceCalls(
-    replaceCalls(source, 'ashfoxVec3', (args) => `vec3(${args})`),
-    'saturate',
-    (args) => `clamp(${args}, 0.0, 1.0)`,
+    replaceCalls(
+      replaceCalls(source, 'ashfoxVec3', (args) => `vec3(${args})`),
+      'saturate',
+      (args) => `clamp(${args}, 0.0, 1.0)`,
+    ),
+    'ashfoxMulMat4Vec4',
+    (args) => {
+      const split = args.indexOf(',');
+      return `((${args.slice(0, split).trim()}) * (${args.slice(split + 1).trim()}))`;
+    },
   );
 
 export const translateHlsl = (source: string): string =>
   HLSL_TOKENS.reduce(
     (text, [pattern, replacement]) => text.replace(pattern, replacement),
-    replaceCalls(source, 'ashfoxVec3', (args) => `((vec3)(${args}))`),
+    replaceCalls(
+      replaceCalls(source, 'ashfoxVec3', (args) => `((vec3)(${args}))`),
+      'ashfoxMulMat4Vec4',
+      (args) => `mul(${args})`,
+    ),
   );
 
 const TRANSLATORS: Readonly<Record<ShaderCoreDialect, (source: string) => string>> = {

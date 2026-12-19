@@ -26,6 +26,7 @@ const THREE_SPEC_MODULES: readonly string[] = [
   'ambient.ts',
   'atmo.ts',
   'look.ts',
+  'post.ts',
   'lightFixtures.ts',
   'pointShadows.ts',
   'surface.ts',
@@ -100,6 +101,7 @@ const THREE_CORE_MODULES: readonly string[] = [
   'worldAtmo.ts',
   'worldFlora.ts',
   'worldWaterMount.ts',
+  'post.ts',
   'worldQuery.ts',
   'worldSubQuery.ts',
   'worldWetExposure.ts',
@@ -186,6 +188,7 @@ export const emitThreeSdk = (options?: SdkGenerationOptions): readonly Generated
   const bodyModules = [
     `const WORLD_LIGHT_SEED = ${JSON.stringify(fixtureSeed)} as const;`,
     `const WORLD_LIFE_CATALOG = ${JSON.stringify(WORLD_LIFE_CATALOG)} as const;`,
+    `const postGlsl = ${JSON.stringify(readSdkAdapterFile('three', major, 'shaders/post.glsl'))};`,
     ...THREE_SPEC_MODULES.map((file) => strip(readSdkSpecFile(file))),
     ...THREE_CORE_CONTRACT_MODULES.map((file) => strip(readSdkCoreFile('three', file))),
     ...THREE_ADAPTER_MODULES.map((file) => strip(readSdkAdapterFile('three', major, file))),

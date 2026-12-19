@@ -6,6 +6,14 @@ import {
   LOOK_QUALITY_TIERS,
   type LookQualityTier,
 } from '../../../../packages/library/sdk/spec/look';
+import {
+  POST_CONTRACT_VERSION,
+  POST_QUALITY_TIERS,
+  estimatePostTransientBytes,
+  normalizePostMaterialInput,
+  shouldResetPostHistory,
+  validatePostFrameInput,
+} from '../../../../packages/library/sdk/spec/post';
 import { validateTextures } from '../../src/validation/document/textures';
 import { floraCoverage } from '../../../../packages/library/sdk/three/adapters/v185';
 import { patchThreeTerrainArrayShaderSource } from '../../src/exports/worldSdk';
@@ -93,6 +101,85 @@ assert.equal(floraCoverage(LOOK_QUALITY_TIERS.high, 2), true);
       LOOK_QUALITY_TIERS[tiers[i]!].pomShadowSteps >
         LOOK_QUALITY_TIERS[tiers[i - 1]!].pomShadowSteps,
     );
+  }
+}
+
+// 1b. Look C post contract, tier budgets, invalid-input diagnostics & cross-engine parity.
+{
+  assert.equal(POST_CONTRACT_VERSION, 1);
+  assert.ok(
+    validatePostFrameInput({
+      version: 1,
+      width: 1920,
+      height: 1080,
+      nearM: 0.25,
+      farM: 400,
+    }).ok,
+  );
+  const bad = validatePostFrameInput({
+    version: 9,
+    width: 0,
+    height: 1080,
+    nearM: 5,
+    farM: 2,
+    linearColor: false,
+    normalSpace: 'world',
+    exposureEv: Number.NaN,
+    formats: { sceneColor: 'RGBA8' },
+  });
+  assert.equal(bad.ok, false);
+  assert.deepEqual(
+    bad.diagnostics.map((d) => d.code),
+    [
+      'post.version',
+      'post.extent',
+      'post.depth',
+      'post.exposure',
+      'post.color_space',
+      'post.normal_space',
+      'post.format',
+    ],
+  );
+  assert.deepEqual(normalizePostMaterialInput(), {
+    roughness: 1,
+    puddleCoverage: 0,
+    reflectMask: 0,
+    ao: 1,
+  });
+  assert.equal(
+    shouldResetPostHistory({
+      historyValid: true,
+      resized: false,
+      tierChanged: false,
+      cameraCut: true,
+    }),
+    true,
+  );
+  for (const tier of ['balanced', 'high', 'ultra'] as const) {
+    const budget = POST_QUALITY_TIERS[tier].transientBudgetMb * 1024 * 1024;
+    assert.ok(estimatePostTransientBytes(1920, 1080, tier) <= budget, tier);
+  }
+  const godotPost = generateRuntimeSdk('godot', ['m']).find(
+    (f) => f.fileName === 'ashfox_post.gdshader',
+  )!.content;
+  const unityPost = generateRuntimeSdk('unity', ['m']).find(
+    (f) => f.fileName === 'AshfoxPostProcess.shader',
+  )!.content;
+  const threePost = readRepo('packages/library/sdk/three/adapters/v185/shaders/post.glsl');
+  for (const shader of [threePost, godotPost, unityPost]) {
+    for (const sym of [
+      'ashfoxPostAgxLinear',
+      'ashfoxPostBloomThreshold',
+      'ashfoxPostSsrWeight',
+      'ashfoxPostSsrHitValid',
+      'ashfoxPostClipAabb',
+      'ashfoxPostBilateralWeight',
+      'ashfoxPostGtaoSliceOccl',
+      'ashfoxPostLinearToSrgb',
+    ]) {
+      assert.ok(shader.includes(sym), sym);
+    }
+    assert.ok(!shader.includes('ashfoxMulMat4Vec4'));
   }
 }
 
@@ -207,8 +294,30 @@ registerTest(
         } finally { renderer.dispose(); renderer.forceContextLoss(); }
       }
     `);
+    const postProbes = [
+      `vec4(ashfoxPostSsrWeight(0.85, 0.0, 0.0, 0.7), ashfoxPostSsrWeight(0.85, 1.0, 0.0, 0.7), ashfoxPostSsrHitValid(10.0, 10.2, 0.5, -0.5), ashfoxPostSsrHitValid(10.0, 12.0, 0.5, -0.5))`,
+      `vec4(ashfoxPostBloomThreshold(vec3(0.2), 0.72, 0.35).r, ashfoxPostBloomThreshold(vec3(2.0), 0.72, 0.35).r, ashfoxPostHistoryWeight(10.0, 15.0, 0.1, 1.0), ashfoxPostHistoryWeight(10.0, 10.1, 0.1, 1.0))`,
+      `vec4(ashfoxPostAgxLinear(vec3(0.18), 1.0).r, ashfoxPostAgxLinear(vec3(1.0), 1.0).r, ashfoxPostAgxLinear(vec3(4.0), 1.0).r, ashfoxPostAgxLinear(vec3(16.0), 1.0).r)`,
+      `vec4(ashfoxPostClipAabb(vec3(0.1), vec3(0.3), vec3(1.0, 0.2, 0.2)), 1.0)`,
+    ];
+    const [pRows] = await runWebgl2Probes([
+      {
+        label: 'sdkparity-post-vectors',
+        glsl: emitGlslCore('post'),
+        main: probeSwitch(postProbes),
+        count: postProbes.length,
+      },
+    ]);
+    const [dryW, wetW, validHit, thickReject] = pRows![0]!;
+    assert.ok(dryW! < 0.01 && wetW! > 0.2 && validHit === 1 && thickReject === 0);
+    const [lowEm, highEm, disoccA, steadyA] = pRows![1]!;
+    assert.ok(lowEm! === 0 && highEm! > 1.0 && disoccA === 1 && Math.abs(steadyA! - 0.1) < 1e-5);
+    const [midG, h1, h4, h16] = pRows![2]!;
+    assert.ok(midG! > 0.1 && midG! < h1! && h1! < h4! && h4! < h16! && h16! <= 1.0);
+    assert.ok(pRows![3]![0]! <= 0.301 && pRows![3]![0]! >= 0.099);
+
     assert.equal(compiled.glErr, 0);
     assert.equal(compiled.threwBadDepth, true);
-    console.log('sdkparity: cross-engine parity & real WebGL2 POM/flora verified');
+    console.log('sdkparity: cross-engine parity & real WebGL2 POM/flora/post verified');
   })(),
 );

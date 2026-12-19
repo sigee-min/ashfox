@@ -1,4 +1,5 @@
 import { lightBakeBindings, waterDefines, wetnessDefines } from '../shaderDefines';
+import { postDefines } from '../post';
 import { nativeSurface, surfaceKernel, surfaceIds, surfaceVariation } from '../nativeSurface';
 import { WEATHERING_CLASSES } from '../../../../library/sdk/spec/surface';
 import { MAX_DECODED_VIEW_BYTES } from '../../export/targets/gltf/mesh/meshoptSpec';
@@ -210,7 +211,12 @@ export const emitGodotSdk = (options?: SdkGenerationOptions): readonly Generated
     ),
   );
   const hookSuffix = hookSchemaLines.length > 0 ? `${hookSchemaLines.join('\n')}\n` : '';
+  const postShader = readSdkAdapterFile('godot', major, 'shaders/post.gdshader').replace(
+    '// @ashfox:post-defines',
+    postDefines('godot'),
+  );
   const actorRaw = composeGodotActor(major, adapterSrc);
+  const postCore = readSdkCoreFile('godot', 'post.gd').trimEnd();
   return Object.freeze([
     Object.freeze({
       target: 'godot',
@@ -219,8 +225,12 @@ export const emitGodotSdk = (options?: SdkGenerationOptions): readonly Generated
         manifestComment +
         runtimeRaw.replace(
           '# @ashfox:water-source',
-          () => `const WATER_SHADER := ${JSON.stringify(waterShader)}`,
+          () =>
+            `const WATER_SHADER := ${JSON.stringify(waterShader)}\nconst ASHFOX_POST_SHADER := ${JSON.stringify(postShader)}`,
         ) +
+        '\n' +
+        postCore +
+        '\n' +
         hookSuffix,
     }),
     Object.freeze({ target: 'godot', fileName: 'ashfox_actor.gd', content: actorRaw }),
@@ -228,6 +238,11 @@ export const emitGodotSdk = (options?: SdkGenerationOptions): readonly Generated
       target: 'godot',
       fileName: 'ashfox_world_water.gdshader',
       content: waterShader,
+    }),
+    Object.freeze({
+      target: 'godot',
+      fileName: 'ashfox_post.gdshader',
+      content: postShader,
     }),
   ]);
 };
