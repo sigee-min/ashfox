@@ -126,7 +126,7 @@ const createStereoSvf = (kind: SvfKind, rate: number): StereoSvfNode => {
   };
 };
 
-export interface StereoFilterBank {
+interface StereoFilterBank {
   readonly hp: StereoSvfNode | null;
   readonly svf: StereoSvfNode | null;
   readonly lp: StereoSvfNode | null;

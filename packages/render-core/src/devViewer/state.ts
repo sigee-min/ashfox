@@ -38,19 +38,6 @@ const clearSelectionHighlight = (ctx: ViewerContext): void => {
   ctx.highlight = null;
 };
 
-const matchInspectRef = (
-  hit: THREE.Intersection,
-  refs: readonly DevInspectRef[],
-): DevInspectRef | null => {
-  const direct = hit.object.userData.inspectRef as DevInspectRef | undefined;
-  if (direct) return direct;
-  const id = hit.object.userData.nodeId;
-  if (typeof id === 'string') {
-    return refs.find((r) => r.id === id || r.symbol === id || id.endsWith(`/${r.id}`)) ?? null;
-  }
-  return refs[0] ?? null;
-};
-
 /** Raycast pointer coordinates against selectable objects and highlight the hit bounding box. */
 export const pickAtPointer = (ctx: ViewerContext, clientX: number, clientY: number): void => {
   const r = ctx.viewer.renderer.domElement.getBoundingClientRect();
@@ -63,9 +50,19 @@ export const pickAtPointer = (ctx: ViewerContext, clientX: number, clientY: numb
     renderInspectSelection(ctx.dom, ctx.activeRefs[0] ?? null);
     return ctx.viewer.renderNow(0);
   }
-  renderInspectSelection(ctx.dom, matchInspectRef(hits[0]!, ctx.activeRefs));
+  const hit = hits[0]!;
+  const direct = hit.object.userData.inspectRef as DevInspectRef | undefined;
+  const id = hit.object.userData.nodeId;
+  const ref =
+    direct ??
+    (typeof id === 'string'
+      ? (ctx.activeRefs.find(
+          (item) => item.id === id || item.symbol === id || id.endsWith(`/${item.id}`),
+        ) ?? null)
+      : (ctx.activeRefs[0] ?? null));
+  renderInspectSelection(ctx.dom, ref);
   clearSelectionHighlight(ctx);
-  ctx.highlight = new THREE.BoxHelper(hits[0]!.object, '#ffaa33');
+  ctx.highlight = new THREE.BoxHelper(hit.object, '#ffaa33');
   ctx.viewer.scene.add(ctx.highlight);
   ctx.viewer.renderNow(0);
 };
@@ -86,32 +83,6 @@ const collectMeshes = (root: THREE.Object3D): THREE.Object3D[] => {
     if (o instanceof THREE.Mesh) out.push(o);
   });
   return out;
-};
-
-const addStructurePickBoxes = (
-  refs: readonly DevInspectRef[],
-  selectable: THREE.Object3D[],
-  group: THREE.Object3D,
-): (() => void) => {
-  const disposables: { dispose: () => void }[] = [];
-  for (const ref of refs) {
-    if (!ref.position || !ref.dims) continue;
-    const [sx, sy, sz] = ref.dims;
-    if (sx <= 0 || sy <= 0 || sz <= 0) continue;
-    const geo = new THREE.BoxGeometry(sx, sy, sz);
-    const mat = new THREE.MeshBasicMaterial({ visible: false });
-    const proxy = new THREE.Mesh(geo, mat);
-    proxy.position.set(
-      ref.position[0] + sx / 2,
-      ref.position[1] + sy / 2,
-      ref.position[2] + sz / 2,
-    );
-    proxy.userData.inspectRef = ref;
-    group.add(proxy);
-    selectable.push(proxy);
-    disposables.push(geo, mat);
-  }
-  return () => disposables.forEach((item) => item.dispose());
 };
 
 const commit3d = (
@@ -137,7 +108,124 @@ const commit3d = (
   if (restPose !== undefined) renderPlaybackControls(ctx.dom, ctx.viewer, restPose);
 };
 
-const mount2dContent = (ctx: ViewerContext, state: DevViewerState): void => {
+/** Invalidates in-flight loads and releases the committed preview's resources. */
+export const disposeDevViewer = (ctx: ViewerContext): void => {
+  resetDevOverlays(ctx);
+  ctx.viewer.dispose();
+};
+
+const mountStructureContent = async (
+  ctx: ViewerContext,
+  state: DevViewerState,
+  token: number,
+  loaders: SceneMountLoaders,
+): Promise<void> => {
+  const handle = await loaders.buildStructure(state.structure!, { dioramaBase: true });
+  if (!ctx.viewer.isCurrentLoad(token)) return handle.dispose();
+  const scene = new THREE.Scene();
+  const selectable = collectMeshes(handle.root);
+  const disposables: { dispose: () => void }[] = [];
+  for (const ref of state.inspectRefs) {
+    if (!ref.position || !ref.dims) continue;
+    const [sx, sy, sz] = ref.dims;
+    if (sx <= 0 || sy <= 0 || sz <= 0) continue;
+    const geo = new THREE.BoxGeometry(sx, sy, sz);
+    const mat = new THREE.MeshBasicMaterial({ visible: false });
+    const proxy = new THREE.Mesh(geo, mat);
+    proxy.position.set(
+      ref.position[0] + sx / 2,
+      ref.position[1] + sy / 2,
+      ref.position[2] + sz / 2,
+    );
+    proxy.userData.inspectRef = ref;
+    scene.add(proxy);
+    selectable.push(proxy);
+    disposables.push(geo, mat);
+  }
+  return commit3d(
+    ctx,
+    state.inspectRefs,
+    {
+      scene,
+      root: handle.root,
+      domain: 'structure',
+      look: handle.look,
+      dispose: () => (disposables.forEach((item) => item.dispose()), handle.dispose()),
+    },
+    selectable,
+  );
+};
+
+const applyViewerState = async (
+  ctx: ViewerContext,
+  state: DevViewerState,
+  token: number,
+  loaders: SceneMountLoaders = DEFAULT_LOADERS,
+): Promise<void> => {
+  if (!ctx.viewer.isCurrentLoad(token)) return;
+  ctx.dom.titleEl.textContent = `${state.entry} (${state.kind})`;
+  const delta =
+    state.auditDelta !== null ? ` (${state.auditDelta >= 0 ? '+' : ''}${state.auditDelta})` : '';
+  ctx.dom.auditEl.textContent = `Audit: ${state.auditScore !== null ? `${state.auditScore}${delta}` : '-'}`;
+  renderEntrySelect(ctx.dom, state.products, state.selected);
+  renderDiagnostics(ctx.dom, state.diagnostics);
+  if (!state.ok) return;
+  if (state.document) {
+    const doc = state.document;
+    const model = await loaders.loadModel(doc, {
+      showSkeleton: true,
+      showTextures: true,
+      showWireframe: false,
+      preservePartNodes: true,
+      ...(state.glbMeta ? { glbMeta: state.glbMeta } : {}),
+    });
+    if (!ctx.viewer.isCurrentLoad(token)) return model.dispose();
+    const bounds = computeRenderedSceneBounds(model.root);
+    const scene = new THREE.Scene();
+    const shadow = createGroundContactShadow(bounds, { studioStage: true });
+    scene.add(shadow.object);
+    return commit3d(
+      ctx,
+      state.inspectRefs,
+      {
+        scene,
+        root: model.root,
+        domain: 'model',
+        ...(bounds.isEmpty() ? {} : { bounds }),
+        look: model.look,
+        animations: model.clips,
+        animationRoot: model.gltfRoot,
+        previewClip: resolveBuildReviewClip(doc)?.name ?? null,
+        dispose: () => (shadow.dispose(), model.dispose()),
+      },
+      [...model.selectable],
+      true,
+    );
+  }
+  if (state.structure) return mountStructureContent(ctx, state, token, loaders);
+  if (state.vfx) {
+    const vfx = state.vfx;
+    const group = await loaders.loadVfx(vfx.glb);
+    if (!ctx.viewer.isCurrentLoad(token)) return group.dispose();
+    return commit3d(
+      ctx,
+      state.inspectRefs,
+      {
+        root: group.root,
+        domain: 'vfx',
+        look: vfx.look,
+        externalTimeline: {
+          name: group.clips[0]?.name || 'vfx',
+          duration: vfx.durationSeconds,
+          loop: vfx.loop === 'loop',
+          poseAt: (t: number) => group.poseAt(t),
+        },
+        dispose: () => group.dispose(),
+      },
+      collectMeshes(group.root),
+      false,
+    );
+  }
   const soundPreview = !state.png && state.sounds ? createSoundPreviews(state.sounds) : null;
   resetDevOverlays(ctx);
   ctx.viewer.orbit.detachInput();
@@ -159,105 +247,6 @@ const mount2dContent = (ctx: ViewerContext, state: DevViewerState): void => {
   } else if (soundPreview) {
     ctx.dom.preview2d.appendChild(soundPreview.element);
   }
-};
-
-const mountModelContent = async (
-  ctx: ViewerContext,
-  state: DevViewerState,
-  token: number,
-  loaders: SceneMountLoaders,
-): Promise<void> => {
-  const doc = state.document!;
-  const loadModelGlbScene = loaders.loadModel;
-  const model = await loadModelGlbScene(doc, {
-    showSkeleton: true,
-    showTextures: true,
-    showWireframe: false,
-    preservePartNodes: true,
-    ...(state.glbMeta ? { glbMeta: state.glbMeta } : {}),
-  });
-  if (!ctx.viewer.isCurrentLoad(token)) return model.dispose();
-  const bounds = computeRenderedSceneBounds(model.root);
-  const scene = new THREE.Scene();
-  const shadow = createGroundContactShadow(bounds, { studioStage: true });
-  scene.add(shadow.object);
-  const spec: CommitAssetSpec = {
-    scene,
-    root: model.root,
-    domain: 'model',
-    ...(bounds.isEmpty() ? {} : { bounds }),
-    look: model.look,
-    animations: model.clips,
-    animationRoot: model.gltfRoot,
-    previewClip: resolveBuildReviewClip(doc)?.name ?? null,
-    dispose: () => (shadow.dispose(), model.dispose()),
-  };
-  commit3d(ctx, state.inspectRefs, spec, [...model.selectable], true);
-};
-
-const mountStructureOrVfx = async (
-  ctx: ViewerContext,
-  state: DevViewerState,
-  token: number,
-  loaders: SceneMountLoaders,
-): Promise<void> => {
-  if (state.structure) {
-    const handle = await loaders.buildStructure(state.structure, { dioramaBase: true });
-    if (!ctx.viewer.isCurrentLoad(token)) return handle.dispose();
-    const scene = new THREE.Scene();
-    const selectable = collectMeshes(handle.root);
-    const disposeProxies = addStructurePickBoxes(state.inspectRefs, selectable, scene);
-    const spec: CommitAssetSpec = {
-      scene,
-      root: handle.root,
-      domain: 'structure',
-      look: handle.look,
-      dispose: () => (disposeProxies(), handle.dispose()),
-    };
-    return commit3d(ctx, state.inspectRefs, spec, selectable);
-  }
-  const vfx = state.vfx!;
-  const group = await loaders.loadVfx(vfx.glb);
-  if (!ctx.viewer.isCurrentLoad(token)) return group.dispose();
-  const externalTimeline = {
-    name: group.clips[0]?.name || 'vfx',
-    duration: vfx.durationSeconds,
-    loop: vfx.loop === 'loop',
-    poseAt: (t: number) => group.poseAt(t),
-  };
-  const spec: CommitAssetSpec = {
-    root: group.root,
-    domain: 'vfx',
-    look: vfx.look,
-    externalTimeline,
-    dispose: () => group.dispose(),
-  };
-  commit3d(ctx, state.inspectRefs, spec, collectMeshes(group.root), false);
-};
-
-/** Invalidates in-flight loads and releases the committed preview's resources. */
-export const disposeDevViewer = (ctx: ViewerContext): void => {
-  resetDevOverlays(ctx);
-  ctx.viewer.dispose();
-};
-
-const applyViewerState = async (
-  ctx: ViewerContext,
-  state: DevViewerState,
-  token: number,
-  loaders: SceneMountLoaders = DEFAULT_LOADERS,
-): Promise<void> => {
-  if (!ctx.viewer.isCurrentLoad(token)) return;
-  ctx.dom.titleEl.textContent = `${state.entry} (${state.kind})`;
-  const delta =
-    state.auditDelta !== null ? ` (${state.auditDelta >= 0 ? '+' : ''}${state.auditDelta})` : '';
-  ctx.dom.auditEl.textContent = `Audit: ${state.auditScore !== null ? `${state.auditScore}${delta}` : '-'}`;
-  renderEntrySelect(ctx.dom, state.products, state.selected);
-  renderDiagnostics(ctx.dom, state.diagnostics);
-  if (!state.ok) return;
-  if (state.document) return mountModelContent(ctx, state, token, loaders);
-  if (state.structure || state.vfx) return mountStructureOrVfx(ctx, state, token, loaders);
-  mount2dContent(ctx, state);
 };
 
 /** Creates a monotonic generation-guarded refresh runner shared by initial load and SSE updates. */

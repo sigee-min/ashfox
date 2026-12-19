@@ -25,18 +25,13 @@ import {
   type SpriteProduct,
   type WorldGltfBundle,
 } from '@ashfox/engine-core';
-import type { Prepared, PrepareOptions, SourceInput, WorldViewPrepared } from './contract';
+import type { Prepared, PrepareOptions, SourceInput } from './contract';
 import { requireChromeExecutable } from './chrome';
 import { memoryKey } from './read';
 import { traceRender } from './trace';
 import { indexPreviews, resolveValidatedPreviewView } from './viewValidation';
 import { notifyRendererWarmup } from './warmup';
 import { buildPreviewView, resolveWorldViewCamera } from './worldView';
-
-const resolveInputFile = (file: string): string => {
-  const requested = path.resolve(file);
-  return path.join(fs.realpathSync(path.dirname(requested)), path.basename(requested));
-};
 
 const isSafeMemoryPath = (value: string): boolean =>
   Boolean(value) &&
@@ -45,10 +40,7 @@ const isSafeMemoryPath = (value: string): boolean =>
   !value.includes('..') &&
   !value.includes('\\');
 
-const traceMemoryStandalone = (
-  memory: Readonly<Record<string, string>>,
-  entryName: string,
-): { readonly snapshot: Snapshot; readonly visited: ReadonlySet<string> } => {
+const traceMemoryStandalone = (memory: Readonly<Record<string, string>>, entryName: string) => {
   const root = path.resolve('/ashfox-memory', 'assets');
   const visited = new Set<string>();
   const snapshot = readStandalone(path.join(root, entryName), (file, limit) => {
@@ -72,31 +64,14 @@ export const collectMemoryDependencies = (
   files: Readonly<Record<string, string>>,
   entryKey: string,
 ): Readonly<Record<string, string>> => {
-  if (!isSafeMemoryPath(entryKey)) {
-    throw new BuildFailure('observe.path', entryKey, 2);
-  }
+  if (!isSafeMemoryPath(entryKey)) throw new BuildFailure('observe.path', entryKey, 2);
   const { visited } = traceMemoryStandalone(files, entryKey);
   const deps: Record<string, string> = {};
   for (const key of visited) {
-    if (key !== entryKey && Object.prototype.hasOwnProperty.call(files, key)) {
+    if (key !== entryKey && Object.prototype.hasOwnProperty.call(files, key))
       deps[key] = files[key]!;
-    }
   }
   return deps;
-};
-
-const addEquipmentMemoryReachable = (
-  memory: Readonly<Record<string, string>>,
-  files: Readonly<Record<string, string>>,
-  equipment: Readonly<Record<string, string>> | undefined,
-  reachable: Set<string>,
-): void => {
-  for (const target of Object.values(equipment ?? {})) {
-    const memKey = memoryKey(target);
-    if (memKey === undefined || !Object.hasOwn(files, memKey)) continue;
-    if (!isSafeMemoryPath(memKey)) throw new BuildFailure('observe.path', memKey, 2);
-    for (const key of traceMemoryStandalone(memory, memKey).visited) reachable.add(key);
-  }
 };
 
 const sealMemorySnapshot = (input: SourceInput): Snapshot => {
@@ -111,7 +86,12 @@ const sealMemorySnapshot = (input: SourceInput): Snapshot => {
   const memory = { ...files, [name]: input.source! };
   const { snapshot, visited } = traceMemoryStandalone(memory, name);
   const reachable = new Set(visited);
-  addEquipmentMemoryReachable(memory, files, input.equipment, reachable);
+  for (const target of Object.values(input.equipment ?? {})) {
+    const memKey = memoryKey(target);
+    if (memKey === undefined || !Object.hasOwn(files, memKey)) continue;
+    if (!isSafeMemoryPath(memKey)) throw new BuildFailure('observe.path', memKey, 2);
+    for (const key of traceMemoryStandalone(memory, memKey).visited) reachable.add(key);
+  }
   if (reachable.size !== Object.keys(memory).length) {
     throw new BuildFailure('observe.source', 'Memory sources must all be reachable', 2);
   }
@@ -124,6 +104,17 @@ export const workspaceRelativePath = (snapshot: Snapshot, resolvedFile: string):
   return path.relative(realRoot, resolvedFile).split(path.sep).join('/');
 };
 
+const isSingleWorldSnapshot = (snapshot: Snapshot): boolean => {
+  const entries = snapshot.config.packages.flatMap((pkg) =>
+    pkg.manifest.entries.map((entry) => joinPackagePath(pkg.root, entry.path)),
+  );
+  if (entries.length !== 1) return false;
+  const entryFile = snapshot.files.find((f) => f.path === entries[0]);
+  return (
+    entryFile !== undefined && inspectNativeSource(entryFile.source, entries[0]!).kind === 'world'
+  );
+};
+
 const selectWorkspaceEntry = (file: string, standalone?: Snapshot): Snapshot => {
   const workspace = readSnapshot(file);
   if (workspace.hash === standalone?.hash) return standalone;
@@ -131,7 +122,8 @@ const selectWorkspaceEntry = (file: string, standalone?: Snapshot): Snapshot => 
 };
 
 export const readObservationFileSnapshot = (file: string): Snapshot => {
-  const resolved = resolveInputFile(file);
+  const requested = path.resolve(file);
+  const resolved = path.join(fs.realpathSync(path.dirname(requested)), path.basename(requested));
   if (!resolved.endsWith('.ashfox'))
     throw new BuildFailure('observe.input', 'Expected a single .ashfox source file', 2);
   let standalone: Snapshot;
@@ -160,91 +152,10 @@ export const sealObservation = (input: SourceInput): Snapshot => {
   return snapshot;
 };
 
-const prepareSpritePreview = (
-  sprite: SpriteProduct,
-  declarations: Prepared['declarations'],
-  snapshot: Snapshot,
-  options: Extract<PrepareOptions, { readonly previewViews: readonly string[] }>,
-): Prepared['sprite'] => {
-  const viewName = options.previewViews[0];
-  const spec = declarations.previews.find((p) => p.name === viewName);
-  // Preserve the render adapter's unknown-view diagnostic without preparing any media.
-  if (!spec && viewName !== 'default') return undefined;
-  const view = buildPreviewView(spec);
-  if (view.sheet === 'inspect') {
-    return {
-      kind: 'inspect-sheet',
-      profile: sprite.profile,
-      width: sprite.raster.width,
-      height: sprite.raster.height,
-      rgba: sprite.raster.rgba.copy(),
-      audit: prepareSpriteAudit(sprite, snapshot, options),
-    };
-  }
-  const stage = view.stage;
-  if (stage === 'final') return { kind: 'stage', stage, png: sprite.png };
-  if (stage === 'silhouette' || stage === 'shade' || stage === 'grain')
-    return {
-      kind: 'stage',
-      stage,
-      png: encodeCanonicalPng(sprite.stages[stage]),
-    };
-  return undefined;
-};
-
-const prepareSpriteAudit = (sprite: SpriteProduct, snapshot: Snapshot, options?: PrepareOptions) =>
+const spriteAudit = (sprite: SpriteProduct, snapshot: Snapshot, options?: PrepareOptions) =>
   evaluateSpriteQuality(sprite, {
     settings: mergeSettingsOverrides(snapshot.config.settings, options?.settings),
   });
-
-const prepareSprite = (
-  compiled: ReturnType<typeof checkSnapshot>,
-  product: Extract<ReturnType<typeof checkSnapshot>['products'][number], { kind: 'sprite' }>,
-  products: Prepared['products'],
-  snapshot: Snapshot,
-  options?: PrepareOptions,
-): Prepared => {
-  const sprite = product.sprite;
-  const payload: Prepared['sprite'] = options?.spriteAudit
-    ? {
-        kind: 'evidence',
-        receipt: sprite.receipt,
-        evidence: sprite.evidence,
-        audit: prepareSpriteAudit(sprite, snapshot, options),
-      }
-    : options?.devView
-      ? {
-          kind: 'dev',
-          png: sprite.png,
-          audit: prepareSpriteAudit(sprite, snapshot, options),
-        }
-      : options
-        ? prepareSpritePreview(sprite, product.declarations, snapshot, options)
-        : undefined;
-  return {
-    kind: 'sprite',
-    revision: compiled.sourceHash,
-    declarations: product.declarations,
-    products,
-    files: snapshot.files,
-    sprite: payload,
-  };
-};
-
-const entryId = (entry: { readonly packageName: string; readonly entryName: string }): string =>
-  `${entry.packageName}/${entry.entryName}`;
-
-const isSingleWorldSnapshot = (snapshot: Snapshot): boolean => {
-  const entries = snapshot.config.packages.flatMap((pkg) =>
-    pkg.manifest.entries.map((entry) => joinPackagePath(pkg.root, entry.path)),
-  );
-  if (entries.length !== 1) return false;
-  const entryPath = entries[0]!;
-  const entryFile = snapshot.files.find((f) => f.path === entryPath);
-  return (
-    entryFile !== undefined && inspectNativeSource(entryFile.source, entryPath).kind === 'world'
-  );
-};
 
 const prepareWorldView = async (
   snapshot: Snapshot,
@@ -276,20 +187,28 @@ const prepareWorldView = async (
   const previews = indexPreviews(prepared.declarations);
   const selections = new Map<string, ReturnType<typeof resolveValidatedPreviewView>>();
   for (const name of previewViews) {
-    const selection = resolveValidatedPreviewView(
-      'world',
-      prepared.declarations,
+    selections.set(
       name,
-      false,
-      controls,
-      previews,
+      resolveValidatedPreviewView('world', prepared.declarations, name, false, controls, previews),
     );
-    selections.set(name, selection);
   }
   if (warmupChannel && usesWebgl) notifyRendererWarmup(warmupChannel);
-  const bundles = await prepareWorldBundles(prepared.world, selections, signal);
   // Bundles already own the atlas. Keep compiler-local sprite raster methods off the worker wire.
   const { floraSprites: _sprites, ...world } = prepared.world;
+  const byChunks = new Map<string, WorldGltfBundle>();
+  const bundles = new Map<string, WorldGltfBundle>();
+  for (const [name, { view }] of selections) {
+    if (view.camera === 'top') continue;
+    const coords = selectVisibleWorldChunks(world.heightfield, resolveWorldViewCamera(world, view));
+    const key = JSON.stringify([...coords].sort(([ax, az], [bx, bz]) => az - bz || ax - bx));
+    let bundle = byChunks.get(key);
+    if (!bundle) {
+      bundle = await compileWorldBundleParallel(world, { signal, coordinates: coords });
+      byChunks.set(key, bundle);
+      await traceRender(`world chunks ${coords.length}/${world.heightfield.chunksPerAxis ** 2}`);
+    }
+    bundles.set(name, bundle);
+  }
   return {
     kind: 'world',
     revision: snapshot.hash,
@@ -306,78 +225,85 @@ const prepareWorldView = async (
   };
 };
 
-const prepareWorldBundles = async (
-  world: WorldViewPrepared['world'],
-  selections: WorldViewPrepared['selections'],
-  signal?: AbortSignal,
-): Promise<WorldViewPrepared['bundles']> => {
-  const byChunks = new Map<string, WorldGltfBundle>();
-  const byView = new Map<string, WorldGltfBundle>();
-  for (const [name, { view }] of selections) {
-    if (view.camera === 'top') continue;
-    const coords = selectVisibleWorldChunks(world.heightfield, resolveWorldViewCamera(world, view));
-    const key = JSON.stringify([...coords].sort(([ax, az], [bx, bz]) => az - bz || ax - bx));
-    let bundle = byChunks.get(key);
-    if (!bundle) {
-      bundle = await compileWorldBundleParallel(world, {
-        signal,
-        coordinates: coords,
-      });
-      byChunks.set(key, bundle);
-      await traceRender(`world chunks ${coords.length}/${world.heightfield.chunksPerAxis ** 2}`);
-    }
-    byView.set(name, bundle);
-  }
-  return byView;
-};
-
 /** Async observation preparation that builds view-scoped world chunks in parallel across cores. */
 export const prepareObservation = async (
   snapshot: Snapshot,
   options?: PrepareOptions,
   signal?: AbortSignal,
-): Promise<Prepared> => {
-  if (options?.previewViews !== undefined && isSingleWorldSnapshot(snapshot)) {
-    return prepareWorldView(snapshot, options, signal);
-  }
-  return prepare(snapshot, options);
-};
+): Promise<Prepared> =>
+  options?.previewViews !== undefined && isSingleWorldSnapshot(snapshot)
+    ? prepareWorldView(snapshot, options, signal)
+    : prepare(snapshot, options);
 
 /** Compiles a single-entry observation snapshot; callers narrow the snapshot, never select here. */
 export const prepare = (snapshot: Snapshot, options?: PrepareOptions): Prepared => {
   if (options?.previewViews && options.previewViews.length > 1) {
     throw new BuildFailure('observe.arguments', 'Multiple --view values require a world source', 2);
   }
-  const compiled = checkSnapshot(snapshot, options?.settings),
-    product = compiled.products[0],
-    products = compiled.products.map((entry) => ({
-      kind: entry.kind,
-      entry: entry.entry,
-    }));
+  const compiled = checkSnapshot(snapshot, options?.settings);
+  const product = compiled.products[0];
   if (!product) throw new BuildFailure('observe.entry', 'The snapshot declares no entry', 2);
-  if (new Set(compiled.products.map((p) => entryId(p.entry))).size > 1)
+  if (
+    new Set(compiled.products.map((p) => `${p.entry.packageName}/${p.entry.entryName}`)).size > 1
+  ) {
     throw new BuildFailure('observe.entry', 'Observation snapshots must declare one entry', 2);
-  if (product.kind === 'sprite')
-    return prepareSprite(compiled, product, products, snapshot, options);
-  if (product.kind === 'structure')
-    return {
-      kind: 'structure',
-      revision: compiled.sourceHash,
-      declarations: product.declarations,
-      products,
-      product,
-      document: product.structure.document,
-      files: snapshot.files,
-    };
-  if (product.kind !== 'model')
-    return {
-      kind: product.kind,
-      revision: compiled.sourceHash,
-      declarations: product.declarations,
-      products,
-      product,
-      files: snapshot.files,
-    };
+  }
+  const base = {
+    revision: compiled.sourceHash,
+    declarations: product.declarations,
+    products: compiled.products.map((entry) => ({ kind: entry.kind, entry: entry.entry })),
+    files: snapshot.files,
+  };
+  if (product.kind === 'sprite') {
+    const s = product.sprite;
+    let payload: Prepared['sprite'];
+    if (options?.spriteAudit) {
+      payload = {
+        kind: 'evidence',
+        receipt: s.receipt,
+        evidence: s.evidence,
+        audit: spriteAudit(s, snapshot, options),
+      };
+    } else if (options?.devView) {
+      payload = { kind: 'dev', png: s.png, audit: spriteAudit(s, snapshot, options) };
+    } else if (options?.previewViews) {
+      const viewName = options.previewViews[0];
+      const spec = product.declarations.previews.find((p) => p.name === viewName);
+      // Preserve the render adapter's unknown-view diagnostic without preparing any media.
+      if (spec || viewName === 'default') {
+        const view = buildPreviewView(spec);
+        if (view.sheet === 'inspect') {
+          payload = {
+            kind: 'inspect-sheet',
+            profile: s.profile,
+            width: s.raster.width,
+            height: s.raster.height,
+            rgba: s.raster.rgba.copy(),
+            audit: spriteAudit(s, snapshot, options),
+          };
+        } else if (view.stage === 'final') {
+          payload = { kind: 'stage', stage: 'final', png: s.png };
+        } else if (
+          view.stage === 'silhouette' ||
+          view.stage === 'shade' ||
+          view.stage === 'grain'
+        ) {
+          payload = {
+            kind: 'stage',
+            stage: view.stage,
+            png: encodeCanonicalPng(s.stages[view.stage]),
+          };
+        }
+      }
+    }
+    return { ...base, kind: 'sprite', sprite: payload };
+  }
+  if (product.kind === 'structure') {
+    return { ...base, kind: 'structure', product, document: product.structure.document };
+  }
+  if (product.kind !== 'model') {
+    return { ...base, kind: product.kind, product };
+  }
   const opened = openCompiledModelProject(product, {
     id: 'observe',
     revision: compiled.buildKey,
@@ -386,13 +312,10 @@ export const prepare = (snapshot: Snapshot, options?: PrepareOptions): Prepared 
   if (!opened.ok)
     throw new SourceFailureError(workspaceFailures(opened.diagnostics, product.sourcePath));
   return {
+    ...base,
     kind: 'model',
-    revision: compiled.sourceHash,
-    declarations: product.declarations,
-    products,
     product,
     project: opened.project,
     document: opened.project.document,
-    files: snapshot.files,
   };
 };

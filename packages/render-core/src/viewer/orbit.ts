@@ -74,9 +74,8 @@ const winListen = <K extends keyof WindowEventMap>(
   type: K,
   fn: (e: WindowEventMap[K]) => void,
 ): void => {
-  if (typeof window === 'undefined') return;
-  if (on) window.addEventListener(type, fn);
-  else window.removeEventListener(type, fn);
+  if (typeof window !== 'undefined')
+    on ? window.addEventListener(type, fn) : window.removeEventListener(type, fn);
 };
 
 const makeControls = (camera: THREE.PerspectiveCamera, prev?: OrbitControls): OrbitControls => {
@@ -137,16 +136,11 @@ class OrbitCameraController {
     if (opts.enableDblClickReset !== false) opts.host.addEventListener('dblclick', this.onDblClick);
   }
 
-  private resetView(): void {
-    this.setPreset('reset', false);
-    if (this.mode === 'orbit') this.opts.onStateChange?.();
-  }
-
-  private readonly onStart = (): void => void (this.transition = null);
-  private readonly onDblClick = (): void => {
+  private readonly onStart = () => void (this.transition = null);
+  private readonly onDblClick = () => {
     if (this.active) this.resetView();
   };
-  private readonly onDown = (e: PointerEvent): void => {
+  private readonly onDown = (e: PointerEvent) => {
     if (!this.active || this.mode !== 'orbit') return;
     this.pointers.add(e.pointerId);
     if (e.button === 0) this.down = { id: e.pointerId, x: e.clientX, y: e.clientY };
@@ -155,7 +149,7 @@ class OrbitCameraController {
       this.controls.enablePan = true;
     }
   };
-  private readonly onUp = (e: PointerEvent): void => {
+  private readonly onUp = (e: PointerEvent) => {
     this.pointers.delete(e.pointerId);
     if (this.shiftPan) {
       this.shiftPan = false;
@@ -163,25 +157,32 @@ class OrbitCameraController {
     }
     const d = this.down;
     this.down = null;
-    if (this.opts.onClick && e.type === 'pointerup' && d?.id === e.pointerId) {
-      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5) this.opts.onClick(e.clientX, e.clientY);
-    }
+    if (
+      this.opts.onClick &&
+      e.type === 'pointerup' &&
+      d?.id === e.pointerId &&
+      Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5
+    )
+      this.opts.onClick(e.clientX, e.clientY);
   };
-  private readonly onKeyDown = (e: KeyboardEvent): void => {
+  private readonly onKeyDown = (e: KeyboardEvent) => {
     if (!this.opts.canHandleKey?.(e, this.mode)) return void this.fly?.releaseKey(e.code);
     e.preventDefault();
     if (e.code === 'KeyR') this.resetView();
     else this.fly?.pressKey(e.code);
   };
-  private readonly onKeyUp = (e: KeyboardEvent): void => this.fly?.releaseKey(e.code);
+  private readonly onKeyUp = (e: KeyboardEvent) => this.fly?.releaseKey(e.code);
 
-  private fitDist(): number {
-    const { clientWidth, clientHeight } = this.opts.host;
-    const aspect = (clientWidth || 320) / Math.max(1, clientHeight || 280);
+  private resetView() {
+    this.setPreset('reset', false);
+    if (this.mode === 'orbit') this.opts.onStateChange?.();
+  }
+  private fitDist() {
+    const aspect =
+      (this.opts.host.clientWidth || 320) / Math.max(1, this.opts.host.clientHeight || 280);
     return this.radius * (aspect < 1 ? 2.85 : aspect >= 1.2 ? 2.15 : 2.5);
   }
-
-  private move(pos: THREE.Vector3, target: THREE.Vector3, instant: boolean): void {
+  private move(pos: THREE.Vector3, target: THREE.Vector3, instant: boolean) {
     if (!instant && !this.rq.matches) {
       this.transition = { pos: pos.clone(), target: target.clone() };
       return;
@@ -191,8 +192,7 @@ class OrbitCameraController {
     this.camera.position.copy(pos);
     this.controls.update(0);
   }
-
-  private setOrbitBound(bind: boolean): void {
+  private setOrbitBound(bind: boolean) {
     const { host } = this.opts;
     winListen(bind, 'pointerup', this.onUp);
     winListen(bind, 'pointercancel', this.onUp);
@@ -216,34 +216,7 @@ class OrbitCameraController {
     this.controls = makeControls(this.camera, this.controls);
     this.controls.addEventListener('start', this.onStart);
   }
-
-  private frameWorld(opts: FrameBoundsOptions): PosePair {
-    const { camera, controls } = this;
-    const frustum = computeWorldFrustumPlanes(
-      (opts.worldRoot ?? { userData: { worldMeta: opts.worldMeta } }) as THREE.Object3D,
-    );
-    const meta =
-      opts.worldMeta ??
-      (opts.worldRoot?.userData as { worldMeta?: WorldMetaView } | undefined)?.worldMeta;
-    const spawn = meta?.cameraSpawn;
-    camera.near = frustum.near;
-    camera.far = frustum.far;
-    camera.fov = spawn?.fovDeg ?? 46;
-    controls.minDistance = spawn?.minDistance ?? 6;
-    controls.maxDistance = spawn?.maxDistance ?? Math.max(120, frustum.size * 1.4);
-    const d = Math.min(Math.max(this.radius * 0.35, 42), 68);
-    return spawn
-      ? { pos: new THREE.Vector3(...spawn.position), target: new THREE.Vector3(...spawn.target) }
-      : { pos: this.center.clone().add(offset(0.66, 0.34, d)), target: this.center };
-  }
-
-  syncAutoRotate(): void {
-    this.controls.autoRotate = Boolean(
-      this.active && this.mode === 'orbit' && this.reqRotate && !this.rq.matches,
-    );
-  }
-
-  private setInputActive(next: boolean): void {
+  private setInputActive(next: boolean) {
     if (this.active === next) return;
     this.active = next;
     if (this.opts.canHandleKey) {
@@ -253,10 +226,13 @@ class OrbitCameraController {
     if (this.mode === 'fly') next ? this.fly?.attach() : this.fly?.detach();
     else this.setOrbitBound(next);
   }
-
-  attachInput = (): void => this.setInputActive(true);
-  detachInput = (): void => this.setInputActive(false);
-
+  syncAutoRotate() {
+    this.controls.autoRotate = Boolean(
+      this.active && this.mode === 'orbit' && this.reqRotate && !this.rq.matches,
+    );
+  }
+  attachInput = () => this.setInputActive(true);
+  detachInput = () => this.setInputActive(false);
   setMode(next: string): 'orbit' | 'fly' {
     const resolved: 'orbit' | 'fly' = next === 'fly' && this.fly ? 'fly' : 'orbit';
     if (resolved === this.mode) return this.mode;
@@ -267,15 +243,15 @@ class OrbitCameraController {
       this.fly?.attach();
       return this.mode;
     }
-    const dist = Math.min(Math.max(2, this.radius * 0.45), 64);
     this.camera.getWorldDirection(this.dir);
-    this.controls.target.copy(this.camera.position).addScaledVector(this.dir, dist);
+    this.controls.target
+      .copy(this.camera.position)
+      .addScaledVector(this.dir, Math.min(Math.max(2, this.radius * 0.45), 64));
     this.setOrbitBound(true);
     this.controls.update(0);
     return this.mode;
   }
-
-  frameBounds(bounds: THREE.Box3, opts: FrameBoundsOptions = {}): void {
+  frameBounds(bounds: THREE.Box3, opts: FrameBoundsOptions = {}) {
     const { camera, controls } = this;
     const domain = opts.domain ?? 'model';
     const isWorld = domain === 'world';
@@ -287,7 +263,26 @@ class OrbitCameraController {
     controls.enableZoom = Boolean(opts.enableZoom);
     let pose: PosePair;
     if (isWorld) {
-      pose = this.frameWorld(opts);
+      const frustum = computeWorldFrustumPlanes(
+        (opts.worldRoot ?? { userData: { worldMeta: opts.worldMeta } }) as THREE.Object3D,
+      );
+      const spawn = (
+        opts.worldMeta ??
+        (opts.worldRoot?.userData as { worldMeta?: WorldMetaView } | undefined)?.worldMeta
+      )?.cameraSpawn;
+      camera.near = frustum.near;
+      camera.far = frustum.far;
+      camera.fov = spawn?.fovDeg ?? 46;
+      controls.minDistance = spawn?.minDistance ?? 6;
+      controls.maxDistance = spawn?.maxDistance ?? Math.max(120, frustum.size * 1.4);
+      pose = spawn
+        ? { pos: new THREE.Vector3(...spawn.position), target: new THREE.Vector3(...spawn.target) }
+        : {
+            pos: this.center
+              .clone()
+              .add(offset(0.66, 0.34, Math.min(Math.max(this.radius * 0.35, 42), 68))),
+            target: this.center,
+          };
       this.worldHome = { pos: pose.pos.clone(), target: pose.target.clone() };
     } else {
       this.worldHome = null;
@@ -311,7 +306,6 @@ class OrbitCameraController {
     if (this.mode === 'fly') this.fly?.syncFromCamera();
     this.syncAutoRotate();
   }
-
   resize(width?: number, height?: number) {
     const { camera, controls } = this;
     const w = width ?? (this.opts.host.clientWidth || 320);
@@ -333,7 +327,6 @@ class OrbitCameraController {
     controls.update(0);
     return { w, h };
   }
-
   setPreset(preset: string, instant = false): string {
     if (this.mode === 'fly' && preset === 'reset' && this.fly) {
       this.fly.reset();
@@ -352,36 +345,32 @@ class OrbitCameraController {
     this.move(target.clone().add(offset(az, el, this.fitDist())), target, instant);
     return key;
   }
-
   setAngle(arg: number | string, instant = false): string {
     if (typeof arg === 'string' && PRESET_ANGLES[arg]) return this.setPreset(arg, instant);
     const rad = Number(arg);
     if (Number.isNaN(rad)) return this.setPreset('iso', instant);
     if (this.mode === 'fly') this.setMode('orbit');
     const d = this.fitDist();
-    const goal = this.center
-      .clone()
-      .add(new THREE.Vector3(Math.sin(rad) * d, d * 0.28, Math.cos(rad) * d));
     this.preset = 'custom';
-    this.move(goal, this.center, instant);
+    this.move(
+      this.center.clone().add(new THREE.Vector3(Math.sin(rad) * d, d * 0.28, Math.cos(rad) * d)),
+      this.center,
+      instant,
+    );
     return 'custom';
   }
-
-  setPose(pos: readonly [number, number, number], target: readonly [number, number, number]): void {
+  setPose(pos: readonly [number, number, number], target: readonly [number, number, number]) {
     if (this.mode === 'fly') this.setMode('orbit');
     this.preset = 'custom';
     this.move(new THREE.Vector3(...pos), new THREE.Vector3(...target), true);
   }
-
   setAutoRotate(enabled: boolean): boolean {
     this.reqRotate = Boolean(enabled);
     this.syncAutoRotate();
     return this.controls.autoRotate;
   }
-
-  setSpeedMultiplier = (mult: number): number => this.fly?.setSpeedMultiplier(mult) ?? 1;
-
-  update(delta: number): void {
+  setSpeedMultiplier = (mult: number) => this.fly?.setSpeedMultiplier(mult) ?? 1;
+  update(delta: number) {
     if (this.mode === 'fly' && this.fly) return void this.fly.update(delta);
     const { camera, controls, transition } = this;
     if (transition) {
@@ -400,7 +389,6 @@ class OrbitCameraController {
     }
     controls.update(delta);
   }
-
   getPose = () => {
     const { position: p, fov, near, far, aspect } = this.camera;
     const t = this.controls.target;
@@ -413,7 +401,6 @@ class OrbitCameraController {
       aspect,
     };
   };
-
   getState = () => ({
     autoRotate: this.controls.autoRotate,
     cameraPreset: this.preset,
@@ -421,11 +408,10 @@ class OrbitCameraController {
     flySpeed: this.fly?.getSpeedMultiplier() ?? 1,
     pointerLocked: this.fly?.isLocked() ?? false,
   });
-
-  dispose(): void {
+  dispose() {
     if (this.opts.enableDblClickReset !== false)
       this.opts.host.removeEventListener('dblclick', this.onDblClick);
-    this.detachInput();
+    this.setInputActive(false);
     this.fly?.dispose();
     this.controls.removeEventListener('start', this.onStart);
   }

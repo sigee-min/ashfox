@@ -84,7 +84,6 @@ const SPACE_DEFAULTS: Record<SpacePreset, SpaceParams> = {
     fdnGain: 0.82,
   },
 };
-
 const FALLBACK_SPACE: SpaceParams = {
   mix: 0,
   decay: 0.4,
@@ -95,7 +94,6 @@ const FALLBACK_SPACE: SpaceParams = {
   erGain: 0.5,
   fdnGain: 0.6,
 };
-
 const ER_TAPS_L = [199, 379, 541, 751, 953, 1201, 1523, 1789] as const;
 const ER_TAPS_R = [223, 409, 577, 797, 997, 1249, 1571, 1847] as const;
 const AP_LENGTHS_L = [142, 379] as const;
@@ -109,20 +107,6 @@ const INV_SQRT8 = 1 / Math.sqrt(8);
 const CROSS_COS = 0.9238795325112867;
 const CROSS_SIN = 0.3826834323650898;
 
-const resolveSpaceParams = (space: SpaceSpec, rate: number): SpaceParams => {
-  const base = space.preset ? SPACE_DEFAULTS[space.preset] : FALLBACK_SPACE;
-  return {
-    mix: clamp(space.mix ?? base.mix, 0, 1),
-    decay: Math.max(0.01, space.decay ?? base.decay),
-    damping: clamp(space.damping ?? base.damping, 200, rate * 0.45),
-    size: space.size ?? base.size,
-    preDelayMs: clamp(space.preDelayMs ?? base.preDelayMs, 0, 80),
-    width: clamp(space.width ?? base.width, 0, 1.5),
-    erGain: base.erGain,
-    fdnGain: base.fdnGain,
-  };
-};
-
 const createPreDelay = (preDelayMs: number, rate: number): ((x: number) => number) => {
   const delaySamples = Math.min(
     Math.round((80 * rate) / 1000),
@@ -133,49 +117,11 @@ const createPreDelay = (preDelayMs: number, rate: number): ((x: number) => numbe
   const mask = bufLen - 1;
   const buf = new Float64Array(bufLen);
   let idx = 0;
-  return (x: number): number => {
+  return (x: number) => {
     const out = buf[(idx - delaySamples) & mask]!;
     buf[idx] = x;
     idx = (idx + 1) & mask;
     return out;
-  };
-};
-
-// Quantize derived tap lengths to whole samples; the validated size is not saturated.
-const buildErTapDelays = (taps: readonly number[], size: number, rateScale: number): Int32Array =>
-  Int32Array.from(taps, (t) => Math.max(2, Math.round(t * size * rateScale)));
-
-const createStereoEarlyReflections = (
-  size: number,
-  rate: number,
-): ((inL: number, inR: number, out: Float64Array) => void) => {
-  const rateScale = rate / 48000;
-  const delaysL = buildErTapDelays(ER_TAPS_L, size, rateScale);
-  const delaysR = buildErTapDelays(ER_TAPS_R, size, rateScale);
-  const maxDelay = Math.max(delaysL[delaysL.length - 1]!, delaysR[delaysR.length - 1]!) + 1;
-  const bufLen = nextPow2(maxDelay);
-  const mask = bufLen - 1;
-  const bufL = new Float64Array(bufLen);
-  const bufR = new Float64Array(bufLen);
-  const rawGains = ER_TAPS_L.map((_, i) => 0.84 ** i);
-  const norm = 1 / Math.sqrt(rawGains.reduce((acc, g) => acc + g * g, 0));
-  const ipsi = Float64Array.from(rawGains, (g) => g * norm * 0.92);
-  const contra = Float64Array.from(rawGains, (g, i) => g * norm * (i % 2 === 0 ? 0.34 : -0.34));
-  let writeIdx = 0;
-  return (inL: number, inR: number, out: Float64Array): void => {
-    bufL[writeIdx] = inL;
-    bufR[writeIdx] = inR;
-    let sumL = 0;
-    let sumR = 0;
-    for (let k = 0; k < 8; k += 1) {
-      const sL = bufL[(writeIdx - delaysL[k]!) & mask]!;
-      const sR = bufR[(writeIdx - delaysR[k]!) & mask]!;
-      sumL += sL * ipsi[k]! + sR * contra[k]!;
-      sumR += sR * ipsi[k]! + sL * contra[k]!;
-    }
-    writeIdx = (writeIdx + 1) & mask;
-    out[0] = sumL;
-    out[1] = sumR;
   };
 };
 
@@ -184,7 +130,7 @@ const createAllPass = (length: number, g: number): ((x: number) => number) => {
   const mask = bufLen - 1;
   const buf = new Float64Array(bufLen);
   let idx = 0;
-  return (x: number): number => {
+  return (x: number) => {
     const delayed = buf[(idx - length) & mask]!;
     const v = x + g * delayed;
     buf[idx] = v;
@@ -193,76 +139,7 @@ const createAllPass = (length: number, g: number): ((x: number) => number) => {
   };
 };
 
-const createCrossedDiffuser = (
-  rate: number,
-): ((inL: number, inR: number, out: Float64Array) => void) => {
-  const scale = rate / 48000;
-  const l1 = createAllPass(Math.max(16, Math.round(AP_LENGTHS_L[0] * scale)), 0.5);
-  const l2 = createAllPass(Math.max(16, Math.round(AP_LENGTHS_L[1] * scale)), 0.5);
-  const r1 = createAllPass(Math.max(16, Math.round(AP_LENGTHS_R[0] * scale)), 0.5);
-  const r2 = createAllPass(Math.max(16, Math.round(AP_LENGTHS_R[1] * scale)), 0.5);
-  return (inL: number, inR: number, out: Float64Array): void => {
-    const aL = l1(inL);
-    const aR = r1(inR);
-    out[0] = l2(CROSS_COS * aL + CROSS_SIN * aR);
-    out[1] = r2(CROSS_COS * aR - CROSS_SIN * aL);
-  };
-};
-
-const hadamard8 = (x: Float64Array, out: Float64Array): void => {
-  const x0 = x[0]!;
-  const x1 = x[1]!;
-  const x2 = x[2]!;
-  const x3 = x[3]!;
-  const x4 = x[4]!;
-  const x5 = x[5]!;
-  const x6 = x[6]!;
-  const x7 = x[7]!;
-  const a0 = x0 + x1;
-  const a1 = x0 - x1;
-  const a2 = x2 + x3;
-  const a3 = x2 - x3;
-  const a4 = x4 + x5;
-  const a5 = x4 - x5;
-  const a6 = x6 + x7;
-  const a7 = x6 - x7;
-  const b0 = a0 + a2;
-  const b1 = a1 + a3;
-  const b2 = a0 - a2;
-  const b3 = a1 - a3;
-  const b4 = a4 + a6;
-  const b5 = a5 + a7;
-  const b6 = a4 - a6;
-  const b7 = a5 - a7;
-  out[0] = (b0 + b4) * INV_SQRT8;
-  out[1] = (b1 + b5) * INV_SQRT8;
-  out[2] = (b2 + b6) * INV_SQRT8;
-  out[3] = (b3 + b7) * INV_SQRT8;
-  out[4] = (b0 - b4) * INV_SQRT8;
-  out[5] = (b1 - b5) * INV_SQRT8;
-  out[6] = (b2 - b6) * INV_SQRT8;
-  out[7] = (b3 - b7) * INV_SQRT8;
-};
-
-interface FdnState {
-  readonly delays: Int32Array;
-  readonly depths: Float64Array;
-  readonly masks: Int32Array;
-  readonly lines: Float64Array[];
-  readonly writeIndices: Int32Array;
-  readonly lfoS: Float64Array;
-  readonly lfoC: Float64Array;
-  readonly lfoEps: Float64Array;
-  readonly lp: Float64Array;
-  readonly hpState: Float64Array;
-  readonly y: Float64Array;
-  readonly mixed: Float64Array;
-  readonly gains: Float64Array;
-  readonly damp: number;
-  readonly hpAlpha: number;
-}
-
-const initFdnState = (params: SpaceParams, rate: number): FdnState => {
+const initFdnState = (params: SpaceParams, rate: number) => {
   const rateScale = rate / 48000;
   const sizeScale = (0.35 + 0.65 * params.size) * rateScale;
   const delays = Int32Array.from(FDN_BASE_DELAYS, (d) => Math.max(32, Math.round(d * sizeScale)));
@@ -303,7 +180,13 @@ const initFdnState = (params: SpaceParams, rate: number): FdnState => {
   };
 };
 
-const stepFdn8 = (st: FdnState, inL: number, inR: number, out: Float64Array): void => {
+const stepFdn8 = (
+  st: ReturnType<typeof initFdnState>,
+  inL: number,
+  inR: number,
+  out: Float64Array,
+): void => {
+  const y = st.y;
   for (let k = 0; k < 8; k += 1) {
     const mask = st.masks[k]!;
     const s = st.lfoS[k]! + st.lfoEps[k]! * st.lfoC[k]!;
@@ -314,19 +197,41 @@ const stepFdn8 = (st: FdnState, inL: number, inR: number, out: Float64Array): vo
     const frac = readPos - r0;
     const i0 = r0 & mask;
     const line = st.lines[k]!;
-    st.y[k] = line[i0]! * (1 - frac) + line[(i0 + 1) & mask]! * frac;
+    y[k] = line[i0]! * (1 - frac) + line[(i0 + 1) & mask]! * frac;
   }
-  hadamard8(st.y, st.mixed);
+  const a0 = y[0]! + y[1]!,
+    a1 = y[0]! - y[1]!,
+    a2 = y[2]! + y[3]!,
+    a3 = y[2]! - y[3]!;
+  const a4 = y[4]! + y[5]!,
+    a5 = y[4]! - y[5]!,
+    a6 = y[6]! + y[7]!,
+    a7 = y[6]! - y[7]!;
+  const b0 = a0 + a2,
+    b1 = a1 + a3,
+    b2 = a0 - a2,
+    b3 = a1 - a3;
+  const b4 = a4 + a6,
+    b5 = a5 + a7,
+    b6 = a4 - a6,
+    b7 = a5 - a7;
+  st.mixed[0] = (b0 + b4) * INV_SQRT8;
+  st.mixed[1] = (b1 + b5) * INV_SQRT8;
+  st.mixed[2] = (b2 + b6) * INV_SQRT8;
+  st.mixed[3] = (b3 + b7) * INV_SQRT8;
+  st.mixed[4] = (b0 - b4) * INV_SQRT8;
+  st.mixed[5] = (b1 - b5) * INV_SQRT8;
+  st.mixed[6] = (b2 - b6) * INV_SQRT8;
+  st.mixed[7] = (b3 - b7) * INV_SQRT8;
   for (let k = 0; k < 8; k += 1) {
     st.lp[k] = st.lp[k]! + st.damp * (st.mixed[k]! * st.gains[k]! - st.lp[k]!);
     st.hpState[k] = st.hpState[k]! + st.hpAlpha * (st.lp[k]! - st.hpState[k]!);
-    const fb = st.lp[k]! - st.hpState[k]!;
-    const inj = (inL * INPUT_SIGNS_L[k]! + inR * INPUT_SIGNS_R[k]!) * INV_SQRT8;
     const wIdx = st.writeIndices[k]!;
-    st.lines[k]![wIdx] = inj + fb;
+    st.lines[k]![wIdx] =
+      (inL * INPUT_SIGNS_L[k]! + inR * INPUT_SIGNS_R[k]!) * INV_SQRT8 +
+      (st.lp[k]! - st.hpState[k]!);
     st.writeIndices[k] = (wIdx + 1) & st.masks[k]!;
   }
-  const y = st.y;
   out[0] = 0.5 * (y[0]! - y[1]! + y[2]! - y[3]! + y[4]! - y[5]! + y[6]! - y[7]!);
   out[1] = 0.5 * (y[0]! + y[1]! - y[2]! - y[3]! - y[4]! - y[5]! + y[6]! + y[7]!);
 };
@@ -339,16 +244,43 @@ export const applySpace = (
   space: SpaceSpec | undefined,
 ): Float64Array => {
   if (!space) return pcm;
-  const params = resolveSpaceParams(space, rate);
+  const base = space.preset ? SPACE_DEFAULTS[space.preset] : FALLBACK_SPACE;
+  const params: SpaceParams = {
+    mix: clamp(space.mix ?? base.mix, 0, 1),
+    decay: Math.max(0.01, space.decay ?? base.decay),
+    damping: clamp(space.damping ?? base.damping, 200, rate * 0.45),
+    size: space.size ?? base.size,
+    preDelayMs: clamp(space.preDelayMs ?? base.preDelayMs, 0, 80),
+    width: clamp(space.width ?? base.width, 0, 1.5),
+    erGain: base.erGain,
+    fdnGain: base.fdnGain,
+  };
   if (params.mix === 0) return pcm;
   const frames = pcm.length / channels;
   const preDelayL = createPreDelay(params.preDelayMs, rate);
   const preDelayR = createPreDelay(params.preDelayMs, rate);
-  const early = createStereoEarlyReflections(params.size, rate);
-  const diffuse = createCrossedDiffuser(rate);
+  const rateScale = rate / 48000;
+  // Quantize derived tap lengths to whole samples; the validated size is not saturated.
+  const delaysL = Int32Array.from(ER_TAPS_L, (t) =>
+    Math.max(2, Math.round(t * params.size * rateScale)),
+  );
+  const delaysR = Int32Array.from(ER_TAPS_R, (t) =>
+    Math.max(2, Math.round(t * params.size * rateScale)),
+  );
+  const erLen = nextPow2(Math.max(delaysL[delaysL.length - 1]!, delaysR[delaysR.length - 1]!) + 1);
+  const erMask = erLen - 1;
+  const erL = new Float64Array(erLen);
+  const erR = new Float64Array(erLen);
+  const rawGains = ER_TAPS_L.map((_, i) => 0.84 ** i);
+  const norm = 1 / Math.sqrt(rawGains.reduce((acc, g) => acc + g * g, 0));
+  const ipsi = Float64Array.from(rawGains, (g) => g * norm * 0.92);
+  const contra = Float64Array.from(rawGains, (g, i) => g * norm * (i % 2 === 0 ? 0.34 : -0.34));
+  let erIdx = 0;
+  const l1 = createAllPass(Math.max(16, Math.round(AP_LENGTHS_L[0] * rateScale)), 0.5);
+  const l2 = createAllPass(Math.max(16, Math.round(AP_LENGTHS_L[1] * rateScale)), 0.5);
+  const r1 = createAllPass(Math.max(16, Math.round(AP_LENGTHS_R[0] * rateScale)), 0.5);
+  const r2 = createAllPass(Math.max(16, Math.round(AP_LENGTHS_R[1] * rateScale)), 0.5);
   const fdn = initFdnState(params, rate);
-  const erOut = new Float64Array(2);
-  const diffOut = new Float64Array(2);
   const fdnOut = new Float64Array(2);
   const out = new Float64Array(pcm.length);
   const dry = Math.cos(params.mix * Math.PI * 0.5);
@@ -359,16 +291,26 @@ export const applySpace = (
     const rIn = channels === 2 ? pcm[i * 2 + 1]! : lIn;
     const preL = preDelayL(lIn);
     const preR = preDelayR(rIn);
-    early(preL, preR, erOut);
-    diffuse(preL, preR, diffOut);
-    stepFdn8(fdn, diffOut[0]!, diffOut[1]!, fdnOut);
-    const wetL = params.erGain * erOut[0]! + params.fdnGain * fdnOut[0]!;
-    const wetR = params.erGain * erOut[1]! + params.fdnGain * fdnOut[1]!;
+    erL[erIdx] = preL;
+    erR[erIdx] = preR;
+    let sumL = 0,
+      sumR = 0;
+    for (let k = 0; k < 8; k += 1) {
+      const sL = erL[(erIdx - delaysL[k]!) & erMask]!;
+      const sR = erR[(erIdx - delaysR[k]!) & erMask]!;
+      sumL += sL * ipsi[k]! + sR * contra[k]!;
+      sumR += sR * ipsi[k]! + sL * contra[k]!;
+    }
+    erIdx = (erIdx + 1) & erMask;
+    const aL = l1(preL);
+    const aR = r1(preR);
+    stepFdn8(fdn, l2(CROSS_COS * aL + CROSS_SIN * aR), r2(CROSS_COS * aR - CROSS_SIN * aL), fdnOut);
+    const wetL = params.erGain * sumL + params.fdnGain * fdnOut[0]!;
+    const wetR = params.erGain * sumR + params.fdnGain * fdnOut[1]!;
     const mid = 0.5 * (wetL + wetR);
     const side = 0.5 * (wetL - wetR) * params.width;
-    if (channels === 1) {
-      out[i] = dry * lIn + wet * mid;
-    } else {
+    if (channels === 1) out[i] = dry * lIn + wet * mid;
+    else {
       out[i * 2] = dry * lIn + wet * (mid + side);
       out[i * 2 + 1] = dry * rIn + wet * (mid - side);
     }
@@ -385,17 +327,15 @@ const IR_FADE_SAMPLES = 512;
  */
 export const renderSpaceImpulsePcm = (preset: SpacePreset, sampleRate = 48000): Float64Array => {
   const params = SPACE_DEFAULTS[preset];
-  const durationSec = Math.max(0.25, params.decay * 1.35 + params.preDelayMs / 1000 + 0.05);
-  const frames = Math.max(1024, Math.ceil(durationSec * sampleRate));
+  const frames = Math.max(
+    1024,
+    Math.ceil(Math.max(0.25, params.decay * 1.35 + params.preDelayMs / 1000 + 0.05) * sampleRate),
+  );
   const impulse = new Float64Array(frames * 2);
-  impulse[0] = 1;
-  impulse[1] = 1;
+  impulse[0] = impulse[1] = 1;
   const wet = applySpace(impulse, 2, sampleRate, { preset, mix: 1 });
   let peak = 0;
-  for (let i = 0; i < wet.length; i += 1) {
-    const a = Math.abs(wet[i]!);
-    if (a > peak) peak = a;
-  }
+  for (let i = 0; i < wet.length; i += 1) peak = Math.max(peak, Math.abs(wet[i]!));
   const scale = peak > 0 ? IR_PEAK_CEILING / peak : 1;
   const fade = Math.min(IR_FADE_SAMPLES, Math.floor(frames * 0.25));
   const fadeStart = frames - fade;
@@ -407,7 +347,6 @@ export const renderSpaceImpulsePcm = (preset: SpacePreset, sampleRate = 48000): 
     wet[f * 2] = wet[f * 2]! * gain;
     wet[f * 2 + 1] = wet[f * 2 + 1]! * gain;
   }
-  wet[wet.length - 2] = 0;
-  wet[wet.length - 1] = 0;
+  wet[wet.length - 2] = wet[wet.length - 1] = 0;
   return wet;
 };

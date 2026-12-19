@@ -41,18 +41,26 @@ interface ChromePageSession {
     params?: Record<string, unknown>,
   ) => Promise<Record<string, unknown>>;
 }
-interface ChromeRendererOptions {
-  /** Pass `null` to skip injecting the CLI observer bundle and run isolated pages via `runPage`. */
-  readonly observerBundle?: string | null;
+interface Waiter<T> {
+  resolve: (v: T) => void;
+  reject: (e: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
 }
 
 const OBSERVER_CSP =
   "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; connect-src data: blob: http://127.0.0.1:*; img-src data: blob: http://127.0.0.1:*; media-src data: blob:; style-src 'unsafe-inline'\">";
-
 const SET_CSP_EXPRESSION = 'document.head.innerHTML = ' + JSON.stringify(OBSERVER_CSP);
 
+const rejectWaiters = <K, T>(map: Map<K, Waiter<T>>, error: Error): void => {
+  for (const w of map.values()) {
+    clearTimeout(w.timer);
+    w.reject(error);
+  }
+  map.clear();
+};
+
 export class ChromeRenderer {
-  constructor(private readonly options?: ChromeRendererOptions) {}
+  constructor(private readonly options?: { readonly observerBundle?: string | null }) {}
   private child?: ChildProcess;
   private closing?: Promise<void>;
   private warmupResult?: Promise<void>;
@@ -67,6 +75,9 @@ export class ChromeRenderer {
     readonly structures: string;
     readonly server: WorldAssetServer;
   };
+  private readonly pending = new Map<number, Waiter<Record<string, unknown>>>();
+  private readonly eventWaiters = new Map<string, Waiter<void>>();
+
   async worldAssets(
     bundle: WorldGltfBundle,
     structures: ReadonlySet<string>,
@@ -85,26 +96,9 @@ export class ChromeRenderer {
     this.world = undefined;
     await world?.server.close();
   }
-  private readonly pending = new Map<
-    number,
-    {
-      resolve: (v: Record<string, unknown>) => void;
-      reject: (e: Error) => void;
-      timer: ReturnType<typeof setTimeout>;
-    }
-  >();
-  private readonly eventWaiters = new Map<
-    string,
-    {
-      resolve: () => void;
-      reject: (e: Error) => void;
-      timer: ReturnType<typeof setTimeout>;
-    }
-  >();
   warmup(): void {
-    const result = (this.warmupResult ??= this.start());
     // The first capture that needs Chrome reports startup failures.
-    void result.catch(() => {});
+    void (this.warmupResult ??= this.start()).catch(() => {});
   }
   async start(): Promise<void> {
     if (this.warmupResult) {
@@ -120,19 +114,8 @@ export class ChromeRenderer {
     const executable = requireChromeExecutable();
     void traceRender('browser start');
     this.profile = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-render-'));
-    const child = this.spawnProcess(executable, this.profile);
-    this.attachPipes(child);
-    try {
-      if (this.options?.observerBundle !== null) await this.initializeObserver();
-      void traceRender('browser ready');
-    } catch (error) {
-      await this.close();
-      throw error;
-    }
-  }
-  private spawnProcess(executable: string, profile: string): ChildProcess {
     const angle = process.env.ASHFOX_CHROME_ANGLE || 'swiftshader';
-    return spawn(
+    const child = spawn(
       executable,
       [
         '--headless=new',
@@ -144,34 +127,47 @@ export class ChromeRenderer {
         '--no-default-browser-check',
         `--use-angle=${angle}`,
         ...(angle === 'swiftshader' ? ['--enable-unsafe-swiftshader'] : []),
-        '--user-data-dir=' + profile,
+        '--user-data-dir=' + this.profile,
         'about:blank',
       ],
       { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] },
     );
-  }
-  private attachPipes(child: ChildProcess): void {
     this.child = child;
-    this.pipe = child.stdio[3] as Writable;
-    const pipe = this.pipe;
+    const pipe = (this.pipe = child.stdio[3] as Writable);
     this.shutdown = chromeShutdown(child, () => {
       pipe.write(JSON.stringify({ id: ++this.serial, method: 'Browser.close' }) + '\0', (error) => {
         if (error) child.kill('SIGTERM');
       });
     });
     pipe.on('error', (error) => this.fail(error));
-    (child.stdio[4] as Readable).on('data', (chunk) => this.consumeChunk(chunk));
+    (child.stdio[4] as Readable).on('data', (chunk) => {
+      const frames = this.frameBuffer.push(chunk);
+      if (frames === null) {
+        this.fail(new Error('Renderer response exceeds 96 MiB'));
+        void this.close();
+        return;
+      }
+      for (const data of frames) this.handleFrame(data);
+    });
     child.once('error', (error) => this.fail(error));
     child.once('exit', () => this.fail(new Error('Renderer process exited')));
-  }
-  private consumeChunk(chunk: Buffer): void {
-    const frames = this.frameBuffer.push(chunk);
-    if (frames === null) {
-      this.fail(new Error('Renderer response exceeds 96 MiB'));
-      void this.close();
-      return;
+    try {
+      if (this.options?.observerBundle !== null) {
+        const target = await this.call('Target.createTarget', { url: 'about:blank' });
+        const attached = await this.call('Target.attachToTarget', {
+          targetId: target.targetId,
+          flatten: true,
+        });
+        this.session = String(attached.sessionId);
+        await this.call('Runtime.enable', {}, this.session);
+        await this.evaluate(SET_CSP_EXPRESSION);
+        await this.evaluate(this.options?.observerBundle ?? ASHFOX_OBSERVER_BUNDLE);
+      }
+      void traceRender('browser ready');
+    } catch (error) {
+      await this.close();
+      throw error;
     }
-    for (const data of frames) this.handleFrame(data);
   }
   private handleFrame(data: string): void {
     let parsed: unknown;
@@ -179,17 +175,20 @@ export class ChromeRenderer {
       parsed = JSON.parse(data);
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
-      this.fail(new Error(`Malformed renderer CDP frame: ${detail}`));
-      return;
+      return this.fail(new Error(`Malformed renderer CDP frame: ${detail}`));
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      this.fail(new Error('Malformed renderer CDP frame: expected JSON object'));
-      return;
+      return this.fail(new Error('Malformed renderer CDP frame: expected JSON object'));
     }
     const reply = parsed as Reply;
     if (reply.id === undefined) {
-      this.resolveEvent(reply);
-      return;
+      if (!reply.method || !reply.sessionId) return;
+      const key = `${reply.sessionId}:${reply.method}`;
+      const waiter = this.eventWaiters.get(key);
+      if (!waiter) return;
+      clearTimeout(waiter.timer);
+      this.eventWaiters.delete(key);
+      return waiter.resolve();
     }
     const pending = this.pending.get(reply.id);
     if (!pending) return;
@@ -198,55 +197,9 @@ export class ChromeRenderer {
     if (reply.error) pending.reject(new Error(reply.error.message));
     else pending.resolve(reply.result ?? {});
   }
-  private async initializeObserver(): Promise<void> {
-    const target = await this.call('Target.createTarget', {
-      url: 'about:blank',
-    });
-    const attached = await this.call('Target.attachToTarget', {
-      targetId: target.targetId,
-      flatten: true,
-    });
-    this.session = String(attached.sessionId);
-    await this.call('Runtime.enable', {}, this.session);
-    await this.evaluate(SET_CSP_EXPRESSION);
-    await this.evaluate(this.options?.observerBundle ?? ASHFOX_OBSERVER_BUNDLE);
-  }
-  private resolveEvent(reply: Reply): void {
-    if (!reply.method || !reply.sessionId) return;
-    const key = `${reply.sessionId}:${reply.method}`;
-    const waiter = this.eventWaiters.get(key);
-    if (!waiter) return;
-    clearTimeout(waiter.timer);
-    this.eventWaiters.delete(key);
-    waiter.resolve();
-  }
-  private waitForEvent(sessionId: string, method: string): Promise<void> {
-    const key = `${sessionId}:${method}`;
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.eventWaiters.delete(key);
-        reject(
-          new BuildFailure(
-            'capture.timeout',
-            `Chrome event ${method} exceeded ${CHROME_COMMAND_TIMEOUT_SECONDS} seconds`,
-            3,
-          ),
-        );
-      }, CHROME_COMMAND_TIMEOUT_SECONDS * 1000);
-      this.eventWaiters.set(key, { resolve, reject, timer });
-    });
-  }
   private fail(error: Error): void {
-    for (const pending of this.pending.values()) {
-      clearTimeout(pending.timer);
-      pending.reject(error);
-    }
-    this.pending.clear();
-    for (const waiter of this.eventWaiters.values()) {
-      clearTimeout(waiter.timer);
-      waiter.reject(error);
-    }
-    this.eventWaiters.clear();
+    rejectWaiters(this.pending, error);
+    rejectWaiters(this.eventWaiters, error);
   }
   private call(
     method: string,
@@ -271,12 +224,7 @@ export class ChromeRenderer {
       }, CHROME_COMMAND_TIMEOUT_SECONDS * 1000);
       this.pending.set(id, { resolve, reject, timer });
       this.pipe!.write(
-        JSON.stringify({
-          id,
-          method,
-          params,
-          ...(sessionId ? { sessionId } : {}),
-        }) + '\0',
+        JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }) + '\0',
         (error) => {
           if (error) {
             clearTimeout(timer);
@@ -295,23 +243,17 @@ export class ChromeRenderer {
     );
     if (reply.exceptionDetails)
       throw new BuildFailure('capture.render', JSON.stringify(reply.exceptionDetails), 3);
-    const result = reply.result as { value?: unknown } | undefined;
-    return result?.value;
+    return (reply.result as { value?: unknown } | undefined)?.value;
   }
   evaluate(expression: string): Promise<unknown> {
     return this.evaluateIn(this.session, expression);
   }
   async withPage<T = unknown>(fn: (page: ChromePageSession) => Promise<T>): Promise<T> {
     await this.start();
-    const target = await this.call('Target.createTarget', {
-      url: 'about:blank',
-    });
+    const target = await this.call('Target.createTarget', { url: 'about:blank' });
     const targetId = String(target.targetId);
     try {
-      const attached = await this.call('Target.attachToTarget', {
-        targetId,
-        flatten: true,
-      });
+      const attached = await this.call('Target.attachToTarget', { targetId, flatten: true });
       const sessionId = String(attached.sessionId);
       await this.call('Runtime.enable', {}, sessionId);
       const page: ChromePageSession = {
@@ -321,7 +263,20 @@ export class ChromeRenderer {
           this.call(method, params, sessionId),
         navigate: async (url: string) => {
           await this.call('Page.enable', {}, sessionId);
-          const loaded = this.waitForEvent(sessionId, 'Page.loadEventFired');
+          const key = `${sessionId}:Page.loadEventFired`;
+          const loaded = new Promise<void>((resolve, reject) => {
+            const timer = setTimeout(() => {
+              this.eventWaiters.delete(key);
+              reject(
+                new BuildFailure(
+                  'capture.timeout',
+                  `Chrome event Page.loadEventFired exceeded ${CHROME_COMMAND_TIMEOUT_SECONDS} seconds`,
+                  3,
+                ),
+              );
+            }, CHROME_COMMAND_TIMEOUT_SECONDS * 1000);
+            this.eventWaiters.set(key, { resolve, reject, timer });
+          });
           await this.call('Page.navigate', { url }, sessionId);
           await loaded;
         },
@@ -343,32 +298,31 @@ export class ChromeRenderer {
   }
   close(): Promise<void> {
     if (this.closing) return this.closing;
-    this.closing = this.stop()
+    this.closing = (async () => {
+      this.child = undefined;
+      this.session = undefined;
+      this.interrupt();
+      if (this.shutdown) {
+        await this.shutdown();
+        void traceRender('browser closed');
+      }
+      this.shutdown = undefined;
+      this.pipe = undefined;
+      if (this.profile) {
+        await fs.promises.rm(this.profile, {
+          recursive: true,
+          force: true,
+          maxRetries: 10,
+          retryDelay: 100,
+        });
+        this.profile = undefined;
+      }
+      this.frameBuffer.reset();
+    })()
       .finally(() => this.closeWorldAssets())
       .finally(() => {
         this.closing = undefined;
       });
     return this.closing;
-  }
-  private async stop(): Promise<void> {
-    this.child = undefined;
-    this.session = undefined;
-    this.interrupt();
-    if (this.shutdown) {
-      await this.shutdown();
-      void traceRender('browser closed');
-    }
-    this.shutdown = undefined;
-    this.pipe = undefined;
-    if (this.profile) {
-      await fs.promises.rm(this.profile, {
-        recursive: true,
-        force: true,
-        maxRetries: 10,
-        retryDelay: 100,
-      });
-      this.profile = undefined;
-    }
-    this.frameBuffer.reset();
   }
 }

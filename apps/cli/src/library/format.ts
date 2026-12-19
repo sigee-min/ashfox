@@ -36,7 +36,7 @@ interface LibrarySearchMatchSummary extends LibraryModuleSummary {
   readonly matchedKeywords: readonly string[];
 }
 
-export interface LibraryNamespaceSummary {
+interface LibraryNamespaceSummary {
   readonly namespace: string;
   readonly moduleCount: number;
   readonly domains: readonly string[];

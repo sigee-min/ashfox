@@ -22,109 +22,43 @@ interface WatchScope {
   readonly exclusions: WorkspaceExclusions;
 }
 
-const toRootRelativePath = (dirRel: string, filename: string | null): string | null => {
-  if (!filename) return null;
-  const normalized = filename.replaceAll('\\', '/').replace(/^\.\//, '');
-  if (!normalized) return null;
-  return dirRel ? `${dirRel}/${normalized}` : normalized;
-};
-
 const errorCode = (error: unknown): string | undefined =>
   error instanceof Error && 'code' in error && typeof error.code === 'string'
     ? error.code
     : undefined;
-
-const isVanishedDirectory = (error: unknown): boolean => {
-  const code = errorCode(error);
-  return code === 'ENOENT' || code === 'ENOTDIR';
+const isVanished = (error: unknown): boolean => {
+  const c = errorCode(error);
+  return c === 'ENOENT' || c === 'ENOTDIR';
 };
-
-const isWatchLimitError = (error: unknown): boolean => {
-  const code = errorCode(error);
-  return code === 'EMFILE' || code === 'ENFILE' || code === 'ENOSPC';
-};
-
-const readWatchDir = (dir: string): fs.Dirent[] | undefined => {
-  try {
-    return fs.readdirSync(dir, { withFileTypes: true });
-  } catch (error) {
-    if (isVanishedDirectory(error)) return undefined;
-    throw error;
-  }
+const isWatchLimit = (error: unknown): boolean => {
+  const c = errorCode(error);
+  return c === 'EMFILE' || c === 'ENFILE' || c === 'ENOSPC';
 };
 
 const collectWatchDirs = (
-  rootDir: string,
+  watchRoot: string,
   exclusions: WorkspaceExclusions,
 ): Map<string, string> => {
-  const dirs = new Map<string, string>();
-  const stack: { dir: string; rel: string }[] = [{ dir: rootDir, rel: '' }];
+  const activeDirs = new Map<string, string>();
+  const stack: { dir: string; rel: string }[] = [{ dir: watchRoot, rel: '' }];
   while (stack.length > 0) {
     const { dir, rel } = stack.pop()!;
-    const entries = readWatchDir(dir);
-    if (!entries) continue;
-    dirs.set(dir, rel);
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch (error) {
+      if (isVanished(error)) continue;
+      throw error;
+    }
+    activeDirs.set(dir, rel);
     for (const entry of entries) {
       if (!entry.isDirectory()) continue;
       const childRel = rel ? `${rel}/${entry.name}` : entry.name;
-      if (isExcludedWorkspaceSubtree(childRel, exclusions)) continue;
-      stack.push({ dir: path.join(dir, entry.name), rel: childRel });
+      if (!isExcludedWorkspaceSubtree(childRel, exclusions))
+        stack.push({ dir: path.join(dir, entry.name), rel: childRel });
     }
   }
-  return dirs;
-};
-
-interface DevSession {
-  readonly url: string;
-  readonly stats: () => DevCompileStats;
-  readonly close: () => Promise<void>;
-}
-
-const createDebouncedRunner = (signal: AbortSignal, onRebuild: () => Promise<void>) => {
-  let rebuilding = false;
-  let queued = false;
-  const runNext = async (): Promise<void> => {
-    if (signal.aborted) return;
-    if (rebuilding) {
-      queued = true;
-      return;
-    }
-    rebuilding = true;
-    try {
-      await onRebuild();
-    } finally {
-      rebuilding = false;
-      if (queued) {
-        queued = false;
-        void runNext();
-      }
-    }
-  };
-  return runNext;
-};
-
-const attachDirWatcher = (
-  dir: string,
-  dirRel: string,
-  watchers: Map<string, fs.FSWatcher>,
-  onFsEvent: (relPath: string | null) => void,
-  strict: boolean,
-): void => {
-  try {
-    const watcher = fs.watch(dir, (_event, filename) =>
-      onFsEvent(toRootRelativePath(dirRel, filename)),
-    );
-    watcher.on('error', (error: NodeJS.ErrnoException) => {
-      watchers.delete(dir);
-      watcher.close();
-      if (error.code !== 'ENOENT' && error.code !== 'EPERM') onFsEvent(null);
-    });
-    watchers.set(dir, watcher);
-  } catch (error) {
-    if (isVanishedDirectory(error)) return;
-    if (!strict && isWatchLimitError(error)) return;
-    throw error;
-  }
+  return activeDirs;
 };
 
 const syncDirectoryWatchers = (
@@ -141,20 +75,22 @@ const syncDirectoryWatchers = (
     watchers.delete(dir);
   }
   for (const [dir, dirRel] of activeDirs) {
-    if (!watchers.has(dir)) attachDirWatcher(dir, dirRel, watchers, onFsEvent, strict);
-  }
-};
-
-const reconcileWatchers = (
-  watchRoot: string,
-  exclusions: WorkspaceExclusions,
-  watchers: Map<string, fs.FSWatcher>,
-  onFsEvent: (relPath: string | null) => void,
-): void => {
-  try {
-    syncDirectoryWatchers(watchRoot, exclusions, watchers, onFsEvent, false);
-  } catch (error) {
-    if (!isWatchLimitError(error)) throw error;
+    if (watchers.has(dir)) continue;
+    try {
+      const watcher = fs.watch(dir, (_event, filename) => {
+        const normalized = filename ? filename.replaceAll('\\', '/').replace(/^\.\//, '') : '';
+        onFsEvent(normalized ? (dirRel ? `${dirRel}/${normalized}` : normalized) : null);
+      });
+      watcher.on('error', (error: NodeJS.ErrnoException) => {
+        watchers.delete(dir);
+        watcher.close();
+        if (error.code !== 'ENOENT' && error.code !== 'EPERM') onFsEvent(null);
+      });
+      watchers.set(dir, watcher);
+    } catch (error) {
+      if (isVanished(error) || (!strict && isWatchLimit(error))) continue;
+      throw error;
+    }
   }
 };
 
@@ -164,13 +100,10 @@ const findWorkspaceConfigInDir = (dir: string): string | undefined =>
   );
 
 const findAncestorWorkspaceConfig = (startDir: string): string | undefined => {
-  let dir = startDir;
-  while (true) {
+  for (let dir = startDir; ; dir = path.dirname(dir)) {
     const configFile = findWorkspaceConfigInDir(dir);
     if (configFile) return configFile;
-    const parent = path.dirname(dir);
-    if (fs.existsSync(path.join(dir, '.git')) || parent === dir) return undefined;
-    dir = parent;
+    if (fs.existsSync(path.join(dir, '.git')) || path.dirname(dir) === dir) return undefined;
   }
 };
 
@@ -182,8 +115,7 @@ const tryResolveWatchScope = (resolvedInput: string): WatchScope | undefined => 
       const { root, config } = loadWorkspaceConfig(configFile);
       return { root, exclusions: workspaceExclusionsFromConfig(config) };
     }
-    const base = path.basename(resolvedInput);
-    const configFile = isWorkspaceConfigFile(base)
+    const configFile = isWorkspaceConfigFile(path.basename(resolvedInput))
       ? resolvedInput
       : findAncestorWorkspaceConfig(path.dirname(resolvedInput));
     if (configFile) {
@@ -197,21 +129,7 @@ const tryResolveWatchScope = (resolvedInput: string): WatchScope | undefined => 
   }
 };
 
-const resolveWatchScope = (resolvedInput: string): WatchScope => {
-  const resolved = tryResolveWatchScope(resolvedInput);
-  if (resolved) return resolved;
-  const root = fs.statSync(resolvedInput).isDirectory()
-    ? resolvedInput
-    : path.dirname(findAncestorWorkspaceConfig(path.dirname(resolvedInput)) ?? resolvedInput);
-  return { root, exclusions: DEFAULT_WORKSPACE_EXCLUSIONS };
-};
-
-const isDirectoryEvent = (
-  watchRoot: string,
-  relPath: string,
-  watchers: ReadonlyMap<string, fs.FSWatcher>,
-): boolean => {
-  const absPath = path.join(watchRoot, relPath);
+const isDirPath = (absPath: string, watchers: ReadonlyMap<string, fs.FSWatcher>): boolean => {
   if (watchers.has(absPath)) return true;
   try {
     return fs.lstatSync(absPath).isDirectory();
@@ -220,56 +138,47 @@ const isDirectoryEvent = (
   }
 };
 
-const attachDirectoryWatchers = (
-  resolvedInput: string,
-  scope: WatchScope,
-  runNext: () => Promise<void>,
-): (() => void) => {
-  const watchers = new Map<string, fs.FSWatcher>();
-  let exclusions = scope.exclusions;
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  const onFsEvent = (relPath: string | null): void => {
-    if (
-      relPath !== null &&
-      isIgnoredWorkspaceEvent(relPath, exclusions, isDirectoryEvent(scope.root, relPath, watchers))
-    ) {
-      return;
-    }
-    if (timer) clearTimeout(timer);
-    timer = setTimeout(() => {
-      exclusions = tryResolveWatchScope(resolvedInput)?.exclusions ?? exclusions;
-      reconcileWatchers(scope.root, exclusions, watchers, onFsEvent);
-      void runNext();
-    }, DEBOUNCE_MS);
-  };
-  const stop = (): void => {
-    if (timer) clearTimeout(timer);
-    for (const w of watchers.values()) w.close();
-    watchers.clear();
-  };
-  try {
-    syncDirectoryWatchers(scope.root, exclusions, watchers, onFsEvent, true);
-    return stop;
-  } catch (error) {
-    stop();
-    throw error;
-  }
-};
-
 export const startDevSession = async (
   input: string,
   port: number,
   signal: AbortSignal,
   executable: string,
-): Promise<DevSession> => {
+): Promise<{
+  readonly url: string;
+  readonly stats: () => DevCompileStats;
+  readonly close: () => Promise<void>;
+}> => {
   const resolvedInput = path.resolve(input);
-  if (!fs.existsSync(resolvedInput)) {
+  if (!fs.existsSync(resolvedInput))
     throw new BuildFailure('dev.input', `Input path not found: ${input}`, 2);
-  }
   const evaluator = createDevEvaluator(resolvedInput, executable, signal);
-  const scope = resolveWatchScope(resolvedInput);
-  let rebuild: () => Promise<void> = async () => {};
-  const server: DevServerHandle = await startDevServer(
+  const scope: WatchScope = tryResolveWatchScope(resolvedInput) ?? {
+    root: fs.statSync(resolvedInput).isDirectory()
+      ? resolvedInput
+      : path.dirname(findAncestorWorkspaceConfig(path.dirname(resolvedInput)) ?? resolvedInput),
+    exclusions: DEFAULT_WORKSPACE_EXCLUSIONS,
+  };
+  let rebuilding = false;
+  let queued = false;
+  let server: DevServerHandle;
+  const rebuild = async (): Promise<void> => {
+    if (signal.aborted) return;
+    if (rebuilding) {
+      queued = true;
+      return;
+    }
+    rebuilding = true;
+    try {
+      server.setState(await evaluator.evaluate());
+    } finally {
+      rebuilding = false;
+      if (queued) {
+        queued = false;
+        void rebuild();
+      }
+    }
+  };
+  server = await startDevServer(
     port,
     await evaluator.evaluate(),
     path.join(scope.root, 'dist'),
@@ -279,9 +188,37 @@ export const startDevSession = async (
       return true;
     },
   );
-  rebuild = createDebouncedRunner(signal, async () => server.setState(await evaluator.evaluate()));
+  const watchers = new Map<string, fs.FSWatcher>();
+  let exclusions = scope.exclusions;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const onFsEvent = (relPath: string | null): void => {
+    if (
+      relPath !== null &&
+      isIgnoredWorkspaceEvent(
+        relPath,
+        exclusions,
+        isDirPath(path.join(scope.root, relPath), watchers),
+      )
+    )
+      return;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      exclusions = tryResolveWatchScope(resolvedInput)?.exclusions ?? exclusions;
+      try {
+        syncDirectoryWatchers(scope.root, exclusions, watchers, onFsEvent, false);
+      } catch (error) {
+        if (!isWatchLimit(error)) throw error;
+      }
+      void rebuild();
+    }, DEBOUNCE_MS);
+  };
+  const stopWatching = (): void => {
+    if (timer) clearTimeout(timer);
+    for (const w of watchers.values()) w.close();
+    watchers.clear();
+  };
   try {
-    const stopWatching = attachDirectoryWatchers(resolvedInput, scope, rebuild);
+    syncDirectoryWatchers(scope.root, exclusions, watchers, onFsEvent, true);
     return {
       url: server.url,
       stats: evaluator.stats,
@@ -291,6 +228,7 @@ export const startDevSession = async (
       },
     };
   } catch (error) {
+    stopWatching();
     await server.close();
     throw error;
   }
