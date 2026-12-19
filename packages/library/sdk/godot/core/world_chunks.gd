@@ -129,6 +129,7 @@
 		if not _chunks.has(key):
 			return false
 		var entry: Dictionary = _chunks[key]
+		var had_water: bool = not entry.water.is_empty()
 		for id in entry.casters:
 			_release_caster(id)
 		for w in entry.water:
@@ -137,6 +138,16 @@
 		_invalidate_columns(cx, cz)
 		_chunks.erase(key)
 		_shelter_grids.erase(key)
+		if had_water:
+			_rebuild_water_grid()
+			if not _has_water_grid:
+				_push_water_param("underwater_factor", 0.0)
+				for w in entry.water:
+					if is_instance_valid(w) and w is MeshInstance3D:
+						for s in range(_surface_count(w)):
+							var mat := (w as MeshInstance3D).get_active_material(s)
+							if mat is ShaderMaterial:
+								mat.set_shader_parameter("underwater_factor", 0.0)
 		var n = entry.get("node", null)
 		if n != null and is_instance_valid(n):
 			n.queue_free()

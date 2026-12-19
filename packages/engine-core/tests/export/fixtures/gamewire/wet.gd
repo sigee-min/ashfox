@@ -469,6 +469,56 @@ func verify_wetness_nonfinite_rain(runtime: AshfoxRuntime, data: Dictionary) -> 
 	check(is_equal_approx(float(held_mid["rainIntensity"]), cur) and is_equal_approx(overridden._drops, cur), "mid-transition finite override holds overridden intensity")
 	overridden.dispose()
 
+func verify_water_unload(runtime: AshfoxRuntime, data: Dictionary) -> void:
+	var mk := func(y: float) -> Node3D:
+		var node := Node3D.new()
+		var mi := MeshInstance3D.new()
+		var mesh := ArrayMesh.new()
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3(-8.0, y, -8.0), Vector3(8.0, y, -8.0), Vector3(0.0, y, 12.0)])
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		var sm := StandardMaterial3D.new()
+		sm.resource_name = "world_water"
+		mesh.surface_set_material(0, sm)
+		mi.mesh = mesh
+		node.add_child(mi)
+		return node
+	var w: AshfoxRuntime.AshfoxWorldHandle = runtime.load_world_from_dict(data["manifest"].duplicate(true))
+	var fresh: AshfoxRuntime.AshfoxWorldHandle = runtime.load_world_from_dict(data["manifest"].duplicate(true))
+	var water_mat := ShaderMaterial.new()
+	water_mat.shader = load("res://ashfox_world_water.gdshader") as Shader
+	w.set_water_material(water_mat)
+	fresh.set_water_material(water_mat)
+	var shore_sh := Shader.new()
+	shore_sh.code = "shader_type spatial; uniform sampler2D shore_map; uniform vec4 shore_bounds; uniform vec4 shore_range; void fragment() {}"
+	var shore_mat := ShaderMaterial.new()
+	shore_mat.shader = shore_sh
+	w._track_terrain_arr_mat(shore_mat)
+	var cam := Camera3D.new()
+	runtime.add_child(cam)
+	cam.global_position = Vector3(0.0, 5.0, 0.0)
+	fresh.register_chunk(0, 1, mk.call(2.0))
+	w.register_chunk(0, 0, mk.call(8.0))
+	w.register_chunk(0, 1, mk.call(2.0))
+	check(is_equal_approx(w.resolve_water_y_at(Vector3.ZERO), 8.0) and is_equal_approx(w.update_underwater_optics(cam), 1.0), "overlapping max water")
+	check(w.unload_chunk(0, 0) and not w.unload_chunk(0, 0), "unload higher water idempotent")
+	check(is_equal_approx(w.resolve_water_y_at(Vector3.ZERO), 2.0) and is_equal_approx(w.update_underwater_optics(cam), 0.0), "unload reveals surviving water and optics")
+	check(w._shore_tex != null and w._shore_bounds == fresh._shore_bounds and w._shore_range == fresh._shore_range and w._shore_tex.get_image().get_data() == fresh._shore_tex.get_image().get_data(), "shore matches fresh surviving grid")
+	check(shore_mat.get_shader_parameter("shore_map") == w._shore_tex, "shore binding updated on partial unload")
+	w.register_chunk(0, 1, mk.call(1.0))
+	check(is_equal_approx(w.resolve_water_y_at(Vector3.ZERO), 1.0), "lower replacement replaces old max")
+	w.register_chunk(0, 1, mk.call(8.0))
+	var last_mat := ((w._chunks["0_1"]["node"] as Node3D).get_child(0) as MeshInstance3D).get_active_material(0) as ShaderMaterial
+	check(is_equal_approx(w.update_underwater_optics(cam), 1.0) and w.unload_chunk(0, 1) and not w.unload_chunk(0, 1), "final unload while underwater")
+	check(not w._has_water_grid and w._shore_tex == null and w._shore_range == Vector4(0.0, 1.0, 0.0, 0.0) and shore_mat.get_shader_parameter("shore_map") == null, "final unload clears shore bindings")
+	check(is_equal_approx(float(last_mat.get_shader_parameter("underwater_factor")), 0.0) and is_equal_approx(w.update_underwater_optics(cam), 0.0), "final unload resets underwater optics")
+	w.register_chunk(0, 1, mk.call(2.0))
+	check(is_equal_approx(w.resolve_water_y_at(Vector3.ZERO), 2.0) and w._shore_tex.get_image().get_data() == fresh._shore_tex.get_image().get_data(), "reload matches fresh grid")
+	cam.free()
+	w.dispose()
+	fresh.dispose()
+
 func _run() -> void:
 	var boxes := []
 	for id in ["garden", "weather_garden_firefly"]:
@@ -483,6 +533,7 @@ func _run() -> void:
 	verify_grades(runtime, data)
 	verify_integer_bins(runtime, data)
 	verify_points(runtime, data)
+	verify_water_unload(runtime, data)
 	verify_wetness_nonfinite_rain(runtime, data)
 	var world := runtime.load_world_from_dict(data["manifest"])
 	verify_bat(runtime, world)

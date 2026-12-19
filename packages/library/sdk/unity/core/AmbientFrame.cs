@@ -194,7 +194,7 @@
 
         private void RenderAmbient(Camera camera)
         {
-            if (_waterRenderers.Count > 0) UpdateUnderwaterOptics(camera, ResolveWaterYAt(camera.transform.position));
+            UpdateUnderwaterOptics(camera);
             if (!_views.TryGetValue(camera, out var view)) _views.Add(camera, view = new AmbientView());
             view.Begin(Root.transform.InverseTransformPoint(camera.transform.position),
                 AshfoxWorldWire.StageMask(ActiveTimeStage));

@@ -64,9 +64,29 @@
                 }
             }
         }
-        public float ResolveWaterYAt(Vector3 worldPos)
+        private void RebuildWaterGrid()
         {
-            if (!_hasWaterGridData || _waterGridY == null || _waterGridW <= 0) return _waterPlaneY;
+            _hasWaterGridData = false;
+            _waterPlaneY = 0f;
+            if (_waterGridY != null)
+                for (int i = 0; i < _waterGridY.Length; i++) _waterGridY[i] = float.NaN;
+            for (int i = _waterRenderers.Count - 1; i >= 0; i--)
+            {
+                var r = _waterRenderers[i];
+                if (r == null) { _waterRenderers.RemoveAt(i); continue; }
+                if (AshfoxWorldBatch.IsUnderRole(r.transform, null, "horizon")) continue;
+                StampWaterMeshToGrid(r);
+            }
+            if (!_hasWaterGridData)
+            {
+                _waterGridY = null;
+                _waterGridW = 0;
+            }
+            RebuildShoreMapTexture();
+        }
+        private float SampleWaterGridY(Vector3 worldPos)
+        {
+            if (!_hasWaterGridData || _waterGridY == null || _waterGridW <= 0) return float.NaN;
             float half = Mathf.Max(4f, Manifest.size) * 0.5f;
             int cx = Mathf.Clamp(Mathf.FloorToInt((worldPos.x + half) / 4f), 0, _waterGridW - 1);
             int cz = Mathf.Clamp(Mathf.FloorToInt((worldPos.z + half) / 4f), 0, _waterGridW - 1);
@@ -84,7 +104,12 @@
                     float d2 = dx * dx + dz * dz;
                     if (d2 < bestDistSq) { bestDistSq = d2; best = y; }
                 }
-            return float.IsNaN(best) ? _waterPlaneY : best;
+            return best;
+        }
+        public float ResolveWaterYAt(Vector3 worldPos)
+        {
+            float y = SampleWaterGridY(worldPos);
+            return float.IsNaN(y) ? _waterPlaneY : y;
         }
         private void ClearShoreMap()
         {
@@ -326,10 +351,15 @@
         }
         public float UpdateUnderwaterOptics(Camera mainCam, float waterY = float.NaN)
         {
+            if (float.IsNaN(waterY) && mainCam != null) waterY = SampleWaterGridY(mainCam.transform.position);
             if (!float.IsNaN(waterY)) _waterPlaneY = waterY;
             if (mainCam == null) return 0f;
-            float t = Mathf.Clamp01((_waterPlaneY + 0.08f - mainCam.transform.position.y) / 0.20f);
-            float uw = t * t * (3f - 2f * t);
+            float uw = 0f;
+            if (!float.IsNaN(waterY))
+            {
+                float t = Mathf.Clamp01((_waterPlaneY + 0.08f - mainCam.transform.position.y) / 0.20f);
+                uw = t * t * (3f - 2f * t);
+            }
             PushWaterFloat("_UnderwaterFactor", uw, mainCam);
             ApplyUnderwaterOptics(uw);
             return uw;

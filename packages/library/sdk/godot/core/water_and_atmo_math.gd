@@ -59,12 +59,14 @@
 		var m := mi.mesh
 		for s in range(m.get_surface_count()):
 			var arrays := m.surface_get_arrays(s)
-			if arrays.size() <= Mesh.ARRAY_VERTEX:
+			if arrays.size() <= Mesh.ARRAY_VERTEX or arrays[Mesh.ARRAY_VERTEX] == null:
 				continue
 			var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 			if verts.is_empty():
 				continue
-			var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays.size() > Mesh.ARRAY_INDEX else PackedInt32Array()
+			var indices := PackedInt32Array()
+			if arrays.size() > Mesh.ARRAY_INDEX and arrays[Mesh.ARRAY_INDEX] != null:
+				indices = arrays[Mesh.ARRAY_INDEX]
 			if indices.is_empty():
 				var t: int = 0
 				while t + 2 < verts.size():
@@ -76,9 +78,22 @@
 					_stamp_water_tri(xform * verts[indices[t]], xform * verts[indices[t + 1]], xform * verts[indices[t + 2]], half)
 					t += 3
 
-	func resolve_water_y_at(pos: Vector3) -> float:
+	func _rebuild_water_grid() -> void:
+		_has_water_grid = false
+		_water_plane_y = 0.0
+		_water_grid_y.fill(NAN)
+		for entry in _chunks.values():
+			for w in entry.get("water", []):
+				if is_instance_valid(w) and w is MeshInstance3D:
+					_stamp_water_mesh(w as MeshInstance3D)
+		if not _has_water_grid:
+			_water_grid_y.clear()
+			_water_grid_w = 0
+		_rebuild_shore_map_texture()
+
+	func _sample_water_grid_y(pos: Vector3) -> float:
 		if not _has_water_grid or _water_grid_w <= 0:
-			return _water_plane_y
+			return NAN
 		var half: float = maxf(4.0, float(manifest["size"])) * 0.5
 		var cx: int = clampi(int(floor((pos.x + half) / 4.0)), 0, _water_grid_w - 1)
 		var cz: int = clampi(int(floor((pos.z + half) / 4.0)), 0, _water_grid_w - 1)
@@ -102,7 +117,11 @@
 				if d2 < best_d2:
 					best_d2 = d2
 					best = y
-		return _water_plane_y if is_nan(best) else best
+		return best
+
+	func resolve_water_y_at(pos: Vector3) -> float:
+		var y: float = _sample_water_grid_y(pos)
+		return _water_plane_y if is_nan(y) else y
 
 	func _clear_shore_map() -> void:
 		_shore_tex = null
@@ -336,13 +355,15 @@
 
 	func update_underwater_optics(main_cam: Camera3D, water_y: float = NAN) -> float:
 		if is_nan(water_y) and main_cam != null:
-			water_y = resolve_water_y_at(main_cam.global_position)
+			water_y = _sample_water_grid_y(main_cam.global_position)
 		if not is_nan(water_y):
 			_water_plane_y = water_y
 		if main_cam == null:
 			return 0.0
-		var t: float = clampf((_water_plane_y + 0.08 - main_cam.global_position.y) / 0.20, 0.0, 1.0)
-		var uw: float = t * t * (3.0 - 2.0 * t)
+		var uw: float = 0.0
+		if not is_nan(water_y):
+			var t: float = clampf((_water_plane_y + 0.08 - main_cam.global_position.y) / 0.20, 0.0, 1.0)
+			uw = t * t * (3.0 - 2.0 * t)
 		_push_water_param("underwater_factor", uw)
 		return uw
 

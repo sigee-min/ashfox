@@ -811,6 +811,45 @@ internal static class Program
         return $"{FormatDouble(expA42.x)},{FormatDouble(expA1.x)},{FormatDouble(expB.x)}";
     }
 
+    static string RunWaterUnload(JsonElement wetRoot)
+    {
+        var runtime = new AshfoxRuntime();
+        var world = runtime.LoadWorldFromJson(wetRoot.GetProperty("manifest").GetRawText());
+        const System.Reflection.BindingFlags Priv = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var t = typeof(AshfoxWorldHandle);
+        var ensure = t.GetMethod("EnsureWaterGrid", Priv);
+        ensure.Invoke(world, null);
+        var mark = t.GetMethod("MarkWaterCell", Priv);
+        var rebuildShore = t.GetMethod("RebuildShoreMapTexture", Priv);
+        mark.Invoke(world, new object[] { 8, 8, 8f });
+        rebuildShore.Invoke(world, null);
+        var staleTex = (Texture2D)t.GetField("_shoreTex", Priv).GetValue(world);
+        Check(staleTex != null && Near(world.ResolveWaterYAt(Vector3.zero), 8f, 1e-5), "stamped water height 8");
+        t.GetField("_waterPlaneY", Priv).SetValue(world, 8f);
+        var recType = t.GetNestedType("AshfoxChunkRecord", System.Reflection.BindingFlags.NonPublic);
+        var rec = Activator.CreateInstance(recType, true);
+        var dummy = new MeshRenderer();
+        recType.GetField("water").SetValue(rec, new List<Renderer> { dummy });
+        ((List<Renderer>)t.GetField("_waterRenderers", Priv).GetValue(world)).Add(dummy);
+        ((System.Collections.IDictionary)t.GetField("_chunks", Priv).GetValue(world))[(0, 0)] = rec;
+        UnityEngine.Object.Destroyed.Clear();
+        Check(world.UnloadChunk(0, 0) && !world.UnloadChunk(0, 0), "Unity UnloadChunk idempotent");
+        var range = (Vector4)t.GetField("_shoreRange", Priv).GetValue(world);
+        var bounds = (Vector4)t.GetField("_shoreBounds", Priv).GetValue(world);
+        Check(UnityEngine.Object.Destroyed.Contains(staleTex) && t.GetField("_shoreTex", Priv).GetValue(world) == null, "Unity final unload destroys shoreTex");
+        Check(!(bool)t.GetField("_hasWaterGridData", Priv).GetValue(world) && Near((float)t.GetField("_waterPlaneY", Priv).GetValue(world), 0f, 1e-5) && range.z == 0f && bounds.z == 0f, "Unity final unload resets grid and shore");
+        Check(Near(world.ResolveWaterYAt(Vector3.zero), 0f, 1e-5) && world.UpdateUnderwaterOptics(null) == 0f, "Unity final unload drops stale height");
+        ensure.Invoke(world, null);
+        mark.Invoke(world, new object[] { 8, 8, 2f });
+        rebuildShore.Invoke(world, null);
+        Check(Near(world.ResolveWaterYAt(Vector3.zero), 2f, 1e-5), "Unity lower replacement replaces max");
+        t.GetMethod("RebuildWaterGrid", Priv).Invoke(world, null);
+        Check(!(bool)t.GetField("_hasWaterGridData", Priv).GetValue(world) && Near(world.ResolveWaterYAt(Vector3.zero), 0f, 1e-5), "Unity RebuildWaterGrid clears unstamped cell");
+        world.Dispose();
+        runtime.DisposeWorlds();
+        return $"{staleTex.width}:{range.z}";
+    }
+
     static string RunPass()
     {
         using var wetDoc = JsonDocument.Parse(File.ReadAllText("wet.json"));
@@ -822,7 +861,8 @@ internal static class Program
             RunCamera(wetRoot),
             RunAmbientAndPopulation(wetRoot),
             RunCrowdBat(wetRoot),
-            RunZoneSpawnPoints(wetRoot));
+            RunZoneSpawnPoints(wetRoot),
+            RunWaterUnload(wetRoot));
     }
 
     static void Main()
