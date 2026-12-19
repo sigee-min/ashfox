@@ -75,7 +75,7 @@ export const blockSchemas = {
       alternate_boxes: boxes,
       alternate: opt(enm(['hanging', 'head']), 'State selecting alternate prisms.'),
       layer: def(layer, 'opaque', 'Render pass.'),
-      emissive: opt(enm(['soul', 'warm', 'fire', 'furnace', 'torch']), 'Light profile.'),
+      emissive: opt(rec('emission'), 'Emission record { intensity, color, radius }.'),
       interact: opt(
         enm(['door', 'chest', 'furnace', 'repair', 'sleep', 'workstation']),
         'Interaction.',

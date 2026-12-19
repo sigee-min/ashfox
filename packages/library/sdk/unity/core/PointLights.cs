@@ -32,8 +32,10 @@
         private readonly Dictionary<Renderer, Caster> _casters = new Dictionary<Renderer, Caster>();
         private readonly List<Renderer> _removed = new List<Renderer>();
         private readonly List<Light> _pool = new List<Light>();
-        private readonly List<(double score, int order, AshfoxWorldNightLight fixture)> _nearby =
-            new List<(double, int, AshfoxWorldNightLight)>();
+        private readonly List<(double score, float distance, int order, AshfoxWorldNightLight fixture)> _nearby =
+            new List<(double, float, int, AshfoxWorldNightLight)>();
+        private readonly HashSet<string> _seenLightIds = new HashSet<string>();
+        private readonly HashSet<string> _seenMountKeys = new HashSet<string>();
         private readonly PointSchedule _schedule = new PointSchedule();
         private int _shadowFrame;
 
@@ -86,14 +88,36 @@
             _removed.Clear();
         }
 
+        private static bool IsValidLight(AshfoxWorldNightLight fixture) =>
+            fixture != null &&
+            fixture.position != null && fixture.position.Length == 3 &&
+            !float.IsNaN(fixture.position[0]) && !float.IsInfinity(fixture.position[0]) &&
+            !float.IsNaN(fixture.position[1]) && !float.IsInfinity(fixture.position[1]) &&
+            !float.IsNaN(fixture.position[2]) && !float.IsInfinity(fixture.position[2]) &&
+            !double.IsNaN(fixture.radius) && !double.IsInfinity(fixture.radius) &&
+            !double.IsNaN(fixture.intensity) && !double.IsInfinity(fixture.intensity) &&
+            fixture.radius > AshfoxSdkTuning.ShadowNear && fixture.intensity > 0;
+
+        private static string MountKey(AshfoxWorldNightLight fixture)
+        {
+            string id = fixture.id ?? "";
+            int sep = id.LastIndexOf('/');
+            string placement = sep >= 0 ? id.Substring(0, sep) : id;
+            const double scale = 1024.0;
+            var p = fixture.position;
+            return $"{placement}:{Math.Round(p[0] * scale)},{Math.Round(p[1] * scale)},{Math.Round(p[2] * scale)}";
+        }
+
         private void Rank(AshfoxWorldNightLight[] lights, Vector3 focus)
         {
             foreach (var fixture in lights)
             {
-                if (fixture.position.Length != 3 || fixture.radius <= AshfoxSdkTuning.ShadowNear || fixture.intensity <= 0) continue;
+                if (!IsValidLight(fixture)) continue;
+                if (!string.IsNullOrEmpty(fixture.id) && !_seenLightIds.Add(fixture.id)) continue;
+                if (fixture.sourceKind == "building" && !_seenMountKeys.Add(MountKey(fixture))) continue;
                 float distance = Vector3.Distance(AshfoxGltfSpace.ToUnity(fixture.position), focus);
                 if (distance > _tier.csmMaxFar + fixture.radius) continue;
-                _nearby.Add((distance / fixture.Weight, _nearby.Count, fixture));
+                _nearby.Add((distance / fixture.Weight, distance, _nearby.Count, fixture));
             }
         }
 
@@ -146,9 +170,19 @@
         private void AssignPoints(Vector3 focus)
         {
             _nearby.Clear();
+            _seenLightIds.Clear();
+            _seenMountKeys.Clear();
             Rank(GetActiveNightLights(), focus);
             Rank(GetActiveSubterraneanLights(), focus);
-            _nearby.Sort((x,y) => x.score == y.score ? x.order.CompareTo(y.order) : x.score.CompareTo(y.score));
+            _nearby.Sort((x, y) =>
+            {
+                int cmp = x.score.CompareTo(y.score);
+                if (cmp != 0) return cmp;
+                cmp = x.distance.CompareTo(y.distance);
+                if (cmp != 0) return cmp;
+                cmp = string.CompareOrdinal(x.fixture.id ?? "", y.fixture.id ?? "");
+                return cmp != 0 ? cmp : x.order.CompareTo(y.order);
+            });
             int count = Math.Min(_nearby.Count, _tier.maxPointLights);
             SelectShadows(count);
             for (int id = 0; id < _owners.Length; id++)

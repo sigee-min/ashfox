@@ -246,7 +246,7 @@ module solids {
     form = full; surface = glowstone; minecraft = "glowstone";
     tags = [breachable, stone, interior];
     layer = emissive;
-    emissive = warm;
+    emissive = { intensity = 1.2; color = (1,0.6308,0.2159); radius = 8m; };
   }
   export design block_sea_lantern : block {
     palette_key = sea_lantern;
@@ -254,7 +254,7 @@ module solids {
     form = full; surface = soul_lantern; minecraft = "sea_lantern";
     tags = [metal, interior];
     layer = emissive;
-    emissive = soul;
+    emissive = { intensity = 1.15; color = (0.1878,0.8308,1); radius = 7m; };
   }
   export design block_bookshelf : block {
     palette_key = bookshelf;

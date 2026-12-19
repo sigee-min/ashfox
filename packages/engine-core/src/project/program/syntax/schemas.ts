@@ -11,6 +11,7 @@ import { roomSchemas } from '../../structure/roomSchema';
 import { blockSchemas } from '../../structure/blockSchema';
 import { textureSchemas } from '../../world/textureSchema';
 import { surface, surfaceFlags } from '../../world/surfaceSchema';
+import { emissionSchema } from './emission';
 import { vfxSchemas } from '../../vfx/schema';
 import { spriteSchemas } from '../../sprite/schema';
 import { modelSchemas, geometrySchemas } from './modelSchema';
@@ -23,7 +24,7 @@ import {
 } from '../../world/ambienceSchema';
 import { traitsExample } from '../../../../../library/sdk/language/traits';
 import { CARDINAL_FACINGS } from '../../structure/facings';
-import { T_BOOL, T_COLOR, T_METRE, def, enm, lst, opt, req } from './schemaDsl';
+import { T_BOOL, T_COLOR, T_METRE, def, enm, lst, opt, rec, req } from './schemaDsl';
 
 const assetTraits = {
   id: 'asset_traits',
@@ -99,7 +100,14 @@ export const LANGUAGE_SCHEMAS = deepFreeze({
   ...blockSchemas,
   ...roomSchemas,
   ...trimSchemas,
-  [surface.id]: surface,
+  [emissionSchema.id]: emissionSchema,
+  [surface.id]: {
+    ...surface,
+    fields: {
+      ...surface.fields,
+      emissive: opt(rec('emission'), 'Emission record { intensity, color, radius }.'),
+    },
+  },
   [surfaceFlags.id]: surfaceFlags,
   [assetRef.id]: assetRef,
   [ambienceLayer.id]: ambienceLayer,

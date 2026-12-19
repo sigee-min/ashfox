@@ -1,4 +1,9 @@
 import { suggestionText } from '@ashfox/internal-contracts';
+import {
+  EMISSION_PROFILES,
+  emissionEmits,
+  type EmissionRecord,
+} from '../../project/program/syntax/emission';
 import { SourceFailureError } from '../../project/source/failure';
 import type { RecordEntry, RecordRegistry } from '../../project/stdlib/records';
 import {
@@ -113,9 +118,6 @@ const selectBoxes = (v: Definition, state: BlockState) => {
 const interaction = (v: Definition) =>
   v.interact === 'sleep' ? 'bed' : v.interact === 'repair' ? 'anvil' : (v.interact ?? null);
 
-const emissiveProfile = (v: Definition) =>
-  v.emissive === 'warm' ? 'lantern' : v.emissive === 'fire' ? 'hearth' : (v.emissive ?? null);
-
 const doorPartsOf = (v: Definition): DoorParts | null =>
   v.form === 'door'
     ? {
@@ -137,7 +139,7 @@ const surfaceFacesOf = (v: Definition, lit: boolean) => ({
 const descriptorFor = (v: Definition, state: BlockState): BlockDescriptor => {
   const has = (key: string) => v.tags.includes(key);
   const lit = !!v.lit_front && state.properties?.lit === 'true';
-  const emissive = lit ? 'furnace' : emissiveProfile(v);
+  const emissive = lit ? (v.emissive ?? EMISSION_PROFILES.furnace) : (v.emissive ?? null);
   const furniture = has('furniture');
   const passable = v.passable || v.climbable;
   const solidOpaque = v.form === 'full' && v.layer !== 'cutout';
@@ -151,7 +153,7 @@ const descriptorFor = (v: Definition, state: BlockState): BlockDescriptor => {
     doorParts: doorPartsOf(v),
     doorOpen: v.form === 'door' ? (state.open ?? false) : null,
     furniture,
-    light: !!emissive,
+    light: emissionEmits(emissive),
     emissive,
     material: materialOf(v.tags),
     interact: interaction(v),
@@ -335,12 +337,27 @@ export const resolveStructureCatalog = (records: RecordRegistry): StructureCatal
       throw new SourceFailureError([
         { file, code: 'block.invalid', message: 'Duplicate or reserved block ' + id },
       ]);
-    const tile = (ref: string) => {
-      if (ref.includes('.')) return records.get('surface', { file, id: ref }).id;
-      surfaceOf({ id: file, surfaces }, ref);
-      return ref;
+    const resolveTile = (
+      ref: string,
+    ): { readonly id: string; readonly emissive?: EmissionRecord } => {
+      if (ref.includes('.')) {
+        const surfaceRec = records.get('surface', { file, id: ref });
+        return { id: surfaceRec.id, emissive: surfaceRec.value.emissive };
+      }
+      const surfaceRec = surfaceOf({ id: file, surfaces }, ref);
+      return { id: ref, emissive: surfaceRec.value.emissive };
     };
-    blocks.set(id, { ...record, id, value: { ...value, surface: tile(value.surface) } });
+    const surfaceBinding = resolveTile(value.surface);
+    const effectiveEmissive = value.emissive ?? surfaceBinding.emissive;
+    blocks.set(id, {
+      ...record,
+      id,
+      value: {
+        ...value,
+        surface: surfaceBinding.id,
+        emissive: effectiveEmissive,
+      },
+    });
   }
   indexDefaults(blocks);
   for (const entry of records.all('vignette')) validateVignette(entry);

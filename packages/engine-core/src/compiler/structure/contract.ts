@@ -14,6 +14,7 @@ import type {
   StructureDensity,
   StructureSourceUnit,
 } from '../../project/structure/contract';
+import type { EmissionRecord } from '../../project/program/syntax/emission';
 import type { RoomProgram } from '../../project/program/syntax/schemas';
 import type { ReadonlyInt32Array } from '../../readonlyBuffer';
 import type { AshfoxBlockSettings } from '../../settings';
@@ -361,7 +362,6 @@ export interface GridState extends BlockState {
 }
 export type BlockRenderLayer = 'opaque' | 'cutout' | 'emissive';
 type BlockZoneKind = 'exterior' | 'interior';
-type BlockEmissiveKind = 'soul' | 'lantern' | 'hearth' | 'furnace' | 'torch';
 export type BlockInteractKind =
   Exclude<BlockDefinition['interact'], 'sleep' | 'repair' | undefined> | 'bed' | 'anvil' | null;
 
@@ -388,7 +388,7 @@ export interface BlockDescriptor extends BlockPhysicsFlags {
   readonly doorOpen: boolean | null;
   readonly furniture: boolean;
   readonly light: boolean;
-  readonly emissive: BlockEmissiveKind | null;
+  readonly emissive: EmissionRecord | null;
   readonly material: SurfaceMaterial;
   readonly interact: BlockInteractKind;
   readonly framing: boolean;
