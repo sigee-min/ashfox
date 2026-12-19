@@ -17,23 +17,28 @@ import {
   PRESERVE_RASTER_MAX_TOTAL_DETAILS,
 } from '../../../textures/limits';
 import { freezeDetailSpan, hasRectMargin } from '../../rasterKernel';
+import {
+  properties,
+  readInteger,
+  type PaletteRole,
+  type TextureExpressionContext,
+} from './textureBinding';
+import { hashText } from './textureGrain';
 import { synthesizeAtlasPbr, type ChartPbrGridEntry, type ChartPbrSettings } from './texturePbr';
 import {
   applyAoToGrid,
   applyFaceFill,
   applyGrainModes,
-  applyRasterPattern,
   applyVoxelTone,
   copyMirroredFace,
   createPaintGridFactory,
   fill,
   forEachMutableRampTexel,
   gridDetails,
-  hashText,
   maskFor,
-  properties,
+  parseGrainMode,
+  PATTERN_OPS,
   readGrainModeProperty,
-  readInteger,
   roleId,
   shiftRampTone,
   stampUse,
@@ -42,11 +47,8 @@ import {
   type PaintGrid,
   type PaintGridFactory,
   type PaintTone,
-  type PaletteRole,
   type PatternApplyCtx,
-  type TextureExpressionContext,
   type TextureRegion,
-  type TextureReporter,
   type TextureSceneContext,
   type TextureStamp,
 } from './textureRaster';
@@ -204,7 +206,7 @@ interface ComposeContext {
   readonly prepared: PreparedTexture;
   readonly context: TextureExpressionContext;
   readonly scene: TextureSceneContext | undefined;
-  readonly report: TextureReporter;
+  readonly report: TextureExpressionContext['report'];
   readonly usedStamps: Set<string>;
   readonly grainSeed: () => number | null;
 }
@@ -221,6 +223,12 @@ interface ChartRunState {
   }[];
   stampSeen: boolean;
 }
+
+const applyPatternOp = (
+  algorithm: Exclude<PatternApplyCtx['statement']['algorithm'], 'ao'>,
+  p: PatternApplyCtx,
+): boolean =>
+  (Object.hasOwn(PATTERN_OPS, algorithm) ? PATTERN_OPS[algorithm] : PATTERN_OPS.blotch)(p);
 
 const runSubStatements = (
   statements: readonly ChartStatement[],
@@ -266,9 +274,11 @@ const runSubStatements = (
             context: compose.context,
             grid: state.grid,
             scene: compose.scene,
-            report: compose.report,
           };
-          ok = statement.algorithm === 'ao' ? applyAoPattern(p) : applyRasterPattern(p);
+          ok =
+            statement.algorithm === 'ao'
+              ? applyAoPattern(p)
+              : applyPatternOp(statement.algorithm, p);
         }
       }
     } else if (statement.kind === 'stamp') {
@@ -326,6 +336,7 @@ const applyFaceStatement = (
   const seenProps = new Set<string>();
   let fillProp: ProgramProperty | undefined;
   let mirror: ProgramProperty | undefined;
+  let grainProp: ProgramProperty | undefined;
   for (const entry of statement.statements) {
     if (entry.kind !== 'property') continue;
     if (seenProps.has(entry.name))
@@ -337,8 +348,9 @@ const applyFaceStatement = (
     seenProps.add(entry.name);
     if (entry.name === 'fill') fillProp = entry;
     else if (entry.name === 'mirror') mirror = entry;
+    else if (entry.name === 'grain') grainProp = entry;
   }
-  const grain = readGrainModeProperty(statement.statements, compose.report);
+  const grain = parseGrainMode(grainProp, compose.report);
   if (grain === null) return false;
   if (grain !== undefined) state.faceGrain.set(region, grain);
   if (
@@ -504,14 +516,12 @@ const applyChart = (chart: PreparedChart, compose: ComposeContext, detailKey: st
   const mirroredDirs = new Set(state.deferredMirrors.map((e) => e.statement.direction));
   for (const item of state.deferredMirrors) {
     const srcName = item.prop.value.kind === 'name' ? item.prop.value.value : '';
-    if (mirroredDirs.has(srcName as FaceStatement['direction'])) {
-      compose.report.report(
+    if (mirroredDirs.has(srcName as FaceStatement['direction']))
+      return compose.report.fail(
         item.prop.value.span,
         'asset.texture.invalid-mirror',
         'Face mirror cannot target another mirrored face.',
       );
-      return null;
-    }
     if (
       !copyMirroredFace(
         item.prop,
@@ -534,7 +544,6 @@ export const composeTextureCharts = (
   prepared: PreparedTexture,
   context: TextureExpressionContext,
   owner: string,
-  report: TextureReporter,
   surfaceKey = owner,
   scene?: TextureSceneContext,
   paintUses?: ReadonlyMap<string, number>,
@@ -545,6 +554,7 @@ export const composeTextureCharts = (
   readonly chartTelemetry: readonly ChartAuthoringTelemetry[];
   readonly pbr?: TexturePbrMaterial;
 }> | null => {
+  const { report } = context;
   const details: TextureCanvasDetail[] = [];
   const masks: TextureAlphaMask[] = [];
   const emitBounded = <T>(layer: T[], value: T): boolean => {
@@ -573,13 +583,7 @@ export const composeTextureCharts = (
       const seed =
         prepared.grain.seed === null
           ? 0n
-          : readInteger(
-              prepared.grain.seed.value,
-              context,
-              'plain',
-              report,
-              prepared.grain.seed.span,
-            );
+          : readInteger(prepared.grain.seed.value, context, 'plain', prepared.grain.seed.span);
       if (seed === null || seed < 0n || seed > 0xffffffffn)
         return report.fail(
           prepared.grain.seed?.value.span ?? prepared.grain.span,

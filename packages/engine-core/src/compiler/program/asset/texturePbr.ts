@@ -7,13 +7,8 @@ import { applyCurvaturePbr, type ChartCurvatureMask } from '../../../textures/cu
 import { synthesizeNormalMapRgba, type NormalRegionBounds } from '../../../textures/normalMap';
 import { modelSurfaceField, modelSurfaceRoughness } from '../../../textures/surface/surfaceField';
 import { fillRgbaRect, forEachRect, hasRectMargin, writeRgba } from '../../rasterKernel';
-import {
-  readBoundedRatio,
-  type PaintGrid,
-  type TextureExpressionContext,
-  type TextureRegion,
-  type TextureReporter,
-} from './textureRaster';
+import { readBoundedRatio, type TextureExpressionContext } from './textureBinding';
+import type { PaintGrid, TextureRegion } from './textureRaster';
 
 export interface ChartPbrSettings {
   readonly roughness: number;
@@ -68,12 +63,11 @@ export const readPbrProperties = (
   entries: ReadonlyMap<string, ProgramProperty>,
   defaults: ChartPbrSettings,
   context: TextureExpressionContext,
-  report: TextureReporter,
 ): ChartPbrSettings | null => {
   const out: { -readonly [K in keyof ChartPbrSettings]: ChartPbrSettings[K] } = { ...defaults };
   let ok = true;
   for (const [key, field] of PBR_FIELDS) {
-    const val = readBoundedRatio(entries.get(key), defaults[field], 'PBR', context, report);
+    const val = readBoundedRatio(entries.get(key), defaults[field], 'PBR', context);
     if (val === null) ok = false;
     else if (val !== undefined) out[field] = val;
   }
