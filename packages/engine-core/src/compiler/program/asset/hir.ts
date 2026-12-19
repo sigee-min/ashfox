@@ -2,14 +2,19 @@ import { compareText, declFailure } from '@ashfox/internal-contracts';
 import { deepFreeze, freeze } from '../../../immutable';
 import type { AssetDiagnostic } from '../../../project/program/asset/contract';
 import type { WorkspaceCompilationClosure } from '../../../project/workspace/closure';
-import { buildAssetAssembly } from './hir/assembly';
-import { buildComponent } from './hir/component';
-import { indexDesignDecl, resolveClosureDesigns } from './hir/design';
 import { buildMotion } from './hir/motion';
-import { buildRigContract, buildSkeleton, buildSocketContract } from './hir/rig';
+import {
+  buildAssetAssembly,
+  buildRigContract,
+  buildSkeleton,
+  buildSocketContract,
+} from './hir/rig';
 import {
   createLowerScope,
+  dupMsg,
+  indexDesignDecl,
   resolveAssemblySymbol,
+  resolveClosureDesigns,
   sortedRecord,
   uniqueSet,
   type AssemblyContext,
@@ -19,7 +24,7 @@ import {
   type HirTables,
   type LowerScope,
 } from './hir/scope';
-import { buildSurface, buildSurfaceContract, resolveStyles } from './hir/surface';
+import { buildComponent, buildSurface, buildSurfaceContract, resolveStyles } from './hir/surface';
 import {
   ASSET_BUDGET,
   AssetBudgetAbort,
@@ -46,7 +51,7 @@ const indexClosureStates = (
         edge.importer.path,
         { start: edge.source.start, end: edge.source.end },
         'asset.duplicate-import-alias',
-        `Import alias "${edge.alias}" is declared more than once.`,
+        dupMsg('Import alias')(edge.alias),
       );
     aliases.set(edge.alias, edge.target.key);
   }
@@ -61,12 +66,7 @@ const indexClosureStates = (
     const names = new Set<string>();
     for (const decl of file.unit.declarations) {
       uniqueSet(names, decl.id, () =>
-        issue(
-          file.identity.path,
-          decl.span,
-          'asset.duplicate-symbol',
-          `Symbol "${decl.id}" is declared more than once.`,
-        ),
+        issue(file.identity.path, decl.span, 'asset.duplicate-symbol', dupMsg('Symbol')(decl.id)),
       );
       if (decl.kind === 'design') {
         designs.set(decl.id, indexDesignDecl(file, decl, designBudget, issue));

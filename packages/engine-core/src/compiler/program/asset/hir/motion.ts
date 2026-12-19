@@ -114,15 +114,16 @@ const checkJointChannel = (
   return true;
 };
 
+const badKey = (m: MotionScope, span: SourceSpan, msg: string) =>
+  m.s.fail(span, 'asset.invalid-motion-key', msg);
+
 const checkTimeWindow = (
   m: MotionScope,
   span: SourceSpan,
   start: Fraction,
   end: Fraction,
   message: string,
-): boolean =>
-  withinDuration(start, end, m.duration.value) ||
-  (m.s.issue(span, 'asset.invalid-motion-key', message), false);
+): boolean => withinDuration(start, end, m.duration.value) || (badKey(m, span, message), false);
 
 const hasAnchorOrJoint = (rig: TypedRigContract, id: string): boolean =>
   Boolean(rig.anchors[id] || rig.joints[id]);
@@ -134,14 +135,14 @@ const checkIkLimb = (
   span: SourceSpan,
 ): void => {
   const limb = rig.ikLimbs[limbId];
-  if (!limb)
-    return s.issue(
+  if (!limb) {
+    s.badProp(
       span,
-      'asset.invalid-property',
       `Unknown ik_limb "${limbId}" on rig.`,
-      undefined,
       choices(limbId, Object.keys(rig.ikLimbs).sort(compareText)),
     );
+    return;
+  }
   for (const joint of limb.chain) checkJointChannel(s, rig, joint, 'rotation', span);
 };
 
@@ -242,9 +243,8 @@ const buildGaitSpec = (
       text =
         prop.value.kind === 'string' || (prop.value.kind === 'name' && prop.value.value !== 'none')
           ? prop.value.value
-          : s.fail(
+          : s.badProp(
               prop.span,
-              'asset.invalid-property',
               `Gait ${prop.name} requires a name or string. Only joint and limb roles support none.`,
             );
     if (text === null) continue;
@@ -252,9 +252,8 @@ const buildGaitSpec = (
     if (side !== null && (prop || gait.kind !== 'avian_glide')) {
       const id = text ?? GAIT_DEFAULT_FOOT_ANCHORS[side];
       if (!hasAnchorOrJoint(rig, id))
-        s.issue(
+        s.badProp(
           prop?.span ?? gait.span,
-          'asset.invalid-property',
           `Gait ${side}_foot_anchor "${id}" is not a rig anchor or joint.`,
         );
     }
@@ -294,9 +293,9 @@ const buildSingleCombatOp = (
     return m.s.fail(op.span, 'asset.motion-target', `Unknown rig joint "${joint}".`);
   const [at, range] = [p.get('at'), op.timeRange];
   if (p.has('range') || (op.kind === 'smear' ? at : range))
-    return m.s.fail(
+    return badKey(
+      m,
       op.span,
-      'asset.invalid-motion-key',
       `${op.kind} requires ${op.kind === 'smear' ? 'a time range' : 'a scalar at time'} when timed.`,
     );
   const first = range?.[0] ?? at?.value;
@@ -319,7 +318,7 @@ const buildSingleCombatOp = (
     return null;
   const [start, end] = [fractionToFloat(startTime), fractionToFloat(endTime)];
   if (!Number.isFinite(start) || !Number.isFinite(end))
-    return m.s.fail(op.span, 'asset.invalid-motion-key', 'Combat times must be finite.');
+    return badKey(m, op.span, 'Combat times must be finite.');
   if (op.kind === 'hitstop' && (joint !== null || !p.has('joint'))) {
     const hs = {
       kind: 'hitstop',
@@ -380,7 +379,7 @@ const evalCueProp = (s: LowerScope, expr: ProgramExpr): CueScalar | null => {
   const res = evaluateAssetExpression(expr, EMPTY_ENV, undefined, 'ratio');
   if (!res.ok) return (reportValueDiags(res.diagnostics, s.path, s.context.issue, expr.span), null);
   if (res.value.kind === 'vector')
-    return s.fail(expr.span, 'asset.invalid-property', 'Cue payloads require scalar values.');
+    return s.badProp(expr.span, 'Cue payloads require scalar values.');
   if (res.value.kind !== 'number') return res.value.value;
   const conv = toAssetCanonicalNumber(res.value.value, NUMBER_BOUNDARY, expr.span);
   if (conv.ok) return conv.value;
@@ -403,11 +402,9 @@ const buildSingleCue = (m: MotionScope, cue: AssetCueDecl): CueEvent | null => {
     );
   if (cue.anchor !== null && !hasAnchorOrJoint(m.rig, cue.anchor)) {
     const cands = [...Object.keys(m.rig.anchors), ...Object.keys(m.rig.joints)].sort(compareText);
-    m.s.issue(
+    m.s.badProp(
       cue.span,
-      'asset.invalid-property',
       `Unknown cue anchor or joint "${cue.anchor}".`,
-      undefined,
       choices(cue.anchor, cands, 'reference', 3),
     );
   }
@@ -491,9 +488,8 @@ const bindWaveArgs = (
   for (const arg of args) {
     const name = arg.name === null ? names[pos++] : names.find((p) => p === arg.name);
     if (name === undefined)
-      s.issue(
+      s.badProp(
         arg.span,
-        'asset.invalid-property',
         arg.name === null
           ? `Too many positional arguments for ${kind}. Expected at most ${names.length}.`
           : `Unknown ${kind} argument "${arg.name}". Expected one of ${names.join(', ')}.`,
@@ -584,17 +580,9 @@ const collectMotionTracks = (
       ];
       if (!time || !val) continue;
       if (!withinDuration(time.value, time.value, m.duration.value))
-        m.s.issue(
-          key.time.span,
-          'asset.invalid-motion-key',
-          'Motion key time must lie within the declared duration.',
-        );
+        badKey(m, key.time.span, 'Motion key time must lie within the declared duration.');
       if (prev && !exactLess(prev.value, time.value))
-        m.s.issue(
-          key.time.span,
-          'asset.invalid-motion-key',
-          'Motion key times must be strictly increasing.',
-        );
+        badKey(m, key.time.span, 'Motion key times must be strictly increasing.');
       prev = time;
       keys.push({
         time: time as TypedMotionKey['time'],
@@ -605,11 +593,7 @@ const collectMotionTracks = (
       });
     }
     if (keys.length === 0)
-      m.s.issue(
-        track.span,
-        'asset.invalid-motion-key',
-        'Every motion track requires at least one valid key.',
-      );
+      badKey(m, track.span, 'Every motion track requires at least one valid key.');
     result.push({
       target: track.target,
       property: track.property,
@@ -626,8 +610,7 @@ const readDurationTime = (
   msg: string,
 ): TypedMotionKey['time'] | null => {
   const sec = m.s.num(expr, 'second');
-  if (sec && !withinDuration(sec.value, sec.value, m.duration.value))
-    m.s.issue(expr.span, 'asset.invalid-motion-key', msg);
+  if (sec && !withinDuration(sec.value, sec.value, m.duration.value)) badKey(m, expr.span, msg);
   return sec as TypedMotionKey['time'] | null;
 };
 
@@ -638,8 +621,7 @@ const buildPoseKeys = (
 ): readonly TypedPoseKey[] => {
   const result: TypedPoseKey[] = [];
   for (const pk of keys) {
-    if (!poseIds.has(pk.poseId))
-      m.s.issue(pk.span, 'asset.invalid-property', `Unknown pose "${pk.poseId}".`);
+    if (!poseIds.has(pk.poseId)) m.s.badProp(pk.span, `Unknown pose "${pk.poseId}".`);
     const t = readDurationTime(m, pk.time, 'Pose key time must lie within duration.');
     if (t?.type === 'second')
       result.push({
@@ -686,24 +668,14 @@ const buildLayers = (
     const [modeProp, maskProp, mirrorProp] = [p.get('mode'), p.get('mask'), p.get('mirror')];
     const weight = s.optScalar(p.get('weight'), ['ratio']) ?? 1;
     if (weight < 0 || weight > 1)
-      s.issue(
-        p.get('weight')?.span ?? layer.span,
-        'asset.invalid-property',
-        'Layer weight must lie in 0..1.',
-      );
+      s.badProp(p.get('weight')?.span ?? layer.span, 'Layer weight must lie in 0..1.');
     let mode = layer.mode;
     if (modeProp) {
       const val = matchName(modeProp.value, LAYER_MODES);
-      if (!val)
-        s.issue(
-          modeProp.span,
-          'asset.invalid-property',
-          'Layer mode must be base, override, or additive.',
-        );
+      if (!val) s.badProp(modeProp.span, 'Layer mode must be base, override, or additive.');
       else if (layer.mode !== 'base' && layer.mode !== val)
-        s.issue(
+        s.badProp(
           modeProp.span,
-          'asset.invalid-property',
           `Layer "${layer.id}" header mode ${layer.mode} conflicts with mode = ${val}.`,
         );
       else mode = val;
@@ -711,11 +683,7 @@ const buildLayers = (
     const mirrorMode = !mirrorProp
       ? null
       : (matchName(mirrorProp.value, MIRROR_MODES) ??
-        s.fail(
-          mirrorProp.span,
-          'asset.invalid-property',
-          'Layer mirror must be antiphase or sync.',
-        ));
+        s.badProp(mirrorProp.span, 'Layer mirror must be antiphase or sync.'));
     return {
       id: layer.id,
       mode,
@@ -817,11 +785,7 @@ const buildMotionExpressions = (
       const endTime = entry.endTime ? readDurationTime(m, entry.endTime, msg) : null;
       if (!startTime || (entry.endTime && !endTime)) continue;
       if (endTime && !exactLess(startTime.value, endTime.value)) {
-        m.s.issue(
-          entry.span,
-          'asset.invalid-motion-key',
-          'Expression time range start must precede end.',
-        );
+        badKey(m, entry.span, 'Expression time range start must precede end.');
         continue;
       }
       let aperture = null;
@@ -894,7 +858,7 @@ export const buildMotion = (s: LowerScope, entry: AssemblyEntry): TypedMotion | 
   const secondaries: SecondarySpec[] = decl.secondaries.map((sec) => {
     if (sec.targetKind === 'joint') checkJointChannel(s, rig, sec.targetId, 'rotation', sec.span);
     else if (!Object.hasOwn(rig.chains, sec.targetId))
-      s.issue(sec.span, 'asset.invalid-property', `Unknown rig chain "${sec.targetId}".`);
+      s.badProp(sec.span, `Unknown rig chain "${sec.targetId}".`);
     else
       for (const j of rig.chains[sec.targetId]!.joints)
         checkJointChannel(s, rig, j, 'rotation', sec.span);
