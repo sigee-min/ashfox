@@ -372,8 +372,6 @@ function createWorldHandle(
     if (disposed) return;
     lighting.renderPointShadows(r, s, c);
     water.updateUnderwater(s, c, true);
-    producers?.syncSun(r, s, null);
-    producers?.syncGi(s);
   };
 
   let appliedFogMult = activeProfile?.fogMultiplier ?? 1;
@@ -641,7 +639,13 @@ function createWorldHandle(
     attachAtmosphere: (renderer, camera) => attachAtmosphere(renderer, camera),
     render: (camera) => {
       if (activeCamera) applyWorldLens(camera, activeCamera);
-      if (initRenderer) beforeRenderHook(initRenderer, scene, camera);
+      if (initRenderer && !disposed) {
+        beforeRenderHook(initRenderer, scene, camera);
+        if (producers && !producers.isDisposed()) {
+          producers.syncGi(scene);
+          producers.syncSun(initRenderer, scene, null);
+        }
+      }
       return false;
     },
     update(dt, camera) {
