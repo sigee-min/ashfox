@@ -390,32 +390,40 @@ if (ashfoxBevel.z > 0.0) normal = normalize(normal + ASHFOX_BEVEL_STRENGTH * ash
 
 // @section arr_direct_pars
 #include <lights_physical_pars_fragment>
-#if ASHFOX_SURFACE_CLEARCOAT
+// Forward declaration for atlas-array builds where terrainPom follows lights_physical_pars_fragment.
+float ashfoxPomDirectCrevice(float ao, float nDotL);
+#if defined(ASHFOX_SURFACE_CLEARCOAT) && ASHFOX_SURFACE_CLEARCOAT
 vec2 ashfoxCoat;
 vec3 ashfoxCoatDirect = vec3(0.0);
+#endif
+float ashfoxDirectAo = 1.0;
 
-// Keep r185 base lighting intact. Only the direct lobe uses the class roughness.
+// Keep r185 base lighting intact. Apply angle-aware direct crevice once per direct light.
 void ashfoxTerrainDirect(const in IncidentLight incident, const in vec3 position,
     const in vec3 n, const in vec3 v, const in vec3 coatNormal,
     const in PhysicalMaterial surface, inout ReflectedLight reflected) {
-  RE_Direct_Physical(incident, position, n, v, coatNormal, surface, reflected);
+  IncidentLight lit = incident;
+  lit.color *= ashfoxPomDirectCrevice(ashfoxDirectAo, dot(n, lit.direction));
+  RE_Direct_Physical(lit, position, n, v, coatNormal, surface, reflected);
+#if defined(ASHFOX_SURFACE_CLEARCOAT) && ASHFOX_SURFACE_CLEARCOAT
   if (ashfoxCoat.x > 0.0) {
-    float nl = dot(n, incident.direction);
-    if (nl > 0.0 && any(greaterThan(incident.color, vec3(0.0)))) {
-      vec3 h = normalize(incident.direction + v);
+    float nl = dot(n, lit.direction);
+    if (nl > 0.0 && any(greaterThan(lit.color, vec3(0.0)))) {
+      vec3 h = normalize(lit.direction + v);
       float alpha = pow2(ashfoxCoat.y);
       float f = F_Schlick(0.04, 1.0, saturate(dot(v, h)));
       float vis = V_GGX_SmithCorrelated(alpha, nl, saturate(dot(n, v)));
       float d = D_GGX(alpha, saturate(dot(n, h)));
-      ashfoxCoatDirect += incident.color * (nl * f * vis * d);
+      ashfoxCoatDirect += lit.color * (nl * f * vis * d);
     }
   }
+#endif
 }
 #undef RE_Direct
 #define RE_Direct ashfoxTerrainDirect
-#endif
 
 // @section arr_physical_frag
+ashfoxDirectAo = uAshfoxHasOrmhArr > 0.5 ? ashfoxOrmh.r : 1.0;
 #if ASHFOX_SURFACE_CLEARCOAT
 ashfoxCoat = ashfoxClassOptics.zw;
 #endif

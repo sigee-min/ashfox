@@ -183,7 +183,16 @@ vec2 ashfoxPomClamp(vec2 origin, vec2 offsetUv, float depth, vec4 bounds) {
 }
 
 float ashfoxPomAo(float ao) {
-  return mix(1.0, ao, 0.55);
+  return mix(1.0, clamp(ao, 0.0, 1.0), 0.85);
+}
+
+// Gentle angle-aware direct crevice attenuation: exposed faces (ao=1) stay 1.0,
+// grazing light deepens cavities slightly more than overhead light.
+float ashfoxPomDirectCrevice(float ao, float nDotL) {
+  if (nDotL <= 0.0) return 1.0;
+  float cavity = 1.0 - clamp(ao, 0.0, 1.0);
+  float strength = mix(0.45, 0.18, clamp(nDotL, 0.0, 1.0));
+  return clamp(1.0 - cavity * strength, 0.55, 1.0);
 }
 // @ashfox:generated-end terrainPom
 
@@ -311,8 +320,10 @@ void ashfoxApplyWetnessPbr(inout vec3 albedo, inout float roughness, inout vec3 
 // @ashfox:generated-end wetness
 
 // @ashfox:surface-host
+#define ASHFOX_HAS_DIRECT_CREVICE 1
 varying vec4 voxel_face;
 varying vec4 voxel_optics;
+varying float v_pom_ao;
 
 void vertex() {
 	baked_light = ashfoxBake(CUSTOM3);
@@ -343,26 +354,26 @@ vec3 ashfoxTerrainPomUv(vec2 origin, vec3 eye, float layer, float depth, vec4 bo
 	for (int i = 1; i <= pom_steps; ++i) {
 		hi = float(i) * stride;
 		vec2 uv = ashfoxPomClamp(origin, travel * hi, depth, bounds);
-		below = hi + ashfoxPomFetch(uv, layer) - 1.0;
+		below = hi - (1.0 - ashfoxPomFetch(uv, layer));
 		if (below >= 0.0) break;
 		above = -below;
 	}
 	if (hi == stride) above = max(0.0, stride - below);
 	stride *= 0.5;
 	vec2 mid_uv = ashfoxPomClamp(origin, travel * (hi - stride), depth, bounds);
-	float mid = hi - stride + ashfoxPomFetch(mid_uv, layer) - 1.0;
+	float mid = hi - stride - (1.0 - ashfoxPomFetch(mid_uv, layer));
 	if (mid >= 0.0) {
 		hi -= stride;
 		below = mid;
 	} else {
 		above = -mid;
 	}
-	float hit = hi - stride * below / max(above + below, 0.00001);
+	float hit = max(0.0, hi - stride * below / max(above + below, 0.00001));
 	return vec3(ashfoxPomClamp(origin, travel * hit, depth, bounds), hit);
 }
 
 float ashfoxPomSun(vec3 hit, vec2 origin, vec3 ray, float layer, float depth, float fade, vec4 bounds) {
-	if (pom_shadow_steps == 0 || ray.z <= 0.0 || sun_dir.y <= 0.0 || hit.z <= 0.0) return 1.0;
+	if (pom_shadow_steps == 0 || ray.z <= 0.0 || sun_dir.y <= 0.0 || hit.z <= 0.001) return 1.0;
 	float obstruction = 0.0;
 	float rise = hit.z / float(pom_shadow_steps);
 	float stride = rise / ray.z;
@@ -403,6 +414,7 @@ void fragment() {
 		}
 	}
 	vec4 ormh = textureGrad(ormh_arr, vec3(sample_uv,layer), dx,dy);
+	v_pom_ao = ormh.r;
 	vec3 col = textureGrad(base_arr, vec3(sample_uv,layer),dx,dy).rgb * v_sky_access;
 	float rough = ormh.g;
 	vec3 wet_n = normalize(v_wet_world_norm);

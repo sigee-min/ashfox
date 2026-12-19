@@ -183,7 +183,16 @@ vec2 ashfoxPomClamp(vec2 origin, vec2 offsetUv, float depth, vec4 bounds) {
 }
 
 float ashfoxPomAo(float ao) {
-  return mix(1.0, ao, 0.55);
+  return mix(1.0, clamp(ao, 0.0, 1.0), 0.85);
+}
+
+// Gentle angle-aware direct crevice attenuation: exposed faces (ao=1) stay 1.0,
+// grazing light deepens cavities slightly more than overhead light.
+float ashfoxPomDirectCrevice(float ao, float nDotL) {
+  if (nDotL <= 0.0) return 1.0;
+  float cavity = 1.0 - clamp(ao, 0.0, 1.0);
+  float strength = mix(0.45, 0.18, clamp(nDotL, 0.0, 1.0));
+  return clamp(1.0 - cavity * strength, 0.55, 1.0);
 }
 // @ashfox:generated-end terrainPom
 

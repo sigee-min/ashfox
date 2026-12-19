@@ -321,6 +321,7 @@ function patchAtlasPom(
       )
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvAshfoxBounds = ' + attribute + ';'),
     fragmentShader: fragmentShader
+      .replace('#include <lights_physical_pars_fragment>', POM_SECTIONS.arr_direct_pars!)
       .replace(
         '#include <roughnessmap_pars_fragment>',
         '#include <roughnessmap_pars_fragment>\n' + header,
