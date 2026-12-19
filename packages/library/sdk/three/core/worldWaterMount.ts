@@ -20,7 +20,9 @@ type BeforeRenderHook = (
   camera: THREE.Camera,
 ) => void;
 
-type WaterEnvUpdate = Partial<AshfoxWorldWaterEnv> & { readonly envMap?: THREE.Texture | null };
+type WaterEnvUpdate = Partial<AshfoxWorldWaterEnv> & {
+  readonly envMap?: THREE.Texture | null;
+};
 
 export function isWorldWaterMesh(obj: THREE.Object3D): obj is THREE.Mesh {
   const mesh = obj as THREE.Mesh;
@@ -130,7 +132,10 @@ function createWaterRegistryInternal(opts: {
   const activeMats = new Set<THREE.ShaderMaterial>();
   const bodyMats = new Map<
     number,
-    { readonly surface: THREE.ShaderMaterial; readonly variants: Map<string, THREE.ShaderMaterial> }
+    {
+      readonly surface: THREE.ShaderMaterial;
+      readonly variants: Map<string, THREE.ShaderMaterial>;
+    }
   >();
   const underwater = createAshfoxUnderwaterController(undefined, opts.gridBounds);
   const time = new WorldFrameClock();
@@ -152,7 +157,7 @@ function createWaterRegistryInternal(opts: {
 
   const syncBinding = (): void => {
     const hasMeshes = meshes.size > 0;
-    if (!hasMeshes) for (const m of activeMats) m.uniforms.uIsUnderwater!.value = 0;
+    const prevMats = activeMats.size > 0 ? [...activeMats] : undefined;
     activeMats.clear();
     if (hasMeshes && customMat) {
       for (const mesh of meshes) mesh.material = customMat;
@@ -210,6 +215,11 @@ function createWaterRegistryInternal(opts: {
           mesh.material = variant;
           activeMats.add(variant);
         }
+      }
+    }
+    if (prevMats) {
+      for (const m of prevMats) {
+        if (!activeMats.has(m)) m.uniforms.uIsUnderwater!.value = 0;
       }
     }
     for (const mesh of meshes) {
@@ -350,27 +360,41 @@ export function mountAshfoxWorldWater(
     setSceneHook((hookScene = next), runBeforeRender, true);
     releaseUnderwater(next);
   };
-  const bindScope = (scope?: THREE.Object3D): void => {
-    if (!scope || disposed) return;
-    const prevSize = registry.meshes.size;
-    bindChunkWaterMeshes(scope, registry.meshes, null, registry.adoptExportedConfig);
-    if (registry.meshes.size > prevSize) registry.syncBinding();
+  const reconcileRoot = (): void => {
+    if (!root || disposed) return;
+    let seen = 0;
+    let dirty = false;
+    root.traverse((obj) => {
+      if (!isWorldWaterMesh(obj)) return;
+      seen += 1;
+      if (!registry.meshes.has(obj)) dirty = true;
+    });
+    if (!dirty && seen === registry.meshes.size) return;
+    const next = new Set<THREE.Mesh>();
+    bindChunkWaterMeshes(root, next, null, registry.adoptExportedConfig);
+    registry.meshes.clear();
+    for (const mesh of next) registry.meshes.add(mesh);
+    registry.syncBinding();
+    if (registry.meshes.size === 0) releaseUnderwater(null);
   };
   const prepareCamera = (scene: THREE.Scene, camera: THREE.Camera): void => {
-    if (!disposed && registry.meshes.size > 0) registry.updateUnderwater(scene, camera, true);
+    if (disposed) return;
+    reconcileRoot();
+    if (registry.meshes.size > 0) registry.updateUnderwater(scene, camera, true);
   };
   const runBeforeRender: BeforeRenderHook = (_renderer, scene, camera) =>
     prepareCamera(scene, camera);
-  const mountChunk = (chunkRoot: THREE.Object3D) => {
-    bindScope(chunkRoot);
+  const mountChunk = () => {
+    reconcileRoot();
     if (!hookScene) syncScene();
   };
-  bindScope(root);
+  reconcileRoot();
   if (udRoot) udRoot.__ashfoxWaterMountChunk = mountChunk;
   syncScene();
   return {
     update(dt, env) {
       if (disposed || !(dt >= 0)) return;
+      reconcileRoot();
       registry.advanceTime(dt);
       registry.syncEnv(env);
       syncScene();
