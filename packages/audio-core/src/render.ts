@@ -1,23 +1,33 @@
 import { clamp } from '@ashfox/internal-contracts';
+import { createChirp } from './chirp';
 import type { MasterSpec, SoundRecipe, SoundVariant } from './contract';
 import { evaluate, frame } from './curve';
 import { evaluateGain } from './envelope';
 import { createStereoFilterBank, updateFilterCoeffs } from './filter';
+import { createFm } from './fm';
 import { createVoiceFxRack } from './fx';
+import { createGranular } from './granular';
 import { applyMasterBus } from './master';
+import { createMaterial } from './material';
 import {
   applyDuckEnvelope,
   computeDuckEnvelope,
   createPitchDrift,
   sampleCircularDrift,
 } from './mod';
+import { createNoise } from './noise';
+import { createOsc } from './osc';
+import { createParticles } from './particles';
 import { createVoicePassResolver, planVoiceBuffers, type VoicePlan } from './plan';
-import { resolveDriftSeed } from './random';
+import { random, resolveDriftSeed } from './random';
 import { readRecipe } from './read';
 import { schedule, type Event } from './schedule';
-import { createSourceSampler } from './sourceFactory';
+import { createShockwave } from './shockwave';
 import { applySpace } from './space';
 import { fail } from './validate';
+import { createVoice } from './voice';
+import { createWaveguide } from './waveguide';
+import { createWhoosh } from './whoosh';
 
 export const measure = (pcm: Float64Array, channels: 1 | 2 = 1) => {
   const frames = pcm.length / channels;
@@ -85,9 +95,77 @@ const createVoiceSampler = (
   rate: number,
   channels: 1 | 2,
   getDrift: () => number,
-): ReturnType<typeof createSourceSampler> => {
-  const baseSampler = createSourceSampler(event, rate, channels);
-  const { voice, frames: length } = event;
+): ((i: number, outLR: Float64Array) => void) => {
+  const { voice, frames: length, pitch } = event;
+  const { source } = voice;
+  const invLen = 1 / Math.max(1, length - 1);
+  const bipolar = (domain: 'noise' | 'breath' | 'jitter' | 'trill-phase') => {
+    const r = event.stream(domain);
+    return () => r() * 2 - 1;
+  };
+  let baseSampler: (i: number, outLR: Float64Array) => void;
+  switch (source.kind) {
+    case 'osc': {
+      const osc = createOsc(source, rate, pitch);
+      baseSampler = (i, outLR) => osc(i * invLen, outLR);
+      break;
+    }
+    case 'fm':
+      baseSampler = createFm(source, length, pitch);
+      break;
+    case 'vocal': {
+      const vocal = createVoice(source, rate, pitch, bipolar('jitter'), bipolar('breath'));
+      baseSampler = (i, outLR) => vocal(i * invLen, outLR);
+      break;
+    }
+    case 'chirp': {
+      const chirp = createChirp(
+        source,
+        rate,
+        pitch,
+        bipolar('jitter'),
+        bipolar('breath'),
+        bipolar('trill-phase'),
+      );
+      baseSampler = (i, outLR) => chirp(i / rate, i * invLen, outLR);
+      break;
+    }
+    case 'material':
+      baseSampler = createMaterial(source, length, pitch, event.stream('excitation'));
+      break;
+    case 'granular':
+      baseSampler = createGranular(
+        source,
+        rate,
+        length,
+        pitch,
+        event.stream('grain'),
+        event.stream('turbulence'),
+      );
+      break;
+    case 'whoosh':
+      baseSampler = createWhoosh(source, rate, length, pitch, event.stream('vortex'));
+      break;
+    case 'waveguide':
+      baseSampler = createWaveguide(source, rate, length, pitch, event.stream('excitation'));
+      break;
+    case 'noise': {
+      const noiseL = event.stream('noise');
+      const noiseR =
+        channels === 2
+          ? random((Math.floor(noiseL() * 0xffffffff) ^ 0x9e3779b9) >>> 0 || 1)
+          : undefined;
+      const noise = createNoise(source, noiseL, noiseR);
+      baseSampler = (_i, outLR) => noise(outLR);
+      break;
+    }
+    case 'shockwave':
+      baseSampler = createShockwave(source, rate, length, pitch, event.stream('noise'));
+      break;
+    case 'particles':
+      baseSampler = createParticles(source, rate, length, pitch, event.stream('grain'));
+      break;
+  }
   if (voice.drift?.target !== 'pitch') return baseSampler;
   const drift = createPitchDrift(rate, voice.drift);
   const lead = Math.min(drift.latency, length);

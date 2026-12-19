@@ -7,9 +7,9 @@ import {
   toLinear,
   type LinearRgb,
 } from '../../../../textures/colorSpace';
-import { resolvePbrMapPngBytes } from '../../../../textures/pbrMaps';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import {
+  createCanonicalTextureRaster,
   rasterizeTexture,
   rasterizeTextureSpec,
   type CanonicalTextureRaster,
@@ -36,12 +36,17 @@ interface LodMaterialState {
   usesTextureTransform: boolean;
 }
 
+const encodePbrPng = (raster: TexturePbrMapRaster | undefined): Uint8Array | undefined =>
+  raster
+    ? encodeCanonicalPng(createCanonicalTextureRaster(raster.width, raster.height, raster.rgba))
+    : undefined;
+
 const resolveTextureBasePng = (
   tex: TextureAsset,
   pre?: PackedStructureLayerAsset,
 ): Uint8Array | undefined =>
   pre?.basePng ??
-  resolvePbrMapPngBytes(tex.pbr?.baseColor) ??
+  encodePbrPng(tex.pbr?.baseColor) ??
   (tex.raster
     ? encodeCanonicalPng(rasterizeTextureSpec(tex.width, tex.height, tex.raster))
     : undefined);
@@ -53,7 +58,7 @@ const ensureAuxTex = (
   samp: number,
   preBytes?: Uint8Array,
 ): number | undefined => {
-  const bytes = preBytes ?? resolvePbrMapPngBytes(raster);
+  const bytes = preBytes ?? encodePbrPng(raster);
   if (!bytes) return undefined;
   if (!preBytes) {
     const existing = st.textures.findIndex((t) => t.name === name);
@@ -191,8 +196,8 @@ export const encodeOrderedGltfTextures = (
       {
         basePng: resolveTextureBasePng(tex, pre)!,
         emissionPng: pre?.emissionPng,
-        mrPng: pre?.mrPng ?? resolvePbrMapPngBytes(tex.pbr?.metallicRoughness),
-        normalPng: pre?.normalPng ?? resolvePbrMapPngBytes(tex.pbr?.normal),
+        mrPng: pre?.mrPng ?? encodePbrPng(tex.pbr?.metallicRoughness),
+        normalPng: pre?.normalPng ?? encodePbrPng(tex.pbr?.normal),
       },
       sampIdx,
       writer,
