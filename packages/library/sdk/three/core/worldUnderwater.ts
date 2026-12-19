@@ -116,18 +116,25 @@ function rasterizeMeshTriangles(
   return skirtY;
 }
 
-function collectLod0Meshes(meshes: Iterable<THREE.Mesh>, fixedBounds?: WaterGridBounds) {
+function collectLod0Meshes(
+  meshes: Iterable<THREE.Mesh>,
+  fixedBounds?: WaterGridBounds,
+  meshCache?: Map<THREE.Mesh, MeshStamp>,
+) {
   const lod0: THREE.Mesh[] = [];
   let [minX, minZ, maxX, maxZ] = [Infinity, Infinity, -Infinity, -Infinity];
   const maxSpan = WATER_GRID_MAX_DIM * WATER_GRID_CELL_M;
+  let allFresh = true;
   for (const mesh of meshes) {
     if (isLod12WaterMesh(mesh)) continue;
     mesh.updateWorldMatrix(true, false);
     const geo = mesh.geometry;
-    if (geo && !geo.boundingBox) geo.computeBoundingBox();
+    const fresh = stampValid(meshCache?.get(mesh), mesh);
+    if (geo && (!geo.boundingBox || !fresh)) geo.computeBoundingBox();
     if (geo?.boundingBox) BOX.copy(geo.boundingBox).applyMatrix4(mesh.matrixWorld);
     else BOX.setFromObject(mesh);
     if (BOX.isEmpty()) continue;
+    if (!fresh) allFresh = false;
     lod0.push(mesh);
     if (!fixedBounds && BOX.max.x - BOX.min.x <= maxSpan && BOX.max.z - BOX.min.z <= maxSpan) {
       minX = Math.min(minX, BOX.min.x);
@@ -142,7 +149,7 @@ function collectLod0Meshes(meshes: Iterable<THREE.Mesh>, fixedBounds?: WaterGrid
     (minX === Infinity
       ? { minX: -half, minZ: -half, maxX: half, maxZ: half }
       : { minX, minZ, maxX, maxZ });
-  return { lod0, bounds };
+  return { lod0, bounds, allFresh };
 }
 
 export function buildWaterElevationGrid(
@@ -206,7 +213,7 @@ export function createAshfoxUnderwaterController(
   return {
     refreshMeshes(meshes: Set<THREE.Mesh>, seaLevel = 0) {
       seaFallback = seaLevel;
-      const { lod0, bounds } = collectLod0Meshes(meshes, fixedBounds);
+      const { lod0, bounds, allFresh } = collectLod0Meshes(meshes, fixedBounds, meshCache);
       const nextKey = `${bounds.minX},${bounds.minZ},${bounds.maxX},${bounds.maxZ}`;
       const layoutChanged = nextKey !== layoutKey;
       const active = new Set(lod0);
@@ -216,7 +223,7 @@ export function createAshfoxUnderwaterController(
           meshCache.delete(m);
           dirty = true;
         }
-      if (!dirty && lod0.every((m) => stampValid(meshCache.get(m), m))) return false;
+      if (!dirty && allFresh) return false;
       if (layoutChanged) {
         grid = createEmptyElevationGrid(bounds.minX, bounds.minZ, bounds.maxX, bounds.maxZ);
         scratch = createEmptyElevationGrid(bounds.minX, bounds.minZ, bounds.maxX, bounds.maxZ);
