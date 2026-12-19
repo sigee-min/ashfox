@@ -93,52 +93,71 @@ function compareSlotId(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-/**
- * Returns the weakest slot eligible for reclamation by a challenger with `challengerScore`.
- * Incumbents still inside the ranking require the challenger to beat them by ~20% hysteresis;
- * incumbents no longer in the ranking (or ineligible for a shadow slot) yield first.
- */
-function findReclaimableSlot(
+function prefersDrop(candidate: PointSlot, current: PointSlot | undefined): boolean {
+  return (
+    !current ||
+    candidate.power < current.power ||
+    (candidate.power === current.power && compareSlotId(slotId(candidate), slotId(current)) > 0)
+  );
+}
+
+function findIdleSlot(
   slots: readonly PointSlot[],
   start: number,
   end: number,
   desired: LightRanking,
-  challengerScore: number,
-  challengerId: string,
-  requireShadowEligible: boolean,
 ): PointSlot | undefined {
   let dropped: PointSlot | undefined;
-  let worst: PointSlot | undefined;
   for (let i = start; i < end; i += 1) {
     const slot = slots[i]!;
     if (!slot.source) return slot;
+    if (!findRankedLight(desired, slot.source) && prefersDrop(slot, dropped)) dropped = slot;
+  }
+  return dropped;
+}
+
+/**
+ * Returns the weakest shadow slot eligible for reclamation by a challenger with `challengerScore`.
+ * Dropped incumbents yield first, then still-ranked unshadowed incumbents, then shadow-eligible
+ * incumbents beaten by ~20% hysteresis.
+ */
+function findReclaimableShadowSlot(
+  slots: readonly PointSlot[],
+  end: number,
+  desired: LightRanking,
+  challengerScore: number,
+  challengerId: string,
+): PointSlot | undefined {
+  let dropped: PointSlot | undefined;
+  let ineligible: PointSlot | undefined;
+  let worst: PointSlot | undefined;
+  for (let i = 0; i < end; i += 1) {
+    const slot = slots[i]!;
+    if (!slot.source) return slot;
     const entry = findRankedLight(desired, slot.source);
-    const eligible = Boolean(entry && (!requireShadowEligible || isShadowEligible(slot.source)));
-    if (!eligible) {
-      if (
-        !dropped ||
-        slot.power < dropped.power ||
-        (slot.power === dropped.power && compareSlotId(slotId(slot), slotId(dropped)) > 0)
-      ) {
-        dropped = slot;
-      }
+    if (!entry) {
+      if (prefersDrop(slot, dropped)) dropped = slot;
       continue;
     }
-    slot.score = entry!.score;
-    const threshold = entry!.score * SLOT_HYSTERESIS;
+    if (!isShadowEligible(slot.source)) {
+      if (prefersDrop(slot, ineligible)) ineligible = slot;
+      continue;
+    }
+    slot.score = entry.score;
+    const threshold = entry.score * SLOT_HYSTERESIS;
     const beats =
       challengerScore < threshold ||
       (challengerScore === threshold && compareSlotId(challengerId, slotId(slot)) < 0);
     if (!beats) continue;
     if (
       !worst ||
-      entry!.score > worst.score ||
-      (entry!.score === worst.score && compareSlotId(slotId(slot), slotId(worst)) > 0)
+      entry.score > worst.score ||
+      (entry.score === worst.score && compareSlotId(slotId(slot), slotId(worst)) > 0)
     ) {
       worst = slot;
     }
   }
-  return dropped ?? worst;
+  return dropped ?? ineligible ?? worst;
 }
 
 function findSlotHolding(
@@ -414,32 +433,43 @@ export function createWorldLighting(
             entry.shadowed = true;
             continue;
           }
-          const targetSlot = findReclaimableSlot(
+          const targetSlot = findReclaimableShadowSlot(
             slots,
-            0,
             shadows,
             nearby,
             entry.score,
             source.data.id,
-            true,
           );
           if (!targetSlot) continue;
+          const displaced = targetSlot.source;
+          const displacedEntry =
+            displaced && !isShadowEligible(displaced)
+              ? findRankedLight(nearby, displaced)
+              : undefined;
+          const displacedPower = targetSlot.power;
+          const prevPower = existing ? existing.power : 0;
+          pointShadows.replaceSource(targetSlot.light);
           if (existing) {
-            // Promote from a non-shadow slot without losing fade power.
-            const prevPower = existing.power;
-            pointShadows.replaceSource(targetSlot.light);
-            deactivatePointSlot(existing);
-            setPointSource(targetSlot, source, entry.score);
-            targetSlot.power = prevPower;
-          } else {
-            pointShadows.replaceSource(targetSlot.light);
-            setPointSource(targetSlot, source, entry.score);
-            targetSlot.power = 0;
+            if (displacedEntry) {
+              setPointSource(existing, displaced!, displacedEntry.score);
+              existing.power = displacedPower;
+            } else {
+              deactivatePointSlot(existing);
+            }
+          } else if (displacedEntry) {
+            const demoteSlot = findIdleSlot(slots, shadows, count, nearby);
+            if (demoteSlot) {
+              setPointSource(demoteSlot, displaced!, displacedEntry.score);
+              demoteSlot.power = displacedPower;
+            }
           }
+          setPointSource(targetSlot, source, entry.score);
+          targetSlot.power = prevPower;
           entry.shadowed = true;
         }
       }
-      // Pass 2: retain/assign non-shadow slots (indices shadows..count-1) with ~20% score hysteresis.
+      // Pass 2: assign remaining sources to non-shadow slots first, then idle or dropped shadow
+      // slots with zero shadow contribution so shadow capability never hides a nearby light.
       for (let i = 0; i < nearby.size; i += 1) {
         const entry = nearby.values[i]!;
         const source = entry.source;
@@ -448,16 +478,10 @@ export function createWorldLighting(
           existing.score = entry.score;
           continue;
         }
-        const targetSlot = findReclaimableSlot(
-          slots,
-          shadows,
-          count,
-          nearby,
-          entry.score,
-          source.data.id,
-          false,
-        );
+        const targetSlot =
+          findIdleSlot(slots, shadows, count, nearby) ?? findIdleSlot(slots, 0, shadows, nearby);
         if (!targetSlot) continue;
+        if (targetSlot.shadowSlot) pointShadows.replaceSource(targetSlot.light);
         setPointSource(targetSlot, source, entry.score);
         targetSlot.power = 0;
       }
