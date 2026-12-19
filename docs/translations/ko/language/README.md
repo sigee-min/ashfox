@@ -715,6 +715,12 @@ Look settings
 | `fog_height_falloff` | `{"kind":"number","unit":"ratio","min":0}` | false | — | Fog height falloff. |
 | `cloud_altitude` | `{"kind":"number","unit":"none","integer":true,"min":0}` | false | — | Cloud altitude. |
 | `cloud_coverage` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | false | — | Cloud coverage. |
+| `cloud_density` | `{"kind":"number","unit":"ratio","min":0}` | true | `1` | Cloud optical density. |
+| `cloud_contrast` | `{"kind":"number","unit":"ratio","min":0}` | true | `1` | Cloud luminance contrast. |
+| `weather_rain` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0` | Initial precipitation intensity. |
+| `weather_wetness` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0` | Initial surface wetness. |
+| `weather_puddle_level` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0` | Initial standing puddle level. |
+| `weather_ripple_rate` | `{"kind":"number","unit":"ratio","min":0}` | true | `0` | Surface rain ripple frequency in Hz. |
 | `exposure_ev` | `{"kind":"number","unit":"ratio"}` | false | — | Exposure ev. |
 | `grade_warm` | `{"kind":"color"}` | false | — | Grade warm. |
 | `grade_cool` | `{"kind":"color"}` | false | — | Grade cool. |
@@ -1478,6 +1484,8 @@ Climate response
 | `precipitation` | `{"kind":"enum","values":["none","rain","snow","ash"]}` | false | — | Particle simulation mode. |
 | `intensity` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Precipitation intensity. |
 | `wetness` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Liquid wetting target. |
+| `puddle_level` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Standing puddle level target in [0, 1]. |
+| `ripple_rate` | `{"kind":"number","unit":"none","min":0}` | true | — | Surface rain ripple frequency in Hz. |
 | `effect` | `{"kind":"tag"}` | true | — | Precipitation effect. |
 | `impact` | `{"kind":"tag"}` | true | — | Impact effect. |
 
