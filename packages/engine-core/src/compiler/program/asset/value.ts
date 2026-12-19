@@ -118,7 +118,6 @@ export const INTEGER_BOUNDARY: CanonicalBoundary = freeze({
 
 const MAX_EXPRESSION_NODES = 16384;
 const MAX_SAFE_BIG = BigInt(MAX_SAFE);
-const SCALAR_UNITS = new Set<ProgramUnit>(['plain', 'unit', 'texel', 'degree', 'second', 'ratio']);
 const COMPARISON_OPS = new Set<ProgramBinaryOperator>(['==', '!=', '<', '<=', '>', '>=']);
 const ARITHMETIC_OPS = new Set<ProgramBinaryOperator>(['+', '-', '*', '/', '%']);
 const NUMERIC_CALL_BOUNDS: Readonly<
@@ -129,6 +128,7 @@ const NUMERIC_CALL_BOUNDS: Readonly<
   min: [1, Infinity],
   max: [1, Infinity],
 };
+const MEMBER_INDEX: Readonly<Record<string, 0 | 1 | 2>> = { x: 0, y: 1, z: 2 };
 
 const ASSET_VECTOR_SHAPES = freeze([
   { kind: 'vector', arity: 2, component: 'unit', type: 'vec2<unit>' },
@@ -206,19 +206,22 @@ export const safeExactQuotient = ({ numerator, denominator }: AssetExactNumber):
     ? Number(numerator) / Number(denominator)
     : null;
 
+const isScalarUnit = (unit: unknown): unit is AssetScalarUnit =>
+  typeof unit === 'string' && unit !== 'integer' && Object.hasOwn(SCALAR_INFOS, unit);
+
 const isExactShape = (v: AssetExactNumber | undefined): v is AssetExactNumber =>
   Boolean(v) &&
   typeof v === 'object' &&
   typeof v.numerator === 'bigint' &&
   typeof v.denominator === 'bigint' &&
-  SCALAR_UNITS.has(v.unit);
+  isScalarUnit(v.unit);
 
 export const assetExactNumber = (
   numerator: bigint,
   denominator: bigint,
   unit: AssetScalarUnit,
 ): AssetExactNumber => {
-  if (typeof numerator !== 'bigint' || typeof denominator !== 'bigint' || !SCALAR_UNITS.has(unit))
+  if (typeof numerator !== 'bigint' || typeof denominator !== 'bigint' || !isScalarUnit(unit))
     throw new Error('Exact number has an invalid numeric shape or unit.');
   if (denominator === 0n) throw new Error('Exact number denominator cannot be zero.');
   const res = exactNumber(numerator, denominator, unit);
@@ -360,27 +363,12 @@ const expectedBinaryChildren = (
     (expr.operator !== '*' && expr.operator !== '/')
   )
     return undefined;
-  const la = vectorArity(expr.left);
-  const ra = vectorArity(expr.right);
-  if (la !== null && ra === null) return [expected, undefined];
-  return ra !== null && la === null ? [undefined, expected] : undefined;
-};
-
-const expectedCallChildren = (
-  expr: Extract<ProgramExpr, { readonly kind: 'call' }>,
-  expected: Expected,
-  literalUnit: 'plain' | 'ratio',
-): Expectations => {
-  if (Object.hasOwn(DESIGN_SIGNATURES, expr.name)) {
-    const { contextual, inputs } = DESIGN_SIGNATURES[expr.name as keyof typeof DESIGN_SIGNATURES];
-    if (contextual) return inputs;
-    return literalUnit === 'ratio'
-      ? inputs.map((t) => (t === 'integer' ? t : undefined))
+  const [la, ra] = [vectorArity(expr.left), vectorArity(expr.right)];
+  return la !== null && ra === null
+    ? [expected, undefined]
+    : ra !== null && la === null
+      ? [undefined, expected]
       : undefined;
-  }
-  if (expr.name === 'vec2' || expr.name === 'vec3')
-    return expectedComponent(expected, expr.name === 'vec2' ? 2 : 3);
-  return expected && scalarInfo(expected) ? expected : undefined;
 };
 
 const expectedChildren = (
@@ -391,7 +379,18 @@ const expectedChildren = (
   if (expr.kind === 'unary') return expected && scalarInfo(expected) ? expected : undefined;
   if (expr.kind === 'vector') return expectedComponent(expected, expr.values.length);
   if (expr.kind === 'binary') return expectedBinaryChildren(expr, expected, literalUnit);
-  if (expr.kind === 'call') return expectedCallChildren(expr, expected, literalUnit);
+  if (expr.kind === 'call') {
+    if (Object.hasOwn(DESIGN_SIGNATURES, expr.name)) {
+      const { contextual, inputs } = DESIGN_SIGNATURES[expr.name as keyof typeof DESIGN_SIGNATURES];
+      if (contextual) return inputs;
+      return literalUnit === 'ratio'
+        ? inputs.map((t) => (t === 'integer' ? t : undefined))
+        : undefined;
+    }
+    if (expr.name === 'vec2' || expr.name === 'vec3')
+      return expectedComponent(expected, expr.name === 'vec2' ? 2 : 3);
+    return expected && scalarInfo(expected) ? expected : undefined;
+  }
   if (expr.kind !== 'member') return undefined;
   const arity = vectorArity(expr.object);
   const comp = expected ? vecCompUnit(scalarInfo(expected)?.unit ?? 'plain') : null;
@@ -484,42 +483,6 @@ const resolveNumberNode = (
       );
 };
 
-const resolveScalarDivisionType = (
-  span: SourceSpan,
-  left: NodeSummary,
-  right: NodeSummary,
-  l: ScalarInfo,
-  r: ScalarInfo,
-  out: AssetValueDiagnostic[],
-): ScalarExprType | null => {
-  if (r.unit !== 'plain' && r.unit !== 'ratio' && l.unit !== r.unit)
-    return pushDiag(
-      out,
-      'asset.value.unit-mismatch',
-      'Division requires a plain divisor or matching units.',
-      span,
-    );
-  if (l.unit === 'plain' && r.unit === 'ratio') return 'ratio';
-  if (r.unit !== l.unit || l.unit === 'ratio') return l.type;
-  if (!left.literal || !right.literal || right.literal.numerator === 0n)
-    return pushDiag(
-      out,
-      'asset.value.invalid-type',
-      'A plain division result requires an exact integral result or dimensional context.',
-      span,
-    );
-  const exact = exactQuotient(left.literal, right.literal, 'plain');
-  if (!exact.ok) return pushDiag(out, `asset.value.${exact.error}`, exact.message, span);
-  return exact.value.denominator === 1n
-    ? 'integer'
-    : pushDiag(
-        out,
-        'asset.value.invalid-type',
-        'A plain division result must be an exact integer.',
-        span,
-      );
-};
-
 const resolveScalarOpType = (
   op: ProgramBinaryOperator,
   span: SourceSpan,
@@ -541,16 +504,45 @@ const resolveScalarOpType = (
   }
   if (op === '*') {
     const unit = mulUnit(l.unit, r.unit);
-    if (!unit)
+    return unit
+      ? unit === 'plain'
+        ? r.type
+        : unit
+      : pushDiag(
+          out,
+          'asset.value.invalid-operator',
+          'Multiplication may have at most one dimensional operand.',
+          span,
+        );
+  }
+  if (op === '/') {
+    if (r.unit !== 'plain' && r.unit !== 'ratio' && l.unit !== r.unit)
       return pushDiag(
         out,
-        'asset.value.invalid-operator',
-        'Multiplication may have at most one dimensional operand.',
+        'asset.value.unit-mismatch',
+        'Division requires a plain divisor or matching units.',
         span,
       );
-    return unit === 'plain' ? r.type : unit;
+    if (l.unit === 'plain' && r.unit === 'ratio') return 'ratio';
+    if (r.unit !== l.unit || l.unit === 'ratio') return l.type;
+    if (!left.literal || !right.literal || right.literal.numerator === 0n)
+      return pushDiag(
+        out,
+        'asset.value.invalid-type',
+        'A plain division result requires an exact integral result or dimensional context.',
+        span,
+      );
+    const exact = exactQuotient(left.literal, right.literal, 'plain');
+    if (!exact.ok) return pushDiag(out, `asset.value.${exact.error}`, exact.message, span);
+    return exact.value.denominator === 1n
+      ? 'integer'
+      : pushDiag(
+          out,
+          'asset.value.invalid-type',
+          'A plain division result must be an exact integer.',
+          span,
+        );
   }
-  if (op === '/') return resolveScalarDivisionType(span, left, right, l, r, out);
   if (l.unit === 'plain' && r.unit === 'plain' && l.integral && r.integral) return 'integer';
   return pushDiag(
     out,
@@ -787,10 +779,9 @@ const toDesignValue = (v: AssetValue): DesignValue =>
 const fromDesignNumber = (
   v: Extract<DesignValue, { readonly kind: 'number' }>,
 ): OpResult<AssetNumberValue> => {
-  const unit = v.unit as AssetScalarUnit;
-  if (!SCALAR_UNITS.has(unit))
+  if (!isScalarUnit(v.unit))
     return opErr('asset.value.invalid-type', 'Call result unit is outside the closed value ABI.');
-  const num = valueFromExact({ numerator: v.numerator, denominator: v.denominator, unit });
+  const num = valueFromExact({ numerator: v.numerator, denominator: v.denominator, unit: v.unit });
   return num
     ? { ok: true, value: num }
     : opErr('asset.value.invalid-type', 'Plain arithmetic must produce an exact integer.');
@@ -845,9 +836,7 @@ const evalCompoundValue = (
   if (expr.kind === 'member')
     return {
       ok: true,
-      value: (children[0] as AssetVectorValue).values[
-        expr.member === 'x' ? 0 : expr.member === 'y' ? 1 : 2
-      ]!,
+      value: (children[0] as AssetVectorValue).values[MEMBER_INDEX[expr.member]!]!,
     };
   return {
     ok: true,
@@ -875,13 +864,6 @@ interface WalkFrame {
   next: number;
 }
 
-const isKnownType = (type: AssetExpressionType): boolean =>
-  type === 'bool' ||
-  type === 'color' ||
-  type === 'string' ||
-  VECTOR_SHAPES_BY_TYPE.has(type) ||
-  Object.hasOwn(SCALAR_INFOS, type);
-
 const resolveLeaf = (
   c: WalkContext,
   cur: ProgramExpr,
@@ -904,7 +886,16 @@ const resolveLeaf = (
         : null;
     }
     const type = c.typeEnv!.get(cur.value);
-    if (type === undefined || !isKnownType(type))
+    if (
+      type === undefined ||
+      !(
+        type === 'bool' ||
+        type === 'color' ||
+        type === 'string' ||
+        VECTOR_SHAPES_BY_TYPE.has(type) ||
+        Object.hasOwn(SCALAR_INFOS, type)
+      )
+    )
       return pushDiag(
         c.diagnostics,
         'asset.value.invalid-environment',
@@ -957,8 +948,8 @@ const resolveCompoundType = (
     );
   if (expr.kind === 'member') {
     const info = assetVectorDescriptor(children[0]!.type);
-    const index = expr.member === 'x' ? 0 : expr.member === 'y' ? 1 : 2;
-    return info && index < info.arity
+    const index = MEMBER_INDEX[expr.member];
+    return info && index !== undefined && index < info.arity
       ? info.component
       : pushDiag(
           out,
@@ -1004,10 +995,21 @@ const resolveCompound = (
   return { type, value: val };
 };
 
-const markFailed = (c: WalkContext, node: ProgramExpr, key: string): void => {
-  let s = c.failed.get(node);
-  if (!s) c.failed.set(node, (s = new Set()));
-  s.add(key);
+const recordResult = (
+  c: WalkContext,
+  node: ProgramExpr,
+  key: string,
+  value: NodeSummary | null,
+): void => {
+  if (value === null) {
+    let s = c.failed.get(node);
+    if (!s) c.failed.set(node, (s = new Set()));
+    s.add(key);
+    return;
+  }
+  let m = c.results.get(node);
+  if (!m) c.results.set(node, (m = new Map()));
+  m.set(key, value);
 };
 
 const enterNode = (
@@ -1025,17 +1027,12 @@ const enterNode = (
       'Expression graph contains a cycle.',
       expression.span,
     );
-    markFailed(c, expression, key);
+    recordResult(c, expression, key, null);
     return null;
   }
   const leaf = resolveLeaf(c, expression, expected);
   if (leaf !== undefined) {
-    if (leaf === null) markFailed(c, expression, key);
-    else {
-      let m = c.results.get(expression);
-      if (!m) c.results.set(expression, (m = new Map()));
-      m.set(key, leaf);
-    }
+    recordResult(c, expression, key, leaf);
     return null;
   }
   if (!activeKeys) c.active.set(expression, (activeKeys = new Set()));
@@ -1058,14 +1055,13 @@ const finishFrame = (c: WalkContext, p: WalkFrame): void => {
   const summaries = p.children.map((ch, i) =>
     c.results.get(ch)?.get(expectedAt(p.expectations, i) ?? ''),
   );
-  if (summaries.includes(undefined)) return markFailed(c, p.expression, key);
-  const out = resolveCompound(c, p.expression, summaries as NodeSummary[], p.expected);
-  if (!out) markFailed(c, p.expression, key);
-  else {
-    let m = c.results.get(p.expression);
-    if (!m) c.results.set(p.expression, (m = new Map()));
-    m.set(key, out);
-  }
+  if (summaries.includes(undefined)) return recordResult(c, p.expression, key, null);
+  recordResult(
+    c,
+    p.expression,
+    key,
+    resolveCompound(c, p.expression, summaries as NodeSummary[], p.expected),
+  );
 };
 
 const runAssetExpression = <T>(
@@ -1183,4 +1179,32 @@ export const toAssetCanonicalNumber = (
   if (result < boundary.minimum || result > boundary.maximum)
     return fail('asset.value.out-of-range', 'Canonical number is outside the permitted range.');
   return freeze({ ok: true, value: result });
+};
+
+export const readExactScalar = (
+  value: AssetValue | undefined,
+  unit: AssetScalarUnit,
+  boundary: CanonicalBoundary,
+  span: SourceSpan,
+  invalidCode: string,
+  invalidMsg: string,
+  onError: (code: string, message: string) => void,
+): number | null => {
+  const expectedType = unit === 'plain' ? 'integer' : unit;
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    value.kind !== 'number' ||
+    value.value.unit !== unit ||
+    value.type !== expectedType
+  ) {
+    onError(invalidCode, invalidMsg);
+    return null;
+  }
+  const res = toAssetCanonicalNumber(value.value, boundary, span);
+  if (!res.ok) {
+    for (const d of res.diagnostics) onError(d.code, d.message);
+    return null;
+  }
+  return res.value === 0 ? 0 : res.value;
 };

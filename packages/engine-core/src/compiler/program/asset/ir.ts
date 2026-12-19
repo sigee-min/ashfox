@@ -1,4 +1,4 @@
-import { compareText, diagnosticDetails } from '@ashfox/internal-contracts';
+import { compareText, diagnosticDetails, type DiagnosticDetails } from '@ashfox/internal-contracts';
 import type {
   CombatOps,
   CueEvent,
@@ -71,6 +71,20 @@ export const withinFrameBudget = (duration: AssetExactNumber, fps: AssetExactNum
   fps.denominator > 0n &&
   duration.numerator * fps.numerator <=
     BigInt(ASSET_BUDGET.motionFrames) * duration.denominator * fps.denominator;
+
+export type AssetIssue = (
+  path: string,
+  span: SourceSpan,
+  code: string,
+  message: string,
+  hint?: string,
+  details?: DiagnosticDetails,
+) => void;
+
+export const abortResult = (
+  diagnostics: readonly AssetDiagnostic[],
+): Readonly<{ ok: false; diagnostics: readonly AssetDiagnostic[] }> =>
+  freeze({ ok: false as const, diagnostics: freeze([...diagnostics].sort(compareDiagnostics)) });
 
 export class AssetBudgetAbort extends Error {
   constructor() {

@@ -35,7 +35,7 @@ import {
   ORTHO_OFFSETS,
   wrapIndex,
 } from '../../rasterKernel';
-import type { AssetSymbolId, AssetTexelValue, TypedSurface } from './ir';
+import type { AssetIssue, AssetSymbolId, AssetTexelValue, TypedSurface } from './ir';
 import {
   MAX_SAFE,
   evaluateAssetExpression,
@@ -85,14 +85,6 @@ export interface AssetTexturePlan {
   readonly charts: Readonly<Record<string, AssetTextureChartPlan>>;
   readonly telemetry?: TextureAuthoringTelemetry;
 }
-export type AssetTextureIssue = (
-  path: string,
-  span: SourceSpan,
-  code: string,
-  message: string,
-  hint?: string,
-  details?: DiagnosticDetails,
-) => void;
 type ReportFn<R> = (
   span: SourceSpan,
   code: string,
@@ -103,7 +95,7 @@ type ReportFn<R> = (
 export type TextureReporter = {
   readonly path: string;
   readonly owner: SourceSpan;
-  readonly issue: AssetTextureIssue;
+  readonly issue: AssetIssue;
   bad: boolean;
   sinkFailed: boolean;
   report: ReportFn<void>;
@@ -114,7 +106,7 @@ export type TextureReporter = {
 export const createTextureReporter = (
   path: string,
   owner: SourceSpan,
-  issue: AssetTextureIssue,
+  issue: AssetIssue,
 ): TextureReporter => {
   const result: TextureReporter = {
     path,
@@ -122,12 +114,9 @@ export const createTextureReporter = (
     bad: false,
     sinkFailed: false,
     report: (span, code, msg, hint, details) => result.issue(path, span, code, msg, hint, details),
-    fail: (span, code, msg, hint, details) => (
-      result.issue(path, span, code, msg, hint, details),
-      null
-    ),
+    fail: (span, code, msg, hint, details) => (result.report(span, code, msg, hint, details), null),
     reject: (span, code, msg, hint, details) => (
-      result.issue(path, span, code, msg, hint, details),
+      result.report(span, code, msg, hint, details),
       false
     ),
     issue: (sourcePath, span, code, msg, hint, details) => {
@@ -177,12 +166,10 @@ export const surfacePayload = (
 
 // ── Expressions, properties, and unified value readers ───────────────────────────────────────
 
-type ExpressionChoices = readonly ['ratio', undefined] | readonly ['bool', 'texel'];
-
 export interface TextureExpressionContext {
   readonly evaluateChoice: (
     expression: ProgramExpr,
-    ...choices: ExpressionChoices
+    ...choices: readonly ['ratio', undefined] | readonly ['bool', 'texel']
   ) => AssetValue | null;
   readonly ownerSpan: SourceSpan;
   readonly values: ReadonlyMap<string, AssetValue>;
@@ -431,8 +418,6 @@ export const readBoundedRatio = <T extends number | undefined>(
 
 // ── Coherent noise & hashing ─────────────────────────────────────────────────────────────────
 
-type Point3 = readonly [number, number, number];
-
 const hash3 = (x: number, y: number, z: number, seed: number, stream: number): number => {
   let value =
     Math.imul(x | 0, 0x45d9f3b) ^
@@ -449,22 +434,8 @@ const hash3 = (x: number, y: number, z: number, seed: number, stream: number): n
 const lerpInt = (left: number, right: number, offset: number, scale: number): number =>
   Math.floor((left * (scale - offset) + right * offset) / scale);
 
-const coatGrain = ([x, y, z]: Point3, seed: number, fur: boolean): number => {
-  const radius = fur ? 0 : 2;
-  let sum = 0;
-  for (let i = -radius; i <= radius; i += 1) {
-    for (let j = -2; j <= 2; j += 1) {
-      for (let k = -radius; k <= radius; k += 1) {
-        const weight = (radius + 1 - Math.abs(i)) * (3 - Math.abs(j)) * (radius + 1 - Math.abs(k));
-        sum += weight * (hash3(x + i, y + j, z + k, seed, fur ? 503 : 419) / 0x100000000 - 0.5);
-      }
-    }
-  }
-  return sum / Math.sqrt(fur ? 19 : 19 ** 3);
-};
-
 const coherentValue = (
-  [px, py, pz]: Point3,
+  [px, py, pz]: readonly [number, number, number],
   [sx, sy, sz]: readonly [number, number, number],
   seed: number,
   stream: number,
@@ -647,16 +618,9 @@ export const readRole = (
   return { name: expression.value, role: selected };
 };
 
-const readRoleId = (
-  expression: ProgramExpr,
-  palette: ReadonlyMap<string, PaletteRole>,
-  grid: PaintGrid,
-  requireRamp: boolean,
-  report: TextureReporter,
-  fallback: SourceSpan,
-): number | null => {
-  const role = readRole(expression, palette, requireRamp, report, fallback);
-  return role === null ? null : roleId(grid, role.name);
+const readRoleId = (p: PatternApplyCtx, prop: ProgramProperty): number | null => {
+  const role = readRole(prop.value, p.palette, true, p.report, prop.span);
+  return role === null ? null : (p.grid.roleIds.get(role.name) ?? null);
 };
 
 const FILL_TONE_MAP = new Map<string, 0 | 2 | 4>([
@@ -1051,8 +1015,6 @@ export const createAtlasLayers = (): AtlasLayers => {
 
 // ── Face operations & grain ──────────────────────────────────────────────────────────────────
 
-const GRAIN_MODES = ['clustered', 'soft', 'fur', 'wood', 'cloth', 'brushed', 'none'] as const;
-
 export const readGrainModeProperty = (
   statements: readonly ProgramTextureChart['statements'][number][],
   report: TextureReporter,
@@ -1069,7 +1031,7 @@ export const readGrainModeProperty = (
     );
   return readEnumOption(
     props[0],
-    GRAIN_MODES,
+    ['clustered', 'soft', 'fur', 'wood', 'cloth', 'brushed', 'none'] as const,
     'none',
     'asset.texture.invalid-grain',
     'Grain must be clustered, soft, fur, wood, cloth, brushed, or none.',
@@ -1084,7 +1046,8 @@ export const applyFaceFill = (
   grid: PaintGrid,
   report: TextureReporter,
 ): boolean => {
-  const id = readRoleId(fillProp.value, palette, grid, true, report, fillProp.span);
+  const role = readRole(fillProp.value, palette, true, report, fillProp.span);
+  const id = role === null ? null : (grid.roleIds.get(role.name) ?? null);
   if (id === null) return false;
   fill(grid, region.x, region.y, region.width, region.height, id, 2);
   return true;
@@ -1234,7 +1197,19 @@ const directionalDeltaAt = (
   mode: 'soft' | 'fur' | 'wood' | 'cloth' | 'brushed',
 ): number => {
   if (mode === 'soft' || mode === 'fur') {
-    const value = coatGrain(region.pointAt(x, y), seed, mode === 'fur');
+    const [px, py, pz] = region.pointAt(x, y);
+    const fur = mode === 'fur';
+    const radius = fur ? 0 : 2;
+    let sum = 0;
+    for (let i = -radius; i <= radius; i += 1)
+      for (let j = -2; j <= 2; j += 1)
+        for (let k = -radius; k <= radius; k += 1)
+          sum +=
+            (radius + 1 - Math.abs(i)) *
+            (3 - Math.abs(j)) *
+            (radius + 1 - Math.abs(k)) *
+            (hash3(px + i, py + j, pz + k, seed, fur ? 503 : 419) / 0x100000000 - 0.5);
+    const value = sum / Math.sqrt(fur ? 19 : 19 ** 3);
     return value < -0.43 ? -1 : value > 0.43 ? 1 : 0;
   }
   if (mode === 'cloth' && ((x + y) & 1) === 1) return 0;
@@ -1279,17 +1254,10 @@ export const applyVoxelTone = (grid: PaintGrid, regions: readonly TextureRegion[
 
 // ── Procedural patterns: border, stripe, edge, gradient, blotch ──────────────────────────────
 
-type PatternStatement = Extract<ProgramTextureChart['statements'][number], { kind: 'pattern' }>;
-type StripeAxis = 'u' | 'v' | 'x' | 'y' | 'z';
-type GradientSpace = 'local' | 'model';
-
-const BORDER_EDGES = ['all', 'top', 'bottom', 'sides'] as const;
 const AXES = ['u', 'v', 'x', 'y', 'z'] as const;
-const EDGE_MODES = ['highlight', 'wear', 'both'] as const;
-const GRADIENT_SPACES = ['local', 'model'] as const;
 
 export interface PatternApplyCtx {
-  readonly statement: PatternStatement;
+  readonly statement: Extract<ProgramTextureChart['statements'][number], { kind: 'pattern' }>;
   readonly entries: ReadonlyMap<string, ProgramProperty>;
   readonly chartKey: string;
   readonly regions: readonly TextureRegion[];
@@ -1317,28 +1285,22 @@ export const shiftRampTone = (
     Math.max(0, Math.min(4, grid.tones[idx]! + delta)) as PaintTone,
   );
 
-const applyBorderPattern = ({
-  statement,
-  entries,
-  regions,
-  palette,
-  context,
-  grid,
-  report,
-}: PatternApplyCtx): boolean => {
+type PropReader = ReturnType<typeof createPropReader>;
+
+const applyBorderPattern = (p: PatternApplyCtx, r: PropReader): boolean => {
+  const { statement, entries, regions, grid, report } = p;
   const paintProp = entries.get('paint');
-  if (paintProp === undefined)
+  if (!paintProp)
     return report.reject(
       statement.span,
       'asset.texture.missing-property',
       'Border pattern requires a paint role.',
     );
-  const r = createPropReader(entries, context, report);
-  const id = readRoleId(paintProp.value, palette, grid, true, report, paintProp.span);
+  const id = readRoleId(p, paintProp);
   const trim = r.int('width', 1, 1, 16, 'Border width must be between 1px and 16px.');
   const edges = r.enum(
     'edges',
-    BORDER_EDGES,
+    ['all', 'top', 'bottom', 'sides'] as const,
     'all',
     'Border edges must be all, top, bottom, or sides.',
   );
@@ -1372,15 +1334,8 @@ const applyBorderPattern = ({
   return true;
 };
 
-const applyStripePattern = ({
-  statement,
-  entries,
-  regions,
-  palette,
-  context,
-  grid,
-  report,
-}: PatternApplyCtx): boolean => {
+const applyStripePattern = (p: PatternApplyCtx, r: PropReader): boolean => {
+  const { statement, entries, regions, context, grid, report } = p;
   const [paintProp, axisProp, periodProp] = [
     entries.get('paint'),
     entries.get('axis'),
@@ -1392,9 +1347,8 @@ const applyStripePattern = ({
       'asset.texture.missing-property',
       'Stripe pattern requires paint, axis, and period.',
     );
-  const r = createPropReader(entries, context, report);
   const axis = r.enum('axis', AXES, 'u', 'Stripe axis must be u, v, x, y, or z.');
-  const id = readRoleId(paintProp.value, palette, grid, true, report, paintProp.span);
+  const id = readRoleId(p, paintProp);
   const period = r.int('period', 4, 2, 128, 'Stripe period must be between 2px and 128px.');
   const width = r.int('width', 1, 1, 64, 'Stripe width must be between 1px and 64px.');
   const phaseProp = entries.get('phase');
@@ -1432,18 +1386,16 @@ const applyStripePattern = ({
   return true;
 };
 
-const applyEdgePattern = ({
-  statement,
-  entries,
-  regions,
-  context,
-  grid,
-  report,
-}: PatternApplyCtx): boolean => {
-  const r = createPropReader(entries, context, report);
+const applyEdgePattern = (p: PatternApplyCtx, r: PropReader): boolean => {
+  const { statement, regions, grid, report } = p;
   const strength = r.ratio('strength', 0.75, 'Edge strength');
   const width = r.int('width', 1, 1, 4, 'Edge width must be 1px..4px.');
-  const mode = r.enum('mode', EDGE_MODES, 'both', 'Edge mode must be highlight, wear, or both.');
+  const mode = r.enum(
+    'mode',
+    ['highlight', 'wear', 'both'] as const,
+    'both',
+    'Edge mode must be highlight, wear, or both.',
+  );
   if (strength === null || width === null || mode === null) return false;
   if (
     !requireBudget(regions, 2, statement.span, 'Edge pattern exceeds bounded work budget.', report)
@@ -1469,8 +1421,8 @@ const applyEdgePattern = ({
 const computeGradientRatio = (
   chartId: string,
   region: TextureRegion,
-  axis: StripeAxis,
-  space: GradientSpace,
+  axis: (typeof AXES)[number],
+  space: 'local' | 'model',
   x: number,
   y: number,
   scene: TextureSceneContext | undefined,
@@ -1494,17 +1446,8 @@ const computeGradientRatio = (
       );
 };
 
-const applyGradientPattern = ({
-  statement,
-  entries,
-  chartKey,
-  regions,
-  palette,
-  context,
-  grid,
-  scene,
-  report,
-}: PatternApplyCtx): boolean => {
+const applyGradientPattern = (p: PatternApplyCtx, r: PropReader): boolean => {
+  const { statement, entries, chartKey, regions, grid, scene, report } = p;
   const [toProp, fromProp, axisProp] = [
     entries.get('to'),
     entries.get('from'),
@@ -1516,15 +1459,17 @@ const applyGradientPattern = ({
       'asset.texture.missing-property',
       'Gradient pattern requires to and axis properties.',
     );
-  const r = createPropReader(entries, context, report);
   const axis = r.enum('axis', AXES, 'u', 'Gradient axis must be u, v, x, y, or z.');
-  const space = r.enum('space', GRADIENT_SPACES, 'local', 'Gradient space must be local or model.');
+  const space = r.enum(
+    'space',
+    ['local', 'model'] as const,
+    'local',
+    'Gradient space must be local or model.',
+  );
   const soft = r.ratio('soft', 0.25, 'Gradient soft');
   if (axis === null || space === null || soft === null) return false;
-  const toId = readRoleId(toProp.value, palette, grid, true, report, toProp.span);
-  const fromId = fromProp
-    ? readRoleId(fromProp.value, palette, grid, true, report, fromProp.span)
-    : -1;
+  const toId = readRoleId(p, toProp);
+  const fromId = fromProp ? readRoleId(p, fromProp) : -1;
   if (toId === null || fromId === null) return false;
   const to = { id: toId, tone: (toProp as PaintProperty).fillTone ?? (2 as PaintTone) };
   const from = fromProp
@@ -1581,15 +1526,8 @@ const applyGradientPattern = ({
   return true;
 };
 
-const applyBlotchPattern = ({
-  statement,
-  entries,
-  regions,
-  palette,
-  context,
-  grid,
-  report,
-}: PatternApplyCtx): boolean => {
+const applyBlotchPattern = (p: PatternApplyCtx): boolean => {
+  const { statement, entries, regions, context, grid, report } = p;
   const [paintProp, densityProp] = [entries.get('paint'), entries.get('density')];
   if (!paintProp || !densityProp)
     return report.reject(
@@ -1597,7 +1535,7 @@ const applyBlotchPattern = ({
       'asset.texture.missing-property',
       'Blotch pattern is incomplete.',
     );
-  const selected = readRole(paintProp.value, palette, true, report, paintProp.span);
+  const id = readRoleId(p, paintProp);
   const scaleProp = entries.get('scale');
   const scaleVec = scaleProp
     ? readTexelVector(scaleProp.value, context, 3, report, scaleProp.span)
@@ -1607,7 +1545,7 @@ const applyBlotchPattern = ({
     densityEval?.kind === 'number' &&
     densityEval.value.unit === 'ratio' &&
     densityEval.value.denominator > 0n
-      ? { numerator: densityEval.value.numerator, denominator: densityEval.value.denominator }
+      ? densityEval.value
       : report.fail(
           densityProp.value.span ?? densityProp.span,
           'asset.texture.invalid-ratio',
@@ -1617,7 +1555,7 @@ const applyBlotchPattern = ({
   const phaseValue = phaseProp
     ? readInteger(phaseProp.value, context, 'plain', report, phaseProp.span)
     : 0n;
-  if (!selected || !scaleVec || !densityValue || phaseValue === null) return false;
+  if (id === null || !scaleVec || !densityValue || phaseValue === null) return false;
   const scale: readonly [number, number, number] = [scaleVec[0]!, scaleVec[1]!, scaleVec[2]!];
   if (
     !scale.every((v) => v >= 1 && v <= 128) ||
@@ -1641,13 +1579,6 @@ const applyBlotchPattern = ({
     )
   )
     return false;
-  const id = roleId(grid, selected.name);
-  if (id === null)
-    return report.reject(
-      statement.span,
-      'asset.texture.unknown-role',
-      'Blotch paint role is unavailable.',
-    );
   const phase = Number(phaseValue);
   const threshold = Number((densityValue.numerator * 0x100000000n) / densityValue.denominator);
   if (densityValue.numerator > 0n && threshold > 0) {
@@ -1661,13 +1592,18 @@ const applyBlotchPattern = ({
   return true;
 };
 
-export const applyRasterPattern = (p: PatternApplyCtx): boolean => {
-  if (p.statement.algorithm === 'gradient') return applyGradientPattern(p);
-  if (p.statement.algorithm === 'border') return applyBorderPattern(p);
-  if (p.statement.algorithm === 'stripe') return applyStripePattern(p);
-  if (p.statement.algorithm === 'edge') return applyEdgePattern(p);
-  return applyBlotchPattern(p);
+const PATTERN_OPS: Readonly<Record<string, (p: PatternApplyCtx, r: PropReader) => boolean>> = {
+  gradient: applyGradientPattern,
+  border: applyBorderPattern,
+  stripe: applyStripePattern,
+  edge: applyEdgePattern,
 };
+
+export const applyRasterPattern = (p: PatternApplyCtx): boolean =>
+  (PATTERN_OPS[p.statement.algorithm] ?? applyBlotchPattern)(
+    p,
+    createPropReader(p.entries, p.context, p.report),
+  );
 
 // ── Stamps preparation & placement ───────────────────────────────────────────────────────────
 
@@ -1743,7 +1679,6 @@ const STAMP_ANCHORS: Readonly<Record<string, readonly [number, number]>> = {
   bottom: [0.5, 1],
   bottom_right: [1, 1],
 };
-const STAMP_FLIPS = ['none', 'x', 'y', 'xy'] as const;
 
 const readProtectPolicy = (
   protect: ProgramProperty | undefined,
@@ -1794,7 +1729,7 @@ export const stampUse = (
   const position = at ?? offset!;
   const flip = readEnumOption(
     entries.get('flip'),
-    STAMP_FLIPS,
+    ['none', 'x', 'y', 'xy'] as const,
     'none',
     'asset.texture.invalid-flip',
     'Stamp flip must be one of none, x, y, or xy.',
