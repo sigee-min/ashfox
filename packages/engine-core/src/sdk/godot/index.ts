@@ -1,4 +1,4 @@
-import { waterDefines, wetnessDefines } from '../shaderDefines';
+import { lightBakeBindings, waterDefines, wetnessDefines } from '../shaderDefines';
 import { nativeSurface, surfaceKernel, surfaceIds, surfaceVariation } from '../nativeSurface';
 import { WEATHERING_CLASSES } from '../../../../library/sdk/spec/surface';
 import { MAX_DECODED_VIEW_BYTES } from '../../export/targets/gltf/mesh/meshoptSpec';
@@ -13,9 +13,6 @@ import {
 import { readSdkAdapterFile, readSdkCoreFile } from '../library';
 import { emitGodotHookSchemas } from '../nativeHookSchemas';
 import { POINT_SHADOW_FACE_COUNT } from '../../../../library/sdk/spec/pointShadows';
-import { deriveLightBakeRanges } from '../../../../library/sdk/spec/water';
-import { WORLD_FACE_EDGE, WORLD_LIGHT_BAKE } from '../../../../library/sdk/spec/worldManifest';
-import { formatShaderFloat } from '../../settings';
 import {
   MAX_SHADOW_LIGHTS,
   buildFaceSamples,
@@ -34,26 +31,15 @@ import {
 const godotSection = (source: string, tag: string, label: string): string =>
   extractMarkedSection(source, `# @ashfox:${tag}-start`, `# @ashfox:${tag}-end`, label);
 
-const buildBakeDefines = (): string => {
-  const b = WORLD_LIGHT_BAKE;
-  const r = deriveLightBakeRanges(
-    b.tintLevels,
-    b.tintStep,
-    b.blockLightLevels,
-    b.blockLightSubdivisions,
-  );
-  return [
+const buildBakeDefines = (): string =>
+  [
     ['MAX_SHADOW_LIGHTS', String(MAX_SHADOW_LIGHTS)],
     ['MAX_SHADOW_FACES', String(MAX_SHADOW_LIGHTS * POINT_SHADOW_FACE_COUNT)],
     ['CUBE_FACES', String(POINT_SHADOW_FACE_COUNT)],
-    ['TINT_BITS', String(WORLD_FACE_EDGE.tintBits)],
-    ['TINT_STEP', formatShaderFloat(b.tintStep)],
-    ['TINT_MAX', formatShaderFloat(r.tintTop)],
-    ['BLOCK_MAX', formatShaderFloat(r.blockRange)],
+    ...lightBakeBindings('godot'),
   ]
     .map(([k, v]) => `#define ${k} ${v}`)
     .join('\n');
-};
 
 const buildGodotShaderConsts = (major: SdkMajor<'godot'>): string => {
   const bake =
