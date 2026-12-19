@@ -513,7 +513,8 @@ export class AshfoxPostGraph {
     this.historyB = makeTarget(sw, sh, THREE.RGBAFormat, THREE.HalfFloatType, false);
     this.taaHistoryA = makeTarget(width, height, THREE.RGBAFormat, THREE.HalfFloatType, false);
     this.taaHistoryB = makeTarget(width, height, THREE.RGBAFormat, THREE.HalfFloatType, false);
-    for (const dim of LUMA_PYRAMID_SIZES) {
+    for (let i = 0; i < LUMA_PYRAMID_SIZES.length - 1; i += 1) {
+      const dim = LUMA_PYRAMID_SIZES[i]!;
       this.lumaMips.push(makeTarget(dim, dim, THREE.RGFormat, THREE.HalfFloatType, false));
     }
     this.exposureA = makeTarget(1, 1, THREE.RGBAFormat, THREE.HalfFloatType, false);
@@ -789,27 +790,26 @@ export class AshfoxPostGraph {
     reset: boolean,
     aeConfig: AutoExposureConfig,
   ): { readonly tex: THREE.Texture; readonly passes: number } {
+    if (!useAutoExposure) return { tex: this.fallbackTex, passes: 0 };
     const readExp = this.exposureRead === 0 ? this.exposureA! : this.exposureB!;
     const writeExp = this.exposureRead === 0 ? this.exposureB! : this.exposureA!;
     let passes = 0;
-    if (useAutoExposure) {
-      const lu = this.lumaInitMat.uniforms as Record<string, UniformValue>;
-      lu.uSceneColorTex!.value = this.sceneTarget!.texture;
-      lu.uMinLum!.value = aeConfig.minLuminance;
-      lu.uMaxLum!.value = aeConfig.maxLuminance;
-      lu.uVignetteWeight!.value = aeConfig.vignetteWeight;
-      this.drawQuad(this.lumaInitMat, this.lumaMips[0]!);
-      passes += 1;
+    const lu = this.lumaInitMat.uniforms as Record<string, UniformValue>;
+    lu.uSceneColorTex!.value = this.sceneTarget!.texture;
+    lu.uMinLum!.value = aeConfig.minLuminance;
+    lu.uMaxLum!.value = aeConfig.maxLuminance;
+    lu.uVignetteWeight!.value = aeConfig.vignetteWeight;
+    this.drawQuad(this.lumaInitMat, this.lumaMips[0]!);
+    passes += 1;
 
-      for (let i = 1; i < this.lumaMips.length; i += 1) {
-        const prev = this.lumaMips[i - 1]!;
-        const curr = this.lumaMips[i]!;
-        const du = this.lumaDownMat.uniforms as Record<string, UniformValue>;
-        du.uLumaTex!.value = prev.texture;
-        this.texelTmp.set(1 / prev.width, 1 / prev.height);
-        this.drawQuad(this.lumaDownMat, curr);
-        passes += 1;
-      }
+    for (let i = 1; i < this.lumaMips.length; i += 1) {
+      const prev = this.lumaMips[i - 1]!;
+      const curr = this.lumaMips[i]!;
+      const du = this.lumaDownMat.uniforms as Record<string, UniformValue>;
+      du.uLumaTex!.value = prev.texture;
+      this.texelTmp.set(1 / prev.width, 1 / prev.height);
+      this.drawQuad(this.lumaDownMat, curr);
+      passes += 1;
     }
     const au = this.lumaAdaptMat.uniforms as Record<string, UniformValue>;
     au.uLumaTex!.value = this.lumaMips[this.lumaMips.length - 1]!.texture;
@@ -822,7 +822,7 @@ export class AshfoxPostGraph {
     au.uDarkSpeed!.value = aeConfig.adaptDarkSpeed;
     au.uDtSeconds!.value = dtSeconds;
     au.uManualEv!.value = manualEv;
-    au.uAutoExposure!.value = useAutoExposure ? 1 : 0;
+    au.uAutoExposure!.value = 1;
     au.uReset!.value = reset || !this.exposureHasData ? 1 : 0;
     this.drawQuad(this.lumaAdaptMat, writeExp);
     this.exposureRead = 1 - this.exposureRead;
@@ -914,9 +914,9 @@ export class AshfoxPostGraph {
     const useAgx = po?.agx ?? DEFAULT_POST_PASS_FLAGS.agx;
     const useTaa = Boolean(
       spec.enabled &&
-        camSpec.enabled &&
-        !options?.transparent &&
-        (options?.taa ?? po?.taa ?? DEFAULT_POST_PASS_FLAGS.taa),
+      camSpec.enabled &&
+      !options?.transparent &&
+      (options?.taa ?? po?.taa ?? DEFAULT_POST_PASS_FLAGS.taa),
     );
     const useAutoExposure =
       spec.enabled &&
@@ -1094,7 +1094,7 @@ export class AshfoxPostGraph {
         passesExecuted += 1;
       }
 
-      // 5. Luminance metering pyramid (64->16->4->1) & asymmetric exposure adaptation (1x1).
+      // 5. Luminance metering pyramid (64->16->4) & inline 4x4->1x1 asymmetric exposure adaptation.
       const expRes = this.runAutoExposure(useAutoExposure, ev, dtSeconds, histReset, aeConfig);
       passesExecuted += expRes.passes;
 

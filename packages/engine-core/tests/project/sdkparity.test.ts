@@ -126,11 +126,9 @@ assert.equal(floraCoverage(LOOK_QUALITY_TIERS.high, 2), true);
   for (const t of ['balanced', 'high', 'ultra'] as const) {
     assert.ok(
       post.estimatePostTransientBytes(1920, 1080, t) <=
-        post.POST_QUALITY_TIERS[t].transientBudgetMb * 2 ** 20,
-    );
-    assert.ok(
-      post.estimateTemporalCameraBytes(1920, 1080, t, post.POST_QUALITY_TIERS[t].ssrScale) <=
-        post.TEMPORAL_CAMERA_TIERS[t].extraBudgetMb * 2 ** 20,
+        post.POST_QUALITY_TIERS[t].transientBudgetMb * 2 ** 20 &&
+        post.estimateTemporalCameraBytes(1920, 1080, t, post.POST_QUALITY_TIERS[t].ssrScale) <=
+          post.TEMPORAL_CAMERA_TIERS[t].extraBudgetMb * 2 ** 20,
     );
   }
   assert.deepEqual(
@@ -139,17 +137,17 @@ assert.equal(floraCoverage(LOOK_QUALITY_TIERS.high, 2), true);
     ),
     [0, 8, 16, 32],
   );
-  let ev60 = 2;
-  for (let i = 0; i < 60; i += 1) ev60 = post.adaptExposureEv(ev60, -2, 1 / 60);
-  const ev1 = post.adaptExposureEv(2, -2, 1);
-  assert.ok(Math.abs(ev60 - ev1) < 1e-6, 'frame-rate independent adaptation');
-  const brightStep = Math.abs(post.adaptExposureEv(2, -2, 0.5) - 2);
-  const darkStep = Math.abs(post.adaptExposureEv(-2, 2, 0.5) - -2);
-  assert.ok(brightStep > darkStep, 'asymmetric: bright adapts faster than dark');
-  assert.ok(
-    post.validateAutoExposureConfig({ ...post.DEFAULT_AUTO_EXPOSURE, maxEv: -8 }).length > 0,
+  const ev60 = Array.from({ length: 60 }).reduce<number>(
+    (v) => post.adaptExposureEv(v, -2, 1 / 60),
+    2,
   );
-  assert.ok(post.jitterOffsetPx(3, 16).every((v) => v >= -0.5 && v <= 0.5));
+  assert.ok(
+    Math.abs(ev60 - post.adaptExposureEv(2, -2, 1)) < 1e-6 &&
+      Math.abs(post.adaptExposureEv(2, -2, 0.5) - 2) >
+        Math.abs(post.adaptExposureEv(-2, 2, 0.5) + 2) &&
+      post.validateAutoExposureConfig({ ...post.DEFAULT_AUTO_EXPOSURE, maxEv: -8 }).length > 0 &&
+      post.jitterOffsetPx(3, 16).every((v) => v >= -0.5 && v <= 0.5),
+  );
   const gd = generateRuntimeSdk('godot', ['m']).find((x) => x.fileName === 'ashfox_post.gdshader')!;
   const cs = generateRuntimeSdk('unity', ['m']).find(
     (x) => x.fileName === 'AshfoxPostProcess.shader',

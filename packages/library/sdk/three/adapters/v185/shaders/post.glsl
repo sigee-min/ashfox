@@ -979,7 +979,12 @@ void main() {
     outColor = vec4(uManualEv, uManualEv, mul, mul);
     return;
   }
-  vec2 luma = texelFetch(uLumaTex, ivec2(0, 0), 0).rg;
+  vec2 luma = vec2(0.0);
+  for (int y = 0; y < 4; y++) {
+    for (int x = 0; x < 4; x++) {
+      luma += texelFetch(uLumaTex, ivec2(x, y), 0).rg;
+    }
+  }
   float avgLogLum = luma.g > 1e-4 ? (luma.r / luma.g) : log(max(uKeyValue, 1e-4));
   float targetEv = ashfoxPostTargetEv(avgLogLum, uKeyValue, uCompEv, uMinEv, uMaxEv);
   vec4 prev = texelFetch(uPrevExposureTex, ivec2(0, 0), 0);
@@ -1010,34 +1015,8 @@ uniform int uUseTaa;
 in vec2 vUv;
 out vec4 outColor;
 
-// Fast 5-tap Catmull-Rom bicubic history lookup (sharp, anti-ringing clamped).
-vec4 taaSampleHistoryCatmullRom(vec2 uv) {
-  vec2 texSize = 1.0 / max(uTexelSize, vec2(1e-6));
-  vec2 samplePos = uv * texSize;
-  vec2 tc = floor(samplePos - 0.5) + 0.5;
-  vec2 f = samplePos - tc;
-  vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
-  vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
-  vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
-  vec2 w3 = f * f * (-0.5 + 0.5 * f);
-  vec2 w12 = w1 + w2;
-  vec2 offset12 = w2 / max(w12, vec2(1e-6));
-  vec2 tc0 = (tc - 1.0) * uTexelSize;
-  vec2 tc3 = (tc + 2.0) * uTexelSize;
-  vec2 tc12 = (tc + offset12) * uTexelSize;
-  vec3 c =
-    texture(uTaaHistoryTex, clamp(vec2(tc12.x, tc0.y), vec2(0.0), vec2(1.0))).rgb * (w12.x * w0.y) +
-    texture(uTaaHistoryTex, clamp(vec2(tc0.x, tc12.y), vec2(0.0), vec2(1.0))).rgb * (w0.x * w12.y) +
-    texture(uTaaHistoryTex, clamp(vec2(tc12.x, tc12.y), vec2(0.0), vec2(1.0))).rgb * (w12.x * w12.y) +
-    texture(uTaaHistoryTex, clamp(vec2(tc3.x, tc12.y), vec2(0.0), vec2(1.0))).rgb * (w3.x * w12.y) +
-    texture(uTaaHistoryTex, clamp(vec2(tc12.x, tc3.y), vec2(0.0), vec2(1.0))).rgb * (w12.x * w3.y);
-  float wSum = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
-  float prevDepth = texture(uTaaHistoryTex, clamp(uv, vec2(0.0), vec2(1.0))).a;
-  return vec4(max(c / max(wSum, 1e-4), vec3(0.0)), prevDepth);
-}
-
 void main() {
-  vec2 currUv = clamp(vUv + uJitterUv, vec2(0.0), vec2(1.0));
+  vec2 currUv = vUv + uJitterUv;
   vec3 curr = max(texture(uSceneColorTex, currUv).rgb, vec3(0.0));
   float currDepth = texture(uDepthNormalTex, vUv).a;
   if (uUseTaa == 0 || uHistoryValid < 0.5) {
@@ -1049,7 +1028,7 @@ void main() {
   vec2 bestUv = vUv;
   float bestDepth = currDepth > 0.0 ? currDepth : 1e6;
   vec3 cy0 = ashfoxPostRgbToYCoCg(curr);
-  float kw0 = ashfoxPostKarisWeight(curr);
+  float kw0 = 1.0 / (1.0 + max(cy0.x, 0.0));
   vec3 m1 = cy0 * kw0;
   vec3 m2 = cy0 * cy0 * kw0;
   float wSum = kw0;
@@ -1058,10 +1037,10 @@ void main() {
 
   vec2 ofsX = vec2(uTexelSize.x, 0.0);
   vec2 ofsY = vec2(0.0, uTexelSize.y);
-  vec2 uv0 = clamp(vUv - ofsX, vec2(0.0), vec2(1.0));
-  vec2 uv1 = clamp(vUv + ofsX, vec2(0.0), vec2(1.0));
-  vec2 uv2 = clamp(vUv - ofsY, vec2(0.0), vec2(1.0));
-  vec2 uv3 = clamp(vUv + ofsY, vec2(0.0), vec2(1.0));
+  vec2 uv0 = vUv - ofsX;
+  vec2 uv1 = vUv + ofsX;
+  vec2 uv2 = vUv - ofsY;
+  vec2 uv3 = vUv + ofsY;
 
   float d0 = texture(uDepthNormalTex, uv0).a;
   if (d0 > 0.0 && d0 < bestDepth) { bestDepth = d0; bestUv = uv0; }
@@ -1072,15 +1051,15 @@ void main() {
   float d3 = texture(uDepthNormalTex, uv3).a;
   if (d3 > 0.0 && d3 < bestDepth) { bestDepth = d3; bestUv = uv3; }
 
-  vec3 c0 = max(texture(uSceneColorTex, clamp(currUv - ofsX, vec2(0.0), vec2(1.0))).rgb, vec3(0.0));
-  vec3 c1 = max(texture(uSceneColorTex, clamp(currUv + ofsX, vec2(0.0), vec2(1.0))).rgb, vec3(0.0));
-  vec3 c2 = max(texture(uSceneColorTex, clamp(currUv - ofsY, vec2(0.0), vec2(1.0))).rgb, vec3(0.0));
-  vec3 c3 = max(texture(uSceneColorTex, clamp(currUv + ofsY, vec2(0.0), vec2(1.0))).rgb, vec3(0.0));
+  vec3 c0 = max(texture(uSceneColorTex, currUv - ofsX).rgb, vec3(0.0));
+  vec3 c1 = max(texture(uSceneColorTex, currUv + ofsX).rgb, vec3(0.0));
+  vec3 c2 = max(texture(uSceneColorTex, currUv - ofsY).rgb, vec3(0.0));
+  vec3 c3 = max(texture(uSceneColorTex, currUv + ofsY).rgb, vec3(0.0));
 
-  vec3 y0 = ashfoxPostRgbToYCoCg(c0); float k0 = ashfoxPostKarisWeight(c0);
-  vec3 y1 = ashfoxPostRgbToYCoCg(c1); float k1 = ashfoxPostKarisWeight(c1);
-  vec3 y2 = ashfoxPostRgbToYCoCg(c2); float k2 = ashfoxPostKarisWeight(c2);
-  vec3 y3 = ashfoxPostRgbToYCoCg(c3); float k3 = ashfoxPostKarisWeight(c3);
+  vec3 y0 = ashfoxPostRgbToYCoCg(c0); float k0 = 1.0 / (1.0 + max(y0.x, 0.0));
+  vec3 y1 = ashfoxPostRgbToYCoCg(c1); float k1 = 1.0 / (1.0 + max(y1.x, 0.0));
+  vec3 y2 = ashfoxPostRgbToYCoCg(c2); float k2 = 1.0 / (1.0 + max(y2.x, 0.0));
+  vec3 y3 = ashfoxPostRgbToYCoCg(c3); float k3 = 1.0 / (1.0 + max(y3.x, 0.0));
 
   m1 += y0 * k0 + y1 * k1 + y2 * k2 + y3 * k3;
   m2 += y0 * y0 * k0 + y1 * y1 * k1 + y2 * y2 * k2 + y3 * y3 * k3;
@@ -1096,7 +1075,7 @@ void main() {
   vec4 vel = texture(uVelocityTex, bestUv);
   vec2 prevUv = vUv + vel.xy;
   int oob = (prevUv.x < 0.0 || prevUv.x > 1.0 || prevUv.y < 0.0 || prevUv.y > 1.0) ? 1 : 0;
-  vec4 hist = oob == 0 ? taaSampleHistoryCatmullRom(prevUv) : vec4(curr, currDepth);
+  vec4 hist = oob == 0 ? texture(uTaaHistoryTex, prevUv) : vec4(curr, currDepth);
   vec4 expState = texelFetch(uExposureTex, ivec2(0, 0), 0);
   float alpha = ashfoxPostTaaAlpha(
     uBaseAlpha,
