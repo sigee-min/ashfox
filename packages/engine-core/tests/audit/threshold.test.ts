@@ -344,4 +344,93 @@ for (let y = 24; y < 40; y += 1) {
     );
   }
 }
+
+// Nested resource and preview declarations inside a tile fail at their own spans without leaking.
+const assertNestedTileDiag = (
+  diag: {
+    readonly code: string;
+    readonly file: string;
+    readonly expected?: { readonly type?: string };
+    readonly actual?: string;
+    readonly location?: {
+      readonly file: string;
+      readonly line: number;
+      readonly column: number;
+      readonly span?: { readonly end: { readonly line: number; readonly column: number } };
+    };
+  },
+  file: string,
+  actual: string,
+  line: number,
+  column: number,
+  endLine: number,
+  endColumn: number,
+) => {
+  assert.equal(diag.code, 'sprite.syntax');
+  assert.equal(diag.file, file);
+  assert.equal(diag.expected?.type, 'tile layer or property');
+  assert.equal(diag.actual, actual);
+  assert.equal(diag.location?.file, file);
+  assert.equal(diag.location?.line, line);
+  assert.equal(diag.location?.column, column);
+  assert.equal(diag.location?.span?.end.line, endLine);
+  assert.equal(diag.location?.span?.end.column, endColumn);
+};
+const nestedTileSource =
+  `ashfox 1\n` +
+  `module demo {\n` +
+  `  export resource slate : material { ramp { mode = auto; base = #6a7078; preset = stone; } }\n` +
+  `  export resource grout : material { ramp { mode = auto; base = #e2c795; preset = warm; } }\n` +
+  `  export resource flower : tile {\n` +
+  `    resource hidden : tile {\n` +
+  `      roughness = 0.2;\n` +
+  `      fill base { material = slate; pattern voronoi { cells = 5; jitter = 0.6; edge_width = 1px; seed = 7; edge_material = grout; } }\n` +
+  `    }\n` +
+  `  }\n` +
+  `}`;
+const nestedTileFiles = new Map([
+  ['sprites/demo.ashfox', { path: 'sprites/demo.ashfox', source: nestedTileSource }],
+]);
+assert.throws(
+  () => parseSpriteSource(nestedTileSource, 'sprites/demo.ashfox'),
+  (error: unknown) => {
+    assert.ok(error instanceof SpriteInputError);
+    assertNestedTileDiag(error.diagnostics[0]!, 'sprites/demo.ashfox', 'resource', 6, 5, 9, 6);
+    return true;
+  },
+);
+assert.throws(
+  () => compileExportedModuleTile(nestedTileFiles, 'sprites/demo.ashfox', 'hidden'),
+  (error: unknown) => {
+    assert.ok(error instanceof SourceFailureError);
+    assertNestedTileDiag(error.diagnostics[0]!, 'sprites/demo.ashfox', 'resource', 6, 5, 9, 6);
+    return true;
+  },
+);
+for (const [body, actual, endColumn] of [
+  ['preview hero {}', 'preview', 62],
+  [
+    'resource secret_mat : material { ramp { mode = auto; base = #6a7078; preset = stone; } }',
+    'resource',
+    135,
+  ],
+  ['resource secret_mask : mask { size = (8px, 8px); }', 'resource', 97],
+  ['export resource hidden : tile { roughness = 0.2; }', 'export', 97],
+] as const) {
+  assert.throws(
+    () => parseTile(body),
+    (error: unknown) => {
+      assert.ok(error instanceof SpriteInputError);
+      assertNestedTileDiag(error.diagnostics[0]!, 'tile.ashfox', actual, 2, 47, 2, endColumn);
+      return true;
+    },
+    body,
+  );
+}
+const topPreviewSprite = parseSpriteSource(
+  `ashfox 1\nsprite demo { preview inspect { sheet = inspect; } }`,
+  'preview.ashfox',
+);
+assert.equal(topPreviewSprite.previews.length, 1);
+assert.equal(topPreviewSprite.previews[0]?.name, 'inspect');
 console.log('sprite and model audit threshold boundaries ok');

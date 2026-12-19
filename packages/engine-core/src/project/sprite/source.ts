@@ -256,30 +256,26 @@ const lowerBlock = (
   return record;
 };
 
-const lowerTileStmt = (
-  members: ParsedMembers,
-  stmt: AshfoxStatement,
-  draft: SpriteTileDraft,
-): void => {
+const lowerTileStmt = (file: string, stmt: AshfoxStatement, draft: SpriteTileDraft): void => {
   if (stmt.kind === 'assign') {
-    assertSimpleAssign(stmt, members.file, failSyntax);
+    assertSimpleAssign(stmt, file, failSyntax);
     if (TILE_OWNED_FIELDS.has(stmt.path)) {
-      failSyntax(members.file, stmt.span, `declaration-owned ${stmt.path}`, stmt.path);
+      failSyntax(file, stmt.span, `declaration-owned ${stmt.path}`, stmt.path);
     }
     if (stmt.path === 'canvas') {
       if (draft.canvas !== undefined) {
-        failSyntax(members.file, stmt.span, 'unique property canvas', 'canvas');
+        failSyntax(file, stmt.span, 'unique property canvas', 'canvas');
       }
-      draft.canvas = parseTileCanvas(stmt.value, members.file);
+      draft.canvas = parseTileCanvas(stmt.value, file);
       return;
     }
-    lowerAssign(stmt, draft.properties, members.file);
+    lowerAssign(stmt, draft.properties, file);
     return;
   }
   if (stmt.kind === 'named-block') {
     if (TILE_OWNED_FIELDS.has(stmt.blockKind) || stmt.blockKind === 'canvas') {
       failSyntax(
-        members.file,
+        file,
         stmt.span,
         stmt.blockKind === 'canvas'
           ? 'canvas = (width, height);'
@@ -287,18 +283,23 @@ const lowerTileStmt = (
         stmt.blockKind,
       );
     }
-    handleTopNamedBlock(
-      {
-        ...members,
-        kind: 'sprite',
-        layers: draft.layers,
-        item: draft.properties,
-      },
-      stmt,
-    );
+    if (SHAPE_KINDS.has(stmt.blockKind)) {
+      addShapeLayer(file, draft.layers, stmt);
+      return;
+    }
+    if (LAYER_OPS.has(stmt.blockKind)) {
+      addLayerBlock(file, draft.layers, stmt);
+      return;
+    }
+    failSyntax(file, stmt.span, 'tile layer or property', stmt.blockKind, [
+      ...SHAPE_KINDS,
+      ...LAYER_OPS,
+      'canvas',
+      ...Object.keys(spriteSchemas.tile.fields),
+    ]);
     return;
   }
-  failSyntax(members.file, stmt.span, 'tile layer or property', stmt.kind);
+  failSyntax(file, stmt.span, 'tile layer or property', stmt.kind);
 };
 
 const addExportedDecl = (members: ParsedMembers, decl: AshfoxNamedBlock): void => {
@@ -314,7 +315,7 @@ const addExportedDecl = (members: ParsedMembers, decl: AshfoxNamedBlock): void =
       return failSyntax(members.file, decl.span, 'unique tile declaration', name);
     }
     members.tiles[name] = lowerSpriteTileDecl(members.file, decl, (stmt, draft) =>
-      lowerTileStmt(members, stmt, draft),
+      lowerTileStmt(members.file, stmt, draft),
     );
     return;
   }
@@ -331,11 +332,15 @@ const addExportedDecl = (members: ParsedMembers, decl: AshfoxNamedBlock): void =
   else members.materials.push(entry);
 };
 
-const addShapeLayer = (members: ParsedMembers, stmt: AshfoxNamedBlock): void => {
-  if (!stmt.name) failSyntax(members.file, stmt.span, 'named shape layer', stmt.blockKind);
-  const body = lowerBlock(stmt.block, members.file);
+const addShapeLayer = (
+  file: string,
+  layers: Record<string, unknown>[],
+  stmt: AshfoxNamedBlock,
+): void => {
+  if (!stmt.name) failSyntax(file, stmt.span, 'named shape layer', stmt.blockKind);
+  const body = lowerBlock(stmt.block, file);
   if ('id' in body || 'op' in body) {
-    failSyntax(members.file, stmt.span, 'declaration-owned layer id and op', 'id/op');
+    failSyntax(file, stmt.span, 'declaration-owned layer id and op', 'id/op');
   }
   const shapeKeys = new Set(SHAPE_KEYS_BY_KIND[stmt.blockKind] ?? []);
   const shapeInput: Record<string, unknown> = {};
@@ -345,24 +350,28 @@ const addShapeLayer = (members: ParsedMembers, stmt: AshfoxNamedBlock): void => 
     else layerBody[k] = v;
   }
   const shape = normalizeShapeBlock(stmt.blockKind, shapeInput, (expected, actual) =>
-    failSyntax(members.file, stmt.span, expected, actual),
+    failSyntax(file, stmt.span, expected, actual),
   );
   deriveCylinderAxis(shape, layerBody);
   const layer = copySourceSpans(body, { id: stmt.name, op: 'shape', shape, ...layerBody });
-  noteSourceSpan(layer, '', members.file, stmt.span);
-  noteSourceSpan(layer, 'shape', members.file, stmt.span);
-  members.layers.push(layer);
+  noteSourceSpan(layer, '', file, stmt.span);
+  noteSourceSpan(layer, 'shape', file, stmt.span);
+  layers.push(layer);
 };
 
-const addLayerBlock = (members: ParsedMembers, stmt: AshfoxNamedBlock): void => {
-  if (!stmt.name) failSyntax(members.file, stmt.span, 'named layer', stmt.blockKind);
-  const body = lowerBlock(stmt.block, members.file);
+const addLayerBlock = (
+  file: string,
+  layers: Record<string, unknown>[],
+  stmt: AshfoxNamedBlock,
+): void => {
+  if (!stmt.name) failSyntax(file, stmt.span, 'named layer', stmt.blockKind);
+  const body = lowerBlock(stmt.block, file);
   if ('id' in body || 'op' in body) {
-    failSyntax(members.file, stmt.span, 'declaration-owned layer id and op', 'id/op');
+    failSyntax(file, stmt.span, 'declaration-owned layer id and op', 'id/op');
   }
   const layer = copySourceSpans(body, { id: stmt.name, op: stmt.blockKind, ...body });
-  noteSourceSpan(layer, '', members.file, stmt.span);
-  members.layers.push(layer);
+  noteSourceSpan(layer, '', file, stmt.span);
+  layers.push(layer);
 };
 
 const handleTopNamedBlock = (members: ParsedMembers, stmt: AshfoxNamedBlock): void => {
@@ -380,11 +389,11 @@ const handleTopNamedBlock = (members: ParsedMembers, stmt: AshfoxNamedBlock): vo
     return;
   }
   if (SHAPE_KINDS.has(stmt.blockKind)) {
-    addShapeLayer(members, stmt);
+    addShapeLayer(members.file, members.layers, stmt);
     return;
   }
   if (LAYER_OPS.has(stmt.blockKind)) {
-    addLayerBlock(members, stmt);
+    addLayerBlock(members.file, members.layers, stmt);
     return;
   }
   if (stmt.name !== null || Object.hasOwn(members.item, stmt.blockKind)) {
