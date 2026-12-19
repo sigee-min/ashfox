@@ -8,10 +8,13 @@ import type {
   AssetQualifiedName,
   AssetValueType,
 } from '../../../../project/program/asset/contract';
+import { isSlotField } from '../../../../project/program/asset/geometryKinds';
 import type { ProgramExpr } from '../../../../project/program/syntax/contract';
 import type { SourceSpan } from '../../../../project/source/contract';
 import type { WorkspaceCompilationFile } from '../../../../project/workspace/closure';
 import {
+  ASSET_BUDGET,
+  AssetBudgetAbort,
   createExactFrame,
   exactUnitVector,
   exactZeroUnitVector,
@@ -34,9 +37,10 @@ import {
   type TypedSurface,
   type TypedSurfaceContract,
 } from '../ir';
+import { isFillToneProperty } from '../textureRaster';
 import {
+  dottedExprName,
   evaluateAssetExpression,
-  type AssetNumberValue,
   type AssetScalarValueType,
   type AssetValue,
 } from '../value';
@@ -50,6 +54,11 @@ type ScopeIssue = (
   hint?: string,
   details?: DiagnosticDetails,
 ) => void;
+type FrameScope = {
+  readonly issue: ScopeIssue;
+  readonly fail: (...args: Parameters<ScopeIssue>) => null;
+  readonly eval: (expr: ProgramExpr, type: AssetValueType) => AssetValue | null;
+};
 
 export interface AssemblyEntry {
   readonly symbol: AssetSymbolId;
@@ -96,52 +105,16 @@ export interface AssemblyContext {
   readonly tables: HirTables;
 }
 
-export interface LowerScope {
-  readonly context: AssemblyContext;
-  readonly state: BuildState;
-  readonly path: string;
-  readonly tables: HirTables;
-  readonly issue: ScopeIssue;
-  readonly fail: (...args: Parameters<ScopeIssue>) => null;
-  readonly unique: (
-    seen: Set<string>,
-    id: string,
-    span: SourceSpan,
-    code: string,
-    msg: string,
-  ) => boolean;
-  readonly resolve: (name: AssetQualifiedName, expected?: AssetSymbolKind) => AssemblyEntry | null;
-  readonly resolveIn: <T>(
-    ref: AssetQualifiedName,
-    kind: AssetSymbolKind,
-    table: Readonly<Record<string, T>>,
-    missingMsg: string,
-  ) => Readonly<{ entry: AssemblyEntry; value: T }> | null;
-  readonly eval: (expr: ProgramExpr, type: AssetValueType) => AssetValue | null;
-  readonly num: (expr: ProgramExpr, type: AssetValueType) => AssetNumberValue | null;
-  readonly scalar: (expr: ProgramExpr, type: AssetValueType) => number | null;
-  readonly optScalar: (
-    prop: AssetPropertyDecl | undefined,
-    types: ScalarCandidates,
-  ) => number | undefined;
-  readonly vec3: (
-    expr: ProgramExpr,
-    type: Vec3Type,
-  ) => readonly [number, number, number] | undefined;
-  readonly frame: (
-    decl: AssetFrameDecl | null,
-    handedness: 'right' | 'left',
-    span: SourceSpan,
-    origin?: ProgramExpr | null,
-  ) => TypedFrame | null;
-}
-
 export type PropFieldSpec =
   | readonly [string, string, 'scalar', ScalarCandidates, number?]
   | readonly [string, string, 'vec3', Vec3Type, (readonly [number, number, number])?]
   | readonly [string, string, 'axis', ('x' | 'y' | 'z')?];
 
 export const EMPTY_ENV: ReadonlyMap<string, never> = new Map<string, never>();
+export const dupMsg =
+  (label: string, verb = 'declared') =>
+  (id: string) =>
+    `${label} "${id}" is ${verb} more than once.`;
 export const nameValue = (expr: ProgramExpr | undefined): string | null =>
   expr?.kind === 'name' ? expr.value : null;
 export const matchName = <T extends string>(
@@ -160,7 +133,7 @@ export const exactInt = (val: AssetValue | null, type?: AssetValueType): bigint 
 export const localSeg = (ref: AssetQualifiedName | null): string | null =>
   ref && ref.segments.length === 1 ? ref.segments[0]! : null;
 
-export const importedState = (
+const importedState = (
   states: ReadonlyMap<string, BuildState>,
   state: BuildState,
   head: string,
@@ -220,7 +193,7 @@ export const reportValueDiags = (
   for (const item of diagnostics) issue(path, overrideSpan ?? item.span, item.code, item.message);
 };
 
-export const evalConst = (
+const evalConst = (
   expr: ProgramExpr,
   type: AssetValueType,
   path: string,
@@ -239,19 +212,22 @@ export const uniqueSet = (seen: Set<string>, id: string, onDup: () => void): boo
 };
 
 const FRAME_FIELDS = new Set(['at', 'x_axis', 'y_axis', 'z_axis']);
-export const AXES = ['x', 'y', 'z'] as const;
-export const isAxis = (seg: string | undefined): seg is (typeof AXES)[number] =>
+const AXES = ['x', 'y', 'z'] as const;
+const isAxis = (seg: string | undefined): seg is (typeof AXES)[number] =>
   seg === 'x' || seg === 'y' || seg === 'z';
 
+const badFrame = (s: FrameScope, span: SourceSpan, msg: string) =>
+  s.fail(span, 'asset.invalid-frame', msg);
+
 const readFrameAxis = (
-  s: LowerScope,
+  s: FrameScope,
   expr: ProgramExpr | undefined,
   ownerSpan: SourceSpan,
 ): AssetSignedAxis | null => {
   if (expr?.kind !== 'vector' || expr.values.length !== 3)
-    return s.fail(
+    return badFrame(
+      s,
       expr?.span ?? ownerSpan,
-      'asset.invalid-frame',
       'Frame axes require exact three-component signed integer vectors.',
     );
   const values: AssetSignedCoordinate[] = [];
@@ -259,18 +235,14 @@ const readFrameAxis = (
     const n = exactInt(s.eval(comp, 'integer'), 'integer');
     const coord: AssetSignedCoordinate | null = n === -1n ? -1 : n === 0n ? 0 : n === 1n ? 1 : null;
     if (coord === null)
-      s.issue(
-        comp.span,
-        'asset.invalid-frame',
-        'Frame axes require exact coordinates from -1, 0, or 1.',
-      );
+      badFrame(s, comp.span, 'Frame axes require exact coordinates from -1, 0, or 1.');
     else values.push(coord);
   }
   return values.length === 3 ? ([values[0]!, values[1]!, values[2]!] as AssetSignedAxis) : null;
 };
 
 const readFrameOrigin = (
-  s: LowerScope,
+  s: FrameScope,
   expr: ProgramExpr | undefined,
 ): AssetExactUnitVector | null => {
   if (expr === undefined) return exactZeroUnitVector();
@@ -278,11 +250,11 @@ const readFrameOrigin = (
   return val === null
     ? null
     : (exactUnitVector(val) ??
-        s.fail(expr.span, 'asset.invalid-frame', 'Frame origin requires an exact vec3<unit>.'));
+        badFrame(s, expr.span, 'Frame origin requires an exact vec3<unit>.'));
 };
 
 const buildTypedFrame = (
-  s: LowerScope,
+  s: FrameScope,
   decl: AssetFrameDecl | null,
   explicitOrigin: ProgramExpr | null,
   required: boolean,
@@ -303,18 +275,10 @@ const buildTypedFrame = (
   const props = new Map<string, AssetFrameDecl['properties'][number]>();
   for (const prop of decl.properties) {
     if (props.has(prop.name))
-      s.issue(
-        prop.span,
-        'asset.duplicate-frame-field',
-        `Frame field "${prop.name}" is declared more than once.`,
-      );
+      s.issue(prop.span, 'asset.duplicate-frame-field', dupMsg('Frame field')(prop.name));
     else props.set(prop.name, prop);
     if (!FRAME_FIELDS.has(prop.name))
-      s.issue(
-        prop.span,
-        'asset.invalid-frame',
-        'Frames only accept at, x_axis, y_axis, and z_axis fields.',
-      );
+      badFrame(s, prop.span, 'Frames only accept at, x_axis, y_axis, and z_axis fields.');
   }
   if (explicitOrigin !== null && props.has('at'))
     return s.fail(
@@ -327,48 +291,70 @@ const buildTypedFrame = (
   if (!x || !y || !z || !o) return null;
   return (
     createExactFrame(o, x, y, z, handedness === 'right' ? 1 : -1) ??
-    s.fail(
+    badFrame(
+      s,
       decl.span,
-      'asset.invalid-frame',
       'Frame axes must be signed orthonormal axes with the declared handedness.',
     )
   );
 };
 
-export const createLowerScope = (context: AssemblyContext, state: BuildState): LowerScope => {
+export const createLowerScope = (context: AssemblyContext, state: BuildState) => {
   const { path } = state;
-  const issue: LowerScope['issue'] = (span, code, msg, hint, details) =>
+  const issue: ScopeIssue = (span, code, msg, hint, details) =>
     context.issue(path, span, code, msg, hint, details);
+  const fail = (...args: Parameters<ScopeIssue>): null => (issue(...args), null);
   const evalVal = (expr: ProgramExpr, type: AssetValueType) =>
     evalConst(expr, type, path, context.issue);
   const num = (expr: ProgramExpr, type: AssetValueType) => {
     const val = evalVal(expr, type);
     return val?.kind === 'number' ? val : null;
   };
-  const scope: LowerScope = {
+  const dup = (span: SourceSpan, code: string, label: string, id: string, verb?: string) =>
+    issue(span, code, dupMsg(label, verb)(id));
+  const frameScope: FrameScope = { issue, fail, eval: evalVal };
+  return {
     context,
     state,
     path,
     tables: context.tables,
     issue,
-    fail: (span, code, msg, hint, details) => (issue(span, code, msg, hint, details), null),
-    unique: (seen, id, span, code, msg) => uniqueSet(seen, id, () => issue(span, code, msg)),
-    resolve: (name, expected) => context.resolve(state, name, expected),
-    resolveIn: (ref, kind, table, missingMsg) => {
+    fail,
+    badProp: (span: SourceSpan, msg: string, details?: DiagnosticDetails) =>
+      fail(span, 'asset.invalid-property', msg, undefined, details),
+    dup,
+    unique: (seen: Set<string>, id: string, span: SourceSpan, code: string, msg: string) =>
+      uniqueSet(seen, id, () => issue(span, code, msg)),
+    uniqueDup: (
+      seen: Set<string>,
+      id: string,
+      span: SourceSpan,
+      code: string,
+      label: string,
+      verb?: string,
+    ) => uniqueSet(seen, id, () => dup(span, code, label, id, verb)),
+    resolve: (name: AssetQualifiedName, expected?: AssetSymbolKind) =>
+      context.resolve(state, name, expected),
+    resolveIn: <T>(
+      ref: AssetQualifiedName,
+      kind: AssetSymbolKind,
+      table: Readonly<Record<string, T>>,
+      missingMsg: string,
+    ): Readonly<{ entry: AssemblyEntry; value: T }> | null => {
       const entry = context.resolve(state, ref, kind);
       if (!entry) return null;
       const value = table[entry.symbol.key];
       return value !== undefined
         ? { entry, value }
-        : scope.fail(ref.span, 'asset.internal-reference', missingMsg);
+        : fail(ref.span, 'asset.internal-reference', missingMsg);
     },
     eval: evalVal,
     num,
-    scalar: (expr, type) => {
+    scalar: (expr: ProgramExpr, type: AssetValueType) => {
       const val = num(expr, type);
       return val ? toFloat(val) : null;
     },
-    optScalar: (prop, types) => {
+    optScalar: (prop: AssetPropertyDecl | undefined, types: ScalarCandidates) => {
       if (!prop) return undefined;
       let first: Parameters<AssetIssue> | undefined;
       for (const type of types) {
@@ -380,17 +366,22 @@ export const createLowerScope = (context: AssemblyContext, state: BuildState): L
       if (first) context.issue(...first);
       return undefined;
     },
-    vec3: (expr, type) => {
+    vec3: (expr: ProgramExpr, type: Vec3Type) => {
       const val = evalVal(expr, type);
       return val?.kind === 'vector' && val.values.length === 3
         ? ([toFloat(val.values[0]!), toFloat(val.values[1]!), toFloat(val.values[2]!)] as const)
         : undefined;
     },
-    frame: (decl, handedness, span, origin = null) =>
-      buildTypedFrame(scope, decl, origin, handedness === 'left', span, handedness),
+    frame: (
+      decl: AssetFrameDecl | null,
+      handedness: 'right' | 'left',
+      span: SourceSpan,
+      origin: ProgramExpr | null = null,
+    ) => buildTypedFrame(frameScope, decl, origin, handedness === 'left', span, handedness),
   };
-  return scope;
 };
+
+export type LowerScope = ReturnType<typeof createLowerScope>;
 
 export const readRigContract = (s: LowerScope, ref: AssetQualifiedName) =>
   s.resolveIn(
@@ -417,11 +408,7 @@ export const readProps = (
     else {
       const v = matchName(p?.value, AXES);
       if (p && v === null)
-        s.issue(
-          p.value.span,
-          'asset.invalid-property',
-          `Property "${spec[0]}" must be one of x, y, or z.`,
-        );
+        s.badProp(p.value.span, `Property "${spec[0]}" must be one of x, y, or z.`);
       else val = v ?? spec[3];
     }
     if (val !== undefined) out[spec[1]] = val;
@@ -433,12 +420,12 @@ export const collectRecord = <Item extends { readonly id: string; readonly span:
   s: LowerScope,
   items: readonly Item[],
   dupCode: string,
-  dupMsg: (id: string) => string,
+  dupLabel: string,
   build: (item: Item) => Out | null,
 ): Record<string, Out> => {
   const out = nullRecord<Out>();
   for (const item of items) {
-    if (out[item.id] !== undefined) s.issue(item.span, dupCode, dupMsg(item.id));
+    if (out[item.id] !== undefined) s.dup(item.span, dupCode, dupLabel, item.id);
     const built = build(item);
     if (built !== null) out[item.id] = built;
   }
@@ -451,4 +438,276 @@ export const sortedRecord = <T>(
   const out = nullRecord<T>();
   for (const [k, v] of [...entries].sort(([a], [b]) => compareText(a, b))) out[k] = v;
   return out;
+};
+
+// ── Design indexing, dependency evaluation & elaboration ─────────────────────────────────────
+
+interface DesignEvalState {
+  readonly states: ReadonlyMap<string, BuildState>;
+  readonly cached: Map<AssetDesignField, AssetValue | null>;
+  readonly active: Set<AssetDesignField>;
+  readonly issue: AssetIssue;
+  nodes: number;
+}
+
+const isRefExpr = (v: object): v is Extract<ProgramExpr, { kind: 'name' | 'member' }> => {
+  const kind = (v as { kind?: unknown }).kind;
+  return kind === 'name' || kind === 'member';
+};
+
+const designLiteral = (value: AssetValue, span: SourceSpan): ProgramExpr => {
+  if (value.kind === 'number')
+    return {
+      kind: 'number',
+      numerator: value.value.numerator,
+      denominator: value.value.denominator,
+      unit: value.value.unit,
+      rawUnit: value.value.unit,
+      text: '',
+      span,
+    };
+  if (value.kind === 'vector')
+    return { kind: 'vector', values: value.values.map((c) => designLiteral(c, span)), span };
+  return { kind: value.kind, value: value.value, span } as ProgramExpr;
+};
+
+const designLimit = (issue: AssetIssue, path: string, span: SourceSpan, msg: string): never => {
+  issue(path, span, 'asset.design-limit', msg);
+  throw new AssetBudgetAbort();
+};
+
+export const indexDesignDecl = (
+  file: WorkspaceCompilationFile,
+  decl: AssetDesignDecl,
+  budget: { fields: number },
+  issue: AssetIssue,
+): DesignOwner => {
+  const members = new Set<string>();
+  for (const m of [...decl.fields, ...decl.checks]) {
+    if (++budget.fields > ASSET_BUDGET.declarations)
+      designLimit(
+        issue,
+        file.identity.path,
+        m.span,
+        'Design fields and checks exceed the closure budget.',
+      );
+    uniqueSet(members, m.id, () =>
+      issue(
+        file.identity.path,
+        m.span,
+        'asset.design-duplicate-field',
+        `Design member "${m.id}" has multiple owners.`,
+      ),
+    );
+  }
+  return { file, declaration: decl, fields: new Map(decl.fields.map((f) => [f.id, f])) };
+};
+
+const resolveDesignRefExpr = (
+  state: DesignEvalState,
+  ownerState: BuildState,
+  expr: ProgramExpr,
+): ProgramExpr | null => {
+  const raw = dottedExprName(expr);
+  if (raw === null || !raw.includes('.')) return null;
+  const segments = raw.split('.');
+  const head = segments[0]!;
+  let owner = ownerState.designs.get(head);
+  let fieldIndex = 1;
+  const local = owner !== undefined;
+  let target: BuildState | undefined;
+  if (!local) {
+    target = importedState(state.states, ownerState, head);
+    if (target && ownerState.direct.has(head)) owner = target.designs.get(head);
+    else {
+      fieldIndex = 2;
+      owner =
+        segments.length === 2 && target?.symbols.has(segments[1]!)
+          ? undefined
+          : target?.designs.get(segments[1]!);
+    }
+  }
+  const refError = (msg: string) => (
+    state.issue(ownerState.path, expr.span, 'asset.design-reference', msg),
+    null
+  );
+  if (owner === undefined || (!local && !owner.declaration.exported)) {
+    const isSymbolOrAxis =
+      segments.length === 2 &&
+      (target?.symbols.has(segments[1]!) || (target === undefined && isAxis(segments[1])));
+    return !isSymbolOrAxis && segments.length > 1
+      ? refError(`Cannot resolve exported design reference "${raw}".`)
+      : null;
+  }
+  const field = owner.fields.get(segments[fieldIndex]!);
+  const suffix = segments.slice(fieldIndex + 1);
+  if (field === undefined || suffix.length > 1 || (suffix.length === 1 && !isAxis(suffix[0])))
+    return refError(
+      `Design reference "${raw}" must select one declared field and optional vector axis.`,
+    );
+  const value = evaluateDesignField(state, owner, field);
+  if (value === null) return null;
+  const axis = suffix[0];
+  if (!isAxis(axis)) return designLiteral(value, expr.span);
+  const idx = AXES.indexOf(axis);
+  if (value.kind !== 'vector' || value.values[idx] === undefined) {
+    state.issue(
+      ownerState.path,
+      expr.span,
+      'asset.design-axis',
+      `Design reference "${raw}" selects an unavailable vector axis.`,
+    );
+    return null;
+  }
+  return designLiteral(value.values[idx]!, expr.span);
+};
+
+const transformDesignValue = <T>(
+  state: DesignEvalState,
+  ownerState: BuildState,
+  input: T,
+  depth = 0,
+  scope?: unknown,
+  skipSlot = false,
+): T => {
+  if (++state.nodes > ASSET_BUDGET.treeNodes * 16 || depth > 128)
+    designLimit(
+      state.issue,
+      ownerState.path,
+      ownerState.file.unit.span,
+      'Design elaboration exceeds the semantic traversal budget.',
+    );
+  if (input === null || typeof input !== 'object') return input;
+  if (Array.isArray(input)) {
+    let out: unknown[] | null = null;
+    for (let i = 0; i < input.length; i += 1) {
+      const item = input[i];
+      if (
+        isFillToneProperty(scope, item) ||
+        (skipSlot &&
+          item !== null &&
+          typeof item === 'object' &&
+          (item as { kind?: unknown }).kind === 'geometry-property' &&
+          !isSlotField(String((item as { name?: unknown }).name)))
+      )
+        continue;
+      const next = transformDesignValue(state, ownerState, item, depth + 1);
+      if (next !== item) {
+        out ??= input.slice();
+        out[i] = next;
+      }
+    }
+    return (out ?? input) as T;
+  }
+  if (isRefExpr(input)) {
+    const replacement = resolveDesignRefExpr(state, ownerState, input);
+    if (replacement !== null) return replacement as T;
+  }
+  const rec = input as Record<string, unknown>;
+  let out: Record<string, unknown> | null = null;
+  const isSlot = rec.kind === 'geometry-block' && rec.keyword === 'expression_slot';
+  for (const key of Object.keys(rec)) {
+    if (key === 'span') continue;
+    const value = rec[key];
+    const next =
+      isSlot && key === 'statements' && Array.isArray(value)
+        ? transformDesignValue(state, ownerState, value, depth, undefined, true)
+        : transformDesignValue(state, ownerState, value, depth + 1, rec.kind);
+    if (next === value) continue;
+    out ??= { ...rec };
+    out[key] = next;
+  }
+  return (out ?? input) as T;
+};
+
+const evaluateDesignField = (
+  state: DesignEvalState,
+  owner: DesignOwner,
+  field: AssetDesignField,
+): AssetValue | null => {
+  if (state.cached.has(field)) return state.cached.get(field)!;
+  if (state.active.has(field)) {
+    state.issue(
+      owner.file.identity.path,
+      field.span,
+      'asset.design-cycle',
+      `Design field "${owner.declaration.id}.${field.id}" has a cyclic dependency.`,
+    );
+    return null;
+  }
+  if (state.active.size >= 128)
+    designLimit(
+      state.issue,
+      owner.file.identity.path,
+      field.span,
+      'Design dependency depth exceeds 128 fields.',
+    );
+  state.active.add(field);
+  const ownerState = state.states.get(owner.file.identity.key)!;
+  const value = evalConst(
+    transformDesignValue(state, ownerState, field.value),
+    field.type,
+    ownerState.path,
+    state.issue,
+  );
+  state.active.delete(field);
+  state.cached.set(field, value);
+  return value;
+};
+
+const elaborateModuleDecls = (ds: DesignEvalState, os: BuildState): void => {
+  for (const [id, entry] of os.symbols) {
+    const decl = entry.declaration;
+    if (decl.kind === 'component')
+      for (const b of [...decl.parameters, ...decl.ports])
+        if (os.designs.has(b.id) || os.imports.has(b.id))
+          ds.issue(
+            os.path,
+            b.span,
+            'asset.design-namespace',
+            `Component binding "${b.id}" conflicts with a design or import namespace.`,
+          );
+    const nextDecl = transformDesignValue(ds, os, decl);
+    if (nextDecl === decl) continue;
+    const nextEntry = { ...entry, declaration: nextDecl };
+    os.symbols.set(id, nextEntry);
+    if (nextDecl.exported) os.exports.set(id, nextEntry);
+  }
+};
+
+export const resolveClosureDesigns = (
+  states: ReadonlyMap<string, BuildState>,
+  issue: AssetIssue,
+): void => {
+  for (const os of states.values()) {
+    for (const item of os.file.unit.imports) {
+      if (item.binding !== 'direct') continue;
+      const target = importedState(states, os, item.alias);
+      if (
+        !target ||
+        (!target.exports.has(item.alias) &&
+          target.designs.get(item.alias)?.declaration.exported !== true)
+      )
+        issue(os.path, item.span, 'asset.unresolved-symbol', `Cannot import ${item.alias}.`);
+      if (os.symbols.has(item.alias) || os.designs.has(item.alias))
+        issue(os.path, item.span, 'asset.duplicate-symbol', `Import conflicts with ${item.alias}.`);
+    }
+  }
+  const ds: DesignEvalState = { states, cached: new Map(), active: new Set(), issue, nodes: 0 };
+  for (const os of states.values()) {
+    for (const owner of os.designs.values()) {
+      for (const field of owner.fields.values()) evaluateDesignField(ds, owner, field);
+      for (const check of owner.declaration.checks) {
+        const val = evalConst(transformDesignValue(ds, os, check.value), 'bool', os.path, ds.issue);
+        if (val?.kind === 'boolean' && !val.value)
+          ds.issue(
+            os.path,
+            check.span,
+            'asset.design-check',
+            `Design check "${owner.declaration.id}.${check.id}" failed.`,
+          );
+      }
+    }
+  }
+  for (const os of states.values()) elaborateModuleDecls(ds, os);
 };
