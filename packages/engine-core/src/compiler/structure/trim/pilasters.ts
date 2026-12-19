@@ -134,7 +134,7 @@ const emitPilasterSegment = (
     oz,
   };
   const downCap = y0 === 0 || trimSolid(t, cx, y0 - 1, cz) ? DIR_BIT.down : 0;
-  const upCap = y1 + 1 >= t.ctx.maxY || trimSolid(t, cx, y1 + 1, cz) ? DIR_BIT.up : 0;
+  const upCap = y1 + 1 < t.ctx.maxY && trimSolid(t, cx, y1 + 1, cz) ? DIR_BIT.up : 0;
   const isBase = y0 === room.from[1];
   const isTop = y1 === Math.min(room.to[1], t.ctx.maxY - 1);
   const shoeH = isBase

@@ -721,5 +721,169 @@ structure jamb_cut {
     assert.equal(wideQuads, 28, 'wide multi-word packed quad count');
     assert.deepEqual(axisRange(wide1.batches[0]!.positions, 0), [-35, 35]);
     assert.deepEqual(axisRange(wide1.batches[0]!.positions, 1), [0, 10]);
+
+    // Exposed corner pilaster tops must emit outward +Y caps at cut boundaries and room tops.
+    const makePilasterGrid = (coverY4: boolean): StructureGrid => {
+      const [w, h, d] = [5, 6, 5];
+      const voxels = new Int32Array(w * h * d);
+      const cell = (x: number, y: number, z: number) => (y * d + z) * w + x;
+      for (let y = 0; y <= 4; y += 1) {
+        for (let z = 1; z <= 3; z += 1) {
+          for (let x = 1; x <= 3; x += 1) {
+            if (x === 1 || x === 3 || z === 1 || z === 3) voxels[cell(x, y, z)] = wallState;
+          }
+        }
+      }
+      if (coverY4) {
+        for (const [x, z] of [
+          [0, 1],
+          [4, 1],
+          [0, 3],
+          [4, 3],
+        ] as const) {
+          voxels[cell(x, 4, z)] = wallState;
+        }
+      }
+      return {
+        ...jambProduct.grid,
+        id: coverY4 ? 'pilaster_5x6x5_covered' : 'pilaster_5x6x5',
+        size: [w, h, d],
+        voxels: publishReadonly(voxels),
+        customTags: new Array<string | null>(w * h * d).fill(null),
+        customPlacements: [],
+        floors: [],
+        rooms: [
+          {
+            name: 'box',
+            kind: 'living',
+            acousticSpace: jambProduct.grid.rooms[0]!.acousticSpace,
+            from: [1, 0, 1],
+            to: [3, 4, 3],
+            enclosed: true,
+          },
+        ],
+        openings: [],
+        sockets: [],
+      };
+    };
+    const pilasterLighting = { size: [5, 6, 5] as const, sky: new Uint8Array(5 * 6 * 5).fill(255) };
+    const bakePilaster = (grid: StructureGrid, cutawayY: number) =>
+      buildStructureBakedMesh(
+        jambProduct,
+        grid,
+        pilasterLighting,
+        {},
+        {
+          arch: 'dungeon',
+          cutawayY,
+          blockSettings: jambProduct.blockSettings,
+        },
+      );
+    const collectPilasterUpCaps = (mesh: StructureBakedMesh, targetY: number) => {
+      const caps: {
+        x0: number;
+        x1: number;
+        z0: number;
+        z1: number;
+        u0: number;
+        u1: number;
+        v0: number;
+        v1: number;
+      }[] = [];
+      for (const b of mesh.batches) {
+        for (let i = 0; i < b.indices.length; i += 3) {
+          const i0 = b.indices[i]!;
+          const i1 = b.indices[i + 1]!;
+          const i2 = b.indices[i + 2]!;
+          const p = (idx: number): [number, number, number] => [
+            b.positions[idx * 3]!,
+            b.positions[idx * 3 + 1]!,
+            b.positions[idx * 3 + 2]!,
+          ];
+          const [v0, v1, v2] = [p(i0), p(i1), p(i2)];
+          if (Math.abs(v0[1] - targetY) > 1e-4) continue;
+          if (Math.abs(v1[1] - targetY) > 1e-4 || Math.abs(v2[1] - targetY) > 1e-4) continue;
+          if (b.normals[i0 * 3 + 1]! < 0.99) continue;
+          const x0 = Math.min(v0[0], v1[0], v2[0]);
+          const x1 = Math.max(v0[0], v1[0], v2[0]);
+          const z0 = Math.min(v0[2], v1[2], v2[2]);
+          const z1 = Math.max(v0[2], v1[2], v2[2]);
+          if (x0 >= -1.5 - 1e-4 && x1 <= 1.5 + 1e-4 && z0 >= -1.5 - 1e-4 && z1 <= 1.5 + 1e-4) {
+            continue;
+          }
+          const midX = (x0 + x1) / 2;
+          const midZ = (z0 + z1) / 2;
+          if (Math.abs(midX) < 1.18 || Math.abs(midZ) < 1.18) continue;
+          const crossY = (v1[2] - v0[2]) * (v2[0] - v0[0]) - (v1[0] - v0[0]) * (v2[2] - v0[2]);
+          assert.ok(crossY > 0, `expected outward +Y pilaster winding, got crossY=${crossY}`);
+          caps.push({
+            x0: Math.round(x0 * 1e4) / 1e4,
+            x1: Math.round(x1 * 1e4) / 1e4,
+            z0: Math.round(z0 * 1e4) / 1e4,
+            z1: Math.round(z1 * 1e4) / 1e4,
+            u0: Math.round(Math.min(b.uvs[i0 * 2]!, b.uvs[i1 * 2]!, b.uvs[i2 * 2]!) * 1e4) / 1e4,
+            u1: Math.round(Math.max(b.uvs[i0 * 2]!, b.uvs[i1 * 2]!, b.uvs[i2 * 2]!) * 1e4) / 1e4,
+            v0:
+              Math.round(
+                Math.min(b.uvs[i0 * 2 + 1]!, b.uvs[i1 * 2 + 1]!, b.uvs[i2 * 2 + 1]!) * 1e4,
+              ) / 1e4,
+            v1:
+              Math.round(
+                Math.max(b.uvs[i0 * 2 + 1]!, b.uvs[i1 * 2 + 1]!, b.uvs[i2 * 2 + 1]!) * 1e4,
+              ) / 1e4,
+          });
+        }
+      }
+      return caps.sort((a, b) => a.x0 - b.x0 || a.z0 - b.z0 || a.u0 - b.u0 || a.v0 - b.v0);
+    };
+    const expectedPilasterRects: readonly [number, number, number, number][] = [
+      [-1.6625, -1.5, -1.6625, -1.1875],
+      [-1.6625, -1.5, 1.1875, 1.6625],
+      [-1.5, -1.1875, -1.6625, -1.5],
+      [-1.5, -1.1875, 1.5, 1.6625],
+      [1.1875, 1.5, -1.6625, -1.5],
+      [1.1875, 1.5, 1.5, 1.6625],
+      [1.5, 1.6625, -1.6625, -1.1875],
+      [1.5, 1.6625, 1.1875, 1.6625],
+    ];
+    const assertPilasterCaps = (caps: ReturnType<typeof collectPilasterUpCaps>, label: string) => {
+      assert.equal(caps.length, 16, `${label}: expected 2 triangles per pilaster strip (8 strips)`);
+      const byRect = new Map<string, number>();
+      for (const c of caps) {
+        const key = `${c.x0},${c.x1},${c.z0},${c.z1}`;
+        byRect.set(key, (byRect.get(key) ?? 0) + 1);
+      }
+      assert.deepEqual(
+        [...byRect.keys()].sort(),
+        expectedPilasterRects.map((r) => r.join(',')).sort(),
+        `${label}: exact capital strip footprints`,
+      );
+      for (const [key, count] of byRect) {
+        assert.equal(count, 2, `${label}: no duplicate caps for ${key}`);
+      }
+    };
+    const pilasterGrid = makePilasterGrid(false);
+    const pilasterCut3 = collectPilasterUpCaps(bakePilaster(pilasterGrid, 3), 3);
+    const pilasterCut5 = collectPilasterUpCaps(bakePilaster(pilasterGrid, 5), 5);
+    const pilasterUncut6 = collectPilasterUpCaps(bakePilaster(pilasterGrid, 6), 5);
+    assertPilasterCaps(pilasterCut3, 'pilaster cutaway maxY=3');
+    assertPilasterCaps(pilasterCut5, 'pilaster cutaway maxY=5');
+    assert.deepEqual(pilasterCut5, pilasterUncut6, 'maxY=5 matches maxY=6 with air row above');
+
+    const coveredPilasterGrid = makePilasterGrid(true);
+    assert.equal(
+      collectPilasterUpCaps(bakePilaster(coveredPilasterGrid, 6), 4).length,
+      0,
+      'covered pilaster join stays hidden when y=4 is in range',
+    );
+    assert.equal(
+      collectPilasterUpCaps(bakePilaster(coveredPilasterGrid, 5), 4).length,
+      0,
+      'covered pilaster join stays hidden at maxY=5',
+    );
+    assertPilasterCaps(
+      collectPilasterUpCaps(bakePilaster(coveredPilasterGrid, 4), 4),
+      'pilaster cutaway maxY=4 exposes covered join',
+    );
   })(),
 );
