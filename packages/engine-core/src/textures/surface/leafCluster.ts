@@ -52,6 +52,36 @@ const sampleRamp = (ramp: readonly RgbBytes[], t: number): RgbBytes => {
   ];
 };
 
+const writeTexelRgb = (
+  c: LeafCanvas,
+  idx: number,
+  r: number,
+  g: number,
+  b: number,
+  depth: number,
+  ao: number,
+  rough: number,
+  nx: number,
+  ny: number,
+  nz: number,
+): void => {
+  const len = Math.hypot(nx, ny, nz) || 1;
+  const o4 = idx * 4;
+  c.rgba[o4] = r;
+  c.rgba[o4 + 1] = g;
+  c.rgba[o4 + 2] = b;
+  c.rgba[o4 + 3] = 255;
+  c.zBuf[idx] = depth;
+  c.height[idx] = depth;
+  c.ao[idx] = ao < 0 ? 0 : ao > 1 ? 1 : ao;
+  c.roughness[idx] = rough < 0 ? 0 : rough > 1 ? 1 : rough;
+  const o3 = idx * 3;
+  c.normals[o3] = nx / len;
+  c.normals[o3 + 1] = ny / len;
+  const nzz = nz / len;
+  c.normals[o3 + 2] = nzz > 0.35 ? nzz : 0.35;
+};
+
 const writeTexel = (
   c: LeafCanvas,
   idx: number,
@@ -62,20 +92,7 @@ const writeTexel = (
   nx: number,
   ny: number,
   nz: number,
-): void => {
-  const len = Math.hypot(nx, ny, nz) || 1;
-  c.rgba[idx * 4] = rgb[0];
-  c.rgba[idx * 4 + 1] = rgb[1];
-  c.rgba[idx * 4 + 2] = rgb[2];
-  c.rgba[idx * 4 + 3] = 255;
-  c.zBuf[idx] = depth;
-  c.height[idx] = depth;
-  c.ao[idx] = clamp01(ao);
-  c.roughness[idx] = clamp01(rough);
-  c.normals[idx * 3] = nx / len;
-  c.normals[idx * 3 + 1] = ny / len;
-  c.normals[idx * 3 + 2] = Math.max(0.35, nz / len);
-};
+): void => writeTexelRgb(c, idx, rgb[0], rgb[1], rgb[2], depth, ao, rough, nx, ny, nz);
 
 const BLADE_DIMS: Readonly<Record<string, readonly [number, number]>> = {
   ovate: [0.92, 0.62],
@@ -319,38 +336,58 @@ const paintBladeRaster = (
   const maxX = Math.min(size - 1 - margin, Math.ceil(cx + reach));
   const minY = Math.max(margin, Math.floor(cy - reach));
   const maxY = Math.min(size - 1 - margin, Math.ceil(cy + reach));
+  const invLength = 1 / length;
+  const invHalfWidth = 2 / width;
+  const rBase = cluster.roughness.base;
+  const rFromH = cluster.roughness.from_height;
+  const isBlossom = shape === 'blossom' && accentRamp.length >= 3;
+  const accent2 = isBlossom ? accentRamp[2]! : undefined;
+  const rampMax = ramp.length - 1;
+  const rampLoMax = ramp.length - 2;
+  const shadeBase = shade * 0.76;
+  const hit = { inside: false, edge: 0, cross: 0, along: 0, vein: 0 };
   for (let y = minY; y <= maxY; y += 1) {
+    const dy = y - cy;
+    const rowOff = y * size;
+    const uBase = dy * sin * invLength + 0.14;
+    const vBase = dy * cos * invHalfWidth;
     for (let x = minX; x <= maxX; x += 1) {
       const dx = x - cx;
-      const dy = y - cy;
-      const hit = sampleLeafBlade(
-        shape,
-        (dx * cos + dy * sin) / length + 0.14,
-        (-dx * sin + dy * cos) / (width * 0.5),
-      );
+      sampleLeafBlade(shape, dx * cos * invLength + uBase, -dx * sin * invHalfWidth + vBase, hit);
       if (!hit.inside) continue;
-      const idx = y * size + x;
+      const idx = rowOff + x;
       const prevZ = c.zBuf[idx]!;
       const localDepth = clamp01(depth + hit.edge * 0.055 + hit.vein * 0.025);
       if (prevZ >= localDepth) continue;
       const overlapDark = prevZ >= 0 ? 0.94 : 1;
-      const baseRgb =
-        shape === 'blossom' && hit.edge > 0.74 && accentRamp.length >= 3
-          ? accentRamp[2]!
-          : sampleRamp(ramp, clamp01(shade * 0.76 + hit.along * 0.18 + hit.vein * 0.14));
+      let r: number;
+      let g: number;
+      let b: number;
+      if (isBlossom && hit.edge > 0.74) {
+        r = accent2![0];
+        g = accent2![1];
+        b = accent2![2];
+      } else {
+        const t = clamp01(shadeBase + hit.along * 0.18 + hit.vein * 0.14) * rampMax;
+        const lo = Math.min(Math.floor(t), rampLoMax);
+        const f = t - lo;
+        const ra = ramp[lo]!;
+        const rb = ramp[lo + 1]!;
+        r = clampByte(ra[0] + (rb[0] - ra[0]) * f);
+        g = clampByte(ra[1] + (rb[1] - ra[1]) * f);
+        b = clampByte(ra[2] + (rb[2] - ra[2]) * f);
+      }
       const cupX = hit.cross * 0.42;
       const cupY = (hit.along - 0.5) * 0.2 + hit.vein * 0.2;
-      writeTexel(
+      writeTexelRgb(
         c,
         idx,
-        [
-          clampByte(baseRgb[0] * overlapDark),
-          clampByte(baseRgb[1] * overlapDark),
-          clampByte(baseRgb[2] * overlapDark),
-        ],
+        clampByte(r * overlapDark),
+        clampByte(g * overlapDark),
+        clampByte(b * overlapDark),
         localDepth,
         0.56 + 0.4 * localDepth - (prevZ >= 0 ? 0.06 : 0),
-        cluster.roughness.base + cluster.roughness.from_height * localDepth + hit.vein * 0.04,
+        rBase + rFromH * localDepth + hit.vein * 0.04,
         tiltX + cupX * -sin + cupY * cos,
         -(tiltY + cupX * cos + cupY * sin),
         0.86,
