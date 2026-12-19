@@ -1,6 +1,6 @@
 import { CURVE_KINDS } from '../../../animation/contract';
 import type { TransformChannelProperty } from '../../../model/motion';
-import type { ProgramExpr } from '../syntax/shared';
+import type { ProgramExpr, ProgramProperty } from '../syntax/shared';
 import type { SourceDiagnostic, SourceSpan } from '../../source/contract';
 
 export type { AssetQualifiedName } from '../syntax/shared';
@@ -66,9 +66,4 @@ export interface AssetFrameDecl {
   readonly span: SourceSpan;
 }
 
-export interface AssetPropertyDecl {
-  readonly kind: 'property';
-  readonly name: string;
-  readonly value: ProgramExpr;
-  readonly span: SourceSpan;
-}
+export type AssetPropertyDecl = ProgramProperty;
