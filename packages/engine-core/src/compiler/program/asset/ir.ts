@@ -61,6 +61,7 @@ export const ASSET_BUDGET = Object.freeze({
   treeNodes: 16384,
   motionFps: 240,
   motionFrames: 300,
+  motionKeys: 65_536,
   motionJointSamples: 65_536,
 });
 
@@ -735,18 +736,6 @@ export type AssetHirResult =
   | Readonly<{ ok: true; hir: TypedAssetHir }>
   | Readonly<{ ok: false; diagnostics: readonly AssetDiagnostic[] }>;
 
-export type InstantiatedBone = JointBinding &
-  Readonly<{
-    id: string;
-    semanticJoint: string;
-    parentId: string | null;
-    parentRestFrame: AssetExactFrame;
-    channels?: readonly AssetMotionChannel[];
-    mirror?: string | null;
-    limits?: JointLimits | null;
-    sourcePath: string;
-    span: SourceSpan;
-  }>;
 export type InstantiatedGeometryProperty = Readonly<{
   name: string;
   value: AssetValue;
@@ -778,21 +767,12 @@ export type InstantiatedGeometryNode = Readonly<{
   sourcePath: string;
   span: SourceSpan;
 }>;
-export type InstantiatedSocketEndpoint = Readonly<{
-  port: string;
-  geometryBoneId: string;
-  frame: AssetExactFrame;
-  contract: AssetSymbolId;
-  sourcePath: string;
-  span: SourceSpan;
-}>;
 export type InstantiatedComponentInstance = Readonly<{
   id: string;
   component: AssetSymbolId;
   placementAuthority: 'rig' | 'socket';
   placement: AssetExactFrame;
   parameters: Readonly<Record<string, AssetValue>>;
-  socketEndpoints: readonly InstantiatedSocketEndpoint[];
   geometry: readonly InstantiatedGeometryNode[];
   sourcePath: string;
   span: SourceSpan;
@@ -816,12 +796,6 @@ export type InstantiatedSocketConnection = Readonly<{
   parentPlacement: AssetExactFrame;
   span: SourceSpan;
 }>;
-export type AssetBudgetDimension =
-  'instances' | 'bones' | 'nodes' | 'faces' | 'motionKeys' | 'diagnostics';
-export type AssetBudgetLedger = Readonly<{
-  limits: Readonly<Record<AssetBudgetDimension, number>>;
-  used: Readonly<Record<AssetBudgetDimension, number>>;
-}>;
 export type InstantiatedAssetIr = Readonly<{
   asset: AssetSymbolId;
   settings: Readonly<{
@@ -833,26 +807,13 @@ export type InstantiatedAssetIr = Readonly<{
   }>;
   rig: AssetSymbolId;
   skeleton: AssetSymbolId;
-  bones: readonly InstantiatedBone[];
-  chains?: Readonly<Record<string, TypedRigChain>>;
-  ikLimbs?: Readonly<Record<string, TypedRigIkLimb>>;
-  anchors?: Readonly<Record<string, TypedRigAnchor>>;
-  rigSockets?: readonly Readonly<{
-    role?: SocketRole;
-    id: string;
-    contract: string;
-    joint: string;
-    origin: readonly [number, number, number];
-    xAxis: readonly [number, number, number];
-    upAxis: readonly [number, number, number];
-    zAxis: readonly [number, number, number];
-  }>[];
+  boneLayouts: ReadonlyMap<string, AssetExactFrame>;
   instances: readonly InstantiatedComponentInstance[];
   surfaces: readonly InstantiatedSurfaceBinding[];
   connections: readonly InstantiatedSocketConnection[];
   motions: readonly (TypedMotion & { readonly sourcePath: string })[];
   hitzones?: readonly TypedHitZone[];
-  budget: AssetBudgetLedger;
+  motionKeysUsed: number;
 }>;
 export type AssetInstantiationResult =
   | Readonly<{ ok: true; ir: InstantiatedAssetIr }>

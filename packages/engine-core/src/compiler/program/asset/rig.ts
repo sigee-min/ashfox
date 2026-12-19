@@ -52,19 +52,18 @@ import { sha256Digest } from '../../../provenance/digest';
 import {
   ASSET_BUDGET,
   compareDiagnostics,
-  composeAssetFrames,
   exactCompare,
-  identityTypedFrame,
   lowerAssetFrameToBoneTransform,
-  resolveChain,
   type AssetExactFrame,
   type InstantiatedAssetIr,
-  type InstantiatedBone,
+  type TypedAssetHir,
   type TypedExpressionEntry,
   type TypedMotion,
   type TypedMotionExpression,
   type TypedMotionKey,
   type TypedMotionTrack,
+  type TypedRigContract,
+  type TypedSkeleton,
 } from './ir';
 import {
   NUMBER_BOUNDARY,
@@ -180,41 +179,21 @@ const keyVector = (
 
 // ── Bone lowering ────────────────────────────────────────────────────────────────────────────
 
-export interface BoneIndex {
-  readonly byId: ReadonlyMap<string, InstantiatedBone>;
-  readonly semanticToId: ReadonlyMap<string, string>;
-}
-
-const lowerBones = (bones: readonly InstantiatedBone[], diagnostics: AssetDiagnostic[]) => {
-  const byId = new Map(bones.map((b) => [b.id, b]));
-  const semanticToId = new Map(bones.map((b) => [b.semanticJoint, b.id]));
-  const parents = new Map<string, string | null>(
-    bones.map((b) => [
-      b.id,
-      b.parentId === null
-        ? null
-        : (semanticToId.get(b.parentId) ?? byId.get(b.parentId)?.id ?? null),
-    ]),
-  );
-  const cache = new Map<string, AssetExactFrame | null>();
+const lowerBones = (
+  rig: TypedRigContract,
+  skeleton: TypedSkeleton,
+  boneLayouts: ReadonlyMap<string, AssetExactFrame>,
+  rigPath: string,
+  diagnostics: AssetDiagnostic[],
+) => {
   const lowered: BoneNode[] = [];
-  for (const id of [...byId.keys()].sort(compareText)) {
-    const bone = byId.get(id)!;
-    const layout = resolveChain(
-      id,
-      cache,
-      (cur) => parents.get(cur),
-      identityTypedFrame,
-      (next, parent) =>
-        composeAssetFrames(
-          { ...identityTypedFrame(), origin: parent.origin },
-          byId.get(next)!.parentRestFrame,
-        ),
-    );
+  for (const id of Object.keys(rig.joints).sort(compareText)) {
+    const joint = rig.joints[id]!;
+    const layout = boneLayouts.get(id);
     if (!layout) {
       addIssue(
         diagnostics,
-        { path: bone.sourcePath, span: bone.span },
+        { path: rigPath, span: joint.span },
         'asset.invalid-rest-frame',
         `Bone "${id}" has an invalid parent-relative rest frame.`,
       );
@@ -224,18 +203,20 @@ const lowerBones = (bones: readonly InstantiatedBone[], diagnostics: AssetDiagno
     if (!transform) {
       addIssue(
         diagnostics,
-        { path: bone.sourcePath, span: bone.span },
+        { path: rigPath, span: joint.span },
         'asset.invalid-rest-frame',
-        `Bone "${bone.semanticJoint}" has no canonical transform.`,
+        `Bone "${id}" has no canonical transform.`,
       );
       continue;
     }
-    const f = bone.parentRestFrame;
+    const f = skeleton.binds[id]!;
+    const parentId =
+      joint.parent !== null && rig.joints[joint.parent] !== undefined ? joint.parent : null;
     const node: BoneNode = {
-      id: bone.id as EntityId,
+      id: id as EntityId,
       kind: 'bone',
-      name: bone.semanticJoint,
-      parentId: (parents.get(id) ?? null) as EntityId | null,
+      name: id,
+      parentId: parentId as EntityId | null,
       transform,
       visible: true,
       canonicalFrame: freeze({
@@ -250,14 +231,12 @@ const lowerBones = (bones: readonly InstantiatedBone[], diagnostics: AssetDiagno
     sealCanonicalBoneFrame(node);
     lowered.push(node);
   }
-  lowered.sort((a, b) => compareText(a.id, b.id));
   return {
     bones: lowered,
     roots: lowered
       .filter((b) => b.parentId === null)
       .map((b) => b.id)
       .sort(compareText),
-    index: { byId, semanticToId } as BoneIndex,
   };
 };
 
@@ -481,12 +460,12 @@ export const validateMotionExpressionRefs = (
 };
 
 export const planMotionExpressions = (
-  budget: InstantiatedAssetIr['budget'],
+  motionKeysUsed: number,
   slots: ExpressionSlots,
   animations: Readonly<Record<string, AnimationClip>>,
   schedules: Readonly<Record<string, readonly LocatedExpression[]>>,
 ) => {
-  let remaining = budget.limits.motionKeys - budget.used.motionKeys;
+  let remaining = ASSET_BUDGET.motionKeys - motionKeysUsed;
   const plans = new Map<string, ExpressionPlan>();
   for (const [id, specs] of Object.entries(schedules)) {
     const plan = planExpressionChannels(
@@ -515,7 +494,7 @@ export const planMotionExpressions = (
 // ── Static channel lowering ──────────────────────────────────────────────────────────────────
 
 interface RigMotionCtx {
-  readonly semanticToId: ReadonlyMap<string, string>;
+  readonly rig: TypedRigContract;
   readonly seenIds: Map<string, string>;
   readonly diagnostics: AssetDiagnostic[];
   readonly loc: Location;
@@ -535,7 +514,9 @@ const lowerStaticChannel = (
 ): TransformChannel | null => {
   const loc: Location = { path: c.loc.path, span: channel.span };
   const target =
-    typeof channel.target === 'string' ? c.semanticToId.get(channel.target) : undefined;
+    typeof channel.target === 'string' && c.rig.joints[channel.target] !== undefined
+      ? channel.target
+      : undefined;
   if (target === undefined)
     return (
       addIssue(
@@ -723,9 +704,8 @@ const toLayerSpec = (
 });
 
 const buildRigSpec = (
-  ir: InstantiatedAssetIr,
+  rig: TypedRigContract,
   bones: readonly BoneNode[],
-  semanticToId: ReadonlyMap<string, string>,
   motion: TypedMotion,
   duration: number,
 ): RigSpec => {
@@ -745,28 +725,30 @@ const buildRigSpec = (
         if (id !== null) candidates.add(id);
       }
   return {
-    joints: ir.bones.map((bone): RigJoint => {
-      const nodeId = semanticToId.get(bone.semanticJoint);
-      const node = nodeId ? nodeById.get(nodeId) : undefined;
-      const parentNode = node?.parentId ? nodeById.get(node.parentId) : undefined;
-      const [p, pp] = [
-        node?.transform.pivot ?? [0, 0, 0],
-        parentNode?.transform.pivot ?? [0, 0, 0],
-      ];
-      return {
-        id: bone.semanticJoint,
-        parentId: bone.parentId,
-        ...jointBinding(bone),
-        channels: bone.channels?.length ? bone.channels : ['rotation', 'scale'],
-        restPosition: [p[0] - pp[0], p[1] - pp[1], p[2] - pp[2]],
-        restRotation: quatFromEulerXyzDeg(node?.transform.rotation ?? [0, 0, 0]),
-        restScale: node?.transform.scale ?? [1, 1, 1],
-        ...(bone.mirror ? { mirror: bone.mirror } : {}),
-        ...(bone.limits ? { limits: bone.limits } : {}),
-      };
-    }),
-    chains: Object.values(ir.chains ?? {}).map((c) => ({ id: c.id, joints: c.joints })),
-    ikLimbs: Object.values(ir.ikLimbs ?? {})
+    joints: Object.keys(rig.joints)
+      .sort(compareText)
+      .map((id): RigJoint => {
+        const joint = rig.joints[id]!;
+        const node = nodeById.get(id);
+        const parentNode = node?.parentId ? nodeById.get(node.parentId) : undefined;
+        const [p, pp] = [
+          node?.transform.pivot ?? [0, 0, 0],
+          parentNode?.transform.pivot ?? [0, 0, 0],
+        ];
+        return {
+          id,
+          parentId: joint.parent,
+          ...jointBinding(joint),
+          channels: joint.channels.length ? joint.channels : ['rotation', 'scale'],
+          restPosition: [p[0] - pp[0], p[1] - pp[1], p[2] - pp[2]],
+          restRotation: quatFromEulerXyzDeg(node?.transform.rotation ?? [0, 0, 0]),
+          restScale: node?.transform.scale ?? [1, 1, 1],
+          ...(joint.mirror ? { mirror: joint.mirror } : {}),
+          ...(joint.limits ? { limits: joint.limits } : {}),
+        };
+      }),
+    chains: Object.values(rig.chains).map((c) => ({ id: c.id, joints: c.joints })),
+    ikLimbs: Object.values(rig.ikLimbs)
       .filter((ik) => candidates.has(ik.id))
       .map((ik) => ({
         id: ik.id,
@@ -832,7 +814,7 @@ const lowerBakedChannel = (
   joint: RigJoint,
   symbolKey: string,
 ): TransformChannel | null => {
-  const targetId = c.semanticToId.get(baked.jointId);
+  const targetId = c.rig.joints[baked.jointId] !== undefined ? baked.jointId : undefined;
   if (targetId === undefined || baked.keys.length === 0) return null;
   const channelOwner = `${symbolKey}\u0000${baked.jointId}\u0000${baked.property}`;
   const channelId = hashId('channel', channelOwner);
@@ -946,13 +928,12 @@ const collectBakedChannels = (
 
 const bakeMotion = (
   c: RigMotionCtx,
-  ir: InstantiatedAssetIr,
   bones: readonly BoneNode[],
   motion: TypedMotion,
   clipId: string,
   timing: MotionTiming,
 ): AnimationClip | null => {
-  const rigSpec = buildRigSpec(ir, bones, c.semanticToId, motion, timing.duration);
+  const rigSpec = buildRigSpec(c.rig, bones, motion, timing.duration);
   const clipSpec: ClipSpec = {
     id: clipId,
     name: motion.symbol.name,
@@ -1002,7 +983,6 @@ const bakeMotion = (
 type CanonicalRigLoweringResult =
   | Readonly<{
       ok: true;
-      boneIndex: BoneIndex;
       bones: readonly BoneNode[];
       motionPurposes: Readonly<Record<string, MotionPurpose>>;
       solverBones: readonly BoneNode[];
@@ -1014,7 +994,6 @@ type CanonicalRigLoweringResult =
 
 const lowerSingleMotion = (
   c: RigMotionCtx,
-  ir: InstantiatedAssetIr,
   bones: readonly BoneNode[],
   motion: InstantiatedAssetIr['motions'][number],
   expressionSpecsByClipId: Record<string, readonly LocatedExpression[]>,
@@ -1050,7 +1029,7 @@ const lowerSingleMotion = (
   if (exprSpecs.length > 0) expressionSpecsByClipId[clipId] = exprSpecs;
   let clip: AnimationClip | null;
   if (shouldUseMotionBake(motion)) {
-    clip = bakeMotion(c, ir, bones, motion, clipId, timing);
+    clip = bakeMotion(c, bones, motion, clipId, timing);
   } else {
     const channels = lowerStaticChannels(c, motion, timing);
     clip =
@@ -1068,15 +1047,21 @@ const lowerSingleMotion = (
   }
 };
 
-export const lowerAssetRigAndMotions = (ir: InstantiatedAssetIr): CanonicalRigLoweringResult => {
+export const lowerAssetRigAndMotions = (
+  hir: TypedAssetHir,
+  ir: InstantiatedAssetIr,
+): CanonicalRigLoweringResult => {
   const diagnostics: AssetDiagnostic[] = [];
   const failed = (): CanonicalRigLoweringResult =>
     deepFreeze({ ok: false, diagnostics: [...diagnostics].sort(compareDiagnostics) });
+  const skeleton = hir.skeletons[ir.skeleton.key]!;
+  const rig = hir.rigs[ir.rig.key]!;
+  const rigPath = hir.modules[rig.symbol.modulePath]?.path ?? hir.rootPath;
   try {
-    const plan = lowerBones(ir.bones, diagnostics);
+    const plan = lowerBones(rig, skeleton, ir.boneLayouts, rigPath, diagnostics);
     const solverBones = plan.bones.map((b) => ({
       ...b,
-      ...jointBinding(plan.index.byId.get(b.id)!),
+      ...jointBinding(rig.joints[b.id]!),
     }));
     const seenIds = new Map<string, string>();
     const clips: AnimationClip[] = [];
@@ -1086,12 +1071,11 @@ export const lowerAssetRigAndMotions = (ir: InstantiatedAssetIr): CanonicalRigLo
     for (const motion of [...ir.motions].sort((a, b) => compareText(a.symbol.key, b.symbol.key))) {
       const clip = lowerSingleMotion(
         {
-          semanticToId: plan.index.semanticToId,
+          rig,
           seenIds,
           diagnostics,
           loc: { path: motion.sourcePath, span: motion.span },
         },
-        ir,
         solverBones,
         motion,
         expressionSpecsByClipId,
@@ -1103,7 +1087,6 @@ export const lowerAssetRigAndMotions = (ir: InstantiatedAssetIr): CanonicalRigLo
     if (diagnostics.length > 0) return failed();
     return deepFreeze({
       ok: true,
-      boneIndex: plan.index,
       bones: plan.bones,
       solverBones,
       roots: plan.roots,
@@ -1114,10 +1097,12 @@ export const lowerAssetRigAndMotions = (ir: InstantiatedAssetIr): CanonicalRigLo
       expressionSpecsByClipId,
     });
   } catch {
-    if (ir.bones[0])
+    const firstId = Object.keys(rig.joints).sort(compareText)[0];
+    const firstJoint = firstId ? rig.joints[firstId] : undefined;
+    if (firstJoint)
       addIssue(
         diagnostics,
-        { path: ir.bones[0].sourcePath, span: ir.bones[0].span },
+        { path: rigPath, span: firstJoint.span },
         'asset.canonical-lowering',
         'Canonical rig lowering failed closed.',
       );

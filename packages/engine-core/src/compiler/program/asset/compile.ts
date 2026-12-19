@@ -1,4 +1,4 @@
-import { declFailure } from '@ashfox/internal-contracts';
+import { compareText, declFailure } from '@ashfox/internal-contracts';
 import { decimateQuatSamples, decimateVec3Samples } from '../../../animation/bake';
 import { pinDeathAnimationsToGround } from '../../../animation/deathPin';
 import { canonicalJsonString } from '../../../canonicalJson';
@@ -50,6 +50,7 @@ import { instantiateAsset } from './instantiate';
 import {
   directNames,
   failWithDiagnostics,
+  fractionToFloat,
   geometryFailureDiagnostic,
   mapWorkspaceDiagnostics,
   rootLocationOf,
@@ -557,6 +558,7 @@ type LoweringResult =
 const collectAuthoringTelemetry = (
   plans: Parameters<typeof lowerIndexedAssetGeometry>[1],
   ir: InstantiatedAssetIr,
+  rig: TypedRigContract,
   unit: WorkspaceEntryCompilation['closure']['root']['unit'],
   motionPurposes: AssetAuthoringTelemetry['motionPurposes'],
 ): AssetAuthoringTelemetry => {
@@ -567,27 +569,44 @@ const collectAuthoringTelemetry = (
     ...(unit.kind === 'asset' && unit.waivers && { waivers: unit.waivers }),
     motionPurposes,
     textures: textureTelemetry,
-    rigContract: ir.rig.name,
+    rigContract: rig.symbol.name,
     sockets: ir.connections.map((c) => ({
       role: c.role,
       boneId: c.targetBoneId,
       fromPort: c.fromPort,
       toPort: c.toPort,
     })),
-    anchors: Object.values(ir.anchors ?? {})
-      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    anchors: Object.values(rig.anchors)
+      .sort((a, b) => compareText(a.id, b.id))
       .map((a) => ({
         id: a.id,
         ...(a.role && { role: a.role }),
         jointId: a.joint,
         offset: a.offset,
       })),
-    rigSockets: (ir.rigSockets ?? []).map(({ joint: jointId, ...rest }) => ({ ...rest, jointId })),
-    boneRoles: ir.bones.map((b) => ({
-      boneId: b.id,
-      semanticJoint: b.semanticJoint,
-      ...jointBinding(b),
-    })),
+    rigSockets: Object.entries(rig.sockets)
+      .sort(([a], [b]) => compareText(a, b))
+      .map(([id, s]) => ({
+        id,
+        contract: s.contract.name,
+        role: s.contract.socketRole,
+        jointId: s.joint,
+        origin: [
+          fractionToFloat(s.frame.origin[0]),
+          fractionToFloat(s.frame.origin[1]),
+          fractionToFloat(s.frame.origin[2]),
+        ] as const,
+        xAxis: [...s.frame.xAxis] as const,
+        upAxis: [...s.frame.yAxis] as const,
+        zAxis: [...s.frame.zAxis] as const,
+      })),
+    boneRoles: Object.keys(rig.joints)
+      .sort(compareText)
+      .map((id) => ({
+        boneId: id,
+        semanticJoint: id,
+        ...jointBinding(rig.joints[id]!),
+      })),
   };
 };
 
@@ -607,13 +626,12 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
   if (!instantiated.ok) return failWith(instantiated.diagnostics);
   const textures = lowerAssetTextures(hir.hir, instantiated.ir);
   if (!textures.ok) return failWith(textures.diagnostics);
-  const rig = rigModule.lowerAssetRigAndMotions(instantiated.ir);
+  const rig = rigModule.lowerAssetRigAndMotions(hir.hir, instantiated.ir);
   if (!rig.ok) return failWith(rig.diagnostics);
   const geometryIssues: AssetDiagnostic[] = [];
   const geometry = lowerIndexedAssetGeometry(
     instantiated.ir,
     textures.plans,
-    rig.boneIndex,
     (path, span, code, message, hint, details) =>
       geometryIssues.push({
         ...declFailure(code, message, span, details),
@@ -627,7 +645,7 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
   const exprDiagnostics = validateMotionExpressionRefs(instantiated.ir, slots);
   if (exprDiagnostics.length > 0) return failWith(exprDiagnostics);
   const expressions = planMotionExpressions(
-    instantiated.ir.budget,
+    instantiated.ir.motionKeysUsed,
     slots,
     rig.animations,
     rig.expressionSpecsByClipId,
@@ -659,6 +677,7 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
     telemetry: collectAuthoringTelemetry(
       textures.plans,
       instantiated.ir,
+      hir.hir.rigs[instantiated.ir.rig.key]!,
       closure.root.unit,
       rig.motionPurposes,
     ),
