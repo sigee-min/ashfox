@@ -37,7 +37,7 @@ import {
   type TypedSurface,
   type TypedSurfaceContract,
 } from '../ir';
-import { isFillToneProperty } from '../textureRaster';
+import { isFillToneProperty } from '../textureBinding';
 import {
   dottedExprName,
   evaluateAssetExpression,

@@ -64,7 +64,7 @@ import {
 import { lowerAssetRigAndMotions } from './rig';
 import { planMotionExpressions, validateMotionExpressionRefs } from './rigExpression';
 import { lowerAssetTextures } from './texturePlan';
-import { isFillToneProperty } from './textureRaster';
+import { isFillToneProperty } from './textureBinding';
 import { dottedExprName, exprChildren } from './value';
 
 // ── Reference & hygiene walking ──────────────────────────────────────────────────────────────

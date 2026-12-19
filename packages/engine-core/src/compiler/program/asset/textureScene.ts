@@ -18,10 +18,9 @@ import {
   type InstantiatedGeometryNode,
   type InstantiatedGeometryProperty,
 } from './ir';
+import { readBoundedRatio, sampleBudget } from './textureBinding';
 import {
   boxSurfacePoint,
-  readBoundedRatio,
-  sampleBudget,
   type PatternApplyCtx,
   type PlaneBasisSpec,
   type SceneObb,
@@ -330,8 +329,9 @@ const sampleRegionAo = (
 };
 
 export const applyAoPattern = (p: PatternApplyCtx): boolean => {
-  const { statement, entries, chartKey, regions, context, grid, scene, report } = p;
-  const strength = readBoundedRatio(entries.get('strength'), 0.8, 'AO strength', context, report);
+  const { statement, entries, chartKey, regions, context, grid, scene } = p;
+  const { report } = context;
+  const strength = readBoundedRatio(entries.get('strength'), 0.8, 'AO strength', context);
   let radius: number | null = 1.5;
   const radProp = entries.get('radius');
   if (radProp !== undefined) {
