@@ -2,16 +2,19 @@ import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import {
   buildStructureGlbBytes,
   entrySourceImports,
+  hasSettingsOverride,
   inspectNativeSource,
   joinPackagePath,
   mergeVirtualLibraryFiles,
   resolveWorkspaceImport,
   sliceWorkspace,
+  validateSettingsLayer,
   withStandardAssets,
   worldNpcFile,
   worldModelBindings,
   type WorldModelBinding,
   worldModelFiles,
+  type AshfoxSettingsOverride,
   type DirectoryFile,
   type DirectoryWorkspace,
   type WorldNpcFileKind,
@@ -39,6 +42,8 @@ export interface WorldImportSources {
   readonly sourcePath: string;
   readonly files: readonly DirectoryFile[];
   readonly workspace: DirectoryWorkspace;
+  /** Caller or resolved settings overrides forwarded to sidecar compilation. */
+  readonly settings?: AshfoxSettingsOverride;
 }
 
 interface WorldImportEntries {
@@ -210,10 +215,16 @@ const buildWorldImportWorkspace = (
 const compileWorldImportEntries = (
   resolved: WorldImportEntries,
   workspace: DirectoryWorkspace,
+  settings?: AshfoxSettingsOverride,
 ): readonly CompiledProduct[] => {
   if (resolved.entries.length === 0) return [];
   const configJson = buildWorldImportWorkspace(resolved, workspace);
-  const compiled = compileDirectoryWorkspace(configJson, resolved.files, loadBundledStdLibrary());
+  const compiled = compileDirectoryWorkspace(
+    configJson,
+    resolved.files,
+    loadBundledStdLibrary(),
+    settings,
+  );
   if (!compiled.ok) throw new Error(compiled.diagnostics.map((d) => d.message).join('; '));
   return compiled.products;
 };
@@ -233,7 +244,7 @@ export const compileWorldSettlementStructures = (
   );
   if (needed.size === 0) return glbs;
   const resolved = resolveWorldImportEntries(world, 'structure', needed, sources);
-  for (const product of compileWorldImportEntries(resolved, sources.workspace)) {
+  for (const product of compileWorldImportEntries(resolved, sources.workspace, sources.settings)) {
     if (product.kind === 'structure') {
       glbs.set(
         product.structure.id,
@@ -273,11 +284,12 @@ const compileNpcSource = async (
   config: string,
   files: readonly DirectoryFile[],
   key: string,
+  settings?: AshfoxSettingsOverride,
   signal?: AbortSignal,
 ) => {
   if (signal) await yieldToEventLoop();
   assertNotAborted(signal);
-  const compiled = compileDirectoryWorkspace(config, files, loadBundledStdLibrary());
+  const compiled = compileDirectoryWorkspace(config, files, loadBundledStdLibrary(), settings);
   if (!compiled.ok) throw new Error(compiled.diagnostics.map((d) => d.message).join('; '));
   const products = new Map(compiled.products.map((product) => [product.entry.entryName, product]));
   const deliveries = new Map<string, Promise<readonly Artifact[]>>();
@@ -314,14 +326,24 @@ export const createWorldNpcCompiler = (signal?: AbortSignal) => {
       sources.sourcePath,
       filesByPath,
     );
+    const validated = sources.settings
+      ? validateSettingsLayer(sources.settings, 'settings')
+      : undefined;
+    const effectiveSettings = hasSettingsOverride(validated) ? validated : undefined;
     const grouped = await Promise.all(
       entries.map(async (entry) => {
         const resolved = resolveImportClosure([entry], sources, filesByPath);
         const config = buildWorldImportWorkspace(resolved, sources.workspace);
-        const key = digest(json([config, resolved.files.map((f) => [f.path, digest(f.source)])]));
+        const key = digest(
+          json([
+            config,
+            resolved.files.map((f) => [f.path, digest(f.source)]),
+            ...(effectiveSettings ? [effectiveSettings] : []),
+          ]),
+        );
         let source = pending.get(key);
         if (!source) {
-          source = compileNpcSource(config, resolved.files, key, signal);
+          source = compileNpcSource(config, resolved.files, key, effectiveSettings, signal);
           pending.set(key, source);
         }
         const deliver = await source;

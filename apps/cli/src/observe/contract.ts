@@ -83,6 +83,8 @@ interface WorldViewPrepared {
   readonly sourcePath: string;
   /** Workspace the world's imported structures and resident models resolve their imports in. */
   readonly workspace: DirectoryWorkspace;
+  /** Resolved workspace and caller settings overrides for world sidecar compilation. */
+  readonly settings?: AshfoxSettingsOverride;
 }
 export interface Prepared {
   readonly kind: 'model' | 'sprite' | 'sound' | 'structure' | 'vfx' | 'world';
