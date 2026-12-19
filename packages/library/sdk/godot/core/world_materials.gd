@@ -230,11 +230,14 @@
 		crowd.world = self
 		_bound_crowds.append(crowd)
 		_sync_crowd(crowd)
-		_deliver(crowd.materials, _apply_shore_params_to_mat)
+		_apply_crowd_shore_params(crowd)
 
 	func _sync_crowd(crowd: CrowdHandle) -> void:
 		_deliver(crowd.materials, _apply_crowd_wetness)
 		crowd.sync_wet_exposure(query_wet_exposure_at)
+
+	func _apply_crowd_shore_params(crowd: CrowdHandle) -> void:
+		_deliver(crowd.materials, _apply_shore_params_to_mat)
 
 	func unbind_crowd(crowd: CrowdHandle) -> void:
 		_bound_crowds.erase(crowd)
