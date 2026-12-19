@@ -36,7 +36,8 @@ const card = (language: LanguageDescription, kind: string): string => {
       .map(([key, value]) => key + '=' + value)
       .join(' ')}`,
   ];
-  const groupLabel = kind === 'module' ? () => 'keys' : describeType;
+  const groupLabel = kind === 'module' ? () => 'k' : describeType;
+  if (kind === 'module') lines.push('Keys: k=keys ?=optional');
   for (const decl of language.declarations) {
     if (!decl.kinds.includes(unit.id)) continue;
     lines.push('', `${decl.id} — ${decl.doc}`);
