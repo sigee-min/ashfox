@@ -36,19 +36,19 @@ const checkCatalogEntry = async (entry, outputRoot, actualDomainCounts, failures
   const checks = [
     verifyCatalogHref(outputRoot, failures, entry.outputHref, 'output'),
     verifyCatalogHref(outputRoot, failures, entry.downloadHref, 'download'),
-    exists(path.join(outputRoot, entry.sourceHref)).then((ok) => {
-      if (!ok) failures.push(`Missing catalog source: ${entry.sourceHref}`);
-    }),
+    exists(path.join(outputRoot, entry.sourceHref)).then(
+      (ok) => ok || failures.push(`Missing catalog source: ${entry.sourceHref}`),
+    ),
+    ...(entry.thumbHref
+      ? [verifyCatalogHref(outputRoot, failures, entry.thumbHref, 'thumbnail')]
+      : []),
+    ...(entry.alternateHref !== null
+      ? [verifyCatalogHref(outputRoot, failures, entry.alternateHref, 'alternate')]
+      : []),
+    ...(entry.alternateWaveHref !== null
+      ? [verifyCatalogHref(outputRoot, failures, entry.alternateWaveHref, 'alternateWave')]
+      : []),
   ];
-  if (entry.thumbHref) {
-    checks.push(verifyCatalogHref(outputRoot, failures, entry.thumbHref, 'thumbnail'));
-  }
-  if (entry.alternateHref !== null) {
-    checks.push(verifyCatalogHref(outputRoot, failures, entry.alternateHref, 'alternate'));
-  }
-  if (entry.alternateWaveHref !== null) {
-    checks.push(verifyCatalogHref(outputRoot, failures, entry.alternateWaveHref, 'alternateWave'));
-  }
   await Promise.all(checks);
   if (process.env.ASHFOX_BUILD_THUMBS === '1' && is3dDomain(entry.domain) && !entry.thumbHref) {
     failures.push(`Missing rendered WebGL PNG thumbHref for 3D catalog entry: ${entry.id}`);

@@ -1,16 +1,23 @@
-import { variantPeaks } from './waveform.js';
 import { computeWaveformBars } from '@ashfox/internal-contracts';
 
 const formatClock = (seconds) => {
   const safe = Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
-  const mins = Math.floor(safe / 60);
-  const secs = Math.floor(safe % 60);
-  return `${mins}:${String(secs).padStart(2, '0')}`;
+  return `${Math.floor(safe / 60)}:${String(Math.floor(safe % 60)).padStart(2, '0')}`;
 };
 
-const queryAudioElements = (root) => {
+const currentDuration = (audio, entry) =>
+  audio && Number.isFinite(audio.duration) && audio.duration > 0
+    ? audio.duration
+    : entry?.meta?.durationSec || 0;
+
+const currentProgress = (audio, entry) => {
+  const dur = currentDuration(audio, entry);
+  return dur && audio ? Math.max(0, Math.min(1, audio.currentTime / dur)) : 0;
+};
+
+export const initStageAudio = (root, copy) => {
   const canvas = root.querySelector('[data-audio-canvas]');
-  return {
+  const els = {
     stage: root.querySelector('[data-stage-audio]'),
     audio: root.querySelector('[data-studio-audio]'),
     canvas,
@@ -22,230 +29,174 @@ const queryAudioElements = (root) => {
     baseBtn: root.querySelector('[data-audio-variant="base"]'),
     altBtn: root.querySelector('[data-audio-variant="alternate"]'),
   };
-};
+  let activeEntry = null;
+  let geometry = null;
+  let variant = null;
+  let looping = false;
+  let rafId = 0;
+  let pendingSeekRatio = null;
 
-const currentDuration = (audio, activeEntry) => {
-  if (audio && Number.isFinite(audio.duration) && audio.duration > 0) return audio.duration;
-  return activeEntry?.meta?.durationSec || 0;
-};
+  const drawWaveform = () => {
+    const { ctx, audio } = els;
+    if (!canvas || !ctx || !activeEntry) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const width = canvas.clientWidth || 560;
+    const height = canvas.clientHeight || 160;
+    const rw = Math.round(width * dpr);
+    const rh = Math.round(height * dpr);
+    if (canvas.width !== rw || canvas.height !== rh) [canvas.width, canvas.height] = [rw, rh];
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
 
-const currentProgress = (audio, activeEntry) => {
-  const dur = currentDuration(audio, activeEntry);
-  if (!dur || !audio) return 0;
-  return Math.max(0, Math.min(1, audio.currentTime / dur));
-};
-
-const waveformBars = (state, width, height) => {
-  const peaks = variantPeaks(state.activeEntry, state.variant);
-  const cached = state.geometry;
-  if (cached?.peaks === peaks && cached.width === width && cached.height === height) {
-    return cached.bars;
-  }
-  const bars = computeWaveformBars(peaks, {
-    width,
-    height,
-    paddingY: 12,
-    minBarHeight: 4,
-    barWidthRatio: 0.62,
-    minBarWidth: 2,
-    minCeiling: 0.01,
-  });
-  state.geometry = { peaks, width, height, bars };
-  return bars;
-};
-
-const drawWaveform = (els, state) => {
-  const { canvas, ctx, audio } = els;
-  if (!canvas || !ctx || !state.activeEntry) return;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const width = canvas.clientWidth || 560;
-  const height = canvas.clientHeight || 160;
-  if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
-    canvas.width = Math.round(width * dpr);
-    canvas.height = Math.round(height * dpr);
-  }
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, width, height);
-
-  const bars = waveformBars(state, width, height);
-  if (!bars.length) return;
-  const progress = currentProgress(audio, state.activeEntry);
-
-  for (const bar of bars) {
-    ctx.fillStyle = bar.ratio <= progress ? '#e69a43' : 'rgba(208, 214, 224, 0.26)';
-    ctx.beginPath();
-    ctx.roundRect(bar.x, bar.y, bar.width, bar.height, Math.min(2, bar.width / 2));
-    ctx.fill();
-  }
-
-  const headX = Math.max(1, Math.min(width - 1, progress * width));
-  ctx.fillStyle = '#f7f8f8';
-  ctx.fillRect(headX - 1, 8, 2, height - 16);
-};
-
-const updateTimeReadout = (els, state) => {
-  const { timeEl, audio } = els;
-  if (!timeEl || !audio) return;
-  const dur = currentDuration(audio, state.activeEntry);
-  if (dur > 0 && dur < 10) {
-    const cur = Number.isFinite(audio.currentTime) && audio.currentTime > 0 ? audio.currentTime : 0;
-    timeEl.textContent = `${cur.toFixed(2)}s / ${dur.toFixed(2)}s`;
-    return;
-  }
-  timeEl.textContent = `${formatClock(audio.currentTime)} / ${formatClock(dur)}`;
-};
-
-const syncPlayButton = (els, copy) => {
-  const { playBtn, audio } = els;
-  if (!playBtn || !audio) return;
-  const playing = !audio.paused && !audio.ended;
-  playBtn.textContent = playing
-    ? `⏸ ${copy.motionPause || 'Pause'}`
-    : `▶ ${copy.motionPlay || 'Play'}`;
-  playBtn.setAttribute('aria-pressed', String(playing));
-};
-
-const bindControlListeners = (els, state, actions) => {
-  const { audio, canvas, playBtn, loopBtn, baseBtn, altBtn } = els;
-  playBtn?.addEventListener('click', () => {
-    if (!audio) return;
-    if (audio.paused) void audio.play().catch(() => {});
-    else audio.pause();
-  });
-  loopBtn?.addEventListener('click', () => {
-    state.looping = !state.looping;
-    if (audio) audio.loop = state.looping;
-    loopBtn.setAttribute('aria-pressed', String(state.looping));
-  });
-  baseBtn?.addEventListener('click', () => actions.setVariant('base', !audio?.paused));
-  altBtn?.addEventListener('click', () => actions.setVariant('alternate', !audio?.paused));
-  canvas?.addEventListener('pointerdown', (e) => {
-    const rect = canvas.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    actions.seekToRatio((e.clientX - rect.left) / rect.width);
-  });
-};
-
-const bindMediaListeners = (els, state, copy, actions) => {
-  const { audio, stage, canvas } = els;
-  audio?.addEventListener('loadedmetadata', () => {
-    if (state.pendingSeekRatio !== null && audio.duration > 0) {
-      audio.currentTime = state.pendingSeekRatio * audio.duration;
-      state.pendingSeekRatio = null;
+    const raw = variant === 'alternate' ? activeEntry.alternatePeaks : activeEntry.peaks;
+    const peaks = Array.isArray(raw) ? raw : [];
+    if (geometry?.peaks !== peaks || geometry.width !== width || geometry.height !== height) {
+      geometry = {
+        peaks,
+        width,
+        height,
+        bars: computeWaveformBars(peaks, {
+          width,
+          height,
+          paddingY: 12,
+          minBarHeight: 4,
+          barWidthRatio: 0.62,
+          minBarWidth: 2,
+          minCeiling: 0.01,
+        }),
+      };
     }
-    actions.refreshView();
-  });
-  audio?.addEventListener('play', () => {
-    syncPlayButton(els, copy);
-    actions.stopLoopRaf();
-    state.rafId = window.requestAnimationFrame(actions.tick);
-  });
-  for (const evt of ['pause', 'ended']) {
-    audio?.addEventListener(evt, () => {
-      syncPlayButton(els, copy);
-      actions.stopLoopRaf();
-      actions.refreshView();
-    });
-  }
-  audio?.addEventListener('timeupdate', () => {
-    if (!state.rafId) actions.refreshView();
-  });
-
-  if (typeof ResizeObserver !== 'undefined' && canvas) {
-    new ResizeObserver(() => {
-      if (stage && !stage.hidden) drawWaveform(els, state);
-    }).observe(canvas);
-  }
-};
-
-const createAudioActions = (els, state, copy) => {
-  const refreshView = () => {
-    drawWaveform(els, state);
-    updateTimeReadout(els, state);
+    if (!geometry.bars.length) return;
+    const progress = currentProgress(audio, activeEntry);
+    for (const bar of geometry.bars) {
+      ctx.fillStyle = bar.ratio <= progress ? '#e69a43' : 'rgba(208, 214, 224, 0.26)';
+      ctx.beginPath();
+      ctx.roundRect(bar.x, bar.y, bar.width, bar.height, Math.min(2, bar.width / 2));
+      ctx.fill();
+    }
+    ctx.fillStyle = '#f7f8f8';
+    ctx.fillRect(Math.max(1, Math.min(width - 1, progress * width)) - 1, 8, 2, height - 16);
   };
+
+  const refreshView = () => {
+    drawWaveform();
+    const { timeEl, audio } = els;
+    if (!timeEl || !audio) return;
+    const dur = currentDuration(audio, activeEntry);
+    if (dur > 0 && dur < 10) {
+      const cur =
+        Number.isFinite(audio.currentTime) && audio.currentTime > 0 ? audio.currentTime : 0;
+      timeEl.textContent = `${cur.toFixed(2)}s / ${dur.toFixed(2)}s`;
+    } else timeEl.textContent = `${formatClock(audio.currentTime)} / ${formatClock(dur)}`;
+  };
+
+  const syncPlayButton = () => {
+    const { playBtn, audio } = els;
+    if (!playBtn || !audio) return;
+    const playing = !audio.paused && !audio.ended;
+    playBtn.textContent = playing
+      ? `⏸ ${copy.motionPause || 'Pause'}`
+      : `▶ ${copy.motionPlay || 'Play'}`;
+    playBtn.setAttribute('aria-pressed', String(playing));
+  };
+
   const stopLoopRaf = () => {
-    if (!state.rafId) return;
-    window.cancelAnimationFrame(state.rafId);
-    state.rafId = 0;
+    if (rafId) window.cancelAnimationFrame(rafId);
+    rafId = 0;
   };
   const tick = () => {
     refreshView();
     const { audio } = els;
-    state.rafId = audio && !audio.paused && !audio.ended ? window.requestAnimationFrame(tick) : 0;
-  };
-  const seekToRatio = (ratio) => {
-    const clamped = Math.max(0, Math.min(1, ratio));
-    const dur = currentDuration(els.audio, state.activeEntry);
-    if (!els.audio) return;
-    if (els.audio.readyState >= 1 && dur > 0) {
-      els.audio.currentTime = clamped * dur;
-      state.pendingSeekRatio = null;
-    } else {
-      state.pendingSeekRatio = clamped;
-    }
-    refreshView();
+    rafId = audio && !audio.paused && !audio.ended ? window.requestAnimationFrame(tick) : 0;
   };
   const setVariant = (nextVariant, autoplay = false) => {
-    if (!state.activeEntry || !els.audio) return;
-    const variant =
-      nextVariant === 'alternate' && state.activeEntry.alternateHref ? 'alternate' : 'base';
-    if (variant === state.variant) return;
-    state.variant = variant;
-    state.pendingSeekRatio = null;
-    els.audio.src =
-      state.variant === 'alternate'
-        ? state.activeEntry.alternateHref
-        : state.activeEntry.outputHref;
-    els.baseBtn?.setAttribute('aria-pressed', String(state.variant === 'base'));
-    els.altBtn?.setAttribute('aria-pressed', String(state.variant === 'alternate'));
+    if (!activeEntry || !els.audio) return;
+    const next = nextVariant === 'alternate' && activeEntry.alternateHref ? 'alternate' : 'base';
+    if (next === variant) return;
+    variant = next;
+    pendingSeekRatio = null;
+    els.audio.src = variant === 'alternate' ? activeEntry.alternateHref : activeEntry.outputHref;
+    els.baseBtn?.setAttribute('aria-pressed', String(variant === 'base'));
+    els.altBtn?.setAttribute('aria-pressed', String(variant === 'alternate'));
     refreshView();
     if (autoplay) void els.audio.play().catch(() => {});
   };
-  return { refreshView, stopLoopRaf, tick, seekToRatio, setVariant, copy };
-};
-
-export const initStageAudio = (root, copy) => {
-  const els = queryAudioElements(root);
-  const state = {
-    activeEntry: null,
-    geometry: null,
-    variant: null,
-    looping: false,
-    rafId: 0,
-    pendingSeekRatio: null,
+  const togglePlay = () => {
+    if (!els.audio || els.stage?.hidden) return;
+    if (els.audio.paused) void els.audio.play().catch(() => {});
+    else els.audio.pause();
   };
-  const actions = createAudioActions(els, state, copy);
-  bindControlListeners(els, state, actions);
-  bindMediaListeners(els, state, copy, actions);
 
-  const show = (entry) => {
-    state.activeEntry = entry;
-    // A newly shown asset has no selected media variant yet.
-    state.variant = null;
-    if (!els.stage || !els.audio) return;
-    els.stage.hidden = false;
-    els.audio.pause();
-    state.looping = Boolean(entry.meta?.loop);
-    els.audio.loop = state.looping;
-    els.loopBtn?.setAttribute('aria-pressed', String(state.looping));
-    if (els.variantGroup) els.variantGroup.hidden = !entry.alternateHref;
-    actions.setVariant('base', false);
-    syncPlayButton(els, copy);
-    window.requestAnimationFrame(() => drawWaveform(els, state));
-  };
+  els.playBtn?.addEventListener('click', togglePlay);
+  els.loopBtn?.addEventListener('click', () => {
+    looping = !looping;
+    if (els.audio) els.audio.loop = looping;
+    els.loopBtn.setAttribute('aria-pressed', String(looping));
+  });
+  els.baseBtn?.addEventListener('click', () => setVariant('base', !els.audio?.paused));
+  els.altBtn?.addEventListener('click', () => setVariant('alternate', !els.audio?.paused));
+  canvas?.addEventListener('pointerdown', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || !els.audio) return;
+    const clamped = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const dur = currentDuration(els.audio, activeEntry);
+    if (els.audio.readyState >= 1 && dur > 0) {
+      els.audio.currentTime = clamped * dur;
+      pendingSeekRatio = null;
+    } else pendingSeekRatio = clamped;
+    refreshView();
+  });
+
+  const { audio } = els;
+  audio?.addEventListener('loadedmetadata', () => {
+    if (pendingSeekRatio !== null && audio.duration > 0) {
+      audio.currentTime = pendingSeekRatio * audio.duration;
+      pendingSeekRatio = null;
+    }
+    refreshView();
+  });
+  audio?.addEventListener('play', () => {
+    syncPlayButton();
+    stopLoopRaf();
+    rafId = window.requestAnimationFrame(tick);
+  });
+  for (const evt of ['pause', 'ended']) {
+    audio?.addEventListener(evt, () => {
+      syncPlayButton();
+      stopLoopRaf();
+      refreshView();
+    });
+  }
+  audio?.addEventListener('timeupdate', () => {
+    if (!rafId) refreshView();
+  });
+  if (typeof ResizeObserver !== 'undefined' && canvas) {
+    new ResizeObserver(() => {
+      if (els.stage && !els.stage.hidden) drawWaveform();
+    }).observe(canvas);
+  }
 
   return {
-    show,
+    show: (entry) => {
+      activeEntry = entry;
+      variant = null;
+      if (!els.stage || !els.audio) return;
+      els.stage.hidden = false;
+      els.audio.pause();
+      looping = Boolean(entry.meta?.loop);
+      els.audio.loop = looping;
+      els.loopBtn?.setAttribute('aria-pressed', String(looping));
+      if (els.variantGroup) els.variantGroup.hidden = !entry.alternateHref;
+      setVariant('base', false);
+      syncPlayButton();
+      window.requestAnimationFrame(drawWaveform);
+    },
     hide: () => {
-      actions.stopLoopRaf();
+      stopLoopRaf();
       els.audio?.pause();
       if (els.stage) els.stage.hidden = true;
     },
-    togglePlay: () => {
-      if (!els.audio || els.stage?.hidden) return;
-      if (els.audio.paused) void els.audio.play().catch(() => {});
-      else els.audio.pause();
-    },
+    togglePlay,
     isActive: () => Boolean(els.stage && !els.stage.hidden),
   };
 };

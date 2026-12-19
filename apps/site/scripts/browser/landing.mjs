@@ -185,11 +185,6 @@ const checkSectionsAndReveal = async ({ w, d, q, until, check }) => {
 };
 
 const runLandingChecks = async (ctx) => {
-  const { w, d, check } = ctx;
-  const pageErrors = [];
-  ctx.pageErrors = pageErrors;
-  w.addEventListener('error', (event) => pageErrors.push(event.message || 'Runtime error'));
-  w.addEventListener('unhandledrejection', (event) => pageErrors.push(String(event.reason)));
   checkSetupLayout(ctx);
   await checkClipboardCopy(ctx);
   await checkHeroViewportLayout(ctx);
@@ -198,11 +193,7 @@ const runLandingChecks = async (ctx) => {
   await checkHeroBackdrop(ctx);
   await checkStage(ctx);
   await checkSectionsAndReveal(ctx);
-  check(pageErrors.length === 0, `Uncaught page errors: ${pageErrors.join('; ')}`);
-  check(d.documentElement.scrollWidth <= w.innerWidth + 1, 'Horizontal overflow');
-  document.documentElement.dataset.result = 'passed';
-  document.querySelector('#status').textContent =
-    'passed: hero, setup copy, scenes, section cut, sprites, sound, layout';
+  return 'passed: hero, setup copy, scenes, section cut, sprites, sound, layout';
 };
 
 export const landingHarness = wrapHarness({

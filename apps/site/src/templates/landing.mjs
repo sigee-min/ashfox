@@ -59,19 +59,13 @@ const renderSpriteGallery = (locale, item, byId) => {
     ...[...byId.values()].filter((entry) => entry.domain === 'sprite' && entry.id !== item.id),
     [...byId.values()].find((entry) => entry.domain === 'tile'),
   ].filter((entry) => entry?.outputHref);
-  return `<ul class="stage-sprites">
-        ${sprites
-          .map(
-            (entry, index) =>
-              `<li${index === 0 ? ' class="is-source"' : ''}><img data-filter="${entry.meta?.spriteFilter === 'nearest' ? 'nearest' : 'linear'}" src="${escapeHtml(entry.outputHref)}" alt="${escapeHtml(assetName(entry, locale))}" width="96" height="96" loading="lazy" decoding="async"></li>`,
-          )
-          .join('')}
-      </ul>`;
+  return `<ul class="stage-sprites">${sprites
+    .map(
+      (entry, index) =>
+        `<li${index === 0 ? ' class="is-source"' : ''}><img data-filter="${entry.meta?.spriteFilter === 'nearest' ? 'nearest' : 'linear'}" src="${escapeHtml(entry.outputHref)}" alt="${escapeHtml(assetName(entry, locale))}" width="96" height="96" loading="lazy" decoding="async"></li>`,
+    )
+    .join('')}</ul>`;
 };
-
-// Posters render client-side from the compiled output, so scenes not holding the live view still
-// show the real asset.
-const posterThumbAttrs = (entry) => formatThumbAttrs(entry, escapeHtml);
 
 const renderOutput = (ctx, item, entry) => {
   const { t, locale, assets, byId } = ctx;
@@ -83,22 +77,15 @@ const renderOutput = (ctx, item, entry) => {
       </div>`;
   }
   const src = item.domain === 'world' ? assets.worldWindows?.[entry.id] : entry.outputHref;
-  const attrs = [
-    `data-stage-model="${escapeHtml(src || entry.outputHref)}"`,
-    `data-stage-domain="${escapeHtml(item.mountDomain || entry.domain)}"`,
-    item.motion ? `data-stage-motion="${escapeHtml(item.motion)}"` : '',
-  ].join(' ');
+  const motion = item.motion ? ` data-stage-motion="${escapeHtml(item.motion)}"` : '';
   const section = item.section
-    ? `<div class="scene-toggle" role="group" aria-label="${t('stageView')}">
-          <button type="button" aria-pressed="true" data-stage-section="exterior">${t('stageExterior')}</button>
-          <button type="button" aria-pressed="false" data-stage-section="interior">${t('stageInterior')}</button>
-        </div>`
+    ? `<div class="scene-toggle" role="group" aria-label="${t('stageView')}"><button type="button" aria-pressed="true" data-stage-section="exterior">${t('stageExterior')}</button><button type="button" aria-pressed="false" data-stage-section="interior">${t('stageInterior')}</button></div>`
     : '';
   const posterSrcAttr = entry.thumbHref
     ? ` src="${escapeHtml(entry.thumbHref)}"`
     : ' data-thumb-pending="true"';
-  return `<div class="stage-3d" ${attrs}${item.domain === 'world' ? structuresAttr(entry) : ''}>
-        <img class="stage-poster"${posterSrcAttr} alt="${escapeHtml(assetName(entry, locale))}" decoding="async"${posterThumbAttrs(entry)}>
+  return `<div class="stage-3d" data-stage-model="${escapeHtml(src || entry.outputHref)}" data-stage-domain="${escapeHtml(item.mountDomain || entry.domain)}"${motion}${item.domain === 'world' ? structuresAttr(entry) : ''}>
+        <img class="stage-poster"${posterSrcAttr} alt="${escapeHtml(assetName(entry, locale))}" decoding="async"${formatThumbAttrs(entry, escapeHtml)}>
         <div class="scene-loading" aria-hidden="true">
           <span class="scene-spinner"></span>
           <span class="scene-progress" data-scene-progress></span>
@@ -137,57 +124,6 @@ const renderScene = (ctx, item, entry) => {
     </article>`;
 };
 
-const renderStage = (ctx, stageEntries) => {
-  const { t } = ctx;
-  return `
-  <section class="section" id="stage" aria-labelledby="stage-title">
-    <header class="section-head">
-      <h2 id="stage-title">${t('stageTitle')}</h2>
-      <p>${t('stageSubtitle')}</p>
-    </header>
-    <div class="scenes" data-stage>
-      ${stageEntries.map(({ item, entry }) => renderScene(ctx, item, entry)).join('')}
-    </div>
-  </section>`;
-};
-
-const renderHow = (t, messages, stdCount) => `
-  <section class="section" id="how" aria-labelledby="how-title">
-    <header class="section-head">
-      <h2 id="how-title">${t('howTitle')}</h2>
-    </header>
-    <ol class="how-steps">
-      ${HOW_STEPS.map(
-        (step) => `
-      <li class="how-step">
-        <h3>${t(step.title)}</h3>
-        <p>${escapeHtml(messages[step.body].replace('{stdCount}', String(stdCount)))}</p>
-        <code class="how-command"><span aria-hidden="true">$ </span>${escapeHtml(step.command)}</code>
-      </li>`,
-      ).join('')}
-    </ol>
-  </section>`;
-
-const renderEngines = (t, locale) => `
-  <section class="section" id="engines" aria-labelledby="engines-title">
-    <header class="section-head">
-      <h2 id="engines-title">${t('enginesTitle')}</h2>
-    </header>
-    <ul class="engine-row">
-      ${ENGINE_TARGETS.map(
-        (engine) => `
-      <li><a href="${locale.prefix}${engine.docPath}"><strong>${escapeHtml(engine.label)}</strong><code>${escapeHtml(engine.flag)}</code></a></li>`,
-      ).join('')}
-    </ul>
-  </section>`;
-
-const renderFinale = (t, locale) => `
-  <section class="section finale" aria-labelledby="finale-title">
-    <h2 id="finale-title">${t('finaleTitle')}</h2>
-    ${renderPromptBar(t)}
-    <a class="hero-browse" href="${locale.prefix}/docs/">${t('finaleDocs')} <span aria-hidden="true">→</span></a>
-  </section>`;
-
 export const renderLandingPage = ({
   assets,
   catalog = [],
@@ -207,13 +143,27 @@ export const renderLandingPage = ({
     ...option,
     route: `${option.prefix}/`,
   }));
+  const ctx = { t, locale, assets, byId, messages };
   const body = `
   <main id="main" class="landing">
     ${renderHero(t, locale, assets, world)}
-    ${renderStage({ t, locale, assets, byId, messages }, stageEntries)}
-    ${renderHow(t, messages, stdlib?.total ?? 0)}
-    ${renderEngines(t, locale)}
-    ${renderFinale(t, locale)}
+    <section class="section" id="stage" aria-labelledby="stage-title">
+      <header class="section-head"><h2 id="stage-title">${t('stageTitle')}</h2><p>${t('stageSubtitle')}</p></header>
+      <div class="scenes" data-stage>${stageEntries.map(({ item, entry }) => renderScene(ctx, item, entry)).join('')}</div>
+    </section>
+    <section class="section" id="how" aria-labelledby="how-title">
+      <header class="section-head"><h2 id="how-title">${t('howTitle')}</h2></header>
+      <ol class="how-steps">${HOW_STEPS.map((s) => `<li class="how-step"><h3>${t(s.title)}</h3><p>${escapeHtml(messages[s.body].replace('{stdCount}', String(stdlib?.total ?? 0)))}</p><code class="how-command"><span aria-hidden="true">$ </span>${escapeHtml(s.command)}</code></li>`).join('')}</ol>
+    </section>
+    <section class="section" id="engines" aria-labelledby="engines-title">
+      <header class="section-head"><h2 id="engines-title">${t('enginesTitle')}</h2></header>
+      <ul class="engine-row">${ENGINE_TARGETS.map((e) => `<li><a href="${locale.prefix}${e.docPath}"><strong>${escapeHtml(e.label)}</strong><code>${escapeHtml(e.flag)}</code></a></li>`).join('')}</ul>
+    </section>
+    <section class="section finale" aria-labelledby="finale-title">
+      <h2 id="finale-title">${t('finaleTitle')}</h2>
+      ${renderPromptBar(t)}
+      <a class="hero-browse" href="${locale.prefix}/docs/">${t('finaleDocs')} <span aria-hidden="true">→</span></a>
+    </section>
   </main><script defer src="${assets.viewerJs}"></script>`;
   return pageShell({
     active: 'product',

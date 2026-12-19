@@ -1,81 +1,45 @@
 import { is3dDomain } from '../state.js';
 
-export const bindNavEvents = (els, { onBack, onStep }) => {
+// The view menu is a <details>: close it on an outside press, and let Escape close it before
+// the studio shortcut handler (which would otherwise leave the detail view) sees the key.
+export const bindStageEvents = (els, stage3d, hud, { onBack, onStep }) => {
   els.backBtn?.addEventListener('click', onBack);
   els.prevBtn?.addEventListener('click', () => onStep(-1));
   els.nextBtn?.addEventListener('click', () => onStep(1));
-};
-
-// The view menu is a <details>: close it on an outside press, and let Escape close it before
-// the studio shortcut handler (which would otherwise leave the detail view) sees the key.
-export const bindMenuDismiss = (menu) => {
-  if (!menu) return;
-  document.addEventListener('pointerdown', (e) => {
-    if (menu.open && !menu.contains(e.target)) menu.open = false;
-  });
-  window.addEventListener(
-    'keydown',
-    (e) => {
-      if (e.key !== 'Escape' || !menu.open) return;
-      e.stopImmediatePropagation();
-      menu.open = false;
-      menu.querySelector('summary')?.focus();
-    },
-    true,
-  );
-};
-
-export const bindHudEvents = (els, stage3d, hud) => {
-  els.wireframeBtn?.addEventListener('click', () => {
-    stage3d.setWireframe(!hud.wireframe);
-  });
-  els.gridBtn?.addEventListener('click', () => {
-    stage3d.setGrid(!hud.grid);
-  });
-  els.rotateBtn?.addEventListener('click', () => {
-    stage3d.setAutoRotate(!hud.autoRotate);
-  });
-  for (const btn of els.backdropBtns) {
-    btn.addEventListener('click', () => {
-      stage3d.setBackdrop(btn.dataset.hudBackdrop);
+  const menu = els.hudMenu;
+  if (menu) {
+    document.addEventListener('pointerdown', (e) => {
+      if (menu.open && !menu.contains(e.target)) menu.open = false;
     });
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key !== 'Escape' || !menu.open) return;
+        e.stopImmediatePropagation();
+        menu.open = false;
+        menu.querySelector('summary')?.focus();
+      },
+      true,
+    );
   }
-  for (const btn of els.camModeBtns) {
-    btn.addEventListener('click', () => {
-      stage3d.setCameraMode(btn.dataset.hudCamMode);
-      btn.blur();
-    });
-  }
-  for (const btn of els.camBtns) {
-    btn.addEventListener('click', () => {
-      stage3d.setCameraPreset(btn.dataset.hudCam);
-    });
-  }
-  for (const btn of els.lodBtns) {
-    btn.addEventListener('click', () => {
-      stage3d.setLod(btn.dataset.hudLod);
-    });
-  }
-  els.fullscreenBtn?.addEventListener('click', () => {
-    stage3d.toggleFullscreen();
-  });
-};
-
-export const bindMotionEvents = (els, stage3d, hud) => {
-  els.motionPlayBtn?.addEventListener('click', () => {
-    stage3d.setPlaying(!hud.playing);
-  });
-  for (const btn of els.speedBtns) {
-    btn.addEventListener('click', () => {
-      stage3d.setSpeed(Number(btn.dataset.motionSpeed));
-    });
-  }
-  els.scrubInput?.addEventListener('input', (e) => {
-    stage3d.seek(Number(e.target.value) / 1000);
-  });
-  els.vfxReplayBtn?.addEventListener('click', () => {
-    stage3d.replay();
-  });
+  for (const [el, fn] of [
+    [els.wireframeBtn, () => stage3d.setWireframe(!hud.wireframe)],
+    [els.gridBtn, () => stage3d.setGrid(!hud.grid)],
+    [els.rotateBtn, () => stage3d.setAutoRotate(!hud.autoRotate)],
+    [els.fullscreenBtn, () => stage3d.toggleFullscreen()],
+    [els.motionPlayBtn, () => stage3d.setPlaying(!hud.playing)],
+    [els.vfxReplayBtn, () => stage3d.replay()],
+  ])
+    el?.addEventListener('click', fn);
+  for (const [buttons, handler] of [
+    [els.backdropBtns, (b) => stage3d.setBackdrop(b.dataset.hudBackdrop)],
+    [els.camModeBtns, (b) => (stage3d.setCameraMode(b.dataset.hudCamMode), b.blur())],
+    [els.camBtns, (b) => stage3d.setCameraPreset(b.dataset.hudCam)],
+    [els.lodBtns, (b) => stage3d.setLod(b.dataset.hudLod)],
+    [els.speedBtns, (b) => stage3d.setSpeed(Number(b.dataset.motionSpeed))],
+  ])
+    for (const btn of buttons) btn.addEventListener('click', () => handler(btn));
+  els.scrubInput?.addEventListener('input', (e) => stage3d.seek(Number(e.target.value) / 1000));
 };
 
 export const handleStageShortcut = (e, { activeEntry, els, stageAudio }) => {
@@ -85,10 +49,7 @@ export const handleStageShortcut = (e, { activeEntry, els, stageAudio }) => {
     if (key === 'w') els.wireframeBtn?.click();
     else if (key === 'g') els.gridBtn?.click();
     else if (key === 'f') els.fullscreenBtn?.click();
-    else if (e.key === ' ') {
-      e.preventDefault();
-      els.motionPlayBtn?.click();
-    }
+    else if (e.key === ' ') (e.preventDefault(), els.motionPlayBtn?.click());
   } else if (activeEntry.domain === 'sound' && e.key === ' ') {
     e.preventDefault();
     stageAudio.togglePlay();

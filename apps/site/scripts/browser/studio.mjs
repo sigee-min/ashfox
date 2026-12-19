@@ -73,9 +73,6 @@ const checkStudioPreviewLabels = async ({ d, q, until, check }) => {
 };
 
 const runStudioChecks = async (ctx) => {
-  const pageErrors = [];
-  ctx.w.addEventListener('error', (event) => pageErrors.push(event.message || 'Runtime error'));
-  ctx.w.addEventListener('unhandledrejection', (event) => pageErrors.push(String(event.reason)));
   const total = await checkGalleryAndFilters(ctx);
   await checkGalleryThumbnails(ctx);
   await checkStudioPreviewLabels(ctx);
@@ -83,20 +80,11 @@ const runStudioChecks = async (ctx) => {
   await checkAudioAndInspectorTabs(ctx);
   await checkDetailNavigation(ctx);
   await checkGenreSelect(ctx);
-  ctx.check(pageErrors.length === 0, `Uncaught studio page errors: ${pageErrors.join('; ')}`);
-  ctx.check(
-    ctx.d.documentElement.scrollWidth <= ctx.w.innerWidth + 1,
-    'Studio horizontal overflow',
-  );
-  document.documentElement.dataset.result = 'passed';
-  document.querySelector('#status').textContent =
-    `passed: studio ${total} catalog + gallery/detail + 2d/audio + tabs + genres`;
+  return `passed: studio ${total} catalog + gallery/detail + 2d/audio + tabs + genres`;
 };
 
-const runStudioDeeplinkChecks = async ({ w, d, q, until, check }) => {
-  const pageErrors = [];
-  w.addEventListener('error', (event) => pageErrors.push(event.message || 'Runtime error'));
-  w.addEventListener('unhandledrejection', (event) => pageErrors.push(String(event.reason)));
+const runStudioDeeplinkChecks = async (ctx) => {
+  const { w, d, q, until, check } = ctx;
   await until(
     () => q('[data-studio-app]')?.dataset.studioMode === 'stage' && q('[data-stage-3d]'),
     'Deep-link ?asset=tideline_heron did not open stage',
@@ -107,8 +95,8 @@ const runStudioDeeplinkChecks = async ({ w, d, q, until, check }) => {
       !q('[data-stage-3d]').hidden,
     'Deep-link must hide gallery and show 3D stage',
   );
-  checkMenuSpace({ w, d, q, check }, '[data-language-menu] summary');
-  checkMenuSpace({ w, d, q, check }, '[data-hud-menu] summary');
+  checkMenuSpace(ctx, '[data-language-menu] summary');
+  checkMenuSpace(ctx, '[data-hud-menu] summary');
   const initialUrl = w.location.href;
   const tabs = [...d.querySelectorAll('[data-inspector-tab]')];
   tabs[0].focus();
@@ -135,26 +123,26 @@ const runStudioDeeplinkChecks = async ({ w, d, q, until, check }) => {
           tab.getAttribute('aria-selected') === String(selected) &&
           panel?.getAttribute('aria-labelledby') === tab.id &&
           panel.hidden === !selected,
-        'Tab order, selection and associated panel disagree',
+        'Tab order, selection and panel disagree',
       );
     }
-    check(w.location.href === initialUrl, 'Tab keyboard navigation changed the selected asset');
+    check(w.location.href === initialUrl, 'Tab navigation changed selected asset');
   }
   tabs[1].click();
   check(
     d.activeElement === tabs[1] && tabs[1].tabIndex === 0 && !q('[data-panel-specs]').hidden,
-    'Clicking Specs must activate and focus the associated tab',
+    'Clicking Specs must activate and focus tab',
   );
   const back = q('[data-studio-back]');
   back.focus();
-  const assetArrow = (key) =>
+  const arrow = (key) =>
     back.dispatchEvent(
       new w.KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true }),
     );
-  assetArrow('ArrowRight');
-  check(w.location.href !== initialUrl, 'Studio must still navigate assets outside the tablist');
-  assetArrow('ArrowLeft');
-  check(w.location.href === initialUrl, 'Studio must return to the original asset');
+  arrow('ArrowRight');
+  check(w.location.href !== initialUrl, 'Studio must navigate assets outside tablist');
+  arrow('ArrowLeft');
+  check(w.location.href === initialUrl, 'Studio must return to original asset');
   const menu = q('[data-language-menu]');
   const summary = menu.querySelector('summary');
   const escape = () =>
@@ -167,25 +155,24 @@ const runStudioDeeplinkChecks = async ({ w, d, q, until, check }) => {
     summary.click();
     target.focus();
     check(menu.open && d.activeElement === target, 'Language menu must open and accept focus');
-    check(!escape(), 'Open language menu must consume Escape');
-    check(!menu.open && d.activeElement === summary, 'Escape must return focus to the summary');
+    check(
+      !escape() && !menu.open && d.activeElement === summary,
+      'Escape must dismiss language menu',
+    );
     check(
       q('[data-studio-app]').dataset.studioMode === 'stage' &&
         w.location.href === detailUrl &&
         w.history.length === historyLength,
-      'Dismissing the language menu must preserve the selected detail, URL and history',
+      'Dismissing menu must preserve detail, URL and history',
     );
   }
-  check(escape(), 'Closed language menu must release Escape');
   check(
-    q('[data-studio-app]').dataset.studioMode === 'gallery' &&
+    escape() &&
+      q('[data-studio-app]').dataset.studioMode === 'gallery' &&
       !new w.URL(w.location.href).searchParams.has('asset'),
-    'Escape with the menu closed must return to the gallery',
+    'Escape with menu closed must return to gallery',
   );
-  check(pageErrors.length === 0, `Uncaught deeplink page errors: ${pageErrors.join('; ')}`);
-  check(d.documentElement.scrollWidth <= w.innerWidth + 1, 'Deep-link horizontal overflow');
-  document.documentElement.dataset.result = 'passed';
-  document.querySelector('#status').textContent = 'passed: studio ?asset=tideline_heron deep-link';
+  return 'passed: studio ?asset=tideline_heron deep-link';
 };
 
 export const studioHarness = wrapHarness({

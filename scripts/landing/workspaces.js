@@ -52,34 +52,10 @@ const resolveExportSourcePath = (wsDirRel, ws, exp, temp) => {
   throw new Error(`Unable to resolve sourcePath for export ${exp.name}`);
 };
 
-const runWithConcurrency = async (items, limit, worker) => {
-  const outcomes = new Array(items.length);
-  let cursor = 0;
-  const next = async () => {
-    while (cursor < items.length) {
-      const idx = cursor;
-      cursor += 1;
-      try {
-        outcomes[idx] = { status: 'fulfilled', value: await worker(items[idx], idx) };
-      } catch (reason) {
-        outcomes[idx] = { status: 'rejected', reason };
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, next));
-  return outcomes;
-};
-
-/**
- * Builds every workspace copied under `temp` and merges export id -> compiled directory,
- * bundle catalog metadata, and resolved sourcePath; ids must be unique.
- */
 const collectExportDirectories = async (workspaces, temp) => {
   ensureCliBuilt();
-  const settled = await runWithConcurrency(workspaces, 1, (rel) => buildWorkspace(temp, rel));
-  const failure = settled.find((outcome) => outcome.status === 'rejected');
-  if (failure) throw failure.reason;
-  const results = settled.map((outcome) => outcome.value);
+  const results = [];
+  for (const rel of workspaces) results.push(await buildWorkspace(temp, rel));
   const byId = new Map();
   const owner = new Map();
   workspaces.forEach((rel, index) => {
@@ -90,18 +66,13 @@ const collectExportDirectories = async (workspaces, temp) => {
     const catalog = JSON.parse(fs.readFileSync(res.catalogPath, 'utf8'));
     const catalogById = new Map((catalog.assets || []).map((item) => [item.id, item]));
     for (const exp of res.exports) {
-      if (byId.has(exp.id)) {
+      if (byId.has(exp.id))
         throw new Error(`Export ${exp.id} is declared by both ${owner.get(exp.id)} and ${rel}`);
-      }
       const catalogAsset = catalogById.get(exp.id);
-      if (!catalogAsset) {
-        throw new Error(`Missing catalog entry for export ${exp.id}`);
-      }
+      if (!catalogAsset) throw new Error(`Missing catalog entry for export ${exp.id}`);
       if (catalogAsset.kind === 'pack') continue;
       const wsExp = wsExportsById.get(exp.id);
-      if (!wsExp) {
-        throw new Error(`Missing workspace declaration for export ${exp.id}`);
-      }
+      if (!wsExp) throw new Error(`Missing workspace declaration for export ${exp.id}`);
       byId.set(exp.id, {
         directory: exp.directory,
         files: catalogAsset.files.map((file) => file.path.slice(`assets/${exp.id}/`.length)),

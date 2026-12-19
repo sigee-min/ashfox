@@ -58,43 +58,34 @@ const renderPrebuiltFixture = async (root) => {
   });
 };
 
-const createTestState = () => ({
-  testMode: 'landing',
-  viewportWidth: 1440,
-  missingModel: false,
-  fastLayout: false,
-  localePath: '/',
-  hold: undefined,
-  onDone: undefined,
-  catalog404s: [],
-});
-
 export const createTestServer = (root) => {
-  const state = createTestState();
+  const state = {
+    testMode: 'landing',
+    viewportWidth: 1440,
+    missingModel: false,
+    fastLayout: false,
+    localePath: '/',
+    hold: undefined,
+    onDone: undefined,
+    catalog404s: [],
+  };
   const server = createServer(async (request, response) => {
     try {
       const url = new URL(request.url, 'http://localhost');
       if (url.pathname === '/test/studio-thumbnails') {
         response.setHeader('Content-Type', 'text/html');
-        response.end(await renderPrebuiltFixture(root));
-        return;
+        return void response.end(await renderPrebuiltFixture(root));
       }
-      if (state.missingModel && /^\/media\/catalog\/tideline-heron\.glb$/.test(url.pathname)) {
-        response.writeHead(404).end();
-        return;
-      }
-      if (url.pathname === '/hold') {
-        state.hold = response;
-        return;
-      }
+      if (state.missingModel && /^\/media\/catalog\/tideline-heron\.glb$/.test(url.pathname))
+        return void response.writeHead(404).end();
+      if (url.pathname === '/hold') return void (state.hold = response);
       if (url.pathname === '/done') {
         let body = '';
         for await (const chunk of request) body += chunk;
         state.hold?.end();
         state.hold = undefined;
         response.end('done');
-        state.onDone?.(body ? JSON.parse(body) : null);
-        return;
+        return void state.onDone?.(body ? JSON.parse(body) : null);
       }
       if (url.pathname === '/test') {
         response.setHeader('Content-Type', 'text/html');
@@ -102,7 +93,7 @@ export const createTestServer = (root) => {
         const iframeSrc = state.fastLayout
           ? `${state.localePath}${state.localePath.includes('?') ? '&' : '?'}fastLayout=1`
           : state.localePath;
-        response.end(
+        return void response.end(
           template
             .replace('data-missing="false"', `data-missing="${state.missingModel}"`)
             .replace('data-fast-layout="false"', `data-fast-layout="${Boolean(state.fastLayout)}"`)
@@ -111,20 +102,17 @@ export const createTestServer = (root) => {
               `iframe style="width:${state.viewportWidth}px" src="${iframeSrc}"`,
             ),
         );
-        return;
       }
       serveStaticFile(request, response, {
         rootDir: root,
         pathname: url.pathname,
         traversalStatus: 403,
-        onNotFound: (reqPath) => {
-          if (reqPath.startsWith('/media/catalog/')) state.catalog404s.push(reqPath);
-        },
+        onNotFound: (reqPath) =>
+          reqPath.startsWith('/media/catalog/') && state.catalog404s.push(reqPath),
       });
     } catch {
       response.writeHead(404).end();
     }
   });
-
   return { server, state };
 };

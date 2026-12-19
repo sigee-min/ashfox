@@ -8,61 +8,52 @@ import { pageShell } from './shell.mjs';
 import { galleryDomain } from '../../../../scripts/landing/domains.js';
 import { DOMAINS } from '../studio/state.js';
 
-const domainCounts = (catalog) => {
-  const counts = new Map([['all', catalog.length]]);
-  for (const { domain } of catalog) counts.set(domain, (counts.get(domain) || 0) + 1);
-  return counts;
-};
-
 const domainLabel = (t, id) => t(id === 'all' ? 'studioAll' : galleryDomain(id).label);
+
+const entryText = (entry, field, lang) =>
+  escapeHtml(entry[field]?.[lang] || entry[field]?.en || '');
 
 const renderThumbImg = (entry, lang) => {
   const { preview } = galleryDomain(entry.domain);
   const is3d = preview === '3d';
   const src = entry.thumbHref || (is3d ? '' : entry.outputHref);
   if (!src && !is3d) return `<span class="thumb-fallback">${escapeHtml(entry.domain)}</span>`;
-  const alt = escapeHtml(entry.name?.[lang] || entry.name?.en || entry.id);
-  const threeDAttrs = is3d ? formatThumbAttrs(entry, escapeHtml) : '';
-  // Hide unactivated prebuilt images from the viewer's initial client-render observer.
+  const alt = entryText(entry, 'name', lang) || escapeHtml(entry.id);
   const srcAttr = !src
     ? ' data-thumb-pending="true"'
     : is3d
       ? ` data-thumb-png="${escapeHtml(src)}" hidden`
       : ` src="${escapeHtml(src)}" loading="lazy"`;
-  return `<img class="thumb-${preview}"${entry.meta?.spriteFilter === 'nearest' ? ' data-filter="nearest"' : ''}${srcAttr} alt="${alt}"${threeDAttrs}>`;
+  const filter = entry.meta?.spriteFilter === 'nearest' ? ' data-filter="nearest"' : '';
+  const attrs3d = is3d ? formatThumbAttrs(entry, escapeHtml) : '';
+  return `<img class="thumb-${preview}"${filter}${srcAttr} alt="${alt}"${attrs3d}>`;
 };
 
-const renderDomainTabs = (t, counts) =>
-  DOMAINS.map(
+const projectGallery = (catalog, t, lang) => {
+  const counts = new Map([['all', catalog.length]]);
+  const cards = catalog.map((entry, index) => {
+    counts.set(entry.domain, (counts.get(entry.domain) || 0) + 1);
+    const title = entryText(entry, 'name', lang) || escapeHtml(entry.id);
+    const specs = entryText(entry, 'specs', lang);
+    const hidden = index >= PAGE_SIZE ? ' hidden' : '';
+    return `<button type="button" class="asset-card" data-gallery-card="${escapeHtml(entry.id)}" data-domain="${escapeHtml(entry.domain)}" title="${specs}"${hidden}><span class="asset-card-media">${renderThumbImg(entry, lang)}</span><span class="asset-card-body"><strong>${title}</strong><span class="asset-card-kicker">${domainLabel(t, entry.domain)}</span></span></button>`;
+  });
+  const tabs = DOMAINS.map(
     (id, index) =>
       `<button type="button" class="studio-chip" data-domain-tab="${id}" aria-pressed="${String(index === 0)}">${domainLabel(t, id)} <span class="tab-count">${counts.get(id) || 0}</span></button>`,
   ).join('');
+  return { tabs, cards: cards.join('') };
+};
 
-const renderGalleryCards = (catalog, t, lang) =>
-  catalog
-    .map((entry, index) => {
-      const title = escapeHtml(entry.name?.[lang] || entry.name?.en || entry.id);
-      const specs = escapeHtml(entry.specs?.[lang] || entry.specs?.en || '');
-      return `
-      <button type="button" class="asset-card" data-gallery-card="${escapeHtml(entry.id)}" data-domain="${escapeHtml(entry.domain)}" title="${specs}"${index >= PAGE_SIZE ? ' hidden' : ''}>
-        <span class="asset-card-media">${renderThumbImg(entry, lang)}</span>
-        <span class="asset-card-body">
-          <strong>${title}</strong>
-          <span class="asset-card-kicker">${domainLabel(t, entry.domain)}</span>
-        </span>
-      </button>`;
-    })
-    .join('');
-
-const segmented = (label, attr, options, active, groupAttrs = '') => `
-            <div class="segmented-strip" role="group" aria-label="${label}"${groupAttrs}>
-              ${options
-                .map(
-                  ([value, text]) =>
-                    `<button type="button" ${attr}="${value}"${active === undefined ? '' : ` aria-pressed="${String(value === active)}"`}>${text}</button>`,
-                )
-                .join('')}
-            </div>`;
+const segmented = (label, attr, options, active, groupAttrs = '') =>
+  `<div class="segmented-strip" role="group" aria-label="${label}"${groupAttrs}>${Object.entries(
+    options,
+  )
+    .map(
+      ([value, text]) =>
+        `<button type="button" ${attr}="${value}"${active === undefined ? '' : ` aria-pressed="${String(value === active)}"`}>${text}</button>`,
+    )
+    .join('')}</div>`;
 
 const render3dStage = (t) => `
       <div class="studio-3d" data-stage-3d hidden>
@@ -82,46 +73,13 @@ const render3dStage = (t) => `
             <summary>${t('hudView')}</summary>
             <div class="hud-menu-panel">
               <span class="hud-menu-label">${t('hudBackdrop')}</span>
-              ${segmented(
-                t('hudBackdrop'),
-                'data-hud-backdrop',
-                [
-                  ['obsidian', t('backdropObsidian')],
-                  ['slate', t('backdropSlate')],
-                  ['light', t('backdropLight')],
-                ],
-                'obsidian',
-              )}
+              ${segmented(t('hudBackdrop'), 'data-hud-backdrop', { obsidian: t('backdropObsidian'), slate: t('backdropSlate'), light: t('backdropLight') }, 'obsidian')}
               <span class="hud-menu-label">${t('hudCamera')}</span>
-              ${segmented(
-                t('hudCamera'),
-                'data-hud-cam-mode',
-                [
-                  ['orbit', t('camModeOrbit')],
-                  ['fly', t('camModeFly')],
-                ],
-                'orbit',
-              )}
-              ${segmented(t('hudCamera'), 'data-hud-cam', [
-                ['iso', t('camIso')],
-                ['front', t('camFront')],
-                ['side', t('camSide')],
-                ['top', t('camTop')],
-                ['reset', t('camReset')],
-              ])}
+              ${segmented(t('hudCamera'), 'data-hud-cam-mode', { orbit: t('camModeOrbit'), fly: t('camModeFly') }, 'orbit')}
+              ${segmented(t('hudCamera'), 'data-hud-cam', { iso: t('camIso'), front: t('camFront'), side: t('camSide'), top: t('camTop'), reset: t('camReset') })}
               <div class="hud-menu-lod" data-hud-lod-wrap hidden>
                 <span class="hud-menu-label">${t('hudLod')}</span>
-                ${segmented(
-                  t('hudLod'),
-                  'data-hud-lod',
-                  [
-                    ['auto', t('lodAuto')],
-                    ['LOD0', '0'],
-                    ['LOD1', '1'],
-                    ['LOD2', '2'],
-                  ],
-                  'auto',
-                )}
+                ${segmented(t('hudLod'), 'data-hud-lod', { auto: t('lodAuto'), LOD0: '0', LOD1: '1', LOD2: '2' }, 'auto')}
               </div>
             </div>
           </details>
@@ -137,16 +95,7 @@ const render3dStage = (t) => `
           <button type="button" class="motion-play" data-motion-play aria-pressed="true">⏸ ${t('motionPause')}</button>
           <div class="motion-clips" data-motion-clips></div>
           <input class="motion-scrub" type="range" min="0" max="1000" value="0" data-motion-scrub aria-label="${t('motionTimeline')}">
-          ${segmented(
-            t('motionSpeed'),
-            'data-motion-speed',
-            [
-              ['0.5', '0.5x'],
-              ['1', '1x'],
-              ['2', '2x'],
-            ],
-            '1',
-          )}
+          ${segmented(t('motionSpeed'), 'data-motion-speed', { 0.5: '0.5x', 1: '1x', 2: '2x' }, '1')}
           <button type="button" class="motion-play" data-vfx-replay hidden>↻ ${t('motionReplay')}</button>
         </div>
       </div>`;
@@ -156,27 +105,8 @@ const render2dStage = (t) => {
   return `
       <div class="studio-2d" data-stage-2d data-backdrop="checker" hidden>
         <div class="hud-top">
-          ${segmented(
-            t('hudBackdrop'),
-            'data-2d-backdrop',
-            [
-              ['checker', t('backdropChecker')],
-              ['obsidian', t('backdropObsidian')],
-              ['light', t('backdropLight')],
-            ],
-            'checker',
-          )}
-          ${segmented(
-            t('pixelZoom'),
-            'data-2d-zoom',
-            [
-              ['1', '1x'],
-              ['4', '4x'],
-              ['8', '8x'],
-            ],
-            '4',
-            ' data-2d-canvas-controls hidden',
-          )}
+          ${segmented(t('hudBackdrop'), 'data-2d-backdrop', { checker: t('backdropChecker'), obsidian: t('backdropObsidian'), light: t('backdropLight') }, 'checker')}
+          ${segmented(t('pixelZoom'), 'data-2d-zoom', { 1: '1x', 4: '4x', 8: '8x' }, '4', ' data-2d-canvas-controls hidden')}
           <div class="hud-pill" data-2d-canvas-controls hidden>
             <button type="button" data-2d-grid aria-pressed="false">${t('pixelGrid')}</button>
             <button type="button" data-2d-tile-toggle aria-pressed="true" hidden>${t('studioToggleTile')}</button>
@@ -202,19 +132,8 @@ const render2dStage = (t) => {
             </div>
           </div>
           <div class="crosshair-stage" data-crosshair-stage hidden>
-            ${segmented(
-              t('hudBackdrop'),
-              'data-crosshair-bg',
-              [
-                ['dark', t('crosshairDark')],
-                ['light', t('crosshairLight')],
-                ['hud', t('crosshairHud')],
-              ],
-              'hud',
-            )}
-            <div class="crosshair-preview" data-crosshair-preview data-crosshair-theme="hud">
-              <img data-crosshair-img alt="">
-            </div>
+            ${segmented(t('hudBackdrop'), 'data-crosshair-bg', { dark: t('crosshairDark'), light: t('crosshairLight'), hud: t('crosshairHud') }, 'hud')}
+            <div class="crosshair-preview" data-crosshair-preview data-crosshair-theme="hud"><img data-crosshair-img alt=""></div>
           </div>
         </div>
       </div>`;
@@ -237,43 +156,47 @@ const renderAudioStage = (t) => `
         </div>
       </div>`;
 
-const renderInspector = (t, initial, locale) => `
+const renderInspector = (t, initial, lang) => `
       <aside class="studio-panel" data-studio-inspector>
         <p class="studio-announce" role="status" aria-live="polite" data-inspector-announce></p>
         <div class="panel-head">
-          <h2 id="inspector-title" data-inspector-title>${escapeHtml(initial.name?.[locale.code] || initial.name?.en || '')}</h2>
-          <p class="panel-specs" data-inspector-specs>${escapeHtml(initial.specs?.[locale.code] || initial.specs?.en || '')}</p>
-          <p class="panel-summary" data-inspector-summary>${escapeHtml(initial.summary?.[locale.code] || initial.summary?.en || '')}</p>
+          <h2 id="inspector-title" data-inspector-title>${entryText(initial, 'name', lang)}</h2>
+          <p class="panel-specs" data-inspector-specs>${entryText(initial, 'specs', lang)}</p>
+          <p class="panel-summary" data-inspector-summary>${entryText(initial, 'summary', lang)}</p>
           <div class="inspector-actions">
-            <a class="button button-primary" data-inspector-download href="${escapeHtml(initial.downloadHref)}" download>${t('studioDownload')} ↓</a>
+            <a class="button button-primary" data-inspector-download href="${escapeHtml(initial.downloadHref || '')}" download>${t('studioDownload')} ↓</a>
             <button type="button" class="button button-ghost" data-copy-asset-prompt>${t('studioCopyPrompt')}</button>
           </div>
         </div>
         <div class="inspector-tabs" role="tablist" aria-labelledby="inspector-title">
-          <button type="button" role="tab" id="tab-source" aria-controls="panel-source" tabindex="0" data-inspector-tab="source" aria-selected="true">${t('tabSource')}</button>
-          <button type="button" role="tab" id="tab-specs" aria-controls="panel-specs" tabindex="-1" data-inspector-tab="specs" aria-selected="false">${t('tabSpecs')}</button>
-          <button type="button" role="tab" id="tab-use" aria-controls="panel-use" tabindex="-1" data-inspector-tab="use" aria-selected="false">${t('tabUse')}</button>
+          ${[
+            ['source', 'tabSource'],
+            ['specs', 'tabSpecs'],
+            ['use', 'tabUse'],
+          ]
+            .map(
+              ([id, key], i) =>
+                `<button type="button" role="tab" id="tab-${id}" aria-controls="panel-${id}" tabindex="${i ? -1 : 0}" data-inspector-tab="${id}" aria-selected="${i === 0}">${t(key)}</button>`,
+            )
+            .join('')}
         </div>
         <div class="panel-body">
           <div class="panel-pane" role="tabpanel" id="panel-source" aria-labelledby="tab-source" data-panel-source>
             <div data-camera-panel hidden></div>
             <div class="panel-source-bar">
-              <code data-inspector-source-path>${escapeHtml(initial.sourcePath)}</code>
+              <code data-inspector-source-path>${escapeHtml(initial.sourcePath || '')}</code>
               <div class="panel-source-actions">
                 <button type="button" data-source-raw aria-pressed="false">${t('sourceRaw')}</button>
                 <button type="button" data-copy-asset-source disabled>${t('copy')}</button>
                 <button type="button" data-source-retry hidden>${t('retry')}</button>
-                <a data-inspector-source-link href="${escapeHtml(initial.sourceHref)}">${t('fullSource')} ↗</a>
+                <a data-inspector-source-link href="${escapeHtml(initial.sourceHref || '')}">${t('fullSource')} ↗</a>
               </div>
             </div>
             <pre class="panel-code" tabindex="0"><code data-inspector-code>${t('loadingSource')}</code></pre>
           </div>
           <div class="panel-pane" role="tabpanel" id="panel-specs" aria-labelledby="tab-specs" data-panel-specs hidden>
             <dl class="specs-table" data-specs-table></dl>
-            <div class="specs-tags-wrap">
-              <h4>${t('specTags')}</h4>
-              <div class="specs-tags" data-specs-tags></div>
-            </div>
+            <div class="specs-tags-wrap"><h4>${t('specTags')}</h4><div class="specs-tags" data-specs-tags></div></div>
           </div>
           <div class="panel-pane" role="tabpanel" id="panel-use" aria-labelledby="tab-use" data-panel-use hidden>
             <div class="use-snippets" data-use-snippets></div>
@@ -284,16 +207,7 @@ const renderInspector = (t, initial, locale) => `
 export const renderAssetsPage = ({ assets, catalog, config, locale = defaultLocale }) => {
   const messages = siteMessages(locale);
   const t = (key) => escapeHtml(messages[key]);
-  const counts = domainCounts(catalog);
-  const initial = catalog[0] || {
-    id: '',
-    name: { en: '', ko: '' },
-    specs: { en: '', ko: '' },
-    summary: { en: '', ko: '' },
-    downloadHref: '',
-    sourcePath: '',
-    sourceHref: '',
-  };
+  const { tabs, cards } = projectGallery(catalog, t, locale.code);
   const alternatives = localeRegistry.locales.map((option) => ({
     ...option,
     route: `${option.prefix}/assets/`,
@@ -304,34 +218,24 @@ export const renderAssetsPage = ({ assets, catalog, config, locale = defaultLoca
       <header class="studio-head" data-studio-topbar>
         <div class="studio-bar">
           <h1 class="studio-title">${t('studioTitle')} <span class="studio-count" data-catalog-count>${catalog.length} ${t('studioCountLabel')}</span></h1>
-          <div class="studio-chips" role="group" aria-label="${t('studioFilterLabel')}">
-            ${renderDomainTabs(t, counts)}
-          </div>
+          <div class="studio-chips" role="group" aria-label="${t('studioFilterLabel')}">${tabs}</div>
           <div class="studio-tools">
-            <label class="studio-select" data-genre-wrap hidden>
-              <select data-genre-select aria-label="${t('studioGenreLabel')}"></select>
-            </label>
+            <label class="studio-select" data-genre-wrap hidden><select data-genre-select aria-label="${t('studioGenreLabel')}"></select></label>
             <label class="studio-search">
               <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="m10.5 10.5 3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-              <input type="search" data-studio-search placeholder="${t('studioSearchPlaceholder')}" aria-label="${t('studioSearchPlaceholder')}">
-              <kbd>/</kbd>
+              <input type="search" data-studio-search placeholder="${t('studioSearchPlaceholder')}" aria-label="${t('studioSearchPlaceholder')}"><kbd>/</kbd>
             </label>
           </div>
         </div>
       </header>
-
       <section class="studio-gallery" data-studio-gallery>
-        <div class="asset-grid" data-studio-gallery-grid>
-          ${renderGalleryCards(catalog, t, locale.code)}
-        </div>
+        <div class="asset-grid" data-studio-gallery-grid>${cards}</div>
         <nav class="studio-pager" data-gallery-pager aria-label="${t('studioPagerLabel')}"></nav>
         <div class="studio-empty" data-gallery-empty hidden>
-          <h2>${t('studioEmptyTitle')}</h2>
-          <p>${t('studioEmptyBody')}</p>
+          <h2>${t('studioEmptyTitle')}</h2><p>${t('studioEmptyBody')}</p>
           <button type="button" class="button button-primary" data-gallery-reset>${t('studioResetFilters')}</button>
         </div>
       </section>
-
       <section class="studio-detail" data-studio-stage hidden>
         <div class="detail-stage" data-detail-stage>
           <nav class="detail-nav" aria-label="${t('studioTitle')}">
@@ -342,17 +246,13 @@ export const renderAssetsPage = ({ assets, catalog, config, locale = defaultLoca
               <button type="button" data-studio-step="1" aria-label="${t('studioNext')}">›</button>
             </div>
           </nav>
-          ${render3dStage(t)}
-          ${render2dStage(t)}
-          ${renderAudioStage(t)}
+          ${render3dStage(t)}${render2dStage(t)}${renderAudioStage(t)}
         </div>
-        ${renderInspector(t, initial, locale)}
+        ${renderInspector(t, catalog[0] || {}, locale.code)}
       </section>
-
       <script type="application/json" id="asset-catalog-data">${JSON.stringify(catalog).replaceAll('<', '\\u003c')}</script>
     </main>
-    ${assets.studioJs ? `<script defer src="${assets.studioJs}"></script>` : ''}
-    <script defer src="${assets.viewerJs}"></script>`;
+    ${assets.studioJs ? `<script defer src="${assets.studioJs}"></script>` : ''}<script defer src="${assets.viewerJs}"></script>`;
 
   return pageShell({
     active: 'assets',

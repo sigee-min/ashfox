@@ -3,23 +3,26 @@ import {
   applyWorldInitialLod0,
   computeRenderedSceneBounds,
   computeWorldFrustumPlanes,
-  createAshfoxRuntime,
   framePerspectiveOptically,
 } from '../../../packages/library/sdk/three/adapters/v185/index.ts';
-import { poseAssetForThumbnail } from '../../../packages/render-core/src/viewer/playback.ts';
 import { loadGlbFromCache } from '../../../packages/render-core/src/glbCache.ts';
+import { poseAssetForThumbnail } from '../../../packages/render-core/src/viewer/playback.ts';
 import {
   configureStudioRenderer,
   createStudioEnvironment,
   fitDirectionalShadowBounds,
 } from '../../../packages/render-core/src/viewportEnvironment.ts';
-import { disposeObjectResources } from './scene.js';
+import {
+  disposeObjectResources,
+  landingLook,
+  loadWorldRuntime,
+  renderSceneWithLayers,
+} from './scene.js';
 import { normalizeThumbSpec, parseThumbSpec, thumbSpecKey } from './thumbSpec.js';
 
 const THUMB_WIDTH = 640;
 const THUMB_HEIGHT = 480;
 
-import { landingLook } from './ibl.js';
 const applyThumbUrl = (img, url) => {
   img.src = url;
   img.dataset.thumbReady = 'true';
@@ -27,49 +30,56 @@ const applyThumbUrl = (img, url) => {
   img.classList.add('is-rendered');
 };
 
-const snapCanvasOutput = (canvas, asDataUrl) => {
-  if (asDataUrl || typeof canvas.toBlob !== 'function') {
-    return Promise.resolve(canvas.toDataURL('image/png'));
-  }
-  return new Promise((resolve) => {
-    canvas.toBlob((blob) => {
-      resolve(blob ? URL.createObjectURL(blob) : canvas.toDataURL('image/png'));
-    }, 'image/png');
-  });
-};
+const snapCanvasOutput = (canvas, asDataUrl) =>
+  asDataUrl || typeof canvas.toBlob !== 'function'
+    ? Promise.resolve(canvas.toDataURL('image/png'))
+    : new Promise((resolve) =>
+        canvas.toBlob(
+          (blob) => resolve(blob ? URL.createObjectURL(blob) : canvas.toDataURL('image/png')),
+          'image/png',
+        ),
+      );
 
-const createSharedThumbContext = () => {
-  let state = null;
-  let failed = false;
-  return () => {
-    if (state) return state;
-    if (failed) return null;
+const renderThumb = async ({ canvas, renderer, studioScene, camera }, spec, asDataUrl) => {
+  if (spec.domain === 'world') {
+    const worldScene = new THREE.Scene();
+    const { runtime, world } = await loadWorldRuntime({
+      scene: worldScene,
+      renderer,
+      src: spec.src,
+      structures: spec.structures,
+    });
     try {
-      const canvas = document.createElement('canvas');
-      canvas.width = THUMB_WIDTH;
-      canvas.height = THUMB_HEIGHT;
-      const renderer = new THREE.WebGLRenderer({
-        canvas,
-        antialias: true,
-        preserveDrawingBuffer: true,
-        alpha: false,
-      });
-      renderer.setPixelRatio(1);
-      renderer.setSize(THUMB_WIDTH, THUMB_HEIGHT, false);
-      configureStudioRenderer(renderer);
-      const studioScene = new THREE.Scene();
-      const camera = new THREE.PerspectiveCamera(34, THUMB_WIDTH / THUMB_HEIGHT, 0.05, 500);
-      state = { canvas, renderer, studioScene, camera };
-      return state;
-    } catch {
-      failed = true;
-      return null;
+      await Promise.all(world.manifest.chunks.map((c) => world.loadChunk(c.cx, c.cz)));
+      const frustum = computeWorldFrustumPlanes(world.root);
+      const spawn = world.manifest.cameraSpawn;
+      const cam = new THREE.PerspectiveCamera(
+        spawn?.fovDeg ?? 46,
+        THUMB_WIDTH / THUMB_HEIGHT,
+        frustum.near,
+        frustum.far,
+      );
+      if (spawn) {
+        cam.position.set(...spawn.position);
+        cam.lookAt(...spawn.target);
+        cam.updateMatrixWorld(true);
+        cam.updateProjectionMatrix();
+      } else {
+        framePerspectiveOptically(
+          cam,
+          computeRenderedSceneBounds(world.root, { excludeHorizon: true }),
+          { azimuth: 0.66, elevation: 0.34, padding: 1.14 },
+        );
+      }
+      world.attachAtmosphere(renderer, cam);
+      world.updateStill(cam, 1.2);
+      if (!world.render(cam)) renderSceneWithLayers(worldScene, cam, renderer);
+      return await snapCanvasOutput(canvas, asDataUrl);
+    } finally {
+      runtime.dispose();
+      renderer.setRenderTarget(null);
     }
-  };
-};
-
-const renderGlbAsset = async (ctx, spec, asDataUrl) => {
-  const { canvas, renderer, studioScene, camera } = ctx;
+  }
   const gltf = await loadGlbFromCache(spec.src);
   let pose = null;
   let studio = null;
@@ -104,97 +114,9 @@ const renderGlbAsset = async (ctx, spec, asDataUrl) => {
   }
 };
 
-const renderWorldAsset = async (ctx, spec, asDataUrl) => {
-  const { canvas, renderer } = ctx;
-  const worldScene = new THREE.Scene();
-  const runtime = createAshfoxRuntime({
-    scene: worldScene,
-    renderer,
-    quality: 'balanced',
-    loader: { loadAsync: (url) => loadGlbFromCache(url) },
-    fetchFn: fetch,
-  });
-  try {
-    const world = await runtime.loadWorld(spec.src, {
-      structures: spec.structures,
-      enableAtmosphere: false,
-      streamSidecars: true,
-    });
-    await Promise.all(world.manifest.chunks.map((c) => world.loadChunk(c.cx, c.cz)));
-    const frustum = computeWorldFrustumPlanes(world.root);
-    const spawn = world.manifest.cameraSpawn;
-    const camera = new THREE.PerspectiveCamera(
-      spawn?.fovDeg ?? 46,
-      THUMB_WIDTH / THUMB_HEIGHT,
-      frustum.near,
-      frustum.far,
-    );
-    if (spawn) {
-      camera.position.set(spawn.position[0], spawn.position[1], spawn.position[2]);
-      camera.lookAt(spawn.target[0], spawn.target[1], spawn.target[2]);
-      camera.updateMatrixWorld(true);
-      camera.updateProjectionMatrix();
-    } else {
-      const box = computeRenderedSceneBounds(world.root, { excludeHorizon: true });
-      framePerspectiveOptically(camera, box, { azimuth: 0.66, elevation: 0.34, padding: 1.14 });
-    }
-
-    world.attachAtmosphere(renderer, camera);
-    world.updateStill(camera, 1.2);
-    if (!world.render(camera)) {
-      camera.layers.enable(2);
-      renderer.render(worldScene, camera);
-      camera.layers.disable(2);
-    }
-    return await snapCanvasOutput(canvas, asDataUrl);
-  } finally {
-    runtime.dispose();
-    renderer.setRenderTarget(null);
-  }
-};
-
-const needsClientRender = (img) => {
-  if (!img?.dataset?.thumbSrc) return false;
-  if (img.dataset.thumbReady === 'true') return false;
-  const current = img.getAttribute('src') || '';
-  return !/\.png(?:\?|$)/iu.test(current);
-};
-
-const applyUrlToTargets = (targetsByKey, key, url) => {
-  const imgs = targetsByKey.get(key);
-  if (!imgs) return;
-  for (const img of imgs) {
-    if (img.isConnected) applyThumbUrl(img, url);
-  }
-  targetsByKey.delete(key);
-};
-
-const hasVisibleTarget = (targetsByKey, key) => {
-  const imgs = targetsByKey.get(key);
-  if (!imgs) return false;
-  for (const img of imgs) {
-    if (img.isConnected && !img.closest('[hidden]')) return true;
-  }
-  return false;
-};
-
-const yieldMainThread = () =>
-  typeof setTimeout === 'function' ? new Promise((r) => setTimeout(r, 0)) : Promise.resolve();
-
-const runThumbJob = async (getCtx, job) => {
-  const ctx = getCtx();
-  if (!ctx) return null;
-  try {
-    return job.spec.domain === 'world'
-      ? await renderWorldAsset(ctx, job.spec, job.asDataUrl)
-      : await renderGlbAsset(ctx, job.spec, job.asDataUrl);
-  } catch {
-    return null;
-  }
-};
-
 export const createThumbnailController = () => {
-  const getCtx = createSharedThumbContext();
+  let ctx = null;
+  let ctxFailed = false;
   const cache = new Map();
   const inflight = new Map();
   const queue = [];
@@ -202,32 +124,73 @@ export const createThumbnailController = () => {
   let running = false;
   let observer = null;
 
+  const getCtx = () => {
+    if (ctx || ctxFailed) return ctx;
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = THUMB_WIDTH;
+      canvas.height = THUMB_HEIGHT;
+      const renderer = new THREE.WebGLRenderer({
+        canvas,
+        antialias: true,
+        preserveDrawingBuffer: true,
+        alpha: false,
+      });
+      renderer.setPixelRatio(1);
+      renderer.setSize(THUMB_WIDTH, THUMB_HEIGHT, false);
+      configureStudioRenderer(renderer);
+      ctx = {
+        canvas,
+        renderer,
+        studioScene: new THREE.Scene(),
+        camera: new THREE.PerspectiveCamera(34, THUMB_WIDTH / THUMB_HEIGHT, 0.05, 500),
+      };
+      return ctx;
+    } catch {
+      ctxFailed = true;
+      return null;
+    }
+  };
   const pumpQueue = async () => {
     if (running) return;
     running = true;
     try {
-      let head = 0;
-      while (head < queue.length) {
-        const job = queue[head++];
-        if (!job.asDataUrl && !hasVisibleTarget(targetsByKey, job.key)) {
+      for (let head = 0; head < queue.length; head++) {
+        const job = queue[head];
+        const targets = targetsByKey.get(job.key);
+        const visible =
+          job.asDataUrl ||
+          (targets && [...targets].some((img) => img.isConnected && !img.closest('[hidden]')));
+        if (!visible) {
           targetsByKey.delete(job.key);
           inflight.delete(job.key);
           job.resolve(null);
           continue;
         }
-        const url = await runThumbJob(getCtx, job);
+        let url = null;
+        const c = getCtx();
+        if (c) {
+          try {
+            url = await renderThumb(c, job.spec, job.asDataUrl);
+          } catch {
+            url = null;
+          }
+        }
         if (url && !job.asDataUrl) cache.set(job.key, url);
-        if (url) applyUrlToTargets(targetsByKey, job.key, url);
+        if (url && targets) {
+          for (const img of targets) if (img.isConnected) applyThumbUrl(img, url);
+          targetsByKey.delete(job.key);
+        }
         inflight.delete(job.key);
         job.resolve(url);
-        if (head < queue.length) await yieldMainThread();
+        if (head + 1 < queue.length && typeof setTimeout === 'function')
+          await new Promise((r) => setTimeout(r, 0));
       }
       queue.length = 0;
     } finally {
       running = false;
     }
   };
-
   const render = (spec, { asDataUrl = false } = {}) => {
     const normalized = normalizeThumbSpec(spec);
     if (!normalized) return Promise.resolve(null);
@@ -241,55 +204,41 @@ export const createThumbnailController = () => {
     if (!asDataUrl) inflight.set(key, promise);
     return promise;
   };
-
   const scheduleImg = (img) => {
     const spec = parseThumbSpec(img?.dataset);
     if (!spec) return;
     const key = thumbSpecKey(spec);
-    const cached = cache.get(key);
-    if (cached) {
-      applyThumbUrl(img, cached);
-      return;
-    }
-    let set = targetsByKey.get(key);
-    if (!set) {
-      set = new Set();
-      targetsByKey.set(key, set);
-    }
-    set.add(img);
+    if (cache.has(key)) return applyThumbUrl(img, cache.get(key));
+    if (!targetsByKey.has(key)) targetsByKey.set(key, new Set());
+    targetsByKey.get(key).add(img);
     void render(spec);
   };
-
-  const ensureObserver = () => {
-    if (observer || typeof IntersectionObserver === 'undefined') return observer;
-    observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (!entry.isIntersecting) continue;
-          const img = entry.target;
-          if (img.closest('[hidden]')) continue;
-          observer.unobserve(img);
-          scheduleImg(img);
-        }
-      },
-      { rootMargin: '240px 0px' },
-    );
-    return observer;
-  };
-
   const observe = (root = document) => {
-    if (!root || typeof root.querySelectorAll !== 'function') return;
-    const io = ensureObserver();
+    if (!root?.querySelectorAll) return;
+    if (!observer && typeof IntersectionObserver !== 'undefined') {
+      observer = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting || entry.target.closest('[hidden]')) continue;
+            observer.unobserve(entry.target);
+            scheduleImg(entry.target);
+          }
+        },
+        { rootMargin: '240px 0px' },
+      );
+    }
     for (const img of root.querySelectorAll('img[data-thumb-src]')) {
-      if (!needsClientRender(img)) continue;
-      const spec = parseThumbSpec(img.dataset);
-      if (spec && cache.has(thumbSpecKey(spec))) {
-        scheduleImg(img);
+      if (
+        img.dataset.thumbReady === 'true' ||
+        /\.png(?:\?|$)/iu.test(img.getAttribute('src') || '')
+      )
         continue;
+      const spec = parseThumbSpec(img.dataset);
+      if (spec && cache.has(thumbSpecKey(spec))) scheduleImg(img);
+      else if (!img.closest('[hidden]')) {
+        if (observer) observer.observe(img);
+        else scheduleImg(img);
       }
-      if (img.closest('[hidden]')) continue;
-      if (io) io.observe(img);
-      else scheduleImg(img);
     }
   };
 
