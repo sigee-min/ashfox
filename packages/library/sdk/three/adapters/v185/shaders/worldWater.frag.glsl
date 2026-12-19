@@ -410,8 +410,12 @@ vec4 waterViewPosition(vec2 uv, float depth, mat4 projectionInverse) {
 }
 
 float linearizeSceneDepth(float depth) {
-  vec4 view = waterViewPosition(vec2(0.5), depth, uSceneProjectionInverse);
-  return -view.z / view.w;
+  #ifndef USE_REVERSED_DEPTH_BUFFER
+    depth = depth * 2.0 - 1.0;
+  #endif
+  float z = uSceneProjectionInverse[2].z * depth + uSceneProjectionInverse[3].z;
+  float w = uSceneProjectionInverse[2].w * depth + uSceneProjectionInverse[3].w;
+  return -z / w;
 }
 
 vec3 waterScenePosition(vec2 uv, float depth, mat4 projectionInverse) {
@@ -426,11 +430,19 @@ vec3 sampleRipple(vec2 uv, float gain) {
     vec3 m = texture2D(uRippleMap, uv).xyz * 2.0 - 1.0;
     return normalize(vec3(m.x * gain, 1.0, m.y * gain));
   }
-  float hL = ashfoxValueNoise(uv * 8.0 + vec2(-0.08, 0.0));
-  float hR = ashfoxValueNoise(uv * 8.0 + vec2(0.08, 0.0));
-  float hD = ashfoxValueNoise(uv * 8.0 + vec2(0.0, -0.08));
-  float hU = ashfoxValueNoise(uv * 8.0 + vec2(0.0, 0.08));
-  return normalize(vec3((hL - hR) * gain * 0.55, 1.0, (hD - hU) * gain * 0.55));
+  // Single-cell analytic value-noise gradient (4 hashes vs 16 for 4-tap finite differences).
+  vec2 p = uv * 8.0;
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  vec2 du = 6.0 * f * (1.0 - f);
+  float a = ashfoxHash21(i);
+  float b = ashfoxHash21(i + vec2(1.0, 0.0));
+  float c = ashfoxHash21(i + vec2(0.0, 1.0));
+  float d = ashfoxHash21(i + vec2(1.0, 1.0));
+  vec2 grad = du * vec2(mix(b - a, d - c, u.y), mix(c - a, d - b, u.x));
+  float k = -gain * 0.44;
+  return normalize(vec3(grad.x * k, 1.0, grad.y * k));
 }
 
 vec3 sampleEnvReflection(vec3 reflDir) {
@@ -509,14 +521,19 @@ void main() {
   if (gain > 0.002) {
     mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);
     vec2 uvA = ocean ? baseUv * turn : baseUv;
-    vec2 uvB = ocean ? turn * baseUv * 2.37 : baseUv * 1.85 - flowOffset1;
     vec3 nA = sampleRipple(uvA * 1.45 - (ocean ? vec2(0.0) : flowOffset0) + vec2(t * 0.015, -t * 0.011), gain);
-    vec3 nB = sampleRipple(uvB + vec2(-t * 0.013, t * 0.018) + vec2(0.37, 0.61), gain);
-    if (ocean) {
-      nA.xz = turn * nA.xz;
-      nB.xz = nB.xz * turn;
+    if (dist < ASHFOX_TOKSVIG_DIST_M * 0.45) {
+      vec2 uvB = ocean ? turn * baseUv * 2.37 : baseUv * 1.85 - flowOffset1;
+      vec3 nB = sampleRipple(uvB + vec2(-t * 0.013, t * 0.018) + vec2(0.37, 0.61), gain);
+      if (ocean) {
+        nA.xz = turn * nA.xz;
+        nB.xz = nB.xz * turn;
+      }
+      tangN = normalize(mix(nA, nB, ocean ? 0.38 : pBlend));
+    } else {
+      if (ocean) nA.xz = turn * nA.xz;
+      tangN = nA;
     }
-    tangN = normalize(mix(nA, nB, ocean ? 0.38 : pBlend));
   }
 
   vec3 N = surfN;
@@ -611,11 +628,12 @@ void main() {
   float clearSkyGate = (1.0 - smoothstep(0.55, 0.80, clamp(uCloudCoverage, 0.0, 1.0))) * (1.0 - rainOvercast * 0.85);
   float causticDistFade = ashfoxWaterCausticDistanceFade(dist);
   float causticGain = max(uCausticsStrength, 0.0) / ASHFOX_DEFAULT_CAUSTICS_STRENGTH;
-  if (uDaylight > 0.002 && vertDepthM > 0.0 && L.y > 0.0 && causticDistFade > 0.0 && clearSkyGate > 0.002 && fallMask < 0.999) {
+  if (uDaylight > 0.002 && vertDepthM > 0.0 && L.y > 0.0 && causticDistFade > 0.0 && clearSkyGate > 0.002 && fallMask < 0.999 && reflWeight < 0.92) {
     vec3 causticRgb = transmit * sunIrrad;
     float causticVis = max(causticRgb.r, max(causticRgb.g, causticRgb.b)) * (1.0 - reflWeight) * clearSkyGate * (1.0 - fallMask) * causticGain * clamp(L.y, 0.0, 1.0) * causticDistFade;
     if (causticVis > 0.002) {
-      vec3 rawCaustics = ashfoxWaterSunCaustics(bedWorldPos, vWorldPos.y, L, t, causticGain, extinction, uWaterCausticOctaves);
+      float causticOct = dist > 8.0 ? min(uWaterCausticOctaves, 1.0) : uWaterCausticOctaves;
+      vec3 rawCaustics = ashfoxWaterSunCaustics(bedWorldPos, vWorldPos.y, L, t, causticGain, extinction, causticOct);
       body += waterBedCausticLight(rawCaustics, sunIrrad, extinction, viewPathM) * (clearSkyGate * (1.0 - fallMask) * causticDistFade * smoothstep(0.002, 0.012, causticVis));
     }
   }
@@ -677,7 +695,7 @@ void main() {
 
   col = softShoulderCap(col, ASHFOX_BLOOM_SAFE_MAX_LUM);
   if (uHasSceneDepth > 0.5) {
-    if (alpha < 0.999) {
+    if (uIsUnderwater > 0.0 && alpha < 0.999) {
       col = ashfoxWaterSceneComposite(col, texture2D(uSceneColorMap, screenUv).rgb, alpha);
     }
     // Refracted bed + Beer-Lambert + single reflection + sun spec are already composited;

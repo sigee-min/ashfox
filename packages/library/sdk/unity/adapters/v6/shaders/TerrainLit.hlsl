@@ -88,28 +88,41 @@
 
             float3 March(float2 origin, float layer, float3 view, float depth, float4 bounds)
             {
-                int steps = (int)ashfoxPomEffectiveSteps(_AshfoxPomSteps);
+                int maxSteps = (int)ashfoxPomEffectiveSteps(_AshfoxPomSteps);
                 float safeVz = max(view.z, 0.15);
                 float2 travel = -view.xy * (depth / safeVz);
+                float texSz = max(_TileSize, 1.0);
+                float travelPx = length(travel * texSz);
+                if (travelPx < 0.25) return float3(origin, 0.0);
+                float h0 = Height(origin, layer);
+                if (h0 >= 0.998) return float3(origin, 0.0);
+                float footPx = max(length(ddx(origin)), length(ddy(origin))) * texSz;
+                int minSteps = footPx >= 1.25 ? 2 : 3;
+                float desired = footPx >= 1.0 ? travelPx / footPx : travelPx;
+                int steps = clamp((int)ceil(desired), minSteps, maxSteps);
                 float stride = 1.0 / (float)steps;
-                float hi = 1.0, lo = 0.0, above = 1.0, below = 0.0;
-                for (int k = 1; k <= 32; ++k)
+                float coarseStride = stride * 2.0;
+                float hi = 1.0, lo = 0.0, above = max(1.0 - h0, 0.00001), below = 0.0;
+                int coarseMax = (steps + 1) / 2;
+                for (int k = 1; k <= 16; ++k)
                 {
-                    if (k > steps) break;
-                    hi = k * stride;
+                    if (k > coarseMax) break;
+                    hi = min(1.0, k * coarseStride);
                     float2 uv = ashfoxPomClamp(origin, travel * hi, depth, bounds);
                     below = hi - (1.0 - Height(uv, layer));
                     if (below >= 0.0)
                     {
-                        lo = max(0.0, hi - stride);
+                        lo = max(0.0, hi - coarseStride);
                         break;
                     }
                     above = -below;
                     lo = hi;
                 }
-                if (hi == stride) above = max(0.0, stride - below);
+                int maxRefine = maxSteps >= 32 ? 4 : 3;
+                int refineSteps = (footPx >= 1.0 || travelPx < 2.5) ? 1 : maxRefine;
                 for (int b = 0; b < 4; ++b)
                 {
+                    if (b >= refineSteps) break;
                     float mid = 0.5 * (lo + hi);
                     float2 midUv = ashfoxPomClamp(origin, travel * mid, depth, bounds);
                     float midDiff = mid - (1.0 - Height(midUv, layer));
@@ -330,14 +343,13 @@
                     }
                 }
                 float basinPot = ashfoxPomBasinPotential(normAlpha, surfFlags);
-                if (!farTier && pomFadeOut > 0.01 && pomDepthOut > 0.0005)
+                if (!farTier && rayOffsetM > 0.0005 && pomFadeOut > 0.05 && pomDepthOut > 0.0005 && max(length(ddx(sampleUv)), length(ddy(sampleUv))) * _TileSize < 1.0)
                 {
                     float texelUv = 1.0 / max(_TileSize, 1.0);
-                    float hL = Height(sampleUv - float2(texelUv, 0.0), layer);
+                    float hC = ormh.a;
                     float hR = Height(sampleUv + float2(texelUv, 0.0), layer);
-                    float hD = Height(sampleUv - float2(0.0, texelUv), layer);
                     float hU = Height(sampleUv + float2(0.0, texelUv), layer);
-                    mapN.xy += ashfoxPomHeightGradient(hL, hR, hD, hU, texelUv, pomDepthOut, pomFadeOut) * 0.35;
+                    mapN.xy += ashfoxPomHeightGradient(hC, hR, hC, hU, texelUv * 0.5, pomDepthOut, pomFadeOut) * 0.35;
                 }
                 float2 exposedBevel = ashfoxPomExposedBevel(d, kinds, 1u, 0.035, 0.65);
                 mapN.xy += tilt.zw;

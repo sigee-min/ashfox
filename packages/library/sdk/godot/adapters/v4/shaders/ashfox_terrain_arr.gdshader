@@ -548,28 +548,41 @@ float ashfoxPomFetch(vec2 uv, float layer) {
 }
 
 vec3 ashfoxTerrainPomUv(vec2 origin, vec3 eye, float layer, float depth, vec4 bounds) {
-	int steps = int(ashfoxPomEffectiveSteps(float(pom_steps)));
+	int max_steps = int(ashfoxPomEffectiveSteps(float(pom_steps)));
 	float safe_vz = max(eye.z, 0.15);
 	vec2 travel = -eye.xy * (depth / safe_vz);
+	vec2 tex_size = vec2(max(textureSize(ormh_arr, 0).xy, ivec2(1)));
+	float travel_px = length(travel * tex_size);
+	if (travel_px < 0.25) return vec3(origin, 0.0);
+	float h0 = ashfoxPomFetch(origin, layer);
+	if (h0 >= 0.998) return vec3(origin, 0.0);
+	float foot_px = max(length(dFdx(origin)), length(dFdy(origin))) * max(tex_size.x, tex_size.y);
+	int min_steps = foot_px >= 1.25 ? 2 : 3;
+	float desired = foot_px >= 1.0 ? travel_px / foot_px : travel_px * 1.0;
+	int steps = clamp(int(ceil(desired)), min_steps, max_steps);
 	float stride = 1.0 / float(steps);
+	float coarse_stride = stride * 2.0;
 	float hi = 1.0;
 	float lo = 0.0;
-	float above = 1.0;
+	float above = max(1.0 - h0, 0.00001);
 	float below = 0.0;
-	for (int i = 1; i <= 32; ++i) {
-		if (i > steps) break;
-		hi = float(i) * stride;
+	int coarse_max = (steps + 1) / 2;
+	for (int i = 1; i <= 16; ++i) {
+		if (i > coarse_max) break;
+		hi = min(1.0, float(i) * coarse_stride);
 		vec2 uv = ashfoxPomClamp(origin, travel * hi, depth, bounds);
 		below = hi - (1.0 - ashfoxPomFetch(uv, layer));
 		if (below >= 0.0) {
-			lo = max(0.0, hi - stride);
+			lo = max(0.0, hi - coarse_stride);
 			break;
 		}
 		above = -below;
 		lo = hi;
 	}
-	if (hi == stride) above = max(0.0, stride - below);
+	int max_refine = max_steps >= 32 ? 4 : 3;
+	int refine_steps = (foot_px >= 1.0 || travel_px < 2.5) ? 1 : max_refine;
 	for (int b = 0; b < 4; ++b) {
+		if (b >= refine_steps) break;
 		float mid = 0.5 * (lo + hi);
 		vec2 mid_uv = ashfoxPomClamp(origin, travel * mid, depth, bounds);
 		float mid_diff = mid - (1.0 - ashfoxPomFetch(mid_uv, layer));
@@ -797,13 +810,12 @@ void fragment() {
 		}
 	}
 	ALBEDO = mix(col, vAshfoxAerial.rgb, vAshfoxAerial.a);
-	if (!far_tier && pom_fade_val > 0.01 && pom_depth_val > 0.0005) {
+	if (!far_tier && pom_ray_offset_m > 0.0005 && pom_fade_val > 0.05 && pom_depth_val > 0.0005 && max(length(dx), length(dy)) * tile_px < 1.0) {
 		float texel_uv = 1.0 / max(tile_px, 1.0);
-		float h_l = ashfoxPomFetch(sample_uv - vec2(texel_uv, 0.0), layer);
+		float h_c = ormh.a;
 		float h_r = ashfoxPomFetch(sample_uv + vec2(texel_uv, 0.0), layer);
-		float h_d = ashfoxPomFetch(sample_uv - vec2(0.0, texel_uv), layer);
 		float h_u = ashfoxPomFetch(sample_uv + vec2(0.0, texel_uv), layer);
-		map_n.xy += ashfoxPomHeightGradient(h_l, h_r, h_d, h_u, texel_uv, pom_depth_val, pom_fade_val) * 0.35;
+		map_n.xy += ashfoxPomHeightGradient(h_c, h_r, h_c, h_u, texel_uv * 0.5, pom_depth_val, pom_fade_val) * 0.35;
 	}
 	vec2 exposed_bevel = ashfoxPomExposedBevel(d, kinds, 1u, 0.035, 0.65);
 	map_n.xy += tilt.zw;

@@ -33,6 +33,10 @@ export class ThreeWaterSnapshotPool {
   private readonly savedVisibility: boolean[] = [];
   private readonly invProjTmp = new THREE.Matrix4();
   private readonly resTmp = new THREE.Vector2();
+  private blitScene?: THREE.Scene;
+  private blitCam?: THREE.OrthographicCamera;
+  private blitMat?: THREE.ShaderMaterial;
+  private blitGeo?: THREE.BufferGeometry;
 
   getStats(): WaterSnapshotStats {
     return {
@@ -169,9 +173,55 @@ export class ThreeWaterSnapshotPool {
     }
   }
 
+  /**
+   * Copies the captured linear color + depth snapshot to the active framebuffer with a
+   * prewarmed fullscreen triangle so opaque POM terrain is rendered exactly once per frame.
+   */
+  presentOpaque(renderer: THREE.WebGLRenderer): void {
+    if (this.disposed || !this.target) return;
+    if (!this.blitScene) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute(
+        'position',
+        new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3),
+      );
+      const mat = new THREE.ShaderMaterial({
+        uniforms: {
+          uColor: { value: this.target.texture },
+          uDepth: { value: this.target.depthTexture },
+        },
+        glslVersion: THREE.GLSL3,
+        vertexShader:
+          'out vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+        fragmentShader:
+          'uniform sampler2D uColor; uniform sampler2D uDepth; in vec2 vUv; out vec4 outColor; void main() { outColor = texture(uColor, vUv); gl_FragDepth = texture(uDepth, vUv).r; }',
+        depthTest: true,
+        depthFunc: THREE.AlwaysDepth,
+        depthWrite: true,
+        toneMapped: false,
+      });
+      this.blitGeo = geo;
+      this.blitMat = mat;
+      this.blitCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+      this.blitScene = new THREE.Scene();
+      const quad = new THREE.Mesh(geo, mat);
+      quad.frustumCulled = false;
+      this.blitScene.add(quad);
+    }
+    this.blitMat!.uniforms.uColor!.value = this.target.texture;
+    this.blitMat!.uniforms.uDepth!.value = this.target.depthTexture;
+    renderer.render(this.blitScene, this.blitCam!);
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.blitMat?.dispose();
+    this.blitGeo?.dispose();
+    this.blitScene = undefined;
+    this.blitCam = undefined;
+    this.blitMat = undefined;
+    this.blitGeo = undefined;
     this.target?.depthTexture?.dispose();
     this.target?.dispose();
     this.target = undefined;

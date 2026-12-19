@@ -39,7 +39,7 @@ export const DEPTH_SURFACE_TIERS: Readonly<Record<LookQualityTier, DepthSurfaceT
     }),
     balanced: Object.freeze({
       pomSteps: 12,
-      pomRefineSteps: 4,
+      pomRefineSteps: 2,
       pomShadowSteps: 6,
       bevelEnabled: true,
       waterRefractMaxPx: 24,
@@ -47,7 +47,7 @@ export const DEPTH_SURFACE_TIERS: Readonly<Record<LookQualityTier, DepthSurfaceT
     }),
     high: Object.freeze({
       pomSteps: 20,
-      pomRefineSteps: 4,
+      pomRefineSteps: 2,
       pomShadowSteps: 8,
       bevelEnabled: true,
       waterRefractMaxPx: 24,
@@ -55,7 +55,7 @@ export const DEPTH_SURFACE_TIERS: Readonly<Record<LookQualityTier, DepthSurfaceT
     }),
     ultra: Object.freeze({
       pomSteps: 32,
-      pomRefineSteps: 5,
+      pomRefineSteps: 3,
       pomShadowSteps: 12,
       bevelEnabled: true,
       waterRefractMaxPx: 24,
@@ -139,12 +139,12 @@ export interface WaterRefractOutput {
 
 const isFiniteNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
-const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
+const dsClamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 
 const smoothstep = (edge0: number, edge1: number, x: number): number => {
   const denom = edge1 - edge0;
   if (Math.abs(denom) < 1e-8) return x >= edge1 ? 1 : 0;
-  const t = clamp((x - edge0) / denom, 0, 1);
+  const t = dsClamp((x - edge0) / denom, 0, 1);
   return t * t * (3 - 2 * t);
 };
 
@@ -160,16 +160,28 @@ export function validateDepthSurfaceInput(
     });
   }
   if (!Object.prototype.hasOwnProperty.call(DEPTH_SURFACE_TIERS, input.tier)) {
-    diagnostics.push({ path: 'tier', message: `Unknown quality tier '${String(input.tier)}'` });
+    diagnostics.push({
+      path: 'tier',
+      message: `Unknown quality tier '${String(input.tier)}'`,
+    });
   }
   if (!isFiniteNum(input.width) || !Number.isInteger(input.width) || input.width < 1) {
-    diagnostics.push({ path: 'width', message: 'width must be a positive integer' });
+    diagnostics.push({
+      path: 'width',
+      message: 'width must be a positive integer',
+    });
   }
   if (!isFiniteNum(input.height) || !Number.isInteger(input.height) || input.height < 1) {
-    diagnostics.push({ path: 'height', message: 'height must be a positive integer' });
+    diagnostics.push({
+      path: 'height',
+      message: 'height must be a positive integer',
+    });
   }
   if (!isFiniteNum(input.nearM) || input.nearM <= 0) {
-    diagnostics.push({ path: 'nearM', message: 'nearM must be positive and finite' });
+    diagnostics.push({
+      path: 'nearM',
+      message: 'nearM must be positive and finite',
+    });
   }
   if (!isFiniteNum(input.farM) || input.farM <= input.nearM) {
     diagnostics.push({ path: 'farM', message: 'farM must exceed nearM' });
@@ -210,7 +222,7 @@ export function resolvePomEffectiveSteps(baseSteps: number): number {
  */
 export function evalPomDepthOffsetM(hitNorm: number, depthM: number, nDotV: number): number {
   if (!isFiniteNum(hitNorm) || !isFiniteNum(depthM) || !isFiniteNum(nDotV)) return 0;
-  const h = clamp(hitNorm, 0, 1);
+  const h = dsClamp(hitNorm, 0, 1);
   const d = Math.max(depthM, 0);
   if (h <= 0 || d <= 0) return 0;
   const raw = (h * d) / Math.max(nDotV, DEPTH_SURFACE_TUNING.minGrazingNdotV);
@@ -235,7 +247,7 @@ export function evalPomProjectedDepth(
   const clipW = isOrtho ? 1 : zNew;
   const ndcZ = clipZ / clipW;
   const out = reversedDepth === 0 ? ndcZ * 0.5 + 0.5 : ndcZ;
-  return clamp(out, 0, 1);
+  return dsClamp(out, 0, 1);
 }
 
 /**
@@ -251,8 +263,8 @@ export function evalPomHeightGradient(
   fade: number,
 ): readonly [number, number] {
   const scale =
-    (Math.max(depthM, 0) * clamp(fade, 0, 1)) / Math.max(2 * Math.max(texelSizeM, 0.001), 0.002);
-  return [clamp((hL - hR) * scale, -1.5, 1.5), clamp((hD - hU) * scale, -1.5, 1.5)];
+    (Math.max(depthM, 0) * dsClamp(fade, 0, 1)) / Math.max(2 * Math.max(texelSizeM, 0.001), 0.002);
+  return [dsClamp((hL - hR) * scale, -1.5, 1.5), dsClamp((hD - hU) * scale, -1.5, 1.5)];
 }
 
 /**
@@ -273,7 +285,7 @@ export function evalPomExposedBevel(
   const b1 = band(edgeDist[1], edgeKinds[1]);
   const b2 = band(edgeDist[2], edgeKinds[2]);
   const b3 = band(edgeDist[3], edgeKinds[3]);
-  return [clamp((b1 - b0) * cap, -cap, cap), clamp((b3 - b2) * cap, -cap, cap)];
+  return [dsClamp((b1 - b0) * cap, -cap, cap), dsClamp((b3 - b2) * cap, -cap, cap)];
 }
 
 /**
@@ -287,11 +299,11 @@ export function evalPomContactShadow(
   fade: number,
 ): number {
   if (nDotL <= 0 || fade <= 0) return 1;
-  const occ = clamp(obstruction, 0, 1);
+  const occ = dsClamp(obstruction, 0, 1);
   const near = 1 - smoothstep(0.01, DEPTH_SURFACE_TUNING.contactNearRangeM, Math.max(minT, 0));
-  const relief = smoothstep(0.02, 0.28, clamp(hitDepth, 0, 1));
+  const relief = smoothstep(0.02, 0.28, dsClamp(hitDepth, 0, 1));
   const weight = occ * relief * (0.45 + 0.55 * near) * DEPTH_SURFACE_TUNING.contactShadowStrength;
-  return 1 + (clamp(1 - weight, 0.14, 1) - 1) * clamp(fade, 0, 1);
+  return 1 + (dsClamp(1 - weight, 0.14, 1) - 1) * dsClamp(fade, 0, 1);
 }
 
 /**
@@ -333,7 +345,10 @@ export function evalWaterRefraction(input: WaterRefractInput): WaterRefractOutpu
 
   const safeUv: readonly [number, number] = usedRefractedUv
     ? [ru, rv]
-    : [clamp(input.screenUv[0], margin, 1 - margin), clamp(input.screenUv[1], margin, 1 - margin)];
+    : [
+        dsClamp(input.screenUv[0], margin, 1 - margin),
+        dsClamp(input.screenUv[1], margin, 1 - margin),
+      ];
   const bedY = usedRefractedUv ? input.refrBedWorldY : input.centerBedWorldY;
   const vertDepthM = Math.max(input.waterWorldY - bedY, 0);
   const rawViewPathM = usedRefractedUv ? input.viewPathRefrM : input.viewPathCenterM;
@@ -377,8 +392,8 @@ export function evalWaterCompositeOnce(
   fresnelWeight: number,
   sunSpec: readonly [number, number, number],
 ): readonly [number, number, number] {
-  const conf = clamp(ssrConfidence, 0, 1);
-  const f = clamp(fresnelWeight, 0, 1);
+  const conf = dsClamp(ssrConfidence, 0, 1);
+  const f = dsClamp(fresnelWeight, 0, 1);
   const r0 = envMiss[0] + (ssrRgb[0] - envMiss[0]) * conf;
   const r1 = envMiss[1] + (ssrRgb[1] - envMiss[1]) * conf;
   const r2 = envMiss[2] + (ssrRgb[2] - envMiss[2]) * conf;

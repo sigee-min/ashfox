@@ -506,11 +506,12 @@ Shader "Ashfox/WorldWater"
                 float clearSkyGate = (1.0 - smoothstep(0.55, 0.80, saturate(_CloudCoverage))) * (1.0 - rainOvercast * 0.85);
                 float causticDistFade = ashfoxWaterCausticDistanceFade(dist);
                 float causticGain = max(_CausticsStrength, 0.0) / ASHFOX_DEFAULT_CAUSTICS_STRENGTH;
-                if (vertDepthM > 0.0 && L.y > 0.0 && causticDistFade > 0.0 && clearSkyGate > 0.002 && fallMask < 0.999) {
+                if (vertDepthM > 0.0 && L.y > 0.0 && causticDistFade > 0.0 && clearSkyGate > 0.002 && fallMask < 0.999 && reflWeight < 0.92) {
                     float3 causticRgb = transmit * sunIrrad;
                     float causticVis = max(causticRgb.r, max(causticRgb.g, causticRgb.b)) * (1.0 - reflWeight) * clearSkyGate * (1.0 - fallMask) * causticGain * saturate(L.y) * causticDistFade;
                     if (causticVis > 0.002) {
-                        float3 rawCaustics = ashfoxWaterSunCaustics(bedWorldPos, i.worldPos.y, L, t, causticGain, extinction, _WaterCausticOctaves);
+                        float causticOct = dist > 8.0 ? min(_WaterCausticOctaves, 1.0) : _WaterCausticOctaves;
+                        float3 rawCaustics = ashfoxWaterSunCaustics(bedWorldPos, i.worldPos.y, L, t, causticGain, extinction, causticOct);
                         body += waterBedCausticLight(rawCaustics, sunIrrad, extinction, viewPathM) * (clearSkyGate * (1.0 - fallMask) * causticDistFade * smoothstep(0.002, 0.012, causticVis));
                     }
                 }
