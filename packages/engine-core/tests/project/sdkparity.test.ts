@@ -1,8 +1,13 @@
 import './ambientpacking';
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import * as THREE from 'three';
 import ts from 'typescript';
 import { generateRuntimeSdk } from '../../src';
+import {
+  discoverLookPhase2Inventory,
+  renderThreeProducerRegistry,
+} from '../../src/sdk/temporalCamera/discovery';
 import {
   LOOK_QUALITY_TIERS,
   type LookQualityTier,
@@ -99,6 +104,8 @@ assert.equal(floraCoverage(LOOK_QUALITY_TIERS.high, 2), true);
 }
 
 // 1b. Look C post contract, tier budgets, invalid-input diagnostics & cross-engine parity.
+let giActiveJs = '';
+let giEmptyJs = '';
 {
   const ok = { version: 1, width: 1920, height: 1080, nearM: 0.25, farM: 400 };
   const bad = { ...ok, version: 9, width: 0, nearM: 5, farM: 2, linearColor: false };
@@ -259,6 +266,86 @@ assert.equal(floraCoverage(LOOK_QUALITY_TIERS.high, 2), true);
   });
   withLib(fxGi, () => assert.ok(emit3().includes('__disposed')));
   withLib({}, () => assert.ok(!emit3().includes('__disposed')));
+  const transpile3 = () =>
+    ts.transpileModule(emit3(), {
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        target: ts.ScriptTarget.ES2022,
+        esModuleInterop: true,
+      },
+    }).outputText;
+  withLib(
+    {
+      'three/core/voxelGi/index.ts':
+        'export const createThreeVoxelGiPass = () => { const t = new THREE.DataTexture(new Uint8Array(16), 2, 2); t.needsUpdate = true; return { atlasWidth: 2, atlasHeight: 2, estimatedBytes: 0, activeBrickCount: () => 1, getTextures: () => ({ shR: t, shG: t, shB: t, geomOpacity: t }), propagate() {}, setTier() {}, warmup() {}, dispose() { t.dispose(); } }; };',
+    },
+    () => {
+      giActiveJs = transpile3();
+    },
+  );
+  withLib(fxGi, () => {
+    giEmptyJs = transpile3();
+  });
+  const pDir = path.resolve(__dirname, '../../../../packages/library/sdk/three/core');
+  const prodPath = path.join(pDir, 'temporalCamera/producers.ts');
+  const framePath = path.join(pDir, 'temporalCamera/frameBindings.ts');
+  const tcOpts: ts.CompilerOptions = {
+    strict: true,
+    noUnusedLocals: true,
+    noUnusedParameters: true,
+    noEmit: true,
+    skipLibCheck: true,
+    allowImportingTsExtensions: true,
+    lib: ['lib.es2022.d.ts', 'lib.dom.d.ts'],
+    target: ts.ScriptTarget.ES2020,
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.NodeJs,
+  };
+  const vStubs: Record<string, string> = {
+    [path.join(pDir, 'voxelGi/index.ts')]:
+      'import type { Phase2VoxelGiProducer } from "../temporalCamera/frameBindings"; export declare const createThreeVoxelGiPass: (_r: unknown, _t: unknown) => Phase2VoxelGiProducer & { warmup(): void };',
+    [path.join(pDir, 'sunVisibility/index.ts')]:
+      'import type { Phase2SunVisibilityProducer } from "../temporalCamera/frameBindings"; export declare const SunVisibilityPass: new (_t: unknown) => Phase2SunVisibilityProducer; export declare function registerWorldSunVisibilityPass(_r: unknown, _p: unknown): void;',
+    [path.join(pDir, 'depthSurface/index.ts')]:
+      'import type { Phase2DepthSurfaceProducer } from "../temporalCamera/frameBindings"; export declare const ThreeWaterSnapshotPool: new () => Phase2DepthSurfaceProducer;',
+  };
+  const baseHost = ts.createCompilerHost(tcOpts);
+  for (const [label, extra] of [
+    ['empty', {}],
+    ['voxelGi', fxGi],
+    ['sunVisibility', fxSun],
+    ['depthSurface', fxDs],
+    ['gi+sun', { ...fxGi, ...fxSun }],
+    ['gi+ds', { ...fxGi, ...fxDs }],
+    ['sun+ds', { ...fxSun, ...fxDs }],
+    ['all', { ...fxGi, ...fxSun, ...fxDs }],
+  ] as [string, Record<string, string | undefined>][]) {
+    withLib(extra, () => {
+      const code = renderThreeProducerRegistry(discoverLookPhase2Inventory('three', 'v185'), {
+        mode: 'module',
+      });
+      const vFiles: Record<string, string> = { ...vStubs, [prodPath]: code };
+      const host: ts.CompilerHost = {
+        ...baseHost,
+        directoryExists: (d) =>
+          Object.keys(vFiles).some((k) => path.dirname(k) === path.resolve(d)) ||
+          (baseHost.directoryExists?.(d) ?? false),
+        fileExists: (f) => path.resolve(f) in vFiles || baseHost.fileExists(f),
+        readFile: (f) => vFiles[path.resolve(f)] ?? baseHost.readFile(f),
+        getSourceFile: (f, lang) => {
+          const text = vFiles[path.resolve(f)];
+          return text !== undefined
+            ? ts.createSourceFile(f, text, lang)
+            : baseHost.getSourceFile(f, lang);
+        },
+      };
+      const prog = ts.createProgram([framePath, prodPath], tcOpts, host);
+      const errs = ts
+        .getPreEmitDiagnostics(prog)
+        .map((d) => `TS${d.code}: ${ts.flattenDiagnosticMessageText(d.messageText, ' ')}`);
+      assert.deepEqual(errs, [], `producers.ts subset "${label}" failed typecheck`);
+    });
+  }
   for (const [extra, re] of [
     [
       { ...fxGi, [sh('voxelGi', 'a-b.glsl')]: 'x', [sh('voxelGi', 'a_b.glsl')]: 'y' },
@@ -454,6 +541,69 @@ registerTest(
     assert.ok(Math.abs(p5![0]! - 0.1) < 1e-5 && Math.abs(p5![1]! + 0.2) < 1e-5);
     assert.ok(Math.abs(p5![2]!) < 1e-4 && p5![3] === -4);
 
+    const giRes = await runBrowserModule<{
+      maxUnits: number;
+      emptySamplers: number;
+      activeSamplers: number;
+      totalSamplers: number;
+      linked: boolean;
+      err: string;
+    }>(
+      `import * as THREE from 'three';
+      export async function run(p: { activeJs: string; emptyJs: string }) {
+        const renderer = new THREE.WebGLRenderer({ antialias: false });
+        renderer.setSize(8, 8, false);
+        const gl = renderer.getContext();
+        const maxUnits = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS);
+        let err = '';
+        renderer.debug.onShaderError = (g, pr, v, f) => { err = (g.getProgramInfoLog(pr) || '') + ' ' + (g.getShaderInfoLog(f) || '') + ' ' + (g.getShaderInfoLog(v) || ''); };
+        const load = (js: string) => { const m = { exports: {} as any }; new Function('require', 'module', 'exports', js)((id: string) => (id === 'three' ? THREE : { GLTFLoader: class {}, CSM: class {} }), m, m.exports); return m.exports; };
+        const probe = (js: string) => {
+          err = '';
+          const scene = new THREE.Scene();
+          const t = new THREE.DataTexture(new Uint8Array(16).fill(200), 2, 2); t.needsUpdate = true;
+          const env = new THREE.DataTexture(new Uint8Array(16).fill(100), 2, 2); env.mapping = THREE.EquirectangularReflectionMapping; env.needsUpdate = true;
+          const mat = new THREE.MeshStandardMaterial({ name: 'world_scatter_emissive', map: t, roughnessMap: t, metalnessMap: t, normalMap: t, emissiveMap: t, aoMap: t, envMap: env });
+          const geo = new THREE.BoxGeometry(); geo.setAttribute('uv1', geo.getAttribute('uv').clone());
+          const mesh = new THREE.Mesh(geo, mat); mesh.receiveShadow = true; scene.add(mesh);
+          for (let i = 0; i < 3; i += 1) { const dl = new THREE.DirectionalLight(0xffffff, 1); dl.castShadow = true; scene.add(dl); }
+          const pl = new THREE.PointLight(0xffffff, 1); pl.castShadow = true; scene.add(pl);
+          const sl = new THREE.SpotLight(0xffffff, 1); sl.castShadow = true; scene.add(sl);
+          const cam = new THREE.PerspectiveCamera(50, 1, 0.1, 20); cam.position.z = 3;
+          renderer.shadowMap.enabled = true;
+          const ctrl = load(js).createPhase2FrameController({ root: scene, renderer, tier: 'high' });
+          ctrl.syncGi(scene);
+          renderer.render(scene, cam);
+          const prog = (renderer.properties.get(mat) as any).currentProgram?.program as WebGLProgram | undefined;
+          let giSamplers = 0; let totalSamplers = 0; let linked = false;
+          if (prog) {
+            linked = Boolean(gl.getProgramParameter(prog, gl.LINK_STATUS));
+            const n = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS);
+            for (let i = 0; i < n; i += 1) {
+              const info = gl.getActiveUniform(prog, i);
+              if (!info || ![gl.SAMPLER_2D, gl.SAMPLER_2D_SHADOW, gl.SAMPLER_2D_ARRAY, gl.SAMPLER_2D_ARRAY_SHADOW, gl.SAMPLER_3D, gl.SAMPLER_CUBE, gl.SAMPLER_CUBE_SHADOW].includes(info.type)) continue;
+              totalSamplers += info.size;
+              if (info.name.startsWith('uAshfoxGi')) giSamplers += info.size;
+            }
+          }
+          ctrl.dispose(); geo.dispose(); mat.dispose(); t.dispose(); env.dispose();
+          return { giSamplers, totalSamplers, linked, err };
+        };
+        try {
+          const e = probe(p.emptyJs);
+          const a = probe(p.activeJs);
+          return { maxUnits, emptySamplers: e.giSamplers, activeSamplers: a.giSamplers, totalSamplers: a.totalSamplers, linked: a.linked, err: a.err };
+        } finally { renderer.dispose(); renderer.forceContextLoss(); }
+      }`,
+      { activeJs: giActiveJs, emptyJs: giEmptyJs },
+    );
+    assert.ok(
+      giRes.emptySamplers === 0 &&
+        giRes.linked &&
+        giRes.activeSamplers <= 1 &&
+        giRes.totalSamplers <= 16,
+      `GI samplers exceed budget: ${JSON.stringify(giRes)}`,
+    );
     assert.equal(compiled.glErr, 0);
     assert.equal(compiled.threwBadDepth, true);
     assert.ok(Math.abs(wRows![0]![0]!) > 0.1, 'water motion uses independent waveTime');

@@ -380,6 +380,32 @@ vec3 ashfoxPostTaaResolve(
 }
 // @ashfox:generated-end post
 
+vec3 ashfoxSampleHalfResShafts(
+  sampler2D shaftTex,
+  vec2 uv,
+  float centerDepthM,
+  vec2 halfTexel,
+  float sigmaM,
+  float intensity
+) {
+  vec2 baseUv = floor(uv / halfTexel) * halfTexel + halfTexel * 0.5;
+  vec3 acc = vec3(0.0);
+  float wSum = 0.0;
+  float inv2Sigma2 = 0.5 / max(sigmaM * sigmaM, 1e-8);
+  for (int y = 0; y <= 1; y++) {
+    for (int x = 0; x <= 1; x++) {
+      vec2 sUv = clamp(baseUv + (vec2(float(x), float(y)) - 0.5) * halfTexel, vec2(0.0), vec2(1.0));
+      vec4 s = texture(shaftTex, sUv);
+      float d = s.a - centerDepthM;
+      float w = exp(-(d * d) * inv2Sigma2);
+      acc += s.rgb * w;
+      wSum += w;
+    }
+  }
+  vec3 shaft = wSum > 0.0001 ? acc / wSum : texture(shaftTex, uv).rgb;
+  return max(shaft, vec3(0.0)) * intensity;
+}
+
 // @section quadVert
 out vec2 vUv;
 void main() {
@@ -912,10 +938,13 @@ void main() {
 
 // @section lumaInitFrag
 uniform sampler2D uSceneColorTex;
+uniform sampler2D uShaftTex;
 uniform vec2 uTexelSize;
 uniform float uMinLum;
 uniform float uMaxLum;
 uniform float uVignetteWeight;
+uniform float uShaftIntensity;
+uniform int uUseShafts;
 
 in vec2 vUv;
 out vec4 outColor;
@@ -931,6 +960,9 @@ void main() {
       float w = ashfoxPostLuminanceWeight(suv, s.a, uVignetteWeight);
       if (w > 0.0) {
         vec3 lin = s.a > 1e-5 ? s.rgb / s.a : vec3(0.0);
+        if (uUseShafts != 0) {
+          lin += max(texture(uShaftTex, suv).rgb, vec3(0.0)) * uShaftIntensity;
+        }
         sumLog += ashfoxPostLogLum(lin, uMinLum, uMaxLum) * w;
         sumW += w;
       }
@@ -1007,11 +1039,17 @@ uniform sampler2D uTaaHistoryTex;
 uniform sampler2D uDepthNormalTex;
 uniform sampler2D uVelocityTex;
 uniform sampler2D uExposureTex;
+uniform sampler2D uShaftTex;
 uniform vec2 uTexelSize;
 uniform vec2 uJitterUv;
+uniform vec2 uShaftHalfTexel;
+uniform float uShaftSigmaM;
+uniform float uShaftIntensity;
+uniform float uCameraFar;
 uniform float uHistoryValid;
 uniform float uBaseAlpha;
 uniform int uUseTaa;
+uniform int uUseShafts;
 
 in vec2 vUv;
 out vec4 outColor;
@@ -1020,6 +1058,19 @@ void main() {
   vec2 currUv = vUv + uJitterUv;
   vec3 curr = max(texture(uSceneColorTex, currUv).rgb, vec3(0.0));
   float currDepth = texture(uDepthNormalTex, vUv).a;
+  vec3 shaftAdd = vec3(0.0);
+  if (uUseShafts != 0) {
+    float shaftDepth = currDepth > 0.0 ? currDepth : uCameraFar;
+    shaftAdd = ashfoxSampleHalfResShafts(
+      uShaftTex,
+      currUv,
+      shaftDepth,
+      uShaftHalfTexel,
+      uShaftSigmaM,
+      uShaftIntensity
+    );
+    curr += shaftAdd;
+  }
   if (uUseTaa == 0 || uHistoryValid < 0.5) {
     outColor = vec4(curr, currDepth);
     return;
@@ -1052,10 +1103,10 @@ void main() {
   float d3 = texture(uDepthNormalTex, uv3).a;
   if (d3 > 0.0 && d3 < bestDepth) { bestDepth = d3; bestUv = uv3; }
 
-  vec3 c0 = max(texture(uSceneColorTex, currUv - ofsX).rgb, vec3(0.0));
-  vec3 c1 = max(texture(uSceneColorTex, currUv + ofsX).rgb, vec3(0.0));
-  vec3 c2 = max(texture(uSceneColorTex, currUv - ofsY).rgb, vec3(0.0));
-  vec3 c3 = max(texture(uSceneColorTex, currUv + ofsY).rgb, vec3(0.0));
+  vec3 c0 = max(texture(uSceneColorTex, currUv - ofsX).rgb, vec3(0.0)) + shaftAdd;
+  vec3 c1 = max(texture(uSceneColorTex, currUv + ofsX).rgb, vec3(0.0)) + shaftAdd;
+  vec3 c2 = max(texture(uSceneColorTex, currUv - ofsY).rgb, vec3(0.0)) + shaftAdd;
+  vec3 c3 = max(texture(uSceneColorTex, currUv + ofsY).rgb, vec3(0.0)) + shaftAdd;
 
   vec3 y0 = ashfoxPostRgbToYCoCg(c0); float k0 = 1.0 / (1.0 + max(y0.x, 0.0));
   vec3 y1 = ashfoxPostRgbToYCoCg(c1); float k1 = 1.0 / (1.0 + max(y1.x, 0.0));
@@ -1105,6 +1156,11 @@ uniform sampler2D uHistoryTex;
 uniform sampler2D uVelocityTex;
 uniform sampler2D uTaaTex;
 uniform sampler2D uExposureTex;
+uniform sampler2D uShaftTex;
+uniform vec2 uShaftHalfTexel;
+uniform float uShaftSigmaM;
+uniform float uShaftIntensity;
+uniform float uCameraFar;
 uniform float uExposureMul;
 uniform float uBloomIntensity;
 uniform float uIndirectShare;
@@ -1114,6 +1170,7 @@ uniform int uUseBloom;
 uniform int uUseAgx;
 uniform int uUseTaa;
 uniform int uUseAutoExposure;
+uniform int uUseShafts;
 uniform int uDebugView;
 
 in vec2 vUv;
@@ -1186,6 +1243,17 @@ void main() {
   vec3 raw = uUseTaa != 0
     ? texture(uTaaTex, vUv).rgb
     : (scene.a > 1e-5 ? scene.rgb / scene.a : vec3(0.0));
+  if (uUseTaa == 0 && uUseShafts != 0) {
+    float shaftDepth = dn.a > 0.0 ? dn.a : uCameraFar;
+    raw += ashfoxSampleHalfResShafts(
+      uShaftTex,
+      vUv,
+      shaftDepth,
+      uShaftHalfTexel,
+      uShaftSigmaM,
+      uShaftIntensity
+    );
+  }
   float expMul = uUseAutoExposure != 0
     ? texelFetch(uExposureTex, ivec2(0, 0), 0).b
     : uExposureMul;

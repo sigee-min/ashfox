@@ -5,8 +5,9 @@ import type { Phase2ProducerFactoryContext, Phase2ProducerRuntime } from './fram
 const LOOK_PHASE2_PRODUCER_IDS: readonly string[] = Object.freeze([]);
 
 /** Creates runtime instances for every registered Phase 2 producer. */
-export function createPhase2Producers(ctx: Phase2ProducerFactoryContext): Phase2ProducerRuntime {
-  void ctx;
+export const createPhase2Producers: (
+  ctx: Phase2ProducerFactoryContext,
+) => Phase2ProducerRuntime = () => {
   let disposed = false;
   return {
     ids: LOOK_PHASE2_PRODUCER_IDS,
@@ -18,4 +19,4 @@ export function createPhase2Producers(ctx: Phase2ProducerFactoryContext): Phase2
       disposed = true;
     },
   };
-}
+};

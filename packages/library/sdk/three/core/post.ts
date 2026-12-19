@@ -222,7 +222,6 @@ export class AshfoxPostGraph {
   private readonly compositeMat: THREE.ShaderMaterial;
 
   private sceneTarget?: THREE.WebGLRenderTarget;
-  private shaftTarget?: THREE.WebGLRenderTarget;
   private gbufferTarget?: THREE.WebGLRenderTarget;
   private gtaoA?: THREE.WebGLRenderTarget;
   private gtaoB?: THREE.WebGLRenderTarget;
@@ -278,6 +277,7 @@ export class AshfoxPostGraph {
   private readonly prevUnjitteredViewProj = new THREE.Matrix4();
   private readonly texelSsr = new THREE.Vector2();
   private readonly texelFull = new THREE.Vector2();
+  private readonly shaftHalfTexel = new THREE.Vector2(1, 1);
   private readonly texelTmp = new THREE.Vector2();
   private readonly jitterUv = new THREE.Vector2();
   private readonly axisX = new THREE.Vector2(1, 0);
@@ -373,10 +373,13 @@ export class AshfoxPostGraph {
     });
     this.lumaInitMat = makePostPassMaterial(vert, `${core}\n${this.sections.lumaInitFrag!}`, {
       uSceneColorTex: { value: this.fallbackTex },
+      uShaftTex: { value: this.fallbackTex },
       uTexelSize: { value: this.texelFull },
       uMinLum: { value: DEFAULT_AUTO_EXPOSURE.minLuminance },
       uMaxLum: { value: DEFAULT_AUTO_EXPOSURE.maxLuminance },
       uVignetteWeight: { value: DEFAULT_AUTO_EXPOSURE.vignetteWeight },
+      uShaftIntensity: { value: 0 },
+      uUseShafts: { value: 0 },
     });
     this.lumaDownMat = makePostPassMaterial(vert, `${core}\n${this.sections.lumaDownFrag!}`, {
       uLumaTex: { value: this.fallbackTex },
@@ -402,11 +405,17 @@ export class AshfoxPostGraph {
       uDepthNormalTex: { value: this.fallbackTex },
       uVelocityTex: { value: this.fallbackTex },
       uExposureTex: { value: this.fallbackTex },
+      uShaftTex: { value: this.fallbackTex },
       uTexelSize: { value: this.texelFull },
       uJitterUv: { value: this.jitterUv },
+      uShaftHalfTexel: { value: this.shaftHalfTexel },
+      uShaftSigmaM: { value: 1 },
+      uShaftIntensity: { value: 0 },
+      uCameraFar: { value: 400 },
       uHistoryValid: { value: 0 },
       uBaseAlpha: { value: TEMPORAL_CAMERA_TIERS.high.taaBaseAlpha },
       uUseTaa: { value: 1 },
+      uUseShafts: { value: 0 },
     });
     this.compositeMat = makePostPassMaterial(vert, `${core}\n${this.sections.compositeFrag!}`, {
       uSceneColorTex: { value: this.fallbackTex },
@@ -420,6 +429,11 @@ export class AshfoxPostGraph {
       uVelocityTex: { value: this.fallbackTex },
       uTaaTex: { value: this.fallbackTex },
       uExposureTex: { value: this.fallbackTex },
+      uShaftTex: { value: this.fallbackTex },
+      uShaftHalfTexel: { value: this.shaftHalfTexel },
+      uShaftSigmaM: { value: 1 },
+      uShaftIntensity: { value: 0 },
+      uCameraFar: { value: 400 },
       uExposureMul: { value: 1 },
       uBloomIntensity: { value: 0.22 },
       uIndirectShare: { value: 0.65 },
@@ -429,6 +443,7 @@ export class AshfoxPostGraph {
       uUseAgx: { value: 1 },
       uUseTaa: { value: 0 },
       uUseAutoExposure: { value: 0 },
+      uUseShafts: { value: 0 },
       uDebugView: { value: 0 },
     });
     this.quadMesh = new THREE.Mesh(this.quadGeo, this.compositeMat);
@@ -476,7 +491,6 @@ export class AshfoxPostGraph {
 
   private releaseTargets(): void {
     this.sceneTarget?.dispose();
-    this.shaftTarget?.dispose();
     this.gbufferTarget?.dispose();
     this.gtaoA?.dispose();
     this.gtaoB?.dispose();
@@ -491,7 +505,6 @@ export class AshfoxPostGraph {
     for (const t of this.bloomDown) t.dispose();
     for (const t of this.bloomUp) t.dispose();
     this.sceneTarget = undefined;
-    this.shaftTarget = undefined;
     this.gbufferTarget = undefined;
     this.gtaoA = undefined;
     this.gtaoB = undefined;
@@ -823,6 +836,9 @@ export class AshfoxPostGraph {
     dtSeconds: number,
     reset: boolean,
     aeConfig: AutoExposureConfig,
+    shaftTex: THREE.Texture,
+    useShafts: boolean,
+    shaftIntensity: number,
   ): { readonly tex: THREE.Texture; readonly passes: number } {
     if (!useAutoExposure) return { tex: this.fallbackTex, passes: 0 };
     const readExp = this.exposureRead === 0 ? this.exposureA! : this.exposureB!;
@@ -830,6 +846,9 @@ export class AshfoxPostGraph {
     let passes = 0;
     const lu = this.lumaInitMat.uniforms as Record<string, UniformValue>;
     lu.uSceneColorTex!.value = sceneColorTex;
+    lu.uShaftTex!.value = shaftTex;
+    lu.uShaftIntensity!.value = shaftIntensity;
+    lu.uUseShafts!.value = useShafts ? 1 : 0;
     lu.uMinLum!.value = aeConfig.minLuminance;
     lu.uMaxLum!.value = aeConfig.maxLuminance;
     lu.uVignetteWeight!.value = aeConfig.vignetteWeight;
@@ -1088,9 +1107,12 @@ export class AshfoxPostGraph {
           this.waterHiddenTmp.push(obj);
           obj.visible = false;
         });
+        const prevAutoClear = this.renderer.autoClear;
         try {
+          this.renderer.autoClear = false;
           this.renderer.render(scene, camera);
         } finally {
+          this.renderer.autoClear = prevAutoClear;
           for (let i = 0; i < this.waterHiddenTmp.length; i += 1) {
             this.waterHiddenTmp[i]!.visible = true;
           }
@@ -1128,6 +1150,7 @@ export class AshfoxPostGraph {
         cu.uUseAgx!.value = useAgx ? 1 : 0;
         cu.uUseTaa!.value = 0;
         cu.uUseAutoExposure!.value = 0;
+        cu.uUseShafts!.value = 0;
         cu.uDebugView!.value = DEBUG_VIEW_INDEX[options?.debugView ?? 'final'];
         this.drawQuad(this.compositeMat, null);
         passesExecuted += 1;
@@ -1227,34 +1250,38 @@ export class AshfoxPostGraph {
         producers?.setSsrHandoff(null, 0);
       }
 
-      // 4b. Integrate volumetric shafts after SSR and before luminance metering & TAA.
-      let litSceneTex: THREE.Texture = this.sceneTarget!.texture;
+      // 4b. Render half-resolution volumetric shafts after SSR; sample directly in metering/TAA/composite (zero full-res copy).
+      const litSceneTex: THREE.Texture = this.sceneTarget!.texture;
       const sunVis = producers && !producers.isDisposed() ? producers.sunVisibility : undefined;
-      if (sunVis?.active && this.sceneTarget!.depthTexture && !options?.transparent) {
-        if (
-          !this.shaftTarget ||
-          this.shaftTarget.width !== width ||
-          this.shaftTarget.height !== height
-        ) {
-          this.shaftTarget?.dispose();
-          this.shaftTarget = makeTarget(
-            width,
-            height,
-            THREE.RGBAFormat,
-            THREE.HalfFloatType,
-            false,
-          );
-        }
-        sunVis.renderShafts(this.renderer, camera, this.sceneTarget!.depthTexture, width, height);
-        sunVis.compositeShafts(
+      const shaftIntensity = Math.max(0, options?.shaftIntensity ?? 1);
+      let shaftTex: THREE.Texture = this.fallbackTex;
+      let shaftSigmaM = 1;
+      let useShafts = false;
+      if (
+        sunVis?.active &&
+        shaftIntensity > 0.0001 &&
+        sunVis.uniforms.uAshfoxSunVisReady.value > 0.5 &&
+        sunVis.uniforms.uAshfoxSunVisDir.value.w > 0.001 &&
+        this.sceneTarget!.depthTexture &&
+        !options?.transparent
+      ) {
+        const halfShaft = sunVis.renderShafts(
           this.renderer,
-          this.shaftTarget,
-          this.sceneTarget!.texture,
+          camera,
           this.sceneTarget!.depthTexture,
-          options?.shaftIntensity ?? 1,
+          width,
+          height,
         );
-        litSceneTex = this.shaftTarget.texture;
-        passesExecuted += 2;
+        if (halfShaft) {
+          shaftTex = halfShaft.texture;
+          this.shaftHalfTexel.set(
+            1 / Math.max(1, halfShaft.width),
+            1 / Math.max(1, halfShaft.height),
+          );
+          shaftSigmaM = sunVis.uniforms.uAshfoxShaftParams.value.w;
+          useShafts = true;
+          passesExecuted += 1;
+        }
       }
 
       // 5. Luminance metering pyramid (64->16->4) & inline 4x4->1x1 asymmetric exposure adaptation.
@@ -1265,6 +1292,9 @@ export class AshfoxPostGraph {
         dtSeconds,
         frameReset,
         aeConfig,
+        shaftTex,
+        useShafts,
+        shaftIntensity,
       );
       passesExecuted += expRes.passes;
 
@@ -1278,9 +1308,14 @@ export class AshfoxPostGraph {
         tu.uDepthNormalTex!.value = dnTex;
         tu.uVelocityTex!.value = velTex;
         tu.uExposureTex!.value = expRes.tex;
+        tu.uShaftTex!.value = shaftTex;
+        tu.uShaftSigmaM!.value = shaftSigmaM;
+        tu.uShaftIntensity!.value = shaftIntensity;
+        tu.uCameraFar!.value = camera.far;
         tu.uHistoryValid!.value = taaReset ? 0 : 1;
         tu.uBaseAlpha!.value = camSpec.taaBaseAlpha;
         tu.uUseTaa!.value = 1;
+        tu.uUseShafts!.value = useShafts ? 1 : 0;
         this.drawQuad(this.taaMat, writeTaa);
         this.taaHistoryRead = 1 - this.taaHistoryRead;
         this.taaHistoryHasData = true;
@@ -1337,6 +1372,10 @@ export class AshfoxPostGraph {
       cu.uVelocityTex!.value = velTex;
       cu.uTaaTex!.value = writeTaa.texture;
       cu.uExposureTex!.value = expRes.tex;
+      cu.uShaftTex!.value = shaftTex;
+      cu.uShaftSigmaM!.value = shaftSigmaM;
+      cu.uShaftIntensity!.value = shaftIntensity;
+      cu.uCameraFar!.value = camera.far;
       cu.uExposureMul!.value = exposureMul;
       cu.uBloomIntensity!.value = spec.bloomIntensity;
       cu.uIndirectShare!.value = options?.indirectShare ?? 0.85;
@@ -1346,6 +1385,7 @@ export class AshfoxPostGraph {
       cu.uUseAgx!.value = useAgx ? 1 : 0;
       cu.uUseTaa!.value = useTaa ? 1 : 0;
       cu.uUseAutoExposure!.value = useAutoExposure ? 1 : 0;
+      cu.uUseShafts!.value = useShafts ? 1 : 0;
       cu.uDebugView!.value = DEBUG_VIEW_INDEX[options?.debugView ?? 'final'];
       this.drawQuad(this.compositeMat, null);
       passesExecuted += 1;
