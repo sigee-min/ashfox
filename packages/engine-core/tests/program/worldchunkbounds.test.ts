@@ -2,6 +2,11 @@ import { registerTest } from '../support/pending';
 import assert from 'node:assert/strict';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
+import type { WindowStyle, WorldProduct } from '../../src/compiler/world/contract';
+import { windowToneForBox } from '../../src/compiler/world/windowStyle';
+import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry';
+import { emitChunkArchTrims } from '../../src/export/targets/gltf/world/worldArchTrims';
+import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
@@ -102,6 +107,83 @@ world odd_extent {
     assert.equal(extra.name, 'c_0_0_LOD0_flora');
   }
   assert.ok(Array.isArray(c0Doc.nodes[0]!.extras?.ashfoxLod?.distances));
+
+  // Verify glass facade trims share the placement-relative floor palette rule with windows.
+  const tbl = sourceTable(oceanWorld);
+  const glass = tbl.id(tbl.records.findIndex((r) => r.value.finish === 'emissive_glass'));
+  const style: WindowStyle = {
+    grid: [2, 1],
+    frame: glass,
+    glass: 'source',
+    ground: Array(100).fill('amber'),
+    upper: Array(100).fill('cool'),
+  };
+  const at = [2, 10, 2] as const;
+  const trimWorld = (windowStyle: WindowStyle | undefined, ys: readonly number[]): WorldProduct => {
+    const facadeTrim = ys.map((y) => ({
+      kind: 'box' as const,
+      low: [0, y, 0] as const,
+      high: [1, y + 1, 1] as const,
+      tile: glass,
+      skip: 0,
+    }));
+    const p = {
+      settlement: 't',
+      structure: 's',
+      alias: 'p',
+      position: at,
+      facingDeg: 0 as const,
+      footprint: [4, 4] as const,
+      padElevation: 10,
+      maxClearanceDelta: 0,
+    };
+    const site = { name: 't', at: [2, 2] as const, radius: 8, safeZone: 8, padElevation: 10 };
+    return {
+      ...oceanWorld,
+      structures: { s: { id: 's', size: [4, 10, 4], facadeTrim } },
+      settlements: [{ ...site, windowStyle, placements: [p] }],
+    };
+  };
+  const tones = (ws: WindowStyle | undefined, ys: readonly number[]) => {
+    const seen: string[] = [];
+    const buf = createTerrainMeshBuffers;
+    const n = emitChunkArchTrims(
+      trimWorld(ws, ys),
+      buf(),
+      buf(),
+      { minX: 0, maxX: 32, minZ: 0, maxZ: 32 },
+      (t) => (seen.push(t), buf()),
+    );
+    return { n, seen };
+  };
+  assert.deepEqual(tones(style, [4, 5]), { n: 12, seen: ['amber', 'cool'] });
+  assert.deepEqual(tones(style, [1, 4]), { n: 12, seen: ['amber', 'amber'] });
+  assert.deepEqual(tones(undefined, [4, 5]), { n: 12, seen: ['amber', 'amber'] });
+  assert.deepEqual(
+    [4, 5].map((y) => windowToneForBox(style, [2, 10 + y, 2], [3, 11 + y, 3], 10)),
+    ['amber', 'cool'],
+  );
+  const [mixed, plain] = [style, undefined].map((ws) =>
+    buildVoxelRegionMesh(trimWorld(ws, [4, 5]), -32, -32, 64, 1),
+  );
+  assert.deepEqual(
+    [mixed!.windows.indices.length, mixed!.windowTones?.cool?.indices.length],
+    [36, 36],
+  );
+  assert.deepEqual(
+    [plain!.windows.indices.length, plain!.windowTones?.cool?.indices.length ?? 0],
+    [72, 0],
+  );
+  const pos = (bs: readonly { readonly positions: ArrayLike<number> }[]) =>
+    bs
+      .flatMap((b) =>
+        Array.from(
+          { length: b.positions.length / 3 },
+          (_, i) => `${b.positions[i * 3]},${b.positions[i * 3 + 1]},${b.positions[i * 3 + 2]}`,
+        ),
+      )
+      .sort();
+  assert.deepEqual(pos([mixed!.windows, mixed!.windowTones!.cool!]), pos([plain!.windows]));
 };
 
 registerTest(runTests());
