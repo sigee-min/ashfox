@@ -46,6 +46,7 @@ interface RasterSdfOpts {
 export interface SdfRegionResult {
   readonly sdf: Float32Array;
   readonly bounds: Bounds;
+  readonly hasSpine: boolean;
 }
 
 export const createSdfScratch = (total: number): SdfScratchState => ({
@@ -348,7 +349,7 @@ export const rasterizeSdfLayer = (
   state.coverageDirty = bounds;
   if (needsGradient) state.gradDirty = bounds;
   if (trackSpine) state.spineDirty = bounds;
-  return { sdf, bounds };
+  return { sdf, bounds, hasSpine: trackSpine };
 };
 
 export const rasterizeFullCanvasSdf = (
@@ -384,5 +385,5 @@ export const rasterizeFullCanvasSdf = (
   forEachBounds(bounds, w, (x, y, idx) => {
     sdf[idx] = -Math.min(x + 0.5, w - (x + 0.5), y + 0.5, h - (y + 0.5));
   });
-  return { sdf, bounds };
+  return { sdf, bounds, hasSpine: false };
 };

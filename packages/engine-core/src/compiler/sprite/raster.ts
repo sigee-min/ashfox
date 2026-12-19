@@ -383,6 +383,7 @@ interface LayerPaint {
   readonly pixel: GeometryState['pixel'];
   readonly scratch: SdfScratchState;
   readonly sdf: Float32Array;
+  readonly hasSpine: boolean;
   readonly preparedShade: ReturnType<typeof prepareShade>;
   readonly pattern: PreparedPattern | undefined;
   readonly hasNonSolid: boolean;
@@ -545,8 +546,8 @@ const evalCellSample = (
         sdf[idx]!,
         scratch.gradX[idx]!,
         scratch.gradY[idx]!,
-        scratch.spinePerp ? scratch.spinePerp[idx]! : 0,
-        scratch.spineValid?.[idx] === 1,
+        lp.hasSpine && scratch.spinePerp ? scratch.spinePerp[idx]! : 0,
+        lp.hasSpine && scratch.spineValid?.[idx] === 1,
       );
     } else {
       pixel.shadeTone = 2;
@@ -582,6 +583,7 @@ const paintSdfRegion = (
     pixel,
     scratch,
     sdf: region.sdf,
+    hasSpine: region.hasSpine,
     preparedShade:
       overlayOnly || isUnlitFlatShade(shade)
         ? null
