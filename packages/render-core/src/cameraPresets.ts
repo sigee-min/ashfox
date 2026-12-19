@@ -13,16 +13,6 @@ const CAMERA_TARGET = new THREE.Vector3(0, 16, 0);
 const CAMERA_PADDING = 1.18;
 /** `native` is gameplay framing; capture pixel dimensions stay independent. */
 const NATIVE_GAMEPLAY_PADDING = 2.35;
-const BOX_CORNER_SIGNS: readonly [number, number, number][] = [
-  [-1, -1, -1],
-  [1, -1, -1],
-  [-1, 1, -1],
-  [1, 1, -1],
-  [-1, -1, 1],
-  [1, -1, 1],
-  [-1, 1, 1],
-  [1, 1, 1],
-];
 
 const computeFrameDistance = (
   camera: THREE.PerspectiveCamera,
@@ -33,14 +23,15 @@ const computeFrameDistance = (
 ): number => {
   const verticalFov = THREE.MathUtils.degToRad(camera.fov);
   const horizontalFov = 2 * Math.atan(Math.tan(verticalFov / 2) * camera.aspect);
-  const widthDistance = width / 2 / Math.tan(horizontalFov / 2);
-  const heightDistance = height / 2 / Math.tan(verticalFov / 2);
-  return Math.max(12, (Math.max(widthDistance, heightDistance) + depth / 2) * padding);
+  return Math.max(
+    12,
+    (Math.max(width / 2 / Math.tan(horizontalFov / 2), height / 2 / Math.tan(verticalFov / 2)) +
+      depth / 2) *
+      padding,
+  );
 };
 
-const resolveSubjectBounds = (
-  subject: THREE.Object3D | THREE.Box3 | undefined,
-): THREE.Box3 | null => {
+const resolveSubjectBounds = (subject?: THREE.Object3D | THREE.Box3): THREE.Box3 | null => {
   if (!subject) return null;
   if (subject instanceof THREE.Box3) return subject;
   const bounds = computeRenderedSceneBounds(subject);
@@ -55,7 +46,7 @@ const applyDirectionPose = (
   up: readonly [number, number, number],
   direction: THREE.Vector3,
   target: THREE.Vector3,
-  distance: number | undefined,
+  distance?: number,
 ): THREE.Vector3 => {
   camera.up.set(up[0], up[1], up[2]);
   const dist = distance ?? direction.length() * 68;
@@ -150,11 +141,13 @@ export const frameBoxAtAngles = (
   const tanHalfH = tanHalfV * camera.aspect;
   const [hx, hy, hz] = [size.x / 2, size.y / 2, size.z / 2];
   let minDistance = 0;
-  for (const [cx, cy, cz] of BOX_CORNER_SIGNS) {
-    const [sx, sy, sz] = [cx * hx, cy * hy, cz * hz];
+  for (let i = 0; i < 8; i += 1) {
+    const sx = (i & 1 ? 1 : -1) * hx;
+    const sy = (i & 2 ? 1 : -1) * hy;
+    const sz = (i & 4 ? 1 : -1) * hz;
+    const rz = sx * dir.x + sy * dir.y + sz * dir.z;
     const rx = sx * right.x + sy * right.y + sz * right.z;
     const ry = sx * up.x + sy * up.y + sz * up.z;
-    const rz = sx * dir.x + sy * dir.y + sz * dir.z;
     minDistance = Math.max(
       minDistance,
       rz + Math.max(Math.abs(rx) / tanHalfH, Math.abs(ry) / tanHalfV),

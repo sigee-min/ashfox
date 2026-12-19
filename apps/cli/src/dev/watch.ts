@@ -3,7 +3,6 @@ import * as path from 'node:path';
 import {
   BuildFailure,
   DEFAULT_WORKSPACE_EXCLUSIONS,
-  WORKSPACE_CONFIG_FILES,
   isExcludedWorkspaceSubtree,
   isIgnoredWorkspaceEvent,
   isWorkspaceConfigFile,
@@ -12,6 +11,7 @@ import {
   workspaceExclusionsFromConfig,
   type WorkspaceExclusions,
 } from '@ashfox/asset-build';
+import { findAncestorWorkspaceConfig, findWorkspaceConfigInDir } from '../commands/check';
 import { createDevEvaluator, type DevCompileStats } from './evaluate';
 import { startDevServer, type DevServerHandle } from './server';
 
@@ -91,19 +91,6 @@ const syncDirectoryWatchers = (
       if (isVanished(error) || (!strict && isWatchLimit(error))) continue;
       throw error;
     }
-  }
-};
-
-const findWorkspaceConfigInDir = (dir: string): string | undefined =>
-  WORKSPACE_CONFIG_FILES.map((name) => path.join(dir, name)).find((candidate) =>
-    fs.existsSync(candidate),
-  );
-
-const findAncestorWorkspaceConfig = (startDir: string): string | undefined => {
-  for (let dir = startDir; ; dir = path.dirname(dir)) {
-    const configFile = findWorkspaceConfigInDir(dir);
-    if (configFile) return configFile;
-    if (fs.existsSync(path.join(dir, '.git')) || path.dirname(dir) === dir) return undefined;
   }
 };
 

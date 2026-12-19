@@ -3,13 +3,14 @@ import { WORLD_WIRE_FIXTURE } from '../../../engine-core/tests/project/worldwire
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {
+  compileModelGlbBytes,
   decodePngBytesRgba,
   parseGlbContainer,
   type ProjectDocument,
   type TextureAsset,
 } from '@ashfox/engine-core';
 import { encodeTransportJson } from '@ashfox/internal-contracts';
-import { compileRenderModelGlb, loadModelGlbScene } from '@ashfox/render-core';
+import { loadModelGlbScene } from '@ashfox/render-core';
 import {
   isThreeMesh,
   isThreeStandardMaterial,
@@ -19,6 +20,14 @@ import { exportProject } from '../../../../packages/engine-core/tests/export/fix
 const baseDetails = [
   { id: 'fill', color: '#8899aa', alpha: 255, x: 0, y: 0, width: 4, height: 4 },
 ] as const;
+
+const firstMeshMaterial = (root: THREE.Object3D): THREE.Material | null => {
+  let found: THREE.Material | null = null;
+  root.traverse((o) => {
+    if (!found && isThreeMesh(o)) found = Array.isArray(o.material) ? o.material[0]! : o.material;
+  });
+  return found;
+};
 
 const firstMaterial = async (
   overrides: Partial<TextureAsset>,
@@ -68,10 +77,7 @@ const firstMaterial = async (
     scene: { ...base.scene, nodes },
     textures,
   });
-  let found: THREE.Material | null = null;
-  handle.gltfRoot.traverse((o) => {
-    if (!found && isThreeMesh(o)) found = Array.isArray(o.material) ? o.material[0]! : o.material;
-  });
+  const found = firstMeshMaterial(handle.gltfRoot);
   handle.dispose();
   assert.ok(found);
   return found;
@@ -238,31 +244,41 @@ void (async () => {
     JSON.parse(encodeTransportJson(doc)),
     JSON.parse(JSON.stringify(doc)),
   ] as ProjectDocument[]) {
-    const parsed = parseGlbContainer<{
-      materials?: {
-        pbrMetallicRoughness?: { metallicRoughnessTexture?: { index: number } };
-        normalTexture?: { index: number };
-      }[];
-      textures?: { source?: number }[];
-      images?: { bufferView?: number }[];
-      bufferViews?: { byteOffset?: number; byteLength: number }[];
-    }>(await compileRenderModelGlb(wireDoc))!;
-    const mat = parsed.gltf.materials![0]!;
-    const readTex = (idx: number) => {
-      const bv =
-        parsed.gltf.bufferViews![
-          parsed.gltf.images![parsed.gltf.textures![idx]!.source!]!.bufferView!
-        ]!;
-      return decodePngBytesRgba(
-        parsed.binChunk.subarray(bv.byteOffset ?? 0, (bv.byteOffset ?? 0) + bv.byteLength),
-      )!;
-    };
-    assert.deepEqual(
-      Array.from(readTex(mat.pbrMetallicRoughness!.metallicRoughnessTexture!.index).rgba),
-      Array.from(mrBytes),
+    const handle = await loadModelGlbScene(wireDoc);
+    const loadedMat = firstMeshMaterial(handle.gltfRoot);
+    handle.dispose();
+    assert.ok(
+      loadedMat &&
+        isThreeStandardMaterial(loadedMat) &&
+        loadedMat.roughnessMap &&
+        loadedMat.metalnessMap &&
+        loadedMat.normalMap,
     );
-    assert.deepEqual(Array.from(readTex(mat.normalTexture!.index).rgba), Array.from(normalBytes));
   }
+  const parsed = parseGlbContainer<{
+    materials?: {
+      pbrMetallicRoughness?: { metallicRoughnessTexture?: { index: number } };
+      normalTexture?: { index: number };
+    }[];
+    textures?: { source?: number }[];
+    images?: { bufferView?: number }[];
+    bufferViews?: { byteOffset?: number; byteLength: number }[];
+  }>(await compileModelGlbBytes(doc, { includeLods: false }))!;
+  const mat = parsed.gltf.materials![0]!;
+  const readTex = (idx: number) => {
+    const bv =
+      parsed.gltf.bufferViews![
+        parsed.gltf.images![parsed.gltf.textures![idx]!.source!]!.bufferView!
+      ]!;
+    return decodePngBytesRgba(
+      parsed.binChunk.subarray(bv.byteOffset ?? 0, (bv.byteOffset ?? 0) + bv.byteLength),
+    )!;
+  };
+  assert.deepEqual(
+    Array.from(readTex(mat.pbrMetallicRoughness!.metallicRoughnessTexture!.index).rgba),
+    Array.from(mrBytes),
+  );
+  assert.deepEqual(Array.from(readTex(mat.normalTexture!.index).rgba), Array.from(normalBytes));
 
   await checkWaterReplacement();
   console.log('render-core binary cutout depthWrite tests ok');

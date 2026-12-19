@@ -1,22 +1,13 @@
 import { BuildFailure, toBuildFailure, type Snapshot } from '@ashfox/asset-build';
 import type { DevDiagnostic } from '@ashfox/render-core';
+import { failureDiagnostics } from '../diagnostics';
 
 type Outcome<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly diagnostics: readonly DevDiagnostic[] };
 
-export const toViewerDiagnostics = (error: unknown): readonly DevDiagnostic[] => {
-  const failure = toBuildFailure(error, 'dev.compile', 1);
-  if (failure.diagnostics && failure.diagnostics.length > 0) return failure.diagnostics;
-  return [
-    {
-      severity: 'error',
-      code: failure.code,
-      message: failure.message,
-      ...(failure.hint !== undefined ? { hint: failure.hint } : {}),
-    },
-  ];
-};
+export const toViewerDiagnostics = (error: unknown): readonly DevDiagnostic[] =>
+  failureDiagnostics(toBuildFailure(error, 'dev.compile', 1));
 
 /** Worker crashes, OOM, cancellations and timeouts are independent of the source; the next request retries. */
 const TRANSIENT_FAILURE_CODES: ReadonlySet<string> = new Set([

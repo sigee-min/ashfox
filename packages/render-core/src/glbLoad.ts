@@ -3,7 +3,6 @@ import { attachMeshoptDecoder } from './meshoptDecoder';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { registerSharedTextures } from '../../../packages/library/sdk/three/adapters/v185';
 import { isThreeInstancedMesh, isThreeTexture } from './threeGuards';
-import { registerHeadlessImageSource } from './headlessImage';
 
 interface NodeRestTransform {
   readonly object: THREE.Object3D;
@@ -28,7 +27,27 @@ const createAshfoxGltfLoader = (): GLTFLoader => {
   const needsNodeImageStub =
     typeof Image === 'undefined' && typeof createImageBitmap === 'undefined';
   const manager = needsNodeImageStub ? new THREE.LoadingManager() : undefined;
-  const loader = registerHeadlessImageSource(new GLTFLoader(manager));
+  const loader = new GLTFLoader(manager);
+  // Three's GLTFParser reads self.URL synchronously when loading an image; limit the Node alias
+  // to that lookup so WebGLRenderer does not treat self as an animation context.
+  if (typeof self === 'undefined') {
+    loader.register((parser) => {
+      const loadImageSource = parser.loadImageSource.bind(parser);
+      parser.loadImageSource = (sourceIndex, imageLoader) => {
+        if (typeof self !== 'undefined') return loadImageSource(sourceIndex, imageLoader);
+        const g = globalThis as { self?: typeof globalThis };
+        const previous = Object.getOwnPropertyDescriptor(g, 'self');
+        g.self = globalThis;
+        try {
+          return loadImageSource(sourceIndex, imageLoader);
+        } finally {
+          if (previous) Object.defineProperty(g, 'self', previous);
+          else delete g.self;
+        }
+      };
+      return { name: 'ashfox_headless_image_source' };
+    });
+  }
   if (manager) {
     // Embedded images have no URI when Three selects the loader, so URL handlers miss them.
     loader.register((parser) => {
@@ -83,24 +102,29 @@ const TEXTURE_KEYS = [
   'emissiveMap',
 ] as const;
 
+export const disposeMaterialWithTextures = (
+  mat: THREE.Material,
+  seen?: Set<THREE.Texture>,
+): void => {
+  for (const key of TEXTURE_KEYS) {
+    const tex = Reflect.get(mat, key);
+    if (isThreeTexture(tex) && !seen?.has(tex)) {
+      seen?.add(tex);
+      tex.dispose();
+    }
+  }
+  mat.dispose();
+};
+
 /** Releases GPU resources owned by a standalone GLB scene tree. */
 export const disposeGlbTree = (root: THREE.Object3D): void => {
   const textures = new Set<THREE.Texture>();
-  const disposeMaterialWithTextures = (mat: THREE.Material): void => {
-    for (const key of TEXTURE_KEYS) {
-      const tex = Reflect.get(mat, key);
-      if (isThreeTexture(tex) && !textures.has(tex)) {
-        textures.add(tex);
-        tex.dispose();
-      }
-    }
-    mat.dispose();
-  };
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     mesh.geometry?.dispose();
     if (isThreeInstancedMesh(obj)) obj.dispose();
-    if (Array.isArray(mesh.material)) mesh.material.forEach(disposeMaterialWithTextures);
-    else if (mesh.material) disposeMaterialWithTextures(mesh.material);
+    if (Array.isArray(mesh.material))
+      mesh.material.forEach((m) => disposeMaterialWithTextures(m, textures));
+    else if (mesh.material) disposeMaterialWithTextures(mesh.material, textures);
   });
 };

@@ -70,7 +70,7 @@ type SpritePrepared =
       readonly audit: SpriteAudit;
     };
 export type PreviewIndex = ReadonlyMap<string, AssetDeclarations['previews'][number]>;
-export interface WorldViewPrepared {
+interface WorldViewPrepared {
   readonly selections: ReadonlyMap<
     string,
     {

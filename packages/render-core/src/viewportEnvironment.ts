@@ -52,11 +52,14 @@ export interface StudioEnvironment {
   readonly dispose: () => void;
 }
 
-const createViewportAtmosphere = (
-  scene: THREE.Scene,
+/** One atmosphere bake per mounted look, shared across poses and sheet tiles. */
+export const createStudioEnvironment = (
   renderer: THREE.WebGLRenderer,
-  quality: LookQualityTier,
-) => {
+  scene: THREE.Scene,
+  camera: THREE.Camera,
+  { quality, look, backdrop, resolvedCamera }: StudioOptions,
+): StudioEnvironment => {
+  configureStudioRenderer(renderer);
   const start = scene.children.length;
   const atmosphere = createAshfoxWorldAtmosphere(scene, renderer, { quality });
   // The SDK adds its sky mesh and lights to its own group. Only hide the mesh,
@@ -75,45 +78,7 @@ const createViewportAtmosphere = (
     scene.background = sky.visible ? null : (color ?? null);
     clearBackdrop();
   };
-  const applyBounce = (look: ResolvedLook) => applyStudioBounce(group, look);
-  return { atmosphere, setBackdrop, applyBounce, clearBackdrop };
-};
-
-// Lambert diffuse divides incident irradiance by pi. Keep the ground's
-// radiance independent of the sky chromaticity and leave EV to the post pass.
-const applyStudioBounce = (group: THREE.Object3D, look: ResolvedLook): void => {
-  const fill = group.children.find((child) => child instanceof THREE.HemisphereLight);
-  if (!fill) throw new Error('Missing SDK sky fill');
-  // Angle the studio fill so vertical faces retain shape at night.
-  fill.position.set(1, 1, 0);
-  const [r, g, b] = look.bounce.skyRgb;
-  const peak = Math.max(r, g, b);
-  if (peak <= 0) {
-    fill.color.setRGB(0, 0, 0);
-    return;
-  }
-  const intensity = Math.PI * peak;
-  fill.groundColor.multiplyScalar(fill.intensity / intensity);
-  fill.intensity = intensity;
-  fill.color.setRGB(r / peak, g / peak, b / peak);
-};
-
-/** One atmosphere bake per mounted look, shared across poses and sheet tiles. */
-export const createStudioEnvironment = (
-  renderer: THREE.WebGLRenderer,
-  scene: THREE.Scene,
-  camera: THREE.Camera,
-  { quality, look, backdrop, resolvedCamera }: StudioOptions,
-): StudioEnvironment => {
-  configureStudioRenderer(renderer);
-  const { atmosphere, setBackdrop, applyBounce, clearBackdrop } = createViewportAtmosphere(
-    scene,
-    renderer,
-    quality,
-  );
-  const dispose = () => {
-    atmosphere.dispose();
-  };
+  const dispose = () => atmosphere.dispose();
   try {
     const setCamera: StudioEnvironment['setCamera'] = (view, intent) => {
       resolvedCamera = intent;
@@ -122,7 +87,21 @@ export const createStudioEnvironment = (
     setCamera(camera, resolvedCamera);
     atmosphere.attach(studioRoot(look), camera);
     atmosphere.setEnabled(true);
-    applyBounce(look);
+    // Lambert diffuse divides incident irradiance by pi; keep ground radiance sky-independent.
+    const fill = group.children.find((child) => child instanceof THREE.HemisphereLight);
+    if (!fill) throw new Error('Missing SDK sky fill');
+    // Angle the studio fill so vertical faces retain shape at night.
+    fill.position.set(1, 1, 0);
+    const [r, g, b] = look.bounce.skyRgb;
+    const peak = Math.max(r, g, b);
+    if (peak <= 0) {
+      fill.color.setRGB(0, 0, 0);
+    } else {
+      const intensity = Math.PI * peak;
+      fill.groundColor.multiplyScalar(fill.intensity / intensity);
+      fill.intensity = intensity;
+      fill.color.setRGB(r / peak, g / peak, b / peak);
+    }
     setBackdrop(backdrop);
     const prepared = new WeakSet<THREE.Object3D>();
     return {
@@ -179,31 +158,26 @@ export const fitDirectionalShadowBounds = (scene: THREE.Scene, bounds: THREE.Box
   }
 };
 
-const createRadialDiscTexture = (stops: readonly (readonly [number, string])[]): THREE.Texture => {
+const radialDiscMaterial = (stops: readonly (readonly [number, string])[]) => {
   const canvas = window.document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
+  canvas.width = canvas.height = 128;
   const context = canvas.getContext('2d');
   if (!context) throw new Error('Contact shadow canvas is unavailable.');
   const gradient = context.createRadialGradient(64, 64, 0, 64, 64, 64);
   for (const [offset, color] of stops) gradient.addColorStop(offset, color);
   context.fillStyle = gradient;
   context.fillRect(0, 0, 128, 128);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.magFilter = THREE.LinearFilter;
-  texture.minFilter = THREE.LinearFilter;
-  texture.generateMipmaps = false;
-  return texture;
-};
-
-const radialDiscMaterial = (stops: readonly (readonly [number, string])[]) =>
-  new THREE.MeshBasicMaterial({
-    map: createRadialDiscTexture(stops),
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.magFilter = map.minFilter = THREE.LinearFilter;
+  map.generateMipmaps = false;
+  return new THREE.MeshBasicMaterial({
+    map,
     transparent: true,
     depthWrite: false,
     toneMapped: false,
   });
+};
 
 const groundLayer = (
   group: THREE.Group,
