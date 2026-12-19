@@ -277,7 +277,9 @@ let giEmptyJs = '';
   withLib(
     {
       'three/core/voxelGi/index.ts':
-        'export const createThreeVoxelGiPass = () => { const t = new THREE.DataTexture(new Uint8Array(16), 2, 2); t.needsUpdate = true; return { atlasWidth: 2, atlasHeight: 2, estimatedBytes: 0, activeBrickCount: () => 1, getTextures: () => ({ shR: t, shG: t, shB: t, geomOpacity: t }), propagate() {}, setTier() {}, warmup() {}, dispose() { t.dispose(); } }; };',
+        'export const createThreeVoxelGiPass = () => { const t = new THREE.DataTexture(new Uint8Array(16), 2, 2); t.needsUpdate = true; return { __props: 0, atlasWidth: 2, atlasHeight: 2, estimatedBytes: 0, activeBrickCount: () => 1, getTextures: () => ({ shR: t, shG: t, shB: t, geomOpacity: t }), propagate() { this.__props += 1; }, setTier() {}, warmup() {}, dispose() { t.dispose(); } }; };',
+      'three/core/sunVisibility/index.ts':
+        'export class SunVisibilityPass { active = true; __cascades = 0; hookObject = new THREE.Mesh(); uniforms = { uAshfoxSunDepthAtlas: { value: null }, uAshfoxSunVisReady: { value: 1 }, uAshfoxSunVisTier: { value: new THREE.Vector4() }, uAshfoxSunVisParams: { value: new THREE.Vector4() }, uAshfoxCascadeOrtho: { value: [] }, uAshfoxCascadeSplits: { value: new THREE.Vector4() }, uAshfoxCloudShadow: { value: new THREE.Vector4() }, uAshfoxCloudWind: { value: new THREE.Vector4() }, uAshfoxSunVisDir: { value: new THREE.Vector4(0, 1, 0, 0) }, uAshfoxSunVisSunColor: { value: new THREE.Color() }, uAshfoxShaftParams: { value: new THREE.Vector4() } }; attachToGroup() {} ensureAtlas() {} updateFromAtmosphere() {} syncCascadeDepth() { this.__cascades += 1; return 0; } renderShafts() { return null; } compositeShafts() {} getShaftTarget() { return null; } getMetrics() { return { active: true, atlasBytes: 0, shaftBytes: 0, totalBytes: 0, depthSyncCount: this.__cascades, shaftRenderCount: 0, resizes: 0 }; } dispose() {} }\nexport function registerWorldSunVisibilityPass() {}\nexport function getWorldSunVisibilityPass() { return undefined; }',
     },
     () => {
       giActiveJs = transpile3();
@@ -548,8 +550,21 @@ registerTest(
       totalSamplers: number;
       linked: boolean;
       err: string;
+      once: {
+        order: string[];
+        r1: [number, number];
+        r2: [number, number];
+        implicit: [number, number];
+        override: [number, number, number];
+        standalone: [number, number, string[]];
+        csm: number;
+        empty: number;
+        disposed: [number, number, number];
+      };
     }>(
       `import * as THREE from 'three';
+      import { LookPostOutput } from './packages/render-core/src/lookPost';
+      import { AshfoxPostGraph } from './packages/library/sdk/three/adapters/v185';
       export async function run(p: { activeJs: string; emptyJs: string }) {
         const renderer = new THREE.WebGLRenderer({ antialias: false });
         renderer.setSize(8, 8, false);
@@ -592,7 +607,35 @@ registerTest(
         try {
           const e = probe(p.emptyJs);
           const a = probe(p.activeJs);
-          return { maxUnits, emptySamplers: e.giSamplers, activeSamplers: a.giSamplers, totalSamplers: a.totalSamplers, linked: a.linked, err: a.err };
+          const scene = new THREE.Scene(); const order: string[] = [];
+          const rt = load(p.activeJs).createAshfoxRuntime({ scene, renderer, quality: 'high' });
+          const manifest = { schemaVersion: 1, id: 'p2', size: 16, chunkSize: 16, chunksPerAxis: 1, seaLevel: 10, heightMin: 0, heightMax: 16, heightBin: { layout: 'column_top_u16', samplesPerAxis: 1, spacing: 16, decodeMin: 0, decodeMax: 16 }, chunks: [{ cx: 0, cz: 0 }] };
+          const world = await rt.loadWorld('p2', { manifest, enableAtmosphere: false });
+          const gi = world.producers.voxelGi; const sun = world.producers.sunVisibility; const origProp = gi.propagate.bind(gi);
+          let sunSyncs = 0; let altSync = 0;
+          gi.propagate = () => { order.push('gi'); origProp(); };
+          Object.defineProperty(scene.userData, '__ashfoxUnderwaterTime', { configurable: true, get: () => 0, set: () => { order.push('uw'); } });
+          const origRender = renderer.render.bind(renderer); renderer.render = (s, c) => { if (s === scene) order.push('draw'); return origRender(s, c); };
+          const sunMat = new THREE.ShaderMaterial({ uniforms: { uAshfoxSunVisReady: { get value() { return 0; }, set value(_v: number) { sunSyncs += 1; order.push('sun'); } } } });
+          const sunMesh = new THREE.Mesh(new THREE.BoxGeometry(), sunMat); scene.add(sunMesh);
+          const cam = new THREE.PerspectiveCamera(50, 1, 0.25, 100); cam.position.set(0, 2, 3); cam.updateMatrixWorld(true);
+          const out = new LookPostOutput(renderer, scene, 'high'); const passes = { gtao: false, ssr: false, bloom: false, agx: false };
+          out.render(cam, { producers: world.producers, passes });
+          const r1: [number, number] = [gi.__props, sunSyncs]; const ord1 = order.splice(0);
+          out.render(cam, { producers: world.producers, passes }); const r2: [number, number] = [gi.__props, sunSyncs];
+          out.render(cam, { passes }); const implicit: [number, number] = [gi.__props, sunSyncs];
+          const alt = { ...world.producers, isDisposed: () => false, syncGi() { altSync += 1; }, syncSun() { altSync += 1; }, onInvalidate() {} };
+          out.render(cam, { producers: alt, passes }); const override: [number, number, number] = [gi.__props, sunSyncs, altSync];
+          order.length = 0; world.render(cam); const standalone: [number, number, string[]] = [gi.__props, sunSyncs, order.splice(0)];
+          const graph = new AshfoxPostGraph(renderer, 'high'); graph.render(scene, cam, { producers: world.producers, csm: {} as any, passes });
+          const csm = sun.__cascades; const stale = world.producers; graph.dispose(); world.dispose();
+          const g0 = gi.__props; const s0 = sunSyncs; out.render(cam, { producers: stale, passes });
+          const disposed: [number, number, number] = [gi.__props - g0, sunSyncs - s0, (scene.userData.__ashfoxBeforeRender ?? []).length];
+          const eScene = new THREE.Scene(); const eCtrl = load(p.emptyJs).createPhase2FrameController({ root: eScene, renderer, tier: 'high' });
+          eCtrl.syncGi(eScene); eCtrl.syncSun(renderer, eScene, {} as any);
+          const empty = eCtrl.voxelGi?.__props ?? 0;
+          eCtrl.dispose(); out.dispose(); rt.dispose(); renderer.render = origRender; sunMesh.geometry.dispose(); sunMat.dispose();
+          return { maxUnits, emptySamplers: e.giSamplers, activeSamplers: a.giSamplers, totalSamplers: a.totalSamplers, linked: a.linked, err: a.err, once: { order: ord1, r1, r2, implicit, override, standalone, csm, empty, disposed } };
         } finally { renderer.dispose(); renderer.forceContextLoss(); }
       }`,
       { activeJs: giActiveJs, emptyJs: giEmptyJs },
@@ -604,6 +647,17 @@ registerTest(
         giRes.totalSamplers <= 16,
       `GI samplers exceed budget: ${JSON.stringify(giRes)}`,
     );
+    assert.deepEqual(giRes.once, {
+      order: ['uw', 'gi', 'sun', 'draw', 'draw'],
+      r1: [1, 1],
+      r2: [2, 2],
+      implicit: [3, 3],
+      override: [3, 3, 2],
+      standalone: [4, 4, ['uw', 'gi', 'sun']],
+      csm: 1,
+      empty: 0,
+      disposed: [0, 0, 0],
+    });
     assert.equal(compiled.glErr, 0);
     assert.equal(compiled.threwBadDepth, true);
     assert.ok(Math.abs(wRows![0]![0]!) > 0.1, 'water motion uses independent waveTime');
