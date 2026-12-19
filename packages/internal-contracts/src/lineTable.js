@@ -104,7 +104,6 @@ const sourceSpanFromLineTable = (source, start, end) => {
 
 module.exports = {
   createLineTable,
-  positionInLineTable,
   sourceSpanFromLineTable,
   spanInLineTable,
 };

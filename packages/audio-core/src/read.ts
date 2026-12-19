@@ -10,7 +10,13 @@ import {
   type SoundVoice,
 } from './contract';
 import { validatePlan, type SoundBudget } from './plan';
-import { readControl, readGainControl, readVoiceFilter } from './readControl';
+import {
+  readControl,
+  readGainControl,
+  readOptNum,
+  readOptNums,
+  readVoiceFilter,
+} from './readControl';
 import { readVoiceFx } from './readFx';
 import { readSource } from './readSource';
 import {
@@ -36,15 +42,6 @@ const VARY_BOUNDS = {
 } as const;
 const DRIVE_MODES = ['tape', 'tube', 'grit', 'fold'] as const;
 const DRIFT_TARGETS = ['gain', 'cutoff', 'pitch', 'pan'] as const;
-
-const readOptNum = (
-  record: Record<string, unknown>,
-  key: string,
-  min: number,
-  max: number,
-  path: string,
-): number | undefined =>
-  record[key] !== undefined ? number(record[key], min, max, `${path}.${key}`) : undefined;
 
 const readVaryRange = (
   vary: Record<string, unknown>,
@@ -101,6 +98,12 @@ const readStep = (
   };
 };
 
+const EQ_BANDS = [
+  ['low', 20, 1000],
+  ['mid', 100, 8000],
+  ['high', 1000, 18000],
+] as const;
+
 const readVoiceEq = (raw: unknown, path: string): NonNullable<SoundVoice['eq']> => {
   const eq = soundBlock(raw, soundSchemas.eq, path);
   if (Object.keys(eq).length === 0) fail(path, 'eq requires at least one band');
@@ -109,27 +112,14 @@ const readVoiceEq = (raw: unknown, path: string): NonNullable<SoundVoice['eq']> 
     mid?: { hz: number; db: number; q?: number };
     high?: { hz: number; db: number };
   } = {};
-  if (eq.low !== undefined) {
-    const low = soundBlock(eq.low, soundSchemas.low, `${path}.low`);
-    out.low = {
-      hz: number(low.hz, 20, 1000, `${path}.low.hz`),
-      db: number(low.db, -18, 18, `${path}.low.db`),
-    };
-  }
-  if (eq.mid !== undefined) {
-    const mid = soundBlock(eq.mid, soundSchemas.mid, `${path}.mid`);
-    const q = readOptNum(mid, 'q', 0.3, 10, `${path}.mid`);
-    out.mid = {
-      hz: number(mid.hz, 100, 8000, `${path}.mid.hz`),
-      db: number(mid.db, -18, 18, `${path}.mid.db`),
+  for (const [band, minHz, maxHz] of EQ_BANDS) {
+    if (eq[band] === undefined) continue;
+    const b = soundBlock(eq[band], soundSchemas[band], `${path}.${band}`);
+    const q = band === 'mid' ? readOptNum(b, 'q', 0.3, 10, `${path}.mid`) : undefined;
+    out[band] = {
+      hz: number(b.hz, minHz, maxHz, `${path}.${band}.hz`),
+      db: number(b.db, -18, 18, `${path}.${band}.db`),
       ...(q !== undefined ? { q } : {}),
-    };
-  }
-  if (eq.high !== undefined) {
-    const high = soundBlock(eq.high, soundSchemas.high, `${path}.high`);
-    out.high = {
-      hz: number(high.hz, 1000, 18000, `${path}.high.hz`),
-      db: number(high.db, -18, 18, `${path}.high.db`),
     };
   }
   return out;
@@ -178,46 +168,44 @@ const readVoiceEntry = (
           drive:
             isSoundDecimal(v.drive) || typeof v.drive === 'number'
               ? number(v.drive, 0, 10, p + '.drive')
-              : (() => {
-                  const d = soundBlock(v.drive, soundSchemas.drive, p + '.drive');
-                  return {
-                    amount: number(d.amount, 0, 10, `${p}.drive.amount`),
-                    mode: choice(d.mode, DRIVE_MODES, `${p}.drive.mode`),
-                  };
-                })(),
+              : readVoiceDrive(v.drive, p + '.drive'),
         }
       : {}),
-    ...(v.exciter !== undefined
-      ? {
-          exciter: (() => {
-            const e = soundBlock(v.exciter, soundSchemas.exciter, p + '.exciter');
-            const freq = readOptNum(e, 'freq', 1200, 8000, p + '.exciter');
-            const air = readOptNum(e, 'air', 0, 1, p + '.exciter');
-            return {
-              amount: number(e.amount, 0, 2, `${p}.exciter.amount`),
-              ...(freq !== undefined ? { freq } : {}),
-              ...(air !== undefined ? { air } : {}),
-            };
-          })(),
-        }
-      : {}),
+    ...(v.exciter !== undefined ? { exciter: readVoiceExciter(v.exciter, p + '.exciter') } : {}),
     ...(v.fx !== undefined ? { fx: readVoiceFx(v.fx, p + '.fx') } : {}),
     ...(pan !== undefined ? { pan } : {}),
-    ...(v.duck !== undefined
-      ? {
-          duck: (() => {
-            const d = soundBlock(v.duck, soundSchemas.duck, p + '.duck');
-            return {
-              by: id(d.by, `${p}.duck.by`),
-              amount: number(d.amount, 0, 1, `${p}.duck.amount`),
-              releaseMs: number(d.releaseMs, 5, 2000, `${p}.duck.releaseMs`),
-            };
-          })(),
-        }
-      : {}),
+    ...(v.duck !== undefined ? { duck: readVoiceDuck(v.duck, p + '.duck') } : {}),
     ...(v.drift !== undefined ? { drift: readVoiceDrift(v.drift, p + '.drift', channels) } : {}),
   };
   return voice;
+};
+
+const readVoiceDrive = (raw: unknown, path: string) => {
+  const d = soundBlock(raw, soundSchemas.drive, path);
+  return {
+    amount: number(d.amount, 0, 10, `${path}.amount`),
+    mode: choice(d.mode, DRIVE_MODES, `${path}.mode`),
+  };
+};
+
+const readVoiceExciter = (raw: unknown, path: string) => {
+  const e = soundBlock(raw, soundSchemas.exciter, path);
+  return {
+    amount: number(e.amount, 0, 2, `${path}.amount`),
+    ...readOptNums(e, path, [
+      ['freq', 1200, 8000],
+      ['air', 0, 1],
+    ]),
+  };
+};
+
+const readVoiceDuck = (raw: unknown, path: string) => {
+  const d = soundBlock(raw, soundSchemas.duck, path);
+  return {
+    by: id(d.by, `${path}.by`),
+    amount: number(d.amount, 0, 1, `${path}.amount`),
+    releaseMs: number(d.releaseMs, 5, 2000, `${path}.releaseMs`),
+  };
 };
 
 const readSpace = (raw: unknown): SoundRecipe['space'] | undefined => {
@@ -227,20 +215,16 @@ const readSpace = (raw: unknown): SoundRecipe['space'] | undefined => {
     fail('recipe.space', 'space requires preset or at least one parameter');
   const preset =
     s.preset !== undefined ? choice(s.preset, SPACE_PRESETS, 'recipe.space.preset') : undefined;
-  const mix = readOptNum(s, 'mix', 0, 0.7, 'recipe.space');
-  const decay = readOptNum(s, 'decay', 0.03, 3.0, 'recipe.space');
-  const damping = readOptNum(s, 'damping', 800, 16000, 'recipe.space');
-  const size = readOptNum(s, 'size', 0.2, 3.0, 'recipe.space');
-  const preDelayMs = readOptNum(s, 'preDelayMs', 0, 80, 'recipe.space');
-  const width = readOptNum(s, 'width', 0, 1.5, 'recipe.space');
   return {
     ...(preset !== undefined ? { preset } : {}),
-    ...(mix !== undefined ? { mix } : {}),
-    ...(decay !== undefined ? { decay } : {}),
-    ...(damping !== undefined ? { damping } : {}),
-    ...(size !== undefined ? { size } : {}),
-    ...(preDelayMs !== undefined ? { preDelayMs } : {}),
-    ...(width !== undefined ? { width } : {}),
+    ...readOptNums(s, 'recipe.space', [
+      ['mix', 0, 0.7],
+      ['decay', 0.03, 3.0],
+      ['damping', 800, 16000],
+      ['size', 0.2, 3.0],
+      ['preDelayMs', 0, 80],
+      ['width', 0, 1.5],
+    ]),
   };
 };
 
@@ -255,23 +239,21 @@ const readRecipeOutput = (raw: unknown, channels: 1 | 2): MasterSpec => {
       'gain cannot be combined with target: target sets the loudness of the delivered PCM',
       'Remove `gain` from `master { ... }` or drop `target` to use a fixed gain.',
     );
-  const punch = readOptNum(output, 'punch', -1, 1, 'recipe.output');
-  const warmth = readOptNum(output, 'warmth', -1, 1, 'recipe.output');
-  const air = readOptNum(output, 'air', -1, 1, 'recipe.output');
-  const glue = readOptNum(output, 'glue', 0, 1, 'recipe.output');
-  const width = readOptNum(output, 'width', 0, 1.5, 'recipe.output');
-  if (channels === 1 && width !== undefined && width !== 1)
+  const extras = readOptNums(output, 'recipe.output', [
+    ['punch', -1, 1],
+    ['warmth', -1, 1],
+    ['air', -1, 1],
+    ['glue', 0, 1],
+    ['width', 0, 1.5],
+  ]);
+  if (channels === 1 && extras.width !== undefined && extras.width !== 1)
     fail('recipe.output.width', 'width requires channels = 2');
   const limit = output.limit !== undefined ? bool(output.limit, 'recipe.output.limit') : undefined;
   return {
     gainDb,
     peakDb,
     ...(targetLufs !== undefined ? { targetLufs } : {}),
-    ...(punch !== undefined ? { punch } : {}),
-    ...(warmth !== undefined ? { warmth } : {}),
-    ...(air !== undefined ? { air } : {}),
-    ...(glue !== undefined ? { glue } : {}),
-    ...(width !== undefined ? { width } : {}),
+    ...extras,
     ...(limit !== undefined ? { limit } : {}),
   };
 };

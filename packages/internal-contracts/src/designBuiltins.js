@@ -335,12 +335,6 @@ const evalDesignBuiltin = (callee, args) =>
     ? BUILTIN_HANDLERS[callee](args)
     : err('unknown-call', `Unknown expression function "${callee}".`);
 
-/** Evaluates supported Ashfox built-in calls inside design fields and check expressions. */
-const evalDesignBuiltinCall = (callee, args) => {
-  const res = evalDesignBuiltin(callee, args);
-  return res.ok ? res.value : null;
-};
-
 /** Evaluates vector axis member access (.x, .y, .z) inside design expressions. */
 const evalDesignMember = (obj, member) => {
   if (!obj || obj.kind !== 'tuple') return null;
@@ -349,20 +343,14 @@ const evalDesignMember = (obj, member) => {
 };
 
 module.exports = {
-  EXACT_INTEGER_BITS,
-  EXACT_INTEGER_LIMIT,
   NUMERIC_DESIGN_BUILTINS,
-  gcdBigInt,
   isExactWithinBudget,
   normalizeDesignUnit,
   exactNumber,
-  exactProduct,
   exactQuotient,
-  exactSum,
   mulUnit,
   exactScalarBinary,
   evalDesignBuiltin,
-  evalDesignBuiltinCall,
   evalDesignMember,
   makeDesignNumber,
   compareDesignNums,

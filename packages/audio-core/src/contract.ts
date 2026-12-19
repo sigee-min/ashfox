@@ -206,7 +206,7 @@ export interface WhooshSource {
   readonly noiseTone?: number;
 }
 
-export type WaveguideModel = 'string' | 'blade' | 'creak' | 'pipe';
+type WaveguideModel = 'string' | 'blade' | 'creak' | 'pipe';
 
 export interface WaveguideSource {
   readonly kind: 'waveguide';
@@ -254,7 +254,7 @@ export interface FilterSpec {
   readonly q?: Control;
 }
 
-export interface VoiceEqSpec {
+interface VoiceEqSpec {
   readonly low?: { readonly hz: number; readonly db: number };
   readonly mid?: {
     readonly hz: number;
@@ -264,7 +264,7 @@ export interface VoiceEqSpec {
   readonly high?: { readonly hz: number; readonly db: number };
 }
 
-export type VoiceDriveSpec =
+type VoiceDriveSpec =
   | number
   | {
       readonly amount: number;
@@ -299,7 +299,7 @@ export type VoiceFxItem =
       readonly shiftSemitones?: number;
     };
 
-export interface VoiceDuckSpec {
+interface VoiceDuckSpec {
   readonly by: string;
   readonly amount: number;
   readonly releaseMs: number;
@@ -365,7 +365,7 @@ export interface SoundVoice {
 
 export type Range = readonly [number, number];
 
-export interface SoundVary {
+interface SoundVary {
   readonly timing?: Range;
   readonly pitchCents?: Range;
   readonly gain?: Range;

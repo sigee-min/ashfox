@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import {
   SoundSyntaxError,
   compileSoundSource,
-  parseSoundSource,
   parseSoundUnit,
   resolveCrossModuleSoundDesigns,
 } from '../../src';
@@ -33,35 +32,37 @@ sound dsl_demo {
   master { target = -13lufs; peak = -1.5db; punch = 35%; limit = true; }
 }`;
 
-const recipe = parseSoundSource(dsl, 'dsl_demo.ashfox');
-assert.equal(recipe.sample_rate, 48000);
-assert.equal(recipe.channels, 2);
-assert.deepEqual(recipe.playback, { kind: 'oneshot' });
+const products = compileSoundSource(dsl, 'dsl_demo.ashfox');
+assert.equal(products.length, 2);
+assert.equal(products[0]!.sample_rate, 48000);
+assert.equal(products[0]!.channels, 2);
+assert.deepEqual(products[0]!.playback, { kind: 'oneshot' });
 assert.deepEqual(
-  recipe.variants.map((v) => v.id),
+  products.map((p) => p.variant),
   ['alternate', 'base'],
 );
 assert.deepEqual(
-  parseSoundSource(
+  compileSoundSource(
     dsl
       .replace('profile = foley;', 'params { low = 480hz; upper = 4ms; } profile = foley;')
       .replace('0: 480hz', '0: low')
       .replace('-4ms..4ms', '-4ms..upper'),
+    'dsl_demo.ashfox',
   ),
-  recipe,
+  products,
 );
 assert.throws(
-  () => parseSoundSource(dsl.replace('mix = 22%;', 'mix = 22%; mix = 23%;')),
+  () => compileSoundSource(dsl.replace('mix = 22%;', 'mix = 22%; mix = 23%;'), 'dup.ashfox'),
   /duplicate/,
 );
 assert.throws(
   () =>
-    parseSoundSource(dsl.replace('velocity = lin(0: 0.3 -> 0.4: 2.1 -> 1: 0.2);', ''), 'w.ashfox'),
+    compileSoundSource(
+      dsl.replace('velocity = lin(0: 0.3 -> 0.4: 2.1 -> 1: 0.2);', ''),
+      'w.ashfox',
+    ),
   /missing field velocity/,
 );
-
-const products = compileSoundSource(dsl, 'dsl_demo.ashfox');
-assert.equal(products.length, 2);
 assert.notDeepEqual(products[0]!.wav, products[1]!.wav);
 
 // Hard-cut rejection of legacy headers, JSON syntax, legacy aliases, and camelCase keys.
@@ -72,7 +73,7 @@ for (const bad of [
   `ashfox 1 sound old_alias { profile = ui; duration = 0.3s; seed = 1; voice v : modal_plate { gain = 0.5; } seq t { step a { voice = v; at = 0s; duration = 0.2s; } } master { peak = -2db; } }`,
 ]) {
   assert.throws(
-    () => parseSoundSource(bad, 'legacy.ashfox'),
+    () => compileSoundSource(bad, 'legacy.ashfox'),
     (err: unknown) =>
       err instanceof SoundSyntaxError ||
       (err instanceof Error && /header|unknown voice/.test(err.message)),

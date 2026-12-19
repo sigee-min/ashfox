@@ -6,28 +6,16 @@ const {
   ASHFOX_TOP_KINDS,
   ASHFOX_UNIT_SUFFIXES,
 } = require('./languageTokens');
+const { createLineTable, sourceSpanFromLineTable, spanInLineTable } = require('./lineTable');
 const {
-  createLineTable,
-  positionInLineTable,
-  sourceSpanFromLineTable,
-  spanInLineTable,
-} = require('./lineTable');
-const {
-  EXACT_INTEGER_BITS,
-  EXACT_INTEGER_LIMIT,
   NUMERIC_DESIGN_BUILTINS,
-  gcdBigInt,
   isExactWithinBudget,
   normalizeDesignUnit,
   exactNumber,
-  exactProduct,
   exactQuotient,
-  exactSum,
   mulUnit,
   exactScalarBinary,
   evalDesignBuiltin,
-  evalDesignBuiltinCall,
-  evalDesignMember,
   compareDesignNums,
   makeDesignNumber,
 } = require('./designBuiltins');
@@ -36,7 +24,6 @@ const {
   DESIGN_UNIT_TO_SHORT,
   SHORT_TO_DESIGN_UNIT,
   coerceDesignExprUnit,
-  designValueToAst,
   evalDesignExpr,
   resolveCrossModuleDesigns,
   resolveDesignFields,
@@ -60,12 +47,10 @@ const {
 const { crc32 } = require('./crc32');
 const { forEachPixelFontDot } = require('./pixelFont');
 const { MIME_BY_EXT, escapeHtml, mimeTypeForPath } = require('./http');
-const { computeWaveformBars, normalizeWaveformPeaks, renderWaveformSvg } = require('./waveform');
+const { computeWaveformBars, renderWaveformSvg } = require('./waveform');
 const { DOCS_TOPICS, DOCS_TOPIC_IDS, findDocsTopic } = require('./docsTopics');
 const { SKILL_INSTALL_TARGETS } = require('./skillTargets');
 const {
-  DETERMINISTIC_ZIP_MTIME,
-  decodeBase64Bytes,
   deterministicZipEntries: buildDeterministicZipEntries,
   encodeBase64Bytes,
   encodeTransportJson,
@@ -163,18 +148,6 @@ const isCanonicalIsoDate = (value) => {
 
 const isNonEmptyContractText = (value) =>
   typeof value === 'string' && value.length > 0 && value.trim() === value;
-
-const isUniqueContractTextArray = (value) =>
-  (() => {
-    if (!isDenseContractArray(value)) return false;
-    const seen = new Set();
-    for (let index = 0; index < value.length; index += 1) {
-      const entry = value[index];
-      if (!isNonEmptyContractText(entry) || seen.has(entry)) return false;
-      seen.add(entry);
-    }
-    return true;
-  })();
 
 const countUtf8Bytes = (value, maxBytes = Number.POSITIVE_INFINITY) => {
   if (value.length > maxBytes) return value.length;
@@ -314,7 +287,6 @@ const deterministicZipEntries = (entries, options) =>
 const readDeclaration = createDeclarationReader();
 
 module.exports = {
-  DETERMINISTIC_ZIP_MTIME,
   ASHFOX_LANGUAGE_KEYWORDS,
   ASHFOX_TOP_KINDS,
   ASHFOX_UNIT_SUFFIXES,
@@ -323,16 +295,11 @@ module.exports = {
   DOCS_TOPIC_IDS,
   DOCS_TOPICS,
   MIME_BY_EXT,
-  EXACT_INTEGER_BITS,
-  EXACT_INTEGER_LIMIT,
   NUMERIC_DESIGN_BUILTINS,
-  gcdBigInt,
   isExactWithinBudget,
   normalizeDesignUnit,
   exactNumber,
-  exactProduct,
   exactQuotient,
-  exactSum,
   mulUnit,
   exactScalarBinary,
   evalDesignBuiltin,
@@ -351,18 +318,14 @@ module.exports = {
   createDeclarationImports,
   createLineTable,
   damerauLevenshtein,
-  decodeBase64Bytes,
   decodeUtf8,
   DEFAULT_AUDIT_THRESHOLD,
-  designValueToAst,
   deterministicZipEntries,
   encodeBase64Bytes,
   encodeTransportJson,
   encodeUtf8,
   escapeHtml,
-  evalDesignBuiltinCall,
   evalDesignExpr,
-  evalDesignMember,
   exceedsUtf8ByteLimit,
   EXPORT_BUNDLE_SCHEMA_VERSION,
   findDocsTopic,
@@ -376,7 +339,6 @@ module.exports = {
   isClosedContractRecord,
   isDenseContractArray,
   isNonEmptyContractText,
-  isUniqueContractTextArray,
   lerp,
   linearChannelToSrgb,
   exactDecimalParts,
@@ -386,10 +348,8 @@ module.exports = {
   mimeTypeForPath,
   modInt,
   nextPow2,
-  normalizeWaveformPeaks,
   parseDesignExpr,
   numberParts,
-  positionInLineTable,
   PROJECT_DOCUMENT_SCHEMA_VERSION,
   ramp,
   rankTopAuditDeductions,

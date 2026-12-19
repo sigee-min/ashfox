@@ -62,7 +62,7 @@ export type NonWorldWorkerTaskInput =
   | (TargetTaskBase & { readonly kind: 'build-model'; readonly damageState?: ModelDamageStateMeta })
   | (TargetTaskBase & { readonly kind: 'build-vfx' });
 
-export interface BuildWorldTaskInput extends TargetTaskBase {
+interface BuildWorldTaskInput extends TargetTaskBase {
   readonly kind: 'build-world';
   readonly settings?: AshfoxSettingsOverride;
   readonly chunkWorkers?: number;
@@ -72,7 +72,7 @@ export type EntryWorkerTaskInput = NonWorldWorkerTaskInput | BuildWorldTaskInput
 
 type WorkerBuildKind = Exclude<ProductKind, 'sound' | 'world'>;
 
-export type BuildEntryReply = {
+type BuildEntryReply = {
   readonly [K in WorkerBuildKind]: {
     readonly kind: 'build-entry';
     readonly productKind: K;
@@ -84,7 +84,7 @@ export type BuildEntryReply = {
   };
 }[WorkerBuildKind];
 
-export interface BuildWorldReply {
+interface BuildWorldReply {
   readonly kind: 'build-world';
   readonly models: readonly WorldModelBinding[];
   readonly productKind: 'world';

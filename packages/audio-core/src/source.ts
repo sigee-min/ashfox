@@ -16,7 +16,6 @@ import {
   type DesignAstExpr,
   type LineTableSpan,
 } from '@ashfox/internal-contracts';
-import type { SoundRecipe } from './contract';
 import { MAX_SOUND_SEQUENCES, list, SoundSyntaxError, SOUND_DOCS_HINT } from './validate';
 import { readRecipe } from './read';
 import { applySoundDefaults, parseParamBlock, type SoundParameter } from './soundParams';
@@ -468,6 +467,3 @@ export const parseSoundDocument = (source: string, file = 'sound.ashfox') => {
     return unit.report(error);
   }
 };
-
-export const parseSoundSource = (source: string, file = 'sound.ashfox'): SoundRecipe =>
-  parseSoundDocument(source, file).recipe;

@@ -88,7 +88,7 @@ export const readCatalogVfxSpec = (
   return { loop: spec.loop, durationSeconds: spec.durationSeconds };
 };
 
-export const projectSoundVariantBase = (
+const projectSoundVariantBase = (
   variant: SoundVariantMeta,
   file: string,
 ): GameSoundVariant => {
@@ -105,4 +105,23 @@ export const projectSoundVariantBase = (
     playback: variant.playback,
     stream: isStreamedSoundVariant(variant.playback.kind, variant.frames, sampleRate),
   };
+};
+
+export const planSoundVariantCodec = (
+  variant: SoundVariantMeta,
+  filePath: string,
+  packAudio: 'wav' | 'ogg',
+  canEncode: boolean,
+) => {
+  const projected = projectSoundVariantBase(variant, filePath);
+  const transcode = projected.stream && packAudio === 'wav' && canEncode;
+  const codec = transcode ? 'ogg' : packAudio;
+  const loopMeta =
+    variant.playback.kind === 'loop'
+      ? {
+          startSample: variant.playback.startFrame,
+          lengthSamples: variant.playback.endFrame - variant.playback.startFrame,
+        }
+      : undefined;
+  return { projected, transcode, codec, loopMeta };
 };

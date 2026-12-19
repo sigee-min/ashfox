@@ -42,12 +42,16 @@ export type VariantMetrics = Omit<SoundMetrics, 'variantDistinctness'>;
 const readPcmSample = (view: DataView, index: number): number =>
   view.getInt16(44 + index * 2, true) / 32767;
 
-const decodeInterleavedStereo = (wav: Uint8Array) => {
-  const frames = Math.floor((wav.length - 44) / 4);
+const decodeWavStereo = (wav: Uint8Array, channels: 1 | 2) => {
   const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
+  const frames = Math.floor((wav.length - 44) / (2 * channels));
+  const mono = new Float64Array(frames);
+  if (channels === 1) {
+    for (let i = 0; i < frames; i += 1) mono[i] = readPcmSample(view, i);
+    return { left: mono, right: mono, mono };
+  }
   const left = new Float64Array(frames);
   const right = new Float64Array(frames);
-  const mono = new Float64Array(frames);
   for (let i = 0; i < frames; i += 1) {
     const l = readPcmSample(view, i * 2);
     const r = readPcmSample(view, i * 2 + 1);
@@ -56,21 +60,6 @@ const decodeInterleavedStereo = (wav: Uint8Array) => {
     mono[i] = (l + r) * 0.5;
   }
   return { left, right, mono };
-};
-
-const decodeWavMono = (wav: Uint8Array, channels: 1 | 2): Float64Array => {
-  if (channels === 2) return decodeInterleavedStereo(wav).mono;
-  const frames = Math.floor((wav.length - 44) / 2);
-  const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
-  const mono = new Float64Array(frames);
-  for (let i = 0; i < frames; i += 1) mono[i] = readPcmSample(view, i);
-  return mono;
-};
-
-const decodeWavStereo = (wav: Uint8Array, channels: 1 | 2) => {
-  if (channels === 2) return decodeInterleavedStereo(wav);
-  const mono = decodeWavMono(wav, channels);
-  return { left: mono, right: mono, mono };
 };
 
 const computeStereoMetrics = (

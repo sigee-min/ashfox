@@ -17,7 +17,7 @@ import {
   type WaveguideSource,
   type WhooshSource,
 } from './contract';
-import { readControl, readOptNum } from './readControl';
+import { readControl, readOptNum, readOptNums } from './readControl';
 import { choice, soundBlock, fail, list, number } from './validate';
 
 const VOWEL_TOKENS = new Set(['oo', 'ah', 'aa', 'eh', 'ee', 'ih', 'oh', 'uh', 'aw', 'er']);
@@ -68,49 +68,38 @@ const readVocalSource = (s: Record<string, unknown>, path: string): VocalSource 
     s.vowels !== undefined ? readVowelTrajectory(s.vowels, `${path}.vowels`) : undefined;
   const { formants, bandwidths } = readVocalFormants(s, path);
   if (!vowels && !formants) fail(path, 'vocal requires vowels or formants');
-  const breath = readOptNum(s, 'breath', 0, 1, path);
-  const jitter = readOptNum(s, 'jitter', 0, 1, path);
-  const roughness = readOptNum(s, 'roughness', 0, 1, path);
-  const growl = readOptNum(s, 'growl', 0, 1, path);
-  const chest = readOptNum(s, 'chest', 0, 1, path);
-  const nasal = readOptNum(s, 'nasal', 0, 1, path);
-  const rattle = readOptNum(s, 'rattle', 0, 1, path);
-  const bite = readOptNum(s, 'bite', 0, 1, path);
   return {
     kind: 'vocal',
     pitch,
     ...(vowels !== undefined ? { vowels } : {}),
     ...(formants !== undefined ? { formants } : {}),
     ...(bandwidths !== undefined ? { bandwidths } : {}),
-    ...(breath !== undefined ? { breath } : {}),
-    ...(jitter !== undefined ? { jitter } : {}),
-    ...(roughness !== undefined ? { roughness } : {}),
-    ...(growl !== undefined ? { growl } : {}),
-    ...(chest !== undefined ? { chest } : {}),
-    ...(nasal !== undefined ? { nasal } : {}),
-    ...(rattle !== undefined ? { rattle } : {}),
-    ...(bite !== undefined ? { bite } : {}),
+    ...readOptNums(s, path, [
+      ['breath', 0, 1],
+      ['jitter', 0, 1],
+      ['roughness', 0, 1],
+      ['growl', 0, 1],
+      ['chest', 0, 1],
+      ['nasal', 0, 1],
+      ['rattle', 0, 1],
+      ['bite', 0, 1],
+    ]),
   };
 };
 
 const readChirpSource = (s: Record<string, unknown>, path: string): ChirpSource => {
   soundBlock(s, soundSchemas.chirp, path);
-  const pitch = readControl(s.pitch, 300, 8000, `${path}.pitch`);
-  const brightness = readControl(s.brightness, 0, 1, `${path}.brightness`, true);
-  const trillHz = readOptNum(s, 'trillHz', 0, 100, path);
-  const trillCents = readOptNum(s, 'trillCents', 0, 300, path);
-  const trillDepth = readOptNum(s, 'trillDepth', 0, 1, path);
-  const breath = readOptNum(s, 'breath', 0, 0.3, path);
-  const jitterCents = readOptNum(s, 'jitterCents', 0, 80, path);
   return {
     kind: 'chirp',
-    pitch,
-    brightness,
-    ...(trillHz !== undefined ? { trillHz } : {}),
-    ...(trillCents !== undefined ? { trillCents } : {}),
-    ...(trillDepth !== undefined ? { trillDepth } : {}),
-    ...(breath !== undefined ? { breath } : {}),
-    ...(jitterCents !== undefined ? { jitterCents } : {}),
+    pitch: readControl(s.pitch, 300, 8000, `${path}.pitch`),
+    brightness: readControl(s.brightness, 0, 1, `${path}.brightness`, true),
+    ...readOptNums(s, path, [
+      ['trillHz', 0, 100],
+      ['trillCents', 0, 300],
+      ['trillDepth', 0, 1],
+      ['breath', 0, 0.3],
+      ['jitterCents', 0, 80],
+    ]),
   };
 };
 
@@ -124,10 +113,12 @@ const readMaterialSource = (s: Record<string, unknown>, path: string): MaterialS
   soundBlock(s, soundSchemas.material, path);
   const material = choice(s.material, MATERIAL_PRESETS, `${path}.material`);
   const pitch = readControl(s.pitch, 20, 4000, `${path}.pitch`);
-  const size = readOptNum(s, 'size', 0.25, 4, path);
-  const hardness = readOptNum(s, 'hardness', 0, 1, path);
-  const damping = readOptNum(s, 'damping', 0, 1, path);
-  const brightness = readOptNum(s, 'brightness', 0, 1, path);
+  const head = readOptNums(s, path, [
+    ['size', 0.25, 4],
+    ['hardness', 0, 1],
+    ['damping', 0, 1],
+    ['brightness', 0, 1],
+  ]);
   const modes = s.modes !== undefined ? number(s.modes, 4, 32, `${path}.modes`, true) : undefined;
   const strike =
     s.strike !== undefined
@@ -138,23 +129,19 @@ const readMaterialSource = (s: Record<string, unknown>, path: string): MaterialS
   if (bounces !== undefined && strike !== 'bounce') {
     fail(`${path}.bounces`, 'bounces requires strike = bounce');
   }
-  const twinBeat = readOptNum(s, 'twinBeat', 0, 1, path);
-  const splash = readOptNum(s, 'splash', 0, 1, path);
-  const stereoSpread = readOptNum(s, 'stereoSpread', 0, 1, path);
   return {
     kind: 'material',
     material,
     pitch,
-    ...(size !== undefined ? { size } : {}),
-    ...(hardness !== undefined ? { hardness } : {}),
-    ...(damping !== undefined ? { damping } : {}),
-    ...(brightness !== undefined ? { brightness } : {}),
+    ...head,
     ...(modes !== undefined ? { modes } : {}),
     ...(strike !== undefined ? { strike } : {}),
     ...(bounces !== undefined ? { bounces } : {}),
-    ...(twinBeat !== undefined ? { twinBeat } : {}),
-    ...(splash !== undefined ? { splash } : {}),
-    ...(stereoSpread !== undefined ? { stereoSpread } : {}),
+    ...readOptNums(s, path, [
+      ['twinBeat', 0, 1],
+      ['splash', 0, 1],
+      ['stereoSpread', 0, 1],
+    ]),
   };
 };
 
@@ -165,22 +152,19 @@ const readGranularSource = (s: Record<string, unknown>, path: string): GranularS
   const grainMs = readOptNum(s, 'grainMs', 3, 150, path);
   const pitch =
     s.pitch !== undefined ? readControl(s.pitch, 60, 12000, `${path}.pitch`) : undefined;
-  const spread = readOptNum(s, 'spread', 0, 1, path);
-  const burstiness = readOptNum(s, 'burstiness', 0, 1, path);
-  const turbulence = readOptNum(s, 'turbulence', 0, 1, path);
-  const stereoWidth = readOptNum(s, 'stereoWidth', 0, 1, path);
-  const itdMs = readOptNum(s, 'itdMs', 0, 0.6, path);
   return {
     kind: 'granular',
     texture,
     density,
     ...(grainMs !== undefined ? { grainMs } : {}),
     ...(pitch !== undefined ? { pitch } : {}),
-    ...(spread !== undefined ? { spread } : {}),
-    ...(burstiness !== undefined ? { burstiness } : {}),
-    ...(turbulence !== undefined ? { turbulence } : {}),
-    ...(stereoWidth !== undefined ? { stereoWidth } : {}),
-    ...(itdMs !== undefined ? { itdMs } : {}),
+    ...readOptNums(s, path, [
+      ['spread', 0, 1],
+      ['burstiness', 0, 1],
+      ['turbulence', 0, 1],
+      ['stereoWidth', 0, 1],
+      ['itdMs', 0, 0.6],
+    ]),
   };
 };
 
@@ -212,34 +196,32 @@ const readOscSource = (s: Record<string, unknown>, path: string): OscSource => {
 
 const readFmSource = (s: Record<string, unknown>, path: string): FmSource => {
   soundBlock(s, soundSchemas.fm, path);
-  const pitch = readControl(s.pitch, 40, 3000, `${path}.pitch`);
-  const index = readControl(s.index, 0, 6, `${path}.index`, true);
-  const ratio = number(s.ratio, 0.25, 8, `${path}.ratio`);
-  const vibratoHz = readOptNum(s, 'vibratoHz', 0, 25, path);
-  const vibratoCents = readOptNum(s, 'vibratoCents', 0, 100, path);
   return {
     kind: 'fm',
-    pitch,
-    ratio,
-    index,
-    ...(vibratoHz !== undefined ? { vibratoHz } : {}),
-    ...(vibratoCents !== undefined ? { vibratoCents } : {}),
+    pitch: readControl(s.pitch, 40, 3000, `${path}.pitch`),
+    ratio: number(s.ratio, 0.25, 8, `${path}.ratio`),
+    index: readControl(s.index, 0, 6, `${path}.index`, true),
+    ...readOptNums(s, path, [
+      ['vibratoHz', 0, 25],
+      ['vibratoCents', 0, 100],
+    ]),
   };
 };
 
 const readWhooshSource = (s: Record<string, unknown>, path: string): WhooshSource => {
   soundBlock(s, soundSchemas.whoosh, path);
   const velocity = readControl(s.velocity, 0, 4, `${path}.velocity`, true);
-  const thickness = readOptNum(s, 'thickness', 0.005, 2, path);
-  const doppler = readOptNum(s, 'doppler', 0, 1, path);
+  const head = readOptNums(s, path, [
+    ['thickness', 0.005, 2],
+    ['doppler', 0, 1],
+  ]);
   const sweepPan =
     s.sweepPan !== undefined ? readControl(s.sweepPan, -1, 1, `${path}.sweepPan`, true) : undefined;
   const noiseTone = readOptNum(s, 'noiseTone', 0, 1, path);
   return {
     kind: 'whoosh',
     velocity,
-    ...(thickness !== undefined ? { thickness } : {}),
-    ...(doppler !== undefined ? { doppler } : {}),
+    ...head,
     ...(sweepPan !== undefined ? { sweepPan } : {}),
     ...(noiseTone !== undefined ? { noiseTone } : {}),
   };
@@ -247,43 +229,33 @@ const readWhooshSource = (s: Record<string, unknown>, path: string): WhooshSourc
 
 const readWaveguideSource = (s: Record<string, unknown>, path: string): WaveguideSource => {
   soundBlock(s, soundSchemas.waveguide, path);
-  const model = choice(s.model, WAVEGUIDE_MODELS, `${path}.model`);
-  const pitch = readControl(s.pitch, 20, 8000, `${path}.pitch`);
-  const damping = readOptNum(s, 'damping', 0, 1, path);
-  const stiffness = readOptNum(s, 'stiffness', 0, 1, path);
-  const bowPressure = readOptNum(s, 'bowPressure', 0, 1, path);
-  const brightness = readOptNum(s, 'brightness', 0, 1, path);
   return {
     kind: 'waveguide',
-    model,
-    pitch,
-    ...(damping !== undefined ? { damping } : {}),
-    ...(stiffness !== undefined ? { stiffness } : {}),
-    ...(bowPressure !== undefined ? { bowPressure } : {}),
-    ...(brightness !== undefined ? { brightness } : {}),
+    model: choice(s.model, WAVEGUIDE_MODELS, `${path}.model`),
+    pitch: readControl(s.pitch, 20, 8000, `${path}.pitch`),
+    ...readOptNums(s, path, [
+      ['damping', 0, 1],
+      ['stiffness', 0, 1],
+      ['bowPressure', 0, 1],
+      ['brightness', 0, 1],
+    ]),
   };
 };
 
 const readShockwaveSource = (s: Record<string, unknown>, path: string): ShockwaveSource => {
   soundBlock(s, soundSchemas.shockwave, path);
-  const pitch = readControl(s.pitch, 20, 2000, `${path}.pitch`);
-  const riseMs = readOptNum(s, 'riseMs', 0.1, 2, path);
-  const durationMs = readOptNum(s, 'durationMs', 1, 30, path);
-  const punch = readOptNum(s, 'punch', 0, 1, path);
-  const crack = readOptNum(s, 'crack', 0, 1, path);
-  const tail = readOptNum(s, 'tail', 0, 1, path);
-  const drive = readOptNum(s, 'drive', 0, 4, path);
-  const stereoSpread = readOptNum(s, 'stereoSpread', 0, 1, path);
   return {
     kind: 'shockwave',
-    pitch,
-    ...(riseMs !== undefined ? { riseMs } : {}),
-    ...(durationMs !== undefined ? { durationMs } : {}),
-    ...(punch !== undefined ? { punch } : {}),
-    ...(crack !== undefined ? { crack } : {}),
-    ...(tail !== undefined ? { tail } : {}),
-    ...(drive !== undefined ? { drive } : {}),
-    ...(stereoSpread !== undefined ? { stereoSpread } : {}),
+    pitch: readControl(s.pitch, 20, 2000, `${path}.pitch`),
+    ...readOptNums(s, path, [
+      ['riseMs', 0.1, 2],
+      ['durationMs', 1, 30],
+      ['punch', 0, 1],
+      ['crack', 0, 1],
+      ['tail', 0, 1],
+      ['drive', 0, 4],
+      ['stereoSpread', 0, 1],
+    ]),
   };
 };
 
@@ -294,20 +266,18 @@ const readParticlesSource = (s: Record<string, unknown>, path: string): Particle
   const impulseMs = readOptNum(s, 'impulseMs', 0.2, 3.5, path);
   const pitch =
     s.pitch !== undefined ? readControl(s.pitch, 150, 12000, `${path}.pitch`) : undefined;
-  const spread = readOptNum(s, 'spread', 0, 1.5, path);
-  const burstiness = readOptNum(s, 'burstiness', 0, 1, path);
-  const crispness = readOptNum(s, 'crispness', 0, 1, path);
-  const stereoWidth = readOptNum(s, 'stereoWidth', 0, 1, path);
   return {
     kind: 'particles',
     texture,
     density,
     ...(impulseMs !== undefined ? { impulseMs } : {}),
     ...(pitch !== undefined ? { pitch } : {}),
-    ...(spread !== undefined ? { spread } : {}),
-    ...(burstiness !== undefined ? { burstiness } : {}),
-    ...(crispness !== undefined ? { crispness } : {}),
-    ...(stereoWidth !== undefined ? { stereoWidth } : {}),
+    ...readOptNums(s, path, [
+      ['spread', 0, 1.5],
+      ['burstiness', 0, 1],
+      ['crispness', 0, 1],
+      ['stereoWidth', 0, 1],
+    ]),
   };
 };
 

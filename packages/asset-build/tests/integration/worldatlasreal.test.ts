@@ -1,12 +1,10 @@
 'use strict';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import {
-  compileNodeBundle,
-  packSharedWorldPropAtlas,
-  readGameAssetManifest,
-  readSnapshot,
-} from '@ashfox/asset-build';
+import { compileNodeBundle, readGameAssetManifest, readSnapshot } from '@ashfox/asset-build';
+import { parseGlb } from '../../src/packs/game/glbCodec';
+import { packSharedWorldPropAtlasInPlace } from '../../src/packs/game/worldAtlas';
+import { finalizeGlbTarget, type PropRewriteTarget } from '../../src/packs/game/worldRewrite';
 import { testModelWorkspace } from '../../../../packages/engine-core/tests/support/propbundle';
 import { validateAllGlbs } from './support/worldatlas';
 import {
@@ -54,14 +52,29 @@ withTempDir('ashfox-worldatlas-', async (temp) => {
   );
   assert.ok((manifest.sharedTextures ?? []).some((t) => t.path === 'shared/world_props_atlas.png'));
   await validateAllGlbs(packFiles);
-  const realPacked = packSharedWorldPropAtlas(
-    bundle.artifacts.filter(
-      (a) => a.path.endsWith('.glb') && !a.path.startsWith('assets/world_props_pack/'),
-    ),
+  const rawGlbs = bundle.artifacts.filter(
+    (a) => a.path.endsWith('.glb') && !a.path.startsWith('assets/world_props_pack/'),
   );
-  assert.ok(realPacked.stats.propsPacked >= 2 && realPacked.stats.texturesMerged >= 2);
-  await validateAllGlbs([...realPacked.files, ...realPacked.sharedTextures]);
+  const props: PropRewriteTarget[] = [];
+  rawGlbs.forEach((file, fileIndex) => {
+    const parsed = parseGlb(file.bytes);
+    if (!parsed || parsed.gltf.skins?.length || parsed.gltf.animations?.length) return;
+    props.push({ fileIndex, path: file.path, gltf: parsed.gltf, binChunk: parsed.binChunk });
+  });
+  const { sharedTextures, stats } = packSharedWorldPropAtlasInPlace(
+    props,
+    rawGlbs.map((f) => f.path),
+  );
+  assert.ok(stats.propsPacked >= 2 && stats.texturesMerged >= 2);
+  const packAtlas = packFiles.find((f) => f.path === 'shared/world_props_atlas.png')!;
+  const directAtlas = sharedTextures.find((f) => f.path === 'shared/world_props_atlas.png')!;
+  assert.deepEqual(Buffer.from(packAtlas.bytes), Buffer.from(directAtlas.bytes));
+  const rewritten = rawGlbs.map((file, idx) => {
+    const prop = props.find((p) => p.fileIndex === idx);
+    return prop?.dirty ? { path: prop.path, bytes: finalizeGlbTarget(prop) } : file;
+  });
+  await validateAllGlbs([...rewritten, ...sharedTextures]);
   console.log(
-    `world prop atlas ok: ${realPacked.stats.propsPacked} real props merged ${realPacked.stats.texturesMerged} textures into ${realPacked.stats.atlasWidth}x${realPacked.stats.atlasHeight} shared/world_props_atlas.png (materials ${realPacked.stats.materialsBefore} -> ${realPacked.stats.materialsAfter}, gltf-validator 0 errors/warnings)`,
+    `world prop atlas ok: ${stats.propsPacked} real props merged ${stats.texturesMerged} textures into ${stats.atlasWidth}x${stats.atlasHeight} shared/world_props_atlas.png (materials ${stats.materialsBefore} -> ${stats.materialsAfter}, gltf-validator 0 errors/warnings)`,
   );
 }).catch((err) => (console.error(err), (process.exitCode = 1)));
