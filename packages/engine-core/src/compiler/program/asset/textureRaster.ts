@@ -189,43 +189,44 @@ export interface TextureExpressionContext {
   readonly evaluate: (expression: ProgramExpr, expected?: AssetExpectedType) => AssetValue | null;
 }
 
-const attemptExpression = (
-  values: ReadonlyMap<string, AssetValue>,
-  expression: ProgramExpr,
-  expected?: AssetExpectedType,
-): AssetExpressionEvaluationResult | null => {
-  try {
-    return evaluateAssetExpression(expression, values, expected);
-  } catch {
-    return null;
-  }
-};
-
 export const createTextureExpressionContext = (
   ownerSpan: SourceSpan,
   report: TextureReporter,
 ): TextureExpressionContext => {
   const values = new Map<string, AssetValue>();
-  const evaluate: TextureExpressionContext['evaluate'] = (expression, expected) => {
-    const result = attemptExpression(values, expression, expected);
-    if (result === null)
-      return report.fail(
-        ownerSpan,
-        'asset.texture.invalid-expression',
-        'Texture expression is malformed or exceeds the exact value boundary.',
-      );
-    if (result.ok) return result.value;
-    for (const d of result.diagnostics) report.report(d.span, d.code, d.message);
-    return null;
-  };
-  const evaluateChoice: TextureExpressionContext['evaluateChoice'] = (expression, ...opts) => {
-    for (const expected of opts) {
-      const result = attemptExpression(values, expression, expected);
-      if (result?.ok) return result.value;
+  const attempt = (
+    expression: ProgramExpr,
+    expected?: AssetExpectedType,
+  ): AssetExpressionEvaluationResult | null => {
+    try {
+      return evaluateAssetExpression(expression, values, expected);
+    } catch {
+      return null;
     }
-    return null;
   };
-  return { ownerSpan, values, evaluate, evaluateChoice };
+  return {
+    ownerSpan,
+    values,
+    evaluate: (expression, expected) => {
+      const result = attempt(expression, expected);
+      if (result === null)
+        return report.fail(
+          ownerSpan,
+          'asset.texture.invalid-expression',
+          'Texture expression is malformed or exceeds the exact value boundary.',
+        );
+      if (result.ok) return result.value;
+      for (const d of result.diagnostics) report.report(d.span, d.code, d.message);
+      return null;
+    },
+    evaluateChoice: (expression, ...opts) => {
+      for (const expected of opts) {
+        const result = attempt(expression, expected);
+        if (result?.ok) return result.value;
+      }
+      return null;
+    },
+  };
 };
 
 export const properties = (
@@ -286,24 +287,6 @@ export const readInteger = (
     report,
     expression.span ?? fallback,
   );
-
-const readBoundedInt = (
-  entry: ProgramProperty | undefined,
-  fallback: number,
-  unit: 'plain' | 'texel',
-  min: number,
-  max: number,
-  message: string,
-  context: TextureExpressionContext,
-  report: TextureReporter,
-  code = 'asset.texture.invalid-pattern',
-): number | null => {
-  if (entry === undefined) return fallback;
-  const val = readInteger(entry.value, context, unit, report, entry.span);
-  return val === null || val < BigInt(min) || val > BigInt(max)
-    ? report.fail(entry.value.span, code, message)
-    : Number(val);
-};
 
 const readEnumOption = <T extends string>(
   entry: ProgramProperty | undefined,
@@ -387,8 +370,14 @@ export const createPropReader = (
     msg: string,
     unit: 'plain' | 'texel' = 'texel',
     code = 'asset.texture.invalid-pattern',
-  ): number | null =>
-    readBoundedInt(entries.get(key), fallback, unit, min, max, msg, context, report, code),
+  ): number | null => {
+    const entry = entries.get(key);
+    if (entry === undefined) return fallback;
+    const val = readInteger(entry.value, context, unit, report, entry.span);
+    return val === null || val < BigInt(min) || val > BigInt(max)
+      ? report.fail(entry.value.span, code, msg)
+      : Number(val);
+  },
   ratio: <T extends number | undefined>(
     key: string,
     fallback: T,
@@ -405,21 +394,6 @@ export const createPropReader = (
 
 type RatioUse = 'Edge strength' | 'Gradient soft' | 'AO strength' | 'PBR';
 
-const reportInvalidRatio = (
-  entry: ProgramProperty,
-  use: RatioUse,
-  reason: string,
-  report: TextureReporter,
-): null =>
-  use === 'PBR'
-    ? report.fail(
-        entry.value.span,
-        'asset.texture.invalid-pbr',
-        `PBR property "${entry.name}" ${reason}`,
-        docsHint('surface'),
-      )
-    : report.fail(entry.value.span, 'asset.texture.invalid-ratio', `${use} ${reason}`);
-
 export const readBoundedRatio = <T extends number | undefined>(
   entry: ProgramProperty | undefined,
   defaultValue: T,
@@ -429,6 +403,15 @@ export const readBoundedRatio = <T extends number | undefined>(
 ): number | T | null => {
   if (entry === undefined) return defaultValue;
   const pbr = use === 'PBR';
+  const failRatio = (reason: string) =>
+    pbr
+      ? report.fail(
+          entry.value.span,
+          'asset.texture.invalid-pbr',
+          `PBR property "${entry.name}" ${reason}`,
+          docsHint('surface'),
+        )
+      : report.fail(entry.value.span, 'asset.texture.invalid-ratio', `${use} ${reason}`);
   const value = pbr
     ? context.evaluateChoice(entry.value, 'ratio', undefined)
     : context.evaluate(entry.value, 'ratio');
@@ -437,16 +420,11 @@ export const readBoundedRatio = <T extends number | undefined>(
     !(value.value.unit === 'ratio' || (pbr && value.value.unit === 'plain')) ||
     value.value.denominator <= 0n
   )
-    return reportInvalidRatio(entry, use, 'requires a ratio.', report);
+    return failRatio('requires a ratio.');
   const { numerator, denominator } = value.value;
   const variation = entry.name === PBR_PROPERTY.roughnessVariation;
   if (numerator < 0n || (variation ? numerator * 10n > denominator * 3n : numerator > denominator))
-    return reportInvalidRatio(
-      entry,
-      use,
-      `must be between 0 and ${variation ? '0.3' : '1'}.`,
-      report,
-    );
+    return failRatio(`must be between 0 and ${variation ? '0.3' : '1'}.`);
   const ratio = Number(numerator) / Number(denominator);
   return pbr ? Math.round(ratio * 10_000) / 10_000 : ratio;
 };
@@ -520,23 +498,6 @@ export type PaletteRole =
 
 const COLOR_LITERAL = /^#[0-9a-f]{6}$/iu;
 
-const readColorList = (
-  expression: ProgramExpr,
-  context: TextureExpressionContext,
-): readonly string[] | null => {
-  const exprs =
-    expression.kind === 'vector' && expression.values.length === 3
-      ? expression.values
-      : [expression];
-  const out: string[] = [];
-  for (const expr of exprs) {
-    const val = context.evaluate(expr, 'color');
-    if (val?.kind !== 'color' || !COLOR_LITERAL.test(val.value)) return null;
-    out.push(val.value.toLowerCase());
-  }
-  return out;
-};
-
 const rampRole = (
   shadow: string,
   base: string,
@@ -549,52 +510,54 @@ const rampRole = (
   tones: expandRampFive([shadow, base, light]),
 });
 
-const readRampCall = (
-  expression: Extract<ProgramExpr, { kind: 'call' }>,
-  context: TextureExpressionContext,
-  report: TextureReporter,
-): PaletteRole | null => {
-  if (expression.args.length !== 2)
-    return report.fail(
-      expression.span,
-      'asset.texture.invalid-color',
-      'ramp() requires (baseColor, preset).',
-    );
-  const baseVal = context.evaluate(expression.args[0]!, 'color');
-  const presetExpr = expression.args[1]!;
-  if (baseVal?.kind !== 'color' || !COLOR_LITERAL.test(baseVal.value))
-    return report.fail(
-      expression.args[0]!.span,
-      'asset.texture.invalid-color',
-      'ramp() base must be #RRGGBB.',
-    );
-  if (presetExpr.kind !== 'name' || !RAMP_PRESETS.includes(presetExpr.value as RampPreset))
-    return report.fail(
-      presetExpr.span,
-      'asset.texture.invalid-ramp',
-      `ramp() preset must be one of ${RAMP_PRESETS.join(', ')}.`,
-    );
-  const [shadow, base, light] = generateHueShiftedRamp(
-    baseVal.value.toLowerCase(),
-    presetExpr.value as RampPreset,
-  );
-  return rampRole(shadow, base, light);
-};
-
 const readPaletteRole = (
   entry: ProgramProperty,
   context: TextureExpressionContext,
   report: TextureReporter,
 ): PaletteRole | null => {
-  if (entry.value.kind === 'call' && entry.value.name === 'ramp')
-    return readRampCall(entry.value, context, report);
-  const colors = readColorList(entry.value, context);
-  if (colors === null)
-    return report.fail(
-      entry.value.span,
-      'asset.texture.invalid-color',
-      'Palette roles require one color or a three-color ramp.',
+  if (entry.value.kind === 'call' && entry.value.name === 'ramp') {
+    const expression = entry.value;
+    if (expression.args.length !== 2)
+      return report.fail(
+        expression.span,
+        'asset.texture.invalid-color',
+        'ramp() requires (baseColor, preset).',
+      );
+    const baseVal = context.evaluate(expression.args[0]!, 'color');
+    const presetExpr = expression.args[1]!;
+    if (baseVal?.kind !== 'color' || !COLOR_LITERAL.test(baseVal.value))
+      return report.fail(
+        expression.args[0]!.span,
+        'asset.texture.invalid-color',
+        'ramp() base must be #RRGGBB.',
+      );
+    if (presetExpr.kind !== 'name' || !RAMP_PRESETS.includes(presetExpr.value as RampPreset))
+      return report.fail(
+        presetExpr.span,
+        'asset.texture.invalid-ramp',
+        `ramp() preset must be one of ${RAMP_PRESETS.join(', ')}.`,
+      );
+    const [shadow, base, light] = generateHueShiftedRamp(
+      baseVal.value.toLowerCase(),
+      presetExpr.value as RampPreset,
     );
+    return rampRole(shadow, base, light);
+  }
+  const exprs =
+    entry.value.kind === 'vector' && entry.value.values.length === 3
+      ? entry.value.values
+      : [entry.value];
+  const colors: string[] = [];
+  for (const expr of exprs) {
+    const val = context.evaluate(expr, 'color');
+    if (val?.kind !== 'color' || !COLOR_LITERAL.test(val.value))
+      return report.fail(
+        entry.value.span,
+        'asset.texture.invalid-color',
+        'Palette roles require one color or a three-color ramp.',
+      );
+    colors.push(val.value.toLowerCase());
+  }
   if (colors.length === 1) return { kind: 'color', color: colors[0]! };
   return relativeLuminance(colors[0]!) < relativeLuminance(colors[1]!) &&
     relativeLuminance(colors[1]!) < relativeLuminance(colors[2]!)
@@ -998,58 +961,6 @@ const requireBudget = (
 
 export type EmitDetail = (detail: TextureCanvasDetail) => boolean;
 
-const emitGridRow = (
-  grid: PaintGrid,
-  row: number,
-  owner: string,
-  originX: number,
-  originY: number,
-  colorCache: (string | undefined)[],
-  emit: EmitDetail,
-  ordinal: number,
-): number | null => {
-  let col = 0;
-  let nextOrdinal = ordinal;
-  const rowBase = row * grid.width;
-  while (col < grid.width) {
-    const selected = grid.values[rowBase + col]!;
-    if (selected === 0) {
-      col += 1;
-      continue;
-    }
-    const tone = grid.tones[rowBase + col]!;
-    let end = col + 1;
-    while (
-      end < grid.width &&
-      grid.values[rowBase + end] === selected &&
-      grid.tones[rowBase + end] === tone
-    )
-      end += 1;
-    const key = selected * 5 + tone;
-    let color = colorCache[key];
-    if (color === undefined) {
-      const role = grid.roles[selected]!;
-      color = colorCache[key] = role.kind === 'color' ? role.color : role.tones[tone as PaintTone];
-    }
-    if (
-      !emit(
-        freezeDetailSpan(
-          `${owner}:paint:${nextOrdinal}`,
-          color,
-          originX + col,
-          originY + row,
-          end - col,
-          1,
-        ),
-      )
-    )
-      return null;
-    nextOrdinal += 1;
-    col = end;
-  }
-  return nextOrdinal;
-};
-
 export const gridDetails = (
   grid: PaintGrid,
   owner: string,
@@ -1060,9 +971,45 @@ export const gridDetails = (
   let ordinal = 0;
   const colorCache = new Array<string | undefined>(grid.roles.length * 5);
   for (let row = 0; row < grid.height; row += 1) {
-    const next = emitGridRow(grid, row, owner, originX, originY, colorCache, emit, ordinal);
-    if (next === null) return false;
-    ordinal = next;
+    let col = 0;
+    const rowBase = row * grid.width;
+    while (col < grid.width) {
+      const selected = grid.values[rowBase + col]!;
+      if (selected === 0) {
+        col += 1;
+        continue;
+      }
+      const tone = grid.tones[rowBase + col]!;
+      let end = col + 1;
+      while (
+        end < grid.width &&
+        grid.values[rowBase + end] === selected &&
+        grid.tones[rowBase + end] === tone
+      )
+        end += 1;
+      const key = selected * 5 + tone;
+      let color = colorCache[key];
+      if (color === undefined) {
+        const role = grid.roles[selected]!;
+        color = colorCache[key] =
+          role.kind === 'color' ? role.color : role.tones[tone as PaintTone];
+      }
+      if (
+        !emit(
+          freezeDetailSpan(
+            `${owner}:paint:${ordinal}`,
+            color,
+            originX + col,
+            originY + row,
+            end - col,
+            1,
+          ),
+        )
+      )
+        return false;
+      ordinal += 1;
+      col = end;
+    }
   }
   return true;
 };
@@ -1201,19 +1148,6 @@ const GRAIN_QUANT: readonly (readonly [number, number, number])[] = [
   [2, 0.29, 0.68],
 ];
 
-const rawGrainToneAt = (point: Point3, seed: number, anchor: PaintTone): PaintTone => {
-  const sample = coherentValue(
-    point,
-    anchor === 2 ? [3, 3, 3] : [2, 2, 2],
-    seed,
-    anchor === 2 ? 211 : 307,
-  );
-  const score = HALF_UINT32 + ((sample - HALF_UINT32) * (anchor === 2 ? 3 : 5)) / 2;
-  const normalized = Math.max(0, Math.min(UINT32 - 1, score)) / UINT32;
-  const [offset, t0, t1] = GRAIN_QUANT[anchor]!;
-  return (normalized < t0 ? offset : normalized < t1 ? offset + 1 : offset + 2) as PaintTone;
-};
-
 const eligibleForGrain = (role: PaletteRole | undefined): boolean =>
   role?.kind === 'ramp' && role.shadow !== role.light;
 
@@ -1226,8 +1160,11 @@ const relaxGrainCell = (
   preserveBoundary: boolean,
 ): number => {
   const val = current[y * width + x]!;
-  if (val === GRAIN_SKIP) return GRAIN_SKIP;
-  if (preserveBoundary && (x === 0 || y === 0 || x === width - 1 || y === height - 1)) return val;
+  if (
+    val === GRAIN_SKIP ||
+    (preserveBoundary && (x === 0 || y === 0 || x === width - 1 || y === height - 1))
+  )
+    return val;
   let [min, max, count] = [4, 0, 0];
   for (const [dx, dy] of ORTHO_OFFSETS) {
     const [nx, ny] = [x + dx, y + dy];
@@ -1243,39 +1180,39 @@ const relaxGrainCell = (
   return low <= high ? Math.max(low, Math.min(high, val)) : Math.round((low + high) / 2);
 };
 
-const relaxGrain = (
-  source: Uint8Array,
-  width: number,
-  height: number,
-  preserveBoundary: boolean,
-): Uint8Array => {
-  let current: Uint8Array<ArrayBufferLike> = source;
-  let next: Uint8Array<ArrayBufferLike> = new Uint8Array(source.length);
-  for (let pass = 0; pass < 3; pass += 1) {
-    forEachRect(0, 0, width, height, width, (x, y, idx) => {
-      next[idx] = relaxGrainCell(current, width, height, x, y, preserveBoundary);
-    });
-    [current, next] = [next, current];
-  }
-  return current;
-};
-
 const grainRegion = (region: TextureRegion, grid: PaintGrid, seed: number): void => {
-  const raw = new Uint8Array(region.width * region.height).fill(GRAIN_SKIP);
+  const { width, height } = region;
+  const raw = new Uint8Array(width * height).fill(GRAIN_SKIP);
   let firstAnchor: PaintTone | undefined;
-  forEachRect(region.x, region.y, region.width, region.height, grid.width, (x, y, idx) => {
+  forEachRect(region.x, region.y, width, height, grid.width, (x, y, idx) => {
     if (grid.fixed[idx] !== 0 || !eligibleForGrain(grid.roles[grid.values[idx]!])) return;
     const anchor = grid.tones[idx] as PaintTone;
     firstAnchor ??= anchor;
-    raw[y * region.width + x] = rawGrainToneAt(region.pointAt(x, y), seed, anchor);
+    const sample = coherentValue(
+      region.pointAt(x, y),
+      anchor === 2 ? [3, 3, 3] : [2, 2, 2],
+      seed,
+      anchor === 2 ? 211 : 307,
+    );
+    const score = HALF_UINT32 + ((sample - HALF_UINT32) * (anchor === 2 ? 3 : 5)) / 2;
+    const norm = Math.max(0, Math.min(UINT32 - 1, score)) / UINT32;
+    const [offset, t0, t1] = GRAIN_QUANT[anchor]!;
+    raw[y * width + x] = (norm < t0 ? offset : norm < t1 ? offset + 1 : offset + 2) as PaintTone;
   });
   if (firstAnchor === undefined) return;
-  const values =
-    firstAnchor === 2
-      ? relaxGrain(raw, region.width, region.height, region.direction !== undefined)
-      : raw;
-  forEachRect(region.x, region.y, region.width, region.height, grid.width, (x, y, idx) => {
-    const val = values[y * region.width + x]!;
+  let current: Uint8Array<ArrayBufferLike> = raw;
+  if (firstAnchor === 2) {
+    const preserveBoundary = region.direction !== undefined;
+    let next: Uint8Array<ArrayBufferLike> = new Uint8Array(raw.length);
+    for (let pass = 0; pass < 3; pass += 1) {
+      forEachRect(0, 0, width, height, width, (x, y, idx) => {
+        next[idx] = relaxGrainCell(current, width, height, x, y, preserveBoundary);
+      });
+      [current, next] = [next, current];
+    }
+  }
+  forEachRect(region.x, region.y, width, height, grid.width, (x, y, idx) => {
+    const val = current[y * width + x]!;
     if (val === GRAIN_SKIP) return;
     grid.tones[idx] = (grid.tones[idx] === 2 ? Math.max(1, Math.min(3, val)) : val) as PaintTone;
   });
@@ -1343,9 +1280,7 @@ export const applyVoxelTone = (grid: PaintGrid, regions: readonly TextureRegion[
 // ── Procedural patterns: border, stripe, edge, gradient, blotch ──────────────────────────────
 
 type PatternStatement = Extract<ProgramTextureChart['statements'][number], { kind: 'pattern' }>;
-type BorderEdges = 'all' | 'top' | 'bottom' | 'sides';
 type StripeAxis = 'u' | 'v' | 'x' | 'y' | 'z';
-type EdgeMode = 'highlight' | 'wear' | 'both';
 type GradientSpace = 'local' | 'model';
 
 const BORDER_EDGES = ['all', 'top', 'bottom', 'sides'] as const;
@@ -1382,24 +1317,6 @@ export const shiftRampTone = (
     Math.max(0, Math.min(4, grid.tones[idx]! + delta)) as PaintTone,
   );
 
-const borderBands = (
-  { x, y, width, height }: TextureRegion,
-  trim: number,
-  edges: BorderEdges,
-): Pick<TextureRegion, 'x' | 'y' | 'width' | 'height'>[] => {
-  const bands: Pick<TextureRegion, 'x' | 'y' | 'width' | 'height'>[] = [];
-  const caps = height > (edges === 'all' ? 2 * trim : trim);
-  if (caps && (edges === 'all' || edges === 'top')) bands.push({ x, y, width, height: trim });
-  if (caps && (edges === 'all' || edges === 'bottom'))
-    bands.push({ x, y: y + height - trim, width, height: trim });
-  if (width > 2 * trim && (edges === 'all' || edges === 'sides')) {
-    const inset = edges === 'all' && caps ? trim : 0;
-    const side = { y: y + inset, width: trim, height: height - 2 * inset };
-    bands.push({ x, ...side }, { x: x + width - trim, ...side });
-  }
-  return bands;
-};
-
 const applyBorderPattern = ({
   statement,
   entries,
@@ -1418,20 +1335,29 @@ const applyBorderPattern = ({
     );
   const r = createPropReader(entries, context, report);
   const id = readRoleId(paintProp.value, palette, grid, true, report, paintProp.span);
-  const width = r.int('width', 1, 1, 16, 'Border width must be between 1px and 16px.');
+  const trim = r.int('width', 1, 1, 16, 'Border width must be between 1px and 16px.');
   const edges = r.enum(
     'edges',
     BORDER_EDGES,
     'all',
     'Border edges must be all, top, bottom, or sides.',
   );
-  if (id === null || width === null || edges === null) return false;
+  if (id === null || trim === null || edges === null) return false;
   const skipCap = regions.length > 1 && edges !== 'all';
-  const bands = regions.flatMap((reg) =>
-    skipCap && (reg.direction === 'up' || reg.direction === 'down')
-      ? []
-      : borderBands(reg, width, edges),
-  );
+  const bands: Pick<TextureRegion, 'x' | 'y' | 'width' | 'height'>[] = [];
+  for (const reg of regions) {
+    if (skipCap && (reg.direction === 'up' || reg.direction === 'down')) continue;
+    const { x, y, width, height } = reg;
+    const caps = height > (edges === 'all' ? 2 * trim : trim);
+    if (caps && (edges === 'all' || edges === 'top')) bands.push({ x, y, width, height: trim });
+    if (caps && (edges === 'all' || edges === 'bottom'))
+      bands.push({ x, y: y + height - trim, width, height: trim });
+    if (width > 2 * trim && (edges === 'all' || edges === 'sides')) {
+      const inset = edges === 'all' && caps ? trim : 0;
+      const side = { y: y + inset, width: trim, height: height - 2 * inset };
+      bands.push({ x, ...side }, { x: x + width - trim, ...side });
+    }
+  }
   if (
     !requireBudget(
       bands,
@@ -1446,21 +1372,22 @@ const applyBorderPattern = ({
   return true;
 };
 
-const readStripeConfig = ({
+const applyStripePattern = ({
   statement,
   entries,
+  regions,
   palette,
   context,
   grid,
   report,
-}: PatternApplyCtx) => {
+}: PatternApplyCtx): boolean => {
   const [paintProp, axisProp, periodProp] = [
     entries.get('paint'),
     entries.get('axis'),
     entries.get('period'),
   ];
   if (!paintProp || !axisProp || !periodProp)
-    return report.fail(
+    return report.reject(
       statement.span,
       'asset.texture.missing-property',
       'Stripe pattern requires paint, axis, and period.',
@@ -1471,67 +1398,38 @@ const readStripeConfig = ({
   const period = r.int('period', 4, 2, 128, 'Stripe period must be between 2px and 128px.');
   const width = r.int('width', 1, 1, 64, 'Stripe width must be between 1px and 64px.');
   const phaseProp = entries.get('phase');
-  const phase = phaseProp
+  const rawPhase = phaseProp
     ? readInteger(phaseProp.value, context, 'plain', report, phaseProp.span)
     : 0n;
-  if (axis === null || id === null || period === null || width === null || phase === null)
-    return null;
+  if (axis === null || id === null || period === null || width === null || rawPhase === null)
+    return false;
   if (width >= period)
-    return report.fail(
+    return report.reject(
       statement.span,
       'asset.texture.invalid-pattern',
       'Stripe width must be smaller than period.',
     );
-  const modulus = BigInt(period);
-  return {
-    roleId: id,
-    axis,
-    period,
-    width,
-    phase: Number(((phase % modulus) + modulus) % modulus),
-  };
-};
-
-const stripeCoord = (region: TextureRegion, axis: StripeAxis, x: number, y: number): number =>
-  axis === 'u'
-    ? x
-    : axis === 'v'
-      ? y
-      : Math.floor(boxSurfacePoint(region, x, y)[axis === 'x' ? 0 : axis === 'y' ? 1 : 2]!);
-
-const applyStripePattern = (p: PatternApplyCtx): boolean => {
-  const cfg = readStripeConfig(p);
   if (
-    cfg === null ||
     !requireBudget(
-      p.regions,
+      regions,
       2,
-      p.statement.span,
+      statement.span,
       'Stripe pattern exceeds the bounded work budget.',
-      p.report,
+      report,
     )
   )
     return false;
-  for (const r of p.regions) {
-    forEachRect(r.x, r.y, r.width, r.height, p.grid.width, (x, y) => {
-      if (wrapIndex(stripeCoord(r, cfg.axis, x, y) + cfg.phase, cfg.period) < cfg.width)
-        paint(p.grid, r.x + x, r.y + y, cfg.roleId, 2);
+  const mod = BigInt(period);
+  const phase = Number(((rawPhase % mod) + mod) % mod);
+  const axisIdx = axis === 'x' ? 0 : axis === 'y' ? 1 : 2;
+  for (const reg of regions) {
+    forEachRect(reg.x, reg.y, reg.width, reg.height, grid.width, (x, y) => {
+      const coord =
+        axis === 'u' ? x : axis === 'v' ? y : Math.floor(boxSurfacePoint(reg, x, y)[axisIdx]!);
+      if (wrapIndex(coord + phase, period) < width) paint(grid, reg.x + x, reg.y + y, id, 2);
     });
   }
   return true;
-};
-
-const edgeDeltaAt = (
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  width: number,
-  mode: EdgeMode,
-): number => {
-  if ((y < width || (x < width && y < h - width)) && mode !== 'wear') return 1;
-  if ((y >= h - width || (x >= w - width && y >= width)) && mode !== 'highlight') return -1;
-  return 0;
 };
 
 const applyEdgePattern = ({
@@ -1555,31 +1453,17 @@ const applyEdgePattern = ({
   if (depth) {
     const eligible = regions.filter((reg) => reg.width >= 3 && reg.height >= 3);
     forEachMutableRampTexel(grid, eligible, (reg, x, y, idx, rid) => {
-      const delta = edgeDeltaAt(x, y, reg.width, reg.height, depth, mode);
+      const { width: w, height: h } = reg;
+      const delta =
+        (y < depth || (x < depth && y < h - depth)) && mode !== 'wear'
+          ? 1
+          : (y >= h - depth || (x >= w - depth && y >= depth)) && mode !== 'highlight'
+            ? -1
+            : 0;
       if (delta !== 0) shiftRampTone(grid, reg, x, y, idx, rid, delta);
     });
   }
   return true;
-};
-
-interface GradientStop {
-  readonly id: number;
-  readonly tone: PaintTone;
-}
-interface GradientSpec {
-  readonly from: GradientStop | null;
-  readonly to: GradientStop;
-  readonly axis: StripeAxis;
-  readonly space: GradientSpace;
-  readonly soft: number;
-}
-
-const computeLocalRatio = (region: TextureRegion, idx: 0 | 1 | 2, x: number, y: number): number => {
-  const point = boxSurfacePoint(region, x, y);
-  const span = region.boxSize
-    ? region.boxSize[idx]!
-    : (idx === 1 ? region.height : region.width) / (region.density ?? 1);
-  return span <= 0 ? 0.5 : Math.max(0, Math.min(1, point[idx]! / span));
 };
 
 const computeGradientRatio = (
@@ -1594,7 +1478,13 @@ const computeGradientRatio = (
   if (axis === 'u') return region.width <= 1 ? 0.5 : x / (region.width - 1);
   if (axis === 'v') return region.height <= 1 ? 0.5 : y / (region.height - 1);
   const idx: 0 | 1 | 2 = axis === 'x' ? 0 : axis === 'y' ? 1 : 2;
-  if (space !== 'model' || scene === undefined) return computeLocalRatio(region, idx, x, y);
+  if (space !== 'model' || scene === undefined) {
+    const point = boxSurfacePoint(region, x, y);
+    const span = region.boxSize
+      ? region.boxSize[idx]!
+      : (idx === 1 ? region.height : region.width) / (region.density ?? 1);
+    return span <= 0 ? 0.5 : Math.max(0, Math.min(1, point[idx]! / span));
+  }
   const [min, max] = [scene.boundsMin[idx]!, scene.boundsMax[idx]!];
   return max <= min
     ? 0.5
@@ -1604,57 +1494,24 @@ const computeGradientRatio = (
       );
 };
 
-const paintGradientTexel = (
-  grid: PaintGrid,
-  chartId: string,
-  region: TextureRegion,
-  x: number,
-  y: number,
-  index: number,
-  spec: GradientSpec,
-  band: number,
-  scene: TextureSceneContext | undefined,
-): void => {
-  const t = computeGradientRatio(chartId, region, spec.axis, spec.space, x, y, scene);
-  const { from, to } = spec;
-  if (to.tone !== 2 && (!from || from.id === to.id)) {
-    const start = from?.tone ?? 2;
-    const ratio = Math.max(0, Math.min(1, (t - 0.5) / (0.5 + spec.soft * 0.5) + 0.5));
-    paint(
-      grid,
-      region.x + x,
-      region.y + y,
-      to.id,
-      Math.round(start + ratio * (to.tone - start)) as PaintTone,
-    );
-    return;
-  }
-  const stop = t < 0.5 ? from : to;
-  const sides = (grid.gradientSide ??= new Uint8Array(grid.values.length));
-  if (!stop) {
-    sides[index] = 1;
-    return;
-  }
-  const middle = Math.abs(t - 0.5) < band && stop.tone === 2;
-  paint(grid, region.x + x, region.y + y, stop.id, middle ? (t < 0.5 ? 3 : 1) : stop.tone);
-  sides[index] = t < 0.5 ? 1 : 2;
-};
-
-const readGradientSpec = ({
+const applyGradientPattern = ({
   statement,
   entries,
+  chartKey,
+  regions,
   palette,
   context,
   grid,
+  scene,
   report,
-}: PatternApplyCtx): GradientSpec | null => {
+}: PatternApplyCtx): boolean => {
   const [toProp, fromProp, axisProp] = [
     entries.get('to'),
     entries.get('from'),
     entries.get('axis'),
   ];
   if (!toProp || !axisProp)
-    return report.fail(
+    return report.reject(
       statement.span,
       'asset.texture.missing-property',
       'Gradient pattern requires to and axis properties.',
@@ -1663,43 +1520,79 @@ const readGradientSpec = ({
   const axis = r.enum('axis', AXES, 'u', 'Gradient axis must be u, v, x, y, or z.');
   const space = r.enum('space', GRADIENT_SPACES, 'local', 'Gradient space must be local or model.');
   const soft = r.ratio('soft', 0.25, 'Gradient soft');
-  if (axis === null || space === null || soft === null) return null;
-  const readStop = (prop: PaintProperty) => {
-    const id = readRoleId(prop.value, palette, grid, true, report, prop.span);
-    return id === null ? null : { id, tone: prop.fillTone ?? (2 as PaintTone) };
-  };
-  const to = readStop(toProp);
-  if (!to) return null;
-  const from = fromProp ? readStop(fromProp) : null;
-  return fromProp && !from ? null : { from, to, axis, space, soft };
-};
-
-const applyGradientPattern = (p: PatternApplyCtx): boolean => {
-  const spec = readGradientSpec(p);
+  if (axis === null || space === null || soft === null) return false;
+  const toId = readRoleId(toProp.value, palette, grid, true, report, toProp.span);
+  const fromId = fromProp
+    ? readRoleId(fromProp.value, palette, grid, true, report, fromProp.span)
+    : -1;
+  if (toId === null || fromId === null) return false;
+  const to = { id: toId, tone: (toProp as PaintProperty).fillTone ?? (2 as PaintTone) };
+  const from = fromProp
+    ? { id: fromId, tone: (fromProp as PaintProperty).fillTone ?? (2 as PaintTone) }
+    : null;
   if (
-    spec === null ||
     !requireBudget(
-      p.regions,
+      regions,
       4,
-      p.statement.span,
+      statement.span,
       'Texture gradient exceeds the bounded work budget.',
-      p.report,
+      report,
     )
   )
     return false;
-  const band = Math.max(0.06, spec.soft * 0.35);
-  for (const r of p.regions) {
-    forEachRect(r.x, r.y, r.width, r.height, p.grid.width, (x, y, idx) =>
-      paintGradientTexel(p.grid, p.chartKey, r, x, y, idx, spec, band, p.scene),
-    );
+  const band = Math.max(0.06, soft * 0.35);
+  const startTone = from?.tone ?? 2;
+  const invSpan = 1 / (0.5 + soft * 0.5);
+  const sides =
+    to.tone !== 2 && (!from || from.id === to.id)
+      ? null
+      : (grid.gradientSide ??= new Uint8Array(grid.values.length));
+  for (const reg of regions) {
+    forEachRect(reg.x, reg.y, reg.width, reg.height, grid.width, (x, y, idx) => {
+      const t = computeGradientRatio(chartKey, reg, axis, space, x, y, scene);
+      if (sides === null) {
+        const ratio = Math.max(0, Math.min(1, (t - 0.5) * invSpan + 0.5));
+        paint(
+          grid,
+          reg.x + x,
+          reg.y + y,
+          to.id,
+          Math.round(startTone + ratio * (to.tone - startTone)) as PaintTone,
+        );
+        return;
+      }
+      const lower = t < 0.5;
+      const stop = lower ? from : to;
+      if (!stop) {
+        sides[idx] = 1;
+        return;
+      }
+      const midTone = lower ? 3 : 1;
+      paint(
+        grid,
+        reg.x + x,
+        reg.y + y,
+        stop.id,
+        Math.abs(t - 0.5) < band && stop.tone === 2 ? midTone : stop.tone,
+      );
+      sides[idx] = lower ? 1 : 2;
+    });
   }
   return true;
 };
 
-const readBlotchSettings = ({ statement, entries, palette, context, report }: PatternApplyCtx) => {
+const applyBlotchPattern = ({
+  statement,
+  entries,
+  regions,
+  palette,
+  context,
+  grid,
+  report,
+}: PatternApplyCtx): boolean => {
   const [paintProp, densityProp] = [entries.get('paint'), entries.get('density')];
   if (!paintProp || !densityProp)
-    return report.fail(
+    return report.reject(
       statement.span,
       'asset.texture.missing-property',
       'Blotch pattern is incomplete.',
@@ -1724,7 +1617,7 @@ const readBlotchSettings = ({ statement, entries, palette, context, report }: Pa
   const phaseValue = phaseProp
     ? readInteger(phaseProp.value, context, 'plain', report, phaseProp.span)
     : 0n;
-  if (!selected || !scaleVec || !densityValue || phaseValue === null) return null;
+  if (!selected || !scaleVec || !densityValue || phaseValue === null) return false;
   const scale: readonly [number, number, number] = [scaleVec[0]!, scaleVec[1]!, scaleVec[2]!];
   if (
     !scale.every((v) => v >= 1 && v <= 128) ||
@@ -1733,42 +1626,35 @@ const readBlotchSettings = ({ statement, entries, palette, context, report }: Pa
     densityValue.numerator < 0n ||
     densityValue.numerator > densityValue.denominator
   )
-    return report.fail(
+    return report.reject(
       statement.span,
       'asset.texture.invalid-pattern',
       'Blotch settings are outside their closed bounds.',
     );
-  return { paint: selected.name, scale, density: densityValue, phase: Number(phaseValue) };
-};
-
-const applyBlotchPattern = (p: PatternApplyCtx): boolean => {
-  const settings = readBlotchSettings(p);
   if (
-    settings === null ||
     !requireBudget(
-      p.regions,
+      regions,
       8,
-      p.statement.span,
+      statement.span,
       'Texture pattern samples exceed the bounded work budget.',
-      p.report,
+      report,
     )
   )
     return false;
-  const selected = roleId(p.grid, settings.paint);
-  if (selected === null)
-    return p.report.reject(
-      p.statement.span,
+  const id = roleId(grid, selected.name);
+  if (id === null)
+    return report.reject(
+      statement.span,
       'asset.texture.unknown-role',
       'Blotch paint role is unavailable.',
     );
-  const threshold = Number(
-    (settings.density.numerator * 0x100000000n) / settings.density.denominator,
-  );
-  if (settings.density.numerator > 0n && threshold > 0) {
-    for (const r of p.regions) {
-      forEachRect(r.x, r.y, r.width, r.height, p.grid.width, (x, y) => {
-        if (coherentValue(r.pointAt(x, y), settings.scale, settings.phase, 0) < threshold)
-          paint(p.grid, r.x + x, r.y + y, selected, 2);
+  const phase = Number(phaseValue);
+  const threshold = Number((densityValue.numerator * 0x100000000n) / densityValue.denominator);
+  if (densityValue.numerator > 0n && threshold > 0) {
+    for (const r of regions) {
+      forEachRect(r.x, r.y, r.width, r.height, grid.width, (x, y) => {
+        if (coherentValue(r.pointAt(x, y), scale, phase, 0) < threshold)
+          paint(grid, r.x + x, r.y + y, id, 2);
       });
     }
   }
@@ -1785,37 +1671,6 @@ export const applyRasterPattern = (p: PatternApplyCtx): boolean => {
 
 // ── Stamps preparation & placement ───────────────────────────────────────────────────────────
 
-const prepareSingleStamp = (
-  { source, span, id }: ProgramTextureStampDecl,
-  palette: ReadonlyMap<string, PaletteRole>,
-  report: TextureReporter,
-): TextureStamp | null => {
-  if (source.kind !== 'inline')
-    return report.fail(span, 'asset.texture.invalid-stamp', 'Unresolved stamp definition.');
-  const { width, height, layers } = source;
-  const work = layers.reduce((sum, { primitive }) => sum + primitiveWork(primitive), 0);
-  if (width * height * work > MAX_TEXTURE_WORK)
-    return report.fail(
-      span,
-      'asset.texture.invalid-stamp',
-      'Stamp exceeds the texture sampling budget.',
-    );
-  const cells = Array<Readonly<{ readonly role: string }> | null>(width * height).fill(null);
-  for (const { primitive, fill: fillExpr } of layers) {
-    const role = readRole(fillExpr, palette, false, report, span);
-    if (!role) return null;
-    if (!applyPrimitive(primitive, cells, { role: role.name }, null, width, height, 1))
-      return report.fail(
-        span,
-        'asset.texture.invalid-stamp',
-        `Stamp layer ${primitive.id} covers no texels.`,
-      );
-  }
-  return cells.some(Boolean)
-    ? { id, width, height, cells, span }
-    : report.fail(span, 'asset.texture.invalid-stamp', 'Stamp covers no texels.');
-};
-
 export const prepareStamps = (
   declarations: readonly ProgramTextureStampDecl[],
   palette: ReadonlyMap<string, PaletteRole>,
@@ -1824,19 +1679,55 @@ export const prepareStamps = (
   const result = new Map<string, TextureStamp>();
   let valid = true;
   const sorted = [...declarations].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  for (const decl of sorted) {
-    if (typeof decl.id !== 'string' || result.has(decl.id)) {
+  for (const { source, span, id } of sorted) {
+    if (typeof id !== 'string' || result.has(id)) {
       report.report(
-        decl.span,
+        span,
         'asset.texture.duplicate-stamp',
         'Texture stamp identifiers must be unique.',
       );
       valid = false;
       continue;
     }
-    const stamp = prepareSingleStamp(decl, palette, report);
-    if (stamp === null) valid = false;
-    else result.set(decl.id, stamp);
+    if (source.kind !== 'inline') {
+      report.report(span, 'asset.texture.invalid-stamp', 'Unresolved stamp definition.');
+      valid = false;
+      continue;
+    }
+    const { width, height, layers } = source;
+    const work = layers.reduce((sum, { primitive }) => sum + primitiveWork(primitive), 0);
+    if (width * height * work > MAX_TEXTURE_WORK) {
+      report.report(
+        span,
+        'asset.texture.invalid-stamp',
+        'Stamp exceeds the texture sampling budget.',
+      );
+      valid = false;
+      continue;
+    }
+    const cells = Array<Readonly<{ readonly role: string }> | null>(width * height).fill(null);
+    let ok = true;
+    for (const { primitive, fill: fillExpr } of layers) {
+      const role = readRole(fillExpr, palette, false, report, span);
+      if (!role) {
+        ok = false;
+        break;
+      }
+      if (!applyPrimitive(primitive, cells, { role: role.name }, null, width, height, 1)) {
+        report.report(
+          span,
+          'asset.texture.invalid-stamp',
+          `Stamp layer ${primitive.id} covers no texels.`,
+        );
+        ok = false;
+        break;
+      }
+    }
+    if (!ok) valid = false;
+    else if (!cells.some(Boolean)) {
+      report.report(span, 'asset.texture.invalid-stamp', 'Stamp covers no texels.');
+      valid = false;
+    } else result.set(id, { id, width, height, cells, span });
   }
   return valid ? result : null;
 };
@@ -1853,37 +1744,6 @@ const STAMP_ANCHORS: Readonly<Record<string, readonly [number, number]>> = {
   bottom_right: [1, 1],
 };
 const STAMP_FLIPS = ['none', 'x', 'y', 'xy'] as const;
-type StampFlip = (typeof STAMP_FLIPS)[number];
-
-const applyStampAnchor = (
-  x: number,
-  y: number,
-  anchor: ProgramProperty,
-  region: TextureRegion,
-  stamp: TextureStamp,
-  report: TextureReporter,
-): readonly [number, number] | null => {
-  const alignment =
-    anchor.value.kind === 'name' &&
-    Object.prototype.hasOwnProperty.call(STAMP_ANCHORS, anchor.value.value)
-      ? STAMP_ANCHORS[anchor.value.value]
-      : undefined;
-  if (alignment === undefined)
-    return report.fail(
-      anchor.value.span,
-      'asset.texture.invalid-anchor',
-      'Stamp anchor must name one of the nine face-local anchors.',
-    );
-  const shiftedX = x + (region.width - stamp.width) * alignment[0];
-  const shiftedY = y + (region.height - stamp.height) * alignment[1];
-  return Number.isSafeInteger(shiftedX) && Number.isSafeInteger(shiftedY)
-    ? [shiftedX, shiftedY]
-    : report.fail(
-        anchor.value.span,
-        'asset.texture.stamp-off-grid',
-        'Centered stamp placement must land on exact integer pixels; change face or stamp parity.',
-      );
-};
 
 const readProtectPolicy = (
   protect: ProgramProperty | undefined,
@@ -1907,17 +1767,26 @@ const readProtectPolicy = (
   return { padding: Number(margin), protectCells: true, freezeRect: true };
 };
 
-const resolveStampPlacement = (
-  entries: ReadonlyMap<string, ProgramProperty>,
+export const stampUse = (
   statement: ProgramTextureStampUse,
   region: TextureRegion,
-  stamp: TextureStamp,
+  stamps: ReadonlyMap<string, TextureStamp>,
   context: TextureExpressionContext,
+  grid: PaintGrid,
   report: TextureReporter,
-) => {
+): void => {
+  const stamp = stamps.get(statement.id);
+  if (stamp === undefined)
+    return report.report(
+      statement.span,
+      'asset.texture.unknown-stamp',
+      `Unknown texture stamp "${statement.id}".`,
+    );
+  const entries = properties(statement.properties, STAMP_USE_KEYS, statement.span, report);
+  if (entries === null) return;
   const [at, anchor, offset] = [entries.get('at'), entries.get('anchor'), entries.get('offset')];
   if (!((at && !anchor && !offset) || (!at && anchor && offset)))
-    return report.fail(
+    return report.report(
       statement.span,
       'asset.texture.stamp-placement',
       'Stamp placement requires exactly at or the pair anchor and offset.',
@@ -1931,73 +1800,38 @@ const resolveStampPlacement = (
     'Stamp flip must be one of none, x, y, or xy.',
     report,
   );
-  if (flip === null) return null;
+  if (flip === null) return;
   const delta = readTexelVector(position.value, context, 2, report, position.span);
-  if (delta === null) return null;
-  const coords =
-    anchor === undefined
-      ? ([delta[0]!, delta[1]!] as const)
-      : applyStampAnchor(delta[0]!, delta[1]!, anchor, region, stamp, report);
-  return coords === null ? null : { coords, flip, positionSpan: position.value.span };
-};
-
-const paintStampCells = (
-  grid: PaintGrid,
-  region: TextureRegion,
-  x: number,
-  y: number,
-  stamp: TextureStamp,
-  flip: StampFlip,
-  protectCells: boolean,
-): void => {
-  const flipX = flip === 'x' || flip === 'xy';
-  const flipY = flip === 'y' || flip === 'xy';
-  forEachRect(0, 0, stamp.width, stamp.height, stamp.width, (col, row, cellIdx) => {
-    const cell = stamp.cells[cellIdx];
-    if (!cell) return;
-    const id = roleId(grid, cell.role);
-    if (id === null) return;
-    const tx = region.x + x + (flipX ? stamp.width - 1 - col : col);
-    const ty = region.y + y + (flipY ? stamp.height - 1 - row : row);
-    paint(grid, tx, ty, id, 2);
-    if (protectCells && inGridBounds(grid, tx, ty)) grid.fixed[ty * grid.width + tx] = 1;
-  });
-};
-
-export const stampUse = (
-  statement: ProgramTextureStampUse,
-  region: TextureRegion,
-  stamps: ReadonlyMap<string, TextureStamp>,
-  context: TextureExpressionContext,
-  grid: PaintGrid,
-  report: TextureReporter,
-): void => {
-  const stamp = stamps.get(statement.id);
-  if (stamp === undefined) {
-    report.report(
-      statement.span,
-      'asset.texture.unknown-stamp',
-      `Unknown texture stamp "${statement.id}".`,
-    );
-    return;
+  if (delta === null) return;
+  let [x, y] = [delta[0]!, delta[1]!];
+  if (anchor !== undefined) {
+    const alignment =
+      anchor.value.kind === 'name' && Object.hasOwn(STAMP_ANCHORS, anchor.value.value)
+        ? STAMP_ANCHORS[anchor.value.value]
+        : undefined;
+    if (alignment === undefined)
+      return report.report(
+        anchor.value.span,
+        'asset.texture.invalid-anchor',
+        'Stamp anchor must name one of the nine face-local anchors.',
+      );
+    x += (region.width - stamp.width) * alignment[0];
+    y += (region.height - stamp.height) * alignment[1];
+    if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y))
+      return report.report(
+        anchor.value.span,
+        'asset.texture.stamp-off-grid',
+        'Centered stamp placement must land on exact integer pixels; change face or stamp parity.',
+      );
   }
-  const entries = properties(statement.properties, STAMP_USE_KEYS, statement.span, report);
-  if (entries === null) return;
-  const resolved = resolveStampPlacement(entries, statement, region, stamp, context, report);
-  if (resolved === null) return;
   const policy = readProtectPolicy(entries.get('protect'), region, context, report, statement.span);
   if (policy === null) return;
-  const [x, y] = resolved.coords;
-  if (
-    !hasRectMargin(x, y, stamp.width, stamp.height, region.width, region.height, policy.padding)
-  ) {
-    report.report(
-      resolved.positionSpan,
+  if (!hasRectMargin(x, y, stamp.width, stamp.height, region.width, region.height, policy.padding))
+    return report.report(
+      position.value.span,
       'asset.texture.stamp-out-of-bounds',
       'Stamp placement and its protection margin must fit entirely within the owning face.',
     );
-    return;
-  }
   if (policy.freezeRect) {
     forEachRect(
       region.x + x - policy.padding,
@@ -2010,5 +1844,16 @@ export const stampUse = (
       },
     );
   }
-  paintStampCells(grid, region, x, y, stamp, resolved.flip, policy.protectCells);
+  const flipX = flip === 'x' || flip === 'xy';
+  const flipY = flip === 'y' || flip === 'xy';
+  forEachRect(0, 0, stamp.width, stamp.height, stamp.width, (col, row, cellIdx) => {
+    const cell = stamp.cells[cellIdx];
+    if (!cell) return;
+    const id = roleId(grid, cell.role);
+    if (id === null) return;
+    const tx = region.x + x + (flipX ? stamp.width - 1 - col : col);
+    const ty = region.y + y + (flipY ? stamp.height - 1 - row : row);
+    paint(grid, tx, ty, id, 2);
+    if (policy.protectCells && inGridBounds(grid, tx, ty)) grid.fixed[ty * grid.width + tx] = 1;
+  });
 };

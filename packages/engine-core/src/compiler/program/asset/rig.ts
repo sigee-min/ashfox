@@ -202,43 +202,6 @@ export interface BoneIndex {
   readonly semanticToId: ReadonlyMap<string, string>;
 }
 
-const lowerSingleBone = (
-  bone: InstantiatedBone,
-  parentId: string | null,
-  canonicalLayout: AssetExactFrame,
-  diagnostics: AssetDiagnostic[],
-): BoneNode | null => {
-  const transform = lowerAssetFrameToBoneTransform(canonicalLayout);
-  if (!transform) {
-    addIssue(
-      diagnostics,
-      { path: bone.sourcePath, span: bone.span },
-      'asset.invalid-rest-frame',
-      `Bone "${bone.semanticJoint}" has no canonical transform.`,
-    );
-    return null;
-  }
-  const f = bone.parentRestFrame;
-  const node: BoneNode = {
-    id: bone.id as EntityId,
-    kind: 'bone',
-    name: bone.semanticJoint,
-    parentId: parentId as EntityId | null,
-    transform,
-    visible: true,
-    canonicalFrame: freeze({
-      origin: vec3(transform.pivot[0], transform.pivot[1], transform.pivot[2]),
-      xAxis: vec3(f.xAxis[0], f.xAxis[1], f.xAxis[2]),
-      yAxis: vec3(f.yAxis[0], f.yAxis[1], f.yAxis[2]),
-      zAxis: vec3(f.zAxis[0], f.zAxis[1], f.zAxis[2]),
-      determinant: f.determinant,
-      rotation: vec3(transform.rotation[0], transform.rotation[1], transform.rotation[2]),
-    }),
-  };
-  sealCanonicalBoneFrame(node);
-  return node;
-};
-
 const lowerBones = (bones: readonly InstantiatedBone[], diagnostics: AssetDiagnostic[]) => {
   const byId = new Map(bones.map((b) => [b.id, b]));
   const semanticToId = new Map(bones.map((b) => [b.semanticJoint, b.id]));
@@ -274,8 +237,35 @@ const lowerBones = (bones: readonly InstantiatedBone[], diagnostics: AssetDiagno
       );
       continue;
     }
-    const node = lowerSingleBone(bone, parents.get(id) ?? null, layout, diagnostics);
-    if (node) lowered.push(node);
+    const transform = lowerAssetFrameToBoneTransform(layout);
+    if (!transform) {
+      addIssue(
+        diagnostics,
+        { path: bone.sourcePath, span: bone.span },
+        'asset.invalid-rest-frame',
+        `Bone "${bone.semanticJoint}" has no canonical transform.`,
+      );
+      continue;
+    }
+    const f = bone.parentRestFrame;
+    const node: BoneNode = {
+      id: bone.id as EntityId,
+      kind: 'bone',
+      name: bone.semanticJoint,
+      parentId: (parents.get(id) ?? null) as EntityId | null,
+      transform,
+      visible: true,
+      canonicalFrame: freeze({
+        origin: vec3(transform.pivot[0], transform.pivot[1], transform.pivot[2]),
+        xAxis: vec3(f.xAxis[0], f.xAxis[1], f.xAxis[2]),
+        yAxis: vec3(f.yAxis[0], f.yAxis[1], f.yAxis[2]),
+        zAxis: vec3(f.zAxis[0], f.zAxis[1], f.zAxis[2]),
+        determinant: f.determinant,
+        rotation: vec3(transform.rotation[0], transform.rotation[1], transform.rotation[2]),
+      }),
+    };
+    sealCanonicalBoneFrame(node);
+    lowered.push(node);
   }
   lowered.sort((a, b) => compareText(a.id, b.id));
   return {
@@ -397,51 +387,6 @@ const expandAperture = (
   return { start, end, progressive: true, source };
 };
 
-const addScheduleEntry = (
-  entry: TypedExpressionEntry,
-  duration: number,
-  location: Location,
-  append: (first: ExpressionMotionEntry[], second: ExpressionMotionEntry[]) => void,
-  addSingle: (w: ExpressionMotionEntry) => void,
-  spans: ApertureInterval[],
-  diagnostics: AssetDiagnostic[],
-): void => {
-  const startTime = canonicalNumber(
-    entry.startTime,
-    'second',
-    NUMBER_BOUNDARY,
-    location,
-    diagnostics,
-  );
-  const endTime = entry.endTime
-    ? canonicalNumber(entry.endTime, 'second', NUMBER_BOUNDARY, location, diagnostics)
-    : null;
-  if (startTime === null || (entry.endTime !== null && endTime === null)) return;
-  const source = { ...location, span: entry.span };
-  if (!entry.aperture) {
-    const window = expressionWindow(entry.variant, startTime, endTime, duration);
-    if (collapsedWindow(window))
-      return addIssue(
-        diagnostics,
-        source,
-        'asset.invalid-motion-key',
-        'Expression ranges must span distinct animation timestamps.',
-      );
-    addSingle(window);
-    spans.push({ start: startTime, end: endTime ?? startTime, progressive: false, source });
-    return;
-  }
-  const span = expandAperture(
-    { startTime, endTime, variant: entry.variant },
-    entry.aperture,
-    append,
-    source,
-    duration,
-    diagnostics,
-  );
-  if (span) spans.push(span);
-};
-
 const lowerExpressionSchedule = (
   exp: TypedMotionExpression,
   duration: number,
@@ -455,13 +400,46 @@ const lowerExpressionSchedule = (
     entries.push(...first);
     paired?.push(...second);
   };
-  const addSingle = (w: ExpressionMotionEntry) => {
-    entries.push(w);
-    paired?.push(w);
-  };
   const spans: ApertureInterval[] = [];
-  for (const entry of exp.entries)
-    addScheduleEntry(entry, duration, location, append, addSingle, spans, diagnostics);
+  for (const entry of exp.entries) {
+    const startTime = canonicalNumber(
+      entry.startTime,
+      'second',
+      NUMBER_BOUNDARY,
+      location,
+      diagnostics,
+    );
+    const endTime = entry.endTime
+      ? canonicalNumber(entry.endTime, 'second', NUMBER_BOUNDARY, location, diagnostics)
+      : null;
+    if (startTime === null || (entry.endTime !== null && endTime === null)) continue;
+    const source = { ...location, span: entry.span };
+    if (!entry.aperture) {
+      const window = expressionWindow(entry.variant, startTime, endTime, duration);
+      if (collapsedWindow(window)) {
+        addIssue(
+          diagnostics,
+          source,
+          'asset.invalid-motion-key',
+          'Expression ranges must span distinct animation timestamps.',
+        );
+        continue;
+      }
+      entries.push(window);
+      paired?.push(window);
+      spans.push({ start: startTime, end: endTime ?? startTime, progressive: false, source });
+      continue;
+    }
+    const span = expandAperture(
+      { startTime, endTime, variant: entry.variant },
+      entry.aperture,
+      append,
+      source,
+      duration,
+      diagnostics,
+    );
+    if (span) spans.push(span);
+  }
   let [lastEnd, lastSweep] = [-Infinity, -Infinity];
   for (const span of spans.sort((a, b) => a.start - b.start || b.end - a.end)) {
     if (span.start + 1e-9 < (span.progressive ? lastEnd : lastSweep)) {
@@ -479,40 +457,6 @@ const lowerExpressionSchedule = (
   return { slot: exp.slot, entries, paired: paired ?? entries };
 };
 
-const checkMotionSlotSchedule = (
-  exp: TypedMotionExpression,
-  sourcePath: string,
-  slots: ExpressionSlots,
-  diagnostics: AssetDiagnostic[],
-): void => {
-  const matched = slots.get(exp.slot) ?? [];
-  if (matched.length === 0)
-    return addIssue(
-      diagnostics,
-      { path: sourcePath, span: exp.span },
-      'asset.invalid-expression-slot',
-      `Expression schedule references unknown slot "${exp.slot}".`,
-    );
-  const refs = exp.entries.flatMap((entry) =>
-    [entry.variant, ...(entry.aperture?.stages ?? [])].map((variant) => ({
-      variant,
-      span: entry.span,
-    })),
-  );
-  for (const { variant, span } of refs) {
-    for (const { id: slotId, variants } of matched) {
-      if (diagnostics.length >= ASSET_BUDGET.diagnostics) return;
-      if (!variants.has(variant))
-        addIssue(
-          diagnostics,
-          { path: sourcePath, span },
-          'asset.invalid-expression-variant',
-          `Expression slot "${slotId}" has no declared variant "${variant}".`,
-        );
-    }
-  }
-};
-
 export const validateMotionExpressionRefs = (
   ir: InstantiatedAssetIr,
   slots: ExpressionSlots,
@@ -521,7 +465,33 @@ export const validateMotionExpressionRefs = (
   for (const motion of ir.motions) {
     for (const exp of motion.expressions ?? []) {
       if (diagnostics.length >= ASSET_BUDGET.diagnostics) return diagnostics;
-      checkMotionSlotSchedule(exp, motion.sourcePath, slots, diagnostics);
+      const matched = slots.get(exp.slot) ?? [];
+      if (matched.length === 0) {
+        addIssue(
+          diagnostics,
+          { path: motion.sourcePath, span: exp.span },
+          'asset.invalid-expression-slot',
+          `Expression schedule references unknown slot "${exp.slot}".`,
+        );
+        continue;
+      }
+      const refs = exp.entries.flatMap((entry) =>
+        [entry.variant, ...(entry.aperture?.stages ?? [])].map((variant) => ({
+          variant,
+          span: entry.span,
+        })),
+      );
+      for (const { variant, span } of refs)
+        for (const { id: slotId, variants } of matched) {
+          if (diagnostics.length >= ASSET_BUDGET.diagnostics) return diagnostics;
+          if (!variants.has(variant))
+            addIssue(
+              diagnostics,
+              { path: motion.sourcePath, span },
+              'asset.invalid-expression-variant',
+              `Expression slot "${slotId}" has no declared variant "${variant}".`,
+            );
+        }
     }
   }
   return diagnostics;
@@ -567,68 +537,6 @@ interface MotionTiming {
   readonly fps: number;
   readonly loop: AnimationLoopMode;
 }
-interface KeyCursor {
-  previousExact: AssetExactNumber | null;
-  previousTime: number;
-}
-
-const lowerStaticKey = (
-  key: TypedMotionKey,
-  index: number,
-  channelOwner: string,
-  property: TransformChannelProperty,
-  timing: MotionTiming,
-  cursor: KeyCursor,
-  path: string,
-  seenIds: Map<string, string>,
-  diagnostics: AssetDiagnostic[],
-): TransformKeyframe | null => {
-  const loc: Location = { path, span: key.span };
-  const timeExact = key.time.kind === 'number' ? key.time.value : null;
-  const time = canonicalNumber(key.time, 'second', NUMBER_BOUNDARY, loc, diagnostics);
-  const value = keyVector(key, property, loc, diagnostics);
-  if (!timeExact || time === null || !value) return null;
-  const endCmp = exactCompare(timeExact, timing.durationExact);
-  if (time < 0 || time > timing.duration || endCmp === null || endCmp > 0)
-    addIssue(
-      diagnostics,
-      loc,
-      'asset.motion-key-range',
-      'Motion key time must lie within the declared duration.',
-    );
-  if (cursor.previousExact !== null && exactCompare(cursor.previousExact, timeExact)! >= 0)
-    addIssue(
-      diagnostics,
-      loc,
-      'asset.motion-key-order',
-      'Motion key times must be strictly increasing.',
-    );
-  if (cursor.previousTime !== -Infinity && time <= cursor.previousTime)
-    addIssue(
-      diagnostics,
-      loc,
-      'asset.motion-key-precision',
-      'Motion key times cannot collapse at the canonical numeric boundary.',
-    );
-  cursor.previousExact = timeExact;
-  cursor.previousTime = time;
-  const keyOwner = `${channelOwner}\u0000${index}`;
-  const keyId = hashId('key', keyOwner);
-  if (!registerId(seenIds, keyId, keyOwner, loc, 'key', diagnostics)) return null;
-  if (
-    key.interpolation !== 'linear' &&
-    key.interpolation !== 'step' &&
-    key.interpolation !== 'catmullrom'
-  )
-    addIssue(
-      diagnostics,
-      loc,
-      'asset.motion-interpolation',
-      'Motion key interpolation must be linear, step, or catmullrom.',
-    );
-  return { id: keyId, timeSeconds: time, value, interpolation: key.interpolation };
-};
-
 const lowerStaticChannel = (
   channel: TypedMotionTrack,
   symbolKey: string,
@@ -671,20 +579,54 @@ const lowerStaticChannel = (
     return null;
   }
   const keys: TransformKeyframe[] = [];
-  const cursor: KeyCursor = { previousExact: null, previousTime: -Infinity };
+  let previousExact: AssetExactNumber | null = null;
+  let previousTime = -Infinity;
   for (let i = 0; i < channel.keyframes.length; i += 1) {
-    const lowered = lowerStaticKey(
-      channel.keyframes[i]!,
-      i,
-      channelOwner,
-      channel.property,
-      timing,
-      cursor,
-      path,
-      seenIds,
-      diagnostics,
-    );
-    if (lowered) keys.push(lowered);
+    const key = channel.keyframes[i]!;
+    const kloc: Location = { path, span: key.span };
+    const timeExact = key.time.kind === 'number' ? key.time.value : null;
+    const time = canonicalNumber(key.time, 'second', NUMBER_BOUNDARY, kloc, diagnostics);
+    const value = keyVector(key, channel.property, kloc, diagnostics);
+    if (!timeExact || time === null || !value) continue;
+    const endCmp = exactCompare(timeExact, timing.durationExact);
+    if (time < 0 || time > timing.duration || endCmp === null || endCmp > 0)
+      addIssue(
+        diagnostics,
+        kloc,
+        'asset.motion-key-range',
+        'Motion key time must lie within the declared duration.',
+      );
+    if (previousExact !== null && exactCompare(previousExact, timeExact)! >= 0)
+      addIssue(
+        diagnostics,
+        kloc,
+        'asset.motion-key-order',
+        'Motion key times must be strictly increasing.',
+      );
+    if (previousTime !== -Infinity && time <= previousTime)
+      addIssue(
+        diagnostics,
+        kloc,
+        'asset.motion-key-precision',
+        'Motion key times cannot collapse at the canonical numeric boundary.',
+      );
+    previousExact = timeExact;
+    previousTime = time;
+    const keyOwner = `${channelOwner}\u0000${i}`;
+    const keyId = hashId('key', keyOwner);
+    if (!registerId(seenIds, keyId, keyOwner, kloc, 'key', diagnostics)) continue;
+    if (
+      key.interpolation !== 'linear' &&
+      key.interpolation !== 'step' &&
+      key.interpolation !== 'catmullrom'
+    )
+      addIssue(
+        diagnostics,
+        kloc,
+        'asset.motion-interpolation',
+        'Motion key interpolation must be linear, step, or catmullrom.',
+      );
+    keys.push({ id: keyId, timeSeconds: time, value, interpolation: key.interpolation });
   }
   return {
     id: channelId,
@@ -796,39 +738,6 @@ const toBakePoseKeys = (
     curve: pk.curve,
   }));
 
-const buildJointSpec = (
-  bone: InstantiatedAssetIr['bones'][number],
-  nodeById: Map<string, BoneNode>,
-  semanticToId: ReadonlyMap<string, string>,
-): RigJoint => {
-  const nodeId = semanticToId.get(bone.semanticJoint);
-  const node = nodeId ? nodeById.get(nodeId) : undefined;
-  const parentNode = node?.parentId ? nodeById.get(node.parentId) : undefined;
-  const [p, pp] = [node?.transform.pivot ?? [0, 0, 0], parentNode?.transform.pivot ?? [0, 0, 0]];
-  return {
-    id: bone.semanticJoint,
-    parentId: bone.parentId,
-    ...jointBinding(bone),
-    channels: bone.channels?.length ? bone.channels : ['rotation', 'scale'],
-    restPosition: [p[0] - pp[0], p[1] - pp[1], p[2] - pp[2]],
-    restRotation: quatFromEulerXyzDeg(node?.transform.rotation ?? [0, 0, 0]),
-    restScale: node?.transform.scale ?? [1, 1, 1],
-    ...(bone.mirror ? { mirror: bone.mirror } : {}),
-    ...(bone.limits ? { limits: bone.limits } : {}),
-  };
-};
-
-const candidateLimbs = (motion: TypedMotion): ReadonlySet<string> => {
-  const ids = new Set(motion.iks.map((ik) => ik.limb));
-  for (const layer of motion.layers)
-    if (layer.gait)
-      for (const side of ['foot_l', 'foot_r'] as const) {
-        const id = gaitFootLimbId(layer.gait, side);
-        if (id !== null) ids.add(id);
-      }
-  return ids;
-};
-
 const buildRigSpec = (
   ir: InstantiatedAssetIr,
   bones: readonly BoneNode[],
@@ -844,9 +753,34 @@ const buildRigSpec = (
       ik.footLocks.map((w) => ({ start: toPhase(w.start), end: toPhase(w.end) })),
     ]),
   );
-  const candidates = candidateLimbs(motion);
+  const candidates = new Set(motion.iks.map((ik) => ik.limb));
+  for (const layer of motion.layers)
+    if (layer.gait)
+      for (const side of ['foot_l', 'foot_r'] as const) {
+        const id = gaitFootLimbId(layer.gait, side);
+        if (id !== null) candidates.add(id);
+      }
   return {
-    joints: ir.bones.map((bone) => buildJointSpec(bone, nodeById, semanticToId)),
+    joints: ir.bones.map((bone): RigJoint => {
+      const nodeId = semanticToId.get(bone.semanticJoint);
+      const node = nodeId ? nodeById.get(nodeId) : undefined;
+      const parentNode = node?.parentId ? nodeById.get(node.parentId) : undefined;
+      const [p, pp] = [
+        node?.transform.pivot ?? [0, 0, 0],
+        parentNode?.transform.pivot ?? [0, 0, 0],
+      ];
+      return {
+        id: bone.semanticJoint,
+        parentId: bone.parentId,
+        ...jointBinding(bone),
+        channels: bone.channels?.length ? bone.channels : ['rotation', 'scale'],
+        restPosition: [p[0] - pp[0], p[1] - pp[1], p[2] - pp[2]],
+        restRotation: quatFromEulerXyzDeg(node?.transform.rotation ?? [0, 0, 0]),
+        restScale: node?.transform.scale ?? [1, 1, 1],
+        ...(bone.mirror ? { mirror: bone.mirror } : {}),
+        ...(bone.limits ? { limits: bone.limits } : {}),
+      };
+    }),
     chains: Object.values(ir.chains ?? {}).map((c) => ({ id: c.id, joints: c.joints })),
     ikLimbs: Object.values(ir.ikLimbs ?? {})
       .filter((ik) => candidates.has(ik.id))
@@ -1134,41 +1068,6 @@ type CanonicalRigLoweringResult =
     }>
   | Readonly<{ ok: false; diagnostics: readonly AssetDiagnostic[] }>;
 
-const readMotionTiming = (
-  motion: TypedMotion,
-  loc: Location,
-  diagnostics: AssetDiagnostic[],
-): MotionTiming | null => {
-  const durationExact = motion.duration.kind === 'number' ? motion.duration.value : null;
-  const duration = canonicalNumber(motion.duration, 'second', NUMBER_BOUNDARY, loc, diagnostics);
-  const fps = canonicalNumber(motion.fps, 'plain', MOTION_FPS_BOUNDARY, loc, diagnostics);
-  if (!durationExact || duration === null || fps === null || duration <= 0) {
-    if (duration !== null && duration <= 0)
-      addIssue(
-        diagnostics,
-        loc,
-        'asset.motion-duration',
-        'Motion duration must be strictly positive.',
-      );
-    return null;
-  }
-  return { duration, durationExact, fps, loop: motion.loop };
-};
-
-const lowerMotionExpressions = (
-  motion: TypedMotion,
-  duration: number,
-  loc: Location,
-  diagnostics: AssetDiagnostic[],
-): readonly LocatedExpression[] => {
-  const specs: LocatedExpression[] = [];
-  for (const exp of motion.expressions ?? []) {
-    const spec = lowerExpressionSchedule(exp, duration, loc, diagnostics);
-    if (spec.entries.length) specs.push({ ...spec, path: loc.path, span: exp.span });
-  }
-  return specs;
-};
-
 const lowerSingleMotion = (
   ir: InstantiatedAssetIr,
   bones: readonly BoneNode[],
@@ -1182,9 +1081,25 @@ const lowerSingleMotion = (
   const loc: Location = { path: motion.sourcePath, span: motion.span };
   const clipId = hashId('clip', motion.symbol.key);
   if (!registerId(seenIds, clipId, motion.symbol.key, loc, 'clip', diagnostics)) return null;
-  const timing = readMotionTiming(motion, loc, diagnostics);
-  if (!timing) return null;
-  const exprSpecs = lowerMotionExpressions(motion, timing.duration, loc, diagnostics);
+  const durationExact = motion.duration.kind === 'number' ? motion.duration.value : null;
+  const duration = canonicalNumber(motion.duration, 'second', NUMBER_BOUNDARY, loc, diagnostics);
+  const fps = canonicalNumber(motion.fps, 'plain', MOTION_FPS_BOUNDARY, loc, diagnostics);
+  if (!durationExact || duration === null || fps === null || duration <= 0) {
+    if (duration !== null && duration <= 0)
+      addIssue(
+        diagnostics,
+        loc,
+        'asset.motion-duration',
+        'Motion duration must be strictly positive.',
+      );
+    return null;
+  }
+  const timing: MotionTiming = { duration, durationExact, fps, loop: motion.loop };
+  const exprSpecs: LocatedExpression[] = [];
+  for (const exp of motion.expressions ?? []) {
+    const spec = lowerExpressionSchedule(exp, duration, loc, diagnostics);
+    if (spec.entries.length) exprSpecs.push({ ...spec, path: loc.path, span: exp.span });
+  }
   if (exprSpecs.length > 0) expressionSpecsByClipId[clipId] = exprSpecs;
   let clip: AnimationClip | null;
   if (shouldUseMotionBake(motion)) {

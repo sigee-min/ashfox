@@ -38,7 +38,6 @@ import {
   type TypedPoseEntry,
   type TypedRigContract,
   type TypedSkeleton,
-  type TypedWaveBinding,
 } from './ir';
 import {
   addExact,
@@ -179,55 +178,12 @@ const mirrorAt = (
   }
   if (BOX_KINDS.has(node.kind) && size?.values.length === 3) return mirrorSpanX(v, size.values[0]!);
   const height = propValue(node.properties, 'height');
-  if (
-    node.kind === 'cylinder' &&
+  return node.kind === 'cylinder' &&
     node.axis === 'x' &&
     height?.kind === 'number' &&
     height.value.unit === 'unit'
-  )
-    return mirrorSpanX(v, height);
-  return negMask(v, [true, false, false]);
-};
-
-const mirrorValue = (
-  prop: InstantiatedGeometryProperty,
-  node: InstantiatedGeometryNode,
-  size: AssetVectorValue | undefined,
-): AssetValue => {
-  const v = prop.value;
-  if (v.kind !== 'vector') return v;
-  if (prop.name === 'rotate' || (node.kind === 'plane' && prop.name === 'u_axis'))
-    return negMask(v, [false, true, true]);
-  if (prop.name === 'pivot' || prop.name === 'offset' || prop.name === 'v_axis')
-    return negMask(v, [true, false, false]);
-  return prop.name === 'at' ? mirrorAt(v, node, size) : v;
-};
-
-const mirrorProperties = (
-  node: InstantiatedGeometryNode,
-): readonly InstantiatedGeometryProperty[] => {
-  const rawSize = propValue(node.properties, 'size');
-  const size = rawSize?.kind === 'vector' ? rawSize : undefined;
-  const mapped = node.properties.map((p) => ({
-    name: p.name,
-    value: mirrorValue(p, node, size),
-    span: p.span,
-  }));
-  if (node.kind !== 'cylinder' || node.axis !== 'x') return mapped;
-  const [r, rTop] = [
-    propValue(node.properties, 'radius'),
-    propValue(node.properties, 'radius_top'),
-  ];
-  if (
-    r?.kind !== 'number' ||
-    r.value.unit !== 'unit' ||
-    rTop?.kind !== 'number' ||
-    rTop.value.unit !== 'unit'
-  )
-    return mapped;
-  return mapped.map((p) =>
-    p.name === 'radius' ? { ...p, value: rTop } : p.name === 'radius_top' ? { ...p, value: r } : p,
-  );
+    ? mirrorSpanX(v, height)
+    : negMask(v, [true, false, false]);
 };
 
 const swapEastWest = <T extends string | undefined>(v: T): T =>
@@ -238,6 +194,39 @@ const mirrorNode = (
   mirroredId: string,
   span: SourceSpan,
 ): InstantiatedGeometryNode => {
+  const rawSize = propValue(node.properties, 'size');
+  const size = rawSize?.kind === 'vector' ? rawSize : undefined;
+  let properties: InstantiatedGeometryProperty[] = node.properties.map((p) => {
+    const v = p.value;
+    let value: AssetValue = v;
+    if (v.kind === 'vector') {
+      if (p.name === 'rotate' || (node.kind === 'plane' && p.name === 'u_axis'))
+        value = negMask(v, [false, true, true]);
+      else if (p.name === 'pivot' || p.name === 'offset' || p.name === 'v_axis')
+        value = negMask(v, [true, false, false]);
+      else if (p.name === 'at') value = mirrorAt(v, node, size);
+    }
+    return { name: p.name, value, span: p.span };
+  });
+  if (node.kind === 'cylinder' && node.axis === 'x') {
+    const [r, rTop] = [
+      propValue(node.properties, 'radius'),
+      propValue(node.properties, 'radius_top'),
+    ];
+    if (
+      r?.kind === 'number' &&
+      r.value.unit === 'unit' &&
+      rTop?.kind === 'number' &&
+      rTop.value.unit === 'unit'
+    )
+      properties = properties.map((p) =>
+        p.name === 'radius'
+          ? { ...p, value: rTop }
+          : p.name === 'radius_top'
+            ? { ...p, value: r }
+            : p,
+      );
+  }
   const hasUvMirror = BOX_KINDS.has(node.kind) || node.kind === 'plane';
   const slope = swapEastWest(node.slope);
   const children = node.children.map((child) => {
@@ -249,7 +238,7 @@ const mirrorNode = (
     kind: node.kind,
     id: mirroredId,
     attachmentBoneId: node.attachmentBoneId,
-    properties: mirrorProperties(node),
+    properties,
     surface: node.surface,
     children,
     ...(hasUvMirror ? { uvMirrorX: !(node.uvMirrorX === true) } : {}),
@@ -297,84 +286,6 @@ const registerNodeId = (
   ctx.session.ledger.use(kind === 'face' ? 'faces' : 'nodes', ctx.path, span);
 };
 
-interface BlockParts {
-  readonly properties: InstantiatedGeometryProperty[];
-  surface: InstantiatedGeometrySurface | null;
-  readonly variants: InstantiatedExpressionVariant[];
-  readonly childBlocks: TypedGeometryBlock[];
-  mirrorBind: Extract<TypedGeometryStatement, { readonly kind: 'typed-geometry-mirror' }> | null;
-  axis?: 'x' | 'y' | 'z';
-  slope?: 'north' | 'south' | 'east' | 'west';
-  placement?: 'front' | 'lateral_pair' | 'corner_wrap';
-}
-
-const applyGeomOption = (
-  stmt: Extract<TypedGeometryStatement, { readonly kind: 'typed-geometry-option' }>,
-  parts: BlockParts,
-): void => {
-  if (stmt.name === 'axis') parts.axis ??= stmt.value as 'x' | 'y' | 'z';
-  else if (stmt.name === 'slope') parts.slope ??= stmt.value as 'north' | 'south' | 'east' | 'west';
-  else parts.placement ??= stmt.value as 'front' | 'lateral_pair' | 'corner_wrap';
-};
-
-const applyGeomStatement = (
-  ctx: GeometryWalkContext,
-  keyword: TypedGeometryBlock['keyword'],
-  stmt: TypedGeometryStatement,
-  parts: BlockParts,
-): void => {
-  if (stmt.kind === 'typed-geometry-block') return void parts.childBlocks.push(stmt);
-  if (stmt.kind === 'typed-geometry-mirror') return void (parts.mirrorBind ??= stmt);
-  if (stmt.kind === 'typed-geometry-option') return applyGeomOption(stmt, parts);
-  if (stmt.kind === 'typed-geometry-surface-bind')
-    return void (parts.surface ??= resolveSurface(
-      ctx,
-      stmt.surfacePort,
-      stmt.chart,
-      stmt.span,
-      'Geometry surface port',
-    ));
-  if (stmt.kind === 'typed-geometry-expr-variant') {
-    if (keyword !== 'expression_slot') return;
-    const surface = resolveSurface(
-      ctx,
-      stmt.surfacePort,
-      stmt.chart,
-      stmt.span,
-      'Expression variant port',
-    );
-    if (surface) parts.variants.push({ variant: stmt.variant, surface, span: stmt.span });
-    return;
-  }
-  const res = evaluateAssetExpression(stmt.expression, ctx.environment, stmt.type);
-  if (res.ok) parts.properties.push({ name: stmt.name, value: res.value, span: stmt.span });
-  else
-    for (const item of res.diagnostics)
-      ctx.session.issue(ctx.path, item.span, item.code, item.message);
-};
-
-const emitMirrored = (
-  ctx: GeometryWalkContext,
-  node: InstantiatedGeometryNode,
-  targetId: string,
-  span: SourceSpan,
-  lexicalPath: readonly string[],
-  out: InstantiatedGeometryNode[],
-): void => {
-  const mirroredId = [ctx.instanceId, ...lexicalPath, targetId].join('/');
-  let mirrored: InstantiatedGeometryNode;
-  try {
-    mirrored = mirrorNode(node, mirroredId, span);
-  } catch (error) {
-    if (!(error instanceof AssetValueNumericLimitError)) throw error;
-    ctx.session.issue(ctx.path, span, 'asset.value.rational-limit', error.message);
-    return;
-  }
-  registerNodeId(ctx, mirroredId, span, node.kind);
-  for (const child of mirrored.children) registerNodeId(ctx, child.id, child.span, child.kind);
-  out.push(mirrored);
-};
-
 const instantiateBlock = (
   ctx: GeometryWalkContext,
   stmt: TypedGeometryBlock,
@@ -387,18 +298,49 @@ const instantiateBlock = (
   if (bound !== undefined) return instantiateStatements(ctx, stmt.statements, bound, nextPath, out);
   const id = [ctx.instanceId, ...nextPath].join('/');
   registerNodeId(ctx, id, stmt.span, stmt.keyword);
-  const parts: BlockParts = {
-    properties: [],
-    surface: null,
-    variants: [],
-    childBlocks: [],
-    mirrorBind: null,
-  };
-  for (const childStmt of stmt.statements) applyGeomStatement(ctx, stmt.keyword, childStmt, parts);
+  const properties: InstantiatedGeometryProperty[] = [];
+  let surface: InstantiatedGeometrySurface | null = null;
+  const variants: InstantiatedExpressionVariant[] = [];
+  const childBlocks: TypedGeometryBlock[] = [];
+  let mirrorBind: Extract<
+    TypedGeometryStatement,
+    { readonly kind: 'typed-geometry-mirror' }
+  > | null = null;
+  const opts: Record<string, string> = {};
+  for (const childStmt of stmt.statements) {
+    if (childStmt.kind === 'typed-geometry-block') childBlocks.push(childStmt);
+    else if (childStmt.kind === 'typed-geometry-mirror') mirrorBind ??= childStmt;
+    else if (childStmt.kind === 'typed-geometry-option') opts[childStmt.name] ??= childStmt.value;
+    else if (childStmt.kind === 'typed-geometry-surface-bind')
+      surface ??= resolveSurface(
+        ctx,
+        childStmt.surfacePort,
+        childStmt.chart,
+        childStmt.span,
+        'Geometry surface port',
+      );
+    else if (childStmt.kind === 'typed-geometry-expr-variant') {
+      if (stmt.keyword !== 'expression_slot') continue;
+      const sf = resolveSurface(
+        ctx,
+        childStmt.surfacePort,
+        childStmt.chart,
+        childStmt.span,
+        'Expression variant port',
+      );
+      if (sf) variants.push({ variant: childStmt.variant, surface: sf, span: childStmt.span });
+    } else {
+      const res = evaluateAssetExpression(childStmt.expression, ctx.environment, childStmt.type);
+      if (res.ok) properties.push({ name: childStmt.name, value: res.value, span: childStmt.span });
+      else
+        for (const item of res.diagnostics)
+          ctx.session.issue(ctx.path, item.span, item.code, item.message);
+    }
+  }
   const children: InstantiatedGeometryNode[] = [];
   instantiateStatements(
     ctx,
-    parts.childBlocks,
+    childBlocks,
     stmt.keyword === 'bone' ? id : attachment,
     nextPath,
     children,
@@ -407,19 +349,32 @@ const instantiateBlock = (
     kind: stmt.keyword,
     id,
     attachmentBoneId: attachment,
-    properties: parts.properties,
-    surface: parts.surface,
+    properties,
+    surface,
     children,
-    ...(parts.axis !== undefined ? { axis: parts.axis } : {}),
-    ...(parts.slope !== undefined ? { slope: parts.slope } : {}),
-    ...(parts.placement !== undefined ? { placement: parts.placement } : {}),
-    ...(stmt.keyword === 'expression_slot' ? { expressionVariants: parts.variants } : {}),
+    ...(opts.axis !== undefined ? { axis: opts.axis as 'x' | 'y' | 'z' } : {}),
+    ...(opts.slope !== undefined
+      ? { slope: opts.slope as 'north' | 'south' | 'east' | 'west' }
+      : {}),
+    ...(opts.placement !== undefined
+      ? { placement: opts.placement as 'front' | 'lateral_pair' | 'corner_wrap' }
+      : {}),
+    ...(stmt.keyword === 'expression_slot' ? { expressionVariants: variants } : {}),
     sourcePath: ctx.path,
     span: stmt.span,
   };
   out.push(node);
-  if (parts.mirrorBind)
-    emitMirrored(ctx, node, parts.mirrorBind.targetId, parts.mirrorBind.span, lexicalPath, out);
+  if (!mirrorBind) return;
+  const mirroredId = [ctx.instanceId, ...lexicalPath, mirrorBind.targetId].join('/');
+  try {
+    const mirrored = mirrorNode(node, mirroredId, mirrorBind.span);
+    registerNodeId(ctx, mirroredId, mirrorBind.span, node.kind);
+    for (const child of mirrored.children) registerNodeId(ctx, child.id, child.span, child.kind);
+    out.push(mirrored);
+  } catch (error) {
+    if (!(error instanceof AssetValueNumericLimitError)) throw error;
+    ctx.session.issue(ctx.path, mirrorBind.span, 'asset.value.rational-limit', error.message);
+  }
 };
 
 const instantiateStatements = (
@@ -627,18 +582,6 @@ const bindMotionValue = <T extends TypedMotionKey | TypedPoseEntry>(
   }
 };
 
-const bindWave = (
-  mapping: ReturnType<typeof createFrameMapping>,
-  wave: TypedWaveBinding,
-): TypedWaveBinding => {
-  const map = mapping(wave.target);
-  const i = map.findIndex(({ index }) => AXIS_NAMES[index] === wave.axis);
-  if (i < 0) return wave;
-  const axis = AXIS_NAMES[i]!;
-  const scale = wave.property === 'scale' ? wave.scale : wave.scale * map[i]!.sign;
-  return axis === wave.axis && scale === wave.scale ? wave : { ...wave, axis, scale };
-};
-
 const bindMotionLayer = <T extends TypedMotion | TypedMotionLayer>(
   layer: T,
   mapping: ReturnType<typeof createFrameMapping>,
@@ -653,7 +596,14 @@ const bindMotionLayer = <T extends TypedMotion | TypedMotionLayer>(
     });
     return keyframes === track.keyframes ? track : { ...track, keyframes };
   });
-  const waves = bindList(layer.waves, (wave) => bindWave(mapping, wave));
+  const waves = bindList(layer.waves, (wave) => {
+    const map = mapping(wave.target);
+    const i = map.findIndex(({ index }) => AXIS_NAMES[index] === wave.axis);
+    if (i < 0) return wave;
+    const axis = AXIS_NAMES[i]!;
+    const scale = wave.property === 'scale' ? wave.scale : wave.scale * map[i]!.sign;
+    return axis === wave.axis && scale === wave.scale ? wave : { ...wave, axis, scale };
+  });
   for (const { poseId, span } of layer.poseKeys) {
     const count = poseCounts.get(poseId);
     if (count === undefined) throw new TypeError('Typed pose key has no resolved pose.');
