@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { evaluateWave } from '../../../src/animation/wave';
 import { compileWorkspaceCandidate } from '../../../src/compiler/program/asset/compile';
+import {
+  INTEGER_BOUNDARY,
+  MAX_SAFE,
+  assetExactNumber,
+  checkAssetExpression,
+  evaluateAssetExpression,
+  toAssetCanonicalNumber,
+} from '../../../src/compiler/program/asset/value';
+import type { ProgramExpr } from '../../../src/project/program/syntax/contract';
 import { workspaceFixture } from '../../project/workspace/fixtures';
 
 const F = 'frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }';
@@ -627,3 +636,71 @@ assert.deepEqual(
   ['asset.motion-channel'],
   'hitstop_rot_only',
 );
+
+// Exact value invariants: division, units, safe integer/rational limits, vector arity, and node budget.
+const sp = { start: { offset: 4, line: 1, column: 5 }, end: { offset: 9, line: 1, column: 10 } };
+const num = (
+  numerator: bigint,
+  denominator = 1n,
+  unit: 'plain' | 'unit' = 'plain',
+): ProgramExpr => ({
+  kind: 'number',
+  numerator,
+  denominator,
+  text: String(numerator),
+  unit,
+  rawUnit: unit === 'plain' ? '' : 'u',
+  span: sp,
+});
+const emptyTypes = new Map();
+const emptyVals = new Map();
+
+assert.deepEqual(
+  evaluateAssetExpression(
+    { kind: 'binary', operator: '/', left: num(6n), right: num(3n), span: sp },
+    emptyVals,
+  ),
+  {
+    ok: true,
+    value: {
+      kind: 'number',
+      type: 'integer',
+      value: { numerator: 2n, denominator: 1n, unit: 'plain' },
+    },
+  },
+);
+const nonIntDiv = checkAssetExpression(
+  { kind: 'binary', operator: '/', left: num(3n), right: num(2n), span: sp },
+  emptyTypes,
+);
+assert.equal(nonIntDiv.ok, false);
+assert.equal(nonIntDiv.diagnostics[0]?.code, 'asset.value.invalid-type');
+assert.deepEqual(nonIntDiv.diagnostics[0]?.span, sp);
+
+const badVecMember = checkAssetExpression(
+  {
+    kind: 'member',
+    object: { kind: 'vector', values: [num(1n, 1n, 'unit'), num(2n, 1n, 'unit')], span: sp },
+    member: 'z',
+    span: sp,
+  },
+  emptyTypes,
+);
+assert.equal(badVecMember.ok, false);
+assert.equal(badVecMember.diagnostics[0]?.code, 'asset.value.invalid-member');
+
+assert.equal(
+  toAssetCanonicalNumber(assetExactNumber(BigInt(MAX_SAFE) + 1n, 1n, 'plain'), INTEGER_BOUNDARY, sp)
+    .ok,
+  false,
+);
+const rationalOverflow = checkAssetExpression(num(1n << 512n), emptyTypes);
+assert.equal(rationalOverflow.ok, false);
+assert.equal(rationalOverflow.diagnostics[0]?.code, 'asset.value.rational-limit');
+
+let deep: ProgramExpr = num(1n);
+for (let i = 0; i < 16384; i += 1) deep = { kind: 'unary', operator: '+', operand: deep, span: sp };
+const budgetRes = checkAssetExpression(deep, emptyTypes);
+assert.equal(budgetRes.ok, false);
+assert.equal(budgetRes.diagnostics[0]?.code, 'asset.value.expression-limit');
+assert.deepEqual(budgetRes.diagnostics[0]?.span, sp);
