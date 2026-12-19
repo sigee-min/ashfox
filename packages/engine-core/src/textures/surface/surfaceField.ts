@@ -185,16 +185,14 @@ const sampleMasonryBevel = (
   widthY: number,
   seed: number,
 ): number => {
-  const rowIdx = wrapIdx(Math.floor(v * rows + 0.5), rows);
+  const yShift = v * rows;
+  const rowIdx = wrapIdx(Math.floor(yShift), rows);
   const xShift = u * cols + 0.25 + stagger * (rowIdx % 2);
-  const yShift = v * rows + 0.5;
-  const colIdx = wrapIdx(Math.floor(xShift + 0.5), cols);
-  const fx = edge(xShift);
-  const fy = edge(yShift);
-  const lx = fract(xShift + 0.5) - 0.5;
-  const ly = fract(yShift + 0.5) - 0.5;
-  const edgeX = Math.max(0, 0.5 - fx);
-  const edgeY = Math.max(0, 0.5 - fy);
+  const colIdx = wrapIdx(Math.floor(xShift), cols);
+  const lx = fract(xShift) - 0.5;
+  const ly = fract(yShift) - 0.5;
+  const edgeX = edge(xShift);
+  const edgeY = edge(yShift);
   const mX = smoothstep(0, Math.max(1e-4, widthX), edgeX);
   const mY = smoothstep(0, Math.max(1e-4, widthY), edgeY);
   const mortarMask = Math.min(mX, mY);
@@ -207,9 +205,9 @@ const sampleMasonryBevel = (
   const tiltX = (hash2d(colIdx, rowIdx, seed + 109) - 0.5) * 0.05 * lx;
   const tiltY = (hash2d(colIdx, rowIdx, seed + 173) - 0.5) * 0.05 * ly;
   const wear = (periodicFbm2(u, v, cols * 3, rows * 3, 2, seed + 239) - 0.5) * 0.06;
-  const mortarFloor = Math.max(0.18, 0.45 - jointDepth * 0.28);
-  const faceHeight = 0.56 + 0.14 * chamfer + blockH + tiltX + tiltY + wear;
-  return clamp01(lerp(mortarFloor + wear * 0.35, faceHeight, mortarMask));
+  const mortarFloor = Math.max(0.1, 0.36 - jointDepth * 0.36);
+  const faceHeight = 0.58 + 0.18 * chamfer + blockH + tiltX + tiltY + wear;
+  return clamp01(lerp(mortarFloor + wear * 0.3, faceHeight, mortarMask));
 };
 
 const sampleMicroFracture = (
@@ -249,15 +247,13 @@ const samplePlankGrain = (
   seed: number,
 ): number => {
   const rCount = Math.max(1, Math.round(rows));
-  const rowIdx = wrapIdx(Math.floor(v * rCount + 0.5), rCount);
+  const y = v * rCount;
+  const rowIdx = wrapIdx(Math.floor(y), rCount);
   const buttOffset = (rowIdx % 2) * stagger + hash2d(0, rowIdx, seed + 13) * 0.35;
   const x = u + buttOffset;
-  const y = v * rCount + 0.5;
-  const plankCol = wrapIdx(Math.floor(x + 0.5), 1);
-  const edgeX = edge(x);
-  const edgeY = edge(y);
-  const distLong = Math.max(0, 0.5 - edgeY);
-  const distButt = Math.max(0, 0.5 - edgeX);
+  const plankCol = wrapIdx(Math.floor(x), 1);
+  const distLong = edge(y);
+  const distButt = edge(x);
   const wx = Math.max(1e-4, width / rCount);
   const wy = Math.max(1e-4, width);
   const seamLong = smoothstep(0, wy, distLong);
@@ -272,11 +268,11 @@ const samplePlankGrain = (
   const rings = 0.5 + 0.5 * Math.sin(ringPhase * Math.PI * 2);
   const fibers = periodicFbm2(u, v, 3, rCount * 14, 2, rowSeed + 71);
   const shift = (hash2d(plankCol, rowIdx, seed + 59) - 0.5) * 0.09;
-  const woodFace = 0.56 + 0.12 * chamfer + shift + (rings - 0.5) * 0.06 + (fibers - 0.5) * 0.07;
-  let h = lerp(Math.max(0.18, 0.44 - depth * 0.26), woodFace, seamMask);
+  const woodFace = 0.58 + 0.14 * chamfer + shift + (rings - 0.5) * 0.06 + (fibers - 0.5) * 0.07;
+  let h = lerp(Math.max(0.12, 0.36 - depth * 0.32), woodFace, seamMask);
   if (nails && seamMask > 0.6) {
-    const ux = fract(x + 0.5);
-    const vy = fract(y + 0.5);
+    const ux = fract(x);
+    const vy = fract(y);
     const nearLeft = Math.abs(ux - 0.055);
     const nearRight = Math.abs(ux - 0.945);
     const dxNail = Math.min(nearLeft, nearRight);
