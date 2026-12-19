@@ -6,7 +6,6 @@ import {
   analyzeModularityFile,
   hookGuardDiag,
   normalizeWorkspacePath,
-  type BlockRec,
   type FileFacts,
   type SchemaRec,
 } from './modularityScan';
@@ -53,17 +52,6 @@ export interface ModularityGuardResult {
   }>;
 }
 
-const addOcc = (
-  buckets: Map<string, { kind: string; items: BoilerplateOccurrence[] }>,
-  file: string,
-  b: BlockRec,
-): void => {
-  const entry = buckets.get(b.hash) ?? { kind: b.kind, items: [] };
-  const s = b.span.start;
-  entry.items.push({ file, kind: b.kind, id: b.id, line: s.line, column: s.column, span: b.span });
-  buckets.set(b.hash, entry);
-};
-
 const inferStdDomain = (file: string, blockKind: string): string => {
   if (
     file.includes('/models/') ||
@@ -87,7 +75,20 @@ const collectDuplicates = (
 ) => {
   const buckets = new Map<string, { kind: string; items: BoilerplateOccurrence[] }>();
   for (const f of facts) {
-    for (const b of f.blocks) if (b.count >= minTokens) addOcc(buckets, f.file, b);
+    for (const b of f.blocks) {
+      if (b.count < minTokens) continue;
+      const entry = buckets.get(b.hash) ?? { kind: b.kind, items: [] };
+      const s = b.span.start;
+      entry.items.push({
+        file: f.file,
+        kind: b.kind,
+        id: b.id,
+        line: s.line,
+        column: s.column,
+        span: b.span,
+      });
+      buckets.set(b.hash, entry);
+    }
   }
   const diagnostics: HookDiagnostic[] = [];
   const groups: DuplicateBoilerplateGroup[] = [];
@@ -120,34 +121,21 @@ const collectDuplicates = (
   return { diagnostics, groups };
 };
 
-/** Workspace-wide schema references, built once so each schema-use query is a constant-time lookup. */
-interface SchemaUseIndex {
-  readonly qualified: ReadonlySet<string>;
-  readonly importedByModule: ReadonlyMap<string, ReadonlySet<string>>;
-}
-
-const groupRefsByAlias = (
-  qualRefs: ReadonlySet<string>,
-): ReadonlyMap<string, readonly string[]> => {
-  const byAlias = new Map<string, string[]>();
-  for (const ref of qualRefs) {
-    const dot = ref.indexOf('.');
-    const alias = ref.slice(0, dot);
-    const names = byAlias.get(alias) ?? [];
-    names.push(ref.slice(dot + 1));
-    byAlias.set(alias, names);
-  }
-  return byAlias;
-};
-
-const indexSchemaUses = (facts: readonly FileFacts[]): SchemaUseIndex => {
+const indexSchemaUses = (facts: readonly FileFacts[]) => {
   const qualified = new Set<string>();
   const importedByModule = new Map<string, Set<string>>();
   for (const f of facts) {
-    for (const ref of f.qualRefs) qualified.add(ref);
-    const refsByAlias = groupRefsByAlias(f.qualRefs);
+    const byAlias = new Map<string, string[]>();
+    for (const ref of f.qualRefs) {
+      qualified.add(ref);
+      const dot = ref.indexOf('.');
+      const alias = ref.slice(0, dot);
+      const names = byAlias.get(alias) ?? [];
+      names.push(ref.slice(dot + 1));
+      byAlias.set(alias, names);
+    }
     for (const i of f.imports) {
-      const names = refsByAlias.get(i.alias);
+      const names = byAlias.get(i.alias);
       if (!names) continue;
       const used = importedByModule.get(i.resolved) ?? new Set<string>();
       for (const name of names) used.add(name);
@@ -159,14 +147,12 @@ const indexSchemaUses = (facts: readonly FileFacts[]): SchemaUseIndex => {
 
 const schemaQualifiedName = (s: SchemaRec): string => (s.ns ? `${s.ns}.${s.name}` : s.name);
 
-const isSchemaUsed = (owner: FileFacts, s: SchemaRec, uses: SchemaUseIndex): boolean =>
-  owner.localRefs.has(s.name) ||
-  uses.qualified.has(schemaQualifiedName(s)) ||
-  (uses.importedByModule.get(owner.file)?.has(s.name) ?? false);
-
 const fileHygiene = (
   f: FileFacts,
-  uses: SchemaUseIndex | null,
+  uses: {
+    readonly qualified: ReadonlySet<string>;
+    readonly importedByModule: ReadonlyMap<string, ReadonlySet<string>>;
+  } | null,
   sev: 'error' | 'warning',
 ): readonly HookDiagnostic[] => {
   const out: HookDiagnostic[] = [];
@@ -183,7 +169,15 @@ const fileHygiene = (
           s.span,
         ),
       );
-    } else if (uses && !isStdLib && !isSchemaUsed(f, s, uses)) {
+    } else if (
+      uses &&
+      !isStdLib &&
+      !(
+        f.localRefs.has(s.name) ||
+        uses.qualified.has(schemaQualifiedName(s)) ||
+        (uses.importedByModule.get(f.file)?.has(s.name) ?? false)
+      )
+    ) {
       const q = schemaQualifiedName(s);
       out.push(
         hookGuardDiag(

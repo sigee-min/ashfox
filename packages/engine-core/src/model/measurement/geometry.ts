@@ -12,37 +12,43 @@ import { primitiveLocalVertices } from '../primitives';
 import { canonicalRotatePoint } from '../transform';
 import type { MeasurementResult } from './contract';
 
-export const cubeLocalCorners = (node: Extract<SceneNode, { kind: 'cube' }>): readonly Vec3[] => {
+export const cubeLocalCorners = (
+  node: Extract<SceneNode, { kind: 'cube' }>,
+  bakeOrientedBox = false,
+): readonly Vec3[] => {
   const bounds = cubeUnrotatedBounds(node);
   const pivot = cubeGeometryPivot(node);
+  const rot =
+    bakeOrientedBox && node.geometryMode === 'oriented-box' ? cubeGeometryRotation(node) : null;
   const points: Vec3[] = [];
   for (const x of [bounds.from[0] - node.inflate, bounds.to[0] + node.inflate]) {
     for (const y of [bounds.from[1] - node.inflate, bounds.to[1] + node.inflate]) {
       for (const z of [bounds.from[2] - node.inflate, bounds.to[2] + node.inflate]) {
         const point = sub3([x, y, z], pivot);
-        points.push(point);
+        points.push(rot ? add3(canonicalRotatePoint(point, rot), pivot) : point);
       }
     }
   }
   return points;
 };
 
-const planeLocalCorners = (node: Extract<SceneNode, { kind: 'plane' }>): readonly Vec3[] => {
-  const { uAxis: u, vAxis: v, normal: n } = node.basis;
-  const p = node.transform.pivot;
-  const points: Vec3[] = [];
-  for (const x of [0, node.size[0]]) {
-    for (const y of [0, node.size[1]]) {
-      const axis = (i: number): number => u[i]! * (x - p[0]) + v[i]! * (y - p[1]) - n[i]! * p[2];
-      points.push([axis(0), axis(1), axis(2)]);
+export const localCorners = (node: SceneNode, bakeOrientedBox = false): readonly Vec3[] => {
+  if (node.kind === 'cube') return cubeLocalCorners(node, bakeOrientedBox);
+  if (node.kind === 'plane') {
+    const { uAxis: u, vAxis: v, normal: n } = node.basis;
+    const p = node.transform.pivot;
+    const points: Vec3[] = [];
+    for (const x of [0, node.size[0]]) {
+      for (const y of [0, node.size[1]]) {
+        points.push([
+          u[0] * (x - p[0]) + v[0] * (y - p[1]) - n[0] * p[2],
+          u[1] * (x - p[0]) + v[1] * (y - p[1]) - n[1] * p[2],
+          u[2] * (x - p[0]) + v[2] * (y - p[1]) - n[2] * p[2],
+        ]);
+      }
     }
+    return points;
   }
-  return points;
-};
-
-export const localCorners = (node: SceneNode): readonly Vec3[] => {
-  if (node.kind === 'cube') return cubeLocalCorners(node);
-  if (node.kind === 'plane') return planeLocalCorners(node);
   if (node.kind === 'taper' || node.kind === 'wedge' || node.kind === 'cylinder') {
     return primitiveLocalVertices(node).map((pt) => sub3(pt, node.transform.pivot));
   }

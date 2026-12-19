@@ -9,8 +9,16 @@ import type { ExportBundle, ExportTargetId } from './contract';
 
 export type { ExportPreset };
 
-const findTarget = (preset: ExportPreset): ExportTargetDefinition | undefined =>
-  EXPORT_TARGET_DEFINITIONS.find((entry) => entry.target === preset);
+type TargetEntryFor<TTarget extends ExportPreset> = Extract<
+  ExportTargetDefinition,
+  { target: TTarget }
+>;
+
+const findTarget = <TTarget extends ExportPreset>(
+  preset: TTarget,
+): TargetEntryFor<TTarget> | undefined =>
+  EXPORT_TARGET_DEFINITIONS.find((entry) => entry.target === preset) as
+    TargetEntryFor<TTarget> | undefined;
 
 const findTargetById = (id: ExportTargetId): ExportTargetDefinition | undefined =>
   EXPORT_TARGET_DEFINITIONS.find((entry) => entry.profile.id === id);
@@ -41,38 +49,30 @@ export const requiredJavaResourcePackFormat = (
 };
 
 export const exportProfileForAdapter = (input: ExportAdapterInput): ExportFormatProfile | null => {
-  const compat = findTarget(input.target);
-  if (!compat) return null;
-  if (input.target === 'glb' && compat.profile.id === 'gltf.2') {
-    return { ...compat.profile, modelPath: input.modelPath };
-  }
-  if (input.target === 'java_block' && compat.profile.id === 'minecraft.java_block') {
+  const entry = findTarget(input.target);
+  if (!entry) return null;
+  if (input.target === 'glb') {
     return {
-      ...compat.profile,
+      ...(entry.profile as TargetEntryFor<'glb'>['profile']),
+      modelPath: input.modelPath,
+    };
+  }
+  if (input.target === 'java_block') {
+    return {
+      ...(entry.profile as TargetEntryFor<'java_block'>['profile']),
       namespace: input.namespace,
       modelPath: input.modelPath,
       ...javaBlockModelOptions(input),
     };
   }
-  if (
-    (input.target === 'bedrock' && compat.profile.id === 'minecraft.bedrock') ||
-    (input.target === 'geckolib5' && compat.profile.id === 'minecraft.java.geckolib5')
-  ) {
-    return {
-      ...compat.profile,
-      namespace: input.namespace,
-      modelPath: input.modelPath,
-      animationPath: input.modelPath,
-      geometryIdentifier: `geometry.${input.modelPath.split('/').join('.')}`,
-    };
-  }
-  return null;
+  return {
+    ...(entry.profile as TargetEntryFor<'bedrock' | 'geckolib5'>['profile']),
+    namespace: input.namespace,
+    modelPath: input.modelPath,
+    animationPath: input.modelPath,
+    geometryIdentifier: `geometry.${input.modelPath.split('/').join('.')}`,
+  };
 };
-
-type TargetEntryFor<TTarget extends ExportPreset> = Extract<
-  ExportTargetDefinition,
-  { target: TTarget }
->;
 
 type ExportTargetDescriptor<TTarget extends ExportPreset> = Readonly<{
   readonly preset: TTarget;

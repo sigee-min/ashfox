@@ -49,51 +49,6 @@ type HookSchemaResult<T> =
   | { readonly ok: true; readonly schemas: readonly T[] }
   | { readonly ok: false; readonly diagnostics: readonly HookDiagnostic[] };
 
-const stripAstValueSpan = (value: HookAstValue) => {
-  switch (value.kind) {
-    case 'string':
-    case 'bool':
-    case 'ref':
-      return { kind: value.kind, value: value.value };
-    case 'number':
-    case 'vec2':
-    case 'vec3':
-      return { kind: value.kind, value: value.value, unit: value.unit };
-  }
-};
-
-const canonicalFieldType = (type: HookFieldType) => {
-  switch (type.kind) {
-    case 'int':
-    case 'float':
-      return { kind: type.kind, min: type.min ?? null, max: type.max ?? null };
-    case 'union':
-      return { kind: type.kind, values: [...type.values] };
-    default:
-      return { kind: type.kind };
-  }
-};
-
-const canonicalSchemaSignature = (schema: HookSchemaDecl): string =>
-  JSON.stringify({
-    id: schema.id,
-    namespace: schema.namespace,
-    name: schema.name,
-    exported: schema.exported,
-    inline: schema.inline,
-    targets: [...schema.targets].sort(compareText),
-    mcBlock: schema.mcBlock ?? null,
-    fields: [...schema.fields]
-      .sort((a, b) => compareText(a.name, b.name))
-      .map((field) => ({
-        name: field.name,
-        type: canonicalFieldType(field.type),
-        optional: field.optional,
-        unit: field.unit ?? null,
-        defaultValue: field.defaultValue ? stripAstValueSpan(field.defaultValue) : null,
-      })),
-  });
-
 /**
  * Validate the source-owned schema declarations independently of entry-specific hook instances.
  * Each schema belongs to one file, even when that file is imported by multiple entries.
@@ -119,27 +74,39 @@ export const summarizeHookSchemas = (
     ok: true,
     schemas: validated.document.schemas.map((schema) => ({
       schema,
-      signature: canonicalSchemaSignature(schema),
+      signature: JSON.stringify({
+        id: schema.id,
+        namespace: schema.namespace,
+        name: schema.name,
+        exported: schema.exported,
+        inline: schema.inline,
+        targets: [...schema.targets].sort(compareText),
+        mcBlock: schema.mcBlock ?? null,
+        fields: [...schema.fields]
+          .sort((a, b) => compareText(a.name, b.name))
+          .map((field) => {
+            const type: HookFieldType = field.type;
+            const dv: HookAstValue | undefined = field.defaultValue;
+            return {
+              name: field.name,
+              type:
+                type.kind === 'int' || type.kind === 'float'
+                  ? { kind: type.kind, min: type.min ?? null, max: type.max ?? null }
+                  : type.kind === 'union'
+                    ? { kind: type.kind, values: [...type.values] }
+                    : { kind: type.kind },
+              optional: field.optional,
+              unit: field.unit ?? null,
+              defaultValue: !dv
+                ? null
+                : dv.kind === 'number' || dv.kind === 'vec2' || dv.kind === 'vec3'
+                  ? { kind: dv.kind, value: dv.value, unit: dv.unit }
+                  : { kind: dv.kind, value: dv.value },
+            };
+          }),
+      }),
     })),
   };
-};
-
-const schemaConflict = (
-  first: HookSchemaDecl,
-  second: HookSchemaDecl,
-): readonly HookDiagnostic[] => {
-  const message = `Conflicting workspace hook schema "${first.id}" declared in "${first.span.file}" and "${second.span.file}".`;
-  const hint =
-    'Rename one module or schema, or align both schema declarations so every emitted workspace hook schema ID has one canonical contract.';
-  return [first, second].map((schema) => ({
-    ...declFailure('hooks.schema.conflict', message, schema.span),
-    file: schema.span.file,
-    hint,
-    line: schema.span.start.line,
-    column: schema.span.start.column,
-    token: schema.id,
-    span: schema.span,
-  }));
 };
 
 /** Merge source summaries in canonical path order, rejecting conflicting definitions. */
@@ -154,18 +121,29 @@ export const collectWorkspaceHookSchemas = (
     const existing = schemas.get(next.schema.id);
     if (!existing) schemas.set(next.schema.id, next);
     else if (existing.signature !== next.signature) {
-      return { ok: false, diagnostics: schemaConflict(existing.schema, next.schema) };
+      const first = existing.schema;
+      const second = next.schema;
+      const message = `Conflicting workspace hook schema "${first.id}" declared in "${first.span.file}" and "${second.span.file}".`;
+      const hint =
+        'Rename one module or schema, or align both schema declarations so every emitted workspace hook schema ID has one canonical contract.';
+      return {
+        ok: false,
+        diagnostics: [first, second].map((schema) => ({
+          ...declFailure('hooks.schema.conflict', message, schema.span),
+          file: schema.span.file,
+          hint,
+          line: schema.span.start.line,
+          column: schema.span.start.column,
+          token: schema.id,
+          span: schema.span,
+        })),
+      };
     }
   }
   return {
     ok: true,
     schemas: [...schemas.values()].map((r) => r.schema).sort((a, b) => compareText(a.id, b.id)),
   };
-};
-
-const resolveRelativeHookPath = (ownerPath: string, specifier: string): string => {
-  const dir = ownerPath.includes('/') ? ownerPath.slice(0, ownerPath.lastIndexOf('/')) : '';
-  return normalizeWorkspacePath(dir ? `${dir}/${specifier}` : specifier);
 };
 
 const resolveHookImportTarget = (
@@ -177,7 +155,8 @@ const resolveHookImportTarget = (
   if (!specifier.startsWith('.') && moduleAliases?.has(specifier)) {
     return normalizeWorkspacePath(moduleAliases.get(specifier)!);
   }
-  return resolveRelativeHookPath(ownerPath, specifier);
+  const dir = ownerPath.includes('/') ? ownerPath.slice(0, ownerPath.lastIndexOf('/')) : '';
+  return normalizeWorkspacePath(dir ? `${dir}/${specifier}` : specifier);
 };
 
 /** Build a canonical empty `HooksDocument` for an asset without declared hooks or schemas. */
@@ -274,15 +253,19 @@ const buildImportedUnitsForEntry = (
   const imported: Record<string, HookSourceUnit> = {};
   for (const [ownerPath, ownerUnit] of unitsByPath) {
     for (const imp of ownerUnit.imports) {
-      const targetPath = resolveHookImportTarget(ownerPath, imp.path, moduleAliases);
-      const targetUnit = unitsByPath.get(targetPath);
+      const targetUnit = unitsByPath.get(
+        resolveHookImportTarget(ownerPath, imp.path, moduleAliases),
+      );
       if (targetUnit) imported[imp.path] = targetUnit;
     }
   }
-  for (const imp of entryUnit.imports) {
-    const targetPath = resolveHookImportTarget(entryPath, imp.path, moduleAliases);
-    const targetUnit = unitsByPath.get(targetPath);
-    if (targetUnit) imported[imp.path] = targetUnit;
+  if (!unitsByPath.has(entryPath)) {
+    for (const imp of entryUnit.imports) {
+      const targetUnit = unitsByPath.get(
+        resolveHookImportTarget(entryPath, imp.path, moduleAliases),
+      );
+      if (targetUnit) imported[imp.path] = targetUnit;
+    }
   }
   return imported;
 };

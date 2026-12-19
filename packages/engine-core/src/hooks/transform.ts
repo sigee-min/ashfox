@@ -55,29 +55,26 @@ export const facingToNormal = (facing: HookFacing): Vec3 => FACING_DIRECTIONS[fa
 /** Convert a facing keyword to its default Y-axis yaw rotation in degrees. */
 export const facingToYawDegrees = (facing: HookFacing): number => FACING_DIRECTIONS[facing].yaw;
 
-const rotateStepToAffine = (step: Extract<HookTransformStep, { kind: 'rotate' }>): Affine3 => {
-  const linear = rotationMat3XYZ(step.degrees);
-  const pivot = step.pivot ?? [0, 0, 0];
-  return { pos: sub3(pivot, mulMat3Vec3(linear, pivot)), linear };
-};
-
-const mirrorStepToAffine = (step: Extract<HookTransformStep, { kind: 'mirror' }>): Affine3 => {
-  const axisIndex = step.axis === 'x' ? 0 : step.axis === 'y' ? 1 : 2;
-  const pos: [number, number, number] = [0, 0, 0];
-  pos[axisIndex] = 2 * step.center;
-  const s: [number, number, number] = [1, 1, 1];
-  s[axisIndex] = -1;
-  return { pos, linear: [s[0], 0, 0, 0, s[1], 0, 0, 0, s[2]] };
-};
-
-const stepToAffine = (step: HookTransformStep): Affine3 => {
-  if (step.kind === 'translate') return { pos: step.offset, linear: IDENTITY_MAT3 };
-  return step.kind === 'rotate' ? rotateStepToAffine(step) : mirrorStepToAffine(step);
-};
-
 const composeSteps = (steps: readonly HookTransformStep[]): Affine3 => {
   let acc = IDENTITY_AFFINE3;
-  for (const step of steps) acc = composeAffine3(stepToAffine(step), acc);
+  for (const step of steps) {
+    let cur: Affine3;
+    if (step.kind === 'translate') {
+      cur = { pos: step.offset, linear: IDENTITY_MAT3 };
+    } else if (step.kind === 'rotate') {
+      const linear = rotationMat3XYZ(step.degrees);
+      const pivot = step.pivot ?? [0, 0, 0];
+      cur = { pos: sub3(pivot, mulMat3Vec3(linear, pivot)), linear };
+    } else {
+      const axisIndex = step.axis === 'x' ? 0 : step.axis === 'y' ? 1 : 2;
+      const pos: [number, number, number] = [0, 0, 0];
+      pos[axisIndex] = 2 * step.center;
+      const s: [number, number, number] = [1, 1, 1];
+      s[axisIndex] = -1;
+      cur = { pos, linear: [s[0], 0, 0, 0, s[1], 0, 0, 0, s[2]] };
+    }
+    acc = composeAffine3(cur, acc);
+  }
   return acc;
 };
 

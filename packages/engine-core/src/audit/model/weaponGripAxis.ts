@@ -46,14 +46,6 @@ const IDENTITY_AXES = {
   zAxis: [0, 0, 1] as Vec3,
 };
 
-const worldToJointLocal = (point: Vec3, pose: PosedTransform | undefined): Vec3 =>
-  pose ? localVectorOf(pose, sub3(point, pose.pos)) : point;
-
-const toGripFramePoint = (point: Vec3, frame: GripFrame): Vec3 => {
-  const rel = sub3(worldToJointLocal(point, frame.jointPose), frame.origin);
-  return [dot3(rel, frame.xAxis), dot3(rel, frame.yAxis), dot3(rel, frame.zAxis)];
-};
-
 const resolveStandaloneGripFrame = (
   sockets: readonly HandheldSocket[],
   rawTelemetry: AssetAuthoringTelemetry | undefined,
@@ -100,29 +92,6 @@ export const isPrimaryAxisMainHandWeapon = (
   }) &&
   Boolean(rawTelemetry?.grip || gripSocket(rawTelemetry) || sockets.length);
 
-const measureGripExtents = (
-  solids: readonly AuditObb[],
-  gripFrame: GripFrame,
-): {
-  readonly maxNegZ: number;
-  readonly maxPosZ: number;
-  readonly maxAbsXY: number;
-} => {
-  let maxNegZ = 0;
-  let maxPosZ = 0;
-  let maxAbsXY = 0;
-  for (const obb of solids) {
-    for (const c of obb.corners) {
-      const [gx, gy, gz] = toGripFramePoint(c, gripFrame);
-      if (-gz > maxNegZ) maxNegZ = -gz;
-      if (gz > maxPosZ) maxPosZ = gz;
-      const xy = Math.max(Math.abs(gx), Math.abs(gy));
-      if (xy > maxAbsXY) maxAbsXY = xy;
-    }
-  }
-  return { maxNegZ, maxPosZ, maxAbsXY };
-};
-
 /** Enforce canonical -Z tip extent in HandGrip space for standalone main-hand weapons. */
 export const checkStandaloneWeaponAxis = (
   model: CompiledModel,
@@ -135,7 +104,24 @@ export const checkStandaloneWeaponAxis = (
     return null;
   }
   const gripFrame = resolveStandaloneGripFrame(sockets, rawTelemetry, restWorld);
-  const { maxNegZ, maxPosZ, maxAbsXY } = measureGripExtents(solids, gripFrame);
+  let maxNegZ = 0;
+  let maxPosZ = 0;
+  let maxAbsXY = 0;
+  for (const obb of solids) {
+    for (const c of obb.corners) {
+      const local = gripFrame.jointPose
+        ? localVectorOf(gripFrame.jointPose, sub3(c, gripFrame.jointPose.pos))
+        : c;
+      const rel = sub3(local, gripFrame.origin);
+      const gx = dot3(rel, gripFrame.xAxis);
+      const gy = dot3(rel, gripFrame.yAxis);
+      const gz = dot3(rel, gripFrame.zAxis);
+      if (-gz > maxNegZ) maxNegZ = -gz;
+      if (gz > maxPosZ) maxPosZ = gz;
+      const xy = Math.max(Math.abs(gx), Math.abs(gy));
+      if (xy > maxAbsXY) maxAbsXY = xy;
+    }
+  }
   if (maxNegZ > 1 && maxNegZ > maxPosZ && maxNegZ >= maxAbsXY) return null;
   return {
     message: `${model.name}: standalone weapon primary tip must extend along -Z in HandGrip space (negZ=${maxNegZ.toFixed(2)}u, posZ=${maxPosZ.toFixed(2)}u, maxXY=${maxAbsXY.toFixed(2)}u).`,

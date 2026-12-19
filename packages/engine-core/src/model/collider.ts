@@ -13,16 +13,8 @@ import {
 } from './hitzone';
 import type { Vec3 } from './identity';
 import type { AnimationClip } from './motion';
-import { primitiveLocalVertices } from './primitives';
-import {
-  cubeGeometryPivot,
-  cubeGeometryRotation,
-  cubeUnrotatedBounds,
-  nodeOrigin,
-  type CubeNode,
-  type SceneGraph,
-  type SceneNode,
-} from './scene';
+import { localCorners } from './measurement/geometry';
+import { nodeOrigin, type SceneGraph, type SceneNode } from './scene';
 import type { AssetAuthoringTelemetry } from './telemetry';
 import { canonicalRotatePoint } from './transform';
 
@@ -59,47 +51,6 @@ export interface ModelColliderSet {
 const UNIT_SCALE = 1 / 16;
 const roundMetric = (v: number): number => Math.round(v * 10000) / 10000;
 
-const cubeLocalVerts = (node: CubeNode): readonly Vec3[] => {
-  const b = cubeUnrotatedBounds(node);
-  const p = cubeGeometryPivot(node);
-  const rot = cubeGeometryRotation(node);
-  const pts: Vec3[] = [];
-  for (const x of [b.from[0] - node.inflate, b.to[0] + node.inflate]) {
-    for (const y of [b.from[1] - node.inflate, b.to[1] + node.inflate]) {
-      for (const z of [b.from[2] - node.inflate, b.to[2] + node.inflate]) {
-        const rel = sub3([x, y, z], p);
-        pts.push(
-          node.geometryMode === 'oriented-box' ? add3(canonicalRotatePoint(rel, rot), p) : rel,
-        );
-      }
-    }
-  }
-  return pts;
-};
-
-const nodeLocalVerts = (node: SceneNode): readonly Vec3[] => {
-  if (node.kind === 'cube') return cubeLocalVerts(node);
-  if (node.kind === 'plane') {
-    const { uAxis: u, vAxis: v, normal: n } = node.basis;
-    const p = node.transform.pivot;
-    const pts: Vec3[] = [];
-    for (const x of [0, node.size[0]]) {
-      for (const y of [0, node.size[1]]) {
-        pts.push([
-          u[0] * (x - p[0]) + v[0] * (y - p[1]) - n[0] * p[2],
-          u[1] * (x - p[0]) + v[1] * (y - p[1]) - n[1] * p[2],
-          u[2] * (x - p[0]) + v[2] * (y - p[1]) - n[2] * p[2],
-        ]);
-      }
-    }
-    return pts;
-  }
-  if (node.kind === 'taper' || node.kind === 'wedge' || node.kind === 'cylinder') {
-    return primitiveLocalVertices(node).map((pt) => sub3(pt, node.transform.pivot));
-  }
-  return [];
-};
-
 export interface MeasuredPart extends VisiblePartBox {
   readonly vertices: readonly Vec3[];
 }
@@ -108,7 +59,7 @@ const measurePart = (
   nodes: Readonly<Record<string, SceneNode>>,
   unitScale: number,
 ): MeasuredPart | null => {
-  const verts = nodeLocalVerts(node);
+  const verts = localCorners(node, true);
   if (verts.length === 0) return null;
   const chain: SceneNode[] = [];
   for (let cur: SceneNode | undefined = node; cur && chain.length < 128;) {

@@ -195,16 +195,13 @@ const reportField = (
       ctx,
       'hooks.unknown-property',
       `Unknown property "${name}".`,
-      prop?.span ?? span,
+      prop.span,
       name,
       undefined,
       d,
     );
   }
-  if (prop) reportValue(ctx, d, prop);
-};
-const reportValue = (ctx: ValidationContext, d: Issue, prop: HookPropAssignment) => {
-  const name = d.actual ?? '';
+  if (!prop) return;
   const { value } = prop;
   if (d.expected?.type === 'union' && value.kind === 'ref') {
     const values = d.expected.allowed ?? [];

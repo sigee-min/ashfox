@@ -95,19 +95,6 @@ const projectedPairCount = ({ sortedMin, sortedEnds }: AxisProjection, eps: numb
   return pairs;
 };
 
-const selectPairProjection = (index: ObbBroadPhase, eps: number): AxisProjection => {
-  let best = index.projections[0];
-  let bestCount = projectedPairCount(best, eps);
-  for (const projection of index.projections.slice(1)) {
-    const count = projectedPairCount(projection, eps);
-    if (count < bestCount) {
-      best = projection;
-      bestCount = count;
-    }
-  }
-  return best;
-};
-
 const otherAxesOverlap = (
   aMin: Vec3,
   aMax: Vec3,
@@ -122,30 +109,6 @@ const otherAxesOverlap = (
   aMax[o2] + eps >= bMin[o2] &&
   bMax[o2] + eps >= aMin[o2];
 
-const scanCandidatesFrom = (
-  obbs: readonly AuditObb[],
-  { order, sortedMin, maxByStart }: AxisProjection,
-  startPos: number,
-  idxA: number,
-  o1: 0 | 1 | 2,
-  o2: 0 | 1 | 2,
-  eps: number,
-  visit: (idxA: number, idxB: number) => void,
-  eligible?: Uint8Array,
-): void => {
-  const a = obbs[idxA]!;
-  const limit = maxByStart[startPos]! + eps;
-  for (let j = startPos + 1; j < obbs.length; j += 1) {
-    if (sortedMin[j]! > limit) break;
-    const idxB = order[j]!;
-    if (eligible && eligible[idxB] === 0) continue;
-    const b = obbs[idxB]!;
-    if (otherAxesOverlap(a.aabbMin, a.aabbMax, b.aabbMin, b.aabbMax, o1, o2, eps)) {
-      visit(idxA, idxB);
-    }
-  }
-};
-
 /** Visit every unordered candidate pair whose AABBs overlap within `margin` on all three axes. */
 export const forEachCandidatePair = (
   index: ObbBroadPhase,
@@ -156,13 +119,31 @@ export const forEachCandidatePair = (
   const { obbs } = index;
   if (obbs.length <= 1) return;
   const eps = margin + BROAD_PHASE_EPS;
-  const projection = selectPairProjection(index, eps);
-  const { sweepAxis, order } = projection;
+  let projection = index.projections[0];
+  let bestCount = projectedPairCount(projection, eps);
+  for (const candidate of index.projections.slice(1)) {
+    const count = projectedPairCount(candidate, eps);
+    if (count < bestCount) {
+      projection = candidate;
+      bestCount = count;
+    }
+  }
+  const { sweepAxis, order, sortedMin, maxByStart } = projection;
   const [o1, o2] = OTHER_AXES[sweepAxis]!;
   for (let i = 0; i < obbs.length; i += 1) {
     const idxA = order[i]!;
     if (eligible && eligible[idxA] === 0) continue;
-    scanCandidatesFrom(obbs, projection, i, idxA, o1, o2, eps, visit, eligible);
+    const a = obbs[idxA]!;
+    const limit = maxByStart[i]! + eps;
+    for (let j = i + 1; j < obbs.length; j += 1) {
+      if (sortedMin[j]! > limit) break;
+      const idxB = order[j]!;
+      if (eligible && eligible[idxB] === 0) continue;
+      const b = obbs[idxB]!;
+      if (otherAxesOverlap(a.aabbMin, a.aabbMax, b.aabbMin, b.aabbMax, o1, o2, eps)) {
+        visit(idxA, idxB);
+      }
+    }
   }
 };
 
@@ -180,32 +161,6 @@ const partitionPoint = (
   return lo;
 };
 
-interface BoxScan {
-  readonly projection: AxisProjection;
-  readonly first: number;
-  readonly end: number;
-}
-
-const boxScan = (projection: AxisProjection, min: Vec3, max: Vec3, eps: number): BoxScan => {
-  const { sweepAxis, sortedMin, prefixMax } = projection;
-  const queryMin = min[sweepAxis] - eps;
-  const queryMax = max[sweepAxis] + eps;
-  const first = partitionPoint(prefixMax, (value) => value < queryMin);
-  const end = partitionPoint(sortedMin, (value) => value <= queryMax);
-  return { projection, first, end };
-};
-
-// The prefix-max range bounds the actual backwards scan, including intervals
-// rejected on the sweep axis. Pick the shortest such range for this query.
-const selectBoxScan = (index: ObbBroadPhase, min: Vec3, max: Vec3, eps: number): BoxScan => {
-  let best = boxScan(index.projections[0], min, max, eps);
-  for (const projection of index.projections.slice(1)) {
-    const scan = boxScan(projection, min, max, eps);
-    if (scan.end - scan.first < best.end - best.first) best = scan;
-  }
-  return best;
-};
-
 /** Visit every indexed OBB whose AABB overlaps `[min, max]` expanded by `margin`. */
 export const forEachBoxCandidate = (
   index: ObbBroadPhase,
@@ -217,8 +172,20 @@ export const forEachBoxCandidate = (
   const { obbs } = index;
   if (obbs.length === 0) return;
   const eps = margin + BROAD_PHASE_EPS;
-  const { projection, first, end } = selectBoxScan(index, min, max, eps);
-  const { sweepAxis, order, maxByStart } = projection;
+  // The prefix-max range bounds the backwards scan; pick the shortest such range.
+  let best = index.projections[0];
+  let first = partitionPoint(best.prefixMax, (v) => v < min[best.sweepAxis] - eps);
+  let end = partitionPoint(best.sortedMin, (v) => v <= max[best.sweepAxis] + eps);
+  for (const projection of index.projections.slice(1)) {
+    const pf = partitionPoint(projection.prefixMax, (v) => v < min[projection.sweepAxis] - eps);
+    const pe = partitionPoint(projection.sortedMin, (v) => v <= max[projection.sweepAxis] + eps);
+    if (pe - pf < end - first) {
+      best = projection;
+      first = pf;
+      end = pe;
+    }
+  }
+  const { sweepAxis, order, maxByStart } = best;
   const [o1, o2] = OTHER_AXES[sweepAxis]!;
   const queryMin = min[sweepAxis] - eps;
   for (let p = end - 1; p >= first; p -= 1) {

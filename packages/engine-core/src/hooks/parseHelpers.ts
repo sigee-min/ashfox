@@ -166,24 +166,6 @@ export const readQualified = (
   };
 };
 
-const splitNumberUnit = (
-  state: ParseState,
-  raw: string,
-  negative: boolean,
-  token: ProgramToken,
-): { readonly value: number; readonly raw: string; readonly unit: HookNumberUnit } => {
-  const match = /^(\d+(?:\.\d+)?)([A-Za-z%]*)$/.exec(raw);
-  if (!match) return fail(state, 'hooks.syntax', `Invalid number "${raw}".`, token);
-  const digits = match[1]!;
-  const num = (negative ? -1 : 1) * Number(digits);
-  const suffix = match[2] ?? '';
-  const unit = NUMBER_UNIT_MAP[suffix];
-  if (!unit) {
-    return fail(state, 'hooks.syntax', `Unsupported unit "${suffix}" on number "${raw}".`, token);
-  }
-  return { value: num === 0 ? 0 : num, raw: negative ? `-${digits}` : digits, unit };
-};
-
 const readNumberValue = (
   state: ParseState,
 ): {
@@ -200,20 +182,39 @@ const readNumberValue = (
     return fail(state, 'hooks.syntax', 'Expected number literal.', numTok);
   }
   take(state);
-  const parsed = splitNumberUnit(state, numTok.value, negative, numTok);
+  const match = /^(\d+(?:\.\d+)?)([A-Za-z%]*)$/.exec(numTok.value);
+  if (!match) return fail(state, 'hooks.syntax', `Invalid number "${numTok.value}".`, numTok);
+  const digits = match[1]!;
+  const num = (negative ? -1 : 1) * Number(digits);
+  const suffix = match[2] ?? '';
+  const unit = NUMBER_UNIT_MAP[suffix];
+  if (!unit) {
+    return fail(
+      state,
+      'hooks.syntax',
+      `Unsupported unit "${suffix}" on number "${numTok.value}".`,
+      numTok,
+    );
+  }
   return {
-    value: parsed.value,
-    raw: parsed.raw,
-    unit: parsed.unit,
+    value: num === 0 ? 0 : num,
+    raw: negative ? `-${digits}` : digits,
+    unit,
     token: { ...numTok, span: { start: start.span.start, end: numTok.span.end } },
   };
 };
 
 /** One explicit unit per vector: plain components adopt it, two distinct units are rejected. */
-const vectorUnit = (
-  state: ParseState,
-  parts: readonly { readonly unit: HookNumberUnit; readonly token: ProgramToken }[],
-): HookNumberUnit => {
+const readParenVec = (state: ParseState): HookAstValue => {
+  const start = take(state, '(');
+  const parts = [readNumberValue(state)];
+  take(state, ',');
+  parts.push(readNumberValue(state));
+  if (peek(state).value === ',') {
+    take(state, ',');
+    parts.push(readNumberValue(state));
+  }
+  const end = take(state, ')');
   let unit: HookNumberUnit = 'plain';
   for (const part of parts) {
     if (part.unit === 'plain' || part.unit === unit) continue;
@@ -227,20 +228,6 @@ const vectorUnit = (
     }
     unit = part.unit;
   }
-  return unit;
-};
-
-const readParenVec = (state: ParseState): HookAstValue => {
-  const start = take(state, '(');
-  const parts = [readNumberValue(state)];
-  take(state, ',');
-  parts.push(readNumberValue(state));
-  if (peek(state).value === ',') {
-    take(state, ',');
-    parts.push(readNumberValue(state));
-  }
-  const end = take(state, ')');
-  const unit = vectorUnit(state, parts);
   const span = spanFrom(state, start, end);
   if (parts.length === 3) {
     const value: Vec3 = Object.freeze([parts[0]!.value, parts[1]!.value, parts[2]!.value]);

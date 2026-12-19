@@ -1,7 +1,7 @@
 import { compareText } from '@ashfox/internal-contracts';
 import type { CompiledModel } from '../../model/compiled';
 import type { AnimationClip } from '../../model/motion';
-import type { BoneNode, SceneNode } from '../../model/scene';
+import type { BoneNode } from '../../model/scene';
 import type { AuditGateResult } from '../contract';
 import type { AuditSceneGeometry } from './geometry';
 import type { AuditObb } from './geometry';
@@ -83,69 +83,9 @@ const collectTargetClips = (model: CompiledModel): readonly AnimationClip[] =>
     .filter((c) => Object.values(c.channels).some((ch) => ch.keys.length > 1))
     .sort((a, b) => compareText(a.name, b.name));
 
-const pairTouches = (
-  parentSolids: readonly AuditObb[],
-  childSolids: readonly AuditObb[],
-): boolean => {
-  for (const p of parentSolids) {
-    for (const c of childSolids) {
-      if (obbsTouchWithin(p, c, MAX_SEAM_GAP)) return true;
-    }
-  }
-  return false;
-};
-
-const findSeamGapIssue = (
-  label: string,
-  seams: readonly SeamPair[],
-  posedByBone: ReadonlyMap<string, readonly AuditObb[]>,
-): string | null => {
-  for (const seam of seams) {
-    const pSolids = posedByBone.get(seam.parentId);
-    const cSolids = posedByBone.get(seam.childId);
-    if (!pSolids || !cSolids || pairTouches(pSolids, cSolids)) continue;
-    return `Joint seam separation (> ${MAX_SEAM_GAP.toFixed(2)}u) between "${seam.parentId}" and "${seam.childId}" at ${label}.`;
-  }
-  return null;
-};
-
-const isProximalShoulderDislocated = (
-  limbSolid: AuditObb,
-  torsoSolids: readonly AuditObb[],
-): boolean => {
-  const touchesTorso = torsoSolids.some((tObb) => obbsTouchWithin(limbSolid, tObb, MAX_SEAM_GAP));
-  if (touchesTorso) return false;
-  const torsoMinY = Math.min(...torsoSolids.map((t) => t.aabbMin[1]));
-  const torsoMaxY = Math.max(...torsoSolids.map((t) => t.aabbMax[1]));
-  return limbSolid.center[1] >= torsoMinY - 1.5 && limbSolid.center[1] <= torsoMaxY + 1.5;
-};
-
-const findTorsoSolidsClip = (
-  label: string,
-  limbId: string,
-  lObb: AuditObb,
-  torsoSolids: readonly AuditObb[],
-  limit: number,
-  proximalToTorso: boolean,
-): string | null => {
-  if (proximalToTorso && isProximalShoulderDislocated(lObb, torsoSolids)) {
-    return `Dislocated shoulder/hip solid "${lObb.nodeId}" (${limbId}) detached (> ${MAX_SEAM_GAP.toFixed(2)}u) from torso at ${label}.`;
-  }
-  for (const tObb of torsoSolids) {
-    const depth = obbPenetrationDepth(lObb, tObb);
-    if (depth > limit) {
-      return `Limb-torso clip (${depth.toFixed(2)}u > ${limit.toFixed(2)}u) between "${lObb.nodeId}" (${limbId}) and "${tObb.nodeId}" at ${label}.`;
-    }
-  }
-  return null;
-};
-
-const clipLimitForPair = (proximal: boolean, parentId: string | null, torsoId: string): number =>
-  !proximal
-    ? MAX_DISTAL_TORSO_CLIP
-    : torsoId === parentId
-      ? MAX_PROXIMAL_PARENT_CLIP
-      : MAX_PROXIMAL_OTHER_CLIP;
+const obbWorldMinY = (o: AuditObb): number =>
+  o.center[1] -
+  (Math.abs(o.ax[1]) * o.half[0] + Math.abs(o.ay[1]) * o.half[1] + Math.abs(o.az[1]) * o.half[2]);
 
 const checkLimbAgainstTorso = (
   label: string,
@@ -157,70 +97,29 @@ const checkLimbAgainstTorso = (
   const proximal = torsoEntries.some(([id]) => id === parentId);
   for (const lObb of limbSolids) {
     for (const [torsoId, torsoSolids] of torsoEntries) {
-      const hit = findTorsoSolidsClip(
-        label,
-        limbId,
-        lObb,
-        torsoSolids,
-        clipLimitForPair(proximal, parentId, torsoId),
-        proximal && torsoId === parentId,
-      );
-      if (hit) return hit;
+      const proximalToTorso = proximal && torsoId === parentId;
+      if (
+        proximalToTorso &&
+        !torsoSolids.some((tObb) => obbsTouchWithin(lObb, tObb, MAX_SEAM_GAP)) &&
+        lObb.center[1] >= Math.min(...torsoSolids.map((t) => t.aabbMin[1])) - 1.5 &&
+        lObb.center[1] <= Math.max(...torsoSolids.map((t) => t.aabbMax[1])) + 1.5
+      ) {
+        return `Dislocated shoulder/hip solid "${lObb.nodeId}" (${limbId}) detached (> ${MAX_SEAM_GAP.toFixed(2)}u) from torso at ${label}.`;
+      }
+      const limit = !proximal
+        ? MAX_DISTAL_TORSO_CLIP
+        : torsoId === parentId
+          ? MAX_PROXIMAL_PARENT_CLIP
+          : MAX_PROXIMAL_OTHER_CLIP;
+      for (const tObb of torsoSolids) {
+        const depth = obbPenetrationDepth(lObb, tObb);
+        if (depth > limit) {
+          return `Limb-torso clip (${depth.toFixed(2)}u > ${limit.toFixed(2)}u) between "${lObb.nodeId}" (${limbId}) and "${tObb.nodeId}" at ${label}.`;
+        }
+      }
     }
   }
   return null;
-};
-
-const findLimbClipIssue = (
-  label: string,
-  limbIds: readonly string[],
-  torsoIds: readonly string[],
-  posedByBone: ReadonlyMap<string, readonly AuditObb[]>,
-  nodes: Readonly<Record<string, SceneNode>>,
-): string | null => {
-  const torsoEntries = torsoIds
-    .map((id) => [id, posedByBone.get(id) ?? []] as const)
-    .filter((entry) => entry[1].length > 0);
-  if (torsoEntries.length === 0) return null;
-  for (const limbId of limbIds) {
-    const limbSolids = posedByBone.get(limbId);
-    if (!limbSolids || limbSolids.length === 0) continue;
-    const parentId = nodes[limbId]?.parentId ?? null;
-    const hit = checkLimbAgainstTorso(label, limbId, limbSolids, torsoEntries, parentId);
-    if (hit) return hit;
-  }
-  return null;
-};
-
-const obbWorldMinY = (o: AuditObb): number =>
-  o.center[1] -
-  (Math.abs(o.ax[1]) * o.half[0] + Math.abs(o.ay[1]) * o.half[1] + Math.abs(o.az[1]) * o.half[2]);
-
-const findFloorPenetrationIssue = (
-  label: string,
-  posedSolids: readonly AuditObb[],
-): string | null => {
-  let minY = Infinity;
-  for (const obb of posedSolids) minY = Math.min(minY, obbWorldMinY(obb));
-  if (Number.isFinite(minY) && minY < MIN_FLOOR_Y) {
-    return `Floor penetration minY = ${minY.toFixed(2)}u (< ${MIN_FLOOR_Y.toFixed(2)}u) at ${label}.`;
-  }
-  return null;
-};
-
-const poseSolids = (
-  solidsByBone: ReadonlyMap<string, readonly AuditObb[]>,
-  restWorld: ReadonlyMap<string, PosedTransform>,
-  posedWorld: ReadonlyMap<string, PosedTransform>,
-): { readonly byBone: Map<string, AuditObb[]>; readonly all: AuditObb[] } => {
-  const byBone = new Map<string, AuditObb[]>();
-  const all: AuditObb[] = [];
-  for (const [boneId, list] of solidsByBone) {
-    const posedList = list.map((o) => transformObb(o, restWorld, posedWorld));
-    byBone.set(boneId, posedList);
-    all.push(...posedList);
-  }
-  return { byBone, all };
 };
 
 interface AuditContext {
@@ -237,12 +136,44 @@ const evaluateFrame = (
   posedWorld: ReadonlyMap<string, PosedTransform>,
   ctx: AuditContext,
 ): string | null => {
-  const { byBone, all } = poseSolids(ctx.solidsByBone, ctx.restWorld, posedWorld);
-  return (
-    findSeamGapIssue(label, ctx.seams, byBone) ??
-    findLimbClipIssue(label, ctx.limbIds, ctx.torsoIds, byBone, ctx.model.scene.nodes) ??
-    findFloorPenetrationIssue(label, all)
-  );
+  const byBone = new Map<string, AuditObb[]>();
+  const all: AuditObb[] = [];
+  for (const [boneId, list] of ctx.solidsByBone) {
+    const posedList = list.map((o) => transformObb(o, ctx.restWorld, posedWorld));
+    byBone.set(boneId, posedList);
+    all.push(...posedList);
+  }
+  for (const seam of ctx.seams) {
+    const pSolids = byBone.get(seam.parentId);
+    const cSolids = byBone.get(seam.childId);
+    if (!pSolids || !cSolids) continue;
+    if (!pSolids.some((p) => cSolids.some((c) => obbsTouchWithin(p, c, MAX_SEAM_GAP)))) {
+      return `Joint seam separation (> ${MAX_SEAM_GAP.toFixed(2)}u) between "${seam.parentId}" and "${seam.childId}" at ${label}.`;
+    }
+  }
+  const torsoEntries = ctx.torsoIds
+    .map((id) => [id, byBone.get(id) ?? []] as const)
+    .filter((entry) => entry[1].length > 0);
+  if (torsoEntries.length > 0) {
+    for (const limbId of ctx.limbIds) {
+      const limbSolids = byBone.get(limbId);
+      if (!limbSolids || limbSolids.length === 0) continue;
+      const hit = checkLimbAgainstTorso(
+        label,
+        limbId,
+        limbSolids,
+        torsoEntries,
+        ctx.model.scene.nodes[limbId]?.parentId ?? null,
+      );
+      if (hit) return hit;
+    }
+  }
+  let minY = Infinity;
+  for (const obb of all) minY = Math.min(minY, obbWorldMinY(obb));
+  if (Number.isFinite(minY) && minY < MIN_FLOOR_Y) {
+    return `Floor penetration minY = ${minY.toFixed(2)}u (< ${MIN_FLOOR_Y.toFixed(2)}u) at ${label}.`;
+  }
+  return null;
 };
 
 const collectClipIssues = (clips: readonly AnimationClip[], ctx: AuditContext): string[] => {
