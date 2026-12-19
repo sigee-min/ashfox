@@ -267,3 +267,363 @@ assert.deepEqual(
 const badOffset = badSimplexSource.indexOf('2deg');
 assert.equal(badSimplexRes.diagnostics[0]!.source?.start.offset, badOffset);
 assert.equal(badSimplexRes.diagnostics[0]!.source?.end.offset, badOffset + '2deg'.length);
+
+// ── Flap com_lift role resolution and single-application contract (#2894) ────────────────────
+
+const FLAP_PERIOD = 0.5;
+const FLAP_DOWN_RATIO = 0.4;
+
+type FlapJointSpec = readonly [
+  id: string,
+  parent: string | null,
+  role: string,
+  channels: string,
+  originY?: number,
+];
+
+const flapAsset = (
+  name: string,
+  joints: readonly FlapJointSpec[],
+  motionBody: string,
+): string => `ashfox 1
+model ${name} {
+  export resource R : rig_contract {
+    handedness = right; ${F}
+${joints
+  .map(
+    ([id, parent, role, channels]) =>
+      `    joint ${id} { parent = ${parent ?? 'none'}; role = ${role}; ${F} channels = (${channels}); mirror = none; }`,
+  )
+  .join('\n')}
+  }
+  export skeleton S : R {
+${joints
+  .map(
+    ([id, , , , originY = 0]) => `    bind ${id} { parent_origin = (0u, ${originY}u, 0u); ${F} }`,
+  )
+  .join('\n')}
+  }
+  export resource Surf : surface_contract {
+    chart body { layout = box; size = (16px, 8px); coverage = opaque; }
+    material = opaque;
+  }
+  export surface skin : Surf {
+    material = opaque;
+    texture atlas {
+      atlas = (16px, 8px); background = bg; background_alpha = 255;
+      palette { bg = #111111; fur = (#222222, #444444, #666666); }
+      chart body { layout = box; at = (0px, 0px); fill = fur; }
+      tone voxel;
+    }
+  }
+  export component Body {
+    requires rig skeleton: R;
+    requires surface s: Surf;
+    bind bone ${joints[0]![0]} to skeleton.${joints[0]![0]};
+    geometry {
+      bone ${joints[0]![0]} {
+        cube torso { at = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = s.body; }
+      }
+    }
+  }
+  export motion m : R {
+    duration = 1s; fps = 20; loop = loop; rest_relative = true;
+    ${motionBody}
+  }
+  settings { density = 16; forward = north; }
+  skeleton = S;
+  motions = [m];
+  use body : Body { skeleton = R; s = skin; }
+}`;
+
+const sampleChannelY = (
+  keys: readonly { readonly timeSeconds: number; readonly value: readonly unknown[] }[],
+  time: number,
+): number => {
+  const at = (i: number): number => {
+    const v = keys[i]!.value[1];
+    if (typeof v !== 'number') assert.fail('expected numeric position sample');
+    return v;
+  };
+  if (time <= keys[0]!.timeSeconds) return at(0);
+  for (let i = 1; i < keys.length; i += 1) {
+    const prev = keys[i - 1]!;
+    const curr = keys[i]!;
+    if (time <= curr.timeSeconds) {
+      const span = curr.timeSeconds - prev.timeSeconds;
+      const u = span > 0 ? (time - prev.timeSeconds) / span : 0;
+      return at(i - 1) + (at(i) - at(i - 1)) * u;
+    }
+  }
+  return at(keys.length - 1);
+};
+
+const flapWave = (wing: string, comLift?: string): string =>
+  `wave ${wing}.rotation.z = flap(period=${FLAP_PERIOD}s, down_ratio=${FLAP_DOWN_RATIO}${comLift ? `, com_lift=${comLift}` : ''}) * 30deg;`;
+
+const FLAP_VALID_CASES: readonly {
+  readonly name: string;
+  readonly joints: readonly FlapJointSpec[];
+  readonly wing: string;
+  readonly comLift?: string;
+  readonly expectedPosTargets: readonly string[];
+  readonly expectedLiftAmp: number;
+  readonly descendant: string;
+}[] = [
+  {
+    name: 'rot_root_pos_hips',
+    joints: [
+      ['body', null, 'root', 'rotation', 0],
+      ['hips', 'body', 'hips', 'position, rotation', 2],
+      ['wing_l', 'hips', 'wing', 'rotation', 1],
+    ],
+    wing: 'wing_l',
+    comLift: '1u',
+    expectedPosTargets: ['hips'],
+    expectedLiftAmp: 1,
+    descendant: 'wing_l',
+  },
+  {
+    name: 'rot_root_pos_hips_renamed',
+    joints: [
+      ['z_anchor', null, 'root', 'rotation', 0],
+      ['a_center', 'z_anchor', 'hips', 'position, rotation', 2],
+      ['left_pinion', 'a_center', 'wing', 'rotation', 1],
+    ],
+    wing: 'left_pinion',
+    comLift: '1u',
+    expectedPosTargets: ['a_center'],
+    expectedLiftAmp: 1,
+    descendant: 'left_pinion',
+  },
+  {
+    name: 'pos_root_rot_hips_fallback',
+    joints: [
+      ['body', null, 'root', 'position, rotation', 0],
+      ['hips', 'body', 'hips', 'rotation', 2],
+      ['wing_l', 'hips', 'wing', 'rotation', 1],
+    ],
+    wing: 'wing_l',
+    comLift: '1u',
+    expectedPosTargets: ['body'],
+    expectedLiftAmp: 1,
+    descendant: 'wing_l',
+  },
+  {
+    name: 'pos_root_above_pos_pelvis',
+    joints: [
+      ['root', null, 'root', 'position, rotation', 0],
+      ['pelvis', 'root', 'hips', 'position, rotation', 2],
+      ['wing_l', 'pelvis', 'wing', 'rotation', 1],
+    ],
+    wing: 'wing_l',
+    comLift: '1u',
+    expectedPosTargets: ['root'],
+    expectedLiftAmp: 1,
+    descendant: 'wing_l',
+  },
+  {
+    name: 'pos_root_above_pos_pelvis_renamed',
+    joints: [
+      ['z_root', null, 'root', 'position, rotation', 0],
+      ['a_pelvis', 'z_root', 'hips', 'position, rotation', 2],
+      ['left_pinion', 'a_pelvis', 'wing', 'rotation', 1],
+    ],
+    wing: 'left_pinion',
+    comLift: '1u',
+    expectedPosTargets: ['z_root'],
+    expectedLiftAmp: 1,
+    descendant: 'left_pinion',
+  },
+  {
+    name: 'omitted_com_lift',
+    joints: [
+      ['body', null, 'root', 'rotation', 0],
+      ['hips', 'body', 'hips', 'position, rotation', 2],
+      ['wing_l', 'hips', 'wing', 'rotation', 1],
+    ],
+    wing: 'wing_l',
+    expectedPosTargets: ['hips'],
+    expectedLiftAmp: 0.5,
+    descendant: 'wing_l',
+  },
+  {
+    name: 'zero_com_lift',
+    joints: [
+      ['body', null, 'root', 'rotation', 0],
+      ['hips', 'body', 'hips', 'position, rotation', 2],
+      ['wing_l', 'hips', 'wing', 'rotation', 1],
+    ],
+    wing: 'wing_l',
+    comLift: '0u',
+    expectedPosTargets: [],
+    expectedLiftAmp: 0,
+    descendant: 'wing_l',
+  },
+  {
+    name: 'zero_com_lift_rot_only_rig',
+    joints: [
+      ['root', null, 'root', 'rotation', 0],
+      ['wing_l', 'root', 'wing', 'rotation', 1],
+    ],
+    wing: 'wing_l',
+    comLift: '0u',
+    expectedPosTargets: [],
+    expectedLiftAmp: 0,
+    descendant: 'wing_l',
+  },
+];
+
+const roleSignatures = new Map<string, readonly unknown[]>();
+
+for (const tc of FLAP_VALID_CASES) {
+  const res = compile(tc.name, flapAsset(tc.name, tc.joints, flapWave(tc.wing, tc.comLift)));
+  assert.equal(res.ok, true, tc.name);
+  const clip = Object.values(res.products[0]!.model.animations)[0]!;
+  const channels = Object.values(clip.channels);
+  const roleOf = new Map(tc.joints.map(([id, , role]) => [id, role]));
+  roleSignatures.set(
+    tc.name,
+    channels
+      .map((c) => ({
+        role: roleOf.get(c.targetNodeId),
+        property: c.property,
+        keys: c.keys.map((k) => [k.timeSeconds, k.value]),
+      }))
+      .sort((a, b) => `${a.role}:${a.property}`.localeCompare(`${b.role}:${b.property}`)),
+  );
+  const posChannels = channels.filter((c) => c.property === 'position');
+  assert.deepEqual(
+    posChannels.map((c) => c.targetNodeId).sort(),
+    [...tc.expectedPosTargets].sort(),
+    `${tc.name}: position targets`,
+  );
+  const wingRot = channels.find((c) => c.property === 'rotation' && c.targetNodeId === tc.wing);
+  assert.ok(wingRot && wingRot.keys.length > 0, `${tc.name}: wing rotation channel`);
+  let wingMoved = false;
+  for (const key of wingRot.keys) {
+    const expected =
+      evaluateWave(
+        {
+          kind: 'flap',
+          period: FLAP_PERIOD,
+          downRatio: FLAP_DOWN_RATIO,
+          comLiftAmp: tc.expectedLiftAmp,
+        },
+        key.timeSeconds,
+        1,
+      ).value * 30;
+    const actual = key.value[2];
+    if (typeof actual !== 'number') assert.fail('expected numeric rotation sample');
+    assert.ok(
+      Math.abs(actual - expected) < 0.05,
+      `${tc.name} wing t=${key.timeSeconds}: ${actual} vs ${expected}`,
+    );
+    if (Math.abs(actual) > 1) wingMoved = true;
+  }
+  assert.ok(wingMoved, `${tc.name}: wing rotation should move`);
+
+  // Compose aligned world-space Y displacement along the ancestor chain at lift extrema.
+  const parentOf = new Map(tc.joints.map(([id, parent]) => [id, parent]));
+  const chain: string[] = [];
+  for (let cur: string | null = tc.descendant; cur !== null; cur = parentOf.get(cur) ?? null) {
+    chain.push(cur);
+  }
+  const worldDispY = (t: number) =>
+    chain.reduce((sum, id) => {
+      const ch = posChannels.find((c) => c.targetNodeId === id);
+      return sum + (ch ? sampleChannelY(ch.keys, t) : 0);
+    }, 0);
+  // liftPhase = (p - 0.5 * 0.4) % 1 = p - 0.2 -> max (+amp) at t = 0.1s, min (-amp) at t = 0.35s.
+  const maxDisp = worldDispY(0.1);
+  const minDisp = worldDispY(0.35);
+  assert.ok(
+    Math.abs(maxDisp - tc.expectedLiftAmp) < 0.02,
+    `${tc.name}: max world Y disp ${maxDisp} vs ${tc.expectedLiftAmp}`,
+  );
+  assert.ok(
+    Math.abs(minDisp + tc.expectedLiftAmp) < 0.02,
+    `${tc.name}: min world Y disp ${minDisp} vs ${-tc.expectedLiftAmp}`,
+  );
+}
+
+for (const [base, renamed] of [
+  ['rot_root_pos_hips', 'rot_root_pos_hips_renamed'],
+  ['pos_root_above_pos_pelvis', 'pos_root_above_pos_pelvis_renamed'],
+] as const) {
+  assert.deepEqual(
+    roleSignatures.get(renamed),
+    roleSignatures.get(base),
+    `${renamed} matches ${base} by role`,
+  );
+}
+
+const FLAP_ERROR_CASES: readonly [string, string, string][] = [
+  ['rot_only_nonzero_lift', '1u', flapWave('wing_l', '1u')],
+  ['rot_only_omitted_lift', 'omitted', flapWave('wing_l')],
+];
+
+for (const [name, , waveLine] of FLAP_ERROR_CASES) {
+  const source = flapAsset(
+    name,
+    [
+      ['root', null, 'root', 'rotation', 0],
+      ['wing_l', 'root', 'wing', 'rotation', 1],
+    ],
+    waveLine,
+  );
+  const res = compile(name, source);
+  assert.equal(res.ok, false, name);
+  assert.deepEqual(
+    res.diagnostics.map((d) => d.code),
+    ['asset.motion-channel'],
+    name,
+  );
+  const expectedWaveSpan = waveLine.slice(0, -1);
+  const waveOffset = source.indexOf(expectedWaveSpan);
+  assert.equal(res.diagnostics[0]!.source?.start.offset, waveOffset, `${name}: start offset`);
+  assert.equal(
+    res.diagnostics[0]!.source?.end.offset,
+    waveOffset + expectedWaveSpan.length,
+    `${name}: end offset`,
+  );
+}
+
+// Hitstop role-based behavior remains intact.
+const hitstopOk = compile(
+  'hitstop_rot_root_pos_hips',
+  flapAsset(
+    'hitstop_rot_root_pos_hips',
+    [
+      ['body', null, 'root', 'rotation', 0],
+      ['hips', 'body', 'hips', 'position, rotation', 2],
+    ],
+    'hitstop { at = 0.2s; hold = 0.06s; shake = 0.5u; }',
+  ),
+);
+assert.equal(hitstopOk.ok, true, 'hitstop_rot_root_pos_hips');
+assert.deepEqual(
+  Object.values(Object.values(hitstopOk.products[0]!.model.animations)[0]!.channels)
+    .filter((c) => c.property === 'position')
+    .map((c) => c.targetNodeId),
+  ['hips'],
+  'hitstop_rot_root_pos_hips: position target',
+);
+
+const hitstopErr = compile(
+  'hitstop_rot_only',
+  flapAsset(
+    'hitstop_rot_only',
+    [
+      ['root', null, 'root', 'rotation', 0],
+      ['wing_l', 'root', 'wing', 'rotation', 1],
+    ],
+    'hitstop { at = 0.2s; hold = 0.06s; shake = 0.5u; }',
+  ),
+);
+assert.equal(hitstopErr.ok, false, 'hitstop_rot_only');
+assert.deepEqual(
+  hitstopErr.diagnostics.map((d) => d.code),
+  ['asset.motion-channel'],
+  'hitstop_rot_only',
+);

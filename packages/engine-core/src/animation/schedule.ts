@@ -5,7 +5,7 @@ import { cleanZero } from '../math/vec3';
 import type { ClipSpec, LayerSpec, MotionPose, RigJoint } from './contract';
 import { collectCombatTransitions, evaluateHitstop, type CombatTransition } from './combat';
 import { ikLimbDependencies } from './ik';
-import { resolveTrackSource, sampleLayerTracks, trackKey } from './layerSample';
+import { isRootOrHipsRole, resolveTrackSource, sampleLayerTracks, trackKey } from './layerSample';
 import type { prepareLayerEvaluator } from './layers';
 import { quatAngleDeg } from './quat';
 import type { RigJointIndex } from './rigIndex';
@@ -178,7 +178,7 @@ const collectLayerTransitions = (
 
 const combatTargetsJoint = (transition: CombatTransition, joint: RigJoint): boolean => {
   if (transition.jointId !== undefined) return transition.jointId === joint.id;
-  if (transition.shakeTarget) return joint.role === 'root' || joint.role === 'hips';
+  if (transition.shakeTarget) return isRootOrHipsRole(joint.role);
   return true;
 };
 

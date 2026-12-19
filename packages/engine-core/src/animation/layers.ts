@@ -17,6 +17,7 @@ import {
   prepareJointTrackSamplers,
   prepareLayerWaves,
   preparePoseChannels,
+  resolveRootPositionJointId,
   samplePreparedTracks,
   trackKey,
   type PreparedJointPose,
@@ -24,6 +25,7 @@ import {
   type PreparedJointWaves,
   type PreparedLayer,
 } from './layerSample';
+import { flapComLiftAmp } from './wave';
 import { IDENTITY_QUAT, composeJointQuat, mulQuat, scaleQuatPower, slerpQuat } from './quat';
 
 export interface EvaluatedJointTransform {
@@ -71,6 +73,7 @@ const collectLayerTouched = (
   map: ReadonlyMap<string, JointTrack>,
   joints: readonly RigJoint[],
   posesByJoint: ReadonlyMap<string, PreparedJointPose>,
+  comLiftJointId: string | undefined,
 ): ReadonlySet<string> => {
   const touched = new Set(map.keys());
   if (layer.mirrorMode) {
@@ -83,9 +86,8 @@ const collectLayerTouched = (
   }
   for (const wave of layer.waves ?? []) {
     touched.add(trackKey(wave.jointId, wave.property));
-    if (wave.spec.kind === 'flap') {
-      touched.add(trackKey('pelvis', 'position'));
-      touched.add(trackKey('root', 'position'));
+    if (comLiftJointId !== undefined && flapComLiftAmp(wave.spec) !== 0) {
+      touched.add(trackKey(comLiftJointId, 'position'));
     }
   }
   for (const [jointId, pose] of posesByJoint) {
@@ -116,6 +118,7 @@ export const prepareLayerEvaluator = (clip: ClipSpec) => {
   const posesById = new Map((clip.poses ?? []).map((p) => [p.id, p]));
   const gaitCues: CueEvent[] = [];
   const loop = clip.loop === 'loop';
+  const comLiftJointId = resolveRootPositionJointId(clip.rig.joints);
 
   const layers: PreparedStackLayer[] = clip.layers.map((layer) => {
     const map = new Map<string, JointTrack>();
@@ -129,7 +132,7 @@ export const prepareLayerEvaluator = (clip: ClipSpec) => {
       gaitCues.push(...gait.cues);
     }
     const posesByJoint = preparePoseChannels(layer.poseKeys ?? [], posesById, loop, clip.duration);
-    const touched = collectLayerTouched(layer, map, clip.rig.joints, posesByJoint);
+    const touched = collectLayerTouched(layer, map, clip.rig.joints, posesByJoint, comLiftJointId);
     return {
       spec: layer,
       weight: Math.max(0, Math.min(1, layer.weight ?? 1)),
@@ -137,7 +140,7 @@ export const prepareLayerEvaluator = (clip: ClipSpec) => {
       tracksByKey: map,
       jointTracksById: prepareJointTrackSamplers(layer, map, clip.rig.joints, loop, clip.duration),
       posesByJoint,
-      wavesByJoint: prepareLayerWaves(layer.waves),
+      wavesByJoint: prepareLayerWaves(layer.waves, comLiftJointId),
       maskSet: layer.mask ? new Set(layer.mask) : null,
       touched,
     };

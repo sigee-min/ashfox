@@ -1,3 +1,4 @@
+import { compareText } from '@ashfox/internal-contracts';
 import { TRANSFORM_CHANNELS } from '../model/motion';
 import { add3, mul3 } from '../math/vec3';
 import type {
@@ -24,7 +25,7 @@ import {
   type QuatKey,
   type QuatSampler,
 } from './quat';
-import { evaluateWave } from './wave';
+import { evaluateWave, flapComLiftAmp } from './wave';
 
 const ZERO_VEC3: Vec3 = [0, 0, 0];
 const ONE_VEC3: Vec3 = [1, 1, 1];
@@ -70,6 +71,25 @@ export interface PreparedLayer {
 
 export const trackKey = (jointId: string, prop: JointTrack['property']): string =>
   `${jointId}:${prop}`;
+
+type RoleJoint = Pick<RigJoint, 'id' | 'role' | 'channels'>;
+
+export const isRootOrHipsRole = (role: RoleJoint['role']): boolean =>
+  role === 'root' || role === 'hips';
+
+/** Single deterministic position-capable target by role (`root`, else `hips`). */
+export const resolveRootPositionJointId = (joints: readonly RoleJoint[]): string | undefined => {
+  let rootId: string | undefined;
+  let hipsId: string | undefined;
+  for (const joint of joints) {
+    if (!joint.channels.includes('position')) continue;
+    if (joint.role === 'root' && (rootId === undefined || compareText(joint.id, rootId) < 0))
+      rootId = joint.id;
+    else if (joint.role === 'hips' && (hipsId === undefined || compareText(joint.id, hipsId) < 0))
+      hipsId = joint.id;
+  }
+  return rootId ?? hipsId;
+};
 
 const pushMap = <T>(map: Map<string, T[]>, id: string, item: T): void => {
   const list = map.get(id);
@@ -128,6 +148,7 @@ export const preparePoseChannels = (
 /** Pre-index wave bindings by target `(jointId, property)` so unrelated waves are never evaluated. */
 export const prepareLayerWaves = (
   waves: readonly WaveTrackBinding[] | undefined,
+  comLiftJointId: string | undefined,
 ): ReadonlyMap<string, PreparedJointWaves> => {
   if (!waves || waves.length === 0) return new Map();
   const byJoint = new Map<
@@ -141,26 +162,18 @@ export const prepareLayerWaves = (
   };
   for (const w of waves) {
     const scale = w.scale ?? 1;
-    if (w.spec.kind !== 'flap') {
-      add(w.jointId, w.property, {
+    const lifts = comLiftJointId !== undefined && flapComLiftAmp(w.spec) !== 0;
+    const merged = lifts && w.jointId === comLiftJointId && w.property === 'position';
+    if (lifts) {
+      add(comLiftJointId, 'position', {
         spec: w.spec,
         axis: w.axis,
         scale,
-        applyValue: true,
-        applyComLift: false,
-      });
-      continue;
-    }
-    for (const liftJoint of ['pelvis', 'root'] as const) {
-      add(liftJoint, 'position', {
-        spec: w.spec,
-        axis: w.axis,
-        scale,
-        applyValue: w.jointId === liftJoint && w.property === 'position',
+        applyValue: merged,
         applyComLift: true,
       });
     }
-    if (!((w.jointId === 'pelvis' || w.jointId === 'root') && w.property === 'position')) {
+    if (!merged) {
       add(w.jointId, w.property, {
         spec: w.spec,
         axis: w.axis,
