@@ -12,19 +12,22 @@ type Catalog = Pick<WorldProduct, 'id' | 'surfaces'> & Partial<Pick<WorldProduct
 type Surface = WorldProduct['surfaces'][number];
 export const trimSurfaceLayer = (world: Catalog, id: string) => sourceTable(world).index(id);
 
-const emissionLayers = (records: readonly Surface[]) =>
-  records.flatMap(({ value, id }, layer) => {
-    const { emissive, emission_color, tiles } = value;
-    if (!emissive) return [];
-    return [
-      {
-        layer,
-        role: tiles[0] ?? id,
-        rgb: emission_color ?? ([1, 1, 1] as const),
-        intensity: emissive,
-      },
-    ];
-  });
+const projectMetadata = (records: readonly Surface[], indices: ReadonlyMap<string, number>) => ({
+  layers: Object.freeze(records.map((record) => Object.freeze(layerMetadata(record, indices)))),
+  pomDepthM: records.map(({ recipe }) => recipe.value.relief),
+  emissiveLayers: records.flatMap(({ value: { emissive, emission_color, tiles }, id }, layer) =>
+    emissive
+      ? [
+          {
+            layer,
+            role: tiles[0] ?? id,
+            rgb: emission_color ?? ([1, 1, 1] as const),
+            intensity: emissive,
+          },
+        ]
+      : [],
+  ),
+});
 
 // A stamped block is solid through both depths. Terrain caps replace those layers
 // with their geological profile, resolved once against this world's source slots.
@@ -124,7 +127,7 @@ const buildSourceTable = (world: Catalog) => {
       ),
     ),
     draftSpec: terrainAtlasSpec(TERRAIN_TILE_PX, records.length),
-    pomDepthM: records.map(({ recipe }) => recipe.value.relief),
+    ...projectMetadata(records, indices),
     index: (id: string) => indices.get(id) ?? resolveLayer(indices, surfaceOf(world, id).id),
     id: (slot: number) => records[slot]!.id,
     albedo: records.map(({ recipe }) => {
@@ -133,8 +136,6 @@ const buildSourceTable = (world: Catalog) => {
       return parseHexRgbBytes(hex)!;
     }),
     flags: Object.freeze(records.map((r) => Object.freeze({ ...r.value.flags }))),
-    layers: Object.freeze(records.map((record) => Object.freeze(layerMetadata(record, indices)))),
-    emissiveLayers: emissionLayers(records),
   };
 };
 export const sourceTable = (world: Catalog) => {
@@ -177,17 +178,15 @@ export const buildSurfaceRegistry = (
     ids,
     records,
     draftSpec: table.draftSpec,
-    sourceSlots: () => ids.map(sourceTable(world).index),
+    sourceSlots: () => ids.map(table.index),
     spec,
-    remap: (slot: number) => resolveLayer(indices, sourceTable(world).id(slot)),
+    remap: (slot: number) => resolveLayer(indices, table.id(slot)),
     metadata: {
       cols: spec.cols,
       rows: spec.rows,
       tilePx,
       layerCount: ids.length,
-      layers: Object.freeze(records.map((record) => Object.freeze(layerMetadata(record, indices)))),
-      pomDepthM: records.map(({ recipe }) => recipe.value.relief),
-      emissiveLayers: emissionLayers(records),
+      ...projectMetadata(records, indices),
     },
   };
 };
