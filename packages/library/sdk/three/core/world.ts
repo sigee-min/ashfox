@@ -488,12 +488,19 @@ function createWorldHandle(
   };
 
   const wetQueryPosition = new THREE.Vector3();
+  const setLodAutoUpdate = (auto: boolean): void => {
+    root.traverse((obj) => {
+      if (!(obj instanceof THREE.LOD)) return;
+      obj.autoUpdate = auto;
+      if (!auto) obj.levels.forEach((lv, i) => void (lv.object.visible = i === 0));
+    });
+  };
   const handle: AshfoxWorldHandle = {
     id: manifest.id,
     manifest,
     root,
     horizon,
-    ...(canopy ? { canopy } : {}),
+    ...(canopy && { canopy }),
     get activeTimeStage() {
       return activeTime;
     },
@@ -527,14 +534,11 @@ function createWorldHandle(
       atmosphere?.dispose();
       atmosphere = undefined;
       water.setQuality(quality);
-      if (attached) {
-        attachAtmosphere(initRenderer, attachedCamera, atmosphereEnabled);
-      }
+      if (attached) attachAtmosphere(initRenderer, attachedCamera, atmosphereEnabled);
     },
     setTimeStage(stage) {
       const hit = activeWorldState()?.timeStages.find((s) => s.stage === stage);
-      if (!hit) return undefined;
-      if (activeTime === stage) return hit;
+      if (!hit || activeTime === stage) return hit;
       activeTime = stage;
       sunElevation.value = stage === 'night' ? 0 : floraSunDirUniform.value.y;
       lighting.setStage(stage);
@@ -547,8 +551,8 @@ function createWorldHandle(
       activeProfile = hit;
       weatherVfx.setProfile(hit);
       floraEnvironment.windSpeed = hit.windSpeed;
-      windVec.x = floraEnvironment.windSpeed * WEATHER_TUNING.windDirX;
-      windVec.z = floraEnvironment.windSpeed * WEATHER_TUNING.windDirZ;
+      windVec.x = hit.windSpeed * WEATHER_TUNING.windDirX;
+      windVec.z = hit.windSpeed * WEATHER_TUNING.windDirZ;
       atmosphere?.syncWetness();
       applyAtmo();
       syncWaterWetness();
@@ -570,24 +574,25 @@ function createWorldHandle(
       if (ENTITY_WORLD_OWNERS.has(entityRoot))
         throw new Error('Entity already has an owning world');
       ENTITY_WORLD_OWNERS.set(entityRoot, handle);
+      const detachEntity = (): void => {
+        dynamicEntities.delete(entityRoot);
+        if (ENTITY_WORLD_OWNERS.get(entityRoot) === handle) ENTITY_WORLD_OWNERS.delete(entityRoot);
+        atmosphere?.releaseRoot(entityRoot);
+      };
       try {
         prepareDynamicEntityWetExposure(entityRoot);
         dynamicEntities.add(entityRoot);
         atmosphere?.prepareRoot(entityRoot);
         syncDynamicEntityWetExposure(entityRoot, handle.queryWetExposureAt);
       } catch (err) {
-        ENTITY_WORLD_OWNERS.delete(entityRoot);
-        dynamicEntities.delete(entityRoot);
-        atmosphere?.releaseRoot(entityRoot);
+        detachEntity();
         throw err;
       }
       let unbound = false;
       return () => {
         if (unbound) return;
         unbound = true;
-        dynamicEntities.delete(entityRoot);
-        if (ENTITY_WORLD_OWNERS.get(entityRoot) === handle) ENTITY_WORLD_OWNERS.delete(entityRoot);
-        atmosphere?.releaseRoot(entityRoot);
+        detachEntity();
       };
     },
     getActiveNightLights: () =>
@@ -595,12 +600,10 @@ function createWorldHandle(
     getActiveSubterraneanLights: () => activeWorldState()?.subterraneanLights ?? [],
     setWaterMaterial: water.setCustomMaterial,
     updateWater,
-    updateFlora(dt) {
+    updateFlora: (dt) => {
       if (!disposed && dt > 0) floraTimeUniform.advance(dt);
     },
-    attachAtmosphere(renderer, camera) {
-      return attachAtmosphere(renderer, camera);
-    },
+    attachAtmosphere: (renderer, camera) => attachAtmosphere(renderer, camera),
     render: (camera) => {
       if (activeCamera) applyWorldLens(camera, activeCamera);
       if (initRenderer) beforeRenderHook(initRenderer, scene, camera);
@@ -610,23 +613,14 @@ function createWorldHandle(
       if (disposed) return;
       if (stillLodHeld) {
         stillLodHeld = false;
-        root.traverse((obj) => {
-          if (obj instanceof THREE.LOD) obj.autoUpdate = true;
-        });
+        setLodAutoUpdate(true);
       }
       syncFrameVisuals(dt, camera, false);
     },
     updateStill(camera, time = 1) {
       if (disposed) return;
       stillLodHeld = true;
-      root.traverse((obj) => {
-        if (obj instanceof THREE.LOD) {
-          obj.autoUpdate = false;
-          obj.levels.forEach((lv, i) => {
-            lv.object.visible = i === 0;
-          });
-        }
-      });
+      setLodAutoUpdate(false);
       water.time.value = 0;
       floraTimeUniform.value = 0;
       life.reset();

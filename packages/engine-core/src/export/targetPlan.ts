@@ -74,16 +74,18 @@ type TargetEntryFor<TTarget extends ExportPreset> = Extract<
   { target: TTarget }
 >;
 
-export const exportTargetDescriptorForPreset = <TTarget extends ExportPreset>(
-  preset: TTarget,
-): Readonly<{
+type ExportTargetDescriptor<TTarget extends ExportPreset> = Readonly<{
   readonly preset: TTarget;
   readonly target: Readonly<{
     readonly id: TargetEntryFor<TTarget>['profile']['id'];
     readonly version: string;
   }>;
   readonly artifact: TargetEntryFor<TTarget>['artifact'];
-}> => {
+}>;
+
+export const exportTargetDescriptorForPreset = <TTarget extends ExportPreset>(
+  preset: TTarget,
+): ExportTargetDescriptor<TTarget> => {
   const entry = findTarget(preset) as TargetEntryFor<TTarget> | undefined;
   if (!entry) {
     throw new ExportTargetContractError(
@@ -95,14 +97,7 @@ export const exportTargetDescriptorForPreset = <TTarget extends ExportPreset>(
     preset: entry.target,
     target: Object.freeze({ id: entry.profile.id, version: targetVersion(entry) }),
     artifact: entry.artifact,
-  } as Readonly<{
-    readonly preset: TTarget;
-    readonly target: Readonly<{
-      readonly id: TargetEntryFor<TTarget>['profile']['id'];
-      readonly version: string;
-    }>;
-    readonly artifact: TargetEntryFor<TTarget>['artifact'];
-  }>;
+  } as ExportTargetDescriptor<TTarget>;
 };
 
 export const exportPresetForProfile = (profile: ExportFormatProfile): ExportPreset => {
@@ -117,41 +112,33 @@ export const exportPresetForProfile = (profile: ExportFormatProfile): ExportPres
   return entry.target;
 };
 
+const INVALID_PRESET_MSG = 'Export files do not identify one current delivery preset.';
+
 export const assertExportBundleMatchesPreset = (
   requested: ExportPreset,
   bundle: ExportBundle,
 ): void => {
   const entry = findTargetById(bundle.target.id);
-  const bad = (path: string, message: string): never => {
+  const bad = (path: string, message = INVALID_PRESET_MSG): never => {
     throw new ExportTargetContractError(path, message);
   };
-  if (!entry)
-    bad('exportBundle.target.id', 'Export files do not identify one current delivery preset.');
+  if (!entry) bad('exportBundle.target.id');
   const { artifact } = entry!;
-  if (bundle.rootPath !== artifact.rootPath) {
-    bad('exportBundle.rootPath', 'Export files do not identify one current delivery preset.');
-  }
+  if (bundle.rootPath !== artifact.rootPath) bad('exportBundle.rootPath');
   const primary = bundle.files
     .map((file, index) => ({ file, index }))
     .filter(({ file }) => file.role === artifact.primaryRole);
-  if (primary.length !== 1) {
-    bad('exportBundle.files', 'Export files do not identify one current delivery preset.');
-  }
+  if (primary.length !== 1) bad('exportBundle.files');
   const { file, index } = primary[0]!;
   if (
     file.kind !== artifact.primaryKind ||
     file.contentType !== artifact.primaryContentType ||
     !file.path.endsWith(artifact.primarySuffix)
   ) {
-    bad(
-      `exportBundle.files[${index}]`,
-      'Export files do not identify one current delivery preset.',
-    );
+    bad(`exportBundle.files[${index}]`);
   }
-  if (bundle.target.version !== targetVersion(entry!)) {
+  if (bundle.target.version !== targetVersion(entry!))
     bad('exportBundle.target.version', 'Emitted target version is not current.');
-  }
-  if (entry!.target !== requested) {
+  if (entry!.target !== requested)
     bad('exportBundle.files', `Requested ${requested} but emitted ${entry!.target}.`);
-  }
 };

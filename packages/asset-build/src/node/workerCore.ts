@@ -42,46 +42,28 @@ export type BuildSoundTaskInput = {
   | { readonly auditTarget: null; readonly variantId?: string }
 );
 
-export type NonWorldWorkerTaskInput =
-  | BuildSoundTaskInput
-  | {
-      readonly kind: 'check-entry';
-      readonly configuration: string;
-      readonly files: readonly DirectoryFile[];
-      readonly settings?: AshfoxSettingsOverride;
-    }
-  | {
-      readonly kind: 'build-sprite';
-      readonly configuration: string;
-      readonly files: readonly DirectoryFile[];
-      readonly targets: readonly TargetExportSpec[];
-      readonly settings?: AshfoxSettingsOverride;
-    }
-  | {
-      readonly kind: 'build-structure';
-      readonly configuration: string;
-      readonly files: readonly DirectoryFile[];
-      readonly targets: readonly TargetExportSpec[];
-    }
-  | {
-      readonly kind: 'build-model';
-      readonly configuration: string;
-      readonly files: readonly DirectoryFile[];
-      readonly targets: readonly TargetExportSpec[];
-      readonly damageState?: ModelDamageStateMeta;
-    }
-  | {
-      readonly kind: 'build-vfx';
-      readonly configuration: string;
-      readonly files: readonly DirectoryFile[];
-      readonly targets: readonly TargetExportSpec[];
-    };
-
-export interface BuildWorldTaskInput {
-  readonly kind: 'build-world';
+interface SnapshotTaskBase {
   readonly configuration: string;
   readonly files: readonly DirectoryFile[];
+}
+
+interface TargetTaskBase extends SnapshotTaskBase {
   readonly targets: readonly TargetExportSpec[];
+}
+
+export type NonWorldWorkerTaskInput =
+  | BuildSoundTaskInput
+  | (SnapshotTaskBase & {
+      readonly kind: 'check-entry';
+      readonly settings?: AshfoxSettingsOverride;
+    })
+  | (TargetTaskBase & { readonly kind: 'build-sprite'; readonly settings?: AshfoxSettingsOverride })
+  | (TargetTaskBase & { readonly kind: 'build-structure' })
+  | (TargetTaskBase & { readonly kind: 'build-model'; readonly damageState?: ModelDamageStateMeta })
+  | (TargetTaskBase & { readonly kind: 'build-vfx' });
+
+export interface BuildWorldTaskInput extends TargetTaskBase {
+  readonly kind: 'build-world';
   readonly settings?: AshfoxSettingsOverride;
   readonly chunkWorkers?: number;
 }

@@ -140,50 +140,26 @@ const buildEntryTask = (
   settings?: AshfoxSettingsOverride,
   chunkWorkers?: number,
 ): EntryWorkerTaskInput => {
-  if (targets.length === 0) {
-    return {
-      kind: 'check-entry',
-      configuration: entry.subConfigJson,
-      files: entry.files,
-      ...(settings ? { settings } : {}),
-    };
-  }
-  if (entry.kind === 'sprite') {
-    return {
-      kind: 'build-sprite',
-      configuration: entry.subConfigJson,
-      files: entry.files,
-      targets,
-      ...(settings ? { settings } : {}),
-    };
-  }
-  if (entry.kind === 'structure') {
-    return {
-      kind: 'build-structure',
-      configuration: entry.subConfigJson,
-      files: entry.files,
-      targets,
-    };
-  }
-  if (entry.kind === 'vfx') {
-    return { kind: 'build-vfx', configuration: entry.subConfigJson, files: entry.files, targets };
-  }
+  const base = { configuration: entry.subConfigJson, files: entry.files };
+  if (targets.length === 0) return { kind: 'check-entry', ...base, ...(settings && { settings }) };
+  if (entry.kind === 'sprite')
+    return { kind: 'build-sprite', ...base, targets, ...(settings && { settings }) };
+  if (entry.kind === 'structure') return { kind: 'build-structure', ...base, targets };
+  if (entry.kind === 'vfx') return { kind: 'build-vfx', ...base, targets };
   if (entry.kind === 'world') {
     return {
       kind: 'build-world',
-      configuration: entry.subConfigJson,
-      files: entry.files,
+      ...base,
       targets,
-      ...(settings ? { settings } : {}),
-      ...(chunkWorkers !== undefined ? { chunkWorkers } : {}),
+      ...(settings && { settings }),
+      ...(chunkWorkers !== undefined && { chunkWorkers }),
     };
   }
   return {
     kind: 'build-model',
-    configuration: entry.subConfigJson,
-    files: entry.files,
+    ...base,
     targets,
-    ...(entry.damageState ? { damageState: entry.damageState } : {}),
+    ...(entry.damageState && { damageState: entry.damageState }),
   };
 };
 

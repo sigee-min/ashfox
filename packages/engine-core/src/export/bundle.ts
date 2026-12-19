@@ -95,16 +95,17 @@ export const encodeOwnedGlb = (
   file: Pick<BinaryExportFile, 'path' | 'role' | 'contentType'>,
   compiled: CompiledGltf,
 ): OwnedExportFile & { digest(): string } => {
-  const data = buildGlb(compiled.document, compiled.binary);
-  const owned: OwnedExportFile & { digest(): string } = Object.freeze({
-    kind: 'owned',
-    path: file.path,
-    role: file.role,
-    contentType: file.contentType,
-    textureBinding: null,
-    digest: () => sha256ByteDigest(requireOwnedBytes(owned)),
-  });
-  ownedBinaryBuffers.set(owned, data);
+  const owned = registerOwned(
+    {
+      kind: 'owned',
+      path: file.path,
+      role: file.role,
+      contentType: file.contentType,
+      textureBinding: null,
+      digest: () => sha256ByteDigest(requireOwnedBytes(owned)),
+    },
+    buildGlb(compiled.document, compiled.binary),
+  ) as OwnedExportFile & { digest(): string };
   return owned;
 };
 
@@ -397,30 +398,21 @@ const emittedFileLineage = (file: ExportFile) => {
 const snapshotExportFile = (file: ExportContentFile, path: string): ExportFile => {
   if (file.kind === 'owned') return takeOwnedFile(file);
   if (file.kind === 'binary') {
-    return Object.freeze({
-      kind: file.kind,
-      role: file.role,
-      path,
-      contentType: file.contentType,
-      data: new Uint8Array(file.data),
-    });
+    const { kind, role, contentType } = file;
+    return Object.freeze({ kind, role, path, contentType, data: new Uint8Array(file.data) });
   }
   if (file.kind === 'blob-copy') {
+    const { kind, role, contentType } = file;
     return Object.freeze({
-      kind: file.kind,
-      role: file.role,
+      kind,
+      role,
       path,
-      contentType: file.contentType,
+      contentType,
       source: Object.freeze({ ...file.source }),
     });
   }
-  return Object.freeze({
-    kind: file.kind,
-    role: file.role,
-    path,
-    contentType: file.contentType,
-    text: file.text,
-  });
+  const { kind, role, contentType, text } = file;
+  return Object.freeze({ kind, role, path, contentType, text });
 };
 
 const bindTexturePath = (
