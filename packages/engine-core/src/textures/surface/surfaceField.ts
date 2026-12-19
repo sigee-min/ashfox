@@ -310,6 +310,8 @@ const validateLayer = (layer: Layer): void => {
     throw new RangeError(`${layer.kernel} requires positive finite scale`);
   if (!Number.isFinite(layer.width) || layer.width < 0)
     throw new RangeError(`${layer.kernel} requires non-negative finite width`);
+  if (!Number.isFinite(layer.amount) || layer.amount < 0 || layer.amount > 1)
+    throw new RangeError(`${layer.kernel} requires finite amount in [0, 1]`);
   if (layer.kernel === 'bricks' && layer.rows !== undefined) {
     if (!Number.isFinite(layer.rows) || layer.rows <= 0)
       throw new RangeError('bricks requires positive finite rows');
