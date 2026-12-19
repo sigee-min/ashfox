@@ -4,9 +4,8 @@ import type { HooksDocument } from '../../hooks/contract';
 import { type IntVec2 } from '../../project/structure/contract';
 import { formatBlockState, parseBlockState } from '../../project/structure/state';
 import type { StructureGrid } from '../../compiler/structure/contract';
-import { collectJigsawEntities, type JigsawBlockEntity } from './jigsaw';
 import { javaBlockState } from './block';
-import { toBlockState } from '../../project/structure/block';
+import { toBlockState, type BlockState } from '../../project/structure/block';
 import type { BlockCatalog } from '../../compiler/structure/tiles';
 import { worldBlockHash } from '../../math/blockHash';
 import type { TreeLimb } from '../../compiler/structure/tree/limbSample';
@@ -315,6 +314,21 @@ const rasterizeLobeForNbt = (
   }
 };
 
+interface JigsawBlockEntity {
+  readonly stateString: string;
+  readonly id: 'minecraft:jigsaw';
+  readonly name: string;
+  readonly target: string;
+  readonly pool: string;
+  readonly finalState: BlockState;
+  readonly joint: 'rollable' | 'aligned';
+}
+
+const resourceLocation = (raw: string): string => {
+  const clean = raw.toLowerCase().replace(/[^a-z0-9_.:/-]/gu, '_');
+  return clean.includes(':') ? clean : `ashfox:${clean}`;
+};
+
 const collectOverrides = (
   grid: StructureGrid,
   blocks: BlockCatalog,
@@ -323,7 +337,6 @@ const collectOverrides = (
   readonly overrides: ReadonlyMap<number, string>;
   readonly jigsaws: ReadonlyMap<number, JigsawBlockEntity>;
 } => {
-  const [w, , d] = grid.size;
   const overrides = new Map<number, string>();
   const jigsaws = new Map<number, JigsawBlockEntity>();
   if (grid.treeHierarchy) {
@@ -348,11 +361,26 @@ const collectOverrides = (
       overrides.set(idx, resolved);
     }
   }
-  for (const entity of collectJigsawEntities(grid).values()) {
-    const [x, y, z] = entity.pos;
-    const idx = (y * d + z) * w + x;
-    overrides.set(idx, entity.stateString);
-    jigsaws.set(idx, entity);
+  for (const socket of grid.sockets) {
+    const idx = inBounds(
+      grid.size,
+      Math.floor(socket.position[0]),
+      Math.floor(socket.position[1]),
+      Math.floor(socket.position[2]),
+    );
+    if (idx < 0) continue;
+    const stateString = `minecraft:jigsaw[orientation=${socket.normal}_up]`;
+    overrides.set(idx, stateString);
+    jigsaws.set(idx, {
+      stateString,
+      id: 'minecraft:jigsaw',
+      name: resourceLocation(socket.id),
+      target: socket.target ? resourceLocation(socket.target) : 'minecraft:empty',
+      pool: socket.pool ? resourceLocation(socket.pool) : 'minecraft:empty',
+      finalState: grid.states[Math.max(0, grid.voxels[idx]!)]!,
+      joint:
+        socket.schema === 'std.road' || socket.schema === 'std.courtyard' ? 'rollable' : 'aligned',
+    });
   }
   for (const anchor of hooks?.anchors ?? []) {
     if (!anchor.mcBlock) continue;

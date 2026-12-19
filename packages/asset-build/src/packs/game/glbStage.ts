@@ -1,9 +1,46 @@
+import { compareText } from '@ashfox/internal-contracts';
 import type { Artifact } from '../../bundle/contract';
+import { digest } from '../../shared/digest';
 import type { GameGlbStageResult } from './contract';
-import { parseGlb } from './glbCodec';
-import { deduplicateParsedGlbTextures } from './sharedTextures';
+import { parseGlb, relativePackUri } from './glbCodec';
+import { embeddedPngBytes, rangeKey } from './glbView';
 import { packSharedWorldPropAtlasInPlace } from './worldAtlas';
 import { finalizeGlbTarget, type PropRewriteTarget } from './worldRewrite';
+
+const deduplicateParsedGlbTextures = (
+  targets: readonly PropRewriteTarget[],
+  enabled = true,
+): readonly Artifact[] => {
+  if (!enabled || targets.length < 2) return [];
+  const sharedByPath = new Map<string, Uint8Array>();
+  for (const target of targets) {
+    const { gltf, binChunk } = target;
+    if (!gltf.images?.length || !gltf.bufferViews?.length) continue;
+    const paths = new Map<string, string>();
+    let changed = false;
+    gltf.images = gltf.images.map((img) => {
+      const bytes = embeddedPngBytes(img, gltf.bufferViews, binChunk);
+      if (!bytes) return img;
+      const key = rangeKey(bytes);
+      let texPath = paths.get(key);
+      if (!texPath) {
+        texPath = `textures/${digest(bytes).slice(0, 12)}.png`;
+        paths.set(key, texPath);
+        if (!sharedByPath.has(texPath)) sharedByPath.set(texPath, new Uint8Array(bytes));
+      }
+      changed = true;
+      return {
+        uri: relativePackUri(target.path, texPath),
+        mimeType: 'image/png',
+        ...(img.name ? { name: img.name } : {}),
+      };
+    });
+    if (changed) target.dirty = true;
+  }
+  return [...sharedByPath.entries()]
+    .sort(([a], [b]) => compareText(a, b))
+    .map(([path, bytes]) => ({ path, bytes }));
+};
 
 const parseGlbStageTargets = (
   files: readonly Artifact[],

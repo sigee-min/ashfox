@@ -1,3 +1,4 @@
+import { compareText } from '@ashfox/internal-contracts';
 import { add3 } from '../../math/vec3';
 import {
   CUBE_FACE_DIRECTIONS,
@@ -13,11 +14,51 @@ import {
   canonicalMinecraftRotation,
 } from '../../model';
 import { cubeGeometryPivot, cubeGeometryRotation, cubeUnrotatedBounds } from '../../model';
+import { effectivelyVisibleSceneNodeIds } from '../../sceneVisibility';
 import { compileOpaqueCubeFaceOcclusion, type CubeFaceOcclusion } from '../occlusion/cube';
-import { buildVisibleChildIndex, type VisibleChildIndex } from './childIndex';
 import { canonicalPlaneTextureUvTransform } from '../../model/planeUv';
 import { lowerCanonicalPlane } from './plane';
 import { computeMinecraftVisibleBounds } from './visibleBounds';
+
+interface VisibleChildren {
+  readonly cubes: CubeNode[];
+  readonly planes: PlaneNode[];
+  readonly locators: LocatorNode[];
+}
+
+interface VisibleChildIndex {
+  readonly bones: readonly BoneNode[];
+  readonly childrenOf: (parentId: string | null) => VisibleChildren;
+}
+
+const NO_CHILDREN: VisibleChildren = { cubes: [], planes: [], locators: [] };
+
+const buildVisibleChildIndex = (document: ProjectDocument): VisibleChildIndex => {
+  const visibleNodeIds = effectivelyVisibleSceneNodeIds(document);
+  const bones: BoneNode[] = [];
+  const byParent = new Map<string | null, VisibleChildren>();
+  for (const node of Object.values(document.scene.nodes)) {
+    if (!visibleNodeIds.has(node.id)) continue;
+    if (node.kind === 'bone') {
+      bones.push(node);
+    } else if (node.kind === 'cube' || node.kind === 'plane' || node.kind === 'locator') {
+      let children = byParent.get(node.parentId);
+      if (!children)
+        byParent.set(node.parentId, (children = { cubes: [], planes: [], locators: [] }));
+      if (node.kind === 'cube') children.cubes.push(node);
+      else if (node.kind === 'plane') children.planes.push(node);
+      else children.locators.push(node);
+    }
+  }
+  const byId = (a: { readonly id: string }, b: { readonly id: string }) => compareText(a.id, b.id);
+  bones.sort(byId);
+  for (const children of byParent.values()) {
+    children.cubes.sort(byId);
+    children.planes.sort(byId);
+    children.locators.sort(byId);
+  }
+  return { bones, childrenOf: (parentId) => byParent.get(parentId) ?? NO_CHILDREN };
+};
 
 interface MinecraftGeometryFaceUv {
   uv: [number, number];

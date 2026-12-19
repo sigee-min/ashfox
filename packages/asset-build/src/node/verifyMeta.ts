@@ -15,8 +15,63 @@ import {
   type MetadataByKind,
   type FailureDiagnostic,
 } from '../bundle/contract';
-import { verifyPerformanceMetrics } from './perfRead';
+import type { GlbPerformanceMetrics } from '@ashfox/engine-core/exports/nonWorld';
+import { readClosedRecord } from '../packs/game/read';
 import { fail, record } from './verifyIo';
+
+const PERF_KEYS = [
+  'glbBytes',
+  'drawCalls',
+  'triangles',
+  'lod1Triangles',
+  'lod2Triangles',
+  'lod2DrawCalls',
+  'hasLod1',
+  'hasLod2',
+  'skinned',
+  'textureCount',
+  'materialCount',
+  'samplerCount',
+  'estimatedVramBytes',
+  'unquantizedPrimitives',
+  'extensionsUsed',
+] as const;
+
+const verifyPerformanceMetrics = (value: unknown): GlbPerformanceMetrics => {
+  const failPerf = (message: string): never => {
+    throw new BuildFailure('output.integrity', message, 3);
+  };
+  const r = readClosedRecord(value, PERF_KEYS, failPerf);
+  const reqInt = (v: unknown): number => {
+    if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0)
+      failPerf('Invalid performance metadata');
+    return v as number;
+  };
+  const reqBool = (v: unknown): boolean => {
+    if (typeof v !== 'boolean') failPerf('Invalid performance metadata');
+    return v as boolean;
+  };
+  if (!Array.isArray(r.extensionsUsed) || r.extensionsUsed.some((e) => typeof e !== 'string')) {
+    failPerf('Invalid performance metadata');
+  }
+  return {
+    glbBytes: reqInt(r.glbBytes),
+    drawCalls: reqInt(r.drawCalls),
+    triangles: reqInt(r.triangles),
+    lod1Triangles: reqInt(r.lod1Triangles),
+    lod2Triangles: reqInt(r.lod2Triangles),
+    lod2DrawCalls: reqInt(r.lod2DrawCalls),
+    hasLod1: reqBool(r.hasLod1),
+    hasLod2: reqBool(r.hasLod2),
+    skinned: reqBool(r.skinned),
+    textureCount: reqInt(r.textureCount),
+    materialCount: reqInt(r.materialCount),
+    samplerCount: reqInt(r.samplerCount),
+    estimatedVramBytes: reqInt(r.estimatedVramBytes),
+    unquantizedPrimitives: reqInt(r.unquantizedPrimitives),
+    extensionsUsed: r.extensionsUsed as string[],
+  };
+};
 
 const isArchiveField = (archive: unknown): archive is string | null =>
   archive === null || (isDeliveryPath(archive) && archive.endsWith('.zip'));

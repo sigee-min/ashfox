@@ -13,12 +13,13 @@ import { finalizeGlbSync } from '../mesh/glb';
 import { isMeshoptEncoderReady } from '../mesh/meshopt';
 import { compileQuantizedGltfPrimitive } from '../mesh/primitive';
 import { decodeDraftSurface } from './worldTerrainAo';
+import { columnGridIndex } from '../../../../compiler/world/columnTop';
+import { parseHexRgbBytes } from '../../../../textures/color';
 import { sourceTable } from './surfaceRegistry';
 
 import { chunkLodBlockSizes } from './worldBorder';
 import { type GreedyMeshBuffers } from './worldBuffer';
 import { appendOceanExtension } from './worldOceanMesh';
-import { applyHorizonMountainTones } from './worldHorizonTone';
 import { appendOuterHorizonRings } from './worldLodRing';
 import { buildVoxelRegionMesh } from './worldMesh';
 import { buildTowerProxyMesh, compileTowerProxy, type TowerProxyGltf } from './worldTowerProxy';
@@ -275,6 +276,53 @@ const compileHorizonWater = (
     ? compileWaterBodyPrimitives(writer, slices, indices, waterBounds, materials, new Map())
     : [];
   return { water, waterBounds, materials, primitives };
+};
+
+const applyHorizonMountainTones = (
+  product: WorldProduct,
+  mesh: HorizonMesh,
+  palette: HorizonPalette,
+): void => {
+  const hf = product.heightfield;
+  const { size, seaLevel } = hf;
+  const half = size * 0.5;
+  const natural = sourceTable(product).horizon;
+  const rock = palette.addColor([94, 103, 112]);
+  const frost = palette.addColor([159, 171, 182]);
+  const horizon = hf.biomeProfiles.map((b) =>
+    b.climate ? palette.addColor(parseHexRgbBytes(b.horizon)!) : undefined,
+  );
+  const { positions, normals, entries, indices } = mesh;
+  const origIndexCount = indices.length;
+  for (let t = 0; t + 2 < origIndexCount; t += 3) {
+    const a0 = indices[t]!;
+    const quad =
+      t + 5 < origIndexCount &&
+      indices[t + 1] === a0 + 1 &&
+      indices[t + 2] === a0 + 2 &&
+      indices[t + 3] === a0 &&
+      indices[t + 4] === a0 + 2 &&
+      indices[t + 5] === a0 + 3;
+    const face = quad
+      ? [a0, indices[t + 1]!, indices[t + 2]!, a0 + 3]
+      : [a0, indices[t + 1]!, indices[t + 2]!];
+    if (natural.has(entries[a0]!)) {
+      const s = 1 / face.length;
+      const cx = face.reduce((acc, idx) => acc + positions[idx * 3]!, 0) * s;
+      const cy = face.reduce((acc, idx) => acc + positions[idx * 3 + 1]!, 0) * s;
+      const cz = face.reduce((acc, idx) => acc + positions[idx * 3 + 2]!, 0) * s;
+      if (
+        (Math.abs(cx) >= half - 0.5 || Math.abs(cz) >= half - 0.5 || cy - seaLevel >= 32) &&
+        cy - seaLevel > 2.5
+      ) {
+        const tone =
+          horizon[hf.biomes[columnGridIndex(hf, cx, cz)]!] ??
+          (cy - seaLevel > 76 && normals[a0 * 3 + 1]! > 0.55 ? frost : rock);
+        for (const idx of face) entries[idx] = tone;
+      }
+    }
+    if (quad) t += 3;
+  }
 };
 
 /**

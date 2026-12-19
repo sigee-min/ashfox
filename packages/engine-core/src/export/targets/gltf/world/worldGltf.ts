@@ -22,10 +22,76 @@ import { prepareSingleChunkGlb, encodeChunkDraft } from './worldChunkGlb';
 import type { ChunkTerrainSeal } from './worldSeal';
 import { buildChunkBoxColliders } from './worldColliders';
 import { buildWorldHorizonGlb } from './worldHorizon';
-import { encodeChunkSubBin } from './worldSubSidecar';
+import { subResolution } from '../../../../project/world/limits';
+import { computePointSkyAccess } from './worldSkyLight';
+import { collectMergedCaveAndBasementIntervals } from './worldSubCuts';
+import { subterraneanIndex } from './worldSubIndex';
 import { collectInstancedProps } from './worldScatterBatch';
 import { chunkStandingProps, getExactChunkScatters } from './worldTreeIndex';
 import { worldChunkFile } from '../../../../../../../packages/library/sdk/spec/worldManifest';
+
+const encodeChunkSubBin = (
+  product: WorldProduct,
+  originX: number,
+  originZ: number,
+): { readonly subRes: number; readonly spanCount: number; readonly bytes: Uint8Array } | null => {
+  const { chunkQuads, chunkSize } = product.heightfield;
+  const subRes = subResolution(chunkQuads);
+  const sub = subterraneanIndex(product);
+  if (
+    !sub.hasCutsIn({
+      minX: originX,
+      maxX: originX + chunkSize,
+      minZ: originZ,
+      maxZ: originZ + chunkSize,
+    })
+  )
+    return null;
+  const step = chunkSize / subRes;
+  const spans: {
+    cellIdx: number;
+    flags: number;
+    skyAccess: number;
+    floorY: number;
+    ceilingY: number;
+  }[] = [];
+  for (let lz = 0; lz < subRes; lz += 1) {
+    const wz = originZ + (lz + 0.5) * step;
+    for (let lx = 0; lx < subRes; lx += 1) {
+      const wx = originX + (lx + 0.5) * step;
+      const cuts = collectMergedCaveAndBasementIntervals(product, wx, wz, 1);
+      if (!cuts.length) continue;
+      const flags = sub.subFlagsAt(wx, wz);
+      for (const [floorY, ceilingY] of cuts) {
+        if (ceilingY - floorY < 1.8) continue;
+        spans.push({
+          cellIdx: lz * subRes + lx,
+          flags,
+          skyAccess: computePointSkyAccess(product, wx, floorY + 0.5, wz, true),
+          floorY,
+          ceilingY,
+        });
+      }
+    }
+  }
+  if (!spans.length) return null;
+  const bytes = new Uint8Array(12 + spans.length * 12);
+  const view = new DataView(bytes.buffer);
+  bytes.set([65, 83, 85, 66], 0);
+  view.setUint16(4, 1, true);
+  view.setUint16(6, subRes, true);
+  view.setUint32(8, spans.length, true);
+  for (let i = 0; i < spans.length; i += 1) {
+    const sp = spans[i]!;
+    const off = 12 + i * 12;
+    view.setUint16(off, sp.cellIdx, true);
+    view.setUint8(off + 2, sp.flags);
+    view.setUint8(off + 3, Math.round(sp.skyAccess * 255));
+    view.setFloat32(off + 4, sp.floorY, true);
+    view.setFloat32(off + 8, sp.ceilingY, true);
+  }
+  return { subRes, spanCount: spans.length, bytes };
+};
 
 export interface WorldChunkArtifact {
   readonly cx: number;

@@ -1,7 +1,15 @@
 import { WATER_UV_METRES } from './waterUv';
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import { pushQuadDepth, type GreedyMeshBuffers } from './worldBuffer';
-import { emitSubterraneanWater } from './worldSubWater';
+import {
+  packWaterDepth,
+  pushQuadCascade,
+  pushQuadDepth,
+  pushQuadFlat,
+  type GreedyMeshBuffers,
+} from './worldBuffer';
+import { computePointSkyAccess } from './worldSkyLight';
+import { visitCutsAtPoint } from './worldSubCuts';
+import { subterraneanIndex } from './worldSubIndex';
 import { baseWaterColumns, type RegionDownsample } from './worldPyramid';
 import { RISER_DIRS, type RiserDir } from './worldRisers';
 import type { PointExposureSampler } from './worldSkyExposure';
@@ -31,6 +39,77 @@ import {
   type RiserCornerAttrs,
 } from './worldWaterFlow';
 import { waterRiserCorners } from './worldWaterHalo';
+
+const emitSubterraneanWater = (
+  grid: Pick<WaterGrid, 'product' | 'originX' | 'originZ' | 'n' | 'stepM'>,
+  buf: GreedyMeshBuffers,
+): void => {
+  if (!buf.skyAccess || !subterraneanIndex(grid.product).hasWater) return;
+  const cells: { wy: number; depth: number; sky: number; lx: number; lz: number }[] = [];
+  for (let lz = 0; lz < grid.n; lz += 1) {
+    const wz = grid.originZ + (lz + 0.5) * grid.stepM;
+    for (let lx = 0; lx < grid.n; lx += 1) {
+      const wx = grid.originX + (lx + 0.5) * grid.stepM;
+      let best = Infinity;
+      let wl: number | undefined;
+      let floor = 0;
+      let ceiling = 0;
+      visitCutsAtPoint(grid.product, wx, wz, grid.stepM, (cut, owner) => {
+        if (best < 0) return;
+        if (owner.kind === 'chamber') {
+          best = -1;
+          wl = owner.chamber.waterLevel;
+        } else {
+          const da = (wx - owner.a.center[0]) ** 2 + (wz - owner.a.center[2]) ** 2;
+          const db = (wx - owner.b.center[0]) ** 2 + (wz - owner.b.center[2]) ** 2;
+          const distance = Math.min(da, db);
+          const local = da <= db ? owner.a : owner.b;
+          if (distance >= best || distance > (local.radius + 0.5) ** 2) return;
+          best = distance;
+          wl = local.waterLevel;
+        }
+        floor = cut.floorY;
+        ceiling = cut.ceilingY;
+      });
+      if (wl === undefined || wl - floor <= 0.05 || wl >= ceiling - 0.5) continue;
+      cells.push({
+        wy: wl,
+        depth: wl - floor,
+        sky: computePointSkyAccess(grid.product, wx, wl, wz, true),
+        lx,
+        lz,
+      });
+    }
+  }
+  if (!cells.length) return;
+  while (buf.skyAccess.length < buf.positions.length / 3) buf.skyAccess.push(1.0);
+  for (const w of cells) {
+    const x0 = grid.originX + w.lx * grid.stepM;
+    const z0 = grid.originZ + w.lz * grid.stepM;
+    const x1 = x0 + grid.stepM;
+    const z1 = z0 + grid.stepM;
+    pushQuadFlat(
+      buf,
+      [x0, w.wy, z0, x0, w.wy, z1, x1, w.wy, z1, x1, w.wy, z0],
+      [0, 1, 0],
+      [
+        x0 / WATER_UV_METRES,
+        z0 / WATER_UV_METRES,
+        x0 / WATER_UV_METRES,
+        z1 / WATER_UV_METRES,
+        x1 / WATER_UV_METRES,
+        z1 / WATER_UV_METRES,
+        x1 / WATER_UV_METRES,
+        z0 / WATER_UV_METRES,
+      ],
+    );
+    buf.uv1?.push(0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05);
+    const packedD = packWaterDepth(w.depth, 0);
+    pushQuadDepth(buf, packedD, packedD, packedD, packedD);
+    pushQuadCascade(buf, [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]);
+    buf.skyAccess.push(w.sky, w.sky, w.sky, w.sky);
+  }
+};
 
 interface CascadeEdgeDrop {
   readonly hiA: number;

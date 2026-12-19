@@ -15,9 +15,95 @@ import {
 } from '../../../../animation/numericChannel';
 import { assertValidatedExportTargetDocument } from '../../../targetValidate';
 import { GltfBinaryWriter } from '../mesh/binary';
-import { isRestStatic } from './animDecimate';
-import { optimizeGltfAnimationSamples, type GltfAnimationSamples } from './samples';
+import { ProjectExportError } from '../../../contract';
+import {
+  alignQuatSequence,
+  decimateLinearSamples,
+  isRestStatic,
+  type DecimationDiagnosticContext,
+} from './animDecimate';
 import type { GltfAnimation } from '../contract';
+
+interface GltfAnimationSamples {
+  times: readonly number[];
+  values: readonly number[];
+  componentCount: 3 | 4;
+  interpolation: 'LINEAR' | 'STEP';
+}
+
+const sampleValue = (samples: GltfAnimationSamples, index: number): number[] =>
+  samples.values.slice(index * samples.componentCount, (index + 1) * samples.componentCount);
+
+const optimizeGltfAnimationSamples = (
+  channel: TransformChannel,
+  samples: GltfAnimationSamples,
+  context?: DecimationDiagnosticContext,
+): GltfAnimationSamples => {
+  if (samples.times.length * samples.componentCount !== samples.values.length) {
+    throw new Error('glTF animation sample arrays do not have matching sizes.');
+  }
+  const retained =
+    samples.interpolation === 'STEP'
+      ? (() => {
+          const last = samples.times.length - 1;
+          if (last <= 1) return samples.times.map((_, index) => index);
+          const out = [0];
+          for (let i = 1; i < last; i += 1) {
+            if (
+              !sampleValue(samples, i - 1).every(
+                (v, c) => Math.fround(v) === Math.fround(sampleValue(samples, i)[c]),
+              )
+            )
+              out.push(i);
+          }
+          out.push(last);
+          return out;
+        })()
+      : decimateLinearSamples(
+          channel.property,
+          {
+            ...samples,
+            anchors: isMixedStepLinearChannel(channel)
+              ? gltfMixedStepTransitions(channel).flatMap(({ preTime, jumpTime }) =>
+                  [preTime, jumpTime].map((t) => {
+                    const idx = samples.times.indexOf(t);
+                    if (idx < 0)
+                      throw new Error(
+                        `Mixed STEP/LINEAR glTF transition time ${t} is missing from its samples.`,
+                      );
+                    return idx;
+                  }),
+                )
+              : [],
+          },
+          undefined,
+          context,
+        );
+  const times = retained.map((index) => samples.times[index]!);
+  if (samples.interpolation === 'STEP') {
+    for (let i = 1; i < times.length; i += 1) {
+      if (Math.fround(times[i]!) <= Math.fround(times[i - 1]!)) {
+        throw new ProjectExportError('glTF STEP animation timestamp collision.', [
+          {
+            code: 'animation.key_order',
+            severity: 'error',
+            path: context?.path ?? `animations.channels.${channel.id}`,
+            message: `Retained glTF STEP timestamps [${times[i - 1]!}, ${times[i]!}] are not strictly increasing in Float32.`,
+            fix: 'Separate retained STEP key times so adjacent timestamps remain distinct in IEEE-754 Float32.',
+            ...(context?.clipId !== undefined ? { clipIds: [context.clipId] } : {}),
+            ...(context?.entityId !== undefined ? { entityIds: [context.entityId] } : {}),
+          },
+        ]);
+      }
+    }
+  }
+  const values = retained.flatMap((index) => sampleValue(samples, index));
+  return {
+    ...samples,
+    times,
+    values: channel.property === 'rotation' ? alignQuatSequence(values) : values,
+  };
+};
 
 interface SampledChannel {
   times: number[];

@@ -1,5 +1,10 @@
 import { clamp01 } from '@ashfox/internal-contracts';
-import { mulQuat, quatFromAxisAngle, quatFromEulerXyzDeg } from '../../../../animation/quat';
+import {
+  mulQuat,
+  quatFromAxisAngle,
+  quatFromEulerXyzDeg,
+  slerpQuat,
+} from '../../../../animation/quat';
 import { resolveTextureFilter } from '../../../../model/textureFilter';
 import { srgbFromHex, toLinear } from '../../../../textures/colorSpace';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
@@ -34,7 +39,44 @@ import {
 } from '../mesh/binary';
 import { finalizeGlbSync } from '../mesh/glb';
 import { isMeshoptEncoderReady } from '../mesh/meshopt';
-import { clipTrackToClipStart } from './clipStart';
+
+const clipTrackToClipStart = (
+  times: readonly number[],
+  values: readonly number[],
+  componentCount: 3 | 4,
+  interpolation: 'LINEAR' | 'STEP',
+  rotation: boolean,
+): { readonly times: readonly number[]; readonly values: readonly number[] } => {
+  if (times.length === 0 || times[0]! >= 0) return { times, values };
+  const keys = times.map((_, i) => values.slice(i * componentCount, (i + 1) * componentCount));
+  let atZero: readonly number[] = keys[0]!;
+  if (times[0]! < 0) {
+    atZero = keys[keys.length - 1]!;
+    for (let i = 0; i < times.length - 1; i += 1) {
+      const [t0, t1] = [times[i]!, times[i + 1]!];
+      if (t1 <= 0) continue;
+      const [a, b] = [keys[i]!, keys[i + 1]!];
+      if (interpolation === 'STEP' || t1 <= t0) atZero = a;
+      else {
+        const u = -t0 / (t1 - t0);
+        atZero = rotation
+          ? slerpQuat(
+              a as [number, number, number, number],
+              b as [number, number, number, number],
+              u,
+            )
+          : a.map((v, c) => v + (b[c]! - v) * u);
+      }
+      break;
+    }
+  }
+  const first = times.findIndex((t) => t > 0);
+  const tail = first < 0 ? [] : times.slice(first).map((t, i) => [t, i + first] as const);
+  return {
+    times: [0, ...tail.map(([t]) => t)],
+    values: [...atZero, ...tail.flatMap(([, i]) => keys[i]!)],
+  };
+};
 
 interface VfxGlbState {
   readonly writer: GltfBinaryWriter;

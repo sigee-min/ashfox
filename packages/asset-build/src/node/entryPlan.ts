@@ -6,6 +6,8 @@ import {
   readDirectoryWorkspace,
   resolveSettings,
   type AshfoxSettings,
+  isStdLibraryLogicalPath,
+  summarizeSourceModularity,
   supportsDeliveryFormat,
   workspaceEntryDeclarations,
   type DirectoryFile,
@@ -13,6 +15,7 @@ import {
   type HookSchemaDecl,
   type ModelDamageStateMeta,
   type SdkTarget,
+  type SourceModularitySummary,
   type WorkspaceEntrySelector,
 } from '@ashfox/engine-core/exports/nonWorld';
 import { compareText } from '@ashfox/internal-contracts';
@@ -23,7 +26,6 @@ import { cacheJson } from './cacheSchema';
 import { cacheShape } from './cacheShape';
 import { readCacheJson, writeCacheJson, type DiskCacheContext } from './diskCache';
 import { createHookSourceCache, type HookSourceCache } from './hookCache';
-import { checkModularityIncremental } from './modCache';
 import {
   assertWorkspaceLayout,
   buildSubConfigJson,
@@ -37,6 +39,44 @@ import {
   type VariantEntrySlice,
 } from './planLayout';
 import { prepareNodeSound, validPreparedSound, type PreparedNodeSound } from './soundPlan';
+
+const checkModularityIncremental = (
+  files: readonly DirectoryFile[],
+  fileHashByPath: ReadonlyMap<string, string>,
+  cache: DiskCacheContext,
+  fallbackCheck: () => boolean,
+): boolean => {
+  if (!cache.enabled) return fallbackCheck();
+  const indexKey = `mod-files-v3-${cache.fingerprint}`;
+  const cached = readCacheJson(cache, indexKey, cacheJson.modularityIndex) ?? {};
+  const nextIndex: Record<string, SourceModularitySummary> = {};
+  const seenBlocks = new Map<string, string>();
+  let dirty = false;
+  let potentialError = false;
+  for (const file of files) {
+    const fileKey = digest(
+      `${file.path}\u0000${fileHashByPath.get(file.path) ?? digest(file.source)}`,
+    );
+    let summary = Object.hasOwn(cached, fileKey) ? cached[fileKey] : undefined;
+    if (!summary) {
+      summary = summarizeSourceModularity(file.source);
+      dirty = true;
+    }
+    nextIndex[fileKey] = summary;
+    if (summary.inlineSchema) potentialError = true;
+    const fileIsStd = isStdLibraryLogicalPath(file.path);
+    for (const block of summary.blocks) {
+      const prev = seenBlocks.get(block);
+      if (!prev) seenBlocks.set(block, file.path);
+      else if (prev !== file.path && (!fileIsStd || !isStdLibraryLogicalPath(prev)))
+        potentialError = true;
+    }
+  }
+  if (dirty || Object.keys(cached).length !== Object.keys(nextIndex).length) {
+    writeCacheJson(cache, indexKey, nextIndex);
+  }
+  return potentialError ? fallbackCheck() : true;
+};
 
 export interface PlannedEntry {
   readonly kind: AssetEntryKind;
