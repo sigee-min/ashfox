@@ -18,6 +18,15 @@ export const DOMAIN_BUILD_ENTRIES = Object.freeze({
   std: '@ashfox/engine-core/exports/std',
 } as const);
 
+export type AssetBuildKind = Exclude<keyof typeof DOMAIN_BUILD_ENTRIES, 'pack' | 'std'>;
+
+/** The six asset build kinds derived from `DOMAIN_BUILD_ENTRIES` (excluding `pack` and `std`). */
+export const ASSET_BUILD_KINDS: readonly AssetBuildKind[] = Object.freeze(
+  Object.keys(DOMAIN_BUILD_ENTRIES).filter(
+    (key): key is AssetBuildKind => key !== 'pack' && key !== 'std',
+  ),
+);
+
 export const DOMAIN_NAME_TO_KIND = Object.freeze({
   models: 'model',
   sprites: 'sprite',

@@ -9,6 +9,7 @@ import { BuildFailure, type MetadataByKind, type FailureDiagnostic } from '../bu
 import type { ProductKind } from '../bundle/delivery/contract';
 import { verifyAssetMetadata } from './verifyMeta';
 import { SPRITE_ARTIFACT_SUFFIXES, type SpriteArtifactSuffix } from '../bundle/delivery/sprite';
+import { ASSET_BUILD_KINDS, type AssetBuildKind } from '../entries/table';
 import { cacheShape, type Guard } from './cacheShape';
 import type { TargetExportSpec, TargetOutput } from './workerCore';
 
@@ -43,6 +44,7 @@ const {
   literal,
   optional,
   union,
+  boolean,
 } = cacheShape;
 
 const sourceMetadata = record({
@@ -53,7 +55,7 @@ const sourceMetadata = record({
   cameraImports: optional(array(text)),
   structureImports: optional(array(text)),
   surfaceImports: optional(array(text)),
-  needsStructureDesigns: optional(cacheShape.boolean),
+  needsStructureDesigns: optional(boolean),
   variantIds: optional(array(text)),
 });
 
@@ -69,7 +71,7 @@ const validSourceMetadata = (value: unknown): value is NativeSourceMetadata => {
 
 export const cacheJson = {
   sourceMetadata: dictionary(validSourceMetadata),
-  modularityIndex: dictionary(record({ inlineSchema: cacheShape.boolean, blocks: array(text) })),
+  modularityIndex: dictionary(record({ inlineSchema: boolean, blocks: array(text) })),
   buildIdentity: record({ sourceHash: sha256Digest, buildKey: sha256Digest }),
 };
 
@@ -118,7 +120,7 @@ const performance: Guard<GlbPerformanceMetrics> = record({
     'estimatedVramBytes',
     'unquantizedPrimitives',
   ),
-  ...fields(cacheShape.boolean, 'hasLod1', 'hasLod2', 'skinned'),
+  ...fields(boolean, 'hasLod1', 'hasLod2', 'skinned'),
   extensionsUsed: array(text),
 });
 const nullableText = union(text, literal(null));
@@ -182,7 +184,10 @@ interface CachedFileMeta {
   readonly byteCount: number;
   readonly sha256: string;
 }
-type CachedBuildKind = Exclude<ProductKind, 'sound' | 'sprite'>;
+type CachedBuildKind = Exclude<AssetBuildKind, 'sound' | 'sprite'>;
+const cachedBuildKinds = ASSET_BUILD_KINDS.filter(
+  (kind): kind is CachedBuildKind => kind !== 'sound' && kind !== 'sprite',
+);
 
 export interface CachedCheckBuildEntry {
   readonly productKind: ProductKind;
@@ -218,7 +223,7 @@ const entryExtras = {
 };
 const checkEntry = record({ productKind: cacheShape.kind, ...entryExtras });
 const buildEntry = record({
-  productKind: literal('model', 'structure', 'vfx', 'world'),
+  productKind: literal(...cachedBuildKinds),
   metadata: cacheShape.object,
   ...entryExtras,
   targets: array(
@@ -237,11 +242,7 @@ const spriteEntry = record({
   ...entryExtras,
   files: array(
     record({
-      suffix: literal(
-        SPRITE_ARTIFACT_SUFFIXES.png,
-        SPRITE_ARTIFACT_SUFFIXES.nineSlice,
-        SPRITE_ARTIFACT_SUFFIXES.hooks,
-      ),
+      suffix: literal(...Object.values(SPRITE_ARTIFACT_SUFFIXES)),
       byteCount: count,
       sha256: hash,
     }),

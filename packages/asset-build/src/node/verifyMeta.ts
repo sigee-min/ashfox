@@ -2,9 +2,9 @@ import { diagnosticDetails } from '@ashfox/internal-contracts';
 import {
   isDeliveryPath,
   SPRITE_PROFILES,
+  SPRITE_SIZES,
   validateDirectoryCueLinks,
   type DirectoryWorkspace,
-  type SpriteProfile,
   type WorkspaceCueModelTarget,
 } from '@ashfox/engine-core/exports/nonWorld';
 import { isClosedContractRecord } from '@ashfox/internal-contracts';
@@ -16,7 +16,7 @@ import {
   type FailureDiagnostic,
 } from '../bundle/contract';
 import type { GlbPerformanceMetrics } from '@ashfox/engine-core/exports/nonWorld';
-import { readClosedRecord } from '../packs/game/read';
+import { cacheShape } from './cacheShape';
 import { fail, record } from './verifyIo';
 
 const PERF_KEYS = [
@@ -37,23 +37,20 @@ const PERF_KEYS = [
   'extensionsUsed',
 ] as const;
 
+const isTextArray = cacheShape.array(cacheShape.text);
+const isSpriteProfile = cacheShape.literal(...SPRITE_PROFILES);
+
 const verifyPerformanceMetrics = (value: unknown): GlbPerformanceMetrics => {
-  const failPerf = (message: string): never => {
-    throw new BuildFailure('output.integrity', message, 3);
-  };
-  const r = readClosedRecord(value, PERF_KEYS, failPerf);
+  const r = record(value, PERF_KEYS);
   const reqInt = (v: unknown): number => {
-    if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0)
-      failPerf('Invalid performance metadata');
-    return v as number;
+    if (!cacheShape.count(v)) return fail('Invalid performance metadata');
+    return v;
   };
   const reqBool = (v: unknown): boolean => {
-    if (typeof v !== 'boolean') failPerf('Invalid performance metadata');
-    return v as boolean;
+    if (!cacheShape.boolean(v)) return fail('Invalid performance metadata');
+    return v;
   };
-  if (!Array.isArray(r.extensionsUsed) || r.extensionsUsed.some((e) => typeof e !== 'string')) {
-    failPerf('Invalid performance metadata');
-  }
+  if (!isTextArray(r.extensionsUsed)) return fail('Invalid performance metadata');
   return {
     glbBytes: reqInt(r.glbBytes),
     drawCalls: reqInt(r.drawCalls),
@@ -69,7 +66,7 @@ const verifyPerformanceMetrics = (value: unknown): GlbPerformanceMetrics => {
     samplerCount: reqInt(r.samplerCount),
     estimatedVramBytes: reqInt(r.estimatedVramBytes),
     unquantizedPrimitives: reqInt(r.unquantizedPrimitives),
-    extensionsUsed: r.extensionsUsed as string[],
+    extensionsUsed: r.extensionsUsed,
   };
 };
 
@@ -110,13 +107,12 @@ const verifyModelMetadata = (value: unknown): MetadataByKind['model'] => {
     clips: r.clips.map((raw) => {
       const clip = record(raw, ['name', 'durationSeconds']);
       if (
-        typeof clip.name !== 'string' ||
-        typeof clip.durationSeconds !== 'number' ||
-        !Number.isFinite(clip.durationSeconds) ||
+        !cacheShape.text(clip.name) ||
+        !cacheShape.number(clip.durationSeconds) ||
         clip.durationSeconds < 0
       )
-        fail('Invalid clip');
-      return { name: clip.name as string, durationSeconds: clip.durationSeconds as number };
+        return fail('Invalid clip');
+      return { name: clip.name, durationSeconds: clip.durationSeconds };
     }),
     ...(hasPerf ? { performance: verifyPerformanceMetrics(r.performance) } : {}),
   };
@@ -136,20 +132,19 @@ const verifyAudioVariantMetadata = (raw: unknown) => {
     'maxAdjacentDelta',
   ]);
   if (
-    typeof variant.id !== 'string' ||
-    !Number.isSafeInteger(variant.frames) ||
-    (variant.frames as number) <= 0 ||
+    !cacheShape.text(variant.id) ||
+    !cacheShape.count(variant.frames) ||
+    variant.frames === 0 ||
     variant.sampleRate !== 48000 ||
     (variant.channels !== 1 && variant.channels !== 2)
   )
-    fail('Invalid audio metadata');
+    return fail('Invalid audio metadata');
   for (const key of ['peak', 'rms', 'dc', 'seamDelta', 'maxAdjacentDelta']) {
-    if (typeof variant[key] !== 'number' || !Number.isFinite(variant[key]))
-      fail('Invalid audio statistics');
+    if (!cacheShape.number(variant[key])) fail('Invalid audio statistics');
   }
   return {
-    id: variant.id as string,
-    frames: variant.frames as number,
+    id: variant.id,
+    frames: variant.frames,
     sampleRate: 48000 as const,
     channels: variant.channels as 1 | 2,
     peak: variant.peak as number,
@@ -157,14 +152,13 @@ const verifyAudioVariantMetadata = (raw: unknown) => {
     dc: variant.dc as number,
     seamDelta: variant.seamDelta as number,
     maxAdjacentDelta: variant.maxAdjacentDelta as number,
-    playback: readPlayback(variant.playback, variant.frames as number),
+    playback: readPlayback(variant.playback, variant.frames),
   };
 };
 
 const requireNonNegativeInt = (value: unknown): number => {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0)
-    fail('Invalid structure metadata');
-  return value as number;
+  if (!cacheShape.count(value)) return fail('Invalid structure metadata');
+  return value;
 };
 
 const requireNonNegativeInts = <K extends string>(
@@ -191,7 +185,7 @@ const verifyStructureMetadata = (value: unknown): MetadataByKind['structure'] =>
   if (
     !Array.isArray(r.size) ||
     r.size.length !== 3 ||
-    r.size.some((n) => !Number.isSafeInteger(n) || (n as number) < 1)
+    r.size.some((n) => !cacheShape.count(n) || n < 1)
   ) {
     fail('Invalid structure metadata');
   }
@@ -208,17 +202,16 @@ const VFX_INT_KEYS = ['drawCalls', 'triangles', 'particleCount'] as const;
 const verifyVfxMetadata = (value: unknown): MetadataByKind['vfx'] => {
   const r = record(value, ['durationSeconds', 'fps', ...VFX_INT_KEYS]);
   if (
-    typeof r.durationSeconds !== 'number' ||
-    !Number.isFinite(r.durationSeconds) ||
+    !cacheShape.number(r.durationSeconds) ||
     r.durationSeconds <= 0 ||
-    !Number.isSafeInteger(r.fps) ||
-    (r.fps as number) <= 0
+    !cacheShape.count(r.fps) ||
+    r.fps === 0
   ) {
-    fail('Invalid vfx metadata');
+    return fail('Invalid vfx metadata');
   }
   return {
-    durationSeconds: r.durationSeconds as number,
-    fps: r.fps as number,
+    durationSeconds: r.durationSeconds,
+    fps: r.fps,
     ...requireNonNegativeInts(r, VFX_INT_KEYS),
   };
 };
@@ -235,29 +228,27 @@ const WORLD_INT_KEYS = [
 
 const verifyWorldMetadata = (value: unknown): MetadataByKind['world'] => {
   const r = record(value, [...WORLD_INT_KEYS, 'seaLevel']);
-  if (typeof r.seaLevel !== 'number' || !Number.isFinite(r.seaLevel)) {
+  if (!cacheShape.number(r.seaLevel)) {
     return fail('Invalid world metadata');
   }
   return {
-    seaLevel: r.seaLevel as number,
+    seaLevel: r.seaLevel,
     ...requireNonNegativeInts(r, WORLD_INT_KEYS),
   };
 };
 
-const SPRITE_PROFILE_SET = new Set<string>(SPRITE_PROFILES);
-
 const verifySpriteMetadata = (value: unknown): MetadataByKind['sprite'] => {
   const r = record(value, ['width', 'height', 'profile']);
-  if (![64, 128, 256].includes(r.width as number) || r.width !== r.height) {
-    fail('Invalid sprite dimensions');
+  if (!cacheShape.number(r.width) || !SPRITE_SIZES.has(r.width) || r.width !== r.height) {
+    return fail('Invalid sprite dimensions');
   }
-  if (typeof r.profile !== 'string' || !SPRITE_PROFILE_SET.has(r.profile)) {
-    fail('Invalid sprite profile');
+  if (!isSpriteProfile(r.profile)) {
+    return fail('Invalid sprite profile');
   }
   return {
-    width: r.width as number,
-    height: r.height as number,
-    profile: r.profile as SpriteProfile,
+    width: r.width,
+    height: r.width,
+    profile: r.profile,
   };
 };
 
