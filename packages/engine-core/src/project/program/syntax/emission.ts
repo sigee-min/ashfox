@@ -78,12 +78,17 @@ export const isFiniteEmission = (value: EmissionRecord): boolean =>
 /** Emits any HDR/surface or direct light contribution. */
 export const emissionEmits = (
   emission: EmissionRecord | null | undefined,
-): emission is EmissionRecord => Boolean(emission && emission.intensity > 0);
+): emission is EmissionRecord =>
+  Boolean(
+    emission &&
+    emission.intensity > 0 &&
+    (emission.color[0] > 0 || emission.color[1] > 0 || emission.color[2] > 0),
+  );
 
 /** Emits a finite-radius point/baked light seed. */
 export const emissionEmitsPointLight = (
   emission: EmissionRecord | null | undefined,
-): emission is EmissionRecord => Boolean(emission && emission.intensity > 0 && emission.radius > 0);
+): emission is EmissionRecord => emissionEmits(emission) && emission.radius > 0;
 
 export const normalizeLegacyEmissionProfile = (name: string): EmissionRecord | undefined =>
   Object.hasOwn(EMISSION_PROFILES, name) ? EMISSION_PROFILES[name] : undefined;
