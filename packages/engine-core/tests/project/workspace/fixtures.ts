@@ -7,23 +7,6 @@ import {
   type WorkspaceFile,
   type WorkspacePackage,
 } from '../../../src/project/workspace';
-import type { WorkspaceDiagnostic } from '../../../src/project/workspace/diagnostic';
-import {
-  prepareCompilationSnapshot,
-  resolveCompilationEntries,
-  type ResolveWorkspaceEntryOptions,
-} from '../../../src/project/workspace/graph';
-
-/** Validates every declared entry of a workspace and returns its sorted diagnostics. */
-export const validateWorkspaceEntries = (
-  workspace: AuthoredAssetWorkspace,
-  options: ResolveWorkspaceEntryOptions = {},
-): readonly WorkspaceDiagnostic[] => {
-  const prepared = prepareCompilationSnapshot(workspace, options);
-  if (!prepared.ok) return prepared.diagnostics;
-  const entries = resolveCompilationEntries(prepared.value);
-  return entries.ok ? [] : entries.diagnostics;
-};
 
 export const assetSource = (name: string, imports: readonly string[] = []): string =>
   `ashfox 1\nmodel ${name} {${imports

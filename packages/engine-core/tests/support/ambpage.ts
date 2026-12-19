@@ -1,6 +1,3 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { buildSync } from 'esbuild';
 import {
   ambienceReverbAssetId,
   compileAmbienceSoundAssets,
@@ -32,23 +29,6 @@ export function renderFixture() {
     return { id, variants: [{ file, sampleRate: sound.sample_rate, playback: sound.playback }] };
   });
   return { wire, assets };
-}
-
-export function writeAmbiencePage(file: string) {
-  const script = buildSync({
-    entryPoints: [path.join(__dirname, 'ambrender.js')],
-    bundle: true,
-    write: false,
-    platform: 'browser',
-  }).outputFiles[0].text;
-  fs.writeFileSync(
-    file,
-    '<!doctype html><meta charset="utf-8"><pre>Rendering…</pre><script>window.ambienceFixture=' +
-      JSON.stringify(renderFixture()) +
-      ';</script><script>' +
-      script +
-      '</script>',
-  );
 }
 
 function renderWire(presets: WorldAmbienceWire['presets']): WorldAmbienceWire {

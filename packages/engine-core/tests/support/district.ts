@@ -1,5 +1,4 @@
 import { loadStdLibsCached } from './stdlibs';
-import { virtualLibrarySpecifierFromPath } from '../../src/project/stdlib/resolve';
 import { parseWorldSource } from '../../src/project/world';
 import { shelter, compileTestWorld } from './world';
 import { VILLAGE_TREE_SPECIES } from './trees';
@@ -60,12 +59,6 @@ structure ${id} {
     chimney { room = parlor; corner = nw; offset = (0b, 0b); width = 1b; rise = 2b; block = stone; cap = true; }
   }
 }`;
-
-// Leave a full masonry storey above the door for tall shop signs below the eaves.
-const standard = (path: string) =>
-  loadStdLibsCached().get(virtualLibrarySpecifierFromPath(path) ?? '');
-const store = building('store', 'shop', 7);
-export const storefront = (path: string) => standard(path) ?? store;
 
 const buildings = Object.entries(trades);
 export const districtFiles = new Map(

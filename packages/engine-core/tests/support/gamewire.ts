@@ -1,7 +1,4 @@
-import type {
-  AshfoxEntityWorld,
-  AshfoxManifestAsset,
-} from '../../../../packages/library/sdk/three/core/types';
+import type { AshfoxManifestAsset } from '../../../../packages/library/sdk/three/core/types';
 
 /** Runtime fixture data before the wire envelope and required file records are added. */
 export interface RuntimeManifestFixture {
@@ -39,9 +36,3 @@ export const gameWireFixture = <T extends { readonly id: string; readonly kind: 
     ...asset,
   })),
 });
-
-/** Explicit dry owner for actor-only SDK tests; world ownership is not under test. */
-export const dryWorld: AshfoxEntityWorld = {
-  bindDynamicEntity: () => () => {},
-  queryWetExposureAt: () => 1,
-};

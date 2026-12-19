@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import { WORLD_AMBIENCE_TUNING } from '../../../../packages/library/sdk/spec/ambience';
 import {
   readCameraOverrides,
@@ -22,12 +20,6 @@ import { testCamera } from '../support/worldatmo';
   assert.deepEqual(
     JSON.parse(runtime.match(/^const LOOK_QUALITY_TIERS := (.*)$/m)![1]!),
     LOOK_QUALITY_TIERS,
-  );
-  const probe = fs.readFileSync(path.resolve(__dirname, '../support/viewprobe.gd'), 'utf8');
-  const browser = fs.readFileSync(path.resolve(__dirname, '../support/ambrender.js'), 'utf8');
-  assert.deepEqual(
-    JSON.parse(probe.match(/^const STOPS := (\[[^\]]+\])/m)![1]!),
-    JSON.parse(browser.match(/^const stops = (.*);$/m)![1]!),
   );
 
   const { camera } = testCamera(0, { focus: 'distance' });

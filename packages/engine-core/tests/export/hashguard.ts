@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { type BinaryLike, Hash, hash } from 'node:crypto';
+import { type BinaryLike, Hash } from 'node:crypto';
 import { registerSha256ByteHasher } from '../../src/provenance/digest';
 
 /** Scope a registration (null selects the portable digest) to synchronous test work. */
@@ -16,11 +16,7 @@ export const withSha256Hashers = <T>(
   }
 };
 
-// The Node host hashes atlas buffers natively. Restore the portable engine after each operation.
-export const withNodeBytes = <T>(run: () => T) =>
-  withSha256Hashers((bytes) => hash('sha256', bytes), null, run);
-
-export const withEncodeGuard = <T>(fn: () => T): T => {
+const withEncodeGuard = <T>(fn: () => T): T => {
   const originalEncode = TextEncoder.prototype.encode;
   TextEncoder.prototype.encode = function encodeGuard(): never {
     throw new Error('Unexpected full-buffer TextEncoder.prototype.encode call');

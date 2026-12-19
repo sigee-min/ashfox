@@ -87,11 +87,7 @@ ${VILLAGE_TREE_IMPORTS}
   }
 }`;
 
-export const townFiles = {
-  'structures/tavern.ashfox': shelter('tavern', 8, 8, 8, 'inn'),
-  'structures/thatch_cottage.ashfox': shelter('thatch_cottage', 8, 8, 8, 'dwelling'),
-};
-export const cityFiles = {
+const cityFiles = {
   'structures/tavern.ashfox': shelter('tavern', 14, 16, 12, 'inn'),
   'structures/stone_chapel.ashfox': shelter('stone_chapel', 12, 16, 14, 'chapel'),
   'structures/thatch_cottage.ashfox': shelter('thatch_cottage', 7, 11, 8, 'row_house'),

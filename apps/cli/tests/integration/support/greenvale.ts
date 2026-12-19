@@ -16,9 +16,6 @@ const standalonePropPaths = new Map(
   ]),
 );
 assert.equal(new Set(standalonePropPaths.values()).size, props.files.length);
-export const GREENVALE_PROP_FILES = [...standalonePropPaths.values()].map((file) =>
-  path.posix.relative('assets', file),
-);
 const propImports = props.entries.map(({ name, path: entryPath }) => {
   const relative = path.posix.relative('assets/worlds', standalonePropPaths.get(entryPath)!);
   return `  import "${relative}" as ${name};`;

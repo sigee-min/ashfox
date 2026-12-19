@@ -1,10 +1,5 @@
 /** A small two-tone face for rig and motion fixtures. Coordinates are atlas texels. */
 export const eyePalette = 'pupil = #182230; sparkle = #eee4cb;';
-export const eyeStamp = `stamp gaze {
-  size = (4px, 2px);
-  rect iris { at = (0px, 0px); size = (1px, 2px); mirror = x; fill = pupil; }
-  dot gleam { at = (0px, 0px); mirror = x; fill = sparkle; }
-}`;
 export const eyeFace = (x: number, y: number) =>
   `face north { stamp gaze { at = (${x}px, ${y}px); } }`;
 
@@ -14,15 +9,12 @@ export const wideEyeStamp = `stamp gaze {
   dot gleam { at = (1px, 1px); mirror = x; fill = sparkle; }
 }`;
 
-export const smallFace = `stamp pair {
+const smallFace = `stamp pair {
   size = (4px, 2px);
   rect iris { at = (0px, 0px); size = (2px, 2px); mirror = x; fill = pupil; }
   dot shine { at = (0px, 0px); mirror = x; fill = sparkle; }
 }`;
-export const smallHead = `chart portrait { layout = box; fill = tone; face east { stamp pair { at = (0px, 1px); } } }`;
-
-export const rigChart = (joint: string) =>
-  `chart b_${joint} { layout = box; fill = tone; ${joint === 'head' ? 'face east { stamp pair { at = (0px,1px); } }' : ''} }`;
+const smallHead = `chart portrait { layout = box; fill = tone; face east { stamp pair { at = (0px, 1px); } } }`;
 
 export const rigPortrait = (
   rig: string,

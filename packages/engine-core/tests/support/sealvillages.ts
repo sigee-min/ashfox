@@ -61,8 +61,6 @@ ${VILLAGE_TREE_IMPORTS}
 ${body}
 }`;
 
-export const SINGLE_IMPORT = 'import "../structures/tavern.ashfox" as tavern;';
-
 export const VILLAGE_PLANS = [
   ['plaza_ring', 'well'],
   ['crossroads', 'fountain'],
