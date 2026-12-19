@@ -1,5 +1,7 @@
-import { compareText, type DiagnosticDetails } from '@ashfox/internal-contracts';
+import { compareText } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../../immutable';
+import { cross3, dot3 } from '../../../math/vec3';
+import { isSignedAxisVector } from '../../../model';
 import { INFLATED_BOX_MESSAGE, isInflatedBoxValid } from '../../../model/boxExtent';
 import type { CompiledModel } from '../../../model/compiled';
 import { cylinderChartBox } from '../../../model/cylinderLayout';
@@ -26,7 +28,6 @@ import {
   type Transform,
   type WedgeNode,
 } from '../../../model/scene';
-import type { TextureAsset } from '../../../model/texture';
 import { canonicalRotatePoint } from '../../../model/transform';
 import type { SourceSpan } from '../../../project/source/contract';
 import type { WorkspaceDiagnostic } from '../../../project/workspace/diagnostic';
@@ -40,6 +41,7 @@ import {
   rootDiagnostic,
   type AssetExactFrame,
   type AssetExactUnitVector,
+  type AssetIssue,
   type InstantiatedAssetIr,
   type InstantiatedGeometryNode,
   type InstantiatedSocketConnection,
@@ -53,6 +55,8 @@ import {
   MAX_SAFE,
   NUMBER_BOUNDARY,
   addExact,
+  assetVectorDescriptor,
+  readExactScalar,
   toAssetCanonicalNumber,
   type AssetExactNumber,
   type AssetValue,
@@ -62,31 +66,15 @@ import {
 
 // ── Shared geometry helpers & boundaries ─────────────────────────────────────────────────────
 
-type CanonicalGeometryIssue = (
-  path: string,
-  span: SourceSpan,
-  code: string,
-  message: string,
-  hint?: string,
-  details?: DiagnosticDetails,
-) => void;
-
 interface PropertyEntry {
   readonly value: AssetValue;
   readonly span: SourceSpan;
 }
 interface Context {
-  readonly issue: CanonicalGeometryIssue;
+  readonly issue: AssetIssue;
   readonly props: Map<InstantiatedGeometryNode, ReadonlyMap<string, PropertyEntry>>;
   failed: boolean;
-  report(
-    path: string,
-    span: SourceSpan,
-    code: string,
-    msg: string,
-    hint?: string,
-    details?: DiagnosticDetails,
-  ): void;
+  report: AssetIssue;
   fail(node: InstantiatedGeometryNode, code: string, msg: string, span?: SourceSpan): null;
 }
 interface ParentSolidBounds {
@@ -107,16 +95,6 @@ const NON_NEG_BOUND: CanonicalBoundary = { minimum: 0, maximum: MAX_SAFE, integr
 const ZERO_VEC3: Vec3 = [0, 0, 0];
 const ONE_VEC3: Vec3 = [1, 1, 1];
 const ZERO_EXACT: AssetExactUnitVector = identityTypedFrame().origin;
-
-const VECTOR_SHAPES: Readonly<Record<AssetVectorValue['type'], readonly [number, string]>> = {
-  'vec2<unit>': [2, 'unit'],
-  'vec2<ratio>': [2, 'ratio'],
-  'vec2<texel>': [2, 'texel'],
-  texel_rect: [4, 'texel'],
-  'vec3<unit>': [3, 'unit'],
-  'vec3<degree>': [3, 'degree'],
-  'vec3<ratio>': [3, 'ratio'],
-};
 
 const addExactVec = (a: AssetExactUnitVector, b: AssetExactUnitVector): AssetExactUnitVector => [
   addExact(a[0], b[0]),
@@ -147,71 +125,31 @@ const readVec = (
   node: InstantiatedGeometryNode,
   entry: PropertyEntry | undefined,
   type: AssetVectorValue['type'],
-): readonly AssetExactNumber[] | null => {
-  const [len, unit] = VECTOR_SHAPES[type];
+) => {
+  const info = assetVectorDescriptor(type);
   const val = entry?.value;
   if (
+    !info ||
     !entry ||
     val?.kind !== 'vector' ||
     val.type !== type ||
     !Array.isArray(val.values) ||
-    val.values.length !== len
-  ) {
+    val.values.length !== info.arity
+  )
     return ctx.fail(
       node,
       'asset.geometry-value',
       `Geometry value must be an exact ${type} vector.`,
       entry?.span ?? node.span,
     );
-  }
-  if (val.values.some((v) => v.value.unit !== unit || v.type !== unit)) {
+  if (val.values.some((v) => v.value.unit !== info.component || v.type !== info.component))
     return ctx.fail(
       node,
       'asset.geometry-value',
-      `Geometry vector components must use ${unit}.`,
+      `Geometry vector components must use ${info.component}.`,
       entry.span,
     );
-  }
   return val.values.map((v) => v.value);
-};
-
-const toCanonical = (
-  ctx: Context,
-  node: InstantiatedGeometryNode,
-  value: AssetExactNumber,
-  boundary: CanonicalBoundary,
-  span: SourceSpan,
-): number | null => {
-  const res = toAssetCanonicalNumber(value, boundary, span);
-  if (!res.ok) {
-    for (const d of res.diagnostics) ctx.fail(node, d.code, d.message, d.span);
-    return null;
-  }
-  return res.value === 0 ? 0 : res.value;
-};
-
-const readNum = (
-  ctx: Context,
-  node: InstantiatedGeometryNode,
-  entry: PropertyEntry | undefined,
-  unit: AssetExactNumber['unit'],
-  boundary: CanonicalBoundary,
-  span = entry?.span ?? node.span,
-): number | null => {
-  if (
-    !entry ||
-    entry.value.kind !== 'number' ||
-    entry.value.value.unit !== unit ||
-    entry.value.type !== (unit === 'plain' ? 'integer' : unit)
-  ) {
-    return ctx.fail(
-      node,
-      'asset.geometry-value',
-      `Geometry value must be an exact ${unit} number.`,
-      entry?.span ?? node.span,
-    );
-  }
-  return toCanonical(ctx, node, entry.value.value, boundary, span);
 };
 
 const toNums = (
@@ -221,37 +159,91 @@ const toNums = (
   len: number,
   boundary: CanonicalBoundary,
   span = node.span,
-): readonly number[] | null => {
+) => {
   if (entries.length !== len) return null;
   const out: number[] = [];
   for (let i = 0; i < len; i += 1) {
-    const v = toCanonical(ctx, node, entries[i]!, boundary, span);
-    if (v === null) return null;
-    out.push(v);
+    const res = toAssetCanonicalNumber(entries[i]!, boundary, span);
+    if (!res.ok) {
+      for (const d of res.diagnostics) ctx.fail(node, d.code, d.message, d.span);
+      return null;
+    }
+    out.push(res.value === 0 ? 0 : res.value);
   }
   return out;
 };
 
-const toVec3 = (
-  ctx: Context,
-  node: InstantiatedGeometryNode,
-  entries: readonly AssetExactNumber[],
-  boundary = NUMBER_BOUNDARY,
-  span = node.span,
-): Vec3 | null => {
-  const v = toNums(ctx, node, entries, 3, boundary, span);
-  return v ? [v[0]!, v[1]!, v[2]!] : null;
-};
-
-const toVec2 = (
-  ctx: Context,
-  node: InstantiatedGeometryNode,
-  entries: readonly AssetExactNumber[],
-  boundary = INTEGER_BOUNDARY,
-  span = node.span,
-): Vec2 | null => {
-  const v = toNums(ctx, node, entries, 2, boundary, span);
-  return v ? [v[0]!, v[1]!] : null;
+const nodeReader = (ctx: Context, node: InstantiatedGeometryNode) => {
+  const props = propertyMap(node, ctx);
+  const vec = (entry: PropertyEntry | undefined, type: AssetVectorValue['type']) =>
+    readVec(ctx, node, entry, type);
+  const vec3 = (entries: readonly AssetExactNumber[], b = NUMBER_BOUNDARY, span = node.span) => {
+    const v = toNums(ctx, node, entries, 3, b, span);
+    return v ? ([v[0]!, v[1]!, v[2]!] as Vec3) : null;
+  };
+  const vec2 = (entries: readonly AssetExactNumber[], b = INTEGER_BOUNDARY, span = node.span) => {
+    const v = toNums(ctx, node, entries, 2, b, span);
+    return v ? ([v[0]!, v[1]!] as Vec2) : null;
+  };
+  const bool = (key: string, fallback: boolean): boolean | null => {
+    const entry = props.get(key);
+    if (entry === undefined) return fallback;
+    if (
+      entry.value.kind !== 'boolean' ||
+      entry.value.type !== 'bool' ||
+      typeof entry.value.value !== 'boolean'
+    )
+      return ctx.fail(node, 'asset.geometry-value', 'Geometry value must be boolean.', entry.span);
+    return entry.value.value;
+  };
+  const optVec3 = (
+    name: string,
+    type: AssetVectorValue['type'],
+    offset: AssetExactUnitVector | null,
+    fallback: Vec3 = ZERO_VEC3,
+  ): Vec3 | null => {
+    const entry = props.get(name);
+    if (!entry) return offset ? vec3(offset) : fallback;
+    const ex = vec(entry, type);
+    return ex ? vec3(shiftVec3(ex, offset), NUMBER_BOUNDARY, entry.span) : null;
+  };
+  return {
+    props,
+    vec,
+    vec2,
+    vec3,
+    bool,
+    visible: () => bool('visible', true) ?? false,
+    optVec3,
+    num: (
+      entry: PropertyEntry | undefined,
+      unit: AssetExactNumber['unit'],
+      boundary: CanonicalBoundary,
+      span = entry?.span ?? node.span,
+    ) =>
+      readExactScalar(
+        entry?.value,
+        unit,
+        boundary,
+        span,
+        'asset.geometry-value',
+        `Geometry value must be an exact ${unit} number.`,
+        (code, msg) => ctx.fail(node, code, msg, entry?.span ?? node.span),
+      ),
+    transform: (
+      allowPivot: boolean,
+      posKey: 'at' | 'offset' = 'offset',
+      posOffset: AssetExactUnitVector | null = null,
+      pivotOffset: AssetExactUnitVector | null = null,
+    ): Transform | null => {
+      const pos = optVec3(posKey, 'vec3<unit>', props.has(posKey) ? posOffset : null);
+      const rot = optVec3('rotate', 'vec3<degree>', null);
+      const piv = allowPivot ? optVec3('pivot', 'vec3<unit>', pivotOffset) : ZERO_VEC3;
+      return pos && rot && piv
+        ? { position: pos, rotation: rot, scale: ONE_VEC3, pivot: piv }
+        : null;
+    },
+  };
 };
 
 const shiftVec3 = (
@@ -261,68 +253,6 @@ const shiftVec3 = (
   offset === null
     ? vec
     : [addExact(vec[0]!, offset[0]), addExact(vec[1]!, offset[1]), addExact(vec[2]!, offset[2])];
-
-const readBool = (
-  ctx: Context,
-  node: InstantiatedGeometryNode,
-  entry: PropertyEntry | undefined,
-  fallback: boolean,
-): boolean | null => {
-  if (entry === undefined) return fallback;
-  if (
-    entry.value.kind !== 'boolean' ||
-    entry.value.type !== 'bool' ||
-    typeof entry.value.value !== 'boolean'
-  ) {
-    return ctx.fail(node, 'asset.geometry-value', 'Geometry value must be boolean.', entry.span);
-  }
-  return entry.value.value;
-};
-
-const visibleFor = (
-  props: ReadonlyMap<string, PropertyEntry>,
-  ctx: Context,
-  node: InstantiatedGeometryNode,
-): boolean => readBool(ctx, node, props.get('visible'), true) ?? false;
-
-const readOptVec3 = (
-  props: ReadonlyMap<string, PropertyEntry>,
-  name: string,
-  type: AssetVectorValue['type'],
-  offset: AssetExactUnitVector | null,
-  ctx: Context,
-  node: InstantiatedGeometryNode,
-  fallback: Vec3 = ZERO_VEC3,
-): Vec3 | null => {
-  const entry = props.get(name);
-  if (!entry) return offset ? toVec3(ctx, node, offset) : fallback;
-  const ex = readVec(ctx, node, entry, type);
-  return ex ? toVec3(ctx, node, shiftVec3(ex, offset), NUMBER_BOUNDARY, entry.span) : null;
-};
-
-const transformFor = (
-  props: ReadonlyMap<string, PropertyEntry>,
-  ctx: Context,
-  node: InstantiatedGeometryNode,
-  allowPivot: boolean,
-  posKey: 'at' | 'offset' = 'offset',
-  posOffset: AssetExactUnitVector | null = null,
-  pivotOffset: AssetExactUnitVector | null = null,
-): Transform | null => {
-  const pos = readOptVec3(
-    props,
-    posKey,
-    'vec3<unit>',
-    props.has(posKey) ? posOffset : null,
-    ctx,
-    node,
-  );
-  const rot = readOptVec3(props, 'rotate', 'vec3<degree>', null, ctx, node);
-  const piv = allowPivot
-    ? readOptVec3(props, 'pivot', 'vec3<unit>', pivotOffset, ctx, node)
-    : ZERO_VEC3;
-  return pos && rot && piv ? { position: pos, rotation: rot, scale: ONE_VEC3, pivot: piv } : null;
-};
 
 // ── Primitive lowering ───────────────────────────────────────────────────────────────────────
 
@@ -398,11 +328,11 @@ const readBoxGeometry = (
   state: EmitState,
 ) => {
   const ctx = state.context;
-  const properties = propertyMap(node, ctx);
-  const originEntry = properties.get('at');
-  const sizeEntry = properties.get('size');
-  const rawOrigin = readVec(ctx, node, originEntry, 'vec3<unit>');
-  const sizeExact = readVec(ctx, node, sizeEntry, 'vec3<unit>');
+  const r = nodeReader(ctx, node);
+  const originEntry = r.props.get('at');
+  const sizeEntry = r.props.get('size');
+  const rawOrigin = r.vec(originEntry, 'vec3<unit>');
+  const sizeExact = r.vec(sizeEntry, 'vec3<unit>');
   if (!sizeEntry || !sizeExact) return null;
   if (!positiveIntegral(sizeExact))
     return ctx.fail(node, 'asset.geometry-size', geometrySizeMessage(node.kind), sizeEntry.span);
@@ -421,24 +351,47 @@ const readBoxGeometry = (
       sizeEntry.span,
     );
   }
-  const from = toVec3(ctx, node, origin, NUMBER_BOUNDARY, originEntry.span);
-  const to = toVec3(ctx, node, endpoint, NUMBER_BOUNDARY, sizeEntry.span);
-  const size = toVec3(ctx, node, sizeExact, INTEGER_BOUNDARY, sizeEntry.span);
+  const from = r.vec3(origin, NUMBER_BOUNDARY, originEntry.span);
+  const to = r.vec3(endpoint, NUMBER_BOUNDARY, sizeEntry.span);
+  const size = r.vec3(sizeExact, INTEGER_BOUNDARY, sizeEntry.span);
   if (!from || !to || !size) return null;
-  const transform = transformFor(properties, ctx, node, true, 'offset', null, offset);
-  const infEntry = properties.get('inflate');
-  const inflate = infEntry
-    ? readNum(ctx, node, infEntry, 'unit', NUMBER_BOUNDARY, infEntry.span)
-    : 0;
+  const transform = r.transform(true, 'offset', null, offset);
+  const infEntry = r.props.get('inflate');
+  const inflate = infEntry ? r.num(infEntry, 'unit', NUMBER_BOUNDARY, infEntry.span) : 0;
   if (inflate !== null && !isInflatedBoxValid(size, inflate))
     return ctx.fail(node, 'asset.geometry-inflate', INFLATED_BOX_MESSAGE, infEntry!.span);
-  const mirror = readBool(ctx, node, properties.get('mirror'), false);
+  const mirror = r.bool('mirror', false);
   const surface = surfacePlan(node, state.surfaces, state.planMap, ctx, 'box');
   if (!transform || inflate === null || mirror === null || !surface) return null;
   const d = surface.chart.density;
   const baseUv = cubeUv(surface.chart.origin, [size[0] * d, size[1] * d, size[2] * d]);
-  return { properties, from, to, sizeExact, transform, inflate, mirror, surface, baseUv };
+  return { r, from, to, sizeExact, transform, inflate, mirror, surface, baseUv };
 };
+
+const solidFaces = (surface: SurfacePlan, uv: CubeUvs): CubeFaces =>
+  mapCubeFaces((dir) => ({
+    enabled: true,
+    textureId: surface.plan.texture.id,
+    uv: uv[dir],
+    rotation: 0,
+  }));
+
+const boxNodeBase = (
+  node: InstantiatedGeometryNode,
+  parentId: string,
+  base: NonNullable<ReturnType<typeof readBoxGeometry>>,
+  uv: CubeUvs,
+) => ({
+  id: node.id,
+  name: node.id,
+  parentId,
+  bounds: { from: base.from, to: base.to },
+  transform: base.transform,
+  visible: base.r.visible(),
+  inflate: base.inflate,
+  mirror: false as const,
+  faces: solidFaces(base.surface, uv),
+});
 
 const lowerCube = (
   node: InstantiatedGeometryNode,
@@ -476,7 +429,7 @@ const lowerCube = (
     const child = faceByDir.get(dir);
     if (!child)
       return { enabled: true, textureId: base.surface.plan.texture.id, uv: uv[dir], rotation: 0 };
-    const props = propertyMap(child, ctx);
+    const fr = nodeReader(ctx, child);
     if (child.surface !== null)
       ctx.fail(
         child,
@@ -484,11 +437,11 @@ const lowerCube = (
         'Face nodes cannot own surface bindings.',
         child.surface.span,
       );
-    const enabled = readBool(ctx, child, props.get('enabled'), true) ?? false;
+    const enabled = fr.bool('enabled', true) ?? false;
     let rawRot: 0 | 90 | 180 | 270 = 0;
-    const rotEntry = props.get('rotate');
+    const rotEntry = fr.props.get('rotate');
     if (rotEntry !== undefined) {
-      const val = readNum(ctx, child, rotEntry, 'plain', INTEGER_BOUNDARY, rotEntry.span);
+      const val = fr.num(rotEntry, 'plain', INTEGER_BOUNDARY, rotEntry.span);
       if (val === 0 || val === 90 || val === 180 || val === 270) rawRot = val;
       else if (val !== null)
         ctx.fail(
@@ -506,16 +459,9 @@ const lowerCube = (
   );
   const useBoxUv = !uvMirrorX && !base.mirror && base.surface.chart.density === 1 && exactFaces;
   return {
-    id: node.id,
+    ...boxNodeBase(node, parentId, base, uv),
     kind: 'cube',
-    name: node.id,
-    parentId,
     geometryMode: 'axis-box',
-    bounds: { from: base.from, to: base.to },
-    transform: base.transform,
-    visible: visibleFor(base.properties, ctx, node),
-    inflate: base.inflate,
-    mirror: false,
     boxUv: useBoxUv,
     ...(useBoxUv
       ? { uvOffset: [base.surface.chart.origin[0], base.surface.chart.origin[1]] as const }
@@ -524,39 +470,20 @@ const lowerCube = (
   };
 };
 
-const solidFaces = (surface: SurfacePlan, uv: CubeUvs): CubeFaces =>
-  mapCubeFaces((dir) => ({
-    enabled: true,
-    textureId: surface.plan.texture.id,
-    uv: uv[dir],
-    rotation: 0,
-  }));
-
 const lowerTaperOrWedge = (
   node: InstantiatedGeometryNode,
   parentId: string,
   offset: AssetExactUnitVector | null,
   state: EmitState,
 ): SceneNode | null => {
-  const ctx = state.context;
   const base = readBoxGeometry(node, offset, state);
   if (!base) return null;
   const uv = (node.uvMirrorX === true) !== base.mirror ? mirroredCubeUvs(base.baseUv) : base.baseUv;
-  const common = {
-    id: node.id,
-    name: node.id,
-    parentId,
-    bounds: { from: base.from, to: base.to },
-    transform: base.transform,
-    visible: visibleFor(base.properties, ctx, node),
-    inflate: base.inflate,
-    mirror: false as const,
-    faces: solidFaces(base.surface, uv),
-  };
+  const common = boxNodeBase(node, parentId, base, uv);
   if (node.kind === 'wedge')
     return { ...common, kind: 'wedge', slope: node.slope ?? 'north' } as WedgeNode;
-  const scaleEx = readVec(ctx, node, base.properties.get('top_scale'), 'vec2<ratio>');
-  const topScale = scaleEx ? toVec2(ctx, node, scaleEx, RATIO_BOUND) : null;
+  const scaleEx = base.r.vec(base.r.props.get('top_scale'), 'vec2<ratio>');
+  const topScale = scaleEx ? base.r.vec2(scaleEx, RATIO_BOUND) : null;
   if (!topScale) return null;
   const axis = node.axis ?? 'y';
   return {
@@ -575,19 +502,17 @@ const lowerCylinder = (
   state: EmitState,
 ): SceneNode | null => {
   const ctx = state.context;
-  const props = propertyMap(node, ctx);
-  const origEx = readVec(ctx, node, props.get('at'), 'vec3<unit>');
-  const origin = origEx ? toVec3(ctx, node, shiftVec3(origEx, offset)) : null;
-  const radius = readNum(ctx, node, props.get('radius'), 'unit', NON_NEG_BOUND, node.span);
-  const height = readNum(ctx, node, props.get('height'), 'unit', POS_BOUND, node.span);
-  const topEntry = props.get('radius_top');
-  const radiusTop = topEntry
-    ? readNum(ctx, node, topEntry, 'unit', NON_NEG_BOUND, node.span)
-    : radius;
-  const sidesEntry = props.get('sides');
+  const r = nodeReader(ctx, node);
+  const origEx = r.vec(r.props.get('at'), 'vec3<unit>');
+  const origin = origEx ? r.vec3(shiftVec3(origEx, offset)) : null;
+  const radius = r.num(r.props.get('radius'), 'unit', NON_NEG_BOUND, node.span);
+  const height = r.num(r.props.get('height'), 'unit', POS_BOUND, node.span);
+  const topEntry = r.props.get('radius_top');
+  const radiusTop = topEntry ? r.num(topEntry, 'unit', NON_NEG_BOUND, node.span) : radius;
+  const sidesEntry = r.props.get('sides');
   let sides: 6 | 8 | 12 | null = 8;
   if (sidesEntry) {
-    const num = readNum(ctx, node, sidesEntry, 'plain', INTEGER_BOUNDARY, sidesEntry.span);
+    const num = r.num(sidesEntry, 'plain', INTEGER_BOUNDARY, sidesEntry.span);
     if (num === 6 || num === 8 || num === 12) sides = num;
     else {
       if (num !== null)
@@ -606,7 +531,7 @@ const lowerCylinder = (
       'asset.geometry-value',
       'Cylinder requires at least one positive end radius.',
     );
-  const transform = transformFor(props, ctx, node, true, 'offset', null, offset);
+  const transform = r.transform(true, 'offset', null, offset);
   const surface = surfacePlan(node, state.surfaces, state.planMap, ctx, 'box');
   if (
     !origin ||
@@ -632,21 +557,20 @@ const lowerCylinder = (
     sides,
     axis: node.axis ?? 'y',
     transform,
-    visible: visibleFor(props, ctx, node),
+    visible: r.visible(),
     faces: solidFaces(surface, cubeUv(surface.chart.origin, [bw * d, bh * d, bd * d])),
   };
 };
 
 const signedUnitAxis = (entries: readonly AssetExactNumber[]): Vec3 | null => {
-  if (
-    entries.length !== 3 ||
-    entries.some(
-      (e) => e.unit !== 'unit' || e.denominator !== 1n || ![-1n, 0n, 1n].includes(e.numerator),
-    )
-  )
+  if (entries.length !== 3 || entries.some((e) => e.unit !== 'unit' || e.denominator !== 1n))
     return null;
-  const vals = entries.map((e) => (e.numerator === -1n ? -1 : e.numerator === 0n ? 0 : 1));
-  return vals.filter((v) => v !== 0).length === 1 ? [vals[0]!, vals[1]!, vals[2]!] : null;
+  const v: Vec3 = [
+    Number(entries[0]!.numerator),
+    Number(entries[1]!.numerator),
+    Number(entries[2]!.numerator),
+  ];
+  return isSignedAxisVector(v) ? v : null;
 };
 
 const lowerPlane = (
@@ -656,43 +580,35 @@ const lowerPlane = (
   state: EmitState,
 ): SceneNode | null => {
   const ctx = state.context;
-  const props = propertyMap(node, ctx);
-  const rawOrigin = readVec(ctx, node, props.get('at'), 'vec3<unit>');
-  const sizeEx = readVec(ctx, node, props.get('size'), 'vec2<unit>');
-  const uEx = readVec(ctx, node, props.get('u_axis'), 'vec3<unit>');
-  const vEx = readVec(ctx, node, props.get('v_axis'), 'vec3<unit>');
+  const r = nodeReader(ctx, node);
+  const rawOrigin = r.vec(r.props.get('at'), 'vec3<unit>');
+  const sizeEx = r.vec(r.props.get('size'), 'vec2<unit>');
+  const uEx = r.vec(r.props.get('u_axis'), 'vec3<unit>');
+  const vEx = r.vec(r.props.get('v_axis'), 'vec3<unit>');
   if (sizeEx && !positiveIntegral(sizeEx))
     return ctx.fail(
       node,
       'asset.geometry-size',
       geometrySizeMessage(node.kind),
-      props.get('size')?.span ?? node.span,
+      r.props.get('size')?.span ?? node.span,
     );
   if (!rawOrigin || !sizeEx || !uEx || !vEx) return null;
   const [uAxis, vAxis] = [signedUnitAxis(uEx), signedUnitAxis(vEx)];
-  const dot =
-    uAxis && vAxis ? uAxis[0] * vAxis[0] + uAxis[1] * vAxis[1] + uAxis[2] * vAxis[2] : null;
-  if (!uAxis || !vAxis || dot !== 0)
+  if (!uAxis || !vAxis || dot3(uAxis, vAxis) !== 0)
     return ctx.fail(
       node,
       'asset.geometry-axis',
       'Plane axes must be distinct signed orthogonal unit axes.',
-      props.get('u_axis')?.span ?? node.span,
+      r.props.get('u_axis')?.span ?? node.span,
     );
-  const normal: Vec3 = [
-    uAxis[1] * vAxis[2] - uAxis[2] * vAxis[1],
-    uAxis[2] * vAxis[0] - uAxis[0] * vAxis[2],
-    uAxis[0] * vAxis[1] - uAxis[1] * vAxis[0],
-  ];
-  const orig = toVec3(
-    ctx,
-    node,
+  const normal = cross3(uAxis, vAxis);
+  const orig = r.vec3(
     shiftVec3(rawOrigin, offset),
     NUMBER_BOUNDARY,
-    props.get('at')?.span ?? node.span,
+    r.props.get('at')?.span ?? node.span,
   );
-  const size = toVec2(ctx, node, sizeEx, INTEGER_BOUNDARY, props.get('size')?.span ?? node.span);
-  const transform = transformFor(props, ctx, node, true, 'at', offset, null);
+  const size = r.vec2(sizeEx, INTEGER_BOUNDARY, r.props.get('size')?.span ?? node.span);
+  const transform = r.transform(true, 'at', offset, null);
   const surface = surfacePlan(node, state.surfaces, state.planMap, ctx, 'flat');
   if (!orig || !size || !transform || !surface) return null;
   const d = surface.chart.density;
@@ -718,7 +634,7 @@ const lowerPlane = (
     parentId,
     size,
     transform,
-    visible: visibleFor(props, ctx, node),
+    visible: r.visible(),
     sidedness,
     coverageId: `${textureId}\u0000${surface.chart.id}`,
     basis: { normal, uAxis, vAxis, orientation: node.uvMirrorX === true ? 'mirror-u' : 'normal' },
@@ -737,13 +653,13 @@ const lowerExpressionSlot = (
   state: EmitState,
 ): readonly SceneNode[] => {
   const { context: ctx, surfaces, planMap: plans, forward } = state;
-  const props = propertyMap(node, ctx);
-  const sizeEx = readVec(ctx, node, props.get('size'), 'vec2<unit>');
-  const size = sizeEx ? toVec2(ctx, node, sizeEx) : null;
-  const origin = readOptVec3(props, 'at', 'vec3<unit>', props.has('at') ? offset : null, ctx, node);
-  const uAxis = readOptVec3(props, 'u_axis', 'vec3<unit>', null, ctx, node, [1, 0, 0]);
-  const vAxis = readOptVec3(props, 'v_axis', 'vec3<unit>', null, ctx, node, [0, 1, 0]);
-  const transform = transformFor(props, ctx, node, true);
+  const r = nodeReader(ctx, node);
+  const sizeEx = r.vec(r.props.get('size'), 'vec2<unit>');
+  const size = sizeEx ? r.vec2(sizeEx) : null;
+  const origin = r.optVec3('at', 'vec3<unit>', r.props.has('at') ? offset : null);
+  const uAxis = r.optVec3('u_axis', 'vec3<unit>', null, [1, 0, 0]);
+  const vAxis = r.optVec3('v_axis', 'vec3<unit>', null, [0, 1, 0]);
+  const transform = r.transform(true);
   if (!size || !origin || !uAxis || !vAxis || !transform) return [];
   const variantInputs: ExpressionVariantInput[] = [];
   for (const item of [...(node.expressionVariants ?? [])].sort((a, b) =>
@@ -787,12 +703,12 @@ const lowerExpressionSlot = (
       position: transform.position,
       rotation: transform.rotation,
       pivot: transform.pivot,
-      visible: visibleFor(props, ctx, node),
+      visible: r.visible(),
       placement: node.placement ?? 'front',
       forward,
       parentBounds,
-      hasOrigin: props.has('at'),
-      hasUAxis: props.has('u_axis'),
+      hasOrigin: r.props.has('at'),
+      hasUAxis: r.props.has('u_axis'),
     },
     variantInputs,
   );
@@ -817,7 +733,7 @@ const lowerBoneOrLocator = (
       connSpan,
     );
   }
-  const props = propertyMap(node, ctx);
+  const r = nodeReader(ctx, node);
   if (node.kind === 'locator' && (node.surface !== null || node.children.length > 0)) {
     ctx.fail(
       node,
@@ -828,7 +744,7 @@ const lowerBoneOrLocator = (
     ctx.fail(node, 'asset.geometry-surface', 'Bone nodes cannot own surface chart bindings.');
   }
   const isBone = node.kind === 'bone';
-  const transform = transformFor(props, ctx, node, isBone, 'at', null, isBone ? offset : null);
+  const transform = r.transform(isBone, 'at', null, isBone ? offset : null);
   return transform
     ? {
         id: node.id,
@@ -836,7 +752,7 @@ const lowerBoneOrLocator = (
         name: node.id,
         parentId,
         transform,
-        visible: visibleFor(props, ctx, node),
+        visible: r.visible(),
       }
     : null;
 };
@@ -946,7 +862,7 @@ const resolveLayout = (start: string, idx: GeometryIndex): Layout | null =>
       const readUnit = (name: string): AssetExactUnitVector | null => {
         const entry = propertyMap(node, idx.context).get(name);
         if (!entry) return ZERO_EXACT;
-        const vec = readVec(idx.context, node, entry, 'vec3<unit>');
+        const vec = nodeReader(idx.context, node).vec(entry, 'vec3<unit>');
         return vec === null ? null : [vec[0]!, vec[1]!, vec[2]!];
       };
       const [pivot, pos] = [readUnit('pivot'), readUnit('at')];
@@ -1079,7 +995,7 @@ export const lowerIndexedAssetGeometry = (
   ir: InstantiatedAssetIr,
   plans: readonly AssetTexturePlan[],
   bones: BoneIndex,
-  issue: CanonicalGeometryIssue,
+  issue: AssetIssue,
 ): Readonly<{ readonly nodes: readonly SceneNode[] }> | null => {
   const context: Context = {
     issue,
@@ -1175,14 +1091,11 @@ export const finalizeCompiledModel = (
 ):
   | Readonly<{ readonly ok: true; readonly model: CompiledModel }>
   | Readonly<{ readonly ok: false; readonly diagnostics: readonly WorkspaceDiagnostic[] }> => {
+  const byKey = <T>(entries: readonly (readonly [string, T])[]) =>
+    Object.fromEntries([...entries].sort(([l], [r]) => compareText(l, r)));
   const orderedNodes = [...rigNodes, ...geometryNodes].sort((l, r) => compareText(l.id, r.id));
   const byId = new Map(orderedNodes.map((n) => [n.id, n]));
-  const textures: Record<string, TextureAsset> = Object.fromEntries(
-    plans
-      .map((p) => p.texture)
-      .sort((l, r) => compareText(l.id, r.id))
-      .map((t) => [t.id, t]),
-  );
+  const textures = byKey(plans.map((p) => [p.texture.id, p.texture] as const));
   const allDiagnostics: WorkspaceDiagnostic[] = [];
   const hitzones: CompiledHitZone[] = [];
   if (ir.hitzones?.length) {
@@ -1230,17 +1143,15 @@ export const finalizeCompiledModel = (
     }
   }
   if (allDiagnostics.length) return deepFreeze({ ok: false as const, diagnostics: allDiagnostics });
-  const mergedAnimations = Object.fromEntries(
-    Object.entries(animations)
-      .map(([clipId, clip]) => {
-        const emit = expressionPlans.get(clipId);
-        if (!emit) return [clipId, clip] as const;
-        const merged = Object.fromEntries(
-          Object.entries({ ...clip.channels, ...emit() }).sort(([l], [r]) => compareText(l, r)),
-        );
-        return [clipId, { ...clip, channels: merged }] as const;
-      })
-      .sort(([l], [r]) => compareText(l, r)),
+  const mergedAnimations = byKey(
+    Object.entries(animations).map(([clipId, clip]) => {
+      const emit = expressionPlans.get(clipId);
+      if (!emit) return [clipId, clip] as const;
+      return [
+        clipId,
+        { ...clip, channels: byKey(Object.entries({ ...clip.channels, ...emit() })) },
+      ] as const;
+    }),
   );
   return deepFreeze({
     ok: true as const,

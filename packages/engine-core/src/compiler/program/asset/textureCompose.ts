@@ -23,7 +23,7 @@ import type {
   ProgramTextureChart,
   ProgramTextureGrain,
 } from '../../../project/program/syntax/contract';
-import { PBR_KEYS, PBR_PROPERTY } from '../../../project/program/syntax/contract';
+import { PBR_PROPERTY } from '../../../project/program/syntax/contract';
 import { modelSchemas } from '../../../project/program/syntax/modelSchema';
 import { publishReadonly } from '../../../readonlyBuffer';
 import {
@@ -184,114 +184,91 @@ const scalarProp = (
   return Number.isFinite(val) ? val : fallback;
 };
 
-const buildSceneObb = (
-  id: string,
-  chartKey: string | null,
-  origin: Vec3,
-  pivot: Vec3,
-  position: Vec3,
-  rotation: Vec3,
-  ancestors: readonly TransformLink[],
-  localCenter: Vec3,
-  half: Vec3,
-  basis: readonly [Vec3, Vec3, Vec3],
-  planeBasis?: PlaneBasisSpec,
-): SceneObb => {
-  const chain: readonly TransformLink[] = [
-    { origin: add3(pivot, position), rotation },
-    ...ancestors,
-  ];
-  const center = transformPointByChain(localCenter, chain);
-  const [ax, ay, az] = [
-    rotateDirByChain(basis[0], chain),
-    rotateDirByChain(basis[1], chain),
-    rotateDirByChain(basis[2], chain),
-  ];
-  return {
-    id,
-    chartKey,
-    origin,
-    pivot,
-    chain,
-    ...(planeBasis ? { planeBasis } : {}),
-    center,
-    half,
-    ax,
-    ay,
-    az,
-    ...worldAabbFromBasis(center, ax, ay, az, half),
-  };
-};
-
 const buildNodeObb = (
   node: InstantiatedGeometryNode,
   offset: Vec3,
   ancestors: readonly TransformLink[],
 ): SceneObb | null => {
   const chartKey = node.surface ? `${node.surface.surface.key}\u0000${node.surface.chart}` : null;
-  const makeBox = (origin: Vec3, size: Vec3, inflate: number): SceneObb => {
-    const pivot = add3(vec3Prop(node.properties, 'pivot'), offset);
-    return buildSceneObb(
-      node.id,
+  const finish = (
+    origin: Vec3,
+    pivot: Vec3,
+    position: Vec3,
+    rotation: Vec3,
+    localCenter: Vec3,
+    half: Vec3,
+    basis: readonly [Vec3, Vec3, Vec3],
+    planeBasis?: PlaneBasisSpec,
+  ): SceneObb => {
+    const chain: readonly TransformLink[] = [
+      { origin: add3(pivot, position), rotation },
+      ...ancestors,
+    ];
+    const center = transformPointByChain(localCenter, chain);
+    const [ax, ay, az] = [
+      rotateDirByChain(basis[0], chain),
+      rotateDirByChain(basis[1], chain),
+      rotateDirByChain(basis[2], chain),
+    ];
+    return {
+      id: node.id,
       chartKey,
       origin,
       pivot,
-      vec3Prop(node.properties, 'offset'),
-      vec3Prop(node.properties, 'rotate'),
-      ancestors,
+      chain,
+      ...(planeBasis ? { planeBasis } : {}),
+      center,
+      half,
+      ax,
+      ay,
+      az,
+      ...worldAabbFromBasis(center, ax, ay, az, half),
+    };
+  };
+  const v3 = (k: string, fb?: Vec3) => vec3Prop(node.properties, k, fb);
+  const sc = (k: string, fb: number) => scalarProp(node.properties, k, fb);
+  const makeBox = (origin: Vec3, size: Vec3, inflate: number): SceneObb => {
+    const pivot = add3(v3('pivot'), offset);
+    return finish(
+      origin,
+      pivot,
+      v3('offset'),
+      v3('rotate'),
       sub3([origin[0] + size[0] / 2, origin[1] + size[1] / 2, origin[2] + size[2] / 2], pivot),
       [size[0] / 2 + inflate, size[1] / 2 + inflate, size[2] / 2 + inflate],
       UNIT_BASIS,
     );
   };
   if (node.kind === 'cube' || node.kind === 'taper' || node.kind === 'wedge')
-    return makeBox(
-      add3(vec3Prop(node.properties, 'at'), offset),
-      vec3Prop(node.properties, 'size', [1, 1, 1]),
-      scalarProp(node.properties, 'inflate', 0),
-    );
+    return makeBox(add3(v3('at'), offset), v3('size', [1, 1, 1]), sc('inflate', 0));
   if (node.kind === 'cylinder') {
-    const org = add3(vec3Prop(node.properties, 'at'), offset);
-    const radius = scalarProp(node.properties, 'radius', 1);
-    const radiusTop = scalarProp(node.properties, 'radius_top', radius);
-    const height = scalarProp(node.properties, 'height', 1);
+    const org = add3(v3('at'), offset);
+    const radius = sc('radius', 1);
+    const radiusTop = sc('radius_top', radius);
+    const height = sc('height', 1);
     const axis = node.axis ?? 'y';
     const [from, to] = cylinderLocalBounds(org, radius, radiusTop, height, axis);
     return {
       ...makeBox(from, sub3(to, from), 0),
-      cylinder: {
-        origin: org,
-        radius,
-        radiusTop,
-        height,
-        sides: scalarProp(node.properties, 'sides', 8),
-        axis,
-      },
+      cylinder: { origin: org, radius, radiusTop, height, sides: sc('sides', 8), axis },
     };
   }
   if (node.kind !== 'plane') return null;
   const size2 = vecProp(node.properties, 'size', 2);
   if (size2 === null) return null;
-  const [rawOrigin, pivot] = [vec3Prop(node.properties, 'at'), vec3Prop(node.properties, 'pivot')];
-  const [u, v] = [
-    vec3Prop(node.properties, 'u_axis', [1, 0, 0]),
-    vec3Prop(node.properties, 'v_axis', [0, 1, 0]),
-  ];
+  const [rawOrigin, pivot] = [v3('at'), v3('pivot')];
+  const [u, v] = [v3('u_axis', [1, 0, 0]), v3('v_axis', [0, 1, 0])];
   const normal = cross3(u, v);
   const half: Vec3 = [size2[0]! / 2, size2[1]! / 2, 0.02];
-  const localCenter = add3(
-    add3(scale3(u, half[0] - pivot[0]), scale3(v, half[1] - pivot[1])),
-    scale3(normal, -pivot[2]),
-  );
-  return buildSceneObb(
-    node.id,
-    chartKey,
+  return finish(
     rawOrigin,
     pivot,
     add3(rawOrigin, offset),
-    vec3Prop(node.properties, 'rotate'),
-    ancestors,
-    localCenter,
+    v3('rotate'),
+    add3(
+      add3(scale3(u, half[0] - pivot[0]), scale3(v, half[1] - pivot[1])),
+      scale3(normal, -pivot[2]),
+    ),
     half,
     [u, v, normal],
     { u, v, normal },
@@ -396,13 +373,18 @@ export const buildTextureSceneContext = (ir: InstantiatedAssetIr): TextureSceneC
     obbs.filter((obb): obb is SceneObb & { readonly chartKey: string } => obb.chartKey !== null),
     (obb) => obb.chartKey,
   );
-  const worldPointFor = (chartKey: string, region: TextureRegion, x: number, y: number): Vec3 => {
-    const obb = byChart.get(chartKey)?.[0];
-    return obb === undefined
-      ? boxSurfacePoint(region, x, y)
-      : texelSurfaceAndNormal(obb, region, x, y).point;
+  return {
+    obbs,
+    byChart,
+    boundsMin: min,
+    boundsMax: max,
+    worldPointFor: (chartKey, region, x, y) => {
+      const obb = byChart.get(chartKey)?.[0];
+      return obb === undefined
+        ? boxSurfacePoint(region, x, y)
+        : texelSurfaceAndNormal(obb, region, x, y).point;
+    },
   };
-  return { obbs, byChart, boundsMin: min, boundsMax: max, worldPointFor };
 };
 
 // ── Contact AO & Bent AO ─────────────────────────────────────────────────────────────────────
@@ -475,29 +457,21 @@ const sampleRegionAo = (
   }
 };
 
-const applyAoPattern = ({
-  statement,
-  entries,
-  chartKey,
-  regions,
-  context,
-  grid,
-  scene,
-  report,
-}: PatternApplyCtx): boolean => {
+const applyAoPattern = (p: PatternApplyCtx): boolean => {
+  const { statement, entries, chartKey, regions, context, grid, scene, report } = p;
   const strength = readBoundedRatio(entries.get('strength'), 0.8, 'AO strength', context, report);
   let radius: number | null = 1.5;
   const radProp = entries.get('radius');
   if (radProp !== undefined) {
     const val = context.evaluate(radProp.value);
+    const num = val?.kind === 'number' ? fractionToFloat(val.value) : NaN;
     if (val?.kind !== 'number' || (val.value.unit !== 'unit' && val.value.unit !== 'texel'))
       radius = report.fail(
         radProp.value.span,
         'asset.texture.invalid-pattern',
         'AO radius requires a unit or texel scalar.',
       );
-    else {
-      const num = fractionToFloat(val.value);
+    else
       radius =
         !Number.isFinite(num) || num <= 0 || num > 16
           ? report.fail(
@@ -506,7 +480,6 @@ const applyAoPattern = ({
               'AO radius must be positive and at most 16.',
             )
           : num;
-    }
   }
   if (strength === null || radius === null) return false;
   const owner = scene?.byChart.get(chartKey)?.[0];
@@ -570,10 +543,9 @@ const emitGutterAlphaMasks = (
   emit: (mask: TextureAlphaMask) => boolean,
 ): boolean => {
   if (chart.coverage === null) return true;
-  if (!emit(maskFor(id, chart.origin, chart.abiWidth, chart.abiHeight, chart.coverage)))
-    return false;
   const [ox, oy] = chart.origin;
   const { abiWidth: w, abiHeight: h } = chart;
+  if (!emit(maskFor(id, chart.origin, w, h, chart.coverage))) return false;
   if (
     backgroundAlpha === 0 ||
     !chart.autoPacked ||
@@ -590,64 +562,6 @@ const emitGutterAlphaMasks = (
   ).every(([tag, mx, my, mw, mh]) =>
     emit(maskFor(`${id}:${tag}`, [mx, my], mw, mh, '0'.repeat(mw * mh))),
   );
-};
-
-const pushClampedRowSpans = (
-  spans: readonly TextureCanvasDetail[],
-  ox: number,
-  width: number,
-  targetY: number,
-  tag: string,
-  owner: string,
-  emit: EmitDetail,
-): boolean => {
-  for (let i = 0; i < spans.length; i += 1) {
-    const span = spans[i]!;
-    const extL = span.x === ox ? 1 : 0;
-    const extR = span.x + span.width === ox + width ? 1 : 0;
-    if (
-      !emit(
-        freezeDetailSpan(
-          `${owner}:bleed:${tag}:${i}`,
-          span.color,
-          span.x - extL,
-          targetY,
-          span.width + extL + extR,
-          1,
-        ),
-      )
-    )
-      return false;
-  }
-  return true;
-};
-
-const pushVerticalColumnSpans = (
-  colors: readonly (string | undefined)[],
-  targetX: number,
-  oy: number,
-  tag: string,
-  owner: string,
-  emit: EmitDetail,
-): boolean => {
-  let row = 0;
-  while (row < colors.length) {
-    const color = colors[row];
-    if (color === undefined) {
-      row += 1;
-      continue;
-    }
-    let end = row + 1;
-    while (end < colors.length && colors[end] === color) end += 1;
-    if (
-      !emit(
-        freezeDetailSpan(`${owner}:bleed:${tag}:${row}`, color, targetX, oy + row, 1, end - row),
-      )
-    )
-      return false;
-    row = end;
-  }
-  return true;
 };
 
 const createChartDetailEmitter = (
@@ -670,21 +584,56 @@ const createChartDetailEmitter = (
   const bottomRow: TextureCanvasDetail[] = [];
   const leftColors = new Array<string | undefined>(h);
   const rightColors = new Array<string | undefined>(h);
-  const emitDetail: EmitDetail = (detail) => {
-    if (!emit(detail)) return false;
-    if (detail.y === oy) topRow.push(detail);
-    if (detail.y === oy + h - 1) bottomRow.push(detail);
-    const row = detail.y - oy;
-    if (detail.x === ox) leftColors[row] = detail.color;
-    if (detail.x + detail.width === ox + w) rightColors[row] = detail.color;
+  const emitRow = (spans: readonly TextureCanvasDetail[], targetY: number, tag: string) =>
+    spans.every((span, i) => {
+      const extL = span.x === ox ? 1 : 0;
+      const extR = span.x + span.width === ox + w ? 1 : 0;
+      return emit(
+        freezeDetailSpan(
+          `${owner}:bleed:${tag}:${i}`,
+          span.color,
+          span.x - extL,
+          targetY,
+          span.width + extL + extR,
+          1,
+        ),
+      );
+    });
+  const emitCol = (colors: readonly (string | undefined)[], targetX: number, tag: string) => {
+    for (let row = 0; row < colors.length;) {
+      const color = colors[row];
+      if (color === undefined) {
+        row += 1;
+        continue;
+      }
+      let end = row + 1;
+      while (end < colors.length && colors[end] === color) end += 1;
+      if (
+        !emit(
+          freezeDetailSpan(`${owner}:bleed:${tag}:${row}`, color, targetX, oy + row, 1, end - row),
+        )
+      )
+        return false;
+      row = end;
+    }
     return true;
   };
-  const emitGutter = () =>
-    pushClampedRowSpans(topRow, ox, w, oy - 1, 'top', owner, emit) &&
-    pushClampedRowSpans(bottomRow, ox, w, oy + h, 'bottom', owner, emit) &&
-    pushVerticalColumnSpans(leftColors, ox - 1, oy, 'left', owner, emit) &&
-    pushVerticalColumnSpans(rightColors, ox + w, oy, 'right', owner, emit);
-  return { emitDetail, emitGutter };
+  return {
+    emitDetail: (detail) => {
+      if (!emit(detail)) return false;
+      if (detail.y === oy) topRow.push(detail);
+      if (detail.y === oy + h - 1) bottomRow.push(detail);
+      const row = detail.y - oy;
+      if (detail.x === ox) leftColors[row] = detail.color;
+      if (detail.x + detail.width === ox + w) rightColors[row] = detail.color;
+      return true;
+    },
+    emitGutter: () =>
+      emitRow(topRow, oy - 1, 'top') &&
+      emitRow(bottomRow, oy + h, 'bottom') &&
+      emitCol(leftColors, ox - 1, 'left') &&
+      emitCol(rightColors, ox + w, 'right'),
+  };
 };
 
 // ── Tonal area & pre-grain telemetry ─────────────────────────────────────────────────────────
@@ -769,20 +718,6 @@ const tonalArea = (
   return Math.max(within, gradients);
 };
 
-const faceSymmetryRatio = (grid: PaintGrid, region: TextureRegion): number => {
-  if (region.width <= 1) return 1;
-  let [total, matched] = [0, 0];
-  const half = Math.floor(region.width / 2);
-  forEachRect(region.x, region.y, half, region.height, grid.width, (x, y, leftIdx) => {
-    const rightIdx = (region.y + y) * grid.width + region.x + (region.width - 1 - x);
-    const [lVal, rVal] = [grid.values[leftIdx]!, grid.values[rightIdx]!];
-    if (lVal === 0 && rVal === 0) return;
-    total += 1;
-    if (lVal === rVal && grid.tones[leftIdx] === grid.tones[rightIdx]) matched += 1;
-  });
-  return total === 0 ? 1 : matched / total;
-};
-
 const snapshotChartPreGrain = (
   id: string,
   layout: 'box' | 'flat',
@@ -798,7 +733,17 @@ const snapshotChartPreGrain = (
   for (const r of regions) {
     const key: FaceDirection | 'flat' = r.direction ?? 'flat';
     regionGrainModes[key] = modeFor(r);
-    faceSymmetry[key] = faceSymmetryRatio(grid, r);
+    let [symTotal, symMatched] = [0, 0];
+    if (r.width > 1) {
+      forEachRect(r.x, r.y, Math.floor(r.width / 2), r.height, grid.width, (x, y, leftIdx) => {
+        const rightIdx = (r.y + y) * grid.width + r.x + (r.width - 1 - x);
+        const [lVal, rVal] = [grid.values[leftIdx]!, grid.values[rightIdx]!];
+        if (lVal === 0 && rVal === 0) return;
+        symTotal += 1;
+        if (lVal === rVal && grid.tones[leftIdx] === grid.tones[rightIdx]) symMatched += 1;
+      });
+    }
+    faceSymmetry[key] = symTotal === 0 ? 1 : symMatched / symTotal;
     forEachRect(r.x, r.y, r.width, r.height, grid.width, (_x, _y, idx) => {
       const role = grid.values[idx]!;
       if (role === 0) return;
@@ -849,28 +794,28 @@ const GRAIN_NORMAL_DEFAULT: Readonly<Record<GrainMode, number>> = {
   none: 0,
 };
 
+const PBR_FIELDS = [
+  [PBR_PROPERTY.roughness, 'roughness'],
+  [PBR_PROPERTY.metallic, 'metallic'],
+  [PBR_PROPERTY.roughnessVariation, 'roughnessVariation'],
+  [PBR_PROPERTY.edgeWear, 'edgeWear'],
+  [PBR_PROPERTY.normalStrength, 'normalStrength'],
+] as const;
+
 export const readPbrProperties = (
   entries: ReadonlyMap<string, ProgramProperty>,
   defaults: ChartPbrSettings,
   context: TextureExpressionContext,
   report: TextureReporter,
 ): ChartPbrSettings | null => {
-  const scalar = <T extends number | undefined>(key: (typeof PBR_KEYS)[number], defaultValue: T) =>
-    readBoundedRatio(entries.get(key), defaultValue, 'PBR', context, report);
-  const roughness = scalar(PBR_PROPERTY.roughness, defaults.roughness);
-  const metallic = scalar(PBR_PROPERTY.metallic, defaults.metallic);
-  const roughnessVariation = scalar(PBR_PROPERTY.roughnessVariation, defaults.roughnessVariation);
-  const edgeWear = scalar(PBR_PROPERTY.edgeWear, defaults.edgeWear);
-  const normalStrength = scalar(PBR_PROPERTY.normalStrength, defaults.normalStrength);
-  if ([roughness, metallic, roughnessVariation, edgeWear, normalStrength].includes(null))
-    return null;
-  return {
-    roughness: roughness!,
-    metallic: metallic!,
-    roughnessVariation: roughnessVariation!,
-    edgeWear: edgeWear!,
-    ...(normalStrength !== undefined ? { normalStrength: normalStrength! } : {}),
-  };
+  const out: { -readonly [K in keyof ChartPbrSettings]: ChartPbrSettings[K] } = { ...defaults };
+  let ok = true;
+  for (const [key, field] of PBR_FIELDS) {
+    const val = readBoundedRatio(entries.get(key), defaults[field], 'PBR', context, report);
+    if (val === null) ok = false;
+    else if (val !== undefined) out[field] = val;
+  }
+  return ok ? out : null;
 };
 
 const fillOrmRect = (
@@ -1166,27 +1111,29 @@ const applyFaceStatement = (
       'asset.texture.invalid-scope',
       'Box face has no geometry-owned region.',
     );
-  const byName = new Map<string, ProgramProperty>();
+  const seenProps = new Set<string>();
+  let fillProp: ProgramProperty | undefined;
+  let mirror: ProgramProperty | undefined;
   for (const entry of statement.statements) {
     if (entry.kind !== 'property') continue;
-    if (byName.has(entry.name))
+    if (seenProps.has(entry.name))
       return compose.report.reject(
         entry.span,
         'asset.texture.duplicate-property',
         `Duplicate face property "${entry.name}".`,
       );
-    byName.set(entry.name, entry);
+    seenProps.add(entry.name);
+    if (entry.name === 'fill') fillProp = entry;
+    else if (entry.name === 'mirror') mirror = entry;
   }
   const grain = readGrainModeProperty(statement.statements, compose.report);
   if (grain === null) return false;
   if (grain !== undefined) state.faceGrain.set(region, grain);
-  const fillProp = byName.get('fill');
   if (
     fillProp !== undefined &&
     !applyFaceFill(fillProp, region, compose.prepared.palette, state.grid, compose.report)
   )
     return false;
-  const mirror = byName.get('mirror');
   if (mirror !== undefined) {
     state.deferredMirrors.push({ statement, region, prop: mirror });
     return true;
@@ -1384,24 +1331,6 @@ const applyChart = (chart: PreparedChart, compose: ComposeContext, owner: string
   return finalizeChartResult(chart, grid, baseRoleId, state.faceGrain, chartGrain, compose, owner);
 };
 
-const readGrainSeed = (
-  prepared: PreparedTexture,
-  context: TextureExpressionContext,
-  report: TextureReporter,
-): number | null => {
-  const seed =
-    prepared.grain.seed === null
-      ? 0n
-      : readInteger(prepared.grain.seed.value, context, 'plain', report, prepared.grain.seed.span);
-  if (seed === null || seed < 0n || seed > 0xffffffffn)
-    return report.fail(
-      prepared.grain.seed?.value.span ?? prepared.grain.span,
-      'asset.texture.invalid-grain',
-      'Grain seed must be an unsigned 32-bit integer.',
-    );
-  return Number(seed);
-};
-
 export const composeTextureCharts = (
   prepared: PreparedTexture,
   context: TextureExpressionContext,
@@ -1430,7 +1359,25 @@ export const composeTextureCharts = (
     report,
     createGrid: createPaintGridFactory(prepared.palette),
     usedStamps: new Set<string>(),
-    grainSeed: createLazyValue(() => readGrainSeed(prepared, context, report)),
+    grainSeed: createLazyValue(() => {
+      const seed =
+        prepared.grain.seed === null
+          ? 0n
+          : readInteger(
+              prepared.grain.seed.value,
+              context,
+              'plain',
+              report,
+              prepared.grain.seed.span,
+            );
+      if (seed === null || seed < 0n || seed > 0xffffffffn)
+        return report.fail(
+          prepared.grain.seed?.value.span ?? prepared.grain.span,
+          'asset.texture.invalid-grain',
+          'Grain seed must be an unsigned 32-bit integer.',
+        );
+      return Number(seed);
+    }),
   };
   for (const chart of prepared.charts) {
     const key = chart.paintKey;

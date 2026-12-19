@@ -56,13 +56,12 @@ import {
   type AssetSymbolId,
   type CompileAssetWorkspaceFailure,
   type InstantiatedAssetIr,
-  type RootLocation,
   type TypedAssetAssembly,
   type TypedAssetHir,
   type TypedRigContract,
 } from './ir';
 import * as rigModule from './rig';
-import { planMotionExpressions, validateMotionExpressionRefs, type BoneIndex } from './rig';
+import { planMotionExpressions, validateMotionExpressionRefs } from './rig';
 import { lowerAssetTextures } from './texturePlan';
 import { isFillToneProperty } from './textureRaster';
 import { dottedExprName, exprChildren } from './value';
@@ -555,34 +554,6 @@ type LoweringResult =
     }>
   | Readonly<{ readonly ok: false; readonly result: CompileAssetWorkspaceFailure }>;
 
-type GeometryNodes = NonNullable<ReturnType<typeof lowerIndexedAssetGeometry>>['nodes'];
-type GeometryResult =
-  | Readonly<{ readonly ok: true; readonly nodes: GeometryNodes }>
-  | Readonly<{ readonly ok: false; readonly diagnostics: readonly AssetDiagnostic[] }>;
-
-const lowerGeometryStage = (
-  bones: BoneIndex,
-  ir: InstantiatedAssetIr,
-  plans: Parameters<typeof lowerIndexedAssetGeometry>[1],
-  location: RootLocation,
-): GeometryResult => {
-  const geometryIssues: AssetDiagnostic[] = [];
-  const geometry = lowerIndexedAssetGeometry(
-    ir,
-    plans,
-    bones,
-    (path, span, code, message, hint, details) =>
-      geometryIssues.push({
-        ...declFailure(code, message, span, details),
-        path,
-        ...(hint && { hint }),
-      }),
-  );
-  if (geometryIssues.length > 0) return { ok: false, diagnostics: geometryIssues };
-  if (geometry === null) return { ok: false, diagnostics: [geometryFailureDiagnostic(location)] };
-  return { ok: true, nodes: geometry.nodes };
-};
-
 const collectAuthoringTelemetry = (
   plans: Parameters<typeof lowerIndexedAssetGeometry>[1],
   ir: InstantiatedAssetIr,
@@ -638,8 +609,20 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
   if (!textures.ok) return failWith(textures.diagnostics);
   const rig = rigModule.lowerAssetRigAndMotions(instantiated.ir);
   if (!rig.ok) return failWith(rig.diagnostics);
-  const geometry = lowerGeometryStage(rig.boneIndex, instantiated.ir, textures.plans, location);
-  if (!geometry.ok) return failWith(geometry.diagnostics);
+  const geometryIssues: AssetDiagnostic[] = [];
+  const geometry = lowerIndexedAssetGeometry(
+    instantiated.ir,
+    textures.plans,
+    rig.boneIndex,
+    (path, span, code, message, hint, details) =>
+      geometryIssues.push({
+        ...declFailure(code, message, span, details),
+        path,
+        ...(hint && { hint }),
+      }),
+  );
+  if (geometryIssues.length > 0) return failWith(geometryIssues);
+  if (geometry === null) return failWith([geometryFailureDiagnostic(location)]);
   const slots = indexExpressionSlots(geometry.nodes);
   const exprDiagnostics = validateMotionExpressionRefs(instantiated.ir, slots);
   if (exprDiagnostics.length > 0) return failWith(exprDiagnostics);
@@ -682,22 +665,6 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
   };
 };
 
-const buildIdentity = (
-  workspaceHash: Sha256Digest,
-  resolved: WorkspaceEntryCompilation,
-  model: CompiledModel,
-): AssetBuildIdentity =>
-  deepFreeze({
-    packageName: resolved.build.packageName,
-    entryName: resolved.build.entryName,
-    path: resolved.build.entryPath,
-    workspaceHash,
-    closureHash: resolved.build.closureHash,
-    buildKey: resolved.build.buildKey,
-    compilerFingerprint: resolved.build.compilerFingerprint,
-    productHash: sha256Digest(canonicalJsonString(model)) as Sha256Digest,
-  });
-
 const failClosed = <T>(
   code: string,
   message: string,
@@ -720,7 +687,16 @@ const compileResolvedAssetWorkspaceEntryDetailed = (
     return deepFreeze({
       ok: true as const,
       model: lowered.model,
-      build: buildIdentity(workspaceHash, resolved, lowered.model),
+      build: deepFreeze({
+        packageName: resolved.build.packageName,
+        entryName: resolved.build.entryName,
+        path: resolved.build.entryPath,
+        workspaceHash,
+        closureHash: resolved.build.closureHash,
+        buildKey: resolved.build.buildKey,
+        compilerFingerprint: resolved.build.compilerFingerprint,
+        productHash: sha256Digest(canonicalJsonString(lowered.model)) as Sha256Digest,
+      }),
       telemetry: lowered.telemetry,
     });
   });
@@ -764,15 +740,6 @@ type CandidateProduct = Extract<CompileAssetWorkspaceDetailedResult, { readonly 
   readonly traits: AssetTraits;
   readonly look: LookBlockSpec;
 };
-
-type CompileWorkspaceCandidateResult =
-  | Readonly<{
-      readonly ok: true;
-      readonly workspace: AuthoredAssetWorkspace;
-      readonly workspaceHash: Sha256Digest;
-      readonly products: readonly CandidateProduct[];
-    }>
-  | Readonly<{ readonly ok: false; readonly diagnostics: readonly WorkspaceDiagnostic[] }>;
 
 interface DiagnosticSink {
   readonly diagnostics: WorkspaceDiagnostic[];
@@ -830,7 +797,14 @@ const reportOrphanModules = (
 /** Validate every entry and module using one invocation-owned parser snapshot. */
 export const compileWorkspaceCandidate = (
   input: AuthoredAssetWorkspace,
-): CompileWorkspaceCandidateResult =>
+):
+  | Readonly<{
+      readonly ok: true;
+      readonly workspace: AuthoredAssetWorkspace;
+      readonly workspaceHash: Sha256Digest;
+      readonly products: readonly CandidateProduct[];
+    }>
+  | Readonly<{ readonly ok: false; readonly diagnostics: readonly WorkspaceDiagnostic[] }> =>
   failClosed('workspace.change.failure', 'Workspace change validation failed closed.', () => {
     const prepared = prepareCompilationSnapshot(input);
     if (!prepared.ok) return failWithDiagnostics(prepared.diagnostics);

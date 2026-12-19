@@ -6,7 +6,7 @@ import type { SourceSpan } from '../../../project/source/contract';
 import {
   ASSET_BUDGET,
   AssetBudgetAbort,
-  compareDiagnostics,
+  abortResult,
   composeAssetFrames,
   fractionToFloat,
   identityTypedFrame,
@@ -28,7 +28,6 @@ import {
   type InstantiatedSurfaceBinding,
   type TypedAssetAssembly,
   type TypedAssetHir,
-  type TypedComponent,
   type TypedGeometryBlock,
   type TypedGeometryStatement,
   type TypedMotion,
@@ -63,34 +62,36 @@ const INSTANTIATION_LIMITS: Readonly<Record<AssetBudgetDimension, number>> = fre
   diagnostics: ASSET_BUDGET.diagnostics,
 });
 
-class InstantiationLedger {
-  private readonly values = new Map<AssetBudgetDimension, number>();
-  constructor(
-    private readonly issue: (path: string, span: SourceSpan, code: string, msg: string) => void,
-  ) {}
-  use(dim: AssetBudgetDimension, path: string, span: SourceSpan, amount = 1): void {
-    const used = this.values.get(dim) ?? 0;
-    if (amount > INSTANTIATION_LIMITS[dim] - used) {
-      this.issue(
-        path,
-        span,
-        'asset.instantiation-limit',
-        `Asset instantiation exceeds the ${dim} budget.`,
-      );
-      throw new AssetBudgetAbort();
-    }
-    this.values.set(dim, used + amount);
-  }
-  note(dim: AssetBudgetDimension): void {
-    this.values.set(dim, (this.values.get(dim) ?? 0) + 1);
-  }
-  snapshot(): AssetBudgetLedger {
-    const used = Object.create(null) as Record<AssetBudgetDimension, number>;
-    for (const key of Object.keys(INSTANTIATION_LIMITS) as AssetBudgetDimension[])
-      used[key] = this.values.get(key) ?? 0;
-    return { limits: INSTANTIATION_LIMITS, used };
-  }
-}
+const createLedger = (
+  issue: (path: string, span: SourceSpan, code: string, msg: string) => void,
+) => {
+  const values = new Map<AssetBudgetDimension, number>();
+  return {
+    use(dim: AssetBudgetDimension, path: string, span: SourceSpan, amount = 1): void {
+      const used = values.get(dim) ?? 0;
+      if (amount > INSTANTIATION_LIMITS[dim] - used) {
+        issue(
+          path,
+          span,
+          'asset.instantiation-limit',
+          `Asset instantiation exceeds the ${dim} budget.`,
+        );
+        throw new AssetBudgetAbort();
+      }
+      values.set(dim, used + amount);
+    },
+    note(dim: AssetBudgetDimension): void {
+      values.set(dim, (values.get(dim) ?? 0) + 1);
+    },
+    snapshot(): AssetBudgetLedger {
+      const used = Object.create(null) as Record<AssetBudgetDimension, number>;
+      for (const key of Object.keys(INSTANTIATION_LIMITS) as AssetBudgetDimension[])
+        used[key] = values.get(key) ?? 0;
+      return { limits: INSTANTIATION_LIMITS, used };
+    },
+  };
+};
+type InstantiationLedger = ReturnType<typeof createLedger>;
 
 interface ComponentBindingIndex {
   readonly placementAuthority: InstantiatedComponentInstance['placementAuthority'];
@@ -391,22 +392,16 @@ const instantiateStatements = (
 
 // ── Socket connection placement & motion frame mapping ───────────────────────────────────────
 
-const endpointOf = (
-  session: InstantiationSession,
-  instance: InstantiatedComponentInstance,
-  port: string,
-): InstantiatedSocketEndpoint | null => {
-  const index = session.componentBindings.get(instance.component.key)!.endpointByPort.get(port);
-  return index === undefined ? null : instance.socketEndpoints[index]!;
-};
-
-const resolveProviderPlacement = (
-  session: InstantiationSession,
+const resolveProvider = (
   conn: TypedAssetAssembly['connections'][number],
-  byId: ReadonlyMap<string, InstantiatedComponentInstance>,
   rig: TypedRigContract,
+  byId: ReadonlyMap<string, InstantiatedComponentInstance>,
   skeletonWorld: ReadonlyMap<string, AssetExactFrame>,
   placements: ReadonlyMap<string, AssetExactFrame>,
+  endpointOf: (
+    inst: InstantiatedComponentInstance,
+    port: string,
+  ) => InstantiatedSocketEndpoint | null,
 ) => {
   if (conn.fromInstance === 'skeleton') {
     const socket = rig.sockets[conn.fromPort];
@@ -418,7 +413,7 @@ const resolveProviderPlacement = (
       : null;
   }
   const provider = byId.get(conn.fromInstance);
-  const provided = provider ? endpointOf(session, provider, conn.fromPort) : null;
+  const provided = provider ? endpointOf(provider, conn.fromPort) : null;
   const ownerWorld =
     (provided ? skeletonWorld.get(provided.geometryBoneId) : undefined) ??
     (provider ? placements.get(provider.id) : undefined);
@@ -427,50 +422,6 @@ const resolveProviderPlacement = (
   return providerWorld
     ? { providerWorld, providerLocal: provided!.frame, parentBoneId: provided!.geometryBoneId }
     : null;
-};
-
-const tryPlaceConnection = (
-  session: InstantiationSession,
-  conn: TypedAssetAssembly['connections'][number],
-  byId: ReadonlyMap<string, InstantiatedComponentInstance>,
-  rig: TypedRigContract,
-  skeletonWorld: ReadonlyMap<string, AssetExactFrame>,
-  placements: Map<string, AssetExactFrame>,
-  ready: string[],
-  connections: InstantiatedSocketConnection[],
-): boolean => {
-  const { toInstance, toPort } = conn;
-  const target = byId.get(toInstance);
-  const required = target ? endpointOf(session, target, toPort) : null;
-  const provider = resolveProviderPlacement(session, conn, byId, rig, skeletonWorld, placements);
-  if (!provider || !required) return false;
-  const inverse = invertAssetFrame(required.frame);
-  const parentPlacement = inverse && composeAssetFrames(provider.providerLocal, inverse);
-  const placement = inverse && composeAssetFrames(provider.providerWorld, inverse);
-  if (!parentPlacement || !placement) {
-    session.issue(
-      session.hir.rootPath,
-      conn.span,
-      'asset.connection-frame',
-      'Socket connection frames cannot be composed exactly.',
-    );
-    return true;
-  }
-  if (!placements.has(toInstance)) ready.push(toInstance);
-  placements.set(toInstance, placement);
-  connections.push({
-    id: `${conn.fromInstance}.${conn.fromPort}->${toInstance}.${toPort}`,
-    fromInstance: conn.fromInstance,
-    fromPort: conn.fromPort,
-    toInstance,
-    toPort,
-    role: required.contract.socketRole,
-    targetBoneId: required.geometryBoneId,
-    parentBoneId: provider.parentBoneId,
-    parentPlacement,
-    span: conn.span,
-  });
-  return true;
 };
 
 const placeConnections = (
@@ -490,18 +441,51 @@ const placeConnections = (
     if (!bucket) outgoing.set(edge.fromInstance, (bucket = []));
     bucket.push(edge);
   }
+  const endpointOf = (instance: InstantiatedComponentInstance, port: string) => {
+    const index = session.componentBindings.get(instance.component.key)!.endpointByPort.get(port);
+    return index === undefined ? null : instance.socketEndpoints[index]!;
+  };
   const pending = new Set(asset.connections);
   const connections: InstantiatedSocketConnection[] = [];
   const ready = ['skeleton', ...placements.keys()];
-  for (const provider of ready) {
-    const edges = outgoing.get(provider);
+  for (const providerName of ready) {
+    const edges = outgoing.get(providerName);
     if (!edges) continue;
-    outgoing.delete(provider);
-    for (const edge of edges)
-      if (
-        tryPlaceConnection(session, edge, byId, rig, skeletonWorld, placements, ready, connections)
-      )
-        pending.delete(edge);
+    outgoing.delete(providerName);
+    for (const conn of edges) {
+      const { toInstance, toPort } = conn;
+      const target = byId.get(toInstance);
+      const required = target ? endpointOf(target, toPort) : null;
+      const provider = resolveProvider(conn, rig, byId, skeletonWorld, placements, endpointOf);
+      if (!provider || !required) continue;
+      pending.delete(conn);
+      const inverse = invertAssetFrame(required.frame);
+      const parentPlacement = inverse && composeAssetFrames(provider.providerLocal, inverse);
+      const placement = inverse && composeAssetFrames(provider.providerWorld, inverse);
+      if (!parentPlacement || !placement) {
+        session.issue(
+          session.hir.rootPath,
+          conn.span,
+          'asset.connection-frame',
+          'Socket connection frames cannot be composed exactly.',
+        );
+        continue;
+      }
+      if (!placements.has(toInstance)) ready.push(toInstance);
+      placements.set(toInstance, placement);
+      connections.push({
+        id: `${conn.fromInstance}.${conn.fromPort}->${toInstance}.${toPort}`,
+        fromInstance: conn.fromInstance,
+        fromPort: conn.fromPort,
+        toInstance,
+        toPort,
+        role: required.contract.socketRole,
+        targetBoneId: required.geometryBoneId,
+        parentBoneId: provider.parentBoneId,
+        parentPlacement,
+        span: conn.span,
+      });
+    }
   }
   for (const conn of pending)
     session.issue(
@@ -687,28 +671,6 @@ const addBone = (id: string, ctx: BoneBuildContext): AssetExactFrame | null => {
   return restFrame;
 };
 
-const indexComponentBindings = (
-  session: InstantiationSession,
-  component: TypedComponent,
-): ComponentBindingIndex => {
-  const cached = session.componentBindings.get(component.symbol.key);
-  if (cached) return cached;
-  const contractByPort = new Map<string, AssetSymbolId>();
-  let placementAuthority: ComponentBindingIndex['placementAuthority'] = 'socket';
-  for (const port of component.ports) {
-    if (port.domain === 'socket') contractByPort.set(port.id, port.type);
-    if (port.domain === 'rig' && port.direction === 'requires') placementAuthority = 'rig';
-  }
-  const index: ComponentBindingIndex = {
-    placementAuthority,
-    contractByPort,
-    semanticByBone: new Map(component.jointBindings.map((j) => [j.geometryBone, j.rigJoint])),
-    endpointByPort: new Map(component.socketBindings.map((b, i) => [b.port, i])),
-  };
-  session.componentBindings.set(component.symbol.key, index);
-  return index;
-};
-
 const buildInstance = (
   session: InstantiationSession,
   use: TypedAssetAssembly['uses'][number],
@@ -720,10 +682,25 @@ const buildInstance = (
   const surfaceBindings = Object.create(null) as Record<string, AssetSymbolId>;
   for (const [port, symbol] of Object.entries(use.portBindings))
     if (session.hir.surfaces[symbol.key]) surfaceBindings[port] = symbol;
-  const { placementAuthority, contractByPort, semanticByBone } = indexComponentBindings(
-    session,
-    component,
-  );
+  const { placementAuthority, contractByPort, semanticByBone } = (() => {
+    let entry = session.componentBindings.get(component.symbol.key);
+    if (!entry) {
+      const contracts = new Map<string, AssetSymbolId>();
+      let authority: ComponentBindingIndex['placementAuthority'] = 'socket';
+      for (const port of component.ports) {
+        if (port.domain === 'socket') contracts.set(port.id, port.type);
+        if (port.domain === 'rig' && port.direction === 'requires') authority = 'rig';
+      }
+      entry = {
+        placementAuthority: authority,
+        contractByPort: contracts,
+        semanticByBone: new Map(component.jointBindings.map((j) => [j.geometryBone, j.rigJoint])),
+        endpointByPort: new Map(component.socketBindings.map((b, i) => [b.port, i])),
+      };
+      session.componentBindings.set(component.symbol.key, entry);
+    }
+    return entry;
+  })();
   const socketEndpoints: InstantiatedSocketEndpoint[] = component.socketBindings.map((b) => ({
     port: b.port,
     geometryBoneId: semanticByBone.get(b.geometryBone) ?? `${use.id}/${b.geometryBone}`,
@@ -782,24 +759,6 @@ const collectSelectedSurfaces = (
   return [...selected.values()].sort((a, b) => compareText(a.surface.key, b.surface.key));
 };
 
-const collectRigSockets = (rig: TypedRigContract) =>
-  Object.entries(rig.sockets)
-    .sort(([a], [b]) => compareText(a, b))
-    .map(([id, s]) => ({
-      id,
-      contract: s.contract.name,
-      role: s.contract.socketRole,
-      joint: s.joint,
-      origin: [
-        fractionToFloat(s.frame.origin[0]),
-        fractionToFloat(s.frame.origin[1]),
-        fractionToFloat(s.frame.origin[2]),
-      ] as const,
-      xAxis: [s.frame.xAxis[0], s.frame.xAxis[1], s.frame.xAxis[2]] as const,
-      upAxis: [s.frame.yAxis[0], s.frame.yAxis[1], s.frame.yAxis[2]] as const,
-      zAxis: [s.frame.zAxis[0], s.frame.zAxis[1], s.frame.zAxis[2]] as const,
-    }));
-
 const createSession = (
   hir: TypedAssetHir,
   diagnostics: AssetDiagnostic[],
@@ -811,7 +770,7 @@ const createSession = (
     diagnostics.push(freeze({ severity: 'error', code, message, path, span }));
     if (ledger !== undefined) ledger.note('diagnostics');
   };
-  ledger = new InstantiationLedger(issue);
+  ledger = createLedger(issue);
   return {
     hir,
     diagnostics,
@@ -891,7 +850,22 @@ export const instantiateAsset = (hir: TypedAssetHir): AssetInstantiationResult =
       chains: rig.chains,
       ikLimbs: rig.ikLimbs,
       anchors: rig.anchors,
-      rigSockets: collectRigSockets(rig),
+      rigSockets: Object.entries(rig.sockets)
+        .sort(([a], [b]) => compareText(a, b))
+        .map(([id, s]) => ({
+          id,
+          contract: s.contract.name,
+          role: s.contract.socketRole,
+          joint: s.joint,
+          origin: [
+            fractionToFloat(s.frame.origin[0]),
+            fractionToFloat(s.frame.origin[1]),
+            fractionToFloat(s.frame.origin[2]),
+          ] as const,
+          xAxis: [...s.frame.xAxis] as const,
+          upAxis: [...s.frame.yAxis] as const,
+          zAxis: [...s.frame.zAxis] as const,
+        })),
       instances: placed.instances,
       surfaces: collectSelectedSurfaces(hir, asset),
       connections: placed.connections,
@@ -903,6 +877,6 @@ export const instantiateAsset = (hir: TypedAssetHir): AssetInstantiationResult =
     return { ok: true, ir };
   } catch (error) {
     if (!(error instanceof AssetBudgetAbort)) throw error;
-    return freeze({ ok: false, diagnostics: freeze([...diagnostics].sort(compareDiagnostics)) });
+    return abortResult(diagnostics);
   }
 };

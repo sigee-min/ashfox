@@ -82,7 +82,6 @@ import {
   ASSET_BUDGET,
   AssetBudgetAbort,
   checkGraphAcyclic,
-  compareDiagnostics,
   createExactFrame,
   directNames,
   exactLess,
@@ -96,6 +95,8 @@ import {
   withStyleSources,
   type AssetExactUnitVector,
   type AssetHirResult,
+  abortResult,
+  type AssetIssue,
   type AssetIntegerValue,
   type AssetSignedAxis,
   type AssetSignedCoordinate,
@@ -154,15 +155,6 @@ import {
 
 // ── Shared HIR helpers & typed field definitions ─────────────────────────────────────────────
 
-type HirIssue = (
-  path: string,
-  span: SourceSpan,
-  code: string,
-  message: string,
-  hint?: string,
-  details?: DiagnosticDetails,
-) => void;
-
 type ScalarCandidates = readonly [AssetScalarValueType, ...AssetScalarValueType[]];
 type Vec3Type = Extract<AssetValueType, 'vec3<unit>' | 'vec3<ratio>' | 'vec3<degree>'>;
 
@@ -200,7 +192,7 @@ interface HirTables {
 }
 
 interface AssemblyContext {
-  readonly issue: HirIssue;
+  readonly issue: AssetIssue;
   readonly errorCount: () => number;
   readonly resolve: (
     state: BuildState,
@@ -222,7 +214,7 @@ const reportValueDiags = (
     readonly message: string;
   }[],
   path: string,
-  issue: HirIssue,
+  issue: AssetIssue,
   overrideSpan?: SourceSpan,
 ): void => {
   for (const item of diagnostics) issue(path, overrideSpan ?? item.span, item.code, item.message);
@@ -232,7 +224,7 @@ const evalConst = (
   expr: ProgramExpr,
   type: AssetValueType,
   path: string,
-  issue: HirIssue,
+  issue: AssetIssue,
 ): AssetValue | null => {
   const res = evaluateAssetExpression(expr, EMPTY_ENV, type);
   if (res.ok) return res.value;
@@ -331,7 +323,7 @@ const createLowerScope = (context: AssemblyContext, state: BuildState): LowerSco
     },
     optScalar: (prop, types) => {
       if (!prop) return undefined;
-      let first: Parameters<HirIssue> | undefined;
+      let first: Parameters<AssetIssue> | undefined;
       for (const type of types) {
         const val = evalConst(prop.value, type, path, (...args) => {
           first ??= args;
@@ -358,31 +350,26 @@ type PropFieldSpec =
   | readonly [string, string, 'vec3', Vec3Type, (readonly [number, number, number])?]
   | readonly [string, string, 'axis', ('x' | 'y' | 'z')?];
 
-const propsOf = (s: LowerScope, props: readonly AssetPropertyDecl[]) => {
-  const map = new Map(props.map((p) => [p.name, p]));
-  return {
-    get: (k: string) => map.get(k),
-    has: (k: string) => map.has(k),
-    name: (k: string) => nameValue(map.get(k)?.value),
-    scalar: (k: string, types: ScalarCandidates) => s.optScalar(map.get(k), types),
-    readFields: (specs: readonly PropFieldSpec[]): Record<string, unknown> => {
-      const out: Record<string, unknown> = {};
-      for (const spec of specs) {
-        const p = map.get(spec[0]);
-        let val: unknown;
-        if (spec[2] === 'scalar') val = s.optScalar(p, spec[3]) ?? spec[4];
-        else if (spec[2] === 'vec3') val = (p ? s.vec3(p.value, spec[3]) : undefined) ?? spec[4];
-        else {
-          const v = nameValue(p?.value);
-          val = (v === 'x' || v === 'y' || v === 'z' ? v : undefined) ?? spec[3];
-        }
-        if (val !== undefined) out[spec[1]] = val;
-      }
-      return out;
-    },
-  };
+const readProps = (
+  s: LowerScope,
+  map: ReadonlyMap<string, AssetPropertyDecl>,
+  specs: readonly PropFieldSpec[],
+): Record<string, unknown> => {
+  const out: Record<string, unknown> = {};
+  for (const spec of specs) {
+    const p = map.get(spec[0]);
+    let val: unknown;
+    if (spec[2] === 'scalar') val = s.optScalar(p, spec[3]) ?? spec[4];
+    else if (spec[2] === 'vec3') val = (p ? s.vec3(p.value, spec[3]) : undefined) ?? spec[4];
+    else {
+      const v = nameValue(p?.value);
+      val = (v === 'x' || v === 'y' || v === 'z' ? v : undefined) ?? spec[3];
+    }
+    if (val !== undefined) out[spec[1]] = val;
+  }
+  return out;
 };
-type PropReader = ReturnType<typeof propsOf>;
+const propMap = (props: readonly AssetPropertyDecl[]) => new Map(props.map((p) => [p.name, p]));
 
 const collectRecord = <Item extends { readonly id: string; readonly span: SourceSpan }, Out>(
   s: LowerScope,
@@ -406,7 +393,7 @@ interface DesignEvalState {
   readonly states: ReadonlyMap<string, BuildState>;
   readonly cached: Map<AssetDesignField, AssetValue | null>;
   readonly active: Set<AssetDesignField>;
-  readonly issue: HirIssue;
+  readonly issue: AssetIssue;
   nodes: number;
 }
 
@@ -430,7 +417,7 @@ const indexDesignDecl = (
   file: WorkspaceCompilationFile,
   decl: AssetDesignDecl,
   budget: { fields: number },
-  issue: HirIssue,
+  issue: AssetIssue,
 ): DesignOwner => {
   const members = new Set<string>();
   for (const m of [...decl.fields, ...decl.checks]) {
@@ -647,7 +634,10 @@ const elaborateModuleDecls = (ds: DesignEvalState, os: BuildState): void => {
   }
 };
 
-const resolveClosureDesigns = (states: ReadonlyMap<string, BuildState>, issue: HirIssue): void => {
+const resolveClosureDesigns = (
+  states: ReadonlyMap<string, BuildState>,
+  issue: AssetIssue,
+): void => {
   for (const os of states.values()) {
     for (const item of os.file.unit.imports) {
       if (item.binding !== 'direct') continue;
@@ -770,9 +760,9 @@ const buildTypedFrame = (
       'asset.duplicate-frame-origin',
       'A frame cannot combine a separate origin with a frame origin.',
     );
-  const x = readFrameAxis(s, props.get('x_axis')?.value, decl.span);
-  const y = readFrameAxis(s, props.get('y_axis')?.value, decl.span);
-  const z = readFrameAxis(s, props.get('z_axis')?.value, decl.span);
+  const [x, y, z] = (['x_axis', 'y_axis', 'z_axis'] as const).map((k) =>
+    readFrameAxis(s, props.get(k)?.value, decl.span),
+  );
   const o = readFrameOrigin(s, explicitOrigin ?? props.get('at')?.value);
   if (!x || !y || !z || !o) return null;
   return (
@@ -787,6 +777,10 @@ const buildTypedFrame = (
 
 // ── Socket contracts, rig contracts & skeletons ──────────────────────────────────────────────
 
+const dupRig = (noun: string) => (id: string) => `Rig ${noun} "${id}" is declared more than once.`;
+const localSeg = (ref: AssetQualifiedName | null): string | null =>
+  ref && ref.segments.length === 1 ? ref.segments[0]! : null;
+
 const buildSocketContract = (s: LowerScope, entry: AssemblyEntry): TypedSocketContract | null => {
   const decl = entry.declaration as AssetSocketContractDecl;
   const frame = s.frame(decl.frame, decl.handedness, decl.span);
@@ -799,8 +793,6 @@ const buildSocketContract = (s: LowerScope, entry: AssemblyEntry): TypedSocketCo
     );
   return { symbol: entry.symbol, handedness: decl.handedness, frame, span: decl.span };
 };
-
-const dupRig = (noun: string) => (id: string) => `Rig ${noun} "${id}" is declared more than once.`;
 
 const readJointLimits = (
   s: LowerScope,
@@ -828,17 +820,25 @@ const readJointLimits = (
   return Object.keys(out).length > 0 ? out : null;
 };
 
+const readRigJoint = (
+  s: LowerScope,
+  ref: AssetQualifiedName,
+  joints: TypedRigContract['joints'],
+  code: string,
+  msg: string,
+): string | null => {
+  const id = localSeg(ref) ?? '';
+  if (id && joints[id]) return id;
+  s.issue(ref.span, code, msg);
+  return null;
+};
+
 const buildRigJoints = (s: LowerScope, decl: AssetRigContractDecl): TypedRigContract['joints'] => {
   const readLocal = (
     ref: AssetRigContractDecl['joints'][number]['parent'],
     code: 'asset.invalid-joint-parent' | 'asset.invalid-joint-mirror',
     msg: string,
-  ): string | null =>
-    ref === null
-      ? null
-      : ref.segments.length === 1
-        ? ref.segments[0]!
-        : s.fail(ref.span, code, msg);
+  ): string | null => (ref === null ? null : (localSeg(ref) ?? s.fail(ref.span, code, msg)));
   const joints = collectRecord(s, decl.joints, 'asset.duplicate-joint', dupRig('joint'), (j) => {
     const jf = s.frame(j.frame, decl.handedness, j.span);
     const parent = readLocal(
@@ -973,13 +973,13 @@ const buildRigContract = (s: LowerScope, entry: AssemblyEntry): TypedRigContract
         s.tables.socketContracts,
         'Resolved socket contract is missing from the typed HIR index.',
       );
-      const joint = sk.joint.segments.length === 1 ? sk.joint.segments[0]! : '';
-      if (sk.joint.segments.length !== 1 || !joints[joint])
-        s.issue(
-          sk.joint.span,
-          'asset.missing-socket-joint',
-          'Rig sockets must bind one local semantic joint.',
-        );
+      const joint = readRigJoint(
+        s,
+        sk.joint,
+        joints,
+        'asset.missing-socket-joint',
+        'Rig sockets must bind one local semantic joint.',
+      );
       if (!res) return null;
       const lf = s.frame(sk.frame, res.value.handedness, sk.span);
       return lf && joint
@@ -990,14 +990,14 @@ const buildRigContract = (s: LowerScope, entry: AssemblyEntry): TypedRigContract
   const chains = collectRecord(s, decl.chains, 'asset.duplicate-chain', dupRig('chain'), (ch) => {
     const ids: string[] = [];
     for (const ref of ch.joints) {
-      const id = ref.segments.length === 1 ? ref.segments[0]! : '';
-      if (!id || !joints[id])
-        s.issue(
-          ref.span,
-          'asset.missing-chain-joint',
-          `Chain "${ch.id}" references missing joint "${id}".`,
-        );
-      else ids.push(id);
+      const id = readRigJoint(
+        s,
+        ref,
+        joints,
+        'asset.missing-chain-joint',
+        `Chain "${ch.id}" references missing joint "${localSeg(ref) ?? ''}".`,
+      );
+      if (id !== null) ids.push(id);
     }
     return { id: ch.id, joints: ids, span: ch.span };
   });
@@ -1048,14 +1048,17 @@ const buildRigContract = (s: LowerScope, entry: AssemblyEntry): TypedRigContract
     : null;
 };
 
-const buildSkeleton = (s: LowerScope, entry: AssemblyEntry): TypedSkeleton | null => {
-  const decl = entry.declaration as AssetSkeletonDecl;
-  const resolved = s.resolveIn(
-    decl.implements,
+const readRigContract = (s: LowerScope, ref: AssetQualifiedName) =>
+  s.resolveIn(
+    ref,
     'rig-contract',
     s.tables.rigs,
     'Resolved rig contract is missing from the typed HIR index.',
   );
+
+const buildSkeleton = (s: LowerScope, entry: AssemblyEntry): TypedSkeleton | null => {
+  const decl = entry.declaration as AssetSkeletonDecl;
+  const resolved = readRigContract(s, decl.implements);
   if (!resolved) return null;
   const rig = resolved.value;
   const binds = nullRecord<TypedFrame>();
@@ -1279,20 +1282,6 @@ const resolveStyles = (
   };
 };
 
-const readPositiveTexel = (s: LowerScope, expr: ProgramExpr): AssetTexelValue | null => {
-  const value = s.eval(expr, 'texel');
-  return value?.kind === 'number' &&
-    value.type === 'texel' &&
-    value.value.denominator === 1n &&
-    value.value.numerator > 0n
-    ? (value as AssetTexelValue)
-    : s.fail(
-        expr.span,
-        'asset.invalid-size',
-        'Atlas and chart dimensions require positive integral texel values.',
-      );
-};
-
 const buildSurfaceContract = (
   s: LowerScope,
   entry: AssemblyEntry,
@@ -1300,6 +1289,19 @@ const buildSurfaceContract = (
 ): TypedSurfaceContract | null => {
   if (decl.material === null)
     s.issue(decl.span, 'asset.missing-material', 'Surface contracts require an explicit material.');
+  const readDim = (expr: ProgramExpr): AssetTexelValue | null => {
+    const value = s.eval(expr, 'texel');
+    return value?.kind === 'number' &&
+      value.type === 'texel' &&
+      value.value.denominator === 1n &&
+      value.value.numerator > 0n
+      ? (value as AssetTexelValue)
+      : s.fail(
+          expr.span,
+          'asset.invalid-size',
+          'Atlas and chart dimensions require positive integral texel values.',
+        );
+  };
   const charts = collectRecord(
     s,
     decl.charts,
@@ -1315,10 +1317,7 @@ const buildSurfaceContract = (
             'asset.invalid-size',
             'Chart size requires (width, height) in pixels.',
           );
-        [width, height] = [
-          readPositiveTexel(s, chart.size.values[0]!),
-          readPositiveTexel(s, chart.size.values[1]!),
-        ];
+        [width, height] = [readDim(chart.size.values[0]!), readDim(chart.size.values[1]!)];
         if (!width || !height) return null;
       }
       return {
@@ -1353,9 +1352,9 @@ const readChartOrigin = (
   stmt: ProgramTextureChart,
   issue: (span: SourceSpan, code: string, message: string) => void,
 ) => {
-  const atProp =
-    stmt.statements.find((e): e is ProgramProperty => e.kind === 'property' && e.name === 'at') ??
-    null;
+  const atProp = stmt.statements.find(
+    (e): e is ProgramProperty => e.kind === 'property' && e.name === 'at',
+  );
   const originSpan = atProp?.span ?? stmt.span;
   if (!atProp) return { origin: null as readonly [bigint, bigint] | null, originSpan };
   let origin: readonly [bigint, bigint] | null = null;
@@ -1614,12 +1613,7 @@ const compileGeomProperty = (
   }
   if (role === 'slot' && isSlotVariant(prop.name)) {
     const val = prop.value;
-    const raw =
-      val.kind === 'member' && val.object.kind === 'name'
-        ? [val.object.value, val.member]
-        : val.kind === 'name'
-          ? val.value.split('.')
-          : null;
+    const raw = dottedExprName(val)?.split('.') ?? null;
     if (!raw || raw.length !== 2 || !raw[0] || !raw[1])
       return (
         ctx.s.issue(
@@ -2142,7 +2136,7 @@ const gaitBinding = (rig: TypedRigContract, slot: GaitJointRole | GaitFootRole):
 
 const resolveGaitId = (
   s: LowerScope,
-  p: PropReader,
+  p: ReadonlyMap<string, AssetPropertyDecl>,
   role: GaitJointRole | GaitFootRole,
   rig: TypedRigContract,
   kind: 'joint' | 'ik_limb',
@@ -2174,7 +2168,7 @@ const buildGaitSpec = (
   rig: TypedRigContract,
   gait: NonNullable<AssetMotionLayerDecl['gait']>,
 ): GaitSpec => {
-  const p = propsOf(s, gait.properties);
+  const p = propMap(gait.properties);
   const joints = {} as Record<GaitJointRole, string | null>;
   for (const role of GAIT_JOINT_ROLES) {
     const id = resolveGaitId(s, p, role, rig, 'joint', gait.span);
@@ -2191,7 +2185,7 @@ const buildGaitSpec = (
     feet[role] = id;
     if (id !== null) checkIkLimb(s, rig, id, p.get(role)?.span ?? gait.span);
   }
-  const fields = p.readFields(GAIT_SCALARS);
+  const fields = readProps(s, p, GAIT_SCALARS);
   for (const [propKey, outKey, side] of GAIT_STRINGS) {
     const prop = p.get(propKey);
     let text: string | null | undefined;
@@ -2245,8 +2239,8 @@ const buildSingleCombatOp = (
   before: number,
   op: AssetCombatOpDecl,
 ): HitstopOp | RecoilOp | SquashOp | SmearOp | null => {
-  const p = propsOf(m.s, op.properties);
-  const joint = op.target ?? p.name('joint');
+  const p = propMap(op.properties);
+  const joint = op.target ?? nameValue(p.get('joint')?.value);
   if (joint !== null && !Object.hasOwn(m.rig.joints, joint))
     return m.s.fail(op.span, 'asset.motion-target', `Unknown rig joint "${joint}".`);
   const [at, range] = [p.get('at'), op.timeRange];
@@ -2277,7 +2271,7 @@ const buildSingleCombatOp = (
     const hs = {
       kind: 'hitstop',
       at: start,
-      ...p.readFields(COMBAT_FIELDS.hitstop),
+      ...readProps(m.s, p, COMBAT_FIELDS.hitstop),
       ...(joint && { jointId: joint }),
     } as HitstopOp;
     if (hs.shake === 0) return hs;
@@ -2297,7 +2291,7 @@ const buildSingleCombatOp = (
     return m.s.fail(op.span, 'asset.motion-target', `${op.kind} requires a joint name.`);
   checkJointChannel(m.s, m.rig, joint, op.kind === 'recoil' ? 'rotation' : 'scale', op.span);
   if (m.s.context.errorCount() > before) return null;
-  const fields = p.readFields(COMBAT_FIELDS[op.kind]);
+  const fields = readProps(m.s, p, COMBAT_FIELDS[op.kind]);
   if (op.kind === 'squash' && fields.axis === 'y' && fields.pivotHeight)
     checkJointChannel(m.s, m.rig, joint, 'position', op.span);
   return {
@@ -2309,12 +2303,7 @@ const buildSingleCombatOp = (
 };
 
 const buildCombatOps = (m: MotionScope, ops: readonly AssetCombatOpDecl[]): CombatOps => {
-  const buckets: Record<'squashes' | 'smears' | 'hitstops' | 'recoils', unknown[]> = {
-    squashes: [],
-    smears: [],
-    hitstops: [],
-    recoils: [],
-  };
+  const out: Record<string, unknown[]> = {};
   const keyByKind = {
     squash: 'squashes',
     smear: 'smears',
@@ -2324,14 +2313,10 @@ const buildCombatOps = (m: MotionScope, ops: readonly AssetCombatOpDecl[]): Comb
   for (const op of ops) {
     const before = m.s.context.errorCount();
     const effect = buildSingleCombatOp(m, before, op);
-    if (effect && m.s.context.errorCount() === before) buckets[keyByKind[effect.kind]].push(effect);
+    if (effect && m.s.context.errorCount() === before)
+      (out[keyByKind[effect.kind]] ??= []).push(effect);
   }
-  return {
-    ...(buckets.squashes.length ? { squashes: buckets.squashes } : {}),
-    ...(buckets.smears.length ? { smears: buckets.smears } : {}),
-    ...(buckets.hitstops.length ? { hitstops: buckets.hitstops } : {}),
-    ...(buckets.recoils.length ? { recoils: buckets.recoils } : {}),
-  } as CombatOps;
+  return out as CombatOps;
 };
 
 type CueScalar = NonNullable<CueEvent['payload']>[string];
@@ -2635,11 +2620,12 @@ const buildLayers = (
   layers: readonly AssetMotionLayerDecl[],
 ): readonly TypedMotionLayer[] =>
   layers.map((layer) => {
-    const p = propsOf(m.s, layer.properties);
+    const { s, rig } = m;
+    const p = propMap(layer.properties);
     const [modeProp, maskProp, mirrorProp] = [p.get('mode'), p.get('mask'), p.get('mirror')];
-    const weight = p.scalar('weight', ['ratio']) ?? 1;
+    const weight = s.optScalar(p.get('weight'), ['ratio']) ?? 1;
     if (weight < 0 || weight > 1)
-      m.s.issue(
+      s.issue(
         p.get('weight')?.span ?? layer.span,
         'asset.invalid-property',
         'Layer weight must lie in 0..1.',
@@ -2648,13 +2634,13 @@ const buildLayers = (
     if (modeProp) {
       const val = LAYER_MODES.find((lm) => lm === nameValue(modeProp.value));
       if (!val)
-        m.s.issue(
+        s.issue(
           modeProp.span,
           'asset.invalid-property',
           'Layer mode must be base, override, or additive.',
         );
       else if (layer.mode !== 'base' && layer.mode !== val)
-        m.s.issue(
+        s.issue(
           modeProp.span,
           'asset.invalid-property',
           `Layer "${layer.id}" header mode ${layer.mode} conflicts with mode = ${val}.`,
@@ -2666,7 +2652,7 @@ const buildLayers = (
       ? null
       : mirrorVal === 'antiphase' || mirrorVal === 'sync'
         ? mirrorVal
-        : m.s.fail(
+        : s.fail(
             mirrorProp.span,
             'asset.invalid-property',
             'Layer mirror must be antiphase or sync.',
@@ -2675,11 +2661,11 @@ const buildLayers = (
       id: layer.id,
       mode,
       weight,
-      mask: maskProp ? readLayerMask(m.s, m.rig, maskProp) : null,
+      mask: maskProp ? readLayerMask(s, rig, maskProp) : null,
       mirrorMode,
-      gait: layer.gait ? buildGaitSpec(m.s, m.rig, layer.gait) : null,
+      gait: layer.gait ? buildGaitSpec(s, rig, layer.gait) : null,
       tracks: collectMotionTracks(m, layer.tracks),
-      waves: buildWaves(m.s, m.rig, layer.waves),
+      waves: buildWaves(s, rig, layer.waves),
       poseKeys: buildPoseKeys(m, poseIds, layer.poseKeys),
       span: layer.span,
     };
@@ -2694,7 +2680,7 @@ const SECONDARY_FIELDS: readonly PropFieldSpec[] = [
 ];
 
 const validateMotionHeader = (s: LowerScope, decl: AssetMotionDecl) => {
-  const p = propsOf(s, decl.properties);
+  const p = propMap(decl.properties);
   const req = (prop: AssetPropertyDecl | undefined, type: AssetValueType) =>
     prop
       ? s.eval(prop.value, type)
@@ -2730,9 +2716,12 @@ const validateMotionHeader = (s: LowerScope, decl: AssetMotionDecl) => {
       'Reusable rig motion must explicitly be rest-space relative.',
     );
   const purpose = modelSchemas.motion.fields.purpose.type.values.find(
-    (v) => v === p.name('purpose'),
+    (v) => v === nameValue(p.get('purpose')?.value),
   );
-  const [loopName, allowed] = [p.name('loop'), modelSchemas.motion.fields.loop.type.values];
+  const [loopName, allowed] = [
+    nameValue(p.get('loop')?.value),
+    modelSchemas.motion.fields.loop.type.values,
+  ];
   const loop = allowed.find((n) => n === loopName) ?? null;
   if (!loop)
     s.issue(
@@ -2802,12 +2791,7 @@ const buildMotionExpressions = (
 
 const buildMotion = (s: LowerScope, entry: AssemblyEntry): TypedMotion | null => {
   const decl = entry.declaration as AssetMotionDecl;
-  const resolved = s.resolveIn(
-    decl.rig,
-    'rig-contract',
-    s.tables.rigs,
-    'Resolved rig contract is missing from the typed HIR index.',
-  );
+  const resolved = readRigContract(s, decl.rig);
   if (!resolved) return null;
   const rig = resolved.value;
   const header = validateMotionHeader(s, decl);
@@ -2866,7 +2850,7 @@ const buildMotion = (s: LowerScope, entry: AssemblyEntry): TypedMotion | null =>
       id: `${sec.targetKind}:${sec.targetId}`,
       targetKind: sec.targetKind,
       targetId: sec.targetId,
-      ...propsOf(s, sec.properties).readFields(SECONDARY_FIELDS),
+      ...readProps(s, propMap(sec.properties), SECONDARY_FIELDS),
     } as SecondarySpec;
   });
   return {
@@ -2893,7 +2877,6 @@ const buildMotion = (s: LowerScope, entry: AssemblyEntry): TypedMotion | null =>
 
 // ── Asset assembly builder ───────────────────────────────────────────────────────────────────
 
-const CROWD_FPS_BOUNDARY = { minimum: 1, maximum: 120, integral: true } as const;
 type AssemblyInstance = Readonly<{ use: AssetAssemblyUse; component: TypedComponent }>;
 
 const bindUsePort = (
@@ -2976,7 +2959,7 @@ const buildAssemblyUse = (
       expr.kind === 'name'
         ? expr.value.split('.')
         : expr.kind === 'member' && expr.object.kind === 'name'
-          ? [...expr.object.value.split('.'), expr.member]
+          ? (dottedExprName(expr)?.split('.') ?? null)
           : null;
     if (!segs)
       s.issue(
@@ -3189,7 +3172,11 @@ const buildAssemblySettings = (
   if (crowdEval?.kind === 'boolean' && crowdEval.value && st?.crowdFps) {
     const fpsEval = s.num(st.crowdFps, 'integer');
     if (fpsEval) {
-      const conv = toAssetCanonicalNumber(fpsEval.value, CROWD_FPS_BOUNDARY, st.crowdFps.span);
+      const conv = toAssetCanonicalNumber(
+        fpsEval.value,
+        { minimum: 1, maximum: 120, integral: true },
+        st.crowdFps.span,
+      );
       if (conv.ok) crowdFps = conv.value;
       else
         s.issue(
@@ -3283,7 +3270,7 @@ const buildAssetAssembly = (s: LowerScope, entry: AssemblyEntry): TypedAssetAsse
 
 const indexClosureStates = (
   closure: WorkspaceCompilationClosure,
-  issue: HirIssue,
+  issue: AssetIssue,
 ): ReadonlyMap<string, BuildState> => {
   const edgeMaps = new Map<string, Map<string, string>>();
   for (const edge of closure.imports) {
@@ -3368,7 +3355,7 @@ const sortedRecord = <T>(entries: Iterable<readonly [string, T]>): Readonly<Reco
 
 const resolveAssemblySymbol = (
   states: ReadonlyMap<string, BuildState>,
-  issue: HirIssue,
+  issue: AssetIssue,
   state: BuildState,
   name: AssetQualifiedName,
   expected?: AssetSymbolKind,
@@ -3409,7 +3396,7 @@ export const buildAssetHir = (closure: WorkspaceCompilationClosure): AssetHirRes
   const diagnostics: AssetDiagnostic[] = [];
   let treeNodes = 0;
   let treeLimitReported = false;
-  const issue: HirIssue = (path, span, code, message, hint, details) => {
+  const issue: AssetIssue = (path, span, code, message, hint, details) => {
     if (diagnostics.length >= ASSET_BUDGET.diagnostics) throw new AssetBudgetAbort();
     diagnostics.push(
       freeze({
@@ -3547,6 +3534,6 @@ export const buildAssetHir = (closure: WorkspaceCompilationClosure): AssetHirRes
     });
   } catch (error) {
     if (!(error instanceof AssetBudgetAbort)) throw error;
-    return freeze({ ok: false, diagnostics: freeze([...diagnostics].sort(compareDiagnostics)) });
+    return abortResult(diagnostics);
   }
 };
