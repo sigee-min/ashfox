@@ -34,6 +34,12 @@ import {
   WORLD_MANIFEST_SCHEMA_VERSION,
   type WorldHeightBinFormat,
 } from '../../../../../../../packages/library/sdk/spec/worldManifest';
+import {
+  VOXEL_GI_BRICK_CORE,
+  VOXEL_GI_BRICK_HALO,
+  VOXEL_GI_SCHEMA_VERSION,
+  type VoxelGiChunkMeta,
+} from '../../../../../../../packages/library/sdk/spec/voxelGi';
 import { computeWorldPlayableBounds, resolveWorldCameraSpawn } from './worldQaCam';
 import { buildTerrainPbrMaterial } from './terrainMaterial';
 
@@ -60,6 +66,7 @@ export interface WorldChunkMeta {
   readonly subSpanCount?: number;
   readonly boxColliderCount: number;
   readonly boxColliders?: readonly WorldBoxCollider[];
+  readonly voxelGi?: VoxelGiChunkMeta;
 }
 
 const worldHeightBinFormat = (hf: WorldProduct['heightfield']): WorldHeightBinFormat => {
@@ -168,6 +175,18 @@ export const collectChunkMeta = (
     ...(subBin ? { subBinPath: subBin.path, subSpanCount: subBin.spanCount } : {}),
     boxColliderCount: colliders.length,
     ...(colliders.length > 0 ? { boxColliders: colliders } : {}),
+    voxelGi: {
+      schemaVersion: VOXEL_GI_SCHEMA_VERSION,
+      cx,
+      cz,
+      cellScaleM: worldLod0ColumnGrid(hf).step,
+      boundsMin,
+      boundsMax,
+      valid: Number.isFinite(boundsMin[0]) && Number.isFinite(boundsMax[0]),
+      brickCore: VOXEL_GI_BRICK_CORE,
+      brickHalo: VOXEL_GI_BRICK_HALO,
+      staticBounceExcluded: true,
+    },
   };
 };
 

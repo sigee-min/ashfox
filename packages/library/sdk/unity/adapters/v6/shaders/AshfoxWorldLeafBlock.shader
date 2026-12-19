@@ -478,15 +478,21 @@ Shader "Ashfox/WorldLeafBlock"
             if (_IsOpaque < 0.5 && _AshfoxEntitySkyExposure < 0.0)
             {
                 float3 orientedN = worldN;
-                o.Albedo = albedo * (IN.facing >= 0.0 ? 1.0 : 0.86);
+                float leafOcc = saturate(dot(IN.color.rgb, float3(0.3333333, 0.3333333, 0.3333333)));
+                float leafThick = (1.0 - leafOcc) * 1.4;
+                float leafAtten = exp(-leafThick * 1.15);
                 float3 viewDirW = normalize(IN.vViewDir);
+                float leafNdotV = saturate(abs(dot(orientedN, viewDirW)));
+                float leafParallax = lerp(0.88, 1.06, leafNdotV) * (0.94 + 0.06 * leafOcc);
+                o.Albedo = albedo * (IN.facing >= 0.0 ? 1.0 : 0.86) * leafParallax;
                 float3 sunDir = length(_AshfoxSunDir.xyz) > 0.001 ? normalize(_AshfoxSunDir.xyz) : normalize(float3(0.45, 0.78, -0.42));
                 float3 sssHalf = normalize(sunDir + orientedN * 0.42);
                 float sssRaw = saturate(dot(viewDirW, -sssHalf));
                 float backDot = pow(sssRaw, 2.2);
                 float wrapSun = saturate(0.45 - 0.55 * dot(orientedN, sunDir));
                 float dayFade = saturate(sunDir.y * 1.5 + 0.2);
-                o.Emission = albedo * _AshfoxSunColor.rgb * (backDot * 0.28 + wrapSun * 0.08) * dayFade;
+                float3 warmTint = float3(1.18, 0.96, 0.68);
+                o.Emission = albedo * _AshfoxSunColor.rgb * warmTint * (backDot * 0.78 + wrapSun * 0.18) * 0.34 * dayFade * leafAtten;
             }
             if (_ActorMaterial > 0.5)
             {

@@ -9,8 +9,23 @@ import {
   type VoxelSampler,
 } from '../../../../lighting/voxelBounce';
 import { SRGB_BYTE_TO_LINEAR } from '../../../../textures/colorSpace';
+import {
+  VOXEL_GI_BRICK_CORE,
+  VOXEL_GI_BRICK_HALO,
+  VOXEL_GI_BRICK_STRIDE,
+  createVoxelGiBrick,
+  solveVoxelGiBrick,
+  voxelGiCellIndex,
+  type VoxelGiBrick,
+  type VoxelGiTier,
+} from '../../../../../../library/sdk/spec/voxelGi';
 import { sourceTable } from './surfaceRegistry';
-import type { ChunkVoxelVolume } from './worldChunkVolume';
+import {
+  chunkSubVoxelCoverage,
+  extractChunkGiMeta,
+  type ChunkVoxelVolume,
+} from './worldChunkVolume';
+import type { ChunkLeafVolume } from './worldLeafVolume';
 import { bakeOwnerBlockLight, type BlockSources } from './worldBlockLight';
 import { tileOf, tileSide, type OwnerNeighbourhood } from './worldRegionCache';
 
@@ -43,6 +58,7 @@ export interface LightBakeField {
   readonly block: Uint8Array | null;
   readonly sampler: VoxelSampler;
   readonly frame: VoxelFrame;
+  readonly giBrick: VoxelGiBrick;
 }
 
 /** Projects an owner column, preserving the owner's stamped halo and vertical alignment. */
@@ -132,6 +148,7 @@ export const bakeLightField = (
       step: [vol.stepM, vol.stepY, vol.stepM],
       padding: [1, 0, 1],
     },
+    giBrick: bakeChunkGiBrick(vol, product),
   };
   ACTIVE_CHUNK_BAKE.set(product, {
     key: chunkBakeKey(vol.originX, vol.originZ, vol.n, vol.stepM),
@@ -174,4 +191,201 @@ export const sampleQuadLightBake = (
   for (let k = 0; k < 4; k += 1) {
     appendLightRgba(f.sampler.vertexRgba(corners, at + k * 3, normal, f.frame), out);
   }
+};
+
+const sampleLayerEmission = (
+  table: ReturnType<typeof sourceTable>,
+): Map<number, readonly [number, number, number]> => {
+  const map = new Map<number, readonly [number, number, number]>();
+  for (const em of table.emissiveLayers) {
+    map.set(em.layer, [
+      em.rgb[0] * em.intensity,
+      em.rgb[1] * em.intensity,
+      em.rgb[2] * em.intensity,
+    ]);
+  }
+  return map;
+};
+
+const leafTransmittanceAt = (
+  table: ReturnType<typeof sourceTable>,
+  lv: ChunkLeafVolume | null | undefined,
+  vx: number,
+  vy: number,
+  vz: number,
+): number => {
+  if (!lv || lv.count === 0) return 0;
+  if (vx < 0 || vx >= lv.stride || vz < 0 || vz >= lv.stride || vy < 0 || vy >= lv.height) return 0;
+  const code = lv.cells[(vz * lv.stride + vx) * lv.height + vy]!;
+  if (code <= 0) return 0;
+  const slot = table.leaves.slots[code - 1];
+  const recipe = slot !== undefined ? table.records[slot]?.recipe : undefined;
+  return recipe && 'translucency' in recipe.value ? recipe.value.translucency : 0.34;
+};
+
+const mapBrickCoord = (p: number, size: number): number =>
+  Math.max(
+    0,
+    Math.min(
+      size - 1,
+      Math.floor(((p - VOXEL_GI_BRICK_HALO) / Math.max(1, VOXEL_GI_BRICK_CORE)) * size),
+    ),
+  );
+
+const populateSubVoxelGi = (
+  brick: VoxelGiBrick,
+  vol: ChunkVoxelVolume,
+  lut: Float32Array,
+  emMap: ReadonlyMap<number, readonly [number, number, number]>,
+): void => {
+  for (let i = 0; i < vol.subVoxels.length; i += 1) {
+    const sv = vol.subVoxels[i]!;
+    const px =
+      VOXEL_GI_BRICK_HALO +
+      Math.max(
+        0,
+        Math.min(
+          VOXEL_GI_BRICK_CORE - 1,
+          Math.floor((sv.x / Math.max(1, vol.n)) * VOXEL_GI_BRICK_CORE),
+        ),
+      );
+    const py =
+      VOXEL_GI_BRICK_HALO +
+      Math.max(
+        0,
+        Math.min(
+          VOXEL_GI_BRICK_CORE - 1,
+          Math.floor((sv.y / Math.max(1, vol.height)) * VOXEL_GI_BRICK_CORE),
+        ),
+      );
+    const pz =
+      VOXEL_GI_BRICK_HALO +
+      Math.max(
+        0,
+        Math.min(
+          VOXEL_GI_BRICK_CORE - 1,
+          Math.floor((sv.z / Math.max(1, vol.n)) * VOXEL_GI_BRICK_CORE),
+        ),
+      );
+    const idx = voxelGiCellIndex(px, py, pz);
+    const cov = chunkSubVoxelCoverage(sv);
+    if (cov > brick.opacity[idx]!) {
+      brick.opacity[idx] = cov;
+      const o = sv.layer * 3;
+      if (o + 2 < lut.length) {
+        brick.albedo[idx * 3] = lut[o]!;
+        brick.albedo[idx * 3 + 1] = lut[o + 1]!;
+        brick.albedo[idx * 3 + 2] = lut[o + 2]!;
+      }
+    }
+    const em = emMap.get(sv.layer);
+    if (em) {
+      brick.emissive[idx * 3] = Math.max(brick.emissive[idx * 3]!, em[0]);
+      brick.emissive[idx * 3 + 1] = Math.max(brick.emissive[idx * 3 + 1]!, em[1]);
+      brick.emissive[idx * 3 + 2] = Math.max(brick.emissive[idx * 3 + 2]!, em[2]);
+    }
+  }
+};
+
+const fillBrickCell = (
+  brick: VoxelGiBrick,
+  vol: ChunkVoxelVolume,
+  table: ReturnType<typeof sourceTable>,
+  lut: Float32Array,
+  emMap: ReadonlyMap<number, readonly [number, number, number]>,
+  leafVol: ChunkLeafVolume | null | undefined,
+  px: number,
+  py: number,
+  pz: number,
+  vx: number,
+  vy: number,
+  vz: number,
+): void => {
+  const vIdx = (vz * vol.stride + vx) * vol.height + vy;
+  const bIdx = voxelGiCellIndex(px, py, pz);
+  brick.skyVisibility[bIdx] = vol.skyLight[vIdx]! / 255;
+  const code = vol.layers[vIdx]!;
+  if (code > 0) {
+    const layer = code - 1;
+    brick.opacity[bIdx] = 1;
+    brick.albedo[bIdx * 3] = lut[layer * 3]!;
+    brick.albedo[bIdx * 3 + 1] = lut[layer * 3 + 1]!;
+    brick.albedo[bIdx * 3 + 2] = lut[layer * 3 + 2]!;
+    const em = emMap.get(layer);
+    if (em) {
+      brick.emissive[bIdx * 3] = em[0];
+      brick.emissive[bIdx * 3 + 1] = em[1];
+      brick.emissive[bIdx * 3 + 2] = em[2];
+    }
+    return;
+  }
+  const trans = leafTransmittanceAt(table, leafVol, vx, vy, vz);
+  if (trans > 0) {
+    brick.opacity[bIdx] = 0.65;
+    brick.transmittance[bIdx] = trans;
+  }
+};
+
+/**
+ * Derives a deterministic haloed `VoxelGiBrick` from occupied voxels, actual subvoxel coverage,
+ * foliage transmittance, linear albedo, and #3034 emission records.
+ */
+export const bakeChunkGiBrick = (
+  vol: ChunkVoxelVolume,
+  product: WorldProduct,
+  options: {
+    readonly leafVol?: ChunkLeafVolume | null;
+    readonly tier?: VoxelGiTier;
+    readonly sunDir?: readonly [number, number, number];
+    readonly sunRgb?: readonly [number, number, number];
+    readonly emissiveScale?: number;
+    readonly staticBounceExcluded?: boolean;
+  } = {},
+): VoxelGiBrick => {
+  const meta = extractChunkGiMeta(vol);
+  const brick = createVoxelGiBrick(
+    meta.cx,
+    Math.floor(vol.minY / Math.max(1e-6, VOXEL_GI_BRICK_CORE * vol.stepY)),
+    meta.cz,
+    meta.cellScaleM,
+    options.staticBounceExcluded ?? true,
+  );
+  const table = sourceTable(product);
+  const lut = layerAlbedo(product);
+  const emMap = sampleLayerEmission(table);
+  const stride = VOXEL_GI_BRICK_STRIDE;
+  const volCoord = (p: number): number =>
+    p === 0 ? 0 : p === stride - 1 ? vol.stride - 1 : 1 + mapBrickCoord(p, vol.n);
+
+  for (let pz = 0; pz < stride; pz += 1) {
+    const vz = volCoord(pz);
+    for (let px = 0; px < stride; px += 1) {
+      const vx = volCoord(px);
+      for (let py = 0; py < stride; py += 1) {
+        fillBrickCell(
+          brick,
+          vol,
+          table,
+          lut,
+          emMap,
+          options.leafVol,
+          px,
+          py,
+          pz,
+          vx,
+          mapBrickCoord(py, vol.height),
+          vz,
+        );
+      }
+    }
+  }
+  populateSubVoxelGi(brick, vol, lut, emMap);
+  solveVoxelGiBrick(
+    brick,
+    options.tier ?? 'high',
+    options.sunDir ?? [0.45, 0.78, -0.42],
+    options.sunRgb ?? [1, 0.96, 0.88],
+    options.emissiveScale ?? 1,
+  );
+  return brick;
 };

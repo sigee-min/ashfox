@@ -1,4 +1,11 @@
 import { hangingEmissions } from '../../../../../../library/sdk/language/interior';
+import {
+  VOXEL_GI_BRICK_CORE,
+  VOXEL_GI_BRICK_HALO,
+  VOXEL_GI_SCHEMA_VERSION,
+  subVoxelCoverage,
+  type VoxelGiChunkMeta,
+} from '../../../../../../library/sdk/spec/voxelGi';
 import type { sourceTable } from './surfaceRegistry';
 import type { OverhangColliderBox } from './worldColliders';
 import { noteHaloSubVoxel } from './worldShelter';
@@ -192,6 +199,37 @@ export const addSubVoxelLocal = (vol: ChunkVoxelVolume, entry: SubVoxelEntry): v
   }
   vol.subMap.set(key, vol.subVoxels.length);
   vol.subVoxels.push(entry);
+};
+
+/** Physical subvoxel occupancy fraction in `[0, 1]` derived from kind and actual box geometry. */
+export const chunkSubVoxelCoverage = (entry: SubVoxelEntry): number =>
+  subVoxelCoverage(entry.kind, entry.boxes, entry.curbHeightM);
+
+/** Derives canonical chunk GI metadata (coordinates, cell scale, world bounds, validity). */
+export const extractChunkGiMeta = (vol: ChunkVoxelVolume): VoxelGiChunkMeta => {
+  const spanM = vol.n * vol.stepM;
+  const cx = Math.floor(vol.originX / Math.max(1e-6, spanM));
+  const cz = Math.floor(vol.originZ / Math.max(1e-6, spanM));
+  const valid =
+    Number.isFinite(vol.originX) &&
+    Number.isFinite(vol.originZ) &&
+    Number.isFinite(vol.minY) &&
+    Number.isFinite(vol.stepM) &&
+    vol.stepM > 0 &&
+    vol.height > 0 &&
+    vol.n > 0;
+  return {
+    schemaVersion: VOXEL_GI_SCHEMA_VERSION,
+    cx,
+    cz,
+    cellScaleM: vol.stepM,
+    boundsMin: [vol.originX, vol.minY, vol.originZ],
+    boundsMax: [vol.originX + spanM, vol.minY + vol.height * vol.stepY, vol.originZ + spanM],
+    valid,
+    brickCore: VOXEL_GI_BRICK_CORE,
+    brickHalo: VOXEL_GI_BRICK_HALO,
+    staticBounceExcluded: true,
+  };
 };
 
 export const addSubVoxelWorld = (

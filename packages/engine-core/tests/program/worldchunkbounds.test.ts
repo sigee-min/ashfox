@@ -10,6 +10,19 @@ import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/wo
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
+import {
+  VoxelGiBrickPool,
+  blendVolumeNormal,
+  createVoxelGiBrick,
+  evalBrickIndirect,
+  evalCanopyDisp,
+  evalCanopyTransmission,
+  shouldEmitFaceFringe,
+  solveVoxelGiBrick,
+  validateVoxelGiChunkMeta,
+  voxelGiCellIndex,
+} from '../../../library/sdk/spec/voxelGi';
+import giVectors from '../../../library/sdk/spec/voxelGi/vectors.json';
 
 import { assertValidGlb, decodePrimitive, parseGlb, parseGlbJson } from '../support/glb';
 import { assertPineScatter, sha256 } from '../support/worldgltf';
@@ -184,6 +197,83 @@ world odd_extent {
       )
       .sort();
   assert.deepEqual(pos([mixed!.windows, mixed!.windowTones!.cool!]), pos([plain!.windows]));
+
+  // Verify Voxel GI brick contract, golden vectors, seam parity, eviction and canopy helpers.
+  const c0Meta = oceanBundle.chunks[0]!.meta.voxelGi!;
+  assert.equal(validateVoxelGiChunkMeta(c0Meta), null);
+  assert.ok(validateVoxelGiChunkMeta({ ...c0Meta, cellScaleM: 0 }) !== null);
+  assert.ok(
+    validateVoxelGiChunkMeta({ ...c0Meta, boundsMax: [-1, 0, 0], boundsMin: [1, 0, 0] }) !== null,
+  );
+  const wallB = createVoxelGiBrick(0, 0, 0, 1);
+  for (let py = 0; py < 10; py += 1)
+    for (let pz = 0; pz < 10; pz += 1) {
+      const idx = voxelGiCellIndex(5, py, pz);
+      wallB.opacity[idx] = 1;
+      wallB.skyVisibility[idx] = 0;
+      wallB.albedo.set([0.5, 0.5, 0.5], idx * 3);
+    }
+  const emIdx = voxelGiCellIndex(3, 5, 5);
+  wallB.emissive.set([4, 3.2, 2.0], emIdx * 3);
+  solveVoxelGiBrick(wallB, 'ultra', [0, 1, 0], [0, 0, 0], 1);
+  assert.equal(evalBrickIndirect(wallB, 6, 5, 5, -1, 0, 0).r, giVectors.wallLeak.darkR);
+  assert.ok(
+    Math.abs(evalBrickIndirect(wallB, 4, 5, 5, 1, 0, 0).r - giVectors.wallLeak.litR) < 1e-5,
+  );
+  const colB = createVoxelGiBrick(0, 0, 0, 1);
+  for (let py = 1; py <= 8; py += 1)
+    for (let pz = 1; pz <= 8; pz += 1) {
+      const idx = voxelGiCellIndex(2, py, pz);
+      colB.opacity[idx] = 1;
+      colB.skyVisibility[idx] = 0;
+      colB.albedo.set([0.85, 0.04, 0.04], idx * 3);
+    }
+  solveVoxelGiBrick(colB, 'high', [1, 0.2, 0], [3, 3, 3], 1);
+  const bounce = evalBrickIndirect(colB, 4, 5, 5, -1, 0, 0);
+  assert.ok(bounce.r > bounce.g * 10 && Math.abs(bounce.r - giVectors.coloredRoom.r) < 1e-5);
+  const pool = new VoxelGiBrickPool();
+  const negB = createVoxelGiBrick(-1, 0, -2, 1, false);
+  negB.emissive.set([2, 2, 2], voxelGiCellIndex(7, 4, 4) * 3);
+  pool.set(negB);
+  pool.set(createVoxelGiBrick(0, 0, -2, 1));
+  pool.step('high', [0, 1, 0], [0, 0, 0], 1);
+  assert.equal(evalBrickIndirect(negB, 8, 4, 4, 1, 0, 0, true).r, 0);
+  assert.equal(pool.evict(-1, 0, -2), true);
+  assert.deepEqual(evalBrickIndirect(pool.get(-1, 0, -2), 8, 4, 4, 1, 0, 0), {
+    r: 0,
+    g: 0,
+    b: 0,
+    skyVisibility: 1,
+    valid: false,
+  });
+  assert.deepEqual(blendVolumeNormal([0, 1, 0], [0, 0, 0]), giVectors.canopySafeNormal);
+  assert.equal(shouldEmitFaceFringe(true, true, true), false);
+  assert.equal(shouldEmitFaceFringe(true, false, false), false);
+  assert.ok(
+    Math.abs(evalCanopyDisp(3.5, 6.2, -1.7, 0.5, 1.25, 0.08, 1.05)[0]! - giVectors.canopyDisp[0]!) <
+      1e-5,
+  );
+  const thin = evalCanopyTransmission(
+    [0, 0.6, 0.8],
+    [0, 0, -1],
+    [0, 0.4, 0.9],
+    [1, 0.95, 0.85],
+    [0.25, 0.55, 0.18],
+    0.1,
+    0.34,
+    2.2,
+  );
+  const thick = evalCanopyTransmission(
+    [0, 0.6, 0.8],
+    [0, 0, -1],
+    [0, 0.4, 0.9],
+    [1, 0.95, 0.85],
+    [0.25, 0.55, 0.18],
+    1.8,
+    0.34,
+    2.2,
+  );
+  assert.ok(thin[1]! > thick[1]! * 5);
 };
 
 registerTest(runTests());

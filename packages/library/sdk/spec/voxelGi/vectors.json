@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "wallLeak": {
+    "litR": 0.396709,
+    "darkR": 0,
+    "darkG": 0,
+    "darkB": 0
+  },
+  "coloredRoom": {
+    "r": 0.179639,
+    "g": 0.008454,
+    "b": 0.008454
+  },
+  "emissiveToggle": {
+    "onR": 0.029842,
+    "offR": 0
+  },
+  "negativeSeam": {
+    "negR": 0.074816,
+    "posR": 0.074816,
+    "seamDelta": 0
+  },
+  "eviction": {
+    "valid": false,
+    "r": 0,
+    "skyVisibility": 1
+  },
+  "canopyDisp": [
+    0.005984,
+    0.000198,
+    0.006166
+  ],
+  "canopySafeNormal": [
+    0,
+    1,
+    0
+  ],
+  "canopyBlendNormal": [
+    0.382683,
+    0.92388,
+    0
+  ],
+  "canopyTransmissionThin": [
+    0.043111,
+    0.073304,
+    0.015204
+  ],
+  "canopyTransmissionThick": [
+    0.006103,
+    0.010377,
+    0.002152
+  ]
+}

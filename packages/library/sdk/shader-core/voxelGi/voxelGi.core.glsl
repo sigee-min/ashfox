@@ -1,0 +1,37 @@
+// Pure GLSL subset: directional L1-SH Voxel GI (Track A, #3047).
+// Zero uniform/varying/sampler/preprocessor directives; scalar broadcast via ashfoxVec3(s).
+// Weights: direct = 0.25, side = 0.125 (sum = 0.75 <= 1.0 energy-conserving).
+
+float ashfoxLpvEvalFlux(vec4 sh, vec3 dir) {
+  float v = sh.x * 0.28209479 + dot(sh.yzw, dir) * 0.48860251;
+  return max(v, 0.0);
+}
+
+vec4 ashfoxLpvAddDir(vec4 sh, float energy, vec3 dir) {
+  return sh + vec4(energy * 0.28209479, dir * (energy * 0.48860251));
+}
+
+float ashfoxLpvEvalChannel(vec4 sh, vec3 normal) {
+  float nLen = length(normal);
+  vec3 n = nLen > 0.00001 ? normal / nLen : vec3(0.0, 1.0, 0.0);
+  return max(sh.x * 0.88622693 + dot(sh.yzw, n) * 1.02332671, 0.0);
+}
+
+vec3 ashfoxLpvEvalIndirect(vec4 shR, vec4 shG, vec4 shB, vec3 normal) {
+  return vec3(
+    ashfoxLpvEvalChannel(shR, normal),
+    ashfoxLpvEvalChannel(shG, normal),
+    ashfoxLpvEvalChannel(shB, normal)
+  );
+}
+
+float ashfoxLpvPassThrough(float opacity, float transmittance) {
+  float block = opacity * (1.0 - transmittance);
+  return saturate(1.0 - block);
+}
+
+// Guard against double-counting baked static bounce against LPV indirect RGB.
+vec3 ashfoxGiCombine(vec3 directRgb, vec3 lpvIndirectRgb, float skyVisibility, float staticBounceExcluded) {
+  float giMask = staticBounceExcluded > 0.5 ? 1.0 : 0.0;
+  return directRgb + max(lpvIndirectRgb, ashfoxVec3(0.0)) * giMask * saturate(skyVisibility);
+}
