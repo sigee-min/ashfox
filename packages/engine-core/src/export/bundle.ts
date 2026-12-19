@@ -29,7 +29,6 @@ import type {
   BoundGltf,
   CompiledGltf,
   GltfDocument,
-  MaterialImageBinding,
   MaterialImages,
 } from './targets/gltf/contract';
 import { materialImages, sameMaterialImages } from './targets/gltf/material/textureCompile';
@@ -69,83 +68,29 @@ const requireOwnedBytes = (file: OwnedExportFile): Uint8Array => {
   return data;
 };
 
-const registerOwned = (file: OwnedExportFile, bytes: Uint8Array): OwnedExportFile => {
-  const frozen = Object.freeze(file);
-  ownedBinaryBuffers.set(frozen, bytes);
-  return frozen;
-};
-
-const encodeOwnedPng = (
-  document: ExportAdaptedDocument,
-  texture: ExportTextureAsset,
-  path: string,
-  binding: BaseTextureBinding,
-): OwnedExportFile => {
-  const { bytes, digest } = encodeCanonicalPngWithDigest(rasterizeTexture(document, texture));
-  if (texture.source.contentHash !== digest || texture.source.byteLength !== bytes.byteLength) {
-    throw new Error(`Texture "${texture.id}" failed canonical PNG lineage validation.`);
-  }
-  return registerOwned(
-    { kind: 'owned', path, role: 'texture', contentType: 'image/png', textureBinding: binding },
-    bytes,
-  );
-};
-
 export const encodeOwnedGlb = (
   file: Pick<BinaryExportFile, 'path' | 'role' | 'contentType'>,
   compiled: CompiledGltf,
 ): OwnedExportFile & { digest(): string } => {
-  const owned = registerOwned(
-    {
-      kind: 'owned',
-      path: file.path,
-      role: file.role,
-      contentType: file.contentType,
-      textureBinding: null,
-      digest: () => sha256ByteDigest(requireOwnedBytes(owned)),
-    },
-    buildGlb(compiled.document, compiled.binary),
-  ) as OwnedExportFile & { digest(): string };
+  const owned = Object.freeze({
+    kind: 'owned' as const,
+    path: file.path,
+    role: file.role,
+    contentType: file.contentType,
+    textureBinding: null,
+    digest: () => sha256ByteDigest(requireOwnedBytes(owned)),
+  }) as OwnedExportFile & { digest(): string };
+  ownedBinaryBuffers.set(owned, buildGlb(compiled.document, compiled.binary));
   return owned;
 };
 
-const takeOwnedFile = (file: OwnedExportFile): BinaryExportFile => {
-  const data = requireOwnedBytes(file);
-  ownedBinaryBuffers.delete(file);
-  return Object.freeze({
-    kind: 'binary',
-    role: file.role,
-    path: file.path,
-    contentType: file.contentType,
-    data,
-  });
-};
-
 type MaterializedTextureFile =
-  | (BlobCopyExportFile & { readonly textureBinding: BaseTextureBinding })
-  | ReturnType<typeof encodeOwnedPng>;
+  (BlobCopyExportFile & { readonly textureBinding: BaseTextureBinding }) | OwnedExportFile;
 
 export const canonicalTextureBytes = (
   document: ProjectDocument,
   texture: TextureAsset,
 ): Uint8Array => encodeCanonicalPng(rasterizeTexture(document, texture));
-
-const createTextureExportFile = (
-  document: ExportAdaptedDocument,
-  texture: ExportTextureAsset,
-  path: string,
-  binding: BaseTextureBinding,
-): MaterializedTextureFile =>
-  texture.raster !== undefined
-    ? encodeOwnedPng(document, texture, path, binding)
-    : {
-        kind: 'blob-copy',
-        textureBinding: binding,
-        role: 'texture',
-        path,
-        contentType: texture.source.contentType,
-        source: texture.source,
-      };
 
 type MinecraftTexturePathLayout = 'bedrock' | 'java';
 
@@ -164,10 +109,8 @@ export const minecraftTextureBinding = (
 const minecraftTexturePath = (
   binding: NonNullable<ExportTextureAsset['minecraft']>,
   layout: MinecraftTexturePathLayout,
-): string => {
-  const prefix = layout === 'bedrock' ? '' : `assets/${binding.resource.namespace}/`;
-  return `${prefix}textures/${binding.resource.path}.${binding.extension}`;
-};
+): string =>
+  `${layout === 'bedrock' ? '' : `assets/${binding.resource.namespace}/`}textures/${binding.resource.path}.${binding.extension}`;
 
 export const createTextureCopy = (
   document: ExportAdaptedDocument,
@@ -175,7 +118,30 @@ export const createTextureCopy = (
   layout: MinecraftTexturePathLayout = 'java',
 ): MaterializedTextureFile => {
   const binding = minecraftTextureBinding(texture);
-  return createTextureExportFile(document, texture, minecraftTexturePath(binding, layout), binding);
+  const path = minecraftTexturePath(binding, layout);
+  if (texture.raster === undefined) {
+    return {
+      kind: 'blob-copy',
+      textureBinding: binding,
+      role: 'texture',
+      path,
+      contentType: texture.source.contentType,
+      source: texture.source,
+    };
+  }
+  const { bytes, digest } = encodeCanonicalPngWithDigest(rasterizeTexture(document, texture));
+  if (texture.source.contentHash !== digest || texture.source.byteLength !== bytes.byteLength) {
+    throw new Error(`Texture "${texture.id}" failed canonical PNG lineage validation.`);
+  }
+  const owned = Object.freeze({
+    kind: 'owned' as const,
+    path,
+    role: 'texture' as const,
+    contentType: 'image/png' as const,
+    textureBinding: binding,
+  });
+  ownedBinaryBuffers.set(owned, bytes);
+  return owned;
 };
 
 const toExportAdaptation = (adaptation: AnimationExportAdaptation): ExportAdaptation => ({
@@ -314,26 +280,10 @@ const readBaseImages = (file: ExportFile) => {
   return { sources, digests };
 };
 
-const isGlbModel = (file: ExportFile): boolean =>
-  file.kind === 'binary' && file.role === 'model' && file.contentType === 'model/gltf-binary';
-
-const checkMaterialBindings = (
-  id: string,
-  binding: MaterialImageBinding,
-  sources: ReadonlyMap<number, MaterialImages>,
-  covered: Set<number>,
-): void => {
-  for (const index of binding.materialIndices) {
-    const actual = sources.get(index);
-    if (!actual || !sameMaterialImages(actual, binding)) {
-      throw new TypeError(`Invalid GLB material binding for ${id}`);
-    }
-    covered.add(index);
-  }
-};
-
 const embeddedImages = (content: ExportBundleContent, ids: readonly string[]) => {
-  const file = content.files.find(isGlbModel);
+  const file = content.files.find(
+    (f) => f.kind === 'binary' && f.role === 'model' && f.contentType === 'model/gltf-binary',
+  );
   if (!file) {
     if (content.target.id === 'gltf.2') throw new TypeError('Missing GLB file');
     return null;
@@ -357,7 +307,13 @@ const embeddedImages = (content: ExportBundleContent, ids: readonly string[]) =>
     ) {
       throw new TypeError(`Invalid GLB source binding for ${id}`);
     }
-    checkMaterialBindings(id, binding, sources, covered);
+    for (const index of binding.materialIndices) {
+      const actual = sources.get(index);
+      if (!actual || !sameMaterialImages(actual, binding)) {
+        throw new TypeError(`Invalid GLB material binding for ${id}`);
+      }
+      covered.add(index);
+    }
     result.set(id, {
       index: binding.baseColor.imageIndex,
       digest: digests.get(binding.baseColor.imageIndex)!,
@@ -396,13 +352,21 @@ const emittedFileLineage = (file: ExportFile) => {
 };
 
 const snapshotExportFile = (file: ExportContentFile, path: string): ExportFile => {
-  if (file.kind === 'owned') return takeOwnedFile(file);
-  if (file.kind === 'binary') {
-    const { kind, role, contentType } = file;
-    return Object.freeze({ kind, role, path, contentType, data: new Uint8Array(file.data) });
+  if (file.kind === 'owned') {
+    const data = requireOwnedBytes(file);
+    ownedBinaryBuffers.delete(file);
+    return Object.freeze({
+      kind: 'binary',
+      role: file.role,
+      path: file.path,
+      contentType: file.contentType,
+      data,
+    });
   }
-  if (file.kind === 'blob-copy') {
-    const { kind, role, contentType } = file;
+  const { kind, role, contentType } = file;
+  if (kind === 'binary')
+    return Object.freeze({ kind, role, path, contentType, data: new Uint8Array(file.data) });
+  if (kind === 'blob-copy') {
     return Object.freeze({
       kind,
       role,
@@ -411,8 +375,7 @@ const snapshotExportFile = (file: ExportContentFile, path: string): ExportFile =
       source: Object.freeze({ ...file.source }),
     });
   }
-  const { kind, role, contentType, text } = file;
-  return Object.freeze({ kind, role, path, contentType, text });
+  return Object.freeze({ kind, role, path, contentType, text: file.text });
 };
 
 const bindTexturePath = (

@@ -101,14 +101,10 @@ interface SharedTexStore {
   readonly pathQueries: Map<string, string>;
 }
 
-function disposeUnused(entry: SharedTexture) {
-  if (!entry.refs) entry.texture?.dispose();
-}
-
 function releaseClaims(claims: Set<SharedTexture>) {
   for (const entry of claims) {
     entry.refs--;
-    disposeUnused(entry);
+    if (!entry.refs) entry.texture?.dispose();
   }
   claims.clear();
 }
@@ -151,7 +147,7 @@ function cacheSharedTexture(store: SharedTexStore, key: string, pending: Promise
       bucket.set(texSamplerSig(tex), tex);
     }
     tex.addEventListener('dispose', evict);
-    disposeUnused(entry);
+    if (!entry.refs) entry.texture?.dispose();
     return tex;
   };
   const entry: SharedTexture = { pending: pending.then(loaded), refs: 0 };
@@ -290,22 +286,15 @@ function createSharedTextures() {
 const ashfoxSharedTextures = createSharedTextures();
 export const sharedTexturePlugin = ashfoxSharedTextures.plugin;
 
-export function isSharedTexture(tex: THREE.Texture): boolean {
-  return ashfoxSharedTextures.isShared(tex);
-}
-
-export function hasSharedTextureSource(tex: THREE.Texture): boolean {
-  return ashfoxSharedTextures.hasSharedSource(tex);
-}
-
-export function registerSharedTextures<T extends AshfoxGltfLoaderLike>(loader: T): T {
+export const isSharedTexture = (tex: THREE.Texture): boolean => ashfoxSharedTextures.isShared(tex);
+export const hasSharedTextureSource = (tex: THREE.Texture): boolean =>
+  ashfoxSharedTextures.hasSharedSource(tex);
+export const registerSharedTextures = <T extends AshfoxGltfLoaderLike>(loader: T): T => {
   loader.register?.(ashfoxSharedTextures.plugin);
   return loader;
-}
-
-export function trackSharedTextureUrlQuery(url: string): void {
+};
+export const trackSharedTextureUrlQuery = (url: string): void =>
   ashfoxSharedTextures.trackUrlQuery(url);
-}
 
 function releaseSceneResources(root: THREE.Object3D): void {
   const geometries = new Set<THREE.BufferGeometry>();

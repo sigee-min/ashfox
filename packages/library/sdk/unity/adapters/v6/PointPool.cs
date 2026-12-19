@@ -7,15 +7,13 @@
 
         internal void TrackReceiver(Material material)
         {
-            if (material == null || !ReceivesPoints(material) || !_receivers.Add(material)) return;
+            if (material == null) return;
+            var name = material.shader.name;
+            if ((name != "Ashfox/WorldLeafBlock" && name != "Ashfox/WorldTerrainArray" && name != "Ashfox/Particles") || !_receivers.Add(material)) return;
             BindPoints(material);
         }
 
         internal void ForgetReceiver(Material material) => _receivers.Remove(material);
-
-        private static bool ReceivesPoints(Material material) =>
-            material.shader.name == "Ashfox/WorldLeafBlock" || material.shader.name == "Ashfox/WorldTerrainArray" ||
-            material.shader.name == "Ashfox/Particles";
 
         private void BindPoints(Material material)
         {

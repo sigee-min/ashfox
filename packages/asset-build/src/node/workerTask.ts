@@ -1,6 +1,6 @@
 import { isMainThread } from 'node:worker_threads';
 import { waitForMeshoptEncoder } from '@ashfox/engine-core/exports/nonWorld';
-import { checkSnapshot, makeTransientSnapshot } from '../bundle/compile';
+import { checkSnapshot } from '../bundle/compile';
 import { BuildFailure } from '../bundle/contract';
 import { projectCheckReply } from './checkReply';
 import './nodeHash';
@@ -41,13 +41,7 @@ type WorkerTaskResult = EntryWorkerTaskResult | BuildWorldChunkOutput;
 
 const runCheckEntryTask = (
   task: Extract<NonWorldWorkerTaskInput, { readonly kind: 'check-entry' }>,
-): WorkerTaskResult => {
-  const product = checkSnapshot(
-    makeTransientSnapshot(task.configuration, task.files),
-    task.settings,
-  ).products[0]!;
-  return projectCheckReply(product);
-};
+): WorkerTaskResult => projectCheckReply(checkSnapshot(task, task.settings).products[0]!);
 
 const vfxBuild = bindVfxBuild(runBuildVfxTask);
 const TASK_HANDLERS: Record<

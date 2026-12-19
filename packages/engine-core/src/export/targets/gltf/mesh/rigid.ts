@@ -38,44 +38,6 @@ interface CompiledModelGltf {
   meshNodes: GltfNode[];
 }
 
-const batchKey = (material: number | undefined, hasUvs: boolean): string =>
-  `${material ?? 'none'}:${hasUvs ? 'uv' : 'plain'}`;
-
-const compareBatches = (left: PrimitiveBatch, right: PrimitiveBatch): number =>
-  (left.material ?? -1) - (right.material ?? -1) || Number(left.hasUvs) - Number(right.hasUvs);
-
-const mergeBatch = (
-  batch: PrimitiveBatch,
-  jointIndexById: ReadonlyMap<string, number> | undefined,
-): MergedGroup => {
-  const positions = new GrowableFloat64();
-  const normals = new GrowableFloat64();
-  const uvs = new GrowableFloat64();
-  const joints = new GrowableUint32();
-  const indices = new GrowableUint32();
-  for (const prim of batch.primitives) {
-    const base = positions.length / 3;
-    positions.pushArray(prim.positions);
-    normals.pushArray(prim.normals);
-    if (batch.hasUvs && prim.uvs) uvs.pushArray(prim.uvs);
-    if (jointIndexById && prim.jointId !== undefined && prim.jointId !== null) {
-      const jointIdx = jointIndexById.get(prim.jointId)!;
-      const vCount = prim.positions.length / 3;
-      joints.ensure(vCount);
-      for (let v = 0; v < vCount; v += 1) joints.push(jointIdx);
-    }
-    indices.pushOffset(prim.indices, base);
-  }
-  return {
-    positions: positions.subarray(),
-    normals: normals.subarray(),
-    ...(batch.hasUvs ? { uvs: uvs.subarray() } : {}),
-    ...(jointIndexById ? { joints: joints.subarray() } : {}),
-    material: batch.material,
-    indices: indices.subarray(),
-  };
-};
-
 const buildMergedGroups = (
   primitives: readonly (GltfPrimitiveData & { readonly jointId?: string | null })[],
   jointIndexById: ReadonlyMap<string, number> | undefined,
@@ -83,12 +45,41 @@ const buildMergedGroups = (
   const byKey = new Map<string, PrimitiveBatch>();
   for (const prim of primitives) {
     const hasUvs = prim.uvs !== undefined;
-    const key = batchKey(prim.material, hasUvs);
+    const key = `${prim.material ?? 'none'}:${hasUvs ? 'uv' : 'plain'}`;
     const batch = byKey.get(key) ?? { material: prim.material, hasUvs, primitives: [] };
     batch.primitives.push(prim);
     byKey.set(key, batch);
   }
-  return [...byKey.values()].sort(compareBatches).map((batch) => mergeBatch(batch, jointIndexById));
+  return [...byKey.values()]
+    .sort((a, b) => (a.material ?? -1) - (b.material ?? -1) || Number(a.hasUvs) - Number(b.hasUvs))
+    .map((batch) => {
+      const positions = new GrowableFloat64();
+      const normals = new GrowableFloat64();
+      const uvs = new GrowableFloat64();
+      const joints = new GrowableUint32();
+      const indices = new GrowableUint32();
+      for (const prim of batch.primitives) {
+        const base = positions.length / 3;
+        positions.pushArray(prim.positions);
+        normals.pushArray(prim.normals);
+        if (batch.hasUvs && prim.uvs) uvs.pushArray(prim.uvs);
+        if (jointIndexById && prim.jointId !== undefined && prim.jointId !== null) {
+          const jointIdx = jointIndexById.get(prim.jointId)!;
+          const vCount = prim.positions.length / 3;
+          joints.ensure(vCount);
+          for (let v = 0; v < vCount; v += 1) joints.push(jointIdx);
+        }
+        indices.pushOffset(prim.indices, base);
+      }
+      return {
+        positions: positions.subarray(),
+        normals: normals.subarray(),
+        ...(batch.hasUvs ? { uvs: uvs.subarray() } : {}),
+        ...(jointIndexById ? { joints: joints.subarray() } : {}),
+        material: batch.material,
+        indices: indices.subarray(),
+      };
+    });
 };
 
 const compileQuantizedGroups = (
@@ -124,30 +115,6 @@ const compileQuantizedGroups = (
   return { primitives, bounds };
 };
 
-const findCommonSkeletonNode = (
-  doc: ProjectDocument,
-  usedJointIds: readonly string[],
-  nodeIdx: ReadonlyMap<string, number>,
-): number | undefined => {
-  if (usedJointIds.length === 0) return undefined;
-  const chains = usedJointIds.map((id) => {
-    const path: string[] = [];
-    for (let cur: SceneNode | undefined = doc.scene.nodes[id]; cur;) {
-      path.push(cur.id);
-      cur = cur.parentId ? doc.scene.nodes[cur.parentId] : undefined;
-    }
-    return path.reverse();
-  });
-  let common: string | undefined;
-  const minLen = Math.min(...chains.map((c) => c.length));
-  for (let depth = 0; depth < minLen; depth += 1) {
-    const cand = chains[0]![depth]!;
-    if (!chains.every((c) => c[depth] === cand)) break;
-    common = cand;
-  }
-  return common === undefined ? undefined : nodeIdx.get(common);
-};
-
 const buildSkinForMesh = (
   doc: ProjectDocument,
   usedJointIds: readonly string[],
@@ -161,81 +128,33 @@ const buildSkinForMesh = (
   const joints: number[] = [];
   for (const id of usedJointIds) {
     joints.push(nodeIdx.get(id)!);
-    const inv = invertAffineMat4(worlds.get(id)!);
-    ibmFloats.pushArray(multiplyMat4(inv, dequant));
+    ibmFloats.pushArray(multiplyMat4(invertAffineMat4(worlds.get(id)!), dequant));
   }
-  const skeleton = findCommonSkeletonNode(doc, usedJointIds, nodeIdx);
+  let skeleton: number | undefined;
+  if (usedJointIds.length > 0) {
+    const chains = usedJointIds.map((id) => {
+      const path: string[] = [];
+      for (let cur: SceneNode | undefined = doc.scene.nodes[id]; cur;) {
+        path.push(cur.id);
+        cur = cur.parentId ? doc.scene.nodes[cur.parentId] : undefined;
+      }
+      return path.reverse();
+    });
+    let common: string | undefined;
+    const minLen = Math.min(...chains.map((c) => c.length));
+    for (let depth = 0; depth < minLen; depth += 1) {
+      const cand = chains[0]![depth]!;
+      if (!chains.every((c) => c[depth] === cand)) break;
+      common = cand;
+    }
+    skeleton = common === undefined ? undefined : nodeIdx.get(common);
+  }
   return {
     name: `${doc.name}_skin`,
     joints,
     ...(skeleton === undefined ? {} : { skeleton }),
     inverseBindMatrices: opts.writer.addFloatMatrixAccessor(ibmFloats.subarray()),
   };
-};
-
-const isStaticBoneChain = (
-  doc: ProjectDocument,
-  node: SceneNode,
-  animated: ReadonlySet<string>,
-): boolean => {
-  for (let cur: SceneNode | undefined = node; cur;) {
-    if (animated.has(cur.id)) return false;
-    cur = cur.parentId ? doc.scene.nodes[cur.parentId] : undefined;
-  }
-  return true;
-};
-
-const findStaticRootBoneId = (
-  doc: ProjectDocument,
-  nodes: readonly SceneNode[],
-  nodeIdx: ReadonlyMap<string, number>,
-  animated: ReadonlySet<string>,
-): string | null =>
-  nodes.find((n) => n.kind === 'bone' && nodeIdx.has(n.id) && isStaticBoneChain(doc, n, animated))
-    ?.id ?? null;
-
-type JointPrimitiveData = GltfPrimitiveData & { readonly jointId: string | null };
-
-interface SkinEmitState {
-  readonly doc: ProjectDocument;
-  readonly nodes: readonly SceneNode[];
-  readonly worlds: ReadonlyMap<string, Mat4>;
-  readonly nodeIdx: ReadonlyMap<string, number>;
-  readonly opts: GltfSceneCompileOptions;
-  readonly meshes: GltfMesh[];
-  readonly skins: GltfSkin[];
-  readonly meshNodes: GltfNode[];
-}
-
-const collectTransformedPrimitives = (
-  st: SkinEmitState,
-  animated: ReadonlySet<string>,
-): JointPrimitiveData[] => {
-  const out: JointPrimitiveData[] = [];
-  for (const node of st.nodes) {
-    if (node.kind === 'bone' || node.kind === 'locator') continue;
-    const world = st.worlds.get(node.id)!;
-    const jointId = animated.size > 0 ? findDrivingJointId(st.doc, node, animated) : null;
-    for (const source of primitiveDataForGltfNode(st.doc, node, st.opts)) {
-      out.push(transformPrimitiveByWorldMat4(source, world, jointId));
-    }
-  }
-  return out;
-};
-
-const emitSkinnedModelMesh = (st: SkinEmitState, skinned: readonly JointPrimitiveData[]): void => {
-  const usedSet = new Set(skinned.map((p) => p.jointId!));
-  const usedJointIds = st.nodes.filter((n) => usedSet.has(n.id)).map((n) => n.id);
-  const jointIndexById = new Map(usedJointIds.map((id, idx) => [id, idx]));
-  const { primitives, bounds } = compileQuantizedGroups(
-    buildMergedGroups(skinned, jointIndexById),
-    st.opts,
-  );
-  const skinIdx = st.skins.length;
-  st.skins.push(buildSkinForMesh(st.doc, usedJointIds, st.nodeIdx, st.worlds, bounds, st.opts));
-  const meshIdx = st.meshes.length;
-  st.meshes.push({ name: `${st.doc.name}_skinned`, primitives });
-  st.meshNodes.push({ name: `${st.doc.name}_mesh`, mesh: meshIdx, skin: skinIdx });
 };
 
 const emitQuantizedStaticMesh = (
@@ -246,8 +165,7 @@ const emitQuantizedStaticMesh = (
   opts: GltfSceneCompileOptions,
 ): GltfNode => {
   const { primitives, bounds } = compileQuantizedGroups(buildMergedGroups(prims, undefined), opts);
-  const meshIdx = meshes.length;
-  meshes.push({ name: meshName, primitives });
+  const meshIdx = meshes.push({ name: meshName, primitives }) - 1;
   return {
     name: nodeName,
     mesh: meshIdx,
@@ -266,19 +184,45 @@ export const compileMergedModelGltf = (
   opts: GltfSceneCompileOptions,
 ): CompiledModelGltf => {
   const [meshes, skins, meshNodes] = [[] as GltfMesh[], [] as GltfSkin[], [] as GltfNode[]];
-  const st: SkinEmitState = { doc, nodes, worlds, nodeIdx, opts, meshes, skins, meshNodes };
-  const allPrimitives = collectTransformedPrimitives(st, animated);
+  const allPrimitives: (GltfPrimitiveData & { readonly jointId: string | null })[] = [];
+  for (const node of nodes) {
+    if (node.kind === 'bone' || node.kind === 'locator') continue;
+    const world = worlds.get(node.id)!;
+    const jointId = animated.size > 0 ? findDrivingJointId(doc, node, animated) : null;
+    for (const source of primitiveDataForGltfNode(doc, node, opts)) {
+      allPrimitives.push(transformPrimitiveByWorldMat4(source, world, jointId));
+    }
+  }
   let skinned = allPrimitives.filter((p) => p.jointId !== null);
   let statics = allPrimitives.filter((p) => p.jointId === null);
   const rootBoneId =
     skinned.length > 0 && statics.length > 0
-      ? findStaticRootBoneId(doc, nodes, nodeIdx, animated)
+      ? (nodes.find((n) => {
+          if (n.kind !== 'bone' || !nodeIdx.has(n.id)) return false;
+          for (let cur: SceneNode | undefined = n; cur;) {
+            if (animated.has(cur.id)) return false;
+            cur = cur.parentId ? doc.scene.nodes[cur.parentId] : undefined;
+          }
+          return true;
+        })?.id ?? null)
       : null;
   if (rootBoneId !== null) {
     skinned = [...skinned, ...statics.map((p) => ({ ...p, jointId: rootBoneId }))];
     statics = [];
   }
-  if (skinned.length > 0) emitSkinnedModelMesh(st, skinned);
+  if (skinned.length > 0) {
+    const usedSet = new Set(skinned.map((p) => p.jointId!));
+    const usedJointIds = nodes.filter((n) => usedSet.has(n.id)).map((n) => n.id);
+    const jointIndexById = new Map(usedJointIds.map((id, idx) => [id, idx]));
+    const { primitives, bounds } = compileQuantizedGroups(
+      buildMergedGroups(skinned, jointIndexById),
+      opts,
+    );
+    const skinIdx =
+      skins.push(buildSkinForMesh(doc, usedJointIds, nodeIdx, worlds, bounds, opts)) - 1;
+    const meshIdx = meshes.push({ name: `${doc.name}_skinned`, primitives }) - 1;
+    meshNodes.push({ name: `${doc.name}_mesh`, mesh: meshIdx, skin: skinIdx });
+  }
   if (statics.length > 0) {
     meshNodes.push(
       emitQuantizedStaticMesh(statics, `${doc.name}_static`, `${doc.name}_static`, meshes, opts),

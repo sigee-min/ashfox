@@ -6,10 +6,8 @@ import {
 import { BuildFailure, type Snapshot } from './contract';
 import { failureFromDiagnostics } from './failure';
 
-export { makeTransientSnapshot } from './compileCore';
-
 export const checkSnapshot = (
-  snapshot: Snapshot,
+  snapshot: Pick<Snapshot, 'configuration' | 'files'>,
   settings?: AshfoxSettingsOverride,
 ): Extract<ReturnType<typeof compileDirectoryWorkspace>, { readonly ok: true }> => {
   const compiled = compileDirectoryWorkspace(

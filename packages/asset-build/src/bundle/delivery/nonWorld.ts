@@ -13,7 +13,6 @@ import {
   type NonWorldProductByKind,
   type NonWorldProductKind,
   type ProductDeliveryStrategy,
-  type ProductKind,
 } from './contract';
 import { modelDeliveryStrategy } from './model';
 import { soundDeliveryStrategy } from './sound';
@@ -51,12 +50,6 @@ export type AuditedProductDelivery = AuditedProductDeliveryHandle;
 
 const auditedDeliveryProducts = new WeakMap<AuditedProductDelivery, DeliveryProductBase>();
 
-const issueAuditedProductDelivery = (product: DeliveryProductBase): AuditedProductDelivery => {
-  const handle = Object.freeze(Object.create(null)) as AuditedProductDelivery;
-  auditedDeliveryProducts.set(handle, product);
-  return handle;
-};
-
 export const readAuditedProductDelivery = (
   handle: AuditedProductDelivery,
 ): DeliveryProductBase | undefined =>
@@ -66,15 +59,6 @@ export type AuditedDeliveryCompileContext = Omit<DeliveryCompileContext, 'settin
   readonly settings?: never;
 };
 
-function assertTargetForKind<K extends ProductKind>(
-  kind: K,
-  target: DeliveryTarget,
-): asserts target is DeliveryTarget<K> {
-  if (!supportsDeliveryFormat(kind, target.format)) {
-    throw new BuildFailure('export.format', target.name);
-  }
-}
-
 export const prepareWithStrategy = <TProduct extends DeliveryProductBase>(
   strategy: ProductDeliveryStrategy<TProduct>,
   product: TProduct,
@@ -82,7 +66,9 @@ export const prepareWithStrategy = <TProduct extends DeliveryProductBase>(
   settings?: AshfoxSettingsOverride,
 ): AuditedProductDelivery => {
   strategy.assertGate(targetName, product, settings);
-  return issueAuditedProductDelivery(product);
+  const handle = Object.freeze(Object.create(null)) as AuditedProductDelivery;
+  auditedDeliveryProducts.set(handle, product);
+  return handle;
 };
 
 export const deliverWithStrategy = async <TProduct extends DeliveryProductBase>(
@@ -91,9 +77,11 @@ export const deliverWithStrategy = async <TProduct extends DeliveryProductBase>(
   product: TProduct,
   context: DeliveryCompileContext,
 ): Promise<DeliveredTargetResult> => {
-  assertTargetForKind(strategy.kind, target);
+  if (!supportsDeliveryFormat(strategy.kind, target.format)) {
+    throw new BuildFailure('export.format', target.name);
+  }
   const { files, lineageTemplate, diagnostics } = await strategy.compileArtifacts(
-    target,
+    target as DeliveryTarget<TProduct['kind']>,
     product,
     context,
   );
@@ -112,17 +100,17 @@ export const deliverWithStrategy = async <TProduct extends DeliveryProductBase>(
   };
 };
 
-const nonWorldStrategy = (
-  product: NonWorldCompiledProduct,
-): ProductDeliveryStrategy<NonWorldCompiledProduct> =>
-  NON_WORLD_DELIVERY_REGISTRY[product.kind] as ProductDeliveryStrategy<NonWorldCompiledProduct>;
-
 export const prepareNonWorldDelivery = (
   product: NonWorldCompiledProduct,
   targetName: string,
   settings?: AshfoxSettingsOverride,
 ): AuditedProductDelivery =>
-  prepareWithStrategy(nonWorldStrategy(product), product, targetName, settings);
+  prepareWithStrategy(
+    NON_WORLD_DELIVERY_REGISTRY[product.kind] as ProductDeliveryStrategy<NonWorldCompiledProduct>,
+    product,
+    targetName,
+    settings,
+  );
 
 export const deliverNonWorldTarget = async (
   audited: AuditedProductDelivery,
@@ -133,5 +121,10 @@ export const deliverNonWorldTarget = async (
   if (!product) {
     throw new BuildFailure('quality.gate', `Unaudited product delivery for "${target.name}"`, 3);
   }
-  return deliverWithStrategy(nonWorldStrategy(product), target, product, context);
+  return deliverWithStrategy(
+    NON_WORLD_DELIVERY_REGISTRY[product.kind] as ProductDeliveryStrategy<NonWorldCompiledProduct>,
+    target,
+    product,
+    context,
+  );
 };

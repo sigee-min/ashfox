@@ -61,13 +61,6 @@ const OPTIONAL_STREAM_KEYS: readonly OptionalPrimitiveStreamKey[] = [
   'tangents',
 ];
 
-const hasSkyEdgeView = (s: PrimitiveStreams): boolean =>
-  Boolean(s.skyAccess || s.skyExposure || s.faceEdge || s.faceSt);
-
-// Keep deferred output deterministic before any optional Meshopt reorder.
-const hasSeparateAttributeViews = (s: PrimitiveStreams): boolean =>
-  Boolean(s.waterDepth || s.waterCascade || hasSkyEdgeView(s));
-
 const remapStreams = (
   streams: PrimitiveStreams,
   vertexCount: number,
@@ -89,32 +82,6 @@ const remapStreams = (
   };
 };
 
-/**
- * Orders every emitted triangle list for the post-transform vertex cache and vertex
- * fetch. Portable output (and any stream the library reorder in `meshopt.ts` skips) relies
- * on this; every vertex stream is permuted with the same remap and the triangle set is
- * unchanged.
- */
-const cacheOrderedStreams = (streams: PrimitiveStreams): PrimitiveStreams => {
-  const vertexCount = streams.positions.length / 3;
-  const order = optimizeVertexCache(streams.indices, vertexCount);
-  if (order.remap === null) return { ...streams, indices: order.indices };
-  return remapStreams(streams, vertexCount, order.remap, order.indices);
-};
-
-const firstUseOrderedStreams = (streams: PrimitiveStreams): PrimitiveStreams => {
-  const vertexCount = streams.positions.length / 3;
-  const remap =
-    vertexCount && streams.indices.length ? vertexFetchRemap(streams.indices, vertexCount) : null;
-  if (!remap) return streams;
-  return remapStreams(
-    streams,
-    vertexCount,
-    remap,
-    Uint32Array.from(streams.indices, (idx) => remap[idx]!),
-  );
-};
-
 const preparePrimitiveStreams = (
   streams: PrimitiveStreams,
   deferVertexCache = false,
@@ -129,14 +96,36 @@ const preparePrimitiveStreams = (
       : streams;
   const reusedInput =
     welded !== null && welded.indices.length > 0 && welded.positions === streams.positions;
-  if (!deferVertexCache) {
-    return reusedInput && resolved.indices.length < 6
-      ? firstUseOrderedStreams(resolved)
-      : cacheOrderedStreams(resolved);
+  const hasSeparateViews = Boolean(
+    resolved.waterDepth ||
+    resolved.waterCascade ||
+    resolved.skyAccess ||
+    resolved.skyExposure ||
+    resolved.faceEdge ||
+    resolved.faceSt,
+  );
+  const vertexCount = resolved.positions.length / 3;
+  if (!deferVertexCache && !(reusedInput && resolved.indices.length < 6)) {
+    const order = optimizeVertexCache(resolved.indices, vertexCount);
+    return order.remap === null
+      ? { ...resolved, indices: order.indices }
+      : remapStreams(resolved, vertexCount, order.remap, order.indices);
   }
-  return reusedInput && hasSeparateAttributeViews(resolved)
-    ? firstUseOrderedStreams(resolved)
-    : resolved;
+  if (!deferVertexCache || (reusedInput && hasSeparateViews)) {
+    const remap =
+      vertexCount && resolved.indices.length
+        ? vertexFetchRemap(resolved.indices, vertexCount)
+        : null;
+    if (remap) {
+      return remapStreams(
+        resolved,
+        vertexCount,
+        remap,
+        Uint32Array.from(resolved.indices, (idx) => remap[idx]!),
+      );
+    }
+  }
+  return resolved;
 };
 
 const checkedStream = (
@@ -157,31 +146,6 @@ export const lightBakeStream = (
   vertexCount: number,
 ): readonly number[] | undefined => checkedStream(bytes, vertexCount, 4, WORLD_LIGHT_ST_ATTRIBUTE);
 
-/** The two world attributes occupy independent, tightly packed byte views. */
-const addWorldByteAttribute = (
-  writer: GltfBinaryWriter,
-  bytes: Uint8Array,
-  normalized: boolean,
-): number =>
-  writer.addPackedAccessor(bytes, 'VEC4', 5121, {
-    normalized,
-    target: 34962,
-    byteStride: WORLD_FACE_EDGE.viewByteStride,
-  });
-
-function addPomBounds(writer: GltfBinaryWriter, values: ArrayLike<number>): number {
-  const { byteStride, max, type, componentType, normalized } = POM_BOUNDS_LAYOUT;
-  const data = Uint16Array.from(values, (v) => Math.round(v * max));
-  return writer.addPackedAccessor(new Uint8Array(data.buffer), type, componentType, {
-    normalized,
-    target: 34962,
-    byteStride,
-  });
-}
-
-const pomAttribute = (writer: GltfBinaryWriter, streams: PrimitiveStreams) =>
-  streams.pomBounds ? { [POM_BOUNDS_ATTRIBUTE]: addPomBounds(writer, streams.pomBounds) } : {};
-
 export const faceEdgeStream = (
   bytes: readonly number[] | undefined,
   vertexCount: number,
@@ -193,99 +157,99 @@ export const faceStStream = (
   vertexCount: number,
 ): readonly number[] | undefined => checkedStream(bytes, vertexCount, 2, WORLD_LIGHT_ST_ATTRIBUTE);
 
-const skyBytes = (s: PrimitiveStreams): Uint8Array => {
-  const stride = WORLD_FACE_EDGE.viewByteStride;
-  const sky = new Uint8Array((s.positions.length / 3) * stride);
-  for (let i = 0, j = 0; j < sky.length; i++, j += stride) {
-    sky[j] = s.skyAccess ? quantizeUnitByte(s.skyAccess[i]!) : 255;
-    sky[j + 1] = s.skyExposure ? quantizeUnitByte(s.skyExposure[i]!) : 255;
-    sky[j + 2] = s.faceEdge?.[i * 2] ?? 0;
-    sky[j + 3] = s.faceEdge?.[i * 2 + 1] ?? 0;
-  }
-  return sky;
-};
-const lightBytes = (s: PrimitiveStreams): Uint8Array => {
-  const { viewByteStride: stride, tintBits } = WORLD_FACE_EDGE;
-  const light = new Uint8Array((s.positions.length / 3) * stride);
-  for (let i = 0, j = 0; j < light.length; i++, j += stride) {
-    const b = s.lightBake;
-    if (b) {
-      light[j] = b[j]! | (b[j + 1]! << tintBits) | (b[j + 2]! << (2 * tintBits));
-      light[j + 1] = b[j + 3]!;
-    }
-    light[j + 2] = s.faceSt?.[i * 2] ?? 0;
-    light[j + 3] = s.faceSt?.[i * 2 + 1] ?? 0;
-  }
-  return light;
-};
-const addWorldAttributes = (
-  writer: GltfBinaryWriter,
-  s: PrimitiveStreams,
-): Partial<GltfPrimitive['attributes']> => ({
-  ...(s.lightBake || s.faceSt
-    ? { [WORLD_LIGHT_ST_ATTRIBUTE]: addWorldByteAttribute(writer, lightBytes(s), false) }
-    : {}),
-  ...(hasSkyEdgeView(s)
-    ? { [WORLD_SKY_EDGE_ATTRIBUTE]: addWorldByteAttribute(writer, skyBytes(s), true) }
-    : {}),
-});
 type WaterMotion = (
   x: number,
   y: number,
   z: number,
   packed: number,
 ) => readonly [number, number, number];
-const waterMotionAttribute = (
-  writer: GltfBinaryWriter,
-  streams: PrimitiveStreams,
-  sample?: WaterMotion,
-) => {
-  const depth = streams.waterDepth;
-  if (!sample || !depth) return {};
-  const p = streams.positions;
-  const out = new Float32Array(depth.length * 3);
-  for (let i = 0; i < depth.length; i++) {
-    const j = i * 3;
-    out.set(sample(p[j]!, p[j + 1]!, p[j + 2]!, Math.fround(depth[i]!)), j);
-  }
-  return { _WATER_MOTION: writer.addFloatAccessor(out, 3, false, 34962) };
-};
+
 const buildPrimitiveAttributes = (
   writer: GltfBinaryWriter,
-  streams: PrimitiveStreams,
+  s: PrimitiveStreams,
   motion?: WaterMotion,
 ): GltfPrimitive['attributes'] => {
   const attr = writer.addInterleavedVertexAccessors(
-    streams.positions,
-    streams.normals,
-    streams.uvs,
-    streams.joints,
-    streams.colors,
-    streams.tangents,
+    s.positions,
+    s.normals,
+    s.uvs,
+    s.joints,
+    s.colors,
+    s.tangents,
     true,
-    streams.uv1,
-    !streams.waterDepth,
+    s.uv1,
+    !s.waterDepth,
   );
-  return {
+  const out: GltfPrimitive['attributes'] = {
     POSITION: attr.position,
     NORMAL: attr.normal,
     ...(attr.tangent !== undefined ? { TANGENT: attr.tangent } : {}),
     ...(attr.uv !== undefined ? { TEXCOORD_0: attr.uv } : {}),
     ...(attr.uv1 !== undefined ? { TEXCOORD_1: attr.uv1 } : {}),
-    ...(streams.waterDepth
-      ? { _WATER_DEPTH: writer.addFloatAccessor(streams.waterDepth, 1, false, 34962) }
+    ...(s.waterDepth
+      ? { _WATER_DEPTH: writer.addFloatAccessor(s.waterDepth, 1, false, 34962) }
       : {}),
-    ...(streams.waterCascade
-      ? { _WATER_CASCADE: writer.addFloatAccessor(streams.waterCascade, 3, false, 34962) }
+    ...(s.waterCascade
+      ? { _WATER_CASCADE: writer.addFloatAccessor(s.waterCascade, 3, false, 34962) }
       : {}),
-    ...waterMotionAttribute(writer, streams, motion),
-    ...pomAttribute(writer, streams),
-    ...addWorldAttributes(writer, streams),
     ...(attr.color !== undefined ? { COLOR_0: attr.color } : {}),
     ...(attr.joints !== undefined && attr.weights !== undefined
       ? { JOINTS_0: attr.joints, WEIGHTS_0: attr.weights }
       : {}),
   };
+  if (motion && s.waterDepth) {
+    const p = s.positions;
+    const motionOut = new Float32Array(s.waterDepth.length * 3);
+    for (let i = 0; i < s.waterDepth.length; i += 1) {
+      const j = i * 3;
+      motionOut.set(motion(p[j]!, p[j + 1]!, p[j + 2]!, Math.fround(s.waterDepth[i]!)), j);
+    }
+    out._WATER_MOTION = writer.addFloatAccessor(motionOut, 3, false, 34962);
+  }
+  if (s.pomBounds) {
+    const { byteStride, max, type, componentType, normalized } = POM_BOUNDS_LAYOUT;
+    const data = Uint16Array.from(s.pomBounds, (v) => Math.round(v * max));
+    out[POM_BOUNDS_ATTRIBUTE] = writer.addPackedAccessor(
+      new Uint8Array(data.buffer),
+      type,
+      componentType,
+      { normalized, target: 34962, byteStride },
+    );
+  }
+  const { viewByteStride: stride, tintBits } = WORLD_FACE_EDGE;
+  const vCount = s.positions.length / 3;
+  if (s.lightBake || s.faceSt) {
+    const light = new Uint8Array(vCount * stride);
+    for (let i = 0, j = 0; j < light.length; i += 1, j += stride) {
+      const b = s.lightBake;
+      if (b) {
+        light[j] = b[j]! | (b[j + 1]! << tintBits) | (b[j + 2]! << (2 * tintBits));
+        light[j + 1] = b[j + 3]!;
+      }
+      light[j + 2] = s.faceSt?.[i * 2] ?? 0;
+      light[j + 3] = s.faceSt?.[i * 2 + 1] ?? 0;
+    }
+    out[WORLD_LIGHT_ST_ATTRIBUTE] = writer.addPackedAccessor(light, 'VEC4', 5121, {
+      normalized: false,
+      target: 34962,
+      byteStride: stride,
+    });
+  }
+  if (s.skyAccess || s.skyExposure || s.faceEdge || s.faceSt) {
+    const sky = new Uint8Array(vCount * stride);
+    for (let i = 0, j = 0; j < sky.length; i += 1, j += stride) {
+      sky[j] = s.skyAccess ? quantizeUnitByte(s.skyAccess[i]!) : 255;
+      sky[j + 1] = s.skyExposure ? quantizeUnitByte(s.skyExposure[i]!) : 255;
+      sky[j + 2] = s.faceEdge?.[i * 2] ?? 0;
+      sky[j + 3] = s.faceEdge?.[i * 2 + 1] ?? 0;
+    }
+    out[WORLD_SKY_EDGE_ATTRIBUTE] = writer.addPackedAccessor(sky, 'VEC4', 5121, {
+      normalized: true,
+      target: 34962,
+      byteStride: stride,
+    });
+  }
+  return out;
 };
 
 export const compileGltfPrimitive = (

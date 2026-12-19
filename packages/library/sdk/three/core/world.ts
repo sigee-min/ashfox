@@ -60,23 +60,6 @@ interface WorldInteriorPropRef {
   readonly cullDistSq: number;
 }
 
-function hasIndexedMesh(root: THREE.Object3D): boolean {
-  let found = false;
-  root.traverse((o) => {
-    const m = o as THREE.Mesh;
-    if (m.isMesh && m.geometry?.index) found = true;
-  });
-  return found;
-}
-
-function collectTopInteriorNodes(obj: THREE.Object3D, out: THREE.Object3D[]): void {
-  if ((obj.userData as { ashfoxRole?: string } | undefined)?.ashfoxRole === 'interior_props') {
-    out.push(obj);
-    return;
-  }
-  for (let i = 0; i < obj.children.length; i += 1) collectTopInteriorNodes(obj.children[i]!, out);
-}
-
 function mountSettlementInteriors(
   manifest: AshfoxWorldManifest,
   structureTemplates: ReadonlyMap<string, AshfoxTemplate>,
@@ -94,11 +77,18 @@ function mountSettlementInteriors(
   const group = new THREE.Group();
   group.name = 'settlement_structures';
   const refs: WorldInteriorPropRef[] = [];
+  const collectTop = (obj: THREE.Object3D, out: THREE.Object3D[]): void => {
+    if ((obj.userData as { ashfoxRole?: string } | undefined)?.ashfoxRole === 'interior_props') {
+      out.push(obj);
+      return;
+    }
+    for (let i = 0; i < obj.children.length; i += 1) collectTop(obj.children[i]!, out);
+  };
   for (const p of placements) {
     const tpl = structureTemplates.get(p.structure);
     if (!tpl) continue;
     const nodes: THREE.Object3D[] = [];
-    collectTopInteriorNodes(tpl.scene, nodes);
+    collectTop(tpl.scene, nodes);
     if (nodes.length === 0) continue;
     const holder = new THREE.Group();
     holder.name = `structure_${p.alias ?? p.structure}`;
@@ -217,7 +207,12 @@ function createWorldHandle(
     : new THREE.Group();
   horizon.name = 'world_horizon';
   horizon.userData.ashfoxRole = 'horizon';
-  const horizonTiles = hasIndexedMesh(horizon) ? bindHorizonTiles(horizon, manifest) : null;
+  let horizonIndexed = false;
+  horizon.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (m.isMesh && m.geometry?.index) horizonIndexed = true;
+  });
+  const horizonTiles = horizonIndexed ? bindHorizonTiles(horizon, manifest) : null;
   if (horizonTiles) {
     rollback.push(() => horizonTiles.dispose());
     horizonTiles.refresh(new Set());
@@ -702,28 +697,6 @@ function createWorldHandle(
   }
 }
 
-/** Loads the `npcs/<archetype>.*` sidecars for residents, animals and vehicles, failing closed. */
-async function loadWorldNpcs(
-  manifest: AshfoxWorldManifest,
-  worldUrl: string | undefined,
-  templates: AshfoxTemplateCache,
-  fetchFn: typeof fetch | undefined,
-): Promise<AshfoxWorldNpcKit | undefined> {
-  const life = manifest.worldState?.life;
-  const ids = worldModelBindings(life);
-  if (!ids.length) return undefined;
-  if (!fetchFn) throw new Error('Missing fetchFn to load world NPC sidecars');
-  return loadWorldNpcKit(ids, {
-    resolve: (path) => resolveRelUrl(path, worldUrl),
-    fetchFn,
-    acquire: (url) => templates.acquire(url),
-    release: (template, url) => {
-      templates.release(template);
-      templates.invalidate(url);
-    },
-  });
-}
-
 export function createWorldLoader(
   pool: AmbiencePool | undefined,
   opts: {
@@ -823,7 +796,16 @@ export function createWorldLoader(
           }),
         );
       }
-      npcs = await loadWorldNpcs(worldManifest, worldUrl, templates, scopedFetch);
+      const npcIds = worldModelBindings(worldManifest.worldState?.life);
+      if (npcIds.length > 0) {
+        if (!scopedFetch) throw new Error('Missing fetchFn to load world NPC sidecars');
+        npcs = await loadWorldNpcKit(npcIds, {
+          resolve: (path) => resolveRelUrl(path, worldUrl),
+          fetchFn: scopedFetch,
+          acquire: (url) => templates.acquire(url),
+          release: (template, url) => releaseTemplate(url, template),
+        });
+      }
       checkAborted();
       const ambience = await createWorldAmbience(pool, worldManifest.ambience, quality);
       if (ambience) rollback.push(ambience.dispose);
