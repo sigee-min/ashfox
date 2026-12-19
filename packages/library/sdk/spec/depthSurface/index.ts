@@ -137,11 +137,11 @@ export interface WaterRefractOutput {
   readonly transmittanceRgb: readonly [number, number, number];
 }
 
-const isFiniteNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const dsIsFiniteNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 const dsClamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 
-const smoothstep = (edge0: number, edge1: number, x: number): number => {
+const dsSmoothstep = (edge0: number, edge1: number, x: number): number => {
   const denom = edge1 - edge0;
   if (Math.abs(denom) < 1e-8) return x >= edge1 ? 1 : 0;
   const t = dsClamp((x - edge0) / denom, 0, 1);
@@ -165,25 +165,25 @@ export function validateDepthSurfaceInput(
       message: `Unknown quality tier '${String(input.tier)}'`,
     });
   }
-  if (!isFiniteNum(input.width) || !Number.isInteger(input.width) || input.width < 1) {
+  if (!dsIsFiniteNum(input.width) || !Number.isInteger(input.width) || input.width < 1) {
     diagnostics.push({
       path: 'width',
       message: 'width must be a positive integer',
     });
   }
-  if (!isFiniteNum(input.height) || !Number.isInteger(input.height) || input.height < 1) {
+  if (!dsIsFiniteNum(input.height) || !Number.isInteger(input.height) || input.height < 1) {
     diagnostics.push({
       path: 'height',
       message: 'height must be a positive integer',
     });
   }
-  if (!isFiniteNum(input.nearM) || input.nearM <= 0) {
+  if (!dsIsFiniteNum(input.nearM) || input.nearM <= 0) {
     diagnostics.push({
       path: 'nearM',
       message: 'nearM must be positive and finite',
     });
   }
-  if (!isFiniteNum(input.farM) || input.farM <= input.nearM) {
+  if (!dsIsFiniteNum(input.farM) || input.farM <= input.nearM) {
     diagnostics.push({ path: 'farM', message: 'farM must exceed nearM' });
   }
   if (!Object.prototype.hasOwnProperty.call(DEPTH_CONVENTION_CODE, input.depthConvention)) {
@@ -193,7 +193,7 @@ export function validateDepthSurfaceInput(
     });
   }
   if (
-    !isFiniteNum(input.pomDepthM) ||
+    !dsIsFiniteNum(input.pomDepthM) ||
     input.pomDepthM < 0 ||
     input.pomDepthM > DEPTH_SURFACE_TUNING.maxReliefDepthM
   ) {
@@ -211,7 +211,7 @@ export function validateDepthSurfaceInput(
  * Matches `ashfoxPomEffectiveSteps` in terrainPom.core.glsl exactly.
  */
 export function resolvePomEffectiveSteps(baseSteps: number): number {
-  if (!isFiniteNum(baseSteps) || baseSteps <= 0) return 0;
+  if (!dsIsFiniteNum(baseSteps) || baseSteps <= 0) return 0;
   if (baseSteps <= 6) return 12;
   if (baseSteps <= 8) return 20;
   return 32;
@@ -221,7 +221,7 @@ export function resolvePomEffectiveSteps(baseSteps: number): number {
  * Bounded view-ray depth displacement in metres matching `ashfoxPomDepthOffsetM`.
  */
 export function evalPomDepthOffsetM(hitNorm: number, depthM: number, nDotV: number): number {
-  if (!isFiniteNum(hitNorm) || !isFiniteNum(depthM) || !isFiniteNum(nDotV)) return 0;
+  if (!dsIsFiniteNum(hitNorm) || !dsIsFiniteNum(depthM) || !dsIsFiniteNum(nDotV)) return 0;
   const h = dsClamp(hitNorm, 0, 1);
   const d = Math.max(depthM, 0);
   if (h <= 0 || d <= 0) return 0;
@@ -280,7 +280,7 @@ export function evalPomExposedBevel(
   const w = Math.max(widthM, 0.001);
   const cap = Math.max(maxTilt, 0);
   const band = (d: number, kind: number) =>
-    kind === convexKind ? 1 - smoothstep(0, w, Math.max(d, 0)) : 0;
+    kind === convexKind ? 1 - dsSmoothstep(0, w, Math.max(d, 0)) : 0;
   const b0 = band(edgeDist[0], edgeKinds[0]);
   const b1 = band(edgeDist[1], edgeKinds[1]);
   const b2 = band(edgeDist[2], edgeKinds[2]);
@@ -300,8 +300,8 @@ export function evalPomContactShadow(
 ): number {
   if (nDotL <= 0 || fade <= 0) return 1;
   const occ = dsClamp(obstruction, 0, 1);
-  const near = 1 - smoothstep(0.01, DEPTH_SURFACE_TUNING.contactNearRangeM, Math.max(minT, 0));
-  const relief = smoothstep(0.02, 0.28, dsClamp(hitDepth, 0, 1));
+  const near = 1 - dsSmoothstep(0.01, DEPTH_SURFACE_TUNING.contactNearRangeM, Math.max(minT, 0));
+  const relief = dsSmoothstep(0.02, 0.28, dsClamp(hitDepth, 0, 1));
   const weight = occ * relief * (0.45 + 0.55 * near) * DEPTH_SURFACE_TUNING.contactShadowStrength;
   return 1 + (dsClamp(1 - weight, 0.14, 1) - 1) * dsClamp(fade, 0, 1);
 }
