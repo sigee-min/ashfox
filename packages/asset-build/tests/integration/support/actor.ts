@@ -84,14 +84,3 @@ export const BEDROCK_ACTOR_SOURCE = actorSource(
   ${skinSurface}`,
   '',
 );
-
-export const ACTOR_SKIN_MODULE = {
-  path: 'assets/models/actor_skin.ashfox',
-  source: `ashfox 1
-module actor_skin {
-  export ${skinContract}
-  export ${skinSurface}
-}`,
-};
-
-export const MODULAR_ACTOR_SOURCE = actorSource('import "./actor_skin.ashfox" as paint;', 'paint.');

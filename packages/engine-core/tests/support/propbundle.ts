@@ -1,12 +1,8 @@
 import { testFixtureIds } from './fixtures';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import type { ModelPropBundle } from '../../src/export/targets/gltf/world/worldModelProp';
 import type { CompiledModel } from '../../src/model/compiled';
 
 import { fixtureModelPath, propSource, markerFile, finishFile, markerPackage } from './propmodel';
-import { makeDirectoryConfig } from '../project/harness';
 import { compileDirectoryWorkspace } from './camera';
 import {
   compileDirectoryDiskCached,
@@ -87,52 +83,4 @@ export const compileTestModels = (
   }
   for (const name of names) assert.ok(map.has(name), `Missing compiled fixture model: ${name}`);
   return map;
-};
-
-/** Structural invariants every flattened scatter geometry must satisfy. */
-export const assertValidPropGeometry = (label: string, geom: ModelPropBundle['solid']): void => {
-  const vCount = geom.positions.length / 3;
-  assert.ok(vCount > 0, `${label}: expected non-empty vertices`);
-  assert.equal(geom.normals.length, vCount * 3, `${label}: normal count mismatch`);
-  assert.equal(geom.uvs.length, vCount * 2, `${label}: uv count mismatch`);
-  assert.equal(geom.colors.stride, 4, `${label}: COLOR_0 stride must be 4`);
-  assert.equal(geom.colors.values.length, vCount * 4, `${label}: color count mismatch`);
-  assert.ok(geom.indices.length > 0 && geom.indices.length % 3 === 0, `${label}: invalid indices`);
-  for (let i = 0; i < geom.uvs.length; i += 1) {
-    const uv = geom.uvs[i]!;
-    assert.ok(uv >= 0 && uv <= 1, `${label}: atlas UV out of [0,1]: ${uv}`);
-  }
-  for (let i = 0; i < geom.normals.length; i += 3) {
-    const len = Math.hypot(geom.normals[i]!, geom.normals[i + 1]!, geom.normals[i + 2]!);
-    assert.ok(Math.abs(len - 1) < 0.02, `${label}: non-unit normal length ${len}`);
-  }
-};
-
-// The paint parity test needs real variant surfaces and the same geometry for every color.
-export const sedanModels = (): ReadonlyMap<string, CompiledModel> => {
-  const path = 'assets/models/parked.ashfox';
-  const source = readFileSync(join(__dirname, 'parked.ashfox'), 'utf8');
-  const cfg = makeDirectoryConfig({
-    name: 'sedan_fixture',
-    packageName: 'models',
-    root: 'assets/models',
-    entries: [{ name: 'parked', path: 'parked.ashfox' }],
-    modules: [{ subpath: './sedan', path: 'sedan.ashfox' }],
-  });
-  const res = compileDirectoryWorkspace(
-    cfg,
-    [
-      { path, source },
-      {
-        path: 'assets/models/sedan.ashfox',
-        source: readFileSync(join(__dirname, 'sedan.ashfox'), 'utf8'),
-      },
-    ],
-    loadStdLibsCached(),
-  );
-  assert.ok(res.ok, res.ok ? '' : JSON.stringify(res.diagnostics));
-  const models = new Map<string, CompiledModel>();
-  for (const prod of res.products)
-    if (prod.kind === 'model') models.set(prod.entry.entryName, prod.model);
-  return models;
 };

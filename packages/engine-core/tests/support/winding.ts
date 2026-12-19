@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { glbDecoderReady, parseGlb, readAccessor, type GlbDoc, type GlbNode } from './glb';
+import { parseGlb, readAccessor, type GlbNode } from './glb';
 
 /** Unpacks scalar float encoded by `packWaterDepth` using the same 2-ALU formula as water shaders. */
 export const unpackWaterDepth = (
@@ -53,9 +53,6 @@ export const assertWindingMatchesNormals = (streams: WindingStreams, label: stri
     `${label}: ${bad.length} triangle(s) wound against NORMAL (first: ${bad.slice(0, 5).join(', ')})`,
   );
 };
-
-/** Await before checking GLBs whose buffer views use EXT_meshopt_compression. */
-export const windingDecoderReady: Promise<void> = glbDecoderReady;
 
 const collectMeshWorldScales = (
   nodes: readonly GlbNode[] = [],
@@ -134,24 +131,7 @@ const applyNodeChainToPositions = (
   }
 };
 
-const readSingleMeshWorldPositions = (doc: GlbDoc, bin: DataView, meshIdx: number): number[] =>
-  doc.meshes[meshIdx]!.primitives.flatMap((prim) => {
-    const positions = Array.from(readAccessor(doc, bin, prim.attributes.POSITION!));
-    applyNodeChainToPositions(doc.nodes ?? [], meshIdx, positions);
-    return positions;
-  });
-
-/** Decodes every primitive POSITION of the matching mesh in world coordinates (supports quantization + meshopt). */
-export const readMeshWorldPositions = (glb: Uint8Array, nameSuffix = ''): number[] => {
-  const { doc, bin } = parseGlb(glb);
-  const meshIdx = (doc.meshes ?? []).findIndex((m) =>
-    nameSuffix === '' ? true : Boolean(m.name?.endsWith(nameSuffix)),
-  );
-  if (meshIdx < 0) return [];
-  return readSingleMeshWorldPositions(doc, bin, meshIdx);
-};
-
-export interface GlbWaterVertex {
+interface GlbWaterVertex {
   readonly x: number;
   readonly y: number;
   readonly z: number;

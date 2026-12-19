@@ -1,10 +1,4 @@
 import { testStructureCatalog } from './look';
-import { mergeVirtualLibraryFiles } from '../../src/project/stdlib/imports';
-import { publishReadonly } from '../../src/readonlyBuffer';
-import type { WorldStructureRef } from '../../src/compiler/world/contract';
-import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
-import { createDirectoryWorkspaceCache } from '../../src/compiler/directory/workspace';
-import { compileDirectoryStructure } from '../../src/compiler/directory/models';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import { parseWorldSource } from '../../src/project/world';
 import { treeSource } from './stamps';
@@ -94,36 +88,6 @@ const blocks = new Map(
     return [path, { path, source }];
   }),
 );
-
-const blockFiles = new Map(
-  mergeVirtualLibraryFiles([...blocks.values()], loadStdLibsCached(), (path, source) => ({
-    path,
-    source,
-  })).map((file) => [file.path, file]),
-);
-export const withBasement = (podium: WorldStructureRef, depth: number): WorldStructureRef => {
-  if (!podium.grid) throw new Error('Missing structure grid');
-  const grid = podium.grid;
-  const [w, h, d] = grid.size;
-  const size = [w, h + depth, d] as const;
-  const voxels = new Int32Array(w * size[1] * d);
-  voxels.set(grid.voxels, w * depth * d);
-  return {
-    ...podium,
-    size,
-    grid: { ...grid, size, originY: -depth, voxels: publishReadonly(voxels) },
-  };
-};
-
-const blockCache = createDirectoryWorkspaceCache();
-export const compileBlock = (name: string): ReturnType<typeof compileDirectoryStructure> =>
-  compileDirectoryStructure(
-    blockFiles,
-    'structures/blocks/' + name + '.ashfox',
-    evaluateStructureQuality,
-    [],
-    blockCache,
-  );
 
 export const readBlock = (logical: string) => {
   if (logical.startsWith('library/')) return loadStdLibsCached().get(logical.slice(8, -7));

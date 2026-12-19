@@ -1,11 +1,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildStandaloneWorkspace, type DirectoryFile } from '@ashfox/engine-core';
-import { resolveStdLibraryFiles } from '../../../src/node/stdlib';
 
-export const REPO_ROOT = path.resolve(__dirname, '../../../../..');
-export const SHOWCASE_ASSETS = path.join(REPO_ROOT, 'docs/showcase/assets');
+const REPO_ROOT = path.resolve(__dirname, '../../../../..');
+const SHOWCASE_ASSETS = path.join(REPO_ROOT, 'docs/showcase/assets');
 
 export const showcaseSource = (rel: string): string =>
   fs.readFileSync(path.join(SHOWCASE_ASSETS, rel), 'utf8');
@@ -103,18 +101,4 @@ export const writeWorkspace = (
   const cfg = path.join(dir, '.ashfoxworkspace');
   fs.writeFileSync(cfg, JSON.stringify(config));
   return cfg;
-};
-
-export const standaloneFixture = (
-  name: string,
-  sourcePath: string,
-  source: string,
-  extra: readonly DirectoryFile[] = [],
-) => {
-  const files = resolveStdLibraryFiles([{ path: sourcePath, source }, ...extra]);
-  const { configJson } = buildStandaloneWorkspace({
-    entries: [{ name, path: sourcePath }],
-    filePaths: files.map((f) => f.path),
-  });
-  return { configuration: configJson, files, sourcePath };
 };

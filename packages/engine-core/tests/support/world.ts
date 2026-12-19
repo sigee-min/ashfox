@@ -1,6 +1,6 @@
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import { readBlock, skyline, skylineSource } from './highrise';
-import { speciesIds, familyIds } from './fixtures';
+import { familyIds } from './fixtures';
 import type { WorldProduct, WorldTreeCatalog } from '../../src/compiler/world';
 import type { WorldStructureCatalog } from '../../src/compiler/world/contract';
 import type { WorldNaturalCatalog } from '../../src/compiler/world/naturalCatalog';
@@ -8,10 +8,6 @@ import { type WorldSourceUnit } from '../../src/project/world/contract';
 
 import { testStructureCatalog, compileWithStdLook } from './look';
 import { VILLAGE_TREE_SPECIES, loadTestStampCatalog } from './trees';
-
-/** Terrain-only probes have no imported structures or prop providers. */
-export const compileTerrain = (unit: WorldSourceUnit) =>
-  compileWithStdLook(unit, { structures: new Map(), models: new Map(), file: unit.id + '.ashfox' });
 
 export const COTTAGE = `ashfox 1
 structure cottage {
@@ -63,11 +59,6 @@ const buildings = new Map([
   ['worlds/cellar.ashfox', shelter('cellar', 9, 8, 7)],
 ]);
 
-/** World import lines for every catalog tree species, for test worlds that stamp any of them. */
-export const ALL_TREE_IMPORTS = speciesIds
-  .map((id) => `  import "../structures/trees/${id}.ashfox" as ${id};`)
-  .join('\n');
-
 /** World import lines for the village dressing species, for settlement test worlds. */
 export const VILLAGE_TREE_IMPORTS = VILLAGE_TREE_SPECIES.map(
   (id) => `  import "../structures/trees/${id}.ashfox" as ${id};`,
@@ -77,9 +68,6 @@ export const VILLAGE_TREE_IMPORTS = VILLAGE_TREE_SPECIES.map(
 export const NATURAL_PROP_IMPORTS = familyIds
   .map((id) => `  import "../structures/nature/${id}.ashfox" as ${id};`)
   .join('\n');
-
-/** The fixture fort and bridge kits (with every `alias.design` slice), keyed by alias. */
-export const testWorldKits = (): WorldStructureCatalog => loadTestStampCatalog().kits;
 
 export const worldStructures = (
   unit: WorldSourceUnit,

@@ -1,37 +1,3 @@
-import { markerPackage, markerFile, finishFile } from './propmodel';
-import { treeSource } from './stamps';
-import { livestockEntries, livestockFiles, livestockImports } from './livestock';
-import type { DirectoryFile, DirectoryWorkspace } from '../../src/project/directory/contract';
-import { readDirectoryWorkspace } from '../../src/project/directory/read';
-import { VILLAGE_TREE_SPECIES } from './trees';
-import { COTTAGE, VILLAGE_TREE_IMPORTS } from './world';
-
-// A non-showcase world whose dwellings house villagers, rendered by the hamlet's own small
-// `npc_villager` archetype model; the model takes its rig and clips from a workspace package.
-
-const WORLD = (modelImport: string): string => `ashfox 1
-world hamlet {
-  import "../structures/cottage.ashfox" as cottage;
-${VILLAGE_TREE_IMPORTS}
-${livestockImports}
-${modelImport}
-  terrain { size = 128u; chunk_size = 64u; seed = 5; sea_level = 0; hydrology { rivers = 0; lakes = false; } }
-  region vale { landform = continent; at = (0, 0); radius = 60; elevation = 48; climate = temperate; blend = 14; }
-  settlement hamlet {
-    at = (0, 0);
-    radius = 24;
-    safe_zone = 28;
-    plan = main_street;
-    center = well;
-    dressing = low;
-    buildings {
-      cottage as east_home;
-      cottage as west_home;
-    }
-  }
-}
-`;
-
 const clip = (name: string, joint: string, swing: number): string => `
   export motion ${name} : R {
     duration = 0.4s; fps = 15; loop = loop; rest_relative = true;
@@ -118,18 +84,6 @@ ${PARTS.map((part) => `      ${chart(`${part}_map`)}`).join('\n')}
   }
 `;
 
-/** The hamlet's own archetype model: a small three-bone townsperson painted in `tone`. */
-export const hamletVillager = (tone: string): string => `ashfox 1
-model npc_villager {
-  import "kit/motion" as kit;
-  settings { density = 16; forward = north; profile = prop; crowd = true; crowd_fps = 15; }
-${actorSkeleton}${actorParts(tone)}
-  skeleton = S;
-  motions = [kit.idle, kit.walk, kit.sit, kit.work];
-  use body : Body { r = kit.R; u = skin; v = glass; }
-}
-`;
-
 export const pkg = (
   name: string,
   root: string,
@@ -147,82 +101,3 @@ export const pkg = (
     dependencies: dependencies.map((d) => ({ name: d })),
   },
 });
-
-export const HAMLET_WORLD_PATH = 'assets/worlds/hamlet.ashfox';
-export const HAMLET_MODEL_PATH = 'assets/models/npc/npc_villager.ashfox';
-
-/** Workspace configuration of the hamlet: its world, cottage, archetype model and motion kit. */
-export const HAMLET_CONFIGURATION = JSON.stringify({
-  format: 'ashfox-workspace',
-  version: 1,
-  name: 'hamlet',
-  packages: [
-    pkg('worlds', 'assets/worlds', [{ name: 'hamlet', path: 'hamlet.ashfox' }]),
-    pkg('structures', 'assets/structures', [
-      { name: 'cottage', path: 'cottage.ashfox' },
-      ...VILLAGE_TREE_SPECIES.map((id) => ({ name: id, path: `trees/${id}.ashfox` })),
-    ]),
-    pkg(
-      'models',
-      'assets/models',
-      [...livestockEntries, { name: 'npc_villager', path: 'npc/npc_villager.ashfox' }],
-      [],
-      ['kit', 'markers'],
-    ),
-    markerPackage,
-    pkg('kit', 'assets/module/kit', [], [{ subpath: './motion', path: 'motion.ashfox' }]),
-  ],
-  include: ['assets/**/*.ashfox'],
-  ignore: [],
-  build: { directory: 'dist/build' },
-  exports: [],
-});
-
-export const HAMLET_WORKSPACE: DirectoryWorkspace = readDirectoryWorkspace(HAMLET_CONFIGURATION);
-
-/** Hamlet sources; `importsVillager` false leaves its residents without an archetype model. */
-export const hamletFiles = (importsVillager = true, tone = '#6a7689, #6f7c91, #748299') =>
-  [
-    {
-      path: HAMLET_WORLD_PATH,
-      source: WORLD(
-        importsVillager ? '  import "../models/npc/npc_villager.ashfox" as npc_villager;' : '',
-      ),
-    },
-    { path: 'assets/structures/cottage.ashfox', source: COTTAGE },
-    ...livestockFiles,
-    markerFile(),
-    finishFile(livestockEntries.map((e) => e.name)),
-    { path: HAMLET_MODEL_PATH, source: hamletVillager(tone) },
-    { path: 'assets/module/kit/motion.ashfox', source: KIT },
-    ...VILLAGE_TREE_SPECIES.map((id) => ({
-      path: `assets/structures/trees/${id}.ashfox`,
-      source: treeSource(id),
-    })),
-  ] satisfies DirectoryFile[];
-
-export const hamletActor = (name: string) => {
-  const entries = [{ name, path: name + '.ashfox' }];
-  const cfg = JSON.stringify({
-    format: 'ashfox-workspace',
-    version: 1,
-    name: 'residents',
-    packages: [
-      pkg('actors', 'assets/models', entries, [], ['kit']),
-      pkg('kit', 'assets/module/kit', [], [{ subpath: './motion', path: 'motion.ashfox' }]),
-    ],
-    include: ['assets/**/*.ashfox'],
-    ignore: [],
-    build: { directory: 'build' },
-    exports: [],
-  });
-  const files = entries.map(({ name, path }) => ({
-    path: 'assets/models/' + path,
-    source: hamletVillager('#6a7689, #6f7c91, #748299').replace(
-      'model npc_villager',
-      'model ' + name,
-    ),
-  }));
-  files.push({ path: 'assets/module/kit/motion.ashfox', source: KIT });
-  return { cfg, files };
-};

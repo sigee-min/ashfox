@@ -266,7 +266,7 @@ const testManifestParity = async (): Promise<void> => {
     unsafe,
     sound,
   });
-  checkNativeWetBinding(tools);
+  await checkNativeWetBinding(tools);
 };
 
 registerTest(Promise.all([testThreeRejectsBeforeLoading(), testManifestParity()]));

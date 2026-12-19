@@ -88,6 +88,3 @@ export const loadTestStampCatalog = (): TestStampCatalog => {
   };
   return cached;
 };
-
-/** The full authored fixture tree catalog (every species, every design). */
-export const loadTestTreeCatalog = (): WorldTreeCatalog => loadTestStampCatalog().trees;

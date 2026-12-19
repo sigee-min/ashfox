@@ -1,18 +1,3 @@
-import { buildAssetProfile, FootprintBudget } from '../../src/compiler/assets/assetProfile';
-import { measureModelParts } from '../../src/model/collider';
-import type { CompiledModel } from '../../src/model/compiled';
-import { DEFAULT_TRAITS, type AssetTraits } from '../../src/project/program/syntax/schemas';
-export const fixtureProfile = (
-  file: string,
-  model: CompiledModel,
-  mount: AssetTraits['mount'] = 'ground',
-) =>
-  buildAssetProfile(
-    file,
-    { ...DEFAULT_TRAITS, mount },
-    { kind: 'model', parts: measureModelParts(model.scene), file, budget: new FootprintBudget() },
-    undefined,
-  );
 import { resolveCivilProfiles } from '../../src/compiler/world/civilProfiles';
 import { resolveStampKits } from '../../src/compiler/world/stampKits';
 import { resolveStructureCatalog } from '../../src/compiler/structure/tiles';
@@ -124,15 +109,12 @@ const scope = createRecordScope(
 const { records } = scope;
 
 export const testBridgeProfiles = resolveCivilProfiles(records);
-export const testBiomes = testBridgeProfiles.biomes.map((b) => b.id);
-export const testClimates = testBridgeProfiles.labels;
+const testBiomes = testBridgeProfiles.biomes.map((b) => b.id);
 export const testStructureCatalog = {
   ...resolveStructureCatalog(records),
   growth: testGrowth,
   biomeIds: new Set(testBiomes),
 };
-import { compileSubterraneanCaves } from '../../src/compiler/world/subterranean';
-export const compileTestCaves = compileSubterraneanCaves.bind(null, testBridgeProfiles.cave);
 export const testThemes = Object.freeze({
   rural: testBridgeProfiles.themes.get('VillageTheme'),
   medieval_town: testBridgeProfiles.themes.get('TownTheme'),
@@ -179,19 +161,4 @@ export const compileWithStdLook = (
     ambient,
     water: testWorldWater(inputs.file),
     ambience: testWorldAmbience(inputs.file),
-  });
-
-export const expressionFields = (fields: string) =>
-  fields.replace(/(\w+) = ([^;]+);/gu, (_, key: string, value: string) => {
-    if (key === 'implicit') return key + ': bool = ' + value + ';';
-    if (key === 'anchor_stage') return key + ': string = "' + value + '";';
-    const type =
-      key === 'cloud_altitude'
-        ? 'integer'
-        : value.startsWith('#')
-          ? 'color'
-          : value.endsWith('deg')
-            ? 'degree'
-            : 'ratio';
-    return key + ': ' + type + ' = ' + value + ';';
   });
