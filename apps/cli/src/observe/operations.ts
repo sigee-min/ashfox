@@ -266,7 +266,7 @@ export const renderMedia = async (
   if (asset.worldView) {
     if (v.camera === 'top')
       return { mime: 'image/png', bytes: renderWorldTopMedia(asset.worldView.world, v) };
-    const { world, bundles, sourcePath, workspace } = asset.worldView;
+    const { world, bundles, sourcePath, workspace, settings } = asset.worldView;
     const bundle = bundles.get(viewName);
     if (!bundle) throw new BuildFailure('observe.world', 'World view bundle was not prepared', 3);
     const view = resolveWorldViewCamera(world, v);
@@ -275,7 +275,7 @@ export const renderMedia = async (
       startWorldAssetServer(
         world,
         bundle,
-        { sourcePath, files: asset.files, workspace },
+        { sourcePath, files: asset.files, workspace, ...(settings ? { settings } : {}) },
         structures,
       ),
     );

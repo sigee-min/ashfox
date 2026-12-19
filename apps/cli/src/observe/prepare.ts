@@ -175,7 +175,7 @@ const prepareWorldView = async (
   let usesWebgl = false;
   let prepared: ReturnType<typeof prepareWorldSnapshot>;
   try {
-    prepared = prepareWorldSnapshot(snapshot, settings, {
+    prepared = prepareWorldSnapshot(snapshot, effectiveSettings, {
       previewViews,
       controls,
       onPerspectiveView: () => {
@@ -230,6 +230,7 @@ const prepareWorldView = async (
       bundles,
       sourcePath: prepared.sourcePath,
       workspace: snapshot.config,
+      ...(effectiveSettings ? { settings: effectiveSettings } : {}),
     },
     files: snapshot.files,
   };
