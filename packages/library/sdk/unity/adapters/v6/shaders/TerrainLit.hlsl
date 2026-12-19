@@ -95,23 +95,23 @@
                 {
                     hi = k * stride;
                     float2 uv = ashfoxPomClamp(origin, travel * hi, depth, bounds);
-                    below = hi + Height(uv, layer) - 1;
+                    below = hi - (1 - Height(uv, layer));
                     if (below >= 0) break;
                     above = -below;
                 }
                 if (hi == stride) above = max(0.0, stride - below);
                 stride *= 0.5;
                 float2 midUv = ashfoxPomClamp(origin, travel * (hi - stride), depth, bounds);
-                float mid = hi - stride + Height(midUv, layer) - 1;
+                float mid = hi - stride - (1 - Height(midUv, layer));
                 if (mid >= 0) { hi -= stride; below = mid; }
                 else above = -mid;
-                float hit = hi - stride * below / max(above + below, 0.00001);
+                float hit = max(0.0, hi - stride * below / max(above + below, 0.00001));
                 return float3(ashfoxPomClamp(origin, travel * hit, depth, bounds), hit);
             }
 
             float SunTransmission(float3 hit, float2 origin, float3 light, float layer, float depth, float fade, float4 bounds)
             {
-                if (_AshfoxPomShadowSteps <= 0 || light.z <= 0 || _AshfoxSunDir.y <= 0 || hit.z <= 0) return 1;
+                if (_AshfoxPomShadowSteps <= 0 || light.z <= 0 || _AshfoxSunDir.y <= 0 || hit.z <= 0.001) return 1;
                 float stride = hit.z / (light.z * _AshfoxPomShadowSteps);
                 float2 advance = light.xy * (stride * depth);
                 float rise = hit.z / _AshfoxPomShadowSteps;
@@ -142,12 +142,12 @@
                 return hit.xy;
             }
 
-            float3 Irradiance(v2f i, float ao, float transmission, float3 albedo, float rough, float4 optics)
+            float3 Irradiance(v2f i, float ao, float transmission, float ormhAo, float3 albedo, float rough, float4 optics)
             {
                 float3 n = normalize(i.worldNorm);
                 float4 coord = TransformWorldToShadowCoord(i.worldPos);
                 Light sun = GetMainLight(coord);
-                float visibility = min(sun.shadowAttenuation, transmission);
+                float visibility = min(sun.shadowAttenuation, transmission) * ashfoxPomDirectCrevice(ormhAo, dot(n, sun.direction));
                 SurfaceData surface = (SurfaceData)0;
                 surface.albedo = optics.x < 0 ? 0 : albedo;
                 surface.specular = optics.x < 0 ? albedo : optics.xxx;
@@ -164,6 +164,7 @@
                 for (uint index = 0; index < GetAdditionalLightsCount(); ++index)
                 {
                     Light pointLight = AshfoxAdditional(index, i.worldPos, half4(1,1,1,1));
+                    pointLight.color *= ashfoxPomDirectCrevice(ormhAo, dot(n, pointLight.direction));
                     direct += LightingPhysicallyBased(brdf, coat, pointLight, n, view, surface.clearCoatMask, false);
                 }
                 AmbientOcclusionFactor ssao = GetScreenSpaceAmbientOcclusion(GetNormalizedScreenSpaceUV(i.pos));
@@ -198,7 +199,7 @@
                 i.worldNorm = normalize(mapN.x * i.tangentWS + mapN.y * i.bitangentWS + mapN.z * i.worldNorm
                     + surfaceTilt(tilt.xy, faceUv, i.worldPos));
                 float skyAo = SAMPLE_TEXTURE2D(_AoLut, sampler_AoLut, float2(i.uv1.x, 0.5)).r * ashfoxPomAo(ormh.r);
-                if (!receiver) col.rgb = Irradiance(i, skyAo, transmission, col.rgb, rough, optics);
+                if (!receiver) col.rgb = Irradiance(i, skyAo, transmission, ormh.r, col.rgb, rough, optics);
                 col.rgb += _AshfoxBlockLight.rgb * i.bake.a;
                 if (uAshfoxSurfaceWetness > 0.0 || _AshfoxShoreRange.z > 0.5)
                 {

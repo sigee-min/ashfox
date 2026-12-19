@@ -49,6 +49,9 @@ if (ashfoxDepth > 0.0) {
   #endif
   ashfoxUv = hit.xy;
 }
+#ifdef USE_AOMAP
+ashfoxDirectAo = mix(1.0, texture2D(aoMap, ashfoxUv).r, ashfoxFade);
+#endif
 #define vMapUv ashfoxUv
 #define vNormalMapUv ashfoxUv
 #define vMetalnessMapUv ashfoxUv
@@ -119,7 +122,7 @@ vec3 ashfoxTerrainPomUv(vec2 baseUv, vec2 gradX, vec2 gradY, vec3 tView, float l
     vec2 uv = ashfoxPomClamp(local, advance * float(i), depth, localBounds);
     float h = ashfoxPomFetch(uv, layer);
     hi = float(i) * stride;
-    below = hi + h - 1.0;
+    below = hi - (1.0 - h);
     if (below >= 0.0) break;
     above = -below;
   }
@@ -133,14 +136,14 @@ vec3 ashfoxTerrainPomUv(vec2 baseUv, vec2 gradX, vec2 gradY, vec3 tView, float l
   } else {
     above = -mid;
   }
-  float hit = hi - stride * below / max(above + below, 0.00001);
+  float hit = max(0.0, hi - stride * below / max(above + below, 0.00001));
   return vec3(ashfoxPomClamp(baseUv, travel * hit, depth, bounds), hit);
 }
 
 #if ASHFOX_POM_SHADOW_STEPS > 0
 float ashfoxPomSun(vec3 hit, vec2 origin, vec3 light, float layer, float depth, float fade, vec4 bounds) {
   if (light.z <= 0.0 || uAshfoxSunElevation <= 0.0) return 1.0;
-  if (hit.z <= 0.0) return 1.0;
+  if (hit.z <= 0.001) return 1.0;
   float obstruction = 0.0;
   float stride = hit.z / (light.z * float(ASHFOX_POM_SHADOW_STEPS));
   vec2 advance = light.xy * (stride * depth);

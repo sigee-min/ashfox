@@ -6,6 +6,9 @@ void light() {
 	visibility *= point_visibility(v_wet_world_pos, slot);
 	float specular = slot < 0 ? SPECULAR_AMOUNT : 1.0;
 	float diffuse = max(dot(NORMAL, LIGHT), 0.0);
+#ifdef ASHFOX_HAS_DIRECT_CREVICE
+	visibility *= ashfoxPomDirectCrevice(v_pom_ao, diffuse);
+#endif
 	DIFFUSE_LIGHT += LIGHT_COLOR * (diffuse * visibility / PI);
 	vec3 halfway = normalize(LIGHT + VIEW);
 	float gloss = 1.0 - ROUGHNESS;
