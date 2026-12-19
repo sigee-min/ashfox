@@ -400,10 +400,13 @@ const expectedChildren = (
 
 // ── Type resolution ──────────────────────────────────────────────────────────────────────────
 
-const validateNumberLiteral = (
+const resolveNumberNode = (
   expr: Extract<ProgramExpr, { readonly kind: 'number' }>,
+  expected: Expected,
+  literalUnit: 'plain' | 'ratio',
+  evalMode: boolean,
   out: AssetValueDiagnostic[],
-): AssetExactNumber | null => {
+): NodeSummary | null => {
   if (!isExactShape(expr) || expr.denominator === 0n)
     return pushDiag(
       out,
@@ -418,8 +421,9 @@ const validateNumberLiteral = (
       'Numeric literal exceeds the exact arithmetic budget.',
       expr.span,
     );
+  let initial: AssetExactNumber;
   try {
-    return assetExactNumber(expr.numerator, expr.denominator, expr.unit);
+    initial = assetExactNumber(expr.numerator, expr.denominator, expr.unit);
   } catch (err) {
     return err instanceof AssetValueNumericLimitError
       ? pushDiag(
@@ -435,68 +439,43 @@ const validateNumberLiteral = (
           expr.span,
         );
   }
-};
-
-const coerceNumberExpected = (
-  expr: Extract<ProgramExpr, { readonly kind: 'number' }>,
-  initial: AssetExactNumber,
-  effExpected: Expected,
-  out: AssetValueDiagnostic[],
-): { readonly exact: AssetExactNumber; readonly type: ScalarExprType } | null => {
-  if (effExpected === undefined)
-    return {
-      exact: initial,
-      type:
-        initial.unit === 'plain'
-          ? initial.denominator === 1n
-            ? 'integer'
-            : 'plain'
-          : initial.unit,
-    };
-  const info = scalarInfo(effExpected);
-  if (!info)
-    return pushDiag(
-      out,
-      'asset.value.type-mismatch',
-      'A scalar literal cannot satisfy a vector or aggregate type.',
-      expr.span,
-    );
-  if (initial.unit === 'plain' && expr.rawUnit === '' && info.unit !== 'plain')
-    return {
-      exact: assetExactNumber(initial.numerator, initial.denominator, info.unit),
-      type: info.type,
-    };
-  if (initial.unit === info.unit && (!info.integral || initial.denominator === 1n))
-    return { exact: initial, type: info.type };
-  return pushDiag(
-    out,
-    'asset.value.unit-mismatch',
-    `Numeric literal unit does not satisfy expected type "${effExpected}".`,
-    expr.span,
-  );
-};
-
-const resolveNumberNode = (
-  expr: Extract<ProgramExpr, { readonly kind: 'number' }>,
-  expected: Expected,
-  literalUnit: 'plain' | 'ratio',
-  evalMode: boolean,
-  out: AssetValueDiagnostic[],
-): NodeSummary | null => {
-  const initial = validateNumberLiteral(expr, out);
-  if (!initial) return null;
   const effExpected =
     literalUnit === 'ratio' && expected === 'integer' && expr.unit !== 'plain'
       ? undefined
       : expected === undefined && expr.unit === 'plain' && literalUnit === 'ratio'
         ? 'ratio'
         : expected;
-  const resolved = coerceNumberExpected(expr, initial, effExpected, out);
-  if (!resolved) return null;
-  if (!evalMode) return { type: resolved.type, literal: resolved.exact };
-  const value = valueFromExact(resolved.exact);
+  let exact = initial;
+  let type: ScalarExprType;
+  if (effExpected === undefined) {
+    type =
+      initial.unit === 'plain' ? (initial.denominator === 1n ? 'integer' : 'plain') : initial.unit;
+  } else {
+    const info = scalarInfo(effExpected);
+    if (!info)
+      return pushDiag(
+        out,
+        'asset.value.type-mismatch',
+        'A scalar literal cannot satisfy a vector or aggregate type.',
+        expr.span,
+      );
+    if (initial.unit === 'plain' && expr.rawUnit === '' && info.unit !== 'plain') {
+      exact = assetExactNumber(initial.numerator, initial.denominator, info.unit);
+      type = info.type;
+    } else if (initial.unit === info.unit && (!info.integral || initial.denominator === 1n)) {
+      type = info.type;
+    } else
+      return pushDiag(
+        out,
+        'asset.value.unit-mismatch',
+        `Numeric literal unit does not satisfy expected type "${effExpected}".`,
+        expr.span,
+      );
+  }
+  if (!evalMode) return { type, literal: exact };
+  const value = valueFromExact(exact);
   return value
-    ? { type: resolved.type, literal: resolved.exact, value }
+    ? { type, literal: exact, value }
     : pushDiag(
         out,
         'asset.value.invalid-type',
@@ -581,39 +560,31 @@ const resolveScalarOpType = (
   );
 };
 
-const resolveComparisonType = (
+const resolveBinaryType = (
   op: ProgramBinaryOperator,
   span: SourceSpan,
   left: NodeSummary,
   right: NodeSummary,
   out: AssetValueDiagnostic[],
 ): AssetExpressionType | null => {
-  const [l, r] = [scalarInfo(left.type), scalarInfo(right.type)];
-  const eq = op === '==' || op === '!=';
-  const ok =
-    l && r
-      ? l.unit === r.unit
-      : eq && (typeCompatible(left.type, right.type) || typeCompatible(right.type, left.type));
-  return ok && (eq || (l && r))
-    ? 'bool'
-    : pushDiag(
-        out,
-        'asset.value.type-mismatch',
-        'Comparison operands must have compatible numeric or equality types.',
-        span,
-      );
-};
-
-const resolveVectorBinaryType = (
-  op: ProgramBinaryOperator,
-  span: SourceSpan,
-  left: NodeSummary,
-  right: NodeSummary,
-  lv: VectorInfo | null,
-  rv: VectorInfo | null,
-  out: AssetValueDiagnostic[],
-): AssetExpressionType | null => {
-  if ((op === '+' || op === '-') && lv && rv) {
+  if (COMPARISON_OPS.has(op)) {
+    const [l, r] = [scalarInfo(left.type), scalarInfo(right.type)];
+    const eq = op === '==' || op === '!=';
+    const ok =
+      l && r
+        ? l.unit === r.unit
+        : eq && (typeCompatible(left.type, right.type) || typeCompatible(right.type, left.type));
+    return ok && (eq || (l && r))
+      ? 'bool'
+      : pushDiag(
+          out,
+          'asset.value.type-mismatch',
+          'Comparison operands must have compatible numeric or equality types.',
+          span,
+        );
+  }
+  const [lv, rv] = [assetVectorDescriptor(left.type), assetVectorDescriptor(right.type)];
+  if ((op === '+' || op === '-') && lv && rv)
     return lv.arity === rv.arity && lv.component === rv.component
       ? lv.type
       : pushDiag(
@@ -622,29 +593,17 @@ const resolveVectorBinaryType = (
           'Vector operands must have the same shape and unit.',
           span,
         );
+  if ((op === '*' || op === '/') && (lv || rv)) {
+    const scalar = lv ? scalarInfo(right.type) : scalarInfo(left.type);
+    return scalar && (scalar.unit === 'plain' || scalar.unit === 'ratio') && (op !== '/' || lv)
+      ? (lv ?? rv)!.type
+      : pushDiag(
+          out,
+          'asset.value.invalid-operator',
+          'Vector scaling requires a plain or ratio scalar operand.',
+          span,
+        );
   }
-  const scalar = lv ? scalarInfo(right.type) : scalarInfo(left.type);
-  return scalar && (scalar.unit === 'plain' || scalar.unit === 'ratio') && (op !== '/' || lv)
-    ? (lv ?? rv)!.type
-    : pushDiag(
-        out,
-        'asset.value.invalid-operator',
-        'Vector scaling requires a plain or ratio scalar operand.',
-        span,
-      );
-};
-
-const resolveBinaryType = (
-  op: ProgramBinaryOperator,
-  span: SourceSpan,
-  left: NodeSummary,
-  right: NodeSummary,
-  out: AssetValueDiagnostic[],
-): AssetExpressionType | null => {
-  if (COMPARISON_OPS.has(op)) return resolveComparisonType(op, span, left, right, out);
-  const [lv, rv] = [assetVectorDescriptor(left.type), assetVectorDescriptor(right.type)];
-  if (((op === '+' || op === '-') && lv && rv) || ((op === '*' || op === '/') && (lv || rv)))
-    return resolveVectorBinaryType(op, span, left, right, lv, rv, out);
   const [l, r] = [scalarInfo(left.type), scalarInfo(right.type)];
   if (!l || !r || !ARITHMETIC_OPS.has(op))
     return pushDiag(
@@ -771,27 +730,31 @@ const evalScalarOp = (
   return value ? { ok: true, value } : opErr('asset.value.invalid-type', plainMsg);
 };
 
-const evalComparison = (
+const evalBinary = (
   op: ProgramBinaryOperator,
   left: AssetValue,
   right: AssetValue,
 ): OpResult<AssetValue> => {
-  if (left.kind === 'number' && right.kind === 'number') {
-    const res = exactScalarBinary(op, left.value, right.value);
-    if (!res.ok) return exactErr(res.error, res.message);
-    return res.value.kind === 'bool'
-      ? { ok: true, value: assetBooleanValue(res.value.value) }
-      : opErr('asset.value.invalid-operator', 'Comparison must produce a boolean.');
+  if (COMPARISON_OPS.has(op)) {
+    if (left.kind === 'number' && right.kind === 'number') {
+      const res = exactScalarBinary(op, left.value, right.value);
+      if (!res.ok) return exactErr(res.error, res.message);
+      return res.value.kind === 'bool'
+        ? { ok: true, value: assetBooleanValue(res.value.value) }
+        : opErr('asset.value.invalid-operator', 'Comparison must produce a boolean.');
+    }
+    const same = equalValues(left, right);
+    return { ok: true, value: assetBooleanValue(op === '==' ? same : !same) };
   }
-  const same = equalValues(left, right);
-  return { ok: true, value: assetBooleanValue(op === '==' ? same : !same) };
-};
-
-const evalVectorBinary = (
-  op: ProgramBinaryOperator,
-  left: AssetValue,
-  right: AssetValue,
-): OpResult<AssetValue> => {
+  if (left.kind === 'number' && right.kind === 'number')
+    return evalScalarOp(
+      op,
+      left.value,
+      right.value,
+      op === '/'
+        ? 'A plain division result must be an exact integer.'
+        : 'Plain arithmetic must produce an exact integer.',
+    );
   const vec = left.kind === 'vector' ? left : (right as AssetVectorValue);
   const values: AssetNumberValue[] = [];
   for (let i = 0; i < vec.values.length; i += 1) {
@@ -805,25 +768,6 @@ const evalVectorBinary = (
     values.push(c.value);
   }
   return { ok: true, value: assetVectorValue(values, vec.type) };
-};
-
-const evalBinary = (
-  op: ProgramBinaryOperator,
-  left: AssetValue,
-  right: AssetValue,
-): OpResult<AssetValue> => {
-  if (COMPARISON_OPS.has(op)) return evalComparison(op, left, right);
-  if (left.kind === 'number' && right.kind === 'number') {
-    return evalScalarOp(
-      op,
-      left.value,
-      right.value,
-      op === '/'
-        ? 'A plain division result must be an exact integer.'
-        : 'Plain arithmetic must produce an exact integer.',
-    );
-  }
-  return evalVectorBinary(op, left, right);
 };
 
 const toDesignValue = (v: AssetValue): DesignValue =>
@@ -938,35 +882,6 @@ const isKnownType = (type: AssetExpressionType): boolean =>
   VECTOR_SHAPES_BY_TYPE.has(type) ||
   Object.hasOwn(SCALAR_INFOS, type);
 
-const resolveNameLeaf = (
-  c: WalkContext,
-  cur: Extract<ProgramExpr, { readonly kind: 'name' }>,
-  expected: Expected,
-): NodeSummary | null => {
-  if (!(c.valueEnv ?? c.typeEnv!).has(cur.value))
-    return pushDiag(
-      c.diagnostics,
-      'asset.value.unknown-name',
-      `Unknown expression name "${cur.value}".`,
-      cur.span,
-    );
-  if (c.valueEnv !== undefined) {
-    const value = c.valueEnv.get(cur.value)!;
-    return fitsExpected(value.type, expected, cur.span, c.diagnostics)
-      ? { type: value.type, value }
-      : null;
-  }
-  const type = c.typeEnv!.get(cur.value);
-  if (type === undefined || !isKnownType(type))
-    return pushDiag(
-      c.diagnostics,
-      'asset.value.invalid-environment',
-      `Expression name "${cur.value}" has an invalid closed type.`,
-      cur.span,
-    );
-  return fitsExpected(type, expected, cur.span, c.diagnostics) ? { type } : null;
-};
-
 const resolveLeaf = (
   c: WalkContext,
   cur: ProgramExpr,
@@ -974,7 +889,30 @@ const resolveLeaf = (
 ): NodeSummary | null | undefined => {
   if (cur.kind === 'number')
     return resolveNumberNode(cur, expected, c.literalUnit, c.valueEnv !== undefined, c.diagnostics);
-  if (cur.kind === 'name') return resolveNameLeaf(c, cur, expected);
+  if (cur.kind === 'name') {
+    if (!(c.valueEnv ?? c.typeEnv!).has(cur.value))
+      return pushDiag(
+        c.diagnostics,
+        'asset.value.unknown-name',
+        `Unknown expression name "${cur.value}".`,
+        cur.span,
+      );
+    if (c.valueEnv !== undefined) {
+      const value = c.valueEnv.get(cur.value)!;
+      return fitsExpected(value.type, expected, cur.span, c.diagnostics)
+        ? { type: value.type, value }
+        : null;
+    }
+    const type = c.typeEnv!.get(cur.value);
+    if (type === undefined || !isKnownType(type))
+      return pushDiag(
+        c.diagnostics,
+        'asset.value.invalid-environment',
+        `Expression name "${cur.value}" has an invalid closed type.`,
+        cur.span,
+      );
+    return fitsExpected(type, expected, cur.span, c.diagnostics) ? { type } : null;
+  }
   if (
     cur.kind === 'color' &&
     (typeof cur.value !== 'string' || !/^#[0-9A-Fa-f]{6}$/.test(cur.value))
