@@ -527,8 +527,8 @@ async function testCutawayCapObserver(browser: ChromeRenderer) {
     `AshfoxObserver.load(JSON.parse(${JSON.stringify(encodeTransportJson({ structure: { ...basePayload, glb: bakedSliceGlb, bakedCutawayY: 4 }, studio: view.studio }))}))`,
   );
   const browserBaked = (await browser.evaluate(`(async () => {
-    const captureErr = async (v) => {
-      try { await AshfoxObserver.capture(v, false); return null; }
+    const captureErr = async (v, gif = false) => {
+      try { await AshfoxObserver.capture(v, gif); return null; }
       catch (e) { return String(e); }
     };
     return {
@@ -537,6 +537,7 @@ async function testCutawayCapObserver(browser: ChromeRenderer) {
       mismatchUncut: await captureErr(${JSON.stringify(uncutView)}),
       conflictExterior: await captureErr(${JSON.stringify({ ...view, sheet: 'exterior' })}),
       conflictCutaway: await captureErr(${JSON.stringify({ ...view, sheet: 'cutaway' })}),
+      conflictBuildGif: await captureErr(${JSON.stringify({ ...view, mode: 'build' })}, true),
     };
   })()`)) as {
     still: { mime: string; data: string };
@@ -544,6 +545,7 @@ async function testCutawayCapObserver(browser: ChromeRenderer) {
     mismatchUncut: string | null;
     conflictExterior: string | null;
     conflictCutaway: string | null;
+    conflictBuildGif: string | null;
   };
   await withObserverBundle(harnessBundle, async (harness) => {
     const res = (await harness.evaluate(`(async () => {
@@ -673,6 +675,10 @@ async function testCutawayCapObserver(browser: ChromeRenderer) {
     assert.match(browserBaked.mismatchUncut ?? '', /baked at cutaway 4/);
     assert.match(browserBaked.conflictExterior ?? '', /sheet = "exterior" cannot specify cutaway/);
     assert.match(browserBaked.conflictCutaway ?? '', /sheet = "cutaway" cannot specify cutaway/);
+    assert.match(
+      browserBaked.conflictBuildGif ?? '',
+      /kind = "gif" and mode = "build" cannot specify cutaway/,
+    );
 
     const rawStillImg = decodePngBytesRgba(Buffer.from(res.rawStill.data, 'base64'))!;
     const rawStillCounts = countCutawayColors(

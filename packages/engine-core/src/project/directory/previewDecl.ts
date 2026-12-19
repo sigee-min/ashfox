@@ -383,6 +383,12 @@ export const validateCapturePreview = (
   if (view.texture !== undefined) {
     return captureError('texture', 'preview with kind = "gif" does not support texture');
   }
+  if (kind === 'structure' && view.mode === 'build' && view.cutaway !== undefined) {
+    return captureError(
+      'cutaway',
+      'structure preview with kind = "gif" and mode = "build" cannot specify cutaway; omit cutaway for a build replay or use mode = "turntable" or kind = "still" for a fixed cutaway',
+    );
+  }
   if (kind === 'model' && (view.mode ?? 'motion') === 'motion' && !view.clip) {
     return captureError(
       view.mode === undefined ? 'kind' : 'mode',
