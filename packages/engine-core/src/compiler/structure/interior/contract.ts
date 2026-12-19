@@ -7,7 +7,6 @@ import type {
   CardinalFacing,
   IntVec2,
   IntVec3,
-  StairStyle,
 } from '../../../project/structure/contract';
 import {
   CEILING_FINISHES,
@@ -209,33 +208,40 @@ export interface InteriorDraperySpec {
   readonly tile_id?: string;
 }
 
-export type OpeningGlazingBox = Pick<SubVoxelBoxIR, 'from_16' | 'to_16'> & {
+export interface BayGlazingFootprint {
   readonly role: 'front' | 'side';
-};
+  readonly from: IntVec3;
+  readonly to: IntVec3;
+}
 
-export interface InteriorOpeningSpan {
-  readonly id: string;
+export interface StructureOpeningMeta {
   readonly kind: 'door' | 'window' | 'arch' | 'bay_window' | 'arcade';
+  readonly room: string;
   readonly wall: CardinalFacing;
   readonly from: IntVec3;
   readonly to: IntVec3;
   readonly hinge?: 'left' | 'right';
-  readonly stained_glass_color?: string;
-  readonly glazing?: readonly OpeningGlazingBox[];
+  readonly stainedGlassColor?: string;
+  readonly bayGlazingFootprint?: readonly BayGlazingFootprint[];
+  readonly connectsRooms?: readonly [string, string];
 }
 
-export interface InteriorStairSpan {
+export interface StructureStairMeta {
   readonly id: string;
-  readonly style: StairStyle;
-  readonly y_from: number;
-  readonly y_to: number;
+  readonly inRoom?: string;
+  readonly style: 'straight' | 'l_turn' | 'u_turn' | 'spiral';
+  readonly yFrom: number;
+  readonly yTo: number;
   readonly facing: CardinalFacing;
-  readonly exit_facing: CardinalFacing;
-  readonly step_cells: readonly IntVec3[];
-  readonly entry_cells: readonly IntVec3[];
-  readonly exit_cells: readonly IntVec3[];
-  readonly rail_cells?: readonly IntVec3[];
+  readonly exitFacing: CardinalFacing;
+  readonly stepCells: readonly IntVec3[];
+  readonly entryCells: readonly IntVec3[];
+  readonly exitCells: readonly IntVec3[];
+  readonly railCells?: readonly IntVec3[];
 }
+
+export const openingId = (op: StructureOpeningMeta, idx: number): string =>
+  `${op.room}_${op.wall}_${op.kind}_${idx}`;
 
 export interface InteriorRoomInput {
   readonly program?: RoomProgram;
@@ -246,9 +252,9 @@ export interface InteriorRoomInput {
   readonly room_palette?: InteriorRoomPalette;
   readonly bounds_from: IntVec3;
   readonly bounds_to: IntVec3;
-  readonly openings: readonly InteriorOpeningSpan[];
+  readonly openings: readonly StructureOpeningMeta[];
   readonly volumes: readonly InteriorVolumeSpec[];
-  readonly stairs?: readonly InteriorStairSpan[];
+  readonly stairs?: readonly StructureStairMeta[];
   readonly props?: readonly InteriorPropSpec[];
   readonly stories?: readonly InteriorStorySpec[];
   readonly draperies?: readonly InteriorDraperySpec[];

@@ -4,18 +4,23 @@ import { CUBE_FACE_FRAMES } from '../../../model/scene';
 import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
 import { clamp01 } from '@ashfox/internal-contracts';
 import {
+  openingId,
   SUBVOXEL_UNITS_PER_BLOCK,
   type BayGlazingFootprint,
-  type InteriorOpeningSpan,
   type InteriorRoomInput,
   type InteriorSunShaftConfig,
   type InteriorSunShaftQuad,
-  type OpeningGlazingBox,
   type StructureGrid,
   type StructureOpeningMeta,
   type SubVoxelBoxIR,
   type TranslucentWindowPane,
 } from '../contract';
+
+type OpeningGlazingBox = Pick<SubVoxelBoxIR, 'from_16' | 'to_16'> & {
+  readonly role: 'front' | 'side';
+};
+
+const resolvedGlazing = new WeakMap<StructureOpeningMeta, readonly OpeningGlazingBox[]>();
 import { OPPOSITE, OUTWARD, voxelAt } from '../spatial';
 import { describeBlockState, isGlazedPane, type StructureCatalog } from '../tiles';
 
@@ -152,7 +157,7 @@ const paneBox = (
   return { role: footprint.role, from_16: from, to_16: to };
 };
 
-const flatGlazing = (op: InteriorOpeningSpan): readonly OpeningGlazingBox[] => {
+const flatGlazing = (op: StructureOpeningMeta): readonly OpeningGlazingBox[] => {
   if (op.kind !== 'window') return [];
   const axis = across(wallAxis(op.wall));
   const rect = {
@@ -226,21 +231,15 @@ const clipFootprint = (
 };
 
 /** Resolves the planned bay footprint after all room voxel reconciliation has finished. */
-export const resolveRoomGlazing = (
-  grid: GlazingGrid,
-  room: InteriorRoomInput,
-  metas: readonly StructureOpeningMeta[],
-): InteriorRoomInput => ({
-  ...room,
-  openings: room.openings.map((opening, i) => {
-    const footprint = metas[i]?.bayGlazingFootprint;
-    if (!footprint) return opening;
-    return {
-      ...opening,
-      glazing: footprint.flatMap((span) => clipFootprint(grid, span, opening.wall)),
-    };
-  }),
-});
+export const resolveRoomGlazing = (grid: GlazingGrid, room: InteriorRoomInput): void => {
+  for (const opening of room.openings) {
+    if (!opening.bayGlazingFootprint) continue;
+    resolvedGlazing.set(
+      opening,
+      opening.bayGlazingFootprint.flatMap((span) => clipFootprint(grid, span, opening.wall)),
+    );
+  }
+};
 
 const inwardVec = (wall: CardinalFacing): Vec3 => {
   const [x, z] = OUTWARD[OPPOSITE[wall]];
@@ -252,7 +251,7 @@ const tangentVec = (wall: CardinalFacing): Vec3 =>
 
 const normalize = (v: Vec3): Vec3 => normalize3(v, 1e-6, [0, -1, 0]);
 
-const isLitOpening = (op: InteriorOpeningSpan): boolean =>
+const isLitOpening = (op: StructureOpeningMeta): boolean =>
   op.kind === 'window' || op.kind === 'bay_window' || op.kind === 'arch' || op.kind === 'arcade';
 
 const defaultSunForRoom = (room: InteriorRoomInput, cfg: InteriorSunShaftConfig): Vec3 => {
@@ -264,7 +263,8 @@ const defaultSunForRoom = (room: InteriorRoomInput, cfg: InteriorSunShaftConfig)
 
 const buildShaftSliceQuad = (
   room: InteriorRoomInput,
-  op: InteriorOpeningSpan,
+  op: StructureOpeningMeta,
+  opId: string,
   rayDir: Vec3,
   cfg: InteriorSunShaftConfig,
   sliceIdx: number,
@@ -299,8 +299,8 @@ const buildShaftSliceQuad = (
   // Keep both slices parallel to the floor across their width, including the raised slice.
   const spread = halfW * 1.28;
   return {
-    id: `${room.room_id}_shaft_${op.id}_${sliceIdx}`,
-    opening_id: op.id,
+    id: `${room.room_id}_shaft_${opId}_${sliceIdx}`,
+    opening_id: opId,
     corners: [
       addScaled3(originCenter, tangent, -halfW),
       addScaled3(originCenter, tangent, halfW),
@@ -328,7 +328,7 @@ export const generateInteriorSunShafts = (
   const cfg = { sun_dir, intensity, shaft_length_b, mood, ...config };
   const effectiveSun = config?.sun_dir ? normalize(config.sun_dir) : defaultSunForRoom(room, cfg);
   const quads: InteriorSunShaftQuad[] = [];
-  for (const opening of room.openings) {
+  for (const [idx, opening] of room.openings.entries()) {
     if (!isLitOpening(opening)) continue;
     const inward = inwardVec(opening.wall);
     if (
@@ -336,9 +336,10 @@ export const generateInteriorSunShafts = (
       0.05
     )
       continue;
+    const opId = openingId(opening, idx);
     quads.push(
-      buildShaftSliceQuad(room, opening, effectiveSun, cfg, 0),
-      buildShaftSliceQuad(room, opening, effectiveSun, cfg, 1),
+      buildShaftSliceQuad(room, opening, opId, effectiveSun, cfg, 0),
+      buildShaftSliceQuad(room, opening, opId, effectiveSun, cfg, 1),
     );
   }
   return quads;
@@ -346,21 +347,23 @@ export const generateInteriorSunShafts = (
 
 const buildPaneForGlazing = (
   roomId: string,
-  op: InteriorOpeningSpan,
+  op: StructureOpeningMeta,
+  opId: string,
+  hasResolvedGlazing: boolean,
   glazing: OpeningGlazingBox,
   index: number,
   total: number,
   glazingTile: string,
 ): TranslucentWindowPane => {
-  const color = op.stained_glass_color ?? '#9ad6eb';
+  const color = op.stainedGlassColor ?? '#9ad6eb';
   const suffix = total === 1 && glazing.role === 'front' ? '' : `_${glazing.role}_${index}`;
-  const id = `${roomId}_pane_${op.id}${suffix}`;
+  const id = `${roomId}_pane_${opId}${suffix}`;
   return {
     id,
-    opening_id: op.id,
-    ...(op.glazing ? { role: glazing.role } : {}),
+    opening_id: opId,
+    ...(hasResolvedGlazing ? { role: glazing.role } : {}),
     double_sided: true,
-    alpha: op.stained_glass_color ? 0.48 : 0.28,
+    alpha: op.stainedGlassColor ? 0.48 : 0.28,
     color,
     box: {
       id: `${id}_box`,
@@ -383,9 +386,20 @@ export const generateTranslucentWindowPanes = (
   room: InteriorRoomInput,
   glazingTile: string,
 ): readonly TranslucentWindowPane[] =>
-  room.openings.flatMap((op) => {
-    const boxes = op.glazing ?? flatGlazing(op);
+  room.openings.flatMap((op, idx) => {
+    const realized = resolvedGlazing.get(op);
+    const boxes = realized ?? flatGlazing(op);
+    const opId = openingId(op, idx);
     return boxes.map((glazing, index) =>
-      buildPaneForGlazing(room.room_id, op, glazing, index, boxes.length, glazingTile),
+      buildPaneForGlazing(
+        room.room_id,
+        op,
+        opId,
+        realized !== undefined,
+        glazing,
+        index,
+        boxes.length,
+        glazingTile,
+      ),
     );
   });

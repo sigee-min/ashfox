@@ -2,11 +2,12 @@ import { MinHeap } from '../../../math/minHeap';
 import { type IntVec2, type IntVec3 } from '../../../project/structure/contract';
 import {
   MIN_VANILLA_HEADROOM_BLOCKS,
+  openingId,
   SUBVOXEL_UNITS_PER_BLOCK,
   type ClearanceBox,
   type CustomPropMount,
-  type InteriorOpeningSpan,
   type InteriorRoomInput,
+  type StructureOpeningMeta,
 } from '../contract';
 import { DIRS4, OPPOSITE, OUTWARD } from '../spatial';
 import { packCellKey } from '../tiles';
@@ -43,7 +44,7 @@ import {
 } from './shellTypes';
 import { mountBoxes } from './support';
 
-const isWindow = (op: InteriorOpeningSpan) => op.kind === 'window' || op.kind === 'bay_window';
+const isWindow = (op: StructureOpeningMeta) => op.kind === 'window' || op.kind === 'bay_window';
 const widthOf = (b: InteriorBounds) => Math.max(0, b.x1 - b.x0 + 1);
 const cellIdx = (b: InteriorBounds, x: number, z: number) => (z - b.z0) * widthOf(b) + (x - b.x0);
 const inZone = (z: ZoneFootprint, x: number, zz: number) =>
@@ -106,7 +107,7 @@ const collectSpineAnchors = (room: InteriorRoomInput, s: StructuralOccupancy) =>
     push(isSpinePassable(s, ix, iz) ? [ix, iz] : nearestPassable(s, ix, iz));
   }
   for (const st of room.stairs ?? []) {
-    for (const cells of [st.entry_cells, st.exit_cells]) {
+    for (const cells of [st.entryCells, st.exitCells]) {
       const hit = cells.find((c) => c[1] === b.floorY && isInsideBounds(b, c[0], c[2]));
       if (hit) push([hit[0], hit[2]]);
     }
@@ -364,7 +365,7 @@ const resolveElevatedEntry = (
     doorRegion = 0;
   }
   const landings = (room.stairs ?? [])
-    .flatMap((st) => [...st.exit_cells, ...st.entry_cells])
+    .flatMap((st) => [...st.exitCells, ...st.entryCells])
     .filter(([cx, cy, cz]) => Math.abs(cy - y) <= 0.5 && inZone(zr, cx, cz));
   const stairRegion = landings.length
     ? (landings.map(([cx, , cz]) => regionAt(g, cx, cz)).find((id) => id !== 0) ?? 0)
@@ -441,7 +442,7 @@ const buildElevatedReachable = (
   return out;
 };
 
-const openingBlocked = (op: InteriorOpeningSpan, boxes: readonly ClearanceBox[]): boolean => {
+const openingBlocked = (op: StructureOpeningMeta, boxes: readonly ClearanceBox[]): boolean => {
   const window = isWindow(op);
   const [ix, , iz] = openingInwardCell(op);
   const bottomY16 = op.from[1] * SUBVOXEL_UNITS_PER_BLOCK + (window ? 6 : MAX_STEP_OVER_16);
@@ -486,7 +487,7 @@ const computeHeadroomMetrics = (
     if (!isWindow(op)) min = Math.min(min, heightAt(openingInwardCell(op)));
   }
   for (const st of room.stairs ?? []) {
-    for (const p of [...st.entry_cells, ...st.exit_cells]) {
+    for (const p of [...st.entryCells, ...st.exitCells]) {
       if (p[1] === b.floorY) min = Math.min(min, heightAt(p));
     }
   }
@@ -549,7 +550,7 @@ const resolveEntryRegion = (
     return regionAt(g, x, z);
   }
   for (const st of room.stairs ?? []) {
-    for (const [x, y, z] of [...st.exit_cells, ...st.entry_cells]) {
+    for (const [x, y, z] of [...st.exitCells, ...st.entryCells]) {
       const r = y === b.floorY ? regionAt(g, x, z) : 0;
       if (r !== 0) return r;
     }
@@ -609,13 +610,13 @@ export const buildCirculationSnapshot = (
   const elevated_reachable = buildElevatedReachable(room, s, extra, finalBoxes);
   const doors: string[] = [];
   let windows = 0;
-  for (const op of room.openings) {
+  for (const [idx, op] of room.openings.entries()) {
     const blocked = openingBlocked(op, finalBoxes);
     if (isWindow(op)) {
       if (blocked) windows += 1;
     } else {
       const [x, , z] = openingInwardCell(op);
-      if (blocked || !reachable.has(packCellKey(x, z))) doors.push(op.id);
+      if (blocked || !reachable.has(packCellKey(x, z))) doors.push(openingId(op, idx));
     }
   }
   const blockedOpenings = doors.length + windows;

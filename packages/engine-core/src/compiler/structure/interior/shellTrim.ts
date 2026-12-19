@@ -13,7 +13,7 @@ import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type BaseboardStyle,
   type InteriorArchitectureSpec,
-  type InteriorOpeningSpan,
+  type StructureOpeningMeta,
   type SubVoxelBoxIR,
   type WainscotStyle,
 } from '../contract';
@@ -21,12 +21,12 @@ import type { CardinalFacing, IntVec3 } from '../../../project/structure/contrac
 import { packCellKey } from '../tiles';
 
 export const openingWallCellSpan = (
-  op: InteriorOpeningSpan,
+  op: StructureOpeningMeta,
   alongX: boolean,
 ): readonly [number, number] => (alongX ? [op.from[0], op.to[0]] : [op.from[2], op.to[2]]);
 
 export const openingVerticalSpan = (
-  op: InteriorOpeningSpan,
+  op: StructureOpeningMeta,
   minY = -Infinity,
 ): readonly [number, number] => [
   Math.max(minY, op.from[1] * SUBVOXEL_UNITS_PER_BLOCK),
@@ -34,7 +34,7 @@ export const openingVerticalSpan = (
 ];
 
 export const isOpeningAt = (
-  openings: readonly InteriorOpeningSpan[],
+  openings: readonly StructureOpeningMeta[],
   wall: CardinalFacing,
   u: number,
   yLo: number,
@@ -107,7 +107,7 @@ export const isWallSpanUnreserved = (
 
 const emitPerimeterBand = (
   walls: readonly WallSpan[],
-  openings: readonly InteriorOpeningSpan[],
+  openings: readonly StructureOpeningMeta[],
   [px, y0, y1, depth, openY, tile, tag, layer, tint]: BandTuple,
   contactShade: boolean,
   wallSkipCells: ReadonlySet<number> = new Set(),
@@ -148,7 +148,7 @@ const mergeVerticalSpans = (spans: readonly VerticalSpan[]): readonly VerticalSp
 
 const buildWallCellMask = (
   wc: WallSpan,
-  openings: readonly InteriorOpeningSpan[],
+  openings: readonly StructureOpeningMeta[],
 ): ReadonlyMap<number, readonly VerticalSpan[]> => {
   const raw = new Map<number, VerticalSpan[]>();
   for (const op of openings) {
@@ -231,7 +231,7 @@ const emitWainscotCell = (
 
 export const emitWainscot = (
   walls: readonly WallSpan[],
-  openings: readonly InteriorOpeningSpan[],
+  openings: readonly StructureOpeningMeta[],
   fromY: number,
   toY: number,
   baseH: number,
@@ -396,7 +396,7 @@ export const roomCorners = (from: IntVec3, to: IntVec3, sz: number): readonly Co
 
 export const cornerClear = (
   c: CornerSpec,
-  openings: readonly InteriorOpeningSpan[],
+  openings: readonly StructureOpeningMeta[],
   y0: number,
   y1: number,
 ): boolean =>
@@ -404,7 +404,7 @@ export const cornerClear = (
 
 export const emitBaseAndMold = (
   walls: readonly WallSpan[],
-  ops: readonly InteriorOpeningSpan[],
+  ops: readonly StructureOpeningMeta[],
   from: IntVec3,
   to: IntVec3,
   profile: BaseboardProfile,

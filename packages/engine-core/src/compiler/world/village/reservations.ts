@@ -1,7 +1,12 @@
 import { emptyGrowth, type Growth } from '../growth';
 import type { WorldSourceUnit } from '../../../project/world/contract';
-import { distToPlacementBox, placementsOverlap, type PlacementBox } from '../footprint';
-import { WorldReachTieredBins } from '../spatialBins';
+import {
+  distToPlacementBox,
+  placementBounds,
+  placementsOverlap,
+  type PlacementBox,
+} from '../footprint';
+import { WorldReachTieredBins, type WorldXzBounds } from '../spatialBins';
 import type { GameplayAnchor, Xz } from './contract';
 import { type FixtureCatalog } from './propCatalog';
 import { streetObstacleShape } from './streetTreeObstacles';
@@ -92,18 +97,33 @@ const protectedAnchorBox = (a: GameplayAnchor): PlacementBox => {
 };
 
 /** Query by reach so even oversized authored fixtures occupy a single bin each. */
-export const nearbyProtectedBoxes = (
+export const queryReservations = (
   index: ReservationIndex,
-  box: PlacementBox,
-): readonly PlacementBox[] => {
-  const [x, , z] = box.position;
-  const pad = reach(box);
-  const result: PlacementBox[] = [];
+  bounds: WorldXzBounds,
+): readonly GameplayAnchor[] => {
+  const result: GameplayAnchor[] = [];
+  const scale = Math.max(
+    Math.abs(bounds.minX),
+    Math.abs(bounds.maxX),
+    Math.abs(bounds.minZ),
+    Math.abs(bounds.maxZ),
+  );
   for (const span of index.spansFrom(0)) {
-    const r = span + pad;
-    for (const a of index.queryTier(span, { minX: x - r, maxX: x + r, minZ: z - r, maxZ: z + r })) {
-      result.push(protectedAnchorBox(a));
+    const pad = (span + scale * Number.EPSILON) * (1 + Number.EPSILON);
+    for (const a of index.queryTier(span, {
+      minX: bounds.minX - pad,
+      maxX: bounds.maxX + pad,
+      minZ: bounds.minZ - pad,
+      maxZ: bounds.maxZ + pad,
+    })) {
+      result.push(a);
     }
   }
   return result;
 };
+
+export const nearbyProtectedBoxes = (
+  index: ReservationIndex,
+  box: PlacementBox,
+): readonly PlacementBox[] =>
+  queryReservations(index, placementBounds(box)).map(protectedAnchorBox);

@@ -9,7 +9,6 @@ import {
 } from '../contract';
 import type { CardinalFacing, IntVec2, IntVec3 } from '../../../project/structure/contract';
 import { FNV1A_OFFSET, fnv1a32 } from '@ashfox/internal-contracts';
-import type { GridOccupancyQuery } from '../meta/physics';
 
 export type BoxBounds6 = readonly [number, number, number, number, number, number];
 
@@ -124,11 +123,6 @@ export interface InteriorBounds {
   readonly shape?: StructureRoomMeta['shape'];
 }
 
-export interface StructuralOccupancyGrid {
-  readonly physics: GridOccupancyQuery;
-  readonly shape?: StructureRoomMeta['shape'];
-}
-
 export interface StairMasks {
   /** Columns filled by staircase steps; never walkable on this floor. */
   readonly stepCells: ReadonlySet<number>;
@@ -153,7 +147,7 @@ export interface StructuralOccupancy {
   readonly solids: ReadonlyOccupiedMap;
   /** Real voxel collision spans, distinct from the synthetic keep-clear and trim spans. */
   readonly gridSolids: ReadonlyOccupiedMap;
-  readonly solidAt: GridOccupancyQuery['solidAt'];
+  readonly solidAt: import('../meta/physics').GridOccupancyQuery['solidAt'];
   readonly unsupportedFloor: ReadonlySet<number>;
   readonly ceilingSupports: ReadonlySet<number>;
   readonly floorSupports: ReadonlyOccupiedMap;

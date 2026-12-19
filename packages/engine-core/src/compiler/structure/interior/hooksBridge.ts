@@ -17,15 +17,16 @@ import type { SourcePosition } from '../../../project/source/contract';
 import { type AcousticSpace, type CardinalFacing } from '../../../project/structure/contract';
 import { clamp01, compareText } from '@ashfox/internal-contracts';
 import {
+  openingId,
   STATION_HOOK,
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorAudioCueKind,
-  type InteriorOpeningSpan,
   type InteriorRoomInput,
   type InteriorSubVoxelIR,
   type PlayableInteriorHook,
   type PlayableInteriorMeta,
   type StructureGrid,
+  type StructureOpeningMeta,
 } from '../contract';
 import { packCellKey, type StructureCatalog } from '../tiles';
 
@@ -38,7 +39,7 @@ const AUDIO_SPEC: Readonly<Record<string, readonly [InteriorAudioCueKind, number
   cryo_pod: ['tech_hum', 6, -11],
 };
 
-const doorPivotFor = (op: InteriorOpeningSpan): Vec3 => {
+const doorPivotFor = (op: StructureOpeningMeta): Vec3 => {
   const left = op.hinge !== 'right';
   return op.wall === 'north' || op.wall === 'south'
     ? [left ? op.from[0] : op.to[0] + 1, op.from[1], (op.from[2] + op.to[2] + 1) * 0.5]
@@ -51,16 +52,17 @@ const emitRoomOpeningsAndAudio = (
   hooks: PlayableInteriorHook[],
 ): void => {
   const doorKind = catalog.style(room.style_dna.arch).sliding_doors ? 'slide' : 'hinge';
-  for (const op of room.openings) {
+  for (const [idx, op] of room.openings.entries()) {
     if (op.kind !== 'door') continue;
+    const opId = openingId(op, idx);
     hooks.push({
       kind: doorKind,
-      id: `${doorKind}_${op.id}`,
+      id: `${doorKind}_${opId}`,
       position: [(op.from[0] + op.to[0] + 1) * 0.5, op.from[1], (op.from[2] + op.to[2] + 1) * 0.5],
       facing: op.wall,
       pivot: doorPivotFor(op),
       travel: doorKind === 'slide' ? 1 : 90,
-      target_id: op.id,
+      target_id: opId,
     });
   }
   for (const vol of room.volumes) {

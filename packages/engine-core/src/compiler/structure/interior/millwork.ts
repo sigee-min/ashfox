@@ -1,9 +1,10 @@
 import {
+  openingId,
   SUBVOXEL_UNITS_PER_BLOCK,
-  type InteriorStairSpan,
   type InteriorVolumeSpec,
-  type InteriorOpeningSpan,
   type InteriorRoomInput,
+  type StructureOpeningMeta,
+  type StructureStairMeta,
   type SubVoxelBoxIR,
 } from '../contract';
 import { box, type ClippedOpening, strip, type TileTuple, type WallSpan } from './shellTypes';
@@ -19,7 +20,7 @@ import {
 import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
 
 const resolveClippedOpening = (
-  op: InteriorOpeningSpan,
+  op: StructureOpeningMeta,
   wc: WallSpan,
   wallSkipCells: ReadonlySet<number>,
 ): ClippedOpening | null => {
@@ -58,7 +59,7 @@ const emitRunStrips = (
 };
 
 const emitOpeningJambs = (
-  op: InteriorOpeningSpan,
+  opId: string,
   wc: WallSpan,
   clipped: ClippedOpening,
   outer: number,
@@ -75,18 +76,19 @@ const emitOpeningJambs = (
   if (first && first[0] === opU0) {
     const u0 = opU0 * SUBVOXEL_UNITS_PER_BLOCK;
     const a = leftOverhangClear ? u0 - outer : u0;
-    out.push(strip(`op_${op.id}_jl`, wc, [a, u0 + inner, y0, y1, depth], tile, tag));
+    out.push(strip(`op_${opId}_jl`, wc, [a, u0 + inner, y0, y1, depth], tile, tag));
   }
   const last = runs[runs.length - 1];
   if (last && last[1] === opU1) {
     const u1 = (opU1 + 1) * SUBVOXEL_UNITS_PER_BLOCK;
     const b = rightOverhangClear ? u1 + outer : u1;
-    out.push(strip(`op_${op.id}_jr`, wc, [u1 - inner, b, y0, y1, depth], tile, tag));
+    out.push(strip(`op_${opId}_jr`, wc, [u1 - inner, b, y0, y1, depth], tile, tag));
   }
 };
 
 const emitWindowMillwork = (
-  op: InteriorOpeningSpan,
+  op: StructureOpeningMeta,
+  opId: string,
   wc: WallSpan,
   clipped: ClippedOpening,
   p: TileTuple,
@@ -99,11 +101,11 @@ const emitWindowMillwork = (
     ['sill', 1.4, y0 - 1.6, y0 + 0.6, 2.8, trimTile],
     ['apron', 0.8, y0 - 2.8, y0 - 1.6, 1.4, p[2]],
   ] as const) {
-    emitRunStrips(`op_${op.id}_${suf}`, wc, clipped, over, a, b, d, tile, 'molding_window', out);
+    emitRunStrips(`op_${opId}_${suf}`, wc, clipped, over, a, b, d, tile, 'molding_window', out);
   }
-  emitOpeningJambs(op, wc, clipped, 1.5, 0.3, y0, y1, 1.8, trimTile, 'molding_window', out);
+  emitOpeningJambs(opId, wc, clipped, 1.5, 0.3, y0, y1, 1.8, trimTile, 'molding_window', out);
   emitRunStrips(
-    `op_${op.id}_hd`,
+    `op_${opId}_hd`,
     wc,
     clipped,
     1.8,
@@ -117,7 +119,8 @@ const emitWindowMillwork = (
 };
 
 const emitDoorMillwork = (
-  op: InteriorOpeningSpan,
+  op: StructureOpeningMeta,
+  opId: string,
   wc: WallSpan,
   clipped: ClippedOpening,
   fy: number,
@@ -129,9 +132,9 @@ const emitDoorMillwork = (
 ): void => {
   const [y0, y1] = openingVerticalSpan(op, fy);
   const trimTile = finish?.plinth_trim ? p[4] : p[2];
-  emitOpeningJambs(op, wc, clipped, 1.8, 0.4, y0, y1, 1.9, trimTile, 'molding_door', out);
+  emitOpeningJambs(opId, wc, clipped, 1.8, 0.4, y0, y1, 1.9, trimTile, 'molding_door', out);
   emitRunStrips(
-    `op_${op.id}_hd`,
+    `op_${opId}_hd`,
     wc,
     clipped,
     2.2,
@@ -144,7 +147,7 @@ const emitDoorMillwork = (
   );
   if (op.kind === 'door') {
     // Raised threshold strip & hinge hardware
-    emitRunStrips(`op_${op.id}_thr`, wc, clipped, 0, fy, fy + 0.7, 2.6, p[4], 'molding_door', out);
+    emitRunStrips(`op_${opId}_thr`, wc, clipped, 0, fy, fy + 0.7, 2.6, p[4], 'molding_door', out);
     const u0 = clipped.opU0 * SUBVOXEL_UNITS_PER_BLOCK;
     const u1 = (clipped.opU1 + 1) * SUBVOXEL_UNITS_PER_BLOCK;
     const hingeU = op.hinge === 'right' ? u1 - 2.4 : u0 + 0.4;
@@ -152,7 +155,7 @@ const emitDoorMillwork = (
       for (const [idx, hy] of [y0 + 6.0, y1 - 8.0].entries()) {
         out.push(
           strip(
-            `op_${op.id}_hg${idx}`,
+            `op_${opId}_hg${idx}`,
             wc,
             [hingeU, hingeU + 2.0, hy, hy + 1.0, 2.1, 1.5],
             metalTile,
@@ -176,26 +179,27 @@ export const emitOpeningMillwork = (
   const finish = input.program?.finish;
   const fy = (input.bounds_from[1] + 1) * SUBVOXEL_UNITS_PER_BLOCK;
   const out: SubVoxelBoxIR[] = [];
-  for (const op of input.openings) {
+  for (const [idx, op] of input.openings.entries()) {
     const wc = wallMap.get(op.wall);
     if (!wc) continue;
     const clipped = resolveClippedOpening(op, wc, wallSkipCells);
     if (!clipped) continue;
+    const opId = openingId(op, idx);
     if (op.kind === 'window' || op.kind === 'bay_window') {
-      emitWindowMillwork(op, wc, clipped, p, finish, out);
+      emitWindowMillwork(op, opId, wc, clipped, p, finish, out);
     } else if (op.kind === 'door' || op.kind === 'arch') {
-      emitDoorMillwork(op, wc, clipped, fy, p, metalTile, finish, wallSkipCells, out);
+      emitDoorMillwork(op, opId, wc, clipped, fy, p, metalTile, finish, wallSkipCells, out);
     }
   }
   return out;
 };
 
 const emitStairNewelAndRail = (
-  stair: InteriorStairSpan,
+  stair: StructureStairMeta,
   p: TileTuple,
   out: SubVoxelBoxIR[],
 ): void => {
-  const rails = stair.rail_cells ?? [];
+  const rails = stair.railCells ?? [];
   if (rails.length === 0) return;
   for (let i = 0; i < rails.length; i += 1) {
     const [rx, ry, rz] = rails[i]!;

@@ -9,7 +9,6 @@ import {
   resolvePlatformRect,
   type StairMasks,
   type StructuralOccupancy,
-  type StructuralOccupancyGrid,
   type ZoneFootprint,
 } from './shellTypes';
 import {
@@ -26,12 +25,13 @@ import {
 import type { InteriorVolumeAst } from '../../../project/structure/interiorDef';
 import {
   type ClearanceBox,
-  type InteriorOpeningSpan,
   type InteriorPropSpec,
   type InteriorRoomInput,
   type InteriorVolumeSpec,
   MIN_VANILLA_HEADROOM_BLOCKS,
   type PartitionVolumeSpec,
+  type StructureOpeningMeta,
+  type StructureRoomMeta,
   SUBVOXEL_UNITS_PER_BLOCK,
   type SubVoxelBoxIR,
 } from '../contract';
@@ -94,7 +94,7 @@ export const resolveLocalPartition = (
   };
 };
 
-export const openingInwardCell = (op: InteriorOpeningSpan): IntVec3 => {
+export const openingInwardCell = (op: StructureOpeningMeta): IntVec3 => {
   const [dx, dz] = OUTWARD[OPPOSITE[op.wall]];
   return [
     Math.floor((op.from[0] + op.to[0]) / 2) + dx,
@@ -120,7 +120,7 @@ export const propSpanY = (spec: InteriorPropSpec): CellSpan => ({
   y1: spec.at[1] + propHeight(spec.profile),
 });
 
-const collectDoorClearZones = (openings: readonly InteriorOpeningSpan[]): OccupiedMap => {
+const collectDoorClearZones = (openings: readonly StructureOpeningMeta[]): OccupiedMap => {
   const zones: OccupiedMap = new Map();
   for (const op of openings) {
     if (op.kind === 'window' || op.kind === 'bay_window') continue;
@@ -136,7 +136,7 @@ const collectDoorClearZones = (openings: readonly InteriorOpeningSpan[]): Occupi
   return zones;
 };
 
-const collectWindowZones = (openings: readonly InteriorOpeningSpan[]): OccupiedMap => {
+const collectWindowZones = (openings: readonly StructureOpeningMeta[]): OccupiedMap => {
   const zones: OccupiedMap = new Map();
   for (const o of openings) {
     if (o.kind !== 'window' && o.kind !== 'bay_window') continue;
@@ -180,14 +180,14 @@ const collectStairMasks = (room: InteriorRoomInput, b: InteriorBounds): StairMas
   const headroomCells = new Set<number>();
   const landingCells = new Set<number>();
   for (const st of room.stairs ?? []) {
-    for (const [x, y, z] of st.step_cells) {
+    for (const [x, y, z] of st.stepCells) {
       const k = packCellKey(x, z);
       const below = y <= b.slabY && y + 3 >= b.slabY;
       if ((y >= b.floorY && y <= b.floorY + 2) || below) stepCells.add(k);
       if (isInsideBounds(b, x, z) && ((y >= b.slabY && y <= b.ceilY) || below))
         headroomCells.add(k);
     }
-    for (const [x, y, z] of [...st.entry_cells, ...st.exit_cells]) {
+    for (const [x, y, z] of [...st.entryCells, ...st.exitCells]) {
       if (y === b.floorY && isInsideBounds(b, x, z)) landingCells.add(packCellKey(x, z));
     }
   }
@@ -216,7 +216,7 @@ const collectStairClearZones = (
   }
   for (const k of stepCells) addOccupied(out, k, b.floorY, b.ceilY);
   for (const st of room.stairs ?? []) {
-    for (const [x, y, z] of [...st.entry_cells, ...st.exit_cells]) {
+    for (const [x, y, z] of [...st.entryCells, ...st.exitCells]) {
       if (y === b.floorY) addOccupied(out, packCellKey(x, z), b.floorY, b.floorY + 2);
     }
   }
@@ -317,7 +317,8 @@ const collectVolumeSupports = (bounds: InteriorBounds, volumeBoxes: readonly Sub
 export const resolveStructuralOccupancy = (
   room: InteriorRoomInput,
   volumeBoxes: readonly SubVoxelBoxIR[],
-  grid: StructuralOccupancyGrid,
+  physics: GridOccupancyQuery,
+  shape?: StructureRoomMeta['shape'],
 ): StructuralOccupancy => {
   const bounds: InteriorBounds = {
     x0: room.bounds_from[0] + 1,
@@ -327,7 +328,7 @@ export const resolveStructuralOccupancy = (
     floorY: room.bounds_from[1] + 1,
     slabY: room.bounds_from[1],
     ceilY: room.bounds_to[1],
-    ...(grid.shape ? { shape: grid.shape } : {}),
+    ...(shape ? { shape } : {}),
   };
   const stairs = collectStairMasks(room, bounds);
   const partitionCells = new Set<number>();
@@ -337,7 +338,7 @@ export const resolveStructuralOccupancy = (
     if (vol.kind === 'partition') addPartitionCells(room, vol, bounds, partitionCells, solids);
   }
   for (const st of room.stairs ?? []) {
-    for (const [x, y, z] of st.rail_cells ?? []) {
+    for (const [x, y, z] of st.railCells ?? []) {
       if (y !== bounds.floorY || !isInsideBounds(bounds, x, z)) continue;
       const k = packCellKey(x, z);
       if (!stairs.landingCells.has(k) && !doorClear.has(k)) {
@@ -347,11 +348,7 @@ export const resolveStructuralOccupancy = (
   }
   addSolidBoxes(volumeBoxes, solids);
   const { floorSupports, ceilingSupports } = collectVolumeSupports(bounds, volumeBoxes);
-  const { gridSolids, unsupportedFloor } = collectGridOccupancy(
-    bounds,
-    grid.physics,
-    floorSupports,
-  );
+  const { gridSolids, unsupportedFloor } = collectGridOccupancy(bounds, physics, floorSupports);
   for (const [k, spans] of gridSolids) {
     for (const { y0, y1 } of spans) addOccupied(solids, k, y0, y1);
   }
@@ -363,7 +360,7 @@ export const resolveStructuralOccupancy = (
     partitionCells,
     solids,
     gridSolids,
-    solidAt: grid.physics.solidAt,
+    solidAt: physics.solidAt,
     unsupportedFloor,
     ceilingSupports,
     floorSupports,

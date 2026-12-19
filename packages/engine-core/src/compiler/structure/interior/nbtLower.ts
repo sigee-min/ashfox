@@ -11,13 +11,13 @@ import {
   SUBVOXEL_UNITS_PER_BLOCK,
   VANILLA_NBT_DATA_VERSION,
   type AlcoveVolumeSpec,
-  type InteriorOpeningSpan,
   type InteriorRoomInput,
   type InteriorSubVoxelIR,
   type MezzanineVolumeSpec,
   type PartitionVolumeSpec,
   type PlatformVolumeSpec,
   type RailingStyle,
+  type StructureOpeningMeta,
   type StyleDnaArch,
   type VanillaNbtLoweringIR,
 } from '../contract';
@@ -147,7 +147,7 @@ const fillBaseShell = (c: LowerCtx): void => {
 
 const applyOpeningCell = (
   c: LowerCtx,
-  op: InteriorOpeningSpan,
+  op: StructureOpeningMeta,
   lx: number,
   ly: number,
   lz: number,

@@ -10,7 +10,12 @@ import {
   type PlacementBox,
 } from '../footprint';
 import { PROP_GAP_M, growPlacementBox, pathHalfClearance } from '../siteGeometry';
-import { WorldBoundsIndex, WorldSpatialBins, type WorldXzBounds } from '../spatialBins';
+import {
+  boundsOverlap,
+  WorldBoundsIndex,
+  WorldSpatialBins,
+  type WorldXzBounds,
+} from '../spatialBins';
 import type { GameplayAnchor, PlannedVillage, StreetEdge, VillageTerrainEnv, Xz } from './contract';
 import { type StreetOrCourtyardSpeciesId } from '../treeCatalog';
 import { fixtureSpecOf, type FixtureCatalog } from './propCatalog';
@@ -23,7 +28,7 @@ import {
   streetCrownBox,
   streetPitBox,
 } from './streetTreeObstacles';
-import { nearbyProtectedBoxes, reservationIndex } from './reservations';
+import { nearbyProtectedBoxes, queryReservations, reservationIndex } from './reservations';
 
 const BIN_SPAN_M = 16;
 
@@ -32,7 +37,6 @@ interface RouteSegment {
   readonly end: Xz;
   readonly clearance: number;
   readonly doorApproach: boolean;
-  readonly order: number;
 }
 
 type RouteQuery = (bounds: WorldXzBounds) => readonly RouteSegment[];
@@ -125,51 +129,8 @@ const binsOf = <T>(values: readonly T[], boundsOf: (value: T) => WorldXzBounds) 
   return bins;
 };
 
-/** Cover a long diagonal with short padded bounds while retaining its exact endpoints. */
-const indexRouteSegment = (
-  bins: WorldSpatialBins<RouteSegment>,
-  segment: RouteSegment,
-  span: number,
-): void => {
-  const { start, end, clearance } = segment;
-  const dx = end[0] - start[0];
-  const dz = end[1] - start[1];
-  const count = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dz)) / span));
-  let a = start;
-  for (let i = 1; i <= count; i += 1) {
-    const t = i / count;
-    const b: Xz = i === count ? end : [start[0] + dx * t, start[1] + dz * t];
-    bins.add(expandBounds(segmentBounds(a, b), clearance), segment);
-    a = b;
-  }
-};
-
-class RouteIndex {
-  private readonly tiers = new Map<number, WorldSpatialBins<RouteSegment>>();
-  private count = 0;
-
-  add(start: Xz, end: Xz, clearance: number, doorApproach: boolean): void {
-    // Each padded piece covers a constant number of bins even for very wide roads.
-    const span = Math.max(BIN_SPAN_M, 2 ** Math.ceil(Math.log2(clearance)));
-    let bins = this.tiers.get(span);
-    if (!bins) {
-      bins = new WorldSpatialBins(span);
-      this.tiers.set(span, bins);
-    }
-    indexRouteSegment(bins, { start, end, clearance, doorApproach, order: this.count++ }, span);
-  }
-
-  query(bounds: WorldXzBounds): readonly RouteSegment[] {
-    const segments = new Set<RouteSegment>();
-    for (const bins of this.tiers.values()) {
-      for (const segment of bins.query(bounds)) segments.add(segment);
-    }
-    return [...segments].sort((a, b) => a.order - b.order);
-  }
-}
-
 const indexRoute = (
-  index: RouteIndex,
+  index: WorldBoundsIndex<RouteSegment>,
   { points, width }: Pick<WorldCompiledLane, 'points' | 'width'>,
   doorApproach: boolean,
 ): void => {
@@ -177,7 +138,14 @@ const indexRoute = (
   for (let i = 1; i < points.length; i += 1) {
     const a = points[i - 1]!;
     const b = points[i]!;
-    index.add([a[0], a[2]], [b[0], b[2]], clearance, doorApproach);
+    const start: Xz = [a[0], a[2]];
+    const end: Xz = [b[0], b[2]];
+    index.add(expandBounds(segmentBounds(start, end), clearance), {
+      start,
+      end,
+      clearance,
+      doorApproach,
+    });
   }
 };
 
@@ -193,11 +161,11 @@ export const dressingRoads = (
 ): RouteQuery => {
   const cached = roadIndices.get(env);
   if (cached?.roads === roads) return cached.query;
-  const index = new RouteIndex();
+  const index = new WorldBoundsIndex<RouteSegment>();
   for (const road of roads) {
     if (road.routeKind !== 'ferry') indexRoute(index, road, false);
   }
-  const query: RouteQuery = (bounds) => index.query(bounds);
+  const query: RouteQuery = (bounds) => index.query(bounds).map((entry) => entry.value);
   roadIndices.set(env, { roads, query });
   return query;
 };
@@ -229,26 +197,6 @@ const generatedTree = (
 
 const treeBounds = (tree: TreeObstacle) => pointBounds(tree.at, tree.species.maxSpreadM / 2);
 
-interface FixedTrees {
-  readonly trees: Pick<WorldSpatialBins<TreeObstacle>, 'query'>;
-  readonly pits: Pick<WorldSpatialBins<PlacementBox>, 'query'>;
-}
-const fixedByInventory = new WeakMap<readonly GameplayAnchor[], FixedTrees>();
-
-const fixedTrees = (anchors: readonly GameplayAnchor[]): FixedTrees => {
-  const cached = fixedByInventory.get(anchors);
-  if (cached) return cached;
-  const trees = new WorldSpatialBins<TreeObstacle>(BIN_SPAN_M);
-  const pits = new WorldSpatialBins<PlacementBox>(BIN_SPAN_M);
-  for (const a of anchors) {
-    if (a.kind === 'crownPit' || a.kind === 'tree') trees.add(treeBounds(a), a);
-    if (a.kind === 'crownPit') pits.add(placementBounds(a.pit), a.pit);
-  }
-  const fixed = { trees, pits };
-  fixedByInventory.set(anchors, fixed);
-  return fixed;
-};
-
 /** One dressing pass owns the ordered output and its private clearance bins. */
 export const createDressingClearance = (
   village: Pick<PlannedVillage, 'entries' | 'fortification' | 'retainingWalls'>,
@@ -259,7 +207,7 @@ export const createDressingClearance = (
   fixtures: FixtureCatalog = {},
   growth: Growth = emptyGrowth,
 ) => {
-  const routes = new RouteIndex();
+  const routes = new WorldBoundsIndex<RouteSegment>();
   for (const lane of lanes) indexRoute(routes, lane, lane.targetAlias !== undefined);
   const buildings = binsOf(village.entries, (entry) => placementBounds(entry.placement));
   const towers = binsOf(village.fortification?.towers ?? [], (t) => pointBounds(t.pos, t.radius));
@@ -270,8 +218,15 @@ export const createDressingClearance = (
   const ground = new WorldSpatialBins<PlacementBox>(BIN_SPAN_M);
   const blockers = new WorldSpatialBins<PlacedBlocker>(BIN_SPAN_M);
   const trees = new WorldSpatialBins<TreeObstacle>(BIN_SPAN_M);
-  const fixed = fixedTrees(anchors);
   const props: WorldVillageProp[] = [];
+  const fixedTreesIn = (bounds: WorldXzBounds) => {
+    const out: TreeObstacle[] = [];
+    for (const a of queryReservations(reservations, bounds)) {
+      if ((a.kind === 'crownPit' || a.kind === 'tree') && boundsOverlap(treeBounds(a), bounds))
+        out.push(a);
+    }
+    return out;
+  };
   const record = (prop: WorldVillageProp): void => {
     const blocker = blockerOf(prop, fixtures);
     if (blocker) blockers.add(placementBounds(blocker.box), blocker);
@@ -287,7 +242,11 @@ export const createDressingClearance = (
       fixtures,
       growth,
       reservations,
-      routes: (bounds: WorldXzBounds) => routes.query(bounds).concat(queryRoads(bounds)),
+      routes: (bounds: WorldXzBounds) =>
+        routes
+          .query(bounds)
+          .map((entry) => entry.value)
+          .concat(queryRoads(bounds)),
       buildings: (bounds: WorldXzBounds) => buildings.query(bounds),
       towers: (bounds: WorldXzBounds) => towers.query(bounds),
       walls: (bounds: WorldXzBounds) => walls.query(bounds),
@@ -296,10 +255,15 @@ export const createDressingClearance = (
         protectedBoxes.query(placementBounds(box)).concat(nearbyProtectedBoxes(reservations, box)),
       ground: (box: PlacementBox) => {
         const bounds = placementBounds(box);
-        return fixed.pits.query(bounds).concat(ground.query(bounds));
+        const pits: PlacementBox[] = [];
+        for (const a of queryReservations(reservations, bounds)) {
+          if (a.kind === 'crownPit' && boundsOverlap(placementBounds(a.pit), bounds))
+            pits.push(a.pit);
+        }
+        return pits.concat(ground.query(bounds));
       },
       blockers: (box: PlacementBox) => blockers.query(placementBounds(box)),
-      trees: (bounds: WorldXzBounds) => fixed.trees.query(bounds).concat(trees.query(bounds)),
+      trees: (bounds: WorldXzBounds) => fixedTreesIn(bounds).concat(trees.query(bounds)),
       generatedTrees: (bounds: WorldXzBounds) => trees.query(bounds),
       recordMount: record,
       recordGround: (box: PlacementBox, prop: WorldVillageProp) => {
