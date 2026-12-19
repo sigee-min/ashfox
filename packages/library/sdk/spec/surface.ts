@@ -45,6 +45,27 @@ export const SURFACE_CLASSES = Object.freeze({
   foliage: surfaceClass(0.04, 0.1, 0.5, 0.04, 'none'),
 } satisfies SurfaceClassesSpec);
 
+export type SurfaceClassId = keyof typeof SURFACE_CLASSES;
+
+/** Canonical ordered surface class identifiers, indices, optics `(f0|-1, microRoughnessAmp, clearcoat, clearcoatRoughness)`, and variation bitmasks. */
+export const SURFACE_CLASS_IDS = Object.freeze(Object.keys(SURFACE_CLASSES) as SurfaceClassId[]);
+export const SURFACE_CLASS_INDEX = Object.freeze(
+  Object.fromEntries(SURFACE_CLASS_IDS.map((id, i) => [id, i])) as Record<SurfaceClassId, number>,
+);
+export const SURFACE_CLASS_OPTICS = Object.freeze(
+  SURFACE_CLASS_IDS.map((id) => {
+    const spec = SURFACE_CLASSES[id];
+    return Object.freeze([
+      spec.f0 === 'albedo' ? -1 : spec.f0,
+      spec.microRoughnessAmp,
+      spec.clearcoat,
+      spec.clearcoatRoughness,
+    ] as const);
+  }),
+);
+export const SURFACE_VARIATION_MASK = Object.freeze({ none: 0, rot4: 1, mirror: 2, offset: 4 });
+export type SurfaceVariation = keyof typeof SURFACE_VARIATION_MASK;
+
 type SurfaceTuningSpec = Readonly<{
   macroNearM: number;
   macroFarM: number;
@@ -118,8 +139,8 @@ export function validPomDepth(depth: unknown): depth is number {
 }
 
 export interface SurfaceLayer {
-  readonly variation: 'rot4' | 'mirror' | 'offset' | 'none';
-  readonly surfaceClass: keyof typeof SURFACE_CLASSES;
+  readonly variation: SurfaceVariation;
+  readonly surfaceClass: SurfaceClassId;
   readonly borderLayer: number;
   readonly connectClass: number;
   readonly weatheringClass: WeatheringClass;

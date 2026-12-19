@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
-import { packTerrainSurfaceLayerUniforms } from '../../../../packages/library/sdk/three/adapters/v185';
+import {
+  ASHFOX_SURFACE_CLASS_UNIFORMS,
+  packTerrainSurfaceLayerUniforms,
+  terrainSurfaceClassIndex,
+  terrainVariationToMask,
+} from '../../../../packages/library/sdk/three/adapters/v185';
+import { nativeSurface, surfaceIds, surfaceVariation } from '../../src/sdk/nativeSurface';
 import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry';
 import { testLayer } from '../support/atlas';
 import {
@@ -14,13 +20,77 @@ import { registerTest } from '../support/pending';
 
 const testLayers = sourceTable(testSurfaceCatalog).layers;
 
-// 1. Layer budget boundary (<= 255 layers).
+// 1. Layer budget boundary (<= 255 layers) and pre-change surface contract table.
 const full = Array.from({ length: 255 }, (_, index) => ({
   ...testLayers[0]!,
   borderLayer: index,
 }));
 assert.equal(packTerrainSurfaceLayerUniforms(full).length, 255);
 assert.throws(() => packTerrainSurfaceLayerUniforms([...full, full[0]!]), /255/);
+
+const expectedClasses = [
+  ['stone', 0, [0.04, 0.1, 0, 0.8], 0],
+  ['brick', 1, [0.04, 0.1, 0, 0.8], 1],
+  ['cobble', 2, [0.04, 0.12, 0, 0.7], 0],
+  ['plaster', 3, [0.03, 0.06, 0, 0.9], 2],
+  ['wood', 4, [0.04, 0.08, 0.05, 0.6], 2],
+  ['metal', 5, [-1, 0.04, 0.2, 0.3], 1],
+  ['glass', 6, [0.04, 0, 0.6, 0.08], 4],
+  ['ceramic_tile', 7, [0.05, 0.03, 0.35, 0.25], 3],
+  ['soil', 8, [0.02, 0.12, 0, 1], 2],
+  ['foliage', 9, [0.04, 0.04, 0.1, 0.5], 4],
+] as const;
+const f = (n: number) => (Number.isInteger(n) ? `${n}.0` : String(n));
+const gd = nativeSurface('gdshader');
+const hlsl = nativeSurface('hlsl');
+assert.deepEqual(
+  surfaceIds,
+  expectedClasses.map(([id]) => id),
+);
+assert.equal(ASHFOX_SURFACE_CLASS_UNIFORMS.length, expectedClasses.length);
+for (const [id, index, vec, climate] of expectedClasses) {
+  assert.equal(terrainSurfaceClassIndex(id), index);
+  const u = ASHFOX_SURFACE_CLASS_UNIFORMS[index]!;
+  assert.deepEqual([u.x, u.y, u.z, u.w], [...vec]);
+  const line = `if (id == ${index}) { climate = ${climate}; return vec4(${vec.map(f).join(', ')}); }`;
+  assert.ok(gd.includes(line), `gdshader ${id}`);
+  assert.ok(hlsl.includes(line.replace('vec4(', 'float4(')), `hlsl ${id}`);
+}
+for (const bad of [undefined, 'bogus', 'toString'] as const) {
+  assert.equal(terrainSurfaceClassIndex(bad as never), 0);
+  assert.equal(terrainVariationToMask(bad as never), 0);
+}
+const expectedMasks = { none: 0, rot4: 1, mirror: 2, offset: 4 } as const;
+assert.deepEqual(surfaceVariation, expectedMasks);
+for (const [variation, mask] of Object.entries(expectedMasks) as [
+  keyof typeof expectedMasks,
+  number,
+][]) {
+  assert.equal(terrainVariationToMask(variation), mask);
+  for (const wet of [false, true]) {
+    for (const snow of [false, true]) {
+      for (const triplanar of [false, true]) {
+        const [packed, pad] = packTerrainSurfaceLayerUniforms([
+          {
+            wet,
+            snow,
+            triplanar,
+            variation,
+            surfaceClass: 'metal',
+            borderLayer: wet ? 3 : Number.NaN,
+            connectClass: snow ? 7 : Number.POSITIVE_INFINITY,
+          },
+        ]);
+        const expectedFlags = mask | (wet ? 0 : 8) | (snow ? 0 : 16) | (triplanar ? 32 : 0);
+        assert.deepEqual(
+          [packed!.x, packed!.y, packed!.z, packed!.w],
+          [expectedFlags, 5, wet ? 3 : -1, snow ? 7 : 0],
+        );
+        assert.deepEqual([pad!.x, pad!.y, pad!.z, pad!.w], [0, 0, -1, 0]);
+      }
+    }
+  }
+}
 
 // 2. Real Chrome WebGL2 execution of shipped surface kernels + 4-tier Three.js shader compile & readback.
 registerTest(
