@@ -1170,14 +1170,24 @@ Height operation
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `kernel` | `{"kind":"enum","values":["fbm","voronoi","cracks","planks","bricks","tiles","strata","speckle","fibers","bark","ripples","stripes","blotch"]}` | false | — | Periodic pattern. |
+| `kernel` | `{"kind":"enum","values":["fbm","voronoi","cracks","planks","bricks","tiles","strata","speckle","fibers","bark","ripples","stripes","blotch","turf","overhang","bevel_frame"]}` | false | — | Periodic pattern. |
 | `scale` | `{"kind":"number","unit":"none","min":1,"max":256,"integer":true}` | true | `6` | Periods per tile. |
+| `rows` | `{"kind":"number","unit":"none","min":1,"max":256,"integer":true}` | true | — | Brick course count per tile. |
+| `stagger` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | true | `0.5` | Horizontal brick row stagger in cells. |
 | `octaves` | `{"kind":"number","unit":"none","min":1,"max":8,"integer":true}` | true | `3` | Noise frequency bands. |
 | `amount` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | true | `1` | Height weight. |
 | `width` | `{"kind":"number","unit":"texel","min":0,"max":256,"integer":false}` | true | `1` | Line width at recipe resolution. |
-| `phase` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | true | `0` | Stripe shift in periods. |
+| `phase` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | true | `0` | Stripe or blade orientation shift in periods. |
 | `pattern` | `{"kind":"enum","values":["vertical","horizontal","dashed","rings"]}` | true | `"vertical"` | Stripe layout. |
-| `joint_depth` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | true | `0.5` | Joint depth. |
+| `joint_depth` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | true | `0.5` | Joint or groove depth. |
+| `lip` | `{"kind":"number","unit":"none","min":0.05,"max":0.8,"integer":false}` | true | `0.22` | Mean overhang lip depth from the top edge. |
+| `amplitude` | `{"kind":"number","unit":"none","min":0,"max":0.5,"integer":false}` | true | `0.08` | Overhang lip wave amplitude in tile fraction. |
+| `under_ramp` | `{"kind":"list","of":{"kind":"color"},"maxItems":16}` | true | — | Substrate shadow-to-highlight colours for overhang. |
+| `under_roughness` | `{"kind":"record","schema":"texture_roughness"}` | true | — | Substrate roughness for overhang. |
+| `under_seed` | `{"kind":"number","unit":"none","min":0,"max":2147483647,"integer":true}` | true | — | Substrate pattern seed for overhang. |
+| `under_contrast` | `{"kind":"number","unit":"none","min":0.1,"max":8,"integer":false}` | true | `1.35` | Substrate height contrast for overhang. |
+| `border` | `{"kind":"number","unit":"none","min":0.02,"max":0.45,"integer":false}` | true | `0.14` | Bevel frame border width in tile fraction. |
+| `recess` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | true | `0.42` | Bevel frame inner panel recess depth. |
 
 ### `texture_roughness`
 

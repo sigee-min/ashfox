@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import {
   ASHFOX_SURFACE_CLASS_UNIFORMS,
   packTerrainSurfaceLayerUniforms,
@@ -7,6 +8,10 @@ import {
 } from '../../../../packages/library/sdk/three/adapters/v185';
 import { nativeSurface, surfaceIds, surfaceVariation } from '../../src/sdk/nativeSurface';
 import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry';
+import { readRecordModule, type RecordEntry } from '../../src/project/stdlib/records';
+import { DEFAULT_ASHFOX_SETTINGS } from '../../src/settings';
+import { surfaceSampler } from '../../src/textures/surface/surfaceField';
+import { writeSobelNormal } from '../../src/textures/procedural/noise';
 import { testLayer } from '../support/atlas';
 import {
   emitGlslCore,
@@ -205,3 +210,267 @@ float testSample(float u, float v, bool blend) {
     console.log('sdksurface: real WebGL2 surface kernels & 4-tier render verified');
   })(),
 );
+
+// 3. Procedural surface_texture kernels: turf, overhang, bevel_frame, bricks/planks normalization.
+const loadRecipes = (relPath: string): Map<string, RecordEntry<'surface_texture'>['value']> => {
+  const mod = readRecordModule(relPath, fs.readFileSync(relPath, 'utf8'));
+  const map = new Map<string, RecordEntry<'surface_texture'>['value']>();
+  for (const [id, design] of mod.typedDesigns) {
+    if (design.schema === 'surface_texture') map.set(id, design.value);
+  }
+  return map;
+};
+
+const worldRecipes = loadRecipes('packages/library/std/world/surface/textures.ashfox');
+const structRecipes = loadRecipes('packages/library/std/structure/surface/textures.ashfox');
+const blockRecipes = loadRecipes('packages/library/std/structure/surface/blocks.ashfox');
+
+// Deterministic seeds & settings overrides.
+{
+  const grass = worldRecipes.get('grass_top_texture')!;
+  const a = surfaceSampler(grass)(0.31, 0.57);
+  const b = surfaceSampler(grass)(0.31, 0.57);
+  assert.deepEqual(a, b);
+  const diffSeed = surfaceSampler({ ...grass, seed: grass.seed + 7 })(0.31, 0.57);
+  assert.notEqual(diffSeed.height, a.height);
+
+  const highNoise = surfaceSampler(grass, {
+    ...DEFAULT_ASHFOX_SETTINGS.blocks,
+    noiseStrength: DEFAULT_ASHFOX_SETTINGS.blocks.noiseStrength * 2.5,
+  })(0.31, 0.57);
+  const highContrast = surfaceSampler(grass, {
+    ...DEFAULT_ASHFOX_SETTINGS.blocks,
+    groundContrastMax: DEFAULT_ASHFOX_SETTINGS.blocks.groundContrastMax * 1.5,
+  })(0.31, 0.57);
+  const quantized = surfaceSampler(grass, {
+    ...DEFAULT_ASHFOX_SETTINGS.blocks,
+    maxColors: 3,
+  });
+  const distinctR = new Set<number>();
+  for (let i = 0; i < 16; i += 1) {
+    distinctR.add(Math.round(quantized((i + 0.5) / 16, 0.37).rgb[0] * 1000));
+  }
+  assert.ok(highNoise.height !== a.height || highContrast.height !== a.height);
+  assert.ok(distinctR.size <= 3, `expected <= 3 quantized colours, got ${distinctR.size}`);
+}
+
+// Malformed schema and sampler parameter rejection.
+{
+  const parseTex = (body: string) =>
+    readRecordModule(
+      'bad.ashfox',
+      `ashfox 1 module bad { export design t : surface_texture { ${body} } }`,
+    );
+  const baseHeader =
+    'size = 64px; seed = 1; ramp = [#222222, #888888]; roughness = { base = 0.8; from_height = -0.1; };';
+  assert.throws(() => parseTex(`${baseHeader} layers = [{ kernel = unknown_op; }];`));
+  assert.throws(() => parseTex(`${baseHeader} layers = [{ kernel = bricks; rows = 0; }];`));
+  assert.throws(() =>
+    parseTex(`${baseHeader} layers = [{ kernel = bevel_frame; border = 0.5; }];`),
+  );
+  assert.throws(() => parseTex(`${baseHeader} layers = [{ kernel = overhang; lip = 0.9; }];`));
+  assert.throws(() =>
+    parseTex(
+      `${baseHeader} layers = [{ kernel = overhang; layers = [{ kernel = fbm; scale = 4; }]; }];`,
+    ),
+  );
+  const overhangBase = worldRecipes.get('grass_side_texture')!;
+  const ovLayer = overhangBase.layers[0]!;
+  assert.throws(() =>
+    surfaceSampler({ ...overhangBase, layers: [{ ...ovLayer, lip: 0.15, amplitude: 0.15 }] }),
+  );
+  assert.throws(() =>
+    surfaceSampler({ ...overhangBase, layers: [{ ...ovLayer, under_ramp: ['#5b3a22'] }] }),
+  );
+  assert.throws(() =>
+    surfaceSampler({ ...overhangBase, layers: [{ ...ovLayer, under_roughness: undefined }] }),
+  );
+  assert.throws(() => surfaceSampler({ ...overhangBase, layers: [ovLayer, ovLayer] }));
+}
+
+// grass_side_texture at 128 px and 64 px: zero dirt above lip, wavy lower edge, dirt continuity, horizontal seam.
+for (const size of [64, 128] as const) {
+  const side = worldRecipes.get('grass_side_texture')!;
+  const dirt = worldRecipes.get('dirt_texture')!;
+  const sideSamp = surfaceSampler(side);
+  const dirtSamp = surfaceSampler(dirt);
+  const lipRows: number[] = [];
+  for (let x = 0; x < size; x += 1) {
+    const u = (x + 0.5) / size;
+    const top = sideSamp(u, 0.5 / size, size);
+    assert.ok(top.rgb[1] > top.rgb[0] * 1.15, `size=${size} x=${x} top row must be pure turf`);
+    let lastGreen = 0;
+    for (let y = 0; y < size; y += 1) {
+      const px = sideSamp(u, (y + 0.5) / size, size);
+      if (px.rgb[1] > px.rgb[0] * 1.05) lastGreen = y;
+      else if (y < size * 0.12) assert.fail(`size=${size} dirt leaked into top at (${x}, ${y})`);
+    }
+    lipRows.push(lastGreen);
+    const botSide = sideSamp(u, 0.85, size);
+    const botDirt = dirtSamp(u, 0.85, size);
+    assert.ok(Math.abs(botSide.rgb[0] - botDirt.rgb[0]) < 1e-4, 'dirt red continuity');
+    assert.ok(Math.abs(botSide.rgb[1] - botDirt.rgb[1]) < 1e-4, 'dirt green continuity');
+    assert.ok(Math.abs(botSide.rgb[2] - botDirt.rgb[2]) < 1e-4, 'dirt blue continuity');
+    assert.ok(Math.abs(botSide.roughness - botDirt.roughness) < 1e-4, 'dirt roughness continuity');
+  }
+  const minLip = Math.min(...lipRows);
+  const maxLip = Math.max(...lipRows);
+  assert.ok(
+    maxLip - minLip >= (size === 128 ? 10 : 5),
+    `expected wavy lip, got ${minLip}..${maxLip}`,
+  );
+  // Horizontal seam continuity (u=0 vs u=1).
+  for (let y = 0; y < size; y += 4) {
+    const v = (y + 0.5) / size;
+    const left = sideSamp(0, v, size);
+    const right = sideSamp(1, v, size);
+    assert.ok(Math.abs(left.height - right.height) < 1e-6, 'overhang horizontal seam');
+    assert.ok(Math.abs(left.rgb[1] - right.rgb[1]) < 1e-6, 'overhang horizontal rgb seam');
+  }
+}
+
+// turf at 128 px and 64 px: two distinct blade directions and periodic seams.
+for (const size of [64, 128] as const) {
+  const grass = worldRecipes.get('grass_top_texture')!;
+  const samp = surfaceSampler(grass);
+  const h = new Float32Array(size * size);
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const v = samp((x + 0.5) / size, (y + 0.5) / size, size).height;
+      h[y * size + x] = v;
+      assert.ok(v > 0 && v < 1, `turf clipping at size=${size}`);
+    }
+  }
+  // Check normal gradient energy in both diagonal quadrants (two crossed blade directions).
+  const nOut = new Float32Array(size * size * 3);
+  let posQuad = 0;
+  let negQuad = 0;
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const at = (xx: number, yy: number) => h[((yy + size) % size) * size + ((xx + size) % size)]!;
+      const idx = y * size + x;
+      writeSobelNormal(
+        nOut,
+        idx,
+        at(x - 1, y - 1),
+        at(x, y - 1),
+        at(x + 1, y - 1),
+        at(x - 1, y),
+        at(x + 1, y),
+        at(x - 1, y + 1),
+        at(x, y + 1),
+        at(x + 1, y + 1),
+        grass.relief * size,
+      );
+      const nx = nOut[idx * 3]!;
+      const ny = nOut[idx * 3 + 1]!;
+      if (Math.hypot(nx, ny) < 0.08) continue;
+      if (nx * ny > 0) posQuad += 1;
+      else negQuad += 1;
+    }
+  }
+  assert.ok(
+    posQuad > size && negQuad > size,
+    `expected two blade directions: ${posQuad}/${negQuad}`,
+  );
+  // Exact toroidal seams on turf.
+  for (let i = 0; i < size; i += 4) {
+    const t = (i + 0.5) / size;
+    assert.ok(Math.abs(samp(0, t, size).height - samp(1, t, size).height) < 1e-6);
+    assert.ok(Math.abs(samp(t, 0, size).height - samp(t, 1, size).height) < 1e-6);
+  }
+}
+
+// bevel_frame (chiseled stone): raised chamfered border, recessed inner panel, grooves.
+for (const size of [64, 128] as const) {
+  const chiseled = structRecipes.get('arch_chiseled_stone_texture')!;
+  const samp = surfaceSampler(chiseled);
+  const borderSample = samp(0.07, 0.5, size).height;
+  const centerSample = samp(0.5, 0.5, size).height;
+  const grooveSample = samp(0.14, 0.5, size).height;
+  assert.ok(borderSample > centerSample + 0.25, `raised border > recessed center at ${size}`);
+  assert.ok(grooveSample < borderSample - 0.3, `carved groove at border junction at ${size}`);
+}
+
+// bricks per-axis mortar width equality within 1 texel (default and custom rows) + odd-row stagger continuity.
+for (const rows of [8, 12, 5]) {
+  const scale = 4;
+  const widthPx = 2;
+  const size = 128;
+  const recipe: RecordEntry<'surface_texture'>['value'] = {
+    size,
+    seed: 19,
+    ramp: ['#333333', '#aaaaaa'],
+    layers: [
+      {
+        kernel: 'bricks',
+        scale,
+        rows,
+        stagger: 0.5,
+        octaves: 1,
+        amount: 1,
+        width: widthPx,
+        phase: 0,
+        pattern: 'vertical',
+        joint_depth: 0.4,
+        lip: 0.22,
+        amplitude: 0.08,
+        under_ramp: undefined,
+        under_roughness: undefined,
+        under_seed: undefined,
+        under_contrast: 1.35,
+        border: 0.14,
+        recess: 0.42,
+      },
+    ],
+    roughness: { base: 0.85, from_height: -0.1 },
+    contrast: 1,
+    relief: 0.03,
+    metallic: 0,
+  };
+  const samp = surfaceSampler(recipe);
+  const thresh = 0.32;
+  // Measure vertical mortar width across X inside row 1 (y = 0.5 / rows -> clear of horizontal seams).
+  const yRow = 1 / rows;
+  let xMortar = 0;
+  for (let x = 0; x < size; x += 1) {
+    if (samp((x + 0.5) / size, yRow, size).height < thresh) xMortar += 1;
+  }
+  const avgMortarX = xMortar / scale;
+  // Measure horizontal mortar width across Y at x = 0.1 (clear of vertical seams).
+  let yMortar = 0;
+  for (let y = 0; y < size; y += 1) {
+    if (samp(0.1, (y + 0.5) / size, size).height < thresh) yMortar += 1;
+  }
+  const avgMortarY = yMortar / rows;
+  assert.ok(
+    Math.abs(avgMortarX - avgMortarY) <= 1.0,
+    `rows=${rows} mortar mismatch X=${avgMortarX.toFixed(2)} Y=${avgMortarY.toFixed(2)}`,
+  );
+  // Stagger seam continuity across u=0/1 and v=0/1 (even for odd rows!).
+  for (let i = 0; i < size; i += 8) {
+    const t = (i + 0.5) / size;
+    assert.ok(Math.abs(samp(0, t, size).height - samp(1, t, size).height) < 1e-6);
+    assert.ok(Math.abs(samp(t, 0, size).height - samp(t, 1, size).height) < 1e-6);
+  }
+}
+
+// Oak planks readable seams and zero clipping on block_bricks / block_oak_planks.
+{
+  const oak = blockRecipes.get('block_oak_planks')!;
+  const bricks = blockRecipes.get('block_bricks')!;
+  for (const r of [oak, bricks]) {
+    const samp = surfaceSampler(r);
+    let lo = 1;
+    let hi = 0;
+    for (let y = 0; y < 128; y += 1) {
+      for (let x = 0; x < 128; x += 1) {
+        const h = samp((x + 0.5) / 128, (y + 0.5) / 128, 128).height;
+        if (h < lo) lo = h;
+        if (h > hi) hi = h;
+      }
+    }
+    assert.ok(lo > 0 && hi < 1, `unexpected clipping lo=${lo} hi=${hi}`);
+    assert.ok(hi - lo > 0.35, `expected strong seam relief, got ${hi - lo}`);
+  }
+}
