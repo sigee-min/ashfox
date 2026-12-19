@@ -87,7 +87,6 @@ export declare const isDenseContractArray: (
 export declare const hasExactContractKeys: (value: object, keys: ReadonlySet<string>) => boolean;
 export declare const isCanonicalIsoDate: (value: unknown) => value is string;
 export declare const isNonEmptyContractText: (value: unknown) => value is string;
-export declare const isUniqueContractTextArray: (value: unknown) => value is readonly string[];
 export declare const utf8ContractByteLength: (value: string, maxBytes?: number) => number;
 export declare const exceedsUtf8ByteLimit: (value: string, maxBytes: number) => boolean;
 export declare const damerauLevenshtein: (a: string, b: string, limit?: number) => number;
@@ -115,9 +114,8 @@ export interface LineTable {
   readonly starts: readonly number[];
 }
 
-import type { LineTablePosition, LineTableSpan } from './diagnostic';
+import type { LineTableSpan } from './diagnostic';
 export declare const createLineTable: (source: string) => LineTable;
-export declare const positionInLineTable: (table: LineTable, offset: number) => LineTablePosition;
 export declare const spanInLineTable: (
   table: LineTable,
   start: number,
@@ -269,8 +267,6 @@ export type ExactResult<T> =
 
 export type DesignNumberValue = Extract<DesignValue, { readonly kind: 'number' }>;
 
-export declare const EXACT_INTEGER_BITS: 512;
-export declare const EXACT_INTEGER_LIMIT: bigint;
 export declare const NUMERIC_DESIGN_BUILTINS: ReadonlySet<string>;
 export declare const DECLARED_DESIGN_UNITS: Readonly<Record<string, DesignUnit>>;
 export declare const DESIGN_UNIT_TO_SHORT: Readonly<Record<DesignUnit, string>>;
@@ -279,7 +275,6 @@ export declare const SHORT_TO_DESIGN_UNIT: Readonly<Record<string, DesignUnit>>;
 type Rational = { readonly numerator: bigint; readonly denominator: bigint };
 export declare function exactDecimalParts(text: string, maxExponent?: number): Rational | null;
 export declare const ashfoxNumberRatio: (value: Rational) => number;
-export declare const gcdBigInt: (a: bigint, b: bigint) => bigint;
 export declare const isExactWithinBudget: (numerator: bigint, denominator: bigint) => boolean;
 export declare const normalizeDesignUnit: (
   unit: DesignUnit,
@@ -295,17 +290,7 @@ export declare const exactNumber: (
   unit: DesignUnit,
   rawUnit?: string,
 ) => ExactResult<DesignNumberValue>;
-export declare const exactProduct: (
-  left: Rational,
-  right: Rational,
-  unit: DesignUnit,
-) => ExactResult<DesignNumberValue>;
 export declare const exactQuotient: (
-  left: Rational,
-  right: Rational,
-  unit: DesignUnit,
-) => ExactResult<DesignNumberValue>;
-export declare const exactSum: (
   left: Rational,
   right: Rational,
   unit: DesignUnit,
@@ -328,13 +313,6 @@ export declare const makeDesignNumber: (
   rawUnit?: string,
 ) => DesignNumberValue | null;
 
-export declare const evalDesignBuiltinCall: (
-  callee: string,
-  args: readonly DesignValue[],
-) => DesignValue | null;
-
-export declare const evalDesignMember: (obj: DesignValue, member: string) => DesignValue | null;
-
 export declare const evalDesignExpr: (
   expr: DesignAstExpr,
   designName: string,
@@ -348,8 +326,6 @@ export declare const coerceDesignExprUnit: <T extends { readonly kind: string }>
   expr: T,
   unit: DesignUnit | null,
 ) => T;
-
-export declare const designValueToAst: <TSpan>(val: DesignValue, span: TSpan) => DesignAstExpr;
 
 export declare const resolveDesignFields: (
   designs: Map<string, ReadonlyMap<string, DesignAstExpr>>,
@@ -414,10 +390,6 @@ export interface WaveformSvgOptions {
   readonly minBarHeight?: number;
   readonly rx?: number;
 }
-export declare const normalizeWaveformPeaks: (
-  peaks: readonly number[],
-  minCeiling?: number,
-) => number[];
 export declare const computeWaveformBars: (
   peaks: readonly number[],
   options: WaveformBarOptions,
@@ -454,10 +426,8 @@ export declare const forEachPixelFontDot: (
   text: string,
   visit: (column: number, row: number) => void,
 ) => void;
-export declare const decodeBase64Bytes: (encoded: string) => Uint8Array;
 export declare const encodeTransportJson: (value: unknown) => string;
 export declare const reviveTransportBytes: (raw: unknown, expectedLength?: number) => Uint8Array;
-export declare const DETERMINISTIC_ZIP_MTIME: Date;
 export interface DeterministicZipOptions {
   readonly level?: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
   readonly os?: number;

@@ -118,3 +118,17 @@ export const readOptNum = (
   path: string,
 ): number | undefined =>
   s[key] !== undefined ? number(s[key], min, max, `${path}.${key}`) : undefined;
+
+/** Parse optional numeric fields within `[min, max]`, preserving spec order. */
+export const readOptNums = (
+  s: Record<string, unknown>,
+  path: string,
+  specs: readonly (readonly [key: string, min: number, max: number])[],
+): Record<string, number> => {
+  const out: Record<string, number> = {};
+  for (const [key, min, max] of specs) {
+    const val = readOptNum(s, key, min, max, path);
+    if (val !== undefined) out[key] = val;
+  }
+  return out;
+};

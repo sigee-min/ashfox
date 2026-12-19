@@ -18,8 +18,6 @@ export const DOMAIN_BUILD_ENTRIES = Object.freeze({
   std: '@ashfox/engine-core/exports/std',
 } as const);
 
-export type DomainBuildKind = keyof typeof DOMAIN_BUILD_ENTRIES;
-
 export const DOMAIN_NAME_TO_KIND = Object.freeze({
   models: 'model',
   sprites: 'sprite',

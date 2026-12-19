@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { compareText } from '@ashfox/internal-contracts';
-import { parseSoundSource, soundRecipeBudget } from '../../src';
+import { parseSoundUnit, soundRecipeBudget } from '../../src';
 import type { SoundRecipe, SoundVoice } from '../../src/contract';
 import { readRecipe } from '../../src/read';
 import { envelope, fixture, native } from './fixture';
@@ -38,11 +38,8 @@ for (const [unit, bytes] of [
   ['\u3042', 3],
   ['\u{1f3b5}', 4],
 ] as const) {
-  assert.equal(parseSoundSource(padTo(unit, bytes, MAX_BYTES), 'ok.ashfox').id, base.id);
-  assert.throws(
-    () => parseSoundSource(padTo(unit, bytes, MAX_BYTES + 1), 'over.ashfox'),
-    /256 KiB/,
-  );
+  assert.equal(parseSoundUnit(padTo(unit, bytes, MAX_BYTES), 'ok.ashfox').id, base.id);
+  assert.throws(() => parseSoundUnit(padTo(unit, bytes, MAX_BYTES + 1), 'over.ashfox'), /256 KiB/);
 }
 
 // Event frame, weighted DSP frame, and curve knot budgets fail closed.

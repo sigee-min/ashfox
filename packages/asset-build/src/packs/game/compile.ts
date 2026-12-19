@@ -25,7 +25,7 @@ import { digest, json } from '../../shared/digest';
 import { archivePack } from '../archive';
 import { createPackBuilder, type PackBuilder } from '../builder';
 import {
-  projectSoundVariantBase,
+  planSoundVariantCodec,
   readCatalogCrowdMeta,
   readCatalogHooksMeta,
   type SoundVariantMeta,
@@ -163,16 +163,12 @@ const prepareSoundVariant = (
   packAudio: GameAssetPack['audio'],
   context: SoundEncodeContext,
 ) => {
-  const projected = projectSoundVariantBase(variant, filePath);
-  const transcode = projected.stream && packAudio === 'wav' && context.queue.canEncode;
-  const codec = transcode ? 'ogg' : packAudio;
-  const loopMeta =
-    variant.playback.kind === 'loop'
-      ? {
-          startSample: variant.playback.startFrame,
-          lengthSamples: variant.playback.endFrame - variant.playback.startFrame,
-        }
-      : undefined;
+  const { projected, transcode, codec, loopMeta } = planSoundVariantCodec(
+    variant,
+    filePath,
+    packAudio,
+    context.queue.canEncode,
+  );
   const data = context.readBytes(filePath);
   const name = `${variant.id}.${codec}`;
   const read = codec === 'ogg' ? context.queue.prepare(data, filePath, loopMeta) : () => data;

@@ -1,7 +1,6 @@
 import { blitAtlasAuxChannel, blitPaddedRgba } from '@ashfox/engine-core/exports/atlas';
 import { clamp01, compareText } from '@ashfox/internal-contracts';
 import { BuildFailure, type Artifact } from '../../bundle/contract';
-import { parseGlb, type GlbJson } from './glbCodec';
 import {
   decodePackPng,
   encodePackPng,
@@ -17,7 +16,6 @@ import {
   type EligibleMaterial,
 } from './worldInspect';
 import {
-  finalizeGlbTarget,
   rewritePropGlbInPlace,
   type BuiltWorldAtlas,
   type MaterialRewritePlan,
@@ -45,25 +43,10 @@ interface WorldPropAtlasStats {
   readonly hasNormalAtlas: boolean;
 }
 
-interface WorldPropAtlasResult {
-  readonly files: readonly Artifact[];
-  readonly sharedTextures: readonly Artifact[];
-  readonly stats: WorldPropAtlasStats;
-}
-
 type AtlasSlotData = Pick<
   EligibleMaterial,
   'slotKey' | 'base' | 'mr' | 'normal' | 'metallicFactor' | 'roughnessFactor'
 >;
-
-const isStaticPropGlb = (
-  file: Artifact,
-  gltf: GlbJson,
-  propPaths?: ReadonlySet<string>,
-): boolean => {
-  if (propPaths) return propPaths.has(file.path);
-  return !(gltf.skins?.length ?? 0) && !(gltf.animations?.length ?? 0);
-};
 
 const collectFilterGroups = (eligible: readonly EligibleMaterial[]) => {
   const byFilter = new Map<'nearest' | 'linear', Map<string, AtlasSlotData>>();
@@ -137,22 +120,16 @@ const resolveAtlasPaths = (
   options: WorldPropAtlasOptions,
   occupiedLower: Set<string>,
 ) => {
-  const basePref =
+  const pref = (suffix: string, override?: string) =>
     idx === 0
-      ? (options.atlasBasePath ?? 'shared/world_props_atlas.png')
-      : `shared/world_props_${filter}_atlas.png`;
-  const mrPref =
-    idx === 0
-      ? (options.mrAtlasPath ?? 'shared/world_props_mr_atlas.png')
-      : `shared/world_props_${filter}_mr_atlas.png`;
-  const normalPref =
-    idx === 0
-      ? (options.normalAtlasPath ?? 'shared/world_props_normal_atlas.png')
-      : `shared/world_props_${filter}_normal_atlas.png`;
+      ? (override ?? `shared/world_props_${suffix}atlas.png`)
+      : `shared/world_props_${filter}_${suffix}atlas.png`;
   return {
-    basePath: pickUnoccupiedPath(basePref, occupiedLower),
-    mrPath: hasMr ? pickUnoccupiedPath(mrPref, occupiedLower) : undefined,
-    normalPath: hasNormal ? pickUnoccupiedPath(normalPref, occupiedLower) : undefined,
+    basePath: pickUnoccupiedPath(pref('', options.atlasBasePath), occupiedLower),
+    mrPath: hasMr ? pickUnoccupiedPath(pref('mr_', options.mrAtlasPath), occupiedLower) : undefined,
+    normalPath: hasNormal
+      ? pickUnoccupiedPath(pref('normal_', options.normalAtlasPath), occupiedLower)
+      : undefined,
   };
 };
 
@@ -311,41 +288,6 @@ const buildGroupAtlases = (
   return { atlases, textures: textures.sort((a, b) => compareText(a.path, b.path)) };
 };
 
-const emptyResult = (files: readonly Artifact[]): WorldPropAtlasResult => ({
-  files,
-  sharedTextures: [],
-  stats: {
-    propsPacked: 0,
-    texturesMerged: 0,
-    materialsBefore: 0,
-    materialsAfter: 0,
-    atlasWidth: 0,
-    atlasHeight: 0,
-    hasMrAtlas: false,
-    hasNormalAtlas: false,
-  },
-});
-
-const collectCandidateProps = (
-  files: readonly Artifact[],
-  propPaths?: ReadonlySet<string>,
-): readonly PropRewriteTarget[] => {
-  const candidates: Array<{ readonly file: Artifact; readonly fileIndex: number }> = [];
-  files.forEach((file, fileIndex) => {
-    if (!file.path.endsWith('.glb')) return;
-    if (propPaths && !propPaths.has(file.path)) return;
-    candidates.push({ file, fileIndex });
-  });
-  if (candidates.length < 2) return [];
-  const props: PropRewriteTarget[] = [];
-  for (const { file, fileIndex } of candidates) {
-    const parsed = parseGlb(file.bytes);
-    if (!parsed || !isStaticPropGlb(file, parsed.gltf, propPaths)) continue;
-    props.push({ fileIndex, path: file.path, gltf: parsed.gltf, binChunk: parsed.binChunk });
-  }
-  return props;
-};
-
 const EMPTY_PROP_ATLAS_STATS: WorldPropAtlasStats = {
   propsPacked: 0,
   texturesMerged: 0,
@@ -433,31 +375,4 @@ export const packSharedWorldPropAtlasInPlace = (
       hasNormalAtlas: [...atlases.values()].some((a) => a.normalPath !== undefined),
     },
   };
-};
-
-/**
- * Pack opaque, non-tiling static prop textures across multiple GLBs into shared atlases
- * (`shared/world_props_atlas.png` + aligned MR/Normal atlases when present) and remap UVs.
- */
-export const packSharedWorldPropAtlas = (
-  files: readonly Artifact[],
-  options: WorldPropAtlasOptions = {},
-): WorldPropAtlasResult => {
-  if (options.enabled === false || (options.propPaths && options.propPaths.size < 2)) {
-    return emptyResult(files);
-  }
-  const props = collectCandidateProps(files, options.propPaths);
-  const { sharedTextures, stats } = packSharedWorldPropAtlasInPlace(
-    props,
-    files.map((f) => f.path),
-    options,
-  );
-  if (stats.propsPacked === 0) return emptyResult(files);
-  const rewritten = [...files];
-  for (const prop of props) {
-    if (prop.dirty) {
-      rewritten[prop.fileIndex] = { path: prop.path, bytes: finalizeGlbTarget(prop) };
-    }
-  }
-  return { files: rewritten, sharedTextures, stats };
 };

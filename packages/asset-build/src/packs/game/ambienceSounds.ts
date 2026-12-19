@@ -10,7 +10,7 @@ import { decodeUtf8 } from '@ashfox/internal-contracts';
 import { BuildFailure, type Artifact, type LoopAudioMetadata } from '../../bundle/contract';
 import { json } from '../../shared/digest';
 import type { PackBuilder } from '../builder';
-import { projectSoundVariantBase, type SoundVariantMeta } from '../runtimeProjector';
+import { planSoundVariantCodec } from '../runtimeProjector';
 import type { GamePackOptions, RuntimeAsset, WorldAmbienceAdapter } from './contract';
 
 type SoundRuntimeDetail = Omit<Extract<RuntimeAsset, { kind: 'sound' }>, 'files'>;
@@ -86,29 +86,13 @@ const prepareAmbienceVariant = (
   queue: AmbienceEncodeQueue,
   minimumSoundFiles: Artifact[],
 ) => {
-  const meta: SoundVariantMeta = {
-    id: sound.variant,
-    frames: sound.frames,
-    sampleRate: sound.sample_rate,
-    channels: sound.channels,
-    playback: sound.playback,
-    peak: sound.peak,
-    rms: sound.rms,
-    dc: sound.dc,
-    seamDelta: sound.seamDelta,
-    maxAdjacentDelta: sound.maxAdjacentDelta,
-  };
   const virtualPath = `${assetId}/${sound.variant}.wav`;
-  const projected = projectSoundVariantBase(meta, virtualPath);
-  const transcode = projected.stream && packAudio === 'wav' && queue.canEncode;
-  const codec = transcode ? 'ogg' : packAudio;
-  const loopMeta =
-    sound.playback.kind === 'loop'
-      ? {
-          startSample: sound.playback.startFrame,
-          lengthSamples: sound.playback.endFrame - sound.playback.startFrame,
-        }
-      : undefined;
+  const { projected, transcode, codec, loopMeta } = planSoundVariantCodec(
+    { ...sound, id: sound.variant, sampleRate: sound.sample_rate },
+    virtualPath,
+    packAudio,
+    queue.canEncode,
+  );
   const outPath = `${assetId}/${sound.variant}.${codec}`;
   const read = codec === 'ogg' ? queue.prepare(sound.wav, virtualPath, loopMeta) : () => sound.wav;
   minimumSoundFiles.push({ path: outPath, bytes: codec === 'ogg' ? EMPTY_BYTES : sound.wav });

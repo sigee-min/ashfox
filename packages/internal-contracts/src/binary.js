@@ -113,8 +113,6 @@ const reviveTransportBytes = (raw, expectedLength) => {
 };
 
 module.exports = {
-  DETERMINISTIC_ZIP_MTIME,
-  decodeBase64Bytes,
   deterministicZipEntries,
   encodeBase64Bytes,
   encodeTransportJson,

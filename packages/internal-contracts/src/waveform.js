@@ -83,6 +83,5 @@ const renderWaveformSvg = (
 
 module.exports = Object.freeze({
   computeWaveformBars,
-  normalizeWaveformPeaks,
   renderWaveformSvg,
 });

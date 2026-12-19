@@ -379,7 +379,6 @@ module.exports = {
   DESIGN_UNIT_TO_SHORT,
   SHORT_TO_DESIGN_UNIT,
   coerceDesignExprUnit,
-  designValueToAst,
   evalDesignExpr,
   resolveCrossModuleDesigns,
   resolveDesignFields,
