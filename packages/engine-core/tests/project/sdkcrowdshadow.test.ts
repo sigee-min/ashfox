@@ -155,6 +155,7 @@ for (const [key, expected] of Object.entries(batLimits)) {
     godotRuntime.includes(`limits["${key}"]`) || godotRuntime.includes(`GAME_LIMITS["${key}"]`),
     `Godot reads ${key}`,
   );
+  assert.ok(unityRuntime.includes(`AshfoxGameWire.Limit("${key}")`), `Unity reads ${key}`);
 }
 assert.match(unityRuntime, /internal static double Limit\(string key\) => GameLimits\[key\];/);
 assert.match(unityRuntime, /!Equals\(version, AshfoxGameWire\.Limit\("crowdBatVersion"\)\)/);
