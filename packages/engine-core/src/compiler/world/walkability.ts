@@ -5,7 +5,7 @@ import type {
   WorldZ3VoxelBlock,
 } from './contract';
 import { bridgeDeckHeightAt, findBridgeDeckAt } from './bridgeDeck';
-import { isPointInPlacement, placementBounds } from './footprint';
+import { isPointInPlacement, placementBounds, pointToSegDistSq2d } from './footprint';
 import { gridWorldCoord, sampleVoxelColumnElevation } from './noise';
 
 /** Water surface must exceed the ground by this much before a cell counts as submerged. */
@@ -235,16 +235,7 @@ const distToSeg2Sq = (
   wz: number,
   a: readonly [number, number],
   b: readonly [number, number],
-): number => {
-  const vx = b[0] - a[0];
-  const vz = b[1] - a[1];
-  const len2 = vx * vx + vz * vz;
-  const t =
-    len2 > 1e-6 ? Math.max(0, Math.min(1, ((wx - a[0]) * vx + (wz - a[1]) * vz) / len2)) : 0;
-  const dx = wx - (a[0] + vx * t);
-  const dz = wz - (a[1] + vz * t);
-  return dx * dx + dz * dz;
-};
+): number => pointToSegDistSq2d(wx, wz, a[0], a[1], b[0], b[1]);
 
 const isCellBlockedByBuilding = (
   wx: number,

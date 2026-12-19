@@ -727,7 +727,8 @@ export const buildCirculationSnapshot = (
   mounts: readonly CustomPropMount[] = [],
 ): CirculationSnapshot => {
   const finalBoxes = mounts.length ? boxes.concat(mountBoxes(mounts)) : boxes;
-  const { bounds: b, partitionCells } = structure;
+  const { bounds: b, partitionCells, gridSolids, unsupportedFloor, floorSupports } = structure;
+  const envBase = { bounds: b, partitionCells, gridSolids, unsupportedFloor, floorSupports };
   const extraSupports = collectBoxFloorSupports(finalBoxes, b);
   const surface_y_b = resolveGroundSurfaces(room, structure, extraSupports);
   const headroom_b = rasterizeLevelHeadroom(
@@ -761,14 +762,7 @@ export const buildCirculationSnapshot = (
         !elevated_reachable.get(elevatedLevelKey(walkingSurfaceY(room, v), v.id))?.size),
   ).length;
   const access = evaluateInteriorAccess({
-    env: {
-      room,
-      bounds: b,
-      partitionCells,
-      gridSolids: structure.gridSolids,
-      unsupportedFloor: structure.unsupportedFloor,
-      floorSupports: structure.floorSupports,
-    },
+    env: { room, ...envBase },
     props: room.props ?? [],
     index: propIndex,
     reachable,
@@ -781,11 +775,7 @@ export const buildCirculationSnapshot = (
     access.blocked_story_ids.length;
   const headroom = computeClearanceHeadroom(room, b, headroom_b, clear_path_cells);
   return {
-    bounds: b,
-    partitionCells,
-    gridSolids: structure.gridSolids,
-    unsupportedFloor: structure.unsupportedFloor,
-    floorSupports: structure.floorSupports,
+    ...envBase,
     regions,
     headroom_b,
     surface_y_b,

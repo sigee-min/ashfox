@@ -22,7 +22,6 @@ import { PLEATED_DRAPERY_KINDS } from '../../../project/structure/interiorItems'
 import {
   InteriorContractError,
   SUBVOXEL_UNITS_PER_BLOCK,
-  type InteriorArchitectureSpec,
   type InteriorDraperySpec,
   type InteriorDraperyTarget,
   type InteriorOpeningSpan,
@@ -37,7 +36,6 @@ import {
   type StructureOpeningMeta,
   type StructureRoomMeta,
   type StyleDna,
-  type TrussStyle,
 } from '../contract';
 import {
   applyFrame,
@@ -108,13 +106,12 @@ const isAxisFlipped = (axis: 'x' | 'z', f: FrameTransform): boolean => {
 };
 
 const unframeRoomBounds = (room: StructureRoomMeta, f: FrameTransform): RoomBounds => {
+  const invRot = ((360 - f.rotate) % 360) as BlockRotation;
   const unframe = ([wx, wy, wz]: IntVec3): IntVec3 => {
-    const invRot = ((360 - f.rotate) % 360) as BlockRotation;
     const [rx, ry, rz] = rotatePt([wx - f.offset[0], wy - f.offset[1], wz - f.offset[2]], invRot);
     return [f.mirrorX ? -rx : rx, ry, rz];
   };
-  const a = unframe(room.from);
-  const b = unframe(room.to);
+  const [a, b] = [unframe(room.from), unframe(room.to)];
   return {
     from: [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])],
     to: [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2])],
@@ -128,8 +125,10 @@ const xformRect = (
 ): { readonly from: readonly [number, number]; readonly size: IntVec2 } => {
   const c0 = applyFrame([ox, 0, oz], f);
   const c1 = applyFrame([ox + w - 1, 0, oz + d - 1], f);
-  const size: IntVec2 = f.rotate === 90 || f.rotate === 270 ? [d, w] : [w, d];
-  return { from: [Math.min(c0[0], c1[0]), Math.min(c0[2], c1[2])], size };
+  return {
+    from: [Math.min(c0[0], c1[0]), Math.min(c0[2], c1[2])],
+    size: f.rotate === 90 || f.rotate === 270 ? [d, w] : [w, d],
+  };
 };
 
 const resolvePropSize = (ast: InteriorPropAst): IntVec2 =>
@@ -145,11 +144,15 @@ const anchorPos = (
   yB = room.from[1] + 1,
   zone?: ZoneFootprint,
 ): Vec3 => {
-  const x0 = zone ? zone.x0 : room.from[0] + 1;
-  const x1 = zone ? zone.x1 : room.to[0] - 1;
-  const z0 = zone ? zone.z0 : room.from[2] + 1;
-  const z1 = zone ? zone.z1 : room.to[2] - 1;
-  const [x, z] = resolveAnchor(on, x0, x1, z0, z1, size[0], size[1]);
+  const [x, z] = resolveAnchor(
+    on,
+    zone ? zone.x0 : room.from[0] + 1,
+    zone ? zone.x1 : room.to[0] - 1,
+    zone ? zone.z0 : room.from[2] + 1,
+    zone ? zone.z1 : room.to[2] - 1,
+    size[0],
+    size[1],
+  );
   return [x, yB, z];
 };
 
@@ -163,7 +166,6 @@ const xformPropAst = (
   const needsFacing =
     p.facing !== undefined ||
     ((f.rotate !== 0 || f.mirrorX) && (p.at !== undefined || effOn === 'center'));
-  const nextFacing = needsFacing ? transformFacing(baseFacing, f) : undefined;
   const nextAt: Vec3 | undefined = p.at
     ? (() => {
         const { from } = xformRect(
@@ -177,7 +179,7 @@ const xformPropAst = (
   return {
     ...p,
     ...(p.on ? { on: transformAnchor(p.on, f) } : {}),
-    ...(nextFacing ? { facing: nextFacing } : {}),
+    ...(needsFacing ? { facing: transformFacing(baseFacing, f) } : {}),
     facing_explicit: p.facing_explicit ?? p.facing !== undefined,
     ...(nextAt ? { at: nextAt } : {}),
     ...(p.rotation_deg !== undefined && f.mirrorX ? { rotation_deg: -p.rotation_deg } : {}),
@@ -698,32 +700,16 @@ const extractShaftConfig = (
   if (!sun) return {};
   const sunDir =
     !identity && sun.sun_dir
-      ? (() => {
-          const [lx, , lz] = applyLinear([sun.sun_dir[0], 0, sun.sun_dir[2]], frame);
-          return [lx, sun.sun_dir[1], lz] as const;
-        })()
+      ? (([lx, , lz]) => [lx, sun.sun_dir![1], lz] as const)(
+          applyLinear([sun.sun_dir[0], 0, sun.sun_dir[2]], frame),
+        )
       : sun.sun_dir;
-  return {
-    ...(sun.enabled !== undefined ? { enabled: sun.enabled } : {}),
-    ...(sunDir ? { sun_dir: sunDir } : {}),
-    ...(sun.intensity !== undefined ? { intensity: sun.intensity } : {}),
-    ...(sun.shaft_length_b !== undefined ? { shaft_length_b: sun.shaft_length_b } : {}),
-  };
-};
-
-const maybePushDefaultTruss = (
-  architecture: InteriorArchitectureSpec,
-  volumes: InteriorVolumeSpec[],
-  room: StructureRoomMeta,
-  style: TrussStyle,
-): void => {
-  if (architecture.ceiling !== 'open_truss' || volumes.some((v) => v.kind === 'open_truss')) return;
-  volumes.push({
-    kind: 'open_truss',
-    id: `${room.name}_truss`,
-    style,
-    axis: room.to[0] - room.from[0] >= room.to[2] - room.from[2] ? 'x' : 'z',
-  });
+  return optFields<InteriorSunShaftConfig & { readonly enabled?: boolean }>([
+    ['enabled', sun.enabled],
+    ['sun_dir', sunDir],
+    ['intensity', sun.intensity],
+    ['shaft_length_b', sun.shaft_length_b],
+  ]);
 };
 
 export interface LoweredInteriorContext {
@@ -779,25 +765,34 @@ export const lowerInteriorRoomOp = (
   }
   const propsById = indexRoomProps(acc.props, room.name);
   const props = [...propsById.values()];
-  maybePushDefaultTruss(architecture, acc.volumes, room, catalog.style(dna.arch).truss);
+  if (architecture.ceiling === 'open_truss' && !acc.volumes.some((v) => v.kind === 'open_truss')) {
+    acc.volumes.push({
+      kind: 'open_truss',
+      id: `${room.name}_truss`,
+      style: catalog.style(dna.arch).truss,
+      axis: room.to[0] - room.from[0] >= room.to[2] - room.from[2] ? 'x' : 'z',
+    });
+  }
   const openings = roomOpenings.map(toOpeningSpan);
   return {
     roomInput: {
       room_id: room.name,
-      ...(room.program ? { program: room.program } : {}),
       kind: room.kind,
       style_dna: dna,
       architecture,
-      ...(roomPalette ? { room_palette: roomPalette } : {}),
       bounds_from: room.from,
       bounds_to: room.to,
       openings,
       volumes: acc.volumes,
-      ...(roomStairs.length > 0 ? { stairs: roomStairs } : {}),
       props,
       stories: acc.stories.map((s) => lowerSingleStory(s, props, propsById, room)),
       draperies: op.draperies.flatMap((d) => lowerDrapery(d, acc, openings)),
       seed,
+      ...optFields<InteriorRoomInput>([
+        ['program', room.program],
+        ['room_palette', roomPalette],
+        ['stairs', roomStairs.length > 0 ? roomStairs : undefined],
+      ]),
     },
     ...(op.lighting?.contact_ao_strength !== undefined
       ? { contactAoStrength: op.lighting.contact_ao_strength }

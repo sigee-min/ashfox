@@ -116,6 +116,20 @@ const PAD_TOLERANCE_M = 0;
 /** Single terrain primitive per chunk LOD (u16 on 64m chunks, u32 on >=128m chunks). */
 const MAX_CHUNK_PRIMITIVE_VERTICES = 262144;
 
+const worldGate = (
+  id: WorldAuditGateId,
+  passed: boolean,
+  message: string,
+  targets: readonly string[] = [],
+  suggestedFix?: WorldAuditSuggestedFix,
+): WorldAuditGateResult => ({
+  id,
+  passed,
+  message,
+  targets,
+  ...(suggestedFix ? { suggestedFix } : {}),
+});
+
 const checkPadClearance = (product: WorldProduct) => {
   let maxDelta = 0;
   const bad: string[] = [];
@@ -128,15 +142,14 @@ const checkPadClearance = (product: WorldProduct) => {
   }
   return {
     maxDelta: round2(maxDelta),
-    gate: {
-      id: 'pad_clearance' as const,
-      passed: bad.length === 0,
-      message:
-        bad.length === 0
-          ? `All placed structures sit within <= ${PAD_TOLERANCE_M}m pad clearance (max ${round2(maxDelta)}m).`
-          : `Detected ${bad.length} placement(s) exceeding ${PAD_TOLERANCE_M}m pad clearance.`,
-      targets: bad,
-    },
+    gate: worldGate(
+      'pad_clearance',
+      bad.length === 0,
+      bad.length === 0
+        ? `All placed structures sit within <= ${PAD_TOLERANCE_M}m pad clearance (max ${round2(maxDelta)}m).`
+        : `Detected ${bad.length} placement(s) exceeding ${PAD_TOLERANCE_M}m pad clearance.`,
+      bad,
+    ),
   };
 };
 
@@ -165,15 +178,14 @@ const checkRoadSlopes = (
   }
   return {
     maxRatio: round2(maxRatio),
-    gate: {
-      id: 'road_slope' as const,
-      passed: bad.length === 0,
-      message:
-        bad.length === 0
-          ? `All roads/routes satisfy declared max_slope limits (peak ${round2(maxRatio)}).`
-          : `Roads exceeding max_slope: ${bad.join(', ')}.`,
-      targets: bad,
-    },
+    gate: worldGate(
+      'road_slope',
+      bad.length === 0,
+      bad.length === 0
+        ? `All roads/routes satisfy declared max_slope limits (peak ${round2(maxRatio)}).`
+        : `Roads exceeding max_slope: ${bad.join(', ')}.`,
+      bad,
+    ),
   };
 };
 
@@ -188,9 +200,7 @@ const checkScatterAvoidance = (product: WorldProduct) => {
   const policies = new Map(product.source.scatters.map((rule) => [rule.name, policyFor(rule)]));
   const streetObstacles = createStreetTreeObstacleIndex(product.fixtures, product.growth);
   const obstacles = product.scatters.map((inst) => scatterStreetObstacle(inst));
-  for (let i = 0; i < obstacles.length; i += 1) {
-    streetObstacles.add(obstacles[i]!, i);
-  }
+  for (let i = 0; i < obstacles.length; i += 1) streetObstacles.add(obstacles[i]!, i);
   for (let i = 0; i < product.scatters.length; i += 1) {
     const inst = product.scatters[i]!;
     const reason =
@@ -204,15 +214,14 @@ const checkScatterAvoidance = (product: WorldProduct) => {
   }
   return {
     violations,
-    gate: {
-      id: 'scatter_avoidance' as const,
-      passed: violations === 0,
-      message:
-        violations === 0
-          ? 'All scatter instances satisfy mandatory clearance and authored avoidance rules.'
-          : `Detected ${violations} scatter overlap violation(s): ${[...reasons].sort().join(', ')}.`,
-      targets: [...bad].sort(),
-    },
+    gate: worldGate(
+      'scatter_avoidance',
+      violations === 0,
+      violations === 0
+        ? 'All scatter instances satisfy mandatory clearance and authored avoidance rules.'
+        : `Detected ${violations} scatter overlap violation(s): ${[...reasons].sort().join(', ')}.`,
+      [...bad].sort(),
+    ),
   };
 };
 
@@ -226,7 +235,6 @@ const HEIGHT_NEIGHBOR_OFFSETS: readonly (readonly [number, number])[] = [
 const isHeightSpike = (hf: WorldHeightfield, x: number, z: number, threshold: number): boolean => {
   const { gridSize, heights } = hf;
   const height = heights[z * gridSize + x]!;
-  if (!Number.isFinite(height)) return false;
   let sum = 0;
   let count = 0;
   // At boundaries, use only in-bounds cardinal neighbors (one-sided stencil).
@@ -247,26 +255,24 @@ const checkHeightIntegrity = (product: WorldProduct) => {
   const hf = product.heightfield;
   let [nonFinite, spikes] = [0, 0];
   const spikeThreshold = Math.max(45, hf.cellSize * 12);
-  for (let i = 0; i < hf.gridSize * hf.gridSize; i += 1) {
-    if (!Number.isFinite(hf.heights[i])) nonFinite += 1;
-  }
   for (let z = 0; z < hf.gridSize; z += 1) {
     for (let x = 0; x < hf.gridSize; x += 1) {
-      if (isHeightSpike(hf, x, z, spikeThreshold)) spikes += 1;
+      if (!Number.isFinite(hf.heights[z * hf.gridSize + x])) nonFinite += 1;
+      else if (isHeightSpike(hf, x, z, spikeThreshold)) spikes += 1;
     }
   }
+  const passed = nonFinite === 0 && spikes === 0;
   return {
     nonFinite,
     spikes,
-    gate: {
-      id: 'height_integrity' as const,
-      passed: nonFinite === 0 && spikes === 0,
-      message:
-        nonFinite === 0 && spikes === 0
-          ? 'Heightfield has 0 NaNs/Infinities and 0 extreme needle spikes.'
-          : `Detected ${nonFinite} non-finite cell(s) and ${spikes} spike(s).`,
-      targets: nonFinite > 0 || spikes > 0 ? ['heightfield'] : [],
-    },
+    gate: worldGate(
+      'height_integrity',
+      passed,
+      passed
+        ? 'Heightfield has 0 NaNs/Infinities and 0 extreme needle spikes.'
+        : `Detected ${nonFinite} non-finite cell(s) and ${spikes} spike(s).`,
+      passed ? [] : ['heightfield'],
+    ),
   };
 };
 
@@ -279,62 +285,64 @@ const checkChunkVertexBudget = (bundle: WorldGltfBundle | undefined) => {
   }
   return {
     maxLod0,
-    gate: {
-      id: 'chunk_vertex_budget' as const,
-      passed: bad.length === 0,
-      message: !bundle
+    gate: worldGate(
+      'chunk_vertex_budget',
+      bad.length === 0,
+      !bundle
         ? 'Chunk vertex budget not evaluated (no GLTF bundle supplied).'
         : bad.length === 0
           ? `All chunk terrain primitives within <= ${MAX_CHUNK_PRIMITIVE_VERTICES} vertices (LOD0 peak ${maxLod0}).`
           : `Terrain primitive exceeds ${MAX_CHUNK_PRIMITIVE_VERTICES} vertices on ${bad.join(', ')}.`,
-      targets: bad,
-    },
+      bad,
+    ),
   };
 };
 
-const checkReliefContrast = (product: WorldProduct) => {
-  const hf = product.heightfield;
-  const range = round2(hf.heightMax - hf.seaLevel);
-  let [landCells, gentleCells, steepCells] = [0, 0, 0];
+const scanTerrainContrast = (hf: WorldHeightfield) => {
+  let [landCells, gentleCells, steepCells, rockCount, capCount] = [0, 0, 0, 0, 0];
   for (let i = 0; i < hf.heights.length; i += 1) {
     if (hf.heights[i]! <= hf.seaLevel) continue;
     landCells += 1;
-    if (hf.normals[i * 3 + 1]! >= 0.7) gentleCells += 1;
+    const ny = hf.normals[i * 3 + 1]!;
+    if (ny >= 0.7) gentleCells += 1;
     else steepCells += 1;
+    if (i >= hf.biomes.length) continue;
+    const splat = hf.biomeProfiles[hf.biomes[i]!]!.splat;
+    if (splat === 'rock' && ny < 0.85) rockCount += 1;
+    else if (ny >= 0.72) capCount += 1;
   }
+  return { landCells, gentleCells, steepCells, rockCount, capCount };
+};
+
+const checkTerrainContrast = (product: WorldProduct) => {
+  const hf = product.heightfield;
+  const range = round2(hf.heightMax - hf.seaLevel);
+  const { landCells, gentleCells, steepCells, rockCount, capCount } = scanTerrainContrast(hf);
   const gentleRatio = landCells > 0 ? gentleCells / landCells : 0;
   const steepRatio = landCells > 0 ? steepCells / landCells : 0;
-  const passed =
+  const reliefOk =
     range >= Math.min(20, hf.size * 0.12) &&
     gentleRatio >= (hf.size <= 128 ? 0.01 : 0.04) &&
     (steepRatio >= 0.02 || range >= 25);
-  const message = passed
-    ? `Relief contrast balanced (${range}m peak, ${Math.round(gentleRatio * 100)}% gentle / ${Math.round(steepRatio * 100)}% steep).`
-    : `Insufficient relief or silhouette contrast (${range}m peak).`;
+  const slopeOk = capCount > 0 && (rockCount > 0 || hf.heightMax - hf.seaLevel < 30);
   return {
     range,
-    gate: { id: 'relief_contrast' as const, passed, message, targets: passed ? [] : ['terrain'] },
-  };
-};
-
-const checkSlopeMaterialContrast = (product: WorldProduct) => {
-  const hf = product.heightfield;
-  let [rockCount, capCount] = [0, 0];
-  for (let i = 0; i < hf.biomes.length; i += 1) {
-    if (hf.heights[i]! <= hf.seaLevel) continue;
-    const b = hf.biomeProfiles[hf.biomes[i]!]!;
-    const ny = hf.normals[i * 3 + 1]!;
-    if (b.splat === 'rock' && ny < 0.85) rockCount += 1;
-    else if (ny >= 0.72) capCount += 1;
-  }
-  const passed = capCount > 0 && (rockCount > 0 || hf.heightMax - hf.seaLevel < 30);
-  return {
-    id: 'slope_material_contrast' as const,
-    passed,
-    message: passed
-      ? `Slope-driven material contrast verified (${capCount} cap cells vs ${rockCount} cliff strata cells).`
-      : 'Terrain lacks cap vs rock cliff material separation.',
-    targets: passed ? [] : ['splatmap'],
+    reliefGate: worldGate(
+      'relief_contrast',
+      reliefOk,
+      reliefOk
+        ? `Relief contrast balanced (${range}m peak, ${Math.round(gentleRatio * 100)}% gentle / ${Math.round(steepRatio * 100)}% steep).`
+        : `Insufficient relief or silhouette contrast (${range}m peak).`,
+      reliefOk ? [] : ['terrain'],
+    ),
+    slopeGate: worldGate(
+      'slope_material_contrast',
+      slopeOk,
+      slopeOk
+        ? `Slope-driven material contrast verified (${capCount} cap cells vs ${rockCount} cliff strata cells).`
+        : 'Terrain lacks cap vs rock cliff material separation.',
+      slopeOk ? [] : ['splatmap'],
+    ),
   };
 };
 
@@ -532,7 +540,7 @@ const collectWorldGates = (product: WorldProduct, bundle?: WorldGltfBundle) => {
   const vertexBudget = checkChunkVertexBudget(bundle);
   const quantDraws = checkWorldQuantAndDraws(bundle);
   const byteBudget = checkWorldChunkByteBudget(bundle);
-  const relief = checkReliefContrast(product);
+  const contrast = checkTerrainContrast(product);
   const los = checkLandmarkSightlines(product);
   const zoneSafe = checkZoneSafety(product);
   const crossing = checkRoadCrossings(product);
@@ -548,8 +556,8 @@ const collectWorldGates = (product: WorldProduct, bundle?: WorldGltfBundle) => {
     byteBudget.gate,
     checkCaveMetadata(product),
     ...(bundle ? [checkTerrainWatertightness(product, bundle)] : []),
-    relief.gate,
-    checkSlopeMaterialContrast(product),
+    contrast.reliefGate,
+    contrast.slopeGate,
     los.gate,
     zoneSafe.gate,
     crossing.gate,
@@ -568,7 +576,7 @@ const collectWorldGates = (product: WorldProduct, bundle?: WorldGltfBundle) => {
     maxChunkLod0Vertices: vertexBudget.maxLod0,
     maxChunkGlbBytes: byteBudget.maxChunkGlbBytes,
     horizonDrawCalls: budget.horizonDrawCalls,
-    reliefRangeM: relief.range,
+    reliefRangeM: contrast.range,
     unbridgedCrossings: crossing.unbridged,
     landmarkOcclusions: los.occlusions,
     nightLightCount: product.worldState.nightLights.length,

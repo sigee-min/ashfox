@@ -1,7 +1,7 @@
 import type { CardinalFacing } from '../../project/structure/contract';
 import type { StructureGrid } from '../../compiler/structure/contract';
 import { isExteriorAir } from './enclosure';
-import type { PaletteStateMeta } from './paletteMeta';
+import { voxelMetaAt, type PaletteStateMeta } from './paletteMeta';
 
 export interface WallDirAxis {
   readonly dir: CardinalFacing;
@@ -65,12 +65,7 @@ const isOpeningVoxel = (
   x: number,
   y: number,
   z: number,
-): boolean => {
-  const [w, h, d] = grid.size;
-  if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return false;
-  const st = grid.voxels[(y * d + z) * w + x]!;
-  return st > 0 && paletteMeta[st]!.isOpening;
-};
+): boolean => voxelMetaAt(grid, paletteMeta, x, y, z)?.isOpening ?? false;
 
 const hasAdjacentOpening = (
   grid: StructureGrid,

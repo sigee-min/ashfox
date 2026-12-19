@@ -7,12 +7,11 @@ import {
 import { deepFreeze } from '../../immutable';
 
 import type {
-  StructureAuditDeduction,
   StructureAuditEvaluator,
   StructureAuditPillar,
   StructureBakedMesh,
 } from '../../compiler/structure/contract';
-import type { AuditSuggestedFix } from '../contract';
+import { failedGateDeductions, type AuditSuggestedFix } from '../contract';
 import type {
   StructureAuditGate,
   StructureAuditMetrics,
@@ -272,19 +271,6 @@ const buildGates = (
   ];
 };
 
-const gateDeductions = (gates: readonly StructureAuditGate[]): readonly StructureAuditDeduction[] =>
-  gates
-    .filter((g) => !g.passed)
-    .map((g) => ({
-      metricId: `gate.${g.id}`,
-      pillar: 'gate' as const,
-      lostPoints: 100,
-      summary: g.message,
-      targets: g.targets,
-      fix: g.fix,
-      ...(g.suggestedFix ? { suggestedFix: g.suggestedFix } : {}),
-    }));
-
 const buildMetrics = (
   conn: ConnectivityResult,
   enc: EnclosureResult,
@@ -396,7 +382,7 @@ const buildAuditReport = (
     grade: gradeForAudit(allGatesPass, score, passed, DEFAULT_AUDIT_THRESHOLD),
     hardGates: gates,
     pillars: pillarRes.pillars,
-    topDeductions: rankTopAuditDeductions(gateDeductions(gates), pillarRes.deductions),
+    topDeductions: rankTopAuditDeductions(failedGateDeductions(gates), pillarRes.deductions),
     metrics,
   });
 };

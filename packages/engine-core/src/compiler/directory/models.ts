@@ -23,11 +23,7 @@ import {
   emptyHooksDocument,
 } from '../../hooks/resolve';
 import { extractEulerDegrees, propagateHooksTransforms } from '../../hooks/transform';
-import {
-  measureModelParts,
-  measureModelPhysics,
-  type ModelColliderSet,
-} from '../../model/collider';
+import { measureModelParts, measureModelPhysics } from '../../model/collider';
 import type { CompiledModel } from '../../model/compiled';
 import type { ModelDamageStateMeta } from '../../model/hitzone';
 import type { Vec3 } from '../../model/identity';
@@ -167,18 +163,18 @@ import {
 
 const UP: Vec3 = Object.freeze([0, 1, 0]);
 
-const frameAnchor = (
+const makeRigAnchor = (
   id: string,
   schema: string,
   joint: string,
-  origin: Vec3,
+  position: Vec3,
   rotation: Vec3,
   props: CompiledAnchor['props'],
 ): CompiledAnchor =>
   Object.freeze({
     id,
     schema,
-    position: origin,
+    position,
     normal: UP,
     rotation,
     space: '3d',
@@ -196,10 +192,10 @@ const mergeRigFrames = (
   const frames: readonly CompiledAnchor[] = telemetry
     ? [
         ...(telemetry.anchors ?? []).map((a) =>
-          frameAnchor(a.id, 'rig.anchor', a.jointId, a.offset, [0, 0, 0], {}),
+          makeRigAnchor(a.id, 'rig.anchor', a.jointId, a.offset, [0, 0, 0], {}),
         ),
         ...(telemetry.rigSockets ?? []).map((s) =>
-          frameAnchor(
+          makeRigAnchor(
             s.id,
             'rig.socket',
             s.jointId,
@@ -254,28 +250,30 @@ interface CompiledModelAuthority {
 
 const compiledModelAuthorities = new WeakMap<ModelCompileProduct, CompiledModelAuthority>();
 
-const copyPbrRaster = (raster: TexturePbrMapRaster): TexturePbrMapRaster =>
-  Object.freeze({ ...raster, rgba: publishReadonly(ownedCopy(raster.rgba)) });
-
-const copyTextureRasterBytes = (texture: TextureAsset): TextureAsset => {
-  const pbr = texture.pbr;
-  if (!pbr?.baseColor && !pbr?.metallicRoughness && !pbr?.normal) return texture;
-  return Object.freeze({
-    ...texture,
-    pbr: Object.freeze({
-      ...pbr,
-      ...(pbr.baseColor ? { baseColor: copyPbrRaster(pbr.baseColor) } : {}),
-      ...(pbr.metallicRoughness ? { metallicRoughness: copyPbrRaster(pbr.metallicRoughness) } : {}),
-      ...(pbr.normal ? { normal: copyPbrRaster(pbr.normal) } : {}),
-    }),
-  });
-};
-
 const copyModelRasterBytes = (model: CompiledModel): CompiledModel => {
-  const entries = Object.entries(model.textures);
-  const textures = entries.map(([key, texture]) => [key, copyTextureRasterBytes(texture)] as const);
-  if (textures.every(([, texture], index) => texture === entries[index]![1])) return model;
-  return Object.freeze({ ...model, textures: Object.freeze(Object.fromEntries(textures)) });
+  const copyMap = (r?: TexturePbrMapRaster) =>
+    r && Object.freeze({ ...r, rgba: publishReadonly(ownedCopy(r.rgba)) });
+  let changed = false;
+  const entries = Object.entries(model.textures).map(([key, texture]): [string, TextureAsset] => {
+    const pbr = texture.pbr;
+    if (!pbr?.baseColor && !pbr?.metallicRoughness && !pbr?.normal) return [key, texture];
+    changed = true;
+    return [
+      key,
+      Object.freeze({
+        ...texture,
+        pbr: Object.freeze({
+          ...pbr,
+          ...(pbr.baseColor ? { baseColor: copyMap(pbr.baseColor) } : {}),
+          ...(pbr.metallicRoughness ? { metallicRoughness: copyMap(pbr.metallicRoughness) } : {}),
+          ...(pbr.normal ? { normal: copyMap(pbr.normal) } : {}),
+        }),
+      }),
+    ];
+  });
+  return changed
+    ? Object.freeze({ ...model, textures: Object.freeze(Object.fromEntries(entries)) })
+    : model;
 };
 
 export const readCompiledModelAuthority = (
@@ -283,19 +281,6 @@ export const readCompiledModelAuthority = (
 ): CompiledModelAuthority | undefined => {
   const authority = compiledModelAuthorities.get(product);
   return authority && { ...authority, model: copyModelRasterBytes(authority.model) };
-};
-
-const sealModelProduct = (
-  projection: Omit<ModelCompileProduct, typeof modelProductBrand>,
-  build: AssetBuildIdentity,
-  model: CompiledModel,
-): ModelCompileProduct => {
-  const product = Object.freeze({ ...projection, [modelProductBrand]: true as const });
-  compiledModelAuthorities.set(
-    product,
-    Object.freeze({ workspace: projection.workspace, model, build }),
-  );
-  return product;
 };
 
 interface ModelWorkspaceSelection {
@@ -307,19 +292,6 @@ interface ModelWorkspaceSelection {
 interface ModelCompileOutput extends ModelWorkspaceSelection {
   readonly products: { push: (product: ModelCompileProduct) => number };
 }
-
-const mergeModelHooks = (
-  model: CompiledModel,
-  resolved: HooksDocument | undefined,
-  colliders: ModelColliderSet,
-): HooksDocument | undefined => {
-  if (colliders.colliders.length === 0 && model.damageState === undefined) return resolved;
-  return {
-    ...(resolved ?? emptyHooksDocument(model.name)),
-    ...(colliders.colliders.length > 0 ? { colliders } : {}),
-    ...(model.damageState ? { damageState: model.damageState } : {}),
-  };
-};
 
 const resolvePlacement = (
   model: CompiledModel,
@@ -348,7 +320,14 @@ const resolvePlacement = (
     };
   }
   const { parts, colliders } = measureModelPhysics(model, authored);
-  const hooks = mergeModelHooks(model, framed.hooks, colliders);
+  const hooks =
+    colliders.colliders.length === 0 && model.damageState === undefined
+      ? framed.hooks
+      : {
+          ...(framed.hooks ?? emptyHooksDocument(model.name)),
+          ...(colliders.colliders.length > 0 ? { colliders } : {}),
+          ...(model.damageState ? { damageState: model.damageState } : {}),
+        };
   const grip = hooks?.anchors.find((a) => a.props.hand === 'main');
   const telemetry =
     authored && hooks
@@ -526,30 +505,30 @@ const pushModelProducts = (
       ),
       views,
     );
-    output.products.push(
-      sealModelProduct(
-        {
-          kind: 'model',
-          assetProfile: buildAssetProfile(
-            assetProfileId(entry),
-            traits,
-            { kind: 'model', parts, file: sourcePath, budget },
-            hooks,
-          ),
-          entry,
-          sourcePath,
-          model,
-          workspace,
-          camera: views.camera,
-          look,
-          declarations,
-          ...(hooks ? { hooks } : {}),
-          ...(telemetry !== undefined ? { telemetry } : {}),
-        },
-        result.build,
-        result.model,
+    const product: ModelCompileProduct = Object.freeze({
+      [modelProductBrand]: true as const,
+      kind: 'model',
+      assetProfile: buildAssetProfile(
+        assetProfileId(entry),
+        traits,
+        { kind: 'model', parts, file: sourcePath, budget },
+        hooks,
       ),
+      entry,
+      sourcePath,
+      model,
+      workspace,
+      camera: views.camera,
+      look,
+      declarations,
+      ...(hooks ? { hooks } : {}),
+      ...(telemetry !== undefined ? { telemetry } : {}),
+    });
+    compiledModelAuthorities.set(
+      product,
+      Object.freeze({ workspace, model: result.model, build: result.build }),
     );
+    output.products.push(product);
   }
   return null;
 };
@@ -1216,29 +1195,20 @@ const buildRawSpriteDocument = (
     if (l.op === 'part') next.mask = resolveSpriteRef(graph, entry, l.mask, 'masks');
     return next;
   });
-  const resolveDeclList = (kind: SpriteDeclKind) =>
-    [...graph.units.keys()].flatMap((p) =>
-      graph.spriteLookups
-        .get(p)!
-        .exported[kind].map(
-          (item) => resolveSpriteDesigns(graph, p, item) as Record<string, unknown>,
-        ),
-    );
-  const masks = resolveDeclList('masks');
-  const materials = resolveDeclList('materials');
+  const masks: Record<string, unknown>[] = [];
+  const materials: Record<string, unknown>[] = [];
+  for (const p of graph.units.keys()) {
+    const exp = graph.spriteLookups.get(p)!.exported;
+    for (const item of exp.masks) {
+      masks.push(resolveSpriteDesigns(graph, p, item) as Record<string, unknown>);
+    }
+    for (const item of exp.materials) {
+      materials.push(resolveSpriteDesigns(graph, p, item) as Record<string, unknown>);
+    }
+  }
   if (checkHygiene) checkSpriteHygiene(graph);
   return { masks, materials, item: { ...resolved, layers } as Record<string, unknown> };
 };
-
-const spriteFailureDetail = (entry: string, error: unknown) =>
-  error instanceof SpriteInputError
-    ? error.detail
-    : {
-        code: 'sprite.resolve',
-        file: entry,
-        expected: 'closed sprite source graph',
-        actual: error instanceof Error ? error.message : String(error),
-      };
 
 export const compileWorkspaceSprite = (
   files: FilesByPath,
@@ -1262,18 +1232,16 @@ export const compileWorkspaceSprite = (
   try {
     const graph = resolveSpriteGraph(files, path, spriteUnits, cache, units);
     const root = graph.units.get(path)!;
-    const raw =
-      tileId === undefined
-        ? (() => {
-            if (!root.item) throw new Error('Entry must declare sprite');
-            return buildRawSpriteDocument(graph, path, root.item, true);
-          })()
-        : (() => {
-            const tile = root.tiles?.find((t) => t.id === tileId);
-            if (!tile) throw new Error(`Missing exported tile "${tileId}" in ${path}`);
-            const { id, profile, canvas, layers } = tile;
-            return buildRawSpriteDocument(graph, path, { id, profile, canvas, layers }, false);
-          })();
+    let baseItem: Readonly<Record<string, unknown>>;
+    if (tileId === undefined) {
+      if (!root.item) throw new Error('Entry must declare sprite');
+      baseItem = root.item;
+    } else {
+      const tile = root.tiles?.find((t) => t.id === tileId);
+      if (!tile) throw new Error(`Missing exported tile "${tileId}" in ${path}`);
+      baseItem = { id: tile.id, profile: tile.profile, canvas: tile.canvas, layers: tile.layers };
+    }
+    const raw = buildRawSpriteDocument(graph, path, baseItem, tileId === undefined);
     onCanvas?.(raw.item.canvas);
     const paths = [...units.keys()].sort();
     const result = compileSpriteDocument(raw, path);
@@ -1288,8 +1256,17 @@ export const compileWorkspaceSprite = (
     }
     return { result, paths };
   } catch (error) {
+    const detail =
+      error instanceof SpriteInputError
+        ? error.detail
+        : {
+            code: 'sprite.resolve',
+            file: path,
+            expected: 'closed sprite source graph',
+            actual: error instanceof Error ? error.message : String(error),
+          };
     return {
-      result: { ok: false as const, diagnostics: [spriteFailureDetail(path, error)] },
+      result: { ok: false as const, diagnostics: [detail] },
       paths: [...units.keys()].sort(),
     };
   }
@@ -1302,21 +1279,22 @@ export const compileExportedModuleTile = (
   parsed: Map<string, SpriteSourceUnit> = new Map(),
   cache?: SpriteLookupCache,
 ) => {
-  const spriteCache: SpriteWorkspaceCache = {
-    spriteUnits: parsed,
-    spriteLookups: cache?.spriteLookups ?? new Map(),
-    spriteSymbols: cache?.spriteSymbols ?? new Map(),
-    spriteProducts: new Map(),
-  };
-  const { result } = compileWorkspaceSprite(files, modulePath, spriteCache, tileId);
+  const { result } = compileWorkspaceSprite(
+    files,
+    modulePath,
+    {
+      spriteUnits: parsed,
+      spriteLookups: cache?.spriteLookups ?? new Map(),
+      spriteSymbols: cache?.spriteSymbols ?? new Map(),
+      spriteProducts: new Map(),
+    },
+    tileId,
+  );
   if (!result.ok) throw new SourceFailureError(result.diagnostics.flatMap(inputFailures));
-  const tile = parsed.get(modulePath)!.tiles!.find((t) => t.id === tileId)!;
-  return {
-    product: result.products[0]!,
-    roughness: tile.roughness,
-    metallic: tile.metallic,
-    normalStrength: tile.normalStrength,
-  };
+  const { roughness, metallic, normalStrength } = parsed
+    .get(modulePath)!
+    .tiles!.find((t) => t.id === tileId)!;
+  return { product: result.products[0]!, roughness, metallic, normalStrength };
 };
 
 // ============================================================================
@@ -1366,12 +1344,12 @@ const mapVfxExprChildren = (expr: AshfoxExpr, visit: BindExpr): AshfoxExpr => {
     case 'transition':
       return { ...expr, steps: expr.steps.map((s) => ({ ...s, value: visit(s.value) })) };
     case 'call':
-      return { ...expr, args: expr.args.map((a) => visit(a)) };
+      return { ...expr, args: expr.args.map(visit) };
     case 'member':
       return { ...expr, object: visit(expr.object) };
     case 'tuple':
     case 'list':
-      return { ...expr, elements: expr.elements.map((e) => visit(e)) };
+      return { ...expr, elements: expr.elements.map(visit) };
     case 'map':
       return { ...expr, entries: expr.entries.map((e) => ({ ...e, value: visit(e.value) })) };
     default:
@@ -1404,20 +1382,18 @@ const bindVfxExpressions = (file: string, env: VfxParamEnv): BindExpr => {
   return visit;
 };
 
-const substituteVfxStmt = (stmt: AshfoxStatement, bind: BindExpr): AshfoxStatement => {
-  if (stmt.kind === 'assign') return { ...stmt, value: bind(stmt.value) };
-  if (stmt.kind !== 'named-block') return stmt;
-  return {
-    ...stmt,
-    block: {
-      ...stmt.block,
-      statements: stmt.block.statements.map((s) => substituteVfxStmt(s, bind)),
-    },
-  };
-};
-
-const ownVfxBlock = (blocks: Readonly<Record<string, AshfoxNamedBlock>>, name: string) =>
-  Object.hasOwn(blocks, name) ? blocks[name] : undefined;
+const substituteVfxStmt = (stmt: AshfoxStatement, bind: BindExpr): AshfoxStatement =>
+  stmt.kind === 'assign'
+    ? { ...stmt, value: bind(stmt.value) }
+    : stmt.kind !== 'named-block'
+      ? stmt
+      : {
+          ...stmt,
+          block: {
+            ...stmt.block,
+            statements: stmt.block.statements.map((s) => substituteVfxStmt(s, bind)),
+          },
+        };
 
 const addVfxBlock = (
   stmt: AshfoxNamedBlock,
@@ -1434,12 +1410,9 @@ const addVfxBlock = (
   };
   if (!stmt.typeRef?.includes('.')) return read(stmt, env);
   const target = resolveVfxExport(idx, file, stmt.typeRef);
-  const block =
-    target &&
-    ownVfxBlock(
-      element ? target.scope.unit.elementBlocks : target.scope.unit.emitterBlocks,
-      target.name,
-    );
+  const blocks =
+    target && (element ? target.scope.unit.elementBlocks : target.scope.unit.emitterBlocks);
+  const block = blocks && Object.hasOwn(blocks, target.name) ? blocks[target.name] : undefined;
   if (!target || !block) {
     return failVfx(file, stmt.span, `exported VFX ${stmt.blockKind}`, stmt.typeRef);
   }
@@ -1550,11 +1523,10 @@ const applyVfxUse = (
   const target = resolveVfxExport(idx, file, ref);
   if (!target) return failVfx(file, stmt.span, 'exported recipe, element, or emitter', ref);
   const { scope, name } = target;
-  const recipe = ownVfxBlock(scope.unit.recipeBlocks, name);
-  const block =
-    recipe ??
-    ownVfxBlock(scope.unit.elementBlocks, name) ??
-    ownVfxBlock(scope.unit.emitterBlocks, name);
+  const own = (b: Readonly<Record<string, AshfoxNamedBlock>>) =>
+    Object.hasOwn(b, name) ? b[name] : undefined;
+  const recipe = own(scope.unit.recipeBlocks);
+  const block = recipe ?? own(scope.unit.elementBlocks) ?? own(scope.unit.emitterBlocks);
   if (!block) return failVfx(file, stmt.span, 'exported recipe, element, or emitter', ref);
   const overrides = readVfxUseOverrides(stmt, scope.unit.params, Boolean(recipe), file, entryEnv);
   const env = new Map([...scope.designs, ...Object.entries(scope.unit.params), ...overrides]);

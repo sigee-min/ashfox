@@ -1,3 +1,4 @@
+import { distPointToSeg } from '../footprint';
 import { worldGridIndex } from '../walkability';
 import type { TreeSpeciesMeta } from '../treeCatalog';
 import type { FixtureCatalog } from './propCatalog';
@@ -303,14 +304,8 @@ export const isPointDryAndInBounds = (
 export const sampleBaseHeight = (env: VillageTerrainEnv, wx: number, wz: number): number =>
   sampleGridBilinear(env.baseHeights, env.gridSize, env.size, wx, wz);
 
-export const distToSegment2d = (p: Xz, a: Xz, b: Xz): number => {
-  const vx = b[0] - a[0];
-  const vz = b[1] - a[1];
-  const len2 = vx * vx + vz * vz;
-  const t =
-    len2 > 1e-6 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vz) / len2)) : 0;
-  return Math.hypot(p[0] - (a[0] + vx * t), p[1] - (a[1] + vz * t));
-};
+export const distToSegment2d = (p: Xz, a: Xz, b: Xz): number =>
+  distPointToSeg(p[0], p[1], a[0], a[1], b[0], b[1]);
 
 interface SiteTerrainStats {
   readonly meanH: number;
