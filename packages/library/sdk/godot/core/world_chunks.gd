@@ -63,34 +63,28 @@
 				entry["collider_body"] = null
 
 	static func _decode_sub_spans(sub_bin: PackedByteArray) -> Dictionary:
-		if sub_bin.size() < 12:
+		var a: Dictionary = AshfoxWorldWire.ASUB
+		if sub_bin.size() < a.headerBytes or sub_bin.slice(0, a.magic.size()) != PackedByteArray(a.magic):
 			return {}
-		if sub_bin[0] != 65 or sub_bin[1] != 83 or sub_bin[2] != 85 or sub_bin[3] != 66:
-			return {}
-		var version: int = sub_bin.decode_u16(4)
-		var sub_res: int = sub_bin.decode_u16(6)
-		var span_count: int = sub_bin.decode_u32(8)
-		if version != 1 or sub_res <= 0 or sub_bin.size() < 12 + span_count * 12:
+		var sub_res: int = sub_bin.decode_u16(a.subResOff)
+		var span_count: int = sub_bin.decode_u32(a.countOff)
+		if sub_bin.decode_u16(a.versionOff) != a.version or sub_res <= 0 or sub_bin.size() < a.headerBytes + span_count * a.recordBytes:
 			return {}
 		var by_cell: Dictionary = {}
 		for i in range(span_count):
-			var off: int = 12 + i * 12
-			var cell_idx: int = sub_bin.decode_u16(off)
-			var flags: int = sub_bin[off + 2]
-			var sky_access: float = float(sub_bin[off + 3]) / 255.0
-			var floor_y: float = sub_bin.decode_float(off + 4)
-			var ceiling_y: float = sub_bin.decode_float(off + 8)
-			var rec := {
-				"walkable": (flags & 1) != 0,
-				"portal": (flags & 2) != 0,
-				"road": (flags & 4) != 0,
-				"skyAccess": sky_access,
-				"floorY": floor_y,
-				"ceilingY": ceiling_y,
-			}
+			var off: int = a.headerBytes + i * a.recordBytes
+			var cell_idx: int = sub_bin.decode_u16(off + a.cellOff)
+			var flags: int = sub_bin[off + a.flagsOff]
 			if not by_cell.has(cell_idx):
 				by_cell[cell_idx] = []
-			by_cell[cell_idx].append(rec)
+			by_cell[cell_idx].append({
+				"walkable": (flags & a.walkable) != 0,
+				"portal": (flags & a.portal) != 0,
+				"road": (flags & a.road) != 0,
+				"skyAccess": float(sub_bin[off + a.skyOff]) / float(a.skyScale),
+				"floorY": sub_bin.decode_float(off + a.floorOff),
+				"ceilingY": sub_bin.decode_float(off + a.ceilingOff),
+			})
 		return {"subRes": sub_res, "byCell": by_cell}
 
 	func _build_sub_shader_uniforms() -> Dictionary:

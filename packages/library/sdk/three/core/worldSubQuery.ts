@@ -5,6 +5,7 @@ import type {
   AshfoxWorldPathResult,
   AshfoxWorldVerticalSpan,
 } from './worldTypes';
+import { ASUB_WIRE, readAsubSubData } from '../../spec/worldWire';
 import { runWorldNavSearch, runWorldNavSearchByIds } from './worldQuery';
 
 export interface AshfoxSubSpanRecord {
@@ -28,35 +29,15 @@ const MIN_HEADROOM_M = 1.5;
 export function decodeAshfoxSubSpans(
   bytes: Uint8Array | undefined,
 ): AshfoxSubChunkData | undefined {
-  if (!bytes || bytes.byteLength < 12) return undefined;
-  if (bytes[0] !== 65 || bytes[1] !== 83 || bytes[2] !== 85 || bytes[3] !== 66) return undefined;
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const version = view.getUint16(4, true);
-  const subRes = view.getUint16(6, true);
-  const spanCount = view.getUint32(8, true);
-  if (version !== 1 || subRes <= 0 || bytes.byteLength < 12 + spanCount * 12) return undefined;
-  const byCell = new Map<number, AshfoxSubSpanRecord[]>();
-  for (let i = 0; i < spanCount; i += 1) {
-    const off = 12 + i * 12;
-    const cellIdx = view.getUint16(off, true);
-    const flags = bytes[off + 2] ?? 0;
-    const skyAccess = (bytes[off + 3] ?? 0) / 255;
-    const floorY = view.getFloat32(off + 4, true);
-    const ceilingY = view.getFloat32(off + 8, true);
-    const rec: AshfoxSubSpanRecord = {
-      cellIdx,
-      walkable: (flags & 1) !== 0,
-      portal: (flags & 2) !== 0,
-      road: (flags & 4) !== 0,
-      skyAccess,
-      floorY,
-      ceilingY,
-    };
-    const bucket = byCell.get(cellIdx);
-    if (bucket) bucket.push(rec);
-    else byCell.set(cellIdx, [rec]);
-  }
-  return { subRes, byCell };
+  return readAsubSubData(bytes, (cellIdx, flags, sky, floorY, ceilingY) => ({
+    cellIdx,
+    walkable: (flags & ASUB_WIRE.walkable) !== 0,
+    portal: (flags & ASUB_WIRE.portal) !== 0,
+    road: (flags & ASUB_WIRE.road) !== 0,
+    skyAccess: sky / ASUB_WIRE.skyScale,
+    floorY,
+    ceilingY,
+  }));
 }
 
 function sampleChunkSurfaceHeight(
@@ -109,6 +90,20 @@ function pickBestSubSpan(
   return best;
 }
 
+const cellIndex = (
+  chunk: AshfoxWorldChunkHandle,
+  manifest: AshfoxWorldManifest,
+  wx: number,
+  wz: number,
+  res: number,
+): number => {
+  const ox = -manifest.size * 0.5 + chunk.cx * manifest.chunkSize;
+  const oz = -manifest.size * 0.5 + chunk.cz * manifest.chunkSize;
+  const axis = (v: number, o: number) =>
+    Math.max(0, Math.min(res - 1, Math.floor(((v - o) / manifest.chunkSize) * res)));
+  return axis(wz, oz) * res + axis(wx, ox);
+};
+
 function readChunkSubCell(
   chunk: AshfoxWorldChunkHandle | undefined,
   manifest: AshfoxWorldManifest,
@@ -117,18 +112,7 @@ function readChunkSubCell(
 ): readonly AshfoxSubSpanRecord[] | undefined {
   const sub = chunk?.subData;
   if (!chunk || !sub || sub.subRes <= 0) return undefined;
-  const halfSz = manifest.size * 0.5;
-  const ox = -halfSz + chunk.cx * manifest.chunkSize;
-  const oz = -halfSz + chunk.cz * manifest.chunkSize;
-  const lx = Math.max(
-    0,
-    Math.min(sub.subRes - 1, Math.floor(((wx - ox) / manifest.chunkSize) * sub.subRes)),
-  );
-  const lz = Math.max(
-    0,
-    Math.min(sub.subRes - 1, Math.floor(((wz - oz) / manifest.chunkSize) * sub.subRes)),
-  );
-  return sub.byCell.get(lz * sub.subRes + lx);
+  return sub.byCell.get(cellIndex(chunk, manifest, wx, wz, sub.subRes));
 }
 
 function pickLocalSubSpan(
@@ -193,26 +177,20 @@ export function queryChunkWalkableAt(
 ): boolean | undefined {
   if (!chunk) return undefined;
   if (refY !== undefined) {
-    const span = sampleSubVerticalSpanAt(chunk, manifest, wx, wz, refY, false);
-    if (span?.subterranean) {
-      const sub = pickBestSubSpan(readChunkSubCell(chunk, manifest, wx, wz), refY, false);
-      return Boolean(sub?.walkable && sub.ceilingY - sub.floorY >= MIN_HEADROOM_M);
-    }
+    const sub = pickLocalSubSpan(
+      chunk,
+      manifest,
+      wx,
+      wz,
+      refY,
+      sampleChunkSurfaceHeight(chunk, manifest, wx, wz),
+      false,
+    );
+    if (sub) return sub.walkable;
   }
   const navRes = chunk.meta.navRes ?? 0;
   if (!chunk.navBytes || navRes <= 0) return undefined;
-  const halfSz = manifest.size * 0.5;
-  const ox = -halfSz + chunk.cx * manifest.chunkSize;
-  const oz = -halfSz + chunk.cz * manifest.chunkSize;
-  const gx = Math.max(
-    0,
-    Math.min(navRes - 1, Math.floor(((wx - ox) / manifest.chunkSize) * navRes)),
-  );
-  const gz = Math.max(
-    0,
-    Math.min(navRes - 1, Math.floor(((wz - oz) / manifest.chunkSize) * navRes)),
-  );
-  const bit = gz * navRes + gx;
+  const bit = cellIndex(chunk, manifest, wx, wz, navRes);
   return ((chunk.navBytes[bit >> 3]! >> (bit & 7)) & 1) === 1;
 }
 

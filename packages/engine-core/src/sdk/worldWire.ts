@@ -37,6 +37,7 @@ import {
   WORLD_SPAWN_WIRE,
   WORLD_TIME_STAGES,
 } from '../../../../packages/library/sdk/spec/worldManifest';
+import { ASUB_WIRE } from '../../../../packages/library/sdk/spec/worldWire';
 import {
   GAME_ASSETS_WIRE,
   GAME_ASSET_WIRES,
@@ -212,6 +213,7 @@ export const buildGodotWire = (
           `\tconst AMBIENT_RULES := ${JSON.stringify(rules)}`,
           `\tconst WEATHER_DEFAULTS := ${JSON.stringify(environment.profiles)}`,
           `\tconst TIME_STAGES := ${JSON.stringify(WORLD_TIME_STAGES)}`,
+          `\tconst ASUB := ${JSON.stringify(ASUB_WIRE)}`,
         ].join('\n'),
       ],
       [
@@ -281,6 +283,7 @@ export const buildUnityWire = (): string => {
   const limits = Object.entries(GAME_WIRE_LIMITS)
     .map(([k, v]) => `[${JSON.stringify(k)}] = ${v}d`)
     .join(', ');
+  const w = ASUB_WIRE;
   const worldTables = [
     ...WIRE_GROUPS.core,
     ...[...WIRE_GROUPS.ambient].reverse(),
@@ -303,6 +306,7 @@ export const buildUnityWire = (): string => {
           `        private static readonly string[] RadiusPresets = { ${csStringList(ambientIds.filter((id) => effectRules[id].requiresRadius))} };`,
           `        ${readSdkCoreFile('unity', 'AmbientWire.cs')}`,
           `        private static readonly string[] TimeStages = { ${csStringList(WORLD_TIME_STAGES)} };`,
+          `        internal static readonly byte[] AsubMagic = { ${w.magic.join(', ')} }; internal const int AsubHdr = ${w.headerBytes}, AsubVer = ${w.version}, AsubVerOff = ${w.versionOff}, AsubResOff = ${w.subResOff}, AsubCntOff = ${w.countOff}, AsubRec = ${w.recordBytes}, AsubCellOff = ${w.cellOff}, AsubFlagOff = ${w.flagsOff}, AsubSkyOff = ${w.skyOff}, AsubFloorOff = ${w.floorOff}, AsubCeilOff = ${w.ceilingOff}, AsubWalk = ${w.walkable}, AsubPortal = ${w.portal}, AsubRoad = ${w.road}, AsubSkyScale = ${w.skyScale};`,
         ].join('\n'),
       ],
       [

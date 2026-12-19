@@ -378,23 +378,19 @@
         }
         private static AshfoxSubChunkData DecodeSubSpans(byte[] subBin)
         {
-            if (subBin == null || subBin.Length < 12) return null;
-            if (subBin[0] != 65 || subBin[1] != 83 || subBin[2] != 85 || subBin[3] != 66) return null;
-            ushort version = BitConverter.ToUInt16(subBin, 4);
-            ushort subRes = BitConverter.ToUInt16(subBin, 6);
-            uint spanCount = BitConverter.ToUInt32(subBin, 8);
-            if (version != 1 || subRes == 0 || subBin.Length < 12 + (int)spanCount * 12) return null;
+            if (subBin == null || subBin.Length < AshfoxWorldWire.AsubHdr) return null;
+            for (int i = 0; i < AshfoxWorldWire.AsubMagic.Length; i++) if (subBin[i] != AshfoxWorldWire.AsubMagic[i]) return null;
+            ushort subRes = BitConverter.ToUInt16(subBin, AshfoxWorldWire.AsubResOff);
+            uint spanCount = BitConverter.ToUInt32(subBin, AshfoxWorldWire.AsubCntOff);
+            if (BitConverter.ToUInt16(subBin, AshfoxWorldWire.AsubVerOff) != AshfoxWorldWire.AsubVer || subRes == 0 || spanCount > (uint)((subBin.Length - AshfoxWorldWire.AsubHdr) / AshfoxWorldWire.AsubRec)) return null;
             var data = new AshfoxSubChunkData { subRes = subRes };
             for (int i = 0; i < (int)spanCount; i++)
             {
-                int o = 12 + i * 12;
-                ushort cellIdx = BitConverter.ToUInt16(subBin, o);
-                byte flags = subBin[o + 2];
-                float skyAccess = subBin[o + 3] / 255f;
-                float floorY = BitConverter.ToSingle(subBin, o + 4);
-                float ceilingY = BitConverter.ToSingle(subBin, o + 8);
+                int o = AshfoxWorldWire.AsubHdr + i * AshfoxWorldWire.AsubRec;
+                ushort cellIdx = BitConverter.ToUInt16(subBin, o + AshfoxWorldWire.AsubCellOff);
+                byte flags = subBin[o + AshfoxWorldWire.AsubFlagOff];
                 if (!data.byCell.TryGetValue(cellIdx, out var list)) { list = new List<AshfoxSubSpanRecord>(); data.byCell[cellIdx] = list; }
-                list.Add(new AshfoxSubSpanRecord { cellIdx = cellIdx, walkable = (flags & 1) != 0, portal = (flags & 2) != 0, road = (flags & 4) != 0, skyAccess = skyAccess, floorY = floorY, ceilingY = ceilingY });
+                list.Add(new AshfoxSubSpanRecord { cellIdx = cellIdx, walkable = (flags & AshfoxWorldWire.AsubWalk) != 0, portal = (flags & AshfoxWorldWire.AsubPortal) != 0, road = (flags & AshfoxWorldWire.AsubRoad) != 0, skyAccess = subBin[o + AshfoxWorldWire.AsubSkyOff] / (float)AshfoxWorldWire.AsubSkyScale, floorY = BitConverter.ToSingle(subBin, o + AshfoxWorldWire.AsubFloorOff), ceilingY = BitConverter.ToSingle(subBin, o + AshfoxWorldWire.AsubCeilOff) });
             }
             return data;
         }
