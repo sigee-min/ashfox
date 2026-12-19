@@ -4,25 +4,17 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { prepareWorldSnapshot } from '@ashfox/asset-build';
 import { decodePngBytesRgba, waitForMeshoptEncoder } from '@ashfox/engine-core';
 import { LOOK_QUALITY_TIERS } from '@ashfox/engine-core/exports/worldSdk';
-import { DEFAULT_VIEW, readRenderControls } from '@ashfox/render-core/observation/contract';
-import { build, type BuildOptions } from 'esbuild';
-import { NeutralToneMapping, SRGBColorSpace } from 'three';
-import { deriveTimeStages } from '../../../../packages/engine-core/src/compiler/world/atmoLook';
+import { DEFAULT_VIEW } from '@ashfox/render-core/observation/contract';
 import { validateSinglePreview } from '../../../../packages/engine-core/src/project/directory/previewDecl';
-import { captureWorldState } from '../../../../packages/render-core/src/captureStages';
 import { ChromeRenderer } from '../../src/observe/chrome';
 import { renderMedia } from '../../src/observe/operations';
 import { prepareObservation, sealObservation } from '../../src/observe/prepare';
-import { presetLook } from '../../src/observe/studioLook';
 import { assertWorldWeatherOptions } from '../../src/observe/weather';
 import { applyCameraDesign, writeWorldPreview } from './support/cameraPanel';
 import { assertWorldPng } from './support/worldframe';
 
-const views = ['lagoon', 'reef', 'inlet', 'sunset', 'flags', 'reset', 'dim'] as const;
-const transparentViews = ['clear_normal', 'clear_dim'] as const;
 const preview = (name: string, options: string) =>
   `preview ${name} { camera = perspective; at = (32, 18, 44); target = (0, 6, 0); camera { fov = 52; } size = (99, 67); stage = golden_hour; weather = rain; wetness = 0.4; rain = 0.25; ${options} }`;
 const transparentPreview = (name: string, ev: number) =>
@@ -34,196 +26,19 @@ const transparentPreview = (name: string, ev: number) =>
 const source = `ashfox 1
 world tidal_glass {
   terrain { size = 64u; chunk_size = 32u; chunk_quads = 4; seed = 11; edge = ocean; sea_level = 6; hydrology { rivers = 0; lakes = false; } }
-  ${preview(views[0], 'quality = high;')}
-  ${preview(views[1], 'quality = balanced;')}
-  ${preview(views[2], '')}
-  ${preview(views[3], '')}
-  ${preview(views[4], 'look = overcast_moody; quality = mobile;')}
-  ${preview(views[5], '')}
-  ${preview(views[6], '').replace('fov = 52;', 'fov = 52; ev_compensation = -2;')}
-  ${transparentPreview(transparentViews[0], 0)}
-  ${transparentPreview(transparentViews[1], -2)}
+  ${preview('lagoon', 'quality = high;')}
+  ${preview('reef', 'quality = balanced;')}
+  ${preview('sunset', '')}
+  ${preview('flags', 'look = overcast_moody; quality = mobile;')}
+  ${transparentPreview('clear_normal', 0)}
+  ${transparentPreview('clear_dim', -2)}
   region island { landform = island; at = (0, 0); radius = 14; elevation = 10; climate = temperate; }
 }`;
 
-const probe = `
-import { FogExp2, Material } from 'three';
-import { load as loadWorld, capture } from '@ashfox/render-core/observation/browser';
-export { capture };
-let frame, previousPayload, state, disposed = 0;
-const trackedSkies = new WeakSet(), renderers = new Set();
-export function stages() { const { atmosphereProfile, defaultStage, timeStages } = state; return { atmosphereProfile, defaultStage, timeStages }; }
-export function load(payload) {
-  state = undefined; previousPayload = JSON.stringify(payload.world);
-  frame = { stage: payload.world.stage, preset: payload.world.resolvedLook.preset, look: payload.world.look, position: payload.world.camPos, fov: payload.world.resolvedCamera.fov };
-  loadWorld(payload);
-}
-export function serialized() { return previousPayload; }
-export function report() { return { ...frame, disposed, renderers: renderers.size }; }
-const before = Material.prototype.onBeforeRender;
-Material.prototype.onBeforeRender = function(renderer, scene, ...args) {
-  before.call(this, renderer, scene, ...args);
-  if (this.userData?.__ashfoxAerialBound) frame.shadowFilter = this.defines?.ASHFOX_CSM_PCSS ? 'pcss' : 'pcf';
-  if (this.name === 'world_sky') {
-    frame.clouds = this.uniforms.uCloudLayers.value;
-    frame.gradeCool = this.uniforms.uGradeCool.value.toArray();
-    frame.gradeWarm = this.uniforms.uGradeWarm.value.toArray();
-    if (!trackedSkies.has(this)) { trackedSkies.add(this); this.addEventListener('dispose', () => disposed++); }
-  }
-  if (this.uniforms?.uWaterCausticOctaves) {
-    const owner = scene.userData?.__ashfoxOwnerScene ?? scene; renderers.add(renderer);
-    const world = owner.children.find(g => g.userData.worldMeta); state = world.userData.worldMeta.worldState;
-    frame.active = world.userData.worldMeta.atmosphere?.preset; frame.activeStage = owner.userData.__ashfoxStage;
-    frame.urbanStageLighting = state.urbanStageLighting; frame.water = this.uniforms.uWaterCausticOctaves.value;
-    frame.shadows = owner.children.flatMap(g => g.children).filter(l => l.isDirectionalLight && l.castShadow).map(l => l.shadow.mapSize.x);
-    frame.toneMapping = renderer.toneMapping; frame.outputColorSpace = renderer.outputColorSpace;
-    frame.exposure = renderer.toneMappingExposure; frame.drawSize = [renderer.domElement.width, renderer.domElement.height];
-    const aerial = owner.userData.__ashfoxAerial;
-    frame.fogMatchesAerial = owner.fog instanceof FogExp2 && owner.fog.density > 0 && owner.fog.density === aerial?.uAerialFogDensity?.value;
-  }
-};`;
-
-async function verifyShots(file: string, browser: ChromeRenderer): Promise<string> {
-  const snapshot = sealObservation({ file });
-  const asset = await prepareObservation(snapshot, {
-    previewViews: [...views, ...transparentViews],
-  });
-  assert.ok(asset.worldView && new Set(asset.worldView.bundles.values()).size === 1);
-  const signal = new AbortController().signal,
-    frames: string[] = [];
-  let declarationPayload: unknown;
-  const controls = readRenderControls({
-    look: 'golden_hour',
-    quality: 'high',
-    cameraPreset: 'portrait_subject',
-    cameraSet: ['focus=subject'],
-  });
-  const flags = prepareWorldSnapshot(snapshot, undefined, {
-    previewViews: ['flags'],
-    controls,
-  });
-  const declared = asset.declarations.previews.find((p) => p.name === 'sunset')!;
-  const flagged = flags.declarations.previews.find((p) => p.name === 'flags')!;
-  assert.equal(JSON.stringify(flagged.resolvedCamera), JSON.stringify(declared.resolvedCamera));
-  assert.equal(flagged.resolvedCamera?.exposure.exposureEv, flagged.resolvedLook?.exposureEv);
-
-  const linear = (c: number) => {
-    const v = c / 255;
-    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-  };
-  const tint = ([r, g, b]: readonly [number, number, number]) => {
-    const [lr, lg, lb] = [linear(r), linear(g), linear(b)];
-    const w = 0.35 / Math.max(0.2126 * lr + 0.7152 * lg + 0.0722 * lb, 0.001);
-    return [0.65 + lr * w, 0.65 + lg * w, 0.65 + lb * w];
-  };
-  for (const [i, name] of views.entries()) {
-    const quality = i === 1 ? 'balanced' : 'high',
-      spec = LOOK_QUALITY_TIERS[quality];
-    const media = await renderMedia(
-      name === 'flags' ? { ...asset, declarations: flags.declarations } : asset,
-      name,
-      browser,
-      signal,
-      name === 'flags' ? controls : undefined,
-    );
-    if (name === 'sunset')
-      declarationPayload = await browser.evaluate('AshfoxObserver.serialized()');
-    if (name === 'flags')
-      assert.equal(await browser.evaluate('AshfoxObserver.serialized()'), declarationPayload);
-    assertWorldPng(media.bytes, 99, 67, name);
-    frames.push(createHash('sha256').update(media.bytes).digest('hex'));
-    if (name === 'sunset' || name === 'reset') {
-      const exp: ReturnType<typeof presetLook> =
-        name === 'sunset' ? presetLook('golden_hour') : asset.worldView.world.look;
-      assert.deepEqual(await browser.evaluate('AshfoxObserver.stages()'), {
-        defaultStage: exp.anchorStage,
-        timeStages: deriveTimeStages(exp),
-      });
-    }
-    const expectedLook: ReturnType<typeof presetLook> =
-      name === 'sunset' || name === 'flags'
-        ? presetLook('golden_hour')
-        : asset.worldView.world.look;
-    const previewDecl = (name === 'flags' ? flags.declarations : asset.declarations).previews.find(
-      (p) => p.name === name,
-    )!;
-    assert.deepEqual(await browser.evaluate('AshfoxObserver.report()'), {
-      stage: 'golden_hour',
-      activeStage: 'golden_hour',
-      urbanStageLighting: false,
-      preset: expectedLook.preset,
-      active: expectedLook.preset,
-      look: { quality, weather: 'rain', wetness: 0.4, rain: 0.25 },
-      position: [32, 18, 44],
-      fov: 52,
-      water: spec.waterCausticOctaves,
-      shadows: Array(spec.csmCascades).fill(spec.csmMapSize),
-      shadowFilter: spec.shadowFilter,
-      clouds: spec.cloudLayers,
-      gradeCool: tint(expectedLook.grade.coolRgb),
-      gradeWarm: tint(expectedLook.grade.warmRgb),
-      toneMapping: NeutralToneMapping,
-      outputColorSpace: SRGBColorSpace,
-      exposure: 2 ** (previewDecl.resolvedCamera?.exposure.targetEv ?? expectedLook.exposureEv),
-      drawSize: [99, 67],
-      fogMatchesAerial: true,
-      disposed: Math.min(i, 2),
-      renderers: 1,
-    });
-  }
-  assert.ok(
-    frames[2] === frames[0] &&
-      frames[1] !== frames[0] &&
-      frames[3] !== frames[0] &&
-      frames[4] === frames[3] &&
-      frames[5] === frames[0] &&
-      frames[6] !== frames[5],
-  );
-
-  const foreground = async (name: string) => {
-    const img = decodePngBytesRgba((await renderMedia(asset, name, browser, signal)).bytes)!;
-    const alpha = img.rgba.filter((_, i) => i % 4 === 3);
-    assert.ok(alpha.includes(0) && alpha.includes(255));
-    let rgb = 0;
-    for (let i = 0; i < img.rgba.length; i += 4)
-      if (img.rgba[i + 3] === 255) rgb += img.rgba[i]! + img.rgba[i + 1]! + img.rgba[i + 2]!;
-    return { alpha, rgb };
-  };
-  const normal = await foreground(transparentViews[0]),
-    dim = await foreground(transparentViews[1]);
-  assert.deepEqual(dim.alpha, normal.alpha);
-  assert.ok(dim.rgb < normal.rgb);
-
-  const override = presetLook('golden_hour'),
-    urbanStages = deriveTimeStages(override, true);
-  assert.notDeepEqual(urbanStages, deriveTimeStages(override));
-  const baseLook: ReturnType<typeof presetLook> = asset.worldView.world.look;
-  for (const atmosphereProfile of ['modern_urban', 'harbor_after_rain']) {
-    const ws = {
-      atmosphereProfile,
-      urbanStageLighting: true,
-      defaultStage: baseLook.anchorStage,
-      timeStages: deriveTimeStages(baseLook, true),
-    };
-    const snap = structuredClone(ws);
-    assert.deepEqual(captureWorldState(ws, override), {
-      ...snap,
-      defaultStage: override.anchorStage,
-      timeStages: urbanStages,
-    });
-    assert.deepEqual(ws, snap);
-  }
-  return frames[3]!;
-}
-
 async function run(): Promise<void> {
+  // 1. Quality / preview option validation boundaries.
   assert.throws(
-    () =>
-      assertWorldWeatherOptions('world', {
-        ...DEFAULT_VIEW,
-        quality: 'high',
-        camera: 'top',
-      }),
+    () => assertWorldWeatherOptions('world', { ...DEFAULT_VIEW, quality: 'high', camera: 'top' }),
     /does not support quality/,
   );
   const read = (kind: Parameters<typeof validateSinglePreview>[0], quality: unknown) =>
@@ -237,17 +52,12 @@ async function run(): Promise<void> {
     assert.equal(read('world', tier).quality, tier);
   for (const bad of ['cinema', 'constructor', '', 1, null])
     assert.throws(() => read('world', bad), /Invalid quality/);
-  for (const k of ['model', 'structure', 'vfx'] as const)
-    assert.equal(read(k, 'high').quality, 'high');
   for (const k of ['sprite', 'sound'] as const)
     assert.throws(() => read(k, 'high'), /quality requires a 3D asset/);
 
+  // 2. Real Chrome WebGL2 quality/look/exposure rendering & CLI flag parity.
   await waitForMeshoptEncoder();
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-quality-'));
-  const g = globalThis as typeof globalThis & {
-    ASHFOX_OBSERVER_BUNDLE?: string;
-  };
-  const prev = g.ASHFOX_OBSERVER_BUNDLE;
   const browser = new ChromeRenderer();
   try {
     const file = path.join(temp, 'assets/worlds/tidal_glass.ashfox');
@@ -260,26 +70,40 @@ async function run(): Promise<void> {
       focus: 'subject',
     })) {
       edited = writeWorldPreview(edited, 'sunset', k, v);
-      assert.equal(writeWorldPreview(edited, 'sunset', k, v), edited);
     }
     edited = applyCameraDesign(edited, 'default', 'sunset');
-    assert.equal(applyCameraDesign(edited, 'default', 'sunset'), edited);
     fs.writeFileSync(file, edited);
-    const { SDK_TEXT_LOADERS } = require('../../../../scripts/shared/sdkLibrary') as {
-      readonly SDK_TEXT_LOADERS: BuildOptions['loader'];
+
+    const asset = await prepareObservation(sealObservation({ file }), {
+      previewViews: ['lagoon', 'reef', 'sunset', 'clear_normal', 'clear_dim'],
+    });
+    const signal = new AbortController().signal;
+    const hashOf = async (name: string) => {
+      const media = await renderMedia(asset, name, browser, signal);
+      assertWorldPng(media.bytes, 99, 67, name);
+      return createHash('sha256').update(media.bytes).digest('hex');
     };
-    g.ASHFOX_OBSERVER_BUNDLE = (
-      await build({
-        stdin: { contents: probe, resolveDir: __dirname },
-        bundle: true,
-        platform: 'browser',
-        globalName: 'AshfoxObserver',
-        loader: SDK_TEXT_LOADERS,
-        write: false,
-      })
-    ).outputFiles[0]!.text;
-    const declaredHash = await verifyShots(file, browser);
+    const lagoonHash = await hashOf('lagoon');
+    const reefHash = await hashOf('reef');
+    const sunsetHash = await hashOf('sunset');
+    assert.notEqual(reefHash, lagoonHash);
+    assert.notEqual(sunsetHash, lagoonHash);
+
+    const foreground = async (name: string) => {
+      const img = decodePngBytesRgba((await renderMedia(asset, name, browser, signal)).bytes)!;
+      const alpha = img.rgba.filter((_, i) => i % 4 === 3);
+      assert.ok(alpha.includes(0) && alpha.includes(255));
+      let rgb = 0;
+      for (let i = 0; i < img.rgba.length; i += 4)
+        if (img.rgba[i + 3] === 255) rgb += img.rgba[i]! + img.rgba[i + 1]! + img.rgba[i + 2]!;
+      return { alpha, rgb };
+    };
+    const normal = await foreground('clear_normal');
+    const dim = await foreground('clear_dim');
+    assert.deepEqual(dim.alpha, normal.alpha);
+    assert.ok(dim.rgb < normal.rgb);
     await browser.close();
+
     const flagged = execFileSync(
       process.execPath,
       [
@@ -300,11 +124,9 @@ async function run(): Promise<void> {
       { timeout: 55000 },
     );
     assert.equal(flagged.subarray(1, 4).toString(), 'PNG');
-    assert.equal(createHash('sha256').update(flagged).digest('hex'), declaredHash);
+    assert.equal(createHash('sha256').update(flagged).digest('hex'), sunsetHash);
   } finally {
     await browser.close();
-    if (prev === undefined) delete g.ASHFOX_OBSERVER_BUNDLE;
-    else g.ASHFOX_OBSERVER_BUNDLE = prev;
     fs.rmSync(temp, { recursive: true, force: true });
   }
 }

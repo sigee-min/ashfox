@@ -93,7 +93,7 @@ export interface SoundDurationVectors {
  * (`1 / 48000`, `2399 / 48000`) stay untouched so Godot still exercises normalizing lossy
  * parsed decimals back to `float(frames) / rate`.
  */
-export const godotSoundVectors = (sound: SoundDurationVectors): SoundDurationVectors => {
+const godotSoundVectors = (sound: SoundDurationVectors): SoundDurationVectors => {
   const halfFrame = 0.5 / GAME_WIRE_LIMITS.soundSampleRate;
   return {
     ...sound,
@@ -229,7 +229,7 @@ export const checkNativeWire = (
   }
 };
 
-export const nativeFixtureCommand = (
+const nativeFixtureCommand = (
   command: string,
   args: string[],
   cwd: string,

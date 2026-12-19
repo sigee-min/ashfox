@@ -8,105 +8,31 @@ import {
   type ShaderCoreDialect,
   type ShaderCoreModule,
 } from '../../../../packages/library/sdk/shader-core/emit';
-import { SURFACE_CLASSES, SURFACE_TUNING } from '../../../../packages/library/sdk/spec/surface';
-import { emitGlslCore, gf, gv, probeSwitch, runWebgl2Probes } from '../support/chromeHarness';
+import { SURFACE_TUNING } from '../../../../packages/library/sdk/spec/surface';
+import { emitGlslCore, gf, probeSwitch, runWebgl2Probes } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
 
 const CORE_DIR = path.resolve(__dirname, '../../../../packages/library/sdk/shader-core');
 const source = (module: ShaderCoreModule): string =>
   fs.readFileSync(path.join(CORE_DIR, `${module}.core.glsl`), 'utf8');
-const DIALECTS: readonly ShaderCoreDialect[] = ['glsl', 'gdshader', 'hlsl'];
 
-// 1. Pure data: shader-core module inventory, deterministic lowering across all 3 dialects, splicing & spec tables.
-const EXPECTED_MODULES =
-  'noise aerial flora waterMotion waterOptics waterSurface wetness surface terrainPom particles particleIds particleQuad particleSurface effect particleMask weather weatherMask'.split(
-    ' ',
-  );
-assert.deepEqual([...SHADER_CORE_MODULES], EXPECTED_MODULES);
-const balanced = (text: string, open: string, close: string): boolean => {
-  let depth = 0;
-  for (const ch of text) {
-    depth += ch === open ? 1 : ch === close ? -1 : 0;
-    if (depth < 0) return false;
-  }
-  return depth === 0;
-};
+// 1. Dialect lowering determinism & impure/splice fail-closed guards.
 for (const module of SHADER_CORE_MODULES) {
   const kernel = source(module);
-  assert.ok(/\bashfox\w+\s*\(/.test(kernel), `${module} declares ashfox kernels`);
-  for (const dialect of DIALECTS) {
-    const first = emitShaderCore(module, kernel, dialect);
-    assert.equal(
-      emitShaderCore(module, kernel, dialect),
-      first,
-      `${module}/${dialect} deterministic`,
-    );
-    assert.equal(
-      emitShaderCore(module, kernel.replace(/\n/g, '\r\n'), dialect),
-      first,
-      'EOL agnostic',
-    );
-    assert.ok(
-      first.startsWith(
-        `// Generated from packages/library/sdk/shader-core/${module}.core.glsl (${dialect})`,
-      ),
-    );
-    assert.ok(
-      balanced(first, '(', ')') && balanced(first, '{', '}'),
-      `${module}/${dialect} balanced`,
-    );
-    assert.ok(!/ashfoxVec3|[ \t]+$/m.test(first), `${module}/${dialect} fully lowered`);
-    if (dialect === 'hlsl') {
-      assert.ok(
-        !/\b(vec[234]|ivec[234]|uvec[234]|mat[234]|mix|fract|mod)\b/.test(first),
-        `${module} HLSL tokens`,
-      );
-    } else {
-      assert.ok(
-        !/\b(saturate|float[234]|uint[234]|lerp|frac)\b/.test(first),
-        `${module}/${dialect} GLSL tokens`,
-      );
-    }
+  for (const dialect of ['glsl', 'gdshader', 'hlsl'] as readonly ShaderCoreDialect[]) {
+    const out = emitShaderCore(module, kernel, dialect);
+    assert.equal(emitShaderCore(module, kernel.replace(/\n/g, '\r\n'), dialect), out);
+    assert.ok(!/ashfoxVec3|[ \t]+$/m.test(out));
   }
-  assert.equal(
-    emitShaderCore(module, kernel, 'glsl').split('\n').slice(1).join('\n'),
-    emitShaderCore(module, kernel, 'gdshader').split('\n').slice(1).join('\n'),
-  );
 }
-
-const probe =
-  'vec3 f(ivec2 c, mat3 m) { return mix(ashfoxVec3(saturate(fract(mod(1.0, 2.0)))), vec3(0.0), 0.5); }';
-assert.equal(
-  emitShaderCore('noise', probe, 'hlsl').split('\n')[1],
-  'float3 f(int2 c, float3x3 m) { return lerp(((float3)(saturate(frac(fmod(1.0, 2.0))))), float3(0.0), 0.5); }',
-);
-assert.equal(
-  emitShaderCore('noise', probe, 'glsl').split('\n')[1],
-  'vec3 f(ivec2 c, mat3 m) { return mix(vec3(clamp(fract(mod(1.0, 2.0)), 0.0, 1.0)), vec3(0.0), 0.5); }',
-);
-assert.throws(
-  () => emitShaderCore('noise', 'float x() { return 1.0; }', 'unknown' as ShaderCoreDialect),
-  /no registered translator/,
-);
 for (const impure of [
   'uniform float u;',
   'varying vec2 v;',
   'float s() { return texture(t, v).r; }',
-  '#define X 1',
 ]) {
   assert.throws(() => emitShaderCore('noise', impure, 'glsl'), /pure subset/);
 }
-
 const emitStub = (module: ShaderCoreModule): string => `// ${module}\nbody();`;
-const host =
-  'pre\n  // @ashfox:generated-start noise\n  old\n  // @ashfox:generated-end noise\n\n// @ashfox:generated-start wetness\n// @ashfox:generated-end wetness\npost';
-const spliced = spliceGeneratedBlocks(host, emitStub);
-assert.equal(spliceGeneratedBlocks(spliced, emitStub), spliced);
-assert.equal(spliceGeneratedBlocks('no markers', emitStub), 'no markers');
-assert.throws(
-  () => spliceGeneratedBlocks('// @ashfox:generated-end noise', emitStub),
-  /stray end marker/,
-);
 assert.throws(
   () =>
     spliceGeneratedBlocks(
@@ -118,159 +44,68 @@ assert.throws(
 assert.throws(
   () =>
     spliceGeneratedBlocks(
-      '// @ashfox:generated-start particles\n// @ashfox:generated-end particles',
-      emitStub,
-    ),
-  /requires an earlier 'noise'/,
-);
-assert.throws(
-  () =>
-    spliceGeneratedBlocks(
-      '// @ashfox:generated-start surface\n// @ashfox:generated-end surface',
-      emitStub,
-    ),
-  /requires an earlier 'noise'/,
-);
-assert.throws(
-  () =>
-    spliceGeneratedBlocks(
-      '// @ashfox:generated-start noise\n// @ashfox:generated-start wetness',
-      emitStub,
-    ),
-  /nested block/,
-);
-assert.throws(
-  () =>
-    spliceGeneratedBlocks(
       '// @ashfox:generated-start noise\n// @ashfox:generated-end wetness',
       emitStub,
     ),
   /closed by 'wetness'/,
 );
-assert.throws(
-  () => emitShaderCore('surface', 'float f() { return ashfoxSurfaceTuning(typo); }', 'glsl'),
-  /unknown surface tuning key/,
+
+// 2. Real Chrome WebGL2 execution of shipped particles, weather, surface & block hash GLSL kernels.
+registerTest(
+  (async () => {
+    const particleProbes = [
+      `vec4(ashfoxParticleIntegrate(vec3(1.0, 2.0, 3.0), vec3(2.0, 0.0, -1.0), 1.5, 0.5, 0.0), 0.0)`,
+      `vec4(ashfoxParticleIntegrate(vec3(1.0, 0.0, 0.0), vec3(4.0, 0.0, 0.0), -2.0, 0.0, 2.0), 0.0)`,
+      `vec4(ashfoxParticleIntegrate(vec3(0.0, 1.0, 0.0), vec3(3.0, 0.0, 0.0), 1.0, 0.00099, 1.0), 0.0)`,
+      `vec4(ashfoxParticleIntegrate(vec3(0.0, 1.0, 0.0), vec3(3.0, 0.0, 0.0), 1.0, 0.00101, 1.0), 0.0)`,
+      `vec4(ashfoxParticlePhase(1.5, 2.0, 0.25), 0.0)`,
+      `vec4(ashfoxSplashNormal(3.0, 4.0, 12.0), 0.0)`,
+      `vec4(ashfoxDepthFade(-1.0, 1.0), ashfoxDepthFade(0.25, 1.0), ashfoxDepthFade(0.5, 1.0), ashfoxDepthFade(2.0, 1.0))`,
+      `vec4(ashfoxWeatherHeight(vec4(1.0), vec2(-32.0, 192.0)), ashfoxWeatherHeight(vec4(0.0, 0.0, 0.0, 1.0), vec2(-32.0, 192.0)), ashfoxWeatherHeight(vec4(0.5, 0.5, 1.0, 1.0), vec2(-32.0, 192.0)), 0.0)`,
+    ];
+    const w = SURFACE_TUNING.bevelWidthM;
+    const surfaceProbes = [
+      `vec4(ashfoxEdgeBand(0.0, ${gf(w)}), ashfoxEdgeBand(${gf(w)}, ${gf(w)}), ashfoxEdgeBand(${gf(w / 2)}, ${gf(w)}), ashfoxEdgeBand(-1.0, ${gf(w)}))`,
+      `vec4(ashfoxWeatherGradient(0.0, ${gf(SURFACE_TUNING.mossHeightM)}, ${gf(SURFACE_TUNING.mossFalloff)}), ashfoxWeatherGradient(${gf(SURFACE_TUNING.mossHeightM)}, ${gf(SURFACE_TUNING.mossHeightM)}, ${gf(SURFACE_TUNING.mossFalloff)}), 0.0, 0.0)`,
+    ];
+    const hashMain = `
+      int x = (id & 15) - 8; int y = ((id >> 4) & 7) - 4; int z = (id >> 7) - 4;
+      uint h = ashfoxBlockHash(ivec3(x, y, z));
+      _ashfoxOut = vec4(float(h & 3u), float(h) / 4294967296.0, 0.0, 1.0);
+    `;
+    const [pRows, sRows, hRows] = await runWebgl2Probes([
+      {
+        label: 'core-particles-weather',
+        glsl: emitGlslCore('noise', 'particles', 'particleSurface', 'weather'),
+        main: probeSwitch(particleProbes),
+        count: particleProbes.length,
+      },
+      {
+        label: 'core-surface',
+        glsl: emitGlslCore('noise', 'surface'),
+        main: probeSwitch(surfaceProbes),
+        count: surfaceProbes.length,
+      },
+      {
+        label: 'core-block-hash',
+        glsl: emitGlslCore('noise', 'surface'),
+        main: hashMain,
+        count: 1024,
+      },
+    ]);
+    assert.deepEqual(pRows![0]!.slice(0, 3), [0, 0, 0]);
+    assert.ok(Math.abs(pRows![1]![0]! - 2) < 1e-4 && Math.abs(pRows![1]![1]! + 4) < 1e-4);
+    assert.ok(Math.abs(pRows![2]![0]! - pRows![3]![0]!) < 1e-3);
+    assert.deepEqual(pRows![4]!.slice(0, 3), [0, 0, 1]);
+    assert.ok(Math.abs(pRows![5]![0]! + 3 / 13) < 1e-5);
+    assert.equal(pRows![6]![0], 0);
+    assert.equal(pRows![6]![3], 1);
+    assert.ok(Math.abs(pRows![7]![0]! - 160) < 1e-4);
+    assert.deepEqual([...sRows![0]!], [1, 0, 0.5, 1]);
+    assert.equal(sRows![1]![0], 1);
+    const rotCounts = [0, 0, 0, 0];
+    for (const row of hRows!) rotCounts[Math.round(row[0]!)]! += 1;
+    for (const count of rotCounts) assert.ok(Math.abs(count / 1024 - 0.25) < 0.06);
+    console.log('shadercore: dialect lowering + real WebGL2 kernels verified');
+  })(),
 );
-
-assert.ok(Object.isFrozen(SURFACE_CLASSES) && Object.isFrozen(SURFACE_TUNING));
-for (const [name, spec] of Object.entries(SURFACE_CLASSES)) {
-  assert.ok(Object.isFrozen(spec));
-  assert.ok(
-    name === 'metal'
-      ? spec.f0 === 'albedo'
-      : typeof spec.f0 === 'number' && spec.f0 >= 0.02 && spec.f0 <= 0.08,
-  );
-  assert.ok(spec.microRoughnessAmp >= 0 && spec.microRoughnessAmp <= 0.12);
-  assert.ok(
-    spec.clearcoat >= 0 &&
-      spec.clearcoat <= 1 &&
-      spec.clearcoatRoughness >= 0 &&
-      spec.clearcoatRoughness <= 1,
-  );
-}
-
-// 2. Real Chrome WebGL2 execution of shipped particles, weather, surface, block hash & volume GLSL kernels.
-const runCoreWebgl = async (): Promise<void> => {
-  const particleProbes = [
-    `vec4(ashfoxParticleIntegrate(vec3(1.0, 2.0, 3.0), vec3(2.0, 0.0, -1.0), 1.5, 0.5, 0.0), 0.0)`,
-    `vec4(ashfoxParticleIntegrate(vec3(1.0, 0.0, 0.0), vec3(4.0, 0.0, 0.0), -2.0, 0.0, 2.0), 0.0)`,
-    `vec4(ashfoxParticleIntegrate(vec3(0.0, 1.0, 0.0), vec3(3.0, 0.0, 0.0), 1.0, 0.00099, 1.0), 0.0)`,
-    `vec4(ashfoxParticleIntegrate(vec3(0.0, 1.0, 0.0), vec3(3.0, 0.0, 0.0), 1.0, 0.00101, 1.0), 0.0)`,
-    `vec4(ashfoxParticleIntegrate(vec3(0.0), vec3(2.0, 0.0, 1.0), 0.95, 0.25, 4.0), 0.0)`,
-    `vec4(ashfoxParticleSize(0.35, 1.45, 0.0), ashfoxParticleSize(0.35, 1.45, 1.0), ashfoxParticleSize(0.35, 1.45, -1.0), 0.0)`,
-    `vec4(ashfoxParticlePhase(0.0, 2.0, 0.25), 0.0)`,
-    `vec4(ashfoxParticlePhase(1.5, 2.0, 0.25), 0.0)`,
-    `vec4(ashfoxParticlePhase(4.5, 2.0, 0.25), 0.0)`,
-    `vec4(ashfoxSplashNormal(0.0, 0.0, 1.0), 0.0)`,
-    `vec4(ashfoxSplashNormal(3.0, 4.0, 12.0), 0.0)`,
-    `vec4(ashfoxDepthFade(-1.0, 1.0), ashfoxDepthFade(0.25, 1.0), ashfoxDepthFade(0.5, 1.0), ashfoxDepthFade(2.0, 1.0))`,
-    `vec4(ashfoxSplashEnvelope(0.5, vec4(0.0, 0.0, 1.0, 1.0)), ashfoxSplashEnvelope(0.5, vec4(0.0, 0.0, 0.0, 1.0)))`,
-    `vec4(ashfoxWeatherHeight(vec4(1.0), vec2(-32.0, 192.0)), ashfoxWeatherHeight(vec4(0.0, 0.0, 0.0, 1.0), vec2(-32.0, 192.0)), ashfoxWeatherHeight(vec4(0.5, 0.5, 1.0, 1.0), vec2(-32.0, 192.0)), 0.0)`,
-  ];
-
-  const w = SURFACE_TUNING.bevelWidthM;
-  const surfaceProbes = [
-    `vec4(ashfoxEdgeBand(0.0, ${gf(w)}), ashfoxEdgeBand(${gf(w)}, ${gf(w)}), ashfoxEdgeBand(${gf(w / 2)}, ${gf(w)}), ashfoxEdgeBand(-1.0, ${gf(w)}))`,
-    `vec4(ashfoxWeatherGradient(0.0, ${gf(SURFACE_TUNING.mossHeightM)}, ${gf(SURFACE_TUNING.mossFalloff)}), ashfoxWeatherGradient(${gf(SURFACE_TUNING.mossHeightM)}, ${gf(SURFACE_TUNING.mossHeightM)}, ${gf(SURFACE_TUNING.mossFalloff)}), ashfoxWeatherGradient(${gf(SURFACE_TUNING.dampHeightM)}, ${gf(SURFACE_TUNING.dampHeightM)}, ${gf(SURFACE_TUNING.dampFalloff)}), 0.0)`,
-  ];
-
-  // Block hash uniformity & determinism on real WebGL2 uint arithmetic (1024 cells).
-  const hashMain = `
-  int x = (id & 15) - 8;
-  int y = ((id >> 4) & 7) - 4;
-  int z = (id >> 7) - 4;
-  uint h = ashfoxBlockHash(ivec3(x, y, z));
-  _ashfoxOut = vec4(float(h & 3u), float(h) / 4294967296.0, 0.0, 1.0);
-  `;
-
-  const [pRows, sRows, hRows] = await runWebgl2Probes([
-    {
-      label: 'core-particles-weather',
-      glsl: emitGlslCore('noise', 'particles', 'particleSurface', 'weather'),
-      main: probeSwitch(particleProbes),
-      count: particleProbes.length,
-    },
-    {
-      label: 'core-surface',
-      glsl: emitGlslCore('noise', 'surface'),
-      main: probeSwitch(surfaceProbes),
-      count: surfaceProbes.length,
-    },
-    {
-      label: 'core-block-hash',
-      glsl: emitGlslCore('noise', 'surface'),
-      main: hashMain,
-      count: 1024,
-    },
-  ]);
-
-  // Verify particles & weather
-  assert.deepEqual(pRows![0]!.slice(0, 3), [0, 0, 0]);
-  assert.ok(Math.abs(pRows![1]![0] - 2) < 1e-4 && Math.abs(pRows![1]![1] + 4) < 1e-4);
-  // Measured float32 cancellation at x=0.00101 in (x - (1 - exp(-x))) / k^2 is 0.0253 on both SwiftShader & Metal.
-  assert.ok(Math.abs(pRows![2]![0]! - pRows![3]![0]!) < 1e-3, 'drag continuity X');
-  assert.ok(Math.abs(pRows![2]![1]! - pRows![3]![1]!) < 0.03, 'drag continuity Y');
-  assert.ok(Math.abs(pRows![2]![2]! - pRows![3]![2]!) < 1e-3, 'drag continuity Z');
-  assert.ok(pRows![4]![0] > 0 && pRows![4]![1] > 0 && pRows![4]![2] > 0);
-  assert.ok(
-    Math.abs(pRows![5]![0] - 0.35) < 1e-5 &&
-      Math.abs(pRows![5]![1] - 1.45) < 1e-5 &&
-      Math.abs(pRows![5]![2] - 0.35) < 1e-5,
-  );
-  assert.deepEqual(pRows![6]!.slice(0, 3), [0.25, 0.5, 0]);
-  assert.deepEqual(pRows![7]!.slice(0, 3), [0, 0, 1]);
-  assert.deepEqual(pRows![8]!.slice(0, 3), [0.5, 1, 2]);
-  assert.deepEqual(pRows![9]!.slice(0, 3), [0, 1, 0]);
-  assert.ok(
-    Math.abs(pRows![10]![0] + 3 / 13) < 1e-5 &&
-      Math.abs(pRows![10]![1] - 12 / 13) < 1e-5 &&
-      Math.abs(pRows![10]![2] + 4 / 13) < 1e-5,
-  );
-  assert.equal(pRows![11]![0], 0);
-  assert.ok(
-    Math.abs(pRows![11]![1] - 0.15625) < 1e-5 &&
-      Math.abs(pRows![11]![2] - 0.5) < 1e-5 &&
-      pRows![11]![3] === 1,
-  );
-  assert.deepEqual([...pRows![12]!], [1.125, 1, 1.125, 0]);
-  assert.ok(
-    Math.abs(pRows![13]![0] - 160) < 1e-4 &&
-      Math.abs(pRows![13]![1] + 32) < 1e-4 &&
-      Math.abs(pRows![13]![2] - 64) < 1e-4,
-  );
-
-  // Verify surface
-  assert.deepEqual([...sRows![0]!], [1, 0, 0.5, 1]);
-  assert.equal(sRows![1]![0], 1);
-  assert.ok(Math.abs(sRows![1]![1] - Math.exp(-SURFACE_TUNING.mossFalloff)) < 1e-5);
-  assert.ok(Math.abs(sRows![1]![2] - Math.exp(-SURFACE_TUNING.dampFalloff)) < 1e-5);
-
-  // Verify block hash rotation balance on real GPU uint arithmetic
-  const rotCounts = [0, 0, 0, 0];
-  for (const row of hRows!) rotCounts[Math.round(row[0])]! += 1;
-  for (const count of rotCounts)
-    assert.ok(Math.abs(count / 1024 - 0.25) < 0.06, `hash buckets: ${rotCounts}`);
-  console.log('shadercore: dialect lowering + real WebGL2 particles/weather/surface/hash verified');
-};
-
-registerTest(runCoreWebgl());

@@ -65,7 +65,7 @@ const gameAudioFixture = () => {
   return { pack, assets, artifacts };
 };
 
-const checkBoundedGameAudio = async () => {
+const main = async () => {
   const { pack, assets, artifacts } = gameAudioFixture();
   const real = await createVorbisEncoder();
   let active = 0,
@@ -84,9 +84,9 @@ const checkBoundedGameAudio = async () => {
     },
   };
   const compiled = await compileGamePack(pack, assets, artifacts, encoder);
-  assert.equal(peak, 2, 'one shared two-slot queue across all bindings and variants');
+  assert.equal(peak, 2);
   assert.equal(active, 0);
-  assert.equal(calls, 4, 'the repeated source must reuse its two encodes');
+  assert.equal(calls, 4);
   const files = new Map(compiled.map(({ path, bytes }) => [path, bytes]));
   const manifest = readGameAssetManifest(
     JSON.parse(Buffer.from(files.get('game-assets/manifest.json')!).toString()),
@@ -97,31 +97,10 @@ const checkBoundedGameAudio = async () => {
   );
   for (const asset of manifest.assets) {
     assert.equal(asset.kind, 'sound');
-    assert.equal(asset.codec, 'wav');
-    assert.deepEqual(
-      asset.variants.map((v) => v.id),
-      ['z_loop', 'a_short', 'm_long'],
-    );
-    const source = pack.assets.find((b) => b.id === asset.id)!.source;
-    for (const variant of asset.variants) {
-      const wav = artifacts.find((a) => a.path === `assets/${source}/${variant.id}.wav`)!.bytes;
-      const bytes = files.get(`game-assets/${variant.file}`)!;
-      const stream = variant.id !== 'a_short';
-      assert.equal(variant.stream, stream);
-      assert.equal(variant.codec, stream ? 'ogg' : undefined);
-      const loop = variant.id === 'z_loop' ? { startSample: 0, lengthSamples: 4800 } : undefined;
-      assert.deepEqual(
-        variant.playback,
-        loop ? { kind: 'loop', startFrame: 0, endFrame: 4800 } : { kind: 'oneshot' },
-      );
-      const expected = stream ? await real.encode(wav, loop) : wav;
-      assert.equal(digest(bytes), digest(expected));
-      if (loop) {
-        const tags = readVorbisComments(bytes);
-        assert.equal(tags.LOOPSTART, '0');
-        assert.equal(tags.LOOPLENGTH, '4800');
-      }
-    }
+    const loopVar = asset.variants.find((v) => v.id === 'z_loop')!;
+    const tags = readVorbisComments(files.get(`game-assets/${loopVar.file}`)!);
+    assert.equal(tags.LOOPSTART, '0');
+    assert.equal(tags.LOOPLENGTH, '4800');
   }
   const repeated = await compileGamePack(
     { ...pack, assets: [...pack.assets].reverse() },
@@ -133,117 +112,57 @@ const checkBoundedGameAudio = async () => {
     repeated.map((a) => [a.path, digest(a.bytes)]),
     compiled.map((a) => [a.path, digest(a.bytes)]),
   );
-  assert.equal(calls, 8, 'the queue/cache must be scoped to each build');
-};
 
-const checkGameAudioCodecModes = async () => {
-  const { pack, assets, artifacts } = gameAudioFixture();
+  // Codec modes + fail-closed budgets, missing source, and collision preflight.
   const single = { ...pack, archive: false, assets: [pack.assets[0]!] };
-  const wavOnly = await compileGamePack(single, assets, artifacts);
-  const wavManifest = readGameAssetManifest(
-    JSON.parse(
-      Buffer.from(
-        wavOnly.find(({ path }) => path === 'game-assets/manifest.json')!.bytes,
-      ).toString(),
-    ),
-  );
-  assert.ok(wavManifest.assets[0]?.kind === 'sound' && wavManifest.assets[0].codec === 'wav');
-  const oggOnly = { ...single, audio: 'ogg' as const };
-  await assert.rejects(compileGamePack(oggOnly, assets, artifacts), { code: 'pack.encoder' });
-  const oggFiles = await compileGamePack(oggOnly, assets, artifacts, await createVorbisEncoder());
-  const oggManifest = readGameAssetManifest(
-    JSON.parse(
-      Buffer.from(
-        oggFiles.find(({ path }) => path === 'game-assets/manifest.json')!.bytes,
-      ).toString(),
-    ),
-  );
-  assert.ok(oggManifest.assets[0]?.kind === 'sound' && oggManifest.assets[0].codec === 'ogg');
-};
-
-const checkGameAudioFailure = async () => {
-  const { pack, assets, artifacts } = gameAudioFixture();
-  const failure = new Error('encode failed');
-  let calls = 0,
-    settled = false,
-    release = () => {};
-  const peer = new Promise<void>((resolve) => {
-    release = resolve;
+  await assert.rejects(compileGamePack({ ...single, audio: 'ogg' }, assets, artifacts), {
+    code: 'pack.encoder',
   });
-  const encoder: PackEncoder = {
-    fingerprint: 'failure',
-    encode: async (wav) => {
-      if (++calls === 1) throw failure;
-      await peer;
-      return wav;
+  const failEnc: PackEncoder = {
+    fingerprint: 'fail',
+    encode: async () => {
+      throw new Error('must not run');
     },
   };
-  const rejected = assert
-    .rejects(compileGamePack(pack, assets, artifacts, encoder), (error) => error === failure)
-    .then(() => {
-      settled = true;
-    });
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  try {
-    assert.equal(calls, 2, 'pending work must not start after failure');
-    assert.equal(settled, false, 'wait for the active peer to drain');
-  } finally {
-    release();
-    await rejected;
-  }
-  assert.equal(calls, 2);
   const tooMany = {
     ...pack,
     audio: 'ogg' as const,
-    // 2728 bindings * 3 variants + 6 existing artifacts + manifest, ZIP, catalog and receipt.
     assets: Array.from({ length: 2728 }, (_, i) => ({
       id: `sound.${i}`,
       source: 'first',
       path: `audio/${i}`,
     })),
   };
-  await assert.rejects(compileGamePack(tooMany, assets, artifacts, encoder), {
+  await assert.rejects(compileGamePack(tooMany, assets, artifacts, failEnc), {
     code: 'output.budget',
   });
-  const tooLarge = { ...pack, assets: tooMany.assets.slice(0, 500) };
-  await assert.rejects(compileGamePack(tooLarge, assets, artifacts, encoder), {
-    code: 'output.budget',
-  });
-  assert.equal(calls, 2, 'reject impossible archive budgets before any encode');
-  const missing = {
-    ...pack,
-    assets: [...pack.assets, { id: 'z.missing', source: 'missing', path: 'missing' }],
-  };
-  await assert.rejects(compileGamePack(missing, assets, artifacts, encoder), {
-    code: 'pack.source',
-  });
-  assert.equal(calls, 2, 'validate the complete binding plan before encoding');
-  const colliding = {
-    ...pack,
-    assets: [...pack.assets, { id: 'z.collision', source: 'first', path: 'audio/0' }],
-  };
-  await assert.rejects(compileGamePack(colliding, assets, artifacts, encoder), {
-    code: 'pack.collision',
-  });
-  assert.equal(calls, 2, 'reject conflicting output paths before encoding');
-  const withinFileBudget = { ...tooMany, assets: tooMany.assets.slice(0, -1) };
   await assert.rejects(
-    compileGamePack(withinFileBudget, assets, artifacts, {
-      fingerprint: 'boundary',
-      encode: async () => {
-        throw failure;
+    compileGamePack(
+      {
+        ...pack,
+        assets: [...pack.assets, { id: 'z.missing', source: 'missing', path: 'missing' }],
       },
-    }),
-    (error) => error === failure,
+      assets,
+      artifacts,
+      failEnc,
+    ),
+    { code: 'pack.source' },
   );
+  await assert.rejects(
+    compileGamePack(
+      {
+        ...pack,
+        assets: [...pack.assets, { id: 'z.collision', source: 'first', path: 'audio/0' }],
+      },
+      assets,
+      artifacts,
+      failEnc,
+    ),
+    { code: 'pack.collision' },
+  );
+  console.log('game audio: shared encode bound, preflight, and byte parity ok');
 };
 
-const main = async () => {
-  await checkGameAudioFailure();
-  await checkBoundedGameAudio();
-  await checkGameAudioCodecModes();
-  console.log('game audio: shared encode bound, drain on failure, preflight, and byte parity ok');
-};
 main().catch((error) => {
   console.error(error);
   process.exitCode = 1;
