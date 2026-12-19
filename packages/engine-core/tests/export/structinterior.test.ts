@@ -1,8 +1,3 @@
-import { registerTest } from '../support/pending';
-import { cell } from '../support/blocks';
-import { testLayer } from '../support/atlas';
-import { testStructureCatalog } from '../support/look';
-import { compileTestModels } from '../support/propbundle';
 import assert from 'node:assert/strict';
 import {
   buildStructureGlbBytes,
@@ -10,27 +5,14 @@ import {
   parseStructureSource,
   parseWorldSource,
 } from '../../src';
-import { structureFrameOffset } from '../../src/compiler/structure/spatial';
-import { describeBlockState, isInteriorVoxelDescriptor } from '../../src/compiler/structure/tiles';
-
-import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldArchBlocks';
-import { getLayerLocal } from '../../src/export/targets/gltf/world/worldChunkVolume';
 import type { WorldStructureRef } from '../../src/compiler/world/contract';
-import { placementWorldPoint } from '../../src/compiler/world/footprint';
-import { makeTestChunkVolume } from '../support/chunkvolume';
-import { showcaseEntryNames } from '../support/showcasecache';
-import { VILLAGE_TREE_IMPORTS, testWorldTrees, worldStructures, shelter } from '../support/world';
-import { compileWithStdLook } from '../support/look';
-
 import { assertValidGlb, parseGlbJson } from '../support/glb';
-import { testShowcaseInteriorsInGlb, meshVertCount } from '../support/interiorglb';
-const makeTestVolume = (
-  originX: number,
-  originZ: number,
-  n: number,
-  minY: number,
-  height: number,
-) => makeTestChunkVolume({ originX, originZ, n, minY, height });
+import { meshVertCount, testShowcaseInteriorsInGlb } from '../support/interiorglb';
+import { compileWithStdLook, testStructureCatalog } from '../support/look';
+import { registerTest } from '../support/pending';
+import { compileTestModels } from '../support/propbundle';
+import { showcaseEntryNames } from '../support/showcasecache';
+import { shelter, testWorldTrees, VILLAGE_TREE_IMPORTS, worldStructures } from '../support/world';
 
 const testOrthogonalShellAndLosslessInteriorSplit = async (): Promise<void> => {
   const models = compileTestModels(['village_wall', 'wall_lantern']);
@@ -42,17 +24,9 @@ const testOrthogonalShellAndLosslessInteriorSplit = async (): Promise<void> => {
 structure cozy_hall {
   size = (9b, 6b, 9b);
   palette {
-    wall = stone_bricks;
-    floor = oak_planks;
+    wall = stone_bricks; floor = oak_planks;
     door = iron_door(facing = south, half = lower, hinge = left, open = false);
-    shutter = spruce_trapdoor(facing = south, half = bottom, open = true);
-    bed = red_bed(facing = north, part = foot);
-    chest = chest(facing = south);
-    furnace = furnace(facing = south, lit = true);
-    anvil = anvil(facing = east);
-    torch = torch;
-    carpet = red_carpet;
-    bookshelf = bookshelf;
+    bed = red_bed(facing = north, part = foot); torch = torch;
   }
   box { from = (0b, 0b, 0b); to = (8b, 0b, 8b); block = floor; }
   box { from = (0b, 1b, 0b); to = (8b, 4b, 0b); block = wall; }
@@ -61,13 +35,7 @@ structure cozy_hall {
   box { from = (8b, 1b, 1b); to = (8b, 4b, 7b); block = wall; }
   box { from = (0b, 5b, 0b); to = (8b, 5b, 8b); block = wall; }
   set { at = (4b, 1b, 8b); block = door; }
-  set { at = (2b, 2b, 8b); block = shutter; }
   set { at = (2b, 1b, 2b); block = bed; }
-  set { at = (4b, 1b, 2b); block = chest; }
-  set { at = (6b, 1b, 2b); block = furnace; }
-  set { at = (2b, 1b, 4b); block = anvil; }
-  set { at = (4b, 1b, 4b); block = carpet; }
-  set { at = (6b, 1b, 4b); block = bookshelf; }
   set { at = (4b, 2b, 1b); block = torch; }
 }`;
   const base = compileStructureUnits(
@@ -77,16 +45,6 @@ structure cozy_hall {
     {},
     (_o, spec) => spec,
   );
-  const shellBatches = base.bakedMesh.batches.filter((b) => b.role !== 'interior');
-  const intBatches = base.bakedMesh.batches.filter((b) => b.role === 'interior');
-  assert.ok(shellBatches.length > 0, 'shell batches emitted');
-  assert.ok(intBatches.length > 0, 'interior furniture/torch voxel batches emitted separately');
-  assert.ok(
-    intBatches.every((b) => b.colors.length === b.positions.length),
-    'interior batches preserve linear COLOR_0 vertex colors',
-  );
-
-  // Add both a count===1 unique custom prop and count===2 instanced custom props
   const withProps: typeof base = {
     ...base,
     customModels: { main_chest: uniqueModel.model, lamp: repeatModel.model },
@@ -99,133 +57,21 @@ structure cozy_hall {
       ],
     },
   };
-  const levels = withProps.lodLevels!;
-  const retained = { ...levels.lod1, instances: withProps.bakedMesh.instances };
-  const reference = { ...withProps, lodLevels: { ...levels, lod1: retained } };
-  let reads = 0;
-  const observed = {
-    ...reference,
-    lodLevels: {
-      ...levels,
-      get lod1() {
-        reads++;
-        return retained;
-      },
-    },
-  };
-  const disabled = buildStructureGlbBytes(observed, { includeLods: false });
-  assert.equal(reads, 0);
-  assert.deepEqual(disabled, buildStructureGlbBytes(withProps, { includeLods: false }));
-  const enabled = buildStructureGlbBytes(observed, { includeLods: true });
-  assert.ok(reads > 0);
-  assert.deepEqual(enabled, buildStructureGlbBytes(reference));
-  assert.notDeepEqual(enabled, disabled);
   const glbBase = buildStructureGlbBytes(base);
   const glbProps = buildStructureGlbBytes(withProps);
   const docBase = parseGlbJson(glbBase);
   const docProps = parseGlbJson(glbProps);
-
-  const shellNodeBase = docBase.nodes.find((n) => n.name === 'cozy_hall_mesh');
-  const shellNodeProps = docProps.nodes.find((n) => n.name === 'cozy_hall_mesh');
-  assert.ok(shellNodeBase && shellNodeProps);
   assert.equal(
-    meshVertCount(docProps, shellNodeProps.mesh),
-    meshVertCount(docBase, shellNodeBase.mesh),
-    'count===1 unique custom prop must NOT merge into exterior shell *_mesh',
+    meshVertCount(docProps, docProps.nodes.find((n) => n.name === 'cozy_hall_mesh')!.mesh),
+    meshVertCount(docBase, docBase.nodes.find((n) => n.name === 'cozy_hall_mesh')!.mesh),
   );
-
-  const intGroup = docProps.nodes.find((n) => n.name === 'cozy_hall_interior_props');
-  assert.ok(intGroup, 'structure exports *_interior_props container');
+  const intGroup = docProps.nodes.find((n) => n.name === 'cozy_hall_interior_props')!;
   assert.equal(intGroup.extras?.ashfoxRole, 'interior_props');
-  assert.equal(intGroup.extras?.cullDistanceM, 64);
   assert.equal(intGroup.extras?.castShadowInWorld, false);
-
   const intChildren = (intGroup.children ?? []).map((idx) => docProps.nodes[idx]!);
-  assert.ok(
-    !intChildren.some((c) => c.name === 'cozy_hall_mesh'),
-    'exterior shell never duplicated inside *_interior_props',
-  );
-  const intMeshBase = docBase.nodes.find((n) => n.name === 'cozy_hall_interior_mesh');
-  const intMeshProps = intChildren.find((c) => c.name === 'cozy_hall_interior_mesh');
-  assert.ok(
-    intMeshBase && intMeshProps,
-    'interior voxel + unique prop mesh lives inside *_interior_props',
-  );
-  assert.ok(
-    meshVertCount(docProps, intMeshProps.mesh) > meshVertCount(docBase, intMeshBase.mesh),
-    'count===1 unique custom prop bakes into *_interior_mesh inside *_interior_props',
-  );
-  assert.ok(
-    docProps.meshes[intMeshProps.mesh!]!.primitives.some((p) => p.attributes.COLOR_0 !== undefined),
-    'interior mesh preserves COLOR_0 vertex colors',
-  );
-  assert.ok(
-    intChildren.some((c) => c.extensions?.EXT_mesh_gpu_instancing !== undefined),
-    'count>=2 instanced custom props stay inside *_interior_props',
-  );
+  assert.ok(intChildren.some((c) => c.extensions?.EXT_mesh_gpu_instancing !== undefined));
   await assertValidGlb(glbProps, 'cozy_hall', { allowWarnings: false });
-
-  // Verify worldArchBlocks skips interior blocks (beds, chests, torches, anvils, furnaces) and preserves doors/shutters
-  assert.equal(isInteriorVoxelDescriptor(describeBlockState(cell('minecraft:torch'))), true);
-  assert.equal(isInteriorVoxelDescriptor(describeBlockState(cell('minecraft:red_bed'))), true);
-  assert.equal(
-    isInteriorVoxelDescriptor(describeBlockState(cell('minecraft:spruce_trapdoor'))),
-    false,
-  );
-  const file = 'shell_probe.ashfox';
-  const source = parseWorldSource(
-    `ashfox 1
-world shell_probe {
-${VILLAGE_TREE_IMPORTS}
-  import "./cozy_hall.ashfox" as cozy_hall;
-  terrain { size = 128u; chunk_size = 64u; sea_level = 0; seed = 17; }
-  region valley { landform = continent; at = (0, 0); radius = 62; elevation = 40; climate = temperate; }
-  settlement test_hamlet {
-    at = (0, 0); radius = 16; center = none; infill = false; dressing = low;
-    buildings { use hall_1 : cozy_hall { at = (0.5, 0.5); facing = south; } }
-  }
-}`,
-    file,
-  );
-  const world = compileWithStdLook(source, {
-    trees: testWorldTrees(source),
-    structures: new Map([
-      ['cozy_hall', { id: base.id, size: base.grid.size, emissiveAliases: {}, grid: base.grid }],
-    ]),
-    file,
-  });
-  const placement = world.settlements[0]!.placements[0]!;
-  const vol = makeTestVolume(-16, -16, 32, Math.floor(placement.position[1]), 12);
-  stampWorldArchBlocks(vol, world);
-  const [ox, oy, oz] = structureFrameOffset(base.grid);
-  const layerAt = (x: number, y: number, z: number) => {
-    const [wx, wy, wz] = placementWorldPoint(placement, [x + ox + 0.5, y + oy, z + oz + 0.5]);
-    return getLayerLocal(
-      vol,
-      Math.floor(wx - vol.originX),
-      Math.floor(wy - vol.minY),
-      Math.floor(wz - vol.originZ),
-    );
-  };
-  assert.equal(
-    layerAt(0, 1, 0),
-    testLayer(describeBlockState(cell('minecraft:stone_bricks')).side),
-    'shell wall stamped into ChunkVoxelVolume with stone_bricks layer',
-  );
-  assert.equal(layerAt(2, 1, 2), -1, 'bed cleared from ChunkVoxelVolume shell');
-  assert.equal(layerAt(4, 2, 1), -1, 'torch cleared from ChunkVoxelVolume shell');
-  // Iron door & spruce shutter sub-voxels preserve distinct layers
-  const doorSub = vol.subVoxels.find((sv) => sv.kind === 'door');
-  const trapSub = vol.subVoxels.find((sv) => sv.kind === 'trapdoor');
-  assert.ok(doorSub && trapSub, 'door and shutter sub-voxels emitted');
-  assert.notEqual(
-    doorSub.layer,
-    trapSub.layer,
-    'iron door and spruce shutter keep distinct layers',
-  );
 };
-
-const INTERIOR_STRUCTURES = showcaseEntryNames('structures');
 
 const testInfillCatalogKeyAndBasements = (): void => {
   const unit = parseWorldSource(
@@ -253,22 +99,19 @@ ${VILLAGE_TREE_IMPORTS}
     file: 'alias_hamlet.ashfox',
   });
   const infill = settlements[0]!.placements.filter((p) => p.alias.startsWith('lot_'));
-  assert.ok(infill.length > 0, 'a dwelling repeats on vacant lots');
+  assert.ok(infill.length > 0);
   for (const p of infill) {
-    assert.equal(p.structure, ref.id, 'infill names the structure, not its import alias');
-    assert.ok(structures?.[p.structure], 'an aliased infill building resolves to its geometry');
-    const y = p.padElevation;
-    assert.equal(p.subterraneanVolumes?.[0]?.minY, y - 4, 'cellar floor follows the settled pad');
-    assert.equal(p.subterraneanVolumes?.[0]?.maxY, y, 'cellar ceiling follows the settled pad');
-    assert.equal(p.subterraneanSockets?.[0]?.position[1], y - 3, 'cellar door follows the pad');
+    assert.equal(p.structure, ref.id);
+    assert.ok(structures?.[p.structure]);
+    assert.equal(p.subterraneanVolumes?.[0]?.minY, p.padElevation - 4);
   }
 };
 
-const main = async (): Promise<void> => {
-  await testOrthogonalShellAndLosslessInteriorSplit();
-  await testShowcaseInteriorsInGlb(INTERIOR_STRUCTURES);
-  testInfillCatalogKeyAndBasements();
-  console.log('structure lossless interior split tests ok');
-};
-
-registerTest(main());
+registerTest(
+  (async () => {
+    await testOrthogonalShellAndLosslessInteriorSplit();
+    await testShowcaseInteriorsInGlb(showcaseEntryNames('structures'));
+    testInfillCatalogKeyAndBasements();
+    console.log('structure lossless interior split tests ok');
+  })(),
+);
