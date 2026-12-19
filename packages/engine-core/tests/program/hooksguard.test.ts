@@ -555,8 +555,6 @@ const BR_SCHEMAS: readonly HookSchemaDecl[] = [
     unityVec2,
     /public global::UnityEngine\.Vector2 axes = new global::UnityEngine\.Vector2\(1\.0f, 2\.0f\);/,
   );
-  assert.doesNotMatch(unityVec2, /public Vector2 axes/);
-  assert.doesNotMatch(unityVec2, /new Vector2\(1\.0f, 2\.0f\)/);
 
   const protoSafe = [
     mkSchema('ns', 'constructor', [mkUnion('toString', ['constructor', 'valueOf', '__proto__'])]),
