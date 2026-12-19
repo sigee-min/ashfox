@@ -21,8 +21,15 @@ export interface WaterGridBounds {
   readonly maxZ: number;
 }
 
+type PositionAttr = THREE.BufferAttribute | THREE.InterleavedBufferAttribute;
+
 interface MeshStamp {
   readonly geometry: THREE.BufferGeometry;
+  readonly pos: PositionAttr | null;
+  readonly posData: THREE.InterleavedBuffer | null;
+  readonly posVersion: number;
+  readonly index: THREE.BufferAttribute | null;
+  readonly indexVersion: number;
   readonly matrix: THREE.Matrix4;
   readonly cells: Int32Array;
   readonly ys: Float32Array;
@@ -149,8 +156,22 @@ export function buildWaterElevationGrid(
   return { grid: skirtY > -Infinity ? { ...grid, skirtY } : grid };
 }
 
-const stampValid = (hit: MeshStamp | undefined, m: THREE.Mesh): hit is MeshStamp =>
-  Boolean(hit && hit.geometry === m.geometry && hit.matrix.equals(m.matrixWorld));
+const isInterleaved = (pos: PositionAttr | null): pos is THREE.InterleavedBufferAttribute =>
+  Boolean(pos && 'isInterleavedBufferAttribute' in pos && pos.isInterleavedBufferAttribute);
+
+const stampValid = (hit: MeshStamp | undefined, m: THREE.Mesh): hit is MeshStamp => {
+  if (!hit || hit.geometry !== m.geometry || !hit.matrix.equals(m.matrixWorld)) return false;
+  const pos = m.geometry?.getAttribute('position') ?? null;
+  const interleaved = isInterleaved(pos);
+  const index = m.geometry?.index ?? null;
+  return (
+    hit.pos === pos &&
+    hit.posData === (interleaved ? pos.data : null) &&
+    hit.posVersion === (!pos ? -1 : interleaved ? pos.data.version : pos.version) &&
+    hit.index === index &&
+    hit.indexVersion === (index?.version ?? -1)
+  );
+};
 
 export function createAshfoxUnderwaterController(
   waterTuning: WaterTuningSpec = WORLD_WATER_TUNING,
@@ -220,8 +241,16 @@ export function createAshfoxUnderwaterController(
             scratch!.wetMask[c] = 0;
             scratch!.maxWaterY[c] = -Infinity;
           }
+          const pos = m.geometry?.getAttribute('position') ?? null;
+          const interleaved = isInterleaved(pos);
+          const index = m.geometry?.index ?? null;
           stamp = {
             geometry: m.geometry,
+            pos,
+            posData: interleaved ? pos.data : null,
+            posVersion: !pos ? -1 : interleaved ? pos.data.version : pos.version,
+            index,
+            indexVersion: index?.version ?? -1,
             matrix: m.matrixWorld.clone(),
             cells,
             ys,
