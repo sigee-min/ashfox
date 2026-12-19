@@ -54,7 +54,10 @@ export async function run() {
   const ui = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(50, 50, 50) }));
   ui.position.set(0, 0.5, 2); ui.userData.ashfoxUi = true;
   const uiGroup = new THREE.Group(); uiGroup.add(ui);
-  scene.add(box, uiGroup);
+  const hiddenUi = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshBasicMaterial({ color: new THREE.Color(0, 50, 0) }));
+  hiddenUi.position.set(0, 0.5, 2.5); hiddenUi.userData.ashfoxUi = true;
+  const hiddenGroup = new THREE.Group(); hiddenGroup.visible = false; hiddenGroup.add(hiddenUi);
+  scene.add(box, uiGroup, hiddenGroup);
   graph.render(scene, cam, { autoExposure: true, taa: true, dtSeconds: 0.5, cameraCut: true, worldKey: 'w1' });
   const uiPx = new Uint8Array(4); gl.readPixels(16, 12, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, uiPx);
   const darkEv = graph.readExposureState()?.adaptedEv ?? NaN;
@@ -127,9 +130,28 @@ export async function run() {
   graph.render(svScene, cam, { producers: svProducers as never, passes: { gtao: false, ssr: false, bloom: false, agx: false }, taa: true, cameraCut: true });
   const svTaa = new Uint8Array(4); gl.readPixels(16, 12, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, svTaa);
   shaftTex.dispose(); shaftRt.dispose();
+  (box.material as THREE.MeshBasicMaterial).color.setRGB(0.2, 0.1, 0.05);
+  const mGraph = new AshfoxPostGraph(renderer, 'mobile');
+  const mCalls: [boolean, boolean, boolean, boolean][] = [];
+  renderer.render = (sc, cm) => { mCalls.push([!renderer.getRenderTarget(), renderer.toneMapping === THREE.NeutralToneMapping, renderer.toneMappingExposure === 1, renderer.autoClear]); return origRender(sc, cm); };
+  mGraph.render(scene, cam, { exposureEv: 0, autoExposure: true, taa: true });
+  renderer.render = origRender;
+  const mRead = (x: number, y: number) => { const p = new Uint8Array(4); gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, p); return [...p]; };
+  const mSnap = () => [renderer.toneMapping === THREE.NeutralToneMapping, renderer.toneMappingExposure === 1, renderer.autoClear, !renderer.getRenderTarget(), box.visible, uiGroup.visible, ui.visible, !hiddenGroup.visible];
+  const mUiPx = mRead(16, 12), mScenePx = mRead(2, 2), mOk = mSnap(), mSt = mGraph.getStats();
+  uiGroup.visible = false;
+  mGraph.render(scene, cam, { exposureEv: 0, autoExposure: true, taa: true });
+  const mHiddenPx = mRead(16, 12), mSceneNoUiPx = mRead(2, 2);
+  uiGroup.visible = true;
+  let mFailThrew = false, mFailCalls = 0;
+  renderer.render = () => { mFailCalls += 1; throw new Error('scene fail'); };
+  try { mGraph.render(scene, cam, { exposureEv: 0 }); } catch { mFailThrew = true; }
+  renderer.render = origRender;
+  const mob = [mUiPx, mScenePx, mHiddenPx, mSceneNoUiPx, mCalls, mOk, [mFailThrew, mFailCalls, ...mSnap()], [mSt.tier, mSt.transientBytes, mSt.temporalBytes, mSt.targetAllocations, mSt.passesExecuted, mSt.exposureMode, mSt.exposureEv, mSt.taaActive]];
+  mGraph.dispose();
   const glErr = gl.getError();
   graph.dispose(); renderer.dispose();
-  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsAutoClearAfter, shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa] };
+  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsAutoClearAfter, shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob };
 }
 `;
 
@@ -152,6 +174,16 @@ const runSkyWebgl = async (): Promise<void> => {
     shaftCompositeCalls: number;
     svNoTaa: number[];
     svTaa: number[];
+    mob: [
+      number[],
+      number[],
+      number[],
+      number[],
+      boolean[][],
+      boolean[],
+      (boolean | number)[],
+      (string | number | boolean)[],
+    ];
   }>(BROWSER_SKY, undefined, path.resolve(__dirname, '../support'));
   assert.equal(r.glErr, 0, 'zero WebGL2 errors during direct sky + post camera optics');
   for (const [mode, px] of Object.entries(r.skyPixels)) {
@@ -187,6 +219,23 @@ const runSkyWebgl = async (): Promise<void> => {
     r.shaftCompositeCalls === 0 && r.svNoTaa[1]! > 200 && r.svTaa[1]! > 200,
     `direct half-res shaft sampling: calls=${r.shaftCompositeCalls} noTaa=${r.svNoTaa} taa=${r.svTaa}`,
   );
+  const [mUiPx, mScenePx, mHiddenPx, mSceneNoUiPx, mCalls, mOk, mFail, mSt] = r.mob;
+  const ok = Array<boolean>(8).fill(true);
+  assert.ok(mUiPx[0]! > 240 && mUiPx[1]! > 240 && mUiPx[2]! > 240, `mobile ui ${mUiPx}`);
+  assert.deepEqual(
+    { calls: mCalls, hidden: mHiddenPx, scene: mScenePx, st: mSt },
+    {
+      calls: [
+        [false, false, true, true],
+        [true, false, true, true],
+        [true, true, true, false],
+      ],
+      hidden: mSceneNoUiPx,
+      scene: mSceneNoUiPx,
+      st: ['mobile', 0, 0, 1, 2, 'manual', 0, false],
+    },
+  );
+  assert.deepEqual([mOk, mFail], [ok, [true, 1, ...ok]], 'mobile success/fail state & visibility');
   console.log('worldpostfx: quality specs + direct WebGL2 sky + auto-exposure/TAA verified');
 };
 
