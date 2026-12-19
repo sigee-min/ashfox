@@ -55,7 +55,7 @@
         public static Dictionary<string, AshfoxCrowdClip> ParseBatClipsJson(string batJson)
         {
             if (string.IsNullOrEmpty(batJson) || !(new AshfoxWorldWire.JsonCursor(batJson).ReadDocument() is Dictionary<string, object> meta)
-                || !meta.TryGetValue("schemaVersion", out object version) || !Equals(version, @BAT_VERSION@d))
+                || !meta.TryGetValue("schemaVersion", out object version) || !Equals(version, AshfoxGameWire.Limit("crowdBatVersion")))
                 throw new FormatException("Unsupported crowd BAT schemaVersion");
             return ReadCrowdClips(meta);
         }

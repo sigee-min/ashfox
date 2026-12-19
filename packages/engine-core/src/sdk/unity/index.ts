@@ -6,7 +6,6 @@ import { WEATHERING_CLASSES } from '../../../../library/sdk/spec/surface';
 import { environment } from '../../../../library/sdk/spec/ambient';
 import { WORLD_POINT_LIGHT, worldLightFixtures } from '../../../../library/sdk/spec/lightFixtures';
 import { ambienceModels, ambientModels } from './ambient';
-import { GAME_WIRE_LIMITS } from '../gameManifest';
 import { foliageSampler } from '../../../../library/sdk/spec/foliage';
 import {
   resolveSdkMajor,
@@ -195,7 +194,6 @@ const composeUnityRuntime = (
     readSdkCoreFile('unity', 'AssetInstances.cs'),
   ]
     .join('\n')
-    .replace('@BAT_VERSION@', String(GAME_WIRE_LIMITS.crowdBatVersion))
     .replace(
       '// @ashfox:life-models',
       () =>

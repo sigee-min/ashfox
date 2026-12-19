@@ -8,8 +8,8 @@ export const TIME_EPSILON = 1e-6;
 
 // SDKs upload the BAT as one 2D texture (joints across, frames down), so neither axis may exceed
 // the common GPU texture limit. The byte budget bounds the sidecar independently of its shape.
-export const MAX_CROWD_BAT_AXIS_TEXELS = GAME_WIRE_LIMITS.crowdBatMaxAxis;
-export const MAX_CROWD_BAT_BYTES = GAME_WIRE_LIMITS.crowdBatMaxBytes;
+const MAX_CROWD_BAT_AXIS_TEXELS = GAME_WIRE_LIMITS.crowdBatMaxAxis;
+const MAX_CROWD_BAT_BYTES = GAME_WIRE_LIMITS.crowdBatMaxBytes;
 
 interface CrowdBatClipRows {
   readonly clip: AnimationClip;
