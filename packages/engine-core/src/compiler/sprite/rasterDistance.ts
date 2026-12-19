@@ -1,5 +1,5 @@
 import { clamp01, smoothstep01 } from '@ashfox/internal-contracts';
-import { MAX_PART_SCALE, type MirrorMode } from '../../project/sprite/contract';
+import { MAX_PART_SCALE, type MirrorMode, type Point } from '../../project/sprite/contract';
 import type { ShapeSpec } from '../../textures/shape/contract';
 import { withClipField, type SdfSample } from '../../textures/shape/sdf';
 import { badgeHalfExtents } from '../../textures/shape/sdfBadge';
@@ -17,6 +17,18 @@ const COVERAGE_SLOPE = 4;
 const RETAINED_SDF_CUTOFF = 0.5 / COVERAGE_SLOPE;
 const GRADIENT_PROBE_OFFSET = 0.5;
 const CLIP_FIELD_MARGIN = Math.ceil(GRADIENT_PROBE_OFFSET * MAX_PART_SCALE) + 1;
+export const CONTACT_SHADOW_BAND = 3;
+
+export const expandContactBounds = (
+  [x0, y0, x1, y1]: Bounds,
+  [lx, ly]: Point,
+  basePad = 0,
+): Bounds => [
+  x0 - Math.max(basePad, CONTACT_SHADOW_BAND - Math.min(0, lx)),
+  y0 - Math.max(basePad, CONTACT_SHADOW_BAND - Math.min(0, ly)),
+  x1 + Math.max(basePad, CONTACT_SHADOW_BAND + Math.max(0, lx)),
+  y1 + Math.max(basePad, CONTACT_SHADOW_BAND + Math.max(0, ly)),
+];
 
 export interface SdfScratchState {
   readonly sdf: Float32Array;

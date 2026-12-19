@@ -33,7 +33,9 @@ import {
   type TelemetryDraft,
 } from './contract';
 import {
+  CONTACT_SHADOW_BAND,
   createSdfScratch,
+  expandContactBounds,
   rasterizeFullCanvasSdf,
   rasterizeSdfLayer,
   regionHalfThickness,
@@ -658,7 +660,14 @@ const shadeContact = (
   }
   if (!overlaps) return;
   const stepLen = Math.hypot(lx, ly);
-  const [wx0, wy0, wx1, wy1] = clampBounds(left - 3, top - 3, right + 3, bottom + 3, width, height);
+  const [wx0, wy0, wx1, wy1] = clampBounds(
+    left - CONTACT_SHADOW_BAND,
+    top - CONTACT_SHADOW_BAND,
+    right + CONTACT_SHADOW_BAND,
+    bottom + CONTACT_SHADOW_BAND,
+    width,
+    height,
+  );
   for (let y = wy0; y < wy1; y += 1) {
     const row = y * width;
     for (let x = wx0; x < wx1; x += 1) {
@@ -667,10 +676,12 @@ const shadeContact = (
       const recA = receiver[i * 4 + 3]! / 255;
       const ux = x + lx;
       const uy = y + ly;
-      if (d < 0 || d >= 3 || recA <= 0 || !inBounds(ux, uy, width, height)) continue;
+      if (d < 0 || d >= CONTACT_SHADOW_BAND || recA <= 0 || !inBounds(ux, uy, width, height)) {
+        continue;
+      }
       const align = clamp01((d - sdf[uy * width + ux]!) / stepLen);
       if (align <= 1e-3) continue;
-      const vis = 1 - 0.36 * alpha * recA * align * Math.pow(1 - d / 3, 1.5);
+      const vis = 1 - 0.36 * alpha * recA * align * Math.pow(1 - d / CONTACT_SHADOW_BAND, 1.5);
       const o = i * 4;
       for (let k = 0; k < canvases.length; k += 1) {
         const c = canvases[k]!;
@@ -689,6 +700,7 @@ const rasterizeShapeOrPart = (
   layer: Extract<SpriteLayer, { readonly op: 'shape' | 'part' }>,
   clipField: Float32Array | null,
   retainSdf: boolean,
+  contactLight: Point | null,
 ): SdfRegionResult => {
   const feather = layer.feather ?? 0;
   const isShape = layer.op === 'shape';
@@ -699,8 +711,10 @@ const rasterizeShapeOrPart = (
     bounds = shapeBounds(layer.shape, geo.width, geo.height, layer.mirror, feather);
   } else {
     const pad = SDF_EDGE_BAND + feather;
-    const [l, t, r, b] = maskCanvasBounds(mask!, layer.at[0], layer.at[1], scale);
-    bounds = [l - pad, t - pad, r + pad, b + pad];
+    const raw = maskCanvasBounds(mask!, layer.at[0], layer.at[1], scale);
+    bounds = contactLight
+      ? expandContactBounds(raw, contactLight, pad)
+      : [raw[0] - pad, raw[1] - pad, raw[2] + pad, raw[3] + pad];
   }
   return rasterizeSdfLayer(
     geo.scratch,
@@ -749,6 +763,12 @@ const applyPaintLayer = (
   const isFull = layer.op === 'fill' || layer.op === 'pattern';
   const isPattern = layer.op === 'pattern';
   const inset = isPattern ? (layer.inset ?? 0) : 0;
+  const contactLight =
+    !isFull && idx > 0
+      ? 'light' in layer.shade
+        ? LIGHTS[layer.shade.light]
+        : geo.defaultLight
+      : null;
   const region = isFull
     ? rasterizeFullCanvasSdf(
         geo.scratch,
@@ -759,16 +779,9 @@ const applyPaintLayer = (
         !isPattern && retainSdf,
         beginClipLayer(geo.telemetry, clipField, inset),
       )
-    : rasterizeShapeOrPart(geo, layer, clipField, retainSdf);
-  if (!isFull && idx > 0) {
-    shadeContact(
-      canvases,
-      geo.width,
-      geo.height,
-      region,
-      layer.alpha ?? 1,
-      'light' in layer.shade ? LIGHTS[layer.shade.light] : geo.defaultLight,
-    );
+    : rasterizeShapeOrPart(geo, layer, clipField, retainSdf, contactLight);
+  if (contactLight) {
+    shadeContact(canvases, geo.width, geo.height, region, layer.alpha ?? 1, contactLight);
   }
   if (!isPattern && retainSdf) geo.layerSdfs.set(layer.id, region.sdf);
   paintSdfRegion(geo, canvases, region, layer, pattern, owner);
