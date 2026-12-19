@@ -368,9 +368,16 @@ const isEligibleNonFull = (ctx: LodCtx, idx: number, x: number, y: number, z: nu
   return !(ctx.hasEnc && isInsideEnclosedRoom(ctx.grid, x, y, z));
 };
 
-const emitStair = (ctx: LodCtx, vis: Uint8Array, idx: number, x: number, y: number, z: number) => {
+const emitStair = (
+  ctx: LodCtx,
+  vis: Uint8Array,
+  idx: number,
+  x: number,
+  y: number,
+  z: number,
+): void => {
   const v = ctx.grid.voxels[idx]!;
-  if (vis[idx] !== 0 || !isEligibleNonFull(ctx, idx, x, y, z)) return 0;
+  if (vis[idx] !== 0 || !isEligibleNonFull(ctx, idx, x, y, z)) return;
   vis[idx] = 1;
   const [desc, st] = [ctx.descs[v]!, ctx.states[v]!];
   const [f, top] = [st.facing, st.parsed.properties.half === 'top'];
@@ -415,23 +422,28 @@ const emitStair = (ctx: LodCtx, vis: Uint8Array, idx: number, x: number, y: numb
   if ((f === 'south' || f === 'west') !== top)
     b.indices.push6(base, base + 2, base + 1, base, base + 3, base + 2);
   else b.indices.push6(base, base + 1, base + 2, base, base + 2, base + 3);
-  return 2;
+  ctx.raw += len;
+  ctx.merged += 1;
 };
 
-const emitNonFull = (ctx: LodCtx, vis: Uint8Array, idx: number): number => {
+const emitNonFull = (ctx: LodCtx, vis: Uint8Array, idx: number): void => {
   const v = ctx.grid.voxels[idx]!;
-  if (v <= 0 || ctx.descs[v]!.shape === 'full') return 0;
+  if (v <= 0 || ctx.descs[v]!.shape === 'full') return;
   const y = Math.floor(idx / ctx.strides[1]);
   const rem = idx - y * ctx.strides[1];
   const z = Math.floor(rem / ctx.grid.size[0]);
   const x = rem - z * ctx.grid.size[0];
   const desc = ctx.descs[v]!;
-  if (desc.shape === 'stair') return emitStair(ctx, vis, idx, x, y, z);
-  if (!isEligibleNonFull(ctx, idx, x, y, z)) return 0;
+  if (desc.shape === 'stair') {
+    emitStair(ctx, vis, idx, x, y, z);
+    return;
+  }
+  if (!isEligibleNonFull(ctx, idx, x, y, z)) return;
   const st = ctx.states[v]!;
+  let count = 0;
   if (desc.shape === 'pane') {
     const glow = ctx.hasEnc && desc.glazed && isNearEnclosedRoom(ctx.grid, x, y, z);
-    return emitQuads(
+    count = emitQuads(
       ctx,
       x,
       y,
@@ -440,13 +452,15 @@ const emitNonFull = (ctx: LodCtx, vis: Uint8Array, idx: number): number => {
       glow ? desc.paneGlow : desc.front,
       CARDINALS,
     );
+  } else if (desc.shape === 'door') {
+    count = emitQuads(ctx, x, y, z, desc.layer, desc.front, [st.facing]);
+  } else if (desc.shape === 'slab') {
+    count = emitQuads(ctx, x, y, z, desc.layer, desc.top, DIRS6, slabBoxSpec(st.parsed.properties));
+  } else if (!ctx.horizon && desc.shape === 'wall') {
+    count = emitQuads(ctx, x, y, z, desc.layer, desc.side, DIRS6, WALL_SPEC);
   }
-  if (desc.shape === 'door') return emitQuads(ctx, x, y, z, desc.layer, desc.front, [st.facing]);
-  if (desc.shape === 'slab')
-    return emitQuads(ctx, x, y, z, desc.layer, desc.top, DIRS6, slabBoxSpec(st.parsed.properties));
-  return !ctx.horizon && desc.shape === 'wall'
-    ? emitQuads(ctx, x, y, z, desc.layer, desc.side, DIRS6, WALL_SPEC)
-    : 0;
+  ctx.raw += count;
+  ctx.merged += count;
 };
 
 const buildInstances = (
@@ -545,8 +559,7 @@ export const buildStructureLodLevels = (
       const sliceLen = grid.size[CUBE_FACE_FRAMES[dir].axes[0]];
       for (let s = 0; s < sliceLen; s += 1) emitSlice(ctx, dir, dirIdx, s);
     }
-    let other = 0;
-    for (let i = 0; i < vol; i += 1) other += emitNonFull(ctx, vis, i);
+    for (let i = 0; i < vol; i += 1) emitNonFull(ctx, vis, i);
     const woodQuads = emitStructureTreeWood(
       grid,
       lighting,
@@ -581,8 +594,8 @@ export const buildStructureLodLevels = (
       ),
       textures: crown.batch ? { ...packed.textures, ...crown.textures } : packed.textures,
       instances: buildInstances(grid, lighting, customModels, horizon, hasEnc),
-      rawFaceCount: ctx.raw + other + woodQuads,
-      mergedQuadCount: ctx.merged + other + woodQuads,
+      rawFaceCount: ctx.raw + woodQuads,
+      mergedQuadCount: ctx.merged + woodQuads,
       trimCount: 0,
     };
   };
