@@ -2,13 +2,13 @@ ashfox 1
 model village_lantern{
 import "std/core/material/metal"{buoy_dark,buoy_flame,buoy_patina};
 traits{tags=[lantern,lighting,metal];}
-export resource BuoyStand : rig_contract{
+resource BuoyStand : rig_contract{
  joint root{parent=none;role=root;channels=(position,rotation,scale);}
 }
-export skeleton BuoyPole : BuoyStand{
+skeleton BuoyPole : BuoyStand{
  bind root{parent_origin=(0,0,0);}
 }
-export surface verdigris{
+surface verdigris{
  material=opaque;
  texture metalwork{
   density=2;background=dark;background_alpha=255;
@@ -21,7 +21,7 @@ export surface verdigris{
   chart mast:buoy_dark{paint_key=verdigris_a1e3d0724313__mast;}
  }
 }
-export surface amber_glow{
+surface amber_glow{
  material=opaque;
  texture fresnel{
   density=2;background=flame;background_alpha=255;render_mode=emissive;
@@ -29,7 +29,7 @@ export surface amber_glow{
   chart lens:buoy_flame{paint_key=amber_glow_917cabdb9bf8__lens;roughness=0.18;metallic=0.08;roughness_variation=0.02;}
  }
 }
-export component Buoy{
+component Buoy{
  requires rig frame:BuoyStand;
  requires surface metal:verdigris;
  requires surface glow:amber_glow;

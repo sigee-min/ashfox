@@ -37,7 +37,6 @@ withTempDir('ashfox-standalone-', async (temp) => {
   writeFiles(cfgDir, {
     'assets/sprites/moss_brick.ashfox': showcase('sprites/moss_brick.ashfox'),
     'assets/sprites/seed_pouch.ashfox': showcase('sprites/seed_pouch.ashfox'),
-    'assets/structures/nature/evaporite.ashfox': showcase('structures/nature/evaporite.ashfox'),
     'assets/worlds/dawn_salt_flats.ashfox': showcase('worlds/dawn_salt_flats.ashfox'),
   });
   const wsPath = path.join(cfgDir, '.ashfoxworkspace');
@@ -48,15 +47,9 @@ withTempDir('ashfox-standalone-', async (temp) => {
       packages: [
         pkgSpec({ name: 'sprites', root: 'assets/sprites', entries: ['moss_brick', 'seed_pouch'] }),
         pkgSpec({
-          name: 'structures',
-          root: 'assets/structures',
-          entries: [{ name: 'natural_boulder', path: 'nature/evaporite.ashfox' }],
-        }),
-        pkgSpec({
           name: 'worlds',
           root: 'assets/worlds',
           entries: ['dawn_salt_flats'],
-          dependencies: ['structures'],
         }),
       ],
       build: { directory: 'build' },

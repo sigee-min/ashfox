@@ -1,6 +1,6 @@
 ashfox 1
 module colony {
-  import "./crust.ashfox" as ground;
+  import "std/structure/orbital/crust" as ground;
   import "./basin.ashfox" as climate;
   export design pressure_joint : stamp_kit {
     style = tube;
