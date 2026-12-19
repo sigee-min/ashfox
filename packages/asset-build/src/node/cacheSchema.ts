@@ -8,7 +8,7 @@ import {
 import { BuildFailure, type MetadataByKind, type FailureDiagnostic } from '../bundle/contract';
 import type { ProductKind } from '../bundle/delivery/contract';
 import { verifyAssetMetadata } from './verifyMeta';
-import { SPRITE_ARTIFACT_SUFFIXES, type SpriteArtifactSuffix } from '../bundle/delivery/sprite';
+import { SPRITE_ARTIFACT_SUFFIXES } from '../bundle/delivery/sprite';
 import { ASSET_BUILD_KINDS, type AssetBuildKind } from '../entries/table';
 import { cacheShape, type Guard } from './cacheShape';
 import type { TargetExportSpec, TargetOutput } from './workerCore';
@@ -46,6 +46,14 @@ const {
   union,
   boolean,
 } = cacheShape;
+
+export const recordOf =
+  <T>(check: Guard<T>): Guard<Readonly<Record<string, T>>> =>
+  (value): value is Readonly<Record<string, T>> =>
+    cacheShape.object(value) && Object.values(value).every(check);
+
+/** Byte slice descriptor for packed typed-array buffers. */
+export const bufferSlice = record({ offset: count, length: count });
 
 const sourceMetadata = record({
   kind: union(cacheShape.kind, literal('module')),
@@ -179,11 +187,6 @@ const lineage = record({
 
 export const cacheMetadata = { position, cueSummary, diagnostics: array(diagnostic) };
 
-interface CachedFileMeta {
-  readonly path: string;
-  readonly byteCount: number;
-  readonly sha256: string;
-}
 type CachedBuildKind = Exclude<AssetBuildKind, 'sound' | 'sprite'>;
 const cachedBuildKinds = ASSET_BUILD_KINDS.filter(
   (kind): kind is CachedBuildKind => kind !== 'sound' && kind !== 'sprite',
@@ -197,18 +200,14 @@ export interface CachedCheckBuildEntry {
 export type CachedSpriteEntry = Omit<CachedCheckBuildEntry, 'productKind'> & {
   readonly productKind: 'sprite';
   readonly metadata: MetadataByKind['sprite'];
-  readonly files: readonly {
-    readonly suffix: SpriteArtifactSuffix;
-    readonly byteCount: number;
-    readonly sha256: string;
-  }[];
+  readonly files: GuardValue<typeof spriteEntry>['files'];
 };
 export type CachedBuildEntry<K extends CachedBuildKind = CachedBuildKind> = {
   readonly [P in K]: Omit<CachedCheckBuildEntry, 'productKind'> & {
     readonly productKind: P;
     readonly metadata: MetadataByKind[P];
     readonly targets: readonly (Omit<TargetOutput, 'files'> & {
-      readonly files: readonly CachedFileMeta[];
+      readonly files: readonly GuardValue<typeof fileMeta>[];
     })[];
   };
 }[K];
@@ -221,6 +220,7 @@ const entryExtras = {
   cueSummary: optional(cueSummary),
   warnings: optional(cacheMetadata.diagnostics),
 };
+const fileMeta = record({ path: safePath, byteCount: count, sha256: hash });
 const checkEntry = record({ productKind: cacheShape.kind, ...entryExtras });
 const buildEntry = record({
   productKind: literal(...cachedBuildKinds),
@@ -229,7 +229,7 @@ const buildEntry = record({
   targets: array(
     record({
       targetName: text,
-      files: array(record({ path: safePath, byteCount: count, sha256: hash })),
+      files: array(fileMeta),
       lineageTemplate: optional(lineage),
       performance: optional(performance),
       diagnostics: optional(array(diagnostic)),
@@ -271,10 +271,9 @@ const stageMeta = record({
   sharedPaths: array(safePath),
   byteCounts: array(count),
 });
-const packMeta = record({
-  files: array(record({ path: safePath, sha256: hash, byteCount: count })),
-});
+const packMeta = record({ files: array(fileMeta) });
 const oggMeta = record({ ok: literal(true), byteCount: count });
+type GuardValue<G> = G extends Guard<infer T> ? T : never;
 
 const validMetadata = (kind: ProductKind, metadata: unknown): boolean => {
   try {
@@ -288,9 +287,9 @@ const validMetadata = (kind: ProductKind, metadata: unknown): boolean => {
 const validEntryExtras = (v: CachedCheckBuildEntry): boolean =>
   v.productKind !== 'model' || v.cueSummary !== undefined;
 
-export const validateSpriteEntry: BinaryGuard<CachedSpriteEntry> = (
-  value,
-  blobs,
+export const validateSpriteEntry = (
+  value: unknown,
+  blobs: BlobLayout,
 ): value is CachedSpriteEntry => {
   if (!spriteEntry(value) || !validMetadata('sprite', value.metadata)) return false;
   const meta = value.metadata as MetadataByKind['sprite'];
@@ -308,10 +307,7 @@ export const validateSpriteEntry: BinaryGuard<CachedSpriteEntry> = (
   );
 };
 
-export const validateSoundEntry: BinaryGuard<CachedSoundEntry> = (
-  value,
-  blobs,
-): value is CachedSoundEntry =>
+export const validateSoundEntry = (value: unknown, blobs: BlobLayout): value is CachedSoundEntry =>
   soundEntry(value) &&
   value.sounds.length > 0 &&
   value.sounds.length === value.wavHashes.length &&
@@ -380,22 +376,15 @@ export const validateBuildEntry =
     });
   };
 
-export const validateOggEntry: BinaryGuard<{ readonly ok: true; readonly byteCount: number }> = (
-  value,
-  blobs,
-): value is { readonly ok: true; readonly byteCount: number } =>
+export const validateOggEntry = (
+  value: unknown,
+  blobs: BlobLayout,
+): value is GuardValue<typeof oggMeta> =>
   oggMeta(value) && value.byteCount > 0 && matchingBlobLengths(blobs, [value.byteCount]);
 
 export const validateGlbStageEntry =
   (glbCount: number, occupied: ReadonlySet<string>) =>
-  (
-    value: unknown,
-    blobs: BlobLayout,
-  ): value is {
-    readonly glbCount: number;
-    readonly sharedPaths: readonly string[];
-    readonly byteCounts: readonly number[];
-  } =>
+  (value: unknown, blobs: BlobLayout): value is GuardValue<typeof stageMeta> =>
     stageMeta(value) &&
     value.glbCount === glbCount &&
     value.byteCounts.length === value.glbCount + value.sharedPaths.length &&
@@ -404,22 +393,10 @@ export const validateGlbStageEntry =
     value.sharedPaths.every((p) => !occupied.has(p.toLowerCase())) &&
     matchingBlobLengths(blobs, value.byteCounts);
 
-export const validatePackEntry: BinaryGuard<{
-  readonly files: readonly {
-    readonly path: string;
-    readonly sha256: string;
-    readonly byteCount: number;
-  }[];
-}> = (
-  value,
-  blobs,
-): value is {
-  readonly files: readonly {
-    readonly path: string;
-    readonly sha256: string;
-    readonly byteCount: number;
-  }[];
-} =>
+export const validatePackEntry = (
+  value: unknown,
+  blobs: BlobLayout,
+): value is GuardValue<typeof packMeta> =>
   packMeta(value) &&
   value.files.length > 0 &&
   uniqueLower(value.files.map((f) => f.path)) &&
