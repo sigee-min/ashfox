@@ -128,12 +128,15 @@ export function binWorldLights(state: AshfoxWorldStateMeta | undefined) {
   let shadowEligibleCount = 0;
   const buildingFixtures = new Set<string>();
   const buildingIds = new Set<string>();
+  const seenIds = new Set<string>();
   const insert = ({ data, fixture, key }: PreparedFixture, outdoor: boolean) => {
+    if (seenIds.has(data.id)) return;
     if (key !== undefined) {
       if (buildingFixtures.has(key)) return;
       buildingFixtures.add(key);
       buildingIds.add(data.id);
     }
+    seenIds.add(data.id);
     const [x, , z] = data.position;
     const bx = Math.floor(x / LIGHT_BIN_METRES);
     const bz = Math.floor(z / LIGHT_BIN_METRES);

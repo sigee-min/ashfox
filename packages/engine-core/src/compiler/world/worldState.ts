@@ -29,6 +29,7 @@ import {
   buildUrbanNightLight,
   resolveUrbanNightLightProfile,
 } from './fixtureLights';
+import { canonicalizeWorldLights, clusterWorldLights } from './emission';
 import { placementWorldPoint } from './footprint';
 import {
   indexLightEnclosures,
@@ -65,9 +66,10 @@ const appendModelLights = (
   fixtures: FixtureCatalog,
   prop: WorldCompiledPoi | WorldScatterInstance,
   key: string,
-) => {
+): number => {
   const { position, scale } = prop;
   const facingDeg = 'rotationY' in prop ? (prop.rotationY * 180) / Math.PI : prop.facingDeg;
+  let added = 0;
   for (const {
     id,
     position: [x, y, z],
@@ -82,7 +84,9 @@ const appendModelLights = (
       radius: 10,
       intensity: 1.1,
     });
+    added += 1;
   }
+  return added;
 };
 
 const appendLandmarkAndPoiLights = (
@@ -92,8 +96,8 @@ const appendLandmarkAndPoiLights = (
   lights: WorldNightLight[],
 ): void => {
   for (const poi of pois) {
-    appendModelLights(lights, fixtures, poi, 'poi_' + poi.name);
-    if (!fixtureSpecOf(fixtures, poi.asset)?.emitsLight) continue;
+    const modelLightCount = appendModelLights(lights, fixtures, poi, 'poi_' + poi.name);
+    if (modelLightCount > 0 || !fixtureSpecOf(fixtures, poi.asset)?.emitsLight) continue;
     const urban = resolveUrbanNightLightProfile(fixtures, poi.asset, poi.position, poi.name);
     if (urban) {
       lights.push(buildUrbanNightLight(`light_poi_${poi.name}`, poi, urban));
@@ -134,7 +138,7 @@ const collectDeclaredNightLights = (
   for (const s of settlements) appendSettlementLights(fixtures, s, lights);
   appendLandmarkAndPoiLights(fixtures, pois, landmarks, lights);
   scatters.forEach((p, index) => appendModelLights(lights, fixtures, p, 'scatter_' + index));
-  return lights;
+  return clusterWorldLights(lights);
 };
 
 // Dust uses the bounds of rooms with lit openings. No draw geometry is serialized.
@@ -288,14 +292,18 @@ export const compileLivingWorldState = (
   const isModernUrban =
     features.steadyLights === true || settlements.some((s) => s.theme?.features.steady_lights);
   const policy = { urbanStageLighting: isModernUrban };
+  const normalizedInterior = interiorLights.length ? clusterWorldLights(interiorLights) : [];
+  const normalizedSub = subterraneanLights.length
+    ? canonicalizeWorldLights(subterraneanLights)
+    : [];
   const worldState: WorldLivingState = {
     ...policy,
     defaultStage: look.anchorStage,
     timeStages: deriveTimeStages(look, policy.urbanStageLighting),
     weatherPresets,
     nightLights: collectDeclaredNightLights(walk.fixtures, scatters, settlements, pois, landmarks),
-    ...(interiorLights.length ? { interiorLights } : {}),
-    ...(subterraneanLights.length > 0 ? { subterraneanLights } : {}),
+    ...(normalizedInterior.length ? { interiorLights: normalizedInterior } : {}),
+    ...(normalizedSub.length > 0 ? { subterraneanLights: normalizedSub } : {}),
     ...(isModernUrban ? { maxPointLights: 24 } : {}),
     ...(life ? { life } : {}),
   };

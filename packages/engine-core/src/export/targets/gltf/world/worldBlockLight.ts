@@ -14,6 +14,7 @@ import {
 import type { WorldXzBounds } from '../../../../compiler/world/spatialBins';
 import { hasLightEmittersIn } from './worldArchBlocks';
 import type { ChunkVoxelVolume } from './worldChunkVolume';
+import { canonicalizeSeedTriples, isActiveSeedLight } from './worldEmission';
 import { chunkRegion } from './worldRegion';
 import { caveSegmentHasLantern } from './worldVolDetail';
 import { tileOf, tileSide, type OwnerNeighbourhood } from './worldRegionCache';
@@ -96,9 +97,9 @@ const descriptorSeeds = (vol: ChunkVoxelVolume, product: WorldProduct, push: See
   const state = product.worldState;
   const lists = [state.nightLights, state.interiorLights ?? [], state.subterraneanLights ?? []];
   for (const list of lists) {
-    for (const {
-      position: [x, y, z],
-    } of list) {
+    for (const light of list) {
+      if (!isActiveSeedLight(light)) continue;
+      const [x, y, z] = light.position;
       const gx = Math.floor((x - vol.originX) / vol.stepM);
       const gz = Math.floor((z - vol.originZ) / vol.stepM);
       push(gx, Math.floor((y - vol.minY) / vol.stepY), gz);
@@ -120,7 +121,7 @@ const boxSeeds = (f: BlockSources, box: CellBox, product: WorldProduct): number[
     if (o) ownerSeeds(f, t, o, push);
   });
   descriptorSeeds(f.vol, product, push);
-  return seeds;
+  return canonicalizeSeedTriples(seeds);
 };
 
 /** Copies one window column from its owner (`o`, owner column `(opx, opz)`, layer offset `dy`). */
@@ -217,7 +218,12 @@ const lightsIn = (product: WorldProduct, b: WorldXzBounds): boolean => {
   return [state.nightLights, state.interiorLights ?? [], state.subterraneanLights ?? []].some(
     (list) =>
       list.some(
-        ({ position: [x, , z] }) => x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ,
+        (light) =>
+          isActiveSeedLight(light) &&
+          light.position[0] >= b.minX &&
+          light.position[0] <= b.maxX &&
+          light.position[2] >= b.minZ &&
+          light.position[2] <= b.maxZ,
       ),
   );
 };

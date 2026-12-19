@@ -22,7 +22,7 @@ module fixtures {
     form = post; surface = scifi_led_amber; minecraft = "end_rod";
     tags = [breachable, metal, overlay];
     layer = emissive;
-    emissive = warm;
+    emissive = { intensity = 1.2; color = (1,0.6308,0.2159); radius = 8m; };
   }
   export design block_flower_pot : block {
     palette_key = flower_pot;

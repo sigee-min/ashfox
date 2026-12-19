@@ -370,7 +370,7 @@ Surface and Java ID
 | `alternate_boxes` | `{"kind":"list","of":{"kind":"record","schema":"block_box"},"maxItems":64}` | true | `[]` | Ordered local prisms. |
 | `alternate` | `{"kind":"enum","values":["hanging","head"]}` | true | — | State selecting alternate prisms. |
 | `layer` | `{"kind":"enum","values":["opaque","cutout","emissive"]}` | true | `"opaque"` | Render pass. |
-| `emissive` | `{"kind":"enum","values":["soul","warm","fire","furnace","torch"]}` | true | — | Light profile. |
+| `emissive` | `{"kind":"record","schema":"emission"}` | true | — | Emission record { intensity, color, radius }. |
 | `interact` | `{"kind":"enum","values":["door","chest","furnace","repair","sleep","workstation"]}` | true | — | Interaction. |
 | `pillar` | `{"kind":"bool"}` | true | `false` | Orient end faces along the state axis. |
 | `walkable` | `{"kind":"bool"}` | true | — | Supports standing. |
@@ -565,6 +565,16 @@ Site filters
 | --- | --- | --- | --- | --- |
 | `tags` | `{"kind":"record","schema":"asset_query"}` | true | — | Match candidate tags. |
 | `tier` | `{"kind":"vec2","unit":"none"}` | true | — | Inclusive tier range, starting at one. |
+
+### `emission`
+
+Physical linear emission
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `intensity` | `{"kind":"number","unit":"none","min":0}` | false | — | Emission intensity in linear scene units. |
+| `color` | `{"kind":"vec3","unit":"none","min":0}` | false | — | Linear nonnegative RGB emission colour. |
+| `radius` | `{"kind":"number","unit":"metre","min":0}` | false | — | Emission radius in metres. |
 
 ### `fixture_light`
 
@@ -1063,7 +1073,7 @@ World material
 | `texture` | `{"kind":"tag"}` | false | — | Source texture. |
 | `roughness` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Roughness. |
 | `metallic` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Metal fraction. |
-| `emissive` | `{"kind":"number","unit":"none","min":0}` | true | `0` | Emission intensity. |
+| `emissive` | `{"kind":"record","schema":"emission"}` | true | — | Emission record { intensity, color, radius }. |
 | `emission_color` | `{"kind":"vec3","unit":"none"}` | true | — | Linear RGB emission tint. |
 | `height` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Relief. |
 | `variants` | `{"kind":"number","unit":"none","min":1,"max":255,"integer":true}` | true | `1` | Seeded texture choices per surface, selected by world block position. |

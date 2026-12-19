@@ -147,21 +147,21 @@ module structure {
   export design ArchNeonAmberSurface : surface {
     tiles = [arch_neon_amber, scifi_led_amber];
     finish = emissive_glass; relief_pattern = none; contact = metal;
-    emission_color = (1,0.67,0.22); emissive = 2;
+    emissive = { intensity = 2; color = (1,0.67,0.22); radius = 6m; };
     texture = textures.arch_neon_amber_texture; material = glass; variation = none;
     flags = { wet = true; snow = true; architecture = true; };
   }
   export design ArchNeonCyanSurface : surface {
     tiles = [arch_neon_cyan, scifi_led_cyan];
     finish = emissive_glass; relief_pattern = none; contact = metal;
-    emission_color = (0.3,0.91,1); emissive = 2.2;
+    emissive = { intensity = 2.2; color = (0.3,0.91,1); radius = 6m; };
     texture = textures.arch_neon_cyan_texture; material = glass; variation = none;
     flags = { wet = true; snow = true; architecture = true; };
   }
   export design ArchNeonMagentaSurface : surface {
     tiles = [arch_neon_magenta, scifi_led_magenta];
     finish = emissive_glass; relief_pattern = none; contact = metal;
-    emission_color = (1,0.3,0.84); emissive = 2.2;
+    emissive = { intensity = 2.2; color = (1,0.3,0.84); radius = 6m; };
     texture = textures.arch_neon_magenta_texture; material = glass; variation = none;
     flags = { wet = true; snow = true; architecture = true; };
   }
