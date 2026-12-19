@@ -8,7 +8,7 @@ import { resolveProductWater } from '../../../../compiler/world/waterLook';
 import { DEFAULT_ASHFOX_SETTINGS, type AshfoxSettingsOverride } from '../../../../settings';
 import type { GltfMaterial } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
-import { compileWorkspaceSprite } from '../../../../compiler/directory/models';
+import { compileWorkspaceSprite } from '../../../../compiler/directory/sprite';
 import { packSurfaceAtlas, type TerrainPbrAtlas, type WorldAtlasPng } from './worldAtlasCustom';
 import type { WorldBoxCollider } from '../../../../compiler/world/contract';
 import { createFloraAtlasBuilder } from './floraAtlas';
