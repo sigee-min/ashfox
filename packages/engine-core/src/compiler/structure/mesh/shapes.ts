@@ -115,7 +115,7 @@ const normBounds = (a: Vec3, b: Vec3, extra?: Partial<LocalBoxSpec>): LocalBoxSp
 export const rotateBox = (spec: LocalBoxSpec, facing: CardinalFacing): LocalBoxSpec =>
   normBounds(rotatePointXZ(spec.from, facing), rotatePointXZ(spec.to, facing), spec);
 
-interface OrientedPrismQuad {
+export interface OrientedPrismQuad {
   readonly v0: Vec3;
   readonly v1: Vec3;
   readonly v2: Vec3;

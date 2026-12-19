@@ -1,5 +1,9 @@
-import { createMeshBatchBuffers, finalizeMeshBatchBuffers } from './atlasDemote';
-import { type DemotableBatch, structureTileTextureId } from './atlasSheet';
+import {
+  createMeshBatchBuffers,
+  type DemotableBatch,
+  finalizeMeshBatchBuffers,
+} from './atlasDemote';
+import { structureTileTextureId } from './atlasSheet';
 import { CUBE_FACE_FRAMES, type CubeFaceDirection } from '../../../model/scene';
 import {
   type AtlasRepeat,

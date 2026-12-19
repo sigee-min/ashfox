@@ -1,8 +1,7 @@
-import { type LocalBoxSpec } from '../mesh/shapes';
+import { type LocalBoxSpec, type OrientedPrismQuad } from '../mesh/shapes';
 import { buildBottomStairMask, buildMaskByPredicate, type MeshCtx } from '../mesh/batch';
 import { OPPOSITE, CARDINALS, OUTWARD, nativeVoxelAt } from '../spatial';
 import { compareText } from '@ashfox/internal-contracts';
-import type { Vec3 } from '../../../model/identity';
 import { type CardinalFacing } from '../../../project/structure/contract';
 import type { StructureGrid } from '../contract';
 import type { BlockDescriptor } from '../tiles';
@@ -18,18 +17,9 @@ export type TrimBoxEmitter = (
   skipMask: number,
 ) => number;
 
-export interface TrimOrientedQuad {
-  readonly v0: Vec3;
-  readonly v1: Vec3;
-  readonly v2: Vec3;
-  readonly v3: Vec3;
-  readonly normal: Vec3;
-  readonly uvs: readonly number[];
-}
-
 export type TrimStrutEmitter = (
   tile: string,
-  quads: readonly TrimOrientedQuad[],
+  quads: readonly OrientedPrismQuad[],
   sample: V3,
   direction: CardinalFacing,
 ) => number;
