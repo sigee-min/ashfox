@@ -15,12 +15,7 @@ import {
   resolveWorldPos,
 } from './helpers';
 import type { AshfoxCameraTarget } from './types';
-import {
-  bindChunkFloraMeshes,
-  bindChunkWaterMeshes,
-  deduplicateWorldMaterials,
-  initPartTextures,
-} from './worldFlora';
+import { bindChunkFloraMeshes, deduplicateWorldMaterials, initPartTextures } from './worldFlora';
 import {
   decodeWorldHeightBin,
   worldChunkFile,
@@ -36,6 +31,7 @@ import type {
   AshfoxWorldChunkMeta,
   AshfoxWorldManifest,
 } from './worldTypes';
+import { bindChunkWaterMeshes } from './worldWaterMount';
 import { bindWorldRootPom } from './worldWaterPom';
 import { bindStaticScatterWetExposure, forEachStaticScatter } from './worldWetExposure';
 

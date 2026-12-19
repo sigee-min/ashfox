@@ -6,9 +6,6 @@ import * as THREE from 'three';
 import { hasSharedTextureSource, isSharedTexture } from './assets';
 import { collectRootMeshes } from './helpers';
 import { threeAdapter } from './adapter';
-import { ASHFOX_WATER_COMPOSITE_LAYER } from '../../spec/water';
-import type { ResolvedWater } from '../../spec/worldManifest';
-import type { AshfoxExportedWaterConfig } from './worldTypes';
 
 const asMats = (m: THREE.Material | THREE.Material[]): THREE.Material[] =>
   Array.isArray(m) ? m : [m];
@@ -25,80 +22,6 @@ const patchFoliageMap = (shader: THREE.WebGLProgramParametersWithUniforms): void
       '\n#ifdef USE_MAP\n diffuseColor *= ashfoxFoliageSample(vMapUv);\n#endif',
     );
 };
-
-export function isWorldWaterMesh(obj: THREE.Object3D): obj is THREE.Mesh {
-  const mesh = obj as THREE.Mesh;
-  if (!mesh.isMesh) return false;
-  if ((mesh.userData as AshfoxObjectMeta | undefined)?.ashfoxRole === 'water') return true;
-  return asMats(mesh.material).some(
-    (m) => m && (m.name === 'world_water' || m.name === 'world_water_cascade'),
-  );
-}
-
-export function readExportedWaterConfig(
-  mats: THREE.Material | THREE.Material[],
-): AshfoxExportedWaterConfig | undefined {
-  for (const m of asMats(mats)) {
-    const raw = (m?.userData as { ashfoxWater?: Record<string, unknown> } | undefined)?.ashfoxWater;
-    if (!raw || typeof raw !== 'object') continue;
-    const out: Record<string, number> = {};
-    for (const k of ['bodyIndex', 'flowSpeed', 'godRayStrength', 'underwaterClarity'] as const) {
-      if (typeof raw[k] === 'number') out[k] = raw[k];
-    }
-    return out as AshfoxExportedWaterConfig;
-  }
-  return undefined;
-}
-
-/** Reads the exported water config stored on a water mesh (preserving bodyIndex across material swaps). */
-export function readMeshWaterConfig(mesh: THREE.Mesh): AshfoxExportedWaterConfig | undefined {
-  const cached = (mesh.userData as { ashfoxWaterConfig?: AshfoxExportedWaterConfig })
-    .ashfoxWaterConfig;
-  if (cached) return cached;
-  return readExportedWaterConfig(mesh.material);
-}
-
-/** Resolves the `ResolvedWater` entry for a chunk water material from manifest `water[]`. */
-export function resolveWaterBody(
-  bodies: readonly ResolvedWater[] | undefined,
-  cfg?: AshfoxExportedWaterConfig,
-): ResolvedWater | undefined {
-  if (!bodies || bodies.length === 0) return undefined;
-  const idx = cfg?.bodyIndex ?? 0;
-  return bodies[idx] ?? bodies[0];
-}
-
-export function bindChunkWaterMeshes(
-  root: THREE.Object3D,
-  targetSet: Set<THREE.Mesh>,
-  customMat: THREE.Material | null,
-  onExportedConfig?: (cfg: AshfoxExportedWaterConfig) => void,
-  meshes?: readonly THREE.Mesh[],
-): THREE.Mesh[] {
-  const bound: THREE.Mesh[] = [];
-  for (const obj of meshes ?? collectRootMeshes(root)) {
-    if (!isWorldWaterMesh(obj)) continue;
-    const ud = obj.userData as {
-      ashfoxIsCascadeWater?: boolean;
-      ashfoxWaterConfig?: AshfoxExportedWaterConfig;
-    };
-    if (ud.ashfoxIsCascadeWater === undefined) {
-      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-      ud.ashfoxIsCascadeWater = mats.some((m) => m && m.name === 'world_water_cascade');
-    }
-    const exported = readExportedWaterConfig(obj.material);
-    if (exported) {
-      ud.ashfoxWaterConfig ??= exported;
-      if (onExportedConfig) onExportedConfig(exported);
-    }
-    if (customMat) obj.material = customMat;
-    obj.layers.enable(0);
-    obj.layers.enable(ASHFOX_WATER_COMPOSITE_LAYER);
-    bound.push(obj);
-  }
-  for (const obj of bound) targetSet.add(obj);
-  return bound;
-}
 
 const FLORA_MATS = new Set(['world_flora_mask', 'world_leaf_block', 'world_scatter']);
 const isFloraMaterial = (m?: THREE.Material | null): m is THREE.Material =>
