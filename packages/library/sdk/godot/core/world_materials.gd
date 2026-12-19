@@ -188,11 +188,105 @@
 			return shared
 		return base_mat
 
+	const ASHFOX_WORLD_LEAF_BLOCK_SHADER := """shader_type spatial;
+render_mode cull_disabled, depth_prepass_alpha, fog_disabled;
+uniform sampler2D albedo_tex : source_color, filter_nearest_mipmap, repeat_disable;
+uniform vec4 albedo_col = vec4(1.0);
+uniform float alpha_cut = 0.5;
+uniform float rough_val = 0.86;
+uniform float flora_time = 0.0;
+uniform float flora_amp = 0.032;
+uniform float flora_freq = 1.05;
+uniform vec3 sun_dir = vec3(0.45, 0.78, -0.42);
+uniform vec3 sun_color : source_color = vec3(1.0, 0.96, 0.88);
+uniform vec3 aerial_horizon_base = vec3(0.18, 0.22, 0.28);
+uniform vec3 aerial_horizon_rayleigh = vec3(0.0);
+uniform vec3 aerial_horizon_mie = vec3(0.0);
+uniform vec3 aerial_upper_rayleigh = vec3(0.0);
+uniform float fog_density = 0.0012;
+uniform float fog_height_falloff = 0.01;
+uniform float fog_ref_y = 0.0;
+uniform vec2 valley_mist = vec2(0.0, 0.0);
+varying vec3 v_world_norm;
+varying vec3 v_view_dir;
+varying vec4 v_aerial;
+
+void vertex() {
+	vec3 leaf_wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	if (UV2.y > 0.0 && flora_amp > 0.0) {
+		float t = flora_time * flora_freq;
+		float p1 = dot(leaf_wp.xz, vec2(0.29, 0.21)) + leaf_wp.y * 0.14;
+		float p2 = dot(leaf_wp.xz, vec2(-0.17, 0.26)) + leaf_wp.y * 0.09;
+		float gust = sin(t + p1) * (0.68 + 0.32 * sin(t * 0.43 + p2));
+		float flutter = 0.22 * sin(t * 1.85 + dot(leaf_wp, vec3(0.71, 0.53, -0.61)));
+		float w = clamp(UV2.y, 0.0, 0.75) * flora_amp;
+		vec3 disp = vec3((0.82 * gust - 0.57 * flutter) * w, 0.12 * flutter * w, (0.57 * gust + 0.82 * flutter) * w);
+		vec3 c0 = MODEL_MATRIX[0].xyz;
+		vec3 c1 = MODEL_MATRIX[1].xyz;
+		vec3 c2 = MODEL_MATRIX[2].xyz;
+		VERTEX += vec3(dot(disp, c0) / max(1e-8, dot(c0, c0)), dot(disp, c1) / max(1e-8, dot(c1, c1)), dot(disp, c2) / max(1e-8, dot(c2, c2)));
+		leaf_wp += disp;
+	}
+	v_world_norm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	vec3 cam_vec = CAMERA_POSITION_WORLD - leaf_wp;
+	float dist = length(cam_vec);
+	v_view_dir = cam_vec / max(dist, 0.0001);
+	float od = max(dist, 0.0) * max(fog_density, 0.0) * exp(-max(fog_height_falloff, 0.0) * max(leaf_wp.y - fog_ref_y, 0.0));
+	od += max(dist, 0.0) * max(valley_mist.y, 0.0) * exp(-max(fog_height_falloff * 3.0, 0.04) * max(leaf_wp.y - valley_mist.x, 0.0));
+	float fog_a = min(clamp(1.0 - exp(-od), 0.0, 1.0), 0.96);
+	v_aerial = vec4(max(aerial_horizon_base + aerial_horizon_rayleigh * 0.06 + aerial_horizon_mie * 0.02 + aerial_upper_rayleigh * 0.02, vec3(0.0)), fog_a);
+}
+
+void fragment() {
+	vec4 tex = texture(albedo_tex, UV) * albedo_col * COLOR;
+	ALPHA = tex.a;
+	ALPHA_SCISSOR_THRESHOLD = alpha_cut;
+	// coverage
+	vec3 wn = normalize(v_world_norm);
+	float back_face = FRONT_FACING ? 1.0 : 0.86;
+	ALBEDO = tex.rgb * back_face;
+	ROUGHNESS = rough_val;
+	METALLIC = 0.0;
+	vec3 vd = normalize(v_view_dir);
+	vec3 sd = length(sun_dir) > 0.001 ? normalize(sun_dir) : normalize(vec3(0.45, 0.78, -0.42));
+	vec3 sss_half = normalize(sd + wn * 0.42);
+	float back_dot = pow(clamp(dot(vd, -sss_half), 0.0, 1.0), 2.2);
+	float wrap_sun = clamp(0.45 - 0.55 * dot(wn, sd), 0.0, 1.0);
+	float day_fade = clamp(sd.y * 1.5 + 0.2, 0.0, 1.0);
+	vec3 sss = tex.rgb * sun_color * (back_dot * 0.28 + wrap_sun * 0.08) * day_fade;
+	EMISSION = mix(sss, v_aerial.rgb, v_aerial.a * 0.35);
+}
+"""
+
+	func _build_leaf_block_shader_mat(mat: Material, sun_dir: Vector3 = Vector3.ZERO) -> ShaderMaterial:
+		if not (mat is BaseMaterial3D):
+			return null
+		var bm := mat as BaseMaterial3D
+		var sh := Shader.new()
+		var code := ASHFOX_WORLD_LEAF_BLOCK_SHADER
+		if _tier.msaaSamples >= 2 and _tier.alphaToCoverage:
+			code = code.replace("render_mode ", "render_mode alpha_to_coverage, ")
+			code = code.replace("// coverage", "ALPHA_ANTIALIASING_EDGE = alpha_cut * 0.5; ALPHA_TEXTURE_COORDINATE = UV * vec2(textureSize(albedo_tex, 0));")
+		sh.code = code
+		var sm := ShaderMaterial.new()
+		sm.shader = sh
+		sm.resource_name = bm.resource_name
+		sm.set_shader_parameter("albedo_tex", bm.albedo_texture)
+		sm.set_shader_parameter("albedo_col", bm.albedo_color)
+		sm.set_shader_parameter("alpha_cut", 0.5)
+		sm.set_shader_parameter("rough_val", bm.roughness)
+		var base_amp := 0.032
+		sm.set_meta("ashfox_flora_amp", base_amp)
+		sm.set_shader_parameter("flora_amp", clampf(base_amp * _wind_speed, 0.0, WEATHER_TUNING.floraMaxAmp))
+		sm.set_shader_parameter("flora_freq", 1.05)
+		sm.set_shader_parameter("sun_dir", sun_dir.normalized())
+		return sm
+
 	func _bind_flora_surface(mi: MeshInstance3D, s: int, mat: Material, scatter: bool, ground: bool, leaf: bool) -> String:
 		var key := _canonical_mat_key(mi, mat) + ("|scatter_sh" if scatter else ("|leaf_sh" if leaf else "|flora_sh"))
 		var shader_mat := _shared_chunk_mats.get(key) as ShaderMaterial
 		if shader_mat == null:
-			shader_mat = _build_scatter_shader_mat(mat) if scatter else _build_flora_shader_mat(mat, ground, leaf, _flora_sun_dir)
+			shader_mat = _build_scatter_shader_mat(mat) if scatter else (_build_leaf_block_shader_mat(mat, _flora_sun_dir) if leaf else _build_flora_shader_mat(mat, ground, false, _flora_sun_dir))
 			if shader_mat == null:
 				return ""
 			_shared_chunk_mats[key] = shader_mat
@@ -206,7 +300,7 @@
 			var mat := _share_surface(mi, s, owned)
 			var mat_name := mat.resource_name if mat != null else ""
 			var is_ground_flora := role == "flora_ground" or mat_name == "world_flora_mask"
-			var is_leaf_block := role == "leaf_shell" or mat_name == "world_leaf_block"
+			var is_leaf_block := role == "leaf_block" or mat_name == "world_leaf_block"
 			var scatter := mat_name == "world_scatter"
 			has_shadow_surface = has_shadow_surface or not is_ground_flora
 			if scatter or is_ground_flora or is_leaf_block:

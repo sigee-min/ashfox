@@ -1,5 +1,3 @@
-import { type AuthoredCanopyLobe } from './tree/crownLobes';
-import { type TreeHierarchy } from './tree/limbSample';
 import type { AuditDeductionBase, AuditGateBase } from '../../audit/contract';
 import type { HooksDocument } from '../../hooks/contract';
 import type { CompiledModel } from '../../model/compiled';
@@ -133,12 +131,6 @@ export interface StructureGrid {
   readonly stairs?: readonly StructureStairMeta[];
   readonly intentionalBreaches?: readonly IntVec3[];
   readonly interiors?: readonly CompiledInteriorRoom[];
-  /** Authored crown lobes recorded from `canopy` ops (empty/omitted for non-foliage structures). */
-  readonly crownLobes?: readonly AuthoredCanopyLobe[];
-  /** Deterministic subvoxel tapered tree hierarchy built from `limb` and `canopy` ops. */
-  readonly treeHierarchy?: TreeHierarchy;
-  /** Sparse linear voxel indices reserved as carved/protected air (honored by `.nbt` rasterization). */
-  readonly protectedAirIndices?: readonly number[];
 }
 
 export interface DecodedStructureNbt {
@@ -173,13 +165,13 @@ export interface StructureBakedBatch {
   readonly pomBounds: readonly number[];
   readonly layer: 'opaque' | 'cutout' | 'emissive' | 'translucent';
   readonly role?: 'shell' | 'interior';
-  /** True when this batch emits intersecting crown-lobe leaf clusters (`world_leaf_block`). */
+  /** True when this batch emits exposed voxel leaf-block faces (`world_leaf_block`). */
   readonly isFoliage?: boolean;
   readonly textureId: string;
   readonly positions: readonly number[];
   readonly normals: readonly number[];
   readonly uvs: readonly number[];
-  /** Optional continuous wind-sway stream (`TEXCOORD_1`) for foliage clusters. */
+  /** Optional anchored wind-sway stream (`TEXCOORD_1`) for voxel leaf blocks. */
   readonly uv1?: readonly number[];
   /**
    * Linear 0..1 RGB vertex colors (3 components per vertex): weather albedo tint x sky

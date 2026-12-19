@@ -24,7 +24,6 @@ import { stackedPlacements } from '../../../../compiler/world/village/towerStack
 import { placeTreeOffset, planBlockStamp } from '../../../../compiler/world/worldTreePlan';
 import { type BlockStampPlan } from '../../../../compiler/world/treeStamp';
 import { describeBlockState } from '../../../../compiler/structure/tiles';
-import { resolveWorldTreeHierarchy } from './worldTreeResolve';
 import { packWorldBoxes } from './worldBoxPacking';
 import { collectMergedCaveAndBasementIntervals, type SolidInterval } from './worldSubCuts';
 import { subterraneanIndex } from './worldSubIndex';
@@ -205,35 +204,6 @@ const pushStampColumns = (
   }
 };
 
-const pushHierarchyTrunkBoxes = (
-  product: WorldProduct,
-  entry: NonNullable<ReturnType<typeof planBlockStamp>>,
-  out: WorldBoxCollider[],
-): void => {
-  const worldHierarchy = resolveWorldTreeHierarchy(product, entry);
-  if (!worldHierarchy) return;
-  for (const limb of worldHierarchy.limbs) {
-    if (limb.kind !== 'trunk') continue;
-    let [minX, minY, minZ] = [Infinity, Infinity, Infinity];
-    let [maxX, maxY, maxZ] = [-Infinity, -Infinity, -Infinity];
-    for (const s of limb.samples) {
-      minX = Math.min(minX, s.pos[0] - s.radius);
-      maxX = Math.max(maxX, s.pos[0] + s.radius);
-      minY = Math.min(minY, s.pos[1]);
-      maxY = Math.max(maxY, s.pos[1]);
-      minZ = Math.min(minZ, s.pos[2] - s.radius);
-      maxZ = Math.max(maxZ, s.pos[2] + s.radius);
-    }
-    if (Number.isFinite(minX) && maxY > Math.max(entry.groundY, minY)) {
-      out.push({
-        kind: 'trunk',
-        min: [round2(minX), round2(Math.max(entry.groundY, minY)), round2(minZ)],
-        max: [round2(maxX), round2(maxY), round2(maxZ)],
-      });
-    }
-  }
-};
-
 const collectPropBoxes = (
   product: WorldProduct,
   props: readonly ColliderPropInstance[],
@@ -254,8 +224,7 @@ const collectPropBoxes = (
     );
     if (!entry) continue;
     const { x: bx, z: bz, groundY, stamp } = entry;
-    if (entry.tree?.variant.hierarchy) pushHierarchyTrunkBoxes(product, entry, out);
-    else if ('speciesId' in stamp) pushStampColumns(stamp, 'trunk', bx, groundY, bz, out);
+    if ('speciesId' in stamp) pushStampColumns(stamp, 'trunk', bx, groundY, bz, out);
     else if (stamp.species === 'rock') pushStampColumns(stamp, 'boulder', bx, groundY, bz, out);
   }
 };

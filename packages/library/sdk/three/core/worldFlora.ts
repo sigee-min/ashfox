@@ -6,6 +6,12 @@ import * as THREE from 'three';
 import { hasSharedTextureSource, isSharedTexture } from './assets';
 import { collectRootMeshes } from './helpers';
 import { threeAdapter } from './adapter';
+import {
+  LEAF_BLOCK_SSS_FRAG_BODY,
+  LEAF_BLOCK_SSS_FRAG_PARS,
+  LEAF_BLOCK_VERT_BODY,
+  LEAF_BLOCK_VERT_PARS,
+} from './worldLeafBlock';
 
 const asMats = (m: THREE.Material | THREE.Material[]): THREE.Material[] =>
   Array.isArray(m) ? m : [m];
@@ -135,18 +141,29 @@ function getFloraSwayDepthMaterial(
     ...(alphaTest > 0 ? { alphaTest } : {}),
     side,
   });
-  const shaderKey = `ashfox_flora_depth_${base}_${freq}_${cutout ? 1 : 0}_${alphaTest > 0 ? 1 : 0}_${side}`;
+  const shaderKey = `ashfox_${source.name === 'world_leaf_block' ? 'leaf_block' : 'flora'}_depth_${base}_${freq}_${cutout ? 1 : 0}_${alphaTest > 0 ? 1 : 0}_${side}`;
+  const isLeafBlock = source.name === 'world_leaf_block';
   threeAdapter().materialHooks.install(mat, {
     cacheKey: () => shaderKey,
     compile: (shader) => {
-      const flora = threeAdapter().shaders.flora;
-      shader.uniforms.uFloraTime = timeUniform;
-      shader.uniforms.uFloraAmp = floraAmplitude(timeUniform, base, environment);
-      shader.uniforms.uFloraFreq = { value: freq };
-      shader.vertexShader = `${flora.vertPars}\n${shader.vertexShader}`.replace(
-        '#include <begin_vertex>',
-        flora.vertBody,
-      );
+      if (isLeafBlock) {
+        shader.uniforms.uLeafTime = timeUniform;
+        shader.uniforms.uLeafAmp = floraAmplitude(timeUniform, base, environment);
+        shader.uniforms.uLeafFreq = { value: freq };
+        shader.vertexShader = `${LEAF_BLOCK_VERT_PARS}\n${shader.vertexShader}`.replace(
+          '#include <begin_vertex>',
+          LEAF_BLOCK_VERT_BODY,
+        );
+      } else {
+        const flora = threeAdapter().shaders.flora;
+        shader.uniforms.uFloraTime = timeUniform;
+        shader.uniforms.uFloraAmp = floraAmplitude(timeUniform, base, environment);
+        shader.uniforms.uFloraFreq = { value: freq };
+        shader.vertexShader = `${flora.vertPars}\n${shader.vertexShader}`.replace(
+          '#include <begin_vertex>',
+          flora.vertBody,
+        );
+      }
       if (cutout) patchFoliageMap(shader);
     },
   });
@@ -215,14 +232,45 @@ function prepareFloraMaterialClone(
     ? windSway
       ? '|ashfox_scatter_sway'
       : ''
-    : windSway
-      ? '|ashfox_flora_sway'
-      : '|ashfox_foliage_norm';
+    : isLeafBlock
+      ? windSway
+        ? '|ashfox_leaf_block_sway'
+        : '|ashfox_leaf_block'
+      : windSway
+        ? '|ashfox_flora_sway'
+        : '|ashfox_foliage_norm';
   const sssCfg = ud?.ashfoxSss;
   threeAdapter().materialHooks.install(cloned, {
     cacheKey: () => `${prevKey ? prevKey.call(cloned) : ''}${tag}:${isGroundMat}:${isLeafBlock}`,
     compile: (shader, r) => {
       if (prevCompile) prevCompile.call(cloned, shader, r);
+      if (isLeafBlock) {
+        if (typeof shader.fragmentShader === 'string') {
+          patchFoliageMap(shader);
+          Object.assign(shader.uniforms, {
+            uSunDir: sunRef,
+            uLeafSunColor: environment?.sunColor ?? { value: new THREE.Color(1, 1, 1) },
+            uLeafSssStrength: {
+              value: typeof sssCfg?.strength === 'number' ? sssCfg.strength : 0.34,
+            },
+            uLeafSssPower: { value: typeof sssCfg?.power === 'number' ? sssCfg.power : 2.2 },
+          });
+          shader.fragmentShader = `${LEAF_BLOCK_SSS_FRAG_PARS}\n${shader.fragmentShader}`.replace(
+            '#include <lights_fragment_end>',
+            LEAF_BLOCK_SSS_FRAG_BODY,
+          );
+        }
+        if (windSway) {
+          shader.uniforms.uLeafTime = timeUniform;
+          shader.uniforms.uLeafAmp = amplitude;
+          shader.uniforms.uLeafFreq = { value: freq };
+          shader.vertexShader = `${LEAF_BLOCK_VERT_PARS}\n${shader.vertexShader}`.replace(
+            '#include <begin_vertex>',
+            LEAF_BLOCK_VERT_BODY,
+          );
+        }
+        return;
+      }
       const flora = threeAdapter().shaders.flora;
       if (!isScatter && typeof shader.fragmentShader === 'string') {
         patchFoliageMap(shader);
@@ -302,7 +350,7 @@ export function bindChunkFloraMeshes(
   for (const rawMesh of meshes ?? collectRootMeshes(root)) {
     const role = (rawMesh.userData as AshfoxObjectMeta | undefined)?.ashfoxRole;
     const mats = asMats(rawMesh.material);
-    if (role !== 'flora_ground' && role !== 'leaf_shell' && !mats.some(isFloraMaterial)) continue;
+    if (role !== 'flora_ground' && role !== 'leaf_block' && !mats.some(isFloraMaterial)) continue;
     let exclude = mats.some((m) => m?.name === 'world_flora_mask');
     let explicit: boolean | undefined;
     for (let cur: THREE.Object3D | null = rawMesh; cur && !exclude; cur = cur.parent) {

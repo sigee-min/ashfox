@@ -1,4 +1,8 @@
-import { type Vec3Tuple } from '../tree/crownLobes';
+import {
+  rasterizeCanopyIntoVoxels,
+  rasterizeLimbIntoVoxels,
+  type Vec3Tuple,
+} from './treeVoxelWriter';
 import {
   isEmptyWrite,
   preparePaletteEntry,
@@ -25,7 +29,6 @@ import { withBlockFacing } from '../../../project/structure/state';
 import { type StructureRoomMeta, type StructureSocketMeta } from '../contract';
 import { markStaticRefs } from './hygiene';
 import { transformFacing } from '../../../project/structure/facings';
-import { internGridState, resolveGridState } from '../tiles';
 import { type BlockState } from '../../../project/structure/block';
 import {
   MAX_STRUCTURE_OPS,
@@ -392,12 +395,6 @@ const readBoundedFloat = (
   return value;
 };
 
-const gridToStructurePt = ([gx, gy, gz]: Vec3Tuple, size: IntVec3, groundY: number): Vec3Tuple => [
-  gx - size[0] * 0.5 + 0.5,
-  gy - groundY,
-  gz - size[2] * 0.5 + 0.5,
-];
-
 const assertLimbPointsInBounds = (ctx: StructureOpContext, points: readonly Vec3Tuple[]): void => {
   const [w, h, d] = ctx.state.size;
   for (const local of points) {
@@ -446,27 +443,16 @@ const handleLimbOp = (ctx: StructureOpContext, op: StructureLimbOp): void => {
     Math.round(fromGrid[1]),
     Math.round(fromGrid[2]),
   ]);
-  const [dx, dy, dz] = [
-    Math.abs(toGrid[0] - fromGrid[0]),
-    Math.abs(toGrid[1] - fromGrid[1]),
-    Math.abs(toGrid[2] - fromGrid[2]),
-  ];
-  const axis: 'x' | 'y' | 'z' = dy >= dx && dy >= dz ? 'y' : dx >= dz ? 'x' : 'z';
-  const isBark = resolveGridState(ctx.state.catalog.blocks, res.state).descriptor.bark;
-  const state = isBark && !res.state.axis ? { ...res.state, axis } : res.state;
-  const gridState =
-    ctx.state.states[
-      internGridState(ctx.state.catalog.blocks, ctx.state.states, ctx.state.stateToIdx, state)
-    ]!;
-  ctx.state.treeLimbs.push({
-    from: gridToStructurePt(fromGrid, ctx.state.size, ctx.state.groundY),
-    to: gridToStructurePt(toGrid, ctx.state.size, ctx.state.groundY),
-    ...(midGrid ? { mid: gridToStructurePt(midGrid, ctx.state.size, ctx.state.groundY) } : {}),
+  rasterizeLimbIntoVoxels(
+    ctx.state,
+    fromGrid,
+    toGrid,
+    midGrid,
     startRadius,
     endRadius,
-    block: gridState.block,
-    barkSurface: gridState.descriptor.side,
-  });
+    res.state,
+    ctx.state.opCount,
+  );
 };
 
 const handleCanopyOp = (ctx: StructureOpContext, op: StructureCanopyOp): void => {
@@ -491,20 +477,17 @@ const handleCanopyOp = (ctx: StructureOpContext, op: StructureCanopyOp): void =>
     Math.round(centerGrid[1]),
     Math.round(centerGrid[2]),
   ]);
-  const gridState =
-    ctx.state.states[
-      internGridState(ctx.state.catalog.blocks, ctx.state.states, ctx.state.stateToIdx, res.state)
-    ]!;
   const extent: Vec3Tuple =
     ctx.frame.rotate === 90 || ctx.frame.rotate === 270 ? [radii[2], radii[1], radii[0]] : radii;
-  ctx.state.crownLobes.push({
-    center: gridToStructurePt(centerGrid, ctx.state.size, ctx.state.groundY),
+  rasterizeCanopyIntoVoxels(
+    ctx.state,
+    centerGrid,
     extent,
-    species: gridState.block,
-    density: density / 100,
-    ...(hollow > 0 ? { hollow: hollow / 100 } : {}),
-    droopM: droop,
-  });
+    res.state,
+    density / 100,
+    hollow / 100,
+    droop,
+  );
 };
 
 const TRANSFORM_GROUP_HANDLERS: Readonly<

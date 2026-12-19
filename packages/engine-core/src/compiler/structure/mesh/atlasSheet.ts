@@ -100,7 +100,7 @@ const encodeSheetAsset = (
 };
 
 /** Owns the mutable PBR channels until a structure texture asset is published. */
-export const createStructureTextureSheet = (
+const createStructureTextureSheet = (
   width: number,
   height: number,
   alpha: 0 | 255,

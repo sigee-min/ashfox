@@ -252,7 +252,7 @@ const buildStructLodFoliage = (
       st.meshes.push({
         name: `${product.id}_lod${tier}_leaves`,
         primitives: prims,
-        extras: { ashfoxRole: 'leaf_shell', ashfoxCastShadow: tier < 2 },
+        extras: { ashfoxRole: 'leaf_block', ashfoxCastShadow: tier < 2 },
       }) - 1,
     bounds,
   };
@@ -324,7 +324,7 @@ const buildStructLod2Combined = (
       st.meshes.push({
         name: `${product.id}_lod2`,
         primitives: [prim],
-        extras: { ashfoxRole: 'leaf_shell', ashfoxCastShadow: false },
+        extras: { ashfoxRole: 'leaf_block', ashfoxCastShadow: false },
       }) - 1,
     bounds,
   };
@@ -395,7 +395,7 @@ const assembleStructureHierarchy = (
   product: StructureProduct,
   l1Kids: number[],
   l2Mesh: QMesh | undefined,
-  l2Role: 'structure_shell' | 'leaf_shell',
+  l2Role: 'structure_shell' | 'leaf_block',
   meta: AshfoxLodMetadata,
 ): CompiledGltfWithLod => {
   const sceneRoots = compiled.document.scenes[0]?.nodes ?? [0];
@@ -477,7 +477,7 @@ export const attachStructureLods = (
         name: `${product.id}_lod1_leaves`,
         mesh: l1Leaves.meshIdx,
         ...lodTransformProps(l1Leaves.bounds),
-        extras: { ashfoxRole: 'leaf_shell', ashfoxCastShadow: true },
+        extras: { ashfoxRole: 'leaf_block', ashfoxCastShadow: true },
       }) - 1,
     );
   }
@@ -508,7 +508,7 @@ export const attachStructureLods = (
           sampleLight(b2),
         )
       : undefined;
-  const l2Role: 'structure_shell' | 'leaf_shell' = l2LeafBatch ? 'leaf_shell' : 'structure_shell';
+  const l2Role: 'structure_shell' | 'leaf_block' = l2LeafBatch ? 'leaf_block' : 'structure_shell';
   if (l2Mesh && !l2LeafBatch) {
     st.meshes[l2Mesh.meshIdx]!.extras = { ashfoxRole: 'structure_shell', ashfoxCastShadow: false };
   }

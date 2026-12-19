@@ -446,26 +446,6 @@ export const mergeGridColliders = (
   return work;
 };
 
-export const collectTreeHierarchyColliders = (grid: StructureGrid): PlayableCollider[] => {
-  const out: PlayableCollider[] = [];
-  for (const limb of grid.treeHierarchy?.limbs ?? []) {
-    if (limb.kind !== 'trunk') continue;
-    let [minX, minY, minZ] = [Infinity, Infinity, Infinity];
-    let [maxX, maxY, maxZ] = [-Infinity, -Infinity, -Infinity];
-    for (const s of limb.samples) {
-      minX = Math.min(minX, s.pos[0] - s.radius);
-      maxX = Math.max(maxX, s.pos[0] + s.radius);
-      minY = Math.min(minY, s.pos[1]);
-      maxY = Math.max(maxY, s.pos[1]);
-      minZ = Math.min(minZ, s.pos[2] - s.radius);
-      maxZ = Math.max(maxZ, s.pos[2] + s.radius);
-    }
-    if (Number.isFinite(minX) && maxY > Math.max(0, minY))
-      out.push({ from: [minX, Math.max(0, minY), minZ], to: [maxX, maxY, maxZ], material: 'wood' });
-  }
-  return out;
-};
-
 export const collectStaticBlockColliders = (
   grid: StructureGrid,
   descriptors: readonly BlockDescriptor[],

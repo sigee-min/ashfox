@@ -220,7 +220,7 @@ function resolveMeshCastShadow(mesh: THREE.Mesh, mats: readonly THREE.Material[]
   if (role !== undefined) {
     return (
       !NO_SHADOW_ROLES.has(role) &&
-      (role === 'terrain' || role === 'leaf_shell' || SHADOW_CAST_ROLES.has(role)) &&
+      (role === 'terrain' || role === 'leaf_block' || SHADOW_CAST_ROLES.has(role)) &&
       tier !== 2
     );
   }

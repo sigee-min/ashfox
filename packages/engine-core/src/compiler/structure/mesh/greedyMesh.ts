@@ -46,7 +46,7 @@ import {
   isInteriorVoxelDescriptor,
   type BlockDescriptor,
 } from '../tiles';
-import { emitStructureCrownBatch, emitStructureTreeWood } from '../tree/structureTree';
+import { emitVoxelFoliageBatch } from './foliageBatch';
 import { emitArchitecturalTrims, resolveStructureTrimProfile } from '../trim/gableTruss';
 import type { StructureTrimOptions } from '../trim/profile';
 import type { SurfaceCatalog } from '../../surface/surfaceLookup';
@@ -433,18 +433,10 @@ export const buildStructureDraft = (
   const descriptors = options?.descriptors ?? grid.states.map(describeBlockState);
   const blockSettings = options?.blockSettings ?? DEFAULT_ASHFOX_SETTINGS.blocks;
   const g = initGreedyState(grid, lighting, descriptors, maxY);
+  void blockSettings;
   const baseProfile = resolveStructureTrimProfile(grid, options);
   const fullCounts = greedyMeshFullBlocks(g);
   const nonFullCount = emitNonFullBlocks(g, baseProfile);
-  const treeWoodQuads = emitStructureTreeWood(
-    grid,
-    lighting,
-    g.ctx.batches,
-    0,
-    maxY,
-    false,
-    blockSettings,
-  );
   const articulatedGables = new Set<GableCellKey>();
   const trimCount = emitArchitecturalTrims(g.ctx, g.scratch, baseProfile, articulatedGables);
   const interiorInstances = shiftInstanceOriginY(
@@ -455,8 +447,8 @@ export const buildStructureDraft = (
   return {
     g,
     instances: [...collectPropInstances(grid, customModels, maxY), ...interiorInstances],
-    rawFaceCount: fullCounts.rawFaces + nonFullCount + treeWoodQuads,
-    mergedQuadCount: fullCounts.mergedQuads + nonFullCount + treeWoodQuads,
+    rawFaceCount: fullCounts.rawFaces + nonFullCount,
+    mergedQuadCount: fullCounts.mergedQuads + nonFullCount,
     trimCount,
     ...(articulatedGables.size > 0 ? { articulatedGables: [...articulatedGables].sort() } : {}),
   };
@@ -479,17 +471,22 @@ export const buildStructureBakedMesh = (
     options.tileTextureCache,
     options.trimProfiles,
   );
-  const crown = emitStructureCrownBatch(
+  const maxY = Math.min(grid.size[1], options.cutawayY ?? grid.size[1]);
+  const descriptors = options.descriptors ?? grid.states.map(describeBlockState);
+  const crown = emitVoxelFoliageBatch(
     catalog,
     grid,
     lighting,
-    0,
+    descriptors,
+    maxY,
     blockSettings,
-    Math.min(grid.size[1], options.cutawayY ?? grid.size[1]),
+    'struct_leaf_atlas',
   );
   if (!crown.batch) return { ...mesh, ...packed };
   return {
     ...mesh,
+    rawFaceCount: mesh.rawFaceCount + crown.faceCount,
+    mergedQuadCount: mesh.mergedQuadCount + crown.faceCount,
     batches: [...packed.batches, crown.batch],
     textures: { ...packed.textures, ...crown.textures },
   };

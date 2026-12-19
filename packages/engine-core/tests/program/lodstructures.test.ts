@@ -40,7 +40,6 @@ const assertOpenAndEnclosedLodContracts = (): void => {
       customPlacements: [],
       rooms,
       interiors: [],
-      treeHierarchy: undefined,
       auditProfile: undefined,
     };
     const descriptors = grid.states.map(describeBlockState);

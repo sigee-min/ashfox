@@ -3,15 +3,11 @@ import type { WorldTreeVariant } from './treeVariant';
 import { TREE_SCALE_TIERS, resolveTreeAsset, type TreeSpeciesId } from './treeCatalog';
 import { worldBlockHash } from '../../math/blockHash';
 
-/** One placement of a compiled block or tapered tree variant. */
+/** One placement of a compiled voxel tree or natural prop variant. */
 export interface BlockStampPlan {
   readonly variant: WorldTreeVariant;
-  /** Cardinal turn for block-stamped natural props (`0..3`); continuous trees use `yawRad`. */
+  /** Quarter turn (`0..3`) aligning voxel logs and leaves cleanly to the chunk grid. */
   readonly rotSteps: 0 | 1 | 2 | 3;
-  /** Continuous yaw in `[0, 2π)` for tapered tree hierarchies. */
-  readonly yawRad?: number;
-  /** Continuous scale multiplier for tapered tree hierarchies (bounded per tier). */
-  readonly scale?: number;
   readonly mirrorX: boolean;
   /** `-1` sinks a forest tree one block; small-tier roots are already authored below grade. */
   readonly yEmbed: -1 | 0;
@@ -54,9 +50,9 @@ const clearanceViolation = (
 };
 
 /**
- * Resolves a placed tree asset to its catalog stamp with deterministic continuous yaw and scale
- * derived from the placement seed `(worldSeed + species.salt, bx, bz)`, enforcing the authored
- * `tree_species.clearance` minimum against the final scaled and embedded canopy.
+ * Resolves a placed tree asset to its grid-aligned voxel stamp with deterministic quarter-turn
+ * rotation, mirror, tier-bounded scale metadata, and root embed derived from
+ * `(worldSeed + species.salt, bx, bz)`, enforcing the authored `tree_species.clearance` minimum.
  */
 export const resolveTreeStamp = (
   product: Pick<WorldProduct, 'growth' | 'trees' | 'source'>,
@@ -80,10 +76,10 @@ export const resolveTreeStamp = (
   const yawRad = ((h2 & 0xffff) / 65536) * Math.PI * 2;
   const [minScale, maxScale] = scaleRangeForTier(species.tier);
   const scale = minScale + (((h2 >>> 16) & 0xffff) / 65535) * (maxScale - minScale);
+  const rotSteps = (Math.round(yawRad / (Math.PI * 0.5)) & 3) as 0 | 1 | 2 | 3;
   const yEmbed: -1 | 0 = canEmbed && ((h >>> 13) & 3) === 0 ? -1 : 0;
   const violation = clearanceViolation(speciesId, variant, species.minClearanceM, scale, yEmbed);
   if (violation) return { kind: 'rejected', reason: violation };
-  const rotSteps = (Math.round(yawRad / (Math.PI * 0.5)) & 3) as 0 | 1 | 2 | 3;
   return {
     kind: 'ok',
     plan: {

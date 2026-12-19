@@ -52,16 +52,10 @@ const pushLodNode = (nodes: GltfNode[], name: string, lod: ChunkLodMeshes): Gltf
     [lod.windows, 'windows', undefined, { ashfoxCastShadow: false }],
     [lod.water, 'water', lod.waterBounds, { ashfoxRole: 'water', ashfoxCastShadow: false }],
     [
-      lod.treeWood,
-      'wood',
-      lod.woodBounds,
-      { ashfoxTier: lod.tier, ashfoxRole: 'terrain', ashfoxCastShadow: cast },
-    ],
-    [
       lod.leaves,
       'leaves',
       lod.leafBounds,
-      { ashfoxTier: lod.tier, ashfoxRole: 'leaf_shell', ashfoxCastShadow: cast },
+      { ashfoxTier: lod.tier, ashfoxRole: 'leaf_block', ashfoxCastShadow: cast },
     ],
   ];
   const kids = specs
@@ -234,7 +228,7 @@ const buildLodMeshes = (
 };
 
 const countBaseLod0DrawCalls = (meshes: readonly GltfMesh[], m: ChunkLodMeshes): number =>
-  [m.terrain, m.water, m.flora, m.treeWood, m.leaves].reduce(
+  [m.terrain, m.water, m.flora, m.leaves].reduce(
     (sum, idx) => sum + (idx >= 0 ? meshes[idx]!.primitives.length : 0),
     m.windows >= 0 ? 1 : 0,
   );

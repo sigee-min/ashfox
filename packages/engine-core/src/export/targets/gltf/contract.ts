@@ -32,7 +32,7 @@ type AshfoxRenderRole =
   | 'terrain'
   | 'water'
   | 'flora_ground'
-  | 'leaf_shell'
+  | 'leaf_block'
   | 'scatter_solid'
   | 'structure_shell'
   | 'interior_props'

@@ -232,12 +232,13 @@ const planStreetShots = (
       assert.ok(parts.has('body/root/' + part), part);
     const trees = world.trees!.urban_street_tree!;
     assert.equal(trees.length, 4);
-    for (const { hierarchy, design } of trees) {
-      assert.ok(hierarchy && hierarchy.lobes.length > 0, `${design} carries crown lobes`);
-      const minY = Math.min(...hierarchy.lobes.map((l) => l.center[1] - l.extent[1]));
-      const maxY = Math.max(...hierarchy.lobes.map((l) => l.center[1] + l.extent[1]));
-      assert.ok(minY >= 3 && minY < 4, `${design} crown starts in [3, 4)m (${minY})`);
-      assert.ok(maxY >= 6.5 && maxY <= 7.5, `${design} crown reaches 6.5..7.5m (${maxY})`);
+    for (const v of trees) {
+      assert.ok(v.cells.length > 0, `${v.design} carries voxel cells`);
+      assert.ok(v.canopyClearanceM !== null, `${v.design} carries canopy clearance`);
+      const minY = v.canopyClearanceM!;
+      const maxY = v.heightM;
+      assert.ok(minY >= 2.4 && minY < 4.5, `${v.design} crown starts in [2.4, 4.5)m (${minY})`);
+      assert.ok(maxY >= 6.5 && maxY <= 8, `${v.design} crown reaches 6.5..8m (${maxY})`);
     }
     const alley = declaredWorldShot(prepared, 'back_alley');
     assert.equal(alley.stage, 'golden_hour');

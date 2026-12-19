@@ -14,11 +14,7 @@ import { readFacing, socketFramePoint, structureFrameOffset, packVoxelKey } from
 import { stateParts } from '../../../project/structure/block';
 import type { IntVec3 } from '../../../project/structure/contract';
 import { describeBlockState, type BlockDescriptor, type GridState } from '../tiles';
-import {
-  collectInteriorColliders,
-  collectTreeHierarchyColliders,
-  mergeGridColliders,
-} from './colliders';
+import { collectInteriorColliders, mergeGridColliders } from './colliders';
 import { isStandCell } from './physics';
 
 // --- Interior lights & playable structure metadata ---
@@ -203,7 +199,6 @@ export const buildPlayableStructureMeta = (
     ...(subVols.length > 0 ? { subterraneanVolumes: subVols } : {}),
     colliders: [
       ...mergeGridColliders(grid, descriptors, false),
-      ...collectTreeHierarchyColliders(grid),
       ...collectInteriorColliders(catalog, grid),
     ],
     zones,

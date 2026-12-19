@@ -188,15 +188,13 @@ const assertStreetTreeStamp = (
     `${id} stamps at final ground column elevation ${expectedGroundY}`,
   );
   assert.equal(stamped.tree.yEmbed, 0);
-  const { heightM, hierarchy } = stamped.tree.variant;
+  const { heightM, canopyClearanceM, cells } = stamped.tree.variant;
   assert.ok(heightM >= street.minHeightM && heightM <= street.maxHeightM);
-  assert.ok(hierarchy && hierarchy.lobes.length > 0, `${id} carries hierarchy crown lobes`);
-  for (const lobe of hierarchy.lobes) {
-    assert.ok(
-      lobe.center[1] - lobe.extent[1] >= street.minClearanceM,
-      `${id} crown lobe clears ${street.minClearanceM}m`,
-    );
-  }
+  assert.ok(cells.length > 0, `${id} carries voxel cells`);
+  assert.ok(
+    canopyClearanceM !== null && canopyClearanceM >= street.minClearanceM,
+    `${id} voxel canopy clears ${street.minClearanceM}m`,
+  );
   if (hitsSettlementFootprint(cx, cz, street.maxSpreadM * 0.5, product.settlements)) {
     const [gx, gz] = [cx, cz].map((v) => Math.round((v + hf.size / 2) / hf.cellSize));
     assert.equal(

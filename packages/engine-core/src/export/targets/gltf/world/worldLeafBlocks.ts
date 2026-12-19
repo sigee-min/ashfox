@@ -1,51 +1,147 @@
 /**
- * Species-specific crown-lobe leaf cluster mesher, canopy skylight attenuation,
- * and canonical `world_leaf_block` glTF material & quantized primitive compiler.
+ * Voxel leaf-block mesher (`world_leaf_block`) and canopy skylight attenuation over the
+ * canonical chunk-aligned `ChunkLeafVolume`. Emits real exposed axis-aligned voxel faces
+ * with internal-face culling across chunk borders, voxel AO, canopy-attenuated sky light,
+ * baked point lights, and continuous world-height-anchored wind sway (zero cards or lobes).
  */
-import { clamp, compareText } from '@ashfox/internal-contracts';
+import { clamp, clamp01 } from '@ashfox/internal-contracts';
 import type { SurfaceCatalog } from '../../../../compiler/surface/surfaceLookup';
-import {
-  emitCrownClusterMesh,
-  type CrownClusterMeshBuffer,
-  type CrownSpeciesMaterialInfo,
-  type CrownVertexOcclusion,
-} from '../../../../compiler/structure/tree/crownMesh';
-import {
-  transformVariantLobeToWorld,
-  type CrownLobe,
-} from '../../../../compiler/structure/tree/crownLobes';
-import type { WorldProduct } from '../../../../compiler/world/contract';
-import type { BlockStampEntry } from '../../../../compiler/world/worldTreePlan';
-import { srgbFromHex, toLinear } from '../../../../textures/colorSpace';
 import type { GltfPrimitive } from '../contract';
-import type { GltfBinaryWriter } from '../mesh/binary';
+import {
+  normalizePositionsWithBounds,
+  type GltfBinaryWriter,
+  type PositionBounds,
+} from '../mesh/binary';
 import { compileGltfPrimitive, lightBakeStream } from '../mesh/primitive';
 import { computeOrthogonalTangents } from '../mesh/tangent';
-import { normalizePositionsWithBounds, type PositionBounds } from '../mesh/binary';
+import { linearVertexColors } from '../../../../textures/vertexColor';
 import { sourceTable } from './surfaceRegistry';
 import { getLayerLocal, type ChunkVoxelVolume } from './worldChunkVolume';
-import {
-  getLeafLocal,
-  hasSubVoxelLocal,
-  leafVoxelIndex,
-  type ChunkLeafVolume,
-} from './worldLeafVolume';
+import { getLeafLocal, leafVoxelIndex, type ChunkLeafVolume } from './worldLeafVolume';
 import { sampleQuadLightBake, type LightBakeField } from './worldLightBake';
-import { getChunkBlockProps } from './worldTreeIndex';
-import {
-  isWorldPointOwnedByChunk,
-  resolveWorldTreeHierarchy,
-  worldTreeInstanceId,
-} from './worldTreeResolve';
 
-const SPECIES_ASPECT: Readonly<Record<string, number>> = {
-  willow_leaves: 0.72,
-  moss_vine_leaves: 0.75,
-  conifer_leaves: 1.18,
-  spruce_leaves: 1.18,
-  spruce_snow_leaves: 1.18,
-  acacia_leaves: 1.25,
-  palm_leaves: 1.2,
+export interface LeafBlockMeshBuffer {
+  readonly positions: readonly number[];
+  readonly normals: readonly number[];
+  readonly uvs: readonly number[];
+  readonly uv1: readonly number[];
+  readonly colors: readonly number[];
+  readonly lightBake: readonly number[];
+  readonly indices: readonly number[];
+}
+
+interface FaceDef {
+  readonly normal: readonly [number, number, number];
+  readonly corners: readonly [
+    readonly [number, number, number],
+    readonly [number, number, number],
+    readonly [number, number, number],
+    readonly [number, number, number],
+  ];
+  readonly uAxis: readonly [number, number, number];
+  readonly vAxis: readonly [number, number, number];
+}
+
+// CCW outward winding matching right-handed glTF coordinates.
+const VOXEL_FACES: readonly FaceDef[] = [
+  {
+    normal: [1, 0, 0],
+    corners: [
+      [1, 0, 1],
+      [1, 0, 0],
+      [1, 1, 0],
+      [1, 1, 1],
+    ],
+    uAxis: [0, 0, -1],
+    vAxis: [0, 1, 0],
+  },
+  {
+    normal: [-1, 0, 0],
+    corners: [
+      [0, 0, 0],
+      [0, 0, 1],
+      [0, 1, 1],
+      [0, 1, 0],
+    ],
+    uAxis: [0, 0, 1],
+    vAxis: [0, 1, 0],
+  },
+  {
+    normal: [0, 1, 0],
+    corners: [
+      [0, 1, 1],
+      [1, 1, 1],
+      [1, 1, 0],
+      [0, 1, 0],
+    ],
+    uAxis: [1, 0, 0],
+    vAxis: [0, 0, -1],
+  },
+  {
+    normal: [0, -1, 0],
+    corners: [
+      [0, 0, 0],
+      [1, 0, 0],
+      [1, 0, 1],
+      [0, 0, 1],
+    ],
+    uAxis: [1, 0, 0],
+    vAxis: [0, 0, 1],
+  },
+  {
+    normal: [0, 0, 1],
+    corners: [
+      [0, 0, 1],
+      [1, 0, 1],
+      [1, 1, 1],
+      [0, 1, 1],
+    ],
+    uAxis: [1, 0, 0],
+    vAxis: [0, 1, 0],
+  },
+  {
+    normal: [0, 0, -1],
+    corners: [
+      [1, 0, 0],
+      [0, 0, 0],
+      [0, 1, 0],
+      [1, 1, 0],
+    ],
+    uAxis: [-1, 0, 0],
+    vAxis: [0, 1, 0],
+  },
+];
+
+// Softened voxel AO curve so leaf crowns keep lush interior depth without turning black.
+const LEAF_AO_CURVE = [1.0, 0.86, 0.72, 0.58] as const;
+const CORNER_SIGNS: readonly (readonly [number, number])[] = [
+  [-1, -1],
+  [1, -1],
+  [1, 1],
+  [-1, 1],
+];
+
+const hasCoarseLeafCell = (
+  lv: ChunkLeafVolume,
+  factor: number,
+  cx: number,
+  ly: number,
+  cz: number,
+): boolean => {
+  const x0 = Math.max(0, cx * factor);
+  const x1 = Math.min(lv.n, x0 + factor);
+  const z0 = Math.max(0, cz * factor);
+  const z1 = Math.min(lv.n, z0 + factor);
+  const y0 = Math.max(0, ly * factor);
+  const y1 = Math.min(lv.height, y0 + factor);
+  for (let z = z0; z < z1; z += 1) {
+    for (let x = x0; x < x1; x += 1) {
+      for (let y = y0; y < y1; y += 1) {
+        if (getLeafLocal(lv, x, y, z) > 0) return true;
+      }
+    }
+  }
+  return false;
 };
 
 /** Every catalog bark layer: canopy shade passes down through trunks and limbs. */
@@ -76,32 +172,9 @@ const attenuateSkyColumn = (
   }
 };
 
-const hasCoarseLeafCell = (
-  lv: ChunkLeafVolume,
-  factor: number,
-  cx: number,
-  ly: number,
-  cz: number,
-): boolean => {
-  const x0 = Math.max(0, cx * factor);
-  const x1 = Math.min(lv.n, x0 + factor);
-  const z0 = Math.max(0, cz * factor);
-  const z1 = Math.min(lv.n, z0 + factor);
-  const y0 = Math.max(0, ly * factor);
-  const y1 = Math.min(lv.height, y0 + factor);
-  for (let z = z0; z < z1; z += 1) {
-    for (let x = x0; x < x1; x += 1) {
-      for (let y = y0; y < y1; y += 1) {
-        if (getLeafLocal(lv, x, y, z) > 0) return true;
-      }
-    }
-  }
-  return false;
-};
-
 /**
  * Attenuates `vol.skyLight` beneath leaf columns BEFORE terrain lighting bakes so forest floors
- * receive genuine dappled canopy shade without ever brightening caves or bleeding through ground.
+ * receive genuine dappled canopy shade without brightening caves or bleeding through ground.
  */
 export const attenuateSkyLightUnderLeaves = (
   vol: ChunkVoxelVolume,
@@ -127,280 +200,239 @@ export const attenuateSkyLightUnderLeaves = (
   }
 };
 
-const fallbackVariantLobes = (
-  entry: BlockStampEntry,
-  leavesCodes: ReadonlyMap<string, number>,
-): readonly CrownLobe[] => {
-  const { variant } = entry.stamp;
-  const buckets = new Map<
-    string,
-    {
-      minX: number;
-      maxX: number;
-      minY: number;
-      maxY: number;
-      minZ: number;
-      maxZ: number;
-      sp: string;
-    }
-  >();
-  for (let i = 0; i < variant.cells.length; i += 4) {
-    const sp = variant.palette[variant.cells[i + 3]!]!;
-    if (!leavesCodes.has(sp)) continue;
-    const [lx, ly, lz] = [variant.cells[i]!, variant.cells[i + 1]!, variant.cells[i + 2]!];
-    const key = `${sp}:${Math.floor(lx / 4)}:${Math.floor(ly / 4)}:${Math.floor(lz / 4)}`;
-    const cur = buckets.get(key);
-    if (cur) {
-      cur.minX = Math.min(cur.minX, lx);
-      cur.maxX = Math.max(cur.maxX, lx);
-      cur.minY = Math.min(cur.minY, ly);
-      cur.maxY = Math.max(cur.maxY, ly);
-      cur.minZ = Math.min(cur.minZ, lz);
-      cur.maxZ = Math.max(cur.maxZ, lz);
-    } else {
-      buckets.set(key, { minX: lx, maxX: lx, minY: ly, maxY: ly, minZ: lz, maxZ: lz, sp });
-    }
+const sampleCoarseLeaf = (
+  lv: ChunkLeafVolume,
+  cx: number,
+  ly: number,
+  cz: number,
+  factor: number,
+): { readonly code: number; readonly baseY: number } => {
+  if (factor <= 1) {
+    const code = getLeafLocal(lv, cx, ly, cz);
+    if (code <= 0) return { code: 0, baseY: 0 };
+    const idx = leafVoxelIndex(lv, cx + 1, ly, cz + 1);
+    return { code, baseY: lv.baseY[idx]! };
   }
-  return [...buckets.keys()].sort(compareText).map((key, idx) => {
-    const b = buckets.get(key)!;
-    return {
-      center: [(b.minX + b.maxX) * 0.5, (b.minY + b.maxY) * 0.5 + 0.5, (b.minZ + b.maxZ) * 0.5],
-      extent: [
-        Math.max(0.85, (b.maxX - b.minX + 1) * 0.5 + 0.25),
-        Math.max(0.85, (b.maxY - b.minY + 1) * 0.5 + 0.25),
-        Math.max(0.85, (b.maxZ - b.minZ + 1) * 0.5 + 0.25),
-      ],
-      orientation: [0, 0, 0, 1],
-      species: b.sp,
-      treeId: 0,
-      lobeIndex: idx,
-      baseY: 0,
-      density: 0.84,
-      droopM: 0,
-    };
-  });
-};
-
-const appendEntryCrownLobes = (
-  product: WorldProduct,
-  entry: BlockStampEntry,
-  leafCodes: ReadonlyMap<string, number>,
-  originX: number,
-  originZ: number,
-  spanM: number,
-  half: number,
-  out: CrownLobe[],
-): void => {
-  if (entry.tree?.variant.hierarchy) {
-    if (!isWorldPointOwnedByChunk(entry.x, entry.z, originX, originZ, spanM, half)) return;
-    const worldHierarchy = resolveWorldTreeHierarchy(product, entry);
-    if (worldHierarchy) out.push(...worldHierarchy.lobes);
-    return;
-  }
-  const srcLobes = entry.stamp.variant.lobes ?? fallbackVariantLobes(entry, leafCodes);
-  if (srcLobes.length === 0) return;
-  const treeId = worldTreeInstanceId(product, entry.x, entry.groundY, entry.z);
-  for (const lobe of srcLobes) {
-    const worldLobe = transformVariantLobeToWorld(
-      lobe,
-      entry.x,
-      entry.groundY,
-      entry.z,
-      entry.stamp.yEmbed,
-      entry.stamp.rotSteps,
-      entry.stamp.mirrorX,
-      treeId,
-    );
-    if (
-      isWorldPointOwnedByChunk(
-        worldLobe.center[0],
-        worldLobe.center[2],
-        originX,
-        originZ,
-        spanM,
-        half,
-      )
-    ) {
-      out.push(worldLobe);
-    }
-  }
-};
-
-/**
- * Collects every world-space `CrownLobe` owned by chunk `[originX, originX + spanM) × [originZ, originZ + spanM)`.
- * Each lobe is owned by exactly one chunk (by its clamped center), eliminating seam duplicates and splits.
- */
-const collectChunkCrownLobes = (
-  product: WorldProduct,
-  originX: number,
-  originZ: number,
-  spanM: number,
-): readonly CrownLobe[] => {
-  const entries = getChunkBlockProps(product, originX, originZ);
-  if (entries.length === 0) return [];
-  const half = product.heightfield.size * 0.5;
-  const leafCodes = sourceTable(product).leaves.codes;
-  const out: CrownLobe[] = [];
-  for (const e of entries) {
-    appendEntryCrownLobes(product, e, leafCodes, originX, originZ, spanM, half, out);
-  }
-  return out;
-};
-
-const sampleWorldOcclusion = (
-  vol: ChunkVoxelVolume,
-  wx: number,
-  wy: number,
-  wz: number,
-): CrownVertexOcclusion => {
-  const cx = Math.floor((wx - vol.originX) / vol.stepM);
-  const ly = Math.floor((wy - vol.minY) / vol.stepY);
-  const cz = Math.floor((wz - vol.originZ) / vol.stepM);
-  const px = clamp(cx + 1, 0, vol.stride - 1);
-  const pz = clamp(cz + 1, 0, vol.stride - 1);
-  const ply = clamp(ly, 0, vol.height - 1);
-  const sky = vol.skyLight[(pz * vol.stride + px) * vol.height + ply]! / 255;
-  let blocked = false;
-  let contactDark = 1;
-  if (cx >= -1 && cx <= vol.n && cz >= -1 && cz <= vol.n && ly >= 0 && ly < vol.height) {
-    const layer = getLayerLocal(vol, cx, ly, cz);
-    if (
-      (layer >= 0 && vol.surfaceFlags[layer]?.architecture) ||
-      hasSubVoxelLocal(vol, cx, ly, cz)
-    ) {
-      blocked = true;
-    }
-    const dirs = [
-      [1, 0, 0],
-      [-1, 0, 0],
-      [0, 1, 0],
-      [0, -1, 0],
-      [0, 0, 1],
-      [0, 0, -1],
-    ] as const;
-    for (const [dx, dy, dz] of dirs) {
-      const nLayer = getLayerLocal(vol, cx + dx, ly + dy, cz + dz);
-      if (nLayer >= 0) {
-        contactDark = 0.78;
-        break;
+  const x0 = cx * factor;
+  const y0 = ly * factor;
+  const z0 = cz * factor;
+  const threshold = factor >= 4 ? Math.ceil(factor * factor * 0.4) : 2;
+  let count = 0;
+  let pick = 0;
+  let pickBase = 0;
+  for (let dz = 0; dz < factor; dz += 1) {
+    const lz = z0 + dz;
+    if (lz < -1 || lz > lv.n) continue;
+    for (let dx = 0; dx < factor; dx += 1) {
+      const lx = x0 + dx;
+      if (lx < -1 || lx > lv.n) continue;
+      for (let dy = 0; dy < factor; dy += 1) {
+        const y = y0 + dy;
+        if (y < 0 || y >= lv.height) continue;
+        const c = getLeafLocal(lv, lx, y, lz);
+        if (c <= 0) continue;
+        count += 1;
+        if (pick === 0) {
+          pick = c;
+          pickBase = lv.baseY[leafVoxelIndex(lv, lx + 1, y, lz + 1)]!;
+        }
       }
     }
   }
-  return { sky, contactDark, blocked };
+  return count >= threshold ? { code: pick, baseY: pickBase } : { code: 0, baseY: 0 };
 };
 
-const buildSpeciesInfoResolver = (catalog: SurfaceCatalog) => {
+const isOpaqueSolid = (vol: ChunkVoxelVolume, cx: number, ly: number, cz: number): boolean =>
+  getLayerLocal(vol, cx, ly, cz) >= 0;
+
+const isLeafOrOpaque = (
+  vol: ChunkVoxelVolume,
+  lv: ChunkLeafVolume,
+  cx: number,
+  ly: number,
+  cz: number,
+  factor: number,
+): boolean => isOpaqueSolid(vol, cx, ly, cz) || sampleCoarseLeaf(lv, cx, ly, cz, factor).code > 0;
+
+// Crop inside leaf_cluster's transparent card margin (6.5%+) so voxel faces meet cleanly with zero wireframe gaps.
+const LEAF_TILE_UV_INSET = 0.18;
+
+const buildTileRectResolver = (catalog: SurfaceCatalog) => {
   const table = sourceTable(catalog);
-  const { cols, rows, tilePx } = table.draftSpec;
-  const inset = 0.5 / tilePx;
-  const cache = new Map<string, CrownSpeciesMaterialInfo | null>();
-  return (species: string): CrownSpeciesMaterialInfo | null => {
-    const hit = cache.get(species);
+  const { cols, rows } = table.draftSpec;
+  const inset = LEAF_TILE_UV_INSET;
+  const cache = new Map<number, readonly [number, number, number, number] | null>();
+  return (code: number): readonly [number, number, number, number] | null => {
+    const hit = cache.get(code);
     if (hit !== undefined) return hit;
-    const code = table.leaves.codes.get(species);
-    if (!code) {
-      cache.set(species, null);
+    const slot = table.leaves.slots[code - 1];
+    if (slot === undefined) {
+      cache.set(code, null);
       return null;
     }
-    const slot = table.leaves.slots[code - 1]!;
     const x = slot % cols;
     const y = Math.floor(slot / cols);
-    const ramp = table.records[slot]!.recipe.value.ramp;
-    const hex = ramp[Math.floor(ramp.length / 2)]!;
-    const info: CrownSpeciesMaterialInfo = {
-      rect: [
-        (x + inset) / cols,
-        (y + inset) / rows,
-        (x + 1 - inset) / cols,
-        (y + 1 - inset) / rows,
-      ],
-      meanLinearRgb: toLinear(srgbFromHex(hex)),
-      aspect: SPECIES_ASPECT[species],
-    };
-    cache.set(species, info);
-    return info;
+    const rect: readonly [number, number, number, number] = [
+      (x + inset) / cols,
+      (y + inset) / rows,
+      (x + 1 - inset) / cols,
+      (y + 1 - inset) / rows,
+    ];
+    cache.set(code, rect);
+    return rect;
   };
 };
 
-const bakeClusterLight = (
-  positions: readonly number[],
-  normals: readonly number[],
-  light: LightBakeField | undefined,
-): number[] => {
-  if (!light) return [];
-  const lightBake: number[] = [];
-  const vertCount = positions.length / 3;
-  for (let base = 0; base < vertCount; base += 4) {
-    const nBase = base * 3;
-    const nx =
-      (normals[nBase]! + normals[nBase + 3]! + normals[nBase + 6]! + normals[nBase + 9]!) * 0.25;
-    const ny =
-      (normals[nBase + 1]! + normals[nBase + 4]! + normals[nBase + 7]! + normals[nBase + 10]!) *
-      0.25;
-    const nz =
-      (normals[nBase + 2]! + normals[nBase + 5]! + normals[nBase + 8]! + normals[nBase + 11]!) *
-      0.25;
-    const len = Math.hypot(nx, ny, nz) || 1;
-    sampleQuadLightBake(light, positions, [nx / len, ny / len, nz / len], lightBake, nBase);
-  }
-  return lightBake;
-};
-
-/**
- * Emits a species-specific crown cluster mesh directly from explicit `CrownLobe` records.
- */
-const emitCrownMeshFromLobes = (
-  catalog: SurfaceCatalog,
-  lobes: readonly CrownLobe[],
-  lod: 0 | 1 | 2,
-  sampleOcclusion?: (x: number, y: number, z: number) => CrownVertexOcclusion,
-  light?: LightBakeField,
-): CrownClusterMeshBuffer | null => {
-  if (lobes.length === 0) return null;
-  const mesh = emitCrownClusterMesh(lobes, {
-    lod,
-    colorChannels: 4,
-    resolveSpecies: buildSpeciesInfoResolver(catalog),
-    sampleOcclusion,
-  });
-  if (!mesh) return null;
-  return {
-    positions: mesh.positions,
-    normals: mesh.normals,
-    uvs: mesh.uvs,
-    uv1: mesh.uv1,
-    colors: mesh.colors,
-    lightBake: bakeClusterLight(mesh.positions, mesh.normals, light),
-    indices: mesh.indices,
-  };
-};
-
-/**
- * Emits species-specific crown leaf cluster cards for every tree and shrub lobe owned by `vol`
- * across LOD0, LOD1, and LOD2 without cube-shell fallbacks.
- */
-export const emitWorldCrownClusters = (
-  product: WorldProduct,
+const vertexAoFactor = (
   vol: ChunkVoxelVolume,
-  lod: 0 | 1 | 2,
-  light?: LightBakeField,
-): CrownClusterMeshBuffer | null => {
-  const spanM = vol.n * vol.stepM;
-  const lobes = collectChunkCrownLobes(product, vol.originX, vol.originZ, spanM);
-  if (lobes.length === 0) return null;
-  return emitCrownMeshFromLobes(
-    product,
-    lobes,
-    lod,
-    (x, y, z) => sampleWorldOcclusion(vol, x, y, z),
-    light,
-  );
+  lv: ChunkLeafVolume,
+  fx: number,
+  fy: number,
+  fz: number,
+  face: FaceDef,
+  cornerIdx: number,
+  factor: number,
+): number => {
+  const [su, sv] = CORNER_SIGNS[cornerIdx]!;
+  const ux = face.uAxis[0] * su;
+  const uy = face.uAxis[1] * su;
+  const uz = face.uAxis[2] * su;
+  const vx = face.vAxis[0] * sv;
+  const vy = face.vAxis[1] * sv;
+  const vz = face.vAxis[2] * sv;
+  const s1 = isLeafOrOpaque(vol, lv, fx + ux, fy + uy, fz + uz, factor) ? 1 : 0;
+  const s2 = isLeafOrOpaque(vol, lv, fx + vx, fy + vy, fz + vz, factor) ? 1 : 0;
+  const c =
+    s1 && s2
+      ? 1
+      : isLeafOrOpaque(vol, lv, fx + ux + vx, fy + uy + vy, fz + uz + vz, factor)
+        ? 1
+        : 0;
+  return LEAF_AO_CURVE[s1 + s2 + c]!;
 };
 
-/** Compiles quantized crown leaf-cluster geometry within `bounds`. */
+interface LeafEmitState {
+  readonly vol: ChunkVoxelVolume;
+  readonly lv: ChunkLeafVolume;
+  readonly factor: number;
+  readonly light?: LightBakeField;
+  readonly positions: number[];
+  readonly normals: number[];
+  readonly uvs: number[];
+  readonly uv1: number[];
+  readonly colors: number[];
+  readonly lightBake: number[];
+  readonly indices: number[];
+  readonly faceCorners: number[];
+  readonly aos: [number, number, number, number];
+}
+
+const emitLeafFaceQuad = (
+  st: LeafEmitState,
+  cx: number,
+  ly: number,
+  cz: number,
+  baseY: number,
+  rect: readonly [number, number, number, number],
+  face: FaceDef,
+): void => {
+  const { vol, lv, factor, light, faceCorners, aos } = st;
+  const nx = cx + face.normal[0];
+  const ny = ly + face.normal[1];
+  const nz = cz + face.normal[2];
+  if (ny >= 0 && isLeafOrOpaque(vol, lv, nx, ny, nz, factor)) return;
+  const sx = clamp(nx + 1, 0, vol.stride - 1);
+  const sz = clamp(nz + 1, 0, vol.stride - 1);
+  const sy = clamp(ny, 0, vol.height - 1);
+  const sky = Math.max(0.28, vol.skyLight[(sz * vol.stride + sx) * vol.height + sy]! / 255);
+  const x0 = vol.originX + cx * vol.stepM;
+  const y0 = vol.minY + ly * vol.stepY;
+  const z0 = vol.originZ + cz * vol.stepM;
+  const baseVert = st.positions.length / 3;
+  for (let ci = 0; ci < 4; ci += 1) {
+    const c = face.corners[ci]!;
+    const wx = x0 + c[0] * vol.stepM;
+    const wy = y0 + c[1] * vol.stepY;
+    const wz = z0 + c[2] * vol.stepM;
+    faceCorners[ci * 3] = wx;
+    faceCorners[ci * 3 + 1] = wy;
+    faceCorners[ci * 3 + 2] = wz;
+    st.positions.push(wx, wy, wz);
+    st.normals.push(face.normal[0], face.normal[1], face.normal[2]);
+    const ao = vertexAoFactor(vol, lv, nx, ny, nz, face, ci, factor);
+    aos[ci] = ao;
+    const shade = ao * sky;
+    st.colors.push(shade, shade, shade, 1);
+    const h = Math.max(0.25, wy - baseY);
+    st.uv1.push(Math.round(h * 64), clamp01(h / 10) * 0.55);
+  }
+  st.uvs.push(rect[0], rect[3], rect[2], rect[3], rect[2], rect[1], rect[0], rect[1]);
+  if (light) sampleQuadLightBake(light, faceCorners, face.normal, st.lightBake);
+  if (aos[0] + aos[2] > aos[1] + aos[3]) {
+    st.indices.push(baseVert, baseVert + 1, baseVert + 2, baseVert, baseVert + 2, baseVert + 3);
+  } else {
+    st.indices.push(baseVert + 1, baseVert + 2, baseVert + 3, baseVert + 1, baseVert + 3, baseVert);
+  }
+};
+
+/**
+ * Emits real axis-aligned exposed voxel leaf faces from `lv` for LOD0/LOD1/LOD2 with internal-face
+ * culling across chunk boundaries, voxel AO, canopy-attenuated sky light, baked point lighting,
+ * and continuous height-anchored sway attributes.
+ */
+export const emitWorldLeafBlocks = (
+  catalog: SurfaceCatalog,
+  vol: ChunkVoxelVolume,
+  lv: ChunkLeafVolume | null | undefined,
+  factor = 1,
+  light?: LightBakeField,
+): LeafBlockMeshBuffer | null => {
+  if (!lv || lv.count === 0) return null;
+  const rectOf = buildTileRectResolver(catalog);
+  const st: LeafEmitState = {
+    vol,
+    lv,
+    factor,
+    light,
+    positions: [],
+    normals: [],
+    uvs: [],
+    uv1: [],
+    colors: [],
+    lightBake: [],
+    indices: [],
+    faceCorners: new Array<number>(12),
+    aos: [1, 1, 1, 1],
+  };
+  for (let cz = 0; cz < vol.n; cz += 1) {
+    for (let cx = 0; cx < vol.n; cx += 1) {
+      for (let ly = 0; ly < vol.height; ly += 1) {
+        const cell = sampleCoarseLeaf(lv, cx, ly, cz, factor);
+        if (cell.code <= 0) continue;
+        const rect = rectOf(cell.code);
+        if (!rect) continue;
+        for (let fi = 0; fi < 6; fi += 1) {
+          emitLeafFaceQuad(st, cx, ly, cz, cell.baseY, rect, VOXEL_FACES[fi]!);
+        }
+      }
+    }
+  }
+  if (st.indices.length === 0) return null;
+  return {
+    positions: st.positions,
+    normals: st.normals,
+    uvs: st.uvs,
+    uv1: st.uv1,
+    colors: st.colors,
+    lightBake: st.lightBake,
+    indices: st.indices,
+  };
+};
+
+/** Compiles quantized voxel leaf-block geometry within `bounds`. */
 export const compileLeafBlocksPrimitive = (
   writer: GltfBinaryWriter,
-  buf: CrownClusterMeshBuffer,
+  buf: LeafBlockMeshBuffer,
   bounds: PositionBounds,
   materialIdx: number,
   includeTangents = true,
@@ -417,7 +449,7 @@ export const compileLeafBlocksPrimitive = (
     undefined,
     materialIdx,
     buf.indices,
-    buf.colors,
+    linearVertexColors(buf.colors, 4),
     tangents,
     buf.uv1,
     undefined,

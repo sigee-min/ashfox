@@ -1,5 +1,3 @@
-import { type AuthoredCanopyLobe } from '../tree/crownLobes';
-import { type AuthoredLimbSegment } from '../tree/limbSample';
 import { type FrameTransform } from './transform';
 import {
   StructureInputError,
@@ -316,8 +314,6 @@ export interface EvalState extends RoomIndex {
   readonly socketIds: Set<string>;
   readonly chimneyTops: IntVec3[];
   readonly intentionalBreaches: IntVec3[];
-  readonly crownLobes: AuthoredCanopyLobe[];
-  readonly treeLimbs: AuthoredLimbSegment[];
   readonly interiorSpecs: {
     readonly ownerPath: string;
     readonly op: InteriorRoomOp;
@@ -393,8 +389,6 @@ export const createEvalState = (
     socketIds: new Set(),
     chimneyTops: [],
     intentionalBreaches: [],
-    crownLobes: [],
-    treeLimbs: [],
     interiorSpecs: [],
     currentFloor: null,
     hasRoofTrim: false,

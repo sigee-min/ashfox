@@ -335,8 +335,8 @@ structure mini_oak {
       'crown atlas height 128px -> 32px',
     );
     assert.notDeepEqual(crownOvr.uvs, crownDef.uvs, 'crown UVs must adjust for tilePx=32');
-    const barkDef = treeDefMats.get('struct_atlas_opaque')!;
-    const barkOvr = treeOvrMats.get('struct_atlas_opaque')!;
+    const barkDef = treeDefMats.get('mini_oak_atlas_opaque')!;
+    const barkOvr = treeOvrMats.get('mini_oak_atlas_opaque')!;
     assert.ok(
       barkDef && barkOvr,
       `expected bark atlas, got: ${[...treeDefMats.keys()].join(', ')}`,

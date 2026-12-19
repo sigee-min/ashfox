@@ -141,8 +141,8 @@ export const foliageMotion = (swayAmplitude: number, swayFrequency: number) => (
 });
 
 /**
- * Canonical `world_leaf_block` alpha-cutout leaf cluster PBR material shared by streamed chunks
- * and standalone structures.
+ * Canonical `world_leaf_block` alpha-cutout voxel leaf-block PBR material shared by streamed
+ * chunks and standalone structures.
  */
 export const buildTreeLeafBlockMaterial = (
   leafBaseTexIdx: number,
@@ -162,7 +162,7 @@ export const buildTreeLeafBlockMaterial = (
   alphaCutoff: FOLIAGE_CUTOFF,
   doubleSided: true,
   extras: {
-    ashfoxFlora: foliageMotion(0.045, 1.15),
+    ashfoxFlora: foliageMotion(0.032, 1.05),
     ashfoxSss: { power: 2.2 },
   },
 });

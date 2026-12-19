@@ -76,8 +76,6 @@ export interface ChunkLodMeshes {
   readonly water: number;
   readonly waterBounds?: PositionBounds;
   readonly flora: number;
-  readonly treeWood: number;
-  readonly woodBounds?: PositionBounds;
   readonly leaves: number;
   readonly leafBounds?: PositionBounds;
   readonly bounds: PositionBounds;
@@ -114,7 +112,7 @@ const computeLeafBounds = (
 const pushBoundedSubMesh = (
   meshes: GltfMesh[],
   name: string,
-  role: 'terrain' | 'leaf_shell',
+  role: 'terrain' | 'leaf_block',
   tier: 0 | 1 | 2,
   positions: readonly number[],
   parent: PositionBounds,
@@ -214,24 +212,12 @@ export const pushChunkLodMesh = (
           extras: { ashfoxRole: 'flora_ground', ashfoxCastShadow: false },
         }) - 1
       : -1;
-  const wood = reg.treeWood?.indices.length
-    ? pushBoundedSubMesh(
-        meshes,
-        `${name}_wood`,
-        'terrain',
-        tier,
-        reg.treeWood.positions,
-        bounds,
-        (b) =>
-          compileTerrainBufferPrimitive(writer, reg.treeWood!, 0, hasValidUv1(reg.treeWood!), b),
-      )
-    : undefined;
   const leaf =
     reg.leaves && leafMatIdx >= 0
       ? pushBoundedSubMesh(
           meshes,
           `${name}_leaves`,
-          'leaf_shell',
+          'leaf_block',
           tier,
           reg.leaves.positions,
           bounds,
@@ -263,8 +249,6 @@ export const pushChunkLodMesh = (
     water,
     ...(water >= 0 && waterBounds ? { waterBounds } : {}),
     flora,
-    treeWood: wood?.index ?? -1,
-    ...(wood?.bounds ? { woodBounds: wood.bounds } : {}),
     leaves: leaf?.index ?? -1,
     ...(leaf?.bounds ? { leafBounds: leaf.bounds } : {}),
     windows: winPrims.length
