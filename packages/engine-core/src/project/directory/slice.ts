@@ -56,6 +56,7 @@ const assembleWorkspaceSlice = (
   ignore: readonly string[],
   buildDirectory: string,
   exports: readonly DirectoryExport[],
+  settings?: DirectoryWorkspace['settings'],
 ): WorkspaceSliceResult => {
   const manifest = workspaceManifest(packages);
   const directoryWorkspace: DirectoryWorkspace = {
@@ -67,6 +68,7 @@ const assembleWorkspaceSlice = (
     ignore,
     build: { directory: buildDirectory },
     exports,
+    ...(settings !== undefined ? { settings } : {}),
   };
   return {
     packages,
@@ -219,6 +221,7 @@ export const sliceWorkspace = (options: SliceWorkspaceOptions): WorkspaceSliceRe
     options.config.ignore,
     options.config.build.directory,
     options.exports ?? [],
+    options.config.settings,
   );
 };
 

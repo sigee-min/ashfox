@@ -46,6 +46,7 @@ export {
   assertWorkspaceLayout,
   narrowSnapshotToEntries,
   requireEntryClosure,
+  resolveBuildOptions,
   validateDeclaredSnapshotFiles,
   validateModelEntryGraph,
 } from './node/planLayout';

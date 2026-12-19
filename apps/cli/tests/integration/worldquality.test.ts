@@ -125,6 +125,82 @@ async function run(): Promise<void> {
     );
     assert.equal(flagged.subarray(1, 4).toString(), 'PNG');
     assert.equal(createHash('sha256').update(flagged).digest('hex'), sunsetHash);
+
+    // 3. Actual CLI WebGL2 render honors workspace world/water settings.
+    const cfgDir = path.join(temp, 'cfg-world');
+    const cfgWorldFile = path.join(cfgDir, 'assets/worlds/bay.ashfox');
+    fs.mkdirSync(path.dirname(cfgWorldFile), { recursive: true });
+    const cfgWorldSource = `ashfox 1
+world bay {
+  terrain { size = 64u; chunk_size = 64u; seed = 7; edge = ocean; hydrology { rivers = 1; lakes = true; } }
+  preview default { camera = perspective; at = (28, 18, 36); target = (0, 6, 0); size = (96, 64); }
+  region peak { landform = ridged_spire; at = (0, 0); radius = 24; elevation = 48; climate = tundra; blend = 6; }
+  region basin { landform = continent; at = (0, 0); radius = 44; elevation = 4; climate = temperate; blend = 0; }
+}`;
+    fs.writeFileSync(cfgWorldFile, cfgWorldSource);
+    const configured = {
+      world: { floraDensity: 0, aoStrength: 0 },
+      water: { flowSpeed: 2.5 },
+    };
+    fs.writeFileSync(
+      path.join(cfgDir, '.ashfoxworkspace'),
+      JSON.stringify({
+        format: 'ashfox-workspace',
+        version: 1,
+        name: 'cfg_world_render',
+        packages: [
+          {
+            name: 'worlds',
+            root: 'assets/worlds',
+            manifest: {
+              format: 'ashfox-package',
+              version: 1,
+              entries: [{ name: 'bay', path: 'bay.ashfox' }],
+              modules: [],
+              dependencies: [],
+            },
+          },
+        ],
+        include: ['assets/**/*.ashfox'],
+        ignore: [],
+        build: { directory: 'build/compiler' },
+        exports: [],
+        settings: configured,
+      }),
+    );
+    const cliRendered = execFileSync(
+      process.execPath,
+      [
+        path.resolve(__dirname, '../../dist/ashfox.cjs'),
+        'render',
+        cfgWorldFile,
+        '--view',
+        'default',
+      ],
+      { timeout: 55000 },
+    );
+    assertWorldPng(cliRendered, 96, 64, 'cli configured world render');
+    const expectedAsset = await prepareObservation(
+      sealObservation({ source: cfgWorldSource, name: 'bay.ashfox' }),
+      { previewViews: ['default'], settings: configured },
+    );
+    const defaultAsset = await prepareObservation(
+      sealObservation({ source: cfgWorldSource, name: 'bay.ashfox' }),
+      { previewViews: ['default'] },
+    );
+    const expectedPng = (await renderMedia(expectedAsset, 'default', browser, signal)).bytes;
+    const defaultPng = (await renderMedia(defaultAsset, 'default', browser, signal)).bytes;
+    assertWorldPng(expectedPng, 96, 64, 'expected configured world render');
+    assert.notEqual(
+      createHash('sha256').update(expectedPng).digest('hex'),
+      createHash('sha256').update(defaultPng).digest('hex'),
+      'configured world render must differ from default',
+    );
+    assert.equal(
+      createHash('sha256').update(cliRendered).digest('hex'),
+      createHash('sha256').update(expectedPng).digest('hex'),
+      'CLI WebGL2 render must match configured build',
+    );
   } finally {
     await browser.close();
     fs.rmSync(temp, { recursive: true, force: true });
