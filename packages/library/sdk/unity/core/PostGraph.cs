@@ -96,7 +96,7 @@
 
         private static RenderTexture AllocTarget(int w, int h, RenderTextureFormat format)
         {
-            var rt = new RenderTexture(w, h, 0, format, RenderTextureReadWrite.Linear)
+            var rt = new RenderTexture(w, h, 0, format)
             {
                 filterMode = FilterMode.Bilinear,
                 wrapMode = TextureWrapMode.Clamp,
@@ -177,7 +177,7 @@
                 return;
             }
 
-            _material.SetVector("_AshfoxTexelSize", new Vector2(1f / _gtaoA.width, 1f / _gtaoA.height));
+            _material.SetVector("_AshfoxTexelSize", new Vector4(1f / _gtaoA.width, 1f / _gtaoA.height, 0f, 0f));
             if (useGtao)
             {
                 _material.SetInt("_AshfoxDirections", spec.gtaoDirs);
@@ -186,10 +186,10 @@
                 _material.SetFloat("_AshfoxPower", spec.gtaoPower);
                 Graphics.Blit(sceneColor, _gtaoA, _material, 0);
                 _material.SetTexture("_AshfoxGtaoTex", _gtaoA);
-                _material.SetVector("_AshfoxAxis", new Vector2(1f, 0f));
+                _material.SetVector("_AshfoxAxis", new Vector4(1f, 0f, 0f, 0f));
                 Graphics.Blit(sceneColor, _gtaoB, _material, 1);
                 _material.SetTexture("_AshfoxGtaoTex", _gtaoB);
-                _material.SetVector("_AshfoxAxis", new Vector2(0f, 1f));
+                _material.SetVector("_AshfoxAxis", new Vector4(0f, 1f, 0f, 0f));
                 Graphics.Blit(sceneColor, _gtaoA, _material, 1);
             }
 
@@ -218,7 +218,7 @@
                 for (int i = 1; i < _bloomDown.Length; i++)
                 {
                     _material.SetTexture("_AshfoxSourceTex", _bloomDown[i - 1]);
-                    _material.SetVector("_AshfoxTexelSize", new Vector2(1f / _bloomDown[i - 1].width, 1f / _bloomDown[i - 1].height));
+                    _material.SetVector("_AshfoxTexelSize", new Vector4(1f / _bloomDown[i - 1].width, 1f / _bloomDown[i - 1].height, 0f, 0f));
                     Graphics.Blit(sceneColor, _bloomDown[i], _material, 4);
                 }
                 Texture current = _bloomDown[_bloomDown.Length - 1];
@@ -226,7 +226,7 @@
                 {
                     _material.SetTexture("_AshfoxSourceTex", current);
                     _material.SetTexture("_AshfoxBaseTex", _bloomDown[i]);
-                    _material.SetVector("_AshfoxTexelSize", new Vector2(1f / _bloomDown[i + 1].width, 1f / _bloomDown[i + 1].height));
+                    _material.SetVector("_AshfoxTexelSize", new Vector4(1f / _bloomDown[i + 1].width, 1f / _bloomDown[i + 1].height, 0f, 0f));
                     Graphics.Blit(sceneColor, _bloomUp[i], _material, 5);
                     current = _bloomUp[i];
                 }
@@ -244,12 +244,12 @@
 
         private void ReleaseTargets()
         {
-            if (_gtaoA != null) { _gtaoA.Release(); UnityEngine.Object.DestroyImmediate(_gtaoA); _gtaoA = null; }
-            if (_gtaoB != null) { _gtaoB.Release(); UnityEngine.Object.DestroyImmediate(_gtaoB); _gtaoB = null; }
-            if (_historyA != null) { _historyA.Release(); UnityEngine.Object.DestroyImmediate(_historyA); _historyA = null; }
-            if (_historyB != null) { _historyB.Release(); UnityEngine.Object.DestroyImmediate(_historyB); _historyB = null; }
-            for (int i = 0; i < _bloomDown.Length; i++) if (_bloomDown[i] != null) { _bloomDown[i].Release(); UnityEngine.Object.DestroyImmediate(_bloomDown[i]); }
-            for (int i = 0; i < _bloomUp.Length; i++) if (_bloomUp[i] != null) { _bloomUp[i].Release(); UnityEngine.Object.DestroyImmediate(_bloomUp[i]); }
+            if (_gtaoA != null) { _gtaoA.Release(); UnityEngine.Object.Destroy(_gtaoA); _gtaoA = null; }
+            if (_gtaoB != null) { _gtaoB.Release(); UnityEngine.Object.Destroy(_gtaoB); _gtaoB = null; }
+            if (_historyA != null) { _historyA.Release(); UnityEngine.Object.Destroy(_historyA); _historyA = null; }
+            if (_historyB != null) { _historyB.Release(); UnityEngine.Object.Destroy(_historyB); _historyB = null; }
+            for (int i = 0; i < _bloomDown.Length; i++) if (_bloomDown[i] != null) { _bloomDown[i].Release(); UnityEngine.Object.Destroy(_bloomDown[i]); }
+            for (int i = 0; i < _bloomUp.Length; i++) if (_bloomUp[i] != null) { _bloomUp[i].Release(); UnityEngine.Object.Destroy(_bloomUp[i]); }
             _bloomDown = Array.Empty<RenderTexture>();
             _bloomUp = Array.Empty<RenderTexture>();
         }
@@ -259,6 +259,6 @@
             if (_disposed) return;
             _disposed = true;
             ReleaseTargets();
-            if (_material != null) { UnityEngine.Object.DestroyImmediate(_material); _material = null; }
+            if (_material != null) { UnityEngine.Object.Destroy(_material); _material = null; }
         }
     }

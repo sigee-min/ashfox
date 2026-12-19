@@ -216,7 +216,7 @@ namespace UnityEngine
     public enum FilterMode { Point, Bilinear, Trilinear }
     public enum TextureWrapMode { Repeat, Clamp }
     public enum CubemapFace { Unknown }
-    public enum RenderTextureFormat { RFloat, ARGBHalf, ARGB32, DefaultHDR }
+    public enum RenderTextureFormat { RFloat, RGHalf, ARGBHalf, ARGB32, DefaultHDR }
     public enum MeshTopology { Triangles }
     public enum DepthTextureMode { Depth = 1 }
     public class Texture : Object { public int width, height; public FilterMode filterMode; public TextureWrapMode wrapMode; public int anisoLevel; }
@@ -354,6 +354,7 @@ namespace UnityEngine
             DrawMeshInstancedCount++;
             LastBlock = block;
         }
+        public static void Blit(Texture source, RenderTexture dest, Material mat, int pass = -1) {}
         public static void CopyTexture(Texture src, int se, int sm, Texture dst, int de, int dm) {}
         public static void CopyTexture(Texture src, int se, int sm, int sx, int sy, int sw, int sh, Texture dst, int de, int dm, int dx, int dy) {}
     }
