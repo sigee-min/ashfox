@@ -6,6 +6,7 @@ import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 import type { CompiledGltf } from '../../src/export/targets/gltf/contract';
 import type { GltfDocument } from '../../src/export/targets/gltf/contract';
 import { glbByteLength, GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
+import { compileQuantizedGltfPrimitive } from '../../src/export/targets/gltf/mesh/primitive';
 import {
   encodeGlbContainer,
   buildGlb,
@@ -561,6 +562,100 @@ const verifyPackedBounds = (): void => {
   assert.equal('max' in eDoc.document.accessors![eFloat]!, false);
   assert.ok(Number.isNaN(eDoc.document.accessors![nanAcc]!.min![0]));
   assert.ok(Number.isNaN(eDoc.document.accessors![nanAcc]!.max![0]));
+
+  // Scaled UV packing (uvScale=256): single read on pre-classified write, 0/1 normalized,
+  // 65535 boundary, fractional weld parity, and out-of-range/non-finite rejection.
+  const sRead = countReads([0, 0, 1, 0, 0, 1]);
+  const sw = new GltfBinaryWriter();
+  const sAttr = sw.addInterleavedVertexAccessors(
+    qPos,
+    norms,
+    sRead.proxy,
+    undefined,
+    undefined,
+    undefined,
+    true,
+    undefined,
+    true,
+    256,
+    'integer',
+  );
+  assert.equal(sRead.get(), 6);
+  const sDoc = sw.assembleDocument({ name: 's', nodes: [] });
+  const sUv = sDoc.document.accessors![sAttr.uv!]!;
+  assert.equal(sUv.componentType, 5123);
+  assert.equal(sUv.normalized, undefined);
+  const sView = new DataView(sDoc.binary.buffer, sDoc.binary.byteOffset);
+  assert.equal(
+    sView.getUint16(
+      sUv.byteOffset! + sDoc.document.bufferViews![sUv.bufferView!]!.byteStride!,
+      true,
+    ),
+    256,
+  );
+
+  const packScaled = (uvs: number[], pos?: number[], idx?: number[]) => {
+    const pw = new GltfBinaryWriter();
+    const p = pos ?? [0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1];
+    const n = Array.from({ length: p.length }, (_, i) => (i % 3 === 1 ? 1 : 0));
+    const prim = compileQuantizedGltfPrimitive(
+      pw,
+      p,
+      n,
+      uvs,
+      idx ?? [0, 1, 2, 0, 2, 3],
+      { center: [0.5, 0, 0.5], halfExtent: [0.5, 1, 0.5] },
+      (tr) => {
+        if (tr) throw new Error('Chunk terrain UVs exceed the fixed-point encoding range');
+        return 0;
+      },
+      undefined,
+      () => false,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      256,
+    );
+    return { doc: pw.assembleDocument({ name: 't', nodes: [] }), prim };
+  };
+  const nExact = packScaled([0, 0, 1 / 256, 0, 0, 1 / 256, 0, 0]);
+  const neAcc = nExact.doc.document.accessors![nExact.prim.attributes.TEXCOORD_0!]!;
+  assert.equal(neAcc.normalized, true);
+  const neView = new DataView(nExact.doc.binary.buffer, nExact.doc.binary.byteOffset);
+  const neStride = nExact.doc.document.bufferViews![neAcc.bufferView!]!.byteStride!;
+  assert.deepEqual(
+    [0, 1, 2, 3].map((i) => neView.getUint16(i * neStride + neAcc.byteOffset!, true)),
+    [0, 65535, 0, 0],
+  );
+  const nRes = packScaled([0, 0, 1 / 256, 0, 0.002, 0, 0, -0.4 / 256]);
+  const nAcc = nRes.doc.document.accessors![nRes.prim.attributes.TEXCOORD_0!]!;
+  assert.equal(nAcc.normalized, true);
+  const nView = new DataView(nRes.doc.binary.buffer, nRes.doc.binary.byteOffset);
+  const nStride = nRes.doc.document.bufferViews![nAcc.bufferView!]!.byteStride!;
+  assert.deepEqual(
+    [0, 1, 2, 3].map((i) => nView.getUint16(i * nStride + nAcc.byteOffset!, true)),
+    [0, 65535, 65535, 0],
+  );
+  const bRes = packScaled([0, 0, 65535 / 256, 0, 65535.4 / 256, 0, 0, 0]);
+  const bAcc = bRes.doc.document.accessors![bRes.prim.attributes.TEXCOORD_0!]!;
+  assert.equal(bAcc.normalized, undefined);
+  const bView = new DataView(bRes.doc.binary.buffer, bRes.doc.binary.byteOffset);
+  const bStride = bRes.doc.document.bufferViews![bAcc.bufferView!]!.byteStride!;
+  assert.equal(bView.getUint16(bStride + bAcc.byteOffset!, true), 65535);
+  assert.equal(bView.getUint16(2 * bStride + bAcc.byteOffset!, true), 65535);
+  for (const bad of [65535.6 / 256, -0.6 / 256, Number.NaN, Number.POSITIVE_INFINITY]) {
+    assert.throws(() => packScaled([0, 0, bad, 0, 0, 0, 0, 0]), /fixed-point encoding range/);
+  }
+  const wRes = packScaled(
+    [0.0001, 0, 1, 0, 1, 1, 0.0002, 0, 1, 0, 0, 1],
+    [0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+    [0, 1, 2, 3, 4, 5],
+  );
+  assert.equal(wRes.doc.document.accessors![wRes.prim.attributes.POSITION!]!.count, 4);
 };
 
 const run = async (): Promise<void> => {
