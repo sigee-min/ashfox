@@ -32,13 +32,8 @@ const MIN_HALF_EXTENT = 1e-6;
 
 export const glbByteLength = (jsonBytes: number, binaryBytes: number): number => {
   const total = 20 + align4(jsonBytes) + (binaryBytes > 0 ? 8 + align4(binaryBytes) : 0);
-  if (
-    !Number.isSafeInteger(jsonBytes) ||
-    jsonBytes < 0 ||
-    !Number.isSafeInteger(binaryBytes) ||
-    binaryBytes < 0 ||
-    total > 0xffffffff
-  )
+  const ok = (n: number) => Number.isSafeInteger(n) && n >= 0;
+  if (!ok(jsonBytes) || !ok(binaryBytes) || total > 0xffffffff)
     throw new RangeError('GLB length exceeds unsigned 32-bit range');
   return total;
 };
@@ -62,6 +57,12 @@ export const componentByteSize = (t: GltfAccessor['componentType']): 1 | 2 | 4 =
 
 const ACCESSOR_TYPES = { 1: 'SCALAR', 2: 'VEC2', 3: 'VEC3', 4: 'VEC4', 16: 'MAT4' } as const;
 
+const quantizeScalar = (out: number, norm: boolean, lo: number, scale: number, vs: number) => {
+  if (vs === 1) return norm ? qNorm(out, lo, scale) : Math.round(out);
+  const v = Math.round(out * vs);
+  return norm ? (v <= 0 ? 0 : v >= 1 ? scale : qNorm(v, lo, scale)) : v;
+};
+
 const writeField = (
   view: DataView,
   values: ArrayLike<number>,
@@ -72,6 +73,7 @@ const writeField = (
   bounds?: AccessorBounds,
   offset = 0,
   stride = 0,
+  valueScale = 1,
 ): void => {
   const step = componentByteSize(type);
   const rowStride = stride || comps * step;
@@ -84,7 +86,7 @@ const writeField = (
       if (type === 5126) view.setFloat32(off, out, true);
       else if (type === 5125) view.setUint32(off, out, true);
       else {
-        out = norm ? qNorm(out, lo, scale) : Math.round(out);
+        out = quantizeScalar(out, norm, lo, scale, valueScale);
         if (type === 5123) view.setUint16(off, out, true);
         else if (type === 5122) view.setInt16(off, out, true);
         else if (type === 5121) view.setUint8(off, out);
@@ -106,16 +108,34 @@ const allMatch = (values: ArrayLike<number>, pred: (v: number) => boolean): bool
 const allFinite = (v: ArrayLike<number>): boolean => allMatch(v, Number.isFinite);
 const allNormalizedSigned = (v: ArrayLike<number>): boolean =>
   allMatch(v, (x) => Number.isFinite(x) && x >= -1.000001 && x <= 1.000001);
-const fitsNormalizedUnsigned = (v: ArrayLike<number>): boolean =>
-  allMatch(v, (x) => Number.isFinite(x) && x >= -0.000001 && x <= 1.000001);
-const fitsIntegerUnsignedShort = (v: ArrayLike<number>): boolean =>
-  allMatch(
-    v,
-    (x) =>
-      Number.isFinite(x) && x >= -1e-5 && x <= 65535 + 1e-5 && Math.abs(x - Math.round(x)) <= 1e-5,
-  );
+export type UvEncoding = 'normalized' | 'integer' | 'float';
 const hasValueAbove = (v: ArrayLike<number>, limit: number): boolean =>
   !allMatch(v, (x) => x <= limit);
+
+/** Single-pass classifier for UV packing; when `uvScale !== 1`, checks `Math.round(v * uvScale)`. */
+export const classifyUvEncoding = (
+  uvs: ArrayLike<number>,
+  uvScale = 1,
+): { readonly encoding: UvEncoding; readonly exact: boolean } => {
+  let [norm, intFit, exact] = [true, true, true];
+  const unscaled = uvScale === 1;
+  for (let i = 0; i < uvs.length; i += 1) {
+    const scaled = unscaled ? uvs[i]! : uvs[i]! * uvScale;
+    const x = unscaled ? scaled : Math.round(scaled);
+    if (exact && x !== scaled) exact = false;
+    if (!Number.isFinite(x)) return { encoding: 'float', exact };
+    if (norm) norm = unscaled ? x >= -0.000001 && x <= 1.000001 : x === 0 || x === 1;
+    if (intFit) {
+      intFit = unscaled
+        ? norm
+          ? x <= 1e-5 || x >= 1 - 1e-5
+          : x >= -1e-5 && x <= 65535 + 1e-5 && Math.abs(x - Math.round(x)) <= 1e-5
+        : x >= 0 && x <= 65535;
+    }
+    if (!norm && !intFit) return { encoding: 'float', exact };
+  }
+  return { encoding: norm ? 'normalized' : 'integer', exact };
+};
 
 export interface PositionBounds {
   readonly center: readonly [number, number, number];
@@ -152,16 +172,13 @@ const computeBounds = (groups: readonly ArrayLike<number>[], count: 2 | 3): Acce
 const axisBounds = (groups: readonly ArrayLike<number>[], origin: boolean): PositionBounds => {
   const { min, max } = computeBounds(groups, 3);
   if (!Number.isFinite(min[0])) return DEFAULT_BOUNDS;
+  const c = (i: number) => (origin ? 0 : (min[i]! + max[i]!) * 0.5);
   const he = (i: number) =>
-    origin
-      ? Math.max(Math.abs(min[i]!), Math.abs(max[i]!), MIN_HALF_EXTENT)
-      : Math.max((max[i]! - min[i]!) * 0.5, MIN_HALF_EXTENT);
-  return {
-    center: origin
-      ? [0, 0, 0]
-      : [(min[0]! + max[0]!) * 0.5, (min[1]! + max[1]!) * 0.5, (min[2]! + max[2]!) * 0.5],
-    halfExtent: [he(0), he(1), he(2)],
-  };
+    Math.max(
+      origin ? Math.max(Math.abs(min[i]!), Math.abs(max[i]!)) : (max[i]! - min[i]!) * 0.5,
+      MIN_HALF_EXTENT,
+    );
+  return { center: [c(0), c(1), c(2)], halfExtent: [he(0), he(1), he(2)] };
 };
 
 export const computePositionsBounds = (groups: readonly ArrayLike<number>[]): PositionBounds =>
@@ -224,36 +241,39 @@ export const relativeBoundsTransform = (
 ): {
   readonly translation: [number, number, number];
   readonly scale: [number, number, number];
-} => ({
-  translation: [0, 1, 2].map(
-    (i) => (child.center[i]! - parent.center[i]!) / parent.halfExtent[i]!,
-  ) as [number, number, number],
-  scale: [0, 1, 2].map((i) => child.halfExtent[i]! / parent.halfExtent[i]!) as [
-    number,
-    number,
-    number,
-  ],
-});
+} => {
+  const t = (i: number) => (child.center[i]! - parent.center[i]!) / parent.halfExtent[i]!;
+  const s = (i: number) => child.halfExtent[i]! / parent.halfExtent[i]!;
+  return { translation: [t(0), t(1), t(2)], scale: [s(0), s(1), s(2)] };
+};
+
+export const computeUvTransform = (uvs: ArrayLike<number>): UvTransform => {
+  const [b, he] = [
+    computeBounds([uvs], 2),
+    (i: number) => Math.max(b.max[i]! - b.min[i]!, MIN_HALF_EXTENT),
+  ];
+  return { offset: [b.min[0]!, b.min[1]!], scale: [he(0), he(1)] };
+};
+
+export const normalizeUvsWithTransform = (uvs: ArrayLike<number>, tr: UvTransform): number[] => {
+  const out = new Array<number>(uvs.length);
+  for (let i = 0; i < uvs.length; i += 2) {
+    out[i] = (uvs[i]! - tr.offset[0]) / tr.scale[0];
+    out[i + 1] = (uvs[i + 1]! - tr.offset[1]) / tr.scale[1];
+  }
+  return out;
+};
 
 export const encodeQuantizedUvs = (
   uvs: ArrayLike<number>,
 ): { readonly normalizedUvs: ArrayLike<number>; readonly transform?: UvTransform } => {
-  if (uvs.length === 0 || fitsNormalizedUnsigned(uvs) || fitsIntegerUnsignedShort(uvs)) {
-    return { normalizedUvs: uvs };
-  }
-  const { min, max } = computeBounds([uvs], 2);
-  const [minU, minV] = [min[0]!, min[1]!];
-  const [spanU, spanV] = [
-    Math.max(max[0]! - minU, MIN_HALF_EXTENT),
-    Math.max(max[1]! - minV, MIN_HALF_EXTENT),
-  ];
-  const normalizedUvs = new Array<number>(uvs.length);
-  for (let i = 0; i < uvs.length; i += 2) {
-    normalizedUvs[i] = (uvs[i]! - minU) / spanU;
-    normalizedUvs[i + 1] = (uvs[i + 1]! - minV) / spanV;
-  }
-  return { normalizedUvs, transform: { offset: [minU, minV], scale: [spanU, spanV] } };
+  if (classifyUvEncoding(uvs).encoding !== 'float') return { normalizedUvs: uvs };
+  const transform = computeUvTransform(uvs);
+  return { normalizedUvs: normalizeUvsWithTransform(uvs, transform), transform };
 };
+
+const PBR_TEX_SLOTS = ['baseColorTexture', 'metallicRoughnessTexture'] as const;
+const MAT_TEX_SLOTS = ['normalTexture', 'occlusionTexture', 'emissiveTexture'] as const;
 
 const withUvTransformOnInfo = <
   T extends {
@@ -268,15 +288,10 @@ const withUvTransformOnInfo = <
 ): T | undefined => {
   if (!info || (info.texCoord !== undefined && info.texCoord !== 0)) return info;
   const prev = info.extensions?.KHR_texture_transform;
-  const offset: [number, number] = prev?.offset
-    ? [
-        prev.offset[0] + tr.offset[0] * (prev.scale?.[0] ?? 1),
-        prev.offset[1] + tr.offset[1] * (prev.scale?.[1] ?? 1),
-      ]
-    : [tr.offset[0], tr.offset[1]];
-  const scale: [number, number] = prev?.scale
-    ? [prev.scale[0] * tr.scale[0], prev.scale[1] * tr.scale[1]]
-    : [tr.scale[0], tr.scale[1]];
+  const [sx, sy] = prev?.scale ?? [1, 1];
+  const [ox, oy] = prev?.offset ?? [0, 0];
+  const offset: [number, number] = [ox + tr.offset[0] * sx, oy + tr.offset[1] * sy];
+  const scale: [number, number] = [sx * tr.scale[0], sy * tr.scale[1]];
   return { ...info, extensions: { ...info.extensions, KHR_texture_transform: { offset, scale } } };
 };
 
@@ -294,26 +309,11 @@ export const applyUvTransformMaterial = (
   const base = materials[matIdx];
   if (!base) return matIdx;
   const pbr = base.pbrMetallicRoughness;
-  const nextIdx =
-    materials.push({
-      ...base,
-      pbrMetallicRoughness: {
-        ...pbr,
-        ...(pbr.baseColorTexture && {
-          baseColorTexture: withUvTransformOnInfo(pbr.baseColorTexture, tr),
-        }),
-        ...(pbr.metallicRoughnessTexture && {
-          metallicRoughnessTexture: withUvTransformOnInfo(pbr.metallicRoughnessTexture, tr),
-        }),
-      },
-      ...(base.normalTexture && { normalTexture: withUvTransformOnInfo(base.normalTexture, tr) }),
-      ...(base.occlusionTexture && {
-        occlusionTexture: withUvTransformOnInfo(base.occlusionTexture, tr),
-      }),
-      ...(base.emissiveTexture && {
-        emissiveTexture: withUvTransformOnInfo(base.emissiveTexture, tr),
-      }),
-    }) - 1;
+  const pbrNext = { ...pbr };
+  for (const k of PBR_TEX_SLOTS) if (pbr[k]) pbrNext[k] = withUvTransformOnInfo(pbr[k], tr);
+  const next: GltfMaterial = { ...base, pbrMetallicRoughness: pbrNext };
+  for (const k of MAT_TEX_SLOTS) if (base[k]) next[k] = withUvTransformOnInfo(base[k], tr);
+  const nextIdx = materials.push(next) - 1;
   cache?.set(key, nextIdx);
   return nextIdx;
 };
@@ -339,6 +339,7 @@ const writeInterleavedField = (
     f.bounds,
     f.offset,
     stride,
+    f.valueScale,
   );
 };
 
@@ -352,6 +353,7 @@ interface VertexFieldSpec {
   readonly quantized: boolean;
   readonly bounds?: AccessorBounds;
   readonly rigidSkin?: 'joints' | 'weights';
+  readonly valueScale?: number;
 }
 
 const pushField = (
@@ -373,33 +375,32 @@ const pushUv = (
   values: ArrayLike<number> | undefined,
   count: number,
   allowQ: boolean,
+  uvScale = 1,
+  uvEncoding?: UvEncoding,
 ): number => {
   if (!values) return cursor;
   if (values.length !== count * 2) {
     throw new Error(`glTF vertex ${key === 'uv' ? 'UVs' : 'UV1s'} must match the position count.`);
   }
-  const norm = allowQ && fitsNormalizedUnsigned(values);
-  const quant = allowQ && (norm || fitsIntegerUnsignedShort(values));
+  const enc = allowQ
+    ? values.length === 0
+      ? 'normalized'
+      : (uvEncoding ?? classifyUvEncoding(values, uvScale).encoding)
+    : 'float';
   return pushField(fields, cursor, {
     key,
     values,
     type: 'VEC2',
-    componentType: quant ? 5123 : 5126,
-    normalized: norm,
-    quantized: quant,
+    componentType: enc !== 'float' ? 5123 : 5126,
+    normalized: enc === 'normalized',
+    quantized: enc !== 'float',
+    ...(uvScale !== 1 ? { valueScale: uvScale } : {}),
   });
 };
 
-const hasMaterialTextureTransform = (m: GltfMaterial): boolean => {
-  const pbr = m.pbrMetallicRoughness;
-  return Boolean(
-    pbr.baseColorTexture?.extensions?.KHR_texture_transform ||
-    pbr.metallicRoughnessTexture?.extensions?.KHR_texture_transform ||
-    m.normalTexture?.extensions?.KHR_texture_transform ||
-    m.occlusionTexture?.extensions?.KHR_texture_transform ||
-    m.emissiveTexture?.extensions?.KHR_texture_transform,
-  );
-};
+const hasMaterialTextureTransform = (m: GltfMaterial): boolean =>
+  PBR_TEX_SLOTS.some((k) => m.pbrMetallicRoughness[k]?.extensions?.KHR_texture_transform) ||
+  MAT_TEX_SLOTS.some((k) => m[k]?.extensions?.KHR_texture_transform);
 
 interface GltfBinaryState {
   bufferViews: GltfBufferView[];
@@ -512,24 +513,23 @@ export class GltfBinaryWriter {
     },
   ): number {
     const compCount = ACCESSOR_COMPONENT_COUNTS[type];
-    const step = componentByteSize(componentType);
-    const count = values.length / compCount;
-    const normalized = options?.normalized ?? false;
-    const bytes = new Uint8Array(values.length * step);
-    const view = new DataView(bytes.buffer);
+    const bytes = new Uint8Array(values.length * componentByteSize(componentType));
     const bounds =
       options?.includeBounds && values.length > 0 ? createBounds(compCount) : undefined;
-    writeField(view, values, count, compCount, componentType, normalized, bounds);
-    return (
-      this.state.accessors.push({
-        bufferView: this.addBufferView(bytes, options?.target),
-        componentType,
-        ...(normalized ? { normalized: true } : {}),
-        count,
-        type,
-        ...bounds,
-      }) - 1
+    writeField(
+      new DataView(bytes.buffer),
+      values,
+      values.length / compCount,
+      compCount,
+      componentType,
+      options?.normalized ?? false,
+      bounds,
     );
+    return this.addPackedAccessor(bytes, type, componentType, {
+      normalized: options?.normalized,
+      target: options?.target,
+      bounds,
+    });
   }
 
   addPackedAccessor(
@@ -540,6 +540,7 @@ export class GltfBinaryWriter {
       readonly normalized?: boolean;
       readonly target?: 34962 | 34963;
       readonly byteStride?: number;
+      readonly bounds?: AccessorBounds;
     },
   ): number {
     const stride =
@@ -551,6 +552,7 @@ export class GltfBinaryWriter {
         ...(options?.normalized ? { normalized: true } : {}),
         count: bytes.byteLength / stride,
         type,
+        ...options?.bounds,
       }) - 1
     );
   }
@@ -591,6 +593,8 @@ export class GltfBinaryWriter {
     quantizePos = true,
     uv1?: ArrayLike<number>,
     quantizeUv1 = true,
+    uvScale = 1,
+    uvEncoding?: UvEncoding,
   ): GltfVertexAccessors {
     if (positions.length % 3 !== 0 || normals.length !== positions.length) {
       throw new Error('glTF vertex positions and normals must be VEC3 pairs.');
@@ -629,7 +633,7 @@ export class GltfBinaryWriter {
         quantized: q,
       });
     }
-    cursor = pushUv(fields, cursor, 'uv', uvs, count, true);
+    cursor = pushUv(fields, cursor, 'uv', uvs, count, true, uvScale, uvEncoding);
     cursor = pushUv(fields, cursor, 'uv1', uv1, count, quantizeUv1);
     if (colors) {
       if (colors.length !== count * 3 && colors.length !== count * 4)

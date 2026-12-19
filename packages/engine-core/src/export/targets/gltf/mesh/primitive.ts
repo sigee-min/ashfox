@@ -1,10 +1,13 @@
 import type { LinearVertexColors } from '../../../../textures/vertexColor';
 import {
-  encodeQuantizedUvs,
+  classifyUvEncoding,
+  computeUvTransform,
   normalizePositionsWithBounds,
+  normalizeUvsWithTransform,
   quantizeUnitByte,
   type GltfBinaryWriter,
   type PositionBounds,
+  type UvEncoding,
   type UvTransform,
 } from './binary';
 import type { GltfPrimitive } from '../contract';
@@ -168,6 +171,8 @@ const buildPrimitiveAttributes = (
   writer: GltfBinaryWriter,
   s: PrimitiveStreams,
   motion?: WaterMotion,
+  uvScale = 1,
+  uvEncoding?: UvEncoding,
 ): GltfPrimitive['attributes'] => {
   const attr = writer.addInterleavedVertexAccessors(
     s.positions,
@@ -179,6 +184,8 @@ const buildPrimitiveAttributes = (
     true,
     s.uv1,
     !s.waterDepth,
+    uvScale,
+    uvEncoding,
   );
   const out: GltfPrimitive['attributes'] = {
     POSITION: attr.position,
@@ -272,6 +279,8 @@ export const compileGltfPrimitive = (
   faceEdge?: ArrayLike<number>,
   faceSt?: ArrayLike<number>,
   motion?: WaterMotion,
+  uvScale = 1,
+  uvEncoding?: UvEncoding,
 ): GltfPrimitive => {
   const streams = preparePrimitiveStreams(
     {
@@ -295,7 +304,7 @@ export const compileGltfPrimitive = (
     writer.deferVertexCache,
   );
   return {
-    attributes: buildPrimitiveAttributes(writer, streams, motion),
+    attributes: buildPrimitiveAttributes(writer, streams, motion, uvScale, uvEncoding),
     indices: writer.addIndexAccessor(streams.indices),
     ...(material !== undefined ? { material } : {}),
     mode: 4,
@@ -319,11 +328,21 @@ export const compileQuantizedGltfPrimitive = (
   pomBounds?: ArrayLike<number>,
   faceEdge?: ArrayLike<number>,
   faceSt?: ArrayLike<number>,
+  uvScale = 1,
 ): GltfPrimitive => {
   const qPositions = normalizePositionsWithBounds(positions, bounds);
-  const uvResult = uvs !== undefined ? encodeQuantizedUvs(uvs) : undefined;
-  const qUvs = uvResult ? uvResult.normalizedUvs : uvs;
-  const matIdx = resolveMaterial(uvResult?.transform);
+  const cls = uvs !== undefined ? classifyUvEncoding(uvs, uvScale) : undefined;
+  const uvTransform = cls?.encoding === 'float' ? computeUvTransform(uvs!) : undefined;
+  const matIdx = resolveMaterial(uvTransform);
+  let [uvData, packScale] = [uvs, uvScale];
+  const uvEncoding = uvTransform ? undefined : cls?.encoding;
+  if (uvTransform) {
+    [uvData, packScale] = [normalizeUvsWithTransform(uvs!, uvTransform), 1];
+  } else if (uvs !== undefined && uvScale !== 1 && !cls!.exact) {
+    const rounded = new Uint16Array(uvs.length);
+    for (let i = 0; i < uvs.length; i += 1) rounded[i] = Math.round(uvs[i]! * uvScale);
+    [uvData, packScale] = [rounded, 1];
+  }
   const tangents =
     includeTangents?.(matIdx) && uvs !== undefined && indices.length >= 3
       ? computeOrthogonalTangents(positions, normals, uvs, indices)
@@ -332,7 +351,7 @@ export const compileQuantizedGltfPrimitive = (
     writer,
     qPositions,
     normals,
-    qUvs,
+    uvData,
     undefined,
     matIdx,
     indices,
@@ -347,5 +366,8 @@ export const compileQuantizedGltfPrimitive = (
     pomBounds,
     faceEdge,
     faceSt,
+    undefined,
+    packScale,
+    uvEncoding,
   );
 };
