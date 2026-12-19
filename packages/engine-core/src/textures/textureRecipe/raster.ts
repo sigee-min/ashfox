@@ -341,6 +341,7 @@ export const rasterizeTexture = (
   _document: ProjectDocument,
   texture: TextureAsset,
 ): CanonicalTextureRaster => {
+  assertTextureDimensions(texture.width, texture.height, 'Canonical texture');
   const raster = texture.raster;
   const soft = raster?.alphaMode === 'soft';
   if (

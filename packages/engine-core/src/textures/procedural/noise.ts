@@ -64,21 +64,11 @@ interface VoronoiSample {
   readonly cellHash2: number;
 }
 
-const jitterCoord = (
-  i: number,
-  n: number,
-  ix: number,
-  iy: number,
-  jitter: number,
-  seed: number,
-  borderSafe: boolean,
-): number => {
-  if (!borderSafe) return 0.5 + (hash2d(ix, iy, seed) - 0.5) * jitter;
-  const sign = i === 0 ? 0 : i === n - 1 ? -1 : 1;
-  if (sign === 0) return 0.5;
-  const mi = ix === 0 ? 0 : ix === n - 1 ? 1 : ix;
-  return 0.5 + (hash2d(mi, iy === 0 ? 0 : iy === n - 1 ? 1 : iy, seed) - 0.5) * jitter * sign;
-};
+const axisSign = (i: number, n: number, borderSafe: boolean): number =>
+  !borderSafe ? 1 : i === 0 ? 0 : i === n - 1 ? -1 : 1;
+
+const jitterCoord = (sign: number, mx: number, my: number, jitter: number, seed: number): number =>
+  sign === 0 ? 0.5 : 0.5 + (hash2d(mx, my, seed) - 0.5) * jitter * sign;
 
 /** Seamless toroidal Voronoi cellular field over `[0, 1)^2`. */
 export const periodicVoronoi2 = (
@@ -100,11 +90,15 @@ export const periodicVoronoi2 = (
   for (let oy = -1; oy <= 1; oy += 1) {
     const ry = cy + oy;
     const iy = ry < 0 ? ry + cellsY : ry >= cellsY ? ry - cellsY : ry;
+    const signY = axisSign(iy, cellsY, borderSafe);
+    const my = signY === -1 ? 1 : iy;
     for (let ox = -1; ox <= 1; ox += 1) {
       const rx = cx + ox;
       const ix = rx < 0 ? rx + cellsX : rx >= cellsX ? rx - cellsX : rx;
-      const dx = rx + jitterCoord(ix, cellsX, ix, iy, jitter, seed, borderSafe) - gx;
-      const dy = ry + jitterCoord(iy, cellsY, ix, iy, jitter, seed + 79, borderSafe) - gy;
+      const signX = axisSign(ix, cellsX, borderSafe);
+      const mx = signX === -1 ? 1 : ix;
+      const dx = rx + jitterCoord(signX, mx, my, jitter, seed) - gx;
+      const dy = ry + jitterCoord(signY, mx, my, jitter, seed + 79) - gy;
       const d2 = dx * dx + dy * dy;
       if (d2 < f1Sq) {
         [f2Sq, f2Dx, f2Dy, f1Sq, f1Dx, f1Dy] = [f1Sq, f1Dx, f1Dy, d2, dx, dy];
