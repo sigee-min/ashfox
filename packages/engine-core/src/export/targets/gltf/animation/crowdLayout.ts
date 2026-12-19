@@ -1,14 +1,15 @@
+import { GAME_WIRE_LIMITS } from '../../../../../../library/sdk/spec/gameNested';
 import type { AnimationClip } from '../../../../model';
 import { ProjectExportError } from '../../../contract';
 
-export const TEXELS_PER_BONE = 3;
-export const BYTES_PER_RGBA16F = 8;
+export const TEXELS_PER_BONE = GAME_WIRE_LIMITS.crowdBatTexelsPerBone;
+export const BYTES_PER_RGBA16F = GAME_WIRE_LIMITS.crowdBatBytesPerTexel;
 export const TIME_EPSILON = 1e-6;
 
 // SDKs upload the BAT as one 2D texture (joints across, frames down), so neither axis may exceed
 // the common GPU texture limit. The byte budget bounds the sidecar independently of its shape.
-export const MAX_CROWD_BAT_AXIS_TEXELS = 16_384;
-export const MAX_CROWD_BAT_BYTES = 64 * 1024 * 1024;
+export const MAX_CROWD_BAT_AXIS_TEXELS = GAME_WIRE_LIMITS.crowdBatMaxAxis;
+export const MAX_CROWD_BAT_BYTES = GAME_WIRE_LIMITS.crowdBatMaxBytes;
 
 interface CrowdBatClipRows {
   readonly clip: AnimationClip;

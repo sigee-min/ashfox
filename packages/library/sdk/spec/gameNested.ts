@@ -14,6 +14,10 @@ export const GAME_WIRE_LIMITS = {
   soundStreamMinSeconds: GAME_SOUND_STREAM_MIN_SECONDS,
   crowdBatVersion: 2,
   crowdMaxFps: GAME_CROWD_MAX_FPS,
+  crowdBatTexelsPerBone: 3,
+  crowdBatBytesPerTexel: 8,
+  crowdBatMaxAxis: 16_384,
+  crowdBatMaxBytes: 64 * 1024 * 1024,
 } as const;
 
 /** Closed nested record tables projected into every engine SDK validator. */
@@ -82,7 +86,7 @@ export const GAME_NESTED_WIRES = {
     texture: wireRequired('text'),
     meta: wireRequired('text'),
     boneCount: wireRequired('count'),
-    texelsPerBone: wireRequired('const', 3),
+    texelsPerBone: wireRequired('const', GAME_WIRE_LIMITS.crowdBatTexelsPerBone),
     width: wireRequired('count'),
     height: wireRequired('count'),
     fps: wireRequired('count'),

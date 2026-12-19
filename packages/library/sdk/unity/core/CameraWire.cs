@@ -94,11 +94,8 @@
 
         public static ResolvedCamera FromGlb(byte[] glb)
         {
-            if (glb == null || glb.Length < 20 || BitConverter.ToUInt32(glb, 0) != 0x46546C67u ||
-                BitConverter.ToUInt32(glb, 4) != 2 || BitConverter.ToUInt32(glb, 8) != glb.Length ||
-                BitConverter.ToUInt32(glb, 16) != 0x4E4F534Au || BitConverter.ToUInt32(glb, 12) > glb.Length - 20)
+            if (!AshfoxWorldBatch.TryReadGlbChunks(glb, out string json, out _, out _))
                 throw new FormatException("Invalid camera GLB");
-            var json = Encoding.UTF8.GetString(glb, 20, BitConverter.ToInt32(glb, 12));
             object value = new AshfoxWorldWire.JsonCursor(json).ReadDocument();
             foreach (var key in new[] { "extras", "ashfox", "camera" })
                 if (!(value is Dictionary<string, object> record) || !record.TryGetValue(key, out value))

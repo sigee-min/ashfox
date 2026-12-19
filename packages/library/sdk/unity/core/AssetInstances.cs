@@ -52,85 +52,28 @@
             get { int calls = 0; foreach (var c in _crowds) calls += c.DrawCallCount; return calls; }
         }
 
-        private void IndexManifestCrowdClips(string json, AshfoxAssetEntry entry)
-        {
-            if (entry?.crowd == null || string.IsNullOrEmpty(entry.crowd.texture) || string.IsNullOrEmpty(json)) return;
-            string needle = "\"" + entry.crowd.texture + "\"";
-            int pos = 0;
-            while (pos < json.Length)
-            {
-                int cIdx = json.IndexOf("\"crowd\"", pos, StringComparison.Ordinal);
-                if (cIdx < 0) return;
-                int colon = json.IndexOf(':', cIdx + 7);
-                if (colon < 0) return;
-                int objOpen = colon + 1; while (objOpen < json.Length && char.IsWhiteSpace(json[objOpen])) objOpen++;
-                if (objOpen >= json.Length || json[objOpen] != (char)123) { pos = objOpen + 1; continue; }
-                int objClose = MatchJsonObject(json, objOpen);
-                if (objClose < 0) return;
-                if (json.IndexOf(needle, objOpen, objClose - objOpen, StringComparison.Ordinal) >= 0)
-                {
-                    var parsed = ExtractCrowdClipsInRange(json, objOpen, objClose);
-                    if (parsed.Count > 0) _crowdClips[entry.id] = parsed;
-                    return;
-                }
-                pos = objClose + 1;
-            }
-        }
-
         public static Dictionary<string, AshfoxCrowdClip> ParseBatClipsJson(string batJson)
         {
             if (string.IsNullOrEmpty(batJson) || !(new AshfoxWorldWire.JsonCursor(batJson).ReadDocument() is Dictionary<string, object> meta)
                 || !meta.TryGetValue("schemaVersion", out object version) || !Equals(version, @BAT_VERSION@d))
                 throw new FormatException("Unsupported crowd BAT schemaVersion");
-            return ExtractCrowdClipsInRange(batJson, 0, batJson.Length);
+            return ReadCrowdClips(meta);
         }
 
-        private static string ReadJsonFieldRaw(string body, string field)
-        {
-            int idx = body.IndexOf("\"" + field + "\"", StringComparison.Ordinal);
-            if (idx < 0) return "";
-            int colon = body.IndexOf(':', idx + field.Length + 2);
-            if (colon < 0) return "";
-            int s = colon + 1; while (s < body.Length && char.IsWhiteSpace(body[s])) s++;
-            if (s < body.Length && body[s] == '"') { int e = body.IndexOf('"', s + 1); return e > s ? body.Substring(s + 1, e - s - 1) : ""; }
-            int end = s; while (end < body.Length && body[end] != ',' && !char.IsWhiteSpace(body[end])) end++;
-            return body.Substring(s, end - s);
-        }
+        private static int ReadClipInt(Dictionary<string, object> body, string field) =>
+            body.TryGetValue(field, out var v) && v is double d && d == Math.Truncate(d) && d >= int.MinValue && d <= int.MaxValue ? (int)d : 0;
 
-        private static Dictionary<string, AshfoxCrowdClip> ExtractCrowdClipsInRange(string json, int startIdx, int endIdx)
+        private static Dictionary<string, AshfoxCrowdClip> ReadCrowdClips(Dictionary<string, object> meta)
         {
             var map = new Dictionary<string, AshfoxCrowdClip>();
-            if (string.IsNullOrEmpty(json) || startIdx < 0) return map;
-            int limit = Math.Min(endIdx, json.Length);
-            int search = startIdx;
-            while (search < limit)
+            if (meta == null || !meta.TryGetValue("clips", out object raw) || !(raw is Dictionary<string, object> clips)) return map;
+            foreach (var pair in clips)
             {
-                int keyIdx = json.IndexOf("\"clips\"", search, limit - search, StringComparison.Ordinal);
-                if (keyIdx < 0) return map;
-                int colon = json.IndexOf(':', keyIdx + 7, limit - (keyIdx + 7));
-                if (colon < 0) return map;
-                int pos = colon + 1; while (pos < limit && char.IsWhiteSpace(json[pos])) pos++;
-                if (pos >= limit || json[pos] != (char)123) { search = pos + 1; continue; }
-                int close = MatchJsonObject(json, pos);
-                if (close < 0 || close >= limit) return map;
-                int cur = pos + 1;
-                while (cur < close)
-                {
-                    int q0 = json.IndexOf('"', cur); if (q0 < 0 || q0 >= close) break;
-                    int q1 = json.IndexOf('"', q0 + 1); if (q1 < 0 || q1 >= close) break;
-                    string clipName = json.Substring(q0 + 1, q1 - q0 - 1);
-                    int objOpen = json.IndexOf((char)123, q1 + 1); if (objOpen < 0 || objOpen >= close) break;
-                    int objClose = MatchJsonObject(json, objOpen); if (objClose < 0 || objClose > close) break;
-                    string body = json.Substring(objOpen + 1, objClose - objOpen - 1);
-                    int.TryParse(ReadJsonFieldRaw(body, "id"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int cid);
-                    int.TryParse(ReadJsonFieldRaw(body, "startRow"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int sr);
-                    int.TryParse(ReadJsonFieldRaw(body, "frameCount"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int fc);
-                    float.TryParse(ReadJsonFieldRaw(body, "durationSeconds"), NumberStyles.Float, CultureInfo.InvariantCulture, out float dur);
-                    bool isLoop = ReadJsonFieldRaw(body, "loop") == "loop";
-                    map[clipName] = new AshfoxCrowdClip(clipName, cid, sr, Math.Max(1, fc), dur, isLoop);
-                    cur = objClose + 1;
-                }
-                return map;
+                if (!(pair.Value is Dictionary<string, object> body)) continue;
+                int fc = ReadClipInt(body, "frameCount");
+                float dur = body.TryGetValue("durationSeconds", out var dv) && dv is double dd ? (float)dd : 0f;
+                bool isLoop = body.TryGetValue("loop", out var lv) && lv is string ls && ls == "loop";
+                map[pair.Key] = new AshfoxCrowdClip(pair.Key, ReadClipInt(body, "id"), ReadClipInt(body, "startRow"), Math.Max(1, fc), dur, isLoop);
             }
             return map;
         }

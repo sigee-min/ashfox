@@ -43,7 +43,7 @@ class AshfoxLifeModels:
 			if roles[id] != "vehicle":
 				paths.append_array([base + ".bat.bin", base + ".bat.json"])
 			var glb := FileAccess.get_file_as_bytes(base_dir.path_join(paths[0]))
-			if glb.size() < 12 or glb.decode_u32(0) != 0x46546c67:
+			if AshfoxWorldBatch._parse_glb_chunks(glb).is_empty():
 				return false
 			var model := {"glb": glb}
 			if paths.size() == 3:
@@ -54,7 +54,7 @@ class AshfoxLifeModels:
 					return false
 				if not _valid_bat_version(path, meta.get("schemaVersion")) or not meta.get("clips") is Dictionary:
 					return false
-				if bat.is_empty() or bat.size() != int(meta.get("width", 0)) * int(meta.get("height", 0)) * 8:
+				if not AshfoxRuntime._valid_bat_size(bat, int(meta.get("width", 0)), int(meta.get("height", 0))):
 					return false
 				model["bat"] = bat
 				model["meta"] = meta

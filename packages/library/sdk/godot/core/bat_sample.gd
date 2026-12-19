@@ -1,6 +1,6 @@
 # @ashfox:bat-limits
 static func _valid_bat_size(data: PackedByteArray, width: int, height: int) -> bool:
-	return width > 0 and width <= BAT_MAX_AXIS and width % 3 == 0 and height > 0 and height <= BAT_MAX_AXIS and data.size() <= BAT_MAX_BYTES and data.size() == width * height * 8
+	return width > 0 and width <= BAT_MAX_AXIS and width % BAT_TEXELS_PER_BONE == 0 and height > 0 and height <= BAT_MAX_AXIS and data.size() <= BAT_MAX_BYTES and data.size() == width * height * BAT_BYTES_PER_TEXEL
 
 static func load_bat_texture(bat_bytes: PackedByteArray, width: int, height: int) -> ImageTexture:
 	if not _valid_bat_size(bat_bytes, width, height):
@@ -10,7 +10,7 @@ static func load_bat_texture(bat_bytes: PackedByteArray, width: int, height: int
 
 static func _bat_motion_limit(data: PackedByteArray, width: int, height: int) -> int:
 	var bases := {}
-	for off in range(data.size() - width * 8, data.size(), 24):
+	for off in range(data.size() - width * BAT_BYTES_PER_TEXEL, data.size(), BAT_TEXELS_PER_BONE * BAT_BYTES_PER_TEXEL):
 		if data.decode_u64(off + 8) != 0 or data.decode_u64(off + 16) != 0:
 			return height
 		if data.decode_u64(off) == 0:
@@ -86,14 +86,14 @@ func _bat_sample(data: PackedByteArray, width: int, height: int, clips: Dictiona
 static func _compute_bat_aabb(sample: BatSample, rest_aabb: AABB) -> AABB:
 	if sample.boxes.has(rest_aabb):
 		return sample.boxes[rest_aabb]
-	var bones := int(float(sample.texture.get_width()) / 3.0)
+	var bones := int(float(sample.texture.get_width()) / float(BAT_TEXELS_PER_BONE))
 	var data := sample.data
 	var center := rest_aabb.get_center()
 	var ext := rest_aabb.size * 0.5
 	var out_aabb := rest_aabb
 	for r in range(sample.rows):
 		for b in range(bones):
-			var off: int = (r * bones + b) * 24
+			var off: int = (r * bones + b) * (BAT_TEXELS_PER_BONE * BAT_BYTES_PER_TEXEL)
 			var r0 := Vector3(data.decode_half(off), data.decode_half(off + 2), data.decode_half(off + 4))
 			var r1 := Vector3(data.decode_half(off + 8), data.decode_half(off + 10), data.decode_half(off + 12))
 			var r2 := Vector3(data.decode_half(off + 16), data.decode_half(off + 18), data.decode_half(off + 20))

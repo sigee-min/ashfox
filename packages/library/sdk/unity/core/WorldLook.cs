@@ -35,10 +35,8 @@
 
         public void ApplyGlbLook(byte[] glb)
         {
-            if (glb == null || glb.Length < 20 || BitConverter.ToUInt32(glb, 0) != 0x46546C67u ||
-                BitConverter.ToUInt32(glb, 16) != 0x4E4F534Au || BitConverter.ToUInt32(glb, 12) > glb.Length - 20)
+            if (!AshfoxWorldBatch.TryReadGlbChunks(glb, out string json, out _, out _))
                 throw new InvalidDataException("Invalid look GLB");
-            var json = Encoding.UTF8.GetString(glb, 20, BitConverter.ToInt32(glb, 12));
             var error = AshfoxWorldWire.GlbLookError(json);
             if (error != null) throw new InvalidDataException(error);
             var look = JsonUtility.FromJson<LookDocument>(json).extras.ashfox.look;
