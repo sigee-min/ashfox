@@ -1,15 +1,15 @@
 import { createStructureTextureSheet } from '../mesh/atlasSheet';
 import { extractStructureCrownLobes } from './crownLobes';
 import { BatchStore, createBatchDraft } from '../mesh/batch';
-import { CROWN_TILE_PX, emitTreeWoodQuads } from './woodMesh';
+import { emitTreeWoodQuads } from './woodMesh';
 import {
   type CrownSpeciesMaterialInfo,
   type CrownVertexOcclusion,
   emitCrownClusterMesh,
 } from './crownMesh';
-import { createLazyValue } from '../../../lazy';
 import type { TextureAsset } from '../../../model/texture';
 import { publishReadonly } from '../../../readonlyBuffer';
+import type { AshfoxBlockSettings, BlockTilePx } from '../../../settings/index';
 import { srgbFromHex, toLinear } from '../../../textures/colorSpace';
 import { compareText } from '@ashfox/internal-contracts';
 import type { StructureBakedBatch, StructureGrid, StructureLightingField } from '../contract';
@@ -37,8 +37,8 @@ const crownGridDims = (count: number): { readonly cols: number; readonly rows: n
   return best;
 };
 
-const createSolidWhiteTile = (): ReturnType<typeof cachedStructureTile> => {
-  const n = CROWN_TILE_PX;
+const createSolidWhiteTile = (tilePx: BlockTilePx): ReturnType<typeof cachedStructureTile> => {
+  const n = tilePx;
   const count = n * n;
   const rgba = new Uint8Array(count * 4);
   const alphaMask = new Uint8Array(count);
@@ -47,7 +47,7 @@ const createSolidWhiteTile = (): ReturnType<typeof cachedStructureTile> => {
   const metallic = new Float32Array(count);
   const height = new Float32Array(count).fill(0.005);
   const normals = new Float32Array(count * 3);
-  const pad = 8;
+  const pad = Math.max(1, Math.floor(n / 16));
   for (let y = 0; y < n; y += 1) {
     for (let x = 0; x < n; x += 1) {
       const i = y * n + x;
@@ -74,21 +74,32 @@ const createSolidWhiteTile = (): ReturnType<typeof cachedStructureTile> => {
   };
 };
 
-const getSolidWhiteTile = createLazyValue(createSolidWhiteTile);
+// Bounded by the four allowed BlockTilePx values (16 | 32 | 64 | 128).
+const solidWhiteTiles = new Map<BlockTilePx, ReturnType<typeof cachedStructureTile>>();
+const getSolidWhiteTile = (tilePx: BlockTilePx): ReturnType<typeof cachedStructureTile> => {
+  let tile = solidWhiteTiles.get(tilePx);
+  if (!tile) {
+    tile = createSolidWhiteTile(tilePx);
+    solidWhiteTiles.set(tilePx, tile);
+  }
+  return tile;
+};
 
 const packCrownAtlas = (
   catalog: SurfaceCatalog,
   tileIds: readonly string[],
+  blocks: AshfoxBlockSettings,
 ): {
   readonly texture: TextureAsset;
   readonly rects: ReadonlyMap<string, readonly [number, number, number, number]>;
 } => {
+  const tilePx = blocks.tilePx;
   const sorted = [...new Set(tileIds)].sort(compareText);
   // Reserve the bottom-right cell for a solid white opaque tile so LOD2 can combine trunk and
   // crown cluster cards in a single draw call without any cube fallback.
   const { cols, rows } = crownGridDims(sorted.length + 1);
-  const width = cols * CROWN_TILE_PX;
-  const height = rows * CROWN_TILE_PX;
+  const width = cols * tilePx;
+  const height = rows * tilePx;
   const maxRelief = Math.max(
     0.01,
     ...sorted.map((id) => surfaceOf(catalog, id).recipe.value.relief),
@@ -101,12 +112,7 @@ const packCrownAtlas = (
     const id = sorted[i]!;
     const col = i % cols;
     const row = Math.floor(i / cols);
-    sheet.blit(
-      cachedStructureTile(catalog, id, CROWN_TILE_PX),
-      col * CROWN_TILE_PX,
-      row * CROWN_TILE_PX,
-      0,
-    );
+    sheet.blit(cachedStructureTile(catalog, id, blocks), col * tilePx, row * tilePx, 0);
     rects.set(id, [
       col / cols + insetU,
       row / rows + insetV,
@@ -114,7 +120,7 @@ const packCrownAtlas = (
       (row + 1) / rows - insetV,
     ]);
   }
-  sheet.blit(getSolidWhiteTile(), (cols - 1) * CROWN_TILE_PX, (rows - 1) * CROWN_TILE_PX, 0);
+  sheet.blit(getSolidWhiteTile(tilePx), (cols - 1) * tilePx, (rows - 1) * tilePx, 0);
   const encoded = sheet.encode('struct_crown_cutout', 'cutout', false);
   const { raster: _omitted, ...withoutRaster } = encoded;
   const texture: TextureAsset = { ...withoutRaster, sampling: 'linear', renderSides: 'double' };
@@ -236,6 +242,7 @@ export const emitStructureCrownBatch = (
   grid: StructureGrid,
   lighting: StructureLightingField,
   lod: 0 | 1 | 2,
+  blocks: AshfoxBlockSettings,
   maxY: number = grid.size[1],
 ): {
   readonly batch: StructureBakedBatch | null;
@@ -253,8 +260,8 @@ export const emitStructureCrownBatch = (
   const { blockToTile, tileIds } = resolveFoliageBlockTiles(grid, lobes);
   if (tileIds.length === 0) return { batch: null, textures: {} };
 
-  // Share one canonical power-of-two 128px-grid leaf cluster atlas across LOD0, LOD1, and LOD2.
-  const packed = packCrownAtlas(catalog, tileIds);
+  // Share one canonical power-of-two leaf cluster atlas across LOD0, LOD1, and LOD2.
+  const packed = packCrownAtlas(catalog, tileIds, blocks);
   const speciesInfo = buildSpeciesInfoMap(catalog, blockToTile, packed.rects);
 
   const mesh = emitCrownClusterMesh(lobes, {
@@ -308,6 +315,7 @@ export const emitStructureTreeWood = (
   lod: 0 | 1 | 2,
   maxY: number,
   horizon: boolean,
+  blocks: AshfoxBlockSettings,
   catalog?: SurfaceCatalog,
 ): number => {
   const hierarchy = grid.treeHierarchy;
@@ -331,7 +339,7 @@ export const emitStructureTreeWood = (
       const midZ = (q.p0[2] + q.p2[2]) * 0.5;
       const sky = sampleGridSky(grid, lighting, midX, midY, midZ);
       const [br, bg, bb] = horizon
-        ? cachedTileLinearRgb(catalog, limb.barkSurface, rgbCache, [0.16, 0.11, 0.07])
+        ? cachedTileLinearRgb(catalog, limb.barkSurface, rgbCache, [0.16, 0.11, 0.07], blocks)
         : ([1, 1, 1] as const);
       const cBot = q.aoBottom * sky;
       const cTop = q.aoTop * sky;

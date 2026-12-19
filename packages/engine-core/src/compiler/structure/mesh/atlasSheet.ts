@@ -1,5 +1,6 @@
 import type { BatchLayer, BlockRenderLayer, UvRemapRect } from '../contract';
 import {
+  blockSettingsKey,
   cachedStructureTile,
   createSheetBuffers,
   packUnit,
@@ -18,7 +19,7 @@ import {
 } from '../../../model/texture';
 import { sha256ByteDigest } from '../../../provenance/digest';
 import { publishReadonly, readonlyByteCache, readonlyCache } from '../../../readonlyBuffer';
-import { DEFAULT_ASHFOX_SETTINGS, type BlockTilePx } from '../../../settings/index';
+import { type AshfoxBlockSettings, type BlockTilePx } from '../../../settings/index';
 import { packTileGrid } from '../../../textures/atlas/pack';
 import { clamp01, clampByte, compareText } from '@ashfox/internal-contracts';
 import { layerMetadata } from '../../surface/layer';
@@ -130,8 +131,6 @@ interface PackedStructureAtlasBundle {
   readonly rects: ReadonlyMap<string, AtlasSubRect>;
 }
 
-const STRUCTURE_TILE_PX: BlockTilePx = DEFAULT_ASHFOX_SETTINGS.blocks.tilePx;
-
 export const tileLayerKey = (layer: BatchLayer, tileId: string): string => `${layer}:${tileId}`;
 
 export const structureTileTextureId = (layer: BatchLayer, tileId: string): string =>
@@ -192,12 +191,13 @@ const buildPackedLayerAtlas = (
   tileIds: readonly string[],
   catalog: SurfaceCatalog,
   rects: Map<string, AtlasSubRect>,
+  blocks: AshfoxBlockSettings,
   atlasPrefix = 'struct_atlas',
 ): TextureAsset => {
-  const tilePx = STRUCTURE_TILE_PX;
+  const tilePx = blocks.tilePx;
   const { sorted, slots, aliases } = atlasSlots(tileIds, catalog);
   const identity = sorted.map((id) => tileIdentity(catalog, id));
-  const cacheKey = `${atlasPrefix}|${layer}|${tilePx}|${JSON.stringify([sorted, identity, [...aliases]])}`;
+  const cacheKey = `${atlasPrefix}|${layer}|${blockSettingsKey(blocks)}|${JSON.stringify([sorted, identity, [...aliases]])}`;
   const cached = packedCacheBoundary.get(cacheKey);
   if (cached) {
     for (const [k, v] of cached.rects) rects.set(k, v);
@@ -225,7 +225,7 @@ const buildPackedLayerAtlas = (
     };
     rects.set(rectKey, subRect);
     layerRects.push([rectKey, subRect]);
-    sheet.blit(cachedStructureTile(catalog, tileId, tilePx), px0, py0, 1);
+    sheet.blit(cachedStructureTile(catalog, tileId, blocks), px0, py0, 1);
   }
   for (const [id, source] of aliases) {
     const key = tileLayerKey(layer, id);
@@ -245,10 +245,11 @@ const buildPackedLayerAtlas = (
   return cloneTex(asset);
 };
 
-/** Packs non-repeating 0..1 structure tiles into up to 3 padded 128px-per-tile layer atlases. */
+/** Packs non-repeating 0..1 structure tiles into up to 3 padded layer atlases. */
 export const buildPackedStructureAtlases = (
   requests: readonly { readonly layer: BlockRenderLayer; readonly tileId: string }[],
   catalog: SurfaceCatalog,
+  blocks: AshfoxBlockSettings,
   atlasPrefix = 'struct_atlas',
 ): PackedStructureAtlasBundle => {
   const byLayer: Record<BlockRenderLayer, string[]> = { opaque: [], cutout: [], emissive: [] };
@@ -257,7 +258,7 @@ export const buildPackedStructureAtlases = (
   const rects = new Map<string, AtlasSubRect>();
   for (const layer of ['opaque', 'cutout', 'emissive'] as const) {
     if (byLayer[layer].length === 0) continue;
-    const asset = buildPackedLayerAtlas(layer, byLayer[layer], catalog, rects, atlasPrefix);
+    const asset = buildPackedLayerAtlas(layer, byLayer[layer], catalog, rects, blocks, atlasPrefix);
     textures[asset.id] = asset;
   }
   return { textures, rects };
@@ -267,14 +268,15 @@ const buildSingleTileTexture = (
   layer: BatchLayer,
   tileId: string,
   catalog: SurfaceCatalog,
+  blocks: AshfoxBlockSettings,
 ): TextureAsset => {
   const identity = tileIdentity(catalog, tileId);
-  const cacheKey = `${layer}|${tileId}|${STRUCTURE_TILE_PX}|${identity}`;
+  const cacheKey = `${layer}|${tileId}|${blockSettingsKey(blocks)}|${identity}`;
   const cached = tileCacheBoundary.get(cacheKey);
   if (cached) return cloneTex(cached);
-  const tilePx = STRUCTURE_TILE_PX;
+  const tilePx = blocks.tilePx;
   const textureId = structureTileTextureId(layer, tileId);
-  const surface = cachedStructureTile(catalog, tileId, tilePx);
+  const surface = cachedStructureTile(catalog, tileId, blocks);
   const sheet = createStructureTextureSheet(
     tilePx,
     tilePx,
@@ -298,13 +300,14 @@ const buildSingleTileTexture = (
   return cloneTex(asset);
 };
 
-/** Builds 1x1 toroidal periodic 128px-per-meter PBR + Height tile textures for repeating structure batches. */
+/** Builds 1x1 toroidal periodic PBR + Height tile textures for repeating structure batches. */
 export const buildStructureTileTextures = (
   requests: readonly {
     readonly layer: BatchLayer;
     readonly tileId: string;
   }[],
   catalog: SurfaceCatalog,
+  blocks: AshfoxBlockSettings,
   cache?: Map<string, TextureAsset>,
 ): Readonly<Record<string, TextureAsset>> => {
   const unique = new Map<string, { readonly layer: BatchLayer; readonly tileId: string }>();
@@ -316,10 +319,10 @@ export const buildStructureTileTextures = (
   const boundary = readonlyCache(cache, textureViews);
   for (const [id, req] of [...unique.entries()].sort(([a], [b]) => compareText(a, b))) {
     const identity = tileIdentity(catalog, req.tileId);
-    const key = `${id}\u0000${STRUCTURE_TILE_PX}\u0000${identity}`;
+    const key = `${id}\u0000${blockSettingsKey(blocks)}\u0000${identity}`;
     let asset = boundary.get(key);
     if (!asset) {
-      asset = deepFreeze(buildSingleTileTexture(req.layer, req.tileId, catalog));
+      asset = deepFreeze(buildSingleTileTexture(req.layer, req.tileId, catalog, blocks));
       boundary.set(key, asset);
     }
     textures[id] = asset;

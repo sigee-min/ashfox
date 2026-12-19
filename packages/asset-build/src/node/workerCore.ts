@@ -58,7 +58,10 @@ export type NonWorldWorkerTaskInput =
       readonly settings?: AshfoxSettingsOverride;
     })
   | (TargetTaskBase & { readonly kind: 'build-sprite'; readonly settings?: AshfoxSettingsOverride })
-  | (TargetTaskBase & { readonly kind: 'build-structure' })
+  | (TargetTaskBase & {
+      readonly kind: 'build-structure';
+      readonly settings?: AshfoxSettingsOverride;
+    })
   | (TargetTaskBase & { readonly kind: 'build-model'; readonly damageState?: ModelDamageStateMeta })
   | (TargetTaskBase & { readonly kind: 'build-vfx' });
 

@@ -12,6 +12,7 @@ import { isBoxBoundaryOccluded, type P3 } from './greedyMask';
 import type { CompiledModel } from '../../../model/compiled';
 import { CUBE_FACE_FRAMES, type CubeFaceDirection } from '../../../model/scene';
 import type { TextureAsset } from '../../../model/texture';
+import { DEFAULT_ASHFOX_SETTINGS, type AshfoxBlockSettings } from '../../../settings/index';
 import { clamp01, compareText } from '@ashfox/internal-contracts';
 import type {
   StructureBakedMesh,
@@ -48,6 +49,7 @@ interface LodCtx {
   nonRep: BatchStore;
   albedo: Map<string, P3>;
   horizon: boolean;
+  blockSettings: AshfoxBlockSettings;
   from: [number, number, number];
   to: [number, number, number];
   uvs: number[];
@@ -77,7 +79,7 @@ const faceAxes = (d: CubeFaceDirection): readonly [0 | 1 | 2, 0 | 1 | 2, 0 | 1 |
   CUBE_FACE_FRAMES[d].axes;
 
 const tileAlbedo = (ctx: LodCtx, tile: string): P3 =>
-  cachedTileLinearRgb(ctx.catalog, tile, ctx.albedo, [0.5, 0.5, 0.5]);
+  cachedTileLinearRgb(ctx.catalog, tile, ctx.albedo, [0.5, 0.5, 0.5], ctx.blockSettings);
 
 const floodIdx = (g: StructureGrid, l: StructureLightingField, m: Uint8Array, p: P3) => {
   const [x, y, z] = p;
@@ -475,6 +477,7 @@ const packTier = (ctx: LodCtx, tileTextureCache?: Map<string, TextureAsset>) => 
         ctx.nonRep.batches,
         ctx.grid,
         ctx.catalog,
+        ctx.blockSettings,
         tileTextureCache,
       );
 };
@@ -488,6 +491,7 @@ const buildTier = (
   ext: Uint8Array,
   models: Readonly<Record<string, CompiledModel>>,
   horizon: boolean,
+  blockSettings: AshfoxBlockSettings,
   tileTextureCache?: Map<string, TextureAsset>,
 ): StructureBakedMesh => {
   const ctx: LodCtx = {
@@ -502,6 +506,7 @@ const buildTier = (
     nonRep: new BatchStore(),
     albedo: new Map(),
     horizon,
+    blockSettings,
     from: [0, 0, 0],
     to: [0, 0, 0],
     uvs: new Array<number>(8),
@@ -526,10 +531,11 @@ const buildTier = (
     horizon ? 2 : 1,
     grid.size[1],
     horizon,
+    blockSettings,
     catalog,
   );
   const packed = packTier(ctx, tileTextureCache);
-  const crown = emitStructureCrownBatch(catalog, grid, light, horizon ? 2 : 1);
+  const crown = emitStructureCrownBatch(catalog, grid, light, horizon ? 2 : 1, blockSettings);
   const allBatches = crown.batch ? [...packed.batches, crown.batch] : packed.batches;
   const sortedBatches = [...allBatches].sort(
     (a, b) => compareText(a.layer, b.layer) || compareText(a.textureId, b.textureId),
@@ -552,10 +558,12 @@ export const buildStructureLodLevels = (
   options?: {
     readonly descriptors?: readonly BlockDescriptor[];
     readonly tileTextureCache?: Map<string, TextureAsset>;
+    readonly blockSettings?: AshfoxBlockSettings;
   },
 ): StructureLodLevels => {
   const descs = options?.descriptors ?? grid.states.map(describeBlockState);
   const states: CachedBlockState[] = grid.states.map(cacheBlockState);
+  const blockSettings = options?.blockSettings ?? DEFAULT_ASHFOX_SETTINGS.blocks;
   const ext = buildExtMask(grid, lighting);
   return {
     lod1: buildTier(
@@ -567,6 +575,7 @@ export const buildStructureLodLevels = (
       ext,
       customModels,
       false,
+      blockSettings,
       options?.tileTextureCache,
     ),
     lod2: buildTier(
@@ -578,6 +587,7 @@ export const buildStructureLodLevels = (
       ext,
       customModels,
       true,
+      blockSettings,
       options?.tileTextureCache,
     ),
   };

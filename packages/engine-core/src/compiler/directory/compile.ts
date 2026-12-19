@@ -142,6 +142,7 @@ const compileNonModelProduct = <TW extends EntryProductBase & { readonly kind: '
       config.packages,
       cache,
       assetProfileId(entry.entry),
+      prep.effectiveSettings.blocks,
     );
     const { look, paths: lookPaths } = resolveLook(
       result.rootUnit.look!,

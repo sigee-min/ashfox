@@ -18,6 +18,7 @@ import {
 } from '../../project/structure/contract';
 import { evaluateScalarExpr, evaluateScalarInt } from '../../project/structure/expr';
 import { readonlyCache } from '../../readonlyBuffer';
+import { DEFAULT_ASHFOX_SETTINGS, type AshfoxBlockSettings } from '../../settings';
 import { buildAssetProfile, createPropMeasure } from '../assets/assetProfile';
 import type { AssetProfile } from '../assets/contract';
 import type {
@@ -373,10 +374,11 @@ const compileEvaluatedStructure = (
   { grid, prefabUses }: EvaluatedStructureResult,
   customModels: Readonly<Record<string, CompiledModel>>,
   evaluateAudit: StructureAuditEvaluator,
-  resolveHooks?: (grid: StructureGrid) => HooksDocument | undefined,
-  tileTextureCache?: Map<string, TextureAsset>,
-  profileId = rootPath,
-  measureProp: ReturnType<typeof createPropMeasure> = createPropMeasure(),
+  resolveHooks: ((grid: StructureGrid) => HooksDocument | undefined) | undefined,
+  tileTextureCache: Map<string, TextureAsset> | undefined,
+  profileId: string,
+  measureProp: ReturnType<typeof createPropMeasure>,
+  blockSettings: AshfoxBlockSettings,
 ): StructureProduct => {
   const gridHooks = resolveSocketAnchors(grid, mergeInteriorHooks(grid, resolveHooks?.(grid)));
   const hooks = toStructureFrame(grid, gridHooks);
@@ -387,7 +389,7 @@ const compileEvaluatedStructure = (
     collectEmissiveAliases(customModels),
   );
   const surfaceCatalog = { id: rootPath, surfaces: catalog.surfaces };
-  const options = { descriptors, tileTextureCache };
+  const options = { descriptors, tileTextureCache, blockSettings };
   const bakedMesh = buildStructureBakedMesh(surfaceCatalog, grid, lighting, customModels, options);
   const lodLevels = buildStructureLodLevels(surfaceCatalog, grid, lighting, customModels, options);
   const playableMeta = buildPlayableStructureMeta(surfaceCatalog, grid, lights, descriptors);
@@ -409,6 +411,7 @@ const compileEvaluatedStructure = (
     grid,
     customModels,
     blocks: catalog.blocks,
+    blockSettings,
     gridHooks,
     lighting,
     bakedMesh,
@@ -433,6 +436,7 @@ export const compileStructureUnits = (
   tileTextureCache?: Map<string, TextureAsset>,
   profileId = rootPath,
   measureProp: ReturnType<typeof createPropMeasure> = createPropMeasure(),
+  blockSettings: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
 ): StructureProduct => {
   const root = requireStructureEntry(rootPath, units);
   return compileEvaluatedStructure(
@@ -446,6 +450,7 @@ export const compileStructureUnits = (
     tileTextureCache,
     profileId,
     measureProp,
+    blockSettings,
   );
 };
 
@@ -513,6 +518,7 @@ export const compileStructureDesignVariants = (
   tileTextureCache?: Map<string, TextureAsset>,
   profileId = rootPath,
   measureProp: ReturnType<typeof createPropMeasure> = createPropMeasure(),
+  blockSettings: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
 ): ReadonlyMap<string, StructureProduct> => {
   const out = new Map<string, StructureProduct>();
   for (const [designName, variant] of designVariants(rootPath, units, relative)) {
@@ -529,6 +535,7 @@ export const compileStructureDesignVariants = (
         tileTextureCache,
         `${profileId}#${designName}`,
         measureProp,
+        blockSettings,
       ),
     );
   }

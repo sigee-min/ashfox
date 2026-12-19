@@ -24,6 +24,7 @@ import { consumeGreedyRectangle } from '../../../math/greedyRectangle';
 import type { CompiledModel } from '../../../model/compiled';
 import { type CubeFaceDirection } from '../../../model/scene';
 import type { TextureAsset } from '../../../model/texture';
+import { DEFAULT_ASHFOX_SETTINGS, type AshfoxBlockSettings } from '../../../settings/index';
 import type {
   GableCellKey,
   StructureBakedMesh,
@@ -404,15 +405,25 @@ export const buildStructureDraft = (
     readonly cutawayY?: number;
     readonly descriptors?: readonly BlockDescriptor[];
     readonly tileTextureCache?: Map<string, TextureAsset>;
+    readonly blockSettings?: AshfoxBlockSettings;
   },
 ) => {
   const maxY = Math.min(grid.size[1], options?.cutawayY ?? grid.size[1]);
   const descriptors = options?.descriptors ?? grid.states.map(describeBlockState);
+  const blockSettings = options?.blockSettings ?? DEFAULT_ASHFOX_SETTINGS.blocks;
   const g = initGreedyState(grid, lighting, descriptors, maxY);
   const baseProfile = resolveStructureTrimProfile(grid, options);
   const fullCounts = greedyMeshFullBlocks(g);
   const nonFullCount = emitNonFullBlocks(g, baseProfile);
-  const treeWoodQuads = emitStructureTreeWood(grid, lighting, g.ctx.batches, 0, maxY, false);
+  const treeWoodQuads = emitStructureTreeWood(
+    grid,
+    lighting,
+    g.ctx.batches,
+    0,
+    maxY,
+    false,
+    blockSettings,
+  );
   const articulatedGables = new Set<GableCellKey>();
   const trimCount = emitArchitecturalTrims(g.ctx, g.scratch, baseProfile, articulatedGables);
   const interiorInstances = shiftInstanceOriginY(
@@ -436,12 +447,21 @@ export const buildStructureBakedMesh = (
 ): StructureBakedMesh => {
   const { g, ...mesh } = buildStructureDraft(...args);
   const [grid, lighting, , options] = args;
-  const packed = packGreedyMesh(catalog, g, grid, options?.tileTextureCache, options?.trimProfiles);
+  const blockSettings = options?.blockSettings ?? DEFAULT_ASHFOX_SETTINGS.blocks;
+  const packed = packGreedyMesh(
+    catalog,
+    g,
+    grid,
+    blockSettings,
+    options?.tileTextureCache,
+    options?.trimProfiles,
+  );
   const crown = emitStructureCrownBatch(
     catalog,
     grid,
     lighting,
     0,
+    blockSettings,
     Math.min(grid.size[1], options?.cutawayY ?? grid.size[1]),
   );
   if (!crown.batch) return { ...mesh, ...packed };

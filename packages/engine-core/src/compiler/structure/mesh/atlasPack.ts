@@ -14,6 +14,7 @@ import {
 import { appendQuadBounds } from './atlasTiles';
 import { type BatchDraft, createBatchDraft } from './batch';
 import { type TextureAsset } from '../../../model/texture';
+import type { AshfoxBlockSettings } from '../../../settings/index';
 import { compareText } from '@ashfox/internal-contracts';
 import type { BatchLayer, StructureBakedBatch, StructureGrid } from '../contract';
 import type { BlockRenderLayer } from '../tiles';
@@ -147,6 +148,7 @@ const buildAtlasBatches = (
   atlasEntries: readonly AtlasTileEntry[],
   catalog: SurfaceCatalog,
   repeatingReqs: { readonly layer: BatchLayer; readonly tileId: string }[],
+  blocks: AshfoxBlockSettings,
   tileTextureCache?: Map<string, TextureAsset>,
   atlasPrefix = 'struct_atlas',
   profiles?: TrimProfileRegistry,
@@ -155,6 +157,7 @@ const buildAtlasBatches = (
   const atlas = buildPackedStructureAtlases(
     atlasEntries.map((entry) => ({ layer: entry.layer, tileId: source(entry) })),
     catalog,
+    blocks,
     atlasPrefix,
   );
   const atlasByLayer = new Map<BlockRenderLayer, BatchDraft>();
@@ -164,7 +167,7 @@ const buildAtlasBatches = (
     atlasByLayer.set(entry.layer, dst);
     appendAtlasEntry(dst, entry, rect);
   }
-  const tileTextures = buildStructureTileTextures(repeatingReqs, catalog, tileTextureCache);
+  const tileTextures = buildStructureTileTextures(repeatingReqs, catalog, blocks, tileTextureCache);
   return {
     atlasBatches: [...atlasByLayer.values()],
     textures: { ...atlas.textures, ...tileTextures },
@@ -178,6 +181,7 @@ export const packStructureBatches = (
   nonRepeatingBatches: Map<string, BatchDraft>,
   grid: StructureGrid,
   catalog: SurfaceCatalog,
+  blocks: AshfoxBlockSettings,
   tileTextureCache?: Map<string, TextureAsset>,
   atlasPrefix = 'struct_atlas',
   role: 'shell' | 'interior' = 'shell',
@@ -200,6 +204,7 @@ export const packStructureBatches = (
     plan.atlasEntries,
     catalog,
     plan.repeatingReqs,
+    blocks,
     tileTextureCache,
     atlasPrefix,
     profiles,
@@ -240,6 +245,7 @@ export const packGreedyMesh = (
   catalog: SurfaceCatalog,
   g: MeshStores,
   grid: StructureGrid,
+  blocks: AshfoxBlockSettings,
   tileTextureCache?: Map<string, TextureAsset>,
   profiles?: TrimProfileRegistry,
 ) => {
@@ -249,6 +255,7 @@ export const packGreedyMesh = (
     g.ctx.batches.batches,
     grid,
     catalog,
+    blocks,
     tileTextureCache,
     'struct_atlas',
     'shell',
@@ -260,6 +267,7 @@ export const packGreedyMesh = (
     g.intBatches.batches,
     grid,
     catalog,
+    blocks,
     tileTextureCache,
     'struct_interior_atlas',
     'interior',

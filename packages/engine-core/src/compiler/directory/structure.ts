@@ -30,6 +30,7 @@ import {
   StructureInputError,
   type StructureSourceUnit,
 } from '../../project/structure';
+import { DEFAULT_ASHFOX_SETTINGS, type AshfoxBlockSettings } from '../../settings';
 import {
   assetProfileId,
   buildAssetProfile,
@@ -253,6 +254,7 @@ export const compileDirectoryStructure = (
   packages: DirectoryWorkspace['packages'],
   cache?: DirectoryWorkspaceCache,
   profileId = entryPath,
+  blockSettings: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
 ) => {
   const { units, customModels, profiles, customModelPaths } = collectStructureGraph(
     entryPath,
@@ -315,6 +317,7 @@ export const compileDirectoryStructure = (
     cache?.tileTextures,
     profileId,
     measureProp,
+    blockSettings,
   );
   const variants: Readonly<Record<string, StructureProduct>> = Object.fromEntries(
     compileStructureDesignVariants(
@@ -328,6 +331,7 @@ export const compileDirectoryStructure = (
       cache?.tileTextures,
       profileId,
       measureProp,
+      blockSettings,
     ),
   );
   const hookSet = hookPaths.filter((p) => !customModelPaths.has(p));

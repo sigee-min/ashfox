@@ -2,6 +2,7 @@ import { isMainThread } from 'node:worker_threads';
 import {
   collectModelCueTarget,
   waitForMeshoptEncoder,
+  type AshfoxSettingsOverride,
   type DirectoryFile,
   type ModelDamageStateMeta,
 } from '@ashfox/engine-core/exports/nonWorld';
@@ -61,9 +62,13 @@ const deliverNonWorldTargets = async (
 
 const compileNonWorldEntry = <K extends 'sprite' | 'structure' | 'model'>(
   kind: K,
-  task: { readonly configuration: string; readonly files: readonly DirectoryFile[] },
+  task: {
+    readonly configuration: string;
+    readonly files: readonly DirectoryFile[];
+    readonly settings?: AshfoxSettingsOverride;
+  },
 ) => {
-  const product = checkNonWorldSnapshot(task).products[0]!;
+  const product = checkNonWorldSnapshot(task, task.settings).products[0]!;
   if (product.kind !== kind) throw new BuildFailure('workspace.compile', `Expected ${kind}`, 3);
   return product as Extract<typeof product, { readonly kind: K }>;
 };
@@ -95,6 +100,7 @@ const runBuildStructureTask = async (
   const audited = prepareNonWorldDelivery(
     product,
     task.targets[0]?.name ?? product.entry.entryName,
+    task.settings,
   );
   return {
     kind: 'build-entry',

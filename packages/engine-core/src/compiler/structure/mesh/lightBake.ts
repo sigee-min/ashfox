@@ -112,7 +112,10 @@ type Cell = readonly [number, number, number];
 
 const HALO = 1;
 
-type LightInputs = Pick<StructureProduct, 'id' | 'surfaces' | 'grid' | 'lighting' | 'playableMeta'>;
+type LightInputs = Pick<
+  StructureProduct,
+  'id' | 'surfaces' | 'grid' | 'lighting' | 'playableMeta' | 'blockSettings'
+>;
 
 const makeGrid = (size: Cell) => {
   const [w, h, d] = size;
@@ -201,7 +204,11 @@ const projectShell = (
   const albedo = new Float64Array((descs.length - 1) * 3);
   const continuousBark = grid.auditProfile === 'tree';
   for (const state of solidStates) {
-    const rgb = tileMeanSrgb(shellAlbedoTile(descs[state]!, continuousBark), product);
+    const rgb = tileMeanSrgb(
+      shellAlbedoTile(descs[state]!, continuousBark),
+      product,
+      product.blockSettings,
+    );
     if (rgb) albedo.set(rgb.map(srgbChannelToLinear), (state - 1) * 3);
   }
   return albedo;

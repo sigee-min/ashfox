@@ -18,6 +18,7 @@ import type {
 } from '../../project/structure/contract';
 import type { RoomProgram } from '../../project/program/syntax/schemas';
 import type { ReadonlyInt32Array } from '../../readonlyBuffer';
+import type { AshfoxBlockSettings } from '../../settings';
 import type { AuditPillarReportShape, AuditReportShape } from '@ashfox/internal-contracts';
 import type { AssetProfile } from '../assets/contract';
 import type { WorldSurface } from '../surface/surfaceLookup';
@@ -319,6 +320,7 @@ export interface StructureProduct {
   readonly grid: StructureGrid;
   readonly customModels: Readonly<Record<string, CompiledModel>>;
   readonly blocks: BlockCatalog;
+  readonly blockSettings: AshfoxBlockSettings;
   readonly gridHooks: HooksDocument | undefined;
   readonly lighting: StructureLightingField;
   readonly bakedMesh: StructureBakedMesh;
