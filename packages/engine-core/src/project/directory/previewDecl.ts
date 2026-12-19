@@ -320,7 +320,10 @@ type MutablePreview = {
 const WORLD_SUPPORTED_CAMERAS = new Set(['perspective', 'top', 'front', 'back', 'left', 'right']);
 const WORLD_SUPPORTED_BACKGROUNDS = new Set(['environment', 'transparent']);
 
-type CapturePreviewOptions = Pick<DeclaredPreviewSpec, 'sheet' | 'texture' | 'mode' | 'clip'>;
+type CapturePreviewOptions = Pick<
+  DeclaredPreviewSpec,
+  'sheet' | 'texture' | 'mode' | 'clip' | 'cutaway'
+>;
 
 interface CapturePreviewFailure {
   readonly field: keyof DeclaredPreviewSpec;
@@ -361,6 +364,12 @@ export const validateCapturePreview = (
         'sheet',
         `sheet ${sheet} requires structure asset`,
         `sheet ${sheet} requires a structure source`,
+      );
+    }
+    if (kind === 'structure' && view.cutaway !== undefined) {
+      return captureError(
+        'cutaway',
+        `preview with sheet = "${sheet}" cannot specify cutaway; omit cutaway for a sheet or omit sheet for a single-height cutaway`,
       );
     }
     return null;
