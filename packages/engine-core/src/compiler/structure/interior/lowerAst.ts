@@ -24,16 +24,15 @@ import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorDraperySpec,
   type InteriorDraperyTarget,
-  type InteriorOpeningSpan,
   type InteriorPropSpec,
   type InteriorRoomInput,
   type InteriorRoomPalette,
-  type InteriorStairSpan,
   type InteriorStorySpec,
   type InteriorSunShaftConfig,
   type InteriorVolumeSpec,
   type StructureOpeningMeta,
   type StructureRoomMeta,
+  type StructureStairMeta,
   type StyleDna,
 } from '../contract';
 import {
@@ -58,10 +57,6 @@ import {
   type ZoneFootprint,
 } from './shellTypes';
 
-interface LoweredProp extends InteriorPropSpec {
-  readonly origin: Pick<InteriorPropAst, 'id' | 'source'>;
-}
-
 type Measure = (ast: InteriorPropAst) => InteriorPropAst;
 type RoomBounds = Pick<StructureRoomMeta, 'from' | 'to'>;
 
@@ -71,7 +66,8 @@ interface LowerAccum {
   readonly frame: FrameTransform;
   readonly identity: boolean;
   readonly volumes: InteriorVolumeSpec[];
-  readonly props: LoweredProp[];
+  readonly props: InteriorPropSpec[];
+  readonly propSources: (InteriorPropAst['source'] | undefined)[];
   readonly stories: InteriorStoryAst[];
 }
 
@@ -179,13 +175,12 @@ const convertPropAst = (
   zoneId?: string,
   zone?: ZoneFootprint,
   groupId?: string,
-): LoweredProp => {
+): InteriorPropSpec => {
   const size = propSize(ast);
   const on = ast.on ?? onFallback;
   const facing = ast.facing ?? ANCHOR_FACING[on];
   return {
     id: ast.id,
-    origin: ast,
     at: ast.at ?? anchorPos(room, on, facingSize(size, facing), yB, zone),
     size,
     facing,
@@ -257,6 +252,7 @@ const lowerNestedItems = (
     else {
       const p = acc.identity ? sub.spec : xformPropAst(sub.spec, acc.frame, localOn);
       acc.props.push(convertPropAst(p, acc.room, worldOn, yB, zoneId, zone));
+      acc.propSources.push(sub.spec.source);
     }
   }
 };
@@ -456,6 +452,7 @@ const lowerWallLineGroup = (g: InteriorGroupAst, acc: LowerAccum, measure: Measu
             groupId,
           ),
         );
+        acc.propSources.push(rawSub.spec.source);
       }
     }
   }
@@ -484,7 +481,7 @@ const draperyOpt = (d: InteriorDraperyAst): Partial<InteriorDraperySpec> => ({
 const lowerDrapery = (
   raw: InteriorDraperyAst,
   acc: LowerAccum,
-  openings: readonly InteriorOpeningSpan[],
+  openings: readonly StructureOpeningMeta[],
 ): readonly InteriorDraperySpec[] => {
   const u = SUBVOXEL_UNITS_PER_BLOCK;
   const hasExplicit = Boolean(raw.from_16 && raw.to_16);
@@ -580,15 +577,17 @@ const resolveStyleDna = (
 };
 
 const indexRoomProps = (
-  lowered: readonly LoweredProp[],
+  lowered: readonly InteriorPropSpec[],
+  sources: readonly (InteriorPropAst['source'] | undefined)[],
   roomId: string,
 ): ReadonlyMap<string, InteriorPropSpec> => {
-  const owners = new Map<string, LoweredProp['origin']>();
+  const owners = new Map<string, InteriorPropAst['source'] | undefined>();
   const props = new Map<string, InteriorPropSpec>();
-  for (const { origin, ...prop } of lowered) {
-    const prior = owners.get(prop.id);
-    if (prior) {
-      const [first, second] = [prior.source, origin.source];
+  for (let i = 0; i < lowered.length; i += 1) {
+    const prop = lowered[i]!;
+    if (owners.has(prop.id)) {
+      const first = owners.get(prop.id);
+      const second = sources[i];
       const source =
         first &&
         second &&
@@ -605,7 +604,7 @@ const indexRoomProps = (
         actual: `duplicate ${JSON.stringify(prop.id)}`,
       });
     }
-    owners.set(prop.id, origin);
+    owners.set(prop.id, sources[i]);
     props.set(prop.id, prop);
   }
   return props;
@@ -658,7 +657,7 @@ export const lowerInteriorRoomOp = (
   roomOpenings: readonly StructureOpeningMeta[],
   seed: number,
   measure: Measure = (ast) => ast,
-  roomStairs: readonly InteriorStairSpan[] = [],
+  roomStairs: readonly StructureStairMeta[] = [],
   roomPalette?: InteriorRoomPalette,
 ): LoweredInteriorContext => {
   const dna = resolveStyleDna(catalog, op.dna ?? { arch: catalog.defaultInterior }, op.dnaSource);
@@ -676,6 +675,7 @@ export const lowerInteriorRoomOp = (
     identity,
     volumes: [],
     props: [],
+    propSources: [],
     stories: op.stories.map((s) => lowerStoryAst(s, frame, identity)),
   };
   for (const v of op.volumes) lowerVolumeAst(v, acc);
@@ -683,8 +683,9 @@ export const lowerInteriorRoomOp = (
   for (const raw of op.props) {
     const p = identity ? raw : xformPropAst(raw, frame);
     acc.props.push(convertPropAst(p, room, p.on ?? 'center', room.from[1] + 1));
+    acc.propSources.push(raw.source);
   }
-  const propsById = indexRoomProps(acc.props, room.name);
+  const propsById = indexRoomProps(acc.props, acc.propSources, room.name);
   const props = [...propsById.values()];
   if (architecture.ceiling === 'open_truss' && !acc.volumes.some((v) => v.kind === 'open_truss')) {
     acc.volumes.push({
@@ -694,15 +695,6 @@ export const lowerInteriorRoomOp = (
       axis: room.to[0] - room.from[0] >= room.to[2] - room.from[2] ? 'x' : 'z',
     });
   }
-  const openings: InteriorOpeningSpan[] = roomOpenings.map((o, idx) => ({
-    id: `${o.room}_${o.wall}_${o.kind}_${idx}`,
-    kind: o.kind,
-    wall: o.wall,
-    from: o.from,
-    to: o.to,
-    ...(o.hinge ? { hinge: o.hinge } : {}),
-    ...(o.stainedGlassColor ? { stained_glass_color: o.stainedGlassColor } : {}),
-  }));
   const sun = op.sunShaft;
   const sunDir =
     sun && !identity && sun.sun_dir
@@ -718,11 +710,11 @@ export const lowerInteriorRoomOp = (
       architecture,
       bounds_from: room.from,
       bounds_to: room.to,
-      openings,
+      openings: roomOpenings,
       volumes: acc.volumes,
       props,
       stories: acc.stories.map((s) => lowerSingleStory(s, props, propsById, room)),
-      draperies: op.draperies.flatMap((d) => lowerDrapery(d, acc, openings)),
+      draperies: op.draperies.flatMap((d) => lowerDrapery(d, acc, roomOpenings)),
       seed,
       ...(room.program !== undefined ? { program: room.program } : {}),
       ...(roomPalette !== undefined ? { room_palette: roomPalette } : {}),

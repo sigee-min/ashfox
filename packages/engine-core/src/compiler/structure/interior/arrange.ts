@@ -29,12 +29,12 @@ import type { Vec3 } from '../../../model/identity';
 import { type CardinalFacing } from '../../../project/structure/contract';
 import { tagMatcher } from '../../assets/tagQuery';
 import {
-  type InteriorOpeningSpan,
   type InteriorPropSpec,
   type InteriorRoomInput,
   type InteriorStorySpec,
   type PlayableInteriorHook,
   STATION_HOOK,
+  type StructureOpeningMeta,
   type StyleDna,
   type SubVoxelBoxIR,
 } from '../contract';
@@ -86,7 +86,7 @@ export const projectedSize = (spec: InteriorPropSpec, facing: CardinalFacing) =>
 
 const atOpening = (
   child: InteriorPropSpec,
-  opening: InteriorOpeningSpan | undefined,
+  opening: StructureOpeningMeta | undefined,
   owner: string,
 ): InteriorPropSpec => {
   if (!opening) return failEval(owner, 'structure.missing-opening', 'No opening for ' + child.id);
@@ -126,7 +126,7 @@ export const relativePlacement = (
   child: InteriorPropSpec,
   item: Item,
   index: number,
-  openings: readonly InteriorOpeningSpan[],
+  openings: readonly StructureOpeningMeta[],
   owner: string,
   mirrored: boolean,
 ): InteriorPropSpec => {

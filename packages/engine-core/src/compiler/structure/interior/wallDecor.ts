@@ -1,8 +1,8 @@
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
-  type InteriorOpeningSpan,
   type InteriorPropSpec,
   type InteriorRoomInput,
+  type StructureOpeningMeta,
   type SubVoxelBoxIR,
 } from '../contract';
 import { strip, type TileTuple, type WallSpan } from './shellTypes';
@@ -189,7 +189,7 @@ const propCenterUOnWall = (
 
 const collectFlankingCells = (
   wc: WallSpan,
-  openings: readonly InteriorOpeningSpan[],
+  openings: readonly StructureOpeningMeta[],
 ): readonly number[] =>
   openings.flatMap((op) => {
     if (op.wall !== wc.wall || (op.kind !== 'door' && op.kind !== 'arch')) return [];

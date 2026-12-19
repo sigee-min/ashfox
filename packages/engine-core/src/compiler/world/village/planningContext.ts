@@ -19,19 +19,6 @@ interface Approach {
   readonly target: Xz;
 }
 
-export class SettlementKeepouts {
-  private readonly sites = new WorldBoundsIndex<{ name: string; at: Xz; radius: number }>();
-  add(name: string, at: Xz, radius: number): void {
-    this.sites.add(radiusBounds(...at, radius), { name, at, radius });
-  }
-  hits(box: PlacementBox, own: string): boolean {
-    return this.sites.some(
-      placementBounds(box),
-      (s) => s.name !== own && distToPlacementBox(box, ...s.at) < s.radius,
-    );
-  }
-}
-
 const directions = (approaches: readonly Approach[], center: Xz): IncomingRoadRef[] => {
   const out: IncomingRoadRef[] = [];
   for (const { target, roadName, width } of approaches) {
@@ -71,7 +58,7 @@ const indexPath = (
 
 export interface PlanningContext {
   readonly settlements: ReadonlyMap<string, Xz>;
-  readonly keepouts: Pick<SettlementKeepouts, 'hits'>;
+  readonly keepouts: { readonly hits: (box: PlacementBox, own: string) => boolean };
   readonly corridors: Pick<ClearanceIndex, 'hits'>;
   readonly incoming: (name: string, center: Xz) => readonly IncomingRoadRef[];
 }
@@ -79,11 +66,11 @@ export interface PlanningContext {
 const buildContext = (source: WorldSourceUnit): PlanningContext => {
   const settlements = new Map<string, Xz>();
   const approaches = new Map<string, Approach[]>();
-  const keepouts = new SettlementKeepouts();
+  const keepoutSites = new WorldBoundsIndex<{ name: string; at: Xz; radius: number }>();
   for (const { name, at, radius } of source.settlements) {
     settlements.set(name, at);
     approaches.set(name, []);
-    keepouts.add(name, at, radius);
+    keepoutSites.add(radiusBounds(...at, radius), { name, at, radius });
   }
   const regions = new Map(source.regions.map((r) => [r.name, r.at]));
   const resolve = (r: WorldWaypointRef) =>
@@ -98,7 +85,13 @@ const buildContext = (source: WorldSourceUnit): PlanningContext => {
   }
   return {
     settlements,
-    keepouts,
+    keepouts: {
+      hits: (box: PlacementBox, own: string) =>
+        keepoutSites.some(
+          placementBounds(box),
+          (s) => s.name !== own && distToPlacementBox(box, ...s.at) < s.radius,
+        ),
+    },
     corridors,
     incoming: (name: string, center: Xz) => directions(approaches.get(name) ?? [], center),
   };

@@ -12,11 +12,11 @@ import { fnv1a32 } from '@ashfox/internal-contracts';
 import { pickAsset, tagMatcher, type TagQuery } from '../../assets/tagQuery';
 import {
   type CustomPropMount,
-  type InteriorOpeningSpan,
   type InteriorPropSpec,
   type InteriorRoomInput,
   type JoinEdges,
   qualifyCustomAssetKey,
+  type StructureOpeningMeta,
   type StructureRoomMeta,
   SUBVOXEL_UNITS_PER_BLOCK,
 } from '../contract';
@@ -144,7 +144,7 @@ const arrangementZone = (spec: InteriorPropSpec) => (spec.zone_id ? { zone_id: s
 
 const expandGroups = (
   placements: InteriorPropSpec[],
-  openings: readonly InteriorOpeningSpan[],
+  openings: readonly StructureOpeningMeta[],
   state: EvalState,
   owner: string,
   bind: (input: InteriorPropSpec) => InteriorPropSpec,

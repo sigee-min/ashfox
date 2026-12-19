@@ -26,6 +26,8 @@ import type {
   InteriorAuditReport,
   PlayableCollider,
   PlayableInteriorMeta,
+  StructureOpeningMeta,
+  StructureStairMeta,
 } from './interior/contract';
 import type { TrimLibrary } from './trim/profile';
 
@@ -94,24 +96,6 @@ export interface StructureRoomMeta {
   readonly shape?: 'rect' | 'octagon';
 }
 
-export interface BayGlazingFootprint {
-  readonly role: 'front' | 'side';
-  readonly from: IntVec3;
-  readonly to: IntVec3;
-}
-
-export interface StructureOpeningMeta {
-  readonly kind: 'door' | 'window' | 'arch' | 'bay_window' | 'arcade';
-  readonly room: string;
-  readonly wall: CardinalFacing;
-  readonly from: IntVec3;
-  readonly to: IntVec3;
-  readonly hinge?: 'left' | 'right';
-  readonly stainedGlassColor?: string;
-  readonly bayGlazingFootprint?: readonly BayGlazingFootprint[];
-  readonly connectsRooms?: readonly [string, string];
-}
-
 export interface StructureSocketMeta {
   readonly id: string;
   readonly position: Vec3;
@@ -120,20 +104,6 @@ export interface StructureSocketMeta {
   readonly pool?: string;
   readonly target?: string;
   readonly subterranean?: boolean;
-}
-
-export interface StructureStairMeta {
-  readonly id: string;
-  readonly inRoom?: string;
-  readonly style: 'straight' | 'l_turn' | 'u_turn' | 'spiral';
-  readonly yFrom: number;
-  readonly yTo: number;
-  readonly facing: CardinalFacing;
-  readonly exitFacing: CardinalFacing;
-  readonly stepCells: readonly IntVec3[];
-  readonly entryCells: readonly IntVec3[];
-  readonly exitCells: readonly IntVec3[];
-  readonly railCells?: readonly IntVec3[];
 }
 
 export interface StructureSemanticStats {

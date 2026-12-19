@@ -29,6 +29,7 @@ import {
 import { tagMatcher } from '../../assets/tagQuery';
 import {
   type CustomPropMount,
+  openingId,
   type InteriorAuditGate,
   type InteriorAuditMetrics,
   type InteriorAuditReport,
@@ -78,7 +79,7 @@ const checkStairSideGate = (
 ): InteriorAuditGate => {
   const blocked: string[] = [];
   for (const st of room.stairs ?? []) {
-    for (const [x, y, z] of kind === 'entry' ? st.entry_cells : st.exit_cells) {
+    for (const [x, y, z] of kind === 'entry' ? st.entryCells : st.exitCells) {
       if (y === snapshot.bounds.floorY && regionAt(snapshot, x, z) === 0)
         blocked.push(`${st.id}@(${x},${y},${z})`);
     }
@@ -100,22 +101,23 @@ const evaluateInteriorCirculationGates = (
   snapshot: CirculationSnapshot,
 ): readonly InteriorAuditGate[] => {
   const { floorY } = snapshot.bounds;
-  const doors = room.openings.filter(
-    (o) =>
-      (o.kind === 'door' || o.kind === 'arch' || o.kind === 'arcade') && o.from[1] <= floorY + 1,
+  const doors = room.openings.flatMap((op, idx) =>
+    (op.kind === 'door' || op.kind === 'arch' || op.kind === 'arcade') && op.from[1] <= floorY + 1
+      ? [{ op, id: openingId(op, idx) }]
+      : [],
   );
   const stairTargets = (room.stairs ?? []).flatMap((st) => {
     const cell =
-      st.entry_cells.find((p) => p[1] === floorY) ?? st.exit_cells.find((p) => p[1] === floorY);
+      st.entryCells.find((p) => p[1] === floorY) ?? st.exitCells.find((p) => p[1] === floorY);
     return cell ? [{ id: st.id, cell }] : [];
   });
   const broken: string[] = [];
-  for (const op of doors) {
+  for (const { op, id } of doors) {
     const [dx, , dz] = openingInwardCell(op);
     const doorRegion = regionAt(snapshot, dx, dz);
     for (const st of stairTargets) {
       if (doorRegion === 0 || regionAt(snapshot, st.cell[0], st.cell[2]) !== doorRegion) {
-        broken.push(`${op.id}->${st.id}`);
+        broken.push(`${id}->${st.id}`);
       }
     }
   }

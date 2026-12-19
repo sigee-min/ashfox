@@ -14,7 +14,6 @@ import {
   type CompiledInteriorRoom,
   type InteriorRoomInput,
   type InteriorRoomPalette,
-  type InteriorStairSpan,
   type InteriorSubVoxelIR,
   type StructureOpeningMeta,
   type StructureRoomMeta,
@@ -41,8 +40,8 @@ const indexRoomFixtures = (
     if (owned) owned.push(opening);
     else openingsByRoom.set(opening.room, [opening]);
   }
-  const entries = stairs.map((s) => {
-    const cells = [...s.stepCells, ...s.entryCells, ...s.exitCells];
+  const entries = stairs.map((stair) => {
+    const cells = [...stair.stepCells, ...stair.entryCells, ...stair.exitCells];
     const min: [number, number, number] = [Infinity, Infinity, Infinity];
     const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
     for (const cell of cells) {
@@ -51,19 +50,7 @@ const indexRoomFixtures = (
         max[axis] = Math.max(max[axis], cell[axis]);
       }
     }
-    const span: InteriorStairSpan = {
-      id: s.id,
-      style: s.style,
-      y_from: s.yFrom,
-      y_to: s.yTo,
-      facing: s.facing,
-      exit_facing: s.exitFacing,
-      step_cells: s.stepCells,
-      entry_cells: s.entryCells,
-      exit_cells: s.exitCells,
-      ...(s.railCells?.length ? { rail_cells: s.railCells } : {}),
-    };
-    return { cells, min, max, span };
+    return { cells, min, max, stair };
   });
   return new Map(
     rooms.map((room) => [
@@ -90,7 +77,7 @@ const indexRoomFixtures = (
                   z < room.to[2],
               ),
           )
-          .map((e) => e.span),
+          .map((e) => e.stair),
       },
     ]),
   );
@@ -333,7 +320,6 @@ interface PreparedInteriorRoom {
   readonly ownerPath: string;
   readonly room: StructureRoomMeta;
   readonly ctx: LoweredInteriorContext;
-  readonly roomOpenings: readonly StructureOpeningMeta[];
   readonly volumes: ReturnType<typeof buildSculptedVolumes>;
 }
 
@@ -343,15 +329,14 @@ const finalizeInteriorRoom = (
   physics: GridOccupancyQuery,
   occ: number,
 ): CompiledInteriorRoom => {
-  const { ownerPath, room, ctx, roomOpenings, volumes } = prepared;
-  const glazed = resolveRoomGlazing(state, ctx.roomInput, roomOpenings);
+  const { ownerPath, room, ctx, volumes } = prepared;
+  resolveRoomGlazing(state, ctx.roomInput);
   const roomInput =
-    glazed.props?.length || room.program ? { ...glazed, props: prepared.resolve(glazed) } : glazed;
+    ctx.roomInput.props?.length || room.program
+      ? { ...ctx.roomInput, props: prepared.resolve(ctx.roomInput) }
+      : ctx.roomInput;
   const { room_id, style_dna } = roomInput;
-  const structure = resolveStructuralOccupancy(roomInput, volumes.boxes, {
-    physics,
-    shape: room.shape,
-  });
+  const structure = resolveStructuralOccupancy(roomInput, volumes.boxes, physics, room.shape);
   const corbelCandidates: IntVec3[] = [];
   if (room.from[1] > 0) {
     const cy = room.from[1] - 1;
@@ -485,7 +470,7 @@ export const compileEvaluatedInteriors = (
       rooms,
       ctx.roomInput,
     );
-    return { ownerPath, room, ctx, roomOpenings, volumes, resolve, removed };
+    return { ownerPath, room, ctx, volumes, resolve, removed };
   });
   const physics = gridOccupancyQuery(state);
   const roomCounts = new Map<string, number>();
