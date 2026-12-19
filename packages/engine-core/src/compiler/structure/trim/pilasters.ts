@@ -1,5 +1,6 @@
 import { emitRuns } from '../mesh/batch';
 import { type V3, resolveRoomTrimProfile, resolveTrimProfileAt, type TrimCtx } from './context';
+import { type LocalBoxSpec } from '../mesh/shapes';
 import { isTimberRoom, corbelStepSpecs, pilasterSpecs } from '../mesh/subvoxel';
 import { type StructureRoomMeta } from '../contract';
 import {
@@ -87,6 +88,45 @@ const emitPilasterVerticalFin = (
   );
 };
 
+const CAPITAL_EXTRA = 0.6;
+
+const emitPilasterLedge = (
+  r: PilasterRun,
+  yLo: number,
+  yHi: number,
+  outerDepth: number,
+  innerDepth: number,
+  tileId: string,
+): number => {
+  if (yHi <= yLo || outerDepth <= innerDepth) return 0;
+  const outer = pilasterSpecs(r.ox, r.oz, tileId, outerDepth);
+  const inner = pilasterSpecs(r.ox, r.oz, tileId, innerDepth);
+  const emitStrip = (spec: LocalBoxSpec, x0: number, x1: number, z0: number, z1: number) =>
+    x1 - x0 > 1e-6 && z1 - z0 > 1e-6
+      ? emitTrimBox(
+          r.t,
+          r.pos,
+          r.smp,
+          { ...spec, from: [x0, yLo, z0], to: [x1, yHi, z1] },
+          ~DIR_BIT.up,
+        )
+      : 0;
+  return outer.reduce((count, out, i) => {
+    const inn = inner[i]!;
+    const [ox0, oz0] = [out.from[0], out.from[2]];
+    const [ox1, oz1] = [out.to[0], out.to[2]];
+    const [ix0, iz0] = [inn.from[0], inn.from[2]];
+    const [ix1, iz1] = [inn.to[0], inn.to[2]];
+    return (
+      count +
+      emitStrip(out, ox0, ix0, oz0, oz1) +
+      emitStrip(out, ix1, ox1, oz0, oz1) +
+      emitStrip(out, ix0, ix1, oz0, iz0) +
+      emitStrip(out, ix0, ix1, iz1, oz1)
+    );
+  }, 0);
+};
+
 const emitPilasterStyleDetail = (
   r: PilasterRun,
   shaftLo: number,
@@ -101,13 +141,11 @@ const emitPilasterStyleDetail = (
   if (!isTop || shaftHi - shaftLo < 4) return 0;
   const extra = f.accentStyle === 'tie_beam_cap' ? 0.8 : 0.35;
   const h = f.accentStyle === 'tie_beam_cap' ? 2.6 : 2.2;
-  return emitPilasterRunBoxes(
-    r,
-    shaftHi - h,
-    shaftHi,
-    f.pilasterDepth + extra,
-    f.capitalTile,
-    DIR_BIT.up,
+  const outerDepth = f.pilasterDepth + extra;
+  const yLo = shaftHi - h;
+  return (
+    emitPilasterRunBoxes(r, yLo, shaftHi, outerDepth, f.capitalTile, DIR_BIT.up) +
+    emitPilasterLedge(r, yLo, shaftHi, outerDepth, f.pilasterDepth + CAPITAL_EXTRA, f.capitalTile)
   );
 };
 
@@ -155,7 +193,14 @@ const emitPilasterSegment = (
       (shoeH > 0 ? DIR_BIT.down : downCap) | (isTop ? DIR_BIT.up : upCap),
     );
   if (isTop && capLo < h16) {
-    count += emitPilasterRunBoxes(run, capLo, h16, f.pilasterDepth + 0.6, f.capitalTile, upCap);
+    count += emitPilasterRunBoxes(
+      run,
+      capLo,
+      h16,
+      f.pilasterDepth + CAPITAL_EXTRA,
+      f.capitalTile,
+      upCap,
+    );
   }
   return count + emitPilasterStyleDetail(run, shoeH, capLo, isTop, prof);
 };
