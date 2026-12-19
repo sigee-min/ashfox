@@ -5,6 +5,7 @@ const GAME_SOUND_STREAM_MIN_SECONDS = 6;
 const GAME_SOUND_SAMPLE_RATE = 48000;
 const GAME_SOUND_MAX_FRAMES = 1440000;
 const GAME_CROWD_MAX_FPS = 120;
+const CROWD_CLIP_LOOPS = ['once', 'loop', 'hold_on_last_frame'] as const;
 
 /** Canonical numeric bounds shared by Node pack validation and all SDK runtimes. */
 export const GAME_WIRE_LIMITS = {
@@ -19,6 +20,26 @@ export const GAME_WIRE_LIMITS = {
   crowdBatMaxAxis: 16_384,
   crowdBatMaxBytes: 64 * 1024 * 1024,
 } as const;
+
+export interface GameCrowdClip {
+  readonly id: number;
+  readonly startRow: number;
+  readonly frameCount: number;
+  readonly durationSeconds: number;
+  readonly loop: (typeof CROWD_CLIP_LOOPS)[number];
+}
+
+export interface GameCrowdMeta {
+  readonly schemaVersion: typeof GAME_WIRE_LIMITS.crowdBatVersion;
+  readonly boneCount: number;
+  readonly texelsPerBone: typeof GAME_WIRE_LIMITS.crowdBatTexelsPerBone;
+  readonly width: number;
+  readonly height: number;
+  readonly fps: number;
+  readonly format: 'rgba16f';
+  readonly normalScale?: readonly [number, number, number];
+  readonly clips: Readonly<Record<string, GameCrowdClip>>;
+}
 
 /** Closed nested record tables projected into every engine SDK validator. */
 export const GAME_NESTED_WIRES = {
@@ -99,7 +120,7 @@ export const GAME_NESTED_WIRES = {
     startRow: wireRequired('index'),
     frameCount: wireRequired('count'),
     durationSeconds: wireRequired('nonneg'),
-    loop: wireRequired('enum', ['once', 'loop', 'hold_on_last_frame']),
+    loop: wireRequired('enum', CROWD_CLIP_LOOPS),
   },
   GameNineSlice: {
     left: wireRequired('index'),

@@ -8,12 +8,8 @@ import type {
   AshfoxTextureLoaderLike,
 } from './spriteTypes';
 import type { AshfoxWorldHandle, AshfoxWorldLoadOptions } from './worldTypes';
-import type {
-  GAME_WIRE_LIMITS,
-  GameAssetsWire,
-  GameFileWire,
-  GameSoundVariant,
-} from '../../spec/gameManifest';
+import type { GameAssetsWire, GameFileWire, GameSoundVariant } from '../../spec/gameManifest';
+import type { GameCrowdClip, GameCrowdMeta } from '../../spec/gameNested';
 import type { LookQualityTier } from '../../spec/look';
 
 type AshfoxCueKind = 'vfx' | 'sound' | 'event';
@@ -111,26 +107,11 @@ export interface AshfoxHooksDoc {
 
 export type AshfoxSoundVariant = GameSoundVariant;
 
-export interface AshfoxCrowdClipMeta {
-  readonly id: number;
-  readonly startRow: number;
-  readonly frameCount: number;
-  readonly durationSeconds: number;
-  readonly loop: 'once' | 'loop' | 'hold_on_last_frame';
-}
+export type AshfoxCrowdClipMeta = GameCrowdClip;
 
-export interface AshfoxCrowdMeta {
-  readonly schemaVersion: typeof GAME_WIRE_LIMITS.crowdBatVersion;
+export interface AshfoxCrowdMeta extends GameCrowdMeta {
   readonly texture: string;
   readonly meta?: string;
-  readonly boneCount: number;
-  readonly texelsPerBone: 3;
-  readonly width: number;
-  readonly height: number;
-  readonly fps: number;
-  readonly format: 'rgba16f';
-  readonly normalScale?: readonly [number, number, number];
-  readonly clips: Readonly<Record<string, AshfoxCrowdClipMeta>>;
 }
 
 export interface AshfoxRigMeta {

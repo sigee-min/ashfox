@@ -1,4 +1,8 @@
-import { GAME_WIRE_LIMITS } from '../../../../../../library/sdk/spec/gameManifest';
+import {
+  GAME_WIRE_LIMITS,
+  type GameCrowdClip,
+  type GameCrowdMeta,
+} from '../../../../../../library/sdk/spec/gameNested';
 import { compareText } from '@ashfox/internal-contracts';
 import type { Quat } from '../../../../animation/contract';
 import { alignQuatHemisphere, mulQuat, slerpQuat } from '../../../../animation/quat';
@@ -9,7 +13,6 @@ import {
 import {
   collectAnimatedNodeIds,
   type AnimationClip,
-  type AnimationLoopMode,
   type ProjectDocument,
   type SceneNode,
   type TransformChannel,
@@ -90,25 +93,7 @@ const writePanelLookup = (
   }
 };
 
-export interface CrowdBatClipMeta {
-  readonly id: number;
-  readonly startRow: number;
-  readonly frameCount: number;
-  readonly durationSeconds: number;
-  readonly loop: AnimationLoopMode;
-}
-
-export interface CrowdBatMetadata {
-  readonly schemaVersion: typeof GAME_WIRE_LIMITS.crowdBatVersion;
-  readonly boneCount: number;
-  readonly texelsPerBone: 3;
-  readonly width: number;
-  readonly height: number;
-  readonly fps: number;
-  readonly format: 'rgba16f';
-  readonly normalScale?: readonly [number, number, number];
-  readonly clips: Readonly<Record<string, CrowdBatClipMeta>>;
-}
+export type CrowdBatMetadata = GameCrowdMeta;
 
 export interface BakedCrowdBat {
   readonly binary: Uint8Array;
@@ -490,7 +475,7 @@ const buildBatMetadata = (
         frameCount,
         durationSeconds: clip.durationSeconds,
         loop: clip.loop,
-      } satisfies CrowdBatClipMeta,
+      } satisfies GameCrowdClip,
     ]),
   ),
 });

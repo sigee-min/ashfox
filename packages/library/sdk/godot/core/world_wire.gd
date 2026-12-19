@@ -245,7 +245,8 @@ class AshfoxGameWire:
 	static func _crowd_error(raw, label: String) -> String:
 		var err := AshfoxWorldWire._record_error(raw, GAME_NESTED["GameCrowd"], label, true)
 		if err != "": return err
-		if float(raw["width"]) != float(raw["boneCount"]) * 3.0: return "%s.width must equal boneCount * 3" % label
+		var stride: float = float(GAME_LIMITS["crowdBatTexelsPerBone"])
+		if float(raw["width"]) != float(raw["boneCount"]) * stride: return "%s.width must equal boneCount * %d" % [label, int(stride)]
 		var max_fps: float = float(GAME_LIMITS["crowdMaxFps"])
 		if float(raw["fps"]) > max_fps: return "%s.fps must be <= %d" % [label, int(max_fps)]
 		if raw.has("normalScale"):
