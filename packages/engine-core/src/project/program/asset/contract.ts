@@ -2,7 +2,7 @@ import type { SocketRole } from '../../../model/joint';
 import type { JointBinding } from '../../../model/joint';
 import type { AssetTraits } from '../syntax/schemas';
 import type { TypedDesign } from '../syntax/schemas';
-import type { ChartBody, ProgramExpr, SourceTexture } from '../syntax/contract';
+import type { ChartBody, ProgramExpr, ProgramProperty, SourceTexture } from '../syntax/contract';
 import type { SourceSpan } from '../../source/contract';
 import type { AssetQualityProfile } from '../../../model/compiled';
 import type { HitZoneShape } from '../../../model/hitzone';
@@ -176,12 +176,9 @@ export interface AssetChartAbiDecl {
   readonly span: SourceSpan;
 }
 
-export interface AssetGeometryProperty {
+export type AssetGeometryProperty = Omit<ProgramProperty, 'kind'> & {
   readonly kind: 'geometry-property';
-  readonly name: string;
-  readonly value: ProgramExpr;
-  readonly span: SourceSpan;
-}
+};
 
 export interface AssetGeometrySurfaceBind {
   readonly kind: 'geometry-surface-bind';

@@ -1,12 +1,8 @@
 import { sourceSpanFromLineTable as sourceSpan } from '@ashfox/internal-contracts';
-import {
-  choices,
-  type DiagnosticDetails,
-  ashfoxNumberRatio,
-  makeDesignNumber,
-} from '@ashfox/internal-contracts';
+import { choices, ashfoxNumberRatio, makeDesignNumber } from '@ashfox/internal-contracts';
 import { docsHint } from '../../source/suggest';
 import type { SourceDiagnostic, SourceSpan } from '../../source/contract';
+import type { SourceInputDetail } from '../../source/failure';
 import { assertWellFormedSourceText } from '../../workspace/path';
 import type {
   AshfoxAssignStmt,
@@ -21,17 +17,6 @@ import type {
 } from './blockAst';
 import { parseAshfoxProgram } from './blockParser';
 
-interface SyntaxIssueDetail {
-  readonly details?: DiagnosticDetails;
-  readonly issues?: readonly SourceDiagnostic[];
-  readonly code: string;
-  readonly file: string;
-  readonly span: SourceSpan;
-  readonly expected: string;
-  readonly actual: string;
-  readonly hint: string;
-}
-
 type FailBlockSyntax = (
   file: string,
   span: SourceSpan,
@@ -41,41 +26,26 @@ type FailBlockSyntax = (
   issues?: readonly SourceDiagnostic[],
 ) => never;
 
-/** Builds a standardized domain diagnostic detail with fuzzy suggestion and docs hint. */
-const buildSyntaxDetail = (
-  code: string,
-  domain: string,
-  file: string,
-  span: SourceSpan,
-  expected: string,
-  actual: string,
-  candidates?: readonly string[],
-  issues?: readonly SourceDiagnostic[],
-): SyntaxIssueDetail => {
-  const actualText = actual || 'EOF';
-  return {
-    code,
-    file,
-    span,
-    expected,
-    actual: actualText,
-    ...(candidates && {
-      details: { ...choices(actual, candidates, expected), docs: 'ashfox docs ' + domain },
-    }),
-    ...(issues && { issues }),
-    hint: docsHint(domain),
-  };
-};
-
 /** Creates a domain-typed syntax failure helper with source-owned details. */
 export const createDomainFail =
   (
     code: string,
     domain: string,
-    throwError: (detail: SyntaxIssueDetail) => never,
+    throwError: (detail: SourceInputDetail) => never,
   ): FailBlockSyntax =>
   (file, span, expected, actual, candidates, issues) =>
-    throwError(buildSyntaxDetail(code, domain, file, span, expected, actual, candidates, issues));
+    throwError({
+      code,
+      file,
+      span,
+      expected,
+      actual: actual || 'EOF',
+      ...(candidates && {
+        details: { ...choices(actual, candidates, expected), docs: 'ashfox docs ' + domain },
+      }),
+      ...(issues && { issues }),
+      hint: docsHint(domain),
+    });
 
 /** Validates source text, parses the `ashfox 1` block AST, and enforces the allowed top kinds. */
 export const parseAshfoxTop = <K extends AshfoxTopKind>(
