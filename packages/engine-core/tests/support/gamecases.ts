@@ -327,6 +327,39 @@ const boundaryFailures = (): readonly (readonly [string, Doc, RegExp])[] => [
     /frameCount is not a valid count/,
   ],
   [
+    'crowd clip exceeds height by one row',
+    crowdClipWith({ startRow: 1 }),
+    /assets\[1\]\.crowd\.clips\.idle exceeds BAT texture height 8/,
+  ],
+  [
+    'crowd clip frameCount exceeds height',
+    crowdClipWith({ frameCount: 9 }),
+    /assets\[1\]\.crowd\.clips\.idle exceeds BAT texture height 8/,
+  ],
+  [
+    'crowd clip max safe one-row overrun',
+    crowdWith({
+      height: MAX,
+      clips: { idle: { ...MODEL.crowd.clips.idle, startRow: 1, frameCount: MAX } },
+    }),
+    /assets\[1\]\.crowd\.clips\.idle exceeds BAT texture height 9007199254740991/,
+  ],
+  [
+    'crowd multi-clip second clip overrun',
+    crowdWith({
+      clips: {
+        idle: { id: 0, startRow: 0, frameCount: 4, durationSeconds: 0.25, loop: 'loop' },
+        walk: { id: 1, startRow: 5, frameCount: 4, durationSeconds: 0.25, loop: 'loop' },
+      },
+    }),
+    /assets\[1\]\.crowd\.clips\.walk exceeds BAT texture height 8/,
+  ],
+  [
+    'crowd clip field error before bounds',
+    crowdClipWith({ startRow: 1, durationSeconds: -1 }),
+    /assets\[1\]\.crowd\.clips\.idle\.durationSeconds is not a valid nonneg/,
+  ],
+  [
     'file unsafe index',
     withAsset(0, { files: [fileRec('sprites/ui/panel.png', MAX + 1)] }),
     /byteLength is not a valid index/,
@@ -403,6 +436,15 @@ export const manifestCases = (): readonly ManifestCase[] => [
       [
         'crowd clip max safe count',
         crowdWith({ height: MAX, clips: { idle: { ...MODEL.crowd.clips.idle, frameCount: MAX } } }),
+      ],
+      [
+        'crowd multi-clip exact fit',
+        crowdWith({
+          clips: {
+            idle: { id: 0, startRow: 0, frameCount: 4, durationSeconds: 0.25, loop: 'loop' },
+            walk: { id: 1, startRow: 4, frameCount: 4, durationSeconds: 0.25, loop: 'loop' },
+          },
+        }),
       ],
       ['file max safe index', withAsset(0, { files: [fileRec('sprites/ui/panel.png', MAX)] })],
       ['sound loop minimum', soundFrames(2400, true)],

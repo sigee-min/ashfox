@@ -320,8 +320,15 @@ namespace Ashfox.Runtime
             if (d.TryGetValue("normalScale", out object nsObj))
                 foreach (var n in (List<object>)nsObj)
                     if ((double)n < 0d) return label + ".normalScale entries must be non-negative";
+            double height = (double)d["height"];
             foreach (var kv in (Dictionary<string, object>)d["clips"])
-                if ((err = AshfoxWorldWire.RecordError(kv.Value, GameNested["GameCrowdClip"], label + ".clips." + kv.Key, true)) != null) return err;
+            {
+                string clipLabel = label + ".clips." + kv.Key;
+                if ((err = AshfoxWorldWire.RecordError(kv.Value, GameNested["GameCrowdClip"], clipLabel, true)) != null) return err;
+                var clip = (Dictionary<string, object>)kv.Value;
+                if ((double)clip["startRow"] > height - (double)clip["frameCount"])
+                    return clipLabel + " exceeds BAT texture height " + (long)height;
+            }
             return null;
         }
 
