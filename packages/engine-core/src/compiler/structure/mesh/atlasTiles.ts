@@ -11,11 +11,7 @@ import {
   type ReadonlyFloat32Array,
   type ReadonlyUint8Array,
 } from '../../../readonlyBuffer';
-import {
-  DEFAULT_ASHFOX_SETTINGS,
-  type AshfoxBlockSettings,
-  type BlockTilePx,
-} from '../../../settings/index';
+import { DEFAULT_ASHFOX_SETTINGS, type AshfoxBlockSettings } from '../../../settings/index';
 import {
   SRGB_BYTE_TO_LINEAR,
   linearChannelToSrgb,
@@ -28,18 +24,25 @@ import type { BatchLayer, UvRemapRect } from '../contract';
 import type { BlockDescriptor, GridState } from '../tiles';
 import { surfaceIndex, surfaceOf, type SurfaceCatalog } from '../../surface/surfaceLookup';
 
+export const blockSettingsKey = (blocks: AshfoxBlockSettings): string =>
+  `${blocks.tilePx}|${blocks.maxColors}|${blocks.noiseStrength}|${blocks.groundContrastMax}|${blocks.normalStrength}`;
+
 const ALBEDO_CACHE = new Map<string, Vec3 | null>();
 
-export const tileMeanSrgb = (tileId: string, catalog: SurfaceCatalog): Vec3 | null => {
+export const tileMeanSrgb = (
+  tileId: string,
+  catalog: SurfaceCatalog,
+  blocks: AshfoxBlockSettings,
+): Vec3 | null => {
   const capacity = surfaceIndex(catalog).size;
-  const key = tileIdentity(catalog, tileId);
+  const key = `${blockSettingsKey(blocks)}|${tileIdentity(catalog, tileId)}`;
   const cached = ALBEDO_CACHE.get(key);
   if (cached !== undefined) {
     ALBEDO_CACHE.delete(key);
     ALBEDO_CACHE.set(key, cached);
     return cached;
   }
-  const surf = cachedStructureTile(catalog, tileId, DEFAULT_ASHFOX_SETTINGS.blocks.tilePx);
+  const surf = cachedStructureTile(catalog, tileId, blocks);
   const bytes = surf.rgba;
   let [lr, lg, lb, w] = [0, 0, 0, 0];
   for (let i = 0; i < surf.size * surf.size * 4; i += 4) {
@@ -65,10 +68,11 @@ export const cachedTileLinearRgb = (
   tileId: string,
   cache: Map<string, Vec3>,
   fallback: Vec3,
+  blocks: AshfoxBlockSettings,
 ): Vec3 => {
   const hit = cache.get(tileId);
   if (hit) return hit;
-  const srgb = catalog ? tileMeanSrgb(tileId, catalog) : null;
+  const srgb = catalog ? tileMeanSrgb(tileId, catalog, blocks) : null;
   const rgb: Vec3 = srgb
     ? [srgbChannelToLinear(srgb[0]), srgbChannelToLinear(srgb[1]), srgbChannelToLinear(srgb[2])]
     : fallback;
@@ -117,17 +121,16 @@ const surfaceBoundary = readonlyByteCache<CachedStructureSurface>(SURFACE_CACHE_
   s.normals,
 ]);
 
-/** Cached canonical 128px procedural structure surface shared by atlas packing and LOD albedo. */
-
+/** Cached procedural structure surface shared by atlas packing and LOD albedo. */
 export const cachedStructureTile = (
   catalog: SurfaceCatalog,
   tileId: string,
-  size: BlockTilePx,
+  blocks: AshfoxBlockSettings,
 ): CachedStructureSurface => {
-  const key = size + '|' + tileIdentity(catalog, tileId);
+  const key = `${blockSettingsKey(blocks)}|${tileIdentity(catalog, tileId)}`;
   let hit = surfaceBoundary.get(key);
   if (!hit) {
-    hit = publishSurface(bakeStructureTile(catalog, tileId, size));
+    hit = publishSurface(bakeStructureTile(catalog, tileId, blocks));
     surfaceBoundary.set(key, hit);
   }
   return hit;
@@ -149,9 +152,9 @@ interface StructureProceduralSurface {
 const bakeStructureTile = (
   catalog: SurfaceCatalog,
   tileId: string,
-  size: BlockTilePx,
-  blocks: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
+  blocks: AshfoxBlockSettings,
 ): StructureProceduralSurface => {
+  const size = blocks.tilePx;
   const { recipe, value } = surfaceOf(catalog, tileId);
   const tile = bakeSurfaceTexture(recipe.value, size, blocks);
   const { rgba, height, roughness } = tile;

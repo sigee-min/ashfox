@@ -6,7 +6,6 @@ import {
   type TreeLimbSample,
 } from './limbSample';
 import { cross3, dot3, normalize3 as normalizeVec3 } from '../../../math/vec3';
-import { DEFAULT_ASHFOX_SETTINGS } from '../../../settings/index';
 import { clamp01 } from '@ashfox/internal-contracts';
 
 export interface TreeWoodQuad {
@@ -332,5 +331,3 @@ export const emitTreeWoodQuads = (
     emitLimbTube(limb, options, onQuad);
   }
 };
-
-export const CROWN_TILE_PX = DEFAULT_ASHFOX_SETTINGS.blocks.tilePx;

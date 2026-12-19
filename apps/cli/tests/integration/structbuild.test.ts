@@ -1,9 +1,16 @@
 import { commandOutput, REPO_ROOT, runJson, withTempDir } from './support/observecheck';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { unzipSync } from 'fflate';
-import { decodeStructureNbt } from '@ashfox/engine-core';
+import { decodePngBytesRgba, decodeStructureNbt, type AshfoxSettings } from '@ashfox/engine-core';
+import {
+  glbDecoderReady,
+  parseGlb,
+  readAccessor,
+  type BufferViewCache,
+} from '../../../../packages/engine-core/tests/support/glb';
 import { inlineBoxSource } from './support/studiocapture';
 import {
   assertSlicesPartitionShowcase,
@@ -213,9 +220,212 @@ const testRejectsInvalidInteriorTargets = async (temp: string, seed: string): Pr
   }
 };
 
+const readGlbMaterials = (glb: Uint8Array) => {
+  const { doc, bin, binBytes } = parseGlb(glb);
+  const bvCache: BufferViewCache = new Map();
+  const materials = new Map<
+    string,
+    {
+      base: NonNullable<ReturnType<typeof decodePngBytesRgba>>;
+      normal: NonNullable<ReturnType<typeof decodePngBytesRgba>>;
+      rects: readonly (readonly [number, number, number, number])[];
+      uvs: readonly (readonly [number, number, number, number])[];
+    }
+  >();
+  const readPng = (texIdx: number | undefined) => {
+    assert.ok(texIdx !== undefined, 'missing texture index');
+    const sourceIdx = doc.textures?.[texIdx]?.source;
+    assert.ok(sourceIdx !== undefined, 'missing image source index');
+    const bvIdx = doc.images?.[sourceIdx]?.bufferView;
+    assert.ok(bvIdx !== undefined, 'missing image bufferView');
+    const bv = doc.bufferViews[bvIdx]!;
+    const decoded = decodePngBytesRgba(
+      binBytes.subarray(bv.byteOffset ?? 0, (bv.byteOffset ?? 0) + bv.byteLength),
+    );
+    assert.ok(decoded, 'failed to decode embedded GLB PNG');
+    return decoded;
+  };
+  doc.materials?.forEach((mat, matIdx) => {
+    if (!mat.name || mat.pbrMetallicRoughness?.baseColorTexture?.index === undefined) return;
+    const base = readPng(mat.pbrMetallicRoughness.baseColorTexture.index);
+    const normal = readPng(mat.normalTexture?.index);
+    const extras = mat.extras as
+      | { ashfoxTerrainArray?: { rects?: readonly (readonly [number, number, number, number])[] } }
+      | undefined;
+    const rects = extras?.ashfoxTerrainArray?.rects ?? [];
+    const uvs: [number, number, number, number][] = [];
+    for (const mesh of doc.meshes) {
+      for (const prim of mesh.primitives) {
+        if (prim.material !== matIdx || prim.attributes.TEXCOORD_0 === undefined) continue;
+        const arr = readAccessor(doc, bin, prim.attributes.TEXCOORD_0, bvCache);
+        let [uMin, vMin, uMax, vMax] = [Infinity, Infinity, -Infinity, -Infinity];
+        for (let i = 0; i < arr.length; i += 2) {
+          uMin = Math.min(uMin, arr[i]!);
+          uMax = Math.max(uMax, arr[i]!);
+          vMin = Math.min(vMin, arr[i + 1]!);
+          vMax = Math.max(vMax, arr[i + 1]!);
+        }
+        uvs.push([uMin, vMin, uMax, vMax]);
+      }
+    }
+    materials.set(mat.name, { base, normal, rects, uvs });
+  });
+  return materials;
+};
+
+const isFlatNormal = (rgba: Uint8Array, skipZeroGutter = false): boolean => {
+  let seen = 0;
+  for (let i = 0; i < rgba.length; i += 4) {
+    if (rgba[i + 3] === 0) continue;
+    if (skipZeroGutter && rgba[i] === 0 && rgba[i + 1] === 0 && rgba[i + 2] === 0) continue;
+    seen += 1;
+    if (rgba[i] !== 128 || rgba[i + 1] !== 128 || rgba[i + 2] !== 255) return false;
+  }
+  return seen > 0;
+};
+
+const sha256 = (bytes: Uint8Array): string =>
+  crypto.createHash('sha256').update(bytes).digest('hex');
+
+const testStructureBlockSettingsCli = async (temp: string): Promise<void> => {
+  await glbDecoderReady;
+  const wsDir = path.join(temp, 'block_settings');
+  const cfgPath = materializeShowcaseSlice(wsDir, ['structures/hillside_greenhouse']);
+  fs.copyFileSync(
+    path.join(REPO_ROOT, 'docs/showcase/assets/structures/trees/pomona.ashfox'),
+    path.join(wsDir, 'assets/structures/pomona.ashfox'),
+  );
+  const rawCfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
+    packages: { name: string; manifest: { entries: { name: string; path: string }[] } }[];
+    exports: {
+      name: string;
+      entry: { packageName: string; entryName: string };
+      format: string;
+      directory: string;
+    }[];
+    packs: unknown[];
+    settings?: { blocks?: Partial<AshfoxSettings['blocks']> };
+  };
+  const structPkg = rawCfg.packages.find((p) => p.name === 'structures')!;
+  structPkg.manifest.entries.push({ name: 'orchard_tree', path: 'pomona.ashfox' });
+  rawCfg.packs = [];
+  rawCfg.exports = [
+    {
+      name: 'hillside_greenhouse',
+      entry: { packageName: 'structures', entryName: 'hillside_greenhouse' },
+      format: 'glb',
+      directory: 'dist/hillside_greenhouse',
+    },
+    {
+      name: 'orchard_tree',
+      entry: { packageName: 'structures', entryName: 'orchard_tree' },
+      format: 'glb',
+      directory: 'dist/orchard_tree',
+    },
+  ];
+  const writeCfg = (blocks?: Partial<AshfoxSettings['blocks']>) => {
+    const next = { ...rawCfg };
+    if (blocks) next.settings = { blocks };
+    else delete next.settings;
+    fs.writeFileSync(cfgPath, `${JSON.stringify(next, null, 2)}\n`);
+  };
+  const runBuild = async (extraArgs: string[]) => {
+    const built = (await runJson('build', cfgPath, '--json', ...extraArgs)).result;
+    const readGlb = (id: string) => {
+      const exp = built.exports.find((e: { id: string }) => e.id === id);
+      assert.ok(exp, `missing export ${id}`);
+      return new Uint8Array(fs.readFileSync(path.join(exp.directory, `${id}.glb`)));
+    };
+    return {
+      house: readGlb('hillside_greenhouse'),
+      tree: readGlb('orchard_tree'),
+    };
+  };
+  const cliArgs = [
+    '--set',
+    'blocks.tilePx=32',
+    '--set',
+    'blocks.maxColors=2',
+    '--set',
+    'blocks.noiseStrength=0',
+    '--set',
+    'blocks.normalStrength=0',
+  ];
+  const overrideBlocks: Partial<AshfoxSettings['blocks']> = {
+    tilePx: 32,
+    maxColors: 2,
+    noiseStrength: 0,
+    normalStrength: 0,
+  };
+
+  writeCfg();
+  const defCold = await runBuild(['--no-cache']);
+  const defWarm = await runBuild([]);
+  assert.equal(sha256(defCold.house), sha256(defWarm.house), 'default house cold vs warm');
+  assert.equal(sha256(defCold.tree), sha256(defWarm.tree), 'default tree cold vs warm');
+
+  const ovrCliCold = await runBuild(['--no-cache', ...cliArgs]);
+  const ovrCliWarm = await runBuild(cliArgs);
+  assert.equal(sha256(ovrCliCold.house), sha256(ovrCliWarm.house), 'override house cold vs warm');
+  assert.equal(sha256(ovrCliCold.tree), sha256(ovrCliWarm.tree), 'override tree cold vs warm');
+
+  writeCfg(overrideBlocks);
+  const ovrWs = await runBuild([]);
+  assert.equal(sha256(ovrWs.house), sha256(ovrCliWarm.house), 'house workspace vs CLI --set');
+  assert.equal(sha256(ovrWs.tree), sha256(ovrCliWarm.tree), 'tree workspace vs CLI --set');
+
+  const houseDefMats = readGlbMaterials(defWarm.house);
+  const houseOvrMats = readGlbMaterials(ovrCliWarm.house);
+  const houseDefAtlas = houseDefMats.get('hillside_greenhouse_atlas_opaque')!;
+  const houseOvrAtlas = houseOvrMats.get('hillside_greenhouse_atlas_opaque')!;
+  assert.ok(houseDefAtlas && houseOvrAtlas, 'expected greenhouse packed atlas');
+  assert.ok(
+    houseOvrAtlas.base.width < houseDefAtlas.base.width,
+    `house atlas width must shrink at tilePx=32 (${houseDefAtlas.base.width} -> ${houseOvrAtlas.base.width})`,
+  );
+  assert.notEqual(
+    Buffer.compare(houseOvrAtlas.base.rgba, houseDefAtlas.base.rgba),
+    0,
+    'house atlas baseColor pixels must change',
+  );
+  assert.equal(isFlatNormal(houseOvrAtlas.normal.rgba, true), true, 'house normals flat at 0');
+  assert.equal(
+    isFlatNormal(houseDefAtlas.normal.rgba, true),
+    false,
+    'house default normals not flat',
+  );
+  const houseOvrLod1 = houseOvrMats.get('hillside_greenhouse_lod1_atlas_opaque')!;
+  assert.ok(houseOvrLod1 && isFlatNormal(houseOvrLod1.normal.rgba), 'house LOD1 normals flat at 0');
+  const glassDef = houseDefMats.get('struct_translucent_glass')!;
+  const glassOvr = houseOvrMats.get('struct_translucent_glass')!;
+  assert.equal(glassDef.base.width, 128);
+  assert.equal(glassOvr.base.width, 32);
+  assert.notDeepEqual(houseOvrAtlas.rects, houseDefAtlas.rects, 'house atlas rects must shift');
+
+  const treeDefMats = readGlbMaterials(defWarm.tree);
+  const treeOvrMats = readGlbMaterials(ovrCliWarm.tree);
+  const crownDef = treeDefMats.get('world_leaf_block')!;
+  const crownOvr = treeOvrMats.get('world_leaf_block')!;
+  assert.ok(crownDef && crownOvr, 'expected orchard_tree crown atlas');
+  assert.equal(crownDef.base.width, crownOvr.base.width * 4, 'crown atlas width 128px -> 32px');
+  assert.equal(crownDef.base.height, crownOvr.base.height * 4, 'crown atlas height 128px -> 32px');
+  assert.notDeepEqual(crownOvr.uvs, crownDef.uvs, 'crown UVs must adjust for tilePx=32');
+  const barkDef = treeDefMats.get('struct_atlas_opaque')!;
+  const barkOvr = treeOvrMats.get('struct_atlas_opaque')!;
+  assert.ok(
+    barkDef && barkOvr,
+    `expected orchard_tree bark atlas, got: ${[...treeDefMats.keys()].join(', ')}`,
+  );
+  assert.ok(barkOvr.base.width < barkDef.base.width, 'tree bark atlas width must shrink');
+  assert.ok(barkOvr.base.height < barkDef.base.height, 'tree bark atlas height must shrink');
+  assert.equal(isFlatNormal(barkOvr.normal.rgba), true, 'tree bark normals flat at 0');
+  assert.equal(isFlatNormal(barkDef.normal.rgba), false, 'tree default bark normals not flat');
+};
+
 const structures = showcasePackageEntries('structures');
 assert.ok(structures.length >= 3);
 void withTempDir('ashfox-structbuild-', async (temp) => {
+  await testStructureBlockSettingsCli(temp);
   await testStandaloneStructureChecks(temp);
   await testRejectsInvalidInteriorTargets(temp, structures[0]!);
   await buildStructures(path.join(temp, 'structures'), structures);

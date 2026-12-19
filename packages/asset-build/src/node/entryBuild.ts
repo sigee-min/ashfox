@@ -145,7 +145,8 @@ const buildEntryTask = (
   if (targets.length === 0) return { kind: 'check-entry', ...base, ...(settings && { settings }) };
   if (entry.kind === 'sprite')
     return { kind: 'build-sprite', ...base, targets, ...(settings && { settings }) };
-  if (entry.kind === 'structure') return { kind: 'build-structure', ...base, targets };
+  if (entry.kind === 'structure')
+    return { kind: 'build-structure', ...base, targets, ...(settings && { settings }) };
   if (entry.kind === 'vfx') return { kind: 'build-vfx', ...base, targets };
   if (entry.kind === 'world') {
     return {
