@@ -15,7 +15,6 @@ import type {
   HookFloorFrame,
   HookRoomBounds,
   HooksDocument,
-  HookTransformContext,
 } from '../../hooks/contract';
 import {
   buildHooksBoneContext,
@@ -47,7 +46,6 @@ import { parseAssetSource } from '../../project/program/asset/parse';
 import {
   emitModelVariants,
   planModelVariants,
-  type ElaboratedVariantSource,
   type VariantPlan,
 } from '../../project/program/asset/variants';
 import type {
@@ -163,61 +161,101 @@ import {
 
 const UP: Vec3 = Object.freeze([0, 1, 0]);
 
-const makeRigAnchor = (
-  id: string,
-  schema: string,
-  joint: string,
-  position: Vec3,
-  rotation: Vec3,
-  props: CompiledAnchor['props'],
-): CompiledAnchor =>
-  Object.freeze({
-    id,
-    schema,
-    position,
-    normal: UP,
-    rotation,
-    space: '3d',
-    parent: Object.freeze({ kind: 'bone', id: joint }),
-    bone: joint,
-    props: Object.freeze(props),
-  });
-
-const mergeRigFrames = (
-  assetId: string,
-  hooks: HooksDocument | undefined,
-  telemetry: AssetAuthoringTelemetry | undefined,
-  context: HookTransformContext,
-): { readonly hooks?: HooksDocument; readonly duplicate?: string } => {
-  const frames: readonly CompiledAnchor[] = telemetry
-    ? [
-        ...(telemetry.anchors ?? []).map((a) =>
-          makeRigAnchor(a.id, 'rig.anchor', a.jointId, a.offset, [0, 0, 0], {}),
+const resolvePlacement = (
+  model: CompiledModel,
+  authored: AssetAuthoringTelemetry | undefined,
+  virtualPath: string,
+  sourcePath: string,
+  files: FilesByPath,
+  aliases: ReadonlyMap<string, string>,
+) => {
+  const bones = buildHooksBoneContext(model.scene.nodes);
+  const resolved = resolveDirectoryHooks(virtualPath, files, undefined, bones, aliases);
+  if (resolved.failure) return { failure: resolved.failure };
+  const frames: CompiledAnchor[] = [];
+  if (authored) {
+    const mk = (
+      id: string,
+      schema: string,
+      joint: string,
+      position: Vec3,
+      rotation: Vec3,
+      props: CompiledAnchor['props'],
+    ): CompiledAnchor =>
+      Object.freeze({
+        id,
+        schema,
+        position,
+        normal: UP,
+        rotation,
+        space: '3d',
+        parent: Object.freeze({ kind: 'bone', id: joint }),
+        bone: joint,
+        props: Object.freeze(props),
+      });
+    for (const a of authored.anchors ?? []) {
+      frames.push(mk(a.id, 'rig.anchor', a.jointId, a.offset, [0, 0, 0], {}));
+    }
+    for (const s of authored.rigSockets ?? []) {
+      frames.push(
+        mk(
+          s.id,
+          'rig.socket',
+          s.jointId,
+          s.origin,
+          extractEulerDegrees([s.xAxis ?? [1, 0, 0], s.upAxis ?? UP, s.zAxis ?? [0, 0, 1]]),
+          { contract: s.contract },
         ),
-        ...(telemetry.rigSockets ?? []).map((s) =>
-          makeRigAnchor(
-            s.id,
-            'rig.socket',
-            s.jointId,
-            s.origin,
-            extractEulerDegrees([s.xAxis ?? [1, 0, 0], s.upAxis ?? UP, s.zAxis ?? [0, 0, 1]]),
-            { contract: s.contract },
-          ),
-        ),
-      ]
-    : [];
-  if (frames.length === 0) return hooks ? { hooks } : {};
-  const base = hooks ?? emptyHooksDocument(assetId);
-  const authored = new Set(base.anchors.map((a) => a.id));
-  const duplicate = frames.find((f) => authored.has(f.id));
-  if (duplicate) return { duplicate: duplicate.id };
-  const placed = propagateHooksTransforms(
-    { ...emptyHooksDocument(assetId), anchors: frames },
-    context,
-  );
-  return {
-    hooks: Object.freeze({ ...base, anchors: Object.freeze([...placed.anchors, ...base.anchors]) }),
-  };
+      );
+    }
+  }
+  let framedHooks = resolved.hooks;
+  if (frames.length > 0) {
+    const base = resolved.hooks ?? emptyHooksDocument(model.name);
+    const authoredIds = new Set(base.anchors.map((a) => a.id));
+    const dup = frames.find((f) => authoredIds.has(f.id));
+    if (dup) {
+      return {
+        failure: {
+          ok: false as const,
+          diagnostics: [
+            {
+              code: 'hooks.duplicate-rig-frame',
+              file: sourcePath,
+              message: `Hook anchor "${dup.id}" reuses a rig anchor/socket id; rename the hook anchor.`,
+            },
+          ],
+        },
+      };
+    }
+    const placed = propagateHooksTransforms(
+      { ...emptyHooksDocument(model.name), anchors: frames },
+      bones,
+    );
+    framedHooks = Object.freeze({
+      ...base,
+      anchors: Object.freeze([...placed.anchors, ...base.anchors]),
+    });
+  }
+  const { parts, colliders } = measureModelPhysics(model, authored);
+  const hooks =
+    colliders.colliders.length === 0 && model.damageState === undefined
+      ? framedHooks
+      : {
+          ...(framedHooks ?? emptyHooksDocument(model.name)),
+          ...(colliders.colliders.length > 0 ? { colliders } : {}),
+          ...(model.damageState ? { damageState: model.damageState } : {}),
+        };
+  const grip = hooks?.anchors.find((a) => a.props.hand === 'main');
+  const telemetry =
+    authored && hooks
+      ? {
+          ...authored,
+          armor: hooks.meta.some((m) => isArmorPieceMetaSchema(m.schema)),
+          ...(grip && { grip: { origin: grip.position, normal: grip.normal } }),
+        }
+      : authored;
+  return { parts, hooks, telemetry };
 };
 
 export interface ModelCompileFailure {
@@ -293,76 +331,31 @@ interface ModelCompileOutput extends ModelWorkspaceSelection {
   readonly products: { push: (product: ModelCompileProduct) => number };
 }
 
-const resolvePlacement = (
-  model: CompiledModel,
-  authored: AssetAuthoringTelemetry | undefined,
-  virtualPath: string,
-  sourcePath: string,
-  files: FilesByPath,
-  aliases: ReadonlyMap<string, string>,
-) => {
-  const bones = buildHooksBoneContext(model.scene.nodes);
-  const resolved = resolveDirectoryHooks(virtualPath, files, undefined, bones, aliases);
-  if (resolved.failure) return { failure: resolved.failure };
-  const framed = mergeRigFrames(model.name, resolved.hooks, authored, bones);
-  if (framed.duplicate !== undefined) {
-    return {
-      failure: {
-        ok: false as const,
-        diagnostics: [
-          {
-            code: 'hooks.duplicate-rig-frame',
-            file: sourcePath,
-            message: `Hook anchor "${framed.duplicate}" reuses a rig anchor/socket id; rename the hook anchor.`,
-          },
-        ],
-      },
-    };
-  }
-  const { parts, colliders } = measureModelPhysics(model, authored);
-  const hooks =
-    colliders.colliders.length === 0 && model.damageState === undefined
-      ? framed.hooks
-      : {
-          ...(framed.hooks ?? emptyHooksDocument(model.name)),
-          ...(colliders.colliders.length > 0 ? { colliders } : {}),
-          ...(model.damageState ? { damageState: model.damageState } : {}),
-        };
-  const grip = hooks?.anchors.find((a) => a.props.hand === 'main');
-  const telemetry =
-    authored && hooks
-      ? {
-          ...authored,
-          armor: hooks.meta.some((m) => isArmorPieceMetaSchema(m.schema)),
-          ...(grip && { grip: { origin: grip.position, normal: grip.normal } }),
-        }
-      : authored;
-  return { parts, hooks, telemetry };
-};
-
-interface ExpandedVariantModels {
-  readonly config: DirectoryWorkspace;
-  readonly files: readonly DirectoryFile[];
-  readonly filesByPath: FilesByPath;
-  readonly modelEntries: readonly DirectoryEntry[];
-  readonly originPaths: ReadonlyMap<string, string>;
-  readonly damageStates: ReadonlyMap<string, ModelDamageStateMeta>;
-}
-
-const variantRelPath = (pkgRoot: string, fullPath: string, modelId: string): string => {
-  const rel =
-    pkgRoot && fullPath.startsWith(`${pkgRoot}/`) ? fullPath.slice(pkgRoot.length + 1) : fullPath;
-  const slash = rel.lastIndexOf('/');
-  return `${slash >= 0 ? rel.slice(0, slash + 1) : ''}__variant_${modelId}.ashfox`;
-};
-
-const applyVariantEntries = (
+const expandVariantModels = (
   config: DirectoryWorkspace,
+  files: readonly DirectoryFile[],
   filesByPath: FilesByPath,
   modelEntries: readonly DirectoryEntry[],
-  retained: readonly DirectoryFile[],
-  expandedByOrigin: ReadonlyMap<string, readonly ElaboratedVariantSource[]>,
-): ExpandedVariantModels => {
+) => {
+  const plans = new Map<string, VariantPlan>();
+  for (const entry of modelEntries) {
+    const src = filesByPath.get(entry.path)?.source;
+    if (!src || !/\bvariant\b/.test(src)) continue;
+    const plan = planModelVariants(src, entry.path);
+    if (plan) plans.set(entry.path, plan);
+  }
+  if (plans.size === 0) {
+    return {
+      config,
+      files,
+      filesByPath,
+      modelEntries,
+      originPaths: new Map(),
+      damageStates: new Map(),
+    };
+  }
+  const retained = files.filter((file) => !plans.has(file.path));
+  const expandedByOrigin = emitModelVariants(plans, retained, modelEntries.length - plans.size);
   const sources = [...retained];
   const nextEntries: DirectoryEntry[] = [];
   const nextFilesMap = new Map(filesByPath);
@@ -381,7 +374,12 @@ const applyVariantEntries = (
     const pkg = config.packages.find((p) => p.name === entry.entry.packageName)!;
     const added = extraPkgEntries.get(pkg.name) ?? [];
     for (const v of variants) {
-      const rel = variantRelPath(pkg.root, entry.path, v.modelId);
+      const stripped =
+        pkg.root && entry.path.startsWith(`${pkg.root}/`)
+          ? entry.path.slice(pkg.root.length + 1)
+          : entry.path;
+      const slash = stripped.lastIndexOf('/');
+      const rel = `${slash >= 0 ? stripped.slice(0, slash + 1) : ''}__variant_${v.modelId}.ashfox`;
       const fullPath = joinPackagePath(pkg.root, rel);
       const selector = { packageName: pkg.name, entryName: v.modelId };
       const selectorKey = entryKey(selector);
@@ -418,119 +416,6 @@ const applyVariantEntries = (
     originPaths,
     damageStates,
   };
-};
-
-const expandVariantModels = (
-  config: DirectoryWorkspace,
-  files: readonly DirectoryFile[],
-  filesByPath: FilesByPath,
-  modelEntries: readonly DirectoryEntry[],
-): ExpandedVariantModels => {
-  const plans = new Map<string, VariantPlan>();
-  for (const entry of modelEntries) {
-    const src = filesByPath.get(entry.path)?.source;
-    if (!src || !/\bvariant\b/.test(src)) continue;
-    const plan = planModelVariants(src, entry.path);
-    if (plan) plans.set(entry.path, plan);
-  }
-  if (plans.size === 0) {
-    return {
-      config,
-      files,
-      filesByPath,
-      modelEntries,
-      originPaths: new Map(),
-      damageStates: new Map(),
-    };
-  }
-  const retained = files.filter((file) => !plans.has(file.path));
-  return applyVariantEntries(
-    config,
-    filesByPath,
-    modelEntries,
-    retained,
-    emitModelVariants(plans, retained, modelEntries.length - plans.size),
-  );
-};
-
-const pushModelProducts = (
-  checkedProducts: ReturnType<typeof compileWorkspaceCandidate> & { readonly ok: true },
-  expanded: ExpandedVariantModels,
-  moduleAliases: ReadonlyMap<string, string>,
-  output: ModelCompileOutput,
-  resources: DirectoryResources,
-): ModelCompileFailure | null => {
-  const { filesByPath, originPaths, damageStates } = expanded;
-  const { workspace } = checkedProducts;
-  const modelSources = new Map(expanded.modelEntries.map((e) => [entryKey(e.entry), e.path]));
-  const readLookDesign = createLookDesignReader(
-    (owner, spec) => resolveCachedImport(expanded.config.packages, owner, spec, true),
-    resources.cache?.recordModules,
-  );
-  const readLook = (p: string) => filesByPath.get(p)?.source;
-  const sources = { filesByPath, packages: expanded.config.packages };
-  const budget = new FootprintBudget();
-  for (const result of checkedProducts.products) {
-    const { entry, traits } = result;
-    const key = entryKey(entry);
-    const virtualPath = modelSources.get(key)!;
-    const sourcePath = originPaths.get(key) ?? virtualPath;
-    const damageState = damageStates.get(key);
-    const model = damageState ? Object.freeze({ ...result.model, damageState }) : result.model;
-    const placement = resolvePlacement(
-      model,
-      result.telemetry,
-      virtualPath,
-      sourcePath,
-      filesByPath,
-      moduleAliases,
-    );
-    if (placement.failure) return placement.failure;
-    const { parts, hooks, telemetry } = placement;
-    const { look } = resolveLook(result.look, sourcePath, readLook, readLookDesign);
-    const views = resolveCameraViews(
-      previewCamera(resources, sources, sourcePath, result),
-      'model',
-      look,
-      result.previews,
-      sourcePath,
-    );
-    const declarations = attachPreviewCameras(
-      validateAssetDeclarations(
-        'model',
-        result.outputs,
-        result.previews,
-        sourcePath,
-        createPresetLookResolver(sourcePath, readLook),
-      ),
-      views,
-    );
-    const product: ModelCompileProduct = Object.freeze({
-      [modelProductBrand]: true as const,
-      kind: 'model',
-      assetProfile: buildAssetProfile(
-        assetProfileId(entry),
-        traits,
-        { kind: 'model', parts, file: sourcePath, budget },
-        hooks,
-      ),
-      entry,
-      sourcePath,
-      model,
-      workspace,
-      camera: views.camera,
-      look,
-      declarations,
-      ...(hooks ? { hooks } : {}),
-      ...(telemetry !== undefined ? { telemetry } : {}),
-    });
-    compiledModelAuthorities.set(
-      product,
-      Object.freeze({ workspace, model: result.model, build: result.build }),
-    );
-    output.products.push(product);
-  }
-  return null;
 };
 
 const prepareModelWorkspace = (
@@ -614,7 +499,76 @@ export const compileModels = (
   );
   const checked = compileWorkspaceCandidate(workspace);
   if (!checked.ok) return { ok: false, diagnostics: workspaceFailures(checked.diagnostics) };
-  return pushModelProducts(checked, expanded, moduleAliases, output, resources);
+  const { filesByPath: expFiles, originPaths, damageStates } = expanded;
+  const modelSources = new Map(expanded.modelEntries.map((e) => [entryKey(e.entry), e.path]));
+  const readLookDesign = createLookDesignReader(
+    (owner, spec) => resolveCachedImport(expanded.config.packages, owner, spec, true),
+    resources.cache?.recordModules,
+  );
+  const readLook = (p: string) => expFiles.get(p)?.source;
+  const sources = { filesByPath: expFiles, packages: expanded.config.packages };
+  const budget = new FootprintBudget();
+  for (const result of checked.products) {
+    const { entry, traits } = result;
+    const key = entryKey(entry);
+    const virtualPath = modelSources.get(key)!;
+    const sourcePath = originPaths.get(key) ?? virtualPath;
+    const damageState = damageStates.get(key);
+    const model = damageState ? Object.freeze({ ...result.model, damageState }) : result.model;
+    const placement = resolvePlacement(
+      model,
+      result.telemetry,
+      virtualPath,
+      sourcePath,
+      expFiles,
+      moduleAliases,
+    );
+    if (placement.failure) return placement.failure;
+    const { parts, hooks, telemetry } = placement;
+    const { look } = resolveLook(result.look, sourcePath, readLook, readLookDesign);
+    const views = resolveCameraViews(
+      previewCamera(resources, sources, sourcePath, result),
+      'model',
+      look,
+      result.previews,
+      sourcePath,
+    );
+    const declarations = attachPreviewCameras(
+      validateAssetDeclarations(
+        'model',
+        result.outputs,
+        result.previews,
+        sourcePath,
+        createPresetLookResolver(sourcePath, readLook),
+      ),
+      views,
+    );
+    const product: ModelCompileProduct = Object.freeze({
+      [modelProductBrand]: true as const,
+      kind: 'model',
+      assetProfile: buildAssetProfile(
+        assetProfileId(entry),
+        traits,
+        { kind: 'model', parts, file: sourcePath, budget },
+        hooks,
+      ),
+      entry,
+      sourcePath,
+      model,
+      workspace: checked.workspace,
+      camera: views.camera,
+      look,
+      declarations,
+      ...(hooks ? { hooks } : {}),
+      ...(telemetry !== undefined ? { telemetry } : {}),
+    });
+    compiledModelAuthorities.set(
+      product,
+      Object.freeze({ workspace: checked.workspace, model: result.model, build: result.build }),
+    );
+    output.products.push(product);
+  }
+  return null;
 };
 
 // ============================================================================
@@ -626,14 +580,35 @@ export const resolveStructureImportPath = assetImportResolver(
   StructureInputError,
 );
 
-const collectAssetFiles = (
-  entryPath: string,
+const packagesKeyCache = new WeakMap<DirectoryWorkspace['packages'], string>();
+
+const compileImportedModel = (
+  modelPath: string,
   packages: DirectoryWorkspace['packages'],
   readSource: (path: string) => string | undefined,
+  cache: Map<string, CachedCustomModel>,
+  touched: Set<string>,
   assetUnits?: Map<string, AssetSourceParseResult>,
-): Map<string, DirectoryFile> => {
+): CachedCustomModel => {
+  let packagesKey = packagesKeyCache.get(packages);
+  if (packagesKey === undefined) {
+    packagesKey = canonicalJsonString(packages);
+    packagesKeyCache.set(packages, packagesKey);
+  }
+  const cached = readProvenanceEntry<
+    CachedCustomModel,
+    { readonly packagesKey: string; readonly sources: ReadonlyMap<string, string | undefined> }
+  >(
+    cache,
+    modelPath,
+    (proof) => proof.packagesKey === packagesKey && sourcesMatch(proof.sources, readSource),
+  );
+  if (cached.hit) {
+    for (const p of cached.value.closurePaths) touched.add(p);
+    return cached.value;
+  }
   const closure = new Map<string, DirectoryFile>();
-  const stack = [entryPath];
+  const stack = [modelPath];
   while (stack.length > 0) {
     const cur = stack.pop()!;
     if (closure.has(cur)) continue;
@@ -649,43 +624,6 @@ const collectAssetFiles = (
       if (target && !closure.has(target)) stack.push(target);
     }
   }
-  return closure;
-};
-
-interface CustomModelProof {
-  readonly packagesKey: string;
-  readonly sources: ReadonlyMap<string, string | undefined>;
-}
-
-const packagesKeyCache = new WeakMap<DirectoryWorkspace['packages'], string>();
-const packagesResolutionKey = (packages: DirectoryWorkspace['packages']): string => {
-  let key = packagesKeyCache.get(packages);
-  if (key === undefined) {
-    key = canonicalJsonString(packages);
-    packagesKeyCache.set(packages, key);
-  }
-  return key;
-};
-
-const compileImportedModel = (
-  modelPath: string,
-  packages: DirectoryWorkspace['packages'],
-  readSource: (path: string) => string | undefined,
-  cache: Map<string, CachedCustomModel>,
-  touched: Set<string>,
-  assetUnits?: Map<string, AssetSourceParseResult>,
-): CachedCustomModel => {
-  const packagesKey = packagesResolutionKey(packages);
-  const cached = readProvenanceEntry<CachedCustomModel, CustomModelProof>(
-    cache,
-    modelPath,
-    (proof) => proof.packagesKey === packagesKey && sourcesMatch(proof.sources, readSource),
-  );
-  if (cached.hit) {
-    for (const p of cached.value.closurePaths) touched.add(p);
-    return cached.value;
-  }
-  const closure = collectAssetFiles(modelPath, packages, readSource, assetUnits);
   const closurePaths = Object.freeze([...closure.keys()]);
   for (const p of closurePaths) touched.add(p);
   const entryUnit = readUnit(
@@ -746,142 +684,83 @@ export interface StructureGraphOptions {
   readonly onMissing?: (owner: string, imp: SourceImport) => never;
 }
 
-interface StructureGraphCtx extends StructureGraphOptions {
-  readonly entryPath: string;
-  readonly readSource: (path: string) => string | undefined;
-  readonly packages: DirectoryWorkspace['packages'];
-  readonly units: Map<string, StructureSourceUnit>;
-  readonly customModels: Record<string, CompiledModel>;
-  readonly profiles: Map<string, CachedCustomModel['profile']>;
-  readonly modelCache: Map<string, CachedCustomModel>;
-  readonly customModelPaths: Set<string>;
-  readonly depth: ImportDepth;
-}
-
-const parseStructureUnitForGraph = (
-  readSource: (path: string) => string | undefined,
-  structureUnits: Map<string, StructureSourceUnit> | undefined,
-  source: string,
-  filePath: string,
-): StructureSourceUnit =>
-  readUnit(
-    structureUnits,
-    (src, path) => {
-      const parsed = parseStructureSource(src, path);
-      const index = readSource(INDEX_PATH);
-      return index !== undefined && path === standardPath(() => index, 'structure_surfaces')
-        ? { ...parsed, imports: [] }
-        : parsed;
-    },
-    source,
-    filePath,
-  );
-
-const visitStructureUnitNode = (
-  ctx: StructureGraphCtx,
-  filePath: string,
-  unit: StructureSourceUnit,
-): void => {
-  ctx.depth.visit(filePath, () => {
-    if (!ctx.rootUnit && filePath !== ctx.entryPath && unit.kind !== 'module') {
-      throw new Error(`Structure import must refer to a module or asset: ${filePath}`);
-    }
-    ctx.units.set(filePath, unit);
-    if (filePath !== ctx.entryPath) ctx.visitedPaths?.add(filePath);
-    for (const dep of unit.imports) {
-      visitStructurePath(ctx, resolveStructureImportPath(filePath, dep), dep, filePath);
-    }
-  });
-};
-
-const visitStructurePath = (
-  ctx: StructureGraphCtx,
-  filePath: string,
-  imp?: SourceImport,
-  ownerPath?: string,
-): void => {
-  const source = ctx.readSource(filePath);
-  if (source === undefined) {
-    if (!ownerPath || !imp) throw new Error(`Missing or ignored source: ${filePath}`);
-    if (ctx.onMissing) ctx.onMissing(ownerPath, imp);
-    throw new StructureInputError({
-      code: 'structure.import',
-      file: ownerPath,
-      pointer: 'import',
-      expected: 'existing module file',
-      actual: `Missing or ignored source: ${filePath}`,
-      span: imp.pathSpan,
-    });
-  }
-  if (readTopKind(filePath, source, ctx.cache?.topKinds) === 'model') {
-    if (!imp || !ownerPath || filePath === ctx.entryPath) {
-      throw new Error(`Unexpected model entry: ${filePath}`);
-    }
-    const key = qualifyCustomAssetKey(ownerPath, imp.alias);
-    const { model, profile } = compileImportedModel(
-      filePath,
-      ctx.packages,
-      ctx.readSource,
-      ctx.modelCache,
-      ctx.customModelPaths,
-      ctx.cache?.assetUnits,
-    );
-    ctx.customModels[key] = model;
-    ctx.profiles.set(key, profile);
-    return;
-  }
-  visitStructureUnitNode(
-    ctx,
-    filePath,
-    ctx.units.get(filePath) ??
-      parseStructureUnitForGraph(ctx.readSource, ctx.cache?.structureUnits, source, filePath),
-  );
-};
-
 export const collectStructureGraph = (
   entryPath: string,
   readSource: (path: string) => string | undefined,
   packages: DirectoryWorkspace['packages'],
   options: StructureGraphOptions = {},
 ) => {
-  const ctx: StructureGraphCtx = {
-    ...options,
-    entryPath,
-    readSource,
-    packages,
-    units: new Map(),
-    customModels: {},
-    profiles: new Map(),
-    modelCache: options.cache?.customModels ?? new Map(),
-    customModelPaths: options.customModelPaths ?? new Set(),
-    depth: new ImportDepth(
-      (path) => new Error(`Structure import cycle: ${path}`),
-      (_path, limit) => new Error(`Structure import depth exceeds ${limit}`),
-    ),
+  const units = new Map<string, StructureSourceUnit>();
+  const customModels: Record<string, CompiledModel> = {};
+  const profiles = new Map<string, CachedCustomModel['profile']>();
+  const modelCache = options.cache?.customModels ?? new Map<string, CachedCustomModel>();
+  const customModelPaths = options.customModelPaths ?? new Set<string>();
+  const depth = new ImportDepth(
+    (path) => new Error(`Structure import cycle: ${path}`),
+    (_path, limit) => new Error(`Structure import depth exceeds ${limit}`),
+  );
+  const visitUnit = (filePath: string, unit: StructureSourceUnit): void => {
+    depth.visit(filePath, () => {
+      if (!options.rootUnit && filePath !== entryPath && unit.kind !== 'module') {
+        throw new Error(`Structure import must refer to a module or asset: ${filePath}`);
+      }
+      units.set(filePath, unit);
+      if (filePath !== entryPath) options.visitedPaths?.add(filePath);
+      for (const dep of unit.imports) {
+        visitPath(resolveStructureImportPath(filePath, dep), dep, filePath);
+      }
+    });
   };
-  if (options.rootUnit) visitStructureUnitNode(ctx, entryPath, options.rootUnit);
-  else visitStructurePath(ctx, entryPath);
-  return ctx;
-};
-
-const resolveDirectoryStructureHooks = (
-  entryPath: string,
-  filesByPath: FilesByPath,
-  grid: StructureGrid,
-  onPaths: (paths: readonly string[]) => void,
-): HooksDocument => {
-  const floors: Record<string, HookFloorFrame> = {};
-  for (const fl of grid.floors) floors[fl.name] = { id: fl.name, y: fl.y, height: fl.height };
-  const rooms: Record<string, HookRoomBounds> = {};
-  for (const r of grid.rooms) rooms[r.name] = { id: r.name, min: r.from, max: r.to };
-  const res = compileHooksForWorkspaceFile(entryPath, filesByPath, { floors, rooms });
-  if (!res.ok) {
-    throw new SourceFailureError(
-      res.diagnostics.filter((d) => d.severity === 'error').map(hookSourceFailure),
-    );
-  }
-  onPaths([...res.referencedPaths]);
-  return res.document;
+  const visitPath = (filePath: string, imp?: SourceImport, ownerPath?: string): void => {
+    const source = readSource(filePath);
+    if (source === undefined) {
+      if (!ownerPath || !imp) throw new Error(`Missing or ignored source: ${filePath}`);
+      if (options.onMissing) options.onMissing(ownerPath, imp);
+      throw new StructureInputError({
+        code: 'structure.import',
+        file: ownerPath,
+        pointer: 'import',
+        expected: 'existing module file',
+        actual: `Missing or ignored source: ${filePath}`,
+        span: imp.pathSpan,
+      });
+    }
+    if (readTopKind(filePath, source, options.cache?.topKinds) === 'model') {
+      if (!imp || !ownerPath || filePath === entryPath) {
+        throw new Error(`Unexpected model entry: ${filePath}`);
+      }
+      const key = qualifyCustomAssetKey(ownerPath, imp.alias);
+      const { model, profile } = compileImportedModel(
+        filePath,
+        packages,
+        readSource,
+        modelCache,
+        customModelPaths,
+        options.cache?.assetUnits,
+      );
+      customModels[key] = model;
+      profiles.set(key, profile);
+      return;
+    }
+    const unit =
+      units.get(filePath) ??
+      readUnit(
+        options.cache?.structureUnits,
+        (src, path) => {
+          const parsed = parseStructureSource(src, path);
+          const index = readSource(INDEX_PATH);
+          return index !== undefined && path === standardPath(() => index, 'structure_surfaces')
+            ? { ...parsed, imports: [] }
+            : parsed;
+        },
+        source,
+        filePath,
+      );
+    visitUnit(filePath, unit);
+  };
+  if (options.rootUnit) visitUnit(entryPath, options.rootUnit);
+  else visitPath(entryPath);
+  return { units, customModels, profiles, customModelPaths };
 };
 
 export const compileDirectoryStructure = (
@@ -912,10 +791,20 @@ export const compileDirectoryStructure = (
     }
   }
   let hookPaths: readonly string[] = [];
-  const resolveHooks = (grid: StructureGrid): HooksDocument =>
-    resolveDirectoryStructureHooks(entryPath, filesByPath, grid, (paths) => {
-      hookPaths = paths;
-    });
+  const resolveHooks = (grid: StructureGrid): HooksDocument => {
+    const floors: Record<string, HookFloorFrame> = {};
+    for (const fl of grid.floors) floors[fl.name] = { id: fl.name, y: fl.y, height: fl.height };
+    const rooms: Record<string, HookRoomBounds> = {};
+    for (const r of grid.rooms) rooms[r.name] = { id: r.name, min: r.from, max: r.to };
+    const res = compileHooksForWorkspaceFile(entryPath, filesByPath, { floors, rooms });
+    if (!res.ok) {
+      throw new SourceFailureError(
+        res.diagnostics.filter((d) => d.severity === 'error').map(hookSourceFailure),
+      );
+    }
+    hookPaths = [...res.referencedPaths];
+    return res.document;
+  };
   const index = filesByPath.get(INDEX_PATH);
   const defaults = index ? structureDefaults(index.source).map(virtualLibraryLogicalPath) : [];
   const catPaths = collectHookModuleClosure([entryPath, ...defaults], filesByPath, packages);
@@ -1168,19 +1057,6 @@ const resolveSpriteGraph = (
   return graph;
 };
 
-const resolveSpritePatternRefs = (
-  graph: SpriteGraph,
-  entry: string,
-  rawPattern: unknown,
-): unknown => {
-  if (!rawPattern || typeof rawPattern !== 'object' || Array.isArray(rawPattern)) return rawPattern;
-  const next: Record<string, unknown> = { ...(rawPattern as Record<string, unknown>) };
-  for (const key of PATTERN_MAT_KEYS) {
-    if (key in next) next[key] = resolveSpriteRef(graph, entry, next[key], 'materials');
-  }
-  return copySourceSpans(rawPattern, next);
-};
-
 const buildRawSpriteDocument = (
   graph: SpriteGraph,
   entry: string,
@@ -1191,7 +1067,13 @@ const buildRawSpriteDocument = (
   const layers = (resolved.layers as readonly Record<string, unknown>[]).map((l) => {
     const next: Record<string, unknown> = { ...l };
     if ('material' in l) next.material = resolveSpriteRef(graph, entry, l.material, 'materials');
-    if ('pattern' in l) next.pattern = resolveSpritePatternRefs(graph, entry, l.pattern);
+    if ('pattern' in l && l.pattern && typeof l.pattern === 'object' && !Array.isArray(l.pattern)) {
+      const pat: Record<string, unknown> = { ...(l.pattern as Record<string, unknown>) };
+      for (const key of PATTERN_MAT_KEYS) {
+        if (key in pat) pat[key] = resolveSpriteRef(graph, entry, pat[key], 'materials');
+      }
+      next.pattern = copySourceSpans(l.pattern, pat);
+    }
     if (l.op === 'part') next.mask = resolveSpriteRef(graph, entry, l.mask, 'masks');
     return next;
   });
@@ -1436,6 +1318,19 @@ const addVfxBlock = (
   );
 };
 
+const writeVfxRootProp = (
+  parts: VfxRecipeParts,
+  owner: string,
+  env: VfxParamEnv,
+  key: string,
+  value: AshfoxExpr,
+  overwrite = false,
+): void => {
+  if (!overwrite && parts.props.has(key)) return;
+  if (key === 'palette') parts.palette = { owner, env };
+  parts.props.set(key, value);
+};
+
 const readVfxUseOverrides = (
   stmt: AshfoxBareStmt | AshfoxNamedBlock,
   params: Readonly<Record<string, AshfoxExpr>>,
@@ -1456,54 +1351,6 @@ const readVfxUseOverrides = (
     overrides.set(k, k === 'palette' ? v : bind(v));
   }
   return overrides;
-};
-
-const writeVfxRootProp = (
-  parts: VfxRecipeParts,
-  owner: string,
-  env: VfxParamEnv,
-  key: string,
-  value: AshfoxExpr,
-  overwrite = false,
-): void => {
-  if (!overwrite && parts.props.has(key)) return;
-  if (key === 'palette') parts.palette = { owner, env };
-  parts.props.set(key, value);
-};
-
-const expandVfxRecipeUse = (
-  recipe: AshfoxNamedBlock,
-  owner: string,
-  idx: VfxModuleIndex,
-  env: VfxParamEnv,
-  overrides: VfxParamEnv,
-  parts: VfxRecipeParts,
-): void => {
-  const bindOwner = bindVfxExpressions(owner, env);
-  for (const child of recipe.block.statements) {
-    if (child.kind === 'assign') {
-      writeVfxRootProp(
-        parts,
-        owner,
-        env,
-        child.path,
-        child.path === 'palette' ? child.value : bindOwner(child.value),
-      );
-    } else if (
-      child.kind === 'named-block' &&
-      (child.blockKind === 'element' || child.blockKind === 'emitter')
-    ) {
-      addVfxBlock(child, owner, idx, env, overrides, parts);
-    } else {
-      failVfx(
-        owner,
-        child.span,
-        'recipe statement',
-        child.kind === 'named-block' ? child.blockKind : child.kind,
-        ['element', 'emitter'],
-      );
-    }
-  }
 };
 
 const applyVfxUse = (
@@ -1531,29 +1378,43 @@ const applyVfxUse = (
   const overrides = readVfxUseOverrides(stmt, scope.unit.params, Boolean(recipe), file, entryEnv);
   const env = new Map([...scope.designs, ...Object.entries(scope.unit.params), ...overrides]);
   if (!recipe) return addVfxBlock(block, scope.path, idx, env, overrides, parts);
-  expandVfxRecipeUse(recipe, scope.path, idx, env, overrides, parts);
+  const bindOwner = bindVfxExpressions(scope.path, env);
+  for (const child of recipe.block.statements) {
+    if (child.kind === 'assign') {
+      writeVfxRootProp(
+        parts,
+        scope.path,
+        env,
+        child.path,
+        child.path === 'palette' ? child.value : bindOwner(child.value),
+      );
+    } else if (
+      child.kind === 'named-block' &&
+      (child.blockKind === 'element' || child.blockKind === 'emitter')
+    ) {
+      addVfxBlock(child, scope.path, idx, env, overrides, parts);
+    } else {
+      failVfx(
+        scope.path,
+        child.span,
+        'recipe statement',
+        child.kind === 'named-block' ? child.blockKind : child.kind,
+        ['element', 'emitter'],
+      );
+    }
+  }
   for (const [k, v] of overrides) {
     if (Object.hasOwn(recipeFields, k)) writeVfxRootProp(parts, file, entryEnv, k, v, true);
   }
 };
 
-const addVfxDesignEntries = (
-  out: Map<string, AshfoxExpr>,
-  designs: Readonly<Record<string, Readonly<Record<string, AshfoxExpr>>>> | undefined,
-  prefix: string,
-): void => {
-  for (const [dName, fields] of Object.entries(designs ?? {})) {
-    for (const [f, expr] of Object.entries(fields)) out.set(`${prefix}${dName}.${f}`, expr);
-  }
-};
-
-const collectVfxUnits = (
-  entryPath: string,
+const buildVfxModuleIndex = (
   unit: VfxSourceUnit,
+  entryPath: string,
   files: FilesByPath,
   paths: Set<string>,
   parsed?: Map<string, VfxSourceUnit>,
-) => {
+): VfxModuleIndex => {
   const bindings = new Map<string, ReadonlyMap<string, string>>();
   const units = new Map([[entryPath, unit]]);
   for (const [owner, source] of units) {
@@ -1577,17 +1438,6 @@ const collectVfxUnits = (
     }
     bindings.set(owner, imports);
   }
-  return { units, bindings };
-};
-
-const buildVfxModuleIndex = (
-  unit: VfxSourceUnit,
-  entryPath: string,
-  files: FilesByPath,
-  paths: Set<string>,
-  parsed?: Map<string, VfxSourceUnit>,
-): VfxModuleIndex => {
-  const { units, bindings } = collectVfxUnits(entryPath, unit, files, paths, parsed);
   const resolved = resolveCrossModuleDesignGraph(
     new Map(
       [...units].map(([p, u]) => [
@@ -1615,9 +1465,13 @@ const buildVfxModuleIndex = (
   for (const [path, source] of units) {
     const imports = bindings.get(path)!;
     const designs = new Map<string, AshfoxExpr>();
-    addVfxDesignEntries(designs, designsOf(path), '');
-    for (const [alias, targetPath] of imports) {
-      addVfxDesignEntries(designs, designsOf(targetPath), `${alias}.`);
+    for (const [prefix, unitPath] of [
+      ['', path],
+      ...[...imports].map(([alias, targetPath]) => [`${alias}.`, targetPath] as const),
+    ]) {
+      for (const [dName, fields] of Object.entries(designsOf(unitPath) ?? {})) {
+        for (const [f, expr] of Object.entries(fields)) designs.set(`${prefix}${dName}.${f}`, expr);
+      }
     }
     const palettes = new Map(Object.entries(source.palettes));
     for (const [name, block] of Object.entries(source.paletteBlocks ?? {})) {
@@ -1847,17 +1701,6 @@ const projectFloraCells = (files: FilesByPath, spriteUnits: Map<string, SpriteSo
   return cells;
 };
 
-const floraSourceOf = (
-  id: FloraCellId,
-  spritePath: string,
-  filesByPath: FilesByPath,
-  stdPaths: ReadonlyMap<FloraCellId, string>,
-): readonly [string, string | undefined] | null => {
-  if (filesByPath.has(spritePath)) return [spritePath, undefined];
-  const stdPath = stdPaths.get(id);
-  return stdPath && filesByPath.has(stdPath) ? [stdPath, id] : null;
-};
-
 export const resolveWorldFloraSprites = (
   filesByPath: FilesByPath,
   cache: SpriteWorkspaceCache = createSpriteWorkspaceCache(),
@@ -1872,7 +1715,12 @@ export const resolveWorldFloraSprites = (
   const seenKeys = new Set<string>();
   const floraSprites = new Map<FloraCellId, SpriteProduct>();
   for (const [id, spritePath] of sources) {
-    const target = floraSourceOf(id, spritePath, filesByPath, stdPaths);
+    const stdPath = stdPaths.get(id);
+    const target: readonly [string, string | undefined] | null = filesByPath.has(spritePath)
+      ? [spritePath, undefined]
+      : stdPath && filesByPath.has(stdPath)
+        ? [stdPath, id]
+        : null;
     if (!target) continue;
     const [path, tileId] = target;
     const key = tileId ? `${path}#${tileId}` : path;

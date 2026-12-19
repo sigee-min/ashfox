@@ -1,10 +1,6 @@
 import { WORLD_HEIGHT_LIMIT } from '../../project/world/limits';
 import { gradeForAudit, round2, type AuditQualityGrade } from '@ashfox/internal-contracts';
-import {
-  type WorldHeightfield,
-  type WorldNavNode,
-  type WorldProduct,
-} from '../../compiler/world/contract';
+import { type WorldProduct } from '../../compiler/world/contract';
 import { findBridgeDeckAt } from '../../compiler/world/bridgeDeck';
 import { padClearanceDelta } from '../../compiler/world/placement';
 import { measureRoadTerrainSlope } from '../../compiler/world/noise';
@@ -232,33 +228,28 @@ const HEIGHT_NEIGHBOR_OFFSETS: readonly (readonly [number, number])[] = [
   [0, 1],
 ];
 
-const isHeightSpike = (hf: WorldHeightfield, x: number, z: number, threshold: number): boolean => {
-  const { gridSize, heights } = hf;
-  const height = heights[z * gridSize + x]!;
-  let sum = 0;
-  let count = 0;
-  // At boundaries, use only in-bounds cardinal neighbors (one-sided stencil).
-  // Exclude non-finite neighbors; without any finite neighbor there is no spike measurement.
-  for (const [dx, dz] of HEIGHT_NEIGHBOR_OFFSETS) {
-    const nx = x + dx;
-    const nz = z + dz;
-    if (nx < 0 || nz < 0 || nx >= gridSize || nz >= gridSize) continue;
-    const neighbor = heights[nz * gridSize + nx]!;
-    if (!Number.isFinite(neighbor)) continue;
-    sum += neighbor;
-    count += 1;
-  }
-  return count > 0 && Math.abs(height - sum / count) > threshold;
-};
-
 const checkHeightIntegrity = (product: WorldProduct) => {
-  const hf = product.heightfield;
+  const { gridSize, heights, cellSize } = product.heightfield;
   let [nonFinite, spikes] = [0, 0];
-  const spikeThreshold = Math.max(45, hf.cellSize * 12);
-  for (let z = 0; z < hf.gridSize; z += 1) {
-    for (let x = 0; x < hf.gridSize; x += 1) {
-      if (!Number.isFinite(hf.heights[z * hf.gridSize + x])) nonFinite += 1;
-      else if (isHeightSpike(hf, x, z, spikeThreshold)) spikes += 1;
+  const spikeThreshold = Math.max(45, cellSize * 12);
+  for (let z = 0; z < gridSize; z += 1) {
+    for (let x = 0; x < gridSize; x += 1) {
+      const h = heights[z * gridSize + x]!;
+      if (!Number.isFinite(h)) {
+        nonFinite += 1;
+        continue;
+      }
+      let [sum, count] = [0, 0];
+      for (const [dx, dz] of HEIGHT_NEIGHBOR_OFFSETS) {
+        const [nx, nz] = [x + dx, z + dz];
+        if (nx < 0 || nz < 0 || nx >= gridSize || nz >= gridSize) continue;
+        const neighbor = heights[nz * gridSize + nx]!;
+        if (Number.isFinite(neighbor)) {
+          sum += neighbor;
+          count += 1;
+        }
+      }
+      if (count > 0 && Math.abs(h - sum / count) > spikeThreshold) spikes += 1;
     }
   }
   const passed = nonFinite === 0 && spikes === 0;
@@ -298,7 +289,9 @@ const checkChunkVertexBudget = (bundle: WorldGltfBundle | undefined) => {
   };
 };
 
-const scanTerrainContrast = (hf: WorldHeightfield) => {
+const checkTerrainContrast = (product: WorldProduct) => {
+  const hf = product.heightfield;
+  const range = round2(hf.heightMax - hf.seaLevel);
   let [landCells, gentleCells, steepCells, rockCount, capCount] = [0, 0, 0, 0, 0];
   for (let i = 0; i < hf.heights.length; i += 1) {
     if (hf.heights[i]! <= hf.seaLevel) continue;
@@ -311,13 +304,6 @@ const scanTerrainContrast = (hf: WorldHeightfield) => {
     if (splat === 'rock' && ny < 0.85) rockCount += 1;
     else if (ny >= 0.72) capCount += 1;
   }
-  return { landCells, gentleCells, steepCells, rockCount, capCount };
-};
-
-const checkTerrainContrast = (product: WorldProduct) => {
-  const hf = product.heightfield;
-  const range = round2(hf.heightMax - hf.seaLevel);
-  const { landCells, gentleCells, steepCells, rockCount, capCount } = scanTerrainContrast(hf);
   const gentleRatio = landCells > 0 ? gentleCells / landCells : 0;
   const steepRatio = landCells > 0 ? steepCells / landCells : 0;
   const reliefOk =
@@ -346,25 +332,20 @@ const checkTerrainContrast = (product: WorldProduct) => {
   };
 };
 
-const landmarkRepair = (sightlines: WorldProduct['landmarks'][number]['sightlines']) => {
-  let count = 0;
-  let delta: number | null = 0;
-  for (const sightline of sightlines) {
-    if (sightline.visible) continue;
-    count++;
-    const required = sightline.requiredElevationDelta;
-    delta = delta === null || required === null ? null : Math.max(delta, required);
-  }
-  return { count, delta };
-};
-
 const checkLandmarkSightlines = (product: WorldProduct) => {
   let occlusions = 0;
   const bad: string[] = [];
   let suggestedFix: WorldAuditSuggestedFix | undefined;
   const infeasible: string[] = [];
   for (const lm of product.landmarks) {
-    const { count, delta } = landmarkRepair(lm.sightlines);
+    let count = 0;
+    let delta: number | null = 0;
+    for (const sightline of lm.sightlines) {
+      if (sightline.visible) continue;
+      count += 1;
+      const required = sightline.requiredElevationDelta;
+      delta = delta === null || required === null ? null : Math.max(delta, required);
+    }
     occlusions += count;
     if (count === 0) continue;
     bad.push(lm.name);
@@ -384,13 +365,7 @@ const checkLandmarkSightlines = (product: WorldProduct) => {
       : `${occlusions} landmark sightline(s) occluded: ${bad.join(', ')}.${explanation}`;
   return {
     occlusions,
-    gate: {
-      id: 'landmark_sightline' as const,
-      passed: occlusions === 0,
-      message,
-      targets: bad,
-      ...(suggestedFix ? { suggestedFix } : {}),
-    },
+    gate: worldGate('landmark_sightline', occlusions === 0, message, bad, suggestedFix),
   };
 };
 
@@ -411,75 +386,29 @@ const checkZoneSafety = (product: WorldProduct) => {
   };
 };
 
-const checkVillageWalkability = (product: WorldProduct): WorldAuditGateResult => {
-  const res = auditVillageSettlements(product);
-  const count = product.settlements.filter((s) => s.village !== undefined).length;
-  return {
-    id: 'village_walkability',
-    passed: res.passed,
-    message: res.passed
-      ? `All ${count} declarative village(s) pass contour terrace, plinth, dressing, and entrance checks.`
-      : `Detected ${res.issues.length} village integrity/walkability issue(s): ${res.issues.join(', ')}.`,
-    targets: res.issues,
-  };
-};
-
-const checkPlacements = (world: WorldProduct): WorldAuditGateResult => {
-  const targets = placementViolations(world);
-  return {
-    id: 'block_placement',
-    passed: !targets.length,
-    message: targets.length ? targets.join(', ') : 'Placements occupy supported cells.',
-    targets,
-  };
-};
-
-const checkRoadCrossings = (product: WorldProduct) => {
-  const bad = product.crossings.filter((c) => !c.bridged);
-  return {
-    unbridged: bad.length,
-    gate: {
-      id: 'road_crossing' as const,
-      passed: bad.length === 0,
-      message:
-        bad.length === 0
-          ? `All ${product.crossings.length} road/water crossing(s) are spanned by a bridge deck.`
-          : `Detected ${bad.length} unbridged road/water crossing(s): ${bad
-              .map((c) => `${c.roadName} over ${c.riverId}`)
-              .join(', ')}. Declare a bridge on the road or reroute it.`,
-      targets: bad.map((c) => c.id),
-    },
-  };
-};
-
-const isUngroundedNode = (
-  product: WorldProduct,
-  ferries: ReadonlySet<string>,
-  n: WorldNavNode,
-): boolean => {
-  if (n.kind === 'cave') return false;
-  if (n.kind === 'junction' && ferries.has(n.id.split(':')[1] ?? '')) return false;
-  const [x, y, z] = n.position;
-  return !isTerrainWalkable(product, x, z) || Math.abs(y - navSurfaceY(product, x, z)) > 0.05;
-};
-
 const checkNavGrounding = (product: WorldProduct): WorldAuditGateResult => {
   const ids = new Set(product.navGraph.nodes.map((n) => n.id));
   const ferries = new Set(product.roads.filter((r) => r.routeKind === 'ferry').map((r) => r.name));
   const bad = [
     ...product.landmarks.map((lm) => `landmark:${lm.name}`).filter((id) => !ids.has(id)),
     ...product.zones.map((z) => `zone:${z.name}`).filter((id) => !ids.has(id)),
-    ...product.navGraph.nodes.filter((n) => isUngroundedNode(product, ferries, n)).map((n) => n.id),
+    ...product.navGraph.nodes
+      .filter((n) => {
+        if (n.kind === 'cave') return false;
+        if (n.kind === 'junction' && ferries.has(n.id.split(':')[1] ?? '')) return false;
+        const [x, y, z] = n.position;
+        return !isTerrainWalkable(product, x, z) || Math.abs(y - navSurfaceY(product, x, z)) > 0.05;
+      })
+      .map((n) => n.id),
   ];
-  return {
-    id: 'nav_grounding',
-    passed: bad.length === 0,
-    message:
-      bad.length === 0
-        ? `All ${product.navGraph.nodes.length} nav node(s) are grounded on walkable surface.`
-        : `Detected ${bad.length} unreachable or ungrounded nav target(s): ${bad.join(', ')}.`,
-    targets: bad,
-  };
+  return worldGate(
+    'nav_grounding',
+    bad.length === 0,
+    bad.length === 0
+      ? `All ${product.navGraph.nodes.length} nav node(s) are grounded on walkable surface.`
+      : `Detected ${bad.length} unreachable or ungrounded nav target(s): ${bad.join(', ')}.`,
+    bad,
+  );
 };
 
 const SETTLEMENT_GATES: ReadonlyArray<
@@ -517,20 +446,11 @@ const SETTLEMENT_GATES: ReadonlyArray<
   ],
 ];
 
-const collectSettlementHardGates = (product: WorldProduct): readonly WorldAuditGateResult[] => [
-  ...SETTLEMENT_GATES.map(([id, run, okMsg, failLabel]) => {
-    const res = run(product);
-    return {
-      id,
-      passed: res.passed,
-      message: res.passed ? okMsg : `${failLabel}: ${res.issues.join(', ')}.`,
-      targets: res.issues,
-    };
-  }),
-  ...collectVillageLifeGates(product),
-];
-
-const collectWorldGates = (product: WorldProduct, bundle?: WorldGltfBundle) => {
+/** Evaluates compiled world geometry, visual craft contrast, landmarks, zones, settlements, and budgets. */
+export const evaluateWorldAudit = (
+  product: WorldProduct,
+  bundle?: WorldGltfBundle,
+): WorldAuditReport => {
   const civilQueries = createCivilPathQueries(product);
   const pad = checkPadClearance(product);
   const road = checkRoadSlopes(product, civilQueries.sampleTunnel);
@@ -543,9 +463,27 @@ const collectWorldGates = (product: WorldProduct, bundle?: WorldGltfBundle) => {
   const contrast = checkTerrainContrast(product);
   const los = checkLandmarkSightlines(product);
   const zoneSafe = checkZoneSafety(product);
-  const crossing = checkRoadCrossings(product);
-  const hardGates = [
-    checkPlacements(product),
+  const badCrossings = product.crossings.filter((c) => !c.bridged);
+  const crossingGate = worldGate(
+    'road_crossing',
+    badCrossings.length === 0,
+    badCrossings.length === 0
+      ? `All ${product.crossings.length} road/water crossing(s) are spanned by a bridge deck.`
+      : `Detected ${badCrossings.length} unbridged road/water crossing(s): ${badCrossings
+          .map((c) => `${c.roadName} over ${c.riverId}`)
+          .join(', ')}. Declare a bridge on the road or reroute it.`,
+    badCrossings.map((c) => c.id),
+  );
+  const placementTargets = placementViolations(product);
+  const villageAudit = auditVillageSettlements(product);
+  const villageCount = product.settlements.filter((s) => s.village !== undefined).length;
+  const hardGates: WorldAuditGateResult[] = [
+    worldGate(
+      'block_placement',
+      !placementTargets.length,
+      placementTargets.length ? placementTargets.join(', ') : 'Placements occupy supported cells.',
+      placementTargets,
+    ),
     pad.gate,
     road.gate,
     scatter.gate,
@@ -560,38 +498,28 @@ const collectWorldGates = (product: WorldProduct, bundle?: WorldGltfBundle) => {
     contrast.slopeGate,
     los.gate,
     zoneSafe.gate,
-    crossing.gate,
+    crossingGate,
     checkNavGrounding(product),
-    checkVillageWalkability(product),
-    ...collectSettlementHardGates(product),
+    worldGate(
+      'village_walkability',
+      villageAudit.passed,
+      villageAudit.passed
+        ? `All ${villageCount} declarative village(s) pass contour terrace, plinth, dressing, and entrance checks.`
+        : `Detected ${villageAudit.issues.length} village integrity/walkability issue(s): ${villageAudit.issues.join(', ')}.`,
+      villageAudit.issues,
+    ),
+    ...SETTLEMENT_GATES.map(([id, run, okMsg, failLabel]) => {
+      const res = run(product);
+      return worldGate(
+        id,
+        res.passed,
+        res.passed ? okMsg : `${failLabel}: ${res.issues.join(', ')}.`,
+        res.issues,
+      );
+    }),
+    ...collectVillageLifeGates(product),
     ...collectCivilAuditGates(product, civilQueries),
   ];
-  const metrics = {
-    maxPadClearanceDelta: pad.maxDelta,
-    maxRoadSlopeRatio: road.maxRatio,
-    scatterViolations: scatter.violations,
-    nonFiniteHeights: integrity.nonFinite,
-    spikeCount: integrity.spikes,
-    maxChunkDrawCalls: budget.maxChunkDrawCalls,
-    maxChunkLod0Vertices: vertexBudget.maxLod0,
-    maxChunkGlbBytes: byteBudget.maxChunkGlbBytes,
-    horizonDrawCalls: budget.horizonDrawCalls,
-    reliefRangeM: contrast.range,
-    unbridgedCrossings: crossing.unbridged,
-    landmarkOcclusions: los.occlusions,
-    nightLightCount: product.worldState.nightLights.length,
-    navNodeCount: product.navGraph.nodes.length,
-    zoneSafetyIssues: zoneSafe.issues,
-  };
-  return { hardGates, metrics };
-};
-
-/** Evaluates compiled world geometry, visual craft contrast, landmarks, zones, settlements, and budgets. */
-export const evaluateWorldAudit = (
-  product: WorldProduct,
-  bundle?: WorldGltfBundle,
-): WorldAuditReport => {
-  const { hardGates, metrics } = collectWorldGates(product, bundle);
   const score = Math.round((hardGates.filter((g) => g.passed).length / hardGates.length) * 100);
   const passed = hardGates.every((g) => g.passed);
   return {
@@ -609,6 +537,22 @@ export const evaluateWorldAudit = (
             message: 'Terrain mesh topology was not verified because no GLTF bundle was supplied.',
           },
         ],
-    metrics,
+    metrics: {
+      maxPadClearanceDelta: pad.maxDelta,
+      maxRoadSlopeRatio: road.maxRatio,
+      scatterViolations: scatter.violations,
+      nonFiniteHeights: integrity.nonFinite,
+      spikeCount: integrity.spikes,
+      maxChunkDrawCalls: budget.maxChunkDrawCalls,
+      maxChunkLod0Vertices: vertexBudget.maxLod0,
+      maxChunkGlbBytes: byteBudget.maxChunkGlbBytes,
+      horizonDrawCalls: budget.horizonDrawCalls,
+      reliefRangeM: contrast.range,
+      unbridgedCrossings: badCrossings.length,
+      landmarkOcclusions: los.occlusions,
+      nightLightCount: product.worldState.nightLights.length,
+      navNodeCount: product.navGraph.nodes.length,
+      zoneSafetyIssues: zoneSafe.issues,
+    },
   };
 };

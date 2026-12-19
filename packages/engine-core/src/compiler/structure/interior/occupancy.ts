@@ -29,11 +29,9 @@ import {
   type InteriorOpeningSpan,
   type InteriorPropSpec,
   type InteriorRoomInput,
-  type InteriorStairSpan,
   type InteriorVolumeSpec,
   MIN_VANILLA_HEADROOM_BLOCKS,
   type PartitionVolumeSpec,
-  type StructureRoomMeta,
   SUBVOXEL_UNITS_PER_BLOCK,
   type SubVoxelBoxIR,
 } from '../contract';
@@ -163,20 +161,6 @@ export const isClearanceObstacle = ({ collides, fixture }: ClearanceBox): boolea
 export const isRaisedFloor = ({ fixture }: ClearanceBox): boolean =>
   fixture === 'deck' || fixture === 'platform';
 
-const resolveInteriorBounds = (
-  room: InteriorRoomInput,
-  shape?: StructureRoomMeta['shape'],
-): InteriorBounds => ({
-  x0: room.bounds_from[0] + 1,
-  x1: room.bounds_to[0] - 1,
-  z0: room.bounds_from[2] + 1,
-  z1: room.bounds_to[2] - 1,
-  floorY: room.bounds_from[1] + 1,
-  slabY: room.bounds_from[1],
-  ceilY: room.bounds_to[1],
-  ...(shape ? { shape } : {}),
-});
-
 export const isInsideBounds = (b: InteriorBounds, x: number, z: number): boolean => {
   if (x < b.x0 || x > b.x1 || z < b.z0 || z > b.z1) return false;
   if (b.shape !== 'octagon') return true;
@@ -191,33 +175,22 @@ export const isInsideBounds = (b: InteriorBounds, x: number, z: number): boolean
   );
 };
 
-const reachesSlabFromBelow = (b: InteriorBounds, y: number): boolean =>
-  y <= b.slabY && y + 3 >= b.slabY;
-
-const addStairSpanMasks = (
-  st: InteriorStairSpan,
-  b: InteriorBounds,
-  step: Set<number>,
-  headroom: Set<number>,
-  landing: Set<number>,
-): void => {
-  for (const [x, y, z] of st.step_cells) {
-    const k = packCellKey(x, z);
-    const below = reachesSlabFromBelow(b, y);
-    if ((y >= b.floorY && y <= b.floorY + 2) || below) step.add(k);
-    if (isInsideBounds(b, x, z) && ((y >= b.slabY && y <= b.ceilY) || below)) headroom.add(k);
-  }
-  for (const [x, y, z] of [...st.entry_cells, ...st.exit_cells]) {
-    if (y === b.floorY && isInsideBounds(b, x, z)) landing.add(packCellKey(x, z));
-  }
-};
-
 const collectStairMasks = (room: InteriorRoomInput, b: InteriorBounds): StairMasks => {
   const stepCells = new Set<number>();
   const headroomCells = new Set<number>();
   const landingCells = new Set<number>();
-  for (const st of room.stairs ?? [])
-    addStairSpanMasks(st, b, stepCells, headroomCells, landingCells);
+  for (const st of room.stairs ?? []) {
+    for (const [x, y, z] of st.step_cells) {
+      const k = packCellKey(x, z);
+      const below = y <= b.slabY && y + 3 >= b.slabY;
+      if ((y >= b.floorY && y <= b.floorY + 2) || below) stepCells.add(k);
+      if (isInsideBounds(b, x, z) && ((y >= b.slabY && y <= b.ceilY) || below))
+        headroomCells.add(k);
+    }
+    for (const [x, y, z] of [...st.entry_cells, ...st.exit_cells]) {
+      if (y === b.floorY && isInsideBounds(b, x, z)) landingCells.add(packCellKey(x, z));
+    }
+  }
   const shaftCells = new Set(stepCells);
   for (const vol of room.volumes) {
     if (vol.kind === 'mezzanine' && vol.stair_at && isInsideBounds(b, ...vol.stair_at))
@@ -242,21 +215,12 @@ const collectStairClearZones = (
     );
   }
   for (const k of stepCells) addOccupied(out, k, b.floorY, b.ceilY);
-  const addLandings = (cells: readonly IntVec3[]): void => {
-    for (const [x, y, z] of cells) {
+  for (const st of room.stairs ?? []) {
+    for (const [x, y, z] of [...st.entry_cells, ...st.exit_cells]) {
       if (y === b.floorY) addOccupied(out, packCellKey(x, z), b.floorY, b.floorY + 2);
     }
-  };
-  for (const st of room.stairs ?? []) {
-    addLandings(st.entry_cells);
-    addLandings(st.exit_cells);
   }
   return out;
-};
-
-const partitionTopY = (vol: PartitionVolumeSpec, b: InteriorBounds): number => {
-  if (vol.style === 'booth') return b.floorY + 18 / SUBVOXEL_UNITS_PER_BLOCK;
-  return vol.style === 'screen' ? b.floorY + 24 / SUBVOXEL_UNITS_PER_BLOCK : b.ceilY;
 };
 
 const addPartitionCells = (
@@ -268,7 +232,12 @@ const addPartitionCells = (
 ): void => {
   const span = resolvePartitionSpan(room, vol);
   if (!span) return;
-  const top = partitionTopY(vol, b);
+  const top =
+    vol.style === 'booth'
+      ? b.floorY + 18 / SUBVOXEL_UNITS_PER_BLOCK
+      : vol.style === 'screen'
+        ? b.floorY + 24 / SUBVOXEL_UNITS_PER_BLOCK
+        : b.ceilY;
   for (let u = span[0]; u <= span[1]; u += 1) {
     if (u >= vol.doorway_at && u < vol.doorway_at + vol.doorway_width) continue;
     if (vol.style === 'colonnade' && (u - vol.span_from) % 2 !== 0) continue;
@@ -291,47 +260,6 @@ const addSolidBoxes = (boxes: readonly SubVoxelBoxIR[], solids: OccupiedMap): vo
   }
 };
 
-const addStairRailSolids = (
-  room: InteriorRoomInput,
-  b: InteriorBounds,
-  landingCells: ReadonlySet<number>,
-  doorClear: ReadonlyOccupiedMap,
-  solids: OccupiedMap,
-): void => {
-  for (const st of room.stairs ?? []) {
-    for (const [x, y, z] of st.rail_cells ?? []) {
-      if (y !== b.floorY || !isInsideBounds(b, x, z)) continue;
-      const k = packCellKey(x, z);
-      if (landingCells.has(k) || doorClear.has(k)) continue;
-      addOccupied(solids, k, b.floorY, b.floorY + 1.5);
-    }
-  }
-};
-
-const addGridCellCollisions = (
-  physics: GridOccupancyQuery,
-  b: InteriorBounds,
-  x: number,
-  z: number,
-  k: number,
-  solids: OccupiedMap,
-  floorSupports: OccupiedMap,
-): void => {
-  for (let y = b.slabY; y <= b.ceilY; y += 1) {
-    for (const box of physics.collisionAt(x, y, z)) {
-      const y0 = Math.max(b.floorY, y + box.from[1] / SUBVOXEL_UNITS_PER_BLOCK);
-      const y1 = y + box.to[1] / SUBVOXEL_UNITS_PER_BLOCK;
-      if (y1 > y0) addOccupied(solids, k, y0, y1);
-    }
-    if (physics.isFloorSupported(x, y + 1, z)) {
-      for (const box of physics.solidAt(x, y, z)) {
-        const top = y + box.to[1] / SUBVOXEL_UNITS_PER_BLOCK;
-        addOccupied(floorSupports, k, top, top);
-      }
-    }
-  }
-};
-
 const collectGridOccupancy = (
   b: InteriorBounds,
   physics: GridOccupancyQuery,
@@ -344,44 +272,45 @@ const collectGridOccupancy = (
       if (!isInsideBounds(b, x, z)) continue;
       const k = packCellKey(x, z);
       if (!physics.isFloorSupported(x, b.floorY, z)) unsupportedFloor.add(k);
-      addGridCellCollisions(physics, b, x, z, k, gridSolids, floorSupports);
+      for (let y = b.slabY; y <= b.ceilY; y += 1) {
+        for (const box of physics.collisionAt(x, y, z)) {
+          const y0 = Math.max(b.floorY, y + box.from[1] / SUBVOXEL_UNITS_PER_BLOCK);
+          const y1 = y + box.to[1] / SUBVOXEL_UNITS_PER_BLOCK;
+          if (y1 > y0) addOccupied(gridSolids, k, y0, y1);
+        }
+        if (physics.isFloorSupported(x, y + 1, z)) {
+          for (const box of physics.solidAt(x, y, z)) {
+            const top = y + box.to[1] / SUBVOXEL_UNITS_PER_BLOCK;
+            addOccupied(floorSupports, k, top, top);
+          }
+        }
+      }
     }
   }
   return { gridSolids, unsupportedFloor };
 };
 
-const collectFloorSurfaces = (boxes: readonly SubVoxelBoxIR[]): OccupiedMap => {
-  const surfaces: OccupiedMap = new Map();
-  for (const box of boxes) {
-    if (!isRaisedFloor(box) && box.fixture !== 'grate') continue;
-    const [x0, z0, x1, z1] = boxCellRange16(box);
-    const top = box.to_16[1] / SUBVOXEL_UNITS_PER_BLOCK;
-    for (let z = z0; z <= z1; z += 1) {
-      for (let x = x0; x <= x1; x += 1) addOccupied(surfaces, packCellKey(x, z), top, top);
-    }
-  }
-  return surfaces;
-};
-
-const collectCeilingSupports = (
-  bounds: InteriorBounds,
-  volumeBoxes: readonly SubVoxelBoxIR[],
-): ReadonlySet<number> => {
-  const supports = new Set<number>();
+const collectVolumeSupports = (bounds: InteriorBounds, volumeBoxes: readonly SubVoxelBoxIR[]) => {
+  const floorSupports: OccupiedMap = new Map();
+  const ceilingSupports = new Set<number>();
   const ceiling16 = bounds.ceilY * SUBVOXEL_UNITS_PER_BLOCK;
   for (const box of volumeBoxes) {
-    if (
-      box.fixture !== 'truss' ||
-      box.from_16[1] > ceiling16 ||
-      box.to_16[1] < ceiling16 - SUBVOXEL_UNITS_PER_BLOCK / 4
-    )
-      continue;
     const [x0, z0, x1, z1] = boxCellRange16(box);
-    for (let z = z0; z <= z1; z += 1) {
-      for (let x = x0; x <= x1; x += 1) supports.add(packCellKey(x, z));
+    if (isRaisedFloor(box) || box.fixture === 'grate') {
+      const top = box.to_16[1] / SUBVOXEL_UNITS_PER_BLOCK;
+      for (let z = z0; z <= z1; z += 1)
+        for (let x = x0; x <= x1; x += 1) addOccupied(floorSupports, packCellKey(x, z), top, top);
+    }
+    if (
+      box.fixture === 'truss' &&
+      box.from_16[1] <= ceiling16 &&
+      box.to_16[1] >= ceiling16 - SUBVOXEL_UNITS_PER_BLOCK / 4
+    ) {
+      for (let z = z0; z <= z1; z += 1)
+        for (let x = x0; x <= x1; x += 1) ceilingSupports.add(packCellKey(x, z));
     }
   }
-  return supports;
+  return { floorSupports, ceilingSupports };
 };
 
 /** Resolves the structural occupancy every later interior pass reads. */
@@ -390,7 +319,16 @@ export const resolveStructuralOccupancy = (
   volumeBoxes: readonly SubVoxelBoxIR[],
   grid: StructuralOccupancyGrid,
 ): StructuralOccupancy => {
-  const bounds = resolveInteriorBounds(room, grid.shape);
+  const bounds: InteriorBounds = {
+    x0: room.bounds_from[0] + 1,
+    x1: room.bounds_to[0] - 1,
+    z0: room.bounds_from[2] + 1,
+    z1: room.bounds_to[2] - 1,
+    floorY: room.bounds_from[1] + 1,
+    slabY: room.bounds_from[1],
+    ceilY: room.bounds_to[1],
+    ...(grid.shape ? { shape: grid.shape } : {}),
+  };
   const stairs = collectStairMasks(room, bounds);
   const partitionCells = new Set<number>();
   const solids: OccupiedMap = new Map();
@@ -398,9 +336,17 @@ export const resolveStructuralOccupancy = (
   for (const vol of room.volumes) {
     if (vol.kind === 'partition') addPartitionCells(room, vol, bounds, partitionCells, solids);
   }
-  addStairRailSolids(room, bounds, stairs.landingCells, doorClear, solids);
+  for (const st of room.stairs ?? []) {
+    for (const [x, y, z] of st.rail_cells ?? []) {
+      if (y !== bounds.floorY || !isInsideBounds(bounds, x, z)) continue;
+      const k = packCellKey(x, z);
+      if (!stairs.landingCells.has(k) && !doorClear.has(k)) {
+        addOccupied(solids, k, bounds.floorY, bounds.floorY + 1.5);
+      }
+    }
+  }
   addSolidBoxes(volumeBoxes, solids);
-  const floorSupports = collectFloorSurfaces(volumeBoxes);
+  const { floorSupports, ceilingSupports } = collectVolumeSupports(bounds, volumeBoxes);
   const { gridSolids, unsupportedFloor } = collectGridOccupancy(
     bounds,
     grid.physics,
@@ -419,7 +365,7 @@ export const resolveStructuralOccupancy = (
     gridSolids,
     solidAt: grid.physics.solidAt,
     unsupportedFloor,
-    ceilingSupports: collectCeilingSupports(bounds, volumeBoxes),
+    ceilingSupports,
     floorSupports,
     doorClear,
     windowClear: collectWindowZones(room.openings),

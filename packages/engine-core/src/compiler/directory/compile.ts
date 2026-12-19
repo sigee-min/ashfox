@@ -105,41 +105,6 @@ interface EntryLoopOutput<TW extends EntryProductBase & { readonly kind: 'world'
   readonly modelEntries: DirectoryEntry[];
 }
 
-const structureClosureHash = (
-  filesByPath: FilesByPath,
-  entryPath: string,
-  paths: readonly string[],
-): Sha256Digest => {
-  const files = [...new Set([entryPath, ...paths])].sort(compareText).map((path) => {
-    const file = filesByPath.get(path);
-    if (!file) throw new Error(`Structure closure file is undeclared: ${path}`);
-    return { path, source: file.source };
-  });
-  return sha256Digest(
-    canonicalJsonString({ format: 'ashfox-structure-closure', files }),
-  ) as Sha256Digest;
-};
-
-const prepareSoundEntries = (
-  entries: readonly DirectoryEntry[],
-  kinds: ReadonlyMap<string, string | undefined>,
-  filesByPath: FilesByPath,
-  cache: ReturnType<typeof prepareWorkspaceInputs>['cache'],
-): ReadonlyMap<string, PreparedSound> => {
-  const prepared = new Map<string, PreparedSound>();
-  const total = { outputFrames: 0, eventFrames: 0, weightedFrames: 0 };
-  for (const e of entries) {
-    if (kinds.get(e.path) !== 'sound') continue;
-    const { unit, recipe, soundPaths } = prepareSoundGraph(cache?.soundUnits, filesByPath, e.path);
-    prepared.set(e.path, { unit, recipe, soundPaths });
-    total.outputFrames += recipe.budget.outputFrames;
-    total.eventFrames += recipe.budget.eventFrames;
-    total.weightedFrames += recipe.budget.weightedFrames;
-    assertSoundWorkspaceBudget(e.path, prepared.size, total);
-  }
-  return prepared;
-};
-
 const validateEntryDeclarations = (
   kind: 'sprite' | 'sound' | 'structure' | 'vfx' | 'world',
   id: string,
@@ -172,11 +137,73 @@ const compileNonModelProduct = <TW extends EntryProductBase & { readonly kind: '
   | { readonly product: NonWorldDirectoryProduct | TW; readonly paths: Iterable<string> }
   | DirectoryFailure => {
   if (kind === 'world') return worldHooks!.planEntry(entry, prep);
-  if (kind === 'structure') {
-    return compileStructureEntry(entry, prep, evaluateStructureAudit, output);
-  }
-  const { filesByPath, cache } = prep;
+  const { filesByPath, config, cache } = prep;
   const base = { entry: entry.entry, sourcePath: entry.path };
+  if (kind === 'structure') {
+    const result = compileDirectoryStructure(
+      filesByPath,
+      entry.path,
+      evaluateStructureAudit,
+      config.packages,
+      cache,
+      assetProfileId(entry.entry),
+    );
+    const { look, paths: lookPaths } = resolveLook(
+      result.rootUnit.look!,
+      entry.path,
+      (p) => filesByPath.get(p)?.source,
+    );
+    const cameraViews = resolveCameraViews(
+      previewCamera(prep, { filesByPath, packages: config.packages }, entry.path, result.rootUnit),
+      'structure',
+      look,
+      result.rootUnit.previews,
+      entry.path,
+    );
+    const declarations = attachPreviewCameras(
+      validateEntryDeclarations(
+        'structure',
+        result.structure.id,
+        result.rootUnit.outputs,
+        result.rootUnit.previews,
+        entry,
+        filesByPath,
+      ),
+      cameraViews,
+    );
+    for (const p of result.customPaths) output.structureCustomPaths.add(p);
+    const closureFiles = [
+      ...new Set([
+        entry.path,
+        cameraPath(filesByPath),
+        ...lookPaths,
+        ...result.structurePaths,
+        ...result.customPaths,
+      ]),
+    ]
+      .sort(compareText)
+      .map((path) => {
+        const file = filesByPath.get(path);
+        if (!file) throw new Error(`Structure closure file is undeclared: ${path}`);
+        return { path, source: file.source };
+      });
+    return {
+      product: {
+        ...base,
+        kind: 'structure',
+        structure: result.structure,
+        assetProfile: result.structure.assetProfile,
+        camera: cameraViews.camera,
+        look,
+        variants: result.variants,
+        closureHash: sha256Digest(
+          canonicalJsonString({ format: 'ashfox-structure-closure', files: closureFiles }),
+        ) as Sha256Digest,
+        declarations,
+      },
+      paths: result.structurePaths,
+    };
+  }
   if (kind === 'vfx') {
     const b = compileDirectoryVfx(filesByPath, entry.path, cache?.vfxUnits);
     return {
@@ -246,67 +273,6 @@ const compileNonModelProduct = <TW extends EntryProductBase & { readonly kind: '
   };
 };
 
-const compileStructureEntry = <TW extends EntryProductBase & { readonly kind: 'world' }>(
-  entry: DirectoryEntry,
-  prep: ReturnType<typeof prepareWorkspaceInputs>,
-  evaluateStructureAudit: StructureAuditEvaluator,
-  output: EntryLoopOutput<TW>,
-) => {
-  const { filesByPath, config, cache } = prep;
-  const result = compileDirectoryStructure(
-    filesByPath,
-    entry.path,
-    evaluateStructureAudit,
-    config.packages,
-    cache,
-    assetProfileId(entry.entry),
-  );
-  const { look, paths: lookPaths } = resolveLook(
-    result.rootUnit.look!,
-    entry.path,
-    (p) => filesByPath.get(p)?.source,
-  );
-  const cameraViews = resolveCameraViews(
-    previewCamera(prep, { filesByPath, packages: config.packages }, entry.path, result.rootUnit),
-    'structure',
-    look,
-    result.rootUnit.previews,
-    entry.path,
-  );
-  const declarations = attachPreviewCameras(
-    validateEntryDeclarations(
-      'structure',
-      result.structure.id,
-      result.rootUnit.outputs,
-      result.rootUnit.previews,
-      entry,
-      filesByPath,
-    ),
-    cameraViews,
-  );
-  for (const p of result.customPaths) output.structureCustomPaths.add(p);
-  return {
-    product: {
-      kind: 'structure' as const,
-      entry: entry.entry,
-      sourcePath: entry.path,
-      structure: result.structure,
-      assetProfile: result.structure.assetProfile,
-      camera: cameraViews.camera,
-      look,
-      variants: result.variants,
-      closureHash: structureClosureHash(filesByPath, entry.path, [
-        cameraPath(filesByPath),
-        ...lookPaths,
-        ...result.structurePaths,
-        ...result.customPaths,
-      ]),
-      declarations,
-    },
-    paths: result.structurePaths,
-  };
-};
-
 const evaluateCueLinks = <TW extends EntryProductBase & { readonly kind: 'world' }>(
   config: DirectoryWorkspace,
   products: readonly (NonWorldDirectoryProduct | TW)[],
@@ -347,11 +313,6 @@ const evaluateCueLinks = <TW extends EntryProductBase & { readonly kind: 'world'
 
 type NonModelKind = 'sprite' | 'sound' | 'structure' | 'vfx' | 'world';
 
-const asNonModelKind = (raw: string | undefined): NonModelKind | undefined =>
-  raw === 'sprite' || raw === 'sound' || raw === 'structure' || raw === 'vfx' || raw === 'world'
-    ? raw
-    : undefined;
-
 const runNonModelEntries = <TW extends EntryProductBase & { readonly kind: 'world' }>(
   prep: ReturnType<typeof prepareWorkspaceInputs>,
   evaluateStructureAudit: StructureAuditEvaluator,
@@ -365,9 +326,23 @@ const runNonModelEntries = <TW extends EntryProductBase & { readonly kind: 'worl
     structureCustomPaths: new Set(),
     modelEntries: [],
   };
-  const preparedSounds = prepareSoundEntries(entries, kinds, filesByPath, cache);
+  const preparedSounds = new Map<string, PreparedSound>();
+  const soundTotal = { outputFrames: 0, eventFrames: 0, weightedFrames: 0 };
   for (const e of entries) {
-    const kind = asNonModelKind(kinds.get(e.path));
+    if (kinds.get(e.path) !== 'sound') continue;
+    const { unit, recipe, soundPaths } = prepareSoundGraph(cache?.soundUnits, filesByPath, e.path);
+    preparedSounds.set(e.path, { unit, recipe, soundPaths });
+    soundTotal.outputFrames += recipe.budget.outputFrames;
+    soundTotal.eventFrames += recipe.budget.eventFrames;
+    soundTotal.weightedFrames += recipe.budget.weightedFrames;
+    assertSoundWorkspaceBudget(e.path, preparedSounds.size, soundTotal);
+  }
+  for (const e of entries) {
+    const raw = kinds.get(e.path);
+    const kind: NonModelKind | undefined =
+      raw === 'sprite' || raw === 'sound' || raw === 'structure' || raw === 'vfx' || raw === 'world'
+        ? raw
+        : undefined;
     if (kind !== 'world' && kind !== 'structure') {
       createRecordScope(
         collectHookModuleClosure([e.path], filesByPath, config.packages),

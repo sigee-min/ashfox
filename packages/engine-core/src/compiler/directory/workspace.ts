@@ -277,24 +277,22 @@ const bundledSourceAt = (
   return spec === null ? undefined : bundled?.get(spec);
 };
 
-const assertWorkspacePathCount = (
-  files: readonly DirectoryFile[],
-  bundled?: ReadonlyMap<string, string>,
-): void => {
-  let workspaceFiles = 0;
-  for (const { path } of files) {
-    if (bundledSourceAt(path, bundled) === undefined && ++workspaceFiles > MAX_WORKSPACE_FILES) {
-      budgetExceeded();
-    }
-  }
-};
-
 export const assertSourceBudget = (
   files: readonly DirectoryFile[],
   bundledLibraries?: ReadonlyMap<string, string>,
 ): ((bundledSource: string) => void) => {
   if (files.length > MAX_WORKSPACE_FILES + MAX_STD_FILES) budgetExceeded();
-  if (files.length > MAX_WORKSPACE_FILES) assertWorkspacePathCount(files, bundledLibraries);
+  if (files.length > MAX_WORKSPACE_FILES) {
+    let workspaceFiles = 0;
+    for (const { path } of files) {
+      if (
+        bundledSourceAt(path, bundledLibraries) === undefined &&
+        ++workspaceFiles > MAX_WORKSPACE_FILES
+      ) {
+        budgetExceeded();
+      }
+    }
+  }
   const remainingFiles = { workspace: MAX_WORKSPACE_FILES, stdlib: MAX_STD_FILES };
   let remainingBytes = MAX_WORKSPACE_SOURCE_BYTES;
   const consume = (source: string, budget: 'workspace' | 'stdlib') => {
@@ -360,24 +358,7 @@ export const declaredFiles = (
   return filesByPath;
 };
 
-// --- Layout inspection and unified import closure traversal ---
-
-const validateCanonicalLayout = (
-  config: DirectoryWorkspace,
-  filesByPath: FilesByPath,
-  entryPaths: readonly string[],
-  cache?: DirectoryWorkspaceCache,
-): void => {
-  if (config.name === 'standalone') return;
-  const inspected = new Map<string, NativeSourceMetadata>();
-  const fileViolation = validateLayoutFiles(filesByPath, (file, path) => {
-    const meta = inspectCachedSource(file.source, path, cache);
-    inspected.set(path, meta);
-    return meta;
-  });
-  const violation = fileViolation ?? validateLayoutGraph(inspected, entryPaths, config.packages);
-  if (violation) throw new Error(`${violation.path}: ${violation.code}: ${violation.message}`);
-};
+// --- Unified import closure traversal ---
 
 const walkFileClosure = (
   filesByPath: FilesByPath,
@@ -515,22 +496,6 @@ export const assertSoundWorkspaceBudget = (
   }
 };
 
-const checkPackSounds = (
-  pack: NonNullable<DirectoryWorkspace['packs']>[number],
-  exportsByName: ReadonlyMap<string, DirectoryWorkspace['exports'][number]>,
-  soundsOf: (entry: WorkspaceEntrySelector) => readonly { readonly variant: string }[] | undefined,
-): void => {
-  if (pack.format !== 'minecraft_java') return;
-  for (const sound of pack.sounds) {
-    const available = soundsOf(exportsByName.get(sound.source)!.entry);
-    if (!available) throw new Error('Pack sound source kind mismatch: ' + sound.source);
-    const set = new Set(available.map((s) => s.variant));
-    if (sound.variants !== 'all' && sound.variants.some((v) => !set.has(v.id))) {
-      throw new Error('Unknown sound variant in pack: ' + pack.name + '/' + sound.id);
-    }
-  }
-};
-
 export const directoryCompilationExportsCheck = (
   config: DirectoryWorkspace,
   productsByEntry: ReadonlyMap<
@@ -547,7 +512,17 @@ export const directoryCompilationExportsCheck = (
     }
   }
   const exportsByName = new Map(config.exports.map((target) => [target.name, target]));
-  for (const pack of config.packs ?? []) checkPackSounds(pack, exportsByName, soundsOf);
+  for (const pack of config.packs ?? []) {
+    if (pack.format !== 'minecraft_java') continue;
+    for (const sound of pack.sounds) {
+      const available = soundsOf(exportsByName.get(sound.source)!.entry);
+      if (!available) throw new Error('Pack sound source kind mismatch: ' + sound.source);
+      const set = new Set(available.map((s) => s.variant));
+      if (sound.variants !== 'all' && sound.variants.some((v) => !set.has(v.id))) {
+        throw new Error('Unknown sound variant in pack: ' + pack.name + '/' + sound.id);
+      }
+    }
+  }
 };
 
 export const hookSourceFailure = (d: HookDiagnostic): SourceFailure => {
@@ -633,12 +608,22 @@ export const prepareWorkspaceInputs = (
   const effectiveFiles = [...filesByPath.values()];
   const entries: readonly DirectoryEntry[] = workspaceEntryDeclarations(config);
   if (!entries.length) throw new Error('Workspace must declare an entry');
-  validateCanonicalLayout(
-    config,
-    filesByPath,
-    entries.map((e) => e.path),
-    cache,
-  );
+  if (config.name !== 'standalone') {
+    const inspected = new Map<string, NativeSourceMetadata>();
+    const fileViolation = validateLayoutFiles(filesByPath, (file, path) => {
+      const meta = inspectCachedSource(file.source, path, cache);
+      inspected.set(path, meta);
+      return meta;
+    });
+    const violation =
+      fileViolation ??
+      validateLayoutGraph(
+        inspected,
+        entries.map((e) => e.path),
+        config.packages,
+      );
+    if (violation) throw new Error(`${violation.path}: ${violation.code}: ${violation.message}`);
+  }
   const modRes = checkWorkspaceModularity(effectiveFiles);
   const failure = modRes.ok
     ? null

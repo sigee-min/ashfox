@@ -340,22 +340,24 @@ const floatRgbaToCanonicalRaster = (buf: Float32Array, w: number, h: number) => 
   return createCanonicalRaster(w, h, rgba);
 };
 
-const hasMixedAlpha = (raster: CanonicalTextureRaster, total: number): boolean => {
-  if (total < 2) return false;
+/** Dilate nearest visible RGB into fully transparent texels (alpha stays 0) deterministically. */
+export const bleedTransparentRgb = (raster: CanonicalTextureRaster): CanonicalTextureRaster => {
+  const { width, height } = raster;
+  const total = width * height;
+  if (total < 2) return raster;
   const backing = canonicalRgbaBackingBuffer(raster.rgba);
   const alphaAt = backing
     ? (i: number) => backing[i * 4 + 3]!
     : (i: number) => raster.rgba.at(i * 4 + 3)!;
   const first = alphaAt(0) !== 0;
-  for (let i = 1; i < total; i += 1) if ((alphaAt(i) !== 0) !== first) return true;
-  return false;
-};
-
-/** Dilate nearest visible RGB into fully transparent texels (alpha stays 0) deterministically. */
-export const bleedTransparentRgb = (raster: CanonicalTextureRaster): CanonicalTextureRaster => {
-  const { width, height } = raster;
-  const total = width * height;
-  if (!hasMixedAlpha(raster, total)) return raster;
+  let mixed = false;
+  for (let i = 1; i < total; i += 1) {
+    if ((alphaAt(i) !== 0) !== first) {
+      mixed = true;
+      break;
+    }
+  }
+  if (!mixed) return raster;
   const rgba = raster.rgba.copy();
   const filled = new Uint8Array(total);
   const queue = new Int32Array(total);
@@ -485,13 +487,6 @@ const gradientProgress = (
   );
 };
 
-const ditheredGradientTone = (t: number, bayer: number): number => {
-  if (t < GRADIENT_LIGHT_EDGE) return 1;
-  if (t > GRADIENT_DARK_EDGE) return -1;
-  const u = (t - GRADIENT_LIGHT_EDGE) / (GRADIENT_DARK_EDGE - GRADIENT_LIGHT_EDGE);
-  return u < 0.5 ? (1 - 2 * u > bayer ? 1 : 0) : 2 * u - 1 > bayer ? -1 : 0;
-};
-
 const evalGradient = (
   p: Extract<SpritePatternSpec, { kind: 'gradient' }>,
   x: number,
@@ -510,77 +505,41 @@ const evalGradient = (
       ? { active: false, material: baseMaterial, toneDelta: 0 }
       : { active: true, material: p.to_material, toneDelta: 0, blend };
   }
-  const toneDelta = p.dither ? ditheredGradientTone(t, bayer) : (0.5 - t) * 1.4;
+  let toneDelta: number;
+  if (!p.dither) toneDelta = (0.5 - t) * 1.4;
+  else if (t < GRADIENT_LIGHT_EDGE) toneDelta = 1;
+  else if (t > GRADIENT_DARK_EDGE) toneDelta = -1;
+  else {
+    const u = (t - GRADIENT_LIGHT_EDGE) / (GRADIENT_DARK_EDGE - GRADIENT_LIGHT_EDGE);
+    toneDelta = u < 0.5 ? (1 - 2 * u > bayer ? 1 : 0) : 2 * u - 1 > bayer ? -1 : 0;
+  }
   return { active: Math.abs(toneDelta) > 1e-4, material: baseMaterial, toneDelta };
 };
 
-const stripeField = (p: Extract<SpritePatternSpec, { kind: 'stripe' }>): PatternSampleFn => {
-  const field = surfaceKernels.stripes(
-    { ...PATTERN_LAYER, scale: 1, phase: (p.offset - p.width / 2) / p.period - 0.5 },
-    0,
-    p.width / p.period,
-  );
-  return (x, y, base) => {
-    const c = p.axis === 'x' ? x : p.axis === 'y' ? y : p.axis === 'diag_pos' ? x + y : x - y;
-    const active = field((c + 0.5) / p.period, 0) > 0.5;
-    return {
-      active,
-      material: active ? (p.to_material ?? base) : base,
-      toneDelta: active && !p.to_material ? 0.8 : 0,
-    };
-  };
-};
-
-const blotchField = (
-  p: Extract<SpritePatternSpec, { kind: 'blotch' }>,
+const cellularField = (
+  p: Extract<SpritePatternSpec, { kind: 'voronoi' | 'crack' | 'plank' | 'brick' }>,
   w: number,
   h: number,
 ): PatternSampleFn => {
-  const field = surfaceKernels.fbm(
-    { ...PATTERN_LAYER, scale: Math.max(1, Math.round(w / p.scale)) },
-    p.seed,
-    0,
-  );
-  return (x, y, base) => {
-    const value = field((x + 0.5) / w, (y + 0.5) / h);
-    const active = value < p.density;
-    return {
-      active,
-      material: active ? (p.to_material ?? base) : base,
-      toneDelta: active ? (value - 0.5) * 1.4 : 0,
+  if (p.kind === 'voronoi' || p.kind === 'crack') {
+    const scale = p.kind === 'voronoi' ? p.cells : Math.max(2, Math.round(Math.sqrt(p.count)));
+    const mat = p.kind === 'voronoi' ? p.edge_material : p.crack_material;
+    const field = surfaceKernels.cracks(
+      { ...PATTERN_LAYER, scale, jitter: p.kind === 'voronoi' ? p.jitter : 0.85 },
+      p.seed,
+      ((p.kind === 'voronoi' ? p.edge_width : 1) * scale) / w,
+    );
+    return (x, y, base) => {
+      const value = field((x + 0.5) / w, (y + 0.5) / h);
+      const edge = value < 0.5;
+      return {
+        active: edge || p.kind === 'voronoi',
+        material: edge ? (mat ?? base) : base,
+        isMortar: edge,
+        toneDelta: (value - 0.5) * 3,
+      };
     };
-  };
-};
-
-const cellField = (
-  p: Extract<SpritePatternSpec, { kind: 'voronoi' | 'crack' }>,
-  w: number,
-  h: number,
-): PatternSampleFn => {
-  const scale = p.kind === 'voronoi' ? p.cells : Math.max(2, Math.round(Math.sqrt(p.count)));
-  const mat = p.kind === 'voronoi' ? p.edge_material : p.crack_material;
-  const field = surfaceKernels.cracks(
-    { ...PATTERN_LAYER, scale, jitter: p.kind === 'voronoi' ? p.jitter : 0.85 },
-    p.seed,
-    ((p.kind === 'voronoi' ? p.edge_width : 1) * scale) / w,
-  );
-  return (x, y, base) => {
-    const value = field((x + 0.5) / w, (y + 0.5) / h);
-    const edge = value < 0.5;
-    return {
-      active: edge || p.kind === 'voronoi',
-      material: edge ? (mat ?? base) : base,
-      isMortar: edge,
-      toneDelta: (value - 0.5) * 3,
-    };
-  };
-};
-
-const jointField = (
-  p: Extract<SpritePatternSpec, { kind: 'plank' | 'brick' }>,
-  w: number,
-  h: number,
-): PatternSampleFn => {
+  }
   const rows = h / p.height;
   const field =
     p.kind === 'plank'
@@ -603,10 +562,41 @@ const jointField = (
 };
 
 const prepareField = (p: SpritePatternSpec, w: number, h: number): PatternSampleFn | undefined => {
-  if (p.kind === 'stripe') return stripeField(p);
-  if (p.kind === 'blotch') return blotchField(p, w, h);
-  if (p.kind === 'voronoi' || p.kind === 'crack') return cellField(p, w, h);
-  if (p.kind === 'plank' || p.kind === 'brick') return jointField(p, w, h);
+  if (p.kind === 'stripe') {
+    const field = surfaceKernels.stripes(
+      { ...PATTERN_LAYER, scale: 1, phase: (p.offset - p.width / 2) / p.period - 0.5 },
+      0,
+      p.width / p.period,
+    );
+    return (x, y, base) => {
+      const c = p.axis === 'x' ? x : p.axis === 'y' ? y : p.axis === 'diag_pos' ? x + y : x - y;
+      const active = field((c + 0.5) / p.period, 0) > 0.5;
+      return {
+        active,
+        material: active ? (p.to_material ?? base) : base,
+        toneDelta: active && !p.to_material ? 0.8 : 0,
+      };
+    };
+  }
+  if (p.kind === 'blotch') {
+    const field = surfaceKernels.fbm(
+      { ...PATTERN_LAYER, scale: Math.max(1, Math.round(w / p.scale)) },
+      p.seed,
+      0,
+    );
+    return (x, y, base) => {
+      const value = field((x + 0.5) / w, (y + 0.5) / h);
+      const active = value < p.density;
+      return {
+        active,
+        material: active ? (p.to_material ?? base) : base,
+        toneDelta: active ? (value - 0.5) * 1.4 : 0,
+      };
+    };
+  }
+  if (p.kind === 'voronoi' || p.kind === 'crack' || p.kind === 'plank' || p.kind === 'brick') {
+    return cellularField(p, w, h);
+  }
   return undefined;
 };
 
@@ -683,23 +673,6 @@ const bladeRidge = (
   ];
 };
 
-const bevelSlope = (
-  depth: number,
-  bevelW: number,
-  gx: number,
-  gy: number,
-  axis: LitSpriteShade['axis'],
-  cosine: boolean,
-): number => {
-  const t = clamp01(depth / bevelW);
-  let slope = cosine ? Math.cos(t * Math.PI * 0.5) : 1 - t;
-  if (axis) {
-    const [u, v] = norm3(axis[1][0] - axis[0][0], axis[1][1] - axis[0][1], 0);
-    slope *= 1 - 0.4 * Math.abs(u * gx + v * gy);
-  }
-  return slope;
-};
-
 const profileNormal = (
   shade: LitSpriteShade,
   kind: ModelKind,
@@ -715,12 +688,17 @@ const profileNormal = (
     return norm3(Math.cos(angle), Math.sin(angle), 0.72);
   }
   if (shade.form === 'bevel' || kind === 'emboss' || kind === 'frame') {
-    const axis = shade.form === 'bevel' ? shade.axis : undefined;
-    return domeNormal(
-      gx,
-      gy,
-      bevelSlope(depth, bevelW, gx, gy, axis, kind === 'emboss') * (BEVEL_SCALE[kind] ?? 1),
-    );
+    const t = clamp01(depth / bevelW);
+    let slope = kind === 'emboss' ? Math.cos(t * Math.PI * 0.5) : 1 - t;
+    if (shade.form === 'bevel' && shade.axis) {
+      const [u, v] = norm3(
+        shade.axis[1][0] - shade.axis[0][0],
+        shade.axis[1][1] - shade.axis[0][1],
+        0,
+      );
+      slope *= 1 - 0.4 * Math.abs(u * gx + v * gy);
+    }
+    return domeNormal(gx, gy, slope * (BEVEL_SCALE[kind] ?? 1));
   }
   return domeNormal(
     gx,
@@ -798,32 +776,28 @@ const evaluateMaterialShade = (input: MaterialShadeInput) => {
   return { tone, specEnergy: clamp01(specRaw * specStrength * shade.specular * 0.5), metallic };
 };
 
-const resolveGrainField = (grain: SpriteGrain): ((u: number, v: number) => number) => {
-  const cached = GRAIN_FIELDS.get(grain);
-  if (cached) return cached;
-  let field: (u: number, v: number) => number;
-  if (grain.mode === 'directional' && grain.axis === 'diagonal') {
-    const fibers = surfaceKernels.fibers({ ...PATTERN_LAYER, scale: 2 }, grain.seed, 0);
-    field = (u, v) => fibers((u + v) * 0.5, (u - v) * 0.5);
-  } else {
-    const mode =
-      grain.mode === 'soft'
-        ? 'soft'
-        : grain.mode === 'directional'
-          ? grain.axis === 'horizontal'
-            ? 'brushed'
-            : 'fur'
-          : 'clustered';
-    field = modelSurfaceField(mode, grain.seed);
+const grainDelta = (grain: SpriteGrain, x: number, y: number): number => {
+  if (grain.mode === 'none' || grain.amount === 0) return 0;
+  let field = GRAIN_FIELDS.get(grain);
+  if (!field) {
+    if (grain.mode === 'directional' && grain.axis === 'diagonal') {
+      const fibers = surfaceKernels.fibers({ ...PATTERN_LAYER, scale: 2 }, grain.seed, 0);
+      field = (u, v) => fibers((u + v) * 0.5, (u - v) * 0.5);
+    } else {
+      const mode =
+        grain.mode === 'soft'
+          ? 'soft'
+          : grain.mode === 'directional'
+            ? grain.axis === 'horizontal'
+              ? 'brushed'
+              : 'fur'
+            : 'clustered';
+      field = modelSurfaceField(mode, grain.seed);
+    }
+    GRAIN_FIELDS.set(grain, field);
   }
-  GRAIN_FIELDS.set(grain, field);
-  return field;
+  return (field((x + 0.5) / 64, (y + 0.5) / 64) - 0.5) * grain.amount * 0.28;
 };
-
-const grainDelta = (grain: SpriteGrain, x: number, y: number): number =>
-  grain.mode === 'none' || grain.amount === 0
-    ? 0
-    : (resolveGrainField(grain)((x + 0.5) / 64, (y + 0.5) / 64) - 0.5) * grain.amount * 0.28;
 
 // --- Eight-neighbor chamfer outer outline and top-left inner rim catchlight ---
 
@@ -846,15 +820,6 @@ const getCachedOklch = (cache: OutlineColorCache, rgb24: number): OklchColor => 
   return cached;
 };
 
-const outlineTargetHue = (h: number): readonly [number, number] =>
-  h >= 40 && h < 115
-    ? [46, 0.22]
-    : h >= 115 && h < 185
-      ? [195, 0.2]
-      : h < 40 || h >= 330
-        ? [350, 0.2]
-        : [265, 0.18];
-
 const getCachedSelOutRgb = (
   cache: OutlineColorCache,
   r: number,
@@ -868,7 +833,14 @@ const getCachedSelOutRgb = (
   if (cached === undefined) {
     const c = getCachedOklch(cache, rgb24);
     const drop = lit ? 0.18 + cache.strength * 0.05 : 0.25 + cache.strength * 0.06;
-    const [target, pull] = outlineTargetHue(c.h);
+    const [target, pull] =
+      c.h >= 40 && c.h < 115
+        ? [46, 0.22]
+        : c.h >= 115 && c.h < 185
+          ? [195, 0.2]
+          : c.h < 40 || c.h >= 330
+            ? [350, 0.2]
+            : [265, 0.18];
     const hue = c.c < 0.02 ? 260 : shiftHueToward(c.h, target, pull);
     const chroma = c.c < 0.02 ? 0.02 : Math.min(0.15, c.c * (lit ? 0.78 : 0.68));
     const rgb = parseSurfaceColor(
@@ -878,28 +850,6 @@ const getCachedSelOutRgb = (
     cache.selOut.set(key, cached);
   }
   return cached;
-};
-
-const relaxSweepCell = (
-  dist: Float32Array,
-  nearest: Int32Array,
-  w: number,
-  h: number,
-  x: number,
-  y: number,
-  offsets: readonly (readonly [number, number, number])[],
-): void => {
-  const i = y * w + x;
-  let [best, bestIdx] = [dist[i]!, nearest[i]!];
-  for (const [dx, dy, cost] of offsets) {
-    const [nx, ny] = [x + dx, y + dy];
-    if (!inBounds(nx, ny, w, h)) continue;
-    const ni = ny * w + nx;
-    const cand = dist[ni]! + cost;
-    if (cand < best) [best, bestIdx] = [cand, nearest[ni]!];
-  }
-  dist[i] = best;
-  nearest[i] = bestIdx;
 };
 
 const sweepDistancePass = (
@@ -913,38 +863,20 @@ const sweepDistancePass = (
   const [yStart, yEnd, yStep] = forward ? [0, h, 1] : [h - 1, -1, -1];
   const [xStart, xEnd, xStep] = forward ? [0, w, 1] : [w - 1, -1, -1];
   for (let y = yStart; y !== yEnd; y += yStep) {
-    for (let x = xStart; x !== xEnd; x += xStep) relaxSweepCell(dist, nearest, w, h, x, y, offsets);
+    for (let x = xStart; x !== xEnd; x += xStep) {
+      const i = y * w + x;
+      let [best, bestIdx] = [dist[i]!, nearest[i]!];
+      for (const [dx, dy, cost] of offsets) {
+        const [nx, ny] = [x + dx, y + dy];
+        if (!inBounds(nx, ny, w, h)) continue;
+        const ni = ny * w + nx;
+        const cand = dist[ni]! + cost;
+        if (cand < best) [best, bestIdx] = [cand, nearest[ni]!];
+      }
+      dist[i] = best;
+      nearest[i] = bestIdx;
+    }
   }
-};
-
-const computeRimCell = (
-  rgba: Float32Array,
-  w: number,
-  x: number,
-  y: number,
-  cache: OutlineColorCache,
-) => {
-  const i = y * w + x;
-  const o = i * 4;
-  const alpha = rgba[o + 3]! / 255;
-  if (alpha < 0.72) return null;
-  const upA = rgba[((y - 1) * w + x) * 4 + 3]! / 255;
-  const leftA = rgba[(y * w + x - 1) * 4 + 3]! / 255;
-  const dnA = rgba[((y + 1) * w + x) * 4 + 3]! / 255;
-  const rtA = rgba[(y * w + x + 1) * 4 + 3]! / 255;
-  if ((upA >= 0.6 && leftA >= 0.6) || dnA < 0.7 || rtA < 0.7) return null;
-  const rgb24 = packRgb24(rgba[o]!, rgba[o + 1]!, rgba[o + 2]!);
-  const c = getCachedOklch(cache, rgb24);
-  if (c.l >= (upA < 0.4 && leftA < 0.4 ? 0.78 : 0.68)) return null;
-  let rgb = cache.rim.get(rgb24);
-  if (rgb === undefined) {
-    const p = parseSurfaceColor(
-      oklchToHex({ l: Math.min(0.92, c.l + 0.08), c: c.c * 0.9, h: shiftHueToward(c.h, 80, 0.12) }),
-    );
-    rgb = [p.r, p.g, p.b];
-    cache.rim.set(rgb24, rgb);
-  }
-  return { idx: i, r: rgb[0], g: rgb[1], b: rgb[2], a: 0.72 * alpha };
 };
 
 const applySmoothInnerRim = (
@@ -953,10 +885,32 @@ const applySmoothInnerRim = (
   cache: OutlineColorCache,
 ): void => {
   const { rgba, width: w, height: h } = canvas;
-  const rimBuf: NonNullable<ReturnType<typeof computeRimCell>>[] = [];
-  forEachBounds([1, 1, w - 1, h - 1], w, (x, y) => {
-    const cell = computeRimCell(rgba, w, x, y, cache);
-    if (cell) rimBuf.push(cell);
+  const rimBuf: { idx: number; r: number; g: number; b: number; a: number }[] = [];
+  forEachBounds([1, 1, w - 1, h - 1], w, (x, y, i) => {
+    const o = i * 4;
+    const alpha = rgba[o + 3]! / 255;
+    if (alpha < 0.72) return;
+    const upA = rgba[((y - 1) * w + x) * 4 + 3]! / 255;
+    const leftA = rgba[(y * w + x - 1) * 4 + 3]! / 255;
+    const dnA = rgba[((y + 1) * w + x) * 4 + 3]! / 255;
+    const rtA = rgba[(y * w + x + 1) * 4 + 3]! / 255;
+    if ((upA >= 0.6 && leftA >= 0.6) || dnA < 0.7 || rtA < 0.7) return;
+    const rgb24 = packRgb24(rgba[o]!, rgba[o + 1]!, rgba[o + 2]!);
+    const c = getCachedOklch(cache, rgb24);
+    if (c.l >= (upA < 0.4 && leftA < 0.4 ? 0.78 : 0.68)) return;
+    let rgb = cache.rim.get(rgb24);
+    if (rgb === undefined) {
+      const p = parseSurfaceColor(
+        oklchToHex({
+          l: Math.min(0.92, c.l + 0.08),
+          c: c.c * 0.9,
+          h: shiftHueToward(c.h, 80, 0.12),
+        }),
+      );
+      rgb = [p.r, p.g, p.b];
+      cache.rim.set(rgb24, rgb);
+    }
+    rimBuf.push({ idx: i, r: rgb[0], g: rgb[1], b: rgb[2], a: 0.72 * alpha });
   });
   for (const cell of rimBuf) {
     if (canvas.telemetry) {
@@ -971,51 +925,6 @@ const applySmoothInnerRim = (
       };
     }
   }
-};
-
-interface OutlineCtx {
-  readonly canvas: StageCanvas;
-  readonly layer: OutlineLayer;
-  readonly owner: SpritePixelEvidence | null;
-  readonly cache: OutlineColorCache;
-  readonly darkRgb: RgbTriple;
-  readonly thickness: number;
-}
-
-const applyOutlineCell = (
-  ctx: OutlineCtx,
-  x: number,
-  y: number,
-  i: number,
-  d: number,
-  srcIdx: number,
-): void => {
-  if (d <= 0 || d > ctx.thickness + 0.85 || srcIdx < 0) return;
-  const { canvas } = ctx;
-  const { rgba, width: w } = canvas;
-  const cov = clamp01(ctx.thickness + 0.35 - (d - (rgba[i * 4 + 3]! / 255) * 0.45));
-  if (cov <= 0.01) return;
-  if (canvas.telemetry) {
-    canvas.telemetry.outlinePixels += 1;
-    canvas.telemetry.cells[i] ??= null;
-  }
-  const so = srcIdx * 4;
-  const sx = srcIdx % w;
-  const [or, og, ob] =
-    canvas.stage === 'silhouette'
-      ? SILHOUETTE_RGB
-      : ctx.layer.mode === 'dark'
-        ? ctx.darkRgb
-        : getCachedSelOutRgb(
-            ctx.cache,
-            rgba[so]!,
-            rgba[so + 1]!,
-            rgba[so + 2]!,
-            x < sx || y < (srcIdx - sx) / w,
-          );
-  blendPixelUnder(rgba, i, or, og, ob, cov);
-  if (canvas.evidence) canvas.evidence[i] ??= ctx.owner;
-  else if (canvas.baseTones && canvas.baseTones[i] === -2) canvas.baseTones[i] = -1;
 };
 
 const applySmoothOutline = (
@@ -1035,20 +944,45 @@ const applySmoothOutline = (
   }
   sweepDistancePass(dist, nearest, w, h, true);
   sweepDistancePass(dist, nearest, w, h, false);
-  const ctx: OutlineCtx = {
-    canvas,
-    layer,
-    owner,
-    cache: { strength: layer.strength, oklch: new Map(), selOut: new Map(), rim: new Map() },
-    thickness:
-      (layer.strength === 1 ? 1.15 : layer.strength === 2 ? 1.65 : 2.35) + (w >= 128 ? 0.6 : 0),
-    darkRgb:
-      layer.strength === 1 ? [58, 53, 68] : layer.strength === 2 ? [50, 46, 60] : [44, 41, 54],
+  const cache: OutlineColorCache = {
+    strength: layer.strength,
+    oklch: new Map(),
+    selOut: new Map(),
+    rim: new Map(),
   };
-  forEachBounds([0, 0, w, h], w, (x, y, i) =>
-    applyOutlineCell(ctx, x, y, i, dist[i]!, nearest[i]!),
-  );
-  if (layer.inner_rim && canvas.stage === 'final') applySmoothInnerRim(canvas, owner, ctx.cache);
+  const thickness =
+    (layer.strength === 1 ? 1.15 : layer.strength === 2 ? 1.65 : 2.35) + (w >= 128 ? 0.6 : 0);
+  const darkRgb: RgbTriple =
+    layer.strength === 1 ? [58, 53, 68] : layer.strength === 2 ? [50, 46, 60] : [44, 41, 54];
+  forEachBounds([0, 0, w, h], w, (x, y, i) => {
+    const d = dist[i]!;
+    const srcIdx = nearest[i]!;
+    if (d <= 0 || d > thickness + 0.85 || srcIdx < 0) return;
+    const cov = clamp01(thickness + 0.35 - (d - (rgba[i * 4 + 3]! / 255) * 0.45));
+    if (cov <= 0.01) return;
+    if (canvas.telemetry) {
+      canvas.telemetry.outlinePixels += 1;
+      canvas.telemetry.cells[i] ??= null;
+    }
+    const so = srcIdx * 4;
+    const sx = srcIdx % w;
+    const [or, og, ob] =
+      canvas.stage === 'silhouette'
+        ? SILHOUETTE_RGB
+        : layer.mode === 'dark'
+          ? darkRgb
+          : getCachedSelOutRgb(
+              cache,
+              rgba[so]!,
+              rgba[so + 1]!,
+              rgba[so + 2]!,
+              x < sx || y < (srcIdx - sx) / w,
+            );
+    blendPixelUnder(rgba, i, or, og, ob, cov);
+    if (canvas.evidence) canvas.evidence[i] ??= owner;
+    else if (canvas.baseTones && canvas.baseTones[i] === -2) canvas.baseTones[i] = -1;
+  });
+  if (layer.inner_rim && canvas.stage === 'final') applySmoothInnerRim(canvas, owner, cache);
 };
 
 // --- Shape bounding boxes ---
@@ -1075,15 +1009,6 @@ const pointRangeBounds = (
   }
   return rawBox(minX - pad, minY - pad, maxX + pad, maxY + pad, w, h);
 };
-
-const segmentPad = (
-  s: Extract<ShapeSpec, { readonly kind: 'capsule' | 'line' | 'blade' }>,
-): number =>
-  s.kind === 'capsule'
-    ? Math.max(s.radius, s.r2 ?? s.radius) + 3
-    : s.kind === 'line'
-      ? s.thickness * 0.5 + 3
-      : Math.max(s.base_width, s.tip_width) * 0.5 + Math.abs(s.belly) + Math.abs(s.curve) + 4;
 
 const rawShapeBounds = (shape: ShapeSpec, w: number, h: number): Bounds => {
   const centered = (cx: number, cy: number, rx: number, ry: number) =>
@@ -1116,12 +1041,21 @@ const rawShapeBounds = (shape: ShapeSpec, w: number, h: number): Bounds => {
     return centered(shape.cx, shape.cy, r, r);
   }
   if (shape.kind === 'capsule' || shape.kind === 'line' || shape.kind === 'blade') {
+    const pad =
+      shape.kind === 'capsule'
+        ? Math.max(shape.radius, shape.r2 ?? shape.radius) + 3
+        : shape.kind === 'line'
+          ? shape.thickness * 0.5 + 3
+          : Math.max(shape.base_width, shape.tip_width) * 0.5 +
+            Math.abs(shape.belly) +
+            Math.abs(shape.curve) +
+            4;
     return pointRangeBounds(
       [
         [shape.x1, shape.y1],
         [shape.x2, shape.y2],
       ],
-      segmentPad(shape),
+      pad,
       w,
       h,
     );
@@ -1397,13 +1331,6 @@ interface CellSample {
   readonly usedPattern: boolean;
 }
 
-const readPrevBaseTone = (c: StageCanvas, idx: number): number | null =>
-  c.evidence
-    ? (c.evidence[idx]?.baseTone ?? null)
-    : c.baseTones && c.baseTones[idx]! >= 0
-      ? c.baseTones[idx]!
-      : null;
-
 const commitOverlayCell = (ctx: PaintSdfCtx, sample: CellSample, idx: number) => {
   const isCrack = ctx.pattern?.spec.kind === 'crack';
   let lastTone = -1;
@@ -1412,7 +1339,11 @@ const commitOverlayCell = (ctx: PaintSdfCtx, sample: CellSample, idx: number) =>
     const cellAlpha = ctx.alphas[i]!;
     if (cellAlpha <= 0) continue;
     const c = ctx.canvases[i]!;
-    const prev = readPrevBaseTone(c, idx);
+    const prev = c.evidence
+      ? (c.evidence[idx]?.baseTone ?? null)
+      : c.baseTones && c.baseTones[idx]! >= 0
+        ? c.baseTones[idx]!
+        : null;
     if (prev === 0 && !isCrack) continue;
     const base = clamp((prev ?? 2) + sample.pat.toneDelta, 0, 4);
     const tone = c.shadeOnly ? base : clamp(base + sample.rawGrainDelta, 0, 4);
@@ -1568,20 +1499,6 @@ const paintSdfRegion = (
   });
 };
 
-const overlapsPaint = (region: RasterizedSdf, receiver: Float32Array): boolean => {
-  const {
-    width,
-    sdf,
-    bounds: [left, top, right, bottom],
-  } = region;
-  for (let y = top; y < bottom; y += 1) {
-    for (let i = y * width + left; i < y * width + right; i += 1) {
-      if (sdf[i]! < 0 && receiver[4 * i + 3]! > 0) return true;
-    }
-  }
-  return false;
-};
-
 const shadeContact = (
   canvases: readonly StageCanvas[],
   region: RasterizedSdf,
@@ -1595,7 +1512,16 @@ const shadeContact = (
     bounds: [left, top, right, bottom],
   } = region;
   const receiver = canvases[0]!.rgba;
-  if (!overlapsPaint(region, receiver)) return;
+  let overlaps = false;
+  outer: for (let y = top; y < bottom; y += 1) {
+    for (let i = y * width + left; i < y * width + right; i += 1) {
+      if (sdf[i]! < 0 && receiver[4 * i + 3]! > 0) {
+        overlaps = true;
+        break outer;
+      }
+    }
+  }
+  if (!overlaps) return;
   const stepLen = Math.hypot(lx, ly);
   const shaded = canvases.filter((c) => c.stage !== 'silhouette');
   const win = clampBounds(left - 3, top - 3, right + 3, bottom + 3, width, height);
@@ -1661,64 +1587,6 @@ const rasterizeShapeOrPart = (
   );
 };
 
-const eraseCell = (c: StageCanvas, i: number, cov: number): void => {
-  if (cov <= 1e-3) return;
-  const o = i * 4;
-  if (cov < 1) {
-    c.rgba[o + 3] *= 1 - cov;
-    return;
-  }
-  writeRgba(c.rgba, o, 0, 0, 0, 0);
-  if (c.telemetry) c.telemetry.cells[i] = undefined;
-  if (c.evidence) c.evidence[i] = null;
-  else if (c.baseTones) c.baseTones[i] = -2;
-};
-
-const applyEraseLayer = (
-  geo: GeometryState,
-  canvases: readonly StageCanvas[],
-  layer: Extract<SpriteLayer, { readonly op: 'erase' }>,
-  clipField: Float32Array | null,
-): void => {
-  const region = rasterizeSdfLayer(
-    geo,
-    (px, py) => evalShapeSdf(layer.shape, px, py, geo.width, geo.height, layer.mirror),
-    shapeBounds(layer.shape, geo.width, geo.height, layer.mirror),
-    { clipField, inset: layer.inset },
-  );
-  for (const c of canvases)
-    forEachBounds(region.bounds, c.width, (_x, _y, i) => eraseCell(c, i, region.coverage[i]!));
-};
-
-const applyFillOrPatternLayer = (
-  geo: GeometryState,
-  canvases: readonly StageCanvas[],
-  layer: Extract<SpriteLayer, { readonly op: 'fill' | 'pattern' }>,
-  clipField: Float32Array | null,
-  retainSdf: boolean,
-  owner: SpritePixelEvidence,
-  pattern: PreparedPattern | undefined,
-): void => {
-  const isPattern = layer.op === 'pattern';
-  const region = rasterizeFullCanvasSdf(
-    geo,
-    clipField,
-    isPattern ? (layer.inset ?? 0) : 0,
-    !isPattern && retainSdf,
-  );
-  if (!isPattern && retainSdf) geo.layerSdfs.set(layer.id, region.sdf);
-  paintSdfRegion(canvases, region, {
-    materialId: layer.material,
-    shade: FLAT_SHADE,
-    grain: isPattern ? DISABLED_GRAIN : layer.grain,
-    pattern,
-    owner,
-    overlayOnly: isPattern,
-    layerAlpha: layer.alpha,
-    clip: isPattern ? layer.clip : undefined,
-  });
-};
-
 const applyPaintLayer = (
   geo: GeometryState,
   canvases: readonly StageCanvas[],
@@ -1738,7 +1606,24 @@ const applyPaintLayer = (
     : undefined;
   const retainSdf = (geo.lastClipConsumer.get(layer.id) ?? -1) > idx;
   if (layer.op === 'fill' || layer.op === 'pattern') {
-    applyFillOrPatternLayer(geo, canvases, layer, clipField, retainSdf, owner, pattern);
+    const isPattern = layer.op === 'pattern';
+    const region = rasterizeFullCanvasSdf(
+      geo,
+      clipField,
+      isPattern ? (layer.inset ?? 0) : 0,
+      !isPattern && retainSdf,
+    );
+    if (!isPattern && retainSdf) geo.layerSdfs.set(layer.id, region.sdf);
+    paintSdfRegion(canvases, region, {
+      materialId: layer.material,
+      shade: FLAT_SHADE,
+      grain: isPattern ? DISABLED_GRAIN : layer.grain,
+      pattern,
+      owner,
+      overlayOnly: isPattern,
+      layerAlpha: layer.alpha,
+      clip: isPattern ? layer.clip : undefined,
+    });
     return;
   }
   const region = rasterizeShapeOrPart(geo, layer, clipField, retainSdf);
@@ -1786,8 +1671,31 @@ const applyLayer = (
   }
   const clipTo = layer.op === 'fill' ? undefined : layer.clip_to;
   const clipField = clipTo ? (geo.layerSdfs.get(clipTo) ?? null) : null;
-  if (layer.op === 'erase') applyEraseLayer(geo, canvases, layer, clipField);
-  else applyPaintLayer(geo, canvases, layer, idx, clipField, owner);
+  if (layer.op === 'erase') {
+    const region = rasterizeSdfLayer(
+      geo,
+      (px, py) => evalShapeSdf(layer.shape, px, py, geo.width, geo.height, layer.mirror),
+      shapeBounds(layer.shape, geo.width, geo.height, layer.mirror),
+      { clipField, inset: layer.inset },
+    );
+    for (const c of canvases) {
+      forEachBounds(region.bounds, c.width, (_x, _y, i) => {
+        const cov = region.coverage[i]!;
+        if (cov <= 1e-3) return;
+        const o = i * 4;
+        if (cov < 1) {
+          c.rgba[o + 3] *= 1 - cov;
+          return;
+        }
+        writeRgba(c.rgba, o, 0, 0, 0, 0);
+        if (c.telemetry) c.telemetry.cells[i] = undefined;
+        if (c.evidence) c.evidence[i] = null;
+        else if (c.baseTones) c.baseTones[i] = -2;
+      });
+    }
+  } else {
+    applyPaintLayer(geo, canvases, layer, idx, clipField, owner);
+  }
   if (clipTo && geo.lastClipConsumer.get(clipTo) === idx) geo.layerSdfs.delete(clipTo);
 };
 
