@@ -38,7 +38,7 @@ const writeSlot = (
   slotIdx: number,
   source: AtlasSource,
   xMap: Int32Array,
-  props: { readonly roughness?: number; readonly metallic?: number; readonly height?: number },
+  props: { readonly roughness?: number; readonly metallic?: number },
   baseRgba: Uint8Array,
   mrRgba: Uint8Array,
   normRgba: Uint8Array,
@@ -47,8 +47,6 @@ const writeSlot = (
   const { size: n, rgba, ao, roughness, height } = surface;
   const tx = (slotIdx % spec.cols) * spec.slotPx;
   const ty = Math.floor(slotIdx / spec.cols) * spec.slotPx;
-  const strength = props.height ?? 1;
-  const isUnit = strength === 1;
   const roughByte =
     props.roughness === undefined
       ? undefined
@@ -69,14 +67,10 @@ const writeSlot = (
       mrRgba[dst] = Math.round(clamp01(ao[p]!) * 255);
       mrRgba[dst + 1] = roughByte ?? Math.round(Math.max(0.04, Math.min(1, roughness[p]!)) * 255);
       mrRgba[dst + 2] = metallicByte;
-      mrRgba[dst + 3] = Math.round(clamp01(height[p]! * heightScale * strength) * 255);
-      const x = normals[p3]! * strength;
-      const y = normals[p3 + 1]! * strength;
-      const z = normals[p3 + 2]!;
-      const len = isUnit ? 1 : Math.hypot(x, y, z);
-      normRgba[dst] = packUnit(x / len);
-      normRgba[dst + 1] = packUnit(y / len);
-      normRgba[dst + 2] = packUnit(z / len);
+      mrRgba[dst + 3] = Math.round(clamp01(height[p]! * heightScale) * 255);
+      normRgba[dst] = packUnit(normals[p3]!);
+      normRgba[dst + 1] = packUnit(normals[p3 + 1]!);
+      normRgba[dst + 2] = packUnit(normals[p3 + 2]!);
       normRgba[dst + 3] = 255;
     }
   }
@@ -97,10 +91,11 @@ export const packSurfaceAtlas = (
   const mrRgba = new Uint8Array(byteLen);
   const normRgba = new Uint8Array(byteLen);
   records.forEach(({ recipe, value }, i) => {
-    const tile = `${recipe.file}#${recipe.id}`;
+    const strength = 'shape' in recipe.value ? 1 : (value.height ?? 1);
+    const tile = `${recipe.file}#${recipe.id}\u0000${strength}`;
     let source = sources.get(tile);
     if (!source) {
-      const surface = bakeSurfaceTexture(recipe.value, blocks.tilePx, blocks);
+      const surface = bakeSurfaceTexture(recipe.value, blocks.tilePx, blocks, strength);
       surfaces.set(tile, surface);
       source = {
         surface,

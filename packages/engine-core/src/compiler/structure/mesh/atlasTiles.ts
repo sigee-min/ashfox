@@ -156,12 +156,11 @@ const bakeStructureTile = (
 ): StructureProceduralSurface => {
   const size = blocks.tilePx;
   const { recipe, value } = surfaceOf(catalog, tileId);
-  const tile = bakeSurfaceTexture(recipe.value, size, blocks);
+  const tile = bakeSurfaceTexture(recipe.value, size, blocks, value.height);
   const { rgba, height, roughness } = tile;
   const alphaMask = new Uint8Array(size * size);
   for (let i = 0; i < height.length; i++) {
     alphaMask[i] = rgba[4 * i + 3]! > 0 ? 1 : 0;
-    height[i] = height[i]! * (value.height ?? 1);
   }
   if (value.roughness !== undefined) roughness.fill(value.roughness);
   const normals = tileSurfaceNormals(
@@ -177,7 +176,7 @@ const bakeStructureTile = (
     alphaMask,
     normals,
     ao: tile.ao,
-    reliefDepthM: tile.reliefDepthM,
+    reliefDepthM: recipe.value.relief,
     metallic: new Float32Array(height.length).fill(value.metallic ?? recipe.value.metallic),
   };
 };

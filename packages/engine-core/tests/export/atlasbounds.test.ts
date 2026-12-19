@@ -4,8 +4,11 @@ import { POM_BOUNDS_ATTRIBUTE, POM_BOUNDS_LAYOUT } from '../../../library/sdk/sp
 import { WORLD_WATER_TUNING } from '../../../library/sdk/spec/water';
 import { bindWorldRootPom } from '../../../library/sdk/three/adapters/v185';
 import { buildStructureGlbBytes, compileStructureUnits, parseStructureSource } from '../../src';
+import { cachedStructureTile } from '../../src/compiler/structure/mesh/atlasTiles';
 import { decodePngBytesRgba } from '../../src/audit/raster/pngDecode';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
+import { packSurfaceAtlas } from '../../src/export/targets/gltf/world/worldAtlasCustom';
+import { DEFAULT_ASHFOX_SETTINGS } from '../../src/settings';
 import { bakeProceduralSurface } from '../../src/textures/procedural/noise';
 import { bakeSurfaceTexture } from '../../src/textures/surface/kernel';
 import { tileSurfaceNormals, type TileSurface } from '../../src/textures/surface/normals';
@@ -395,6 +398,134 @@ const makeTestTile = (size: number, height: Float32Array, normals?: Float32Array
     }
   }
   assert.ok(minBrickR >= 0.58, `bricks atlas roughness dropped to ${minBrickR}`);
+
+  // Paired effective-relief contract: shared recipe bindings with zero/fractional/full/omitted height.
+  {
+    const base = testSurfaceCatalog.surfaces.find((e) => e.recipe.id === 'grass_top_texture');
+    assert.ok(base && !('shape' in base.recipe.value));
+    const recipe = base.recipe.value;
+    const recipeSnapshot = structuredClone(recipe);
+    const tilePx = 128 as const;
+    const blocks = { ...DEFAULT_ASHFOX_SETTINGS.blocks, tilePx };
+    const packUnit = (v: number) => Math.round((v * 0.5 + 0.5) * 255);
+    const withHeight = (h: number | undefined, tile: string) => ({
+      ...base,
+      id: `${base.id}_${h ?? 'omitted'}`,
+      value: { ...base.value, tiles: [tile], height: h },
+    });
+    const cases = [
+      { label: 'zero', height: 0 as number | undefined },
+      { label: 'half', height: 0.5 as number | undefined },
+      { label: 'full', height: 1 as number | undefined },
+      { label: 'omitted', height: undefined as number | undefined },
+    ] as const;
+    const records = cases.map((c) => withHeight(c.height, `grass_ao_${c.label}`));
+    const refs = cases.map(({ height }) => {
+      const eff = recipe.relief * (height ?? 1);
+      const surface = bakeProceduralSurface(
+        tilePx,
+        recipe.metallic,
+        'surface',
+        eff,
+        surfaceSampler(recipe, blocks),
+      );
+      const normals = tileSurfaceNormals('r', new Map([['r', surface]]));
+      return { surface, normals };
+    });
+    const catalog = {
+      ...testSurfaceCatalog,
+      surfaces: [...testSurfaceCatalog.surfaces, ...records],
+    };
+    for (let i = 0; i < cases.length; i++) {
+      const tile = cachedStructureTile(catalog, records[i]!.value.tiles[0]!, blocks);
+      const ref = refs[i]!;
+      assert.equal(tile.reliefDepthM, recipe.relief);
+      assert.deepEqual(tile.rgba, ref.surface.rgba);
+      assert.deepEqual(tile.height, ref.surface.height);
+      assert.deepEqual(tile.ao, ref.surface.ao);
+      assert.deepEqual(tile.roughness, ref.surface.roughness);
+      assert.deepEqual(tile.normals, ref.normals);
+    }
+    const zeroTile = cachedStructureTile(catalog, records[0]!.value.tiles[0]!, blocks);
+    const halfTile = cachedStructureTile(catalog, records[1]!.value.tiles[0]!, blocks);
+    const fullTile = cachedStructureTile(catalog, records[2]!.value.tiles[0]!, blocks);
+    const omitTile = cachedStructureTile(catalog, records[3]!.value.tiles[0]!, blocks);
+    const minOf = (a: ArrayLike<number>) => {
+      let m = Infinity;
+      for (let i = 0; i < a.length; i++) if (a[i]! < m) m = a[i]!;
+      return m;
+    };
+    const maxOf = (a: ArrayLike<number>) => {
+      let m = -Infinity;
+      for (let i = 0; i < a.length; i++) if (a[i]! > m) m = a[i]!;
+      return m;
+    };
+    assert.equal(minOf(zeroTile.ao), 1);
+    assert.equal(maxOf(zeroTile.height), 0);
+    const minHalfAo = minOf(halfTile.ao);
+    const minFullAo = minOf(fullTile.ao);
+    assert.ok(minHalfAo > minFullAo + 0.05 && minHalfAo < 1);
+    assert.deepEqual(fullTile.ao, omitTile.ao);
+    assert.deepEqual(fullTile.height, omitTile.height);
+    assert.deepEqual(fullTile.normals, omitTile.normals);
+    assert.deepEqual(fullTile.rgba, omitTile.rgba);
+    assert.deepEqual(fullTile.roughness, omitTile.roughness);
+    assert.deepEqual(fullTile.metallic, omitTile.metallic);
+
+    const spec = terrainAtlasSpec(tilePx, records.length);
+    const checkAtlasOrder = (order: readonly number[]) => {
+      const atlas = packSurfaceAtlas(
+        order.map((idx) => records[idx]!),
+        { blocks: { tilePx } },
+      );
+      const basePng = decodePngBytesRgba(atlas.baseColorPng.bytes)!;
+      const mrPng = decodePngBytesRgba(atlas.metallicRoughnessPng.bytes)!;
+      const normPng = decodePngBytesRgba(atlas.normalPng.bytes)!;
+      const invRelief = 1 / recipe.relief;
+      for (let slot = 0; slot < order.length; slot++) {
+        const ref = refs[order[slot]!]!;
+        const tx = (slot % spec.cols) * spec.slotPx;
+        const ty = Math.floor(slot / spec.cols) * spec.slotPx;
+        for (let y = 0; y < tilePx; y++) {
+          for (let x = 0; x < tilePx; x++) {
+            const p = y * tilePx + x;
+            const d = ((ty + spec.gutterPx + y) * mrPng.width + tx + spec.gutterPx + x) * 4;
+            assert.equal(basePng.rgba[d], ref.surface.rgba[p * 4]);
+            assert.equal(basePng.rgba[d + 1], ref.surface.rgba[p * 4 + 1]);
+            assert.equal(basePng.rgba[d + 2], ref.surface.rgba[p * 4 + 2]);
+            assert.equal(mrPng.rgba[d], Math.round(ref.surface.ao[p]! * 255));
+            assert.equal(
+              mrPng.rgba[d + 1],
+              Math.round(Math.max(0.04, Math.min(1, ref.surface.roughness[p]!)) * 255),
+            );
+            assert.equal(mrPng.rgba[d + 2], Math.round(recipe.metallic * 255));
+            assert.equal(mrPng.rgba[d + 3], Math.round(ref.surface.height[p]! * invRelief * 255));
+            assert.equal(normPng.rgba[d], packUnit(ref.normals[p * 3]!));
+            assert.equal(normPng.rgba[d + 1], packUnit(ref.normals[p * 3 + 1]!));
+            assert.equal(normPng.rgba[d + 2], packUnit(ref.normals[p * 3 + 2]!));
+            assert.equal(normPng.rgba[d + 3], 255);
+          }
+        }
+      }
+      // Verify neutral AO/height/normal on the zero slot and reversed order independence.
+      const zSlot = order.indexOf(0);
+      const zx = (zSlot % spec.cols) * spec.slotPx;
+      const zy = Math.floor(zSlot / spec.cols) * spec.slotPx;
+      for (let sy = 0; sy < spec.slotPx; sy++) {
+        for (let sx = 0; sx < spec.slotPx; sx++) {
+          const d = ((zy + sy) * mrPng.width + zx + sx) * 4;
+          assert.equal(mrPng.rgba[d], 255);
+          assert.equal(mrPng.rgba[d + 3], 0);
+          assert.equal(normPng.rgba[d], 128);
+          assert.equal(normPng.rgba[d + 1], 128);
+          assert.equal(normPng.rgba[d + 2], 255);
+        }
+      }
+    };
+    checkAtlasOrder([0, 1, 2, 3]);
+    checkAtlasOrder([3, 2, 1, 0]);
+    assert.deepEqual(recipe, recipeSnapshot);
+  }
 }
 
 registerTest(
