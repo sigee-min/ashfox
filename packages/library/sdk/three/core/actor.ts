@@ -57,7 +57,7 @@ export function createActorInstance(
 ): AshfoxActor {
   const { services, getManifest, baseUrl, spawnChild, onDispose } = ctx;
   const root = instance.root;
-  const soundOwner = {};
+  let cueOwner = {};
   let lod = buildLodGroup(root);
   let anchors = collectAnchors(root, hooks);
   let hostRig: AshfoxRigMeta | undefined = readAshfoxRigMeta(root, asset.rig);
@@ -94,11 +94,11 @@ export function createActorInstance(
     const anchorObj =
       (cue.anchor && Object.hasOwn(anchors, cue.anchor) ? anchors[cue.anchor] : undefined) ?? root;
     if (cue.kind === 'vfx') {
-      void services.spawnVfx(cue.name, anchorObj, soundOwner);
+      void services.spawnVfx(cue.name, anchorObj, cueOwner);
       return;
     }
     if (cue.kind === 'sound') {
-      void services.playSound(cue.name, anchorObj, soundOwner);
+      void services.playSound(cue.name, anchorObj, cueOwner);
       return;
     }
     anchorObj.updateWorldMatrix(true, false);
@@ -306,9 +306,8 @@ export function createActorInstance(
         if (m) obj.visible = m[1] === nextState;
       });
       if (nextState !== 'intact') {
-        if (targetMeta?.breakVfx) void services.spawnVfx(targetMeta.breakVfx, root, soundOwner);
-        if (targetMeta?.breakSound)
-          void services.playSound(targetMeta.breakSound, root, soundOwner);
+        if (targetMeta?.breakVfx) void services.spawnVfx(targetMeta.breakVfx, root, cueOwner);
+        if (targetMeta?.breakSound) void services.playSound(targetMeta.breakSound, root, cueOwner);
       }
       emitCue({
         kind: 'event',
@@ -436,8 +435,8 @@ export function createActorInstance(
       deathTimer = 0;
       deathBaseY = root.position.y;
       despawnDone = false;
-      services.retireSounds(soundOwner);
-      services.retireVfx(soundOwner);
+      services.retireOwner(cueOwner);
+      cueOwner = {};
       const clip =
         (clipName ? activeClips.find((c) => c.name === clipName) : undefined) ??
         activeClips.find((c) => ASHFOX_DEATH_CLIP_RE.test(c.name));
@@ -538,8 +537,7 @@ export function createActorInstance(
       equipped.clear();
       activeAction?.stop();
       mixer.stopAllAction();
-      services.retireSounds(soundOwner);
-      services.retireVfx(soundOwner);
+      services.retireOwner(cueOwner);
       disposeClonedSkeletons(root);
       services.templates.release(activeTemplate);
       root.removeFromParent();

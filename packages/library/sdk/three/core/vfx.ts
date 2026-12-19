@@ -135,10 +135,10 @@ function createVfxService(
   opts: AshfoxRuntimeOptions,
   getManifest: () => Promise<AshfoxManifest>,
   templates: AshfoxTemplateCache,
+  live: (owner: object | null) => boolean,
 ) {
   const vfxPool = new Map<string, VfxInstance[]>();
   const activeVfx: VfxInstance[] = [];
-  let disposed = false;
   let generation = 0;
   const releaseVfxInst = (inst: VfxInstance): void => {
     inst.effect.dispose();
@@ -203,6 +203,7 @@ function createVfxService(
     inst.effect.detach();
     inst.root.visible = false;
     inst.root.removeFromParent();
+    inst.owner = null;
     const last = activeVfx.pop()!;
     if (last !== inst) activeVfx[index] = last;
     if (inst.generation !== generation) {
@@ -224,12 +225,13 @@ function createVfxService(
   ): Promise<AshfoxVfxHandle | null> => {
     try {
       const manifest = await getManifest();
+      if (!live(owner)) return null;
       const asset = resolveVfx(manifest, id);
       if (!asset) return null;
       const inst =
         vfxPool.get(id)?.pop() ??
         (await createInstance(id, asset, manifest.baseUrl ?? opts.manifestUrl));
-      if (disposed) {
+      if (!live(owner)) {
         releaseVfxInst(inst);
         return null;
       }
@@ -252,7 +254,7 @@ function createVfxService(
         },
       };
     } catch (err) {
-      if (!disposed) {
+      if (live(owner)) {
         reportDiagnostic(opts, {
           code: 'vfx.load_failed',
           assetId: id,
@@ -276,8 +278,10 @@ function createVfxService(
         inst.effect.pose(inst.elapsed % inst.duration);
       }
     },
-    retireOwner: (owner: object): void => {
-      for (const inst of activeVfx) if (inst.owner === owner) inst.stopped = true;
+    retire: (owner: object): void => {
+      for (let i = activeVfx.length - 1; i >= 0; i -= 1) {
+        if (activeVfx[i]!.owner === owner) retire(i);
+      }
     },
     invalidate: (): void => {
       generation += 1;
@@ -285,7 +289,6 @@ function createVfxService(
       vfxPool.clear();
     },
     dispose: (): void => {
-      disposed = true;
       for (const inst of activeVfx) {
         inst.root.removeFromParent();
         releaseVfxInst(inst);
@@ -308,10 +311,9 @@ export type AshfoxServices = {
   templates: AshfoxTemplateCache;
   spawnVfx: VfxService['spawnVfx'];
   updateVfx: VfxService['updateVfx'];
-  retireVfx: VfxService['retireOwner'];
+  retireOwner: (owner: object) => void;
   ambience: SoundService['ambience'];
   playSound: SoundService['play'];
-  retireSounds: SoundService['retire'];
   invalidateSounds: SoundService['invalidate'];
   invalidateVfx: VfxService['invalidate'];
   dispose: () => void;
@@ -323,21 +325,24 @@ export function createServices(
   templates: AshfoxTemplateCache,
   fetchFn: typeof fetch | undefined,
 ): AshfoxServices {
-  const vfx = createVfxService(opts, getManifest, templates);
   const sound = createSoundService(opts, getManifest, fetchFn);
+  const vfx = createVfxService(opts, getManifest, templates, sound.live);
   return {
     templates,
     spawnVfx: vfx.spawnVfx,
     updateVfx: vfx.updateVfx,
-    retireVfx: vfx.retireOwner,
+    retireOwner: (owner: object): void => {
+      if (!sound.live(owner)) return;
+      sound.retire(owner);
+      vfx.retire(owner);
+    },
     ambience: sound.ambience,
     playSound: sound.play,
-    retireSounds: sound.retire,
     invalidateSounds: sound.invalidate,
     invalidateVfx: vfx.invalidate,
     dispose: (): void => {
-      vfx.dispose();
       sound.dispose();
+      vfx.dispose();
       templates.dispose();
     },
     stats: (): AshfoxRuntimeStats => ({
