@@ -15,6 +15,7 @@ import type {
   StructureGrid,
 } from '../../compiler/structure/contract';
 import type { TreeHierarchy, TreeLimb } from '../../compiler/structure/tree/limbSample';
+import { failedGateDeductions } from '../contract';
 import { computeMeshAndSemanticRatios } from './craftScore';
 
 /**
@@ -507,18 +508,6 @@ const pillarDeductions = (
       })),
   );
 
-const gateDeductions = (gates: readonly StructureAuditGate[]): readonly StructureAuditDeduction[] =>
-  gates
-    .filter((g) => !g.passed)
-    .map((g) => ({
-      metricId: `gate.${g.id}`,
-      pillar: 'gate' as const,
-      lostPoints: 100,
-      summary: g.message,
-      targets: g.targets,
-      fix: g.fix,
-    }));
-
 /** Evaluates the `tree` structure profile (6 tree hard gates + tapered geometry anatomy/craft pillars). */
 export const evaluateTreeStructureQuality = (
   grid: StructureGrid,
@@ -542,7 +531,7 @@ export const evaluateTreeStructureQuality = (
     grade: gradeForAudit(allGatesPass, score, passed, DEFAULT_AUDIT_THRESHOLD),
     hardGates: gates,
     pillars,
-    topDeductions: rankTopAuditDeductions(gateDeductions(gates), pillarDeductions(pillars)),
+    topDeductions: rankTopAuditDeductions(failedGateDeductions(gates), pillarDeductions(pillars)),
     metrics: {
       blockCount: report.partCount,
       interiorCells: 0,

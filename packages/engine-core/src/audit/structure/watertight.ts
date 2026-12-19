@@ -1,21 +1,14 @@
 import type { CardinalFacing } from '../../project/structure/contract';
 import type { AuditSuggestedFix } from '../contract';
 import type { StructureGrid } from '../../compiler/structure/contract';
-import { classifyRoomCell } from '../../compiler/structure/spatial';
-import type { PaletteStateMeta, StairInfo } from './paletteMeta';
+import { classifyRoomCell, DIRS4, OPPOSITE, OUTWARD } from '../../compiler/structure/spatial';
+import { voxelMetaAt, type PaletteStateMeta, type StairInfo } from './paletteMeta';
 
 export interface WatertightResult {
   readonly leakCount: number;
   readonly leakTargets: readonly string[];
   readonly suggestedFix?: AuditSuggestedFix;
 }
-
-const DIRS: Readonly<Record<CardinalFacing, readonly [number, number]>> = {
-  north: [0, -1],
-  south: [0, 1],
-  east: [1, 0],
-  west: [-1, 0],
-};
 
 const TURN_LEFT: Readonly<Record<CardinalFacing, CardinalFacing>> = {
   north: 'west',
@@ -31,32 +24,13 @@ const TURN_RIGHT: Readonly<Record<CardinalFacing, CardinalFacing>> = {
   west: 'north',
 };
 
-const OPPOSITE: Readonly<Record<CardinalFacing, CardinalFacing>> = {
-  north: 'south',
-  south: 'north',
-  east: 'west',
-  west: 'east',
-};
-
-const CARDINAL_STEPS: readonly [number, number][] = [
-  [1, 0],
-  [-1, 0],
-  [0, 1],
-  [0, -1],
-];
-
 const stairAt = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
   x: number,
   y: number,
   z: number,
-): StairInfo | null => {
-  const [w, h, d] = grid.size;
-  if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return null;
-  const idx = grid.voxels[(y * d + z) * w + x]!;
-  return idx > 0 ? paletteMeta[idx]!.stairInfo : null;
-};
+): StairInfo | null => voxelMetaAt(grid, paletteMeta, x, y, z)?.stairInfo ?? null;
 
 const isSolidAt = (
   grid: StructureGrid,
@@ -64,12 +38,7 @@ const isSolidAt = (
   x: number,
   y: number,
   z: number,
-): boolean => {
-  const [w, h, d] = grid.size;
-  if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return false;
-  const st = grid.voxels[(y * d + z) * w + x]!;
-  return st > 0 && paletteMeta[st]!.descriptor.solidOpaque;
-};
+): boolean => voxelMetaAt(grid, paletteMeta, x, y, z)?.descriptor.solidOpaque ?? false;
 
 const hasAdjacentOrthogonalStair = (
   grid: StructureGrid,
@@ -81,7 +50,7 @@ const hasAdjacentOrthogonalStair = (
 ): boolean => {
   const left = TURN_LEFT[facing];
   const right = TURN_RIGHT[facing];
-  for (const [dx, dz] of CARDINAL_STEPS) {
+  for (const [dx, dz] of DIRS4) {
     const nb =
       stairAt(grid, paletteMeta, x + dx, y, z + dz) ??
       stairAt(grid, paletteMeta, x + dx, y + 1, z + dz);
@@ -126,13 +95,13 @@ const hasUnmiteredValley = (
   info: StairInfo,
 ): boolean => {
   if (info.half !== 'bottom' || info.shape !== 'straight') return false;
-  const [fx, fz] = DIRS[OPPOSITE[info.facing]];
+  const [fx, fz] = OUTWARD[OPPOSITE[info.facing]];
   const front = stairAt(grid, paletteMeta, x + fx, y, z + fz);
   if (!front || front.half !== 'bottom') return false;
   const left = TURN_LEFT[info.facing];
   const right = TURN_RIGHT[info.facing];
   if (front.facing !== left && front.facing !== right) return false;
-  const [sx, sz] = DIRS[front.facing];
+  const [sx, sz] = OUTWARD[front.facing];
   const side = stairAt(grid, paletteMeta, x + sx, y, z + sz);
   return !side || side.half !== 'bottom' || side.facing !== info.facing;
 };
@@ -145,7 +114,7 @@ const touchesOpenSkyAtY = (
   z: number,
 ): boolean => {
   const [w, _h, d] = grid.size;
-  for (const [dx, dz] of CARDINAL_STEPS) {
+  for (const [dx, dz] of DIRS4) {
     const nx = x + dx;
     const nz = z + dz;
     if (nx < 0 || nx >= w || nz < 0 || nz >= d) return true;
@@ -185,7 +154,7 @@ const hasUnbackedValleyPocket = (
   const [w, _h, d] = grid.size;
   const belowIdx = grid.voxels[((y - 1) * d + z) * w + x]!;
   const belowIsTopStair = belowIdx > 0 && paletteMeta[belowIdx]!.stairInfo?.half === 'top';
-  return CARDINAL_STEPS.some(([dx, dz]) =>
+  return DIRS4.some(([dx, dz]) =>
     isOpenPocketNeighbor(grid, topCoverY, x + dx, y, z + dz, belowIsTopStair),
   );
 };
@@ -249,7 +218,7 @@ const findOpenRidgePocketCoord = (
   if (isSolidAt(grid, paletteMeta, x, y - 1, z) && isSolidAt(grid, paletteMeta, x, y - 2, z)) {
     return null;
   }
-  for (const [dx, dz] of CARDINAL_STEPS) {
+  for (const [dx, dz] of DIRS4) {
     if (isOpenRidgePocketDir(grid, paletteMeta, topCoverY, x, y, z, dx, dz))
       return [x + dx, y, z + dz];
   }

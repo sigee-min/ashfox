@@ -1,3 +1,4 @@
+import type { StructureGrid } from '../../compiler/structure/contract';
 import type { GridState } from '../../compiler/structure/tiles';
 import { stateParts } from '../../project/structure/block';
 import type { CardinalFacing } from '../../project/structure/contract';
@@ -51,6 +52,20 @@ const isBarrierBlock = (
   if (isDoor || desc.shape === 'pane' || desc.shape === 'wall' || desc.shape === 'fence')
     return true;
   return !isPassable;
+};
+
+/** Returns decoded palette metadata for an in-bounds non-air voxel, or null. */
+export const voxelMetaAt = (
+  grid: StructureGrid,
+  paletteMeta: readonly PaletteStateMeta[],
+  x: number,
+  y: number,
+  z: number,
+): PaletteStateMeta | null => {
+  const [w, h, d] = grid.size;
+  if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return null;
+  const st = grid.voxels[(y * d + z) * w + x]!;
+  return st > 0 ? paletteMeta[st]! : null;
 };
 
 /** Pre-decodes every palette entry once so voxel passes stay O(1) per cell. */

@@ -1,17 +1,10 @@
+import { pointToSegDistSq2d } from './footprint';
+
 const pointSegDistSq = (
   p: readonly [number, number],
   a: readonly [number, number],
   b: readonly [number, number],
-): number => {
-  const vx = b[0] - a[0];
-  const vz = b[1] - a[1];
-  const len2 = vx * vx + vz * vz;
-  if (len2 <= 1e-8) return (p[0] - a[0]) ** 2 + (p[1] - a[1]) ** 2;
-  const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vz) / len2));
-  const dx = p[0] - (a[0] + vx * t);
-  const dz = p[1] - (a[1] + vz * t);
-  return dx * dx + dz * dz;
-};
+): number => pointToSegDistSq2d(p[0], p[1], a[0], a[1], b[0], b[1]);
 
 const markDouglasPeucker = (
   pts: readonly (readonly [number, number])[],

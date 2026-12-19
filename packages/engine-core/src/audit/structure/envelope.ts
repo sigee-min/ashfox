@@ -10,7 +10,7 @@ import {
   isEnclosedRoom,
   visitRoomPerimeter,
 } from '../../compiler/structure/spatial';
-import type { PaletteStateMeta } from './paletteMeta';
+import { voxelMetaAt, type PaletteStateMeta } from './paletteMeta';
 
 const isWallBarrierAt = (
   grid: StructureGrid,
@@ -18,12 +18,7 @@ const isWallBarrierAt = (
   x: number,
   y: number,
   z: number,
-): boolean => {
-  const [w, h, d] = grid.size;
-  if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return false;
-  const st = grid.voxels[(y * d + z) * w + x]!;
-  return st > 0 && paletteMeta[st]!.isWallBarrier;
-};
+): boolean => voxelMetaAt(grid, paletteMeta, x, y, z)?.isWallBarrier ?? false;
 
 const isCoveredByOpening = (
   openings: readonly StructureOpeningMeta[],

@@ -193,3 +193,26 @@ export const scoreStructureSpecs = <P extends string>(
   }
   return { score: round2(score), metrics, deductions };
 };
+
+export const failedGateDeductions = (
+  gates: readonly {
+    readonly id: string;
+    readonly passed: boolean;
+    readonly waivedReason?: string;
+    readonly message: string;
+    readonly targets: readonly string[];
+    readonly fix: string;
+    readonly suggestedFix?: AuditSuggestedFix;
+  }[],
+) =>
+  gates
+    .filter((g) => !g.passed && !g.waivedReason)
+    .map((g) => ({
+      metricId: `gate.${g.id}`,
+      pillar: 'gate' as const,
+      lostPoints: 100,
+      summary: g.message,
+      targets: g.targets,
+      fix: g.fix,
+      ...(g.suggestedFix ? { suggestedFix: g.suggestedFix } : {}),
+    }));

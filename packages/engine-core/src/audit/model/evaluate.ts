@@ -6,13 +6,13 @@ import {
 import { deepFreeze } from '../../immutable';
 import { jointBinding } from '../../model/joint';
 import type { AssetQualityProfile, CompiledModel } from '../../model/compiled';
-import type {
-  AuditDeduction,
-  AuditGateResult,
-  AuditModelInput,
-  AuditOptions,
-  AuditProfileSource,
-  AuditReport,
+import {
+  failedGateDeductions,
+  type AuditGateResult,
+  type AuditModelInput,
+  type AuditOptions,
+  type AuditProfileSource,
+  type AuditReport,
 } from '../contract';
 import { analyzeRasterStats } from '../raster/rasterStats';
 import { analyzeAnatomy } from './anatomy';
@@ -34,24 +34,6 @@ const resolveProfile = (
   if (scene.boneCount >= 3 && clipCount > 0) return { profile: 'creature', source: 'inferred' };
   if (scene.obbs.length >= 3) return { profile: 'prop', source: 'inferred' };
   return { profile: 'block', source: 'inferred' };
-};
-
-const buildTopDeductions = (
-  gates: readonly AuditGateResult[],
-  pillarDeductions: readonly AuditDeduction[],
-): readonly AuditDeduction[] => {
-  const gateDeductions: AuditDeduction[] = gates
-    .filter((g) => !g.passed && !g.waivedReason)
-    .map((g) => ({
-      metricId: `gate.${g.id}`,
-      pillar: 'gate' as const,
-      lostPoints: 100,
-      summary: g.message,
-      targets: g.targets,
-      fix: g.fix,
-      ...(g.suggestedFix ? { suggestedFix: g.suggestedFix } : {}),
-    }));
-  return rankTopAuditDeductions(gateDeductions, pillarDeductions);
 };
 
 const applyWaivers = (
@@ -110,7 +92,7 @@ export const evaluateAssetQuality = (
     grade: gradeForAudit(allGatesPassed, score, passed, threshold),
     hardGates,
     pillars: [form.pillar, texture.pillar, rig.pillar],
-    topDeductions: buildTopDeductions(hardGates, [
+    topDeductions: rankTopAuditDeductions(failedGateDeductions(hardGates), [
       ...form.deductions,
       ...texture.deductions,
       ...rig.deductions,

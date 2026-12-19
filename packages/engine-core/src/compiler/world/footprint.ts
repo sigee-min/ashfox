@@ -158,7 +158,7 @@ const aabbSegmentIntersects = (
 const distLocalPointToAabb = (lx: number, lz: number, hw: number, hd: number): number =>
   Math.hypot(Math.max(0, Math.abs(lx) - hw), Math.max(0, Math.abs(lz) - hd));
 
-const distPointToSeg = (
+export const pointToSegDistSq2d = (
   px: number,
   pz: number,
   ax: number,
@@ -170,8 +170,19 @@ const distPointToSeg = (
   const vz = bz - az;
   const len2 = vx * vx + vz * vz;
   const t = len2 > 1e-9 ? Math.max(0, Math.min(1, ((px - ax) * vx + (pz - az) * vz) / len2)) : 0;
-  return Math.hypot(px - (ax + vx * t), pz - (az + vz * t));
+  const dx = px - (ax + vx * t);
+  const dz = pz - (az + vz * t);
+  return dx * dx + dz * dz;
 };
+
+export const distPointToSeg = (
+  px: number,
+  pz: number,
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+): number => Math.sqrt(pointToSegDistSq2d(px, pz, ax, az, bx, bz));
 
 /** Exact Euclidean distance in metres from 2D segment `[a, b]` to oriented footprint `p` (0 if intersecting). */
 export const distSegmentToPlacementBox = (p: PlacementBox, a: Xz, b: Xz): number => {

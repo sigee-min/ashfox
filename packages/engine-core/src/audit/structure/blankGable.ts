@@ -1,7 +1,7 @@
 import { gableCellKey } from '../../compiler/structure/spatial';
 import type { CardinalFacing } from '../../project/structure/contract';
 import type { GableCellKey, StructureGrid } from '../../compiler/structure/contract';
-import type { PaletteStateMeta } from './paletteMeta';
+import { voxelMetaAt, type PaletteStateMeta } from './paletteMeta';
 
 interface GableWallDir {
   readonly dir: CardinalFacing;
@@ -23,11 +23,7 @@ const isRoofSlopeAt = (
   y: number,
   z: number,
 ): boolean => {
-  const [w, h, d] = grid.size;
-  if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return false;
-  const st = grid.voxels[(y * d + z) * w + x]!;
-  if (st <= 0) return false;
-  const shape = paletteMeta[st]!.descriptor.shape;
+  const shape = voxelMetaAt(grid, paletteMeta, x, y, z)?.descriptor.shape;
   return shape === 'stair' || shape === 'slab';
 };
 

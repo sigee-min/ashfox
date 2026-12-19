@@ -239,20 +239,26 @@ interface RasterSdfOpts {
   readonly gradientScale?: number;
 }
 
-interface PaintSdfCtx {
+interface PaintSdfOptions {
+  readonly materialId: string;
+  readonly shade: SpriteShade;
+  readonly grain: SpriteGrain;
+  readonly pattern: PreparedPattern | undefined;
+  readonly owner: SpritePixelEvidence;
+  readonly overlayOnly?: boolean;
+  readonly layerAlpha?: number;
+  readonly clip?: SpriteClip['clip'];
+  readonly partSpace?: PartShadeSpace;
+}
+
+interface PaintSdfCtx extends PaintSdfOptions {
   readonly canvases: readonly StageCanvas[];
   readonly width: number;
   readonly ramps: ReadonlyMap<string, RampLut>;
   readonly region: RasterizedSdf;
-  readonly materialId: string;
-  readonly shade: SpriteShade;
   readonly preparedLight: PreparedShadeLight | null;
-  readonly grain: SpriteGrain;
-  readonly pattern: PreparedPattern | undefined;
-  readonly owner: SpritePixelEvidence;
   readonly overlayOnly: boolean;
   readonly layerAlpha: number;
-  readonly clip: SpriteClip['clip'];
   readonly bx0: number;
   readonly by0: number;
   readonly bw: number;
@@ -1080,6 +1086,8 @@ const segmentPad = (
       : Math.max(s.base_width, s.tip_width) * 0.5 + Math.abs(s.belly) + Math.abs(s.curve) + 4;
 
 const rawShapeBounds = (shape: ShapeSpec, w: number, h: number): Bounds => {
+  const centered = (cx: number, cy: number, rx: number, ry: number) =>
+    rawBox(cx - rx, cy - ry, cx + rx, cy + ry, w, h);
   if (shape.kind === 'rect') {
     const pad = shape.rotation ? Math.max(shape.width, shape.height) * 0.5 + 4 : 3;
     return rawBox(
@@ -1093,26 +1101,19 @@ const rawShapeBounds = (shape: ShapeSpec, w: number, h: number): Bounds => {
   }
   if (shape.kind === 'ellipse') {
     const pad = (shape.rotation ? Math.max(shape.rx, shape.ry) : 0) + 3;
-    return rawBox(
-      shape.cx - shape.rx - pad,
-      shape.cy - shape.ry - pad,
-      shape.cx + shape.rx + pad,
-      shape.cy + shape.ry + pad,
-      w,
-      h,
-    );
+    return centered(shape.cx, shape.cy, shape.rx + pad, shape.ry + pad);
   }
   if (shape.kind === 'badge') {
     const [rx, ry] = badgeHalfExtents(shape, RETAINED_SDF_CUTOFF);
-    return rawBox(shape.cx - rx - 2, shape.cy - ry - 2, shape.cx + rx + 2, shape.cy + ry + 2, w, h);
+    return centered(shape.cx, shape.cy, rx + 2, ry + 2);
   }
   if (shape.kind === 'ring' || shape.kind === 'arc') {
     const r = shape.radius + shape.thickness * 0.5 + 3;
-    return rawBox(shape.cx - r, shape.cy - r, shape.cx + r, shape.cy + r, w, h);
+    return centered(shape.cx, shape.cy, r, r);
   }
   if (shape.kind === 'star') {
     const r = shape.outer_r + shape.roundness + 3;
-    return rawBox(shape.cx - r, shape.cy - r, shape.cx + r, shape.cy + r, w, h);
+    return centered(shape.cx, shape.cy, r, r);
   }
   if (shape.kind === 'capsule' || shape.kind === 'line' || shape.kind === 'blade') {
     return pointRangeBounds(
@@ -1528,18 +1529,6 @@ const evaluateCellSample = (
   };
 };
 
-interface PaintSdfOptions {
-  readonly materialId: string;
-  readonly shade: SpriteShade;
-  readonly grain: SpriteGrain;
-  readonly pattern: PreparedPattern | undefined;
-  readonly owner: SpritePixelEvidence;
-  readonly overlayOnly?: boolean;
-  readonly layerAlpha?: number;
-  readonly clip?: SpriteClip['clip'];
-  readonly partSpace?: PartShadeSpace;
-}
-
 const paintSdfRegion = (
   canvases: readonly StageCanvas[],
   region: RasterizedSdf,
@@ -1550,19 +1539,14 @@ const paintSdfRegion = (
   const overlayOnly = opts.overlayOnly ?? false;
   const preparedLight = overlayOnly ? null : prepareShadeLight(opts.shade, opts.partSpace);
   const ctx: PaintSdfCtx = {
+    ...opts,
     canvases,
     width: first.width,
     ramps: first.ramps,
     region,
-    materialId: opts.materialId,
-    shade: opts.shade,
     preparedLight,
-    grain: opts.grain,
-    pattern: opts.pattern,
-    owner: opts.owner,
     overlayOnly,
     layerAlpha: opts.layerAlpha ?? 1,
-    clip: opts.clip,
     bx0,
     by0,
     bw: Math.max(1, bx1 - bx0),

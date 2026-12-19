@@ -1,7 +1,6 @@
 import { forestTier } from '../../../../library/sdk/language/world';
 import type { Growth } from './growth';
 import { croppedLandUse, type LandUseView } from './landUseView';
-import { clamp01 } from '@ashfox/internal-contracts';
 import type {
   WorldCompiledLane,
   WorldCompiledSettlement,
@@ -11,6 +10,7 @@ import type {
 } from './contract';
 import { WORLD_LAND_USE_KINDS } from './contractWorldEnv';
 import {
+  distPointToSeg,
   distToPlacementBox,
   isPointInPlacement,
   placementBounds,
@@ -75,13 +75,8 @@ interface LandUseBuildInputs {
 
 type LanePoint = WorldCompiledLane['points'][number];
 
-export const laneSegmentDistance = (px: number, pz: number, a: LanePoint, b: LanePoint): number => {
-  const vx = b[0] - a[0];
-  const vz = b[2] - a[2];
-  const len2 = vx * vx + vz * vz;
-  const t = len2 > 0 ? clamp01(((px - a[0]) * vx + (pz - a[2]) * vz) / len2) : 0;
-  return Math.hypot(px - (a[0] + vx * t), pz - (a[2] + vz * t));
-};
+export const laneSegmentDistance = (px: number, pz: number, a: LanePoint, b: LanePoint): number =>
+  distPointToSeg(px, pz, a[0], a[2], b[0], b[2]);
 
 /**
  * Exact XZ distance in metres to a lane or road centreline, including its endpoints.
