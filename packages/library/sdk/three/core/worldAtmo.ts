@@ -28,6 +28,7 @@ import {
   computeWorldStageParams,
   evalPhysicalSkyHorizonBasis,
   resolveWorldAtmoStage,
+  type ResolvedWorldAtmoStage,
 } from './worldAtmoMath';
 import type {
   AshfoxWetnessUniforms,
@@ -933,11 +934,13 @@ export function createAshfoxWorldAtmosphere(
     if (worldRoot && attached) prepareMeshes(worldRoot);
   };
 
-  const applyStage = (plain: AshfoxWorldTimeStage, weatherMult = 1): void => {
+  const applyStage = (plain?: AshfoxWorldTimeStage, weatherMult = 1): ResolvedWorldAtmoStage => {
     const meta = readMeta();
     const resolved = resolveWorldAtmoStage(
-      { timeStages: [plain], defaultStage: meta?.worldState?.defaultStage ?? plain.stage },
-      plain.stage,
+      plain
+        ? { timeStages: [plain], defaultStage: meta?.worldState?.defaultStage ?? plain.stage }
+        : meta?.worldState,
+      plain?.stage,
       tuning,
       meta?.atmosphere,
     );
@@ -1070,6 +1073,7 @@ export function createAshfoxWorldAtmosphere(
     }
     if (attached && enabled && renderer) renderer.setClearColor(fog.color, 1);
     if (worldRoot) syncWorldFloraSunDir(worldRoot, sunDir);
+    return resolved;
   };
 
   const applyEnabled = (): void => {
@@ -1119,9 +1123,14 @@ export function createAshfoxWorldAtmosphere(
     }
   };
 
-  const commitStage = (plain: AshfoxWorldTimeStage, weatherMult: number, bake: boolean): void => {
-    applyStage(plain, weatherMult);
-    if (worldRoot && plain.stage) getWorldLighting(worldRoot)?.setStage(plain.stage);
+  const commitStage = (
+    plain: AshfoxWorldTimeStage | undefined,
+    weatherMult: number,
+    bake: boolean,
+  ): void => {
+    const resolved = applyStage(plain, weatherMult);
+    const lightingStage = plain ? plain.stage : resolved.stage;
+    if (worldRoot && lightingStage) getWorldLighting(worldRoot)?.setStage(lightingStage);
     for (const [mat, info] of variantStore.variants) {
       const src = info.source as THREE.MeshStandardMaterial;
       const dst = mat as THREE.MeshStandardMaterial;
@@ -1136,10 +1145,9 @@ export function createAshfoxWorldAtmosphere(
     attach(root, camera) {
       worldRoot = root;
       getWorldLighting(root)?.attachPointShadows(scene);
-      const meta = readMeta();
       fog = null;
       clearEnvBake(true);
-      applyStage(resolveWorldAtmoStage(meta?.worldState, undefined, tuning, meta?.atmosphere));
+      applyStage();
       if (camera) ensureCsm(camera);
       prepareMeshes(root);
       attached = true;
@@ -1207,12 +1215,7 @@ export function createAshfoxWorldAtmosphere(
     },
     resetStage() {
       if (!attached) return false;
-      const meta = readMeta();
-      commitStage(
-        resolveWorldAtmoStage(meta?.worldState, undefined, tuning, meta?.atmosphere),
-        1,
-        true,
-      );
+      commitStage(undefined, 1, true);
       return true;
     },
     rebake: () => {
