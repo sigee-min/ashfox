@@ -387,29 +387,6 @@ const resolveScatterQueries = (
 
 // --- World structures, stamps and planning ---
 
-const readWorldStructure = (
-  entryPath: string,
-  imp: AssetImport,
-  readSource: (path: string) => string | undefined,
-  units: Map<string, StructureSourceUnit> | undefined,
-) => {
-  let path: string;
-  try {
-    path = resolveStructureImportPath(entryPath, imp.path);
-  } catch {
-    return failWorldImport(entryPath, imp.span, 'relative .ashfox structure path', imp.path);
-  }
-  const source = readSource(path);
-  if (source === undefined) {
-    return failWorldImport(entryPath, imp.span, 'workspace structure source', imp.path);
-  }
-  const structure = readUnit(units, parseStructureSource, source, path);
-  if (structure.kind !== 'structure' || structure.size === null) {
-    return failWorldImport(entryPath, imp.span, 'structure with a declared size', imp.path);
-  }
-  return { path, structure };
-};
-
 const validateSurfaceBindings = (
   { surfaces, blocks }: StructureCatalog,
   biomes: ReadonlySet<string>,
@@ -476,27 +453,43 @@ export const resolveWorldStructures = (
   const trees: Partial<Record<TreeSpeciesId, readonly WorldTreeVariant[]>> = {};
   const naturalProps: Partial<Record<NaturalPropFamily, readonly WorldTreeVariant[]>> = {};
   for (const imp of unit.entryImports.filter((e) => e.kind === 'structure')) {
-    const { path, structure } = readWorldStructure(entryPath, imp, readSource, units);
+    let path: string;
+    try {
+      path = resolveStructureImportPath(entryPath, imp.path);
+    } catch {
+      return failWorldImport(entryPath, imp.span, 'relative .ashfox structure path', imp.path);
+    }
+    const source = readSource(path);
+    if (source === undefined) {
+      return failWorldImport(entryPath, imp.span, 'workspace structure source', imp.path);
+    }
+    const structure = readUnit(units, parseStructureSource, source, path);
+    if (structure.kind !== 'structure' || structure.size === null) {
+      return failWorldImport(entryPath, imp.span, 'structure with a declared size', imp.path);
+    }
     paths.add(path);
     const stampPolicy = catalog.building(structure.traits.tags).policy?.stamp;
     const isTree = stampPolicy === 'tree' || Object.hasOwn(catalog.growth.species, imp.alias);
     const isNatural = !isTree && Object.hasOwn(catalog.growth.families, imp.alias);
-    if (isTree || isNatural) {
-      const [entries, expectedStamp, label, targetMap, compile] = isTree
+    const stampGroup = isTree
+      ? ([
+          catalog.growth.species,
+          'tree',
+          'catalog species',
+          trees,
+          compileWorldTreeVariant,
+        ] as const)
+      : isNatural
         ? ([
-            catalog.growth.species,
-            'tree',
-            'catalog species',
-            trees,
-            compileWorldTreeVariant,
-          ] as const)
-        : ([
             catalog.growth.families,
             'prop',
             'natural family',
             naturalProps,
             compileWorldPropVariant,
-          ] as const);
+          ] as const)
+        : undefined;
+    if (stampGroup) {
+      const [entries, expectedStamp, label] = stampGroup;
       if (
         !Object.hasOwn(entries, imp.alias) ||
         stampPolicy !== expectedStamp ||
@@ -509,16 +502,27 @@ export const resolveWorldStructures = (
           `${imp.alias} -> ${structure.id} (tags ${structure.traits.tags.join(',')})`,
         );
       }
-      const { units: gUnits, profiles } = collectStructureGraph(path, readSource, packages, {
-        ...graphOptions,
-        rootUnit: structure,
-      });
-      const variants = evaluateStructureDesigns(
-        { ...catalog, profiles },
-        path,
-        gUnits,
-        resolveStructureImportPath,
+    } else if (civil.has(imp.alias) && (stampPolicy !== 'prop' || structure.id !== imp.alias)) {
+      failWorldImport(
+        entryPath,
+        imp.span,
+        'stamp prop kit structure whose id matches its import alias',
+        `${imp.alias} -> ${structure.id} (tags ${structure.traits.tags.join(',')})`,
       );
+    }
+    const closure = collectStructureGraph(path, readSource, packages, {
+      ...graphOptions,
+      rootUnit: structure,
+    });
+    const fullCatalog = { ...catalog, profiles: closure.profiles };
+    const variants = evaluateStructureDesigns(
+      fullCatalog,
+      path,
+      closure.units,
+      resolveStructureImportPath,
+    );
+    if (stampGroup) {
+      const [entries, , , targetMap, compile] = stampGroup;
       const designs = [...variants.keys()];
       const expected = entries[imp.alias]!.variants;
       if (designs.length !== expected.length || designs.some((name, i) => name !== expected[i])) {
@@ -534,20 +538,7 @@ export const resolveWorldStructures = (
       );
       continue;
     }
-    if (civil.has(imp.alias) && (stampPolicy !== 'prop' || structure.id !== imp.alias)) {
-      failWorldImport(
-        entryPath,
-        imp.span,
-        'stamp prop kit structure whose id matches its import alias',
-        `${imp.alias} -> ${structure.id} (tags ${structure.traits.tags.join(',')})`,
-      );
-    }
-    const closure = collectStructureGraph(path, readSource, packages, {
-      ...graphOptions,
-      rootUnit: structure,
-    });
     const emissiveAliases = collectEmissiveAliases(closure.customModels);
-    const fullCatalog = { ...catalog, profiles: closure.profiles };
     const base = evaluateStructure(
       fullCatalog,
       path,
@@ -556,12 +547,7 @@ export const resolveWorldStructures = (
       evaluatedGridCache,
     );
     structures.set(imp.alias, worldStructureRef(fullCatalog, path, base, emissiveAliases));
-    for (const [design, variant] of evaluateStructureDesigns(
-      fullCatalog,
-      path,
-      closure.units,
-      resolveStructureImportPath,
-    )) {
+    for (const [design, variant] of variants) {
       structures.set(
         `${imp.alias}.${design}`,
         worldStructureRef(fullCatalog, path, variant, emissiveAliases, design),

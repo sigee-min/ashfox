@@ -1,5 +1,5 @@
+import { compareText, round2 } from '@ashfox/internal-contracts';
 import { tagMatcher } from '../../assets/tagQuery';
-import { compareText } from '@ashfox/internal-contracts';
 import {
   AMBIENCE_REVERB_SPACES,
   type AmbiencePresetId,
@@ -11,7 +11,7 @@ import {
 } from '../../../../../../packages/library/sdk/spec/ambience';
 import type { Vec3 } from '../../../model/identity';
 import { ambienceReverbAssetId, projectAmbienceLayerWire } from '../ambienceAssets';
-import type { ResolvedWorldAmbience } from '../ambienceDesign';
+import type { AmbienceWaterRule, ResolvedWorldAmbience } from '../ambienceDesign';
 import {
   type WorldCompiledCave,
   type WorldCompiledPoi,
@@ -32,14 +32,20 @@ import {
 import {
   collectAmbienceEnclosures,
   enclosureIndexAt,
-  type CollectedEnclosures,
+  type EnclosureIndex,
 } from './ambientEnclosures';
-import { type EnclosureIndex } from './ambientEnclosures';
-import { chunkKey, roundPoint, type LitBuilding } from './ambientShared';
+import {
+  capEmittersPerChunk,
+  compareByPresetAnchor,
+  forEachScatterPose,
+  propOffsetWorld,
+  roundPoint,
+  type LitBuilding,
+  type PropPose,
+} from './ambientShared';
 import type { BoulevardSection } from './boulevard/contract';
-import { collectWaterAmbienceEmitters } from './ambientWater';
-import type { ShoreMasks } from './shorePaths';
 import type { WorldAnimal } from './lifeTypes';
+import { collectShorePaths, type ShoreMasks } from './shorePaths';
 
 export interface AmbienceCollectInput {
   readonly ambience: ResolvedWorldAmbience;
@@ -57,14 +63,51 @@ export interface AmbienceCollectInput {
   readonly weatherPresets: readonly WorldWeatherPresetSpec[];
 }
 
-type PropPose = Pick<WorldCompiledPoi, 'asset' | 'position' | 'facingDeg' | 'scale'> & {
-  readonly stretchX?: number;
+const RIVER_SAMPLE_STEP_M = 16;
+const MAX_AUDIO_EMITTERS_PER_CHUNK = 24;
+const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
+
+const simplifyRiver = (points: readonly Vec3[]): readonly Vec3[] => {
+  const out = [roundPoint(points[0]!)];
+  let last = points[0]!;
+  for (const pt of points.slice(1, -1)) {
+    if (Math.hypot(pt[0] - last[0], pt[2] - last[2]) < RIVER_SAMPLE_STEP_M) continue;
+    out.push(roundPoint(pt));
+    last = pt;
+  }
+  out.push(roundPoint(points[points.length - 1]!));
+  return out;
 };
 
-const MAX_AUDIO_EMITTERS_PER_CHUNK = 24;
-
-const isReverbSpace = (space: string): space is AmbienceReverbSpace =>
-  (AMBIENCE_REVERB_SPACES as readonly string[]).includes(space);
+const emitWaterPath = (
+  rule: AmbienceWaterRule,
+  ambience: ResolvedWorldAmbience,
+  points: readonly Vec3[],
+  seed: string,
+  gainScale: number,
+  enclosure = -1,
+): WorldAmbienceEmitter => {
+  const base = {
+    preset: rule.preset,
+    gainScale,
+    seed,
+    stageMask: ambience.presets[rule.preset].stageMask,
+    enclosure,
+  };
+  if (rule.shape === 'polyline') return { ...base, shape: 'polyline', points };
+  if (rule.shape === 'box') {
+    const min: [number, number, number] = [...points[0]!];
+    const max: [number, number, number] = [...min];
+    for (const p of points) {
+      for (const a of [0, 1, 2] as const) {
+        min[a] = Math.min(min[a], p[a]);
+        max[a] = Math.max(max[a], p[a]);
+      }
+    }
+    return { ...base, shape: 'box', min, max };
+  }
+  return { ...base, shape: 'point', position: points[Math.floor(points.length / 2)]! };
+};
 
 const pushPropAudio = (
   prop: PropPose,
@@ -74,67 +117,90 @@ const pushPropAudio = (
   out: WorldAmbienceEmitter[],
 ): void => {
   for (const rule of ambience.propRules[prop.asset] ?? []) {
-    const [x, y, z] = rule.offset;
-    const pos = placementWorldPoint(prop, [
-      x * prop.scale * (prop.stretchX ?? 1),
-      y * prop.scale,
-      z * prop.scale,
-    ]);
+    const position = propOffsetWorld(prop, rule.offset);
     out.push({
       preset: rule.preset,
       shape: 'point',
-      position: pos,
+      position,
       gainScale: 1,
       seed: `prop_${key}_${rule.preset}`,
       stageMask: ambience.presets[rule.preset].stageMask,
-      enclosure: enclosureIndexAt(enclosures, pos),
+      enclosure: enclosureIndexAt(enclosures, position),
     });
   }
 };
 
-const collectPropAudio = (
-  input: AmbienceCollectInput,
-  enclosures: EnclosureIndex,
-  out: WorldAmbienceEmitter[],
-): void => {
-  for (const s of input.settlements) {
-    for (const prop of s.village?.props ?? []) {
-      pushPropAudio(prop, `${s.name}_${prop.id}`, enclosures, input.ambience, out);
-    }
-  }
-  for (const poi of input.pois) {
-    pushPropAudio(poi, `poi_${poi.name}`, enclosures, input.ambience, out);
-  }
-  input.scatters.forEach((prop, i) => {
-    if (!input.ambience.propRules[prop.asset]) return;
-    pushPropAudio(
-      { ...prop, facingDeg: (prop.rotationY * 180) / Math.PI },
-      `scatter_${prop.scatterName}_${i}`,
-      enclosures,
-      input.ambience,
-      out,
-    );
-  });
+const compareAudioEmitters = (a: WorldAmbienceEmitter, b: WorldAmbienceEmitter): number => {
+  const pa = a.enclosure >= 0 ? 0 : a.shape === 'polyline' ? 1 : 2;
+  const pb = b.enclosure >= 0 ? 0 : b.shape === 'polyline' ? 1 : 2;
+  return pa !== pb ? pa - pb : compareByPresetAnchor(a, b);
 };
 
-const emitBuildingAndHearth = (
-  settlementName: string,
+const pushWaterAudio = (
+  input: AmbienceCollectInput,
+  spatial: EnclosureIndex,
+  out: WorldAmbienceEmitter[],
+): void => {
+  const { ambience, heightfield } = input;
+  const { riverHighFlow, riverLowFlow, waterfall } = ambience.waterRules;
+  for (const river of input.rivers) {
+    if (river.points.length < 2) continue;
+    const rule = river.maxFlow >= riverHighFlow.minFlow ? riverHighFlow : riverLowFlow;
+    const pts = rule.shape === 'polyline' ? simplifyRiver(river.points) : river.points;
+    out.push(
+      emitWaterPath(
+        rule,
+        ambience,
+        pts,
+        `water_river_${river.id}`,
+        round2(clamp(0.75 + river.width * 0.05, 0.75, 1.45)),
+      ),
+    );
+  }
+  for (const wf of input.waterfalls) {
+    const gain = round2(clamp(0.85 + wf.drop * 0.05, 0.85, 1.75));
+    const seed = `water_waterfall_${wf.id}`;
+    if (waterfall.shape !== 'point') {
+      out.push(
+        emitWaterPath(waterfall, ambience, [roundPoint(wf.top), roundPoint(wf.bottom)], seed, gain),
+      );
+      continue;
+    }
+    const position = roundPoint([
+      (wf.top[0] + wf.bottom[0]) * 0.5,
+      wf.bottom[1] + Math.min(2, wf.drop * 0.35),
+      (wf.top[2] + wf.bottom[2]) * 0.5,
+    ]);
+    out.push({
+      preset: waterfall.preset,
+      shape: 'point',
+      position,
+      gainScale: gain,
+      seed,
+      stageMask: ambience.presets[waterfall.preset].stageMask,
+      enclosure: enclosureIndexAt(spatial, position),
+    });
+  }
+  for (const { kind, points, seed } of collectShorePaths(heightfield, input.shoreMasks)) {
+    out.push(emitWaterPath(ambience.waterRules[kind], ambience, points, seed, 1));
+  }
+};
+
+const pushBuildingAudio = (
+  s: WorldCompiledSettlement,
   b: LitBuilding,
-  collected: CollectedEnclosures,
+  collected: ReturnType<typeof collectAmbienceEnclosures>,
   ambience: ResolvedWorldAmbience,
   out: WorldAmbienceEmitter[],
 ): void => {
-  const { spatial, firstByBuilding } = collected;
-  const buildingKey = `${settlementName}/${b.placement.alias}`;
-  const first = firstByBuilding.get(buildingKey) ?? -1;
+  const first = collected.firstByBuilding.get(`${s.name}/${b.placement.alias}`) ?? -1;
   const room = collected.enclosures[first];
-  const sound = ambience.layout.buildings.find((rule) =>
-    tagMatcher(rule.query)(b.placement.building?.tags ?? []),
+  const sound = ambience.layout.buildings.find((r) =>
+    tagMatcher(r.query)(b.placement.building?.tags ?? []),
   );
-  const buildingPreset = sound?.preset;
   const fire = b.lights.find((l) => ambience.lightPresets[l.kind]);
   const emitHearth = fire && !sound?.exclusive && ambience.lightPresets[fire.kind];
-  if (!buildingPreset && !emitHearth) return;
+  if (!sound?.preset && !emitHearth) return;
   const anchor: Vec3 = fire
     ? placementWorldPoint(b.placement, fire.position)
     : room
@@ -144,16 +210,16 @@ const emitBuildingAndHearth = (
           (room.min[2] + room.max[2]) * 0.5,
         ]
       : placementWorldPoint(b.placement, [0, 1.6, 0]);
-  const enc = enclosureIndexAt(spatial, anchor);
+  const enc = enclosureIndexAt(collected.spatial, anchor);
   const enclosure = enc >= 0 ? enc : first;
-  if (buildingPreset) {
+  if (sound?.preset) {
     out.push({
-      preset: buildingPreset,
+      preset: sound.preset,
       shape: 'point',
       position: anchor,
       gainScale: 1,
-      seed: `role_${settlementName}_${b.placement.alias}_${buildingPreset}`,
-      stageMask: ambience.presets[buildingPreset].stageMask,
+      seed: `role_${s.name}_${b.placement.alias}_${sound.preset}`,
+      stageMask: ambience.presets[sound.preset].stageMask,
       enclosure,
     });
   }
@@ -163,23 +229,28 @@ const emitBuildingAndHearth = (
       shape: 'point',
       position: anchor,
       gainScale: 1,
-      seed: `hearth_${settlementName}_${b.placement.alias}`,
+      seed: `hearth_${s.name}_${b.placement.alias}`,
       stageMask: ambience.presets[emitHearth].stageMask,
       enclosure,
     });
   }
 };
 
-const collectRoomAndRoleAudio = (
-  input: AmbienceCollectInput,
-  collected: CollectedEnclosures,
-  out: WorldAmbienceEmitter[],
-): void => {
-  const { ambience, settlements, buildingsBySettlement } = input;
+/**
+ * Collects the closed declarative `WorldAmbienceWire` section from resolved `std/core/ambience`
+ * presets/rules, compiled structure rooms, hydrology, settlements, props, and weather.
+ */
+export const collectAudioAmbience = (input: AmbienceCollectInput): WorldAmbienceWire => {
+  const { ambience, heightfield, settlements, buildingsBySettlement } = input;
+  const collected = collectAmbienceEnclosures(settlements, buildingsBySettlement, input.caves);
+  const { spatial } = collected;
+  const emitters: WorldAmbienceEmitter[] = [];
+  pushWaterAudio(input, spatial, emitters);
+
   for (const [index, room] of collected.enclosures.entries()) {
     const tonePreset = ambience.structureSpaceRules[room.space];
     if (!tonePreset) continue;
-    out.push({
+    emitters.push({
       preset: tonePreset,
       shape: 'box',
       min: room.min,
@@ -192,143 +263,86 @@ const collectRoomAndRoleAudio = (
   }
   for (const s of settlements) {
     for (const b of buildingsBySettlement.get(s.name) ?? []) {
-      emitBuildingAndHearth(s.name, b, collected, ambience, out);
+      pushBuildingAudio(s, b, collected, ambience, emitters);
+    }
+    for (const prop of s.village?.props ?? []) {
+      pushPropAudio(prop, `${s.name}_${prop.id}`, spatial, ambience, emitters);
     }
   }
-};
+  for (const poi of input.pois) pushPropAudio(poi, `poi_${poi.name}`, spatial, ambience, emitters);
+  forEachScatterPose(input.scatters, (prop, key) => {
+    if (ambience.propRules[prop.asset]) pushPropAudio(prop, key, spatial, ambience, emitters);
+  });
 
-const collectFarmyardAudio = (
-  animals: readonly WorldAnimal[],
-  ambience: ResolvedWorldAmbience,
-  out: WorldAmbienceEmitter[],
-): void => {
-  const rules = ambience.areaKindRules.farmyard ?? [];
-  if (rules.length === 0) return;
-  const byYard = new Map<string, Vec3[]>();
-  for (const a of animals) {
-    const key = `${a.settlement}/${a.yard}`;
-    const list = byYard.get(key) ?? [];
-    list.push(a.loops[0]!.points[0]!);
-    byYard.set(key, list);
-  }
-  for (const [key, pts] of byYard) {
-    const mean = (axis: 0 | 1 | 2): number => pts.reduce((acc, p) => acc + p[axis], 0) / pts.length;
-    const position = roundPoint([mean(0), mean(1) + 0.5, mean(2)]);
-    for (const { preset, stageMask } of rules) {
-      out.push({
-        preset,
-        stageMask,
-        position,
-        shape: 'point',
-        gainScale: 1,
-        seed: `farm_${key}_${preset}`,
-        enclosure: -1,
-      });
+  const farmRules = ambience.areaKindRules.farmyard ?? [];
+  if (farmRules.length) {
+    const byYard = new Map<string, Vec3[]>();
+    for (const a of input.animals) {
+      const key = `${a.settlement}/${a.yard}`;
+      const list = byYard.get(key) ?? [];
+      list.push(a.loops[0]!.points[0]!);
+      byYard.set(key, list);
+    }
+    for (const [key, pts] of byYard) {
+      const mean = (axis: 0 | 1 | 2) => pts.reduce((acc, p) => acc + p[axis], 0) / pts.length;
+      const position = roundPoint([mean(0), mean(1) + 0.5, mean(2)]);
+      for (const { preset, stageMask } of farmRules) {
+        emitters.push({
+          preset,
+          stageMask,
+          position,
+          shape: 'point',
+          gainScale: 1,
+          seed: `farm_${key}_${preset}`,
+          enclosure: -1,
+        });
+      }
     }
   }
-};
 
-const audioAnchor = (e: WorldAmbienceEmitter): Vec3 =>
-  e.shape === 'point'
-    ? e.position
-    : e.shape === 'box'
-      ? [(e.min[0] + e.max[0]) * 0.5, (e.min[1] + e.max[1]) * 0.5, (e.min[2] + e.max[2]) * 0.5]
-      : e.points[0]!;
-
-const compareAudioEmitters = (a: WorldAmbienceEmitter, b: WorldAmbienceEmitter): number => {
-  const pa = a.enclosure >= 0 ? 0 : a.shape === 'polyline' ? 1 : 2;
-  const pb = b.enclosure >= 0 ? 0 : b.shape === 'polyline' ? 1 : 2;
-  if (pa !== pb) return pa - pb;
-  const byPreset = compareText(a.preset, b.preset);
-  if (byPreset !== 0) return byPreset;
-  const [ax, ay, az] = audioAnchor(a);
-  const [bx, by, bz] = audioAnchor(b);
-  return ax - bx || az - bz || ay - by || compareText(a.seed, b.seed);
-};
-
-const compareBeds = (a: WorldAmbienceBed, b: WorldAmbienceBed): number =>
-  compareText(a.preset, b.preset) ||
-  compareText(a.region, b.region) ||
-  a.min[0] - b.min[0] ||
-  a.min[2] - b.min[2] ||
-  compareText(a.seed, b.seed);
-
-const capAudioPerChunk = (
-  hf: WorldHeightfield,
-  sorted: readonly WorldAmbienceEmitter[],
-): readonly WorldAmbienceEmitter[] => {
-  const counts = new Map<string, number>();
-  const kept: WorldAmbienceEmitter[] = [];
-  for (const e of sorted) {
-    const [x, , z] = audioAnchor(e);
-    const key = chunkKey(hf, x, z);
-    const count = counts.get(key) ?? 0;
-    if (e.enclosure < 0 && e.shape === 'point' && count >= MAX_AUDIO_EMITTERS_PER_CHUNK) continue;
-    counts.set(key, count + 1);
-    kept.push(e);
-  }
-  return kept;
-};
-
-/**
- * Collects the closed declarative `WorldAmbienceWire` section from resolved `std/core/ambience`
- * presets/rules, compiled structure rooms, hydrology, settlements, props, and weather.
- */
-export const collectAudioAmbience = (input: AmbienceCollectInput): WorldAmbienceWire => {
-  const collected = collectAmbienceEnclosures(
-    input.settlements,
-    input.buildingsBySettlement,
-    input.caves,
-  );
-  const emitters: WorldAmbienceEmitter[] = [];
-  collectWaterAmbienceEmitters(
-    input.heightfield,
-    input.rivers,
-    input.waterfalls,
-    input.shoreMasks,
-    collected.spatial,
-    input.ambience,
-    emitters,
-  );
-  collectRoomAndRoleAudio(input, collected, emitters);
-  collectPropAudio(input, collected.spatial, emitters);
-  collectFarmyardAudio(input.animals, input.ambience, emitters);
   emitters.sort(compareAudioEmitters);
-  const cappedEmitters = capAudioPerChunk(input.heightfield, emitters);
+  const cappedEmitters = capEmittersPerChunk(
+    heightfield,
+    emitters,
+    MAX_AUDIO_EMITTERS_PER_CHUNK,
+    (e) => e.enclosure >= 0 || e.shape !== 'point',
+  );
 
   const beds: WorldAmbienceBed[] = [];
-  collectBiomeAndHighlandBeds(input.heightfield, input.ambience, collected.spatial, beds);
-  collectSettlementBeds(input.settlements, input.ambience, collected.spatial, beds);
-  collectBoulevardBeds(input.boulevards, input.ambience, collected.spatial, beds);
-  collectWeatherBeds(
-    input.heightfield,
-    input.weatherPresets,
-    input.ambience,
-    collected.spatial,
-    beds,
+  collectBiomeAndHighlandBeds(heightfield, ambience, spatial, beds);
+  collectSettlementBeds(settlements, ambience, spatial, beds);
+  collectBoulevardBeds(input.boulevards, ambience, spatial, beds);
+  collectWeatherBeds(heightfield, input.weatherPresets, ambience, spatial, beds);
+  beds.sort(
+    (a, b) =>
+      compareText(a.preset, b.preset) ||
+      compareText(a.region, b.region) ||
+      a.min[0] - b.min[0] ||
+      a.min[2] - b.min[2] ||
+      compareText(a.seed, b.seed),
   );
-  beds.sort(compareBeds);
 
   const usedPresets = new Set<AmbiencePresetId>();
   for (const e of cappedEmitters) usedPresets.add(e.preset);
   for (const b of beds) usedPresets.add(b.preset);
   const presets: Record<AmbiencePresetId, WorldAmbiencePresetWire> = {};
   for (const id of [...usedPresets].sort(compareText)) {
-    presets[id] = {
-      layers: input.ambience.presets[id].layers.map(projectAmbienceLayerWire),
-    };
+    presets[id] = { layers: ambience.presets[id].layers.map(projectAmbienceLayerWire) };
   }
 
   const reverb: Partial<Record<AmbienceReverbSpace, string>> = {};
   for (const enc of collected.enclosures) {
-    if (isReverbSpace(enc.space)) reverb[enc.space] = ambienceReverbAssetId(enc.space);
+    if ((AMBIENCE_REVERB_SPACES as readonly string[]).includes(enc.space)) {
+      reverb[enc.space as AmbienceReverbSpace] = ambienceReverbAssetId(
+        enc.space as AmbienceReverbSpace,
+      );
+    }
   }
-  const hasReverb = Object.keys(reverb).length > 0;
   return {
     emitters: cappedEmitters,
     enclosures: collected.enclosures,
     beds,
     presets,
-    ...(hasReverb ? { reverb } : {}),
+    ...(Object.keys(reverb).length ? { reverb } : {}),
   };
 };

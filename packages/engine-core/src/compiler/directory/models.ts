@@ -173,41 +173,39 @@ const resolvePlacement = (
   const resolved = resolveDirectoryHooks(virtualPath, files, undefined, bones, aliases);
   if (resolved.failure) return { failure: resolved.failure };
   const frames: CompiledAnchor[] = [];
-  if (authored) {
-    const mk = (
-      id: string,
-      schema: string,
-      joint: string,
-      position: Vec3,
-      rotation: Vec3,
-      props: CompiledAnchor['props'],
-    ): CompiledAnchor =>
-      Object.freeze({
-        id,
-        schema,
-        position,
-        normal: UP,
-        rotation,
-        space: '3d',
-        parent: Object.freeze({ kind: 'bone', id: joint }),
-        bone: joint,
-        props: Object.freeze(props),
-      });
-    for (const a of authored.anchors ?? []) {
-      frames.push(mk(a.id, 'rig.anchor', a.jointId, a.offset, [0, 0, 0], {}));
-    }
-    for (const s of authored.rigSockets ?? []) {
-      frames.push(
-        mk(
-          s.id,
-          'rig.socket',
-          s.jointId,
-          s.origin,
-          extractEulerDegrees([s.xAxis ?? [1, 0, 0], s.upAxis ?? UP, s.zAxis ?? [0, 0, 1]]),
-          { contract: s.contract },
-        ),
-      );
-    }
+  const mk = (
+    id: string,
+    schema: string,
+    joint: string,
+    position: Vec3,
+    rotation: Vec3,
+    props: CompiledAnchor['props'],
+  ): CompiledAnchor =>
+    Object.freeze({
+      id,
+      schema,
+      position,
+      normal: UP,
+      rotation,
+      space: '3d',
+      parent: Object.freeze({ kind: 'bone', id: joint }),
+      bone: joint,
+      props: Object.freeze(props),
+    });
+  for (const a of authored?.anchors ?? []) {
+    frames.push(mk(a.id, 'rig.anchor', a.jointId, a.offset, [0, 0, 0], {}));
+  }
+  for (const s of authored?.rigSockets ?? []) {
+    frames.push(
+      mk(
+        s.id,
+        'rig.socket',
+        s.jointId,
+        s.origin,
+        extractEulerDegrees([s.xAxis ?? [1, 0, 0], s.upAxis ?? UP, s.zAxis ?? [0, 0, 1]]),
+        { contract: s.contract },
+      ),
+    );
   }
   let framedHooks = resolved.hooks;
   if (frames.length > 0) {
@@ -247,15 +245,18 @@ const resolvePlacement = (
           ...(model.damageState ? { damageState: model.damageState } : {}),
         };
   const grip = hooks?.anchors.find((a) => a.props.hand === 'main');
-  const telemetry =
-    authored && hooks
-      ? {
-          ...authored,
-          armor: hooks.meta.some((m) => isArmorPieceMetaSchema(m.schema)),
-          ...(grip && { grip: { origin: grip.position, normal: grip.normal } }),
-        }
-      : authored;
-  return { parts, hooks, telemetry };
+  return {
+    parts,
+    hooks,
+    telemetry:
+      authored && hooks
+        ? {
+            ...authored,
+            armor: hooks.meta.some((m) => isArmorPieceMetaSchema(m.schema)),
+            ...(grip && { grip: { origin: grip.position, normal: grip.normal } }),
+          }
+        : authored,
+  };
 };
 
 export interface ModelCompileFailure {
@@ -615,9 +616,8 @@ const compileImportedModel = (
     const source = readSource(cur);
     if (source === undefined) throw new Error(`Missing custom model source: ${cur}`);
     const parsed = readUnit(assetUnits, parseAssetSource, source, cur);
-    if (!parsed.unit || parsed.diagnostics.length > 0) {
+    if (!parsed.unit || parsed.diagnostics.length > 0)
       throw parseFailureError(cur, parsed.diagnostics);
-    }
     closure.set(cur, { path: cur, source });
     for (const imp of parsed.unit.imports) {
       const target = resolveCachedImport(packages, cur, imp.path, true);
@@ -643,16 +643,14 @@ const compileImportedModel = (
     { manifest: workspaceManifest(selected.packages), files: [...closure.values()] },
     entry,
   );
-  if (!compiled.ok) {
+  if (!compiled.ok)
     throw new SourceFailureError(workspaceFailures(compiled.diagnostics, modelPath));
-  }
   if (entryUnit.kind !== 'asset') throw new Error('Expected model entry: ' + modelPath);
-  const { model } = compiled;
   const resolved = resolveDirectoryHooks(
     modelPath,
     closure,
     undefined,
-    buildHooksBoneContext(model.scene.nodes),
+    buildHooksBoneContext(compiled.model.scene.nodes),
     buildModuleAliasMap({ packages }),
   );
   if (resolved.failure) throw new SourceFailureError(resolved.failure.diagnostics);
@@ -662,16 +660,17 @@ const compileImportedModel = (
     {
       kind: 'model',
       file: modelPath,
-      parts: measureModelParts(model.scene),
+      parts: measureModelParts(compiled.model.scene),
       budget: new FootprintBudget(),
     },
     resolved.hooks,
   );
-  const result = Object.freeze({ model, profile, closurePaths });
-  const sources = new Map<string, string | undefined>(
-    closurePaths.map((p) => [p, closure.get(p)!.source]),
+  return writeProvenanceEntry(
+    cache,
+    modelPath,
+    Object.freeze({ model: compiled.model, profile, closurePaths }),
+    { packagesKey, sources: new Map(closurePaths.map((p) => [p, closure.get(p)!.source])) },
   );
-  return writeProvenanceEntry(cache, modelPath, result, { packagesKey, sources });
 };
 
 export interface StructureGraphOptions {
@@ -1447,20 +1446,9 @@ const buildVfxModuleIndex = (
     ),
     resolveVfxImportPath,
     undefined,
-    (file, design, check) => {
-      throw new VfxInputError({
-        code: 'vfx.syntax',
-        file,
-        pointer: design,
-        expected: `passing design check "${design}.${check}"`,
-        actual: 'failed',
-      });
-    },
+    (file, design, check) =>
+      vfxErr('vfx.syntax', file, design, `passing design check "${design}.${check}"`, 'failed'),
   );
-  const designsOf = (unitPath: string) => {
-    const r = resolved.get(unitPath);
-    return r && Object.keys(r).length > 0 ? r : units.get(unitPath)?.designs;
-  };
   const scopes = new Map<string, VfxScope>();
   for (const [path, source] of units) {
     const imports = bindings.get(path)!;
@@ -1469,7 +1457,9 @@ const buildVfxModuleIndex = (
       ['', path],
       ...[...imports].map(([alias, targetPath]) => [`${alias}.`, targetPath] as const),
     ]) {
-      for (const [dName, fields] of Object.entries(designsOf(unitPath) ?? {})) {
+      const r = resolved.get(unitPath);
+      const src = r && Object.keys(r).length > 0 ? r : units.get(unitPath)?.designs;
+      for (const [dName, fields] of Object.entries(src ?? {})) {
         for (const [f, expr] of Object.entries(fields)) designs.set(`${prefix}${dName}.${f}`, expr);
       }
     }

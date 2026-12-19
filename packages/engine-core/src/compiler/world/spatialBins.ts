@@ -43,44 +43,26 @@ export class WorldSpatialBins<T> {
     const width = x1 - x0 + 1;
     const depth = z1 - z0 + 1;
     const area = width * depth;
-    if (maxBins === 'occupied' && area > Math.max(64, this.count))
-      return this.visitOccupied({ minX: x0, maxX: x1, minZ: z0, maxZ: z1 }, visitBin);
+    if (maxBins === 'occupied' && area > Math.max(64, this.count)) {
+      for (const [z, row] of this.rows) {
+        if (z < z0 || z > z1) continue;
+        for (const x of row.keys()) if (x >= x0 && x <= x1 && visitBin(x, z)) return true;
+      }
+      return false;
+    }
     if (typeof maxBins === 'number' && area > maxBins) return undefined;
     // Count offsets so even a single point beyond the safe integer range advances.
     for (let dz = 0; dz < depth; dz += 1) {
-      for (let dx = 0; dx < width; dx += 1) {
-        if (visitBin(x0 + dx, z0 + dz)) return true;
-      }
+      for (let dx = 0; dx < width; dx += 1) if (visitBin(x0 + dx, z0 + dz)) return true;
     }
     return false;
-  }
-
-  private visitOccupied(
-    bounds: WorldXzBounds,
-    visitBin: (x: number, z: number) => boolean | void,
-  ): boolean {
-    for (const [z, row] of this.rows) {
-      if (z < bounds.minZ || z > bounds.maxZ) continue;
-      for (const x of row.keys()) {
-        if (x >= bounds.minX && x <= bounds.maxX && visitBin(x, z)) return true;
-      }
-    }
-    return false;
-  }
-
-  private search(bounds: WorldXzBounds, visitBin: (x: number, z: number) => boolean | void): void {
-    // A large authored radius can cover more empty bins than there are entries.
-    this.visit(bounds, visitBin, 'occupied');
   }
 
   add(bounds: WorldXzBounds, value: T): void {
     const entry = { order: this.count++, value };
     this.visit(bounds, (x, z) => {
       let row = this.rows.get(z);
-      if (!row) {
-        row = new Map();
-        this.rows.set(z, row);
-      }
+      if (!row) this.rows.set(z, (row = new Map()));
       const bin = row.get(x);
       if (bin) bin.push(entry);
       else row.set(x, [entry]);
@@ -122,12 +104,15 @@ export class WorldSpatialBins<T> {
   /** Merge local bins by insertion order. Copies of a spanning entry arrive consecutively. */
   someInOrder(bounds: WorldXzBounds, accept: (value: T) => boolean): boolean {
     const bins: BinEntry<T>[][] = [];
-    this.search(bounds, (x, z) => {
-      const bin = this.rows.get(z)?.get(x);
-      if (bin) bins.push(bin);
-    });
-    if (bins.length === 0) return false;
-    if (bins.length === 1) return bins[0]!.some((entry) => accept(entry.value));
+    this.visit(
+      bounds,
+      (x, z) => {
+        const bin = this.rows.get(z)?.get(x);
+        if (bin) bins.push(bin);
+      },
+      'occupied',
+    );
+    if (bins.length <= 1) return bins[0]?.some((entry) => accept(entry.value)) ?? false;
 
     const heads = new MinHeap(bins.length);
     const offsets = new Uint32Array(bins.length);
@@ -150,17 +135,19 @@ export class WorldSpatialBins<T> {
   /** Earliest-inserted entry inside `bounds` that `accept` admits; scans bins without sorting. */
   findFirst(bounds: WorldXzBounds, accept: (value: T) => boolean): T | undefined {
     let best: BinEntry<T> | undefined;
-    this.search(bounds, (x, z) => {
-      const bin = this.rows.get(z)?.get(x);
-      if (!bin) return;
-      for (const entry of bin) {
-        if (best && entry.order >= best.order) return;
-        if (accept(entry.value)) {
-          best = entry;
-          return;
+    this.visit(
+      bounds,
+      (x, z) => {
+        for (const entry of this.rows.get(z)?.get(x) ?? []) {
+          if (best && entry.order >= best.order) return;
+          if (accept(entry.value)) {
+            best = entry;
+            return;
+          }
         }
-      }
-    });
+      },
+      'occupied',
+    );
     return best?.value;
   }
 
@@ -173,9 +160,13 @@ export class WorldSpatialBins<T> {
   }
 
   visitCandidates(bounds: WorldXzBounds, visit: (entry: BinEntry<T>) => void): void {
-    this.search(bounds, (x, z) => {
-      this.rows.get(z)?.get(x)?.forEach(visit);
-    });
+    this.visit(
+      bounds,
+      (x, z) => {
+        this.rows.get(z)?.get(x)?.forEach(visit);
+      },
+      'occupied',
+    );
   }
 
   query(bounds: WorldXzBounds): readonly T[] {
@@ -213,13 +204,7 @@ export class WorldReachTieredBins<T> {
     return span;
   }
 
-  add(x: number, z: number, reach: number, value: T): void {
-    const span = this.spanFor(reach);
-    if (span === WORLD_REACH_OVERFLOW_SPAN) {
-      if (this.overflow.length === 0) this.spans = [...this.spans, span];
-      this.overflow.push(value);
-      return;
-    }
+  private addTier(span: number): WorldSpatialBins<T> {
     let bins = this.tiers.get(span);
     if (!bins) {
       bins = new WorldSpatialBins<T>(span);
@@ -227,7 +212,17 @@ export class WorldReachTieredBins<T> {
       this.spans = [...this.tiers.keys()].sort((a, b) => a - b);
       if (this.overflow.length > 0) this.spans = [...this.spans, WORLD_REACH_OVERFLOW_SPAN];
     }
-    bins.addPoint(x, z, value);
+    return bins;
+  }
+
+  add(x: number, z: number, reach: number, value: T): void {
+    const span = this.spanFor(reach);
+    if (span === WORLD_REACH_OVERFLOW_SPAN) {
+      if (this.overflow.length === 0) this.spans = [...this.spans, span];
+      this.overflow.push(value);
+      return;
+    }
+    this.addTier(span).addPoint(x, z, value);
   }
 
   /** Ascending tier spans whose entries may reach at least as far as `reach`. */
@@ -241,8 +236,9 @@ export class WorldReachTieredBins<T> {
    * returns all of its entries: callers filter by exact reach.
    */
   queryTier(span: number, bounds: WorldXzBounds): readonly T[] {
-    if (span === WORLD_REACH_OVERFLOW_SPAN) return [...this.overflow];
-    return this.tiers.get(span)?.query(bounds) ?? [];
+    return span === WORLD_REACH_OVERFLOW_SPAN
+      ? [...this.overflow]
+      : (this.tiers.get(span)?.query(bounds) ?? []);
   }
 
   /**
@@ -287,11 +283,11 @@ const binSpan = (bounds: WorldXzBounds): number => {
   return 2 ** Math.min(1023, Math.ceil(Math.log2(scale)));
 };
 
-const finiteBounds = (bounds: WorldXzBounds): boolean =>
-  Number.isFinite(bounds.minX) &&
-  Number.isFinite(bounds.maxX) &&
-  Number.isFinite(bounds.minZ) &&
-  Number.isFinite(bounds.maxZ);
+const finiteBounds = (b: WorldXzBounds): boolean =>
+  Number.isFinite(b.minX) &&
+  Number.isFinite(b.maxX) &&
+  Number.isFinite(b.minZ) &&
+  Number.isFinite(b.maxZ);
 
 /** Large features use larger bins so their bounding boxes cannot exhaust memory. */
 export class WorldBoundsIndex<T> {
@@ -301,10 +297,7 @@ export class WorldBoundsIndex<T> {
   add(bounds: WorldXzBounds, value: T): void {
     const span = binSpan(bounds);
     let bins = this.tiers.get(span);
-    if (!bins) {
-      bins = new WorldSpatialBins(span);
-      this.tiers.set(span, bins);
-    }
+    if (!bins) this.tiers.set(span, (bins = new WorldSpatialBins(span)));
     bins.add(
       {
         minX: finiteBound(bounds.minX),
@@ -325,37 +318,29 @@ export class WorldBoundsIndex<T> {
     return false;
   }
 
-  private appendPointEntries(
-    bins: WorldSpatialBins<BoundedEntry<T>>,
-    bounds: WorldXzBounds,
-    entries: BoundedEntry<T>[],
-  ): void {
-    const bin = bins.at(bounds.minX, bounds.minZ);
-    if (!bin) return;
-    for (const { value: entry } of bin) {
-      if (boundsOverlap(entry.bounds, bounds)) entries.push(entry);
-    }
-  }
-
-  private regionEntries(bounds: WorldXzBounds): BoundedEntry<T>[] {
-    const seen = new Set<BoundedEntry<T>>();
-    for (const bins of this.tiers.values()) {
-      bins.visitCandidates(bounds, ({ value: entry }) => {
-        if (boundsOverlap(entry.bounds, bounds)) seen.add(entry);
-      });
-    }
-    return [...seen];
-  }
-
   query(bounds: WorldXzBounds): readonly BoundedEntry<T>[] {
-    if (this.tiers.size === 0) return [];
-    if (!finiteBounds(bounds)) return [];
+    if (this.tiers.size === 0 || !finiteBounds(bounds)) return [];
     const isPoint = bounds.minX === bounds.maxX && bounds.minZ === bounds.maxZ;
-    const entries: BoundedEntry<T>[] = isPoint ? [] : this.regionEntries(bounds);
-    if (isPoint)
-      for (const bins of this.tiers.values()) this.appendPointEntries(bins, bounds, entries);
-    if (entries.length > 1 && (!isPoint || this.tiers.size > 1))
+    let entries: BoundedEntry<T>[];
+    if (isPoint) {
+      entries = [];
+      for (const bins of this.tiers.values()) {
+        for (const { value: entry } of bins.at(bounds.minX, bounds.minZ) ?? []) {
+          if (boundsOverlap(entry.bounds, bounds)) entries.push(entry);
+        }
+      }
+    } else {
+      const seen = new Set<BoundedEntry<T>>();
+      for (const bins of this.tiers.values()) {
+        bins.visitCandidates(bounds, ({ value: entry }) => {
+          if (boundsOverlap(entry.bounds, bounds)) seen.add(entry);
+        });
+      }
+      entries = [...seen];
+    }
+    if (entries.length > 1 && (!isPoint || this.tiers.size > 1)) {
       entries.sort((a, b) => a.order - b.order);
+    }
     return entries;
   }
 }

@@ -46,6 +46,7 @@ import {
 import { OPPOSITE, OUTWARD } from '../spatial';
 import type { StructureCatalog } from '../tiles';
 import { resolveRoutingFacing } from './drapery';
+import { resolveLocalPartition } from './occupancy';
 import { resolvePropSurfacePose } from './placementAssets';
 import { resolveInteriorArchitecture } from './shell';
 import {
@@ -56,7 +57,6 @@ import {
   resolvePlatformRect,
   type ZoneFootprint,
 } from './shellTypes';
-import { resolveLocalPartition } from './occupancy';
 
 interface LoweredProp extends InteriorPropSpec {
   readonly origin: Pick<InteriorPropAst, 'id' | 'source'>;
@@ -87,15 +87,6 @@ const ANCHOR_FACING: Readonly<Record<InteriorAnchor, CardinalFacing>> = {
   center: 'south',
 };
 
-const optFields = <T extends object>(entries: readonly [string, unknown][]): Partial<T> => {
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of entries) if (v !== undefined) out[k] = v;
-  return out as Partial<T>;
-};
-
-const isIdentityFrame = (f: FrameTransform): boolean =>
-  f.rotate === 0 && !f.mirrorX && f.offset[0] === 0 && f.offset[1] === 0 && f.offset[2] === 0;
-
 const xformAxis = (axis: 'x' | 'z', f: FrameTransform): 'x' | 'z' =>
   f.rotate === 90 || f.rotate === 270 ? (axis === 'x' ? 'z' : 'x') : axis;
 
@@ -106,11 +97,11 @@ const isAxisFlipped = (axis: 'x' | 'z', f: FrameTransform): boolean => {
 
 const unframeRoomBounds = (room: StructureRoomMeta, f: FrameTransform): RoomBounds => {
   const invRot = ((360 - f.rotate) % 360) as BlockRotation;
-  const unframe = ([wx, wy, wz]: IntVec3): IntVec3 => {
+  const inv = ([wx, wy, wz]: IntVec3): IntVec3 => {
     const [rx, ry, rz] = rotatePt([wx - f.offset[0], wy - f.offset[1], wz - f.offset[2]], invRot);
     return [f.mirrorX ? -rx : rx, ry, rz];
   };
-  const [a, b] = [unframe(room.from), unframe(room.to)];
+  const [a, b] = [inv(room.from), inv(room.to)];
   return {
     from: [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])],
     to: [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2])],
@@ -130,7 +121,7 @@ const xformRect = (
   };
 };
 
-const resolvePropSize = (ast: InteriorPropAst): IntVec2 =>
+const propSize = (ast: InteriorPropAst): IntVec2 =>
   ast.size ?? (ast.length ? [ast.length, 1] : [1, 1]);
 
 const facingSize = (size: IntVec2, facing: CardinalFacing): IntVec2 =>
@@ -165,22 +156,17 @@ const xformPropAst = (
   const needsFacing =
     p.facing !== undefined ||
     ((f.rotate !== 0 || f.mirrorX) && (p.at !== undefined || effOn === 'center'));
-  const nextAt: Vec3 | undefined = p.at
-    ? (() => {
-        const { from } = xformRect(
-          [p.at[0], p.at[2]],
-          facingSize(resolvePropSize(p), baseFacing),
-          f,
-        );
-        return [from[0], p.at[1] + f.offset[1], from[1]];
-      })()
+  const rect = p.at
+    ? xformRect([p.at[0], p.at[2]], facingSize(propSize(p), baseFacing), f)
     : undefined;
+  const at: Vec3 | undefined =
+    p.at && rect ? [rect.from[0], p.at[1] + f.offset[1], rect.from[1]] : undefined;
   return {
     ...p,
     ...(p.on ? { on: transformAnchor(p.on, f) } : {}),
     ...(needsFacing ? { facing: transformFacing(baseFacing, f) } : {}),
     facing_explicit: p.facing_explicit ?? p.facing !== undefined,
-    ...(nextAt ? { at: nextAt } : {}),
+    ...(at ? { at } : {}),
     ...(p.rotation_deg !== undefined && f.mirrorX ? { rotation_deg: -p.rotation_deg } : {}),
   };
 };
@@ -194,7 +180,7 @@ const convertPropAst = (
   zone?: ZoneFootprint,
   groupId?: string,
 ): LoweredProp => {
-  const size = resolvePropSize(ast);
+  const size = propSize(ast);
   const on = ast.on ?? onFallback;
   const facing = ast.facing ?? ANCHOR_FACING[on];
   return {
@@ -206,16 +192,14 @@ const convertPropAst = (
     facing_explicit: ast.facing_explicit ?? ast.facing !== undefined,
     at_explicit: ast.at_explicit ?? ast.at !== undefined,
     mount_on: ast.mount_on ?? 'floor',
-    ...optFields<InteriorPropSpec>([
-      ['zone_id', zoneId],
-      ['group_id', groupId],
-      ['rotation_deg', ast.rotation_deg],
-      ['query', ast.query],
-      ['scatter', ast.scatter],
-      ['model', ast.model],
-      ['against', ast.against],
-      ['arrangement', ast.arrangement],
-    ]),
+    ...(zoneId !== undefined ? { zone_id: zoneId } : {}),
+    ...(groupId !== undefined ? { group_id: groupId } : {}),
+    ...(ast.rotation_deg !== undefined ? { rotation_deg: ast.rotation_deg } : {}),
+    ...(ast.query !== undefined ? { query: ast.query } : {}),
+    ...(ast.scatter !== undefined ? { scatter: ast.scatter } : {}),
+    ...(ast.model !== undefined ? { model: ast.model } : {}),
+    ...(ast.against !== undefined ? { against: ast.against } : {}),
+    ...(ast.arrangement !== undefined ? { arrangement: ast.arrangement } : {}),
   };
 };
 
@@ -249,10 +233,12 @@ const lowerAlcove = (
   };
 };
 
-const lowerStoryAst = (story: InteriorStoryAst, acc: LowerAccum): InteriorStoryAst =>
-  !acc.identity && story.facing
-    ? { ...story, facing: transformFacing(story.facing, acc.frame) }
-    : story;
+const lowerStoryAst = (
+  s: InteriorStoryAst,
+  frame: FrameTransform,
+  identity: boolean,
+): InteriorStoryAst =>
+  !identity && s.facing ? { ...s, facing: transformFacing(s.facing, frame) } : s;
 
 const lowerNestedItems = (
   items: readonly InteriorSubItemAst[],
@@ -266,7 +252,8 @@ const lowerNestedItems = (
   const localWall = OPPOSITE[ANCHOR_FACING[localOn]];
   for (const sub of items) {
     if (sub.item === 'alcove') acc.volumes.push(lowerAlcove(sub.spec, acc, localWall));
-    else if (sub.item === 'story') acc.stories.push(lowerStoryAst(sub.spec, acc));
+    else if (sub.item === 'story')
+      acc.stories.push(lowerStoryAst(sub.spec, acc.frame, acc.identity));
     else {
       const p = acc.identity ? sub.spec : xformPropAst(sub.spec, acc.frame, localOn);
       acc.props.push(convertPropAst(p, acc.room, worldOn, yB, zoneId, zone));
@@ -282,14 +269,14 @@ const lowerPlatformVolume = (
   const baseSize: IntVec2 = v.size ?? [3, 2];
   const rect = !acc.identity && v.from ? xformRect(v.from, baseSize, f) : undefined;
   const from = rect ? ([Math.round(rect.from[0]), Math.round(rect.from[1])] as IntVec2) : v.from;
-  const size: IntVec2 = rect
-    ? rect.size
-    : !acc.identity && (f.rotate === 90 || f.rotate === 270)
+  const size: IntVec2 =
+    rect?.size ??
+    (!acc.identity && (f.rotate === 90 || f.rotate === 270)
       ? [baseSize[1], baseSize[0]]
-      : baseSize;
+      : baseSize);
   const fallbackOn = v.on ?? 'north';
   const on = acc.identity ? v.on : v.on || !v.from ? transformAnchor(fallbackOn, f) : undefined;
-  const volSpec: Extract<InteriorVolumeSpec, { kind: 'platform' | 'sunken' }> = {
+  const spec: Extract<InteriorVolumeSpec, { kind: 'platform' | 'sunken' }> = {
     kind: v.kind,
     id: v.id,
     ...(on ? { on } : {}),
@@ -304,9 +291,9 @@ const lowerPlatformVolume = (
     ...(v.trim_tile ? { trim_tile: v.trim_tile } : {}),
     ...(v.railStyle ? { railing: v.railStyle } : {}),
   };
-  acc.volumes.push(volSpec);
+  acc.volumes.push(spec);
   const zone = rectToFootprint(
-    resolvePlatformRect({ bounds_from: acc.room.from, bounds_to: acc.room.to }, volSpec),
+    resolvePlatformRect({ bounds_from: acc.room.from, bounds_to: acc.room.to }, spec),
   );
   lowerNestedItems(
     v.nested,
@@ -319,7 +306,7 @@ const lowerPlatformVolume = (
   );
 };
 
-const lowerPartition = (
+const lowerPartitionVolume = (
   v: Extract<InteriorVolumeAst, { kind: 'partition' }>,
   acc: LowerAccum,
 ): void => {
@@ -330,7 +317,7 @@ const lowerPartition = (
   );
   const ax = xformAxis(p.axis, f);
   const pt = applyFrame(p.axis === 'x' ? [0, 0, p.at_pos] : [p.at_pos, 0, 0], f);
-  const mapU = (u: number): number => {
+  const mapU = (u: number) => {
     const m = applyFrame(p.axis === 'x' ? [u, 0, 0] : [0, 0, u], f);
     return ax === 'x' ? m[0] : m[2];
   };
@@ -351,36 +338,37 @@ const lowerPartition = (
 
 const lowerVolumeAst = (v: InteriorVolumeAst, acc: LowerAccum): void => {
   const f = acc.frame;
-  if (v.kind === 'platform' || v.kind === 'sunken') {
-    lowerPlatformVolume(v, acc);
+  if (v.kind === 'platform' || v.kind === 'sunken') return lowerPlatformVolume(v, acc);
+  if (v.kind === 'partition') return lowerPartitionVolume(v, acc);
+  if (v.kind === 'alcove') {
+    acc.volumes.push(lowerAlcove(v, acc, 'north'));
   } else if (v.kind === 'mezzanine') {
     const on = acc.identity ? v.on : transformFacing(v.on, f);
     const st =
       !acc.identity && v.stair_at ? applyFrame([v.stair_at[0], 0, v.stair_at[1]], f) : null;
-    const stairAt: IntVec2 | undefined = st ? [st[0], st[2]] : v.stair_at;
     const yOff = resolveMezzanineYOffset(
       { bounds_from: acc.room.from, bounds_to: acc.room.to },
       v.y_offset_b,
     );
-    const mezSpec: Extract<InteriorVolumeSpec, { kind: 'mezzanine' }> = {
+    const spec: Extract<InteriorVolumeSpec, { kind: 'mezzanine' }> = {
       kind: 'mezzanine',
       id: v.id,
       on,
       depth: v.depth,
       y_offset_b: yOff,
       railing: v.railStyle,
-      ...(stairAt ? { stair_at: stairAt } : {}),
+      ...(st
+        ? { stair_at: [st[0], st[2]] as IntVec2 }
+        : v.stair_at
+          ? { stair_at: v.stair_at }
+          : {}),
       ...(v.support_pillars !== undefined ? { support_pillars: v.support_pillars } : {}),
     };
-    acc.volumes.push(mezSpec);
+    acc.volumes.push(spec);
     const zone = rectToFootprint(
-      resolveMezzanineRect({ bounds_from: acc.room.from, bounds_to: acc.room.to }, mezSpec),
+      resolveMezzanineRect({ bounds_from: acc.room.from, bounds_to: acc.room.to }, spec),
     );
     lowerNestedItems(v.nested, acc, v.on, on, acc.room.from[1] + 1 + yOff, v.id, zone);
-  } else if (v.kind === 'partition') {
-    lowerPartition(v, acc);
-  } else if (v.kind === 'alcove') {
-    acc.volumes.push(lowerAlcove(v, acc, 'north'));
   } else if (v.kind === 'open_truss') {
     acc.volumes.push({
       kind: 'open_truss',
@@ -399,22 +387,21 @@ const planWallLineProp = (
   room: RoomBounds,
   anchor: InteriorAnchor,
   cursor: number,
-): { readonly ast: InteriorPropAst; readonly advance: number } => {
+) => {
   if (ast.at) return { ast, advance: 0 };
   const facing = ast.facing ?? ANCHOR_FACING[anchor];
-  const [rw, rd] = facingSize(resolvePropSize(ast), facing);
+  const [rw, rd] = facingSize(propSize(ast), facing);
   const alongX = anchor === 'north' || anchor === 'south' || anchor === 'center';
   const span = alongX ? rw : rd;
   const floorY = room.from[1] + 1;
   const base = anchorPos(room, anchor, [rw, rd], floorY);
   const maxU = (alongX ? room.to[0] : room.to[2]) - span;
-  const at: Vec3 = alongX
-    ? [Math.min(maxU, room.from[0] + 1 + cursor), floorY, base[2]]
-    : [base[0], floorY, Math.min(maxU, room.from[2] + 1 + cursor)];
   return {
     ast: {
       ...ast,
-      at,
+      at: (alongX
+        ? [Math.min(maxU, room.from[0] + 1 + cursor), floorY, base[2]]
+        : [base[0], floorY, Math.min(maxU, room.from[2] + 1 + cursor)]) as Vec3,
       at_explicit: false,
       facing,
       facing_explicit: ast.facing_explicit ?? ast.facing !== undefined,
@@ -446,7 +433,8 @@ const lowerWallLineGroup = (g: InteriorGroupAst, acc: LowerAccum, measure: Measu
         acc.stories.push(
           lowerStoryAst(
             suffix ? { ...rawSub.spec, id, ...(onT ? { on_target: onT } : {}) } : rawSub.spec,
-            acc,
+            acc.frame,
+            acc.identity,
           ),
         );
       } else {
@@ -484,15 +472,14 @@ const xform16 = (p: Vec3, f: FrameTransform, cellCentered: boolean): Vec3 => {
   return [lx + f.offset[0] * u + half, ly + f.offset[1] * u + half, lz + f.offset[2] * u + half];
 };
 
-const buildDraperyOpt = (d: InteriorDraperyAst): Partial<InteriorDraperySpec> =>
-  optFields<InteriorDraperySpec>([
-    ['facing', d.facing],
-    ['pleats', PLEATED_DRAPERY_KINDS.has(d.kind) ? d.pleats : undefined],
-    ['tieback', d.tieback],
-    ['split_panels', d.split_panels],
-    ['color', d.color],
-    ['tile_id', d.tile_id],
-  ]);
+const draperyOpt = (d: InteriorDraperyAst): Partial<InteriorDraperySpec> => ({
+  ...(d.facing !== undefined ? { facing: d.facing } : {}),
+  ...(PLEATED_DRAPERY_KINDS.has(d.kind) && d.pleats !== undefined ? { pleats: d.pleats } : {}),
+  ...(d.tieback !== undefined ? { tieback: d.tieback } : {}),
+  ...(d.split_panels !== undefined ? { split_panels: d.split_panels } : {}),
+  ...(d.color !== undefined ? { color: d.color } : {}),
+  ...(d.tile_id !== undefined ? { tile_id: d.tile_id } : {}),
+});
 
 const lowerDrapery = (
   raw: InteriorDraperyAst,
@@ -523,7 +510,7 @@ const lowerDrapery = (
           from_16: [op.from[0] * u + offX, (op.to[1] + 1) * u, op.from[2] * u + offZ],
           to_16: [(op.to[0] + 1) * u + offX, op.from[1] * u, (op.to[2] + 1) * u + offZ],
           sag_16: d.sag_16 ?? 4,
-          ...buildDraperyOpt(d),
+          ...draperyOpt(d),
           facing: op.wall,
           tieback: d.tieback ?? d.kind === 'curtains',
         };
@@ -554,7 +541,7 @@ const lowerDrapery = (
       from_16: d.from_16 ?? localFrom,
       to_16: d.to_16 ?? localTo,
       sag_16: d.sag_16 ?? (hasExplicit ? 4 : 6),
-      ...buildDraperyOpt(d),
+      ...draperyOpt(d),
     },
   ];
 };
@@ -575,11 +562,10 @@ const resolveStyleDna = (
   const rec = input as Record<string, unknown>;
   const keys = ['arch', 'furn', 'mood', 'organic'];
   assertClosedKeys(rec, keys, (key) => fail('style_dna.' + key, keys.join(' | '), key));
-  const styleKey = (key: string, value: unknown) => {
-    if (typeof value !== 'string' || !catalog.styles.has(value))
-      return fail('style_dna.' + key, [...catalog.styles.keys()].join(' | '), value);
-    return value;
-  };
+  const styleKey = (key: string, value: unknown) =>
+    typeof value === 'string' && catalog.styles.has(value)
+      ? value
+      : fail('style_dna.' + key, [...catalog.styles.keys()].join(' | '), value);
   const arch = styleKey('arch', rec.arch);
   const furn = styleKey('furn', rec.furn ?? arch);
   const base = catalog.style(arch);
@@ -587,8 +573,9 @@ const resolveStyleDna = (
   if (typeof mood !== 'string' || !catalog.moods.includes(mood))
     return fail('style_dna.mood', catalog.moods.join(' | '), mood);
   const organic = rec.organic ?? base.organic;
-  if (typeof organic !== 'number' || !Number.isFinite(organic) || organic < 0 || organic > 1)
+  if (typeof organic !== 'number' || !Number.isFinite(organic) || organic < 0 || organic > 1) {
     return fail('style_dna.organic', 'number in [0, 1]', organic);
+  }
   return { arch, furn, mood, organic };
 };
 
@@ -601,8 +588,7 @@ const indexRoomProps = (
   for (const { origin, ...prop } of lowered) {
     const prior = owners.get(prop.id);
     if (prior) {
-      const first = prior.source;
-      const second = origin.source;
+      const [first, second] = [prior.source, origin.source];
       const source =
         first &&
         second &&
@@ -633,7 +619,7 @@ const lowerSingleStory = (
 ): InteriorStorySpec => {
   const u = SUBVOXEL_UNITS_PER_BLOCK;
   const target = s.on_target ? propsById.get(s.on_target) : props[0];
-  if (!target && s.on_target && s.on_target !== 'floor')
+  if (!target && s.on_target && s.on_target !== 'floor') {
     throw new StructureInputError({
       code: 'structure.interior-prop-unplaced',
       file: room.name,
@@ -641,6 +627,7 @@ const lowerSingleStory = (
       expected: 'existing supporting surface',
       actual: s.on_target,
     });
+  }
   const targetPose = target?.profile ? resolvePropSurfacePose(target) : undefined;
   return {
     id: s.id,
@@ -689,7 +676,7 @@ export const lowerInteriorRoomOp = (
     identity,
     volumes: [],
     props: [],
-    stories: op.stories.map((s) => lowerStoryAst(s, { frame, identity } as LowerAccum)),
+    stories: op.stories.map((s) => lowerStoryAst(s, frame, identity)),
   };
   for (const v of op.volumes) lowerVolumeAst(v, acc);
   for (const g of op.groups) lowerWallLineGroup(g, acc, measure);
@@ -737,22 +724,23 @@ export const lowerInteriorRoomOp = (
       stories: acc.stories.map((s) => lowerSingleStory(s, props, propsById, room)),
       draperies: op.draperies.flatMap((d) => lowerDrapery(d, acc, openings)),
       seed,
-      ...optFields<InteriorRoomInput>([
-        ['program', room.program],
-        ['room_palette', roomPalette],
-        ['stairs', roomStairs.length > 0 ? roomStairs : undefined],
-      ]),
+      ...(room.program !== undefined ? { program: room.program } : {}),
+      ...(roomPalette !== undefined ? { room_palette: roomPalette } : {}),
+      ...(roomStairs.length > 0 ? { stairs: roomStairs } : {}),
     },
     ...(op.lighting?.contact_ao_strength !== undefined
       ? { contactAoStrength: op.lighting.contact_ao_strength }
       : {}),
     sunShaftConfig: sun
-      ? optFields<InteriorSunShaftConfig & { readonly enabled?: boolean }>([
-          ['enabled', sun.enabled],
-          ['sun_dir', sunDir],
-          ['intensity', sun.intensity],
-          ['shaft_length_b', sun.shaft_length_b],
-        ])
+      ? {
+          ...(sun.enabled !== undefined ? { enabled: sun.enabled } : {}),
+          ...(sunDir !== undefined ? { sun_dir: sunDir } : {}),
+          ...(sun.intensity !== undefined ? { intensity: sun.intensity } : {}),
+          ...(sun.shaft_length_b !== undefined ? { shaft_length_b: sun.shaft_length_b } : {}),
+        }
       : {},
   };
 };
+
+const isIdentityFrame = (f: FrameTransform): boolean =>
+  f.rotate === 0 && !f.mirrorX && f.offset[0] === 0 && f.offset[1] === 0 && f.offset[2] === 0;
