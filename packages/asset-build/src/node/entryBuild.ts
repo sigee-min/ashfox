@@ -15,6 +15,7 @@ import {
 } from './bundleCache';
 import { writeCacheJson, type DiskCacheContext, type NodeBuildOptions } from './diskCache';
 import { loadDomainBuildExecutor } from './domainEntries';
+import type { AssetBuildKind } from '../entries/table';
 import type { PlannedEntry, WorkspaceExecutionPlan } from './entryPlan';
 import { entrySelectorKey } from './planLayout';
 import { resolveUncachedSoundBuilds } from './soundCompile';
@@ -33,7 +34,7 @@ import type {
 } from './workerCore';
 
 export interface NodeCheckProduct {
-  readonly kind: 'model' | 'sprite' | 'sound' | 'structure' | 'vfx' | 'world';
+  readonly kind: AssetBuildKind;
   readonly entry: WorkspaceEntrySelector;
   readonly audit?: StructureAuditReport;
   readonly cueSummary?: WorkspaceCueModelTarget;

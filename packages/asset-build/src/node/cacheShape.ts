@@ -1,5 +1,6 @@
 import { isDeliveryPath, type Sha256Digest } from '@ashfox/engine-core/exports/nonWorld';
 import { isClosedContractRecord } from '@ashfox/internal-contracts';
+import { ASSET_BUILD_KINDS } from '../entries/table';
 
 export type Guard<T> = (value: unknown) => value is T;
 type GuardResult<G> = G extends Guard<infer T> ? T : never;
@@ -79,7 +80,7 @@ export const cacheShape = {
   tuple,
   boolean: (value: unknown): value is boolean => typeof value === 'boolean',
   object: isClosedContractRecord,
-  kind: literal('model', 'sprite', 'sound', 'structure', 'vfx', 'world'),
+  kind: literal(...ASSET_BUILD_KINDS),
   success: record({ ok: literal(true) }),
   output: record({ format: text, attributes: isClosedContractRecord }),
 };

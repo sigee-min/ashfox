@@ -29,16 +29,8 @@ export const parseSpriteNineSlice = (
     throw new BuildFailure('pack.source', 'Invalid sprite sidecar record');
   }
   const err = spriteNineSliceError(parsed.nineSlice, bounds);
-  if (err !== null || !isClosedContractRecord(parsed.nineSlice)) {
-    throw new BuildFailure('pack.source', err ?? 'Invalid sprite nineSlice');
-  }
-  const { left, right, top, bottom } = parsed.nineSlice;
-  return {
-    left: Number(left),
-    right: Number(right),
-    top: Number(top),
-    bottom: Number(bottom),
-  };
+  if (err !== null) throw new BuildFailure('pack.source', err);
+  return parsed.nineSlice as SpriteNineSlice;
 };
 
 export const SPRITE_ARTIFACT_SUFFIXES = {
