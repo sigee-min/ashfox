@@ -1,9 +1,11 @@
 import {
+  deriveLightBakeRanges,
   waterShaderValues,
   type WaterShaderKey,
   type WaterShaderValue,
 } from '../../../library/sdk/spec/water';
 import { WETNESS_TUNING } from '../../../library/sdk/spec/wetness';
+import { WORLD_FACE_EDGE, WORLD_LIGHT_BAKE } from '../../../library/sdk/spec/worldManifest';
 import { DEFAULT_ASHFOX_SETTINGS, WORLD_WATER_TUNING, formatShaderFloat as f } from '../settings';
 
 const T = WORLD_WATER_TUNING;
@@ -81,6 +83,17 @@ const godotWaterName = (key: WaterShaderKey): string => {
   if (alias) return alias;
   const stem = key.endsWith('_RGB') ? key.slice(0, -4) : key;
   return stem.startsWith('WATER_') ? stem : `WATER_${stem}`;
+};
+export const lightBakeBindings = (target: Target): readonly Binding[] => {
+  const b = WORLD_LIGHT_BAKE;
+  const r = deriveLightBakeRanges(b);
+  const step: Binding = ['TINT_STEP', f(b.tintStep)];
+  const top: Binding = ['TINT_MAX', target === 'godot' ? f(r.tintTop) : String(r.tintTop)];
+  return [
+    ['TINT_BITS', String(WORLD_FACE_EDGE.tintBits)],
+    ...(target === 'godot' ? [step, top] : [top, step]),
+    [target === 'godot' ? 'BLOCK_MAX' : 'BLOCK_RANGE', f(r.blockRange)],
+  ];
 };
 export const wetnessDefines = (target: Target) => shaderDefines(target, wetnessBindings);
 export const waterDefines = (target: Target) => {

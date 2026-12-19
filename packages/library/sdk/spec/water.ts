@@ -1,3 +1,5 @@
+import type { WorldLightBakeSpec } from './worldManifest.ts';
+
 type LinearRgb = readonly [number, number, number];
 const rgb = (r: number, g: number, b: number): LinearRgb => Object.freeze([r, g, b]);
 
@@ -169,18 +171,13 @@ export function waterShaderValues(t: WaterTuningSpec = WORLD_WATER_TUNING) {
 export type WaterShaderKey = keyof ReturnType<typeof waterShaderValues>;
 
 /** Shared tint and block-light range derivations for Three, Godot and Unity light-bake shaders. */
-export function deriveLightBakeRanges(
-  tintLevels: number,
-  tintStep: number,
-  blockLightLevels: number,
-  blockLightSubdivisions: number,
-) {
-  const tintTop = Math.max(0, tintLevels - 1);
-  const blockRange = Math.max(1, blockLightLevels * blockLightSubdivisions);
+export function deriveLightBakeRanges(bake: WorldLightBakeSpec) {
+  const tintTop = Math.max(0, bake.tintLevels - 1);
+  const blockRange = Math.max(1, bake.blockLightLevels * bake.blockLightSubdivisions);
   return {
     tintTop,
-    tintMax: 1 + tintTop * tintStep,
-    tintScale: 255 * tintStep,
+    tintMax: 1 + tintTop * bake.tintStep,
+    tintScale: 255 * bake.tintStep,
     blockRange,
     blockScale: 255 / blockRange,
   };

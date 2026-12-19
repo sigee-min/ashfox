@@ -1,6 +1,12 @@
 import { encodeBase64Bytes } from '@ashfox/internal-contracts';
 import { particleAtlas, SPRITE_SIZE } from '../../../../library/sdk/spec/vfx';
-import { shaderDefines, waterDefines, wetnessBindings, wetnessDefines } from '../shaderDefines';
+import {
+  lightBakeBindings,
+  shaderDefines,
+  waterDefines,
+  wetnessBindings,
+  wetnessDefines,
+} from '../shaderDefines';
 import { nativeSurface, surfaceKernel, surfaceIds, surfaceVariation } from '../nativeSurface';
 import { WEATHERING_CLASSES } from '../../../../library/sdk/spec/surface';
 import { environment } from '../../../../library/sdk/spec/ambient';
@@ -16,8 +22,6 @@ import {
 import { readSdkAdapterFile, readSdkCoreFile } from '../library';
 import { emitUnityHookSchemas } from '../nativeHookSchemas';
 import { POINT_SHADOW_MAP_SIZE } from '../../../../library/sdk/spec/pointShadows';
-import { deriveLightBakeRanges } from '../../../../library/sdk/spec/water';
-import { WORLD_FACE_EDGE, WORLD_LIGHT_BAKE } from '../../../../library/sdk/spec/worldManifest';
 import { WORLD_WATER_TUNING, formatShaderFloat } from '../../settings';
 import { MAX_SHADOW_LIGHTS, buildUnityRuntimeTuningBlock } from '../nativeTuning';
 import { buildUnityWire, extractMarkedSection, injectRequiredMarkers } from '../worldWire';
@@ -69,25 +73,14 @@ const actorShader = (
   return source.replace('// @ashfox:urp-actor', urp).replace('        // @ashfox:tuning', defines);
 };
 
-const unityPomDefines = (): string => {
-  const b = WORLD_LIGHT_BAKE;
-  const r = deriveLightBakeRanges(
-    b.tintLevels,
-    b.tintStep,
-    b.blockLightLevels,
-    b.blockLightSubdivisions,
-  );
-  return shaderDefines('unity', [
+const unityPomDefines = (): string =>
+  shaderDefines('unity', [
     ['POM_MID_TIER_MAX_M', formatShaderFloat(WORLD_WATER_TUNING.pomMidTierMaxM)],
     ['MAX_CUBES', String(MAX_SHADOW_LIGHTS)],
     ['FACE_SIZE', formatShaderFloat(POINT_SHADOW_MAP_SIZE)],
-    ['TINT_BITS', String(WORLD_FACE_EDGE.tintBits)],
-    ['TINT_MAX', String(r.tintTop)],
-    ['TINT_STEP', formatShaderFloat(b.tintStep)],
-    ['BLOCK_RANGE', formatShaderFloat(r.blockRange)],
+    ...lightBakeBindings('unity'),
     ...wetnessBindings,
   ]);
-};
 
 const unityLighting = (major: SdkMajor<'unity'>) =>
   [

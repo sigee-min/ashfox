@@ -30,6 +30,8 @@ const ENGINE_FILE_EXTENSIONS = Object.freeze([
 const HOST_FILE_EXTENSIONS = Object.freeze(['.ts', '.gd', '.cs']);
 const HOST_EXT_SET = new Set(HOST_FILE_EXTENSIONS);
 const GENERATOR_ENTRYPOINT = 'packages/engine-core/src/sdk/index.ts';
+const SHARED_SPEC_PROJECTION = 'packages/library/sdk/spec/water.ts';
+const SHARED_NATIVE_BINDINGS = 'packages/engine-core/src/sdk/shaderDefines.ts';
 const IDENT = '[A-Za-z_$][A-Za-z0-9_$]*';
 
 const requireViaTsRegister = (absPath) => {
@@ -148,27 +150,224 @@ const addAliasKeyAccesses = (code, aliases, bound) => {
 
 const engineSources = (ctx, engine, read) => {
   const corpus = (dir) => {
-    const views = ctx
+    const entries = ctx
       .listFiles(dir, { extensions: HOST_FILE_EXTENSIONS, ignoredDirs: [] })
-      .map(({ abs }) => read(abs));
+      .map(({ abs }) => ({ abs, ...read(abs) }));
     return {
-      code: views.map((view) => view.code).join('\n'),
-      files: views.map(({ code }) => code),
+      code: entries.map((view) => view.code).join('\n'),
+      files: entries.map(({ code }) => code),
+      tsFiles: entries
+        .filter(({ abs }) => path.extname(abs) === '.ts')
+        .map(({ abs }) => ({ abs, text: ctx.readSource(abs) })),
     };
   };
   return {
+    engine,
+    ctx,
     generators: corpus(ENGINES[engine].generators),
     library: corpus(`packages/library/sdk/${engine}`),
   };
 };
 
-const boundTuningKeys = (sources, { source, specType }) => {
+const stripTsExt = (filePath) => filePath.replace(/\.ts$/, '');
+
+const readTsAst = (ctx, rel) => {
+  const abs = path.join(ctx.repoRoot, rel);
+  if (!fs.existsSync(abs)) return null;
+  const text = ctx.readSource(abs);
+  return { abs, sf: getSourceAst(abs, text, ts.ScriptKind.TS) };
+};
+
+const collectImportedNames = (sf, fromAbs, targetAbs) => {
+  const target = stripTsExt(path.resolve(targetAbs));
+  const map = new Map();
+  for (const stmt of sf.statements) {
+    if (!ts.isImportDeclaration(stmt) || !ts.isStringLiteral(stmt.moduleSpecifier)) continue;
+    const spec = stmt.moduleSpecifier.text;
+    if (!spec.startsWith('.')) continue;
+    const resolved = stripTsExt(path.resolve(path.dirname(fromAbs), spec));
+    if (resolved !== target) continue;
+    const bindings = stmt.importClause?.namedBindings;
+    if (!bindings || !ts.isNamedImports(bindings)) continue;
+    for (const el of bindings.elements) {
+      map.set(el.name.text, (el.propertyName ?? el.name).text);
+    }
+  }
+  return map;
+};
+
+const exportedFunctions = (sf) => {
+  const result = [];
+  for (const stmt of sf.statements) {
+    const exported = (ts.getCombinedModifierFlags(stmt) & ts.ModifierFlags.Export) !== 0;
+    if (!exported) continue;
+    if (ts.isFunctionDeclaration(stmt) && stmt.name && stmt.body) {
+      result.push({ name: stmt.name.text, params: stmt.parameters, body: stmt.body });
+    } else if (ts.isVariableStatement(stmt)) {
+      for (const decl of stmt.declarationList.declarations) {
+        const init = decl.initializer;
+        if (
+          ts.isIdentifier(decl.name) &&
+          init &&
+          (ts.isArrowFunction(init) || ts.isFunctionExpression(init))
+        ) {
+          result.push({ name: decl.name.text, params: init.parameters, body: init.body });
+        }
+      }
+    }
+  }
+  return result;
+};
+
+const typeMatches = (typeNode, specType) => {
+  if (!typeNode || !specType) return false;
+  if (ts.isTypeReferenceNode(typeNode) && ts.isIdentifier(typeNode.typeName)) {
+    const name = typeNode.typeName.text;
+    if (name === specType) return true;
+    if ((name === 'Readonly' || name === 'Partial') && typeNode.typeArguments?.length === 1) {
+      return typeMatches(typeNode.typeArguments[0], specType);
+    }
+  }
+  return false;
+};
+
+const collectAstAliases = (root, source, specType) => {
+  const aliases = new Set([source]);
+  const isSourceRef = (expr) => {
+    if (!expr) return false;
+    if (ts.isIdentifier(expr) && expr.text === source) return true;
+    return (
+      ts.isBinaryExpression(expr) &&
+      expr.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken &&
+      ts.isIdentifier(expr.right) &&
+      expr.right.text === source
+    );
+  };
+  const visit = (node) => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
+      if (isSourceRef(node.initializer) || typeMatches(node.type, specType)) {
+        aliases.add(node.name.text);
+      }
+    } else if (ts.isParameter(node) && ts.isIdentifier(node.name)) {
+      if (isSourceRef(node.initializer) || typeMatches(node.type, specType)) {
+        aliases.add(node.name.text);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(root);
+  return aliases;
+};
+
+const collectAstMemberAccesses = (root, names, out) => {
+  const visit = (node) => {
+    if (
+      ts.isPropertyAccessExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      names.has(node.expression.text)
+    ) {
+      out.add(node.name.text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(root);
+};
+
+const collectProjectionCalls = (root, imports, table, matchArg, out) => {
+  if (imports.size === 0 || table.size === 0) return;
+  const visit = (node) => {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+      const orig = imports.get(node.expression.text);
+      const keys = orig ? table.get(orig) : undefined;
+      if (keys && matchArg(node.arguments[0])) {
+        for (const key of keys) out.add(key);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(root);
+};
+
+const loadSharedProjections = (ctx, { source, specType }) => {
+  const specInfo = readTsAst(ctx, SHARED_SPEC_PROJECTION);
+  const specProjections = new Map();
+  if (specInfo && specType) {
+    for (const { name, params, body } of exportedFunctions(specInfo.sf)) {
+      const paramNames = new Set(
+        params
+          .filter((p) => ts.isIdentifier(p.name) && typeMatches(p.type, specType))
+          .map((p) => p.name.text),
+      );
+      if (paramNames.size === 0) continue;
+      const keys = new Set();
+      collectAstMemberAccesses(body, paramNames, keys);
+      if (keys.size > 0) specProjections.set(name, keys);
+    }
+  }
+  const nativeInfo = readTsAst(ctx, SHARED_NATIVE_BINDINGS);
+  const nativeBindings = new Map();
+  if (nativeInfo) {
+    const specImports = specInfo
+      ? collectImportedNames(nativeInfo.sf, nativeInfo.abs, specInfo.abs)
+      : new Map();
+    for (const { name, body } of exportedFunctions(nativeInfo.sf)) {
+      const aliases = collectAstAliases(body, source);
+      const keys = new Set();
+      collectAstMemberAccesses(body, aliases, keys);
+      collectProjectionCalls(
+        body,
+        specImports,
+        specProjections,
+        (arg) => arg && ts.isIdentifier(arg) && aliases.has(arg.text),
+        keys,
+      );
+      if (keys.size > 0) nativeBindings.set(name, keys);
+    }
+  }
+  return { specInfo, specProjections, nativeInfo, nativeBindings };
+};
+
+const boundTuningKeys = (sources, entry) => {
+  const { source, specType } = entry;
   const generators = sources.generators.code;
   const bound = new Set();
   addAliasKeyAccesses(generators, sourceAliases(generators, source), bound);
   for (const code of sources.library.files) {
     addAliasKeyAccesses(code, sourceAliases(code, source, specType), bound);
   }
+  if (!sources.ctx) return bound;
+  const { specInfo, specProjections, nativeInfo, nativeBindings } = loadSharedProjections(
+    sources.ctx,
+    entry,
+  );
+  const scanTsFiles = (tsFiles, allowSpecType, allowNative) => {
+    for (const { abs, text } of tsFiles ?? []) {
+      const sf = getSourceAst(abs, text, ts.ScriptKind.TS);
+      if (specInfo && specProjections.size > 0) {
+        const specImports = collectImportedNames(sf, abs, specInfo.abs);
+        const aliases = collectAstAliases(sf, source, allowSpecType ? specType : undefined);
+        collectProjectionCalls(
+          sf,
+          specImports,
+          specProjections,
+          (arg) => arg && ts.isIdentifier(arg) && aliases.has(arg.text),
+          bound,
+        );
+      }
+      if (allowNative && nativeInfo && nativeBindings.size > 0) {
+        const nativeImports = collectImportedNames(sf, abs, nativeInfo.abs);
+        collectProjectionCalls(
+          sf,
+          nativeImports,
+          nativeBindings,
+          (arg) => arg && ts.isStringLiteral(arg) && arg.text === sources.engine,
+          bound,
+        );
+      }
+    }
+  };
+  scanTsFiles(sources.generators.tsFiles, false, true);
+  scanTsFiles(sources.library.tsFiles, true, false);
   return bound;
 };
 

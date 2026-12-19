@@ -185,12 +185,7 @@ function buildParticlesTuningHeader(ambient: AmbientTuningSpec): string {
 }
 
 function buildLightBakeHeader(bake: WorldLightBakeSpec = WORLD_LIGHT_BAKE): string {
-  const { tintScale, tintMax, blockScale } = deriveLightBakeRanges(
-    bake.tintLevels,
-    bake.tintStep,
-    bake.blockLightLevels,
-    bake.blockLightSubdivisions,
-  );
+  const { tintScale, tintMax, blockScale } = deriveLightBakeRanges(bake);
   return defineBlock([
     ['ASHFOX_LIGHT_BAKE_TINT_SCALE', fmtFloat(tintScale)],
     ['ASHFOX_LIGHT_BAKE_TINT_MAX', fmtFloat(tintMax)],
