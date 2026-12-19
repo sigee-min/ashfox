@@ -8,7 +8,7 @@
 
 import * as THREE from 'three';
 
-export type VoxelGiQualityTier = 'balanced' | 'high' | 'ultra';
+type VoxelGiQualityTier = 'balanced' | 'high' | 'ultra';
 
 interface VoxelGiTierLimits {
   readonly iterations: number;
@@ -103,7 +103,7 @@ void main() {
 }
 `;
 
-export interface VoxelGiUploadBrick {
+interface VoxelGiUploadBrick {
   readonly cx: number;
   readonly cy: number;
   readonly cz: number;
@@ -116,7 +116,7 @@ export interface VoxelGiUploadBrick {
   readonly shB: Float32Array;
 }
 
-export interface ThreeVoxelGiPass {
+interface ThreeVoxelGiPass {
   readonly atlasWidth: number;
   readonly atlasHeight: number;
   readonly estimatedBytes: number;
