@@ -24,7 +24,12 @@ import { computeOrthogonalTangents } from '../mesh/tangent';
 import { linearVertexColors } from '../../../../textures/vertexColor';
 import { sourceTable } from './surfaceRegistry';
 import { getLayerLocal, type ChunkVoxelVolume } from './worldChunkVolume';
-import { getLeafLocal, leafVoxelIndex, type ChunkLeafVolume } from './worldLeafVolume';
+import {
+  getLeafLocal,
+  leafVoxelIndex,
+  sampleCoarseLeaf,
+  type ChunkLeafVolume,
+} from './worldLeafVolume';
 import { sampleQuadLightBake, type LightBakeField } from './worldLightBake';
 
 export interface LeafBlockMeshBuffer {
@@ -207,48 +212,6 @@ export const attenuateSkyLightUnderLeaves = (
   }
 };
 
-const sampleCoarseLeaf = (
-  lv: ChunkLeafVolume,
-  cx: number,
-  ly: number,
-  cz: number,
-  factor: number,
-): { readonly code: number; readonly baseY: number } => {
-  if (factor <= 1) {
-    const code = getLeafLocal(lv, cx, ly, cz);
-    if (code <= 0) return { code: 0, baseY: 0 };
-    const idx = leafVoxelIndex(lv, cx + 1, ly, cz + 1);
-    return { code, baseY: lv.baseY[idx]! };
-  }
-  const x0 = cx * factor;
-  const y0 = ly * factor;
-  const z0 = cz * factor;
-  const threshold = factor >= 4 ? Math.ceil(factor * factor * 0.4) : 2;
-  let count = 0;
-  let pick = 0;
-  let pickBase = 0;
-  for (let dz = 0; dz < factor; dz += 1) {
-    const lz = z0 + dz;
-    if (lz < -1 || lz > lv.n) continue;
-    for (let dx = 0; dx < factor; dx += 1) {
-      const lx = x0 + dx;
-      if (lx < -1 || lx > lv.n) continue;
-      for (let dy = 0; dy < factor; dy += 1) {
-        const y = y0 + dy;
-        if (y < 0 || y >= lv.height) continue;
-        const c = getLeafLocal(lv, lx, y, lz);
-        if (c <= 0) continue;
-        count += 1;
-        if (pick === 0) {
-          pick = c;
-          pickBase = lv.baseY[leafVoxelIndex(lv, lx + 1, y, lz + 1)]!;
-        }
-      }
-    }
-  }
-  return count >= threshold ? { code: pick, baseY: pickBase } : { code: 0, baseY: 0 };
-};
-
 const isOpaqueSolid = (vol: ChunkVoxelVolume, cx: number, ly: number, cz: number): boolean =>
   getLayerLocal(vol, cx, ly, cz) >= 0;
 
@@ -259,7 +222,7 @@ const isLeafOrOpaque = (
   ly: number,
   cz: number,
   factor: number,
-): boolean => isOpaqueSolid(vol, cx, ly, cz) || sampleCoarseLeaf(lv, cx, ly, cz, factor).code > 0;
+): boolean => isOpaqueSolid(vol, cx, ly, cz) || sampleCoarseLeaf(lv, cx, ly, cz, factor) > 0;
 
 // Crop inside leaf_cluster's transparent card margin (6.5%+) so voxel faces meet cleanly with zero wireframe gaps.
 const LEAF_TILE_UV_INSET = 0.18;
@@ -344,13 +307,13 @@ const leafBoundingBox = (
   lv: ChunkLeafVolume,
   factor: number,
 ): readonly [number, number, number, number, number, number] | null => {
-  const nX = Math.max(1, Math.floor(vol.n / factor));
-  const nY = Math.max(1, Math.floor(vol.height / factor));
+  const nX = vol.n;
+  const nY = vol.height;
   let [minX, maxX, minY, maxY, minZ, maxZ] = [nX + 1, -2, nY, -1, nX + 1, -2];
   for (let cz = -1; cz <= nX; cz += 1) {
     for (let cx = -1; cx <= nX; cx += 1) {
       for (let ly = 0; ly < nY; ly += 1) {
-        if (sampleCoarseLeaf(lv, cx, ly, cz, factor).code <= 0) continue;
+        if (sampleCoarseLeaf(lv, cx, ly, cz, factor) <= 0) continue;
         minX = Math.min(minX, cx);
         maxX = Math.max(maxX, cx);
         minY = Math.min(minY, ly);
@@ -380,7 +343,7 @@ const buildCanopyField = (
     maxX - minX + 1,
     maxY - minY + 1,
     maxZ - minZ + 1,
-    (px, py, pz) => sampleCoarseLeaf(lv, minX + px, minY + py, minZ + pz, factor).code > 0,
+    (px, py, pz) => sampleCoarseLeaf(lv, minX + px, minY + py, minZ + pz, factor) > 0,
     (px, py, pz) => isOpaqueSolid(vol, minX + px, minY + py, minZ + pz),
   );
   return { field, ox: minX, oy: minY, oz: minZ };
@@ -574,15 +537,16 @@ export const emitWorldLeafBlocks = (
     faceCorners: new Array<number>(12),
     aos: [1, 1, 1, 1],
   };
+  const baseYOut = new Int16Array(1);
   for (let cz = 0; cz < vol.n; cz += 1) {
     for (let cx = 0; cx < vol.n; cx += 1) {
       for (let ly = 0; ly < vol.height; ly += 1) {
-        const cell = sampleCoarseLeaf(lv, cx, ly, cz, factor);
-        if (cell.code <= 0) continue;
-        const rect = rectOf(cell.code);
+        const code = sampleCoarseLeaf(lv, cx, ly, cz, factor, baseYOut);
+        if (code <= 0) continue;
+        const rect = rectOf(code);
         if (!rect) continue;
         for (let fi = 0; fi < 6; fi += 1) {
-          emitLeafFaceQuad(st, cx, ly, cz, cell.baseY, rect, VOXEL_FACES[fi]!);
+          emitLeafFaceQuad(st, cx, ly, cz, baseYOut[0]!, rect, VOXEL_FACES[fi]!);
         }
       }
     }

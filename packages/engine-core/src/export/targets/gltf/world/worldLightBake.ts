@@ -17,7 +17,6 @@ import {
   solveVoxelGiBrick,
   voxelGiCellIndex,
   type VoxelGiBrick,
-  type VoxelGiTier,
 } from '../../../../../../library/sdk/spec/voxelGi';
 import { sourceTable } from './surfaceRegistry';
 import {
@@ -25,7 +24,7 @@ import {
   extractChunkGiMeta,
   type ChunkVoxelVolume,
 } from './worldChunkVolume';
-import type { ChunkLeafVolume } from './worldLeafVolume';
+import { sampleCoarseLeaf, type RegionLeaves } from './worldLeafVolume';
 import { bakeOwnerBlockLight, type BlockSources } from './worldBlockLight';
 import { tileOf, tileSide, type OwnerNeighbourhood } from './worldRegionCache';
 
@@ -124,6 +123,7 @@ export const bakeLightField = (
   owners: OwnerNeighbourhood,
   product: WorldProduct,
   seeded: boolean,
+  leaves: RegionLeaves,
 ): LightBakeField => {
   const sources = alignOwners(owners);
   const { vol } = sources;
@@ -148,7 +148,7 @@ export const bakeLightField = (
       step: [vol.stepM, vol.stepY, vol.stepM],
       padding: [1, 0, 1],
     },
-    giBricks: bakeChunkGiBricks(vol, product),
+    giBricks: bakeChunkGiBricks(vol, product, leaves),
   };
   ACTIVE_CHUNK_BAKE.set(product, {
     key: chunkBakeKey(vol.originX, vol.originZ, vol.n, vol.stepM),
@@ -209,14 +209,13 @@ const sampleLayerEmission = (
 
 const leafTransmittanceAt = (
   table: ReturnType<typeof sourceTable>,
-  lv: ChunkLeafVolume | null | undefined,
-  vx: number,
-  vy: number,
-  vz: number,
+  leaves: RegionLeaves,
+  cx: number,
+  ly: number,
+  cz: number,
 ): number => {
-  if (!lv || lv.count === 0) return 0;
-  if (vx < 0 || vx >= lv.stride || vz < 0 || vz >= lv.stride || vy < 0 || vy >= lv.height) return 0;
-  const code = lv.cells[(vz * lv.stride + vx) * lv.height + vy]!;
+  if (leaves.lv.count === 0) return 0;
+  const code = sampleCoarseLeaf(leaves.lv, cx, ly, cz, leaves.factor);
   if (code <= 0) return 0;
   const slot = table.leaves.slots[code - 1];
   const recipe = slot !== undefined ? table.records[slot]?.recipe : undefined;
@@ -309,7 +308,7 @@ const accumulateCellVoxel = (
   table: ReturnType<typeof sourceTable>,
   lut: Float32Array,
   emMap: ReadonlyMap<number, readonly [number, number, number]>,
-  leafVol: ChunkLeafVolume | null | undefined,
+  leaves: RegionLeaves,
   vx: number,
   vy: number,
   vz: number,
@@ -319,7 +318,7 @@ const accumulateCellVoxel = (
   acc.skySum += vol.skyLight[vIdx]! / 255;
   const code = vol.layers[vIdx]!;
   if (code <= 0) {
-    const trans = leafTransmittanceAt(table, leafVol, vx, vy, vz);
+    const trans = leafTransmittanceAt(table, leaves, vx - 1, vy, vz - 1);
     if (trans > 0) {
       acc.opSum += 0.65;
       acc.trSum += trans;
@@ -346,7 +345,7 @@ const fillBrickCell = (
   table: ReturnType<typeof sourceTable>,
   lut: Float32Array,
   emMap: ReadonlyMap<number, readonly [number, number, number]>,
-  leafVol: ChunkLeafVolume | null | undefined,
+  leaves: RegionLeaves,
   px: number,
   py: number,
   pz: number,
@@ -389,7 +388,7 @@ const fillBrickCell = (
   for (let vz = vz0; vz < vz1; vz += 1) {
     for (let vx = vx0; vx < vx1; vx += 1) {
       for (let vy = cVy0; vy < cVy1; vy += 1) {
-        accumulateCellVoxel(acc, vol, table, lut, emMap, leafVol, vx, vy, vz);
+        accumulateCellVoxel(acc, vol, table, lut, emMap, leaves, vx, vy, vz);
       }
     }
   }
@@ -418,14 +417,7 @@ const fillBrickCell = (
 const bakeChunkGiBricks = (
   vol: ChunkVoxelVolume,
   product: WorldProduct,
-  options: {
-    readonly leafVol?: ChunkLeafVolume | null;
-    readonly tier?: VoxelGiTier;
-    readonly sunDir?: readonly [number, number, number];
-    readonly sunRgb?: readonly [number, number, number];
-    readonly emissiveScale?: number;
-    readonly staticBounceExcluded?: boolean;
-  } = {},
+  leaves: RegionLeaves,
 ): readonly VoxelGiBrick[] => {
   const meta = extractChunkGiMeta(vol);
   const spanM = vol.n * vol.stepM;
@@ -443,13 +435,7 @@ const bakeChunkGiBricks = (
 
   for (let cy = cyMin; cy <= cyMax; cy += 1) {
     const brickMinY = cy * spanM;
-    const base = createVoxelGiBrick(
-      meta.cx,
-      cy,
-      meta.cz,
-      cellScaleM,
-      options.staticBounceExcluded ?? true,
-    );
+    const base = createVoxelGiBrick(meta.cx, cy, meta.cz, cellScaleM, true);
     const brick: VoxelGiBrick = {
       ...base,
       boundsMin: [meta.boundsMin[0], brickMinY, meta.boundsMin[2]],
@@ -475,7 +461,7 @@ const bakeChunkGiBricks = (
             table,
             lut,
             emMap,
-            options.leafVol,
+            leaves,
             px,
             py,
             pz,
@@ -487,13 +473,7 @@ const bakeChunkGiBricks = (
       }
     }
     populateSubVoxelGi(brick, vol, lut, emMap, brickMinY, cellScaleM);
-    solveVoxelGiBrick(
-      brick,
-      options.tier ?? 'high',
-      options.sunDir ?? [0.45, 0.78, -0.42],
-      options.sunRgb ?? [1, 0.96, 0.88],
-      options.emissiveScale ?? 1,
-    );
+    solveVoxelGiBrick(brick, 'high', [0.45, 0.78, -0.42], [1, 0.96, 0.88], 1);
     bricks.push(brick);
   }
   return bricks;

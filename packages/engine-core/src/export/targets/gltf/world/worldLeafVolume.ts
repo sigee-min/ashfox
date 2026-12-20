@@ -21,6 +21,12 @@ export interface ChunkLeafVolume {
   count: number;
 }
 
+/** Shared region leaf volume and its fine-to-coarse cell factor. */
+export interface RegionLeaves {
+  readonly lv: ChunkLeafVolume;
+  readonly factor: number;
+}
+
 export const createEmptyLeafVolume = (vol: ChunkVoxelVolume): ChunkLeafVolume => {
   const total = vol.stride * vol.stride * vol.height;
   return {
@@ -47,6 +53,54 @@ export const getLeafLocal = (lv: ChunkLeafVolume, cx: number, ly: number, cz: nu
     return 0;
   }
   return lv.cells[leafVoxelIndex(lv, px, ly, pz)]!;
+};
+
+/**
+ * Samples the canonical leaf code at local coarse cell `(cx, ly, cz)` (including 1-cell halo
+ * `cx, cz` in `[-1, lv.n / factor]`), returning `0` when empty or below the coarse occupancy
+ * threshold. When `outBaseY` is provided and the result is nonzero, writes the tree ground Y
+ * into `outBaseY[0]`.
+ */
+export const sampleCoarseLeaf = (
+  lv: ChunkLeafVolume,
+  cx: number,
+  ly: number,
+  cz: number,
+  factor: number,
+  outBaseY?: Int16Array,
+): number => {
+  if (factor <= 1) {
+    const code = getLeafLocal(lv, cx, ly, cz);
+    if (code > 0 && outBaseY) outBaseY[0] = lv.baseY[leafVoxelIndex(lv, cx + 1, ly, cz + 1)]!;
+    return code;
+  }
+  const z0 = Math.max(-1, cz * factor);
+  const z1 = Math.min(lv.n + 1, cz * factor + factor);
+  const x0 = Math.max(-1, cx * factor);
+  const x1 = Math.min(lv.n + 1, cx * factor + factor);
+  const y0 = Math.max(0, ly * factor);
+  const y1 = Math.min(lv.height, ly * factor + factor);
+  const threshold = factor >= 4 ? Math.ceil(factor * factor * 0.4) : 2;
+  let count = 0;
+  let pick = 0;
+  let pickBase = 0;
+  for (let lz = z0; lz < z1; lz += 1) {
+    for (let lx = x0; lx < x1; lx += 1) {
+      for (let y = y0; y < y1; y += 1) {
+        const c = getLeafLocal(lv, lx, y, lz);
+        if (c <= 0) continue;
+        if (pick === 0) {
+          pick = c;
+          if (outBaseY) pickBase = lv.baseY[leafVoxelIndex(lv, lx + 1, y, lz + 1)]!;
+        }
+        if ((count += 1) >= threshold) {
+          if (outBaseY) outBaseY[0] = pickBase;
+          return pick;
+        }
+      }
+    }
+  }
+  return 0;
 };
 
 /**
