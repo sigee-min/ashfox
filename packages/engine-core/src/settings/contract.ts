@@ -110,6 +110,6 @@ export const DEFAULT_ASHFOX_SETTINGS: AshfoxSettings = deepFreeze({
     },
     floraDensity: 1.0,
     aoStrength: 0.65,
-    terrainTilePx: 256,
+    terrainTilePx: 512,
   },
 });

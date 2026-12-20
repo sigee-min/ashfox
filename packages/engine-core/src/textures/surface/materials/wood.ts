@@ -124,61 +124,79 @@ export const sampleWoodPlanks = (
       )
     : { mask: 0, warp: 0, rings: 0 };
 
-  // Rich cathedral growth rings + crisp longitudinal wood fibers deflected around knots.
-  const ringWarp = (periodicFbm2(u, v, 2, rows * 2, 2, plankSeed + 19) - 0.5) * 0.42 + knot.warp;
-  const ringCoord = (vy + ringWarp) * (4.2 + hash2d(0, row, seed + 53) * 2.4);
+  // Subtle cathedral growth rings + crisp parallel fibrous wood grain & split checks (ref1).
+  const ringWarp = (periodicFbm2(u, v, 2, rows * 2, 2, plankSeed + 19) - 0.5) * 0.18 + knot.warp;
+  const ringCoord = (vy + ringWarp) * (4.8 + hash2d(0, row, seed + 53) * 2.6);
   const ringSin = 0.5 + 0.5 * Math.sin(ringCoord * Math.PI * 2);
-  const latewood = smoothstep(0.26, 0.78, ringSin);
+  const latewood = smoothstep(0.28, 0.8, ringSin);
   const resScale = size >= 512 ? 2 : 1;
   const fineFiber = tileValueNoise(
     u,
-    v + knot.warp * 0.15,
-    4 * resScale,
-    nyquistFreq(rows * 26 * resScale, size, 0.36),
+    v + knot.warp * 0.12,
+    6 * resScale,
+    nyquistFreq(rows * 32 * resScale, size, 0.34),
     plankSeed + 71,
   );
   const streak = tileValueNoise(
     u,
-    v + knot.warp * 0.08,
-    2 * resScale,
-    nyquistFreq(rows * 44 * resScale, size, 0.42),
+    v + knot.warp * 0.06,
+    3 * resScale,
+    nyquistFreq(rows * 52 * resScale, size, 0.36),
     plankSeed + 89,
   );
+  const splitCheck =
+    smoothstep(
+      0.83,
+      0.95,
+      tileValueNoise(
+        u,
+        v,
+        3 * resScale,
+        nyquistFreq(rows * 28 * resScale, size, 0.32),
+        plankSeed + 157,
+      ),
+    ) * noiseScale;
   const grit = microGrit(u, v, 32 * resScale, plankSeed + 131, size) * noiseScale;
   const wear = microWear(u, v, plankSeed + 173, size) * noiseScale;
 
-  // Strong height contrast: recessed dark grooves, raised latewood ridges, countersunk iron nails.
+  // Strong height contrast: recessed dark seams, raised latewood fibers, split checks, iron nails.
   const grainRelief =
-    (latewood - 0.5) * 0.13 + (fineFiber - 0.5) * 0.11 + (streak - 0.5) * 0.06 + wear * 0.02;
-  const knotRelief = knot.mask * (-0.11 + knot.rings * 0.06);
-  let woodH = 0.44 + chamfer * 0.25 + cup * 0.045 + plankVar * 0.07 + grainRelief + knotRelief;
+    (latewood - 0.5) * 0.1 +
+    (fineFiber - 0.5) * 0.14 +
+    (streak - 0.5) * 0.09 +
+    wear * 0.025 -
+    splitCheck * 0.18;
+  const knotRelief = knot.mask * (-0.12 + knot.rings * 0.065);
+  let woodH = 0.44 + chamfer * 0.27 + cup * 0.05 + plankVar * 0.08 + grainRelief + knotRelief;
 
   const fasteners =
     p.nails && seamMask > 0.45
       ? sampleFasteners(ux, vy, rows)
       : { mask: 0, recess: 0, head: 0, glint: 0 };
-  woodH = woodH - fasteners.recess * 0.2 + fasteners.head * 0.15;
+  woodH = woodH - fasteners.recess * 0.18 + fasteners.head * 0.18;
   const seamFloor = clamp01(lerp(clamp01(woodH), 0.02, clamp01(p.jointDepth)) + grit * 0.02);
   const height = clamp01(lerp(seamFloor, clamp01(woodH), seamMask));
 
-  // Preserve authored timber ramp chroma with organic grain, seams & dark forged nails (ref1).
+  // Preserve authored timber ramp chroma with crisp grain, checks & dark forged nails (ref1).
   const toneT = clamp01(
     0.46 +
-      (latewood - 0.5) * 0.4 +
-      (fineFiber - 0.5) * 0.32 +
-      (streak - 0.5) * 0.22 +
+      (latewood - 0.5) * 0.28 +
+      (fineFiber - 0.5) * 0.36 +
+      (streak - 0.5) * 0.26 +
       (chamfer - 0.5) * 0.16 +
-      wear * 0.05 -
-      knot.mask * (0.42 - knot.rings * 0.14),
+      wear * 0.06 -
+      splitCheck * 0.32 -
+      knot.mask * (0.44 - knot.rings * 0.14),
   );
   const plankTone = sampleRamp(colors, toneT, quantizeSteps);
   const woodRgb = shiftRgbWarmth(plankTone, plankWarm * 0.42, 0.98 + plankVar * 0.22);
-  const seamRgb = scaleRgb(colors[0]!, 0.32);
-  const baseRgb = mixRgb(seamRgb, woodRgb, seamMask);
-  const nailRgb: LinearTriple = [0.085, 0.09, 0.1];
+  const seamRgb = scaleRgb(colors[0]!, 0.3);
+  const ironHalo = 1 - clamp01(fasteners.recess * 0.28);
+  const baseRgb = scaleRgb(mixRgb(seamRgb, woodRgb, seamMask), ironHalo);
+  const nailRgb: LinearTriple = [0.075, 0.08, 0.09];
   const rgb = calibrateDiffuse(
     quantizeRgb(
-      mixRgb(baseRgb, scaleRgb(nailRgb, 0.8 + fasteners.glint * 0.55), fasteners.mask),
+      mixRgb(baseRgb, scaleRgb(nailRgb, 0.78 + fasteners.glint * 0.62), fasteners.mask),
       quantizeSteps,
     ),
     colors,
@@ -186,18 +204,19 @@ export const sampleWoodPlanks = (
     0.02,
   );
 
-  // Calibrated timber PBR contrast (ref1): satin latewood streaks & metallic fasteners vs matte seams.
+  // Calibrated timber PBR contrast (ref1): satin latewood streaks & metallic fasteners vs matte seams/checks.
   const seamR = 0.96;
   const woodR = clamp01(
     0.72 -
-      latewood * 0.2 -
-      (fineFiber - 0.5) * 0.12 +
+      latewood * 0.22 -
+      (fineFiber - 0.5) * 0.14 +
+      splitCheck * 0.24 +
       knot.mask * 0.12 +
       (1 - chamfer) * 0.1 +
       grit * 0.03 +
       wear * 0.025,
   );
   const rawR = lerp(seamR, woodR, seamMask);
-  const roughness = clamp01(lerp(rawR, 0.3, fasteners.mask));
+  const roughness = clamp01(lerp(rawR, 0.26, fasteners.mask));
   return { height, rgb, roughness };
 };

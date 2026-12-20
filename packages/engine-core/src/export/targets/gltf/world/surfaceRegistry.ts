@@ -142,7 +142,20 @@ const buildSourceTable = (world: Catalog) => {
         value.strata?.length ? resolveStrata(indices, value.strata) : ([slot, slot] as const),
       ),
     ),
-    draftSpec: terrainAtlasSpec(DEFAULT_ASHFOX_SETTINGS.world.terrainTilePx, records.length),
+    // Draft source-slot grid only needs cols/rows; packed atlases still enforce MAX_SURFACE_ATLAS_PX.
+    draftSpec: (() => {
+      const { cols, rows } = terrainAtlasSpec(16, records.length);
+      const tilePx = DEFAULT_ASHFOX_SETTINGS.world.terrainTilePx;
+      return {
+        tilePx,
+        gutterPx: 0,
+        slotPx: tilePx,
+        cols,
+        rows,
+        width: cols * tilePx,
+        height: rows * tilePx,
+      };
+    })(),
     ...projectMetadata(records, indices),
     index: (id: string) => indices.get(id) ?? resolveLayer(indices, surfaceOf(world, id).id),
     id: (slot: number) => records[slot]!.id,

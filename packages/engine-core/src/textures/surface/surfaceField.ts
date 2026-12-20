@@ -805,7 +805,7 @@ export const surfaceSampler = (
     layers,
     layers.map((_layer, i) => i),
     recipe.seed,
-    recipe.size,
+    effectiveSize,
     noiseScale,
   );
   return (u: number, v: number) => {

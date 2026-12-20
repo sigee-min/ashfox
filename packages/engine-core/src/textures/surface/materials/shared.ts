@@ -60,7 +60,7 @@ export const rgbLuma = (c: LinearTriple): number => 0.2126 * c[0] + 0.7152 * c[1
 /** Detects warm terracotta / fired clay ramps purely from linear chromaticity. */
 export const isWarmClayRamp = (colors: readonly LinearTriple[]): boolean => {
   const mid = colors[Math.floor(colors.length / 2)]!;
-  return mid[0] > mid[1] * 1.45 && mid[0] > mid[2] * 1.7;
+  return mid[0] > mid[1] * 1.4 && mid[0] > mid[2] * 1.65;
 };
 
 /** Detects neutral high-value multiplier ramps used by vertex-tinted props. */
@@ -99,19 +99,56 @@ export const calibrateDiffuse = (
   return rgb;
 };
 
+/** Detects neutral or muted mineral ramps where crevice moss looks natural without recoloring vivid custom palettes. */
+export const isNaturalStoneRamp = (colors: readonly LinearTriple[]): boolean => {
+  const mid = colors[Math.floor(colors.length / 2)]!;
+  const hi = Math.max(mid[0], mid[1], mid[2]);
+  const lo = Math.min(mid[0], mid[1], mid[2]);
+  if (hi <= 1e-5) return false;
+  const sat = (hi - lo) / hi;
+  // Exclude neutral white/gray prop multipliers and vivid custom palettes.
+  if (isNeutralMultiplierRamp(colors)) return false;
+  return sat < 0.34 && rgbLuma(mid) < 0.55;
+};
+
+/** Subtle damp moss linear tint scaled to the host ramp luminance. */
+export const creviceMossTint = (colors: readonly LinearTriple[]): LinearTriple => {
+  const dark = colors[0]!;
+  const base = Math.max(0.025, rgbLuma(dark) * 0.9);
+  return clampRgb(base * 0.72, base * 1.18, base * 0.56);
+};
+
 /** Clamps a noise frequency safely below the tile's Nyquist limit to prevent aliasing (scales natively to 512px). */
-export const nyquistFreq = (freq: number, size: number, maxRatio = 0.38): number =>
+export const nyquistFreq = (freq: number, size: number, maxRatio = 0.36): number =>
   Math.max(4, Math.min(Math.round(freq), Math.max(4, Math.floor(size * maxRatio))));
 
 /** High-frequency native-resolution wear and pitting signal in [-1, 1] scaled cleanly up to 512px. */
 export const microWear = (u: number, v: number, seed: number, size = 256): number => {
   const baseScale = size >= 512 ? 2 : 1;
-  const fPit = nyquistFreq(72 * baseScale, size, 0.36);
-  const fFine = nyquistFreq(148 * baseScale, size, 0.44);
+  const fPit = nyquistFreq(68 * baseScale, size, 0.32);
+  const fFine = nyquistFreq(136 * baseScale, size, 0.36);
   const pit = tileValueNoise(u, v, fPit, fPit, seed + 409) - 0.5;
   const scratch =
     tileValueNoise(u, v, fFine, Math.max(4, Math.floor(fFine * 0.35)), seed + 467) - 0.5;
   return (pit * 0.65 + scratch * 0.35) * 2;
+};
+
+/** Crisp multi-octave mineral aggregate relief in [-1, 1] for stone/brick/plaster faces. */
+export const mineralAggregate = (
+  u: number,
+  v: number,
+  seed: number,
+  size = 256,
+  baseFreq = 28,
+): number => {
+  const res = size >= 512 ? 2 : 1;
+  const f1 = nyquistFreq(baseFreq * res, size, 0.24);
+  const f2 = nyquistFreq(baseFreq * 2.1 * res, size, 0.32);
+  const f3 = nyquistFreq(baseFreq * 3.8 * res, size, 0.36);
+  const n1 = tileValueNoise(u, v, f1, f1, seed + 17) - 0.5;
+  const n2 = tileValueNoise(u, v, f2, f2, seed + 83) - 0.5;
+  const n3 = tileValueNoise(u, v, f3, f3, seed + 193) - 0.5;
+  return (n1 * 0.5 + n2 * 0.32 + n3 * 0.18) * 2;
 };
 
 export const sampleRamp = (

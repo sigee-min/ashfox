@@ -182,11 +182,12 @@ const packAtlasWithGutter = (
   const remaining = new Map<string, number>();
   for (const key of keys) remaining.set(key, (remaining.get(key) ?? 0) + 1);
   const sources = new Map<string, AtlasSource>();
+  const singleSurface = new Map<string, TileSurface>();
   const xMaps = new Map<number, Int32Array>();
   const byteLen = spec.width * spec.height * 4;
-  const baseRgba = new Uint8Array(byteLen);
-  const mrRgba = new Uint8Array(byteLen);
-  const normRgba = new Uint8Array(byteLen);
+  let baseRgba: Uint8Array | null = new Uint8Array(byteLen);
+  let mrRgba: Uint8Array | null = new Uint8Array(byteLen);
+  let normRgba: Uint8Array | null = new Uint8Array(byteLen);
   records.forEach((record, i) => {
     const { recipe, value, pbrMaps } = record;
     const desc = descs[i]!;
@@ -200,33 +201,40 @@ const packAtlasWithGutter = (
       const surface = pbrMaps
         ? resolvePbrMapPack(pbrMaps.bytes, tilePx, desc.reliefDepthM, desc.legacyHeightScale)
         : bakePbrSurfaceTile(recipe.value as Texture, tilePx, blocks, bakeScale);
+      singleSurface.set(tile, surface);
+      const normals = tileSurfaceNormals(tile, singleSurface, normalStrength);
+      singleSurface.clear();
       source = {
         surface,
         heightScale: 1 / desc.reliefDepthM,
         metallicByte: Math.round(clamp01(recipe.value.metallic) * 255),
         metallicBytes: surface.metallicMap,
-        normals: tileSurfaceNormals(tile, new Map([[tile, surface]]), normalStrength),
+        normals,
       };
       if ((remaining.get(tile) ?? 0) > 1) sources.set(tile, source);
     }
     const n = source.surface.size;
     if (spec.gutterPx === 0 && n === spec.tilePx) {
-      writeSlotDirect(spec, i, source, value, baseRgba, mrRgba, normRgba);
+      writeSlotDirect(spec, i, source, value, baseRgba!, mrRgba!, normRgba!);
     } else {
       const xMap = getOrBuildXMap(xMaps, spec, n);
-      writeSlotMapped(spec, i, source, xMap, value, baseRgba, mrRgba, normRgba);
+      writeSlotMapped(spec, i, source, xMap, value, baseRgba!, mrRgba!, normRgba!);
     }
     releaseAtlasSource(remaining, sources, tile);
   });
+  sources.clear();
+  xMaps.clear();
   const encode = (rgba: Uint8Array): WorldAtlasPng => ({
     bytes: encodeAtlasPng(spec.width, spec.height, rgba),
     ownership: 'disposable',
   });
-  return {
-    baseColorPng: encode(baseRgba),
-    metallicRoughnessPng: encode(mrRgba),
-    normalPng: encode(normRgba),
-  };
+  const baseColorPng = encode(baseRgba);
+  baseRgba = null;
+  const metallicRoughnessPng = encode(mrRgba);
+  mrRgba = null;
+  const normalPng = encode(normRgba);
+  normRgba = null;
+  return { baseColorPng, metallicRoughnessPng, normalPng };
 };
 
 export const packSurfaceAtlas = (

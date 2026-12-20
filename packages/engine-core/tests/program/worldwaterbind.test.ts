@@ -434,7 +434,7 @@ const manifestFor = (prod: typeof baseProd, settings?: AshfoxSettingsOverride) =
   };
   assert.deepEqual(
     pngDims(halfWorld.textures[0]!.bytes),
-    pngDims(defBundle.textures[0]!.bytes).map((n) => n / 2),
+    pngDims(defBundle.textures[0]!.bytes).map((n) => n / 4),
   );
   const halfTerrain = parseGlbJson<{
     materials?: { extras?: { ashfoxTerrainArray?: { tilePx?: number } } }[];

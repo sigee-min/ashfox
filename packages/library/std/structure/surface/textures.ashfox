@@ -134,9 +134,9 @@ module textures {
     roughness = { base = 0.94; from_height = -0.06; };
   }
   export design arch_birch_log_texture : surface_texture {
-    contrast = 7.5; size = 128px; seed = 431; relief = 0.01; metallic = 0;
+    contrast = 7.5; size = 512px; seed = 431; relief = 0.014; metallic = 0;
     ramp = [#332c25, #52493f, #9a9387, #d2cdc4, #e0dcd3, #e7e3db, #edeae2, #f1eee7, #f4f1ea, #f7f4ed, #f9f7f0, #faf8f2];
-    layers = [{ kernel = planks; scale = 4; joint_depth = 0; amount = 0.44; }, { kernel = planks; scale = 6; joint_depth = 0; amount = 0.36; }, { kernel = planks; scale = 7; joint_depth = 0; amount = 0.12; }, { kernel = blotch; scale = 3; amount = 0.032; }, { kernel = fbm; scale = 7; octaves = 3; amount = 0.048; }];
+    layers = [{ kernel = planks; scale = 6; joint_depth = 0; amount = 0.44; }, { kernel = planks; scale = 10; joint_depth = 0; amount = 0.34; }, { kernel = planks; scale = 14; joint_depth = 0; amount = 0.14; }, { kernel = blotch; scale = 4; amount = 0.032; }, { kernel = fbm; scale = 18; octaves = 3; amount = 0.048; }];
     roughness = { base = 0.92; from_height = -0.05; };
   }
   export design arch_palm_log_texture : surface_texture {
