@@ -13,6 +13,8 @@ varying float vAlpha;
 varying float vSeed;
 varying float vPhase;
 varying float vEmissive;
+varying float vViewDepth;
+varying float vSoftFade;
 uniform vec3 uSkyTint;
 
 #include <fog_pars_vertex>
@@ -250,6 +252,9 @@ void main() {
   vSeed = h.w;
   vPhase = phase;
   vEmissive = t3.w;
+  vViewDepth = viewDepth;
+  float rawSoft = t7.w >= 0.0 ? t7.w : -(t7.w + 1.0);
+  vSoftFade = max(rawSoft, 0.35);
 
   vec2 corner = ashfoxParticleCorner(position.xy, uSpriteShape, h, phase);
   mvPosition.xy += corner * size * step(0.003, finalAlpha);

@@ -252,3 +252,110 @@ export class ThreeWaterSnapshotPool {
     this.width = this.height = 0;
   }
 }
+
+/**
+ * Reusable zero-alloc-per-frame WebGL2 depth-only resolver for continuation soft particles.
+ * Copies the active framebuffer's depth buffer (including written water depth) via hardware
+ * `blitFramebuffer` so translucent particles can sample scene depth without read/write feedback.
+ */
+export class ContinuationDepthResolver {
+  private target?: THREE.WebGLRenderTarget;
+  private width = 0;
+  private height = 0;
+  private allocations = 0;
+  private disposed = false;
+
+  getDepthTexture(): THREE.DepthTexture | null {
+    return this.target?.depthTexture ?? null;
+  }
+
+  getAllocations(): number {
+    return this.allocations;
+  }
+
+  private ensureTarget(width: number, height: number): THREE.WebGLRenderTarget | null {
+    if (this.disposed) return null;
+    const w = Math.max(1, Math.floor(width));
+    const h = Math.max(1, Math.floor(height));
+    if (this.target && this.width === w && this.height === h) return this.target;
+    this.target?.depthTexture?.dispose();
+    this.target?.dispose();
+    const target = new THREE.WebGLRenderTarget(w, h, {
+      format: THREE.RGBAFormat,
+      type: THREE.UnsignedByteType,
+      minFilter: THREE.NearestFilter,
+      magFilter: THREE.NearestFilter,
+      wrapS: THREE.ClampToEdgeWrapping,
+      wrapT: THREE.ClampToEdgeWrapping,
+      depthBuffer: true,
+      stencilBuffer: false,
+      generateMipmaps: false,
+    });
+    const depthTex = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
+    depthTex.minFilter = depthTex.magFilter = THREE.NearestFilter;
+    depthTex.wrapS = depthTex.wrapT = THREE.ClampToEdgeWrapping;
+    target.depthTexture = depthTex;
+    this.target = target;
+    this.width = w;
+    this.height = h;
+    this.allocations += 1;
+    return target;
+  }
+
+  /** Copies depth from the currently bound `srcTarget` into an independent sampleable texture. */
+  resolve(
+    renderer: THREE.WebGLRenderer,
+    srcTarget: THREE.WebGLRenderTarget,
+    width: number,
+    height: number,
+  ): THREE.DepthTexture | null {
+    if (this.disposed) return null;
+    const gl = renderer.getContext() as WebGL2RenderingContext;
+    if (typeof gl.blitFramebuffer !== 'function') return null;
+    const dst = this.ensureTarget(width, height);
+    if (!dst?.depthTexture) return null;
+    const prevTarget = renderer.getRenderTarget();
+    const prevFace = renderer.getActiveCubeFace();
+    const prevMip = renderer.getActiveMipmapLevel();
+    const prevRead = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+    const prevDraw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+    const prevScissor = gl.isEnabled(gl.SCISSOR_TEST);
+    try {
+      renderer.setRenderTarget(srcTarget);
+      const srcFb = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+      renderer.setRenderTarget(dst);
+      const dstFb = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+      if (!srcFb || !dstFb || srcFb === dstFb) return null;
+      if (prevScissor) gl.disable(gl.SCISSOR_TEST);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, srcFb);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, dstFb);
+      gl.blitFramebuffer(
+        0,
+        0,
+        this.width,
+        this.height,
+        0,
+        0,
+        this.width,
+        this.height,
+        gl.DEPTH_BUFFER_BIT,
+        gl.NEAREST,
+      );
+      return dst.depthTexture;
+    } finally {
+      if (prevScissor) gl.enable(gl.SCISSOR_TEST);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, prevRead);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, prevDraw);
+      renderer.setRenderTarget(prevTarget, prevFace, prevMip);
+    }
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.target?.depthTexture?.dispose();
+    this.target?.dispose();
+    this.target = undefined;
+    this.width = this.height = 0;
+  }
+}

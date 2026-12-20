@@ -22,7 +22,7 @@ import {
   runWebgl2Probes,
   THREE_TEST_PRELUDE,
 } from '../support/chromeHarness';
-import { parseGlbJson, type GlbDoc } from '../support/glb';
+import { parseGlb, parseGlbJson, readAccessor, type GlbDoc } from '../support/glb';
 import { compileWithStdLook, testWorldWater } from '../support/look';
 import { registerTest } from '../support/pending';
 import { readGlbWaterVertices } from '../support/winding';
@@ -1291,6 +1291,30 @@ export async function run() {
   }
 }
 `);
+    // I3/I4: landlocked horizon outer walls keep orthogonal normals & zero tilted cliffs.
+    {
+      const canyon = compileWithStdLook(
+        parseWorldSource(
+          `ashfox 1
+world horizon_continuity_probe {
+  terrain { size = 128u; chunk_size = 64u; seed = 42; edge = landlocked; hydrology { rivers = 1; lakes = true; } }
+  region walls { landform = canyon; at = (0, 0); radius = 58; elevation = 30; climate = tropical; blend = 10; }
+}`,
+          'horizon_continuity_probe.ashfox',
+        ),
+      );
+      const parsed = parseGlb(buildWorldGltfBundle(canyon).horizonGlbBytes);
+      const hPrim = parsed.doc.meshes.find((m) => m.name?.endsWith('_horizon'))!.primitives[0]!;
+      const normals = readAccessor(parsed.doc, parsed.bin, hPrim.attributes.NORMAL!);
+      let tilted = 0;
+      for (let i = 0; i < normals.length; i += 3) {
+        const ny = Math.abs(
+          normals[i + 1]! / (Math.hypot(normals[i]!, normals[i + 1]!, normals[i + 2]!) || 1),
+        );
+        if (ny > 0.05 && ny < 0.95) tilted += 1;
+      }
+      assert.equal(tilted, 0, 'horizon outer walls must keep orthogonal normals (I3)');
+    }
     console.log('worldwaterbind tests ok');
   })(),
 );

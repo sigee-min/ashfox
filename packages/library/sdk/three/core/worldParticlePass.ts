@@ -19,6 +19,16 @@ export function particleMesh(
 ) {
   const material = new THREE.ShaderMaterial({
     ...params,
+    uniforms: Object.assign(
+      {
+        uHasSceneDepth: { value: 0 },
+        uSceneDepthTex: { value: null },
+        uSceneProjectionInverse: { value: new THREE.Matrix4() },
+        uResolution: { value: new THREE.Vector2(1, 1) },
+        uReversedDepth: { value: 0 },
+      },
+      params.uniforms,
+    ),
     fog: true,
     transparent: true,
     depthWrite: false,

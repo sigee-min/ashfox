@@ -54,7 +54,12 @@ interface WeatherUniforms {
   readonly occlusionMap: { value: THREE.DataTexture | null };
   readonly occlusionBounds: { readonly value: THREE.Vector4 };
   readonly occlusionRange: { readonly value: THREE.Vector2 };
+  readonly lampPos: { readonly value: THREE.Vector3[] };
+  readonly lampColor: { readonly value: THREE.Vector3[] };
+  readonly lampCount: { value: number };
 }
+
+const WEATHER_MAX_LAMPS = 8;
 
 function createWeatherLayer(name: string, shared: WeatherUniforms, mode: number): WeatherLayer {
   const { shaders } = threeAdapter();
@@ -80,6 +85,9 @@ function createWeatherLayer(name: string, shared: WeatherUniforms, mode: number)
       uOcclusionMap: shared.occlusionMap,
       uOcclusionBounds: shared.occlusionBounds,
       uOcclusionRange: shared.occlusionRange,
+      uLampPos: shared.lampPos,
+      uLampColor: shared.lampColor,
+      uLampCount: shared.lampCount,
     }),
   });
   return { geometry, material: mesh.material, mesh };
@@ -95,14 +103,18 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
   private readonly effects: Partial<Record<WorldPrecipKind, WorldAmbientPreset | null>> = {};
   private readonly shared: WeatherUniforms;
   private readonly localScratch = new THREE.Vector3();
+  private readonly lampPosScratch = new THREE.Vector3();
+  private readonly lampDistScratch = new Float64Array(WEATHER_MAX_LAMPS);
   private readonly invGroupScratch = new THREE.Matrix4();
   private tier: LookQualityTier;
   private tierSpec: LookQualitySpec;
   private precipLayer: WeatherLayer | undefined;
+  private splashLayer: WeatherLayer | undefined;
   private activeKind: WorldPrecipKind = 'none';
   private appliedKind: Exclude<WorldPrecipKind, 'none'> | '' = '';
   private activeIntensity = 0;
   private visibleParticles = 0;
+  private visibleSplashes = 0;
   private drawCalls = 0;
   private lastTintStage = '';
   private lastTintR = NaN;
@@ -149,6 +161,13 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
       occlusionMap: { value: null },
       occlusionBounds: { value: new THREE.Vector4(0, 0, 1 / this.occlusion.getSpanM(), 0) },
       occlusionRange: { value: new THREE.Vector2(heightMin, heightSpan) },
+      lampPos: {
+        value: Array.from({ length: WEATHER_MAX_LAMPS }, () => new THREE.Vector3()),
+      },
+      lampColor: {
+        value: Array.from({ length: WEATHER_MAX_LAMPS }, () => new THREE.Vector3()),
+      },
+      lampCount: { value: 0 },
     };
     this.unsubscribeBudget = this.budget.subscribe(() => this.syncQualityFromBudget());
   }
@@ -252,6 +271,7 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
       this.lastTintB = b;
     }
     this.syncVolumeAndOcclusion(camera);
+    this.syncNearbyLamps(camera, kind);
     this.syncLayers(kind, intensity);
   }
 
@@ -269,9 +289,9 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
       kind: this.activeKind,
       intensity: this.activeIntensity,
       maxParticles: this.tierSpec.weatherParticlesMax,
-      splashesEnabled: false,
+      splashesEnabled: this.visibleSplashes > 0,
       visibleParticles: this.visibleParticles,
-      visibleSplashes: 0,
+      visibleSplashes: this.visibleSplashes,
       drawCalls: this.drawCalls,
       occlusionAllocated: occ.allocated,
       occlusionUpdates: occ.updates,
@@ -287,6 +307,9 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
     this.precipLayer?.geometry.dispose();
     this.precipLayer?.material.dispose();
     this.precipLayer = undefined;
+    this.splashLayer?.geometry.dispose();
+    this.splashLayer?.material.dispose();
+    this.splashLayer = undefined;
     this.occlusion.dispose();
     this.group.removeFromParent();
     this.group.clear();
@@ -302,7 +325,64 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
   private hideLayers(): void {
     this.budget.reserveWeather(0);
     this.setLayerState(this.precipLayer, 0, 0);
-    this.visibleParticles = this.drawCalls = 0;
+    this.setLayerState(this.splashLayer, 0, 0);
+    this.shared.lampCount.value = 0;
+    this.visibleParticles = this.visibleSplashes = this.drawCalls = 0;
+  }
+
+  private syncNearbyLamps(camera: THREE.Camera | undefined, kind: WorldPrecipKind): void {
+    if (kind !== 'rain') {
+      this.shared.lampCount.value = 0;
+      return;
+    }
+    const posArr = this.shared.lampPos.value;
+    const colArr = this.shared.lampColor.value;
+    const distArr = this.lampDistScratch;
+    let count = 0;
+    let searchRoot: THREE.Object3D | null = this.group.parent;
+    while (searchRoot?.parent) searchRoot = searchRoot.parent;
+    if (!searchRoot) {
+      this.shared.lampCount.value = 0;
+      return;
+    }
+    const cx = camera ? camera.matrixWorld.elements[12]! : 0;
+    const cy = camera ? camera.matrixWorld.elements[13]! : 0;
+    const cz = camera ? camera.matrixWorld.elements[14]! : 0;
+    searchRoot.traverseVisible((obj) => {
+      const pl = obj as THREE.PointLight;
+      if (!pl.isPointLight || pl.intensity <= 0.05) return;
+      this.lampPosScratch.setFromMatrixPosition(pl.matrixWorld);
+      const dx = this.lampPosScratch.x - cx;
+      const dy = this.lampPosScratch.y - cy;
+      const dz = this.lampPosScratch.z - cz;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 > 2500) return;
+      if (count < WEATHER_MAX_LAMPS) {
+        posArr[count]!.copy(this.lampPosScratch);
+        colArr[count]!.set(
+          pl.color.r * pl.intensity,
+          pl.color.g * pl.intensity,
+          pl.color.b * pl.intensity,
+        );
+        distArr[count] = d2;
+        count += 1;
+        return;
+      }
+      let worst = 0;
+      for (let i = 1; i < WEATHER_MAX_LAMPS; i += 1) {
+        if (distArr[i]! > distArr[worst]!) worst = i;
+      }
+      if (d2 < distArr[worst]!) {
+        posArr[worst]!.copy(this.lampPosScratch);
+        colArr[worst]!.set(
+          pl.color.r * pl.intensity,
+          pl.color.g * pl.intensity,
+          pl.color.b * pl.intensity,
+        );
+        distArr[worst] = d2;
+      }
+    });
+    this.shared.lampCount.value = count;
   }
 
   private worldToLocalPoint(wx: number, wy: number, wz: number, out: THREE.Vector3): THREE.Vector3 {
@@ -344,6 +424,17 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
       this.precipLayer = createWeatherLayer('ashfoxWorldWeather_precip', this.shared, 0);
       this.group.add(this.precipLayer.mesh);
     }
+    if (!this.splashLayer) {
+      this.splashLayer = createWeatherLayer('ashfoxWorldWeather_splashes', this.shared, 2);
+      const su = this.splashLayer.material.uniforms;
+      (su.uSize!.value as THREE.Vector2).set(
+        WEATHER_TUNING.splashWidth * 0.72,
+        WEATHER_TUNING.splashHeight * 0.72,
+      );
+      (su.uColor!.value as THREE.Color).set(WEATHER_TUNING.splashColorHex);
+      su.uAlpha!.value = WEATHER_TUNING.splashAlpha * 0.55;
+      this.group.add(this.splashLayer.mesh);
+    }
   }
 
   private applyPrecipPreset(kind: Exclude<WorldPrecipKind, 'none'>): void {
@@ -361,14 +452,14 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
     u.uCurlStrength!.value =
       preset?.curlStrength ?? (isRain ? w.rainCurlStrength : w.snowCurlStrength);
     const size = u.uSize!.value as THREE.Vector2;
-    if (isRain) size.set(0.0085, 0.78);
+    if (isRain) size.set(0.011, 0.72);
     else size.set(preset?.sizeStart ?? w.snowSize, preset?.sizeStart ?? w.snowSize);
     (u.uColor!.value as THREE.Color).set(
       preset?.colorStart ?? (isRain ? w.rainColorHex : w.snowColorHex),
     );
     const alphaFallback = isRain ? w.rainAlpha : w.snowAlpha;
     const alpha = preset?.alphaStart ?? alphaFallback;
-    u.uAlpha!.value = isRain && alpha > 0 ? Math.max(alpha, Math.min(0.68, alpha * 1.35)) : alpha;
+    u.uAlpha!.value = isRain && alpha > 0 ? Math.min(0.42, Math.max(0.24, alpha * 0.72)) : alpha;
   }
 
   private syncLayers(kind: Exclude<WorldPrecipKind, 'none'>, intensity: number): void {
@@ -384,9 +475,20 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
       this.applyPrecipPreset(kind);
       this.appliedKind = kind;
     }
-    this.setLayerState(this.precipLayer!, intensity, total);
-    this.visibleParticles = total;
-    this.drawCalls = 1;
+    const isRain = kind === 'rain';
+    const splashCount =
+      isRain && this.occlusion.isAllocated()
+        ? Math.min(
+            WORLD_AMBIENT_TUNING.splashMaxCount,
+            Math.max(0, Math.floor(total * WORLD_AMBIENT_TUNING.splashShare)),
+          )
+        : 0;
+    const precipCount = Math.max(1, total - splashCount);
+    this.setLayerState(this.precipLayer!, intensity, precipCount);
+    this.setLayerState(this.splashLayer, intensity, splashCount);
+    this.visibleParticles = precipCount + splashCount;
+    this.visibleSplashes = splashCount;
+    this.drawCalls = splashCount > 0 ? 2 : 1;
   }
 }
 

@@ -5,6 +5,7 @@ varying vec2 vCorner;
 varying vec3 vColor;
 varying float vAlpha;
 varying float vPhase;
+varying float vMode;
 
 #include <fog_pars_fragment>
 
@@ -32,15 +33,25 @@ void main() {
   float mask;
   vec3 color = vColor * uSkyTint * ashfoxWeatherGain(vCorner.y);
   if (uMode < 0.5) {
-    // Razor-thin silver-white rain hairline with soft leading lower droplet tip.
-    float core = exp(-vCorner.x * vCorner.x * 13.0);
-    float tail = smoothstep(-1.0, -0.60, vCorner.y) * smoothstep(1.0, 0.12, vCorner.y);
-    float head = 0.65 + 0.35 * (1.0 - (vCorner.y * 0.5 + 0.5));
+    // Smooth continuous translucent rain hairline (soft core prevents dotted/aliased streaks).
+    float core = exp(-vCorner.x * vCorner.x * 5.2);
+    float tail = smoothstep(-1.0, -0.52, vCorner.y) * smoothstep(1.0, 0.10, vCorner.y);
+    float head = 0.60 + 0.40 * (1.0 - (vCorner.y * 0.5 + 0.5));
     mask = core * tail * head;
-    vec3 silver = vec3(0.84, 0.89, 0.96);
+    vec3 silver = vec3(0.76, 0.83, 0.92);
     float tintLum = max(dot(uSkyTint, vec3(0.2126, 0.7152, 0.0722)), 0.05);
-    vec3 litTint = mix(vec3(0.82), (uSkyTint / tintLum) * 0.92, 0.35);
-    color = mix(vColor, silver, 0.55) * litTint * ashfoxWeatherGain(vCorner.y);
+    vec3 litTint = mix(vec3(0.78), (uSkyTint / tintLum) * 0.88, 0.32);
+    // Preserve warm lantern-scattered vColor without washing it out with sky tint.
+    float sat = length(vColor - vec3(dot(vColor, vec3(0.2126, 0.7152, 0.0722))));
+    color = mix(mix(vColor, silver, 0.42) * litTint, vColor * 1.25, clamp(sat * 2.2, 0.0, 1.0)) * ashfoxWeatherGain(vCorner.y);
+  } else if (uMode >= 1.5 || vMode >= 1.5) {
+    // Delicate ground-lying micro ripple ring (no thick cartoon donut).
+    float r = length(vCorner);
+    float ringPos = mix(0.25, 0.88, vPhase);
+    float ring = exp(-pow((r - ringPos) / 0.11, 2.0)) * (1.0 - vPhase);
+    float dotCore = exp(-r * r * 14.0) * max(1.0 - vPhase * 2.2, 0.0);
+    mask = clamp(ring * 0.58 + dotCore * 0.65, 0.0, 1.0);
+    color = mix(vec3(0.88, 0.93, 0.98), color, 0.35);
   } else {
     mask = ashfoxWeatherMask(1, vCorner, vPhase);
   }
