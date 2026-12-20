@@ -15,7 +15,13 @@ import {
   compileWorldBundlePayload,
   testCamera,
 } from '../support/worldatmo';
-import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
+import {
+  probeSwitch,
+  runBrowserModule,
+  runWebgl2Probes,
+  THREE_TEST_PRELUDE,
+} from '../support/chromeHarness';
+import { WORLD_SKY_FRAGMENT_GLSL } from '../../src/exports/worldSdk';
 import { registerTest } from '../support/pending';
 
 const run = async (): Promise<void> => {
@@ -531,6 +537,32 @@ world atmo_probe {
     '_CloudDensity|_CloudContrast|_AshfoxFogHeightFalloff|_AshfoxRippleRate|_wetRippleRate > 0f|Nested("weather", Weather)|BindWeatherAndClouds|hasRain|hasPuddleLevel|hasRippleRate|hasDensity|hasContrast';
   for (const s of gdOk.split('|')) assert.ok(godotGd.includes(s), s);
   for (const s of csOk.split('|')) assert.ok(unityCs.includes(s), s);
+  // Real WebGL2 shader invariants: zero density, finite grazing paths, monotonic extinction & bounded steps.
+  const cloudGlsl = WORLD_SKY_FRAGMENT_GLSL.slice(
+    WORLD_SKY_FRAGMENT_GLSL.indexOf('// @ashfox:generated-start noise'),
+    WORLD_SKY_FRAGMENT_GLSL.indexOf('\nvoid main()'),
+  );
+  const [probes] = await runWebgl2Probes([
+    {
+      label: 'cloud-volume-3208',
+      glsl: cloudGlsl,
+      main: probeSwitch([
+        'ashfoxEvalCloudVolume(26,4,vec3(0.0),vec3(0.0,0.4,0.92),vec3(0.0,0.5,0.86),vec3(1.0),vec3(0.5),vec3(0.1,0.3,0.7),0.6,0.0,1.0,220.0,0.0,vec2(0.92,0.39),7.5,0.5)',
+        'ashfoxEvalCloudVolume(26,4,vec3(0.0),vec3(0.0,0.4,0.92),vec3(0.0,0.5,0.86),vec3(1.0),vec3(0.5),vec3(0.1,0.3,0.7),0.0,1.0,1.0,220.0,0.0,vec2(0.92,0.39),7.5,0.5)',
+        'ashfoxEvalCloudVolume(64,12,vec3(0.0,10.0,0.0),normalize(vec3(0.0,0.015,1.0)),vec3(0.0,0.4,0.92),vec3(1.0),vec3(0.5),vec3(0.1,0.3,0.7),0.7,1.2,1.0,220.0,5.0,vec2(0.92,0.39),7.5,0.5)',
+        'ashfoxEvalCloudVolume(26,4,vec3(0.0),normalize(vec3(0.2,0.45,0.87)),vec3(0.0,0.5,0.86),vec3(1.0),vec3(0.5),vec3(0.1,0.3,0.7),0.8,0.5,1.0,220.0,0.0,vec2(0.92,0.39),7.5,0.5)',
+        'ashfoxEvalCloudVolume(26,4,vec3(0.0),normalize(vec3(0.2,0.45,0.87)),vec3(0.0,0.5,0.86),vec3(1.0),vec3(0.5),vec3(0.1,0.3,0.7),0.8,2.5,1.0,220.0,0.0,vec2(0.92,0.39),7.5,0.5)',
+        'vec4(ashfoxCloudShellSpan(0.0,10.0,220.0,200.0),ashfoxCloudShellSpan(0.05,10.0,220.0,200.0))',
+      ]),
+      count: 6,
+    },
+  ]);
+  const [zeroD, zeroC, grazing, thin, thick, spans] = probes!;
+  assert.deepEqual([...zeroD!], [0, 0, 0, 0]);
+  assert.deepEqual([...zeroC!], [0, 0, 0, 0]);
+  assert.ok(grazing!.every(Number.isFinite) && spans!.every((v) => Number.isFinite(v) && v >= 0));
+  assert.ok(spans![1]! - spans![0]! <= 1800.1 && spans![3]! - spans![2]! <= 1800.1);
+  assert.ok(thick![3]! >= thin![3]!, 'monotonic cloud opacity with density');
   console.log(
     'sdkatmo: cross-engine parity + real WebGL2 compiled GLB atmosphere, PMREM & world intent verified',
   );

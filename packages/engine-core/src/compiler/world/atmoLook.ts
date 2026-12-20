@@ -47,13 +47,13 @@ const CANONICAL_STAGES: Readonly<Record<TimeStage, Omit<WorldTimeStageSpec, 'sta
     ambientRgb: [0.82, 0.72, 0.62],
   },
   night: {
-    sunElevationDeg: -14,
+    sunElevationDeg: -16,
     sunAzimuthDeg: 315,
-    skyColor: '#12182b',
-    horizonColor: '#243052',
-    fogColor: '#1d2642',
+    skyColor: '#060a16',
+    horizonColor: '#121b33',
+    fogColor: '#0c1324',
     fogDensity: 0.0028,
-    ambientRgb: [0.24, 0.3, 0.46],
+    ambientRgb: [0.09, 0.13, 0.23],
   },
 };
 
@@ -92,11 +92,11 @@ const URBAN_STAGE_OVERRIDES: Readonly<
     ambientRgb: [0.88, 0.91, 0.96],
   },
   night: {
-    skyColor: '#0e1428',
-    horizonColor: '#262f59',
-    fogColor: '#1d2547',
+    skyColor: '#050914',
+    horizonColor: '#111a33',
+    fogColor: '#0c1326',
     fogDensity: 0.0034,
-    ambientRgb: [0.26, 0.31, 0.5],
+    ambientRgb: [0.09, 0.13, 0.24],
   },
 };
 
