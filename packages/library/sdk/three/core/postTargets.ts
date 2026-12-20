@@ -50,7 +50,15 @@ export class PostTargetPool {
   width = 0;
   height = 0;
   scene?: THREE.WebGLRenderTarget;
+  sceneLit?: THREE.WebGLRenderTarget;
   gbuffer?: THREE.WebGLRenderTarget;
+  prevDepthNormal?: THREE.WebGLRenderTarget;
+  currObjectId?: THREE.WebGLRenderTarget;
+  prevObjectId?: THREE.WebGLRenderTarget;
+  resolvedVelocity?: THREE.WebGLRenderTarget;
+  screenLightA?: THREE.WebGLRenderTarget;
+  screenLightB?: THREE.WebGLRenderTarget;
+  screenLightScratch?: THREE.WebGLRenderTarget;
   gtaoA?: THREE.WebGLRenderTarget;
   gtaoB?: THREE.WebGLRenderTarget;
   historyA?: THREE.WebGLRenderTarget;
@@ -76,7 +84,15 @@ export class PostTargetPool {
     this.bloomDown.length = 0;
     this.bloomUp.length = 0;
     this.scene =
+      this.sceneLit =
       this.gbuffer =
+      this.prevDepthNormal =
+      this.currObjectId =
+      this.prevObjectId =
+      this.resolvedVelocity =
+      this.screenLightA =
+      this.screenLightB =
+      this.screenLightScratch =
       this.gtaoA =
       this.gtaoB =
       this.historyA =
@@ -103,7 +119,23 @@ export class PostTargetPool {
 
       const sw = Math.max(1, Math.floor(width * spec.ssrScale));
       const sh = Math.max(1, Math.floor(height * spec.ssrScale));
+      this.sceneLit = this.track(makePostTarget(width, height, rgba, hf));
       this.gbuffer = this.track(makeGbufferTarget(sw, sh));
+      this.prevDepthNormal = this.track(
+        makePostTarget(sw, sh, rgba, hf, false, THREE.NearestFilter),
+      );
+      this.currObjectId = this.track(
+        makePostTarget(sw, sh, rgba, THREE.UnsignedByteType, true, THREE.NearestFilter),
+      );
+      this.prevObjectId = this.track(
+        makePostTarget(sw, sh, rgba, THREE.UnsignedByteType, true, THREE.NearestFilter),
+      );
+      this.resolvedVelocity = this.track(
+        makePostTarget(sw, sh, rgba, hf, false, THREE.NearestFilter),
+      );
+      this.screenLightA = this.track(makePostTarget(sw, sh, rgba, hf));
+      this.screenLightB = this.track(makePostTarget(sw, sh, rgba, hf));
+      this.screenLightScratch = this.track(makePostTarget(sw, sh, rgba, hf));
       this.gtaoA = this.track(makePostTarget(sw, sh, rg, hf));
       this.gtaoB = this.track(makePostTarget(sw, sh, rg, hf));
       this.historyA = this.track(makePostTarget(sw, sh, rgba, hf));
@@ -131,5 +163,11 @@ export class PostTargetPool {
       throw err;
     }
     return true;
+  }
+
+  swapObjectIds(): void {
+    const tmp = this.currObjectId;
+    this.currObjectId = this.prevObjectId;
+    this.prevObjectId = tmp;
   }
 }
