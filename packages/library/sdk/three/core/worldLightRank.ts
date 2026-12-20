@@ -10,7 +10,8 @@ export interface ScheduledLight {
   readonly halo: boolean;
 }
 
-interface RankedLight {
+export interface RankedLight {
+  readonly key: number;
   readonly source: ScheduledLight;
   distance: number;
   score: number;
@@ -18,9 +19,94 @@ interface RankedLight {
   shadowed: boolean;
 }
 
+/** Bounded open-addressing table keyed by non-negative integer light key; 0 marks empty. */
+export interface LightKeyTable<T> {
+  readonly keys: Int32Array;
+  readonly values: (T | undefined)[];
+  readonly mask: number;
+}
+
 export interface LightRanking {
   readonly values: (RankedLight | undefined)[];
+  readonly lookup?: LightKeyTable<RankedLight>;
+  readonly touched?: Int32Array;
   size: number;
+}
+
+export function createLightKeyTable<T>(capacity: number): LightKeyTable<T> {
+  if (capacity <= 0) return { keys: new Int32Array(0), values: [], mask: 0 };
+  let size = 4;
+  const minSize = capacity * 4;
+  while (size < minSize) size <<= 1;
+  return {
+    keys: new Int32Array(size),
+    values: new Array<T | undefined>(size),
+    mask: size - 1,
+  };
+}
+
+function hashLightKey(key: number, mask: number): number {
+  return (Math.imul(key, 0x9e3779b1) >>> 0) & mask;
+}
+
+export function lightKeyGet<T>(table: LightKeyTable<T>, key: number): T | undefined {
+  if (table.keys.length === 0) return undefined;
+  const { keys, values, mask } = table;
+  const target = key + 1;
+  let i = hashLightKey(key, mask);
+  while (true) {
+    const stored = keys[i]!;
+    if (stored === 0) return undefined;
+    if (stored === target) return values[i];
+    i = (i + 1) & mask;
+  }
+}
+
+export function lightKeySet<T>(table: LightKeyTable<T>, key: number, value: T): number {
+  const { keys, values, mask } = table;
+  const target = key + 1;
+  let i = hashLightKey(key, mask);
+  while (true) {
+    const stored = keys[i]!;
+    if (stored === 0 || stored === target) {
+      keys[i] = target;
+      values[i] = value;
+      return stored === 0 ? i : -1;
+    }
+    i = (i + 1) & mask;
+  }
+}
+
+export function lightKeyDelete<T>(table: LightKeyTable<T>, key: number): void {
+  if (table.keys.length === 0) return;
+  const { keys, values, mask } = table;
+  const target = key + 1;
+  let i = hashLightKey(key, mask);
+  while (true) {
+    const stored = keys[i]!;
+    if (stored === 0) return;
+    if (stored === target) break;
+    i = (i + 1) & mask;
+  }
+  let j = i;
+  while (true) {
+    j = (j + 1) & mask;
+    const stored = keys[j]!;
+    if (stored === 0) break;
+    const ideal = hashLightKey(stored - 1, mask);
+    if (((j - ideal) & mask) >= ((j - i) & mask)) {
+      keys[i] = stored;
+      values[i] = values[j];
+      i = j;
+    }
+  }
+  keys[i] = 0;
+  values[i] = undefined;
+}
+
+export function lightKeyClear<T>(table: LightKeyTable<T>): void {
+  table.keys.fill(0);
+  table.values.fill(undefined);
 }
 
 interface LightSelectionScratch {
@@ -141,6 +227,7 @@ export function binWorldLights(state: AshfoxWorldStateMeta | undefined) {
     const bx = Math.floor(x / LIGHT_BIN_METRES);
     const bz = Math.floor(z / LIGHT_BIN_METRES);
     const candidate: RankedLight = {
+      key: insertedCount,
       source: {
         data,
         outdoor,
@@ -215,7 +302,16 @@ export function createLightSelectionScratch(count: number): LightSelectionScratc
     values: new Array<RankedLight | undefined>(count),
     size: 0,
   });
-  return { ranked: ranking(), reserved: ranking(), selected: ranking() };
+  return {
+    ranked: ranking(),
+    reserved: ranking(),
+    selected: {
+      values: new Array<RankedLight | undefined>(count),
+      lookup: createLightKeyTable<RankedLight>(count),
+      touched: new Int32Array(count),
+      size: 0,
+    },
+  };
 }
 
 function compareLightRank(a: RankedLight, b: RankedLight): number {
@@ -246,16 +342,30 @@ function insertLightRank(
   if (ranking.size < limit) ranking.size += 1;
 }
 
-export function findRankedLight(
-  ranking: LightRanking,
-  source: ScheduledLight | undefined,
-): RankedLight | undefined {
-  if (!source) return undefined;
-  for (let i = 0; i < ranking.size; i += 1) {
-    const entry = ranking.values[i]!;
-    if (entry.source === source) return entry;
+function clearSelected(selected: LightRanking): void {
+  const lookup = selected.lookup!;
+  const touched = selected.touched!;
+  for (let i = 0; i < selected.size; i += 1) {
+    const slot = touched[i]!;
+    lookup.keys[slot] = 0;
+    lookup.values[slot] = undefined;
+    selected.values[i] = undefined;
   }
-  return undefined;
+  selected.size = 0;
+}
+
+function insertSelected(selected: LightRanking, entry: RankedLight, limit: number): void {
+  const slot = lightKeySet(selected.lookup!, entry.key, entry);
+  if (slot >= 0) selected.touched![selected.size] = slot;
+  insertLightRank(selected, entry, limit, compareLightRank);
+}
+
+export function findRankedEntry(
+  ranking: LightRanking,
+  entry: RankedLight | undefined,
+): RankedLight | undefined {
+  if (!entry || !ranking.lookup) return undefined;
+  return lightKeyGet(ranking.lookup, entry.key);
 }
 
 function rankLightBin(
@@ -301,7 +411,8 @@ export function rankNearbyLights(
   scratch: LightSelectionScratch,
 ): LightRanking | undefined {
   const { ranked, reserved, selected } = scratch;
-  ranked.size = reserved.size = selected.size = 0;
+  ranked.size = reserved.size = 0;
+  clearSelected(selected);
   if (count === 0 || !lightIndex.hasLights()) return selected;
   if (!supportedLightPosition(position)) return undefined;
   const minX = Math.floor((position.x - LIGHT_ACTIVE_RANGE_M) / LIGHT_BIN_METRES);
@@ -318,12 +429,12 @@ export function rankNearbyLights(
     }
   }
   for (let i = 0; i < reserved.size; i += 1) {
-    insertLightRank(selected, reserved.values[i]!, count, compareLightRank);
+    insertSelected(selected, reserved.values[i]!, count);
   }
   for (let i = 0; i < ranked.size && selected.size < count; i += 1) {
     const entry = ranked.values[i]!;
-    if (!findRankedLight(selected, entry.source)) {
-      insertLightRank(selected, entry, count, compareLightRank);
+    if (!findRankedEntry(selected, entry)) {
+      insertSelected(selected, entry, count);
     }
   }
   return selected;

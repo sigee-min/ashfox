@@ -12,21 +12,29 @@ import type { AshfoxWorldLoadOptions, AshfoxWorldStateMeta } from './worldTypes'
 
 import {
   type ScheduledLight,
-  type LightRanking,
+  type RankedLight,
+  type LightKeyTable,
   LIGHT_ACTIVE_RANGE_M,
   binWorldLights,
   effectiveLightRadius,
+  createLightKeyTable,
+  lightKeyGet,
+  lightKeySet,
+  lightKeyDelete,
+  lightKeyClear,
   createLightSelectionScratch,
-  findRankedLight,
+  findRankedEntry,
   rankNearbyLights,
 } from './worldLightRank';
 export { LIGHT_ACTIVE_RANGE_M, binWorldLights, selectNearbyLights } from './worldLightRank';
 export { isLightPosition, hasLightPower } from './worldLightRank';
 
 interface PointSlot {
+  readonly index: number;
   readonly light: THREE.PointLight;
   readonly shadowSlot: boolean;
-  source?: ScheduledLight;
+  entry?: RankedLight;
+  ranked?: RankedLight;
   power: number;
   score: number;
 }
@@ -65,7 +73,7 @@ function outdoorLightLevel(
   return 0;
 }
 
-function createPointSlot(root: THREE.Group, shadowSlot: boolean): PointSlot {
+function createPointSlot(root: THREE.Group, index: number, shadowSlot: boolean): PointSlot {
   const light = new THREE.PointLight(0x000000, 0, 0, POINT_LIGHT_DECAY);
   // Keep slot visibility and shadow membership fixed for the life of the pool so
   // Three.js never recompiles shaders as lights cross active range.
@@ -78,7 +86,7 @@ function createPointSlot(root: THREE.Group, shadowSlot: boolean): PointSlot {
   light.shadow.normalBias = 0.025;
   light.shadow.bias = -0.0003;
   root.add(light);
-  return { light, shadowSlot, power: 0, score: Infinity };
+  return { index, light, shadowSlot, power: 0, score: Infinity };
 }
 
 function isShadowEligible(source: ScheduledLight): boolean {
@@ -86,92 +94,107 @@ function isShadowEligible(source: ScheduledLight): boolean {
 }
 
 function slotId(slot: PointSlot): string {
-  return slot.source ? slot.source.data.id : '';
+  return slot.entry ? slot.entry.source.data.id : '';
 }
 
 function compareSlotId(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function prefersDrop(candidate: PointSlot, current: PointSlot | undefined): boolean {
+function prefersDrop(candidate: PointSlot, current: PointSlot): boolean {
   return (
-    !current ||
     candidate.power < current.power ||
     (candidate.power === current.power && compareSlotId(slotId(candidate), slotId(current)) > 0)
   );
 }
 
-function findIdleSlot(
-  slots: readonly PointSlot[],
-  start: number,
-  end: number,
-  desired: LightRanking,
-): PointSlot | undefined {
-  let dropped: PointSlot | undefined;
-  for (let i = start; i < end; i += 1) {
-    const slot = slots[i]!;
-    if (!slot.source) return slot;
-    if (!findRankedLight(desired, slot.source) && prefersDrop(slot, dropped)) dropped = slot;
-  }
-  return dropped;
+interface IdleCursor {
+  empty: number;
+  dropped: number;
 }
 
-/**
- * Returns the weakest shadow slot eligible for reclamation by a challenger with `challengerScore`.
- * Dropped incumbents yield first, then still-ranked unshadowed incumbents, then shadow-eligible
- * incumbents beaten by ~20% hysteresis.
- */
-function findReclaimableShadowSlot(
+function takeIdleSlot(
   slots: readonly PointSlot[],
   end: number,
-  desired: LightRanking,
-  challengerScore: number,
-  challengerId: string,
+  dropped: readonly PointSlot[],
+  cursor: IdleCursor,
 ): PointSlot | undefined {
-  let dropped: PointSlot | undefined;
-  let ineligible: PointSlot | undefined;
-  let worst: PointSlot | undefined;
-  for (let i = 0; i < end; i += 1) {
-    const slot = slots[i]!;
-    if (!slot.source) return slot;
-    const entry = findRankedLight(desired, slot.source);
-    if (!entry) {
-      if (prefersDrop(slot, dropped)) dropped = slot;
-      continue;
-    }
-    if (!isShadowEligible(slot.source)) {
-      if (prefersDrop(slot, ineligible)) ineligible = slot;
-      continue;
-    }
-    slot.score = entry.score;
-    const threshold = entry.score * SLOT_HYSTERESIS;
-    const beats =
-      challengerScore < threshold ||
-      (challengerScore === threshold && compareSlotId(challengerId, slotId(slot)) < 0);
-    if (!beats) continue;
-    if (
-      !worst ||
-      entry.score > worst.score ||
-      (entry.score === worst.score && compareSlotId(slotId(slot), slotId(worst)) > 0)
-    ) {
-      worst = slot;
-    }
+  while (cursor.empty < end) {
+    const slot = slots[cursor.empty]!;
+    cursor.empty += 1;
+    if (!slot.entry) return slot;
   }
-  return dropped ?? ineligible ?? worst;
-}
-
-function findSlotHolding(
-  slots: readonly PointSlot[],
-  source: ScheduledLight,
-): PointSlot | undefined {
-  for (let i = 0; i < slots.length; i += 1) {
-    if (slots[i]!.source === source) return slots[i]!;
+  while (cursor.dropped < dropped.length) {
+    const slot = dropped[cursor.dropped]!;
+    cursor.dropped += 1;
+    if (slot.entry && !slot.ranked) return slot;
   }
   return undefined;
 }
 
-function deactivatePointSlot(slot: PointSlot): void {
-  slot.source = undefined;
+function sortDropped(list: PointSlot[]): void {
+  for (let i = 1; i < list.length; i += 1) {
+    const cur = list[i]!;
+    let j = i - 1;
+    while (j >= 0 && prefersDrop(cur, list[j]!)) {
+      list[j + 1] = list[j]!;
+      j -= 1;
+    }
+    list[j + 1] = cur;
+  }
+}
+
+function beatsShadowSlot(challengerScore: number, challengerId: string, slot: PointSlot): boolean {
+  const threshold = slot.score * SLOT_HYSTERESIS;
+  return (
+    challengerScore < threshold ||
+    (challengerScore === threshold && compareSlotId(challengerId, slotId(slot)) < 0)
+  );
+}
+
+function findWorstThresholdSlot(eligible: readonly PointSlot[]): PointSlot | undefined {
+  let worst: PointSlot | undefined;
+  let worstThreshold = -Infinity;
+  for (let i = 0; i < eligible.length; i += 1) {
+    const slot = eligible[i]!;
+    const threshold = slot.score * SLOT_HYSTERESIS;
+    if (
+      !worst ||
+      threshold > worstThreshold ||
+      (threshold === worstThreshold && compareSlotId(slotId(slot), slotId(worst)) > 0)
+    ) {
+      worst = slot;
+      worstThreshold = threshold;
+    }
+  }
+  return worst;
+}
+
+function findBeatenShadowSlot(
+  eligible: readonly PointSlot[],
+  challengerScore: number,
+  challengerId: string,
+): PointSlot | undefined {
+  let worst: PointSlot | undefined;
+  for (let i = 0; i < eligible.length; i += 1) {
+    const slot = eligible[i]!;
+    if (!beatsShadowSlot(challengerScore, challengerId, slot)) continue;
+    if (
+      !worst ||
+      slot.score > worst.score ||
+      (slot.score === worst.score && compareSlotId(slotId(slot), slotId(worst)) > 0)
+    ) {
+      worst = slot;
+    }
+  }
+  return worst;
+}
+
+function clearPointSlot(slot: PointSlot, slotMap: LightKeyTable<PointSlot>): void {
+  const prev = slot.entry;
+  if (prev && lightKeyGet(slotMap, prev.key) === slot) lightKeyDelete(slotMap, prev.key);
+  slot.entry = undefined;
+  slot.ranked = undefined;
   slot.power = 0;
   slot.score = Infinity;
   slot.light.intensity = 0;
@@ -180,15 +203,24 @@ function deactivatePointSlot(slot: PointSlot): void {
   slot.light.shadow.intensity = 0;
 }
 
-function setPointSource(slot: PointSlot, source: ScheduledLight, score: number) {
+function assignPointSlot(
+  slot: PointSlot,
+  entry: RankedLight,
+  slotMap: LightKeyTable<PointSlot>,
+): void {
+  const prev = slot.entry;
+  if (prev && prev !== entry && lightKeyGet(slotMap, prev.key) === slot) {
+    lightKeyDelete(slotMap, prev.key);
+  }
   const { light } = slot;
-  const { data } = source;
-  const radius = effectiveLightRadius(source);
-  slot.source = source;
-  slot.score = score;
+  const { data } = entry.source;
+  slot.entry = entry;
+  slot.ranked = entry;
+  slot.score = entry.score;
+  lightKeySet(slotMap, entry.key, slot);
   light.position.set(...data.position);
   light.color.set(data.color);
-  light.distance = radius;
+  light.distance = effectiveLightRadius(entry.source);
 }
 
 function updatePointSlot(
@@ -197,12 +229,14 @@ function updatePointSlot(
   outdoorLevel: number,
   elapsed: number,
   blend: number,
+  slotMap: LightKeyTable<PointSlot>,
 ) {
-  const source = slot.source;
-  if (!source) {
-    deactivatePointSlot(slot);
+  const entry = slot.entry;
+  if (!entry) {
+    clearPointSlot(slot, slotMap);
     return;
   }
+  const source = entry.source;
   const { data } = source;
   const fade =
     distance === undefined
@@ -211,7 +245,7 @@ function updatePointSlot(
   const target = fade * (source.outdoor ? outdoorLevel : 1);
   slot.power += (target - slot.power) * blend;
   if (slot.power < 0.002 && target === 0) {
-    deactivatePointSlot(slot);
+    clearPointSlot(slot, slotMap);
     return;
   }
   const phase = elapsed * 3.3 + source.phase;
@@ -319,7 +353,7 @@ function buildSlots(
 ): PointSlot[] {
   // Place all shadow slots first so Three.js aligns pointShadowMap[i] with pointLights[i].
   return Array.from({ length: count }, (_, i) => {
-    const slot = createPointSlot(group, i < shadows);
+    const slot = createPointSlot(group, i, i < shadows);
     if (slot.shadowSlot) pointShadows.registerSlot(slot.light);
     return slot;
   });
@@ -340,6 +374,13 @@ export function createWorldLighting(
   let pointShadows = createWorldPointShadows(faceBudget);
   let slots = buildSlots(group, count, shadows, pointShadows);
   let selection = createLightSelectionScratch(count);
+  let slotMap = createLightKeyTable<PointSlot>(count);
+  const droppedNonShadow: PointSlot[] = [];
+  const droppedShadow: PointSlot[] = [];
+  const ineligibleShadow: PointSlot[] = [];
+  const eligibleShadow: PointSlot[] = [];
+  const nonShadowIdle: IdleCursor = { empty: 0, dropped: 0 };
+  const shadowIdle: IdleCursor = { empty: 0, dropped: 0 };
   const location = new THREE.Vector3();
   const ahead = new THREE.Vector3();
   const windows = new Map<THREE.Material, StagedMaterial>();
@@ -347,6 +388,13 @@ export function createWorldLighting(
   let stage = state?.defaultStage ?? 'noon';
   const lightTime = new WorldFrameClock();
   let initial = true;
+  const clearSlots = () => {
+    initial = true;
+    for (const slot of slots) {
+      pointShadows.replaceSource(slot.light);
+      clearPointSlot(slot, slotMap);
+    }
+  };
   const rebuildPool = (quality: LookQualityTier, scene?: THREE.Scene) => {
     const budget = resolveLightPoolBudget(index, state, { ...options, quality });
     activeQuality = quality;
@@ -363,14 +411,12 @@ export function createWorldLighting(
     if (attachedScene) pointShadows.attach(attachedScene);
     slots = buildSlots(group, count, shadows, pointShadows);
     selection = createLightSelectionScratch(count);
+    slotMap = createLightKeyTable<PointSlot>(count);
+    droppedNonShadow.length = 0;
+    droppedShadow.length = 0;
+    ineligibleShadow.length = 0;
+    eligibleShadow.length = 0;
     initial = true;
-  };
-  const clearSlots = () => {
-    initial = true;
-    for (const slot of slots) {
-      pointShadows.replaceSource(slot.light);
-      deactivatePointSlot(slot);
-    }
   };
   const controller = {
     addInteriorLights(lights: Parameters<typeof index.addInteriorLights>[0]) {
@@ -380,12 +426,12 @@ export function createWorldLighting(
     hasBuildingLight: index.hasBuildingLight,
     forEachPointLight(visitor: (light: THREE.PointLight) => void): void {
       for (const slot of slots) {
-        if (slot.source && slot.light.visible && slot.light.intensity > 0) visitor(slot.light);
+        if (slot.entry && slot.light.visible && slot.light.intensity > 0) visitor(slot.light);
       }
     },
     forEachHaloLight(visitor: (light: THREE.PointLight) => void): void {
-      for (const { source, light } of slots) {
-        if (source?.halo && light.visible && light.intensity > 0) visitor(light);
+      for (const { entry, light } of slots) {
+        if (entry?.source.halo && light.visible && light.intensity > 0) visitor(light);
       }
     },
     attachPointShadows(scene: THREE.Scene) {
@@ -421,65 +467,110 @@ export function createWorldLighting(
       const outdoor = outdoorLightLevel(stage, state?.urbanStageLighting);
       const nearby = rankNearbyLights(index, location, ahead, count, outdoor, selection);
       if (!nearby) return clearSlots();
+      // Pre-classify pool slots once per frame so assignment passes avoid nested scans.
+      droppedNonShadow.length = 0;
+      droppedShadow.length = 0;
+      ineligibleShadow.length = 0;
+      eligibleShadow.length = 0;
+      let nonShadowEmpty = count;
+      let shadowEmpty = shadows;
+      for (let i = 0; i < slots.length; i += 1) {
+        const slot = slots[i]!;
+        const ranked = findRankedEntry(nearby, slot.entry);
+        slot.ranked = ranked;
+        if (ranked) slot.score = ranked.score;
+        if (slot.shadowSlot) {
+          if (!slot.entry) {
+            if (i < shadowEmpty) shadowEmpty = i;
+          } else if (!ranked) {
+            droppedShadow.push(slot);
+          } else if (!isShadowEligible(slot.entry.source)) {
+            ineligibleShadow.push(slot);
+          } else {
+            eligibleShadow.push(slot);
+          }
+        } else if (!slot.entry) {
+          if (i < nonShadowEmpty) nonShadowEmpty = i;
+        } else if (!ranked) {
+          droppedNonShadow.push(slot);
+        }
+      }
+      sortDropped(droppedNonShadow);
+      sortDropped(droppedShadow);
+      sortDropped(ineligibleShadow);
+      nonShadowIdle.empty = nonShadowEmpty;
+      nonShadowIdle.dropped = 0;
+      shadowIdle.empty = shadowEmpty;
+      shadowIdle.dropped = 0;
+      let ineligibleShadowCursor = 0;
+      let worstShadow: PointSlot | undefined;
+      let worstShadowDirty = true;
       // Pass 1: retain/assign fixed shadow slots (indices 0..shadows-1) with ~20% score hysteresis.
       if (shadows > 0) {
         for (let i = 0; i < nearby.size; i += 1) {
           const entry = nearby.values[i]!;
           const source = entry.source;
           if (!isShadowEligible(source)) continue;
-          const existing = findSlotHolding(slots, source);
+          const existing = lightKeyGet(slotMap, entry.key);
           if (existing?.shadowSlot) {
             existing.score = entry.score;
             entry.shadowed = true;
             continue;
           }
-          const targetSlot = findReclaimableShadowSlot(
-            slots,
-            shadows,
-            nearby,
-            entry.score,
-            source.data.id,
-          );
+          let targetSlot = takeIdleSlot(slots, shadows, droppedShadow, shadowIdle);
+          let wasEligible = false;
+          if (!targetSlot && ineligibleShadowCursor < ineligibleShadow.length) {
+            targetSlot = ineligibleShadow[ineligibleShadowCursor++]!;
+          }
+          if (!targetSlot) {
+            if (worstShadowDirty) {
+              worstShadow = findWorstThresholdSlot(eligibleShadow);
+              worstShadowDirty = false;
+            }
+            if (worstShadow && beatsShadowSlot(entry.score, source.data.id, worstShadow)) {
+              targetSlot = findBeatenShadowSlot(eligibleShadow, entry.score, source.data.id);
+              wasEligible = targetSlot !== undefined;
+            }
+          }
           if (!targetSlot) continue;
-          const displaced = targetSlot.source;
-          const displacedEntry = displaced ? findRankedLight(nearby, displaced) : undefined;
+          const displaced = targetSlot.entry;
+          const displacedEntry = targetSlot.ranked;
           const displacedPower = targetSlot.power;
           const prevPower = existing ? existing.power : 0;
           pointShadows.replaceSource(targetSlot.light);
           if (existing) {
-            if (displacedEntry) {
-              setPointSource(existing, displaced!, displacedEntry.score);
+            if (displaced && displacedEntry) {
+              assignPointSlot(existing, displaced, slotMap);
               existing.power = displacedPower;
             } else {
-              deactivatePointSlot(existing);
+              clearPointSlot(existing, slotMap);
+              if (existing.index < nonShadowIdle.empty) nonShadowIdle.empty = existing.index;
             }
-          } else if (displacedEntry) {
-            const demoteSlot = findIdleSlot(slots, shadows, count, nearby);
+          } else if (displaced && displacedEntry) {
+            const demoteSlot = takeIdleSlot(slots, count, droppedNonShadow, nonShadowIdle);
             if (demoteSlot) {
-              setPointSource(demoteSlot, displaced!, displacedEntry.score);
+              assignPointSlot(demoteSlot, displaced, slotMap);
               demoteSlot.power = displacedPower;
             }
           }
-          setPointSource(targetSlot, source, entry.score);
+          assignPointSlot(targetSlot, entry, slotMap);
           targetSlot.power = prevPower;
           entry.shadowed = true;
+          if (!wasEligible) eligibleShadow.push(targetSlot);
+          worstShadowDirty = true;
         }
       }
       // Pass 2: assign remaining sources to non-shadow slots first, then idle or dropped shadow
       // slots with zero shadow contribution so shadow capability never hides a nearby light.
       for (let i = 0; i < nearby.size; i += 1) {
         const entry = nearby.values[i]!;
-        const source = entry.source;
-        const existing = findSlotHolding(slots, source);
-        if (existing) {
-          existing.score = entry.score;
-          continue;
-        }
+        if (lightKeyGet(slotMap, entry.key)) continue;
         const targetSlot =
-          findIdleSlot(slots, shadows, count, nearby) ?? findIdleSlot(slots, 0, shadows, nearby);
+          takeIdleSlot(slots, count, droppedNonShadow, nonShadowIdle) ??
+          takeIdleSlot(slots, shadows, droppedShadow, shadowIdle);
         if (!targetSlot) continue;
         if (targetSlot.shadowSlot) pointShadows.replaceSource(targetSlot.light);
-        setPointSource(targetSlot, source, entry.score);
+        assignPointSlot(targetSlot, entry, slotMap);
         targetSlot.power = 0;
       }
       const blend = initial ? 1 : 1 - Math.exp(-Math.max(0, dt) * 8);
@@ -488,10 +579,12 @@ export function createWorldLighting(
       const elapsed = lightTime.value;
       for (let i = 0; i < slots.length; i += 1) {
         const slot = slots[i]!;
-        const entry = findRankedLight(nearby, slot.source);
-        updatePointSlot(slot, entry?.distance, outdoor, elapsed, blend);
+        updatePointSlot(slot, slot.ranked?.distance, outdoor, elapsed, blend, slotMap);
         if (slot.shadowSlot) {
-          pointShadows.select(slot.light, Boolean(slot.source && isShadowEligible(slot.source)));
+          pointShadows.select(
+            slot.light,
+            Boolean(slot.entry && isShadowEligible(slot.entry.source)),
+          );
         }
       }
     },
@@ -531,6 +624,7 @@ export function createWorldLighting(
     },
     dispose() {
       for (const part of chunks.keys()) controller.unbindWindows(part);
+      lightKeyClear(slotMap);
       pointShadows.dispose();
       for (const slot of slots) slot.light.dispose();
       group.removeFromParent();
