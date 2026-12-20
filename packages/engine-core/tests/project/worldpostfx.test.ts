@@ -36,6 +36,8 @@ import {
   type Phase2VoxelGiProducer,
 } from '../../../library/sdk/three/core/temporalCamera/frameBindings';
 import { createThreeVoxelGiPass } from '../../../library/sdk/three/core/voxelGi';
+import { encodeVoxelGiPayload } from '../../../library/sdk/spec/voxelGi';
+import { worldChunkFile } from '../../../library/sdk/spec/worldManifest';
 
 ${THREE_TEST_PRELUDE}
 export async function run() {
@@ -285,6 +287,42 @@ export async function run() {
   lateCtrl.onChunkCommit(mkChunk(2, giScene)); const dispWait = lateCtrl.whenGiSettled(giScene);
   lateCtrl.dispose(); await dispWait; lateFix.gi.dispose(); giMat.dispose();
   const giRes = { giNoProdReady, giPendingBefore, giProps: [giProps1, giPropsAfter], giKeys, giUploaded: giFix.uploaded, giBound, giCaught, giStaleIgnored, giUnloadCount, giMobileReady, giLate };
+  const cDef = new Map<string, { res: (v: readonly Phase2VoxelGiBrick[]) => void; rej: (e: unknown) => void }[]>();
+  const cFix = mkGiFixture((inp) => new Promise((res, rej) => { const l = cDef.get(inp.key) ?? []; l.push({ res, rej }); cDef.set(inp.key, l); }));
+  const cCtrl = createPhase2FrameController({ root: giScene, renderer, tier: 'balanced' });
+  const keyCoords = (ctrl: typeof cCtrl, n: number) => ctrl.giUniforms.uAshfoxGiBrickKeys.value.slice(0, n).map((v) => v.x);
+  cCtrl.registerVoxelGi(cFix.gi);
+  for (let i = 0; i < 10; i += 1) cCtrl.onChunkCommit(mkChunk(i, giScene));
+  const fillW = cCtrl.whenGiSettled(giScene);
+  for (let i = 0; i < 8; i += 1) cDef.get(i + '_0')![0]!.res([mkBrick(i)]);
+  for (const i of [9, 8]) cDef.get(i + '_0')![0]!.res([mkBrick(i)]);
+  await fillW;
+  const [cUpFull, cPrFull] = [cFix.uploaded.length, cFix.props()];
+  cCtrl.syncGi(giScene); cCtrl.syncGi(giScene);
+  const cNoRetry = cFix.uploaded.length === cUpFull && cFix.props() === cPrFull;
+  cCtrl.onChunkUnload('9_0');
+  cCtrl.onChunkCommit(mkChunk(10, giScene)); const repOld = cDef.get('10_0')!.at(-1)!;
+  cCtrl.onChunkCommit(mkChunk(10, giScene)); const repNew = cDef.get('10_0')!.at(-1)!;
+  repOld.res([mkBrick(99)]); repOld.rej(new Error('stale')); repNew.res([mkBrick(10)]);
+  await cCtrl.whenGiSettled(giScene);
+  cCtrl.onChunkUnload('0_0'); cDef.get('8_0')!.at(-1)!.res([mkBrick(8)]); await cCtrl.whenGiSettled(giScene);
+  const cRec1 = [cFix.gi.activeBrickCount(), cCtrl.giUniforms.uAshfoxGiOrigin.value.w, keyCoords(cCtrl, 8)];
+  cCtrl.onChunkUnload('1_0'); cDef.get('10_0')!.at(-1)!.res([mkBrick(10)]); await cCtrl.whenGiSettled(giScene);
+  const cRec2 = [cFix.gi.activeBrickCount(), cCtrl.giUniforms.uAshfoxGiOrigin.value.w, keyCoords(cCtrl, 8), cFix.uploaded.includes('9:0:0') || cFix.uploaded.includes('99:0:0')];
+  cCtrl.dispose(); cFix.gi.dispose();
+  const [rPass, rCtrl] = [createThreeVoxelGiPass(renderer, 'balanced'), createPhase2FrameController({ root: giScene, renderer, tier: 'balanced' })];
+  const [z1, o1, z3, o4] = [new Float32Array(1000), new Float32Array(1000).fill(1), new Float32Array(3000), new Float32Array(4000).fill(1)];
+  rCtrl.registerVoxelGi(rPass);
+  for (let i = 0; i < 65; i += 1) {
+    const buf = encodeVoxelGiPayload(i, 0, [{ cx: i, cy: 0, cz: 0, cellScaleM: 1, boundsMin: [i * 8, 0, 0], boundsMax: [i * 8 + 8, 8, 8], valid: true, staticBounceExcluded: false, opacity: z1, transmittance: z1, skyVisibility: o1, albedo: z3, shR: o4, shG: o4, shB: o4 }]);
+    rCtrl.onChunkCommit({ ...mkChunk(i, giScene), giBinPath: worldChunkFile(i, 0, 'gi'), readBytes: async () => buf });
+  }
+  await rCtrl.whenGiSettled(giScene);
+  const rFull = [rPass.activeBrickCount(), rCtrl.giUniforms.uAshfoxGiOrigin.value.w, keyCoords(rCtrl, 64).includes(64)];
+  rCtrl.onChunkUnload('0_0'); await rCtrl.whenGiSettled(giScene);
+  const rKeys = keyCoords(rCtrl, 64);
+  const giCapRes = { cNoRetry, cRec1, cRec2, rFull, rAfter: [rPass.activeBrickCount(), rCtrl.giUniforms.uAshfoxGiOrigin.value.w, rKeys.includes(64), rKeys.includes(0)] };
+  rCtrl.dispose(); rPass.dispose();
   const vgPass = createThreeVoxelGiPass(renderer, 'high');
   const vgCube = new THREE.WebGLCubeRenderTarget(4, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.NearestFilter, depthBuffer: false });
   const vgMesh = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.MeshBasicMaterial({ color: 0x00ff00, toneMapped: false }));
@@ -376,7 +414,7 @@ export async function run() {
     dsBindCalls,
     dsUnbindCalls,
   ];
-  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, cont, cThrow, cReuse, giRes, vgRes, rsRes: { rsErr, rsRet, rsInner: [...rsInner.slice(0, 6), rsInner[6] === null], rsOut: [rsOut[0] === vgCube, ...rsOut.slice(1)] }, gbRes, velRes };
+  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, cont, cThrow, cReuse, giRes, giCapRes, vgRes, rsRes: { rsErr, rsRet, rsInner: [...rsInner.slice(0, 6), rsInner[6] === null], rsOut: [rsOut[0] === vgCube, ...rsOut.slice(1)] }, gbRes, velRes };
 }
 `;
 
@@ -431,6 +469,13 @@ const runSkyWebgl = async (): Promise<void> => {
       giUnloadCount: number;
       giMobileReady: number;
       giLate: [number, string | undefined];
+    };
+    giCapRes: {
+      cNoRetry: boolean;
+      cRec1: [number, number, number[]];
+      cRec2: [number, number, number[], boolean];
+      rFull: [number, number, boolean];
+      rAfter: [number, number, boolean, boolean];
     };
     vgRes: [boolean[], string, number, boolean, number[], number[]][];
     rsRes: { rsErr: string; rsRet: number; rsInner: unknown[]; rsOut: unknown[] };
@@ -551,6 +596,17 @@ const runSkyWebgl = async (): Promise<void> => {
       giLate: [2, '0:0:0'],
     },
     'whenGiSettled barrier drains balanced bricks deterministically and handles lifecycle',
+  );
+  assert.deepEqual(
+    r.giCapRes,
+    {
+      cNoRetry: true,
+      cRec1: [8, 8, [1, 2, 3, 4, 5, 6, 7, 8]],
+      cRec2: [8, 8, [2, 3, 4, 5, 6, 7, 8, 10], false],
+      rFull: [64, 64, false],
+      rAfter: [64, 64, true, false],
+    },
+    'resident GI bricks recover deterministically after atlas frees capacity',
   );
   assert.deepEqual(
     r.vgRes,
