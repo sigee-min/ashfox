@@ -568,6 +568,10 @@ const weightedField = (
   });
   const total = entries.reduce((sum, entry) => sum + entry.weight, 0);
   const needsWrap = entries.some((entry) => !entry.isExact);
+  if (entries.length === 1 && !needsWrap && noiseScale === 1) {
+    const field = entries[0]!.field;
+    return (u, v) => field(u - Math.floor(u), v - Math.floor(v));
+  }
   const span = Math.min(0.125, 4 / size);
   return (u, v) => {
     const rx = fract(u);
@@ -711,42 +715,65 @@ const buildOverhangSampler = (
     contrastScale: 1,
     quantizeSteps,
   })!;
-  return (u: number, v: number, size: number = recipe.size) => {
-    const fu = fract(u);
-    const lipY = overhangLipY(fu, overhangLayer.lip, overhangLayer.amplitude, overhangSeed);
-    const feather = 1.25 / Math.max(1, size);
-    const mask = 1 - smoothstep(lipY - feather, lipY + feather, v);
-    const turfPbr = turfSample
+  const lipCache = new Map<number, number>();
+  const sampleTurf = (u: number, v: number): MaterialSample =>
+    turfSample
       ? turfSample(u, v)
       : applySurfaceControls(
           sampleDenseGrass(u, v, Math.max(10, overhangLayer.scale), 0, baseCtx),
           turfControls,
         );
-    const lipCurl = 0.08 * smoothstep(Math.max(0, lipY - 0.05), lipY, v);
-    const turfOutH = Math.min(0.96, 0.44 + 0.48 * clamp01(turfPbr.height + lipCurl));
-
+  const applyContrastOut = (out: MaterialSample, mask: number): MaterialSample =>
+    contrastScale === 1
+      ? out
+      : {
+          height: clamp01(0.5 + (out.height - 0.5) * contrastScale),
+          rgb: scaleRgbContrast(
+            out.rgb,
+            mixRgb(underMidRgb!, turfMidRgb!, mask),
+            contrastScale,
+            quantizeSteps,
+          ),
+          roughness: out.roughness,
+        };
+  return (u: number, v: number, size: number = recipe.size) => {
+    const fu = fract(u);
+    let lipY = lipCache.get(fu);
+    if (lipY === undefined) {
+      lipY = overhangLipY(fu, overhangLayer.lip, overhangLayer.amplitude, overhangSeed);
+      if (lipCache.size < 1024) lipCache.set(fu, lipY);
+    }
+    const feather = 1.25 / Math.max(1, size);
+    const mask = 1 - smoothstep(lipY - feather, lipY + feather, v);
+    if (mask >= 1) {
+      const turfPbr = sampleTurf(u, v);
+      const lipCurl = 0.08 * smoothstep(Math.max(0, lipY - 0.05), lipY, v);
+      const turfOutH = Math.min(0.96, 0.44 + 0.48 * clamp01(turfPbr.height + lipCurl));
+      return applyContrastOut(
+        { height: turfOutH, rgb: turfPbr.rgb, roughness: turfPbr.roughness },
+        mask,
+      );
+    }
     const soil = soilSample(u, v);
     const distBelow = v - lipY;
     const lipShadow = distBelow > 0 ? Math.max(0, 1 - distBelow / 0.06) : 0;
     const dirtOutH = Math.max(0.02, soil.height * 0.46 - 0.08 * lipShadow);
     const shade = 1 - 0.28 * lipShadow;
     const dirtRgb: LinearTriple = [soil.rgb[0] * shade, soil.rgb[1] * shade, soil.rgb[2] * shade];
-    const out: MaterialSample = {
-      height: clamp01(lerp(dirtOutH, turfOutH, mask)),
-      rgb: mixRgb(dirtRgb, turfPbr.rgb, mask),
-      roughness: clamp01(lerp(soil.roughness, turfPbr.roughness, mask)),
-    };
-    if (contrastScale === 1) return out;
-    return {
-      height: clamp01(0.5 + (out.height - 0.5) * contrastScale),
-      rgb: scaleRgbContrast(
-        out.rgb,
-        mixRgb(underMidRgb!, turfMidRgb!, mask),
-        contrastScale,
-        quantizeSteps,
-      ),
-      roughness: out.roughness,
-    };
+    if (mask <= 0) {
+      return applyContrastOut({ height: dirtOutH, rgb: dirtRgb, roughness: soil.roughness }, mask);
+    }
+    const turfPbr = sampleTurf(u, v);
+    const lipCurl = 0.08 * smoothstep(Math.max(0, lipY - 0.05), lipY, v);
+    const turfOutH = Math.min(0.96, 0.44 + 0.48 * clamp01(turfPbr.height + lipCurl));
+    return applyContrastOut(
+      {
+        height: clamp01(lerp(dirtOutH, turfOutH, mask)),
+        rgb: mixRgb(dirtRgb, turfPbr.rgb, mask),
+        roughness: clamp01(lerp(soil.roughness, turfPbr.roughness, mask)),
+      },
+      mask,
+    );
   };
 };
 

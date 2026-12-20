@@ -60,16 +60,14 @@ const writeSlotDirect = (
   const roughByte = props.roughness === undefined ? undefined : rough255(props.roughness);
   const metallicByte = props.metallic === undefined ? source.metallicByte : byte255(props.metallic);
   const metallicBytes = props.metallic === undefined ? source.metallicBytes : undefined;
+  const rowBytes = n * 4;
   for (let sy = 0; sy < n; sy += 1) {
     let p = sy * n;
-    let dst = ((ty + sy) * spec.width + tx) * 4;
+    const dstRow = ((ty + sy) * spec.width + tx) * 4;
+    baseRgba.set(rgba.subarray(p * 4, p * 4 + rowBytes), dstRow);
+    let dst = dstRow;
     for (let sx = 0; sx < n; sx += 1, p += 1, dst += 4) {
-      const src4 = p * 4;
       const p3 = p * 3;
-      baseRgba[dst] = rgba[src4]!;
-      baseRgba[dst + 1] = rgba[src4 + 1]!;
-      baseRgba[dst + 2] = rgba[src4 + 2]!;
-      baseRgba[dst + 3] = rgba[src4 + 3]!;
       mrRgba[dst] = byte255(ao[p]!);
       mrRgba[dst + 1] = roughByte ?? rough255(roughness[p]!);
       mrRgba[dst + 2] = metallicBytes ? metallicBytes[p]! : metallicByte;

@@ -1,26 +1,28 @@
 import { clamp01, lerp, smoothstep } from '@ashfox/internal-contracts';
 import { hash2d } from '../../../math/noise';
 import type { LinearTriple } from '../../procedural/contract';
-import { fract, mixRgb, periodicFbm2, periodicVoronoi2 } from '../../procedural/noise';
+import { fract, periodicFbm2 } from '../../procedural/noise';
 import {
-  calibrateDiffuse,
-  creviceMossTint,
-  isNaturalStoneRamp,
-  isWarmClayRamp,
+  evalVoronoiGrid,
+  finalizeRgb,
+  getRampMeta,
+  getVoronoiGrid,
   microWear,
   mineralAggregate,
   nyquistFreq,
-  quantizeRgb,
   rgbLuma,
   sampleRamp,
-  scaleRgb,
   shiftRgbWarmth,
   signedHash,
-  tileValueNoise,
+  tileNoiseInt,
   wrapIdx,
   type MaterialContext,
   type MaterialSample,
+  type VoronoiOut,
 } from './shared';
+
+const masonryVor1: VoronoiOut = { f1Sq: 0, f2Sq: 0, f1: 0, edge: 0, cellHash: 0, cellHash2: 0 };
+const masonryVor2: VoronoiOut = { f1Sq: 0, f2Sq: 0, f1: 0, edge: 0, cellHash: 0, cellHash2: 0 };
 
 interface MasonryParams {
   readonly cols: number;
@@ -40,7 +42,7 @@ const mortarColorFor = (colors: readonly LinearTriple[], isCobble: boolean): Lin
     const base = Math.max(0.02, rgbLuma(dark) * 0.52);
     return [base * 1.04, base * 0.99, base * 0.92];
   }
-  if (isWarmClayRamp(colors)) {
+  if (getRampMeta(colors).isWarmClay) {
     // Cool-warm sandy lime mortar framing fired clay bricks (ref2).
     const luma = Math.max(0.16, Math.min(0.32, rgbLuma(mid) * 1.24));
     return [luma * 1.02, luma * 0.99, luma * 0.93];
@@ -59,14 +61,16 @@ const sampleCrackFactor = (
   seed: number,
 ): number => {
   if (density <= 0.01) return 0;
-  const wx = (tileValueNoise(u, v, scale * 2, scale * 2, seed + 31) - 0.5) * 0.038;
-  const wy = (tileValueNoise(u, v, scale * 2, scale * 2, seed + 67) - 0.5) * 0.038;
+  const wx = (tileNoiseInt(u, v, scale * 2, scale * 2, seed + 31) - 0.5) * 0.038;
+  const wy = (tileNoiseInt(u, v, scale * 2, scale * 2, seed + 67) - 0.5) * 0.038;
   const wu = fract(u + wx);
   const wv = fract(v + wy);
-  const v1 = periodicVoronoi2(wu, wv, scale, scale, 0.9, seed + 11);
+  evalVoronoiGrid(wu, wv, getVoronoiGrid(scale, scale, 0.9, seed + 11), masonryVor1);
+  const v1 = masonryVor1;
   const mask1 = smoothstep(1 - clamp01(density * 1.15), 1, v1.cellHash2);
   const c1 = mask1 * (1 - smoothstep(0, Math.max(0.0025, widthUv * 1.2), v1.edge));
-  const v2 = periodicVoronoi2(wu, wv, scale * 2, scale * 2, 0.92, seed + 157);
+  evalVoronoiGrid(wu, wv, getVoronoiGrid(scale * 2, scale * 2, 0.92, seed + 157), masonryVor2);
+  const v2 = masonryVor2;
   const mask2 = smoothstep(1 - clamp01(density * 0.75), 1, v2.cellHash2);
   const c2 = mask2 * (1 - smoothstep(0, Math.max(0.002, widthUv * 0.85), v2.edge)) * 0.7;
   return Math.max(c1, c2);
@@ -121,7 +125,7 @@ const sampleCobbleTile = (
   const wx = Math.max(0.012, (p.widthPx * p.cols) / size);
   const wy = Math.max(0.014, (p.widthPx * p.rows) / size);
   const edgeChip =
-    (tileValueNoise(u, v, p.cols * 8, p.rows * 8, seed + 251) - 0.5) * 0.032 * noiseScale;
+    (tileNoiseInt(u, v, p.cols * 8, p.rows * 8, seed + 251) - 0.5) * 0.032 * noiseScale;
   const ex = cell.edgeX - sizeShrink * 0.28 + edgeChip;
   const ey = cell.edgeY - sizeShrink * 0.28 * aspect + edgeChip;
   const rawMask = Math.min(smoothstep(0, wx * 1.15, ex), smoothstep(0, wy * 1.15, ey));
@@ -141,7 +145,7 @@ const sampleCobbleTile = (
   const agg = mineralAggregate(u, v, seed + 239, size, 24) * noiseScale;
   const wear = microWear(u, v, seed + 281, size) * noiseScale;
   const poreFreq = nyquistFreq(88 * resScale, size, 0.34);
-  const microPores = tileValueNoise(u, v, poreFreq, poreFreq, seed + 307) - 0.5;
+  const microPores = tileNoiseInt(u, v, poreFreq, poreFreq, seed + 307) - 0.5;
   const crack = sampleCrackFactor(u, v, Math.max(4, p.cols), p.fractureDensity, 0.007, seed);
 
   const mortarH = Math.max(
@@ -174,20 +178,30 @@ const sampleCobbleTile = (
     cellWarm * 0.42,
     0.98 + cellVar * 0.3 + (crown - 0.5) * 0.2,
   );
-  const pittedRgb = scaleRgb(
-    stoneRgb,
-    1 + agg * 0.14 + microPores * 0.12 + wear * 0.08 - crack * 0.32,
-  );
+  const pm = 1 + agg * 0.14 + microPores * 0.12 + wear * 0.08 - crack * 0.32;
+  const pr = clamp01(stoneRgb[0] * pm);
+  const pg = clamp01(stoneRgb[1] * pm);
+  const pb = clamp01(stoneRgb[2] * pm);
+  const meta = getRampMeta(colors);
   const mortarBase = mortarColorFor(colors, true);
-  let mortarRgb = scaleRgb(mortarBase, 0.78 + 0.38 * (agg * 0.5 + 0.5));
-  if (isNaturalStoneRamp(colors)) {
+  const mm = 0.78 + 0.38 * (agg * 0.5 + 0.5);
+  let mr = clamp01(mortarBase[0] * mm);
+  let mg = clamp01(mortarBase[1] * mm);
+  let mb = clamp01(mortarBase[2] * mm);
+  if (meta.isNaturalStone && stoneMask < 1) {
     const moisture = periodicFbm2(u, v, 3, 3, 2, seed + 419);
     const mossWeight = (1 - stoneMask) * smoothstep(0.48, 0.78, moisture) * 0.55;
-    mortarRgb = mixRgb(mortarRgb, creviceMossTint(colors), mossWeight);
+    const mt = meta.mossTint;
+    mr += (mt[0] - mr) * mossWeight;
+    mg += (mt[1] - mg) * mossWeight;
+    mb += (mt[2] - mb) * mossWeight;
   }
-  const rgb = calibrateDiffuse(
-    quantizeRgb(mixRgb(mortarRgb, pittedRgb, stoneMask), quantizeSteps),
-    colors,
+  const rgb = finalizeRgb(
+    mr + (pr - mr) * stoneMask,
+    mg + (pg - mg) * stoneMask,
+    mb + (pb - mb) * stoneMask,
+    meta.isNeutralMultiplier,
+    quantizeSteps,
   );
 
   // Crisp wet-ready cobble contrast (ref1): worn glossy domes vs rough gritty mortar & moss.
@@ -206,8 +220,8 @@ const sampleBrickTile = (
   ctx: MaterialContext,
 ): MaterialSample => {
   const { seed, size, colors, quantizeSteps, noiseScale } = ctx;
-  const warpX = (tileValueNoise(u, v, p.cols * 5, p.rows * 5, seed + 17) - 0.5) * 0.008;
-  const warpY = (tileValueNoise(u, v, p.cols * 5, p.rows * 5, seed + 53) - 0.5) * 0.007;
+  const warpX = (tileNoiseInt(u, v, p.cols * 5, p.rows * 5, seed + 17) - 0.5) * 0.008;
+  const warpY = (tileNoiseInt(u, v, p.cols * 5, p.rows * 5, seed + 53) - 0.5) * 0.007;
   const yShift = (v + warpY) * p.rows;
   const row = wrapIdx(Math.floor(yShift), p.rows);
   const xShift = (u + warpX) * p.cols + 0.25 + p.stagger * (row % 2);
@@ -219,9 +233,9 @@ const sampleBrickTile = (
 
   // Hand-laid chipped edge + uneven mortar squeeze breaks ruler-straight joints (ref2).
   const chipCoarse =
-    (tileValueNoise(u, v, p.cols * 7, p.rows * 7, seed + 257) - 0.5) * 0.03 * noiseScale;
+    (tileNoiseInt(u, v, p.cols * 7, p.rows * 7, seed + 257) - 0.5) * 0.03 * noiseScale;
   const chipFine =
-    Math.max(0, tileValueNoise(u, v, p.cols * 14, p.rows * 14, seed + 271) - 0.68) * 0.068;
+    Math.max(0, tileNoiseInt(u, v, p.cols * 14, p.rows * 14, seed + 271) - 0.68) * 0.068;
   const wx = Math.max(0.018, (p.widthPx * p.cols) / size);
   const wy = Math.max(0.022, (p.widthPx * p.rows) / size);
   const brickMask = Math.min(
@@ -244,15 +258,10 @@ const sampleBrickTile = (
   const agg = mineralAggregate(u, v, seed + 239, size, 28) * noiseScale;
   const wear = microWear(u, v, seed + 293, size) * noiseScale;
   const clayStrata =
-    tileValueNoise(
-      u,
-      v,
-      6 * resScale,
-      nyquistFreq(p.rows * 18 * resScale, size, 0.34),
-      seed + 331,
-    ) - 0.5;
+    tileNoiseInt(u, v, 6 * resScale, nyquistFreq(p.rows * 18 * resScale, size, 0.34), seed + 331) -
+    0.5;
   const poreFreq = nyquistFreq(96 * resScale, size, 0.35);
-  const pores = tileValueNoise(u, v, poreFreq, poreFreq, seed + 307) - 0.5;
+  const pores = tileNoiseInt(u, v, poreFreq, poreFreq, seed + 307) - 0.5;
   const crack = sampleCrackFactor(u, v, Math.max(4, p.cols), p.fractureDensity * 0.85, 0.006, seed);
 
   const mortarH = Math.max(0.055, clamp01(lerp(0.34, 0.055, clamp01(p.jointDepth)) + agg * 0.04));
@@ -273,7 +282,8 @@ const sampleBrickTile = (
   );
   const height = clamp01(lerp(mortarH, brickH, brickMask));
 
-  const clay = isWarmClayRamp(colors);
+  const meta = getRampMeta(colors);
+  const clay = meta.isWarmClay;
   const baseTone = sampleRamp(
     colors,
     clamp01(0.48 + chamfer * 0.26 + agg * 0.18 + clayStrata * 0.1 + wear * 0.08 - kilnDark * 0.22),
@@ -284,20 +294,29 @@ const sampleBrickTile = (
     cellWarm * (clay ? 0.58 : 0.34),
     1 + cellVar * (clay ? 0.28 : 0.24) - kilnDark * (clay ? 0.18 : 0.1),
   );
-  const surfacedRgb = scaleRgb(
-    brickRgb,
-    1 + agg * 0.11 + pores * 0.13 + clayStrata * 0.08 + rimBand * 0.14 - crack * 0.38,
-  );
+  const sm = 1 + agg * 0.11 + pores * 0.13 + clayStrata * 0.08 + rimBand * 0.14 - crack * 0.38;
+  const sr = clamp01(brickRgb[0] * sm);
+  const sg = clamp01(brickRgb[1] * sm);
+  const sb = clamp01(brickRgb[2] * sm);
   const mortarBase = mortarColorFor(colors, false);
-  let mortarRgb = scaleRgb(mortarBase, 0.82 + 0.34 * (agg * 0.5 + 0.5));
-  if (!clay && isNaturalStoneRamp(colors)) {
+  const mm = 0.82 + 0.34 * (agg * 0.5 + 0.5);
+  let mr = clamp01(mortarBase[0] * mm);
+  let mg = clamp01(mortarBase[1] * mm);
+  let mb = clamp01(mortarBase[2] * mm);
+  if (!clay && meta.isNaturalStone && brickMask < 1) {
     const moisture = periodicFbm2(u, v, 3, 3, 2, seed + 433);
     const mossWeight = (1 - brickMask) * smoothstep(0.5, 0.8, moisture) * 0.48;
-    mortarRgb = mixRgb(mortarRgb, creviceMossTint(colors), mossWeight);
+    const mt = meta.mossTint;
+    mr += (mt[0] - mr) * mossWeight;
+    mg += (mt[1] - mg) * mossWeight;
+    mb += (mt[2] - mb) * mossWeight;
   }
-  const rgb = calibrateDiffuse(
-    quantizeRgb(mixRgb(mortarRgb, surfacedRgb, brickMask), quantizeSteps),
-    colors,
+  const rgb = finalizeRgb(
+    mr + (sr - mr) * brickMask,
+    mg + (sg - mg) * brickMask,
+    mb + (sb - mb) * brickMask,
+    meta.isNeutralMultiplier,
+    quantizeSteps,
   );
 
   // Rough sandy mortar vs pitted fired clay / dressed stone with smoother worn rims.

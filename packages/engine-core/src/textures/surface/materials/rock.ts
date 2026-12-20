@@ -1,24 +1,27 @@
 import { clamp01, lerp, smoothstep } from '@ashfox/internal-contracts';
 import { hash2d } from '../../../math/noise';
-import { fract, mixRgb, periodicFbm2, periodicVoronoi2 } from '../../procedural/noise';
+import { fract, periodicFbm2 } from '../../procedural/noise';
 import {
   ROUGHNESS_REF,
-  calibrateDiffuse,
-  creviceMossTint,
-  isNaturalStoneRamp,
+  evalVoronoiGrid,
+  finalizeRgb,
+  getRampMeta,
+  getVoronoiGrid,
   microWear,
   mineralAggregate,
   nyquistFreq,
-  quantizeRgb,
   sampleRamp,
-  scaleRgb,
   shiftRgbWarmth,
   signedHash,
-  tileValueNoise,
+  tileNoiseInt,
   wrapIdx,
   type MaterialContext,
   type MaterialSample,
+  type VoronoiOut,
 } from './shared';
+
+const rockVor1: VoronoiOut = { f1Sq: 0, f2Sq: 0, f1: 0, edge: 0, cellHash: 0, cellHash2: 0 };
+const rockVor2: VoronoiOut = { f1Sq: 0, f2Sq: 0, f1: 0, edge: 0, cellHash: 0, cellHash2: 0 };
 
 /** Stepped sedimentary bedding planes with angular shelf ledges, cleavage fractures, and crevice moss. */
 export const sampleStratifiedRock = (
@@ -31,8 +34,8 @@ export const sampleStratifiedRock = (
   const strata = Math.max(4, Math.round(scale * 1.4));
   // Subtle irregular cliff drift breaks uniform stripes while staying toroidal.
   const warp =
-    (tileValueNoise(u, v, 3, 2, seed + 17) - 0.5) * 0.11 +
-    (tileValueNoise(u, v, 7, 4, seed + 43) - 0.5) * 0.055;
+    (tileNoiseInt(u, v, 3, 2, seed + 17) - 0.5) * 0.11 +
+    (tileNoiseInt(u, v, 7, 4, seed + 43) - 0.5) * 0.055;
   const sv = fract(v + warp) * strata;
   const band = wrapIdx(Math.floor(sv), strata);
   const f = fract(sv);
@@ -47,16 +50,16 @@ export const sampleStratifiedRock = (
   const jx =
     (u +
       hash2d(0, band, seed + 131) * 0.92 +
-      (tileValueNoise(u, v, 4, strata, seed + 149) - 0.5) * 0.24) *
+      (tileNoiseInt(u, v, 4, strata, seed + 149) - 0.5) * 0.24) *
     cols;
   const jCol = wrapIdx(Math.floor(jx), cols);
   const jEdge = Math.min(fract(jx), 1 - fract(jx));
-  const crackJitter = (tileValueNoise(u, v, cols * 6, strata * 3, seed + 163) - 0.5) * 0.05;
+  const crackJitter = (tileNoiseInt(u, v, cols * 6, strata * 3, seed + 163) - 0.5) * 0.05;
   const hasJoint = hash2d(jCol, band, seed + 193) > 0.58 ? 1 : 0;
   const jointMask = hasJoint * (1 - smoothstep(0.008, 0.032, jEdge + crackJitter));
 
   const resScale = size >= 512 ? 2 : 1;
-  const lam = tileValueNoise(
+  const lam = tileNoiseInt(
     u,
     v,
     6 * resScale,
@@ -66,7 +69,7 @@ export const sampleStratifiedRock = (
   const agg = mineralAggregate(u, v, seed + 257, size, 28) * noiseScale;
   const wear = microWear(u, v, seed + 347, size) * noiseScale;
   const poreFreq = nyquistFreq(88 * resScale, size, 0.34);
-  const pores = tileValueNoise(u, v, poreFreq, poreFreq, seed + 307) - 0.5;
+  const pores = tileNoiseInt(u, v, poreFreq, poreFreq, seed + 307) - 0.5;
   const blockTilt = signedHash(jCol, band, seed + 281) * 0.06 * (fract(jx) - 0.5);
 
   const ledgeH =
@@ -85,19 +88,27 @@ export const sampleStratifiedRock = (
   );
   const base = sampleRamp(colors, shadeT, quantizeSteps);
   const bandRgb = shiftRgbWarmth(base, bandWarm * 0.72, 1 + bandH * 0.72 - (1 - shelfEdge) * 0.18);
-  let creviceRgb = scaleRgb(colors[0]!, 0.54);
+  const meta = getRampMeta(colors);
+  const c0 = colors[0]!;
+  let cr = clamp01(c0[0] * 0.54);
+  let cg = clamp01(c0[1] * 0.54);
+  let cb = clamp01(c0[2] * 0.54);
   const creviceAmt = Math.max(jointMask * 0.55, (1 - shelfEdge) * 0.42);
-  if (isNaturalStoneRamp(colors)) {
+  if (meta.isNaturalStone && creviceAmt > 0) {
     const moisture = periodicFbm2(u, v, 3, 3, 2, seed + 401);
     const mossW = creviceAmt * smoothstep(0.5, 0.82, moisture) * 0.52;
-    creviceRgb = mixRgb(creviceRgb, creviceMossTint(colors), mossW);
+    const mt = meta.mossTint;
+    cr += (mt[0] - cr) * mossW;
+    cg += (mt[1] - cg) * mossW;
+    cb += (mt[2] - cb) * mossW;
   }
-  const rgb = calibrateDiffuse(
-    quantizeRgb(
-      scaleRgb(mixRgb(bandRgb, creviceRgb, creviceAmt), 1 + agg * 0.1 + pores * 0.09),
-      quantizeSteps,
-    ),
-    colors,
+  const mul = 1 + agg * 0.1 + pores * 0.09;
+  const rgb = finalizeRgb(
+    clamp01((bandRgb[0] + (cr - bandRgb[0]) * creviceAmt) * mul),
+    clamp01((bandRgb[1] + (cg - bandRgb[1]) * creviceAmt) * mul),
+    clamp01((bandRgb[2] + (cb - bandRgb[2]) * creviceAmt) * mul),
+    meta.isNeutralMultiplier,
+    quantizeSteps,
   );
 
   const faceR = clamp01(0.88 - shelfMask * 0.1 + agg * 0.06 + (1 - lam) * 0.05);
@@ -115,14 +126,17 @@ export const sampleFracturedRock = (
 ): MaterialSample => {
   const { seed, size, colors, quantizeSteps, noiseScale } = ctx;
   const cells = Math.max(3, Math.round(scale));
-  const wx = (tileValueNoise(u, v, cells * 2, cells * 2, seed + 19) - 0.5) * 0.06;
-  const wy = (tileValueNoise(u, v, cells * 2, cells * 2, seed + 47) - 0.5) * 0.06;
+  const c2 = cells * 2;
+  const wx = (tileNoiseInt(u, v, c2, c2, seed + 19) - 0.5) * 0.06;
+  const wy = (tileNoiseInt(u, v, c2, c2, seed + 47) - 0.5) * 0.06;
   const wu = fract(u + wx);
   const wv = fract(v + wy);
 
-  const primary = periodicVoronoi2(wu, wv, cells, cells, 0.86, seed);
-  const secondary = periodicVoronoi2(wu, wv, cells * 2, cells * 2, 0.9, seed + 139);
-  const strata = tileValueNoise(u, v, 3, cells * 3, seed + 191);
+  evalVoronoiGrid(wu, wv, getVoronoiGrid(cells, cells, 0.86, seed), rockVor1);
+  evalVoronoiGrid(wu, wv, getVoronoiGrid(c2, c2, 0.9, seed + 139), rockVor2);
+  const primary = rockVor1;
+  const secondary = rockVor2;
+  const strata = tileNoiseInt(u, v, 3, cells * 3, seed + 191);
 
   const isStrongSeam = primary.cellHash > 0.48 ? 0.72 : 0.18;
   const edgeMask = smoothstep(0.008, 0.048 + crackBoost * 0.02, primary.edge);
@@ -138,7 +152,7 @@ export const sampleFracturedRock = (
   const agg = mineralAggregate(u, v, seed + 229, size, 28) * noiseScale;
   const wear = microWear(u, v, seed + 353, size) * noiseScale;
   const poreFreq = nyquistFreq(92 * resScale, size, 0.34);
-  const pits = tileValueNoise(u, v, poreFreq, poreFreq, seed + 311) - 0.5;
+  const pits = tileNoiseInt(u, v, poreFreq, poreFreq, seed + 311) - 0.5;
 
   const rockH =
     0.36 +
@@ -166,19 +180,26 @@ export const sampleFracturedRock = (
     plateWarm * 0.28,
     1 + plateVar * 0.16 + agg * 0.1 + pits * 0.07,
   );
-  let creviceRgb = scaleRgb(colors[0]!, 0.76);
+  const meta = getRampMeta(colors);
+  const c0 = colors[0]!;
+  let cr = clamp01(c0[0] * 0.76);
+  let cg = clamp01(c0[1] * 0.76);
+  let cb = clamp01(c0[2] * 0.76);
   const creviceAmt = clamp01(seamWeight * 0.32 + subCrack * 0.2);
-  if (isNaturalStoneRamp(colors)) {
+  if (meta.isNaturalStone && creviceAmt > 0) {
     const moisture = periodicFbm2(u, v, 3, 3, 2, seed + 409);
-    creviceRgb = mixRgb(
-      creviceRgb,
-      creviceMossTint(colors),
-      creviceAmt * smoothstep(0.48, 0.8, moisture) * 0.55,
-    );
+    const mossW = creviceAmt * smoothstep(0.48, 0.8, moisture) * 0.55;
+    const mt = meta.mossTint;
+    cr += (mt[0] - cr) * mossW;
+    cg += (mt[1] - cg) * mossW;
+    cb += (mt[2] - cb) * mossW;
   }
-  const rgb = calibrateDiffuse(
-    quantizeRgb(mixRgb(rockRgb, creviceRgb, creviceAmt), quantizeSteps),
-    colors,
+  const rgb = finalizeRgb(
+    rockRgb[0] + (cr - rockRgb[0]) * creviceAmt,
+    rockRgb[1] + (cg - rockRgb[1]) * creviceAmt,
+    rockRgb[2] + (cb - rockRgb[2]) * creviceAmt,
+    meta.isNeutralMultiplier,
+    quantizeSteps,
   );
 
   const faceR = clamp01(0.86 - bevel * 0.09 + plateVar * 0.06 + agg * 0.06);
@@ -196,13 +217,13 @@ export const sampleMineralSurface = (
   const { seed, size, colors, quantizeSteps, noiseScale } = ctx;
   const resScale = size >= 512 ? 2 : 1;
   const freq = Math.max(4, Math.round(scale));
-  const bed = (tileValueNoise(u, v, 3, freq * 2, seed + 149) - 0.5) * noiseScale;
+  const bed = (tileNoiseInt(u, v, 3, freq * 2, seed + 149) - 0.5) * noiseScale;
   const trowel = (periodicFbm2(u, v, freq, freq, 3, seed + 53) - 0.5) * noiseScale;
   const agg = mineralAggregate(u, v, seed + 211, size, 32) * noiseScale;
   const poreFreq = nyquistFreq(96 * resScale, size, 0.35);
-  const pores = (tileValueNoise(u, v, poreFreq, poreFreq, seed + 277) - 0.5) * noiseScale;
+  const pores = (tileNoiseInt(u, v, poreFreq, poreFreq, seed + 277) - 0.5) * noiseScale;
   const microScratch =
-    (tileValueNoise(u, v, nyquistFreq(48 * resScale, size, 0.34), 8 * resScale, seed + 313) - 0.5) *
+    (tileNoiseInt(u, v, nyquistFreq(48 * resScale, size, 0.34), 8 * resScale, seed + 313) - 0.5) *
     noiseScale;
 
   const height = clamp01(
@@ -213,12 +234,15 @@ export const sampleMineralSurface = (
     clamp01(0.48 + bed * 0.24 + trowel * 0.28 + agg * 0.16 + microScratch * 0.1),
     quantizeSteps,
   );
-  const rgb = calibrateDiffuse(
-    quantizeRgb(
-      scaleRgb(shiftRgbWarmth(base, trowel * 0.22, 1 + agg * 0.08), 1 + pores * 0.1),
-      quantizeSteps,
-    ),
-    colors,
+  const warm = trowel * 0.22;
+  const value = 1 + agg * 0.08;
+  const poreMul = 1 + pores * 0.1;
+  const rgb = finalizeRgb(
+    clamp01(clamp01(base[0] * value * (1 + warm * 0.16)) * poreMul),
+    clamp01(clamp01(base[1] * value * (1 + warm * 0.03)) * poreMul),
+    clamp01(clamp01(base[2] * value * (1 - warm * 0.14)) * poreMul),
+    getRampMeta(colors).isNeutralMultiplier,
+    quantizeSteps,
   );
   const roughness = clamp01(ROUGHNESS_REF + bed * 0.07 + agg * 0.075 + trowel * 0.05);
   return { height, rgb, roughness };
