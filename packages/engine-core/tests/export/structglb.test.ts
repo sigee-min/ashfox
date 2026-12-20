@@ -156,7 +156,7 @@ registerTest(
         string,
         {
           base: NonNullable<ReturnType<typeof decodePngBytesRgba>>;
-          normal: NonNullable<ReturnType<typeof decodePngBytesRgba>>;
+          normal?: NonNullable<ReturnType<typeof decodePngBytesRgba>>;
           rects: readonly (readonly [number, number, number, number])[];
           uvs: readonly (readonly [number, number, number, number])[];
         }
@@ -164,7 +164,10 @@ registerTest(
       doc.materials?.forEach((mat, matIdx) => {
         if (!mat.name || mat.pbrMetallicRoughness?.baseColorTexture?.index === undefined) return;
         const base = readImage(doc, binBytes, mat.pbrMetallicRoughness.baseColorTexture.index);
-        const normal = readImage(doc, binBytes, mat.normalTexture?.index);
+        const normal =
+          mat.normalTexture?.index !== undefined
+            ? readImage(doc, binBytes, mat.normalTexture.index)
+            : undefined;
         const extras = mat.extras as
           | {
               ashfoxTerrainArray?: {
@@ -326,11 +329,15 @@ structure mini_oak {
     );
     assert.notDeepEqual(hallAtlasOvr.uvs, hallAtlasDef.uvs, 'UVs must shift with tilePx=32');
     assert.equal(
-      isFlatNormal(hallAtlasOvr.normal.rgba),
+      isFlatNormal(hallAtlasOvr.normal!.rgba),
       true,
       'normalStrength=0 must flatten normals',
     );
-    assert.equal(isFlatNormal(hallAtlasDef.normal.rgba), false, 'default normals must not be flat');
+    assert.equal(
+      isFlatNormal(hallAtlasDef.normal!.rgba),
+      false,
+      'default normals must not be flat',
+    );
 
     const treeDef = compileFixture('mini_oak', treeSrc, true);
     const treeOvr = compileFixture('mini_oak', treeSrc, true, undefined, combined);
@@ -405,11 +412,11 @@ structure mini_oak {
       'bark atlas height must shrink at tilePx=32',
     );
     assert.equal(
-      isFlatNormal(barkOvr.normal.rgba),
+      isFlatNormal(barkOvr.normal!.rgba),
       true,
       'tree bark normals flat at normalStrength=0',
     );
-    assert.equal(isFlatNormal(barkDef.normal.rgba), false, 'default tree bark normals not flat');
+    assert.equal(isFlatNormal(barkDef.normal!.rgba), false, 'default tree bark normals not flat');
 
     // Canopy hollow (0 vs 95 + determinism repeat) and connected bark growth across barriers.
     const canopySrc = (h: number) =>
@@ -551,7 +558,7 @@ structure mini_oak {
         name: 'normalStrength',
         patch: { normalStrength: 0 },
         check: (b, n) => {
-          assert.equal(isFlatNormal(n.get('ground_hall_atlas_opaque')!.normal.rgba), true);
+          assert.equal(isFlatNormal(n.get('ground_hall_atlas_opaque')!.normal!.rgba), true);
           assert.equal(
             Buffer.compare(
               n.get('ground_hall_atlas_opaque')!.base.rgba,
@@ -585,8 +592,8 @@ structure mini_oak {
     assert.equal(Buffer.compare(n0a, n0b), 0, 'equal tilePx override repeat stability');
     assert.notEqual(
       Buffer.compare(
-        inspectGlb(n0a).get('ground_hall_atlas_opaque')!.normal.rgba,
-        inspectGlb(n15).get('ground_hall_atlas_opaque')!.normal.rgba,
+        inspectGlb(n0a).get('ground_hall_atlas_opaque')!.normal!.rgba,
+        inspectGlb(n15).get('ground_hall_atlas_opaque')!.normal!.rgba,
       ),
       0,
       'equal tilePx with different normalStrength must differ',

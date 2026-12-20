@@ -45,9 +45,7 @@ export const validateChunk = async (bundle: Bundle, chunk: Bundle['chunks'][numb
     assert.deepEqual(transform?.scale, [0, 0], 'ordinary glTF viewers must not draw the sheet');
     assert.ok(transform?.offset?.every((value) => value > 0 && value < 1));
   }
-  const hasNormalMap = doc.materials.some(
-    (m) => m.name === 'world_scatter' || m.name === 'world_leaf_block',
-  );
+  const hasNormalMap = doc.materials.some((m) => m.name === 'world_scatter');
   const expectedUris = bundle.textures
     .map((t) => t.path.replace(/^chunks\//u, ''))
     .filter((uri) => hasNormalMap || uri !== 'textures/terrain_normal.png');

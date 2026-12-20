@@ -140,16 +140,12 @@ const allocateChunkExtraMaterials = (
   hasProps: boolean,
   hasGlow: boolean,
 ) => {
-  const texSlots = chunkTextureSlotLayout(hasProps || hasLeaves);
+  const texSlots = chunkTextureSlotLayout(hasProps);
   return {
     floraMatIdx: hasFlora ? materials.push(buildFloraMaterial(texSlots.flora)) - 1 : -1,
     leafMatIdx: hasLeaves
       ? materials.push(
-          buildTreeLeafBlockMaterial(
-            texSlots.leaf,
-            CHUNK_ATLAS_TEXTURE_INDICES.metallicRoughness,
-            CHUNK_ATLAS_TEXTURE_INDICES.normal,
-          ),
+          buildTreeLeafBlockMaterial(texSlots.leaf, CHUNK_ATLAS_TEXTURE_INDICES.metallicRoughness),
         ) - 1
       : -1,
     scatterMatIdx: hasProps
@@ -315,7 +311,7 @@ const encodeChunkGlbBytes = (
   });
   const lodArr = [lods.lod0, lods.lod1, lods.lod2] as const;
   const hasLeaves = lodArr.some((r) => Boolean(r.leaves));
-  const includeNormal = hasProps || hasLeaves;
+  const includeNormal = hasProps;
   const waterSlicesByLod = chunkWaterSlices(lods, product);
   const waterPlans = collectWaterBodyMaterialPlans(waterSlicesByLod);
   const slots = buildChunkMaterials(

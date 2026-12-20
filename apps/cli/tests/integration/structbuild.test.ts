@@ -241,7 +241,7 @@ const readGlbMaterials = (glb: Uint8Array) => {
     string,
     {
       base: NonNullable<ReturnType<typeof decodePngBytesRgba>>;
-      normal: NonNullable<ReturnType<typeof decodePngBytesRgba>>;
+      normal?: NonNullable<ReturnType<typeof decodePngBytesRgba>>;
       rects: readonly (readonly [number, number, number, number])[];
       uvs: readonly (readonly [number, number, number, number])[];
     }
@@ -262,7 +262,8 @@ const readGlbMaterials = (glb: Uint8Array) => {
   doc.materials?.forEach((mat, matIdx) => {
     if (!mat.name || mat.pbrMetallicRoughness?.baseColorTexture?.index === undefined) return;
     const base = readPng(mat.pbrMetallicRoughness.baseColorTexture.index);
-    const normal = readPng(mat.normalTexture?.index);
+    const normal =
+      mat.normalTexture?.index !== undefined ? readPng(mat.normalTexture.index) : undefined;
     const extras = mat.extras as
       | { ashfoxTerrainArray?: { rects?: readonly (readonly [number, number, number, number])[] } }
       | undefined;
@@ -402,14 +403,17 @@ const testStructureBlockSettingsCli = async (temp: string): Promise<void> => {
     0,
     'house atlas baseColor pixels must change',
   );
-  assert.equal(isFlatNormal(houseOvrAtlas.normal.rgba, true), true, 'house normals flat at 0');
+  assert.equal(isFlatNormal(houseOvrAtlas.normal!.rgba, true), true, 'house normals flat at 0');
   assert.equal(
-    isFlatNormal(houseDefAtlas.normal.rgba, true),
+    isFlatNormal(houseDefAtlas.normal!.rgba, true),
     false,
     'house default normals not flat',
   );
   const houseOvrLod1 = houseOvrMats.get('hillside_greenhouse_lod1_atlas_opaque')!;
-  assert.ok(houseOvrLod1 && isFlatNormal(houseOvrLod1.normal.rgba), 'house LOD1 normals flat at 0');
+  assert.ok(
+    houseOvrLod1 && isFlatNormal(houseOvrLod1.normal!.rgba),
+    'house LOD1 normals flat at 0',
+  );
   const glassDef = houseDefMats.get('struct_translucent_glass')!;
   const glassOvr = houseOvrMats.get('struct_translucent_glass')!;
   assert.equal(glassDef.base.width, 128);
@@ -432,8 +436,8 @@ const testStructureBlockSettingsCli = async (temp: string): Promise<void> => {
   );
   assert.ok(barkOvr.base.width < barkDef.base.width, 'tree bark atlas width must shrink');
   assert.ok(barkOvr.base.height < barkDef.base.height, 'tree bark atlas height must shrink');
-  assert.equal(isFlatNormal(barkOvr.normal.rgba), true, 'tree bark normals flat at 0');
-  assert.equal(isFlatNormal(barkDef.normal.rgba), false, 'tree default bark normals not flat');
+  assert.equal(isFlatNormal(barkOvr.normal!.rgba), true, 'tree bark normals flat at 0');
+  assert.equal(isFlatNormal(barkDef.normal!.rgba), false, 'tree default bark normals not flat');
 };
 
 const captureStructurePayload = async (
@@ -539,7 +543,7 @@ const testStructureCutawayObservation = async (
       `${label} slice atlas dimensions match bake`,
     );
     assert.equal(
-      isFlatNormal(sliceAtlas.normal.rgba, true),
+      isFlatNormal(sliceAtlas.normal!.rgba, true),
       expectedFlatNormal,
       `${label} slice normal map`,
     );
@@ -574,7 +578,7 @@ const testStructureCutawayObservation = async (
         `${label} cutaway band ${bands[i]!.label} atlas dimensions match bake`,
       );
       assert.equal(
-        isFlatNormal(bandAtlas.normal.rgba, true),
+        isFlatNormal(bandAtlas.normal!.rgba, true),
         expectedFlatNormal,
         `${label} cutaway band ${bands[i]!.label} normal map`,
       );

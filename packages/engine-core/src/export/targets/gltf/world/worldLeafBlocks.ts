@@ -19,7 +19,6 @@ import {
   type PositionBounds,
 } from '../mesh/binary';
 import { compileGltfPrimitive, lightBakeStream } from '../mesh/primitive';
-import { computeOrthogonalTangents } from '../mesh/tangent';
 import { linearVertexColors } from '../../../../textures/vertexColor';
 import { sourceTable } from './surfaceRegistry';
 import { getLayerLocal, type ChunkVoxelVolume } from './worldChunkVolume';
@@ -463,13 +462,8 @@ export const compileLeafBlocksPrimitive = (
   buf: LeafBlockMeshBuffer,
   bounds: PositionBounds,
   materialIdx: number,
-  includeTangents = false,
-): GltfPrimitive => {
-  const tangents =
-    includeTangents && buf.indices.length >= 3
-      ? computeOrthogonalTangents(buf.positions, buf.normals, buf.uvs, buf.indices)
-      : undefined;
-  return compileGltfPrimitive(
+): GltfPrimitive =>
+  compileGltfPrimitive(
     writer,
     normalizePositionsWithBounds(buf.positions, bounds),
     buf.normals,
@@ -478,7 +472,7 @@ export const compileLeafBlocksPrimitive = (
     materialIdx,
     buf.indices,
     linearVertexColors(buf.colors, 4),
-    tangents,
+    undefined,
     buf.uv1,
     undefined,
     undefined,
@@ -486,4 +480,3 @@ export const compileLeafBlocksPrimitive = (
     undefined,
     lightBakeStream(buf.lightBake, buf.positions.length / 3),
   );
-};
