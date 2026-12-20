@@ -7,11 +7,19 @@ export interface PostUniformValue {
   value: number | THREE.Vector2 | THREE.Vector3 | THREE.Matrix4 | THREE.Color | THREE.Texture;
 }
 
-interface ProxyEntry {
-  readonly material: THREE.ShaderMaterial;
-  readonly source: THREE.Material;
-  readonly isTransparent: boolean;
+interface ProxyVariants {
+  solid?: THREE.ShaderMaterial;
+  water?: THREE.ShaderMaterial;
 }
+
+const isWaterMaterial = (src: THREE.Material, isWaterSurface: boolean): boolean => {
+  const phys = src instanceof THREE.MeshPhysicalMaterial ? src : undefined;
+  return (
+    isWaterSurface ||
+    Boolean((src.userData as { ashfoxWater?: unknown }).ashfoxWater) ||
+    (phys ? phys.transmission > 0.1 : false)
+  );
+};
 
 const readUniform = (mat: THREE.Material, key: string): unknown =>
   (mat as { uniforms?: Record<string, { value?: unknown }> }).uniforms?.[key]?.value;
@@ -75,7 +83,7 @@ const syncProxyEmissive = (
 
 /** Shared G-buffer proxy cache and MRT render pass for AshfoxPostGraph. */
 export class PostGbufferPass {
-  private readonly proxies = new WeakMap<THREE.Material, ProxyEntry>();
+  private readonly proxies = new WeakMap<THREE.Material, ProxyVariants>();
   private readonly prevModelMatrices = new WeakMap<THREE.Object3D, THREE.Matrix4>();
   private readonly swappedMeshes: THREE.Mesh[] = [];
   private readonly savedMats: (THREE.Material | THREE.Material[])[] = [];
@@ -92,12 +100,15 @@ export class PostGbufferPass {
     private readonly prevUnjitteredViewProj: THREE.Matrix4,
   ) {}
 
-  private getOrCreateProxy(source: THREE.Material, isWaterSurface: boolean): ProxyEntry {
-    const existing = this.proxies.get(source);
+  private getOrCreateProxy(source: THREE.Material, isWater: boolean): THREE.ShaderMaterial {
+    let variants = this.proxies.get(source);
+    if (!variants) {
+      variants = {};
+      this.proxies.set(source, variants);
+    }
+    const slot = isWater ? 'water' : 'solid';
+    const existing = variants[slot];
     if (existing) return existing;
-    const std = source instanceof THREE.MeshStandardMaterial ? source : undefined;
-    const isTransparent =
-      isWaterSurface || Boolean(source.transparent && (std ? std.opacity < 0.99 : true));
     const mat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
       vertexShader: this.vertShader,
@@ -125,7 +136,7 @@ export class PostGbufferPass {
         uEmissiveMap: { value: this.fallbackTex },
         uEmissiveColor: { value: new THREE.Color(0, 0, 0) },
         uEmissiveIntensity: { value: 0 },
-        uIsTransparent: { value: isTransparent ? 1 : 0 },
+        uIsTransparent: { value: 0 },
         uStaticAo: { value: POST_LEGACY_DEFAULTS.ao },
         uPomDepthM: { value: 0 },
         uPrevModelMatrix: { value: new THREE.Matrix4() },
@@ -137,7 +148,7 @@ export class PostGbufferPass {
         uWaveHeight: { value: 0 },
         uWaveTime: { value: 0 },
         uWavePrevTime: { value: 0 },
-        uIsWater: { value: 0 },
+        uIsWater: { value: isWater ? 1 : 0 },
       },
     });
     mat.customProgramCacheKey = () => 'ashfox_post_gbuffer_v2';
@@ -147,14 +158,14 @@ export class PostGbufferPass {
       uPrev.copy(prevMat && !this.frameResetMotion ? prevMat : object.matrixWorld);
       mat.uniformsNeedUpdate = true;
     };
-    const entry: ProxyEntry = { material: mat, source, isTransparent };
-    this.proxies.set(source, entry);
-    return entry;
+    variants[slot] = mat;
+    return mat;
   }
 
   private syncProxy(
-    entry: ProxyEntry,
-    isWaterSurface: boolean,
+    proxy: THREE.ShaderMaterial,
+    src: THREE.Material,
+    isWater: boolean,
     surfaceWetness: number,
     puddleCoverage: number,
     windTime: number,
@@ -163,12 +174,9 @@ export class PostGbufferPass {
     prevWaveTime: number,
     resetMotion: boolean,
   ): void {
-    const src = entry.source;
-    const u = entry.material.uniforms as Record<string, PostUniformValue>;
+    const u = proxy.uniforms as Record<string, PostUniformValue>;
     const std = src instanceof THREE.MeshStandardMaterial ? src : undefined;
-    const phys = src instanceof THREE.MeshPhysicalMaterial ? src : undefined;
     const ud = src.userData as {
-      ashfoxWater?: unknown;
       ashfoxPuddleCoverage?: number;
       ashfoxReflectMask?: number;
       ashfoxFlora?: { windSway?: boolean; swayAmplitude?: number };
@@ -176,8 +184,7 @@ export class PostGbufferPass {
       pomDepthM?: number;
       ashfoxEmissive?: { intensity?: number; color?: readonly [number, number, number] };
     };
-    const isWater =
-      isWaterSurface || Boolean(ud.ashfoxWater) || (phys ? phys.transmission > 0.1 : false);
+    const isTransparent = isWater || Boolean(src.transparent && (std ? std.opacity < 0.99 : true));
     const hasPackedAtlas = Boolean(ud.ashfoxTerrainArray);
     const rough = std ? std.roughness : readUniformFloat(src, 'roughness', 0.85);
     const puddle =
@@ -195,7 +202,7 @@ export class PostGbufferPass {
     u.uPuddleCoverage!.value = wetSurface.puddle;
     u.uSurfaceWetness!.value = wetSurface.wetness;
     u.uReflectMask!.value = Math.max(0, Math.min(1, reflectMask));
-    u.uIsTransparent!.value = entry.isTransparent || isWater ? 1 : 0;
+    u.uIsTransparent!.value = isTransparent ? 1 : 0;
     u.uAlphaTest!.value = std ? std.alphaTest : src.alphaTest;
     u.uStaticAo!.value = isWater ? 0 : Math.max(1 / 255, std && std.aoMap ? std.aoMapIntensity : 1);
     u.uPomDepthM!.value =
@@ -265,15 +272,17 @@ export class PostGbufferPass {
         if (!(obj instanceof THREE.Mesh)) return;
         const srcMat = obj.material;
         if (Array.isArray(srcMat) || !srcMat.visible) return;
-        const isWater = isWorldWaterMesh(obj);
-        if (srcMat.depthWrite === false && !isWater) {
+        const isWaterSurface = isWorldWaterMesh(obj);
+        if (srcMat.depthWrite === false && !isWaterSurface) {
           this.hiddenObjects.push(obj);
           obj.visible = false;
           return;
         }
+        const isWater = isWaterMaterial(srcMat, isWaterSurface);
         const proxy = this.getOrCreateProxy(srcMat, isWater);
         this.syncProxy(
           proxy,
+          srcMat,
           isWater,
           surfaceWetness,
           puddleCoverage,
@@ -285,7 +294,7 @@ export class PostGbufferPass {
         );
         this.swappedMeshes.push(obj);
         this.savedMats.push(srcMat);
-        obj.material = proxy.material;
+        obj.material = proxy;
       });
 
       this.frameResetMotion = resetMotion;

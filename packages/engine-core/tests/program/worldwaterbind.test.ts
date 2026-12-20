@@ -724,6 +724,9 @@ import {
   applyWaterSsrHandoff,
   createAshfoxWaterMaterial,
 } from './packages/library/sdk/three/adapters/v185';
+import postGlsl from './packages/library/sdk/three/adapters/v185/shaders/post.glsl';
+import { parseGlslSections } from './packages/library/sdk/three/core/glslSections';
+import { PostGbufferPass } from './packages/library/sdk/three/core/postGbuffer';
 import { ThreeWaterSnapshotPool } from './packages/library/sdk/three/core/depthSurface';
 import {
   bindChunkWaterMeshes,
@@ -1095,6 +1098,81 @@ export async function run() {
         }
       } finally {
         graph.dispose(); ctrl.dispose(); pool.dispose(); m.dispose(); w.geometry.dispose(); bed.geometry.dispose(); (bed.material as THREE.Material).dispose(); beacon.geometry.dispose(); (beacon.material as THREE.Material).dispose();
+      }
+    }
+
+    // 6. Shared material per-mesh water and transparency classification parity in PostGbufferPass.
+    {
+      const sec = parseGlslSections(postGlsl);
+      const fb = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); fb.needsUpdate = true;
+      const rt = new THREE.WebGLRenderTarget(32, 32, { count: 4, format: THREE.RGBAFormat, type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true, stencilBuffer: false, generateMipmaps: false });
+      rt.textures[1]!.type = THREE.UnsignedByteType;
+      const cam = new THREE.PerspectiveCamera(50, 1, 0.1, 100); cam.position.set(0, 0, 5); cam.lookAt(0, 0, 0); cam.updateMatrixWorld();
+      const vp = new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+      const frag = sec.postCore! + '\\n' + sec.gbufferFrag!;
+      const gbS = new PostGbufferPass(renderer, sec.gbufferVert!, frag, fb, vp, vp);
+      const gbI = new PostGbufferPass(renderer, sec.gbufferVert!, frag, fb, vp, vp);
+      const mkMat = (opacity: number) => Object.assign(new THREE.MeshStandardMaterial({ roughness: 0.8, transparent: true, opacity }), { uniforms: { uWaveHeight: { value: 0.6 } } });
+      const shared = mkMat(1), indMats = [mkMat(1), mkMat(1), mkMat(1)], geo = new THREE.PlaneGeometry(1.6, 1.6);
+      const mU = new Uint8Array(4), vU = new Uint16Array(4), drawn = new Set<THREE.Material>();
+      const pairS = [new THREE.Mesh(geo, shared), new THREE.Mesh(geo, shared)], singleS = [new THREE.Mesh(geo, shared)];
+      const pairI = [new THREE.Mesh(geo, indMats[0]), new THREE.Mesh(geo, indMats[1])], singleI = [new THREE.Mesh(geo, indMats[2])];
+      const readAt = (x: number) => {
+        renderer.readRenderTargetPixels(rt, x, 16, 1, 1, mU, undefined, 1);
+        renderer.readRenderTargetPixels(rt, x, 16, 1, 1, vU, undefined, 3);
+        return { mat: [...mU], vel: [...vU].map((h) => THREE.DataUtils.fromHalfFloat(h)) };
+      };
+      const capture = (gb: PostGbufferPass, roles: readonly boolean[], opacity: number, ind: boolean, dx: number, waveT: number) => {
+        const sc = new THREE.Scene(), meshes = roles.length === 1 ? (ind ? singleI : singleS) : (ind ? pairI : pairS);
+        const origMats = roles.length === 1 ? [ind ? indMats[2]! : shared] : (ind ? [indMats[0]!, indMats[1]!] : [shared, shared]);
+        const uniforms: number[][] = [];
+        origMats.forEach((mat) => { mat.opacity = opacity; });
+        roles.forEach((isW, i) => {
+          const m = meshes[i]!; m.position.set(roles.length === 1 ? 0 : (i === 0 ? -1.1 : 1.1) + dx, 0, 0);
+          if (isW) m.userData.ashfoxRole = 'water'; else delete m.userData.ashfoxRole;
+          m.onBeforeRender = () => {
+            const sm = m.material as THREE.ShaderMaterial, u = sm.uniforms;
+            if (!ind) drawn.add(sm);
+            uniforms[i] = [u.uIsWater!.value as number, u.uIsTransparent!.value as number, u.uRoughness!.value as number, u.uReflectMask!.value as number, u.uStaticAo!.value as number];
+          };
+          sc.add(m);
+        });
+        gb.render(rt, sc, cam, 0, 0, 0, waveT, 0, waveT - 0.5, false);
+        roles.forEach((_, i) => eq(meshes[i]!.material, origMats[i], 'caller mat kept'));
+        return { uniforms, px: roles.map((_, i) => readAt(roles.length === 1 ? 16 : i === 0 ? 8 : 24)) };
+      };
+      const rows = [
+        ['pair-solid-water', [false, true], 1, 0, 1],
+        ['role-removed', [false, false], 1, 0.05, 1.5],
+        ['pair-water-solid', [true, false], 1, 0, 1],
+        ['one-water', [true], 1, 0, 1],
+        ['untagged-control', [false, false], 1, 0, 1],
+        ['opacity-mid', [false, true], 0.5, 0, 1],
+        ['opacity-opaque', [false, true], 1, 0, 1],
+      ] as const;
+      const fails: string[] = [];
+      try {
+        capture(gbS, [false, true], 1, false, 0, 1); capture(gbI, [false, true], 1, true, 0, 1);
+        const warmProgs = renderer.info.programs?.length ?? 0, warmMats = drawn.size;
+        for (const [label, roles, opacity, dx, waveT] of rows) {
+          const got = capture(gbS, roles, opacity, false, dx, waveT), exp = capture(gbI, roles, opacity, true, dx, waveT);
+          for (let i = 0; i < roles.length; i += 1) {
+            const uOk = JSON.stringify(got.uniforms[i]) === JSON.stringify(exp.uniforms[i]);
+            const mOk = got.px[i]!.mat.every((v, c) => v === exp.px[i]!.mat[c]);
+            const vOk = got.px[i]!.vel.every((v, c) => Math.abs(v - exp.px[i]!.vel[c]!) < 1e-3);
+            if (!uOk || !mOk || !vOk) fails.push(label + '#' + i + ' u=' + got.uniforms[i] + '/' + exp.uniforms[i] + ' mat=' + got.px[i]!.mat + '/' + exp.px[i]!.mat);
+          }
+          if (label === 'role-removed') ok(Math.abs(got.px[1]!.vel[0]!) > 1e-3, 'motion history kept across role removal');
+        }
+        eq(fails.length, 0, 'gbuffer role parity: ' + fails.join('; '));
+        eq(renderer.info.programs?.length ?? 0, warmProgs, 'stable program count');
+        eq(drawn.size, warmMats, 'stable proxy material count');
+        ok(warmMats <= 2, 'bounded role variants');
+        const sw = capture(gbS, [false, true], 1, false, 0, 1);
+        ok(Math.abs(sw.px[1]!.vel[1]! - sw.px[0]!.vel[1]!) > 1e-3, 'water wave deformation velocity');
+        eq(gl.getError(), gl.NO_ERROR, 'gbuffer role gl');
+      } finally {
+        rt.dispose(); fb.dispose(); geo.dispose(); shared.dispose(); for (const m of indMats) m.dispose();
       }
     }
   } finally {
