@@ -1,0 +1,306 @@
+/**
+ * Pure leaf type contracts and constants for Phase 2 producer bindings.
+ */
+import type * as THREE from 'three';
+import type { LookQualityTier } from '../../../../spec/look';
+import type { ThreeCsm } from '../../adapter';
+
+export interface Phase2VoxelGiBrick {
+  readonly cx: number;
+  readonly cy: number;
+  readonly cz: number;
+  readonly cellScaleM?: number;
+  readonly boundsMin?: readonly [number, number, number];
+  readonly boundsMax?: readonly [number, number, number];
+  readonly valid?: boolean;
+  readonly staticBounceExcluded?: boolean;
+  readonly opacity: Float32Array;
+  readonly transmittance: Float32Array;
+  readonly skyVisibility: Float32Array;
+  readonly albedo: Float32Array;
+  readonly shR: Float32Array;
+  readonly shG: Float32Array;
+  readonly shB: Float32Array;
+}
+
+export interface Phase2VoxelGiAtlasLayout {
+  readonly brickCore: number;
+  readonly brickHalo: number;
+  readonly brickStride: number;
+  readonly atlasCols: number;
+  readonly atlasRows: number;
+  readonly cellScaleM: number;
+  readonly origin: readonly [number, number, number];
+}
+
+export interface Phase2VoxelGiChunkMetaView {
+  readonly cx: number;
+  readonly cz: number;
+  readonly boundsMin: readonly [number, number, number];
+  readonly boundsMax: readonly [number, number, number];
+  readonly giBinPath?: string;
+  readonly giBrickCount?: number;
+  readonly voxelGi?: unknown;
+}
+
+export interface Phase2VoxelGiChunkInput {
+  readonly key: string;
+  readonly cx: number;
+  readonly cz: number;
+  readonly boundsMin: readonly [number, number, number];
+  readonly boundsMax: readonly [number, number, number];
+  readonly root: THREE.Object3D;
+  readonly meta: Phase2VoxelGiChunkMetaView;
+  readonly worldMatrix: THREE.Matrix4;
+  readonly giBinPath?: string;
+  readonly readBytes: (path: string) => Promise<Uint8Array | undefined>;
+  readonly resolveResourceUrl?: (path: string) => string;
+  readonly fetchFn?: typeof fetch;
+  readonly signal?: AbortSignal;
+}
+
+export interface Phase2VoxelGiChunkBricks {
+  readonly bricks: readonly Phase2VoxelGiBrick[];
+  readonly cellScaleM?: number;
+  readonly origin?: readonly [number, number, number];
+  readonly brickCore?: number;
+  readonly brickHalo?: number;
+  readonly atlasCols?: number;
+  readonly atlasRows?: number;
+}
+
+export type Phase2VoxelGiChunkDecoder = (
+  input: Phase2VoxelGiChunkInput,
+) => Promise<readonly Phase2VoxelGiBrick[] | Phase2VoxelGiChunkBricks | null | undefined>;
+
+export interface Phase2VoxelGiProducer {
+  readonly atlasWidth: number;
+  readonly atlasHeight: number;
+  readonly estimatedBytes: number;
+  readonly activeBrickCount: () => number;
+  readonly getTextures: () => {
+    readonly shR: THREE.Texture;
+    readonly shG: THREE.Texture;
+    readonly shB: THREE.Texture;
+    readonly geomOpacity: THREE.DataTexture;
+  };
+  readonly uploadBrick?: (brick: Phase2VoxelGiBrick) => number;
+  readonly evictBrick?: (cx: number, cy: number, cz: number) => boolean;
+  readonly getAtlasLayout?: () => Partial<Phase2VoxelGiAtlasLayout>;
+  readonly decodeChunk?: Phase2VoxelGiChunkDecoder;
+  readonly propagate: () => void;
+  readonly setTier: (tier: 'balanced' | 'high' | 'ultra') => void;
+  readonly dispose: () => void;
+}
+
+export interface Phase2SunCloudInput {
+  readonly altitudeM: number;
+  readonly coverage: number;
+  readonly density: number;
+  readonly storm: number;
+  readonly clockS: number;
+  readonly windScaleX: number;
+  readonly windScaleZ: number;
+  readonly cloudLayers: number;
+}
+
+export interface Phase2SunUniforms {
+  readonly uAshfoxSunDepthAtlas: { value: THREE.Texture | null };
+  readonly uAshfoxSunVisReady: { value: number };
+  readonly uAshfoxSunVisTier: { value: THREE.Vector4 };
+  readonly uAshfoxSunVisParams: { value: THREE.Vector4 };
+  readonly uAshfoxCascadeOrtho: { value: THREE.Vector4[] };
+  readonly uAshfoxCascadeSplits: { value: THREE.Vector4 };
+  readonly uAshfoxCloudShadow: { value: THREE.Vector4 };
+  readonly uAshfoxCloudWind: { value: THREE.Vector4 };
+  readonly uAshfoxSunVisDir: { value: THREE.Vector4 };
+  readonly uAshfoxSunVisSunColor: { value: THREE.Color };
+  readonly uAshfoxShaftParams: { value: THREE.Vector4 };
+}
+
+export interface Phase2SunVisibilityProducer {
+  readonly active: boolean;
+  readonly uniforms: Phase2SunUniforms;
+  readonly hookObject: THREE.Mesh;
+  readonly attachToGroup: (group: THREE.Group) => void;
+  readonly ensureAtlas: (renderer: THREE.WebGLRenderer, csm: ThreeCsm) => void;
+  readonly updateFromAtmosphere: (
+    csm: ThreeCsm | null,
+    dirtyMask: number,
+    sunDir: THREE.Vector3,
+    sunColor: THREE.Color,
+    sunIntensity: number,
+    clouds: Phase2SunCloudInput,
+    renderer?: THREE.WebGLRenderer,
+  ) => void;
+  readonly syncCascadeDepth: (
+    renderer: THREE.WebGLRenderer,
+    csm: ThreeCsm,
+    dirtyMask?: number,
+  ) => number;
+  readonly renderShafts: (
+    renderer: THREE.WebGLRenderer,
+    camera: THREE.PerspectiveCamera,
+    depthTexture: THREE.Texture,
+    fullWidth: number,
+    fullHeight: number,
+  ) => THREE.WebGLRenderTarget | null;
+  readonly compositeShafts: (
+    renderer: THREE.WebGLRenderer,
+    destination: THREE.WebGLRenderTarget | null,
+    colorTexture: THREE.Texture,
+    depthTexture: THREE.Texture,
+    intensity?: number,
+  ) => void;
+  readonly getShaftTarget: () => THREE.WebGLRenderTarget | null;
+  readonly getMetrics: () => {
+    readonly active: boolean;
+    readonly atlasBytes: number;
+    readonly shaftBytes: number;
+    readonly totalBytes: number;
+    readonly depthSyncCount: number;
+    readonly shaftRenderCount: number;
+    readonly resizes: number;
+  };
+  readonly dispose: () => void;
+}
+
+export interface Phase2WaterSsrHandoff {
+  readonly texture: THREE.Texture | null;
+  readonly weight?: number;
+}
+
+export interface Phase2DepthSurfaceProducer {
+  readonly getStats: () => {
+    readonly width: number;
+    readonly height: number;
+    readonly allocations: number;
+    readonly captures: number;
+    readonly estimatedBytes: number;
+    readonly disposed: boolean;
+  };
+  readonly getTexture: () => THREE.Texture | null;
+  readonly getDepthTexture: () => THREE.DepthTexture | null;
+  readonly ensureSize: (width: number, height: number) => boolean;
+  readonly capture: (
+    renderer: THREE.WebGLRenderer,
+    scene: THREE.Scene,
+    camera: THREE.Camera,
+    waterMeshes: readonly THREE.Object3D[],
+  ) => void;
+  readonly bindMaterials: (
+    materials: readonly THREE.ShaderMaterial[],
+    camera: THREE.Camera,
+    ssr?: Phase2WaterSsrHandoff,
+  ) => void;
+  readonly unbindMaterials: (materials: readonly THREE.ShaderMaterial[]) => void;
+  readonly presentOpaque: (renderer: THREE.WebGLRenderer) => void;
+  readonly dispose: () => void;
+}
+
+export interface Phase2ProducerFactoryContext {
+  readonly root: THREE.Group;
+  readonly renderer?: THREE.WebGLRenderer;
+  readonly tier: LookQualityTier;
+  readonly getResidentChunks?: () => readonly Phase2VoxelGiChunkInput[];
+  readonly registerVoxelGi?: (pass: Phase2VoxelGiProducer) => void;
+  readonly clearVoxelGi?: (pass?: Phase2VoxelGiProducer) => void;
+}
+
+export interface Phase2ProducerRuntime {
+  readonly ids: readonly string[];
+  readonly voxelGi?: Phase2VoxelGiProducer;
+  readonly replaceVoxelGi?: (tier: LookQualityTier) => Phase2VoxelGiProducer | undefined;
+  readonly sunVisibility?: Phase2SunVisibilityProducer;
+  readonly replaceSunVisibility?: (tier: LookQualityTier) => Phase2SunVisibilityProducer;
+  readonly depthSurface?: Phase2DepthSurfaceProducer;
+  dispose(): void;
+}
+
+export interface Phase2GiUniforms {
+  readonly uAshfoxGiPacked: { value: THREE.Texture | null };
+  readonly uAshfoxGiAtlasSize: { value: THREE.Vector2 };
+  readonly uAshfoxGiReady: { value: number };
+  readonly uAshfoxGiGrid: { value: THREE.Vector4 };
+  readonly uAshfoxGiOrigin: { value: THREE.Vector4 };
+  readonly uAshfoxGiInvWorld: { value: THREE.Matrix4 };
+  readonly uAshfoxGiBrickKeys: { value: THREE.Vector4[] };
+}
+
+export interface Phase2ProducerBundle {
+  readonly ids: readonly string[];
+  readonly voxelGi?: Phase2VoxelGiProducer;
+  readonly sunVisibility?: Phase2SunVisibilityProducer;
+  readonly depthSurface?: Phase2DepthSurfaceProducer;
+  readonly giUniforms: Phase2GiUniforms;
+  readonly isDisposed: () => boolean;
+  readonly setTier: (tier: LookQualityTier) => void;
+  readonly onInvalidate: () => void;
+  readonly onChunkCommit: (chunk: Phase2VoxelGiChunkInput) => void;
+  readonly onChunkUnload: (key: string) => void;
+  readonly registerVoxelGi: (pass: Phase2VoxelGiProducer | undefined) => void;
+  readonly resolveGiAtlasTexel: (
+    slot: number,
+    px: number,
+    py: number,
+    pz: number,
+  ) => readonly [number, number];
+  readonly updateAtmosphere: (
+    csm: ThreeCsm | null,
+    sunDir: THREE.Vector3,
+    sunColor: THREE.Color,
+    sunIntensity: number,
+    clouds: Phase2SunCloudInput,
+    renderer?: THREE.WebGLRenderer,
+  ) => void;
+  readonly syncGi: (scene: THREE.Scene) => void;
+  readonly whenGiSettled: (scene: THREE.Scene) => Promise<void>;
+  readonly syncSun: (
+    renderer: THREE.WebGLRenderer,
+    scene: THREE.Scene,
+    csm: ThreeCsm | null,
+  ) => void;
+  readonly trackWaterMaterials: (materials: readonly THREE.ShaderMaterial[]) => void;
+  readonly consumeSsrHandoff: () => Phase2WaterSsrHandoff;
+  readonly setSsrHandoff: (texture: THREE.Texture | null, weight?: number) => void;
+  readonly dispose: () => void;
+}
+
+export const VOXEL_GI_DEFAULT_ATLAS_LAYOUT: Phase2VoxelGiAtlasLayout = Object.freeze({
+  brickCore: 8,
+  brickHalo: 1,
+  brickStride: 10,
+  atlasCols: 8,
+  atlasRows: 8,
+  cellScaleM: 1,
+  origin: Object.freeze([0, 0, 0] as const),
+});
+
+export const GI_MAX_BRICKS = 64;
+export const GI_DIRTY_BRICKS_PER_FRAME: Readonly<
+  Record<Exclude<LookQualityTier, 'mobile'>, number>
+> = {
+  balanced: 4,
+  high: 8,
+  ultra: 16,
+};
+
+/** Resolves the 2D tiled slice atlas texel for a padded brick cell `(px, py, pz)`. */
+export function resolveVoxelGiAtlasTexel(
+  slot: number,
+  px: number,
+  py: number,
+  pz: number,
+  layout: Pick<
+    Phase2VoxelGiAtlasLayout,
+    'brickStride' | 'atlasCols'
+  > = VOXEL_GI_DEFAULT_ATLAS_LAYOUT,
+): readonly [number, number] {
+  const col = slot % layout.atlasCols;
+  const row = Math.floor(slot / layout.atlasCols);
+  const sliceW = layout.brickStride * layout.brickStride;
+  return [col * sliceW + py * layout.brickStride + px, row * layout.brickStride + pz];
+}
+
+export const giBrickKey = (cx: number, cy: number, cz: number): string =>
+  `${Math.trunc(cx)}:${Math.trunc(cy)}:${Math.trunc(cz)}`;

@@ -4,57 +4,20 @@ import { LifeNpcs, type AshfoxWorldNpcKit } from './worldLifeNpcs';
 import {
   LifeWalker,
   type AshfoxWorldLifeAgent,
-  type AshfoxWorldLifeLoop,
   type LifeFrame,
   type LifeGroundPoint,
-  type LifeVector,
 } from './worldLifeWalk';
-import { LifeVehicles, type AshfoxWorldVehicleLoop } from './worldVehicles';
+import { LifeVehicles } from './worldVehicles';
 import {
   createWorldParticlesController,
   type AshfoxWorldParticlesController,
   type WorldLifeUpdateFn,
   type WorldParticleBudget,
 } from './worldParticles';
-import type { WorldAmbientPresetMap } from '../../spec/ambient';
 import type { LookQualityTier } from '../../spec/look';
-import { type WorldAmbientEmitter } from '../../spec/worldManifest';
+import type { AshfoxWorldBirdFlock, AshfoxWorldLifeMeta } from './worldTypes';
 
-export interface AshfoxWorldBirdFlock {
-  readonly model: string;
-  readonly id: string;
-  readonly center: LifeVector;
-  readonly radius: number;
-  readonly count: number;
-  readonly stages: readonly string[];
-}
-
-/** The moving part of `manifest.worldState.life`. */
-export interface AshfoxWorldLifeMeta {
-  readonly ambientPresets?: WorldAmbientPresetMap;
-  readonly ambientEmitters: readonly WorldAmbientEmitter[];
-  readonly residents: readonly {
-    readonly id: string;
-    readonly trade: string;
-    readonly carry: 'none' | 'night' | 'dusk';
-    readonly speedMps: number;
-    /** Resolved humanoid model, listed in `residentModels`. */
-    readonly model: string;
-    readonly loops: readonly AshfoxWorldLifeLoop[];
-  }[];
-  /** Sorted unique archetypes the residents use; each ships `npcs/<archetype>.*` sidecars. */
-  readonly residentModels: readonly string[];
-  readonly animals: readonly {
-    readonly id: string;
-    readonly species: string;
-    readonly scale: number;
-    readonly feed: string;
-    readonly speedMps: number;
-    readonly loops: readonly AshfoxWorldLifeLoop[];
-  }[];
-  readonly flocks: readonly AshfoxWorldBirdFlock[];
-  readonly vehicles?: readonly AshfoxWorldVehicleLoop[];
-}
+export type { AshfoxWorldBirdFlock, AshfoxWorldLifeMeta };
 
 const LIFE_CALM: LifeGroundPoint = { x: 0.7, z: 0.3 };
 

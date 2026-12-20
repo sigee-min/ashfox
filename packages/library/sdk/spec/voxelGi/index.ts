@@ -2,64 +2,19 @@
  * Canonical engine-agnostic Voxel GI & connected-canopy specification (Track A, #3047).
  * Shared across engine-core, Three.js, Godot 4 and Unity 6 with zero special-case branches.
  */
+import {
+  VOXEL_GI_ATLAS_COLS,
+  VOXEL_GI_BRICK_CORE,
+  VOXEL_GI_BRICK_HALO,
+  VOXEL_GI_BRICK_STRIDE,
+  VOXEL_GI_CELL_COUNT,
+  VOXEL_GI_SCHEMA_VERSION,
+  VOXEL_GI_SLICE_HEIGHT,
+  VOXEL_GI_SLICE_WIDTH,
+  voxelGiBrickKey,
+} from './constants';
 
-export const VOXEL_GI_SCHEMA_VERSION = 1;
-
-export type VoxelGiTier = 'balanced' | 'high' | 'ultra';
-
-export interface VoxelGiTierConfig {
-  readonly enabled: boolean;
-  readonly propagationIterations: number;
-  readonly dirtyBricksPerFrame: number;
-  readonly maxBricks: number;
-  readonly atlasCols: number;
-  readonly atlasRows: number;
-}
-
-export const VOXEL_GI_BRICK_CORE = 8;
-export const VOXEL_GI_BRICK_HALO = 1;
-export const VOXEL_GI_BRICK_STRIDE = VOXEL_GI_BRICK_CORE + VOXEL_GI_BRICK_HALO * 2;
-export const VOXEL_GI_CELL_COUNT =
-  VOXEL_GI_BRICK_STRIDE * VOXEL_GI_BRICK_STRIDE * VOXEL_GI_BRICK_STRIDE;
-
-/**
- * 2D tiled slice atlas dimensions for WebGL2 renderable RGBA16F (and native RGBAH / ARGBHalf).
- * Each brick occupies `100 x 10` texels (10 Y-slices stacked horizontally by X); 8x8 bricks fit
- * in `800 x 80` = 64,000 texels (~0.5 MiB per RGBA16F slice). Zero texImage3D needed.
- */
-export const VOXEL_GI_SLICE_WIDTH = VOXEL_GI_BRICK_STRIDE * VOXEL_GI_BRICK_STRIDE;
-export const VOXEL_GI_SLICE_HEIGHT = VOXEL_GI_BRICK_STRIDE;
-export const VOXEL_GI_ATLAS_COLS = 8;
-export const VOXEL_GI_ATLAS_ROWS = 8;
-export const VOXEL_GI_ATLAS_WIDTH = VOXEL_GI_ATLAS_COLS * VOXEL_GI_SLICE_WIDTH;
-export const VOXEL_GI_ATLAS_HEIGHT = VOXEL_GI_ATLAS_ROWS * VOXEL_GI_SLICE_HEIGHT;
-
-export const VOXEL_GI_TIERS: Readonly<Record<VoxelGiTier, VoxelGiTierConfig>> = Object.freeze({
-  balanced: Object.freeze({
-    enabled: true,
-    propagationIterations: 2,
-    dirtyBricksPerFrame: 4,
-    maxBricks: 64,
-    atlasCols: VOXEL_GI_ATLAS_COLS,
-    atlasRows: VOXEL_GI_ATLAS_ROWS,
-  }),
-  high: Object.freeze({
-    enabled: true,
-    propagationIterations: 3,
-    dirtyBricksPerFrame: 8,
-    maxBricks: 64,
-    atlasCols: VOXEL_GI_ATLAS_COLS,
-    atlasRows: VOXEL_GI_ATLAS_ROWS,
-  }),
-  ultra: Object.freeze({
-    enabled: true,
-    propagationIterations: 4,
-    dirtyBricksPerFrame: 16,
-    maxBricks: 64,
-    atlasCols: VOXEL_GI_ATLAS_COLS,
-    atlasRows: VOXEL_GI_ATLAS_ROWS,
-  }),
-});
+export * from './constants';
 
 export interface VoxelGiChunkMeta {
   readonly schemaVersion: typeof VOXEL_GI_SCHEMA_VERSION;
@@ -74,43 +29,16 @@ export interface VoxelGiChunkMeta {
   readonly staticBounceExcluded: boolean;
 }
 
-export interface VoxelGiSample {
-  readonly r: number;
-  readonly g: number;
-  readonly b: number;
-  readonly skyVisibility: number;
-  readonly valid: boolean;
-}
-
-export const VOXEL_GI_NEUTRAL_SAMPLE: VoxelGiSample = Object.freeze({
-  r: 0,
-  g: 0,
-  b: 0,
-  skyVisibility: 1,
-  valid: false,
-});
-
-/** Canonical brick key safe for negative integer chunk coordinates (no sign collisions). */
-export const voxelGiBrickKey = (cx: number, cy: number, cz: number): string =>
-  `${Math.trunc(cx)}:${Math.trunc(cy)}:${Math.trunc(cz)}`;
-
-/** Euclidean cell index inside a padded `10 x 10 x 10` brick (`px, py, pz` in `[0, 9]`). */
-export const voxelGiCellIndex = (px: number, py: number, pz: number): number =>
-  (pz * VOXEL_GI_BRICK_STRIDE + px) * VOXEL_GI_BRICK_STRIDE + py;
-
 /** Atlas texel coordinates for a padded brick cell `(px, py, pz)` in slot `slotIndex`. */
 export const voxelGiAtlasTexel = (
   slotIndex: number,
   px: number,
   py: number,
   pz: number,
-): readonly [number, number] => {
-  const col = slotIndex % VOXEL_GI_ATLAS_COLS;
-  const row = Math.floor(slotIndex / VOXEL_GI_ATLAS_COLS);
-  const tx = col * VOXEL_GI_SLICE_WIDTH + py * VOXEL_GI_BRICK_STRIDE + px;
-  const ty = row * VOXEL_GI_SLICE_HEIGHT + pz;
-  return [tx, ty];
-};
+): readonly [number, number] => [
+  (slotIndex % VOXEL_GI_ATLAS_COLS) * VOXEL_GI_SLICE_WIDTH + py * VOXEL_GI_BRICK_STRIDE + px,
+  Math.floor(slotIndex / VOXEL_GI_ATLAS_COLS) * VOXEL_GI_SLICE_HEIGHT + pz,
+];
 
 const SUBVOXEL_KIND_COVERAGE: Readonly<Record<string, number>> = Object.freeze({
   slab: 0.5,
@@ -132,10 +60,7 @@ export interface SubVoxelBoxLike {
   readonly to: readonly [number, number, number];
 }
 
-/**
- * Physical subvoxel occupancy fraction in `[0, 1]` derived from subvoxel kind and actual
- * box geometry when present (used for opacity and sky visibility inside GI bricks).
- */
+/** Physical subvoxel occupancy fraction in `[0, 1]` derived from kind and box geometry. */
 export const subVoxelCoverage = (
   kind: string,
   boxes?: readonly SubVoxelBoxLike[],
@@ -145,10 +70,10 @@ export const subVoxelCoverage = (
     let volume = 0;
     for (let i = 0; i < boxes.length; i += 1) {
       const box = boxes[i]!;
-      const dx = Math.max(0, box.to[0] - box.from[0]);
-      const dy = Math.max(0, box.to[1] - box.from[1]);
-      const dz = Math.max(0, box.to[2] - box.from[2]);
-      volume += dx * dy * dz;
+      volume +=
+        Math.max(0, box.to[0] - box.from[0]) *
+        Math.max(0, box.to[1] - box.from[1]) *
+        Math.max(0, box.to[2] - box.from[2]);
     }
     return Math.min(1, Math.max(0, volume));
   }
@@ -161,6 +86,22 @@ export const subVoxelCoverage = (
 const isFiniteVec3 = (v: readonly [number, number, number]): boolean =>
   Number.isFinite(v[0]) && Number.isFinite(v[1]) && Number.isFinite(v[2]);
 
+const validateBounds = (
+  prefix: string,
+  boundsMin: readonly [number, number, number],
+  boundsMax: readonly [number, number, number],
+): string | null => {
+  if (!isFiniteVec3(boundsMin) || !isFiniteVec3(boundsMax)) {
+    return `${prefix} bounds must be finite vec3 values`;
+  }
+  for (let i = 0; i < 3; i += 1) {
+    if (boundsMax[i]! < boundsMin[i]!) return `${prefix} boundsMax[${i}] < boundsMin[${i}]`;
+  }
+  return null;
+};
+
+const isBadScale = (s: number): boolean => !Number.isFinite(s) || s <= 0;
+
 /** Fail-closed validation for chunk GI metadata. */
 export const validateVoxelGiChunkMeta = (meta: VoxelGiChunkMeta): string | null => {
   if (meta.schemaVersion !== VOXEL_GI_SCHEMA_VERSION) {
@@ -169,21 +110,15 @@ export const validateVoxelGiChunkMeta = (meta: VoxelGiChunkMeta): string | null 
   if (!Number.isInteger(meta.cx) || !Number.isInteger(meta.cz)) {
     return 'voxelGi chunk coordinates must be integers';
   }
-  if (!Number.isFinite(meta.cellScaleM) || meta.cellScaleM <= 0) {
+  if (isBadScale(meta.cellScaleM)) {
     return `voxelGi cellScaleM must be positive finite, got ${meta.cellScaleM}`;
   }
-  if (!isFiniteVec3(meta.boundsMin) || !isFiniteVec3(meta.boundsMax)) {
-    return 'voxelGi bounds must be finite vec3 values';
-  }
-  for (let i = 0; i < 3; i += 1) {
-    if (meta.boundsMax[i]! < meta.boundsMin[i]!) {
-      return `voxelGi boundsMax[${i}] < boundsMin[${i}]`;
-    }
-  }
-  if (meta.brickCore !== VOXEL_GI_BRICK_CORE || meta.brickHalo !== VOXEL_GI_BRICK_HALO) {
-    return 'voxelGi brick dimensions mismatch canonical spec';
-  }
-  return null;
+  return (
+    validateBounds('voxelGi', meta.boundsMin, meta.boundsMax) ??
+    (meta.brickCore !== VOXEL_GI_BRICK_CORE || meta.brickHalo !== VOXEL_GI_BRICK_HALO
+      ? 'voxelGi brick dimensions mismatch canonical spec'
+      : null)
+  );
 };
 
 /** Canonical `AGIB` v1 binary chunk payload constants (shared across Three, Godot, Unity). */
@@ -215,6 +150,19 @@ export interface VoxelGiPayloadBrick {
   readonly shB: Float32Array;
 }
 
+type PayloadChannelKey =
+  'opacity' | 'transmittance' | 'skyVisibility' | 'albedo' | 'shR' | 'shG' | 'shB';
+
+const PAYLOAD_CHANNELS: readonly (readonly [PayloadChannelKey, number])[] = Object.freeze([
+  ['opacity', VOXEL_GI_CELL_COUNT],
+  ['transmittance', VOXEL_GI_CELL_COUNT],
+  ['skyVisibility', VOXEL_GI_CELL_COUNT],
+  ['albedo', VOXEL_GI_CELL_COUNT * 3],
+  ['shR', VOXEL_GI_CELL_COUNT * 4],
+  ['shG', VOXEL_GI_CELL_COUNT * 4],
+  ['shB', VOXEL_GI_CELL_COUNT * 4],
+]);
+
 const isFiniteArray = (arr: Float32Array): boolean => {
   for (let i = 0; i < arr.length; i += 1) {
     if (!Number.isFinite(arr[i]!)) return false;
@@ -226,28 +174,12 @@ const validatePayloadBrick = (brick: VoxelGiPayloadBrick): string | null => {
   if (!Number.isInteger(brick.cx) || !Number.isInteger(brick.cy) || !Number.isInteger(brick.cz)) {
     return 'brick coordinates must be integers';
   }
-  if (!Number.isFinite(brick.cellScaleM) || brick.cellScaleM <= 0) {
-    return 'brick cellScaleM must be positive finite';
-  }
-  if (!isFiniteVec3(brick.boundsMin) || !isFiniteVec3(brick.boundsMax)) {
-    return 'brick bounds must be finite vec3 values';
-  }
-  for (let i = 0; i < 3; i += 1) {
-    if (brick.boundsMax[i]! < brick.boundsMin[i]!) {
-      return `brick boundsMax[${i}] < boundsMin[${i}]`;
-    }
-  }
+  if (isBadScale(brick.cellScaleM)) return 'brick cellScaleM must be positive finite';
+  const bErr = validateBounds('brick', brick.boundsMin, brick.boundsMax);
+  if (bErr) return bErr;
   if (!brick.valid) return 'brick marked invalid';
-  const expected: readonly (readonly [string, Float32Array, number])[] = [
-    ['opacity', brick.opacity, VOXEL_GI_CELL_COUNT],
-    ['transmittance', brick.transmittance, VOXEL_GI_CELL_COUNT],
-    ['skyVisibility', brick.skyVisibility, VOXEL_GI_CELL_COUNT],
-    ['albedo', brick.albedo, VOXEL_GI_CELL_COUNT * 3],
-    ['shR', brick.shR, VOXEL_GI_CELL_COUNT * 4],
-    ['shG', brick.shG, VOXEL_GI_CELL_COUNT * 4],
-    ['shB', brick.shB, VOXEL_GI_CELL_COUNT * 4],
-  ];
-  for (const [name, arr, len] of expected) {
+  for (const [name, len] of PAYLOAD_CHANNELS) {
+    const arr = brick[name];
     if (arr.length !== len) return `invalid ${name} length: ${arr.length}, expected ${len}`;
     if (!isFiniteArray(arr)) return `non-finite value in ${name}`;
   }
@@ -255,9 +187,7 @@ const validatePayloadBrick = (brick: VoxelGiPayloadBrick): string | null => {
 };
 
 const writeF32Channel = (view: DataView, off: number, arr: Float32Array): number => {
-  for (let i = 0; i < arr.length; i += 1) {
-    view.setFloat32(off + i * 4, arr[i]!, true);
-  }
+  for (let i = 0; i < arr.length; i += 1) view.setFloat32(off + i * 4, arr[i]!, true);
   return off + arr.length * 4;
 };
 
@@ -265,12 +195,71 @@ const readF32Channel = (view: DataView, off: number, len: number, label: string)
   const out = new Float32Array(len);
   for (let i = 0; i < len; i += 1) {
     const v = view.getFloat32(off + i * 4, true);
-    if (!Number.isFinite(v)) {
-      throw new Error(`Voxel GI payload: non-finite ${label}[${i}]`);
-    }
+    if (!Number.isFinite(v)) throw new Error(`Voxel GI payload: non-finite ${label}[${i}]`);
     out[i] = v;
   }
   return out;
+};
+
+const readVec3 = (view: DataView, off: number): [number, number, number] => [
+  view.getFloat32(off, true),
+  view.getFloat32(off + 4, true),
+  view.getFloat32(off + 8, true),
+];
+
+const checkHeader = (
+  view: DataView,
+  bytes: Uint8Array,
+  expected?: { readonly cx?: number; readonly cz?: number },
+): number => {
+  if (bytes.byteLength < VOXEL_GI_PAYLOAD_HEADER_BYTES) {
+    throw new Error('Voxel GI payload: missing or truncated header');
+  }
+  for (let i = 0; i < VOXEL_GI_PAYLOAD_MAGIC.length; i += 1) {
+    if (bytes[i] !== VOXEL_GI_PAYLOAD_MAGIC[i]) throw new Error('Voxel GI payload: invalid magic');
+  }
+  if (view.getUint16(4, true) !== VOXEL_GI_PAYLOAD_VERSION) {
+    throw new Error('Voxel GI payload: unsupported version');
+  }
+  if (
+    view.getUint16(6, true) !== VOXEL_GI_BRICK_CORE ||
+    view.getUint16(8, true) !== VOXEL_GI_BRICK_HALO ||
+    view.getUint16(10, true) !== VOXEL_GI_BRICK_STRIDE
+  ) {
+    throw new Error('Voxel GI payload: brick dimensions mismatch');
+  }
+  if (view.getUint16(12, true) !== VOXEL_GI_PAYLOAD_CHANNEL_LAYOUT) {
+    throw new Error('Voxel GI payload: unsupported channel layout');
+  }
+  if (view.getUint16(14, true) !== 0) throw new Error('Voxel GI payload: unsupported flags');
+  const [chunkCx, chunkCz, brickCount] = [
+    view.getInt32(16, true),
+    view.getInt32(20, true),
+    view.getUint32(24, true),
+  ];
+  if (expected?.cx !== undefined && chunkCx !== expected.cx) {
+    throw new Error(`Voxel GI payload: chunk cx mismatch (${chunkCx} != ${expected.cx})`);
+  }
+  if (expected?.cz !== undefined && chunkCz !== expected.cz) {
+    throw new Error(`Voxel GI payload: chunk cz mismatch (${chunkCz} != ${expected.cz})`);
+  }
+  if (brickCount === 0) throw new Error('Voxel GI payload: empty brick count');
+  const expectedBytes = VOXEL_GI_PAYLOAD_HEADER_BYTES + brickCount * VOXEL_GI_PAYLOAD_BRICK_BYTES;
+  if (!Number.isSafeInteger(expectedBytes) || bytes.byteLength !== expectedBytes) {
+    throw new Error(`Voxel GI payload: byte length ${bytes.byteLength}, expected ${expectedBytes}`);
+  }
+  return brickCount;
+};
+
+const assertPayloadHeader = (
+  bytes: Uint8Array | undefined,
+  expected?: { readonly cx?: number; readonly cz?: number },
+): { readonly view: DataView; readonly brickCount: number } => {
+  if (!bytes || bytes.byteLength < VOXEL_GI_PAYLOAD_HEADER_BYTES) {
+    throw new Error('Voxel GI payload: missing or truncated header');
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  return { view, brickCount: checkHeader(view, bytes, expected) };
 };
 
 /** Encodes one chunk's vertical GI bricks into a canonical little-endian `AGIB` v1 payload. */
@@ -282,9 +271,7 @@ export const encodeVoxelGiPayload = (
   if (!Number.isInteger(chunkCx) || !Number.isInteger(chunkCz)) {
     throw new RangeError('Voxel GI payload chunk coordinates must be integers');
   }
-  if (bricks.length === 0) {
-    throw new RangeError('Voxel GI payload requires at least one brick');
-  }
+  if (bricks.length === 0) throw new RangeError('Voxel GI payload requires at least one brick');
   const seen = new Set<string>();
   const bytes = new Uint8Array(
     VOXEL_GI_PAYLOAD_HEADER_BYTES + bricks.length * VOXEL_GI_PAYLOAD_BRICK_BYTES,
@@ -300,7 +287,6 @@ export const encodeVoxelGiPayload = (
   view.setInt32(16, chunkCx, true);
   view.setInt32(20, chunkCz, true);
   view.setUint32(24, bricks.length, true);
-
   let off = VOXEL_GI_PAYLOAD_HEADER_BYTES;
   for (let i = 0; i < bricks.length; i += 1) {
     const b = bricks[i]!;
@@ -309,29 +295,20 @@ export const encodeVoxelGiPayload = (
     const key = voxelGiBrickKey(b.cx, b.cy, b.cz);
     if (seen.has(key)) throw new Error(`Voxel GI payload duplicate brick coordinate ${key}`);
     seen.add(key);
-
     view.setInt32(off, b.cx, true);
     view.setInt32(off + 4, b.cy, true);
     view.setInt32(off + 8, b.cz, true);
     view.setFloat32(off + 12, b.cellScaleM, true);
-    view.setFloat32(off + 16, b.boundsMin[0], true);
-    view.setFloat32(off + 20, b.boundsMin[1], true);
-    view.setFloat32(off + 24, b.boundsMin[2], true);
-    view.setFloat32(off + 28, b.boundsMax[0], true);
-    view.setFloat32(off + 32, b.boundsMax[1], true);
-    view.setFloat32(off + 36, b.boundsMax[2], true);
+    for (let a = 0; a < 3; a += 1) {
+      view.setFloat32(off + 16 + a * 4, b.boundsMin[a]!, true);
+      view.setFloat32(off + 28 + a * 4, b.boundsMax[a]!, true);
+    }
     view.setUint8(off + 40, 1);
     view.setUint8(off + 41, b.staticBounceExcluded ? 1 : 0);
     view.setUint16(off + 42, 0, true);
     view.setUint32(off + 44, VOXEL_GI_CELL_COUNT, true);
     off += VOXEL_GI_PAYLOAD_BRICK_HEADER_BYTES;
-    off = writeF32Channel(view, off, b.opacity);
-    off = writeF32Channel(view, off, b.transmittance);
-    off = writeF32Channel(view, off, b.skyVisibility);
-    off = writeF32Channel(view, off, b.albedo);
-    off = writeF32Channel(view, off, b.shR);
-    off = writeF32Channel(view, off, b.shG);
-    off = writeF32Channel(view, off, b.shB);
+    for (const [name] of PAYLOAD_CHANNELS) off = writeF32Channel(view, off, b[name]);
   }
   return bytes;
 };
@@ -341,47 +318,7 @@ export const decodeVoxelGiPayload = (
   bytes: Uint8Array | undefined,
   expected?: { readonly cx?: number; readonly cz?: number },
 ): readonly VoxelGiPayloadBrick[] => {
-  if (!bytes || bytes.byteLength < VOXEL_GI_PAYLOAD_HEADER_BYTES) {
-    throw new Error('Voxel GI payload: missing or truncated header');
-  }
-  for (let i = 0; i < VOXEL_GI_PAYLOAD_MAGIC.length; i += 1) {
-    if (bytes[i] !== VOXEL_GI_PAYLOAD_MAGIC[i]) {
-      throw new Error('Voxel GI payload: invalid magic');
-    }
-  }
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (view.getUint16(4, true) !== VOXEL_GI_PAYLOAD_VERSION) {
-    throw new Error('Voxel GI payload: unsupported version');
-  }
-  if (
-    view.getUint16(6, true) !== VOXEL_GI_BRICK_CORE ||
-    view.getUint16(8, true) !== VOXEL_GI_BRICK_HALO ||
-    view.getUint16(10, true) !== VOXEL_GI_BRICK_STRIDE
-  ) {
-    throw new Error('Voxel GI payload: brick dimensions mismatch');
-  }
-  if (view.getUint16(12, true) !== VOXEL_GI_PAYLOAD_CHANNEL_LAYOUT) {
-    throw new Error('Voxel GI payload: unsupported channel layout');
-  }
-  if (view.getUint16(14, true) !== 0) {
-    throw new Error('Voxel GI payload: unsupported flags');
-  }
-  const chunkCx = view.getInt32(16, true);
-  const chunkCz = view.getInt32(20, true);
-  if (expected?.cx !== undefined && chunkCx !== expected.cx) {
-    throw new Error(`Voxel GI payload: chunk cx mismatch (${chunkCx} != ${expected.cx})`);
-  }
-  if (expected?.cz !== undefined && chunkCz !== expected.cz) {
-    throw new Error(`Voxel GI payload: chunk cz mismatch (${chunkCz} != ${expected.cz})`);
-  }
-  const brickCount = view.getUint32(24, true);
-  if (brickCount === 0) {
-    throw new Error('Voxel GI payload: empty brick count');
-  }
-  const expectedBytes = VOXEL_GI_PAYLOAD_HEADER_BYTES + brickCount * VOXEL_GI_PAYLOAD_BRICK_BYTES;
-  if (!Number.isSafeInteger(expectedBytes) || bytes.byteLength !== expectedBytes) {
-    throw new Error(`Voxel GI payload: byte length ${bytes.byteLength}, expected ${expectedBytes}`);
-  }
+  const { view, brickCount } = assertPayloadHeader(bytes, expected);
   const seen = new Set<string>();
   const out: VoxelGiPayloadBrick[] = [];
   let off = VOXEL_GI_PAYLOAD_HEADER_BYTES;
@@ -393,31 +330,15 @@ export const decodeVoxelGiPayload = (
     if (seen.has(key)) throw new Error(`Voxel GI payload: duplicate brick coordinate ${key}`);
     seen.add(key);
     const cellScaleM = view.getFloat32(off + 12, true);
-    const boundsMin: [number, number, number] = [
-      view.getFloat32(off + 16, true),
-      view.getFloat32(off + 20, true),
-      view.getFloat32(off + 24, true),
-    ];
-    const boundsMax: [number, number, number] = [
-      view.getFloat32(off + 28, true),
-      view.getFloat32(off + 32, true),
-      view.getFloat32(off + 36, true),
-    ];
+    const boundsMin = readVec3(view, off + 16);
+    const boundsMax = readVec3(view, off + 28);
     const validByte = view.getUint8(off + 40);
     const staticBounceByte = view.getUint8(off + 41);
     const reserved = view.getUint16(off + 42, true);
     const cellCount = view.getUint32(off + 44, true);
-    if (!Number.isFinite(cellScaleM) || cellScaleM <= 0) {
-      throw new Error(`Voxel GI payload brick[${i}]: invalid cellScaleM`);
-    }
-    if (!isFiniteVec3(boundsMin) || !isFiniteVec3(boundsMax)) {
-      throw new Error(`Voxel GI payload brick[${i}]: non-finite bounds`);
-    }
-    for (let a = 0; a < 3; a += 1) {
-      if (boundsMax[a]! < boundsMin[a]!) {
-        throw new Error(`Voxel GI payload brick[${i}]: boundsMax[${a}] < boundsMin[${a}]`);
-      }
-    }
+    if (isBadScale(cellScaleM)) throw new Error(`Voxel GI payload brick[${i}]: invalid cellScaleM`);
+    const bErr = validateBounds(`Voxel GI payload brick[${i}]:`, boundsMin, boundsMax);
+    if (bErr) throw new Error(bErr);
     if (validByte !== 1) throw new Error(`Voxel GI payload brick[${i}]: invalid flag ${validByte}`);
     if (staticBounceByte > 1 || reserved !== 0) {
       throw new Error(`Voxel GI payload brick[${i}]: invalid brick flags`);
@@ -426,20 +347,11 @@ export const decodeVoxelGiPayload = (
       throw new Error(`Voxel GI payload brick[${i}]: cellCount ${cellCount} mismatch`);
     }
     off += VOXEL_GI_PAYLOAD_BRICK_HEADER_BYTES;
-    const opacity = readF32Channel(view, off, VOXEL_GI_CELL_COUNT, 'opacity');
-    off += VOXEL_GI_CELL_COUNT * 4;
-    const transmittance = readF32Channel(view, off, VOXEL_GI_CELL_COUNT, 'transmittance');
-    off += VOXEL_GI_CELL_COUNT * 4;
-    const skyVisibility = readF32Channel(view, off, VOXEL_GI_CELL_COUNT, 'skyVisibility');
-    off += VOXEL_GI_CELL_COUNT * 4;
-    const albedo = readF32Channel(view, off, VOXEL_GI_CELL_COUNT * 3, 'albedo');
-    off += VOXEL_GI_CELL_COUNT * 12;
-    const shR = readF32Channel(view, off, VOXEL_GI_CELL_COUNT * 4, 'shR');
-    off += VOXEL_GI_CELL_COUNT * 16;
-    const shG = readF32Channel(view, off, VOXEL_GI_CELL_COUNT * 4, 'shG');
-    off += VOXEL_GI_CELL_COUNT * 16;
-    const shB = readF32Channel(view, off, VOXEL_GI_CELL_COUNT * 4, 'shB');
-    off += VOXEL_GI_CELL_COUNT * 16;
+    const channels = {} as Record<PayloadChannelKey, Float32Array>;
+    for (const [name, len] of PAYLOAD_CHANNELS) {
+      channels[name] = readF32Channel(view, off, len, name);
+      off += len * 4;
+    }
     out.push({
       cx,
       cy,
@@ -449,13 +361,7 @@ export const decodeVoxelGiPayload = (
       boundsMax,
       valid: true,
       staticBounceExcluded: staticBounceByte === 1,
-      opacity,
-      transmittance,
-      skyVisibility,
-      albedo,
-      shR,
-      shG,
-      shB,
+      ...channels,
     });
   }
   return out;

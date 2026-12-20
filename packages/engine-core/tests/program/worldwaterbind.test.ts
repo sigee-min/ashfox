@@ -978,7 +978,7 @@ export async function run() {
       const setLayers = (objs: THREE.Object3D[], layer: number) => { for (const o of objs) o.layers.set(layer); };
       try {
         pool.capture(renderer, sc, cam, [w]); ctrl.capture(renderer, sc, cam, [w]); pool.capture(renderer, sc, cam, [w]); ctrl.capture(renderer, sc, cam, [w]);
-        ok(dScene !== null && proxies.size === 2, 'near split warmed');
+        ok(dScene !== null && proxies.size === 4, 'near split warmed (2 per pool)');
         const allocs = pool.getStats().allocations, progs = renderer.info.programs?.length ?? 0, capOk = pool.getStats().captures, n1 = c1.geometry.index!.count, n2 = c2.geometry.index!.count;
         for (const ac of [true, false]) {
           sc.background = bg; renderer.autoClear = ac; renderer.setRenderTarget(rt); renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.75;
@@ -1068,6 +1068,29 @@ export async function run() {
         const f6 = draw(graph, true); eq(f6.bind[0], 0, 'post-reset has'); eq(f6.bind[1], null, 'post-reset tex'); eq(f6.bind[2], 0, 'post-reset weight'); ok(samePx(f6.px, f1.px), 'post-reset matches cold');
         const f7 = draw(graph, true); eq(f7.bind[0], 1, 'post-reset rewarmed has'); ok(f7.bind[1] !== null, 'post-reset rewarmed tex');
         eq(pool.getStats().allocations, allocs, 'ds stable allocs'); eq(graph.getStats().targetAllocations, gAllocs, 'post stable allocs');
+        // Hidden ancestor with visible water child must skip depthSurface; caller RT/face/mip and UI visibility restore on success and throw.
+        const hg = new THREE.Group(); hg.visible = false; sc.remove(w); hg.add(w);
+        const ui = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0xffffff })); ui.userData.ashfoxUi = true;
+        sc.add(hg, ui);
+        const caps0 = pool.getStats().captures;
+        const cRt = new THREE.WebGLCubeRenderTarget(4, { generateMipmaps: true, depthBuffer: false });
+        try {
+          renderer.setRenderTarget(cRt, 2, 1); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.5;
+          graph.render(sc, cam, { ...baseOpts, passes: { gtao: false, ssr: false, bloom: false, agx: false, taa: false } });
+          eq(pool.getStats().captures, caps0, 'hidden ancestor skips water capture');
+          eq(renderer.getRenderTarget(), cRt, 'post ok rt'); eq(renderer.getActiveCubeFace(), 2, 'post ok face'); eq(renderer.getActiveMipmapLevel(), 1, 'post ok mip');
+          eq(renderer.toneMapping, THREE.ACESFilmicToneMapping, 'post ok tm'); eq(renderer.toneMappingExposure, 1.5, 'post ok exp'); ok(ui.visible, 'post ok ui');
+          const origR = renderer.render.bind(renderer), err = new Error('post-boom');
+          renderer.render = (s, c) => { if (s === sc) throw err; return origR(s, c); };
+          let caught: unknown;
+          try { graph.render(sc, cam, { ...baseOpts, passes: { gtao: false, ssr: false, bloom: false, agx: false, taa: false } }); } catch (e) { caught = e; } finally { renderer.render = origR; }
+          eq(caught, err, 'post throw propagated'); eq(renderer.getRenderTarget(), cRt, 'post throw rt'); eq(renderer.getActiveCubeFace(), 2, 'post throw face'); eq(renderer.getActiveMipmapLevel(), 1, 'post throw mip');
+          eq(renderer.toneMapping, THREE.ACESFilmicToneMapping, 'post throw tm'); eq(renderer.toneMappingExposure, 1.5, 'post throw exp'); ok(ui.visible, 'post throw ui');
+          eq(((graph as unknown as { uiObjects: unknown[] }).uiObjects).length, 0, 'post throw uiObjects cleared');
+          eq(((graph as unknown as { uiRoots: Set<unknown> }).uiRoots).size, 0, 'post throw uiRoots cleared');
+        } finally {
+          renderer.setRenderTarget(null); cRt.dispose(); hg.remove(w); sc.remove(hg, ui); sc.add(w); ui.geometry.dispose(); (ui.material as THREE.Material).dispose();
+        }
       } finally {
         graph.dispose(); ctrl.dispose(); pool.dispose(); m.dispose(); w.geometry.dispose(); bed.geometry.dispose(); (bed.material as THREE.Material).dispose();
       }

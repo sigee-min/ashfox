@@ -485,13 +485,7 @@
       "cognitive": 28
     },
     "packages/library/sdk/spec/voxelGi/foliage.ts::computeCanopyVolumeField": {
-      "cognitive": 121
-    },
-    "packages/library/sdk/spec/voxelGi/index.ts::decodeVoxelGiPayload": {
-      "cognitive": 38
-    },
-    "packages/library/sdk/spec/voxelGi/lpvSolver.ts::injectLpvBrick": {
-      "cognitive": 43
+      "cognitive": 86
     },
     "packages/library/sdk/spec/wetness.ts::getShelterColumnGrid": {
       "cognitive": 31
@@ -510,15 +504,6 @@
     "packages/library/sdk/three/core/assets.ts::createTemplateCache": {
       "cognitive": 48
     },
-    "packages/library/sdk/three/core/depthSurface/index.ts::ThreeWaterSnapshotPool/bindMaterials": {
-      "cognitive": 26
-    },
-    "packages/library/sdk/three/core/depthSurface/index.ts::getOrBuildPomTiles": {
-      "cognitive": 44
-    },
-    "packages/library/sdk/three/core/depthSurface/index.ts::selectScenePomDepthVariants": {
-      "cognitive": 68
-    },
     "packages/library/sdk/three/core/helpers.ts::matchHitZone": {
       "cognitive": 31
     },
@@ -526,8 +511,8 @@
       "cognitive": 33
     },
     "packages/library/sdk/three/core/post.ts::AshfoxPostGraph/render": {
-      "lines": 502,
-      "cognitive": 158
+      "lines": 221,
+      "cognitive": 56
     },
     "packages/library/sdk/three/core/postGbuffer.ts::PostGbufferPass/syncProxy": {
       "cognitive": 36
@@ -549,8 +534,8 @@
       "cognitive": 27
     },
     "packages/library/sdk/three/core/temporalCamera/frameBindings.ts::createPhase2FrameController": {
-      "lines": 323,
-      "cognitive": 154
+      "lines": 257,
+      "cognitive": 130
     },
     "packages/library/sdk/three/core/vfx.ts::createVfxService": {
       "cognitive": 64
@@ -674,29 +659,8 @@
     }
   },
   "cycles": {
-    "runtime": [
-      {
-        "members": [
-          "packages/library/sdk/spec/voxelGi/index.ts",
-          "packages/library/sdk/spec/voxelGi/lpvSolver.ts"
-        ],
-        "edges": [
-          "packages/library/sdk/spec/voxelGi/index.ts -> packages/library/sdk/spec/voxelGi/lpvSolver.ts",
-          "packages/library/sdk/spec/voxelGi/lpvSolver.ts -> packages/library/sdk/spec/voxelGi/index.ts"
-        ]
-      }
-    ],
+    "runtime": [],
     "all": [
-      {
-        "members": [
-          "packages/library/sdk/spec/voxelGi/index.ts",
-          "packages/library/sdk/spec/voxelGi/lpvSolver.ts"
-        ],
-        "edges": [
-          "packages/library/sdk/spec/voxelGi/index.ts -> packages/library/sdk/spec/voxelGi/lpvSolver.ts [runtime]",
-          "packages/library/sdk/spec/voxelGi/lpvSolver.ts -> packages/library/sdk/spec/voxelGi/index.ts [runtime]"
-        ]
-      },
       {
         "members": [
           "packages/library/sdk/spec/water.ts",
@@ -711,118 +675,25 @@
       },
       {
         "members": [
-          "packages/library/sdk/three/core/armor.ts",
-          "packages/library/sdk/three/core/assets.ts",
-          "packages/library/sdk/three/core/atlasPom.ts",
-          "packages/library/sdk/three/core/crowd.ts",
-          "packages/library/sdk/three/core/crowdBounds.ts",
-          "packages/library/sdk/three/core/crowdUpdates.ts",
-          "packages/library/sdk/three/core/depthSurface/index.ts",
-          "packages/library/sdk/three/core/helpers.ts",
           "packages/library/sdk/three/core/temporalCamera/frameBindings.ts",
           "packages/library/sdk/three/core/temporalCamera/producers.ts",
-          "packages/library/sdk/three/core/types.ts",
-          "packages/library/sdk/three/core/voxelGi/index.ts",
-          "packages/library/sdk/three/core/worldAtmo.ts",
-          "packages/library/sdk/three/core/worldAtmoMaterials.ts",
-          "packages/library/sdk/three/core/worldAtmoMath.ts",
-          "packages/library/sdk/three/core/worldFlora.ts",
-          "packages/library/sdk/three/core/worldLife.ts",
-          "packages/library/sdk/three/core/worldLifeCast.ts",
-          "packages/library/sdk/three/core/worldLifeNpcs.ts",
-          "packages/library/sdk/three/core/worldLightRank.ts",
-          "packages/library/sdk/three/core/worldLights.ts",
-          "packages/library/sdk/three/core/worldPomTier.ts",
-          "packages/library/sdk/three/core/worldQuery.ts",
-          "packages/library/sdk/three/core/worldShore.ts",
-          "packages/library/sdk/three/core/worldSubQuery.ts",
-          "packages/library/sdk/three/core/worldTypes.ts",
-          "packages/library/sdk/three/core/worldVehicles.ts",
-          "packages/library/sdk/three/core/worldWater.ts",
-          "packages/library/sdk/three/core/worldWaterMount.ts",
-          "packages/library/sdk/three/core/worldWaterPom.ts",
-          "packages/library/sdk/three/core/worldWetExposure.ts"
+          "packages/library/sdk/three/core/voxelGi/index.ts"
         ],
         "edges": [
-          "packages/library/sdk/three/core/armor.ts -> packages/library/sdk/three/core/types.ts [type]",
-          "packages/library/sdk/three/core/assets.ts -> packages/library/sdk/three/core/helpers.ts [runtime]",
-          "packages/library/sdk/three/core/assets.ts -> packages/library/sdk/three/core/types.ts [type]",
-          "packages/library/sdk/three/core/atlasPom.ts -> packages/library/sdk/three/core/helpers.ts [type]",
-          "packages/library/sdk/three/core/crowd.ts -> packages/library/sdk/three/core/assets.ts [runtime]",
-          "packages/library/sdk/three/core/crowd.ts -> packages/library/sdk/three/core/crowdBounds.ts [runtime]",
-          "packages/library/sdk/three/core/crowd.ts -> packages/library/sdk/three/core/crowdUpdates.ts [runtime]",
-          "packages/library/sdk/three/core/crowd.ts -> packages/library/sdk/three/core/helpers.ts [runtime]",
-          "packages/library/sdk/three/core/crowd.ts -> packages/library/sdk/three/core/types.ts [type]",
-          "packages/library/sdk/three/core/crowd.ts -> packages/library/sdk/three/core/worldWetExposure.ts [runtime]",
-          "packages/library/sdk/three/core/crowdBounds.ts -> packages/library/sdk/three/core/types.ts [type]",
-          "packages/library/sdk/three/core/crowdUpdates.ts -> packages/library/sdk/three/core/types.ts [type]",
-          "packages/library/sdk/three/core/depthSurface/index.ts -> packages/library/sdk/three/core/atlasPom.ts [runtime]",
-          "packages/library/sdk/three/core/helpers.ts -> packages/library/sdk/three/core/armor.ts [runtime]",
-          "packages/library/sdk/three/core/helpers.ts -> packages/library/sdk/three/core/types.ts [type]",
           "packages/library/sdk/three/core/temporalCamera/frameBindings.ts -> packages/library/sdk/three/core/temporalCamera/producers.ts [runtime]",
-          "packages/library/sdk/three/core/temporalCamera/producers.ts -> packages/library/sdk/three/core/depthSurface/index.ts [runtime]",
           "packages/library/sdk/three/core/temporalCamera/producers.ts -> packages/library/sdk/three/core/temporalCamera/frameBindings.ts [type]",
           "packages/library/sdk/three/core/temporalCamera/producers.ts -> packages/library/sdk/three/core/voxelGi/index.ts [runtime]",
-          "packages/library/sdk/three/core/types.ts -> packages/library/sdk/three/core/worldTypes.ts [type]",
-          "packages/library/sdk/three/core/voxelGi/index.ts -> packages/library/sdk/three/core/temporalCamera/frameBindings.ts [type]",
-          "packages/library/sdk/three/core/worldAtmo.ts -> packages/library/sdk/three/core/helpers.ts [runtime]",
-          "packages/library/sdk/three/core/worldAtmo.ts -> packages/library/sdk/three/core/worldAtmoMaterials.ts [runtime]",
-          "packages/library/sdk/three/core/worldAtmo.ts -> packages/library/sdk/three/core/worldAtmoMath.ts [runtime]",
-          "packages/library/sdk/three/core/worldAtmo.ts -> packages/library/sdk/three/core/worldFlora.ts [runtime]",
-          "packages/library/sdk/three/core/worldAtmo.ts -> packages/library/sdk/three/core/worldLights.ts [runtime]",
-          "packages/library/sdk/three/core/worldAtmo.ts -> packages/library/sdk/three/core/worldShore.ts [runtime]",
-          "packages/library/sdk/three/core/worldAtmo.ts -> packages/library/sdk/three/core/worldTypes.ts [type]",
-          "packages/library/sdk/three/core/worldAtmo.ts -> packages/library/sdk/three/core/worldWaterPom.ts [runtime]",
-          "packages/library/sdk/three/core/worldAtmo.ts -> packages/library/sdk/three/core/worldWetExposure.ts [runtime]",
-          "packages/library/sdk/three/core/worldAtmoMaterials.ts -> packages/library/sdk/three/core/atlasPom.ts [runtime]",
-          "packages/library/sdk/three/core/worldAtmoMaterials.ts -> packages/library/sdk/three/core/helpers.ts [runtime]",
-          "packages/library/sdk/three/core/worldAtmoMaterials.ts -> packages/library/sdk/three/core/worldTypes.ts [type]",
-          "packages/library/sdk/three/core/worldAtmoMaterials.ts -> packages/library/sdk/three/core/worldWetExposure.ts [type]",
-          "packages/library/sdk/three/core/worldAtmoMath.ts -> packages/library/sdk/three/core/worldTypes.ts [type]",
-          "packages/library/sdk/three/core/worldFlora.ts -> packages/library/sdk/three/core/assets.ts [runtime]",
-          "packages/library/sdk/three/core/worldFlora.ts -> packages/library/sdk/three/core/atlasPom.ts [runtime]",
-          "packages/library/sdk/three/core/worldFlora.ts -> packages/library/sdk/three/core/helpers.ts [runtime]",
+          "packages/library/sdk/three/core/voxelGi/index.ts -> packages/library/sdk/three/core/temporalCamera/frameBindings.ts [type]"
+        ]
+      },
+      {
+        "members": [
+          "packages/library/sdk/three/core/worldLife.ts",
+          "packages/library/sdk/three/core/worldLifeCast.ts"
+        ],
+        "edges": [
           "packages/library/sdk/three/core/worldLife.ts -> packages/library/sdk/three/core/worldLifeCast.ts [runtime]",
-          "packages/library/sdk/three/core/worldLife.ts -> packages/library/sdk/three/core/worldLifeNpcs.ts [runtime]",
-          "packages/library/sdk/three/core/worldLife.ts -> packages/library/sdk/three/core/worldVehicles.ts [runtime]",
-          "packages/library/sdk/three/core/worldLifeCast.ts -> packages/library/sdk/three/core/crowd.ts [runtime]",
-          "packages/library/sdk/three/core/worldLifeCast.ts -> packages/library/sdk/three/core/types.ts [type]",
-          "packages/library/sdk/three/core/worldLifeCast.ts -> packages/library/sdk/three/core/worldLife.ts [type]",
-          "packages/library/sdk/three/core/worldLifeCast.ts -> packages/library/sdk/three/core/worldLifeNpcs.ts [type]",
-          "packages/library/sdk/three/core/worldLifeNpcs.ts -> packages/library/sdk/three/core/assets.ts [type]",
-          "packages/library/sdk/three/core/worldLifeNpcs.ts -> packages/library/sdk/three/core/crowd.ts [runtime]",
-          "packages/library/sdk/three/core/worldLifeNpcs.ts -> packages/library/sdk/three/core/types.ts [type]",
-          "packages/library/sdk/three/core/worldLightRank.ts -> packages/library/sdk/three/core/worldTypes.ts [type]",
-          "packages/library/sdk/three/core/worldLights.ts -> packages/library/sdk/three/core/helpers.ts [runtime]",
-          "packages/library/sdk/three/core/worldLights.ts -> packages/library/sdk/three/core/worldLightRank.ts [runtime]",
-          "packages/library/sdk/three/core/worldLights.ts -> packages/library/sdk/three/core/worldTypes.ts [type]",
-          "packages/library/sdk/three/core/worldPomTier.ts -> packages/library/sdk/three/core/atlasPom.ts [runtime]",
-          "packages/library/sdk/three/core/worldQuery.ts -> packages/library/sdk/three/core/helpers.ts [runtime]",
-          "packages/library/sdk/three/core/worldQuery.ts -> packages/library/sdk/three/core/worldTypes.ts [type]",
-          "packages/library/sdk/three/core/worldQuery.ts -> packages/library/sdk/three/core/worldWaterMount.ts [runtime]",
-          "packages/library/sdk/three/core/worldShore.ts -> packages/library/sdk/three/core/worldAtmoMath.ts [runtime]",
-          "packages/library/sdk/three/core/worldSubQuery.ts -> packages/library/sdk/three/core/worldQuery.ts [runtime]",
-          "packages/library/sdk/three/core/worldSubQuery.ts -> packages/library/sdk/three/core/worldTypes.ts [type]",
-          "packages/library/sdk/three/core/worldTypes.ts -> packages/library/sdk/three/core/temporalCamera/frameBindings.ts [type]",
-          "packages/library/sdk/three/core/worldTypes.ts -> packages/library/sdk/three/core/types.ts [type]",
-          "packages/library/sdk/three/core/worldTypes.ts -> packages/library/sdk/three/core/worldAtmo.ts [type]",
-          "packages/library/sdk/three/core/worldTypes.ts -> packages/library/sdk/three/core/worldLife.ts [type]",
-          "packages/library/sdk/three/core/worldTypes.ts -> packages/library/sdk/three/core/worldSubQuery.ts [type]",
-          "packages/library/sdk/three/core/worldVehicles.ts -> packages/library/sdk/three/core/assets.ts [runtime]",
-          "packages/library/sdk/three/core/worldVehicles.ts -> packages/library/sdk/three/core/worldLifeNpcs.ts [type]",
-          "packages/library/sdk/three/core/worldVehicles.ts -> packages/library/sdk/three/core/worldWetExposure.ts [runtime]",
-          "packages/library/sdk/three/core/worldWater.ts -> packages/library/sdk/three/core/depthSurface/index.ts [runtime]",
-          "packages/library/sdk/three/core/worldWater.ts -> packages/library/sdk/three/core/worldAtmo.ts [runtime]",
-          "packages/library/sdk/three/core/worldWater.ts -> packages/library/sdk/three/core/worldTypes.ts [type]",
-          "packages/library/sdk/three/core/worldWaterMount.ts -> packages/library/sdk/three/core/helpers.ts [runtime]",
-          "packages/library/sdk/three/core/worldWaterMount.ts -> packages/library/sdk/three/core/worldTypes.ts [type]",
-          "packages/library/sdk/three/core/worldWaterMount.ts -> packages/library/sdk/three/core/worldWater.ts [runtime]",
-          "packages/library/sdk/three/core/worldWaterPom.ts -> packages/library/sdk/three/core/assets.ts [runtime]",
-          "packages/library/sdk/three/core/worldWaterPom.ts -> packages/library/sdk/three/core/atlasPom.ts [runtime]",
-          "packages/library/sdk/three/core/worldWaterPom.ts -> packages/library/sdk/three/core/helpers.ts [runtime]",
-          "packages/library/sdk/three/core/worldWaterPom.ts -> packages/library/sdk/three/core/worldPomTier.ts [runtime]",
-          "packages/library/sdk/three/core/worldWetExposure.ts -> packages/library/sdk/three/core/types.ts [type]",
-          "packages/library/sdk/three/core/worldWetExposure.ts -> packages/library/sdk/three/core/worldTypes.ts [type]"
+          "packages/library/sdk/three/core/worldLifeCast.ts -> packages/library/sdk/three/core/worldLife.ts [type]"
         ]
       }
     ]
