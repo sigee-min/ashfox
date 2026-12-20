@@ -1,0 +1,38 @@
+ashfox 1
+model harbor_pilot {
+  import "hull/enamel" as ink;
+  component Body {
+    requires rig frame : ink.PolarFrame;
+    requires surface coat : ink.HarborPilotFinish;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube boots { at = (-5u, 0u, -3u); size = (10u, 5u, 6u); surface = coat.rail0; }
+        cube coat { at = (-4u, 5u, -3u); size = (8u, 11u, 6u); surface = coat.band0; }
+        cube helm { at = (-3u, 16u, -4u); size = (6u, 6u, 8u); surface = coat.casing0; }
+        cube visor { at = (-2u, 18u, -5u); size = (4u, 2u, 1u); surface = coat.diode0; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; crowd = true; crowd_fps = 15; }
+  
+  motion idle : ink.PolarFrame {
+    duration = 0.8s; fps = 15; loop = loop;
+    track root.rotation { key 0s = (0deg,0deg,0deg) linear; key 0.4s = (4deg,0deg,0deg) linear; key 0.8s = (0deg,0deg,0deg) linear; }
+  }
+  motion walk : ink.PolarFrame {
+    duration = 0.8s; fps = 15; loop = loop;
+    track root.rotation { key 0s = (0deg,0deg,0deg) linear; key 0.4s = (4deg,0deg,0deg) linear; key 0.8s = (0deg,0deg,0deg) linear; }
+  }
+  motion sit : ink.PolarFrame {
+    duration = 0.8s; fps = 15; loop = loop;
+    track root.rotation { key 0s = (0deg,0deg,0deg) linear; key 0.4s = (4deg,0deg,0deg) linear; key 0.8s = (0deg,0deg,0deg) linear; }
+  }
+  motion work : ink.PolarFrame {
+    duration = 0.8s; fps = 15; loop = loop;
+    track root.rotation { key 0s = (0deg,0deg,0deg) linear; key 0.4s = (4deg,0deg,0deg) linear; key 0.8s = (0deg,0deg,0deg) linear; }
+  }
+  motions = [idle, walk, sit, work];
+  skeleton = ink.AxisFrame;
+  use shell : Body { frame = ink.PolarFrame; coat = ink.HarborPilotFinish; }
+}

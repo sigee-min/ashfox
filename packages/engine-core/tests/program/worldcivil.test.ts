@@ -269,9 +269,9 @@ assert.throws(
       `demand(${area},${avail},${density})`,
     );
   }
-  const orchard = compileShowcaseWorld('floating_orchard');
-  const summitTrees = orchard.scatters.filter((s) => s.position[1] >= 20).length;
-  assert.ok(summitTrees >= 4, `floating_orchard summit trees collapsed to ${summitTrees}`);
+  const harbor = compileShowcaseWorld('fantasy_harbor');
+  const summitTrees = harbor.scatters.filter((s) => s.position[1] >= 20).length;
+  assert.ok(summitTrees >= 4, `fantasy_harbor summit trees collapsed to ${summitTrees}`);
 }
 
 console.log('worldcivil tests ok');

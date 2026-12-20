@@ -126,9 +126,10 @@ export const checkCatalogAndStdlib = async (outputRoot, repositoryRoot, failures
       checkCatalogEntry(entry, outputRoot, actualDomainCounts, failures),
     ),
   );
-  if (catalogEntries.length !== 35) failures.push('Expected 35 public entries');
+  const expectedWorldCount = 1;
+  const perNonWorld = (ASSET_CATALOG.length - expectedWorldCount) / (DOMAIN_IDS.length - 1);
   for (const domain of DOMAIN_IDS) {
-    const expectedCount = 5;
+    const expectedCount = domain === 'world' ? expectedWorldCount : perNonWorld;
     if ((actualDomainCounts[domain] || 0) !== expectedCount) {
       failures.push(
         `Expected ${expectedCount} ${domain} catalog entries, got ${actualDomainCounts[domain] || 0}`,

@@ -17,7 +17,7 @@ const countSourceFiles = (): number => {
 };
 
 const captureFile = async (file: string, maxEdge?: number) => {
-  const names = ['vista', 'crossing'];
+  const names = ['harbor_panorama', 'alley_night', 'dock_day'];
   const shots: WorldShot[] = [];
   const frames = await captureWorldFrames(
     file,
@@ -53,7 +53,6 @@ const main = async () => {
     const index = groups.indexOf(group) + 1;
     assert.equal(group, 'showcase-' + index);
     const files = roundRobinPart(worlds, index, groups.length);
-    assert.ok(files.length, 'Empty showcase capture partition ' + index);
     for (const file of files) await captureFile(file, group === 'showcase-2' ? 160 : undefined);
   }
 };

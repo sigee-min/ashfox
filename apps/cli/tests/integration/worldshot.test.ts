@@ -168,10 +168,10 @@ for (const viewKind of ['model', 'structure'] as const) {
 }
 
 // 4. Resolved std asset life model sidecars, effective overrides, cache, and controls.
-const outpostRoot = path.resolve(__dirname, '../../../../docs/showcase/outpost');
+const fixtureRoot = path.resolve(__dirname, './support/fixtures/harbor');
 
-const copyOutpost = (dst: string, mutate?: (dir: string) => void): string => {
-  fs.cpSync(outpostRoot, dst, { recursive: true });
+const copyFixture = (dst: string, mutate?: (dir: string) => void): string => {
+  fs.cpSync(fixtureRoot, dst, { recursive: true });
   mutate?.(dst);
   const cfgPath = path.join(dst, '.ashfoxworkspace');
   const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
@@ -199,7 +199,7 @@ const inspectWorldNpcs = (bundle: Awaited<ReturnType<typeof compileNodeBundle>>)
       : [];
   const expected = bindings
     .flatMap((m) =>
-      worldModelFiles(m).map((kind) => `assets/kepler_relay/${worldNpcFile(m.id, kind)}`),
+      worldModelFiles(m).map((kind) => `assets/beacon_cove/${worldNpcFile(m.id, kind)}`),
     )
     .sort();
   const actual = bundle.artifacts
@@ -242,9 +242,9 @@ const observeNpcCompilerCalls = async <T>(run: () => Promise<T>) => {
   }
 };
 
-const shrinkKeplerTerrain = (root: string, dropSettlement = false): void => {
-  const file = path.join(root, 'assets/worlds/kepler_relay.ashfox');
-  replaceText(file, '  trees { query = { all = [tree, ionophyte]; }; }\n', '');
+const shrinkBeaconTerrain = (root: string, dropSettlement = false): void => {
+  const file = path.join(root, 'assets/worlds/beacon_cove.ashfox');
+  replaceText(file, '  trees { query = { all = [tree, halophyte]; }; }\n', '');
   replaceText(
     file,
     'seed = 71; size = 128u; chunk_size = 64u;',
@@ -258,8 +258,8 @@ const shrinkKeplerTerrain = (root: string, dropSettlement = false): void => {
   if (!dropSettlement) {
     replaceText(
       file,
-      'buildings { relay as alpha; relay as gamma; }',
-      'buildings { relay as alpha; }',
+      'buildings { beacon_hall as alpha; beacon_hall as gamma; }',
+      'buildings { beacon_hall as alpha; }',
     );
     return;
   }
@@ -267,19 +267,19 @@ const shrinkKeplerTerrain = (root: string, dropSettlement = false): void => {
   fs.writeFileSync(
     file,
     text
-      .replace(/  settlement basecamp \{[\s\S]*?  \}\n/, '')
-      .replace(/  import "\.\.\/structures\/relay\.ashfox" as relay;\n/, '')
+      .replace(/  settlement station \{[\s\S]*?  \}\n/, '')
+      .replace(/  import "\.\.\/structures\/beacon_hall\.ashfox" as beacon_hall;\n/, '')
       .replace(/  import "\.\.\/models\/[^\n]*\n/g, '')
       .replace(
-        'import "../module/lab/colony.ashfox" as colony;',
-        'import "../module/lab/basin.ashfox" as basin;',
+        'import "../module/port/colony.ashfox" as colony;',
+        'import "../module/port/basin.ashfox" as basin;',
       ),
   );
 };
 
 const readWorldOnlySnapshot = (cfgPath: string) => {
   const full = readSnapshot(cfgPath);
-  const narrowed = narrowSnapshotToEntries(full, ['assets/worlds/kepler_relay.ashfox']);
+  const narrowed = narrowSnapshotToEntries(full, ['assets/worlds/beacon_cove.ashfox']);
   const exports = full.config.exports.filter((e) => e.entry.packageName === 'worlds');
   const configuration = JSON.stringify({ ...narrowed.config, exports });
   return { ...narrowed, configuration, config: { ...narrowed.config, exports } };
@@ -291,20 +291,16 @@ const verifyStdAssetWorldNpcs = async (): Promise<void> => {
     const stdDir = path.join(dir, 'std');
     const cacheDir = path.join(dir, 'cache');
     const trimToVehicle = (root: string): void => {
-      shrinkKeplerTerrain(root);
+      shrinkBeaconTerrain(root);
+      replaceText(path.join(root, 'assets/module/port/colony.ashfox'), 'flock = gull_drone;\n', '');
       replaceText(
-        path.join(root, 'assets/module/lab/colony.ashfox'),
-        'flock = survey_drone;\n',
-        '',
+        path.join(root, 'assets/module/port/colony.ashfox'),
+        'population = [deck_pilot, deck_medic]; vehicles = [skiff_cart];',
+        'vehicles = [skiff_cart];',
       );
-      replaceText(
-        path.join(root, 'assets/module/lab/colony.ashfox'),
-        'population = [orbital_pilot, trauma_tech]; vehicles = [maglev];',
-        'vehicles = [maglev];',
-      );
-      for (const imp of ['probe_pilot', 'field_medic', 'survey_drone']) {
+      for (const imp of ['harbor_pilot', 'harbor_medic', 'gull_drone']) {
         replaceText(
-          path.join(root, 'assets/worlds/kepler_relay.ashfox'),
+          path.join(root, 'assets/worlds/beacon_cove.ashfox'),
           `import "../models/${imp}.ashfox" as ${imp};\n`,
           '',
         );
@@ -313,24 +309,24 @@ const verifyStdAssetWorldNpcs = async (): Promise<void> => {
     const useStdBarrel = (root: string): void => {
       trimToVehicle(root);
       replaceText(
-        path.join(root, 'assets/worlds/kepler_relay.ashfox'),
-        'import "../models/ion_sled.ashfox" as ion_sled;',
+        path.join(root, 'assets/worlds/beacon_cove.ashfox'),
+        'import "../models/dock_skiff.ashfox" as dock_skiff;',
         'import "std/asset/furniture/barrel" as barrel;',
       );
       replaceText(
-        path.join(root, 'assets/module/lab/colony.ashfox'),
-        'model = ion_sled;',
+        path.join(root, 'assets/module/port/colony.ashfox'),
+        'model = dock_skiff;',
         'model = barrel;',
       );
     };
-    const stdCfg = copyOutpost(stdDir, useStdBarrel);
+    const stdCfg = copyFixture(stdDir, useStdBarrel);
     const snap = readWorldOnlySnapshot(stdCfg);
     const { result: cold, calls: coldCalls } = await observeNpcCompilerCalls(() =>
       compileNodeBundle(snap, 'worldshot-npc', undefined, { cacheDir, offloadSingleTask: true }),
     );
     const coldInfo = inspectWorldNpcs(cold);
     assert.ok(coldInfo.bindings.some((b) => b.id === 'barrel'));
-    assert.ok(!coldInfo.bindings.some((b) => b.id === 'ion_sled'));
+    assert.ok(!coldInfo.bindings.some((b) => b.id === 'dock_skiff'));
     const barrelBytes = cold.artifacts.find((a) => a.path.endsWith('/npcs/barrel.glb'))!.bytes;
     assert.equal(
       new DataView(barrelBytes.buffer, barrelBytes.byteOffset, 4).getUint32(0, true),
@@ -353,7 +349,7 @@ const verifyStdAssetWorldNpcs = async (): Promise<void> => {
     assert.deepEqual(inspectWorldNpcs(warm), coldInfo);
 
     const overrideDir = path.join(dir, 'override');
-    const overrideCfg = copyOutpost(overrideDir, (root) => {
+    const overrideCfg = copyFixture(overrideDir, (root) => {
       useStdBarrel(root);
       const cfgPath = path.join(root, '.ashfoxworkspace');
       const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
@@ -375,21 +371,25 @@ const verifyStdAssetWorldNpcs = async (): Promise<void> => {
     assert.notEqual(overridden.receipt.requestKey, cold.receipt.requestKey);
     assert.notEqual(overridden.bundleHash, cold.bundleHash);
 
-    const localCfg = copyOutpost(path.join(dir, 'local'), trimToVehicle);
+    const localCfg = copyFixture(path.join(dir, 'local'), trimToVehicle);
     const localInfo = inspectWorldNpcs(
       await compileNodeBundle(readWorldOnlySnapshot(localCfg), 'worldshot-npc', undefined, {
         noCache: true,
       }),
     );
-    assert.ok(localInfo.bindings.some((b) => b.id === 'ion_sled'));
+    assert.ok(localInfo.bindings.some((b) => b.id === 'dock_skiff'));
     assert.ok(!localInfo.bindings.some((b) => b.id === 'barrel'));
 
-    const noNpcCfg = copyOutpost(path.join(dir, 'none'), (root) => {
+    const noNpcCfg = copyFixture(path.join(dir, 'none'), (root) => {
       trimToVehicle(root);
-      replaceText(path.join(root, 'assets/module/lab/colony.ashfox'), 'vehicles = [maglev];', '');
       replaceText(
-        path.join(root, 'assets/worlds/kepler_relay.ashfox'),
-        'import "../models/ion_sled.ashfox" as ion_sled;\n',
+        path.join(root, 'assets/module/port/colony.ashfox'),
+        'vehicles = [skiff_cart];',
+        '',
+      );
+      replaceText(
+        path.join(root, 'assets/worlds/beacon_cove.ashfox'),
+        'import "../models/dock_skiff.ashfox" as dock_skiff;\n',
         '',
       );
     });
@@ -401,11 +401,11 @@ const verifyStdAssetWorldNpcs = async (): Promise<void> => {
     assert.deepEqual(noNpcInfo.actual, []);
     assert.deepEqual(noNpcInfo.bindings, []);
 
-    const missingCfg = copyOutpost(path.join(dir, 'missing'), (root) => {
+    const missingCfg = copyFixture(path.join(dir, 'missing'), (root) => {
       trimToVehicle(root);
       replaceText(
-        path.join(root, 'assets/worlds/kepler_relay.ashfox'),
-        'import "../models/ion_sled.ashfox" as ion_sled;\n',
+        path.join(root, 'assets/worlds/beacon_cove.ashfox'),
+        'import "../models/dock_skiff.ashfox" as dock_skiff;\n',
         '',
       );
     });
@@ -414,7 +414,7 @@ const verifyStdAssetWorldNpcs = async (): Promise<void> => {
         compileNodeBundle(readWorldOnlySnapshot(missingCfg), 'worldshot-npc', undefined, {
           noCache: true,
         }),
-      /missing ion_sled/,
+      /missing dock_skiff/,
     );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -428,25 +428,25 @@ const verifyObservationFloraAtlas = async (): Promise<void> => {
   // Custom flora world matches full build cells/slots/atlas bytes and strips raster methods for transfer.
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-world-flora-')));
   try {
-    const cfgPath = copyOutpost(dir, (root) => {
-      shrinkKeplerTerrain(root, true);
+    const cfgPath = copyFixture(dir, (root) => {
+      shrinkBeaconTerrain(root, true);
       replaceText(
-        path.join(root, 'assets/worlds/kepler_relay.ashfox'),
+        path.join(root, 'assets/worlds/beacon_cove.ashfox'),
         '  preview approach {',
         '  preview map { camera = top; size = (96, 64); }\n  preview approach {',
       );
     });
-    const keplerFile = path.join(dir, 'assets/worlds/kepler_relay.ashfox');
+    const beaconFile = path.join(dir, 'assets/worlds/beacon_cove.ashfox');
     const fullCompiled = checkSnapshot(readWorldOnlySnapshot(cfgPath));
     const fullWorld = fullCompiled.products.find((p) => p.kind === 'world')!.world;
     const fullFloraPng = floraPng(buildWorldGltfBundle(fullWorld).textures);
 
-    const obsSnap = readObservationFileSnapshot(keplerFile);
+    const obsSnap = readObservationFileSnapshot(beaconFile);
     const obs = await prepareObservation(obsSnap, { previewViews: ['approach'] });
     const obsWorld = obs.worldView!.world;
     const obsFloraPng = floraPng(obs.worldView!.bundles.get('approach')!.textures);
     assert.deepEqual(obsWorld.flora.cells, fullWorld.flora.cells);
-    assert.ok(obsWorld.flora.cells.includes('coral_fan'));
+    assert.ok(obsWorld.flora.cells.includes('kelp_fan'));
     assert.equal(Buffer.compare(Buffer.from(obsFloraPng), Buffer.from(fullFloraPng)), 0);
     assert.equal('floraSprites' in obsWorld, false);
     const cloned = structuredClone(obs);

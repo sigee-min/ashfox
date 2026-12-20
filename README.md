@@ -59,7 +59,7 @@ Inspect the native `.ashfox` sources in the [showcase workspace](docs/showcase/)
 | --- | --- | --- | --- |
 | Tideline heron | Model | [tideline_heron.ashfox](docs/showcase/assets/models/tideline_heron.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=tideline_heron) |
 | Tidal observatory | Structure | [tidal_observatory.ashfox](docs/showcase/assets/structures/tidal_observatory.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=tidal_observatory) |
-| Lantern harbor | World | [lantern_harbor.ashfox](docs/showcase/assets/worlds/lantern_harbor.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=lantern_harbor) |
+| Fantasy Harbor | World | [fantasy_harbor.ashfox](docs/showcase/assets/worlds/fantasy_harbor.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=fantasy_harbor) |
 | Spore bloom | VFX | [spore_bloom.ashfox](docs/showcase/assets/vfx/spore_bloom.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=spore_bloom) |
 | Wayfinder dial | Sprite | [wayfinder_dial.ashfox](docs/showcase/assets/sprites/wayfinder_dial.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=wayfinder_dial) |
 | Reed mat | Tile | [reed_mat.ashfox](docs/showcase/assets/sprites/reed_mat.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=reed_mat) |

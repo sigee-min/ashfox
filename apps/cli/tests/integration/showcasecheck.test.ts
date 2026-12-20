@@ -11,7 +11,7 @@ const slices = showcaseCheckSlices();
 assertSlicesPartitionShowcase(slices);
 const structures = slices.find((s) => s.id === 'structures');
 const worlds = slices.filter((s) => s.id.startsWith('world:'));
-assert.ok(structures && worlds.length >= 5);
+assert.ok(structures && worlds.length === 1);
 
 void withTempDir('ashfox-showcasecheck-', async (temp) => {
   const products = await checkShowcaseSlice(path.join(temp, 'structures'), structures.seeds);

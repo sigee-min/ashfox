@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 const { ASSET_CATALOG } = require('../catalog.js');
 const {
   collectExportDirectories,
@@ -120,6 +121,71 @@ const buildCompiledRecord = (entry, built) => {
   };
 };
 
+const compilePrivateWorldStructures = (root, temp, stem, missingIds, wsPath) => {
+  const ws = JSON.parse(fs.readFileSync(path.join(temp, wsPath), 'utf8'));
+  const structPkg = ws.packages.find((pkg) => pkg.name === 'structures');
+  if (!structPkg) throw new Error(`Missing structures package for ${stem}`);
+  const needed = new Set(missingIds);
+  const promoted = (structPkg.manifest.modules || []).filter((m) =>
+    needed.has(path.posix.basename(m.path, '.ashfox')),
+  );
+  if (promoted.length !== needed.size) {
+    const found = new Set(promoted.map((m) => path.posix.basename(m.path, '.ashfox')));
+    const absent = [...needed].filter((id) => !found.has(id));
+    throw new Error(`Missing private structure module(s) for ${stem}: ${absent.join(', ')}`);
+  }
+  const entries = promoted.map((m) => ({
+    name: path.posix.basename(m.path, '.ashfox'),
+    path: m.path,
+  }));
+  const wsCopy = {
+    format: ws.format,
+    version: ws.version,
+    name: `${stem}_structures`,
+    packages: ws.packages.map((p) =>
+      p.name !== 'structures'
+        ? p
+        : {
+            ...p,
+            manifest: {
+              ...p.manifest,
+              entries: [...p.manifest.entries, ...entries],
+              modules: (p.manifest.modules || []).filter(
+                (m) => !needed.has(path.posix.basename(m.path, '.ashfox')),
+              ),
+            },
+          },
+    ),
+    include: ws.include,
+    ignore: ws.ignore,
+    build: { directory: 'dist/build' },
+    exports: entries.map((e) => ({
+      name: e.name,
+      entry: { packageName: 'structures', entryName: e.name },
+      format: 'glb',
+      directory: `dist/structures/${e.name}`,
+    })),
+  };
+  const cfgPath = path.join(temp, wsPath);
+  fs.writeFileSync(cfgPath, JSON.stringify(wsCopy));
+  const cli = path.join(root, 'apps/cli/dist/ashfox.cjs');
+  const raw = execFileSync(process.execPath, [cli, 'build', cfgPath, '--json'], {
+    cwd: temp,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  const built = JSON.parse(raw).result;
+  const extraFiles = [];
+  const privateStructures = {};
+  for (const exp of built.exports) {
+    const outPath = path.posix.join(`worlds/${stem}/structures`, `${exp.id}.glb`);
+    const bytes = fs.readFileSync(path.join(exp.directory, `${exp.id}.glb`));
+    extraFiles.push({ outPath, bytes });
+    privateStructures[exp.id] = { outPath, bytes };
+  }
+  return { extraFiles, privateStructures };
+};
+
 const compileAllAssets = async (root, temp) => {
   ensureCliBuilt(root);
   const showcaseRoot = path.join(root, 'docs/showcase');
@@ -133,11 +199,31 @@ const compileAllAssets = async (root, temp) => {
   const workspaces = listShowcaseWorkspaces(root);
   const byId = await collectExportDirectories(workspaces, temp);
   syncWorkspaceCaches(root, temp, workspaces);
+  const catalogStructureIds = new Set(
+    ASSET_CATALOG.filter(
+      (e) => e.category === 'structure' || byId.get(e.id)?.kind === 'structure',
+    ).map((e) => e.id),
+  );
   const compiled = new Map();
   for (const entry of ASSET_CATALOG) {
     const built = byId.get(entry.id);
     if (!built) throw new Error(`Missing showcase export ${entry.id}`);
-    compiled.set(entry.id, buildCompiledRecord(entry, built));
+    const record = buildCompiledRecord(entry, built);
+    if (record.domain === 'world' && record.structureIds.length > 0) {
+      const missing = record.structureIds.filter((id) => !catalogStructureIds.has(id));
+      if (missing.length > 0) {
+        const extra = compilePrivateWorldStructures(
+          root,
+          temp,
+          catalogFileStem(entry.id),
+          missing,
+          workspaces[0],
+        );
+        record.extraFiles.push(...extra.extraFiles);
+        record.privateStructures = extra.privateStructures;
+      }
+    }
+    compiled.set(entry.id, record);
   }
   return compiled;
 };

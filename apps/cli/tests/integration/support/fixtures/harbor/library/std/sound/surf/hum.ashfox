@@ -1,0 +1,10 @@
+ashfox 1
+module hum {
+  export voice tide_hum : noise {
+    color = pink;
+    filter : bandpass { cutoff = 210hz; q = 2.0; }
+    highpass = 72hz;
+    drift { target = cutoff; depth = 8%; rate = 0.3hz; }
+    gain = 0.5;
+  }
+}

@@ -1,0 +1,163 @@
+ashfox 1
+module enamel {
+  export resource PolarFrame : rig_contract {
+    joint root { parent = none; role = root; channels = rotation; }
+  }
+  export skeleton AxisFrame : PolarFrame { bind root { parent_origin = (0u,0u,0u); } }
+  export style casing {
+    fill = pearl; grain = soft; roughness = 0.42; surface_role = prop_metal;
+    pattern ao { strength = 0.5; radius = 1u; }
+  }
+  export style rail {
+    fill = carbon; grain = brushed; roughness = 0.42; surface_role = prop_metal;
+    pattern ao { strength = 0.5; radius = 1u; }
+  }
+  export style diode {
+    fill = plasma; grain = soft; roughness = 0.42; surface_role = prop_glass_glow;
+    pattern ao { strength = 0.5; radius = 1u; }
+  }
+  export style band {
+    fill = flare; grain = clustered; roughness = 0.42; surface_role = prop_metal;
+    pattern ao { strength = 0.5; radius = 1u; }
+  }
+  export surface AirTankFinish {
+    material opaque { edge_wear = 0.08; }
+    texture shell {
+      density = 2; background = carbon; background_alpha = 255;
+      palette {
+        carbon = ramp(#223447, metal); pearl = ramp(#e6ebe4, warm);
+        plasma = ramp(#4cd7d0, metal); flare = ramp(#d97343, warm);
+      }
+      chart rail0 : rail {}
+      chart casing0 : casing {}
+      chart diode0 : diode {}
+    }
+  }
+  export surface BunkStoolFinish {
+    material opaque { edge_wear = 0.08; }
+    texture shell {
+      density = 2; background = carbon; background_alpha = 255;
+      palette {
+        carbon = ramp(#223447, metal); pearl = ramp(#e6ebe4, warm);
+        plasma = ramp(#4cd7d0, metal); flare = ramp(#d97343, warm);
+      }
+      chart rail0 : rail {}
+      chart band0 : band {}
+      chart casing0 : casing {}
+    }
+  }
+  export surface CotCouchFinish {
+    material opaque { edge_wear = 0.08; }
+    texture shell {
+      density = 2; background = carbon; background_alpha = 255;
+      palette {
+        carbon = ramp(#223447, metal); pearl = ramp(#e6ebe4, warm);
+        plasma = ramp(#4cd7d0, metal); flare = ramp(#d97343, warm);
+      }
+      chart rail0 : rail {}
+      chart casing0 : casing {}
+      chart band0 : band {}
+      chart diode0 : diode {}
+    }
+  }
+  export surface DockSkiffFinish {
+    material opaque { edge_wear = 0.08; }
+    texture shell {
+      density = 2; background = carbon; background_alpha = 255;
+      palette {
+        carbon = ramp(#223447, metal); pearl = ramp(#e6ebe4, warm);
+        plasma = ramp(#4cd7d0, metal); flare = ramp(#d97343, warm);
+      }
+      chart rail0 : rail {}
+      chart band0 : band {}
+    }
+  }
+  export surface SkiffLights {
+    material = opaque;
+    texture glow {
+      render_mode = emissive;
+      density = 2; background = plasma; background_alpha = 255;
+      palette { plasma = ramp(#4cd7d0, metal); }
+      chart diode0 : diode {}
+    }
+  }
+  export surface GullDroneFinish {
+    material opaque { edge_wear = 0.08; }
+    texture shell {
+      density = 2; background = carbon; background_alpha = 255;
+      palette {
+        carbon = ramp(#223447, metal); pearl = ramp(#e6ebe4, warm);
+        plasma = ramp(#4cd7d0, metal); flare = ramp(#d97343, warm);
+      }
+      chart rail0 : rail {}
+      chart casing0 : casing {}
+      chart diode0 : diode {}
+    }
+  }
+  export surface HarborMedicFinish {
+    material opaque { edge_wear = 0.08; }
+    texture shell {
+      density = 2; background = carbon; background_alpha = 255;
+      palette {
+        carbon = ramp(#223447, metal); pearl = ramp(#e6ebe4, warm);
+        plasma = ramp(#4cd7d0, metal); flare = ramp(#d97343, warm);
+      }
+      chart rail0 : rail {}
+      chart casing0 : casing {}
+      chart diode0 : diode {}
+    }
+  }
+  export surface HarborPilotFinish {
+    material opaque { edge_wear = 0.08; }
+    texture shell {
+      density = 2; background = carbon; background_alpha = 255;
+      palette {
+        carbon = ramp(#223447, metal); pearl = ramp(#e6ebe4, warm);
+        plasma = ramp(#4cd7d0, metal); flare = ramp(#d97343, warm);
+      }
+      chart rail0 : rail {}
+      chart band0 : band {}
+      chart casing0 : casing {}
+      chart diode0 : diode {}
+    }
+  }
+  export surface HelmConsoleFinish {
+    material opaque { edge_wear = 0.08; }
+    texture shell {
+      density = 2; background = carbon; background_alpha = 255;
+      palette {
+        carbon = ramp(#223447, metal); pearl = ramp(#e6ebe4, warm);
+        plasma = ramp(#4cd7d0, metal); flare = ramp(#d97343, warm);
+      }
+      chart rail0 : rail {}
+      chart casing0 : casing {}
+      chart diode0 : diode {}
+    }
+  }
+  export surface LockerVaultFinish {
+    material opaque { edge_wear = 0.08; }
+    texture shell {
+      density = 2; background = carbon; background_alpha = 255;
+      palette {
+        carbon = ramp(#223447, metal); pearl = ramp(#e6ebe4, warm);
+        plasma = ramp(#4cd7d0, metal); flare = ramp(#d97343, warm);
+      }
+      chart rail0 : rail {}
+      chart band0 : band {}
+      chart diode0 : diode {}
+    }
+  }
+  export surface SignalPostFinish {
+    material opaque { edge_wear = 0.08; }
+    texture shell {
+      density = 2; background = carbon; background_alpha = 255;
+      palette {
+        carbon = ramp(#223447, metal); pearl = ramp(#e6ebe4, warm);
+        plasma = ramp(#4cd7d0, metal); flare = ramp(#d97343, warm);
+      }
+      chart rail0 : rail {}
+      chart casing0 : casing {}
+      chart diode0 : diode {}
+    }
+  }
+}

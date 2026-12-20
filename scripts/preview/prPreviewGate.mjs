@@ -75,7 +75,16 @@ const previewViews = () => {
   const workspace = JSON.parse(readFileSync(new URL('.ashfoxworkspace', root), 'utf8'));
   const worlds = workspace.packages.find((pkg) => pkg.name === 'worlds');
   const entries = worlds.manifest.entries;
-  if (entries.length < 2) throw new Error('Preview needs two distinct worlds');
+  if (!entries.length) throw new Error('Preview needs at least one world');
+  if (entries.length === 1) {
+    const world = path.posix.join('docs/showcase', worlds.root, entries[0].path);
+    const source = readFileSync(new URL(`../../${world}`, import.meta.url), 'utf8');
+    const views = [
+      ...new Set([...source.matchAll(/^\s*preview\s+(\w+)\s*\{/gmu)].map((m) => m[1])),
+    ];
+    if (views.length < 2) throw new Error(`Preview needs two distinct views in ${world}`);
+    return views.slice(0, 2).map((view) => Object.freeze({ world, view }));
+  }
   return [entries[0], entries.at(-1)].map((entry, index) => {
     const world = path.posix.join('docs/showcase', worlds.root, entry.path);
     const source = readFileSync(new URL(`../../${world}`, import.meta.url), 'utf8');

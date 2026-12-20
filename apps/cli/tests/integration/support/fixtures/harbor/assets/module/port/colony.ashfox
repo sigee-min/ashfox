@@ -1,0 +1,60 @@
+ashfox 1
+module colony {
+  import "std/structure/orbital/crust" as ground;
+  import "./basin.ashfox" as climate;
+  export design dock_joint : stamp_kit {
+    style = tube;
+    slots = [
+      { name = deck; asset = joint_plate; repeat = cell; },
+      { name = end; asset = joint_plate; repeat = column; }
+    ];
+  }
+  export design pier_span : bridge_profile {
+    kit = dock_joint; clearance = 2m; thickness = 0.6m; supports = [];
+  }
+  export design skiff_crossings : bridge_rules {
+    automatic = [{ profile = pier_span; }];
+  }
+  export design helm_glass : window_style {
+    grid = (3,1); frame = ion_plate; glass = source; lit_share = [0.9];
+    ground = [{tone = cyan; weight = 1;}]; upper = [{tone = cool; weight = 1;}];
+  }
+  export design beacon_scale : settlement_scale {
+    hamlet = { branches = 1; infill = 0; gap = 4; fields = 0; fortified = false; };
+    village = { branches = 2; infill = 2; gap = 4; fields = 0; fortified = false; };
+    town = { branches = 4; infill = 6; gap = 3; fields = 0; fortified = false; };
+    walled_city = { branches = 6; infill = 8; gap = 2; fields = 0; fortified = false; };
+    metropolis = { branches = 8; infill = 12; gap = 1; fields = 0; fortified = false; };
+  }
+  export design pier_strip : road_profile {
+    lanes = [
+      {use = walk; width = 1m; surface = ground.pearl_surface;},
+      {use = drive; width = 4m; surface = ground.cobalt_surface;},
+      {use = walk; width = 1m; surface = ground.pearl_surface;}
+    ];
+    edge = { kind = curb; height = 0.12m; surface = ground.pearl_surface; };
+    wear = 0.08;
+  }
+  export design nav_beacon : world_fixture { asset = signal_post; role = ion_marker; half = (0.4,0.4); solid = 1.2; }
+  export design tank_rack : world_fixture { asset = air_tank; role = refill_rack; half = (0.5,0.5); solid = 0.9; }
+  export design signal_ring : dressing_kit {
+    zone = plaza; items = [{asset = signal_post; at = center;}];
+  }
+  export design gear_stop : dressing_kit {
+    zone = yard; items = [{asset = air_tank; at = side; alternatives = [back];}];
+  }
+  export design deck_pilot : resident { model = harbor_pilot; trade = navigator; route = commute; share = 0.5; }
+  export design deck_medic : resident { model = harbor_medic; trade = surgeon; route = commute; share = 0.5; }
+  export design skiff_cart : vehicle { model = dock_skiff; kind = skimmer; lane = drive; speed = 4; colors = [#d96b38,#48cdd4]; }
+  export design station_theme : settlement_theme {
+    tag = coastal_station; palette = modular_alloy; scale = beacon_scale; windows = helm_glass;
+    flock = gull_drone;
+    crossings = skiff_crossings;
+    road = pier_strip; plaza = concrete; grade = 0.18; slope = 0.22;
+    dressing = [signal_ring, gear_stop]; population = [deck_pilot, deck_medic]; vehicles = [skiff_cart];
+    features = { sidewalks = true; };
+    plaza_trees = { counts = (0,0); coverage = (0,0); };
+    alley_trees = { counts = (0,0); coverage = (0,0); };
+    yard_trees = { counts = (0,0); coverage = (0,0); };
+  }
+}

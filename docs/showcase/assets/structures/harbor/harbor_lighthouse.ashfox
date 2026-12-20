@@ -1,0 +1,81 @@
+ashfox 1
+structure harbor_lighthouse {
+  import "std/structure/block/lighting" as lighting;
+  import "std/structure/block/shapes" as shapes;
+  import "std/structure/block/solids" as solids;
+  import "std/structure/block/trees" as trees;
+  import "std/structure/style/interiors" as styles;
+  import "std/asset/furniture/cabinet" as f_cabinet;
+  import "std/asset/furniture/pendant" as f_pendant;
+  import "std/asset/furniture/shelving" as f_shelving;
+  import "../../module/quay/quay.ashfox" as quay;
+  seed = 1409; density = 2; traits { tags = [watchtower, coastal]; }
+  style = styles.NordicInterior;
+  size = (9b, 26b, 9b);
+  outputs = [java_structure, glb];
+  palette {
+    base = mix(solids.block_stone_bricks * 80%, solids.block_cobblestone * 20%);
+    white = solids.block_calcite;
+    stripe = solids.block_red_terracotta;
+    boards = solids.block_spruce_planks;
+    beacon = solids.block_glowstone;
+    rail = shapes.block_iron_bars;
+    glass = shapes.block_glass_pane;
+    ledge = shapes.block_spruce_slab(type = top);
+    beam = trees.block_spruce_log(axis = x);
+    cap = solids.block_oxidized_copper;
+    trim = shapes.block_polished_deepslate_stairs;
+    door = shapes.block_spruce_door(facing = north, half = lower, hinge = left, open = false);
+    step = shapes.block_cobblestone_stairs(facing = north, half = bottom);
+    post = trees.block_spruce_log(axis = y);
+    lamp = lighting.block_lantern(hanging = false);
+  }
+  place quay.QuayBeacon { at = (2b, 0b, 7b); rotate = 0; }
+  place quay.QuayBeacon { at = (6b, 0b, 7b); rotate = 0; }
+  floor ground {
+    at = 0b; height = 5b;
+    room base_room {
+      from = (2b, 2b); size = (5b, 5b); kind = watchtower;
+      plinth = base; wall = base; floor = boards; ceiling = boards; frame = post;
+      interior {
+        dna { arch = nordic; mood = warm_hearth; }
+        architecture { ceiling = vault; baseboard = trim; }
+        place logs { asset = f_cabinet; at = (3, 1, 3); facing = east; }
+        place charts { asset = f_shelving; at = (5, 1, 3); facing = west; }
+        place light { asset = f_pendant; }
+        lighting { contact_ao_strength = 0.42; }
+      }
+    }
+    facade base_room.south {
+      door {
+        at = center; size = (1b, 2b); block = door; hinge = left;
+        frame = post; lintel = beam;
+        porch { depth = 1; floor = base; pillars = post; lamps = lamp; steps = step; }
+      }
+    }
+    facade ports {
+      on = [base_room.north, base_room.east, base_room.west];
+      window { at = center; size = (1b, 2b); y_offset = 1b; glass = glass; sill = ledge; lintel = beam; }
+    }
+  }
+  // Alternating white and red masonry shaft with lookout slits.
+  walls { from = (2b, 5b, 2b); to = (6b, 8b, 6b); block = white; }
+  walls { from = (2b, 9b, 2b); to = (6b, 11b, 6b); block = stripe; }
+  walls { from = (2b, 12b, 2b); to = (6b, 15b, 6b); block = white; }
+  walls { from = (2b, 16b, 2b); to = (6b, 18b, 6b); block = stripe; }
+  set { at = (4b, 7b, 2b); block = glass; }
+  set { at = (4b, 7b, 6b); block = glass; }
+  set { at = (4b, 13b, 2b); block = glass; }
+  set { at = (4b, 13b, 6b); block = glass; }
+  set { at = (2b, 13b, 4b); block = glass; }
+  set { at = (6b, 13b, 4b); block = glass; }
+  // Gallery platform and iron rail around the glowing beacon lantern.
+  box { from = (1b, 19b, 1b); to = (7b, 19b, 7b); block = base; }
+  walls { from = (1b, 20b, 1b); to = (7b, 20b, 7b); block = rail; }
+  box { from = (3b, 20b, 3b); to = (5b, 22b, 5b); block = beacon; }
+  walls { from = (2b, 20b, 2b); to = (6b, 22b, 6b); block = glass; }
+  box { from = (2b, 23b, 2b); to = (6b, 23b, 6b); block = trim; }
+  box { from = (3b, 24b, 3b); to = (5b, 24b, 5b); block = cap; }
+  set { at = (4b, 25b, 4b); block = lamp; }
+  anchor entrance : std.entry { room = base_room; wall = south; normal = south; pool = "harbor:beacon"; target = "breakwater"; }
+}

@@ -1,71 +1,70 @@
 # 새 테마 만들기
 
-케플러 중계 기지는 적갈색 분화구에 자리한 연구 기지입니다. 먼저 흙 색을 바꾸고
-도로에서 관제실까지 따라가며 테마를 구성하는 방법을 살펴봅니다. 아래 경로는
-모두 기지 폴더를 기준으로 합니다.
+판타지 항구(Fantasy Harbor)는 돌 부두와 나무 선착장에서 계단식 지붕과 능선
+스카이라인으로 이어지는 해안 항구 도시입니다. 먼저 항구 테마를 수정하고 부두,
+돌길 골목, 방파제 등대를 살펴보겠습니다. 아래 경로는 모두 쇼케이스 폴더를
+기준으로 합니다.
 
 ## 작업 사본 빌드하기
 
-[쇼케이스 다운로드](/downloads/showcase.zip)에서 `outpost` 폴더를 추출하거나
-저장소의 `docs/showcase/outpost`를 복사합니다. 상위 쇼케이스의 항목 목록을
-그대로 유지하도록 사본에서 작업합니다. [CLI](install.md)와 Node.js 24 이상을
-설치합니다.
+게시된 쇼케이스 카탈로그를 바꾸지 않도록 저장소의 `docs/showcase`를 복사해
+독립된 사본에서 작업합니다. [CLI](install.md)와 Node.js 24 이상을 설치합니다.
 
-사본에 숨김 파일인 `.ashfoxworkspace`가 있는지 확인합니다.
-이 [워크스페이스](workspace.md)는 모델, 구조물, 월드를 GLB로 내보냅니다.
+숨김 파일인 `.ashfoxworkspace`가 포함되어 있는지 확인합니다. 이
+[워크스페이스](workspace.md)는 모델, 구조물, 스프라이트, VFX, 사운드와 함께
+`fantasy_harbor` 월드를 내보냅니다.
 
-사본에서 다음 명령을 실행합니다. 접근 장면에서는 두 건물 사이의 활주로가,
-단면도에서는 옥상 중계기 아래의 방이 보입니다.
+사본에서 다음 명령을 실행합니다. `harbor_panorama`는 만 전체와 계단식 지붕,
+방파제 등대를 담고, `alley_night`는 비 오는 밤 돌길 골목과 등불을,
+`dock_day`는 낮은 역광 태양 아래 벽돌 부두와 수면 반사를 보여 줍니다.
 
 ```sh
 npx --no-install ashfox check .ashfoxworkspace --json
 npx --no-install ashfox build .ashfoxworkspace --json
-npx --no-install ashfox render assets/worlds/kepler_relay.ashfox --view approach --output approach.png
-npx --no-install ashfox render assets/structures/relay.ashfox --view cutaway --output cutaway.png
+npx --no-install ashfox render assets/worlds/fantasy_harbor.ashfox --view harbor_panorama --output harbor_panorama.png
+npx --no-install ashfox render assets/worlds/fantasy_harbor.ashfox --view alley_night --output alley_night.png
+npx --no-install ashfox render assets/worlds/fantasy_harbor.ashfox --view dock_day --output dock_day.png
 ```
 
-## 지형 바꾸기
+## 지형과 스카이라인 바꾸기
 
-`assets/module/lab/crust.ashfox`의 `regolith_ink.ramp`에 있는 세 색을
-`[#183342, #347773, #9ccda8]`로 바꿉니다. 출력 파일 이름을 바꿔 접근 장면을
-다시 렌더링합니다. 분지 바닥은 녹색으로 바뀌고 가파른 분화구 벽은 원래 표면을
-유지합니다. `basin.ashfox`의 `ochre_basin`을 보면 이유를 알 수 있습니다.
-표면 규칙은 순서대로 적용되며 마지막 규칙이 남은 모든 셀을 처리합니다.
+`assets/worlds/fantasy_harbor.ashfox`의 `region harbor_headland`,
+`region north_ridge`, `region breakwater_isle` 블록을 조정하면 만의 형태와
+계단식 언덕, 원경 산 능선 실루엣을 바꿀 수 있습니다. `coastal_woods` 산포는
+가져온 수종(`english_oak`, `norway_spruce`, `scots_pine`, `orchard_tree`,
+`blossom_maple`)에서 `wild_tree`로 나무를 고르며 정착지, 도로, 수면, 절벽을
+자동으로 피합니다.
 
-`crater_garden`에 식물 다섯 종과 각각의 가중치를 지정합니다. 형태는 달라도 모두
-`assets/sprites/flora/catalog.ashfox`에 등록한 64 × 64 스프라이트를 씁니다.
-나무 실루엣을 바꾸려면 `assets/structures/trees/ion_spindle.ashfox`에서
-가지를 편집합니다. 크기는 `basin.ashfox`의 수종별 범위 안에 맞춥니다.
+## 정착지와 부두 연결하기
 
-## 정착지 연결하기
+`assets/worlds/fantasy_harbor.ashfox`의 `harbor_town` 정착지는
+`assets/module/harbor/theme.ashfox`의 `harbor.HarborTheme`을 선택합니다.
+`plan = hillside`, `center = market_square`, `dressing = high`와 해안 구역을
+사용해 물가를 따라 돌 부두와 나무 선착장이 자동으로 배치됩니다.
 
-`assets/worlds/kepler_relay.ashfox`의 정착지는 `colony.zenith_colony`를
-선택합니다. `assets/module/lab/colony.ashfox`에서 `launch_strip`을 열면
-중앙 차로와 양쪽 보도가 보입니다. 차로가 중앙에 오도록 두 보도를 함께 넓힙니다.
-`radio_ring`과 `fuel_stop` 키트는 각각 광장과 마당에 놓을 시설물을 요청합니다.
+`assets/module/harbor/theme.ashfox`에서 정착지 규모, 돌길 도로 단면, 창문 발광
+비율, 주민 구성을 조정할 수 있습니다. `port_sailor` 주민은 항구 거리를 걸으며
+해 질 녘에 등불을 들고 다니고, `harbor_gull`은 상공을 선회합니다. 모델 이름을
+바꾸면 테마 설계와 `fantasy_harbor.ashfox`의 상대 가져오기 선언을 함께
+수정합니다.
 
-두 통근자는 조종사와 의무병 모델을 씁니다. 썰매에는 도색한 차체와 별도의 발광
-조명이 있습니다. 테마의 `flock` 필드에서 `survey_drone`을 선택합니다.
-측량 드론의 이름을 바꾸면 이 필드와 월드의 가져오기 선언도 새 모델 ID에
-맞게 수정합니다.
+## 항구 건물 꾸미기
 
-## 방에 가구 배치하기
+도시는 `assets/structures/harbor/` 아래 다섯 개의 해안 구조물
+(`harbor_inn.ashfox`, `chandler_hall.ashfox`, `red_rowhouse.ashfox`,
+`blue_rowhouse.ashfox`, `terra_house.ashfox`)을 조합합니다. 각 건물은 석재
+기단, 벽돌 또는 회반죽 외벽, 돌출 처마, 창틀, 발코니, 난간, 매달린 등불과
+붉은색·파란색·테라코타 지붕을 갖춥니다.
 
-`crust.ashfox`의 블록 세 개로 기밀 외벽, 지붕 패널, 출입문을 만듭니다.
-glTF용이므로 마인크래프트 매핑은 생략합니다. `assets/structures/relay.ashfox`에서
-각 방의 `program`을 따라 `assets/module/lab/orbitals.ashfox`를 엽니다.
-관제실에는 콘솔과 보관함이 배치됩니다. `pilot_station`은 콘솔 옆에 의자를
-추가합니다. 회복실에는 침상, 충전탑, 산소통을 놓습니다.
+건물의 `palette`나 `roof` 블록을 편집해 스카이라인 색감을 바꾼 뒤
+`ashfox check`를 실행하고 새 `harbor_panorama` 장면을 렌더링해 지붕 중첩과
+출입 동선을 확인합니다.
 
-의자를 옮기려면 배치 규칙의 `at` 값을 `beside`에서 `around`로 바꿉니다.
-기준 가구를 찾는 쿼리는 콘솔의 특성 태그와 일치해야 합니다. 프로젝트를 검사하고
-새 단면도에서 각 출입문으로부터 이동할 통로가 확보되는지 확인합니다.
+## 대기와 조명 설정하기
 
-## 대기와 소리 설정하기
-
-월드는 `haze.ashfox`의 `CoralLight`를 사용합니다. 태양 고도를 바꾸면 활주로의
-그림자가 움직입니다. `basin.ashfox`의 `red_gale` 날씨 레코드는 건조 기후의
-바람과 안개를 설정합니다. `receiver.ashfox`에서는 생물 군계 태그 `ionized`가
-`library/std/sound/orbit/power.ashfox`의 음원을 재생할 레이어를 활성화합니다.
-수정 후 다시 빌드하고 결과에 표시된 내보내기 폴더에서 새 GLB와 월드 부속 파일을
-확인합니다.
+월드의 `look` 블록은 체적 구름과 낮은 계곡 안개를 곁들인 `golden_hour`를
+기본값으로 사용합니다. 각 `preview` 블록은 월드 지오메트리를 복제하지 않고
+`stage`, `weather`, `rain`, `wetness`를 재정의할 수 있습니다. 예를 들어
+`alley_night`는 젖은 돌길과 등불 위에 굵은 비를, `dock_day`는 만을 가로지르는
+낮은 맑은 역광을 그립니다. 수정 후 다시 빌드하고 `dist/worlds/fantasy_harbor`
+아래 내보낸 월드 매니페스트와 청크 부속 파일을 확인합니다.

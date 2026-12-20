@@ -8,8 +8,6 @@ For example, in a 64 m world with 1 m columns, the centre of the column immediat
 
 These 960 × 640 views use the LOD0 chunk loaded with Three.js GLTFLoader in Chrome. Diagnostic materials separate terrain and fixtures. The plaza fixture tests use synthetic marker models. These views show geometry and contact only.
 
-| Lantern harbor lamp | Floating orchard vegetation |
-| --- | --- |
-| ![Lamp](lantern_harbor.png) | ![Vegetation](floating_orchard.png) |
 | Plaza bench | Plaza eave mount |
+| --- | --- |
 | ![Bench](bench.png) | ![Eave mount](eave_lantern.png) |
