@@ -50,11 +50,12 @@ const writeSlotDirectPacked = (
   tx: number,
   ty: number,
   source: AtlasSource,
+  metallicByte: number,
   baseRgba: Uint8Array,
   mrRgba: Uint8Array,
   normRgba: Uint8Array,
 ): void => {
-  const { surface, heightScale, normals, metallicByte } = source;
+  const { surface, heightScale, normals } = source;
   const { size: n, rgba, ao, roughness, height } = surface;
   const basinPotential = surface.basinPotential!;
   const mr32 = new Uint32Array(mrRgba.buffer, mrRgba.byteOffset, mrRgba.byteLength >>> 2);
@@ -99,7 +100,7 @@ const writeSlotDirect = (
   const metallicByte = props.metallic === undefined ? source.metallicByte : byte255(props.metallic);
   const metallicBytes = props.metallic === undefined ? source.metallicBytes : undefined;
   if (IS_LITTLE_ENDIAN && roughByte < 0 && !metallicBytes && basinPotential) {
-    writeSlotDirectPacked(spec, tx, ty, source, baseRgba, mrRgba, normRgba);
+    writeSlotDirectPacked(spec, tx, ty, source, metallicByte, baseRgba, mrRgba, normRgba);
     return;
   }
   const rowBytes = n * 4;
