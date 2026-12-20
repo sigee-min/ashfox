@@ -15,6 +15,7 @@ import { leafVoxelIndex } from '../../src/export/targets/gltf/world/worldLeafVol
 import { preparedRegion } from '../../src/export/targets/gltf/world/worldRegionCache';
 import * as THREE from 'three';
 import {
+  VOXEL_GI_BRICK_CORE,
   createVoxelGiBrick,
   decodeVoxelGiPayload,
   encodeVoxelGiPayload,
@@ -199,16 +200,36 @@ world odd_extent {
   assert.deepEqual(pos([mixed!.windows, mixed!.windowTones!.cool!]), pos([plain!.windows]));
 
   // Voxel GI meta, AGIB round-trip, malformed rejection, decoder contract & slot accounting.
-  const c0 = oceanBundle.chunks[0]!;
-  const giPath0 = worldChunkFile(0, 0, 'gi');
-  const d0 = decodeVoxelGiPayload(c0.giBinBytes, { cx: 0, cz: 0 });
-  assert.equal(validateVoxelGiChunkMeta(c0.meta.voxelGi!), null);
-  assert.ok(validateVoxelGiChunkMeta({ ...c0.meta.voxelGi!, cellScaleM: 0 }));
-  assert.deepEqual(
-    [c0.giBinPath, c0.meta.giBinPath, c0.meta.giBrickCount],
-    [giPath0, giPath0, d0.length],
+  const span96Bundle = buildWorldGltfBundle(
+    quickWorld(
+      'span_96',
+      'terrain { size = 96u; chunk_size = 96u; sea_level = 0; ocean_floor = -24; seed = 3; } region shoal { landform = basin; at = (0, 0); radius = 12; elevation = -16; climate = temperate; }',
+    ),
   );
-  assert.equal(d0[0]!.cellScaleM, 8);
+  const c0 = oceanBundle.chunks[0]!;
+  const d0 = decodeVoxelGiPayload(c0.giBinBytes, { cx: 0, cz: 0 });
+  for (const [bundle, chunkSpan, expectedScale, expectedStep] of [
+    [oceanBundle, 64, 8, 1],
+    [span96Bundle, 96, 12, 1],
+  ] as const) {
+    const chunk = bundle.chunks[0]!;
+    const giPath = worldChunkFile(chunk.cx, chunk.cz, 'gi');
+    const decoded = decodeVoxelGiPayload(chunk.giBinBytes, { cx: chunk.cx, cz: chunk.cz });
+    const parsedGi = JSON.parse(chunk.metaJson).voxelGi;
+    assert.equal(validateVoxelGiChunkMeta(chunk.meta.voxelGi!), null);
+    assert.equal(validateVoxelGiChunkMeta(parsedGi), null);
+    assert.deepEqual(
+      [chunk.giBinPath, chunk.meta.giBinPath, chunk.meta.giBrickCount],
+      [giPath, giPath, decoded.length],
+    );
+    assert.equal(chunk.meta.voxelGi!.cellScaleM, expectedScale);
+    assert.equal(parsedGi.cellScaleM, expectedScale);
+    assert.ok(decoded.every((b) => b.cellScaleM === expectedScale));
+    assert.ok(Math.abs(VOXEL_GI_BRICK_CORE * chunk.meta.voxelGi!.cellScaleM - chunkSpan) < 1e-6);
+    assert.ok(Math.abs(VOXEL_GI_BRICK_CORE * parsedGi.cellScaleM - chunkSpan) < 1e-6);
+    assert.equal(JSON.parse(bundle.manifestJson).heightBin.spacing, expectedStep);
+  }
+  assert.ok(validateVoxelGiChunkMeta({ ...c0.meta.voxelGi!, cellScaleM: 0 }));
   const s = encodeVoxelGiPayload(-1, -2, [
     createVoxelGiBrick(-1, 0, -2, 1),
     createVoxelGiBrick(-1, 1, -2, 1),
