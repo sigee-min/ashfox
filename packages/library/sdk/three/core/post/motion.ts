@@ -34,6 +34,49 @@ interface MotionRecord {
   instRows: number;
 }
 
+interface MotionDrawBinding {
+  mesh: THREE.Mesh | null;
+  src: THREE.Material | null;
+  rec: MotionRecord | null;
+  isWater: boolean;
+  usePrev: boolean;
+  surfaceWetness: number;
+  puddleCoverage: number;
+  windTime: number;
+  prevWindTime: number;
+  waveHeight: number;
+  waveTime: number;
+  wavePrevTime: number;
+}
+
+interface IdDrawBinding {
+  mesh: THREE.Mesh | null;
+  src: THREE.Material | null;
+  currBoneTex: THREE.DataTexture | null;
+  id: number;
+  validityAlpha: number;
+  isWater: boolean;
+  windTime: number;
+  waveHeight: number;
+  waveTime: number;
+}
+
+const resolveWaveParams = (
+  src: THREE.Material,
+  isWater: boolean,
+  waveTime: number,
+  prevWaveTime: number,
+  usePrev: boolean,
+): { readonly height: number; readonly time: number; readonly prevTime: number } => {
+  if (!isWater) return { height: 0, time: waveTime, prevTime: usePrev ? prevWaveTime : waveTime };
+  const uniforms = (src as { uniforms?: Record<string, { value?: unknown }> }).uniforms;
+  const rawH = uniforms?.uWaveHeight?.value;
+  const rawT = uniforms?.uTime?.value;
+  const height = typeof rawH === 'number' && Number.isFinite(rawH) ? Math.max(0, rawH) : 0;
+  const time = typeof rawT === 'number' && Number.isFinite(rawT) ? rawT : waveTime;
+  return { height, time, prevTime: usePrev ? prevWaveTime : time };
+};
+
 interface MotionProxyEntry {
   readonly motionMat: THREE.ShaderMaterial;
   readonly idMat: THREE.ShaderMaterial;
@@ -160,31 +203,28 @@ const syncMotionEmissive = (
   }
 };
 
-const syncIdUniforms = (
+const applyIdBinding = (
   u: Record<string, THREE.IUniform>,
-  obj: THREE.Mesh,
-  src: THREE.Material,
-  rec: MotionRecord,
-  poseValid: boolean,
-  effectiveReset: boolean,
-  windTime: number,
-  waveTime: number,
+  b: IdDrawBinding,
   fallbackTex: THREE.DataTexture,
   dummyBoneTex: THREE.DataTexture,
 ): void => {
+  const src = b.src!;
+  const obj = b.mesh!;
   const std = src instanceof THREE.MeshStandardMaterial ? src : undefined;
   const ud = src.userData as { ashfoxFlora?: { windSway?: boolean; swayAmplitude?: number } };
-  u.uWindTime!.value = windTime;
+  u.uWindTime!.value = b.windTime;
   u.uWindAmp!.value = ud.ashfoxFlora?.windSway ? (ud.ashfoxFlora.swayAmplitude ?? 0.08) : 0;
-  u.uWaveTime!.value = waveTime;
-  u.uIsWater!.value = isWorldWaterMesh(obj) ? 1 : 0;
-  u.uBaseObjectId!.value = rec.id;
-  u.uValidityAlpha!.value = poseValid && !effectiveReset ? 1 : 0.5;
+  u.uWaveHeight!.value = b.waveHeight;
+  u.uWaveTime!.value = b.waveTime;
+  u.uIsWater!.value = b.isWater ? 1 : 0;
+  u.uBaseObjectId!.value = b.id;
+  u.uValidityAlpha!.value = b.validityAlpha;
   u.uAlphaTest!.value = std ? std.alphaTest : src.alphaTest;
   u.uHasMap!.value = std?.map ? 1 : 0;
   u.uMap!.value = std?.map ?? fallbackTex;
-  if (obj instanceof THREE.SkinnedMesh && rec.currBoneTex) {
-    u.uCurrBoneTex!.value = rec.currBoneTex;
+  if (obj instanceof THREE.SkinnedMesh && b.currBoneTex) {
+    u.uCurrBoneTex!.value = b.currBoneTex;
     (u.uCurrBindMatrix!.value as THREE.Matrix4).copy(obj.bindMatrix);
     (u.uCurrBindMatrixInv!.value as THREE.Matrix4).copy(obj.bindMatrixInverse);
   } else {
@@ -286,6 +326,10 @@ export class PostMotionPass {
   private readonly frameDynRecs: MotionRecord[] = [];
   private readonly frameDynValid: boolean[] = [];
   private readonly dynValidMap = new Map<THREE.Mesh, boolean>();
+  private readonly motionBindings = new Map<THREE.Object3D, MotionDrawBinding>();
+  private readonly motionBindingPool: MotionDrawBinding[] = [];
+  private readonly idBindings = new Map<THREE.Object3D, IdDrawBinding>();
+  private readonly idBindingPool: IdDrawBinding[] = [];
   private readonly idScene = new THREE.Scene();
   private readonly rigidProxyPool: THREE.Mesh[] = [];
   private readonly instProxyPool: THREE.InstancedMesh[] = [];
@@ -473,6 +517,12 @@ export class PostMotionPass {
     });
     const mTag = `ashfox_obj_motion_v1_${isSkinned}_${isInst}`;
     motionMat.customProgramCacheKey = () => mTag;
+    motionMat.onBeforeRender = (_renderer, _scene, _camera, _geometry, object) => {
+      const binding = this.motionBindings.get(object);
+      if (!binding) return;
+      this.applyMotionBinding(motionMat.uniforms, binding);
+      motionMat.uniformsNeedUpdate = true;
+    };
 
     const idMat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
@@ -501,6 +551,12 @@ export class PostMotionPass {
     });
     const iTag = `ashfox_obj_id_v1_${isSkinned}_${isInst}`;
     idMat.customProgramCacheKey = () => iTag;
+    idMat.onBeforeRender = (_renderer, _scene, _camera, _geometry, object) => {
+      const binding = this.idBindings.get(object);
+      if (!binding) return;
+      applyIdBinding(idMat.uniforms, binding, this.fallbackTex, this.dummyBoneTex);
+      idMat.uniformsNeedUpdate = true;
+    };
     const entry: MotionProxyEntry = { motionMat, idMat };
     this.proxies.set(key, entry);
     return entry;
@@ -514,8 +570,43 @@ export class PostMotionPass {
     return mat;
   }
 
-  private syncMotionUniforms(
-    mat: THREE.ShaderMaterial,
+  private applyMotionBinding(u: Record<string, THREE.IUniform>, b: MotionDrawBinding): void {
+    const mesh = b.mesh!;
+    const src = b.src!;
+    const rec = b.rec!;
+    const std = src instanceof THREE.MeshStandardMaterial ? src : undefined;
+    const ud = src.userData as {
+      ashfoxFlora?: { windSway?: boolean; swayAmplitude?: number };
+      ashfoxReflectMask?: number;
+      ashfoxEmissive?: { intensity?: number; color?: readonly [number, number, number] };
+    };
+    const usePrev = b.usePrev;
+    (u.uPrevModelMatrix!.value as THREE.Matrix4).copy(
+      usePrev ? rec.prevModelMatrix : mesh.matrixWorld,
+    );
+    u.uWindTime!.value = b.windTime;
+    u.uWindPrevTime!.value = usePrev ? b.prevWindTime : b.windTime;
+    u.uWindAmp!.value = ud.ashfoxFlora?.windSway ? (ud.ashfoxFlora.swayAmplitude ?? 0.08) : 0;
+    u.uWaveHeight!.value = b.waveHeight;
+    u.uWaveTime!.value = b.waveTime;
+    u.uWavePrevTime!.value = b.wavePrevTime;
+    u.uIsWater!.value = b.isWater ? 1 : 0;
+    syncMotionMaterial(
+      u,
+      src,
+      std,
+      ud,
+      b.isWater,
+      b.surfaceWetness,
+      b.puddleCoverage,
+      this.fallbackTex,
+    );
+    u.uForceReactive!.value = usePrev ? 0 : 1;
+    syncPoseTextures(u, mesh, rec, usePrev, this.dummyInstTex, this.dummyBoneTex);
+  }
+
+  private recordMotionBinding(
+    slot: number,
     mesh: THREE.Mesh,
     src: THREE.Material,
     rec: MotionRecord,
@@ -528,27 +619,101 @@ export class PostMotionPass {
     prevWaveTime: number,
     resetMotion: boolean,
   ): void {
-    const u = mat.uniforms;
-    const std = src instanceof THREE.MeshStandardMaterial ? src : undefined;
-    const ud = src.userData as {
-      ashfoxFlora?: { windSway?: boolean; swayAmplitude?: number };
-      ashfoxReflectMask?: number;
-      ashfoxEmissive?: { intensity?: number; color?: readonly [number, number, number] };
-    };
     const isWater = isWorldWaterMesh(mesh);
     const usePrev = poseValid && !resetMotion;
-    (u.uPrevModelMatrix!.value as THREE.Matrix4).copy(
-      usePrev ? rec.prevModelMatrix : mesh.matrixWorld,
-    );
-    u.uWindTime!.value = windTime;
-    u.uWindPrevTime!.value = usePrev ? prevWindTime : windTime;
-    u.uWindAmp!.value = ud.ashfoxFlora?.windSway ? (ud.ashfoxFlora.swayAmplitude ?? 0.08) : 0;
-    u.uWaveTime!.value = waveTime;
-    u.uWavePrevTime!.value = usePrev ? prevWaveTime : waveTime;
-    u.uIsWater!.value = isWater ? 1 : 0;
-    syncMotionMaterial(u, src, std, ud, isWater, surfaceWetness, puddleCoverage, this.fallbackTex);
-    u.uForceReactive!.value = usePrev ? 0 : 1;
-    syncPoseTextures(u, mesh, rec, usePrev, this.dummyInstTex, this.dummyBoneTex);
+    const wave = resolveWaveParams(src, isWater, waveTime, prevWaveTime, usePrev);
+    let b = this.motionBindingPool[slot];
+    if (!b) {
+      b = {
+        mesh,
+        src,
+        rec,
+        isWater,
+        usePrev,
+        surfaceWetness,
+        puddleCoverage,
+        windTime,
+        prevWindTime,
+        waveHeight: wave.height,
+        waveTime: wave.time,
+        wavePrevTime: wave.prevTime,
+      };
+      this.motionBindingPool.push(b);
+    } else {
+      b.mesh = mesh;
+      b.src = src;
+      b.rec = rec;
+      b.isWater = isWater;
+      b.usePrev = usePrev;
+      b.surfaceWetness = surfaceWetness;
+      b.puddleCoverage = puddleCoverage;
+      b.windTime = windTime;
+      b.prevWindTime = prevWindTime;
+      b.waveHeight = wave.height;
+      b.waveTime = wave.time;
+      b.wavePrevTime = wave.prevTime;
+    }
+    this.motionBindings.set(mesh, b);
+  }
+
+  private recordIdBinding(
+    slot: number,
+    proxy: THREE.Mesh,
+    mesh: THREE.Mesh,
+    src: THREE.Material,
+    rec: MotionRecord,
+    poseValid: boolean,
+    effectiveReset: boolean,
+    windTime: number,
+    waveTime: number,
+  ): void {
+    const isWater = isWorldWaterMesh(mesh);
+    const wave = resolveWaveParams(src, isWater, waveTime, waveTime, false);
+    const validityAlpha = poseValid && !effectiveReset ? 1 : 0.5;
+    let b = this.idBindingPool[slot];
+    if (!b) {
+      b = {
+        mesh,
+        src,
+        currBoneTex: rec.currBoneTex,
+        id: rec.id,
+        validityAlpha,
+        isWater,
+        windTime,
+        waveHeight: wave.height,
+        waveTime: wave.time,
+      };
+      this.idBindingPool.push(b);
+    } else {
+      b.mesh = mesh;
+      b.src = src;
+      b.currBoneTex = rec.currBoneTex;
+      b.id = rec.id;
+      b.validityAlpha = validityAlpha;
+      b.isWater = isWater;
+      b.windTime = windTime;
+      b.waveHeight = wave.height;
+      b.waveTime = wave.time;
+    }
+    this.idBindings.set(proxy, b);
+  }
+
+  private clearMotionBindings(): void {
+    for (const b of this.motionBindings.values()) {
+      b.mesh = null;
+      b.src = null;
+      b.rec = null;
+    }
+    this.motionBindings.clear();
+  }
+
+  private clearIdBindings(): void {
+    for (const b of this.idBindings.values()) {
+      b.mesh = null;
+      b.src = null;
+      b.currBoneTex = null;
+    }
+    this.idBindings.clear();
   }
 
   private evaluateRecord(mesh: THREE.Mesh, rec: MotionRecord, resetMotion: boolean): boolean {
@@ -663,6 +828,8 @@ export class PostMotionPass {
     const effectiveReset = resetMotion || this.pendingReset || !this.hasPrevFrame;
 
     let drawn = 0;
+    let bindIdx = 0;
+    this.clearMotionBindings();
     try {
       this.suppressCallbacksAndSwap(scene, (mesh, src) => {
         const rec = this.getOrCreateRecord(mesh);
@@ -674,8 +841,8 @@ export class PostMotionPass {
         this.frameDynRecs.push(rec);
         this.frameDynValid.push(poseValid);
         const proxy = this.getOrCreateProxy(mesh, src);
-        this.syncMotionUniforms(
-          proxy.motionMat,
+        this.recordMotionBinding(
+          bindIdx,
           mesh,
           src,
           rec,
@@ -688,6 +855,7 @@ export class PostMotionPass {
           prevWaveTime,
           effectiveReset,
         );
+        bindIdx += 1;
         return proxy.motionMat;
       });
       drawn = this.swappedMeshes.length;
@@ -709,6 +877,7 @@ export class PostMotionPass {
         }
       }
     } finally {
+      this.clearMotionBindings();
       this.restoreSwaps();
     }
     // Prune stale dynamic records not seen for > 120 frames (e.g. unloaded LOD1 chunks).
@@ -795,7 +964,8 @@ export class PostMotionPass {
       this.dynValidMap.set(this.frameDynMeshes[i]!, this.frameDynValid[i]!);
     }
 
-    let [rigidIdx, instIdx, skinIdx] = [0, 0, 0];
+    let [rigidIdx, instIdx, skinIdx, bindIdx] = [0, 0, 0, 0];
+    this.clearIdBindings();
     const children = this.idScene.children;
     children.length = 0;
     const visit = (obj: THREE.Object3D): void => {
@@ -808,8 +978,13 @@ export class PostMotionPass {
             ? this.dynValidMap.get(obj)!
             : this.evaluateRecord(obj, rec, effectiveReset);
           const proxyMat = this.getOrCreateProxy(obj, src).idMat;
-          syncIdUniforms(
-            proxyMat.uniforms,
+          const acquired = this.acquireIdProxy(obj, proxyMat, rigidIdx, instIdx, skinIdx);
+          rigidIdx = acquired.rigidIdx;
+          instIdx = acquired.instIdx;
+          skinIdx = acquired.skinIdx;
+          this.recordIdBinding(
+            bindIdx,
+            acquired.proxy,
             obj,
             src,
             rec,
@@ -817,13 +992,8 @@ export class PostMotionPass {
             effectiveReset,
             windTime,
             waveTime,
-            this.fallbackTex,
-            this.dummyBoneTex,
           );
-          const acquired = this.acquireIdProxy(obj, proxyMat, rigidIdx, instIdx, skinIdx);
-          rigidIdx = acquired.rigidIdx;
-          instIdx = acquired.instIdx;
-          skinIdx = acquired.skinIdx;
+          bindIdx += 1;
           children.push(acquired.proxy);
         }
       }
@@ -848,6 +1018,7 @@ export class PostMotionPass {
         this.idScene,
       );
     } finally {
+      this.clearIdBindings();
       children.length = 0;
     }
   }
@@ -922,6 +1093,9 @@ export class PostMotionPass {
     this.dummyInstTex.dispose();
     this.resolveMat.dispose();
     this.copyMat.dispose();
+    this.clearMotionBindings();
+    this.clearIdBindings();
+    this.motionBindingPool.length = this.idBindingPool.length = 0;
     this.rigidProxyPool.length = this.instProxyPool.length = this.skinProxyPool.length = 0;
     this.idScene.children.length = 0;
   }
