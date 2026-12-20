@@ -1619,24 +1619,21 @@ void main() {
     vec3 shaped = c * (1.0 + 0.16 * smoothstep(0.06, 0.58, preLum));
     vec3 over = max(shaped - vec3(0.76), vec3(0.0));
     c = min(shaped, vec3(0.76)) + 0.24 * (over / (over + vec3(0.24)));
-    // Single luminance-dependent grade: shadow fade toward charcoal, warm midtones,
-    // and gentle bright-shoulder neutralization driven strictly by look uniforms.
+    // Single luminance-dependent grade: fade scene chroma toward charcoal in shadows and
+    // gently neutralize bright shoulders, then apply authored cool/warm split-tone tint.
     float lum = ashfoxPostLuma(c);
     float shadowMask = 1.0 - smoothstep(0.015, 0.20, lum);
     float hiMask = smoothstep(0.50, 0.94, lum);
     float hiFade = clamp(uGradeHighlightFade, 0.0, 1.0);
     float shFade = clamp(uGradeShadowFade, 0.0, 1.0);
-    vec3 tintMul = mix(
-      vec3(1.0),
-      mix(uGradeCool, uGradeWarm, smoothstep(0.18, 0.62, lum)),
-      0.45 * (1.0 - hiMask * hiFade)
-    );
-    c = max(c * tintMul, vec3(0.0));
-    float tintedLum = ashfoxPostLuma(c);
-    float sat = clamp(uGradeSaturation, 0.0, 2.0);
+    float baseSat = clamp(uGradeSaturation, 0.0, 2.0);
+    float sat = baseSat;
     sat *= mix(1.0, 1.0 - shFade * 0.85, shadowMask);
     sat *= mix(1.0, 1.0 - hiFade * 0.78, hiMask);
-    c = max(mix(vec3(tintedLum), c, sat), vec3(0.0));
+    c = max(mix(vec3(lum), c, sat), vec3(0.0));
+    vec3 rawTint = mix(uGradeCool, uGradeWarm, smoothstep(0.18, 0.62, lum));
+    float tintStrength = 0.45 * clamp(baseSat, 0.0, 1.0) * (1.0 - hiMask * hiFade * 0.5);
+    c = max(c * mix(vec3(1.0), rawTint, tintStrength), vec3(0.0));
     float vigR2 = dot(vUv * 2.0 - 1.0, vUv * 2.0 - 1.0);
     float vig = 1.0 - clamp(uVignetteStrength, 0.0, 0.5) * smoothstep(0.48, 1.6, vigR2);
     lin = clamp(c * vig, vec3(0.0), vec3(1.0));

@@ -1,13 +1,27 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { POST_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/post';
+import {
+  DEFAULT_POST_FILM_GRADE,
+  POST_QUALITY_TIERS,
+} from '../../../../packages/library/sdk/spec/post';
+import { computeGradeTint } from '../../../../packages/library/sdk/three/core/worldAtmoMath';
 import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
 
 const read = (p: string) => fs.readFileSync(path.resolve(__dirname, '../../../..', p), 'utf8');
 const postGlsl = read('packages/library/sdk/three/adapters/v185/shaders/post.glsl');
 const pomGlsl = read('packages/library/sdk/three/adapters/v185/shaders/worldPom.glsl');
+const moody = read('packages/library/std/core/look/presets.ashfox').split('OvercastMoody')[1]!;
+const tintOf = (k: string) => {
+  const h = moody.match(new RegExp(`${k} = #([0-9a-f]{6})`))![1]!;
+  const out = { x: 1, y: 1, z: 1 };
+  computeGradeTint(
+    [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)) as [number, number, number],
+    out,
+  );
+  return [out.x, out.y, out.z];
+};
 
 // Hard-cut invariants: deleted tone-curve/bloom hacks, wet GGX AA helper, and tier bloom specs.
 assert.ok(!postGlsl.includes('toeLift') && !postGlsl.includes('shadowToe'), 'old film hacks');
@@ -26,7 +40,7 @@ for (const t of ['ultra', 'high', 'balanced', 'mobile'] as const) {
 const BROWSER_PROBE = `
 import * as THREE from 'three';
 ${THREE_TEST_PRELUDE}
-export async function run(p: { postGlsl: string; pomGlsl: string }) {
+export async function run(p: { postGlsl: string; pomGlsl: string; warm: number[]; cool: number[]; grade: typeof DEFAULT_POST_FILM_GRADE }) {
   const r = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
   r.setSize(4, 1); failOnShaderError(r);
   const gl = r.getContext(), buf = new Float32Array(4), trash: THREE.Texture[] = [];
@@ -58,6 +72,8 @@ export async function run(p: { postGlsl: string; pomGlsl: string }) {
     uExposureMul: { value: 1 }, uBloomIntensity: { value: 0.82 }, uIndirectShare: { value: 0.9 }, uVignetteStrength: { value: 0 },
     uUseGtao: { value: 1 }, uUseSsr: { value: 0 }, uUseBloom: { value: 1 }, uUseAgx: { value: 1 }, uUseTaa: { value: 0 },
     uUseAutoExposure: { value: 0 }, uUseShafts: { value: 0 }, uDebugView: { value: 0 },
+    uGradeWarm: { value: new THREE.Vector3(...p.warm) }, uGradeCool: { value: new THREE.Vector3(...p.cool) },
+    uGradeSaturation: { value: p.grade.saturation }, uGradeShadowFade: { value: p.grade.shadowFade }, uGradeHighlightFade: { value: p.grade.highlightFade },
   });
   const compCases: [number | number[], number[], number, number][] = [[0,[0,0,0],1,1],[0.03,[0,0,0],1,1],[0.18,[0,0,0],1,1],[2,[0,0,0],1,1],[4,[0,0,0],1,1],[16,[0,0,0],1,1],[[0.4,0.2,0.05],[0.2,0.1,0.02],1.1,1],[[0.4,0.2,0.05],[0.2,0.1,0.02],1.1,1],[0.2,[0,0,0],1,0],[0.2,[0,0,0],2,0]];
   const comp = compCases.map(([rgb, bl, ev, agx]) => {
@@ -79,7 +95,13 @@ export async function run(p: { postGlsl: string; pomGlsl: string }) {
 registerTest(
   runBrowserModule<{ comp: number[][]; bloom: number[][]; aa: number[]; glErr: number }>(
     BROWSER_PROBE,
-    { postGlsl, pomGlsl },
+    {
+      postGlsl,
+      pomGlsl,
+      warm: tintOf('grade_warm'),
+      cool: tintOf('grade_cool'),
+      grade: DEFAULT_POST_FILM_GRADE,
+    },
   ).then(({ comp, bloom: [bL, bW, bS], aa, glErr }) => {
     const [z, sh, , hi, , , detA, detB, lin1, lin2] = comp;
     assert.equal(glErr, 0, 'WebGL2 film response probe error');

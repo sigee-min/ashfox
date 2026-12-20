@@ -21,6 +21,7 @@ import {
 import type { ThreeCsm } from '../adapter';
 import type { PostUniformValue } from '../postGbuffer';
 import type { Phase2ProducerBundle } from '../temporalCamera/frame/contracts';
+import { computeGradeTint } from '../worldAtmoMath';
 
 export interface PostRenderOptions {
   readonly exposureEv?: number;
@@ -167,12 +168,12 @@ export const bindFilmGradeUniforms = (
 ): void => {
   const warm = grade?.warmRgb;
   const cool = grade?.coolRgb;
-  const warmU = cu.uGradeWarm!.value as THREE.Color;
-  const coolU = cu.uGradeCool!.value as THREE.Color;
-  if (warm) warmU.setRGB(warm[0] / 255, warm[1] / 255, warm[2] / 255).convertSRGBToLinear();
-  else warmU.setRGB(1, 1, 1);
-  if (cool) coolU.setRGB(cool[0] / 255, cool[1] / 255, cool[2] / 255).convertSRGBToLinear();
-  else coolU.setRGB(1, 1, 1);
+  const warmU = cu.uGradeWarm!.value as THREE.Vector3;
+  const coolU = cu.uGradeCool!.value as THREE.Vector3;
+  if (warm) computeGradeTint(warm, warmU);
+  else warmU.set(1, 1, 1);
+  if (cool) computeGradeTint(cool, coolU);
+  else coolU.set(1, 1, 1);
   cu.uGradeSaturation!.value = grade?.saturation ?? DEFAULT_POST_FILM_GRADE.saturation;
   cu.uGradeShadowFade!.value = grade?.shadowFade ?? DEFAULT_POST_FILM_GRADE.shadowFade;
   cu.uGradeHighlightFade!.value = grade?.highlightFade ?? DEFAULT_POST_FILM_GRADE.highlightFade;
@@ -339,8 +340,8 @@ export function createPostPassMaterials(
         uBloomIntensity: 0.5,
         uIndirectShare: 0.85,
         uVignetteStrength: 0,
-        uGradeWarm: new THREE.Color(1, 1, 1),
-        uGradeCool: new THREE.Color(1, 1, 1),
+        uGradeWarm: new THREE.Vector3(1, 1, 1),
+        uGradeCool: new THREE.Vector3(1, 1, 1),
         uGradeSaturation: DEFAULT_POST_FILM_GRADE.saturation,
         uGradeShadowFade: DEFAULT_POST_FILM_GRADE.shadowFade,
         uGradeHighlightFade: DEFAULT_POST_FILM_GRADE.highlightFade,

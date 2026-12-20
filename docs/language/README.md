@@ -455,7 +455,7 @@ Building audio
 
 ### `camera_preset`
 
-View settings
+View
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -697,7 +697,7 @@ Species leaf cluster maps
 
 ### `look_preset`
 
-Look settings
+Look
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1472,7 +1472,7 @@ Wall fixtures
 
 ### `water_preset`
 
-Water settings
+Water
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
