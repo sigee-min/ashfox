@@ -468,6 +468,37 @@ const blockRecipes = loadRecipes('packages/library/std/structure/surface/blocks.
   const timberOnly = bakeSurfaceTexture({ ...timber, layers: [timber.layers[0]!] }, 64);
   assert.notDeepEqual(timberWith.height, timberOnly.height, 'secondary fbm height');
   assert.notDeepEqual(timberWith.rgba, timberOnly.rgba, 'secondary fbm rgba');
+  // #3185: mineral branch preserves weighted secondary fbm/blotch residuals.
+  for (const k of ['fbm', 'blotch'] as const) {
+    const sec = { ...fbmLayer, kernel: k, scale: 17, amount: 0.4 };
+    const zero = { ...sec, amount: 0 };
+    const two = [halfFbm, sec];
+    const baked = bake(two);
+    const dRgba = baked.rgba.reduce((m, v, i) => Math.max(m, Math.abs(v - positive.rgba[i]!)), 0);
+    const dH = baked.height.reduce((m, v, i) => Math.max(m, Math.abs(v - positive.height[i]!)), 0);
+    assert.ok(dRgba > 0 && dH > 0, `${k} delta rgba=${dRgba} h=${dH}`);
+    assert.deepEqual(bake(two), baked, `${k} deterministic`);
+    assert.deepEqual(bake([zero, halfFbm]), positive, `${k} zero before`);
+    assert.deepEqual(bake([halfFbm, zero]), positive, `${k} zero after`);
+    assert.deepEqual(
+      bake([
+        { ...halfFbm, amount: 0.25 },
+        { ...sec, amount: 0.2 },
+      ]),
+      baked,
+      `${k} weight normalization`,
+    );
+    const samp = surfaceSampler({ ...recipe, layers: two });
+    for (let i = 0; i < 64; i += 8) {
+      const t = (i + 0.5) / 64;
+      assert.ok(Math.abs(samp(0, t).height - samp(1, t).height) < 1e-6, `${k} u seam`);
+      assert.ok(Math.abs(samp(t, 0).height - samp(t, 1).height) < 1e-6, `${k} v seam`);
+    }
+  }
+  const tieA = [halfFbm, { ...fbmLayer, scale: 17, amount: 0.5 }];
+  const tieB = [{ ...fbmLayer, scale: 17, amount: 0.5 }, halfFbm];
+  assert.deepEqual(bake(tieA), bake(tieA), 'mineral tie deterministic');
+  assert.notDeepEqual(bake(tieA), bake(tieB), 'mineral tie selects first primary');
 }
 
 // grass_side_texture at 128 px and 64 px: zero dirt above lip, wavy lower edge, dirt continuity, horizontal seam.
