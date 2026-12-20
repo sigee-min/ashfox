@@ -70,22 +70,28 @@ const isBarkVoxel = (state: EvalState, gx: number, gy: number, gz: number): bool
   return v > 0 && state.states[v]!.descriptor.bark;
 };
 
-const writeWoodVoxel = (
+const tryEnterWoodVoxel = (
   state: EvalState,
   gx: number,
   gy: number,
   gz: number,
   idx: number,
-): void => {
+): boolean => {
   const [w, h, d] = state.size;
-  if (gx < 0 || gx >= w || gy < 0 || gy >= h || gz < 0 || gz >= d) return;
+  if (gx < 0 || gx >= w || gy < 0 || gy >= h || gz < 0 || gz >= d) return false;
   const cell = (gy * d + gz) * w + gx;
-  if (state.carvedAir[cell] || state.protectedAir[cell]) return;
+  if (state.carvedAir[cell] || state.protectedAir[cell]) return false;
   const existing = state.voxels[cell]!;
-  // Wood priority: bark overwrites leaves and air, never authored non-leaf solids.
-  if (existing > 0 && !state.states[existing]!.descriptor.foliage) return;
+  if (existing > 0) {
+    const desc = state.states[existing]!.descriptor;
+    // Existing bark is already face-connected wood; preserve it and allow continuing through it.
+    if (desc.bark) return true;
+    // Wood priority: bark overwrites leaves and air, never authored non-leaf solids.
+    if (!desc.foliage) return false;
+  }
   state.voxels[cell] = idx;
   state.customTags[cell] = null;
+  return true;
 };
 
 /**
@@ -136,32 +142,63 @@ const findNearestBarkAnchor = (
   return best;
 };
 
+interface TwigWalkResult {
+  readonly pos: Vec3Tuple;
+  readonly reached: boolean;
+}
+
+const tryStepAxis = (
+  state: EvalState,
+  cur: readonly [number, number, number],
+  target: readonly [number, number, number],
+  stateIdx: number,
+): readonly [number, number, number] | null => {
+  const dx = target[0] - cur[0];
+  const dy = target[1] - cur[1];
+  const dz = target[2] - cur[2];
+  const candidates: [number, number, number, number][] = [];
+  if (dx !== 0) candidates.push([Math.abs(dx), cur[0] + Math.sign(dx), cur[1], cur[2]]);
+  if (dz !== 0) candidates.push([Math.abs(dz), cur[0], cur[1], cur[2] + Math.sign(dz)]);
+  if (dy !== 0) candidates.push([Math.abs(dy), cur[0], cur[1] + Math.sign(dy), cur[2]]);
+  candidates.sort((a, b) => b[0] - a[0]);
+  for (const [, nx, ny, nz] of candidates) {
+    if (tryEnterWoodVoxel(state, nx, ny, nz, stateIdx)) return [nx, ny, nz];
+  }
+  return null;
+};
+
 const rasterizeTaperedTwig = (
   state: EvalState,
   from: Vec3Tuple,
   to: Vec3Tuple,
   barkState: BlockState,
-): void => {
+): TwigWalkResult => {
+  let cur: readonly [number, number, number] = [
+    Math.round(from[0]),
+    Math.round(from[1]),
+    Math.round(from[2]),
+  ];
+  if (!isBarkVoxel(state, cur[0], cur[1], cur[2])) return { pos: cur, reached: false };
   const isBark = resolveGridState(state.catalog.blocks, barkState).descriptor.bark;
   const axis = axisOf(from, to);
   const nextState = isBark && !barkState.axis ? { ...barkState, axis } : barkState;
   const stateIdx = internGridState(state.catalog.blocks, state.states, state.stateToIdx, nextState);
   const len = dist3(from, to);
   const steps = Math.max(1, Math.ceil(len * 2));
-  let [prevX, prevY, prevZ] = [Math.round(from[0]), Math.round(from[1]), Math.round(from[2])];
   for (let i = 1; i <= steps; i += 1) {
     const t = i / steps;
-    const gx = Math.round(from[0] + (to[0] - from[0]) * t);
-    const gy = Math.round(from[1] + (to[1] - from[1]) * t);
-    const gz = Math.round(from[2] + (to[2] - from[2]) * t);
-    // Keep 6-connected steps on diagonal runs so the woody skeleton never disconnects.
-    if (Math.abs(gx - prevX) + Math.abs(gy - prevY) + Math.abs(gz - prevZ) > 1) {
-      if (gx !== prevX) writeWoodVoxel(state, gx, prevY, prevZ, stateIdx);
-      if (gz !== prevZ) writeWoodVoxel(state, gx, prevY, gz, stateIdx);
+    const target: readonly [number, number, number] = [
+      Math.round(from[0] + (to[0] - from[0]) * t),
+      Math.round(from[1] + (to[1] - from[1]) * t),
+      Math.round(from[2] + (to[2] - from[2]) * t),
+    ];
+    while (cur[0] !== target[0] || cur[1] !== target[1] || cur[2] !== target[2]) {
+      const next = tryStepAxis(state, cur, target, stateIdx);
+      if (!next) return { pos: cur, reached: false };
+      cur = next;
     }
-    writeWoodVoxel(state, gx, gy, gz, stateIdx);
-    [prevX, prevY, prevZ] = [gx, gy, gz];
   }
+  return { pos: cur, reached: true };
 };
 
 interface GrownClusterNode {
@@ -196,16 +233,23 @@ export const growCrownSkeletonAndNodes = (
   const coreClamped = clampPoint(state.size, [center[0], clampY(center[1]), center[2]]);
   const saltBase = Math.round(center[0] * 17 + center[1] * 31 + center[2] * 53);
   const shouldGrowTrunkToCore = dist3(anchor.pos, coreClamped) >= 1.1;
-  const coreStemTip = shouldGrowTrunkToCore
-    ? ([
-        anchor.pos[0] + (coreClamped[0] - anchor.pos[0]) * 0.72,
-        clampY(anchor.pos[1] + (coreClamped[1] - anchor.pos[1]) * 0.72),
-        anchor.pos[2] + (coreClamped[2] - anchor.pos[2]) * 0.72,
-      ] as Vec3Tuple)
-    : anchor.pos;
-  if (shouldGrowTrunkToCore && isInsideGrid(state.size, coreStemTip)) {
-    rasterizeTaperedTwig(state, anchor.pos, coreStemTip, anchor.barkState);
+  let coreStemTip: Vec3Tuple = anchor.pos;
+  let coreReached = true;
+  if (shouldGrowTrunkToCore) {
+    const coreTarget: Vec3Tuple = [
+      anchor.pos[0] + (coreClamped[0] - anchor.pos[0]) * 0.72,
+      clampY(anchor.pos[1] + (coreClamped[1] - anchor.pos[1]) * 0.72),
+      anchor.pos[2] + (coreClamped[2] - anchor.pos[2]) * 0.72,
+    ];
+    if (isInsideGrid(state.size, coreTarget)) {
+      const trunkWalk = rasterizeTaperedTwig(state, anchor.pos, coreTarget, anchor.barkState);
+      coreStemTip = trunkWalk.pos;
+      coreReached = trunkWalk.reached;
+    } else {
+      coreReached = false;
+    }
   }
+  if (!coreReached) return nodes;
 
   // Secondary & tertiary radial twigs fanning inside the species ellipsoid volume.
   const branchCount = Math.min(
@@ -236,7 +280,8 @@ export const growCrownSkeletonAndNodes = (
         clampY(coreStemTip[1] + (tip[1] - coreStemTip[1]) * 0.72),
         coreStemTip[2] + (tip[2] - coreStemTip[2]) * 0.72,
       ];
-      rasterizeTaperedTwig(state, coreStemTip, twigMid, anchor.barkState);
+      const twigWalk = rasterizeTaperedTwig(state, coreStemTip, twigMid, anchor.barkState);
+      if (!twigWalk.reached) continue;
     }
     const lobeScale = 0.88 + hashUnit(state.seed, saltBase + i, 41, 0x7f7) * 0.24;
     nodes.push({

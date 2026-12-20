@@ -258,15 +258,19 @@ export const rasterizeLimbIntoVoxels = (
 
 const keepLobeCell = (
   q: number,
+  coreQ: number,
   density: number,
+  hollow: number,
   gx: number,
   gy: number,
   gz: number,
   seed: number,
 ): boolean => {
   if (q > 1.28) return false;
-  if (q <= 0.85) return true;
+  const openCore = hollow > 0 && coreQ < 0.36;
+  if (q <= 0.85 && !openCore) return true;
   const roll = (worldBlockHash(gx, gy, gz, seed ^ 0x17) % 100) / 100;
+  if (openCore) return roll >= hollow * 0.5;
   return q > 1.05 ? roll < density * 0.52 : roll < Math.max(density, 0.88);
 };
 
@@ -326,9 +330,9 @@ const stampCanopyDroop = (
 /**
  * Deterministically rasterizes a `canopy` op directly into `state.voxels` using species leaf
  * states. Grows a connected tapered secondary/tertiary woody skeleton from real authored bark
- * limbs, then expands solidly filled radial leaf clusters around branch nodes (no hollow shell
- * cavities or flat-clipped tops). Outer feather cells (`q > 1.05`) attach only to an existing
- * 6-neighbor to prevent floating specks.
+ * limbs, then expands radial leaf clusters around branch nodes while honoring `hollow` for
+ * deterministic interior openness (`hollow = 0` keeps dense default crowns). Outer feather cells
+ * (`q > 1.05`) attach only to an existing 6-neighbor to prevent floating specks.
  */
 export const rasterizeCanopyIntoVoxels = (
   state: EvalState,
@@ -336,7 +340,7 @@ export const rasterizeCanopyIntoVoxels = (
   extent: Vec3Tuple,
   blockState: BlockState,
   density: number,
-  _hollow: number,
+  hollow: number,
   droopM: number,
 ): void => {
   const [w, h, d] = state.size;
@@ -360,15 +364,20 @@ export const rasterizeCanopyIntoVoxels = (
   const lowest = new Map<number, readonly [number, number, number]>();
   const deferredFeather: (readonly [number, number, number, number])[] = [];
   for (let gy = y0; gy <= y1; gy += 1) {
+    const dy = (gy - cy) / ryS;
     for (let gz = z0; gz <= z1; gz += 1) {
+      const dz = (gz - cz) / rzS;
+      const yz2 = dy * dy + dz * dz;
       const base = (gy * d + gz) * w;
       for (let gx = x0; gx <= x1; gx += 1) {
         const index = base + gx;
         if (state.voxels[index]! > 0 || state.carvedAir[index] || state.protectedAir[index]) {
           continue;
         }
+        const dx = (gx - cx) / rxS;
+        const coreQ = dx * dx + yz2;
         const q = evalClusterOccupancy(gx, gy, gz, nodes);
-        if (!keepLobeCell(q, density, gx, gy, gz, state.seed)) continue;
+        if (!keepLobeCell(q, coreQ, density, hollow, gx, gy, gz, state.seed)) continue;
         if (q > 1.05) {
           deferredFeather.push([gx, gy, gz, index]);
           continue;

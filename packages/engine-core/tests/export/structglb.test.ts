@@ -14,6 +14,11 @@ import {
   type StructureProduct,
 } from '../../src/index';
 import { exportNonWorldDirectoryWorkspace } from '../../src/export/directoryCore';
+import { createEvalState } from '../../src/compiler/structure/ops/evalState';
+import {
+  rasterizeCanopyIntoVoxels,
+  rasterizeLimbIntoVoxels,
+} from '../../src/compiler/structure/ops/treeVoxelWriter';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import { canonicalTextureBytes } from '../../src/export/bundle';
@@ -352,6 +357,86 @@ structure mini_oak {
       'tree bark normals flat at normalStrength=0',
     );
     assert.equal(isFlatNormal(barkDef.normal.rgba), false, 'default tree bark normals not flat');
+
+    // Canopy hollow (0 vs 95 + determinism repeat) and connected bark growth across barriers.
+    const canopySrc = (h: number) =>
+      `ashfox 1\nstructure c { size = (17b, 17b, 17b); seed = 7; palette { l = oak_leaves; } canopy { at = (8b, 8b, 8b); radii = (5, 5, 5); block = l; density = 82; hollow = ${h}; droop = 0; } }`;
+    const runCanopy = (h: number) =>
+      compileStructureUnits(
+        testStructureCatalog,
+        'c.ashfox',
+        new Map([['c.ashfox', parseStructureSource(canopySrc(h), 'c.ashfox')]]),
+        {},
+        relativePosix,
+      ).grid;
+    const [g0, g95a, g95b] = [runCanopy(0), runCanopy(95), runCanopy(95)];
+    assert.deepEqual(g95b.voxels, g95a.voxels, 'hollow=95 must be deterministic');
+    let [core0, core95] = [0, 0];
+    for (let i = 0; i < 4913; i += 1) {
+      const f0 = g0.voxels[i]! > 0 && g0.states[g0.voxels[i]!]!.descriptor.foliage;
+      const f95 = g95a.voxels[i]! > 0 && g95a.states[g95a.voxels[i]!]!.descriptor.foliage;
+      const d2 =
+        ((i % 17) - 8) ** 2 + (Math.floor(i / 289) - 8) ** 2 + ((Math.floor(i / 17) % 17) - 8) ** 2;
+      if (d2 < 9) [core0, core95] = [core0 + Number(f0), core95 + Number(f95)];
+      else assert.equal(f95, f0, `hollow outer voxel ${i}`);
+    }
+    assert.ok(core95 < core0, `hollow=95 must open interior (${core95} vs ${core0})`);
+    const barkUnit = {
+      kind: 'structure' as const,
+      id: 'b',
+      imports: [],
+      outputs: [],
+      previews: [],
+      traits: units.get('keep.ashfox')!.traits,
+      params: {},
+      density: units.get('keep.ashfox')!.density,
+      seed: 7,
+      size: [17, 17, 17] as const,
+      dataVersion: 1,
+      palette: {},
+      prefabs: [],
+      ops: [],
+    };
+    const dirs6 = [1, -1, 17, -17, 289, -289] as const;
+    for (const [id, barrier, from, to, r, at, growX6] of [
+      ['carvedAir', 'carvedAir', [3, 7, 8], [3, 8, 8], 1, [8, 8, 8], false],
+      ['protectedAir', 'protectedAir', [3, 7, 8], [3, 8, 8], 1, [8, 8, 8], false],
+      ['diagonal', null, [3, 6, 6], [5, 8, 8], 1.6, [8, 11, 11], true],
+      ['unobstructed', null, [3, 7, 8], [3, 8, 8], 1, [8, 8, 8], true],
+    ] as const) {
+      const st = createEvalState(
+        testStructureCatalog,
+        'b.ashfox',
+        new Map([['b.ashfox', barkUnit]]),
+        relativePosix,
+      );
+      if (barrier) for (let i = 5; i < 4913; i += 17) st[barrier][i] = 1;
+      rasterizeLimbIntoVoxels(st, from, to, undefined, r, r, { block: 'oak_log' }, 0);
+      rasterizeCanopyIntoVoxels(st, at, [4, 4, 4], { block: 'oak_leaves' }, 0.82, 0, 0);
+      const isBark = (i: number) => st.voxels[i]! > 0 && st.states[st.voxels[i]!]!.descriptor.bark;
+      const seedIdx = (from[1] * 17 + from[2]) * 17 + from[0];
+      const seen = new Set([seedIdx]);
+      for (const q = [seedIdx]; q.length > 0;) {
+        const c = q.pop()!;
+        for (const s of dirs6) {
+          const ni = c + s;
+          if (ni < 0 || ni >= 4913 || (Math.abs(s) === 1 && Math.abs((ni % 17) - (c % 17)) !== 1))
+            continue;
+          if (Math.abs(s) === 17 && Math.floor(ni / 289) !== Math.floor(c / 289)) continue;
+          if (!seen.has(ni) && isBark(ni)) {
+            seen.add(ni);
+            q.push(ni);
+          }
+        }
+      }
+      let [barkCount, hasX6] = [0, false];
+      for (let i = 0; i < 4913; i += 1) {
+        if (barrier && st[barrier][i]) assert.equal(st.voxels[i], -1, `${id}: intact`);
+        if (isBark(i)) [barkCount, hasX6] = [barkCount + 1, hasX6 || i % 17 >= 6];
+      }
+      assert.equal(seen.size, barkCount, `${id}: all bark 6-connected`);
+      assert.equal(hasX6, growX6, `${id}: x>=6 bark growth`);
+    }
 
     // Independent single-field sensitivity table (including groundContrastMax on grass_block).
     const fieldCases: readonly {
