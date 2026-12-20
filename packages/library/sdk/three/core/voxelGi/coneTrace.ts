@@ -21,6 +21,7 @@ import {
 import coneTraceGlsl from '../../adapters/v185/shaders/voxelGi/coneTrace.glsl';
 import { withRenderState } from '../adapter';
 import { parseGlslSections } from '../glslSections';
+import type { VoxelGiFormatSupport } from './radianceVolume';
 import type { VoxelGiVolumeResidency } from './volumeUpload';
 
 const CONE_TRACE_MAX_BRICKS = VOXEL_GI_ATLAS_COLS * VOXEL_GI_ATLAS_COLS;
@@ -101,8 +102,12 @@ export class VoxelGiConeTracePass {
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
     private readonly residency: VoxelGiVolumeResidency,
-    isHalfFloat: boolean,
+    format: Pick<
+      VoxelGiFormatSupport,
+      'isHalfFloat' | 'radianceEncodeScale' | 'radianceDecodeScale'
+    >,
   ) {
+    const { isHalfFloat, radianceEncodeScale, radianceDecodeScale } = format;
     this.radPing = [
       make3DTarget(VOXEL_GI_VOL_WIDTH, VOXEL_GI_VOL_HEIGHT, VOXEL_GI_VOL_DEPTH, isHalfFloat),
       make3DTarget(VOXEL_GI_VOL_WIDTH, VOXEL_GI_VOL_HEIGHT, VOXEL_GI_VOL_DEPTH, isHalfFloat),
@@ -123,14 +128,13 @@ export class VoxelGiConeTracePass {
     this.quadGeo = new THREE.PlaneGeometry(2, 2);
     this.orthoCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
-    const radScale = isHalfFloat ? 1 : 1 / VOXEL_GI_MAX_RADIANCE;
     this.mipMat = makeQuadMat(SHADERS.mipReduceFrag!, {
       uSrcVol: { value: this.radPing[0].texture },
       uSrcSize: {
         value: new THREE.Vector3(VOXEL_GI_VOL_WIDTH, VOXEL_GI_VOL_HEIGHT, VOXEL_GI_VOL_DEPTH),
       },
       uSliceZ: { value: 0 },
-      uMaxRadiance: { value: VOXEL_GI_MAX_RADIANCE },
+      uMaxStored: { value: VOXEL_GI_MAX_RADIANCE * radianceEncodeScale },
     });
     this.bounceMat = makeQuadMat(SHADERS.bounceTraceFrag!, {
       uAlbedoOpacity3D: { value: residency.albedoOpacityTex },
@@ -147,7 +151,8 @@ export class VoxelGiConeTracePass {
       uConeSteps: { value: 12 },
       uBounceReflect: { value: VOXEL_GI_BOUNCE_REFLECT },
       uMaxRadiance: { value: VOXEL_GI_MAX_RADIANCE },
-      uRadianceScale: { value: radScale },
+      uRadianceEncode: { value: radianceEncodeScale },
+      uRadianceDecode: { value: radianceDecodeScale },
       uEnableBounce: { value: 0 },
     });
     this.packMat = makeQuadMat(SHADERS.packAtlasFrag!, {
@@ -170,7 +175,8 @@ export class VoxelGiConeTracePass {
       uMaxBricks: { value: CONE_TRACE_MAX_BRICKS },
       uConeSteps: { value: 12 },
       uMaxRadiance: { value: VOXEL_GI_MAX_RADIANCE },
-      uRadianceScale: { value: radScale },
+      uRadianceEncode: { value: radianceEncodeScale },
+      uRadianceDecode: { value: radianceDecodeScale },
       uEnableGather: { value: 1 },
     });
     this.mipScene = new THREE.Scene();

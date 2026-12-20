@@ -159,6 +159,7 @@ const writeBrickInto3D = (
   albedoOpacityData: Uint8Array,
   baseRadData: Uint8Array | Float32Array,
   isHalfFloat: boolean,
+  radianceEncodeScale: number,
   origin: readonly [number, number, number],
   brick: Phase2VoxelGiBrick | null,
   cx: number,
@@ -228,9 +229,9 @@ const writeBrickInto3D = (
           baseRadData[vOff + 2] = b;
           baseRadData[vOff + 3] = sky;
         } else {
-          baseRadData[vOff] = Math.round((r / maxRad) * 255);
-          baseRadData[vOff + 1] = Math.round((g / maxRad) * 255);
-          baseRadData[vOff + 2] = Math.round((b / maxRad) * 255);
+          baseRadData[vOff] = Math.round(r * radianceEncodeScale * 255);
+          baseRadData[vOff + 1] = Math.round(g * radianceEncodeScale * 255);
+          baseRadData[vOff + 2] = Math.round(b * radianceEncodeScale * 255);
           baseRadData[vOff + 3] = Math.round(sky * 255);
         }
       }
@@ -256,7 +257,10 @@ export class VoxelGiVolumeResidency {
   private hasWindowOrigin = false;
   private dirtyCount = 0;
 
-  constructor(private readonly isHalfFloat: boolean) {
+  constructor(
+    private readonly isHalfFloat: boolean,
+    private readonly radianceEncodeScale: number,
+  ) {
     const texels = VOXEL_GI_VOL_WIDTH * VOXEL_GI_VOL_HEIGHT * VOXEL_GI_VOL_DEPTH;
     this.albedoOpacityData = new Uint8Array(texels * 4);
     this.baseRadianceData = isHalfFloat ? new Float32Array(texels * 4) : new Uint8Array(texels * 4);
@@ -331,6 +335,7 @@ export class VoxelGiVolumeResidency {
         this.albedoOpacityData,
         this.baseRadianceData,
         this.isHalfFloat,
+        this.radianceEncodeScale,
         this.originBrick,
         e.brick,
         e.cx,
@@ -367,6 +372,7 @@ export class VoxelGiVolumeResidency {
         this.albedoOpacityData,
         this.baseRadianceData,
         this.isHalfFloat,
+        this.radianceEncodeScale,
         this.originBrick,
         brick,
         brick.cx,
@@ -394,6 +400,7 @@ export class VoxelGiVolumeResidency {
       this.albedoOpacityData,
       this.baseRadianceData,
       this.isHalfFloat,
+      this.radianceEncodeScale,
       this.originBrick,
       null,
       cx,

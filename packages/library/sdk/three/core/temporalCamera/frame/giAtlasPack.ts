@@ -59,6 +59,7 @@ varying vec3 vAshfoxGiWorldNormal;
 uniform sampler2D uAshfoxGiPacked;
 uniform vec2 uAshfoxGiAtlasSize;
 uniform float uAshfoxGiReady;
+uniform float uAshfoxGiRadianceDecode;
 uniform vec4 uAshfoxGiGrid;
 uniform vec4 uAshfoxGiOrigin;
 uniform mat4 uAshfoxGiInvWorld;
@@ -74,7 +75,8 @@ vec4 ashfoxFetchGiCell(float slot, vec3 cell, float stride, float cols) {
   if (tc.x < 0.0 || tc.x >= uAshfoxGiAtlasSize.x || tc.y < 0.0 || tc.y >= uAshfoxGiAtlasSize.y) {
     return vec4(0.0);
   }
-  return texture2D(uAshfoxGiPacked, (tc + vec2(0.5)) / max(uAshfoxGiAtlasSize, vec2(1.0)));
+  vec4 s = texture2D(uAshfoxGiPacked, (tc + vec2(0.5)) / max(uAshfoxGiAtlasSize, vec2(1.0)));
+  return vec4(s.rgb * uAshfoxGiRadianceDecode, s.a);
 }
 vec4 ashfoxSampleVoxelGi(vec3 worldPos, vec3 worldNormal) {
   int count = int(uAshfoxGiOrigin.w + 0.5);

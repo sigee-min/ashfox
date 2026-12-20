@@ -101,6 +101,7 @@ export interface Phase2VoxelGiProducer {
     readonly geomOpacity: THREE.Texture;
   };
   readonly getPackedTexture?: () => THREE.Texture | null;
+  readonly getPackedRadianceDecode?: () => number;
   readonly getVolumeDiagnostics?: () => VoxelGiVolumeDiagnostics;
   readonly setBounceCount?: (bounces: number) => void;
   readonly uploadBrick?: (brick: Phase2VoxelGiBrick) => number;
@@ -240,6 +241,7 @@ export interface Phase2GiUniforms {
   readonly uAshfoxGiPacked: { value: THREE.Texture | null };
   readonly uAshfoxGiAtlasSize: { value: THREE.Vector2 };
   readonly uAshfoxGiReady: { value: number };
+  readonly uAshfoxGiRadianceDecode: { value: number };
   readonly uAshfoxGiGrid: { value: THREE.Vector4 };
   readonly uAshfoxGiOrigin: { value: THREE.Vector4 };
   readonly uAshfoxGiInvWorld: { value: THREE.Matrix4 };
