@@ -48,11 +48,8 @@ import {
   type PointExposureSampler,
   type SkyExposureSeamRing,
 } from './worldSkyExposure';
-import {
-  stampHorizonTreeSilhouettes,
-  stampWorldTrees,
-  type ChunkLeafVolume,
-} from './worldTreeStamp';
+import { stampHorizonTreeSilhouettes, stampWorldTrees } from './worldTreeStamp';
+import type { RegionLeaves } from './worldLeafVolume';
 import { stampUrbanCurbProfile, stampVolumeTerrainDetails } from './worldVolDetail';
 import { downsampleChunkVolume, propagateVolumeSkyLight } from './worldVolPyramid';
 import {
@@ -78,11 +75,6 @@ export interface VoxelRegionMesh {
   readonly skyExposureSampler?: PointExposureSampler;
   readonly giBricks?: readonly VoxelGiBrick[];
 }
-
-const REGION_LEAVES = new WeakMap<
-  ChunkVoxelVolume,
-  { readonly lv: ChunkLeafVolume; readonly factor: number }
->();
 
 type CoarseFeatureSampling =
   | { readonly kind: 'horizon' }
@@ -111,7 +103,13 @@ const stageCoarseFeatures = (
   stepM: number,
   downsample: RegionDownsample,
   sampling: CoarseFeatureSampling,
-): { readonly kind: 'horizon' | 'chunk'; readonly volume: ChunkVoxelVolume } => {
+):
+  | { readonly kind: 'horizon'; readonly volume: ChunkVoxelVolume }
+  | {
+      readonly kind: 'chunk';
+      readonly volume: ChunkVoxelVolume;
+      readonly leaves: RegionLeaves;
+    } => {
   const factor = sampling.kind === 'fine' ? sampling.factor : 1;
   const sampleCount = n * factor;
   const sampleStep = sampling.kind === 'fine' ? downsample.baseStepM : stepM;
@@ -152,13 +150,11 @@ const stageCoarseFeatures = (
   if (sampling.kind === 'fine') {
     const volume = downsampleChunkVolume(sampled, scratch, product, factor, leaves);
     attenuateSkyLightUnderLeaves(volume, leaves, factor);
-    REGION_LEAVES.set(volume, { lv: leaves, factor });
-    return { kind: 'chunk', volume };
+    return { kind: 'chunk', volume, leaves: { lv: leaves, factor } };
   }
   propagateVolumeSkyLight(sampled, product);
   attenuateSkyLightUnderLeaves(sampled, leaves, 1);
-  REGION_LEAVES.set(sampled, { lv: leaves, factor: 1 });
-  return { kind: 'chunk', volume: sampled };
+  return { kind: 'chunk', volume: sampled, leaves: { lv: leaves, factor: 1 } };
 };
 
 interface VoxelRegionOptions {
@@ -193,7 +189,9 @@ export const coarsePipeline = (
       downsample,
       sampling,
     );
-    return { vol: staged.volume, scratch };
+    return staged.kind === 'chunk'
+      ? { vol: staged.volume, scratch, leaves: staged.leaves }
+      : { vol: staged.volume, scratch };
   },
 });
 
@@ -208,8 +206,7 @@ export const finePipeline = (product: WorldProduct, n: number, step: number): Re
     const { vol, leafVol } = stampFineVolume(product, scratch, originX, originZ, n, step);
     propagateVolumeSkyLight(vol, product);
     attenuateSkyLightUnderLeaves(vol, leafVol);
-    REGION_LEAVES.set(vol, { lv: leafVol, factor: 1 });
-    return { vol, scratch };
+    return { vol, scratch, leaves: { lv: leafVol, factor: 1 } };
   },
 });
 
@@ -236,15 +233,20 @@ export const collectChunkOverhangColliders = (
 const attachLightBake = (
   product: WorldProduct,
   pipeline: RegionPipeline,
-  region: PreparedRegion,
+  vol: ChunkVoxelVolume,
+  leaves: RegionLeaves,
   terrain: TerrainMeshBuffers,
 ): LightBakeField => {
-  const { vol } = region;
   const seeded = blockLightReaches(product, vol.originX, vol.originZ, vol.n, vol.stepM);
   const owners = regionNeighbourhood(product, pipeline, vol, seeded);
-  const light = bakeLightField(owners, product, seeded);
+  const light = bakeLightField(owners, product, seeded, leaves);
   terrain.lightSampler = (corners, normal, out) => sampleQuadLightBake(light, corners, normal, out);
   return light;
+};
+
+const requireRegionLeaves = (region: PreparedRegion): RegionLeaves => {
+  if (!region.leaves) throw new Error('Light bake: missing region leaf volume');
+  return region.leaves;
 };
 
 const finishTerrainMesh = (
@@ -287,8 +289,11 @@ const emitLodVolumeMesh = (
     emitBitboardGreedyMesh(vol, product, terrain, TERRAIN_AO_STEPS, false, field);
     return { scratch, leaves: null, seal: null, skirts: null };
   }
+  const leaves = requireRegionLeaves(region);
   const light =
-    options.lightBake === false ? undefined : attachLightBake(product, pipeline, region, terrain);
+    options.lightBake === false
+      ? undefined
+      : attachLightBake(product, pipeline, vol, leaves, terrain);
   emitBitboardGreedyMesh(vol, product, terrain, TERRAIN_AO_STEPS, false, field, light);
   const boundary = finishTerrainMesh(
     product,
@@ -300,11 +305,10 @@ const emitLodVolumeMesh = (
     light,
   );
   emitDistantWindows(product, vol, windows, windowTones);
-  const leafEntry = REGION_LEAVES.get(vol);
   return {
     scratch,
     ...boundary,
-    leaves: emitWorldLeafBlocks(product, vol, leafEntry?.lv, leafEntry?.factor ?? 1, light),
+    leaves: emitWorldLeafBlocks(product, vol, leaves.lv, leaves.factor, light),
   };
 };
 
@@ -410,8 +414,11 @@ const emitFineVolumeMesh = (
   const { vol, scratch } = region;
   const ring = lazySeamRing(() => buildSeamRing(product, vol, n));
   const skyExposure = bakeSkyExposureField(vol, product, ring);
+  const leaves = requireRegionLeaves(region);
   const light =
-    options.lightBake === false ? undefined : attachLightBake(product, pipeline, region, terrain);
+    options.lightBake === false
+      ? undefined
+      : attachLightBake(product, pipeline, vol, leaves, terrain);
   emitBitboardGreedyMesh(vol, product, terrain, TERRAIN_AO_STEPS, true, skyExposure, light);
   const boundary = finishTerrainMesh(product, region, terrain, true, options, skyExposure, light);
   const trimCount = emitFineTerrainDetails(
@@ -422,13 +429,12 @@ const emitFineVolumeMesh = (
     windowTones,
     skyExposure,
   );
-  const leafEntry = REGION_LEAVES.get(vol);
   return {
     scratch,
     ...boundary,
     overhangColliders: vol.overhangColliders,
     trimCount,
-    leaves: emitWorldLeafBlocks(product, vol, leafEntry?.lv, leafEntry?.factor ?? 1, light),
+    leaves: emitWorldLeafBlocks(product, vol, leaves.lv, leaves.factor, light),
     skyExposureSampler: pointSkyExposureSampler(vol, skyExposure),
     ...(light ? { giBricks: light.giBricks } : {}),
   };
