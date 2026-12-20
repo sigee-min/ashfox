@@ -142,6 +142,13 @@ import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worl
 import { compileWithStdLook } from './look';
 import { parseWorldSource } from '../../src/project/world';
 
+export const ATMO_PROBE_WORLD_SOURCE = `ashfox 1
+world atmo_probe {
+  terrain { size = 64u; chunk_size = 64u; seed = 7; edge = ocean; hydrology { rivers = 0; lakes = false; } }
+  region peak { landform = ridged_spire; at = (0, 0); radius = 24; elevation = 24; climate = tundra; blend = 6; }
+  region basin { landform = continent; at = (0, 0); radius = 44; elevation = 4; climate = temperate; blend = 0; }
+}`;
+
 export const compileWorldBundlePayload = (
   name: string,
   source: string,
