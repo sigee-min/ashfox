@@ -272,12 +272,14 @@ export const addSubVoxelWorld = (
   facing: 0 | 90 | 180 | 270,
   half: 'bottom' | 'top' = 'bottom',
   connMask = 0,
+  boxes?: SubVoxelEntry['boxes'],
 ): void =>
   addSubVoxelLocal(vol, {
     x: worldCellX(vol, wx),
     y: worldCellY(vol, wy),
     z: worldCellZ(vol, wz),
     kind,
+    ...(boxes ? { boxes } : {}),
     layer,
     facing,
     half,

@@ -174,10 +174,15 @@ export interface WorldCaveSegment {
   readonly waterLevel?: number;
 }
 
+export type CaveSectionProfile =
+  import('../../project/stdlib/records').RecordEntry<'cave_profile'>['value'] & {
+    readonly light_boxes: import('../structure/tiles').BlockDescriptor['boxes'];
+  };
+
 export interface WorldCompiledCave {
   readonly name: string;
   readonly profile: string;
-  readonly section: import('../../project/stdlib/records').RecordEntry<'cave_profile'>['value'];
+  readonly section: CaveSectionProfile;
   readonly lighting: WorldCaveLighting;
   readonly connectRoads: boolean;
   readonly entrance: readonly [number, number, number];

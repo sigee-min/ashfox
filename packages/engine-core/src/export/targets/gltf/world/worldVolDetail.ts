@@ -66,6 +66,7 @@ const stampCaveSegment = (
   si: number,
   lining: number,
   lanternLayer: number,
+  lightBoxes: WorldProduct['caves'][number]['section']['light_boxes'],
 ): void => {
   const spanM = vol.n * vol.stepM;
   const [sx, sz] = [Math.round(seg.center[0]), Math.round(seg.center[2])];
@@ -83,7 +84,18 @@ const stampCaveSegment = (
     setVoxelLocal(vol, sx - vol.originX, ceilY - vol.minY - 1, sz - vol.originZ, lining);
   }
   if (caveSegmentHasLantern(seg, si)) {
-    addSubVoxelWorld(vol, sx, ceilY - 1, sz, hangingEmissions.lantern, lanternLayer, 0, 'top');
+    addSubVoxelWorld(
+      vol,
+      sx,
+      ceilY - 1,
+      sz,
+      hangingEmissions.lantern,
+      lanternLayer,
+      0,
+      'top',
+      0,
+      lightBoxes,
+    );
   }
 };
 
@@ -108,7 +120,9 @@ export const stampVolumeTerrainDetails = (
   for (const { segments, section } of product.caves) {
     const lining = vol.surface.index(section.lining);
     const lamp = vol.surface.index(section.light_surface);
-    segments.forEach((seg, si) => stampCaveSegment(vol, seg, si, lining, lamp));
+    segments.forEach((seg, si) =>
+      stampCaveSegment(vol, seg, si, lining, lamp, section.light_boxes),
+    );
   }
 };
 

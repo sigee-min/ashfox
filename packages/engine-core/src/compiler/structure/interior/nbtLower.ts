@@ -24,6 +24,7 @@ import {
 import { DIRS4, OUTWARD } from '../spatial';
 import {
   defaultBlock,
+  hangingLightState,
   resolveGridState,
   type BlockCatalog,
   type BlockDescriptor,
@@ -65,10 +66,7 @@ const interiorPalette = (blocks: BlockCatalog, arch: StyleDnaArch): ArchVanillaP
     door: role('door'),
     trim: blocks.get(trim.block)?.value.pillar ? { ...trim, axis: 'y' } : trim,
     slab: { ...role('slab'), properties: { type: 'bottom' } },
-    light:
-      blocks.get(light.block)?.value.alternate === 'hanging'
-        ? { ...light, properties: { hanging: 'true' } }
-        : light,
+    light: hangingLightState(blocks, light),
   };
 };
 

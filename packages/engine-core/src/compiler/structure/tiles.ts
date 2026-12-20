@@ -113,6 +113,12 @@ const materialOf = (tags: readonly string[]): SurfaceMaterial =>
 const isHanging = (v: Definition, state: BlockState) =>
   v.alternate === 'hanging' && state.properties?.hanging === 'true';
 
+/** Returns `state` with `hanging = 'true'` when its catalog block declares a hanging alternate. */
+export const hangingLightState = (blocks: BlockCatalog, state: BlockState): BlockState =>
+  blocks.get(state.block)?.value.alternate === 'hanging'
+    ? { ...state, properties: { hanging: 'true' } }
+    : state;
+
 const selectBoxes = (v: Definition, state: BlockState) => {
   const alt = v.alternate === 'head' ? state.properties?.part === 'head' : isHanging(v, state);
   return alt ? v.alternate_boxes : v.boxes;

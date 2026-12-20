@@ -1,3 +1,9 @@
+import {
+  defaultBlock,
+  hangingLightState,
+  resolveGridState,
+  type BlockCatalog,
+} from '../structure/tiles';
 import { resolveTerrain } from './biomeProfiles';
 import { resolveThemes } from './settlementThemes';
 import type { SettlementTheme, BridgeProfile } from './contract';
@@ -50,12 +56,16 @@ const decodeRules = (
         clearance < (r.below_clearance ?? Infinity),
     )?.profile ?? otherwise;
 };
-const resolveCaves = (records: RecordRegistry) => {
+const resolveCaves = (records: RecordRegistry, blocks: BlockCatalog) => {
   const rows = records.all('cave_profile');
   const primary = rows.filter((r) => r.value.primary);
   const fallback = primary[0];
   if (!fallback || primary.length !== 1)
     return invalid(fallback?.file ?? '', 'Expected one default cave profile', 'world.cave');
+  const light_boxes = resolveGridState(
+    blocks,
+    hangingLightState(blocks, defaultBlock(blocks, 'pendant_light')),
+  ).descriptor.boxes;
   const profiles = new Map(
     rows.map((row) => {
       const { file, value } = row;
@@ -74,6 +84,7 @@ const resolveCaves = (records: RecordRegistry) => {
             ...value,
             lining: surface(value.lining),
             light_surface: surface(value.light_surface),
+            light_boxes,
           },
         },
       ] as const;
@@ -83,7 +94,7 @@ const resolveCaves = (records: RecordRegistry) => {
     profiles.get(id === undefined ? fallback : records.get('cave_profile', { file, id }))!;
 };
 
-export const resolveCivilProfiles = (records: RecordRegistry) => {
+export const resolveCivilProfiles = (records: RecordRegistry, blocks: BlockCatalog) => {
   const policies = records.all('bridge_rules');
   const defaults = policies.filter((p) => p.value.authored !== undefined);
   const policy = defaults[0];
@@ -104,7 +115,7 @@ export const resolveCivilProfiles = (records: RecordRegistry) => {
   return {
     ...terrain,
     themes: resolveThemes(records, terrain.roadBindings),
-    cave: resolveCaves(records),
+    cave: resolveCaves(records, blocks),
     authored: (owner: string, style?: string) => {
       if (style === undefined) return defaultProfile;
       const selected = styles.get(style);

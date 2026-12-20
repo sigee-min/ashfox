@@ -560,7 +560,7 @@ export const planDirectoryWorld = (
   );
   const { water } = resolveWorldWaterModule(entryPath, readSource, scope);
   const { ambience } = resolveWorldAmbience(entryPath, readSource, scope, unit.ambienceRules);
-  const civilProfiles = resolveCivilProfiles(scope.records);
+  const civilProfiles = resolveCivilProfiles(scope.records, catalog.blocks);
   const { dressing, lifeModels } = civilProfiles.themes.imports(unit, entryPath);
   const { fixtures: dressingAssets, stamps } = kitReferences(ambient.kits, dressing);
   const modelImports = resolveWorldModelImports(
