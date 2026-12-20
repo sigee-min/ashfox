@@ -15,9 +15,13 @@ model ringed_lantern {
       palette { base = ramp(#2a1d19, warm); }
       chart base_x : frame.spruce {}
       chart base_z : frame.spruce {}
+      chart base_hub : frame.spruce {}
+      chart base_strut : frame.spruce {}
       chart post : worn_steel {}
       chart ring_x : frame.crimson {}
       chart ring_z : frame.crimson {}
+      chart ring_hub : frame.crimson {}
+      chart ring_strut : frame.crimson {}
     }
   }
   component RingedLantern {
@@ -31,6 +35,11 @@ model ringed_lantern {
         cube base_s { at = (-3u, 0u, 2u); size = (6u, 1u, 1u); surface = skin.base_x; }
         cube base_w { at = (-3u, 0u, -2u); size = (1u, 1u, 4u); surface = skin.base_z; }
         cube base_e { at = (2u, 0u, -2u); size = (1u, 1u, 4u); surface = skin.base_z; }
+        cube base_hub { at = (-1u, 0u, -1u); size = (2u, 1u, 2u); surface = skin.base_hub; }
+        cube base_strut_n { at = (-0.5u, 0u, -2u); size = (1u, 1u, 1u); surface = skin.base_strut; }
+        cube base_strut_s { at = (-0.5u, 0u, 1u); size = (1u, 1u, 1u); surface = skin.base_strut; }
+        cube base_strut_w { at = (-2u, 0u, -0.5u); size = (1u, 1u, 1u); surface = skin.base_strut; }
+        cube base_strut_e { at = (1u, 0u, -0.5u); size = (1u, 1u, 1u); surface = skin.base_strut; }
         cube post_nw { at = (-3u, 1u, -3u); size = (1u, 4u, 1u); surface = skin.post; }
         cube post_ne { at = (2u, 1u, -3u); size = (1u, 4u, 1u); surface = skin.post; }
         cube post_sw { at = (-3u, 1u, 2u); size = (1u, 4u, 1u); surface = skin.post; }
@@ -40,6 +49,11 @@ model ringed_lantern {
         cube ring_s { at = (-3u, 5u, 2u); size = (6u, 1u, 1u); surface = skin.ring_x; }
         cube ring_w { at = (-3u, 5u, -2u); size = (1u, 1u, 4u); surface = skin.ring_z; }
         cube ring_e { at = (2u, 5u, -2u); size = (1u, 1u, 4u); surface = skin.ring_z; }
+        cube ring_hub { at = (-1u, 5u, -1u); size = (2u, 1u, 2u); surface = skin.ring_hub; }
+        cube ring_strut_n { at = (-0.5u, 5u, -2u); size = (1u, 1u, 1u); surface = skin.ring_strut; }
+        cube ring_strut_s { at = (-0.5u, 5u, 1u); size = (1u, 1u, 1u); surface = skin.ring_strut; }
+        cube ring_strut_w { at = (-2u, 5u, -0.5u); size = (1u, 1u, 1u); surface = skin.ring_strut; }
+        cube ring_strut_e { at = (1u, 5u, -0.5u); size = (1u, 1u, 1u); surface = skin.ring_strut; }
       }
     }
   }
