@@ -142,13 +142,7 @@ export function updateChunkLodByBounds(
     if (lv.object.visible) current = i;
     if (i === 1 && lv.hysteresis > 0) hysteresis = lv.hysteresis;
   }
-  const desired = selectLodTierWithHysteresis(
-    lodDist,
-    LOD_DISTANCES_SCRATCH,
-    current,
-    hysteresis,
-    LOD_RESIDENT_SCRATCH,
-  );
+  const desired = selectLodTierWithHysteresis(lodDist, LOD_DISTANCES_SCRATCH, current, hysteresis);
   const snapshot = stepLodTransition(lod, desired, LOD_RESIDENT_SCRATCH, options);
   const host = lod.parent;
   if (host) {

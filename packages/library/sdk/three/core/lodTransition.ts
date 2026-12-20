@@ -158,15 +158,75 @@ const getOrCreateState = (lod: THREE.LOD, initialTier: number): LodState => {
   return state;
 };
 
-const settleTransition = (state: LodState, onRelease?: (tier: number) => void): void => {
-  if (!state.switching) return;
-  const oldTier = state.previous;
-  state.switching = false;
-  state.previous = state.current;
-  if (oldTier !== state.current && !state.releasedTiers.has(oldTier)) {
-    state.releasedTiers.add(oldTier);
-    state.releasedCount += 1;
-    onRelease?.(oldTier);
+const RELEASE_SLOTS: [number, number] = [-1, -1];
+
+const markReleased = (state: LodState, tier: number, keepTier: number): number => {
+  if (tier === keepTier || state.releasedTiers.has(tier)) return -1;
+  state.releasedTiers.add(tier);
+  state.releasedCount += 1;
+  return tier;
+};
+
+const syncLodVisibility = (lod: THREE.LOD, activeTier: number): void => {
+  for (let i = 0; i < lod.levels.length; i += 1) {
+    lod.levels[i]!.object.visible = i === activeTier;
+  }
+};
+
+const computeLodProgress = (state: LodState, nowMs: number, durationMs: number): number => {
+  if (!state.switching || durationMs <= 0) return 1;
+  return clampLod((nowMs - state.transitionStartMs) / durationMs, 0, 1);
+};
+
+const applyLodStep = (
+  state: LodState,
+  readyDesired: number,
+  nowMs: number,
+  durationMs: number,
+  minDwellMs: number,
+  resident: readonly boolean[],
+  forceImmediate: boolean,
+): void => {
+  RELEASE_SLOTS[0] = -1;
+  RELEASE_SLOTS[1] = -1;
+  if (!state.initialized) {
+    state.initialized = true;
+    state.current = readyDesired;
+    state.previous = readyDesired;
+    state.lastSwitchMs = nowMs;
+    return;
+  }
+  const prev = state.current;
+  const elapsedSettled = state.switching && nowMs - state.transitionStartMs >= durationMs;
+  const jumpImmediate = forceImmediate || Math.abs(readyDesired - prev) > 1 || !resident[prev];
+  const holdElapsed =
+    (!state.switching || elapsedSettled) && nowMs - state.lastSwitchMs >= minDwellMs;
+  const canSwitch =
+    readyDesired !== prev && resident[readyDesired] === true && (jumpImmediate || holdElapsed);
+  if (!canSwitch) {
+    if (elapsedSettled) {
+      RELEASE_SLOTS[0] = markReleased(state, state.previous, prev);
+      state.switching = false;
+      state.previous = prev;
+    }
+    return;
+  }
+  // Resolve any in-flight previous tier against the surviving target before overwriting it.
+  if (state.switching) {
+    RELEASE_SLOTS[0] = markReleased(state, state.previous, readyDesired);
+    state.switching = false;
+  }
+  state.previous = prev;
+  state.current = readyDesired;
+  state.lastSwitchMs = nowMs;
+  state.transitionStartMs = nowMs;
+  state.releasedTiers.delete(readyDesired);
+  state.switches += 1;
+  if (durationMs > 0 && !jumpImmediate) {
+    state.switching = true;
+  } else {
+    RELEASE_SLOTS[1] = markReleased(state, prev, readyDesired);
+    state.previous = readyDesired;
   }
 };
 
@@ -177,8 +237,10 @@ const resolveDefaultNow = (): number =>
 
 /**
  * Advances the bounded live LOD transition for a chunk `THREE.LOD`.
- * Keeps the previous resident representation visible during delayed loads and anti-flutter dwell
- * holds, and invokes `onRelease` once per superseded tier after a transition settles.
+ * Keeps the current resident representation visible during delayed loads and anti-flutter dwell
+ * holds, overrides holds on residency loss when a ready replacement exists, resolves interrupted
+ * transitions before overwriting `previous`, and invokes `onRelease` once per superseded residency
+ * without releasing the surviving selection.
  */
 export function stepLodTransition(
   lod: THREE.LOD,
@@ -197,52 +259,29 @@ export function stepLodTransition(
   const readyDesired = nearestResidentTier(desiredTier, state.current, resident);
   state.target = desiredTier;
 
-  // Complete an in-flight bounded transition once elapsed >= durationMs.
-  if (state.switching && nowMs - state.transitionStartMs >= durationMs) {
-    settleTransition(state, options.onRelease);
-  }
+  applyLodStep(
+    state,
+    readyDesired,
+    nowMs,
+    durationMs,
+    minDwellMs,
+    resident,
+    options.forceImmediate === true,
+  );
+  const firstRelease = RELEASE_SLOTS[0];
+  const secondRelease = RELEASE_SLOTS[1];
 
-  const jumpImmediate =
-    !state.initialized ||
-    options.forceImmediate === true ||
-    Math.abs(readyDesired - state.current) > 1;
-  if (!state.initialized) {
-    state.initialized = true;
-    state.current = readyDesired;
-    state.previous = readyDesired;
-    state.lastSwitchMs = nowMs;
-  } else if (readyDesired !== state.current && resident[readyDesired]) {
-    const dwellElapsed = nowMs - state.lastSwitchMs >= minDwellMs;
-    if (jumpImmediate || (!state.switching && dwellElapsed)) {
-      const prev = state.current;
-      state.previous = prev;
-      state.current = readyDesired;
-      state.lastSwitchMs = nowMs;
-      state.transitionStartMs = nowMs;
-      state.releasedTiers.delete(readyDesired);
-      state.switches += 1;
-      state.switching = durationMs > 0 && !jumpImmediate;
-      if (!state.switching) {
-        state.switching = true;
-        settleTransition(state, options.onRelease);
-      }
-    }
-  }
+  // Ensure surviving tier stays strictly visible before any release callback runs.
+  syncLodVisibility(lod, state.current);
+  const onRelease = options.onRelease;
+  if (firstRelease >= 0) onRelease?.(firstRelease);
+  if (secondRelease >= 0 && secondRelease !== firstRelease) onRelease?.(secondRelease);
 
-  // Ensure current tier stays strictly visible and never leaves a load-gap hole.
-  for (let i = 0; i < lod.levels.length; i += 1) {
-    lod.levels[i]!.object.visible = i === state.current;
-  }
-  const progress = state.switching
-    ? durationMs > 0
-      ? clampLod((nowMs - state.transitionStartMs) / durationMs, 0, 1)
-      : 1
-    : 1;
   return {
     current: state.current,
     previous: state.previous,
     target: state.target,
-    progress,
+    progress: computeLodProgress(state, nowMs, durationMs),
     switching: state.switching,
     switches: state.switches,
     releasedCount: state.releasedCount,
