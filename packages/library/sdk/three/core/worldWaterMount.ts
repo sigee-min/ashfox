@@ -181,6 +181,7 @@ export function bindChunkWaterMeshes(
 
 interface EnvMapSig {
   tex: THREE.Texture | null;
+  invalidated: boolean;
   cloud: number;
   rain: number;
   fog: number;
@@ -206,6 +207,7 @@ interface CameraTemporalState {
 
 const createEnvMapSig = (): EnvMapSig => ({
   tex: null,
+  invalidated: false,
   cloud: 0,
   rain: 0,
   fog: 0,
@@ -242,6 +244,7 @@ const captureEnvMapSig = (u: Record<string, THREE.IUniform>, sig: EnvMapSig): vo
   const aer = u.uAerialHorizonBase!.value as THREE.Vector3;
   const sun = u.uSunDir!.value as THREE.Vector3;
   sig.tex = (u.uEnvMap!.value as THREE.Texture | null) ?? null;
+  sig.invalidated = false;
   sig.cloud = readCloudAttenuation(u);
   sig.rain = Number(u.uRainIntensity!.value);
   sig.fog = Number(u.uAerialFogDensity!.value);
@@ -260,12 +263,17 @@ const syncEnvMapValidity = (u: Record<string, THREE.IUniform>, sig: EnvMapSig): 
   const tex = (u.uEnvMap!.value as THREE.Texture | null) ?? null;
   if (!tex) {
     sig.tex = null;
+    sig.invalidated = false;
     u.uEnvMapValidity.value = 0;
     return;
   }
   if (sig.tex !== tex) {
     captureEnvMapSig(u, sig);
     u.uEnvMapValidity.value = 1;
+    return;
+  }
+  if (sig.invalidated) {
+    u.uEnvMapValidity.value = 0;
     return;
   }
   const sky = u.uSkyColor!.value as THREE.Color;
@@ -391,17 +399,52 @@ interface WaterBodyEntry {
   readonly aerial: AerialResetState;
 }
 
-const syncBodyWetness = (
-  entry: WaterBodyEntry,
-  rainIntensity: number,
-  surfaceWetness: number,
-  rippleTime: number,
-): void => {
-  const u = entry.surface.uniforms;
-  if (u.uRainIntensity!.value !== rainIntensity) u.uRainIntensity!.value = rainIntensity;
-  if (u.uWetness!.value !== surfaceWetness) u.uWetness!.value = surfaceWetness;
-  if (u.uAshfoxRippleTime!.value !== rippleTime) u.uAshfoxRippleTime!.value = rippleTime;
-  syncEnvMapValidity(u, entry.envSig);
+const nextEnvStale = (
+  prev: THREE.Texture | null | undefined,
+  env: WaterEnvUpdate,
+  keep: boolean,
+) => {
+  const base = prev ?? null;
+  const next = 'envMap' in env ? (env.envMap ?? null) : base;
+  return next !== null && next === base && keep;
+};
+
+const createWaterEnvState = (bodies: Map<number, WaterBodyEntry>, cam: CameraTemporalState) => {
+  const lastEnv: MutableWaterEnv = {};
+  let hasEnv = false;
+  let envStale = false;
+  const syncEnv = (env?: WaterEnvUpdate): void => {
+    if (!env) return;
+    const aerialChanged = env.aerial !== undefined && (lastEnv.aerial ?? null) !== env.aerial;
+    envStale = nextEnvStale(lastEnv.envMap, env, aerialChanged || envStale);
+    mergeWaterEnv(lastEnv, env);
+    hasEnv = true;
+    if (aerialChanged) {
+      cam.valid = 0;
+      cam.frameOpen = false;
+    }
+    for (const { surface, envSig, aerial } of bodies.values()) {
+      if (aerialChanged) {
+        setSurfaceTemporalValid(surface, 0);
+        if (envStale) envSig.invalidated = true;
+      }
+      syncWaterEnvUniforms(surface, env, envSig, aerial);
+    }
+  };
+  return {
+    createSig: createEnvMapSig,
+    attach(entry: WaterBodyEntry): void {
+      if (envStale && lastEnv.envMap) {
+        entry.envSig.tex = lastEnv.envMap;
+        entry.envSig.invalidated = true;
+      }
+      setSurfaceTemporalValid(entry.surface, cam.valid);
+      syncWaterEnvUniforms(entry.surface, hasEnv ? lastEnv : undefined, entry.envSig, entry.aerial);
+    },
+    syncWetness: (rainIntensity: number, wetness: number, rippleTime: number): void =>
+      syncEnv({ rainIntensity, wetness, rippleTime }),
+    syncEnv,
+  };
 };
 
 const groupMeshesByBody = (
@@ -457,8 +500,7 @@ function createWaterRegistryInternal(opts: {
   let exportedCfg: AshfoxExportedWaterConfig | undefined;
   let underwaterClarity =
     opts.waterBodies?.[0]?.underwaterClarity ?? WORLD_WATER_DEFAULT_SETTINGS.underwaterClarity;
-  const lastEnv: MutableWaterEnv = {};
-  let hasEnv = false;
+  const envState = createWaterEnvState(bodyMats, camTemporal);
 
   const adoptExportedConfig = (cfg: AshfoxExportedWaterConfig): void => {
     exportedCfg = cfg;
@@ -495,12 +537,11 @@ function createWaterRegistryInternal(opts: {
           entry = {
             surface,
             variants: new Map(),
-            envSig: createEnvMapSig(),
+            envSig: envState.createSig(),
             aerial: createAerialResetState(surface.uniforms),
           };
           bodyMats.set(bodyIndex, entry);
-          setSurfaceTemporalValid(surface, camTemporal.valid);
-          syncWaterEnvUniforms(surface, hasEnv ? lastEnv : undefined, entry.envSig, entry.aerial);
+          envState.attach(entry);
         }
         const { surface, variants } = entry;
         applyWaterUniformConfig(surface.uniforms, cfg, resolved, opts.worldFlowSpeed);
@@ -560,30 +601,8 @@ function createWaterRegistryInternal(opts: {
       const customTime = (customMat as THREE.ShaderMaterial | null)?.uniforms?.uTime;
       if (customTime && meshes.size > 0) customTime.value = t;
     },
-    syncWetness(rainIntensity: number, surfaceWetness: number, rippleTime: number) {
-      lastEnv.rainIntensity = rainIntensity;
-      lastEnv.wetness = surfaceWetness;
-      lastEnv.rippleTime = rippleTime;
-      hasEnv = true;
-      for (const entry of bodyMats.values()) {
-        syncBodyWetness(entry, rainIntensity, surfaceWetness, rippleTime);
-      }
-    },
-    syncEnv(env?: WaterEnvUpdate) {
-      if (!env) return;
-      const aerialChanged =
-        env.aerial !== undefined && (lastEnv.aerial ?? null) !== (env.aerial ?? null);
-      mergeWaterEnv(lastEnv, env);
-      hasEnv = true;
-      if (aerialChanged) {
-        camTemporal.valid = 0;
-        camTemporal.frameOpen = false;
-      }
-      for (const { surface, envSig, aerial } of bodyMats.values()) {
-        if (aerialChanged) setSurfaceTemporalValid(surface, 0);
-        syncWaterEnvUniforms(surface, env, envSig, aerial);
-      }
-    },
+    syncWetness: envState.syncWetness,
+    syncEnv: envState.syncEnv,
     setSubterraneanFactor(subFactor: number) {
       for (const { surface } of bodyMats.values()) {
         if (surface.uniforms.uCameraSubterraneanFactor) {

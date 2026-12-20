@@ -966,7 +966,11 @@ export function createAshfoxWorldAtmosphere(
     uAshfoxBlockLightGain: uVal(0),
     uAshfoxStageLightScale: uVal(1),
   };
-  const materials = createWorldMaterialStore(worldMaterialAerial, wetnessUniforms, lightBake);
+  const materials = createWorldMaterialStore(
+    { ...worldMaterialAerial, uRainHaze: skyU.uRainHaze },
+    wetnessUniforms,
+    lightBake,
+  );
   const readMeta = (): WorldAtmoMeta | undefined =>
     (worldRoot?.userData as { worldMeta?: WorldAtmoMeta } | undefined)?.worldMeta;
   const sceneUd = scene.userData as {
@@ -1075,15 +1079,12 @@ export function createAshfoxWorldAtmosphere(
     const envSky = new THREE.Mesh(sky.geometry, skyMat);
     envSky.scale.setScalar(10 / tuning.skyRadius);
     envScene.add(envSky);
-    const savedTime = skyU.uTime.value;
-    const savedZenith = skyU.uZenith.value.clone();
-    const savedGround = skyU.uGround.value.clone();
-    const savedHasLut = skyU.uHasSkyLut.value;
+    const savedScalar = [skyU.uTime.value, skyU.uRainHaze.value, skyU.uHasSkyLut.value] as const;
+    const [savedZenith, savedGround] = [skyU.uZenith.value.clone(), skyU.uGround.value.clone()];
     try {
-      skyU.uTime.value = 0;
+      skyU.uTime.value = skyU.uRainHaze.value = skyU.uHasSkyLut.value = 0;
       skyU.uZenith.value.lerp(skyBounceColor, 0.35);
       skyU.uGround.value.lerp(groundBounceColor, 0.45);
-      skyU.uHasSkyLut.value = 0;
       envBakerLease ??= acquireSkyEnvBaker(renderer);
       envRT = envBakerLease.value.bake(envScene);
       envBakerGen = gen;
@@ -1091,10 +1092,9 @@ export function createAshfoxWorldAtmosphere(
       envContextDirty = false;
       pendingBake = false;
     } finally {
-      skyU.uTime.value = savedTime;
+      [skyU.uTime.value, skyU.uRainHaze.value, skyU.uHasSkyLut.value] = savedScalar;
       skyU.uZenith.value.copy(savedZenith);
       skyU.uGround.value.copy(savedGround);
-      skyU.uHasSkyLut.value = savedHasLut;
     }
   };
 
