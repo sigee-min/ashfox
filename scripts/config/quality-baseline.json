@@ -520,15 +520,11 @@
       "cognitive": 32
     },
     "packages/library/sdk/three/core/temporalCamera/frameBindings.ts::createPhase2FrameController": {
-      "lines": 257,
+      "lines": 254,
       "cognitive": 130
     },
     "packages/library/sdk/three/core/vfx.ts::createVfxService": {
       "cognitive": 64
-    },
-    "packages/library/sdk/three/core/voxelGi/index.ts::createThreeVoxelGiPass": {
-      "lines": 232,
-      "cognitive": 29
     },
     "packages/library/sdk/three/core/world.ts::createWorldHandle": {
       "lines": 601,
@@ -659,14 +655,11 @@
       {
         "members": [
           "packages/library/sdk/three/core/temporalCamera/frameBindings.ts",
-          "packages/library/sdk/three/core/temporalCamera/producers.ts",
-          "packages/library/sdk/three/core/voxelGi/index.ts"
+          "packages/library/sdk/three/core/temporalCamera/producers.ts"
         ],
         "edges": [
           "packages/library/sdk/three/core/temporalCamera/frameBindings.ts -> packages/library/sdk/three/core/temporalCamera/producers.ts [runtime]",
-          "packages/library/sdk/three/core/temporalCamera/producers.ts -> packages/library/sdk/three/core/temporalCamera/frameBindings.ts [type]",
-          "packages/library/sdk/three/core/temporalCamera/producers.ts -> packages/library/sdk/three/core/voxelGi/index.ts [runtime]",
-          "packages/library/sdk/three/core/voxelGi/index.ts -> packages/library/sdk/three/core/temporalCamera/frameBindings.ts [type]"
+          "packages/library/sdk/three/core/temporalCamera/producers.ts -> packages/library/sdk/three/core/temporalCamera/frameBindings.ts [type]"
         ]
       },
       {

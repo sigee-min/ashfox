@@ -33,3 +33,27 @@ vec3 ashfoxGiCombine(vec3 directRgb, vec3 lpvIndirectRgb, float skyVisibility, f
   float giMask = staticBounceExcluded > 0.5 ? 1.0 : 0.0;
   return directRgb + max(lpvIndirectRgb, vec3(0.0)) * giMask * clamp(skyVisibility, 0.0, 1.0);
 }
+
+vec3 ashfoxGiClampRadiance(vec3 rad, float maxRadiance) {
+  float r = (rad.r >= 0.0 && rad.r <= maxRadiance) ? rad.r : (rad.r > maxRadiance ? maxRadiance : 0.0);
+  float g = (rad.g >= 0.0 && rad.g <= maxRadiance) ? rad.g : (rad.g > maxRadiance ? maxRadiance : 0.0);
+  float b = (rad.b >= 0.0 && rad.b <= maxRadiance) ? rad.b : (rad.b > maxRadiance ? maxRadiance : 0.0);
+  return vec3(r, g, b);
+}
+
+vec4 ashfoxGiOpacityAwareReduce(
+  vec4 c0,
+  vec4 c1,
+  vec4 c2,
+  vec4 c3,
+  vec4 c4,
+  vec4 c5,
+  vec4 c6,
+  vec4 c7,
+  float maxRadiance
+) {
+  vec3 sumRad = c0.rgb + c1.rgb + c2.rgb + c3.rgb + c4.rgb + c5.rgb + c6.rgb + c7.rgb;
+  float sumAlpha = c0.a + c1.a + c2.a + c3.a + c4.a + c5.a + c6.a + c7.a;
+  float outAlpha = clamp(sumAlpha * 0.25, 0.0, 1.0);
+  return vec4(ashfoxGiClampRadiance(sumRad * 0.125, maxRadiance), outAlpha);
+}
