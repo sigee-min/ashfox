@@ -485,7 +485,7 @@ registerTest(
     // 1d. Pending-only GI unload resumes blocked resident work (#3150).
     {
       const [store, slots] = [new GiResidencyStore(), new Set<string>()];
-      const [decoded, uploaded] = [[] as string[], [] as string[]];
+      const [decoded, uploaded, evicts] = [[] as string[], [] as string[], [] as string[]];
       let [defer, stale] = [false, undefined as ((v: Phase2VoxelGiBrick[]) => void) | undefined];
       const [z, m] = [
         new Float32Array(0),
@@ -527,7 +527,10 @@ registerTest(
           uploaded.push(k);
           return 0;
         },
-        evictBrick: (cx, cy, cz) => slots.delete(`${cx}:${cy}:${cz}`),
+        evictBrick: (cx, cy, cz) => {
+          evicts.push(`${cx}:${cy}:${cz}`);
+          return slots.delete(`${cx}:${cy}:${cz}`);
+        },
         propagate() {},
         setTier() {},
         dispose() {},
@@ -565,6 +568,24 @@ registerTest(
       assert.deepEqual(
         [[...slots], store.hasPending(), store.hasInFlight(gi), uploaded],
         [[], false, false, ['0:0:0', '2:0:0']],
+      );
+      defer = true;
+      store.commit(ch('B'), gi, active, noop);
+      const staleOld = stale;
+      store.unload('B', gi, active, noop);
+      store.commit(ch('B'), gi, active, noop);
+      const staleNew = stale;
+      staleOld?.([br('C')]);
+      await tick();
+      staleNew?.([br('B')]);
+      await tick();
+      evicts.length = 0;
+      for (let i = 0; i < 10_000; i += 1) store.unload(`u${i}`, gi, active, noop);
+      const churnGen = Reflect.get(store, 'chunkGen').size;
+      store.reset(gi);
+      assert.deepEqual(
+        [evicts, [...slots], store.hasPending(), churnGen, Reflect.get(store, 'chunkGen').size],
+        [['1:0:0'], [], false, 0, 0],
       );
       tex.dispose();
     }
@@ -734,6 +755,7 @@ registerTest(
         s101: [number, boolean, number, boolean, number, number, boolean, number];
         tiers: [boolean, number, boolean, number, boolean, number, number, boolean, number, number];
         stream: [number, boolean, boolean, boolean, boolean, number];
+        resetOk: unknown[];
         sample: [boolean, boolean, boolean, number];
       };
       leafOk: boolean;
@@ -884,7 +906,26 @@ registerTest(
           const twoRoots = sWorld2.producers.voxelGi !== late;
           sWorld2.dispose(); sRt2.dispose();
           const rootKept = sWorld.producers.voxelGi === late;
-          sWorld.dispose(); sRt.dispose(); late.dispose();
+          const origUp = late.uploadBrick;
+          late.uploadBrick = (b: any) => (late.activeBrickCount() >= 2 ? -1 : origUp(b));
+          late.uploadBrick(mkBrick(3, 0, 3, 1, 1, 0));
+          const other = mod.createThreeVoxelGiPass(renderer, 'high'); other.__setBricks(0);
+          other.uploadBrick(mkBrick(2, 0, 2, 0, 0, 1));
+          const ev0 = late.__evicted.length;
+          sWorld.producers.registerVoxelGi(other);
+          const evAtoB = late.__evicted.slice(ev0);
+          sWorld.unloadChunk(1, 0);
+          sWorld.producers.registerVoxelGi(late);
+          late.decodeChunk = async () => ({ bricks: [mkBrick(0, 0, 2, 0, 1, 1)] });
+          await sWorld.loadChunk(0, 0); await sWorld.producers.whenGiSettled(sScene);
+          const k0 = sWorld.producers.giUniforms.uAshfoxGiBrickKeys.value[0];
+          const abaOk = [sWorld.producers.giUniforms.uAshfoxGiReady.value, sWorld.producers.giUniforms.uAshfoxGiOrigin.value.w, Boolean(sWorld.producers.giUniforms.uAshfoxGiPacked.value), k0.x === 0 && k0.y === 0 && k0.z === 2 && k0.w >= 0, late.activeBrickCount(), late.__disposed];
+          sWorld.producers.setTier('mobile');
+          const mobOk = [sWorld.producers.giUniforms.uAshfoxGiReady.value, sWorld.producers.giUniforms.uAshfoxGiOrigin.value.w, late.activeBrickCount(), late.__evicted.filter((k: string) => k === '0:0:2').length];
+          sWorld.producers.setTier('high'); await sWorld.producers.whenGiSettled(sScene);
+          sWorld.dispose(); sWorld.dispose(); sRt.dispose();
+          const resetOk = [evAtoB, abaOk, mobOk, late.__evicted.filter((k: string) => k === '0:0:2').length, late.activeBrickCount(), late.__disposed, other.__disposed, other.__evicted.length, other.activeBrickCount(), other.uploadBrick(mkBrick(4, 0, 4, 0, 1, 0)) >= 0];
+          other.dispose(); late.dispose();
 
           // World-space WebGL2 sampling: fixed receiver across camera motion, distinct bricks, negative coords, neutral outside, clean=0 props.
           renderer.toneMapping = THREE.NoToneMapping;
@@ -929,7 +970,7 @@ registerTest(
           return {
             maxUnits, emptySamplers: e.giSamplers, activeSamplers: a.giSamplers, totalSamplers: a.totalSamplers, linked: a.linked, err: a.err,
             once: { order: ord1, r1, r2, implicit, override, standalone, csm, empty, disposed },
-            lifecycle: { s101, tiers, stream: [upReplay, beforeAttach === undefined, evVert, staleIgnored, twoRoots, rootKept], sample: [sameAcrossCam, distinctBricks, outsideNeutral, cleanDelta] },
+            lifecycle: { s101, tiers, stream: [upReplay, beforeAttach === undefined, evVert, staleIgnored, twoRoots, rootKept], resetOk, sample: [sameAcrossCam, distinctBricks, outsideNeutral, cleanDelta] },
             leafOk,
           };
         } finally { renderer.dispose(); renderer.forceContextLoss(); }
@@ -958,6 +999,7 @@ registerTest(
       s101: [1, true, 1, true, 0, 0, true, 2],
       tiers: [false, 0, true, 1, true, 1, 1, true, 1, 1],
       stream: [3, true, true, true, true, true],
+      resetOk: [['-1:0:-1'], [1, 1, true, true, 2, 0], [0, 0, 1, 1], 2, 1, 0, 0, 0, 1, true],
       sample: [true, true, true, 0],
     });
     assert.equal(giRes.leafOk, true, 'emitted leaf-block shader hooks must compile and inject');
