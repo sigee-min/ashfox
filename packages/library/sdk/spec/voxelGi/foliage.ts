@@ -3,6 +3,7 @@
  * deterministic exposed-face fringe rules shared by worldLeafBlocks.ts, foliageBatch.ts,
  * Three.js, Godot 4 and Unity 6 (zero species-name or world-name branches).
  */
+import { VOXEL_GI_DIRS6 } from './constants';
 
 export const CANOPY_DEFORM_SPEC = Object.freeze({
   swayMaxWeight: 0.75,
@@ -37,6 +38,11 @@ export const CANOPY_FRINGE_SPEC = Object.freeze({
   minInteriorAo: 0.54,
 });
 
+const normVec3 = (x: number, y: number, z: number): readonly [number, number, number] => {
+  const l = Math.hypot(x, y, z) || 1;
+  return [x / l, y / l, z / l];
+};
+
 /** Continuous macro sway + micro flutter displacement identical across main/depth/velocity/shadow. */
 export const evalCanopyDisp = (
   wx: number,
@@ -53,16 +59,16 @@ export const evalCanopyDisp = (
   const p1 = wx * s.macroFreqXZ[0] + wz * s.macroFreqXZ[1] + wy * s.macroFreqY;
   const p2 = wx * s.macroSecondaryXZ[0] + wz * s.macroSecondaryXZ[1] + wy * s.macroSecondaryY;
   const gust = Math.sin(t + p1) * (0.68 + 0.32 * Math.sin(t * s.macroSecondarySpeed + p2));
-  const flutter =
+  const fl =
     s.flutterAmp *
     Math.sin(
       t * s.flutterSpeed + wx * s.flutterFreq[0] + wy * s.flutterFreq[1] + wz * s.flutterFreq[2],
     );
   const w = Math.min(Math.max(swayW, 0), s.swayMaxWeight) * amp;
   return [
-    (s.gustDirX * gust - s.gustDirZ * flutter) * w,
-    s.flutterYScale * flutter * w,
-    (s.gustDirZ * gust + s.gustDirX * flutter) * w,
+    (s.gustDirX * gust - s.gustDirZ * fl) * w,
+    s.flutterYScale * fl * w,
+    (s.gustDirZ * gust + s.gustDirX * fl) * w,
   ];
 };
 
@@ -73,20 +79,16 @@ export const blendVolumeNormal = (
   blend: number = CANOPY_FRINGE_SPEC.normalBlend,
 ): readonly [number, number, number] => {
   const vl = Math.hypot(volN[0], volN[1], volN[2]);
-  if (vl <= 1e-5) {
-    const fl = Math.hypot(faceN[0], faceN[1], faceN[2]) || 1;
-    return [faceN[0] / fl, faceN[1] / fl, faceN[2] / fl];
-  }
+  if (vl <= 1e-5) return normVec3(faceN[0], faceN[1], faceN[2]);
   const w = Math.min(Math.max(blend, 0), 1);
-  const bx = faceN[0] * (1 - w) + (volN[0] / vl) * w;
-  const by = faceN[1] * (1 - w) + (volN[1] / vl) * w;
-  const bz = faceN[2] * (1 - w) + (volN[2] / vl) * w;
-  const bl = Math.hypot(bx, by, bz);
-  if (bl <= 1e-5) {
-    const fl = Math.hypot(faceN[0], faceN[1], faceN[2]) || 1;
-    return [faceN[0] / fl, faceN[1] / fl, faceN[2] / fl];
-  }
-  return [bx / bl, by / bl, bz / bl];
+  const [bx, by, bz] = [
+    faceN[0] * (1 - w) + (volN[0] / vl) * w,
+    faceN[1] * (1 - w) + (volN[1] / vl) * w,
+    faceN[2] * (1 - w) + (volN[2] / vl) * w,
+  ];
+  return Math.hypot(bx, by, bz) <= 1e-5
+    ? normVec3(faceN[0], faceN[1], faceN[2])
+    : normVec3(bx, by, bz);
 };
 
 /** Thickness-attenuated warm backlit transmission shared across Three, Godot and Unity. */
@@ -101,15 +103,13 @@ export const evalCanopyTransmission = (
   power: number,
 ): readonly [number, number, number] => {
   const spec = CANOPY_TRANSMISSION_SPEC;
-  const sLen = Math.hypot(sunDir[0], sunDir[1], sunDir[2]) || 1;
-  const sx = sunDir[0] / sLen;
-  const sy = sunDir[1] / sLen;
-  const sz = sunDir[2] / sLen;
-  const hx = sx + normal[0] * spec.normalBias;
-  const hy = sy + normal[1] * spec.normalBias;
-  const hz = sz + normal[2] * spec.normalBias;
-  const hLen = Math.hypot(hx, hy, hz) || 1;
-  const dotVH = -(viewDir[0] * (hx / hLen) + viewDir[1] * (hy / hLen) + viewDir[2] * (hz / hLen));
+  const [sx, sy, sz] = normVec3(sunDir[0], sunDir[1], sunDir[2]);
+  const [hx, hy, hz] = normVec3(
+    sx + normal[0] * spec.normalBias,
+    sy + normal[1] * spec.normalBias,
+    sz + normal[2] * spec.normalBias,
+  );
+  const dotVH = -(viewDir[0] * hx + viewDir[1] * hy + viewDir[2] * hz);
   const backDot = Math.pow(Math.min(Math.max(dotVH, 0), 1), power);
   const dotNS = normal[0] * sx + normal[1] * sy + normal[2] * sz;
   const wrap = Math.min(Math.max(0.45 - 0.55 * dotNS, 0), 1);
@@ -144,15 +144,6 @@ export interface CanopyVolumeField {
   readonly componentId: Int32Array;
 }
 
-const NEIGH6: readonly (readonly [number, number, number])[] = [
-  [1, 0, 0],
-  [-1, 0, 0],
-  [0, 1, 0],
-  [0, -1, 0],
-  [0, 0, 1],
-  [0, 0, -1],
-];
-
 /**
  * Computes deterministic connected-canopy centroids, outward volume normals (gradient blended
  * with centroid radial direction; safe zero vector at equilibrium), and interior distance AO
@@ -167,6 +158,8 @@ export const computeCanopyVolumeField = (
 ): CanopyVolumeField => {
   const total = strideX * height * strideZ;
   const idxOf = (px: number, py: number, pz: number): number => (pz * strideX + px) * height + py;
+  const inBounds = (x: number, y: number, z: number): boolean =>
+    x >= 0 && x < strideX && y >= 0 && y < height && z >= 0 && z < strideZ;
   const componentId = new Int32Array(total).fill(-1);
   const normals = new Float32Array(total * 3);
   const centroids = new Float32Array(total * 3);
@@ -174,168 +167,109 @@ export const computeCanopyVolumeField = (
   const leafMask = new Uint8Array(total);
   const queue = new Int32Array(total);
   const dist = new Int16Array(total).fill(-1);
-  let dHead = 0;
+  const forNeighbors = (cur: number, fn: (nx: number, ny: number, nz: number) => void) => {
+    const py = cur % height;
+    const col = (cur - py) / height;
+    const px = col % strideX;
+    const pz = (col - px) / strideX;
+    for (const [dx, dy, dz] of VOXEL_GI_DIRS6) {
+      const [nx, ny, nz] = [px + dx, py + dy, pz + dz];
+      if (inBounds(nx, ny, nz)) fn(nx, ny, nz);
+    }
+  };
   let dTail = 0;
-
   for (let pz = 0; pz < strideZ; pz += 1) {
     for (let px = 0; px < strideX; px += 1) {
       for (let py = 0; py < height; py += 1) {
         if (!isLeaf(px, py, pz)) continue;
         const idx = idxOf(px, py, pz);
         leafMask[idx] = 1;
-        let exposed = false;
-        for (let n = 0; n < 6; n += 1) {
-          const [dx, dy, dz] = NEIGH6[n]!;
-          const nx = px + dx;
-          const ny = py + dy;
-          const nz = pz + dz;
-          if (
-            nx < 0 ||
-            nx >= strideX ||
-            ny < 0 ||
-            ny >= height ||
-            nz < 0 ||
-            nz >= strideZ ||
-            (!isLeaf(nx, ny, nz) && !isSolid(nx, ny, nz))
-          ) {
-            exposed = true;
-            break;
-          }
-        }
+        const exposed = VOXEL_GI_DIRS6.some(
+          ([dx, dy, dz]) =>
+            !inBounds(px + dx, py + dy, pz + dz) ||
+            (!isLeaf(px + dx, py + dy, pz + dz) && !isSolid(px + dx, py + dy, pz + dz)),
+        );
         if (exposed) {
           dist[idx] = 0;
-          queue[dTail] = idx;
-          dTail += 1;
+          queue[dTail++] = idx;
         }
       }
     }
   }
-
-  // BFS inward distance from exposed canopy shell -> interior distance AO.
-  while (dHead < dTail) {
+  for (let dHead = 0; dHead < dTail; dHead += 1) {
     const cur = queue[dHead]!;
-    dHead += 1;
-    const py = cur % height;
-    const col = (cur - py) / height;
-    const px = col % strideX;
-    const pz = (col - px) / strideX;
     const nextDist = dist[cur]! + 1;
-    for (let n = 0; n < 6; n += 1) {
-      const [dx, dy, dz] = NEIGH6[n]!;
-      const nx = px + dx;
-      const ny = py + dy;
-      const nz = pz + dz;
-      if (nx < 0 || nx >= strideX || ny < 0 || ny >= height || nz < 0 || nz >= strideZ) continue;
+    forNeighbors(cur, (nx, ny, nz) => {
       const nIdx = idxOf(nx, ny, nz);
-      if (!leafMask[nIdx] || dist[nIdx]! >= 0) continue;
-      dist[nIdx] = nextDist;
-      queue[dTail] = nIdx;
-      dTail += 1;
-    }
+      if (leafMask[nIdx] && dist[nIdx]! < 0) {
+        dist[nIdx] = nextDist;
+        queue[dTail++] = nIdx;
+      }
+    });
   }
-
-  // Connected components + centroids.
   let nextComp = 0;
   const members: number[] = [];
   for (let start = 0; start < total; start += 1) {
     if (!leafMask[start] || componentId[start]! >= 0) continue;
-    let qH = 0;
-    let qT = 0;
+    let [qT, sumX, sumY, sumZ] = [0, 0, 0, 0];
     members.length = 0;
     componentId[start] = nextComp;
-    queue[qT] = start;
-    qT += 1;
-    let sumX = 0;
-    let sumY = 0;
-    let sumZ = 0;
-    while (qH < qT) {
+    queue[qT++] = start;
+    for (let qH = 0; qH < qT; qH += 1) {
       const cur = queue[qH]!;
-      qH += 1;
       members.push(cur);
       const py = cur % height;
       const col = (cur - py) / height;
       const px = col % strideX;
-      const pz = (col - px) / strideX;
       sumX += px;
       sumY += py;
-      sumZ += pz;
-      for (let n = 0; n < 6; n += 1) {
-        const [dx, dy, dz] = NEIGH6[n]!;
-        const nx = px + dx;
-        const ny = py + dy;
-        const nz = pz + dz;
-        if (nx < 0 || nx >= strideX || ny < 0 || ny >= height || nz < 0 || nz >= strideZ) continue;
+      sumZ += (col - px) / strideX;
+      forNeighbors(cur, (nx, ny, nz) => {
         const nIdx = idxOf(nx, ny, nz);
-        if (!leafMask[nIdx] || componentId[nIdx]! >= 0) continue;
-        componentId[nIdx] = nextComp;
-        queue[qT] = nIdx;
-        qT += 1;
-      }
+        if (leafMask[nIdx] && componentId[nIdx]! < 0) {
+          componentId[nIdx] = nextComp;
+          queue[qT++] = nIdx;
+        }
+      });
     }
     const inv = 1 / Math.max(1, members.length);
-    const cx = sumX * inv;
-    const cy = sumY * inv;
-    const cz = sumZ * inv;
-    for (let i = 0; i < members.length; i += 1) {
-      const m = members[i]!;
-      centroids[m * 3] = cx;
-      centroids[m * 3 + 1] = cy;
-      centroids[m * 3 + 2] = cz;
+    for (const m of members) {
+      centroids[m * 3] = sumX * inv;
+      centroids[m * 3 + 1] = sumY * inv;
+      centroids[m * 3 + 2] = sumZ * inv;
     }
     nextComp += 1;
   }
-
-  // Outward volume normal = occupancy gradient blended with centroid radial vector.
   const minAo = CANOPY_FRINGE_SPEC.minInteriorAo;
   for (let pz = 0; pz < strideZ; pz += 1) {
     for (let px = 0; px < strideX; px += 1) {
       for (let py = 0; py < height; py += 1) {
         const idx = idxOf(px, py, pz);
         if (!leafMask[idx]) continue;
-        const depth = dist[idx]! < 0 ? 3 : dist[idx]!;
-        interiorAo[idx] = Math.max(minAo, 1 - depth * 0.14);
-        let gx = 0;
-        let gy = 0;
-        let gz = 0;
-        for (let n = 0; n < 6; n += 1) {
-          const [dx, dy, dz] = NEIGH6[n]!;
-          const nx = px + dx;
-          const ny = py + dy;
-          const nz = pz + dz;
-          const occ =
-            nx >= 0 &&
-            nx < strideX &&
-            ny >= 0 &&
-            ny < height &&
-            nz >= 0 &&
-            nz < strideZ &&
-            leafMask[idxOf(nx, ny, nz)]
-              ? 1
-              : 0;
-          if (!occ) {
+        interiorAo[idx] = Math.max(minAo, 1 - (dist[idx]! < 0 ? 3 : dist[idx]!) * 0.14);
+        let [gx, gy, gz] = [0, 0, 0];
+        for (const [dx, dy, dz] of VOXEL_GI_DIRS6) {
+          const [nx, ny, nz] = [px + dx, py + dy, pz + dz];
+          if (!inBounds(nx, ny, nz) || !leafMask[idxOf(nx, ny, nz)]) {
             gx += dx;
             gy += dy;
             gz += dz;
           }
         }
-        const rx = px - centroids[idx * 3]!;
-        const ry = py - centroids[idx * 3 + 1]!;
-        const rz = pz - centroids[idx * 3 + 2]!;
-        const rl = Math.hypot(rx, ry, rz);
-        const gl = Math.hypot(gx, gy, gz);
-        let nxOut = gl > 1e-5 ? gx / gl : 0;
-        let nyOut = gl > 1e-5 ? gy / gl : 0;
-        let nzOut = gl > 1e-5 ? gz / gl : 0;
-        if (rl > 1e-5) {
-          nxOut = gl > 1e-5 ? nxOut * 0.6 + (rx / rl) * 0.4 : rx / rl;
-          nyOut = gl > 1e-5 ? nyOut * 0.6 + (ry / rl) * 0.4 : ry / rl;
-          nzOut = gl > 1e-5 ? nzOut * 0.6 + (rz / rl) * 0.4 : rz / rl;
-        }
-        const nl = Math.hypot(nxOut, nyOut, nzOut);
+        const [rx, ry, rz] = [
+          px - centroids[idx * 3]!,
+          py - centroids[idx * 3 + 1]!,
+          pz - centroids[idx * 3 + 2]!,
+        ];
+        const [gl, rl] = [Math.hypot(gx, gy, gz), Math.hypot(rx, ry, rz)];
+        const gw = gl > 1e-5 ? (rl > 1e-5 ? 0.6 / gl : 1 / gl) : 0;
+        const rw = rl > 1e-5 ? (gl > 1e-5 ? 0.4 / rl : 1 / rl) : 0;
+        const [ox, oy, oz] = [gx * gw + rx * rw, gy * gw + ry * rw, gz * gw + rz * rw];
+        const nl = Math.hypot(ox, oy, oz);
         if (nl > 1e-5) {
-          normals[idx * 3] = nxOut / nl;
-          normals[idx * 3 + 1] = nyOut / nl;
-          normals[idx * 3 + 2] = nzOut / nl;
+          normals[idx * 3] = ox / nl;
+          normals[idx * 3 + 1] = oy / nl;
+          normals[idx * 3 + 2] = oz / nl;
         }
       }
     }

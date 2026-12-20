@@ -7,7 +7,8 @@ import type {
   AshfoxNineSlice,
   AshfoxTextureLoaderLike,
 } from './spriteTypes';
-import type { AshfoxWorldHandle, AshfoxWorldLoadOptions } from './worldTypes';
+import type { AshfoxCameraTarget, AshfoxWorldHandle, AshfoxWorldLoadOptions } from './worldTypes';
+export type { AshfoxCameraTarget };
 import type { GameAssetsWire, GameFileWire, GameSoundVariant } from '../../spec/gameManifest';
 import type { GameCrowdClip, GameCrowdMeta } from '../../spec/gameNested';
 import type { LookQualityTier } from '../../spec/look';
@@ -293,8 +294,6 @@ export interface AshfoxSpawnOptions {
   readonly rotation?: readonly [number, number, number] | THREE.Euler;
   readonly parent?: THREE.Object3D;
 }
-
-export type AshfoxCameraTarget = THREE.Object3D | THREE.Vector3 | readonly [number, number, number];
 
 export interface AshfoxActor {
   readonly id: string;

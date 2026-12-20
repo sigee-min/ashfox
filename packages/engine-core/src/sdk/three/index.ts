@@ -68,8 +68,8 @@ const THREE_ADAPTER_MODULES: readonly string[] = [
 
 /** Version-agnostic Layer 2 runtime, in dependency order. */
 const THREE_CORE_MODULES: readonly string[] = [
-  'types.ts',
   'worldTypes.ts',
+  'types.ts',
   'worldIntent.ts',
   'spriteTypes.ts',
   'worldAtmoMath.ts',
@@ -109,6 +109,8 @@ const THREE_CORE_MODULES: readonly string[] = [
   'worldWaterMount.ts',
   'postTargets.ts',
   'postGbuffer.ts',
+  'post/config.ts',
+  'post/passes.ts',
   'post.ts',
   'worldQuery.ts',
   'worldSubQuery.ts',
@@ -351,6 +353,18 @@ export const emitThreeSdk = (options?: SdkGenerationOptions): readonly Generated
     ),
     ...discoveredCore.map((file) => strip(file.content, file.key)),
     renderThreeProducerRegistry(inventory, { mode: 'inline' }).trim(),
+    strip(
+      readSdkCoreFile('three', 'temporalCamera/frame/contracts.ts'),
+      'three/core/temporalCamera/frame/contracts.ts',
+    ),
+    strip(
+      readSdkCoreFile('three', 'temporalCamera/frame/giResidency.ts'),
+      'three/core/temporalCamera/frame/giResidency.ts',
+    ),
+    strip(
+      readSdkCoreFile('three', 'temporalCamera/frame/giAtlasPack.ts'),
+      'three/core/temporalCamera/frame/giAtlasPack.ts',
+    ),
     strip(
       readSdkCoreFile('three', 'temporalCamera/frameBindings.ts'),
       'three/core/temporalCamera/frameBindings.ts',

@@ -9,7 +9,12 @@ import {
   type WetnessTuningSpec,
 } from '../../spec/wetness';
 import type { WorldAtmosphereWire } from '../../spec/worldManifest';
-import { threeAdapter, type ThreeCsm, type ThreeSkyEnvironmentBaker } from './adapter';
+import {
+  threeAdapter,
+  withRenderState,
+  type ThreeCsm,
+  type ThreeSkyEnvironmentBaker,
+} from './adapter';
 import { getWorldLighting } from './worldLights';
 import {
   createSunVisUniforms,
@@ -141,11 +146,7 @@ function createWorldSkyLut(skyU: SkyLutUniformSource) {
       return;
     }
     ensureResources(renderer);
-    const prevTarget = renderer.getRenderTarget();
-    const prevFace = renderer.getActiveCubeFace();
-    const prevMip = renderer.getActiveMipmapLevel();
-    const prevAutoClear = renderer.autoClear;
-    try {
+    withRenderState(renderer, () => {
       renderer.autoClear = false;
       renderer.setRenderTarget(target);
       renderer.render(lutScene!, lutCam!);
@@ -153,10 +154,7 @@ function createWorldSkyLut(skyU: SkyLutUniformSource) {
       contextDirty = false;
       skyU.uSkyLut.value = target!.texture;
       skyU.uHasSkyLut.value = 1;
-    } finally {
-      renderer.autoClear = prevAutoClear;
-      renderer.setRenderTarget(prevTarget, prevFace, prevMip);
-    }
+    });
   };
   return {
     get texture(): THREE.Texture | null {

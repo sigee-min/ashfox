@@ -1,0 +1,576 @@
+/**
+ * Stateless post-processing traversal, continuation overlay, and pooled pass executor.
+ */
+import * as THREE from 'three';
+import type { LookQualityTier } from '../../../spec/look';
+import {
+  POST_QUALITY_TIERS,
+  TEMPORAL_CAMERA_TIERS,
+  type AutoExposureConfig,
+} from '../../../spec/post';
+import postGlsl from '../../adapters/v185/shaders/post.glsl';
+import { parseGlslSections } from '../glslSections';
+import { PostGbufferPass } from '../postGbuffer';
+import { PostTargetPool } from '../postTargets';
+import type { Phase2ProducerBundle } from '../temporalCamera/frame/contracts';
+import { isWorldWaterMesh } from '../worldWaterMount';
+import {
+  CONTINUATION_LAYER_BIT,
+  DEBUG_VIEW_INDEX,
+  DEFAULT_ENV_HORIZON,
+  DEFAULT_ENV_ZENITH,
+  createPostPassMaterials,
+  createQuadGeometry,
+  createSolidTex,
+  isOpaqueMesh,
+  makePostStats,
+  passFlag,
+  uniformsOf,
+  type PostFrameStats,
+  type PostPassMaterials,
+  type PostRenderOptions,
+} from './config';
+
+const TAA_SHARED_KEYS = [
+  'uSceneColorTex',
+  'uDepthNormalTex',
+  'uVelocityTex',
+  'uExposureTex',
+  'uShaftTex',
+  'uShaftSigmaM',
+  'uShaftIntensity',
+  'uCameraFar',
+  'uUseShafts',
+] as const;
+
+export const resolveUiObjects = (
+  scene: THREE.Scene,
+  uiObjects: THREE.Object3D[],
+  uiRoots: Set<THREE.Object3D>,
+): void => {
+  uiObjects.length = 0;
+  uiRoots.clear();
+  const visit = (obj: THREE.Object3D): void => {
+    if (!obj.visible) return;
+    if ((obj.userData as { ashfoxUi?: boolean }).ashfoxUi === true) {
+      uiObjects.push(obj);
+      uiRoots.add(obj);
+      return;
+    }
+    for (let i = 0; i < obj.children.length; i += 1) visit(obj.children[i]!);
+  };
+  for (let i = 0; i < scene.children.length; i += 1) visit(scene.children[i]!);
+};
+
+/** Collects visible water meshes, skipping subtrees under hidden ancestors. */
+export const collectVisibleWaterMeshes = (
+  scene: THREE.Scene,
+  meshes: THREE.Mesh[],
+  set: Set<THREE.Object3D>,
+  mats: THREE.ShaderMaterial[],
+): void => {
+  scene.traverseVisible((obj) => {
+    if (!isWorldWaterMesh(obj)) return;
+    meshes.push(obj);
+    set.add(obj);
+    for (const mat of Array.isArray(obj.material) ? obj.material : [obj.material]) {
+      if (mat instanceof THREE.ShaderMaterial && !mats.includes(mat)) mats.push(mat);
+    }
+  });
+};
+
+export function renderContinuationPass(
+  renderer: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+  camera: THREE.Camera,
+  uiOnly: boolean,
+  uiRoots: ReadonlySet<THREE.Object3D>,
+  waterSet: ReadonlySet<THREE.Object3D>,
+  savedObjs: THREE.Object3D[],
+  savedMasks: number[],
+): void {
+  const [prevBg, prevAuto, prevShadowAuto, prevShadowNeeds, prevCamMask] = [
+    scene.background,
+    renderer.autoClear,
+    renderer.shadowMap.autoUpdate,
+    renderer.shadowMap.needsUpdate,
+    camera.layers.mask,
+  ];
+  const visit = (obj: THREE.Object3D, inUi: boolean): void => {
+    if (!obj.visible) return;
+    const nextInUi = inUi || (uiOnly && uiRoots.has(obj));
+    const isDrawable =
+      obj instanceof THREE.Mesh ||
+      obj instanceof THREE.Sprite ||
+      obj instanceof THREE.Line ||
+      obj instanceof THREE.Points;
+    const keep =
+      (obj.layers.mask & prevCamMask) !== 0 &&
+      (!isDrawable ||
+        (uiOnly
+          ? nextInUi
+          : waterSet.has(obj) || !(obj instanceof THREE.Mesh) || !isOpaqueMesh(obj)));
+    const prev = obj.layers.mask;
+    const next = keep ? prev | CONTINUATION_LAYER_BIT : prev & ~CONTINUATION_LAYER_BIT;
+    if (next !== prev) {
+      savedObjs.push(obj);
+      savedMasks.push(prev);
+      obj.layers.mask = next;
+    }
+    for (let i = 0; i < obj.children.length; i += 1) visit(obj.children[i]!, nextInUi);
+  };
+  try {
+    scene.background = null;
+    renderer.autoClear = renderer.shadowMap.autoUpdate = renderer.shadowMap.needsUpdate = false;
+    for (let i = 0; i < scene.children.length; i += 1) visit(scene.children[i]!, false);
+    camera.layers.mask = CONTINUATION_LAYER_BIT;
+    renderer.render(scene, camera);
+  } finally {
+    camera.layers.mask = prevCamMask;
+    for (let i = 0; i < savedObjs.length; i += 1) savedObjs[i]!.layers.mask = savedMasks[i]!;
+    savedObjs.length = savedMasks.length = 0;
+    renderer.shadowMap.autoUpdate = prevShadowAuto;
+    renderer.shadowMap.needsUpdate = prevShadowNeeds;
+    renderer.autoClear = prevAuto;
+    scene.background = prevBg;
+  }
+}
+
+export class PostPipeline {
+  readonly targets = new PostTargetPool();
+  readonly fallbackTex = createSolidTex(255, 255, 255, 255);
+  readonly emptyEmissiveTex = createSolidTex(0, 0, 0, 0);
+  readonly mats: PostPassMaterials;
+  readonly gbuffer: PostGbufferPass;
+  readonly invProjTmp = new THREE.Matrix4();
+  readonly texelSsr = new THREE.Vector2();
+  readonly texelFull = new THREE.Vector2();
+  readonly texelTmp = new THREE.Vector2();
+  readonly shaftHalfTexel = new THREE.Vector2(1, 1);
+  readonly jitterUv = new THREE.Vector2();
+  readonly currUnjitteredViewProj = new THREE.Matrix4();
+  readonly prevUnjitteredViewProj = new THREE.Matrix4();
+  readonly axisX = new THREE.Vector2(1, 0);
+  private readonly axisY = new THREE.Vector2(0, 1);
+  private readonly quadGeo = createQuadGeometry();
+  private readonly quadScene = new THREE.Scene();
+  private readonly quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  private readonly quadMesh: THREE.Mesh;
+  historyRead = 0;
+  historyHasData = false;
+  taaHistoryRead = 0;
+  taaHistoryHasData = false;
+  exposureRead = 0;
+  exposureHasData = false;
+  frameIndex = 0;
+  prevWindTime = 0;
+  prevWaveTime = 0;
+
+  constructor(private readonly renderer: THREE.WebGLRenderer) {
+    const sections = parseGlslSections(postGlsl);
+    this.gbuffer = new PostGbufferPass(
+      renderer,
+      sections.gbufferVert!,
+      `${sections.postCore!}\n${sections.gbufferFrag!}`,
+      this.fallbackTex,
+      this.currUnjitteredViewProj,
+      this.prevUnjitteredViewProj,
+    );
+    this.mats = createPostPassMaterials(sections, this.fallbackTex, this.emptyEmissiveTex, this);
+    this.quadMesh = new THREE.Mesh(this.quadGeo, this.mats.composite);
+    this.quadMesh.frustumCulled = false;
+    this.quadScene.add(this.quadMesh);
+  }
+
+  drawQuad(mat: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget | null): void {
+    this.quadMesh.material = mat;
+    this.renderer.setRenderTarget(target);
+    this.renderer.render(this.quadScene, this.quadCam);
+  }
+
+  private downPyramid(
+    mat: THREE.ShaderMaterial,
+    key: string,
+    mips: readonly THREE.WebGLRenderTarget[],
+  ): number {
+    const u = uniformsOf(mat)[key]!;
+    for (let i = 1; i < mips.length; i += 1) {
+      const prev = mips[i - 1]!;
+      u.value = prev.texture;
+      this.texelTmp.set(1 / prev.width, 1 / prev.height);
+      this.drawQuad(mat, mips[i]!);
+    }
+    return Math.max(0, mips.length - 1);
+  }
+
+  private pingPong(
+    read: number,
+    a: THREE.WebGLRenderTarget,
+    b: THREE.WebGLRenderTarget,
+  ): [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget] {
+    return read === 0 ? [a, b] : [b, a];
+  }
+
+  private runAutoExposure(
+    ae: AutoExposureConfig,
+    shaftTex: THREE.Texture,
+    useShafts: boolean,
+    shaftIntensity: number,
+    ev: number,
+    dt: number,
+    reset: boolean,
+  ): { readonly tex: THREE.Texture; readonly passes: number } {
+    const [readExp, writeExp] = this.pingPong(
+      this.exposureRead,
+      this.targets.exposureA!,
+      this.targets.exposureB!,
+    );
+    const lu = uniformsOf(this.mats.lumaInit);
+    lu.uSceneColorTex!.value = this.targets.scene!.texture;
+    lu.uShaftTex!.value = shaftTex;
+    lu.uShaftIntensity!.value = shaftIntensity;
+    lu.uUseShafts!.value = useShafts ? 1 : 0;
+    lu.uMinLum!.value = ae.minLuminance;
+    lu.uMaxLum!.value = ae.maxLuminance;
+    lu.uVignetteWeight!.value = ae.vignetteWeight;
+    const mips = this.targets.lumaMips;
+    this.drawQuad(this.mats.lumaInit, mips[0]!);
+    const passes = 2 + this.downPyramid(this.mats.lumaDown, 'uLumaTex', mips);
+    const au = uniformsOf(this.mats.lumaAdapt);
+    au.uLumaTex!.value = mips[mips.length - 1]!.texture;
+    au.uPrevExposureTex!.value = readExp.texture;
+    au.uKeyValue!.value = ae.keyValue;
+    au.uCompEv!.value = ae.compensationEv;
+    au.uMinEv!.value = ae.minEv;
+    au.uMaxEv!.value = ae.maxEv;
+    au.uBrightSpeed!.value = ae.adaptBrightSpeed;
+    au.uDarkSpeed!.value = ae.adaptDarkSpeed;
+    au.uDtSeconds!.value = dt;
+    au.uManualEv!.value = ev;
+    au.uAutoExposure!.value = 1;
+    au.uReset!.value = reset || !this.exposureHasData ? 1 : 0;
+    this.drawQuad(this.mats.lumaAdapt, writeExp);
+    this.exposureRead = 1 - this.exposureRead;
+    this.exposureHasData = true;
+    return { tex: writeExp.texture, passes };
+  }
+
+  private runBloom(emTex: THREE.Texture, thr: number, knee: number) {
+    const { bloomDown, bloomUp } = this.targets;
+    const eu = uniformsOf(this.mats.bloomExtract);
+    eu.uEmissiveTex!.value = emTex;
+    eu.uThreshold!.value = thr;
+    eu.uKnee!.value = knee;
+    this.drawQuad(this.mats.bloomExtract, bloomDown[0]!);
+    let passes = 1 + this.downPyramid(this.mats.bloomDown, 'uSourceTex', bloomDown);
+    let tex = bloomDown[bloomDown.length - 1]!.texture;
+    for (let i = bloomUp.length - 2; i >= 0; i -= 1) {
+      const low = bloomDown[i + 1]!;
+      const uu = uniformsOf(this.mats.bloomUp);
+      uu.uSourceTex!.value = tex;
+      uu.uBaseTex!.value = bloomDown[i]!.texture;
+      this.texelTmp.set(1 / low.width, 1 / low.height);
+      this.drawQuad(this.mats.bloomUp, bloomUp[i]!);
+      tex = bloomUp[i]!.texture;
+      passes += 1;
+    }
+    return { tex, passes };
+  }
+
+  private runGtao(spec: (typeof POST_QUALITY_TIERS)[LookQualityTier]): number {
+    const [dnTex, matTex, emTex] = this.targets.gbuffer!.textures as THREE.Texture[];
+    const gu = uniformsOf(this.mats.gtao);
+    gu.uDepthNormalTex!.value = dnTex!;
+    gu.uMaterialTex!.value = matTex!;
+    gu.uEmissiveTex!.value = emTex!;
+    gu.uInvProj!.value = this.invProjTmp;
+    gu.uDirections!.value = spec.gtaoDirections;
+    gu.uSteps!.value = spec.gtaoSteps;
+    gu.uRadiusM!.value = spec.gtaoRadiusM;
+    gu.uPower!.value = spec.gtaoPower;
+    this.drawQuad(this.mats.gtao, this.targets.gtaoA!);
+    const bu = uniformsOf(this.mats.gtaoBlur);
+    bu.uDepthNormalTex!.value = dnTex!;
+    bu.uGtaoTex!.value = this.targets.gtaoA!.texture;
+    bu.uAxis!.value = this.axisX;
+    this.drawQuad(this.mats.gtaoBlur, this.targets.gtaoB!);
+    bu.uGtaoTex!.value = this.targets.gtaoB!.texture;
+    bu.uAxis!.value = this.axisY;
+    this.drawQuad(this.mats.gtaoBlur, this.targets.gtaoA!);
+    return 3;
+  }
+
+  private runSsr(
+    proj: THREE.Matrix4,
+    spec: (typeof POST_QUALITY_TIERS)[LookQualityTier],
+    ssrReset: boolean,
+    useHistory: boolean,
+    options?: PostRenderOptions,
+    producers?: Phase2ProducerBundle,
+  ): number {
+    const [dnTex, matTex, , velTex] = this.targets.gbuffer!.textures as THREE.Texture[];
+    const [readHist, writeHist] = this.pingPong(
+      this.historyRead,
+      this.targets.historyA!,
+      this.targets.historyB!,
+    );
+    const su = uniformsOf(this.mats.ssr);
+    su.uSceneColorTex!.value = this.targets.scene!.texture;
+    su.uDepthNormalTex!.value = dnTex!;
+    su.uMaterialTex!.value = matTex!;
+    su.uHistoryTex!.value = readHist.texture;
+    su.uVelocityTex!.value = velTex!;
+    (su.uProj!.value as THREE.Matrix4).copy(proj);
+    su.uInvProj!.value = this.invProjTmp;
+    su.uSteps!.value = spec.ssrSteps;
+    su.uMaxDistM!.value = spec.ssrMaxDistM;
+    su.uHistoryValid!.value = ssrReset ? 0 : 1;
+    su.uHistoryAlpha!.value = spec.historyAlpha;
+    su.uUseHistory!.value = useHistory ? 1 : 0;
+    (su.uEnvHorizon!.value as THREE.Color).copy(options?.envHorizon ?? DEFAULT_ENV_HORIZON);
+    (su.uEnvZenith!.value as THREE.Color).copy(options?.envZenith ?? DEFAULT_ENV_ZENITH);
+    this.drawQuad(this.mats.ssr, writeHist);
+    this.historyRead = 1 - this.historyRead;
+    this.historyHasData = true;
+    producers?.setSsrHandoff(writeHist.texture, 1);
+    return 1;
+  }
+
+  private runShafts(
+    camera: THREE.PerspectiveCamera,
+    width: number,
+    height: number,
+    shaftIntensity: number,
+    transparent: boolean,
+    producers?: Phase2ProducerBundle,
+  ) {
+    const sunVis = producers && !producers.isDisposed() ? producers.sunVisibility : undefined;
+    const depthTex = this.targets.scene!.depthTexture;
+    if (
+      sunVis?.active &&
+      shaftIntensity > 0.0001 &&
+      sunVis.uniforms.uAshfoxSunVisReady.value > 0.5 &&
+      sunVis.uniforms.uAshfoxSunVisDir.value.w > 0.001 &&
+      depthTex &&
+      !transparent
+    ) {
+      const half = sunVis.renderShafts(this.renderer, camera, depthTex, width, height);
+      if (half) {
+        this.shaftHalfTexel.set(1 / Math.max(1, half.width), 1 / Math.max(1, half.height));
+        return {
+          tex: half.texture,
+          sigmaM: sunVis.uniforms.uAshfoxShaftParams.value.w,
+          active: true,
+          passes: 1,
+        };
+      }
+    }
+    return { tex: this.fallbackTex, sigmaM: 1, active: false, passes: 0 };
+  }
+
+  private compose(
+    camera: THREE.PerspectiveCamera,
+    expTex: THREE.Texture,
+    shaft: { readonly tex: THREE.Texture; readonly sigmaM: number; readonly active: boolean },
+    shaftIntensity: number,
+    readHist: THREE.WebGLRenderTarget,
+    writeHist: THREE.WebGLRenderTarget,
+    spec: (typeof POST_QUALITY_TIERS)[LookQualityTier],
+    camSpec: (typeof TEMPORAL_CAMERA_TIERS)[LookQualityTier],
+    ev: number,
+    flags: number,
+    options?: PostRenderOptions,
+  ): number {
+    const [dnTex, matTex, emTex, velTex] = this.targets.gbuffer!.textures as THREE.Texture[];
+    const [useGtao, useSsr, useBloom, useAgx, useTaa, useAutoExp, taaReset] = [
+      (flags & 1) !== 0,
+      (flags & 2) !== 0,
+      (flags & 4) !== 0,
+      (flags & 8) !== 0,
+      (flags & 16) !== 0,
+      (flags & 32) !== 0,
+      (flags & 64) !== 0,
+    ];
+    const [readTaa, writeTaa] = this.pingPong(
+      this.taaHistoryRead,
+      this.targets.taaHistoryA!,
+      this.targets.taaHistoryB!,
+    );
+    const [cu, tu] = [uniformsOf(this.mats.composite), uniformsOf(this.mats.taa)];
+    cu.uSceneColorTex!.value = this.targets.scene!.texture;
+    cu.uDepthNormalTex!.value = dnTex!;
+    cu.uVelocityTex!.value = velTex!;
+    cu.uExposureTex!.value = expTex;
+    cu.uShaftTex!.value = shaft.tex;
+    cu.uShaftSigmaM!.value = shaft.sigmaM;
+    cu.uShaftIntensity!.value = shaftIntensity;
+    cu.uCameraFar!.value = camera.far;
+    cu.uUseShafts!.value = shaft.active ? 1 : 0;
+    cu.uUseTaa!.value = useTaa ? 1 : 0;
+    let passes = 1;
+    if (useTaa) {
+      for (const k of TAA_SHARED_KEYS) tu[k]!.value = cu[k]!.value;
+      tu.uUseTaa!.value = 1;
+      tu.uTaaHistoryTex!.value = readTaa.texture;
+      tu.uHistoryValid!.value = taaReset ? 0 : 1;
+      tu.uBaseAlpha!.value = camSpec.taaBaseAlpha;
+      this.drawQuad(this.mats.taa, writeTaa);
+      this.taaHistoryRead = 1 - this.taaHistoryRead;
+      this.taaHistoryHasData = true;
+      this.frameIndex = (this.frameIndex + 1) % Math.max(1, camSpec.jitterFrames);
+      passes += 1;
+    }
+    const bloom =
+      useBloom && this.targets.bloomDown.length > 0
+        ? this.runBloom(emTex!, spec.bloomThreshold, spec.bloomKnee)
+        : { tex: this.fallbackTex, passes: 0 };
+    cu.uMaterialTex!.value = matTex!;
+    cu.uEmissiveTex!.value = emTex!;
+    cu.uGtaoTex!.value = this.targets.gtaoA!.texture;
+    cu.uSsrTex!.value = writeHist.texture;
+    cu.uBloomTex!.value = bloom.tex;
+    cu.uHistoryTex!.value = readHist.texture;
+    cu.uTaaTex!.value = writeTaa.texture;
+    cu.uExposureMul!.value = Math.pow(2, ev);
+    cu.uBloomIntensity!.value = spec.bloomIntensity;
+    cu.uIndirectShare!.value = options?.indirectShare ?? 0.85;
+    cu.uUseGtao!.value = useGtao ? 1 : 0;
+    cu.uUseSsr!.value = useSsr ? 1 : 0;
+    cu.uUseBloom!.value = useBloom ? 1 : 0;
+    cu.uUseAgx!.value = useAgx ? 1 : 0;
+    cu.uUseAutoExposure!.value = useAutoExp ? 1 : 0;
+    cu.uDebugView!.value = DEBUG_VIEW_INDEX[options?.debugView ?? 'final'];
+    this.drawQuad(this.mats.composite, null);
+    return passes + bloom.passes;
+  }
+
+  execute(
+    scene: THREE.Scene,
+    camera: THREE.PerspectiveCamera,
+    tier: LookQualityTier,
+    width: number,
+    height: number,
+    ev: number,
+    proj: THREE.Matrix4,
+    invProj: THREE.Matrix4,
+    ae: AutoExposureConfig,
+    useTaa: boolean,
+    useAutoExp: boolean,
+    frameReset: boolean,
+    ssrReset: boolean,
+    taaReset: boolean,
+    resetMotion: boolean,
+    jitterIndex: number,
+    historyResets: number,
+    targetAllocations: number,
+    options?: PostRenderOptions,
+    producers?: Phase2ProducerBundle,
+  ): PostFrameStats {
+    const [spec, camSpec] = [POST_QUALITY_TIERS[tier], TEMPORAL_CAMERA_TIERS[tier]];
+    const [useGtao, useSsr, useBloom, useHistory, useAgx] = [
+      passFlag(options, 'gtao'),
+      passFlag(options, 'ssr'),
+      passFlag(options, 'bloom'),
+      passFlag(options, 'history'),
+      passFlag(options, 'agx'),
+    ];
+    const [windTime, waveTime, shaftIntensity] = [
+      options?.windTime ?? 0,
+      options?.waveTime ?? 0,
+      Math.max(0, options?.shaftIntensity ?? 1),
+    ];
+    const gb = this.targets.gbuffer!;
+    const gbufferSwaps = this.gbuffer.render(
+      gb,
+      scene,
+      camera,
+      options?.surfaceWetness ?? 0,
+      options?.puddleCoverage ?? 0,
+      windTime,
+      waveTime,
+      this.prevWindTime,
+      this.prevWaveTime,
+      resetMotion,
+    );
+    this.texelSsr.set(1 / gb.width, 1 / gb.height);
+    this.texelFull.set(1 / width, 1 / height);
+    this.invProjTmp.copy(invProj);
+    let passes = 2 + (useGtao ? this.runGtao(spec) : 0);
+    const [readHist, writeHist] = this.pingPong(
+      this.historyRead,
+      this.targets.historyA!,
+      this.targets.historyB!,
+    );
+    if (useSsr) passes += this.runSsr(proj, spec, ssrReset, useHistory, options, producers);
+    else producers?.setSsrHandoff(null, 0);
+    const shaft = this.runShafts(
+      camera,
+      width,
+      height,
+      shaftIntensity,
+      Boolean(options?.transparent),
+      producers,
+    );
+    const exp = useAutoExp
+      ? this.runAutoExposure(
+          ae,
+          shaft.tex,
+          shaft.active,
+          shaftIntensity,
+          ev,
+          Math.max(0, options?.dtSeconds ?? 1 / 60),
+          frameReset,
+        )
+      : { tex: this.fallbackTex, passes: 0 };
+    const flags =
+      (useGtao ? 1 : 0) |
+      (useSsr ? 2 : 0) |
+      (useBloom ? 4 : 0) |
+      (useAgx ? 8 : 0) |
+      (useTaa ? 16 : 0) |
+      (useAutoExp ? 32 : 0) |
+      (taaReset ? 64 : 0);
+    passes +=
+      shaft.passes +
+      exp.passes +
+      this.compose(
+        camera,
+        exp.tex,
+        shaft,
+        shaftIntensity,
+        readHist,
+        writeHist,
+        spec,
+        camSpec,
+        ev,
+        flags,
+        options,
+      );
+    this.prevUnjitteredViewProj.copy(this.currUnjitteredViewProj);
+    this.prevWindTime = windTime;
+    this.prevWaveTime = waveTime;
+    return makePostStats(
+      tier,
+      width,
+      height,
+      historyResets,
+      targetAllocations,
+      passes,
+      ev,
+      gbufferSwaps,
+      jitterIndex,
+      0,
+      useAutoExp,
+      useTaa,
+    );
+  }
+
+  dispose(): void {
+    this.targets.release();
+    uniformsOf(this.mats.composite).uEmissiveTex!.value = this.emptyEmissiveTex;
+    this.quadGeo.dispose();
+    this.fallbackTex.dispose();
+    this.emptyEmissiveTex.dispose();
+    for (let i = 0; i < this.mats.all.length; i += 1) this.mats.all[i]!.dispose();
+  }
+}
