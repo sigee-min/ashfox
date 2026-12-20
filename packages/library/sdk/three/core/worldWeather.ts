@@ -3,7 +3,6 @@ import * as THREE from 'three';
 import {
   environment,
   WEATHER_TUNING,
-  weatherResponse,
   WORLD_AMBIENT_TUNING,
   WEATHER_VOLUME,
   type WorldAmbientPreset,
@@ -94,20 +93,16 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
   private readonly unsubscribeBudget: () => void;
   private readonly presets: NonNullable<AshfoxWorldStateMeta['life']>['ambientPresets'];
   private readonly effects: Partial<Record<WorldPrecipKind, WorldAmbientPreset | null>> = {};
-  private readonly impacts: Partial<Record<WorldPrecipKind, WorldAmbientPreset | null>> = {};
-  private appliedImpact: WorldAmbientPreset | null | undefined = null;
   private readonly shared: WeatherUniforms;
   private readonly localScratch = new THREE.Vector3();
   private readonly invGroupScratch = new THREE.Matrix4();
   private tier: LookQualityTier;
   private tierSpec: LookQualitySpec;
   private precipLayer: WeatherLayer | undefined;
-  private splashLayer: WeatherLayer | undefined;
   private activeKind: WorldPrecipKind = 'none';
   private appliedKind: Exclude<WorldPrecipKind, 'none'> | '' = '';
   private activeIntensity = 0;
   private visibleParticles = 0;
-  private visibleSplashes = 0;
   private drawCalls = 0;
   private lastTintStage = '';
   private lastTintR = NaN;
@@ -168,7 +163,6 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
     if (this.disposed || this.budget.tier === this.tier) return;
     this.tier = this.budget.tier;
     this.tierSpec = LOOK_QUALITY_TIERS[this.tier];
-    if (!this.tierSpec.weatherSplashes) this.setLayerState(this.splashLayer, 0, 0);
     if (this.activeKind !== 'none' && this.effects[this.activeKind] !== null) {
       this.syncLayers(this.activeKind, this.activeIntensity);
     }
@@ -185,8 +179,6 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
     const effect = precipPreset === null ? null : this.presets?.[precipPreset];
     if (this.effects[precipKind] !== effect) this.appliedKind = '';
     this.effects[precipKind] = effect;
-    const impact = weatherResponse(row)?.impact;
-    this.impacts[precipKind] = impact ? this.presets?.[impact] : null;
   }
   setOcclusionQuery(query: WeatherOcclusionHeightQuery | undefined): void {
     if (!this.disposed) this.occlusion.setQueryHeight(query);
@@ -277,9 +269,9 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
       kind: this.activeKind,
       intensity: this.activeIntensity,
       maxParticles: this.tierSpec.weatherParticlesMax,
-      splashesEnabled: this.tierSpec.weatherSplashes,
+      splashesEnabled: false,
       visibleParticles: this.visibleParticles,
-      visibleSplashes: this.visibleSplashes,
+      visibleSplashes: 0,
       drawCalls: this.drawCalls,
       occlusionAllocated: occ.allocated,
       occlusionUpdates: occ.updates,
@@ -292,12 +284,9 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
     this.disposed = true;
     this.unsubscribeBudget();
     this.budget.reserveWeather(0);
-    for (const layer of [this.precipLayer, this.splashLayer]) {
-      layer?.geometry.dispose();
-      layer?.material.dispose();
-    }
+    this.precipLayer?.geometry.dispose();
+    this.precipLayer?.material.dispose();
     this.precipLayer = undefined;
-    this.splashLayer = undefined;
     this.occlusion.dispose();
     this.group.removeFromParent();
     this.group.clear();
@@ -313,8 +302,7 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
   private hideLayers(): void {
     this.budget.reserveWeather(0);
     this.setLayerState(this.precipLayer, 0, 0);
-    this.setLayerState(this.splashLayer, 0, 0);
-    this.visibleParticles = this.visibleSplashes = this.drawCalls = 0;
+    this.visibleParticles = this.drawCalls = 0;
   }
 
   private worldToLocalPoint(wx: number, wy: number, wz: number, out: THREE.Vector3): THREE.Vector3 {
@@ -351,15 +339,36 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
     }
   }
 
-  private ensureLayers(needSplash: boolean): void {
+  private ensureLayers(): void {
     if (!this.precipLayer) {
       this.precipLayer = createWeatherLayer('ashfoxWorldWeather_precip', this.shared, 0);
       this.group.add(this.precipLayer.mesh);
     }
-    if (needSplash && !this.splashLayer) {
-      this.splashLayer = createWeatherLayer('ashfoxWorldWeather_splash', this.shared, 2);
-      this.group.add(this.splashLayer.mesh);
-    }
+  }
+
+  private applyPrecipPreset(kind: Exclude<WorldPrecipKind, 'none'>): void {
+    const w = WEATHER_TUNING;
+    const preset = this.effects[kind] ?? undefined;
+    const u = this.precipLayer!.material.uniforms;
+    const isRain = kind === 'rain';
+    u.uSoftFade!.value = preset?.softFade ?? w.defaultSoftFade;
+    u.uMode!.value = isRain ? 0 : 1;
+    const fallFallback = isRain ? w.rainFallSpeed : w.snowFallSpeed;
+    const maxBuoyancy = isRain ? w.rainMaxBuoyancy : w.snowMaxBuoyancy;
+    u.uFallSpeed!.value = preset ? Math.min(maxBuoyancy, preset.buoyancy) : fallFallback;
+    u.uWindCoupling!.value =
+      preset?.windCoupling ?? (isRain ? w.rainWindCoupling : w.snowWindCoupling);
+    u.uCurlStrength!.value =
+      preset?.curlStrength ?? (isRain ? w.rainCurlStrength : w.snowCurlStrength);
+    const size = u.uSize!.value as THREE.Vector2;
+    if (isRain) size.set(0.006, 0.72);
+    else size.set(preset?.sizeStart ?? w.snowSize, preset?.sizeStart ?? w.snowSize);
+    (u.uColor!.value as THREE.Color).set(
+      preset?.colorStart ?? (isRain ? w.rainColorHex : w.snowColorHex),
+    );
+    const alphaFallback = isRain ? w.rainAlpha : w.snowAlpha;
+    const alpha = preset?.alphaStart ?? alphaFallback;
+    u.uAlpha!.value = isRain ? Math.min(alpha, 0.36) : alpha;
   }
 
   private syncLayers(kind: Exclude<WorldPrecipKind, 'none'>, intensity: number): void {
@@ -370,67 +379,14 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
       this.hideLayers();
       return;
     }
-    const splashCount =
-      this.impacts[kind] !== null && this.tierSpec.weatherSplashes
-        ? Math.min(
-            WORLD_AMBIENT_TUNING.splashMaxCount,
-            Math.floor(total * WORLD_AMBIENT_TUNING.splashShare),
-          )
-        : 0;
-    const precipCount = Math.max(1, total - splashCount);
-    this.ensureLayers(splashCount > 0);
-    const w = WEATHER_TUNING;
-    const impact = this.impacts[kind] ?? undefined;
-    if (splashCount && this.splashLayer && this.appliedImpact !== impact) {
-      const u = this.splashLayer.material.uniforms;
-      u.uSoftFade!.value = impact?.softFade ?? w.defaultSoftFade;
-      u.uMode!.value = 2;
-      const width = impact
-        ? Math.max(w.splashMinWidth, impact.sizeStart * w.splashWidthScale)
-        : w.splashWidth;
-      (u.uSize!.value as THREE.Vector2).set(
-        width,
-        impact ? width * w.splashAspect : w.splashHeight,
-      );
-      (u.uColor!.value as THREE.Color).set(impact?.colorStart ?? w.splashColorHex);
-      u.uAlpha!.value = impact?.alphaStart ?? w.splashAlpha;
-      this.appliedImpact = impact;
-    }
+    this.ensureLayers();
     if (this.appliedKind !== kind) {
-      const preset = this.effects[kind] ?? undefined;
-      const u = this.precipLayer!.material.uniforms;
-      const isRain = kind === 'rain';
-      u.uSoftFade!.value = preset?.softFade ?? w.defaultSoftFade;
-      u.uMode!.value = isRain ? 0 : 1;
-      u.uFallSpeed!.value = preset
-        ? Math.min(isRain ? w.rainMaxBuoyancy : w.snowMaxBuoyancy, preset.buoyancy)
-        : isRain
-          ? w.rainFallSpeed
-          : w.snowFallSpeed;
-      u.uWindCoupling!.value =
-        preset?.windCoupling ?? (isRain ? w.rainWindCoupling : w.snowWindCoupling);
-      u.uCurlStrength!.value =
-        preset?.curlStrength ?? (isRain ? w.rainCurlStrength : w.snowCurlStrength);
-      const size = u.uSize!.value as THREE.Vector2;
-      if (isRain)
-        size.set(
-          preset ? Math.max(w.rainMinWidth, preset.sizeStart * w.rainWidthScale) : w.rainWidth,
-          w.rainHeight,
-        );
-      else size.set(preset?.sizeStart ?? w.snowSize, preset?.sizeStart ?? w.snowSize);
-      (u.uColor!.value as THREE.Color).set(
-        preset?.colorStart ?? (isRain ? w.rainColorHex : w.snowColorHex),
-      );
-      u.uAlpha!.value = preset?.alphaStart ?? (isRain ? w.rainAlpha : w.snowAlpha);
+      this.applyPrecipPreset(kind);
       this.appliedKind = kind;
     }
-    this.setLayerState(this.precipLayer!, intensity, precipCount);
-    this.visibleParticles = precipCount;
-    const showSplash = splashCount > 0 && Boolean(this.splashLayer);
-    if (this.splashLayer)
-      this.setLayerState(this.splashLayer, intensity, showSplash ? splashCount : 0);
-    this.visibleSplashes = showSplash ? splashCount : 0;
-    this.drawCalls = showSplash ? 2 : 1;
+    this.setLayerState(this.precipLayer!, intensity, total);
+    this.visibleParticles = total;
+    this.drawCalls = 1;
   }
 }
 

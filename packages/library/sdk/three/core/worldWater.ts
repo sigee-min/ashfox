@@ -208,6 +208,7 @@ export function createAshfoxWaterMaterial(
       uHasExternalSsr: { value: DEPTH_SURFACE_NEUTRAL_DEFAULTS.hasExternalSsr ? 1 : 0 },
       uSsrColorMap: { value: null },
       uSsrWeight: { value: DEPTH_SURFACE_NEUTRAL_DEFAULTS.ssrWeight },
+      uSceneProjection: { value: new THREE.Matrix4() },
       uSceneProjectionInverse: { value: new THREE.Matrix4() },
       uResolution: { value: new THREE.Vector2(1, 1) },
       uIsUnderwater: { value: 0 },

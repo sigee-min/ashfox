@@ -29,13 +29,19 @@ float ashfoxWeatherGain(float y) {
 // @ashfox:generated-end weatherMask
 
 void main() {
-  float mask = ashfoxWeatherMask(int(uMode), vCorner, vPhase);
-  float alpha = mask * vAlpha;
-
+  float mask;
   vec3 color = vColor * uSkyTint * ashfoxWeatherGain(vCorner.y);
   if (uMode < 0.5) {
-    color *= 1.22;
+    // Razor-thin perspective-correct rain streak with soft leading lower droplet tip.
+    float core = exp(-vCorner.x * vCorner.x * 22.0);
+    float tail = smoothstep(-1.0, -0.55, vCorner.y) * smoothstep(1.0, 0.1, vCorner.y);
+    float head = 0.6 + 0.4 * (1.0 - (vCorner.y * 0.5 + 0.5));
+    mask = core * tail * head;
+    color *= 0.92;
+  } else {
+    mask = ashfoxWeatherMask(1, vCorner, vPhase);
   }
+  float alpha = mask * vAlpha;
   gl_FragColor = vec4(color, alpha);
   #include <fog_fragment>
   #include <tonemapping_fragment>

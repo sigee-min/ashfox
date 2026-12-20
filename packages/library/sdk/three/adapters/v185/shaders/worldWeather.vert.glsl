@@ -157,62 +157,35 @@ void main() {
   vec2 corner = position.xy;
 
   vec4 seed = ashfoxWeatherSeed(uint(gl_InstanceID));
-  if (uMode >= 1.5) {
-    vec3 splash = ashfoxSplashSample(seed, uTime);
-    vec4 occ = texture2D(uOcclusionMap, splash.xy);
-    vec2 envelope = ashfoxSplashEnvelope(splash.z, occ);
-    if (envelope.y <= 0.0) {
-      collapseWeatherVertex();
-      return;
-    }
-    float span = 1.0 / uOcclusionBounds.z;
-    vec3 localCenter = ashfoxSplashCenter(splash, uOcclusionBounds.xy, span, ashfoxWeatherHeight(occ, uOcclusionRange));
-    vec3 worldCenter = (modelMatrix * vec4(localCenter, 1.0)).xyz;
-    float scale = envelope.x * length(modelMatrix[1].xyz);
-    vec2 d = vec2(1.0 / float(textureSize(uOcclusionMap, 0).x), 0.0);
-    float dx = ashfoxWeatherHeight(texture2D(uOcclusionMap, splash.xy+d),uOcclusionRange) - ashfoxWeatherHeight(texture2D(uOcclusionMap, splash.xy-d),uOcclusionRange);
-    float dz = ashfoxWeatherHeight(texture2D(uOcclusionMap, splash.xy+d.yx),uOcclusionRange) - ashfoxWeatherHeight(texture2D(uOcclusionMap, splash.xy-d.yx),uOcclusionRange);
-    vec3 tangent = normalize(vec3(2.0*d.x*span,dx,0.0));
-    vec3 normal = ashfoxSplashNormal(dx,dz,2.0*d.x*span);
-    vec3 halfX = normalize(mat3(modelMatrix)*tangent) * (uSize.x * scale);
-    vec3 halfY = normalize(mat3(modelMatrix)*cross(normal,tangent)) * (uSize.y * scale);
-    if (isWeatherQuadOutsideFrustum(worldCenter, halfX, halfY)) {
-      collapseWeatherVertex();
-      return;
-    }
-    vec3 worldPos = worldCenter + halfX * corner.x + halfY * corner.y;
-    vCorner = corner;
-    vColor = uColor;
-    vAlpha = uAlpha * envelope.y * clamp(uIntensity, 0.0, 1.0);
-    vPhase = splash.z;
-    vec4 mvPosition = viewMatrix * vec4(worldPos, 1.0);
-    gl_Position = projectionMatrix * mvPosition;
-    #include <fog_vertex>
-    return;
-  }
-
   vec3 vel = vec3(uWind.x * uWindCoupling, uFallSpeed, uWind.y * uWindCoupling);
   vec3 rel = ashfoxWeatherOffset(seed, uVolumeSize, uVolumeOrigin, vel, uTime, uMode >= 0.5 ? uCurlStrength : 0.0);
   vec3 localCenter = uVolumeOrigin + rel;
   vec3 worldCenter = (modelMatrix * vec4(localCenter, 1.0)).xyz;
   vec3 axisX = camRight;
   vec3 axisY = camUp;
+  float rootScale = length(modelMatrix[1].xyz);
+  float sizeScale = ashfoxWeatherScale(seed.w) * rootScale;
+  float halfW = uSize.x * sizeScale;
+  float halfH = uSize.y * sizeScale;
   if (uMode < 0.5) {
     vec3 worldStreak = mat3(modelMatrix) * (-vel);
     float streakLen = length(worldStreak);
     vec3 streakDir = streakLen > 0.0001 ? worldStreak / streakLen : vec3(0.0, 1.0, 0.0);
-    vec3 viewDir = normalize(cameraPosition - worldCenter);
+    vec3 toCam = cameraPosition - worldCenter;
+    float viewDist = max(length(toCam), 0.25);
+    vec3 viewDir = toCam / viewDist;
     vec3 side = cross(streakDir, viewDir);
     float sideLen = length(side);
     if (sideLen > 0.001) {
       axisX = side / sideLen;
       axisY = streakDir;
     }
+    // Keep rain hairlines perspective-correct: thin up close, legible without aliasing at distance.
+    halfW = clamp(max(halfW, viewDist * 0.00095 * rootScale), 0.003 * rootScale, 0.018 * rootScale);
+    halfH *= clamp(0.85 + seed.x * 0.45, 0.85, 1.35);
   }
-  float rootScale = length(modelMatrix[1].xyz);
-  float sizeScale = ashfoxWeatherScale(seed.w) * rootScale;
-  vec3 halfX = axisX * (uSize.x * sizeScale);
-  vec3 halfY = axisY * (uSize.y * sizeScale);
+  vec3 halfX = axisX * halfW;
+  vec3 halfY = axisY * halfH;
   if (isWeatherQuadOutsideFrustum(worldCenter, halfX, halfY)) {
     collapseWeatherVertex();
     return;

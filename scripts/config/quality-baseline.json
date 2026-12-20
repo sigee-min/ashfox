@@ -510,11 +510,10 @@
       "cognitive": 33
     },
     "packages/library/sdk/three/core/post.ts::AshfoxPostGraph/render": {
-      "lines": 221,
-      "cognitive": 56
+      "cognitive": 48
     },
     "packages/library/sdk/three/core/postGbuffer.ts::PostGbufferPass/syncProxy": {
-      "cognitive": 36
+      "cognitive": 33
     },
     "packages/library/sdk/three/core/runtime.ts::createAshfoxRuntime": {
       "lines": 293,
@@ -625,9 +624,6 @@
     },
     "packages/library/sdk/three/core/worldWaterPom.ts::bindWorldRootPom": {
       "cognitive": 75
-    },
-    "packages/library/sdk/three/core/worldWeather.ts::WorldWeatherRuntime/syncLayers": {
-      "cognitive": 52
     },
     "packages/library/sdk/three/core/worldWeather.ts::WorldWeatherRuntime/update": {
       "cognitive": 27

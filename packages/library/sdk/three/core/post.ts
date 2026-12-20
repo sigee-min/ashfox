@@ -26,6 +26,7 @@ import {
   PostPipeline,
   collectVisibleWaterMeshes,
   renderContinuationPass,
+  renderWaterDepthPass,
   resolveUiObjects,
 } from './post/passes';
 
@@ -47,6 +48,7 @@ export class AshfoxPostGraph {
   private readonly waterMatsTmp: THREE.ShaderMaterial[] = [];
   private readonly savedLayerObjs: THREE.Object3D[] = [];
   private readonly savedLayerMasks: number[] = [];
+  private readonly savedWaterDepthWrite: boolean[] = [];
   private readonly uiObjects: THREE.Object3D[] = [];
   private readonly uiRoots = new Set<THREE.Object3D>();
   private readonly clearColorTmp = new THREE.Color();
@@ -120,8 +122,11 @@ export class AshfoxPostGraph {
     producers: Phase2ProducerBundle | undefined,
     specEnabled: boolean,
     transparent: boolean,
+    useSsr: boolean,
     ssrReset: boolean,
-  ): void {
+    resetMotion: boolean,
+    options?: PostRenderOptions,
+  ): { readonly precomputedSsrSwaps: number; readonly hasWater: boolean } {
     if (producers?.depthSurface && !producers.isDisposed() && specEnabled && !transparent) {
       collectVisibleWaterMeshes(scene, this.waterMeshesTmp, this.waterSetTmp, this.waterMatsTmp);
     }
@@ -130,15 +135,47 @@ export class AshfoxPostGraph {
       ds.ensureSize(width, height);
       ds.capture(this.renderer, scene, camera, this.waterMeshesTmp);
       producers.trackWaterMaterials(this.waterMatsTmp);
-      try {
-        ds.bindMaterials(
-          this.waterMatsTmp,
+      let precomputedSsrSwaps = -1;
+      let handoff: { readonly texture: THREE.Texture | null; readonly weight: number } = {
+        texture: null,
+        weight: 0,
+      };
+      const opaqueTex = ds.getTexture();
+      if (useSsr && opaqueTex) {
+        const prepass = this.pipe.runWaterSsrPrepass(
+          scene,
           camera,
-          ssrReset ? { texture: null, weight: 0 } : producers.consumeSsrHandoff(),
+          this.tier,
+          width,
+          height,
+          this.savedCameraProj,
+          this.savedCameraInvProj,
+          ssrReset,
+          resetMotion,
+          opaqueTex,
+          options,
+          producers,
         );
+        precomputedSsrSwaps = prepass.gbufferSwaps;
+        handoff = { texture: prepass.texture, weight: 1 };
+      } else if (!useSsr) {
+        producers.setSsrHandoff(null, 0);
+      }
+      try {
+        ds.bindMaterials(this.waterMatsTmp, camera, handoff);
         this.renderer.setRenderTarget(this.pipe.targets.scene!);
         this.renderer.clear(true, true, false);
         ds.presentOpaque(this.renderer);
+        renderWaterDepthPass(
+          this.renderer,
+          scene,
+          camera,
+          this.waterSetTmp,
+          this.waterMatsTmp,
+          this.savedLayerObjs,
+          this.savedLayerMasks,
+          this.savedWaterDepthWrite,
+        );
         renderContinuationPass(
           this.renderer,
           scene,
@@ -148,17 +185,18 @@ export class AshfoxPostGraph {
           this.waterSetTmp,
           this.savedLayerObjs,
           this.savedLayerMasks,
+          true,
         );
       } finally {
         ds.unbindMaterials(this.waterMatsTmp);
       }
-      return;
+      return { precomputedSsrSwaps, hasWater: true };
     }
     this.renderer.setRenderTarget(this.pipe.targets.scene!);
     if (!transparent) {
       this.renderer.clear(true, true, false);
       this.renderer.render(scene, camera);
-      return;
+      return { precomputedSsrSwaps: -1, hasWater: false };
     }
     const prevAlpha = this.renderer.getClearAlpha();
     this.renderer.getClearColor(this.clearColorTmp);
@@ -169,6 +207,64 @@ export class AshfoxPostGraph {
     } finally {
       this.renderer.setClearColor(this.clearColorTmp, prevAlpha);
     }
+    return { precomputedSsrSwaps: -1, hasWater: false };
+  }
+
+  private ensureValidFrameInput(
+    camera: THREE.PerspectiveCamera,
+    width: number,
+    height: number,
+    ev: number,
+    historyValid: boolean,
+  ): void {
+    if (
+      this.lastValidW === width &&
+      this.lastValidH === height &&
+      this.lastValidNear === camera.near &&
+      this.lastValidFar === camera.far &&
+      this.lastValidEv === ev
+    ) {
+      return;
+    }
+    const check = validatePostFrameInput({
+      version: POST_CONTRACT_VERSION,
+      width,
+      height,
+      nearM: camera.near,
+      farM: camera.far,
+      exposureEv: ev,
+      linearColor: true,
+      normalSpace: 'view',
+      depthConvention: 'ndc-gl',
+      projection: camera.projectionMatrix.elements,
+      historyValid,
+    });
+    if (!check.ok)
+      throw new Error(
+        `Invalid post frame input: ${check.diagnostics.map((d) => d.message).join('; ')}`,
+      );
+    this.lastValidW = width;
+    this.lastValidH = height;
+    this.lastValidNear = camera.near;
+    this.lastValidFar = camera.far;
+    this.lastValidEv = ev;
+  }
+
+  private renderBypassComposite(ev: number, options?: PostRenderOptions): void {
+    const cu = uniformsOf(this.pipe.mats.composite);
+    cu.uSceneColorTex!.value = this.pipe.targets.scene!.texture;
+    cu.uEmissiveTex!.value = this.pipe.emptyEmissiveTex;
+    cu.uExposureMul!.value = Math.pow(2, ev);
+    cu.uUseGtao!.value =
+      cu.uUseSsr!.value =
+      cu.uUseBloom!.value =
+      cu.uUseTaa!.value =
+      cu.uUseAutoExposure!.value =
+      cu.uUseShafts!.value =
+        0;
+    cu.uUseAgx!.value = (options?.passes?.agx ?? DEFAULT_POST_PASS_FLAGS.agx) ? 1 : 0;
+    cu.uDebugView!.value = DEBUG_VIEW_INDEX[options?.debugView ?? 'final'];
+    this.pipe.drawQuad(this.pipe.mats.composite, null);
   }
 
   render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, options?: PostRenderOptions): void {
@@ -179,36 +275,7 @@ export class AshfoxPostGraph {
       Math.max(1, Math.floor(size.y)),
       options?.exposureEv ?? 0,
     ];
-    if (
-      this.lastValidW !== width ||
-      this.lastValidH !== height ||
-      this.lastValidNear !== camera.near ||
-      this.lastValidFar !== camera.far ||
-      this.lastValidEv !== ev
-    ) {
-      const check = validatePostFrameInput({
-        version: POST_CONTRACT_VERSION,
-        width,
-        height,
-        nearM: camera.near,
-        farM: camera.far,
-        exposureEv: ev,
-        linearColor: true,
-        normalSpace: 'view',
-        depthConvention: 'ndc-gl',
-        projection: camera.projectionMatrix.elements,
-        historyValid: options?.historyValid ?? true,
-      });
-      if (!check.ok)
-        throw new Error(
-          `Invalid post frame input: ${check.diagnostics.map((d) => d.message).join('; ')}`,
-        );
-      this.lastValidW = width;
-      this.lastValidH = height;
-      this.lastValidNear = camera.near;
-      this.lastValidFar = camera.far;
-      this.lastValidEv = ev;
-    }
+    this.ensureValidFrameInput(camera, width, height, ev, options?.historyValid ?? true);
     const producers =
       options?.producers ??
       (scene.userData as { __ashfoxPhase2Producers?: Phase2ProducerBundle })
@@ -303,7 +370,7 @@ export class AshfoxPostGraph {
           producers.syncGi(scene);
           producers.syncSun(this.renderer, scene, options?.csm ?? null);
         }
-        this.renderMainScene(
+        const { precomputedSsrSwaps, hasWater } = this.renderMainScene(
           scene,
           camera,
           width,
@@ -311,7 +378,10 @@ export class AshfoxPostGraph {
           producers,
           spec.enabled,
           Boolean(options?.transparent),
+          passFlag(options, 'ssr'),
           ssrReset,
+          resetMotion,
+          options,
         );
         if (spec.enabled) {
           this.stats = this.pipe.execute(
@@ -335,25 +405,14 @@ export class AshfoxPostGraph {
             this.targetAllocations,
             options,
             producers,
+            precomputedSsrSwaps,
+            hasWater,
           );
           this.lastScene = scene;
           this.lastWorldKey = options?.worldKey;
           this.lastProducers = producers;
         } else {
-          const cu = uniformsOf(this.pipe.mats.composite);
-          cu.uSceneColorTex!.value = this.pipe.targets.scene!.texture;
-          cu.uEmissiveTex!.value = this.pipe.emptyEmissiveTex;
-          cu.uExposureMul!.value = Math.pow(2, ev);
-          cu.uUseGtao!.value =
-            cu.uUseSsr!.value =
-            cu.uUseBloom!.value =
-            cu.uUseTaa!.value =
-            cu.uUseAutoExposure!.value =
-            cu.uUseShafts!.value =
-              0;
-          cu.uUseAgx!.value = (po?.agx ?? DEFAULT_POST_PASS_FLAGS.agx) ? 1 : 0;
-          cu.uDebugView!.value = DEBUG_VIEW_INDEX[options?.debugView ?? 'final'];
-          this.pipe.drawQuad(this.pipe.mats.composite, null);
+          this.renderBypassComposite(ev, options);
           this.stats = makePostStats(
             this.tier,
             width,
