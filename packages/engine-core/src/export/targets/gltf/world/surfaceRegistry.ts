@@ -1,7 +1,12 @@
 import { parseHexRgbBytes } from '../../../../textures/color';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { SourceFailureError } from '../../../../project/source/failure';
-import { leafBindings, surfaceIndex, surfaceOf } from '../../../../compiler/surface/surfaceLookup';
+import {
+  isLeafSurface,
+  leafBindings,
+  surfaceIndex,
+  surfaceOf,
+} from '../../../../compiler/surface/surfaceLookup';
 export { surfaceOf };
 import { compareText } from '@ashfox/internal-contracts';
 import { layerMetadata, resolveLayer } from '../../../../compiler/surface/layer';
@@ -96,7 +101,7 @@ const leafSlots = (records: readonly Surface[], surfaces: Catalog['surfaces']) =
   const slots: number[] = [];
   const codes = new Map<string, number>();
   for (const [slot, record] of records.entries()) {
-    if (record.recipe.schema !== 'leaf_cluster') continue;
+    if (!isLeafSurface(record)) continue;
     const code = slots.push(slot);
     for (const name of [record.id, ...record.value.tiles]) codes.set(name, code);
   }

@@ -51,11 +51,48 @@ const speciesOf = (
     maxTrunkSectionM2: v.trunk[1],
     minClearanceM: v.clearance,
     defaultLeafSpecies: v.leaves ?? null,
+    leafOverride: null,
     barkLayer: v.bark,
     barkBlock: v.block,
     biomeWeights: Object.fromEntries(weights),
   });
 };
+const applyTreeOverride = (
+  scope: RecordScope,
+  species: Record<string, TreeSpeciesMeta>,
+  overridden: Map<string, string>,
+  row: RecordEntry<'tree_override'>,
+): void => {
+  const { height, leaves } = row.value;
+  if (height === undefined && leaves === undefined) {
+    reject(row.file, `tree_override ${row.id} must specify height or leaves`);
+  }
+  if (height !== undefined) {
+    const [lo, hi] = height;
+    if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo <= 0 || hi < lo) {
+      reject(row.file, 'Invalid height range for ' + row.id);
+    }
+  }
+  const target = scope.records.get('tree_species', { file: row.file, id: row.value.species });
+  const prev = overridden.get(target.id);
+  if (prev !== undefined) {
+    reject(row.file, `Ambiguous tree_override for ${target.id} (${prev} and ${row.id})`);
+  }
+  overridden.set(target.id, row.id);
+  const leafOverride =
+    leaves === undefined
+      ? undefined
+      : Object.freeze({
+          surface: scope.records.get('surface', { file: row.file, id: leaves }).id,
+          file: row.file,
+        });
+  species[target.id] = Object.freeze({
+    ...species[target.id]!,
+    ...(height !== undefined ? { minHeightM: height[0], maxHeightM: height[1] } : {}),
+    ...(leafOverride !== undefined ? { leafOverride } : {}),
+  });
+};
+
 export const resolveGrowth = (scope: RecordScope): Growth => {
   const biomes = new Map(scope.records.all('biome').map((b) => [b.id, b.value]));
   const species: Record<string, TreeSpeciesMeta> = Object.create(null);
@@ -64,23 +101,8 @@ export const resolveGrowth = (scope: RecordScope): Growth => {
   for (const row of orderedRecords(scope, scope.records.all('tree_species'), ''))
     species[row.id] = speciesOf(biomes, row);
   const overridden = new Map<string, string>();
-  for (const row of orderedRecords(scope, scope.records.all('tree_height'), '')) {
-    const [lo, hi] = row.value.height;
-    if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo <= 0 || hi < lo) {
-      reject(row.file, 'Invalid height range for ' + row.id);
-    }
-    const target = scope.records.get('tree_species', { file: row.file, id: row.value.species });
-    const prev = overridden.get(target.id);
-    if (prev !== undefined) {
-      reject(row.file, `Ambiguous tree_height override for ${target.id} (${prev} and ${row.id})`);
-    }
-    overridden.set(target.id, row.id);
-    species[target.id] = Object.freeze({
-      ...species[target.id]!,
-      minHeightM: lo,
-      maxHeightM: hi,
-    });
-  }
+  for (const row of orderedRecords(scope, scope.records.all('tree_override'), ''))
+    applyTreeOverride(scope, species, overridden, row);
   for (const { id, file, value } of orderedRecords(
     scope,
     scope.records.all('natural_family'),

@@ -1255,14 +1255,15 @@ Relative weight
 | `biome` | `{"kind":"tag"}` | false | — | Biome identifier. |
 | `weight` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Palette weight. |
 
-### `tree_height`
+### `tree_override`
 
-Height override
+Species override
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `species` | `{"kind":"asset"}` | false | — | Tree species reference. |
-| `height` | `{"kind":"vec2","unit":"none"}` | false | — | Height range in metres. |
+| `height` | `{"kind":"vec2","unit":"none"}` | true | — | Height range in metres. |
+| `leaves` | `{"kind":"asset"}` | true | — | Foliage surface reference with a leaf_cluster recipe. |
 
 ### `tree_species`
 
