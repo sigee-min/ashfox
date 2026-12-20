@@ -225,7 +225,7 @@ const normalizeOpaqueGiBoxes = (
 
 /** Physical subvoxel occupancy fraction in `[0, 1]` derived from kind and actual box geometry. */
 export const chunkSubVoxelCoverage = (entry: SubVoxelEntry): number => {
-  if (entry.kind === 'boxes' && entry.boxes && entry.boxes.length > 0) {
+  if (entry.boxes && entry.boxes.length > 0) {
     const normalized = normalizeOpaqueGiBoxes(entry.boxes);
     return normalized.length === 0 ? 0 : subVoxelCoverage('boxes', normalized, entry.curbHeightM);
   }

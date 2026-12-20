@@ -2,6 +2,7 @@ import { gateAssembly } from '../../../../../../library/sdk/language/world';
 import { hangingEmissions } from '../../../../../../library/sdk/language/interior';
 import { exteriorTile, measureSilhouette } from '../../../../compiler/world/silhouette';
 import { structureFrameOffset } from '../../../../compiler/structure/spatial';
+import { panel, post } from '../../../../compiler/structure/mesh/shapes';
 import {
   cacheBlockState,
   type CachedBlockState,
@@ -58,7 +59,28 @@ const SUB_SHAPE_SET = new Set<string>([
   'trapdoor',
   'boxes',
   'sheet',
+  'post',
+  'panel',
 ]);
+
+const toDeclaredBoxes = (
+  specs: readonly {
+    readonly from: readonly [number, number, number];
+    readonly to: readonly [number, number, number];
+  }[],
+): BlockDescriptor['boxes'] =>
+  specs.map((b) => ({
+    from: b.from,
+    to: b.to,
+    layer: 'opaque' as const,
+    trim: false,
+    surface: undefined,
+    role: undefined,
+    skip_mask: 0,
+  }));
+
+const POST_BOXES = toDeclaredBoxes(post);
+const PANEL_BOXES = toDeclaredBoxes(panel);
 
 type CardinalDeg = 0 | 90 | 180 | 270;
 
@@ -94,7 +116,7 @@ const getStructureStateCache = (ref: WorldStructureRef): readonly CachedStateLay
     const desc = descs?.[i] ?? describeBlockState(grid.states[i]!);
     const parsed = cacheBlockState(grid.states[i]!);
     const props = parsed.parsed.properties;
-    const half = props.half === 'top' || props.type === 'top' ? 'top' : 'bottom';
+    const half = desc.hanging || props.half === 'top' || props.type === 'top' ? 'top' : 'bottom';
     out[i] = {
       desc,
       parsed,
@@ -109,9 +131,16 @@ const getStructureStateCache = (ref: WorldStructureRef): readonly CachedStateLay
 
 const structureKind = (d: BlockDescriptor, glaze: boolean): SubVoxelKind => {
   if (glaze) return 'pane';
-  if (d.hanging) return hangingEmissions.lantern;
+  if (d.light && d.shape === 'boxes' && d.keys.includes('hanging')) return hangingEmissions.lantern;
+  if (d.shape === 'post' || d.shape === 'panel') return 'boxes';
   if (d.shape === 'sheet') return d.clinging ? 'vine' : 'carpet';
   return d.shape as SubVoxelKind;
+};
+const structureBoxes = (desc: BlockDescriptor): BlockDescriptor['boxes'] | undefined => {
+  if (desc.shape === 'boxes') return desc.boxes;
+  if (desc.shape === 'post') return POST_BOXES;
+  if (desc.shape === 'panel') return PANEL_BOXES;
+  return undefined;
 };
 const makeStructureSubVoxel = (
   cx: number,
@@ -123,19 +152,22 @@ const makeStructureSubVoxel = (
   steps: number,
   glazing?: Glazing,
   windowTone?: WorldWindowTone,
-) => ({
-  x: cx,
-  y: ly,
-  z: cz,
-  kind: structureKind(st.desc, glaze),
-  ...(st.desc.shape === 'boxes' && !st.desc.hanging ? { boxes: st.desc.boxes } : {}),
-  layer,
-  facing: rotateCardinalDeg(st.facing, steps),
-  half: st.half,
-  connMask: 0,
-  ...(glaze && glazing ? { frameLayer: glazing.frameLayer, paneGrid: glazing.paneGrid } : {}),
-  ...(glaze && windowTone !== undefined ? { windowTone } : {}),
-});
+) => {
+  const boxes = glaze ? undefined : structureBoxes(st.desc);
+  return {
+    x: cx,
+    y: ly,
+    z: cz,
+    kind: structureKind(st.desc, glaze),
+    ...(boxes ? { boxes } : {}),
+    layer,
+    facing: rotateCardinalDeg(st.facing, steps),
+    half: st.half,
+    connMask: 0,
+    ...(glaze && glazing ? { frameLayer: glazing.frameLayer, paneGrid: glazing.paneGrid } : {}),
+    ...(glaze && windowTone !== undefined ? { windowTone } : {}),
+  };
+};
 
 const structureLayer = (
   vol: ChunkVoxelVolume,
@@ -355,7 +387,12 @@ const indexKitStamp = (index: ArchIndex, product: WorldProduct, stamp: WorldKitS
     ref.distantProxy?.surface ??
     measureSilhouette(ref.grid, ref.blockDescriptors ?? ref.grid.states.map(describeBlockState))
       ?.surface;
-  if (surface) index.skylines.add(bounds, { bounds, topY: baseY + ref.grid.size[1], surface });
+  if (surface)
+    index.skylines.add(bounds, {
+      bounds,
+      topY: baseY + ref.grid.size[1],
+      surface,
+    });
   indexStructureStamp(index, ref, bounds, (vol, promote) => {
     stampStructurePlacement(vol, stamp, ref, promote);
   });

@@ -319,6 +319,8 @@ export const declaredBoxes: ShapeBuilder = (desc, _parsed, facing, _glow, trimTi
 
 export const post = [{ from: [6.5, 0, 6.5], to: [9.5, 16, 9.5] }] as const;
 
+export const panel = [{ from: [0, 0, 14], to: [16, 16, 16] }] as const;
+
 export const sheet = [{ from: [0, 0, 0], to: [16, 1, 16] }] as const;
 
 // Bare and double slabs occupy the full cell; only explicit top/bottom states are half-height.

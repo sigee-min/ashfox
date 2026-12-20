@@ -8,6 +8,7 @@ import {
   DEFAULT_ASHFOX_SETTINGS,
   exportStructureGltfResolved,
   parseStructureSource,
+  parseWorldSource,
   type AshfoxSettings,
   type StructureBakedMesh,
   type StructureGrid,
@@ -22,11 +23,13 @@ import {
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { mergeGridColliders } from '../../src/compiler/structure/meta/colliders';
 import { chunkSubVoxelCoverage } from '../../src/export/targets/gltf/world/worldChunkVolume';
+import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import { canonicalTextureBytes } from '../../src/export/bundle';
 import type { TextureAsset } from '../../src/model';
 import { sha256ByteDigest } from '../../src/provenance/digest';
 import {
+  applyNodeTransform,
   glbDecoderReady,
   parseGlb,
   readAccessor,
@@ -37,6 +40,7 @@ import { testStructureCatalog } from '../support/look';
 import { registerTest } from '../support/pending';
 import { loadStdLibsCached } from '../support/stdlibs';
 import { testStructureSource } from '../support/structuresource';
+import { compileTestWorld } from '../support/world';
 import { binaryFiles, exportProject } from './fixture';
 
 const relativePosix = (owner: string, spec: string): string =>
@@ -1085,114 +1089,95 @@ structure jamb_cut {
       collectPilasterUpCaps(desertCoveredCut4Mesh, 4)[0]!,
       'tie_beam_cap cutaway maxY=4 exposes ledge at y=3.75',
     );
-
-    // #3222: stepped building contract (open rails, lattice lantern GI/LOD1, open-frame collision).
-    const steppedSrc = (withDetails: boolean): string => `ashfox 1
-structure stepped_subvoxel {
-  size = (15b, 14b, 12b);
-  palette {
-    stone = stone_bricks; plaster = oak_planks; board = spruce_planks;
-    post = spruce_log(axis = y); glass = glass_pane; rail = oak_fence;
-    stair = oak_stairs; slab = oak_slab(type = bottom);
-    door = oak_door(facing = south, half = lower, hinge = left, open = false);
-    ${withDetails ? 'wall_rail = cobblestone_wall; lamp = lantern(hanging = true);' : ''}
-  }
-  floor ground {
-    at = 0b; height = 5b;
-    room hall { from = (2b, 2b); size = (11b, 8b); kind = hall; wall = stone; floor = board; ceiling = board; frame = post; }
-    facade hall.south { door { at = center; size = (1b, 2b); block = door; } }
-    facade hall.east { window { at = center; size = (3b, 2b); y_offset = 1b; glass = glass; } }
-    facade hall.west { arch { at = center; size = (3b, 3b); frame = stone; } }
-  }
-  floor upper {
-    at = 5b; height = 4b; jetty_s = 1;
-    room loft { from = (2b, 2b); size = (11b, 8b); kind = hall; wall = plaster; floor = board; ceiling = board; frame = post; }
-    facade loft.south { window { at = center; size = (3b, 2b); y_offset = 1b; glass = glass; } }
-  }
-  roof { on = loft; style = gable; axis = x; overhang = 1b; stair = stair; ridge = slab; under_eave = true; }
-  staircase { in_room = hall; style = straight; at = (5b, 4b); y_from = 0b; y_to = 5b; facing = east; stair = stair; landing = slab; rail = rail; }
-  ${withDetails ? 'set { at = (7b, 4b, 10b); block = lamp; }\n  box { from = (1b, 1b, 10b); to = (3b, 1b, 10b); block = rail; }\n  box { from = (11b, 1b, 10b); to = (13b, 1b, 10b); block = wall_rail; }' : ''}
-}`;
-    const compileStepped = (withDetails: boolean) =>
-      compileStructureUnits(
-        testStructureCatalog,
-        'stepped_subvoxel.ashfox',
-        new Map([
-          [
-            'stepped_subvoxel.ashfox',
-            parseStructureSource(steppedSrc(withDetails), 'stepped_subvoxel.ashfox'),
-          ],
-        ]),
-        {},
-        relativePosix,
-      );
-    const steppedA = compileStepped(true);
-    const steppedB = compileStepped(true);
-    const steppedBare = compileStepped(false);
-    assert.deepEqual(steppedA.playableMeta.bounds, steppedB.playableMeta.bounds);
-    assert.equal(
-      Buffer.compare(buildStructureGlbBytes(steppedA), buildStructureGlbBytes(steppedB)),
-      0,
-    );
-    assert.ok(steppedA.playableMeta.navigation.walkableCellCount > 0);
-    assert.ok(steppedA.playableMeta.navigation.entryCells.length > 0);
-    assert.ok(steppedA.playableMeta.navigation.floorLevels.length >= 2);
-    assert.ok((steppedA.bakedMesh.trimCount ?? 0) > 0);
-    const lampState = steppedA.grid.states.find((s) => s.block === 'lantern')!;
-    assert.ok(lampState?.descriptor.boxes.length > 0);
-    const lampCov = chunkSubVoxelCoverage({
-      x: 0,
-      y: 0,
-      z: 0,
-      kind: 'boxes',
-      boxes: lampState.descriptor.boxes,
-      layer: 0,
-      facing: 0,
-      half: 'bottom',
-      connMask: 0,
-    });
-    assert.ok(lampCov > 0.01 && lampCov < 0.15, `expected open cage GI coverage, got ${lampCov}`);
-    const lod1Tris = (p: StructureProduct) =>
-      p.lodLevels!.lod1.batches.reduce((n, b) => n + b.indices.length / 3, 0);
-    assert.equal(steppedA.lodLevels!.lod1.trimCount, 0);
+    // #3222: stepped building, open-frame collision, and world-chunk lantern/post/panel GLB.
+    const cat = testStructureCatalog;
+    const u = (m: string) => {
+      const f = new Map([['s', parseStructureSource(m, 's')]]);
+      return compileStructureUnits(cat, 's', f, {}, relativePosix);
+    };
+    const s = (d: boolean) =>
+      `ashfox 1\nstructure stepped_subvoxel { size = (15b, 14b, 12b); palette { stone = stone_bricks; plaster = oak_planks; board = spruce_planks; post = spruce_log(axis = y); glass = glass_pane; rail = oak_fence; stair = oak_stairs; slab = oak_slab(type = bottom); door = oak_door(facing = south, half = lower, hinge = left, open = false); ${d ? 'wall_rail = cobblestone_wall; lamp = lantern(hanging = true); stand = lantern(hanging = false); rod = chain; lad = ladder(facing = north);' : ''} } floor ground { at = 0b; height = 5b; room hall { from = (2b, 2b); size = (11b, 8b); kind = hall; wall = stone; floor = board; ceiling = board; frame = post; } facade hall.south { door { at = center; size = (1b, 2b); block = door; } } facade hall.east { window { at = center; size = (3b, 2b); y_offset = 1b; glass = glass; } } facade hall.west { arch { at = center; size = (3b, 3b); frame = stone; } } } floor upper { at = 5b; height = 4b; jetty_s = 1; room loft { from = (2b, 2b); size = (11b, 8b); kind = hall; wall = plaster; floor = board; ceiling = board; frame = post; } facade loft.south { window { at = center; size = (3b, 2b); y_offset = 1b; glass = glass; } } } roof { on = loft; style = gable; axis = x; overhang = 1b; stair = stair; ridge = slab; under_eave = true; } staircase { in_room = hall; style = straight; at = (5b, 4b); y_from = 0b; y_to = 5b; facing = east; stair = stair; landing = slab; rail = rail; } ${d ? 'set { at = (7b, 4b, 10b); block = lamp; } set { at = (5b, 2b, 11b); block = stand; } set { at = (9b, 2b, 11b); block = rod; } set { at = (11b, 2b, 11b); block = lad; } box { from = (1b, 1b, 10b); to = (3b, 1b, 10b); block = rail; } box { from = (11b, 1b, 10b); to = (13b, 1b, 10b); block = wall_rail; }' : ''} }`;
+    const [a, b, bare] = [u(s(true)), u(s(true)), u(s(false))];
+    const nav = a.playableMeta.navigation;
+    const tc = (p: StructureProduct) =>
+      p.lodLevels!.lod1.batches.reduce((n, q) => n + q.indices.length / 3, 0);
+    assert.deepEqual(a.playableMeta.bounds, b.playableMeta.bounds);
+    assert.equal(Buffer.compare(buildStructureGlbBytes(a), buildStructureGlbBytes(b)), 0);
     assert.ok(
-      steppedA.lodLevels!.lod1.batches.some((b) => b.layer === 'emissive' && b.indices.length > 0),
-      'LOD1 preserves emissive hanging lattice lantern core',
+      nav.walkableCellCount > 0 && nav.entryCells.length > 0 && nav.floorLevels.length >= 2,
     );
+    assert.ok((a.bakedMesh.trimCount ?? 0) > 0 && a.lodLevels!.lod1.trimCount === 0);
+    assert.ok(tc(a) > tc(bare));
     assert.ok(
-      lod1Tris(steppedA) > lod1Tris(steppedBare),
-      `LOD1 keeps open rails/wall/lantern silhouette (${lod1Tris(steppedA)} > ${lod1Tris(steppedBare)})`,
+      a.lodLevels!.lod1.batches.some((q) => q.layer === 'emissive' && q.indices.length > 0),
     );
-    const frameDesc = {
-      ...lampState.descriptor,
+    const ls = (h: string) =>
+      a.grid.states.find((q) => q.block === 'lantern' && q.properties?.hanging === h)!;
+    const [hS, stS, air] = [ls('true'), ls('false'), a.grid.states[0]!];
+    const [hD, sD] = [hS.descriptor, stS.descriptor];
+    assert.ok(
+      hD.hanging && !sD.hanging && hD.keys.includes('hanging') && sD.keys.includes('hanging'),
+    );
+    assert.ok(hD.boxes.length === 9 && sD.boxes.length === 8);
+    const z0 = { x: 0, y: 0, z: 0, layer: 0, facing: 0 as const, half: 'top' as const };
+    const cov = chunkSubVoxelCoverage({ ...z0, kind: 'boxes', boxes: hD.boxes, connMask: 0 });
+    const f = { from: [0, 0, 0] as const, to: [3, 16, 16] as const };
+    const e = { from: [13, 0, 0] as const, to: [16, 16, 16] as const };
+    const bRef = hD.boxes[1]!;
+    const fd = {
+      ...hD,
       passable: false,
       shape: 'boxes' as const,
-      boxes: [
-        {
-          from: [0, 0, 0] as const,
-          to: [3, 16, 16] as const,
-          layer: 'opaque' as const,
-          trim: false,
-        },
-        {
-          from: [13, 0, 0] as const,
-          to: [16, 16, 16] as const,
-          layer: 'opaque' as const,
-          trim: false,
-        },
-      ],
+      boxes: [f, e].map((q) => ({ ...bRef, ...q })),
     };
-    const frameColliders = mergeGridColliders(
-      {
-        ...steppedA.grid,
-        size: [1, 1, 1],
-        voxels: publishReadonly(new Int32Array([1])),
-        customTags: [null],
-        states: [steppedA.grid.states[0]!, { ...lampState, descriptor: frameDesc }],
-      },
-      [steppedA.grid.states[0]!.descriptor, frameDesc],
-      false,
-    );
-    assert.equal(frameColliders.length, 2, 'open-frame boxes collider keeps aperture open');
+    const [vox, states] = [publishReadonly(new Int32Array([1])), [air, { ...hS, descriptor: fd }]];
+    const fg: StructureGrid = {
+      ...a.grid,
+      size: [1, 1, 1],
+      voxels: vox,
+      customTags: [null],
+      states,
+    };
+    assert.ok(cov > 0.01 && cov < 0.15);
+    assert.equal(mergeGridColliders(fg, [air.descriptor, fd], false).length, 2);
+    const ws =
+      'ashfox 1\nworld lw { import "../structures/st.ashfox" as st; import "std/asset/tree/blossom_maple" as blossom_maple; terrain { seed = 1; size = 64u; chunk_size = 64u; sea_level = -8; } region r { landform = continent; at = (0, 0); radius = 32; elevation = 4; blend = 2; ruggedness = 0; } settlement s { at = (0, 0); radius = 24; safe_zone = 24; tier = hamlet; flatten { blend = 2; elevation = 4; } plan = main_street; center = none; dressing = low; infill = false; buildings { use b0 : st { offset = (0.5, 0, 0); facing = south; } use b90 : st { offset = (16, 0, 0.5); facing = east; } } } }';
+    const cw = compileTestWorld(parseWorldSource(ws), { 'structures/st.ashfox': s(true) });
+    const lr = cw.structures!.stepped_subvoxel!;
+    const ex = { overlay: false, furniture: false, zone: 'exterior' as const };
+    const bd = lr.blockDescriptors!.map((d) => ({ ...d, ...ex }));
+    const s1 = { ...cw.structures, stepped_subvoxel: { ...lr, blockDescriptors: bd } };
+    const art = buildWorldChunkArtifact({ ...cw, structures: s1 }, 0, 0);
+    const { doc, bin } = parseGlb(art.glbBytes);
+    const ir = art.surfaceIds.indexOf('Block_iron_flue');
+    const lm = art.surfaceIds.indexOf('ArchLanternSurface');
+    const tm = (t: string) => {
+      const n = doc.nodes.find((q) => q.name?.endsWith('_' + t))!;
+      const p = doc.meshes[n.mesh!]!.primitives[0]!;
+      const c: BufferViewCache = new Map();
+      const pos = applyNodeTransform(readAccessor(doc, bin, p.attributes.POSITION!, c), n);
+      return [pos, readAccessor(doc, bin, p.attributes.TEXCOORD_1!, c)] as const;
+    };
+    const [pos0, uv0] = tm('LOD0');
+    const ok = (v: number, c: number) => Math.abs(v - c - 0.5) < 0.51;
+    const cb = (cx: number, cy: number, cz: number, w?: number) => {
+      const pts: number[][] = [];
+      for (let i = 0; i < pos0.length; i += 3) {
+        const [px, py, pz] = [pos0[i]!, pos0[i + 1]!, pos0[i + 2]!];
+        const lOk = w === undefined || Math.round(uv0[(i / 3) * 2 + 1]! * 255) === w;
+        if (lOk && ok(px, cx) && ok(py, cy) && ok(pz, cz)) pts.push([px, py, pz]);
+      }
+      const sp = (k: number) =>
+        Math.max(...pts.map((q) => q[k]!)) - Math.min(...pts.map((q) => q[k]!));
+      const ys = pts.map((q) => q[1]!);
+      return [pts.length, Math.min(...ys) - cy, Math.max(...ys) - cy, sp] as const;
+    };
+    const [hg, hc, sg, sc] = [cb(0, 8, 4, ir), cb(0, 8, 4, lm), cb(-2, 6, 5, ir), cb(-2, 6, 5, lm)];
+    assert.ok(hg[0] > 0 && hc[0] === 16 && hc[3](0) < 0.45 && hc[1] >= 0.17 && hg[2] > 0.9);
+    assert.ok(sg[0] > 0 && sc[0] === 16 && sc[3](0) < 0.45 && sc[1] >= 0.05 && sg[2] <= 0.9);
+    const [p0, p90, c0] = [cb(4, 6, 5), cb(21, 6, -4), cb(2, 6, 5)];
+    assert.ok(p0[0] > 0 && p0[3](2) < 0.25 && p90[0] > 0 && p90[3](0) < 0.25);
+    assert.ok(c0[0] > 0 && c0[3](0) < 0.25 && c0[3](2) < 0.25);
+    assert.ok(['LOD1', 'LOD2'].every((t) => tm(t)[1].length > 0));
   })(),
 );

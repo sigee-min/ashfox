@@ -2,6 +2,7 @@ import {
   declaredBoxes,
   fenceBoxes,
   ironBarsBoxes,
+  panel,
   post,
   type ShapeBuilder,
   sheet,
@@ -164,7 +165,12 @@ export const collectBeltCourseLevels = (grid: StructureGrid): readonly number[] 
 export const openingSpan = (op: StructureOpeningMeta) => {
   const u = CUBE_FACE_FRAMES[op.wall].axes[1];
   const alongX = u === 0;
-  return { alongX, tx: alongX ? 1 : 0, tz: alongX ? 0 : 1, len: op.to[u] - op.from[u] + 1 };
+  return {
+    alongX,
+    tx: alongX ? 1 : 0,
+    tz: alongX ? 0 : 1,
+    len: op.to[u] - op.from[u] + 1,
+  };
 };
 
 export const isSolidOpaqueAt = (
@@ -280,14 +286,21 @@ const toLeafSlot = (spec: LocalBoxSpec): LocalBoxSpec => ({
 /** Grid-local [0..16] corner of the hinge post of a door, Minecraft `facing`/`hinge`. */
 export const doorHingeCorner = (facing: CardinalFacing, hinge: string | undefined): Vec3 =>
   rotateBox(
-    { from: [hinge === 'right' ? 16 : 0, 0, 16], to: [hinge === 'right' ? 16 : 0, 0, 16] },
+    {
+      from: [hinge === 'right' ? 16 : 0, 0, 16],
+      to: [hinge === 'right' ? 16 : 0, 0, 16],
+    },
     facing,
   ).from;
 
 const doorParts = (desc: BlockDescriptor) => {
   if (!desc.doorParts)
     throw new SourceFailureError([
-      { file: desc.front, code: 'structure.door', message: 'Missing door parts for ' + desc.front },
+      {
+        file: desc.front,
+        code: 'structure.door',
+        message: 'Missing door parts for ' + desc.front,
+      },
     ]);
   return desc.doorParts;
 };
@@ -337,7 +350,10 @@ const trapdoorBoxes = (
   rotateBox(
     p.open === 'true'
       ? { from: [0, 0, 13], to: [16, 16, 16] }
-      : { from: [0, p.half === 'top' ? 13 : 0, 0], to: [16, p.half === 'top' ? 16 : 3, 16] },
+      : {
+          from: [0, p.half === 'top' ? 13 : 0, 0],
+          to: [16, p.half === 'top' ? 16 : 3, 16],
+        },
     f,
   ),
 ];
@@ -455,11 +471,20 @@ interface ShapeRecipeRequirements {
   readonly needsGlow: boolean;
 }
 
-const REQ_NONE: ShapeRecipeRequirements = Object.freeze({ needsTrim: false, needsGlow: false });
+const REQ_NONE: ShapeRecipeRequirements = Object.freeze({
+  needsTrim: false,
+  needsGlow: false,
+});
 
-const REQ_TRIM: ShapeRecipeRequirements = Object.freeze({ needsTrim: true, needsGlow: false });
+const REQ_TRIM: ShapeRecipeRequirements = Object.freeze({
+  needsTrim: true,
+  needsGlow: false,
+});
 
-const REQ_TRIM_GLOW: ShapeRecipeRequirements = Object.freeze({ needsTrim: true, needsGlow: true });
+const REQ_TRIM_GLOW: ShapeRecipeRequirements = Object.freeze({
+  needsTrim: true,
+  needsGlow: true,
+});
 
 interface ShapeRecipe {
   readonly requirements:
@@ -486,7 +511,7 @@ const DYNAMIC_SHAPES: Partial<Record<BlockDescriptor['shape'], ShapeRecipe>> = {
   door: recipe((d, p, f, _g, t) => doorBoxes(d, p.properties, f, t), REQ_TRIM),
   boxes: recipe(declaredBoxes, (d) => (d.boxes.some((box) => box.trim) ? REQ_TRIM : REQ_NONE)),
   post: recipe(() => post),
-  panel: recipe((_d, _p, f) => [rotateBox({ from: [0, 0, 14], to: [16, 16, 16] }, f)]),
+  panel: recipe((_d, _p, f) => panel.map((b) => rotateBox(b, f))),
   trapdoor: recipe((_d, p, f) => trapdoorBoxes(p.properties, f)),
 };
 

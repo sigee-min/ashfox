@@ -110,7 +110,7 @@ const WALL_MOUNT_SHAPES = new Set<BlockShapeKind>(['trapdoor', 'pane', 'fence', 
 const isWallMountableState = (c: LowerCtx, s: BlockState) => {
   const desc = c.describe(s);
   return (
-    desc.hanging ||
+    desc.keys.includes('hanging') ||
     (desc.overlay && desc.passable && desc.light) ||
     WALL_MOUNT_SHAPES.has(desc.shape)
   );
@@ -377,10 +377,16 @@ const lowerCeilingFixture = (c: LowerCtx, lx: number, ly: number, lz: number): v
   }
   const lightState: BlockState = isHangingState(c, c.pal.light)
     ? c.pal.light
-    : { ...defaultBlock(c.blocks, 'pendant_light'), properties: { hanging: 'true' } };
+    : {
+        ...defaultBlock(c.blocks, 'pendant_light'),
+        properties: { hanging: 'true' },
+      };
   setCell(c, lx, ly, lz, lightState);
   for (let cy = ly + 1; cy < c.h - 1; cy += 1) {
-    setCell(c, lx, cy, lz, { ...defaultBlock(c.blocks, 'suspension'), axis: 'y' });
+    setCell(c, lx, cy, lz, {
+      ...defaultBlock(c.blocks, 'suspension'),
+      axis: 'y',
+    });
   }
 };
 
