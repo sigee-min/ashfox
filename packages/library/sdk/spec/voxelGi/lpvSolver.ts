@@ -9,13 +9,14 @@ import {
   VOXEL_GI_BRICK_HALO,
   VOXEL_GI_BRICK_STRIDE,
   VOXEL_GI_CELL_COUNT,
+  VOXEL_GI_DIRS6,
   VOXEL_GI_NEUTRAL_SAMPLE,
   VOXEL_GI_TIERS,
   voxelGiBrickKey,
   voxelGiCellIndex,
   type VoxelGiSample,
   type VoxelGiTier,
-} from './index';
+} from './constants';
 
 export const LPV_SH_C0 = 0.28209479;
 export const LPV_SH_C1 = 0.48860251;
@@ -55,6 +56,8 @@ export interface VoxelGiBrick {
   valid: boolean;
 }
 
+const f32 = (n: number): Float32Array => new Float32Array(n);
+
 export const createVoxelGiBrick = (
   cx: number,
   cy: number,
@@ -69,9 +72,8 @@ export const createVoxelGiBrick = (
     throw new RangeError(`VoxelGiBrick cellScaleM must be positive finite, got ${cellScaleM}`);
   }
   const span = VOXEL_GI_BRICK_CORE * cellScaleM;
-  const minX = cx * span;
-  const minY = cy * span;
-  const minZ = cz * span;
+  const [minX, minY, minZ] = [cx * span, cy * span, cz * span];
+  const n = VOXEL_GI_CELL_COUNT;
   return {
     cx,
     cy,
@@ -79,17 +81,17 @@ export const createVoxelGiBrick = (
     cellScaleM,
     boundsMin: [minX, minY, minZ],
     boundsMax: [minX + span, minY + span, minZ + span],
-    opacity: new Float32Array(VOXEL_GI_CELL_COUNT),
-    transmittance: new Float32Array(VOXEL_GI_CELL_COUNT),
-    skyVisibility: new Float32Array(VOXEL_GI_CELL_COUNT).fill(1),
-    albedo: new Float32Array(VOXEL_GI_CELL_COUNT * 3),
-    emissive: new Float32Array(VOXEL_GI_CELL_COUNT * 3),
-    shR: new Float32Array(VOXEL_GI_CELL_COUNT * 4),
-    shG: new Float32Array(VOXEL_GI_CELL_COUNT * 4),
-    shB: new Float32Array(VOXEL_GI_CELL_COUNT * 4),
-    tmpR: new Float32Array(VOXEL_GI_CELL_COUNT * 4),
-    tmpG: new Float32Array(VOXEL_GI_CELL_COUNT * 4),
-    tmpB: new Float32Array(VOXEL_GI_CELL_COUNT * 4),
+    opacity: f32(n),
+    transmittance: f32(n),
+    skyVisibility: f32(n).fill(1),
+    albedo: f32(n * 3),
+    emissive: f32(n * 3),
+    shR: f32(n * 4),
+    shG: f32(n * 4),
+    shB: f32(n * 4),
+    tmpR: f32(n * 4),
+    tmpG: f32(n * 4),
+    tmpB: f32(n * 4),
     staticBounceExcluded,
     generation: 0,
     dirty: true,
@@ -102,17 +104,18 @@ export const validateVoxelGiBrick = (brick: VoxelGiBrick): string | null => {
   if (!Number.isFinite(brick.cellScaleM) || brick.cellScaleM <= 0) {
     return 'Brick cellScaleM must be positive finite';
   }
-  if (brick.opacity.length !== VOXEL_GI_CELL_COUNT) return 'Invalid opacity length';
-  if (brick.transmittance.length !== VOXEL_GI_CELL_COUNT) return 'Invalid transmittance length';
-  if (brick.skyVisibility.length !== VOXEL_GI_CELL_COUNT) return 'Invalid skyVisibility length';
-  if (brick.albedo.length !== VOXEL_GI_CELL_COUNT * 3) return 'Invalid albedo length';
-  if (brick.emissive.length !== VOXEL_GI_CELL_COUNT * 3) return 'Invalid emissive length';
-  if (
-    brick.shR.length !== VOXEL_GI_CELL_COUNT * 4 ||
-    brick.shG.length !== VOXEL_GI_CELL_COUNT * 4 ||
-    brick.shB.length !== VOXEL_GI_CELL_COUNT * 4
-  ) {
-    return 'Invalid SH buffer length';
+  const n = VOXEL_GI_CELL_COUNT;
+  for (const [k, len, msg] of [
+    ['opacity', n, 'Invalid opacity length'],
+    ['transmittance', n, 'Invalid transmittance length'],
+    ['skyVisibility', n, 'Invalid skyVisibility length'],
+    ['albedo', n * 3, 'Invalid albedo length'],
+    ['emissive', n * 3, 'Invalid emissive length'],
+    ['shR', n * 4, 'Invalid SH buffer length'],
+    ['shG', n * 4, 'Invalid SH buffer length'],
+    ['shB', n * 4, 'Invalid SH buffer length'],
+  ] as const) {
+    if (brick[k].length !== len) return msg;
   }
   return null;
 };
@@ -135,6 +138,12 @@ const addShIso = (buf: Float32Array, off: number, energy: number): void => {
   buf[off] = buf[off]! + energy * LPV_SH_C0;
 };
 
+const clearBrickSh = (brick: VoxelGiBrick): void => {
+  brick.shR.fill(0);
+  brick.shG.fill(0);
+  brick.shB.fill(0);
+};
+
 const isOpaqueCell = (brick: VoxelGiBrick, idx: number): boolean =>
   brick.opacity[idx]! * (1 - brick.transmittance[idx]!) >= 0.99;
 
@@ -143,14 +152,39 @@ const cellPassThrough = (brick: VoxelGiBrick, idx: number): number => {
   return Math.max(0, Math.min(1, 1 - block));
 };
 
-const DIRS6: readonly (readonly [number, number, number])[] = [
-  [1, 0, 0],
-  [-1, 0, 0],
-  [0, 1, 0],
-  [0, -1, 0],
-  [0, 0, 1],
-  [0, 0, -1],
-];
+const DIRS6 = VOXEL_GI_DIRS6;
+
+const injectCellBounce = (
+  brick: VoxelGiBrick,
+  px: number,
+  py: number,
+  pz: number,
+  off4: number,
+  skyVis: number,
+  sx: number,
+  sy: number,
+  sz: number,
+  sunRgb: readonly [number, number, number],
+): void => {
+  const stride = VOXEL_GI_BRICK_STRIDE;
+  for (let d = 0; d < 6; d += 1) {
+    const [dx, dy, dz] = DIRS6[d]!;
+    const nx = px + dx;
+    const ny = py + dy;
+    const nz = pz + dz;
+    if (nx < 0 || nx >= stride || ny < 0 || ny >= stride || nz < 0 || nz >= stride) continue;
+    const nIdx = voxelGiCellIndex(nx, ny, nz);
+    if (!isOpaqueCell(brick, nIdx)) continue;
+    // Surface normal points from opaque neighbour back into this air cell (-dx, -dy, -dz).
+    const nDotL = Math.max(0, -(dx * sx + dy * sy + dz * sz));
+    if (nDotL <= 0) continue;
+    const nOff3 = nIdx * 3;
+    const k = nDotL * skyVis * LPV_BOUNCE_REFLECT;
+    addShDir(brick.shR, off4, sunRgb[0] * brick.albedo[nOff3]! * k, -dx, -dy, -dz);
+    addShDir(brick.shG, off4, sunRgb[1] * brick.albedo[nOff3 + 1]! * k, -dx, -dy, -dz);
+    addShDir(brick.shB, off4, sunRgb[2] * brick.albedo[nOff3 + 2]! * k, -dx, -dy, -dz);
+  }
+};
 
 /**
  * Injects sun bounce and #3034 emissive flux into `brick.shR/G/B`.
@@ -163,22 +197,17 @@ export const injectLpvBrick = (
   sunRgb: readonly [number, number, number],
   emissiveScale = 1,
 ): void => {
-  brick.shR.fill(0);
-  brick.shG.fill(0);
-  brick.shB.fill(0);
+  clearBrickSh(brick);
   if (!brick.valid) return;
   const sLen = Math.hypot(sunDir[0], sunDir[1], sunDir[2]);
-  const sx = sLen > 1e-5 ? sunDir[0] / sLen : 0;
-  const sy = sLen > 1e-5 ? sunDir[1] / sLen : 1;
-  const sz = sLen > 1e-5 ? sunDir[2] / sLen : 0;
+  const [sx, sy, sz] =
+    sLen > 1e-5 ? [sunDir[0] / sLen, sunDir[1] / sLen, sunDir[2] / sLen] : [0, 1, 0];
   const stride = VOXEL_GI_BRICK_STRIDE;
-
   for (let pz = 0; pz < stride; pz += 1) {
     for (let px = 0; px < stride; px += 1) {
       for (let py = 0; py < stride; py += 1) {
         const idx = voxelGiCellIndex(px, py, pz);
-        const off4 = idx * 4;
-        const off3 = idx * 3;
+        const [off4, off3] = [idx * 4, idx * 3];
         const emR = brick.emissive[off3]! * emissiveScale;
         const emG = brick.emissive[off3 + 1]! * emissiveScale;
         const emB = brick.emissive[off3 + 2]! * emissiveScale;
@@ -187,26 +216,8 @@ export const injectLpvBrick = (
           addShIso(brick.shG, off4, emG);
           addShIso(brick.shB, off4, emB);
         }
-        if (isOpaqueCell(brick, idx)) continue;
-        const skyVis = brick.skyVisibility[idx]!;
-        if (skyVis <= 0) continue;
-        // Inject secondary sun bounce strictly from lit opaque neighbours (no direct sun double count).
-        for (let d = 0; d < 6; d += 1) {
-          const [dx, dy, dz] = DIRS6[d]!;
-          const nx = px + dx;
-          const ny = py + dy;
-          const nz = pz + dz;
-          if (nx < 0 || nx >= stride || ny < 0 || ny >= stride || nz < 0 || nz >= stride) continue;
-          const nIdx = voxelGiCellIndex(nx, ny, nz);
-          if (!isOpaqueCell(brick, nIdx)) continue;
-          // Surface normal points from opaque neighbour back into this air cell (-dx, -dy, -dz).
-          const nDotL = Math.max(0, -(dx * sx + dy * sy + dz * sz));
-          if (nDotL <= 0) continue;
-          const nOff3 = nIdx * 3;
-          const k = nDotL * skyVis * LPV_BOUNCE_REFLECT;
-          addShDir(brick.shR, off4, sunRgb[0] * brick.albedo[nOff3]! * k, -dx, -dy, -dz);
-          addShDir(brick.shG, off4, sunRgb[1] * brick.albedo[nOff3 + 1]! * k, -dx, -dy, -dz);
-          addShDir(brick.shB, off4, sunRgb[2] * brick.albedo[nOff3 + 2]! * k, -dx, -dy, -dz);
+        if (!isOpaqueCell(brick, idx) && brick.skyVisibility[idx]! > 0) {
+          injectCellBounce(brick, px, py, pz, off4, brick.skyVisibility[idx]!, sx, sy, sz, sunRgb);
         }
       }
     }
@@ -312,9 +323,7 @@ export const solveVoxelGiBrick = (
   emissiveScale = 1,
 ): void => {
   if (!brick.valid) {
-    brick.shR.fill(0);
-    brick.shG.fill(0);
-    brick.shB.fill(0);
+    clearBrickSh(brick);
     brick.dirty = false;
     return;
   }
@@ -382,15 +391,11 @@ const copyShBorder = (
   bIdx: number,
   blend: boolean,
 ): void => {
-  const ao = aIdx * 4;
-  const bo = bIdx * 4;
+  const [ao, bo] = [aIdx * 4, bIdx * 4];
   for (let c = 0; c < 4; c += 1) {
-    const av = blend ? 0.5 * (a.shR[ao + c]! + b.shR[bo + c]!) : b.shR[bo + c]!;
-    const gv = blend ? 0.5 * (a.shG[ao + c]! + b.shG[bo + c]!) : b.shG[bo + c]!;
-    const bv = blend ? 0.5 * (a.shB[ao + c]! + b.shB[bo + c]!) : b.shB[bo + c]!;
-    a.shR[ao + c] = av;
-    a.shG[ao + c] = gv;
-    a.shB[ao + c] = bv;
+    for (const k of ['shR', 'shG', 'shB'] as const) {
+      a[k][ao + c] = blend ? 0.5 * (a[k][ao + c]! + b[k][bo + c]!) : b[k][bo + c]!;
+    }
   }
 };
 
@@ -456,9 +461,7 @@ export class VoxelGiBrickPool {
     const brick = this.bricks.get(key);
     if (!brick) return false;
     brick.valid = false;
-    brick.shR.fill(0);
-    brick.shG.fill(0);
-    brick.shB.fill(0);
+    clearBrickSh(brick);
     brick.emissive.fill(0);
     this.bricks.delete(key);
     const qIdx = this.dirtyQueue.indexOf(key);

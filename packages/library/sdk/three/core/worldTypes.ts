@@ -1,17 +1,83 @@
-import type { WorldWeatherEffect } from '../../spec/ambient';
+import type { WorldAmbientPresetMap, WorldWeatherEffect } from '../../spec/ambient';
 import type { ResolvedCamera } from '../../spec/camera';
 import type { WorldLightFixture, WorldLightEnclosure } from '../../spec/lightFixtures';
 import type { WorldStagePolicy } from '../../spec/timeStages';
 import type * as THREE from 'three';
-import type { AshfoxAerialUniforms } from './worldAtmo';
-import type { AshfoxCameraTarget } from './types';
-import type { AshfoxWorldLifeMeta } from './worldLife';
-import type { AshfoxSubChunkData } from './worldSubQuery';
+import type { AshfoxWorldLifeLoop, LifeVector } from './worldLifeWalk';
 import type { AshfoxWaterElevationGrid } from './worldWaterMath';
-import type { WorldHeightField, WorldManifestWire } from '../../spec/worldManifest';
+import type {
+  WorldAmbientEmitter,
+  WorldHeightField,
+  WorldManifestWire,
+} from '../../spec/worldManifest';
 import type { LookQualityTier } from '../../spec/look';
 import type { AshfoxWetnessState, WorldPrecipKind } from '../../spec/wetness';
-import type { Phase2ProducerBundle } from './temporalCamera/frameBindings';
+import type { Phase2ProducerBundle } from './temporalCamera/frame/contracts';
+
+export type AshfoxCameraTarget = THREE.Object3D | THREE.Vector3 | readonly [number, number, number];
+
+export interface AshfoxSubSpanRecord {
+  readonly cellIdx: number;
+  readonly walkable: boolean;
+  readonly portal: boolean;
+  readonly road: boolean;
+  readonly skyAccess: number;
+  readonly floorY: number;
+  readonly ceilingY: number;
+}
+
+export interface AshfoxSubChunkData {
+  readonly subRes: number;
+  readonly byCell: ReadonlyMap<number, readonly AshfoxSubSpanRecord[]>;
+}
+
+export interface AshfoxWorldBirdFlock {
+  readonly model: string;
+  readonly id: string;
+  readonly center: LifeVector;
+  readonly radius: number;
+  readonly count: number;
+  readonly stages: readonly string[];
+}
+
+/** The moving part of `manifest.worldState.life`. */
+export interface AshfoxWorldLifeMeta {
+  readonly ambientPresets?: WorldAmbientPresetMap;
+  readonly ambientEmitters: readonly WorldAmbientEmitter[];
+  readonly residents: readonly {
+    readonly id: string;
+    readonly trade: string;
+    readonly carry: 'none' | 'night' | 'dusk';
+    readonly speedMps: number;
+    /** Resolved humanoid model, listed in `residentModels`. */
+    readonly model: string;
+    readonly loops: readonly AshfoxWorldLifeLoop[];
+  }[];
+  /** Sorted unique archetypes the residents use; each ships `npcs/<archetype>.*` sidecars. */
+  readonly residentModels: readonly string[];
+  readonly animals: readonly {
+    readonly id: string;
+    readonly species: string;
+    readonly scale: number;
+    readonly feed: string;
+    readonly speedMps: number;
+    readonly loops: readonly AshfoxWorldLifeLoop[];
+  }[];
+  readonly flocks: readonly AshfoxWorldBirdFlock[];
+  // Structural match to AshfoxWorldVehicleLoop until worldVehicles.ts moves it to a leaf.
+  readonly vehicles?: readonly {
+    readonly id: string;
+    readonly kind: string;
+    readonly model: string;
+    readonly color: number;
+    readonly speedMps: number;
+    readonly phase?: number;
+    readonly holds?: readonly { readonly at: number; readonly dwellS: number }[];
+    readonly points: readonly LifeVector[];
+    readonly closed?: boolean;
+    readonly stages: readonly string[];
+  }[];
+}
 
 export interface AshfoxWetnessUniforms {
   readonly uAshfoxRainIntensity: { value: number };
@@ -38,7 +104,23 @@ export interface AshfoxWorldWaterEnv {
   readonly sunColor: THREE.Color;
   readonly skyColor: THREE.Color;
   readonly horizonColor: THREE.Color;
-  readonly aerial: AshfoxAerialUniforms | null;
+  // Structural match to AshfoxAerialUniforms until worldAtmo.ts moves it to a leaf.
+  readonly aerial: {
+    readonly uAerialHorizonBase: { value: THREE.Vector3 };
+    readonly uAerialHorizonRayleigh: { value: THREE.Vector3 };
+    readonly uAerialHorizonMie: { value: THREE.Vector3 };
+    readonly uAerialUpperRayleigh: { value: THREE.Vector3 };
+    readonly uAerialSunDir: { value: THREE.Vector3 };
+    readonly uAerialFogDensity: { value: number };
+    readonly uAerialHeightFalloff: { value: number };
+    readonly uAerialRefY: { value: number };
+    readonly uAerialMistAltitude: { value: number };
+    readonly uAerialMistDensity: { value: number };
+    readonly uCameraSubterraneanFactor: { value: number };
+    readonly uAshfoxUnderwater: { value: number };
+    readonly uAshfoxUnderwaterDensity: { value: number };
+    readonly uAshfoxUnderwaterTint: { value: THREE.Vector3 };
+  } | null;
   readonly skyIrradiance: THREE.Color;
   readonly daylight: number;
   readonly cloudCoverage?: number;

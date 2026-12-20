@@ -1,4 +1,6 @@
 import type {
+  AshfoxSubChunkData,
+  AshfoxSubSpanRecord,
   AshfoxWorldChunkHandle,
   AshfoxWorldManifest,
   AshfoxWorldNavGraph,
@@ -8,20 +10,7 @@ import type {
 import { ASUB_WIRE, readAsubSubData } from '../../spec/worldWire';
 import { runWorldNavSearch, runWorldNavSearchByIds } from './worldQuery';
 
-export interface AshfoxSubSpanRecord {
-  readonly cellIdx: number;
-  readonly walkable: boolean;
-  readonly portal: boolean;
-  readonly road: boolean;
-  readonly skyAccess: number;
-  readonly floorY: number;
-  readonly ceilingY: number;
-}
-
-export interface AshfoxSubChunkData {
-  readonly subRes: number;
-  readonly byCell: ReadonlyMap<number, readonly AshfoxSubSpanRecord[]>;
-}
+export type { AshfoxSubChunkData, AshfoxSubSpanRecord };
 
 const MIN_HEADROOM_M = 1.5;
 
