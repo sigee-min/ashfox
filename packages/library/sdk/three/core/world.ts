@@ -18,7 +18,7 @@ import { worldModelBindings } from '../../spec/lifeModels';
 import { WEATHER_TUNING } from '../../spec/ambient';
 import { createWorldLifeController } from './worldLife';
 import { createWorldParticleBudget } from './worldParticles';
-import { WorldFrameClock } from './worldFrame';
+import { refreshWorldTransform, WorldFrameClock } from './worldFrame';
 import { loadWorldNpcKit, type AshfoxWorldNpcKit } from './worldLifeNpcs';
 import { createWorldLighting } from './worldLights';
 import { bindHorizonTiles, rollWorldEncounterFromManifest } from './worldQuery';
@@ -151,6 +151,11 @@ const disposeMap = <T extends { dispose(): void }>(map: Map<unknown, T> | undefi
   if (!map) return;
   for (const v of map.values()) v.dispose();
   map.clear();
+};
+
+const resolveCameraWorldPosition = (cam: THREE.Camera, out: THREE.Vector3): THREE.Vector3 => {
+  refreshWorldTransform(cam);
+  return out.setFromMatrixPosition(cam.matrixWorld);
 };
 
 function createWorldHandle(
@@ -362,7 +367,7 @@ function createWorldHandle(
         atmosphere.prepareRoot(entity);
       }
       const st = activeWorldState()?.timeStages.find((s) => s.stage === activeTime);
-      const mult = effectiveFogMult(camera ?? attachedCamera);
+      const mult = effectiveFogMult(attachedCamera);
       appliedFogMult = mult;
       if (st && (activeTime !== activeWorldState()?.defaultStage || mult !== 1)) {
         atmosphere.setStage(st, { weatherMultiplier: mult, bake: true });
@@ -377,18 +382,19 @@ function createWorldHandle(
     water.updateUnderwater(s, c, true);
   };
 
+  const cameraWorldPosition = new THREE.Vector3();
+  const wetQueryPosition = new THREE.Vector3();
   let appliedFogMult = activeProfile?.fogMultiplier ?? 1;
-  const effectiveFogMult = (cam?: THREE.Camera): number => {
+  const effectiveFogMult = (cam?: THREE.Camera, camPos?: THREE.Vector3): number => {
     const mult = activeProfile?.fogMultiplier ?? 1;
     if (mult === 1 || !cam) return mult;
-    return handle.queryWetExposureAt(cam.position.x, cam.position.y, cam.position.z) <= 0
-      ? 1
-      : mult;
+    const pos = camPos ?? resolveCameraWorldPosition(cam, cameraWorldPosition);
+    return handle.queryWetExposureAt(pos.x, pos.y, pos.z) <= 0 ? 1 : mult;
   };
-  const applyAtmo = (bake = false, cam?: THREE.Camera): void => {
+  const applyAtmo = (bake = false, cam?: THREE.Camera, camPos?: THREE.Vector3): void => {
     const st = activeWorldState()?.timeStages.find((s) => s.stage === activeTime);
     if (!st) return;
-    const mult = effectiveFogMult(cam ?? attachedCamera);
+    const mult = effectiveFogMult(cam ?? attachedCamera, camPos);
     appliedFogMult = mult;
     const density = st.fogDensity * mult;
     if (atmosphere) {
@@ -462,18 +468,19 @@ function createWorldHandle(
     updateWater(dt);
     water.updateUnderwater(scene, camera, false, still, dt > 0);
     if (camera) {
+      const camPos = resolveCameraWorldPosition(camera, cameraWorldPosition);
       for (let i = 0; i < interiorProps.length; i += 1) {
         const p = interiorProps[i]!;
-        p.obj.visible = p.pos.distanceToSquared(camera.position) <= p.cullDistSq;
+        p.obj.visible = p.pos.distanceToSquared(camPos) <= p.cullDistSq;
       }
-      if (effectiveFogMult(camera) !== appliedFogMult) applyAtmo(false, camera);
+      if (effectiveFogMult(camera, camPos) !== appliedFogMult) applyAtmo(false, camera, camPos);
       const subFactor = hasLoadedChunks
         ? computeSubterraneanCameraFactor(
-            streamer.chunkAt(camera.position.x, camera.position.z),
+            streamer.chunkAt(camPos.x, camPos.z),
             manifest,
-            camera.position.x,
-            camera.position.y,
-            camera.position.z,
+            camPos.x,
+            camPos.y,
+            camPos.z,
           )
         : 0;
       atmosphere?.setSubterraneanFactor(subFactor);
@@ -523,8 +530,6 @@ function createWorldHandle(
       syncDynamicEntityWetExposure(entity, handle.queryWetExposureAt);
     }
   };
-
-  const wetQueryPosition = new THREE.Vector3();
   const setLodAutoUpdate = (auto: boolean): void => {
     root.traverse((obj) => {
       if (!(obj instanceof THREE.LOD)) return;

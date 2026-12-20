@@ -152,6 +152,12 @@ vec4 ashfoxTestWaveSurface() {
       worldValid: number[];
       soloValid: number[];
       envValid: [number, number, number];
+      poseWeather: number;
+      poseParentIn: (boolean | number)[];
+      poseDirectIn: (boolean | number)[];
+      poseStillIn: (boolean | number)[];
+      poseParentOut: (boolean | number)[];
+      poseStillOut: (boolean | number)[];
     }>(`
       import * as THREE from 'three';
       import { createAshfoxRuntime, createAshfoxWaterMaterial, mountAshfoxWorldWater } from './packages/library/sdk/three/adapters/v185';
@@ -252,8 +258,43 @@ vec4 ashfoxTestWaveSurface() {
         mounted.update(0.016); mounted.prepareCamera(sScene, sCam); mounted.update(0.016); mounted.prepareCamera(sScene, sCam); soloValid.push(m2.material.uniforms.uReflTemporalValid.value);
         sRig.position.x = 30; mounted.prepareCamera(sScene, sCam); soloValid.push(m2.material.uniforms.uReflTemporalValid.value);
         mounted.dispose(); world.dispose(); runtime.dispose(); m2.geometry.dispose(); wMesh.geometry.dispose(); depthTex.dispose(); envTex.dispose(); ssrTex.dispose();
+        const asub = new Uint8Array(24), av = new DataView(asub.buffer);
+        asub.set([65, 83, 85, 66]); av.setUint16(4, 1, true); av.setUint16(6, 1, true); av.setUint32(8, 1, true);
+        av.setUint8(14, 1); av.setFloat32(16, 0, true); av.setFloat32(20, 8, true);
+        const mkProp = (name: string, x: number) => {
+          const g = new THREE.Group(); g.name = name; g.position.set(x, 0, 0);
+          g.userData = { ashfoxRole: 'interior_props', cullDistanceM: 4 }; return g;
+        };
+        const hut = new THREE.Group(); hut.add(mkProp('near', 0), mkProp('far', -16));
+        const pH = new THREE.Group(), pWater = new THREE.Mesh(geo.clone(), new THREE.MeshStandardMaterial({ name: 'world_water' })); pH.add(pWater);
+        const pScene = new THREE.Scene(), pRig = new THREE.Group(), pCam = new THREE.PerspectiveCamera(50, 1, 0.1, 100), dCam = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
+        pCam.position.set(10, 0, 0); pRig.add(pCam); pScene.add(pRig);
+        const pManifest = {
+          schemaVersion: 1, id: 'pose', size: 32, chunkSize: 16, chunksPerAxis: 2, seaLevel: 0, heightMin: -4, heightMax: 8, horizonFile: 'h.glb',
+          heightBin: { layout: 'column_top_u16', samplesPerAxis: 1, spacing: 16, decodeMin: -4, decodeMax: 8 },
+          chunks: [{ cx: 0, cz: 0 }, { cx: 1, cz: 0, subBinPath: 'c10.sub.bin' }],
+          settlements: [{ id: 's', placements: [{ structure: 'hut', position: [8, 4, -8], facingDeg: 0 }] }],
+          worldState: { defaultStage: 'noon', timeStages: [{ stage: 'noon', fogColor: '#8899aa', fogDensity: 0.01 }], weatherPresets: [{ preset: 'clear', windSpeed: 0, fogMultiplier: 1, precipKind: 'none' }, { preset: 'fog', windSpeed: 0, fogMultiplier: 4, precipKind: 'none' }] },
+        };
+        const pRt = createAshfoxRuntime({
+          scene: pScene, renderer, camera: pCam, quality: 'high',
+          loader: { loadAsync: async (u) => ({ scene: u.endsWith('hut.glb') ? hut : u.endsWith('h.glb') ? pH : new THREE.Group(), animations: [] }) },
+          fetchFn: async (u) => String(u).endsWith('c10.sub.bin') ? new Response(asub, { status: 200 }) : new Response(null, { status: 404 }),
+        });
+        const pWorld = await pRt.loadWorld('pose', { manifest: pManifest, structures: { hut: 'hut.glb' }, enableAtmosphere: false });
+        await pWorld.loadChunk(0, 0); await pWorld.loadChunk(1, 0);
+        let pu; pWorld.horizon.traverse((o) => { if (o.isMesh && o.material?.uniforms?.uCameraSubterraneanFactor) pu = o.material.uniforms; });
+        const snap = () => [pWorld.root.getObjectByName('near')!.visible, pWorld.root.getObjectByName('far')!.visible, Number((pScene.fog?.density ?? 0).toFixed(4)), pu.uCameraSubterraneanFactor.value, ...pCam.position.toArray()];
+        pRig.position.set(8, 4, 2); pRig.rotation.y = Math.PI / 2;
+        pWorld.setWeather('fog'); const poseWeather = Number((pScene.fog?.density ?? 0).toFixed(4));
+        pWorld.update(0.016, pCam); const poseParentIn = snap();
+        dCam.position.set(8, 4, -8); pWorld.update(0.016, dCam); const poseDirectIn = snap();
+        pWorld.updateStill(pCam, 1); const poseStillIn = snap();
+        pRig.position.set(-8, 4, 2); pWorld.update(0.016, pCam); const poseParentOut = snap();
+        pWorld.updateStill(pCam, 1); const poseStillOut = snap();
+        pWorld.dispose(); pRt.dispose(); pWater.geometry.dispose();
         rt.dispose(); mat.dispose(); geo.dispose(); renderer.dispose();
-        return { day, night, clearMiss, ash, ashReplay, glint, ssrFallback, ssrCut, ssrCut2, ssrSettled, ssrDepth, worldValid, soloValid, envValid: [vClear1, vOvercast, vClear2] };
+        return { day, night, clearMiss, ash, ashReplay, glint, ssrFallback, ssrCut, ssrCut2, ssrSettled, ssrDepth, worldValid, soloValid, envValid: [vClear1, vOvercast, vClear2], poseWeather, poseParentIn, poseDirectIn, poseStillIn, poseParentOut, poseStillOut };
       }
     `);
     const luma = (p: number[]) => 0.2126 * p[0]! + 0.7152 * p[1]! + 0.0722 * p[2]!;
@@ -275,6 +316,14 @@ vec4 ashfoxTestWaveSurface() {
       pixels.envValid[0] > 0.9 && pixels.envValid[1] < 0.2 && pixels.envValid[2] > 0.9,
       `env validity clear->overcast->clear: ${pixels.envValid}`,
     );
+    const inPose = [true, false, 0.01, 1, 10, 0, 0];
+    const outPose = [false, true, 0.04, 0, 10, 0, 0];
+    assert.equal(pixels.poseWeather, 0.01, 'standalone setWeather uses world camera pose');
+    assert.deepEqual(pixels.poseDirectIn, inPose, 'direct camera in cave chunk');
+    assert.deepEqual(pixels.poseParentIn, inPose, 'rotated parent live update in cave chunk');
+    assert.deepEqual(pixels.poseStillIn, inPose, 'rotated parent still update in cave chunk');
+    assert.deepEqual(pixels.poseParentOut, outPose, 'parent-only move live across chunk boundary');
+    assert.deepEqual(pixels.poseStillOut, outPose, 'parent-only move still across chunk boundary');
     console.log('sdkwateroptics: real WebGL2 water optics, motion & render verified');
   })(),
 );
