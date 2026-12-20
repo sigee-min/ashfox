@@ -199,6 +199,15 @@ interface FloraSssSpec {
   readonly power?: number;
 }
 
+const buildLeafTransmissionUniforms = (sssCfg?: FloraSssSpec) => {
+  const transmission = new Float32Array(256);
+  if (sssCfg?.transmission) transmission.set(sssCfg.transmission.slice(0, 256));
+  return {
+    uLeafGrid: { value: new THREE.Vector2(sssCfg?.grid?.[0] ?? 0, sssCfg?.grid?.[1] ?? 0) },
+    uLeafTransmission: { value: transmission },
+  };
+};
+
 function prepareFloraMaterialClone(
   mat: THREE.Material,
   timeUniform: { value: number },
@@ -250,6 +259,7 @@ function prepareFloraMaterialClone(
           Object.assign(shader.uniforms, {
             uSunDir: sunRef,
             uLeafSunColor: environment?.sunColor ?? { value: new THREE.Color(1, 1, 1) },
+            ...buildLeafTransmissionUniforms(sssCfg),
             uLeafSssStrength: {
               value: typeof sssCfg?.strength === 'number' ? sssCfg.strength : 0.34,
             },
@@ -274,13 +284,10 @@ function prepareFloraMaterialClone(
       const flora = threeAdapter().shaders.flora;
       if (!isScatter && typeof shader.fragmentShader === 'string') {
         patchFoliageMap(shader);
-        const transmission = new Float32Array(256);
-        if (sssCfg?.transmission) transmission.set(sssCfg.transmission);
         Object.assign(shader.uniforms, {
           uSunDir: sunRef,
           uFloraSunColor: environment?.sunColor ?? { value: new THREE.Color(1, 1, 1) },
-          uLeafGrid: { value: new THREE.Vector2(sssCfg?.grid?.[0] ?? 0, sssCfg?.grid?.[1] ?? 0) },
-          uLeafTransmission: { value: transmission },
+          ...buildLeafTransmissionUniforms(sssCfg),
           uFloraSssStrength: {
             value:
               typeof sssCfg?.strength === 'number' ? sssCfg.strength : isGroundMat ? 0.22 : 0.34,

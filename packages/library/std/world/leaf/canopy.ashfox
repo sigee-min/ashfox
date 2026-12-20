@@ -21,8 +21,8 @@ module canopy {
   export design crown_birch : leaf_cluster {
     seed = 202;
     shape = ovate;
-    density = 0.64;
-    leaf_scale = 0.70;
+    density = 0.72;
+    leaf_scale = 0.78;
     relief = 0.011;
     twig_color = #6b5e4c;
     ramp = [#4d6535, #688346, #829e57, #9bb56a];

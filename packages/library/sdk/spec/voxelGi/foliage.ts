@@ -1,7 +1,6 @@
 /**
- * Canonical connected-canopy volume shading, wind deformation, backlit transmission and
- * deterministic exposed-face fringe rules shared by worldLeafBlocks.ts, foliageBatch.ts,
- * Three.js, Godot 4 and Unity 6 (zero species-name or world-name branches).
+ * Canonical connected-canopy volume shading, wind deformation and backlit transmission rules
+ * shared by worldLeafBlocks.ts, foliageBatch.ts, Three.js, Godot 4 and Unity 6.
  */
 import { VOXEL_GI_DIRS6 } from './constants';
 
@@ -31,13 +30,8 @@ export const CANOPY_TRANSMISSION_SPEC = Object.freeze({
   minBackFaceShade: 0.86,
 });
 
-export const CANOPY_FRINGE_SPEC = Object.freeze({
-  inset: 0.08,
-  reach: 0.14,
-  droop: 0.04,
-  normalBlend: 0.72,
-  minInteriorAo: 0.48,
-});
+const CANOPY_NORMAL_BLEND = 0.72;
+const CANOPY_MIN_INTERIOR_AO = 0.48;
 
 const normVec3 = (x: number, y: number, z: number): readonly [number, number, number] => {
   const l = Math.hypot(x, y, z) || 1;
@@ -77,7 +71,7 @@ export const evalCanopyDisp = (
 export const blendVolumeNormal = (
   faceN: readonly [number, number, number],
   volN: readonly [number, number, number],
-  blend: number = CANOPY_FRINGE_SPEC.normalBlend,
+  blend: number = CANOPY_NORMAL_BLEND,
 ): readonly [number, number, number] => {
   const vl = Math.hypot(volN[0], volN[1], volN[2]);
   if (vl <= 1e-5) return normVec3(faceN[0], faceN[1], faceN[2]);
@@ -127,20 +121,13 @@ export const evalCanopyTransmission = (
   ];
 };
 
-/** Deterministic rule: fringes appear only on exposed non-internal non-cross-chunk faces. */
-export const shouldEmitFaceFringe = (
-  exposed: boolean,
-  crossChunk: boolean,
-  fringeEnabled: boolean,
-): boolean => exposed && !crossChunk && fringeEnabled;
-
 export interface CanopyVolumeField {
   readonly strideX: number;
   readonly height: number;
   readonly strideZ: number;
   /** Outward volume normal `(nx, ny, nz)` per padded cell (`0,0,0` when gradient is zero). */
   readonly normals: Float32Array;
-  /** Interior distance AO in `[CANOPY_FRINGE_SPEC.minInteriorAo, 1.0]` per padded cell. */
+  /** Interior distance AO in `[0.48, 1.0]` per padded cell. */
   readonly interiorAo: Float32Array;
   /** Component centroid `(cx, cy, cz)` per padded cell. */
   readonly centroids: Float32Array;
@@ -372,7 +359,7 @@ export const computeCanopyVolumeField = (
   if (!haloSafe) {
     fillComponentCentroids(strideX, height, strideZ, leafMask, queue, componentId, centroids);
   }
-  const minAo = CANOPY_FRINGE_SPEC.minInteriorAo;
+  const minAo = CANOPY_MIN_INTERIOR_AO;
   for (let pz = 0; pz < strideZ; pz += 1) {
     for (let px = 0; px < strideX; px += 1) {
       for (let py = 0; py < height; py += 1) {

@@ -867,8 +867,6 @@ registerTest(
         lPng.rgba.subarray(px(4 + s, 0), px(4 + s, 0) + 4),
         lPng.rgba.subarray(px(4 + s, 512), px(4 + s, 512) + 4),
       );
-      assert.equal(lPng.rgba[px(4 + s, 4) + 3], 0);
-      assert.equal(lPng.rgba[px(4 + s, 515) + 3], 0);
     }
   });
 }

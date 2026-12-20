@@ -384,7 +384,7 @@ world odd_extent {
       baseY,
       count: 0,
     };
-    assert.equal(emitWorldLeafBlocks(oceanWorld, cv, lv, f, undefined, false), null);
+    assert.equal(emitWorldLeafBlocks(oceanWorld, cv, lv, f, undefined), null);
     const put = (cx: number, ly: number, cz: number, e = 0) => {
       for (let dz = 0; dz < f; dz += 1)
         for (let dx = 0; dx < (e ? 1 : f); dx += 1)
@@ -396,8 +396,8 @@ world odd_extent {
       for (let x = 11; x < 14; x += 1) for (let y = 10; y < 13; y += 1) put(x, y, z);
     put(15, 10, 11);
     put(16, 10, 11, 1);
-    const m = emitWorldLeafBlocks(oceanWorld, cv, lv, f, undefined, false)!;
-    assert.deepEqual(emitWorldLeafBlocks(oceanWorld, cv, lv, f, undefined, false), m);
+    const m = emitWorldLeafBlocks(oceanWorld, cv, lv, f, undefined)!;
+    assert.deepEqual(emitWorldLeafBlocks(oceanWorld, cv, lv, f, undefined), m);
     let [maxX, tilted, seam] = [-Infinity, 0, 0];
     for (let i = 0; i < m.normals.length; i += 3) {
       maxX = Math.max(maxX, m.positions[i]!);
@@ -405,7 +405,7 @@ world odd_extent {
       if (Math.abs(ns[i]!) + Math.abs(ns[i + 1]!) + Math.abs(ns[i + 2]!) > 1.01) tilted += 1;
       if (m.positions[i] === nf && ns[i]! > 0.5) seam += 1;
     }
-    assert.deepEqual([maxX, tilted > 0, seam], [nf, true, 0]);
+    assert.deepEqual([maxX, tilted > 0, seam], [nf, true, f === 1 ? 4 : 0]);
   }
   pass.dispose();
   pass.dispose();

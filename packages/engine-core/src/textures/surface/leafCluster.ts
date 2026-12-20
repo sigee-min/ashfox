@@ -26,11 +26,10 @@ interface ShootSeg {
   readonly angle: number;
 }
 
-/**
- * Clean transparent border margin (`8px` on a `128px` tile) so every species silhouette ends
- * strictly in leaf tips inside the tile across mip levels 0..3 with zero straight card edges.
- */
-const safeMargin = (size: number): number => Math.max(2, Math.round(size * 0.065));
+const wrapCoord = (v: number, size: number): number => {
+  const m = v % size;
+  return m < 0 ? m + size : m;
+};
 
 const nextRand = (state: { s: number }): number => {
   state.s = (state.s + 0x6d2b79f5) | 0;
@@ -96,156 +95,94 @@ const writeTexel = (
 ): void => writeTexelRgb(c, idx, rgb[0], rgb[1], rgb[2], depth, ao, rough, nx, ny, nz);
 
 const BLADE_DIMS: Readonly<Record<string, readonly [number, number]>> = {
-  ovate: [0.92, 0.62],
-  lobed: [1.15, 0.78],
-  cordate: [1.0, 0.86],
-  lanceolate: [1.2, 0.4],
-  vine: [1.2, 0.4],
-  needle: [1.65, 0.5],
-  scale: [1.56, 0.6],
-  frond: [2.15, 0.8],
-  bipinnate: [1.52, 0.68],
-  blossom: [0.9, 0.9],
-  palmate: [1.04, 1.02],
-  fan: [1.04, 1.02],
+  ovate: [1.05, 0.72],
+  lobed: [1.18, 0.82],
+  cordate: [1.04, 0.9],
+  lanceolate: [1.28, 0.56],
+  vine: [1.28, 0.58],
+  needle: [1.62, 0.66],
+  scale: [1.52, 0.74],
+  frond: [1.75, 0.92],
+  bipinnate: [1.55, 0.8],
+  blossom: [0.98, 0.98],
+  palmate: [1.08, 1.06],
+  fan: [1.08, 1.06],
 };
 
+// Base blade counts calibrated for full-tile seamless Fancy Leaves (20-35% open cutout pores).
 const BLADE_COUNTS: Readonly<Record<string, number>> = {
-  frond: 26,
-  lanceolate: 112,
-  vine: 112,
-  ovate: 120,
-  blossom: 122,
-  needle: 88,
-  scale: 88,
+  frond: 54,
+  lanceolate: 82,
+  vine: 88,
+  ovate: 108,
+  cordate: 56,
+  lobed: 82,
+  palmate: 84,
+  fan: 96,
+  bipinnate: 112,
+  blossom: 90,
+  needle: 82,
+  scale: 66,
 };
 
-/** Generates a forked multi-quadrant branching twig skeleton recessed well inside the safe envelope. */
+/** Generates a full-tile branching twig skeleton that wraps seamlessly across voxel edges. */
 const buildBranchShoots = (
   size: number,
   shape: LeafShapeKind,
   rng: { s: number },
 ): readonly ShootSeg[] => {
-  const half = size * 0.5;
-  const margin = safeMargin(size);
   const segs: ShootSeg[] = [];
   if (shape === 'lanceolate' || shape === 'vine') {
-    segs.push({
-      x0: half - size * 0.24,
-      y0: margin + size * 0.22,
-      x1: half + size * 0.24,
-      y1: margin + size * 0.2,
-      angle: 0,
-    });
-    for (let i = 0; i < 7; i += 1) {
-      const frac = (i + 0.5) / 7 - 0.5;
-      const arch = Math.abs(frac) * 2;
-      const x0 = half + frac * size * 0.56 + (nextRand(rng) - 0.5) * size * 0.03;
-      const y0 = margin + size * (0.09 + arch * 0.15 + nextRand(rng) * 0.04);
-      const x1 = x0 + (nextRand(rng) - 0.5) * size * 0.08;
-      const y1 = size - margin - size * (0.12 + arch * 0.16 + nextRand(rng) * 0.05);
-      segs.push({ x0, y0, x1, y1, angle: Math.atan2(y1 - y0, x1 - x0) });
-    }
-    return segs;
-  }
-  if (shape === 'scale') {
-    const baseY = size * 0.81;
-    segs.push({
-      x0: half,
-      y0: baseY,
-      x1: half + (nextRand(rng) - 0.5) * size * 0.03,
-      y1: size * 0.16,
-      angle: -Math.PI * 0.5,
-    });
     for (let i = 0; i < 8; i += 1) {
-      const t = 0.08 + (i / 7) * 0.68;
-      const bx = half + (nextRand(rng) - 0.5) * size * 0.03;
-      const by = baseY - t * size * 0.52;
-      const spread = 0.32 + (1 - t) * 0.36 + nextRand(rng) * 0.12;
-      const ang = -Math.PI * 0.5 + (i % 2 === 0 ? 1 : -1) * spread;
-      const len = size * (0.32 - t * 0.15 + nextRand(rng) * 0.04);
-      segs.push({
-        x0: bx,
-        y0: by,
-        x1: bx + Math.cos(ang) * len,
-        y1: by + Math.sin(ang) * len,
-        angle: ang,
-      });
+      const x0 = ((i + 0.5) / 8) * size + (nextRand(rng) - 0.5) * size * 0.08;
+      const y0 = nextRand(rng) * size * 0.25;
+      const len = size * (0.68 + nextRand(rng) * 0.28);
+      const ang = Math.PI * 0.5 + (nextRand(rng) - 0.5) * 0.34;
+      segs.push({ x0, y0, x1: x0 + Math.cos(ang) * len, y1: y0 + Math.sin(ang) * len, angle: ang });
     }
     return segs;
   }
-  if (shape === 'frond') {
-    const hubX = half + (nextRand(rng) - 0.5) * size * 0.05;
-    const hubY = half + (nextRand(rng) - 0.5) * size * 0.05;
-    const baseA = nextRand(rng) * Math.PI * 2;
-    for (let i = 0; i < 8; i += 1) {
-      const ang = baseA + (i / 8) * Math.PI * 2 + (nextRand(rng) - 0.5) * 0.24;
-      const len = size * (0.24 + nextRand(rng) * 0.07);
-      segs.push({
-        x0: hubX,
-        y0: hubY,
-        x1: hubX + Math.cos(ang) * len,
-        y1: hubY + Math.sin(ang) * len,
-        angle: ang,
-      });
-    }
-    return segs;
-  }
-  const mainAngle = -Math.PI * 0.25 + (nextRand(rng) - 0.5) * 1.4;
-  const reach = size * (shape === 'needle' ? 0.31 : 0.33);
-  const ca = Math.cos(mainAngle);
-  const sa = Math.sin(mainAngle);
-  const x0 = half - ca * reach;
-  const y0 = half - sa * reach;
-  const x1 = half + ca * reach;
-  const y1 = half + sa * reach;
-  segs.push({ x0, y0, x1, y1, angle: mainAngle });
-  const spread = shape === 'needle' ? 0.62 : 0.92;
-  for (let i = 0; i < 8; i += 1) {
-    const t = 0.08 + (i / 7) * 0.84;
-    const bx = x0 + (x1 - x0) * t;
-    const by = y0 + (y1 - y0) * t;
-    const ang = mainAngle + (i % 2 === 0 ? 1 : -1) * (spread + nextRand(rng) * 0.34);
-    const len = size * (0.25 + nextRand(rng) * 0.1) * (1 - Math.abs(t - 0.5) * 0.35);
-    segs.push({
-      x0: bx,
-      y0: by,
-      x1: bx + Math.cos(ang) * len,
-      y1: by + Math.sin(ang) * len,
-      angle: ang,
-    });
+  const stemCount = shape === 'frond' ? 10 : 8;
+  for (let i = 0; i < stemCount; i += 1) {
+    const col = i % 4;
+    const row = Math.floor(i / 4);
+    const x0 = ((col + 0.15 + nextRand(rng) * 0.7) / 4) * size;
+    const y0 = ((row + 0.15 + nextRand(rng) * 0.7) / Math.ceil(stemCount / 4)) * size;
+    const ang =
+      shape === 'scale'
+        ? -Math.PI * 0.5 + (nextRand(rng) - 0.5) * 1.15
+        : nextRand(rng) * Math.PI * 2;
+    const len = size * (0.34 + nextRand(rng) * 0.22);
+    segs.push({ x0, y0, x1: x0 + Math.cos(ang) * len, y1: y0 + Math.sin(ang) * len, angle: ang });
   }
   return segs;
 };
 
 const paintTwigs = (c: LeafCanvas, cluster: LeafCluster, shoots: readonly ShootSeg[]): void => {
   const twigRgb = toLinearHex(cluster.twig_color ?? '#433324');
-  const rad = Math.max(0.85, c.size * 0.0095);
-  const pad = safeMargin(c.size) + 6;
+  const rad = Math.max(0.9, c.size * 0.0085);
+  const { size } = c;
   for (let i = 0; i < shoots.length; i += 1) {
     const s = shoots[i]!;
-    const x0 = s.x0 + (s.x1 - s.x0) * 0.08;
-    const y0 = s.y0 + (s.y1 - s.y0) * 0.08;
-    const x1 = s.x0 + (s.x1 - s.x0) * 0.84;
-    const y1 = s.y0 + (s.y1 - s.y0) * 0.84;
-    const radius = i === 0 ? rad * 1.25 : rad * 0.85;
-    const depth = 0.18 + i * 0.008;
-    const dx = x1 - x0;
-    const dy = y1 - y0;
+    const dx = s.x1 - s.x0;
+    const dy = s.y1 - s.y0;
     const lenSq = Math.max(1e-4, dx * dx + dy * dy);
-    const minX = Math.max(pad, Math.floor(Math.min(x0, x1) - radius - 1));
-    const maxX = Math.min(c.size - 1 - pad, Math.ceil(Math.max(x0, x1) + radius + 1));
-    const minY = Math.max(pad, Math.floor(Math.min(y0, y1) - radius - 1));
-    const maxY = Math.min(c.size - 1 - pad, Math.ceil(Math.max(y0, y1) + radius + 1));
+    const radius = i % 3 === 0 ? rad * 1.2 : rad * 0.85;
+    const depth = 0.08 + i * 0.004;
+    const minX = Math.floor(Math.min(s.x0, s.x1) - radius - 1);
+    const maxX = Math.ceil(Math.max(s.x0, s.x1) + radius + 1);
+    const minY = Math.floor(Math.min(s.y0, s.y1) - radius - 1);
+    const maxY = Math.ceil(Math.max(s.y0, s.y1) + radius + 1);
     for (let y = minY; y <= maxY; y += 1) {
+      const wy = wrapCoord(y, size);
       for (let x = minX; x <= maxX; x += 1) {
-        const t = clamp01(((x - x0) * dx + (y - y0) * dy) / lenSq);
-        const px = x0 + dx * t;
-        const py = y0 + dy * t;
+        const t = clamp01(((x - s.x0) * dx + (y - s.y0) * dy) / lenSq);
+        const px = s.x0 + dx * t;
+        const py = s.y0 + dy * t;
         const dist = Math.hypot(x - px, y - py);
         const rLocal = radius * (1 - 0.45 * t);
         if (dist > rLocal) continue;
-        const idx = y * c.size + x;
+        const idx = wy * size + wrapCoord(x, size);
         if (c.zBuf[idx]! > depth) continue;
         const shade = 0.55 + 0.45 * (1 - dist / Math.max(0.5, rLocal));
         writeTexel(
@@ -253,7 +190,7 @@ const paintTwigs = (c: LeafCanvas, cluster: LeafCluster, shoots: readonly ShootS
           idx,
           [twigRgb[0] * shade, twigRgb[1] * shade, twigRgb[2] * shade],
           depth,
-          0.5 + 0.16 * t,
+          0.46 + 0.16 * t,
           0.92,
           (x - px) * 0.35,
           -(y - py) * 0.35,
@@ -262,50 +199,6 @@ const paintTwigs = (c: LeafCanvas, cluster: LeafCluster, shoots: readonly ShootS
       }
     }
   }
-};
-
-/**
- * Pulls a candidate blade radially inward (never box-clamping) so its full unclipped silhouette
- * lies strictly inside `[margin .. size - 1 - margin]` and terminates in natural leaf tips.
- */
-const fitBladeInsideMargin = (
-  cx: number,
-  cy: number,
-  angle: number,
-  length: number,
-  width: number,
-  size: number,
-  margin: number,
-  rng: { s: number },
-): readonly [number, number] | null => {
-  const half = size * 0.5;
-  const cos = Math.cos(angle);
-  const sin = Math.sin(angle);
-  const offX = cos * 0.36 * length;
-  const offY = sin * 0.36 * length;
-  const hx = Math.abs(cos) * 0.54 * length + Math.abs(sin) * 0.52 * width + 1;
-  const hy = Math.abs(sin) * 0.54 * length + Math.abs(cos) * 0.52 * width + 1;
-  const minX = margin + hx;
-  const maxX = size - 1 - margin - hx;
-  const minY = margin + hy;
-  const maxY = size - 1 - margin - hy;
-  if (minX >= maxX || minY >= maxY) return null;
-  const bx = cx + offX;
-  const by = cy + offY;
-  if (bx >= minX && bx <= maxX && by >= minY && by <= maxY) return [cx, cy];
-  const dx = cx - half;
-  const dy = cy - half;
-  let t = 1;
-  if (bx < minX && dx < -1e-4) t = Math.min(t, (minX - offX - half) / dx);
-  if (bx > maxX && dx > 1e-4) t = Math.min(t, (maxX - offX - half) / dx);
-  if (by < minY && dy < -1e-4) t = Math.min(t, (minY - offY - half) / dy);
-  if (by > maxY && dy > 1e-4) t = Math.min(t, (maxY - offY - half) / dy);
-  const shrink = clamp01(t) * (0.76 + nextRand(rng) * 0.22);
-  const px = half + dx * shrink;
-  const py = half + dy * shrink;
-  const fbx = px + offX;
-  const fby = py + offY;
-  return fbx < minX || fbx > maxX || fby < minY || fby > maxY ? null : [px, py];
 };
 
 const paintBladeRaster = (
@@ -322,17 +215,16 @@ const paintBladeRaster = (
   shade: number,
   tiltX: number,
   tiltY: number,
-  margin: number,
 ): void => {
   const { size } = c;
   const { shape } = cluster;
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
   const reach = Math.hypot(length, width) + 2;
-  const minX = Math.max(margin, Math.floor(cx - reach));
-  const maxX = Math.min(size - 1 - margin, Math.ceil(cx + reach));
-  const minY = Math.max(margin, Math.floor(cy - reach));
-  const maxY = Math.min(size - 1 - margin, Math.ceil(cy + reach));
+  const minX = Math.floor(cx - reach);
+  const maxX = Math.ceil(cx + reach);
+  const minY = Math.floor(cy - reach);
+  const maxY = Math.ceil(cy + reach);
   const invLength = 1 / length;
   const invHalfWidth = 2 / width;
   const rBase = cluster.roughness.base;
@@ -340,25 +232,25 @@ const paintBladeRaster = (
   const isBlossom = shape === 'blossom' && accentRamp.length >= 2;
   const rampMax = ramp.length - 1;
   const rampLoMax = ramp.length - 2;
-  // Deeper interior blades sit in dark cavity shade while outer tips pop bright.
-  const shadeBase = shade * 0.58;
+  // Deeper interior blades sit in darker cavity shade while outer tips stay crisp and bright.
+  const shadeBase = shade * 0.62;
   const hit = { inside: false, edge: 0, cross: 0, along: 0, vein: 0 };
   for (let y = minY; y <= maxY; y += 1) {
     const dy = y - cy;
-    const rowOff = y * size;
+    const rowOff = wrapCoord(y, size) * size;
     const uBase = dy * sin * invLength + 0.14;
     const vBase = dy * cos * invHalfWidth;
     for (let x = minX; x <= maxX; x += 1) {
       const dx = x - cx;
       sampleLeafBlade(shape, dx * cos * invLength + uBase, -dx * sin * invHalfWidth + vBase, hit);
       if (!hit.inside) continue;
-      const idx = rowOff + x;
+      const idx = rowOff + wrapCoord(x, size);
       const prevZ = c.zBuf[idx]!;
       const localDepth = clamp01(depth + hit.edge * 0.055 + hit.vein * 0.025);
       if (prevZ >= localDepth) continue;
-      const overlapDark = prevZ >= 0 ? 0.78 : 1;
+      const overlapDark = prevZ >= 0 ? 0.8 : 1;
       const t =
-        clamp01(shadeBase + hit.along * 0.26 + hit.vein * 0.16 + localDepth * 0.12) * rampMax;
+        clamp01(shadeBase + hit.along * 0.25 + hit.vein * 0.15 + localDepth * 0.12) * rampMax;
       const lo = Math.min(Math.floor(t), rampLoMax);
       const f = t - lo;
       const ra = ramp[lo]!;
@@ -382,7 +274,7 @@ const paintBladeRaster = (
         g * overlapDark,
         b * overlapDark,
         localDepth,
-        0.42 + 0.58 * localDepth - (prevZ >= 0 ? 0.08 : 0),
+        0.46 + 0.54 * localDepth - (prevZ >= 0 ? 0.08 : 0),
         rBase + rFromH * localDepth + hit.vein * 0.04,
         tiltX + cupX * -sin + cupY * cos,
         -(tiltY + cupX * cos + cupY * sin),
@@ -396,24 +288,19 @@ const sampleBladeAngle = (
   shape: LeafShapeKind,
   shootAngle: number,
   side: number,
-  radialAngle: number,
   rng: { s: number },
 ): number => {
-  const baseAngle =
-    shape === 'frond' || shape === 'scale'
-      ? shootAngle
-      : nextRand(rng) < 0.62
-        ? shootAngle + side * 0.62
-        : radialAngle;
   if (shape === 'lanceolate' || shape === 'vine') {
-    return Math.PI * 0.5 + (nextRand(rng) - 0.5) * 0.68;
+    return Math.PI * 0.5 + (nextRand(rng) - 0.5) * 0.62;
   }
-  if (shape === 'scale') return baseAngle + (nextRand(rng) - 0.5) * 0.45;
-  if (shape === 'frond') return baseAngle + (nextRand(rng) - 0.5) * 0.32;
-  if (shape === 'needle') return baseAngle + (nextRand(rng) - 0.5) * 0.68;
+  if (shape === 'scale') return shootAngle + (nextRand(rng) - 0.5) * 0.55;
+  if (shape === 'frond') return shootAngle + (nextRand(rng) - 0.5) * 0.85;
+  if (shape === 'needle') return shootAngle + side * 0.52 + (nextRand(rng) - 0.5) * 0.72;
   if (shape === 'bipinnate')
-    return (nextRand(rng) < 0.5 ? 0 : Math.PI) + (nextRand(rng) - 0.5) * 0.52;
-  return baseAngle + (nextRand(rng) - 0.5) * 1.15;
+    return (nextRand(rng) < 0.5 ? 0 : Math.PI) + (nextRand(rng) - 0.5) * 0.6;
+  return nextRand(rng) < 0.5
+    ? shootAngle + side * 0.65 + (nextRand(rng) - 0.5) * 0.9
+    : nextRand(rng) * Math.PI * 2;
 };
 
 const paintBlades = (
@@ -426,78 +313,48 @@ const paintBlades = (
 ): void => {
   const { size } = c;
   const { shape } = cluster;
-  const base = size * 0.17 * cluster.leaf_scale;
-  const [lm, wm] = BLADE_DIMS[shape] ?? [1.0, 0.74];
+  const base = size * 0.165 * cluster.leaf_scale;
+  const [lm, wm] = BLADE_DIMS[shape] ?? [1.04, 0.78];
   const baseLen = base * lm;
   const baseWid = base * wm;
-  const count = Math.round((BLADE_COUNTS[shape] ?? 82) + cluster.density * 46);
-  const half = size * 0.5;
-  const margin = safeMargin(size);
-  const envR = half - margin;
-  const phase = (cluster.seed % 97) * 0.065;
-  const spreadScale =
-    shape === 'needle' || shape === 'scale' || shape === 'frond'
-      ? 0.09
-      : shape === 'lanceolate' || shape === 'vine'
-        ? 0.11
-        : 0.18;
+  const densityGain = 0.55 + cluster.density * 0.78;
+  const count = Math.max(16, Math.round((BLADE_COUNTS[shape] ?? 112) * densityGain));
+  // Stratified toroidal cells eliminate clumping gaps and blank square corners while keeping
+  // organic 20-35% see-through cutout pores distributed across every face.
+  const gridN = Math.max(3, Math.ceil(Math.sqrt(count)));
+  const cell = size / gridN;
+  const perm = Array.from({ length: gridN * gridN }, (_, i) => i);
+  for (let i = perm.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(nextRand(rng) * (i + 1));
+    [perm[i], perm[j]] = [perm[j]!, perm[i]!];
+  }
   for (let i = 0; i < count; i += 1) {
+    const slot = perm[i % perm.length]!;
+    const gx = slot % gridN;
+    const gy = Math.floor(slot / gridN);
     const seg = shoots[i % shoots.length]!;
-    const along = shape === 'frond' ? 0.02 + nextRand(rng) * 0.42 : 0.04 + nextRand(rng) * 0.94;
-    const sx = seg.x0 + (seg.x1 - seg.x0) * along;
-    const sy = seg.y0 + (seg.y1 - seg.y0) * along;
+    const jitter = 0.14 + nextRand(rng) * 0.72;
+    const jitterY = 0.14 + nextRand(rng) * 0.72;
+    const px = wrapCoord((gx + jitter) * cell, size);
+    const py = wrapCoord((gy + jitterY) * cell, size);
     const side = i % 2 === 0 ? 1 : -1;
-    const spread = size * (0.015 + nextRand(rng) * spreadScale);
-    const inCore = i % 7 === 0 && shape !== 'frond' && shape !== 'lanceolate';
-    const rawX = inCore
-      ? half + (nextRand(rng) - 0.5) * size * 0.38
-      : sx - Math.sin(seg.angle) * side * spread + (nextRand(rng) - 0.5) * size * 0.07;
-    const rawY = inCore
-      ? half + (nextRand(rng) - 0.5) * size * 0.38
-      : sy + Math.cos(seg.angle) * side * spread + (nextRand(rng) - 0.5) * size * 0.07;
-    const rdx = rawX - half;
-    const rdy = rawY - half;
-    const rr = Math.hypot(rdx, rdy);
-    let capX = rawX;
-    let capY = rawY;
-    if (rr >= 1e-4) {
-      const theta = Math.atan2(rdy, rdx);
-      const limit =
-        envR * (0.82 + 0.18 * Math.sin(theta * 3 + phase) * Math.cos(theta * 2 - phase));
-      if (rr > limit) {
-        const s = limit / rr;
-        capX = half + rdx * s;
-        capY = half + rdy * s;
-      }
-    }
-    const angle = sampleBladeAngle(
-      shape,
-      seg.angle,
-      side,
-      Math.atan2(capY - half, capX - half),
-      rng,
-    );
-    const sizeVar = 0.78 + nextRand(rng) * 0.42;
-    const length = baseLen * sizeVar;
-    const width = baseWid * sizeVar;
-    const fitted = fitBladeInsideMargin(capX, capY, angle, length, width, size, margin, rng);
-    if (!fitted) continue;
+    const angle = sampleBladeAngle(shape, seg.angle, side, rng);
+    const sizeVar = 0.8 + nextRand(rng) * 0.4;
     const tier = i / count;
     paintBladeRaster(
       c,
       cluster,
       ramp,
       accentRamp,
-      fitted[0],
-      fitted[1],
+      px,
+      py,
       angle,
-      length,
-      width,
-      0.08 + tier * 0.86,
-      clamp01(0.18 + tier * 0.78 + (nextRand(rng) - 0.5) * 0.22),
+      baseLen * sizeVar,
+      baseWid * sizeVar,
+      0.1 + tier * 0.84,
+      clamp01(0.2 + tier * 0.76 + (nextRand(rng) - 0.5) * 0.2),
       (nextRand(rng) - 0.5) * 0.48,
       (nextRand(rng) - 0.5) * 0.48,
-      margin,
     );
   }
 };
@@ -507,13 +364,11 @@ const paintBerry = (
   bx: number,
   by: number,
   r: number,
-  margin: number,
   ramp: readonly LinearTriple[],
 ): void => {
   const n = c.size;
-  if (bx - r - 1 < margin || bx + r + 1 > n - 1 - margin) return;
-  if (by - r - 1 < margin || by + r + 1 > n - 1 - margin) return;
   for (let y = Math.floor(by - r - 1); y <= Math.ceil(by + r + 1); y += 1) {
+    const wy = wrapCoord(y, n);
     for (let x = Math.floor(bx - r - 1); x <= Math.ceil(bx + r + 1); x += 1) {
       const dx = (x - bx) / r;
       const dy = (y - by) / r;
@@ -521,7 +376,17 @@ const paintBerry = (
       if (d2 > 1) continue;
       const nz = Math.sqrt(Math.max(0.05, 1 - d2));
       const rgb = sampleRamp(ramp, clamp01(0.28 + nz * 0.55 - dy * 0.25 - dx * 0.15));
-      writeTexel(c, y * n + x, rgb, 0.98, 0.78 + 0.22 * nz, 0.36, dx * 0.72, -dy * 0.72, nz);
+      writeTexel(
+        c,
+        wy * n + wrapCoord(x, n),
+        rgb,
+        0.98,
+        0.78 + 0.22 * nz,
+        0.36,
+        dx * 0.72,
+        -dy * 0.72,
+        nz,
+      );
     }
   }
 };
@@ -535,22 +400,17 @@ const paintAccents = (
   if (ramp.length < 2) return;
   const n = c.size;
   if (accent === 'berry') {
-    const half = n * 0.5;
-    const margin = safeMargin(n) + 4;
-    for (let g = 0; g < 5; g += 1) {
-      const a = (g / 5) * Math.PI * 2 + nextRand(rng) * 0.7;
-      const rad = n * (0.08 + nextRand(rng) * 0.2);
-      const gx = half + Math.cos(a) * rad;
-      const gy = half + Math.sin(a) * rad;
+    for (let g = 0; g < 6; g += 1) {
+      const gx = nextRand(rng) * n;
+      const gy = nextRand(rng) * n;
       const berries = 2 + Math.floor(nextRand(rng) * 2);
       for (let b = 0; b < berries; b += 1) {
-        const r = Math.max(2.3, n * (0.026 + nextRand(rng) * 0.01));
+        const r = Math.max(2.3, n * (0.022 + nextRand(rng) * 0.008));
         paintBerry(
           c,
           gx + (nextRand(rng) - 0.5) * r * 2.4,
           gy + (nextRand(rng) - 0.5) * r * 2.4,
           r,
-          margin,
           ramp,
         );
       }
@@ -558,22 +418,22 @@ const paintAccents = (
     return;
   }
   if (accent !== 'snow') return;
-  const m = safeMargin(n);
-  for (let y = m; y < n - m; y += 1) {
+  for (let y = 0; y < n; y += 1) {
     const vNorm = y / n;
-    for (let x = m; x < n - m; x += 1) {
+    for (let x = 0; x < n; x += 1) {
       const idx = y * n + x;
       if (c.rgba[idx * 4 + 3] === 0) continue;
       const depth = c.zBuf[idx]!;
-      const capBias = (1 - vNorm) * 0.35 + depth * 0.65;
-      if (capBias < 0.74 + (nextRand(rng) - 0.5) * 0.08) continue;
+      // Subtle frost dusting on top-facing outer tips instead of opaque white rosettes.
+      const capBias = (1 - vNorm) * 0.28 + depth * 0.72;
+      if (capBias < 0.8 + (nextRand(rng) - 0.5) * 0.1) continue;
       writeTexel(
         c,
         idx,
-        sampleRamp(ramp, clamp01((capBias - 0.7) * 3.2)),
-        Math.min(1, depth + 0.05),
+        sampleRamp(ramp, clamp01((capBias - 0.76) * 3.0)),
+        Math.min(1, depth + 0.04),
         0.92,
-        0.62,
+        0.64,
         0,
         0.25,
         0.96,
