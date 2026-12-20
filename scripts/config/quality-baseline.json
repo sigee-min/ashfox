@@ -500,8 +500,7 @@
       "cognitive": 83
     },
     "packages/library/sdk/three/adapters/v185/pointShadowFace.ts::createPointShadowRenderer": {
-      "lines": 209,
-      "cognitive": 53
+      "cognitive": 49
     },
     "packages/library/sdk/three/core/actor.ts::createActorInstance": {
       "lines": 499,
@@ -545,9 +544,6 @@
     "packages/library/sdk/three/core/soundPool.ts::createSoundSlots": {
       "cognitive": 32
     },
-    "packages/library/sdk/three/core/sunVisibility/index.ts::SunVisibilityPass/syncCascadeDepth": {
-      "cognitive": 27
-    },
     "packages/library/sdk/three/core/temporalCamera/frameBindings.ts::createPhase2FrameController": {
       "lines": 323,
       "cognitive": 154
@@ -556,8 +552,8 @@
       "cognitive": 64
     },
     "packages/library/sdk/three/core/voxelGi/index.ts::createThreeVoxelGiPass": {
-      "lines": 307,
-      "cognitive": 85
+      "lines": 287,
+      "cognitive": 70
     },
     "packages/library/sdk/three/core/world.ts::createWorldHandle": {
       "lines": 630,

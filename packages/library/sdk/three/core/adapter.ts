@@ -187,3 +187,33 @@ export function threeAdapter(): ThreeRuntimeAdapter {
   }
   return boundThreeAdapter;
 }
+
+/** Runs `fn` synchronously, restoring exact target/face/mip, autoClear, toneMapping, exposure and optional scene background. */
+export function withRenderState<T>(
+  renderer: THREE.WebGLRenderer,
+  fn: () => T,
+  scene?: THREE.Scene | null,
+): T {
+  const target = renderer.getRenderTarget();
+  const face = renderer.getActiveCubeFace();
+  const mip = renderer.getActiveMipmapLevel();
+  const autoClear = renderer.autoClear;
+  const toneMapping = renderer.toneMapping;
+  const exposure = renderer.toneMappingExposure;
+  const bg = scene ? scene.background : null;
+  try {
+    return fn();
+  } finally {
+    if (scene) scene.background = bg;
+    renderer.autoClear = autoClear;
+    renderer.toneMapping = toneMapping;
+    renderer.toneMappingExposure = exposure;
+    if (
+      renderer.getRenderTarget() !== target ||
+      renderer.getActiveCubeFace() !== face ||
+      renderer.getActiveMipmapLevel() !== mip
+    ) {
+      renderer.setRenderTarget(target, face, mip);
+    }
+  }
+}

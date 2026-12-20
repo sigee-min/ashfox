@@ -21,6 +21,7 @@ import {
   voxelGiBrickKey,
 } from '../../../spec/voxelGi';
 import { worldChunkFile } from '../../../spec/worldManifest';
+import { withRenderState } from '../adapter';
 import type {
   Phase2VoxelGiBrick,
   Phase2VoxelGiChunkDecoder,
@@ -239,6 +240,7 @@ export const createThreeVoxelGiPass = (
     makeHalfTarget(),
     makeHalfTarget(),
   ];
+  const channels = [shR, shG, shB] as const;
   const geomOpacityData = new Uint8Array(ATLAS_W * ATLAS_H * 4);
   const geomAlbedoData = new Uint8Array(ATLAS_W * ATLAS_H * 4);
   const seedRData = new Float32Array(ATLAS_W * ATLAS_H * 4);
@@ -385,48 +387,27 @@ export const createThreeVoxelGiPass = (
     copyCh(brick ? brick.shB : null, seedBTex);
   };
 
-  const propagate = (): void => {
-    if (disposed) return;
+  const propagateStep = (): void => {
     const iters = TIER_LIMITS[tier].iterations;
-    const prevTarget = renderer.getRenderTarget();
-    const prevFace = renderer.getActiveCubeFace();
-    const prevMip = renderer.getActiveMipmapLevel();
-    const prevAutoClear = renderer.autoClear;
-    try {
-      renderer.autoClear = false;
-      copySeedToTarget(seedRTex, shR[0]);
-      copySeedToTarget(seedGTex, shG[0]);
-      copySeedToTarget(seedBTex, shB[0]);
-      let src = 0;
-      for (let i = 0; i < iters; i += 1) {
-        const dst = 1 - src;
-        const rSrc = src === 0 ? shR[0] : shR[1];
-        const rDst = dst === 0 ? shR[0] : shR[1];
-        const gSrc = src === 0 ? shG[0] : shG[1];
-        const gDst = dst === 0 ? shG[0] : shG[1];
-        const bSrc = src === 0 ? shB[0] : shB[1];
-        const bDst = dst === 0 ? shB[0] : shB[1];
-        propMat.uniforms.uChannelSelector!.value = 0;
-        propMat.uniforms.uSrcSh!.value = rSrc.texture;
-        renderer.setRenderTarget(rDst);
+    renderer.autoClear = false;
+    copySeedToTarget(seedRTex, shR[0]);
+    copySeedToTarget(seedGTex, shG[0]);
+    copySeedToTarget(seedBTex, shB[0]);
+    let src = 0;
+    for (let i = 0; i < iters; i += 1) {
+      const dst = 1 - src;
+      for (let ch = 0; ch < 3; ch += 1) {
+        propMat.uniforms.uChannelSelector!.value = ch;
+        propMat.uniforms.uSrcSh!.value = channels[ch]![src]!.texture;
+        renderer.setRenderTarget(channels[ch]![dst]!);
         renderer.render(quadScene, orthoCam);
-
-        propMat.uniforms.uChannelSelector!.value = 1;
-        propMat.uniforms.uSrcSh!.value = gSrc.texture;
-        renderer.setRenderTarget(gDst);
-        renderer.render(quadScene, orthoCam);
-
-        propMat.uniforms.uChannelSelector!.value = 2;
-        propMat.uniforms.uSrcSh!.value = bSrc.texture;
-        renderer.setRenderTarget(bDst);
-        renderer.render(quadScene, orthoCam);
-        src = dst;
       }
-      activeIdx = src;
-    } finally {
-      renderer.autoClear = prevAutoClear;
-      renderer.setRenderTarget(prevTarget, prevFace, prevMip);
+      src = dst;
     }
+    activeIdx = src;
+  };
+  const propagate = (): void => {
+    if (!disposed) withRenderState(renderer, propagateStep);
   };
 
   const estimatedBytes =

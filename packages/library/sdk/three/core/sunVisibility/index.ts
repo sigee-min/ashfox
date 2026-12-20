@@ -11,7 +11,7 @@ import {
   SUN_VISIBILITY_TIERS,
   type SunVisibilityTierSpec,
 } from '../../../spec/sunVisibility/index';
-import type { ThreeCsm } from '../adapter';
+import { withRenderState, type ThreeCsm } from '../adapter';
 import fullscreenVertGlsl from '../../adapters/v185/shaders/sunVisibility/fullscreen.vert.glsl';
 import sunVisibilityCoreGlsl from '../../adapters/v185/shaders/sunVisibility/sunVisibility.glsl';
 import shaftsFragGlsl from '../../adapters/v185/shaders/sunVisibility/shafts.frag.glsl';
@@ -411,18 +411,13 @@ export class SunVisibilityPass {
       depthTexture: depthTex,
     });
     const gl = renderer.getContext() as WebGL2RenderingContext;
-    const prevTarget = renderer.getRenderTarget();
-    const prevFace = renderer.getActiveCubeFace();
-    const prevMip = renderer.getActiveMipmapLevel();
-    try {
+    withRenderState(renderer, () => {
       renderer.setRenderTarget(this.atlasTarget);
       this.atlasFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
       const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
       if (status !== gl.FRAMEBUFFER_COMPLETE) this.atlasFbo = null;
       else gl.clearBufferfv(gl.DEPTH, 0, [1.0]);
-    } finally {
-      renderer.setRenderTarget(prevTarget, prevFace, prevMip);
-    }
+    });
     this.uniforms.uAshfoxSunDepthAtlas.value = depthTex;
     this.uniforms.uAshfoxSunVisTier.value.w = cascades;
     this.depthSyncedOnce = false;
@@ -481,6 +476,50 @@ export class SunVisibilityPass {
     this.pendingDirtyMask |= dirtyMask | (this.depthSyncedOnce ? 0 : (1 << count) - 1);
   }
 
+  private blitCascadeDepths(
+    renderer: THREE.WebGLRenderer,
+    gl: WebGL2RenderingContext,
+    csm: ThreeCsm,
+    count: number,
+    dirtyMask: number,
+  ): number {
+    let synced = 0;
+    for (let i = 0; i < count; i++) {
+      const srcMap = csm.lights[i]!.shadow.map;
+      if (!(srcMap instanceof THREE.WebGLRenderTarget)) continue;
+      const need =
+        !this.depthSyncedOnce || this.syncedMaps[i] !== srcMap || (dirtyMask & (1 << i)) !== 0;
+      if (!need) continue;
+      let srcFbo = this.srcFbos.get(srcMap) ?? null;
+      if (!srcFbo) {
+        renderer.setRenderTarget(srcMap);
+        const candidate = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+        if (!candidate) continue;
+        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) continue;
+        this.srcFbos.set(srcMap, candidate);
+        srcFbo = candidate;
+      }
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, srcFbo);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.atlasFbo);
+      const dstX = i * this.atlasTileSize;
+      gl.blitFramebuffer(
+        0,
+        0,
+        srcMap.width,
+        srcMap.height,
+        dstX,
+        0,
+        dstX + this.atlasTileSize,
+        this.atlasTileSize,
+        gl.DEPTH_BUFFER_BIT,
+        gl.NEAREST,
+      );
+      this.syncedMaps[i] = srcMap;
+      synced += 1;
+    }
+    return synced;
+  }
+
   /** Blits dirty cascade depth buffers into the preallocated raw non-compare atlas. */
   syncCascadeDepth(renderer: THREE.WebGLRenderer, csm: ThreeCsm, dirtyMask = 0b1111): number {
     if (!this.active) return 0;
@@ -489,10 +528,7 @@ export class SunVisibilityPass {
     const gl = renderer.getContext() as WebGL2RenderingContext;
     if (typeof gl.blitFramebuffer !== 'function') return 0;
     const count = Math.min(SUN_VIS_MAX_CASCADES, csm.lights.length, this.atlasCascades);
-    let synced = 0;
     const prevTarget = renderer.getRenderTarget();
-    const prevFace = renderer.getActiveCubeFace();
-    const prevMip = renderer.getActiveMipmapLevel();
     const prevFbo = prevTarget
       ? (this.srcFbos.get(prevTarget) ??
         (gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null))
@@ -500,47 +536,14 @@ export class SunVisibilityPass {
     if (prevTarget && prevFbo && !this.srcFbos.has(prevTarget)) {
       this.srcFbos.set(prevTarget, prevFbo);
     }
-    let switchedTarget = false;
-    try {
-      for (let i = 0; i < count; i++) {
-        const srcMap = csm.lights[i]!.shadow.map;
-        if (!(srcMap instanceof THREE.WebGLRenderTarget)) continue;
-        const need =
-          !this.depthSyncedOnce || this.syncedMaps[i] !== srcMap || (dirtyMask & (1 << i)) !== 0;
-        if (!need) continue;
-        let srcFbo = this.srcFbos.get(srcMap) ?? null;
-        if (!srcFbo) {
-          renderer.setRenderTarget(srcMap);
-          switchedTarget = true;
-          const candidate = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-          if (!candidate) continue;
-          if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) continue;
-          this.srcFbos.set(srcMap, candidate);
-          srcFbo = candidate;
-        }
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, srcFbo);
-        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.atlasFbo);
-        const dstX = i * this.atlasTileSize;
-        gl.blitFramebuffer(
-          0,
-          0,
-          srcMap.width,
-          srcMap.height,
-          dstX,
-          0,
-          dstX + this.atlasTileSize,
-          this.atlasTileSize,
-          gl.DEPTH_BUFFER_BIT,
-          gl.NEAREST,
-        );
-        this.syncedMaps[i] = srcMap;
-        synced += 1;
+    const synced = withRenderState(renderer, () => {
+      try {
+        return this.blitCascadeDepths(renderer, gl, csm, count, dirtyMask);
+      } finally {
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, prevFbo);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, prevFbo);
       }
-    } finally {
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, prevFbo);
-      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, prevFbo);
-      if (switchedTarget) renderer.setRenderTarget(prevTarget, prevFace, prevMip);
-    }
+    });
     if (synced > 0) {
       this.depthSyncedOnce = true;
       this.depthSyncCount += synced;
@@ -585,18 +588,13 @@ export class SunVisibilityPass {
       depthTexture: depthTex,
     });
     const gl = renderer.getContext() as WebGL2RenderingContext;
-    const prevTarget = renderer.getRenderTarget();
-    const prevFace = renderer.getActiveCubeFace();
-    const prevMip = renderer.getActiveMipmapLevel();
-    try {
+    withRenderState(renderer, () => {
       renderer.setRenderTarget(this.shaftDepthTarget);
       this.shaftDepthFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
       if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
         this.shaftDepthFbo = null;
       }
-    } finally {
-      renderer.setRenderTarget(prevTarget, prevFace, prevMip);
-    }
+    });
   }
 
   private copySceneDepth(
@@ -607,39 +605,38 @@ export class SunVisibilityPass {
     if (typeof gl.blitFramebuffer !== 'function') return false;
     this.ensureSceneDepthCopy(renderer, srcTarget.width, srcTarget.height);
     if (!this.shaftDepthFbo || !this.shaftDepthTarget) return false;
-    const prevFace = renderer.getActiveCubeFace();
-    const prevMip = renderer.getActiveMipmapLevel();
-    const prevRead = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-    const prevDraw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-    try {
-      const srcFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-      if (!srcFbo) return false;
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, srcFbo);
-      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.shaftDepthFbo);
-      let ready = this.verifiedSceneMaps.has(srcTarget);
-      if (!ready) {
-        ready = gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
-        if (ready) this.verifiedSceneMaps.add(srcTarget);
+    return withRenderState(renderer, () => {
+      const prevRead = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+      const prevDraw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+      try {
+        const srcFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+        if (!srcFbo) return false;
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, srcFbo);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.shaftDepthFbo);
+        let ready = this.verifiedSceneMaps.has(srcTarget);
+        if (!ready) {
+          ready = gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+          if (ready) this.verifiedSceneMaps.add(srcTarget);
+        }
+        if (!ready) return false;
+        gl.blitFramebuffer(
+          0,
+          0,
+          srcTarget.width,
+          srcTarget.height,
+          0,
+          0,
+          this.shaftDepthW,
+          this.shaftDepthH,
+          gl.DEPTH_BUFFER_BIT,
+          gl.NEAREST,
+        );
+        return true;
+      } finally {
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, prevRead);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, prevDraw);
       }
-      if (!ready) return false;
-      gl.blitFramebuffer(
-        0,
-        0,
-        srcTarget.width,
-        srcTarget.height,
-        0,
-        0,
-        this.shaftDepthW,
-        this.shaftDepthH,
-        gl.DEPTH_BUFFER_BIT,
-        gl.NEAREST,
-      );
-      return true;
-    } finally {
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, prevRead);
-      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, prevDraw);
-      renderer.setRenderTarget(srcTarget, prevFace, prevMip);
-    }
+    });
   }
 
   private ensureShaftResources(width: number, height: number): void {
@@ -721,20 +718,14 @@ export class SunVisibilityPass {
     this.shaftMat.uniforms.uDepthTex!.value = depthTexture;
     this.nearFar.set(camera.near, camera.far);
 
-    const prevTarget = renderer.getRenderTarget();
-    const prevFace = renderer.getActiveCubeFace();
-    const prevMip = renderer.getActiveMipmapLevel();
-    const prevAutoClear = renderer.autoClear;
-    try {
+    const { shaftTarget, shaftScene, shaftCam } = this;
+    withRenderState(renderer, () => {
       renderer.autoClear = false;
-      renderer.setRenderTarget(this.shaftTarget);
-      renderer.render(this.shaftScene, this.shaftCam);
+      renderer.setRenderTarget(shaftTarget);
+      renderer.render(shaftScene, shaftCam);
       this.shaftRenderCount += 1;
-    } finally {
-      renderer.autoClear = prevAutoClear;
-      renderer.setRenderTarget(prevTarget, prevFace, prevMip);
-    }
-    return this.shaftTarget;
+    });
+    return shaftTarget;
   }
 
   /** Composites half-resolution volumetric shafts onto `colorTexture` into `destination`. */
@@ -757,18 +748,11 @@ export class SunVisibilityPass {
     u.uShaftTex!.value = this.shaftTarget?.texture ?? this.fallbackDepth;
     u.uDepthRejectSigmaM!.value = this.uniforms.uAshfoxShaftParams.value.w;
     u.uShaftIntensity!.value = ready ? Math.max(0, intensity ?? this.shaftIntensity) : 0;
-    const prevTarget = renderer.getRenderTarget();
-    const prevFace = renderer.getActiveCubeFace();
-    const prevMip = renderer.getActiveMipmapLevel();
-    const prevAutoClear = renderer.autoClear;
-    try {
+    withRenderState(renderer, () => {
       renderer.autoClear = false;
       renderer.setRenderTarget(destination);
       renderer.render(this.compositeScene, this.compositeCam);
-    } finally {
-      renderer.autoClear = prevAutoClear;
-      renderer.setRenderTarget(prevTarget, prevFace, prevMip);
-    }
+    });
   }
 
   getMetrics(): SunVisibilityMetrics {

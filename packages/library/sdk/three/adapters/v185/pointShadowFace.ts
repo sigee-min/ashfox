@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { POINT_SHADOW_FACE_COUNT, POINT_SHADOW_NEAR_M } from '../../../spec/pointShadows';
-import type { ThreePointShadowRenderer, ThreePointShadowCaster } from '../../core/adapter';
+import {
+  withRenderState,
+  type ThreePointShadowRenderer,
+  type ThreePointShadowCaster,
+} from '../../core/adapter';
 
 // r185 samples a hardware depth cubemap, in OpenGL cube-face order.
 const POINT_FACE_DIRS = [
@@ -179,6 +183,26 @@ function syncPointDepthMaterial(
   }
 }
 
+function submitPointFace(
+  renderer: THREE.WebGLRenderer,
+  cube: THREE.WebGLCubeRenderTarget,
+  face: number,
+  pass: THREE.Scene,
+  camera: THREE.Camera,
+  clearFirst: boolean,
+  hasCasters: boolean,
+): void {
+  renderer.autoClear = false;
+  renderer.setRenderTarget(cube, face);
+  renderer.state.buffers.depth.setMask(true);
+  if (clearFirst) renderer.clear(false, true, false);
+  // This is a depth-only submission, not another camera's shadow update.
+  // Suppress even an explicitly requested native update until the main pass.
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = false;
+  if (hasCasters) renderer.render(pass, camera);
+}
+
 /**
  * Render exactly one face. A flat transient scene references the existing caster objects, so Three
  * uploads even off-view geometry and preserves skinning/instancing and custom distance shaders.
@@ -258,10 +282,6 @@ export function createPointShadowRenderer(): ThreePointShadowRenderer {
     view: THREE.Camera,
     clearFirst: boolean,
   ): void {
-    const target = renderer.getRenderTarget();
-    const previousFace = renderer.getActiveCubeFace();
-    const mip = renderer.getActiveMipmapLevel();
-    const auto = renderer.autoClear;
     const shadowAuto = renderer.shadowMap.autoUpdate;
     const shadowDirty = renderer.shadowMap.needsUpdate;
     restoreScratch.length = 0;
@@ -273,23 +293,15 @@ export function createPointShadowRenderer(): ThreePointShadowRenderer {
         restoreScratch.push(bindCaster(mesh, renderer, light, view));
         pass.children.push(mesh);
       }
-      renderer.autoClear = false;
-      renderer.setRenderTarget(cube, face);
-      renderer.state.buffers.depth.setMask(true);
-      if (clearFirst) renderer.clear(false, true, false);
-      // This is a depth-only submission, not another camera's shadow update.
-      // Suppress even an explicitly requested native update until the main pass.
-      renderer.shadowMap.autoUpdate = false;
-      renderer.shadowMap.needsUpdate = false;
-      if (casters.length) renderer.render(pass, camera);
+      withRenderState(renderer, () =>
+        submitPointFace(renderer, cube, face, pass, camera, clearFirst, casters.length > 0),
+      );
     } finally {
       pass.children.length = 0;
       for (let i = 0; i < restoreScratch.length; i++) restoreScratch[i]!();
       restoreScratch.length = 0;
-      renderer.autoClear = auto;
       renderer.shadowMap.autoUpdate = shadowAuto;
       renderer.shadowMap.needsUpdate = shadowDirty;
-      renderer.setRenderTarget(target, previousFace, mip);
     }
   }
 
@@ -308,28 +320,21 @@ export function createPointShadowRenderer(): ThreePointShadowRenderer {
 
   return {
     prepareCube(renderer, light) {
-      const target = renderer.getRenderTarget();
-      const face = renderer.getActiveCubeFace();
-      const mip = renderer.getActiveMipmapLevel();
       const cfg = resolveCubeConfig(renderer, light);
       const existing = pool.get(light);
-      try {
-        if (
-          existing &&
-          existing.size === cfg.size &&
-          existing.compare === cfg.compare &&
-          existing.reversed === cfg.reversed
-        ) {
-          // Reuse pooled targets across reassignments; clear stale composite faces only.
-          clearCompositeFaces(renderer, existing.composite);
-          light.shadow.map = existing.composite;
-          return;
-        }
-        if (existing) releaseCube(light);
-        pool.set(light, allocatePointCubes(renderer, light, cfg));
-      } finally {
-        renderer.setRenderTarget(target, face, mip);
+      if (
+        existing &&
+        existing.size === cfg.size &&
+        existing.compare === cfg.compare &&
+        existing.reversed === cfg.reversed
+      ) {
+        // Reuse pooled targets across reassignments; clear stale composite faces only.
+        withRenderState(renderer, () => clearCompositeFaces(renderer, existing.composite));
+        light.shadow.map = existing.composite;
+        return;
       }
+      if (existing) releaseCube(light);
+      withRenderState(renderer, () => pool.set(light, allocatePointCubes(renderer, light, cfg)));
     },
     releaseCube,
     renderStaticFace(renderer, light, face, casters, view) {

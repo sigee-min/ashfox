@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { POST_LEGACY_DEFAULTS } from '../../spec/post';
+import { withRenderState } from './adapter';
 import { isWorldWaterMesh } from './worldWaterMount';
 
 export interface PostUniformValue {
@@ -223,13 +224,9 @@ export class PostGbufferPass {
     resetMotion: boolean,
   ): number {
     const renderer = this.renderer;
-    const prevBg = scene.background;
-    const prevAutoClear = renderer.autoClear;
     const prevClearAlpha = renderer.getClearAlpha();
-    const prevTarget = renderer.getRenderTarget();
     renderer.getClearColor(this.clearColorTmp);
     let swapped = 0;
-    let sceneStateMutated = false;
 
     try {
       scene.traverse((obj) => {
@@ -266,21 +263,24 @@ export class PostGbufferPass {
       });
 
       this.frameResetMotion = resetMotion;
-      sceneStateMutated = true;
-      scene.background = null;
-      renderer.setRenderTarget(target);
-      renderer.setClearColor(0x000000, 0);
-      renderer.autoClear = true;
-      renderer.clear(true, true, false);
-      renderer.render(scene, camera);
-      swapped = this.swappedMeshes.length;
+      swapped = withRenderState(
+        renderer,
+        () => {
+          scene.background = null;
+          renderer.setRenderTarget(target);
+          renderer.autoClear = true;
+          try {
+            renderer.setClearColor(0x000000, 0);
+            renderer.clear(true, true, false);
+            renderer.render(scene, camera);
+          } finally {
+            renderer.setClearColor(this.clearColorTmp, prevClearAlpha);
+          }
+          return this.swappedMeshes.length;
+        },
+        scene,
+      );
     } finally {
-      if (sceneStateMutated) {
-        scene.background = prevBg;
-        renderer.setRenderTarget(prevTarget);
-        renderer.setClearColor(this.clearColorTmp, prevClearAlpha);
-        renderer.autoClear = prevAutoClear;
-      }
       for (let i = 0; i < this.swappedMeshes.length; i += 1) {
         const mesh = this.swappedMeshes[i]!;
         mesh.material = this.savedMats[i]!;
