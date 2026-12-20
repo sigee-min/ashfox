@@ -938,9 +938,28 @@ internal static class Program
         Check(ReferenceEquals(w.VoxelGi, ext) && w.ActiveGiBrickCount == 8, "GI late attach");
         w.Dispose(); w.Dispose();
         Check(w.VoxelGi == null && w.ActiveGiBrickCount == 0 && ext.ActiveBrickCount == 8, "GI dispose keeps borrowed");
+        // #3126: zero-publication producer attach/replace and Unity global ownership.
+        const System.Reflection.BindingFlags Priv = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        const System.Reflection.BindingFlags SPriv = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
+        var wt = typeof(AshfoxWorldHandle);
+        var giActiveF = wt.GetField("_giActive", Priv); var giKeysF = wt.GetField("_giBrickKeys", Priv); var giOwnerF = wt.GetField("s_giGlobalOwner", SPriv);
+        bool OwnsGi(AshfoxWorldHandle target) => giOwnerF.GetValue(null) is WeakReference<AshfoxWorldHandle> wr && wr.TryGetTarget(out var o) && ReferenceEquals(o, target);
+        var emptyGi = new Ashfox.Sdk.VoxelGi.AshfoxVoxelGi("high");
+        var ext2 = new Ashfox.Sdk.VoxelGi.AshfoxVoxelGi("high"); ext2.RegisterBrick(new Ashfox.Sdk.VoxelGi.VoxelGiBrick(2, 0, 0, 1f));
+        var w1 = runtime.LoadWorldFromJson(noGiDoc.ToJsonString(), "", "high");
+        var w2 = runtime.LoadWorldFromJson(noGiDoc.ToJsonString(), "", "high");
+        w1.RegisterVoxelGi(ext);
+        Check((bool)giActiveF.GetValue(w1) && OwnsGi(w1) && ((Vector4[])giKeysF.GetValue(w1)).Count(v => v.w >= 0f) == 8, "GI empty replay attach");
+        w1.RegisterVoxelGi(emptyGi);
+        Check(ReferenceEquals(w1.VoxelGi, emptyGi) && !(bool)giActiveF.GetValue(w1) && giOwnerF.GetValue(null) == null && ((Vector4[])giKeysF.GetValue(w1)).All(v => v.w == -1f) && ext.ActiveBrickCount == 8, "GI empty replay replace");
+        w1.RegisterVoxelGi(ext); w2.RegisterVoxelGi(ext2);
+        var k2 = ((Vector4[])giKeysF.GetValue(w2))[0];
+        Check((bool)giActiveF.GetValue(w2) && OwnsGi(w2) && k2.x == 2f && k2.y == 0f && k2.z == 0f && k2.w == ext2.GetBrickSlot(2, 0, 0), "GI second world owns globals");
+        w1.Dispose();
+        Check(w1.VoxelGi == null && !(bool)giActiveF.GetValue(w1) && OwnsGi(w2) && (bool)giActiveF.GetValue(w2) && w2.ActiveGiBrickCount == 1 && ext.ActiveBrickCount == 8 && ext2.ActiveBrickCount == 1, "GI dispose keeps other owner and borrowed");
+        w2.Dispose(); emptyGi.Dispose(); ext2.Dispose();
         ext.Dispose(); runtime.DisposeWorlds();
         // #3125: three-axis border exchange (halos get opposite core, cores blend) and eviction (Y=-1..0 included).
-        const System.Reflection.BindingFlags Priv = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
         var giT = typeof(Ashfox.Sdk.VoxelGi.AshfoxVoxelGi);
         float[] expA = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 }, expB = { 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 };
         float[] expM = { 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14 }, expK = { 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32 }, expZ = new float[12];

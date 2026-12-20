@@ -349,6 +349,7 @@
                 var bricks = Ashfox.Sdk.VoxelGi.AshfoxVoxelGi.DecodePayload(item.gi, item.cx, item.cz);
                 PublishChunkGiBricks(item.cx, item.cz, bricks);
             }
+            if (items.Count == 0) SyncVoxelGiGlobals();
         }
 
         public void RegisterVoxelGi(Ashfox.Sdk.VoxelGi.AshfoxVoxelGi producer)
