@@ -18,7 +18,7 @@ import { worldModelBindings } from '../../spec/lifeModels';
 import { WEATHER_TUNING } from '../../spec/ambient';
 import { createWorldLifeController } from './worldLife';
 import { createWorldParticleBudget } from './worldParticles';
-import { refreshWorldTransform, WorldFrameClock } from './worldFrame';
+import { resolveCameraWorldPosition, WorldFrameClock } from './worldFrame';
 import { loadWorldNpcKit, type AshfoxWorldNpcKit } from './worldLifeNpcs';
 import { createWorldLighting } from './worldLights';
 import { bindHorizonTiles, rollWorldEncounterFromManifest } from './worldQuery';
@@ -151,11 +151,6 @@ const disposeMap = <T extends { dispose(): void }>(map: Map<unknown, T> | undefi
   if (!map) return;
   for (const v of map.values()) v.dispose();
   map.clear();
-};
-
-const resolveCameraWorldPosition = (cam: THREE.Camera, out: THREE.Vector3): THREE.Vector3 => {
-  refreshWorldTransform(cam);
-  return out.setFromMatrixPosition(cam.matrixWorld);
 };
 
 function createWorldHandle(

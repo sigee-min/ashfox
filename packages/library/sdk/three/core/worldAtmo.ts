@@ -24,7 +24,7 @@ import {
 } from './sunVisibility/index';
 import { SUN_VISIBILITY_TIERS } from '../../spec/sunVisibility/index';
 import { WorldCascades } from './worldCascades';
-import { WorldFrameClock } from './worldFrame';
+import { refreshWorldTransform, resolveCameraWorldPosition, WorldFrameClock } from './worldFrame';
 import {
   WORLD_SCENE_ENV_BASE,
   blendRainMistInto,
@@ -456,20 +456,50 @@ const envBakeKey = (
     ['groundBounce', groundBounce.toArray()],
   ]);
 
-const applySkyFrameUniforms = (
+interface SkyFrameState {
+  readonly sky: THREE.Mesh;
+  readonly cam: THREE.Vector3;
+  readonly local: THREE.Vector3;
+  readonly inv: THREE.Matrix4;
+  readonly cloudVol: ReturnType<typeof createCloudVolumeUniforms>;
+  readonly lampHaze: ReturnType<typeof createLampHazeUniforms>;
+  readonly aerial: AshfoxAerialUniforms;
+}
+
+const createSkyFrame = (
+  sky: THREE.Mesh,
   cloudVol: ReturnType<typeof createCloudVolumeUniforms>,
   lampHaze: ReturnType<typeof createLampHazeUniforms>,
   aerial: AshfoxAerialUniforms,
-  camPos: THREE.Vector3,
+): SkyFrameState => ({
+  sky,
+  cam: new THREE.Vector3(),
+  local: new THREE.Vector3(),
+  inv: new THREE.Matrix4(),
+  cloudVol,
+  lampHaze,
+  aerial,
+});
+
+const applySkyFrameUniforms = (
+  f: SkyFrameState,
   rain: number,
   daylight: number,
   horizon: THREE.Color,
 ): void => {
-  syncCloudVolumeUniforms(cloudVol, camPos, rain);
+  const skyParent = f.sky.parent;
+  if (skyParent) {
+    refreshWorldTransform(skyParent);
+    f.local.copy(f.cam).applyMatrix4(f.inv.copy(skyParent.matrixWorld).invert());
+  } else {
+    f.local.copy(f.cam);
+  }
+  if (!f.sky.position.equals(f.local)) f.sky.position.copy(f.local);
+  syncCloudVolumeUniforms(f.cloudVol, f.cam, rain);
   syncLampHazeUniforms(
-    lampHaze,
-    aerial.uAerialFogDensity.value,
-    aerial.uAerialMistDensity.value,
+    f.lampHaze,
+    f.aerial.uAerialFogDensity.value,
+    f.aerial.uAerialMistDensity.value,
     rain,
     daylight,
     horizon,
@@ -660,6 +690,7 @@ export function createAshfoxWorldAtmosphere(
   sky.frustumCulled = false;
   sky.renderOrder = 900;
   skyVisibleRef = sky;
+  const skyFrame = createSkyFrame(sky, cloudVolumeUniforms, lampHazeUniforms, aerial);
   const hemi = new THREE.HemisphereLight('#bcd6f5', tuning.hemiGroundCoolHex, tuning.hemiDayBase);
   hemi.name = 'ashfoxWorldSkyFill';
   const group = new THREE.Group();
@@ -1175,12 +1206,9 @@ export function createAshfoxWorldAtmosphere(
       syncWetnessUniforms(wetnessUniforms, wetness);
       if (worldRoot) getWorldLighting(worldRoot)?.update(camera, delta);
       if (!camera) return;
-      if (!sky.position.equals(camera.position)) sky.position.copy(camera.position);
+      resolveCameraWorldPosition(camera, skyFrame.cam);
       applySkyFrameUniforms(
-        cloudVolumeUniforms,
-        lampHazeUniforms,
-        aerial,
-        camera.position,
+        skyFrame,
         wetness.getState().rainIntensity,
         stageDaylight,
         skyU.uHorizon.value,
