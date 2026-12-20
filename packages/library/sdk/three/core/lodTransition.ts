@@ -47,6 +47,7 @@ interface LodState {
   switches: number;
   releasedCount: number;
   readonly releasedTiers: Set<number>;
+  readonly pendingReleases: Set<number>;
 }
 
 const LOD_STATES = new WeakMap<THREE.LOD, LodState>();
@@ -152,6 +153,7 @@ const getOrCreateState = (lod: THREE.LOD, initialTier: number): LodState => {
       switches: 0,
       releasedCount: 0,
       releasedTiers: new Set(),
+      pendingReleases: new Set(),
     };
     LOD_STATES.set(lod, state);
   }
@@ -160,11 +162,53 @@ const getOrCreateState = (lod: THREE.LOD, initialTier: number): LodState => {
 
 const RELEASE_SLOTS: [number, number] = [-1, -1];
 
+const candidateRelease = (state: LodState, tier: number, keepTier: number): number =>
+  tier !== keepTier && !state.releasedTiers.has(tier) ? tier : -1;
+
 const markReleased = (state: LodState, tier: number, keepTier: number): number => {
-  if (tier === keepTier || state.releasedTiers.has(tier)) return -1;
+  if (candidateRelease(state, tier, keepTier) < 0) return -1;
   state.releasedTiers.add(tier);
   state.releasedCount += 1;
   return tier;
+};
+
+const dispatchPendingRelease = (
+  lod: THREE.LOD,
+  state: LodState,
+  tier: number,
+  onRelease: (tier: number) => void,
+): void => {
+  if (LOD_STATES.get(lod) !== state) return;
+  if (!state.pendingReleases.delete(tier)) return;
+  if (markReleased(state, tier, state.current) < 0) return;
+  onRelease(tier);
+};
+
+const flushPendingReleases = (
+  lod: THREE.LOD,
+  state: LodState,
+  first: number,
+  second: number,
+  onRelease: ((tier: number) => void) | undefined,
+): void => {
+  if (!onRelease) {
+    if (first >= 0) markReleased(state, first, state.current);
+    if (second >= 0) markReleased(state, second, state.current);
+    return;
+  }
+  if (first >= 0) state.pendingReleases.add(first);
+  if (second >= 0) state.pendingReleases.add(second);
+  let completed = false;
+  try {
+    if (first >= 0) dispatchPendingRelease(lod, state, first, onRelease);
+    if (second >= 0) dispatchPendingRelease(lod, state, second, onRelease);
+    completed = true;
+  } finally {
+    if (!completed) {
+      if (first >= 0) state.pendingReleases.delete(first);
+      if (second >= 0) state.pendingReleases.delete(second);
+    }
+  }
 };
 
 const syncLodVisibility = (lod: THREE.LOD, activeTier: number): void => {
@@ -205,7 +249,7 @@ const applyLodStep = (
     readyDesired !== prev && resident[readyDesired] === true && (jumpImmediate || holdElapsed);
   if (!canSwitch) {
     if (elapsedSettled) {
-      RELEASE_SLOTS[0] = markReleased(state, state.previous, prev);
+      RELEASE_SLOTS[0] = candidateRelease(state, state.previous, prev);
       state.switching = false;
       state.previous = prev;
     }
@@ -213,7 +257,7 @@ const applyLodStep = (
   }
   // Resolve any in-flight previous tier against the surviving target before overwriting it.
   if (state.switching) {
-    RELEASE_SLOTS[0] = markReleased(state, state.previous, readyDesired);
+    RELEASE_SLOTS[0] = candidateRelease(state, state.previous, readyDesired);
     state.switching = false;
   }
   state.previous = prev;
@@ -221,11 +265,12 @@ const applyLodStep = (
   state.lastSwitchMs = nowMs;
   state.transitionStartMs = nowMs;
   state.releasedTiers.delete(readyDesired);
+  state.pendingReleases.delete(readyDesired);
   state.switches += 1;
   if (durationMs > 0 && !jumpImmediate) {
     state.switching = true;
   } else {
-    RELEASE_SLOTS[1] = markReleased(state, prev, readyDesired);
+    RELEASE_SLOTS[1] = candidateRelease(state, prev, readyDesired);
     state.previous = readyDesired;
   }
 };
@@ -269,13 +314,12 @@ export function stepLodTransition(
     options.forceImmediate === true,
   );
   const firstRelease = RELEASE_SLOTS[0];
-  const secondRelease = RELEASE_SLOTS[1];
+  const secondRelease =
+    RELEASE_SLOTS[1] >= 0 && RELEASE_SLOTS[1] !== firstRelease ? RELEASE_SLOTS[1] : -1;
 
   // Ensure surviving tier stays strictly visible before any release callback runs.
   syncLodVisibility(lod, state.current);
-  const onRelease = options.onRelease;
-  if (firstRelease >= 0) onRelease?.(firstRelease);
-  if (secondRelease >= 0 && secondRelease !== firstRelease) onRelease?.(secondRelease);
+  flushPendingReleases(lod, state, firstRelease, secondRelease, options.onRelease);
 
   return {
     current: state.current,
