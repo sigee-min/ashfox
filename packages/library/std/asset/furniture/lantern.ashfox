@@ -17,6 +17,8 @@ model lantern {
       chart rim_z : brass {}
       chart bar_x : brass {}
       chart bar_z : brass {}
+      chart strut : brass {}
+      chart col : worn_steel {}
       chart post : worn_steel {}
       chart plinth : worn_steel {}
       chart hood : worn_steel {}
@@ -34,6 +36,11 @@ model lantern {
         cube base_w { at = (-3u, 0u, -2u); size = (1u, 1u, 4u); surface = skin.rim_z; }
         cube base_e { at = (2u, 0u, -2u); size = (1u, 1u, 4u); surface = skin.rim_z; }
         cube plinth { at = (-1u, 0u, -1u); size = (2u, 1u, 2u); surface = skin.plinth; }
+        cube plinth_n { at = (-0.5u, 0u, -2u); size = (1u, 1u, 1u); surface = skin.strut; }
+        cube plinth_s { at = (-0.5u, 0u, 1u); size = (1u, 1u, 1u); surface = skin.strut; }
+        cube plinth_w { at = (-2u, 0u, -0.5u); size = (1u, 1u, 1u); surface = skin.strut; }
+        cube plinth_e { at = (1u, 0u, -0.5u); size = (1u, 1u, 1u); surface = skin.strut; }
+        cube stem { at = (-0.5u, 1u, -0.5u); size = (1u, 2u, 1u); surface = skin.col; }
         cube post_nw { at = (-3u, 1u, -3u); size = (1u, 7u, 1u); surface = skin.post; }
         cube post_ne { at = (2u, 1u, -3u); size = (1u, 7u, 1u); surface = skin.post; }
         cube post_sw { at = (-3u, 1u, 2u); size = (1u, 7u, 1u); surface = skin.post; }
@@ -43,6 +50,7 @@ model lantern {
         cube rail_w { at = (-3u, 5u, -2u); size = (1u, 1u, 4u); surface = skin.bar_z; }
         cube rail_e { at = (2u, 5u, -2u); size = (1u, 1u, 4u); surface = skin.bar_z; }
         cube light { at = (-1u, 3u, -1u); size = (2u, 4u, 2u); surface = glow.core; }
+        cube flue { at = (-0.5u, 7u, -0.5u); size = (1u, 2u, 1u); surface = skin.col; }
         cube cornice_n { at = (-3u, 8u, -3u); size = (6u, 1u, 1u); surface = skin.rim_x; }
         cube cornice_s { at = (-3u, 8u, 2u); size = (6u, 1u, 1u); surface = skin.rim_x; }
         cube cornice_w { at = (-3u, 8u, -2u); size = (1u, 1u, 4u); surface = skin.rim_z; }
