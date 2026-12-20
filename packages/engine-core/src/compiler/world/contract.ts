@@ -409,11 +409,39 @@ export interface WorldCompiledSettlement extends SettlementSite {
   readonly village?: WorldCompiledVillage;
 }
 
+export type WorldRoadLaneUse = 'walk' | 'drive' | 'cycle' | 'rail' | 'median' | 'verge';
+export type WorldRoadEdgeKind = 'none' | 'curb' | 'shoulder' | 'gutter';
+
+export interface WorldRoadLane {
+  readonly use: WorldRoadLaneUse;
+  readonly width: number;
+  readonly offset: number;
+  readonly surface: string;
+}
+
+export interface WorldRoadEdge {
+  readonly kind: WorldRoadEdgeKind;
+  readonly height: number;
+  readonly surface: string | undefined;
+}
+
+export interface WorldRoadProfile {
+  readonly ref?: string;
+  readonly surfaceClass: WorldRoadSurface;
+  readonly customCore: boolean;
+  readonly code: number;
+  readonly width: number;
+  readonly wear: number;
+  readonly lanes: readonly WorldRoadLane[];
+  readonly edge: WorldRoadEdge;
+}
+
 export interface WorldCompiledRoad {
   readonly name: string;
   readonly kind: 'road' | 'route';
   readonly routeKind?: WorldRouteKind;
   readonly surface: WorldRoadSurface;
+  readonly profile?: WorldRoadProfile;
   readonly width: number;
   readonly maxSlopeLimit: number;
   readonly actualMaxSlope: number;

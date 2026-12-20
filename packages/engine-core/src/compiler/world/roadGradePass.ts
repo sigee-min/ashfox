@@ -8,6 +8,7 @@ import type { BridgeDeckFootprint } from './bridgeDeck';
 import { prepareRoadBridgesAndBanks, type ResolvedBridgePlan } from './bridgeSynth';
 import type { WorldCompiledRoad, WorldCompiledSettlement, WorldLake } from './contract';
 import { indexGradeDecks, stampRoadProfileSegment, type RoadStampContext } from './roadGrade';
+import type { RoadCurbProfile, RoadTileOverride } from './roadProfile';
 import { ensureGentleSpans } from './roadSwitchback';
 import type { Xz } from './roadWaypoints';
 import { isInsideTunnelOverburden, type TunnelShortcutEdge } from './tunnelRoute';
@@ -37,6 +38,8 @@ export interface RoadCompileCtx {
   readonly heights: Float32Array;
   readonly roadMask: Float32Array;
   readonly roadSurface: Uint8Array;
+  readonly roadTiles?: Record<number, RoadTileOverride>;
+  readonly curbProfile?: RoadCurbProfile;
   readonly water: RoadWater;
   readonly lockedPads: Uint8Array;
   readonly gridSize: number;
@@ -54,7 +57,7 @@ export const buildRouteOpts = (
   repelled: (index: number) => boolean,
 ) => {
   const { item } = path;
-  const { kind, routeKind, isModern, surfaceIndex, grade } = roadTraits(path);
+  const { kind, routeKind, isModern, surface, surfaceIndex, grade } = roadTraits(path);
   return {
     name: item.name,
     kind,
@@ -63,7 +66,7 @@ export const buildRouteOpts = (
     waypoints,
     width: item.width,
     maxSlope: bridgeCount > 0 ? item.maxSlope * 0.94 : item.maxSlope,
-    surface: item.surface,
+    surface,
     surfaceIndex,
     gradeTerrain: grade,
     heights: ctx.heights,
@@ -189,6 +192,7 @@ const createRoadGradeScratch = (sampleCount: number, ctx: RoadCompileCtx) => ({
 type RoadGradeScratch = ReturnType<typeof createRoadGradeScratch>;
 
 const buildRoadStampContext = (
+  ctx: RoadCompileCtx,
   entry: RoutedEntry,
   opts: ReturnType<typeof buildRouteOpts>,
   decks: readonly BridgeDeckFootprint[],
@@ -202,6 +206,10 @@ const buildRoadStampContext = (
   return {
     ...scratch,
     profile: roadProfile(entry, opts.cellSize),
+    ...(entry.section ? { section: entry.section } : {}),
+    roadBindings: ctx.profiles.roadBindings,
+    ...(ctx.roadTiles ? { roadTiles: ctx.roadTiles } : {}),
+    ...(ctx.curbProfile ? { curbProfile: ctx.curbProfile } : {}),
     gradeTerrain: opts.gradeTerrain,
     surfaceIndex: opts.surfaceIndex,
     seaLevel: opts.seaLevel,
@@ -228,6 +236,7 @@ const buildRoadStampContext = (
 
 /** Samples/clamps road polyline elevations and 3-band grades terrain with switchback & flood-floor guards. */
 const gradeRoutedPolyline = (
+  ctx: RoadCompileCtx,
   entry: RoutedEntry,
   pts2d: readonly (readonly [number, number])[],
   opts: ReturnType<typeof buildRouteOpts>,
@@ -237,14 +246,24 @@ const gradeRoutedPolyline = (
 ) => {
   scratch?.charge(entry, pts2d, 'resolved');
   const { points, constraints } = sampleAndClampPolyline(pts2d, opts, fixedPads);
-  const stampCtx = scratch ? buildRoadStampContext(entry, opts, decks, scratch) : undefined;
+  const stampCtx = scratch ? buildRoadStampContext(ctx, entry, opts, decks, scratch) : undefined;
+  let totalLen = 0;
+  if (stampCtx?.section) {
+    for (let i = 1; i < points.length; i += 1) {
+      const a = points[i - 1]!;
+      const b = points[i]!;
+      totalLen += Math.hypot(b[0] - a[0], b[2] - a[2]);
+    }
+  }
   let actualMaxSlope = 0;
+  let alongStart = 0;
   for (let i = 1; i < points.length; i += 1) {
     const a = points[i - 1]!;
     const b = points[i]!;
     const ds = Math.hypot(b[0] - a[0], b[2] - a[2]);
     if (ds > 1e-4) actualMaxSlope = Math.max(actualMaxSlope, Math.abs(b[1] - a[1]) / ds);
-    if (stampCtx) stampRoadProfileSegment(a, b, i, stampCtx);
+    if (stampCtx) stampRoadProfileSegment(a, b, i, stampCtx, alongStart, totalLen);
+    alongStart += ds;
   }
   return { points, actualMaxSlope, constraints };
 };
@@ -273,11 +292,12 @@ export const gradeSingleRoutedEntry = (
   approaches: Map<string, ApproachConstraints>,
   fixedPads = ctx.lockedPads,
 ): WorldCompiledRoad => {
-  const { item, waypoints } = entry;
-  const { kind, routeKind } = roadTraits(entry);
+  const { item, waypoints, section } = entry;
+  const { kind, routeKind, surface } = roadTraits(entry);
   const { plans, alignedPts2d } = alignEntryBridgesAndSwitchbacks(ctx, entry, allBridges);
   const opts = buildRouteOpts(ctx, entry, waypoints, plans.length, entry.blocked, entry.repelled);
   const graded = gradeRoutedPolyline(
+    ctx,
     entry,
     alignedPts2d,
     opts,
@@ -290,7 +310,8 @@ export const gradeSingleRoutedEntry = (
     name: item.name,
     kind,
     ...(routeKind ? { routeKind } : {}),
-    surface: item.surface,
+    surface,
+    ...(section ? { profile: section } : {}),
     width: item.width,
     maxSlopeLimit: item.maxSlope,
     actualMaxSlope: graded.actualMaxSlope,

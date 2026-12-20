@@ -4,21 +4,12 @@ import type { WorldCompiledLane } from '../contract';
 import { gridWorldCoord } from '../noise';
 import { isWetCell, type VillageTerrainEnv } from './contract';
 import { roadSurfaceAt, URBAN_ROAD_SURFACE_CODES } from '../roadSurface';
+import { resolveRoadEdgeCell, writeRoadCellOverrides } from '../roadProfile';
 
 // Store only deviations from the main road profile, at the cell that won the paving pass.
 export const paintPaving = (env: VillageTerrainEnv, idx: number, surface: number) => {
-  if (env.roadTiles?.[idx]) delete env.roadTiles[idx];
   env.roadSurface[idx] = surface;
-  const { curbProfile, curbHeightM } = env;
-  if (!curbProfile) return;
-  if (
-    curbHeightM !== undefined &&
-    curbHeightM !== curbProfile.height &&
-    (surface === URBAN_ROAD_SURFACE_CODES.curbStone ||
-      surface === URBAN_ROAD_SURFACE_CODES.sidewalkPaver)
-  )
-    curbProfile.cells[idx] = curbHeightM;
-  else if (curbProfile.cells[idx] !== undefined) delete curbProfile.cells[idx];
+  writeRoadCellOverrides(env.roadTiles, env.curbProfile, idx, surface, undefined, env.curbHeightM);
 };
 export const applyRoadLayer = (
   env: VillageTerrainEnv,
@@ -85,39 +76,24 @@ const applyUrbanCurbIdx = (
 ): void => {
   if (isProtected(idx) || isWetCell(env, idx)) return;
   const isCurbBand = dist <= curbEdge;
-  const edge = env.roadEdge;
-  const kind = edge?.kind ?? 'curb';
-
-  const drain =
-    kind === 'gutter' ||
-    (kind === 'curb' && along >= 3 && along <= totalLen - 3 && Math.floor(along) % 12 === 6);
-  const codes = URBAN_ROAD_SURFACE_CODES;
-  if (!isCurbBand || kind === 'none') {
-    applyRoadLayer(env, idx, dist <= curbEnd ? 0.78 : 0.42, codes.sidewalkPaver);
+  const edge = resolveRoadEdgeCell(env.roadEdge, along, totalLen);
+  if (!isCurbBand || !edge) {
+    applyRoadLayer(env, idx, dist <= curbEnd ? 0.78 : 0.42, URBAN_ROAD_SURFACE_CODES.sidewalkPaver);
     return;
   }
-  const verge = drain ? 'drain' : kind === 'curb' ? 'curb' : 'none';
-  const surface = drain && kind === 'curb' ? undefined : edge?.surface;
-  layEdge(env, idx, verge, surface);
+  layEdge(env, idx, edge.code, edge.verge, edge.tile);
 };
 
 const layEdge = (
   env: VillageTerrainEnv,
   idx: number,
+  code: number,
   verge: 'drain' | 'curb' | 'none',
-  surface?: string,
+  tile: string,
 ) => {
-  const codes = URBAN_ROAD_SURFACE_CODES;
-  const drain = verge === 'drain';
-  const targetMask = drain ? 0.85 : 0.84;
-  const code = drain
-    ? codes.stormDrainGrate
-    : verge === 'none'
-      ? codes.sidewalkPaver
-      : codes.curbStone;
+  const targetMask = verge === 'drain' ? 0.85 : 0.84;
   if (!applyRoadLayer(env, idx, targetMask, code)) return;
   const core = roadSurfaceAt(code).section.coreTile;
-  const tile = surface ?? core;
   if (env.roadTiles && (tile !== core || verge === 'none'))
     env.roadTiles[idx] = { code, tile, verge };
 };

@@ -11,6 +11,7 @@ import {
   WORLD_VILLAGE_DRESSINGS,
   WORLD_VILLAGE_PLANS,
   type WorldRegionSpec,
+  type WorldRoadProfileRef,
   type WorldRoadSpec,
   type WorldRoadSurface,
   type WorldRouteSpec,
@@ -152,7 +153,26 @@ export const parseSettlementBlock = (stmt: AshfoxNamedBlock, file: string): Worl
   };
 };
 
-const parsePathFields = (
+const parseRoadSurface = (
+  expr: AshfoxExpr,
+  file: string,
+): WorldRoadSurface | WorldRoadProfileRef => {
+  if (expr.kind === 'path' && expr.value.includes('.')) {
+    const parts = expr.value.split('.');
+    if (parts.length !== 2 || !parts[0] || !parts[1]) {
+      return failWorld(
+        file,
+        expr.span,
+        'qualified road_profile reference (alias.Name)',
+        expr.value,
+      );
+    }
+    return { ref: expr.value, span: expr.span };
+  }
+  return readEnum(expr, WORLD_ROAD_SURFACES, file, 'road surface');
+};
+
+const parsePathFields = <S extends WorldRoadSurface | WorldRoadProfileRef>(
   stmt: AshfoxNamedBlock,
   f: ReturnType<typeof readWorldBlock>,
   file: string,
@@ -162,20 +182,24 @@ const parsePathFields = (
     readonly maxSlope: number;
     readonly surface: WorldRoadSurface;
   },
-) => ({
-  name: stmt.name ?? failWorld(file, stmt.span, `${label} <name>`, 'anonymous'),
-  from: readWaypoint(f.req('from', `${label} from`), file),
-  through: f.get('through', [], (e) => readList(e, (el) => readWaypoint(el, file))),
-  to: readWaypoint(f.req('to', `${label} to`), file),
-  width: f.get('width', defaults.width, (e) =>
-    readPositiveNum(e, file, `${label} width`, WORLD_ROAD_MAX_WIDTH),
-  ),
-  maxSlope: f.get('max_slope', defaults.maxSlope, (e) => readSlopeLimit(e, file)),
-  surface: f.get('surface', defaults.surface, (e) =>
-    readEnum(e, WORLD_ROAD_SURFACES, file, 'road surface'),
-  ),
-  span: stmt.span,
-});
+  readSurface: (expr: AshfoxExpr) => S,
+) => {
+  const widthExpr = f.exprs.get('width');
+  const surfaceExpr = f.exprs.get('surface');
+  return {
+    name: stmt.name ?? failWorld(file, stmt.span, `${label} <name>`, 'anonymous'),
+    from: readWaypoint(f.req('from', `${label} from`), file),
+    through: f.get('through', [], (e) => readList(e, (el) => readWaypoint(el, file))),
+    to: readWaypoint(f.req('to', `${label} to`), file),
+    width: widthExpr
+      ? readPositiveNum(widthExpr, file, `${label} width`, WORLD_ROAD_MAX_WIDTH)
+      : defaults.width,
+    ...(label === 'road' && widthExpr ? { widthSpan: widthExpr.span } : {}),
+    maxSlope: f.get('max_slope', defaults.maxSlope, (e) => readSlopeLimit(e, file)),
+    surface: surfaceExpr ? readSurface(surfaceExpr) : defaults.surface,
+    span: stmt.span,
+  };
+};
 
 /** Parses a named `road` block connecting world waypoints. */
 export const parseRoadBlock = (stmt: AshfoxNamedBlock, file: string): WorldRoadSpec =>
@@ -185,6 +209,7 @@ export const parseRoadBlock = (stmt: AshfoxNamedBlock, file: string): WorldRoadS
     file,
     'road',
     { width: 5, maxSlope: 0.22, surface: 'cobble' },
+    (e) => parseRoadSurface(e, file),
   );
 
 /** Parses a named `route` block (trade route or trail) connecting world waypoints. */
@@ -192,11 +217,18 @@ export const parseRouteBlock = (stmt: AshfoxNamedBlock, file: string): WorldRout
   const f = readWorldBlock(stmt.block, file, worldFields.route, undefined, stmt.span);
   const kind = f.get('kind', 'trade', (e) => readEnum(e, WORLD_ROUTE_KINDS, file, 'route kind'));
   return {
-    ...parsePathFields(stmt, f, file, 'route', {
-      width: 3.5,
-      maxSlope: 0.3,
-      surface: kind === 'trail' ? 'dirt' : 'gravel',
-    }),
+    ...parsePathFields(
+      stmt,
+      f,
+      file,
+      'route',
+      {
+        width: 3.5,
+        maxSlope: 0.3,
+        surface: kind === 'trail' ? 'dirt' : 'gravel',
+      },
+      (e) => readEnum(e, WORLD_ROAD_SURFACES, file, 'road surface'),
+    ),
     kind,
   };
 };

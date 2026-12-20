@@ -1,12 +1,21 @@
 import { clampPolylineSlopes } from './roadSlope';
 import { round2 } from '@ashfox/internal-contracts';
 import type { WorldCompiledBridge, WorldCompiledRoad } from './contract';
-import { surfaceIndexOf } from './roadSurface';
+import { roadSurfaceAt, surfaceIndexOf } from './roadSurface';
+import {
+  selectRoadLane,
+  writeRoadCellOverrides,
+  type ResolvedRoadProfile,
+  type RoadTileOverride,
+} from './roadProfile';
+import type { RoadBindings } from './biomeProfiles';
 import type { ApproachConstraints } from './roadGradePass';
 import { projectRoadDecks, findBridgeDeckAt, isInnerBridgeDeck } from './bridgeDeck';
 
 interface ApproachTerrain {
   readonly roadSurface: Uint8Array;
+  readonly roadTiles?: Record<number, RoadTileOverride>;
+  readonly roadBindings?: RoadBindings;
   readonly lockedPads: Uint8Array;
   readonly tunnelSkip: (x: number, z: number) => boolean;
   readonly floodFloor: Float32Array | undefined;
@@ -22,6 +31,7 @@ interface ApproachTerrain {
 interface ApproachStampEnv extends ApproachTerrain {
   readonly own: readonly WorldCompiledBridge[];
   readonly surfaceIndex: number;
+  readonly profile?: ResolvedRoadProfile;
   readonly bestDist: Map<number, number>;
 }
 
@@ -60,6 +70,13 @@ const stampCellIfDry = (
   if (env.roadMask[idx]! < LIP_MASK) {
     env.roadMask[idx] = LIP_MASK;
     env.roadSurface[idx] = env.surfaceIndex;
+    const defaultCore = env.roadBindings?.[roadSurfaceAt(env.surfaceIndex).slope.coreTile];
+    const core = env.profile
+      ? selectRoadLane(env.profile, 0, env.profile.width).surface
+      : undefined;
+    const override =
+      core && core !== defaultCore ? { code: env.surfaceIndex, tile: core } : undefined;
+    writeRoadCellOverrides(env.roadTiles, undefined, idx, env.surfaceIndex, override);
   }
 };
 
@@ -241,7 +258,8 @@ export const gradeBridgeApproaches = (
     return gradeSingleRoadApproaches(road, constraints, {
       ...terrain,
       own,
-      surfaceIndex: surfaceIndexOf(road.surface),
+      surfaceIndex: road.profile ? road.profile.code : surfaceIndexOf(road.surface),
+      ...(road.profile ? { profile: road.profile } : {}),
       bestDist: new Map<number, number>(),
     });
   });

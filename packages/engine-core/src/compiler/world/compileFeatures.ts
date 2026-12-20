@@ -26,7 +26,16 @@ const compileRoadFeatures = (
   layout: WorldFeaturesLayout,
   caves: readonly WorldCompiledCave[],
 ) => {
-  const { rejectBridge, roadNet, roadMask, roadSurface, lockedPads, floodFloor } = layout;
+  const {
+    rejectBridge,
+    roadNet,
+    roadMask,
+    roadSurface,
+    roadTiles,
+    roadBindings,
+    lockedPads,
+    floodFloor,
+  } = layout;
   const tunnels = buildCaveTunnelShortcuts(caves);
   const waterfalls = detectWaterfalls(hydro.rivers, caves, hydro.waterLevel, gridSize, size);
   const bridges = compileExplicitBridges(
@@ -46,6 +55,8 @@ const compileRoadFeatures = (
     seaLevel: source.terrain.seaLevel,
     roadMask,
     roadSurface,
+    ...(roadTiles ? { roadTiles } : {}),
+    ...(roadBindings ? { roadBindings } : {}),
     gridSize,
     size,
     riverMask: hydro.riverMask,
@@ -157,6 +168,10 @@ type WorldFeaturesLayout = {
   readonly settlements: readonly WorldCompiledSettlement[];
   readonly roadNet: ReturnType<typeof compileRoadNetwork>;
   readonly roadSurface: Uint8Array;
+  readonly roadTiles?: import('./roadProfile').RoadTileOverride extends infer T
+    ? Record<number, T>
+    : never;
+  readonly roadBindings?: import('./biomeProfiles').RoadBindings;
   readonly lockedPads: Uint8Array;
   readonly roadMask: Float32Array;
   readonly floodFloor?: Float32Array;

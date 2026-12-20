@@ -220,19 +220,26 @@ export type WorldWaypointRef =
   | { readonly kind: 'anchor'; readonly name: string }
   | { readonly kind: 'point'; readonly at: readonly [number, number] };
 
+export interface WorldRoadProfileRef {
+  readonly ref: string;
+  readonly span: SourceSpan;
+}
+
 export interface WorldRoadSpec {
   readonly name: string;
   readonly from: WorldWaypointRef;
   readonly through: readonly WorldWaypointRef[];
   readonly to: WorldWaypointRef;
   readonly width: number;
+  readonly widthSpan?: SourceSpan;
   readonly maxSlope: number;
-  readonly surface: WorldRoadSurface;
+  readonly surface: WorldRoadSurface | WorldRoadProfileRef;
   readonly span: SourceSpan;
 }
 
 export interface WorldRouteSpec extends WorldRoadSpec {
   readonly kind: WorldRouteKind;
+  readonly surface: WorldRoadSurface;
 }
 
 export interface WorldScatterClusterSpec {
