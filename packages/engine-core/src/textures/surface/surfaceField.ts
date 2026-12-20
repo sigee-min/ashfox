@@ -358,10 +358,14 @@ export const surfaceKernels: Record<Layer['kernel'], Kernel> = {
     ({ scale: s }, seed) =>
     (u, v) =>
       periodicFbm2(u, v, s * 6, s, 3, seed),
-  ripples:
-    ({ scale: s }, seed) =>
-    (u, v) =>
-      wave(v * s + 0.35 * wave(u * 2 + seed)),
+  ripples: ({ scale: s }, seed) => {
+    const f = Math.max(2, Math.round(s));
+    return (u, v) => {
+      const fbm = periodicFbm2(u, v, f, f, 3, seed);
+      const grain = 1 - clamp01(periodicVoronoi2(u, v, f * 2, f * 2, 0.9, seed + 47).f1);
+      return clamp01(fbm * 0.72 + grain * 0.28);
+    };
+  },
   stripes:
     ({ scale: s, pattern, phase }, _seed, w) =>
     (u, v) => {
@@ -630,8 +634,14 @@ const compileStructuredWithControls = (
 ): ((u: number, v: number) => MaterialSample) | undefined => {
   const compiled = compileStructuredMaterial(layers, ctx);
   if (!compiled) return undefined;
+  // Structured PBR generators already author calibrated [0, 1] relief profiles; bound extreme
+  // contrast multipliers so high-contrast block recipes stay sculptural instead of clipping flat.
+  const bounded: SurfaceControls = {
+    ...controls,
+    contrast: Math.min(controls.contrast, 1.3),
+  };
   if (compiled.residualIndices.length === 0) {
-    return (u, v) => applySurfaceControls(compiled.sample(u, v), controls);
+    return (u, v) => applySurfaceControls(compiled.sample(u, v), bounded);
   }
   const residualWeight = compiled.residualIndices.reduce((sum, i) => sum + layers[i]!.amount, 0);
   const blend = residualWeight / totalWeight;
@@ -650,7 +660,7 @@ const compileStructuredWithControls = (
       rgb: quantizeRgb(scaleRgb(raw.rgb, 1 + delta * 1.5), ctx.quantizeSteps),
       roughness: raw.roughness,
     };
-    return applySurfaceControls(blended, controls);
+    return applySurfaceControls(blended, bounded);
   };
 };
 

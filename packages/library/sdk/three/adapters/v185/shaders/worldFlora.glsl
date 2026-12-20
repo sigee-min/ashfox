@@ -205,7 +205,7 @@ vec3 ashfoxSunV = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
 float ashfoxTransmission = uFloraSssStrength;
 #ifdef USE_MAP
 if (uLeafGrid.x > 0.0) {
-  vec2 cell = floor(vMapUv * uLeafGrid);
+  vec2 cell = clamp(floor(vMapUv * uLeafGrid), vec2(0.0), max(uLeafGrid - vec2(1.0), vec2(0.0)));
   int slot = int(cell.y * uLeafGrid.x + cell.x);
   ashfoxTransmission = uLeafTransmission[slot / 4][slot % 4];
 }

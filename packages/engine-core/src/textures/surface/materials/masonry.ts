@@ -3,8 +3,10 @@ import { hash2d } from '../../../math/noise';
 import type { LinearTriple } from '../../procedural/contract';
 import { fract, mixRgb, periodicFbm2, periodicVoronoi2 } from '../../procedural/noise';
 import {
+  calibrateDiffuse,
   isWarmClayRamp,
   microGrit,
+  nyquistFreq,
   quantizeRgb,
   rgbLuma,
   sampleRamp,
@@ -31,16 +33,16 @@ const mortarColorFor = (colors: readonly LinearTriple[], isCobble: boolean): Lin
   const mid = colors[Math.floor(colors.length / 2)]!;
   const dark = colors[0]!;
   if (isCobble) {
-    // Deep gritty charcoal-brown grout between wet rounded cobbles (ref1).
-    return [dark[0] * 0.36 + 0.012, dark[1] * 0.35 + 0.011, dark[2] * 0.34 + 0.01];
+    // Grounded earthy charcoal-gray grout matching ref1 (avoid stark black outline moire).
+    return [dark[0] * 0.58 + 0.024, dark[1] * 0.56 + 0.022, dark[2] * 0.54 + 0.02];
   }
   if (isWarmClayRamp(colors)) {
     // Pale warm-gray lime cement mortar framing rich red clay bricks (ref2).
     const luma = Math.max(0.32, Math.min(0.5, rgbLuma(mid) * 1.85));
     return [luma * 1.02, luma * 0.99, luma * 0.94];
   }
-  // Recessed dark cool mortar for stone/slate/ashlar masonry.
-  return [dark[0] * 0.42 + 0.015, dark[1] * 0.42 + 0.015, dark[2] * 0.43 + 0.016];
+  // Balanced recessed cool mortar for stone/slate/ashlar masonry.
+  return [dark[0] * 0.6 + 0.026, dark[1] * 0.6 + 0.026, dark[2] * 0.62 + 0.028];
 };
 
 const sampleCrackFactor = (
@@ -105,21 +107,21 @@ const sampleCobbleTile = (
   const cell = locateCobbleCell(u, v, p.cols, p.rows, p.stagger, seed);
   const cellVar = signedHash(cell.col, cell.row, seed + 41);
   const cellWarm = signedHash(cell.col, cell.row, seed + 83);
-  const sizeShrink = 0.032 + hash2d(cell.col, cell.row, seed + 131) * 0.038;
+  const sizeShrink = 0.02 + hash2d(cell.col, cell.row, seed + 131) * 0.026;
   const aspect = p.rows / Math.max(1, p.cols);
 
-  // Superellipse distance gives chunky pillowy cobbles with rounded corners (ref1).
-  const gx = Math.max(0, Math.abs(cell.lx) - (0.5 - sizeShrink - 0.18)) / 0.18;
-  const gy = Math.max(0, Math.abs(cell.ly) - (0.5 - sizeShrink * aspect - 0.22)) / 0.22;
+  // Superellipse distance gives chunky pillowy cobbles fitted snugly together (ref1).
+  const gx = Math.max(0, Math.abs(cell.lx) - (0.5 - sizeShrink - 0.16)) / 0.16;
+  const gy = Math.max(0, Math.abs(cell.ly) - (0.5 - sizeShrink * aspect - 0.2)) / 0.2;
   const cornerDist = Math.hypot(gx, gy);
-  const cornerCut = smoothstep(0.96, 1.08, cornerDist);
+  const cornerCut = smoothstep(0.98, 1.12, cornerDist);
 
-  const wx = Math.max(0.012, (p.widthPx * p.cols) / size);
-  const wy = Math.max(0.014, (p.widthPx * p.rows) / size);
-  const ex = cell.edgeX - sizeShrink * 0.35;
-  const ey = cell.edgeY - sizeShrink * 0.35 * aspect;
-  const rawMask = Math.min(smoothstep(0, wx * 1.15, ex), smoothstep(0, wy * 1.15, ey));
-  const stoneMask = rawMask * (1 - cornerCut * 0.92);
+  const wx = Math.max(0.01, (p.widthPx * p.cols) / size);
+  const wy = Math.max(0.012, (p.widthPx * p.rows) / size);
+  const ex = cell.edgeX - sizeShrink * 0.28;
+  const ey = cell.edgeY - sizeShrink * 0.28 * aspect;
+  const rawMask = Math.min(smoothstep(0, wx * 1.05, ex), smoothstep(0, wy * 1.05, ey));
+  const stoneMask = rawMask * (1 - cornerCut * 0.85);
 
   // Rounded dome crown + bevel profile so wet lanterns sparkle across every stone top.
   const bSpan = Math.max(0.16, p.bevel * 1.35);
@@ -132,42 +134,47 @@ const sampleCobbleTile = (
 
   const tiltX = signedHash(cell.col, cell.row, seed + 109) * 0.09 * cell.lx;
   const tiltY = signedHash(cell.col, cell.row, seed + 173) * 0.09 * cell.ly;
-  const finePits = microGrit(u, v, 36, seed + 239) * noiseScale;
-  const microPores = tileValueNoise(u, v, 96, 96, seed + 307) - 0.5;
+  const finePits = microGrit(u, v, 36, seed + 239, size) * noiseScale;
+  const poreFreq = nyquistFreq(96, size, 0.38);
+  const microPores = tileValueNoise(u, v, poreFreq, poreFreq, seed + 307) - 0.5;
   const crack = sampleCrackFactor(u, v, Math.max(4, p.cols), p.fractureDensity, 0.008, seed);
 
-  const mortarH = clamp01(lerp(0.3, 0.02, clamp01(p.jointDepth)) + 0.04 * (finePits * 0.5 + 0.5));
+  const mortarH = clamp01(lerp(0.4, 0.04, clamp01(p.jointDepth)) + 0.04 * (finePits * 0.5 + 0.5));
   const stoneH = clamp01(
-    0.26 +
-      crown * 0.56 +
-      cellVar * 0.085 +
+    0.34 +
+      crown * 0.52 +
+      cellVar * 0.08 +
       tiltX +
       tiltY +
-      finePits * 0.028 +
-      microPores * 0.025 -
-      crack * 0.24,
+      finePits * 0.03 +
+      microPores * 0.022 -
+      crack * 0.18,
   );
   const height = clamp01(lerp(mortarH, stoneH, stoneMask));
 
-  // Rich per-stone albedo contrast + dark recessed grout.
+  // Rich per-stone albedo contrast + deep gritty charcoal grout (ref1).
   const baseTone = sampleRamp(
     colors,
-    clamp01(0.45 + crown * 0.36 + finePits * 0.12 - crack * 0.3),
+    clamp01(0.46 + crown * 0.38 + finePits * 0.14 - crack * 0.32),
     quantizeSteps,
   );
   const stoneRgb = shiftRgbWarmth(
     baseTone,
     cellWarm * 0.85,
-    1 + cellVar * 0.22 + (crown - 0.65) * 0.14,
+    1 + cellVar * 0.24 + (crown - 0.62) * 0.16,
   );
-  const pittedRgb = scaleRgb(stoneRgb, 1 + microPores * 0.1 - crack * 0.42);
+  const pittedRgb = scaleRgb(stoneRgb, 1 + microPores * 0.1 - crack * 0.28);
   const mortarBase = mortarColorFor(colors, true);
-  const mortarRgb = scaleRgb(mortarBase, 0.85 + 0.3 * (finePits * 0.5 + 0.5));
-  const rgb = quantizeRgb(mixRgb(mortarRgb, pittedRgb, stoneMask), quantizeSteps);
+  const mortarRgb = scaleRgb(mortarBase, 0.88 + 0.24 * (finePits * 0.5 + 0.5));
+  const rgb = calibrateDiffuse(
+    quantizeRgb(mixRgb(mortarRgb, pittedRgb, stoneMask), quantizeSteps),
+    colors,
+  );
 
-  // Key wet-look PBR separation (ref1): rough gritty mortar vs worn smoother stone crowns.
+  // Calibrated dry stone PBR separation (ref1): gritty matte mortar vs firmer worn stone crowns.
+  // Wave 1 rain wetness drives wet crowns glossy while keeping recessed mortar rough.
   const mortarR = clamp01(0.95 + finePits * 0.025);
-  const stoneR = clamp01(0.56 - crown * 0.22 + cellVar * 0.06 - finePits * 0.05 + crack * 0.3);
+  const stoneR = clamp01(0.68 - crown * 0.16 + cellVar * 0.06 - finePits * 0.05 + crack * 0.24);
   const roughness = clamp01(lerp(mortarR, stoneR, stoneMask));
   return { height, rgb, roughness };
 };
@@ -212,18 +219,19 @@ const sampleBrickTile = (
   const kilnDark = Math.max(0, signedHash(col, row, seed + 197));
   const tiltX = signedHash(col, row, seed + 109) * 0.075 * lx;
   const tiltY = signedHash(col, row, seed + 173) * 0.065 * ly;
-  const grit = microGrit(u, v, 42, seed + 239) * noiseScale;
-  const pores = tileValueNoise(u, v, 108, 108, seed + 307) - 0.5;
+  const grit = microGrit(u, v, 42, seed + 239, size) * noiseScale;
+  const poreFreq = nyquistFreq(108, size, 0.4);
+  const pores = tileValueNoise(u, v, poreFreq, poreFreq, seed + 307) - 0.5;
   const crack = sampleCrackFactor(u, v, Math.max(4, p.cols), p.fractureDensity * 0.7, 0.006, seed);
 
-  const mortarH = clamp01(lerp(0.4, 0.02, clamp01(p.jointDepth)) + grit * 0.025);
+  const mortarH = clamp01(lerp(0.42, 0.04, clamp01(p.jointDepth)) + grit * 0.025);
   const brickH = clamp01(
-    0.4 +
-      chamfer * 0.36 +
+    0.42 +
+      chamfer * 0.38 +
       cellVar * 0.09 +
       tiltX +
       tiltY +
-      grit * 0.028 +
+      grit * 0.03 +
       pores * 0.024 -
       crack * 0.22,
   );
@@ -233,23 +241,26 @@ const sampleBrickTile = (
   const clay = isWarmClayRamp(colors);
   const baseTone = sampleRamp(
     colors,
-    clamp01(0.5 + chamfer * 0.24 + grit * 0.1 - kilnDark * 0.18),
+    clamp01(0.5 + chamfer * 0.26 + grit * 0.11 - kilnDark * 0.18),
     quantizeSteps,
   );
   const brickRgb = shiftRgbWarmth(
     baseTone,
     cellWarm * (clay ? 1.15 : 0.45),
-    1 + cellVar * (clay ? 0.28 : 0.2) - kilnDark * (clay ? 0.16 : 0.08),
+    1 + cellVar * (clay ? 0.28 : 0.22) - kilnDark * (clay ? 0.16 : 0.08),
   );
-  const surfacedRgb = scaleRgb(brickRgb, 1 + pores * 0.11 + rimBand * 0.08 - crack * 0.38);
+  const surfacedRgb = scaleRgb(brickRgb, 1 + pores * 0.11 + rimBand * 0.1 - crack * 0.38);
   const mortarBase = mortarColorFor(colors, false);
   const mortarRgb = scaleRgb(mortarBase, 0.9 + 0.18 * (grit * 0.5 + 0.5));
-  const rgb = quantizeRgb(mixRgb(mortarRgb, surfacedRgb, brickMask), quantizeSteps);
+  const rgb = calibrateDiffuse(
+    quantizeRgb(mixRgb(mortarRgb, surfacedRgb, brickMask), quantizeSteps),
+    colors,
+  );
 
   // Matte powdery mortar vs firmer fired clay/cut stone with crisp slightly smoother rims.
   const mortarR = clamp01(0.95 + grit * 0.02);
-  const baseBrickR = clay ? 0.74 : 0.68;
-  const brickR = clamp01(baseBrickR - rimBand * 0.12 - cellVar * 0.06 + grit * 0.05 + crack * 0.2);
+  const baseBrickR = clay ? 0.78 : 0.76;
+  const brickR = clamp01(baseBrickR - rimBand * 0.14 - cellVar * 0.06 + grit * 0.05 + crack * 0.18);
   const roughness = clamp01(lerp(mortarR, brickR, brickMask));
   return { height, rgb, roughness };
 };
