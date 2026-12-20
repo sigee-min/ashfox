@@ -11,6 +11,7 @@ import {
   packGutteredSurfaceAtlas,
   packSurfaceAtlas,
 } from '../../src/export/targets/gltf/world/worldAtlasCustom';
+import { bakeLeafCluster } from '../../src/textures/surface/leafCluster';
 import {
   PbrPackValidationError,
   bakePbrSurfaceTile,
@@ -802,4 +803,72 @@ registerTest(
   const uniq = new Uint8Array(64);
   for (let i = 0; i < 64; i += 1) uniq[i] = i * 3 + 1;
   assert.deepEqual(decodePngBytesRgba(encodeAtlasPng(4, 4, uniq))!.rgba, uniq);
+  // #3269: native 512px leaf_cluster bakes across oak + blossom accent and guttered 512 atlas slot invariants.
+  const leafEntries = (['crown_oak', 'crown_sakura'] as const).map((id) => {
+    const entry = testSurfaceCatalog.surfaces.find((e) => e.recipe.id === id);
+    assert.ok(entry && entry.recipe.schema === 'leaf_cluster', `missing ${id}`);
+    return entry;
+  });
+  const lSpec = terrainAtlasSpec(512, leafEntries.length, 4);
+  const lAtlas = packGutteredSurfaceAtlas(leafEntries, { world: { terrainTilePx: 512 } }, 4);
+  const lPng = decodePngBytesRgba(lAtlas.baseColorPng.bytes)!;
+  assert.deepEqual([lPng.width, lPng.height], [lSpec.width, lSpec.height]);
+  leafEntries.forEach((entry, slot) => {
+    assert.ok(entry.recipe.schema === 'leaf_cluster');
+    const rec = entry.recipe.value;
+    const l256 = bakePbrSurfaceTile(rec, 256);
+    const l512 = bakePbrSurfaceTile(rec, 512);
+    const n2 = 512 * 512;
+    assert.equal(l512.size, 512);
+    assert.deepEqual(
+      [
+        l512.rgba.length,
+        l512.height.length,
+        l512.ao.length,
+        l512.roughness.length,
+        l512.basinPotential.length,
+        l512.normals!.length,
+        l512.regions.length,
+      ],
+      [n2 * 4, n2, n2, n2, n2, n2 * 3, n2],
+    );
+    assert.ok(
+      [l512.height, l512.ao, l512.roughness, l512.normals!].every((a) =>
+        a.every((v) => Number.isFinite(v)),
+      ),
+    );
+    assert.deepEqual(bakePbrSurfaceTile(rec, 512).rgba, l512.rgba);
+    assert.deepEqual(l256.rgba, bakeLeafCluster(rec, 256).rgba);
+    const ox = (slot % lSpec.cols) * lSpec.slotPx;
+    const oy = Math.floor(slot / lSpec.cols) * lSpec.slotPx;
+    const px = (sx: number, sy: number) => ((oy + sy) * lPng.width + ox + sx) * 4;
+    let subBlockVar = 0;
+    for (let y = 4; y < 516; y += 2) {
+      for (let x = 4; x < 516; x += 2) {
+        const a = px(x, y);
+        const b = px(x + 1, y);
+        const c = px(x, y + 1);
+        if (
+          lPng.rgba[a + 3] !== lPng.rgba[b + 3] ||
+          lPng.rgba[a + 3] !== lPng.rgba[c + 3] ||
+          lPng.rgba[a] !== lPng.rgba[b]
+        ) {
+          subBlockVar += 1;
+        }
+      }
+    }
+    assert.ok(subBlockVar > 1000, `${entry.recipe.id} 512px lacks sub-2x2 detail (${subBlockVar})`);
+    for (const s of [0, 128, 256, 384, 511]) {
+      assert.deepEqual(
+        lPng.rgba.subarray(px(0, 4 + s), px(0, 4 + s) + 4),
+        lPng.rgba.subarray(px(512, 4 + s), px(512, 4 + s) + 4),
+      );
+      assert.deepEqual(
+        lPng.rgba.subarray(px(4 + s, 0), px(4 + s, 0) + 4),
+        lPng.rgba.subarray(px(4 + s, 512), px(4 + s, 512) + 4),
+      );
+      assert.equal(lPng.rgba[px(4 + s, 4) + 3], 0);
+      assert.equal(lPng.rgba[px(4 + s, 515) + 3], 0);
+    }
+  });
 }
