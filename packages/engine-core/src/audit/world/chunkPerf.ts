@@ -120,6 +120,12 @@ export const checkWorldQuantAndDraws = (bundle: WorldGltfBundle | undefined) => 
   };
 };
 
+/** GLB byte cap for a chunk of `chunkSize` meters (2048 KiB through 64 m, scaled by area above). */
+const chunkGlbByteLimit = (chunkSize: number): number => {
+  const scale = Math.max(1, chunkSize / 64);
+  return Math.round(MAX_CHUNK_GLB_BYTES * scale ** 2);
+};
+
 export const checkWorldChunkByteBudget = (
   bundle:
     | {
@@ -131,6 +137,7 @@ export const checkWorldChunkByteBudget = (
   if (!bundle) {
     return {
       maxChunkGlbBytes: 0,
+      chunkLimitBytes: 0,
       gate: {
         id: 'chunk_byte_budget' as const,
         passed: true,
@@ -141,8 +148,7 @@ export const checkWorldChunkByteBudget = (
   }
   const bad: string[] = [];
   let maxChunkGlbBytes = 0;
-  const scale = Math.max(1, bundle.chunkSize / 64);
-  const chunkLimitBytes = Math.round(MAX_CHUNK_GLB_BYTES * scale ** 2);
+  const chunkLimitBytes = chunkGlbByteLimit(bundle.chunkSize);
   for (const c of bundle.chunks) {
     maxChunkGlbBytes = Math.max(maxChunkGlbBytes, c.glbBytes.byteLength);
     if (c.glbBytes.byteLength > chunkLimitBytes) bad.push(`${c.glbPath}:bytes`);
@@ -150,6 +156,7 @@ export const checkWorldChunkByteBudget = (
   const passed = bad.length === 0;
   return {
     maxChunkGlbBytes,
+    chunkLimitBytes,
     gate: {
       id: 'chunk_byte_budget' as const,
       passed,

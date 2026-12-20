@@ -25,7 +25,8 @@ const captureFile = async (file: string, maxEdge?: number) => {
       assert.equal(prepared.product?.kind, 'world');
       const { world, bundle } = prepared.product;
       assert.equal(bundle.chunks.length, world.heightfield.chunksPerAxis ** 2, file);
-      for (const chunk of bundle.chunks) verifyChunkBytes(chunk.glbBytes.byteLength);
+      for (const chunk of bundle.chunks)
+        verifyChunkBytes(chunk.glbBytes.byteLength, bundle.chunkSize);
       for (const { gate } of [
         checkChunkDrawBudget(world, bundle),
         checkWorldQuantAndDraws(bundle),

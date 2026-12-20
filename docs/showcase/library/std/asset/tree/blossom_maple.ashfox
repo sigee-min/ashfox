@@ -1,0 +1,100 @@
+ashfox 1
+// Blossom & maple courtyard trees: 12..16 m tall, graceful vase boughs with cherry or autumn maple crowns.
+structure blossom_maple {
+  import "std/world/tree/species" as species;
+  import "std/structure/tree/palette" as pal;
+
+  density = 1;
+  seed = 55564;
+  size = (19b, 20b, 19b);
+  traits { tags = [tree, courtyard, sakura]; }
+  origin_y = -2;
+
+  outputs = [glb, java_structure];
+
+  params {
+    use_sakura_wide = 1;
+    use_sakura_grace = 0;
+    use_maple_autumn = 0;
+    use_maple_park = 0;
+  }
+
+  export design sakura_wide {}
+  export design sakura_graceful { use_sakura_wide: int = 0; use_sakura_grace: int = 1; }
+  export design maple_autumn { use_sakura_wide: int = 0; use_maple_autumn: int = 1; }
+  export design maple_park { use_sakura_wide: int = 0; use_maple_park: int = 1; }
+
+  palette {
+    cherry_bark = species.blossom_maple.block;
+    oak_bark = pal.Oak.bark;
+    sakura = pal.Blossom.leaves;
+    autumn = pal.Blossom.autumn;
+    oak = pal.Oak.leaves;
+  }
+
+  // Sakura wide: ~6.8 m tall, ~5.6 m spreading cherry-blossom clouds.
+  repeat { axis = y; count = use_sakura_wide;
+    limb { from = (9b, -1.6b, 9b); to = (8.71b, 7.51b, 9.16b); mid = (8.84b, 2.83b, 9.08b); radius = 0.53; end_radius = 0.27; block = cherry_bark; }
+    limb { from = (8.88b, 1.09b, 9.06b); to = (9.74b, -0.35b, 9.31b); mid = (9.39b, 0.2b, 9.19b); radius = 0.26; end_radius = 0.1; block = cherry_bark; }
+    limb { from = (8.88b, 1.07b, 9.06b); to = (8.3b, -0.35b, 8.73b); mid = (8.57b, 0.2b, 8.88b); radius = 0.26; end_radius = 0.1; block = cherry_bark; }
+    limb { from = (8.88b, 1.05b, 9.06b); to = (9.08b, -0.35b, 9.74b); mid = (8.98b, 0.18b, 9.43b); radius = 0.25; end_radius = 0.09; block = cherry_bark; }
+    limb { from = (8.77b, 5.56b, 9.12b); to = (12.41b, 8.87b, 9.78b); mid = (10.79b, 7.31b, 9.51b); radius = 0.29; end_radius = 0.12; block = cherry_bark; }
+    limb { from = (8.75b, 5.95b, 9.14b); to = (5.59b, 9.26b, 10.27b); mid = (7.01b, 7.7b, 9.82b); radius = 0.28; end_radius = 0.12; block = cherry_bark; }
+    limb { from = (8.73b, 6.34b, 9.14b); to = (8.12b, 9.65b, 5.78b); mid = (8.38b, 8.09b, 7.25b); radius = 0.26; end_radius = 0.11; block = cherry_bark; }
+    limb { from = (8.71b, 6.92b, 9.16b); to = (10.07b, 10.63b, 11.83b); mid = (9.47b, 8.87b, 10.64b); radius = 0.24; end_radius = 0.1; block = cherry_bark; }
+    limb { from = (10.79b, 7.31b, 9.51b); to = (12.71b, 10.63b, 8.51b); radius = 0.14; end_radius = 0.06; block = cherry_bark; }
+    limb { from = (7.01b, 7.7b, 9.82b); to = (6.27b, 10.92b, 11.54b); radius = 0.14; end_radius = 0.06; block = cherry_bark; }
+    canopy { at = (11.34b, 9.94b, 9.49b); radii = (3.22, 2.54, 3.02); block = sakura; density = 84; hollow = 26; }
+    canopy { at = (6.66b, 10.14b, 10.27b); radii = (3.12, 2.54, 3.02); block = sakura; density = 84; hollow = 26; }
+    canopy { at = (8.32b, 10.43b, 6.56b); radii = (3.02, 2.54, 3.02); block = sakura; density = 84; hollow = 26; }
+    canopy { at = (9.29b, 11.02b, 9.49b); radii = (3.61, 2.63, 3.51); block = sakura; density = 86; hollow = 22; }
+  }
+
+  // Sakura graceful: ~7.4 m tall, ~5.4 m arching blossom canopy.
+  repeat { axis = y; count = use_sakura_grace;
+    limb { from = (9b, -1.6b, 9b); to = (9.68b, 9.26b, 8.71b); mid = (9.43b, 3.51b, 8.84b); radius = 0.49; end_radius = 0.23; block = cherry_bark; }
+    limb { from = (9.16b, 1.09b, 8.94b); to = (8.3b, -0.35b, 9.27b); mid = (8.69b, 0.2b, 9.12b); radius = 0.25; end_radius = 0.09; block = cherry_bark; }
+    limb { from = (9.16b, 1.07b, 8.94b); to = (9.74b, -0.35b, 8.69b); mid = (9.47b, 0.2b, 8.8b); radius = 0.25; end_radius = 0.09; block = cherry_bark; }
+    limb { from = (9.51b, 6.14b, 8.8b); to = (12.61b, 9.94b, 10.17b); mid = (11.24b, 8.29b, 9.58b); radius = 0.26; end_radius = 0.11; block = cherry_bark; }
+    limb { from = (9.57b, 6.73b, 8.77b); to = (6.37b, 10.43b, 7.83b); mid = (7.73b, 8.68b, 8.26b); radius = 0.25; end_radius = 0.11; block = cherry_bark; }
+    limb { from = (9.62b, 7.7b, 8.73b); to = (10.27b, 11.8b, 6.17b); mid = (9.97b, 9.85b, 7.28b); radius = 0.22; end_radius = 0.09; block = cherry_bark; }
+    limb { from = (9.68b, 8.48b, 8.71b); to = (8.71b, 12.19b, 11.44b); mid = (9.16b, 10.43b, 10.21b); radius = 0.21; end_radius = 0.09; block = cherry_bark; }
+    limb { from = (11.24b, 8.29b, 9.58b); to = (12.41b, 11.7b, 8.8b); radius = 0.13; end_radius = 0.06; block = cherry_bark; }
+    canopy { at = (11.44b, 10.14b, 9.68b); radii = (3.02, 2.73, 2.92); block = sakura; density = 84; hollow = 26; }
+    canopy { at = (7.34b, 10.63b, 8.22b); radii = (3.02, 2.73, 2.92); block = sakura; density = 84; hollow = 26; }
+    canopy { at = (9.58b, 11.8b, 8.9b); radii = (3.61, 2.83, 3.51); block = sakura; density = 86; hollow = 22; }
+  }
+
+  // Maple autumn: ~7.2 m tall, ~5.8 m layered crimson-amber Japanese/park maple.
+  repeat { axis = y; count = use_maple_autumn;
+    limb { from = (9b, -1.6b, 9b); to = (8.83b, 9.13b, 9.13b); mid = (8.89b, 3.46b, 9.06b); radius = 0.59; end_radius = 0.29; block = oak_bark; }
+    limb { from = (8.94b, 1.22b, 9.04b); to = (9.8b, -0.35b, 9.34b); mid = (9.42b, 0.23b, 9.21b); radius = 0.29; end_radius = 0.11; block = oak_bark; }
+    limb { from = (8.94b, 1.18b, 9.04b); to = (8.24b, -0.35b, 8.71b); mid = (8.54b, 0.21b, 8.87b); radius = 0.29; end_radius = 0.11; block = oak_bark; }
+    limb { from = (8.94b, 1.16b, 9.04b); to = (9.17b, -0.35b, 9.8b); mid = (9.04b, 0.21b, 9.46b); radius = 0.28; end_radius = 0.11; block = oak_bark; }
+    limb { from = (8.87b, 6.2b, 9.08b); to = (12.57b, 9.97b, 10.15b); mid = (10.93b, 8.19b, 9.71b); radius = 0.33; end_radius = 0.13; block = oak_bark; }
+    limb { from = (8.85b, 6.72b, 9.11b); to = (5.43b, 10.4b, 8.05b); mid = (6.94b, 8.61b, 8.54b); radius = 0.32; end_radius = 0.13; block = oak_bark; }
+    limb { from = (8.85b, 7.25b, 9.11b); to = (8.37b, 11.03b, 12.46b); mid = (8.58b, 9.24b, 10.97b); radius = 0.29; end_radius = 0.12; block = oak_bark; }
+    limb { from = (8.83b, 7.88b, 9.13b); to = (9.84b, 11.65b, 5.75b); mid = (9.38b, 9.87b, 7.24b); radius = 0.28; end_radius = 0.12; block = oak_bark; }
+    limb { from = (10.93b, 8.19b, 9.71b); to = (12.88b, 11.87b, 8.69b); radius = 0.16; end_radius = 0.07; block = oak_bark; }
+    limb { from = (6.94b, 8.61b, 8.54b); to = (5.96b, 12.29b, 10.37b); radius = 0.15; end_radius = 0.07; block = oak_bark; }
+    canopy { at = (11.52b, 10.82b, 9.73b); radii = (3.46, 2.84, 3.36); block = autumn; density = 86; hollow = 24; }
+    canopy { at = (6.48b, 11.13b, 8.47b); radii = (3.46, 2.84, 3.36); block = autumn; density = 86; hollow = 24; }
+    canopy { at = (8.69b, 11.65b, 11.1b); radii = (3.36, 2.84, 3.26); block = autumn; density = 86; hollow = 24; }
+    canopy { at = (9.11b, 12.5b, 8.69b); radii = (3.99, 2.84, 3.89); block = autumn; density = 88; hollow = 20; }
+  }
+
+  // Maple park: ~6.9 m tall, ~5.5 m lush green courtyard shade maple.
+  repeat { axis = y; count = use_maple_park;
+    limb { from = (9b, -1.6b, 9b); to = (9.16b, 8.5b, 8.88b); mid = (9.1b, 3.2b, 8.94b); radius = 0.54; end_radius = 0.27; block = oak_bark; }
+    limb { from = (9.06b, 1.12b, 8.96b); to = (9.76b, -0.35b, 8.68b); mid = (9.44b, 0.2b, 8.8b); radius = 0.27; end_radius = 0.1; block = oak_bark; }
+    limb { from = (9.06b, 1.1b, 8.96b); to = (8.28b, -0.35b, 9.28b); mid = (8.64b, 0.2b, 9.12b); radius = 0.27; end_radius = 0.1; block = oak_bark; }
+    limb { from = (9.12b, 5.9b, 8.92b); to = (12.3b, 9.3b, 8.1b); mid = (10.84b, 7.7b, 8.48b); radius = 0.3; end_radius = 0.12; block = oak_bark; }
+    limb { from = (9.12b, 6.3b, 8.92b); to = (5.9b, 9.7b, 9.9b); mid = (7.36b, 8.1b, 9.48b); radius = 0.29; end_radius = 0.12; block = oak_bark; }
+    limb { from = (9.14b, 6.9b, 8.9b); to = (9.7b, 10.5b, 11.9b); mid = (9.44b, 8.8b, 10.56b); radius = 0.27; end_radius = 0.11; block = oak_bark; }
+    limb { from = (9.16b, 7.4b, 8.88b); to = (8.3b, 10.9b, 6.1b); mid = (8.7b, 9.2b, 7.36b); radius = 0.26; end_radius = 0.1; block = oak_bark; }
+    limb { from = (10.84b, 7.7b, 8.48b); to = (12.5b, 10.9b, 9.5b); radius = 0.14; end_radius = 0.06; block = oak_bark; }
+    canopy { at = (11.3b, 10.2b, 8.5b); radii = (3.2, 2.7, 3.1); block = oak; density = 86; hollow = 24; }
+    canopy { at = (6.9b, 10.4b, 9.5b); radii = (3.2, 2.7, 3.1); block = oak; density = 86; hollow = 24; }
+    canopy { at = (9.1b, 11.4b, 9.1b); radii = (3.8, 2.7, 3.7); block = oak; density = 88; hollow = 22; }
+  }
+}

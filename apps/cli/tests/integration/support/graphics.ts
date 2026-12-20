@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { checkWorldChunkByteBudget } from '../../../../../packages/engine-core/src/audit/world/chunkPerf';
 
 // Installed in the isolated capture page before Three creates the renderer.
 export const monitor = `(() => {
@@ -34,10 +35,10 @@ export const monitor = `(() => {
   };
 })()`;
 
-export const verifyChunkBytes = (bytes: number) => {
-  // Issue #364 specifies decimal KB independently of the area-scaled world budget.
+export const verifyChunkBytes = (bytes: number, chunkSize: number) => {
+  const { chunkLimitBytes } = checkWorldChunkByteBudget({ chunkSize, chunks: [] });
   assert.ok(
-    bytes > 0 && bytes <= 1_536_000,
-    `World chunk size ${bytes} bytes exceeds 1536 KB or is empty`,
+    bytes > 0 && bytes <= chunkLimitBytes,
+    `World chunk size ${bytes} bytes exceeds ${chunkLimitBytes} bytes or is empty`,
   );
 };

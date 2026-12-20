@@ -6,7 +6,7 @@ const { parentPort } = require('node:worker_threads');
 require('../../../../../scripts/tests/tsRegister');
 const { compileWorldSettlementStructures } = require('@ashfox/asset-build');
 const {
-  parseStructureSource,
+  inspectNativeSource,
   parseWorldSource,
   waitForMeshoptEncoder,
 } = require('@ashfox/engine-core');
@@ -19,9 +19,10 @@ parentPort.once('message', async ({ sourcePath, files, workspace, share, shares 
     const imports = unit.entryImports
       .filter((imp) => imp.kind === 'structure')
       .filter((_, i) => i % shares === share);
-    const ids = imports.map((imp) => {
+    const ids = imports.flatMap((imp) => {
       const file = path.posix.normalize(path.posix.join(path.posix.dirname(sourcePath), imp.path));
-      return parseStructureSource(sourceOf(file), file).id;
+      const parsed = inspectNativeSource(sourceOf(file), file);
+      return parsed.kind === 'structure' ? [parsed.id] : [];
     });
     // This share as the settlement structures of a world that places each of them.
     const world = {

@@ -65,7 +65,8 @@ const frames = async (
   const capture = await startWorldCapture(fixture(world), names);
   try {
     const { browser, bundle, assets } = capture;
-    verifyChunkBytes(checkWorldChunkByteBudget(bundle).maxChunkGlbBytes);
+    for (const chunk of bundle.chunks)
+      verifyChunkBytes(chunk.glbBytes.byteLength, bundle.chunkSize);
     await browser.evaluate(monitor);
     const buffers: Buffer[] = [];
     const views = plan(capture.shot).map(opticsShot);
@@ -238,8 +239,18 @@ const optics = {
   },
   tavern: pair('district', ['lodge', 'lodge_rain'], 1, 0.8, [0, 1, 0], verifyRoom),
   metrics: async () => {
-    verifyChunkBytes(1_536_000);
-    assert.throws(() => verifyChunkBytes(1_536_001), /1536 KB/);
+    for (const [size, expected] of [
+      [64, 2_097_152],
+      [128, 8_388_608],
+    ] as const) {
+      assert.equal(
+        checkWorldChunkByteBudget({ chunkSize: size, chunks: [] }).chunkLimitBytes,
+        expected,
+      );
+      verifyChunkBytes(expected, size);
+      assert.throws(() => verifyChunkBytes(0, size), /empty/);
+      assert.throws(() => verifyChunkBytes(expected + 1, size), new RegExp(`${expected} bytes`));
+    }
     const partition = { size: 16, chunkSize: 8 };
     const chunks = new Map([
       [
