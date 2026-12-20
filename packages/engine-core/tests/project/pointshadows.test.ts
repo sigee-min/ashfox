@@ -137,10 +137,12 @@ export async function run() {
     }
   }
 
-  // B. Explicit markPointCasterDynamic erases static footprint in WebGL2 cubemap + multi-material group invalidation.
+  // B. Explicit markPointCasterDynamic erases static footprint + multi-material invalidation + light move + all-face activation.
   let promotionClearedShadow = false;
   let groupHideBrightened = false;
   let groupRestoreMatched = false;
+  let movedLightMatched = false;
+  let nonZeroFaceShadowed = false;
   {
     const cam = new THREE.PerspectiveCamera(75, 1, 0.1, 40);
     cam.position.set(5.0, 0, 0);
@@ -185,6 +187,36 @@ export async function run() {
     ctrl.advance();
     const restoredPx = renderRgba(renderer, scene, cam);
     groupRestoreMatched = maxPixelDiff(bothPx, restoredPx) <= 1;
+    // Two identical frames followed by moving the lamp must invalidate the cube (LightShapeBuffer aliasing).
+    scene.remove(multi);
+    scene.add(caster);
+    caster.position.set(3.0, 0, 0);
+    lamp.position.set(0, 0, 0);
+    for (let f = 0; f < 2; f++) { ctrl.advance(); renderRgba(renderer, scene, cam); }
+    lamp.position.set(0, 0, 1.5);
+    for (let f = 0; f <= POINT_SHADOW_FADE_FRAMES + 1; f++) { ctrl.advance(); renderRgba(renderer, scene, cam); }
+    const movedPx = renderRgba(renderer, scene, cam);
+    const movedRefCtrl = warmUpShadow(scene, lamp, cam);
+    movedLightMatched = maxPixelDiff(movedPx, renderRgba(renderer, scene, cam)) <= 2;
+    movedRefCtrl.dispose();
+    // Non-zero cube face (-Z, face 5) must receive casters on the initial 6-face batch (MapIterator exhaustion).
+    const zScene = new THREE.Scene();
+    const zWall = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), new THREE.MeshLambertMaterial({ color: 0xffffff }));
+    zWall.position.set(0, 0, -6); zWall.receiveShadow = true;
+    const zCaster = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.8, 0.8), new THREE.MeshLambertMaterial());
+    zCaster.position.set(0, 0, -2); zCaster.castShadow = true;
+    const zLamp = new THREE.PointLight(0xffffff, 120, 20, 1.5);
+    zLamp.castShadow = true; zLamp.shadow.mapSize.set(128, 128);
+    zScene.add(zWall, zCaster, zLamp);
+    const zCam = new THREE.PerspectiveCamera(75, 1, 0.1, 40);
+    zCam.position.set(2.5, 0, -3.5); zCam.lookAt(0, 0, -6);
+    const zCtrl = warmUpShadow(zScene, zLamp, zCam);
+    const zPx = renderRgba(renderer, zScene, zCam);
+    const zVals = Array.from({ length: SIZE * SIZE }, (_, i) => zPx[i * 4]!);
+    nonZeroFaceShadowed = Math.max(...zVals) - Math.min(...zVals) > 40;
+    zCtrl.dispose(); zLamp.dispose();
+    zWall.geometry.dispose(); zWall.material.dispose();
+    zCaster.geometry.dispose(); zCaster.material.dispose();
 
     ctrl.dispose();
     wall.geometry.dispose(); wall.material.dispose();
@@ -461,6 +493,8 @@ export async function run() {
     promotionClearedShadow,
     groupHideBrightened,
     groupRestoreMatched,
+    movedLightMatched,
+    nonZeroFaceShadowed,
     scheduledFadeExact,
     scheduledLampUnchanged,
     pooledReassignZeroAlloc,
@@ -482,6 +516,8 @@ const runPointShadows = async (): Promise<void> => {
     promotionClearedShadow: boolean;
     groupHideBrightened: boolean;
     groupRestoreMatched: boolean;
+    movedLightMatched: boolean;
+    nonZeroFaceShadowed: boolean;
     scheduledFadeExact: boolean;
     scheduledLampUnchanged: boolean;
     pooledReassignZeroAlloc: boolean;
@@ -511,6 +547,12 @@ const runPointShadows = async (): Promise<void> => {
     res.groupRestoreMatched,
     true,
     'restoring multi-material groups restores shadow pixels',
+  );
+  assert.equal(res.movedLightMatched, true, 'moving a lamp after idle frames invalidates cube');
+  assert.equal(
+    res.nonZeroFaceShadowed,
+    true,
+    'non-zero cube faces (-Z) receive casters on initial 6-face activation batch',
   );
   assert.equal(
     res.scheduledFadeExact,

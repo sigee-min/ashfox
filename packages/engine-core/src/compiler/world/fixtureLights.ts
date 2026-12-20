@@ -9,15 +9,16 @@ import {
 
 const HEARTH_KIND = 'hearth';
 
-/** Building hearths always cast shadows. Modern settlements keep every fixture steady. */
+/** Local building emitters cast shadows; modern settlements keep every fixture steady. */
 export const buildingLightEffects = (
   kind: string,
   theme: SettlementTheme | undefined,
 ): Pick<WorldNightLight, 'shadow' | 'flicker'> => {
   const steady = theme?.features.steady_lights;
-  if (kind === HEARTH_KIND) return steady ? { shadow: true } : { shadow: true, flicker: 0.1 };
-  if (!steady && (kind === 'torch' || kind === 'emissive_prop')) return { flicker: 0.045 };
-  return {};
+  if (steady) return { shadow: true };
+  if (kind === HEARTH_KIND) return { shadow: true, flicker: 0.1 };
+  if (kind === 'torch' || kind === 'emissive_prop') return { shadow: true, flicker: 0.045 };
+  return { shadow: true };
 };
 
 /** A lit fixture's light, anchored at its lamp head in the prop's own (unscaled) frame. */
@@ -88,7 +89,7 @@ export const buildUrbanNightLight = (
     color: urban.color,
     radius: urban.radius,
     intensity: urban.intensity,
-    ...(urban.shadow ? { shadow: true } : {}),
+    shadow: urban.shadow,
     flicker: urban.flicker,
   };
 };

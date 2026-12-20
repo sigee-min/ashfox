@@ -14,22 +14,35 @@ interface MutablePointShadowLight {
 
 interface LightShapeBuffer {
   readonly pair: [MutablePointShadowLight, MutablePointShadowLight];
-  next: 0 | 1;
+  stored: 0 | 1;
 }
 
 function writePointLightShape(
   light: THREE.PointLight,
-  buffer: LightShapeBuffer,
+  target: MutablePointShadowLight,
   scratchPos: THREE.Vector3,
 ): PointShadowLight {
   light.getWorldPosition(scratchPos);
-  const target = buffer.pair[buffer.next];
-  buffer.next = buffer.next === 0 ? 1 : 0;
   target.position[0] = scratchPos.x;
   target.position[1] = scratchPos.y;
   target.position[2] = scratchPos.z;
   target.radius = light.distance;
   return target;
+}
+
+function activatePointShape(
+  schedule: ReturnType<typeof createPointShadowSchedule>,
+  id: number,
+  light: THREE.PointLight,
+  buffer: LightShapeBuffer,
+  scratchPos: THREE.Vector3,
+  frame: number,
+): { readonly shape: PointShadowLight; readonly reassigned: boolean } {
+  const nextIndex: 0 | 1 = buffer.stored === 0 ? 1 : 0;
+  const shape = writePointLightShape(light, buffer.pair[nextIndex], scratchPos);
+  const reassigned = schedule.activate(id, shape, frame);
+  if (reassigned) buffer.stored = nextIndex;
+  return { shape, reassigned };
 }
 
 type PointShadowSceneHook = (
@@ -97,7 +110,7 @@ export function createWorldPointShadows(budget: number) {
           { position: [0, 0, 0], radius: 0 },
           { position: [0, 0, 0], radius: 0 },
         ],
-        next: 0,
+        stored: 0,
       };
       shapeBuffers.set(id, buffer);
     }
@@ -134,9 +147,15 @@ export function createWorldPointShadows(budget: number) {
     scene.updateMatrixWorld();
     activeShapes.clear();
     for (const [id, light] of active) {
-      const shape = writePointLightShape(light, getShapeBuffer(id), scratchPos);
+      const { shape, reassigned } = activatePointShape(
+        schedule,
+        id,
+        light,
+        getShapeBuffer(id),
+        scratchPos,
+        frame,
+      );
       activeShapes.set(id, shape);
-      const reassigned = schedule.activate(id, shape, frame);
       if (reassigned || !light.shadow.map) faceRenderer.prepareCube(renderer, light);
     }
     const casters = index.collect(scene, camera, (previous, next, kind) =>
