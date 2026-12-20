@@ -1,4 +1,7 @@
+import { compareText } from '@ashfox/internal-contracts';
 import { gateAssembly } from '../../../../library/sdk/language/world';
+import { findBridgeDeckAt } from './bridgeDeck';
+import { isCorridorHardProtected } from './corridorClearance';
 import { kitColumns } from './kitStamp';
 import { WORLD_HEIGHT_LIMIT, WORLD_MAX_FOUNDATION_BLOCKS } from '../../project/world/limits';
 import type { CardinalFacing } from '../../project/structure/contract';
@@ -13,6 +16,7 @@ import type {
   WorldZ3VoxelBlock,
   WorldZ3VoxelStep,
 } from './contract';
+import type { WorldCompiledRetainingWall } from './contractCivil';
 import { placementWorldDirection, placementWorldPoint } from './footprint';
 import { fbm2d, hash2d } from '../../math/noise';
 import { gridWorldCoord, sampleGridBilinear, sampleVoxelColumnElevation } from './noise';
@@ -365,11 +369,139 @@ const collectFortWalls = (
   }
 };
 
+const collectRoadRetainingWinners = (
+  input: CivilBlocksInput,
+): Map<
+  string,
+  { readonly ix: number; readonly iz: number; readonly wall: WorldCompiledRetainingWall }
+> => {
+  const winners = new Map<
+    string,
+    { readonly ix: number; readonly iz: number; readonly wall: WorldCompiledRetainingWall }
+  >();
+  for (const road of input.roads) {
+    for (const wall of road.retainingWalls ?? []) {
+      for (const [ix, iz] of rasterizeSegmentCells(
+        wall.start[0],
+        wall.start[1],
+        wall.end[0],
+        wall.end[1],
+      )) {
+        const key = `${ix},${iz}`;
+        const prev = winners.get(key);
+        if (!prev || compareText(wall.id, prev.wall.id) < 0) {
+          winners.set(key, { ix, iz, wall });
+        }
+      }
+    }
+  }
+  return winners;
+};
+
+const isRoadWallExcluded = (
+  input: CivilBlocksInput,
+  ix: number,
+  iz: number,
+  gIdx: number,
+  finalY: number,
+): boolean =>
+  input.roadMask[gIdx]! >= 0.52 ||
+  isCorridorHardProtected(input.roadMask, gIdx) ||
+  input.riverMask[gIdx]! > 0.25 ||
+  input.waterLevel[gIdx]! >= finalY - 0.1 ||
+  finalY <= input.seaLevel ||
+  ((input.cavePortalMask?.[gIdx] ?? 0) & 1) !== 0 ||
+  Boolean(findBridgeDeckAt(input.bridges, ix + 0.5, iz + 0.5));
+
+const neighborColSpan = (
+  input: CivilBlocksInput,
+  ix: number,
+  iz: number,
+  finalY: number,
+): readonly [number, number] | null => {
+  let minNb = finalY;
+  let maxNb = finalY;
+  for (const [dx, dz] of [
+    [-1, 0],
+    [1, 0],
+    [0, -1],
+    [0, 1],
+  ] as const) {
+    const ny = sampleVoxelColumnElevation(
+      input.heights,
+      input.gridSize,
+      input.size,
+      input.chunkSize,
+      ix + dx,
+      iz + dz,
+    );
+    if (ny < minNb) minNb = ny;
+    if (ny > maxNb) maxNb = ny;
+  }
+  const drop = finalY - minNb;
+  const rise = maxNb - finalY;
+  if (drop === 0 && rise === 0) return null;
+  return drop >= rise ? [minNb, finalY - 1] : [finalY, maxNb - 1];
+};
+
+const collectRoadRetainingWalls = (
+  input: CivilBlocksInput,
+  occupiedCols: ReadonlySet<string>,
+  terraceWalls: WorldZ3BlockColumn[],
+  blocks: WorldZ3VoxelBlock[],
+): Set<string> => {
+  const emitted = new Set<string>();
+  const winners = collectRoadRetainingWinners(input);
+  if (winners.size === 0) return emitted;
+  const half = input.size * 0.5;
+  const maxG = input.gridSize - 1;
+  const cellSize = input.size / maxG;
+  const entries = [...winners.entries()].sort(([, a], [, b]) => a.iz - b.iz || a.ix - b.ix);
+  for (const [key, { ix, iz, wall }] of entries) {
+    if (occupiedCols.has(key)) continue;
+    const gx = Math.max(0, Math.min(maxG, Math.round((ix + half) / cellSize)));
+    const gz = Math.max(0, Math.min(maxG, Math.round((iz + half) / cellSize)));
+    const gIdx = gz * input.gridSize + gx;
+    const finalY = sampleVoxelColumnElevation(
+      input.heights,
+      input.gridSize,
+      input.size,
+      input.chunkSize,
+      ix,
+      iz,
+    );
+    if (isRoadWallExcluded(input, ix, iz, gIdx, finalY)) continue;
+    const span = neighborColSpan(input, ix, iz, finalY);
+    if (!span) continue;
+    const [minY, maxY] = span;
+    if (maxY - minY + 1 > MAX_FOUNDATION_RUN) {
+      input.rejectFoundation(
+        `${wall.id} [${minY}, ${maxY}]`,
+        `safe wall runs up to ${MAX_FOUNDATION_RUN}`,
+      );
+    }
+    emitted.add(key);
+    terraceWalls.push({ x: ix, z: iz, minY, maxY, kind: 'terrace_wall', ownerId: wall.id });
+    pushColBlocks(
+      blocks,
+      ix,
+      iz,
+      minY,
+      maxY,
+      input.roadBindings.masonry,
+      'retaining_wall',
+      wall.id,
+    );
+  }
+  return emitted;
+};
+
 const emitShoulderNeighbors = (
   idx: number,
   rY: number,
   input: CivilBlocksInput,
   seen: Set<number>,
+  wallCols: ReadonlySet<string>,
   roadShoulders: WorldZ3BlockColumn[],
   blocks: WorldZ3VoxelBlock[],
 ): void => {
@@ -380,9 +512,10 @@ const emitShoulderNeighbors = (
     const isEmbankment = rY - nY >= 2;
     const isSteepCut = nY - rY > 4;
     if (!isEmbankment && !isSteepCut) continue;
-    seen.add(nIdx);
     const ix = Math.round(gridWorldCoord(nIdx % n, n, input.size));
     const iz = Math.round(gridWorldCoord(Math.floor(nIdx / n), n, input.size));
+    if (wallCols.has(`${ix},${iz}`)) continue;
+    seen.add(nIdx);
     const [minY, maxY] = isSteepCut ? [rY, nY - 1] : [nY, rY - 1];
     roadShoulders.push({ x: ix, z: iz, minY, maxY, kind: 'retaining_shoulder' });
     pushColBlocks(
@@ -402,6 +535,7 @@ const emitShoulderNeighbors = (
 
 const collectRoadShoulders = (
   input: CivilBlocksInput,
+  wallCols: ReadonlySet<string>,
   roadShoulders: WorldZ3BlockColumn[],
   blocks: WorldZ3VoxelBlock[],
 ): void => {
@@ -417,6 +551,7 @@ const collectRoadShoulders = (
         Math.round(input.heights[idx]!),
         input,
         seen,
+        wallCols,
         roadShoulders,
         blocks,
       );
@@ -453,7 +588,13 @@ export const compileWorldCivilBlocks = (
     collectDoorSteps(s, input, stairs, civilBlocks);
     collectFortWalls(s, input.roadBindings.masonry, civilBlocks);
   }
-  collectRoadShoulders(input, roadShoulders, civilBlocks);
+  const roadWallCols = collectRoadRetainingWalls(
+    input,
+    collectOccupiedCols(civilBlocks),
+    terraceWalls,
+    civilBlocks,
+  );
+  collectRoadShoulders(input, roadWallCols, roadShoulders, civilBlocks);
   collectRoadSlopeBlocks(
     input,
     () => collectOccupiedCols(civilBlocks),

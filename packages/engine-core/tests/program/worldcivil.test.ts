@@ -3,6 +3,12 @@ import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { worldGridIndex } from '../../src/compiler/world/walkability';
 import { generateWorldScatter } from '../../src/compiler/world/scatter';
 import { resolveScatterDemand } from '../../src/compiler/world/scatterDensity';
+import {
+  applyCorridorCivilGrading,
+  buildCorridorRetainingWalls,
+} from '../../src/compiler/world/corridorGrade';
+import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldArchBlocks';
+import { getLayerWorld } from '../../src/export/targets/gltf/world/worldChunkVolume';
 import { compileShowcaseWorld } from '../support/showworld';
 import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry';
 import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldVolumeStamp';
@@ -410,6 +416,88 @@ const assertCoherentWind = (
       assert.ok(xB > 0 && zB > 0 && c4 > 0, `harbor-lod${step}-${rev}: x=${xB} z=${zB} c4=${c4}`);
     }
   }
+}
+
+// 8. Settlement-free sloped road retaining thresholds, overlap order, chunk seams & zero damping.
+{
+  const src = (t: number, d = 0.9) =>
+    `ashfox 1\nworld slope_retaining_probe {\n terrain { size = 128u; chunk_size = 64u; sea_level = 0; seed = 42; hydrology { rivers = 0; lakes = false; } }\n region low { landform = continent; at = (-24, 0); radius = 48; elevation = 10; climate = temperate; blend = 16; ruggedness = 0.35; }\n region high { landform = ridged_spire; at = (24, 0); radius = 36; elevation = 34; climate = temperate; blend = 14; ruggedness = 0.45; }\n road ridge_road { from = (-28, 0); to = (28, 0); width = 4; max_slope = 0.45; surface = cobble; noise_damp = ${d}; smooth_radius = 4; falloff_radius = 6; retaining_threshold = ${t}; edge_blend = quintic; }\n}`;
+  const isC = (id?: string) => Boolean(id?.startsWith('corridor:ridge_road:'));
+  const [below, above, zero] = [
+    [0.5, 0.9],
+    [2.0, 0.9],
+    [0.1, 0],
+  ].map(([t, d]) => compileTestWorld(parseWorldSource(src(t!, d!), `s_${t}_${d}.ashfox`)));
+  const bW = (below!.civilBlocks ?? []).filter(
+    (b) => b.kind === 'retaining_wall' && isC(b.ownerId),
+  );
+  const bC = (below!.z3Civil?.terraceWalls ?? []).filter((c) => isC(c.ownerId));
+  assert.ok(below!.roads[0]!.retainingWalls!.length > 0 && bC.length > 0 && bW.length >= bC.length);
+  assert.equal((above!.roads[0]!.retainingWalls ?? []).length, 0);
+  assert.equal((zero!.roads[0]!.retainingWalls ?? []).length, 0);
+  assert.equal(below!.navGraph.edges.length, above!.navGraph.edges.length);
+  const w0 = bW[0]!;
+  const [ox, oz] = [Math.floor(w0.x / 64) * 64, Math.floor(w0.z / 64) * 64];
+  const sc = ensureChunkColumnScratch(null, 66 * 66);
+  fillChunkColumnScratch(below!, ox, oz, 1, 64, sc);
+  const vol = buildChunkVoxelVolume(below!, sc, ox, oz, 64, 1, 1);
+  stampWorldArchBlocks(vol, below!);
+  assert.equal(getLayerWorld(vol, w0.x, w0.y, w0.z), sourceTable(below!).index(w0.tile));
+  assert.ok(
+    buildVoxelRegionMesh(below!, ox, oz, 64, 1).terrain.positions.length >
+      buildVoxelRegionMesh(above!, ox, oz, 64, 1).terrain.positions.length,
+  );
+  const g = { gridSize: 33, size: 32, cellSize: 1 };
+  const base = Float32Array.from(
+    { length: 1089 },
+    (_, i) =>
+      10 +
+      0.1 * (i % 33) +
+      (i % 33 === 19 && Math.floor(i / 33) >= 10 && Math.floor(i / 33) <= 22 ? 4 : 0),
+  );
+  const mask = Float32Array.from(base, (_, i) => (Math.abs((i % 33) - 16) <= 1 ? 0.95 : 0));
+  const mk = (id: string, x: number, t = 0.5) => ({
+    id,
+    width: 2,
+    points: [
+      [x, 10, -10],
+      [x, 10, 10],
+    ] as const,
+    noiseDamp: 0.9,
+    smoothRadius: 3,
+    falloffRadius: 6,
+    retainingThreshold: t,
+  });
+  const full = applyCorridorCivilGrading(base, g, mask, [mk('r1', 0)]);
+  const maxD = full.retainingEdges.reduce((m, e) => Math.max(m, Math.abs(e.delta)), 0);
+  assert.equal(
+    applyCorridorCivilGrading(base, g, mask, [mk('r1', 0, maxD)]).retainingEdges.length,
+    0,
+  );
+  assert.ok(
+    buildCorridorRetainingWalls(
+      applyCorridorCivilGrading(base, g, mask, [mk('r1', 0, maxD - 1e-4)]),
+      g,
+    ).length > 0,
+  );
+  const chunk = applyCorridorCivilGrading(base, g, mask, [mk('r1', 0)], {
+    chunkBounds: { minGx: 16, maxGx: 24, minGz: 8, maxGz: 24 },
+  });
+  assert.deepEqual(
+    chunk.retainingEdges,
+    full.retainingEdges.filter(
+      (e) =>
+        e.idx % 33 >= 16 &&
+        e.idx % 33 <= 24 &&
+        Math.floor(e.idx / 33) >= 8 &&
+        Math.floor(e.idx / 33) <= 24,
+    ),
+  );
+  const pair = [mk('a', -2), mk('b', 2)];
+  assert.deepEqual(
+    buildCorridorRetainingWalls(applyCorridorCivilGrading(base, g, mask, [...pair].reverse()), g),
+    buildCorridorRetainingWalls(applyCorridorCivilGrading(base, g, mask, pair), g),
+  );
 }
 
 console.log('worldcivil tests ok');

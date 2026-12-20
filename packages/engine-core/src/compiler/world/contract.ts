@@ -447,6 +447,7 @@ export interface WorldCompiledRoad {
   readonly maxSlopeLimit: number;
   readonly actualMaxSlope: number;
   readonly points: readonly (readonly [number, number, number])[];
+  readonly retainingWalls?: readonly WorldCompiledRetainingWall[];
 }
 
 export interface WorldScatterInstance {

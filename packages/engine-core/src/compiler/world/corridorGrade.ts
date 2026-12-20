@@ -1,3 +1,4 @@
+import { compareText } from '@ashfox/internal-contracts';
 import {
   applyCivilGrading,
   CIVIL_GRADE_DEFAULTS,
@@ -8,6 +9,7 @@ import {
   type CivilGradeRequest,
   type CivilGradeResult,
 } from './civilGrade';
+import type { WorldCompiledRetainingWall } from './contractCivil';
 import { distPointToSeg } from './footprint';
 import { isCorridorHardProtected } from './corridorClearance';
 
@@ -136,11 +138,117 @@ export const applyCorridorCivilGrading = (
   const baseExcluded = options.isExcluded;
   return applyCivilGrading(preGrade, grid, requests, {
     ...options,
+    collectRetaining: true,
     isExcluded: (idx) =>
       Boolean(baseExcluded?.(idx)) ||
       roadMask[idx]! >= 0.52 ||
       isCorridorHardProtected(roadMask, idx),
   });
+};
+
+interface ExposedRetainingCell {
+  readonly requestId: string;
+  readonly ix: number;
+  readonly iz: number;
+  readonly bottomY: number;
+  readonly topY: number;
+}
+
+const exposedWallSpan = (
+  heights: Float32Array,
+  gridSize: number,
+  gx: number,
+  gz: number,
+  h: number,
+): readonly [number, number] | null => {
+  let minNb = h;
+  let maxNb = h;
+  for (const [dx, dz] of [
+    [-1, 0],
+    [1, 0],
+    [0, -1],
+    [0, 1],
+  ] as const) {
+    const nx = gx + dx;
+    const nz = gz + dz;
+    if (nx < 0 || nz < 0 || nx >= gridSize || nz >= gridSize) continue;
+    const nY = Math.round(heights[nz * gridSize + nx]!);
+    if (nY < minNb) minNb = nY;
+    if (nY > maxNb) maxNb = nY;
+  }
+  const drop = h - minNb;
+  const rise = maxNb - h;
+  if (drop === 0 && rise === 0) return null;
+  return drop >= rise ? [minNb, h] : [h, maxNb];
+};
+
+const compareExposedCell = (a: ExposedRetainingCell, b: ExposedRetainingCell): number =>
+  compareText(a.requestId, b.requestId) ||
+  a.iz - b.iz ||
+  a.bottomY - b.bottomY ||
+  a.topY - b.topY ||
+  a.ix - b.ix;
+
+/**
+ * Converts winning, non-excluded retaining edge cells from civil grading into connected
+ * horizontal wall segments along exposed cut/fill boundaries with stable ownership.
+ */
+export const buildCorridorRetainingWalls = (
+  result: CivilGradeResult,
+  grid: CivilGradeGrid,
+  isDeck?: (wx: number, wz: number) => boolean,
+): readonly WorldCompiledRetainingWall[] => {
+  if (result.retainingEdges.length === 0) return [];
+  const exposed: ExposedRetainingCell[] = [];
+  for (const edge of result.retainingEdges) {
+    if (isDeck?.(edge.wx, edge.wz)) continue;
+    const gx = edge.idx % grid.gridSize;
+    const gz = (edge.idx - gx) / grid.gridSize;
+    const nextY = Math.round(result.heights[edge.idx]!);
+    const span = exposedWallSpan(result.heights, grid.gridSize, gx, gz, nextY);
+    if (!span) continue;
+    exposed.push({
+      requestId: edge.requestId,
+      ix: Math.round(edge.wx),
+      iz: Math.round(edge.wz),
+      bottomY: span[0],
+      topY: span[1],
+    });
+  }
+  if (exposed.length === 0) return [];
+  exposed.sort(compareExposedCell);
+  const walls: WorldCompiledRetainingWall[] = [];
+  let start = exposed[0]!;
+  let prev = start;
+  const flush = () => {
+    walls.push({
+      id: `${start.requestId}:wall:${start.iz}:${start.ix}`,
+      start: [start.ix, start.iz],
+      end: [prev.ix, prev.iz],
+      bottomY: start.bottomY,
+      topY: start.topY,
+      thickness: 1,
+      style: 'masonry',
+    });
+  };
+  for (let i = 1; i < exposed.length; i += 1) {
+    const cur = exposed[i]!;
+    const contiguous =
+      cur.requestId === prev.requestId &&
+      cur.iz === prev.iz &&
+      cur.bottomY === prev.bottomY &&
+      cur.topY === prev.topY &&
+      cur.ix === prev.ix + 1;
+    if (contiguous) {
+      prev = cur;
+    } else {
+      flush();
+      start = cur;
+      prev = cur;
+    }
+  }
+  flush();
+  return walls;
 };
 
 export { classifyGradeSupport };
