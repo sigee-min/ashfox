@@ -6,8 +6,10 @@ import type { LookQualityTier } from '../../spec/look';
 import {
   DEFAULT_POST_PASS_FLAGS,
   POST_CONTRACT_VERSION,
+  POST_PROJECTION_ERROR,
   POST_QUALITY_TIERS,
   TEMPORAL_CAMERA_TIERS,
+  isFiniteMatrix16,
   jitterOffsetPx,
   shouldResetPostHistory,
   validatePostFrameInput,
@@ -234,6 +236,7 @@ export class AshfoxPostGraph {
     ev: number,
     historyValid: boolean,
   ): void {
+    const projection = camera.projectionMatrix.elements;
     if (
       this.lastValidW === width &&
       this.lastValidH === height &&
@@ -241,6 +244,9 @@ export class AshfoxPostGraph {
       this.lastValidFar === camera.far &&
       this.lastValidEv === ev
     ) {
+      if (!isFiniteMatrix16(projection)) {
+        throw new Error(`Invalid post frame input: ${POST_PROJECTION_ERROR}`);
+      }
       return;
     }
     const check = validatePostFrameInput({
@@ -253,7 +259,7 @@ export class AshfoxPostGraph {
       linearColor: true,
       normalSpace: 'view',
       depthConvention: 'ndc-gl',
-      projection: camera.projectionMatrix.elements,
+      projection,
       historyValid,
     });
     if (!check.ok)

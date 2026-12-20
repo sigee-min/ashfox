@@ -84,6 +84,29 @@ export async function run() {
   const darkEv = graph.readExposureState()?.adaptedEv ?? NaN;
   const projAfter = [...cam.projectionMatrix.elements];
   const s1 = graph.getStats();
+  const pGraph = new AshfoxPostGraph(renderer, 'high');
+  const catchProj = (c: THREE.PerspectiveCamera) => { try { pGraph.render(scene, c, { exposureEv: 0 }); return ''; } catch (e) { return (e as Error).message; } };
+  const coldMsgs = [NaN, Infinity].map((v) => ((cam.projectionMatrix.elements[0] = v), catchProj(cam)));
+  cam.projectionMatrix.fromArray(savedProj);
+  pGraph.render(scene, cam, { exposureEv: 0, cameraCut: true });
+  const pResets = pGraph.getStats().historyResets;
+  const warmMsgs = [NaN, Infinity].map((v) => ((cam.projectionMatrix.elements[0] = v), catchProj(cam)));
+  const cam2 = new THREE.PerspectiveCamera(50, 1, 0.25, 100);
+  cam2.position.copy(cam.position); cam2.lookAt(0, 0, 0); cam2.updateMatrixWorld(true);
+  cam2.projectionMatrix.elements[0] = NaN;
+  const cam2Msg = catchProj(cam2);
+  cam.projectionMatrix.fromArray(savedProj);
+  const resetDelta = pGraph.getStats().historyResets - pResets;
+  const drawOk = () => {
+    gl.clear(gl.COLOR_BUFFER_BIT); pGraph.render(scene, cam, { exposureEv: 0 });
+    const p = new Uint8Array(4); gl.readPixels(16, 12, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, p);
+    return p[3] === 255 && p[0]! > 240;
+  };
+  const restoreOk = drawOk();
+  cam.fov = 70; cam.updateProjectionMatrix();
+  const fovOk = drawOk();
+  cam.fov = 50; cam.updateProjectionMatrix(); pGraph.dispose();
+  const projCheck = { coldMsgs, warmMsgs, cam2Msg, resetDelta, restoreOk, fovOk };
   (box.material as THREE.MeshBasicMaterial).color.setRGB(4, 4, 4);
   graph.render(scene, cam, { autoExposure: true, taa: true, dtSeconds: 0.5, worldKey: 'w1' });
   const brightEv = graph.readExposureState()?.adaptedEv ?? NaN;
@@ -636,7 +659,7 @@ export async function run() {
     dsBindCalls,
     dsUnbindCalls,
   ];
-  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, vigCheck, cont, cThrow, cReuse, giRes, giCapRes, giMaskRes, vgRes, rsRes: { rsErr, rsRet, rsInner: [...rsInner.slice(0, 6), rsInner[6] === null], rsOut: [rsOut[0] === vgCube, ...rsOut.slice(1)] }, gbRes, velRes, lRes, aeBnd, aeLive, aeMan, wgRough, aoRes, hbRes, basinRes, filmRes, wetFloors };
+  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, projCheck, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, vigCheck, cont, cThrow, cReuse, giRes, giCapRes, giMaskRes, vgRes, rsRes: { rsErr, rsRet, rsInner: [...rsInner.slice(0, 6), rsInner[6] === null], rsOut: [rsOut[0] === vgCube, ...rsOut.slice(1)] }, gbRes, velRes, lRes, aeBnd, aeLive, aeMan, wgRough, aoRes, hbRes, basinRes, filmRes, wetFloors };
 }
 `;
 
@@ -649,6 +672,14 @@ const runSkyWebgl = async (): Promise<void> => {
     uiPx: number[];
     savedProj: number[];
     projAfter: number[];
+    projCheck: {
+      coldMsgs: string[];
+      warmMsgs: string[];
+      cam2Msg: string;
+      resetDelta: number;
+      restoreOk: boolean;
+      fovOk: boolean;
+    };
     s1: { jitterFrames: number; taaActive: boolean };
     s2: { jitterIndex: number; historyResets: number };
     s3: { historyResets: number };
@@ -747,6 +778,15 @@ const runSkyWebgl = async (): Promise<void> => {
   );
   assert.ok(r.uiPx[0]! > 240 && r.uiPx[1]! > 240 && r.uiPx[2]! > 240, `nested ui ${r.uiPx}`);
   assert.deepEqual(r.projAfter, r.savedProj, 'camera projection restored unjittered');
+  const expProj = 'Invalid post frame input: Projection matrix must contain 16 finite floats';
+  assert.deepEqual(r.projCheck, {
+    coldMsgs: [expProj, expProj],
+    warmMsgs: [expProj, expProj],
+    cam2Msg: expProj,
+    resetDelta: 0,
+    restoreOk: true,
+    fovOk: true,
+  });
   assert.ok(r.s1.taaActive && r.s1.jitterFrames === 16 && r.s2.jitterIndex === 1);
   assert.ok(r.s3.historyResets > r.s2.historyResets, 'world change resets history');
   const ssrDraws = r.draws.filter((d) => d[0] === 'ssr');
