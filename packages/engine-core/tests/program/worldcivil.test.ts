@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { worldGridIndex } from '../../src/compiler/world/walkability';
+import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry';
 import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldVolumeStamp';
 import {
   ensureChunkColumnScratch,
@@ -139,6 +140,63 @@ assert.throws(
     maxShade - minShade > 0.3,
     `expected canopy shade contrast > 0.3, got ${maxShade - minShade}`,
   );
+  // Cross-chunk halo-safe normals stay identical on both sides of the border seam.
+  const makeHalf = (ox: number) => {
+    const sc = ensureChunkColumnScratch(null, 18 * 18);
+    fillChunkColumnScratch(town, ox, -half, 1, 16, sc);
+    const v = buildChunkVoxelVolume(town, sc, ox, -half, 16, 1, 1);
+    v.skyLight.fill(255);
+    const l = createEmptyLeafVolume(v);
+    for (let z = 5; z < 9; z += 1)
+      for (let wx = -half + 13; wx < -half + 19; wx += 1)
+        for (let y = 3; y < 7; y += 1) {
+          const lx = wx - ox;
+          if (lx < -1 || lx > 16) continue;
+          l.cells[leafVoxelIndex(l, lx + 1, y, z + 1)] = 1;
+          l.count += 1;
+        }
+    return emitWorldLeafBlocks(town, v, l, 1, undefined, false)!;
+  };
+  const [mL, mR] = [makeHalf(-half), makeHalf(-half + 16)];
+  const topNormals = (m: typeof mL, wx: number) => {
+    const out: string[] = [];
+    for (let i = 0; i < m.positions.length; i += 3) {
+      if (m.positions[i] === wx && m.normals[i + 1]! > 0.5)
+        out.push(
+          `${m.positions[i + 1]},${m.positions[i + 2]}:${m.normals[i]!.toFixed(3)},${m.normals[i + 1]!.toFixed(3)},${m.normals[i + 2]!.toFixed(3)}`,
+        );
+    }
+    return out.sort();
+  };
+  assert.ok(topNormals(mL, -half + 16).length > 0);
+  assert.deepEqual(topNormals(mL, -half + 16), topNormals(mR, -half + 16));
+}
+
+// 6. Connected branch crown growth preserves single bark component & grounded flora pins bases.
+{
+  const variants = town.trees?.english_oak ?? Object.values(town.trees ?? {}).flat();
+  assert.ok(variants.length > 0, 'town compiles catalog tree variants');
+  const first = variants[0]!;
+  assert.ok(first.canopyClearanceM !== null && first.canopyClearanceM >= 2);
+  const bSet = new Set<string>();
+  const leafCodes = sourceTable(town).leaves.codes;
+  for (let i = 0; i < first.cells.length; i += 4)
+    if (!leafCodes.has(first.palette[first.cells[i + 3]!]!))
+      bSet.add(`${first.cells[i]},${first.cells[i + 1]},${first.cells[i + 2]}`);
+  const seen = new Set<string>();
+  const start = bSet.values().next().value!;
+  seen.add(start);
+  const q = [start];
+  while (q.length) {
+    const [x, y, z] = q.pop()!.split(',').map(Number) as [number, number, number];
+    for (let dy = -1; dy <= 1; dy += 1)
+      for (let dz = -1; dz <= 1; dz += 1)
+        for (let dx = -1; dx <= 1; dx += 1) {
+          const nk = `${x + dx},${y + dy},${z + dz}`;
+          if (bSet.has(nk) && !seen.has(nk)) (seen.add(nk), q.push(nk));
+        }
+  }
+  assert.equal(seen.size, bSet.size, 'tree woody skeleton stays one connected component');
 }
 
 console.log('worldcivil tests ok');

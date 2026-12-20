@@ -76,6 +76,7 @@ if (uv1.y > 0.0) {
 // @section flora_fade_vert_pars
 #define ASHFOX_HAS_FLORA_FADE 1
 varying float vAshfoxFloraFade;
+varying float vAshfoxFloraSway;
 
 // @section flora_fade_vert_body
 vec4 ashfoxFloraMv = vec4(transformed, 1.0);
@@ -86,6 +87,7 @@ ashfoxFloraMv = batchingMatrix * ashfoxFloraMv;
 ashfoxFloraMv = instanceMatrix * ashfoxFloraMv;
 #endif
 vAshfoxFloraFade = ashfoxFloraFade(length((modelViewMatrix * ashfoxFloraMv).xyz));
+vAshfoxFloraSway = clamp(uv1.y, 0.0, 1.0);
 #ifndef ASHFOX_HAS_FLORA_SWAY
 if (uv1.y > 0.0 && vAshfoxFloraFade < 0.999) {
   #ifdef USE_INSTANCING
@@ -99,7 +101,9 @@ if (uv1.y > 0.0 && vAshfoxFloraFade < 0.999) {
 #endif
 
 // @section flora_fade_frag_pars
+#define ASHFOX_HAS_FLORA_FADE 1
 varying float vAshfoxFloraFade;
+varying float vAshfoxFloraSway;
 
 // @section flora_fade_frag_body
 if (vAshfoxFloraFade <= 0.002) discard;
@@ -207,4 +211,9 @@ if (uLeafGrid.x > 0.0) {
 }
 #endif
 float ashfoxDay = clamp(uSunDir.y * 1.5 + 0.2, 0.0, 1.0);
-reflectedLight.directDiffuse += diffuseColor.rgb * ashfoxFloraSssWrap(geometryNormal, ashfoxSunV, geometryViewDir, uFloraSunColor, uFloraSssPower, ashfoxTransmission, ashfoxDay);
+#ifdef ASHFOX_HAS_FLORA_FADE
+float ashfoxTipSss = mix(0.18, 1.0, smoothstep(0.05, 0.85, vAshfoxFloraSway));
+#else
+float ashfoxTipSss = 1.0;
+#endif
+reflectedLight.directDiffuse += diffuseColor.rgb * ashfoxFloraSssWrap(geometryNormal, ashfoxSunV, geometryViewDir, uFloraSunColor, uFloraSssPower, ashfoxTransmission, ashfoxDay) * ashfoxTipSss;

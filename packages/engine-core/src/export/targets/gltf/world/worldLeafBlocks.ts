@@ -126,7 +126,7 @@ const VOXEL_FACES: readonly FaceDef[] = [
 ];
 
 // Deeper voxel AO curve so leaf crowns keep dramatic interior shade against sunlit outer tips.
-const LEAF_AO_CURVE = [1.0, 0.72, 0.48, 0.28] as const;
+const LEAF_AO_CURVE = [1.0, 0.7, 0.44, 0.24] as const;
 const CORNER_SIGNS: readonly (readonly [number, number])[] = [
   [-1, -1],
   [1, -1],
@@ -559,6 +559,7 @@ export const emitWorldLeafBlocks = (
     maxZ - minZ + 1,
     isLeaf,
     (px, py, pz) => getLayerLocal(vol, minX + px, minY + py, minZ + pz) >= 0,
+    true,
   );
   const st: LeafCtx = {
     vol,

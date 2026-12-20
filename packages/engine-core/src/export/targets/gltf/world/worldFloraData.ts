@@ -35,6 +35,23 @@ export const isUnderCanopyShade = (
   trees: readonly (readonly [number, number])[],
 ): boolean => trees.some(([tx, tz]) => (wx - tx) ** 2 + (wz - tz) ** 2 <= 30.25);
 
+/** Smooth canopy shade factor in `[0.58, 1.0]` from nearest indexed tree centers. */
+export const sampleCanopyGroundOcclusion = (
+  wx: number,
+  wz: number,
+  trees: readonly (readonly [number, number])[],
+): number => {
+  let minD2 = Infinity;
+  for (let i = 0; i < trees.length; i += 1) {
+    const [tx, tz] = trees[i]!;
+    const d2 = (wx - tx) ** 2 + (wz - tz) ** 2;
+    if (d2 < minD2) minD2 = d2;
+  }
+  if (minD2 >= 36) return 1;
+  const k = Math.max(0, Math.min(1, Math.sqrt(minD2) / 6));
+  return 0.58 + 0.42 * k * k * (3 - 2 * k);
+};
+
 export const allowedFloraLandUse = (
   landUse: LandUseView,
   wx: number,

@@ -12,7 +12,12 @@ import { sourceTable } from './surfaceRegistry';
 import { columnGridIndex, isWetColumn, type ChunkColumnScratch } from './worldColumns';
 import { foliageMotion } from '../material/material';
 import { emitFloraPlant, type FloraMeshBuffer } from './worldFloraCard';
-import { allowedFloraLandUse, isUnderCanopyShade, patchFbm2d } from './worldFloraData';
+import {
+  allowedFloraLandUse,
+  isUnderCanopyShade,
+  patchFbm2d,
+  sampleCanopyGroundOcclusion,
+} from './worldFloraData';
 import { getChunkTreeCentersIndexed } from './worldTreeIndex';
 import { chunkFloraFeatures, insideAnyBox, type ExclusionBox } from './worldFloraIndex';
 import { activeChunkLightBake, type LightBakeField } from './worldLightBake';
@@ -70,10 +75,12 @@ const hasSteepOrWetNeighbor = (
   readonly steep: boolean;
   readonly nearWater: boolean;
   readonly edgeClamp: boolean;
+  readonly cavityAo: number;
 } => {
   let steep = false;
   let nearWater = false;
   let edgeClamp = false;
+  let tallerNeighbors = 0;
   for (const [dx, dz] of NEIGHBOR_8) {
     const [nx, nz] = [lx + dx, lz + dz];
     const orth = dx === 0 || dz === 0;
@@ -87,6 +94,7 @@ const hasSteepOrWetNeighbor = (
       nx,
       nz,
     );
+    if (nh > h + 0.25) tallerNeighbors += orth ? 1 : 0.5;
     if (orth && nh > -1e5 && Math.abs(nh - h) >= 4) steep = true;
     if (wet) {
       edgeClamp = true;
@@ -100,7 +108,8 @@ const hasSteepOrWetNeighbor = (
       if (product.heightfield.roadMask[gIdx]! >= 0.12) edgeClamp = true;
     }
   }
-  return { steep, nearWater, edgeClamp };
+  const cavityAo = Math.max(0.65, 1 - tallerNeighbors * 0.065);
+  return { steep, nearWater, edgeClamp, cavityAo };
 };
 
 const nearAnyExclusion = (
@@ -196,7 +205,7 @@ const emitColumnFlora = (ctx: ChunkFloraCtx, lx: number, lz: number): void => {
   if (!canEmitFloraColumn(ctx, cellIdx, wx, wz, h)) return;
   const lu = allowedFloraLandUse(ctx.landUse, wx, wz, stepM);
   if (lu === null) return;
-  const { steep, nearWater, edgeClamp } = hasSteepOrWetNeighbor(
+  const { steep, nearWater, edgeClamp, cavityAo } = hasSteepOrWetNeighbor(
     ctx.product,
     scratch,
     n,
@@ -222,6 +231,7 @@ const emitColumnFlora = (ctx: ChunkFloraCtx, lx: number, lz: number): void => {
   );
   if (!profile?.density) return;
   const [sr, sg, sb] = sourceTable(ctx.product).albedo[scratch.slots[cellIdx]!]!;
+  const groundOcc = cavityAo * sampleCanopyGroundOcclusion(wx, wz, ctx.treeCenters);
   emitFloraPlant(ctx.dst, {
     wx,
     h,
@@ -231,6 +241,7 @@ const emitColumnFlora = (ctx: ChunkFloraCtx, lx: number, lz: number): void => {
     profile,
     floraDensity: ctx.floraDensity,
     terrainLin: toLinear(srgb(sr / 255, sg / 255, sb / 255)),
+    groundOcc,
     patchLush: patchMeadow,
     patchClump,
     isYard,
