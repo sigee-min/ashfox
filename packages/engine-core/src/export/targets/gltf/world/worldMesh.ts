@@ -36,6 +36,7 @@ import {
   type LeafBlockMeshBuffer,
 } from './worldLeafBlocks';
 import { bakeLightField, sampleQuadLightBake, type LightBakeField } from './worldLightBake';
+import type { VoxelGiBrick } from '../../../../../../library/sdk/spec/voxelGi';
 import { blockLightReaches, blockOwnerRadius } from './worldBlockLight';
 import { fillDownsampledColumnScratch, type RegionDownsample } from './worldPyramid';
 import { emitChunkSubVoxels } from './worldSubVoxel';
@@ -75,6 +76,7 @@ export interface VoxelRegionMesh {
   readonly leaves: LeafBlockMeshBuffer | null;
   readonly overhangColliders: readonly OverhangColliderBox[];
   readonly skyExposureSampler?: PointExposureSampler;
+  readonly giBrick?: VoxelGiBrick;
 }
 
 const REGION_LEAVES = new WeakMap<
@@ -428,6 +430,7 @@ const emitFineVolumeMesh = (
     trimCount,
     leaves: emitWorldLeafBlocks(product, vol, leafEntry?.lv, leafEntry?.factor ?? 1, light),
     skyExposureSampler: pointSkyExposureSampler(vol, skyExposure),
+    ...(light ? { giBrick: light.giBrick } : {}),
   };
 };
 

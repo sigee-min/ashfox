@@ -36,6 +36,7 @@ const WORLD_CHUNK_FILES = {
   height: '.height.bin',
   nav: '.nav.bin',
   sub: '.sub.bin',
+  gi: '.gi.bin',
   meta: '.meta.json',
 } as const;
 

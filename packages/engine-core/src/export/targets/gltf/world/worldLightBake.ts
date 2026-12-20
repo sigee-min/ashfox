@@ -343,13 +343,19 @@ const bakeChunkGiBrick = (
   } = {},
 ): VoxelGiBrick => {
   const meta = extractChunkGiMeta(vol);
-  const brick = createVoxelGiBrick(
+  const base = createVoxelGiBrick(
     meta.cx,
     Math.floor(vol.minY / Math.max(1e-6, VOXEL_GI_BRICK_CORE * vol.stepY)),
     meta.cz,
     meta.cellScaleM,
     options.staticBounceExcluded ?? true,
   );
+  const brick: VoxelGiBrick = {
+    ...base,
+    boundsMin: meta.boundsMin,
+    boundsMax: meta.boundsMax,
+    valid: meta.valid,
+  };
   const table = sourceTable(product);
   const lut = layerAlbedo(product);
   const emMap = sampleLayerEmission(table);

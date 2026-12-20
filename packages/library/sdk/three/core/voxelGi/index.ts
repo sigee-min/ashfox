@@ -7,6 +7,20 @@
  */
 
 import * as THREE from 'three';
+import {
+  VOXEL_GI_ATLAS_COLS,
+  VOXEL_GI_ATLAS_HEIGHT,
+  VOXEL_GI_ATLAS_ROWS,
+  VOXEL_GI_ATLAS_WIDTH,
+  VOXEL_GI_BRICK_STRIDE,
+  VOXEL_GI_CELL_COUNT,
+  VOXEL_GI_SLICE_HEIGHT,
+  VOXEL_GI_SLICE_WIDTH,
+  decodeVoxelGiPayload,
+  voxelGiBrickKey,
+  type VoxelGiPayloadBrick,
+} from '../../../spec/voxelGi';
+import { worldChunkFile } from '../../../spec/worldManifest';
 
 type VoxelGiQualityTier = 'balanced' | 'high' | 'ultra';
 
@@ -21,13 +35,13 @@ const TIER_LIMITS: Readonly<Record<VoxelGiQualityTier, VoxelGiTierLimits>> = Obj
   ultra: { iterations: 4, dirtyBricksPerFrame: 16 },
 });
 
-const BRICK_STRIDE = 10;
-const SLICE_W = BRICK_STRIDE * BRICK_STRIDE;
-const SLICE_H = BRICK_STRIDE;
-const ATLAS_COLS = 8;
-const ATLAS_ROWS = 8;
-const ATLAS_W = ATLAS_COLS * SLICE_W;
-const ATLAS_H = ATLAS_ROWS * SLICE_H;
+const BRICK_STRIDE = VOXEL_GI_BRICK_STRIDE;
+const SLICE_W = VOXEL_GI_SLICE_WIDTH;
+const SLICE_H = VOXEL_GI_SLICE_HEIGHT;
+const ATLAS_COLS = VOXEL_GI_ATLAS_COLS;
+const ATLAS_ROWS = VOXEL_GI_ATLAS_ROWS;
+const ATLAS_W = VOXEL_GI_ATLAS_WIDTH;
+const ATLAS_H = VOXEL_GI_ATLAS_HEIGHT;
 const MAX_BRICKS = ATLAS_COLS * ATLAS_ROWS;
 
 const FULLSCREEN_VERT = /* glsl */ `
@@ -107,6 +121,11 @@ interface VoxelGiUploadBrick {
   readonly cx: number;
   readonly cy: number;
   readonly cz: number;
+  readonly cellScaleM?: number;
+  readonly boundsMin?: readonly [number, number, number];
+  readonly boundsMax?: readonly [number, number, number];
+  readonly valid?: boolean;
+  readonly staticBounceExcluded?: boolean;
   readonly opacity: Float32Array;
   readonly transmittance: Float32Array;
   readonly skyVisibility: Float32Array;
@@ -116,17 +135,28 @@ interface VoxelGiUploadBrick {
   readonly shB: Float32Array;
 }
 
+interface VoxelGiChunkDecodeRequest {
+  readonly cx: number;
+  readonly cz: number;
+  readonly giBinPath?: string;
+  readonly readBytes: (path: string) => Promise<Uint8Array | undefined>;
+}
+
 interface ThreeVoxelGiPass {
   readonly atlasWidth: number;
   readonly atlasHeight: number;
   readonly estimatedBytes: number;
   readonly activeBrickCount: () => number;
+  readonly getBrickSlot: (cx: number, cy: number, cz: number) => number | undefined;
   readonly getTextures: () => {
     readonly shR: THREE.Texture;
     readonly shG: THREE.Texture;
     readonly shB: THREE.Texture;
     readonly geomOpacity: THREE.DataTexture;
   };
+  readonly decodeChunk: (
+    request: VoxelGiChunkDecodeRequest,
+  ) => Promise<readonly VoxelGiPayloadBrick[]>;
   readonly uploadBrick: (brick: VoxelGiUploadBrick) => number;
   readonly evictBrick: (cx: number, cy: number, cz: number) => boolean;
   readonly propagate: () => void;
@@ -135,8 +165,61 @@ interface ThreeVoxelGiPass {
   readonly dispose: () => void;
 }
 
-const brickKey = (cx: number, cy: number, cz: number): string =>
-  `${Math.trunc(cx)}:${Math.trunc(cy)}:${Math.trunc(cz)}`;
+const isFiniteBuf = (arr: Float32Array): boolean => {
+  for (let i = 0; i < arr.length; i += 1) {
+    if (!Number.isFinite(arr[i]!)) return false;
+  }
+  return true;
+};
+
+const assertUploadBrick = (brick: VoxelGiUploadBrick): void => {
+  if (!Number.isInteger(brick.cx) || !Number.isInteger(brick.cy) || !Number.isInteger(brick.cz)) {
+    throw new RangeError('Voxel GI brick coordinates must be integers');
+  }
+  if (brick.valid === false) {
+    throw new Error('Voxel GI brick marked invalid');
+  }
+  if (
+    brick.cellScaleM !== undefined &&
+    (!Number.isFinite(brick.cellScaleM) || brick.cellScaleM <= 0)
+  ) {
+    throw new RangeError('Voxel GI brick cellScaleM must be positive finite');
+  }
+  if (brick.boundsMin !== undefined || brick.boundsMax !== undefined) {
+    if (!brick.boundsMin || !brick.boundsMax) {
+      throw new Error('Voxel GI brick bounds must provide both boundsMin and boundsMax');
+    }
+    for (let i = 0; i < 3; i += 1) {
+      const lo = brick.boundsMin[i]!;
+      const hi = brick.boundsMax[i]!;
+      if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi < lo) {
+        throw new Error(`Voxel GI brick invalid bounds axis ${i}`);
+      }
+    }
+  }
+  if (
+    brick.opacity.length !== VOXEL_GI_CELL_COUNT ||
+    brick.transmittance.length !== VOXEL_GI_CELL_COUNT ||
+    brick.skyVisibility.length !== VOXEL_GI_CELL_COUNT ||
+    brick.albedo.length !== VOXEL_GI_CELL_COUNT * 3 ||
+    brick.shR.length !== VOXEL_GI_CELL_COUNT * 4 ||
+    brick.shG.length !== VOXEL_GI_CELL_COUNT * 4 ||
+    brick.shB.length !== VOXEL_GI_CELL_COUNT * 4
+  ) {
+    throw new RangeError('Voxel GI brick channel length mismatch');
+  }
+  if (
+    !isFiniteBuf(brick.opacity) ||
+    !isFiniteBuf(brick.transmittance) ||
+    !isFiniteBuf(brick.skyVisibility) ||
+    !isFiniteBuf(brick.albedo) ||
+    !isFiniteBuf(brick.shR) ||
+    !isFiniteBuf(brick.shG) ||
+    !isFiniteBuf(brick.shB)
+  ) {
+    throw new Error('Voxel GI brick contains non-finite values');
+  }
+};
 
 const makeHalfTarget = (): THREE.WebGLRenderTarget =>
   new THREE.WebGLRenderTarget(ATLAS_W, ATLAS_H, {
@@ -265,6 +348,7 @@ export const createThreeVoxelGiPass = (
   copyScene.add(new THREE.Mesh(quadGeo, copyMat));
 
   let activeIdx = 0;
+  let disposed = false;
 
   const copySeedToTarget = (src: THREE.Texture, dst: THREE.WebGLRenderTarget): void => {
     const prev = renderer.getRenderTarget();
@@ -339,6 +423,7 @@ export const createThreeVoxelGiPass = (
   };
 
   const propagate = (): void => {
+    if (disposed) return;
     const iters = TIER_LIMITS[tier].iterations;
     const prev = renderer.getRenderTarget();
     const prevAutoClear = renderer.autoClear;
@@ -389,14 +474,29 @@ export const createThreeVoxelGiPass = (
     atlasHeight: ATLAS_H,
     estimatedBytes,
     activeBrickCount: () => slots.size,
+    getBrickSlot: (cx, cy, cz) => slots.get(voxelGiBrickKey(cx, cy, cz)),
     getTextures: () => ({
       shR: shR[activeIdx]!.texture,
       shG: shG[activeIdx]!.texture,
       shB: shB[activeIdx]!.texture,
       geomOpacity: geomOpacityTex,
     }),
+    decodeChunk: async (request) => {
+      if (request.giBinPath === undefined) return [];
+      const expectedPath = worldChunkFile(request.cx, request.cz, 'gi');
+      if (request.giBinPath !== expectedPath) {
+        throw new Error(`Voxel GI payload path mismatch: ${request.giBinPath} != ${expectedPath}`);
+      }
+      const bytes = await request.readBytes(request.giBinPath);
+      if (!bytes || bytes.byteLength === 0) {
+        throw new Error(`Voxel GI payload missing for chunk (${request.cx}, ${request.cz})`);
+      }
+      return decodeVoxelGiPayload(bytes, { cx: request.cx, cz: request.cz });
+    },
     uploadBrick: (brick) => {
-      const key = brickKey(brick.cx, brick.cy, brick.cz);
+      if (disposed) return -1;
+      assertUploadBrick(brick);
+      const key = voxelGiBrickKey(brick.cx, brick.cy, brick.cz);
       let slot = slots.get(key);
       if (slot === undefined) {
         slot = freeSlots.pop();
@@ -407,7 +507,8 @@ export const createThreeVoxelGiPass = (
       return slot;
     },
     evictBrick: (cx, cy, cz) => {
-      const key = brickKey(cx, cy, cz);
+      if (disposed) return false;
+      const key = voxelGiBrickKey(cx, cy, cz);
       const slot = slots.get(key);
       if (slot === undefined) return false;
       slots.delete(key);
@@ -417,12 +518,15 @@ export const createThreeVoxelGiPass = (
     },
     propagate,
     setTier: (next) => {
+      if (disposed) return;
       tier = next;
     },
     warmup: () => {
       propagate();
     },
     dispose: () => {
+      if (disposed) return;
+      disposed = true;
       shR[0].dispose();
       shR[1].dispose();
       shG[0].dispose();
@@ -441,6 +545,7 @@ export const createThreeVoxelGiPass = (
       propMat.dispose();
       copyMat.dispose();
       slots.clear();
+      freeSlots.length = 0;
     },
   };
 };
