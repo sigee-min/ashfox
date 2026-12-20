@@ -31,10 +31,10 @@ const CANONICAL_STAGES: Readonly<Record<TimeStage, Omit<WorldTimeStageSpec, 'sta
   noon: {
     sunElevationDeg: 52,
     sunAzimuthDeg: 210,
-    skyColor: '#4880ca',
-    horizonColor: '#cfe4f7',
-    fogColor: '#cfe4f7',
-    fogDensity: 0.0012,
+    skyColor: '#3560a3',
+    horizonColor: '#d8e2ec',
+    fogColor: '#d8e2ec',
+    fogDensity: 0.0024,
     ambientRgb: [0.88, 0.91, 0.96],
   },
   golden_hour: {
@@ -49,11 +49,11 @@ const CANONICAL_STAGES: Readonly<Record<TimeStage, Omit<WorldTimeStageSpec, 'sta
   night: {
     sunElevationDeg: -16,
     sunAzimuthDeg: 315,
-    skyColor: '#060a16',
-    horizonColor: '#121b33',
-    fogColor: '#0c1324',
+    skyColor: '#0b0e14',
+    horizonColor: '#181d26',
+    fogColor: '#12161d',
     fogDensity: 0.0028,
-    ambientRgb: [0.09, 0.13, 0.23],
+    ambientRgb: [0.12, 0.13, 0.16],
   },
 };
 
@@ -85,18 +85,18 @@ const URBAN_STAGE_OVERRIDES: Readonly<
   >
 > = {
   noon: {
-    skyColor: '#4c84cc',
-    horizonColor: '#c4daf0',
-    fogColor: '#bed3e8',
-    fogDensity: 0.0022,
+    skyColor: '#3560a3',
+    horizonColor: '#d2dce6',
+    fogColor: '#ced8e2',
+    fogDensity: 0.0028,
     ambientRgb: [0.88, 0.91, 0.96],
   },
   night: {
-    skyColor: '#050914',
-    horizonColor: '#111a33',
-    fogColor: '#0c1326',
+    skyColor: '#0b0e14',
+    horizonColor: '#181d26',
+    fogColor: '#12161d',
     fogDensity: 0.0034,
-    ambientRgb: [0.09, 0.13, 0.24],
+    ambientRgb: [0.12, 0.13, 0.16],
   },
 };
 

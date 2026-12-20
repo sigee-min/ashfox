@@ -3,30 +3,43 @@ ashfox 1
 // clouds, exposure, grade tint, block light and anchor stage). A world picks one with
 // `look { preset = <id>; }`; the bare id `golden_hour` selects design GoldenHour.
 module presets {
-  // Default look: warm noon sun over neutral sky bounce.
+  // Default look: cool neutral daylight with white solar halo and clear neutral bounce.
+  // Override example (per world or in a custom look module):
+  //   look {
+  //     preset = sunlit_voxel;
+  //     sun_elevation = 28deg;
+  //     sun_azimuth = 215deg;
+  //     fog_color = #d2dae2;
+  //     fog_density = 0.0018;
+  //     fog { height_falloff = 0.012; }
+  //     clouds { altitude = 200; coverage = 0.55; }
+  //     weather { rain = 0.0; wetness = 0.0; puddle_level = 0.0; ripple_rate = 0.0; }
+  //   }
+  // For a deliberately warm scene, select `preset = golden_hour;` or declare a custom
+  // `design WarmStudio : look_preset { sun_halo = #ffd694; sun_key_r = 1.08; ... }`.
   export design SunlitVoxel : look_preset {
     implicit = true;
-    zenith = #3f78c8;
-    horizon = #cfe4f7;
-    sun_halo = #fff0c8;
-    horizon_glow = 0.12;
-    alpenglow = 0.25;
-    mie_halo = 0.34;
-    sun_key_r = 1.12;
-    sun_key_g = 1.02;
-    sun_key_b = 0.86;
+    zenith = #3560a3;
+    horizon = #d8e2ec;
+    sun_halo = #ffffff;
+    horizon_glow = 0.08;
+    alpenglow = 0.04;
+    mie_halo = 0.36;
+    sun_key_r = 1;
+    sun_key_g = 1.01;
+    sun_key_b = 1.04;
     sun_elevation = 48deg;
     sun_azimuth = 210deg;
-    sky_bounce_r = 0.4;
+    sky_bounce_r = 0.36;
     sky_bounce_g = 0.4;
-    sky_bounce_b = 0.4;
-    ground_bounce = #7a8a52;
-    ambient_r = 0.86;
-    ambient_g = 0.9;
-    ambient_b = 0.98;
-    fog_color = #cfe4f7;
-    fog_density = 0.0012;
-    fog_warm_mix = 0.02;
+    sky_bounce_b = 0.46;
+    ground_bounce = #7d8078;
+    ambient_r = 0.88;
+    ambient_g = 0.91;
+    ambient_b = 0.96;
+    fog_color = #d8e2ec;
+    fog_density = 0.0024;
+    fog_warm_mix = 0;
     fog_height_falloff = 0.01;
     cloud_altitude = 220;
     cloud_coverage = 0.32;
@@ -34,7 +47,7 @@ module presets {
     grade_warm = #ffffff;
     grade_cool = #ffffff;
     block_light = #ffc27a;
-    night_emissive_gain = 0.8;
+    night_emissive_gain = 1.1;
     anchor_stage = noon;
   }
 

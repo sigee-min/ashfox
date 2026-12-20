@@ -798,7 +798,7 @@ reflectedLight.indirectSpecular *= ashfoxSkyAtten;
     float ashfoxFragDist = length(ashfoxRay);
     if (ashfoxFragDist > 0.05) {
       vec3 ashfoxRayDir = ashfoxRay / ashfoxFragDist;
-      float ashfoxAirExtSigma = max(uAerialFogDensity, 0.001) * 2.2 + uAshfoxRainIntensity * 0.018;
+      float ashfoxAirExtSigma = max(uAerialFogDensity, 0.0);
       vec3 ashfoxWarmHaze = vec3(0.0);
       for (int i = 0; i < NUM_POINT_LIGHTS; i++) {
         vec3 toL = pointLights[i].position;
@@ -825,7 +825,9 @@ reflectedLight.indirectSpecular *= ashfoxSkyAtten;
         ashfoxWarmHaze += pointLights[i].color * (scat * vis * ext * ashfoxHazeSigma * 0.095);
       }
       // Keep warm point-light haze separate from cool night skylight and roll off softly in HDR.
-      vec3 ashfoxCoolSub = uAshfoxLampHazeCoolTint * (1.0 - exp(-ashfoxFragDist * ashfoxAirExtSigma)) * 0.04;
+      float ashfoxCoolLuma = dot(uAshfoxLampHazeCoolTint, vec3(0.2126, 0.7152, 0.0722));
+      vec3 ashfoxRainTint = mix(uAshfoxLampHazeCoolTint, vec3(ashfoxCoolLuma), clamp(uAshfoxRainIntensity, 0.0, 1.0) * 0.88);
+      vec3 ashfoxCoolSub = ashfoxRainTint * (1.0 - exp(-ashfoxFragDist * ashfoxAirExtSigma)) * 0.025;
       vec3 ashfoxCapped = ashfoxWarmHaze / (vec3(1.0) + ashfoxWarmHaze / max(ashfoxHdrCap, 0.001));
       gl_FragColor.rgb += ashfoxCapped + ashfoxCoolSub * (1.0 - clamp(dot(ashfoxCapped, vec3(0.2126, 0.7152, 0.0722)) * 2.0, 0.0, 1.0));
     }

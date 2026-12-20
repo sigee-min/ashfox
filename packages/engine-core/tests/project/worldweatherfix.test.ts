@@ -228,6 +228,27 @@ world weather_fix {
           remount.dispose(); rt.dispose();
         }
 
+        // 2e. Live atmosphere + weather transition agrees on fog/wet reflections & recovers on clear.
+        {
+          const scene = new THREE.Scene();
+          const rt = createAshfoxRuntime({ scene, loader, renderer });
+          const world = await rt.loadWorld('atmo_rain', { manifest: mkManifest(), enableAtmosphere: true, streamSidecars: false });
+          world.setWeather('clear'); world.update(1, cam);
+          const dryFog = (scene.fog as THREE.FogExp2).density;
+          const dryEnv = world.atmosphere!.getWaterEnv().rainIntensity;
+          world.setWeather('rain'); world.update(2, cam);
+          const rainFog = (scene.fog as THREE.FogExp2).density;
+          const rainEnv = world.atmosphere!.getWaterEnv().rainIntensity;
+          ok(rainFog > dryFog * 3 && rainEnv > dryEnv && world.atmosphere!.getWaterEnv().aerial!.uAerialFogDensity.value === rainFog, 'single rain fog');
+          world.setWeather('clear'); world.update(3, cam);
+          const clearingEnv = world.atmosphere!.getWaterEnv().rainIntensity;
+          ok(Math.abs((scene.fog as THREE.FogExp2).density - dryFog) < 1e-6, 'fog recovered on clear');
+          ok(clearingEnv < rainEnv, 'water env rain decaying on clear');
+          world.update(30, cam);
+          ok(Math.abs(world.atmosphere!.getWaterEnv().rainIntensity - dryEnv) < 1e-3, 'water env rain recovered');
+          world.dispose(); rt.dispose();
+        }
+
         eq(renderer.info.memory.textures - baseTex, 0, 'zero leaked GPU textures');
         eq(renderer.info.memory.geometries - baseGeo, 0, 'zero leaked GPU geometries');
         return { ok: true, glErr: gl.getError() };

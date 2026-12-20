@@ -1,5 +1,13 @@
 import assert from 'node:assert/strict';
 import { GOLDEN, NIGHT, NOON, baseAtmosphere, testCamera } from '../support/worldatmo';
+import { repoSource } from '../support/look';
+import { resolveLook } from '../../src/compiler/look/resolve';
+import { deriveTimeStages } from '../../src/compiler/world/atmoLook';
+import { atmosphereFromLook } from '../../../../packages/library/sdk/spec/lookAtmosphere';
+import {
+  computeWorldStageParams,
+  resolveWorldAtmoStage,
+} from '../../../../packages/library/sdk/three/core/worldAtmoMath';
 import { runBrowserModule } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
 
@@ -15,6 +23,18 @@ interface LookProbe {
 // Real Chrome WebGL2: look-driven sun, real GPU PMREM IBL readback (no prototype patches),
 // exposure tracking, and golden_hour -> noon anchor switch.
 const runWorldLookIblWebgl = async (): Promise<void> => {
+  const defaultLook = resolveLook(
+    {
+      preset: { kind: 'std' },
+      span: { start: { offset: 0, line: 1, column: 1 }, end: { offset: 0, line: 1, column: 1 } },
+    },
+    'world.ashfox',
+    repoSource(),
+  ).look;
+  const defaultStages = deriveTimeStages(defaultLook);
+  const defaultNoon = defaultStages.find((s) => s.stage === 'noon')!;
+  const defaultNight = defaultStages.find((s) => s.stage === 'night')!;
+  const defaultAtmo = atmosphereFromLook(defaultLook);
   const result = await runBrowserModule<
     {
       readonly sunlit: LookProbe;
@@ -24,6 +44,25 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
       readonly goldenSkySunB: number;
       readonly noonSkySunB: number;
       readonly switchExposure: number;
+      readonly rainCycle: {
+        readonly noon: readonly {
+          readonly w: number;
+          readonly fog: number;
+          readonly aerialFog: number;
+          readonly cloudChroma: number;
+          readonly horizonChroma: number;
+          readonly sunMax: number;
+        }[];
+        readonly night: readonly {
+          readonly w: number;
+          readonly fog: number;
+          readonly aerialFog: number;
+          readonly cloudChroma: number;
+          readonly horizonChroma: number;
+          readonly sunMax: number;
+        }[];
+        readonly dryRecovered: boolean;
+      };
       readonly glErr: number;
     },
     unknown
@@ -83,9 +122,33 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
         return out;
       };
       try {
-        const sunlit = runLook(p.sunlit, p.NOON, p.cams[0]);
+        const sunlit = runLook(p.sunlit, p.defaultNoon, p.cams[0]);
         const overcast = runLook(p.overcast, p.NOON, p.cams[1]);
         const golden = runLook(p.golden, p.GOLDEN, p.cams[2]);
+        // Exercise dry -> overcast -> heavy rain -> dry at noon and night on implicit default look.
+        const measureRainCycle = (stage: any) => {
+          const s = new THREE.Scene(), r = new THREE.Group();
+          r.userData.worldMeta = { size: 256, worldState: { defaultStage: p.defaultNoon.stage, timeStages: [p.defaultNoon, p.defaultNight] }, atmosphere: p.sunlit, cameraSpawn: p.cams[0] };
+          const a = createAshfoxWorldAtmosphere(s, renderer), cam = new THREE.PerspectiveCamera(48, 1, 0.25, 600);
+          a.attach(r, cam); a.setEnabled(true); cam.position.set(0, 4, 0);
+          const sampleSky = (tx: number, ty: number, tz: number) => {
+            cam.lookAt(tx, ty, tz); cam.updateMatrixWorld(true); a.updateStill(cam); renderer.render(s, cam);
+            const px = new Uint8Array(1024); gl.readPixels(0, 0, 16, 16, gl.RGBA, gl.UNSIGNED_BYTE, px);
+            const c = 544, r0 = px[c]!, g0 = px[c + 1]!, b0 = px[c + 2]!;
+            return { chroma: Math.max(r0, g0, b0) - Math.min(r0, g0, b0), max: Math.max(r0, g0, b0) };
+          };
+          const seq = [1, 1.25, 1.8, 1].map((w) => {
+            const rain = w > 1 ? Math.min(1, (w - 1) / 0.8) : 0;
+            a.setStage(stage, { weatherMultiplier: w, bake: true });
+            a.setWetness({ rainIntensity: rain, surfaceWetness: rain });
+            const sd = a.getSunDirection(), upper = sampleSky(0, 40, -60), horiz = sampleSky(0, 6, -60), env = a.getWaterEnv();
+            return { w, fog: (s.fog as THREE.FogExp2).density, aerialFog: env.aerial?.uAerialFogDensity.value ?? -1, cloudChroma: upper.chroma, horizonChroma: horiz.chroma, sunMax: sampleSky(sd.x * 60, Math.max(10, sd.y * 60), sd.z * 60).max };
+          });
+          a.dispose();
+          return seq;
+        };
+        const rainNoon = measureRainCycle(p.defaultNoon), rainNight = measureRainCycle(p.defaultNight);
+        const dryRecovered = Math.abs(rainNoon[0]!.fog - rainNoon[3]!.fog) < 1e-6 && Math.abs(rainNight[0]!.fog - rainNight[3]!.fog) < 1e-6 && rainNoon[0]!.cloudChroma === rainNoon[3]!.cloudChroma && rainNight[0]!.cloudChroma === rainNight[3]!.cloudChroma;
         renderer.toneMappingExposure = 1;
         const switchScene = new THREE.Scene();
         const switchRoot = new THREE.Group();
@@ -105,7 +168,9 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
         switchAtmo.dispose();
         return {
           sunlit, overcast, golden, detachRestoredExposure,
-          goldenSkySunB, noonSkySunB, switchExposure, glErr: gl.getError(),
+          goldenSkySunB, noonSkySunB, switchExposure,
+          rainCycle: { noon: rainNoon, night: rainNight, dryRecovered },
+          glErr: gl.getError(),
         };
       } finally {
         renderer.dispose();
@@ -115,9 +180,11 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
   `,
     {
       NOON,
+      defaultNoon,
+      defaultNight,
       GOLDEN,
       NIGHT,
-      sunlit: baseAtmosphere(),
+      sunlit: defaultAtmo,
       overcast: baseAtmosphere({
         preset: 'overcast_moody',
         sunKeyRgb: [0.72, 0.74, 0.78],
@@ -146,6 +213,7 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
   assert.equal(result.detachRestoredExposure, true);
   assert.ok(result.sunlit.envPresent && result.overcast.envPresent && result.golden.envPresent);
   assert.ok(result.sunlit.sunIntensity > result.overcast.sunIntensity);
+  assert.ok(result.sunlit.sunColor[2]! >= result.sunlit.sunColor[0]!, 'neutral cool default sun');
   assert.ok(result.golden.sunColor[0]! > result.golden.sunColor[2]! * 1.4);
   assert.ok(result.overcast.sunColor[2]! >= result.overcast.sunColor[0]!);
   assert.ok(Math.abs(result.overcast.exposure - 2 ** 0.3) < 1e-6);
@@ -154,7 +222,50 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
   assert.ok(result.golden.iblWarmth > result.sunlit.iblWarmth * 1.15);
   assert.ok(result.goldenSkySunB < 0.5 && result.noonSkySunB > 0.7);
   assert.ok(Math.abs(result.switchExposure - 2 ** -0.5) < 1e-6);
-  console.log('worldlookibl: real WebGL2 sun, GPU PMREM IBL readback & exposure verified');
+  // N2: dry -> overcast -> heavy rain -> dry at noon and night; single extinction & contrast curve.
+  const { noon, night, dryRecovered } = result.rainCycle;
+  assert.equal(dryRecovered, true, 'rain cycle recovers identically on dry');
+  for (const [label, seq] of [
+    ['noon', noon],
+    ['night', night],
+  ] as const) {
+    for (const s of seq) assert.equal(s.fog, s.aerialFog, `${label} single fog density w=${s.w}`);
+    assert.ok(
+      seq[2]!.cloudChroma <= seq[0]!.cloudChroma,
+      `${label} overcast clouds stay low chroma`,
+    );
+    assert.ok(
+      seq[2]!.horizonChroma <= seq[0]!.horizonChroma,
+      `${label} rain horizon stays low chroma`,
+    );
+    const dRho = seq[2]!.fog - seq[0]!.fog;
+    const c = [5, 15, 30, 60].map((d) => Math.exp(-dRho * d));
+    assert.ok(
+      c[0]! > 0.8 && c[1]! > 0.35 && c[2]! < 0.6 && c[3]! < 0.35,
+      `${label} contrast=${c.map((v) => v.toFixed(2)).join('/')}`,
+    );
+  }
+  assert.ok(noon[2]!.sunMax <= noon[0]!.sunMax, 'heavy rain bounds solar clipping');
+  // Explicit zero density and stage precedence survive heavy rain.
+  const zeroStage = resolveWorldAtmoStage(
+    { defaultStage: 'noon', timeStages: [{ ...defaultNoon, fogDensity: 0 }] },
+    'noon',
+    undefined,
+    defaultAtmo,
+  );
+  assert.equal(computeWorldStageParams(zeroStage, 1.8, false).fogDensity, 0, 'zero fog preserved');
+  const stageOver = resolveWorldAtmoStage(
+    {
+      defaultStage: 'noon',
+      timeStages: [{ ...defaultNoon, skyColor: '#112233', fogDensity: 0.005 }],
+    },
+    'noon',
+    undefined,
+    defaultAtmo,
+  );
+  assert.equal(stageOver.skyColor, '#112233', 'explicit stage sky precedence');
+  assert.equal(stageOver.fogDensity, 0.005, 'explicit stage fog precedence');
+  console.log('worldlookibl: real WebGL2 sun, GPU PMREM IBL, rain cycle & zero-fog verified');
 };
 
 registerTest(runWorldLookIblWebgl());

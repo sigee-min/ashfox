@@ -84,10 +84,17 @@ export function blendRainMistInto(
   minLuma: number,
   tinted: boolean,
 ): void {
-  const luma = Math.max(minLuma, rgbLuma(target.x, target.y, target.z));
-  target.x = lerpNum(target.x, luma, mistMix);
-  target.y = lerpNum(target.y, tinted ? luma * 1.01 : luma, mistMix);
-  target.z = lerpNum(target.z, tinted ? luma * 1.03 : luma, mistMix);
+  // Keep overcast rain mist neutral storm gray: moody graphite at night, non-milky slate by day.
+  const raw = rgbLuma(target.x, target.y, target.z);
+  const targetLuma =
+    tinted && minLuma < 0.05
+      ? Math.max(minLuma, 0.022, raw)
+      : tinted && minLuma > 0.1
+        ? Math.min(Math.max(0.28, raw), 0.34)
+        : Math.max(minLuma, raw);
+  target.x = lerpNum(target.x, targetLuma, mistMix);
+  target.y = lerpNum(target.y, targetLuma, mistMix);
+  target.z = lerpNum(target.z, targetLuma, mistMix);
 }
 
 function lerpNum(a: number, b: number, t: number): number {
@@ -221,7 +228,7 @@ export function computeWorldSunParams(
         ? Math.max(20, stage.sunElevationDeg)
         : stage.sunElevationDeg
       : Math.max(22, -stage.sunElevationDeg + 10);
-  const warmth = 1 - clamp01((lightEl - 12) / 42);
+  const warmth = 1 - clamp01((lightEl - 4) / 28);
   const [kr, kg, kb] = stage.sunKeyRgb ?? tuning.defaultSunKeyRgb;
   const keyMax = Math.max(kr, kg, kb, 1e-4);
   const lookSunHex = toHexColor(
@@ -284,15 +291,29 @@ export function computeWorldStageParams(
   const fogDensityScale = !urbanStageLighting ? 1 : isNight ? 1.18 : 1.08;
   const [sbr, sbg, sbb] = resolved.skyBounceRgb;
   const sbMax = Math.max(sbr, sbg, sbb, 1e-4);
+  const sbR = sbr / sbMax;
+  const sbG = sbg / sbMax;
+  const sbB = sbb / sbMax;
+  const sbLuma = rgbLuma(sbR, sbG, sbB);
+  const bounceDesat = rainHaze * 0.72;
+  const sunScale = lerpNum(1, 0.52, rainHaze * sun.daylight);
+  const rainSun: ComputedWorldSunParams =
+    rainHaze > 0
+      ? {
+          ...sun,
+          sunIntensity: sun.sunIntensity * sunScale,
+          stageLightScale: clamp01(sun.stageLightScale * sunScale),
+        }
+      : sun;
   return {
-    sun,
+    sun: rainSun,
     nightness,
     horizonDaylight,
     rainHaze,
     fogDensity:
       computeWorldFogDensity(0, resolved.fogDensity, weatherMult) *
       fogDensityScale *
-      (1 + rainHaze * 0.55),
+      (1 + rainHaze * 7),
     hemiIntensity:
       sun.hemiIntensity *
       (isNight
@@ -300,17 +321,25 @@ export function computeWorldStageParams(
           tuning.nightFillRatio *
           NIGHT_HEMI_CONTRAST_SCALE
         : (1 + tuning.hemiDayBoost * sun.daylight + tuning.twilightHemiBoost * nightness) *
-          lerpNum(1, DAY_HEMI_CONTRAST_SCALE, sun.daylight)),
+          lerpNum(1, DAY_HEMI_CONTRAST_SCALE, sun.daylight) *
+          lerpNum(1, 1.08, rainHaze * sun.daylight)),
     environmentIntensity:
       WORLD_SCENE_ENV_BASE *
       (0.75 + 0.25 * sun.bounceScale) *
       (1 + tuning.twilightEnvBoost * (isNight ? 0 : nightness)) *
-      sun.stageLightScale,
-    skySunScale: tuning.skyNightSunScale + (1 - tuning.skyNightSunScale) * sun.daylight,
+      sun.stageLightScale *
+      lerpNum(1, 0.78, rainHaze),
+    skySunScale:
+      (tuning.skyNightSunScale + (1 - tuning.skyNightSunScale) * sun.daylight) *
+      lerpNum(1, 0.65, rainHaze),
     groundBounceMix: 0.35 * (0.25 + 0.75 * sun.daylight),
-    gradeHorizonMix: horizonDaylight * 0.58,
-    gradeMieMix: 0.35 + horizonDaylight * 0.2,
-    skyBounceNorm: [sbr / sbMax, sbg / sbMax, sbb / sbMax] as const,
+    gradeHorizonMix: horizonDaylight * 0.58 * (1 - rainHaze * 0.65),
+    gradeMieMix: 0.35 + horizonDaylight * 0.2 * (1 - rainHaze * 0.65),
+    skyBounceNorm: [
+      lerpNum(sbR, sbLuma, bounceDesat),
+      lerpNum(sbG, sbLuma, bounceDesat),
+      lerpNum(sbB, sbLuma, bounceDesat),
+    ] as const,
   };
 }
 
