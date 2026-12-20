@@ -119,6 +119,7 @@ export class PostScreenLightingPass {
         uFramePhase: { value: 0 },
         uLightDirView: { value: this.lightDirTmp },
         uAshfoxGiReady: { value: 0 },
+        uAshfoxGiRadianceDecode: { value: 1 },
         uAshfoxGiPacked: { value: this.fallbackTex },
         uAshfoxGiAtlasSize: { value: this.giAtlasSizeTmp },
         uAshfoxGiGrid: { value: this.giGridTmp },
@@ -210,6 +211,8 @@ export class PostScreenLightingPass {
     const gi = producers && !producers.isDisposed() ? producers.giUniforms : undefined;
     if (gi && gi.uAshfoxGiReady.value > 0.5 && gi.uAshfoxGiPacked.value) {
       tu.uAshfoxGiReady!.value = 1;
+      const decode = gi.uAshfoxGiRadianceDecode.value;
+      tu.uAshfoxGiRadianceDecode!.value = Number.isFinite(decode) && decode > 0 ? decode : 1;
       tu.uAshfoxGiPacked!.value = gi.uAshfoxGiPacked.value;
       this.giAtlasSizeTmp.copy(gi.uAshfoxGiAtlasSize.value);
       this.giGridTmp.copy(gi.uAshfoxGiGrid.value);
@@ -218,6 +221,7 @@ export class PostScreenLightingPass {
       tu.uAshfoxGiBrickKeys!.value = gi.uAshfoxGiBrickKeys.value;
     } else {
       tu.uAshfoxGiReady!.value = 0;
+      tu.uAshfoxGiRadianceDecode!.value = 1;
       tu.uAshfoxGiPacked!.value = this.fallbackTex;
       this.giOriginTmp.set(0, 0, 0, 0);
       tu.uAshfoxGiBrickKeys!.value = EMPTY_BRICK_KEYS;

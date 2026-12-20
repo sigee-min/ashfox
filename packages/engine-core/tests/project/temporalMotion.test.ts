@@ -3,15 +3,14 @@ import path from 'node:path';
 import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
 
-// Rigid mesh velocity is covered by worldpostfx.test.ts (velRes).
 const BROWSER_MOTION = `
 import * as THREE from 'three';
 import { AshfoxPostGraph } from '../../../library/sdk/three/adapters/v185';
+import { VOXEL_GI_MAX_RADIANCE } from '../../../library/sdk/spec/voxelGi';
 ${THREE_TEST_PRELUDE}
 export async function run() {
   const W = 96, H = 64, r = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
-  r.setSize(W, H); r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.NoToneMapping;
-  failOnShaderError(r);
+  r.setSize(W, H); r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.NoToneMapping; failOnShaderError(r);
   const gl = r.getContext(), errs: string[] = [], gErr = (t: string) => { const e = gl.getError(); if (e) errs.push(t + ':' + e); };
   const px = (x: number, y: number) => { const p = new Uint8Array(4); gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, p); return [...p]; };
   const grab = () => { const b = new Uint8Array(W * H * 4); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, b); return b; };
@@ -66,24 +65,25 @@ export async function run() {
   const giOpts = { ...ctOpts, exposureEv: 0.5, worldKey: 'gi' };
   graph.render(giSc, cam, { ...giOpts, cameraCut: true }); const bounceOn = px(44, 32);
   graph.render(giSc, cam, { ...giOpts, passes: { ...giOpts.passes, gtao: false }, cameraCut: true }); const bounceOff = px(44, 32);
-  gErr('end'); actor.skeleton.dispose(); iGeo.dispose(); iMat.dispose();
+  const mkT = (d: Uint8Array | Uint16Array, ty: THREE.TextureDataType) => { const t = new THREE.DataTexture(d, 4, 2, THREE.RGBAFormat, ty); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t; };
+  const [rv, av] = [2 / 255, 64 / 255], hv = THREE.DataUtils.toHalfFloat(rv * VOXEL_GI_MAX_RADIANCE), ha = THREE.DataUtils.toHalfFloat(av);
+  const r8D = new Uint8Array(32), hfD = new Uint16Array(32); for (let i = 0; i < 32; i += 4) { r8D.set([2, 2, 2, 64], i); hfD.set([hv, hv, hv, ha], i); }
+  const r8T = mkT(r8D, THREE.UnsignedByteType), hfT = mkT(hfD, THREE.HalfFloatType), noop = () => {};
+  const giU = { uAshfoxGiPacked: { value: r8T as THREE.Texture | null }, uAshfoxGiAtlasSize: { value: new THREE.Vector2(4, 2) }, uAshfoxGiReady: { value: 1 }, uAshfoxGiRadianceDecode: { value: VOXEL_GI_MAX_RADIANCE }, uAshfoxGiGrid: { value: new THREE.Vector4(2, 0, 4, 1) }, uAshfoxGiOrigin: { value: new THREE.Vector4(-4, -4, -4, 1) }, uAshfoxGiInvWorld: { value: new THREE.Matrix4() }, uAshfoxGiBrickKeys: { value: Array.from({ length: 64 }, (_, i) => new THREE.Vector4(0, 0, 0, i ? -1 : 0)) } };
+  const pr = { ids: ['gi'], giUniforms: giU, isDisposed: () => false, setTier: noop, onInvalidate: noop, onChunkCommit: noop, onChunkUnload: noop, bindWaterMaterials: noop, trackWaterMaterials: noop, setSsrHandoff: noop, syncGi: noop, syncSun: noop, dispose: noop } as never;
+  const giCap = (t: THREE.Texture | null, ready: number, dec: number) => { giU.uAshfoxGiPacked.value = t; giU.uAshfoxGiReady.value = ready; giU.uAshfoxGiRadianceDecode.value = dec; graph.render(giSc, cam, { ...giOpts, producers: pr, cameraCut: true }); return px(44, 32); };
+  const [giR8, giHf, giOff, giR8b] = [giCap(r8T, 1, VOXEL_GI_MAX_RADIANCE), giCap(hfT, 1, 1), giCap(null, 0, VOXEL_GI_MAX_RADIANCE), giCap(r8T, 1, VOXEL_GI_MAX_RADIANCE)];
+  gErr('end'); r8T.dispose(); hfT.dispose(); actor.skeleton.dispose(); iGeo.dispose(); iMat.dispose();
   for (const m of [floor, wall, pillar, actor, lodA, lodB, giWall, lamp]) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); }
   graph.dispose(); r.dispose();
   return [
-    ['webgl errors', errs.length === 0, errs],
-    ['equal-input determinism', detDiff === 0, detDiff],
-    ['static TAA stability', staticDiff < 2, staticDiff],
-    ['skinned velocity', velActor[0]! > 0 || velActor[1]! > 0, velActor],
-    ['disocclusion reactive', reactVac[0]! >= 200, reactVac],
-    ['no ghost trail', Math.abs(vacTaa[0]! - vacNoTaa[0]!) <= 8, [vacTaa, vacNoTaa]],
-    ['sky not rejected', reactSky[0] === 0, reactSky],
-    ['TAA/no-TAA actor parity', noTaaActor[0]! > 0 && taaActor[0]! > 0, [noTaaActor, taaActor]],
-    ['epoch reactive', reactEpoch[0]! >= 200, reactEpoch],
-    ['zero LOD1 realloc/recompile', allocDelta === 0 && progDelta === 0, [allocDelta, progDelta]],
-    ['instanced velocity', instMoved[0]! > 0 && instStill[0] === 0 && instStill[1] === 0, [instMoved, instStill]],
-    ['failed render reset', threw && resetsDelta >= 1 && reactFail[0]! >= 200, [threw, resetsDelta, reactFail]],
-    ['SSGI warm bounce', bounceOn[0]! > bounceOff[0]! && bounceOn[0]! > bounceOn[2]!, [bounceOn, bounceOff]],
-    ['contact shadow ordering', contactOn[0]! < contactOff[0]!, [contactOn, contactOff]],
+    ['webgl errors', errs.length === 0, errs], ['equal-input determinism', detDiff === 0, detDiff], ['static TAA stability', staticDiff < 2, staticDiff],
+    ['skinned velocity', velActor[0]! > 0 || velActor[1]! > 0, velActor], ['disocclusion reactive', reactVac[0]! >= 200, reactVac],
+    ['no ghost trail', Math.abs(vacTaa[0]! - vacNoTaa[0]!) <= 8, [vacTaa, vacNoTaa]], ['sky not rejected', reactSky[0] === 0, reactSky],
+    ['TAA/no-TAA actor parity', noTaaActor[0]! > 0 && taaActor[0]! > 0, [noTaaActor, taaActor]], ['epoch reactive', reactEpoch[0]! >= 200, reactEpoch],
+    ['zero LOD1 realloc/recompile', allocDelta === 0 && progDelta === 0, [allocDelta, progDelta]], ['instanced velocity', instMoved[0]! > 0 && instStill[0] === 0 && instStill[1] === 0, [instMoved, instStill]],
+    ['failed render reset', threw && resetsDelta >= 1 && reactFail[0]! >= 200, [threw, resetsDelta, reactFail]], ['SSGI warm bounce', bounceOn[0]! > bounceOff[0]! && bounceOn[0]! > bounceOn[2]!, [bounceOn, bounceOff]],
+    ['contact shadow ordering', contactOn[0]! < contactOff[0]!, [contactOn, contactOff]], ['GI RGBA8 decode parity', giR8[0]! > bounceOff[0]! && giR8[0]! < bounceOn[0]! - 4 && Math.abs(giR8[0]! - giHf[0]!) <= 2 && Math.abs(giR8[0]! - giR8b[0]!) <= 1 && giOff[0]! === bounceOn[0]!, [bounceOff, bounceOn, giR8, giHf, giR8b, giOff]],
   ];
 }
 `;
@@ -95,6 +95,6 @@ registerTest(
     path.resolve(__dirname, '../support'),
   ).then((checks) => {
     for (const [name, ok, detail] of checks) assert.ok(ok, `${name}: ${JSON.stringify(detail)}`);
-    console.log('temporalMotion: 14 motion/disocclusion/SSGI/contact/LOD1 checks verified');
+    console.log('temporalMotion: ' + checks.length + ' checks verified');
   }),
 );

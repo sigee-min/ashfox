@@ -56,6 +56,7 @@ uniform float uFramePhase;
 uniform vec4 uLightDirView;
 // Optional W1-C offscreen voxel GI irradiance (prevents double-counting indirect diffuse).
 uniform float uAshfoxGiReady;
+uniform float uAshfoxGiRadianceDecode;
 uniform highp sampler2D uAshfoxGiPacked;
 uniform vec2 uAshfoxGiAtlasSize;
 uniform vec4 uAshfoxGiGrid;
@@ -77,7 +78,8 @@ vec4 ashfoxSlFetchGiCell(float slot, vec3 cell, float stride, float cols) {
   if (tc.x < 0.0 || tc.x >= uAshfoxGiAtlasSize.x || tc.y < 0.0 || tc.y >= uAshfoxGiAtlasSize.y) {
     return vec4(0.0);
   }
-  return texture(uAshfoxGiPacked, (tc + vec2(0.5)) / max(uAshfoxGiAtlasSize, vec2(1.0)));
+  vec4 s = texture(uAshfoxGiPacked, (tc + vec2(0.5)) / max(uAshfoxGiAtlasSize, vec2(1.0)));
+  return vec4(s.rgb * uAshfoxGiRadianceDecode, s.a);
 }
 
 vec3 ashfoxSlSampleVoxelGi(vec3 viewPos, vec3 viewNorm) {
