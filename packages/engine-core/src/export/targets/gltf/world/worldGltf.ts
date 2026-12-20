@@ -30,6 +30,7 @@ import { subterraneanIndex } from './worldSubIndex';
 import { collectInstancedProps } from './worldScatterBatch';
 import { chunkStandingProps, getExactChunkScatters } from './worldTreeIndex';
 import { worldChunkFile } from '../../../../../../../packages/library/sdk/spec/worldManifest';
+import { encodeVoxelGiPayload } from '../../../../../../../packages/library/sdk/spec/voxelGi';
 import {
   ASUB_WIRE,
   readAsubSubData,
@@ -104,6 +105,8 @@ export interface WorldChunkArtifact {
   readonly navBinBytes: Uint8Array;
   readonly subBinPath?: string;
   readonly subBinBytes?: Uint8Array;
+  readonly giBinPath?: string;
+  readonly giBinBytes?: Uint8Array;
   readonly metaPath: string;
   readonly metaJson: string;
   readonly meta: WorldChunkMeta;
@@ -209,6 +212,11 @@ const buildSubMetaArtifact = (
   nav: ReturnType<typeof encodeChunkNavBin>,
 ): WorldChunkDraft => {
   const subPath = worldChunkFile(cx, cz, 'sub');
+  const giPath = worldChunkFile(cx, cz, 'gi');
+  const giBytes =
+    built.giBricks && built.giBricks.length > 0
+      ? encodeVoxelGiPayload(cx, cz, built.giBricks)
+      : undefined;
   const meta = collectChunkMeta(
     product,
     cx,
@@ -224,6 +232,7 @@ const buildSubMetaArtifact = (
     nav.navRes,
     colliders,
     subRaw ? { path: subPath, spanCount: subRaw.spanCount } : undefined,
+    giBytes ? { path: giPath, brickCount: built.giBricks!.length } : undefined,
   );
   return {
     cx,
@@ -235,6 +244,7 @@ const buildSubMetaArtifact = (
     navBinPath: worldChunkFile(cx, cz, 'nav'),
     navBinBytes: nav.bytes,
     ...(subRaw ? { subBinPath: subPath, subBinBytes: subRaw.bytes } : {}),
+    ...(giBytes ? { giBinPath: giPath, giBinBytes: giBytes } : {}),
     metaPath: worldChunkFile(cx, cz, 'meta'),
     metaJson: canonicalJsonString(meta),
     meta,

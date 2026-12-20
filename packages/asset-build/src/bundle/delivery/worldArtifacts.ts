@@ -20,6 +20,11 @@ const chunkArtifactPaths = (chunk: WorldManifestWire['chunks'][number]): string[
     if (chunk.subBinPath !== subPath) throw new Error('Invalid world subsurface path');
     paths.push(subPath);
   }
+  if ('giBinPath' in chunk) {
+    const giPath = worldChunkFile(chunk.cx, chunk.cz, 'gi');
+    if (chunk.giBinPath !== giPath) throw new Error('Invalid world GI path');
+    paths.push(giPath);
+  }
   return paths;
 };
 

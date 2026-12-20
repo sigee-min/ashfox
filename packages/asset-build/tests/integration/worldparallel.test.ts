@@ -18,6 +18,10 @@ import { resolveWorldWaterModule } from '../../../../packages/engine-core/src/co
 import assert from 'node:assert/strict';
 import { compileWorldBundleParallel } from '@ashfox/asset-build';
 import { compileWorld, parseWorldSource } from '@ashfox/engine-core';
+import { evaluateWorldAudit } from '@ashfox/engine-core/exports/world';
+import { worldDeliveryStrategy } from '../../src/bundle/delivery/world';
+import { hasWorldArtifacts } from '../../src/bundle/delivery/worldArtifacts';
+import { workspaceConfig } from './support/workspace';
 import {
   packWorldBuffer,
   unpackWorldFromBuffer,
@@ -157,6 +161,74 @@ const runTests = async (): Promise<void> => {
     useSharedArrayBuffer: true,
   });
   assertBundlesBitIdentical(smallSingle, smallAuto, '1-chunk fallback');
+
+  // GI sidecar delivery and manifest validation (independent of sub).
+  const gi0 = smallSingle.chunks[0]!;
+  const [giPath, giData, id] = [gi0.giBinPath!, gi0.giBinBytes!, smallProduct.id];
+  const sub = giPath.replace(/\.gi\.bin$/, '.sub.bin');
+  const deliver = async (patch: Partial<typeof gi0>, mode?: 'drop' | 'sub') => {
+    const src =
+      mode === 'sub' ? { ...gi0, subBinPath: sub, subBinBytes: new Uint8Array([1]) } : gi0;
+    const chunk =
+      mode === 'drop'
+        ? { ...src, giBinPath: undefined, giBinBytes: undefined }
+        : { ...src, ...patch };
+    const m = JSON.parse(smallSingle.manifestJson) as { chunks: Record<string, unknown>[] };
+    if (mode === 'drop') delete m.chunks[0]!.giBinPath;
+    else if ('giBinPath' in patch) m.chunks[0]!.giBinPath = patch.giBinPath;
+    if (mode === 'sub') m.chunks[0]!.subBinPath = sub;
+    const ctx = {
+      kind: 'world' as const,
+      entry: { packageName: 'w', entryName: id },
+      sourcePath: 'tiny_isle.ashfox',
+      declarations: { outputs: [], previews: [] },
+      config: workspaceConfig('gi', [] as string[]),
+      unit: parseWorldSource(SMALL_WORLD, 'tiny_isle.ashfox'),
+      world: smallProduct,
+      propModelSources: new Map<string, string>(),
+      audit: evaluateWorldAudit(smallProduct, smallSingle),
+      bundle: { ...smallSingle, chunks: [chunk], manifestJson: JSON.stringify(m) },
+    };
+    const out = await worldDeliveryStrategy.compileArtifacts({ name: id, format: 'glb' }, ctx, {
+      buildKey: 'gi',
+    });
+    return {
+      meta: worldDeliveryStrategy.buildMetadata(ctx),
+      m,
+      files: new Map(out.files.map((f) => [f.path, f.bytes])),
+    };
+  };
+  const [ok, okSub, none] = await Promise.all([
+    deliver({}),
+    deliver({}, 'sub'),
+    deliver({}, 'drop'),
+  ]);
+  const [miss, badF] = [new Map(ok.files), new Map(ok.files)];
+  miss.delete(giPath);
+  ok.m.chunks[0]!.giBinPath = '../x.gi.bin';
+  badF.set(`${id}.world.json`, Buffer.from(JSON.stringify(ok.m)));
+  const has = (r: typeof ok, f = r.files) => hasWorldArtifacts(r.meta, id, f);
+  assert.deepEqual(
+    [ok.files.get(giPath), okSub.files.get(giPath), none.files.has(giPath)],
+    [giData, giData, false],
+  );
+  assert.deepEqual(
+    [
+      has(ok),
+      has(okSub),
+      has(none),
+      has(ok, miss),
+      has(none, new Map(none.files).set(giPath, giData)),
+    ],
+    [true, true, true, false, false],
+  );
+  for (const b of [
+    { giBinBytes: undefined },
+    { giBinPath: undefined },
+    { giBinPath: '../x.gi.bin' },
+  ])
+    await assert.rejects(() => deliver(b));
+  assert.throws(() => has(ok, badF), /Invalid world GI path/);
 };
 
 runTests()

@@ -1,4 +1,11 @@
 import { clamp01 } from '@ashfox/internal-contracts';
+import {
+  CANOPY_FRINGE_SPEC,
+  blendVolumeNormal,
+  computeCanopyVolumeField,
+  shouldEmitFaceFringe,
+  type CanopyVolumeField,
+} from '../../../../../library/sdk/spec/voxelGi';
 import type { TextureAsset } from '../../../model/texture';
 import type { AshfoxBlockSettings } from '../../../settings/index';
 import type { SurfaceCatalog } from '../../surface/surfaceLookup';
@@ -68,6 +75,8 @@ interface FoliageEmitCtx {
   readonly hw: number;
   readonly hd: number;
   readonly originY: number;
+  readonly canopy: CanopyVolumeField;
+  readonly fringeEnabled: boolean;
   readonly store: BatchStore;
   readonly colors: number[];
   readonly shadeScratch: MutableFaceShadeInfo;
@@ -77,6 +86,80 @@ interface FoliageEmitCtx {
   readonly requests: { readonly layer: 'cutout'; readonly tileId: string }[];
   readonly seenTiles: Set<string>;
 }
+
+const patchLastQuadNormal = (
+  draft: ReturnType<BatchStore['get']>,
+  n: readonly [number, number, number],
+): void => {
+  const arr = draft.normals.subarray();
+  const base = arr.length - 12;
+  if (base < 0) return;
+  for (let i = 0; i < 4; i += 1) {
+    arr[base + i * 3] = n[0];
+    arr[base + i * 3 + 1] = n[1];
+    arr[base + i * 3 + 2] = n[2];
+  }
+};
+
+const emitFoliageFringe = (
+  ctx: FoliageEmitCtx,
+  draft: ReturnType<BatchStore['get']>,
+  x: number,
+  y: number,
+  z: number,
+  dir: (typeof DIRS6)[number],
+  n: readonly [number, number, number],
+  blendedN: readonly [number, number, number],
+  uv1: number[],
+): void => {
+  if (n[1] < 0) return;
+  const hash =
+    Math.abs(
+      Math.imul(x + 37, 73856093) ^ Math.imul(y + 11, 19349663) ^ Math.imul(z + 53, 83492791),
+    ) & 3;
+  if (hash !== 0) return;
+  const inset = CANOPY_FRINGE_SPEC.inset;
+  const reach = CANOPY_FRINGE_SPEC.reach;
+  const droop = CANOPY_FRINGE_SPEC.droop;
+  const corners = FACE_BASIS[dir].corners;
+  const sx = ctx.to[0] - ctx.from[0];
+  const sy = ctx.to[1] - ctx.from[1];
+  const sz = ctx.to[2] - ctx.from[2];
+  const c0x = ctx.from[0] + corners[6]! * sx;
+  const c0y = ctx.from[1] + corners[7]! * sy;
+  const c0z = ctx.from[2] + corners[8]! * sz;
+  const c1x = ctx.from[0] + corners[9]! * sx;
+  const c1y = ctx.from[1] + corners[10]! * sy;
+  const c1z = ctx.from[2] + corners[11]! * sz;
+  const p0x = c0x + (c1x - c0x) * inset;
+  const p0y = c0y + (c1y - c0y) * inset;
+  const p0z = c0z + (c1z - c0z) * inset;
+  const p1x = c1x + (c0x - c1x) * inset;
+  const p1y = c1y + (c0y - c1y) * inset;
+  const p1z = c1z + (c0z - c1z) * inset;
+  const ox = n[0] * reach;
+  const oy = n[1] * reach - droop;
+  const oz = n[2] * reach;
+  const baseVert = draft.positions.length / 3;
+  draft.positions.push3(p0x, p0y, p0z);
+  draft.positions.push3(p1x, p1y, p1z);
+  draft.positions.push3(p1x + ox, p1y + oy, p1z + oz);
+  draft.positions.push3(p0x + ox, p0y + oy, p0z + oz);
+  for (let i = 0; i < 4; i += 1) {
+    draft.normals.push3(blendedN[0], blendedN[1], blendedN[2]);
+    draft.colors.push3(ctx.colors[0]!, ctx.colors[1]!, ctx.colors[2]!);
+  }
+  draft.uvs.push2(0, 0);
+  draft.uvs.push2(1, 0);
+  draft.uvs.push2(1, 1);
+  draft.uvs.push2(0, 1);
+  draft.indices.pushQuadIndices(baseVert, false);
+  const h = Math.max(0.25, y + 1 + ctx.originY);
+  const sway = clamp01(h / 10) * 0.65;
+  const phase = (ctx.grid.seed & 0xfff) / 4096;
+  const hx = Math.round(h * 64) + phase;
+  uv1.push(hx, sway, hx, sway, hx, sway, hx, sway);
+};
 
 const emitFoliageCellFaces = (
   ctx: FoliageEmitCtx,
@@ -91,10 +174,21 @@ const emitFoliageCellFaces = (
   ctx.to[0] = x + 1 - ctx.hw;
   ctx.to[1] = y + 1;
   ctx.to[2] = z + 1 - ctx.hd;
+  const cIdx = (z * ctx.canopy.strideX + x) * ctx.canopy.height + y;
+  const interiorAo = ctx.canopy.interiorAo[cIdx]!;
+  const volN: readonly [number, number, number] = [
+    ctx.canopy.normals[cIdx * 3]!,
+    ctx.canopy.normals[cIdx * 3 + 1]!,
+    ctx.canopy.normals[cIdx * 3 + 2]!,
+  ];
+  const [w, , d] = ctx.grid.size;
   let emitted = 0;
   for (const dir of DIRS6) {
     const n = FACE_BASIS[dir].normal;
-    if (isFoliageFaceCulled(ctx.grid, ctx.descriptors, ctx.maxY, x + n[0], y + n[1], z + n[2])) {
+    const nx = x + n[0];
+    const ny = y + n[1];
+    const nz = z + n[2];
+    if (isFoliageFaceCulled(ctx.grid, ctx.descriptors, ctx.maxY, nx, ny, nz)) {
       continue;
     }
     const tileId = dir === 'up' ? desc.top : dir === 'down' ? desc.bottom : desc.side;
@@ -112,12 +206,15 @@ const emitFoliageCellFaces = (
       ctx.colors,
       ctx.shadeScratch,
     );
+    for (let i = 0; i < 12; i += 1) ctx.colors[i] = ctx.colors[i]! * interiorAo;
     const draft = ctx.store.get('cutout', tileId);
     if (!ctx.seenTiles.has(tileId)) {
       ctx.seenTiles.add(tileId);
       ctx.requests.push({ layer: 'cutout', tileId });
     }
     pushQuad(draft, dir, ctx.from, ctx.to, UNIT_QUAD_UVS, ctx.colors, shade.flip);
+    const blendedN = blendVolumeNormal(n, volN);
+    patchLastQuadNormal(draft, blendedN);
     const key = tileLayerKey('cutout', tileId);
     let uv1 = ctx.uv1ByKey.get(key);
     if (!uv1) {
@@ -125,6 +222,10 @@ const emitFoliageCellFaces = (
       ctx.uv1ByKey.set(key, uv1);
     }
     writeLeafSwayUv1(uv1, y + ctx.originY, y + 1 + ctx.originY, dir, 0, ctx.grid.seed);
+    const atBorder = nx < 0 || nx >= w || nz < 0 || nz >= d;
+    if (shouldEmitFaceFringe(true, atBorder, ctx.fringeEnabled)) {
+      emitFoliageFringe(ctx, draft, x, y, z, dir, n, blendedN, uv1);
+    }
     emitted += 1;
   }
   return emitted;
@@ -201,12 +302,28 @@ export const emitVoxelFoliageBatch = (
   maxY: number,
   blockSettings: AshfoxBlockSettings,
   atlasPrefix: string,
+  fringeEnabled = true,
 ): {
   readonly batch: StructureBakedBatch | null;
   readonly textures: Readonly<Record<string, TextureAsset>>;
   readonly faceCount: number;
 } => {
   const [w, , d] = grid.size;
+  const canopy = computeCanopyVolumeField(
+    w,
+    maxY,
+    d,
+    (x, y, z) => {
+      const idx = (y * d + z) * w + x;
+      const v = grid.voxels[idx]!;
+      return v > 0 && grid.customTags[idx] === null && descriptors[v]!.foliage;
+    },
+    (x, y, z) => {
+      const idx = (y * d + z) * w + x;
+      const v = grid.voxels[idx]!;
+      return v > 0 && grid.customTags[idx] === null && descriptors[v]!.solidOpaque;
+    },
+  );
   const colors = new Array<number>(12);
   const ctx: FoliageEmitCtx = {
     grid,
@@ -216,6 +333,8 @@ export const emitVoxelFoliageBatch = (
     hw: w * 0.5,
     hd: d * 0.5,
     originY: grid.originY ?? 0,
+    canopy,
+    fringeEnabled,
     store: new BatchStore(),
     colors,
     shadeScratch: { aoCode: 0, flip: false, skyByte: 255, colors },

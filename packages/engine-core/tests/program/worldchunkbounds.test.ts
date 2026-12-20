@@ -10,6 +10,15 @@ import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/wo
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
+import * as THREE from 'three';
+import {
+  createVoxelGiBrick,
+  decodeVoxelGiPayload,
+  encodeVoxelGiPayload,
+  validateVoxelGiChunkMeta,
+} from '../../../library/sdk/spec/voxelGi';
+import { worldChunkFile } from '../../../library/sdk/spec/worldManifest';
+import { createThreeVoxelGiPass } from '../../../library/sdk/three/core/voxelGi';
 
 import { assertValidGlb, decodePrimitive, parseGlb, parseGlbJson } from '../support/glb';
 import { assertPineScatter, sha256 } from '../support/worldgltf';
@@ -184,6 +193,77 @@ world odd_extent {
       )
       .sort();
   assert.deepEqual(pos([mixed!.windows, mixed!.windowTones!.cool!]), pos([plain!.windows]));
+
+  // Voxel GI meta, AGIB round-trip, malformed rejection, decoder contract & slot accounting.
+  const c0 = oceanBundle.chunks[0]!;
+  const giPath0 = worldChunkFile(0, 0, 'gi');
+  const d0 = decodeVoxelGiPayload(c0.giBinBytes, { cx: 0, cz: 0 });
+  assert.equal(validateVoxelGiChunkMeta(c0.meta.voxelGi!), null);
+  assert.ok(validateVoxelGiChunkMeta({ ...c0.meta.voxelGi!, cellScaleM: 0 }));
+  assert.deepEqual(
+    [c0.giBinPath, c0.meta.giBinPath, c0.meta.giBrickCount],
+    [giPath0, giPath0, d0.length],
+  );
+  assert.equal(d0[0]!.cellScaleM, 8);
+  const s = encodeVoxelGiPayload(-1, -2, [
+    createVoxelGiBrick(-1, 0, -2, 1),
+    createVoxelGiBrick(-1, 1, -2, 1),
+  ]);
+  const mut = (fn: (b: Uint8Array) => void) => ((c) => (fn(c), c))(s.slice());
+  const badPayloads = [
+    undefined,
+    s.subarray(0, 12),
+    new Uint8Array(s.length + 1),
+    mut((b) => (b[0] = 0)),
+    mut((b) => new DataView(b.buffer).setFloat32(24076, NaN, true)),
+    mut((b) => new DataView(b.buffer).setInt32(72080, 0, true)),
+  ];
+  for (const bad of badPayloads) assert.throws(() => decodeVoxelGiPayload(bad, { cx: -1, cz: -2 }));
+  const noop = () => {};
+  const gl = {
+    autoClear: true,
+    getRenderTarget: () => null,
+    setRenderTarget: noop,
+    render: noop,
+    copyTextureToTexture: noop,
+  };
+  const pass = createThreeVoxelGiPass(Object.assign(Object.create(null), gl), 'high');
+  const root3 = new THREE.Group();
+  const mat4 = new THREE.Matrix4();
+  const req = (giBinPath: string | undefined, bytes: Uint8Array | undefined, cx = 0, cz = 0) => {
+    const b = { cx, cz, boundsMin: [0, 0, 0] as const, boundsMax: [8, 8, 8] as const };
+    const p = giBinPath ? { giBinPath } : {};
+    return pass.decodeChunk({
+      key: `${cx}_${cz}`,
+      ...b,
+      root: root3,
+      meta: { ...b, ...p },
+      worldMatrix: mat4,
+      ...p,
+      readBytes: async () => bytes,
+    });
+  };
+  assert.deepEqual(await req(undefined, undefined), []);
+  await assert.rejects(() => req(c0.giBinPath, undefined));
+  await assert.rejects(() => req('../x.gi.bin', c0.giBinBytes));
+  const dec = await req(worldChunkFile(-1, -2, 'gi'), s, -1, -2);
+  const [b0, b1] = (dec && 'bricks' in dec ? dec.bricks : []) as readonly (typeof d0)[number][];
+  assert.deepEqual([b0!.cy, b1!.cy], [0, 1]);
+  assert.throws(() => pass.uploadBrick({ ...b0!, shR: new Float32Array(4) }));
+  const [s0, s1] = [pass.uploadBrick(b0!), pass.uploadBrick(b1!)];
+  assert.ok(s0 >= 0 && s1 >= 0 && s0 !== s1 && pass.uploadBrick(b0!) === s0);
+  assert.deepEqual(
+    [pass.activeBrickCount(), pass.evictBrick(-1, 0, -2), pass.evictBrick(-1, 0, -2)],
+    [2, true, false],
+  );
+  assert.deepEqual(
+    [pass.getBrickSlot(-1, 0, -2), pass.evictBrick(-1, 1, -2), pass.activeBrickCount()],
+    [undefined, true, 0],
+  );
+  assert.ok(pass.uploadBrick(b0!) >= 0 && pass.activeBrickCount() === 1);
+  pass.dispose();
+  pass.dispose();
+  assert.equal(pass.uploadBrick(b1!), -1);
 };
 
 registerTest(runTests());

@@ -249,11 +249,18 @@ void fragment() {
 	METALLIC = 0.0;
 	vec3 vd = normalize(v_view_dir);
 	vec3 sd = length(sun_dir) > 0.001 ? normalize(sun_dir) : normalize(vec3(0.45, 0.78, -0.42));
+	float leaf_occ = clamp(dot(COLOR.rgb, vec3(0.3333333)), 0.0, 1.0);
+	float leaf_thick = (1.0 - leaf_occ) * 1.4;
+	float leaf_atten = exp(-leaf_thick * 1.15);
+	float leaf_ndotv = clamp(abs(dot(wn, vd)), 0.0, 1.0);
+	float leaf_parallax = mix(0.88, 1.06, leaf_ndotv) * (0.94 + 0.06 * leaf_occ);
+	ALBEDO = tex.rgb * back_face * leaf_parallax;
 	vec3 sss_half = normalize(sd + wn * 0.42);
 	float back_dot = pow(clamp(dot(vd, -sss_half), 0.0, 1.0), 2.2);
 	float wrap_sun = clamp(0.45 - 0.55 * dot(wn, sd), 0.0, 1.0);
 	float day_fade = clamp(sd.y * 1.5 + 0.2, 0.0, 1.0);
-	vec3 sss = tex.rgb * sun_color * (back_dot * 0.28 + wrap_sun * 0.08) * day_fade;
+	vec3 warm_tint = vec3(1.18, 0.96, 0.68);
+	vec3 sss = tex.rgb * sun_color * warm_tint * (back_dot * 0.78 + wrap_sun * 0.18) * 0.34 * day_fade * leaf_atten;
 	EMISSION = mix(sss, v_aerial.rgb, v_aerial.a * 0.35);
 }
 """
