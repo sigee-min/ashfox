@@ -70,6 +70,12 @@ class AshfoxWorldWire:
 
 	# @ashfox:camera-wire
 
+	static func _is_hex_color(v) -> bool:
+		if typeof(v) != TYPE_STRING:
+			return false
+		var s: String = v
+		return s.length() == 7 and s.begins_with("#") and Color.html_is_valid(s)
+
 	static func look_error(doc, nested: bool) -> String:
 		var label := "look" if nested else "atmosphere"
 		var err := _record_error(doc, RESOLVED_LOOK if nested else WORLD_ATMOSPHERE, label, true)
@@ -86,8 +92,8 @@ class AshfoxWorldWire:
 			err = _record_error(doc[key], sections[key], label + "." + key, true)
 			if err != "":
 				return err
-		var fog: String = doc.fog.color if nested else doc.fogColor
-		if fog.length() != 7 or not fog.begins_with("#") or not Color.html_is_valid(fog):
+		var fog = doc.fog.color if nested else doc.fogColor
+		if not _is_hex_color(fog):
 			return label + " requires a #RRGGBB fog color"
 		var colors := [doc.grade.warmRgb, doc.grade.coolRgb, doc.blockLightRgb]
 		if nested:
@@ -157,8 +163,18 @@ class AshfoxWorldWire:
 			return "worldState.timeStages must be a list"
 		var stages: Array = state["timeStages"]
 		for i in range(stages.size()):
+			var label := "worldState.timeStages[%d]" % i
 			if typeof(stages[i]) != TYPE_DICTIONARY or not stages[i].has("stage") or not TIME_STAGES.has(stages[i]["stage"]):
-				return "worldState.timeStages[%d].stage is not a time stage" % i
+				return label + ".stage is not a time stage"
+			var entry: Dictionary = stages[i]
+			for key in ["skyColor", "horizonColor", "fogColor"]:
+				if entry.has(key) and not _is_hex_color(entry[key]):
+					return label + "." + key + " invalid hex color"
+			for key in ["sunElevationDeg", "sunAzimuthDeg", "fogDensity"]:
+				if entry.has(key) and not _is_num(entry[key]):
+					return label + "." + key + " must be finite"
+			if entry.has("ambientRgb") and not _vec3(entry["ambientRgb"]):
+				return label + ".ambientRgb must be a vec3"
 		return ""
 
 	## Returns "" for a valid world manifest, else the first wire violation.

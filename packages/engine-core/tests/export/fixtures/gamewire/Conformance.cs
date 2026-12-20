@@ -1034,6 +1034,82 @@ internal static class Program
         return "8:0:8";
     }
 
+    static string RunWorldDataContract(JsonElement wetRoot)
+    {
+        var baseNode = JsonNode.Parse(wetRoot.GetProperty("worldData").GetRawText()).AsObject();
+        foreach (var c in baseNode["chunks"].AsArray())
+            if (c is JsonObject co) { co.Remove("giBinPath"); co.Remove("giBrickCount"); co.Remove("voxelGi"); }
+        string compactJson = baseNode.ToJsonString();
+        var reordered = new JsonObject { ["canopyFile"] = baseNode["canopyFile"].DeepClone(), ["seaLevel"] = baseNode["seaLevel"].DeepClone() };
+        foreach (var kv in baseNode) if (!reordered.ContainsKey(kv.Key)) reordered[kv.Key] = kv.Value?.DeepClone();
+        var runtime = new AshfoxRuntime();
+        foreach (var json in new[] { compactJson, reordered.ToJsonString() })
+        {
+            var w = runtime.LoadWorldFromJson(json, ".");
+            Check(Near(w.Manifest.seaLevel, 2f, 1e-5) && w.Manifest.worldState.urbanStageLighting, "seaLevel and urbanStageLighting hydrated");
+            Check(w.Manifest.worldState.nightLights.Length == 1 && w.Manifest.worldState.nightLights[0].id == "lamp\"a", "escaped night light id preserved");
+            Check(w.Manifest.worldState.interiorLights.Length == 1 && w.Manifest.worldState.interiorLights[0].enclosure != null, "interior light enclosure hydrated");
+            Check(w.Manifest.worldState.subterraneanLights.Length == 1, "subterranean light hydrated");
+            Check(w.Manifest.zones.Length == 1 && w.Manifest.zones[0].name == "zone\"a" && Near(w.Manifest.zones[0].spawnPoints[0].x, -2f, 1e-4), "escaped zone name and spawn point hydrated");
+            Check(w.HasCanopy && w.CanopyGlb != null && w.CanopyFile == "raw/world_canopy.glb", "canopy acquired once");
+            var c1 = new GameObject("c1"); var c2 = new GameObject("c2");
+            Check(w.RegisterCanopy(c1) && !w.RegisterCanopy(c2) && ReferenceEquals(w.CanopyObject, c1), "RegisterCanopy prevents duplicate");
+            w.RegisterChunk(0, 0, null); w.UnloadChunk(0, 0); w.RegisterChunk(0, 0, null);
+            Check(w.HasCanopy && ReferenceEquals(w.CanopyObject, c1), "canopy survives chunk churn");
+            var life = w.Life;
+            Check(life != null && life.residents[0].loops[0].points.Count == 2 && life.residents[0].loops[0].stops[0].hasSeat && Near(life.residents[0].loops[0].stops[0].seat.x, -1f, 1e-4), "life resident route and seat");
+            Check(life.animals[0].yard == "pasture_north" && Near(life.animals[0].speedMps, 2.1f, 1e-4) && life.animals[0].loops.Count == 1, "life animal pasture and speed");
+            Check(life.flocks[0].hasCenter && Near(life.flocks[0].center.x, -4f, 1e-4) && Near(life.flocks[0].radius, 14f, 1e-4), "life flock center and radius");
+            Check(life.vehicles[0].hasPhase && Near(life.vehicles[0].phase, 0.25f, 1e-4) && life.vehicles[0].holds.Count == 1 && life.vehicles[0].points.Count == 2, "life vehicle route and holds");
+            w.Dispose();
+            Check(!w.HasCanopy && w.CanopyGlb == null && w.CanopyObject == null, "dispose releases canopy");
+        }
+        // Rollback on missing / traversal canopyFile.
+        foreach (var badCanopy in new[] { "../escape.glb", "raw/missing_canopy.glb" })
+        {
+            var bc = JsonNode.Parse(compactJson).AsObject(); bc["canopyFile"] = badCanopy;
+            ExpectThrows<InvalidDataException>(() => runtime.LoadWorldFromJson(bc.ToJsonString(), "."), "reject canopy " + badCanopy);
+        }
+        // Malformed stage, lights, and life spatial/stage fields rejected.
+        var badCases = new (string label, Action<JsonObject> mutate)[]
+        {
+            ("urbanStageLighting", o => o["worldState"]["urbanStageLighting"] = "yes"),
+            ("stage hex", o => o["worldState"]["timeStages"][0]["skyColor"] = "bad"),
+            ("unknown fixture", o => o["worldState"]["nightLights"][0]["fixture"] = "nope"),
+            ("building light no id", o => o["worldState"]["nightLights"][0].AsObject().Remove("id")),
+            ("bad enclosure", o => o["worldState"]["interiorLights"][0]["enclosure"]["min"] = new JsonArray(1, 2)),
+            ("bad life stage", o => o["worldState"]["life"]["flocks"][0]["stages"] = new JsonArray("midnight")),
+            ("bad flock radius", o => o["worldState"]["life"]["flocks"][0]["radius"] = -1),
+            ("bad stop.at", o => o["worldState"]["life"]["residents"][0]["loops"][0]["stops"][0]["at"] = 99),
+            ("bad flock center", o => o["worldState"]["life"]["flocks"][0]["center"] = new JsonArray(1, 2)),
+        };
+        foreach (var (label, mutate) in badCases)
+        {
+            var bad = JsonNode.Parse(compactJson).AsObject(); mutate(bad);
+            ExpectThrows<FormatException>(() => runtime.LoadWorldFromJson(bad.ToJsonString(), "."), "reject " + label);
+        }
+        // Water occupancy vs fallback height: dry cave below sea level, wet cell, shoreline, absent water.
+        var ww = runtime.LoadWorldFromJson(compactJson, ".");
+        const System.Reflection.BindingFlags Priv = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var wt = typeof(AshfoxWorldHandle);
+        var cam = new Camera(); cam.transform.position = new Vector3(1f, -5f, 1f);
+        Check(float.IsNaN(ww.SampleWaterCellY(cam.transform.position)) && Near(ww.UpdateUnderwaterOptics(cam), 0f, 1e-5), "absent water dry below sea level");
+        wt.GetMethod("EnsureWaterGrid", Priv).Invoke(ww, null);
+        wt.GetMethod("MarkWaterCell", Priv).Invoke(ww, new object[] { 8, 8, 2f });
+        cam.transform.position = new Vector3(1f, 1f, 1f);
+        Check(Near(ww.SampleWaterCellY(cam.transform.position), 2f, 1e-5) && Near(ww.UpdateUnderwaterOptics(cam), 1f, 1e-5), "wet cell submerged");
+        cam.transform.position = new Vector3(1f, 3f, 1f);
+        Check(Near(ww.UpdateUnderwaterOptics(cam), 0f, 1e-5), "above wet cell dry");
+        cam.transform.position = new Vector3(4.1f, -5f, 1f);
+        Check(float.IsNaN(ww.SampleWaterCellY(cam.transform.position)) && Near(ww.UpdateUnderwaterOptics(cam), 0f, 1e-5), "dry cave/shoreline below sea level stays dry next to wet cell");
+        Check(Near(ww.ResolveWaterYAt(cam.transform.position), 2f, 1e-5), "fallback height separate from occupancy");
+        cam.transform.position = new Vector3(999f, -5f, 1f);
+        Check(float.IsNaN(ww.SampleWaterCellY(cam.transform.position)) && Near(ww.UpdateUnderwaterOptics(cam), 0f, 1e-5), "out-of-bounds stays dry");
+        ww.Dispose();
+        runtime.DisposeWorlds();
+        return "2603:ok";
+    }
+
     static string RunPass()
     {
         using var wetDoc = JsonDocument.Parse(File.ReadAllText("wet.json"));
@@ -1047,7 +1123,8 @@ internal static class Program
             RunCrowdBat(wetRoot),
             RunZoneSpawnPoints(wetRoot),
             RunWaterUnload(wetRoot),
-            RunVoxelGi(wetRoot));
+            RunVoxelGi(wetRoot),
+            RunWorldDataContract(wetRoot));
     }
 
     static void Main()

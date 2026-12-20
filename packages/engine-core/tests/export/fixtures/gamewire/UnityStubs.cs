@@ -41,7 +41,7 @@ namespace UnityEngine
     public class GameObject : Object
     {
         public Transform transform; public int layer; public bool activeSelf; public bool activeInHierarchy;
-        public GameObject(string name = "") { this.name = name; transform = new Transform(); }
+        public GameObject(string name = "") { this.name = name; transform = new Transform { gameObject = this }; }
         public T AddComponent<T>() where T : Component => default;
         public Component AddComponent(Type type) => default;
         public T GetComponent<T>() where T : Component => default;

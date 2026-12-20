@@ -8,6 +8,7 @@ class AshfoxWorldHandle:
 	var active_time_stage: String = ""
 	var active_weather: String = "clear"
 	var _chunks: Dictionary = {}
+	var _canopy_node: Node3D = null
 	var _settlement_nodes: Array = []
 	var _has_collider_focus: bool = false
 	var _collider_focus: Vector3 = Vector3.ZERO
@@ -96,6 +97,48 @@ class AshfoxWorldHandle:
 
 	func _find_chunk_meta(cx: int, cz: int) -> Dictionary:
 		return _chunk_meta_by_key.get("%d_%d" % [cx, cz], {})
+
+	func life() -> Dictionary:
+		return {} if _disposed else manifest.get("worldState", {}).get("life", {})
+
+	func canopy() -> Node3D:
+		return _canopy_node if _canopy_node != null and is_instance_valid(_canopy_node) else null
+
+	func acquire_canopy() -> bool:
+		if _disposed:
+			return false
+		if _canopy_node != null and is_instance_valid(_canopy_node):
+			return true
+		var rel: String = str(manifest.get("canopyFile", ""))
+		if rel.is_empty() or base_dir.is_empty() or not AshfoxWorldChunkImport._safe_rel_path(rel):
+			return false
+		var res: Dictionary = AshfoxWorldChunkImport.import_glb_file(base_dir.path_join(rel), base_dir)
+		if not bool(res.get("ok", false)):
+			return false
+		return register_canopy(res["node"] as Node3D)
+
+	func register_canopy(canopy_node: Node3D) -> bool:
+		if _disposed:
+			if canopy_node != null and is_instance_valid(canopy_node):
+				canopy_node.queue_free()
+			return false
+		if canopy_node == null or not is_instance_valid(canopy_node):
+			return false
+		if _canopy_node != null and is_instance_valid(_canopy_node):
+			return canopy_node == _canopy_node
+		canopy_node.name = "world_canopy"
+		canopy_node.set_meta("extras", {"ashfoxRole": "canopy_mist", "ashfoxCastShadow": false})
+		var stack: Array = [canopy_node]
+		while not stack.is_empty():
+			var cur: Node = stack.pop_back()
+			if cur is GeometryInstance3D:
+				(cur as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			for child in cur.get_children():
+				stack.append(child)
+		if root != null and canopy_node.get_parent() != root:
+			root.add_child(canopy_node)
+		_canopy_node = canopy_node
+		return true
 
 	func _attach_chunk_colliders(cx: int, cz: int, node: Node3D, height_bin: PackedByteArray) -> StaticBody3D:
 		if node == null:

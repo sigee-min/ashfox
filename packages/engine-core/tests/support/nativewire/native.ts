@@ -3,6 +3,7 @@ import { GAME_WIRE_LIMITS } from '../../../../../packages/library/sdk/spec/gameM
 import { worldModelBindings } from '../../../../../packages/library/sdk/spec/lifeModels';
 import { encodeGlbContainer } from '../../../src/export/targets/gltf/mesh/glb';
 import { buildWorldChunkArtifact } from '../../../src/export/targets/gltf/world/worldGltf';
+import { buildDeclaredCanopyGlb } from '../../../src/export/targets/gltf/world/worldCanopy';
 import { parseWorldSource } from '../../../src/project/world';
 import { applyNodeTransform, parseGlb, readAccessor } from '../glb';
 import { compileTestWorld } from '../world';
@@ -380,6 +381,37 @@ function cameraCases() {
   return { valid, invalid };
 }
 
+export const worldDataFixture = (
+  manifest: ReturnType<typeof wetFixture>['manifest'],
+  life: Record<string, unknown>,
+): Record<string, unknown> => ({
+  ...manifest,
+  seaLevel: 2,
+  canopyFile: 'raw/world_canopy.glb',
+  zones: [
+    {
+      name: 'zone"a',
+      kind: 'wild',
+      bounds: { minX: -10, minZ: -10, maxX: 10, maxZ: 10 },
+      danger: 1,
+      spawnPoints: [[2, 3, 4]],
+    },
+  ],
+  worldState: {
+    ...manifest.worldState,
+    urbanStageLighting: true,
+    ...JSON.parse(
+      '{"nightLights":[{"id":"lamp\\"a","sourceKind":"building","fixture":"street_lamp","position":[1,2,3],"color":"#ffdd99","radius":8,"intensity":2,"shadow":true}],"interiorLights":[{"id":"hearth_1","fixture":"street_lamp","position":[2,1,2],"color":"#ffaa55","radius":6,"intensity":1.5,"flicker":0.2,"enclosure":{"min":[-4,0,-4],"max":[4,4,4]}}],"subterraneanLights":[{"id":"cave_1","fixture":"street_lamp","position":[3,-5,1],"color":"#88ccff","radius":7,"intensity":1.2}]}',
+    ),
+    life: {
+      ...life,
+      ...JSON.parse(
+        '{"residents":[{"id":"res_1","settlement":"town","home":"hut_1","trade":"miner","model":"miner","carry":"dusk","speedMps":1.3,"loops":[{"stages":["noon","golden_hour"],"points":[[1,0,2],[5,0,2]],"stops":[{"at":0,"activity":"sit","facingDeg":90,"dwellS":4,"seat":[1,0.5,2]}]}]}],"animals":[{"id":"elk_1","settlement":"town","yard":"pasture_north","species":"elk","scale":1.5,"feed":"browse","speedMps":2.1,"loops":[{"stages":["noon"],"points":[[3,0,4],[6,0,4]],"stops":[]}]}],"flocks":[{"id":"flock_1","settlement":"town","model":"tern","center":[4,12,5],"radius":14,"count":6,"stages":["noon"]},{"id":"flock_2","model":"swift","center":[-2,10,1],"radius":8,"count":4,"stages":["noon"]}],"vehicles":[{"id":"veh_1","settlement":"town","kind":"utility","model":"wagon","color":3368601,"speedMps":3.5,"phase":0.25,"closed":false,"points":[[0,0,0],[10,0,0]],"holds":[{"at":1,"dwellS":2}],"stages":["noon"]}]}',
+      ),
+    },
+  },
+});
+
 const sha256Hex = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 
 function writeSharedFixtures(dir: string, fixture: ReturnType<typeof wetFixture>) {
@@ -468,8 +500,21 @@ function writeSharedFixtures(dir: string, fixture: ReturnType<typeof wetFixture>
   files['points.json'] = fs.readFileSync(
     path.join(__dirname, '../../../../library/sdk/spec/pointShadowVectors.json'),
   );
+  const canopyWorld = compileTestWorld(
+    parseWorldSource(
+      'ashfox 1\nworld canopy_probe {\n  terrain { size = 64u; chunk_size = 32u; sea_level = 2; seed = 3; hydrology { rivers = 0; lakes = false; } }\n  region ground { landform = continent; at = (0, 0); radius = 64; elevation = 0; climate = temperate; blend = 0; }\n}',
+      'canopy_probe.ashfox',
+    ),
+  );
+  const worldData = worldDataFixture(fixture.manifest, life);
+  readWorldManifest(worldData);
+  files['raw/world_canopy.glb'] = buildDeclaredCanopyGlb({
+    ...canopyWorld,
+    look: { ...canopyWorld.look, valleyMist: { altitude: 12, density: 0.4 } },
+  })!;
   files['wet.json'] = JSON.stringify({
     manifest: fixture.manifest,
+    worldData,
     look: fixture.look,
     golden: fixture.golden,
     scatterGolden: fixture.scatterGolden,

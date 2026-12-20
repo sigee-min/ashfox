@@ -458,6 +458,10 @@ func load_world_from_dict(data: Dictionary, base_dir: String = "", quality: Stri
 	var handle := AshfoxWorldHandle.new(data, base_dir, self)
 	handle._bins = bins
 	handle.life_models = models
+	if data.has("canopyFile") and not handle.acquire_canopy():
+		handle.dispose()
+		push_error("World canopy sidecar missing or invalid")
+		return null
 	handle._initialize_look(quality)
 	handle._index_ambient(life, rows)
 	if data.has("ambience"):
