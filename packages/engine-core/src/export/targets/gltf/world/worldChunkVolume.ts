@@ -205,6 +205,9 @@ export const addSubVoxelLocal = (vol: ChunkVoxelVolume, entry: SubVoxelEntry): v
 export const chunkSubVoxelCoverage = (entry: SubVoxelEntry): number =>
   subVoxelCoverage(entry.kind, entry.boxes, entry.curbHeightM);
 
+/** Derives the shipped GI brick core cell spacing (metres) from a chunk's horizontal span. */
+export const chunkGiCellScaleM = (spanM: number): number => spanM / VOXEL_GI_BRICK_CORE;
+
 /** Derives canonical chunk GI metadata (coordinates, cell scale, world bounds, validity). */
 export const extractChunkGiMeta = (vol: ChunkVoxelVolume): VoxelGiChunkMeta => {
   const spanM = vol.n * vol.stepM;
@@ -222,7 +225,7 @@ export const extractChunkGiMeta = (vol: ChunkVoxelVolume): VoxelGiChunkMeta => {
     schemaVersion: VOXEL_GI_SCHEMA_VERSION,
     cx,
     cz,
-    cellScaleM: vol.stepM,
+    cellScaleM: chunkGiCellScaleM(spanM),
     boundsMin: [vol.originX, vol.minY, vol.originZ],
     boundsMax: [vol.originX + spanM, vol.minY + vol.height * vol.stepY, vol.originZ + spanM],
     valid,

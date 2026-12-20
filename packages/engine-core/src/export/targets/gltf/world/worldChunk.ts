@@ -42,6 +42,7 @@ import {
 } from '../../../../../../../packages/library/sdk/spec/voxelGi';
 import { computeWorldPlayableBounds, resolveWorldCameraSpawn } from './worldQaCam';
 import { buildTerrainPbrMaterial } from './terrainMaterial';
+import { chunkGiCellScaleM } from './worldChunkVolume';
 
 export interface WorldChunkMeta {
   readonly cx: number;
@@ -183,7 +184,7 @@ export const collectChunkMeta = (
       schemaVersion: VOXEL_GI_SCHEMA_VERSION,
       cx,
       cz,
-      cellScaleM: worldLod0ColumnGrid(hf).step,
+      cellScaleM: chunkGiCellScaleM(hf.chunkSize),
       boundsMin,
       boundsMax,
       valid: Number.isFinite(boundsMin[0]) && Number.isFinite(boundsMax[0]),
