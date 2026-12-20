@@ -428,9 +428,10 @@ export const emitWorldLeafBlocks = (
   lv: ChunkLeafVolume | null | undefined,
   factor = 1,
   light?: LightBakeField,
+  neighborLeaves?: readonly (ChunkLeafVolume | null)[],
 ): LeafBlockMeshBuffer | null => {
   if (!lv || lv.count === 0) return null;
-  const cache = buildCoarseLeafCache(lv, factor, vol.n, vol.height);
+  const cache = buildCoarseLeafCache(lv, factor, vol.n, vol.height, neighborLeaves);
   if (!cache) return null;
   const { bounds: b, stride, height, threshold, packed } = cache;
   const [minX, maxX, minY, maxY, minZ, maxZ] = [b[0]!, b[1]!, b[2]!, b[3]!, b[4]!, b[5]!];
