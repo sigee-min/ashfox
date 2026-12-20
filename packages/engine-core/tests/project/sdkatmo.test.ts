@@ -374,32 +374,47 @@ world atmo_probe {
           eq(renderer.info.memory.textures - baseTex, 0, 'fog case zero leaked textures');
           eq(renderer.info.memory.geometries - baseGeo, 0, 'fog case zero leaked geometries');
         }
-        // 2f. Canopy meshes are tracked per root, dropped on releaseRoot, and cleared on detach.
+        // 2f. Canopy visibility is captured once per interval and restored on disable, release, detach, or dispose.
         {
-          const mk = () => {
-            const root = new THREE.Group();
+          const mk = (visible = true) => {
             const mat = new THREE.MeshBasicMaterial({ name: 'world_canopy' });
             const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
-            return (root.add(mesh), { root, mesh, mat });
+            return ((mesh.visible = visible), { mesh, mat });
           };
-          const a = mk(), b = mk(), world = new THREE.Group().add(a.root, b.root);
+          const a = mk(true), aHid = mk(false), b = mk(true), c = mk(true);
+          const aRoot = new THREE.Group().add(a.mesh, aHid.mesh);
+          const bRoot = new THREE.Group().add(b.mesh);
+          const world = new THREE.Group().add(aRoot, bRoot);
+          const vis = (ms: readonly { readonly mesh: THREE.Mesh }[]) => ms.map((x) => +x.mesh.visible).join('');
           const atmo = createAshfoxWorldAtmosphere(new THREE.Scene());
           atmo.attach(world);
           atmo.setEnabled(true);
-          atmo.releaseRoot(a.root);
-          a.mesh.visible = true;
+          eq(vis([a, aHid, b]), '000', 'suppressed on enable');
+          atmo.prepareRoot(aRoot);
+          atmo.prepareRoot(aRoot, [a.mesh, aHid.mesh]);
+          atmo.releaseRoot(aRoot);
+          eq(vis([a, aHid]), '10', 'released canopy restored immediately');
+          a.mesh.visible = false;
           atmo.setEnabled(false);
-          eq(b.mesh.visible, true, 'retained canopy restored on disable');
+          eq(vis([a, b]), '01', 'disable restores retained, leaves released');
           atmo.setEnabled(true);
-          eq(a.mesh.visible, true, 'released canopy not toggled');
-          eq(b.mesh.visible, false, 'retained canopy toggled');
+          eq(vis([a, b]), '00', 'enable toggles retained, leaves released');
+          atmo.prepareRoot(aRoot, [a.mesh]);
+          atmo.prepareRoot(bRoot, [c.mesh]);
+          eq(vis([a, b, c]), '010', 'rebind suppresses and partial replace restores dropped');
+          atmo.prepareRoot(aRoot, [a.mesh, aHid.mesh]);
+          atmo.releaseRoot(aRoot);
+          eq(vis([a, aHid]), '00', 'rebind preserves caller-hidden state');
           atmo.detach();
-          eq(b.mesh.visible, true, 'detach restores retained canopy');
+          eq(vis([b, c]), '11', 'detach restores retained canopy');
           atmo.attach(new THREE.Group());
           atmo.setEnabled(true);
-          eq(b.mesh.visible, true, 'detached canopy not toggled after re-attach');
+          eq(vis([b, c]), '11', 'detached canopy not toggled after re-attach');
+          atmo.prepareRoot(bRoot, [b.mesh]);
+          eq(b.mesh.visible, false, 'rebound root suppressed before dispose');
           atmo.dispose();
-          for (const c of [a, b]) (c.mesh.geometry.dispose(), c.mat.dispose());
+          eq(b.mesh.visible, true, 'dispose restores canopy');
+          for (const item of [a, aHid, b, c]) (item.mesh.geometry.dispose(), item.mat.dispose());
         }
         return { ok: true, glErr: gl.getError() };
       } finally {

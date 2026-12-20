@@ -185,12 +185,53 @@ function createWorldSkyLut(skyU: SkyLutUniformSource) {
   };
 }
 
-function setCanopyVisible(
-  canopyByRoot: ReadonlyMap<THREE.Object3D, readonly THREE.Mesh[]>,
-  visible: boolean,
-): void {
-  for (const meshes of canopyByRoot.values()) {
-    for (const mesh of meshes) mesh.visible = visible;
+class CanopyVisibilityOwner {
+  private readonly byRoot = new Map<THREE.Object3D, Map<THREE.Mesh, boolean>>();
+  private suppressed = false;
+
+  private restore(entries: ReadonlyMap<THREE.Mesh, boolean> | undefined): void {
+    if (!this.suppressed || !entries) return;
+    for (const [mesh, visible] of entries) mesh.visible = visible;
+  }
+
+  sync(root: THREE.Object3D, meshes: readonly THREE.Mesh[]): void {
+    const prev = this.byRoot.get(root);
+    if (!meshes.length) {
+      this.restore(prev);
+      this.byRoot.delete(root);
+      return;
+    }
+    const next = new Map<THREE.Mesh, boolean>();
+    for (const mesh of meshes) {
+      if (next.has(mesh)) continue;
+      next.set(mesh, prev?.get(mesh) ?? mesh.visible);
+      if (this.suppressed) mesh.visible = false;
+    }
+    if (prev && this.suppressed) {
+      for (const [mesh, visible] of prev) {
+        if (!next.has(mesh)) mesh.visible = visible;
+      }
+    }
+    this.byRoot.set(root, next);
+  }
+
+  setSuppressed(next: boolean): void {
+    if (this.suppressed === next) return;
+    this.suppressed = next;
+    for (const entries of this.byRoot.values()) {
+      for (const [mesh, visible] of entries) mesh.visible = next ? false : visible;
+    }
+  }
+
+  release(root: THREE.Object3D): void {
+    this.restore(this.byRoot.get(root));
+    this.byRoot.delete(root);
+  }
+
+  clear(): void {
+    for (const entries of this.byRoot.values()) this.restore(entries);
+    this.byRoot.clear();
+    this.suppressed = false;
   }
 }
 
@@ -204,11 +245,10 @@ function isDedicatedCanopyMesh(mesh: THREE.Mesh): boolean {
   return mats.some((m) => m && m.name === 'world_canopy');
 }
 
-function bindCanopyMesh(mesh: THREE.Mesh, visible: boolean): boolean {
+function bindCanopyMesh(mesh: THREE.Mesh): boolean {
   if (!isDedicatedCanopyMesh(mesh)) return false;
   mesh.castShadow = false;
   mesh.receiveShadow = false;
-  mesh.visible = visible;
   const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
   for (const mat of mats) {
     if (!mat) continue;
@@ -535,7 +575,7 @@ export function createAshfoxWorldAtmosphere(
   const neutralFill = new THREE.Color(0xffffff);
   const nightSkyFill = new THREE.Color(tuning.nightSkyFillHex);
   const nightBounceFill = new THREE.Color(tuning.nightBounceFillHex);
-  const canopyByRoot = new Map<THREE.Object3D, THREE.Mesh[]>();
+  const canopy = new CanopyVisibilityOwner();
   let csm: ThreeCsm | null = null;
   const csmProjection = new THREE.Matrix4();
   let sunLight: THREE.DirectionalLight | null = null;
@@ -666,16 +706,15 @@ export function createAshfoxWorldAtmosphere(
     syncWorldFloraSunDir(root, sunDir, meshes);
     const bound = new Set<THREE.Material>();
     const usePcss = Boolean(csm && qualitySpec.shadowFilter === 'pcss');
-    let rootCanopy: THREE.Mesh[] | undefined;
+    const rootCanopy: THREE.Mesh[] = [];
     for (const mesh of meshes) {
-      if (bindCanopyMesh(mesh, !group.visible)) {
-        (rootCanopy ??= []).push(mesh);
+      if (bindCanopyMesh(mesh)) {
+        rootCanopy.push(mesh);
         continue;
       }
       materials.prepareMesh(mesh, findEntityWetExposureOwner(mesh) ?? root, csm, usePcss, bound);
     }
-    if (rootCanopy) canopyByRoot.set(root, rootCanopy);
-    else canopyByRoot.delete(root);
+    canopy.sync(root, rootCanopy);
   };
 
   const disposeUnshadowedSun = (): void => {
@@ -882,7 +921,7 @@ export function createAshfoxWorldAtmosphere(
   const applyEnabled = (): void => {
     const on = attached && enabled;
     group.visible = on;
-    setCanopyVisible(canopyByRoot, !on);
+    canopy.setSuppressed(on);
     if (on) {
       savedState ??= {
         env: scene.environment,
@@ -967,13 +1006,13 @@ export function createAshfoxWorldAtmosphere(
       if (attached) prepareMeshes(root, meshes);
     },
     releaseRoot: (root) => {
-      canopyByRoot.delete(root);
+      canopy.release(root);
       materials.releaseRoot(root);
     },
     detach() {
       enabled = false;
       applyEnabled();
-      canopyByRoot.clear();
+      canopy.clear();
       attached = false;
       materials.dispose();
       worldRoot = null;
