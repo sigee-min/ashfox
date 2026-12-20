@@ -42,6 +42,30 @@ export {
   type TemporalCameraTierSpec,
 };
 
+/** Canonical default filmic grade response parameters (Layer 1 spec SSOT). */
+export const DEFAULT_POST_FILM_GRADE = Object.freeze({
+  saturation: 1.0,
+  shadowFade: 0.65,
+  highlightFade: 0.55,
+});
+
+/** Closed numeric bounds for look_preset film grade and wet mineral roughness controls. */
+export const POST_FILM_GRADE_LIMITS = Object.freeze({
+  saturation: Object.freeze([0, 2] as const),
+  shadowFade: Object.freeze([0, 1] as const),
+  highlightFade: Object.freeze([0, 1] as const),
+  wetRoughnessFloor: Object.freeze([0, 1] as const),
+});
+
+export interface PostFilmGrade {
+  readonly warmRgb: readonly [number, number, number];
+  readonly coolRgb: readonly [number, number, number];
+  readonly saturation: number;
+  readonly shadowFade: number;
+  readonly highlightFade: number;
+  readonly wetRoughnessFloor: number;
+}
+
 export const POST_CONTRACT_VERSION = 1 as const;
 
 export type PostDepthConvention = 'ndc-gl' | 'ndc-dx' | 'ndc-dx-reversed' | 'view-positive-m';

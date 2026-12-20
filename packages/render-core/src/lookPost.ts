@@ -4,6 +4,7 @@ import type {
   AutoExposureConfig,
   ExposureMode,
   PostDebugView,
+  PostFilmGrade,
   PostPassFlags,
 } from '../../../packages/library/sdk/spec/post';
 import {
@@ -39,7 +40,22 @@ export interface LookPostRenderOptions {
   readonly debugView?: PostDebugView;
   readonly producers?: Phase2ProducerBundle;
   readonly shaftIntensity?: number;
+  readonly filmGrade?: Partial<PostFilmGrade>;
 }
+
+const findSceneFilmGrade = (scene: THREE.Scene): Partial<PostFilmGrade> | undefined => {
+  for (let i = 0; i < scene.children.length; i += 1) {
+    const child = scene.children[i]!;
+    if (!child.visible) continue;
+    const grade = (
+      child.userData as {
+        worldMeta?: { atmosphere?: { grade?: Partial<PostFilmGrade> } };
+      }
+    )?.worldMeta?.atmosphere?.grade;
+    if (grade) return grade;
+  }
+  return undefined;
+};
 
 /** Canonical Look C render-core output wrapping the pooled Three.js WebGL2 post graph. */
 export class LookPostOutput {
@@ -80,7 +96,12 @@ export class LookPostOutput {
     const skyVisible = sky?.visible;
     if (sky) sky.visible = false;
     try {
-      this.post.render(this.scene, camera, options);
+      const filmGrade = options?.filmGrade ?? findSceneFilmGrade(this.scene);
+      this.post.render(
+        this.scene,
+        camera,
+        filmGrade && !options?.filmGrade ? { ...options, filmGrade } : options,
+      );
     } finally {
       if (sky && skyVisible !== undefined) sky.visible = skyVisible;
     }

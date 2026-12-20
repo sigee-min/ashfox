@@ -343,6 +343,10 @@ const buildResolvedLook = (
   grade: {
     warmRgb: design.rgb8('grade_warm'),
     coolRgb: design.rgb8('grade_cool'),
+    saturation: design.num('grade_saturation'),
+    shadowFade: design.num('grade_shadow_fade'),
+    highlightFade: design.num('grade_highlight_fade'),
+    wetRoughnessFloor: design.num('wet_roughness_floor'),
   },
   blockLightRgb: design.rgb8('block_light'),
   nightEmissiveGain: design.num('night_emissive_gain'),

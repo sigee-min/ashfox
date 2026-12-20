@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import type { LookQualityTier } from '../../../spec/look';
 import {
   DEFAULT_AUTO_EXPOSURE,
+  DEFAULT_POST_FILM_GRADE,
   DEFAULT_POST_PASS_FLAGS,
   POST_QUALITY_TIERS,
   TEMPORAL_CAMERA_TIERS,
@@ -14,6 +15,7 @@ import {
   type AutoExposureConfig,
   type ExposureMode,
   type PostDebugView,
+  type PostFilmGrade,
   type PostPassFlags,
 } from '../../../spec/post';
 import type { ThreeCsm } from '../adapter';
@@ -43,6 +45,7 @@ export interface PostRenderOptions {
   readonly producers?: Phase2ProducerBundle;
   readonly csm?: ThreeCsm | null;
   readonly shaftIntensity?: number;
+  readonly filmGrade?: Partial<PostFilmGrade>;
 }
 
 export interface PostFrameStats {
@@ -156,6 +159,24 @@ export const isOpaqueMesh = (obj: THREE.Mesh): boolean => {
 
 export const uniformsOf = (mat: THREE.ShaderMaterial): Record<string, PostUniformValue> =>
   mat.uniforms as Record<string, PostUniformValue>;
+
+/** Writes resolved film-grade uniforms in place without allocating per frame. */
+export const bindFilmGradeUniforms = (
+  cu: Record<string, PostUniformValue>,
+  grade?: Partial<PostFilmGrade>,
+): void => {
+  const warm = grade?.warmRgb;
+  const cool = grade?.coolRgb;
+  const warmU = cu.uGradeWarm!.value as THREE.Color;
+  const coolU = cu.uGradeCool!.value as THREE.Color;
+  if (warm) warmU.setRGB(warm[0] / 255, warm[1] / 255, warm[2] / 255).convertSRGBToLinear();
+  else warmU.setRGB(1, 1, 1);
+  if (cool) coolU.setRGB(cool[0] / 255, cool[1] / 255, cool[2] / 255).convertSRGBToLinear();
+  else coolU.setRGB(1, 1, 1);
+  cu.uGradeSaturation!.value = grade?.saturation ?? DEFAULT_POST_FILM_GRADE.saturation;
+  cu.uGradeShadowFade!.value = grade?.shadowFade ?? DEFAULT_POST_FILM_GRADE.shadowFade;
+  cu.uGradeHighlightFade!.value = grade?.highlightFade ?? DEFAULT_POST_FILM_GRADE.highlightFade;
+};
 
 const SSR_STRIP_WATER_FRAG = `
 precision highp float;
@@ -318,6 +339,11 @@ export function createPostPassMaterials(
         uBloomIntensity: 0.5,
         uIndirectShare: 0.85,
         uVignetteStrength: 0,
+        uGradeWarm: new THREE.Color(1, 1, 1),
+        uGradeCool: new THREE.Color(1, 1, 1),
+        uGradeSaturation: DEFAULT_POST_FILM_GRADE.saturation,
+        uGradeShadowFade: DEFAULT_POST_FILM_GRADE.shadowFade,
+        uGradeHighlightFade: DEFAULT_POST_FILM_GRADE.highlightFade,
         uUseGtao: 1,
         uUseSsr: 1,
         uUseBloom: 1,

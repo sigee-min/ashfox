@@ -4,14 +4,24 @@ import path from 'node:path';
 import * as THREE from 'three';
 import {
   DEFAULT_WETNESS_STATE,
+  WETNESS_TUNING,
   WetnessController,
   weatherRainTarget,
 } from '../../../../packages/library/sdk/spec';
+import { DEFAULT_POST_FILM_GRADE } from '../../../../packages/library/sdk/spec/post';
+import { atmosphereFromLook } from '../../../../packages/library/sdk/spec/lookAtmosphere';
+import {
+  checkWorldAtmosphere,
+  readResolvedLook,
+} from '../../../../packages/library/sdk/spec/lookWire';
 import { queryChunkWetExposure } from '../../../../packages/library/sdk/spec/wetness';
 import {
   createAshfoxWorldAtmosphere,
   type AshfoxWorldChunkHandle,
 } from '../../../../packages/library/sdk/three/adapters/v185';
+import { resolveLook } from '../../src/compiler/look/resolve';
+import { presetSchemas } from '../../src/project/world/presetSchema';
+import { buildGodotWire, buildUnityWire } from '../../src/sdk/worldWire';
 import { environment } from '../../src/compiler/world/weather';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
 import { sampleSandRipples } from '../../src/textures/surface/materials/architectural';
@@ -76,6 +86,74 @@ import { STD_AMBIENT_PATH, STD_AMBIENT_SOURCE } from '../support/worldparticles'
   assert.equal(queryChunkWetExposure(chunk, manifest, 6, 1.2, 6), 0);
   assert.equal(queryChunkWetExposure(chunk, manifest, 6, 5.2, 6), 1);
   assert.equal(queryChunkWetExposure(chunk, manifest, 13, 1.2, 13), 1);
+
+  // Natural Filmic N3: omission defaults, explicit zero, bounds, wire round-trip & native emitters.
+  const baseBody = presetSchemas.look_preset.example.replace(
+    /^\s*(grade_saturation|grade_shadow_fade|grade_highlight_fade|wet_roughness_floor) = .*;\n/gm,
+    '',
+  );
+  const mkLook = (extra: string, design = 'Example') =>
+    resolveLook(
+      {
+        preset: { kind: 'design', alias: 'ex', path: './ex.ashfox', design },
+        span: { start: { offset: 0, line: 1, column: 1 }, end: { offset: 0, line: 1, column: 1 } },
+      },
+      'w.ashfox',
+      (p) => (p.endsWith('ex.ashfox') ? extra : undefined),
+    ).look;
+  const omitted = mkLook(baseBody);
+  assert.deepEqual(omitted.grade, {
+    warmRgb: [255, 255, 255],
+    coolRgb: [255, 255, 255],
+    saturation: DEFAULT_POST_FILM_GRADE.saturation,
+    shadowFade: DEFAULT_POST_FILM_GRADE.shadowFade,
+    highlightFade: DEFAULT_POST_FILM_GRADE.highlightFade,
+    wetRoughnessFloor: WETNESS_TUNING.wetRoughnessFloor,
+  });
+  const zeroed = mkLook(
+    presetSchemas.look_preset.example.replace(/= (1|0\.65|0\.55|0\.12);/g, '= 0;'),
+  );
+  assert.deepEqual(
+    [
+      zeroed.grade.saturation,
+      zeroed.grade.shadowFade,
+      zeroed.grade.highlightFade,
+      zeroed.grade.wetRoughnessFloor,
+    ],
+    [0, 0, 0, 0],
+  );
+  const atmoZero = atmosphereFromLook(zeroed);
+  checkWorldAtmosphere(atmoZero);
+  assert.deepEqual(readResolvedLook(zeroed).grade, zeroed.grade);
+  const legacyGrade = { ...omitted, grade: { warmRgb: [255, 255, 255], coolRgb: [255, 255, 255] } };
+  assert.equal(readResolvedLook(legacyGrade).grade.saturation, undefined);
+  for (const [k, v] of [
+    ['grade_saturation', '2.5'],
+    ['grade_shadow_fade', '-0.1'],
+    ['grade_highlight_fade', '1.2'],
+    ['wet_roughness_floor', '-0.05'],
+  ] as const) {
+    assert.throws(
+      () => mkLook(baseBody.replace('block_light =', `${k} = ${v}; block_light =`)),
+      new RegExp(k),
+    );
+  }
+  assert.throws(
+    () => readResolvedLook({ ...omitted, grade: { ...omitted.grade, saturation: 2.1 } }),
+    /saturation/,
+  );
+  assert.throws(
+    () =>
+      checkWorldAtmosphere({ ...atmoZero, grade: { ...atmoZero.grade, wetRoughnessFloor: 1.5 } }),
+    /wetRoughnessFloor/,
+  );
+  const [gdWire, csWire] = [buildGodotWire(), buildUnityWire()];
+  for (const k of ['saturation', 'shadowFade', 'highlightFade', 'wetRoughnessFloor']) {
+    assert.ok(
+      gdWire.includes(`"${k}"`) && csWire.includes(`"${k}"`),
+      `missing ${k} in native wire`,
+    );
+  }
 }
 
 // 2. Real Chrome WebGL2 execution of wetness, shore-wetness & PBR ripple kernels + puddle targets.

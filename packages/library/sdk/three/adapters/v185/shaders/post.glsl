@@ -821,11 +821,15 @@ void main() {
         }
       }
       if (rainAbsorb > 0.001 || poolMask > 0.001) {
-        float minRough = max(uWetTuning.z, 0.04);
-        float dampRough = rough * (1.0 - uWetTuning.y * rainAbsorb * mix(0.45, 1.0, porosity));
-        dampRough = max(dampRough, max(minRough, 0.18));
+        float floorRough = clamp(uWetTuning.z, 0.0, 1.0);
+        // Shared wet mineral roughness rule: grain & porosity keep damp masonry textured above floor,
+        // while pooled basins drop to the resolved floor (explicit 0 retained cleanly).
+        float mineralBias = clamp(0.45 + 0.55 * porosity, 0.0, 1.0);
+        float dampRough = rough * (1.0 - uWetTuning.y * rainAbsorb * mineralBias);
+        float grainKeep = mix(0.0, 0.14, clamp(surfHeight, 0.0, 1.0) * (1.0 - poolMask));
+        dampRough = max(dampRough, max(floorRough + 0.06, 0.18) + grainKeep * (0.4 + 0.6 * porosity));
         float baseRough = min(rough, dampRough);
-        rough = clamp(mix(baseRough, minRough, poolMask), minRough, 1.0);
+        rough = clamp(mix(baseRough, floorRough, poolMask), 0.0, 1.0);
         puddle = poolMask;
       }
     }
@@ -1499,6 +1503,11 @@ uniform float uExposureMul;
 uniform float uBloomIntensity;
 uniform float uIndirectShare;
 uniform float uVignetteStrength;
+uniform vec3 uGradeWarm;
+uniform vec3 uGradeCool;
+uniform float uGradeSaturation;
+uniform float uGradeShadowFade;
+uniform float uGradeHighlightFade;
 uniform int uUseGtao;
 uniform int uUseSsr;
 uniform int uUseBloom;
@@ -1589,47 +1598,45 @@ void main() {
       uShaftIntensity
     );
   }
-  // Single filmic AgX tone transform: anchored blacks, neutral-cool shadows, crisp midtones,
-  // smooth incandescent highlight rolloff preserving warm lamp and solar hue without duplicate curves.
+  // Single AgX display transform with one luminance-dependent filmic grade response.
+  // No bloom chroma exponent hack, no competing saturation boost, no black-floor lift.
   float expMul = uUseAutoExposure != 0
     ? texelFetch(uExposureTex, ivec2(0, 0), 0).b
     : uExposureMul;
   vec3 emOut = max(em.rgb, vec3(0.0)) * em.a;
-  vec3 bloomC = max(bloom, vec3(0.0));
-  float bloomPeak = max(bloomC.r, max(bloomC.g, bloomC.b));
-  if (bloomPeak > 0.002) {
-    // Preserve warm amber/gold lantern halo chroma instead of desaturating to pale peach.
-    bloomC = pow(max(bloomC / bloomPeak, vec3(0.0001)), vec3(1.18)) * bloomPeak;
-  }
   vec3 lit = ashfoxPostApplyGtao(raw, emOut, ao, uIndirectShare);
   lit = mix(lit, max(ssr.rgb, vec3(0.0)), clamp(ssr.a, 0.0, 0.85));
-  lit += bloomC * max(uBloomIntensity, 0.0);
+  lit += max(bloom, vec3(0.0)) * max(uBloomIntensity, 0.0);
   vec3 lin;
   if (uUseAgx != 0) {
     vec3 exposed = max(lit * expMul, vec3(0.0));
     vec3 c = log2(max(ashfoxPostAgxInset(exposed), vec3(1e-10)));
     c = clamp((c - vec3(-12.47393)) / (4.026069 - (-12.47393)), vec3(0.0), vec3(1.0));
     c = ashfoxPostAgxOutset(ashfoxPostAgxContrast(c));
-    c = clamp(pow(max(c, vec3(0.0)), vec3(1.92)), vec3(0.0), vec3(1.0));
-    // Single filmic look curve: deep anchored blacks, cool shadow separation, radiant golden highlights,
-    // crisp shoulder rolloff with zero black-floor lift and zero duplicate tone pass.
-    float peakIn = max(exposed.r, max(exposed.g, exposed.b));
-    if (peakIn > 0.65) {
-      float satBoost = mix(1.0, 1.24, smoothstep(0.65, 3.5, peakIn));
-      float pLum = ashfoxPostLuma(c);
-      c = clamp(max(mix(vec3(pLum), c, satBoost), vec3(0.0)), vec3(0.0), vec3(1.0));
-    }
+    c = clamp(pow(max(c, vec3(0.0)), vec3(2.05)), vec3(0.0), vec3(1.0));
+    // Anchored shoulder rolloff: zero black lift, preserves shadow depth and bright cloud/glare detail.
+    float preLum = ashfoxPostLuma(c);
+    vec3 shaped = c * (1.0 + 0.16 * smoothstep(0.06, 0.58, preLum));
+    vec3 over = max(shaped - vec3(0.76), vec3(0.0));
+    c = min(shaped, vec3(0.76)) + 0.24 * (over / (over + vec3(0.24)));
+    // Single luminance-dependent grade: shadow fade toward charcoal, warm midtones,
+    // and gentle bright-shoulder neutralization driven strictly by look uniforms.
     float lum = ashfoxPostLuma(c);
-    float shadowMask = 1.0 - smoothstep(0.0, 0.16, lum);
-    float hiMask = smoothstep(0.28, 0.85, lum);
-    c = max(c * mix(vec3(1.0), vec3(0.90, 0.96, 1.12), shadowMask * 0.72), vec3(0.0));
-    c = max(c * mix(vec3(1.0), vec3(1.06, 1.01, 0.93), hiMask * 0.50), vec3(0.0));
-    float postLum = ashfoxPostLuma(c);
-    c = max(mix(vec3(postLum), c, 1.20), vec3(0.0));
-    // Anchored midtone-to-highlight expansion with strict asymptotic shoulder rolloff (never flat-clips 4x..16x HDR).
-    vec3 lifted = c * (1.0 + 0.48 * smoothstep(0.04, 0.62, postLum));
-    vec3 over = max(lifted - vec3(0.75), vec3(0.0));
-    c = min(lifted, vec3(0.75)) + 0.25 * (over / (over + vec3(0.28)));
+    float shadowMask = 1.0 - smoothstep(0.015, 0.20, lum);
+    float hiMask = smoothstep(0.50, 0.94, lum);
+    float hiFade = clamp(uGradeHighlightFade, 0.0, 1.0);
+    float shFade = clamp(uGradeShadowFade, 0.0, 1.0);
+    vec3 tintMul = mix(
+      vec3(1.0),
+      mix(uGradeCool, uGradeWarm, smoothstep(0.18, 0.62, lum)),
+      0.45 * (1.0 - hiMask * hiFade)
+    );
+    c = max(c * tintMul, vec3(0.0));
+    float tintedLum = ashfoxPostLuma(c);
+    float sat = clamp(uGradeSaturation, 0.0, 2.0);
+    sat *= mix(1.0, 1.0 - shFade * 0.85, shadowMask);
+    sat *= mix(1.0, 1.0 - hiFade * 0.78, hiMask);
+    c = max(mix(vec3(tintedLum), c, sat), vec3(0.0));
     float vigR2 = dot(vUv * 2.0 - 1.0, vUv * 2.0 - 1.0);
     float vig = 1.0 - clamp(uVignetteStrength, 0.0, 0.5) * smoothstep(0.48, 1.6, vigR2);
     lin = clamp(c * vig, vec3(0.0), vec3(1.0));

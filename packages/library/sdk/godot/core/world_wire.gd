@@ -100,6 +100,11 @@ class AshfoxWorldWire:
 					return label + " requires sRGB bytes"
 		if doc.clouds.coverage < 0 or doc.clouds.coverage > 1:
 			return label + " cloud coverage outside [0,1]"
+		if doc.grade.has("saturation") and (doc.grade.saturation < 0 or doc.grade.saturation > 2):
+			return label + ".grade.saturation must be in [0, 2]"
+		for key in ["shadowFade", "highlightFade", "wetRoughnessFloor"]:
+			if doc.grade.has(key) and (doc.grade[key] < 0 or doc.grade[key] > 1):
+				return label + ".grade." + key + " must be in [0, 1]"
 		if doc.has("valleyMist") and (doc.valleyMist.density < 0 or doc.valleyMist.density > 1):
 			return label + " mist density outside [0,1]"
 		if doc.has("weather"):
