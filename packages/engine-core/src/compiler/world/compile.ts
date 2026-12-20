@@ -1,3 +1,6 @@
+import { snapEntryAnchor, verifyFoundationContacts } from './anchorSnap';
+import { sampleVoxelColumnElevation } from './noise';
+import { assertConsumedWorldOptions, applySiteGrading } from './siteGrade';
 import { ZERO_SPAN } from './presetScope';
 import { settlementWindows } from './settlementThemes';
 import { compileExplicitPois, reserveExplicitPois } from './poi';
@@ -110,6 +113,30 @@ const compileSettlementAndRoadPass = (
     env.curbProfile,
   );
   prepareVillageSurfaces(villages.settlements, villages.planned, env, roadNet.roads);
+  const gradedCorridors = [...source.roads, ...source.routes].flatMap((spec) => {
+    if ((spec.noiseDamp ?? 0) <= 0) return [];
+    const road = roadNet.roads.find((r) => r.name === spec.name);
+    return road ? [{ spec, road }] : [];
+  });
+  if (gradedCorridors.length) {
+    const graded = applySiteGrading(
+      env.baseHeights,
+      { gridSize, size: source.terrain.size, cellSize },
+      [],
+      gradedCorridors,
+      {
+        isExcluded: (idx) =>
+          Boolean(lockedPads[idx]) ||
+          env.roadMask[idx]! >= 0.25 ||
+          hydro.riverMask[idx]! > 0.25 ||
+          hydro.waterLevel[idx]! >= env.baseHeights[idx]! - 0.1 ||
+          (cavePass.cavePortalMask[idx] ?? 0) !== 0,
+      },
+    );
+    for (let i = 0; i < graded.touched.length; i += 1) {
+      if (graded.touched[i]) heights[i] = graded.heights[i]!;
+    }
+  }
   const { boulevards, streetwalls } = compileBoulevards(source, env, villages.planned, inputs);
   return {
     env,
@@ -277,10 +304,57 @@ const compileLayoutFeatures = (
   return { feat, civil, catalogs, bio, landUse, scatters };
 };
 
+const assertSiteContactsAndAnchors = (
+  source: WorldSourceUnit,
+  product: WorldProduct,
+  file: string,
+): void => {
+  const { heights, gridSize, size, chunkSize } = product.heightfield;
+  const colLevelAt = (x: number, z: number) =>
+    sampleVoxelColumnElevation(heights, gridSize, size, chunkSize, x, z);
+  const contactItems = product.settlements.flatMap((s) => {
+    const spec = source.settlements.find((it) => it.name === s.name);
+    return s.placements.map((p) => {
+      const bSpec = spec?.buildings.find((b) => b.alias === p.alias);
+      return {
+        id: `${s.name}.${p.alias}`,
+        box: p,
+        ...(bSpec?.foundationRule ? { foundationRule: bSpec.foundationRule } : {}),
+        ...(bSpec?.entryAnchor ? { entryAnchor: bSpec.entryAnchor } : {}),
+        retainingThreshold: s.village?.retainingThreshold ?? 2,
+      };
+    });
+  });
+  const contactIssue = verifyFoundationContacts(contactItems, colLevelAt)[0];
+  if (contactIssue) {
+    throw new Error(`${file} ${contactIssue.id}: ${contactIssue.kind} (${contactIssue.delta})`);
+  }
+  const stations = [
+    ...product.roads.flatMap((r) => r.points.map(([x, y, z]) => ({ x, y, z }))),
+    ...product.settlements.flatMap((s) =>
+      (s.village?.lanes ?? []).flatMap((l) => l.points.map(([x, y, z]) => ({ x, y, z }))),
+    ),
+  ];
+  for (const item of contactItems) {
+    if (!item.entryAnchor) continue;
+    const snap = snapEntryAnchor(
+      {
+        box: item.box,
+        entryAnchor: item.entryAnchor,
+        ...(item.foundationRule ? { foundationRule: item.foundationRule } : {}),
+      },
+      stations,
+      { retainingThreshold: item.retainingThreshold, supportAt: colLevelAt },
+    );
+    if (!snap.connected) throw new Error(`${file} ${item.id}: entry_anchor ${snap.reason}`);
+  }
+};
+
 /** Compiles a parsed `WorldSourceUnit` into a deterministic 1m-quantized voxel `WorldProduct`. */
 export const compileWorld = (source: WorldSourceUnit, inputs: WorldCompileInputs): WorldProduct => {
   validateTerrain(inputs.civilProfiles, source, inputs.file);
   source = inputs.civilProfiles.themes.resolve(source, inputs.file);
+  assertConsumedWorldOptions(source, inputs.file);
   const flora = compileWorldFloraFields(
     inputs.floraSprites,
     inputs.ambient.plants,
@@ -456,5 +530,6 @@ export const compileWorld = (source: WorldSourceUnit, inputs: WorldCompileInputs
   };
   const problem = placementViolations(product)[0];
   if (problem) throw new Error(inputs.file + ' ' + problem);
+  assertSiteContactsAndAnchors(source, product, inputs.file);
   return product;
 };

@@ -1,3 +1,4 @@
+import { blendCurveWeight, quinticFade } from './civilGrade';
 import { usesShorelineSite } from './village/districts';
 import { smoothstep } from '@ashfox/internal-contracts';
 import type { WorldSettlementSpec, WorldSourceUnit } from '../../project/world/contract';
@@ -8,12 +9,6 @@ import { indexSiteExclusions, type SiteExclusions } from './siteExclusions';
 const FLOOD_DATUM_CLEARANCE_M = 1.25;
 const FLOOD_SCAN_RADIUS_M = 3.0;
 const FLOOD_VALID_MIN = -1e5;
-
-const quinticFade = (edge0: number, edge1: number, x: number): number => {
-  if (edge0 === edge1) return x >= edge1 ? 1 : 0;
-  const u = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
-  return u * u * u * (u * (u * 6 - 15) + 10);
-};
 
 const sampleSiteMeanHeight = (
   heights: Float32Array,
@@ -70,7 +65,12 @@ const applyEnvelopeCell = (a: EnvelopeStampArgs, idx: number, dist: number): voi
       ? 1
       : a.useDeflect
         ? smoothstep(a.outerR, a.coreR, dist)
-        : quinticFade(a.outerR, a.coreR, dist);
+        : a.spec.flatten.edgeBlend === 'quintic'
+          ? quinticFade(a.outerR, a.coreR, dist)
+          : blendCurveWeight(
+              a.outerR === a.coreR ? 1 : (dist - a.coreR) / (a.outerR - a.coreR),
+              a.spec.flatten.edgeBlend,
+            );
   const ringDist = Math.abs(dist - a.coreR);
   const deflectLift =
     a.useDeflect && curH < a.targetE && ringDist <= 5 ? (1 - ringDist / 5) * 1.2 : 0;
@@ -106,9 +106,10 @@ const resolveEnvelopeRadii = (
   preserveShore: boolean,
   pioneer: boolean,
 ) => {
+  const falloff = spec.flatten.falloffRadius;
   const smallPad =
     !pioneer && spec.radius <= 20
-      ? spec.radius + Math.min(6, Math.max(2, spec.flatten.blend * 0.5))
+      ? spec.radius + (falloff === 0 ? 0 : Math.min(6, Math.max(2, falloff * 0.5)))
       : spec.radius;
   const capped = preserveShore
     ? Math.max(10, Math.min(spec.radius * 0.72, 22))
@@ -119,9 +120,12 @@ const resolveEnvelopeRadii = (
       : Math.max(10, spec.radius)
     : capped;
   const lockR = preserveShore ? coreR * 0.85 : coreR;
-  const outerR = pioneer
-    ? coreR + Math.max(10, Math.min(28, spec.flatten.blend))
-    : coreR + Math.min(10, Math.max(5, spec.flatten.blend * 0.6));
+  const outerR =
+    falloff === 0
+      ? coreR
+      : pioneer
+        ? coreR + Math.max(10, Math.min(28, falloff))
+        : coreR + Math.min(10, Math.max(5, falloff * 0.6));
   return { coreR, lockR, outerR };
 };
 

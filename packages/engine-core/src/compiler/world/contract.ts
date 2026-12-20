@@ -384,6 +384,7 @@ interface WorldCompiledVillage {
   readonly exclusionMasks: readonly WorldVillageExclusionMask[];
   readonly parcels?: readonly WorldCompiledParcel[];
   readonly retainingWalls?: readonly WorldCompiledRetainingWall[];
+  readonly retainingThreshold?: number;
   readonly staircases?: readonly WorldCompiledStaircase[];
   readonly fortification?: WorldCompiledFortification;
   readonly quays?: readonly WorldCompiledQuay[];

@@ -5,6 +5,7 @@ import type { AshfoxBlock, AshfoxExpr, AshfoxNamedBlock } from '../program/synta
 import type { SourceSpan } from '../source/contract';
 import {
   WORLD_CHAMBER_PILLARS,
+  WORLD_FOUNDATION_RULES,
   type WorldBridgeSpec,
   type WorldCaveBranchSpec,
   type WorldCaveChamberSpec,
@@ -212,6 +213,11 @@ export const parsePoiBlock = (stmt: AshfoxNamedBlock, file: string): WorldPoiSpe
   const name = stmt.name ?? failWorld(file, stmt.span, 'poi <name>', 'anonymous');
   const f = readWorldBlock(stmt.block, file, worldFields.poi, undefined, stmt.span);
   const at = readCoord2Or3(f.req('at', 'poi at'), file);
+  const foundationRule = f.opt('foundation_rule', (e) =>
+    readEnum(e, WORLD_FOUNDATION_RULES, file, 'poi foundation_rule'),
+  );
+  const entryAnchor = f.opt('entry_anchor', (e) => readCoord2Or3(e, file).pos);
+  const clearance = f.opt('clearance', (e) => readNonNeg(e, file, 'poi clearance'));
   return {
     name,
     asset: readIdent(f.req('asset', 'poi asset'), file, 'poi asset'),
@@ -219,6 +225,9 @@ export const parsePoiBlock = (stmt: AshfoxNamedBlock, file: string): WorldPoiSpe
     hasExplicitY: at.hasY,
     facingDeg: f.get('facing', 0, (e) => readFacingDeg(e, file)),
     scale: f.get('scale', 1, (e) => readPositiveNum(e, file, 'poi scale')),
+    ...(foundationRule !== undefined ? { foundationRule } : {}),
+    ...(entryAnchor !== undefined ? { entryAnchor } : {}),
+    ...(clearance !== undefined ? { clearance } : {}),
     span: stmt.span,
   };
 };

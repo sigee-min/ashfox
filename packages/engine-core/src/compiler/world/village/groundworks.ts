@@ -1,3 +1,4 @@
+import { classifyGradeSupport } from '../civilGrade';
 import type { WorldCompiledLane } from '../contract';
 import type {
   WorldCompiledFortification,
@@ -11,8 +12,8 @@ import type { Xz } from './contract';
 /** Finished ground level at a spot; every groundwork below is cut to it. */
 type GroundLevelAt = (x: number, z: number) => number;
 
-/** Lower drops are an ordinary step down; only a taller one needs masonry to hold it. */
-const MIN_WALL_DROP_M = 2;
+/** Default drop threshold (metres) when a settlement omits `retaining_threshold`. */
+const DEFAULT_RETAINING_THRESHOLD_M = 2;
 /** A wall stands back this far from a street so a door path never meets masonry. */
 const LANE_CLEAR_M = 0.5;
 
@@ -41,12 +42,16 @@ const fitWall = (
   w: WorldCompiledRetainingWall,
   lanes: readonly WorldCompiledLane[],
   levelAt: GroundLevelAt,
+  retainingThreshold: number,
 ): readonly WorldCompiledRetainingWall[] => {
   const runs: { start: Xz; end: Xz; bottomY: number }[] = [];
   let open = false;
   for (const cell of wallCells(w)) {
     const foot = wallFoot(w, cell, levelAt);
-    const holds = w.topY - foot >= MIN_WALL_DROP_M && !isOnLane(lanes, cell);
+    const holds =
+      classifyGradeSupport(w.topY - foot, retainingThreshold) === 'retaining' &&
+      w.topY > foot &&
+      !isOnLane(lanes, cell);
     if (holds && open) {
       const run = runs[runs.length - 1]!;
       run.end = cell;
@@ -64,14 +69,16 @@ const fitWall = (
 };
 
 /**
- * Keeps a planned lot wall only where the finished ground drops away from the lot, and opens it
- * wherever a street or door path passes.
+ * Keeps a planned lot wall only where the finished ground drops away from the lot strictly beyond
+ * `retainingThreshold`, and opens it wherever a street or door path passes.
  */
 export const fitRetainingWalls = (
   walls: readonly WorldCompiledRetainingWall[],
   lanes: readonly WorldCompiledLane[],
   levelAt: GroundLevelAt,
-): readonly WorldCompiledRetainingWall[] => walls.flatMap((w) => fitWall(w, lanes, levelAt));
+  retainingThreshold = DEFAULT_RETAINING_THRESHOLD_M,
+): readonly WorldCompiledRetainingWall[] =>
+  walls.flatMap((w) => fitWall(w, lanes, levelAt, retainingThreshold));
 
 const isCardinalStep = (a: readonly number[], b: readonly number[]): boolean =>
   (a[0] === b[0]) !== (a[2] === b[2]);

@@ -7,7 +7,7 @@ const settlement = (
   blend: number,
   buildings: string,
 ) => `  settlement ${name} {
-    at = ${at}; radius = ${radius}; safe_zone = ${radius + 4}; flatten { blend = ${blend}; }
+    at = ${at}; radius = ${radius}; safe_zone = ${radius + 4}; flatten { falloff_radius = ${blend}; }
     plan = main_street; center = none; dressing = low; infill = false;
     buildings { ${buildings} }
   }`;

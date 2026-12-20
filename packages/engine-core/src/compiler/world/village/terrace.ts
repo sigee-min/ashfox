@@ -1,3 +1,4 @@
+import { applyCivilGrading } from '../civilGrade';
 import type { WorldSourceUnit } from '../../../project/world/contract';
 import { gridWorldCoord } from '../noise';
 import {
@@ -191,12 +192,47 @@ const stampGateApronDisks = (
   }
 };
 
-/** Applies Dirichlet building/forecourt pads + Lipschitz-bounded harmonic membrane grading. */
+/** Applies shared slope-preserving civil filter, Dirichlet pads + Lipschitz harmonic membrane. */
 export const applyVillageTerraces = (
   village: PlannedVillage,
   env: VillageTerrainEnv,
   source?: WorldSourceUnit,
 ): void => {
+  if (village.noiseDamp > 0) {
+    const graded = applyCivilGrading(
+      env.baseHeights,
+      { gridSize: env.gridSize, size: env.size, cellSize: env.cellSize },
+      [
+        {
+          id: `settlement:${village.name}`,
+          priority: 10,
+          noiseDamp: village.noiseDamp,
+          smoothRadius: village.smoothRadius,
+          falloffRadius: village.falloffRadius,
+          retainingThreshold: village.retainingThreshold,
+          edgeBlend: village.edgeBlend,
+          bounds: {
+            minX: village.plazaCenter[0] - village.radius,
+            maxX: village.plazaCenter[0] + village.radius,
+            minZ: village.plazaCenter[1] - village.radius,
+            maxZ: village.plazaCenter[1] + village.radius,
+          },
+          signedDistance: (wx, wz) =>
+            Math.hypot(wx - village.plazaCenter[0], wz - village.plazaCenter[1]) - village.radius,
+        },
+      ],
+      {
+        isExcluded: (idx) =>
+          isWetCell(env, idx) ||
+          Boolean(env.lockedPads[idx]) ||
+          env.roadMask[idx]! >= 0.25 ||
+          (env.cavePortalMask?.[idx] ?? 0) !== 0,
+      },
+    );
+    for (let i = 0; i < graded.touched.length; i += 1) {
+      if (graded.touched[i]) env.heights[i] = graded.heights[i]!;
+    }
+  }
   const boxes = collectPadBoxes(village);
   const apron = Math.max(1.65, env.cellSize * 1.55);
   const padApron = Math.max(1.5, env.cellSize * 1.45);

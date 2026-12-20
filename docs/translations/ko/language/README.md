@@ -122,7 +122,7 @@ VFX의 시간 구간은 `time`, 프레임의 기저 방향은 `x_axis`, `y_axis`
 
 ### `activity_period`
 
-Activity hours
+Hours
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -223,7 +223,7 @@ Timed particles
 
 ### `animal`
 
-Herd distribution and movement
+Herd
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -770,7 +770,7 @@ Emitter anchors
 
 ### `resident`
 
-Occupation, model and routes
+NPC
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -790,33 +790,41 @@ Occupation, model and routes
 
 ### `road_edge`
 
-Road boundary
+Edge
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
-| `kind` | `{"kind":"enum","values":["none","curb","shoulder","gutter"]}` | false | — | Boundary shape. |
-| `height` | `{"kind":"number","unit":"metre","min":0}` | false | — | Rise at the boundary. |
-| `surface` | `{"kind":"asset"}` | true | — | Boundary surface. |
+| `kind` | `{"kind":"enum","values":["none","curb","shoulder","gutter"]}` | false | — | Shape. |
+| `height` | `{"kind":"number","unit":"metre","min":0}` | false | — | Height. |
+| `surface` | `{"kind":"asset"}` | true | — | Surface. |
 
 ### `road_lane`
 
-Cross-section strip
+Lane
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
-| `use` | `{"kind":"enum","values":["walk","drive","cycle","rail","median","verge"]}` | false | — | Permitted use. |
-| `width` | `{"kind":"number","unit":"metre","min":0.01,"max":64}` | false | — | Strip width. |
-| `surface` | `{"kind":"asset"}` | false | — | Surface design. |
+| `use` | `{"kind":"enum","values":["walk","drive","cycle","rail","median","verge"]}` | false | — | Use. |
+| `width` | `{"kind":"number","unit":"metre","min":0.01,"max":64}` | false | — | Width. |
+| `surface` | `{"kind":"asset"}` | false | — | Surface. |
 
 ### `road_profile`
 
-Lanes from left to right
+Road
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
 | `lanes` | `{"kind":"list","of":{"kind":"record","schema":"road_lane"},"minItems":1,"maxItems":32}` | false | — | Ordered strips. |
-| `edge` | `{"kind":"record","schema":"road_edge"}` | false | — | Outer boundary. |
-| `wear` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Surface wear fraction. |
+| `edge` | `{"kind":"record","schema":"road_edge"}` | false | — | Edge. |
+| `wear` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Wear. |
+| `contour_bias` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Contour bias. |
+| `grade_mode` | `{"kind":"enum","values":["cut","fill","retaining","stairs","bridge"]}` | true | — | Grade mode. |
+| `edge_blend` | `{"kind":"enum","values":["linear","smoothstep","quintic"]}` | true | — | Curve. |
+| `clearance_mask` | `{"kind":"list","of":{"kind":"tag"},"maxItems":32}` | true | — | Clearance. |
+| `noise_damp` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Damp. |
+| `smooth_radius` | `{"kind":"number","unit":"metre","min":0,"max":64}` | true | — | Smooth. |
+| `falloff_radius` | `{"kind":"number","unit":"metre","min":0,"max":128}` | true | — | Falloff. |
+| `retaining_threshold` | `{"kind":"number","unit":"metre","min":0,"max":64}` | true | — | Wall drop. |
 
 ### `room_finish`
 
@@ -877,7 +885,7 @@ Related search terms
 
 ### `settlement_defaults`
 
-Plan selection
+Def
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -892,7 +900,7 @@ Plan selection
 
 ### `settlement_district`
 
-Radial zoning
+Zone
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -903,7 +911,7 @@ Radial zoning
 
 ### `settlement_features`
 
-Plan capabilities
+Opts
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -924,7 +932,7 @@ Plan capabilities
 
 ### `settlement_scale`
 
-Tier settings
+Scale
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -936,7 +944,7 @@ Tier settings
 
 ### `settlement_theme`
 
-Planning inputs
+Plan
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -964,10 +972,18 @@ Planning inputs
 | `plaza_trees` | `{"kind":"record","schema":"tree_density"}` | false | — | Counts and target canopy coverage. |
 | `alley_trees` | `{"kind":"record","schema":"tree_density"}` | false | — | Counts and target canopy coverage. |
 | `yard_trees` | `{"kind":"record","schema":"tree_density"}` | false | — | Counts and target canopy coverage. |
+| `subdivision` | `{"kind":"enum","values":["obb","grid","voronoi"]}` | true | — | Parcel mode. |
+| `axis_weights` | `{"kind":"vec2","unit":"none"}` | true | — | Weights. |
+| `spacing` | `{"kind":"number","unit":"metre","min":0,"max":64}` | true | — | Spacing. |
+| `setbacks` | `{"kind":"vec3","unit":"none"}` | true | — | Setbacks. |
+| `parcel_area` | `{"kind":"vec2","unit":"none"}` | true | — | Area. |
+| `frontage_bounds` | `{"kind":"vec2","unit":"none"}` | true | — | Frontage. |
+| `uses` | `{"kind":"list","of":{"kind":"tag"},"maxItems":32}` | true | — | Uses. |
+| `contour_bias` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Bias. |
 
 ### `settlement_tier`
 
-Growth limits
+Tier
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1228,7 +1244,7 @@ Height response
 
 ### `tree_density`
 
-Tree counts
+Trees
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1398,7 +1414,7 @@ Facade details
 
 ### `vehicle`
 
-Model and lane movement
+Car
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1412,7 +1428,7 @@ Model and lane movement
 
 ### `vfx_palette`
 
-Four color stops
+Colors
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1524,7 +1540,7 @@ Climate response
 
 ### `window_light`
 
-Weighted window colour
+Light
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1533,7 +1549,7 @@ Weighted window colour
 
 ### `window_style`
 
-Glazing and occupancy
+Win
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |

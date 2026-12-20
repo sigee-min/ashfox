@@ -81,7 +81,7 @@ ${propImports.join('\n')}
     at = (-20, 16);
     radius = 14;
     safe_zone = 18;
-    flatten { blend = 8; }
+    flatten { falloff_radius = 8; }
     plan = main_street;
     center = none;
     dressing = low;

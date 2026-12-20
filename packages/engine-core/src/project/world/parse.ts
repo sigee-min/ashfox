@@ -18,6 +18,7 @@ import type {
   WorldCaveSpec,
   WorldLandmarkSpec,
   WorldLandform,
+  WorldPendingConstraint,
   WorldPoiSpec,
   WorldRegionSpec,
   WorldRoadSpec,
@@ -83,6 +84,7 @@ interface WorldDraft {
   readonly pois: WorldPoiSpec[];
   readonly landmarks: WorldLandmarkSpec[];
   readonly zones: WorldZoneSpec[];
+  readonly pendingConstraints: WorldPendingConstraint[];
   readonly names: {
     readonly regions: Set<string>;
     readonly settlements: Set<string>;
@@ -150,7 +152,7 @@ const NAMED_BLOCK_HANDLERS: Readonly<
     addUniqueItem(
       draft.settlements,
       draft.names.settlements,
-      parseSettlementBlock(stmt, draft.file),
+      parseSettlementBlock(stmt, draft.file, draft.pendingConstraints),
       'settlement',
       draft.file,
       stmt.span,
@@ -159,7 +161,7 @@ const NAMED_BLOCK_HANDLERS: Readonly<
     addUniqueItem(
       draft.roads,
       draft.names.paths,
-      parseRoadBlock(stmt, draft.file),
+      parseRoadBlock(stmt, draft.file, draft.pendingConstraints),
       'road',
       draft.file,
       stmt.span,
@@ -168,7 +170,7 @@ const NAMED_BLOCK_HANDLERS: Readonly<
     addUniqueItem(
       draft.routes,
       draft.names.paths,
-      parseRouteBlock(stmt, draft.file),
+      parseRouteBlock(stmt, draft.file, draft.pendingConstraints),
       'route',
       draft.file,
       stmt.span,
@@ -189,7 +191,7 @@ const NAMED_BLOCK_HANDLERS: Readonly<
     addUniqueItem(
       draft.scatters,
       draft.names.scatters,
-      parseScatterBlock(stmt, draft.file, draft.scatters.length),
+      parseScatterBlock(stmt, draft.file, draft.scatters.length, draft.pendingConstraints),
       'scatter',
       draft.file,
       stmt.span,
@@ -305,6 +307,7 @@ const createEmptyDraft = (file: string): WorldDraft => ({
   pois: [],
   landmarks: [],
   zones: [],
+  pendingConstraints: [],
   names: {
     regions: new Set(),
     settlements: new Set(),
@@ -467,5 +470,6 @@ export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSo
     pois: draft.pois,
     landmarks: draft.landmarks,
     zones: draft.zones,
+    ...(draft.pendingConstraints.length ? { pendingConstraints: draft.pendingConstraints } : {}),
   });
 };

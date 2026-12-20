@@ -78,7 +78,7 @@ export const LANGUAGE_SCHEMAS = deepFreeze({
     since: 1,
     example:
       'ashfox 1 module colors { export design Spark : vfx_palette { core = #fff7d6; mid = #ff6b1a; edge = #59120c; smoke = #2b2326; } }',
-    doc: 'Four color stops',
+    doc: 'Colors',
     fields: {
       core: req(T_COLOR, 'Core colour.'),
       mid: req(T_COLOR, 'Middle colour.'),

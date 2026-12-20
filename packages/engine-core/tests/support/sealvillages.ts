@@ -28,7 +28,7 @@ export const ALIAS_COLLISION_SRC = wrapInfillWorld(`
     tier = town;
     plan = crossroads;
     center = well;
-    flatten { elevation = 24; blend = 6; }
+    flatten { elevation = 24; falloff_radius = 6; }
     buildings {
       use lot_1 : tavern { offset = (-24, 0, -14); facing = south; }
       use lot_3 : blacksmith { offset = (24, 0, -14); facing = south; }

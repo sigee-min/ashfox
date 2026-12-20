@@ -8,14 +8,21 @@ import type {
   AshfoxStatement,
 } from '../program/syntax/blockAst';
 import type { SourceSpan } from '../source/contract';
-import type { WorldTowerStackSpec, WorldVillageBuildingSpec } from './contract';
+import {
+  WORLD_FOUNDATION_RULES,
+  type WorldPlacementControls,
+  type WorldTowerStackSpec,
+  type WorldVillageBuildingSpec,
+} from './contract';
 import { WORLD_HEIGHT_LIMIT } from './limits';
 import {
   readWorldBlock,
   failWorld,
   readCoord2Or3,
+  readEnum,
   readFacingDeg,
   readIdent,
+  readNonNeg,
   readNum,
   readVec2,
 } from './parseSpec';
@@ -125,7 +132,8 @@ const allocateBuildingAlias = (
   return aliases.allocateNamed(structure);
 };
 
-type PlacementProps = Pick<WorldVillageBuildingSpec, 'at' | 'offset' | 'facingDeg'>;
+type PlacementProps = Pick<WorldVillageBuildingSpec, 'at' | 'offset' | 'facingDeg'> &
+  WorldPlacementControls;
 
 const readPlacementProps = (
   props: ReadonlyMap<string, AshfoxExpr> | null,
@@ -135,10 +143,22 @@ const readPlacementProps = (
   if (props?.has('at') && props.has('offset')) {
     failWorld(file, span, 'at or offset (not both)', 'both at and offset');
   }
+  const foundationRule = props?.get('foundation_rule')
+    ? readEnum(props.get('foundation_rule')!, WORLD_FOUNDATION_RULES, file, 'foundation_rule')
+    : undefined;
+  const entryAnchor = props?.get('entry_anchor')
+    ? readCoord2Or3(props.get('entry_anchor')!, file).pos
+    : undefined;
+  const clearance = props?.get('clearance')
+    ? readNonNeg(props.get('clearance')!, file, 'clearance')
+    : undefined;
   return {
     ...(props?.has('at') ? { at: readVec2(props.get('at')!, file) } : {}),
     ...(props?.has('offset') ? { offset: readCoord2Or3(props.get('offset')!, file).pos } : {}),
     ...(props?.has('facing') ? { facingDeg: readFacingDeg(props.get('facing')!, file) } : {}),
+    ...(foundationRule !== undefined ? { foundationRule } : {}),
+    ...(entryAnchor !== undefined ? { entryAnchor } : {}),
+    ...(clearance !== undefined ? { clearance } : {}),
   };
 };
 

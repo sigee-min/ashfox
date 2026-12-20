@@ -57,11 +57,11 @@ ${VILLAGE_TREE_IMPORTS}
   region valley_basin { landform = basin; at = (0, 0); radius = 124; elevation = 64; climate = temperate; blend = 24; }
   region frost_spire { landform = ridged_spire; at = (8, -14); radius = 60; elevation = 116; climate = tundra; blend = 18; }
   settlement west_town {
-    at = (-68, 56); radius = 26; flatten { blend = 12; elevation = 7; }
+    at = (-68, 56); radius = 26; flatten { falloff_radius = 12; elevation = 7; }
     tier = village; plan = main_street; palette = timber_stone;
     buildings { use river_inn : tavern { offset = (33, 0, -16); facing = south; } }
   }
-  settlement east_post { at = (-12, 34); radius = 14; flatten { blend = 10; } }
+  settlement east_post { at = (-12, 34); radius = 14; flatten { falloff_radius = 10; } }
   road span_road { from = west_town; through = [(-44, 52)]; to = east_post; width = 5; max_slope = 0.28; surface = cobble; }
 }`;
 
