@@ -97,82 +97,62 @@ const deflateScratch = {
   litFreq: new Uint32Array(286),
   distFreq: new Uint32Array(30),
   clFreq: new Uint32Array(19),
-  outBuf: new Uint8Array(64),
+  litPacked: new Uint32Array(286),
+  distPacked: new Uint32Array(30),
+};
+
+const packCodes = (out: Uint32Array, codes: Uint16Array, bits: Uint8Array): Uint32Array => {
+  for (let i = 0; i < out.length; i += 1) out[i] = (bits[i]! << 16) | codes[i]!;
+  return out;
 };
 
 class BitWriter {
-  private buf: Uint8Array;
-  private bytePos = 0;
+  private readonly buf: Uint8Array;
+  private bytePos: number;
   private bitBuf = 0;
   private bitCount = 0;
 
-  constructor(initialCapacity: number) {
-    if (deflateScratch.outBuf.length < initialCapacity) {
-      deflateScratch.outBuf = new Uint8Array(Math.max(64, initialCapacity));
-    }
-    this.buf = deflateScratch.outBuf;
+  constructor(target: Uint8Array, offset: number) {
+    this.buf = target;
+    this.bytePos = offset;
   }
 
   writeBits(value: number, count: number): void {
     this.bitBuf |= value << this.bitCount;
     this.bitCount += count;
     while (this.bitCount >= 8) {
-      if (this.bytePos >= this.buf.length) {
-        const next = new Uint8Array(this.buf.length * 2);
-        next.set(this.buf);
-        this.buf = deflateScratch.outBuf = next;
-      }
       this.buf[this.bytePos++] = this.bitBuf & 0xff;
       this.bitBuf >>>= 8;
       this.bitCount -= 8;
     }
   }
 
-  finish(): Uint8Array {
+  finish(): number {
     while (this.bitCount > 0) {
-      if (this.bytePos >= this.buf.length) {
-        const next = new Uint8Array(this.buf.length * 2);
-        next.set(this.buf);
-        this.buf = deflateScratch.outBuf = next;
-      }
       this.buf[this.bytePos++] = this.bitBuf & 0xff;
       this.bitBuf >>>= 8;
       this.bitCount -= 8;
     }
-    this.bitBuf = 0;
-    this.bitCount = 0;
-    return this.buf.subarray(0, this.bytePos);
+    return this.bytePos;
   }
 
-  writeTokens(
-    tokens: LzTokenBuf,
-    litCode: Uint16Array,
-    litBits: Uint8Array,
-    distCode: Uint16Array,
-    distBits: Uint8Array,
-  ): void {
+  writeTokens(tokens: LzTokenBuf, litPacked: Uint32Array, distPacked: Uint32Array): void {
     const { data, count } = tokens;
     const low = DIST_TABLE.low;
     const high = DIST_TABLE.high;
     const lenSym = LEN_TABLE.sym;
     const lenExtBits = LEN_TABLE.extBits;
     const lenExtVal = LEN_TABLE.extVal;
-    let buf = this.buf;
-    let bufLen = buf.length;
+    const buf = this.buf;
     let bytePos = this.bytePos;
     let bitBuf = this.bitBuf;
     let bitCount = this.bitCount;
     for (let i = 0; i < count; i += 1) {
-      if (bytePos + 8 >= bufLen) {
-        const next = new Uint8Array(bufLen * 2);
-        next.set(buf);
-        buf = deflateScratch.outBuf = next;
-        bufLen = next.length;
-      }
       const tok = data[i]!;
       if (tok < MATCH_FLAG) {
-        bitBuf |= litCode[tok]! << bitCount;
-        bitCount += litBits[tok]!;
+        const lp = litPacked[tok]!;
+        bitBuf |= (lp & 0xffff) << bitCount;
+        bitCount += lp >>> 16;
         if (bitCount >= 16) {
           buf[bytePos++] = bitBuf & 0xff;
           buf[bytePos++] = (bitBuf >>> 8) & 0xff;
@@ -183,9 +163,9 @@ class BitWriter {
       }
       const len = (tok >>> 15) & 0x1ff;
       const dist = (tok & 0x7fff) + 1;
-      const sym = lenSym[len]!;
-      bitBuf |= litCode[sym]! << bitCount;
-      bitCount += litBits[sym]!;
+      const lp = litPacked[lenSym[len]!]!;
+      bitBuf |= (lp & 0xffff) << bitCount;
+      bitCount += lp >>> 16;
       if (bitCount >= 16) {
         buf[bytePos++] = bitBuf & 0xff;
         buf[bytePos++] = (bitBuf >>> 8) & 0xff;
@@ -203,8 +183,9 @@ class BitWriter {
         }
       }
       const dIdx = dist <= 256 ? low[dist]! : high[(dist - 1) >>> 7]!;
-      bitBuf |= distCode[dIdx]! << bitCount;
-      bitCount += distBits[dIdx]!;
+      const dp = distPacked[dIdx]!;
+      bitBuf |= (dp & 0xffff) << bitCount;
+      bitCount += dp >>> 16;
       if (bitCount >= 16) {
         buf[bytePos++] = bitBuf & 0xff;
         buf[bytePos++] = (bitBuf >>> 8) & 0xff;
@@ -222,7 +203,6 @@ class BitWriter {
         }
       }
     }
-    this.buf = buf;
     this.bytePos = bytePos;
     this.bitBuf = bitBuf;
     this.bitCount = bitCount;
@@ -287,9 +267,19 @@ const insertMatchHashes = (
   head: Int32Array,
   prev: Int32Array,
 ): void => {
+  let p = start;
   let pb1 = b1;
   let pb2 = b2;
-  for (let p = start; p < insEnd; p += 1) {
+  if ((pb1 | pb2) === 0 && p < insEnd && data[p + 2] === 0) {
+    let prevH0 = head[0]!;
+    while (p < insEnd && data[p + 2] === 0) {
+      prev[p & WINDOW_MASK] = prevH0;
+      prevH0 = p;
+      p += 1;
+    }
+    head[0] = prevH0;
+  }
+  for (; p < insEnd; p += 1) {
     const nb = data[p + 2]!;
     const ph = ((pb1 << 10) ^ (pb2 << 5) ^ nb) & 0x7fff;
     prev[p & WINDOW_MASK] = head[ph]!;
@@ -385,7 +375,25 @@ const findBestMatchFast = (
       continue;
     }
     let len = bestLen === 2 ? 3 : 2;
-    while (len < maxLen && data[cand + len] === data[pos + len]) len += 1;
+    let ci = cand + len;
+    let pi = pos + len;
+    const pEnd4 = pos + maxLen - 4;
+    while (
+      pi <= pEnd4 &&
+      data[ci] === data[pi] &&
+      data[ci + 1] === data[pi + 1] &&
+      data[ci + 2] === data[pi + 2] &&
+      data[ci + 3] === data[pi + 3]
+    ) {
+      ci += 4;
+      pi += 4;
+    }
+    const pEnd = pos + maxLen;
+    while (pi < pEnd && data[ci] === data[pi]) {
+      ci += 1;
+      pi += 1;
+    }
+    len = pi - pos;
     if (len > bestLen) {
       bestLen = len;
       bestDist = pos - cand;
@@ -516,7 +524,11 @@ export const zlibDeflateFixed = (scanlines: Uint8Array): Uint8Array => {
   const tokens = collectLzTokens(scanlines);
   const dyn = prepareDynamicTables();
   const { fixedBits, dynBits } = dyn;
-  const writer = new BitWriter(Math.ceil(Math.min(fixedBits, dynBits) / 8) + 8);
+  const exactBytes = Math.ceil(Math.min(fixedBits, dynBits) / 8);
+  const out = new Uint8Array(2 + exactBytes + 4);
+  out[0] = 0x78;
+  out[1] = 0x9c;
+  const writer = new BitWriter(out, 2);
   if (dynBits < fixedBits) {
     // BFINAL = 1, BTYPE = 10 (Dynamic Huffman) -> LSB-first 0b101 = 5.
     writer.writeBits(5, 3);
@@ -531,25 +543,22 @@ export const zlibDeflateFixed = (scanlines: Uint8Array): Uint8Array => {
     }
     writer.writeTokens(
       tokens,
-      buildCanonicalCodes(dyn.litLen, 15),
-      dyn.litLen,
-      buildCanonicalCodes(dyn.distLen, 15),
-      dyn.distLen,
+      packCodes(deflateScratch.litPacked, buildCanonicalCodes(dyn.litLen, 15), dyn.litLen),
+      packCodes(deflateScratch.distPacked, buildCanonicalCodes(dyn.distLen, 15), dyn.distLen),
     );
   } else {
     writer.writeBits(3, 3);
-    writer.writeTokens(tokens, FIXED_LIT.code, FIXED_LIT.bits, DIST_TABLE.code, DIST_TABLE.bits);
+    writer.writeTokens(
+      tokens,
+      packCodes(deflateScratch.litPacked, FIXED_LIT.code, FIXED_LIT.bits),
+      packCodes(deflateScratch.distPacked, DIST_TABLE.code, DIST_TABLE.bits),
+    );
   }
-  const compressed = writer.finish();
+  const tail = writer.finish();
   const adler = computeAdler32(scanlines);
-  const out = new Uint8Array(2 + compressed.length + 4);
-  out[0] = 0x78;
-  out[1] = 0x9c;
-  out.set(compressed, 2);
-  const tail = 2 + compressed.length;
   out[tail] = (adler >>> 24) & 0xff;
   out[tail + 1] = (adler >>> 16) & 0xff;
   out[tail + 2] = (adler >>> 8) & 0xff;
   out[tail + 3] = adler & 0xff;
-  return out;
+  return tail + 4 === out.length ? out : out.subarray(0, tail + 4);
 };

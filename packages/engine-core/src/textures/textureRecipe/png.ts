@@ -25,6 +25,17 @@ const writePngChunk = (
   return offset + 12 + payload.length;
 };
 
+const MAX_FILTER_SCRATCH = 16 * 1024 * 1024 + 8192;
+let filterScratch = new Uint8Array(0);
+
+const getFilterScratch = (length: number): Uint8Array => {
+  if (length <= MAX_FILTER_SCRATCH) {
+    if (filterScratch.length < length) filterScratch = new Uint8Array(length);
+    return filterScratch.subarray(0, length);
+  }
+  return new Uint8Array(length);
+};
+
 const filterSubScanlines = (
   packed: Uint8Array,
   rowBytes: number,
@@ -32,7 +43,7 @@ const filterSubScanlines = (
   bpp: number,
 ): Uint8Array => {
   const stride = rowBytes + 1;
-  const out = new Uint8Array(stride * height);
+  const out = getFilterScratch(stride * height);
   const lead = Math.min(bpp, rowBytes);
   for (let row = 0; row < height; row += 1) {
     const outBase = row * stride;
@@ -49,7 +60,34 @@ const filterSubScanlines = (
 const filterSubRgba = (rgba: Uint8Array, width: number, height: number): Uint8Array => {
   const rowBytes = width * 4;
   const stride = rowBytes + 1;
-  const out = new Uint8Array(stride * height);
+  const out = getFilterScratch(stride * height);
+  if (IS_LITTLE_ENDIAN && (rgba.byteOffset & 3) === 0) {
+    const u32 = new Uint32Array(rgba.buffer, rgba.byteOffset, width * height);
+    for (let row = 0; row < height; row += 1) {
+      const outBase = row * stride;
+      const inBase = row * width;
+      out[outBase] = 1;
+      let prev = u32[inBase]!;
+      out[outBase + 1] = prev & 0xff;
+      out[outBase + 2] = (prev >>> 8) & 0xff;
+      out[outBase + 3] = (prev >>> 16) & 0xff;
+      out[outBase + 4] = prev >>> 24;
+      let o = outBase + 5;
+      for (let x = 1; x < width; x += 1, o += 4) {
+        const cur = u32[inBase + x]!;
+        const lo = ((cur & 0x00ff00ff) + 0x01000100 - (prev & 0x00ff00ff)) & 0x00ff00ff;
+        const hi =
+          (((cur >>> 8) & 0x00ff00ff) + 0x01000100 - ((prev >>> 8) & 0x00ff00ff)) & 0x00ff00ff;
+        const d = lo | (hi << 8);
+        out[o] = d & 0xff;
+        out[o + 1] = (d >>> 8) & 0xff;
+        out[o + 2] = (d >>> 16) & 0xff;
+        out[o + 3] = d >>> 24;
+        prev = cur;
+      }
+    }
+    return out;
+  }
   for (let row = 0; row < height; row += 1) {
     const outBase = row * stride;
     const inBase = row * rowBytes;
@@ -73,7 +111,7 @@ const filterSubRgba = (rgba: Uint8Array, width: number, height: number): Uint8Ar
 const filterSubRgbFromRgba = (rgba: Uint8Array, width: number, height: number): Uint8Array => {
   const rowBytes = width * 3;
   const stride = rowBytes + 1;
-  const out = new Uint8Array(stride * height);
+  const out = getFilterScratch(stride * height);
   for (let row = 0; row < height; row += 1) {
     const outBase = row * stride;
     let src = row * width * 4;

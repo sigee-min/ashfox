@@ -263,8 +263,8 @@ const sampleNoiseRow = (
   if (slot.px !== px || slot.py !== py || slot.seed !== seed || slot.v !== v) {
     fillNoiseRow(slot, v, px, py, seed);
   }
-  const fx = (u - Math.floor(u)) * px;
-  const x0 = Math.floor(fx);
+  const fx = (u >= 0 && u < 1 ? u : u - Math.floor(u)) * px;
+  const x0 = fx | 0;
   const tx = fx - x0;
   const sx = tx * tx * tx * (tx * (tx * 6 - 15) + 10);
   const ix0 = x0 >= px ? 0 : x0;
@@ -280,6 +280,61 @@ const aggRow3 = makeNoiseRowSlot(256);
 const gritRow1 = makeNoiseRowSlot(256);
 const gritRow2 = makeNoiseRowSlot(256);
 
+interface TileNoiseRowSlot {
+  px: number;
+  py: number;
+  seed: number;
+  v: number;
+  sy: number;
+  row0: Float64Array;
+  row1: Float64Array;
+}
+
+const TILE_NOISE_SLOTS = 64;
+const tileNoisePool: TileNoiseRowSlot[] = Array.from({ length: TILE_NOISE_SLOTS }, () => ({
+  px: -1,
+  py: -1,
+  seed: 0,
+  v: NaN,
+  sy: 0,
+  row0: new Float64Array(65),
+  row1: new Float64Array(65),
+}));
+
+const tileNoiseBucket = (px: number, py: number, seed: number): number =>
+  (Math.imul(px ^ (py << 9), 0x9e3779b1) ^ Math.imul(seed, 0x85ebca6b)) >>> 26;
+
+const fillTileNoiseRows = (
+  slot: TileNoiseRowSlot,
+  v: number,
+  px: number,
+  py: number,
+  seed: number,
+): void => {
+  const fy = (v - Math.floor(v)) * py;
+  const y0 = Math.floor(fy);
+  const ty = fy - y0;
+  slot.sy = ty * ty * ty * (ty * (ty * 6 - 15) + 10);
+  const iy0 = y0 >= py ? 0 : y0;
+  const iy1 = iy0 + 1 >= py ? 0 : iy0 + 1;
+  if (slot.row0.length <= px) {
+    slot.row0 = new Float64Array(px + 1);
+    slot.row1 = new Float64Array(px + 1);
+  }
+  const r0 = slot.row0;
+  const r1 = slot.row1;
+  for (let ix = 0; ix < px; ix += 1) {
+    r0[ix] = hash2d(ix, iy0, seed);
+    r1[ix] = hash2d(ix, iy1, seed);
+  }
+  r0[px] = r0[0]!;
+  r1[px] = r1[0]!;
+  slot.px = px;
+  slot.py = py;
+  slot.seed = seed;
+  slot.v = v;
+};
+
 /** Fast toroidal value noise in [0, 1] using pre-rounded positive integer periods. */
 export const tileNoiseInt = (
   u: number,
@@ -288,27 +343,29 @@ export const tileNoiseInt = (
   py: number,
   seed: number,
 ): number => {
-  const fu = u - Math.floor(u);
-  const fv = v - Math.floor(v);
-  const fx = fu * px;
-  const fy = fv * py;
-  const x0 = Math.floor(fx);
-  const y0 = Math.floor(fy);
+  const bucket = tileNoiseBucket(px, py, seed);
+  let slot = tileNoisePool[bucket]!;
+  if (slot.px !== px || slot.py !== py || slot.seed !== seed || slot.v !== v) {
+    const alt = tileNoisePool[bucket ^ 1]!;
+    if (alt.px === px && alt.py === py && alt.seed === seed && alt.v === v) {
+      slot = alt;
+    } else {
+      if (slot.v === v) slot = alt;
+      fillTileNoiseRows(slot, v, px, py, seed);
+    }
+  }
+  const fx = (u >= 0 && u < 1 ? u : u - Math.floor(u)) * px;
+  const x0 = fx | 0;
   const tx = fx - x0;
-  const ty = fy - y0;
   const sx = tx * tx * tx * (tx * (tx * 6 - 15) + 10);
-  const sy = ty * ty * ty * (ty * (ty * 6 - 15) + 10);
   const ix0 = x0 >= px ? 0 : x0;
-  const ix1 = ix0 + 1 >= px ? 0 : ix0 + 1;
-  const iy0 = y0 >= py ? 0 : y0;
-  const iy1 = iy0 + 1 >= py ? 0 : iy0 + 1;
-  const a = hash2d(ix0, iy0, seed);
-  const b = hash2d(ix1, iy0, seed);
-  const c = hash2d(ix0, iy1, seed);
-  const d = hash2d(ix1, iy1, seed);
-  const ab = a + (b - a) * sx;
-  const cd = c + (d - c) * sx;
-  return ab + (cd - ab) * sy;
+  const r0 = slot.row0;
+  const r1 = slot.row1;
+  const a = r0[ix0]!;
+  const ab = a + (r0[ix0 + 1]! - a) * sx;
+  const c = r1[ix0]!;
+  const cd = c + (r1[ix0 + 1]! - c) * sx;
+  return ab + (cd - ab) * slot.sy;
 };
 
 /** Nyquist-filtered high-frequency secondary mineral grit in [-1, 1] without cloud blobs. */
@@ -344,6 +401,7 @@ export interface VoronoiOut {
 
 const MAX_VORONOI_CACHE = 4;
 const voronoiCache: VoronoiGrid[] = [];
+let lastVoronoiGrid: VoronoiGrid | undefined;
 
 export const getVoronoiGrid = (
   cellsX: number,
@@ -351,6 +409,16 @@ export const getVoronoiGrid = (
   jitter: number,
   seed: number,
 ): VoronoiGrid => {
+  const last = lastVoronoiGrid;
+  if (
+    last &&
+    last.cellsX === cellsX &&
+    last.cellsY === cellsY &&
+    last.jitter === jitter &&
+    last.seed === seed
+  ) {
+    return last;
+  }
   for (let i = 0; i < voronoiCache.length; i += 1) {
     const entry = voronoiCache[i]!;
     if (
@@ -359,6 +427,7 @@ export const getVoronoiGrid = (
       entry.jitter === jitter &&
       entry.seed === seed
     ) {
+      lastVoronoiGrid = entry;
       return entry;
     }
   }
@@ -385,22 +454,20 @@ export const getVoronoiGrid = (
     if (voronoiCache.length >= MAX_VORONOI_CACHE) voronoiCache.shift();
     voronoiCache.push(grid);
   }
+  lastVoronoiGrid = grid;
   return grid;
 };
 
-/** Zero-allocation toroidal Voronoi query using a precomputed `VoronoiGrid`. */
-export const evalVoronoiGrid = (
-  u: number,
-  v: number,
+const evalVoronoiWrap = (
+  gx: number,
+  gy: number,
+  cx: number,
+  cy: number,
   grid: VoronoiGrid,
   out: VoronoiOut,
-  withF1 = false,
+  withF1: boolean,
 ): void => {
   const { cellsX, cellsY, dxOff, dyOff, h1, h2 } = grid;
-  const gx = (u - Math.floor(u)) * cellsX;
-  const gy = (v - Math.floor(v)) * cellsY;
-  const cx = Math.floor(gx);
-  const cy = Math.floor(gy);
   let f1Sq = 81;
   let f2Sq = 81;
   let bestIdx = 0;
@@ -413,6 +480,55 @@ export const evalVoronoiGrid = (
       const rx = cx + ox;
       const ix = rx < 0 ? rx + cellsX : rx >= cellsX ? rx - cellsX : rx;
       const idx = row + ix;
+      const dx = rx + dxOff[idx]! - gx;
+      const dy = dyBase + dyOff[idx]!;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < f1Sq) {
+        f2Sq = f1Sq;
+        f1Sq = d2;
+        bestIdx = idx;
+      } else if (d2 < f2Sq) {
+        f2Sq = d2;
+      }
+    }
+  }
+  const f1 = Math.sqrt(f1Sq);
+  const f2 = Math.sqrt(f2Sq);
+  out.f1Sq = f1Sq;
+  out.f2Sq = f2Sq;
+  out.f1 = withF1 ? f1 : 0;
+  out.edge = f2 - f1;
+  out.cellHash = h1[bestIdx]!;
+  out.cellHash2 = h2[bestIdx]!;
+};
+
+/** Zero-allocation toroidal Voronoi query using a precomputed `VoronoiGrid`. */
+export const evalVoronoiGrid = (
+  u: number,
+  v: number,
+  grid: VoronoiGrid,
+  out: VoronoiOut,
+  withF1 = false,
+): void => {
+  const { cellsX, cellsY, dxOff, dyOff, h1, h2 } = grid;
+  const gx = (u >= 0 && u < 1 ? u : u - Math.floor(u)) * cellsX;
+  const gy = (v >= 0 && v < 1 ? v : v - Math.floor(v)) * cellsY;
+  const cx = gx | 0;
+  const cy = gy | 0;
+  if (cx <= 0 || cx + 1 >= cellsX || cy <= 0 || cy + 1 >= cellsY) {
+    evalVoronoiWrap(gx, gy, cx, cy, grid, out, withF1);
+    return;
+  }
+  let f1Sq = 81;
+  let f2Sq = 81;
+  let bestIdx = 0;
+  for (let oy = -1; oy <= 1; oy += 1) {
+    const ry = cy + oy;
+    const row = ry * cellsX;
+    const dyBase = ry - gy;
+    for (let ox = -1; ox <= 1; ox += 1) {
+      const rx = cx + ox;
+      const idx = row + rx;
       const dx = rx + dxOff[idx]! - gx;
       const dy = dyBase + dyOff[idx]!;
       const d2 = dx * dx + dy * dy;

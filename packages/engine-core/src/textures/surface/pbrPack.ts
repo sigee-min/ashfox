@@ -273,23 +273,26 @@ const maxHorizonSin4 = (
   let s = 0;
   let dz = 0;
   let sq = 0;
-  if (d0 * i0 > s) {
-    s = d0 * i0;
+  const t0 = d0 * i0;
+  if (t0 > s) {
+    s = t0;
     dz = d0;
     sq = sq0;
   }
-  if (d1 * i1 > s) {
-    s = d1 * i1;
+  const t1 = d1 * i1;
+  if (t1 > s) {
+    s = t1;
     dz = d1;
     sq = sq1;
   }
-  if (d2 * i2 > s) {
-    s = d2 * i2;
+  const t2 = d2 * i2;
+  if (t2 > s) {
+    s = t2;
     dz = d2;
     sq = sq2;
   }
-  if (d3 * i3 > s) {
-    s = d3 * i3;
+  const t3 = d3 * i3;
+  if (t3 > s) {
     dz = d3;
     sq = sq3;
   }
@@ -418,6 +421,132 @@ const fillCavityInterior4 = (
   }
 };
 
+const fillCavityRange4 = (
+  height01: Float32Array,
+  ao: Float32Array,
+  size: number,
+  rowC: number,
+  xStart: number,
+  xEnd: number,
+  bands: CavityBands,
+  rowPRs: Int32Array,
+  rowMRs: Int32Array,
+  rowPDs: Int32Array,
+  rowMDs: Int32Array,
+  reliefDepthM: number,
+  halfRelief: number,
+  aoStrength: number,
+): void => {
+  const { rPlus, rMinus, dPlus, dMinus, axialSqs, diagSqs, invAxials, invDiags } = bands;
+  const s1 = size;
+  const s2 = size * 2;
+  const s3 = size * 3;
+  const yPR0 = rowPRs[0]!,
+    yPR1 = rowPRs[1]!,
+    yPR2 = rowPRs[2]!,
+    yPR3 = rowPRs[3]!;
+  const yMR0 = rowMRs[0]!,
+    yMR1 = rowMRs[1]!,
+    yMR2 = rowMRs[2]!,
+    yMR3 = rowMRs[3]!;
+  const yPD0 = rowPDs[0]!,
+    yPD1 = rowPDs[1]!,
+    yPD2 = rowPDs[2]!,
+    yPD3 = rowPDs[3]!;
+  const yMD0 = rowMDs[0]!,
+    yMD1 = rowMDs[1]!,
+    yMD2 = rowMDs[2]!,
+    yMD3 = rowMDs[3]!;
+  const invA0 = invAxials[0]!,
+    invA1 = invAxials[1]!,
+    invA2 = invAxials[2]!,
+    invA3 = invAxials[3]!;
+  const invD0 = invDiags[0]!,
+    invD1 = invDiags[1]!,
+    invD2 = invDiags[2]!,
+    invD3 = invDiags[3]!;
+  const aSq0 = axialSqs[0]!,
+    aSq1 = axialSqs[1]!,
+    aSq2 = axialSqs[2]!,
+    aSq3 = axialSqs[3]!;
+  const dSq0 = diagSqs[0]!,
+    dSq1 = diagSqs[1]!,
+    dSq2 = diagSqs[2]!,
+    dSq3 = diagSqs[3]!;
+  for (let x = xStart; x < xEnd; x += 1) {
+    const i = rowC + x;
+    const cScaled = height01[i]! * reliefDepthM;
+    const xD0P = dPlus[x]!,
+      xD0M = dMinus[x]!;
+    const xD1P = dPlus[s1 + x]!,
+      xD1M = dMinus[s1 + x]!;
+    const xD2P = dPlus[s2 + x]!,
+      xD2M = dMinus[s2 + x]!;
+    const xD3P = dPlus[s3 + x]!,
+      xD3M = dMinus[s3 + x]!;
+    const occE = maxHorizonSin4(
+      (height01[rowC + rPlus[x]!]! + height01[rowC + rMinus[x]!]!) * halfRelief - cScaled,
+      invA0,
+      aSq0,
+      (height01[rowC + rPlus[s1 + x]!]! + height01[rowC + rMinus[s1 + x]!]!) * halfRelief - cScaled,
+      invA1,
+      aSq1,
+      (height01[rowC + rPlus[s2 + x]!]! + height01[rowC + rMinus[s2 + x]!]!) * halfRelief - cScaled,
+      invA2,
+      aSq2,
+      (height01[rowC + rPlus[s3 + x]!]! + height01[rowC + rMinus[s3 + x]!]!) * halfRelief - cScaled,
+      invA3,
+      aSq3,
+    );
+    const occN = maxHorizonSin4(
+      (height01[yPR0 + x]! + height01[yMR0 + x]!) * halfRelief - cScaled,
+      invA0,
+      aSq0,
+      (height01[yPR1 + x]! + height01[yMR1 + x]!) * halfRelief - cScaled,
+      invA1,
+      aSq1,
+      (height01[yPR2 + x]! + height01[yMR2 + x]!) * halfRelief - cScaled,
+      invA2,
+      aSq2,
+      (height01[yPR3 + x]! + height01[yMR3 + x]!) * halfRelief - cScaled,
+      invA3,
+      aSq3,
+    );
+    const occNE = maxHorizonSin4(
+      (height01[yPD0 + xD0P]! + height01[yMD0 + xD0M]!) * halfRelief - cScaled,
+      invD0,
+      dSq0,
+      (height01[yPD1 + xD1P]! + height01[yMD1 + xD1M]!) * halfRelief - cScaled,
+      invD1,
+      dSq1,
+      (height01[yPD2 + xD2P]! + height01[yMD2 + xD2M]!) * halfRelief - cScaled,
+      invD2,
+      dSq2,
+      (height01[yPD3 + xD3P]! + height01[yMD3 + xD3M]!) * halfRelief - cScaled,
+      invD3,
+      dSq3,
+    );
+    const occNW = maxHorizonSin4(
+      (height01[yPD0 + xD0M]! + height01[yMD0 + xD0P]!) * halfRelief - cScaled,
+      invD0,
+      dSq0,
+      (height01[yPD1 + xD1M]! + height01[yMD1 + xD1P]!) * halfRelief - cScaled,
+      invD1,
+      dSq1,
+      (height01[yPD2 + xD2M]! + height01[yMD2 + xD2P]!) * halfRelief - cScaled,
+      invD2,
+      dSq2,
+      (height01[yPD3 + xD3M]! + height01[yMD3 + xD3P]!) * halfRelief - cScaled,
+      invD3,
+      dSq3,
+    );
+    ao[i] = Math.max(
+      CAVITY_AO_FLOOR,
+      clamp01(1 - (occE + occN + occNE + occNW) * 0.25 * aoStrength),
+    );
+  }
+};
+
 const fillCavityRow = (
   height01: Float32Array,
   ao: Float32Array,
@@ -432,14 +561,14 @@ const fillCavityRow = (
   halfRelief: number,
   aoStrength: number,
 ): void => {
-  const { count, rPlus, rMinus, dPlus, dMinus, maxR } = bands;
+  const { count, rPlus, rMinus, maxR } = bands;
   const rowC = y * size;
   for (let b = 0; b < count; b += 1) {
     const off = b * size + y;
     rowPRs[b] = rPlus[off]! * size;
     rowMRs[b] = rMinus[off]! * size;
-    rowPDs[b] = dPlus[off]! * size;
-    rowMDs[b] = dMinus[off]! * size;
+    rowPDs[b] = bands.dPlus[off]! * size;
+    rowMDs[b] = bands.dMinus[off]! * size;
   }
   if (count !== 4 || maxR * 2 >= size) {
     fillCavityRangeGeneral(
@@ -461,7 +590,7 @@ const fillCavityRow = (
     return;
   }
   const midEnd = size - maxR;
-  fillCavityRangeGeneral(
+  fillCavityRange4(
     height01,
     ao,
     size,
@@ -492,7 +621,7 @@ const fillCavityRow = (
     halfRelief,
     aoStrength,
   );
-  fillCavityRangeGeneral(
+  fillCavityRange4(
     height01,
     ao,
     size,

@@ -118,12 +118,15 @@ const getGrassPlan = (scale: number, phase: number, seed: number, size: number):
   return cachedGrassPlan;
 };
 
-const evalBladePassTable = (u: number, v: number, pass: BladePassTable, out: BladeHit): void => {
+const evalBladePassWrap = (
+  gx: number,
+  gy: number,
+  cx0: number,
+  cy0: number,
+  pass: BladePassTable,
+  out: BladeHit,
+): void => {
   const { cells, pxOff, pyOff, ca, sa, halfLen, bend, halfW, peak, tint, dry } = pass;
-  const gx = u * cells;
-  const gy = v * cells;
-  const cx0 = Math.floor(gx);
-  const cy0 = Math.floor(gy);
   for (let oy = -1; oy <= 1; oy += 1) {
     const ry = cy0 + oy;
     const row = wrapNeighbor(ry, cells) * cells;
@@ -147,6 +150,52 @@ const evalBladePassTable = (u: number, v: number, pass: BladePassTable, out: Bla
       if (wAt <= 1e-4 || perp >= wAt || perp <= -wAt) continue;
       const ridge = 1 - Math.abs(perp) / wAt;
       const h = p * (0.32 + 0.68 * t) * (0.45 + 0.55 * ridge);
+      if (h > out.height) {
+        out.height = h;
+        out.tint = tint[idx]!;
+        out.tip = t;
+        out.dry = dry[idx]!;
+        out.ridge = ridge;
+      }
+    }
+  }
+};
+
+const evalBladePassTable = (u: number, v: number, pass: BladePassTable, out: BladeHit): void => {
+  const { cells, pxOff, pyOff, ca, sa, halfLen, bend, halfW, peak, tint, dry } = pass;
+  const gx = u * cells;
+  const gy = v * cells;
+  const cx0 = gx | 0;
+  const cy0 = gy | 0;
+  if (cx0 <= 0 || cx0 + 1 >= cells || cy0 <= 0 || cy0 + 1 >= cells) {
+    evalBladePassWrap(gx, gy, cx0, cy0, pass, out);
+    return;
+  }
+  for (let oy = -1; oy <= 1; oy += 1) {
+    const ry = cy0 + oy;
+    const row = ry * cells;
+    for (let ox = -1; ox <= 1; ox += 1) {
+      const rx = cx0 + ox;
+      const idx = row + rx;
+      const p = peak[idx]!;
+      if (p <= out.height) continue;
+      const c = ca[idx]!;
+      const s = sa[idx]!;
+      const dx = gx - (rx + pxOff[idx]!);
+      const dy = gy - (ry + pyOff[idx]!);
+      const hl = halfLen[idx]!;
+      const along = dx * c + dy * s;
+      if (Math.abs(along) > hl) continue;
+      const t = (along / hl + 1) * 0.5;
+      const baseT = p * (0.32 + 0.68 * t);
+      if (baseT <= out.height) continue;
+      const halfWidth = halfW[idx]!;
+      const perp = -dx * s + dy * c - bend[idx]! * (t * t - 0.25) * hl;
+      if (Math.abs(perp) >= halfWidth) continue;
+      const wAt = halfWidth * smoothstep(0.0, 0.2, t) * (1 - t * Math.sqrt(t) * 0.92);
+      if (wAt <= 1e-4 || Math.abs(perp) >= wAt) continue;
+      const ridge = 1 - Math.abs(perp) / wAt;
+      const h = baseT * (0.45 + 0.55 * ridge);
       if (h > out.height) {
         out.height = h;
         out.tint = tint[idx]!;

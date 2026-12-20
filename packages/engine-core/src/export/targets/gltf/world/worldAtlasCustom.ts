@@ -41,8 +41,46 @@ interface AtlasSource {
 const packUnit = (v: number): number => Math.round((v * 0.5 + 0.5) * 255);
 const wrapIndex = (v: number, n: number): number => ((v % n) + n) % n;
 
-const byte255 = (v: number): number => Math.round(clamp01(v) * 255);
-const rough255 = (v: number): number => Math.round(Math.max(0.04, Math.min(1, v)) * 255);
+const byte255 = (v: number): number => (v <= 0 ? 0 : v >= 1 ? 255 : Math.round(v * 255));
+const rough255 = (v: number): number => (v <= 0.04 ? 10 : v >= 1 ? 255 : Math.round(v * 255));
+const IS_LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+
+const writeSlotDirectPacked = (
+  spec: TerrainAtlasSpec,
+  tx: number,
+  ty: number,
+  source: AtlasSource,
+  baseRgba: Uint8Array,
+  mrRgba: Uint8Array,
+  normRgba: Uint8Array,
+): void => {
+  const { surface, heightScale, normals, metallicByte } = source;
+  const { size: n, rgba, ao, roughness, height } = surface;
+  const basinPotential = surface.basinPotential!;
+  const mr32 = new Uint32Array(mrRgba.buffer, mrRgba.byteOffset, mrRgba.byteLength >>> 2);
+  const norm32 = new Uint32Array(normRgba.buffer, normRgba.byteOffset, normRgba.byteLength >>> 2);
+  const mShift = metallicByte << 16;
+  const rowBytes = n * 4;
+  for (let sy = 0; sy < n; sy += 1) {
+    let p = sy * n;
+    const dstRow = (ty + sy) * spec.width + tx;
+    baseRgba.set(rgba.subarray(p * 4, p * 4 + rowBytes), dstRow * 4);
+    let dst = dstRow;
+    let p3 = p * 3;
+    for (let sx = 0; sx < n; sx += 1, p += 1, p3 += 3, dst += 1) {
+      mr32[dst] =
+        byte255(ao[p]!) |
+        (rough255(roughness[p]!) << 8) |
+        mShift |
+        (byte255(height[p]! * heightScale) << 24);
+      norm32[dst] =
+        packUnit(normals[p3]!) |
+        (packUnit(normals[p3 + 1]!) << 8) |
+        (packUnit(normals[p3 + 2]!) << 16) |
+        (byte255(basinPotential[p]!) << 24);
+    }
+  }
+};
 
 const writeSlotDirect = (
   spec: TerrainAtlasSpec,
@@ -57,19 +95,23 @@ const writeSlotDirect = (
   const { size: n, rgba, ao, basinPotential, roughness, height } = surface;
   const tx = (slotIdx % spec.cols) * spec.slotPx;
   const ty = Math.floor(slotIdx / spec.cols) * spec.slotPx;
-  const roughByte = props.roughness === undefined ? undefined : rough255(props.roughness);
+  const roughByte = props.roughness === undefined ? -1 : rough255(props.roughness);
   const metallicByte = props.metallic === undefined ? source.metallicByte : byte255(props.metallic);
   const metallicBytes = props.metallic === undefined ? source.metallicBytes : undefined;
+  if (IS_LITTLE_ENDIAN && roughByte < 0 && !metallicBytes && basinPotential) {
+    writeSlotDirectPacked(spec, tx, ty, source, baseRgba, mrRgba, normRgba);
+    return;
+  }
   const rowBytes = n * 4;
   for (let sy = 0; sy < n; sy += 1) {
     let p = sy * n;
     const dstRow = ((ty + sy) * spec.width + tx) * 4;
     baseRgba.set(rgba.subarray(p * 4, p * 4 + rowBytes), dstRow);
     let dst = dstRow;
-    for (let sx = 0; sx < n; sx += 1, p += 1, dst += 4) {
-      const p3 = p * 3;
+    let p3 = p * 3;
+    for (let sx = 0; sx < n; sx += 1, p += 1, p3 += 3, dst += 4) {
       mrRgba[dst] = byte255(ao[p]!);
-      mrRgba[dst + 1] = roughByte ?? rough255(roughness[p]!);
+      mrRgba[dst + 1] = roughByte >= 0 ? roughByte : rough255(roughness[p]!);
       mrRgba[dst + 2] = metallicBytes ? metallicBytes[p]! : metallicByte;
       mrRgba[dst + 3] = byte255(height[p]! * heightScale);
       normRgba[dst] = packUnit(normals[p3]!);
