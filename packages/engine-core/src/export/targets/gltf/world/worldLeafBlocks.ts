@@ -126,7 +126,7 @@ const VOXEL_FACES: readonly FaceDef[] = [
 ];
 
 // Deeper voxel AO curve so leaf crowns keep dramatic interior shade against sunlit outer tips.
-const LEAF_AO_CURVE = [1.0, 0.72, 0.48, 0.28] as const;
+const LEAF_AO_CURVE = [1.0, 0.7, 0.44, 0.24] as const;
 const CORNER_SIGNS: readonly (readonly [number, number])[] = [
   [-1, -1],
   [1, -1],
@@ -408,11 +408,12 @@ const pushLeafFringe = (
   const tipShade = clamp01(Math.max(edgeShade, shade) * 1.18 + 0.16);
   const tuv = FRINGE_TIP_UV[c0i]!;
   out.uvs.push(rect[tuv[0]]!, rect[tuv[1]]!, rect[tuv[2]]!, rect[tuv[3]]!);
-  const [uv1x, uv1y] = [Math.round(h * 64), clamp01(h / 10) * 0.55];
+  // Leaf blocks read only uv1.y (sway height in [0, 0.55]); keeping uv1.x = 0 enables uint16 norm packing.
+  const uv1y = clamp01(h / 10) * 0.55;
   for (let i = 0; i < 2; i += 1) {
     out.normals.push(blendedN[0], blendedN[1], blendedN[2]);
     out.colors.push(tipShade, tipShade, tipShade, 1);
-    out.uv1.push(uv1x, uv1y);
+    out.uv1.push(0, uv1y);
   }
   if (st.light) {
     st.lightTmp.length = 0;
@@ -474,7 +475,7 @@ const pushLeafFace = (
     if (ci === 0) avgShade = shade;
     out.colors.push(shade, shade, shade, 1);
     lastH = Math.max(0.25, wy - baseY);
-    out.uv1.push(Math.round(lastH * 64), clamp01(lastH / 10) * 0.55);
+    out.uv1.push(0, clamp01(lastH / 10) * 0.55);
   }
   out.uvs.push(rect[0], rect[3], rect[2], rect[3], rect[2], rect[1], rect[0], rect[1]);
   samplePositionsLight(st, baseVert, face.normal);
@@ -559,6 +560,7 @@ export const emitWorldLeafBlocks = (
     maxZ - minZ + 1,
     isLeaf,
     (px, py, pz) => getLayerLocal(vol, minX + px, minY + py, minZ + pz) >= 0,
+    true,
   );
   const st: LeafCtx = {
     vol,

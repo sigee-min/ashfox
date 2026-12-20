@@ -43,13 +43,14 @@ vec3 ashfoxCanopyTransmission(
 ) {
   float sLen = max(length(sunDir), 0.00001);
   vec3 s = sunDir / sLen;
-  vec3 h = normalize(s + normal * 0.42);
+  vec3 h = normalize(s + normal * 0.38);
   float backDot = pow(clamp(dot(viewDir, -h), 0.0, 1.0), power);
-  float wrapSun = clamp(0.45 - 0.55 * dot(normal, s), 0.0, 1.0);
+  float wrapSun = clamp(0.48 - 0.52 * dot(normal, s), 0.0, 1.0);
   float dayFade = clamp(s.y * 1.5 + 0.2, 0.0, 1.0);
-  float atten = exp(-max(thickness, 0.0) * 1.15);
-  float k = (backDot * 0.78 + wrapSun * 0.18) * strength * dayFade * atten;
-  return albedo * sunColor * vec3(1.18, 0.96, 0.68) * k;
+  float atten = exp(-max(thickness, 0.0) * 1.9);
+  float k = (backDot * 1.75 + wrapSun * 0.34) * strength * dayFade * atten;
+  vec3 tint = mix(vec3(1.14, 1.24, 0.4), vec3(1.44, 1.28, 0.42), backDot);
+  return albedo * sunColor * tint * k;
 }
 
 vec2 ashfoxCanopyParallaxUv(vec2 uv, vec3 viewDirTangent, float layerHeight, float depthScale) {

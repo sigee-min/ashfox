@@ -4,7 +4,14 @@ import type { BlockState } from '../../../project/structure/block';
 import { internGridState, resolveGridState } from '../tiles';
 import type { EvalState } from './evalState';
 
-export type Vec3Tuple = readonly [number, number, number];
+import {
+  evalClusterOccupancy,
+  growCrownSkeletonAndNodes,
+  recordAuthoredLimb,
+  type Vec3Tuple,
+} from './crownGrowth';
+
+export type { Vec3Tuple };
 
 interface LimbSample {
   readonly pos: Vec3Tuple;
@@ -206,6 +213,15 @@ export const rasterizeLimbIntoVoxels = (
     opSeq,
   );
   const isBark = resolveGridState(state.catalog.blocks, baseState).descriptor.bark;
+  recordAuthoredLimb(state, {
+    from: fromGrid,
+    to: toGrid,
+    mid: midGrid,
+    startRadius,
+    endRadius,
+    state: baseState,
+    isBark,
+  });
   const [hw, hd] = [w * 0.5, d * 0.5];
   const axisCache = new Map<'x' | 'y' | 'z', number>();
   const resolveIdx = (axis: 'x' | 'y' | 'z'): number => {
@@ -243,21 +259,27 @@ export const rasterizeLimbIntoVoxels = (
 const keepLobeCell = (
   q: number,
   density: number,
-  hollow: number,
   gx: number,
   gy: number,
   gz: number,
   seed: number,
 ): boolean => {
-  if (q > 1.25) return false;
+  if (q > 1.28) return false;
+  if (q <= 0.85) return true;
   const roll = (worldBlockHash(gx, gy, gz, seed ^ 0x17) % 100) / 100;
-  return q > 1.0
-    ? roll < density * 0.45
-    : q > 0.72
-      ? roll < Math.max(density, 0.85)
-      : hollow > 0 && q < 0.36
-        ? roll >= hollow * 0.5
-        : true;
+  return q > 1.05 ? roll < density * 0.52 : roll < Math.max(density, 0.88);
+};
+
+const recordLowest = (
+  lowest: Map<number, readonly [number, number, number]>,
+  w: number,
+  gx: number,
+  gy: number,
+  gz: number,
+): void => {
+  const colKey = gz * w + gx;
+  const prev = lowest.get(colKey);
+  if (!prev || gy < prev[1]) lowest.set(colKey, [gx, gy, gz]);
 };
 
 const hasSolidNeighbor6 = (state: EvalState, gx: number, gy: number, gz: number): boolean => {
@@ -303,8 +325,10 @@ const stampCanopyDroop = (
 
 /**
  * Deterministically rasterizes a `canopy` op directly into `state.voxels` using species leaf
- * states. Canopy cells fill unoccupied, unprotected air only, preserving bark and authored solids.
- * Outer feather cells (`q > 1.0`) attach only to an existing 6-neighbor to prevent floating specks.
+ * states. Grows a connected tapered secondary/tertiary woody skeleton from real authored bark
+ * limbs, then expands solidly filled radial leaf clusters around branch nodes (no hollow shell
+ * cavities or flat-clipped tops). Outer feather cells (`q > 1.05`) attach only to an existing
+ * 6-neighbor to prevent floating specks.
  */
 export const rasterizeCanopyIntoVoxels = (
   state: EvalState,
@@ -312,51 +336,46 @@ export const rasterizeCanopyIntoVoxels = (
   extent: Vec3Tuple,
   blockState: BlockState,
   density: number,
-  hollow: number,
+  _hollow: number,
   droopM: number,
 ): void => {
   const [w, h, d] = state.size;
+  const [cx, cy, cz] = centerGrid;
+  const [rx, ry, rz] = extent;
+  const [rxS, ryS, rzS] = [Math.max(0.5, rx), Math.max(0.5, ry), Math.max(0.5, rz)];
+  const [ex, ez] = [Math.ceil(rx * 1.16), Math.ceil(rz * 1.16)];
+  const [y0, y1] = [
+    Math.max(0, Math.floor(cy - Math.ceil(ry * 0.95))),
+    Math.min(h - 1, Math.max(Math.floor(cy), Math.floor(cy + ry - 0.5))),
+  ];
+  const nodes = growCrownSkeletonAndNodes(state, centerGrid, [rxS, ryS, rzS], y0, y1);
   const stateIdx = internGridState(
     state.catalog.blocks,
     state.states,
     state.stateToIdx,
     blockState,
   );
-  const [cx, cy, cz] = centerGrid;
-  const [rx, ry, rz] = extent;
-  const [rxS, ryS, rzS] = [Math.max(0.5, rx), Math.max(0.5, ry), Math.max(0.5, rz)];
-  const [ex, ez] = [Math.ceil(rx * 1.15), Math.ceil(rz * 1.15)];
-  const [y0, y1] = [
-    Math.max(0, Math.floor(cy - Math.ceil(ry * 1.15))),
-    Math.min(h - 1, Math.max(Math.floor(cy), Math.floor(cy + ry - 0.5))),
-  ];
   const [z0, z1] = [Math.max(0, Math.floor(cz - ez)), Math.min(d - 1, Math.ceil(cz + ez))];
   const [x0, x1] = [Math.max(0, Math.floor(cx - ex)), Math.min(w - 1, Math.ceil(cx + ex))];
   const lowest = new Map<number, readonly [number, number, number]>();
   const deferredFeather: (readonly [number, number, number, number])[] = [];
   for (let gy = y0; gy <= y1; gy += 1) {
-    const dy = (gy - cy) / ryS;
     for (let gz = z0; gz <= z1; gz += 1) {
-      const dz = (gz - cz) / rzS;
-      const yz2 = dy * dy + dz * dz;
       const base = (gy * d + gz) * w;
       for (let gx = x0; gx <= x1; gx += 1) {
         const index = base + gx;
         if (state.voxels[index]! > 0 || state.carvedAir[index] || state.protectedAir[index]) {
           continue;
         }
-        const dx = (gx - cx) / rxS;
-        const q = dx * dx + yz2;
-        if (!keepLobeCell(q, density, hollow, gx, gy, gz, state.seed)) continue;
-        if (q > 1.0) {
+        const q = evalClusterOccupancy(gx, gy, gz, nodes);
+        if (!keepLobeCell(q, density, gx, gy, gz, state.seed)) continue;
+        if (q > 1.05) {
           deferredFeather.push([gx, gy, gz, index]);
           continue;
         }
         state.voxels[index] = stateIdx;
         state.customTags[index] = null;
-        const colKey = gz * w + gx;
-        const prev = lowest.get(colKey);
-        if (!prev || gy < prev[1]) lowest.set(colKey, [gx, gy, gz]);
+        recordLowest(lowest, w, gx, gy, gz);
       }
     }
   }
@@ -364,9 +383,7 @@ export const rasterizeCanopyIntoVoxels = (
     if (state.voxels[index]! > 0 || !hasSolidNeighbor6(state, gx, gy, gz)) continue;
     state.voxels[index] = stateIdx;
     state.customTags[index] = null;
-    const colKey = gz * w + gx;
-    const prev = lowest.get(colKey);
-    if (!prev || gy < prev[1]) lowest.set(colKey, [gx, gy, gz]);
+    recordLowest(lowest, w, gx, gy, gz);
   }
   const droop = Math.round(droopM);
   if (droop > 0) stampCanopyDroop(state, lowest, cx, cz, rxS, rzS, droop, stateIdx);

@@ -47,9 +47,9 @@ vec3 ashfoxCanopyTransmission(
   float backDot = pow(clamp(dot(viewDir, -h), 0.0, 1.0), power);
   float wrapSun = clamp(0.48 - 0.52 * dot(normal, s), 0.0, 1.0);
   float dayFade = clamp(s.y * 1.5 + 0.2, 0.0, 1.0);
-  float atten = exp(-max(thickness, 0.0) * 1.85);
-  float k = (backDot * 1.85 + wrapSun * 0.36) * strength * dayFade * atten;
-  vec3 tint = mix(vec3(1.12, 1.24, 0.38), vec3(1.42, 1.26, 0.44), backDot);
+  float atten = exp(-max(thickness, 0.0) * 1.9);
+  float k = (backDot * 1.75 + wrapSun * 0.34) * strength * dayFade * atten;
+  vec3 tint = mix(vec3(1.14, 1.24, 0.4), vec3(1.44, 1.28, 0.42), backDot);
   return albedo * sunColor * tint * k;
 }
 

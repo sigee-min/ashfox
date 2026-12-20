@@ -28,6 +28,7 @@ interface CellPlantParams {
   readonly profile: BiomeFloraProfile;
   readonly floraDensity: number;
   readonly terrainLin: LinearRgb;
+  readonly groundOcc: number;
   readonly patchLush: number;
   readonly patchClump: number;
   readonly isYard: boolean;
@@ -39,7 +40,7 @@ interface CellPlantParams {
   readonly light?: LightBakeField;
 }
 
-const ROOT_GROUND_AO = 0.55;
+const ROOT_OCCLUSION_BASE = 0.58;
 const MAX_CHUNK_FLORA_VERTS = 56000;
 const CROSS_WIDTH_RATIO = 0.56;
 const CROSS_JITTER_MAX = 0.18;
@@ -51,9 +52,22 @@ const WHITE_LIN = linearFactor(1, 1, 1);
 
 const hash01 = (hash: number, shift: number): number => ((hash >>> shift) & 0xff) / 255;
 
-const aoAtHeight = (t: number): number => {
+/** Blends underlying ground color/occlusion at the foot (`t=0`) smoothly into natural tip color (`t=1`). */
+const groundedFloraColor = (
+  groundLin: LinearRgb,
+  tipLin: LinearRgb,
+  t: number,
+  groundOcc: number,
+): LinearRgb => {
   const k = Math.max(0, Math.min(1, t));
-  return ROOT_GROUND_AO + (1 - ROOT_GROUND_AO) * (1 - (1 - k) * (1 - k));
+  const rootW = (1 - k) * (1 - k);
+  const footMul = ROOT_OCCLUSION_BASE * groundOcc;
+  const tipMul = (0.98 + 0.2 * k) * (0.78 + 0.22 * groundOcc);
+  return linearFactor(
+    Math.min(1, groundLin[0] * footMul * rootW + tipLin[0] * tipMul * (1 - rootW)),
+    Math.min(1, groundLin[1] * footMul * rootW + tipLin[1] * tipMul * (1 - rootW)),
+    Math.min(1, groundLin[2] * footMul * rootW + tipLin[2] * tipMul * (1 - rootW)),
+  );
 };
 
 const scaledLinear = (base: LinearRgb, mul: number): LinearRgb =>
@@ -138,7 +152,7 @@ const pushCurvedCard = (dst: FloraMeshBuffer<VertexColorWriter>, a: CardLayerArg
     const dy = a.totalHeight * t;
     const v = v1 + (v0 - v1) * r;
     const normal = domeNormal(outX, outZ, t);
-    const color = scaledLinear(a.baseTint, aoAtHeight(t));
+    const color = groundedFloraColor(a.p.terrainLin, a.baseTint, t, a.p.groundOcc);
     const swayY = a.sway ? t : 0;
     const wx = a.cx + outX * arch;
     const wy = a.cy + dy;
@@ -212,7 +226,10 @@ const pushFlowerbedQuad = (
   const maxOff = p.edgeClamp ? 0 : Math.min(0.12 * p.stepM, Math.max(0, 0.45 * p.stepM - hs));
   const ox = (hash01(th, 0) * 2 - 1) * maxOff;
   const oz = (hash01(th, 8) * 2 - 1) * maxOff;
-  const color = scaledLinear(baseTint, 0.86 * (0.96 + 0.08 * tone));
+  const color = scaledLinear(
+    groundedFloraColor(p.terrainLin, baseTint, 0.35, p.groundOcc),
+    0.94 + 0.08 * tone,
+  );
   const corners: readonly (readonly [number, number, number, number])[] = [
     [-hs, hs, u0, v1],
     [hs, hs, u1, v1],
@@ -275,9 +292,6 @@ const emitUprightPlant = (
   const totalHeight = isDouble ? segH * 2 : segH;
   const width = (spec.width ?? CROSS_WIDTH_RATIO * p.stepM) * widthJitter * scaleJitter;
   const sway = (spec.wind ?? 1) > 0;
-  const rawPhase = cx * 0.11 + cz * 0.08 + hash01(th, 12) * 0.24;
-  const phase01 = 0.001 + 0.998 * (rawPhase - Math.floor(rawPhase));
-  const packedUv1X = packFloraUv1X(totalHeight, phase01, sway);
   const cardCount = Math.max(2, Math.min(3, Math.round(spec.blades ?? (isDouble ? 3 : 2))));
   const baseYaw = (((th2 >>> 16) & 0xfff) / 4096) * TWO_PI;
   const baseBend = spec.bend ?? 0.14;
@@ -295,6 +309,10 @@ const emitUprightPlant = (
     const subZ = cz + Math.sin(angle) * tuftR;
     const cardW = width * cardScale;
     const cardH = totalHeight * (isDouble ? 1 : cardScale);
+    // Per-card independent phase keeps every blade root pinned (uv1.y=0) while tips move freely.
+    const rawPhase = subX * 0.17 + subZ * 0.13 + hash01(ch, 12) * 0.78;
+    const cardPhase01 = 0.001 + 0.998 * (rawPhase - Math.floor(rawPhase));
+    const cardUv1X = packFloraUv1X(cardH, cardPhase01, sway);
     if (isDouble) {
       pushCurvedCard(dst, {
         cell: spec.cell,
@@ -307,7 +325,7 @@ const emitUprightPlant = (
         tTop: 0.5,
         bend,
         angle,
-        packedUv1X,
+        packedUv1X: cardUv1X,
         sway,
         baseTint,
         p,
@@ -323,7 +341,7 @@ const emitUprightPlant = (
         tTop: 1,
         bend,
         angle,
-        packedUv1X,
+        packedUv1X: cardUv1X,
         sway,
         baseTint,
         p,
@@ -340,7 +358,7 @@ const emitUprightPlant = (
         tTop: 1,
         bend,
         angle,
-        packedUv1X,
+        packedUv1X: cardUv1X,
         sway,
         baseTint,
         p,
