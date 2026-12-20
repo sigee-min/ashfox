@@ -939,6 +939,41 @@ internal static class Program
         w.Dispose(); w.Dispose();
         Check(w.VoxelGi == null && w.ActiveGiBrickCount == 0 && ext.ActiveBrickCount == 8, "GI dispose keeps borrowed");
         ext.Dispose(); runtime.DisposeWorlds();
+        // #3125: three-axis border exchange (halos get opposite core, cores blend) and eviction (Y=-1..0 included).
+        const System.Reflection.BindingFlags Priv = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var giT = typeof(Ashfox.Sdk.VoxelGi.AshfoxVoxelGi);
+        float[] expA = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 }, expB = { 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 };
+        float[] expM = { 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14 }, expK = { 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32 }, expZ = new float[12];
+        int farI = Ashfox.Sdk.VoxelGi.AshfoxVoxelGi.CellIndex(4, 4, 4);
+        int CellAt(int ax, int c) => ax == 0 ? Ashfox.Sdk.VoxelGi.AshfoxVoxelGi.CellIndex(c, 2, 3) : (ax == 1 ? Ashfox.Sdk.VoxelGi.AshfoxVoxelGi.CellIndex(2, c, 3) : Ashfox.Sdk.VoxelGi.AshfoxVoxelGi.CellIndex(2, 3, c));
+        float[] ReadSh(Ashfox.Sdk.VoxelGi.VoxelGiBrick bk, int idx) => new[] { bk.ShR, bk.ShG, bk.ShB }.SelectMany(a => a.Skip(idx * 4).Take(4)).ToArray();
+        void WriteSh(Ashfox.Sdk.VoxelGi.VoxelGiBrick bk, int idx, float[] v) { var chs = new[] { bk.ShR, bk.ShG, bk.ShB }; for (int k = 0; k < 12; k++) chs[k / 4][idx * 4 + k % 4] = v[k]; }
+        int PackIdx(int sl, int ax, int c) { int px = ax == 0 ? c : 2, py = ax == 1 ? c : (ax == 0 ? 2 : 3), pz = ax == 2 ? c : 3; return ((sl / 8) * 10 + pz) * 800 + (sl % 8) * 100 + py * 10 + px; }
+        foreach (var (lo, hi, ax) in new[] { (new Vector3Int(0, 0, 0), new Vector3Int(1, 0, 0), 0), (new Vector3Int(0, -1, 0), new Vector3Int(0, 0, 0), 1), (new Vector3Int(0, 0, 0), new Vector3Int(0, 0, 1), 2) })
+        foreach (int end in new[] { 0, 1 })
+        foreach (bool baked in ax == 1 ? new[] { false, true } : new[] { false })
+        {
+            var gi = new Ashfox.Sdk.VoxelGi.AshfoxVoxelGi("high");
+            var ba = new Ashfox.Sdk.VoxelGi.VoxelGiBrick(lo.x, lo.y, lo.z, 1f) { BakedSh = baked };
+            var bb = new Ashfox.Sdk.VoxelGi.VoxelGiBrick(hi.x, hi.y, hi.z, 1f) { BakedSh = baked };
+            gi.RegisterBrick(ba); gi.RegisterBrick(bb); gi.StepDirty(Vector3.up, Color.black, 0f);
+            var dirty = (List<Vector3Int>)giT.GetField("_dirtyQueue", Priv).GetValue(gi);
+            Check(dirty.Count == 0, "GI border queue drained");
+            WriteSh(ba, CellAt(ax, 8), expA); WriteSh(bb, CellAt(ax, 1), expB); WriteSh(ba, farI, expK); WriteSh(bb, farI, expK);
+            giT.GetMethod("ExchangeBorders", Priv).Invoke(gi, null);
+            Check(ReadSh(ba, CellAt(ax, 9)).SequenceEqual(expB) && ReadSh(bb, CellAt(ax, 0)).SequenceEqual(expA) && ReadSh(ba, CellAt(ax, 8)).SequenceEqual(expM) && ReadSh(bb, CellAt(ax, 1)).SequenceEqual(expM), $"GI border exchange ax={ax}");
+            var drop = end == 1 ? hi : lo; var sk = end == 1 ? lo : hi; var sv = end == 1 ? ba : bb; int hc = end == 1 ? 9 : 0, sc = end == 1 ? 8 : 1;
+            int slot = gi.GetBrickSlot(sk.x, sk.y, sk.z);
+            giT.GetMethod("WritePackedSlot", Priv).Invoke(gi, new object[] { slot, sv });
+            int applies = Texture2D.ApplyCount;
+            Check(gi.EvictBrick(drop.x, drop.y, drop.z) && Texture2D.ApplyCount == applies + 1, "GI border evict & flush");
+            Check(ReadSh(sv, CellAt(ax, hc)).SequenceEqual(expZ) && ReadSh(sv, CellAt(ax, sc)).SequenceEqual(expM) && ReadSh(sv, farI).SequenceEqual(expK), $"GI evict halo/core/far ax={ax} end={end}");
+            var px = (Color[])giT.GetField("_packedPixels", Priv).GetValue(gi);
+            var hpx = px[PackIdx(slot, ax, hc)]; var spx = px[PackIdx(slot, ax, sc)];
+            Check(hpx.r == 0f && hpx.g == 0f && hpx.b == 0f && Near(spx.r, expM[0] * Ashfox.Sdk.VoxelGi.AshfoxVoxelGi.LpvCosC0, 1e-4), $"GI evict packed refresh ax={ax} end={end}");
+            Check(baked ? dirty.Count == 0 : (dirty.Count == 1 && dirty[0] == sk), $"GI evict requeue ax={ax} baked={baked}");
+            gi.Dispose();
+        }
         return "8:0:8";
     }
 

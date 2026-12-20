@@ -482,6 +482,57 @@ static func _run_voxel_gi(runtime: AshfoxRuntime, data: Dictionary, check: Calla
 	w.dispose(); w.dispose()
 	check.call(w.voxel_gi() == null and w.gi_active_brick_count() == 0 and ext.active_brick_count() == 8, "GI dispose keeps borrowed")
 	ext.dispose()
+	# #3125: three-axis border exchange (halos get opposite core, cores blend) and eviction (Y=-1..0 included).
+	var ch_names := ["sh_r", "sh_g", "sh_b"]
+	var exp_a := [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0]
+	var exp_b := [5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0]
+	var exp_m := [3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0]
+	var exp_k := [21.0, 22.0, 23.0, 24.0, 25.0, 26.0, 27.0, 28.0, 29.0, 30.0, 31.0, 32.0]
+	var exp_z := [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+	var far_i := AshfoxVoxelGi.cell_index(4, 4, 4)
+	for row in [[Vector3i(0, 0, 0), Vector3i(1, 0, 0), 0], [Vector3i(0, -1, 0), Vector3i(0, 0, 0), 1], [Vector3i(0, 0, 0), Vector3i(0, 0, 1), 2]]:
+		var lo: Vector3i = row[0]; var hi: Vector3i = row[1]; var ax: int = row[2]
+		for end in [0, 1]:
+			for is_baked in ([false, true] if ax == 1 else [false]):
+				var gi := AshfoxVoxelGi.new("high")
+				var mk := func(co: Vector3i) -> Dictionary:
+					var z0 := PackedFloat32Array(); z0.resize(1000)
+					var z1 := PackedFloat32Array(); z1.resize(1000); z1.fill(1.0)
+					var z3 := PackedFloat32Array(); z3.resize(3000)
+					var r := PackedFloat32Array(); r.resize(4000); var g := PackedFloat32Array(); g.resize(4000); var b_ := PackedFloat32Array(); b_.resize(4000)
+					return {"cx": co.x, "cy": co.y, "cz": co.z, "cell_scale_m": 1.0, "bounds_min": Vector3.ZERO, "bounds_max": Vector3(8, 8, 8), "valid": true, "static_bounce_excluded": true, "baked_sh": is_baked, "opacity": z0, "transmittance": z0.duplicate(), "sky_visibility": z1, "albedo": z3, "emissive": z3.duplicate(), "sh_r": r, "sh_g": g, "sh_b": b_}
+				var ba: Dictionary = mk.call(lo); var bb: Dictionary = mk.call(hi)
+				gi.register_brick(lo, ba); gi.register_brick(hi, bb); gi.step_dirty(Vector3.UP, Color.BLACK, 0.0)
+				check.call(gi._dirty_queue.is_empty(), "GI border queue drained")
+				var i8 := AshfoxVoxelGi._border_cell_index(ax, 8, 2, 3); var i9 := AshfoxVoxelGi._border_cell_index(ax, 9, 2, 3)
+				var i1 := AshfoxVoxelGi._border_cell_index(ax, 1, 2, 3); var i0 := AshfoxVoxelGi._border_cell_index(ax, 0, 2, 3)
+				for ch in range(3):
+					var ar: PackedFloat32Array = ba[ch_names[ch]]; var br: PackedFloat32Array = bb[ch_names[ch]]
+					for c in range(4):
+						var k := ch * 4 + c
+						ar[i8 * 4 + c] = exp_a[k]; br[i1 * 4 + c] = exp_b[k]
+						ar[far_i * 4 + c] = exp_k[k]; br[far_i * 4 + c] = exp_k[k]
+				gi._exchange_borders()
+				var rd := func(bk: Dictionary, idx: int) -> Array:
+					var out := []
+					for ch in range(3):
+						var arr: PackedFloat32Array = bk[ch_names[ch]]
+						for c in range(4): out.append(arr[idx * 4 + c])
+					return out
+				check.call(rd.call(ba, i9) == exp_b and rd.call(bb, i0) == exp_a and rd.call(ba, i8) == exp_m and rd.call(bb, i1) == exp_m, "GI border exchange ax=%d" % ax)
+				var drop: Vector3i = hi if end == 1 else lo; var sk: Vector3i = lo if end == 1 else hi
+				var sv: Dictionary = ba if end == 1 else bb; var hc := 9 if end == 1 else 0; var sc := 8 if end == 1 else 1
+				var slot := gi.get_brick_slot(sk)
+				gi._upload_brick_to_images(slot, sv); gi.flush_atlas_textures()
+				check.call(gi.evict_brick(drop), "GI border evict")
+				check.call(rd.call(sv, AshfoxVoxelGi._border_cell_index(ax, hc, 2, 3)) == exp_z and rd.call(sv, AshfoxVoxelGi._border_cell_index(ax, sc, 2, 3)) == exp_m and rd.call(sv, far_i) == exp_k, "GI evict halo/core/far ax=%d end=%d" % [ax, end])
+				var hp := Vector3i(hc, 2, 3) if ax == 0 else (Vector3i(2, hc, 3) if ax == 1 else Vector3i(2, 3, hc))
+				var sp := Vector3i(sc, 2, 3) if ax == 0 else (Vector3i(2, sc, 3) if ax == 1 else Vector3i(2, 3, sc))
+				var hpx := gi._packed_image.get_pixel((slot % 8) * 100 + hp.y * 10 + hp.x, (slot / 8) * 10 + hp.z)
+				var spx := gi._packed_image.get_pixel((slot % 8) * 100 + sp.y * 10 + sp.x, (slot / 8) * 10 + sp.z)
+				check.call(hpx.r == 0.0 and hpx.g == 0.0 and hpx.b == 0.0 and _near(spx.r, exp_m[0] * AshfoxVoxelGi.LPV_COS_C0, 0.02), "GI evict packed refresh ax=%d end=%d" % [ax, end])
+				check.call(gi._dirty_queue.is_empty() if is_baked else (gi._dirty_queue.size() == 1 and gi._dirty_queue[0] == sk), "GI evict requeue ax=%d baked=%s" % [ax, str(is_baked)])
+				gi.dispose()
 	return "8:0:8"
 
 static func _run_pass(runtime: AshfoxRuntime, data: Dictionary, check: Callable) -> String:

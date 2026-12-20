@@ -46,6 +46,8 @@ const TIER_DIRTY_BUDGET := {
 	"ultra": 16,
 }
 
+const BORDER_AXES := [Vector3i(1, 0, 0), Vector3i(0, 1, 0), Vector3i(0, 0, 1)]
+
 var _bricks: Dictionary = {}
 var _slots: Dictionary = {}
 var _free_slots: Array[int] = []
@@ -221,6 +223,13 @@ static func decode_payload_checked(bytes: PackedByteArray, expected_cx: int, exp
 static func cell_index(px: int, py: int, pz: int) -> int:
 	return (pz * BRICK_STRIDE + px) * BRICK_STRIDE + py
 
+static func _border_cell_index(axis: int, c: int, u: int, v: int) -> int:
+	if axis == 0:
+		return cell_index(c, u, v)
+	if axis == 1:
+		return cell_index(u, c, v)
+	return cell_index(u, v, c)
+
 static func blend_volume_normal(face_n: Vector3, vol_n: Vector3, blend: float = 0.62) -> Vector3:
 	if vol_n.length() <= 1e-5:
 		return face_n.normalized() if face_n.length() > 1e-5 else Vector3.UP
@@ -309,13 +318,15 @@ func register_brick(coord: Vector3i, brick_data: Dictionary) -> int:
 		_dirty_queue.append(coord)
 	return slot
 
-func _scrub_neighbor_halo(coord: Vector3i, x_axis: bool, c_idx: int) -> void:
+func _scrub_neighbor_halo(coord: Vector3i, axis: int, c_idx: int) -> void:
 	if not _bricks.has(coord):
 		return
 	var nb: Dictionary = _bricks[coord]
-	for py in range(BRICK_STRIDE):
-		for t in range(BRICK_STRIDE):
-			var off := (cell_index(c_idx, py, t) if x_axis else cell_index(t, py, c_idx)) * 4
+	if not bool(nb.get("valid", true)):
+		return
+	for u in range(BRICK_STRIDE):
+		for v in range(BRICK_STRIDE):
+			var off := _border_cell_index(axis, c_idx, u, v) * 4
 			for ch in ["sh_r", "sh_g", "sh_b"]:
 				var arr: PackedFloat32Array = nb[ch]
 				for c in range(4):
@@ -349,10 +360,10 @@ func evict_brick(coord: Vector3i) -> bool:
 		_free_slots.append(slot)
 	_bricks.erase(coord)
 	_dirty_queue.erase(coord)
-	_scrub_neighbor_halo(coord + Vector3i(1, 0, 0), true, 0)
-	_scrub_neighbor_halo(coord + Vector3i(-1, 0, 0), true, BRICK_STRIDE - 1)
-	_scrub_neighbor_halo(coord + Vector3i(0, 0, 1), false, 0)
-	_scrub_neighbor_halo(coord + Vector3i(0, 0, -1), false, BRICK_STRIDE - 1)
+	for axis in range(BORDER_AXES.size()):
+		var d: Vector3i = BORDER_AXES[axis]
+		_scrub_neighbor_halo(coord + d, axis, 0)
+		_scrub_neighbor_halo(coord - d, axis, BRICK_STRIDE - 1)
 	flush_atlas_textures()
 	return true
 
@@ -498,42 +509,32 @@ func _exchange_borders() -> void:
 	var max_c := BRICK_STRIDE - 1
 	for coord: Vector3i in _bricks.keys():
 		var b: Dictionary = _bricks[coord]
-		var nx_key := coord + Vector3i(1, 0, 0)
-		if _bricks.has(nx_key):
-			var nb: Dictionary = _bricks[nx_key]
-			for py in range(BRICK_STRIDE):
-				for pz in range(BRICK_STRIDE):
+		if not bool(b.get("valid", true)):
+			continue
+		for axis in range(BORDER_AXES.size()):
+			var nb_key: Vector3i = coord + BORDER_AXES[axis]
+			if not _bricks.has(nb_key):
+				continue
+			var nb: Dictionary = _bricks[nb_key]
+			if not bool(nb.get("valid", true)):
+				continue
+			for u in range(BRICK_STRIDE):
+				for v in range(BRICK_STRIDE):
+					var lo := _border_cell_index(axis, last, u, v) * 4
+					var hi := _border_cell_index(axis, BRICK_HALO, u, v) * 4
+					var lo_h := _border_cell_index(axis, max_c, u, v) * 4
+					var hi_h := _border_cell_index(axis, 0, u, v) * 4
 					for ch in ["sh_r", "sh_g", "sh_b"]:
 						var ba: PackedFloat32Array = b[ch]
 						var na: PackedFloat32Array = nb[ch]
-						var lo := cell_index(last, py, pz) * 4
-						var hi := cell_index(BRICK_HALO, py, pz) * 4
-						var lo_h := cell_index(max_c, py, pz) * 4
-						var hi_h := cell_index(0, py, pz) * 4
 						for c in range(4):
-							var avg := 0.5 * (ba[lo + c] + na[hi + c])
+							var a_val := ba[lo + c]
+							var b_val := na[hi + c]
+							var avg := 0.5 * (a_val + b_val)
+							ba[lo_h + c] = b_val
+							na[hi_h + c] = a_val
 							ba[lo + c] = avg
 							na[hi + c] = avg
-							ba[lo_h + c] = na[hi + c]
-							na[hi_h + c] = ba[lo + c]
-		var nz_key := coord + Vector3i(0, 0, 1)
-		if _bricks.has(nz_key):
-			var nbz: Dictionary = _bricks[nz_key]
-			for py in range(BRICK_STRIDE):
-				for px in range(BRICK_STRIDE):
-					for ch in ["sh_r", "sh_g", "sh_b"]:
-						var ba: PackedFloat32Array = b[ch]
-						var na: PackedFloat32Array = nbz[ch]
-						var lo := cell_index(px, py, last) * 4
-						var hi := cell_index(px, py, BRICK_HALO) * 4
-						var lo_h := cell_index(px, py, max_c) * 4
-						var hi_h := cell_index(px, py, 0) * 4
-						for c in range(4):
-							var avg := 0.5 * (ba[lo + c] + na[hi + c])
-							ba[lo + c] = avg
-							na[hi + c] = avg
-							ba[lo_h + c] = na[hi + c]
-							na[hi_h + c] = ba[lo + c]
 
 func _upload_brick_to_images(slot: int, brick: Dictionary) -> void:
 	if _packed_image == null or slot < 0 or slot >= MAX_BRICKS:
