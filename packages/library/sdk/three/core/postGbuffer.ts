@@ -10,6 +10,7 @@ export interface PostUniformValue {
 interface ProxyVariants {
   solid?: THREE.ShaderMaterial;
   water?: THREE.ShaderMaterial;
+  lampColor?: THREE.ShaderMaterial;
 }
 
 const isMaterialEligible = (
@@ -86,17 +87,37 @@ const computeWetGbufferSurface = (
   };
 };
 
+const hasExplicitEmissive = (ud: {
+  ashfoxEmissive?: { intensity?: number; color?: readonly [number, number, number] };
+}): boolean => Boolean(ud.ashfoxEmissive?.color && typeof ud.ashfoxEmissive.intensity === 'number');
+
+const usesLampVertexColor = (src: THREE.Material, geometry: THREE.BufferGeometry): boolean => {
+  const ud = src.userData as {
+    ashfoxLampGlow?: unknown;
+    ashfoxEmissive?: { intensity?: number; color?: readonly [number, number, number] };
+  };
+  return Boolean(
+    ud.ashfoxLampGlow &&
+    typeof ud.ashfoxLampGlow === 'object' &&
+    src.vertexColors === true &&
+    !hasExplicitEmissive(ud) &&
+    geometry.getAttribute('color'),
+  );
+};
+
 const syncProxyEmissive = (
   u: Record<string, PostUniformValue>,
   ud: {
     ashfoxEmissive?: { intensity?: number; color?: readonly [number, number, number] };
   },
   std: THREE.MeshStandardMaterial | undefined,
+  lampColor: boolean,
 ): void => {
   const col = u.uEmissiveColor!.value as THREE.Color;
-  if (ud.ashfoxEmissive?.color && typeof ud.ashfoxEmissive.intensity === 'number') {
-    col.setRGB(ud.ashfoxEmissive.color[0], ud.ashfoxEmissive.color[1], ud.ashfoxEmissive.color[2]);
-    u.uEmissiveIntensity!.value = Math.max(0, ud.ashfoxEmissive.intensity);
+  if (hasExplicitEmissive(ud)) {
+    const e = ud.ashfoxEmissive!;
+    col.setRGB(e.color![0], e.color![1], e.color![2]);
+    u.uEmissiveIntensity!.value = Math.max(0, e.intensity!);
   } else if (std) {
     col.copy(std.emissive);
     u.uEmissiveIntensity!.value = Math.max(0, std.emissiveIntensity);
@@ -104,6 +125,7 @@ const syncProxyEmissive = (
     col.setRGB(0, 0, 0);
     u.uEmissiveIntensity!.value = 0;
   }
+  u.uEmissiveVertexColor!.value = lampColor ? 1 : 0;
 };
 
 /** Shared G-buffer proxy cache and MRT render pass for AshfoxPostGraph. */
@@ -131,13 +153,17 @@ export class PostGbufferPass {
     private readonly prevUnjitteredViewProj: THREE.Matrix4,
   ) {}
 
-  private getOrCreateProxy(source: THREE.Material, isWater: boolean): THREE.ShaderMaterial {
+  private getOrCreateProxy(
+    source: THREE.Material,
+    isWater: boolean,
+    lampColor: boolean,
+  ): THREE.ShaderMaterial {
     let variants = this.proxies.get(source);
     if (!variants) {
       variants = {};
       this.proxies.set(source, variants);
     }
-    const slot = isWater ? 'water' : 'solid';
+    const slot = isWater ? 'water' : lampColor ? 'lampColor' : 'solid';
     const existing = variants[slot];
     if (existing) return existing;
     const mat = new THREE.ShaderMaterial({
@@ -145,6 +171,7 @@ export class PostGbufferPass {
       vertexShader: this.vertShader,
       fragmentShader: this.fragShader,
       side: source.side,
+      vertexColors: lampColor,
       depthTest: true,
       depthWrite: true,
       blending: THREE.NoBlending,
@@ -167,6 +194,7 @@ export class PostGbufferPass {
         uEmissiveMap: { value: this.fallbackTex },
         uEmissiveColor: { value: new THREE.Color(0, 0, 0) },
         uEmissiveIntensity: { value: 0 },
+        uEmissiveVertexColor: { value: lampColor ? 1 : 0 },
         uIsTransparent: { value: 0 },
         uStaticAo: { value: POST_LEGACY_DEFAULTS.ao },
         uPomDepthM: { value: 0 },
@@ -197,6 +225,7 @@ export class PostGbufferPass {
     proxy: THREE.ShaderMaterial,
     src: THREE.Material,
     isWater: boolean,
+    lampColor: boolean,
     surfaceWetness: number,
     puddleCoverage: number,
     windTime: number,
@@ -272,7 +301,7 @@ export class PostGbufferPass {
       this.fallbackTex,
     );
     setTexUniform(u, 'uHasEmissiveMap', 'uEmissiveMap', std?.emissiveMap, this.fallbackTex);
-    syncProxyEmissive(u, ud, std);
+    syncProxyEmissive(u, ud, std, lampColor);
   }
 
   private suppressObject(obj: THREE.Sprite | THREE.Mesh | THREE.Points | THREE.Line): void {
@@ -310,16 +339,19 @@ export class PostGbufferPass {
 
   private bindProxy(
     srcMat: THREE.Material,
+    geometry: THREE.BufferGeometry,
     isWaterSurface: boolean,
     params: GbufferPassParams,
   ): THREE.ShaderMaterial | null {
     if (!isMaterialEligible(srcMat, isWaterSurface)) return null;
     const isWater = isWaterMaterial(srcMat, isWaterSurface);
-    const proxy = this.getOrCreateProxy(srcMat, isWater);
+    const lampColor = !isWater && usesLampVertexColor(srcMat, geometry);
+    const proxy = this.getOrCreateProxy(srcMat, isWater, lampColor);
     this.syncProxy(
       proxy,
       srcMat,
       isWater,
+      lampColor,
       params.surfaceWetness,
       params.puddleCoverage,
       params.windTime,
@@ -347,7 +379,7 @@ export class PostGbufferPass {
       if (proxyMats[idx] !== this.excludedMaterial) continue;
       const gMat = srcMat[idx];
       if (!gMat || !gMat.visible) continue;
-      const proxy = this.bindProxy(gMat, isWaterSurface, params);
+      const proxy = this.bindProxy(gMat, obj.geometry, isWaterSurface, params);
       if (!proxy) {
         hasVisibleExcluded = true;
         continue;
@@ -378,7 +410,7 @@ export class PostGbufferPass {
       return;
     }
     if (!srcMat || !srcMat.visible) return;
-    const proxy = this.bindProxy(srcMat, isWaterSurface, params);
+    const proxy = this.bindProxy(srcMat, obj.geometry, isWaterSurface, params);
     if (!proxy) {
       this.suppressObject(obj);
       return;
