@@ -106,6 +106,8 @@ const THREE_CORE_MODULES: readonly string[] = [
   'worldAtmo.ts',
   'worldFlora.ts',
   'worldWaterMount.ts',
+  'postTargets.ts',
+  'postGbuffer.ts',
   'post.ts',
   'worldQuery.ts',
   'worldSubQuery.ts',

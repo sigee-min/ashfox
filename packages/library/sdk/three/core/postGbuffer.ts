@@ -1,0 +1,301 @@
+import * as THREE from 'three';
+import { POST_LEGACY_DEFAULTS } from '../../spec/post';
+import { isWorldWaterMesh } from './worldWaterMount';
+
+export interface PostUniformValue {
+  value: number | THREE.Vector2 | THREE.Vector3 | THREE.Matrix4 | THREE.Color | THREE.Texture;
+}
+
+interface ProxyEntry {
+  readonly material: THREE.ShaderMaterial;
+  readonly source: THREE.Material;
+  readonly isTransparent: boolean;
+}
+
+const readUniform = (mat: THREE.Material, key: string): unknown =>
+  (mat as { uniforms?: Record<string, { value?: unknown }> }).uniforms?.[key]?.value;
+
+const readUniformFloat = (mat: THREE.Material, key: string, fallback: number): number => {
+  const v = readUniform(mat, key);
+  return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+};
+
+const setTexUniform = (
+  u: Record<string, PostUniformValue>,
+  hasKey: string,
+  texKey: string,
+  tex: THREE.Texture | null | undefined,
+  fallback: THREE.DataTexture,
+): void => {
+  u[hasKey]!.value = tex ? 1 : 0;
+  u[texKey]!.value = tex ?? fallback;
+};
+
+/** Shared G-buffer proxy cache and MRT render pass for AshfoxPostGraph. */
+export class PostGbufferPass {
+  private readonly proxies = new WeakMap<THREE.Material, ProxyEntry>();
+  private readonly prevModelMatrices = new WeakMap<THREE.Object3D, THREE.Matrix4>();
+  private readonly swappedMeshes: THREE.Mesh[] = [];
+  private readonly savedMats: (THREE.Material | THREE.Material[])[] = [];
+  private readonly hiddenObjects: THREE.Object3D[] = [];
+  private readonly clearColorTmp = new THREE.Color();
+
+  constructor(
+    private readonly renderer: THREE.WebGLRenderer,
+    private readonly vertShader: string,
+    private readonly fragShader: string,
+    private readonly fallbackTex: THREE.DataTexture,
+    private readonly currUnjitteredViewProj: THREE.Matrix4,
+    private readonly prevUnjitteredViewProj: THREE.Matrix4,
+  ) {}
+
+  private getOrCreateProxy(source: THREE.Material, isWaterSurface: boolean): ProxyEntry {
+    const existing = this.proxies.get(source);
+    if (existing) return existing;
+    const std = source instanceof THREE.MeshStandardMaterial ? source : undefined;
+    const isTransparent =
+      isWaterSurface || Boolean(source.transparent && (std ? std.opacity < 0.99 : true));
+    const mat = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      vertexShader: this.vertShader,
+      fragmentShader: this.fragShader,
+      side: source.side,
+      depthTest: true,
+      depthWrite: true,
+      blending: THREE.NoBlending,
+      toneMapped: false,
+      uniforms: {
+        uRoughness: { value: POST_LEGACY_DEFAULTS.roughness },
+        uPuddleCoverage: { value: POST_LEGACY_DEFAULTS.puddleCoverage },
+        uReflectMask: { value: POST_LEGACY_DEFAULTS.reflectMask },
+        uSurfaceWetness: { value: 0 },
+        uAlphaTest: { value: 0 },
+        uHasMap: { value: 0 },
+        uMap: { value: this.fallbackTex },
+        uHasRoughnessMap: { value: 0 },
+        uRoughnessMap: { value: this.fallbackTex },
+        uHasNormalMap: { value: 0 },
+        uNormalMap: { value: this.fallbackTex },
+        uRippleParams: { value: new THREE.Vector3(0, 0, 0) },
+        uRippleTime: { value: 0 },
+        uHasEmissiveMap: { value: 0 },
+        uEmissiveMap: { value: this.fallbackTex },
+        uEmissiveColor: { value: new THREE.Color(0, 0, 0) },
+        uEmissiveIntensity: { value: 0 },
+        uIsTransparent: { value: isTransparent ? 1 : 0 },
+        uStaticAo: { value: POST_LEGACY_DEFAULTS.ao },
+        uPomDepthM: { value: 0 },
+        uPrevModelMatrix: { value: new THREE.Matrix4() },
+        uCurrUnjitteredViewProj: { value: this.currUnjitteredViewProj },
+        uPrevViewProj: { value: this.prevUnjitteredViewProj },
+        uWindTime: { value: 0 },
+        uWindPrevTime: { value: 0 },
+        uWindAmp: { value: 0 },
+        uWaveHeight: { value: 0 },
+        uWaveTime: { value: 0 },
+        uWavePrevTime: { value: 0 },
+        uIsWater: { value: 0 },
+      },
+    });
+    mat.customProgramCacheKey = () => 'ashfox_post_gbuffer_v2';
+    const entry: ProxyEntry = { material: mat, source, isTransparent };
+    this.proxies.set(source, entry);
+    return entry;
+  }
+
+  private syncProxy(
+    entry: ProxyEntry,
+    mesh: THREE.Mesh,
+    isWaterSurface: boolean,
+    surfaceWetness: number,
+    puddleCoverage: number,
+    windTime: number,
+    waveTime: number,
+    prevWindTime: number,
+    prevWaveTime: number,
+    resetMotion: boolean,
+  ): void {
+    const src = entry.source;
+    const u = entry.material.uniforms as Record<string, PostUniformValue>;
+    const std = src instanceof THREE.MeshStandardMaterial ? src : undefined;
+    const phys = src instanceof THREE.MeshPhysicalMaterial ? src : undefined;
+    const ud = src.userData as {
+      ashfoxWater?: unknown;
+      ashfoxPuddleCoverage?: number;
+      ashfoxReflectMask?: number;
+      ashfoxFlora?: { windSway?: boolean; swayAmplitude?: number };
+      ashfoxTerrainArray?: unknown;
+      pomDepthM?: number;
+      ashfoxEmissive?: { intensity?: number; color?: readonly [number, number, number] };
+    };
+    const isWater =
+      isWaterSurface || Boolean(ud.ashfoxWater) || (phys ? phys.transmission > 0.1 : false);
+    const hasPackedAtlas = Boolean(ud.ashfoxTerrainArray);
+    const rough = std ? std.roughness : readUniformFloat(src, 'roughness', 0.85);
+    const puddle =
+      typeof ud.ashfoxPuddleCoverage === 'number'
+        ? ud.ashfoxPuddleCoverage
+        : readUniformFloat(src, 'uAshfoxPuddleCoverage', puddleCoverage);
+    const wet = readUniformFloat(src, 'uAshfoxSurfaceWetness', surfaceWetness);
+    const reflectMask =
+      typeof ud.ashfoxReflectMask === 'number' ? ud.ashfoxReflectMask : isWater ? 1 : 0;
+
+    u.uRoughness!.value = Math.max(
+      0.04,
+      Math.min(1, isWater ? Math.min(rough, 0.06) : hasPackedAtlas ? Math.max(rough, 0.78) : rough),
+    );
+    u.uPuddleCoverage!.value = Math.max(0, Math.min(1, puddle));
+    u.uSurfaceWetness!.value = Math.max(0, Math.min(1, wet));
+    u.uReflectMask!.value = Math.max(0, Math.min(1, reflectMask));
+    u.uIsTransparent!.value = entry.isTransparent || isWater ? 1 : 0;
+    u.uAlphaTest!.value = std ? std.alphaTest : src.alphaTest;
+    u.uStaticAo!.value = std && std.aoMap ? std.aoMapIntensity : 1;
+    u.uPomDepthM!.value =
+      typeof ud.pomDepthM === 'number' && Number.isFinite(ud.pomDepthM)
+        ? Math.max(0, Math.min(0.05, ud.pomDepthM))
+        : 0;
+    u.uIsWater!.value = isWater ? 1 : 0;
+    u.uWindAmp!.value = ud.ashfoxFlora?.windSway ? (ud.ashfoxFlora.swayAmplitude ?? 0.08) : 0;
+    u.uWindTime!.value = windTime;
+    u.uWindPrevTime!.value = resetMotion ? windTime : prevWindTime;
+    const prevMat = this.prevModelMatrices.get(mesh);
+    (u.uPrevModelMatrix!.value as THREE.Matrix4).copy(
+      prevMat && !resetMotion ? prevMat : mesh.matrixWorld,
+    );
+
+    setTexUniform(u, 'uHasMap', 'uMap', std?.map, this.fallbackTex);
+    setTexUniform(
+      u,
+      'uHasRoughnessMap',
+      'uRoughnessMap',
+      std?.roughnessMap && !hasPackedAtlas ? std.roughnessMap : null,
+      this.fallbackTex,
+    );
+    const rippleVal = readUniform(src, 'uRippleMap');
+    const rippleTex = rippleVal instanceof THREE.Texture ? rippleVal : null;
+    const waveHeight = Math.max(0, readUniformFloat(src, 'uWaveHeight', 0));
+    const chop = Math.max(0.25, Math.min(2.5, readUniformFloat(src, 'uChoppiness', 0.35) / 0.35));
+    const rippleGain = waveHeight > 0 ? waveHeight * chop : isWater ? 0.25 : 0;
+    (u.uRippleParams!.value as THREE.Vector3).set(rippleGain, 0, 0);
+    const matWaveTime = readUniformFloat(src, 'uTime', waveTime);
+    u.uWaveHeight!.value = waveHeight;
+    u.uWaveTime!.value = matWaveTime;
+    u.uWavePrevTime!.value = resetMotion ? matWaveTime : prevWaveTime;
+    u.uRippleTime!.value = matWaveTime * Math.max(0, readUniformFloat(src, 'uFlowSpeed', 1));
+    setTexUniform(
+      u,
+      'uHasNormalMap',
+      'uNormalMap',
+      rippleTex && readUniformFloat(src, 'uHasRippleMap', 0) > 0.5 ? rippleTex : null,
+      this.fallbackTex,
+    );
+    setTexUniform(u, 'uHasEmissiveMap', 'uEmissiveMap', std?.emissiveMap, this.fallbackTex);
+
+    const col = u.uEmissiveColor!.value as THREE.Color;
+    if (ud.ashfoxEmissive?.color && typeof ud.ashfoxEmissive.intensity === 'number') {
+      col.setRGB(
+        ud.ashfoxEmissive.color[0],
+        ud.ashfoxEmissive.color[1],
+        ud.ashfoxEmissive.color[2],
+      );
+      u.uEmissiveIntensity!.value = Math.max(0, ud.ashfoxEmissive.intensity);
+    } else if (std) {
+      col.copy(std.emissive);
+      u.uEmissiveIntensity!.value = Math.max(0, std.emissiveIntensity);
+    } else {
+      col.setRGB(0, 0, 0);
+      u.uEmissiveIntensity!.value = 0;
+    }
+  }
+
+  render(
+    target: THREE.WebGLRenderTarget,
+    scene: THREE.Scene,
+    camera: THREE.Camera,
+    surfaceWetness: number,
+    puddleCoverage: number,
+    windTime: number,
+    waveTime: number,
+    prevWindTime: number,
+    prevWaveTime: number,
+    resetMotion: boolean,
+  ): number {
+    const renderer = this.renderer;
+    const prevBg = scene.background;
+    const prevAutoClear = renderer.autoClear;
+    const prevClearAlpha = renderer.getClearAlpha();
+    const prevTarget = renderer.getRenderTarget();
+    renderer.getClearColor(this.clearColorTmp);
+    let swapped = 0;
+    let sceneStateMutated = false;
+
+    try {
+      scene.traverse((obj) => {
+        if (!obj.visible) return;
+        if (obj instanceof THREE.Points || obj instanceof THREE.Line) {
+          this.hiddenObjects.push(obj);
+          obj.visible = false;
+          return;
+        }
+        if (!(obj instanceof THREE.Mesh)) return;
+        const srcMat = obj.material;
+        if (Array.isArray(srcMat) || !srcMat.visible) return;
+        const isWater = isWorldWaterMesh(obj);
+        if (srcMat.depthWrite === false && !isWater) {
+          this.hiddenObjects.push(obj);
+          obj.visible = false;
+          return;
+        }
+        const proxy = this.getOrCreateProxy(srcMat, isWater);
+        this.syncProxy(
+          proxy,
+          obj,
+          isWater,
+          surfaceWetness,
+          puddleCoverage,
+          windTime,
+          waveTime,
+          prevWindTime,
+          prevWaveTime,
+          resetMotion,
+        );
+        this.swappedMeshes.push(obj);
+        this.savedMats.push(srcMat);
+        obj.material = proxy.material;
+      });
+
+      sceneStateMutated = true;
+      scene.background = null;
+      renderer.setRenderTarget(target);
+      renderer.setClearColor(0x000000, 0);
+      renderer.autoClear = true;
+      renderer.clear(true, true, false);
+      renderer.render(scene, camera);
+      swapped = this.swappedMeshes.length;
+    } finally {
+      if (sceneStateMutated) {
+        scene.background = prevBg;
+        renderer.setRenderTarget(prevTarget);
+        renderer.setClearColor(this.clearColorTmp, prevClearAlpha);
+        renderer.autoClear = prevAutoClear;
+      }
+      for (let i = 0; i < this.swappedMeshes.length; i += 1) {
+        const mesh = this.swappedMeshes[i]!;
+        mesh.material = this.savedMats[i]!;
+        let stored = this.prevModelMatrices.get(mesh);
+        if (!stored) {
+          stored = new THREE.Matrix4();
+          this.prevModelMatrices.set(mesh, stored);
+        }
+        stored.copy(mesh.matrixWorld);
+      }
+      for (let i = 0; i < this.hiddenObjects.length; i += 1) {
+        this.hiddenObjects[i]!.visible = true;
+      }
+      this.swappedMeshes.length = 0;
+      this.savedMats.length = 0;
+      this.hiddenObjects.length = 0;
+    }
+    return swapped;
+  }
+}
