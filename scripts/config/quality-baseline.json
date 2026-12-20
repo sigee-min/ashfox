@@ -518,14 +518,14 @@
     },
     "packages/library/sdk/three/core/temporalCamera/frameBindings.ts::createPhase2FrameController": {
       "lines": 250,
-      "cognitive": 114
+      "cognitive": 83
     },
     "packages/library/sdk/three/core/vfx.ts::createVfxService": {
       "cognitive": 64
     },
     "packages/library/sdk/three/core/world.ts::createWorldHandle": {
-      "lines": 601,
-      "cognitive": 206
+      "lines": 589,
+      "cognitive": 200
     },
     "packages/library/sdk/three/core/world.ts::createWorldLoader": {
       "cognitive": 75
@@ -571,8 +571,8 @@
       "cognitive": 51
     },
     "packages/library/sdk/three/core/worldLights.ts::createWorldLighting": {
-      "lines": 273,
-      "cognitive": 187
+      "lines": 271,
+      "cognitive": 177
     },
     "packages/library/sdk/three/core/worldParticles.ts::createWorldParticlesController": {
       "lines": 342,

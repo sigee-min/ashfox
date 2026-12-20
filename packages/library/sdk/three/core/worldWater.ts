@@ -12,6 +12,9 @@ import type { ResolvedWater } from '../../spec/worldManifest';
 import { DEPTH_SURFACE_NEUTRAL_DEFAULTS, DEPTH_SURFACE_TUNING } from '../../spec/depthSurface';
 import { threeAdapter } from './adapter';
 import { CLOUD_VOLUME_CONFIG } from './cloudVolume';
+import ddaGlsl from '../adapters/v185/shaders/voxelGi/dda.glsl';
+import { createEmptyRay3DTex } from './voxelGi/rayGrid';
+import type { Phase2RayUniforms } from './temporalCamera/frame/contracts';
 import {
   ThreeWaterSnapshotPool,
   type WaterSnapshotStats,
@@ -178,9 +181,75 @@ export function applyWaterUniformConfig(
     resolved?.underwaterClarity ?? cfg?.underwaterClarity ?? d.underwaterClarity;
 }
 
+const WATER_REFLECTION_MISS_GLSL = `
+#define ASHFOX_WATER_REFLECTION_MISS_HOOK 1
+${ddaGlsl}
+vec3 ashfoxWaterReflectionMiss(vec3 worldPos, vec3 reflDir, vec3 envResult) {
+  if (uAshfoxRayReady < 0.5 || uAshfoxRayMaxSteps <= 0) return envResult;
+  vec3 hAlb;
+  vec3 hEm;
+  vec3 hN;
+  float hDist;
+  int st = ashfoxTraceVoxelDda(
+    worldPos + vec3(0.0, 0.12, 0.0),
+    reflDir,
+    uAshfoxRayMaxReach,
+    0.05,
+    hAlb,
+    hEm,
+    hN,
+    hDist
+  );
+  if (st == 2) {
+    vec3 hitCol = ashfoxShadeVoxelRayHit(hAlb, hEm, hN, uSunDir, uSunColor * max(uDaylight, 0.12));
+    float distFade = 1.0 - smoothstep(uAshfoxRayMaxReach * 0.72, uAshfoxRayMaxReach, hDist);
+    return mix(envResult, hitCol, distFade);
+  }
+  return envResult;
+}
+`;
+
+let waterFallbackRay3D: THREE.Data3DTexture | null = null;
+const sharedWaterRayFallback = (): THREE.Data3DTexture =>
+  (waterFallbackRay3D ??= createEmptyRay3DTex());
+
+const upgradeWaterVertToGlsl3 = (src: string): string =>
+  src.replace(/\battribute\b/g, 'in').replace(/\bvarying\b/g, 'out');
+
 function buildWorldWaterFragmentShader(opts?: WaterShaderOptions): string {
   const water = resolveWaterTuning(opts);
-  return `${threeAdapter().shaders.waterHeader(water)}${threeAdapter().shaders.worldWaterFrag}`;
+  const raw = `${threeAdapter().shaders.waterHeader(water)}${threeAdapter().shaders.worldWaterFrag}`;
+  const glsl3 = raw
+    .replace(/\bvarying\b/g, 'in')
+    .replace(/\btexture2D\(/g, 'texture(')
+    .replace(
+      /#include\s+<colorspace_fragment>/g,
+      'ashfoxWaterOutColor = linearToOutputTexel(ashfoxWaterOutColor);',
+    )
+    .replace(/\bgl_FragColor\b/g, 'ashfoxWaterOutColor');
+  return `out vec4 ashfoxWaterOutColor;\n${glsl3.replace(
+    '// @ashfox:hook waterReflectionMiss',
+    `${WATER_REFLECTION_MISS_GLSL}\n// @ashfox:hook waterReflectionMiss`,
+  )}`;
+}
+
+/** Zero-alloc setter syncing resident 1 m voxel DDA ray uniforms onto a water material. */
+export function applyWaterRayUniforms(
+  uniforms: Record<string, THREE.IUniform>,
+  ray?: Phase2RayUniforms,
+): void {
+  if (!ray || !uniforms.uAshfoxRayReady) return;
+  uniforms.uAshfoxRayIndirection3D!.value = ray.uAshfoxRayIndirection3D.value;
+  uniforms.uAshfoxRayGeom3D!.value = ray.uAshfoxRayGeom3D.value;
+  uniforms.uAshfoxRayEmissive3D!.value = ray.uAshfoxRayEmissive3D.value;
+  (uniforms.uAshfoxRayOriginBrick!.value as THREE.Vector3).copy(ray.uAshfoxRayOriginBrick.value);
+  (uniforms.uAshfoxRayIndirSize!.value as THREE.Vector3).copy(ray.uAshfoxRayIndirSize.value);
+  (uniforms.uAshfoxRayPoolBricks!.value as THREE.Vector3).copy(ray.uAshfoxRayPoolBricks.value);
+  uniforms.uAshfoxRayReady!.value = ray.uAshfoxRayReady.value;
+  uniforms.uAshfoxRayMaxSteps!.value = ray.uAshfoxRayMaxSteps.value;
+  uniforms.uAshfoxRayMaxReach!.value = ray.uAshfoxRayMaxReach.value;
+  (uniforms.uAshfoxRaySkyBounce!.value as THREE.Vector3).copy(ray.uAshfoxRaySkyBounce.value);
+  (uniforms.uAshfoxRayGroundBounce!.value as THREE.Vector3).copy(ray.uAshfoxRayGroundBounce.value);
 }
 
 export function createAshfoxWaterMaterial(
@@ -197,13 +266,26 @@ export function createAshfoxWaterMaterial(
   const d = WORLD_WATER_DEFAULT_SETTINGS;
   const qualitySpec: LookQualitySpec = LOOK_QUALITY_TIERS[opts?.quality ?? 'balanced'];
   const causticOctaves = qualitySpec.waterCausticOctaves;
+  const fb3d = sharedWaterRayFallback();
   const mat = new THREE.ShaderMaterial({
-    vertexShader: threeAdapter().shaders.worldWaterVert,
+    glslVersion: THREE.GLSL3,
+    vertexShader: upgradeWaterVertToGlsl3(threeAdapter().shaders.worldWaterVert),
     fragmentShader: buildWorldWaterFragmentShader(opts),
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
     uniforms: {
+      uAshfoxRayIndirection3D: { value: fb3d },
+      uAshfoxRayGeom3D: { value: fb3d },
+      uAshfoxRayEmissive3D: { value: fb3d },
+      uAshfoxRayOriginBrick: { value: new THREE.Vector3(0, 0, 0) },
+      uAshfoxRayIndirSize: { value: new THREE.Vector3(1, 1, 1) },
+      uAshfoxRayPoolBricks: { value: new THREE.Vector3(1, 1, 1) },
+      uAshfoxRayReady: { value: 0 },
+      uAshfoxRayMaxSteps: { value: 0 },
+      uAshfoxRayMaxReach: { value: 0 },
+      uAshfoxRaySkyBounce: { value: new THREE.Vector3(0.36, 0.42, 0.56) },
+      uAshfoxRayGroundBounce: { value: new THREE.Vector3(0.22, 0.2, 0.18) },
       uTime: { value: 0 },
       uMotionSpeed: { value: d.flowSpeed },
       uFlowSpeed: { value: d.flowSpeed },
@@ -296,6 +378,7 @@ export function waterMaterialForGeometry(
   let variant = variants.get(key);
   if (!variant) {
     variant = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
       vertexShader: base.vertexShader,
       fragmentShader: base.fragmentShader,
       transparent: true,

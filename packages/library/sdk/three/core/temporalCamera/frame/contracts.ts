@@ -3,6 +3,7 @@
  */
 import type * as THREE from 'three';
 import type { LookQualityTier } from '../../../../spec/look';
+import type { VoxelRayChunkPayload } from '../../../../spec/voxelGi';
 import type { ThreeCsm } from '../../adapter';
 
 export interface Phase2VoxelGiBrick {
@@ -40,6 +41,8 @@ export interface Phase2VoxelGiChunkMetaView {
   readonly boundsMax: readonly [number, number, number];
   readonly giBinPath?: string;
   readonly giBrickCount?: number;
+  readonly rayBinPath?: string;
+  readonly rayBrickCount?: number;
   readonly voxelGi?: unknown;
 }
 
@@ -53,6 +56,7 @@ export interface Phase2VoxelGiChunkInput {
   readonly meta: Phase2VoxelGiChunkMetaView;
   readonly worldMatrix: THREE.Matrix4;
   readonly giBinPath?: string;
+  readonly rayBinPath?: string;
   readonly readBytes: (path: string) => Promise<Uint8Array | undefined>;
   readonly resolveResourceUrl?: (path: string) => string;
   readonly fetchFn?: typeof fetch;
@@ -108,6 +112,35 @@ export interface Phase2VoxelGiProducer {
   readonly evictBrick?: (cx: number, cy: number, cz: number) => boolean;
   readonly getAtlasLayout?: () => Partial<Phase2VoxelGiAtlasLayout>;
   readonly decodeChunk?: Phase2VoxelGiChunkDecoder;
+  readonly decodeRayChunk?: (
+    input: Phase2VoxelGiChunkInput,
+  ) => Promise<VoxelRayChunkPayload | null>;
+  readonly commitRayChunk?: (
+    owner: string,
+    payload: VoxelRayChunkPayload,
+    chunkSpanM: number,
+    originX: number,
+    originZ: number,
+  ) => number;
+  readonly unloadRayChunk?: (owner: string) => boolean;
+  readonly markRayRestored?: () => void;
+  readonly syncRayUniforms?: (uniforms: Phase2RayUniforms) => void;
+  readonly getRayDiagnostics?: () => {
+    readonly tier: string;
+    readonly enabled: boolean;
+    readonly maxSteps: number;
+    readonly maxReachM: number;
+    readonly giRays: number;
+    readonly areaShadowRays: number;
+    readonly maxBricks: number;
+    readonly activeBricks: number;
+    readonly emptyBricks: number;
+    readonly residentBytes: number;
+    readonly dirtyBricksPerFrame: number;
+    readonly originBrick: readonly [number, number, number];
+    readonly uploadCount: number;
+    readonly peakDirtyBatch: number;
+  };
   readonly propagate: () => void;
   readonly setTier: (tier: 'balanced' | 'high' | 'ultra') => void;
   readonly dispose: () => void;
@@ -248,12 +281,50 @@ export interface Phase2GiUniforms {
   readonly uAshfoxGiBrickKeys: { value: THREE.Vector4[] };
 }
 
+export interface Phase2RayUniforms {
+  readonly uAshfoxRayIndirection3D: { value: THREE.Data3DTexture };
+  readonly uAshfoxRayGeom3D: { value: THREE.Data3DTexture };
+  readonly uAshfoxRayEmissive3D: { value: THREE.Data3DTexture };
+  readonly uAshfoxRayOriginBrick: { value: THREE.Vector3 };
+  readonly uAshfoxRayIndirSize: { value: THREE.Vector3 };
+  readonly uAshfoxRayPoolBricks: { value: THREE.Vector3 };
+  readonly uAshfoxRayReady: { value: number };
+  readonly uAshfoxRayMaxSteps: { value: number };
+  readonly uAshfoxRayMaxReach: { value: number };
+  readonly uAshfoxRayGiRays: { value: number };
+  readonly uAshfoxRayShadowRays: { value: number };
+  readonly uAshfoxRaySkyBounce: { value: THREE.Vector3 };
+  readonly uAshfoxRayGroundBounce: { value: THREE.Vector3 };
+  readonly uAshfoxAreaLightCount: { value: number };
+  readonly uAshfoxAreaLightPosRadius: { value: THREE.Vector4[] };
+  readonly uAshfoxAreaLightColorExt: { value: THREE.Vector4[] };
+}
+
+export interface Phase2AreaLightInput {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly r: number;
+  readonly g: number;
+  readonly b: number;
+  readonly intensity: number;
+  readonly radiusM: number;
+  readonly extentM: number;
+  readonly shadow: boolean;
+}
+
 export interface Phase2ProducerBundle {
   readonly ids: readonly string[];
   readonly voxelGi?: Phase2VoxelGiProducer;
   readonly sunVisibility?: Phase2SunVisibilityProducer;
   readonly depthSurface?: Phase2DepthSurfaceProducer;
   readonly giUniforms: Phase2GiUniforms;
+  readonly rayUniforms: Phase2RayUniforms;
+  readonly setRayBounce: (
+    skyLinear: readonly [number, number, number],
+    groundLinear: readonly [number, number, number],
+  ) => void;
+  readonly setAreaLights: (lights: readonly Phase2AreaLightInput[]) => void;
   readonly isDisposed: () => boolean;
   readonly setTier: (tier: LookQualityTier) => void;
   readonly onInvalidate: () => void;

@@ -4,8 +4,10 @@
 import * as THREE from 'three';
 import type { LookQualityTier } from '../../../spec/look';
 import screenLightingGlsl from '../../adapters/v185/shaders/screenLighting.glsl';
+import ddaGlsl from '../../adapters/v185/shaders/voxelGi/dda.glsl';
 import { parseGlslSections } from '../glslSections';
 import { GI_MAX_BRICKS, type Phase2ProducerBundle } from '../temporalCamera/frame/contracts';
+import { MAX_AREA_LIGHTS, createEmptyRay3DTex } from '../voxelGi/rayGrid';
 
 interface ScreenLightTierConfig {
   readonly directions: number;
@@ -83,6 +85,16 @@ export class PostScreenLightingPass {
   private readonly lightDirTmp = new THREE.Vector4(0, 1, 0, 0);
   private readonly lightVecTmp = new THREE.Vector3();
   private readonly viewRotTmp = new THREE.Matrix3();
+  private readonly raySunColorTmp = new THREE.Vector3(1, 0.96, 0.88);
+  private readonly fallbackRay3D = createEmptyRay3DTex();
+  private readonly emptyAreaPos = Array.from(
+    { length: MAX_AREA_LIGHTS },
+    () => new THREE.Vector4(),
+  );
+  private readonly emptyAreaCol = Array.from(
+    { length: MAX_AREA_LIGHTS },
+    () => new THREE.Vector4(),
+  );
 
   private historyRead = 0;
   private historyHasData = false;
@@ -102,8 +114,25 @@ export class PostScreenLightingPass {
     this.traceMat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
       vertexShader: vert,
-      fragmentShader: `${core}\n${sections.screenLightTraceFrag!}`,
+      fragmentShader: `#define ASHFOX_VOXEL_DDA_AVAILABLE 1\n${ddaGlsl}\n${core}\n${sections.screenLightTraceFrag!}`,
       uniforms: {
+        uAshfoxRayIndirection3D: { value: this.fallbackRay3D },
+        uAshfoxRayGeom3D: { value: this.fallbackRay3D },
+        uAshfoxRayEmissive3D: { value: this.fallbackRay3D },
+        uAshfoxRayOriginBrick: { value: new THREE.Vector3(0, 0, 0) },
+        uAshfoxRayIndirSize: { value: new THREE.Vector3(1, 1, 1) },
+        uAshfoxRayPoolBricks: { value: new THREE.Vector3(1, 1, 1) },
+        uAshfoxRayReady: { value: 0 },
+        uAshfoxRayMaxSteps: { value: 0 },
+        uAshfoxRayMaxReach: { value: 0 },
+        uAshfoxRayGiRays: { value: 0 },
+        uAshfoxRayShadowRays: { value: 0 },
+        uAshfoxRaySkyBounce: { value: new THREE.Vector3(0.36, 0.42, 0.56) },
+        uAshfoxRayGroundBounce: { value: new THREE.Vector3(0.22, 0.2, 0.18) },
+        uAshfoxAreaLightCount: { value: 0 },
+        uAshfoxAreaLightPosRadius: { value: this.emptyAreaPos },
+        uAshfoxAreaLightColorExt: { value: this.emptyAreaCol },
+        uAshfoxRaySunColor: { value: this.raySunColorTmp },
         uSceneColorTex: { value: this.fallbackTex },
         uDepthNormalTex: { value: this.fallbackTex },
         uMaterialTex: { value: this.fallbackTex },
@@ -229,11 +258,36 @@ export class PostScreenLightingPass {
     const sun = producers && !producers.isDisposed() ? producers.sunVisibility : undefined;
     if (sun?.active && sun.uniforms.uAshfoxSunVisDir.value.w > 0.001) {
       const d = sun.uniforms.uAshfoxSunVisDir.value;
+      const sc = sun.uniforms.uAshfoxSunVisSunColor.value;
       this.viewRotTmp.setFromMatrix4(camera.matrixWorldInverse);
       this.lightVecTmp.set(d.x, d.y, d.z).applyMatrix3(this.viewRotTmp).normalize();
       this.lightDirTmp.set(this.lightVecTmp.x, this.lightVecTmp.y, this.lightVecTmp.z, d.w);
+      this.raySunColorTmp.set(sc.r * d.w, sc.g * d.w, sc.b * d.w);
     } else {
       this.lightDirTmp.set(0, 1, 0, 0);
+      this.raySunColorTmp.set(0, 0, 0);
+    }
+    const ray = producers && !producers.isDisposed() ? producers.rayUniforms : undefined;
+    if (ray && ray.uAshfoxRayReady.value > 0.5) {
+      tu.uAshfoxRayIndirection3D!.value = ray.uAshfoxRayIndirection3D.value;
+      tu.uAshfoxRayGeom3D!.value = ray.uAshfoxRayGeom3D.value;
+      tu.uAshfoxRayEmissive3D!.value = ray.uAshfoxRayEmissive3D.value;
+      (tu.uAshfoxRayOriginBrick!.value as THREE.Vector3).copy(ray.uAshfoxRayOriginBrick.value);
+      (tu.uAshfoxRayIndirSize!.value as THREE.Vector3).copy(ray.uAshfoxRayIndirSize.value);
+      (tu.uAshfoxRayPoolBricks!.value as THREE.Vector3).copy(ray.uAshfoxRayPoolBricks.value);
+      tu.uAshfoxRayReady!.value = ray.uAshfoxRayReady.value;
+      tu.uAshfoxRayMaxSteps!.value = ray.uAshfoxRayMaxSteps.value;
+      tu.uAshfoxRayMaxReach!.value = ray.uAshfoxRayMaxReach.value;
+      tu.uAshfoxRayGiRays!.value = ray.uAshfoxRayGiRays.value;
+      tu.uAshfoxRayShadowRays!.value = ray.uAshfoxRayShadowRays.value;
+      (tu.uAshfoxRaySkyBounce!.value as THREE.Vector3).copy(ray.uAshfoxRaySkyBounce.value);
+      (tu.uAshfoxRayGroundBounce!.value as THREE.Vector3).copy(ray.uAshfoxRayGroundBounce.value);
+      tu.uAshfoxAreaLightCount!.value = ray.uAshfoxAreaLightCount.value;
+      tu.uAshfoxAreaLightPosRadius!.value = ray.uAshfoxAreaLightPosRadius.value;
+      tu.uAshfoxAreaLightColorExt!.value = ray.uAshfoxAreaLightColorExt.value;
+    } else {
+      tu.uAshfoxRayReady!.value = 0;
+      tu.uAshfoxAreaLightCount!.value = 0;
     }
   }
 
@@ -320,6 +374,7 @@ export class PostScreenLightingPass {
   }
 
   dispose(): void {
+    this.fallbackRay3D.dispose();
     this.traceMat.dispose();
     this.blurMat.dispose();
     this.temporalMat.dispose();

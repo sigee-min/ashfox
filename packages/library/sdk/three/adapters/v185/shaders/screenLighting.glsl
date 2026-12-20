@@ -63,6 +63,13 @@ uniform vec4 uAshfoxGiGrid;
 uniform vec4 uAshfoxGiOrigin;
 uniform mat4 uAshfoxGiInvWorld;
 uniform vec4 uAshfoxGiBrickKeys[64];
+// Resident 1 m voxel DDA ray uniforms (injected from dda.glsl at program build).
+uniform int uAshfoxRayGiRays;
+uniform int uAshfoxRayShadowRays;
+uniform int uAshfoxAreaLightCount;
+uniform vec4 uAshfoxAreaLightPosRadius[8];
+uniform vec4 uAshfoxAreaLightColorExt[8];
+uniform vec3 uAshfoxRaySunColor;
 
 in vec2 vUv;
 out vec4 outScreenLight;
@@ -213,6 +220,93 @@ void main() {
   }
 
   vec3 ssgi = giWeight > 1e-4 ? (giAccum / max(dirs * 0.55, giWeight)) : vec3(0.0);
+  // Resident 1 m voxel DDA: occluded diffuse color bleeding + finite area emitter soft shadows.
+  float areaShadowVis = 1.0;
+#ifdef ASHFOX_VOXEL_DDA_AVAILABLE
+  if (uAshfoxRayReady > 0.5 && uAshfoxRayMaxSteps > 0) {
+    vec3 worldPos = (uInvView * vec4(viewPos, 1.0)).xyz;
+    vec3 worldNorm = ashfoxSlSafeNorm(mat3(uInvView) * viewNorm);
+    vec3 sunWorldDir = uLightDirView.w > 0.001
+      ? ashfoxSlSafeNorm(mat3(uInvView) * uLightDirView.xyz)
+      : vec3(0.0, 1.0, 0.0);
+    // 1. Occluded 1 m diffuse color bleeding from nearby colored walls and emitters.
+    if (uAshfoxRayGiRays > 0) {
+      vec3 upRef = abs(worldNorm.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+      vec3 tanW = normalize(cross(upRef, worldNorm));
+      vec3 bitW = cross(worldNorm, tanW);
+      vec3 giRayAccum = vec3(0.0);
+      float giRayWeight = 0.0;
+      float giReach = min(uAshfoxRayMaxReach, 10.0);
+      for (int r = 0; r < 6; r++) {
+        if (r >= uAshfoxRayGiRays) break;
+        float phi = (float(r) + jitterAng) * (6.2831853 / float(uAshfoxRayGiRays));
+        float cosT = sqrt(clamp((float(r) + 0.5) / float(uAshfoxRayGiRays), 0.12, 0.92));
+        float sinT = sqrt(max(0.0, 1.0 - cosT * cosT));
+        vec3 rDir = normalize(worldNorm * cosT + (tanW * cos(phi) + bitW * sin(phi)) * sinT);
+        vec3 hAlb;
+        vec3 hEm;
+        vec3 hN;
+        float hDist;
+        int hSt = ashfoxTraceVoxelDda(worldPos + worldNorm * 0.08, rDir, giReach, 0.05, hAlb, hEm, hN, hDist);
+        if (hSt == 2) {
+          vec3 rad = ashfoxShadeVoxelRayHit(hAlb, hEm, hN, sunWorldDir, uAshfoxRaySunColor);
+          float att = 1.0 / (1.0 + hDist * hDist * 0.08);
+          float w = cosT * att;
+          giRayAccum += rad * w;
+          giRayWeight += w;
+        }
+      }
+      if (giRayWeight > 1e-4) {
+        vec3 voxelBleed = (giRayAccum / giRayWeight) * 1.15;
+        // Favor exact 1 m voxel bleed where available; keep residual screen bounce without doubling.
+        ssgi = mix(ssgi, voxelBleed, 0.72) + voxelBleed * 0.28;
+      }
+    }
+    // 2. Finite lantern & window emitter area shadows (top-2 contributing emitters per pixel).
+    if (uAshfoxRayShadowRays > 0 && uAshfoxAreaLightCount > 0) {
+      int topA = -1;
+      int topB = -1;
+      float wA = 0.0;
+      float wB = 0.0;
+      for (int i = 0; i < 8; i++) {
+        if (i >= uAshfoxAreaLightCount) break;
+        vec4 lp = uAshfoxAreaLightPosRadius[i];
+        vec4 lc = uAshfoxAreaLightColorExt[i];
+        if (lc.w <= 0.0) continue; // unshadowed fixture_light
+        float lDist = distance(worldPos, lp.xyz);
+        if (lDist > lp.w) continue;
+        float falloff = clamp(1.0 - lDist / max(lp.w, 0.5), 0.0, 1.0);
+        float lumW = max(ashfoxSlLuma(lc.rgb), 0.05) * falloff * falloff;
+        if (lumW > wA) {
+          topB = topA;
+          wB = wA;
+          topA = i;
+          wA = lumW;
+        } else if (lumW > wB) {
+          topB = i;
+          wB = lumW;
+        }
+      }
+      float visSum = 0.0;
+      float visW = 0.0;
+      if (topA >= 0) {
+        vec4 lp = uAshfoxAreaLightPosRadius[topA];
+        vec4 lc = uAshfoxAreaLightColorExt[topA];
+        visSum += ashfoxTraceAreaShadowDda(worldPos, worldNorm, lp.xyz, lc.w, uAshfoxRayShadowRays, uFramePhase + float(topA) * 3.1) * wA;
+        visW += wA;
+      }
+      if (topB >= 0) {
+        vec4 lp = uAshfoxAreaLightPosRadius[topB];
+        vec4 lc = uAshfoxAreaLightColorExt[topB];
+        visSum += ashfoxTraceAreaShadowDda(worldPos, worldNorm, lp.xyz, lc.w, max(2, uAshfoxRayShadowRays / 2), uFramePhase + float(topB) * 3.1) * wB;
+        visW += wB;
+      }
+      if (visW > 1e-4) {
+        areaShadowVis = visSum / visW;
+      }
+    }
+  }
+#endif
   // Weight pixel SSGI against W1 offscreen voxel GI to prevent double-counting indirect diffuse.
   if (uAshfoxGiReady > 0.5) {
     vec3 voxelIrr = ashfoxSlSampleVoxelGi(viewPos, viewNorm);
@@ -222,7 +316,7 @@ void main() {
     ssgi = max(ssgi - voxelIrr * 0.65, vec3(0.0)) * mix(1.0, residualMask, 0.55) + ssgi * 0.18;
   }
 
-  float contactVis = 1.0 - clamp((contactOcc / dirs) * 1.15, 0.0, 0.75);
+  float contactVis = (1.0 - clamp((contactOcc / dirs) * 1.15, 0.0, 0.75)) * mix(0.28, 1.0, areaShadowVis);
   outScreenLight = vec4(max(ssgi, vec3(0.0)), clamp(contactVis, 0.2, 1.0));
 }
 

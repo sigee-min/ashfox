@@ -19,14 +19,20 @@ import {
   VOXEL_GI_VOL_BYTE_CEILING,
   VoxelGiBrickPool,
   createVoxelGiBrick,
+  createVoxelRayBrick,
   decodeVoxelGiPayload,
+  decodeVoxelRayPayload,
   encodeVoxelGiPayload,
+  encodeVoxelRayPayload,
   exchangeBrickBorders,
+  traceVoxelDdaCpu,
   validateVoxelGiChunkMeta,
   voxelGiCellIndex,
+  voxelRayCellIndex,
 } from '../../../library/sdk/spec/voxelGi';
 import { worldChunkFile } from '../../../library/sdk/spec/worldManifest';
 import { createThreeVoxelGiPass } from '../../../library/sdk/three/core/voxelGi';
+import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
 
 import { assertValidGlb, decodePrimitive, parseGlb, parseGlbJson } from '../support/glb';
 import { assertPineScatter, sha256 } from '../support/worldgltf';
@@ -458,6 +464,121 @@ world odd_extent {
     }
   }
   assert.ok(pass.getVolumeDiagnostics().byteCeiling === VOXEL_GI_VOL_BYTE_CEILING);
+
+  // R3 (#3275): 1 m ARAY export, codec, CPU oracle, residency & WebGL2 DDA parity + sampler <= 16.
+  const rDec = decodeVoxelRayPayload(c0.rayBinBytes, { cx: 0, cz: 0 });
+  assert.equal(c0.meta.rayBrickCount, rDec.bricks.length);
+  assert.equal(c0.rayBinPath, 'chunks/c_0_0.ray.bin');
+  const rBad = [
+    undefined,
+    c0.rayBinBytes!.subarray(0, 8),
+    new Uint8Array(c0.rayBinBytes!.length + 1),
+  ];
+  for (const b of rBad) assert.throws(() => decodeVoxelRayPayload(b, { cx: 0, cz: 0 }));
+  const brickA = createVoxelRayBrick(-1, 0, 0);
+  const putSolid = (
+    br: typeof brickA,
+    lx: number,
+    ly: number,
+    lz: number,
+    r: number,
+    g: number,
+    b: number,
+  ) => {
+    const o = voxelRayCellIndex(lx, ly, lz) * 4;
+    br.albedoOcc.set([r, g, b, 255], o);
+  };
+  putSolid(brickA, 7, 1, 1, 220, 40, 20);
+  const brickB = createVoxelRayBrick(0, 0, 0);
+  putSolid(brickB, 2, 1, 1, 20, 80, 230);
+  const encR = encodeVoxelRayPayload(0, 0, 0, 0, [brickA, brickB]);
+  assert.equal(decodeVoxelRayPayload(encR, { cx: 0, cz: 0 }).bricks.length, 2);
+  const brMap = {
+    getBrick: (bx: number, by: number, bz: number) =>
+      bx === -1 && by === 0 && bz === 0
+        ? brickA
+        : bx === 0 && by === 0 && bz === 0
+          ? brickB
+          : bx === 1 && by === 0 && bz === 0
+            ? ('empty' as const)
+            : ('missing' as const),
+  };
+  const hNeg = traceVoxelDdaCpu(brMap, [-3.5, 1.5, 1.5], [1, 0, 0], 10, 32, 0.02);
+  const hCross = traceVoxelDdaCpu(brMap, [0.25, 1.5, 1.5], [1, 0, 0], 10, 32, 0.02);
+  const hBias = traceVoxelDdaCpu(brMap, [-0.01, 1.5, 1.5], [1, 0, 0], 10, 32, 0.02);
+  assert.deepEqual([hBias.status, hBias.cell], [2, [2, 1, 1]]);
+  const hEmpty = traceVoxelDdaCpu(brMap, [8.5, 1.5, 1.5], [1, 0, 0], 5, 32, 0.02);
+  const hMiss = traceVoxelDdaCpu(brMap, [14.5, 1.5, 1.5], [1, 0, 0], 10, 32, 0.02);
+  assert.deepEqual([hNeg.status, hNeg.cell, hNeg.normal], [2, [-1, 1, 1], [-1, 0, 0]]);
+  assert.deepEqual([hCross.status, hCross.cell, hCross.normal], [2, [2, 1, 1], [-1, 0, 0]]);
+  assert.deepEqual([hEmpty.status, hMiss.status], [1, 0]);
+  const rPass = createThreeVoxelGiPass(Object.assign(Object.create(null), gl), 'high');
+  assert.equal(
+    rPass.commitRayChunk?.('c0', { cx: 0, cz: 0, minBy: 0, maxBy: 0, bricks: [brickB] }, 64, 0, 0),
+    1,
+  );
+  assert.equal(rPass.getRayDiagnostics?.().activeBricks, 1);
+  assert.ok((rPass.getRayDiagnostics?.().emptyBricks ?? 0) > 0);
+  assert.equal(rPass.unloadRayChunk?.('c0'), true);
+  assert.equal(rPass.getRayDiagnostics?.().activeBricks, 0);
+  assert.equal(
+    rPass.commitRayChunk?.('c0', { cx: 0, cz: 0, minBy: 0, maxBy: 0, bricks: [brickB] }, 64, 0, 0),
+    1,
+  );
+  rPass.dispose();
+  assert.equal(
+    rPass.commitRayChunk?.('c0', { cx: 0, cz: 0, minBy: 0, maxBy: 0, bricks: [brickB] }, 64, 0, 0),
+    0,
+  );
+  const ddaGlsl = (await import('node:fs')).readFileSync(
+    'packages/library/sdk/three/adapters/v185/shaders/voxelGi/dda.glsl',
+    'utf8',
+  );
+  const glCheck = await runBrowserModule<
+    { readonly hits: readonly number[][]; readonly glErr: number; readonly waterSamplers: number },
+    { readonly ddaGlsl: string }
+  >(
+    `
+    import * as THREE from 'three';
+    import { createAshfoxWaterMaterial } from './packages/library/sdk/three/adapters/v185';
+    import { VoxelRayGridResidency, createVoxelRayUniforms } from './packages/library/sdk/three/core/voxelGi/rayGrid';
+    import { VOXEL_RAY_TIERS, createVoxelRayBrick, voxelRayCellIndex } from './packages/library/sdk/spec/voxelGi';
+    ${THREE_TEST_PRELUDE}
+    export function run(p: { ddaGlsl: string }) {
+      const r = new THREE.WebGLRenderer({ canvas: document.createElement('canvas'), antialias: false });
+      r.setSize(4, 1, false); failOnShaderError(r); const gl = r.getContext() as WebGL2RenderingContext;
+      const g = new VoxelRayGridResidency('high', VOXEL_RAY_TIERS.high);
+      const a = createVoxelRayBrick(-1, 0, 0), b = createVoxelRayBrick(0, 0, 0);
+      a.albedoOcc.set([255, 0, 0, 255], voxelRayCellIndex(7, 1, 1) * 4);
+      b.albedoOcc.set([0, 0, 255, 255], voxelRayCellIndex(2, 1, 1) * 4);
+      g.commitChunk('cn', { cx: -1, cz: 0, minBy: 0, maxBy: 0, bricks: [a] }, 8, -8, 0);
+      g.commitChunk('cp', { cx: 0, cz: 0, minBy: 0, maxBy: 0, bricks: [b] }, 8, 0, 0);
+      const u = createVoxelRayUniforms(g.indirectionTex, 'high'); g.syncUniforms(u);
+      const mat = new THREE.ShaderMaterial({
+        glslVersion: THREE.GLSL3, uniforms: u as any,
+        vertexShader: 'void main(){gl_Position=vec4(position.xy,0.0,1.0);}',
+        fragmentShader: p.ddaGlsl + ' out vec4 o; void main(){ int x=int(gl_FragCoord.x); vec3 alb,em,n; float d; int st=0; if(x==0) st=ashfoxTraceVoxelDda(vec3(-3.5,1.5,1.5),vec3(1,0,0),10.0,0.02,alb,em,n,d); else if(x==1) st=ashfoxTraceVoxelDda(vec3(-0.01,1.5,1.5),vec3(1,0,0),10.0,0.02,alb,em,n,d); else if(x==2) st=ashfoxTraceVoxelDda(vec3(14.5,1.5,1.5),vec3(1,0,0),10.0,0.02,alb,em,n,d); else { float sv=ashfoxTraceAreaShadowDda(vec3(0.5,1.5,1.5),vec3(1,0,0),vec3(4.5,1.5,1.5),0.3,4,0.0); o=vec4(sv,0.0,0.0,1.0); return; } o=vec4(float(st)/4.0,alb.r,alb.b,clamp(d/16.0,0.0,1.0)); }',
+      });
+      const rt = new THREE.WebGLRenderTarget(4, 1); const sc = new THREE.Scene(); const cam = new THREE.OrthographicCamera(-1,1,1,-1,0,1);
+      sc.add(new THREE.Mesh(new THREE.PlaneGeometry(2,2), mat)); r.setRenderTarget(rt); r.render(sc, cam);
+      const px = new Uint8Array(16); r.readRenderTargetPixels(rt, 0, 0, 4, 1, px);
+      const wm = createAshfoxWaterMaterial(new Set());
+      const ws = new THREE.Scene(); ws.add(new THREE.Mesh(new THREE.PlaneGeometry(4,4), wm)); r.render(ws, cam);
+      const prog = (r.properties.get(wm) as any)?.currentProgram?.program;
+      const stypes = [gl.SAMPLER_2D, gl.SAMPLER_3D, gl.SAMPLER_2D_SHADOW, gl.SAMPLER_CUBE, gl.SAMPLER_2D_ARRAY];
+      let wCount = 0; for (let i=0,n=gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS); i<n; i++){ const inf=gl.getActiveUniform(prog,i); if(inf&&stypes.includes(inf.type)) wCount+=inf.size; }
+      const hits = [0,1,2,3].map((i) => [px[i*4]!, px[i*4+1]!, px[i*4+2]!, px[i*4+3]!]);
+      wm.dispose(); mat.dispose(); rt.dispose(); g.dispose(); const err = gl.getError(); r.dispose();
+      return { hits, glErr: err, waterSamplers: wCount };
+    }`,
+    { ddaGlsl },
+  );
+  assert.equal(glCheck.glErr, 0, 'WebGL2 DDA zero GL errors');
+  assert.ok(glCheck.waterSamplers <= 16, `water samplers=${glCheck.waterSamplers}`);
+  assert.ok(glCheck.hits[0]![0]! > 110 && glCheck.hits[0]![1]! > 200, 'neg brick red hit');
+  assert.ok(glCheck.hits[1]![0]! > 110 && glCheck.hits[1]![2]! > 200, 'cross-chunk blue hit');
+  assert.equal(glCheck.hits[2]![0], 0, 'missing brick status 0');
+  assert.ok(glCheck.hits[3]![0]! < 10, 'solid blocker shadows area emitter');
 };
 
 registerTest(runTests());
