@@ -15,7 +15,10 @@ import { prepareStructureLightBake } from '../../src/compiler/structure/mesh/lig
 import { testStructureCatalog } from '../support/look';
 import { canonicalizeWorldLights, clusterWorldLights } from '../../src/compiler/world/emission';
 import { buildingLightEffects, buildUrbanNightLight } from '../../src/compiler/world/fixtureLights';
-import { isLatticeFixtureRole } from '../../../../packages/library/sdk/spec/lightFixtures';
+import {
+  isLatticeFixtureRole,
+  WORLD_LATTICE_FIXTURE,
+} from '../../../../packages/library/sdk/spec/lightFixtures';
 import { resolvePlacedPropBundle } from '../../src/export/targets/gltf/world/worldScatterBatch';
 import { linearVertexColors } from '../../src/textures/vertexColor';
 import { canonicalizeSeedTriples } from '../../src/export/targets/gltf/world/worldEmission';
@@ -376,3 +379,84 @@ assert.equal(
   loweredLamp,
   'caged lamp preserved',
 );
+assert.equal(
+  resolvePlacedPropBundle({ ...bareProp, latticeFixture: false }, undefined),
+  bareLamp,
+  'non-lamp unchanged',
+);
+const emptySolid = {
+  ...bareCore,
+  positions: [] as number[],
+  normals: [] as number[],
+  uvs: [] as number[],
+  roles: [] as string[],
+  colors: linearVertexColors([], 4),
+  indices: [] as number[],
+};
+const coreOf = (sx: number, sy: number, sz: number) => ({
+  ...bareLamp,
+  solid: emptySolid,
+  emissive: { ...bareCore, positions: [0, 0, 0, sx, 0, 0, sx, sy, sz, 0, sy, sz] },
+});
+const plateAt = (y: number) => ({
+  ...bareLamp,
+  solid: {
+    ...bareLamp.solid,
+    positions: [-0.4, y, -0.4, 0.4, y, -0.4, 0.4, y, 0.4, -0.4, y, 0.4],
+    indices: [0, 1, 2, 0, 2, 3],
+  },
+});
+for (const [name, src, lower, span] of [
+  ['cap', plateAt(3.25), true, [0.5, 0.5, 0.5]],
+  ['base', plateAt(2.75), true, [0.5, 0.5, 0.5]],
+  ['thinX', coreOf(0.1, 1, 1), true, [0.1, 1, 1]],
+  ['thinZ', coreOf(1, 1, 0.1), true, [1, 1, 0.1]],
+  ['shortY', coreOf(1, 0.05, 1), true, [1, 0.05, 1]],
+  ['degen', coreOf(0, 1, 1), false, [0, 1, 1]],
+  ['existing', { ...loweredLamp }, false, [0.5, 0.5, 0.5]],
+] as const) {
+  const out = resolvePlacedPropBundle({ ...bareProp, bundle: src }, undefined);
+  if (!lower) {
+    assert.equal(out, src, name);
+    continue;
+  }
+  assert.notEqual(out, src, `${name} lowered`);
+  assert.equal(
+    resolvePlacedPropBundle({ ...bareProp, bundle: { ...out } }, undefined).solid,
+    out.solid,
+    `${name} idempotent`,
+  );
+  const { positions: P, normals: N, indices: I } = out.solid;
+  const n0 = src.solid.positions.length,
+    i0 = src.solid.indices.length;
+  const box = (b: number) =>
+    [0, 1, 2].map((a) => {
+      const vs = Array.from({ length: 24 }, (_, k) => P[n0 + b * 72 + k * 3 + a]!);
+      return [Math.min(...vs), Math.max(...vs)] as const;
+    });
+  const boxes = Array.from({ length: 12 }, (_, b) => box(b));
+  for (const r of boxes)
+    assert.ok(r[0]![1] > r[0]![0] && r[1]![1] > r[1]![0] && r[2]![1] > r[2]![0], name);
+  for (const a of [0, 1, 2] as const) {
+    const t = a === 1 ? boxes[4]![1]![1] - boxes[4]![1]![0] : boxes[0]![a]![1] - boxes[0]![a]![0];
+    assert.ok(
+      (span[a] - 2 * t) / span[a] >= WORLD_LATTICE_FIXTURE.minApertureRatio - 1e-9,
+      `${name} ap${a}`,
+    );
+    const ev = out.emissive!.positions.filter((_, k) => k % 3 === a);
+    const ov = Array.from({ length: 288 }, (_, k) => P[n0 + k * 3 + a]!);
+    assert.ok(
+      Math.min(...ev) > Math.min(...ov) + t && Math.max(...ev) < Math.max(...ov) - t,
+      `${name} in${a}`,
+    );
+  }
+  for (let i = i0; i < I.length; i += 3) {
+    const [p, q, r] = [I[i]! * 3, I[i + 1]! * 3, I[i + 2]! * 3];
+    const d = (k: number, o: number) => P[k + o]! - P[p + o]!;
+    const dot =
+      (d(q, 1) * d(r, 2) - d(q, 2) * d(r, 1)) * N[p]! +
+      (d(q, 2) * d(r, 0) - d(q, 0) * d(r, 2)) * N[p + 1]! +
+      (d(q, 0) * d(r, 1) - d(q, 1) * d(r, 0)) * N[p + 2]!;
+    assert.ok(dot > 0, `${name} winding`);
+  }
+}
