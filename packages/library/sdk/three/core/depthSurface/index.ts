@@ -817,8 +817,8 @@ function selectScenePomDepthVariants(
     mats: [],
   };
 
-  scene.traverse((obj) => {
-    if (!obj.visible || !(obj instanceof THREE.Mesh) || !obj.layers.test(camera.layers)) return;
+  scene.traverseVisible((obj) => {
+    if (!(obj instanceof THREE.Mesh) || !obj.layers.test(camera.layers)) return;
     const raw = obj.material;
     if (Array.isArray(raw)) return;
     const pair = getOrCreatePomDepthPair(raw);
@@ -925,8 +925,8 @@ function selectScenePomDepthVariants(
       }
     }
   }
-  scene.traverse((obj) => {
-    if (!obj.visible || !(obj instanceof THREE.Mesh)) return;
+  scene.traverseVisible((obj) => {
+    if (!(obj instanceof THREE.Mesh) || !obj.layers.test(camera.layers)) return;
     const raw = obj.material;
     const mat = Array.isArray(raw) ? raw[0] : raw;
     if (!mat) return;
@@ -960,6 +960,7 @@ function releaseDepthProxies(dropPool: boolean): void {
     const proxy = depthProxyPool[i]!;
     proxy.geometry = idleProxyGeo;
     proxy.material = idleProxyMat;
+    proxy.layers.mask = 1;
   }
   if (dropPool) depthProxyPool.length = 0;
 }
@@ -1005,8 +1006,8 @@ function renderDecoupledNearScene(
   }
 
   // Pass 1: shade ONLY near tiles with midMat (zero gl_FragDepth -> early-Z/HSR ON).
-  scene.traverse((obj) => {
-    if (!obj.visible || obj instanceof THREE.Light) return;
+  scene.traverseVisible((obj) => {
+    if (obj instanceof THREE.Light) return;
     if (
       (obj instanceof THREE.Mesh ||
         obj instanceof THREE.Line ||
@@ -1050,6 +1051,7 @@ function renderDecoupledNearScene(
       proxy.geometry = d.mesh.geometry;
       proxy.material = d.pair.depthOnlyMat!;
     }
+    proxy.layers.mask = d.mesh.layers.mask;
     proxy.matrixWorld.copy(d.mesh.matrixWorld);
     proxy.matrix.copy(d.mesh.matrixWorld);
     depthOnlyScene.add(proxy);
