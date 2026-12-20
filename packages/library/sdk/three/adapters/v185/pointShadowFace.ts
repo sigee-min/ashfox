@@ -27,12 +27,103 @@ const POINT_FACE_UPS = [
 const POINT_FACE_TARGET = new THREE.Vector3();
 
 interface PooledCubePair {
+  readonly owner: THREE.WebGLRenderer;
+  readonly gen: number;
   readonly composite: THREE.WebGLCubeRenderTarget;
   readonly staticCube: THREE.WebGLCubeRenderTarget;
   readonly size: number;
   readonly compare: boolean;
   readonly reversed: boolean;
 }
+
+interface RendererContextSlot {
+  readonly canvas: EventTarget | null;
+  gen: number;
+  readonly onLost: () => void;
+  readonly onRestored: () => void;
+}
+
+const isGlContextLost = (renderer: THREE.WebGLRenderer): boolean => {
+  const gl = typeof renderer.getContext === 'function' ? renderer.getContext() : null;
+  return Boolean(gl && typeof gl.isContextLost === 'function' && gl.isContextLost());
+};
+
+const canvasOf = (renderer: THREE.WebGLRenderer): EventTarget | null => {
+  const dom = (renderer as { domElement?: unknown }).domElement;
+  return dom && typeof (dom as EventTarget).addEventListener === 'function'
+    ? (dom as EventTarget)
+    : null;
+};
+
+const detachAllRendererSlots = (contexts: Map<THREE.WebGLRenderer, RendererContextSlot>): void => {
+  for (const slot of contexts.values()) detachRendererSlot(slot);
+  contexts.clear();
+};
+
+const activeBlitGl = (renderer: THREE.WebGLRenderer): WebGL2RenderingContext | null => {
+  const gl =
+    typeof renderer.getContext === 'function'
+      ? (renderer.getContext() as WebGL2RenderingContext | null)
+      : null;
+  if (!gl || gl.isContextLost?.() || typeof gl.blitFramebuffer !== 'function') return null;
+  return gl;
+};
+
+const detachRendererSlot = (slot: RendererContextSlot): void => {
+  slot.canvas?.removeEventListener('webglcontextlost', slot.onLost);
+  slot.canvas?.removeEventListener('webglcontextrestored', slot.onRestored);
+};
+
+const releaseOwnerCubesFrom = (
+  pool: Map<THREE.PointLight, PooledCubePair>,
+  owner: THREE.WebGLRenderer,
+  releaseCube: (light: THREE.PointLight) => void,
+): void => {
+  for (const [light, entry] of [...pool]) {
+    if (entry.owner === owner) releaseCube(light);
+  }
+};
+
+const trackRendererContext = (
+  contexts: Map<THREE.WebGLRenderer, RendererContextSlot>,
+  pool: Map<THREE.PointLight, PooledCubePair>,
+  releaseCube: (light: THREE.PointLight) => void,
+  renderer: THREE.WebGLRenderer,
+): number => {
+  const canvas = canvasOf(renderer);
+  let slot = contexts.get(renderer);
+  if (slot && slot.canvas !== canvas) {
+    detachRendererSlot(slot);
+    slot = undefined;
+  }
+  if (!slot) {
+    const reset = (): void => {
+      next.gen += 1;
+      releaseOwnerCubesFrom(pool, renderer, releaseCube);
+    };
+    const next: RendererContextSlot = { canvas, gen: 0, onLost: reset, onRestored: reset };
+    canvas?.addEventListener('webglcontextlost', next.onLost);
+    canvas?.addEventListener('webglcontextrestored', next.onRestored);
+    contexts.set(renderer, next);
+    slot = next;
+  }
+  return slot.gen;
+};
+
+const isCubeReusable = (
+  existing: PooledCubePair | undefined,
+  renderer: THREE.WebGLRenderer,
+  gen: number,
+  cfg: { readonly size: number; readonly compare: boolean; readonly reversed: boolean },
+): existing is PooledCubePair =>
+  Boolean(
+    existing &&
+    existing.owner === renderer &&
+    existing.gen === gen &&
+    existing.size === cfg.size &&
+    existing.compare === cfg.compare &&
+    existing.reversed === cfg.reversed,
+  );
 
 interface CubeFboProps {
   readonly get?: (target: object) => { __webglFramebuffer?: unknown } | undefined;
@@ -100,6 +191,7 @@ function resolveCubeConfig(renderer: THREE.WebGLRenderer, light: THREE.PointLigh
 
 function allocatePointCubes(
   renderer: THREE.WebGLRenderer,
+  gen: number,
   light: THREE.PointLight,
   cfg: { readonly size: number; readonly compare: boolean; readonly reversed: boolean },
 ): PooledCubePair {
@@ -126,7 +218,7 @@ function allocatePointCubes(
     throw err;
   }
   light.shadow.map = composite;
-  return { composite, staticCube, ...cfg };
+  return { owner: renderer, gen, composite, staticCube, ...cfg };
 }
 
 function configurePointFaceCamera(
@@ -218,6 +310,7 @@ export function createPointShadowRenderer(): ThreePointShadowRenderer {
   >();
   const hidden = new THREE.MeshDistanceMaterial({ visible: false });
   const pool = new Map<THREE.PointLight, PooledCubePair>();
+  const contexts = new Map<THREE.WebGLRenderer, RendererContextSlot>();
   const restoreScratch: (() => void)[] = [];
   function depthFor(source: THREE.Material): THREE.MeshDistanceMaterial {
     let entry = variants.get(source);
@@ -320,21 +413,20 @@ export function createPointShadowRenderer(): ThreePointShadowRenderer {
 
   return {
     prepareCube(renderer, light) {
+      if (isGlContextLost(renderer)) return;
+      const gen = trackRendererContext(contexts, pool, releaseCube, renderer);
       const cfg = resolveCubeConfig(renderer, light);
       const existing = pool.get(light);
-      if (
-        existing &&
-        existing.size === cfg.size &&
-        existing.compare === cfg.compare &&
-        existing.reversed === cfg.reversed
-      ) {
+      if (isCubeReusable(existing, renderer, gen, cfg)) {
         // Reuse pooled targets across reassignments; clear stale composite faces only.
         withRenderState(renderer, () => clearCompositeFaces(renderer, existing.composite));
         light.shadow.map = existing.composite;
         return;
       }
       if (existing) releaseCube(light);
-      withRenderState(renderer, () => pool.set(light, allocatePointCubes(renderer, light, cfg)));
+      withRenderState(renderer, () =>
+        pool.set(light, allocatePointCubes(renderer, gen, light, cfg)),
+      );
     },
     releaseCube,
     renderStaticFace(renderer, light, face, casters, view) {
@@ -347,13 +439,10 @@ export function createPointShadowRenderer(): ThreePointShadowRenderer {
       const map = light.shadow.map;
       if (!entry || !(map instanceof THREE.WebGLCubeRenderTarget)) return false;
       const staticCube = entry.staticCube;
-      const gl =
-        typeof renderer.getContext === 'function'
-          ? (renderer.getContext() as WebGL2RenderingContext | null)
-          : null;
+      const gl = activeBlitGl(renderer);
       const props = (renderer as THREE.WebGLRenderer & { readonly properties?: CubeFboProps })
         .properties;
-      if (!gl || typeof gl.blitFramebuffer !== 'function' || !props?.get) return false;
+      if (!gl || !props?.get) return false;
       const srcFbo = cubeFaceFramebuffer(
         (props.get(staticCube) as { __webglFramebuffer?: unknown } | undefined)?.__webglFramebuffer,
         face,
@@ -386,6 +475,7 @@ export function createPointShadowRenderer(): ThreePointShadowRenderer {
       renderIntoCube(renderer, light, map, face, casters, view, clearFirst);
     },
     dispose() {
+      detachAllRendererSlots(contexts);
       for (const entry of pool.values()) {
         entry.staticCube.dispose();
         entry.composite.dispose();
