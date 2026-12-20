@@ -272,6 +272,7 @@ export class AshfoxPostGraph {
     cu.uSceneColorTex!.value = this.pipe.targets.scene!.texture;
     cu.uEmissiveTex!.value = this.pipe.emptyEmissiveTex;
     cu.uExposureMul!.value = Math.pow(2, ev);
+    cu.uVignetteStrength!.value = 0;
     cu.uUseGtao!.value =
       cu.uUseSsr!.value =
       cu.uUseBloom!.value =
