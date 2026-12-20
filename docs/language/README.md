@@ -682,15 +682,15 @@ Species leaf cluster maps
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `seed` | `{"kind":"number","unit":"none","min":0,"max":2147483647,"integer":true}` | false | — | Repeatable pattern seed. |
+| `seed` | `{"kind":"number","unit":"none","min":0,"max":2147483647,"integer":true}` | false | — | Repeatable pattern seed (procedural). |
 | `shape` | `{"kind":"enum","values":["lobed","ovate","needle","frond","lanceolate","blossom","palmate","cordate","scale","bipinnate","fan","vine"]}` | false | — | Botanical cluster silhouette. |
 | `accent` | `{"kind":"enum","values":["none","berry","snow"]}` | true | `"none"` | Optional cluster accent. |
 | `accent_ramp` | `{"kind":"list","of":{"kind":"color"},"maxItems":4}` | true | `[]` | Optional accent colours. |
 | `twig_color` | `{"kind":"color"}` | true | — | Optional interior shoot and petiole colour. |
 | `density` | `{"kind":"number","unit":"none","min":0.3,"max":1,"integer":false}` | true | `0.72` | Target interior foliage coverage. |
 | `leaf_scale` | `{"kind":"number","unit":"none","min":0.4,"max":2,"integer":false}` | true | `1` | Relative leaf blade size. |
-| `ramp` | `{"kind":"list","of":{"kind":"color"},"maxItems":16}` | false | — | Shadow to highlight colours. |
-| `roughness` | `{"kind":"record","schema":"texture_roughness"}` | false | — | Roughness parameters. |
+| `ramp` | `{"kind":"list","of":{"kind":"color"},"maxItems":16}` | false | — | Shadow to highlight colours (procedural). |
+| `roughness` | `{"kind":"record","schema":"texture_roughness"}` | false | — | Roughness parameters (procedural). |
 | `relief` | `{"kind":"number","unit":"none","min":0.0001,"max":0.05,"integer":false}` | true | `0.02` | Relief in metres. |
 | `metallic` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | true | `0` | Metal fraction. |
 | `translucency` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | false | — | Transmitted light fraction. |
@@ -1123,11 +1123,13 @@ Seamless maps
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
+| `source` | `{"kind":"enum","values":["procedural","pbr_maps"]}` | true | `"procedural"` | Texture source: procedural recipe or project-relative PNG PBR map set. |
 | `size` | `{"kind":"number","unit":"texel","min":1,"max":512,"integer":true}` | false | — | Reference edge length. |
-| `seed` | `{"kind":"number","unit":"none","min":0,"max":2147483647,"integer":true}` | false | — | Repeatable pattern seed. |
-| `ramp` | `{"kind":"list","of":{"kind":"color"},"maxItems":16}` | false | — | Shadow to highlight colours. |
-| `layers` | `{"kind":"list","of":{"kind":"record","schema":"texture_layer"},"maxItems":16}` | false | — | Weighted height operations. |
-| `roughness` | `{"kind":"record","schema":"texture_roughness"}` | false | — | Roughness parameters. |
+| `seed` | `{"kind":"number","unit":"none","min":0,"max":2147483647,"integer":true}` | false | — | Repeatable pattern seed (procedural). |
+| `ramp` | `{"kind":"list","of":{"kind":"color"},"maxItems":16}` | false | — | Shadow to highlight colours (procedural). |
+| `layers` | `{"kind":"list","of":{"kind":"record","schema":"texture_layer"},"maxItems":16}` | false | — | Weighted height operations (procedural). |
+| `roughness` | `{"kind":"record","schema":"texture_roughness"}` | false | — | Roughness parameters (procedural). |
+| `maps` | `{"kind":"record","schema":"texture_pbr_maps"}` | true | — | Project-relative PBR PNG maps (source = pbr_maps). |
 | `contrast` | `{"kind":"number","unit":"none","min":0.1,"max":8,"integer":false}` | true | `1` | Height contrast around the midpoint. |
 | `relief` | `{"kind":"number","unit":"none","min":0.0001,"max":0.05,"integer":false}` | true | `0.02` | Relief in metres. |
 | `metallic` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | true | `0` | Metal fraction. |
@@ -1210,6 +1212,17 @@ Height operation
 | `bevel` | `{"kind":"number","unit":"none","min":0.01,"max":0.3,"integer":false}` | true | — | Chamfer width fraction per masonry block. |
 | `fracture_density` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | true | — | Branching crack density in [0, 1]. |
 | `nails` | `{"kind":"bool"}` | true | — | Seat recessed nail heads along plank butt ends. |
+
+### `texture_pbr_maps`
+
+Project-relative PNG PBR map set.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `albedo` | `{"kind":"string"}` | false | — | Project-relative sRGB albedo PNG path. |
+| `normal` | `{"kind":"string"}` | false | — | Project-relative linear +Y tangent-space normal PNG path. |
+| `height` | `{"kind":"string"}` | false | — | Project-relative linear height PNG path. |
+| `orm` | `{"kind":"string"}` | false | — | Project-relative linear ORM (occlusion, roughness, metallic) PNG path. |
 
 ### `texture_roughness`
 
