@@ -323,6 +323,31 @@ export async function run() {
   const rKeys = keyCoords(rCtrl, 64);
   const giCapRes = { cNoRetry, cRec1, cRec2, rFull, rAfter: [rPass.activeBrickCount(), rCtrl.giUniforms.uAshfoxGiOrigin.value.w, rKeys.includes(64), rKeys.includes(0)] };
   rCtrl.dispose(); rPass.dispose();
+  const [mPass, mCtrl] = [createThreeVoxelGiPass(renderer, 'balanced'), createPhase2FrameController({ root: giScene, renderer, tier: 'balanced' })];
+  const [mOp, mTr, mSky, mAlb, mShR, mShG, mShB] = [new Float32Array(1000).fill(0.25), new Float32Array(1000).fill(0.5), new Float32Array(1000).fill(0.8), new Float32Array(3000), new Float32Array(4000), new Float32Array(4000), new Float32Array(4000)];
+  [mShR[555 * 4], mShG[555 * 4], mShB[555 * 4]] = [0.5, 0.25, 0.125];
+  const mRt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+  const mMat = new THREE.ShaderMaterial({ uniforms: { uT: { value: null }, uP: { value: new THREE.Vector2() } }, vertexShader: 'void main(){gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: 'uniform sampler2D uT; uniform vec2 uP; void main(){gl_FragColor=texelFetch(uT,ivec2(uP),0);}', depthTest: false, depthWrite: false });
+  const mQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mMat), mQSc = new THREE.Scene().add(mQuad), mOrtho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), mBuf = new Uint16Array(4);
+  const mTap = (tex: THREE.Texture, tx: number, ty: number) => { mMat.uniforms.uT!.value = tex; mMat.uniforms.uP!.value.set(tx, ty); const prev = renderer.getRenderTarget(); renderer.setRenderTarget(mRt); origRender(mQSc, mOrtho); renderer.readRenderTargetPixels(mRt, 0, 0, 1, 1, mBuf); renderer.setRenderTarget(prev); return [...mBuf].map((v) => Number(THREE.DataUtils.fromHalfFloat(v).toFixed(4))); };
+  const mPack = (cx: number, px: number) => mTap(mCtrl.giUniforms.uAshfoxGiPacked.value!, ...mCtrl.resolveGiAtlasTexel(mPass.getBrickSlot(cx, 0, 0)!, px, 5, 5));
+  const mSh = (cx: number, px: number) => { const [tx, ty] = mCtrl.resolveGiAtlasTexel(mPass.getBrickSlot(cx, 0, 0)!, px, 5, 5), t = mPass.getTextures(); return [mTap(t.shR, tx, ty)[0]!, mTap(t.shG, tx, ty)[0]!, mTap(t.shB, tx, ty)[0]!]; };
+  const mLitSc = new THREE.Scene(), mLitMesh = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.MeshStandardMaterial({ color: 0x808080, roughness: 1, metalness: 0 }));
+  mLitSc.add(mLitMesh, new THREE.DirectionalLight(0xffffff, 0.5).translateZ(5));
+  const mCommit = (cx: number, ex: boolean) => { const buf = encodeVoxelGiPayload(cx, 0, [{ cx, cy: 0, cz: 0, cellScaleM: 1, boundsMin: [cx * 8, 0, 0], boundsMax: [cx * 8 + 8, 8, 8], valid: true, staticBounceExcluded: ex, opacity: mOp, transmittance: mTr, skyVisibility: mSky, albedo: mAlb, shR: mShR, shG: mShG, shB: mShB }]); mCtrl.onChunkCommit({ ...mkChunk(cx, giScene), giBinPath: worldChunkFile(cx, 0, 'gi'), readBytes: async () => buf }); return buf; };
+  const mLit = (cx: number, rdy: number) => { mLitMesh.position.set(cx * 8 + 4.5, 4.5, 4.5); cam.position.set(cx * 8 + 4.5, 4.5, 8); cam.lookAt(cx * 8 + 4.5, 4.5, 4.5); cam.updateMatrixWorld(true); const p = mCtrl.giUniforms.uAshfoxGiReady.value; mCtrl.giUniforms.uAshfoxGiReady.value = rdy; renderer.setRenderTarget(null); origRender(mLitSc, cam); mCtrl.giUniforms.uAshfoxGiReady.value = p; return mRead(16, 12); };
+  const mDec = async (cx: number, ex: boolean) => { const buf = mCommit(cx, ex); return ((await mPass.decodeChunk({ ...mkChunk(cx, giScene), giBinPath: worldChunkFile(cx, 0, 'gi'), readBytes: async () => buf })) as { bricks: { staticBounceExcluded: boolean }[] }).bricks[0]!.staticBounceExcluded; };
+  mCtrl.registerVoxelGi(mPass);
+  const d0 = await mDec(0, true); await mCtrl.whenGiSettled(mLitSc);
+  const [cP, nP, cS, nS, lD, lT] = [mPack(0, 5), mPack(0, 4), mSh(0, 5), mSh(0, 4), mLit(0, 0), mLit(0, 1)];
+  const mW = [renderer.info.memory.textures, renderer.info.memory.geometries, renderer.info.programs?.length ?? 0];
+  const d1 = await mDec(1, false); await mCtrl.whenGiSettled(mLitSc);
+  const mMix = [mPass.getBrickSlot(0, 0, 0)!, mPass.getBrickSlot(1, 0, 0)!, mPack(0, 5), mPack(1, 5), mPack(1, 4), mSh(1, 5), mSh(1, 4), mLit(1, 1)];
+  mCtrl.onChunkUnload('0_0'); mCtrl.onChunkUnload('1_0'); await mCtrl.whenGiSettled(mLitSc);
+  mCommit(2, true); mCommit(3, false); await mCtrl.whenGiSettled(mLitSc);
+  const giMaskRes = [[d0, d1], [cP, nP, cS, nS, lD, lT], mMix, [mPass.getBrickSlot(2, 0, 0)!, mPass.getBrickSlot(3, 0, 0)!, mPack(2, 5), mPack(3, 5)], [renderer.info.memory.textures - mW[0]!, renderer.info.memory.geometries - mW[1]!, (renderer.info.programs?.length ?? 0) - mW[2]!]];
+  cam.position.set(0, 1, 4); cam.lookAt(0, 0, 0); cam.updateMatrixWorld(true);
+  mRt.dispose(); mMat.dispose(); mQuad.geometry.dispose(); mLitMesh.geometry.dispose(); (mLitMesh.material as THREE.Material).dispose(); mCtrl.dispose(); mPass.dispose();
   const vgPass = createThreeVoxelGiPass(renderer, 'high');
   const vgCube = new THREE.WebGLCubeRenderTarget(4, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.NearestFilter, depthBuffer: false });
   const vgMesh = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.MeshBasicMaterial({ color: 0x00ff00, toneMapped: false }));
@@ -414,7 +439,7 @@ export async function run() {
     dsBindCalls,
     dsUnbindCalls,
   ];
-  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, cont, cThrow, cReuse, giRes, giCapRes, vgRes, rsRes: { rsErr, rsRet, rsInner: [...rsInner.slice(0, 6), rsInner[6] === null], rsOut: [rsOut[0] === vgCube, ...rsOut.slice(1)] }, gbRes, velRes };
+  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, cont, cThrow, cReuse, giRes, giCapRes, giMaskRes, vgRes, rsRes: { rsErr, rsRet, rsInner: [...rsInner.slice(0, 6), rsInner[6] === null], rsOut: [rsOut[0] === vgCube, ...rsOut.slice(1)] }, gbRes, velRes };
 }
 `;
 
@@ -477,6 +502,7 @@ const runSkyWebgl = async (): Promise<void> => {
       rFull: [number, number, boolean];
       rAfter: [number, number, boolean, boolean];
     };
+    giMaskRes: [boolean[], number[][], (number | number[])[], (number | number[])[], number[]];
     vgRes: [boolean[], string, number, boolean, number[], number[]][];
     rsRes: { rsErr: string; rsRet: number; rsInner: unknown[]; rsOut: unknown[] };
     gbRes: unknown[][];
@@ -607,6 +633,28 @@ const runSkyWebgl = async (): Promise<void> => {
       rAfter: [64, 64, true, false],
     },
     'resident GI bricks recover deterministically after atlas frees capacity',
+  );
+  const [gmDec, [cP, nP, cS, nS, lD, lT], gmM, gmR, gmAlloc] = r.giMaskRes;
+  const near = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]!) <= 2e-3);
+  const exp = (sh: number[]) => [...sh.map((v) => v * 0.88622693), 0.6];
+  const zeroA = [0, 0, 0, 0.6];
+  assert.deepEqual(
+    [gmDec, gmAlloc, gmM[7]],
+    [[true, false], [0, 0, 0], lD],
+    'giMask dec/alloc/lit',
+  );
+  assert.ok(near(cP!, exp(cS!)) && near(nP!, exp(nS!)) && nP![0]! > 0 && lT![0]! > lD![0]!);
+  assert.ok(
+    near(gmM[2] as number[], cP!) &&
+      near(gmM[3] as number[], zeroA) &&
+      near(gmM[4] as number[], zeroA),
+  );
+  assert.ok(near(gmM[5] as number[], cS!) && near(gmM[6] as number[], nS!));
+  assert.ok(
+    gmR[0] === gmM[1] &&
+      gmR[1] === gmM[0] &&
+      near(gmR[2] as number[], cP!) &&
+      near(gmR[3] as number[], zeroA),
   );
   assert.deepEqual(
     r.vgRes,

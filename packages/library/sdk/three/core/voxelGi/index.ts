@@ -131,6 +131,9 @@ interface ThreeVoxelGiPass extends Phase2VoxelGiProducer {
   readonly warmup: () => void;
 }
 
+const brickGiMaskByte = (brick: Phase2VoxelGiBrick): number =>
+  brick.staticBounceExcluded === false ? 0 : 255;
+
 const isFiniteBuf = (arr: Float32Array): boolean => {
   for (let i = 0; i < arr.length; i += 1) {
     if (!Number.isFinite(arr[i]!)) return false;
@@ -344,7 +347,7 @@ export const createThreeVoxelGiPass = (
             patchGeom[pIdx + 2] = Math.round(
               Math.min(1, Math.max(0, brick.skyVisibility[cIdx]!)) * 255,
             );
-            patchGeom[pIdx + 3] = 255;
+            patchGeom[pIdx + 3] = brickGiMaskByte(brick);
             patchAlb[pIdx] = Math.round(Math.min(1, Math.max(0, brick.albedo[cIdx * 3]!)) * 255);
             patchAlb[pIdx + 1] = Math.round(
               Math.min(1, Math.max(0, brick.albedo[cIdx * 3 + 1]!)) * 255,
