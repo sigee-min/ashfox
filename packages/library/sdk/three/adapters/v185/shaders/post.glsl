@@ -1204,13 +1204,17 @@ out vec4 outColor;
 
 void main() {
   vec4 em = texture(uEmissiveTex, vUv);
-  vec3 emBloom = ashfoxPostBloomThreshold(em.rgb * em.a, uThreshold, uKnee);
+  // Emissive buffer isolates authored lamps/cores, so warm lantern halos glow cleanly with zero sky milkiness.
+  vec3 emBloom = ashfoxPostBloomThreshold(em.rgb * em.a, uThreshold, uKnee) * 2.25;
   vec3 sceneRgb = max(texture(uSceneColorTex, vUv).rgb, vec3(0.0));
-  vec3 sceneBloom = ashfoxPostBloomThreshold(sceneRgb, uSceneThreshold, uSceneKnee) * 0.65;
+  // Strict scene HDR threshold keeps sunlit sky/brick crisp while letting solar peaks & wet glints bloom.
+  vec3 sceneBloom = ashfoxPostBloomThreshold(sceneRgb, max(uSceneThreshold, 1.15), uSceneKnee) * 0.65;
   vec3 bloom = emBloom + sceneBloom;
-  bloom *= ashfoxPostKarisWeight(bloom) * 1.85;
+  // Gentle firefly damper preserves true HDR peak hierarchy (no 1/(1+luma) flattening of lamps/sun).
+  float bLum = ashfoxPostLuma(bloom);
+  bloom *= 1.0 / (1.0 + bLum * 0.05);
   float peak = max(bloom.r, max(bloom.g, bloom.b));
-  if (peak > 8.0) bloom *= 8.0 / peak;
+  if (peak > 14.0) bloom *= 14.0 / peak;
   outColor = vec4(bloom, 1.0);
 }
 
@@ -1253,7 +1257,9 @@ void main() {
   s += texture(uSourceTex, clamp(vUv + vec2(0.0, -o.y * 2.0), vec2(0.0), vec2(1.0))).rgb;
   s += texture(uSourceTex, clamp(vUv + vec2(-o.x, -o.y), vec2(0.0), vec2(1.0))).rgb * 2.0;
   vec3 base = texture(uBaseTex, vUv).rgb;
-  outColor = vec4(mix(base, s * (1.0 / 12.0), clamp(uBlendWeight, 0.0, 1.0)) * 1.18, 1.0);
+  // Energy-balanced additive Dual-Kawase tent reconstruction preserves small lantern cores & smooth wide halos.
+  float w = clamp(uBlendWeight, 0.0, 1.0);
+  outColor = vec4(base * (1.0 - 0.18 * w) + s * (1.0 / 12.0) * (0.78 * w), 1.0);
 }
 
 // @section lumaInitFrag
@@ -1283,9 +1289,9 @@ void main() {
         if (uUseShafts != 0) {
           lin += max(texture(uShaftTex, suv).rgb, vec3(0.0)) * uShaftIntensity;
         }
-        // Down-weight isolated HDR lamp glare spikes so camera cuts across lanterns meter steadily.
+        // Down-weight isolated HDR glare spikes so camera cuts across lanterns meter steadily.
         float lumPeak = ashfoxPostLuma(max(lin, vec3(0.0)));
-        float spikeWeight = w / (1.0 + max(0.0, lumPeak - 2.0) * 0.35);
+        float spikeWeight = w / (1.0 + max(0.0, lumPeak - 3.0) * 0.25);
         sumLog += ashfoxPostLogLum(lin, uMinLum, uMaxLum) * spikeWeight;
         sumW += spikeWeight;
       }
@@ -1583,55 +1589,52 @@ void main() {
       uShaftIntensity
     );
   }
+  // Single filmic AgX tone transform: anchored blacks, neutral-cool shadows, crisp midtones,
+  // smooth incandescent highlight rolloff preserving warm lamp and solar hue without duplicate curves.
   float expMul = uUseAutoExposure != 0
     ? texelFetch(uExposureTex, ivec2(0, 0), 0).b
     : uExposureMul;
-  // Preserve scene-derived hue across AgX highlight rolloff for bright emissives (lanterns stay
-  // warm amber/gold, cyan stays cyan) and gently lift non-zero deep shadow detail above AgX's toe.
-  vec3 rawShaped = raw;
-  float rawLum = ashfoxPostLuma(max(rawShaped, vec3(0.0)));
-  if (rawLum > 0.00005 && rawLum < 0.032) {
-    float toeLift = (1.0 - smoothstep(0.0, 0.032, rawLum)) * 2.15;
-    rawShaped *= 1.0 + toeLift;
+  vec3 emOut = max(em.rgb, vec3(0.0)) * em.a;
+  vec3 bloomC = max(bloom, vec3(0.0));
+  float bloomPeak = max(bloomC.r, max(bloomC.g, bloomC.b));
+  if (bloomPeak > 0.002) {
+    // Preserve warm amber/gold lantern halo chroma instead of desaturating to pale peach.
+    bloomC = pow(max(bloomC / bloomPeak, vec3(0.0001)), vec3(1.18)) * bloomPeak;
   }
-  float rawPeak = max(rawShaped.r, max(rawShaped.g, rawShaped.b));
-  vec3 emOut = em.rgb * em.a;
-  if (em.a > 0.5 && rawPeak > 0.25) {
-    vec3 rawCh = max(rawShaped / rawPeak, vec3(0.0001));
-    vec3 satCh = pow(rawCh, vec3(1.22));
-    float softPeak = rawPeak > 1.6 ? 1.6 + (rawPeak - 1.6) * 0.3 : rawPeak;
-    rawShaped = mix(rawShaped, satCh * min(softPeak, 3.2), smoothstep(0.25, 1.0, rawPeak));
-    emOut = satCh * min(softPeak, 2.0) * em.a;
-  }
-  // Continuous multi-octave Dual-Kawase bloom carries both emissive lantern chroma and bright
-  // HDR sky/sun/speculars cleanly (no discrete dot/X glare taps).
-  vec3 emBloom = bloom;
-  float emPeak = max(emBloom.r, max(emBloom.g, emBloom.b));
-  if (emPeak > 0.001) {
-    vec3 bCh = pow(max(emBloom / emPeak, vec3(0.0001)), vec3(1.16));
-    emBloom = bCh * emPeak * 1.55;
-  }
-  vec3 lin = ashfoxPostComposite(
-    rawShaped,
-    emOut,
-    ao,
-    ssr.rgb,
-    ssr.a,
-    emBloom,
-    expMul,
-    uBloomIntensity,
-    uIndirectShare,
-    uUseAgx
-  );
-  // Single filmic shadow curve & gentle optical vignette (applied once after composite/AgX).
+  vec3 lit = ashfoxPostApplyGtao(raw, emOut, ao, uIndirectShare);
+  lit = mix(lit, max(ssr.rgb, vec3(0.0)), clamp(ssr.a, 0.0, 0.85));
+  lit += bloomC * max(uBloomIntensity, 0.0);
+  vec3 lin;
   if (uUseAgx != 0) {
-    float outLum = ashfoxPostLuma(lin);
-    // Preserve readable cool-slate shadow masonry while keeping deep blacks anchored.
-    float shadowToe = smoothstep(0.0, 0.14, outLum);
-    vec3 film = mix(lin * 0.96, pow(max(lin, vec3(0.0)), vec3(0.97)), shadowToe * 0.35);
+    vec3 exposed = max(lit * expMul, vec3(0.0));
+    vec3 c = log2(max(ashfoxPostAgxInset(exposed), vec3(1e-10)));
+    c = clamp((c - vec3(-12.47393)) / (4.026069 - (-12.47393)), vec3(0.0), vec3(1.0));
+    c = ashfoxPostAgxOutset(ashfoxPostAgxContrast(c));
+    c = clamp(pow(max(c, vec3(0.0)), vec3(1.92)), vec3(0.0), vec3(1.0));
+    // Single filmic look curve: deep anchored blacks, cool shadow separation, radiant golden highlights,
+    // crisp shoulder rolloff with zero black-floor lift and zero duplicate tone pass.
+    float peakIn = max(exposed.r, max(exposed.g, exposed.b));
+    if (peakIn > 0.65) {
+      float satBoost = mix(1.0, 1.24, smoothstep(0.65, 3.5, peakIn));
+      float pLum = ashfoxPostLuma(c);
+      c = clamp(max(mix(vec3(pLum), c, satBoost), vec3(0.0)), vec3(0.0), vec3(1.0));
+    }
+    float lum = ashfoxPostLuma(c);
+    float shadowMask = 1.0 - smoothstep(0.0, 0.16, lum);
+    float hiMask = smoothstep(0.28, 0.85, lum);
+    c = max(c * mix(vec3(1.0), vec3(0.90, 0.96, 1.12), shadowMask * 0.72), vec3(0.0));
+    c = max(c * mix(vec3(1.0), vec3(1.06, 1.01, 0.93), hiMask * 0.50), vec3(0.0));
+    float postLum = ashfoxPostLuma(c);
+    c = max(mix(vec3(postLum), c, 1.20), vec3(0.0));
+    // Anchored midtone-to-highlight expansion with strict asymptotic shoulder rolloff (never flat-clips 4x..16x HDR).
+    vec3 lifted = c * (1.0 + 0.48 * smoothstep(0.04, 0.62, postLum));
+    vec3 over = max(lifted - vec3(0.75), vec3(0.0));
+    c = min(lifted, vec3(0.75)) + 0.25 * (over / (over + vec3(0.28)));
     float vigR2 = dot(vUv * 2.0 - 1.0, vUv * 2.0 - 1.0);
-    float vig = 1.0 - clamp(uVignetteStrength, 0.0, 0.5) * smoothstep(0.45, 1.55, vigR2);
-    lin = clamp(film * vig, vec3(0.0), vec3(1.0));
+    float vig = 1.0 - clamp(uVignetteStrength, 0.0, 0.5) * smoothstep(0.48, 1.6, vigR2);
+    lin = clamp(c * vig, vec3(0.0), vec3(1.0));
+  } else {
+    lin = clamp(lit * expMul, vec3(0.0), vec3(1.0));
   }
   outColor = vec4(ashfoxPostLinearToSrgb(lin) * scene.a, scene.a);
 }

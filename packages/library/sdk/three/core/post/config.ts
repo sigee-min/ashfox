@@ -269,15 +269,15 @@ export function createPostPassMaterials(
       return mat;
     })(),
     bloomExtract: mk('bloomExtractFrag', 'uEmissiveTex uSceneColorTex', {
-      uThreshold: 0.48,
-      uKnee: 0.45,
-      uSceneThreshold: 1.35,
-      uSceneKnee: 0.65,
+      uThreshold: 0.38,
+      uKnee: 0.38,
+      uSceneThreshold: 1.25,
+      uSceneKnee: 0.45,
     }),
     bloomDown: mk('bloomDownFrag', 'uSourceTex', { uTexelSize: s.texelTmp }),
     bloomUp: mk('bloomUpFrag', 'uSourceTex uBaseTex', {
       uTexelSize: s.texelTmp,
-      uBlendWeight: 0.56,
+      uBlendWeight: 0.62,
     }),
     lumaInit: mk('lumaInitFrag', 'uSceneColorTex uShaftTex', {
       uTexelSize: s.texelFull,

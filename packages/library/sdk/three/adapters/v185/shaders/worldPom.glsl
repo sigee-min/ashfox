@@ -635,7 +635,19 @@ vec3 ashfoxCoatDirect = vec3(0.0);
 float ashfoxDirectAo = 1.0;
 float ashfoxSunTransmission = 1.0;
 
-// Keep r185 base lighting intact. Apply directional POM height self-shadowing to primary sun only.
+// Subpixel geometric specular AA (Toksvig/Kaplanyan variance filtering).
+// Keeps close wet stone/wood razor-sharp while preventing distant aliasing sparkle.
+float ashfoxSpecularAaRoughness(float rough, vec3 n) {
+  vec3 dndx = dFdx(n);
+  vec3 dndy = dFdy(n);
+  float variance = 0.25 * (dot(dndx, dndx) + dot(dndy, dndy));
+  float kernelRough = min(2.0 * variance, 0.16);
+  float alpha = rough * rough;
+  return clamp(sqrt(sqrt(min(alpha * alpha + kernelRough, 1.0))), 0.04, 0.98);
+}
+
+// Keep r185 base lighting intact. Apply directional POM height self-shadowing to primary sun,
+// subpixel specular AA, and an energy-conserving narrow wet water-film GGX lobe.
 void ashfoxTerrainDirect(const in IncidentLight incident, const in vec3 position,
     const in vec3 n, const in vec3 v, const in vec3 coatNormal,
     const in PhysicalMaterial surface, inout ReflectedLight reflected) {
@@ -645,7 +657,27 @@ void ashfoxTerrainDirect(const in IncidentLight incident, const in vec3 position
     lit.color *= ashfoxSunTransmission;
   }
 #endif
-  RE_Direct_Physical(lit, position, n, v, coatNormal, surface, reflected);
+  PhysicalMaterial aaSurface = surface;
+  aaSurface.roughness = ashfoxSpecularAaRoughness(surface.roughness, n);
+  float wetFilm = smoothstep(0.50, 0.08, surface.roughness) * (1.0 - surface.metalness);
+  vec3 prevDiffuse = reflected.directDiffuse;
+  RE_Direct_Physical(lit, position, n, v, coatNormal, aaSurface, reflected);
+  if (wetFilm > 0.01) {
+    float nl = saturate(dot(n, lit.direction));
+    if (nl > 0.0 && any(greaterThan(lit.color, vec3(0.0)))) {
+      vec3 h = normalize(lit.direction + v);
+      float nv = saturate(dot(n, v));
+      float vh = saturate(dot(v, h));
+      float filmRough = max(aaSurface.roughness * 0.36, 0.045);
+      float filmAlpha = pow2(filmRough);
+      // Dielectric water film F0 = 0.02 coupled with diffuse energy conservation (no milky wash).
+      float f = F_Schlick(0.02, 1.0, vh) * wetFilm;
+      float vis = V_GGX_SmithCorrelated(filmAlpha, nl, nv);
+      float d = D_GGX(filmAlpha, saturate(dot(n, h)));
+      reflected.directDiffuse = prevDiffuse + (reflected.directDiffuse - prevDiffuse) * (1.0 - f);
+      reflected.directSpecular += lit.color * (nl * f * vis * d);
+    }
+  }
 #if defined(ASHFOX_SURFACE_CLEARCOAT) && ASHFOX_SURFACE_CLEARCOAT
   if (ashfoxCoat.x > 0.0) {
     float nl = dot(n, lit.direction);
@@ -689,8 +721,10 @@ if (uAshfoxHasOrmhArr > 0.5) {
   float ashfoxDirBounce = mix(1.0, mix(0.62, 1.0, ashfoxSunTransmission), ashfoxRecess);
   float ashfoxCav = mix(1.0, ashfoxPomCavityAmbient(ashfoxOrmh.r, ashfoxOrmh.a, ashfoxSunTransmission), 0.55);
   float ashfoxCrevice = max(0.32, ashfoxPomAo(ashfoxOrmh.r) * ashfoxCav * ashfoxDirBounce);
+  // Couple sky specular energy to cavity visibility & wet surface gloss so wet ridges gleam while joints stay deep.
+  float ashfoxWetSpecMask = smoothstep(0.50, 0.08, material.roughness) * (1.0 - material.metalness);
   reflectedLight.indirectDiffuse *= ashfoxCrevice;
-  reflectedLight.indirectSpecular *= mix(1.0, ashfoxCrevice, 0.65);
+  reflectedLight.indirectSpecular *= mix(1.0, ashfoxCrevice, mix(0.65, 0.85, ashfoxWetSpecMask));
 }
 
 // @section arr_coat_frag
