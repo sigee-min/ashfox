@@ -60,6 +60,8 @@ export function createWorldStreamer(deps: {
   readonly getAtmosphere: () => AshfoxWorldAtmosphere | undefined;
   readonly adoptExportedConfig: (cfg: AshfoxExportedWaterConfig) => void;
   readonly onCommitBatch: (loadedKeys: ReadonlySet<string>) => void;
+  readonly onChunkCommit?: (chunk: AshfoxWorldChunkHandle) => void;
+  readonly onChunkUnload?: (cx: number, cz: number, key: string) => void;
   readonly isDisposed: () => boolean;
   readonly bindWindowMaterials: (
     root: THREE.Object3D,
@@ -209,6 +211,7 @@ export function createWorldStreamer(deps: {
     const teardown = (releaseTemplate: boolean): void => {
       if (released) return;
       released = true;
+      deps.onChunkUnload?.(cx, cz, key);
       for (const mesh of boundWater) waterMeshes.delete(mesh);
       releaseWindows?.();
       deps.getAtmosphere()?.releaseRoot(chunkRoot);
@@ -286,8 +289,14 @@ export function createWorldStreamer(deps: {
         ...(subBytes ? { subBytes } : {}),
         ...(subData ? { subData } : {}),
       };
+      const prev = loaded.get(key);
+      if (prev) {
+        loaded.delete(key);
+        prev.release();
+      }
       loaded.set(key, { handle, release: () => teardown(true) });
       deps.getAtmosphere()?.prepareRoot(chunkRoot, meshes);
+      deps.onChunkCommit?.(handle);
       return handle;
     } catch (error) {
       loaded.delete(key);
@@ -397,7 +406,10 @@ export function createWorldStreamer(deps: {
     retryBackoff.delete(key);
     scheduler.cancel(key);
     const entry = loaded.get(key);
-    if (!entry) return false;
+    if (!entry) {
+      deps.onChunkUnload?.(cx, cz, key);
+      return false;
+    }
     loaded.delete(key);
     entry.release();
     if (commit) deps.onCommitBatch(new Set(loaded.keys()));

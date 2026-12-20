@@ -39,6 +39,7 @@ import { createWorldStreamer } from './worldStream';
 import { createWorldWeatherController } from './worldWeather';
 import type {
   AshfoxWorldAtmosphere,
+  AshfoxWorldChunkHandle,
   AshfoxWorldHandle,
   AshfoxWorldLoadOptions,
   AshfoxWorldManifest,
@@ -53,6 +54,7 @@ import {
   createPhase2FrameController,
   type Phase2ProducerBundle,
   type Phase2SunCloudInput,
+  type Phase2VoxelGiChunkInput,
 } from './temporalCamera/frameBindings';
 import { LOOK_QUALITY_TIERS } from '../../spec/look';
 
@@ -261,12 +263,43 @@ function createWorldHandle(
     __ashfoxBeforeRender?: Array<(r: THREE.WebGLRenderer, s: THREE.Scene, c: THREE.Camera) => void>;
     __ashfoxPhase2Producers?: Phase2ProducerBundle;
   };
+  const readGiBytes = async (relPath: string): Promise<Uint8Array | undefined> => {
+    if (!fetchFn) return undefined;
+    const res = await fetchFn(resolveRelUrl(relPath, worldBaseUrl), { signal: worldOpts.signal });
+    if (!res.ok) return undefined;
+    return new Uint8Array(await res.arrayBuffer());
+  };
+  const toGiChunkInput = (chunk: AshfoxWorldChunkHandle): Phase2VoxelGiChunkInput => {
+    chunk.root.updateWorldMatrix(true, false);
+    const metaView = chunk.meta as { readonly giBinPath?: string };
+    return {
+      key: `${chunk.cx}_${chunk.cz}`,
+      cx: chunk.cx,
+      cz: chunk.cz,
+      boundsMin: chunk.meta.boundsMin,
+      boundsMax: chunk.meta.boundsMax,
+      root: chunk.root,
+      meta: chunk.meta,
+      worldMatrix: chunk.root.matrixWorld.clone(),
+      ...(metaView.giBinPath !== undefined ? { giBinPath: metaView.giBinPath } : {}),
+      readBytes: readGiBytes,
+      resolveResourceUrl: (relPath) => resolveRelUrl(relPath, worldBaseUrl),
+      ...(fetchFn ? { fetchFn } : {}),
+      ...(worldOpts.signal ? { signal: worldOpts.signal } : {}),
+    };
+  };
+  const getResidentGiChunks = (): readonly Phase2VoxelGiChunkInput[] => {
+    const out: Phase2VoxelGiChunkInput[] = [];
+    for (const entry of streamer.loaded.values()) out.push(toGiChunkInput(entry.handle));
+    return out;
+  };
   const ensureProducers = (renderer?: THREE.WebGLRenderer): Phase2ProducerBundle => {
     if (!producers) {
       producers = createPhase2FrameController({
         root,
         renderer: renderer ?? initRenderer,
         tier: quality,
+        getResidentChunks: getResidentGiChunks,
       });
       sceneUd.__ashfoxPhase2Producers = producers;
     }
@@ -427,6 +460,12 @@ function createWorldHandle(
       syncWaterAtmo();
       horizonTiles?.refresh(loadedKeys);
       weatherVfx.markOcclusionDirty();
+    },
+    onChunkCommit: (chunk) => {
+      producers?.onChunkCommit(toGiChunkInput(chunk));
+    },
+    onChunkUnload: (_cx, _cz, key) => {
+      producers?.onChunkUnload(key);
     },
     isDisposed: () => disposed,
     bindWindowMaterials: lighting.bindWindows,
