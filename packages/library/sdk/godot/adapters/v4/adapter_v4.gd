@@ -364,12 +364,6 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 		if _terrain_material != null and _terrain_mid_material != null and _terrain_far_material != null:
 			return
 		if _terrain_material == null:
-			_terrain_mid_material = null
-			_terrain_far_material = null
-			_terrain_surfaces.clear()
-			_terrain_last_pom_steps = -1
-			_terrain_last_pom_shadow_steps = -1
-			_terrain_last_proj_scale_px = -1.0
 			_terrain_material = _new_terrain_variant(ASHFOX_TERRAIN_ARRAY_SHADER)
 		if _terrain_mid_material == null:
 			_terrain_mid_material = _new_terrain_variant(ASHFOX_TERRAIN_ARRAY_MID_SHADER)
@@ -492,14 +486,7 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 		)
 
 	func _update_terrain_variants(cam_pos: Vector3, cam: Camera3D = null) -> void:
-		if _disposed:
-			return
-		if _terrain_material == null:
-			_terrain_mid_material = null
-			_terrain_far_material = null
-			_terrain_surfaces.clear()
-			return
-		if _terrain_surfaces.is_empty():
+		if _disposed or _terrain_material == null or _terrain_surfaces.is_empty():
 			return
 		_sync_terrain_quality()
 		var resolved_cam := cam

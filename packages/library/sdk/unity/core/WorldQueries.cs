@@ -185,6 +185,7 @@
             _waterRenderers.Clear(); _waterMaterials.Clear(); _waterMatSet.Clear(); _floraRenderers.Clear(); _floraMaterials.Clear(); _floraMatSet.Clear(); _scatterMaterials.Clear(); _terrainArrayMatSet.Clear();
             _ownedChunkMaterials.Release(mat => { if (mat != null) UnityEngine.Object.Destroy(mat); });
             _sharedChunkMaterials.Clear();
+            _terrainSurfaces.Clear(); _terrainVariantSets.Clear(); _uv2Scratch.Clear(); _terrainDepthsBuf = null; _lastTerrainCam = null;
             _shelterGrids.Clear();
             _sharedStructureMeshes.Clear();
             _interiorPropNodes.Clear();

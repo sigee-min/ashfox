@@ -27,7 +27,8 @@ namespace UnityEngine
     public class Component : Object
     {
         public GameObject gameObject;
-        public Transform transform => default;
+        private Transform _transform;
+        public Transform transform => _transform ??= new Transform();
         public T GetComponent<T>() where T : Component => default;
         public Component GetComponent(Type type) => default;
         public T GetComponentInParent<T>(bool includeInactive = false) where T : Component => default;
@@ -259,7 +260,7 @@ namespace UnityEngine
     public struct RenderTextureDescriptor { public int width, height, depthBufferBits, msaaSamples; public bool bindMS; public RenderTextureFormat colorFormat; }
     public class Shader : Object
     {
-        public static Shader Find(string name) => default;
+        public static Shader Find(string name) => string.IsNullOrEmpty(name) ? default : new Shader { name = name };
         public static int PropertyToID(string name) => 0;
         public int FindPropertyIndex(string propName) => -1;
         public ShaderPropertyFlags GetPropertyFlags(int index) => ShaderPropertyFlags.None;
@@ -274,7 +275,7 @@ namespace UnityEngine
     {
         public Shader shader; public bool enableInstancing; public int renderQueue;
         public Vector2 mainTextureOffset; public Texture mainTexture;
-        public Material(Shader shader) {} public Material(Material other) {}
+        public Material(Shader shader) { this.shader = shader; } public Material(Material other) { shader = other?.shader; }
         public int FindPass(string pass) => -1;
         public void CopyPropertiesFromMaterial(Material other) {}
         public bool HasProperty(string k) => false;

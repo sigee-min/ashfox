@@ -702,7 +702,11 @@ for (const rows of [8, 12, 5]) {
       '_update_terrain_variants(cam_pos, active_cam)',
       'AshfoxDepthSurface.select_terrain_variant(',
       'pom_enabled',
+      '_terrain_mid_material = null',
+      '_terrain_far_material = null',
+      '_terrain_arr_mats, _terrain_surfaces]',
     ].every((t) => gdRt.includes(t)) &&
+      !gdRt.includes('_terrain_surfaces.clear()') &&
       !gdRt.includes('select_terrain_material') &&
       !gdDs.includes('select_terrain_material') &&
       !gdDs.includes('material_override') &&
@@ -732,7 +736,13 @@ for (const rows of [8, 12, 5]) {
       'RecomputeTerrainReliefDepths();',
       'if (_lastTerrainCam != null) UpdateTerrainVariants(_lastTerrainCam);',
       'Ashfox.Sdk.DepthSurface.AshfoxDepthSurface.SelectTerrainVariant(',
+      '_terrainSurfaces.Clear();',
+      '_terrainVariantSets.Clear();',
+      '_uv2Scratch.Clear();',
+      '_terrainDepthsBuf = null;',
+      '_lastTerrainCam = null;',
     ].every((t) => csRt.includes(t)) &&
+      !csRt.includes('Destroy(_lastTerrainCam)') &&
       !csRt.includes('SelectTerrainMaterial') &&
       !csDs.includes('SelectTerrainMaterial') &&
       [
