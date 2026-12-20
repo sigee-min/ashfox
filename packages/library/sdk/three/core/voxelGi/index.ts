@@ -316,11 +316,9 @@ export const createThreeVoxelGiPass = (
   let disposed = false;
 
   const copySeedToTarget = (src: THREE.Texture, dst: THREE.WebGLRenderTarget): void => {
-    const prev = renderer.getRenderTarget();
     copyMat.uniforms.uSrc!.value = src;
     renderer.setRenderTarget(dst);
     renderer.render(copyScene, orthoCam);
-    renderer.setRenderTarget(prev);
   };
 
   const writeBrickSlot = (slot: number, brick: Phase2VoxelGiBrick | null): void => {
@@ -390,10 +388,12 @@ export const createThreeVoxelGiPass = (
   const propagate = (): void => {
     if (disposed) return;
     const iters = TIER_LIMITS[tier].iterations;
-    const prev = renderer.getRenderTarget();
+    const prevTarget = renderer.getRenderTarget();
+    const prevFace = renderer.getActiveCubeFace();
+    const prevMip = renderer.getActiveMipmapLevel();
     const prevAutoClear = renderer.autoClear;
-    renderer.autoClear = false;
     try {
+      renderer.autoClear = false;
       copySeedToTarget(seedRTex, shR[0]);
       copySeedToTarget(seedGTex, shG[0]);
       copySeedToTarget(seedBTex, shB[0]);
@@ -425,7 +425,7 @@ export const createThreeVoxelGiPass = (
       activeIdx = src;
     } finally {
       renderer.autoClear = prevAutoClear;
-      renderer.setRenderTarget(prev);
+      renderer.setRenderTarget(prevTarget, prevFace, prevMip);
     }
   };
 
