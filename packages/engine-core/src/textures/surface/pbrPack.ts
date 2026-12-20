@@ -95,8 +95,30 @@ const buildWrapTables = (
   return { plus, minus };
 };
 
+const SRGB_LUT_SIZE = 16384;
+const LINEAR_TO_SRGB_LUT = (() => {
+  const lut = new Int16Array(SRGB_LUT_SIZE);
+  const exact = (c: number): number => Math.round(linearChannelToSrgb(c) * 255);
+  for (let i = 0; i < SRGB_LUT_SIZE; i += 1) {
+    const lo = exact(i / SRGB_LUT_SIZE);
+    const hi = exact((i + 1) / SRGB_LUT_SIZE);
+    lut[i] = lo === hi ? lo : -1;
+  }
+  return lut;
+})();
+
+const linearToSrgbByteExact = (c: number): number => {
+  if (!(c > 0)) return 0;
+  if (c >= 1) return 255;
+  const cached = LINEAR_TO_SRGB_LUT[(c * SRGB_LUT_SIZE) | 0]!;
+  return cached >= 0 ? cached : Math.round(linearChannelToSrgb(c) * 255);
+};
+
 interface CavityBands {
   readonly count: number;
+  readonly rRadii: readonly number[];
+  readonly dRadii: readonly number[];
+  readonly maxR: number;
   readonly rPlus: Int32Array;
   readonly rMinus: Int32Array;
   readonly dPlus: Int32Array;
@@ -107,7 +129,11 @@ interface CavityBands {
   readonly invDiags: Float64Array;
 }
 
-const buildCavityBands = (size: number): CavityBands => {
+const cavityBandsCache = new Map<number, CavityBands>();
+
+const getCavityBands = (size: number): CavityBands => {
+  const hit = cavityBandsCache.get(size);
+  if (hit) return hit;
   const radii = cavityRadii(size);
   const count = radii.length;
   const dRadii: number[] = [];
@@ -116,10 +142,13 @@ const buildCavityBands = (size: number): CavityBands => {
   const invAxials = new Float64Array(count);
   const invDiags = new Float64Array(count);
   const invSize = 1 / size;
+  let maxR = 0;
   for (let b = 0; b < count; b += 1) {
     const r = radii[b]!;
     const d = Math.max(1, Math.round(r * Math.SQRT1_2));
     dRadii.push(d);
+    if (r > maxR) maxR = r;
+    if (d > maxR) maxR = d;
     const axial = r * invSize;
     const diag = d * Math.SQRT2 * invSize;
     axialSqs[b] = axial * axial;
@@ -129,8 +158,11 @@ const buildCavityBands = (size: number): CavityBands => {
   }
   const rTab = buildWrapTables(radii, size);
   const dTab = buildWrapTables(dRadii, size);
-  return {
+  const built: CavityBands = {
     count,
+    rRadii: radii,
+    dRadii,
+    maxR,
     rPlus: rTab.plus,
     rMinus: rTab.minus,
     dPlus: dTab.plus,
@@ -140,13 +172,17 @@ const buildCavityBands = (size: number): CavityBands => {
     invAxials,
     invDiags,
   };
+  if (cavityBandsCache.size < 8) cavityBandsCache.set(size, built);
+  return built;
 };
 
-const fillCavityRow = (
+const fillCavityRangeGeneral = (
   height01: Float32Array,
   ao: Float32Array,
   size: number,
-  y: number,
+  rowC: number,
+  xStart: number,
+  xEnd: number,
   bands: CavityBands,
   rowPRs: Int32Array,
   rowMRs: Int32Array,
@@ -157,28 +193,20 @@ const fillCavityRow = (
   aoStrength: number,
 ): void => {
   const { count, rPlus, rMinus, dPlus, dMinus, axialSqs, diagSqs, invAxials, invDiags } = bands;
-  const rowC = y * size;
-  for (let b = 0; b < count; b += 1) {
-    const off = b * size + y;
-    rowPRs[b] = rPlus[off]! * size;
-    rowMRs[b] = rMinus[off]! * size;
-    rowPDs[b] = dPlus[off]! * size;
-    rowMDs[b] = dMinus[off]! * size;
-  }
-  for (let x = 0; x < size; x += 1) {
+  for (let x = xStart; x < xEnd; x += 1) {
     const cScaled = height01[rowC + x]! * reliefDepthM;
-    let sE = 0;
-    let dzE = 0;
-    let sqE = 0;
-    let sN = 0;
-    let dzN = 0;
-    let sqN = 0;
-    let sNE = 0;
-    let dzNE = 0;
-    let sqNE = 0;
-    let sNW = 0;
-    let dzNW = 0;
-    let sqNW = 0;
+    let sE = 0,
+      dzE = 0,
+      sqE = 0;
+    let sN = 0,
+      dzN = 0,
+      sqN = 0;
+    let sNE = 0,
+      dzNE = 0,
+      sqNE = 0;
+    let sNW = 0,
+      dzNW = 0,
+      sqNW = 0;
     for (let b = 0; b < count; b += 1) {
       const off = b * size + x;
       const xPR = rPlus[off]!;
@@ -228,6 +256,260 @@ const fillCavityRow = (
   }
 };
 
+const maxHorizonSin4 = (
+  d0: number,
+  i0: number,
+  sq0: number,
+  d1: number,
+  i1: number,
+  sq1: number,
+  d2: number,
+  i2: number,
+  sq2: number,
+  d3: number,
+  i3: number,
+  sq3: number,
+): number => {
+  let s = 0;
+  let dz = 0;
+  let sq = 0;
+  if (d0 * i0 > s) {
+    s = d0 * i0;
+    dz = d0;
+    sq = sq0;
+  }
+  if (d1 * i1 > s) {
+    s = d1 * i1;
+    dz = d1;
+    sq = sq1;
+  }
+  if (d2 * i2 > s) {
+    s = d2 * i2;
+    dz = d2;
+    sq = sq2;
+  }
+  if (d3 * i3 > s) {
+    s = d3 * i3;
+    dz = d3;
+    sq = sq3;
+  }
+  return dz <= 0 ? 0 : dz / Math.sqrt(dz * dz + sq);
+};
+
+const fillCavityInterior4 = (
+  height01: Float32Array,
+  ao: Float32Array,
+  rowC: number,
+  xStart: number,
+  xEnd: number,
+  bands: CavityBands,
+  rowPRs: Int32Array,
+  rowMRs: Int32Array,
+  rowPDs: Int32Array,
+  rowMDs: Int32Array,
+  reliefDepthM: number,
+  halfRelief: number,
+  aoStrength: number,
+): void => {
+  const { rRadii, dRadii, axialSqs, diagSqs, invAxials, invDiags } = bands;
+  const r0 = rRadii[0]!,
+    r1 = rRadii[1]!,
+    r2 = rRadii[2]!,
+    r3 = rRadii[3]!;
+  const d0 = dRadii[0]!,
+    d1 = dRadii[1]!,
+    d2 = dRadii[2]!,
+    d3 = dRadii[3]!;
+  const yPR0 = rowPRs[0]!,
+    yPR1 = rowPRs[1]!,
+    yPR2 = rowPRs[2]!,
+    yPR3 = rowPRs[3]!;
+  const yMR0 = rowMRs[0]!,
+    yMR1 = rowMRs[1]!,
+    yMR2 = rowMRs[2]!,
+    yMR3 = rowMRs[3]!;
+  const yPD0 = rowPDs[0]!,
+    yPD1 = rowPDs[1]!,
+    yPD2 = rowPDs[2]!,
+    yPD3 = rowPDs[3]!;
+  const yMD0 = rowMDs[0]!,
+    yMD1 = rowMDs[1]!,
+    yMD2 = rowMDs[2]!,
+    yMD3 = rowMDs[3]!;
+  const invA0 = invAxials[0]!,
+    invA1 = invAxials[1]!,
+    invA2 = invAxials[2]!,
+    invA3 = invAxials[3]!;
+  const invD0 = invDiags[0]!,
+    invD1 = invDiags[1]!,
+    invD2 = invDiags[2]!,
+    invD3 = invDiags[3]!;
+  const aSq0 = axialSqs[0]!,
+    aSq1 = axialSqs[1]!,
+    aSq2 = axialSqs[2]!,
+    aSq3 = axialSqs[3]!;
+  const dSq0 = diagSqs[0]!,
+    dSq1 = diagSqs[1]!,
+    dSq2 = diagSqs[2]!,
+    dSq3 = diagSqs[3]!;
+  for (let x = xStart; x < xEnd; x += 1) {
+    const i = rowC + x;
+    const cScaled = height01[i]! * reliefDepthM;
+    const occE = maxHorizonSin4(
+      (height01[i + r0]! + height01[i - r0]!) * halfRelief - cScaled,
+      invA0,
+      aSq0,
+      (height01[i + r1]! + height01[i - r1]!) * halfRelief - cScaled,
+      invA1,
+      aSq1,
+      (height01[i + r2]! + height01[i - r2]!) * halfRelief - cScaled,
+      invA2,
+      aSq2,
+      (height01[i + r3]! + height01[i - r3]!) * halfRelief - cScaled,
+      invA3,
+      aSq3,
+    );
+    const occN = maxHorizonSin4(
+      (height01[yPR0 + x]! + height01[yMR0 + x]!) * halfRelief - cScaled,
+      invA0,
+      aSq0,
+      (height01[yPR1 + x]! + height01[yMR1 + x]!) * halfRelief - cScaled,
+      invA1,
+      aSq1,
+      (height01[yPR2 + x]! + height01[yMR2 + x]!) * halfRelief - cScaled,
+      invA2,
+      aSq2,
+      (height01[yPR3 + x]! + height01[yMR3 + x]!) * halfRelief - cScaled,
+      invA3,
+      aSq3,
+    );
+    const occNE = maxHorizonSin4(
+      (height01[yPD0 + x + d0]! + height01[yMD0 + x - d0]!) * halfRelief - cScaled,
+      invD0,
+      dSq0,
+      (height01[yPD1 + x + d1]! + height01[yMD1 + x - d1]!) * halfRelief - cScaled,
+      invD1,
+      dSq1,
+      (height01[yPD2 + x + d2]! + height01[yMD2 + x - d2]!) * halfRelief - cScaled,
+      invD2,
+      dSq2,
+      (height01[yPD3 + x + d3]! + height01[yMD3 + x - d3]!) * halfRelief - cScaled,
+      invD3,
+      dSq3,
+    );
+    const occNW = maxHorizonSin4(
+      (height01[yPD0 + x - d0]! + height01[yMD0 + x + d0]!) * halfRelief - cScaled,
+      invD0,
+      dSq0,
+      (height01[yPD1 + x - d1]! + height01[yMD1 + x + d1]!) * halfRelief - cScaled,
+      invD1,
+      dSq1,
+      (height01[yPD2 + x - d2]! + height01[yMD2 + x + d2]!) * halfRelief - cScaled,
+      invD2,
+      dSq2,
+      (height01[yPD3 + x - d3]! + height01[yMD3 + x + d3]!) * halfRelief - cScaled,
+      invD3,
+      dSq3,
+    );
+    ao[i] = Math.max(
+      CAVITY_AO_FLOOR,
+      clamp01(1 - (occE + occN + occNE + occNW) * 0.25 * aoStrength),
+    );
+  }
+};
+
+const fillCavityRow = (
+  height01: Float32Array,
+  ao: Float32Array,
+  size: number,
+  y: number,
+  bands: CavityBands,
+  rowPRs: Int32Array,
+  rowMRs: Int32Array,
+  rowPDs: Int32Array,
+  rowMDs: Int32Array,
+  reliefDepthM: number,
+  halfRelief: number,
+  aoStrength: number,
+): void => {
+  const { count, rPlus, rMinus, dPlus, dMinus, maxR } = bands;
+  const rowC = y * size;
+  for (let b = 0; b < count; b += 1) {
+    const off = b * size + y;
+    rowPRs[b] = rPlus[off]! * size;
+    rowMRs[b] = rMinus[off]! * size;
+    rowPDs[b] = dPlus[off]! * size;
+    rowMDs[b] = dMinus[off]! * size;
+  }
+  if (count !== 4 || maxR * 2 >= size) {
+    fillCavityRangeGeneral(
+      height01,
+      ao,
+      size,
+      rowC,
+      0,
+      size,
+      bands,
+      rowPRs,
+      rowMRs,
+      rowPDs,
+      rowMDs,
+      reliefDepthM,
+      halfRelief,
+      aoStrength,
+    );
+    return;
+  }
+  const midEnd = size - maxR;
+  fillCavityRangeGeneral(
+    height01,
+    ao,
+    size,
+    rowC,
+    0,
+    maxR,
+    bands,
+    rowPRs,
+    rowMRs,
+    rowPDs,
+    rowMDs,
+    reliefDepthM,
+    halfRelief,
+    aoStrength,
+  );
+  fillCavityInterior4(
+    height01,
+    ao,
+    rowC,
+    maxR,
+    midEnd,
+    bands,
+    rowPRs,
+    rowMRs,
+    rowPDs,
+    rowMDs,
+    reliefDepthM,
+    halfRelief,
+    aoStrength,
+  );
+  fillCavityRangeGeneral(
+    height01,
+    ao,
+    size,
+    rowC,
+    midEnd,
+    size,
+    bands,
+    rowPRs,
+    rowMRs,
+    rowPDs,
+    rowMDs,
+    reliefDepthM,
+    halfRelief,
+    aoStrength,
+  );
+};
+
 const bakePeriodicCavityAo = (
   height01: Float32Array,
   size: number,
@@ -239,7 +521,7 @@ const bakePeriodicCavityAo = (
     ao.fill(1);
     return ao;
   }
-  const bands = buildCavityBands(size);
+  const bands = getCavityBands(size);
   const halfRelief = reliefDepthM * 0.5;
   const rowPRs = new Int32Array(bands.count);
   const rowMRs = new Int32Array(bands.count);
@@ -569,20 +851,19 @@ export const bakePbrSurfaceTile = (
   const rgba = new Uint8Array(count * 4);
   const height01 = new Float32Array(count);
   const roughness = new Float32Array(count);
-  const regions = new Array<string>(count);
+  const regions = new Array<string>(count).fill('surface');
   for (let y = 0; y < size; y += 1) {
     const v = (y + 0.5) / size;
     for (let x = 0; x < size; x += 1) {
       const px = sampler((x + 0.5) / size, v, size);
       const i = y * size + x;
       const o = i * 4;
-      rgba[o] = Math.round(linearChannelToSrgb(px.rgb[0]) * 255);
-      rgba[o + 1] = Math.round(linearChannelToSrgb(px.rgb[1]) * 255);
-      rgba[o + 2] = Math.round(linearChannelToSrgb(px.rgb[2]) * 255);
+      rgba[o] = linearToSrgbByteExact(px.rgb[0]);
+      rgba[o + 1] = linearToSrgbByteExact(px.rgb[1]);
+      rgba[o + 2] = linearToSrgbByteExact(px.rgb[2]);
       rgba[o + 3] = 255;
       height01[i] = clamp01(px.height);
       roughness[i] = clamp01(px.roughness);
-      regions[i] = 'surface';
     }
   }
   const ao = bakePeriodicCavityAo(height01, size, reliefDepthM, 1);
