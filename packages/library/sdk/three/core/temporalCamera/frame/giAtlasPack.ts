@@ -27,11 +27,12 @@ void main() {
   vec4 g = texture2D(uSrcGeomOpacity, vUv);
   float skyVis = clamp(g.b, 0.0, 1.0);
   float pass = clamp(1.0 - g.r, 0.0, 1.0);
+  float giMask = g.a > 0.5 ? 1.0 : 0.0;
   vec3 irr = max(vec3(
     texture2D(uSrcShR, vUv).r,
     texture2D(uSrcShG, vUv).r,
     texture2D(uSrcShB, vUv).r
-  ) * 0.88622693, vec3(0.0));
+  ) * 0.88622693, vec3(0.0)) * giMask;
   gl_FragColor = vec4(irr, skyVis * pass);
 }
 `;
