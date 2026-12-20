@@ -443,6 +443,62 @@ registerTest(
         'superseded tier released once',
       );
       releaseLodTransition(lod);
+      // Interrupted-transition matrix: traces 1-3, repeated crossings, pending targets & re-entry.
+      const cases = [
+        ['loss-dwell', '1@10:011', 1, '010', [0]],
+        ['force-jump', '1@150:111 2@170:111! 2@400:111', 2, '001', [0, 1]],
+        ['rev-160', '1@150:111 1@160:100 1@340:100', 0, '100', [1]],
+        ['rev-340', '1@150:111 1@340:100', 0, '100', [1]],
+        [
+          'repeat',
+          '2@10:100 1@150:111 1@340:111 0@500:111 0@700:111 1@900:111 1@1100:111',
+          1,
+          '010',
+          [0, 1, 0],
+        ],
+      ] as const;
+      for (const [label, seq, expCur, expVis, expRel] of cases) {
+        const log: number[] = [];
+        tiers.forEach((t, i) => (t.visible = i === 0));
+        let last = stepLodTransition(lod, 0, [true, true, true], { nowMs: 0 });
+        for (const tok of seq.split(' ')) {
+          const [want, now, mask] = tok.split(/[@:!]/);
+          const res = [...mask!].map((c) => c === '1');
+          last = stepLodTransition(lod, +want!, res, {
+            nowMs: +now!,
+            forceImmediate: tok.endsWith('!'),
+            onRelease: (t) => log.push(t),
+          });
+          assert.equal(last.target, +want!, `${label} target`);
+        }
+        const vis = tiers.map((t) => +t.visible).join('');
+        assert.deepEqual(
+          [last.current, vis, log, last.releasedCount],
+          [expCur, expVis, expRel, expRel.length],
+          label,
+        );
+        releaseLodTransition(lod);
+      }
+      const reLog: number[] = [];
+      tiers.forEach((t, i) => (t.visible = i === 0));
+      stepLodTransition(lod, 0, [true, true, true], { nowMs: 0 });
+      stepLodTransition(lod, 1, [false, true, true], {
+        nowMs: 10,
+        onRelease: (t) => {
+          reLog.push(t);
+          assert.equal(tiers.map((x) => +x.visible).join(''), '010');
+          stepLodTransition(lod, 1, [false, true, true], {
+            nowMs: 10,
+            onRelease: (x) => reLog.push(x),
+          });
+          releaseLodTransition(lod);
+        },
+      });
+      assert.deepEqual(
+        [reLog, stepLodTransition(lod, 0, [true, true, true], { nowMs: 20 }).releasedCount],
+        [[0], 0],
+      );
+      releaseLodTransition(lod);
     }
     console.log('csmstream: real WebGL2 multi-tier shadows & post verified');
   })(),
