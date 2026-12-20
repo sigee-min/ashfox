@@ -394,6 +394,19 @@ const copyShBorder = (
   }
 };
 
+type BorderAxis = readonly [
+  dx: number,
+  dy: number,
+  dz: number,
+  cellAt: (coord: number, u: number, v: number) => number,
+];
+
+const BORDER_AXES: readonly BorderAxis[] = [
+  [1, 0, 0, (c, u, v) => voxelGiCellIndex(c, u, v)],
+  [0, 1, 0, (c, u, v) => voxelGiCellIndex(u, c, v)],
+  [0, 0, 1, (c, u, v) => voxelGiCellIndex(u, v, c)],
+];
+
 /**
  * Exchanges 1-voxel halo SH data across adjacent bricks along +/-X, +/-Y, +/-Z so chunk borders
  * (including negative-to-positive coordinates like `cx=-1` <-> `cx=0`) stay seamless.
@@ -405,74 +418,16 @@ export const exchangeBrickBorders = (pool: ReadonlyMap<string, VoxelGiBrick>): v
   const max = VOXEL_GI_BRICK_STRIDE - 1;
   for (const brick of pool.values()) {
     if (!brick.valid) continue;
-    const nx = pool.get(voxelGiBrickKey(brick.cx + 1, brick.cy, brick.cz));
-    if (nx && nx.valid) {
-      for (let py = 0; py < VOXEL_GI_BRICK_STRIDE; py += 1) {
-        for (let pz = 0; pz < VOXEL_GI_BRICK_STRIDE; pz += 1) {
-          copyShBorder(
-            brick,
-            voxelGiCellIndex(max, py, pz),
-            nx,
-            voxelGiCellIndex(halo, py, pz),
-            false,
-          );
-          copyShBorder(
-            nx,
-            voxelGiCellIndex(0, py, pz),
-            brick,
-            voxelGiCellIndex(last, py, pz),
-            false,
-          );
+    for (const [dx, dy, dz, cellAt] of BORDER_AXES) {
+      const nb = pool.get(voxelGiBrickKey(brick.cx + dx, brick.cy + dy, brick.cz + dz));
+      if (!nb || !nb.valid) continue;
+      for (let u = 0; u < VOXEL_GI_BRICK_STRIDE; u += 1) {
+        for (let v = 0; v < VOXEL_GI_BRICK_STRIDE; v += 1) {
+          copyShBorder(brick, cellAt(max, u, v), nb, cellAt(halo, u, v), false);
+          copyShBorder(nb, cellAt(0, u, v), brick, cellAt(last, u, v), false);
           // Blend shared seam face symmetrically for zero discontinuity.
-          copyShBorder(
-            brick,
-            voxelGiCellIndex(last, py, pz),
-            nx,
-            voxelGiCellIndex(halo, py, pz),
-            true,
-          );
-          copyShBorder(
-            nx,
-            voxelGiCellIndex(halo, py, pz),
-            brick,
-            voxelGiCellIndex(last, py, pz),
-            false,
-          );
-        }
-      }
-    }
-    const nz = pool.get(voxelGiBrickKey(brick.cx, brick.cy, brick.cz + 1));
-    if (nz && nz.valid) {
-      for (let py = 0; py < VOXEL_GI_BRICK_STRIDE; py += 1) {
-        for (let px = 0; px < VOXEL_GI_BRICK_STRIDE; px += 1) {
-          copyShBorder(
-            brick,
-            voxelGiCellIndex(px, py, max),
-            nz,
-            voxelGiCellIndex(px, py, halo),
-            false,
-          );
-          copyShBorder(
-            nz,
-            voxelGiCellIndex(px, py, 0),
-            brick,
-            voxelGiCellIndex(px, py, last),
-            false,
-          );
-          copyShBorder(
-            brick,
-            voxelGiCellIndex(px, py, last),
-            nz,
-            voxelGiCellIndex(px, py, halo),
-            true,
-          );
-          copyShBorder(
-            nz,
-            voxelGiCellIndex(px, py, halo),
-            brick,
-            voxelGiCellIndex(px, py, last),
-            false,
-          );
+          copyShBorder(brick, cellAt(last, u, v), nb, cellAt(halo, u, v), true);
+          copyShBorder(nb, cellAt(halo, u, v), brick, cellAt(last, u, v), false);
         }
       }
     }
@@ -509,13 +464,15 @@ export class VoxelGiBrickPool {
     const qIdx = this.dirtyQueue.indexOf(key);
     if (qIdx >= 0) this.dirtyQueue.splice(qIdx, 1);
     const max = VOXEL_GI_BRICK_STRIDE - 1;
-    const clearPlane = (nb: VoxelGiBrick | undefined, axis: 'x' | 'z', coord: number): void => {
+    const clearPlane = (
+      nb: VoxelGiBrick | undefined,
+      cellAt: BorderAxis[3],
+      coord: number,
+    ): void => {
       if (!nb || !nb.valid) return;
-      for (let py = 0; py < VOXEL_GI_BRICK_STRIDE; py += 1) {
-        for (let t = 0; t < VOXEL_GI_BRICK_STRIDE; t += 1) {
-          const idx =
-            axis === 'x' ? voxelGiCellIndex(coord, py, t) : voxelGiCellIndex(t, py, coord);
-          const off = idx * 4;
+      for (let u = 0; u < VOXEL_GI_BRICK_STRIDE; u += 1) {
+        for (let v = 0; v < VOXEL_GI_BRICK_STRIDE; v += 1) {
+          const off = cellAt(coord, u, v) * 4;
           nb.shR.fill(0, off, off + 4);
           nb.shG.fill(0, off, off + 4);
           nb.shB.fill(0, off, off + 4);
@@ -525,10 +482,10 @@ export class VoxelGiBrickPool {
       const nKey = voxelGiBrickKey(nb.cx, nb.cy, nb.cz);
       if (!this.dirtyQueue.includes(nKey)) this.dirtyQueue.push(nKey);
     };
-    clearPlane(this.get(cx + 1, cy, cz), 'x', 0);
-    clearPlane(this.get(cx - 1, cy, cz), 'x', max);
-    clearPlane(this.get(cx, cy, cz + 1), 'z', 0);
-    clearPlane(this.get(cx, cy, cz - 1), 'z', max);
+    for (const [dx, dy, dz, cellAt] of BORDER_AXES) {
+      clearPlane(this.get(cx + dx, cy + dy, cz + dz), cellAt, 0);
+      clearPlane(this.get(cx - dx, cy - dy, cz - dz), cellAt, max);
+    }
     return true;
   }
 
