@@ -286,13 +286,15 @@ world odd_extent {
     [undefined, true, 0],
   );
   assert.ok(pass.uploadBrick(b0!) >= 0 && pass.activeBrickCount() === 1);
-  // #3092: exported AGIB leaf occupancy/transmittance & coarse canopies span full bounds.
-  const fc = flatBundle.chunks[0]!;
-  const fBricks = decodeVoxelGiPayload(fc.giBinBytes, { cx: fc.cx, cz: fc.cz });
-  assert.deepEqual(
-    decodeVoxelGiPayload(buildWorldGltfBundle(flatWorld).chunks[0]!.giBinBytes),
-    fBricks,
-  );
+  // #3092/#3106: exported AGIB leaf occupancy/transmittance (including zero translucency) & coarse canopies.
+  const zeroFlatWorld: WorldProduct = {
+    ...flatWorld,
+    surfaces: flatWorld.surfaces.map((s) =>
+      s.recipe.schema === 'leaf_cluster'
+        ? { ...s, recipe: { ...s.recipe, value: { ...s.recipe.value, translucency: 0 } } }
+        : s,
+    ),
+  };
   assert.ok(d0.every((b) => b.transmittance.every((v) => v === 0)));
   const { vol: fv, leaves: fl } = preparedRegion(
     flatWorld,
@@ -300,43 +302,67 @@ world odd_extent {
     -32,
     -32,
   );
-  const [fTbl, fSc] = [sourceTable(flatWorld), (fv.n * fv.stepM) / 8];
   const ax = (p: number): [number, number] =>
     p === 0 ? [0, 1] : p === 9 ? [65, 66] : [1 + ((p - 1) << 3), Math.min(66, 1 + (p << 3))];
-  let [seenL, seenS, seenE, trMax] = [0, 0, 0, 0];
-  for (const b of fBricks)
-    for (let z = 0; z < 10; z += 1)
-      for (let x = 0; x < 10; x += 1)
-        for (let y = 0; y < 10; y += 1) {
-          const [y0, y1] = [
-            Math.floor((b.boundsMin[1] + (y - 1) * fSc - fv.minY) / fv.stepY),
-            Math.ceil((b.boundsMin[1] + y * fSc - fv.minY) / fv.stepY),
-          ];
-          if (y0 < 0 || y1 > fv.height) continue;
-          const [[x0, x1], [z0, z1], bi] = [ax(x), ax(z), voxelGiCellIndex(x, y, z)];
-          let [tot, op, tr, sky] = [0, 0, 0, 0];
-          for (let vz = z0; vz < z1; vz += 1)
-            for (let vx = x0; vx < x1; vx += 1)
-              for (let vy = y0; vy < y1; vy += 1) {
-                const vi = (vz * fv.stride + vx) * fv.height + vy;
-                [tot, sky] = [tot + 1, sky + fv.skyLight[vi]! / 255];
-                if (fv.layers[vi]! > 0) [op, seenS] = [op + 1, 1];
-                else {
-                  const lc = fl!.lv.cells[leafVoxelIndex(fl!.lv, vx, vy, vz)]!;
-                  const r = lc > 0 ? fTbl.records[fTbl.leaves.slots[lc - 1]!]?.recipe : undefined;
-                  const t = r && 'translucency' in r.value ? r.value.translucency : 0;
-                  if (t > 0) [op, tr, seenL] = [op + 0.65, tr + t, 1];
-                  else seenE = 1;
+  const giByMode: (readonly [Float32Array, Float32Array, Float32Array])[] = [];
+  for (const [world, bundle, isZero] of [
+    [flatWorld, flatBundle, false],
+    [zeroFlatWorld, buildWorldGltfBundle(zeroFlatWorld), true],
+  ] as const) {
+    const fc = bundle.chunks[0]!;
+    const fBricks = decodeVoxelGiPayload(fc.giBinBytes, { cx: fc.cx, cz: fc.cz });
+    assert.deepEqual(
+      decodeVoxelGiPayload(buildWorldGltfBundle(world).chunks[0]!.giBinBytes),
+      fBricks,
+    );
+    const { vol: wv, leaves: wl } = isZero
+      ? preparedRegion(world, finePipeline(world, 64, 1), -32, -32)
+      : { vol: fv, leaves: fl };
+    if (isZero) assert.deepEqual(wl!.lv.cells, fl!.lv.cells);
+    const [wTbl, wSc] = [sourceTable(world), (wv.n * wv.stepM) / 8];
+    const [ops, skies, leafOps]: number[][] = [[], [], []];
+    let [seenL, seenS, seenE, trMax] = [0, 0, 0, 0];
+    for (const b of fBricks)
+      for (let z = 0; z < 10; z += 1)
+        for (let x = 0; x < 10; x += 1)
+          for (let y = 0; y < 10; y += 1) {
+            const [y0, y1] = [
+              Math.floor((b.boundsMin[1] + (y - 1) * wSc - wv.minY) / wv.stepY),
+              Math.ceil((b.boundsMin[1] + y * wSc - wv.minY) / wv.stepY),
+            ];
+            if (y0 < 0 || y1 > wv.height) continue;
+            const [[x0, x1], [z0, z1], bi] = [ax(x), ax(z), voxelGiCellIndex(x, y, z)];
+            let [tot, op, tr, sky, hasL, hasS] = [0, 0, 0, 0, 0, 0];
+            for (let vz = z0; vz < z1; vz += 1)
+              for (let vx = x0; vx < x1; vx += 1)
+                for (let vy = y0; vy < y1; vy += 1) {
+                  const vi = (vz * wv.stride + vx) * wv.height + vy;
+                  [tot, sky] = [tot + 1, sky + wv.skyLight[vi]! / 255];
+                  if (wv.layers[vi]! > 0) [op, seenS, hasS] = [op + 1, 1, 1];
+                  else {
+                    const lc = wl!.lv.cells[leafVoxelIndex(wl!.lv, vx, vy, vz)]!;
+                    if (lc > 0) {
+                      const r = wTbl.records[wTbl.leaves.slots[lc - 1]!]?.recipe;
+                      const t = r && 'translucency' in r.value ? r.value.translucency : 0;
+                      [op, tr, seenL, hasL] = [op + 0.65, tr + t, 1, 1];
+                    } else seenE = 1;
+                  }
                 }
-              }
-          trMax = Math.max(trMax, b.transmittance[bi]!);
-          assert.ok(
-            Math.abs(b.opacity[bi]! - op / tot) < 1e-5 &&
-              Math.abs(b.transmittance[bi]! - tr / tot) < 1e-5 &&
-              Math.abs(b.skyVisibility[bi]! - sky / tot) < 1e-5,
-          );
-        }
-  assert.ok(seenL && seenS && seenE && trMax > 0);
+            trMax = Math.max(trMax, b.transmittance[bi]!);
+            ops.push(b.opacity[bi]!);
+            skies.push(b.skyVisibility[bi]!);
+            if (hasL && !hasS) leafOps.push(b.opacity[bi]!);
+            assert.ok(
+              Math.abs(b.opacity[bi]! - op / tot) < 1e-5 &&
+                Math.abs(b.transmittance[bi]! - tr / tot) < 1e-5 &&
+                Math.abs(b.skyVisibility[bi]! - sky / tot) < 1e-5,
+            );
+          }
+    assert.ok(seenL && seenS && seenE && (isZero ? trMax === 0 : trMax > 0));
+    assert.ok(leafOps.length > 0 && leafOps.every((v) => v > 0));
+    giByMode.push([Float32Array.from(ops), Float32Array.from(skies), Float32Array.from(leafOps)]);
+  }
+  assert.deepEqual(giByMode[1], giByMode[0]);
   for (const f of [1, 2, 4]) {
     const [nf, base] = [16 * f, { originX: 0, originZ: 0, minY: 0, stepM: f, stepY: f }];
     const [cN, lN] = [18 * 18 * 16, (nf + 2) ** 2 * nf];
