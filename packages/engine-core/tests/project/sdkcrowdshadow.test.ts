@@ -15,6 +15,9 @@ import { prepareStructureLightBake } from '../../src/compiler/structure/mesh/lig
 import { testStructureCatalog } from '../support/look';
 import { canonicalizeWorldLights, clusterWorldLights } from '../../src/compiler/world/emission';
 import { buildingLightEffects, buildUrbanNightLight } from '../../src/compiler/world/fixtureLights';
+import { isLatticeFixtureRole } from '../../../../packages/library/sdk/spec/lightFixtures';
+import { resolvePlacedPropBundle } from '../../src/export/targets/gltf/world/worldScatterBatch';
+import { linearVertexColors } from '../../src/textures/vertexColor';
 import { canonicalizeSeedTriples } from '../../src/export/targets/gltf/world/worldEmission';
 import {
   binWorldLights,
@@ -326,3 +329,50 @@ assert.deepEqual(runEm(emCases[0][0]), emBlk);
 assert.equal(emPos[0], true);
 assert.equal(emPos[2].length, 1);
 assert.ok(emPos[3][3]! > emZero[3][3]!);
+
+// Open lattice lowering wraps bare user lamp cores, preserves already-caged props, and classifies roles.
+assert.equal(isLatticeFixtureRole('street_lamp'), true);
+assert.equal(isLatticeFixtureRole('door_lantern'), true);
+assert.equal(isLatticeFixtureRole('accent'), false);
+const bareCore = {
+  positions: [-0.25, 2.75, -0.25, 0.25, 2.75, -0.25, 0.25, 3.25, 0.25, -0.25, 3.25, 0.25],
+  normals: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1],
+  uvs: [0, 0, 1, 0, 1, 1, 0, 1],
+  roles: ['prop_glass_glow', 'prop_glass_glow', 'prop_glass_glow', 'prop_glass_glow'],
+  colors: linearVertexColors([1, 0.7, 0.3, 1, 1, 0.7, 0.3, 1, 1, 0.7, 0.3, 1, 1, 0.7, 0.3, 1], 4),
+  indices: [0, 1, 2, 0, 2, 3],
+};
+const bareLamp = {
+  solid: {
+    ...bareCore,
+    positions: [-0.08, 0, -0.08, 0.08, 2.75, 0.08],
+    roles: ['prop_metal', 'prop_metal'],
+    colors: linearVertexColors([0.1, 0.1, 0.1, 1, 0.1, 0.1, 0.1, 1], 4),
+    indices: [0, 1, 0],
+  },
+  emissive: bareCore,
+  bounds: {
+    min: [-0.25, 0, -0.25] as const,
+    max: [0.25, 3.25, 0.25] as const,
+    size: [0.5, 3.25, 0.5] as const,
+  },
+};
+const bareProp = {
+  id: 'user_lamp',
+  kind: 'lantern',
+  asset: 'user_lamp',
+  position: [0, 0, 0] as const,
+  rotationY: 0,
+  scale: 1,
+  bundle: bareLamp,
+  latticeFixture: true,
+};
+const loweredLamp = resolvePlacedPropBundle(bareProp, undefined);
+assert.notEqual(loweredLamp, bareLamp);
+assert.ok(loweredLamp.solid.positions.length > bareLamp.solid.positions.length);
+assert.ok(loweredLamp.emissive!.positions[3]! < bareLamp.emissive.positions[3]!, 'core recessed');
+assert.equal(
+  resolvePlacedPropBundle({ ...bareProp, bundle: loweredLamp }, undefined),
+  loweredLamp,
+  'caged lamp preserved',
+);

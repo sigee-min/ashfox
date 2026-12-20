@@ -13,8 +13,8 @@ module fixtures {
     stop = { groups = [shopping]; activity = browse; dwell = 15; sides = [front, left, right]; }; }
   export design NoticeBoardFixture : world_fixture { asset = notice_board; role = notice_board; half = (0.9, 0.3); solid = 1.8;
     stop = { groups = [notices]; activity = read_notices; dwell = 10; sides = [front]; }; }
-  export design VillageLanternFixture : world_fixture { asset = village_lantern; pole = emitter; role = lantern; half = (0.32, 0.58);
-    light = { colors = [#ffd28a]; radius = 15; intensity = 52; height = 3.1; reach = 0.375; fixture = street_lamp; shadow = true; }; }
+  export design VillageLanternFixture : world_fixture { asset = village_lantern; pole = emitter; role = lantern; half = (0.33, 0.33);
+    light = { colors = [#ffd28a]; radius = 15; intensity = 52; height = 3.03125; reach = 0; fixture = street_lamp; shadow = true; }; }
   export design LanternFixture : world_fixture { asset = lantern; role = accent; half = (0.25, 0.25); glow = true; }
   export design BrazierFixture : world_fixture { asset = brazier; role = accent; half = (0.5, 0.5); glow = true; }
   export design SiegeBrazierFixture : world_fixture { asset = siege_brazier; role = accent; half = (0.75, 0.75); glow = true; }

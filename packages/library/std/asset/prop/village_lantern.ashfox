@@ -8,45 +8,99 @@ resource BuoyStand : rig_contract{
 skeleton BuoyPole : BuoyStand{
  bind root{parent_origin=(0,0,0);}
 }
-surface verdigris{
- material=opaque;
- texture metalwork{
-  density=2;background=dark;background_alpha=255;
-  palette{dark=ramp(#24223c,cool);patina=ramp(#297775,metal);brass=ramp(#e39841,metal);}
-  chart copper:buoy_patina{paint_key=verdigris_a1e3d0724313__copper;roughness=0.26;metallic=0.88;roughness_variation=0.1;normal_strength=0.26;}
-  chart ring:buoy_patina{paint_key=verdigris_a1e3d0724313__ring;}
-  chart foot:buoy_patina{paint_key=verdigris_a1e3d0724313__foot;}
-  chart shaft:buoy_dark{paint_key=verdigris_a1e3d0724313__shaft;}
-  chart finial:buoy_dark{paint_key=verdigris_a1e3d0724313__finial;}
-  chart mast:buoy_dark{paint_key=verdigris_a1e3d0724313__mast;}
- }
-}
-surface amber_glow{
- material=opaque;
- texture fresnel{
-  density=2;background=flame;background_alpha=255;render_mode=emissive;
-  palette{flame=ramp(#ffe09b,warm);gold=ramp(#ffa337,warm);}
-  chart lens:buoy_flame{paint_key=amber_glow_917cabdb9bf8__lens;roughness=0.18;metallic=0.08;roughness_variation=0.02;}
- }
-}
-component Buoy{
- requires rig frame:BuoyStand;
- requires surface metal:verdigris;
- requires surface glow:amber_glow;
- bind bone root to frame.root;
- geometry{
-  bone root{
-   cube foot{at=(-5u,0,-5u);size=(10u,4u,10u);surface=metal.foot;}
-   cube socket{at=(-3u,4u,-3u);size=(6u,10u,6u);surface=metal.shaft;}
-   cube ring{at=(-4u,14u,-4u);size=(8u,2u,8u);surface=metal.ring;}
-   cube mast{at=(-2u,16u,-2u);size=(4u,26u,4u);surface=metal.mast;}
-   cube sill{at=(-5u,42u,-5u);size=(10u,2u,10u);surface=metal.copper;}
-   cube globe{at=(-4u,44u,-4u);size=(8u,10u,8u);surface=glow.lens;}
-   cube hood{at=(-5u,54u,-5u);size=(10u,2u,10u);surface=metal.copper;}
-   cube finial{at=(-2u,56u,-2u);size=(4u,2u,4u);surface=metal.finial;}
+ surface verdigris{
+  material=opaque;
+  texture metalwork{
+   density=2;background=dark;background_alpha=255;
+   palette{dark=ramp(#1c1e2a,cool);patina=ramp(#276664,metal);brass=ramp(#d88d36,metal);}
+   chart copper:buoy_patina{paint_key=verdigris_a1e3d0724313__copper;roughness=0.26;metallic=0.88;roughness_variation=0.1;normal_strength=0.26;}
+   chart ring:buoy_patina{paint_key=verdigris_a1e3d0724313__ring;}
+   chart foot:buoy_patina{paint_key=verdigris_a1e3d0724313__foot;}
+   chart foot_x:buoy_dark{paint_key=verdigris_a1e3d0724313__foot_x;}
+   chart foot_z:buoy_dark{paint_key=verdigris_a1e3d0724313__foot_z;}
+   chart shaft:buoy_dark{paint_key=verdigris_a1e3d0724313__shaft;roughness=0.58;metallic=0.45;}
+   chart collar:buoy_patina{paint_key=verdigris_a1e3d0724313__collar;roughness=0.44;metallic=0.62;}
+   chart arm_x:buoy_dark{paint_key=verdigris_a1e3d0724313__arm_x;roughness=0.58;metallic=0.45;}
+   chart arm_z:buoy_dark{paint_key=verdigris_a1e3d0724313__arm_z;roughness=0.58;metallic=0.45;}
+   chart rim_x:buoy_patina{paint_key=verdigris_a1e3d0724313__rim_x;roughness=0.48;metallic=0.58;}
+   chart rim_z:buoy_patina{paint_key=verdigris_a1e3d0724313__rim_z;roughness=0.48;metallic=0.58;}
+   chart stile:buoy_dark{paint_key=verdigris_a1e3d0724313__stile;roughness=0.62;metallic=0.42;}
+   chart stile_short:buoy_dark{paint_key=verdigris_a1e3d0724313__stile_short;roughness=0.62;metallic=0.42;}
+   chart stile_mid:buoy_dark{paint_key=verdigris_a1e3d0724313__stile_mid;roughness=0.62;metallic=0.42;}
+   chart bar_x:buoy_dark{paint_key=verdigris_a1e3d0724313__bar_x;roughness=0.62;metallic=0.42;}
+   chart bar_z:buoy_dark{paint_key=verdigris_a1e3d0724313__bar_z;roughness=0.62;metallic=0.42;}
+   chart hood_top:buoy_patina{paint_key=verdigris_a1e3d0724313__hood_top;roughness=0.44;metallic=0.62;}
+   chart finial:buoy_dark{paint_key=verdigris_a1e3d0724313__finial;roughness=0.58;metallic=0.45;}
+   chart mast:buoy_dark{paint_key=verdigris_a1e3d0724313__mast;roughness=0.58;metallic=0.45;}
   }
  }
-}
+ surface amber_glow{
+  material=opaque;
+  texture fresnel{
+   density=2;background=flame;background_alpha=255;render_mode=emissive;
+   palette{flame=ramp(#ffd86b,warm);gold=ramp(#ff8c1a,warm);}
+   chart lens:buoy_flame{paint_key=amber_glow_917cabdb9bf8__lens;roughness=0.18;metallic=0.08;roughness_variation=0.02;}
+  }
+ }
+ component Buoy{
+  requires rig frame:BuoyStand;
+  requires surface metal:verdigris;
+  requires surface glow:amber_glow;
+  bind bone root to frame.root;
+  geometry{
+   bone root{
+    cube foot{at=(-3u,0,-3u);size=(6u,2u,6u);surface=metal.foot;}
+    cube foot_n{at=(-1u,0,-4u);size=(2u,1u,1u);surface=metal.foot_x;}
+    cube foot_s{at=(-1u,0,3u);size=(2u,1u,1u);surface=metal.foot_x;}
+    cube foot_w{at=(-4u,0,-1u);size=(1u,1u,2u);surface=metal.foot_z;}
+    cube foot_e{at=(3u,0,-1u);size=(1u,1u,2u);surface=metal.foot_z;}
+    cube socket{at=(-2u,2u,-2u);size=(4u,11u,4u);surface=metal.shaft;}
+    cube ring{at=(-3u,13u,-3u);size=(6u,2u,6u);surface=metal.ring;}
+    cube mast{at=(-1u,15u,-1u);size=(2u,25u,2u);surface=metal.mast;}
+    cube collar{at=(-2u,40u,-2u);size=(4u,2u,4u);surface=metal.collar;}
+    cube arm_n{at=(-0.5u,41u,-5u);size=(1u,1u,3u);surface=metal.arm_z;}
+    cube arm_s{at=(-0.5u,41u,2u);size=(1u,1u,3u);surface=metal.arm_z;}
+    cube arm_w{at=(-5u,41u,-0.5u);size=(3u,1u,1u);surface=metal.arm_x;}
+    cube arm_e{at=(2u,41u,-0.5u);size=(3u,1u,1u);surface=metal.arm_x;}
+    cube sill_n{at=(-5u,42u,-5u);size=(10u,1u,1u);surface=metal.rim_x;}
+    cube sill_s{at=(-5u,42u,4u);size=(10u,1u,1u);surface=metal.rim_x;}
+    cube sill_w{at=(-5u,42u,-4u);size=(1u,1u,8u);surface=metal.rim_z;}
+    cube sill_e{at=(4u,42u,-4u);size=(1u,1u,8u);surface=metal.rim_z;}
+    cube post_nw{at=(-5u,43u,-5u);size=(1u,11u,1u);surface=metal.stile;}
+    cube post_ne{at=(4u,43u,-5u);size=(1u,11u,1u);surface=metal.stile;}
+    cube post_sw{at=(-5u,43u,4u);size=(1u,11u,1u);surface=metal.stile;}
+    cube post_se{at=(4u,43u,4u);size=(1u,11u,1u);surface=metal.stile;}
+    cube low_n{at=(-4u,45u,-5u);size=(8u,1u,1u);surface=metal.bar_x;}
+    cube low_s{at=(-4u,45u,4u);size=(8u,1u,1u);surface=metal.bar_x;}
+    cube low_w{at=(-5u,45u,-4u);size=(1u,1u,8u);surface=metal.bar_z;}
+    cube low_e{at=(4u,45u,-4u);size=(1u,1u,8u);surface=metal.bar_z;}
+    cube high_n{at=(-4u,51u,-5u);size=(8u,1u,1u);surface=metal.bar_x;}
+    cube high_s{at=(-4u,51u,4u);size=(8u,1u,1u);surface=metal.bar_x;}
+    cube high_w{at=(-5u,51u,-4u);size=(1u,1u,8u);surface=metal.bar_z;}
+    cube high_e{at=(4u,51u,-4u);size=(1u,1u,8u);surface=metal.bar_z;}
+    cube mul_n_lo{at=(-0.5u,43u,-5u);size=(1u,2u,1u);surface=metal.stile_short;}
+    cube mul_n_md{at=(-0.5u,46u,-5u);size=(1u,5u,1u);surface=metal.stile_mid;}
+    cube mul_n_hi{at=(-0.5u,52u,-5u);size=(1u,2u,1u);surface=metal.stile_short;}
+    cube mul_s_lo{at=(-0.5u,43u,4u);size=(1u,2u,1u);surface=metal.stile_short;}
+    cube mul_s_md{at=(-0.5u,46u,4u);size=(1u,5u,1u);surface=metal.stile_mid;}
+    cube mul_s_hi{at=(-0.5u,52u,4u);size=(1u,2u,1u);surface=metal.stile_short;}
+    cube mul_w_lo{at=(-5u,43u,-0.5u);size=(1u,2u,1u);surface=metal.stile_short;}
+    cube mul_w_md{at=(-5u,46u,-0.5u);size=(1u,5u,1u);surface=metal.stile_mid;}
+    cube mul_w_hi{at=(-5u,52u,-0.5u);size=(1u,2u,1u);surface=metal.stile_short;}
+    cube mul_e_lo{at=(4u,43u,-0.5u);size=(1u,2u,1u);surface=metal.stile_short;}
+    cube mul_e_md{at=(4u,46u,-0.5u);size=(1u,5u,1u);surface=metal.stile_mid;}
+    cube mul_e_hi{at=(4u,52u,-0.5u);size=(1u,2u,1u);surface=metal.stile_short;}
+    cube globe{at=(-2u,45u,-2u);size=(4u,7u,4u);surface=glow.lens;}
+    cube cornice_n{at=(-5u,54u,-5u);size=(10u,1u,1u);surface=metal.rim_x;}
+    cube cornice_s{at=(-5u,54u,4u);size=(10u,1u,1u);surface=metal.rim_x;}
+    cube cornice_w{at=(-5u,54u,-4u);size=(1u,1u,8u);surface=metal.rim_z;}
+    cube cornice_e{at=(4u,54u,-4u);size=(1u,1u,8u);surface=metal.rim_z;}
+    cube hood{at=(-4u,55u,-4u);size=(8u,1u,8u);surface=metal.copper;}
+    cube hood_top{at=(-2u,56u,-2u);size=(4u,1u,4u);surface=metal.hood_top;}
+    cube finial{at=(-1u,57u,-1u);size=(2u,1u,2u);surface=metal.finial;}
+   }
+  }
+ }
 settings{density=16;forward=north;profile=prop;}
 skeleton=BuoyPole;
 use lamp : Buoy{frame=BuoyStand;metal=verdigris;glow=amber_glow;}

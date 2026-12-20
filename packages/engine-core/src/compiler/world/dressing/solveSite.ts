@@ -1,23 +1,41 @@
 import type { WorldCompiledPoi } from '../contract';
 import type { PlacementResolver } from '../placement';
 import { reservePoi } from '../placementFacts';
+import { radiusBounds, WorldSpatialBins } from '../spatialBins';
 import type { FixtureCatalog } from '../village/propCatalog';
 import type { Xz } from '../village/contract';
 import type { PropPose } from '../village/propSite';
 import type { Request } from './kits';
 type Cells = Iterable<PropPose>;
 
-function* available(cells: Iterator<PropPose>, used: readonly Xz[], gap: number) {
+const buildGapBins = (used: readonly Xz[], gap: number): WorldSpatialBins<Xz> | undefined => {
+  if (!gap || used.length === 0) return undefined;
+  const bins = new WorldSpatialBins<Xz>(Math.max(1, gap));
+  for (const pt of used) bins.addPoint(pt[0], pt[1], pt);
+  return bins;
+};
+
+function* available(
+  cells: Iterator<PropPose>,
+  bins: WorldSpatialBins<Xz> | undefined,
+  gap: number,
+) {
   for (let step = cells.next(); !step.done; step = cells.next()) {
     const [x, z] = step.value.at;
-    if (!gap || used.every(([a, b]) => Math.hypot(x - a, z - b) >= gap)) yield step.value;
+    if (
+      !gap ||
+      !bins ||
+      !bins.someBounds(radiusBounds(x, z, gap), ([a, b]) => Math.hypot(x - a, z - b) < gap)
+    )
+      yield step.value;
   }
 }
 
-/** A site shares one count and one spacing check across all candidate groups. */
+/** A site shares one count and one bounded spacing check across all candidate groups. */
 export const solveSite = (item: Request, used: Xz[] = []) => {
   let remaining = item.count?.[0] ?? Infinity;
   const gap = item.spacing ?? 0;
+  let bins: WorldSpatialBins<Xz> | undefined;
   return (
     poses: Cells,
     place: (available: Cells, index: number) => PropPose | null,
@@ -26,9 +44,14 @@ export const solveSite = (item: Request, used: Xz[] = []) => {
     const cells = poses[Symbol.iterator]();
     let placed = 0;
     while (remaining && placed < repeats) {
-      const pose = place(available(cells, used, gap), placed);
+      if (gap && !bins && used.length > 0) bins = buildGapBins(used, gap);
+      const pose = place(available(cells, bins, gap), placed);
       if (!pose) break;
-      if (gap) used.push(pose.at);
+      if (gap) {
+        used.push(pose.at);
+        if (!bins) bins = new WorldSpatialBins<Xz>(Math.max(1, gap));
+        bins.addPoint(pose.at[0], pose.at[1], pose.at);
+      }
       placed++;
       remaining--;
     }
