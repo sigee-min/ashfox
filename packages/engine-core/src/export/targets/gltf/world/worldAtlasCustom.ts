@@ -6,8 +6,13 @@ import {
   resolveSettings,
   type AshfoxSettingsOverride,
 } from '../../../../settings';
-import { bakeSurfaceTexture } from '../../../../textures/surface/kernel';
+import {
+  assertSurfaceTilePx,
+  bakePbrSurfaceTile,
+  resolvePbrMapPack,
+} from '../../../../textures/surface/pbrPack';
 import { tileSurfaceNormals, type TileSurface } from '../../../../textures/surface/normals';
+import type { Texture } from '../../../../textures/surface/surfaceField';
 import { encodeAtlasPng } from '../material/atlasPack';
 import { terrainAtlasSpec, type TerrainAtlasSpec } from './worldAtlasSpec';
 
@@ -78,13 +83,14 @@ const writeSlot = (
   }
 };
 
-export const packSurfaceAtlas = (
+const packAtlasWithGutter = (
   records: readonly WorldSurface[],
-  settings?: AshfoxSettingsOverride,
+  settings: AshfoxSettingsOverride | undefined,
+  gutterPx: number,
 ): TerrainPbrAtlas => {
   const { blocks, world } = resolveSettings(settings);
-  const tilePx = world.terrainTilePx;
-  const spec = terrainAtlasSpec(tilePx, records.length);
+  const tilePx = assertSurfaceTilePx(world.terrainTilePx, 'world.terrainTilePx');
+  const spec = terrainAtlasSpec(tilePx, records.length, gutterPx);
   const normalStrength = blocks.normalStrength / DEFAULT_ASHFOX_SETTINGS.blocks.normalStrength;
   const surfaces = new Map<string, TileSurface>();
   const sources = new Map<string, AtlasSource>();
@@ -94,21 +100,27 @@ export const packSurfaceAtlas = (
   const mrRgba = new Uint8Array(byteLen);
   const normRgba = new Uint8Array(byteLen);
   records.forEach((record, i) => {
-    const { recipe, value } = record;
+    const { recipe, value, pbrMaps } = record;
     const isLeaf = 'shape' in recipe.value;
     const desc = resolveSurfaceDescriptor(record);
     const bakeScale = isLeaf
       ? 1
       : (desc.reliefDepthM * desc.legacyHeightScale) / recipe.value.relief;
-    const tile = `${recipe.file}#${recipe.id}\u0000${desc.reliefDepthM}\u0000${desc.legacyHeightScale}`;
+    const mapSig = pbrMaps
+      ? `${pbrMaps.digests.albedo}:${pbrMaps.digests.normal}:${pbrMaps.digests.height}:${pbrMaps.digests.orm}`
+      : 'proc';
+    const tile = `${recipe.file}#${recipe.id}\u0000${desc.reliefDepthM}\u0000${desc.legacyHeightScale}\u0000${tilePx}\u0000${mapSig}`;
     let source = sources.get(tile);
     if (!source) {
-      const surface = bakeSurfaceTexture(recipe.value, tilePx, blocks, bakeScale);
+      const surface = pbrMaps
+        ? resolvePbrMapPack(pbrMaps.bytes, tilePx, desc.reliefDepthM, desc.legacyHeightScale)
+        : bakePbrSurfaceTile(recipe.value as Texture, tilePx, blocks, bakeScale);
       surfaces.set(tile, surface);
+      const metallicVal = pbrMaps ? surface.metallic : recipe.value.metallic;
       source = {
         surface,
         heightScale: 1 / desc.reliefDepthM,
-        metallicByte: Math.round(clamp01(recipe.value.metallic) * 255),
+        metallicByte: Math.round(clamp01(metallicVal) * 255),
         normals: tileSurfaceNormals(tile, surfaces, normalStrength),
       };
       sources.set(tile, source);
@@ -134,3 +146,15 @@ export const packSurfaceAtlas = (
     normalPng: encode(normRgba),
   };
 };
+
+export const packSurfaceAtlas = (
+  records: readonly WorldSurface[],
+  settings?: AshfoxSettingsOverride,
+): TerrainPbrAtlas => packAtlasWithGutter(records, settings, 0);
+
+/** Packs both procedural and PBR-map surfaces into a mip-safe periodic-guttered 2D atlas. */
+export const packGutteredSurfaceAtlas = (
+  records: readonly WorldSurface[],
+  settings?: AshfoxSettingsOverride,
+  gutterPx = 4,
+): TerrainPbrAtlas => packAtlasWithGutter(records, settings, gutterPx);

@@ -52,11 +52,16 @@ const expandChoices = (record: Surface): Surface[] =>
             id: recipe.id + suffix,
             value: { ...recipe.value, seed: recipe.value.seed + index },
           }
-        : {
-            ...recipe,
-            id: recipe.id + suffix,
-            value: { ...recipe.value, seed: recipe.value.seed + index },
-          };
+        : recipe.value.source === 'pbr_maps'
+          ? {
+              ...recipe,
+              id: recipe.id + suffix,
+            }
+          : {
+              ...recipe,
+              id: recipe.id + suffix,
+              value: { ...recipe.value, seed: (recipe.value.seed ?? 0) + index },
+            };
     return {
       ...record,
       id: record.id + suffix,
@@ -83,7 +88,7 @@ const traitsOf = ({ value, recipe }: Surface, indices: ReadonlyMap<string, numbe
     emitsLight: value.emits_light,
     local: value.tiling === 'local',
     variants: value.variants,
-    seed: recipe.value.seed,
+    seed: recipe.schema === 'leaf_cluster' ? recipe.value.seed : (recipe.value.seed ?? 0),
   };
 };
 
@@ -138,6 +143,7 @@ const buildSourceTable = (world: Catalog) => {
     id: (slot: number) => records[slot]!.id,
     albedo: records.map(({ recipe }) => {
       const ramp = recipe.value.ramp;
+      if (!ramp || ramp.length === 0) return [128, 128, 128] as const;
       const hex = ramp[Math.floor(ramp.length / 2)]!;
       return parseHexRgbBytes(hex)!;
     }),

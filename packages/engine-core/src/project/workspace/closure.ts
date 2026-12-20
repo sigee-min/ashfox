@@ -3,6 +3,7 @@ import type { AssetSourceUnit } from '../program/asset/contract';
 
 import type { Sha256Digest, WorkspaceFile } from './contract';
 import type { SourceRef } from './diagnostic';
+import { indexWorkspacePbrAssets, type WorkspacePbrAsset } from './pbrAssets';
 import { canonicalJsonString } from '../../canonicalJson';
 import { sha256Digest } from '../../provenance/digest';
 import { keyFor, qualified, sourceKey, type ParsedState } from './graphSource';
@@ -52,6 +53,7 @@ export interface WorkspaceCompilationClosure {
   readonly files: readonly WorkspaceCompilationFile[];
   readonly imports: readonly WorkspaceCompilationImportEdge[];
   readonly build: WorkspaceSelectedEntryBuildIdentity;
+  readonly assets?: readonly WorkspacePbrAsset[];
 }
 
 const sourceForNode = (
@@ -105,6 +107,7 @@ export const createWorkspaceCompilationClosure = (
   build: WorkspaceEntryBuild,
   states: ReadonlyMap<string, ParsedState>,
   indexes: ReadonlyMap<string, PackageIndex>,
+  workspaceAssets?: readonly WorkspacePbrAsset[],
 ): WorkspaceCompilationClosure => {
   const pkgKeys = new Map<string, Sha256Digest>();
   const files = Object.freeze(
@@ -143,6 +146,13 @@ export const createWorkspaceCompilationClosure = (
       });
     }),
   );
+  const assets = workspaceAssets?.length
+    ? Object.freeze(
+        [...indexWorkspacePbrAssets(workspaceAssets).values()].sort((a, b) =>
+          compareText(a.path, b.path),
+        ),
+      )
+    : undefined;
   return Object.freeze({
     root: rootFile,
     files,
@@ -155,5 +165,6 @@ export const createWorkspaceCompilationClosure = (
       buildKey: build.buildKey,
       compilerFingerprint: build.compilerFingerprint,
     }),
+    ...(assets ? { assets } : {}),
   });
 };

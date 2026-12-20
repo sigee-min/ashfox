@@ -13,7 +13,9 @@ type Recipe = RecordEntry<'surface_texture'>['value'];
 type RawLayer = Recipe['layers'][number];
 type Layer = Omit<RawLayer, 'bevel' | 'fracture_density' | 'nails'> &
   Partial<Pick<RawLayer, 'bevel' | 'fracture_density' | 'nails'>>;
-type RecipeInput = Omit<Recipe, 'layers'> & { readonly layers: readonly Layer[] };
+type RecipeInput = Omit<Recipe, 'layers' | 'source' | 'maps'> & {
+  readonly layers: readonly Layer[];
+};
 export type Texture = RecipeInput | RecordEntry<'leaf_cluster'>['value'];
 type Field = (u: number, v: number) => number;
 type KernelLayer = Pick<Layer, 'scale' | 'octaves' | 'phase' | 'pattern' | 'joint_depth'> & {
@@ -751,6 +753,7 @@ const buildOverhangSampler = (
 export const surfaceSampler = (
   recipe: RecipeInput,
   blocks: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
+  targetSize?: number,
 ) => {
   for (const layer of recipe.layers) validateLayer(layer);
   const overhangCount = recipe.layers.filter((layer) => layer.kernel === 'overhang').length;
@@ -773,10 +776,11 @@ export const surfaceSampler = (
     blocks.groundContrastMax === defaults.groundContrastMax
       ? 1
       : blocks.groundContrastMax / defaults.groundContrastMax;
+  const effectiveSize = targetSize ?? recipe.size;
   const baseCtx: MaterialContext = {
     colors,
     seed: recipe.seed,
-    size: recipe.size,
+    size: effectiveSize,
     quantizeSteps,
     noiseScale,
   };

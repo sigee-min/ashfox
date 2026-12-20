@@ -1,4 +1,5 @@
 import { deepFreeze } from '../immutable';
+import { SURFACE_TILE_SIZES } from '../../../../packages/library/sdk/spec/surface';
 import {
   DEFAULT_ASHFOX_SETTINGS,
   SettingsInputError,
@@ -85,7 +86,7 @@ export const SETTINGS_DESCRIPTORS: readonly SettingsDescriptor[] = Object.freeze
   descriptor(
     'world.terrainTilePx',
     'ASHFOX_WORLD_TERRAIN_TILE_PX',
-    enumField<TerrainTilePx>([16, 32, 64, 128, 256], '16 | 32 | 64 | 128 | 256'),
+    enumField<TerrainTilePx>(SURFACE_TILE_SIZES, SURFACE_TILE_SIZES.join(' | ')),
   ),
 ]);
 

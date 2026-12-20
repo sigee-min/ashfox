@@ -46,6 +46,13 @@ export const shiftRgbWarmth = (c: LinearTriple, warm: number, value: number): Li
 
 export const rgbLuma = (c: LinearTriple): number => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 
+/** Pulls linear RGB toward its luminance for realistic low-saturation mineral/timber albedo. */
+export const desaturateRgb = (c: LinearTriple, amount: number): LinearTriple => {
+  const t = clamp01(amount);
+  const y = rgbLuma(c);
+  return clampRgb(lerp(c[0], y, t), lerp(c[1], y, t), lerp(c[2], y, t));
+};
+
 /** Detects warm terracotta / fired clay ramps purely from linear chromaticity. */
 export const isWarmClayRamp = (colors: readonly LinearTriple[]): boolean => {
   const mid = colors[Math.floor(colors.length / 2)]!;
@@ -88,9 +95,20 @@ export const calibrateDiffuse = (
   return rgb;
 };
 
-/** Clamps a noise frequency safely below the tile's Nyquist limit to prevent aliasing. */
+/** Clamps a noise frequency safely below the tile's Nyquist limit to prevent aliasing (scales natively to 512px). */
 export const nyquistFreq = (freq: number, size: number, maxRatio = 0.38): number =>
   Math.max(4, Math.min(Math.round(freq), Math.max(4, Math.floor(size * maxRatio))));
+
+/** High-frequency native-resolution wear and pitting signal in [-1, 1] scaled cleanly up to 512px. */
+export const microWear = (u: number, v: number, seed: number, size = 256): number => {
+  const baseScale = size >= 512 ? 2 : 1;
+  const fPit = nyquistFreq(72 * baseScale, size, 0.36);
+  const fFine = nyquistFreq(148 * baseScale, size, 0.44);
+  const pit = tileValueNoise(u, v, fPit, fPit, seed + 409) - 0.5;
+  const scratch =
+    tileValueNoise(u, v, fFine, Math.max(4, Math.floor(fFine * 0.35)), seed + 467) - 0.5;
+  return (pit * 0.65 + scratch * 0.35) * 2;
+};
 
 export const sampleRamp = (
   colors: readonly LinearTriple[],

@@ -4,7 +4,9 @@ import { fract, mixRgb, periodicVoronoi2 } from '../../procedural/noise';
 import {
   ROUGHNESS_REF,
   calibrateDiffuse,
+  desaturateRgb,
   microGrit,
+  microWear,
   nyquistFreq,
   quantizeRgb,
   sampleRamp,
@@ -55,22 +57,40 @@ export const sampleStratifiedRock = (
   const jointMask = hasJoint * (1 - smoothstep(0.008, 0.036, jEdge + crackJitter));
 
   // Fine horizontal lamination lines + Nyquist-filtered crystalline micro-grit.
-  const lam = tileValueNoise(u, v, 4, nyquistFreq(strata * 9, size, 0.35), seed + 227);
-  const grit = microGrit(u, v, 42, seed + 257, size) * noiseScale;
-  const poreFreq = nyquistFreq(88, size, 0.36);
+  const resScale = size >= 512 ? 2 : 1;
+  const lam = tileValueNoise(
+    u,
+    v,
+    4 * resScale,
+    nyquistFreq(strata * 9 * resScale, size, 0.35),
+    seed + 227,
+  );
+  const grit = microGrit(u, v, 42 * resScale, seed + 257, size) * noiseScale;
+  const wear = microWear(u, v, seed + 347, size) * noiseScale;
+  const poreFreq = nyquistFreq(88 * resScale, size, 0.36);
   const pores = tileValueNoise(u, v, poreFreq, poreFreq, seed + 307) - 0.5;
   const blockTilt = signedHash(jCol, band, seed + 281) * 0.05 * (fract(jx) - 0.5);
 
   const ledgeH =
-    0.34 + shelfMask * 0.34 + bandH + blockTilt + (lam - 0.5) * 0.1 + grit * 0.045 + pores * 0.028;
-  const height = clamp01(lerp(ledgeH, 0.22 + grit * 0.025, jointMask * 0.65));
+    0.34 +
+    shelfMask * 0.34 +
+    bandH +
+    blockTilt +
+    (lam - 0.5) * 0.1 +
+    grit * 0.045 +
+    wear * 0.03 +
+    pores * 0.028;
+  const height = clamp01(lerp(ledgeH, 0.2 + grit * 0.025, jointMask * 0.7));
 
   const shadeT = clamp01(
-    0.46 + bandH * 1.2 + (shelfMask - 0.5) * 0.32 + (lam - 0.5) * 0.26 + grit * 0.12,
+    0.46 + bandH * 1.2 + (shelfMask - 0.5) * 0.32 + (lam - 0.5) * 0.26 + grit * 0.12 + wear * 0.06,
   );
   const base = sampleRamp(colors, shadeT, quantizeSteps);
-  const bandRgb = shiftRgbWarmth(base, bandWarm, 1 + bandH * 0.75 - (1 - shelfEdge) * 0.14);
-  const creviceRgb = scaleRgb(colors[0]!, 0.68);
+  const bandRgb = desaturateRgb(
+    shiftRgbWarmth(base, bandWarm, 1 + bandH * 0.75 - (1 - shelfEdge) * 0.16),
+    0.26,
+  );
+  const creviceRgb = scaleRgb(colors[0]!, 0.58);
   const rgb = calibrateDiffuse(
     quantizeRgb(
       scaleRgb(mixRgb(bandRgb, creviceRgb, jointMask * 0.45), 1 + pores * 0.08),
@@ -115,25 +135,37 @@ export const sampleFracturedRock = (
   const plateVar = primary.cellHash * 2 - 1;
   const plateWarm = primary.cellHash2 * 2 - 1;
   const facet = (Math.floor(primary.cellHash * 4) / 4 - 0.375) * 0.24;
-  const grit = microGrit(u, v, 44, seed + 229, size) * noiseScale;
-  const poreFreq = nyquistFreq(92, size, 0.36);
+  const resScale = size >= 512 ? 2 : 1;
+  const grit = microGrit(u, v, 44 * resScale, seed + 229, size) * noiseScale;
+  const wear = microWear(u, v, seed + 353, size) * noiseScale;
+  const poreFreq = nyquistFreq(92 * resScale, size, 0.36);
   const pits = tileValueNoise(u, v, poreFreq, poreFreq, seed + 311) - 0.5;
 
   const rockH =
     0.36 +
-    bevel * 0.24 +
+    bevel * 0.25 +
     plateVar * 0.13 +
     facet +
     (strata - 0.5) * 0.16 +
     grit * 0.05 +
-    pits * 0.03;
-  const height = clamp01(rockH - seamWeight * 0.18 - subCrack * 0.1);
+    wear * 0.028 +
+    pits * 0.032;
+  const height = clamp01(rockH - seamWeight * 0.2 - subCrack * 0.11);
 
   const toneT = clamp01(
-    0.48 + bevel * 0.16 + plateVar * 0.22 + (strata - 0.5) * 0.28 + grit * 0.12 - seamWeight * 0.14,
+    0.48 +
+      bevel * 0.16 +
+      plateVar * 0.22 +
+      (strata - 0.5) * 0.28 +
+      grit * 0.12 +
+      wear * 0.06 -
+      seamWeight * 0.16,
   );
   const base = sampleRamp(colors, toneT, quantizeSteps);
-  const rockRgb = shiftRgbWarmth(base, plateWarm * 0.3, 1 + plateVar * 0.14 + pits * 0.06);
+  const rockRgb = desaturateRgb(
+    shiftRgbWarmth(base, plateWarm * 0.28, 1 + plateVar * 0.16 + pits * 0.06),
+    0.26,
+  );
   const creviceRgb = scaleRgb(colors[0]!, 0.82);
   const rgb = calibrateDiffuse(
     quantizeRgb(

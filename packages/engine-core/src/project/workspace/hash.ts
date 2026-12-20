@@ -10,6 +10,7 @@ import {
   type WorkspaceAbiExport,
 } from './contract';
 import { assertWellFormedSourceText } from './path';
+import { projectPbrAssetDigests } from './pbrAssets';
 
 const digest = (value: string): Sha256Digest => sha256Digest(value) as Sha256Digest;
 
@@ -49,6 +50,16 @@ export const computeModuleInterfaceHash = (
     }),
   );
 
-// Graph ingress owns the canonical order of files and manifest declarations.
-export const computeWorkspaceHash = ({ files, manifest }: AuthoredAssetWorkspace): Sha256Digest =>
-  digest(canonicalJsonString({ files, manifest }));
+// Graph ingress owns the canonical order of files, manifest declarations, and PBR assets.
+export const computeWorkspaceHash = ({
+  files,
+  manifest,
+  assets,
+}: AuthoredAssetWorkspace): Sha256Digest =>
+  digest(
+    canonicalJsonString(
+      assets?.length
+        ? { files, manifest, assets: projectPbrAssetDigests(assets) }
+        : { files, manifest },
+    ),
+  );

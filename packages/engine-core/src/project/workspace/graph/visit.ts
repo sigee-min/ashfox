@@ -33,6 +33,12 @@ import {
   type WorkspaceSourceParseCache,
 } from '../graphSource';
 import { createWorkspaceCompilationClosure, type WorkspaceCompilationClosure } from '../closure';
+import {
+  indexWorkspacePbrAssets,
+  projectPbrAssetDigests,
+  type WorkspacePbrAsset,
+} from '../pbrAssets';
+import { resolveAssetRef } from './resolve';
 import type {
   NodeRef,
   PackageIndex,
@@ -67,6 +73,7 @@ const closureProjection = (
   entry: NodeRef,
   nodes: readonly WorkspaceGraphNode[],
   edges: readonly WorkspaceGraphEdge[],
+  assets?: readonly WorkspacePbrAsset[],
 ): unknown => ({
   format: 'ashfox-entry-closure',
   version: 1,
@@ -102,6 +109,7 @@ const closureProjection = (
       specifier: edge.specifier,
       alias: edge.alias,
     })),
+  ...(assets?.length ? { assets: projectPbrAssetDigests(assets) } : {}),
 });
 
 const buildVisitedNode = (
@@ -186,8 +194,29 @@ export const finalizeEntryCompilation = (
   nodes: readonly WorkspaceGraphNode[],
   importEdges: readonly WorkspaceGraphEdge[],
 ): WorkspaceReadResult<WorkspaceEntryCompilation> => {
+  const assetsByPath = indexWorkspacePbrAssets(snapshot.workspace.assets);
+  const referencedMap = new Map<string, WorkspacePbrAsset>();
+  for (const node of nodes) {
+    const state = snapshot.cache.states.get(keyFor(node.packageName, node.path));
+    if (!state?.assetRefs.length) continue;
+    const pkgRoot = snapshot.indexes.get(node.packageName)?.view.root ?? '';
+    for (const refItem of state.assetRefs) {
+      const resolved = resolveAssetRef(
+        node.path,
+        refItem.path,
+        pkgRoot,
+        assetsByPath,
+        refItem.source,
+      );
+      if ('severity' in resolved) {
+        return { ok: false, diagnostics: Object.freeze([resolved]) };
+      }
+      referencedMap.set(resolved.path, resolved);
+    }
+  }
+  const referencedAssets = [...referencedMap.values()].sort((a, b) => compareText(a.path, b.path));
   const closureHash = sha256Digest(
-    canonicalJsonString(closureProjection(root, nodes, importEdges)),
+    canonicalJsonString(closureProjection(root, nodes, importEdges, referencedAssets)),
   ) as Sha256Digest;
   const buildKey = computeEntryBuildKey(closureHash);
   const build = Object.freeze({
@@ -207,6 +236,7 @@ export const finalizeEntryCompilation = (
       { ...build, edges: build.edges.filter((edge) => edge.alias !== null) },
       snapshot.cache.states,
       snapshot.indexes,
+      referencedAssets,
     );
     return { ok: true, value: Object.freeze({ build, closure }) };
   } catch (error) {

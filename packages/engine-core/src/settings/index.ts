@@ -21,6 +21,12 @@ export {
   type SettingsDescriptor,
 } from './resolve';
 export {
+  MAX_SURFACE_ATLAS_PX,
+  MAX_SURFACE_TILE_PX,
+  SURFACE_TILE_SIZES,
+  isSurfaceTilePx,
+} from '../../../../packages/library/sdk/spec/surface';
+export {
   WORLD_ATMO_TUNING,
   ASHFOX_WATER_COMPOSITE_LAYER,
   WORLD_WATER_TUNING,

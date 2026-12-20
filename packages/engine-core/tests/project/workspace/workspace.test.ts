@@ -6,8 +6,10 @@ import {
   ASHFOX_PACKAGE_VERSION,
   DEFAULT_WORKSPACE_LIMITS,
   resolveWorkspaceEntry,
+  type AuthoredAssetWorkspace,
   type WorkspaceFile,
 } from '../../../src/project/workspace';
+import { sha256ByteDigest } from '../../../src/provenance/digest';
 import { compileAssetWorkspaceEntry, openAssetProject } from '../../../src';
 import {
   buildWorldGltfBundle,
@@ -257,14 +259,14 @@ const sel = (entryName = 'main', packageName = 'dragon') => ({ packageName, entr
   assert.equal(conversions, 0);
   assert.equal(resolveSettings({ blocks: { tilePx: 32 } }).blocks.tilePx, 32);
   assert.equal(DEFAULT_ASHFOX_SETTINGS.world.terrainTilePx, 256);
-  for (const bad of [8, 96, 512, '128', {}]) {
+  for (const bad of [8, 96, 1024, '128', {}]) {
     assert.throws(
       () => validateSettingsLayer({ world: { terrainTilePx: bad } }),
       (error: unknown) =>
         error instanceof SettingsInputError && error.pointer === '/world/terrainTilePx',
     );
   }
-  for (const px of [16, 32, 64, 128, 256] as const) {
+  for (const px of [16, 32, 64, 128, 256, 512] as const) {
     assert.equal(resolveSettings({ world: { terrainTilePx: px } }).world.terrainTilePx, px);
   }
 
@@ -548,6 +550,79 @@ world wet_probe {
   const mFlow = manifestOf(wFlow.world, { water: { flowSpeed: 2 } });
   assert.notEqual(mClarity.water![0]!.clarity, mBase.water![0]!.clarity);
   assert.notEqual(mFlow.waterFlowSpeed, mBase.waterFlowSpeed);
+}
+
+// 6. PBR asset containment, missing map diagnostics, and byte-level cache invalidation.
+{
+  const makeTexWs = (
+    maps: Record<string, string>,
+    assets?: readonly { path: string; bytes: Uint8Array }[],
+  ) =>
+    workspaceFixture(
+      [
+        df('main', assetSource('main', ['./tex.ashfox'])),
+        df(
+          'tex',
+          `ashfox 1 module tex { export design t : surface_texture { source = pbr_maps; size = 16px; seed = 1; ramp = [#222222, #888888]; layers = [{ kernel = fbm; scale = 4; amount = 1; }]; roughness = { base = 0.8; }; maps = { albedo = "${maps.albedo}"; normal = "${maps.normal}"; height = "${maps.height}"; orm = "${maps.orm}"; }; } }`,
+        ),
+      ],
+      { modules: [dmod('tex')] },
+    );
+  const b = (v: number) => new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, v]);
+  const baseMaps = {
+    albedo: 'textures/a.png',
+    normal: 'textures/n.png',
+    height: 'textures/h.png',
+    orm: 'textures/o.png',
+  };
+  const assets = (v: number, extra?: { path: string; bytes: Uint8Array }) => [
+    { path: baseMaps.albedo, bytes: b(v) },
+    { path: baseMaps.normal, bytes: b(2) },
+    { path: baseMaps.height, bytes: b(3) },
+    { path: baseMaps.orm, bytes: b(4) },
+    ...(extra ? [extra] : []),
+  ];
+  const withAssets = (
+    list: readonly { path: string; bytes: Uint8Array }[],
+    maps = baseMaps,
+  ): AuthoredAssetWorkspace => ({
+    ...makeTexWs(maps),
+    assets: list.map((a) => ({ ...a, sha256: sha256ByteDigest(a.bytes) as `sha256:${string}` })),
+  });
+  // Containment & missing asset failures.
+  for (const bad of ['../escape.png', '/abs.png', 'https://host/a.png', 'textures/a.jpg']) {
+    const res = resolveWorkspaceEntry(withAssets(assets(1), { ...baseMaps, albedo: bad }), sel());
+    assert.equal(res.ok, false, bad);
+  }
+  expectFail(
+    resolveWorkspaceEntry(withAssets([]), sel()),
+    'workspace.asset.missing',
+    'missing png',
+  );
+  assert.equal(
+    prepareCompilationSnapshot(withAssets([...assets(1), { path: baseMaps.albedo, bytes: b(9) }]))
+      .ok,
+    false,
+  );
+  // Byte edit in referenced PNG invalidates both workspaceHash and closureHash; unreferenced does not.
+  const s1 = prepareCompilationSnapshot(withAssets(assets(1)));
+  const s2 = prepareCompilationSnapshot(withAssets(assets(2)));
+  const s3 = prepareCompilationSnapshot(
+    withAssets(assets(1, { path: 'textures/unused.png', bytes: b(7) })),
+  );
+  assert.ok(s1.ok && s2.ok && s3.ok);
+  assert.notEqual(s1.value.workspaceHash, s2.value.workspaceHash);
+  assert.notEqual(s1.value.workspaceHash, s3.value.workspaceHash);
+  const r1 = resolveWorkspaceEntry(withAssets(assets(1)), sel());
+  const r2 = resolveWorkspaceEntry(withAssets(assets(2)), sel());
+  const r3 = resolveWorkspaceEntry(
+    withAssets(assets(1, { path: 'textures/unused.png', bytes: b(7) })),
+    sel(),
+  );
+  assert.ok(r1.ok && r2.ok && r3.ok);
+  assert.notEqual(r1.value.closureHash, r2.value.closureHash);
+  assert.equal(r1.value.closureHash, r3.value.closureHash);
+  assert.equal(r1.value.buildKey, r3.value.buildKey);
 }
 
 console.log('workspace contract, budget, graph, openAssetProject and settings checks ok');

@@ -19,6 +19,7 @@ import {
   joinLogicalPath,
 } from './path';
 import { deepFreeze } from '../../immutable';
+import { validateWorkspacePbrAssets, type WorkspacePbrAsset } from './pbrAssets';
 
 export const ASHFOX_WORKSPACE_FORMAT = 'ashfox-workspace' as const;
 export const ASHFOX_PACKAGE_FORMAT = 'ashfox-package' as const;
@@ -75,6 +76,7 @@ export interface WorkspaceManifest {
 export interface AuthoredAssetWorkspace {
   readonly files: readonly WorkspaceFile[];
   readonly manifest: WorkspaceManifest;
+  readonly assets?: readonly WorkspacePbrAsset[];
 }
 
 /** Compiler-derived ABI input. It is intentionally not part of the source authority. */
@@ -312,7 +314,21 @@ const workspaceFiles = (value: unknown, limits: WorkspaceLimits) => {
 };
 
 export const localWorkspace = (input: unknown, limits: WorkspaceLimits): AuthoredAssetWorkspace => {
-  const raw = record(input, 'manifest', 'files');
+  if (!isClosedContractRecord(input)) {
+    throw new InputError('workspace.contract.record', 'Expected a closed workspace record.');
+  }
+  const inputKeys = Object.keys(input);
+  const validKeys =
+    inputKeys.every((k) => k === 'manifest' || k === 'files' || k === 'assets') &&
+    'manifest' in input &&
+    'files' in input;
+  if (!validKeys) {
+    throw new InputError(
+      'workspace.contract.record',
+      'Expected manifest, files (and optional assets).',
+    );
+  }
+  const raw = input as Record<string, unknown>;
   const { format, version, packages } = record(raw.manifest, 'format', 'version', 'packages');
   if (format !== ASHFOX_WORKSPACE_FORMAT || version !== ASHFOX_WORKSPACE_VERSION)
     throw new InputError('workspace.contract.manifest', 'Invalid workspace format or version.');
@@ -342,5 +358,21 @@ export const localWorkspace = (input: unknown, limits: WorkspaceLimits): Authore
       'Missing declared source: ' + path,
       syntheticSourceRef(path),
     );
-  return deepFreeze({ files: files.sort((a, b) => compareText(a.path, b.path)), manifest });
+  let assets: readonly WorkspacePbrAsset[] | undefined;
+  if (raw.assets !== undefined) {
+    try {
+      assets = validateWorkspacePbrAssets(raw.assets, limits.maxPathCodeUnits);
+    } catch (error) {
+      throw new InputError(
+        'workspace.asset.invalid',
+        errorMessage(error, 'Invalid workspace PBR assets.'),
+      );
+    }
+  }
+  const sortedFiles = files.sort((a, b) => compareText(a.path, b.path));
+  return deepFreeze(
+    assets && assets.length > 0
+      ? { files: sortedFiles, manifest, assets }
+      : { files: sortedFiles, manifest },
+  );
 };

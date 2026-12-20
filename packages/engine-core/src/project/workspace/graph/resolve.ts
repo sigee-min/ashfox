@@ -2,7 +2,10 @@ import { errorDiagnostic, type WorkspaceDiagnostic } from '../diagnostic';
 import type { WorkspaceParsedImport } from '../contract';
 import { type NodeRef, type PackageIndex } from './contract';
 import { normalizeLogicalPath } from '../path';
+import { resolveAssetRef } from '../pbrAssets';
 import { isVirtualLibrarySpecifier } from '../../stdlib/resolve';
+
+export { resolveAssetRef };
 
 interface PackageSpecifier {
   readonly packageName: string;

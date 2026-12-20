@@ -11,6 +11,27 @@ export {
   type WorldViewFrustum,
 } from '../export/targets/gltf/world/worldViewScope';
 export { bakeSurfaceTexture } from '../textures/surface/kernel';
+export {
+  packGutteredSurfaceAtlas,
+  packSurfaceAtlas,
+} from '../export/targets/gltf/world/worldAtlasCustom';
+export {
+  PbrPackValidationError,
+  assertSurfaceTilePx,
+  bakePbrSurfaceTile,
+  measureMipBleed,
+  packGutteredAtlasSheet,
+  resolvePbrMapPack,
+  type AtlasSheetSpec,
+  type PbrMapBytesInput,
+  type ResolvedPbrMapSet,
+} from '../textures/surface/pbrPack';
+export {
+  PbrPngDecodeError,
+  decodePbrPngMap,
+  type DecodedPbrPng,
+  type PbrPngDecodeLimits,
+} from '../textures/textureRecipe/png';
 
 export { renderWorldTopMapPng } from '../export/targets/gltf/world/worldQa';
 export { resolveWorldCameraFraming } from '../export/targets/gltf/world/worldQaCam';

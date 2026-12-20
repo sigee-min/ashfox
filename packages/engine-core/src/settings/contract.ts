@@ -1,8 +1,9 @@
 import { deepFreeze } from '../immutable';
+import type { SurfaceTilePx } from '../../../../packages/library/sdk/spec/surface';
 import { WORLD_WATER_DEFAULT_SETTINGS } from '../../../../packages/library/sdk/spec/water';
 
 export type BlockTilePx = 16 | 32 | 64 | 128;
-export type TerrainTilePx = BlockTilePx | 256;
+export type TerrainTilePx = SurfaceTilePx;
 export const WORLD_VILLAGE_DRESSINGS = ['low', 'medium', 'high'] as const;
 export type VillageDressingLevel = (typeof WORLD_VILLAGE_DRESSINGS)[number];
 
