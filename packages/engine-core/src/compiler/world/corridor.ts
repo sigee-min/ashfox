@@ -68,8 +68,6 @@ interface CorridorSample {
   readonly right: readonly [number, number];
   readonly level: number;
   readonly finishedGrade: number;
-  readonly isStep: boolean;
-  readonly isLanding: boolean;
   readonly isBridge: boolean;
   readonly hardClearance: boolean;
 }
@@ -250,23 +248,18 @@ export const evaluateCorridorCrossSection = (
   };
 };
 
-/** Computes directed centerline frames, arc lengths, levels, and step/landing flags. */
+/** Computes directed centerline frames, arc lengths, levels, and bridge flags. */
 export const buildCorridorSamples = (
   points: readonly (readonly [number, number, number])[],
   opts: {
     readonly level?: number;
     readonly isBridgeAt?: (x: number, z: number) => boolean;
-    readonly maxRiserM?: number;
-    readonly stairsPerLanding?: number;
   } = {},
 ): readonly CorridorSample[] => {
   if (points.length === 0) return [];
   const baseLevel = opts.level ?? 0;
-  const maxRiser = opts.maxRiserM ?? CORRIDOR_FEASIBILITY_BOUNDS.maxStairRiserM;
-  const landingEvery = opts.stairsPerLanding ?? CORRIDOR_FEASIBILITY_BOUNDS.maxStairsPerLanding;
   const out: CorridorSample[] = [];
   let arcLength = 0;
-  let riserRun = 0;
 
   for (let i = 0; i < points.length; i += 1) {
     const p = points[i]!;
@@ -278,13 +271,7 @@ export const buildCorridorSamples = (
     const tLen = Math.hypot(tx, tz) || 1;
     const tangent: readonly [number, number] = [tx / tLen, tz / tLen];
     const right: readonly [number, number] = [-tangent[1], tangent[0]];
-    const dy = i > 0 ? Math.abs(p[1] - prev[1]) : 0;
     const isBridge = opts.isBridgeAt ? opts.isBridgeAt(p[0], p[2]) : false;
-    const isStep = !isBridge && dy >= 0.45 && dy <= maxRiser + 1e-4;
-    if (isStep) riserRun += 1;
-    else riserRun = 0;
-    const isLanding = isStep && riserRun >= landingEvery;
-    if (isLanding) riserRun = 0;
     out.push({
       x: p[0],
       y: p[1],
@@ -294,8 +281,6 @@ export const buildCorridorSamples = (
       right,
       level: baseLevel,
       finishedGrade: p[1],
-      isStep,
-      isLanding,
       isBridge,
       hardClearance: true,
     });
@@ -330,31 +315,42 @@ interface GradeFeasibilityInput {
   readonly isOverWater?: (x: number, z: number) => boolean;
 }
 
+const STAIR_LEVEL_EPS_M = 1e-4;
+const STAIR_LANDING_EPS_M = 1e-6;
+
 const checkStairsFeasibility = (input: GradeFeasibilityInput): void => {
   let run = 0;
+  let levelRunM = 0;
+  let landingBaseY: number | undefined;
   for (let i = 1; i < input.samples.length; i += 1) {
     const a = input.samples[i - 1]!;
     const b = input.samples[i]!;
     const riser = Math.abs(b.finishedGrade - a.finishedGrade);
-    if (riser > CORRIDOR_FEASIBILITY_BOUNDS.maxStairRiserM + 1e-4) {
+    if (riser > CORRIDOR_FEASIBILITY_BOUNDS.maxStairRiserM + STAIR_LEVEL_EPS_M) {
       throw new CorridorFeasibilityError(
         input.corridorId,
         'corridor.stairs.riser',
         `stair riser ${riser.toFixed(2)}m exceeds max ${CORRIDOR_FEASIBILITY_BOUNDS.maxStairRiserM}m`,
       );
     }
-    if (riser >= 0.45) {
-      if (b.isLanding) run = 0;
-      else run += 1;
-      if (run > CORRIDOR_FEASIBILITY_BOUNDS.maxStairsPerLanding) {
-        throw new CorridorFeasibilityError(
-          input.corridorId,
-          'corridor.stairs.landing',
-          `stair run exceeds ${CORRIDOR_FEASIBILITY_BOUNDS.maxStairsPerLanding} risers without landing`,
-        );
+    const baseY = landingBaseY ?? a.finishedGrade;
+    if (Math.abs(b.finishedGrade - baseY) <= STAIR_LEVEL_EPS_M) {
+      landingBaseY = baseY;
+      levelRunM += Math.hypot(b.x - a.x, b.z - a.z);
+      if (levelRunM + STAIR_LANDING_EPS_M >= CORRIDOR_FEASIBILITY_BOUNDS.minLandingLengthM) {
+        run = 0;
       }
-    } else {
-      run = 0;
+      continue;
+    }
+    landingBaseY = undefined;
+    levelRunM = 0;
+    run += 1;
+    if (run > CORRIDOR_FEASIBILITY_BOUNDS.maxStairsPerLanding) {
+      throw new CorridorFeasibilityError(
+        input.corridorId,
+        'corridor.stairs.landing',
+        `stair run exceeds ${CORRIDOR_FEASIBILITY_BOUNDS.maxStairsPerLanding} risers without landing`,
+      );
     }
   }
 };
