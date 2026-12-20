@@ -103,11 +103,6 @@ const mergeWaterEnv = (target: MutableWaterEnv, next: WaterEnvUpdate): void => {
   if (typeof next.cloudWindSpeed === 'number') target.cloudWindSpeed = next.cloudWindSpeed;
   if (typeof next.cloudTime === 'number') target.cloudTime = next.cloudTime;
   if (typeof next.cloudStorm === 'number') target.cloudStorm = next.cloudStorm;
-  if ('cloudFieldTex' in next) target.cloudFieldTex = next.cloudFieldTex;
-  if (next.cloudFieldWindow) {
-    (target.cloudFieldWindow ??= new THREE.Vector4()).copy(next.cloudFieldWindow);
-  }
-  if (typeof next.cloudFieldReady === 'number') target.cloudFieldReady = next.cloudFieldReady;
   if (typeof next.rainIntensity === 'number') target.rainIntensity = next.rainIntensity;
   if (typeof next.wetness === 'number') target.wetness = next.wetness;
   if (typeof next.rippleTime === 'number') target.rippleTime = next.rippleTime;
@@ -378,16 +373,95 @@ function syncWaterCloudUniforms(u: Record<string, THREE.IUniform>, env: WaterEnv
   }
   if (typeof env.cloudTime === 'number' && u.uCloudTime) u.uCloudTime.value = env.cloudTime;
   if (typeof env.cloudStorm === 'number' && u.uCloudStorm) u.uCloudStorm.value = env.cloudStorm;
-  if ('cloudFieldTex' in env && u.uCloudFieldTex) {
-    u.uCloudFieldTex.value = env.cloudFieldTex ?? null;
-  }
-  if (env.cloudFieldWindow && u.uCloudFieldWindow) {
-    (u.uCloudFieldWindow.value as THREE.Vector4).copy(env.cloudFieldWindow);
-  }
-  if (typeof env.cloudFieldReady === 'number' && u.uCloudFieldReady) {
-    u.uCloudFieldReady.value = env.cloudFieldReady;
-  }
 }
+
+interface CloudFieldBinding {
+  tex: THREE.Texture | null;
+  readonly window: THREE.Vector4;
+  hasWindow: boolean;
+  ready: number;
+  touched: boolean;
+}
+
+const createCloudFieldBinding = (): CloudFieldBinding => ({
+  tex: null,
+  window: new THREE.Vector4(),
+  hasWindow: false,
+  ready: 0,
+  touched: false,
+});
+
+const clearCloudField = (field: CloudFieldBinding): void => {
+  field.tex = null;
+  field.window.set(0, 0, 0, 0);
+  field.hasWindow = false;
+  field.ready = 0;
+};
+
+const resetCloudField = (field: CloudFieldBinding): void => {
+  clearCloudField(field);
+  field.touched = false;
+};
+
+const resolveCloudField = (field: CloudFieldBinding, env: WaterEnvUpdate): boolean => {
+  const hasTexProp = 'cloudFieldTex' in env;
+  const hasWin = Boolean(env.cloudFieldWindow);
+  const hasReady = typeof env.cloudFieldReady === 'number';
+  if (!hasTexProp && !hasWin && !hasReady) return false;
+  field.touched = true;
+  const prevTex = field.tex;
+  const nextTex = hasTexProp ? (env.cloudFieldTex ?? null) : prevTex;
+  if (!nextTex) {
+    clearCloudField(field);
+    return true;
+  }
+  const replaced = prevTex !== nextTex;
+  field.tex = nextTex;
+  if (hasWin) {
+    field.window.copy(env.cloudFieldWindow!);
+    field.hasWindow = true;
+  } else if (replaced) {
+    field.window.set(0, 0, 0, 0);
+    field.hasWindow = false;
+  }
+  const rawReady = hasReady ? env.cloudFieldReady! : replaced ? 0 : field.ready;
+  field.ready =
+    Number.isFinite(rawReady) && rawReady > 0.5 && field.hasWindow && field.window.z > 0.00001
+      ? 1
+      : 0;
+  return true;
+};
+
+const applyCloudFieldUniforms = (
+  u: Record<string, THREE.IUniform>,
+  field: CloudFieldBinding,
+): void => {
+  if (u.uCloudFieldTex) u.uCloudFieldTex.value = field.tex;
+  if (u.uCloudFieldWindow) (u.uCloudFieldWindow.value as THREE.Vector4).copy(field.window);
+  if (u.uCloudFieldReady) u.uCloudFieldReady.value = field.ready;
+};
+
+const syncCloudBodies = (
+  bodies: Map<number, WaterBodyEntry>,
+  lastEnv: MutableWaterEnv,
+  cloudField: CloudFieldBinding,
+  env: WaterEnvUpdate | undefined,
+  entry?: WaterBodyEntry,
+): void => {
+  if (!env) return;
+  mergeWaterEnv(lastEnv, env);
+  const fieldChanged = resolveCloudField(cloudField, env);
+  if (entry) {
+    syncWaterCloudUniforms(entry.surface.uniforms, env);
+    if (cloudField.touched) applyCloudFieldUniforms(entry.surface.uniforms, cloudField);
+    if (!fieldChanged) return;
+  }
+  for (const { surface } of bodies.values()) {
+    if (surface === entry?.surface) continue;
+    if (!entry) syncWaterCloudUniforms(surface.uniforms, env);
+    if (fieldChanged) applyCloudFieldUniforms(surface.uniforms, cloudField);
+  }
+};
 
 function syncWaterEnvUniforms(
   mat: THREE.ShaderMaterial,
@@ -448,18 +522,21 @@ const pickCloudEnvReader = (
   env: WaterEnvUpdate,
 ): (() => WaterEnvUpdate) | null => ('readCloudEnv' in env ? (env.readCloudEnv ?? null) : prev);
 
-const syncCloudBodies = (
+const syncAttachCloud = (
   bodies: Map<number, WaterBodyEntry>,
   lastEnv: MutableWaterEnv,
-  env: WaterEnvUpdate | undefined,
+  cloudField: CloudFieldBinding,
+  entry: WaterBodyEntry,
+  readCloudEnv: (() => WaterEnvUpdate) | null,
 ): void => {
-  if (!env) return;
-  mergeWaterEnv(lastEnv, env);
-  for (const { surface } of bodies.values()) syncWaterCloudUniforms(surface.uniforms, env);
+  const cloudEnv = readCloudEnv?.();
+  if (cloudEnv) syncCloudBodies(bodies, lastEnv, cloudField, cloudEnv, entry);
+  else if (cloudField.touched) applyCloudFieldUniforms(entry.surface.uniforms, cloudField);
 };
 
 const createWaterEnvState = (bodies: Map<number, WaterBodyEntry>, cam: CameraTemporalState) => {
   const lastEnv: MutableWaterEnv = {};
+  const cloudField = createCloudFieldBinding();
   let hasEnv = false;
   let envStale = false;
   let readCloudEnv: (() => WaterEnvUpdate) | null = null;
@@ -469,6 +546,7 @@ const createWaterEnvState = (bodies: Map<number, WaterBodyEntry>, cam: CameraTem
     const aerialChanged = env.aerial !== undefined && (lastEnv.aerial ?? null) !== env.aerial;
     envStale = nextEnvStale(lastEnv.envMap, env, aerialChanged || envStale);
     mergeWaterEnv(lastEnv, env);
+    const fieldChanged = resolveCloudField(cloudField, env);
     hasEnv = true;
     if (aerialChanged) {
       cam.valid = 0;
@@ -480,6 +558,7 @@ const createWaterEnvState = (bodies: Map<number, WaterBodyEntry>, cam: CameraTem
         if (envStale) envSig.invalidated = true;
       }
       syncWaterEnvUniforms(surface, env, envSig, aerial);
+      if (fieldChanged) applyCloudFieldUniforms(surface.uniforms, cloudField);
     }
   };
   return {
@@ -491,15 +570,15 @@ const createWaterEnvState = (bodies: Map<number, WaterBodyEntry>, cam: CameraTem
       }
       setSurfaceTemporalValid(entry.surface, cam.valid);
       syncWaterEnvUniforms(entry.surface, hasEnv ? lastEnv : undefined, entry.envSig, entry.aerial);
-      if (readCloudEnv) syncWaterCloudUniforms(entry.surface.uniforms, readCloudEnv());
+      syncAttachCloud(bodies, lastEnv, cloudField, entry, readCloudEnv);
     },
     syncWetness: (rainIntensity: number, wetness: number, rippleTime: number): void => {
       syncEnv({ rainIntensity, wetness, rippleTime });
-      syncCloudBodies(bodies, lastEnv, readCloudEnv?.());
+      syncCloudBodies(bodies, lastEnv, cloudField, readCloudEnv?.());
     },
     clear(): void {
       readCloudEnv = null;
-      lastEnv.cloudFieldTex = null;
+      resetCloudField(cloudField);
       lastEnv.envMap = null;
       lastEnv.aerial = null;
       hasEnv = false;
