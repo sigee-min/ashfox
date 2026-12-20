@@ -39,6 +39,7 @@ export class PostGbufferPass {
   private readonly savedMats: (THREE.Material | THREE.Material[])[] = [];
   private readonly hiddenObjects: THREE.Object3D[] = [];
   private readonly clearColorTmp = new THREE.Color();
+  private frameResetMotion = false;
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
@@ -98,6 +99,12 @@ export class PostGbufferPass {
       },
     });
     mat.customProgramCacheKey = () => 'ashfox_post_gbuffer_v2';
+    mat.onBeforeRender = (_renderer, _scene, _camera, _geometry, object) => {
+      const prevMat = this.prevModelMatrices.get(object);
+      const uPrev = mat.uniforms.uPrevModelMatrix!.value as THREE.Matrix4;
+      uPrev.copy(prevMat && !this.frameResetMotion ? prevMat : object.matrixWorld);
+      mat.uniformsNeedUpdate = true;
+    };
     const entry: ProxyEntry = { material: mat, source, isTransparent };
     this.proxies.set(source, entry);
     return entry;
@@ -105,7 +112,6 @@ export class PostGbufferPass {
 
   private syncProxy(
     entry: ProxyEntry,
-    mesh: THREE.Mesh,
     isWaterSurface: boolean,
     surfaceWetness: number,
     puddleCoverage: number,
@@ -158,10 +164,6 @@ export class PostGbufferPass {
     u.uWindAmp!.value = ud.ashfoxFlora?.windSway ? (ud.ashfoxFlora.swayAmplitude ?? 0.08) : 0;
     u.uWindTime!.value = windTime;
     u.uWindPrevTime!.value = resetMotion ? windTime : prevWindTime;
-    const prevMat = this.prevModelMatrices.get(mesh);
-    (u.uPrevModelMatrix!.value as THREE.Matrix4).copy(
-      prevMat && !resetMotion ? prevMat : mesh.matrixWorld,
-    );
 
     setTexUniform(u, 'uHasMap', 'uMap', std?.map, this.fallbackTex);
     setTexUniform(
@@ -249,7 +251,6 @@ export class PostGbufferPass {
         const proxy = this.getOrCreateProxy(srcMat, isWater);
         this.syncProxy(
           proxy,
-          obj,
           isWater,
           surfaceWetness,
           puddleCoverage,
@@ -264,6 +265,7 @@ export class PostGbufferPass {
         obj.material = proxy.material;
       });
 
+      this.frameResetMotion = resetMotion;
       sceneStateMutated = true;
       scene.background = null;
       renderer.setRenderTarget(target);
@@ -292,6 +294,7 @@ export class PostGbufferPass {
       for (let i = 0; i < this.hiddenObjects.length; i += 1) {
         this.hiddenObjects[i]!.visible = true;
       }
+      this.frameResetMotion = false;
       this.swappedMeshes.length = 0;
       this.savedMats.length = 0;
       this.hiddenObjects.length = 0;

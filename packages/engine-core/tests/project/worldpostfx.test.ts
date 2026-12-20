@@ -308,6 +308,34 @@ export async function run() {
   }
   renderer.setRenderTarget(null, 0, 0); renderer.setClearColor(vgClear, vgAlpha);
   vgPass.dispose(); vgCube.dispose(); vgMesh.geometry.dispose(); (vgMesh.material as THREE.Material).dispose();
+  const velOpts = { taa: false, passes: { gtao: false, ssr: true, bloom: false, agx: false }, debugView: 'velocity' as const };
+  const runVel = (shared: boolean) => {
+    const vg = new AshfoxPostGraph(renderer, 'high'), vs = new THREE.Scene(), geo = new THREE.PlaneGeometry(1.5, 2.2);
+    const mA = new THREE.MeshStandardMaterial({ color: 0x808080 }), mB = shared ? mA : new THREE.MeshStandardMaterial({ color: 0x808080 });
+    const mC = new THREE.MeshStandardMaterial({ color: 0x808080 });
+    const a = new THREE.Mesh(geo, mA), b = new THREE.Mesh(geo, mB), cb = [0, 0];
+    a.position.set(-1, 0, 0); b.position.set(1, 0, 0); vs.add(a, b);
+    a.onBeforeRender = () => { cb[0] += 1; }; b.onBeforeRender = () => { cb[1] += 1; };
+    const snap = () => [mRead(8, 12), mRead(24, 12)];
+    vg.render(vs, cam, { ...velOpts, cameraCut: true });
+    const baseAlloc = vg.getStats().targetAllocations, baseProgs = renderer.info.programs?.length ?? 0;
+    const frames: [number[], number[]][] = [];
+    vg.render(vs, cam, velOpts); frames.push(snap());
+    a.position.set(-0.92, 0.04, 0); vg.render(vs, cam, velOpts); frames.push(snap());
+    vs.children.reverse(); b.position.set(1.08, 0.04, 0); vg.render(vs, cam, velOpts); frames.push(snap());
+    a.position.set(-1, 0, 0); vg.render(vs, cam, { ...velOpts, cameraCut: true }); frames.push(snap());
+    a.material = mC; a.position.set(-0.92, 0.04, 0); vg.render(vs, cam, velOpts); frames.push(snap());
+    let threw = false;
+    renderer.render = (sc, cm) => { if (sc === vs) throw new Error('gbuf fail'); return origRender(sc, cm); };
+    try { vg.render(vs, cam, velOpts); } catch { threw = true; } finally { renderer.render = origRender; }
+    const res = {
+      frames,
+      ok: [a.material === mC && b.material === mB, threw && a.material === mC && b.material === mB, vg.getStats().targetAllocations - baseAlloc, (renderer.info.programs?.length ?? 0) - baseProgs, ...cb] as (boolean | number)[],
+    };
+    vg.dispose(); geo.dispose(); mA.dispose(); if (!shared) mB.dispose(); mC.dispose();
+    return res;
+  };
+  const velRes: { frames: number[][][]; ok: (boolean | number)[] }[] = [runVel(true), runVel(false)];
   const glErr = gl.getError();
   graph.dispose(); renderer.dispose();
   const dsState = [
@@ -318,7 +346,7 @@ export async function run() {
     dsBindCalls,
     dsUnbindCalls,
   ];
-  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, cont, cThrow, cReuse, giRes, vgRes };
+  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, cont, cThrow, cReuse, giRes, vgRes, velRes };
 }
 `;
 
@@ -375,6 +403,7 @@ const runSkyWebgl = async (): Promise<void> => {
       giLate: [number, string | undefined];
     };
     vgRes: [boolean[], string, number, boolean, number[], number[]][];
+    velRes: { frames: number[][][]; ok: (boolean | number)[] }[];
   }>(BROWSER_SKY, undefined, path.resolve(__dirname, '../support'));
   assert.equal(r.glErr, 0, 'zero WebGL2 errors during direct sky + post camera optics');
   for (const [mode, px] of Object.entries(r.skyPixels)) {
@@ -501,6 +530,15 @@ const runSkyWebgl = async (): Promise<void> => {
     ],
     'voxelGi propagate restores target, face, mip, autoClear across ok/seed/ch/default',
   );
+  const [vS, vE] = r.velRes;
+  const zero = [0, 0, 0, 255];
+  assert.deepEqual(vS!.frames, vE!.frames, `shared vs separate: ${JSON.stringify(r.velRes)}`);
+  assert.deepEqual(
+    [vS!.ok, vE!.frames[0], vE!.frames[3], vE!.frames[4]],
+    [[true, true, 0, 0, 12, 12], [zero, zero], [zero, zero], vE!.frames[1]],
+  );
+  assert.ok(vE!.frames[1]![0]![0]! > 0 && vE!.frames[1]![1]![0] === 0, `move A: ${vE!.frames[1]}`);
+  assert.ok(vE!.frames[2]![0]![0] === 0 && vE!.frames[2]![1]![0]! > 0, `rev B: ${vE!.frames[2]}`);
   console.log('worldpostfx: quality specs + direct WebGL2 sky + auto-exposure/TAA verified');
 };
 
