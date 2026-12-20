@@ -12,7 +12,7 @@ import { WORLD_WIRE_FIXTURE } from './worldwirefix';
 // 1. Quality tier shadow/cascade contracts.
 for (const [tier, cascades, mapSize, maxFar, filter] of [
   ['mobile', 1, 1024, 96, 'pcf'],
-  ['balanced', 2, 1024, 145, 'pcf'],
+  ['balanced', 2, 1024, 145, 'pcss'],
   ['high', 3, 2048, 180, 'pcss'],
   ['ultra', 4, 2048, 220, 'pcss'],
 ] as const) {

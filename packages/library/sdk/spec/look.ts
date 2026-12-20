@@ -117,7 +117,7 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       csmCascades: 2,
       csmMapSize: 1024,
       csmMaxFar: 145,
-      shadowFilter: 'pcf',
+      shadowFilter: 'pcss',
       pomSteps: 6,
       pomShadowSteps: 4,
       cloudLayers: 2,

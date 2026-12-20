@@ -604,7 +604,7 @@ export function createAshfoxWorldAtmosphere(
     );
     syncWorldFloraSunDir(root, sunDir, meshes);
     const bound = new Set<THREE.Material>();
-    const usePcss = Boolean(csm && tier !== 'mobile');
+    const usePcss = Boolean(csm && qualitySpec.shadowFilter === 'pcss');
     for (const mesh of meshes) {
       if (isDedicatedCanopyMesh(mesh)) {
         mesh.castShadow = false;
