@@ -9,7 +9,6 @@ import { parseGlslSections } from '../glslSections';
 import {
   GI_MAX_BRICKS,
   MAX_AREA_LIGHTS,
-  createEmptyRay3DTex,
   syncRayTraceUniforms,
   type Phase2ProducerBundle,
 } from '../temporalCamera/frame/contracts';
@@ -91,7 +90,6 @@ export class PostScreenLightingPass {
   private readonly lightVecTmp = new THREE.Vector3();
   private readonly viewRotTmp = new THREE.Matrix3();
   private readonly raySunColorTmp = new THREE.Vector3(1, 0.96, 0.88);
-  private readonly fallbackRay3D = createEmptyRay3DTex();
   private readonly emptyAreaPos = Array.from(
     { length: MAX_AREA_LIGHTS },
     () => new THREE.Vector4(),
@@ -108,6 +106,7 @@ export class PostScreenLightingPass {
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
     private readonly fallbackTex: THREE.DataTexture,
+    private readonly fallbackRay3D: THREE.Data3DTexture,
     private readonly quadMesh: THREE.Mesh,
     private readonly quadScene: THREE.Scene,
     private readonly quadCam: THREE.OrthographicCamera,
@@ -359,7 +358,6 @@ export class PostScreenLightingPass {
   }
 
   dispose(): void {
-    this.fallbackRay3D.dispose();
     this.traceMat.dispose();
     this.blurMat.dispose();
     this.temporalMat.dispose();

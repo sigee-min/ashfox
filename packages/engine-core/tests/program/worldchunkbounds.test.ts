@@ -610,7 +610,12 @@ world odd_extent {
     'utf8',
   );
   const glCheck = await runBrowserModule<
-    { readonly hits: readonly number[][]; readonly glErr: number; readonly waterSamplers: number },
+    {
+      readonly hits: readonly number[][];
+      readonly glErr: number;
+      readonly waterSamplers: number;
+      readonly waterTexDelta: number;
+    },
     { readonly ddaGlsl: string }
   >(
     `
@@ -638,18 +643,21 @@ world odd_extent {
       const rt = new THREE.WebGLRenderTarget(4, 1); const sc = new THREE.Scene(); const cam = new THREE.OrthographicCamera(-1,1,1,-1,0,1);
       sc.add(new THREE.Mesh(new THREE.PlaneGeometry(2,2), mat)); r.setRenderTarget(rt); r.render(sc, cam);
       const px = new Uint8Array(16); r.readRenderTargetPixels(rt, 0, 0, 4, 1, px);
+      const texBeforeWm = r.info.memory.textures;
       const wm = createAshfoxWaterMaterial(new Set());
       const ws = new THREE.Scene(); ws.add(new THREE.Mesh(new THREE.PlaneGeometry(4,4), wm)); r.render(ws, cam);
       const prog = (r.properties.get(wm) as any)?.currentProgram?.program;
       const stypes = [gl.SAMPLER_2D, gl.SAMPLER_3D, gl.SAMPLER_2D_SHADOW, gl.SAMPLER_CUBE, gl.SAMPLER_2D_ARRAY];
       let wCount = 0; for (let i=0,n=gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS); i<n; i++){ const inf=gl.getActiveUniform(prog,i); if(inf&&stypes.includes(inf.type)) wCount+=inf.size; }
       const hits = [0,1,2,3].map((i) => [px[i*4]!, px[i*4+1]!, px[i*4+2]!, px[i*4+3]!]);
-      wm.dispose(); mat.dispose(); rt.dispose(); g.dispose(); const err = gl.getError(); r.dispose();
-      return { hits, glErr: err, waterSamplers: wCount };
+      wm.dispose(); const waterTexDelta = r.info.memory.textures - texBeforeWm;
+      mat.dispose(); rt.dispose(); g.dispose(); const err = gl.getError(); r.dispose();
+      return { hits, glErr: err, waterSamplers: wCount, waterTexDelta };
     }`,
     { ddaGlsl },
   );
   assert.equal(glCheck.glErr, 0, 'WebGL2 DDA zero GL errors');
+  assert.equal(glCheck.waterTexDelta, 0, 'water fallback 3D texture disposed with material');
   assert.ok(glCheck.waterSamplers <= 16, `water samplers=${glCheck.waterSamplers}`);
   assert.ok(glCheck.hits[0]![0]! > 110 && glCheck.hits[0]![1]! > 200, 'neg brick red hit');
   assert.ok(glCheck.hits[1]![0]! > 110 && glCheck.hits[1]![2]! > 200, 'cross-chunk blue hit');

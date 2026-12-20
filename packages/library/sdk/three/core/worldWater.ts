@@ -212,9 +212,7 @@ vec3 ashfoxWaterReflectionMiss(vec3 worldPos, vec3 reflDir, vec3 envResult) {
 }
 `;
 
-let waterFallbackRay3D: THREE.Data3DTexture | null = null;
-const sharedWaterRayFallback = (): THREE.Data3DTexture =>
-  (waterFallbackRay3D ??= createEmptyRay3DTex());
+const WATER_RAY_FALLBACKS = new WeakMap<THREE.IUniform, THREE.Data3DTexture>();
 
 const upgradeWaterVertToGlsl3 = (src: string): string =>
   src.replace(/\battribute\b/g, 'in').replace(/\bvarying\b/g, 'out');
@@ -241,8 +239,11 @@ export function applyWaterRayUniforms(
   uniforms: Record<string, THREE.IUniform>,
   ray?: Phase2RayUniforms,
 ): void {
-  if (!uniforms.uAshfoxRayReady) return;
-  syncRayTraceUniforms(uniforms, ray, sharedWaterRayFallback());
+  const ready = uniforms.uAshfoxRayReady;
+  if (!ready) return;
+  const fallback = WATER_RAY_FALLBACKS.get(ready);
+  if (!fallback) return;
+  syncRayTraceUniforms(uniforms, ray, fallback);
 }
 
 export function createAshfoxWaterMaterial(
@@ -259,7 +260,7 @@ export function createAshfoxWaterMaterial(
   const d = WORLD_WATER_DEFAULT_SETTINGS;
   const qualitySpec: LookQualitySpec = LOOK_QUALITY_TIERS[opts?.quality ?? 'balanced'];
   const causticOctaves = qualitySpec.waterCausticOctaves;
-  const fb3d = sharedWaterRayFallback();
+  const fb3d = createEmptyRay3DTex();
   const mat = new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3,
     vertexShader: upgradeWaterVertToGlsl3(threeAdapter().shaders.worldWaterVert),
@@ -330,6 +331,14 @@ export function createAshfoxWaterMaterial(
       ...buildWaterOpticsUniforms(opts),
     },
   });
+  const readyUniform = mat.uniforms.uAshfoxRayReady!;
+  WATER_RAY_FALLBACKS.set(readyUniform, fb3d);
+  const disposeFallback = (): void => {
+    mat.removeEventListener('dispose', disposeFallback);
+    WATER_RAY_FALLBACKS.delete(readyUniform);
+    fb3d.dispose();
+  };
+  mat.addEventListener('dispose', disposeFallback);
   applyWaterUniformConfig(mat.uniforms, cfg, opts?.resolved, opts?.worldFlowSpeed);
   applyWaterEnvMap(mat.uniforms, extractWaterMap(meshes, 'envMap'));
   let lastRenderer: THREE.WebGLRenderer | null = null;

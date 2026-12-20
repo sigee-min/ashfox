@@ -281,6 +281,7 @@ export class PostPipeline {
     this.screenLighting = new PostScreenLightingPass(
       renderer,
       this.fallbackTex,
+      this.fallbackRay3D,
       this.quadMesh,
       this.quadScene,
       this.quadCam,
