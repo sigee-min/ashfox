@@ -10,6 +10,7 @@ import {
   T_RATIO,
   T_TAG,
   T_VEC2,
+  T_VEC3,
   def,
   enm,
   flag,
@@ -35,7 +36,7 @@ const colours = lst(rec('window_light'), 16, 1);
 export const themeSchemas = {
   vehicle: modSchema(
     'vehicle',
-    'Model and lane movement',
+    'Car',
     'model = vehicle_body; kind = shuttle; lane = drive; speed = 5; colors = [#335577];',
     {
       model: req(T_ASSET, 'Model reference.'),
@@ -49,7 +50,7 @@ export const themeSchemas = {
   ),
   animal: modSchema(
     'animal',
-    'Herd distribution and movement',
+    'Herd',
     'model = grazer; habitat = pasture; herd = 3; dwell = 6; speed = 1;',
     {
       model: req(T_ASSET, 'Animated model.'),
@@ -63,68 +64,61 @@ export const themeSchemas = {
       share: def(T_RATIO, 1, 'Fraction of matching sites.'),
     },
   ),
-  activity_period: modSchema(
-    'activity_period',
-    'Activity hours',
-    'from = 6h; to = 14h; activity = mine;',
-    {
-      from: req(int(0, 23, 'hour'), 'First active hour.'),
-      to: req(int(0, 24, 'hour'), 'Exclusive end hour.'),
-      activity: req(T_TAG, 'Activity offered by the destination.'),
-    },
-  ),
-  resident: modSchema(
-    'resident',
-    'Occupation, model and routes',
-    'model = worker; trade = mason; yard = cottage;',
-    {
-      model: req(T_ASSET, 'Model reference.'),
-      speed: def(num(0.01, 50), 1.2, 'Walking metres per second.'),
-      carry: def(enm(['none', 'night', 'dusk']), 'none', 'Handheld light timing.'),
-      trade: opt(T_TAG, 'Occupation.'),
-      tags: def(lst(T_TAG, 32), [] as const, 'Occupational tags.'),
-      corridor: opt(lst(enm(WORLD_TIME_STAGES), 4, 1), 'Active stages on boulevard sidewalks.'),
-      schedule: def(lst(rec('activity_period'), 24, 1), [] as const, 'Daily destinations.'),
-      yard: opt(T_TAG, 'Home yard class.'),
-      route: def(enm(['household', 'patrol', 'commute']), 'household', 'Daily route.'),
-      work: def(lst(T_TAG, 32), [] as const, 'Work fixtures in order.'),
-      fields: flag('Visit nearby fields.'),
-      host: flag('Stay at the gathering place.'),
-      share: def(num(0.000001, 1), 1, 'Relative model weight.'),
-    },
-  ),
-  road_lane: modSchema(
-    'road_lane',
-    'Cross-section strip',
-    'use = walk; width = 2m; surface = Path;',
-    {
-      use: req(enm(['walk', 'drive', 'cycle', 'rail', 'median', 'verge']), 'Permitted use.'),
-      width: req(num(0.01, 64, 'metre'), 'Strip width.'),
-      surface: req(T_ASSET, 'Surface design.'),
-    },
-  ),
-  road_edge: modSchema('road_edge', 'Road boundary', 'kind = none; height = 0m;', {
-    kind: req(enm(['none', 'curb', 'shoulder', 'gutter']), 'Boundary shape.'),
-    height: req(T_METRE, 'Rise at the boundary.'),
-    surface: opt(T_ASSET, 'Boundary surface.'),
+  activity_period: modSchema('activity_period', 'Hours', 'from = 6h; to = 14h; activity = mine;', {
+    from: req(int(0, 23, 'hour'), 'First active hour.'),
+    to: req(int(0, 24, 'hour'), 'Exclusive end hour.'),
+    activity: req(T_TAG, 'Activity offered by the destination.'),
+  }),
+  resident: modSchema('resident', 'NPC', 'model = worker; trade = mason; yard = cottage;', {
+    model: req(T_ASSET, 'Model reference.'),
+    speed: def(num(0.01, 50), 1.2, 'Walking metres per second.'),
+    carry: def(enm(['none', 'night', 'dusk']), 'none', 'Handheld light timing.'),
+    trade: opt(T_TAG, 'Occupation.'),
+    tags: def(lst(T_TAG, 32), [] as const, 'Occupational tags.'),
+    corridor: opt(lst(enm(WORLD_TIME_STAGES), 4, 1), 'Active stages on boulevard sidewalks.'),
+    schedule: def(lst(rec('activity_period'), 24, 1), [] as const, 'Daily destinations.'),
+    yard: opt(T_TAG, 'Home yard class.'),
+    route: def(enm(['household', 'patrol', 'commute']), 'household', 'Daily route.'),
+    work: def(lst(T_TAG, 32), [] as const, 'Work fixtures in order.'),
+    fields: flag('Visit nearby fields.'),
+    host: flag('Stay at the gathering place.'),
+    share: def(num(0.000001, 1), 1, 'Relative model weight.'),
+  }),
+  road_lane: modSchema('road_lane', 'Lane', 'use = walk; width = 2m; surface = Path;', {
+    use: req(enm(['walk', 'drive', 'cycle', 'rail', 'median', 'verge']), 'Use.'),
+    width: req(num(0.01, 64, 'metre'), 'Width.'),
+    surface: req(T_ASSET, 'Surface.'),
+  }),
+  road_edge: modSchema('road_edge', 'Edge', 'kind = none; height = 0m;', {
+    kind: req(enm(['none', 'curb', 'shoulder', 'gutter']), 'Shape.'),
+    height: req(T_METRE, 'Height.'),
+    surface: opt(T_ASSET, 'Surface.'),
   }),
   road_profile: modSchema(
     'road_profile',
-    'Lanes from left to right',
+    'Road',
     'lanes = [{ use = walk; width = 2m; surface = Path; }]; edge = { kind = none; height = 0m; }; wear = 0;',
     {
       lanes: req(lst(rec('road_lane'), 32, 1), 'Ordered strips.'),
-      edge: req(rec('road_edge'), 'Outer boundary.'),
-      wear: req(T_RATIO, 'Surface wear fraction.'),
+      edge: req(rec('road_edge'), 'Edge.'),
+      wear: req(T_RATIO, 'Wear.'),
+      contour_bias: opt(T_RATIO, 'Contour bias.'),
+      grade_mode: opt(enm(['cut', 'fill', 'retaining', 'stairs', 'bridge']), 'Grade mode.'),
+      edge_blend: opt(enm(['linear', 'smoothstep', 'quintic']), 'Curve.'),
+      clearance_mask: opt(lst(T_TAG, 32), 'Clearance.'),
+      noise_damp: opt(T_RATIO, 'Damp.'),
+      smooth_radius: opt(num(0, 64, 'metre'), 'Smooth.'),
+      falloff_radius: opt(num(0, 128, 'metre'), 'Falloff.'),
+      retaining_threshold: opt(num(0, 64, 'metre'), 'Wall drop.'),
     },
   ),
-  window_light: modSchema('window_light', 'Weighted window colour', 'tone = warm; weight = 1;', {
+  window_light: modSchema('window_light', 'Light', 'tone = warm; weight = 1;', {
     tone: req(enm(['amber', 'warm', 'cool', 'cyan']), 'Emissive colour.'),
     weight: req({ ...num(1, 100), integer: true }, 'Relative share among lit openings.'),
   }),
   window_style: modSchema(
     'window_style',
-    'Glazing and occupancy',
+    'Win',
     'grid = (2, 1); frame = timber_trim; glass = source; lit_share = [1]; ground = [{tone = amber; weight = 1;}]; upper = [{tone = amber; weight = 1;}];',
     {
       grid: req(T_VEC2, 'Pane columns and rows, each between 1 and 16.'),
@@ -138,7 +132,7 @@ export const themeSchemas = {
       upper: req(colours, 'Upper floor light colours.'),
     },
   ),
-  settlement_tier: modSchema('settlement_tier', 'Growth limits', tierExample.slice(1, -1), {
+  settlement_tier: modSchema('settlement_tier', 'Tier', tierExample.slice(1, -1), {
     branches: req(count, 'Side lanes.'),
     infill: req(count, 'Additional houses.'),
     gap: req(count, 'Open frontage in metres.'),
@@ -147,7 +141,7 @@ export const themeSchemas = {
   }),
   settlement_scale: modSchema(
     'settlement_scale',
-    'Tier settings',
+    'Scale',
     ['hamlet', 'village', 'town', 'walled_city', 'metropolis']
       .map((id) => `${id} = ${tierExample};`)
       .join(' '),
@@ -155,7 +149,7 @@ export const themeSchemas = {
   ),
   settlement_district: modSchema(
     'settlement_district',
-    'Radial zoning',
+    'Zone',
     'id = core; radius = (0, 1); buildings = { all = [habitat]; }; height = (2, 5);',
     {
       id: req(T_TAG, 'Display name for lots in this district.'),
@@ -164,11 +158,11 @@ export const themeSchemas = {
       height: opt(T_VEC2, 'Inclusive height range in blocks.'),
     },
   ),
-  tree_density: modSchema('tree_density', 'Tree counts', treeExample.slice(1, -1), {
+  tree_density: modSchema('tree_density', 'Trees', treeExample.slice(1, -1), {
     counts: req(T_VEC2, 'Minimum and maximum trees.'),
     coverage: req(T_VEC2, 'Fraction of space covered by canopy.'),
   }),
-  settlement_features: modSchema('settlement_features', 'Plan capabilities', 'sidewalks = true;', {
+  settlement_features: modSchema('settlement_features', 'Opts', 'sidewalks = true;', {
     sidewalks: flag('Enable sidewalks.'),
     steady_lights: flag('Enable steady lights.'),
     markings: flag('Enable markings.'),
@@ -186,7 +180,7 @@ export const themeSchemas = {
   }),
   settlement_theme: modSchema(
     'settlement_theme',
-    'Planning inputs',
+    'Plan',
     `tag = port; scale = Scale; windows = Panes; palette = timber_stone; crossings = Span; road = Path; plaza = stone; grade = 0.1; slope = 0.2; features = { sidewalks = true; }; plaza_trees = ${treeExample}; alley_trees = ${treeExample}; yard_trees = ${treeExample};`,
     {
       tag: req(T_TAG, 'Dressing and ambience query tag.'),
@@ -217,11 +211,19 @@ export const themeSchemas = {
       plaza_trees: density,
       alley_trees: density,
       yard_trees: density,
+      subdivision: opt(enm(['obb', 'grid', 'voronoi']), 'Parcel mode.'),
+      axis_weights: opt(T_VEC2, 'Weights.'),
+      spacing: opt(num(0, 64, 'metre'), 'Spacing.'),
+      setbacks: opt(T_VEC3, 'Setbacks.'),
+      parcel_area: opt(T_VEC2, 'Area.'),
+      frontage_bounds: opt(T_VEC2, 'Frontage.'),
+      uses: opt(lst(T_TAG, 32), 'Uses.'),
+      contour_bias: opt(T_RATIO, 'Bias.'),
     },
   ),
   settlement_defaults: modSchema(
     'settlement_defaults',
-    'Plan selection',
+    'Def',
     'grid_palettes = [concrete_glass]; fortified_palettes = [masonry_slate]; compact = Small; general = Town; fortified = Keep; grid = City; boulevard = City; boulevards = [concrete];',
     {
       grid_palettes: req(palettes, 'Explicit palettes selecting the grid theme on any plan.'),

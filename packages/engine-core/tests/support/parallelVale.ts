@@ -94,7 +94,7 @@ ${livestockImports}
     at = ${compact ? '(-35, 28)' : '(-48, 36)'};
     radius = 18;
     safe_zone = 22;
-    flatten { blend = 10; }
+    flatten { falloff_radius = 10; }
     plan = main_street;
     center = none;
     dressing = low;
@@ -107,7 +107,7 @@ ${livestockImports}
     at = ${compact ? '(36, -32)' : '(46, -34)'};
     radius = 16;
     safe_zone = 20;
-    flatten { blend = 10; }
+    flatten { falloff_radius = 10; }
     plan = main_street;
     center = none;
     dressing = low;

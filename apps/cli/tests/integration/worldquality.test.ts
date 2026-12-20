@@ -246,7 +246,7 @@ ${lifeImports.join('\n')}
     at = (0, 0);
     radius = 10;
     safe_zone = 12;
-    flatten { blend = 4; }
+    flatten { falloff_radius = 4; }
     plan = main_street;
     center = none;
     dressing = low;

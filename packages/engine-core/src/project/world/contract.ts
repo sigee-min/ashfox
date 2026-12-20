@@ -159,9 +159,61 @@ export interface WorldEntryImport {
   readonly span: SourceSpan;
 }
 
-interface WorldFlattenSpec {
-  readonly blend: number;
+export const WORLD_EDGE_BLENDS = ['linear', 'smoothstep', 'quintic'] as const;
+export type WorldEdgeBlend = (typeof WORLD_EDGE_BLENDS)[number];
+
+export const WORLD_GRADE_MODES = ['cut', 'fill', 'retaining', 'stairs', 'bridge'] as const;
+export type WorldGradeMode = (typeof WORLD_GRADE_MODES)[number];
+
+export const WORLD_FOUNDATION_RULES = ['plinth', 'terrace', 'slope'] as const;
+export type WorldFoundationRule = (typeof WORLD_FOUNDATION_RULES)[number];
+
+export const WORLD_SUBDIVISION_MODES = ['obb', 'grid', 'voronoi'] as const;
+export type WorldSubdivisionMode = (typeof WORLD_SUBDIVISION_MODES)[number];
+
+export interface WorldPendingConstraint {
+  readonly owner: string;
+  readonly field: string;
+  readonly track: 'S1' | 'S3' | 'S4';
+  readonly span: SourceSpan;
+}
+
+export interface WorldFlattenSpec {
   readonly elevation?: number;
+  readonly noiseDamp: number;
+  readonly smoothRadius: number;
+  readonly falloffRadius: number;
+  readonly retainingThreshold: number;
+  readonly edgeBlend: WorldEdgeBlend;
+  readonly span?: SourceSpan;
+}
+
+export interface WorldCorridorControls {
+  readonly contourBias?: number;
+  readonly gradeMode?: WorldGradeMode;
+  readonly edgeBlend?: WorldEdgeBlend;
+  readonly clearanceMask?: readonly string[];
+  readonly noiseDamp?: number;
+  readonly smoothRadius?: number;
+  readonly falloffRadius?: number;
+  readonly retainingThreshold?: number;
+}
+
+export interface WorldPlacementControls {
+  readonly foundationRule?: WorldFoundationRule;
+  readonly entryAnchor?: readonly [number, number, number];
+  readonly clearance?: number;
+}
+
+export interface WorldSettlementRecipeSpec {
+  readonly subdivision?: WorldSubdivisionMode;
+  readonly axisWeights?: readonly [number, number];
+  readonly spacing?: number;
+  readonly setbacks?: readonly [number, number, number];
+  readonly parcelArea?: readonly [number, number];
+  readonly frontageBounds?: readonly [number, number];
+  readonly uses?: readonly string[];
+  readonly contourBias?: number;
 }
 
 /**
@@ -181,7 +233,7 @@ export interface WorldTowerStackSpec {
   readonly span: SourceSpan;
 }
 
-export interface WorldVillageBuildingSpec {
+export interface WorldVillageBuildingSpec extends WorldPlacementControls {
   readonly selection?: {
     readonly query: import('../program/syntax/tagQuery').TagQuery;
     readonly alternatives: readonly string[];
@@ -211,6 +263,7 @@ export interface WorldSettlementSpec extends SettlementSite {
   readonly themeRef?: string;
   readonly theme?: import('../program/syntax/schemas').SettlementTheme;
   readonly flatten: WorldFlattenSpec;
+  readonly recipe?: WorldSettlementRecipeSpec;
   readonly buildings: readonly WorldVillageBuildingSpec[];
   readonly village?: WorldVillageSpec;
   readonly span: SourceSpan;
@@ -225,7 +278,7 @@ export interface WorldRoadProfileRef {
   readonly span: SourceSpan;
 }
 
-export interface WorldRoadSpec {
+export interface WorldRoadSpec extends WorldCorridorControls {
   readonly name: string;
   readonly from: WorldWaypointRef;
   readonly through: readonly WorldWaypointRef[];
@@ -262,6 +315,14 @@ export interface WorldScatterSpec {
   readonly scaleRange: readonly [number, number];
   readonly seedOffset: number;
   readonly cluster?: WorldScatterClusterSpec;
+  readonly corridorBand?: readonly [number, number];
+  readonly coastBand?: readonly [number, number];
+  readonly slopeRange?: readonly [number, number];
+  readonly elevationRange?: readonly [number, number];
+  readonly alongEdge?: readonly [number, number];
+  readonly inset?: number;
+  readonly poissonSpacing?: number;
+  readonly excludeMask?: readonly string[];
   readonly span: SourceSpan;
 }
 
@@ -320,7 +381,7 @@ export interface WorldBridgeSpec {
   readonly style?: string;
 }
 
-export interface WorldPoiSpec {
+export interface WorldPoiSpec extends WorldPlacementControls {
   readonly name: string;
   readonly asset: string;
   readonly at: readonly [number, number, number];
@@ -389,4 +450,5 @@ export interface WorldSourceUnit {
   readonly pois: readonly WorldPoiSpec[];
   readonly landmarks: readonly WorldLandmarkSpec[];
   readonly zones: readonly WorldZoneSpec[];
+  readonly pendingConstraints?: readonly WorldPendingConstraint[];
 }

@@ -82,7 +82,7 @@ ${VILLAGE_TREE_IMPORTS}
   import "../structures/thatch_cottage.ashfox" as cottage_alias;
   terrain { size = 128u; chunk_size = 64u; seed = 5; hydrology { rivers = 0; lakes = false; } }
   region vale { landform = continent; at = (0, 0); radius = 120; elevation = 12; climate = temperate; blend = 10; }
-  settlement hamlet { at = (0, 0); radius = 30; safe_zone = 32; tier = hamlet; flatten { blend = 6; elevation = 12; } buildings { cottage_alias as first; } }
+  settlement hamlet { at = (0, 0); radius = 30; safe_zone = 32; tier = hamlet; flatten { falloff_radius = 6; elevation = 12; } buildings { cottage_alias as first; } }
 }`,
     'alias_hamlet.ashfox',
   );

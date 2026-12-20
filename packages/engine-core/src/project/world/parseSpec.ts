@@ -31,7 +31,7 @@ export const failWorldLayout = createDomainFail('world.layout', 'world', (detail
   throw new WorldInputError(detail);
 });
 
-const LENGTH_UNITS: ReadonlySet<AshfoxUnit> = new Set(['plain', 'unit', 'block']);
+const LENGTH_UNITS: ReadonlySet<AshfoxUnit> = new Set(['plain', 'unit', 'block', 'metre']);
 const ANGLE_UNITS: ReadonlySet<AshfoxUnit> = new Set(['plain', 'degree', 'ratio']);
 const FACING_DEG: Readonly<Record<string, number>> = {
   north: 180,

@@ -74,7 +74,7 @@ export const districtSource = (plan = 'plaza_ring', chunkSize: 32 | 64 = 64) => 
  region plain { landform = continent; at = (0, 0); radius = 90; elevation = 51; climate = temperate; blend = 12; ruggedness = 0.15; }
  settlement millbank {
   at = (0, 0); tier = town; radius = 52; safe_zone = 56; plan = ${plan}; center = fountain; dressing = high;
-  flatten { elevation = 31; blend = 10; }
+  flatten { elevation = 31; falloff_radius = 10; }
   districts = [civic_plaza, market_ward, artisan_residential, outskirts_farmland];
   buildings { ${buildings.map(([id]) => id + ' as lot_' + id + ';').join(' ')} }
  }
@@ -97,7 +97,7 @@ export const transitSource = (radius = 62, chunkSize: 32 | 64 = 64) => `ashfox 1
    settlement station {
      at = (0, 0); radius = ${radius}; safe_zone = ${radius + 3};
      tier = metropolis; plan = grid; palette = concrete_glass; dressing = high;
-     flatten { elevation = 18; blend = 10; }
+     flatten { elevation = 18; falloff_radius = 10; }
      buildings { offices as depot; offices as bank; offices as clinic; }
    }
  }`;

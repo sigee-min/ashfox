@@ -1177,7 +1177,7 @@ structure jamb_cut {
     const mc = mergeGridColliders(fg, [air.descriptor, fd], false).length;
     assert.ok(cov > 0.01 && cov < 0.15 && mc === 2);
     const ws =
-      'ashfox 1\nworld lw { import "../structures/st.ashfox" as st; import "std/asset/tree/blossom_maple" as blossom_maple; terrain { seed = 1; size = 64u; chunk_size = 64u; sea_level = -8; } region r { landform = continent; at = (0, 0); radius = 32; elevation = 4; blend = 2; ruggedness = 0; } settlement s { at = (0, 0); radius = 24; safe_zone = 24; tier = hamlet; flatten { blend = 2; elevation = 4; } plan = main_street; center = none; dressing = low; infill = false; buildings { use b0 : st { offset = (0.5, 0, 0); facing = south; } use b90 : st { offset = (16, 0, 0.5); facing = east; } } } }';
+      'ashfox 1\nworld lw { import "../structures/st.ashfox" as st; import "std/asset/tree/blossom_maple" as blossom_maple; terrain { seed = 1; size = 64u; chunk_size = 64u; sea_level = -8; } region r { landform = continent; at = (0, 0); radius = 32; elevation = 4; blend = 2; ruggedness = 0; } settlement s { at = (0, 0); radius = 24; safe_zone = 24; tier = hamlet; flatten { falloff_radius = 2; elevation = 4; } plan = main_street; center = none; dressing = low; infill = false; buildings { use b0 : st { offset = (0.5, 0, 0); facing = south; } use b90 : st { offset = (16, 0, 0.5); facing = east; } } } }';
     const cw = compileTestWorld(parseWorldSource(ws), { 'structures/st.ashfox': s(true) });
     const lr = cw.structures!.stepped_subvoxel!;
     const ex = { overlay: false, furniture: false, zone: 'exterior' as const };

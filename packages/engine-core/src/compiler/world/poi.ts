@@ -289,13 +289,13 @@ export const reserveExplicitPois = (
   file: string,
 ): void => {
   for (const [i, poi] of pois.entries()) {
+    const spec = source.pois[i]!;
+    if (spec.foundationRule === 'slope' && !Number.isFinite(poi.position[1])) {
+      failWorldLayout(file, spec.span, 'finite ground support for slope POI', poi.name);
+    }
     const violation = reservePoi(resolver, fixtures, poi);
-    if (violation)
-      failWorldLayout(
-        file,
-        source.pois[i]!.span,
-        'a supported, unoccupied block placement',
-        violation,
-      );
+    if (violation && spec.foundationRule !== 'slope') {
+      failWorldLayout(file, spec.span, 'a supported, unoccupied block placement', violation);
+    }
   }
 };

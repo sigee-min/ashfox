@@ -9,7 +9,7 @@ export const FLAT_TEST_TERRAIN = `terrain { size = 128u; chunk_size = 64u; seed 
 
 const layoutOf = (tier: string, plan: string): string => {
   const src = `ashfox 1\nworld plan_probe { ${VILLAGE_TREE_IMPORTS} ${FLAT_TEST_TERRAIN}
-  settlement v { at = (0, 0); radius = 44; tier = ${tier}; plan = ${plan}; flatten { blend = 8; elevation = 14; } } }`;
+  settlement v { at = (0, 0); radius = 44; tier = ${tier}; plan = ${plan}; flatten { falloff_radius = 8; elevation = 14; } } }`;
   const village = compileTestWorld(parseWorldSource(src, 'plan_probe.ashfox')).settlements[0]!
     .village!;
   assert.equal(village.plan, plan, `${tier} keeps its authored plan`);

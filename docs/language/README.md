@@ -133,7 +133,7 @@ Run `ashfox library std list structure/block` to find the modules that export th
 
 ### `activity_period`
 
-Activity hours
+Hours
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -234,7 +234,7 @@ Timed particles
 
 ### `animal`
 
-Herd distribution and movement
+Herd
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -781,7 +781,7 @@ Emitter anchors
 
 ### `resident`
 
-Occupation, model and routes
+NPC
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -801,33 +801,41 @@ Occupation, model and routes
 
 ### `road_edge`
 
-Road boundary
+Edge
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `kind` | `{"kind":"enum","values":["none","curb","shoulder","gutter"]}` | false | — | Boundary shape. |
-| `height` | `{"kind":"number","unit":"metre","min":0}` | false | — | Rise at the boundary. |
-| `surface` | `{"kind":"asset"}` | true | — | Boundary surface. |
+| `kind` | `{"kind":"enum","values":["none","curb","shoulder","gutter"]}` | false | — | Shape. |
+| `height` | `{"kind":"number","unit":"metre","min":0}` | false | — | Height. |
+| `surface` | `{"kind":"asset"}` | true | — | Surface. |
 
 ### `road_lane`
 
-Cross-section strip
+Lane
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `use` | `{"kind":"enum","values":["walk","drive","cycle","rail","median","verge"]}` | false | — | Permitted use. |
-| `width` | `{"kind":"number","unit":"metre","min":0.01,"max":64}` | false | — | Strip width. |
-| `surface` | `{"kind":"asset"}` | false | — | Surface design. |
+| `use` | `{"kind":"enum","values":["walk","drive","cycle","rail","median","verge"]}` | false | — | Use. |
+| `width` | `{"kind":"number","unit":"metre","min":0.01,"max":64}` | false | — | Width. |
+| `surface` | `{"kind":"asset"}` | false | — | Surface. |
 
 ### `road_profile`
 
-Lanes from left to right
+Road
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `lanes` | `{"kind":"list","of":{"kind":"record","schema":"road_lane"},"minItems":1,"maxItems":32}` | false | — | Ordered strips. |
-| `edge` | `{"kind":"record","schema":"road_edge"}` | false | — | Outer boundary. |
-| `wear` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Surface wear fraction. |
+| `edge` | `{"kind":"record","schema":"road_edge"}` | false | — | Edge. |
+| `wear` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Wear. |
+| `contour_bias` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Contour bias. |
+| `grade_mode` | `{"kind":"enum","values":["cut","fill","retaining","stairs","bridge"]}` | true | — | Grade mode. |
+| `edge_blend` | `{"kind":"enum","values":["linear","smoothstep","quintic"]}` | true | — | Curve. |
+| `clearance_mask` | `{"kind":"list","of":{"kind":"tag"},"maxItems":32}` | true | — | Clearance. |
+| `noise_damp` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Damp. |
+| `smooth_radius` | `{"kind":"number","unit":"metre","min":0,"max":64}` | true | — | Smooth. |
+| `falloff_radius` | `{"kind":"number","unit":"metre","min":0,"max":128}` | true | — | Falloff. |
+| `retaining_threshold` | `{"kind":"number","unit":"metre","min":0,"max":64}` | true | — | Wall drop. |
 
 ### `room_finish`
 
@@ -888,7 +896,7 @@ Related search terms
 
 ### `settlement_defaults`
 
-Plan selection
+Def
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -903,7 +911,7 @@ Plan selection
 
 ### `settlement_district`
 
-Radial zoning
+Zone
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -914,7 +922,7 @@ Radial zoning
 
 ### `settlement_features`
 
-Plan capabilities
+Opts
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -935,7 +943,7 @@ Plan capabilities
 
 ### `settlement_scale`
 
-Tier settings
+Scale
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -947,7 +955,7 @@ Tier settings
 
 ### `settlement_theme`
 
-Planning inputs
+Plan
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -975,10 +983,18 @@ Planning inputs
 | `plaza_trees` | `{"kind":"record","schema":"tree_density"}` | false | — | Counts and target canopy coverage. |
 | `alley_trees` | `{"kind":"record","schema":"tree_density"}` | false | — | Counts and target canopy coverage. |
 | `yard_trees` | `{"kind":"record","schema":"tree_density"}` | false | — | Counts and target canopy coverage. |
+| `subdivision` | `{"kind":"enum","values":["obb","grid","voronoi"]}` | true | — | Parcel mode. |
+| `axis_weights` | `{"kind":"vec2","unit":"none"}` | true | — | Weights. |
+| `spacing` | `{"kind":"number","unit":"metre","min":0,"max":64}` | true | — | Spacing. |
+| `setbacks` | `{"kind":"vec3","unit":"none"}` | true | — | Setbacks. |
+| `parcel_area` | `{"kind":"vec2","unit":"none"}` | true | — | Area. |
+| `frontage_bounds` | `{"kind":"vec2","unit":"none"}` | true | — | Frontage. |
+| `uses` | `{"kind":"list","of":{"kind":"tag"},"maxItems":32}` | true | — | Uses. |
+| `contour_bias` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Bias. |
 
 ### `settlement_tier`
 
-Growth limits
+Tier
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1239,7 +1255,7 @@ Height response
 
 ### `tree_density`
 
-Tree counts
+Trees
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1409,7 +1425,7 @@ Facade details
 
 ### `vehicle`
 
-Model and lane movement
+Car
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1423,7 +1439,7 @@ Model and lane movement
 
 ### `vfx_palette`
 
-Four color stops
+Colors
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1535,7 +1551,7 @@ Climate response
 
 ### `window_light`
 
-Weighted window colour
+Light
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1544,7 +1560,7 @@ Weighted window colour
 
 ### `window_style`
 
-Glazing and occupancy
+Win
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |

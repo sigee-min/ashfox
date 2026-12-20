@@ -1,21 +1,28 @@
 import { worldFields } from '../../../../library/sdk/language/world';
 import type { AshfoxExpr, AshfoxNamedBlock } from '../program/syntax/blockAst';
 import {
+  WORLD_EDGE_BLENDS,
+  WORLD_GRADE_MODES,
   WORLD_LANDFORMS,
   WORLD_ROAD_SURFACES,
   WORLD_ROUTE_KINDS,
   WORLD_SCATTER_AVOIDS,
   WORLD_SETTLEMENT_PALETTES,
   WORLD_SETTLEMENT_TIERS,
+  WORLD_SUBDIVISION_MODES,
   WORLD_VILLAGE_CENTERS,
   WORLD_VILLAGE_DRESSINGS,
   WORLD_VILLAGE_PLANS,
+  type WorldCorridorControls,
+  type WorldFlattenSpec,
+  type WorldPendingConstraint,
   type WorldRegionSpec,
   type WorldRoadProfileRef,
   type WorldRoadSpec,
   type WorldRoadSurface,
   type WorldRouteSpec,
   type WorldScatterSpec,
+  type WorldSettlementRecipeSpec,
   type WorldSettlementSpec,
   type WorldVillageSpec,
 } from './contract';
@@ -118,8 +125,157 @@ const parseSettlementVillage = (
   };
 };
 
+const readNumTuple2 = (
+  expr: AshfoxExpr,
+  file: string,
+  label: string,
+  ordered: boolean,
+  readEl: (e: AshfoxExpr, f: string, l: string) => number = (e, f) => readNum(e, f),
+): readonly [number, number] => {
+  if (expr.kind !== 'tuple' || expr.elements.length !== 2) {
+    return failWorld(file, expr.span, `${label} (min, max) tuple`, expr.kind);
+  }
+  const a = readEl(expr.elements[0]!, file, `${label} min`);
+  const b = readEl(expr.elements[1]!, file, `${label} max`);
+  if (ordered && a > b) {
+    return failWorld(file, expr.span, `${label} min <= max`, `${a} > ${b}`);
+  }
+  return [a, b];
+};
+
+const readNumTuple3NonNeg = (
+  expr: AshfoxExpr,
+  file: string,
+  label: string,
+): readonly [number, number, number] => {
+  if (expr.kind !== 'tuple' || expr.elements.length !== 3) {
+    return failWorld(file, expr.span, `${label} (front, side, back) tuple`, expr.kind);
+  }
+  return [
+    readNonNeg(expr.elements[0]!, file, `${label}.front`),
+    readNonNeg(expr.elements[1]!, file, `${label}.side`),
+    readNonNeg(expr.elements[2]!, file, `${label}.back`),
+  ];
+};
+
+const parseFlattenSpec = (
+  flattenBlock: AshfoxNamedBlock['block'] | undefined,
+  radius: number,
+  file: string,
+): WorldFlattenSpec => {
+  const defaultFalloff = radius * 0.35;
+  if (!flattenBlock) {
+    return {
+      noiseDamp: 0,
+      smoothRadius: 2,
+      falloffRadius: defaultFalloff,
+      retainingThreshold: 2,
+      edgeBlend: 'quintic',
+    };
+  }
+  const flat = readWorldBlock(flattenBlock, file, worldFields.flatten);
+  const elevation = flat.opt('elevation', (e) => readWorldHeight(e, file, 'settlement elevation'));
+  const noiseDamp = flat.get('noise_damp', 0, (e) =>
+    readRange(e, file, 'flatten.noise_damp', 0, 1),
+  );
+  const smoothRadius = flat.get('smooth_radius', 2, (e) =>
+    readNonNeg(e, file, 'flatten.smooth_radius'),
+  );
+  if (noiseDamp > 0 && smoothRadius <= 0) {
+    failWorld(
+      file,
+      flat.spans.get('smooth_radius') ?? flattenBlock.span,
+      'positive flatten.smooth_radius when noise_damp > 0',
+      String(smoothRadius),
+    );
+  }
+  const falloffRadius = flat.get('falloff_radius', defaultFalloff, (e) =>
+    readNonNeg(e, file, 'flatten.falloff_radius'),
+  );
+  const retainingThreshold = flat.get('retaining_threshold', 2, (e) =>
+    readNonNeg(e, file, 'flatten.retaining_threshold'),
+  );
+  const edgeBlend = flat.get('edge_blend', 'quintic', (e) =>
+    readEnum(e, WORLD_EDGE_BLENDS, file, 'flatten.edge_blend'),
+  );
+  return {
+    ...(elevation !== undefined ? { elevation } : {}),
+    noiseDamp,
+    smoothRadius,
+    falloffRadius,
+    retainingThreshold,
+    edgeBlend,
+    span: flattenBlock.span,
+  };
+};
+
+const parseSettlementRecipe = (
+  f: ReturnType<typeof readWorldBlock>,
+  file: string,
+): {
+  readonly recipe?: WorldSettlementRecipeSpec;
+  readonly spans: readonly WorldPendingConstraint[];
+} => {
+  const spans: WorldPendingConstraint[] = [];
+  const mark = (field: string, owner: string) => {
+    const span = f.spans.get(field);
+    if (span) spans.push({ owner, field, track: 'S4', span });
+  };
+  const owner = 'settlement';
+  const subdivision = f.opt('subdivision', (e) => {
+    mark('subdivision', owner);
+    return readEnum(e, WORLD_SUBDIVISION_MODES, file, 'settlement subdivision');
+  });
+  const axisWeights = f.opt('axis_weights', (e) => {
+    mark('axis_weights', owner);
+    return readNumTuple2(e, file, 'axis_weights', false, (el, fl, lb) => readNonNeg(el, fl, lb));
+  });
+  const spacing = f.opt('spacing', (e) => {
+    mark('spacing', owner);
+    return readNonNeg(e, file, 'settlement spacing');
+  });
+  const setbacks = f.opt('setbacks', (e) => {
+    mark('setbacks', owner);
+    return readNumTuple3NonNeg(e, file, 'settlement setbacks');
+  });
+  const parcelArea = f.opt('parcel_area', (e) => {
+    mark('parcel_area', owner);
+    return readNumTuple2(e, file, 'parcel_area', true, readPositiveNum);
+  });
+  const frontageBounds = f.opt('frontage_bounds', (e) => {
+    mark('frontage_bounds', owner);
+    return readNumTuple2(e, file, 'frontage_bounds', true, readPositiveNum);
+  });
+  const uses = f.opt('uses', (e) => {
+    mark('uses', owner);
+    return readList(e, (el) => readIdent(el, file, 'settlement use tag'));
+  });
+  const contourBias = f.opt('contour_bias', (e) => {
+    mark('contour_bias', owner);
+    return readRange(e, file, 'settlement contour_bias', 0, 1);
+  });
+  if (!spans.length) return { spans };
+  return {
+    recipe: {
+      ...(subdivision !== undefined ? { subdivision } : {}),
+      ...(axisWeights !== undefined ? { axisWeights } : {}),
+      ...(spacing !== undefined ? { spacing } : {}),
+      ...(setbacks !== undefined ? { setbacks } : {}),
+      ...(parcelArea !== undefined ? { parcelArea } : {}),
+      ...(frontageBounds !== undefined ? { frontageBounds } : {}),
+      ...(uses !== undefined ? { uses } : {}),
+      ...(contourBias !== undefined ? { contourBias } : {}),
+    },
+    spans,
+  };
+};
+
 /** Parses a named `settlement` block with grading pad or declarative village configuration. */
-export const parseSettlementBlock = (stmt: AshfoxNamedBlock, file: string): WorldSettlementSpec => {
+export const parseSettlementBlock = (
+  stmt: AshfoxNamedBlock,
+  file: string,
+  pending?: WorldPendingConstraint[],
+): WorldSettlementSpec => {
   const name = stmt.name ?? failWorld(file, stmt.span, 'settlement <name>', 'anonymous');
   const f = splitBlockSubBlocks(stmt.block, worldFields.settlement, file, stmt.span);
   const flattenBlock = f.subs.get('flatten');
@@ -132,8 +288,11 @@ export const parseSettlementBlock = (stmt: AshfoxNamedBlock, file: string): Worl
   const radius = f.get('radius', Math.min(defaultRadius, WORLD_SETTLEMENT_RADIUS_MAX), (e) =>
     readPositiveNum(e, file, 'settlement radius', WORLD_SETTLEMENT_RADIUS_MAX),
   );
-  const flat = flattenBlock ? readWorldBlock(flattenBlock, file, worldFields.flatten) : null;
-  const elevation = flat?.opt('elevation', (e) => readWorldHeight(e, file, 'settlement elevation'));
+  const flatten = parseFlattenSpec(flattenBlock, radius, file);
+  const { recipe, spans } = parseSettlementRecipe(f, file);
+  if (pending && spans.length) {
+    for (const s of spans) pending.push({ ...s, owner: `settlement ${name}` });
+  }
   const themeRef = f.opt('theme', (e) => readIdent(e, file, 'settlement theme'));
   return {
     name,
@@ -141,12 +300,8 @@ export const parseSettlementBlock = (stmt: AshfoxNamedBlock, file: string): Worl
     radius,
     ...(themeRef !== undefined ? { themeRef } : {}),
     safeZone: f.get('safe_zone', radius * 1.25, (e) => readPositiveNum(e, file, 'safe_zone')),
-    flatten: {
-      blend: flat
-        ? flat.get('blend', radius * 0.35, (e) => readPositiveNum(e, file, 'flatten.blend'))
-        : radius * 0.35,
-      ...(elevation !== undefined ? { elevation } : {}),
-    },
+    flatten,
+    ...(recipe ? { recipe } : {}),
     buildings,
     ...(village ? { village } : {}),
     span: stmt.span,
@@ -172,6 +327,59 @@ const parseRoadSurface = (
   return readEnum(expr, WORLD_ROAD_SURFACES, file, 'road surface');
 };
 
+const parseCorridorControls = (
+  f: ReturnType<typeof readWorldBlock>,
+  file: string,
+  owner: string,
+  pending?: WorldPendingConstraint[],
+): WorldCorridorControls => {
+  const mark = (field: string) => {
+    const span = f.spans.get(field);
+    if (pending && span) pending.push({ owner, field, track: 'S1', span });
+  };
+  const contourBias = f.opt('contour_bias', (e) => {
+    mark('contour_bias');
+    return readRange(e, file, `${owner}.contour_bias`, 0, 1);
+  });
+  const gradeMode = f.opt('grade_mode', (e) => {
+    mark('grade_mode');
+    return readEnum(e, WORLD_GRADE_MODES, file, `${owner}.grade_mode`);
+  });
+  const edgeBlend = f.opt('edge_blend', (e) =>
+    readEnum(e, WORLD_EDGE_BLENDS, file, `${owner}.edge_blend`),
+  );
+  const clearanceMask = f.opt('clearance_mask', (e) => {
+    mark('clearance_mask');
+    return readList(e, (el) => readIdent(el, file, 'clearance mask tag'));
+  });
+  const noiseDamp = f.opt('noise_damp', (e) => readRange(e, file, `${owner}.noise_damp`, 0, 1));
+  const smoothRadius = f.opt('smooth_radius', (e) => readNonNeg(e, file, `${owner}.smooth_radius`));
+  if (noiseDamp !== undefined && noiseDamp > 0 && smoothRadius !== undefined && smoothRadius <= 0) {
+    failWorld(
+      file,
+      f.spans.get('smooth_radius')!,
+      `positive ${owner}.smooth_radius when noise_damp > 0`,
+      String(smoothRadius),
+    );
+  }
+  const falloffRadius = f.opt('falloff_radius', (e) =>
+    readNonNeg(e, file, `${owner}.falloff_radius`),
+  );
+  const retainingThreshold = f.opt('retaining_threshold', (e) =>
+    readNonNeg(e, file, `${owner}.retaining_threshold`),
+  );
+  return {
+    ...(contourBias !== undefined ? { contourBias } : {}),
+    ...(gradeMode !== undefined ? { gradeMode } : {}),
+    ...(edgeBlend !== undefined ? { edgeBlend } : {}),
+    ...(clearanceMask !== undefined ? { clearanceMask } : {}),
+    ...(noiseDamp !== undefined ? { noiseDamp } : {}),
+    ...(smoothRadius !== undefined ? { smoothRadius } : {}),
+    ...(falloffRadius !== undefined ? { falloffRadius } : {}),
+    ...(retainingThreshold !== undefined ? { retainingThreshold } : {}),
+  };
+};
+
 const parsePathFields = <S extends WorldRoadSurface | WorldRoadProfileRef>(
   stmt: AshfoxNamedBlock,
   f: ReturnType<typeof readWorldBlock>,
@@ -183,11 +391,13 @@ const parsePathFields = <S extends WorldRoadSurface | WorldRoadProfileRef>(
     readonly surface: WorldRoadSurface;
   },
   readSurface: (expr: AshfoxExpr) => S,
+  pending?: WorldPendingConstraint[],
 ) => {
+  const name = stmt.name ?? failWorld(file, stmt.span, `${label} <name>`, 'anonymous');
   const widthExpr = f.exprs.get('width');
   const surfaceExpr = f.exprs.get('surface');
   return {
-    name: stmt.name ?? failWorld(file, stmt.span, `${label} <name>`, 'anonymous'),
+    name,
     from: readWaypoint(f.req('from', `${label} from`), file),
     through: f.get('through', [], (e) => readList(e, (el) => readWaypoint(el, file))),
     to: readWaypoint(f.req('to', `${label} to`), file),
@@ -197,12 +407,17 @@ const parsePathFields = <S extends WorldRoadSurface | WorldRoadProfileRef>(
     ...(label === 'road' && widthExpr ? { widthSpan: widthExpr.span } : {}),
     maxSlope: f.get('max_slope', defaults.maxSlope, (e) => readSlopeLimit(e, file)),
     surface: surfaceExpr ? readSurface(surfaceExpr) : defaults.surface,
+    ...parseCorridorControls(f, file, `${label} ${name}`, pending),
     span: stmt.span,
   };
 };
 
 /** Parses a named `road` block connecting world waypoints. */
-export const parseRoadBlock = (stmt: AshfoxNamedBlock, file: string): WorldRoadSpec =>
+export const parseRoadBlock = (
+  stmt: AshfoxNamedBlock,
+  file: string,
+  pending?: WorldPendingConstraint[],
+): WorldRoadSpec =>
   parsePathFields(
     stmt,
     readWorldBlock(stmt.block, file, worldFields.road, undefined, stmt.span),
@@ -210,10 +425,15 @@ export const parseRoadBlock = (stmt: AshfoxNamedBlock, file: string): WorldRoadS
     'road',
     { width: 5, maxSlope: 0.22, surface: 'cobble' },
     (e) => parseRoadSurface(e, file),
+    pending,
   );
 
 /** Parses a named `route` block (trade route or trail) connecting world waypoints. */
-export const parseRouteBlock = (stmt: AshfoxNamedBlock, file: string): WorldRouteSpec => {
+export const parseRouteBlock = (
+  stmt: AshfoxNamedBlock,
+  file: string,
+  pending?: WorldPendingConstraint[],
+): WorldRouteSpec => {
   const f = readWorldBlock(stmt.block, file, worldFields.route, undefined, stmt.span);
   const kind = f.get('kind', 'trade', (e) => readEnum(e, WORLD_ROUTE_KINDS, file, 'route kind'));
   return {
@@ -228,6 +448,7 @@ export const parseRouteBlock = (stmt: AshfoxNamedBlock, file: string): WorldRout
         surface: kind === 'trail' ? 'dirt' : 'gravel',
       },
       (e) => readEnum(e, WORLD_ROAD_SURFACES, file, 'road surface'),
+      pending,
     ),
     kind,
   };
@@ -337,11 +558,72 @@ const scatterSpacing = (
   return { along: 'road' as const, minSpacing };
 };
 
+const parseScatterSpatialFields = (
+  f: ReturnType<typeof readWorldBlock>,
+  file: string,
+  owner: string,
+  pending?: WorldPendingConstraint[],
+) => {
+  const mark = (field: string) => {
+    const span = f.spans.get(field);
+    if (pending && span) pending.push({ owner, field, track: 'S3', span });
+  };
+  const corridorBand = f.opt('corridor_band', (e) => {
+    mark('corridor_band');
+    return readNumTuple2(e, file, 'corridor_band', true);
+  });
+  const coastBand = f.opt('coast_band', (e) => {
+    mark('coast_band');
+    return readNumTuple2(e, file, 'coast_band', true);
+  });
+  const slopeRange = f.opt('slope_range', (e) => {
+    mark('slope_range');
+    return readNumTuple2(e, file, 'slope_range', true, (el, fl, lb) => readRange(el, fl, lb, 0, 2));
+  });
+  const elevationRange = f.opt('elevation_range', (e) => {
+    mark('elevation_range');
+    return readNumTuple2(e, file, 'elevation_range', true, readWorldHeight);
+  });
+  const alongEdge = f.opt('along_edge', (e) => {
+    mark('along_edge');
+    if (e.kind !== 'tuple' || e.elements.length !== 2) {
+      return failWorld(file, e.span, 'along_edge (offset, step) tuple', e.kind);
+    }
+    return [
+      readNum(e.elements[0]!, file),
+      readPositiveNum(e.elements[1]!, file, 'along_edge step'),
+    ] as const;
+  });
+  const inset = f.opt('inset', (e) => {
+    mark('inset');
+    return readNonNeg(e, file, 'scatter inset');
+  });
+  const poissonSpacing = f.opt('poisson_spacing', (e) => {
+    mark('poisson_spacing');
+    return readPositiveNum(e, file, 'poisson_spacing');
+  });
+  const excludeMask = f.opt('exclude_mask', (e) => {
+    mark('exclude_mask');
+    return readList(e, (el) => readIdent(el, file, 'exclude mask tag'));
+  });
+  return {
+    ...(corridorBand !== undefined ? { corridorBand } : {}),
+    ...(coastBand !== undefined ? { coastBand } : {}),
+    ...(slopeRange !== undefined ? { slopeRange } : {}),
+    ...(elevationRange !== undefined ? { elevationRange } : {}),
+    ...(alongEdge !== undefined ? { alongEdge } : {}),
+    ...(inset !== undefined ? { inset } : {}),
+    ...(poissonSpacing !== undefined ? { poissonSpacing } : {}),
+    ...(excludeMask !== undefined ? { excludeMask } : {}),
+  };
+};
+
 /** Parses a named `scatter` block distributing prop assets across biomes and climates. */
 export const parseScatterBlock = (
   stmt: AshfoxNamedBlock,
   file: string,
   index: number,
+  pending?: WorldPendingConstraint[],
 ): WorldScatterSpec => {
   const name = stmt.name ?? failWorld(file, stmt.span, 'scatter <name>', 'anonymous');
   const f = splitBlockSubBlocks(stmt.block, worldFields.scatter, file, stmt.span);
@@ -365,6 +647,7 @@ export const parseScatterBlock = (
     scaleRange: readScatterScaleRange(f.exprs.get('scale'), file),
     seedOffset: f.get('seed', index + 1, (e) => Math.round(readNum(e, file))),
     ...(cluster ? { cluster } : {}),
+    ...parseScatterSpatialFields(f, file, `scatter ${name}`, pending),
     span: stmt.span,
   };
 };

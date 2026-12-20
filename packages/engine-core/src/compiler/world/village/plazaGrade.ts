@@ -1,12 +1,9 @@
+import { quinticFade } from '../civilGrade';
 import { indexNearestPoint2d } from '../nearestPoint';
 import type { WorldVillagePlan } from '../../../project/world/contract';
 import type { StreetEdge, StreetGraphPlan, StreetNode, Xz } from './contract';
 
-export const quinticFade = (edge0: number, edge1: number, x: number): number => {
-  if (edge0 === edge1) return x >= edge1 ? 1 : 0;
-  const u = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
-  return u * u * u * (u * (u * 6 - 15) + 10);
-};
+export { quinticFade };
 
 /** The ground a settlement levels around its plaza, from planning through terracing. */
 export interface PlazaGradeArea {
@@ -27,7 +24,9 @@ export const plazaGradeWeight = (area: PlazaGradeArea, [x, z]: Xz): number => {
     area.explicitElevation !== undefined || (area.radius >= 28 && area.plan !== 'hillside');
   const core = pioneer ? Math.max(4.0, area.radius * 0.78) : Math.max(3.0, area.plazaRadius * 0.65);
   const outer = pioneer
-    ? area.radius + Math.max(4, area.gradeWidth)
+    ? area.gradeWidth === 0
+      ? core
+      : area.radius + Math.max(4, area.gradeWidth)
     : core + area.blendWidth * 0.75;
   if (dist >= outer) return 0;
   return dist <= core ? 1 : quinticFade(outer, core, dist);

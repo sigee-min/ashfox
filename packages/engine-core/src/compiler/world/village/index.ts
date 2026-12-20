@@ -115,6 +115,7 @@ export const compileCivilSettlements = (
         exclusionMasks: masks,
         parcels: v.parcels,
         retainingWalls: v.retainingWalls,
+        retainingThreshold: v.retainingThreshold,
         ...(v.fortification ? { fortification: v.fortification } : {}),
         quays: v.quays,
         farmPlots: v.farmPlots,
@@ -153,7 +154,12 @@ export const finalizeCivilSettlements = (
   return settlements.map((s) => {
     const plan = planned.get(s.name);
     if (!plan || !s.village) return s;
-    const retainingWalls = fitRetainingWalls(plan.retainingWalls, s.village.lanes, levelAt);
+    const retainingWalls = fitRetainingWalls(
+      plan.retainingWalls,
+      s.village.lanes,
+      levelAt,
+      plan.retainingThreshold,
+    );
     const { props, exclusionMasks, report } = compileVillageDressing(
       {
         ...plan,
@@ -211,7 +217,12 @@ export const finalizeVillageColumns = (
       ...lane,
       points: lane.points.map(([x, , z]) => [x, colY(x, z), z] as const),
     }));
-    const retainingWalls = fitRetainingWalls(s.village.retainingWalls ?? [], lanes, colY);
+    const retainingWalls = fitRetainingWalls(
+      s.village.retainingWalls ?? [],
+      lanes,
+      colY,
+      s.village.retainingThreshold,
+    );
     const fortification = s.village.fortification
       ? reseatFortification(s.village.fortification, colY)
       : undefined;

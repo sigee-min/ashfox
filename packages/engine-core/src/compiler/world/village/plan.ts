@@ -66,8 +66,10 @@ const settlementReach = (
 const gradeWidths = (
   spec: WorldSettlementSpec,
 ): Pick<PlannedVillage, 'blendWidth' | 'gradeWidth'> => {
-  const blendWidth = Math.max(3.5, Math.min(8, spec.flatten.blend * 0.4));
-  const gradeWidth = isExpandedVillage(spec) ? Math.max(4, spec.flatten.blend) : blendWidth;
+  const falloff = spec.flatten.falloffRadius;
+  if (falloff === 0) return { blendWidth: 0, gradeWidth: 0 };
+  const blendWidth = Math.max(3.5, Math.min(8, falloff * 0.4));
+  const gradeWidth = isExpandedVillage(spec) ? Math.max(4, falloff) : blendWidth;
   return { blendWidth, gradeWidth };
 };
 
@@ -298,6 +300,11 @@ const buildVillagePlacementsAndInfra = (p: PlanStageInput): PlannedVillage => {
     palette: resolveDistrictPalette(p.spec, p.theme),
     infill: v.infill ?? true,
     plazaElevation,
+    noiseDamp: p.spec.flatten.noiseDamp,
+    smoothRadius: p.spec.flatten.smoothRadius,
+    falloffRadius: p.spec.flatten.falloffRadius,
+    retainingThreshold: p.spec.flatten.retainingThreshold,
+    edgeBlend: p.spec.flatten.edgeBlend,
     mainAxisDeg: graph.vistaAxisDeg,
     ...(graph.vistaTarget ? { vistaTarget: graph.vistaTarget } : {}),
     streetGraph: graph,

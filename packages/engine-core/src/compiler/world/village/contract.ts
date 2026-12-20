@@ -182,6 +182,11 @@ export interface PlannedVillage extends SettlementSite {
   /** POIs, cave mouths and landmarks that buildings and props leave standing in the open. */
   readonly anchors: readonly GameplayAnchor[];
   readonly explicitElevation?: number;
+  readonly noiseDamp: number;
+  readonly smoothRadius: number;
+  readonly falloffRadius: number;
+  readonly retainingThreshold: number;
+  readonly edgeBlend: import('../civilGrade').CivilEdgeBlend;
   readonly blendWidth: number;
   /** Ground past the radius graded back to natural terrain, so roads can leave the pad. */
   readonly gradeWidth: number;

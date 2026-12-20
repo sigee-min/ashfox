@@ -11,11 +11,11 @@ world sub_corridor {
   }
   settlement west_town {
     at = (-42, 0); radius = 14; safe_zone = 18;
-    flatten { blend = 10; elevation = 12; }
+    flatten { falloff_radius = 10; elevation = 12; }
   }
   settlement east_town {
     at = (42, 0); radius = 14; safe_zone = 18;
-    flatten { blend = 10; elevation = 12; }
+    flatten { falloff_radius = 10; elevation = 12; }
   }
   cave ridge_tunnel {
     profile = masonry_vault;
