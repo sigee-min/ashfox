@@ -1,5 +1,5 @@
 import { hash2d } from '../../math/noise';
-import { sampleLanePoints } from './village/modernLane';
+import { sampleEdgeCadence } from './edgeCadence';
 import { type FixtureCatalog } from './village/propCatalog';
 import { createMulberry32 } from '../../math/rng';
 import type { WorldScatterSpec, WorldSourceUnit } from '../../project/world/contract';
@@ -21,6 +21,7 @@ import {
   type ScatterPolicy,
 } from './scatterPolicy';
 import { resolveScatterDemand, SCATTER_AREA_UNIT_M2 } from './scatterDensity';
+import { checkScatterFieldConstraints } from './spatialFields';
 
 import { worldLod0ColumnGrid } from './columnGrid';
 import { PlacementResolver } from './placement';
@@ -47,6 +48,8 @@ interface ScatterDensityReport {
   readonly feasibleCount: number;
   readonly placedCount: number;
   readonly achievedCount: number;
+  readonly unsatisfiedCount: number;
+  readonly bounded: boolean;
   readonly rejections: Readonly<Record<string, number>>;
   readonly collisionChecks: number;
 }
@@ -92,18 +95,34 @@ interface ScatterMetrics {
   collisionChecks: number;
 }
 
+interface PlacedFootprint {
+  readonly x: number;
+  readonly z: number;
+  readonly radius: number;
+}
+
+const scaledFootprintRadius = (fixtures: FixtureCatalog, asset: string, scale: number): number => {
+  const half = fixtures[asset]?.half;
+  return half ? Math.hypot(half[0], half[1]) * scale : 0;
+};
+
 const hasTooCloseNeighbor = (
-  bins: WorldSpatialBins<readonly [number, number]>,
+  bins: WorldSpatialBins<PlacedFootprint>,
   wx: number,
   wz: number,
   spacing: number,
+  candidateRadius: number,
+  maxPlacedRadius: number,
   metrics: ScatterMetrics,
-): boolean =>
-  spacing > 0 &&
-  bins.someBounds(radiusBounds(wx, wz, spacing), ([px, pz]) => {
+): boolean => {
+  const searchRadius = Math.max(spacing, candidateRadius + maxPlacedRadius);
+  if (searchRadius <= 0) return false;
+  return bins.someBounds(radiusBounds(wx, wz, searchRadius), (p) => {
     metrics.collisionChecks += 1;
-    return Math.hypot(wx - px, wz - pz) < spacing;
+    const minSep = Math.max(spacing, candidateRadius + p.radius);
+    return Math.hypot(wx - p.x, wz - p.z) < minSep;
   });
+};
 
 interface ScatterCtx extends ScatterEnvironment {
   readonly resolver: PlacementResolver;
@@ -142,7 +161,13 @@ const isCellBaseEligible = (
   const climate = ctx.profiles.labels[ctx.climates[idx]!]!;
   if (!matchesBiomeOrClimate(ctx.rule, biome, climate)) return false;
   if ((hf.cavePortalMask[idx]! & 3) !== 0) return false;
+  if (ctx.policy.fieldView.clearanceAt(wx, wz, hf.heights[idx]!).hardProtected) return false;
   if (isVillageOrBuildingLandUse(landUse.sample(wx, wz))) return false;
+  if (
+    checkScatterFieldConstraints(ctx.policy.fieldView, ctx.rule, wx, wz, hf.heights[idx]!) !== null
+  ) {
+    return false;
+  }
   if (ctx.rule.avoid.includes('cliffs') && hf.normals[idx * 3 + 1]! < 0.78) return false;
   if (!ctx.rule.avoid.includes('water')) return true;
   const h = hf.heights[idx]!;
@@ -252,11 +277,12 @@ function* nearbyCells(step: number, spacing: number) {
 const expandClusterGrove = (
   ctx: ScatterCtx,
   seedInst: WorldScatterInstance,
-  bins: WorldSpatialBins<readonly [number, number]>,
+  bins: WorldSpatialBins<PlacedFootprint>,
   metrics: ScatterMetrics,
   remainingItems: number,
   remainingAttempts: number,
   rng: () => number,
+  radiusState: { max: number },
 ): readonly WorldScatterInstance[] => {
   const cluster = ctx.rule.cluster;
   if (!cluster || cluster.spacing > cluster.radius || remainingItems <= 0 || remainingAttempts <= 0)
@@ -280,7 +306,18 @@ const expandClusterGrove = (
     const rotationY = (Math.floor(rng() * 4) & 3) * (Math.PI * 0.5);
     const wx = Math.max(-half, Math.min(half, seedInst.position[0] + dx));
     const wz = Math.max(-half, Math.min(half, seedInst.position[2] + dz));
-    const m = tryPlaceCandidate(ctx, wx, wz, scale, rotationY, bins, metrics, seedInst, false);
+    const m = tryPlaceCandidate(
+      ctx,
+      wx,
+      wz,
+      scale,
+      rotationY,
+      bins,
+      metrics,
+      radiusState,
+      seedInst,
+      false,
+    );
     if (m) members.push(m);
   }
   return members;
@@ -292,14 +329,15 @@ const tryPlaceCandidate = (
   wz: number,
   scale: number,
   rotationY: number,
-  bins: WorldSpatialBins<readonly [number, number]>,
+  bins: WorldSpatialBins<PlacedFootprint>,
   metrics: ScatterMetrics,
+  radiusState: { max: number },
   parent?: WorldScatterInstance,
   retry = true,
 ): WorldScatterInstance | null => {
   const geometry = groundGeometry(ctx.fixtures, ctx.rule.asset, scale);
   const box = ctx.resolver.ground([wx, wz], (rotationY * 180) / Math.PI, geometry);
-  const [sx, , sz] = box.position;
+  const [sx, sy, sz] = box.position;
   if (
     parent &&
     Math.hypot(sx - parent.position[0], sz - parent.position[2]) > ctx.rule.cluster!.radius
@@ -307,8 +345,12 @@ const tryPlaceCandidate = (
     bumpReason(metrics.rejections, 'spacing');
     return null;
   }
-  const spacing = Math.max(1e-3, parent ? ctx.rule.cluster!.spacing : ctx.rule.minSpacing);
-  if (hasTooCloseNeighbor(bins, sx, sz, spacing, metrics)) {
+  const baseSpacing = parent
+    ? ctx.rule.cluster!.spacing
+    : (ctx.rule.poissonSpacing ?? ctx.rule.minSpacing);
+  const spacing = Math.max(1e-3, baseSpacing);
+  const candRadius = scaledFootprintRadius(ctx.fixtures, ctx.rule.asset, scale);
+  if (hasTooCloseNeighbor(bins, sx, sz, spacing, candRadius, radiusState.max, metrics)) {
     bumpReason(metrics.rejections, 'spacing');
     return null;
   }
@@ -327,7 +369,7 @@ const tryPlaceCandidate = (
     bumpReason(metrics.rejections, 'empty_asset');
     return null;
   }
-  const excluded = ctx.policy.exclusionAt(sx, sz, asset);
+  const excluded = ctx.policy.exclusionAt(sx, sz, asset, sy);
   if (excluded !== null) {
     bumpReason(metrics.rejections, excluded);
     return null;
@@ -351,7 +393,7 @@ const tryPlaceCandidate = (
       return null;
     }
     const { step } = worldLod0ColumnGrid(ctx.heightfield);
-    for (const [dx, dz] of nearbyCells(step, ctx.rule.minSpacing)) {
+    for (const [dx, dz] of nearbyCells(step, spacing)) {
       if (ctx.retries.remaining-- <= 0) break;
       const next = tryPlaceCandidate(
         ctx,
@@ -361,6 +403,7 @@ const tryPlaceCandidate = (
         rotationY,
         bins,
         metrics,
+        radiusState,
         undefined,
         false,
       );
@@ -369,41 +412,74 @@ const tryPlaceCandidate = (
     bumpReason(metrics.rejections, 'support');
     return null;
   }
-  bins.addPoint(sx, sz, [sx, sz]);
+  bins.addPoint(sx, sz, { x: sx, z: sz, radius: candRadius });
+  if (candRadius > radiusState.max) radiusState.max = candRadius;
   ctx.streetObstacles.add(scatterStreetObstacle(inst));
   return inst;
 };
 
 const scatterRoadRule = (
   ctx: ScatterCtx,
-  bins: WorldSpatialBins<readonly [number, number]>,
+  bins: WorldSpatialBins<PlacedFootprint>,
   metrics: ScatterMetrics,
-): { readonly instances: WorldScatterInstance[]; readonly eligibleAreaM2: number } => {
+  radiusState: { max: number },
+): {
+  readonly instances: WorldScatterInstance[];
+  readonly eligibleAreaM2: number;
+  readonly bounded: boolean;
+} => {
   const results: WorldScatterInstance[] = [];
   const radius =
     Math.hypot(...(ctx.fixtures[ctx.rule.asset]?.half ?? [0, 0])) * ctx.policy.maxScale;
   const bound = ctx.source.terrain.size / 2 - radius;
   const rng = createMulberry32(ctx.source.terrain.seed + ctx.rule.seedOffset * 4099, true);
   const [minScale, maxScale] = ctx.rule.scaleRange;
+  const alongEdge = ctx.rule.alongEdge;
+  const stepM = alongEdge ? alongEdge[1] : ctx.rule.minSpacing;
+  const insetM = ctx.rule.inset ?? 0;
   let eligibleAreaM2 = 0;
   let budget = MAX_ATTEMPTS_CAP;
+  let bounded = false;
   for (const road of [...ctx.roads]
-    .filter((r) => r.kind === 'road')
+    .filter((r) => r.kind === 'road' && r.routeKind !== 'ferry')
     .sort((a, b) => compareText(a.name, b.name))) {
-    const offset = road.width / 2 + 2 + radius;
-    for (const { at, dir } of sampleLanePoints(road, ctx.rule.minSpacing)) {
-      if (!budget--) return { instances: results, eligibleAreaM2 };
-      const x = at[0] - dir[1] * offset;
-      const z = at[1] + dir[0] * offset;
+    const offsetM = alongEdge ? alongEdge[0] : road.width / 2 + 2 + radius;
+    const samples = sampleEdgeCadence(road.points, {
+      stepM,
+      offsetM,
+      phaseM: alongEdge ? 0 : stepM * 0.5,
+      insetM,
+      minFraction: alongEdge ? 0 : 0.6,
+      canonicalize: true,
+      maxSamples: budget,
+      ownerId: `${ctx.rule.name}:${road.name}`,
+    });
+    for (const sample of samples) {
+      if (budget-- <= 0) {
+        bounded = true;
+        return { instances: results, eligibleAreaM2, bounded };
+      }
+      const [x, z] = sample.at;
       if (Math.max(Math.abs(x), Math.abs(z)) > bound) continue;
-      eligibleAreaM2 += ctx.rule.minSpacing * Math.max(1, radius * 2);
+      eligibleAreaM2 += stepM * Math.max(1, radius * 2);
       const scale = ctx.policy.blockStamped ? 1 : minScale + rng() * (maxScale - minScale);
       const rotationY = (Math.floor(rng() * 4) & 3) * (Math.PI * 0.5);
-      const inst = tryPlaceCandidate(ctx, x, z, scale, rotationY, bins, metrics, undefined, false);
+      const inst = tryPlaceCandidate(
+        ctx,
+        x,
+        z,
+        scale,
+        rotationY,
+        bins,
+        metrics,
+        radiusState,
+        undefined,
+        false,
+      );
       if (inst) results.push(inst);
     }
   }
-  return { instances: results, eligibleAreaM2 };
+  return { instances: results, eligibleAreaM2, bounded };
 };
 
 const makeReport = (
@@ -413,6 +489,7 @@ const makeReport = (
   feasibleCount: number,
   placedCount: number,
   metrics: ScatterMetrics,
+  bounded = false,
 ): ScatterDensityReport => ({
   scatterName: rule.name,
   asset: rule.asset,
@@ -423,6 +500,8 @@ const makeReport = (
   feasibleCount,
   placedCount,
   achievedCount: placedCount,
+  unsatisfiedCount: Math.max(0, feasibleCount - placedCount),
+  bounded,
   rejections: sortedReasons(metrics.rejections),
   collisionChecks: metrics.collisionChecks,
 });
@@ -440,15 +519,23 @@ const scatterSingleRule = (
   if (ctx.rule.density <= 0) {
     return { instances: [], report: makeReport(ctx.rule, 0, 0, 0, 0, metrics) };
   }
-  const spacingSpan = Math.max(1, ctx.rule.minSpacing, ctx.rule.cluster?.spacing ?? 0);
-  const bins = new WorldSpatialBins<readonly [number, number]>(spacingSpan);
-  if (ctx.rule.along) {
-    const roadOut = scatterRoadRule(ctx, bins, metrics);
+  const effectiveSpacing = ctx.rule.poissonSpacing ?? ctx.rule.minSpacing;
+  const maxFootprint = footprintRadiusOf(ctx);
+  const spacingSpan = Math.max(
+    1,
+    effectiveSpacing,
+    maxFootprint * 2,
+    ctx.rule.cluster?.spacing ?? 0,
+  );
+  const bins = new WorldSpatialBins<PlacedFootprint>(spacingSpan);
+  const radiusState = { max: 0 };
+  if (ctx.rule.along || ctx.rule.alongEdge) {
+    const roadOut = scatterRoadRule(ctx, bins, metrics, radiusState);
     const demand = resolveScatterDemand({
       eligibleAreaM2: roadOut.eligibleAreaM2,
       requestedDensity: ctx.rule.density,
-      minSpacingM: ctx.rule.minSpacing,
-      footprintRadiusM: footprintRadiusOf(ctx),
+      minSpacingM: effectiveSpacing,
+      footprintRadiusM: maxFootprint,
       availablePlacements: roadOut.instances.length,
       hardCap: MAX_ATTEMPTS_CAP,
     });
@@ -461,6 +548,7 @@ const scatterSingleRule = (
         demand.feasibleCount,
         roadOut.instances.length,
         metrics,
+        roadOut.bounded,
       ),
     };
   }
@@ -469,8 +557,8 @@ const scatterSingleRule = (
   const demand = resolveScatterDemand({
     eligibleAreaM2,
     requestedDensity: ctx.rule.density,
-    minSpacingM: ctx.rule.minSpacing,
-    footprintRadiusM: footprintRadiusOf(ctx),
+    minSpacingM: effectiveSpacing,
+    footprintRadiusM: maxFootprint,
     availablePlacements: eligibleCells,
     hardCap: MAX_ATTEMPTS_CAP,
   });
@@ -486,7 +574,16 @@ const scatterSingleRule = (
   const results: WorldScatterInstance[] = [];
   for (let i = 0; i < candidates.length && results.length < targetCount; i += 1) {
     const c = candidates[i]!;
-    const inst = tryPlaceCandidate(ctx, c.wx, c.wz, c.scale, c.rotationY, bins, metrics);
+    const inst = tryPlaceCandidate(
+      ctx,
+      c.wx,
+      c.wz,
+      c.scale,
+      c.rotationY,
+      bins,
+      metrics,
+      radiusState,
+    );
     if (!inst) continue;
     results.push(inst);
     if (ctx.rule.cluster) {
@@ -499,6 +596,7 @@ const scatterSingleRule = (
           targetCount - results.length,
           candidates.length - i - 1,
           rng,
+          radiusState,
         ),
       );
     }
@@ -518,6 +616,7 @@ const scatterSingleRule = (
       demand.feasibleCount,
       results.length,
       metrics,
+      results.length < targetCount && candidates.length >= MAX_ATTEMPTS_CAP,
     ),
   };
 };
@@ -543,6 +642,7 @@ const planWorldScatter = (
   pois: readonly Pick<WorldCompiledPoi, 'asset' | 'position' | 'facingDeg' | 'scale'>[],
   fixtures: FixtureCatalog,
   shared?: PlacementResolver,
+  roadMask?: Float32Array,
 ): {
   readonly instances: readonly WorldScatterInstance[];
   readonly reports: readonly ScatterDensityReport[];
@@ -567,6 +667,7 @@ const planWorldScatter = (
       riverMask,
       waterLevel,
       cavePortalMask,
+      ...(roadMask ? { roadMask } : {}),
     },
   };
   const resolver = shared ?? new PlacementResolver(env.heightfield);
@@ -619,6 +720,7 @@ export const generateWorldScatter = (
   pois: readonly Pick<WorldCompiledPoi, 'asset' | 'position' | 'facingDeg' | 'scale'>[],
   fixtures: FixtureCatalog,
   shared?: PlacementResolver,
+  roadMask?: Float32Array,
 ): readonly WorldScatterInstance[] =>
   planWorldScatter(
     profiles,
@@ -640,4 +742,5 @@ export const generateWorldScatter = (
     pois,
     fixtures,
     shared,
+    roadMask,
   ).instances;

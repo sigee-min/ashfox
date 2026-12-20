@@ -1,5 +1,6 @@
 import type { Growth } from '../growth';
 import { zoneItems } from '../dressing/selection';
+import { edgeArcLength, sampleEdgeAtFraction } from '../edgeCadence';
 
 import { streetZone } from '../../../../../../packages/library/sdk/language/world';
 import type {
@@ -171,28 +172,10 @@ const edgeSampleAt = (
   edge: StreetEdge,
   fraction: number,
 ): { readonly at: Xz; readonly dir: Xz } | null => {
-  let total = 0;
-  for (let i = 1; i < edge.points.length; i += 1) {
-    const [a, b] = [edge.points[i - 1]!, edge.points[i]!];
-    total += Math.hypot(b[0] - a[0], b[1] - a[1]);
-  }
-  if (total < 4) return null;
-  const target = total * fraction;
-  let acc = 0;
-  for (let i = 1; i < edge.points.length; i += 1) {
-    const [a, b] = [edge.points[i - 1]!, edge.points[i]!];
-    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    if (len < 1e-4) continue;
-    if (acc + len >= target) {
-      const t = (target - acc) / len;
-      return {
-        at: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t],
-        dir: [(b[0] - a[0]) / len, (b[1] - a[1]) / len],
-      };
-    }
-    acc += len;
-  }
-  return null;
+  const pts = edge.points.map(([x, z]) => [x, 0, z] as const);
+  if (edgeArcLength(pts) < 4) return null;
+  const sample = sampleEdgeAtFraction(pts, fraction, false);
+  return sample ? { at: sample.at, dir: sample.dir } : null;
 };
 
 const alleyBaySpots = (edge: StreetEdge, seed: number): readonly Xz[] => {

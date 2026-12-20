@@ -1,4 +1,3 @@
-import { laneLength } from './laneLength';
 import type { WorldCompiledLane } from '../contract';
 import type { Xz } from './contract';
 import { type PropPose } from './propSite';
@@ -22,32 +21,6 @@ export interface LaneSample {
   readonly dist: number;
   readonly totalLen: number;
 }
-
-export const sampleLanePoints = (
-  lane: Pick<WorldCompiledLane, 'points'>,
-  stepM: number,
-  minFraction = 0.6,
-): readonly LaneSample[] => {
-  const totalLen = laneLength(lane.points);
-  if (totalLen < stepM * minFraction) return [];
-  const out: LaneSample[] = [];
-  let acc = 0;
-  let nextAt = stepM * 0.5;
-  for (let i = 1; i < lane.points.length; i += 1) {
-    const [a, b] = [lane.points[i - 1]!, lane.points[i]!];
-    const [vx, vz] = [b[0] - a[0], b[2] - a[2]];
-    const segLen = Math.hypot(vx, vz);
-    if (segLen < 1e-4) continue;
-    const dir: Xz = [vx / segLen, vz / segLen];
-    while (nextAt <= acc + segLen) {
-      const t = (nextAt - acc) / segLen;
-      out.push({ at: [a[0] + vx * t, a[2] + vz * t], dir, dist: nextAt, totalLen });
-      nextAt += stepM;
-    }
-    acc += segLen;
-  }
-  return out;
-};
 
 export const curbPoses = (
   sample: LaneSample,

@@ -201,15 +201,31 @@ assert.throws(
   /requires a declared bridge/,
 );
 assert.throws(() => compileCampus({ flatten: 'contour_bias = 0.5;' }), /unconsumed S4 constraint/);
-const mixedS3 = mountainCampusSource({
-  roadExtra: 'contour_bias = 0.5;',
-}).replace(
-  'avoid = [settlements, roads, water, cliffs];',
-  'avoid = [settlements, roads, water, cliffs];\n    corridor_band = (2, 8);',
+const mixedS3 = compileTestWorld(
+  parseWorldSource(
+    mountainCampusSource({ roadExtra: 'contour_bias = 0.5;' }).replace(
+      'avoid = [settlements, roads, water, cliffs];',
+      'avoid = [settlements];\n    corridor_band = (2, 16);',
+    ),
+    'mixed_s3.ashfox',
+  ),
+  CAMPUS_FILES,
 );
-assert.throws(
-  () => compileTestWorld(parseWorldSource(mixedS3, 'mixed_s3.ashfox'), CAMPUS_FILES),
-  /unconsumed S3 constraint/,
+const s3Policy = mixedS3.scatters.filter((s) => s.scatterName === 'alpine_pines');
+assert.ok(
+  s3Policy.every((s) => {
+    const hf = mixedS3.heightfield;
+    const gx = Math.max(
+      0,
+      Math.min(hf.gridSize - 1, Math.round((s.position[0] + hf.size * 0.5) / hf.cellSize)),
+    );
+    const gz = Math.max(
+      0,
+      Math.min(hf.gridSize - 1, Math.round((s.position[2] + hf.size * 0.5) / hf.cellSize)),
+    );
+    return !isCorridorFloraCleared(hf.roadMask, gz * hf.gridSize + gx);
+  }),
+  'S3 corridor_band consumes cleanly while S1 hard clearance still blocks paved cells',
 );
 
 // 4. Two crossing levels stay separated + spiky hillside S2 civil filter preserves hard core & exterior.
