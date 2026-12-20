@@ -370,7 +370,6 @@ export class AshfoxPostGraph {
   setTier(tier: LookQualityTier): void {
     if (this.tier === tier) return;
     this.tier = tier;
-    this.lastProducers?.onInvalidate();
     this.releaseTargets();
     this.resetHistory();
   }
@@ -379,6 +378,7 @@ export class AshfoxPostGraph {
     this.historyHasData = this.taaHistoryHasData = this.exposureHasData = false;
     this.frameIndex = 0;
     this.historyResets += 1;
+    this.lastProducers?.onInvalidate();
   }
 
   /** Explicit GPU readback for test/capture exposure traces (never called during render). */
@@ -672,13 +672,15 @@ export class AshfoxPostGraph {
         this.historyResets += 1;
       }
       this.historyHasData = this.taaHistoryHasData = this.exposureHasData = false;
-      this.lastProducers?.onInvalidate();
-      producers?.onInvalidate();
     }
     if (!spec.enabled || !useSsr) this.historyHasData = false;
     if (!spec.enabled || !useTaa) this.taaHistoryHasData = false;
     if (!spec.enabled || !useAutoExposure) this.exposureHasData = false;
     const ssrReset = frameReset || !this.historyHasData;
+    if (ssrReset) {
+      this.lastProducers?.onInvalidate();
+      if (producers !== this.lastProducers) producers?.onInvalidate();
+    }
     const taaReset = frameReset || !this.taaHistoryHasData;
     const resetMotion = frameReset || (!this.historyHasData && !this.taaHistoryHasData);
     let passesExecuted = 0;
@@ -747,7 +749,7 @@ export class AshfoxPostGraph {
           ds.bindMaterials(
             this.waterMatsTmp,
             camera,
-            frameReset ? { texture: null, weight: 0 } : producers.consumeSsrHandoff(),
+            ssrReset ? { texture: null, weight: 0 } : producers.consumeSsrHandoff(),
           );
           this.renderer.setRenderTarget(targets.scene!);
           this.renderer.clear(true, true, false);

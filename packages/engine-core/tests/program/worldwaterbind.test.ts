@@ -720,6 +720,7 @@ registerTest(
     await runBrowserModule(`
 import * as THREE from 'three';
 import {
+  AshfoxPostGraph,
   applyWaterSsrHandoff,
   createAshfoxWaterMaterial,
 } from './packages/library/sdk/three/adapters/v185';
@@ -1024,6 +1025,51 @@ export async function run() {
       } finally {
         renderer.render = origRender; renderer.setRenderTarget(null); pool.dispose(); ctrl.dispose(); rt.dispose(); cubeRt.dispose(); sentMesh.geometry.dispose(); (sentMesh.material as THREE.Material).dispose(); ormh.dispose();
         for (const o of [c1, c2, prop, rear, w]) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
+      }
+    }
+
+    // 5c. Water SSR handoff clears on SSR disable and resetHistory before the water draw.
+    {
+      const sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
+      sc.background = new THREE.Color(0x112233);
+      cam.position.set(0, 2, 4); cam.lookAt(0, 0, 0);
+      const bed = new THREE.Mesh(new THREE.PlaneGeometry(8, 8).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x112233 })); bed.position.y = -1;
+      const w = new THREE.Mesh(new THREE.PlaneGeometry(8, 8).rotateX(-Math.PI / 2)); w.userData.ashfoxRole = 'water';
+      const m = createAshfoxWaterMaterial(new Set([w]), undefined, { quality: 'high' }); w.material = m; sc.add(bed, w);
+      const seen: [number, THREE.Texture | null, number][] = [];
+      w.onBeforeRender = () => { seen.push([m.uniforms.uHasExternalSsr!.value as number, m.uniforms.uSsrColorMap!.value as THREE.Texture | null, m.uniforms.uSsrWeight!.value as number]); };
+      const pool = new ThreeWaterSnapshotPool(), graph = new AshfoxPostGraph(renderer, 'high'), ctrl = new AshfoxPostGraph(renderer, 'high');
+      let ssrTex: THREE.Texture | null = null, ssrWeight = 0;
+      const prod = {
+        ids: ['depthSurface'], depthSurface: pool, giUniforms: {}, isDisposed: () => false, setTier() {},
+        onInvalidate() { ssrTex = null; ssrWeight = 0; }, updateAtmosphere() {}, syncGi() {}, syncSun() {}, trackWaterMaterials() {},
+        consumeSsrHandoff: () => ({ texture: ssrTex, weight: ssrWeight }),
+        setSsrHandoff(t: THREE.Texture | null, wt = 1) { ssrTex = t; ssrWeight = t ? wt : 0; }, dispose() {},
+      };
+      const baseOpts = { producers: prod as never, envHorizon: new THREE.Color(1, 0, 1), envZenith: new THREE.Color(0, 1, 0) };
+      const draw = (g: AshfoxPostGraph, ssr: boolean) => {
+        seen.length = 0;
+        g.render(sc, cam, { ...baseOpts, passes: { gtao: false, ssr, bloom: false, agx: false, taa: false } });
+        const px = new Uint8Array(64 * 64 * 4); gl.readPixels(0, 0, 64, 64, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        eq(m.uniforms.uHasExternalSsr!.value, 0, 'unbound has'); eq(m.uniforms.uSsrColorMap!.value, null, 'unbound tex');
+        eq(gl.getError(), gl.NO_ERROR, 'ssr gl');
+        return { bind: seen[0]!, px };
+      };
+      const samePx = (a: Uint8Array, b: Uint8Array) => a.every((v, i) => v === b[i]);
+      try {
+        const ctrlPx = draw(ctrl, false).px;
+        const f1 = draw(graph, true); eq(f1.bind[0], 0, 'cold has'); eq(f1.bind[1], null, 'cold tex');
+        const allocs = pool.getStats().allocations, gAllocs = graph.getStats().targetAllocations;
+        const f2 = draw(graph, true); eq(f2.bind[0], 1, 'on has'); ok(f2.bind[1] !== null && f2.bind[2] === 1, 'on tex'); ok(!samePx(f2.px, f1.px) && !samePx(f2.px, ctrlPx), 'on differs ctrl');
+        const f3 = draw(graph, false); eq(f3.bind[0], 0, 'off has'); eq(f3.bind[1], null, 'off tex'); eq(f3.bind[2], 0, 'off weight'); ok(samePx(f3.px, ctrlPx), 'off matches ctrl');
+        const f4 = draw(graph, true); eq(f4.bind[0], 0, 'rewarm has'); eq(f4.bind[1], null, 'rewarm tex');
+        const f5 = draw(graph, true); eq(f5.bind[0], 1, 'rewarmed has'); ok(f5.bind[1] !== null, 'rewarmed tex');
+        graph.resetHistory(); eq(prod.consumeSsrHandoff().texture, null, 'reset clears producer');
+        const f6 = draw(graph, true); eq(f6.bind[0], 0, 'post-reset has'); eq(f6.bind[1], null, 'post-reset tex'); eq(f6.bind[2], 0, 'post-reset weight'); ok(samePx(f6.px, f1.px), 'post-reset matches cold');
+        const f7 = draw(graph, true); eq(f7.bind[0], 1, 'post-reset rewarmed has'); ok(f7.bind[1] !== null, 'post-reset rewarmed tex');
+        eq(pool.getStats().allocations, allocs, 'ds stable allocs'); eq(graph.getStats().targetAllocations, gAllocs, 'post stable allocs');
+      } finally {
+        graph.dispose(); ctrl.dispose(); pool.dispose(); m.dispose(); w.geometry.dispose(); bed.geometry.dispose(); (bed.material as THREE.Material).dispose();
       }
     }
   } finally {
