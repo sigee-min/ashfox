@@ -258,7 +258,7 @@ const sel = (entryName = 'main', packageName = 'dragon') => ({ packageName, entr
   }
   assert.equal(conversions, 0);
   assert.equal(resolveSettings({ blocks: { tilePx: 32 } }).blocks.tilePx, 32);
-  assert.equal(DEFAULT_ASHFOX_SETTINGS.world.terrainTilePx, 256);
+  assert.equal(DEFAULT_ASHFOX_SETTINGS.world.terrainTilePx, 512);
   for (const bad of [8, 96, 1024, '128', {}]) {
     assert.throws(
       () => validateSettingsLayer({ world: { terrainTilePx: bad } }),

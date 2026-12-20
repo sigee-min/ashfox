@@ -25,6 +25,17 @@ const writePngChunk = (
   return offset + 12 + payload.length;
 };
 
+const MAX_FILTER_SCRATCH = 16 * 1024 * 1024 + 8192;
+let filterScratch = new Uint8Array(0);
+
+const getFilterScratch = (length: number): Uint8Array => {
+  if (length <= MAX_FILTER_SCRATCH) {
+    if (filterScratch.length < length) filterScratch = new Uint8Array(length);
+    return filterScratch.subarray(0, length);
+  }
+  return new Uint8Array(length);
+};
+
 const filterSubScanlines = (
   packed: Uint8Array,
   rowBytes: number,
@@ -32,7 +43,7 @@ const filterSubScanlines = (
   bpp: number,
 ): Uint8Array => {
   const stride = rowBytes + 1;
-  const out = new Uint8Array(stride * height);
+  const out = getFilterScratch(stride * height);
   const lead = Math.min(bpp, rowBytes);
   for (let row = 0; row < height; row += 1) {
     const outBase = row * stride;
@@ -41,6 +52,87 @@ const filterSubScanlines = (
     for (let x = 0; x < lead; x += 1) out[outBase + 1 + x] = packed[inBase + x]!;
     for (let x = lead; x < rowBytes; x += 1) {
       out[outBase + 1 + x] = (packed[inBase + x]! - packed[inBase + x - bpp]!) & 0xff;
+    }
+  }
+  return out;
+};
+
+const filterSubRgba = (rgba: Uint8Array, width: number, height: number): Uint8Array => {
+  const rowBytes = width * 4;
+  const stride = rowBytes + 1;
+  const out = getFilterScratch(stride * height);
+  if (IS_LITTLE_ENDIAN && (rgba.byteOffset & 3) === 0) {
+    const u32 = new Uint32Array(rgba.buffer, rgba.byteOffset, width * height);
+    for (let row = 0; row < height; row += 1) {
+      const outBase = row * stride;
+      const inBase = row * width;
+      out[outBase] = 1;
+      let prev = u32[inBase]!;
+      out[outBase + 1] = prev & 0xff;
+      out[outBase + 2] = (prev >>> 8) & 0xff;
+      out[outBase + 3] = (prev >>> 16) & 0xff;
+      out[outBase + 4] = prev >>> 24;
+      let o = outBase + 5;
+      for (let x = 1; x < width; x += 1, o += 4) {
+        const cur = u32[inBase + x]!;
+        const lo = ((cur & 0x00ff00ff) + 0x01000100 - (prev & 0x00ff00ff)) & 0x00ff00ff;
+        const hi =
+          (((cur >>> 8) & 0x00ff00ff) + 0x01000100 - ((prev >>> 8) & 0x00ff00ff)) & 0x00ff00ff;
+        const d = lo | (hi << 8);
+        out[o] = d & 0xff;
+        out[o + 1] = (d >>> 8) & 0xff;
+        out[o + 2] = (d >>> 16) & 0xff;
+        out[o + 3] = d >>> 24;
+        prev = cur;
+      }
+    }
+    return out;
+  }
+  for (let row = 0; row < height; row += 1) {
+    const outBase = row * stride;
+    const inBase = row * rowBytes;
+    out[outBase] = 1;
+    out[outBase + 1] = rgba[inBase]!;
+    out[outBase + 2] = rgba[inBase + 1]!;
+    out[outBase + 3] = rgba[inBase + 2]!;
+    out[outBase + 4] = rgba[inBase + 3]!;
+    for (let x = 4; x < rowBytes; x += 4) {
+      const i = inBase + x;
+      const o = outBase + 1 + x;
+      out[o] = (rgba[i]! - rgba[i - 4]!) & 0xff;
+      out[o + 1] = (rgba[i + 1]! - rgba[i - 3]!) & 0xff;
+      out[o + 2] = (rgba[i + 2]! - rgba[i - 2]!) & 0xff;
+      out[o + 3] = (rgba[i + 3]! - rgba[i - 1]!) & 0xff;
+    }
+  }
+  return out;
+};
+
+const filterSubRgbFromRgba = (rgba: Uint8Array, width: number, height: number): Uint8Array => {
+  const rowBytes = width * 3;
+  const stride = rowBytes + 1;
+  const out = getFilterScratch(stride * height);
+  for (let row = 0; row < height; row += 1) {
+    const outBase = row * stride;
+    let src = row * width * 4;
+    out[outBase] = 1;
+    let pr = rgba[src]!;
+    let pg = rgba[src + 1]!;
+    let pb = rgba[src + 2]!;
+    out[outBase + 1] = pr;
+    out[outBase + 2] = pg;
+    out[outBase + 3] = pb;
+    src += 4;
+    for (let o = outBase + 4, end = outBase + stride; o < end; o += 3, src += 4) {
+      const r = rgba[src]!;
+      const g = rgba[src + 1]!;
+      const b = rgba[src + 2]!;
+      out[o] = (r - pr) & 0xff;
+      out[o + 1] = (g - pg) & 0xff;
+      out[o + 2] = (b - pb) & 0xff;
+      pr = r;
+      pg = g;
+      pb = b;
     }
   }
   return out;
@@ -62,6 +154,8 @@ interface PngLayout {
 const rgbaKey = (rgba: Uint8Array, base: number): number =>
   ((rgba[base]! << 24) | (rgba[base + 1]! << 16) | (rgba[base + 2]! << 8) | rgba[base + 3]!) >>> 0;
 
+const IS_LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+
 const scanRgba = (
   rgba: Uint8Array,
   pixelCount: number,
@@ -80,8 +174,18 @@ const scanRgba = (
     colors.push(key);
   }
   if (p === pixelCount) return { unique: colors, hasAlpha };
-  for (; p < pixelCount && !hasAlpha; p += 1) {
-    if (rgba[p * 4 + 3]! !== 255) hasAlpha = true;
+  if (!hasAlpha && IS_LITTLE_ENDIAN && (rgba.byteOffset & 3) === 0) {
+    const u32 = new Uint32Array(rgba.buffer, rgba.byteOffset, pixelCount);
+    for (; p < pixelCount; p += 1) {
+      if (u32[p]! >>> 24 !== 255) {
+        hasAlpha = true;
+        break;
+      }
+    }
+  } else {
+    for (; p < pixelCount && !hasAlpha; p += 1) {
+      if (rgba[p * 4 + 3]! !== 255) hasAlpha = true;
+    }
   }
   return { unique: null, hasAlpha };
 };
@@ -174,24 +278,32 @@ const encodePngRaw = (raster: CanonicalTextureRaster): Uint8Array => {
   const { width, height } = raster;
   const { unique, hasAlpha } = scanRgba(rgba, width * height);
   const layouts = buildIndexedLayouts(rgba, width, height, unique);
-  if (!hasAlpha) {
-    const packed = new Uint8Array(width * height * 3);
-    for (let src = 0, dst = 0; dst < packed.length; src += 4, dst += 3) {
-      packed[dst] = rgba[src]!;
-      packed[dst + 1] = rgba[src + 1]!;
-      packed[dst + 2] = rgba[src + 2]!;
-    }
-    layouts.push({ colorType: 2, bitDepth: 8, packed, rowBytes: width * 3, filterBpp: 3 });
-  }
-  if (hasAlpha || width * height < 1024) {
-    layouts.push({ colorType: 6, bitDepth: 8, packed: rgba, rowBytes: width * 4, filterBpp: 4 });
-  }
   let best: Uint8Array | undefined;
   for (const layout of layouts) {
     const idat = zlibDeflateFixed(
       filterSubScanlines(layout.packed, layout.rowBytes, height, layout.filterBpp),
     );
     const bytes = assemblePng(width, height, layout, idat);
+    if (best === undefined || bytes.length < best.length) best = bytes;
+  }
+  if (!hasAlpha) {
+    const idat = zlibDeflateFixed(filterSubRgbFromRgba(rgba, width, height));
+    const bytes = assemblePng(
+      width,
+      height,
+      { colorType: 2, bitDepth: 8, packed: rgba, rowBytes: width * 3, filterBpp: 3 },
+      idat,
+    );
+    if (best === undefined || bytes.length < best.length) best = bytes;
+  }
+  if (hasAlpha || width * height < 1024) {
+    const idat = zlibDeflateFixed(filterSubRgba(rgba, width, height));
+    const bytes = assemblePng(
+      width,
+      height,
+      { colorType: 6, bitDepth: 8, packed: rgba, rowBytes: width * 4, filterBpp: 4 },
+      idat,
+    );
     if (best === undefined || bytes.length < best.length) best = bytes;
   }
   return best!;

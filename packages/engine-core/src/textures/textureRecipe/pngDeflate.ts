@@ -61,7 +61,7 @@ const LEN_TABLE = (() => {
 })();
 
 const DIST_TABLE = (() => {
-  const code = new Uint8Array(30);
+  const code = new Uint16Array(30);
   const bits = new Uint8Array(30).fill(5);
   for (let i = 0; i < 30; i += 1) code[i] = reverseBits(i, 5);
   const low = new Uint8Array(257);
@@ -79,26 +79,14 @@ const DIST_TABLE = (() => {
   return { code, bits, low, high };
 })();
 
-interface TokenArrays {
-  readonly syms: Uint16Array;
-  readonly lens: Uint16Array;
-  readonly dists: Uint16Array;
-}
+let retainedTokens = new Uint32Array(0);
 
-const makeTokens = (capacity: number): TokenArrays => ({
-  syms: new Uint16Array(capacity),
-  lens: new Uint16Array(capacity),
-  dists: new Uint16Array(capacity),
-});
+const MATCH_FLAG = 0x1000000;
 
-let retainedTokens = makeTokens(0);
-
-const growTokens = (current: TokenArrays): TokenArrays => {
-  const capacity = Math.max(64, current.syms.length * 2);
-  const next = makeTokens(capacity);
-  next.syms.set(current.syms);
-  next.lens.set(current.lens);
-  next.dists.set(current.dists);
+const growTokens = (current: Uint32Array): Uint32Array => {
+  const capacity = Math.max(64, current.length * 2);
+  const next = new Uint32Array(capacity);
+  next.set(current);
   if (capacity <= RETAINED_TOKEN_CAPACITY) retainedTokens = next;
   return next;
 };
@@ -109,131 +97,112 @@ const deflateScratch = {
   litFreq: new Uint32Array(286),
   distFreq: new Uint32Array(30),
   clFreq: new Uint32Array(19),
-  outBuf: new Uint8Array(64),
+  litPacked: new Uint32Array(286),
+  distPacked: new Uint32Array(30),
+};
+
+const packCodes = (out: Uint32Array, codes: Uint16Array, bits: Uint8Array): Uint32Array => {
+  for (let i = 0; i < out.length; i += 1) out[i] = (bits[i]! << 16) | codes[i]!;
+  return out;
 };
 
 class BitWriter {
-  private buf: Uint8Array;
-  private bytePos = 0;
+  private readonly buf: Uint8Array;
+  private bytePos: number;
   private bitBuf = 0;
   private bitCount = 0;
 
-  constructor(initialCapacity: number) {
-    if (deflateScratch.outBuf.length < initialCapacity) {
-      deflateScratch.outBuf = new Uint8Array(Math.max(64, initialCapacity));
-    }
-    this.buf = deflateScratch.outBuf;
+  constructor(target: Uint8Array, offset: number) {
+    this.buf = target;
+    this.bytePos = offset;
   }
 
   writeBits(value: number, count: number): void {
     this.bitBuf |= value << this.bitCount;
     this.bitCount += count;
     while (this.bitCount >= 8) {
-      if (this.bytePos >= this.buf.length) {
-        const next = new Uint8Array(this.buf.length * 2);
-        next.set(this.buf);
-        this.buf = deflateScratch.outBuf = next;
-      }
       this.buf[this.bytePos++] = this.bitBuf & 0xff;
       this.bitBuf >>>= 8;
       this.bitCount -= 8;
     }
   }
 
-  finish(): Uint8Array {
-    if (this.bitCount > 0) {
-      if (this.bytePos >= this.buf.length) {
-        const next = new Uint8Array(this.buf.length * 2);
-        next.set(this.buf);
-        this.buf = deflateScratch.outBuf = next;
-      }
+  finish(): number {
+    while (this.bitCount > 0) {
       this.buf[this.bytePos++] = this.bitBuf & 0xff;
-      this.bitBuf = 0;
-      this.bitCount = 0;
+      this.bitBuf >>>= 8;
+      this.bitCount -= 8;
     }
-    return this.buf.subarray(0, this.bytePos);
+    return this.bytePos;
   }
 
-  writeTokens(
-    tokens: LzTokenBuf,
-    litCode: Uint16Array,
-    litBits: Uint8Array,
-    distCode: Uint16Array | Uint8Array,
-    distBits: Uint8Array,
-  ): void {
-    const { syms, lens, dists, count } = tokens;
+  writeTokens(tokens: LzTokenBuf, litPacked: Uint32Array, distPacked: Uint32Array): void {
+    const { data, count } = tokens;
     const low = DIST_TABLE.low;
     const high = DIST_TABLE.high;
+    const lenSym = LEN_TABLE.sym;
     const lenExtBits = LEN_TABLE.extBits;
     const lenExtVal = LEN_TABLE.extVal;
-    let buf = this.buf;
-    let bufLen = buf.length;
+    const buf = this.buf;
     let bytePos = this.bytePos;
     let bitBuf = this.bitBuf;
     let bitCount = this.bitCount;
     for (let i = 0; i < count; i += 1) {
-      if (bytePos + 8 >= bufLen) {
-        const next = new Uint8Array(bufLen * 2);
-        next.set(buf);
-        buf = deflateScratch.outBuf = next;
-        bufLen = next.length;
-      }
-      const sym = syms[i]!;
-      bitBuf |= litCode[sym]! << bitCount;
-      bitCount += litBits[sym]!;
-      if (bitCount >= 16) {
-        buf[bytePos++] = bitBuf & 0xff;
-        buf[bytePos++] = (bitBuf >>> 8) & 0xff;
-        bitBuf >>>= 16;
-        bitCount -= 16;
-      } else if (bitCount >= 8) {
-        buf[bytePos++] = bitBuf & 0xff;
-        bitBuf >>>= 8;
-        bitCount -= 8;
-      }
-      const len = lens[i]!;
-      if (len === 0) continue;
-      const dist = dists[i]!;
-      const lExtra = lenExtBits[len]!;
-      if (lExtra > 0) {
-        bitBuf |= lenExtVal[len]! << bitCount;
-        bitCount += lExtra;
-        if (bitCount >= 8) {
-          buf[bytePos++] = bitBuf & 0xff;
-          bitBuf >>>= 8;
-          bitCount -= 8;
-        }
-      }
-      const dIdx = dist <= 256 ? low[dist]! : high[(dist - 1) >>> 7]!;
-      bitBuf |= distCode[dIdx]! << bitCount;
-      bitCount += distBits[dIdx]!;
-      if (bitCount >= 16) {
-        buf[bytePos++] = bitBuf & 0xff;
-        buf[bytePos++] = (bitBuf >>> 8) & 0xff;
-        bitBuf >>>= 16;
-        bitCount -= 16;
-      } else if (bitCount >= 8) {
-        buf[bytePos++] = bitBuf & 0xff;
-        bitBuf >>>= 8;
-        bitCount -= 8;
-      }
-      const dExtra = DIST_EXTRA[dIdx]!;
-      if (dExtra > 0) {
-        bitBuf |= (dist - DIST_BASE[dIdx]!) << bitCount;
-        bitCount += dExtra;
+      const tok = data[i]!;
+      if (tok < MATCH_FLAG) {
+        const lp = litPacked[tok]!;
+        bitBuf |= (lp & 0xffff) << bitCount;
+        bitCount += lp >>> 16;
         if (bitCount >= 16) {
           buf[bytePos++] = bitBuf & 0xff;
           buf[bytePos++] = (bitBuf >>> 8) & 0xff;
           bitBuf >>>= 16;
           bitCount -= 16;
-        } else if (bitCount >= 8) {
+        }
+        continue;
+      }
+      const len = (tok >>> 15) & 0x1ff;
+      const dist = (tok & 0x7fff) + 1;
+      const lp = litPacked[lenSym[len]!]!;
+      bitBuf |= (lp & 0xffff) << bitCount;
+      bitCount += lp >>> 16;
+      if (bitCount >= 16) {
+        buf[bytePos++] = bitBuf & 0xff;
+        buf[bytePos++] = (bitBuf >>> 8) & 0xff;
+        bitBuf >>>= 16;
+        bitCount -= 16;
+      }
+      if (len >= 11) {
+        bitBuf |= lenExtVal[len]! << bitCount;
+        bitCount += lenExtBits[len]!;
+        if (bitCount >= 16) {
           buf[bytePos++] = bitBuf & 0xff;
-          bitBuf >>>= 8;
-          bitCount -= 8;
+          buf[bytePos++] = (bitBuf >>> 8) & 0xff;
+          bitBuf >>>= 16;
+          bitCount -= 16;
+        }
+      }
+      const dIdx = dist <= 256 ? low[dist]! : high[(dist - 1) >>> 7]!;
+      const dp = distPacked[dIdx]!;
+      bitBuf |= (dp & 0xffff) << bitCount;
+      bitCount += dp >>> 16;
+      if (bitCount >= 16) {
+        buf[bytePos++] = bitBuf & 0xff;
+        buf[bytePos++] = (bitBuf >>> 8) & 0xff;
+        bitBuf >>>= 16;
+        bitCount -= 16;
+      }
+      if (dIdx >= 4) {
+        bitBuf |= (dist - DIST_BASE[dIdx]!) << bitCount;
+        bitCount += DIST_EXTRA[dIdx]!;
+        if (bitCount >= 16) {
+          buf[bytePos++] = bitBuf & 0xff;
+          buf[bytePos++] = (bitBuf >>> 8) & 0xff;
+          bitBuf >>>= 16;
+          bitCount -= 16;
         }
       }
     }
-    this.buf = buf;
     this.bytePos = bytePos;
     this.bitBuf = bitBuf;
     this.bitCount = bitCount;
@@ -275,18 +244,18 @@ const findBestMatch = (
   return bestLen >= MIN_MATCH ? (bestLen << 16) | bestDist : 0;
 };
 
-interface LzTokenBuf extends TokenArrays {
+interface LzTokenBuf {
+  readonly data: Uint32Array;
   readonly count: number;
 }
 
-const initialTokenArrays = (dataLen: number): TokenArrays => {
-  const retained = retainedTokens;
-  if (dataLen <= RETAINED_TOKEN_CAPACITY) return retained;
+const initialTokenBuffer = (dataLen: number): Uint32Array => {
+  if (dataLen <= RETAINED_TOKEN_CAPACITY) return retainedTokens;
   const target = Math.min(
     dataLen + 1,
     Math.max(RETAINED_TOKEN_CAPACITY * 2, (dataLen >>> 1) + 65536),
   );
-  return retained.syms.length >= target ? retained : makeTokens(target);
+  return retainedTokens.length >= target ? retainedTokens : new Uint32Array(target);
 };
 
 const insertMatchHashes = (
@@ -298,9 +267,19 @@ const insertMatchHashes = (
   head: Int32Array,
   prev: Int32Array,
 ): void => {
+  let p = start;
   let pb1 = b1;
   let pb2 = b2;
-  for (let p = start; p < insEnd; p += 1) {
+  if ((pb1 | pb2) === 0 && p < insEnd && data[p + 2] === 0) {
+    let prevH0 = head[0]!;
+    while (p < insEnd && data[p + 2] === 0) {
+      prev[p & WINDOW_MASK] = prevH0;
+      prevH0 = p;
+      p += 1;
+    }
+    head[0] = prevH0;
+  }
+  for (; p < insEnd; p += 1) {
     const nb = data[p + 2]!;
     const ph = ((pb1 << 10) ^ (pb2 << 5) ^ nb) & 0x7fff;
     prev[p & WINDOW_MASK] = head[ph]!;
@@ -311,34 +290,39 @@ const insertMatchHashes = (
 };
 
 const collectLzTokens = (data: Uint8Array): LzTokenBuf => {
-  const { head, prev } = deflateScratch;
+  const { head, prev, litFreq, distFreq } = deflateScratch;
   head.fill(-1);
+  litFreq.fill(0);
+  distFreq.fill(0);
   const dataLen = data.length;
   const hashEnd = dataLen - 2;
-  let arrays = initialTokenArrays(dataLen);
-  let { syms, lens, dists } = arrays;
-  let cap = syms.length;
+  let out = initialTokenBuffer(dataLen);
+  let cap = out.length;
   const chainLimit = dataLen > 131_072 ? 12 : MAX_CHAIN;
   const skipLazy = dataLen > 65_536;
   const lenSym = LEN_TABLE.sym;
+  const lowDist = DIST_TABLE.low;
+  const highDist = DIST_TABLE.high;
   let count = 0;
   let pos = 0;
   while (pos < dataLen) {
     if (count === cap) {
-      arrays = growTokens(arrays);
-      ({ syms, lens, dists } = arrays);
-      cap = syms.length;
+      out = growTokens(out);
+      cap = out.length;
     }
     if (pos >= hashEnd) {
-      syms[count] = data[pos++]!;
-      lens[count++] = 0;
+      const b = data[pos++]!;
+      litFreq[b]! += 1;
+      out[count++] = b;
       continue;
     }
     const b0 = data[pos]!;
     const b1 = data[pos + 1]!;
     const b2 = data[pos + 2]!;
     const h = ((b0 << 10) ^ (b1 << 5) ^ b2) & 0x7fff;
-    const packed = findBestMatch(data, pos, dataLen, head, prev, chainLimit, h);
+    const packed = skipLazy
+      ? findBestMatchFast(data, pos, dataLen, head[h]!, prev, chainLimit, b0, b1, b2)
+      : findBestMatch(data, pos, dataLen, head, prev, chainLimit, h);
     const matchLen = packed >>> 16;
     prev[pos & WINDOW_MASK] = head[h]!;
     head[h] = pos;
@@ -346,39 +330,96 @@ const collectLzTokens = (data: Uint8Array): LzTokenBuf => {
       matchLen < MIN_MATCH ||
       (!skipLazy &&
         matchLen < 32 &&
-        pos + 1 < hashEnd &&
-        findBestMatch(
-          data,
-          pos + 1,
-          dataLen,
-          head,
-          prev,
-          chainLimit,
-          ((b1 << 10) ^ (b2 << 5) ^ data[pos + 3]!) & 0x7fff,
-        ) >>>
-          16 >
-          matchLen)
+        hasBetterNextMatch(data, pos, dataLen, head, prev, chainLimit, b1, b2, matchLen))
     ) {
-      syms[count] = b0;
-      lens[count++] = 0;
+      litFreq[b0]! += 1;
+      out[count++] = b0;
       pos += 1;
       continue;
     }
-    syms[count] = lenSym[matchLen]!;
-    lens[count] = matchLen;
-    dists[count++] = packed & 0xffff;
+    const dist = packed & 0xffff;
+    const sym = lenSym[matchLen]!;
+    litFreq[sym]! += 1;
+    distFreq[dist <= 256 ? lowDist[dist]! : highDist[(dist - 1) >>> 7]!]! += 1;
+    out[count++] = MATCH_FLAG | (matchLen << 15) | (dist - 1);
     const end = pos + matchLen;
     insertMatchHashes(data, pos + 1, end < hashEnd ? end : hashEnd, b1, b2, head, prev);
     pos = end;
   }
-  if (count === cap) arrays = growTokens(arrays);
-  arrays.syms[count] = 256;
-  arrays.lens[count++] = 0;
-  return { ...arrays, count };
+  if (count === cap) out = growTokens(out);
+  litFreq[256]! += 1;
+  out[count++] = 256;
+  return { data: out, count };
 };
 
-const distanceCodeIndex = (dist: number): number =>
-  dist <= 256 ? DIST_TABLE.low[dist]! : DIST_TABLE.high[(dist - 1) >>> 7]!;
+const findBestMatchFast = (
+  data: Uint8Array,
+  pos: number,
+  dataLen: number,
+  firstCand: number,
+  prev: Int32Array,
+  chainLimit: number,
+  b0: number,
+  b1: number,
+  b2: number,
+): number => {
+  const maxLen = dataLen - pos < MAX_MATCH ? dataLen - pos : MAX_MATCH;
+  const minCand = pos > WINDOW_SIZE ? pos - WINDOW_SIZE : 0;
+  let cand = firstCand;
+  let bestLen = 2;
+  let bestDist = 0;
+  let bBest = b2;
+  for (let steps = 0; steps < chainLimit && cand >= minCand; steps += 1) {
+    if (data[cand + bestLen] !== bBest || data[cand] !== b0 || data[cand + 1] !== b1) {
+      cand = prev[cand & WINDOW_MASK]!;
+      continue;
+    }
+    let len = bestLen === 2 ? 3 : 2;
+    let ci = cand + len;
+    let pi = pos + len;
+    const pEnd4 = pos + maxLen - 4;
+    while (
+      pi <= pEnd4 &&
+      data[ci] === data[pi] &&
+      data[ci + 1] === data[pi + 1] &&
+      data[ci + 2] === data[pi + 2] &&
+      data[ci + 3] === data[pi + 3]
+    ) {
+      ci += 4;
+      pi += 4;
+    }
+    const pEnd = pos + maxLen;
+    while (pi < pEnd && data[ci] === data[pi]) {
+      ci += 1;
+      pi += 1;
+    }
+    len = pi - pos;
+    if (len > bestLen) {
+      bestLen = len;
+      bestDist = pos - cand;
+      if (bestLen === maxLen) break;
+      bBest = data[pos + bestLen]!;
+    }
+    cand = prev[cand & WINDOW_MASK]!;
+  }
+  return bestLen >= MIN_MATCH ? (bestLen << 16) | bestDist : 0;
+};
+
+const hasBetterNextMatch = (
+  data: Uint8Array,
+  pos: number,
+  dataLen: number,
+  head: Int32Array,
+  prev: Int32Array,
+  chainLimit: number,
+  b1: number,
+  b2: number,
+  matchLen: number,
+): boolean => {
+  if (pos + 1 >= dataLen - 2) return false;
+  const nh = ((b1 << 10) ^ (b2 << 5) ^ data[pos + 3]!) & 0x7fff;
+  return findBestMatch(data, pos + 1, dataLen, head, prev, chainLimit, nh) >>> 16 > matchLen;
+};
 
 const countFreqBits = (
   litFreq: Uint32Array,
@@ -393,16 +434,9 @@ const countFreqBits = (
   return total;
 };
 
-const prepareDynamicTables = (tokens: LzTokenBuf) => {
+const prepareDynamicTables = () => {
   const { litFreq, distFreq, clFreq } = deflateScratch;
-  litFreq.fill(0);
-  distFreq.fill(0);
   clFreq.fill(0);
-  const { syms, lens, dists, count } = tokens;
-  for (let i = 0; i < count; i += 1) {
-    litFreq[syms[i]!]! += 1;
-    if (lens[i]! > 0) distFreq[distanceCodeIndex(dists[i]!)]! += 1;
-  }
   const fixedBits = 3 + countFreqBits(litFreq, distFreq, FIXED_LIT.bits, DIST_TABLE.bits);
   let hasDist = false;
   for (let d = 0; d < 30; d += 1) {
@@ -488,9 +522,13 @@ const computeAdler32 = (data: Uint8Array): number => {
 /** Encodes raw PNG scanline bytes into a deterministic zlib/DEFLATE stream. */
 export const zlibDeflateFixed = (scanlines: Uint8Array): Uint8Array => {
   const tokens = collectLzTokens(scanlines);
-  const dyn = prepareDynamicTables(tokens);
+  const dyn = prepareDynamicTables();
   const { fixedBits, dynBits } = dyn;
-  const writer = new BitWriter(Math.ceil(Math.min(fixedBits, dynBits) / 8) + 8);
+  const exactBytes = Math.ceil(Math.min(fixedBits, dynBits) / 8);
+  const out = new Uint8Array(2 + exactBytes + 4);
+  out[0] = 0x78;
+  out[1] = 0x9c;
+  const writer = new BitWriter(out, 2);
   if (dynBits < fixedBits) {
     // BFINAL = 1, BTYPE = 10 (Dynamic Huffman) -> LSB-first 0b101 = 5.
     writer.writeBits(5, 3);
@@ -505,25 +543,22 @@ export const zlibDeflateFixed = (scanlines: Uint8Array): Uint8Array => {
     }
     writer.writeTokens(
       tokens,
-      buildCanonicalCodes(dyn.litLen, 15),
-      dyn.litLen,
-      buildCanonicalCodes(dyn.distLen, 15),
-      dyn.distLen,
+      packCodes(deflateScratch.litPacked, buildCanonicalCodes(dyn.litLen, 15), dyn.litLen),
+      packCodes(deflateScratch.distPacked, buildCanonicalCodes(dyn.distLen, 15), dyn.distLen),
     );
   } else {
     writer.writeBits(3, 3);
-    writer.writeTokens(tokens, FIXED_LIT.code, FIXED_LIT.bits, DIST_TABLE.code, DIST_TABLE.bits);
+    writer.writeTokens(
+      tokens,
+      packCodes(deflateScratch.litPacked, FIXED_LIT.code, FIXED_LIT.bits),
+      packCodes(deflateScratch.distPacked, DIST_TABLE.code, DIST_TABLE.bits),
+    );
   }
-  const compressed = writer.finish();
+  const tail = writer.finish();
   const adler = computeAdler32(scanlines);
-  const out = new Uint8Array(2 + compressed.length + 4);
-  out[0] = 0x78;
-  out[1] = 0x9c;
-  out.set(compressed, 2);
-  const tail = 2 + compressed.length;
   out[tail] = (adler >>> 24) & 0xff;
   out[tail + 1] = (adler >>> 16) & 0xff;
   out[tail + 2] = (adler >>> 8) & 0xff;
   out[tail + 3] = adler & 0xff;
-  return out;
+  return tail + 4 === out.length ? out : out.subarray(0, tail + 4);
 };

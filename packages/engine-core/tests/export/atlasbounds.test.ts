@@ -787,15 +787,24 @@ registerTest(
       value: { ...pbrRec.value, metallic: undefined },
       pbrMaps: { ...pbrRec.pbrMaps, bytes: { ...maps, orm: sA } },
     },
+    {
+      ...pbrRec,
+      id: 'sh2',
+      value: { ...pbrRec.value, metallic: 0.5 },
+      pbrMaps: { ...pbrRec.pbrMaps, bytes: { ...maps, orm: sA } },
+    },
   ];
   const shMr = decodePngBytesRgba(
     packSurfaceAtlas(shared, { world: { terrainTilePx: 16 } }).metallicRoughnessPng.bytes,
   )!;
-  const shS = terrainAtlasSpec(16, 2);
+  const shS = terrainAtlasSpec(16, 3);
   assert.equal(shMr.rgba[(6 * shMr.width + 12) * 4 + 2], 0);
   const sh1Row = Math.floor(1 / shS.cols) * shS.slotPx + 6;
   const sh1Col = (1 % shS.cols) * shS.slotPx + 12;
   assert.equal(shMr.rgba[(sh1Row * shMr.width + sh1Col) * 4 + 2], 255);
+  const sh2Row = Math.floor(2 / shS.cols) * shS.slotPx + 6;
+  const sh2Col = (2 % shS.cols) * shS.slotPx + 12;
+  assert.equal(shMr.rgba[(sh2Row * shMr.width + sh2Col) * 4 + 2], 128);
   assert.deepEqual(
     [-16, -1, 0, 15, 16, 31, 32].map((v) => wrapIdx(v, 16)),
     [0, 15, 0, 15, 0, 15, 0],

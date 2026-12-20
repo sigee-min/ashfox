@@ -11,7 +11,8 @@ import { bakeSurfaceTexture } from '../../src/index';
 import { nativeSurface, surfaceIds, surfaceVariation } from '../../src/sdk/nativeSurface';
 import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry';
 import { readRecordModule, type RecordEntry } from '../../src/project/stdlib/records';
-import { DEFAULT_ASHFOX_SETTINGS } from '../../src/settings';
+import { DEFAULT_ASHFOX_SETTINGS, resolveSettings } from '../../src/settings';
+import { terrainAtlasSpec } from '../../src/export/targets/gltf/world/worldAtlasSpec';
 import { surfaceSampler } from '../../src/textures/surface/surfaceField';
 import { bakePbrSurfaceTile } from '../../src/textures/surface/pbrPack';
 import { srgbFromHex, toLinear } from '../../src/textures/colorSpace';
@@ -951,5 +952,41 @@ for (const rows of [8, 12, 5]) {
     sameArr(vivL.normals!, defL.normals!, `sakura@${px} normals`);
     for (let i = 3; i < defL.rgba.length; i += 4)
       assert.equal(vivL.rgba[i], defL.rgba[i], `sakura@${px} alpha unchanged`);
+  }
+}
+
+// #3276: omitted terrainTilePx resolves to 512, draftSpec decouples >64 catalog slots, packed atlases keep 4096 cap, and fallback recipes honor 512px.
+{
+  assert.equal(resolveSettings(undefined).world.terrainTilePx, 512);
+  assert.equal(resolveSettings({ world: { terrainTilePx: 256 } }).world.terrainTilePx, 256);
+  const fullGrid = sourceTable(testSurfaceCatalog).draftSpec;
+  assert.ok(fullGrid.cols * fullGrid.rows >= testSurfaceCatalog.surfaces.length);
+  assert.throws(() => terrainAtlasSpec(512, 65), /4096/);
+  const birch = structRecipes.get('arch_birch_log_texture')!;
+  const b256 = bakePbrSurfaceTile(birch, 256);
+  const b512 = bakePbrSurfaceTile(birch, 512);
+  assert.equal(b512.size, 512);
+  assert.deepEqual(bakePbrSurfaceTile(birch, 512).height, b512.height);
+  assert.equal(b256.size, 256);
+  for (const id of [
+    'arch_cobblestone_texture',
+    'arch_brick_urban_texture',
+    'arch_oak_planks_texture',
+  ] as const) {
+    const rec = structRecipes.get(id)!;
+    const s256 = bakePbrSurfaceTile(rec, 256);
+    const s512 = bakePbrSurfaceTile(rec, 512);
+    let e512 = 0;
+    let eUp = 0;
+    for (let y = 0; y < 512; y += 2) {
+      for (let x = 0; x < 511; x += 1) {
+        e512 += Math.abs(s512.height[y * 512 + x + 1]! - s512.height[y * 512 + x]!);
+        eUp += Math.abs(
+          s256.height[(y >> 1) * 256 + Math.min(255, (x + 1) >> 1)]! -
+            s256.height[(y >> 1) * 256 + (x >> 1)]!,
+        );
+      }
+    }
+    assert.ok(e512 > eUp * 1.05, `${id} native 512px detail must exceed upscaled 256px`);
   }
 }
