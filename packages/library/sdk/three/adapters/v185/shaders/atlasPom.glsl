@@ -22,7 +22,7 @@ vec2 ashfoxDy = dFdy(ashfoxUv);
 vec2 ashfoxSize = vec2(textureSize(roughnessMap, 0));
 vec4 ashfoxFace = ashfoxAtlasBounds(ashfoxUv, vAshfoxBounds);
 float ashfoxFade = ashfoxAtlasEdgeFade(ashfoxUv, ashfoxFace, ashfoxSize);
-float ashfoxSunTransmission = 1.0;
+ashfoxSunTransmission = 1.0;
 // Dual basis converts view-space metres to atlas UV, including mirrored and rotated faces.
 vec3 ashfoxX = -dFdx(vViewPosition);
 vec3 ashfoxY = -dFdy(vViewPosition);
@@ -78,19 +78,24 @@ float ashfoxTerrainHeight(vec2 uv, float layer, vec2 dx, vec2 dy, bool varied) {
   return 1.0 - ashfoxAtlasSample(roughnessMap, uv, layer, dx, dy).a;
 }
 float ashfoxPomFetch(vec2 uv, float layer) {
-  return texelFetch(roughnessMap, ivec2(ashfoxAtlasUv(uv, layer) * vec2(textureSize(roughnessMap, 0))), 0).a;
+  ivec2 size = textureSize(roughnessMap, 0);
+  ivec2 coord = clamp(ivec2(ashfoxAtlasUv(uv, layer) * vec2(size)), ivec2(0), size - ivec2(1));
+  return texelFetch(roughnessMap, coord, 0).a;
 }
 #elif defined(ASHFOX_ATLAS_POM)
 float ashfoxTerrainHeight(vec2 uv, float layer, vec2 gradX, vec2 gradY, bool varied) {
   return 1.0 - textureGrad(roughnessMap, uv, gradX, gradY).a;
 }
 float ashfoxPomFetch(vec2 uv, float layer) {
-  return texelFetch(roughnessMap, ivec2(uv * vec2(textureSize(roughnessMap, 0))), 0).a;
+  ivec2 size = textureSize(roughnessMap, 0);
+  ivec2 coord = clamp(ivec2(uv * vec2(size)), ivec2(0), size - ivec2(1));
+  return texelFetch(roughnessMap, coord, 0).a;
 }
 #else
 float ashfoxPomFetch(vec2 uv, float layer) {
-  vec2 size = vec2(textureSize(uAshfoxTerrainOrmhArr, 0).xy);
-  return texelFetch(uAshfoxTerrainOrmhArr, ivec3(ivec2(uv * size), int(layer)), 0).a;
+  ivec2 size = textureSize(uAshfoxTerrainOrmhArr, 0).xy;
+  ivec2 coord = clamp(ivec2(uv * vec2(size)), ivec2(0), size - ivec2(1));
+  return texelFetch(uAshfoxTerrainOrmhArr, ivec3(coord, int(layer)), 0).a;
 }
 
 // Mask-zero layers keep the baseline level-zero march and implicit texture filtering.
@@ -109,7 +114,7 @@ vec4 ashfoxTileBounds(vec2 uv) {
 
 // xy is the hit UV, z the depth below the top of the layer.
 vec3 ashfoxTerrainPomUv(vec2 baseUv, vec2 gradX, vec2 gradY, vec3 tView, float layer, float depth, bool varied, vec4 bounds) {
-  vec2 travel = -tView.xy * (depth / tView.z);
+  vec2 travel = -tView.xy * (depth / max(tView.z, 0.12));
   vec2 tile = floor(baseUv);
   vec2 local = baseUv - tile;
   vec4 localBounds = bounds - tile.xyxy;
@@ -141,14 +146,24 @@ vec3 ashfoxTerrainPomUv(vec2 baseUv, vec2 gradX, vec2 gradY, vec3 tView, float l
 }
 
 #if ASHFOX_POM_SHADOW_STEPS > 0
+// Directional height visibility toward the light without a flat 0.40 shadow floor.
+float ashfoxPomDirectionalVis(float obstruction, float fade, float nDotL) {
+  if (nDotL <= 0.0 || fade <= 0.0) return 1.0;
+  float occ = smoothstep(0.0, 0.85, clamp(obstruction, 0.0, 1.0));
+  float trans = mix(1.0, 0.08, occ);
+  float angleFade = smoothstep(0.0, 0.08, nDotL);
+  return mix(1.0, trans, clamp(fade * angleFade, 0.0, 1.0));
+}
+
 float ashfoxPomSun(vec3 hit, vec2 origin, vec3 light, float layer, float depth, float fade, vec4 bounds) {
   if (light.z <= 0.0 || uAshfoxSunElevation <= 0.0) return 1.0;
   if (hit.z <= 0.001) return 1.0;
+  float lightZ = max(light.z, 0.08);
   float obstruction = 0.0;
-  float stride = hit.z / (light.z * float(ASHFOX_POM_SHADOW_STEPS));
+  float stride = hit.z / (lightZ * float(ASHFOX_POM_SHADOW_STEPS));
   vec2 advance = light.xy * (stride * depth);
   float rise = hit.z / float(ASHFOX_POM_SHADOW_STEPS);
-  float shadowRange = min(depth * 2.5, 0.25);
+  float shadowRange = min(depth * 3.0, 0.28);
   vec2 tile = floor(origin);
   vec2 local = origin - tile;
   vec4 localBounds = bounds - tile.xyxy;
@@ -157,10 +172,10 @@ float ashfoxPomSun(vec3 hit, vec2 origin, vec3 light, float layer, float depth, 
     vec2 offsetUv = hit.xy - origin + advance * float(i);
     vec2 uv = ashfoxPomClamp(local, offsetUv, shadowRange, localBounds);
     float sampled = ashfoxPomFetch(uv, layer);
-    float ray = 1.0 - hit.z + float(i) * rise;
+    float ray = 1.0 - hit.z + float(i) * rise + 0.015;
     obstruction = max(obstruction, ashfoxPomShadowStep(sampled, ray, t));
   }
-  return ashfoxPomTransmission(obstruction, fade, light.z);
+  return ashfoxPomDirectionalVis(obstruction, fade, light.z);
 }
 #endif
 #endif

@@ -653,6 +653,28 @@ void ashfoxApplyWetnessPbr(inout vec3 albedo, inout float roughness, inout vec3 
 }
 // @ashfox:generated-end wetness
 
+// Capillary shoreline bank saturation: independent of rain shelter, rises on vertical and horizontal
+// banks strictly inside [0, bandH] above localWaterY, and stays strictly 0 on upper walls.
+float ashfoxBankCapillaryMask(float worldY, float localWaterY, float shoreProximity, float upFacing, float porosity) {
+  float prox = clamp(shoreProximity, 0.0, 1.0);
+  if (prox <= 0.001) return 0.0;
+  float shoreH = worldY - localWaterY;
+  float bandH = mix(0.24, 0.58, clamp(porosity, 0.0, 1.0));
+  if (shoreH < -0.08 || shoreH > bandH) return 0.0;
+  float rise = pow(1.0 - smoothstep(0.08, bandH, max(shoreH, 0.0)), 0.9);
+  float sideOrTop = smoothstep(-0.25, -0.02, upFacing);
+  return prox * rise * sideOrTop;
+}
+
+// Linear-space porous darkening with bounded chroma retention (richer wet brick, wood and stone).
+vec3 ashfoxPorousWetAlbedo(vec3 albedo, float wetAmt, float porosity, float darkenGain) {
+  float strength = clamp(wetAmt * clamp(porosity, 0.0, 1.0), 0.0, 1.0);
+  if (strength <= 0.001) return albedo;
+  float luma = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
+  vec3 rich = max(mix(vec3(luma), albedo, 1.0 + 0.18 * strength), vec3(0.0));
+  return clamp(rich * (1.0 - darkenGain * strength), vec3(0.0), vec3(1.0));
+}
+
 // @section wetness_body
 #ifdef ASHFOX_TERRAIN_FLAGS
 if ((ashfoxSurfaceFlags & 16u) == 0u && uAshfoxSnowIntensity > 0.0) {
@@ -668,6 +690,21 @@ if (uAshfoxSurfaceWetness > 0.0 || uAshfoxShoreRange.z > 0.5) {
   vec3 ashfoxWetN = normalize(vAshfoxWetNorm);
   float ashfoxUpFacing = clamp(ashfoxWetN.y, -1.0, 1.0);
   float ashfoxSkyExp = clamp(vAshfoxSkyExposure, 0.0, 1.0);
+  float ashfoxPorosity = (1.0 - material.metalness) * clamp(material.roughness, 0.15, 1.0);
+  float ashfoxHasBasin = 0.0;
+  float ashfoxBasinPot = 0.0;
+  float ashfoxSurfAffinity = 0.0;
+  float ashfoxSurfHeight = 0.5;
+#ifdef ASHFOX_TERRAIN_FLAGS
+  if ((ashfoxSurfaceFlags & 64u) != 0u) {
+    ashfoxHasBasin = 1.0;
+    ashfoxBasinPot = ashfoxPomBasinPotential(ashfoxNormAlpha, ashfoxSurfaceFlags);
+    ashfoxPorosity = ashfoxSurfacePorosity(ashfoxSurfaceFlags, ashfoxPorosity);
+    ashfoxSurfAffinity = ashfoxSurfacePuddleAffinity(ashfoxSurfaceFlags, 0.0);
+  }
+  ashfoxSurfHeight = ashfoxOrmh.a;
+#endif
+  // Precipitation strictly respects shelter (_SKY_EXPOSURE); bank capillary rise does not.
   float ashfoxRainWet = ashfoxWetSkyMask(ashfoxSkyExp, uAshfoxSurfaceWetness, uAshfoxWetRipple.w);
   float ashfoxShoreWet = 0.0;
   if (uAshfoxShoreRange.z > 0.5) {
@@ -675,45 +712,55 @@ if (uAshfoxSurfaceWetness > 0.0 || uAshfoxShoreRange.z > 0.5) {
     if (ashfoxShoreUv.x >= 0.0 && ashfoxShoreUv.x <= 1.0 && ashfoxShoreUv.y >= 0.0 && ashfoxShoreUv.y <= 1.0) {
       vec4 ashfoxShoreTex = texture2D(uAshfoxShoreMap, ashfoxShoreUv);
       float ashfoxLocalWaterY = uAshfoxShoreRange.x + ((ashfoxShoreTex.r * 65280.0 + ashfoxShoreTex.g * 255.0) / 65535.0) * uAshfoxShoreRange.y;
-      ashfoxShoreWet = ashfoxWetShoreMask(vAshfoxWetPos.y, ashfoxLocalWaterY, ashfoxShoreTex.b, ashfoxUpFacing, ashfoxSkyExp, uAshfoxWetRipple.w);
+      ashfoxShoreWet = ashfoxBankCapillaryMask(vAshfoxWetPos.y, ashfoxLocalWaterY, ashfoxShoreTex.b, ashfoxUpFacing, ashfoxPorosity);
     }
   }
-  float ashfoxWetMask = max(ashfoxRainWet, ashfoxShoreWet);
-  float ashfoxPuddleMask = 0.0;
+  // Separate absorbed moisture from pooled water film coverage (no uniform varnish).
+  float ashfoxRainAbsorb = ashfoxRainWet * mix(0.42, 1.0, max(ashfoxUpFacing, 0.0));
+  float ashfoxAbsorbWet = max(ashfoxRainAbsorb, ashfoxShoreWet);
+  float ashfoxPoolMask = 0.0;
   if (ashfoxRainWet > 0.0 && uAshfoxPuddleCoverage > 0.0) {
-    float ashfoxCavity = 0.65 * ashfoxValueNoise(vAshfoxWetPos.xz * 0.22) + 0.35 * ashfoxValueNoise(vAshfoxWetPos.xz * 0.78);
-    ashfoxPuddleMask = ashfoxWetPuddleMask(ashfoxRainWet, uAshfoxPuddleCoverage, ashfoxCavity, ashfoxUpFacing);
+#ifdef ASHFOX_TERRAIN_FLAGS
+    if (ashfoxHasBasin > 0.5) {
+      float ashfoxRawPool = ashfoxPooledPuddleCoverage(ashfoxBasinPot, ashfoxSurfAffinity, ashfoxPorosity, ashfoxRainWet, uAshfoxPuddleCoverage, ashfoxUpFacing);
+      float ashfoxMacroPool = smoothstep(0.32, 0.72, 0.62 * ashfoxValueNoise(vAshfoxWetPos.xz * 0.23 + vec2(3.1, 7.4)) + 0.38 * ashfoxValueNoise(vAshfoxWetPos.xz * 0.87));
+      float ashfoxFill = clamp(ashfoxRawPool * ashfoxMacroPool * 1.15, 0.0, 1.0);
+      // Water pools in low mortar/joints first, leaving raised stone/brick crowns drier and readable.
+      float ashfoxLowMask = 1.0 - smoothstep(mix(0.10, 0.38, ashfoxFill), mix(0.22, 0.54, ashfoxFill), ashfoxSurfHeight);
+      ashfoxPoolMask = smoothstep(0.12, 0.75, ashfoxFill * ashfoxLowMask);
+    } else
+#endif
+    {
+      float ashfoxCavity = 0.55 * ashfoxValueNoise(vAshfoxWetPos.xz * 0.38) + 0.45 * ashfoxValueNoise(vAshfoxWetPos.xz * 1.45);
+      float ashfoxLegacy = ashfoxWetPuddleMask(ashfoxRainWet, uAshfoxPuddleCoverage * 0.48, ashfoxCavity, ashfoxUpFacing);
+      ashfoxPoolMask = ashfoxLegacy * (1.0 - smoothstep(0.22, 0.52, ashfoxSurfHeight)) * 0.7;
+    }
   }
-  if (ashfoxWetMask > 0.0 || ashfoxPuddleMask > 0.0) {
-    vec3 ashfoxWetAlbedo = material.diffuseColor;
-    float ashfoxWetRough = material.roughness;
-    float ashfoxPorosity = (1.0 - material.metalness) * clamp(material.roughness, 0.15, 1.0);
-    ashfoxApplyWetnessPbr(
-      ashfoxWetAlbedo,
-      ashfoxWetRough,
-      ashfoxWetN,
-      ashfoxWetMask,
-      ashfoxPuddleMask,
-      ashfoxPorosity,
-      uAshfoxWetTuning
-    );
-    if (ashfoxPuddleMask > 0.001 && uAshfoxRainIntensity > 0.001 && uAshfoxWetRipple.y > 0.0) {
+  if (ashfoxAbsorbWet > 0.001 || ashfoxPoolMask > 0.001) {
+    float ashfoxDarkenGain = clamp(uAshfoxWetTuning.x * 1.48, 0.0, 0.74);
+    float ashfoxPoolDark = max(ashfoxAbsorbWet, ashfoxPoolMask);
+    vec3 ashfoxWetAlbedo = ashfoxPorousWetAlbedo(material.diffuseColor, ashfoxPoolDark, ashfoxPorosity, ashfoxDarkenGain);
+    // Absorbed moisture retains readable surface grain; only pooled film reaches mirror-low roughness.
+    float ashfoxDampRough = material.roughness * (1.0 - 0.34 * ashfoxAbsorbWet * mix(0.35, 1.0, ashfoxPorosity));
+    ashfoxDampRough = max(ashfoxDampRough, uAshfoxWetTuning.z);
+    float ashfoxFinalRough = mix(min(material.roughness, ashfoxDampRough), uAshfoxWetTuning.z, ashfoxPoolMask);
+    if (ashfoxPoolMask > 0.001 && uAshfoxRainIntensity > 0.001 && uAshfoxWetRipple.y > 0.0) {
       vec3 ashfoxRipN = ashfoxWetRippleNormal(vAshfoxWetPos.xz * 0.65, uAshfoxRippleTime, uAshfoxRainIntensity, uAshfoxWetRipple.xy);
-      ashfoxWetN = normalize(mix(ashfoxWetN, ashfoxRipN, clamp(ashfoxPuddleMask * 0.55, 0.0, 0.55)));
+      ashfoxWetN = normalize(mix(ashfoxWetN, ashfoxRipN, clamp(ashfoxPoolMask * 0.55, 0.0, 0.55)));
     }
     vec3 ashfoxWetViewDir = normalize(cameraPosition - vAshfoxWetPos);
     float ashfoxF1 = 1.0 - clamp(dot(ashfoxWetN, ashfoxWetViewDir), 0.0, 1.0);
     float ashfoxF2 = ashfoxF1 * ashfoxF1;
-    float ashfoxSheen = ashfoxWetVerticalSheen(ashfoxRainWet, ashfoxUpFacing, ashfoxF2 * ashfoxF2, uAshfoxWetRipple.z);
+    // Restrained grazing film on rain-wet vertical stone/masonry; no uniform varnish coat.
+    float ashfoxSheen = ashfoxWetVerticalSheen(ashfoxRainAbsorb, ashfoxUpFacing, ashfoxF2 * ashfoxF2, uAshfoxWetRipple.z * 0.25);
     material.diffuseColor = ashfoxWetAlbedo;
     material.diffuseContribution = ashfoxWetAlbedo * (1.0 - material.metalness);
-    material.roughness = clamp(ashfoxWetRough - ashfoxSheen * 0.25, uAshfoxWetTuning.z, 1.0);
-    float ashfoxSpecBoost = clamp(max(ashfoxPuddleMask, ashfoxSheen), 0.0, 1.0);
-    material.specularColor = mix(material.specularColor, vec3(0.06), ashfoxSpecBoost);
-    material.specularColorBlended = mix(material.specularColor, material.diffuseColor, material.metalness);
-    if (ashfoxPuddleMask > 0.001) {
+    material.roughness = clamp(ashfoxFinalRough - ashfoxSheen * 0.08, uAshfoxWetTuning.z, 1.0);
+    if (ashfoxPoolMask > 0.001) {
+      material.specularColor = mix(material.specularColor, vec3(0.055), ashfoxPoolMask);
+      material.specularColorBlended = mix(material.specularColor, material.diffuseColor, material.metalness);
       vec3 ashfoxWetViewN = normalize((viewMatrix * vec4(ashfoxWetN, 0.0)).xyz);
-      normal = normalize(mix(normal, ashfoxWetViewN, clamp(ashfoxPuddleMask * uAshfoxWetTuning.w, 0.0, 1.0)));
+      normal = normalize(mix(normal, ashfoxWetViewN, clamp(ashfoxPoolMask * uAshfoxWetTuning.w, 0.0, 1.0)));
     }
   }
 }
