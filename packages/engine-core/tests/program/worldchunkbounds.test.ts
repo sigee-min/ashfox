@@ -16,9 +16,11 @@ import { preparedRegion } from '../../src/export/targets/gltf/world/worldRegionC
 import * as THREE from 'three';
 import {
   VOXEL_GI_BRICK_CORE,
+  VoxelGiBrickPool,
   createVoxelGiBrick,
   decodeVoxelGiPayload,
   encodeVoxelGiPayload,
+  exchangeBrickBorders,
   validateVoxelGiChunkMeta,
   voxelGiCellIndex,
 } from '../../../library/sdk/spec/voxelGi';
@@ -407,6 +409,53 @@ world odd_extent {
   pass.dispose();
   pass.dispose();
   assert.equal(pass.uploadBrick(b1!), -1);
+  // #3119: exchange and evict voxel GI borders across X, Y (including cy=-1..0) and Z.
+  const [fA, fB, keep] = [0, 2, 20].map((o) =>
+    [1, 5, 9].map((c) => [c + o, c + o + 1, c + o + 2, c + o + 3]),
+  ) as [number[][], number[][], number[][]];
+  const blended = fA.map((r, k) => r.map((v, i) => 0.5 * (v + fB[k]![i]!)));
+  const zero = [0, 0, 0, 0];
+  const axes = [
+    [[0, 0, 0], [1, 0, 0], (c: number) => voxelGiCellIndex(c, 2, 3)],
+    [[0, -1, 0], [0, 0, 0], (c: number) => voxelGiCellIndex(2, c, 3)],
+    [[0, 0, 0], [0, 0, 1], (c: number) => voxelGiCellIndex(2, 3, c)],
+  ] as const;
+  for (const [lo, hi, cell] of axes) {
+    for (const end of [0, 1] as const) {
+      const pool = new VoxelGiBrickPool();
+      const [a, b] = [
+        createVoxelGiBrick(lo[0], lo[1], lo[2], 1),
+        createVoxelGiBrick(hi[0], hi[1], hi[2], 1),
+      ];
+      pool.set(a);
+      pool.set(b);
+      pool.step('high', [0, 1, 0], [0, 0, 0], 0);
+      assert.equal(pool.pendingDirtyCount(), 0);
+      const far = voxelGiCellIndex(4, 4, 4);
+      const sh = (k: typeof a, i: number) =>
+        [k.shR, k.shG, k.shB].map((buf) => [...buf.subarray(i * 4, i * 4 + 4)]);
+      [a.shR, a.shG, a.shB].forEach((buf, k) => {
+        buf.set(fA[k]!, cell(VOXEL_GI_BRICK_CORE) * 4);
+        buf.set(keep[k]!, far * 4);
+      });
+      [b.shR, b.shG, b.shB].forEach((buf, k) => {
+        buf.set(fB[k]!, cell(1) * 4);
+        buf.set(keep[k]!, far * 4);
+      });
+      exchangeBrickBorders(pool.bricks);
+      assert.deepEqual(sh(a, cell(9)), fB);
+      assert.deepEqual(sh(b, cell(0)), fA);
+      assert.deepEqual(sh(a, cell(8)), blended);
+      assert.deepEqual(sh(b, cell(1)), blended);
+      const [drop, surv, halo, seam] = end ? [hi, a, 9, 8] : [lo, b, 0, 1];
+      assert.equal(pool.evict(drop[0], drop[1], drop[2]), true);
+      assert.deepEqual([pool.pendingDirtyCount(), surv.dirty], [1, true]);
+      assert.deepEqual(sh(surv, cell(halo)), [zero, zero, zero]);
+      assert.deepEqual(sh(surv, cell(seam)), blended);
+      assert.deepEqual(sh(surv, far), keep);
+      pool.dispose();
+    }
+  }
 };
 
 registerTest(runTests());
