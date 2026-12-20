@@ -437,6 +437,7 @@
         {
             TerrainReliefDepthsM = ReadTerrainDepths(terrainArrayJson, layerCount);
             BindDepths(TerrainReliefDepthsM);
+            RecomputeTerrainReliefDepths();
             if (_sharedBaseArr == null && baseAtlas != null) _sharedBaseArr = BuildTerrainTexture2DArray(baseAtlas, cols, rows, tilePx, layerCount, false);
             if (_sharedOrmhArr == null && ormhAtlas != null) _sharedOrmhArr = BuildTerrainTexture2DArray(ormhAtlas, cols, rows, tilePx, layerCount, true);
             if (_sharedNormArr == null && normAtlas != null) _sharedNormArr = BuildTerrainTexture2DArray(normAtlas, cols, rows, tilePx, layerCount, true);
@@ -448,5 +449,6 @@
                 BindSurface(m, _terrainAtlas);
                 ApplyTerrainArraysToMaterial(m, _sharedBaseArr, _sharedOrmhArr, _sharedNormArr, scale, fadeEnd);
             }
+            if (_lastTerrainCam != null) UpdateTerrainVariants(_lastTerrainCam);
         }
 // @ashfox:water-and-atmo-end

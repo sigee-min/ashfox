@@ -175,6 +175,7 @@
             foreach (var m in _bakedSlots.Values) if (m != null) BindSurfaceQuality(m);
             _nextRank = 0;
             ApplyAtmosphereStage();
+            if (_lastTerrainCam != null) UpdateTerrainVariants(_lastTerrainCam);
         }
 
         private void ApplyUnderwaterOptics(float uw) => Shader.SetGlobalFloat("_AshfoxUnderwater", uw);

@@ -99,9 +99,151 @@
             return groups.Count > 0 ? new List<AshfoxScatterDrawBatch>(groups.Values) : null;
         }
 
+        private sealed class TerrainVariantSet
+        {
+            internal Material near;
+            internal Material mid;
+            internal Material far;
+        }
+        private sealed class TerrainSurfaceEntry
+        {
+            internal Renderer renderer;
+            internal int slot;
+            internal TerrainVariantSet variants;
+            internal Material[] slotBuffer;
+            internal int[] referencedLayers;
+            internal int[] borderLayers;
+            internal float[] localDepths;
+            internal float maxRelief;
+            internal bool reliefValid;
+        }
+        private readonly Dictionary<string, TerrainVariantSet> _terrainVariantSets = new Dictionary<string, TerrainVariantSet>();
+        private readonly List<TerrainSurfaceEntry> _terrainSurfaces = new List<TerrainSurfaceEntry>();
+        private readonly List<Vector2> _uv2Scratch = new List<Vector2>();
+        private float[] _terrainDepthsBuf;
+        private Camera _lastTerrainCam;
+
+        private static void SetVariantKeywords(Material mat, bool depthWrite, bool mid)
+        {
+            if (depthWrite) mat.EnableKeyword(Ashfox.Sdk.DepthSurface.AshfoxDepthSurface.PomDepthWriteKeyword);
+            else mat.DisableKeyword(Ashfox.Sdk.DepthSurface.AshfoxDepthSurface.PomDepthWriteKeyword);
+            if (mid) mat.EnableKeyword(Ashfox.Sdk.DepthSurface.AshfoxDepthSurface.PomMidKeyword);
+            else mat.DisableKeyword(Ashfox.Sdk.DepthSurface.AshfoxDepthSurface.PomMidKeyword);
+        }
+
+        private TerrainVariantSet GetOrCreateTerrainVariants(string key, Material src, bool hasSkyExp, SurfaceAtlas atlas)
+        {
+            if (_terrainVariantSets.TryGetValue(key, out var existing) && existing.near != null && existing.mid != null && existing.far != null)
+                return existing;
+            Material near;
+            if (src.HasProperty("_BaseArr"))
+            {
+                near = _ownedChunkMaterials.Track(new Material(src) { name = src.name + "_pom_near", enableInstancing = true });
+            }
+            else
+            {
+                near = _ownedChunkMaterials.Track(new Material(Shader.Find("Ashfox/WorldTerrainArray")) { name = src.name + "_pom_near", enableInstancing = true });
+                near.SetFloat("_AshfoxHasSkyExposure", hasSkyExp ? 1f : 0f);
+                if (src.HasProperty("_OcclusionMap")) near.SetTexture("_AoLut", src.GetTexture("_OcclusionMap"));
+            }
+            var mid = _ownedChunkMaterials.Track(new Material(near) { name = src.name + "_pom_mid", enableInstancing = true });
+            var far = _ownedChunkMaterials.Track(new Material(near) { name = src.name + "_pom_far", enableInstancing = true });
+            SetVariantKeywords(near, true, false);
+            SetVariantKeywords(mid, false, true);
+            SetVariantKeywords(far, false, false);
+            var set = new TerrainVariantSet { near = near, mid = mid, far = far };
+            var activeAtlas = atlas ?? _terrainAtlas;
+            foreach (var v in new[] { near, mid, far })
+            {
+                if (ReceivesPoints(v)) TrackReceiver(v);
+                if (_terrainArrayMatSet.Add(v))
+                {
+                    BindSurface(v, activeAtlas);
+                    if (_sharedBaseArr != null)
+                        ApplyTerrainArraysToMaterial(v, _sharedBaseArr, _sharedOrmhArr, _sharedNormArr, AshfoxSdkTuning.PomHeightScale, AshfoxSdkTuning.PomFadeEndM);
+                }
+            }
+            _terrainVariantSets[key] = set;
+            return set;
+        }
+
+        private static int[] ExtractReferencedLayers(Mesh mesh, List<Vector2> scratch)
+        {
+            if (mesh == null || !mesh.isReadable) return null;
+            scratch.Clear();
+            mesh.GetUVs(1, scratch);
+            if (scratch.Count == 0) return null;
+            var seen = new bool[256];
+            int count = 0;
+            for (int i = 0; i < scratch.Count; i++)
+            {
+                int idx = Mathf.Clamp(Mathf.FloorToInt(scratch[i].y * 255f + 0.5f), 0, 255);
+                if (!seen[idx]) { seen[idx] = true; count++; }
+            }
+            var refs = new int[count];
+            int pos = 0;
+            for (int i = 0; i < 256; i++) if (seen[i]) refs[pos++] = i;
+            return refs;
+        }
+
+        private float ComputeEntryRelief(TerrainSurfaceEntry entry)
+        {
+            var depths = (_terrainDepthsBuf != null && _terrainDepthsBuf.Length > 0) ? _terrainDepthsBuf : entry.localDepths;
+            if (depths == null || depths.Length == 0) return 0f;
+            if (entry.referencedLayers != null && entry.referencedLayers.Length > 0)
+                return Ashfox.Sdk.DepthSurface.AshfoxDepthSurface.ComputeTileMaxReliefDepth(depths, entry.referencedLayers, entry.borderLayers);
+            float maxD = 0f;
+            for (int i = 0; i < depths.Length; i++) if (depths[i] > maxD) maxD = depths[i];
+            return maxD;
+        }
+
+        internal void RecomputeTerrainReliefDepths()
+        {
+            int count = TerrainReliefDepthsM.Count;
+            if (_terrainDepthsBuf == null || _terrainDepthsBuf.Length != count) _terrainDepthsBuf = new float[count];
+            for (int i = 0; i < count; i++) _terrainDepthsBuf[i] = TerrainReliefDepthsM[i];
+            for (int i = _terrainSurfaces.Count - 1; i >= 0; i--)
+            {
+                var entry = _terrainSurfaces[i];
+                if (entry.renderer == null) { _terrainSurfaces.RemoveAt(i); continue; }
+                entry.maxRelief = ComputeEntryRelief(entry);
+                entry.reliefValid = true;
+            }
+        }
+
+        internal void UpdateTerrainVariants(Camera camera)
+        {
+            if (_disposed || camera == null) return;
+            _lastTerrainCam = camera;
+            bool pomEnabled = _tier.pomSteps > 0;
+            for (int i = _terrainSurfaces.Count - 1; i >= 0; i--)
+            {
+                var entry = _terrainSurfaces[i];
+                if (entry.renderer == null || entry.variants.far == null) { _terrainSurfaces.RemoveAt(i); continue; }
+                if (!entry.reliefValid)
+                {
+                    entry.maxRelief = ComputeEntryRelief(entry);
+                    entry.reliefValid = true;
+                }
+                Ashfox.Sdk.DepthSurface.AshfoxDepthSurface.SelectTerrainVariant(
+                    entry.renderer,
+                    entry.slot,
+                    entry.slotBuffer,
+                    entry.variants.near,
+                    entry.variants.mid,
+                    entry.variants.far,
+                    camera,
+                    entry.maxRelief,
+                    Ashfox.Sdk.DepthSurface.AshfoxDepthSurface.PomDepthSwitchStartM,
+                    Ashfox.Sdk.DepthSurface.AshfoxDepthSurface.PomDepthSwitchEndM,
+                    pomEnabled);
+            }
+        }
+
         internal void RenderScatter(Camera camera)
         {
             if (_disposed || camera == null || !Root.activeInHierarchy) return;
+            UpdateTerrainVariants(camera);
             RenderAmbient(camera);
             var wetness = GetWetness();
             foreach (var chunk in _chunks.Values)
@@ -302,6 +444,7 @@
                 var mats = r.sharedMaterials;
                 bool matsChanged = false;
                 bool hasSkyExp = meta != null && meta.ashfoxHasSkyExposure;
+                List<(int slot, TerrainVariantSet variants, SurfaceAtlas atlas)> terrainSlots = null;
                 for (int i = 0; i < mats.Length; i++)
                 {
                     var m = mats[i];
@@ -309,36 +452,42 @@
                     string mName = AshfoxWorldBatch.NormalizeMaterialName(m.name);
                     if (role == "flora_ground" || mName == "world_flora_mask") continue;
                     string key = CanonicalMaterialKey(meta, flags, m);
+                    var atlases = meta?.surfaces;
+                    var slotAtlas = atlases != null && i < atlases.Length ? atlases[i] : null;
                     if (_sharedChunkMaterials.TryGetValue(key, out var canonical) && canonical != null)
                     {
                         if (!canonical.enableInstancing) canonical.enableInstancing = true;
                         if (m != canonical) { mats[i] = canonical; matsChanged = true; }
+                        if (_terrainVariantSets.TryGetValue(key, out var cachedVariants) && cachedVariants.far != null)
+                        {
+                            if (terrainSlots == null) terrainSlots = new List<(int, TerrainVariantSet, SurfaceAtlas)>();
+                            terrainSlots.Add((i, cachedVariants, slotAtlas));
+                        }
                     }
                     else
                     {
                         Material target;
-                        if (role == "terrain" && !m.HasProperty("_BaseArr"))
+                        if (role == "terrain" || m.HasProperty("_BaseArr"))
                         {
-                            target = _ownedChunkMaterials.Track(new Material(Shader.Find("Ashfox/WorldTerrainArray")) { name = m.name, enableInstancing = true });
-                            target.SetFloat("_AshfoxHasSkyExposure", hasSkyExp ? 1f : 0f);
-                            if (m.HasProperty("_OcclusionMap")) target.SetTexture("_AoLut", m.GetTexture("_OcclusionMap"));
+                            var variants = GetOrCreateTerrainVariants(key, m, hasSkyExp, slotAtlas);
+                            target = variants.far;
+                            if (terrainSlots == null) terrainSlots = new List<(int, TerrainVariantSet, SurfaceAtlas)>();
+                            terrainSlots.Add((i, variants, slotAtlas));
                         }
-                        else target = AshfoxWetBinding.BindChunkMaterial(m, hasSkyExp, m.HasProperty("_AshfoxHasSkyExposure"),
-                            () => {
-                                var variant = new Material(m) { name = m.name + "_skyexp", enableInstancing = true };
-                                variant.SetFloat("_AshfoxHasSkyExposure", 1f);
-                                return variant;
-                            }, _ownedChunkMaterials);
-                        if (ReceivesPoints(target))
+                        else
                         {
-                            if (target == m && !_ownedChunkMaterials.Contains(m))
-                                target = _ownedChunkMaterials.Track(new Material(m) { name = m.name, enableInstancing = true });
-                            TrackReceiver(target);
-                        }
-                        if ((role == "terrain" || target.HasProperty("_BaseArr")) && _terrainArrayMatSet.Add(target))
-                        {
-                            var atlases = meta?.surfaces;
-                            BindSurface(target, (atlases != null && i < atlases.Length ? atlases[i] : null) ?? _terrainAtlas);
+                            target = AshfoxWetBinding.BindChunkMaterial(m, hasSkyExp, m.HasProperty("_AshfoxHasSkyExposure"),
+                                () => {
+                                    var variant = new Material(m) { name = m.name + "_skyexp", enableInstancing = true };
+                                    variant.SetFloat("_AshfoxHasSkyExposure", 1f);
+                                    return variant;
+                                }, _ownedChunkMaterials);
+                            if (ReceivesPoints(target))
+                            {
+                                if (target == m && !_ownedChunkMaterials.Contains(m))
+                                    target = _ownedChunkMaterials.Track(new Material(m) { name = m.name, enableInstancing = true });
+                                TrackReceiver(target);
+                            }
                         }
                         if (target != m) { mats[i] = target; matsChanged = true; }
                         else if (!target.enableInstancing) target.enableInstancing = true;
@@ -346,6 +495,42 @@
                     }
                 }
                 if (matsChanged) r.sharedMaterials = mats;
+                if (terrainSlots != null && terrainSlots.Count > 0)
+                {
+                    var mf = r.GetComponent<MeshFilter>();
+                    var refs = ExtractReferencedLayers(mf != null ? mf.sharedMesh : null, _uv2Scratch);
+                    var mountCam = _lastTerrainCam != null ? _lastTerrainCam : Camera.main;
+                    bool pomEnabled = _tier.pomSteps > 0;
+                    for (int ti = 0; ti < terrainSlots.Count; ti++)
+                    {
+                        var ts = terrainSlots[ti];
+                        int[] borders = null;
+                        if (ts.atlas?.layers != null)
+                        {
+                            borders = new int[ts.atlas.layers.Length];
+                            for (int bi = 0; bi < borders.Length; bi++) borders[bi] = ts.atlas.layers[bi].borderLayer;
+                        }
+                        var entry = new TerrainSurfaceEntry
+                        {
+                            renderer = r,
+                            slot = ts.slot,
+                            variants = ts.variants,
+                            slotBuffer = mats,
+                            referencedLayers = refs,
+                            borderLayers = borders,
+                            localDepths = ts.atlas?.pomDepthM,
+                        };
+                        entry.maxRelief = ComputeEntryRelief(entry);
+                        entry.reliefValid = (_terrainDepthsBuf != null && _terrainDepthsBuf.Length > 0) || (entry.localDepths != null && entry.localDepths.Length > 0);
+                        _terrainSurfaces.Add(entry);
+                        if (mountCam != null)
+                            Ashfox.Sdk.DepthSurface.AshfoxDepthSurface.SelectTerrainVariant(
+                                r, ts.slot, mats, ts.variants.near, ts.variants.mid, ts.variants.far, mountCam, entry.maxRelief,
+                                Ashfox.Sdk.DepthSurface.AshfoxDepthSurface.PomDepthSwitchStartM,
+                                Ashfox.Sdk.DepthSurface.AshfoxDepthSurface.PomDepthSwitchEndM,
+                                pomEnabled);
+                    }
+                }
                 bool underInterior = (flags & AshfoxWorldBatch.ScopeFlags.InteriorProps) != 0;
                 bool horizonOrLod2 = (flags & (AshfoxWorldBatch.ScopeFlags.HorizonOrNoShadow | AshfoxWorldBatch.ScopeFlags.Lod2)) != 0;
                 if (underInterior || horizonOrLod2) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;

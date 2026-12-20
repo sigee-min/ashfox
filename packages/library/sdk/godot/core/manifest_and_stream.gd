@@ -360,16 +360,19 @@ func update(dt: float, camera_or_pos: Variant = null) -> void:
 	var has_cam := false
 	var cam_pos := Vector3.ZERO
 	var forward := Vector3.ZERO
+	var active_cam: Camera3D = null
 	if camera_or_pos is Node3D:
 		has_cam = true
 		cam_pos = camera_or_pos.global_position
 		forward = -camera_or_pos.global_transform.basis.z
+		if camera_or_pos is Camera3D:
+			active_cam = camera_or_pos as Camera3D
 	elif camera_or_pos is Vector3:
 		has_cam = true
 		cam_pos = camera_or_pos
 	elif is_inside_tree():
 		var vp := get_viewport()
-		var active_cam := vp.get_camera_3d() if vp != null else null
+		active_cam = vp.get_camera_3d() if vp != null else null
 		if active_cam != null:
 			has_cam = true
 			cam_pos = active_cam.global_position
@@ -392,6 +395,7 @@ func update(dt: float, camera_or_pos: Variant = null) -> void:
 		w.sync_dynamic_wet_exposure()
 		if has_cam:
 			w._update_view(dt, cam_pos, camera_or_pos)
+			w._update_terrain_variants(cam_pos, active_cam)
 			w.update_collider_ring(cam_pos)
 			w.update_point_lights(cam_pos, _frame_index, forward)
 			w.update_ambient(dt, cam_pos)

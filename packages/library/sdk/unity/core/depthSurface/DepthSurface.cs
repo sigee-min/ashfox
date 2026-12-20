@@ -122,68 +122,61 @@ namespace Ashfox.Sdk.DepthSurface
 
         public static int SelectTerrainVariant(
             UnityEngine.Renderer renderer,
+            int slotIndex,
+            UnityEngine.Material[] slotBuffer,
             UnityEngine.Material nearMat,
             UnityEngine.Material midMat,
             UnityEngine.Material farMat,
             UnityEngine.Camera camera,
             float tileMaxReliefDepthM,
             float fadeStartM = PomDepthSwitchStartM,
-            float fadeEndM = PomDepthSwitchEndM
+            float fadeEndM = PomDepthSwitchEndM,
+            bool pomEnabled = true
         )
         {
-            if (renderer == null || camera == null) return 2;
+            if (renderer == null || camera == null || slotIndex < 0) return 2;
             float heightPx = camera.pixelHeight;
             float proj11 = UnityEngine.Mathf.Abs(camera.projectionMatrix.m11);
             bool isOrtho = camera.orthographic;
             float projScalePx = 0.5f * heightPx * proj11;
             if (nearMat != null)
             {
-                nearMat.EnableKeyword(PomDepthWriteKeyword);
-                nearMat.DisableKeyword(PomMidKeyword);
+                if (!nearMat.IsKeywordEnabled(PomDepthWriteKeyword)) nearMat.EnableKeyword(PomDepthWriteKeyword);
+                if (nearMat.IsKeywordEnabled(PomMidKeyword)) nearMat.DisableKeyword(PomMidKeyword);
                 nearMat.SetFloat(PomProjScalePxId, projScalePx);
             }
             if (midMat != null)
             {
-                midMat.DisableKeyword(PomDepthWriteKeyword);
-                midMat.EnableKeyword(PomMidKeyword);
+                if (midMat.IsKeywordEnabled(PomDepthWriteKeyword)) midMat.DisableKeyword(PomDepthWriteKeyword);
+                if (!midMat.IsKeywordEnabled(PomMidKeyword)) midMat.EnableKeyword(PomMidKeyword);
                 midMat.SetFloat(PomProjScalePxId, projScalePx);
             }
             if (farMat != null)
             {
-                farMat.DisableKeyword(PomDepthWriteKeyword);
-                farMat.DisableKeyword(PomMidKeyword);
+                if (farMat.IsKeywordEnabled(PomDepthWriteKeyword)) farMat.DisableKeyword(PomDepthWriteKeyword);
+                if (farMat.IsKeywordEnabled(PomMidKeyword)) farMat.DisableKeyword(PomMidKeyword);
             }
             float dist = UnityEngine.Mathf.Sqrt(renderer.bounds.SqrDistance(camera.transform.position));
-            int variant = SelectPomDepthVariant(dist, tileMaxReliefDepthM, heightPx, proj11, fadeStartM, fadeEndM, isOrtho);
+            int variant = (!pomEnabled || tileMaxReliefDepthM <= 0f)
+                ? 2
+                : SelectPomDepthVariant(dist, tileMaxReliefDepthM, heightPx, proj11, fadeStartM, fadeEndM, isOrtho);
             UnityEngine.Material next = variant == 0 ? nearMat : (variant == 1 ? midMat : farMat);
-            if (next != null && renderer.sharedMaterial != next) renderer.sharedMaterial = next;
-            return variant;
-        }
-
-        public static bool SelectTerrainMaterial(
-            UnityEngine.Renderer renderer,
-            UnityEngine.Material nearMat,
-            UnityEngine.Material farMat,
-            UnityEngine.Camera camera,
-            float maxReliefDepthM,
-            float fadeEndM = PomDepthSwitchEndM
-        )
-        {
-            if (renderer == null || camera == null) return false;
-            float heightPx = camera.pixelHeight;
-            float proj11 = UnityEngine.Mathf.Abs(camera.projectionMatrix.m11);
-            bool isOrtho = camera.orthographic;
-            if (nearMat != null)
+            if (next != null)
             {
-                nearMat.EnableKeyword(PomDepthWriteKeyword);
-                nearMat.SetFloat(PomProjScalePxId, 0.5f * heightPx * proj11);
+                if (slotBuffer != null && slotIndex < slotBuffer.Length)
+                {
+                    if (slotBuffer[slotIndex] != next)
+                    {
+                        slotBuffer[slotIndex] = next;
+                        renderer.sharedMaterials = slotBuffer;
+                    }
+                }
+                else if (slotIndex == 0 && renderer.sharedMaterial != next)
+                {
+                    renderer.sharedMaterial = next;
+                }
             }
-            if (farMat != null) farMat.DisableKeyword(PomDepthWriteKeyword);
-            float dist = UnityEngine.Mathf.Sqrt(renderer.bounds.SqrDistance(camera.transform.position));
-            bool useNear = ShouldUseDepthWritePom(dist, maxReliefDepthM, heightPx, proj11, fadeEndM, isOrtho);
-            UnityEngine.Material next = useNear ? nearMat : farMat;
-            if (next != null && renderer.sharedMaterial != next) renderer.sharedMaterial = next;
-            return useNear;
+            return variant;
         }
 
         public static void ApplyWaterSsrHandoff(UnityEngine.Material material, UnityEngine.Texture ssrTexture, float weight = 1f)

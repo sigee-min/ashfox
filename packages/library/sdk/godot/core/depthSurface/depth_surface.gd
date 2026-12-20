@@ -102,7 +102,8 @@ static func select_pom_depth_variant(
 
 
 static func select_terrain_variant(
-	instance: GeometryInstance3D,
+	instance: MeshInstance3D,
+	surface: int,
 	near_mat: ShaderMaterial,
 	mid_mat: ShaderMaterial,
 	far_mat: ShaderMaterial,
@@ -112,58 +113,26 @@ static func select_terrain_variant(
 	proj11: float,
 	fade_start_m: float = POM_DEPTH_SWITCH_START_M,
 	fade_end_m: float = POM_DEPTH_SWITCH_END_M,
-	is_ortho: bool = false
+	is_ortho: bool = false,
+	pom_enabled: bool = true
 ) -> String:
-	if instance == null:
+	if instance == null or surface < 0:
 		return "far"
-	var proj_scale_px := 0.5 * viewport_height_px * absf(proj11)
-	if near_mat != null:
-		near_mat.set_shader_parameter("pom_proj_scale_px", proj_scale_px)
-	if mid_mat != null:
-		mid_mat.set_shader_parameter("pom_proj_scale_px", proj_scale_px)
-	var variant := select_pom_depth_variant(
-		nearest_dist_m,
-		tile_max_relief_depth_m,
-		viewport_height_px,
-		proj11,
-		fade_start_m,
-		fade_end_m,
-		is_ortho
-	)
+	var variant := "far"
+	if pom_enabled and tile_max_relief_depth_m > 0.0:
+		variant = select_pom_depth_variant(
+			nearest_dist_m,
+			tile_max_relief_depth_m,
+			viewport_height_px,
+			proj11,
+			fade_start_m,
+			fade_end_m,
+			is_ortho
+		)
 	var next_mat := near_mat if variant == "near" else (mid_mat if variant == "mid" else far_mat)
-	if next_mat != null and instance.material_override != next_mat:
-		instance.material_override = next_mat
+	if next_mat != null and instance.get_surface_override_material(surface) != next_mat:
+		instance.set_surface_override_material(surface, next_mat)
 	return variant
-
-
-static func select_terrain_material(
-	instance: GeometryInstance3D,
-	near_mat: ShaderMaterial,
-	far_mat: ShaderMaterial,
-	nearest_dist_m: float,
-	max_relief_depth_m: float,
-	viewport_height_px: float,
-	proj11: float,
-	fade_end_m: float = POM_DEPTH_SWITCH_END_M,
-	is_ortho: bool = false
-) -> bool:
-	if instance == null:
-		return false
-	var proj_scale_px := 0.5 * viewport_height_px * absf(proj11)
-	if near_mat != null:
-		near_mat.set_shader_parameter("pom_proj_scale_px", proj_scale_px)
-	var use_near := should_use_depth_write_pom(
-		nearest_dist_m,
-		max_relief_depth_m,
-		viewport_height_px,
-		proj11,
-		fade_end_m,
-		is_ortho
-	)
-	var next_mat := near_mat if use_near else far_mat
-	if next_mat != null and instance.material_override != next_mat:
-		instance.material_override = next_mat
-	return use_near
 
 
 static func resolve_pom_effective_steps(base_steps: int) -> int:
