@@ -53,24 +53,25 @@ uniform float uLeafSssPower;
 export const LEAF_BLOCK_SSS_FRAG_BODY = /* glsl */ `
 #include <lights_fragment_end>
 vec3 ashfoxLeafSunV = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
-float ashfoxLeafBackFace = gl_FrontFacing ? 1.0 : 0.86;
-// Approximate interior canopy thickness from baked AO/sky shade (thin crowns transmit more light).
+float ashfoxLeafBackFace = gl_FrontFacing ? 1.0 : 0.88;
+// Approximate interior canopy thickness from baked AO/sky shade (thin outer leaves transmit vividly).
 #ifdef USE_COLOR
   float ashfoxLeafOcc = clamp(dot(vColor.rgb, vec3(0.3333333)), 0.0, 1.0);
 #else
   float ashfoxLeafOcc = 0.85;
 #endif
-float ashfoxLeafThickness = (1.0 - ashfoxLeafOcc) * 1.4;
-float ashfoxLeafAtten = exp(-ashfoxLeafThickness * 1.15);
-// Layered interior parallax modulation along grazing view angles for volumetric crown depth.
+float ashfoxLeafThickness = (1.0 - ashfoxLeafOcc) * 1.6;
+float ashfoxLeafAtten = exp(-ashfoxLeafThickness * 1.85);
+// Layered interior parallax and deep interior occlusion for volumetric crown contrast.
 float ashfoxLeafNdotV = clamp(abs(dot(geometryNormal, geometryViewDir)), 0.0, 1.0);
-float ashfoxLeafParallax = mix(0.88, 1.06, ashfoxLeafNdotV) * (0.94 + 0.06 * ashfoxLeafOcc);
+float ashfoxLeafParallax = mix(0.84, 1.08, ashfoxLeafNdotV) * (0.86 + 0.14 * ashfoxLeafOcc);
 reflectedLight.directDiffuse *= ashfoxLeafBackFace * ashfoxLeafParallax;
-reflectedLight.indirectDiffuse *= ashfoxLeafBackFace * mix(0.84, 1.0, ashfoxLeafOcc);
-vec3 ashfoxLeafHalf = normalize(ashfoxLeafSunV + geometryNormal * 0.42);
+reflectedLight.indirectDiffuse *= ashfoxLeafBackFace * mix(0.58, 1.0, ashfoxLeafOcc);
+vec3 ashfoxLeafHalf = normalize(ashfoxLeafSunV + geometryNormal * 0.38);
 float ashfoxLeafBackDot = pow(clamp(dot(geometryViewDir, -ashfoxLeafHalf), 0.0, 1.0), uLeafSssPower);
-float ashfoxLeafWrap = clamp(0.45 - 0.55 * dot(geometryNormal, ashfoxLeafSunV), 0.0, 1.0);
+float ashfoxLeafWrap = clamp(0.48 - 0.52 * dot(geometryNormal, ashfoxLeafSunV), 0.0, 1.0);
 float ashfoxLeafDay = clamp(uSunDir.y * 1.5 + 0.2, 0.0, 1.0);
-vec3 ashfoxLeafWarmTint = vec3(1.18, 0.96, 0.68);
-reflectedLight.directDiffuse += diffuseColor.rgb * uLeafSunColor * ashfoxLeafWarmTint * (ashfoxLeafBackDot * 0.78 + 0.18 * ashfoxLeafWrap) * uLeafSssStrength * ashfoxLeafDay * ashfoxLeafAtten;
+float ashfoxLeafEdge = smoothstep(0.28, 0.88, ashfoxLeafOcc);
+vec3 ashfoxLeafWarmTint = mix(vec3(1.12, 1.24, 0.38), vec3(1.42, 1.26, 0.44), ashfoxLeafBackDot);
+reflectedLight.directDiffuse += diffuseColor.rgb * uLeafSunColor * ashfoxLeafWarmTint * (ashfoxLeafBackDot * 1.85 + 0.36 * ashfoxLeafWrap) * uLeafSssStrength * ashfoxLeafDay * ashfoxLeafAtten * (0.45 + 0.75 * ashfoxLeafEdge);
 `;
