@@ -62,15 +62,23 @@ const POOL_SUBJECT_TESTS = new Set([
 
 const isPoolSubject = (file) => POOL_SUBJECT_TESTS.has(path.basename(file));
 
+const isHeavyEngine = (file, repoRoot) => {
+  const heavy = require('../config/ci-tiers.json').heavy;
+  const key = repoRoot ? canonicalPath(path.relative(repoRoot, file)) : canonicalPath(file);
+  return heavy.includes(key);
+};
+
 // Stable repository order within each stratum. A file can only occupy one slot.
-const shardQueue = (files, { index, total }, id = (file) => file, heavy = () => false) => {
+const shardQueue = (files, { index, total }, id = (file) => file, stratum = () => 0) => {
   const unique = new Map(files.map((file) => [canonicalPath(id(file)), file]));
-  const counts = [0, 0];
+  const counts = new Map();
   const queue = [];
   for (const key of [...unique.keys()].sort(compareText)) {
     const file = unique.get(key);
-    const group = heavy(file) ? 1 : 0;
-    if (counts[group]++ % total === index - 1) queue.push(file);
+    const group = stratum(file);
+    const count = counts.get(group) ?? 0;
+    counts.set(group, count + 1);
+    if (count % total === index - 1) queue.push(file);
   }
   return queue;
 };
@@ -117,11 +125,11 @@ const selectTests = (tests, options = {}) => {
 
 const requireTests = (tests) => tests.map((test) => require(test));
 
-// Pool subjects start first and own all CPUs until their worker drains.
-function* cliBatches(files) {
+// Isolated subjects start first and own all CPUs until their worker drains.
+function* cliBatches(files, isolated = isPoolSubject) {
   const ordinary = [];
   for (const file of files) {
-    if (isPoolSubject(file)) yield [file];
+    if (isolated(file)) yield [file];
     else ordinary.push(file);
   }
   if (ordinary.length) yield ordinary;
@@ -131,6 +139,7 @@ const integrationRoots = ['apps/cli', 'packages/asset-build', 'packages/render-c
 module.exports = {
   integrationRoots,
   isPoolSubject,
+  isHeavyEngine,
   discoverTests,
   shardQueue,
   parseShardSpec,

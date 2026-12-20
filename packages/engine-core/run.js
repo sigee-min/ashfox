@@ -2,7 +2,13 @@ const { fork } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { register, prepareEngineModules } = require('../../scripts/tests/tsRegister');
-const { discoverTests, parseShardSpec, selectTests } = require('../../scripts/tests/discovery');
+const {
+  cliBatches,
+  discoverTests,
+  isHeavyEngine,
+  parseShardSpec,
+  selectTests,
+} = require('../../scripts/tests/discovery');
 const { prepareFixtureCompilerHash } = require('../../scripts/tests/fixtureCompiler');
 const { runParallelPool, monitor, serve, detached } = require('../../scripts/tests/pool');
 const { poolSize } = require('../../scripts/tests/poolSize');
@@ -168,12 +174,14 @@ const main = async () => {
   if (options.jobs === 1 && !process.env.ASHFOX_TEST_TIER) await runInProcess(selected);
   else {
     if (jobs > 1) await prepareEngineModules();
-    await runParallelPool({
-      tests: selected,
-      workerCount: jobs,
-      unitLabel: 'test files',
-      createWorker: createPoolWorker,
-    });
+    for (const batch of cliBatches(selected, (file) => isHeavyEngine(file, options.repoRoot))) {
+      await runParallelPool({
+        tests: batch,
+        workerCount: Math.min(options.jobs, batch.length),
+        unitLabel: 'test files',
+        createWorker: createPoolWorker,
+      });
+    }
   }
   const shardTag = options.listFile
     ? ` (listed: ${selected.length} files, ${jobs} workers)`

@@ -113,6 +113,16 @@
       "packages/engine-core/tests/program/worldlife.test.ts"
     ]
   },
+  "heavy": [
+    "packages/engine-core/tests/export/gamewire.test.ts",
+    "packages/engine-core/tests/program/worldlife.test.ts",
+    "packages/engine-core/tests/program/worldwaterbind.test.ts",
+    "packages/engine-core/tests/project/sdkatmo.test.ts",
+    "packages/engine-core/tests/project/sdkparity.test.ts",
+    "packages/engine-core/tests/project/skyremount.test.ts",
+    "packages/engine-core/tests/project/workspace/workspace.test.ts",
+    "packages/engine-core/tests/project/worldpostfx.test.ts"
+  ],
   "tools": {
     "chrome": [
       "apps/cli/tests/integration/devsockets.test.ts",
