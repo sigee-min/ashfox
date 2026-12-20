@@ -43,16 +43,17 @@ export interface LookPostRenderOptions {
   readonly filmGrade?: Partial<PostFilmGrade>;
 }
 
-const findSceneFilmGrade = (scene: THREE.Scene): Partial<PostFilmGrade> | undefined => {
-  for (let i = 0; i < scene.children.length; i += 1) {
-    const child = scene.children[i]!;
-    if (!child.visible) continue;
-    const grade = (
-      child.userData as {
-        worldMeta?: { atmosphere?: { grade?: Partial<PostFilmGrade> } };
-      }
-    )?.worldMeta?.atmosphere?.grade;
-    if (grade) return grade;
+const findSceneFilmGrade = (object: THREE.Object3D): Partial<PostFilmGrade> | undefined => {
+  if (!object.visible) return undefined;
+  const grade = (
+    object.userData as {
+      worldMeta?: { atmosphere?: { grade?: Partial<PostFilmGrade> } };
+    }
+  )?.worldMeta?.atmosphere?.grade;
+  if (grade) return grade;
+  for (let i = 0; i < object.children.length; i += 1) {
+    const found = findSceneFilmGrade(object.children[i]!);
+    if (found) return found;
   }
   return undefined;
 };

@@ -759,6 +759,7 @@ registerTest(
         sample: [boolean, boolean, boolean, number];
       };
       leafOk: boolean;
+      fg: { rows: string[]; exp: string[]; metaClean: boolean; glErr: number };
     }>(
       `import * as THREE from 'three';
       import { LookPostOutput } from './packages/render-core/src/lookPost';
@@ -967,11 +968,37 @@ registerTest(
           const leafOk = err === '' && gl.getError() === 0 && Boolean(lMesh.customDepthMaterial) && lSh.vertexShader.includes('ashfoxLeafBlockDisp') && lSh.fragmentShader.includes('ashfoxLeafWarmTint');
           lMesh.customDepthMaterial?.dispose(); lGeo.dispose(); (lMesh.material as THREE.Material).dispose(); lMat.dispose();
 
+          // Real WebGL2 AgX LookPostOutput film-grade traversal rows (direct, nested, hidden, reparent, update, remove, override).
+          const fgSc = new THREE.Scene(), fgCam = new THREE.PerspectiveCamera(50, 1, 0.1, 20); fgCam.position.z = 3;
+          const fgGeo = new THREE.PlaneGeometry(4, 4), fgMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.9, 0.35, 0.05), roughness: 1 });
+          const fgMeta = new THREE.Group(), fgGrp = new THREE.Group(), fgOut = new LookPostOutput(renderer, fgSc, 'high'), fgBuf = new Uint8Array(4);
+          const fgLight = new THREE.DirectionalLight(0xffffff, 2); fgLight.position.set(0, 0, 4);
+          fgSc.add(fgLight, new THREE.Mesh(fgGeo, fgMat));
+          const fgRead = (filmGrade?: { saturation: number }) => {
+            fgOut.render(fgCam, { cameraCut: true, taa: false, passes: { gtao: false, ssr: false, bloom: false, agx: true }, ...(filmGrade ? { filmGrade } : {}) });
+            gl.readPixels(4, 4, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, fgBuf);
+            return [fgBuf[0], fgBuf[1], fgBuf[2]].join(',');
+          };
+          const fgSat = (s: number) => { fgMeta.userData.worldMeta = { atmosphere: { grade: { saturation: s } } }; };
+          const fgRows = [
+            () => fgSc.add(fgMeta),
+            () => fgSat(0.2),
+            () => { fgGrp.add(fgMeta); fgSc.add(fgGrp); },
+            () => { fgGrp.visible = false; },
+            () => { fgGrp.visible = true; fgSc.add(fgMeta); },
+            () => fgSat(0.0),
+            () => { delete fgMeta.userData.worldMeta; },
+            () => fgSat(0.2),
+          ].map((fn, i) => { fn(); return fgRead(i === 7 ? { saturation: 0.8 } : undefined); });
+          const fg = { rows: fgRows, exp: [0.0, 0.2, 0.8].map((s) => fgRead({ saturation: s })), metaClean: fgGrp.userData.worldMeta === undefined, glErr: gl.getError() };
+          fgOut.dispose(); fgGeo.dispose(); fgMat.dispose();
+
           return {
             maxUnits, emptySamplers: e.giSamplers, activeSamplers: a.giSamplers, totalSamplers: a.totalSamplers, linked: a.linked, err: a.err,
             once: { order: ord1, r1, r2, implicit, override, standalone, csm, empty, disposed },
             lifecycle: { s101, tiers, stream: [upReplay, beforeAttach === undefined, evVert, staleIgnored, twoRoots, rootKept], resetOk, sample: [sameAcrossCam, distinctBricks, outsideNeutral, cleanDelta] },
             leafOk,
+            fg,
           };
         } finally { renderer.dispose(); renderer.forceContextLoss(); }
       }`,
@@ -1003,6 +1030,16 @@ registerTest(
       sample: [true, true, true, 0],
     });
     assert.equal(giRes.leafOk, true, 'emitted leaf-block shader hooks must compile and inject');
+    const [fgUn, fgDir, fgNest, fgHid, fgRep, fgUpd, fgRem, fgOvr] = giRes.fg.rows;
+    const [fgE0, fgE2, fgE8] = giRes.fg.exp;
+    assert.deepEqual(
+      [fgDir, fgNest, fgHid, fgRep, fgUpd, fgRem, fgOvr, giRes.fg.metaClean, giRes.fg.glErr],
+      [fgE2, fgE2, fgUn, fgE2, fgE0, fgUn, fgE8, true, 0],
+    );
+    assert.ok(
+      fgDir !== fgUn && fgUpd !== fgDir && fgOvr !== fgDir,
+      'AgX grade controls must differ',
+    );
     assert.equal(compiled.glErr, 0);
     assert.equal(compiled.threwBadDepth, true);
     assert.ok(Math.abs(wRows![0]![0]!) > 0.1, 'water motion uses independent waveTime');
