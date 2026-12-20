@@ -457,6 +457,51 @@ world atmo_probe {
           eq(b.mesh.visible, true, 'dispose restores canopy');
           for (const item of [a, aHid, b, c]) (item.mesh.geometry.dispose(), item.mat.dispose());
         }
+        // 2g. Rigged camera world pose anchors sky centering (in parent space) and uCloudCamPos across update/updateStill.
+        {
+          const mkRig = (rigPos: [number, number, number] | null, skyOff = false) => {
+            const s = new THREE.Scene();
+            if (skyOff) { s.position.set(10, -5, 20); s.rotation.y = 0.6; }
+            const atmo = createAshfoxWorldAtmosphere(s);
+            atmo.attach(new THREE.Group());
+            atmo.setEnabled(true);
+            const sky = s.getObjectByName('ashfoxWorldSky') as THREE.Mesh;
+            const uCam = (sky.material as THREE.ShaderMaterial).uniforms.uCloudCamPos!.value as THREE.Vector3;
+            const cam = new THREE.PerspectiveCamera(46, 1.6, 0.25, 4000);
+            const rig = rigPos ? new THREE.Group() : null;
+            if (rig && rigPos) {
+              rig.position.set(...rigPos);
+              rig.rotation.set(0.2, -0.7, 0.1);
+              cam.position.set(1, 2, 3);
+              rig.add(cam);
+              s.add(rig);
+            }
+            return { atmo, sky, uCam, cam, rig };
+          };
+          const near = (a: THREE.Vector3, b: THREE.Vector3, msg: string) =>
+            ok(a.distanceTo(b) < 1e-4, msg + ': ' + a.toArray() + ' != ' + b.toArray());
+          const skyCenter = (m: THREE.Mesh) => (m.updateWorldMatrix(true, false), m.getWorldPosition(new THREE.Vector3()));
+          const flat = mkRig(null), rigged = mkRig([100, 20, -30], true);
+          const refScene = new THREE.Scene(), refRig = new THREE.Group().add(new THREE.Object3D());
+          refScene.position.set(10, -5, 20); refScene.rotation.y = 0.6;
+          refRig.position.copy(rigged.rig!.position); refRig.rotation.copy(rigged.rig!.rotation);
+          refRig.children[0]!.position.copy(rigged.cam.position); refScene.add(refRig);
+          const worldAt = () => (refScene.updateMatrixWorld(true), refRig.children[0]!.getWorldPosition(new THREE.Vector3()));
+          flat.cam.position.copy(worldAt());
+          for (const [label, step, dy] of [['update', (a: any, c: THREE.Camera) => a.update(c, 0), 0], ['updateStill', (a: any, c: THREE.Camera) => a.updateStill(c), 0], ['rig-move-update', (a: any, c: THREE.Camera) => a.update(c, 0), 80], ['rig-move-still', (a: any, c: THREE.Camera) => a.updateStill(c), 15]] as const) {
+            if (dy) { rigged.rig!.position.x += dy; refRig.position.x += dy; flat.cam.position.copy(worldAt()); }
+            const want = worldAt();
+            step(flat.atmo, flat.cam);
+            step(rigged.atmo, rigged.cam);
+            near(rigged.uCam, want, label + ' uCloudCamPos');
+            near(rigged.uCam, flat.uCam, label + ' uCloudCamPos flat===rig');
+            near(skyCenter(rigged.sky), want, label + ' sky center');
+            near(skyCenter(rigged.sky), skyCenter(flat.sky), label + ' sky flat===rig');
+            eq(rigged.cam.position.toArray().join(','), '1,2,3', label + ' cam local unchanged');
+          }
+          flat.atmo.dispose();
+          rigged.atmo.dispose();
+        }
         return { ok: true, glErr: gl.getError() };
       } finally {
         URL.revokeObjectURL(horizonUrl);

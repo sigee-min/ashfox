@@ -69,6 +69,15 @@ export function refreshWorldTransform(object: THREE.Object3D): void {
   cache.world.copy(object.matrixWorld);
 }
 
+/** Resolves a camera's world-space position via the shared transform cache into `out`. */
+export const resolveCameraWorldPosition = (
+  cam: THREE.Camera,
+  out: THREE.Vector3,
+): THREE.Vector3 => {
+  refreshWorldTransform(cam);
+  return out.setFromMatrixPosition(cam.matrixWorld);
+};
+
 /**
  * A shader-compatible clock backed by a single unboxed Float64Array slot so
  * advancing with constant or varying timesteps never allocates a boxed
