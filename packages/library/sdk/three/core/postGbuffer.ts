@@ -12,6 +12,31 @@ interface ProxyVariants {
   water?: THREE.ShaderMaterial;
 }
 
+const isMaterialEligible = (
+  mat: THREE.Material | null | undefined,
+  isWaterSurface: boolean,
+): mat is THREE.Material =>
+  Boolean(
+    mat &&
+    mat.visible &&
+    (isWaterSurface || mat.depthWrite !== false) &&
+    !(
+      mat instanceof THREE.SpriteMaterial ||
+      mat instanceof THREE.PointsMaterial ||
+      mat instanceof THREE.LineBasicMaterial
+    ),
+  );
+
+interface GbufferPassParams {
+  readonly surfaceWetness: number;
+  readonly puddleCoverage: number;
+  readonly windTime: number;
+  readonly waveTime: number;
+  readonly prevWindTime: number;
+  readonly prevWaveTime: number;
+  readonly resetMotion: boolean;
+}
+
 const isWaterMaterial = (src: THREE.Material, isWaterSurface: boolean): boolean => {
   const phys = src instanceof THREE.MeshPhysicalMaterial ? src : undefined;
   return (
@@ -88,7 +113,10 @@ export class PostGbufferPass {
   private readonly swappedMeshes: THREE.Mesh[] = [];
   private readonly savedMats: (THREE.Material | THREE.Material[])[] = [];
   private readonly hiddenObjects: THREE.Object3D[] = [];
+  private readonly proxyArrayPool: THREE.Material[][] = [];
+  private readonly excludedMaterial = Object.assign(new THREE.Material(), { visible: false });
   private readonly clearColorTmp = new THREE.Color();
+  private proxyArrayUsed = 0;
   private frameResetMotion = false;
 
   constructor(
@@ -244,6 +272,112 @@ export class PostGbufferPass {
     syncProxyEmissive(u, ud, std);
   }
 
+  private hideObject(obj: THREE.Object3D): void {
+    this.hiddenObjects.push(obj);
+    obj.visible = false;
+  }
+
+  private swapMaterial(
+    obj: THREE.Mesh,
+    saved: THREE.Material | THREE.Material[],
+    next: THREE.Material | THREE.Material[],
+  ): void {
+    this.swappedMeshes.push(obj);
+    this.savedMats.push(saved);
+    obj.material = next;
+  }
+
+  private acquireProxyArray(length: number): THREE.Material[] {
+    let arr = this.proxyArrayPool[this.proxyArrayUsed];
+    if (!arr) {
+      arr = [];
+      this.proxyArrayPool.push(arr);
+    }
+    arr.length = length;
+    arr.fill(this.excludedMaterial);
+    return arr;
+  }
+
+  private bindProxy(
+    srcMat: THREE.Material,
+    isWaterSurface: boolean,
+    params: GbufferPassParams,
+  ): THREE.ShaderMaterial | null {
+    if (!isMaterialEligible(srcMat, isWaterSurface)) return null;
+    const isWater = isWaterMaterial(srcMat, isWaterSurface);
+    const proxy = this.getOrCreateProxy(srcMat, isWater);
+    this.syncProxy(
+      proxy,
+      srcMat,
+      isWater,
+      params.surfaceWetness,
+      params.puddleCoverage,
+      params.windTime,
+      params.waveTime,
+      params.prevWindTime,
+      params.prevWaveTime,
+      params.resetMotion,
+    );
+    return proxy;
+  }
+
+  private prepareMaterialArray(
+    obj: THREE.Mesh,
+    srcMat: THREE.Material[],
+    isWaterSurface: boolean,
+    params: GbufferPassParams,
+  ): boolean {
+    const groups = obj.geometry.groups;
+    const proxyMats = this.acquireProxyArray(srcMat.length);
+    let hasEligible = false;
+    let hasVisibleExcluded = false;
+    for (let i = 0; i < groups.length; i += 1) {
+      const idx = groups[i]!.materialIndex;
+      if (idx === undefined || idx < 0 || idx >= srcMat.length) continue;
+      if (proxyMats[idx] !== this.excludedMaterial) continue;
+      const gMat = srcMat[idx];
+      if (!gMat || !gMat.visible) continue;
+      const proxy = this.bindProxy(gMat, isWaterSurface, params);
+      if (!proxy) {
+        hasVisibleExcluded = true;
+        continue;
+      }
+      proxyMats[idx] = proxy;
+      hasEligible = true;
+    }
+    if (!hasEligible) {
+      if (hasVisibleExcluded) {
+        this.hideObject(obj);
+        return true;
+      }
+      return false;
+    }
+    this.proxyArrayUsed += 1;
+    this.swapMaterial(obj, srcMat, proxyMats);
+    return false;
+  }
+
+  private prepareObject(obj: THREE.Object3D, params: GbufferPassParams): boolean {
+    if (obj instanceof THREE.Sprite || obj instanceof THREE.Points || obj instanceof THREE.Line) {
+      this.hideObject(obj);
+      return true;
+    }
+    if (!(obj instanceof THREE.Mesh)) return false;
+    const srcMat = obj.material;
+    const isWaterSurface = isWorldWaterMesh(obj);
+    if (Array.isArray(srcMat)) {
+      return this.prepareMaterialArray(obj, srcMat, isWaterSurface, params);
+    }
+    if (!srcMat || !srcMat.visible) return false;
+    const proxy = this.bindProxy(srcMat, isWaterSurface, params);
+    if (!proxy) {
+      this.hideObject(obj);
+      return true;
+    }
+    this.swapMaterial(obj, srcMat, proxy);
+    return false;
+  }
+
   render(
     target: THREE.WebGLRenderTarget,
     scene: THREE.Scene,
@@ -262,40 +396,21 @@ export class PostGbufferPass {
     let swapped = 0;
 
     try {
-      scene.traverse((obj) => {
+      const params: GbufferPassParams = {
+        surfaceWetness,
+        puddleCoverage,
+        windTime,
+        waveTime,
+        prevWindTime,
+        prevWaveTime,
+        resetMotion,
+      };
+      const visit = (obj: THREE.Object3D): void => {
         if (!obj.visible) return;
-        if (obj instanceof THREE.Points || obj instanceof THREE.Line) {
-          this.hiddenObjects.push(obj);
-          obj.visible = false;
-          return;
-        }
-        if (!(obj instanceof THREE.Mesh)) return;
-        const srcMat = obj.material;
-        if (Array.isArray(srcMat) || !srcMat.visible) return;
-        const isWaterSurface = isWorldWaterMesh(obj);
-        if (srcMat.depthWrite === false && !isWaterSurface) {
-          this.hiddenObjects.push(obj);
-          obj.visible = false;
-          return;
-        }
-        const isWater = isWaterMaterial(srcMat, isWaterSurface);
-        const proxy = this.getOrCreateProxy(srcMat, isWater);
-        this.syncProxy(
-          proxy,
-          srcMat,
-          isWater,
-          surfaceWetness,
-          puddleCoverage,
-          windTime,
-          waveTime,
-          prevWindTime,
-          prevWaveTime,
-          resetMotion,
-        );
-        this.swappedMeshes.push(obj);
-        this.savedMats.push(srcMat);
-        obj.material = proxy;
-      });
+        if (this.prepareObject(obj, params)) return;
+        for (let i = 0; i < obj.children.length; i += 1) visit(obj.children[i]!);
+      };
+      visit(scene);
 
       this.frameResetMotion = resetMotion;
       swapped = withRenderState(
@@ -329,6 +444,8 @@ export class PostGbufferPass {
       for (let i = 0; i < this.hiddenObjects.length; i += 1) {
         this.hiddenObjects[i]!.visible = true;
       }
+      for (let i = 0; i < this.proxyArrayUsed; i += 1) this.proxyArrayPool[i]!.length = 0;
+      this.proxyArrayUsed = 0;
       this.frameResetMotion = false;
       this.swappedMeshes.length = 0;
       this.savedMats.length = 0;
