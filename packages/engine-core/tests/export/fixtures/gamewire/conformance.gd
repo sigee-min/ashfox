@@ -547,6 +547,44 @@ static func _run_voxel_gi(runtime: AshfoxRuntime, data: Dictionary, check: Calla
 				check.call(hpx.r == 0.0 and hpx.g == 0.0 and hpx.b == 0.0 and _near(spx.r, exp_m[0] * AshfoxVoxelGi.LPV_COS_C0, 0.02), "GI evict packed refresh ax=%d end=%d" % [ax, end])
 				check.call(gi._dirty_queue.is_empty() if is_baked else (gi._dirty_queue.size() == 1 and gi._dirty_queue[0] == sk), "GI evict requeue ax=%d baked=%s" % [ax, str(is_baked)])
 				gi.dispose()
+	# #3156: refill freed voxel GI slots from still-resident chunks in deterministic order.
+	var mk_gi := func(cx: int, ys: Array, r_val: float) -> PackedByteArray:
+		var buf := PackedByteArray(); buf.resize(28 + ys.size() * 72048)
+		buf[0] = 65; buf[1] = 71; buf[2] = 73; buf[3] = 66
+		buf.encode_u16(4, 1); buf.encode_u16(6, 8); buf.encode_u16(8, 1); buf.encode_u16(10, 10); buf.encode_u16(12, 1)
+		buf.encode_s32(16, cx); buf.encode_u32(24, ys.size())
+		for i in range(ys.size()):
+			var o := 28 + i * 72048
+			buf.encode_s32(o, cx); buf.encode_s32(o + 4, int(ys[i])); buf.encode_float(o + 12, 1.0)
+			buf.encode_float(o + 28, 8.0); buf.encode_float(o + 32, 8.0); buf.encode_float(o + 36, 8.0)
+			buf[o + 40] = 1; buf[o + 41] = 1; buf.encode_u32(o + 44, 1000)
+			buf.encode_float(o + 48 + 2000 * 4 + AshfoxVoxelGi.cell_index(1, 1, 1) * 4, 1.0)
+			buf.encode_float(o + 48 + 6000 * 4 + AshfoxVoxelGi.cell_index(1, 1, 1) * 16, r_val)
+		return buf
+	var rf := runtime.load_world_from_dict(no_gi_doc, "", "high")
+	var rf_sm := ShaderMaterial.new(); rf_sm.shader = gi_sh; rf._terrain_material = rf_sm
+	for cx in range(64): rf.register_chunk(cx, 0, Node3D.new(), PackedByteArray(), PackedByteArray(), PackedByteArray(), PackedByteArray(), mk_gi.call(cx, [0], 0.25))
+	rf.register_chunk(65, 0, Node3D.new(), PackedByteArray(), PackedByteArray(), PackedByteArray(), PackedByteArray(), mk_gi.call(65, [0], 0.6))
+	rf.register_chunk(64, 0, Node3D.new(), PackedByteArray(), PackedByteArray(), PackedByteArray(), PackedByteArray(), mk_gi.call(64, [0], 0.75))
+	check.call(rf.gi_active_brick_count() == 64 and not rf.voxel_gi().has_brick(Vector3i(64, 0, 0)) and not rf.voxel_gi().has_brick(Vector3i(65, 0, 0)), "GI refill baseline 64+blocked")
+	check.call(rf.apply_chunk_gi(64, 0, mk_gi.call(64, [0], 0.9)) and rf.unload_chunk(0, 0) and rf.gi_active_brick_count() == 64, "GI refill recovers replaced blocked chunk")
+	var r64 := rf.voxel_gi().get_brick_slot(Vector3i(64, 0, 0))
+	var rkeys = rf_sm.get_shader_parameter("uAshfoxGiBrickKeys")
+	var has_k64 := false
+	for k in rkeys:
+		if k == Vector4(64.0, 0.0, 0.0, float(r64)):
+			has_k64 = true
+	var rpx := rf.voxel_gi()._packed_image.get_pixel((r64 % 8) * 100 + 11, (r64 / 8) * 10 + 1)
+	check.call(r64 >= 0 and not rf.voxel_gi().has_brick(Vector3i(0, 0, 0)) and not rf.voxel_gi().has_brick(Vector3i(65, 0, 0)) and has_k64 and _near(rpx.r, 0.9 * AshfoxVoxelGi.LPV_COS_C0, 0.02), "GI refill key/packed/order")
+	check.call(rf.unload_chunk(65, 0) and rf.unload_chunk(1, 0) and rf.gi_active_brick_count() == 63 and not rf.voxel_gi().has_brick(Vector3i(65, 0, 0)), "GI blocked-first unload no resurrection")
+	rf.register_chunk(70, 0, Node3D.new(), PackedByteArray(), PackedByteArray(), PackedByteArray(), PackedByteArray(), mk_gi.call(70, [2, 0], 0.8))
+	var p70_0 := rf.voxel_gi().get_brick_slot(Vector3i(70, 0, 0))
+	check.call(rf.gi_active_brick_count() == 64 and p70_0 >= 0 and not rf.voxel_gi().has_brick(Vector3i(70, 2, 0)), "GI partial overflow keeps lowest coord")
+	check.call(rf.unload_chunk(2, 0) and rf.gi_active_brick_count() == 64 and rf.voxel_gi().get_brick_slot(Vector3i(70, 0, 0)) == p70_0 and rf.voxel_gi().has_brick(Vector3i(70, 2, 0)), "GI partial refill preserves valid slot")
+	rf.register_chunk(71, 0, Node3D.new(), PackedByteArray(), PackedByteArray(), PackedByteArray(), PackedByteArray(), mk_gi.call(71, [0], 0.5))
+	var r_ext := AshfoxVoxelGi.new("high"); rf.register_voxel_gi(r_ext); rf.dispose()
+	check.call(rf.voxel_gi() == null and rf._gi_blocked_chunks.is_empty() and r_ext.active_brick_count() == 64, "GI refill dispose keeps borrowed and clears blocked")
+	r_ext.dispose()
 	return "8:0:8"
 
 static func _run_pass(runtime: AshfoxRuntime, data: Dictionary, check: Callable) -> String:

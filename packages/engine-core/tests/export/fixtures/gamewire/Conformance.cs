@@ -993,6 +993,44 @@ internal static class Program
             Check(baked ? dirty.Count == 0 : (dirty.Count == 1 && dirty[0] == sk), $"GI evict requeue ax={ax} baked={baked}");
             gi.Dispose();
         }
+        // #3156: refill freed voxel GI slots from still-resident chunks in deterministic order.
+        byte[] MkGi(int cx, int[] ys, float rVal)
+        {
+            var buf = new byte[28 + ys.Length * 72048];
+            buf[0] = 65; buf[1] = 71; buf[2] = 73; buf[3] = 66; buf[4] = 1; buf[6] = 8; buf[8] = 1; buf[10] = 10; buf[12] = 1;
+            BitConverter.GetBytes(cx).CopyTo(buf, 16); BitConverter.GetBytes((uint)ys.Length).CopyTo(buf, 24);
+            int ci = Ashfox.Sdk.VoxelGi.AshfoxVoxelGi.CellIndex(1, 1, 1);
+            for (int i = 0; i < ys.Length; i++)
+            {
+                int o = 28 + i * 72048;
+                BitConverter.GetBytes(cx).CopyTo(buf, o); BitConverter.GetBytes(ys[i]).CopyTo(buf, o + 4);
+                BitConverter.GetBytes(1f).CopyTo(buf, o + 12); BitConverter.GetBytes(8f).CopyTo(buf, o + 28);
+                BitConverter.GetBytes(8f).CopyTo(buf, o + 32); BitConverter.GetBytes(8f).CopyTo(buf, o + 36);
+                buf[o + 40] = 1; buf[o + 41] = 1; BitConverter.GetBytes((uint)1000).CopyTo(buf, o + 44);
+                BitConverter.GetBytes(1f).CopyTo(buf, o + 8048 + ci * 4); BitConverter.GetBytes(rVal).CopyTo(buf, o + 24048 + ci * 16);
+            }
+            return buf;
+        }
+        var rf = runtime.LoadWorldFromJson(noGiDoc.ToJsonString(), "", "high");
+        for (int cx = 0; cx < 64; cx++) rf.RegisterChunk(cx, 0, null, giBin: MkGi(cx, new[] { 0 }, 0.25f));
+        rf.RegisterChunk(65, 0, null, giBin: MkGi(65, new[] { 0 }, 0.6f));
+        rf.RegisterChunk(64, 0, null, giBin: MkGi(64, new[] { 0 }, 0.75f));
+        Check(rf.ActiveGiBrickCount == 64 && !rf.VoxelGi.HasBrick(64, 0, 0) && !rf.VoxelGi.HasBrick(65, 0, 0), "GI refill baseline 64+blocked");
+        Check(rf.ApplyChunkGi(64, 0, MkGi(64, new[] { 0 }, 0.9f)), "GI refill replace blocked");
+        int rfApplies = Texture2D.ApplyCount;
+        Check(rf.UnloadChunk(0, 0) && rf.ActiveGiBrickCount == 64 && Texture2D.ApplyCount > rfApplies, "GI refill recovers and flushes");
+        int r64 = rf.VoxelGi.GetBrickSlot(64, 0, 0);
+        var rpx = ((Color[])giT.GetField("_packedPixels", Priv).GetValue(rf.VoxelGi))[((r64 / 8) * 10 + 1) * 800 + (r64 % 8) * 100 + 11];
+        Check(r64 >= 0 && !rf.VoxelGi.HasBrick(0, 0, 0) && !rf.VoxelGi.HasBrick(65, 0, 0) && ((Vector4[])giKeysF.GetValue(rf)).Any(v => v.x == 64f && v.y == 0f && v.z == 0f && v.w == r64) && Near(rpx.r, 0.9f * Ashfox.Sdk.VoxelGi.AshfoxVoxelGi.LpvCosC0, 1e-4), "GI refill key/packed/order");
+        Check(rf.UnloadChunk(65, 0) && rf.UnloadChunk(1, 0) && rf.ActiveGiBrickCount == 63 && !rf.VoxelGi.HasBrick(65, 0, 0), "GI blocked-first unload no resurrection");
+        rf.RegisterChunk(70, 0, null, giBin: MkGi(70, new[] { 2, 0 }, 0.8f));
+        int p70_0 = rf.VoxelGi.GetBrickSlot(70, 0, 0);
+        Check(rf.ActiveGiBrickCount == 64 && p70_0 >= 0 && !rf.VoxelGi.HasBrick(70, 2, 0), "GI partial overflow keeps lowest coord");
+        Check(rf.UnloadChunk(2, 0) && rf.ActiveGiBrickCount == 64 && rf.VoxelGi.GetBrickSlot(70, 0, 0) == p70_0 && rf.VoxelGi.HasBrick(70, 2, 0), "GI partial refill preserves valid slot");
+        rf.RegisterChunk(71, 0, null, giBin: MkGi(71, new[] { 0 }, 0.5f));
+        var rExt = new Ashfox.Sdk.VoxelGi.AshfoxVoxelGi("high"); rf.RegisterVoxelGi(rExt); rf.Dispose();
+        Check(rf.VoxelGi == null && ((System.Collections.IDictionary)wt.GetField("_giBlockedChunks", Priv).GetValue(rf)).Count == 0 && rExt.ActiveBrickCount == 64, "GI refill dispose keeps borrowed and clears blocked");
+        rExt.Dispose();
         return "8:0:8";
     }
 

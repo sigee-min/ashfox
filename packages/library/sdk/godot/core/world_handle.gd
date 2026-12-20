@@ -65,6 +65,7 @@ class AshfoxWorldHandle:
 	var _gi_world_gen: int = 0
 	var _gi_chunk_gen: Dictionary = {}
 	var _gi_chunk_bricks: Dictionary = {}
+	var _gi_blocked_chunks: Dictionary = {}
 	var _gi_keys_buf: Array = []
 	var _gi_ready: float = 0.0
 	var _gi_origin: Vector4 = Vector4.ZERO
@@ -245,23 +246,103 @@ class AshfoxWorldHandle:
 	func begin_chunk_gi_generation(cx: int, cz: int) -> Vector2i:
 		return Vector2i(_gi_world_gen, int(_gi_chunk_gen.get("%d_%d" % [cx, cz], 0)))
 
+	static func _sorted_gi_bricks(bricks: Array) -> Array:
+		if bricks.size() <= 1:
+			return bricks
+		var ordered := bricks.duplicate()
+		ordered.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			if int(a["cx"]) != int(b["cx"]): return int(a["cx"]) < int(b["cx"])
+			if int(a["cy"]) != int(b["cy"]): return int(a["cy"]) < int(b["cy"])
+			return int(a["cz"]) < int(b["cz"])
+		)
+		return ordered
+
+	func _recover_blocked_chunk_gi() -> bool:
+		var gi := voxel_gi()
+		if gi == null or _gi_blocked_chunks.is_empty() or gi.active_brick_count() >= AshfoxVoxelGi.MAX_BRICKS:
+			return false
+		var ready: Array = []
+		for key in _gi_blocked_chunks.keys():
+			var rec: Vector4i = _gi_blocked_chunks[key]
+			if rec.z != _gi_world_gen or rec.w != int(_gi_chunk_gen.get(key, 0)) or not _chunks.has(key):
+				_gi_blocked_chunks.erase(key)
+				continue
+			ready.append({"key": key, "rec": rec})
+		ready.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			var ra: Vector4i = a["rec"]
+			var rb: Vector4i = b["rec"]
+			if ra.x != rb.x: return ra.x < rb.x
+			return ra.y < rb.y
+		)
+		var uploaded := false
+		for item: Dictionary in ready:
+			if gi.active_brick_count() >= AshfoxVoxelGi.MAX_BRICKS:
+				break
+			var key: String = str(item["key"])
+			var rec: Vector4i = item["rec"]
+			_gi_blocked_chunks.erase(key)
+			if rec.z != _gi_world_gen or rec.w != int(_gi_chunk_gen.get(key, 0)) or not _chunks.has(key):
+				continue
+			var entry: Dictionary = _chunks[key]
+			var raw: PackedByteArray = entry.get("gi", PackedByteArray())
+			if raw.is_empty():
+				continue
+			var res := AshfoxVoxelGi.decode_payload_checked(raw, rec.x, rec.y)
+			if not bool(res["ok"]):
+				continue
+			var bricks := _sorted_gi_bricks(res["bricks"] as Array)
+			var coords: Array[Vector3i] = []
+			var owned := {}
+			if _gi_chunk_bricks.has(key):
+				for c: Vector3i in _gi_chunk_bricks[key]:
+					coords.append(c)
+					owned[c] = true
+			var chunk_uploaded := false
+			var still_blocked := false
+			for b: Dictionary in bricks:
+				var coord := Vector3i(int(b["cx"]), int(b["cy"]), int(b["cz"]))
+				if owned.has(coord) and gi.has_brick(coord):
+					continue
+				if gi.register_brick(coord, b) >= 0:
+					if not owned.has(coord):
+						coords.append(coord)
+						owned[coord] = true
+					chunk_uploaded = true
+				elif gi.active_brick_count() >= AshfoxVoxelGi.MAX_BRICKS:
+					still_blocked = true
+					break
+			if chunk_uploaded:
+				_gi_chunk_bricks[key] = coords
+				uploaded = true
+			if still_blocked:
+				_gi_blocked_chunks[key] = rec
+				break
+		if uploaded:
+			gi.flush_atlas_textures()
+		return uploaded
+
 	func _evict_chunk_gi(cx: int, cz: int) -> void:
 		var key := "%d_%d" % [cx, cz]
 		_bump_chunk_gi_gen(key)
-		if not _gi_chunk_bricks.has(key):
-			return
-		var coords: Array = _gi_chunk_bricks[key]
-		_gi_chunk_bricks.erase(key)
-		var gi := voxel_gi()
-		if gi != null:
-			for c: Vector3i in coords:
-				gi.evict_brick(c)
-		_sync_gi_uniforms()
+		_gi_blocked_chunks.erase(key)
+		var had_bricks := _gi_chunk_bricks.has(key)
+		if had_bricks:
+			var coords: Array = _gi_chunk_bricks[key]
+			_gi_chunk_bricks.erase(key)
+			var gi := voxel_gi()
+			if gi != null:
+				for c: Vector3i in coords:
+					gi.evict_brick(c)
+		var recovered := _recover_blocked_chunk_gi()
+		if had_bricks or recovered:
+			_sync_gi_uniforms()
 
 	func _publish_chunk_gi_bricks(cx: int, cz: int, bricks: Array) -> void:
 		var key := "%d_%d" % [cx, cz]
-		_bump_chunk_gi_gen(key)
-		if _gi_chunk_bricks.has(key):
+		var gen := _bump_chunk_gi_gen(key)
+		_gi_blocked_chunks.erase(key)
+		var had_old := _gi_chunk_bricks.has(key)
+		if had_old:
 			var old_coords: Array = _gi_chunk_bricks[key]
 			_gi_chunk_bricks.erase(key)
 			var gi_old := voxel_gi()
@@ -270,16 +351,27 @@ class AshfoxWorldHandle:
 					gi_old.evict_brick(c)
 		var gi := voxel_gi()
 		if gi == null or bricks.is_empty():
+			if had_old:
+				_recover_blocked_chunk_gi()
 			_sync_gi_uniforms()
 			return
+		var ordered := _sorted_gi_bricks(bricks)
 		var coords: Array[Vector3i] = []
-		for b: Dictionary in bricks:
+		var blocked := false
+		for b: Dictionary in ordered:
 			var coord := Vector3i(int(b["cx"]), int(b["cy"]), int(b["cz"]))
 			if gi.register_brick(coord, b) >= 0:
 				coords.append(coord)
+			elif gi.active_brick_count() >= AshfoxVoxelGi.MAX_BRICKS:
+				blocked = true
+				break
 		if not coords.is_empty():
 			_gi_chunk_bricks[key] = coords
 			gi.flush_atlas_textures()
+		if blocked:
+			_gi_blocked_chunks[key] = Vector4i(cx, cz, _gi_world_gen, gen)
+		elif had_old:
+			_recover_blocked_chunk_gi()
 		_sync_gi_uniforms()
 
 	func _replay_resident_chunk_gi() -> void:
@@ -352,6 +444,7 @@ class AshfoxWorldHandle:
 			return
 		_gi_world_gen += 1
 		_gi_chunk_bricks.clear()
+		_gi_blocked_chunks.clear()
 		if _voxel_gi != producer:
 			_release_owned_voxel_gi()
 			_voxel_gi = producer
@@ -370,6 +463,7 @@ class AshfoxWorldHandle:
 		if tier_name == "mobile":
 			_gi_world_gen += 1
 			_gi_chunk_bricks.clear()
+			_gi_blocked_chunks.clear()
 			_release_owned_voxel_gi()
 			_clear_gi_uniform_state()
 			return
@@ -378,6 +472,7 @@ class AshfoxWorldHandle:
 			if p2.has("voxelGi"):
 				_gi_world_gen += 1
 				_gi_chunk_bricks.clear()
+				_gi_blocked_chunks.clear()
 				_voxel_gi = p2["voxelGi"] as AshfoxVoxelGi
 				_owns_voxel_gi = true
 				_replay_resident_chunk_gi()
@@ -386,6 +481,7 @@ class AshfoxWorldHandle:
 		if prev_tier == "mobile":
 			_gi_world_gen += 1
 			_gi_chunk_bricks.clear()
+			_gi_blocked_chunks.clear()
 			_replay_resident_chunk_gi()
 		else:
 			_sync_gi_uniforms()
@@ -394,5 +490,6 @@ class AshfoxWorldHandle:
 		_gi_world_gen += 1
 		_gi_chunk_gen.clear()
 		_gi_chunk_bricks.clear()
+		_gi_blocked_chunks.clear()
 		_release_owned_voxel_gi()
 		_clear_gi_uniform_state()
