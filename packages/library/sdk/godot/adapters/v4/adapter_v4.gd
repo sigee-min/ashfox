@@ -345,6 +345,197 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 		for key in params:
 			sm.set_shader_parameter(key, params[key])
 
+	var _terrain_mid_material: ShaderMaterial
+	var _terrain_far_material: ShaderMaterial
+	var _terrain_surfaces: Array[Dictionary] = []
+	var _terrain_last_pom_steps: int = -1
+	var _terrain_last_pom_shadow_steps: int = -1
+	var _terrain_last_proj_scale_px: float = -1.0
+
+	func _new_terrain_variant(code: String) -> ShaderMaterial:
+		var sm := ShaderMaterial.new()
+		sm.shader = Shader.new()
+		sm.shader.code = code
+		_track_point_receiver(sm)
+		_track_terrain_arr_mat(sm)
+		return sm
+
+	func _ensure_terrain_variants() -> void:
+		if _terrain_material != null and _terrain_mid_material != null and _terrain_far_material != null:
+			return
+		if _terrain_material == null:
+			_terrain_mid_material = null
+			_terrain_far_material = null
+			_terrain_surfaces.clear()
+			_terrain_last_pom_steps = -1
+			_terrain_last_pom_shadow_steps = -1
+			_terrain_last_proj_scale_px = -1.0
+			_terrain_material = _new_terrain_variant(ASHFOX_TERRAIN_ARRAY_SHADER)
+		if _terrain_mid_material == null:
+			_terrain_mid_material = _new_terrain_variant(ASHFOX_TERRAIN_ARRAY_MID_SHADER)
+		if _terrain_far_material == null:
+			_terrain_far_material = _new_terrain_variant(ASHFOX_TERRAIN_ARRAY_FAR_SHADER)
+		_sync_terrain_quality()
+
+	func _sync_terrain_quality() -> void:
+		var steps := int(_tier.pomSteps)
+		var shadow_steps := int(_tier.pomShadowSteps)
+		if steps == _terrain_last_pom_steps and shadow_steps == _terrain_last_pom_shadow_steps:
+			return
+		_terrain_last_pom_steps = steps
+		_terrain_last_pom_shadow_steps = shadow_steps
+		for sm in [_terrain_material, _terrain_mid_material, _terrain_far_material]:
+			if sm == null:
+				continue
+			sm.set_shader_parameter("pom_steps", steps)
+			sm.set_shader_parameter("pom_shadow_steps", shadow_steps)
+			_surface_quality(sm)
+
+	func _extract_surface_relief_meta(mi: MeshInstance3D, surface: int, atlas: Dictionary) -> Dictionary:
+		var refs := PackedInt32Array()
+		var borders := PackedInt32Array()
+		var local_depths := PackedFloat32Array()
+		var raw_depths = atlas.get("pomDepthM", [])
+		if raw_depths is Array and not raw_depths.is_empty():
+			local_depths = PackedFloat32Array(raw_depths)
+		var raw_layers = atlas.get("layers", [])
+		if raw_layers is Array:
+			borders.resize(raw_layers.size())
+			for i in range(raw_layers.size()):
+				var row = raw_layers[i]
+				borders[i] = int(row.get("borderLayer", -1)) if row is Dictionary else -1
+		if mi.mesh is ArrayMesh and surface >= 0 and surface < mi.mesh.get_surface_count():
+			var arrays := (mi.mesh as ArrayMesh).surface_get_arrays(surface)
+			if arrays.size() > Mesh.ARRAY_TEX_UV2 and arrays[Mesh.ARRAY_TEX_UV2] is PackedVector2Array:
+				var uv2: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
+				var seen := {}
+				for p in uv2:
+					var idx := clampi(int(floor(p.y * 255.0 + 0.5)), 0, 255)
+					if not seen.has(idx):
+						seen[idx] = true
+						refs.append(idx)
+		return {"mi": mi, "surface": surface, "refs": refs, "borders": borders, "local_depths": local_depths, "max_relief": 0.0, "atlas_ref": null, "depths_size": -1}
+
+	func _refresh_surface_relief(entry: Dictionary) -> float:
+		var has_world := terrain_relief_depths_m.size() > 0
+		var depths: PackedFloat32Array = terrain_relief_depths_m if has_world else entry["local_depths"]
+		var dsize := depths.size()
+		if int(entry["depths_size"]) == dsize and (not has_world or entry["atlas_ref"] == _terrain_atlas):
+			return float(entry["max_relief"])
+		entry["depths_size"] = dsize
+		entry["atlas_ref"] = _terrain_atlas if has_world else null
+		var max_d := 0.0
+		if dsize > 0:
+			var refs: PackedInt32Array = entry["refs"]
+			if refs.is_empty():
+				for i in range(dsize):
+					max_d = maxf(max_d, depths[i])
+			else:
+				max_d = AshfoxDepthSurface.compute_tile_max_relief_depth(depths, refs, entry["borders"])
+		entry["max_relief"] = max_d
+		return max_d
+
+	static func _aabb_distance(box: AABB, pt: Vector3) -> float:
+		var end := box.position + box.size
+		return pt.distance_to(Vector3(clampf(pt.x, box.position.x, end.x), clampf(pt.y, box.position.y, end.y), clampf(pt.z, box.position.z, end.z)))
+
+	func _track_terrain_surface(mi: MeshInstance3D, surface: int, atlas: Dictionary) -> void:
+		var entry := _extract_surface_relief_meta(mi, surface, atlas)
+		_terrain_surfaces.append(entry)
+		var active_cam: Camera3D = null
+		if root != null and root.is_inside_tree():
+			var vp := root.get_viewport()
+			active_cam = vp.get_camera_3d() if vp != null else null
+		if active_cam != null:
+			_apply_terrain_surface_variant(entry, active_cam.global_position, active_cam)
+		else:
+			mi.set_surface_override_material(surface, _terrain_far_material)
+
+	func _sync_terrain_cam_proj(cam: Camera3D) -> Vector3:
+		var vp_h := 0.0
+		var proj11 := 0.0
+		var is_ortho := 0.0
+		if cam != null:
+			var vp := cam.get_viewport()
+			if vp == null and root != null and root.is_inside_tree():
+				vp = root.get_viewport()
+			if vp != null:
+				vp_h = float(vp.get_visible_rect().size.y)
+			proj11 = absf(cam.get_camera_projection().y.y)
+			is_ortho = 1.0 if cam.projection == Camera3D.PROJECTION_ORTHOGONAL else 0.0
+		var proj_scale_px := 0.5 * vp_h * proj11
+		if proj_scale_px != _terrain_last_proj_scale_px:
+			_terrain_last_proj_scale_px = proj_scale_px
+			if _terrain_material != null:
+				_terrain_material.set_shader_parameter("pom_proj_scale_px", proj_scale_px)
+			if _terrain_mid_material != null:
+				_terrain_mid_material.set_shader_parameter("pom_proj_scale_px", proj_scale_px)
+		return Vector3(vp_h, proj11, is_ortho)
+
+	func _apply_terrain_surface_variant(entry: Dictionary, cam_pos: Vector3, cam: Camera3D) -> void:
+		var proj := _sync_terrain_cam_proj(cam)
+		var mi: MeshInstance3D = entry["mi"]
+		AshfoxDepthSurface.select_terrain_variant(
+			mi,
+			int(entry["surface"]),
+			_terrain_material,
+			_terrain_mid_material,
+			_terrain_far_material,
+			_aabb_distance(mi.global_transform * mi.get_aabb(), cam_pos),
+			_refresh_surface_relief(entry),
+			proj.x,
+			proj.y,
+			AshfoxDepthSurface.POM_DEPTH_SWITCH_START_M,
+			AshfoxDepthSurface.POM_DEPTH_SWITCH_END_M,
+			proj.z > 0.5,
+			int(_tier.pomSteps) > 0
+		)
+
+	func _update_terrain_variants(cam_pos: Vector3, cam: Camera3D = null) -> void:
+		if _disposed:
+			return
+		if _terrain_material == null:
+			_terrain_mid_material = null
+			_terrain_far_material = null
+			_terrain_surfaces.clear()
+			return
+		if _terrain_surfaces.is_empty():
+			return
+		_sync_terrain_quality()
+		var resolved_cam := cam
+		if resolved_cam == null and root != null and root.is_inside_tree():
+			var vp := root.get_viewport()
+			resolved_cam = vp.get_camera_3d() if vp != null else null
+		var proj := _sync_terrain_cam_proj(resolved_cam)
+		var pom_enabled := int(_tier.pomSteps) > 0
+		var is_ortho := proj.z > 0.5
+		var kept := 0
+		for i in range(_terrain_surfaces.size()):
+			var entry: Dictionary = _terrain_surfaces[i]
+			var mi = entry["mi"]
+			if not is_instance_valid(mi) or mi.is_queued_for_deletion():
+				continue
+			if kept != i:
+				_terrain_surfaces[kept] = entry
+			kept += 1
+			AshfoxDepthSurface.select_terrain_variant(
+				mi,
+				int(entry["surface"]),
+				_terrain_material,
+				_terrain_mid_material,
+				_terrain_far_material,
+				_aabb_distance(mi.global_transform * mi.get_aabb(), cam_pos),
+				_refresh_surface_relief(entry),
+				proj.x,
+				proj.y,
+				AshfoxDepthSurface.POM_DEPTH_SWITCH_START_M,
+				AshfoxDepthSurface.POM_DEPTH_SWITCH_END_M,
+				is_ortho,
+				pom_enabled
+			)
+		if kept != _terrain_surfaces.size():
+			_terrain_surfaces.resize(kept)
+
 	func _push_water_param(param: String, val: Variant) -> void:
 		_deliver(_water_shader_mats, Callable(), param, val)
 

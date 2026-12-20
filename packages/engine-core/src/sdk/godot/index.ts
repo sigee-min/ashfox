@@ -46,6 +46,23 @@ const buildBakeDefines = (): string =>
     .map(([k, v]) => `#define ${k} ${v}`)
     .join('\n');
 
+const replaceOnce = (
+  source: string,
+  pattern: RegExp,
+  replacement: string,
+  label: string,
+): string => {
+  const matches = source.match(
+    new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`),
+  );
+  if (!matches || matches.length !== 1) {
+    throw new Error(
+      `Expected exactly 1 ${label} in ashfox_terrain_arr.gdshader, found ${matches?.length ?? 0}`,
+    );
+  }
+  return source.replace(pattern, replacement);
+};
+
 const buildGodotShaderConsts = (major: SdkMajor<'godot'>): string => {
   const bake =
     buildBakeDefines() +
@@ -68,6 +85,18 @@ const buildGodotShaderConsts = (major: SdkMajor<'godot'>): string => {
         readSdkAdapterFile('godot', major, 'shaders/terrain_frame.glsl'),
       )
       .replace('// @ashfox:surface-host', host) + direct;
+  const terrainArrMidShader = replaceOnce(
+    terrainArrShader,
+    /\tfloat out_frag_depth = FRAGCOORD\.z;[\s\S]*?\tDEPTH = out_frag_depth;/u,
+    '\t// Mid-field early-Z variant: keeps POM + self-shadowing with zero DEPTH write.',
+    'terrain DEPTH write block',
+  );
+  const terrainArrFarShader = replaceOnce(
+    terrainArrMidShader,
+    /\tif \(pom_steps > 0 && dist < pom_fade_end\) \{[\s\S]*?\n\t\}\n\t\/\/ Mid-field early-Z variant:/u,
+    '\t// Far-field early-Z variant: zero POM displacement and zero DEPTH write.',
+    'terrain POM march block',
+  );
   const wetDefines = wetnessDefines('godot');
   const floraShader = readSdkAdapterFile('godot', major, 'shaders/ashfox_world_foliage.gdshader')
     .replace('// @ashfox:foliage', foliageSampler('godot'))
@@ -89,6 +118,8 @@ const buildGodotShaderConsts = (major: SdkMajor<'godot'>): string => {
     `const ASHFOX_WORLD_FLORA_SHADER := ${JSON.stringify(floraShader)}`,
     `const ASHFOX_WORLD_SCATTER_SHADER := ${JSON.stringify(scatterShader)}`,
     `const ASHFOX_TERRAIN_ARRAY_SHADER := ${JSON.stringify(terrainArrShader)}`,
+    `const ASHFOX_TERRAIN_ARRAY_MID_SHADER := ${JSON.stringify(terrainArrMidShader)}`,
+    `const ASHFOX_TERRAIN_ARRAY_FAR_SHADER := ${JSON.stringify(terrainArrFarShader)}`,
   ].join('\n');
 };
 
