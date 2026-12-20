@@ -176,9 +176,10 @@
                 if (_crowds[i].World == world) _crowds[i].Dispose();
         }
 
-        public AshfoxWorldHandle LoadWorldFromJson(string worldJson, string baseDir = "")
+        public AshfoxWorldHandle LoadWorldFromJson(string worldJson, string baseDir = "", string quality = "balanced")
         {
             if (_disposed) return null;
+            AshfoxSdkTuning.Quality(quality);
             string wireError = AshfoxWorldWire.ManifestError(worldJson, out var document);
             if (wireError != null) throw new FormatException("World manifest: " + wireError);
             var manifest = JsonUtility.FromJson<AshfoxWorldManifest>(worldJson);
@@ -197,16 +198,16 @@
             manifest.worldState?.life?.ambientPresets?.Bind(document);
             BindWorldSpawnPoints(document, manifest);
             AshfoxWorldHandle handle = null;
-            handle = new AshfoxWorldHandle(manifest, baseDir, transform, () => DisposeWorldEntities(handle));
+            handle = new AshfoxWorldHandle(manifest, baseDir, transform, () => DisposeWorldEntities(handle), quality);
             if (document.TryGetValue("ambience", out var ambience)) handle.BindAmbience(this, ambience);
             _worlds.Add(handle);
             return handle;
         }
 
-        public AshfoxWorldHandle LoadWorldFromStreamingAssets(string relativePath)
+        public AshfoxWorldHandle LoadWorldFromStreamingAssets(string relativePath, string quality = "balanced")
         {
             string full = Path.Combine(Application.streamingAssetsPath, relativePath);
-            return LoadWorldFromJson(File.ReadAllText(full), Path.GetDirectoryName(full));
+            return LoadWorldFromJson(File.ReadAllText(full), Path.GetDirectoryName(full), quality);
         }
         public void DisposeWorlds() { for (int i = _worlds.Count - 1; i >= 0; i--) _worlds[i].Dispose(); _worlds.Clear(); }
     }

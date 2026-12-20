@@ -9,6 +9,7 @@
 	func _initialize_look(quality: String) -> void:
 		_tier = LOOK_QUALITY_TIERS[quality]
 		_look = manifest.get("atmosphere", {})
+		_sync_voxel_gi_for_tier(quality)
 		_apply_look_weather()
 		_apply_atmosphere_stage()
 
@@ -35,9 +36,10 @@
 	func set_quality(quality: String) -> bool:
 		if _disposed or not LOOK_QUALITY_TIERS.has(quality):
 			return false
-		if _tier == LOOK_QUALITY_TIERS[quality]:
+		if _tier == LOOK_QUALITY_TIERS[quality] and _gi_tier_name == quality:
 			return true
 		_tier = LOOK_QUALITY_TIERS[quality]
+		_sync_voxel_gi_for_tier(quality)
 		_push_water_param("uWaterCausticOctaves", float(_tier.waterCausticOctaves))
 		for sm in _terrain_arr_mats:
 			if is_instance_valid(sm):

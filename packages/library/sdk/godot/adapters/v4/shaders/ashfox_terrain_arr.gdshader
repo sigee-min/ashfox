@@ -836,6 +836,10 @@ void fragment() {
 		NORMAL = normalize(mix(NORMAL, wet_view_n, clamp(puddle_mask * ASHFOX_WET_NORMAL_FLATTEN, 0.0, 1.0)));
 	}
 	EMISSION += ALBEDO * baked_light.a * block_light_rgb * block_light_gain;
+	if (uAshfoxGiReady > 0.5) {
+		vec4 ashfox_gi = ashfoxSampleVoxelGi(v_wet_world_pos);
+		EMISSION += ALBEDO * ashfox_gi.rgb * ashfox_gi.a;
+	}
 	if (!far_tier) {
 		vec3 rim_sun_view = normalize((VIEW_MATRIX * vec4(sun_dir, 0.0)).xyz);
 		float pom_rim = ashfoxPomBacklitRim(NORMAL, VIEW, rim_sun_view, ormh.a, ormh.r);

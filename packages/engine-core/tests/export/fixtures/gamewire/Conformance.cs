@@ -895,6 +895,45 @@ internal static class Program
         return $"{staleTex.width}:{range.z}";
     }
 
+    static string RunVoxelGi(JsonElement wetRoot)
+    {
+        var runtime = new AshfoxRuntime();
+        var noGi = runtime.LoadWorldFromJson(wetRoot.GetProperty("manifest").GetRawText(), "", "high");
+        noGi.RegisterChunk(0, 0, null); Check(noGi.ActiveGiBrickCount == 0, "no-GI valid"); noGi.Dispose();
+        var doc = JsonNode.Parse(wetRoot.GetProperty("manifest").GetRawText()).AsObject();
+        doc["chunks"][0]["giBinPath"] = "chunks/c_0_0.gi.bin"; doc["chunks"][0]["giBrickCount"] = 8;
+        var b = new byte[28 + 8 * 72048];
+        b[0] = 65; b[1] = 71; b[2] = 73; b[3] = 66; b[4] = 1; b[6] = 8; b[8] = 1; b[10] = 10; b[12] = 1; b[24] = 8;
+        for (int k = 0; k < 8; k++)
+        {
+            int o = 28 + k * 72048;
+            BitConverter.GetBytes(k).CopyTo(b, o + 4); BitConverter.GetBytes(1f).CopyTo(b, o + 12);
+            BitConverter.GetBytes(8f).CopyTo(b, o + 28); BitConverter.GetBytes(8f).CopyTo(b, o + 32); BitConverter.GetBytes(8f).CopyTo(b, o + 36);
+            b[o + 40] = 1; b[o + 41] = 1; BitConverter.GetBytes((uint)1000).CopyTo(b, o + 44);
+            for (int c = 0; c < 1000; c++) { BitConverter.GetBytes(0.75f).CopyTo(b, o + 8048 + c * 4); BitConverter.GetBytes(0.5f).CopyTo(b, o + 24048 + c * 16); }
+        }
+        var w = runtime.LoadWorldFromJson(doc.ToJsonString(), "", "high");
+        w.RegisterChunk(0, 0, null, giBin: b);
+        var s = w.VoxelGi.EvalIndirect(0, 3, 0, 1, 1, 1, Vector3.up);
+        Check(w.ActiveGiBrickCount == 8 && s.Valid && s.R > 0.3f && Near(s.SkyVisibility, 0.75, 1e-4), "GI 8 bricks & vectors");
+        var badM = (byte[])b.Clone(); badM[0] = 0; var badN = (byte[])b.Clone(); BitConverter.GetBytes(float.NaN).CopyTo(badN, 76);
+        var stale = w.BeginChunkGiGeneration(0, 0);
+        Check(w.UnloadChunk(0, 0) && w.ActiveGiBrickCount == 0 && !w.ApplyChunkGi(0, 0, b, stale), "GI evict/stale");
+        ExpectThrows<InvalidDataException>(() => w.RegisterChunk(0, 0, null, giBin: badM), "GI bad magic");
+        ExpectThrows<InvalidDataException>(() => w.RegisterChunk(0, 0, null, giBin: badN), "GI NaN");
+        ExpectThrows<InvalidDataException>(() => w.RegisterChunk(0, 0, null), "GI missing");
+        Check(Ashfox.Sdk.VoxelGi.AshfoxVoxelGi.ValidateChunkMeta(0, 0, "../x.gi.bin", false, -1, false, 0, 0, 0, 0f, null, null, 0, 0) != null, "GI path");
+        w.RegisterChunk(0, 0, null, giBin: b); Check(w.ActiveGiBrickCount == 8, "GI reload 8");
+        w.SetQuality("mobile"); Check(w.VoxelGi == null && w.ActiveGiBrickCount == 0, "GI mobile off");
+        w.SetQuality("balanced"); Check(w.VoxelGi != null && w.VoxelGi.Tier == "balanced" && w.ActiveGiBrickCount == 8, "GI mobile replay");
+        var ext = new Ashfox.Sdk.VoxelGi.AshfoxVoxelGi("ultra"); w.RegisterVoxelGi(ext);
+        Check(ReferenceEquals(w.VoxelGi, ext) && w.ActiveGiBrickCount == 8, "GI late attach");
+        w.Dispose(); w.Dispose();
+        Check(w.VoxelGi == null && w.ActiveGiBrickCount == 0 && ext.ActiveBrickCount == 8, "GI dispose keeps borrowed");
+        ext.Dispose(); runtime.DisposeWorlds();
+        return "8:0:8";
+    }
+
     static string RunPass()
     {
         using var wetDoc = JsonDocument.Parse(File.ReadAllText("wet.json"));
@@ -907,7 +946,8 @@ internal static class Program
             RunAmbientAndPopulation(wetRoot),
             RunCrowdBat(wetRoot),
             RunZoneSpawnPoints(wetRoot),
-            RunWaterUnload(wetRoot));
+            RunWaterUnload(wetRoot),
+            RunVoxelGi(wetRoot));
     }
 
     static void Main()

@@ -36,15 +36,16 @@
             }
             PushSubterraneanGlobals(oc, openings, zc, zonesXZ, zonesY);
         }
-        public void RegisterChunk(int cx, int cz, GameObject chunkGo, byte[] navBin = null, byte[] heightBin = null, byte[] subBin = null, byte[] glb = null)
+        public void RegisterChunk(int cx, int cz, GameObject chunkGo, byte[] navBin = null, byte[] heightBin = null, byte[] subBin = null, byte[] glb = null, byte[] giBin = null)
         {
             if (_disposed) { if (chunkGo != null) UnityEngine.Object.Destroy(chunkGo); return; }
+            var meta = FindChunkMeta(cx, cz);
+            var (giBytes, giBricks) = ValidateAndDecodeChunkGi(cx, cz, meta, giBin);
             UnloadChunk(cx, cz);
             TerrainData td = null;
             GameObject colliderHost = null;
             var waterOut = new List<Renderer>();
             var floraOut = new List<Renderer>();
-            var meta = FindChunkMeta(cx, cz);
             List<(Renderer r, AshfoxNodeMeta meta, Transform scatterOwner, AshfoxWorldBatch.ScopeFlags flags)> scanned = null;
             if (chunkGo != null)
             {
@@ -60,8 +61,9 @@
                 if (!_hasColliderFocus || AshfoxWorldBatch.ChunkDistanceSq(meta, cx, cz, Manifest.size, Manifest.chunkSize, AshfoxGltfSpace.ToGltfX(_colliderFocus.x), _colliderFocus.z) <= colliderRadius * colliderRadius)
                     td = AttachChunkColliders(cx, cz, chunkGo, heightBin, out colliderHost);
             }
-            var record = new AshfoxChunkRecord { cx = cx, cz = cz, go = chunkGo, nav = navBin, height = heightBin, td = td, colliderHost = colliderHost, sub = DecodeSubSpans(subBin), water = waterOut, flora = floraOut };
+            var record = new AshfoxChunkRecord { cx = cx, cz = cz, go = chunkGo, nav = navBin, height = heightBin, gi = giBytes, td = td, colliderHost = colliderHost, sub = DecodeSubSpans(subBin), water = waterOut, flora = floraOut };
             _chunks[(cx, cz)] = record;
+            PublishChunkGiBricks(cx, cz, giBricks);
             _shelterGrids.Remove((cx, cz));
             _weatherRevision++;
             if (scanned != null) record.scatter = BindStreamedScatter(scanned);

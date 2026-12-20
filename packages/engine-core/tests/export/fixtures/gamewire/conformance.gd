@@ -440,6 +440,44 @@ static func _run_bake_water_ssr_and_depth(runtime: AshfoxRuntime, data: Dictiona
 	digest.append("%d" % [decoded.size()])
 	return ",".join(digest)
 
+static func _run_voxel_gi(runtime: AshfoxRuntime, data: Dictionary, check: Callable) -> String:
+	var doc: Dictionary = data["manifest"].duplicate(true)
+	var no_gi := runtime.load_world_from_dict(doc, "", "high")
+	check.call(no_gi.register_chunk(0, 0, Node3D.new()) and no_gi.gi_active_brick_count() == 0, "no-GI valid")
+	no_gi.dispose()
+	doc["chunks"][0]["giBinPath"] = "chunks/c_0_0.gi.bin"; doc["chunks"][0]["giBrickCount"] = 8
+	var payload := PackedByteArray(); payload.resize(28 + 8 * 72048)
+	payload[0] = 65; payload[1] = 71; payload[2] = 73; payload[3] = 66
+	payload.encode_u16(4, 1); payload.encode_u16(6, 8); payload.encode_u16(8, 1); payload.encode_u16(10, 10); payload.encode_u16(12, 1)
+	payload.encode_u32(24, 8)
+	for k in range(8):
+		var o := 28 + k * 72048
+		payload.encode_s32(o + 4, k); payload.encode_float(o + 12, 1.0)
+		payload.encode_float(o + 28, 8.0); payload.encode_float(o + 32, 8.0); payload.encode_float(o + 36, 8.0)
+		payload[o + 40] = 1; payload[o + 41] = 1; payload.encode_u32(o + 44, 1000)
+		for c in range(1000):
+			payload.encode_float(o + 48 + 2000 * 4 + c * 4, 0.75)
+			payload.encode_float(o + 48 + 6000 * 4 + c * 16, 0.5)
+	var w := runtime.load_world_from_dict(doc, "", "high")
+	check.call(w.register_chunk(0, 0, Node3D.new(), PackedByteArray(), PackedByteArray(), PackedByteArray(), PackedByteArray(), payload) and w.gi_active_brick_count() == 8, "GI 8 bricks")
+	var sample := w.voxel_gi().eval_indirect(Vector3i(0, 3, 0), 1, 1, 1, Vector3.UP)
+	check.call(bool(sample["valid"]) and sample["r"] > 0.3 and _near(float(sample["sky_visibility"]), 0.75, 1e-4), "GI vectors")
+	var bad_magic := payload.duplicate(); bad_magic[0] = 0
+	var bad_nan := payload.duplicate(); bad_nan.encode_float(28 + 48, NAN)
+	var stale := w.begin_chunk_gi_generation(0, 0)
+	check.call(w.unload_chunk(0, 0) and w.gi_active_brick_count() == 0 and not w.apply_chunk_gi(0, 0, payload, stale), "GI evict/stale")
+	check.call(not bool(w._validate_and_decode_chunk_gi(0, 0, doc["chunks"][0], bad_magic)["ok"]) and not bool(w._validate_and_decode_chunk_gi(0, 0, doc["chunks"][0], bad_nan)["ok"]), "GI bad magic/NaN")
+	check.call(not bool(w._validate_and_decode_chunk_gi(0, 0, doc["chunks"][0], PackedByteArray())["ok"]) and not bool(w._validate_and_decode_chunk_gi(0, 0, {"cx": 0, "cz": 0, "giBinPath": "../x.gi.bin"}, payload)["ok"]), "GI missing/path")
+	check.call(w.register_chunk(0, 0, Node3D.new(), PackedByteArray(), PackedByteArray(), PackedByteArray(), PackedByteArray(), payload) and w.gi_active_brick_count() == 8, "GI reload 8")
+	w.set_quality("mobile"); check.call(w.voxel_gi() == null and w.gi_active_brick_count() == 0 and w._gi_ready == 0.0, "GI mobile off")
+	w.set_quality("balanced"); check.call(w.voxel_gi() != null and w.voxel_gi().get_tier() == "balanced" and w.gi_active_brick_count() == 8, "GI mobile replay")
+	var ext := AshfoxVoxelGi.new("ultra"); w.register_voxel_gi(ext)
+	check.call(w.voxel_gi() == ext and w.gi_active_brick_count() == 8, "GI late attach")
+	w.dispose(); w.dispose()
+	check.call(w.voxel_gi() == null and w.gi_active_brick_count() == 0 and ext.active_brick_count() == 8, "GI dispose keeps borrowed")
+	ext.dispose()
+	return "8:0:8"
+
 static func _run_pass(runtime: AshfoxRuntime, data: Dictionary, check: Callable) -> String:
 	return "|".join(PackedStringArray([
 		_run_points(check),
@@ -447,6 +485,7 @@ static func _run_pass(runtime: AshfoxRuntime, data: Dictionary, check: Callable)
 		_run_ambience_and_audio(runtime, data, check),
 		_run_camera_and_world(runtime, data, check),
 		_run_bake_water_ssr_and_depth(runtime, data, check),
+		_run_voxel_gi(runtime, data, check),
 	]))
 
 static func run(runtime: AshfoxRuntime, data: Dictionary, check: Callable) -> void:

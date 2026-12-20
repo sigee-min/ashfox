@@ -59,11 +59,27 @@ class AshfoxWorldHandle:
 	var _water_grid_w: int = 0
 	var _has_water_grid: bool = false
 	var _post_graph: AshfoxPostGraph = null
+	var _voxel_gi: AshfoxVoxelGi = null
+	var _owns_voxel_gi: bool = false
+	var _gi_tier_name: String = "balanced"
+	var _gi_world_gen: int = 0
+	var _gi_chunk_gen: Dictionary = {}
+	var _gi_chunk_bricks: Dictionary = {}
+	var _gi_keys_buf: Array = []
+	var _gi_ready: float = 0.0
+	var _gi_origin: Vector4 = Vector4.ZERO
+	var _gi_grid: Vector4 = Vector4(8.0, 1.0, 1.0, 8.0)
+	var _gi_atlas_size: Vector2 = Vector2(800.0, 80.0)
+	var _gi_inv_world: Transform3D = Transform3D.IDENTITY
+	var _gi_active: bool = false
 
 	func _init(data: Dictionary, dir_path: String, parent_node: AshfoxRuntime) -> void:
 		_runtime = parent_node
 		manifest = data
 		_sub_shader_uniforms = _build_sub_shader_uniforms()
+		_gi_keys_buf.resize(AshfoxVoxelGi.MAX_BRICKS)
+		for i in range(AshfoxVoxelGi.MAX_BRICKS):
+			_gi_keys_buf[i] = Vector4(0.0, 0.0, 0.0, -1.0)
 		for cm in manifest.get("chunks", []):
 			_chunk_meta_by_key["%d_%d" % [int(cm["cx"]), int(cm["cz"])]] = cm
 		base_dir = dir_path
@@ -158,3 +174,220 @@ class AshfoxWorldHandle:
 		if _post_graph != null:
 			_post_graph.dispose()
 			_post_graph = null
+
+	func voxel_gi() -> AshfoxVoxelGi:
+		return _voxel_gi if (not _disposed and _gi_tier_name != "mobile") else null
+
+	func gi_active_brick_count() -> int:
+		var gi := voxel_gi()
+		return gi.active_brick_count() if gi != null else 0
+
+	func _release_owned_voxel_gi() -> void:
+		if _owns_voxel_gi and _voxel_gi != null:
+			_voxel_gi.dispose()
+		_voxel_gi = null
+		_owns_voxel_gi = false
+
+	func _clear_gi_uniform_state() -> void:
+		_gi_ready = 0.0
+		_gi_origin.w = 0.0
+		_gi_active = false
+		for i in range(_gi_keys_buf.size()):
+			_gi_keys_buf[i] = Vector4(0.0, 0.0, 0.0, -1.0)
+		_push_gi_params_to_all()
+
+	func _apply_gi_params_to_mat(sm: ShaderMaterial) -> void:
+		if sm == null:
+			return
+		var gi := voxel_gi()
+		var tex: ImageTexture = gi.get_packed_texture() if (gi != null and _gi_ready > 0.5) else null
+		sm.set_shader_parameter("uAshfoxGiPacked", tex)
+		sm.set_shader_parameter("uAshfoxGiAtlasSize", _gi_atlas_size)
+		sm.set_shader_parameter("uAshfoxGiReady", _gi_ready)
+		sm.set_shader_parameter("uAshfoxGiGrid", _gi_grid)
+		sm.set_shader_parameter("uAshfoxGiOrigin", _gi_origin)
+		sm.set_shader_parameter("uAshfoxGiInvWorld", _gi_inv_world)
+		sm.set_shader_parameter("uAshfoxGiBrickKeys", _gi_keys_buf)
+
+	func _push_gi_params_to_all() -> void:
+		for sm in [_terrain_material, _terrain_mid_material, _terrain_far_material]:
+			if sm != null and is_instance_valid(sm):
+				_apply_gi_params_to_mat(sm)
+		for sm in _flora_mats:
+			if sm != null and is_instance_valid(sm):
+				_apply_gi_params_to_mat(sm)
+		for sm in _baked_materials.values():
+			if sm != null and is_instance_valid(sm):
+				_apply_gi_params_to_mat(sm)
+
+	func _sync_gi_uniforms() -> void:
+		var gi := voxel_gi()
+		if gi == null or gi.active_brick_count() == 0:
+			if _gi_active or _gi_ready > 0.0:
+				_clear_gi_uniform_state()
+			return
+		var layout := gi.get_atlas_layout()
+		var origin_v: Vector3 = layout["origin"]
+		var count := gi.fill_brick_keys(_gi_keys_buf)
+		_gi_grid = Vector4(float(layout["brick_core"]), float(layout["brick_halo"]), float(layout["cell_scale_m"]), float(layout["atlas_cols"]))
+		_gi_origin = Vector4(origin_v.x, origin_v.y, origin_v.z, float(count))
+		_gi_atlas_size = Vector2(float(layout["atlas_width"]), float(layout["atlas_height"]))
+		_gi_inv_world = root.global_transform.affine_inverse() if (root != null and root.is_inside_tree()) else Transform3D.IDENTITY
+		_gi_ready = 1.0 if count > 0 else 0.0
+		_gi_active = count > 0
+		_push_gi_params_to_all()
+
+	func _bump_chunk_gi_gen(key: String) -> int:
+		var next := int(_gi_chunk_gen.get(key, 0)) + 1
+		_gi_chunk_gen[key] = next
+		return next
+
+	func begin_chunk_gi_generation(cx: int, cz: int) -> Vector2i:
+		return Vector2i(_gi_world_gen, int(_gi_chunk_gen.get("%d_%d" % [cx, cz], 0)))
+
+	func _evict_chunk_gi(cx: int, cz: int) -> void:
+		var key := "%d_%d" % [cx, cz]
+		_bump_chunk_gi_gen(key)
+		if not _gi_chunk_bricks.has(key):
+			return
+		var coords: Array = _gi_chunk_bricks[key]
+		_gi_chunk_bricks.erase(key)
+		var gi := voxel_gi()
+		if gi != null:
+			for c: Vector3i in coords:
+				gi.evict_brick(c)
+		_sync_gi_uniforms()
+
+	func _publish_chunk_gi_bricks(cx: int, cz: int, bricks: Array) -> void:
+		var key := "%d_%d" % [cx, cz]
+		_bump_chunk_gi_gen(key)
+		if _gi_chunk_bricks.has(key):
+			var old_coords: Array = _gi_chunk_bricks[key]
+			_gi_chunk_bricks.erase(key)
+			var gi_old := voxel_gi()
+			if gi_old != null:
+				for c: Vector3i in old_coords:
+					gi_old.evict_brick(c)
+		var gi := voxel_gi()
+		if gi == null or bricks.is_empty():
+			_sync_gi_uniforms()
+			return
+		var coords: Array[Vector3i] = []
+		for b: Dictionary in bricks:
+			var coord := Vector3i(int(b["cx"]), int(b["cy"]), int(b["cz"]))
+			if gi.register_brick(coord, b) >= 0:
+				coords.append(coord)
+		if not coords.is_empty():
+			_gi_chunk_bricks[key] = coords
+			gi.flush_atlas_textures()
+		_sync_gi_uniforms()
+
+	func _replay_resident_chunk_gi() -> void:
+		var gi := voxel_gi()
+		if gi == null:
+			return
+		var items: Array = []
+		for key in _chunks.keys():
+			var entry: Dictionary = _chunks[key]
+			var raw: PackedByteArray = entry.get("gi", PackedByteArray())
+			if not raw.is_empty():
+				items.append({"cx": int(entry["cx"]), "cz": int(entry["cz"]), "gi": raw})
+		items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			if int(a["cx"]) != int(b["cx"]): return int(a["cx"]) < int(b["cx"])
+			return int(a["cz"]) < int(b["cz"])
+		)
+		for item: Dictionary in items:
+			var cx: int = int(item["cx"])
+			var cz: int = int(item["cz"])
+			var res := AshfoxVoxelGi.decode_payload_checked(item["gi"] as PackedByteArray, cx, cz)
+			if bool(res["ok"]):
+				_publish_chunk_gi_bricks(cx, cz, res["bricks"] as Array)
+
+	func _validate_and_decode_chunk_gi(cx: int, cz: int, meta: Dictionary, gi_bin: PackedByteArray) -> Dictionary:
+		var meta_err := AshfoxVoxelGi.validate_chunk_meta(meta, cx, cz)
+		if meta_err != "":
+			return {"ok": false, "error": meta_err, "bytes": PackedByteArray(), "bricks": []}
+		var raw := gi_bin
+		var declared_path := str(meta.get("giBinPath", ""))
+		if not declared_path.is_empty() and raw.is_empty() and not base_dir.is_empty():
+			var full_path := base_dir.path_join(declared_path)
+			if FileAccess.file_exists(full_path):
+				raw = FileAccess.get_file_as_bytes(full_path)
+		if not declared_path.is_empty() and raw.is_empty():
+			return {"ok": false, "error": "Voxel GI payload missing for chunk (%d, %d)" % [cx, cz], "bytes": PackedByteArray(), "bricks": []}
+		if raw.is_empty():
+			return {"ok": true, "error": "", "bytes": PackedByteArray(), "bricks": []}
+		var decoded := AshfoxVoxelGi.decode_payload_checked(raw, cx, cz)
+		if not bool(decoded["ok"]):
+			return {"ok": false, "error": str(decoded["error"]), "bytes": PackedByteArray(), "bricks": []}
+		var bricks: Array = decoded["bricks"]
+		if meta.has("giBrickCount") and bricks.size() != int(meta["giBrickCount"]):
+			return {"ok": false, "error": "Voxel GI brick count mismatch (%d != %d)" % [bricks.size(), int(meta["giBrickCount"])], "bytes": PackedByteArray(), "bricks": []}
+		return {"ok": true, "error": "", "bytes": raw, "bricks": bricks}
+
+	func apply_chunk_gi(cx: int, cz: int, gi_bin: PackedByteArray, token: Vector2i = Vector2i(-1, -1)) -> bool:
+		if _disposed:
+			return false
+		var key := "%d_%d" % [cx, cz]
+		if token.x >= 0 and (token.x != _gi_world_gen or token.y != int(_gi_chunk_gen.get(key, 0))):
+			return false
+		if not _chunks.has(key):
+			return false
+		var res := _validate_and_decode_chunk_gi(cx, cz, _find_chunk_meta(cx, cz), gi_bin)
+		if not bool(res["ok"]):
+			_evict_chunk_gi(cx, cz)
+			push_error(str(res["error"]))
+			return false
+		_chunks[key]["gi"] = res["bytes"]
+		_publish_chunk_gi_bricks(cx, cz, res["bricks"] as Array)
+		return true
+
+	func register_voxel_gi(producer: AshfoxVoxelGi) -> void:
+		if _disposed:
+			return
+		_gi_world_gen += 1
+		_gi_chunk_bricks.clear()
+		if _voxel_gi != producer:
+			_release_owned_voxel_gi()
+			_voxel_gi = producer
+			_owns_voxel_gi = false
+		if _voxel_gi != null and _gi_tier_name != "mobile":
+			_voxel_gi.set_tier(_gi_tier_name)
+			_replay_resident_chunk_gi()
+		else:
+			_clear_gi_uniform_state()
+
+	func _sync_voxel_gi_for_tier(tier_name: String) -> void:
+		if _disposed:
+			return
+		var prev_tier := _gi_tier_name
+		_gi_tier_name = tier_name
+		if tier_name == "mobile":
+			_gi_world_gen += 1
+			_gi_chunk_bricks.clear()
+			_release_owned_voxel_gi()
+			_clear_gi_uniform_state()
+			return
+		if _voxel_gi == null:
+			var p2 := AshfoxRuntime.ashfox_create_phase2_producers(tier_name)
+			if p2.has("voxelGi"):
+				_gi_world_gen += 1
+				_gi_chunk_bricks.clear()
+				_voxel_gi = p2["voxelGi"] as AshfoxVoxelGi
+				_owns_voxel_gi = true
+				_replay_resident_chunk_gi()
+			return
+		_voxel_gi.set_tier(tier_name)
+		if prev_tier == "mobile":
+			_gi_world_gen += 1
+			_gi_chunk_bricks.clear()
+			_replay_resident_chunk_gi()
+		else:
+			_sync_gi_uniforms()
+
+	func _dispose_voxel_gi() -> void:
+		_gi_world_gen += 1
+		_gi_chunk_gen.clear()
+		_gi_chunk_bricks.clear()
+		_release_owned_voxel_gi()
+		_clear_gi_uniform_state()

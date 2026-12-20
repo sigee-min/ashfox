@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using UnityEngine;
 
 namespace Ashfox.Sdk.VoxelGi
@@ -28,7 +29,10 @@ namespace Ashfox.Sdk.VoxelGi
         public readonly int Cy;
         public readonly int Cz;
         public readonly float CellScaleM;
+        public readonly Vector3 BoundsMin;
+        public readonly Vector3 BoundsMax;
         public readonly bool StaticBounceExcluded;
+        public bool BakedSh;
         public readonly float[] Opacity = new float[AshfoxVoxelGi.CellCount];
         public readonly float[] Transmittance = new float[AshfoxVoxelGi.CellCount];
         public readonly float[] SkyVisibility = new float[AshfoxVoxelGi.CellCount];
@@ -40,6 +44,11 @@ namespace Ashfox.Sdk.VoxelGi
         public bool Valid = true;
 
         public VoxelGiBrick(int cx, int cy, int cz, float cellScaleM, bool staticBounceExcluded = true)
+            : this(cx, cy, cz, cellScaleM, Vector3.zero, Vector3.zero, staticBounceExcluded)
+        {
+        }
+
+        public VoxelGiBrick(int cx, int cy, int cz, float cellScaleM, Vector3 boundsMin, Vector3 boundsMax, bool staticBounceExcluded = true)
         {
             if (cellScaleM <= 0f || float.IsNaN(cellScaleM) || float.IsInfinity(cellScaleM))
                 throw new ArgumentOutOfRangeException(nameof(cellScaleM), "Cell scale must be positive finite.");
@@ -47,6 +56,8 @@ namespace Ashfox.Sdk.VoxelGi
             Cy = cy;
             Cz = cz;
             CellScaleM = cellScaleM;
+            BoundsMin = boundsMin;
+            BoundsMax = boundsMax;
             StaticBounceExcluded = staticBounceExcluded;
             for (int i = 0; i < SkyVisibility.Length; i++) SkyVisibility[i] = 1f;
         }
@@ -68,8 +79,17 @@ namespace Ashfox.Sdk.VoxelGi
         public const int SliceHeight = 10;
         public const int AtlasCols = 8;
         public const int AtlasRows = 8;
+        public const int MaxBricks = 64;
         public const int AtlasWidth = 800;
         public const int AtlasHeight = 80;
+
+        public const int PayloadVersion = 1;
+        public const int PayloadHeaderBytes = 28;
+        public const int PayloadBrickHeaderBytes = 48;
+        public const int PayloadChannelLayout = 1;
+        public const int PayloadFloatsPerCell = 18;
+        public const int PayloadBrickBytes = PayloadBrickHeaderBytes + CellCount * PayloadFloatsPerCell * 4;
+        private static readonly byte[] PayloadMagic = { 65, 71, 73, 66 };
 
         public const float LpvShC0 = 0.28209479f;
         public const float LpvShC1 = 0.48860251f;
@@ -87,8 +107,14 @@ namespace Ashfox.Sdk.VoxelGi
         };
 
         private readonly Dictionary<Vector3Int, VoxelGiBrick> _bricks = new Dictionary<Vector3Int, VoxelGiBrick>();
+        private readonly Dictionary<Vector3Int, int> _slots = new Dictionary<Vector3Int, int>();
+        private readonly Stack<int> _freeSlots = new Stack<int>(MaxBricks);
         private readonly List<Vector3Int> _dirtyQueue = new List<Vector3Int>();
         private readonly RenderTexture[] _shSlices = new RenderTexture[6];
+        private readonly Color[] _packedPixels = new Color[AtlasWidth * AtlasHeight];
+        private Texture2D _packedTex;
+        private Vector3 _origin = Vector3.zero;
+        private float _cellScaleM = 1f;
         private readonly float[] _tmpR = new float[CellCount * 4];
         private readonly float[] _tmpG = new float[CellCount * 4];
         private readonly float[] _tmpB = new float[CellCount * 4];
@@ -98,6 +124,7 @@ namespace Ashfox.Sdk.VoxelGi
         public AshfoxVoxelGi(string initialTier = "high")
         {
             _tier = NormalizeTier(initialTier);
+            for (int i = MaxBricks - 1; i >= 0; i--) _freeSlots.Push(i);
             for (int i = 0; i < _shSlices.Length; i++)
             {
                 var rt = new RenderTexture(AtlasWidth, AtlasHeight, 0, RenderTextureFormat.ARGBHalf);
@@ -106,6 +133,196 @@ namespace Ashfox.Sdk.VoxelGi
                 rt.Create();
                 _shSlices[i] = rt;
             }
+            _packedTex = new Texture2D(AtlasWidth, AtlasHeight, TextureFormat.RGBAHalf, false, true)
+            {
+                filterMode = FilterMode.Point,
+                wrapMode = TextureWrapMode.Clamp
+            };
+            _packedTex.SetPixels(_packedPixels);
+            _packedTex.Apply(false, false);
+        }
+
+        public string Tier => _tier;
+        public int ActiveBrickCount => _bricks.Count;
+        public Vector3 Origin => _origin;
+        public float CellScaleM => _cellScaleM;
+        public Texture2D PackedTexture => _packedTex;
+        public bool HasBrick(int cx, int cy, int cz) => _bricks.ContainsKey(new Vector3Int(cx, cy, cz));
+        public int GetBrickSlot(int cx, int cy, int cz) =>
+            _slots.TryGetValue(new Vector3Int(cx, cy, cz), out int slot) ? slot : -1;
+
+        public static string ChunkGiPath(int cx, int cz) => $"chunks/c_{cx}_{cz}.gi.bin";
+
+        private static bool IsFiniteVec3(float[] v) =>
+            v != null && v.Length == 3 && float.IsFinite(v[0]) && float.IsFinite(v[1]) && float.IsFinite(v[2]);
+
+        public static string ValidateChunkMeta(
+            int cx,
+            int cz,
+            string giBinPath,
+            bool hasGiBrickCount,
+            int giBrickCount,
+            bool hasVoxelGi,
+            int schemaVersion,
+            int metaCx,
+            int metaCz,
+            float cellScaleM,
+            float[] boundsMin,
+            float[] boundsMax,
+            int brickCore,
+            int brickHalo)
+        {
+            if (!string.IsNullOrEmpty(giBinPath) && giBinPath != ChunkGiPath(cx, cz))
+                return $"Voxel GI path mismatch: {giBinPath} != {ChunkGiPath(cx, cz)}";
+            if (hasGiBrickCount)
+            {
+                if (giBrickCount <= 0) return "Voxel GI brickCount must be a positive integer";
+                if (string.IsNullOrEmpty(giBinPath)) return "Voxel GI brickCount declared without giBinPath";
+            }
+            if (hasVoxelGi)
+            {
+                if (schemaVersion != SchemaVersion) return $"Unsupported voxelGi schemaVersion: {schemaVersion}";
+                if (metaCx != cx || metaCz != cz) return "Voxel GI metadata chunk coordinates mismatch";
+                if (!float.IsFinite(cellScaleM) || cellScaleM <= 0f) return "Voxel GI metadata cellScaleM must be positive finite";
+                if (!IsFiniteVec3(boundsMin) || !IsFiniteVec3(boundsMax)) return "Voxel GI metadata bounds must be finite vec3";
+                for (int i = 0; i < 3; i++)
+                    if (boundsMax[i] < boundsMin[i]) return "Voxel GI metadata boundsMax < boundsMin";
+                if (brickCore != BrickCore || brickHalo != BrickHalo) return "Voxel GI metadata brick dimensions mismatch";
+            }
+            return null;
+        }
+
+        private static ushort ReadU16Le(byte[] b, int o) => (ushort)(b[o] | (b[o + 1] << 8));
+        private static uint ReadU32Le(byte[] b, int o) =>
+            (uint)(b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24));
+        private static int ReadI32Le(byte[] b, int o) => unchecked((int)ReadU32Le(b, o));
+        private static float ReadF32Le(byte[] b, int o) => BitConverter.Int32BitsToSingle(ReadI32Le(b, o));
+
+        private static void ReadF32Channel(byte[] bytes, ref int off, float[] dst, string label)
+        {
+            for (int i = 0; i < dst.Length; i++)
+            {
+                float v = ReadF32Le(bytes, off + i * 4);
+                if (!float.IsFinite(v))
+                    throw new InvalidDataException($"Voxel GI payload: non-finite {label}[{i}]");
+                dst[i] = v;
+            }
+            off += dst.Length * 4;
+        }
+
+        public static VoxelGiBrick[] DecodePayload(byte[] bytes, int expectedCx, int expectedCz)
+        {
+            if (bytes == null || bytes.Length < PayloadHeaderBytes)
+                throw new InvalidDataException("Voxel GI payload: missing or truncated header");
+            for (int i = 0; i < PayloadMagic.Length; i++)
+                if (bytes[i] != PayloadMagic[i])
+                    throw new InvalidDataException("Voxel GI payload: invalid magic");
+            if (ReadU16Le(bytes, 4) != PayloadVersion)
+                throw new InvalidDataException("Voxel GI payload: unsupported version");
+            if (ReadU16Le(bytes, 6) != BrickCore || ReadU16Le(bytes, 8) != BrickHalo || ReadU16Le(bytes, 10) != BrickStride)
+                throw new InvalidDataException("Voxel GI payload: brick dimensions mismatch");
+            if (ReadU16Le(bytes, 12) != PayloadChannelLayout)
+                throw new InvalidDataException("Voxel GI payload: unsupported channel layout");
+            if (ReadU16Le(bytes, 14) != 0)
+                throw new InvalidDataException("Voxel GI payload: unsupported flags");
+            int chunkCx = ReadI32Le(bytes, 16);
+            int chunkCz = ReadI32Le(bytes, 20);
+            if (chunkCx != expectedCx || chunkCz != expectedCz)
+                throw new InvalidDataException($"Voxel GI payload: chunk coordinate mismatch ({chunkCx},{chunkCz} != {expectedCx},{expectedCz})");
+            uint brickCount = ReadU32Le(bytes, 24);
+            long expectedBytes = PayloadHeaderBytes + (long)brickCount * PayloadBrickBytes;
+            if (brickCount == 0 || expectedBytes != bytes.LongLength)
+                throw new InvalidDataException($"Voxel GI payload: byte length {bytes.Length}, expected {expectedBytes}");
+            var seen = new HashSet<Vector3Int>((int)brickCount);
+            var outBricks = new VoxelGiBrick[brickCount];
+            int off = PayloadHeaderBytes;
+            for (uint bi = 0; bi < brickCount; bi++)
+            {
+                int bx = ReadI32Le(bytes, off);
+                int by = ReadI32Le(bytes, off + 4);
+                int bz = ReadI32Le(bytes, off + 8);
+                var key = new Vector3Int(bx, by, bz);
+                if (!seen.Add(key))
+                    throw new InvalidDataException($"Voxel GI payload: duplicate brick coordinate ({bx},{by},{bz})");
+                float cellScale = ReadF32Le(bytes, off + 12);
+                var bmin = new Vector3(ReadF32Le(bytes, off + 16), ReadF32Le(bytes, off + 20), ReadF32Le(bytes, off + 24));
+                var bmax = new Vector3(ReadF32Le(bytes, off + 28), ReadF32Le(bytes, off + 32), ReadF32Le(bytes, off + 36));
+                byte validB = bytes[off + 40];
+                byte staticB = bytes[off + 41];
+                ushort reserved = ReadU16Le(bytes, off + 42);
+                uint cellCnt = ReadU32Le(bytes, off + 44);
+                if (!float.IsFinite(cellScale) || cellScale <= 0f)
+                    throw new InvalidDataException($"Voxel GI payload brick[{bi}]: invalid cellScaleM");
+                if (!float.IsFinite(bmin.x) || !float.IsFinite(bmin.y) || !float.IsFinite(bmin.z) ||
+                    !float.IsFinite(bmax.x) || !float.IsFinite(bmax.y) || !float.IsFinite(bmax.z) ||
+                    bmax.x < bmin.x || bmax.y < bmin.y || bmax.z < bmin.z)
+                    throw new InvalidDataException($"Voxel GI payload brick[{bi}]: invalid bounds");
+                if (validB != 1 || staticB > 1 || reserved != 0 || cellCnt != CellCount)
+                    throw new InvalidDataException($"Voxel GI payload brick[{bi}]: invalid header flags or cellCount");
+                off += PayloadBrickHeaderBytes;
+                var brick = new VoxelGiBrick(bx, by, bz, cellScale, bmin, bmax, staticB == 1) { BakedSh = true };
+                ReadF32Channel(bytes, ref off, brick.Opacity, "opacity");
+                ReadF32Channel(bytes, ref off, brick.Transmittance, "transmittance");
+                ReadF32Channel(bytes, ref off, brick.SkyVisibility, "skyVisibility");
+                ReadF32Channel(bytes, ref off, brick.Albedo, "albedo");
+                ReadF32Channel(bytes, ref off, brick.ShR, "shR");
+                ReadF32Channel(bytes, ref off, brick.ShG, "shG");
+                ReadF32Channel(bytes, ref off, brick.ShB, "shB");
+                outBricks[bi] = brick;
+            }
+            return outBricks;
+        }
+
+        private readonly List<Vector3Int> _keyScratch = new List<Vector3Int>(MaxBricks);
+
+        public int FillBrickKeys(Vector4[] dst)
+        {
+            _keyScratch.Clear();
+            foreach (var k in _slots.Keys) _keyScratch.Add(k);
+            _keyScratch.Sort((a, b) => a.x != b.x ? a.x.CompareTo(b.x) : (a.y != b.y ? a.y.CompareTo(b.y) : a.z.CompareTo(b.z)));
+            int count = Math.Min(_keyScratch.Count, Math.Min(dst.Length, MaxBricks));
+            for (int i = 0; i < count; i++)
+            {
+                var k = _keyScratch[i];
+                dst[i] = new Vector4(k.x, k.y, k.z, _slots[k]);
+            }
+            for (int i = count; i < dst.Length; i++) dst[i] = new Vector4(0f, 0f, 0f, -1f);
+            return count;
+        }
+
+        private void WritePackedSlot(int slot, VoxelGiBrick brick)
+        {
+            if (slot < 0 || slot >= MaxBricks) return;
+            int col = slot % AtlasCols;
+            int row = slot / AtlasCols;
+            float giMask = brick != null && brick.StaticBounceExcluded ? 1f : 0f;
+            for (int pz = 0; pz < BrickStride; pz++)
+            for (int py = 0; py < BrickStride; py++)
+            for (int px = 0; px < BrickStride; px++)
+            {
+                int tx = col * SliceWidth + py * BrickStride + px;
+                int ty = row * SliceHeight + pz;
+                int pi = ty * AtlasWidth + tx;
+                if (brick == null)
+                {
+                    _packedPixels[pi] = Color.clear;
+                    continue;
+                }
+                int idx = CellIndex(px, py, pz);
+                int off = idx * 4;
+                float r = Mathf.Max(0f, brick.ShR[off] * LpvCosC0) * giMask;
+                float g = Mathf.Max(0f, brick.ShG[off] * LpvCosC0) * giMask;
+                float b = Mathf.Max(0f, brick.ShB[off] * LpvCosC0) * giMask;
+                float a = Mathf.Clamp01(brick.SkyVisibility[idx]) * Mathf.Clamp01(1f - brick.Opacity[idx]);
+                _packedPixels[pi] = new Color(r, g, b, a);
+            }
+        }
+
+        public void FlushPackedTexture()
+        {
+            if (_disposed || _packedTex == null) return;
+            _packedTex.SetPixels(_packedPixels);
+            _packedTex.Apply(false, false);
         }
 
         private static string NormalizeTier(string tier) =>
@@ -141,11 +358,29 @@ namespace Ashfox.Sdk.VoxelGi
 
         public void SetTier(string nextTier) => _tier = NormalizeTier(nextTier);
 
-        public void RegisterBrick(VoxelGiBrick brick)
+        public int RegisterBrick(VoxelGiBrick brick)
         {
+            if (_disposed || brick == null) return -1;
             var key = new Vector3Int(brick.Cx, brick.Cy, brick.Cz);
+            if (!_slots.TryGetValue(key, out int slot))
+            {
+                if (_freeSlots.Count == 0) return -1;
+                slot = _freeSlots.Pop();
+                _slots[key] = slot;
+            }
+            if (_bricks.Count == 0 && brick.CellScaleM > 0f)
+            {
+                _cellScaleM = brick.CellScaleM;
+                float span = BrickCore * brick.CellScaleM;
+                _origin = new Vector3(
+                    brick.BoundsMin.x - brick.Cx * span,
+                    brick.BoundsMin.y - brick.Cy * span,
+                    brick.BoundsMin.z - brick.Cz * span);
+            }
             _bricks[key] = brick;
-            if (!_dirtyQueue.Contains(key)) _dirtyQueue.Add(key);
+            if (brick.BakedSh) WritePackedSlot(slot, brick);
+            else if (!_dirtyQueue.Contains(key)) _dirtyQueue.Add(key);
+            return slot;
         }
 
         public bool EvictBrick(int cx, int cy, int cz)
@@ -157,12 +392,19 @@ namespace Ashfox.Sdk.VoxelGi
             Array.Clear(brick.ShG, 0, brick.ShG.Length);
             Array.Clear(brick.ShB, 0, brick.ShB.Length);
             Array.Clear(brick.Emissive, 0, brick.Emissive.Length);
+            if (_slots.TryGetValue(key, out int slot))
+            {
+                WritePackedSlot(slot, null);
+                _slots.Remove(key);
+                _freeSlots.Push(slot);
+            }
             _bricks.Remove(key);
             _dirtyQueue.Remove(key);
             ScrubNeighborHalo(new Vector3Int(cx + 1, cy, cz), true, 0);
             ScrubNeighborHalo(new Vector3Int(cx - 1, cy, cz), true, BrickStride - 1);
             ScrubNeighborHalo(new Vector3Int(cx, cy, cz + 1), false, 0);
             ScrubNeighborHalo(new Vector3Int(cx, cy, cz - 1), false, BrickStride - 1);
+            FlushPackedTexture();
             return true;
         }
 
@@ -182,7 +424,8 @@ namespace Ashfox.Sdk.VoxelGi
                     }
                 }
             }
-            if (!_dirtyQueue.Contains(key)) _dirtyQueue.Add(key);
+            if (_slots.TryGetValue(key, out int nbSlot)) WritePackedSlot(nbSlot, nb);
+            if (!nb.BakedSh && !_dirtyQueue.Contains(key)) _dirtyQueue.Add(key);
         }
 
         private static float PassThrough(VoxelGiBrick b, int idx) =>
@@ -343,10 +586,17 @@ namespace Ashfox.Sdk.VoxelGi
                 var key = _dirtyQueue[0];
                 _dirtyQueue.RemoveAt(0);
                 if (!_bricks.TryGetValue(key, out var brick) || !brick.Valid) continue;
-                SolveBrick(brick, sunDir, sunRgb, emissiveScale);
+                if (!brick.BakedSh) SolveBrick(brick, sunDir, sunRgb, emissiveScale);
                 updated++;
             }
-            if (updated > 0) ExchangeBorders();
+            if (updated > 0)
+            {
+                ExchangeBorders();
+                foreach (var kv in _slots)
+                    if (_bricks.TryGetValue(kv.Key, out var b) && b.Valid)
+                        WritePackedSlot(kv.Value, b);
+                FlushPackedTexture();
+            }
             return updated;
         }
 
@@ -387,7 +637,14 @@ namespace Ashfox.Sdk.VoxelGi
                 UnityEngine.Object.Destroy(_shSlices[i]);
                 _shSlices[i] = null;
             }
+            if (_packedTex != null)
+            {
+                UnityEngine.Object.Destroy(_packedTex);
+                _packedTex = null;
+            }
             _bricks.Clear();
+            _slots.Clear();
+            _freeSlots.Clear();
             _dirtyQueue.Clear();
         }
     }
