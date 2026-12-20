@@ -25,10 +25,11 @@ import { linearVertexColors } from '../../../../textures/vertexColor';
 import { sourceTable } from './surfaceRegistry';
 import { getLayerLocal, type ChunkVoxelVolume } from './worldChunkVolume';
 import {
+  buildCoarseLeafCache,
   getLeafLocal,
   leafVoxelIndex,
-  sampleCoarseLeaf,
   type ChunkLeafVolume,
+  type CoarseLeafCache,
 } from './worldLeafVolume';
 import { sampleQuadLightBake, type LightBakeField } from './worldLightBake';
 
@@ -212,18 +213,6 @@ export const attenuateSkyLightUnderLeaves = (
   }
 };
 
-const isOpaqueSolid = (vol: ChunkVoxelVolume, cx: number, ly: number, cz: number): boolean =>
-  getLayerLocal(vol, cx, ly, cz) >= 0;
-
-const isLeafOrOpaque = (
-  vol: ChunkVoxelVolume,
-  lv: ChunkLeafVolume,
-  cx: number,
-  ly: number,
-  cz: number,
-  factor: number,
-): boolean => isOpaqueSolid(vol, cx, ly, cz) || sampleCoarseLeaf(lv, cx, ly, cz, factor) > 0;
-
 // Crop inside leaf_cluster's transparent card margin (6.5%+) so voxel faces meet cleanly with zero wireframe gaps.
 const LEAF_TILE_UV_INSET = 0.18;
 
@@ -240,8 +229,7 @@ const buildTileRectResolver = (catalog: SurfaceCatalog) => {
       cache.set(code, null);
       return null;
     }
-    const x = slot % cols;
-    const y = Math.floor(slot / cols);
+    const [x, y] = [slot % cols, Math.floor(slot / cols)];
     const rect: readonly [number, number, number, number] = [
       (x + inset) / cols,
       (y + inset) / rows,
@@ -253,104 +241,59 @@ const buildTileRectResolver = (catalog: SurfaceCatalog) => {
   };
 };
 
-const vertexAoFactor = (
-  vol: ChunkVoxelVolume,
-  lv: ChunkLeafVolume,
-  fx: number,
-  fy: number,
-  fz: number,
-  face: FaceDef,
-  cornerIdx: number,
-  factor: number,
-): number => {
-  const [su, sv] = CORNER_SIGNS[cornerIdx]!;
-  const ux = face.uAxis[0] * su;
-  const uy = face.uAxis[1] * su;
-  const uz = face.uAxis[2] * su;
-  const vx = face.vAxis[0] * sv;
-  const vy = face.vAxis[1] * sv;
-  const vz = face.vAxis[2] * sv;
-  const s1 = isLeafOrOpaque(vol, lv, fx + ux, fy + uy, fz + uz, factor) ? 1 : 0;
-  const s2 = isLeafOrOpaque(vol, lv, fx + vx, fy + vy, fz + vz, factor) ? 1 : 0;
-  const c =
-    s1 && s2
-      ? 1
-      : isLeafOrOpaque(vol, lv, fx + ux + vx, fy + uy + vy, fz + uz + vz, factor)
-        ? 1
-        : 0;
-  return LEAF_AO_CURVE[s1 + s2 + c]!;
-};
-
-interface LeafEmitState {
+interface LeafCtx {
   readonly vol: ChunkVoxelVolume;
-  readonly lv: ChunkLeafVolume;
-  readonly factor: number;
+  readonly cache: CoarseLeafCache;
+  readonly canopy: CanopyVolumeField;
   readonly light?: LightBakeField;
-  readonly canopy: CanopyVolumeField | null;
-  readonly canopyOriginX: number;
-  readonly canopyOriginY: number;
-  readonly canopyOriginZ: number;
-  readonly fringeEnabled: boolean;
-  readonly positions: number[];
-  readonly normals: number[];
-  readonly uvs: number[];
-  readonly uv1: number[];
-  readonly colors: number[];
-  readonly lightBake: number[];
-  readonly indices: number[];
+  readonly fringe: boolean;
+  readonly solidOrLeaf: (cx: number, ly: number, cz: number) => boolean;
+  readonly out: { [K in keyof LeafBlockMeshBuffer]: number[] };
   readonly faceCorners: number[];
   readonly aos: [number, number, number, number];
 }
 
-const leafBoundingBox = (
-  vol: ChunkVoxelVolume,
-  lv: ChunkLeafVolume,
-  factor: number,
-): readonly [number, number, number, number, number, number] | null => {
-  const nX = vol.n;
-  const nY = vol.height;
-  let [minX, maxX, minY, maxY, minZ, maxZ] = [nX + 1, -2, nY, -1, nX + 1, -2];
-  for (let cz = -1; cz <= nX; cz += 1) {
-    for (let cx = -1; cx <= nX; cx += 1) {
-      for (let ly = 0; ly < nY; ly += 1) {
-        if (sampleCoarseLeaf(lv, cx, ly, cz, factor) <= 0) continue;
-        minX = Math.min(minX, cx);
-        maxX = Math.max(maxX, cx);
-        minY = Math.min(minY, ly);
-        maxY = Math.max(maxY, ly);
-        minZ = Math.min(minZ, cz);
-        maxZ = Math.max(maxZ, cz);
-      }
-    }
+const samplePositionsLight = (st: LeafCtx, baseVert: number, normal: FaceDef['normal']): void => {
+  if (!st.light) return;
+  for (let i = 0; i < 4; i += 1) {
+    const o = (baseVert + i) * 3;
+    st.faceCorners[i * 3] = st.out.positions[o]!;
+    st.faceCorners[i * 3 + 1] = st.out.positions[o + 1]!;
+    st.faceCorners[i * 3 + 2] = st.out.positions[o + 2]!;
   }
-  return maxX < minX || maxY < minY || maxZ < minZ ? null : [minX, maxX, minY, maxY, minZ, maxZ];
+  sampleQuadLightBake(st.light, st.faceCorners, normal, st.out.lightBake);
 };
 
-const buildCanopyField = (
-  vol: ChunkVoxelVolume,
-  lv: ChunkLeafVolume,
-  factor: number,
-): {
-  readonly field: CanopyVolumeField | null;
-  readonly ox: number;
-  readonly oy: number;
-  readonly oz: number;
-} => {
-  const bounds = leafBoundingBox(vol, lv, factor);
-  if (!bounds) return { field: null, ox: 0, oy: 0, oz: 0 };
-  const [minX, maxX, minY, maxY, minZ, maxZ] = bounds;
-  const field = computeCanopyVolumeField(
-    maxX - minX + 1,
-    maxY - minY + 1,
-    maxZ - minZ + 1,
-    (px, py, pz) => sampleCoarseLeaf(lv, minX + px, minY + py, minZ + pz, factor) > 0,
-    (px, py, pz) => isOpaqueSolid(vol, minX + px, minY + py, minZ + pz),
-  );
-  return { field, ox: minX, oy: minY, oz: minZ };
+const vertexAo = (
+  solidOrLeaf: LeafCtx['solidOrLeaf'],
+  fx: number,
+  fy: number,
+  fz: number,
+  face: FaceDef,
+  ci: number,
+): number => {
+  const [su, sv] = CORNER_SIGNS[ci]!;
+  const [ux, uy, uz] = [face.uAxis[0] * su, face.uAxis[1] * su, face.uAxis[2] * su];
+  const [vx, vy, vz] = [face.vAxis[0] * sv, face.vAxis[1] * sv, face.vAxis[2] * sv];
+  const s1 = solidOrLeaf(fx + ux, fy + uy, fz + uz) ? 1 : 0;
+  const s2 = solidOrLeaf(fx + vx, fy + vy, fz + vz) ? 1 : 0;
+  const c = s1 && s2 ? 1 : solidOrLeaf(fx + ux + vx, fy + uy + vy, fz + uz + vz) ? 1 : 0;
+  return LEAF_AO_CURVE[s1 + s2 + c]!;
 };
 
-const emitLeafFringeQuad = (
-  st: LeafEmitState,
+const makeSolidOrLeaf = (vol: ChunkVoxelVolume, lv: ChunkLeafVolume, c: CoarseLeafCache) => {
+  const { packed, stride, height, threshold } = c;
+  return (cx: number, ly: number, cz: number): boolean => {
+    if (getLayerLocal(vol, cx, ly, cz) >= 0) return true;
+    if (!packed) return getLeafLocal(lv, cx, ly, cz) > 0;
+    const [px, pz] = [cx + 1, cz + 1];
+    if (px < 0 || px >= stride || pz < 0 || pz >= stride || ly < 0 || ly >= height) return false;
+    return packed[(pz * stride + px) * height + ly]! >>> 16 >= threshold;
+  };
+};
+
+const pushLeafFringe = (
+  st: LeafCtx,
   cx: number,
   ly: number,
   cz: number,
@@ -363,34 +306,25 @@ const emitLeafFringeQuad = (
   shade: number,
   h: number,
 ): void => {
-  const { vol } = st;
   const [fnx, fny, fnz] = face.normal;
-  // Deterministic selective fringe on exposed horizontal/upper outer faces (zero cross-chunk drift).
   if (fny < 0) return;
   const hash =
     Math.abs(
       Math.imul(cx + 37, 73856093) ^ Math.imul(ly + 11, 19349663) ^ Math.imul(cz + 53, 83492791),
     ) & 3;
   if (hash !== 0) return;
-  const inset = CANOPY_FRINGE_SPEC.inset;
-  const reach = CANOPY_FRINGE_SPEC.reach;
-  const droop = CANOPY_FRINGE_SPEC.droop;
-  const baseVert = st.positions.length / 3;
-  const sx = vol.stepM;
-  const sy = vol.stepY;
-  // Anchor strictly along one face edge so the fringe never floats or detaches on chunk unload.
-  const c0 = face.corners[2]!;
-  const c1 = face.corners[3]!;
+  const { inset, reach, droop } = CANOPY_FRINGE_SPEC;
+  const { out, vol } = st;
+  const [baseVert, sx, sy] = [out.positions.length / 3, vol.stepM, vol.stepY];
+  const [c0, c1] = [face.corners[2]!, face.corners[3]!];
   const p0x = x0 + (c0[0] + (c1[0] - c0[0]) * inset) * sx;
   const p0y = y0 + (c0[1] + (c1[1] - c0[1]) * inset) * sy;
   const p0z = z0 + (c0[2] + (c1[2] - c0[2]) * inset) * sx;
   const p1x = x0 + (c1[0] + (c0[0] - c1[0]) * inset) * sx;
   const p1y = y0 + (c1[1] + (c0[1] - c1[1]) * inset) * sy;
   const p1z = z0 + (c1[2] + (c0[2] - c1[2]) * inset) * sx;
-  const ox = fnx * reach * sx;
-  const oy = (fny * reach - droop) * sy;
-  const oz = fnz * reach * sx;
-  st.positions.push(
+  const [ox, oy, oz] = [fnx * reach * sx, (fny * reach - droop) * sy, fnz * reach * sx];
+  out.positions.push(
     p0x,
     p0y,
     p0z,
@@ -405,24 +339,17 @@ const emitLeafFringeQuad = (
     p0z + oz,
   );
   for (let i = 0; i < 4; i += 1) {
-    st.normals.push(blendedN[0], blendedN[1], blendedN[2]);
-    st.colors.push(shade, shade, shade, 1);
-    st.uv1.push(Math.round(h * 64), clamp01(h / 10) * 0.55);
+    out.normals.push(blendedN[0], blendedN[1], blendedN[2]);
+    out.colors.push(shade, shade, shade, 1);
+    out.uv1.push(Math.round(h * 64), clamp01(h / 10) * 0.55);
   }
-  st.uvs.push(rect[0], rect[1], rect[2], rect[1], rect[2], rect[3], rect[0], rect[3]);
-  if (st.light) {
-    for (let i = 0; i < 4; i += 1) {
-      st.faceCorners[i * 3] = st.positions[(baseVert + i) * 3]!;
-      st.faceCorners[i * 3 + 1] = st.positions[(baseVert + i) * 3 + 1]!;
-      st.faceCorners[i * 3 + 2] = st.positions[(baseVert + i) * 3 + 2]!;
-    }
-    sampleQuadLightBake(st.light, st.faceCorners, face.normal, st.lightBake);
-  }
-  st.indices.push(baseVert, baseVert + 1, baseVert + 2, baseVert, baseVert + 2, baseVert + 3);
+  out.uvs.push(rect[0], rect[1], rect[2], rect[1], rect[2], rect[3], rect[0], rect[3]);
+  samplePositionsLight(st, baseVert, face.normal);
+  out.indices.push(baseVert, baseVert + 1, baseVert + 2, baseVert, baseVert + 2, baseVert + 3);
 };
 
-const emitLeafFaceQuad = (
-  st: LeafEmitState,
+const pushLeafFace = (
+  st: LeafCtx,
   cx: number,
   ly: number,
   cz: number,
@@ -430,73 +357,77 @@ const emitLeafFaceQuad = (
   rect: readonly [number, number, number, number],
   face: FaceDef,
 ): void => {
-  const { vol, lv, factor, light, canopy, faceCorners, aos } = st;
-  const nx = cx + face.normal[0];
-  const ny = ly + face.normal[1];
-  const nz = cz + face.normal[2];
-  if (ny >= 0 && isLeafOrOpaque(vol, lv, nx, ny, nz, factor)) return;
-  const sx = clamp(nx + 1, 0, vol.stride - 1);
-  const sz = clamp(nz + 1, 0, vol.stride - 1);
-  const sy = clamp(ny, 0, vol.height - 1);
+  const { vol, canopy, cache, out, aos, solidOrLeaf } = st;
+  const [nx, ny, nz] = [cx + face.normal[0], ly + face.normal[1], cz + face.normal[2]];
+  if (ny >= 0 && solidOrLeaf(nx, ny, nz)) return;
+  const [sx, sz, sy] = [
+    clamp(nx + 1, 0, vol.stride - 1),
+    clamp(nz + 1, 0, vol.stride - 1),
+    clamp(ny, 0, vol.height - 1),
+  ];
   const sky = Math.max(0.28, vol.skyLight[(sz * vol.stride + sx) * vol.height + sy]! / 255);
-  let blendedN: readonly [number, number, number] = face.normal;
-  let interiorAo = 1;
-  if (canopy) {
-    const lx = cx - st.canopyOriginX;
-    const lyy = ly - st.canopyOriginY;
-    const lz = cz - st.canopyOriginZ;
-    if (
-      lx >= 0 &&
-      lx < canopy.strideX &&
-      lyy >= 0 &&
-      lyy < canopy.height &&
-      lz >= 0 &&
-      lz < canopy.strideZ
-    ) {
-      const cIdx = (lz * canopy.strideX + lx) * canopy.height + lyy;
-      interiorAo = canopy.interiorAo[cIdx]!;
-      blendedN = blendVolumeNormal(face.normal, [
-        canopy.normals[cIdx * 3]!,
-        canopy.normals[cIdx * 3 + 1]!,
-        canopy.normals[cIdx * 3 + 2]!,
-      ]);
-    }
-  }
-  const x0 = vol.originX + cx * vol.stepM;
-  const y0 = vol.minY + ly * vol.stepY;
-  const z0 = vol.originZ + cz * vol.stepM;
-  const baseVert = st.positions.length / 3;
-  let lastH = 0.25;
-  let avgShade = sky * interiorAo;
+  const b = cache.bounds;
+  const cIdx = ((cz - b[4]!) * canopy.strideX + cx - b[0]!) * canopy.height + ly - b[2]!;
+  const interiorAo = canopy.interiorAo[cIdx]!;
+  const blendedN = blendVolumeNormal(face.normal, [
+    canopy.normals[cIdx * 3]!,
+    canopy.normals[cIdx * 3 + 1]!,
+    canopy.normals[cIdx * 3 + 2]!,
+  ]);
+  const [x0, y0, z0] = [
+    vol.originX + cx * vol.stepM,
+    vol.minY + ly * vol.stepY,
+    vol.originZ + cz * vol.stepM,
+  ];
+  const baseVert = out.positions.length / 3;
+  let [lastH, avgShade] = [0.25, sky * interiorAo];
   for (let ci = 0; ci < 4; ci += 1) {
     const c = face.corners[ci]!;
-    const wx = x0 + c[0] * vol.stepM;
-    const wy = y0 + c[1] * vol.stepY;
-    const wz = z0 + c[2] * vol.stepM;
-    faceCorners[ci * 3] = wx;
-    faceCorners[ci * 3 + 1] = wy;
-    faceCorners[ci * 3 + 2] = wz;
-    st.positions.push(wx, wy, wz);
-    st.normals.push(blendedN[0], blendedN[1], blendedN[2]);
-    const ao = vertexAoFactor(vol, lv, nx, ny, nz, face, ci, factor);
+    const [wx, wy, wz] = [x0 + c[0] * vol.stepM, y0 + c[1] * vol.stepY, z0 + c[2] * vol.stepM];
+    out.positions.push(wx, wy, wz);
+    out.normals.push(blendedN[0], blendedN[1], blendedN[2]);
+    const ao = vertexAo(solidOrLeaf, nx, ny, nz, face, ci);
     aos[ci] = ao;
     const shade = ao * sky * interiorAo;
     if (ci === 0) avgShade = shade;
-    st.colors.push(shade, shade, shade, 1);
-    const h = Math.max(0.25, wy - baseY);
-    lastH = h;
-    st.uv1.push(Math.round(h * 64), clamp01(h / 10) * 0.55);
+    out.colors.push(shade, shade, shade, 1);
+    lastH = Math.max(0.25, wy - baseY);
+    out.uv1.push(Math.round(lastH * 64), clamp01(lastH / 10) * 0.55);
   }
-  st.uvs.push(rect[0], rect[3], rect[2], rect[3], rect[2], rect[1], rect[0], rect[1]);
-  if (light) sampleQuadLightBake(light, faceCorners, face.normal, st.lightBake);
-  if (aos[0] + aos[2] > aos[1] + aos[3]) {
-    st.indices.push(baseVert, baseVert + 1, baseVert + 2, baseVert, baseVert + 2, baseVert + 3);
-  } else {
-    st.indices.push(baseVert + 1, baseVert + 2, baseVert + 3, baseVert + 1, baseVert + 3, baseVert);
+  out.uvs.push(rect[0], rect[3], rect[2], rect[3], rect[2], rect[1], rect[0], rect[1]);
+  samplePositionsLight(st, baseVert, face.normal);
+  const flip = aos[0] + aos[2] > aos[1] + aos[3];
+  const [i0, i1, i2, i3] = flip
+    ? [baseVert, baseVert + 1, baseVert + 2, baseVert + 3]
+    : [baseVert + 1, baseVert + 2, baseVert + 3, baseVert];
+  out.indices.push(i0, i1, i2, i0, i2, i3);
+  if (shouldEmitFaceFringe(true, nx < 0 || nx >= vol.n || nz < 0 || nz >= vol.n, st.fringe)) {
+    pushLeafFringe(st, cx, ly, cz, x0, y0, z0, rect, face, blendedN, avgShade, lastH);
   }
-  const crossChunk = nx < 0 || nx >= vol.n || nz < 0 || nz >= vol.n;
-  if (shouldEmitFaceFringe(true, crossChunk, st.fringeEnabled)) {
-    emitLeafFringeQuad(st, cx, ly, cz, x0, y0, z0, rect, face, blendedN, avgShade, lastH);
+};
+
+const emitLeafColumn = (
+  st: LeafCtx,
+  lv: ChunkLeafVolume,
+  rectOf: (code: number) => readonly [number, number, number, number] | null,
+  cx: number,
+  cz: number,
+  iy0: number,
+  iy1: number,
+): void => {
+  const { packed, stride, height, threshold, baseY: baseYs } = st.cache;
+  const col = packed
+    ? ((cz + 1) * stride + cx + 1) * height
+    : leafVoxelIndex(lv, cx + 1, 0, cz + 1);
+  for (let ly = iy0; ly <= iy1; ly += 1) {
+    const idx = col + ly;
+    const raw = packed ? packed[idx]! : lv.cells[idx]!;
+    const code = packed ? (raw >>> 16 >= threshold ? raw & 0xffff : 0) : raw;
+    if (code <= 0) continue;
+    const rect = rectOf(code);
+    if (!rect) continue;
+    const baseY = baseYs ? baseYs[idx]! : lv.baseY[idx]!;
+    for (let fi = 0; fi < 6; fi += 1) pushLeafFace(st, cx, ly, cz, baseY, rect, VOXEL_FACES[fi]!);
   }
 };
 
@@ -515,52 +446,41 @@ export const emitWorldLeafBlocks = (
   fringeEnabled = true,
 ): LeafBlockMeshBuffer | null => {
   if (!lv || lv.count === 0) return null;
-  const rectOf = buildTileRectResolver(catalog);
-  const canopyPack = buildCanopyField(vol, lv, factor);
-  const st: LeafEmitState = {
+  const cache = buildCoarseLeafCache(lv, factor, vol.n, vol.height);
+  if (!cache) return null;
+  const { bounds: b, stride, height, threshold, packed } = cache;
+  const [minX, maxX, minY, maxY, minZ, maxZ] = [b[0]!, b[1]!, b[2]!, b[3]!, b[4]!, b[5]!];
+  const isLeaf = packed
+    ? (px: number, py: number, pz: number) =>
+        packed[((minZ + pz + 1) * stride + minX + px + 1) * height + minY + py]! >>> 16 >= threshold
+    : (px: number, py: number, pz: number) =>
+        lv.cells[leafVoxelIndex(lv, minX + px + 1, minY + py, minZ + pz + 1)]! > 0;
+  const canopy = computeCanopyVolumeField(
+    maxX - minX + 1,
+    maxY - minY + 1,
+    maxZ - minZ + 1,
+    isLeaf,
+    (px, py, pz) => getLayerLocal(vol, minX + px, minY + py, minZ + pz) >= 0,
+  );
+  const st: LeafCtx = {
     vol,
-    lv,
-    factor,
+    cache,
+    canopy,
     light,
-    canopy: canopyPack.field,
-    canopyOriginX: canopyPack.ox,
-    canopyOriginY: canopyPack.oy,
-    canopyOriginZ: canopyPack.oz,
-    fringeEnabled,
-    positions: [],
-    normals: [],
-    uvs: [],
-    uv1: [],
-    colors: [],
-    lightBake: [],
-    indices: [],
+    fringe: fringeEnabled,
+    solidOrLeaf: makeSolidOrLeaf(vol, lv, cache),
+    out: { positions: [], normals: [], uvs: [], uv1: [], colors: [], lightBake: [], indices: [] },
     faceCorners: new Array<number>(12),
     aos: [1, 1, 1, 1],
   };
-  const baseYOut = new Int16Array(1);
-  for (let cz = 0; cz < vol.n; cz += 1) {
-    for (let cx = 0; cx < vol.n; cx += 1) {
-      for (let ly = 0; ly < vol.height; ly += 1) {
-        const code = sampleCoarseLeaf(lv, cx, ly, cz, factor, baseYOut);
-        if (code <= 0) continue;
-        const rect = rectOf(code);
-        if (!rect) continue;
-        for (let fi = 0; fi < 6; fi += 1) {
-          emitLeafFaceQuad(st, cx, ly, cz, baseYOut[0]!, rect, VOXEL_FACES[fi]!);
-        }
-      }
-    }
+  const rectOf = buildTileRectResolver(catalog);
+  const [iz0, iz1] = [Math.max(0, minZ), Math.min(vol.n - 1, maxZ)];
+  const [ix0, ix1] = [Math.max(0, minX), Math.min(vol.n - 1, maxX)];
+  const [iy0, iy1] = [Math.max(0, minY), Math.min(vol.height - 1, maxY)];
+  for (let cz = iz0; cz <= iz1; cz += 1) {
+    for (let cx = ix0; cx <= ix1; cx += 1) emitLeafColumn(st, lv, rectOf, cx, cz, iy0, iy1);
   }
-  if (st.indices.length === 0) return null;
-  return {
-    positions: st.positions,
-    normals: st.normals,
-    uvs: st.uvs,
-    uv1: st.uv1,
-    colors: st.colors,
-    lightBake: st.lightBake,
-    indices: st.indices,
-  };
+  return st.out.indices.length === 0 ? null : st.out;
 };
 
 /** Compiles quantized voxel leaf-block geometry within `bounds`. */
