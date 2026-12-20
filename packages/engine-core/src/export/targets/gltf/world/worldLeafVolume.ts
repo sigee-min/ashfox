@@ -55,6 +55,81 @@ export const getLeafLocal = (lv: ChunkLeafVolume, cx: number, ly: number, cz: nu
   return lv.cells[leafVoxelIndex(lv, px, ly, pz)]!;
 };
 
+const coarseLeafThreshold = (factor: number): number =>
+  factor >= 4 ? Math.ceil(factor * factor * 0.4) : 2;
+
+export interface CoarseLeafCache {
+  readonly bounds: readonly number[];
+  readonly stride: number;
+  readonly height: number;
+  readonly threshold: number;
+  readonly packed: Uint32Array | null;
+  readonly baseY: Int16Array | null;
+}
+
+const bumpBounds = (b: number[], cx: number, cy: number, cz: number, n: number): void => {
+  b[0] = Math.min(b[0]!, cx);
+  b[1] = Math.max(b[1]!, cx);
+  b[2] = Math.min(b[2]!, cy);
+  b[3] = Math.max(b[3]!, cy);
+  b[4] = Math.min(b[4]!, cz);
+  b[5] = Math.max(b[5]!, cz);
+  if (cx >= 0 && cx < n && cz >= 0 && cz < n) b[6] = 1;
+};
+
+/**
+ * Single-pass coarse leaf bounds + optional occupancy/code/first-hit-baseY cache for `(n, height)`
+ * with 1-cell halo. Returns `null` when no interior coarse cell meets the threshold.
+ */
+export const buildCoarseLeafCache = (
+  lv: ChunkLeafVolume,
+  factor: number,
+  n: number,
+  height: number,
+): CoarseLeafCache | null => {
+  const coarse = factor > 1;
+  const threshold = coarse ? coarseLeafThreshold(factor) : 1;
+  if (lv.count < threshold) return null;
+  const [stride, step] = [n + 2, coarse ? factor : 1];
+  const packed = coarse ? new Uint32Array(stride * stride * height) : null;
+  const baseY = coarse ? new Int16Array(stride * stride * height) : null;
+  const [pzEnd, yEnd, b] = [
+    Math.min(lv.stride, (n + 1) * step + 1),
+    Math.min(lv.height, height * step),
+    [n + 1, -2, height, -1, n + 1, -2, 0],
+  ];
+  let rem = lv.count;
+  const hit = (ci: number, c: number, fi: number, cx: number, cy: number, cz: number): void => {
+    if (!packed) return bumpBounds(b, cx, cy, cz, n);
+    const prev = packed[ci]!;
+    if (prev === 0) {
+      packed[ci] = 0x10000 | c;
+      baseY![ci] = lv.baseY[fi]!;
+      return;
+    }
+    const hits = prev >>> 16;
+    if (hits >= threshold) return;
+    const next = hits + 1;
+    packed[ci] = (next << 16) | (prev & 0xffff);
+    if (next === threshold) bumpBounds(b, cx, cy, cz, n);
+  };
+  scan: for (let pz = 0; pz < pzEnd; pz += 1) {
+    const pcz = Math.floor((pz + step - 1) / step);
+    for (let px = 0; px < pzEnd; px += 1) {
+      const pcx = Math.floor((px + step - 1) / step);
+      const [row, col] = [(pz * lv.stride + px) * lv.height, (pcz * stride + pcx) * height];
+      for (let y = 0; y < yEnd; y += 1) {
+        const c = lv.cells[row + y]!;
+        if (c <= 0) continue;
+        const cy = Math.floor(y / step);
+        hit(col + cy, c, row + y, pcx - 1, cy, pcz - 1);
+        if ((rem -= 1) === 0) break scan;
+      }
+    }
+  }
+  return b[1]! < b[0]! || !b[6] ? null : { bounds: b, stride, height, threshold, packed, baseY };
+};
+
 /**
  * Samples the canonical leaf code at local coarse cell `(cx, ly, cz)` (including 1-cell halo
  * `cx, cz` in `[-1, lv.n / factor]`), returning `0` when empty or below the coarse occupancy
@@ -80,7 +155,7 @@ export const sampleCoarseLeaf = (
   const x1 = Math.min(lv.n + 1, cx * factor + factor);
   const y0 = Math.max(0, ly * factor);
   const y1 = Math.min(lv.height, ly * factor + factor);
-  const threshold = factor >= 4 ? Math.ceil(factor * factor * 0.4) : 2;
+  const threshold = coarseLeafThreshold(factor);
   let count = 0;
   let pick = 0;
   let pickBase = 0;
