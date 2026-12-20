@@ -622,7 +622,7 @@ Shader "Ashfox/WorldTerrainArray"
             #pragma multi_compile_fragment _ _SCREEN_SPACE_OCCLUSION
             #pragma multi_compile _ _ADDITIONAL_LIGHTS
             #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
-            #pragma multi_compile_fragment _ ASHFOX_POM_DEPTH_WRITE
+            #pragma multi_compile_fragment _ ASHFOX_POM_MID ASHFOX_POM_DEPTH_WRITE
             #pragma vertex vert
             #pragma fragment frag
             #pragma target 4.5
@@ -640,7 +640,7 @@ Shader "Ashfox/WorldTerrainArray"
             #pragma vertex vert
             #pragma fragment Receiver
             #pragma multi_compile_instancing
-            #pragma multi_compile_fragment _ ASHFOX_POM_DEPTH_WRITE
+            #pragma multi_compile_fragment _ ASHFOX_POM_MID ASHFOX_POM_DEPTH_WRITE
             #if defined(ASHFOX_POM_DEPTH_WRITE)
             float4 Receiver(v2f i, out float outDepth : SV_Depth) : SV_Target
             {

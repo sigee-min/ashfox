@@ -38,6 +38,104 @@ static func should_use_depth_write_pom(
 	return disp_px > POM_DEPTH_SWITCH_MIN_PX
 
 
+static func eval_effective_pom_relief_m(
+	tile_max_relief_depth_m: float,
+	nearest_dist_m: float,
+	fade_start_m: float = POM_DEPTH_SWITCH_START_M,
+	fade_end_m: float = POM_DEPTH_SWITCH_END_M,
+	is_ortho: bool = false
+) -> float:
+	if tile_max_relief_depth_m <= 0.0 or fade_end_m <= 0.0:
+		return 0.0
+	if is_ortho:
+		return tile_max_relief_depth_m
+	var denom := maxf(fade_end_m - fade_start_m, 0.001)
+	var t := clampf((nearest_dist_m - fade_start_m) / denom, 0.0, 1.0)
+	var dist_fade := 1.0 - t * t * (3.0 - 2.0 * t)
+	return tile_max_relief_depth_m * dist_fade
+
+
+static func compute_tile_max_relief_depth(
+	layer_depths_m: PackedFloat32Array,
+	referenced_layers: PackedInt32Array,
+	border_layers: PackedInt32Array = PackedInt32Array()
+) -> float:
+	var max_d := 0.0
+	var depth_len := layer_depths_m.size()
+	for layer_idx in referenced_layers:
+		if layer_idx >= 0 and layer_idx < depth_len:
+			max_d = maxf(max_d, layer_depths_m[layer_idx])
+		if layer_idx >= 0 and layer_idx < border_layers.size():
+			var b := border_layers[layer_idx]
+			if b >= 0 and b < depth_len:
+				max_d = maxf(max_d, layer_depths_m[b])
+	return max_d
+
+
+## Returns "near" (POM + self-shadow + DEPTH), "mid" (POM + self-shadow, early-Z), or "far".
+static func select_pom_depth_variant(
+	nearest_dist_m: float,
+	tile_max_relief_depth_m: float,
+	viewport_height_px: float,
+	proj11: float,
+	fade_start_m: float = POM_DEPTH_SWITCH_START_M,
+	fade_end_m: float = POM_DEPTH_SWITCH_END_M,
+	is_ortho: bool = false
+) -> String:
+	if fade_end_m <= 0.0 or (not is_ortho and nearest_dist_m >= fade_end_m):
+		return "far"
+	var eff := eval_effective_pom_relief_m(
+		tile_max_relief_depth_m,
+		nearest_dist_m,
+		fade_start_m,
+		fade_end_m,
+		is_ortho
+	)
+	return "near" if should_use_depth_write_pom(
+		nearest_dist_m,
+		eff,
+		viewport_height_px,
+		proj11,
+		fade_end_m,
+		is_ortho
+	) else "mid"
+
+
+static func select_terrain_variant(
+	instance: GeometryInstance3D,
+	near_mat: ShaderMaterial,
+	mid_mat: ShaderMaterial,
+	far_mat: ShaderMaterial,
+	nearest_dist_m: float,
+	tile_max_relief_depth_m: float,
+	viewport_height_px: float,
+	proj11: float,
+	fade_start_m: float = POM_DEPTH_SWITCH_START_M,
+	fade_end_m: float = POM_DEPTH_SWITCH_END_M,
+	is_ortho: bool = false
+) -> String:
+	if instance == null:
+		return "far"
+	var proj_scale_px := 0.5 * viewport_height_px * absf(proj11)
+	if near_mat != null:
+		near_mat.set_shader_parameter("pom_proj_scale_px", proj_scale_px)
+	if mid_mat != null:
+		mid_mat.set_shader_parameter("pom_proj_scale_px", proj_scale_px)
+	var variant := select_pom_depth_variant(
+		nearest_dist_m,
+		tile_max_relief_depth_m,
+		viewport_height_px,
+		proj11,
+		fade_start_m,
+		fade_end_m,
+		is_ortho
+	)
+	var next_mat := near_mat if variant == "near" else (mid_mat if variant == "mid" else far_mat)
+	if next_mat != null and instance.material_override != next_mat:
+		instance.material_override = next_mat
+	return variant
+
+
 static func select_terrain_material(
 	instance: GeometryInstance3D,
 	near_mat: ShaderMaterial,

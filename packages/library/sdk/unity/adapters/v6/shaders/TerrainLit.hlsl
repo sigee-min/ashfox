@@ -156,7 +156,7 @@
                 pomFadeOut = 0;
                 pomDepthOut = 0;
                 rayOffsetM = 0;
-                #if !defined(ASHFOX_POM_DEPTH_WRITE)
+                #if !defined(ASHFOX_POM_DEPTH_WRITE) && !defined(ASHFOX_POM_MID)
                 return i.uv;
                 #else
                 if (_AshfoxPomEnable < 0.5 || _AshfoxPomSteps <= 0 || dist >= _PomFadeEnd) return i.uv;

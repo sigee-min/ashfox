@@ -1,16 +1,16 @@
 /**
  * Zero-alloc-per-frame pre-water linear color + depth snapshot pool,
- * dual-variant depth-writing POM selector, and SSR handoff binder
- * for Three.js WebGL2 (Look P2-C).
- *
- * Allocates one RGBA16F + UnsignedInt depth render target, resizes only
- * when viewport dimensions change, guarantees zero read/write feedback by
- * hiding water meshes during the snapshot pass, selects per draw between
- * pre-warmed near-field (gl_FragDepth) and far-field (early-Z, zero
- * gl_FragDepth) terrain variants, and disposes cleanly.
+ * 3-variant per-tile depth-writing POM selector, decoupled depth-only POM
+ * pre-pass (keeping early-Z/HSR active on the heavy PBR shader), and SSR
+ * handoff binder for Three.js WebGL2 (Look P2-C).
  */
 import * as THREE from 'three';
-import { DEPTH_SURFACE_TUNING, shouldUseDepthWritePom } from '../../../spec/depthSurface';
+import {
+  DEPTH_SURFACE_TUNING,
+  evalEffectivePomReliefM,
+  selectPomDepthVariant,
+  shouldUseDepthWritePom,
+} from '../../../spec/depthSurface';
 import { setSharedPomProjScale } from '../atlasPom';
 
 export interface WaterSnapshotStats {
@@ -31,9 +31,14 @@ interface PomCsmLike {
   readonly shaders: Map<THREE.Material, THREE.WebGLProgramParametersWithUniforms | null>;
 }
 
+interface PomLayerMeta {
+  readonly borderLayer?: number;
+}
+
 interface PomDepthUserData {
   ashfoxTerrainArray?: {
     readonly pomDepthM?: readonly number[];
+    readonly layers?: readonly PomLayerMeta[];
     readonly rects?: unknown;
   };
   pomDepthM?: number;
@@ -48,26 +53,50 @@ interface PomTileEntry {
   readonly maxX: number;
   readonly maxY: number;
   readonly maxZ: number;
+  readonly maxReliefDepthM: number;
   readonly indices: Uint16Array | Uint32Array;
 }
 
 interface PomTilePartition {
   readonly tiles: readonly PomTileEntry[];
-  readonly nearFlags: Uint8Array;
+  readonly variantFlags: Uint8Array;
+  nearCount: number;
+  midCount: number;
+  farCount: number;
   hasPacked: boolean;
+}
+
+interface CapturedPomUniforms {
+  uAshfoxTerrainOrmhArr?: THREE.IUniform;
+  uAshfoxHasOrmhArr?: THREE.IUniform;
+  uAshfoxPomDepth?: THREE.IUniform;
+  uAshfoxTerrainUvScale?: THREE.IUniform;
+  uAshfoxPomFadeStart?: THREE.IUniform;
+  uAshfoxPomFadeEnd?: THREE.IUniform;
+  uAshfoxPomProjScale?: THREE.IUniform;
+  pomMaxSteps: number;
+  pomStepScale: number;
+  pomMaxRefine: number;
+  isAtlas: boolean;
 }
 
 interface PomDepthPair {
   readonly nearMat: THREE.Material;
+  readonly midMat: THREE.Material;
   readonly farMat: THREE.Material;
+  readonly midFarTuple: [THREE.Material, THREE.Material];
   readonly nearFarTuple: [THREE.Material, THREE.Material];
   readonly nearCompile: THREE.Material['onBeforeCompile'];
   readonly maxReliefDepthM: number;
+  readonly captured: CapturedPomUniforms;
+  depthOnlyMat: THREE.ShaderMaterial | null;
+  depthOnlyTried: boolean;
 }
 
-interface ScenePomHook {
-  readonly original: THREE.Scene['onBeforeRender'];
-  readonly hook: THREE.Scene['onBeforeRender'];
+interface NearSplitDraw {
+  readonly mesh: THREE.Mesh;
+  readonly pair: PomDepthPair;
+  readonly partition: PomTilePartition;
 }
 
 const POM_DEPTH_STEPS_RE = /#define\s+ASHFOX_POM_STEPS\s+\d+/gu;
@@ -75,22 +104,41 @@ const POM_SHADOW_STEPS_RE = /#define\s+ASHFOX_POM_SHADOW_STEPS\s+\d+/gu;
 const POM_DEPTH_WRITE_RE = /#define\s+ASHFOX_POM_DEPTH_WRITE\s+\d+/gu;
 const POM_FRAG_DEPTH_BLOCK_RE =
   /\/\/ @ashfox:frag-depth-start[\s\S]*?\/\/ @ashfox:frag-depth-end\n?/gu;
+const POM_STEPS_MATCH_RE = /#define\s+ASHFOX_POM_STEPS\s+(\d+)/u;
 
 const POM_TILE_SIZE_M = 2;
 const POM_TILE_SPLIT_MIN_SPAN_M = 16;
+
+const VARIANT_NEAR = 0;
+const VARIANT_MID = 1;
+const VARIANT_FAR = 2;
 
 const pomPairByNear = new WeakMap<THREE.Material, PomDepthPair | null>();
 const pomPairByAny = new WeakMap<THREE.Material, PomDepthPair>();
 const pomTilesByGeo = new WeakMap<THREE.BufferGeometry, PomTilePartition | null>();
 const pomCompiledByRenderer = new WeakMap<THREE.WebGLRenderer, WeakSet<THREE.Material>>();
-const pomSceneHooks = new WeakMap<THREE.Scene, ScenePomHook>();
+
 const pomRestores: Array<{ mesh: THREE.Mesh; mat: THREE.Material }> = [];
+const groupRestores: THREE.BufferGeometry[] = [];
+const drawRangeRestores: Array<{ geo: THREE.BufferGeometry; start: number; count: number }> = [];
+const hiddenMeshesTmp: THREE.Object3D[] = [];
+const nearDrawsTmp: NearSplitDraw[] = [];
+const nearSetTmp = new Set<THREE.Object3D>();
+const nearAncestorsTmp = new Set<THREE.Object3D>();
+const depthOnlyScene = new THREE.Scene();
+const depthProxyPool: THREE.Mesh[] = [];
 
 const scratchBox = new THREE.Box3();
 const scratchPoint = new THREE.Vector3();
 const scratchRes = new THREE.Vector2();
 const scratchTileBox = new THREE.Box3();
 let isPrewarmingPomVariants = false;
+
+function stripPomDepthWriteOnly(fragmentShader: string): string {
+  return fragmentShader
+    .replace(POM_DEPTH_WRITE_RE, '#define ASHFOX_POM_DEPTH_WRITE 0')
+    .replace(POM_FRAG_DEPTH_BLOCK_RE, '');
+}
 
 function stripPomFragDepthForFar(fragmentShader: string): string {
   return fragmentShader
@@ -118,6 +166,18 @@ function readMaxReliefDepthM(mat: THREE.Material): number {
   return typeof single === 'number' && Number.isFinite(single) && single > 0 ? single : 0;
 }
 
+function readFadeUniformRange(pair: PomDepthPair): { start: number; end: number } {
+  const fs = pair.captured.uAshfoxPomFadeStart?.value;
+  const fe = pair.captured.uAshfoxPomFadeEnd?.value;
+  const start =
+    typeof fs === 'number' && Number.isFinite(fs) ? fs : DEPTH_SURFACE_TUNING.pomDepthSwitchStartM;
+  const end =
+    typeof fe === 'number' && Number.isFinite(fe) && fe > 0
+      ? fe
+      : DEPTH_SURFACE_TUNING.pomDepthSwitchEndM;
+  return { start, end };
+}
+
 function buildCleanUserData(src: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const key of Object.keys(src)) {
@@ -126,16 +186,264 @@ function buildCleanUserData(src: Record<string, unknown>): Record<string, unknow
   return out;
 }
 
+function capturePomUniformsFromShader(
+  pair: PomDepthPair,
+  shader: THREE.WebGLProgramParametersWithUniforms,
+): void {
+  const u = shader.uniforms as Record<string, THREE.IUniform | undefined>;
+  pair.captured.uAshfoxTerrainOrmhArr = u.uAshfoxTerrainOrmhArr;
+  pair.captured.uAshfoxHasOrmhArr = u.uAshfoxHasOrmhArr;
+  pair.captured.uAshfoxPomDepth = u.uAshfoxPomDepth;
+  pair.captured.uAshfoxTerrainUvScale = u.uAshfoxTerrainUvScale;
+  pair.captured.uAshfoxPomFadeStart = u.uAshfoxPomFadeStart;
+  pair.captured.uAshfoxPomFadeEnd = u.uAshfoxPomFadeEnd;
+  pair.captured.uAshfoxPomProjScale = u.uAshfoxPomProjScale;
+  pair.captured.isAtlas = Boolean(u.uAshfoxRects);
+  const match = POM_STEPS_MATCH_RE.exec(shader.fragmentShader);
+  const baseSteps = match ? Number(match[1]) : 0;
+  if (baseSteps <= 0) {
+    pair.captured.pomMaxSteps = 0;
+    pair.captured.pomStepScale = 1;
+    pair.captured.pomMaxRefine = 0;
+  } else if (baseSteps <= 6) {
+    pair.captured.pomMaxSteps = 12;
+    pair.captured.pomStepScale = 0.9;
+    pair.captured.pomMaxRefine = 2;
+  } else if (baseSteps <= 8) {
+    pair.captured.pomMaxSteps = 20;
+    pair.captured.pomStepScale = 1.0;
+    pair.captured.pomMaxRefine = 2;
+  } else {
+    pair.captured.pomMaxSteps = 32;
+    pair.captured.pomStepScale = 1.1;
+    pair.captured.pomMaxRefine = 3;
+  }
+}
+
+function buildDepthOnlyPomMaterial(pair: PomDepthPair): THREE.ShaderMaterial | null {
+  const cap = pair.captured;
+  if (
+    cap.isAtlas ||
+    cap.pomMaxSteps <= 0 ||
+    !cap.uAshfoxTerrainOrmhArr ||
+    !cap.uAshfoxPomDepth ||
+    !cap.uAshfoxTerrainUvScale
+  ) {
+    return null;
+  }
+  const coarseMax = Math.ceil(cap.pomMaxSteps / 2);
+  const maxSteps = cap.pomMaxSteps;
+  const maxRefine = cap.pomMaxRefine;
+  const stepScale = cap.pomStepScale.toFixed(2);
+  return new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    uniforms: {
+      uOrmh: cap.uAshfoxTerrainOrmhArr,
+      uHasOrmh: cap.uAshfoxHasOrmhArr ?? { value: 1 },
+      uDepths: cap.uAshfoxPomDepth,
+      uUvScale: cap.uAshfoxTerrainUvScale,
+      uFadeStart: cap.uAshfoxPomFadeStart ?? { value: DEPTH_SURFACE_TUNING.pomDepthSwitchStartM },
+      uFadeEnd: cap.uAshfoxPomFadeEnd ?? { value: DEPTH_SURFACE_TUNING.pomDepthSwitchEndM },
+      uProjScale: cap.uAshfoxPomProjScale ?? { value: 0 },
+      uIsOrtho: { value: 0 },
+      uRevDepth: { value: 0 },
+    },
+    vertexShader: `
+      uniform float uUvScale;
+      in vec2 uv1;
+      out vec3 vWPos;
+      out vec3 vWN;
+      out vec2 vUv;
+      out float vLayer;
+      out vec3 vTView;
+      out float vViewZ;
+      flat out vec2 vProjZ;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWPos = wp.xyz;
+        vec3 wn = normalize(mat3(modelMatrix) * normal);
+        vWN = wn;
+        vUv = uv * uUvScale;
+        vLayer = uv1.y * 255.0;
+        vec3 an = abs(wn);
+        vec3 T;
+        vec3 B;
+        if (an.y >= an.x && an.y >= an.z) {
+          T = vec3(1.0, 0.0, 0.0);
+          B = vec3(0.0, 0.0, 1.0);
+        } else if (an.x >= an.z) {
+          T = vec3(0.0, 0.0, wn.x >= 0.0 ? -1.0 : 1.0);
+          B = vec3(0.0, -1.0, 0.0);
+        } else {
+          T = vec3(wn.z >= 0.0 ? 1.0 : -1.0, 0.0, 0.0);
+          B = vec3(0.0, -1.0, 0.0);
+        }
+        vec3 cv = cameraPosition - wp.xyz;
+        vTView = vec3(dot(cv, T), dot(cv, B), dot(cv, wn));
+        vec4 mv = viewMatrix * wp;
+        vViewZ = -mv.z;
+        vProjZ = vec2(projectionMatrix[2][2], projectionMatrix[3][2]);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      precision highp float;
+      uniform highp sampler2DArray uOrmh;
+      uniform float uHasOrmh;
+      uniform vec4 uDepths[64];
+      uniform float uFadeStart;
+      uniform float uFadeEnd;
+      uniform float uProjScale;
+      uniform int uIsOrtho;
+      uniform int uRevDepth;
+      in vec3 vWPos;
+      in vec3 vWN;
+      in vec2 vUv;
+      in float vLayer;
+      in vec3 vTView;
+      in float vViewZ;
+      flat in vec2 vProjZ;
+      out vec4 outCol;
+      void main() {
+        float off = 0.0;
+        if (uHasOrmh > 0.5) {
+          float dist = length(vTView);
+          float maxLayer = float(max(textureSize(uOrmh, 0).z - 1, 0));
+          float layer = clamp(floor(vLayer + 0.5), 0.0, maxLayer);
+          int li = clamp(int(layer), 0, 255);
+          float depthM = uDepths[li / 4][li % 4];
+          float distFade = 1.0 - smoothstep(uFadeStart, max(uFadeEnd, uFadeStart + 0.001), dist);
+          float dispPx = uProjScale <= 0.0
+            ? 2.0
+            : (max(depthM, 0.0) * uProjScale / (uIsOrtho != 0 ? 1.0 : max(dist, 0.001)));
+          float dispFade = smoothstep(0.5, 1.5, dispPx);
+          vec3 localPos = fract(vWPos);
+          vec3 edge = min(localPos, 1.0 - localPos);
+          edge = mix(edge, vec3(0.5), step(vec3(0.9999), abs(vWN)));
+          vec2 texSizeF = vec2(max(textureSize(uOrmh, 0).xy, ivec2(1)));
+          float edgeFade = smoothstep(1.0, 2.0, min(edge.x, min(edge.y, edge.z)) * texSizeF.x);
+          float fade = distFade * dispFade * edgeFade;
+          vec3 tv = vTView / max(dist, 0.0001);
+          float scale = depthM * smoothstep(0.10, 0.35, tv.z) * fade;
+          if (scale > 0.0) {
+            float safeVz = max(tv.z, 0.15);
+            vec2 travel = -tv.xy * (scale / safeVz);
+            float travelPx = length(travel * texSizeF);
+            if (travelPx >= 0.25) {
+              vec2 local = fract(vUv);
+              float h0 = textureLod(uOrmh, vec3(local, layer), 0.0).a;
+              if (h0 < 0.998) {
+                float footPx = max(length(dFdx(vUv)), length(dFdy(vUv))) * max(texSizeF.x, texSizeF.y);
+                int minSteps = footPx >= 1.25 ? 2 : 3;
+                float desired = footPx >= 1.0 ? travelPx / footPx : travelPx * ${stepScale};
+                int steps = clamp(int(ceil(desired)), minSteps, ${maxSteps});
+                float coarseStride = 2.0 / float(steps);
+                vec2 advance = travel * coarseStride;
+                float hi = 1.0;
+                float lo = 0.0;
+                float above = max(1.0 - h0, 0.00001);
+                float below = 0.0;
+                int coarseMax = (steps + 1) / 2;
+                for (int i = 1; i <= ${coarseMax}; ++i) {
+                  if (i > coarseMax) break;
+                  hi = min(1.0, float(i) * coarseStride);
+                  float h = textureLod(uOrmh, vec3(fract(local + advance * float(i)), layer), 0.0).a;
+                  below = hi - (1.0 - h);
+                  if (below >= 0.0) {
+                    lo = max(0.0, hi - coarseStride);
+                    break;
+                  }
+                  above = -below;
+                  lo = hi;
+                }
+                int refineSteps = (footPx >= 1.0 || travelPx < 2.5) ? 1 : ${maxRefine + 1};
+                for (int b = 0; b < ${maxRefine + 1}; ++b) {
+                  if (b >= refineSteps) break;
+                  float mid = 0.5 * (lo + hi);
+                  float md = mid - (1.0 - textureLod(uOrmh, vec3(fract(local + travel * mid), layer), 0.0).a);
+                  if (md >= 0.0) {
+                    hi = mid;
+                    below = md;
+                  } else {
+                    lo = mid;
+                    above = -md;
+                  }
+                }
+                float hit = clamp(mix(lo, hi, above / max(above + below, 0.00001)), 0.0, 1.0);
+                float raw = hit * scale / safeVz;
+                off = min(raw, min(scale * 4.0, 0.25));
+              }
+            }
+          }
+        }
+        float zNew = max(vViewZ, 0.001) + off;
+        float clipZ = vProjZ.x * (-zNew) + vProjZ.y;
+        float clipW = uIsOrtho != 0 ? 1.0 : zNew;
+        float ndcZ = clipZ / clipW;
+        gl_FragDepth = clamp(uRevDepth == 0 ? ndcZ * 0.5 + 0.5 : ndcZ, 0.0, 1.0);
+        outCol = vec4(0.0);
+      }
+    `,
+    colorWrite: false,
+    depthWrite: true,
+    depthTest: true,
+  });
+}
+
+function cloneVariantMaterial(
+  mat: THREE.Material,
+  cleanUd: Record<string, unknown>,
+  csm: PomCsmLike | null,
+  nearCompile: THREE.Material['onBeforeCompile'],
+  nearCacheKey: THREE.Material['customProgramCacheKey'],
+  cacheSuffix: string,
+  transform: (fragmentShader: string) => string,
+  onShader?: (shader: THREE.WebGLProgramParametersWithUniforms) => void,
+): THREE.Material {
+  const origUd = mat.userData;
+  let variant: THREE.Material;
+  mat.userData = {};
+  try {
+    variant = mat.clone();
+  } finally {
+    mat.userData = origUd;
+  }
+  variant.userData = { ...cleanUd, __ashfoxPomFarVariant: true };
+  if (mat.defines) variant.defines = { ...mat.defines };
+  variant.customProgramCacheKey = () => `${nearCacheKey.call(mat)}${cacheSuffix}`;
+  variant.onBeforeCompile = function (shader, renderer) {
+    const prevNearShader = csm?.shaders.get(mat);
+    nearCompile.call(mat, shader, renderer);
+    if (csm) {
+      if (prevNearShader !== undefined) csm.shaders.set(mat, prevNearShader);
+      else csm.shaders.delete(mat);
+      csm.shaders.set(variant, shader);
+    }
+    onShader?.(shader);
+    shader.fragmentShader = transform(shader.fragmentShader);
+  };
+  return variant;
+}
+
+function disposePomPair(pair: PomDepthPair): void {
+  pomPairByNear.delete(pair.nearMat);
+  pomPairByAny.delete(pair.nearMat);
+  pomPairByAny.delete(pair.midMat);
+  pomPairByAny.delete(pair.farMat);
+  const oldCsm = (pair.nearMat.userData as PomDepthUserData | undefined)?.__ashfoxCsm;
+  oldCsm?.shaders.delete(pair.midMat);
+  oldCsm?.shaders.delete(pair.farMat);
+  pair.midMat.dispose();
+  pair.farMat.dispose();
+  pair.depthOnlyMat?.dispose();
+  pair.depthOnlyMat = null;
+}
+
 function getOrCreatePomDepthPair(mat: THREE.Material): PomDepthPair | null {
   const existing = pomPairByAny.get(mat);
   if (existing) {
     if (existing.nearMat.onBeforeCompile === existing.nearCompile) return existing;
-    pomPairByAny.delete(existing.nearMat);
-    pomPairByAny.delete(existing.farMat);
-    pomPairByNear.delete(existing.nearMat);
-    const oldCsm = (existing.nearMat.userData as PomDepthUserData | undefined)?.__ashfoxCsm;
-    oldCsm?.shaders.delete(existing.farMat);
-    existing.farMat.dispose();
+    disposePomPair(existing);
   }
   const cached = pomPairByNear.get(mat);
   if (cached === null) return null;
@@ -150,48 +458,58 @@ function getOrCreatePomDepthPair(mat: THREE.Material): PomDepthPair | null {
   const origUd = mat.userData as Record<string, unknown>;
   const csm = (origUd as PomDepthUserData).__ashfoxCsm ?? null;
   const cleanUd = buildCleanUserData(origUd);
-  let farMat: THREE.Material;
-  mat.userData = {};
-  try {
-    farMat = mat.clone();
-  } finally {
-    mat.userData = origUd;
-  }
-  farMat.userData = { ...cleanUd, __ashfoxPomFarVariant: true };
-  if (mat.defines) farMat.defines = { ...mat.defines };
-
   const nearCompile = mat.onBeforeCompile;
   const nearCacheKey = mat.customProgramCacheKey;
-  farMat.customProgramCacheKey = () => `${nearCacheKey.call(mat)}|pomFar`;
-  farMat.onBeforeCompile = function (shader, renderer) {
-    const prevNearShader = csm?.shaders.get(mat);
-    nearCompile.call(mat, shader, renderer);
-    if (csm) {
-      if (prevNearShader !== undefined) csm.shaders.set(mat, prevNearShader);
-      else csm.shaders.delete(mat);
-      csm.shaders.set(farMat, shader);
+
+  let pairRef: PomDepthPair | null = null;
+  const captureOnce = (shader: THREE.WebGLProgramParametersWithUniforms): void => {
+    if (pairRef && !pairRef.captured.uAshfoxTerrainOrmhArr) {
+      capturePomUniformsFromShader(pairRef, shader);
     }
-    shader.fragmentShader = stripPomFragDepthForFar(shader.fragmentShader);
   };
-  const onNearDispose = (): void => {
-    mat.removeEventListener('dispose', onNearDispose);
-    pomPairByNear.delete(mat);
-    pomPairByAny.delete(mat);
-    pomPairByAny.delete(farMat);
-    csm?.shaders.delete(farMat);
-    farMat.dispose();
-  };
-  mat.addEventListener('dispose', onNearDispose);
+  const midMat = cloneVariantMaterial(
+    mat,
+    cleanUd,
+    csm,
+    nearCompile,
+    nearCacheKey,
+    '|pomMid',
+    stripPomDepthWriteOnly,
+    captureOnce,
+  );
+  const farMat = cloneVariantMaterial(
+    mat,
+    cleanUd,
+    csm,
+    nearCompile,
+    nearCacheKey,
+    '|pomFar',
+    stripPomFragDepthForFar,
+  );
 
   const pair: PomDepthPair = {
     nearMat: mat,
+    midMat,
     farMat,
+    midFarTuple: [midMat, farMat],
     nearFarTuple: [mat, farMat],
     nearCompile,
     maxReliefDepthM,
+    captured: { pomMaxSteps: 0, pomStepScale: 1, pomMaxRefine: 0, isAtlas: false },
+    depthOnlyMat: null,
+    depthOnlyTried: false,
   };
+  pairRef = pair;
+
+  const onNearDispose = (): void => {
+    mat.removeEventListener('dispose', onNearDispose);
+    disposePomPair(pair);
+  };
+  mat.addEventListener('dispose', onNearDispose);
+
   pomPairByNear.set(mat, pair);
   pomPairByAny.set(mat, pair);
+  pomPairByAny.set(midMat, pair);
   pomPairByAny.set(farMat, pair);
   return pair;
 }
@@ -215,12 +533,22 @@ function markCompiledSet(renderer: THREE.WebGLRenderer): WeakSet<THREE.Material>
   return set;
 }
 
-function syncFarMaterialDynamicProps(nearMat: THREE.Material, farMat: THREE.Material): void {
+function syncVariantDynamicProps(
+  nearMat: THREE.Material,
+  midMat: THREE.Material,
+  farMat: THREE.Material,
+): void {
   const src = nearMat as THREE.MeshStandardMaterial;
-  const dst = farMat as THREE.MeshStandardMaterial;
-  if (src.isMeshStandardMaterial && dst.isMeshStandardMaterial) {
-    dst.emissive.copy(src.emissive);
-    dst.emissiveIntensity = src.emissiveIntensity;
+  if (!src.isMeshStandardMaterial) return;
+  const mDst = midMat as THREE.MeshStandardMaterial;
+  if (mDst.isMeshStandardMaterial) {
+    mDst.emissive.copy(src.emissive);
+    mDst.emissiveIntensity = src.emissiveIntensity;
+  }
+  const fDst = farMat as THREE.MeshStandardMaterial;
+  if (fDst.isMeshStandardMaterial) {
+    fDst.emissive.copy(src.emissive);
+    fDst.emissiveIntensity = src.emissiveIntensity;
   }
 }
 
@@ -236,7 +564,37 @@ function addProbeMesh(group: THREE.Group, mesh: THREE.Mesh, mat: THREE.Material)
   group.add(probe);
 }
 
-function getOrBuildPomTiles(mesh: THREE.Mesh): PomTilePartition | null {
+function readVertexReliefDepthM(
+  vi: number,
+  depths: readonly number[],
+  layers: readonly PomLayerMeta[] | undefined,
+  atlasLayer: THREE.BufferAttribute | THREE.InterleavedBufferAttribute | undefined,
+  uv1: THREE.BufferAttribute | THREE.InterleavedBufferAttribute | undefined,
+  fallbackMax: number,
+): number {
+  let layerIdx = -1;
+  if (atlasLayer) {
+    const raw = Math.round(atlasLayer.getX(vi));
+    if (raw < 0) return 0;
+    layerIdx = raw;
+  } else if (uv1) {
+    layerIdx = Math.min(depths.length - 1, Math.max(0, Math.floor(uv1.getY(vi) * 255 + 0.5)));
+  } else {
+    return fallbackMax;
+  }
+  const primary = depths[layerIdx];
+  let maxD = typeof primary === 'number' && Number.isFinite(primary) && primary > 0 ? primary : 0;
+  const borderIdx = layers?.[layerIdx]?.borderLayer;
+  if (typeof borderIdx === 'number' && Number.isInteger(borderIdx) && borderIdx >= 0) {
+    const borderD = depths[borderIdx];
+    if (typeof borderD === 'number' && Number.isFinite(borderD) && borderD > maxD) {
+      maxD = borderD;
+    }
+  }
+  return maxD;
+}
+
+function getOrBuildPomTiles(mesh: THREE.Mesh, pair: PomDepthPair): PomTilePartition | null {
   if (mesh instanceof THREE.InstancedMesh) return null;
   const geo = mesh.geometry;
   if (!geo) return null;
@@ -292,7 +650,13 @@ function getOrBuildPomTiles(mesh: THREE.Mesh): PomTilePartition | null {
     return null;
   }
 
+  const ud = pair.nearMat.userData as PomDepthUserData | undefined;
+  const depths = ud?.ashfoxTerrainArray?.pomDepthM ?? [];
+  const layers = ud?.ashfoxTerrainArray?.layers;
+  const atlasLayer = geo.attributes.ashfoxAtlasLayer;
+  const uv1 = geo.attributes.uv1;
   const isU32 = srcArr instanceof Uint32Array;
+
   const tiles: PomTileEntry[] = [];
   for (const list of buckets.values()) {
     let minX = Infinity;
@@ -301,6 +665,7 @@ function getOrBuildPomTiles(mesh: THREE.Mesh): PomTilePartition | null {
     let maxX = -Infinity;
     let maxY = -Infinity;
     let maxZ = -Infinity;
+    let maxReliefDepthM = 0;
     const indices = isU32 ? new Uint32Array(list) : new Uint16Array(list);
     for (let i = 0; i < list.length; i += 1) {
       const vi = list[i]!;
@@ -313,44 +678,58 @@ function getOrBuildPomTiles(mesh: THREE.Mesh): PomTilePartition | null {
       if (vx > maxX) maxX = vx;
       if (vy > maxY) maxY = vy;
       if (vz > maxZ) maxZ = vz;
+      if (depths.length > 0) {
+        const d = readVertexReliefDepthM(vi, depths, layers, atlasLayer, uv1, pair.maxReliefDepthM);
+        if (d > maxReliefDepthM) maxReliefDepthM = d;
+      } else {
+        maxReliefDepthM = pair.maxReliefDepthM;
+      }
     }
-    tiles.push({ minX, minY, minZ, maxX, maxY, maxZ, indices });
+    tiles.push({ minX, minY, minZ, maxX, maxY, maxZ, maxReliefDepthM, indices });
   }
   const partition: PomTilePartition = {
     tiles,
-    nearFlags: new Uint8Array(tiles.length),
+    variantFlags: new Uint8Array(tiles.length),
+    nearCount: 0,
+    midCount: 0,
+    farCount: 0,
     hasPacked: false,
   };
   pomTilesByGeo.set(geo, partition);
   return partition;
 }
 
-function packPomTileGroups(mesh: THREE.Mesh, partition: PomTilePartition): number {
+function packPomTileGroups(mesh: THREE.Mesh, partition: PomTilePartition): void {
   const geo = mesh.geometry;
   const index = geo.index!;
   const dst = index.array as Uint16Array | Uint32Array;
-  let nearCount = 0;
+  let offset = 0;
   for (let i = 0; i < partition.tiles.length; i += 1) {
-    if (partition.nearFlags[i]) {
+    if (partition.variantFlags[i] === VARIANT_NEAR) {
       const src = partition.tiles[i]!.indices;
-      dst.set(src, nearCount);
-      nearCount += src.length;
+      dst.set(src, offset);
+      offset += src.length;
     }
   }
-  let farOffset = nearCount;
+  partition.nearCount = offset;
   for (let i = 0; i < partition.tiles.length; i += 1) {
-    if (!partition.nearFlags[i]) {
+    if (partition.variantFlags[i] === VARIANT_MID) {
       const src = partition.tiles[i]!.indices;
-      dst.set(src, farOffset);
-      farOffset += src.length;
+      dst.set(src, offset);
+      offset += src.length;
     }
   }
+  partition.midCount = offset - partition.nearCount;
+  for (let i = 0; i < partition.tiles.length; i += 1) {
+    if (partition.variantFlags[i] === VARIANT_FAR) {
+      const src = partition.tiles[i]!.indices;
+      dst.set(src, offset);
+      offset += src.length;
+    }
+  }
+  partition.farCount = offset - partition.nearCount - partition.midCount;
   index.needsUpdate = true;
-  geo.clearGroups();
-  if (nearCount > 0) geo.addGroup(0, nearCount, 0);
-  if (farOffset > nearCount) geo.addGroup(nearCount, farOffset - nearCount, 1);
   partition.hasPacked = true;
-  return nearCount;
 }
 
 function updateMeshPomTiles(
@@ -361,35 +740,33 @@ function updateMeshPomTiles(
   heightPx: number,
   proj11: number,
   isOrtho: boolean,
-): boolean {
-  let anyNear = false;
+): void {
   let changed = !partition.hasPacked;
+  const { start: fadeStart, end: fadeEnd } = readFadeUniformRange(pair);
   const tiles = partition.tiles;
-  const flags = partition.nearFlags;
+  const flags = partition.variantFlags;
   for (let i = 0; i < tiles.length; i += 1) {
     const tile = tiles[i]!;
     scratchTileBox.min.set(tile.minX, tile.minY, tile.minZ);
     scratchTileBox.max.set(tile.maxX, tile.maxY, tile.maxZ);
     scratchTileBox.applyMatrix4(mesh.matrixWorld);
     const dist = scratchTileBox.clampPoint(cameraPos, scratchPoint).distanceTo(cameraPos);
-    const useNear = shouldUseDepthWritePom(
+    const v = selectPomDepthVariant(
       dist,
-      pair.maxReliefDepthM,
+      tile.maxReliefDepthM,
       heightPx,
       proj11,
-      DEPTH_SURFACE_TUNING.pomDepthSwitchEndM,
+      fadeStart,
+      fadeEnd,
       isOrtho,
-    )
-      ? 1
-      : 0;
-    if (flags[i] !== useNear) {
-      flags[i] = useNear;
+    );
+    const code = v === 'near' ? VARIANT_NEAR : v === 'mid' ? VARIANT_MID : VARIANT_FAR;
+    if (flags[i] !== code) {
+      flags[i] = code;
       changed = true;
     }
-    if (useNear) anyNear = true;
   }
   if (changed) packPomTileGroups(mesh, partition);
-  return anyNear;
 }
 
 function ensurePairCompiled(
@@ -399,104 +776,128 @@ function ensurePairCompiled(
   mesh: THREE.Mesh,
   pair: PomDepthPair,
 ): void {
-  if (!compiled.has(pair.nearMat)) {
+  if (!compiled.has(pair.midMat)) {
     probeRef.group ??= new THREE.Group();
-    addProbeMesh(probeRef.group, mesh, pair.nearMat);
-    toMark.push(pair.nearMat);
+    addProbeMesh(probeRef.group, mesh, pair.midMat);
+    toMark.push(pair.midMat);
   }
   if (!compiled.has(pair.farMat)) {
     probeRef.group ??= new THREE.Group();
     addProbeMesh(probeRef.group, mesh, pair.farMat);
     toMark.push(pair.farMat);
   }
-}
-
-function resolveSingleMeshPomMaterial(
-  mesh: THREE.Mesh,
-  pair: PomDepthPair,
-  cameraPos: THREE.Vector3,
-  heightPx: number,
-  proj11: number,
-  isOrtho: boolean,
-): THREE.Material | [THREE.Material, THREE.Material] {
-  const dist = nearestMeshDistanceM(mesh, cameraPos);
-  const chunkNear = shouldUseDepthWritePom(
-    dist,
-    pair.maxReliefDepthM,
-    heightPx,
-    proj11,
-    DEPTH_SURFACE_TUNING.pomDepthSwitchEndM,
-    isOrtho,
-  );
-  if (!chunkNear) {
-    syncFarMaterialDynamicProps(pair.nearMat, pair.farMat);
-    return pair.farMat;
+  if (!compiled.has(pair.nearMat)) {
+    probeRef.group ??= new THREE.Group();
+    addProbeMesh(probeRef.group, mesh, pair.nearMat);
+    toMark.push(pair.nearMat);
   }
-  const tiles = getOrBuildPomTiles(mesh);
-  if (!tiles) return pair.nearMat;
-  const anyNear = updateMeshPomTiles(mesh, tiles, pair, cameraPos, heightPx, proj11, isOrtho);
-  syncFarMaterialDynamicProps(pair.nearMat, pair.farMat);
-  return anyNear ? pair.nearFarTuple : pair.farMat;
 }
 
 function selectScenePomDepthVariants(
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
   camera: THREE.Camera,
-): void {
-  if (isPrewarmingPomVariants) return;
-  const rt = renderer.getRenderTarget();
-  if (rt && 'textures' in rt && Array.isArray((rt as { textures?: unknown }).textures)) {
-    const textures = (rt as { textures: unknown[] }).textures;
-    if (textures.length > 1) return;
-  }
+): boolean {
+  if (isPrewarmingPomVariants) return false;
+  nearDrawsTmp.length = 0;
   renderer.getDrawingBufferSize(scratchRes);
   const heightPx = scratchRes.y;
   const proj11 = Math.abs(camera.projectionMatrix.elements[5] ?? 0);
   const isOrtho = camera instanceof THREE.OrthographicCamera;
+  const revDepth = renderer.capabilities.reversedDepthBuffer ? 1 : 0;
   setSharedPomProjScale(0.5 * heightPx * proj11);
 
   const compiled = markCompiledSet(renderer);
   const probeRef: { group: THREE.Group | null } = { group: null };
   const toMark: THREE.Material[] = [];
+  const depthProbeRef: { group: THREE.Group | null; mats: THREE.Material[] } = {
+    group: null,
+    mats: [],
+  };
 
   scene.traverse((obj) => {
-    if (!obj.visible || !(obj instanceof THREE.Mesh)) return;
+    if (!obj.visible || !(obj instanceof THREE.Mesh) || !obj.layers.test(camera.layers)) return;
     const raw = obj.material;
-    if (Array.isArray(raw)) {
-      if (raw.length === 2) {
-        const pair = pomPairByAny.get(raw[0]!);
-        if (pair && raw === pair.nearFarTuple) {
-          ensurePairCompiled(compiled, probeRef, toMark, obj, pair);
-          const next = resolveSingleMeshPomMaterial(
-            obj,
-            pair,
-            camera.position,
-            heightPx,
-            proj11,
-            isOrtho,
-          );
-          if (obj.material !== next) obj.material = next;
-          return;
-        }
-      }
-      return;
-    }
+    if (Array.isArray(raw)) return;
     const pair = getOrCreatePomDepthPair(raw);
     if (!pair) return;
     ensurePairCompiled(compiled, probeRef, toMark, obj, pair);
-    const next = resolveSingleMeshPomMaterial(
-      obj,
-      pair,
-      camera.position,
+    syncVariantDynamicProps(pair.nearMat, pair.midMat, pair.farMat);
+
+    const { start: fadeStart, end: fadeEnd } = readFadeUniformRange(pair);
+    const dist = nearestMeshDistanceM(obj, camera.position);
+    const chunkVariant = selectPomDepthVariant(
+      dist,
+      pair.maxReliefDepthM,
       heightPx,
       proj11,
+      fadeStart,
+      fadeEnd,
       isOrtho,
     );
-    if (Array.isArray(next)) {
+    if (chunkVariant === 'far') {
       pomRestores.push({ mesh: obj, mat: pair.nearMat });
+      obj.material = pair.farMat;
+      return;
     }
-    if (obj.material !== next) obj.material = next;
+    const tiles = getOrBuildPomTiles(obj, pair);
+    if (!tiles) {
+      const next =
+        chunkVariant === 'near' &&
+        shouldUseDepthWritePom(
+          dist,
+          evalEffectivePomReliefM(pair.maxReliefDepthM, dist, fadeStart, fadeEnd, isOrtho),
+          heightPx,
+          proj11,
+          fadeEnd,
+          isOrtho,
+        )
+          ? pair.nearMat
+          : pair.midMat;
+      if (next !== pair.nearMat) {
+        pomRestores.push({ mesh: obj, mat: pair.nearMat });
+        obj.material = next;
+      }
+      return;
+    }
+
+    updateMeshPomTiles(obj, tiles, pair, camera.position, heightPx, proj11, isOrtho);
+    if (tiles.nearCount === 0) {
+      pomRestores.push({ mesh: obj, mat: pair.nearMat });
+      if (tiles.midCount > 0 && tiles.farCount > 0) {
+        const geo = obj.geometry;
+        geo.clearGroups();
+        geo.addGroup(0, tiles.midCount, 0);
+        geo.addGroup(tiles.midCount, tiles.farCount, 1);
+        groupRestores.push(geo);
+        obj.material = pair.midFarTuple;
+      } else {
+        obj.material = tiles.midCount > 0 ? pair.midMat : pair.farMat;
+      }
+      return;
+    }
+
+    if (pair.depthOnlyMat && !compiled.has(pair.depthOnlyMat)) {
+      depthProbeRef.group ??= new THREE.Group();
+      addProbeMesh(depthProbeRef.group, obj, pair.depthOnlyMat);
+      depthProbeRef.mats.push(pair.depthOnlyMat);
+    }
+    if (pair.depthOnlyMat) {
+      pair.depthOnlyMat.uniforms.uIsOrtho!.value = isOrtho ? 1 : 0;
+      pair.depthOnlyMat.uniforms.uRevDepth!.value = revDepth;
+      nearDrawsTmp.push({ mesh: obj, pair, partition: tiles });
+    } else {
+      // Fallback when depthOnlyMat is unavailable (e.g., atlas POM).
+      const geo = obj.geometry;
+      geo.clearGroups();
+      geo.addGroup(0, tiles.nearCount, 0);
+      if (tiles.midCount + tiles.farCount > 0) {
+        geo.addGroup(tiles.nearCount, tiles.midCount + tiles.farCount, 1);
+      }
+      groupRestores.push(geo);
+      pomRestores.push({ mesh: obj, mat: pair.nearMat });
+      obj.material = pair.nearFarTuple;
+    }
   });
 
   if (probeRef.group) {
@@ -508,26 +909,180 @@ function selectScenePomDepthVariants(
       isPrewarmingPomVariants = false;
     }
   }
+
+  // Create and pre-warm depthOnlyMat once midMat compilation populated captured uniforms.
+  for (let i = 0; i < nearDrawsTmp.length; i += 1) {
+    const draw = nearDrawsTmp[i]!;
+    if (!draw.pair.depthOnlyTried) {
+      draw.pair.depthOnlyTried = true;
+      draw.pair.depthOnlyMat = buildDepthOnlyPomMaterial(draw.pair);
+      if (draw.pair.depthOnlyMat) {
+        depthProbeRef.group ??= new THREE.Group();
+        addProbeMesh(depthProbeRef.group, draw.mesh, draw.pair.depthOnlyMat);
+        depthProbeRef.mats.push(draw.pair.depthOnlyMat);
+      }
+    }
+  }
+  scene.traverse((obj) => {
+    if (!obj.visible || !(obj instanceof THREE.Mesh)) return;
+    const raw = obj.material;
+    const mat = Array.isArray(raw) ? raw[0] : raw;
+    if (!mat) return;
+    const pair = pomPairByAny.get(mat);
+    if (!pair || pair.depthOnlyTried || !pair.captured.uAshfoxTerrainOrmhArr) return;
+    pair.depthOnlyTried = true;
+    pair.depthOnlyMat = buildDepthOnlyPomMaterial(pair);
+    if (pair.depthOnlyMat) {
+      depthProbeRef.group ??= new THREE.Group();
+      addProbeMesh(depthProbeRef.group, obj, pair.depthOnlyMat);
+      depthProbeRef.mats.push(pair.depthOnlyMat);
+    }
+  });
+
+  if (depthProbeRef.group) {
+    isPrewarmingPomVariants = true;
+    try {
+      renderer.compile(depthProbeRef.group, camera, depthOnlyScene);
+      for (let i = 0; i < depthProbeRef.mats.length; i += 1) compiled.add(depthProbeRef.mats[i]!);
+    } finally {
+      isPrewarmingPomVariants = false;
+    }
+  }
+
+  return nearDrawsTmp.length > 0;
 }
 
-function restorePomSingleMaterials(): void {
+function restorePomState(): void {
+  for (let i = 0; i < hiddenMeshesTmp.length; i += 1) {
+    hiddenMeshesTmp[i]!.visible = true;
+  }
+  hiddenMeshesTmp.length = 0;
   for (let i = 0; i < pomRestores.length; i += 1) {
     const entry = pomRestores[i]!;
     entry.mesh.material = entry.mat;
   }
   pomRestores.length = 0;
+  for (let i = 0; i < groupRestores.length; i += 1) {
+    groupRestores[i]!.clearGroups();
+  }
+  groupRestores.length = 0;
+  for (let i = 0; i < drawRangeRestores.length; i += 1) {
+    const dr = drawRangeRestores[i]!;
+    dr.geo.setDrawRange(dr.start, dr.count);
+  }
+  drawRangeRestores.length = 0;
+  nearDrawsTmp.length = 0;
+  nearSetTmp.clear();
+  nearAncestorsTmp.clear();
+  depthOnlyScene.clear();
 }
 
-/** Installs the per-draw near/far POM depth variant selector on a scene once. */
-function ensureScenePomDepthSelector(scene: THREE.Scene): void {
-  if (pomSceneHooks.has(scene)) return;
-  const original = scene.onBeforeRender;
-  const hook: THREE.Scene['onBeforeRender'] = function (this: THREE.Scene, ...args) {
-    original.apply(this, args);
-    selectScenePomDepthVariants(args[0], args[1], args[2]);
-  };
-  scene.onBeforeRender = hook;
-  pomSceneHooks.set(scene, { original, hook });
+function renderDecoupledNearScene(
+  renderer: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+  camera: THREE.Camera,
+  shadowAutoUpdate: boolean,
+  shadowNeedsUpdate: boolean,
+): void {
+  nearSetTmp.clear();
+  nearAncestorsTmp.clear();
+  for (let i = 0; i < nearDrawsTmp.length; i += 1) {
+    const m = nearDrawsTmp[i]!.mesh;
+    nearSetTmp.add(m);
+    for (let cur = m.parent; cur; cur = cur.parent) nearAncestorsTmp.add(cur);
+  }
+
+  // Pass 1: shade ONLY near tiles with midMat (zero gl_FragDepth -> early-Z/HSR ON).
+  scene.traverse((obj) => {
+    if (!obj.visible || obj instanceof THREE.Light) return;
+    if (
+      (obj instanceof THREE.Mesh ||
+        obj instanceof THREE.Line ||
+        obj instanceof THREE.Points ||
+        obj instanceof THREE.Sprite) &&
+      !nearSetTmp.has(obj) &&
+      !nearAncestorsTmp.has(obj)
+    ) {
+      hiddenMeshesTmp.push(obj);
+      obj.visible = false;
+    }
+  });
+  for (let i = 0; i < nearDrawsTmp.length; i += 1) {
+    const d = nearDrawsTmp[i]!;
+    const geo = d.mesh.geometry;
+    drawRangeRestores.push({ geo, start: geo.drawRange.start, count: geo.drawRange.count });
+    geo.clearGroups();
+    geo.setDrawRange(0, d.partition.nearCount);
+    groupRestores.push(geo);
+    pomRestores.push({ mesh: d.mesh, mat: d.pair.nearMat });
+    d.mesh.material = d.pair.midMat;
+  }
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = false;
+  renderer.clear(true, true, false);
+  renderer.render(scene, camera);
+
+  // Pass 2: clear depth only and write exact displaced POM depth via tiny depthOnlyMat.
+  const prevBg = scene.background;
+  const prevAutoClear = renderer.autoClear;
+  scene.background = null;
+  renderer.autoClear = false;
+  depthOnlyScene.clear();
+  for (let i = 0; i < nearDrawsTmp.length; i += 1) {
+    const d = nearDrawsTmp[i]!;
+    let proxy = depthProxyPool[i];
+    if (!proxy) {
+      proxy = new THREE.Mesh(d.mesh.geometry, d.pair.depthOnlyMat!);
+      proxy.matrixAutoUpdate = false;
+      proxy.frustumCulled = false;
+      depthProxyPool.push(proxy);
+    } else {
+      proxy.geometry = d.mesh.geometry;
+      proxy.material = d.pair.depthOnlyMat!;
+    }
+    proxy.matrixWorld.copy(d.mesh.matrixWorld);
+    proxy.matrix.copy(d.mesh.matrixWorld);
+    depthOnlyScene.add(proxy);
+  }
+  renderer.clear(false, true, false);
+  renderer.render(depthOnlyScene, camera);
+
+  // Pass 3: render remaining opaque scene (mid/far terrain + buildings/props/flora) against displaced depth.
+  for (let i = 0; i < hiddenMeshesTmp.length; i += 1) {
+    hiddenMeshesTmp[i]!.visible = true;
+  }
+  hiddenMeshesTmp.length = 0;
+  for (let i = 0; i < nearDrawsTmp.length; i += 1) {
+    const d = nearDrawsTmp[i]!;
+    const { nearCount, midCount, farCount } = d.partition;
+    if (midCount + farCount === 0) {
+      hiddenMeshesTmp.push(d.mesh);
+      d.mesh.visible = false;
+      continue;
+    }
+    const geo = d.mesh.geometry;
+    geo.clearGroups();
+    if (midCount > 0 && farCount > 0) {
+      geo.setDrawRange(0, Infinity);
+      geo.addGroup(nearCount, midCount, 0);
+      geo.addGroup(nearCount + midCount, farCount, 1);
+      d.mesh.material = d.pair.midFarTuple;
+    } else if (midCount > 0) {
+      geo.setDrawRange(nearCount, midCount);
+      d.mesh.material = d.pair.midMat;
+    } else {
+      geo.setDrawRange(nearCount, farCount);
+      d.mesh.material = d.pair.farMat;
+    }
+  }
+  try {
+    renderer.shadowMap.autoUpdate = shadowAutoUpdate;
+    renderer.shadowMap.needsUpdate = shadowNeedsUpdate;
+    renderer.render(scene, camera);
+  } finally {
+    renderer.autoClear = prevAutoClear;
+    scene.background = prevBg;
+  }
 }
 
 export class ThreeWaterSnapshotPool {
@@ -607,7 +1162,6 @@ export class ThreeWaterSnapshotPool {
     waterMeshes: readonly THREE.Object3D[],
   ): void {
     if (this.disposed) return;
-    ensureScenePomDepthSelector(scene);
     renderer.getDrawingBufferSize(this.resTmp);
     this.ensureSize(this.resTmp.x, this.resTmp.y);
     const target = this.target;
@@ -623,15 +1177,30 @@ export class ThreeWaterSnapshotPool {
     const prevTarget = renderer.getRenderTarget();
     const prevToneMapping = renderer.toneMapping;
     const prevExposure = renderer.toneMappingExposure;
+    const prevShadowAutoUpdate = renderer.shadowMap.autoUpdate;
+    const prevShadowNeedsUpdate = renderer.shadowMap.needsUpdate;
     try {
       renderer.toneMapping = THREE.NoToneMapping;
       renderer.toneMappingExposure = 1;
       renderer.setRenderTarget(target);
-      renderer.clear(true, true, false);
-      renderer.render(scene, camera);
+      const hasNearSplit = selectScenePomDepthVariants(renderer, scene, camera);
+      if (hasNearSplit && this.captures > 0) {
+        renderDecoupledNearScene(
+          renderer,
+          scene,
+          camera,
+          prevShadowAutoUpdate,
+          prevShadowNeedsUpdate,
+        );
+      } else {
+        renderer.clear(true, true, false);
+        renderer.render(scene, camera);
+      }
       this.captures += 1;
     } finally {
-      restorePomSingleMaterials();
+      restorePomState();
+      renderer.shadowMap.autoUpdate = prevShadowAutoUpdate;
+      renderer.shadowMap.needsUpdate = prevShadowNeedsUpdate;
       renderer.toneMapping = prevToneMapping;
       renderer.toneMappingExposure = prevExposure;
       renderer.setRenderTarget(prevTarget);

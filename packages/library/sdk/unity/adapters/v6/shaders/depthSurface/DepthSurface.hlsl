@@ -49,4 +49,20 @@ bool ashfoxDsPomUseDepthWrite(float nearestDistM, float maxReliefDepthM, float v
     return dispPx > 0.5;
 }
 
+float ashfoxDsPomEffectiveReliefM(float tileMaxReliefM, float nearestDistM, float fadeStartM, float fadeEndM, int isOrtho)
+{
+    if (tileMaxReliefM <= 0.0 || fadeEndM <= 0.0) return 0.0;
+    if (isOrtho != 0) return tileMaxReliefM;
+    float distFade = 1.0 - smoothstep(fadeStartM, max(fadeEndM, fadeStartM + 0.001), nearestDistM);
+    return tileMaxReliefM * distFade;
+}
+
+// 0 = near (POM + self-shadow + SV_Depth), 1 = mid (POM + self-shadow, early-Z), 2 = far (early-Z, no POM).
+int ashfoxDsPomVariant(float nearestDistM, float tileMaxReliefM, float viewportHeightPx, float proj11, float fadeStartM, float fadeEndM, int isOrtho)
+{
+    if (fadeEndM <= 0.0 || (isOrtho == 0 && nearestDistM >= fadeEndM)) return 2;
+    float eff = ashfoxDsPomEffectiveReliefM(tileMaxReliefM, nearestDistM, fadeStartM, fadeEndM, isOrtho);
+    return ashfoxDsPomUseDepthWrite(nearestDistM, eff, viewportHeightPx, proj11, fadeEndM, isOrtho) ? 0 : 1;
+}
+
 #endif

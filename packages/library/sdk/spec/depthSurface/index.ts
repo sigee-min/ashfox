@@ -287,6 +287,68 @@ export function shouldUseDepthWritePom(
   return dispPx > DEPTH_SURFACE_TUNING.pomDepthSwitchMinPx;
 }
 
+export type PomDepthVariant = 'near' | 'mid' | 'far';
+
+/**
+ * Returns the distance-attenuated relief upper bound in metres matching `ashfoxPomDistanceFade`.
+ */
+export function evalEffectivePomReliefM(
+  tileMaxReliefDepthM: number,
+  nearestDistM: number,
+  fadeStartM: number = DEPTH_SURFACE_TUNING.pomDepthSwitchStartM,
+  fadeEndM: number = DEPTH_SURFACE_TUNING.pomDepthSwitchEndM,
+  isOrtho = false,
+): number {
+  if (!dsIsFiniteNum(tileMaxReliefDepthM) || tileMaxReliefDepthM <= 0) return 0;
+  if (!dsIsFiniteNum(nearestDistM) || !dsIsFiniteNum(fadeEndM) || fadeEndM <= 0) return 0;
+  if (isOrtho) return tileMaxReliefDepthM;
+  const distFade =
+    1 - dsSmoothstep(fadeStartM, Math.max(fadeEndM, fadeStartM + 0.001), nearestDistM);
+  return tileMaxReliefDepthM * distFade;
+}
+
+/**
+ * Canonical 3-variant per-tile selection rule shared by Three.js, Godot 4, and Unity 6:
+ * - 'near': POM + self-shadow + depth write (effective relief projects > 0.5 px)
+ * - 'mid':  POM + self-shadow, zero depth write (early-Z/HSR enabled)
+ * - 'far':  no POM, no self-shadow, zero depth write (beyond fadeEndM)
+ */
+export function selectPomDepthVariant(
+  nearestDistM: number,
+  tileMaxReliefDepthM: number,
+  viewportHeightPx: number,
+  proj11: number,
+  fadeStartM: number = DEPTH_SURFACE_TUNING.pomDepthSwitchStartM,
+  fadeEndM: number = DEPTH_SURFACE_TUNING.pomDepthSwitchEndM,
+  isOrtho = false,
+): PomDepthVariant {
+  if (
+    !dsIsFiniteNum(nearestDistM) ||
+    !dsIsFiniteNum(fadeEndM) ||
+    fadeEndM <= 0 ||
+    (!isOrtho && nearestDistM >= fadeEndM)
+  ) {
+    return 'far';
+  }
+  const effectiveReliefM = evalEffectivePomReliefM(
+    tileMaxReliefDepthM,
+    nearestDistM,
+    fadeStartM,
+    fadeEndM,
+    isOrtho,
+  );
+  return shouldUseDepthWritePom(
+    nearestDistM,
+    effectiveReliefM,
+    viewportHeightPx,
+    proj11,
+    fadeEndM,
+    isOrtho,
+  )
+    ? 'near'
+    : 'mid';
+}
+
 /**
  * Continuous displacement attenuation across on-screen relief [0.5, 1.5] px
  * matching `ashfoxPomDispFade` so near and far variants meet with zero seam.

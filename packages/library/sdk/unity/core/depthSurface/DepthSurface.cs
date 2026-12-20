@@ -21,6 +21,7 @@ namespace Ashfox.Sdk.DepthSurface
         public const float PomDepthSwitchStartM = 5.0f;
         public const float PomDepthSwitchEndM = 10.0f;
         public const string PomDepthWriteKeyword = "ASHFOX_POM_DEPTH_WRITE";
+        public const string PomMidKeyword = "ASHFOX_POM_MID";
 
         private static readonly int HasExternalSsrId = UnityEngine.Shader.PropertyToID("_HasExternalSsr");
         private static readonly int SsrColorMapId = UnityEngine.Shader.PropertyToID("_SsrColorMap");
@@ -62,6 +63,101 @@ namespace Ashfox.Sdk.DepthSurface
             float projScalePx = 0.5f * viewportHeightPx * UnityEngine.Mathf.Abs(proj11);
             float dispPx = isOrtho ? maxReliefDepthM * projScalePx : (maxReliefDepthM * projScalePx) / d;
             return dispPx > PomDepthSwitchMinPx;
+        }
+
+        public static float EvalEffectivePomReliefM(
+            float tileMaxReliefDepthM,
+            float nearestDistM,
+            float fadeStartM = PomDepthSwitchStartM,
+            float fadeEndM = PomDepthSwitchEndM,
+            bool isOrtho = false
+        )
+        {
+            if (tileMaxReliefDepthM <= 0f || fadeEndM <= 0f) return 0f;
+            if (isOrtho) return tileMaxReliefDepthM;
+            float denom = fadeEndM - fadeStartM > 0.001f ? fadeEndM - fadeStartM : 0.001f;
+            float t = UnityEngine.Mathf.Clamp01((nearestDistM - fadeStartM) / denom);
+            float distFade = 1f - t * t * (3f - 2f * t);
+            return tileMaxReliefDepthM * distFade;
+        }
+
+        public static float ComputeTileMaxReliefDepth(
+            float[] layerDepthsM,
+            int[] referencedLayers,
+            int[] borderLayers = null
+        )
+        {
+            if (layerDepthsM == null || referencedLayers == null) return 0f;
+            float maxD = 0f;
+            for (int i = 0; i < referencedLayers.Length; i++)
+            {
+                int l = referencedLayers[i];
+                if (l >= 0 && l < layerDepthsM.Length && layerDepthsM[l] > maxD)
+                    maxD = layerDepthsM[l];
+                if (borderLayers != null && l >= 0 && l < borderLayers.Length)
+                {
+                    int b = borderLayers[l];
+                    if (b >= 0 && b < layerDepthsM.Length && layerDepthsM[b] > maxD)
+                        maxD = layerDepthsM[b];
+                }
+            }
+            return maxD;
+        }
+
+        /// <summary>Returns 0 (near: POM + shadow + SV_Depth), 1 (mid: POM + shadow, early-Z), or 2 (far).</summary>
+        public static int SelectPomDepthVariant(
+            float nearestDistM,
+            float tileMaxReliefDepthM,
+            float viewportHeightPx,
+            float proj11,
+            float fadeStartM = PomDepthSwitchStartM,
+            float fadeEndM = PomDepthSwitchEndM,
+            bool isOrtho = false
+        )
+        {
+            if (fadeEndM <= 0f || (!isOrtho && nearestDistM >= fadeEndM)) return 2;
+            float eff = EvalEffectivePomReliefM(tileMaxReliefDepthM, nearestDistM, fadeStartM, fadeEndM, isOrtho);
+            return ShouldUseDepthWritePom(nearestDistM, eff, viewportHeightPx, proj11, fadeEndM, isOrtho) ? 0 : 1;
+        }
+
+        public static int SelectTerrainVariant(
+            UnityEngine.Renderer renderer,
+            UnityEngine.Material nearMat,
+            UnityEngine.Material midMat,
+            UnityEngine.Material farMat,
+            UnityEngine.Camera camera,
+            float tileMaxReliefDepthM,
+            float fadeStartM = PomDepthSwitchStartM,
+            float fadeEndM = PomDepthSwitchEndM
+        )
+        {
+            if (renderer == null || camera == null) return 2;
+            float heightPx = camera.pixelHeight;
+            float proj11 = UnityEngine.Mathf.Abs(camera.projectionMatrix.m11);
+            bool isOrtho = camera.orthographic;
+            float projScalePx = 0.5f * heightPx * proj11;
+            if (nearMat != null)
+            {
+                nearMat.EnableKeyword(PomDepthWriteKeyword);
+                nearMat.DisableKeyword(PomMidKeyword);
+                nearMat.SetFloat(PomProjScalePxId, projScalePx);
+            }
+            if (midMat != null)
+            {
+                midMat.DisableKeyword(PomDepthWriteKeyword);
+                midMat.EnableKeyword(PomMidKeyword);
+                midMat.SetFloat(PomProjScalePxId, projScalePx);
+            }
+            if (farMat != null)
+            {
+                farMat.DisableKeyword(PomDepthWriteKeyword);
+                farMat.DisableKeyword(PomMidKeyword);
+            }
+            float dist = UnityEngine.Mathf.Sqrt(renderer.bounds.SqrDistance(camera.transform.position));
+            int variant = SelectPomDepthVariant(dist, tileMaxReliefDepthM, heightPx, proj11, fadeStartM, fadeEndM, isOrtho);
+            UnityEngine.Material next = variant == 0 ? nearMat : (variant == 1 ? midMat : farMat);
+            if (next != null && renderer.sharedMaterial != next) renderer.sharedMaterial = next;
+            return variant;
         }
 
         public static bool SelectTerrainMaterial(

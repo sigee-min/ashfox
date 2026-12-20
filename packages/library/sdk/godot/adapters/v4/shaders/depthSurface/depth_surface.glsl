@@ -39,3 +39,17 @@ bool ashfox_ds_pom_use_depth_write(float nearest_dist_m, float max_relief_depth_
 	float disp_px = is_ortho != 0 ? max_relief_depth_m * proj_scale_px : (max_relief_depth_m * proj_scale_px) / d;
 	return disp_px > 0.5;
 }
+
+float ashfox_ds_pom_effective_relief_m(float tile_max_relief_m, float nearest_dist_m, float fade_start_m, float fade_end_m, int is_ortho) {
+	if (tile_max_relief_m <= 0.0 || fade_end_m <= 0.0) return 0.0;
+	if (is_ortho != 0) return tile_max_relief_m;
+	float dist_fade = 1.0 - smoothstep(fade_start_m, max(fade_end_m, fade_start_m + 0.001), nearest_dist_m);
+	return tile_max_relief_m * dist_fade;
+}
+
+// 0 = near (POM + self-shadow + DEPTH), 1 = mid (POM + self-shadow, early-Z), 2 = far (early-Z, no POM).
+int ashfox_ds_pom_variant(float nearest_dist_m, float tile_max_relief_m, float viewport_h_px, float proj11, float fade_start_m, float fade_end_m, int is_ortho) {
+	if (fade_end_m <= 0.0 || (is_ortho == 0 && nearest_dist_m >= fade_end_m)) return 2;
+	float eff = ashfox_ds_pom_effective_relief_m(tile_max_relief_m, nearest_dist_m, fade_start_m, fade_end_m, is_ortho);
+	return ashfox_ds_pom_use_depth_write(nearest_dist_m, eff, viewport_h_px, proj11, fade_end_m, is_ortho) ? 0 : 1;
+}
