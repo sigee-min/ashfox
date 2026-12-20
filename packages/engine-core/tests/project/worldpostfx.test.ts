@@ -27,7 +27,8 @@ import { registerTest } from '../support/pending';
 const BROWSER_SKY = `
 import * as THREE from 'three';
 import { renderSky, skyModes } from './skypixels';
-import { AshfoxPostGraph } from '../../../library/sdk/three/adapters/v185';
+import { AshfoxPostGraph, withRenderState } from '../../../library/sdk/three/adapters/v185';
+import { PostGbufferPass } from '../../../library/sdk/three/core/postGbuffer';
 import {
   createPhase2FrameController,
   type Phase2VoxelGiBrick,
@@ -306,7 +307,36 @@ export async function run() {
     const f0Px = rt === vgCube ? (origSet(vgCube, 0, 0), mRead(0, 0)) : [];
     vgRes.push([st, err, restores, vgPass.getTextures().shR !== prevTex, drawPx, f0Px]);
   }
+  const gbRt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }), gbFb = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); gbFb.needsUpdate = true;
+  const gbPass = new PostGbufferPass(renderer, 'uniform mat4 uPrevModelMatrix; void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', 'layout(location=0) out vec4 o; void main(){o=vec4(1.);}', gbFb, new THREE.Matrix4(), new THREE.Matrix4());
+  const gbBg = new THREE.Color(0x112233), gbMat = new THREE.MeshStandardMaterial(), gbGeo = new THREE.PlaneGeometry(4, 4);
+  const gbA = new THREE.Mesh(gbGeo, gbMat), gbB = new THREE.Mesh(gbGeo, gbMat), gbSc = new THREE.Scene(); gbSc.background = gbBg; gbSc.add(gbA, gbB);
+  const gbSnap = () => [renderer.getRenderTarget(), renderer.getActiveCubeFace(), renderer.getActiveMipmapLevel(), renderer.autoClear, renderer.toneMapping, renderer.toneMappingExposure, gbSc.background === gbBg, gbA.material === gbMat && gbB.material === gbMat];
+  renderer.setRenderTarget(vgCube, 3, 1); renderer.autoClear = false; renderer.toneMapping = 0; renderer.toneMappingExposure = 0;
+  let rsErr = '', rsRet = -1, rsInner: unknown[] = [];
+  try {
+    withRenderState(renderer, () => {
+      renderer.setRenderTarget(null, 0, 0); renderer.autoClear = true; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 2; gbSc.background = null;
+      rsRet = withRenderState(renderer, () => { renderer.setRenderTarget(gbRt); renderer.autoClear = false; return 0; }, gbSc);
+      rsInner = [renderer.getRenderTarget(), renderer.getActiveCubeFace(), renderer.getActiveMipmapLevel(), renderer.autoClear, renderer.toneMapping, renderer.toneMappingExposure, gbSc.background];
+      throw new Error('rs');
+    }, gbSc);
+  } catch (e) { rsErr = (e as Error).message; }
+  const rsOut = gbSnap();
+  const gbRes: unknown[] = [];
+  for (const mode of ['ok', 'throw'] as const) {
+    renderer.setRenderTarget(vgCube, 0, 0); renderer.setClearColor(0xff0000, 1); renderer.clear();
+    renderer.setRenderTarget(vgCube, 3, 1); renderer.setClearColor(0x0000ff, 1); renderer.clear();
+    renderer.autoClear = false; renderer.toneMapping = 0; renderer.toneMappingExposure = 0;
+    let err = '';
+    renderer.render = (sc, cm) => { if (mode === 'throw' && sc === gbSc) throw new Error('gb fail'); return origRender(sc, cm); };
+    try { gbPass.render(gbRt, gbSc, cam, 0, 0, 0, 0, 0, 0, mode === 'ok'); } catch (e) { err = (e as Error).message; } finally { renderer.render = origRender; }
+    const st = gbSnap(); origRender(vgProbe, cam); const act = mRead(0, 0); renderer.setRenderTarget(vgCube, 0, 0);
+    gbRes.push([st[0] === vgCube, ...st.slice(1), err, act, mRead(0, 0)]);
+  }
+  gbRt.dispose(); gbFb.dispose(); gbGeo.dispose(); gbMat.dispose();
   renderer.setRenderTarget(null, 0, 0); renderer.setClearColor(vgClear, vgAlpha);
+  renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1;
   vgPass.dispose(); vgCube.dispose(); vgMesh.geometry.dispose(); (vgMesh.material as THREE.Material).dispose();
   const velOpts = { taa: false, passes: { gtao: false, ssr: true, bloom: false, agx: false }, debugView: 'velocity' as const };
   const runVel = (shared: boolean) => {
@@ -346,7 +376,7 @@ export async function run() {
     dsBindCalls,
     dsUnbindCalls,
   ];
-  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, cont, cThrow, cReuse, giRes, vgRes, velRes };
+  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, cont, cThrow, cReuse, giRes, vgRes, rsRes: { rsErr, rsRet, rsInner: [...rsInner.slice(0, 6), rsInner[6] === null], rsOut: [rsOut[0] === vgCube, ...rsOut.slice(1)] }, gbRes, velRes };
 }
 `;
 
@@ -403,6 +433,8 @@ const runSkyWebgl = async (): Promise<void> => {
       giLate: [number, string | undefined];
     };
     vgRes: [boolean[], string, number, boolean, number[], number[]][];
+    rsRes: { rsErr: string; rsRet: number; rsInner: unknown[]; rsOut: unknown[] };
+    gbRes: unknown[][];
     velRes: { frames: number[][][]; ok: (boolean | number)[] }[];
   }>(BROWSER_SKY, undefined, path.resolve(__dirname, '../support'));
   assert.equal(r.glErr, 0, 'zero WebGL2 errors during direct sky + post camera optics');
@@ -529,6 +561,22 @@ const runSkyWebgl = async (): Promise<void> => {
       [[true, true, true, true], '', 1, false, [0, 255, 0, 255], []],
     ],
     'voxelGi propagate restores target, face, mip, autoClear across ok/seed/ch/default',
+  );
+  assert.deepEqual(
+    [r.rsRes, r.gbRes],
+    [
+      {
+        rsErr: 'rs',
+        rsRet: 0,
+        rsInner: [null, 0, 0, true, 4, 2, true],
+        rsOut: [true, 3, 1, false, 0, 0, true, true],
+      },
+      [
+        [true, 3, 1, false, 0, 0, true, true, '', [0, 255, 0, 255], [255, 0, 0, 255]],
+        [true, 3, 1, false, 0, 0, true, true, 'gb fail', [0, 255, 0, 255], [255, 0, 0, 255]],
+      ],
+    ],
+    'withRenderState nested/zero/null/throw & PostGbufferPass face/mip/shared-material restore',
   );
   const [vS, vE] = r.velRes;
   const zero = [0, 0, 0, 255];
