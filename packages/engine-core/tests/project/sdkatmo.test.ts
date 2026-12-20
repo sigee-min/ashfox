@@ -53,7 +53,7 @@ world atmo_probe {
         chunks: [],
         worldState: { ...compiled.manifest.worldState, defaultStage: 'noon', timeStages: [NOON, GOLDEN, NIGHT], weatherPresets: [] },
       };
-      const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
+      const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: false, preserveDrawingBuffer: true });
       renderer.setSize(32, 32, false);
       const gl = renderer.getContext();
       const readFrame = (scene: THREE.Scene, cam: THREE.Camera) => {
@@ -82,13 +82,34 @@ world atmo_probe {
           });
           ok(terrainMat, 'compiled chunk has terrain MeshStandardMaterial');
           const origBg = new THREE.Color('#123456'), origFog = new THREE.Fog('#abcdef', 1, 50), origEnv = new THREE.Texture();
+          const origExp = renderer.toneMappingExposure;
           Object.assign(scene, { background: origBg, fog: origFog, environment: origEnv, environmentIntensity: 0.75 });
           const cam = new THREE.PerspectiveCamera(46, 1, 0.25, 4000);
           cam.position.set(0, 18, 36); cam.lookAt(0, 14, 0);
+          const emptyScene = new THREE.Scene();
+          const gotClear = new THREE.Color();
+          const assertClear = (label: string, color: THREE.Color, alpha: number, wantPx: Uint8Array) => {
+            renderer.getClearColor(gotClear);
+            ok(Math.abs(gotClear.r - color.r) < 1e-6 && Math.abs(gotClear.g - color.g) < 1e-6 && Math.abs(gotClear.b - color.b) < 1e-6, label + ' clearColor #' + gotClear.getHexString() + ' != #' + color.getHexString());
+            ok(Math.abs(renderer.getClearAlpha() - alpha) < 1e-6, label + ' clearAlpha ' + renderer.getClearAlpha() + ' != ' + alpha);
+            ok(samePixels(readFrame(emptyScene, cam).px, wantPx), label + ' empty transparent clear pixels');
+          };
+          const clearA = new THREE.Color('#2a7f9c'), alphaA = 0.25;
+          const clearB = new THREE.Color('#c43d2a'), alphaB = 0.4;
+          const clearC = new THREE.Color('#4b2e83'), alphaC = 0.15;
+          renderer.setClearColor(clearA, alphaA);
+          const clearAPx = readFrame(emptyScene, cam).px;
+          renderer.setClearColor(clearB, alphaB);
+          const clearBPx = readFrame(emptyScene, cam).px;
+          renderer.setClearColor(clearC, alphaC);
+          const clearCPx = readFrame(emptyScene, cam).px;
+          renderer.setClearColor(clearA, alphaA);
           renderer.shadowMap.enabled = true;
           const atmo = createAshfoxWorldAtmosphere(scene, renderer);
           atmo.attach(root, cam);
+          assertClear('attach before enable', clearA, alphaA, clearAPx);
           eq(atmo.setEnabled(true), true, 'atmo enables');
+          eq(atmo.setEnabled(true), true, 'atmo repeated enable');
           atmo.update(cam, 0.5);
           eq(scene.background, null, 'sky clears background');
           ok(scene.fog instanceof THREE.FogExp2 && scene.fog !== origFog, 'fog replaced');
@@ -106,9 +127,23 @@ world atmo_probe {
           atmo.setEnabled(false);
           eq(scene.background, origBg, 'bg'); eq(scene.fog, origFog, 'fog');
           eq(scene.environment, origEnv, 'env'); eq(scene.environmentIntensity, 0.75, 'envI');
+          eq(renderer.toneMappingExposure, origExp, 'exposure');
+          assertClear('disable', clearA, alphaA, clearAPx);
+          renderer.setClearColor(clearB, alphaB);
+          atmo.setEnabled(false);
+          assertClear('repeated disable no-op', clearB, alphaB, clearBPx);
+          atmo.setEnabled(true);
+          atmo.setEnabled(true);
+          atmo.detach();
+          assertClear('detach', clearB, alphaB, clearBPx);
+          renderer.setClearColor(clearC, alphaC);
+          atmo.attach(root, cam);
           atmo.setEnabled(true);
           atmo.dispose();
           eq(scene.background, origBg, 'bg dispose'); eq(scene.fog, origFog, 'fog dispose');
+          eq(renderer.toneMappingExposure, origExp, 'exposure dispose');
+          assertClear('dispose', clearC, alphaC, clearCPx);
+          renderer.setClearColor(0x000000, 1);
 
           renderer.shadowMap.enabled = false;
           const noShadow = createAshfoxWorldAtmosphere(scene, renderer);
