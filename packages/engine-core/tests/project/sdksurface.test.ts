@@ -419,11 +419,55 @@ const blockRecipes = loadRecipes('packages/library/std/structure/surface/blocks.
   const positive = bake([halfFbm]);
   assert.deepEqual(bake([halfFbm, zeroOverhang]), positive);
   assert.deepEqual(bake([halfFbm, fbmLayer]), positive);
+  for (const k of ['cracks', 'turf'] as const) {
+    const zero = { ...fbmLayer, kernel: k, amount: 0 };
+    assert.deepEqual(bake([zero, halfFbm]), positive, `${k} zero before`);
+    assert.deepEqual(bake([halfFbm, zero]), positive, `${k} zero after`);
+    assert.notDeepEqual(bake([halfFbm, { ...zero, amount: 0.5 }]), positive, `${k} active`);
+  }
   const fullFbm = bake([{ ...fbmLayer, amount: 1 }]);
   assert.deepEqual(bake([{ ...fbmLayer, amount: 1 }, zeroOverhang]), fullFbm);
   const fullOverhang = bake([{ ...ovLayer, amount: 1 }]);
   assert.equal(fullOverhang.size, 64);
   assert.deepEqual(bake([{ ...ovLayer, amount: 1 }, fbmLayer]), fullOverhang);
+  // #3167: joint_depth, independent roughness (base, from_height), midpoint contrast, secondary layer.
+  for (const k of ['plank_grain', 'masonry_bevel'] as const) {
+    const rOf = (o: Partial<typeof recipe>, l: Record<string, unknown> = {}) => ({
+      ...recipe,
+      ...o,
+      layers: [{ ...fbmLayer, kernel: k, scale: 4, amount: 1, ...l }],
+    });
+    const d15 = surfaceSampler(rOf({}, { joint_depth: 0.15 }));
+    const d85 = surfaceSampler(rOf({}, { joint_depth: 0.85 }));
+    const bLo = surfaceSampler(rOf({ roughness: { base: 0.2, from_height: 0 } }));
+    const bHi = surfaceSampler(rOf({ roughness: { base: 0.85, from_height: 0 } }));
+    const fNeg = surfaceSampler(rOf({ roughness: { base: 0.5, from_height: -0.3 } }));
+    const fPos = surfaceSampler(rOf({ roughness: { base: 0.5, from_height: 0.3 } }));
+    const c1 = surfaceSampler(rOf({ contrast: 1 }));
+    const c05 = surfaceSampler(rOf({ contrast: 0.5 }));
+    let [gU, gV, gH, fU, fV, fH] = [0, 0, 1, 0, 0, 0];
+    for (let y = 0; y < 64; y += 1) {
+      for (let x = 0; x < 64; x += 1) {
+        const [u, v] = [(x + 0.5) / 64, (y + 0.5) / 64];
+        const h1 = c1(u, v).height;
+        assert.ok(Math.abs(c05(u, v).height - 0.5 - 0.5 * (h1 - 0.5)) < 1e-6, `${k} contrast`);
+        const h85 = d85(u, v).height;
+        if (h85 < gH) [gU, gV, gH] = [u, v, h85];
+        if (h85 > fH) [fU, fV, fH] = [u, v, h85];
+      }
+    }
+    assert.ok(d85(gU, gV).height < d15(gU, gV).height - 0.15, `${k} joint_depth`);
+    assert.ok(bHi(gU, gV).roughness > bLo(gU, gV).roughness + 0.3, `${k} base groove`);
+    assert.ok(bHi(fU, fV).roughness > bLo(fU, fV).roughness + 0.3, `${k} base face`);
+    const gD = fPos(gU, gV).roughness - fNeg(gU, gV).roughness;
+    const fD = fPos(fU, fV).roughness - fNeg(fU, fV).roughness;
+    assert.ok(gD > 0 && fD > gD + 0.1, `${k} from_height ${gD} vs ${fD}`);
+  }
+  const timber = worldRecipes.get('bridge_timber_texture')!;
+  const timberWith = bakeSurfaceTexture(timber, 64);
+  const timberOnly = bakeSurfaceTexture({ ...timber, layers: [timber.layers[0]!] }, 64);
+  assert.notDeepEqual(timberWith.height, timberOnly.height, 'secondary fbm height');
+  assert.notDeepEqual(timberWith.rgba, timberOnly.rgba, 'secondary fbm rgba');
 }
 
 // grass_side_texture at 128 px and 64 px: zero dirt above lip, wavy lower edge, dirt continuity, horizontal seam.

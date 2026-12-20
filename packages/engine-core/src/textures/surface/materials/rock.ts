@@ -2,6 +2,7 @@ import { clamp01, lerp, smoothstep } from '@ashfox/internal-contracts';
 import { hash2d } from '../../../math/noise';
 import { fract, mixRgb, periodicVoronoi2 } from '../../procedural/noise';
 import {
+  ROUGHNESS_REF,
   microGrit,
   quantizeRgb,
   sampleRamp,
@@ -172,6 +173,6 @@ export const sampleMineralSurface = (
     scaleRgb(shiftRgbWarmth(base, grain * 0.28, 1 - vein * 0.16), 1 + pores * 0.12),
     quantizeSteps,
   );
-  const roughness = clamp01(ctx.roughnessBase + bed * 0.1 + grit * 0.09 + vein * 0.14);
+  const roughness = clamp01(ROUGHNESS_REF + bed * 0.1 + grit * 0.09 + vein * 0.14);
   return { height, rgb, roughness };
 };

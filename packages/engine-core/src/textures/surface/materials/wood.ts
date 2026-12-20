@@ -140,7 +140,7 @@ export const sampleWoodPlanks = (
       ? sampleFasteners(ux, vy, rows)
       : { mask: 0, recess: 0, head: 0, glint: 0 };
   woodH = woodH - fasteners.recess * 0.2 + fasteners.head * 0.15;
-  const seamFloor = clamp01(0.08 + grit * 0.02);
+  const seamFloor = clamp01(lerp(clamp01(woodH), 0.02, clamp01(p.jointDepth)) + grit * 0.02);
   const height = clamp01(lerp(seamFloor, clamp01(woodH), seamMask));
 
   // Rich wood albedo with dark grain lines, knot core, dark seams & cool iron nails.

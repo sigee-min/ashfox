@@ -109,8 +109,7 @@ export const sampleDenseGrass = (
   hit = evalBladePass(fu, fv, baseCells, 0.17, 1.18, phase + 0.68, seed + 1153, hit);
 
   const hasBlade = hit.height > baseH;
-  const rawH = hasBlade ? 0.14 + hit.height * 0.8 + grit * 0.025 : baseH;
-  const height = clamp01(0.5 + (rawH - 0.5) * Math.max(0.6, Math.min(1.6, ctx.contrast * 0.72)));
+  const height = clamp01(hasBlade ? 0.14 + hit.height * 0.8 + grit * 0.025 : baseH);
 
   const toneT = clamp01(
     hasBlade
