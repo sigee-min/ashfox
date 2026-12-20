@@ -122,6 +122,7 @@ export class PostTargetPool {
       for (let i = 0; i < spec.bloomMips; i += 1) {
         this.bloomDown.push(this.track(makePostTarget(bw, bh, rgba, hf)));
         this.bloomUp.push(this.track(makePostTarget(bw, bh, rgba, hf)));
+        if (bw <= 4 || bh <= 4) break;
         bw = Math.max(1, Math.floor(bw * 0.5));
         bh = Math.max(1, Math.floor(bh * 0.5));
       }

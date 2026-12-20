@@ -312,20 +312,26 @@ export class PostPipeline {
     return { tex: writeExp.texture, passes };
   }
 
-  private runBloom(emTex: THREE.Texture, thr: number, knee: number) {
+  private runBloom(emTex: THREE.Texture, sceneTex: THREE.Texture, thr: number, knee: number) {
     const { bloomDown, bloomUp } = this.targets;
     const eu = uniformsOf(this.mats.bloomExtract);
     eu.uEmissiveTex!.value = emTex;
+    eu.uSceneColorTex!.value = sceneTex;
     eu.uThreshold!.value = thr;
     eu.uKnee!.value = knee;
+    eu.uSceneThreshold!.value = Math.max(thr * 2.2, 1.05);
+    eu.uSceneKnee!.value = 0.6;
     this.drawQuad(this.mats.bloomExtract, bloomDown[0]!);
     let passes = 1 + this.downPyramid(this.mats.bloomDown, 'uSourceTex', bloomDown);
     let tex = bloomDown[bloomDown.length - 1]!.texture;
+    const invLevels = 1 / Math.max(1, bloomUp.length - 1);
     for (let i = bloomUp.length - 2; i >= 0; i -= 1) {
       const low = bloomDown[i + 1]!;
       const uu = uniformsOf(this.mats.bloomUp);
       uu.uSourceTex!.value = tex;
       uu.uBaseTex!.value = bloomDown[i]!.texture;
+      // Energy-normalized tent blend keeps wide bloom smooth and consistent across resolutions.
+      uu.uBlendWeight!.value = 0.58 + 0.14 * (1 - i * invLevels);
       this.texelTmp.set(1 / low.width, 1 / low.height);
       this.drawQuad(this.mats.bloomUp, bloomUp[i]!);
       tex = bloomUp[i]!.texture;
@@ -348,6 +354,9 @@ export class PostPipeline {
     this.drawQuad(this.mats.gtao, this.targets.gtaoA!);
     const bu = uniformsOf(this.mats.gtaoBlur);
     bu.uDepthNormalTex!.value = dnTex!;
+    bu.uMaterialTex!.value = matTex!;
+    bu.uEmissiveTex!.value = emTex!;
+    bu.uRadiusM!.value = spec.gtaoRadiusM;
     bu.uGtaoTex!.value = this.targets.gtaoA!.texture;
     bu.uAxis!.value = this.axisX;
     this.drawQuad(this.mats.gtaoBlur, this.targets.gtaoB!);
@@ -366,7 +375,7 @@ export class PostPipeline {
     producers?: Phase2ProducerBundle,
     sceneColorOverride?: THREE.Texture,
   ): number {
-    const [dnTex, matTex, , velTex] = this.targets.gbuffer!.textures as THREE.Texture[];
+    const [dnTex, matTex, emTex, velTex] = this.targets.gbuffer!.textures as THREE.Texture[];
     const [readHist, writeHist] = this.pingPong(
       this.historyRead,
       this.targets.historyA!,
@@ -376,6 +385,7 @@ export class PostPipeline {
     su.uSceneColorTex!.value = sceneColorOverride ?? this.targets.scene!.texture;
     su.uDepthNormalTex!.value = dnTex!;
     su.uMaterialTex!.value = matTex!;
+    su.uEmissiveTex!.value = emTex!;
     su.uHistoryTex!.value = readHist.texture;
     su.uVelocityTex!.value = velTex!;
     (su.uProj!.value as THREE.Matrix4).copy(proj);
@@ -559,9 +569,10 @@ export class PostPipeline {
       this.frameIndex = (this.frameIndex + 1) % Math.max(1, camSpec.jitterFrames);
       passes += 1;
     }
+    const bloomSourceTex = useTaa ? writeTaa.texture : this.targets.scene!.texture;
     const bloom =
       useBloom && this.targets.bloomDown.length > 0
-        ? this.runBloom(emTex!, spec.bloomThreshold, spec.bloomKnee)
+        ? this.runBloom(emTex!, bloomSourceTex, spec.bloomThreshold, spec.bloomKnee)
         : { tex: this.fallbackTex, passes: 0 };
     cu.uMaterialTex!.value = matTex!;
     cu.uEmissiveTex!.value = emTex!;
@@ -573,6 +584,7 @@ export class PostPipeline {
     cu.uExposureMul!.value = Math.pow(2, ev);
     cu.uBloomIntensity!.value = spec.bloomIntensity;
     cu.uIndirectShare!.value = options?.indirectShare ?? 0.85;
+    cu.uVignetteStrength!.value = options?.transparent ? 0 : 0.18;
     cu.uUseGtao!.value = useGtao ? 1 : 0;
     cu.uUseSsr!.value = useSsr ? 1 : 0;
     cu.uUseBloom!.value = useBloom ? 1 : 0;
