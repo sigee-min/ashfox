@@ -216,6 +216,28 @@ const geomBox = (geom: PropGeometry) => {
   return { min, max };
 };
 
+const outerCornerQuadrant = (
+  positions: readonly number[],
+  a: number,
+  b: number,
+  c: number,
+  cx: number,
+  cz: number,
+  marginX: number,
+  marginZ: number,
+): number => {
+  let triQuad = -1;
+  for (const v of [a, b, c]) {
+    const dx = positions[v]! - cx;
+    const dz = positions[v + 2]! - cz;
+    if (Math.abs(dx) <= marginX || Math.abs(dz) <= marginZ) return -1;
+    const q = (dx >= 0 ? 1 : 0) | (dz >= 0 ? 2 : 0);
+    if (triQuad < 0) triQuad = q;
+    else if (triQuad !== q) return -1;
+  }
+  return triQuad;
+};
+
 const hasOpenLatticeAroundCore = (
   solid: PropGeometry,
   eMin: readonly [number, number, number],
@@ -225,31 +247,66 @@ const hasOpenLatticeAroundCore = (
   const cz = (eMin[2] + eMax[2]) * 0.5;
   const halfX = (eMax[0] - eMin[0]) * 0.5;
   const halfZ = (eMax[2] - eMin[2]) * 0.5;
+  const minSpanY = (eMax[1] - eMin[1]) * WORLD_LATTICE_FIXTURE.coreHeightRatio;
+  if (!(halfX > 0 && halfZ > 0 && minSpanY > 0)) return false;
+  const marginX = halfX * (1 + WORLD_LATTICE_FIXTURE.postRatio * 0.5);
+  const marginZ = halfZ * (1 + WORLD_LATTICE_FIXTURE.postRatio * 0.5);
   let quads = 0;
   for (let i = 0; i + 2 < solid.indices.length; i += 3) {
     const a = solid.indices[i]! * 3;
     const b = solid.indices[i + 1]! * 3;
     const c = solid.indices[i + 2]! * 3;
-    const triMinY = Math.min(
-      solid.positions[a + 1]!,
-      solid.positions[b + 1]!,
-      solid.positions[c + 1]!,
+    const yLo = Math.max(
+      eMin[1],
+      Math.min(solid.positions[a + 1]!, solid.positions[b + 1]!, solid.positions[c + 1]!),
     );
-    const triMaxY = Math.max(
-      solid.positions[a + 1]!,
-      solid.positions[b + 1]!,
-      solid.positions[c + 1]!,
+    const yHi = Math.min(
+      eMax[1],
+      Math.max(solid.positions[a + 1]!, solid.positions[b + 1]!, solid.positions[c + 1]!),
     );
-    if (triMaxY < eMin[1] || triMinY > eMax[1]) continue;
-    for (const v of [a, b, c]) {
-      const dx = solid.positions[v]! - cx;
-      const dz = solid.positions[v + 2]! - cz;
-      if (Math.abs(dx) <= halfX * 1.05 || Math.abs(dz) <= halfZ * 1.05) continue;
-      quads |= 1 << ((dx >= 0 ? 1 : 0) | (dz >= 0 ? 2 : 0));
-      if (quads === 0b1111) return true;
-    }
+    if (yHi - yLo < minSpanY) continue;
+    const q = outerCornerQuadrant(solid.positions, a, b, c, cx, cz, marginX, marginZ);
+    if (q < 0) continue;
+    quads |= 1 << q;
+    if (quads === 0b1111) return true;
   }
   return false;
+};
+
+type LatticeDims = {
+  readonly sx: number;
+  readonly sy: number;
+  readonly sz: number;
+  readonly postX: number;
+  readonly railY: number;
+  readonly postZ: number;
+};
+
+const memberSize = (span: number, ratio: number): number =>
+  Math.min(span * (1 - WORLD_LATTICE_FIXTURE.minApertureRatio) * 0.5, Math.max(0.02, span * ratio));
+
+const hasPositiveMemberSplit = (lo: number, hi: number, t: number): boolean =>
+  t > 0 && lo < lo + t && lo + t < hi - t && hi - t < hi;
+
+const latticeMembers = (
+  eMin: readonly [number, number, number],
+  eMax: readonly [number, number, number],
+): LatticeDims | undefined => {
+  const sx = eMax[0] - eMin[0];
+  const sy = eMax[1] - eMin[1];
+  const sz = eMax[2] - eMin[2];
+  if (![...eMin, ...eMax, sx, sy, sz].every(Number.isFinite) || sx <= 0 || sy <= 0 || sz <= 0)
+    return undefined;
+  const postX = memberSize(sx, WORLD_LATTICE_FIXTURE.postRatio);
+  const railY = memberSize(sy, WORLD_LATTICE_FIXTURE.railRatio);
+  const postZ = memberSize(sz, WORLD_LATTICE_FIXTURE.postRatio);
+  if (
+    !hasPositiveMemberSplit(eMin[0], eMax[0], postX) ||
+    !hasPositiveMemberSplit(eMin[1], eMax[1], railY) ||
+    !hasPositiveMemberSplit(eMin[2], eMax[2], postZ)
+  )
+    return undefined;
+  return { sx, sy, sz, postX, railY, postZ };
 };
 
 const appendCageBox = (
@@ -276,15 +333,23 @@ const appendCageBox = (
   }
 };
 
+const axisCoreScale = (base: number, span: number, member: number): number =>
+  Math.min(base, ((span - 2 * member) / span) * (1 - WORLD_LATTICE_FIXTURE.coreInsetRatio));
+
 const shrinkCoreGeometry = (
   emissive: PropGeometry,
   center: readonly [number, number, number],
+  dims: LatticeDims,
 ): PropGeometry => {
   const xzScale = Math.max(0.25, 1 - WORLD_LATTICE_FIXTURE.coreInsetRatio * 2);
-  const yScale = WORLD_LATTICE_FIXTURE.coreHeightRatio;
+  const scales: readonly [number, number, number] = [
+    axisCoreScale(xzScale, dims.sx, dims.postX),
+    axisCoreScale(WORLD_LATTICE_FIXTURE.coreHeightRatio, dims.sy, dims.railY),
+    axisCoreScale(xzScale, dims.sz, dims.postZ),
+  ];
   const positions = emissive.positions.map((v, i) => {
     const axis = i % 3;
-    return center[axis]! + (v - center[axis]!) * (axis === 1 ? yScale : xzScale);
+    return center[axis]! + (v - center[axis]!) * scales[axis]!;
   });
   return { ...emissive, positions };
 };
@@ -297,10 +362,8 @@ const buildLatticeFrameGeometry = (
   x1: number,
   y1: number,
   z1: number,
+  { postX, railY, postZ }: LatticeDims,
 ): PropGeometry => {
-  const span = Math.max(x1 - x0, z1 - z0);
-  const post = Math.max(0.02, span * WORLD_LATTICE_FIXTURE.postRatio);
-  const rail = Math.max(0.02, (y1 - y0) * WORLD_LATTICE_FIXTURE.railRatio);
   const pos = [...solid.positions];
   const nrm = [...solid.normals];
   const uvs = [...solid.uvs];
@@ -309,15 +372,15 @@ const buildLatticeFrameGeometry = (
   const idx = [...solid.indices];
   const box = (a: number, b: number, c: number, d: number, e: number, f: number) =>
     appendCageBox(pos, nrm, uvs, roles, col, idx, [a, b, c], [d, e, f]);
-  box(x0, y0, z0, x0 + post, y1, z0 + post);
-  box(x1 - post, y0, z0, x1, y1, z0 + post);
-  box(x0, y0, z1 - post, x0 + post, y1, z1);
-  box(x1 - post, y0, z1 - post, x1, y1, z1);
-  for (const ry of [y0, y1 - rail]) {
-    box(x0 + post, ry, z0, x1 - post, ry + rail, z0 + post);
-    box(x0 + post, ry, z1 - post, x1 - post, ry + rail, z1);
-    box(x0, ry, z0 + post, x0 + post, ry + rail, z1 - post);
-    box(x1 - post, ry, z0 + post, x1, ry + rail, z1 - post);
+  box(x0, y0, z0, x0 + postX, y1, z0 + postZ);
+  box(x1 - postX, y0, z0, x1, y1, z0 + postZ);
+  box(x0, y0, z1 - postZ, x0 + postX, y1, z1);
+  box(x1 - postX, y0, z1 - postZ, x1, y1, z1);
+  for (const ry of [y0, y1 - railY]) {
+    box(x0 + postX, ry, z0, x1 - postX, ry + railY, z0 + postZ);
+    box(x0 + postX, ry, z1 - postZ, x1 - postX, ry + railY, z1);
+    box(x0, ry, z0 + postZ, x0 + postX, ry + railY, z1 - postZ);
+    box(x1 - postX, ry, z0 + postZ, x1, ry + railY, z1 - postZ);
   }
   return {
     positions: pos,
@@ -337,7 +400,8 @@ const lowerOpenLatticeFixture = (bundle: ModelPropBundle): ModelPropBundle => {
   const cached = latticeCache.get(bundle);
   if (cached) return cached;
   const { min: eMin, max: eMax } = geomBox(bundle.emissive);
-  if (!Number.isFinite(eMin[0]) || hasOpenLatticeAroundCore(bundle.solid, eMin, eMax)) {
+  const dims = latticeMembers(eMin, eMax);
+  if (!dims || hasOpenLatticeAroundCore(bundle.solid, eMin, eMax)) {
     latticeCache.set(bundle, bundle);
     return bundle;
   }
@@ -355,8 +419,9 @@ const lowerOpenLatticeFixture = (bundle: ModelPropBundle): ModelPropBundle => {
       eMax[0],
       eMax[1],
       eMax[2],
+      dims,
     ),
-    emissive: shrinkCoreGeometry(bundle.emissive, center),
+    emissive: shrinkCoreGeometry(bundle.emissive, center, dims),
     bounds: bundle.bounds,
   };
   latticeCache.set(bundle, lowered);
