@@ -460,7 +460,7 @@ function createWorldHandle(
   const syncFrameVisuals = (dt: number, camera: THREE.Camera | undefined, still: boolean): void => {
     if (activeCamera) applyWorldLens(camera, activeCamera);
     updateWater(dt);
-    water.updateUnderwater(scene, camera);
+    water.updateUnderwater(scene, camera, false, still);
     if (camera) {
       for (let i = 0; i < interiorProps.length; i += 1) {
         const p = interiorProps[i]!;

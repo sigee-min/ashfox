@@ -137,9 +137,19 @@ vec4 ashfoxTestWaveSurface() {
     near(r4![1]![2], r3![1]![2], 1e-5, 'surface disp z matches motion');
     assert.ok(r4![1]![3] > 0.5 && r4![1]![3] <= 1, 'surface normal y valid');
 
-    const pixels = await runBrowserModule<{ day: number[]; night: number[] }>(`
+    const pixels = await runBrowserModule<{
+      day: number[];
+      night: number[];
+      clearMiss: number[];
+      ash: number[];
+      ashReplay: number[];
+      glint: number[];
+      ssrCut: number[];
+      ssrSettled: number[];
+      envValid: [number, number, number];
+    }>(`
       import * as THREE from 'three';
-      import { createAshfoxWaterMaterial } from './packages/library/sdk/three/adapters/v185';
+      import { createAshfoxWaterMaterial, mountAshfoxWorldWater } from './packages/library/sdk/three/adapters/v185';
       export async function run() {
         const renderer = new THREE.WebGLRenderer({ antialias: false });
         renderer.setSize(32, 32);
@@ -153,22 +163,82 @@ vec4 ashfoxTestWaveSurface() {
         const mat = createAshfoxWaterMaterial(new Set([mesh]));
         mesh.material = mat; scene.add(mesh);
         const rt = new THREE.WebGLRenderTarget(32, 32, { type: THREE.FloatType });
-        const readCenter = (sunY: number) => {
-          mat.uniforms.uSunDir.value.set(0.3, sunY, 0.4).normalize();
-          mat.uniforms.uSunColor.value.set(sunY > 0 ? 1 : 0, sunY > 0 ? 0.96 : 0, sunY > 0 ? 0.88 : 0);
-          mat.uniforms.uSkyColor.value.set(sunY > 0 ? 0.35 : 0.02, sunY > 0 ? 0.58 : 0.03, sunY > 0 ? 0.88 : 0.07);
+        const readCenter = () => {
           renderer.setRenderTarget(rt); renderer.render(scene, cam);
           const buf = new Float32Array(4);
           renderer.readRenderTargetPixels(rt, 16, 16, 1, 1, buf);
           return Array.from(buf);
         };
-        const day = readCenter(0.75), night = readCenter(-0.3);
+        mat.uniforms.uSunDir.value.set(0.3, 0.75, 0.4).normalize();
+        mat.uniforms.uSunColor.value.set(1, 0.96, 0.88);
+        mat.uniforms.uSkyColor.value.set(0.35, 0.58, 0.88);
+        const day = readCenter();
+        mat.uniforms.uSunDir.value.set(0.3, -0.3, 0.4).normalize();
+        mat.uniforms.uSunColor.value.set(0, 0, 0);
+        mat.uniforms.uSkyColor.value.set(0.02, 0.03, 0.07);
+        const night = readCenter();
+        // Ashfall reflection miss: neutral achromatic aerial base overrides stale blue sky/horizon.
+        cam.position.set(0, 0.65, 3.5); cam.lookAt(0, 0, -1.5);
+        mat.uniforms.uSkyColor.value.set(0.047, 0.177, 0.543);
+        mat.uniforms.uHorizonColor.value.set(0.624, 0.776, 0.93);
+        mat.uniforms.uSunDir.value.set(0.3, 0.35, -0.8).normalize();
+        mat.uniforms.uSunColor.value.set(1, 0.92, 0.82);
+        const clearMiss = readCenter();
+        mat.uniforms.uAerialHorizonBase.value.set(0.299, 0.288, 0.287);
+        mat.uniforms.uAerialHorizonRayleigh.value.set(6.6, 5.4, 3.7);
+        mat.uniforms.uAerialUpperRayleigh.value.set(4.2, 4.7, 4.2);
+        mat.uniforms.uAerialFogDensity.value = 0.0035;
+        const ash = readCenter(), ashReplay = readCenter();
+        // Backlit low-sun HDR glitter path exceeds legacy 1.18 cap.
+        mat.uniforms.uAerialHorizonBase.value.set(0.01, 0.005, 0.002);
+        mat.uniforms.uCloudCoverage.value = 0.0;
+        mat.uniforms.uSunDir.value.set(0, 0.168, -0.986).normalize();
+        mat.uniforms.uSunColor.value.set(3.2, 2.8, 2.2);
+        cam.position.set(0, 0.85, 3.5); cam.lookAt(0, 0, -1.5);
+        const glint = readCenter();
+        // Temporal validity separates camera-cut SSR history from settled frame.
+        mat.uniforms.uSunColor.value.set(0, 0, 0);
+        const ssrTex = new THREE.DataTexture(new Uint8Array([255, 40, 20, 255]), 1, 1);
+        ssrTex.needsUpdate = true;
+        mat.uniforms.uHasExternalSsr.value = 1;
+        mat.uniforms.uSsrColorMap.value = ssrTex;
+        mat.uniforms.uSsrWeight.value = 1;
+        mat.uniforms.uReflTemporalValid.value = 0;
+        const ssrCut = readCenter();
+        mat.uniforms.uReflTemporalValid.value = 1;
+        const ssrSettled = readCenter();
+        // Clear -> overcast -> clear stale env-map validity without remounting.
+        const envTex = new THREE.DataTexture(new Uint8Array([40, 90, 240, 255]), 1, 1);
+        envTex.mapping = THREE.EquirectangularReflectionMapping; envTex.needsUpdate = true;
+        const root = new THREE.Group();
+        const m2 = new THREE.Mesh(geo.clone(), new THREE.MeshStandardMaterial({ name: 'world_water', envMap: envTex }));
+        root.add(m2);
+        const mounted = mountAshfoxWorldWater(root);
+        mounted.update(0, { envMap: envTex, cloudCoverage: 0.1, rainIntensity: 0, daylight: 1 });
+        const vClear1 = m2.material.uniforms.uEnvMapValidity.value;
+        mounted.update(0, { cloudCoverage: 0.95, rainIntensity: 0.7, daylight: 1 });
+        const vOvercast = m2.material.uniforms.uEnvMapValidity.value;
+        mounted.update(0, { cloudCoverage: 0.1, rainIntensity: 0, daylight: 1 });
+        const vClear2 = m2.material.uniforms.uEnvMapValidity.value;
+        mounted.dispose(); m2.geometry.dispose(); envTex.dispose(); ssrTex.dispose();
         rt.dispose(); mat.dispose(); geo.dispose(); renderer.dispose();
-        return { day, night };
+        return { day, night, clearMiss, ash, ashReplay, glint, ssrCut, ssrSettled, envValid: [vClear1, vOvercast, vClear2] };
       }
     `);
     const luma = (p: number[]) => 0.2126 * p[0]! + 0.7152 * p[1]! + 0.0722 * p[2]!;
     assert.ok(luma(pixels.day) > luma(pixels.night) * 2 && luma(pixels.day) > 0.05);
+    assert.deepEqual(pixels.ash, pixels.ashReplay, 'equal-input replay determinism');
+    assert.ok(
+      pixels.ash[2]! / pixels.ash[0]! < (pixels.clearMiss[2]! / pixels.clearMiss[0]!) * 0.92 &&
+        pixels.ash[2]! <= pixels.ash[0]! * 1.05,
+      `ashfall miss not blue: ash=${pixels.ash} clear=${pixels.clearMiss}`,
+    );
+    assert.ok(luma(pixels.glint) > 1.18, `HDR solar glint exceeds legacy cap: ${pixels.glint}`);
+    assert.ok(pixels.ssrSettled[0]! > pixels.ssrCut[0]! + 0.05, 'temporal SSR gated on cut');
+    assert.ok(
+      pixels.envValid[0] > 0.9 && pixels.envValid[1] < 0.2 && pixels.envValid[2] > 0.9,
+      `env validity clear->overcast->clear: ${pixels.envValid}`,
+    );
     console.log('sdkwateroptics: real WebGL2 water optics, motion & render verified');
   })(),
 );
