@@ -869,7 +869,7 @@ Furniture use
 
 ### `search_terms`
 
-Related search words for the exported term.
+Related search terms
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1098,7 +1098,7 @@ World material
 
 ### `surface_flags`
 
-Surface behaviour independent of texture array order.
+Surface behaviour flags
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1246,11 +1246,11 @@ Relative weight
 
 ### `tree_height`
 
-Override the authored height range of an imported tree_species record.
+Height override
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
-| `species` | `{"kind":"asset"}` | false | — | Imported tree_species record reference. |
+| `species` | `{"kind":"asset"}` | false | — | Tree species reference. |
 | `height` | `{"kind":"vec2","unit":"none"}` | false | — | Height range in metres. |
 
 ### `tree_species`

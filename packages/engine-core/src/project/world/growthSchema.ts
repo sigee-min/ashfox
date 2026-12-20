@@ -103,10 +103,10 @@ export const growthSchemas = {
   ),
   tree_height: modSchema(
     'tree_height',
-    'Override the authored height range of an imported tree_species record.',
+    'Height override',
     'species = std_species.urban_street_tree; height = (18, 18);',
     {
-      species: req(T_ASSET, 'Imported tree_species record reference.'),
+      species: req(T_ASSET, 'Tree species reference.'),
       height: req(T_VEC2, 'Height range in metres.'),
     },
     mod,

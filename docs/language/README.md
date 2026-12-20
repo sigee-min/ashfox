@@ -880,7 +880,7 @@ Furniture use
 
 ### `search_terms`
 
-Related search words for the exported term.
+Related search terms
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1109,7 +1109,7 @@ World material
 
 ### `surface_flags`
 
-Surface behaviour independent of texture array order.
+Surface behaviour flags
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1257,11 +1257,11 @@ Relative weight
 
 ### `tree_height`
 
-Override the authored height range of an imported tree_species record.
+Height override
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `species` | `{"kind":"asset"}` | false | — | Imported tree_species record reference. |
+| `species` | `{"kind":"asset"}` | false | — | Tree species reference. |
 | `height` | `{"kind":"vec2","unit":"none"}` | false | — | Height range in metres. |
 
 ### `tree_species`
