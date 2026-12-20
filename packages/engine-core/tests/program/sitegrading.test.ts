@@ -6,6 +6,11 @@ import {
   type CivilGradeRequest,
 } from '../../src/compiler/world/civilGrade';
 import { snapEntryAnchor, verifyFoundationContacts } from '../../src/compiler/world/anchorSnap';
+import {
+  assertCorridorGradeFeasibility,
+  buildCorridorSamples,
+  CorridorFeasibilityError,
+} from '../../src/compiler/world/corridor';
 import { assertConsumedWorldOptions } from '../../src/compiler/world/siteGrade';
 import { fitRetainingWalls } from '../../src/compiler/world/village/groundworks';
 import { parseWorldSource } from '../../src/project/world';
@@ -180,5 +185,63 @@ assert.deepEqual(
   'deterministic repeat',
 );
 assert.equal(groomedA.settlements[0]?.village?.retainingThreshold, 1.5);
+
+// 5. Physical stair landing feasibility: 1.5m continuous level travel, bidirectional risers.
+const flight = (n: number, dir = 1, dy = 1, x0 = 0, y0 = 0) =>
+  Array.from({ length: n + 1 }, (_, i) => [x0 + i * 2, y0 + i * dir * dy, 0] as const);
+const checkStairs = (pts: readonly (readonly [number, number, number])[]) =>
+  assertCorridorGradeFeasibility({
+    corridorId: 'st',
+    gradeMode: 'stairs',
+    samples: buildCorridorSamples(pts),
+    rawElevationAt: () => 0,
+    maxSlope: 1,
+  });
+const isStairErr = (code: string) => (e: unknown) =>
+  e instanceof CorridorFeasibilityError && e.code === code;
+const landing = 'corridor.stairs.landing';
+const up12 = flight(12);
+const dn12 = flight(12, -1);
+type StairRow = readonly [string, readonly (readonly [number, number, number])[], string | null];
+const stairRows: readonly StairRow[] = [
+  ['12 asc', up12, null],
+  ['12 asc + short end', [...up12, [24.5, 12, 0]], null],
+  ['13 asc', flight(13), landing],
+  ['12 + 1.49m + 1', [...up12, [25.49, 12, 0], [27.49, 13, 0]], landing],
+  ['12 + 1.5m + 1', [...up12, [25.5, 12, 0], [27.5, 13, 0]], null],
+  [
+    'sub 1.5m + dup',
+    [...up12, [24.5, 12, 0], [24.5, 12, 0], [25, 12, 0], [25.5, 12, 0], [27.5, 13, 0]],
+    null,
+  ],
+  ['sub 1.49m', [...up12, [24.5, 12, 0], [25, 12, 0], [25.49, 12, 0], [27.49, 13, 0]], landing],
+  ['12 + dup + 1', [...up12, [24, 12, 0], [26, 13, 0]], landing],
+  ['13 asc 0.3m', flight(13, 1, 0.3), landing],
+  ['12 desc', dn12, null],
+  ['13 desc', flight(13, -1), landing],
+  ['12 desc + 1.49m + 1', [...dn12, [25.49, -12, 0], [27.49, -13, 0]], landing],
+  ['12 desc + 1.5m + 1', [...dn12, [25.5, -12, 0], [27.5, -13, 0]], null],
+  ['6 up + 7 dn', [...flight(6), ...flight(6, -1, 1, 14, 5)], landing],
+  [
+    '2m riser',
+    [
+      [0, 0, 0],
+      [2, 2, 0],
+    ],
+    'corridor.stairs.riser',
+  ],
+];
+for (const [label, pts, code] of stairRows) {
+  if (code) assert.throws(() => checkStairs(pts), isStairErr(code), label);
+  else assert.doesNotThrow(() => checkStairs(pts), label);
+}
+assert.throws(
+  () =>
+    compileTestWorld(
+      parseWorldSource(mountainCampusSource({ roadExtra: 'grade_mode = stairs;' }), 's.ashfox'),
+      CAMPUS_FILES,
+    ),
+  isStairErr(landing),
+);
 
 console.log('sitegrading tests ok');
