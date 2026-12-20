@@ -567,11 +567,12 @@ export async function run() {
   [bArrN, bArrO].forEach((t) => t.addEventListener('dispose', () => { bBorrowedDisp += 1; }));
   const bMeta = { cols: 2, rows: 1, tilePx: 2, layerCount: 2, uvScale: 1, atlasVersion: 2, hasBasinPotential: true, layers: [{ wet: true, porosity: 0.25, puddleAffinity: 1 }, { wet: false, porosity: 0.25, puddleAffinity: 1 }] };
   const bMat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, normalMap: bNorm, roughnessMap: bOrm, userData: { ashfoxTerrainArray: bMeta } });
-  const bGeo = (layer: number, sky: number) => { const g = new THREE.PlaneGeometry(4, 4).rotateX(-Math.PI / 2); const n = g.getAttribute('position').count; g.setAttribute('uv1', new THREE.BufferAttribute(new Float32Array(n * 2).map((_, i) => (i % 2 ? layer / 255 : 0)), 2)); g.setAttribute('_sky_edge', new THREE.BufferAttribute(new Float32Array(n * 4).fill(sky), 4)); return g; };
+  const bGeo = (layer: number, sky: number, horiz = true) => { const g = new THREE.PlaneGeometry(4, 4); if (horiz) g.rotateX(-Math.PI / 2); const n = g.getAttribute('position').count; g.setAttribute('uv1', new THREE.BufferAttribute(new Float32Array(n * 2).map((_, i) => (i % 2 ? layer / 255 : 0)), 2)); g.setAttribute('_sky_edge', new THREE.BufferAttribute(new Float32Array(n * 4).fill(sky), 4)); return g; };
   const bCam = new THREE.OrthographicCamera(-2, 2, 2, -2, 0.1, 10); bCam.position.set(0, 4, 0); bCam.lookAt(0, 0, 0); bCam.updateMatrixWorld(true);
-  const bReadMat = (m: THREE.Mesh, w: number, p: number, root?: THREE.Group) => { const sc = new THREE.Scene(); if (root) { root.add(m); sc.add(root); } else sc.add(m); bPass.render(bRt, sc, bCam, w, p, 0, 0, 0, 0, true); const buf = new Uint8Array(16 * 4 * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, renderer.properties.get(bRt).__webglFramebuffer); gl.readBuffer(gl.COLOR_ATTACHMENT1); gl.readPixels(0, 0, 16, 4, gl.RGBA, gl.UNSIGNED_BYTE, buf); gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.bindFramebuffer(gl.FRAMEBUFFER, null); const px = (x: number) => [...buf.slice((2 * 16 + x) * 4, (2 * 16 + x) * 4 + 4)]; return [px(3), px(12)]; };
-  const bM0 = new THREE.Mesh(bGeo(0, 1), bMat), bMS = new THREE.Mesh(bGeo(0, 0), bMat), bM1 = new THREE.Mesh(bGeo(1, 1), bMat);
-  const bWet = bReadMat(bM0, 0.9, 0.9), bDry = bReadMat(bM0, 0, 0.9), bSh = bReadMat(bMS, 0.9, 0.9), bOff = bReadMat(bM1, 0.9, 0.9);
+  const bVCam = new THREE.OrthographicCamera(-2, 2, 2, -2, 0.1, 10); bVCam.position.set(0, 0, 4); bVCam.lookAt(0, 0, 0); bVCam.updateMatrixWorld(true);
+  const bReadMat = (m: THREE.Mesh, w: number, p: number, root?: THREE.Group, cam: THREE.Camera = bCam) => { const sc = new THREE.Scene(); if (root) { root.add(m); sc.add(root); } else sc.add(m); bPass.render(bRt, sc, cam, w, p, 0, 0, 0, 0, true); const buf = new Uint8Array(16 * 4 * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, renderer.properties.get(bRt).__webglFramebuffer); gl.readBuffer(gl.COLOR_ATTACHMENT1); gl.readPixels(0, 0, 16, 4, gl.RGBA, gl.UNSIGNED_BYTE, buf); gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.bindFramebuffer(gl.FRAMEBUFFER, null); const px = (x: number) => [...buf.slice((2 * 16 + x) * 4, (2 * 16 + x) * 4 + 4)]; return [px(3), px(12)]; };
+  const bM0 = new THREE.Mesh(bGeo(0, 1), bMat), bMS = new THREE.Mesh(bGeo(0, 0), bMat), bM1 = new THREE.Mesh(bGeo(1, 1), bMat), bMV = new THREE.Mesh(bGeo(0, 1, false), bMat);
+  const bWet = bReadMat(bM0, 0.9, 0.9), bDry = bReadMat(bM0, 0, 0.9), bSh = bReadMat(bMS, 0.9, 0.9), bOff = bReadMat(bM1, 0.9, 0.9), bVert = bReadMat(bMV, 0.9, 0.9, undefined, bVCam);
   const bOwnerMat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, userData: { ashfoxTerrainArray: bMeta } });
   const bRoot = new THREE.Group(); bRoot.userData.__ashfoxArrCache = new Map([['terrain_normal|2|2|2|0', bArrN], ['terrain_ormh|2|2|2|0', bArrO]]);
   const bArr = bReadMat(new THREE.Mesh(bGeo(0, 1), bOwnerMat), 0.9, 0.9, bRoot);
@@ -582,8 +583,8 @@ export async function run() {
   const bTexBeforeDisp = renderer.info.memory.textures;
   bPass.dispose();
   const bTexAfterDisp = renderer.info.memory.textures;
-  const basinRes = { wet: bWet, dry: bDry, sh: bSh, off: bOff, arr: bArr, wat: bWat, ord: bOrd, borrowedDisp: bBorrowedDisp, ownedReleased: bTexBeforeDisp - bTexAfterDisp };
-  [bM0, bMS, bM1, bWatM].forEach((m) => m.geometry.dispose()); bMat.dispose(); bOwnerMat.dispose(); bWatMat.dispose(); bNorm.dispose(); bOrm.dispose(); bArrN.dispose(); bArrO.dispose(); bRt.dispose();
+  const basinRes = { wet: bWet, dry: bDry, sh: bSh, off: bOff, vert: bVert, arr: bArr, wat: bWat, ord: bOrd, borrowedDisp: bBorrowedDisp, ownedReleased: bTexBeforeDisp - bTexAfterDisp };
+  [bM0, bMS, bM1, bMV, bWatM].forEach((m) => m.geometry.dispose()); bMat.dispose(); bOwnerMat.dispose(); bWatMat.dispose(); bNorm.dispose(); bOrm.dispose(); bArrN.dispose(); bArrO.dispose(); bRt.dispose();
   const glErr = gl.getError();
   graph.dispose(); renderer.dispose();
   const dsState = [
@@ -680,6 +681,7 @@ const runSkyWebgl = async (): Promise<void> => {
       dry: number[][];
       sh: number[][];
       off: number[][];
+      vert: number[][];
       arr: number[][];
       wat: number[];
       ord: number[];
@@ -978,6 +980,12 @@ const runSkyWebgl = async (): Promise<void> => {
   ] as const) {
     assert.ok(px[0]![1] === 0 && px[0]![0]! > 200, `control ${tag}=${JSON.stringify(px)}`);
   }
+  assert.ok(
+    br.vert[0]![1] === 0 &&
+      br.vert[0]![0]! > br.wet[0]![0]! + 100 &&
+      br.vert[0]![0]! < br.dry[0]![0]!,
+    `control vertical=${JSON.stringify(br.vert)} wet=${JSON.stringify(br.wet)} dry=${JSON.stringify(br.dry)}`,
+  );
   assert.ok(
     br.wat[0]! <= 16 && br.wat[1] === 0 && br.wat[2] === 255 && br.wat[3] === 0,
     `wat=${br.wat}`,

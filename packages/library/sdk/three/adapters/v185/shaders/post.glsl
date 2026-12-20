@@ -764,7 +764,7 @@ void main() {
     puddle = 0.0;
     reflectMask = 1.0;
   } else {
-    float upFacing = clamp(vWorldUp, -1.0, 1.0);
+    float upFacing = clamp(normalize(vWorldNormal).y, -1.0, 1.0);
     float skyExp = uWetExposureMode > 0.5 ? clamp(vSkyExposure, 0.0, 1.0) : 1.0;
     float rainWet = (uSurfaceWetness <= 0.0 || skyExp <= uWetDryCutoff)
       ? 0.0
@@ -786,15 +786,18 @@ void main() {
             0.38 * gbufNoise(vWorldPos.xz * 0.87)
         );
         if (hasBasin > 0.5) {
+          // Match ashfoxPooledPuddleCoverage (terrainPom.core.glsl) slope gate across all fill terms.
           float up = smoothstep(0.82, 0.97, upFacing);
           float drain = 1.0 - 0.35 * clamp(porosity, 0.0, 1.0);
           float drive = rainWet * uPuddleCoverage * surfAffinity * drain;
           float thr = 1.0 - drive;
           float rawPool = (basinPot > 0.001 && surfAffinity > 0.001)
-            ? up * rainWet * smoothstep(thr - 0.12, thr + 0.12, basinPot)
+            ? rainWet * smoothstep(thr - 0.12, thr + 0.12, basinPot)
             : 0.0;
           float fill = clamp(
-            max(rawPool * 1.35, basinPot * rainWet * uPuddleCoverage * 0.9) * mix(0.45, 1.0, macroPool),
+            up *
+              max(rawPool * 1.35, basinPot * rainWet * uPuddleCoverage * 0.9) *
+              mix(0.45, 1.0, macroPool),
             0.0,
             1.0
           );
