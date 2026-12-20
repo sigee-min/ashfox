@@ -181,6 +181,7 @@ export function bindChunkWaterMeshes(
 
 interface EnvMapSig {
   tex: THREE.Texture | null;
+  invalidated: boolean;
   cloud: number;
   rain: number;
   fog: number;
@@ -206,6 +207,7 @@ interface CameraTemporalState {
 
 const createEnvMapSig = (): EnvMapSig => ({
   tex: null,
+  invalidated: false,
   cloud: 0,
   rain: 0,
   fog: 0,
@@ -242,6 +244,7 @@ const captureEnvMapSig = (u: Record<string, THREE.IUniform>, sig: EnvMapSig): vo
   const aer = u.uAerialHorizonBase!.value as THREE.Vector3;
   const sun = u.uSunDir!.value as THREE.Vector3;
   sig.tex = (u.uEnvMap!.value as THREE.Texture | null) ?? null;
+  sig.invalidated = false;
   sig.cloud = readCloudAttenuation(u);
   sig.rain = Number(u.uRainIntensity!.value);
   sig.fog = Number(u.uAerialFogDensity!.value);
@@ -260,12 +263,17 @@ const syncEnvMapValidity = (u: Record<string, THREE.IUniform>, sig: EnvMapSig): 
   const tex = (u.uEnvMap!.value as THREE.Texture | null) ?? null;
   if (!tex) {
     sig.tex = null;
+    sig.invalidated = false;
     u.uEnvMapValidity.value = 0;
     return;
   }
   if (sig.tex !== tex) {
     captureEnvMapSig(u, sig);
     u.uEnvMapValidity.value = 1;
+    return;
+  }
+  if (sig.invalidated) {
+    u.uEnvMapValidity.value = 0;
     return;
   }
   const sky = u.uSkyColor!.value as THREE.Color;
@@ -459,6 +467,7 @@ function createWaterRegistryInternal(opts: {
     opts.waterBodies?.[0]?.underwaterClarity ?? WORLD_WATER_DEFAULT_SETTINGS.underwaterClarity;
   const lastEnv: MutableWaterEnv = {};
   let hasEnv = false;
+  let envStale = false;
 
   const adoptExportedConfig = (cfg: AshfoxExportedWaterConfig): void => {
     exportedCfg = cfg;
@@ -499,6 +508,10 @@ function createWaterRegistryInternal(opts: {
             aerial: createAerialResetState(surface.uniforms),
           };
           bodyMats.set(bodyIndex, entry);
+          if (envStale && lastEnv.envMap) {
+            entry.envSig.tex = lastEnv.envMap;
+            entry.envSig.invalidated = true;
+          }
           setSurfaceTemporalValid(surface, camTemporal.valid);
           syncWaterEnvUniforms(surface, hasEnv ? lastEnv : undefined, entry.envSig, entry.aerial);
         }
@@ -571,16 +584,24 @@ function createWaterRegistryInternal(opts: {
     },
     syncEnv(env?: WaterEnvUpdate) {
       if (!env) return;
+      const prevEnvMap = lastEnv.envMap ?? null;
+      const nextEnvMap = 'envMap' in env ? (env.envMap ?? null) : prevEnvMap;
+      const hasNewEnvMap = nextEnvMap !== null && nextEnvMap !== prevEnvMap;
       const aerialChanged =
         env.aerial !== undefined && (lastEnv.aerial ?? null) !== (env.aerial ?? null);
       mergeWaterEnv(lastEnv, env);
       hasEnv = true;
+      if (hasNewEnvMap || nextEnvMap === null) envStale = false;
+      else if (aerialChanged) envStale = true;
       if (aerialChanged) {
         camTemporal.valid = 0;
         camTemporal.frameOpen = false;
       }
       for (const { surface, envSig, aerial } of bodyMats.values()) {
-        if (aerialChanged) setSurfaceTemporalValid(surface, 0);
+        if (aerialChanged) {
+          setSurfaceTemporalValid(surface, 0);
+          if (envStale) envSig.invalidated = true;
+        }
         syncWaterEnvUniforms(surface, env, envSig, aerial);
       }
     },
