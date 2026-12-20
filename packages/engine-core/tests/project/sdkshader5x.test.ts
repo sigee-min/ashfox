@@ -7,7 +7,6 @@ import {
 } from '../../../../packages/library/sdk/three/adapters/v185';
 import { generateRuntimeSdk } from '../../src';
 import { readRecordModule } from '../../src/project/stdlib/records';
-import { periodicFbm2 } from '../../src/textures/procedural/noise';
 import { surfaceSampler } from '../../src/textures/surface/surfaceField';
 import { emitGlslCore, gf, probeSwitch, runWebgl2Probes } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
@@ -107,7 +106,7 @@ for (const [engine, src] of [
 assert.ok(gdTerrain.includes('textureGrad('), 'godot terrain uses explicit textureGrad');
 assert.ok(csTerrain.includes('SampleGrad('), 'unity terrain uses explicit SampleGrad');
 
-// Periodic FBM bypasses the four-texel wrapCoordinate pinch.
+// Structured mineral surface replaces raw cloud fBM while preserving determinism & toroidal seams.
 {
   const fbmRecipe = {
     size: 128 as const,
@@ -141,6 +140,7 @@ assert.ok(csTerrain.includes('SampleGrad('), 'unity terrain uses explicit Sample
     ],
   };
   const samp = surfaceSampler(fbmRecipe);
+  const sampB = surfaceSampler(fbmRecipe);
   for (const [x, y] of [
     [0, 17],
     [1, 63],
@@ -149,7 +149,9 @@ assert.ok(csTerrain.includes('SampleGrad('), 'unity terrain uses explicit Sample
   ] as const) {
     const u = (x + 0.5) / 128;
     const v = (y + 0.5) / 128;
-    assert.ok(Math.abs(samp(u, v, 128).height - periodicFbm2(u, v, 6, 6, 3, 7)) < 1e-12);
+    assert.deepEqual(samp(u, v, 128), sampB(u, v, 128));
+    assert.ok(Math.abs(samp(0, v, 128).height - samp(1, v, 128).height) < 1e-6);
+    assert.ok(Math.abs(samp(u, 0, 128).height - samp(u, 1, 128).height) < 1e-6);
   }
   const texMod = readRecordModule(
     'packages/library/std/world/surface/textures.ashfox',

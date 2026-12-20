@@ -1,29 +1,29 @@
 ashfox 1
 module wood {
   export design WoodParams {
-    oak_shadow: color = #4a3121;
-    oak_base: color = #7d5538;
-    oak_light: color = #ad7c55;
-    spruce_shadow: color = #332219;
-    spruce_base: color = #593b2b;
-    spruce_light: color = #825a43;
-    birch_shadow: color = #8c7a5b;
-    birch_base: color = #bfaa82;
-    birch_light: color = #e3d2ae;
-    roughness: ratio = 0.68;
-    grain_depth: ratio = 0.32;
-    normal_strength: ratio = 0.36;
-    edge_wear: ratio = 0.15;
+    oak_shadow: color = #3a2416;
+    oak_base: color = #734c30;
+    oak_light: color = #b07d54;
+    spruce_shadow: color = #261810;
+    spruce_base: color = #4f3324;
+    spruce_light: color = #845c44;
+    birch_shadow: color = #7d6b4c;
+    birch_base: color = #baa47a;
+    birch_light: color = #e6d6b4;
+    roughness: ratio = 0.62;
+    grain_depth: ratio = 0.48;
+    normal_strength: ratio = 0.56;
+    edge_wear: ratio = 0.24;
   }
 
 
   export surface oak_timber {
     material opaque {
-      roughness = 0.68;
+      roughness = 0.62;
       metallic = 0.0;
-      roughness_variation = 0.10;
-      normal_strength = 0.36;
-      edge_wear = 0.15;
+      roughness_variation = 0.18;
+      normal_strength = 0.56;
+      edge_wear = 0.24;
     }
     texture atlas {
       density = 2;

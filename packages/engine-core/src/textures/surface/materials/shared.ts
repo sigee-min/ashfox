@@ -1,0 +1,110 @@
+import { clamp01, lerp } from '@ashfox/internal-contracts';
+import { hash2d } from '../../../math/noise';
+import type { LinearTriple } from '../../procedural/contract';
+import { fract, mixRgb } from '../../procedural/noise';
+
+/** Full correlated per-texel PBR sample emitted by structured material generators. */
+export interface MaterialSample {
+  readonly height: number;
+  readonly rgb: LinearTriple;
+  readonly roughness: number;
+}
+
+export interface MaterialContext {
+  readonly colors: readonly LinearTriple[];
+  readonly seed: number;
+  readonly size: number;
+  readonly contrast: number;
+  readonly roughnessBase: number;
+  readonly roughnessFromHeight: number;
+  readonly quantizeSteps: number;
+  readonly noiseScale: number;
+}
+
+export const wrapIdx = (value: number, mod: number): number => ((value % mod) + mod) % mod;
+
+export const edgeDist = (x: number): number => Math.abs(fract(x + 0.5) - 0.5);
+
+export const signedHash = (x: number, y: number, seed: number): number =>
+  hash2d(x, y, seed) * 2 - 1;
+
+export const clampRgb = (r: number, g: number, b: number): LinearTriple => [
+  clamp01(r),
+  clamp01(g),
+  clamp01(b),
+];
+
+export const scaleRgb = (c: LinearTriple, s: number): LinearTriple =>
+  clampRgb(c[0] * s, c[1] * s, c[2] * s);
+
+export const shiftRgbWarmth = (c: LinearTriple, warm: number, value: number): LinearTriple =>
+  clampRgb(
+    c[0] * value * (1 + warm * 0.16),
+    c[1] * value * (1 + warm * 0.03),
+    c[2] * value * (1 - warm * 0.14),
+  );
+
+export const rgbLuma = (c: LinearTriple): number => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+
+/** Detects warm terracotta / fired clay ramps purely from linear chromaticity. */
+export const isWarmClayRamp = (colors: readonly LinearTriple[]): boolean => {
+  const mid = colors[Math.floor(colors.length / 2)]!;
+  return mid[0] > mid[1] * 1.45 && mid[0] > mid[2] * 1.7;
+};
+
+export const sampleRamp = (
+  colors: readonly LinearTriple[],
+  t: number,
+  quantizeSteps: number,
+): LinearTriple => {
+  const clamped = clamp01(t);
+  const q = quantizeSteps > 0 ? Math.round(clamped * quantizeSteps) / quantizeSteps : clamped;
+  const scaled = q * (colors.length - 1);
+  const lo = Math.min(Math.floor(scaled), colors.length - 2);
+  return mixRgb(colors[lo]!, colors[lo + 1]!, scaled - lo);
+};
+
+export const quantizeRgb = (rgb: LinearTriple, steps: number): LinearTriple => {
+  if (steps <= 0) return rgb;
+  return [
+    Math.round(clamp01(rgb[0]) * steps) / steps,
+    Math.round(clamp01(rgb[1]) * steps) / steps,
+    Math.round(clamp01(rgb[2]) * steps) / steps,
+  ];
+};
+
+/** Fast toroidal value noise in [0, 1] using quintic interpolation. */
+export const tileValueNoise = (
+  u: number,
+  v: number,
+  periodX: number,
+  periodY: number,
+  seed: number,
+): number => {
+  const px = Math.max(1, Math.round(periodX));
+  const py = Math.max(1, Math.round(periodY));
+  const fx = fract(u) * px;
+  const fy = fract(v) * py;
+  const x0 = Math.floor(fx);
+  const y0 = Math.floor(fy);
+  const tx = fx - x0;
+  const ty = fy - y0;
+  const sx = tx * tx * tx * (tx * (tx * 6 - 15) + 10);
+  const sy = ty * ty * ty * (ty * (ty * 6 - 15) + 10);
+  const ix0 = wrapIdx(x0, px);
+  const ix1 = wrapIdx(x0 + 1, px);
+  const iy0 = wrapIdx(y0, py);
+  const iy1 = wrapIdx(y0 + 1, py);
+  const a = hash2d(ix0, iy0, seed);
+  const b = hash2d(ix1, iy0, seed);
+  const c = hash2d(ix0, iy1, seed);
+  const d = hash2d(ix1, iy1, seed);
+  return lerp(lerp(a, b, sx), lerp(c, d, sx), sy);
+};
+
+/** High-frequency secondary mineral grit in [-1, 1] without cloud blobs. */
+export const microGrit = (u: number, v: number, freq: number, seed: number): number => {
+  const n1 = tileValueNoise(u, v, freq, freq, seed);
+  const n2 = tileValueNoise(u, v, freq * 2, freq * 2, seed + 73);
+  return (n1 * 0.6 + n2 * 0.4 - 0.5) * 2;
+};
