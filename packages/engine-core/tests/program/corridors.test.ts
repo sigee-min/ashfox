@@ -16,6 +16,7 @@ import {
   markCorridorClearanceCell,
 } from '../../src/compiler/world/corridorClearance';
 import { applyCorridorCivilGrading } from '../../src/compiler/world/corridorGrade';
+import { worldGridIndex } from '../../src/compiler/world/walkability';
 import {
   createRoadProfile,
   indexGradeDecks,
@@ -211,21 +212,13 @@ const mixedS3 = compileTestWorld(
   ),
   CAMPUS_FILES,
 );
-const s3Policy = mixedS3.scatters.filter((s) => s.scatterName === 'alpine_pines');
+const hf3 = mixedS3.heightfield;
 assert.ok(
-  s3Policy.every((s) => {
-    const hf = mixedS3.heightfield;
-    const gx = Math.max(
-      0,
-      Math.min(hf.gridSize - 1, Math.round((s.position[0] + hf.size * 0.5) / hf.cellSize)),
-    );
-    const gz = Math.max(
-      0,
-      Math.min(hf.gridSize - 1, Math.round((s.position[2] + hf.size * 0.5) / hf.cellSize)),
-    );
-    return !isCorridorFloraCleared(hf.roadMask, gz * hf.gridSize + gx);
-  }),
-  'S3 corridor_band consumes cleanly while S1 hard clearance still blocks paved cells',
+  mixedS3.scatters.length > 0 &&
+    mixedS3.scatters.every(
+      (s) =>
+        !isCorridorFloraCleared(hf3.roadMask, worldGridIndex(hf3, s.position[0], s.position[2])),
+    ),
 );
 
 // 4. Two crossing levels stay separated + spiky hillside S2 civil filter preserves hard core & exterior.
