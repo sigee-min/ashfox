@@ -937,6 +937,59 @@ export async function run() {
       renderer.render(sc, cam); eq(gl.getError(), gl.NO_ERROR, 'ds gl');
       pool.unbindMaterials([m]); pool.dispose(); m.dispose(); wg.dispose(); bed.geometry.dispose(); (bed.material as THREE.Material).dispose();
     }
+
+    // 5b. Warmed near-split throw restores state, matches control, and drops idle proxy refs.
+    {
+      const ormh = new THREE.DataArrayTexture(new Uint8Array([255, 128, 0, 128]), 1, 1, 1); ormh.needsUpdate = true;
+      const depths = Array.from({ length: 64 }, () => new THREE.Vector4(0.08, 0, 0, 0));
+      const mk = (x: number) => {
+        const g = new THREE.PlaneGeometry(24, 24, 4, 4).rotateX(-Math.PI / 2);
+        g.setAttribute('uv1', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.uv!.count * 2), 2));
+        g.setDrawRange(0, g.index!.count);
+        const m = new THREE.MeshStandardMaterial({ color: 0x887766 });
+        m.userData.ashfoxTerrainArray = { pomDepthM: [0.08] }; m.customProgramCacheKey = () => 't|pom:8';
+        m.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, { uAshfoxTerrainOrmhArr: { value: ormh }, uAshfoxHasOrmhArr: { value: 1 }, uAshfoxPomDepth: { value: depths }, uAshfoxTerrainUvScale: { value: 1 } }); sh.fragmentShader += '\\n#define ASHFOX_POM_STEPS 8\\n#define ASHFOX_POM_SHADOW_STEPS 0\\n#define ASHFOX_POM_DEPTH_WRITE 1\\n// @ashfox:frag-depth-start\\n// @ashfox:frag-depth-end\\n'; };
+        const mesh = new THREE.Mesh(g, m); mesh.position.set(x, 0, 0); return mesh;
+      };
+      const bg = new THREE.Color(0x3366aa), sc = new THREE.Scene(), c1 = mk(0), c2 = mk(1), prop = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0xdd4422 })), w = new THREE.Mesh(new THREE.PlaneGeometry(8, 8).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ visible: false }));
+      const m1 = c1.material, m2 = c2.material;
+      sc.background = bg; prop.position.set(0, 0.5, -1); sc.add(c1, c2, prop, w);
+      const cam = new THREE.PerspectiveCamera(50, 1, 0.1, 100); cam.position.set(0, 1.5, 2); cam.lookAt(0, 0, 0);
+      const rt = new THREE.WebGLRenderTarget(64, 64), pool = new ThreeWaterSnapshotPool(), ctrl = new ThreeWaterSnapshotPool(), origRender = renderer.render.bind(renderer);
+      const proxies = new Set<THREE.Mesh>(), depthMats: THREE.Material[] = [];
+      let dScene: THREE.Scene | null = null, fail = false; const boom = new Error('depth-pass-boom');
+      renderer.render = (s, c) => {
+        if (s !== sc && s instanceof THREE.Scene && c === cam && s.children.length > 0 && s.children.every((o) => o instanceof THREE.Mesh && !(o.material as THREE.MeshStandardMaterial).isMeshStandardMaterial)) {
+          dScene = s;
+          for (const ch of s.children as THREE.Mesh[]) { proxies.add(ch); if (!depthMats.includes(ch.material as THREE.Material)) depthMats.push(ch.material as THREE.Material); }
+          if (fail) throw boom;
+        }
+        return origRender(s, c);
+      };
+      const checkIdle = (label: string) => ok([...proxies].every((p) => p.geometry !== c1.geometry && p.geometry !== c2.geometry && !depthMats.includes(p.material as THREE.Material)), label);
+      const readPx = (p: ThreeWaterSnapshotPool) => { const o = new Uint8Array(64 * 64 * 4); renderer.setRenderTarget(rt); renderer.clear(true, true, false); p.presentOpaque(renderer); renderer.readRenderTargetPixels(rt, 0, 0, 64, 64, o); renderer.setRenderTarget(null); return o; };
+      try {
+        pool.capture(renderer, sc, cam, [w]); ctrl.capture(renderer, sc, cam, [w]); pool.capture(renderer, sc, cam, [w]); ctrl.capture(renderer, sc, cam, [w]);
+        ok(dScene !== null && proxies.size === 2, 'near split warmed');
+        const allocs = pool.getStats().allocations, progs = renderer.info.programs?.length ?? 0, capOk = pool.getStats().captures, n1 = c1.geometry.index!.count, n2 = c2.geometry.index!.count;
+        for (const ac of [true, false]) {
+          sc.background = bg; renderer.autoClear = ac; renderer.setRenderTarget(rt); renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.75;
+          fail = true; let caught: unknown; try { pool.capture(renderer, sc, cam, [w]); } catch (e) { caught = e; } fail = false;
+          eq(caught, boom, 'err'); eq(sc.background, bg, 'bg'); eq(renderer.autoClear, ac, 'autoClear'); ok(renderer.autoClearColor && renderer.autoClearDepth, 'acFlags'); eq(renderer.getRenderTarget(), rt, 'rt');
+          eq(renderer.shadowMap.autoUpdate, false, 'shAuto'); eq(renderer.shadowMap.needsUpdate, true, 'shNeeds'); eq(renderer.toneMapping, THREE.ACESFilmicToneMapping, 'tm'); eq(renderer.toneMappingExposure, 1.75, 'exp');
+          ok(w.visible && prop.visible && c1.visible && c2.visible, 'vis'); eq([c1.geometry.drawRange.start, c1.geometry.drawRange.count, c1.geometry.groups.length, c2.geometry.drawRange.start, c2.geometry.drawRange.count, c2.geometry.groups.length].join(), '0,' + n1 + ',0,0,' + n2 + ',0', 'ranges');
+          eq(pool.getStats().captures, capOk, 'not published'); eq(c1.material, m1, 'c1 mat'); eq(c2.material, m2, 'c2 mat'); checkIdle('idle throw');
+        }
+        renderer.setRenderTarget(null); pool.capture(renderer, sc, cam, [w]); ctrl.capture(renderer, sc, cam, [w]);
+        eq(pool.getStats().allocations, allocs, 'no realloc'); eq(renderer.info.programs?.length ?? 0, progs, 'no recompile');
+        const aPx = readPx(pool), bPx = readPx(ctrl); ok(aPx.every((v, i) => v === bPx[i]), 'matches control');
+        sc.remove(c2); pool.capture(renderer, sc, cam, [w]); checkIdle('idle shrink'); sc.remove(c1); pool.capture(renderer, sc, cam, [w]); checkIdle('idle unload');
+        let disp = 0; c1.geometry.addEventListener('dispose', () => { disp += 1; }); (c1.material as THREE.Material).addEventListener('dispose', () => { disp += 1; }); pool.dispose(); checkIdle('idle dispose'); eq(disp, 0, 'caller kept'); eq(gl.getError(), gl.NO_ERROR, 'near split gl');
+      } finally {
+        renderer.render = origRender; renderer.setRenderTarget(null); pool.dispose(); ctrl.dispose(); rt.dispose(); ormh.dispose();
+        for (const o of [c1, c2, prop, w]) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
+      }
+    }
   } finally {
     renderer.dispose();
   }

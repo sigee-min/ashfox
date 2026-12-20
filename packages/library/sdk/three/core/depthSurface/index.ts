@@ -127,6 +127,8 @@ const nearSetTmp = new Set<THREE.Object3D>();
 const nearAncestorsTmp = new Set<THREE.Object3D>();
 const depthOnlyScene = new THREE.Scene();
 const depthProxyPool: THREE.Mesh[] = [];
+const idleProxyGeo = new THREE.BufferGeometry();
+const idleProxyMat = new THREE.Material();
 
 const scratchBox = new THREE.Box3();
 const scratchPoint = new THREE.Vector3();
@@ -952,6 +954,16 @@ function selectScenePomDepthVariants(
   return nearDrawsTmp.length > 0;
 }
 
+function releaseDepthProxies(dropPool: boolean): void {
+  depthOnlyScene.clear();
+  for (let i = 0; i < depthProxyPool.length; i += 1) {
+    const proxy = depthProxyPool[i]!;
+    proxy.geometry = idleProxyGeo;
+    proxy.material = idleProxyMat;
+  }
+  if (dropPool) depthProxyPool.length = 0;
+}
+
 function restorePomState(): void {
   for (let i = 0; i < hiddenMeshesTmp.length; i += 1) {
     hiddenMeshesTmp[i]!.visible = true;
@@ -974,7 +986,7 @@ function restorePomState(): void {
   nearDrawsTmp.length = 0;
   nearSetTmp.clear();
   nearAncestorsTmp.clear();
-  depthOnlyScene.clear();
+  releaseDepthProxies(false);
 }
 
 function renderDecoupledNearScene(
@@ -1023,8 +1035,6 @@ function renderDecoupledNearScene(
   renderer.render(scene, camera);
 
   // Pass 2: clear depth only and write exact displaced POM depth via tiny depthOnlyMat.
-  const prevBg = scene.background;
-  const prevAutoClear = renderer.autoClear;
   scene.background = null;
   renderer.autoClear = false;
   depthOnlyScene.clear();
@@ -1075,14 +1085,9 @@ function renderDecoupledNearScene(
       d.mesh.material = d.pair.farMat;
     }
   }
-  try {
-    renderer.shadowMap.autoUpdate = shadowAutoUpdate;
-    renderer.shadowMap.needsUpdate = shadowNeedsUpdate;
-    renderer.render(scene, camera);
-  } finally {
-    renderer.autoClear = prevAutoClear;
-    scene.background = prevBg;
-  }
+  renderer.shadowMap.autoUpdate = shadowAutoUpdate;
+  renderer.shadowMap.needsUpdate = shadowNeedsUpdate;
+  renderer.render(scene, camera);
 }
 
 export class ThreeWaterSnapshotPool {
@@ -1167,19 +1172,22 @@ export class ThreeWaterSnapshotPool {
     const target = this.target;
     if (!target) return;
 
-    this.savedVisibility.length = waterMeshes.length;
-    for (let i = 0; i < waterMeshes.length; i += 1) {
-      const m = waterMeshes[i]!;
-      this.savedVisibility[i] = m.visible;
-      m.visible = false;
-    }
-
     const prevTarget = renderer.getRenderTarget();
     const prevToneMapping = renderer.toneMapping;
     const prevExposure = renderer.toneMappingExposure;
     const prevShadowAutoUpdate = renderer.shadowMap.autoUpdate;
     const prevShadowNeedsUpdate = renderer.shadowMap.needsUpdate;
+    const prevBackground = scene.background;
+    const prevAutoClear = renderer.autoClear;
+    let hiddenWaterCount = 0;
     try {
+      this.savedVisibility.length = waterMeshes.length;
+      for (let i = 0; i < waterMeshes.length; i += 1) {
+        const m = waterMeshes[i]!;
+        this.savedVisibility[i] = m.visible;
+        m.visible = false;
+        hiddenWaterCount = i + 1;
+      }
       renderer.toneMapping = THREE.NoToneMapping;
       renderer.toneMappingExposure = 1;
       renderer.setRenderTarget(target);
@@ -1199,12 +1207,14 @@ export class ThreeWaterSnapshotPool {
       this.captures += 1;
     } finally {
       restorePomState();
+      renderer.autoClear = prevAutoClear;
+      scene.background = prevBackground;
       renderer.shadowMap.autoUpdate = prevShadowAutoUpdate;
       renderer.shadowMap.needsUpdate = prevShadowNeedsUpdate;
       renderer.toneMapping = prevToneMapping;
       renderer.toneMappingExposure = prevExposure;
       renderer.setRenderTarget(prevTarget);
-      for (let i = 0; i < waterMeshes.length; i += 1) {
+      for (let i = 0; i < hiddenWaterCount; i += 1) {
         waterMeshes[i]!.visible = this.savedVisibility[i]!;
       }
     }
@@ -1295,6 +1305,7 @@ export class ThreeWaterSnapshotPool {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    releaseDepthProxies(true);
     this.blitMat?.dispose();
     this.blitGeo?.dispose();
     this.blitScene = undefined;
