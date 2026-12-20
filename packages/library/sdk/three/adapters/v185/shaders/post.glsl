@@ -1035,10 +1035,11 @@ void main() {
   }
   float avgLogLum = luma.g > 1e-4 ? (luma.r / luma.g) : log(max(uKeyValue, 1e-4));
   // Anchor auto-exposure around authored intent with gentle bounded adaptation.
-  float evLo = max(uMinEv, uManualEv - 1.25);
-  float evHi = min(uMaxEv, uManualEv + 0.45);
+  float anchorEv = clamp(uManualEv, uMinEv, uMaxEv);
+  float evLo = max(uMinEv, anchorEv - 1.25);
+  float evHi = min(uMaxEv, anchorEv + 0.45);
   float meteredEv = ashfoxPostTargetEv(avgLogLum, uKeyValue, uCompEv, uMinEv, uMaxEv);
-  float targetEv = clamp(mix(uManualEv, meteredEv, 0.42), evLo, evHi);
+  float targetEv = clamp(mix(anchorEv, meteredEv, 0.42), evLo, evHi);
   vec4 prev = texelFetch(uPrevExposureTex, ivec2(0, 0), 0);
   float adaptedEv;
   float prevMul;
