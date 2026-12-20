@@ -226,6 +226,18 @@ export function getWorldSunVisibilityPass(root: THREE.Object3D): SunVisibilityPa
  * and post-sky / pre-metering additive bilateral upsample inside the HDR scene target.
  * Zero steady-state allocations and zero shader recompiles after warmup.
  */
+const isContextLostOf = (renderer: THREE.WebGLRenderer): boolean => {
+  const gl = typeof renderer.getContext === 'function' ? renderer.getContext() : null;
+  return Boolean(gl && typeof gl.isContextLost === 'function' && gl.isContextLost());
+};
+
+const eventCanvasOf = (renderer: THREE.WebGLRenderer): EventTarget | null => {
+  const dom = (renderer as { domElement?: unknown }).domElement;
+  return dom && typeof (dom as EventTarget).addEventListener === 'function'
+    ? (dom as EventTarget)
+    : null;
+};
+
 export class SunVisibilityPass {
   readonly tier: LookQualityTier;
   readonly tierSpec: SunVisibilityTierSpec;
@@ -265,8 +277,18 @@ export class SunVisibilityPass {
     { length: SUN_VIS_MAX_CASCADES },
     () => null,
   );
-  private readonly srcFbos = new WeakMap<THREE.RenderTarget, WebGLFramebuffer>();
-  private readonly verifiedSceneMaps = new WeakSet<THREE.RenderTarget>();
+  private srcFbos = new WeakMap<THREE.RenderTarget, WebGLFramebuffer>();
+  private verifiedSceneMaps = new WeakSet<THREE.RenderTarget>();
+  private contextCanvas: EventTarget | null = null;
+  private contextLost = false;
+  private readonly onContextLost = (): void => {
+    this.contextLost = true;
+    this.invalidateForContext();
+  };
+  private readonly onContextRestored = (): void => {
+    this.contextLost = false;
+    this.invalidateForContext();
+  };
   private depthSyncCount = 0;
   private shaftRenderCount = 0;
   private resizes = 0;
@@ -316,8 +338,9 @@ export class SunVisibilityPass {
     this.depthSyncHook.userData = { ashfoxRole: 'vfx' };
     this.depthSyncHook.onBeforeRender = (renderer) => {
       if (!this.active || !this.lastCsm) return;
-      this.syncCascadeDepth(renderer, this.lastCsm, this.pendingDirtyMask);
-      this.pendingDirtyMask = 0;
+      if (this.syncCascadeDepth(renderer, this.lastCsm, this.pendingDirtyMask) > 0) {
+        this.pendingDirtyMask = 0;
+      }
     };
 
     const data = new Uint8Array([255, 255, 255, 255]);
@@ -449,9 +472,34 @@ export class SunVisibilityPass {
     if (this.shaftCompositeMesh.parent !== group) group.add(this.shaftCompositeMesh);
   }
 
+  private trackContext(renderer: THREE.WebGLRenderer): boolean {
+    const next = eventCanvasOf(renderer);
+    if (next !== this.contextCanvas) {
+      this.contextCanvas?.removeEventListener('webglcontextlost', this.onContextLost);
+      this.contextCanvas?.removeEventListener('webglcontextrestored', this.onContextRestored);
+      this.contextCanvas = next;
+      this.contextCanvas?.addEventListener('webglcontextlost', this.onContextLost);
+      this.contextCanvas?.addEventListener('webglcontextrestored', this.onContextRestored);
+    }
+    return this.contextLost || isContextLostOf(renderer);
+  }
+
+  private invalidateForContext(): void {
+    this.srcFbos = new WeakMap();
+    this.verifiedSceneMaps = new WeakSet();
+    this.disposeAtlas();
+    this.disposeSceneDepthCopy();
+    this.shaftTarget?.dispose();
+    this.shaftTarget = null;
+    this.shaftW = 0;
+    this.shaftH = 0;
+    this.upsampleMat.uniforms.uShaftTex!.value = this.fallbackDepth;
+    this.pendingDirtyMask = 0b1111;
+  }
+
   /** Preallocates the single non-compare raw depth atlas once for this CSM configuration. */
   ensureAtlas(renderer: THREE.WebGLRenderer, csm: ThreeCsm): void {
-    if (!this.active) return;
+    if (!this.active || this.trackContext(renderer)) return;
     const cascades = Math.min(SUN_VIS_MAX_CASCADES, Math.max(1, csm.lights.length));
     const tileSize = Math.max(128, Math.floor(csm.shadowMapSize * this.tierSpec.depthAtlasScale));
     if (
@@ -599,7 +647,7 @@ export class SunVisibilityPass {
 
   /** Blits dirty cascade depth buffers into the preallocated raw non-compare atlas. */
   syncCascadeDepth(renderer: THREE.WebGLRenderer, csm: ThreeCsm, dirtyMask = 0b1111): number {
-    if (!this.active) return 0;
+    if (!this.active || this.trackContext(renderer)) return 0;
     const gl = renderer.getContext() as WebGL2RenderingContext;
     if (typeof gl.blitFramebuffer !== 'function') return 0;
     const prevTarget = renderer.getRenderTarget();
@@ -630,6 +678,7 @@ export class SunVisibilityPass {
   }
 
   private ensureSceneDepthCopy(renderer: THREE.WebGLRenderer, width: number, height: number): void {
+    if (this.trackContext(renderer)) return;
     if (
       this.shaftDepthTarget &&
       this.shaftDepthRenderer === renderer &&
@@ -674,6 +723,7 @@ export class SunVisibilityPass {
     renderer: THREE.WebGLRenderer,
     srcTarget: THREE.WebGLRenderTarget,
   ): boolean {
+    if (this.trackContext(renderer)) return false;
     const gl = renderer.getContext() as WebGL2RenderingContext;
     if (typeof gl.blitFramebuffer !== 'function') return false;
     return withDepthCopyState(renderer, gl, () => {
@@ -771,7 +821,7 @@ export class SunVisibilityPass {
     fullHeight: number,
     options?: SunVisibilityShaftOptions,
   ): THREE.WebGLRenderTarget | null {
-    if (!this.active) return null;
+    if (!this.active || this.trackContext(renderer)) return null;
     this.ensureShaftResources(fullWidth, fullHeight);
     if (!this.shaftTarget || !this.shaftMat || !this.shaftScene || !this.shaftCam) return null;
     const p = this.uniforms.uAshfoxShaftParams.value;
@@ -875,6 +925,9 @@ export class SunVisibilityPass {
 
   dispose(): void {
     this.disposed = true;
+    this.contextCanvas?.removeEventListener('webglcontextlost', this.onContextLost);
+    this.contextCanvas?.removeEventListener('webglcontextrestored', this.onContextRestored);
+    this.contextCanvas = null;
     this.disposeAtlas();
     this.disposeSceneDepthCopy();
     this.shaftTarget?.dispose();

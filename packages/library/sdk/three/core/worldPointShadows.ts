@@ -84,6 +84,67 @@ function attachPointShadowSceneHook(
   };
 }
 
+const canvasTargetOf = (renderer: THREE.WebGLRenderer): EventTarget | undefined => {
+  const dom = (renderer as { domElement?: unknown }).domElement;
+  return dom && typeof (dom as EventTarget).addEventListener === 'function'
+    ? (dom as EventTarget)
+    : undefined;
+};
+
+const isRendererContextLost = (renderer: THREE.WebGLRenderer): boolean => {
+  const gl = typeof renderer.getContext === 'function' ? renderer.getContext() : null;
+  return Boolean(gl && typeof gl.isContextLost === 'function' && gl.isContextLost());
+};
+
+const resetPointShadowState = (
+  active: Map<number, THREE.PointLight>,
+  pooledSlots: Iterable<THREE.PointLight>,
+  schedule: ReturnType<typeof createPointShadowSchedule>,
+  faceRenderer: { releaseCube(light: THREE.PointLight): void },
+  shapeBuffers: Map<number, LightShapeBuffer>,
+  activeShapes: Map<number, unknown>,
+  index: ReturnType<typeof createPointCasterIndex>,
+): void => {
+  for (const light of active.values()) {
+    schedule.deactivate(light.id);
+    faceRenderer.releaseCube(light);
+  }
+  for (const light of pooledSlots) faceRenderer.releaseCube(light);
+  shapeBuffers.clear();
+  activeShapes.clear();
+  index.clear();
+};
+
+const createContextTracker = (onInvalidate: () => void) => {
+  let canvas: EventTarget | undefined;
+  let lost = false;
+  const onLost = (): void => {
+    lost = true;
+    onInvalidate();
+  };
+  const onRestored = (): void => {
+    lost = false;
+    onInvalidate();
+  };
+  return {
+    bind(renderer: THREE.WebGLRenderer): void {
+      const next = canvasTargetOf(renderer);
+      if (next === canvas) return;
+      canvas?.removeEventListener('webglcontextlost', onLost);
+      canvas?.removeEventListener('webglcontextrestored', onRestored);
+      canvas = next;
+      canvas?.addEventListener('webglcontextlost', onLost);
+      canvas?.addEventListener('webglcontextrestored', onRestored);
+    },
+    isLost: (renderer: THREE.WebGLRenderer): boolean => lost || isRendererContextLost(renderer),
+    dispose(): void {
+      canvas?.removeEventListener('webglcontextlost', onLost);
+      canvas?.removeEventListener('webglcontextrestored', onRestored);
+      canvas = undefined;
+    },
+  };
+};
+
 export function createWorldPointShadows(budget: number) {
   const schedule = createPointShadowSchedule();
   const index = createPointCasterIndex();
@@ -102,6 +163,19 @@ export function createWorldPointShadows(budget: number) {
   let submittedInFrame = 0;
   let detach: (() => void) | undefined;
   let attachedScene: THREE.Scene | undefined;
+  const ctxTracker = createContextTracker(() => {
+    resetPointShadowState(
+      active,
+      pooledSlots,
+      schedule,
+      faceRenderer,
+      shapeBuffers,
+      activeShapes,
+      index,
+    );
+    renderedFrame = -1;
+    submittedInFrame = 0;
+  });
   const getShapeBuffer = (id: number): LightShapeBuffer => {
     let buffer = shapeBuffers.get(id);
     if (!buffer) {
@@ -135,6 +209,8 @@ export function createWorldPointShadows(budget: number) {
       (!renderer.shadowMap.autoUpdate && !renderer.shadowMap.needsUpdate)
     )
       return;
+    ctxTracker.bind(renderer);
+    if (ctxTracker.isLost(renderer)) return;
     // Pre-allocate pooled cube targets for every fixed shadow slot during setup/warmup
     // so mid-flight source activation performs zero FBO or texture allocations.
     for (const light of pooledSlots) {
@@ -228,20 +304,22 @@ export function createWorldPointShadows(budget: number) {
       detach = attachPointShadowSceneHook(scene, renderShadows);
     },
     dispose() {
+      ctxTracker.dispose();
       detach?.();
-      for (const light of active.values()) {
-        schedule.deactivate(light.id);
-        faceRenderer.releaseCube(light);
-      }
+      resetPointShadowState(
+        active,
+        pooledSlots,
+        schedule,
+        faceRenderer,
+        shapeBuffers,
+        activeShapes,
+        index,
+      );
       active.clear();
-      for (const light of pooledSlots) faceRenderer.releaseCube(light);
       pooledSlots.clear();
-      shapeBuffers.clear();
-      activeShapes.clear();
       staticCasters.length = 0;
       dynamicCasters.length = 0;
       combinedCasters.length = 0;
-      index.clear();
       faceRenderer.dispose();
     },
   };

@@ -13,6 +13,7 @@ import {
   type Phase2GiUniforms,
   type Phase2ProducerBundle,
   type Phase2ProducerFactoryContext,
+  type Phase2SunUniforms,
   type Phase2VoxelGiChunkInput,
   type Phase2VoxelGiProducer,
 } from './frame/contracts';
@@ -120,6 +121,80 @@ const restoreHookedGiMaterials = (
   hooked.clear();
 };
 
+const isGlLost = (renderer?: THREE.WebGLRenderer): boolean => {
+  const gl = renderer && typeof renderer.getContext === 'function' ? renderer.getContext() : null;
+  return Boolean(gl && typeof gl.isContextLost === 'function' && gl.isContextLost());
+};
+
+const createGlContextGate = (renderer: THREE.WebGLRenderer | undefined, onReset: () => void) => {
+  let lost = false;
+  const dom = (renderer as { domElement?: unknown } | undefined)?.domElement;
+  const target =
+    dom && typeof (dom as EventTarget).addEventListener === 'function'
+      ? (dom as EventTarget)
+      : null;
+  const onLost = (): void => {
+    lost = true;
+    onReset();
+  };
+  const onRestored = (): void => {
+    lost = false;
+    onReset();
+  };
+  target?.addEventListener('webglcontextlost', onLost);
+  target?.addEventListener('webglcontextrestored', onRestored);
+  return {
+    readyRenderer: (): THREE.WebGLRenderer | null =>
+      lost || !renderer || isGlLost(renderer) ? null : renderer,
+    dispose: (): void => {
+      target?.removeEventListener('webglcontextlost', onLost);
+      target?.removeEventListener('webglcontextrestored', onRestored);
+    },
+  };
+};
+
+const syncGiInvWorld = (
+  hasMatrix: boolean,
+  last: THREE.Matrix4,
+  world: THREE.Matrix4,
+  invUniform: THREE.IUniform<THREE.Matrix4>,
+): boolean => {
+  if (hasMatrix && sameMatrix4(last, world)) return true;
+  last.copy(world);
+  invUniform.value.copy(last).invert();
+  return true;
+};
+
+const propagateGiFrame = (
+  gi: Phase2VoxelGiProducer,
+  residency: GiResidencyStore,
+  packer: GiAtlasPacker,
+  renderer: THREE.WebGLRenderer,
+  uniforms: Phase2GiUniforms,
+): boolean => {
+  residency.writeLayout(gi, uniforms);
+  gi.propagate();
+  packGiOutput(gi, packer, renderer, uniforms);
+  return residency.hasPending();
+};
+
+const bindSunSceneMaterials = (
+  scene: THREE.Scene,
+  hookObject: THREE.Object3D,
+  uniforms: Phase2SunUniforms,
+  bound: Set<THREE.ShaderMaterial>,
+): void => {
+  scene.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh) || obj === hookObject) return;
+    for (const mat of Array.isArray(obj.material) ? obj.material : [obj.material]) {
+      if (mat instanceof THREE.ShaderMaterial) {
+        bound.add(mat);
+        syncUniformMap(mat.uniforms, uniforms);
+      }
+    }
+  });
+};
+
 /** Creates the single world-owned Phase 2 producer lifecycle controller. */
 export function createPhase2FrameController(
   ctx: Phase2ProducerFactoryContext,
@@ -153,6 +228,10 @@ export function createPhase2FrameController(
   let [lastBrickCount, lastSsrWeight] = [0, 0];
   let currentTier: LookQualityTier = ctx.tier;
   let lastSsrTex: THREE.Texture | null = null;
+  const glGate = createGlContextGate(ctx.renderer, () => {
+    giDirty = true;
+    onInvalidate();
+  });
 
   const resolveActiveGi = (): Phase2VoxelGiProducer | undefined =>
     disposed || currentTier === 'mobile'
@@ -216,21 +295,20 @@ export function createPhase2FrameController(
       lastBrickCount = count;
       giDirty = true;
     }
-    if (count === 0 || !ctx.renderer) {
-      if (giWasActive) deactivateGi(false);
+    const renderer = count === 0 ? null : glGate.readyRenderer();
+    if (!renderer) {
+      if (count === 0 && giWasActive) deactivateGi(false);
       return;
     }
-    if (!hasRootMatrix || !sameMatrix4(lastRootMatrix, ctx.root.matrixWorld)) {
-      lastRootMatrix.copy(ctx.root.matrixWorld);
-      giUniforms.uAshfoxGiInvWorld.value.copy(lastRootMatrix).invert();
-      hasRootMatrix = true;
-    }
+    hasRootMatrix = syncGiInvWorld(
+      hasRootMatrix,
+      lastRootMatrix,
+      ctx.root.matrixWorld,
+      giUniforms.uAshfoxGiInvWorld,
+    );
     if (!giDirty && !giNeedsBind && giWasActive) return;
     if (giDirty) {
-      residency.writeLayout(gi, giUniforms);
-      gi.propagate();
-      packGiOutput(gi, packer, ctx.renderer, giUniforms);
-      giDirty = residency.hasPending();
+      giDirty = propagateGiFrame(gi, residency, packer, renderer, giUniforms);
       giWasActive = true;
     }
     giNeedsBind = false;
@@ -254,15 +332,7 @@ export function createPhase2FrameController(
     const sun = runtime.sunVisibility;
     if (!sun || disposed) return;
     if (csm && sun.active) sun.syncCascadeDepth(renderer, csm);
-    scene.traverse((obj) => {
-      if (!(obj instanceof THREE.Mesh) || obj === sun.hookObject) return;
-      for (const mat of Array.isArray(obj.material) ? obj.material : [obj.material]) {
-        if (mat instanceof THREE.ShaderMaterial) {
-          boundSunShaderMats.add(mat);
-          syncUniformMap(mat.uniforms, sun.uniforms);
-        }
-      }
-    });
+    bindSunSceneMaterials(scene, sun.hookObject, sun.uniforms, boundSunShaderMats);
   };
   const onInvalidate = (): void => {
     lastSsrTex = null;
@@ -296,6 +366,7 @@ export function createPhase2FrameController(
   const dispose = (): void => {
     if (disposed) return;
     disposed = true;
+    glGate.dispose();
     resetGiTracking();
     onInvalidate();
     deactivateGi(true);

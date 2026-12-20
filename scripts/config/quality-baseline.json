@@ -488,7 +488,7 @@
       "cognitive": 83
     },
     "packages/library/sdk/three/adapters/v185/pointShadowFace.ts::createPointShadowRenderer": {
-      "cognitive": 49
+      "cognitive": 48
     },
     "packages/library/sdk/three/core/actor.ts::createActorInstance": {
       "lines": 497,
@@ -520,8 +520,8 @@
       "cognitive": 32
     },
     "packages/library/sdk/three/core/temporalCamera/frameBindings.ts::createPhase2FrameController": {
-      "lines": 254,
-      "cognitive": 130
+      "lines": 250,
+      "cognitive": 114
     },
     "packages/library/sdk/three/core/vfx.ts::createVfxService": {
       "cognitive": 64
@@ -585,7 +585,7 @@
       "cognitive": 93
     },
     "packages/library/sdk/three/core/worldPointShadows.ts::createWorldPointShadows": {
-      "cognitive": 74
+      "cognitive": 72
     },
     "packages/library/sdk/three/core/worldQuery.ts::runWorldNavSearchByIds": {
       "cognitive": 49
