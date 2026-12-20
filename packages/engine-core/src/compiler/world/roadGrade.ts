@@ -354,6 +354,8 @@ const stampBandCell = (
     ctx.roadDist[nIdx] = Infinity;
     ctx.roadSegIdx[nIdx] = -1;
   }
+  if (dist >= ctx.roadDist[nIdx]!) return;
+  if (isSwitchbackSpilloverBlocked(ctx, nIdx, segIdx, dist, sample.targetY)) return;
   const inBridge = ctx.decksAt(wx, wz).some(({ value: b }) => isPointOnBridgeDeck(b, wx, wz));
   const ownedByCurrent = ctx.roadDist[nIdx]! < 1e8;
   const blockedPad = Boolean(
@@ -372,8 +374,7 @@ const stampBandCell = (
       sample.curbHeightM,
     );
   }
-  if (blockedPad || dist >= ctx.roadDist[nIdx]!) return;
-  if (isSwitchbackSpilloverBlocked(ctx, nIdx, segIdx, dist, sample.targetY)) return;
+  if (blockedPad) return;
   const flood = ctx.floodFloor?.[nIdx] ?? -1e6;
   const localWl = ctx.waterLevel[nIdx]! > -1e5 ? ctx.waterLevel[nIdx]! + 1.0 : -1e6;
   const dryDatum = Math.max(flood, localWl, ctx.seaLevel + 1.0);
