@@ -296,7 +296,7 @@ const checkSettlementSkyline = (
   for (const { label } of skylineInversions(buildings)) issues.push(`${s.name}:${label}`);
 };
 
-/** Hard gate 5: verifies rising vertical massing from outskirts -> wards -> civic/citadel. */
+/** Hard gate 5: verifies rising vertical massing from outskirts -> wards -> high/civic core. */
 export const auditSkylineHierarchy = (product: WorldProduct): SettlementGateAuditResult => {
   const issues: string[] = [];
   for (const s of product.settlements) checkSettlementSkyline(product, s, issues);

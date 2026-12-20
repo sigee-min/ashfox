@@ -1,4 +1,11 @@
 import { districtRoles } from '../../../../../library/sdk/language/world';
+import { extractCorridorFaces, type CorridorSegmentInput, type Pt2 } from '../parcelFaces';
+import {
+  subdivideCorridorFace,
+  type OrientedParcel,
+  type ParcelSubdivisionResult,
+} from '../parcelSplit';
+import { resolveSettlementRecipe } from '../settlementThemes';
 import { boxHitsStreet } from './clearance';
 import { parcelBox } from './siteCheck';
 import type { WorldCompiledParcel } from '../contract';
@@ -7,6 +14,7 @@ import {
   clampAboveNeighborWater,
   gridCellIndex,
   measureSiteTerrain,
+  sampleBaseHeight,
   type StreetEdge,
   type Xz,
 } from './contract';
@@ -16,30 +24,31 @@ import { DISTRICT_PARCEL_KIND } from './profiles';
 import { siteProfile } from './roles';
 import { siteBoxAt, type BuildingRequest, type SiteBox, type SitePlanCtx } from './siteCheck';
 
-/** A building site on one side of a street, squared to the nearest cardinal direction. */
+/** A building site on one side of a street preserving its continuous frontage frame. */
 export interface FrontageStation {
   readonly edge: StreetEdge;
   readonly side: -1 | 1;
   readonly at: Xz;
   readonly tangent: Xz;
-  /** Cardinal direction from the street into the lots. */
+  /** Continuous unit direction from the street into the parcel. */
   readonly inward: Xz;
 }
 
 const TANGENT_SPAN = 4;
-/** Past this slant a cardinal front would show its corner to the street. */
-const MAX_SLANT = 0.7;
+
+/** Shortest unsigned angular difference in degrees `[0, 180]`. */
+export const angleDiffDeg = (a: number, b: number): number => {
+  const diff = Math.abs(((((a - b) % 360) + 540) % 360) - 180);
+  return diff;
+};
 
 const stationAt = (edge: StreetEdge, i: number, side: -1 | 1): FrontageStation | null => {
   const a = edge.points[Math.max(0, i - TANGENT_SPAN)]!;
   const b = edge.points[Math.min(edge.points.length - 1, i + TANGENT_SPAN)]!;
   const [dx, dz] = [b[0] - a[0], b[1] - a[1]];
-  const [major, minor] = [
-    Math.max(Math.abs(dx), Math.abs(dz)),
-    Math.min(Math.abs(dx), Math.abs(dz)),
-  ];
-  if (major < 1 || minor / major > MAX_SLANT) return null;
-  const tangent: Xz = Math.abs(dx) >= Math.abs(dz) ? [Math.sign(dx), 0] : [0, Math.sign(dz)];
+  const len = Math.hypot(dx, dz);
+  if (len < 1) return null;
+  const tangent: Xz = [dx / len, dz / len];
   return {
     edge,
     side,
@@ -59,20 +68,150 @@ export const frontageStations = (edge: StreetEdge, side: -1 | 1): readonly Front
 export const facingOf = (inward: Xz): number =>
   ((Math.atan2(-inward[0], -inward[1]) * 180) / Math.PI + 360) % 360;
 
+const seedFromText = (text: string): number => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h >>> 0;
+};
+
+const ringBoundarySegments = (center: Xz, radius: number, sides = 16): CorridorSegmentInput[] => {
+  const pts: Pt2[] = [];
+  for (let i = 0; i < sides; i += 1) {
+    const ang = (i / sides) * Math.PI * 2;
+    pts.push([center[0] + Math.cos(ang) * radius, center[1] + Math.sin(ang) * radius]);
+  }
+  return pts.map((a, i) => ({
+    id: `boundary_${i}`,
+    a,
+    b: pts[(i + 1) % pts.length]!,
+    kind: 'boundary' as const,
+    width: 0,
+  }));
+};
+
+const slopeSampler =
+  (ctx: SitePlanCtx) =>
+  (x: number, z: number): Pt2 => {
+    const eps = Math.max(1, ctx.env.cellSize);
+    const hx0 = sampleBaseHeight(ctx.env, x - eps, z);
+    const hx1 = sampleBaseHeight(ctx.env, x + eps, z);
+    const hz0 = sampleBaseHeight(ctx.env, x, z - eps);
+    const hz1 = sampleBaseHeight(ctx.env, x, z + eps);
+    return [(hx1 - hx0) / (2 * eps), (hz1 - hz0) / (2 * eps)];
+  };
+
+const plazaRingPolygon = (center: Xz, radius: number, sides = 12): Pt2[] => {
+  const out: Pt2[] = [];
+  for (let i = 0; i < sides; i += 1) {
+    const ang = (i / sides) * Math.PI * 2;
+    out.push([center[0] + Math.cos(ang) * radius, center[1] + Math.sin(ang) * radius]);
+  }
+  return out;
+};
+
+const simplifyPolyline = (points: readonly Xz[], eps = 0.5): Xz[] => {
+  if (points.length <= 2) return [...points];
+  const out: Xz[] = [points[0]!];
+  for (let i = 1; i < points.length - 1; i += 1) {
+    const a = out[out.length - 1]!;
+    const b = points[i]!;
+    const c = points[i + 1]!;
+    const abx = b[0] - a[0];
+    const abz = b[1] - a[1];
+    const acx = c[0] - a[0];
+    const acz = c[1] - a[1];
+    const acLen = Math.hypot(acx, acz);
+    if (acLen < 1e-6) continue;
+    const perp = Math.abs(abx * acz - abz * acx) / acLen;
+    if (perp > eps) out.push(b);
+  }
+  out.push(points[points.length - 1]!);
+  return out;
+};
+
+interface PartitionCacheEntry {
+  readonly edgeCount: number;
+  readonly key: string;
+  readonly value: {
+    readonly parcels: readonly OrientedParcel[];
+    readonly results: readonly ParcelSubdivisionResult[];
+  };
+}
+
+const PARTITION_CACHE = new WeakMap<readonly StreetEdge[], PartitionCacheEntry>();
+
+/**
+ * Single canonical parcel owner: extracts bounded planar faces from the frozen corridor edges
+ * and subdivides them using the settlement's typed `.ashfox` recipe and terrain slope gradient.
+ */
+export const partitionSettlementCorridors = (
+  ctx: SitePlanCtx,
+): {
+  readonly parcels: readonly OrientedParcel[];
+  readonly results: readonly ParcelSubdivisionResult[];
+} => {
+  const key = `${ctx.spec.name}:${ctx.plazaCenter[0]},${ctx.plazaCenter[1]}:${ctx.edges.length}`;
+  const cached = PARTITION_CACHE.get(ctx.edges);
+  if (cached && cached.edgeCount === ctx.edges.length && cached.key === key) return cached.value;
+  const recipe = resolveSettlementRecipe(
+    ctx.spec,
+    ctx.theme,
+    seedFromText(ctx.spec.name),
+    slopeSampler(ctx),
+  );
+  const segments: CorridorSegmentInput[] = ringBoundarySegments(ctx.spec.at, ctx.spec.radius);
+  for (const edge of ctx.edges) {
+    const pts = simplifyPolyline(edge.points, 0.5);
+    for (let i = 1; i < pts.length; i += 1) {
+      segments.push({
+        id: `${edge.id}_${i - 1}`,
+        a: pts[i - 1]!,
+        b: pts[i]!,
+        kind: 'surface',
+        width: edge.width,
+        level: 0,
+      });
+    }
+  }
+  const protectedAreas =
+    ctx.plazaRadius > 0
+      ? [
+          {
+            id: 'plaza',
+            kind: 'protected' as const,
+            ring: plazaRingPolygon(ctx.plazaCenter, ctx.plazaRadius + 1),
+          },
+        ]
+      : [];
+  const extracted = extractCorridorFaces(segments, {
+    setbackM: Math.max(0, recipe.setbacks[0] * 0.25),
+    protectedAreas,
+    source: ctx.spec.name,
+  });
+  const results = extracted.faces.map((face) => subdivideCorridorFace(face, recipe));
+  const value = { parcels: results.flatMap((r) => r.parcels), results };
+  PARTITION_CACHE.set(ctx.edges, { edgeCount: ctx.edges.length, key, value });
+  return value;
+};
+
 /** Front walls step back this far at most to clear a bend before the site is refused. */
 export const FRONT_JOGS = [0, 1, 2, 3] as const;
 
-/** Squares a building up to a street station at its declared setback. */
+/** Places a building at a street frontage station and its declared setback. */
 export const siteOnFrontage = (
   ctx: SitePlanCtx,
   st: FrontageStation,
   req: BuildingRequest,
   jog: number,
 ): SiteBox => {
+  const recipe = resolveSettlementRecipe(ctx.spec, ctx.theme, seedFromText(ctx.spec.name));
   const off =
     st.edge.width * 0.5 +
     1 +
-    siteProfile(req.building, ctx.zoning.theme).setback_m +
+    Math.max(siteProfile(req.building, ctx.zoning.theme).setback_m, recipe.setbacks[0]) +
     jog +
     req.footprint[1] * 0.5;
   return siteBoxAt(
@@ -84,10 +223,10 @@ export const siteOnFrontage = (
   );
 };
 
-/** Lot outline in the building's frame: side yards, back yard, and a one-metre forecourt. */
+/** Lot outline in the building's continuous frame: side yards, back yard, and a one-metre forecourt. */
 const lotShape = (site: SiteBox, sideM: number, backM: number) => {
   const rad = (site.facingDeg * Math.PI) / 180;
-  const [fx, fz] = [Math.round(Math.sin(rad)), Math.round(Math.cos(rad))];
+  const [fx, fz] = [Math.sin(rad), Math.cos(rad)];
   const front = 1;
   const shift = (front - backM) * 0.5;
   return {

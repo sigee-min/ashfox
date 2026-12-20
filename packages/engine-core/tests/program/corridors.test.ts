@@ -201,10 +201,24 @@ assert.throws(
   () => compileCampus({ roadExtra: 'grade_mode = bridge;' }),
   /requires a declared bridge/,
 );
-assert.throws(() => compileCampus({ flatten: 'contour_bias = 0.5;' }), /unconsumed S4 constraint/);
+const [lo, hi] = [0, 0.95].map((b) =>
+  compileCampus({
+    roadExtra: 'contour_bias = 0;',
+    flatten: `contour_bias = ${b}; subdivision = grid; spacing = 1m; setbacks = (1, 1, 2); parcel_area = (40, 360); frontage_bounds = (5, 36); uses = [civic, plaza, dwelling];`,
+  }),
+);
+const bias = (w: typeof lo) => w!.source.settlements[0]?.recipe?.contourBias;
+const th = lo!.settlements[0]?.theme;
+assert.deepEqual([bias(lo), bias(hi)], [0, 0.95]);
+assert.ok(th?.subdivision === 'grid' && th.uses?.includes('plaza'));
+assert.notDeepEqual(lo!.roads[0]?.points, contoured.roads[0]?.points);
+assert.deepEqual(lo!.roads[0]?.points, hi!.roads[0]?.points);
 const mixedS3 = compileTestWorld(
   parseWorldSource(
-    mountainCampusSource({ roadExtra: 'contour_bias = 0.5;' }).replace(
+    mountainCampusSource({
+      roadExtra: 'contour_bias = 0.5;',
+      flatten: 'contour_bias = 0.6; subdivision = obb; axis_weights = (1.4, 1);',
+    }).replace(
       'avoid = [settlements, roads, water, cliffs];',
       'avoid = [settlements];\n    corridor_band = (2, 16);',
     ),
@@ -219,6 +233,13 @@ assert.ok(
       (s) =>
         !isCorridorFloraCleared(hf3.roadMask, worldGridIndex(hf3, s.position[0], s.position[2])),
     ),
+);
+assert.ok(
+  mixedS3.scatters.every(({ position: [x, , z] }) =>
+    (mixedS3.settlements[0]!.village?.parcels ?? []).every(
+      (l) => Math.hypot(x - l.center[0], z - l.center[1]) >= Math.min(l.width, l.depth) * 0.45,
+    ),
+  ),
 );
 
 // 4. Two crossing levels stay separated + spiky hillside S2 civil filter preserves hard core & exterior.

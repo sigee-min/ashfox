@@ -1,3 +1,4 @@
+import type { ParcelRecipe, SubdivisionMode } from './parcelSplit';
 import { resolveWindowStyle } from './windowStyle';
 import type { WorldCompiledSettlement, SettlementTheme, WindowStyle } from './contract';
 import type { WorldTimeStage } from '../../../../library/sdk/spec/timeStages';
@@ -59,7 +60,44 @@ const residentProfile = (
   return profile;
 };
 
+const validateRecipeFields = (
+  file: string,
+  value: RecordEntry<'settlement_theme'>['value'],
+  span?: RecordEntry<'settlement_theme'>['span'],
+) => {
+  if (
+    value.axis_weights &&
+    (value.axis_weights[0] < 0 ||
+      value.axis_weights[1] < 0 ||
+      value.axis_weights[0] + value.axis_weights[1] <= 0)
+  ) {
+    failTheme(file, 'axis_weights must be nonnegative with a positive sum', span);
+  }
+  if (
+    value.parcel_area &&
+    (value.parcel_area[0] <= 0 || value.parcel_area[1] < value.parcel_area[0])
+  ) {
+    failTheme(file, 'parcel_area must be positive and ordered [min, max]', span);
+  }
+  if (
+    value.frontage_bounds &&
+    (value.frontage_bounds[0] <= 0 || value.frontage_bounds[1] < value.frontage_bounds[0])
+  ) {
+    failTheme(file, 'frontage_bounds must be positive and ordered [min, max]', span);
+  }
+  if (value.setbacks && value.setbacks.some((v) => v < 0)) {
+    failTheme(file, 'setbacks must be nonnegative', span);
+  }
+  if (value.spacing !== undefined && value.spacing < 0) {
+    failTheme(file, 'spacing must be nonnegative', span);
+  }
+  if (value.contour_bias !== undefined && (value.contour_bias < 0 || value.contour_bias > 1)) {
+    failTheme(file, 'contour_bias must be within [0, 1]', span);
+  }
+};
+
 const validate = ({ file, value, span }: RecordEntry<'settlement_theme'>) => {
+  validateRecipeFields(file, value, span);
   if (value.flock !== undefined && !isLifeName(value.flock)) {
     failTheme(file, 'Invalid flock model ' + value.flock, span);
   }
@@ -216,6 +254,41 @@ export const resolveThemes = (records: RecordRegistry, bindings: RoadBindings) =
         return road;
       }),
     }),
+  };
+};
+
+/**
+ * Single domain-neutral resolver combining per-settlement `.ashfox` recipe overrides with
+ * `settlement_theme` defaults. All parcel subdivision, frontage, setback, spacing, contour
+ * bias, and use-mix policy flows through this one record.
+ */
+export const resolveSettlementRecipe = (
+  spec: WorldSettlementSpec,
+  theme: SettlementTheme | undefined,
+  seed: number,
+  slopeAt?: ParcelRecipe['slopeAt'],
+): ParcelRecipe => {
+  const r = spec.recipe;
+  const mode: SubdivisionMode =
+    r?.subdivision ?? theme?.subdivision ?? (theme?.features.straight_streets ? 'grid' : 'obb');
+  const axisWeights = r?.axisWeights ?? theme?.axis_weights ?? ([1, 1] as const);
+  const spacing = r?.spacing ?? theme?.spacing ?? 1;
+  const setbacks = r?.setbacks ?? theme?.setbacks ?? ([1, 1, 2] as const);
+  const parcelArea = r?.parcelArea ?? theme?.parcel_area ?? ([32, 360] as const);
+  const frontageBounds = r?.frontageBounds ?? theme?.frontage_bounds ?? ([5, 32] as const);
+  const uses = r?.uses ?? theme?.uses ?? (['dwelling', 'civic', 'yard'] as const);
+  const contourBias = r?.contourBias ?? theme?.contour_bias ?? 0.5;
+  return {
+    mode,
+    axisWeights,
+    spacing,
+    setbacks,
+    parcelArea,
+    frontageBounds,
+    uses,
+    contourBias,
+    seed,
+    ...(slopeAt ? { slopeAt } : {}),
   };
 };
 

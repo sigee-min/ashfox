@@ -64,8 +64,8 @@ export interface WorldLivingState extends WorldStagePolicy {
   readonly interiorLights?: readonly WorldNightLight[];
   readonly nightLights: readonly WorldNightLight[];
   readonly subterraneanLights?: readonly WorldNightLight[];
-  /** Atmospheric perspective profile; omitted for rural/medieval worlds. */
-  /** Default active dynamic point-light budget; omitted for default 8-light rural/medieval worlds. */
+  /** Atmospheric perspective profile; omitted when default atmosphere applies. */
+  /** Default active dynamic point-light budget; omitted for default 8-light worlds. */
   readonly maxPointLights?: number;
   /** Smoke, sounds, residents and animals of the settlements; absent in an empty world. */
   readonly life?: WorldLifeState;
