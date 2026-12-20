@@ -52,6 +52,46 @@ export const isWarmClayRamp = (colors: readonly LinearTriple[]): boolean => {
   return mid[0] > mid[1] * 1.45 && mid[0] > mid[2] * 1.7;
 };
 
+/** Detects neutral high-value multiplier ramps used by vertex-tinted props. */
+const isNeutralMultiplierRamp = (colors: readonly LinearTriple[]): boolean => {
+  let lumaSum = 0;
+  for (const c of colors) {
+    const hi = Math.max(c[0], c[1], c[2]);
+    const lo = Math.min(c[0], c[1], c[2]);
+    if (hi - lo > 0.012) return false;
+    lumaSum += rgbLuma(c);
+  }
+  return lumaSum / Math.max(1, colors.length) > 0.45;
+};
+
+/**
+ * Calibrates linear diffuse reflectance into a plausible physical envelope while
+ * preserving chromaticity/saturation ratios and leaving neutral prop multipliers untouched.
+ */
+export const calibrateDiffuse = (
+  rgb: LinearTriple,
+  colors: readonly LinearTriple[],
+  maxLuma = 0.82,
+  minLuma = 0.018,
+): LinearTriple => {
+  if (isNeutralMultiplierRamp(colors)) return rgb;
+  const luma = rgbLuma(rgb);
+  if (luma <= 1e-6) return [minLuma, minLuma, minLuma];
+  if (luma < minLuma) {
+    const s = minLuma / luma;
+    return clampRgb(rgb[0] * s, rgb[1] * s, rgb[2] * s);
+  }
+  if (luma > maxLuma) {
+    const s = maxLuma / luma;
+    return clampRgb(rgb[0] * s, rgb[1] * s, rgb[2] * s);
+  }
+  return rgb;
+};
+
+/** Clamps a noise frequency safely below the tile's Nyquist limit to prevent aliasing. */
+export const nyquistFreq = (freq: number, size: number, maxRatio = 0.38): number =>
+  Math.max(4, Math.min(Math.round(freq), Math.max(4, Math.floor(size * maxRatio))));
+
 export const sampleRamp = (
   colors: readonly LinearTriple[],
   t: number,
@@ -102,9 +142,12 @@ export const tileValueNoise = (
   return lerp(lerp(a, b, sx), lerp(c, d, sx), sy);
 };
 
-/** High-frequency secondary mineral grit in [-1, 1] without cloud blobs. */
-export const microGrit = (u: number, v: number, freq: number, seed: number): number => {
-  const n1 = tileValueNoise(u, v, freq, freq, seed);
-  const n2 = tileValueNoise(u, v, freq * 2, freq * 2, seed + 73);
-  return (n1 * 0.6 + n2 * 0.4 - 0.5) * 2;
+/** Nyquist-filtered high-frequency secondary mineral grit in [-1, 1] without cloud blobs. */
+export const microGrit = (u: number, v: number, freq: number, seed: number, size = 256): number => {
+  const f1 = nyquistFreq(freq, size, 0.32);
+  const f2 = nyquistFreq(freq * 2, size, 0.44);
+  const n1 = tileValueNoise(u, v, f1, f1, seed);
+  if (f2 <= f1) return (n1 - 0.5) * 2;
+  const n2 = tileValueNoise(u, v, f2, f2, seed + 73);
+  return (n1 * 0.62 + n2 * 0.38 - 0.5) * 2;
 };

@@ -2,8 +2,10 @@ import { clamp01, lerp, smoothstep } from '@ashfox/internal-contracts';
 import { hash2d } from '../../../math/noise';
 import { fract, mixRgb, periodicVoronoi2 } from '../../procedural/noise';
 import {
+  calibrateDiffuse,
   edgeDist,
   microGrit,
+  nyquistFreq,
   quantizeRgb,
   sampleRamp,
   scaleRgb,
@@ -41,7 +43,7 @@ export const sampleRoofTiles = (
   const slope = lerp(0.72, 0.34, fy);
   const cellVar = signedHash(col, row, seed + 41);
   const cellWarm = signedHash(col, row, seed + 97);
-  const grit = microGrit(u, v, 40, seed + 181) * noiseScale;
+  const grit = microGrit(u, v, 40, seed + 181, size) * noiseScale;
 
   const tileH = slope + bevelX * 0.14 + cellVar * 0.09 + grit * 0.03;
   const height = clamp01(lerp(0.1, tileH, Math.min(gapX, lipMask)));
@@ -53,39 +55,58 @@ export const sampleRoofTiles = (
   );
   const tileRgb = shiftRgbWarmth(base, cellWarm * 0.45, 1 + cellVar * 0.22);
   const seamRgb = scaleRgb(colors[0]!, 0.35);
-  const rgb = quantizeRgb(mixRgb(seamRgb, tileRgb, Math.min(gapX, lipMask)), quantizeSteps);
+  const rgb = calibrateDiffuse(
+    quantizeRgb(mixRgb(seamRgb, tileRgb, Math.min(gapX, lipMask)), quantizeSteps),
+    colors,
+  );
   const roughness = clamp01(
-    lerp(0.95, 0.66 - bevelX * 0.12 + grit * 0.06, Math.min(gapX, lipMask)),
+    lerp(0.95, 0.72 - bevelX * 0.14 + grit * 0.06, Math.min(gapX, lipMask)),
   );
   return { height, rgb, roughness };
 };
 
-/** Sharp asymmetric wind-sculpted sand ripples with quartz micro-grain sparkle. */
+/** Isotropic wind-settled sand with multi-scale mineral grains and soft quartz micro-glint. */
 export const sampleSandRipples = (
   u: number,
   v: number,
   scale: number,
   ctx: MaterialContext,
 ): MaterialSample => {
-  const { seed, colors, quantizeSteps, noiseScale } = ctx;
-  const ridges = Math.max(4, Math.round(scale * 2));
-  const warp = (tileValueNoise(u, v, 2, ridges, seed + 19) - 0.5) * 0.35;
-  const phase = fract(v * ridges + warp);
-  // Asymmetric triangle-wave crest: gentle windward rise, steep leeward slip-face.
-  const crest = phase < 0.72 ? phase / 0.72 : 1 - (phase - 0.72) / 0.28;
-  const sharpCrest = Math.pow(crest, 0.85);
+  const { seed, size, colors, quantizeSteps, noiseScale } = ctx;
+  // Strictly equal X/Y periodic frequencies keep the angular spectrum isotropic across rotations.
+  const baseFreq = Math.max(2, Math.round(scale * 0.75));
+  const hollow = tileValueNoise(u, v, baseFreq, baseFreq, seed + 19);
+  const meso = tileValueNoise(u, v, baseFreq * 2 + 1, baseFreq * 2 + 1, seed + 53);
+  const fineFreq = nyquistFreq(Math.max(12, baseFreq * 4), size, 0.28);
+  const cluster = tileValueNoise(u, v, fineFreq, fineFreq, seed + 89);
+  const grainCells = nyquistFreq(24, size, 0.24);
+  const grains = periodicVoronoi2(u, v, grainCells, grainCells, 0.92, seed + 131);
+  const grainBump = (1 - smoothstep(0.0, 0.55, grains.f1)) * (0.45 + 0.55 * grains.cellHash);
+  const grit = microGrit(u, v, 38, seed + 149, size) * noiseScale;
+
+  // Band-limited quartz fleck sparkle sampled on an isotropic grid below Nyquist.
+  const sparkN = Math.max(16, Math.min(64, Math.floor(size * 0.5)));
   const sparkle = hash2d(
-    wrapIdx(Math.floor(u * 256), 256),
-    wrapIdx(Math.floor(v * 256), 256),
+    wrapIdx(Math.floor(u * sparkN), sparkN),
+    wrapIdx(Math.floor(v * sparkN), sparkN),
     seed + 307,
   );
-  const grit = microGrit(u, v, 64, seed + 149) * noiseScale;
+  const glint = sparkle > 0.972 ? 0.09 : 0;
 
-  const height = clamp01(0.18 + sharpCrest * 0.62 + grit * 0.07);
-  const base = sampleRamp(colors, clamp01(0.28 + sharpCrest * 0.52 + grit * 0.1), quantizeSteps);
-  const glint = sparkle > 0.965 ? 0.14 : 0;
-  const rgb = quantizeRgb(scaleRgb(base, 0.92 + sharpCrest * 0.18 + glint), quantizeSteps);
-  const roughness = clamp01(sparkle > 0.96 ? 0.28 : 0.86 - sharpCrest * 0.08 + grit * 0.05);
+  const macroMix = hollow * 0.46 + meso * 0.34 + cluster * 0.2;
+  const height = clamp01(0.32 + macroMix * 0.34 + grainBump * 0.08 + grit * 0.035);
+  const base = sampleRamp(
+    colors,
+    clamp01(0.28 + macroMix * 0.52 + (grainBump - 0.35) * 0.12 + grit * 0.05),
+    quantizeSteps,
+  );
+  const warmVar = (grains.cellHash2 - 0.5) * 0.14 + (cluster - 0.5) * 0.12;
+  const rgb = calibrateDiffuse(
+    quantizeRgb(shiftRgbWarmth(base, warmVar, 0.94 + macroMix * 0.12 + glint), quantizeSteps),
+    colors,
+    0.58,
+  );
+  const roughness = clamp01(sparkle > 0.975 ? 0.56 : 0.9 - macroMix * 0.05 + grit * 0.03);
   return { height, rgb, roughness };
 };
 
@@ -96,15 +117,21 @@ export const sampleBarkPlates = (
   scale: number,
   ctx: MaterialContext,
 ): MaterialSample => {
-  const { seed, colors, quantizeSteps, noiseScale } = ctx;
+  const { seed, size, colors, quantizeSteps, noiseScale } = ctx;
   const cols = Math.max(8, Math.round(scale * 2.4));
   const rows = Math.max(2, Math.round(scale * 0.55));
   const wx = (tileValueNoise(u, v, cols * 2, rows * 4, seed + 17) - 0.5) * 0.032;
   const plates = periodicVoronoi2(fract(u + wx), v, cols, rows, 0.78, seed);
   const fissure = smoothstep(0.02, 0.11 + plates.cellHash * 0.06, plates.edge);
-  const fibers = tileValueNoise(u, v, cols * 5, rows * 2, seed + 109);
-  const fineStreak = tileValueNoise(u, v, cols * 9, rows * 3, seed + 173);
-  const grit = microGrit(u, v, 44, seed + 223) * noiseScale;
+  const fibers = tileValueNoise(u, v, nyquistFreq(cols * 5, size, 0.35), rows * 2, seed + 109);
+  const fineStreak = tileValueNoise(
+    u,
+    v,
+    nyquistFreq(cols * 9, size, 0.42),
+    nyquistFreq(rows * 3, size, 0.35),
+    seed + 173,
+  );
+  const grit = microGrit(u, v, 44, seed + 223, size) * noiseScale;
 
   const ridgeH =
     0.28 + fissure * 0.44 + (fibers - 0.5) * 0.16 + (fineStreak - 0.5) * 0.1 + grit * 0.035;
@@ -114,8 +141,11 @@ export const sampleBarkPlates = (
     clamp01(0.18 + fissure * 0.54 + (fibers - 0.5) * 0.28),
     quantizeSteps,
   );
-  const rgb = quantizeRgb(mixRgb(scaleRgb(colors[0]!, 0.3), base, fissure), quantizeSteps);
-  const roughness = clamp01(lerp(0.96, 0.84 - fibers * 0.14, fissure));
+  const rgb = calibrateDiffuse(
+    quantizeRgb(mixRgb(scaleRgb(colors[0]!, 0.32), base, fissure), quantizeSteps),
+    colors,
+  );
+  const roughness = clamp01(lerp(0.96, 0.86 - fibers * 0.12, fissure));
   return { height, rgb, roughness };
 };
 
@@ -126,20 +156,29 @@ export const sampleFiberBundles = (
   scale: number,
   ctx: MaterialContext,
 ): MaterialSample => {
-  const { seed, colors, quantizeSteps, noiseScale } = ctx;
-  const f = Math.max(6, Math.round(scale * 6));
+  const { seed, size, colors, quantizeSteps, noiseScale } = ctx;
+  const f = nyquistFreq(Math.max(6, Math.round(scale * 6)), size, 0.3);
   const strand = tileValueNoise(u, v, f, Math.max(2, Math.round(scale)), seed);
-  const fine = tileValueNoise(u, v, f * 2, Math.max(3, Math.round(scale * 2)), seed + 79);
+  const fine = tileValueNoise(
+    u,
+    v,
+    nyquistFreq(f * 2, size, 0.42),
+    nyquistFreq(Math.max(3, Math.round(scale * 2)), size, 0.3),
+    seed + 79,
+  );
   const groove = smoothstep(0.18, 0.82, strand);
-  const grit = microGrit(u, v, 48, seed + 157) * noiseScale;
+  const grit = microGrit(u, v, 48, seed + 157, size) * noiseScale;
   const height = clamp01(0.2 + groove * 0.48 + (fine - 0.5) * 0.18 + grit * 0.05);
   const base = sampleRamp(
     colors,
     clamp01(0.26 + groove * 0.54 + (fine - 0.5) * 0.2),
     quantizeSteps,
   );
-  const rgb = quantizeRgb(scaleRgb(base, 0.82 + groove * 0.32), quantizeSteps);
-  const roughness = clamp01(0.92 - groove * 0.22 + grit * 0.05);
+  const rgb = calibrateDiffuse(
+    quantizeRgb(scaleRgb(base, 0.82 + groove * 0.32), quantizeSteps),
+    colors,
+  );
+  const roughness = clamp01(0.93 - groove * 0.18 + grit * 0.05);
   return { height, rgb, roughness };
 };
 
@@ -154,7 +193,7 @@ export const sampleBevelFramePbr = (
   scale: number,
   ctx: MaterialContext,
 ): MaterialSample => {
-  const { seed, colors, quantizeSteps, noiseScale } = ctx;
+  const { seed, size, colors, quantizeSteps, noiseScale } = ctx;
   const dx = Math.min(fract(u), 1 - fract(u));
   const dy = Math.min(fract(v), 1 - fract(v));
   const d = Math.min(dx, dy);
@@ -177,21 +216,24 @@ export const sampleBevelFramePbr = (
     grooveMask = Math.max(grooveMask, innerGroove);
     if (d > innerD) h -= 0.06 * smoothstep(innerD, innerD + gw * 1.5, d);
   }
-  const chisel = tileValueNoise(u, v, 36, 12, seed + 67) - 0.5;
-  const grit = microGrit(u, v, 42, seed + 193) * noiseScale;
+  const chisel = tileValueNoise(u, v, nyquistFreq(36, size, 0.3), 12, seed + 67) - 0.5;
+  const grit = microGrit(u, v, 42, seed + 193, size) * noiseScale;
   const height = clamp01(h + chisel * 0.032 + grit * 0.025);
   const bevelEdge = clamp01(
     1 - Math.abs(outerRise - 0.5) * 2.5 + 1 - Math.abs(innerDrop - 0.5) * 2.5,
   );
   const base = sampleRamp(colors, clamp01(0.3 + height * 0.62 + grit * 0.1), quantizeSteps);
-  const rgb = quantizeRgb(
-    mixRgb(
-      scaleRgb(base, 0.92 + bevelEdge * 0.1 + chisel * 0.08),
-      scaleRgb(colors[0]!, 0.36),
-      grooveMask * 0.8,
+  const rgb = calibrateDiffuse(
+    quantizeRgb(
+      mixRgb(
+        scaleRgb(base, 0.92 + bevelEdge * 0.12 + chisel * 0.08),
+        scaleRgb(colors[0]!, 0.36),
+        grooveMask * 0.8,
+      ),
+      quantizeSteps,
     ),
-    quantizeSteps,
+    colors,
   );
-  const roughness = clamp01(lerp(0.72 - bevelEdge * 0.14 + grit * 0.06, 0.94, grooveMask));
+  const roughness = clamp01(lerp(0.76 - bevelEdge * 0.18 + grit * 0.05, 0.95, grooveMask));
   return { height, rgb, roughness };
 };

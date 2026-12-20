@@ -3,8 +3,10 @@ import { hash2d } from '../../../math/noise';
 import type { LinearTriple } from '../../procedural/contract';
 import { fract, mixRgb, periodicFbm2 } from '../../procedural/noise';
 import {
+  calibrateDiffuse,
   edgeDist,
   microGrit,
+  nyquistFreq,
   quantizeRgb,
   sampleRamp,
   scaleRgb,
@@ -125,15 +127,27 @@ export const sampleWoodPlanks = (
   const ringWarp = (periodicFbm2(u, v, 2, rows * 2, 2, plankSeed + 19) - 0.5) * 0.42 + knot.warp;
   const ringCoord = (vy + ringWarp) * (4.2 + hash2d(0, row, seed + 53) * 2.4);
   const ringSin = 0.5 + 0.5 * Math.sin(ringCoord * Math.PI * 2);
-  const latewood = smoothstep(0.28, 0.78, ringSin);
-  const fineFiber = tileValueNoise(u, v + knot.warp * 0.15, 4, rows * 26, plankSeed + 71);
-  const streak = tileValueNoise(u, v + knot.warp * 0.08, 2, rows * 44, plankSeed + 89);
-  const grit = microGrit(u, v, 32, plankSeed + 131) * noiseScale;
+  const latewood = smoothstep(0.26, 0.78, ringSin);
+  const fineFiber = tileValueNoise(
+    u,
+    v + knot.warp * 0.15,
+    4,
+    nyquistFreq(rows * 26, size, 0.36),
+    plankSeed + 71,
+  );
+  const streak = tileValueNoise(
+    u,
+    v + knot.warp * 0.08,
+    2,
+    nyquistFreq(rows * 44, size, 0.42),
+    plankSeed + 89,
+  );
+  const grit = microGrit(u, v, 32, plankSeed + 131, size) * noiseScale;
 
   // Strong height contrast: recessed dark grooves, raised latewood ridges, countersunk iron nails.
-  const grainRelief = (latewood - 0.5) * 0.1 + (fineFiber - 0.5) * 0.095 + (streak - 0.5) * 0.05;
+  const grainRelief = (latewood - 0.5) * 0.12 + (fineFiber - 0.5) * 0.1 + (streak - 0.5) * 0.055;
   const knotRelief = knot.mask * (-0.11 + knot.rings * 0.06);
-  let woodH = 0.44 + chamfer * 0.24 + cup * 0.045 + plankVar * 0.065 + grainRelief + knotRelief;
+  let woodH = 0.44 + chamfer * 0.25 + cup * 0.045 + plankVar * 0.07 + grainRelief + knotRelief;
 
   const fasteners =
     p.nails && seamMask > 0.45
@@ -145,34 +159,39 @@ export const sampleWoodPlanks = (
 
   // Rich wood albedo with dark grain lines, knot core, dark seams & cool iron nails.
   const toneT = clamp01(
-    0.48 +
-      (latewood - 0.5) * 0.36 +
-      (fineFiber - 0.5) * 0.28 +
-      (streak - 0.5) * 0.18 +
-      (chamfer - 0.5) * 0.12 -
-      knot.mask * (0.42 - knot.rings * 0.14),
+    0.5 +
+      (latewood - 0.5) * 0.38 +
+      (fineFiber - 0.5) * 0.3 +
+      (streak - 0.5) * 0.2 +
+      (chamfer - 0.5) * 0.14 -
+      knot.mask * (0.4 - knot.rings * 0.14),
   );
   const plankTone = sampleRamp(colors, toneT, quantizeSteps);
-  const woodRgb = shiftRgbWarmth(plankTone, plankWarm * 0.7, 1 + plankVar * 0.24);
-  const seamRgb = scaleRgb(colors[0]!, 0.34);
+  const woodRgb = shiftRgbWarmth(plankTone, plankWarm * 0.72, 1.04 + plankVar * 0.24);
+  const seamRgb = scaleRgb(colors[0]!, 0.38);
   const baseRgb = mixRgb(seamRgb, woodRgb, seamMask);
-  const nailRgb: LinearTriple = [0.16, 0.17, 0.19];
-  const rgb = quantizeRgb(
-    mixRgb(baseRgb, scaleRgb(nailRgb, 0.8 + fasteners.glint * 0.55), fasteners.mask),
-    quantizeSteps,
+  const nailRgb: LinearTriple = [0.18, 0.19, 0.21];
+  const rgb = calibrateDiffuse(
+    quantizeRgb(
+      mixRgb(baseRgb, scaleRgb(nailRgb, 0.8 + fasteners.glint * 0.55), fasteners.mask),
+      quantizeSteps,
+    ),
+    colors,
+    0.72,
+    0.022,
   );
 
-  // Key wet-timber PBR contrast (ref1): smoother latewood streaks & shiny iron fasteners vs matte seams/grooves.
-  const seamR = 0.95;
+  // Calibrated timber PBR contrast (ref1): satin latewood streaks & metallic fasteners vs matte seams/grooves.
+  const seamR = 0.96;
   const woodR = clamp01(
-    0.72 -
+    0.78 -
       latewood * 0.18 -
-      (fineFiber - 0.5) * 0.12 +
-      knot.mask * 0.14 +
+      (fineFiber - 0.5) * 0.1 +
+      knot.mask * 0.12 +
       (1 - chamfer) * 0.1 +
       grit * 0.03,
   );
   const rawR = lerp(seamR, woodR, seamMask);
-  const roughness = clamp01(lerp(rawR, 0.32, fasteners.mask));
+  const roughness = clamp01(lerp(rawR, 0.34, fasteners.mask));
   return { height, rgb, roughness };
 };

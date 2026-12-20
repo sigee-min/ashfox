@@ -131,8 +131,8 @@ export const SURFACE_TUNING = Object.freeze({
   macroAlbedoAmp: 0.07,
   macroHueAmp: 0.03,
   macroRoughnessAmp: 0.06,
-  bevelStrength: 0.6,
-  cavityShade: 0.12,
+  bevelStrength: 0.8,
+  cavityShade: 0.2,
   grimeSkyLimit: 0.45,
   // Relative RGB and additive roughness at full coverage.
   weatherResponse: Object.freeze({
@@ -153,7 +153,7 @@ export const SURFACE_TUNING = Object.freeze({
   dampFalloff: 2,
   dustHeightM: 2,
   dustFalloff: 1,
-  detailScaleM: 0.08,
+  detailScaleM: 0.07,
 } satisfies SurfaceTuningSpec);
 
 /** Atlas UV rectangle (minU, minV, maxU, maxV) shared by all vertices of one face. */

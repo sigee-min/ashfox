@@ -3,8 +3,10 @@ import { hash2d } from '../../../math/noise';
 import type { LinearTriple } from '../../procedural/contract';
 import { fract, mixRgb, periodicVoronoi2 } from '../../procedural/noise';
 import {
+  calibrateDiffuse,
   clampRgb,
   microGrit,
+  nyquistFreq,
   quantizeRgb,
   sampleRamp,
   scaleRgb,
@@ -84,52 +86,65 @@ export const sampleDenseGrass = (
   phase: number,
   ctx: MaterialContext,
 ): MaterialSample => {
-  const { seed, colors, quantizeSteps, noiseScale } = ctx;
+  const { seed, size, colors, quantizeSteps, noiseScale } = ctx;
   const fu = fract(u);
   const fv = fract(v);
   const baseCells = Math.max(9, Math.round(scale * 0.9));
 
-  const thatch = tileValueNoise(fu, fv, baseCells * 2, baseCells * 2, seed + 131);
-  const grit = microGrit(fu, fv, baseCells * 3, seed + 257) * noiseScale;
-  const baseH = 0.08 + thatch * 0.1 + grit * 0.03;
+  const thatchFreq = nyquistFreq(baseCells * 2, size, 0.32);
+  const thatch = tileValueNoise(fu, fv, thatchFreq, thatchFreq, seed + 131);
+  const grit = microGrit(fu, fv, baseCells * 3, seed + 257, size) * noiseScale;
+  const baseH = 0.16 + thatch * 0.14 + grit * 0.03;
 
   // 3 dense wide-coverage overlapping strata for crisp readability at both near and mid range.
   let hit: BladeHit = { height: 0, tint: 0.5, tip: 0, dry: 0, ridge: 0 };
-  hit = evalBladePass(fu, fv, Math.round(baseCells * 1.6), 0.21, 0.9, phase + 0.07, seed + 11, hit);
+  hit = evalBladePass(
+    fu,
+    fv,
+    Math.round(baseCells * 1.6),
+    0.25,
+    0.96,
+    phase + 0.07,
+    seed + 11,
+    hit,
+  );
   hit = evalBladePass(
     fu,
     fv,
     Math.round(baseCells * 1.2),
-    0.19,
-    1.05,
+    0.23,
+    1.1,
     phase + 0.36,
     seed + 577,
     hit,
   );
-  hit = evalBladePass(fu, fv, baseCells, 0.17, 1.18, phase + 0.68, seed + 1153, hit);
+  hit = evalBladePass(fu, fv, baseCells, 0.21, 1.22, phase + 0.68, seed + 1153, hit);
 
   const hasBlade = hit.height > baseH;
-  const height = clamp01(hasBlade ? 0.14 + hit.height * 0.8 + grit * 0.025 : baseH);
+  const height = clamp01(hasBlade ? 0.22 + hit.height * 0.74 + grit * 0.025 : baseH);
 
   const toneT = clamp01(
     hasBlade
-      ? 0.14 + hit.tip * 0.72 + (hit.tint - 0.5) * 0.36 + (hit.ridge - 0.5) * 0.14
-      : 0.05 + thatch * 0.12,
+      ? 0.2 + hit.tip * 0.68 + (hit.tint - 0.5) * 0.32 + (hit.ridge - 0.5) * 0.14
+      : 0.1 + thatch * 0.16,
   );
   const baseRgb = sampleRamp(colors, toneT, quantizeSteps);
   const dryTint: LinearTriple = [
     baseRgb[0] * 1.28 + 0.02,
-    baseRgb[1] * 1.35 + 0.03,
+    baseRgb[1] * 1.32 + 0.025,
     baseRgb[2] * 0.55,
   ];
-  const tinted = hasBlade && hit.dry > 0 ? mixRgb(baseRgb, dryTint, hit.tip * 0.58) : baseRgb;
-  const shadow = hasBlade ? 0.68 + hit.tip * 0.48 : 0.44 + thatch * 0.22;
-  const rgb = quantizeRgb(
-    clampRgb(tinted[0] * shadow, tinted[1] * shadow, tinted[2] * shadow),
-    quantizeSteps,
+  const tinted = hasBlade && hit.dry > 0 ? mixRgb(baseRgb, dryTint, hit.tip * 0.55) : baseRgb;
+  const shadow = hasBlade ? 0.72 + hit.tip * 0.44 : 0.52 + thatch * 0.22;
+  const rgb = calibrateDiffuse(
+    quantizeRgb(
+      clampRgb(tinted[0] * shadow, tinted[1] * shadow, tinted[2] * shadow),
+      quantizeSteps,
+    ),
+    colors,
   );
 
-  const roughness = clamp01(hasBlade ? 0.82 - hit.tip * 0.26 - hit.ridge * 0.06 : 0.95);
+  const roughness = clamp01(hasBlade ? 0.86 - hit.tip * 0.18 - hit.ridge * 0.05 : 0.96);
   return { height, rgb, roughness };
 };
 
@@ -140,28 +155,48 @@ export const sampleStructuredSoil = (
   scale: number,
   ctx: MaterialContext,
 ): MaterialSample => {
-  const { seed, colors, quantizeSteps, noiseScale } = ctx;
+  const { seed, size, colors, quantizeSteps, noiseScale } = ctx;
   const pebFreq = Math.max(10, Math.round(scale * 0.3));
   const vPeb = periodicVoronoi2(u, v, pebFreq, pebFreq, 0.94, seed + 83);
   const crumb = tileValueNoise(u, v, 14, 14, seed + 17);
   const midCrumb = tileValueNoise(u, v, 32, 32, seed + 59);
-  const grit = microGrit(u, v, 64, seed + 179) * noiseScale;
-  const fine = tileValueNoise(u, v, 128, 128, seed + 263) - 0.5;
+  const grit = microGrit(u, v, 48, seed + 179, size) * noiseScale;
+  const fineFreq = nyquistFreq(104, size, 0.38);
+  const fine = tileValueNoise(u, v, fineFreq, fineFreq, seed + 263) - 0.5;
+
+  const mid = colors[Math.floor(colors.length / 2)]!;
+  const isBrightMineral = 0.2126 * mid[0] + 0.7152 * mid[1] + 0.0722 * mid[2] > 0.42;
+  if (isBrightMineral) {
+    // Wind-packed snow / pale fine mineral: avoid dark soil-humus polka dots.
+    const drift = tileValueNoise(u, v, 6, 6, seed + 17) * 0.55 + crumb * 0.3 + midCrumb * 0.15;
+    const height = clamp01(0.38 + drift * 0.36 + grit * 0.045 + fine * 0.03);
+    const base = sampleRamp(colors, clamp01(0.3 + drift * 0.55 + grit * 0.08), quantizeSteps);
+    const rgb = calibrateDiffuse(
+      quantizeRgb(scaleRgb(base, 0.95 + drift * 0.09 + fine * 0.04), quantizeSteps),
+      colors,
+      0.84,
+    );
+    const roughness = clamp01(0.84 - drift * 0.08 + grit * 0.04);
+    return { height, rgb, roughness };
+  }
 
   const isPebble = vPeb.cellHash > 0.84 && vPeb.f1 < 0.26;
   const pebCrown = isPebble ? Math.sqrt(Math.max(0, 1 - (vPeb.f1 / 0.26) ** 2)) : 0;
   const height = clamp01(
-    0.26 + crumb * 0.24 + midCrumb * 0.18 + grit * 0.1 + fine * 0.08 + pebCrown * 0.28,
+    0.26 + crumb * 0.24 + midCrumb * 0.18 + grit * 0.1 + fine * 0.07 + pebCrown * 0.28,
   );
   const earthT = clamp01(0.2 + crumb * 0.34 + midCrumb * 0.26 + grit * 0.16);
   const base = sampleRamp(colors, earthT, quantizeSteps);
-  const darkHumus = scaleRgb(colors[0]!, 0.65);
-  const earthRgb = mixRgb(darkHumus, base, 0.4 + crumb * 0.6);
-  const pebRgb = scaleRgb(colors[colors.length - 1]!, 0.96 + vPeb.cellHash2 * 0.28);
-  const rgb = quantizeRgb(
-    scaleRgb(mixRgb(earthRgb, pebRgb, pebCrown * 0.82), 1 + fine * 0.12),
-    quantizeSteps,
+  const darkHumus = scaleRgb(colors[0]!, 0.78);
+  const earthRgb = mixRgb(darkHumus, base, 0.5 + crumb * 0.5);
+  const pebRgb = scaleRgb(colors[colors.length - 1]!, 0.96 + vPeb.cellHash2 * 0.18);
+  const rgb = calibrateDiffuse(
+    quantizeRgb(
+      scaleRgb(mixRgb(earthRgb, pebRgb, pebCrown * 0.72), 1 + fine * 0.08),
+      quantizeSteps,
+    ),
+    colors,
   );
-  const roughness = clamp01(lerp(0.96 - midCrumb * 0.08 + grit * 0.04, 0.6, pebCrown));
+  const roughness = clamp01(lerp(0.96 - midCrumb * 0.07 + grit * 0.04, 0.72, pebCrown));
   return { height, rgb, roughness };
 };

@@ -69,8 +69,14 @@ vec2 ashfoxAtlasUv(vec2 uv, float layer) {
   return rect.xy + fract(uv) * rect.zw;
 }
 vec4 ashfoxAtlasSample(sampler2D tex, vec2 uv, float layer, vec2 dx, vec2 dy) {
-  vec2 scale = layer < 0.0 ? vec2(1.0) : uAshfoxRects[int(layer)].zw;
-  return textureGrad(tex, ashfoxAtlasUv(uv, layer), dx * scale, dy * scale);
+  if (layer < 0.0) return textureGrad(tex, uv, dx, dy);
+  vec4 rect = uAshfoxRects[int(layer)];
+  vec2 scale = rect.zw;
+  vec2 tilePx = max(vec2(textureSize(tex, 0)) * scale, vec2(1.0));
+  float mipFoot = max(1.0, max(length(dx), length(dy)) * max(tilePx.x, tilePx.y));
+  vec2 inset = clamp(vec2(0.5 * mipFoot) / tilePx, vec2(0.0), vec2(0.45));
+  vec2 safeUv = rect.xy + clamp(fract(uv), inset, vec2(1.0) - inset) * scale;
+  return textureGrad(tex, safeUv, dx * scale, dy * scale);
 }
 // @section pom_shared
 #ifdef ASHFOX_ATLAS_COUNT
