@@ -112,6 +112,7 @@ uniform vec4 uAshfoxPomDepth[(ASHFOX_SURFACE_LAYER_CAPACITY + 3) / 4];
 uniform float uAshfoxSunElevation;
 uniform float uAshfoxPomFadeStart;
 uniform float uAshfoxPomFadeEnd;
+uniform float uAshfoxPomProjScale;
 uniform int uAshfoxEmissiveCount;
 uniform float uAshfoxEmissiveLayers[8];
 uniform vec3 uAshfoxEmissiveColors[8];
@@ -361,17 +362,18 @@ float ashfoxPomDepthM = 0.0;
 float ashfoxPomRayOffsetM = 0.0;
 vec2 ashfoxSampleUv = ashfoxDomUv;
 #if ASHFOX_POM_STEPS > 0
-float ashfoxPomFade = ashfoxPomDistanceFade(ashfoxDist, uAshfoxPomFadeStart, uAshfoxPomFadeEnd);
 #ifdef ASHFOX_ATLAS_COUNT
 vec2 ashfoxTileSize = vec2(textureSize(roughnessMap,0)) * uAshfoxRects[ashfoxLayerIdx].zw;
 vec2 ashfoxLocal = fract(vAshfoxTerrainUv);
 vec2 ashfoxEdge = min(ashfoxLocal - vAshfoxBounds.xy,vAshfoxBounds.zw - ashfoxLocal) * ashfoxTileSize;
-ashfoxPomFade *= smoothstep(1.0,2.0,min(ashfoxEdge.x,ashfoxEdge.y));
 float ashfoxLayerDepth = ashfoxArrLayer < 0.0 ? 0.0 : uAshfoxAtlasDepth;
+float ashfoxPomFade = ashfoxPomDistanceFade(ashfoxDist, uAshfoxPomFadeStart, uAshfoxPomFadeEnd) * ashfoxPomDispFade(ashfoxDist, ashfoxLayerDepth, uAshfoxPomProjScale, isOrthographic ? 1 : 0);
+ashfoxPomFade *= smoothstep(1.0,2.0,min(ashfoxEdge.x,ashfoxEdge.y));
 #else
 float ashfoxTileSize = float(textureSize(uAshfoxTerrainBaseArr, 0).x);
-ashfoxPomFade *= ashfoxPomEdgeFade(vAshfoxWorldPos, ashfoxWorldNormal, ashfoxTileSize);
 float ashfoxLayerDepth = uAshfoxPomDepth[ashfoxLayerIdx / 4][ashfoxLayerIdx % 4];
+float ashfoxPomFade = ashfoxPomDistanceFade(ashfoxDist, uAshfoxPomFadeStart, uAshfoxPomFadeEnd) * ashfoxPomDispFade(ashfoxDist, ashfoxLayerDepth, uAshfoxPomProjScale, isOrthographic ? 1 : 0);
+ashfoxPomFade *= ashfoxPomEdgeFade(vAshfoxWorldPos, ashfoxWorldNormal, ashfoxTileSize);
 #endif
 ashfoxPomActiveFade = ashfoxPomFade;
 ashfoxPomDepthM = ashfoxLayerDepth;
@@ -404,7 +406,8 @@ if (ashfoxPomScale > 0.0) {
     ashfoxTapUv2 += ashfoxLinMul(ashfoxTapLin2, ashfoxFacePomOffset);
   }
 }
-#ifndef USE_LOGDEPTHBUF
+// @ashfox:frag-depth-start
+#if defined(ASHFOX_POM_DEPTH_WRITE) && ASHFOX_POM_DEPTH_WRITE && !defined(USE_LOGDEPTHBUF)
 float ashfoxOutDepth = gl_FragCoord.z;
 if (ashfoxPomRayOffsetM > 0.0) {
   #ifdef USE_REVERSED_DEPTH_BUFFER
@@ -416,6 +419,7 @@ if (ashfoxPomRayOffsetM > 0.0) {
 }
 gl_FragDepth = ashfoxOutDepth;
 #endif
+// @ashfox:frag-depth-end
 #endif
 vec4 ashfoxOrmh;
 if (!ashfoxVaries || uAshfoxHasOrmhArr < 0.5) {

@@ -392,6 +392,14 @@ float ashfoxPomContactShadow(float obstruction, float hitDepth, float nDotL, flo
   float weight = occ * relief * (0.45 + 0.55 * nearW) * 0.82;
   return mix(1.0, clamp(1.0 - weight, 0.14, 1.0), clamp(fade, 0.0, 1.0));
 }
+
+// Continuous displacement fade across on-screen relief [0.5, 1.5] px so near and far variants meet with no seam.
+float ashfoxPomDispFade(float distM, float reliefDepthM, float projScalePx, int isOrtho) {
+  if (projScalePx <= 0.0) return 1.0;
+  float denom = isOrtho != 0 ? 1.0 : max(distM, 0.001);
+  float dispPx = max(reliefDepthM, 0.0) * projScalePx / denom;
+  return smoothstep(0.5, 1.5, dispPx);
+}
 // @ashfox:generated-end terrainPom
 
 // @ashfox:generated-start aerial
@@ -523,6 +531,7 @@ void ashfoxApplyWetnessPbr(inout vec3 albedo, inout float roughness, inout vec3 
 
 // @ashfox:surface-host
 #define ASHFOX_HAS_DIRECT_CREVICE 1
+uniform float pom_proj_scale_px = 0.0;
 varying vec4 voxel_face;
 varying vec4 voxel_optics;
 varying float v_pom_ao;
@@ -671,10 +680,11 @@ void fragment() {
 	float pom_ray_offset_m = 0.0;
 	float tile_px = float(textureSize(base_arr, 0).x);
 	if (pom_steps > 0 && dist < pom_fade_end) {
-		float fade = ashfoxPomDistanceFade(dist, pom_fade_start, pom_fade_end);
+		int pom_is_ortho = PROJECTION_MATRIX[3][3] == 1.0 ? 1 : 0;
+		pom_depth_val = pom_depth_m[int(layer)];
+		float fade = ashfoxPomDistanceFade(dist, pom_fade_start, pom_fade_end) * ashfoxPomDispFade(dist, pom_depth_val, pom_proj_scale_px, pom_is_ortho);
 		fade *= ashfoxPomEdgeFade(v_wet_world_pos, wn_face, tile_px);
 		pom_fade_val = fade;
-		pom_depth_val = pom_depth_m[int(layer)];
 		float depth = ashfoxPomDepth(pom_depth_val, vAshfoxTView.z) * fade;
 		if (depth > 0.0) {
 			vec4 bounds = vec4(floor(origin), floor(origin) + 1.0 - 0.0001);

@@ -156,12 +156,16 @@
                 pomFadeOut = 0;
                 pomDepthOut = 0;
                 rayOffsetM = 0;
+                #if !defined(ASHFOX_POM_DEPTH_WRITE)
+                return i.uv;
+                #else
                 if (_AshfoxPomEnable < 0.5 || _AshfoxPomSteps <= 0 || dist >= _PomFadeEnd) return i.uv;
-                float fade = ashfoxPomDistanceFade(dist, _PomFadeStart, _PomFadeEnd);
-                fade *= ashfoxPomEdgeFade(i.worldPos, normalize(i.worldNorm), _TileSize);
-                float3 view = i.tView / max(dist, 0.0001);
                 float layerDepth = _AshfoxDepths[(int)layer].x;
                 float clampedDepth = min(layerDepth > 0 ? layerDepth : _PomScale, 0.05);
+                int isOrtho = unity_OrthoParams.w > 0.5 ? 1 : 0;
+                float fade = ashfoxPomDistanceFade(dist, _PomFadeStart, _PomFadeEnd) * ashfoxPomDispFade(dist, clampedDepth, _AshfoxPomProjScalePx, isOrtho);
+                fade *= ashfoxPomEdgeFade(i.worldPos, normalize(i.worldNorm), _TileSize);
+                float3 view = i.tView / max(dist, 0.0001);
                 float depth = ashfoxPomDepth(clampedDepth, view.z) * fade;
                 if (depth <= 0) return i.uv;
                 pomFadeOut = fade;
@@ -176,6 +180,7 @@
                 float contactTrans = ashfoxPomContactShadow(1.0 - baseTrans, hit.z, i.tSun.z, depth * 0.5, shadowFade);
                 transmission = min(deepTrans, contactTrans);
                 return hit.xy;
+                #endif
             }
 
             float3 Irradiance(v2f i, float ao, float transmission, float ormhAo, float3 albedo, float rough, float4 optics)
@@ -444,4 +449,8 @@
                 return col;
             }
 
+            #if defined(ASHFOX_POM_DEPTH_WRITE)
             half4 frag(v2f i, out float outDepth : SV_Depth) : SV_Target { return shade(i, false, outDepth); }
+            #else
+            half4 frag(v2f i) : SV_Target { float unusedDepth; return shade(i, false, unusedDepth); }
+            #endif

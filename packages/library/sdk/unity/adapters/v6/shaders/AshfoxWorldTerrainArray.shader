@@ -36,6 +36,7 @@ Shader "Ashfox/WorldTerrainArray"
             CBUFFER_END
 
             float _AshfoxPomEnable;
+            float _AshfoxPomProjScalePx;
             float _AshfoxCameraSubterranean;
             float _AshfoxSubOpeningCount;
             float4 _AshfoxSubOpenings[32];
@@ -473,6 +474,14 @@ Shader "Ashfox/WorldTerrainArray"
               float weight = occ * relief * (0.45 + 0.55 * nearW) * 0.82;
               return lerp(1.0, clamp(1.0 - weight, 0.14, 1.0), clamp(fade, 0.0, 1.0));
             }
+
+            // Continuous displacement fade across on-screen relief [0.5, 1.5] px so near and far variants meet with no seam.
+            float ashfoxPomDispFade(float distM, float reliefDepthM, float projScalePx, int isOrtho) {
+              if (projScalePx <= 0.0) return 1.0;
+              float denom = isOrtho != 0 ? 1.0 : max(distM, 0.001);
+              float dispPx = max(reliefDepthM, 0.0) * projScalePx / denom;
+              return smoothstep(0.5, 1.5, dispPx);
+            }
             // @ashfox:generated-end terrainPom
 
             // @ashfox:generated-start aerial
@@ -613,6 +622,7 @@ Shader "Ashfox/WorldTerrainArray"
             #pragma multi_compile_fragment _ _SCREEN_SPACE_OCCLUSION
             #pragma multi_compile _ _ADDITIONAL_LIGHTS
             #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
+            #pragma multi_compile_fragment _ ASHFOX_POM_DEPTH_WRITE
             #pragma vertex vert
             #pragma fragment frag
             #pragma target 4.5
@@ -630,10 +640,19 @@ Shader "Ashfox/WorldTerrainArray"
             #pragma vertex vert
             #pragma fragment Receiver
             #pragma multi_compile_instancing
+            #pragma multi_compile_fragment _ ASHFOX_POM_DEPTH_WRITE
+            #if defined(ASHFOX_POM_DEPTH_WRITE)
             float4 Receiver(v2f i, out float outDepth : SV_Depth) : SV_Target
             {
                 return shade(i, true, outDepth);
             }
+            #else
+            float4 Receiver(v2f i) : SV_Target
+            {
+                float unusedDepth;
+                return shade(i, true, unusedDepth);
+            }
+            #endif
             ENDHLSL
         }
         Pass

@@ -14,6 +14,58 @@ const BEVEL_MAX_TILT := 0.65
 const WATER_UV_MARGIN := 0.002
 const WATER_FOREGROUND_BIAS_M := 0.015
 const WATER_CENTER_BIAS_M := 0.025
+const POM_DEPTH_SWITCH_MIN_PX := 0.5
+const POM_DEPTH_SWITCH_FULL_PX := 1.5
+const POM_DEPTH_SWITCH_START_M := 5.0
+const POM_DEPTH_SWITCH_END_M := 10.0
+
+
+static func should_use_depth_write_pom(
+	nearest_dist_m: float,
+	max_relief_depth_m: float,
+	viewport_height_px: float,
+	proj11: float,
+	fade_end_m: float = POM_DEPTH_SWITCH_END_M,
+	is_ortho: bool = false
+) -> bool:
+	if max_relief_depth_m <= 0.0 or viewport_height_px <= 0.0 or proj11 == 0.0 or fade_end_m <= 0.0:
+		return false
+	var d := maxf(nearest_dist_m, 0.001)
+	if not is_ortho and d >= fade_end_m:
+		return false
+	var proj_scale_px := 0.5 * viewport_height_px * absf(proj11)
+	var disp_px := max_relief_depth_m * proj_scale_px if is_ortho else (max_relief_depth_m * proj_scale_px) / d
+	return disp_px > POM_DEPTH_SWITCH_MIN_PX
+
+
+static func select_terrain_material(
+	instance: GeometryInstance3D,
+	near_mat: ShaderMaterial,
+	far_mat: ShaderMaterial,
+	nearest_dist_m: float,
+	max_relief_depth_m: float,
+	viewport_height_px: float,
+	proj11: float,
+	fade_end_m: float = POM_DEPTH_SWITCH_END_M,
+	is_ortho: bool = false
+) -> bool:
+	if instance == null:
+		return false
+	var proj_scale_px := 0.5 * viewport_height_px * absf(proj11)
+	if near_mat != null:
+		near_mat.set_shader_parameter("pom_proj_scale_px", proj_scale_px)
+	var use_near := should_use_depth_write_pom(
+		nearest_dist_m,
+		max_relief_depth_m,
+		viewport_height_px,
+		proj11,
+		fade_end_m,
+		is_ortho
+	)
+	var next_mat := near_mat if use_near else far_mat
+	if next_mat != null and instance.material_override != next_mat:
+		instance.material_override = next_mat
+	return use_near
 
 
 static func resolve_pom_effective_steps(base_steps: int) -> int:

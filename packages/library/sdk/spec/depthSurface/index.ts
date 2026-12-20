@@ -78,6 +78,10 @@ export const DEPTH_SURFACE_TUNING = Object.freeze({
   waterSnellRatioSq: 0.5627813,
   waterFresnelF0: 0.02,
   waterFresnelMax: 0.96,
+  pomDepthSwitchMinPx: 0.5,
+  pomDepthSwitchFullPx: 1.5,
+  pomDepthSwitchStartM: 5.0,
+  pomDepthSwitchEndM: 10.0,
 } as const);
 
 export const DEPTH_SURFACE_NEUTRAL_DEFAULTS = Object.freeze({
@@ -248,6 +252,59 @@ export function evalPomProjectedDepth(
   const ndcZ = clipZ / clipW;
   const out = reversedDepth === 0 ? ndcZ * 0.5 + 0.5 : ndcZ;
   return dsClamp(out, 0, 1);
+}
+
+/**
+ * Canonical per-draw selection rule for depth-writing POM vs early-Z far variant.
+ * Matches Three.js, Godot 4, and Unity 6: true iff nearest distance < fadeEndM and
+ * worst-case on-screen displacement exceeds 0.5 px.
+ */
+export function shouldUseDepthWritePom(
+  nearestDistM: number,
+  maxReliefDepthM: number,
+  viewportHeightPx: number,
+  proj11: number,
+  fadeEndM: number = DEPTH_SURFACE_TUNING.pomDepthSwitchEndM,
+  isOrtho = false,
+): boolean {
+  if (
+    !dsIsFiniteNum(nearestDistM) ||
+    !dsIsFiniteNum(maxReliefDepthM) ||
+    !dsIsFiniteNum(viewportHeightPx) ||
+    !dsIsFiniteNum(proj11) ||
+    !dsIsFiniteNum(fadeEndM) ||
+    maxReliefDepthM <= 0 ||
+    viewportHeightPx <= 0 ||
+    proj11 === 0 ||
+    fadeEndM <= 0
+  ) {
+    return false;
+  }
+  const d = Math.max(nearestDistM, 0.001);
+  if (!isOrtho && d >= fadeEndM) return false;
+  const projScalePx = 0.5 * viewportHeightPx * Math.abs(proj11);
+  const dispPx = isOrtho ? maxReliefDepthM * projScalePx : (maxReliefDepthM * projScalePx) / d;
+  return dispPx > DEPTH_SURFACE_TUNING.pomDepthSwitchMinPx;
+}
+
+/**
+ * Continuous displacement attenuation across on-screen relief [0.5, 1.5] px
+ * matching `ashfoxPomDispFade` so near and far variants meet with zero seam.
+ */
+export function evalPomDispFade(
+  distM: number,
+  reliefDepthM: number,
+  projScalePx: number,
+  isOrtho = false,
+): number {
+  if (projScalePx <= 0) return 1;
+  const d = Math.max(distM, 0.001);
+  const dispPx = isOrtho ? reliefDepthM * projScalePx : (reliefDepthM * projScalePx) / d;
+  return dsSmoothstep(
+    DEPTH_SURFACE_TUNING.pomDepthSwitchMinPx,
+    DEPTH_SURFACE_TUNING.pomDepthSwitchFullPx,
+    dispPx,
+  );
 }
 
 /**

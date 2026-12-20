@@ -39,4 +39,14 @@ float3 ashfoxDsWaterCompositeOnce(float3 body, float3 envMiss, float3 ssrRgb, fl
     return lerp(body, refl, saturate(fresnelWeight)) + sunSpec;
 }
 
+bool ashfoxDsPomUseDepthWrite(float nearestDistM, float maxReliefDepthM, float viewportHeightPx, float proj11, float fadeEndM, int isOrtho)
+{
+    if (maxReliefDepthM <= 0.0 || viewportHeightPx <= 0.0 || proj11 == 0.0 || fadeEndM <= 0.0) return false;
+    float d = max(nearestDistM, 0.001);
+    if (isOrtho == 0 && d >= fadeEndM) return false;
+    float projScalePx = 0.5 * viewportHeightPx * abs(proj11);
+    float dispPx = isOrtho != 0 ? maxReliefDepthM * projScalePx : (maxReliefDepthM * projScalePx) / d;
+    return dispPx > 0.5;
+}
+
 #endif

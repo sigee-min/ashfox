@@ -644,7 +644,7 @@ registerTest(
     assert.ok(rows![3]![3] > 0 && rows![4]![3] === 0, 'foamStrength 0 disables foam');
     assert.ok(Math.abs(rows![5]![0]) > 0 && rows![5]![2] === 0, 'refraction 0 disables offset');
     assert.ok(Math.abs(rows![6]![1]) > 0 && rows![6]![3] === 0, 'waveHeight 0 flattens wave');
-    const dsIn: ds.DepthSurfaceInput = {
+    const dsIn: ds.DepthSurfaceFrameInput = {
       version: 1,
       tier: 'high',
       width: 1920,
@@ -654,21 +654,27 @@ registerTest(
       depthConvention: 'ndc-gl',
       pomDepthM: 0.04,
     };
+    const pomExpect = [true, false, false, 12, 20, 32, 0, 12, 20, 32];
+    const pomActual = [
+      ds.validateDepthSurfaceInput(dsIn).ok,
+      ds.validateDepthSurfaceInput({ ...dsIn, pomDepthM: 0.08 }).ok,
+      ds.validateDepthSurfaceInput({ ...dsIn, farM: 0.05 }).ok,
+      ...(['balanced', 'high', 'ultra'] as const).map((t) => ds.DEPTH_SURFACE_TIERS[t].pomSteps),
+      ...[0, 6, 8, 16].map(ds.resolvePomEffectiveSteps),
+    ];
+    assert.deepEqual(pomActual, pomExpect);
+    assert.deepEqual(
+      [...dsR![0]!, dsR![3]![0], dsR![3]![1], dsR![3]![3]],
+      [0, 12, 20, 32, 0, 0, 1],
+    );
     assert.deepEqual(
       [
-        ds.validateDepthSurfaceInput(dsIn).ok,
-        ds.validateDepthSurfaceInput({ ...dsIn, pomDepthM: 0.08 }).ok,
-        ds.validateDepthSurfaceInput({ ...dsIn, farM: 0.05 }).ok,
-        ds.DEPTH_SURFACE_TIERS.balanced.pomSteps,
-        ds.DEPTH_SURFACE_TIERS.high.pomSteps,
-        ds.DEPTH_SURFACE_TIERS.ultra.pomSteps,
-        ...[0, 6, 8, 16].map(ds.resolvePomEffectiveSteps),
-        ...dsR![0]!,
-        dsR![3]![0],
-        dsR![3]![1],
-        dsR![3]![3],
+        ds.shouldUseDepthWritePom(4, 0.04, 1080, 1.732),
+        ds.shouldUseDepthWritePom(10, 0.04, 1080, 1.732),
+        ds.shouldUseDepthWritePom(4, 0.002, 1080, 1.732),
+        ds.evalPomDispFade(4, 0.002, 935),
       ],
-      [true, false, false, 12, 20, 32, 0, 12, 20, 32, 0, 12, 20, 32, 0, 0, 1],
+      [true, false, false, 0],
     );
     for (const [a, b, tol] of [
       [dsR![1]![0]!, ds.evalPomDepthOffsetM(0.5, 0.04, 0.5), 1e-5],

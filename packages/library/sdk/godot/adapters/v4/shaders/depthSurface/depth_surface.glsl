@@ -30,3 +30,12 @@ vec3 ashfox_ds_water_composite_once(vec3 body, vec3 env_miss, vec3 ssr_rgb, floa
 	vec3 refl = mix(env_miss, ssr_rgb, clamp(ssr_conf, 0.0, 1.0));
 	return mix(body, refl, clamp(fresnel_w, 0.0, 1.0)) + sun_spec;
 }
+
+bool ashfox_ds_pom_use_depth_write(float nearest_dist_m, float max_relief_depth_m, float viewport_h_px, float proj11, float fade_end_m, int is_ortho) {
+	if (max_relief_depth_m <= 0.0 || viewport_h_px <= 0.0 || proj11 == 0.0 || fade_end_m <= 0.0) return false;
+	float d = max(nearest_dist_m, 0.001);
+	if (is_ortho == 0 && d >= fade_end_m) return false;
+	float proj_scale_px = 0.5 * viewport_h_px * abs(proj11);
+	float disp_px = is_ortho != 0 ? max_relief_depth_m * proj_scale_px : (max_relief_depth_m * proj_scale_px) / d;
+	return disp_px > 0.5;
+}

@@ -392,6 +392,14 @@ float ashfoxPomContactShadow(float obstruction, float hitDepth, float nDotL, flo
   float weight = occ * relief * (0.45 + 0.55 * nearW) * 0.82;
   return mix(1.0, clamp(1.0 - weight, 0.14, 1.0), clamp(fade, 0.0, 1.0));
 }
+
+// Continuous displacement fade across on-screen relief [0.5, 1.5] px so near and far variants meet with no seam.
+float ashfoxPomDispFade(float distM, float reliefDepthM, float projScalePx, int isOrtho) {
+  if (projScalePx <= 0.0) return 1.0;
+  float denom = isOrtho != 0 ? 1.0 : max(distM, 0.001);
+  float dispPx = max(reliefDepthM, 0.0) * projScalePx / denom;
+  return smoothstep(0.5, 1.5, dispPx);
+}
 // @ashfox:generated-end terrainPom
 
 // @section vert_pars
