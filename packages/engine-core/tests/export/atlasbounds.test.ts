@@ -556,6 +556,7 @@ registerTest(
       extractFn('ashfoxAtlasBounds'),
       extractFn('ashfoxAtlasEdgeFade'),
       'float ashfoxPomFetch(vec2 uv, float layer) { return uv.x > 0.5 ? 1.0 : 0.0; }',
+      extractFn('ashfoxPomDirectionalVis'),
       extractFn('ashfoxPomSun'),
     ].join('\n');
 
