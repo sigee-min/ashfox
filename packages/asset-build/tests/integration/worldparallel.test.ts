@@ -163,81 +163,82 @@ const runTests = async (): Promise<void> => {
 
   // GI sidecar delivery and manifest validation (independent of sub).
   const gi0 = smallSingle.chunks[0]!;
-  assert.ok(gi0.giBinPath && gi0.giBinBytes, 'chunk exports GI sidecar');
-  const subPath = gi0.giBinPath.replace(/\.gi\.bin$/, '.sub.bin');
-  const baseWorld = {
-    kind: 'world' as const,
-    entry: { packageName: 'worlds', entryName: smallProduct.id },
-    sourcePath: 'tiny_isle.ashfox',
-    declarations: { outputs: [], previews: [] },
-    config: {
-      format: 'ashfox-workspace' as const,
-      version: 1 as const,
-      name: 'gi',
-      packages: [],
-      include: [],
-      ignore: [],
-      build: { directory: 'dist' },
-      exports: [],
-    },
-    unit: parseWorldSource(SMALL_WORLD, 'tiny_isle.ashfox'),
-    world: smallProduct,
-    propModelSources: new Map<string, string>(),
-    audit: evaluateWorldAudit(smallProduct, smallSingle),
-  };
-  const deliverGi = async (
-    patch: Partial<typeof gi0>,
-    opts?: { dropGi?: boolean; withSub?: boolean },
-  ) => {
-    const baseChunk = opts?.withSub
-      ? { ...gi0, subBinPath: subPath, subBinBytes: new Uint8Array([1]) }
-      : gi0;
-    const chunk = opts?.dropGi
-      ? (({ giBinPath: _p, giBinBytes: _b, ...r }) => r)(baseChunk)
-      : { ...baseChunk, ...patch };
-    const manifest = JSON.parse(smallSingle.manifestJson) as { chunks: Record<string, unknown>[] };
-    if (opts?.dropGi) delete manifest.chunks[0]!.giBinPath;
-    else if ('giBinPath' in patch) manifest.chunks[0]!.giBinPath = patch.giBinPath;
-    if (opts?.withSub) manifest.chunks[0]!.subBinPath = subPath;
-    const bundle = { ...smallSingle, chunks: [chunk], manifestJson: JSON.stringify(manifest) };
-    const meta = worldDeliveryStrategy.buildMetadata({ ...baseWorld, bundle });
+  const [giPath, giData] = [gi0.giBinPath!, gi0.giBinBytes!];
+  const sub = giPath.replace(/\.gi\.bin$/, '.sub.bin');
+  const deliver = async (patch: Partial<typeof gi0>, drop = false, withSub = false) => {
+    const src = withSub ? { ...gi0, subBinPath: sub, subBinBytes: new Uint8Array([1]) } : gi0;
+    const chunk = drop
+      ? { ...src, giBinPath: undefined, giBinBytes: undefined }
+      : { ...src, ...patch };
+    const m = JSON.parse(smallSingle.manifestJson) as { chunks: Record<string, unknown>[] };
+    if (drop) delete m.chunks[0]!.giBinPath;
+    else if ('giBinPath' in patch) m.chunks[0]!.giBinPath = patch.giBinPath;
+    if (withSub) m.chunks[0]!.subBinPath = sub;
+    const bundle = { ...smallSingle, chunks: [chunk], manifestJson: JSON.stringify(m) };
+    const ctx = {
+      kind: 'world' as const,
+      entry: { packageName: 'w', entryName: smallProduct.id },
+      sourcePath: 'tiny_isle.ashfox',
+      declarations: { outputs: [], previews: [] },
+      config: {
+        format: 'ashfox-workspace' as const,
+        version: 1 as const,
+        name: 'gi',
+        packages: [],
+        include: [],
+        ignore: [],
+        build: { directory: 'dist' },
+        exports: [],
+      },
+      unit: parseWorldSource(SMALL_WORLD, 'tiny_isle.ashfox'),
+      world: smallProduct,
+      propModelSources: new Map<string, string>(),
+      audit: evaluateWorldAudit(smallProduct, smallSingle),
+      bundle,
+    };
+    const meta = worldDeliveryStrategy.buildMetadata(ctx);
     const out = await worldDeliveryStrategy.compileArtifacts(
       { name: smallProduct.id, format: 'glb' },
-      { ...baseWorld, bundle },
+      ctx,
       { buildKey: 'gi' },
     );
-    return { meta, manifest, files: new Map(out.files.map((f) => [f.path, f.bytes])) };
+    return { meta, m, files: new Map(out.files.map((f) => [f.path, f.bytes])) };
   };
-  const withGi = await deliverGi({});
-  assert.deepEqual(withGi.files.get(gi0.giBinPath), gi0.giBinBytes);
-  assert.equal(hasWorldArtifacts(withGi.meta, smallProduct.id, withGi.files), true);
-  const giWithSub = await deliverGi({}, { withSub: true });
-  assert.deepEqual(giWithSub.files.get(gi0.giBinPath), gi0.giBinBytes);
-  assert.equal(hasWorldArtifacts(giWithSub.meta, smallProduct.id, giWithSub.files), true);
-  const noGi = await deliverGi({}, { dropGi: true });
-  assert.equal(noGi.files.has(gi0.giBinPath), false);
-  assert.equal(hasWorldArtifacts(noGi.meta, smallProduct.id, noGi.files), true);
-  for (const bad of [
+  const [ok, okSub, none] = await Promise.all([
+    deliver({}),
+    deliver({}, false, true),
+    deliver({}, true),
+  ]);
+  assert.deepEqual(
+    [ok.files.get(giPath), okSub.files.get(giPath), none.files.has(giPath)],
+    [giData, giData, false],
+  );
+  assert.deepEqual(
+    [ok, okSub, none].map((r) => hasWorldArtifacts(r.meta, smallProduct.id, r.files)),
+    [true, true, true],
+  );
+  for (const b of [
     { giBinBytes: undefined },
     { giBinPath: undefined },
-    { giBinPath: '../bad.gi.bin' },
-  ]) {
-    await assert.rejects(() => deliverGi(bad));
-  }
-  const missingGi = new Map(withGi.files);
-  missingGi.delete(gi0.giBinPath);
-  assert.equal(hasWorldArtifacts(withGi.meta, smallProduct.id, missingGi), false);
-  const extraGi = new Map(noGi.files);
-  extraGi.set(gi0.giBinPath, gi0.giBinBytes);
-  assert.equal(hasWorldArtifacts(noGi.meta, smallProduct.id, extraGi), false);
-  const badManifest = structuredClone(withGi.manifest);
-  badManifest.chunks[0]!.giBinPath = '../bad.gi.bin';
-  const badFiles = new Map(withGi.files).set(
-    `${smallProduct.id}.world.json`,
-    Buffer.from(JSON.stringify(badManifest)),
+    { giBinPath: '../x.gi.bin' },
+  ])
+    await assert.rejects(() => deliver(b));
+  const missing = new Map(ok.files);
+  missing.delete(giPath);
+  const badM = structuredClone(ok.m);
+  badM.chunks[0]!.giBinPath = '../x.gi.bin';
+  assert.equal(hasWorldArtifacts(ok.meta, smallProduct.id, missing), false);
+  assert.equal(
+    hasWorldArtifacts(none.meta, smallProduct.id, new Map(none.files).set(giPath, giData)),
+    false,
   );
   assert.throws(
-    () => hasWorldArtifacts(withGi.meta, smallProduct.id, badFiles),
+    () =>
+      hasWorldArtifacts(
+        ok.meta,
+        smallProduct.id,
+        new Map(ok.files).set(`${smallProduct.id}.world.json`, Buffer.from(JSON.stringify(badM))),
+      ),
     /Invalid world GI path/,
   );
 };

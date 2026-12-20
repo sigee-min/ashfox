@@ -76,7 +76,7 @@ export interface VoxelRegionMesh {
   readonly leaves: LeafBlockMeshBuffer | null;
   readonly overhangColliders: readonly OverhangColliderBox[];
   readonly skyExposureSampler?: PointExposureSampler;
-  readonly giBrick?: VoxelGiBrick;
+  readonly giBricks?: readonly VoxelGiBrick[];
 }
 
 const REGION_LEAVES = new WeakMap<
@@ -430,7 +430,7 @@ const emitFineVolumeMesh = (
     trimCount,
     leaves: emitWorldLeafBlocks(product, vol, leafEntry?.lv, leafEntry?.factor ?? 1, light),
     skyExposureSampler: pointSkyExposureSampler(vol, skyExposure),
-    ...(light ? { giBrick: light.giBrick } : {}),
+    ...(light ? { giBricks: light.giBricks } : {}),
   };
 };
 

@@ -12,15 +12,20 @@ import {
   VOXEL_GI_ATLAS_HEIGHT,
   VOXEL_GI_ATLAS_ROWS,
   VOXEL_GI_ATLAS_WIDTH,
+  VOXEL_GI_BRICK_CORE,
   VOXEL_GI_BRICK_STRIDE,
   VOXEL_GI_CELL_COUNT,
   VOXEL_GI_SLICE_HEIGHT,
   VOXEL_GI_SLICE_WIDTH,
   decodeVoxelGiPayload,
   voxelGiBrickKey,
-  type VoxelGiPayloadBrick,
 } from '../../../spec/voxelGi';
 import { worldChunkFile } from '../../../spec/worldManifest';
+import type {
+  Phase2VoxelGiBrick,
+  Phase2VoxelGiChunkDecoder,
+  Phase2VoxelGiProducer,
+} from '../temporalCamera/frameBindings';
 
 type VoxelGiQualityTier = 'balanced' | 'high' | 'ultra';
 
@@ -117,52 +122,12 @@ void main() {
 }
 `;
 
-interface VoxelGiUploadBrick {
-  readonly cx: number;
-  readonly cy: number;
-  readonly cz: number;
-  readonly cellScaleM?: number;
-  readonly boundsMin?: readonly [number, number, number];
-  readonly boundsMax?: readonly [number, number, number];
-  readonly valid?: boolean;
-  readonly staticBounceExcluded?: boolean;
-  readonly opacity: Float32Array;
-  readonly transmittance: Float32Array;
-  readonly skyVisibility: Float32Array;
-  readonly albedo: Float32Array;
-  readonly shR: Float32Array;
-  readonly shG: Float32Array;
-  readonly shB: Float32Array;
-}
-
-interface VoxelGiChunkDecodeRequest {
-  readonly cx: number;
-  readonly cz: number;
-  readonly giBinPath?: string;
-  readonly readBytes: (path: string) => Promise<Uint8Array | undefined>;
-}
-
-interface ThreeVoxelGiPass {
-  readonly atlasWidth: number;
-  readonly atlasHeight: number;
-  readonly estimatedBytes: number;
-  readonly activeBrickCount: () => number;
+interface ThreeVoxelGiPass extends Phase2VoxelGiProducer {
   readonly getBrickSlot: (cx: number, cy: number, cz: number) => number | undefined;
-  readonly getTextures: () => {
-    readonly shR: THREE.Texture;
-    readonly shG: THREE.Texture;
-    readonly shB: THREE.Texture;
-    readonly geomOpacity: THREE.DataTexture;
-  };
-  readonly decodeChunk: (
-    request: VoxelGiChunkDecodeRequest,
-  ) => Promise<readonly VoxelGiPayloadBrick[]>;
-  readonly uploadBrick: (brick: VoxelGiUploadBrick) => number;
+  readonly decodeChunk: Phase2VoxelGiChunkDecoder;
+  readonly uploadBrick: (brick: Phase2VoxelGiBrick) => number;
   readonly evictBrick: (cx: number, cy: number, cz: number) => boolean;
-  readonly propagate: () => void;
-  readonly setTier: (tier: VoxelGiQualityTier) => void;
   readonly warmup: () => void;
-  readonly dispose: () => void;
 }
 
 const isFiniteBuf = (arr: Float32Array): boolean => {
@@ -172,7 +137,7 @@ const isFiniteBuf = (arr: Float32Array): boolean => {
   return true;
 };
 
-const assertUploadBrick = (brick: VoxelGiUploadBrick): void => {
+const assertUploadBrick = (brick: Phase2VoxelGiBrick): void => {
   if (!Number.isInteger(brick.cx) || !Number.isInteger(brick.cy) || !Number.isInteger(brick.cz)) {
     throw new RangeError('Voxel GI brick coordinates must be integers');
   }
@@ -358,7 +323,7 @@ export const createThreeVoxelGiPass = (
     renderer.setRenderTarget(prev);
   };
 
-  const writeBrickSlot = (slot: number, brick: VoxelGiUploadBrick | null): void => {
+  const writeBrickSlot = (slot: number, brick: Phase2VoxelGiBrick | null): void => {
     const col = slot % ATLAS_COLS;
     const row = Math.floor(slot / ATLAS_COLS);
     patchDst.set(col * SLICE_W, row * SLICE_H);
@@ -481,17 +446,28 @@ export const createThreeVoxelGiPass = (
       shB: shB[activeIdx]!.texture,
       geomOpacity: geomOpacityTex,
     }),
-    decodeChunk: async (request) => {
-      if (request.giBinPath === undefined) return [];
-      const expectedPath = worldChunkFile(request.cx, request.cz, 'gi');
-      if (request.giBinPath !== expectedPath) {
-        throw new Error(`Voxel GI payload path mismatch: ${request.giBinPath} != ${expectedPath}`);
+    decodeChunk: async (input) => {
+      if (input.giBinPath === undefined) return [];
+      const expectedPath = worldChunkFile(input.cx, input.cz, 'gi');
+      if (input.giBinPath !== expectedPath) {
+        throw new Error(`Voxel GI payload path mismatch: ${input.giBinPath} != ${expectedPath}`);
       }
-      const bytes = await request.readBytes(request.giBinPath);
+      const bytes = await input.readBytes(input.giBinPath);
       if (!bytes || bytes.byteLength === 0) {
-        throw new Error(`Voxel GI payload missing for chunk (${request.cx}, ${request.cz})`);
+        throw new Error(`Voxel GI payload missing for chunk (${input.cx}, ${input.cz})`);
       }
-      return decodeVoxelGiPayload(bytes, { cx: request.cx, cz: request.cz });
+      const bricks = decodeVoxelGiPayload(bytes, { cx: input.cx, cz: input.cz });
+      const b0 = bricks[0]!;
+      const span = VOXEL_GI_BRICK_CORE * b0.cellScaleM;
+      return {
+        bricks,
+        cellScaleM: b0.cellScaleM,
+        origin: [
+          b0.boundsMin[0] - b0.cx * span,
+          b0.boundsMin[1] - b0.cy * span,
+          b0.boundsMin[2] - b0.cz * span,
+        ],
+      };
     },
     uploadBrick: (brick) => {
       if (disposed) return -1;

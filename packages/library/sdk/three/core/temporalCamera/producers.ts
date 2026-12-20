@@ -13,11 +13,14 @@ const LOOK_PHASE2_PRODUCER_IDS: readonly string[] = Object.freeze([
 
 /** Creates runtime instances for every registered Phase 2 producer. */
 export function createPhase2Producers(ctx: Phase2ProducerFactoryContext): Phase2ProducerRuntime {
-  const voxelGi =
-    ctx.renderer && ctx.tier !== 'mobile'
-      ? createThreeVoxelGiPass(ctx.renderer, ctx.tier)
-      : undefined;
-  voxelGi?.warmup();
+  const makeVoxelGi = (tier: Phase2ProducerFactoryContext['tier']) => {
+    if (!ctx.renderer || tier === 'mobile') return undefined;
+    const pass = createThreeVoxelGiPass(ctx.renderer, tier);
+    pass.warmup();
+    ctx.registerVoxelGi?.(pass);
+    return pass;
+  };
+  let activeVoxelGi = makeVoxelGi(ctx.tier);
   const makeSunVisibility = (tier: Phase2ProducerFactoryContext['tier']) => {
     const pass = new SunVisibilityPass(tier);
     pass.attachToGroup(ctx.root);
@@ -29,7 +32,17 @@ export function createPhase2Producers(ctx: Phase2ProducerFactoryContext): Phase2
   let disposed = false;
   return {
     ids: LOOK_PHASE2_PRODUCER_IDS,
-    voxelGi,
+    get voxelGi() {
+      return activeVoxelGi;
+    },
+    replaceVoxelGi(tier: Phase2ProducerFactoryContext['tier']) {
+      if (activeVoxelGi) {
+        ctx.clearVoxelGi?.(activeVoxelGi);
+        activeVoxelGi.dispose();
+      }
+      activeVoxelGi = makeVoxelGi(tier);
+      return activeVoxelGi;
+    },
     get sunVisibility() {
       return activeSunVisibility;
     },
@@ -42,7 +55,11 @@ export function createPhase2Producers(ctx: Phase2ProducerFactoryContext): Phase2
     dispose(): void {
       if (disposed) return;
       disposed = true;
-      voxelGi?.dispose();
+      if (activeVoxelGi) {
+        ctx.clearVoxelGi?.(activeVoxelGi);
+        activeVoxelGi.dispose();
+        activeVoxelGi = undefined;
+      }
       activeSunVisibility.dispose();
       depthSurface.dispose();
     },

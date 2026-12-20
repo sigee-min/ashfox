@@ -213,7 +213,10 @@ const buildSubMetaArtifact = (
 ): WorldChunkDraft => {
   const subPath = worldChunkFile(cx, cz, 'sub');
   const giPath = worldChunkFile(cx, cz, 'gi');
-  const giBytes = built.giBrick ? encodeVoxelGiPayload(cx, cz, [built.giBrick]) : undefined;
+  const giBytes =
+    built.giBricks && built.giBricks.length > 0
+      ? encodeVoxelGiPayload(cx, cz, built.giBricks)
+      : undefined;
   const meta = collectChunkMeta(
     product,
     cx,
@@ -229,7 +232,7 @@ const buildSubMetaArtifact = (
     nav.navRes,
     colliders,
     subRaw ? { path: subPath, spanCount: subRaw.spanCount } : undefined,
-    giBytes ? { path: giPath, brickCount: 1 } : undefined,
+    giBytes ? { path: giPath, brickCount: built.giBricks!.length } : undefined,
   );
   return {
     cx,

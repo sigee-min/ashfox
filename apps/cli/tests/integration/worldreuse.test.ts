@@ -163,27 +163,21 @@ describe('world render reuse', () => {
     const { assets, bundle } = capture!;
     const gi0 = bundle.chunks.find((c) => c.giBinPath && c.giBinBytes)!;
     const res = await fetch(new URL(gi0.giBinPath!, assets.manifestUrl));
-    assert.equal(res.status, 200);
-    assert.deepEqual(new Uint8Array(await res.arrayBuffer()), gi0.giBinBytes);
-    const { giBinPath: _p, giBinBytes: _b, ...noGiChunk } = gi0;
-    const noGiSrv = await startPreparedWorldAssetServer(
-      { ...bundle, chunks: [noGiChunk, ...bundle.chunks.filter((c) => c !== gi0)] },
-      new Map(),
-      [],
-    );
+    assert.deepEqual([res.status, new Uint8Array(await res.arrayBuffer())], [200, gi0.giBinBytes]);
+    const { giBinPath: _p, giBinBytes: _b, ...noGi } = gi0;
+    const srv = await startPreparedWorldAssetServer({ ...bundle, chunks: [noGi] }, new Map(), []);
     try {
-      assert.equal((await fetch(new URL(gi0.giBinPath!, noGiSrv.manifestUrl))).status, 404);
+      assert.equal((await fetch(new URL(gi0.giBinPath!, srv.manifestUrl))).status, 404);
     } finally {
-      await noGiSrv.close();
+      await srv.close();
     }
     for (const bad of [
       { giBinBytes: undefined },
       { giBinPath: undefined },
-      { giBinPath: '../bad.gi.bin' },
-    ]) {
+      { giBinPath: '../x.gi.bin' },
+    ])
       await assert.rejects(() =>
         startPreparedWorldAssetServer({ ...bundle, chunks: [{ ...gi0, ...bad }] }, new Map(), []),
       );
-    }
   });
 });

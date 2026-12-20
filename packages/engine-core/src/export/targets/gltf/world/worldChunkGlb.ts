@@ -411,6 +411,6 @@ export const prepareSingleChunkGlb = (
     drawCallsLod0,
     boundsMin,
     boundsMax,
-    ...(lods.lod0.giBrick ? { giBrick: lods.lod0.giBrick } : {}),
+    ...(lods.lod0.giBricks ? { giBricks: lods.lod0.giBricks } : {}),
   };
 };
