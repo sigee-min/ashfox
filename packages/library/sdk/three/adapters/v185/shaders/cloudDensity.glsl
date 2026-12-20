@@ -136,7 +136,7 @@ vec4 ashfoxCloudLayerState(
 
 // Shared horizontal cloud-lobe scale so sky puffs and land/water shadows align at world scale.
 float ashfoxCloudInvScale(float slabThick) {
-  return 1.65 / max(slabThick * 1.05, 160.0);
+  return 1.0 / max(slabThick * 1.05, 160.0);
 }
 
 // Shared world-anchored wind advection offset used identically by sky, terrain, water, and shafts.
