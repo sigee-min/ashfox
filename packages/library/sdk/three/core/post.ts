@@ -101,6 +101,7 @@ export class AshfoxPostGraph {
   resetHistory(): void {
     this.pipe.historyHasData = this.pipe.taaHistoryHasData = this.pipe.exposureHasData = false;
     this.pipe.frameIndex = 0;
+    this.pipe.invalidateTemporal();
     this.historyResets += 1;
     this.lastProducers?.onInvalidate();
   }
@@ -282,6 +283,43 @@ export class AshfoxPostGraph {
     this.pipe.drawQuad(this.pipe.mats.composite, null);
   }
 
+  private prepareFrameResets(
+    specEnabled: boolean,
+    useTaa: boolean,
+    useAutoExp: boolean,
+    resized: boolean,
+    worldChanged: boolean,
+    options?: PostRenderOptions,
+  ): {
+    readonly frameReset: boolean;
+    readonly ssrReset: boolean;
+    readonly taaReset: boolean;
+    readonly resetMotion: boolean;
+  } {
+    const frameReset = shouldResetPostHistory({
+      historyValid: options?.historyValid ?? true,
+      resized,
+      tierChanged: false,
+      cameraCut: Boolean(options?.cameraCut),
+      worldChanged,
+      invalidHistory: Boolean(options?.invalidHistory) || this.pipe.motionNeedsReset(),
+    });
+    if (frameReset) {
+      if (this.pipe.historyHasData || this.pipe.taaHistoryHasData || this.pipe.exposureHasData)
+        this.historyResets += 1;
+      this.pipe.historyHasData = this.pipe.taaHistoryHasData = this.pipe.exposureHasData = false;
+      this.pipe.invalidateTemporal();
+    }
+    if (!specEnabled || !(options?.passes?.ssr ?? DEFAULT_POST_PASS_FLAGS.ssr))
+      this.pipe.historyHasData = false;
+    if (!specEnabled || !useTaa) this.pipe.taaHistoryHasData = false;
+    if (!specEnabled || !useAutoExp) this.pipe.exposureHasData = false;
+    const ssrReset = frameReset || !this.pipe.historyHasData;
+    const taaReset = frameReset || !this.pipe.taaHistoryHasData;
+    const resetMotion = frameReset || (!this.pipe.historyHasData && !this.pipe.taaHistoryHasData);
+    return { frameReset, ssrReset, taaReset, resetMotion };
+  }
+
   render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, options?: PostRenderOptions): void {
     if (this.disposed) return;
     const size = this.renderer.getDrawingBufferSize(this.pipe.texelTmp);
@@ -305,6 +343,7 @@ export class AshfoxPostGraph {
     if (this.pipe.targets.ensure(width, height, this.tier)) {
       uniformsOf(this.pipe.mats.composite).uEmissiveTex!.value = this.pipe.emptyEmissiveTex;
       this.pipe.historyHasData = this.pipe.taaHistoryHasData = this.pipe.exposureHasData = false;
+      this.pipe.invalidateTemporal();
       this.historyResets += 1;
       this.targetAllocations += 1;
     }
@@ -325,30 +364,18 @@ export class AshfoxPostGraph {
         (options?.exposureMode !== 'manual' &&
           (Boolean(options?.autoExposure) || Boolean(po?.autoExposure))));
     const ae = resolveAutoExposureConfig(options?.autoExposure);
-    const frameReset = shouldResetPostHistory({
-      historyValid: options?.historyValid ?? true,
+    const { frameReset, ssrReset, taaReset, resetMotion } = this.prepareFrameResets(
+      spec.enabled,
+      useTaa,
+      useAutoExp,
       resized,
-      tierChanged: false,
-      cameraCut: Boolean(options?.cameraCut),
       worldChanged,
-      invalidHistory: Boolean(options?.invalidHistory),
-    });
-    if (frameReset) {
-      if (this.pipe.historyHasData || this.pipe.taaHistoryHasData || this.pipe.exposureHasData)
-        this.historyResets += 1;
-      this.pipe.historyHasData = this.pipe.taaHistoryHasData = this.pipe.exposureHasData = false;
-    }
-    if (!spec.enabled || !(po?.ssr ?? DEFAULT_POST_PASS_FLAGS.ssr))
-      this.pipe.historyHasData = false;
-    if (!spec.enabled || !useTaa) this.pipe.taaHistoryHasData = false;
-    if (!spec.enabled || !useAutoExp) this.pipe.exposureHasData = false;
-    const ssrReset = frameReset || !this.pipe.historyHasData;
+      options,
+    );
     if (ssrReset) {
       this.lastProducers?.onInvalidate();
       if (producers !== this.lastProducers) producers?.onInvalidate();
     }
-    const taaReset = frameReset || !this.pipe.taaHistoryHasData;
-    const resetMotion = frameReset || (!this.pipe.historyHasData && !this.pipe.taaHistoryHasData);
     const jitterIndex = useTaa ? this.pipe.frameIndex : 0;
 
     // Save caller render state and unjittered camera matrices before running passes.
@@ -438,6 +465,10 @@ export class AshfoxPostGraph {
             ev,
           );
         }
+      } catch (err) {
+        this.pipe.onRenderFailed();
+        this.historyResets += 1;
+        throw err;
       } finally {
         this.waterMeshesTmp.length = this.waterMatsTmp.length = 0;
         this.waterSetTmp.clear();

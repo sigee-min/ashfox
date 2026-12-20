@@ -112,6 +112,8 @@ const THREE_CORE_MODULES: readonly string[] = [
   'postTargets.ts',
   'postGbuffer.ts',
   'post/config.ts',
+  'post/motion.ts',
+  'post/screenLighting.ts',
   'post/passes.ts',
   'post.ts',
   'lodTransition.ts',

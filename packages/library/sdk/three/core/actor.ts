@@ -40,6 +40,17 @@ import type { AshfoxServices } from './vfx';
 const ASHFOX_DEATH_CLIP_RE =
   /(?:^|[_-])(?:death|die|dying|collapse|fall_dead|topple|slump)(?:$|[_-])/i;
 
+const bumpMotionEpoch = (root: THREE.Object3D): void => {
+  const ud = root.userData as { __ashfoxMotionEpoch?: number };
+  ud.__ashfoxMotionEpoch = (ud.__ashfoxMotionEpoch ?? 0) + 1;
+};
+
+const disposeClonedSkeletons = (target: THREE.Object3D): void => {
+  target.traverse((obj) => {
+    if ((obj as THREE.SkinnedMesh).isSkinnedMesh) (obj as THREE.SkinnedMesh).skeleton?.dispose();
+  });
+};
+
 interface AshfoxActorContext {
   readonly services: AshfoxServices;
   readonly getManifest: () => Promise<AshfoxManifest>;
@@ -143,6 +154,7 @@ export function createActorInstance(
     applyAshfoxLoop(activeAction, isLoop);
     activeAction.reset().play();
     holdPosedLod(lod, !isLoop);
+    bumpMotionEpoch(root);
     return activeAction;
   };
 
@@ -195,11 +207,6 @@ export function createActorInstance(
     applyEquippedOffhandIk(root, anchors, indexActorBones(root), equipped);
   };
 
-  const disposeClonedSkeletons = (target: THREE.Object3D): void => {
-    target.traverse((obj) => {
-      if ((obj as THREE.SkinnedMesh).isSkinnedMesh) (obj as THREE.SkinnedMesh).skeleton?.dispose();
-    });
-  };
   const commitDamageTemplate = (
     next: AshfoxInstance,
     target: AshfoxManifestAsset,
@@ -238,6 +245,7 @@ export function createActorInstance(
       }
     }
     if (equipped.size > 0) applyEquippedOffhandIk(root, anchors, indexActorBones(root), equipped);
+    bumpMotionEpoch(root);
   };
 
   const colliders = hooks?.colliders ?? asset.colliders;
@@ -457,6 +465,7 @@ export function createActorInstance(
       pendingAnimDt = 0;
       animFrame = 0;
       if (lifecycle === 'alive') holdPosedLod(lod, false);
+      bumpMotionEpoch(root);
     },
     update(dt, cameraOrPos) {
       if (actorDisposed || dt < 0) return;

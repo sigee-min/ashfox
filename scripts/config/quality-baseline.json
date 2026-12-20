@@ -491,8 +491,8 @@
       "cognitive": 49
     },
     "packages/library/sdk/three/core/actor.ts::createActorInstance": {
-      "lines": 499,
-      "cognitive": 223
+      "lines": 497,
+      "cognitive": 220
     },
     "packages/library/sdk/three/core/assets.ts::createTemplateCache": {
       "cognitive": 48
@@ -504,7 +504,7 @@
       "cognitive": 33
     },
     "packages/library/sdk/three/core/post.ts::AshfoxPostGraph/render": {
-      "cognitive": 48
+      "cognitive": 33
     },
     "packages/library/sdk/three/core/runtime.ts::createAshfoxRuntime": {
       "lines": 293,

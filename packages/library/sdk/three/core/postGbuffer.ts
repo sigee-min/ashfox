@@ -801,6 +801,7 @@ export class PostGbufferPass {
     prevWindTime: number,
     prevWaveTime: number,
     resetMotion: boolean,
+    skipPredicate?: (obj: THREE.Object3D) => boolean,
   ): number {
     const renderer = this.renderer;
     const prevClearAlpha = renderer.getClearAlpha();
@@ -819,7 +820,11 @@ export class PostGbufferPass {
       };
       const visit = (obj: THREE.Object3D): void => {
         if (!obj.visible) return;
-        this.prepareObject(obj, params);
+        if (skipPredicate && skipPredicate(obj)) {
+          if (obj instanceof THREE.Mesh) this.suppressObject(obj);
+        } else {
+          this.prepareObject(obj, params);
+        }
         for (let i = 0; i < obj.children.length; i += 1) visit(obj.children[i]!);
       };
       visit(scene);

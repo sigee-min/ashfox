@@ -14,6 +14,8 @@ import { PostGbufferPass } from '../postGbuffer';
 import { PostTargetPool } from '../postTargets';
 import type { Phase2ProducerBundle } from '../temporalCamera/frame/contracts';
 import { isWorldWaterMesh } from '../worldWaterMount';
+import { PostMotionPass, isDynamicMotionMesh } from './motion';
+import { PostScreenLightingPass } from './screenLighting';
 import {
   CONTINUATION_LAYER_BIT,
   DEBUG_VIEW_INDEX,
@@ -199,6 +201,8 @@ export class PostPipeline {
   readonly emptyEmissiveTex = createSolidTex(0, 0, 0, 0);
   readonly mats: PostPassMaterials;
   readonly gbuffer: PostGbufferPass;
+  readonly motion: PostMotionPass;
+  readonly screenLighting: PostScreenLightingPass;
   readonly invProjTmp = new THREE.Matrix4();
   readonly texelSsr = new THREE.Vector2();
   readonly texelFull = new THREE.Vector2();
@@ -237,6 +241,37 @@ export class PostPipeline {
     this.quadMesh = new THREE.Mesh(this.quadGeo, this.mats.composite);
     this.quadMesh.frustumCulled = false;
     this.quadScene.add(this.quadMesh);
+    this.motion = new PostMotionPass(
+      renderer,
+      this.fallbackTex,
+      this.currUnjitteredViewProj,
+      this.prevUnjitteredViewProj,
+      this.quadMesh,
+      this.quadScene,
+      this.quadCam,
+    );
+    this.screenLighting = new PostScreenLightingPass(
+      renderer,
+      this.fallbackTex,
+      this.quadMesh,
+      this.quadScene,
+      this.quadCam,
+    );
+  }
+
+  motionNeedsReset(): boolean {
+    return this.motion.needsReset();
+  }
+
+  invalidateTemporal(): void {
+    this.motion.invalidate();
+    this.screenLighting.resetHistory();
+  }
+
+  onRenderFailed(): void {
+    this.motion.markFrameFailed();
+    this.screenLighting.resetHistory();
+    this.historyHasData = this.taaHistoryHasData = this.exposureHasData = false;
   }
 
   drawQuad(mat: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget | null): void {
@@ -270,6 +305,7 @@ export class PostPipeline {
 
   private runAutoExposure(
     ae: AutoExposureConfig,
+    sceneColorTex: THREE.Texture,
     shaftTex: THREE.Texture,
     useShafts: boolean,
     shaftIntensity: number,
@@ -283,7 +319,7 @@ export class PostPipeline {
       this.targets.exposureB!,
     );
     const lu = uniformsOf(this.mats.lumaInit);
-    lu.uSceneColorTex!.value = this.targets.scene!.texture;
+    lu.uSceneColorTex!.value = sceneColorTex;
     lu.uShaftTex!.value = shaftTex;
     lu.uShaftIntensity!.value = shaftIntensity;
     lu.uUseShafts!.value = useShafts ? 1 : 0;
@@ -375,7 +411,8 @@ export class PostPipeline {
     producers?: Phase2ProducerBundle,
     sceneColorOverride?: THREE.Texture,
   ): number {
-    const [dnTex, matTex, emTex, velTex] = this.targets.gbuffer!.textures as THREE.Texture[];
+    const [dnTex, matTex, emTex] = this.targets.gbuffer!.textures as THREE.Texture[];
+    const velTex = this.targets.resolvedVelocity!.texture;
     const [readHist, writeHist] = this.pingPong(
       this.historyRead,
       this.targets.historyA!,
@@ -387,7 +424,7 @@ export class PostPipeline {
     su.uMaterialTex!.value = matTex!;
     su.uEmissiveTex!.value = emTex!;
     su.uHistoryTex!.value = readHist.texture;
-    su.uVelocityTex!.value = velTex!;
+    su.uVelocityTex!.value = velTex;
     (su.uProj!.value as THREE.Matrix4).copy(proj);
     su.uInvProj!.value = this.invProjTmp;
     su.uSteps!.value = spec.ssrSteps;
@@ -414,22 +451,53 @@ export class PostPipeline {
     options?: PostRenderOptions,
   ): number {
     const gb = this.targets.gbuffer!;
+    const windTime = options?.windTime ?? 0;
+    const waveTime = options?.waveTime ?? 0;
     const gbufferSwaps = this.gbuffer.render(
       gb,
       scene,
       camera,
       options?.surfaceWetness ?? 0,
       options?.puddleCoverage ?? 0,
-      options?.windTime ?? 0,
-      options?.waveTime ?? 0,
+      windTime,
+      waveTime,
       this.prevWindTime,
       this.prevWaveTime,
+      resetMotion,
+      isDynamicMotionMesh,
+    );
+    const dynSwaps = this.motion.renderDynamicGbuffer(
+      gb,
+      scene,
+      camera,
+      options?.surfaceWetness ?? 0,
+      options?.puddleCoverage ?? 0,
+      windTime,
+      waveTime,
+      this.prevWindTime,
+      this.prevWaveTime,
+      resetMotion,
+    );
+    this.motion.renderIdPass(
+      this.targets.currObjectId!,
+      scene,
+      camera,
+      windTime,
+      waveTime,
+      resetMotion,
+    );
+    this.motion.resolveVelocity(
+      this.targets.resolvedVelocity!,
+      gb,
+      this.targets.currObjectId!,
+      this.targets.prevDepthNormal!,
+      this.targets.prevObjectId!,
       resetMotion,
     );
     this.texelSsr.set(1 / gb.width, 1 / gb.height);
     this.texelFull.set(1 / width, 1 / height);
     this.invProjTmp.copy(invProj);
-    return gbufferSwaps;
+    return gbufferSwaps + dynSwaps;
   }
 
   /** Computes current-scene G-buffer + SSR against the pre-water opaque color before water draws. */
@@ -519,6 +587,7 @@ export class PostPipeline {
 
   private compose(
     camera: THREE.PerspectiveCamera,
+    sceneColorTex: THREE.Texture,
     expTex: THREE.Texture,
     shaft: { readonly tex: THREE.Texture; readonly sigmaM: number; readonly active: boolean },
     shaftIntensity: number,
@@ -530,7 +599,8 @@ export class PostPipeline {
     flags: number,
     options?: PostRenderOptions,
   ): number {
-    const [dnTex, matTex, emTex, velTex] = this.targets.gbuffer!.textures as THREE.Texture[];
+    const [dnTex, matTex, emTex] = this.targets.gbuffer!.textures as THREE.Texture[];
+    const velTex = this.targets.resolvedVelocity!.texture;
     const [useGtao, useSsr, useBloom, useAgx, useTaa, useAutoExp, taaReset] = [
       (flags & 1) !== 0,
       (flags & 2) !== 0,
@@ -546,9 +616,9 @@ export class PostPipeline {
       this.targets.taaHistoryB!,
     );
     const [cu, tu] = [uniformsOf(this.mats.composite), uniformsOf(this.mats.taa)];
-    cu.uSceneColorTex!.value = this.targets.scene!.texture;
+    cu.uSceneColorTex!.value = sceneColorTex;
     cu.uDepthNormalTex!.value = dnTex!;
-    cu.uVelocityTex!.value = velTex!;
+    cu.uVelocityTex!.value = velTex;
     cu.uExposureTex!.value = expTex;
     cu.uShaftTex!.value = shaft.tex;
     cu.uShaftSigmaM!.value = shaft.sigmaM;
@@ -569,7 +639,7 @@ export class PostPipeline {
       this.frameIndex = (this.frameIndex + 1) % Math.max(1, camSpec.jitterFrames);
       passes += 1;
     }
-    const bloomSourceTex = useTaa ? writeTaa.texture : this.targets.scene!.texture;
+    const bloomSourceTex = useTaa ? writeTaa.texture : sceneColorTex;
     const bloom =
       useBloom && this.targets.bloomDown.length > 0
         ? this.runBloom(emTex!, bloomSourceTex, spec.bloomThreshold, spec.bloomKnee)
@@ -593,6 +663,42 @@ export class PostPipeline {
     cu.uDebugView!.value = DEBUG_VIEW_INDEX[options?.debugView ?? 'final'];
     this.drawQuad(this.mats.composite, null);
     return passes + bloom.passes;
+  }
+
+  private maybeRunScreenLight(
+    sceneColorTex: THREE.Texture,
+    camera: THREE.PerspectiveCamera,
+    proj: THREE.Matrix4,
+    invProj: THREE.Matrix4,
+    tier: LookQualityTier,
+    useGtao: boolean,
+    resetMotion: boolean,
+    transparent: boolean,
+    debugView: string,
+    producers?: Phase2ProducerBundle,
+  ): { readonly tex: THREE.Texture; readonly passes: number } {
+    if (!useGtao || transparent || (debugView !== 'final' && debugView !== 'taa')) {
+      return { tex: sceneColorTex, passes: 0 };
+    }
+    const passes = this.screenLighting.render(
+      sceneColorTex,
+      this.targets.gbuffer!,
+      this.targets.prevDepthNormal!,
+      this.targets.resolvedVelocity!.texture,
+      this.targets.gtaoA!.texture,
+      this.targets.screenLightA!,
+      this.targets.screenLightB!,
+      this.targets.screenLightScratch!,
+      this.targets.sceneLit!,
+      camera,
+      proj,
+      invProj,
+      tier,
+      useGtao,
+      resetMotion,
+      producers,
+    );
+    return { tex: this.targets.sceneLit!.texture, passes };
   }
 
   execute(
@@ -636,7 +742,22 @@ export class PostPipeline {
     const gbufferSwaps = precomputed
       ? precomputedSsrSwaps
       : this.renderGbufferForFrame(scene, camera, width, height, invProj, resetMotion, options);
-    let passes = 2 + (useGtao ? this.runGtao(spec) : 0);
+    let passes = 4 + (useGtao ? this.runGtao(spec) : 0);
+    const debugView = options?.debugView ?? 'final';
+    const sl = this.maybeRunScreenLight(
+      this.targets.scene!.texture,
+      camera,
+      proj,
+      invProj,
+      tier,
+      useGtao,
+      resetMotion,
+      Boolean(options?.transparent),
+      debugView,
+      producers,
+    );
+    passes += sl.passes;
+    const sceneColorTex = sl.tex;
     let [latestHist, scratchHist] = this.pingPong(
       this.historyRead,
       this.targets.historyA!,
@@ -656,7 +777,6 @@ export class PostPipeline {
     } else {
       producers?.setSsrHandoff(null, 0);
     }
-    const debugView = options?.debugView ?? 'final';
     const stripWater = hasWater && useSsr && debugView !== 'ssr' && debugView !== 'history';
     const ssrCompositeTex = stripWater ? this.stripWaterFromSsr(latestHist, scratchHist) : null;
     if (stripWater) passes += 1;
@@ -671,6 +791,7 @@ export class PostPipeline {
     const exp = useAutoExp
       ? this.runAutoExposure(
           ae,
+          sceneColorTex,
           shaft.tex,
           shaft.active,
           shaftIntensity,
@@ -694,6 +815,7 @@ export class PostPipeline {
       exp.passes +
       this.compose(
         camera,
+        sceneColorTex,
         exp.tex,
         shaft,
         shaftIntensity,
@@ -705,6 +827,8 @@ export class PostPipeline {
         flags,
         options,
       );
+    this.motion.commitFrame(this.targets.gbuffer!, this.targets.prevDepthNormal!);
+    this.targets.swapObjectIds();
     this.prevUnjitteredViewProj.copy(this.currUnjitteredViewProj);
     this.prevWindTime = windTime;
     this.prevWaveTime = waveTime;
@@ -725,6 +849,8 @@ export class PostPipeline {
   }
 
   dispose(): void {
+    this.motion.dispose();
+    this.screenLighting.dispose();
     this.targets.release();
     uniformsOf(this.mats.composite).uEmissiveTex!.value = this.emptyEmissiveTex;
     this.quadGeo.dispose();
