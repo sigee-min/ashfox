@@ -41,6 +41,11 @@ interface GiBrickSlotEntry {
   readonly slot: number;
 }
 
+interface OwnedChunkBricks {
+  readonly gi: Phase2VoxelGiProducer;
+  readonly coords: (readonly [number, number, number])[];
+}
+
 const compareChunkInputs = (a: Phase2VoxelGiChunkInput, b: Phase2VoxelGiChunkInput): number =>
   a.cx - b.cx || a.cz - b.cz || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
 
@@ -59,13 +64,14 @@ export class GiResidencyStore {
   private readonly inFlight = new Map<string, InFlightGiDecode>();
   private readonly errors = new Map<string, FailedGiDecode>();
   private readonly waiters = new Set<() => void>();
-  private readonly chunkBricks = new Map<string, (readonly [number, number, number])[]>();
+  private readonly chunkBricks = new Map<string, OwnedChunkBricks>();
   private readonly brickSlots = new Map<string, GiBrickSlotEntry>();
   private readonly pendingBricks: PendingGiBrick[] = [];
   private readonly blockedChunks = new Map<string, BlockedGiChunk>();
   private blockedAt: number | undefined;
   private layoutOverride: GiLayoutOverride = {};
   private worldGen = 0;
+  private nextGen = 0;
   replayedGi: Phase2VoxelGiProducer | undefined;
 
   hasPending(): boolean {
@@ -85,13 +91,36 @@ export class GiResidencyStore {
     });
   }
 
+  private releaseBricks(owned: OwnedChunkBricks): boolean {
+    let changed = false;
+    for (const [bx, by, bz] of owned.coords) {
+      owned.gi.evictBrick?.(bx, by, bz);
+      this.brickSlots.delete(giBrickKey(bx, by, bz));
+      changed = true;
+    }
+    return changed;
+  }
+
+  private pruneChunkGen(key: string): void {
+    if (
+      !this.inFlight.has(key) &&
+      !this.errors.has(key) &&
+      !this.blockedChunks.has(key) &&
+      !this.pendingBricks.some((p) => p.key === key)
+    ) {
+      this.chunkGen.delete(key);
+    }
+  }
+
   reset(nextReplayed?: Phase2VoxelGiProducer): void {
     this.worldGen += 1;
+    this.chunkGen.clear();
     this.inFlight.clear();
     this.errors.clear();
     this.pendingBricks.length = 0;
     this.blockedChunks.clear();
     this.blockedAt = undefined;
+    for (const owned of this.chunkBricks.values()) this.releaseBricks(owned);
     this.chunkBricks.clear();
     this.brickSlots.clear();
     this.layoutOverride = {};
@@ -156,12 +185,8 @@ export class GiResidencyStore {
     }
   }
 
-  private clearChunk(
-    key: string,
-    gi: Phase2VoxelGiProducer | undefined,
-  ): { gen: number; changed: boolean } {
-    const gen = (this.chunkGen.get(key) ?? 0) + 1;
-    this.chunkGen.set(key, gen);
+  private clearChunk(key: string): { changed: boolean } {
+    this.chunkGen.delete(key);
     this.inFlight.delete(key);
     this.errors.delete(key);
     this.blockedChunks.delete(key);
@@ -172,17 +197,13 @@ export class GiResidencyStore {
         changed = true;
       }
     }
-    const coords = this.chunkBricks.get(key);
-    if (coords) {
+    const owned = this.chunkBricks.get(key);
+    if (owned) {
+      if (this.releaseBricks(owned)) changed = true;
       this.chunkBricks.delete(key);
-      for (const [bx, by, bz] of coords) {
-        this.brickSlots.delete(giBrickKey(bx, by, bz));
-        gi?.evictBrick?.(bx, by, bz);
-        changed = true;
-      }
     }
     this.wake();
-    return { gen, changed };
+    return { changed };
   }
 
   private applyDecodedLayout(
@@ -214,7 +235,11 @@ export class GiResidencyStore {
     onBrickDirty: () => void,
     recovering: boolean,
   ): void {
-    if (!gi.decodeChunk) return;
+    if (!gi.decodeChunk) {
+      this.pruneChunkGen(chunk.key);
+      return;
+    }
+    this.chunkGen.set(chunk.key, gen);
     const worldGen = this.worldGen;
     const entry: InFlightGiDecode = { gen, worldGen, gi, recovering };
     const isCurrent = (): boolean =>
@@ -244,6 +269,7 @@ export class GiResidencyStore {
           onBrickDirty();
         }
       }
+      this.pruneChunkGen(chunk.key);
       this.recoverBlocked(gi, getActiveGi, onBrickDirty);
       this.wake();
     };
@@ -261,7 +287,7 @@ export class GiResidencyStore {
     getActiveGi: () => Phase2VoxelGiProducer | undefined,
     onBrickDirty: () => void,
   ): boolean {
-    const { changed } = this.clearChunk(key, gi);
+    const { changed } = this.clearChunk(key);
     if (gi) this.recoverBlocked(gi, getActiveGi, onBrickDirty);
     return changed;
   }
@@ -272,9 +298,9 @@ export class GiResidencyStore {
     getActiveGi: () => Phase2VoxelGiProducer | undefined,
     onBrickDirty: () => void,
   ): boolean {
-    const { gen, changed } = this.clearChunk(chunk.key, gi);
+    const { changed } = this.clearChunk(chunk.key);
     if (!gi?.decodeChunk || !gi.uploadBrick) return changed;
-    this.startDecode(chunk, gen, gi, getActiveGi, onBrickDirty, false);
+    this.startDecode(chunk, (this.nextGen += 1), gi, getActiveGi, onBrickDirty, false);
     return changed;
   }
 
@@ -325,9 +351,9 @@ export class GiResidencyStore {
         continue;
       }
       if (!exists) {
-        let list = this.chunkBricks.get(item.key);
-        if (!list) this.chunkBricks.set(item.key, (list = []));
-        list.push([item.brick.cx, item.brick.cy, item.brick.cz]);
+        let owned = this.chunkBricks.get(item.key);
+        if (!owned) this.chunkBricks.set(item.key, (owned = { gi, coords: [] }));
+        owned.coords.push([item.brick.cx, item.brick.cy, item.brick.cz]);
       }
       this.brickSlots.set(coordKey, {
         cx: item.brick.cx,
@@ -335,6 +361,7 @@ export class GiResidencyStore {
         cz: item.brick.cz,
         slot,
       });
+      this.pruneChunkGen(item.key);
       uploaded += 1;
     }
     if (uploaded > 0 && this.blockedChunks.size === 0) this.blockedAt = undefined;

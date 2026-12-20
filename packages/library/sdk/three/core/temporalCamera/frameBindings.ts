@@ -149,7 +149,7 @@ export function createPhase2FrameController(
     lastBrickCount = 0;
   };
   const resetGiTracking = (nextReplayed?: Phase2VoxelGiProducer): void => {
-    hasRootMatrix = false;
+    [hasRootMatrix, lastBrickCount] = [false, 0];
     giUniforms.uAshfoxGiOrigin.value.w = 0;
     residency.reset(nextReplayed);
   };
@@ -172,7 +172,6 @@ export function createPhase2FrameController(
   const syncActiveGiChange = (gi: Phase2VoxelGiProducer): void => {
     if (residency.replayedGi === gi) return;
     resetGiTracking(gi);
-    lastBrickCount = 0;
     replayGi(gi);
   };
   if (runtime.voxelGi && currentTier !== 'mobile') replayGi(runtime.voxelGi);
@@ -180,8 +179,10 @@ export function createPhase2FrameController(
   const syncGi = (scene: THREE.Scene): void => {
     const gi = resolveActiveGi();
     if (!gi) {
-      if (giWasActive || residency.replayedGi) deactivateGi(true);
-      residency.replayedGi = undefined;
+      if (giWasActive || residency.replayedGi) {
+        resetGiTracking();
+        deactivateGi(true);
+      }
       return;
     }
     syncActiveGiChange(gi);
@@ -259,7 +260,6 @@ export function createPhase2FrameController(
       deactivateGi(true);
     } else if (!runtime.voxelGi && runtime.replaceVoxelGi) {
       resetGiTracking();
-      lastBrickCount = 0;
       const created = runtime.replaceVoxelGi(tier);
       if (created) replayGi(created);
       else giDirty = giNeedsBind = true;
