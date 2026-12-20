@@ -84,11 +84,18 @@ export async function run() {
   }
   renderer.render = origRender;
   const dsScene = new THREE.Scene();
-  const dsWater = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(0, 0, 1) }));
+  const dsWaterMat = new THREE.ShaderMaterial({
+    uniforms: { uHasSceneDepth: { value: 0 }, uSceneColorMap: { value: null }, uSceneDepthMap: { value: null } },
+    vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform float uHasSceneDepth; void main() { gl_FragColor = uHasSceneDepth > 0.5 ? vec4(1.0, 0.0, 0.0, 1.0) : vec4(0.0, 0.0, 1.0, 0.5); }',
+    transparent: true, depthWrite: false, blending: THREE.NoBlending,
+  });
+  const dsWater = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), dsWaterMat);
   dsWater.userData.ashfoxRole = 'water'; dsScene.add(dsWater);
   const opaqueScene = new THREE.Scene();
   const dsOpaque = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0, 0) }));
   dsOpaque.position.set(0, 0, 1); opaqueScene.add(dsOpaque);
+  let dsBindCalls = 0; let dsUnbindCalls = 0;
   const dsProducers = {
     ids: ['depthSurface'], giUniforms: {}, isDisposed: () => false, setTier() {}, onInvalidate() {},
     updateAtmosphere() {}, syncGi() {}, syncSun() {}, trackWaterMaterials() {},
@@ -96,7 +103,9 @@ export async function run() {
     depthSurface: {
       getStats: () => ({ width: 32, height: 24, allocations: 0, captures: 0, estimatedBytes: 0, disposed: false }),
       getTexture: () => null, getDepthTexture: () => null, ensureSize: () => false,
-      capture() {}, bindMaterials() {}, unbindMaterials() {}, dispose() {},
+      capture() {}, dispose() {},
+      bindMaterials(mats: readonly THREE.ShaderMaterial[]) { dsBindCalls += 1; for (const m of mats) m.uniforms.uHasSceneDepth.value = 1; },
+      unbindMaterials(mats: readonly THREE.ShaderMaterial[]) { dsUnbindCalls += 1; for (const m of mats) m.uniforms.uHasSceneDepth.value = 0; },
       presentOpaque(r: THREE.WebGLRenderer) {
         const prev = r.autoClear; r.autoClear = false;
         try { r.render(opaqueScene, cam); } finally { r.autoClear = prev; }
@@ -107,6 +116,15 @@ export async function run() {
   graph.render(dsScene, cam, { producers: dsProducers as never, passes: { gtao: false, ssr: false, bloom: false, agx: false }, cameraCut: true });
   const dsPx = new Uint8Array(4); gl.readPixels(16, 12, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dsPx);
   const dsAutoClearAfter = renderer.autoClear;
+  const dsDepthAfter = dsWaterMat.uniforms.uHasSceneDepth.value as number;
+  let dsThrew = false;
+  renderer.render = (sc, cm) => { if (sc === dsScene && !renderer.autoClear) throw new Error('mid-render'); return origRender(sc, cm); };
+  try { graph.render(dsScene, cam, { producers: dsProducers as never, passes: { gtao: false, ssr: false, bloom: false, agx: false } }); } catch { dsThrew = true; } finally { renderer.render = origRender; }
+  const dsDepthAfterThrow = dsWaterMat.uniforms.uHasSceneDepth.value as number;
+  const dsAutoClearAfterThrow = renderer.autoClear;
+  graph.render(dsScene, cam, { producers: dsProducers as never, passes: { gtao: false, ssr: false, bloom: false, agx: false }, transparent: true, cameraCut: true });
+  const dsReusePx = new Uint8Array(4); gl.readPixels(16, 12, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dsReusePx);
+  dsWaterMat.dispose();
   const shaftData = new Uint16Array([0, THREE.DataUtils.toHalfFloat(1), 0, THREE.DataUtils.toHalfFloat(10)]);
   const shaftRt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false });
   const shaftTex = new THREE.DataTexture(shaftData, 1, 1, THREE.RGBAFormat, THREE.HalfFloatType);
@@ -169,7 +187,15 @@ export async function run() {
   mGraph.dispose();
   const glErr = gl.getError();
   graph.dispose(); renderer.dispose();
-  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsAutoClearAfter, shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck };
+  const dsState = [
+    dsDepthAfter,
+    dsThrew,
+    dsDepthAfterThrow,
+    dsAutoClearAfterThrow,
+    dsBindCalls,
+    dsUnbindCalls,
+  ];
+  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck };
 }
 `;
 
@@ -189,6 +215,8 @@ const runSkyWebgl = async (): Promise<void> => {
     seq: [number, number][];
     dsPx: number[];
     dsAutoClearAfter: boolean;
+    dsState: [number, boolean, number, boolean, number, number];
+    dsReusePx: number[];
     shaftCompositeCalls: number;
     svNoTaa: number[];
     svTaa: number[];
@@ -234,6 +262,8 @@ const runSkyWebgl = async (): Promise<void> => {
     'depthSurface continuation preserves opaque color+depth',
   );
   assert.equal(r.dsAutoClearAfter, true, 'depthSurface continuation restores autoClear');
+  assert.deepEqual(r.dsState, [0, true, 0, true, 2, 2], 'depthSurface unbinds on exit and throw');
+  assert.ok(r.dsReusePx[0] === 0 && r.dsReusePx[2]! > 100 && r.dsReusePx[3]! < 200);
   assert.ok(
     r.shaftCompositeCalls === 0 && r.svNoTaa[1]! > 200 && r.svTaa[1]! > 200,
     `direct half-res shaft sampling: calls=${r.shaftCompositeCalls} noTaa=${r.svNoTaa} taa=${r.svTaa}`,

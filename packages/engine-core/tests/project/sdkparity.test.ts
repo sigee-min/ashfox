@@ -1,6 +1,7 @@
 import './ambientpacking';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import prettier from 'prettier';
 import * as THREE from 'three';
 import ts from 'typescript';
 import { generateRuntimeSdk } from '../../src';
@@ -106,6 +107,7 @@ assert.equal(floraCoverage(LOOK_QUALITY_TIERS.high, 2), true);
 // 1b. Look C post contract, tier budgets, invalid-input diagnostics & cross-engine parity.
 let giActiveJs = '';
 let giEmptyJs = '';
+const producerSubsets: [string, string][] = [];
 {
   const ok = { version: 1, width: 1920, height: 1080, nearM: 0.25, farM: 400 };
   const bad = { ...ok, version: 9, width: 0, nearM: 5, farM: 2, linearColor: false };
@@ -326,6 +328,7 @@ let giEmptyJs = '';
       const code = renderThreeProducerRegistry(discoverLookPhase2Inventory('three', 'v185'), {
         mode: 'module',
       });
+      producerSubsets.push([label, code]);
       const vFiles: Record<string, string> = { ...vStubs, [prodPath]: code };
       const host: ts.CompilerHost = {
         ...baseHost,
@@ -661,6 +664,21 @@ registerTest(
     assert.equal(compiled.glErr, 0);
     assert.equal(compiled.threwBadDepth, true);
     assert.ok(Math.abs(wRows![0]![0]!) > 0.1, 'water motion uses independent waveTime');
+    const prettierCfg = require(
+      path.resolve(__dirname, '../../../../scripts/config/prettier.config.js'),
+    ) as prettier.Options;
+    const unformatted: string[] = [];
+    for (const [label, code] of producerSubsets) {
+      const ok = await prettier.check(code, {
+        ...prettierCfg,
+        filepath: path.join(
+          __dirname,
+          '../../../../packages/library/sdk/three/core/temporalCamera/producers.ts',
+        ),
+      });
+      if (!ok) unformatted.push(label);
+    }
+    assert.deepEqual(unformatted, [], 'producers.ts subsets must be prettier-clean');
     console.log('sdkparity: cross-engine parity & real WebGL2 POM/flora/post verified');
   })(),
 );

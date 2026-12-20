@@ -1029,6 +1029,9 @@ export class AshfoxPostGraph {
     const ssrReset = frameReset || !this.historyHasData;
     const taaReset = frameReset || !this.taaHistoryHasData;
     const resetMotion = frameReset || (!this.historyHasData && !this.taaHistoryHasData);
+    let passesExecuted = 0;
+    let gbufferSwaps = 0;
+    let activeJitterIndex = 0;
 
     // Save unjittered camera projection & view-projection before applying sub-pixel Halton jitter.
     this.savedCameraProj.copy(camera.projectionMatrix);
@@ -1038,29 +1041,26 @@ export class AshfoxPostGraph {
       this.prevUnjitteredViewProj.copy(this.currUnjitteredViewProj);
     }
 
-    const activeJitterIndex = useTaa ? this.frameIndex : 0;
-    if (useTaa && camSpec.jitterFrames > 0 && !taaReset) {
-      const [jx, jy] = jitterOffsetPx(activeJitterIndex, camSpec.jitterFrames);
-      this.jitterUv.set(jx / width, jy / height);
-      camera.projectionMatrix.elements[8] += (2 * jx) / width;
-      camera.projectionMatrix.elements[9] += (2 * jy) / height;
-      camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
-    } else {
-      this.jitterUv.set(0, 0);
-    }
-
-    // Separate UI objects so they stay outside metering, G-buffer, and temporal filtering.
-    this.resolveUiObjects(scene);
-    for (let i = 0; i < this.uiObjects.length; i += 1) {
-      this.uiObjects[i]!.visible = false;
-    }
-
-    this.renderer.toneMapping = THREE.NoToneMapping;
-    this.renderer.toneMappingExposure = 1;
-    let passesExecuted = 0;
-    let gbufferSwaps = 0;
-
     try {
+      activeJitterIndex = useTaa ? this.frameIndex : 0;
+      if (useTaa && camSpec.jitterFrames > 0 && !taaReset) {
+        const [jx, jy] = jitterOffsetPx(activeJitterIndex, camSpec.jitterFrames);
+        this.jitterUv.set(jx / width, jy / height);
+        camera.projectionMatrix.elements[8] += (2 * jx) / width;
+        camera.projectionMatrix.elements[9] += (2 * jy) / height;
+        camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+      } else {
+        this.jitterUv.set(0, 0);
+      }
+
+      // Separate UI objects so they stay outside metering, G-buffer, and temporal filtering.
+      this.resolveUiObjects(scene);
+      for (let i = 0; i < this.uiObjects.length; i += 1) {
+        this.uiObjects[i]!.visible = false;
+      }
+
+      this.renderer.toneMapping = THREE.NoToneMapping;
+      this.renderer.toneMappingExposure = 1;
       // 0. Update Phase 2 GI & sun visibility producers before the opaque scene pass.
       if (producers && !producers.isDisposed()) {
         producers.syncGi(scene);
@@ -1095,27 +1095,28 @@ export class AshfoxPostGraph {
         ds.ensureSize(width, height);
         ds.capture(this.renderer, scene, camera, this.waterMeshesTmp);
         producers.trackWaterMaterials(this.waterMatsTmp);
-        ds.bindMaterials(
-          this.waterMatsTmp,
-          camera,
-          frameReset ? { texture: null, weight: 0 } : producers.consumeSsrHandoff(),
-        );
-        this.renderer.setRenderTarget(this.sceneTarget!);
-        this.renderer.clear(true, true, false);
-        ds.presentOpaque(this.renderer);
-        scene.traverse((obj) => {
-          if (!obj.visible || !(obj instanceof THREE.Mesh) || this.waterSetTmp.has(obj)) return;
-          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-          const isOpaque = mats.every((m) => m && !m.transparent && m.depthWrite !== false);
-          if (!isOpaque) return;
-          this.waterHiddenTmp.push(obj);
-          obj.visible = false;
-        });
         const prevAutoClear = this.renderer.autoClear;
         try {
+          ds.bindMaterials(
+            this.waterMatsTmp,
+            camera,
+            frameReset ? { texture: null, weight: 0 } : producers.consumeSsrHandoff(),
+          );
+          this.renderer.setRenderTarget(this.sceneTarget!);
+          this.renderer.clear(true, true, false);
+          ds.presentOpaque(this.renderer);
+          scene.traverse((obj) => {
+            if (!obj.visible || !(obj instanceof THREE.Mesh) || this.waterSetTmp.has(obj)) return;
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            const isOpaque = mats.every((m) => m && !m.transparent && m.depthWrite !== false);
+            if (!isOpaque) return;
+            this.waterHiddenTmp.push(obj);
+            obj.visible = false;
+          });
           this.renderer.autoClear = false;
           this.renderer.render(scene, camera);
         } finally {
+          ds.unbindMaterials(this.waterMatsTmp);
           this.renderer.autoClear = prevAutoClear;
           for (let i = 0; i < this.waterHiddenTmp.length; i += 1) {
             this.waterHiddenTmp[i]!.visible = true;
@@ -1437,31 +1438,31 @@ export class AshfoxPostGraph {
     // 9. UI overlay rendered strictly outside metering, temporal filtering, and AgX.
     if (this.uiObjects.length > 0) {
       const prevAutoClear = this.renderer.autoClear;
-      this.renderer.autoClear = false;
-      this.hiddenObjects.length = 0;
-      this.uiKeep.clear();
-      for (let i = 0; i < this.uiObjects.length; i += 1) {
-        let cur: THREE.Object3D | null = this.uiObjects[i]!;
-        while (cur && cur !== scene) {
-          this.uiKeep.add(cur);
-          cur = cur.parent;
-        }
-      }
-      const hideNonUi = (obj: THREE.Object3D): void => {
-        if (!obj.visible || this.uiRoots.has(obj)) return;
-        if (!this.uiKeep.has(obj)) {
-          this.hiddenObjects.push(obj);
-          obj.visible = false;
-          return;
-        }
-        for (let i = 0; i < obj.children.length; i += 1) {
-          hideNonUi(obj.children[i]!);
-        }
-      };
-      for (let i = 0; i < scene.children.length; i += 1) {
-        hideNonUi(scene.children[i]!);
-      }
       try {
+        this.renderer.autoClear = false;
+        this.hiddenObjects.length = 0;
+        this.uiKeep.clear();
+        for (let i = 0; i < this.uiObjects.length; i += 1) {
+          let cur: THREE.Object3D | null = this.uiObjects[i]!;
+          while (cur && cur !== scene) {
+            this.uiKeep.add(cur);
+            cur = cur.parent;
+          }
+        }
+        const hideNonUi = (obj: THREE.Object3D): void => {
+          if (!obj.visible || this.uiRoots.has(obj)) return;
+          if (!this.uiKeep.has(obj)) {
+            this.hiddenObjects.push(obj);
+            obj.visible = false;
+            return;
+          }
+          for (let i = 0; i < obj.children.length; i += 1) {
+            hideNonUi(obj.children[i]!);
+          }
+        };
+        for (let i = 0; i < scene.children.length; i += 1) {
+          hideNonUi(scene.children[i]!);
+        }
         this.renderer.render(scene, camera);
       } finally {
         for (let i = 0; i < this.hiddenObjects.length; i += 1) {
@@ -1470,6 +1471,7 @@ export class AshfoxPostGraph {
         this.hiddenObjects.length = 0;
         this.uiKeep.clear();
         this.uiRoots.clear();
+        this.uiObjects.length = 0;
         this.renderer.autoClear = prevAutoClear;
       }
     }
