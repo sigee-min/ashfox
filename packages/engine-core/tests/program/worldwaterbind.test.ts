@@ -11,7 +11,14 @@ import {
   mountAshfoxWorldWater,
 } from '../../../../packages/library/sdk/three/adapters/v185';
 import { SettingsInputError, type AshfoxSettingsOverride } from '../../src/settings';
-import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
+import {
+  buildWorldGltfBundle,
+  prepareWorldChunk,
+} from '../../src/export/targets/gltf/world/worldGltf';
+import { packWorldSurfaces } from '../../src/export/targets/gltf/world/surfacePacking';
+import { encodeChunkDraft } from '../../src/export/targets/gltf/world/worldChunkGlb';
+import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
+import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { parseWorldSource, WorldInputError } from '../../src/project/world';
 import {
   emitGlslCore,
@@ -43,11 +50,14 @@ const waterPrimitives = (doc: GlbDoc, meshName: string) =>
       return { material, attributes: p.attributes ?? {} };
     });
 
+const baseProd = compileWithStdLook(parseWorldSource(multiBodyWorld(), 'multibody_probe.ashfox'));
+const manifestFor = (prod: typeof baseProd, settings?: AshfoxSettingsOverride) =>
+  readWorldManifest(JSON.parse(buildWorldManifestJson(prod, [], false, [], settings)));
+
 // 1. Multi-body water GLB export, manifest validation, and mountAshfoxWorldWater binding.
 {
-  const probe = compileWithStdLook(parseWorldSource(multiBodyWorld(), 'multibody_probe.ashfox'));
-  const riverBody = probe.water.find((w) => w.kind === 'stream' || w.kind === 'river')!;
-  const fallBody = probe.water.find((w) => w.kind === 'waterfall')!;
+  const riverBody = baseProd.water.find((w) => w.kind === 'stream' || w.kind === 'river')!;
+  const fallBody = baseProd.water.find((w) => w.kind === 'waterfall')!;
   const tuned = compileWithStdLook(
     parseWorldSource(
       multiBodyWorld(
@@ -58,15 +68,12 @@ const waterPrimitives = (doc: GlbDoc, meshName: string) =>
       'multibody_probe.ashfox',
     ),
   );
-  const bundle = buildWorldGltfBundle(tuned, { water: { flowSpeed: 0 } });
-  const manifest = readWorldManifest(JSON.parse(bundle.manifestJson));
+  const manifest = manifestFor(tuned, { water: { flowSpeed: 0 } });
   assert.equal(manifest.waterFlowSpeed, 0);
   const mSeaIdx = manifest.water!.findIndex((w) => w.id === 'sea');
   const mFallIdx = manifest.water!.findIndex((w) => w.id === fallBody.id);
-  const horizon = waterPrimitives(
-    parseGlbJson(bundle.horizonGlbBytes),
-    'multibody_probe_horizon_water',
-  );
+  const horizonGlb = buildWorldHorizonGlb(tuned, { water: { flowSpeed: 0 } });
+  const horizon = waterPrimitives(parseGlbJson(horizonGlb), 'multibody_probe_horizon_water');
   const seaPrim = horizon.find(
     (p) =>
       p.material.extras?.ashfoxWater?.bodyIndex === mSeaIdx && p.material.name === 'world_water',
@@ -77,9 +84,7 @@ const waterPrimitives = (doc: GlbDoc, meshName: string) =>
       p.material.name === 'world_water_cascade',
   )!;
   assert.ok(fallPrim.attributes._WATER_CASCADE !== undefined);
-  assert.ok(
-    readGlbWaterVertices(bundle.horizonGlbBytes, '_horizon_water').some((v) => v.cascY > 0.05),
-  );
+  assert.ok(readGlbWaterVertices(horizonGlb, '_horizon_water').some((v) => v.cascY > 0.05));
 
   const root = new THREE.Group();
   root.userData.worldMeta = manifest;
@@ -269,9 +274,7 @@ const waterPrimitives = (doc: GlbDoc, meshName: string) =>
 
 // 2. Named water body override binding and unmatched-ID diagnostics.
 {
-  const baseWater = compileWithStdLook(
-    parseWorldSource(multiBodyWorld(), 'multibody_probe.ashfox'),
-  ).water;
+  const baseWater = baseProd.water;
   const baseIds = baseWater.map((w) => w.id);
   const riverId = baseWater.find((w) => w.kind === 'stream' || w.kind === 'river')!.id;
   assert.deepEqual(baseIds, ['river_1', 'river_1_fall_1', 'sea']);
@@ -384,7 +387,6 @@ const waterPrimitives = (doc: GlbDoc, meshName: string) =>
 
 // 2b. Table-driven water settings overrides, isolated fields, zeroes, source precedence, and validation.
 {
-  const baseProd = compileWithStdLook(parseWorldSource(multiBodyWorld(), 'multibody_probe.ashfox'));
   const riverId = baseProd.water.find((w) => w.kind === 'stream' || w.kind === 'river')!.id;
   const srcProd = compileWithStdLook(
     parseWorldSource(
@@ -397,14 +399,25 @@ const waterPrimitives = (doc: GlbDoc, meshName: string) =>
   );
   const defBundle = buildWorldGltfBundle(baseProd);
   const defManifest = readWorldManifest(JSON.parse(defBundle.manifestJson));
+  const defTexPaths = defBundle.textures.map((t) => t.path);
   for (const emptySettings of [undefined, {}, { water: {} }] as (
     AshfoxSettingsOverride | undefined
   )[]) {
-    const again = buildWorldGltfBundle(baseProd, emptySettings);
-    assert.equal(again.manifestJson, defBundle.manifestJson);
-    assert.deepEqual(again.horizonGlbBytes, defBundle.horizonGlbBytes);
+    const drafts = [prepareWorldChunk(baseProd, 0, 0, emptySettings)];
+    packWorldSurfaces(baseProd, drafts, emptySettings);
+    const glbs = drafts.map((d) => encodeChunkDraft(d.draft));
+    const horizon = buildWorldHorizonGlb(baseProd, emptySettings);
+    const manifestJson = buildWorldManifestJson(
+      baseProd,
+      drafts.map((d) => d.meta),
+      defBundle.canopyGlbBytes !== undefined,
+      defTexPaths,
+      emptySettings,
+    );
+    assert.equal(manifestJson, defBundle.manifestJson);
+    assert.deepEqual(horizon, defBundle.horizonGlbBytes);
     assert.deepEqual(
-      again.chunks.map((c) => c.glbBytes),
+      glbs,
       defBundle.chunks.map((c) => c.glbBytes),
     );
   }
@@ -438,8 +451,8 @@ const waterPrimitives = (doc: GlbDoc, meshName: string) =>
     ['underwaterClarity', 0.2, 'underwaterClarity'],
   ] as const;
   for (const [settingKey, val, manifestKey] of isolatedCases) {
-    const b = buildWorldGltfBundle(baseProd, { water: { [settingKey]: val } });
-    const m = readWorldManifest(JSON.parse(b.manifestJson));
+    const opts: AshfoxSettingsOverride = { water: { [settingKey]: val } };
+    const m = manifestFor(baseProd, opts);
     assert.equal(m.waterFlowSpeed, 1);
     for (let i = 0; i < m.water!.length; i += 1) {
       const actual = m.water![i]!;
@@ -455,12 +468,12 @@ const waterPrimitives = (doc: GlbDoc, meshName: string) =>
       }
     }
     if (settingKey === 'waveHeight') {
-      const verts = readGlbWaterVertices(b.horizonGlbBytes, '_horizon_water');
+      const verts = readGlbWaterVertices(buildWorldHorizonGlb(baseProd, opts), '_horizon_water');
       assert.ok(verts.some((v) => v.motion?.[0] === 3));
     }
   }
 
-  const zeroBundle = buildWorldGltfBundle(baseProd, {
+  const zeroSettings: AshfoxSettingsOverride = {
     water: {
       clarity: 0,
       waveHeight: 0,
@@ -471,8 +484,8 @@ const waterPrimitives = (doc: GlbDoc, meshName: string) =>
       underwaterClarity: 0,
       flowSpeed: 0,
     },
-  });
-  const zeroManifest = readWorldManifest(JSON.parse(zeroBundle.manifestJson));
+  };
+  const zeroManifest = manifestFor(baseProd, zeroSettings);
   assert.equal(zeroManifest.waterFlowSpeed, 0);
   for (const w of zeroManifest.water!) {
     assert.equal(w.clarity, 0);
@@ -484,7 +497,7 @@ const waterPrimitives = (doc: GlbDoc, meshName: string) =>
     assert.equal(w.underwaterClarity, 0);
   }
   const zeroHorizon = waterPrimitives(
-    parseGlbJson(zeroBundle.horizonGlbBytes),
+    parseGlbJson(buildWorldHorizonGlb(baseProd, zeroSettings)),
     'multibody_probe_horizon_water',
   );
   for (const p of zeroHorizon) {
@@ -504,8 +517,7 @@ const waterPrimitives = (doc: GlbDoc, meshName: string) =>
       flowSpeed: 5,
     },
   };
-  const precBundle = buildWorldGltfBundle(srcProd, precSettings);
-  const precManifest = readWorldManifest(JSON.parse(precBundle.manifestJson));
+  const precManifest = manifestFor(srcProd, precSettings);
   assert.equal(precManifest.waterFlowSpeed, 5);
   const seaIdx = precManifest.water!.findIndex((w) => w.id === 'sea');
   const riverIdx = precManifest.water!.findIndex((w) => w.id === riverId);
@@ -522,7 +534,7 @@ const waterPrimitives = (doc: GlbDoc, meshName: string) =>
   assert.equal(river.waveScale, 3);
   assert.equal(river.causticStrength, 2);
   const precHorizon = waterPrimitives(
-    parseGlbJson(precBundle.horizonGlbBytes),
+    parseGlbJson(buildWorldHorizonGlb(srcProd, precSettings)),
     'multibody_probe_horizon_water',
   );
   const findMat = (idx: number) =>
@@ -597,21 +609,12 @@ registerTest(
 
     const glsl = emitGlslCore('noise', 'waterMotion', 'waterOptics', 'waterSurface');
     const marExt = WORLD_WATER_TUNING.marineExtinctionPerMeter;
-    const clearProd = compileWithStdLook(parseWorldSource(multiBodyWorld(), 'w2.ashfox'));
-    const clearSea = readWorldManifest(
-      JSON.parse(
-        buildWorldGltfBundle(clearProd, {
-          water: { clarity: 0.99, waveHeight: 3, refraction: 2, foamStrength: 2 },
-        }).manifestJson,
-      ),
-    ).water!.find((w) => w.id === 'sea')!;
-    const zeroSea = readWorldManifest(
-      JSON.parse(
-        buildWorldGltfBundle(clearProd, {
-          water: { clarity: 0, waveHeight: 0, refraction: 0, foamStrength: 0 },
-        }).manifestJson,
-      ),
-    ).water!.find((w) => w.id === 'sea')!;
+    const clearSea = manifestFor(baseProd, {
+      water: { clarity: 0.99, waveHeight: 3, refraction: 2, foamStrength: 2 },
+    }).water!.find((w) => w.id === 'sea')!;
+    const zeroSea = manifestFor(baseProd, {
+      water: { clarity: 0, waveHeight: 0, refraction: 0, foamStrength: 0 },
+    }).water!.find((w) => w.id === 'sea')!;
     const probes = [
       `vec4(ashfoxBeerLambert(${gv(murky.extinctionPerMeter)}, 2.0), 1.0)`,
       `vec4(ashfoxBeerLambert(ashfoxWaterExtinction(${gv(murky.extinctionPerMeter)}, ${gv(marExt)}, 1.0, ${gf(murky.clarity)}), 2.0), 1.0)`,
@@ -1303,8 +1306,7 @@ world horizon_continuity_probe {
           'horizon_continuity_probe.ashfox',
         ),
       );
-      const bundle = buildWorldGltfBundle(canyon);
-      const parsed = parseGlb(bundle.horizonGlbBytes);
+      const parsed = parseGlb(buildWorldHorizonGlb(canyon));
       const hPrim = parsed.doc.meshes.find((m) => m.name?.endsWith('_horizon'))!.primitives[0]!;
       assert.equal(hPrim.attributes.COLOR_0, undefined, 'horizon terrain carries no COLOR_0');
       const normals = readAccessor(parsed.doc, parsed.bin, hPrim.attributes.NORMAL!);
