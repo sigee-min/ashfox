@@ -283,7 +283,12 @@
 		_water_shader = null
 		_water_material = null
 		_terrain_material = null
-		for arr in [_water_meshes, _water_shader_mats, _water_base_mats, _flora_mats, _terrain_arr_mats]:
+		_terrain_mid_material = null
+		_terrain_far_material = null
+		_terrain_last_pom_steps = -1
+		_terrain_last_pom_shadow_steps = -1
+		_terrain_last_proj_scale_px = -1.0
+		for arr in [_water_meshes, _water_shader_mats, _water_base_mats, _flora_mats, _terrain_arr_mats, _terrain_surfaces]:
 			arr.clear()
 		for dict in [_water_by_body, _water_mat_refs, _flora_slots, _static_materials, _material_refs, _baked_materials]:
 			dict.clear()

@@ -27,7 +27,8 @@ namespace UnityEngine
     public class Component : Object
     {
         public GameObject gameObject;
-        public Transform transform => default;
+        private Transform _transform;
+        public Transform transform => _transform ??= new Transform();
         public T GetComponent<T>() where T : Component => default;
         public Component GetComponent(Type type) => default;
         public T GetComponentInParent<T>(bool includeInactive = false) where T : Component => default;

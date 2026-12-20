@@ -856,7 +856,41 @@ internal static class Program
             foreach (var (id, dt, exp) in seq) { pw.SetWeather(id); Check(Near(pw.UpdateWetness(dt).puddleCoverage, exp, 1e-4), "puddle " + id); }
             pw.Dispose();
         }
-        world.Dispose();
+        // #3088: retained disposed world releases terrain variant refs, caches, and borrowed camera.
+        object F(object o, string n) => o.GetType().GetField(n, Priv).GetValue(o);
+        void S(object o, string n, object v) => o.GetType().GetField(n, Priv).SetValue(o, v);
+        var getVars = t.GetMethod("GetOrCreateTerrainVariants", Priv);
+        var updateVars = t.GetMethod("UpdateTerrainVariants", Priv);
+        var entryType = t.GetNestedType("TerrainSurfaceEntry", System.Reflection.BindingFlags.NonPublic);
+        var live = runtime.LoadWorldFromJson(wetRoot.GetProperty("manifest").GetRawText());
+        var cam = new Camera { pixelHeight = 720, projectionMatrix = new Matrix4x4 { m11 = 1.732f } };
+        cam.transform.position = Vector3.zero;
+        var src = new Material((Shader)null) { name = "world_terrain" };
+        (Material[] mats, MeshRenderer mr) Mount(AshfoxWorldHandle w)
+        {
+            var set = getVars.Invoke(w, new object[] { "terrain|lod0|skyexp:0", src, false, null });
+            var mats = new[] { (Material)F(set, "near"), (Material)F(set, "mid"), (Material)F(set, "far") };
+            var mr = new MeshRenderer { bounds = new Bounds(Vector3.zero, Vector3.one) };
+            var e = Activator.CreateInstance(entryType, true);
+            foreach (var (k, v) in new (string, object)[] { ("renderer", mr), ("variants", set), ("slotBuffer", new[] { mats[2] }), ("referencedLayers", new[] { 0 }), ("borderLayers", new[] { -1 }), ("localDepths", new[] { 0.03f }), ("maxRelief", 0.03f), ("reliefValid", true) }) S(e, k, v);
+            ((System.Collections.IList)F(w, "_terrainSurfaces")).Add(e);
+            ((List<Vector2>)F(w, "_uv2Scratch")).Add(Vector2.zero);
+            S(w, "_terrainDepthsBuf", new[] { 0.03f });
+            updateVars.Invoke(w, new object[] { cam });
+            return (mats, mr);
+        }
+        var a = Mount(world); var b = Mount(live);
+        var setsA = (System.Collections.IDictionary)F(world, "_terrainVariantSets");
+        var surfsA = (System.Collections.IList)F(world, "_terrainSurfaces");
+        var matsA = (HashSet<Material>)F(world, "_terrainArrayMatSet");
+        var uv2A = (List<Vector2>)F(world, "_uv2Scratch");
+        Check(setsA.Count == 1 && surfsA.Count == 1 && matsA.Count == 3 && uv2A.Count == 1 && F(world, "_terrainDepthsBuf") != null && ReferenceEquals(F(world, "_lastTerrainCam"), cam) && ReferenceEquals(a.mr.sharedMaterials[0], a.mats[0]), "Unity terrain variants baseline");
+        UnityEngine.Object.Destroyed.Clear();
+        world.Dispose(); world.Dispose();
+        t.GetMethod("RecomputeTerrainReliefDepths", Priv).Invoke(world, null);
+        updateVars.Invoke(live, new object[] { cam });
+        Check(setsA.Count == 0 && surfsA.Count == 0 && matsA.Count == 0 && uv2A.Count == 0 && F(world, "_terrainDepthsBuf") == null && F(world, "_lastTerrainCam") == null && a.mats.All(m => UnityEngine.Object.Destroyed.Count(o => ReferenceEquals(o, m)) == 1) && !UnityEngine.Object.Destroyed.Contains(cam) && ((System.Collections.IDictionary)F(live, "_terrainVariantSets")).Count == 1 && ((System.Collections.IList)F(live, "_terrainSurfaces")).Count == 1 && ReferenceEquals(F(live, "_lastTerrainCam"), cam) && ReferenceEquals(b.mr.sharedMaterials[0], b.mats[0]) && !b.mats.Any(m => UnityEngine.Object.Destroyed.Contains(m)), "Unity double dispose clears terrain caches and keeps camera and live world");
+        live.Dispose();
         runtime.DisposeWorlds();
         return $"{staleTex.width}:{range.z}";
     }

@@ -199,6 +199,7 @@
 
         internal void RecomputeTerrainReliefDepths()
         {
+            if (_disposed) return;
             int count = TerrainReliefDepthsM.Count;
             if (_terrainDepthsBuf == null || _terrainDepthsBuf.Length != count) _terrainDepthsBuf = new float[count];
             for (int i = 0; i < count; i++) _terrainDepthsBuf[i] = TerrainReliefDepthsM[i];

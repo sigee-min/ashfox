@@ -388,7 +388,32 @@ static func _run_bake_water_ssr_and_depth(runtime: AshfoxRuntime, data: Dictiona
 	var m2 := world._body_material(0, std_b) as ShaderMaterial
 	check.call(m0 != null and m0 == m1 and m0 != m2, "water _body_material caches by (body, ripple_map)")
 	check.call(m0.get_shader_parameter("ripple_map") == tex_a and m2.get_shader_parameter("ripple_map") == tex_b, "water ripple_map bound")
+
+	# #3088: retained disposed world immediately releases terrain variants and surface cache.
+	var live := runtime.load_world_from_dict(doc)
+	var tcam := Camera3D.new()
+	runtime.add_child(tcam)
+	var meshes: Array = []
+	for w in [world, live]:
+		var mi := MeshInstance3D.new()
+		mi.mesh = BoxMesh.new()
+		w.root.add_child(mi)
+		w.terrain_relief_depths_m = PackedFloat32Array([0.03])
+		w._ensure_terrain_variants()
+		w._track_terrain_surface(mi, 0, {})
+		w._update_terrain_variants(tcam.global_position, tcam)
+		meshes.append(mi)
+	var refs: Array = []
+	for m in [world._terrain_material, world._terrain_mid_material, world._terrain_far_material]:
+		if m != meshes[0].get_surface_override_material(0): refs.append(weakref(m))
+	check.call(world._terrain_material != null and world._terrain_mid_material != null and world._terrain_far_material != null and world._terrain_surfaces.size() == 1 and world._terrain_arr_mats.size() == 3 and meshes[0].get_surface_override_material(0) != null, "terrain variants baseline")
 	world.dispose()
+	world.dispose()
+	live._update_terrain_variants(tcam.global_position, tcam)
+	check.call(world._terrain_material == null and world._terrain_mid_material == null and world._terrain_far_material == null and world._terrain_surfaces.is_empty() and world._terrain_arr_mats.is_empty() and world._receivers.is_empty() and world._terrain_last_pom_steps == -1 and world._terrain_last_pom_shadow_steps == -1 and world._terrain_last_proj_scale_px == -1.0 and refs.size() == 2 and refs.all(func(r): return r.get_ref() == null) and is_instance_valid(tcam) and tcam.is_inside_tree() and live._terrain_material != null and live._terrain_mid_material != null and live._terrain_far_material != null and live._terrain_surfaces.size() == 1, "double dispose releases terrain variants and keeps camera and live world")
+	live.dispose()
+	runtime.remove_child(tcam)
+	tcam.free()
 
 	# Compile shipped POINT_DEPTH shader in opaque & ACTOR_SCISSOR variants in Godot.
 	var opaque_depth := Shader.new()
