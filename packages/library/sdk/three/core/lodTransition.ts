@@ -10,7 +10,7 @@ export const DEFAULT_LOD_SYMMETRIC_HYSTERESIS = 0.15;
 const REF_FOV_HALF_TAN = Math.tan(THREE.MathUtils.degToRad(30));
 const CAM_POS_SCRATCH = new THREE.Vector3();
 
-const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
+const clampLod = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 
 export interface LodBounds {
   readonly boundsMin: readonly [number, number, number];
@@ -71,7 +71,7 @@ export function scaleLodDistanceByFov(worldDist: number, camera: THREE.Camera): 
   const persp = camera as THREE.PerspectiveCamera;
   const fovScale =
     persp.isPerspectiveCamera && typeof persp.fov === 'number' && persp.fov > 0
-      ? clamp(Math.tan(THREE.MathUtils.degToRad(persp.fov * 0.5)) / REF_FOV_HALF_TAN, 0.35, 3)
+      ? clampLod(Math.tan(THREE.MathUtils.degToRad(persp.fov * 0.5)) / REF_FOV_HALF_TAN, 0.35, 3)
       : 1;
   return worldDist * fovScale;
 }
@@ -120,8 +120,8 @@ export function selectLodTierWithHysteresis(
 ): number {
   const count = distances.length;
   if (count <= 1) return 0;
-  const band = clamp(hysteresis * 0.5, 0.04, 0.25);
-  let chosen = clamp(currentTier, 0, count - 1);
+  const band = clampLod(hysteresis * 0.5, 0.04, 0.25);
+  let chosen = clampLod(currentTier, 0, count - 1);
   // Step coarser only after exceeding threshold * (1 + band).
   while (chosen + 1 < count) {
     const enter = distances[chosen + 1]! * (1 + band);
@@ -135,7 +135,7 @@ export function selectLodTierWithHysteresis(
     else break;
   }
   if (!resident) return chosen;
-  return nearestResidentTier(chosen, clamp(currentTier, 0, count - 1), resident);
+  return nearestResidentTier(chosen, clampLod(currentTier, 0, count - 1), resident);
 }
 
 const getOrCreateState = (lod: THREE.LOD, initialTier: number): LodState => {
@@ -235,7 +235,7 @@ export function stepLodTransition(
   }
   const progress = state.switching
     ? durationMs > 0
-      ? clamp((nowMs - state.transitionStartMs) / durationMs, 0, 1)
+      ? clampLod((nowMs - state.transitionStartMs) / durationMs, 0, 1)
       : 1
     : 1;
   return {
