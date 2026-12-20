@@ -13,7 +13,6 @@ import {
   VOXEL_GI_VOL_HEIGHT,
   VOXEL_GI_VOL_MIP_LEVELS,
   VOXEL_GI_VOL_WIDTH,
-  type VoxelGiVolumeFormat,
 } from '../../../spec/voxelGi';
 import type {
   Phase2VoxelGiBrick,
@@ -22,7 +21,7 @@ import type {
   VoxelGiVolumeDiagnostics,
 } from '../temporalCamera/frame/contracts';
 import { VoxelGiConeTracePass } from './coneTrace';
-import { selectVoxelGiFormat } from './radianceVolume';
+import { selectVoxelGiFormat, voxelGiFormatSupport } from './radianceVolume';
 import { VoxelGiVolumeResidency, decodeVoxelGiChunk } from './volumeUpload';
 
 type VoxelGiQualityTier = 'balanced' | 'high' | 'ultra';
@@ -33,6 +32,7 @@ interface ThreeVoxelGiPass extends Phase2VoxelGiProducer {
   readonly uploadBrick: (brick: Phase2VoxelGiBrick) => number;
   readonly evictBrick: (cx: number, cy: number, cz: number) => boolean;
   readonly getPackedTexture: () => THREE.Texture | null;
+  readonly getPackedRadianceDecode: () => number;
   readonly getVolumeDiagnostics: () => VoxelGiVolumeDiagnostics;
   readonly setBounceCount: (bounces: number) => void;
   readonly warmup: () => void;
@@ -59,18 +59,11 @@ export const createThreeVoxelGiPass = (
   const hasGpu = isRealWebGlRenderer(renderer);
   const support = hasGpu
     ? selectVoxelGiFormat(renderer.getContext() as WebGL2RenderingContext, true)
-    : {
-        format: 'rgba16f-3d' as VoxelGiVolumeFormat,
-        isHalfFloat: true,
-        radianceScale: 1,
-        estimatedBytes: 0,
-        byteCeiling: 8 * 1024 * 1024,
-        reason: 'headless-residency',
-      };
+    : voxelGiFormatSupport('rgba16f-3d', true, 0, 'headless-residency');
   const enabled = support.format !== 'disabled';
-  const residency = new VoxelGiVolumeResidency(support.isHalfFloat);
+  const residency = new VoxelGiVolumeResidency(support.isHalfFloat, support.radianceEncodeScale);
   const coneTrace =
-    hasGpu && enabled ? new VoxelGiConeTracePass(renderer, residency, support.isHalfFloat) : null;
+    hasGpu && enabled ? new VoxelGiConeTracePass(renderer, residency, support) : null;
 
   const resolveParams = () => {
     const cfg = VOXEL_GI_TIERS[tier];
@@ -103,6 +96,7 @@ export const createThreeVoxelGiPass = (
       };
     },
     getPackedTexture: () => (disposed ? null : (coneTrace?.getPackedTexture() ?? null)),
+    getPackedRadianceDecode: () => support.radianceDecodeScale,
     getVolumeDiagnostics: () => ({
       format: support.format,
       reason: support.reason,

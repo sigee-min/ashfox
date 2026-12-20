@@ -199,13 +199,20 @@ interface RuntimeAudioReport {
     readonly wallZero: boolean;
     readonly finite: boolean;
     readonly evicted: boolean;
+    readonly rgba8Format: string;
+    readonly rgba8WithinCeiling: boolean;
+    readonly rgba8BudgetUnchanged: boolean;
+    readonly rgba8BounceOk: boolean;
+    readonly rgba8Evicted: boolean;
+    readonly rgba8SweepOk: boolean;
+    readonly rgba8SweepDeltas: readonly (readonly [number, number, number, number, number])[];
   };
 }
 
 const AUDIO_BROWSER_SCRIPT = `
 import * as THREE from 'three';
 import { encodeWav } from '../../../audio-core/src/wav';
-import { createVoxelGiBrick, encodeVoxelGiPayload, voxelGiCellIndex } from '../../../library/sdk/spec/voxelGi';
+import { LPV_COS_C0, VOXEL_GI_MAX_RADIANCE, createVoxelGiBrick, encodeVoxelGiPayload, voxelGiCellIndex } from '../../../library/sdk/spec/voxelGi';
 import { worldChunkFile } from '../../../library/sdk/spec/worldManifest';
 import { createPhase2FrameController } from '../../../library/sdk/three/core/temporalCamera/frameBindings';
 import { createThreeVoxelGiPass } from '../../../library/sdk/three/core/voxelGi';
@@ -866,8 +873,13 @@ export async function run(manifest: Record<string, unknown>) {
     try { await giCtrl.whenGiSettled(giScene); } catch { rejected = true; }
     giBrickCounts.push([key, rejected, giPass.activeBrickCount(), giCtrl.giUniforms.uAshfoxGiReady.value, giCtrl.giUniforms.uAshfoxGiOrigin.value.w, giCtrl.giUniforms.uAshfoxGiPacked.value !== null, giPass.getBrickSlot(0, 0, 0) !== undefined, giReads]);
   }
-  // Real WebGL2 3D cone-trace probe: 0 vs 2 bounce corner, wall zero-leak, finite energy & eviction.
+  // Real WebGL2 3D cone-trace probe: half-float vs forced RGBA8 capability fallback.
   const g3 = createThreeVoxelGiPass(giRenderer, 'high');
+  const gl3 = giRenderer.getContext();
+  const origGetExt = gl3.getExtension.bind(gl3);
+  gl3.getExtension = (n: string) => (n === 'EXT_color_buffer_float' || n === 'EXT_color_buffer_half_float' ? null : origGetExt(n));
+  const g8 = createThreeVoxelGiPass(giRenderer, 'high');
+  gl3.getExtension = origGetExt;
   const cb = createVoxelGiBrick(0, 0, 0, 1, true);
   for (let z = 1; z <= 8; z += 1) for (let x = 1; x <= 8; x += 1) {
     const f = voxelGiCellIndex(x, 1, z); cb.opacity[f] = 1; cb.albedo.set([0.8, 0.78, 0.74], f * 3);
@@ -877,39 +889,102 @@ export async function run(manifest: Record<string, unknown>) {
   const em = voxelGiCellIndex(2, 3, 2);
   cb.opacity[em] = 0.25; cb.shR[em * 4] = 16; cb.shG[em * 4] = 4.5; cb.shB[em * 4] = 0.6;
   const g3Slot = g3.uploadBrick(cb);
-  const sampleSlot = (px: number, py: number, pz: number) => {
-    const s = new THREE.Scene();
-    const uUv = new THREE.Vector2(((g3Slot % 8) * 100 + py * 10 + px + 0.5) / 800, (Math.floor(g3Slot / 8) * 10 + pz + 0.5) / 80);
-    const m = new THREE.ShaderMaterial({
-      uniforms: { uTex: { value: g3.getPackedTexture() }, uUv: { value: uUv } },
-      vertexShader: 'void main(){gl_Position=vec4(position.xy,0.,1.);}',
-      fragmentShader: 'precision highp float; uniform sampler2D uTex; uniform vec2 uUv; void main(){gl_FragColor=texture2D(uTex,uUv);}',
-    });
-    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.FloatType, format: THREE.RGBAFormat });
-    const g = new THREE.PlaneGeometry(2, 2);
-    s.add(new THREE.Mesh(g, m)); giRenderer.setRenderTarget(rt); giRenderer.render(s, new THREE.OrthographicCamera(-1,1,1,-1,0,1));
-    const pxOut = new Float32Array(4); giRenderer.readRenderTargetPixels(rt, 0, 0, 1, 1, pxOut);
-    giRenderer.setRenderTarget(null); rt.dispose(); g.dispose(); m.dispose(); return pxOut;
+  const g8Slot = g8.uploadBrick(cb);
+  const qGeo = new THREE.PlaneGeometry(2, 2);
+  const qCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const qRt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.FloatType, format: THREE.RGBAFormat });
+  const samplePx = (m: THREE.ShaderMaterial, s: THREE.Scene) => {
+    giRenderer.setRenderTarget(qRt); giRenderer.render(s, qCam);
+    const out = new Float32Array(4); giRenderer.readRenderTargetPixels(qRt, 0, 0, 1, 1, out);
+    giRenderer.setRenderTarget(null); m.dispose(); return out;
   };
-  g3.setBounceCount(0); g3.propagate(); const pB0 = sampleSlot(3, 3, 6);
-  g3.setBounceCount(1); g3.propagate(); const pB1 = sampleSlot(3, 3, 6), pB1c = sampleSlot(6, 3, 2);
-  g3.setBounceCount(2); g3.propagate(); const pB2 = sampleSlot(3, 3, 6), pWall = sampleSlot(2, 3, 4);
-  g3.setBounceCount(3); g3.propagate(); const pB3 = sampleSlot(3, 3, 6);
+  const sampleSlot = (pass: typeof g3, slot: number, px: number, py: number, pz: number) => {
+    const uUv = new THREE.Vector2(((slot % 8) * 100 + py * 10 + px + 0.5) / 800, (Math.floor(slot / 8) * 10 + pz + 0.5) / 80);
+    const m = new THREE.ShaderMaterial({
+      uniforms: { uTex: { value: pass.getPackedTexture() }, uUv: { value: uUv }, uDec: { value: pass.getPackedRadianceDecode?.() ?? 1 } },
+      vertexShader: 'void main(){gl_Position=vec4(position.xy,0.,1.);}',
+      fragmentShader: 'precision highp float; uniform sampler2D uTex; uniform vec2 uUv; uniform float uDec; void main(){vec4 c=texture2D(uTex,uUv);gl_FragColor=vec4(c.rgb*uDec,c.a);}',
+    });
+    return samplePx(m, new THREE.Scene().add(new THREE.Mesh(qGeo, m)));
+  };
+  const sampleSeed = (pass: typeof g3, px: number, py: number, pz: number) => {
+    const o = pass.getVolumeDiagnostics().originBrick;
+    const m = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      uniforms: { uTex: { value: pass.getTextures().shR }, uP: { value: new THREE.Vector3(-o[0]! * 8 + px - 1, -o[1]! * 8 + py - 1, -o[2]! * 8 + pz - 1) }, uDec: { value: pass.getPackedRadianceDecode?.() ?? 1 } },
+      vertexShader: 'void main(){gl_Position=vec4(position.xy,0.,1.);}',
+      fragmentShader: 'precision highp float; precision highp sampler3D; uniform sampler3D uTex; uniform vec3 uP; uniform float uDec; out vec4 o; void main(){vec4 c=texelFetch(uTex,ivec3(uP),0);o=vec4(c.rgb*uDec,c.a);}',
+    });
+    return samplePx(m, new THREE.Scene().add(new THREE.Mesh(qGeo, m)));
+  };
+  const probeBounces = (pass: typeof g3, slot: number) => {
+    pass.setBounceCount(0); pass.propagate(); const pB0 = sampleSlot(pass, slot, 3, 3, 6);
+    pass.setBounceCount(1); pass.propagate(); const pB1 = sampleSlot(pass, slot, 3, 3, 6), pB1c = sampleSlot(pass, slot, 6, 3, 2);
+    pass.setBounceCount(2); pass.propagate(); const pB2 = sampleSlot(pass, slot, 3, 3, 6), pWall = sampleSlot(pass, slot, 2, 3, 4);
+    pass.setBounceCount(3); pass.propagate(); const pB3 = sampleSlot(pass, slot, 3, 3, 6);
+    return { pB0, pB1, pB1c, pB2, pWall, pB3 };
+  };
+  const r3 = probeBounces(g3, g3Slot);
+  const r8 = probeBounces(g8, g8Slot);
   const diag3 = g3.getVolumeDiagnostics();
+  const diag8 = g8.getVolumeDiagnostics();
   const evicted3 = g3.evictBrick(0, 0, 0) && g3.activeBrickCount() === 0;
+  const evicted8 = g8.evictBrick(0, 0, 0) && g8.activeBrickCount() === 0;
+  // Controlled radiance sweep: [0, 1, 4, 16, 64] linear through seed and real MeshStandardMaterial receiver.
+  const qTol = VOXEL_GI_MAX_RADIANCE / 255 / 2 + 0.05;
+  const rGeo = new THREE.PlaneGeometry(4, 4);
+  const rCam = new THREE.PerspectiveCamera(45, 1, 0.1, 20);
+  rCam.position.set(1.5, 2.5, 4); rCam.lookAt(1.5, 2.5, 1.0); rCam.updateMatrixWorld(true);
+  const mkReceiver = (pass: typeof g3) => {
+    const sc = new THREE.Scene();
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 });
+    const mesh = new THREE.Mesh(rGeo, mat); mesh.position.set(1.5, 2.5, 1.0); sc.add(mesh);
+    const ctrl = createPhase2FrameController({ root: sc, renderer: giRenderer, tier: 'high' });
+    ctrl.registerVoxelGi(pass); pass.setBounceCount(0);
+    return { sc, mat, ctrl };
+  };
+  const rv3 = mkReceiver(g3), rv8 = mkReceiver(g8);
+  const rgba8SweepDeltas: [number, number, number, number, number][] = [];
+  let rgba8SweepOk = true;
+  const runRx = async (rv: typeof rv3, pass: typeof g3, buf: Uint8Array) => {
+    rv.ctrl.onChunkCommit({ key: '0_0', cx: 0, cz: 0, boundsMin: [0, 0, 0], boundsMax: [8, 8, 8], root: rv.sc, meta: { cx: 0, cz: 0, boundsMin: [0, 0, 0], boundsMax: [8, 8, 8], giBinPath: giPath, giBrickCount: 1 }, worldMatrix: new THREE.Matrix4(), giBinPath: giPath, readBytes: async () => buf });
+    await rv.ctrl.whenGiSettled(rv.sc);
+    const sd = sampleSeed(pass, 2, 3, 2)[0]!;
+    giRenderer.setRenderTarget(qRt); giRenderer.render(rv.sc, rCam);
+    const px = new Float32Array(4); giRenderer.readRenderTargetPixels(qRt, 0, 0, 1, 1, px);
+    giRenderer.setRenderTarget(null); return [sd, px[0]!] as const;
+  };
+  for (const v of [0, 1, 4, 16, 64]) {
+    const rb = createVoxelGiBrick(0, 0, 0, 1, true);
+    rb.shR[em * 4] = v / LPV_COS_C0;
+    const buf = encodeVoxelGiPayload(0, 0, [rb]);
+    const [s3, x3] = await runRx(rv3, g3, buf);
+    const [s8, x8] = await runRx(rv8, g8, buf);
+    rgba8SweepDeltas.push([v, Number(s3.toFixed(4)), Number(s8.toFixed(4)), Number(x3.toFixed(4)), Number(x8.toFixed(4))]);
+    if (Math.abs(s8 - s3) > qTol || Math.abs(x8 - x3) > qTol || Math.abs(s3 - v) > 0.1 || Math.abs(x3 - v) > 0.1) rgba8SweepOk = false;
+  }
+  qRt.dispose(); qGeo.dispose(); rGeo.dispose(); rv3.mat.dispose(); rv8.mat.dispose(); rv3.ctrl.dispose(); rv8.ctrl.dispose();
   const gi3dCheck = {
     glErr: giRenderer.getContext().getError(),
     withinCeiling: diag3.estimatedBytes > 0 && diag3.estimatedBytes <= diag3.byteCeiling,
-    b0Zero: pB0[0]! < 1e-4 && pB0[1]! < 1e-4 && pB0[2]! < 1e-4,
-    b1Blocked: pB1[0]! < 1e-4 && pB1[1]! < 1e-4 && pB1[2]! < 1e-4,
-    b1CorridorLit: pB1c[0]! > 0.1 && pB1c[0]! > pB1c[2]!,
-    b2CornerLit: pB2[0]! > 0 && pB2[0]! > pB2[2]!,
-    b3Grows: pB3[0]! > pB2[0]!,
-    wallZero: pWall[0]! < 1e-5 && pWall[3]! < 1e-5,
-    finite: [...pB0, ...pB1, ...pB1c, ...pB2, ...pB3, ...pWall].every((v) => Number.isFinite(v) && v >= 0),
+    b0Zero: r3.pB0[0]! < 1e-4 && r3.pB0[1]! < 1e-4 && r3.pB0[2]! < 1e-4,
+    b1Blocked: r3.pB1[0]! < 1e-4 && r3.pB1[1]! < 1e-4 && r3.pB1[2]! < 1e-4,
+    b1CorridorLit: r3.pB1c[0]! > 0.1 && r3.pB1c[0]! > r3.pB1c[2]!,
+    b2CornerLit: r3.pB2[0]! > 0 && r3.pB2[0]! > r3.pB2[2]!,
+    b3Grows: r3.pB3[0]! > r3.pB2[0]!,
+    wallZero: r3.pWall[0]! < 1e-5 && r3.pWall[3]! < 1e-5,
+    finite: [...r3.pB0, ...r3.pB1, ...r3.pB1c, ...r3.pB2, ...r3.pB3, ...r3.pWall, ...r8.pB0, ...r8.pB1, ...r8.pB1c, ...r8.pB2, ...r8.pB3, ...r8.pWall].every((v) => Number.isFinite(v) && v >= 0),
     evicted: evicted3,
+    rgba8Format: diag8.format,
+    rgba8WithinCeiling: diag8.estimatedBytes > 0 && diag8.estimatedBytes <= diag8.byteCeiling,
+    rgba8BudgetUnchanged: diag8.estimatedBytes < diag3.estimatedBytes,
+    rgba8BounceOk: r8.pB0[0]! < 1e-4 && r8.pB1[0]! < 1e-4 && r8.pB1c[0]! > 0.1 && r8.pB1c[0]! > r8.pB1c[2]! && r8.pB3[0]! >= r8.pB2[0]! && r8.pWall[0]! < 1e-5 && r8.pWall[3]! < 1e-5 && [r8.pB0, r8.pB1, r8.pB1c, r8.pB2, r8.pB3, r8.pWall].every((p, i) => Math.abs(p[0]! - [r3.pB0, r3.pB1, r3.pB1c, r3.pB2, r3.pB3, r3.pWall][i]![0]!) <= qTol),
+    rgba8Evicted: evicted8,
+    rgba8SweepOk,
+    rgba8SweepDeltas,
   };
   g3.dispose();
+  g8.dispose();
   giCtrl.dispose();
   giPass.dispose();
   giRenderer.dispose();
@@ -1048,18 +1123,33 @@ const runAll = async (): Promise<void> => {
     ['absent:1', false, 1, 1, 1, true, true, 1],
     ['match:1', false, 1, 1, 1, true, true, 1],
   ]);
-  assert.deepEqual(audio.gi3dCheck, {
-    glErr: 0,
-    withinCeiling: true,
-    b0Zero: true,
-    b1Blocked: true,
-    b1CorridorLit: true,
-    b2CornerLit: true,
-    b3Grows: true,
-    wallZero: true,
-    finite: true,
-    evicted: true,
-  });
+  assert.equal(
+    audio.gi3dCheck.rgba8SweepOk,
+    true,
+    JSON.stringify(audio.gi3dCheck.rgba8SweepDeltas),
+  );
+  assert.deepEqual(
+    { ...audio.gi3dCheck, rgba8SweepDeltas: undefined },
+    {
+      glErr: 0,
+      withinCeiling: true,
+      b0Zero: true,
+      b1Blocked: true,
+      b1CorridorLit: true,
+      b2CornerLit: true,
+      b3Grows: true,
+      wallZero: true,
+      finite: true,
+      evicted: true,
+      rgba8Format: 'rgba8-3d-fallback',
+      rgba8WithinCeiling: true,
+      rgba8BudgetUnchanged: true,
+      rgba8BounceOk: true,
+      rgba8Evicted: true,
+      rgba8SweepOk: true,
+      rgba8SweepDeltas: undefined,
+    },
+  );
   console.log('sdkruntime: templates, hitzones, crowds, and 48kHz OfflineAudioContext verified');
 };
 

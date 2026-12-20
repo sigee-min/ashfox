@@ -70,6 +70,7 @@ const createGiUniforms = (voxelGi?: Phase2VoxelGiProducer): Phase2GiUniforms => 
     value: new THREE.Vector2(voxelGi?.atlasWidth ?? 1, voxelGi?.atlasHeight ?? 1),
   },
   uAshfoxGiReady: { value: 0 },
+  uAshfoxGiRadianceDecode: { value: 1 },
   uAshfoxGiGrid: {
     value: new THREE.Vector4(
       VOXEL_GI_DEFAULT_ATLAS_LAYOUT.brickCore,
@@ -95,10 +96,13 @@ const packGiOutput = (
   if (directPacked) {
     giUniforms.uAshfoxGiPacked.value = directPacked;
     giUniforms.uAshfoxGiAtlasSize.value.set(gi.atlasWidth, gi.atlasHeight);
+    const decode = gi.getPackedRadianceDecode?.() ?? 1;
+    giUniforms.uAshfoxGiRadianceDecode.value = Number.isFinite(decode) && decode > 0 ? decode : 1;
   } else {
     const packed = packer.pack(gi, renderer);
     giUniforms.uAshfoxGiPacked.value = packed.texture;
     giUniforms.uAshfoxGiAtlasSize.value.set(packed.width, packed.height);
+    giUniforms.uAshfoxGiRadianceDecode.value = 1;
   }
   giUniforms.uAshfoxGiReady.value = 1;
 };
@@ -158,7 +162,7 @@ export function createPhase2FrameController(
     giDirty = true;
   };
   const deactivateGi = (disposePacker: boolean): void => {
-    giUniforms.uAshfoxGiReady.value = 0;
+    [giUniforms.uAshfoxGiReady.value, giUniforms.uAshfoxGiRadianceDecode.value] = [0, 1];
     giUniforms.uAshfoxGiPacked.value = null;
     giUniforms.uAshfoxGiOrigin.value.w = 0;
     for (const mat of boundGiShaderMats) syncUniformMap(mat.uniforms, giUniforms);

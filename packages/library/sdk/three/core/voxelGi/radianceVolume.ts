@@ -14,14 +14,33 @@ import {
   type VoxelGiVolumeFormat,
 } from '../../../spec/voxelGi';
 
-interface VoxelGiFormatSupport {
+export interface VoxelGiFormatSupport {
   readonly format: VoxelGiVolumeFormat;
   readonly isHalfFloat: boolean;
-  readonly radianceScale: number;
+  readonly radianceEncodeScale: number;
+  readonly radianceDecodeScale: number;
   readonly estimatedBytes: number;
   readonly byteCeiling: number;
   readonly reason: string;
 }
+
+export const voxelGiFormatSupport = (
+  format: VoxelGiVolumeFormat,
+  isHalfFloat: boolean,
+  estimatedBytes: number,
+  reason: string,
+): VoxelGiFormatSupport => {
+  const decodeScale = format === 'rgba8-3d-fallback' ? VOXEL_GI_MAX_RADIANCE : 1;
+  return {
+    format,
+    isHalfFloat,
+    radianceEncodeScale: 1 / decodeScale,
+    radianceDecodeScale: decodeScale,
+    estimatedBytes,
+    byteCeiling: VOXEL_GI_VOL_BYTE_CEILING,
+    reason,
+  };
+};
 
 export const clampFiniteRadiance = (v: number, maxRad = VOXEL_GI_MAX_RADIANCE): number => {
   if (!Number.isFinite(v) || v <= 0) return 0;
@@ -61,49 +80,26 @@ export const selectVoxelGiFormat = (
   isWebGL2: boolean,
 ): VoxelGiFormatSupport => {
   if (!isWebGL2 || !gl?.getParameter || !gl?.getExtension) {
-    return {
-      format: 'disabled',
-      isHalfFloat: false,
-      radianceScale: 1,
-      estimatedBytes: 0,
-      byteCeiling: VOXEL_GI_VOL_BYTE_CEILING,
-      reason: 'webgl2-required',
-    };
+    return voxelGiFormatSupport('disabled', false, 0, 'webgl2-required');
   }
   const max3d = Number(gl.getParameter(gl.MAX_3D_TEXTURE_SIZE ?? 0x8073) ?? 0);
   const need = Math.max(VOXEL_GI_VOL_WIDTH, VOXEL_GI_VOL_HEIGHT, VOXEL_GI_VOL_DEPTH);
   if (!Number.isFinite(max3d) || max3d < need) {
-    return {
-      format: 'disabled',
-      isHalfFloat: false,
-      radianceScale: 1,
-      estimatedBytes: 0,
-      byteCeiling: VOXEL_GI_VOL_BYTE_CEILING,
-      reason: `max-3d-texture-too-small:${max3d}`,
-    };
+    return voxelGiFormatSupport('disabled', false, 0, `max-3d-texture-too-small:${max3d}`);
   }
   const hasHalfFloat = Boolean(
     gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'),
   );
   const bytesHalf = estimateVoxelGiVolumeBytes(true);
   if (hasHalfFloat && bytesHalf <= VOXEL_GI_VOL_BYTE_CEILING) {
-    return {
-      format: 'rgba16f-3d',
-      isHalfFloat: true,
-      radianceScale: 1,
-      estimatedBytes: bytesHalf,
-      byteCeiling: VOXEL_GI_VOL_BYTE_CEILING,
-      reason: 'ok',
-    };
+    return voxelGiFormatSupport('rgba16f-3d', true, bytesHalf, 'ok');
   }
-  return {
-    format: 'rgba8-3d-fallback',
-    isHalfFloat: false,
-    radianceScale: 1 / VOXEL_GI_MAX_RADIANCE,
-    estimatedBytes: estimateVoxelGiVolumeBytes(false),
-    byteCeiling: VOXEL_GI_VOL_BYTE_CEILING,
-    reason: hasHalfFloat ? 'byte-ceiling-fallback' : 'no-color-buffer-float',
-  };
+  return voxelGiFormatSupport(
+    'rgba8-3d-fallback',
+    false,
+    estimateVoxelGiVolumeBytes(false),
+    hasHalfFloat ? 'byte-ceiling-fallback' : 'no-color-buffer-float',
+  );
 };
 
 export const volCellIndex = (

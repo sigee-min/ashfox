@@ -11,13 +11,13 @@ precision highp sampler3D;
 uniform sampler3D uSrcVol;
 uniform ivec3 uSrcSize;
 uniform int uSliceZ;
-uniform float uMaxRadiance;
+uniform float uMaxStored;
 out vec4 outColor;
 
 vec3 clampFiniteRad(vec3 rad) {
-  float r = (rad.r >= 0.0 && rad.r <= uMaxRadiance) ? rad.r : (rad.r > uMaxRadiance ? uMaxRadiance : 0.0);
-  float g = (rad.g >= 0.0 && rad.g <= uMaxRadiance) ? rad.g : (rad.g > uMaxRadiance ? uMaxRadiance : 0.0);
-  float b = (rad.b >= 0.0 && rad.b <= uMaxRadiance) ? rad.b : (rad.b > uMaxRadiance ? uMaxRadiance : 0.0);
+  float r = (rad.r >= 0.0 && rad.r <= uMaxStored) ? rad.r : (rad.r > uMaxStored ? uMaxStored : 0.0);
+  float g = (rad.g >= 0.0 && rad.g <= uMaxStored) ? rad.g : (rad.g > uMaxStored ? uMaxStored : 0.0);
+  float b = (rad.b >= 0.0 && rad.b <= uMaxStored) ? rad.b : (rad.b > uMaxStored ? uMaxStored : 0.0);
   return vec3(r, g, b);
 }
 
@@ -59,7 +59,8 @@ uniform int uSliceZ;
 uniform int uConeSteps;
 uniform float uBounceReflect;
 uniform float uMaxRadiance;
-uniform float uRadianceScale;
+uniform float uRadianceEncode;
+uniform float uRadianceDecode;
 uniform float uEnableBounce;
 out vec4 outColor;
 
@@ -94,7 +95,7 @@ vec4 traceCone(vec3 originVoxel, vec3 dir, float aperture) {
     float diam = max(1.0, aperture * t);
     float lod = t < 2.25 ? 0.0 : clamp(log2(diam), 0.0, 4.0);
     vec4 s = t < 2.25 ? texelFetch(uMip0, ivec3(floor(p)), 0) : sampleMip(p / volF, lod);
-    vec3 rad = clampFiniteRad(s.rgb);
+    vec3 rad = clampFiniteRad(s.rgb * uRadianceDecode);
     float a = clamp(s.a, 0.0, 1.0);
     if (a > 0.01) {
       accum += geomT * rad * a;
@@ -151,14 +152,14 @@ void main() {
   ivec3 p = ivec3(int(gl_FragCoord.x), int(gl_FragCoord.y), uSliceZ);
   vec4 geom = texelFetch(uAlbedoOpacity3D, p, 0);
   vec4 base = texelFetch(uBaseRadiance3D, p, 0);
-  vec3 baseRad = clampFiniteRad(base.rgb * uRadianceScale);
+  vec3 baseRad = clampFiniteRad(base.rgb * uRadianceDecode);
   // Opaque solid voxels block cones strictly and never store front-face bounce on the shared cell.
   if (geom.a >= 0.99) {
-    outColor = vec4(baseRad, geom.a);
+    outColor = vec4(baseRad * uRadianceEncode, geom.a);
     return;
   }
   if (uEnableBounce < 0.5) {
-    outColor = vec4(baseRad, geom.a);
+    outColor = vec4(baseRad * uRadianceEncode, geom.a);
     return;
   }
   bool hasSurface = false;
@@ -166,7 +167,7 @@ void main() {
   vec3 bounceAlb = estimateBounceAlbedo(p, hasSurface, surfN);
   // Only air cells adjacent to opaque/semi-opaque geometry scatter bounced diffuse radiance.
   if (!hasSurface) {
-    outColor = vec4(baseRad, geom.a);
+    outColor = vec4(baseRad * uRadianceEncode, geom.a);
     return;
   }
   vec3 origin = vec3(p) + vec3(0.5);
@@ -187,7 +188,7 @@ void main() {
     wSum += hemi;
   }
   vec3 bounced = wSum > 0.0 ? (irr / wSum) * bounceAlb * uBounceReflect : vec3(0.0);
-  outColor = vec4(clampFiniteRad(baseRad + bounced), geom.a);
+  outColor = vec4(clampFiniteRad(baseRad + bounced) * uRadianceEncode, geom.a);
 }
 
 // @section packAtlasFrag
@@ -210,7 +211,8 @@ uniform float uAtlasCols;
 uniform float uMaxBricks;
 uniform int uConeSteps;
 uniform float uMaxRadiance;
-uniform float uRadianceScale;
+uniform float uRadianceEncode;
+uniform float uRadianceDecode;
 uniform float uEnableGather;
 out vec4 outColor;
 
@@ -244,7 +246,7 @@ vec3 gatherCone(vec3 originVoxel, vec3 dir, float aperture) {
     float diam = max(1.0, aperture * t);
     float lod = t < 2.25 ? 0.0 : clamp(log2(diam), 0.0, 4.0);
     vec4 s = t < 2.25 ? texelFetch(uMip0, ivec3(floor(p)), 0) : sampleMip(p / volF, lod);
-    vec3 rad = clampFiniteRad(s.rgb);
+    vec3 rad = clampFiniteRad(s.rgb * uRadianceDecode);
     float a = clamp(s.a, 0.0, 1.0);
     if (a > 0.01) {
       accum += geomT * rad * a;
@@ -293,9 +295,9 @@ void main() {
     outColor = vec4(0.0, 0.0, 0.0, pass);
     return;
   }
-  vec3 direct = clampFiniteRad(selfRad.rgb);
+  vec3 direct = clampFiniteRad(selfRad.rgb * uRadianceDecode);
   if (uEnableGather < 0.5) {
-    outColor = vec4(direct, pass);
+    outColor = vec4(direct * uRadianceEncode, pass);
     return;
   }
   vec3 origin = vec3(volP) + vec3(0.5);
@@ -316,5 +318,5 @@ void main() {
     wSum += 1.0;
   }
   vec3 irr = clampFiniteRad(max(direct, wSum > 0.0 ? gather / wSum : vec3(0.0)));
-  outColor = vec4(irr, pass);
+  outColor = vec4(irr * uRadianceEncode, pass);
 }
