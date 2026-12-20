@@ -144,12 +144,17 @@ vec4 ashfoxTestWaveSurface() {
       ash: number[];
       ashReplay: number[];
       glint: number[];
+      ssrFallback: number[];
       ssrCut: number[];
+      ssrCut2: number[];
       ssrSettled: number[];
+      ssrDepth: number[];
+      worldValid: number[];
+      soloValid: number[];
       envValid: [number, number, number];
     }>(`
       import * as THREE from 'three';
-      import { createAshfoxWaterMaterial, mountAshfoxWorldWater } from './packages/library/sdk/three/adapters/v185';
+      import { createAshfoxRuntime, createAshfoxWaterMaterial, mountAshfoxWorldWater } from './packages/library/sdk/three/adapters/v185';
       export async function run() {
         const renderer = new THREE.WebGLRenderer({ antialias: false });
         renderer.setSize(32, 32);
@@ -163,8 +168,8 @@ vec4 ashfoxTestWaveSurface() {
         const mat = createAshfoxWaterMaterial(new Set([mesh]));
         mesh.material = mat; scene.add(mesh);
         const rt = new THREE.WebGLRenderTarget(32, 32, { type: THREE.FloatType });
-        const readCenter = () => {
-          renderer.setRenderTarget(rt); renderer.render(scene, cam);
+        const readCenter = (s = scene, c = cam) => {
+          renderer.setRenderTarget(rt); renderer.render(s, c);
           const buf = new Float32Array(4);
           renderer.readRenderTargetPixels(rt, 16, 16, 1, 1, buf);
           return Array.from(buf);
@@ -196,23 +201,44 @@ vec4 ashfoxTestWaveSurface() {
         mat.uniforms.uSunColor.value.set(3.2, 2.8, 2.2);
         cam.position.set(0, 0.85, 3.5); cam.lookAt(0, 0, -1.5);
         const glint = readCenter();
-        // Temporal validity separates camera-cut SSR history from settled frame.
-        mat.uniforms.uSunColor.value.set(0, 0, 0);
+        // Real world update/still/before-render sequence gates external SSR without scene depth.
         const ssrTex = new THREE.DataTexture(new Uint8Array([255, 40, 20, 255]), 1, 1);
         ssrTex.needsUpdate = true;
-        mat.uniforms.uHasExternalSsr.value = 1;
-        mat.uniforms.uSsrColorMap.value = ssrTex;
-        mat.uniforms.uSsrWeight.value = 1;
-        mat.uniforms.uReflTemporalValid.value = 0;
-        const ssrCut = readCenter();
-        mat.uniforms.uReflTemporalValid.value = 1;
-        const ssrSettled = readCenter();
-        // Clear -> overcast -> clear stale env-map validity without remounting.
+        const wScene = new THREE.Scene(), rig = new THREE.Group(), wCam = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
+        wCam.position.set(0, 0.85, 3.5); wCam.lookAt(0, 0, -1.5); rig.add(wCam); wScene.add(rig);
+        const wMesh = new THREE.Mesh(geo.clone(), new THREE.MeshStandardMaterial({ name: 'world_water' }));
+        const wRoot = new THREE.Group(); wRoot.add(wMesh);
+        const manifest = { schemaVersion: 1, id: 'ssr', size: 16, chunkSize: 16, chunksPerAxis: 1, seaLevel: 0, heightMin: -4, heightMax: 8, horizonFile: 'h.glb', heightBin: { layout: 'column_top_u16', samplesPerAxis: 1, spacing: 16, decodeMin: -4, decodeMax: 8 }, chunks: [{ cx: 0, cz: 0 }] };
+        const runtime = createAshfoxRuntime({ scene: wScene, renderer, camera: wCam, quality: 'high', loader: { loadAsync: async () => ({ scene: wRoot, animations: [] }) } });
+        const world = await runtime.loadWorld('ssr', { manifest, enableAtmosphere: false, streamSidecars: false });
+        let wu; world.horizon.traverse((o) => { if (o.isMesh && o.material?.uniforms?.uReflTemporalValid) wu = o.material.uniforms; });
+        const runHooks = (s = wScene, c = wCam) => { for (const h of s.userData.__ashfoxBeforeRender ?? []) h(renderer, s, c); };
+        wu.uSunColor.value.set(0, 0, 0); wu.uSsrColorMap.value = ssrTex; wu.uSsrWeight.value = 1;
+        const worldValid: number[] = [];
+        world.updateStill(wCam, 1); runHooks(); worldValid.push(wu.uReflTemporalValid.value);
+        wu.uHasExternalSsr.value = 0;
+        const ssrFallback = readCenter(wScene, wCam);
+        wu.uHasExternalSsr.value = 1;
+        const ssrCut = readCenter(wScene, wCam);
+        runHooks(); worldValid.push(wu.uReflTemporalValid.value);
+        const ssrCut2 = readCenter(wScene, wCam);
+        world.update(0.016, wCam); runHooks(); worldValid.push(wu.uReflTemporalValid.value);
+        world.update(0.016, wCam); world.update(0.016, wCam); runHooks(); worldValid.push(wu.uReflTemporalValid.value);
+        const ssrSettled = readCenter(wScene, wCam);
+        rig.position.x = 30; world.update(0.016, wCam); runHooks(); worldValid.push(wu.uReflTemporalValid.value);
+        rig.position.x = 0;
+        const depthTex = new THREE.DataTexture(new Float32Array([0.5, 0, 0, 1]), 1, 1, THREE.RGBAFormat, THREE.FloatType); depthTex.needsUpdate = true;
+        wu.uHasSceneDepth.value = 1; wu.uSceneDepthMap.value = depthTex; wu.uSceneColorMap.value = ssrTex;
+        wu.uSceneProjection.value.copy(wCam.projectionMatrix); wu.uSceneProjectionInverse.value.copy(wCam.projectionMatrixInverse);
+        world.updateStill(wCam, 1); runHooks();
+        const ssrDepth = readCenter(wScene, wCam);
+        // Clear -> overcast -> clear stale env-map validity and standalone temporal progression.
         const envTex = new THREE.DataTexture(new Uint8Array([40, 90, 240, 255]), 1, 1);
         envTex.mapping = THREE.EquirectangularReflectionMapping; envTex.needsUpdate = true;
-        const root = new THREE.Group();
+        const root = new THREE.Group(), sScene = new THREE.Scene(), sRig = new THREE.Group(), sCam = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
+        sCam.position.set(0, 3, 4); sCam.lookAt(0, 0, 0); sRig.add(sCam); sScene.add(sRig);
         const m2 = new THREE.Mesh(geo.clone(), new THREE.MeshStandardMaterial({ name: 'world_water', envMap: envTex }));
-        root.add(m2);
+        root.add(m2); sScene.add(root);
         const mounted = mountAshfoxWorldWater(root);
         mounted.update(0, { envMap: envTex, cloudCoverage: 0.1, rainIntensity: 0, daylight: 1 });
         const vClear1 = m2.material.uniforms.uEnvMapValidity.value;
@@ -220,9 +246,14 @@ vec4 ashfoxTestWaveSurface() {
         const vOvercast = m2.material.uniforms.uEnvMapValidity.value;
         mounted.update(0, { cloudCoverage: 0.1, rainIntensity: 0, daylight: 1 });
         const vClear2 = m2.material.uniforms.uEnvMapValidity.value;
-        mounted.dispose(); m2.geometry.dispose(); envTex.dispose(); ssrTex.dispose();
+        const soloValid: number[] = [];
+        mounted.prepareCamera(sScene, sCam); runHooks(sScene, sCam); soloValid.push(m2.material.uniforms.uReflTemporalValid.value);
+        mounted.update(0.016); mounted.prepareCamera(sScene, sCam); runHooks(sScene, sCam); soloValid.push(m2.material.uniforms.uReflTemporalValid.value);
+        mounted.update(0.016); mounted.prepareCamera(sScene, sCam); mounted.update(0.016); mounted.prepareCamera(sScene, sCam); soloValid.push(m2.material.uniforms.uReflTemporalValid.value);
+        sRig.position.x = 30; mounted.prepareCamera(sScene, sCam); soloValid.push(m2.material.uniforms.uReflTemporalValid.value);
+        mounted.dispose(); world.dispose(); runtime.dispose(); m2.geometry.dispose(); wMesh.geometry.dispose(); depthTex.dispose(); envTex.dispose(); ssrTex.dispose();
         rt.dispose(); mat.dispose(); geo.dispose(); renderer.dispose();
-        return { day, night, clearMiss, ash, ashReplay, glint, ssrCut, ssrSettled, envValid: [vClear1, vOvercast, vClear2] };
+        return { day, night, clearMiss, ash, ashReplay, glint, ssrFallback, ssrCut, ssrCut2, ssrSettled, ssrDepth, worldValid, soloValid, envValid: [vClear1, vOvercast, vClear2] };
       }
     `);
     const luma = (p: number[]) => 0.2126 * p[0]! + 0.7152 * p[1]! + 0.0722 * p[2]!;
@@ -234,7 +265,12 @@ vec4 ashfoxTestWaveSurface() {
       `ashfall miss not blue: ash=${pixels.ash} clear=${pixels.clearMiss}`,
     );
     assert.ok(luma(pixels.glint) > 1.18, `HDR solar glint exceeds legacy cap: ${pixels.glint}`);
+    assert.deepEqual(pixels.worldValid, [0, 0, 0.35, 1, 0], `world valid: ${pixels.worldValid}`);
+    assert.deepEqual(pixels.soloValid, [0, 0.35, 1, 0], `solo valid: ${pixels.soloValid}`);
+    assert.deepEqual(pixels.ssrCut, pixels.ssrFallback, 'cut frame matches env fallback');
+    assert.deepEqual(pixels.ssrCut2, pixels.ssrFallback, 'repeated draw matches env fallback');
     assert.ok(pixels.ssrSettled[0]! > pixels.ssrCut[0]! + 0.05, 'temporal SSR gated on cut');
+    assert.ok(pixels.ssrDepth.every(Number.isFinite), 'current-depth path renders finite pixels');
     assert.ok(
       pixels.envValid[0] > 0.9 && pixels.envValid[1] < 0.2 && pixels.envValid[2] > 0.9,
       `env validity clear->overcast->clear: ${pixels.envValid}`,
