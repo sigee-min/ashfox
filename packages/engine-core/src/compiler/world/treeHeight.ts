@@ -1,23 +1,35 @@
 import type { TreeSpeciesMeta } from './treeCatalog';
 import type { WorldTreeVariant } from './treeVariant';
 
-type HeightBounds = Pick<TreeSpeciesMeta, 'minHeightM' | 'maxHeightM' | 'maxSpreadM'>;
+type HeightBounds = Pick<TreeSpeciesMeta, 'minHeightM' | 'maxHeightM' | 'maxSpreadM'> &
+  Partial<Pick<TreeSpeciesMeta, 'speciesId'>>;
 
 const DERIVED_CACHE = new WeakMap<WorldTreeVariant, Map<string, WorldTreeVariant>>();
 const BASE_VARIANT = new WeakMap<WorldTreeVariant, WorldTreeVariant>();
 
+const canonicalVariant = (variant: WorldTreeVariant): WorldTreeVariant =>
+  BASE_VARIANT.get(variant) ?? variant;
+
 /**
  * Resolves the integer voxel height above finished ground (top occupied cell + 1) from the
- * single authored `tree_species.height` range, variant height and embed offset.
+ * single authored `tree_species.height` range, canonical variant height and embed offset.
  */
 const resolveTargetFinishedHeightM = (
   baseHeightM: number,
-  bounds: Pick<TreeSpeciesMeta, 'minHeightM' | 'maxHeightM'>,
+  bounds: HeightBounds,
+  design: string,
   yEmbed: -1 | 0,
 ): number => {
-  const minInt = Math.ceil(bounds.minHeightM);
-  const maxInt = Math.floor(bounds.maxHeightM);
-  if (minInt > maxInt) return Math.max(1, minInt);
+  const { minHeightM: lo, maxHeightM: hi } = bounds;
+  const target = bounds.speciesId ? `${bounds.speciesId}.${design}` : design;
+  if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo <= 0 || hi < lo) {
+    throw new RangeError(`Tree ${target} height range [${lo}, ${hi}]m must be finite and positive`);
+  }
+  const minInt = Math.ceil(lo);
+  const maxInt = Math.floor(hi);
+  if (minInt > maxInt) {
+    throw new RangeError(`Tree ${target} height range [${lo}, ${hi}]m contains no whole metre`);
+  }
   const authoredFinishedM = baseHeightM + yEmbed;
   if (authoredFinishedM < minInt) return minInt;
   if (authoredFinishedM > maxInt) return maxInt;
@@ -188,11 +200,10 @@ const finalizeVariant = (
  * branches and crown proportionally within `species.maxSpreadM`.
  */
 const deriveTreeVariantForHeight = (
-  input: WorldTreeVariant,
+  base: WorldTreeVariant,
   targetVariantHeightM: number,
   maxSpreadM: number,
 ): WorldTreeVariant => {
-  const base = BASE_VARIANT.get(input) ?? input;
   if (targetVariantHeightM === base.heightM || base.heightM <= 0 || base.cells.length === 0) {
     return base;
   }
@@ -213,17 +224,17 @@ const deriveTreeVariantForHeight = (
 };
 
 /**
- * Resolves the concrete voxel variant for a placement given its species height authority and
- * embed offset (`yEmbed`), guaranteeing `variant.heightM + yEmbed` lies in the authored range.
+ * Resolves the concrete voxel variant for a placement from its canonical original, species
+ * height authority and embed offset (`yEmbed`), rejecting intervals with no whole metre.
  */
 export const resolveTreeVariantForPlacement = (
-  base: WorldTreeVariant,
+  input: WorldTreeVariant,
   species: HeightBounds,
   yEmbed: -1 | 0,
 ): WorldTreeVariant => {
-  const finishedM = resolveTargetFinishedHeightM(base.heightM, species, yEmbed);
-  const targetVariantHeightM = Math.max(1, finishedM - yEmbed);
-  return deriveTreeVariantForHeight(base, targetVariantHeightM, species.maxSpreadM);
+  const base = canonicalVariant(input);
+  const finishedM = resolveTargetFinishedHeightM(base.heightM, species, base.design, yEmbed);
+  return deriveTreeVariantForHeight(base, finishedM - yEmbed, species.maxSpreadM);
 };
 
 /** Widest actual derived crown radius across all variants for chunk margin sizing. */
@@ -233,10 +244,11 @@ export const maxDerivedTreeRadius = (
 ): number => {
   let reach = 0;
   for (const v of variants) {
-    reach = Math.max(reach, v.maxRadius);
+    const base = canonicalVariant(v);
+    reach = Math.max(reach, base.maxRadius);
     if (!species) continue;
     for (const yEmbed of [0, -1] as const) {
-      reach = Math.max(reach, resolveTreeVariantForPlacement(v, species, yEmbed).maxRadius);
+      reach = Math.max(reach, resolveTreeVariantForPlacement(base, species, yEmbed).maxRadius);
     }
   }
   return reach;
