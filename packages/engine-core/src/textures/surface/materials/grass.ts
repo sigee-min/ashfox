@@ -11,18 +11,20 @@ import {
   sampleRamp,
   scaleRgb,
   tileValueNoise,
-  wrapIdx,
   type MaterialContext,
   type MaterialSample,
 } from './shared';
 
 interface BladeHit {
-  readonly height: number;
-  readonly tint: number;
-  readonly tip: number;
-  readonly dry: number;
-  readonly ridge: number;
+  height: number;
+  tint: number;
+  tip: number;
+  dry: number;
+  ridge: number;
 }
+
+const TWO_PI = Math.PI * 2;
+const wrapNeighbor = (v: number, n: number): number => (v < 0 ? v + n : v >= n ? v - n : v);
 
 const evalBladePass = (
   u: number,
@@ -32,22 +34,21 @@ const evalBladePass = (
   lenScale: number,
   phase: number,
   seed: number,
-  best: BladeHit,
-): BladeHit => {
+  out: BladeHit,
+): void => {
   const gx = u * cells;
   const gy = v * cells;
   const cx0 = Math.floor(gx);
   const cy0 = Math.floor(gy);
-  let out = best;
   for (let oy = -1; oy <= 1; oy += 1) {
     const ry = cy0 + oy;
-    const iy = wrapIdx(ry, cells);
+    const iy = wrapNeighbor(ry, cells);
     for (let ox = -1; ox <= 1; ox += 1) {
       const rx = cx0 + ox;
-      const ix = wrapIdx(rx, cells);
+      const ix = wrapNeighbor(rx, cells);
       const px = rx + 0.5 + (hash2d(ix, iy, seed) - 0.5) * 0.92;
       const py = ry + 0.5 + (hash2d(ix, iy, seed + 19) - 0.5) * 0.92;
-      const angle = (hash2d(ix, iy, seed + 37) + phase) * Math.PI * 2;
+      const angle = (hash2d(ix, iy, seed + 37) + phase) * TWO_PI;
       const ca = Math.cos(angle);
       const sa = Math.sin(angle);
       const dx = gx - px;
@@ -65,17 +66,14 @@ const evalBladePass = (
       const peak = 0.38 + 0.6 * hash2d(ix, iy, seed + 127);
       const h = peak * (0.32 + 0.68 * t) * (0.45 + 0.55 * ridge);
       if (h > out.height) {
-        out = {
-          height: h,
-          tint: hash2d(ix, iy, seed + 163),
-          tip: t,
-          dry: hash2d(ix, iy, seed + 211) > 0.9 ? 1 : 0,
-          ridge,
-        };
+        out.height = h;
+        out.tint = hash2d(ix, iy, seed + 163);
+        out.tip = t;
+        out.dry = hash2d(ix, iy, seed + 211) > 0.9 ? 1 : 0;
+        out.ridge = ridge;
       }
     }
   }
-  return out;
 };
 
 /** Dense multi-layer overlapping arched grass blades over a deep shaded root bed. */
@@ -98,28 +96,10 @@ export const sampleDenseGrass = (
   const baseH = 0.16 + thatch * 0.14 + grit * 0.03;
 
   // 3 dense wide-coverage overlapping strata for crisp readability at both near and mid range.
-  let hit: BladeHit = { height: 0, tint: 0.5, tip: 0, dry: 0, ridge: 0 };
-  hit = evalBladePass(
-    fu,
-    fv,
-    Math.round(baseCells * 1.6),
-    0.25,
-    0.96,
-    phase + 0.07,
-    seed + 11,
-    hit,
-  );
-  hit = evalBladePass(
-    fu,
-    fv,
-    Math.round(baseCells * 1.2),
-    0.23,
-    1.1,
-    phase + 0.36,
-    seed + 577,
-    hit,
-  );
-  hit = evalBladePass(fu, fv, baseCells, 0.21, 1.22, phase + 0.68, seed + 1153, hit);
+  const hit: BladeHit = { height: 0, tint: 0.5, tip: 0, dry: 0, ridge: 0 };
+  evalBladePass(fu, fv, Math.round(baseCells * 1.6), 0.25, 0.96, phase + 0.07, seed + 11, hit);
+  evalBladePass(fu, fv, Math.round(baseCells * 1.2), 0.23, 1.1, phase + 0.36, seed + 577, hit);
+  evalBladePass(fu, fv, baseCells, 0.21, 1.22, phase + 0.68, seed + 1153, hit);
 
   const hasBlade = hit.height > baseH;
   const height = clamp01(hasBlade ? 0.22 + hit.height * 0.74 + grit * 0.025 : baseH);

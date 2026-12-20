@@ -181,7 +181,12 @@ class BitWriter {
       const sym = syms[i]!;
       bitBuf |= litCode[sym]! << bitCount;
       bitCount += litBits[sym]!;
-      while (bitCount >= 8) {
+      if (bitCount >= 16) {
+        buf[bytePos++] = bitBuf & 0xff;
+        buf[bytePos++] = (bitBuf >>> 8) & 0xff;
+        bitBuf >>>= 16;
+        bitCount -= 16;
+      } else if (bitCount >= 8) {
         buf[bytePos++] = bitBuf & 0xff;
         bitBuf >>>= 8;
         bitCount -= 8;
@@ -193,7 +198,7 @@ class BitWriter {
       if (lExtra > 0) {
         bitBuf |= lenExtVal[len]! << bitCount;
         bitCount += lExtra;
-        while (bitCount >= 8) {
+        if (bitCount >= 8) {
           buf[bytePos++] = bitBuf & 0xff;
           bitBuf >>>= 8;
           bitCount -= 8;
@@ -202,7 +207,12 @@ class BitWriter {
       const dIdx = dist <= 256 ? low[dist]! : high[(dist - 1) >>> 7]!;
       bitBuf |= distCode[dIdx]! << bitCount;
       bitCount += distBits[dIdx]!;
-      while (bitCount >= 8) {
+      if (bitCount >= 16) {
+        buf[bytePos++] = bitBuf & 0xff;
+        buf[bytePos++] = (bitBuf >>> 8) & 0xff;
+        bitBuf >>>= 16;
+        bitCount -= 16;
+      } else if (bitCount >= 8) {
         buf[bytePos++] = bitBuf & 0xff;
         bitBuf >>>= 8;
         bitCount -= 8;
@@ -211,7 +221,12 @@ class BitWriter {
       if (dExtra > 0) {
         bitBuf |= (dist - DIST_BASE[dIdx]!) << bitCount;
         bitCount += dExtra;
-        while (bitCount >= 8) {
+        if (bitCount >= 16) {
+          buf[bytePos++] = bitBuf & 0xff;
+          buf[bytePos++] = (bitBuf >>> 8) & 0xff;
+          bitBuf >>>= 16;
+          bitCount -= 16;
+        } else if (bitCount >= 8) {
           buf[bytePos++] = bitBuf & 0xff;
           bitBuf >>>= 8;
           bitCount -= 8;
@@ -232,19 +247,21 @@ const findBestMatch = (
   head: Int32Array,
   prev: Int32Array,
   chainLimit: number,
+  hash: number,
 ): number => {
   if (pos + MIN_MATCH > dataLen) return 0;
   const maxLen = dataLen - pos < MAX_MATCH ? dataLen - pos : MAX_MATCH;
   const b0 = data[pos]!;
-  let cand = head[((b0 << 10) ^ (data[pos + 1]! << 5) ^ data[pos + 2]!) & 0x7fff]!;
+  const b1 = data[pos + 1]!;
+  let cand = head[hash]!;
   let bestLen = MIN_MATCH - 1;
   let bestDist = 0;
   let bBest = data[pos + bestLen]!;
   for (let steps = 0; steps < chainLimit && cand >= 0; steps += 1) {
     const dist = pos - cand;
     if (dist > WINDOW_SIZE) break;
-    if (data[cand + bestLen] === bBest && data[cand] === b0) {
-      let len = 1;
+    if (data[cand + bestLen] === bBest && data[cand] === b0 && data[cand + 1] === b1) {
+      let len = 2;
       while (len < maxLen && data[cand + len] === data[pos + len]) len += 1;
       if (len > bestLen) {
         bestLen = len;
@@ -262,12 +279,43 @@ interface LzTokenBuf extends TokenArrays {
   readonly count: number;
 }
 
+const initialTokenArrays = (dataLen: number): TokenArrays => {
+  const retained = retainedTokens;
+  if (dataLen <= RETAINED_TOKEN_CAPACITY) return retained;
+  const target = Math.min(
+    dataLen + 1,
+    Math.max(RETAINED_TOKEN_CAPACITY * 2, (dataLen >>> 1) + 65536),
+  );
+  return retained.syms.length >= target ? retained : makeTokens(target);
+};
+
+const insertMatchHashes = (
+  data: Uint8Array,
+  start: number,
+  insEnd: number,
+  b1: number,
+  b2: number,
+  head: Int32Array,
+  prev: Int32Array,
+): void => {
+  let pb1 = b1;
+  let pb2 = b2;
+  for (let p = start; p < insEnd; p += 1) {
+    const nb = data[p + 2]!;
+    const ph = ((pb1 << 10) ^ (pb2 << 5) ^ nb) & 0x7fff;
+    prev[p & WINDOW_MASK] = head[ph]!;
+    head[ph] = p;
+    pb1 = pb2;
+    pb2 = nb;
+  }
+};
+
 const collectLzTokens = (data: Uint8Array): LzTokenBuf => {
   const { head, prev } = deflateScratch;
   head.fill(-1);
   const dataLen = data.length;
   const hashEnd = dataLen - 2;
-  let arrays = retainedTokens;
+  let arrays = initialTokenArrays(dataLen);
   let { syms, lens, dists } = arrays;
   let cap = syms.length;
   const chainLimit = dataLen > 131_072 ? 12 : MAX_CHAIN;
@@ -281,34 +329,46 @@ const collectLzTokens = (data: Uint8Array): LzTokenBuf => {
       ({ syms, lens, dists } = arrays);
       cap = syms.length;
     }
-    const packed = findBestMatch(data, pos, dataLen, head, prev, chainLimit);
-    const matchLen = packed >>> 16;
-    if (pos < hashEnd) {
-      const h = ((data[pos]! << 10) ^ (data[pos + 1]! << 5) ^ data[pos + 2]!) & 0x7fff;
-      prev[pos & WINDOW_MASK] = head[h]!;
-      head[h] = pos;
+    if (pos >= hashEnd) {
+      syms[count] = data[pos++]!;
+      lens[count++] = 0;
+      continue;
     }
+    const b0 = data[pos]!;
+    const b1 = data[pos + 1]!;
+    const b2 = data[pos + 2]!;
+    const h = ((b0 << 10) ^ (b1 << 5) ^ b2) & 0x7fff;
+    const packed = findBestMatch(data, pos, dataLen, head, prev, chainLimit, h);
+    const matchLen = packed >>> 16;
+    prev[pos & WINDOW_MASK] = head[h]!;
+    head[h] = pos;
     if (
       matchLen < MIN_MATCH ||
       (!skipLazy &&
         matchLen < 32 &&
-        pos + 1 + MIN_MATCH <= dataLen &&
-        findBestMatch(data, pos + 1, dataLen, head, prev, chainLimit) >>> 16 > matchLen)
+        pos + 1 < hashEnd &&
+        findBestMatch(
+          data,
+          pos + 1,
+          dataLen,
+          head,
+          prev,
+          chainLimit,
+          ((b1 << 10) ^ (b2 << 5) ^ data[pos + 3]!) & 0x7fff,
+        ) >>>
+          16 >
+          matchLen)
     ) {
-      syms[count] = data[pos++]!;
+      syms[count] = b0;
       lens[count++] = 0;
+      pos += 1;
       continue;
     }
     syms[count] = lenSym[matchLen]!;
     lens[count] = matchLen;
     dists[count++] = packed & 0xffff;
     const end = pos + matchLen;
-    const insEnd = end < hashEnd ? end : hashEnd;
-    for (let p = pos + 1; p < insEnd; p += 1) {
-      const h = ((data[p]! << 10) ^ (data[p + 1]! << 5) ^ data[p + 2]!) & 0x7fff;
-      prev[p & WINDOW_MASK] = head[h]!;
-      head[h] = p;
-    }
+    insertMatchHashes(data, pos + 1, end < hashEnd ? end : hashEnd, b1, b2, head, prev);
     pos = end;
   }
   if (count === cap) arrays = growTokens(arrays);
@@ -320,21 +380,16 @@ const collectLzTokens = (data: Uint8Array): LzTokenBuf => {
 const distanceCodeIndex = (dist: number): number =>
   dist <= 256 ? DIST_TABLE.low[dist]! : DIST_TABLE.high[(dist - 1) >>> 7]!;
 
-const countTokenBits = (tokens: LzTokenBuf, litBits: Uint8Array, distBits: Uint8Array): number => {
+const countFreqBits = (
+  litFreq: Uint32Array,
+  distFreq: Uint32Array,
+  litBits: Uint8Array,
+  distBits: Uint8Array,
+): number => {
   let total = 0;
-  const { syms, lens, dists, count } = tokens;
-  const low = DIST_TABLE.low;
-  const high = DIST_TABLE.high;
-  const lenExtBits = LEN_TABLE.extBits;
-  for (let i = 0; i < count; i += 1) {
-    total += litBits[syms[i]!]!;
-    const len = lens[i]!;
-    if (len > 0) {
-      const d = dists[i]!;
-      const dIdx = d <= 256 ? low[d]! : high[(d - 1) >>> 7]!;
-      total += lenExtBits[len]! + distBits[dIdx]! + DIST_EXTRA[dIdx]!;
-    }
-  }
+  for (let s = 0; s < 257; s += 1) total += litFreq[s]! * litBits[s]!;
+  for (let s = 257; s < 286; s += 1) total += litFreq[s]! * (litBits[s]! + LEN_EXTRA[s - 257]!);
+  for (let d = 0; d < 30; d += 1) total += distFreq[d]! * (distBits[d]! + DIST_EXTRA[d]!);
   return total;
 };
 
@@ -348,9 +403,20 @@ const prepareDynamicTables = (tokens: LzTokenBuf) => {
     litFreq[syms[i]!]! += 1;
     if (lens[i]! > 0) distFreq[distanceCodeIndex(dists[i]!)]! += 1;
   }
-  if (distFreq.every((f) => f === 0)) distFreq[0] = 1;
+  const fixedBits = 3 + countFreqBits(litFreq, distFreq, FIXED_LIT.bits, DIST_TABLE.bits);
+  let hasDist = false;
+  for (let d = 0; d < 30; d += 1) {
+    if (distFreq[d]! > 0) {
+      hasDist = true;
+      break;
+    }
+  }
+  if (!hasDist) distFreq[0] = 1;
   const litLen = buildCodeLengths(litFreq, 15);
   const distLen = buildCodeLengths(distFreq, 15);
+  const dynPayloadBits =
+    countFreqBits(litFreq, distFreq, litLen, distLen) -
+    (hasDist ? 0 : distLen[0]! + DIST_EXTRA[0]!);
   let hlit = litLen.length;
   while (hlit > 257 && litLen[hlit - 1] === 0) hlit -= 1;
   let hdist = distLen.length;
@@ -370,15 +436,60 @@ const prepareDynamicTables = (tokens: LzTokenBuf) => {
   }
   let headerBits = 14 + hclen * 3;
   for (const item of rle) headerBits += clLen[item.sym]! + item.extraBits;
-  return { litLen, distLen, hlit, hdist, hclen, rle, clLen, headerBits };
+  return {
+    litLen,
+    distLen,
+    hlit,
+    hdist,
+    hclen,
+    rle,
+    clLen,
+    headerBits,
+    fixedBits,
+    dynBits: 3 + headerBits + dynPayloadBits,
+  };
+};
+
+const computeAdler32 = (data: Uint8Array): number => {
+  let s1 = 1;
+  let s2 = 0;
+  const len = data.length;
+  for (let index = 0; index < len;) {
+    const chunkEnd = Math.min(len, index + ADLER_NMAX);
+    while (index + 8 <= chunkEnd) {
+      s1 += data[index]!;
+      s2 += s1;
+      s1 += data[index + 1]!;
+      s2 += s1;
+      s1 += data[index + 2]!;
+      s2 += s1;
+      s1 += data[index + 3]!;
+      s2 += s1;
+      s1 += data[index + 4]!;
+      s2 += s1;
+      s1 += data[index + 5]!;
+      s2 += s1;
+      s1 += data[index + 6]!;
+      s2 += s1;
+      s1 += data[index + 7]!;
+      s2 += s1;
+      index += 8;
+    }
+    while (index < chunkEnd) {
+      s1 += data[index++]!;
+      s2 += s1;
+    }
+    s1 %= ADLER_MOD;
+    s2 %= ADLER_MOD;
+  }
+  return ((s2 << 16) | s1) >>> 0;
 };
 
 /** Encodes raw PNG scanline bytes into a deterministic zlib/DEFLATE stream. */
 export const zlibDeflateFixed = (scanlines: Uint8Array): Uint8Array => {
   const tokens = collectLzTokens(scanlines);
-  const fixedBits = 3 + countTokenBits(tokens, FIXED_LIT.bits, DIST_TABLE.bits);
   const dyn = prepareDynamicTables(tokens);
-  const dynBits = 3 + dyn.headerBits + countTokenBits(tokens, dyn.litLen, dyn.distLen);
+  const { fixedBits, dynBits } = dyn;
   const writer = new BitWriter(Math.ceil(Math.min(fixedBits, dynBits) / 8) + 8);
   if (dynBits < fixedBits) {
     // BFINAL = 1, BTYPE = 10 (Dynamic Huffman) -> LSB-first 0b101 = 5.
@@ -404,18 +515,7 @@ export const zlibDeflateFixed = (scanlines: Uint8Array): Uint8Array => {
     writer.writeTokens(tokens, FIXED_LIT.code, FIXED_LIT.bits, DIST_TABLE.code, DIST_TABLE.bits);
   }
   const compressed = writer.finish();
-  let s1 = 1;
-  let s2 = 0;
-  for (let index = 0; index < scanlines.length;) {
-    const chunkEnd = Math.min(scanlines.length, index + ADLER_NMAX);
-    while (index < chunkEnd) {
-      s1 += scanlines[index++]!;
-      s2 += s1;
-    }
-    s1 %= ADLER_MOD;
-    s2 %= ADLER_MOD;
-  }
-  const adler = ((s2 << 16) | s1) >>> 0;
+  const adler = computeAdler32(scanlines);
   const out = new Uint8Array(2 + compressed.length + 4);
   out[0] = 0x78;
   out[1] = 0x9c;

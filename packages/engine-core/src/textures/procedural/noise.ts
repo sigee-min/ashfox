@@ -309,10 +309,18 @@ const bakeMultiscaleCavityAo = (
     }
     for (let x = 0; x < size; x += 1) {
       const cScaled = height[rowC + x]! * reliefDepthM;
-      let [sE, dzE, sqE] = [0, 0, 0];
-      let [sN, dzN, sqN] = [0, 0, 0];
-      let [sNE, dzNE, sqNE] = [0, 0, 0];
-      let [sNW, dzNW, sqNW] = [0, 0, 0];
+      let sE = 0;
+      let dzE = 0;
+      let sqE = 0;
+      let sN = 0;
+      let dzN = 0;
+      let sqN = 0;
+      let sNE = 0;
+      let dzNE = 0;
+      let sqNE = 0;
+      let sNW = 0;
+      let dzNW = 0;
+      let sqNW = 0;
       for (let b = 0; b < bandCount; b += 1) {
         const off = b * size + x;
         const xPR = rTab.plus[off]!;
@@ -328,13 +336,29 @@ const bakeMultiscaleCavityAo = (
         const aSq = axialSqs[b]!;
         const dSq = diagSqs[b]!;
         let dz = (height[rowC + xPR]! + height[rowC + xMR]!) * halfRelief - cScaled;
-        if (dz * invAxial > sE) [sE, dzE, sqE] = [dz * invAxial, dz, aSq];
+        if (dz * invAxial > sE) {
+          sE = dz * invAxial;
+          dzE = dz;
+          sqE = aSq;
+        }
         dz = (height[yPR + x]! + height[yMR + x]!) * halfRelief - cScaled;
-        if (dz * invAxial > sN) [sN, dzN, sqN] = [dz * invAxial, dz, aSq];
+        if (dz * invAxial > sN) {
+          sN = dz * invAxial;
+          dzN = dz;
+          sqN = aSq;
+        }
         dz = (height[yPD + xPD]! + height[yMD + xMD]!) * halfRelief - cScaled;
-        if (dz * invDiag > sNE) [sNE, dzNE, sqNE] = [dz * invDiag, dz, dSq];
+        if (dz * invDiag > sNE) {
+          sNE = dz * invDiag;
+          dzNE = dz;
+          sqNE = dSq;
+        }
         dz = (height[yPD + xMD]! + height[yMD + xPD]!) * halfRelief - cScaled;
-        if (dz * invDiag > sNW) [sNW, dzNW, sqNW] = [dz * invDiag, dz, dSq];
+        if (dz * invDiag > sNW) {
+          sNW = dz * invDiag;
+          dzNW = dz;
+          sqNW = dSq;
+        }
       }
       const occ =
         (horizonSin(dzE, sqE) +
@@ -349,6 +373,68 @@ const bakeMultiscaleCavityAo = (
 };
 
 const BASIN_REF_RADII = [2, 6, 12] as const;
+
+const fillBasinRow3 = (
+  heightNorm: Float32Array,
+  ao: Float32Array,
+  out: Float32Array,
+  size: number,
+  rowC: number,
+  rPlus: Int32Array,
+  rMinus: Int32Array,
+  rowPs: Int32Array,
+  rowMs: Int32Array,
+  reliefDepthM: number,
+  depthNorm: number,
+  aoSpan: number,
+): void => {
+  const rP0 = rowPs[0]!;
+  const rM0 = rowMs[0]!;
+  const rP1 = rowPs[1]!;
+  const rM1 = rowMs[1]!;
+  const rP2 = rowPs[2]!;
+  const rM2 = rowMs[2]!;
+  const s2 = size * 2;
+  for (let x = 0; x < size; x += 1) {
+    const i = rowC + x;
+    const c = heightNorm[i]!;
+    let concavity = 0;
+    const d0 =
+      ((heightNorm[rowC + rPlus[x]!]! +
+        heightNorm[rowC + rMinus[x]!]! +
+        heightNorm[rP0 + x]! +
+        heightNorm[rM0 + x]!) *
+        0.25 -
+        c) *
+      reliefDepthM;
+    if (d0 > concavity) concavity = d0;
+    const x1 = x + size;
+    const d1 =
+      ((heightNorm[rowC + rPlus[x1]!]! +
+        heightNorm[rowC + rMinus[x1]!]! +
+        heightNorm[rP1 + x]! +
+        heightNorm[rM1 + x]!) *
+        0.25 -
+        c) *
+      reliefDepthM;
+    if (d1 > concavity) concavity = d1;
+    const x2 = x + s2;
+    const d2 =
+      ((heightNorm[rowC + rPlus[x2]!]! +
+        heightNorm[rowC + rMinus[x2]!]! +
+        heightNorm[rP2 + x]! +
+        heightNorm[rM2 + x]!) *
+        0.25 -
+        c) *
+      reliefDepthM;
+    if (d2 > concavity) concavity = d2;
+    if (concavity <= 1e-5) continue;
+    const aoCavity = clampRange((1 - ao[i]!) / aoSpan, 0, 1);
+    const hBasin = clampRange(concavity / depthNorm, 0, 1);
+    const t = clampRange((hBasin * 0.65 + aoCavity * 0.35 - 0.14) / 0.66, 0, 1);
+    out[i] = t * t * (3 - 2 * t);
+  }
+};
 
 /**
  * Periodic, scale-normalized static basin potential in [0, 1] derived strictly from concavity.
@@ -375,12 +461,31 @@ const bakeBasinPotential = (
   const rowMs = new Int32Array(radCount);
   const depthNorm = Math.max(0.004, reliefDepthM * 0.25);
   const aoSpan = 1 - CAVITY_AO_FLOOR;
+  const rPlus = rTab.plus;
+  const rMinus = rTab.minus;
   for (let y = 0; y < size; y += 1) {
     const rowC = y * size;
     for (let b = 0; b < radCount; b += 1) {
       const off = b * size + y;
-      rowPs[b] = rTab.plus[off]! * size;
-      rowMs[b] = rTab.minus[off]! * size;
+      rowPs[b] = rPlus[off]! * size;
+      rowMs[b] = rMinus[off]! * size;
+    }
+    if (radCount === 3) {
+      fillBasinRow3(
+        heightNorm,
+        ao,
+        out,
+        size,
+        rowC,
+        rPlus,
+        rMinus,
+        rowPs,
+        rowMs,
+        reliefDepthM,
+        depthNorm,
+        aoSpan,
+      );
+      continue;
     }
     for (let x = 0; x < size; x += 1) {
       const c = heightNorm[rowC + x]!;
@@ -388,8 +493,8 @@ const bakeBasinPotential = (
       for (let b = 0; b < radCount; b += 1) {
         const off = b * size + x;
         const avg =
-          (heightNorm[rowC + rTab.plus[off]!]! +
-            heightNorm[rowC + rTab.minus[off]!]! +
+          (heightNorm[rowC + rPlus[off]!]! +
+            heightNorm[rowC + rMinus[off]!]! +
             heightNorm[rowPs[b]! + x]! +
             heightNorm[rowMs[b]! + x]!) *
           0.25;

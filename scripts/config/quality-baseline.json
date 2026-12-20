@@ -376,9 +376,6 @@
     "packages/engine-core/src/export/targets/gltf/mesh/binary.ts::classifyUvEncoding": {
       "cognitive": 33
     },
-    "packages/engine-core/src/export/targets/gltf/mesh/binary.ts::writeField": {
-      "cognitive": 27
-    },
     "packages/engine-core/src/export/targets/gltf/mesh/primitive.ts::buildPrimitiveAttributes": {
       "cognitive": 34
     },

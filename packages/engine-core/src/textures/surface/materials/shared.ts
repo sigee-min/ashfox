@@ -21,7 +21,18 @@ export interface MaterialContext {
 /** Neutral micro-roughness reference shared across structured material generators. */
 export const ROUGHNESS_REF = 0.9;
 
-export const wrapIdx = (value: number, mod: number): number => ((value % mod) + mod) % mod;
+export const wrapIdx = (value: number, mod: number): number => {
+  if (value >= 0) {
+    if (value < mod) return value + 0;
+    const r = value - mod;
+    return r < mod ? r : value % mod;
+  }
+  if (value >= -mod) {
+    const r = value + mod;
+    return r === mod ? 0 : r;
+  }
+  return ((value % mod) + mod) % mod;
+};
 
 export const edgeDist = (x: number): number => Math.abs(fract(x + 0.5) - 0.5);
 
@@ -149,10 +160,10 @@ export const tileValueNoise = (
   const ty = fy - y0;
   const sx = tx * tx * tx * (tx * (tx * 6 - 15) + 10);
   const sy = ty * ty * ty * (ty * (ty * 6 - 15) + 10);
-  const ix0 = wrapIdx(x0, px);
-  const ix1 = wrapIdx(x0 + 1, px);
-  const iy0 = wrapIdx(y0, py);
-  const iy1 = wrapIdx(y0 + 1, py);
+  const ix0 = x0 >= px ? 0 : x0;
+  const ix1 = ix0 + 1 >= px ? 0 : ix0 + 1;
+  const iy0 = y0 >= py ? 0 : y0;
+  const iy1 = iy0 + 1 >= py ? 0 : iy0 + 1;
   const a = hash2d(ix0, iy0, seed);
   const b = hash2d(ix1, iy0, seed);
   const c = hash2d(ix0, iy1, seed);
