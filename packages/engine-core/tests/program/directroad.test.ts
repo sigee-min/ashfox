@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import { ROAD_MARKINGS, ROAD_SURFACES } from '../../../library/sdk/spec/roadSurfaces';
 import { resolveRoadEdgeCell, selectRoadLane } from '../../src/compiler/world/roadProfile';
 import { roadTraits } from '../../src/compiler/world/roadRaster';
-import { roadSurfaceAt, surfaceIndexOf } from '../../src/compiler/world/roadSurface';
+import { collectRoadSlopeBlocks } from '../../src/compiler/world/roadSlabs';
+import {
+  resolveRoadSlopeTile,
+  roadSurfaceAt,
+  surfaceIndexOf,
+} from '../../src/compiler/world/roadSurface';
+import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
 import {
   ensureChunkColumnScratch,
   fillChunkColumnScratch,
@@ -11,256 +17,256 @@ import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { parseWorldSource } from '../../src/project/world';
 import { prepareDirectoryWorld } from '../support/directoryworld';
+import { parseGlb, readAccessor, type GlbDoc } from '../support/glb';
 import { loadStdLibsCached } from '../support/stdlibs';
 
-const CUSTOM_MOD_PATH = 'assets/module/custom_roads.ashfox';
-const CUSTOM_WORLD_PATH = 'assets/worlds/direct_road_demo.ashfox';
-
-const CUSTOM_MOD_SRC = `ashfox 1
+const MOD_PATH = 'assets/module/custom_roads.ashfox';
+const WORLD_PATH = 'assets/worlds/direct_road_demo.ashfox';
+const surf = (id: string, seed: number, ramp: string, r: number) =>
+  `export design ${id}_tex : surface_texture { size = 64px; seed = ${seed}; ramp = [${ramp}]; layers = [{ kernel = fbm; scale = 6; amount = 1; }]; roughness = { base = ${r}; from_height = 0; }; }
+  export design ${id} : surface { tiles = [${id}]; texture = ${id}_tex; material = stone; variation = none; flags = { wet = true; snow = true; }; }`;
+const MOD_SRC = `ashfox 1
 module custom_roads {
-  export design amber_tex : surface_texture {
-    size = 64px; seed = 11; ramp = [#8a5a18, #c88d2c, #f0c05a];
-    layers = [{ kernel = fbm; scale = 6; amount = 1; }];
-    roughness = { base = 0.8; from_height = 0; };
-  }
-  export design teal_tex : surface_texture {
-    size = 64px; seed = 22; ramp = [#16565c, #248a94, #5ec4cc];
-    layers = [{ kernel = fbm; scale = 6; amount = 1; }];
-    roughness = { base = 0.72; from_height = 0; };
-  }
-  export design slate_tex : surface_texture {
-    size = 64px; seed = 33; ramp = [#383f4d, #566074, #8792a6];
-    layers = [{ kernel = fbm; scale = 6; amount = 1; }];
-    roughness = { base = 0.65; from_height = 0; };
-  }
-  export design amber_lane : surface {
-    tiles = [amber_lane]; texture = amber_tex; material = stone; variation = none;
-    flags = { wet = true; snow = true; };
-  }
-  export design teal_lane : surface {
-    tiles = [teal_lane]; texture = teal_tex; material = stone; variation = none;
-    flags = { wet = true; snow = true; };
-  }
-  export design slate_edge : surface {
-    tiles = [slate_edge]; texture = slate_tex; material = stone; variation = none;
-    flags = { wet = true; snow = true; };
-  }
-  export design AmberDrive : road_profile {
-    lanes = [
-      { use = walk; width = 1m; surface = slate_edge; },
-      { use = drive; width = 4m; surface = amber_lane; },
-      { use = walk; width = 1m; surface = slate_edge; }
-    ];
-    edge = { kind = curb; height = 0.22m; surface = slate_edge; };
-    wear = 0.15;
-  }
-  export design TealDrive : road_profile {
-    lanes = [{ use = drive; width = 4m; surface = teal_lane; }];
-    edge = { kind = none; height = 0m; };
-    wear = 0;
-  }
-  export design WalkStone : road_profile {
-    lanes = [{ use = walk; width = 4m; surface = amber_lane; }];
-    edge = { kind = shoulder; height = 0m; surface = slate_edge; };
-    wear = 0;
-  }
+  ${surf('amber_lane', 11, '#8a5a18, #c88d2c, #f0c05a', 0.8)}
+  ${surf('teal_lane', 22, '#16565c, #248a94, #5ec4cc', 0.72)}
+  ${surf('slate_edge', 33, '#383f4d, #566074, #8792a6', 0.65)}
+  export design AmberDrive : road_profile { lanes = [{ use = walk; width = 1m; surface = slate_edge; }, { use = drive; width = 4m; surface = amber_lane; }, { use = walk; width = 1m; surface = slate_edge; }]; edge = { kind = curb; height = 0.22m; surface = slate_edge; }; wear = 0.15; }
+  export design TealDrive : road_profile { lanes = [{ use = drive; width = 4m; surface = teal_lane; }]; edge = { kind = none; height = 0m; }; wear = 0; }
+  export design WalkStone : road_profile { lanes = [{ use = walk; width = 4m; surface = amber_lane; }]; edge = { kind = shoulder; height = 0m; surface = slate_edge; }; wear = 0; }
 }`;
-
-const makeWorld = (body: string, extraImport = '') => `ashfox 1
-world direct_road_demo {
-  import "../module/custom_roads.ashfox" as roads;${extraImport}
+const mkWorld = (body: string, id = 'direct_road_demo', withMod = true, hills = '') => `ashfox 1
+world ${id} {
+  ${withMod ? 'import "../module/custom_roads.ashfox" as roads;' : ''}
   terrain { size = 128u; chunk_size = 64u; streaming = true; seed = 7; hydrology { rivers = 0; lakes = false; } }
   region plateau { landform = continent; at = (0, 0); radius = 120; elevation = 12; climate = temperate; blend = 0; }
+  ${hills}
   ${body}
 }`;
-
-const compileProject = (worldSrc: string, includeMod = true) => {
-  const files = new Map(
-    Array.from(loadStdLibsCached(), ([spec, source]) => {
-      const path = virtualLibraryLogicalPath(spec);
-      return [path, { path, source }] as const;
-    }),
-  );
-  if (includeMod) files.set(CUSTOM_MOD_PATH, { path: CUSTOM_MOD_PATH, source: CUSTOM_MOD_SRC });
-  files.set(CUSTOM_WORLD_PATH, { path: CUSTOM_WORLD_PATH, source: worldSrc });
-  return prepareDirectoryWorld(files, CUSTOM_WORLD_PATH, []).world;
+const stdFiles = Array.from(loadStdLibsCached(), ([s, src]) => {
+  const path = virtualLibraryLogicalPath(s);
+  return [path, { path, source: src }] as const;
+});
+const compile = (worldSrc: string, includeMod = true) => {
+  const files = new Map(stdFiles);
+  if (includeMod) files.set(MOD_PATH, { path: MOD_PATH, source: MOD_SRC });
+  files.set(WORLD_PATH, { path: WORLD_PATH, source: worldSrc });
+  return prepareDirectoryWorld(files, WORLD_PATH, []).world;
 };
 
 // 1. Built-in road/marking byte identities unchanged.
-const expectedBytes: Record<string, number> = {
-  cobble: 0,
-  dirt: 1,
-  stone: 2,
-  gravel: 3,
-  sand: 4,
-  asphalt: 5,
-  concrete: 6,
-  clay: 20,
-  asphaltLaneDashed: 7,
-  asphaltCrosswalk: 8,
-  sidewalkPaver: 9,
-  curbStone: 10,
-  stormDrainGrate: 11,
-  manholeCover: 12,
-  treeGrate: 13,
-  asphaltLaneDashedX: 14,
-  asphaltCrosswalkX: 15,
-  laneSolid: 16,
-  stopBar: 17,
-  medianCurb: 18,
-  medianPlanted: 19,
-};
-for (const [name, decl] of Object.entries({ ...ROAD_SURFACES, ...ROAD_MARKINGS })) {
-  assert.equal(decl.id, expectedBytes[name], `byte id drift on ${name}`);
-  assert.equal(roadSurfaceAt(decl.id).name, name);
-}
-for (const name of Object.keys(ROAD_SURFACES) as (keyof typeof ROAD_SURFACES)[]) {
-  assert.equal(surfaceIndexOf(name), ROAD_SURFACES[name].id);
-}
-
-// 2. Full runnable project-only example: chunk boundary, junction, same-class custom profiles, LOD.
-const demoWorld = compileProject(
-  makeWorld(`
-    road amber { from = (-32, 0); to = (32, 0); max_slope = 0.25; surface = roads.AmberDrive; }
-    road teal { from = (0, -28); to = (0, 28); max_slope = 0.25; surface = roads.TealDrive; }
-    road walker { from = (-32, 24); to = (32, 24); max_slope = 0.25; surface = roads.WalkStone; }
-    route trail_ok { from = (-32, -24); to = (32, -24); kind = trail; }
-  `),
+const bytes = Object.fromEntries(
+  (
+    'cobble:0 dirt:1 stone:2 gravel:3 sand:4 asphalt:5 concrete:6 clay:20 asphaltLaneDashed:7 ' +
+    'asphaltCrosswalk:8 sidewalkPaver:9 curbStone:10 stormDrainGrate:11 manholeCover:12 ' +
+    'treeGrate:13 asphaltLaneDashedX:14 asphaltCrosswalkX:15 laneSolid:16 stopBar:17 ' +
+    'medianCurb:18 medianPlanted:19'
+  )
+    .split(' ')
+    .map((p) => [p.split(':')[0]!, Number(p.split(':')[1])]),
 );
-const amber = demoWorld.roads.find((r) => r.name === 'amber')!;
-const teal = demoWorld.roads.find((r) => r.name === 'teal')!;
-const walker = demoWorld.roads.find((r) => r.name === 'walker')!;
-const trail = demoWorld.roads.find((r) => r.name === 'trail_ok')!;
-assert.equal(amber.width, 6);
-assert.equal(amber.surface, 'asphalt');
-assert.equal(amber.profile?.wear, 0.15);
-assert.equal(amber.profile?.edge.height, 0.22);
-assert.equal(teal.width, 4);
-assert.equal(teal.surface, amber.surface); // same geometric class, different material
-assert.equal(walker.surface, 'stone');
-assert.equal(trail.surface, 'dirt');
-assert.equal(trail.width, 3.5);
-assert.equal(trail.profile, undefined);
+for (const [n, d] of Object.entries({ ...ROAD_SURFACES, ...ROAD_MARKINGS })) {
+  assert.equal(d.id, bytes[n], n);
+  assert.equal(roadSurfaceAt(d.id).name, n);
+}
+for (const n of Object.keys(ROAD_SURFACES) as (keyof typeof ROAD_SURFACES)[])
+  assert.equal(surfaceIndexOf(n), ROAD_SURFACES[n].id);
 
-const hf = demoWorld.heightfield;
-const roadTileValues = Object.values(hf.roadTiles ?? {});
-assert.ok(roadTileValues.some((t) => t.tile === 'amber_lane'));
-assert.ok(roadTileValues.some((t) => t.tile === 'teal_lane'));
-assert.ok(roadTileValues.some((t) => t.tile === 'slate_edge' && t.verge === 'curb'));
-assert.ok(roadTileValues.some((t) => t.tile === 'slate_edge' && t.verge === 'none'));
-assert.ok(Object.values(demoWorld.curbProfile.cells).includes(0.22));
-const cellAt = (wx: number, wz: number) =>
+// 2. Runnable project example: flat + sloped roads, chunk boundary, junction, same-class profiles, LOD.
+const HILLS =
+  'region east_hill { landform = ridged_spire; at = (28, 0); radius = 16; elevation = 48; climate = temperate; blend = 6; }\n' +
+  'region north_hill { landform = ridged_spire; at = (0, -28); radius = 16; elevation = 48; climate = temperate; blend = 6; }';
+const demo = compile(
+  mkWorld(
+    'road amber { from = (-32, 0); to = (28, 0); max_slope = 0.65; surface = roads.AmberDrive; }\n' +
+      'road teal { from = (0, -28); to = (0, 28); max_slope = 0.65; surface = roads.TealDrive; }\n' +
+      'road walker { from = (-32, 24); to = (32, 24); max_slope = 0.25; surface = roads.WalkStone; }\n' +
+      'route trail_ok { from = (-32, -24); to = (32, -24); kind = trail; }',
+    'direct_road_demo',
+    true,
+    HILLS,
+  ),
+);
+const road = (n: string) => demo.roads.find((r) => r.name === n)!;
+const [amber, teal, walker, trail] = ['amber', 'teal', 'walker', 'trail_ok'].map(road);
+assert.deepEqual(
+  [amber!.width, amber!.surface, amber!.profile?.wear, amber!.profile?.edge.height],
+  [6, 'asphalt', 0.15, 0.22],
+);
+assert.deepEqual(
+  [teal!.width, teal!.surface, walker!.surface, trail!.surface, trail!.width, trail!.profile],
+  [4, 'asphalt', 'stone', 'dirt', 3.5, undefined],
+);
+
+const hf = demo.heightfield;
+const tileAt = (wx: number, wz: number) =>
   hf.roadTiles?.[
     Math.round((wz + hf.size * 0.5) / hf.cellSize) * hf.gridSize +
       Math.round((wx + hf.size * 0.5) / hf.cellSize)
-  ];
-assert.equal(cellAt(-20, 0)?.tile, 'amber_lane');
-assert.equal(cellAt(20, 0)?.tile, 'amber_lane');
-assert.equal(cellAt(0, -18)?.tile, 'teal_lane');
-assert.equal(cellAt(0, 18)?.tile, 'teal_lane');
-assert.ok(['amber_lane', 'teal_lane'].includes(cellAt(0, 0)?.tile ?? ''));
-
-// Verify actual tile indices across x=0 chunk boundary at LOD0 and LOD1.
-const tbl = sourceTable(demoWorld);
-const amberIdx = tbl.index('amber_lane');
-const slateIdx = tbl.index('slate_edge');
-const tealIdx = tbl.index('teal_lane');
-assert.equal(new Set([amberIdx, slateIdx, tealIdx]).size, 3);
+  ]?.tile;
+const vals = Object.values(hf.roadTiles ?? {});
+assert.ok(vals.some((t) => t.tile === 'slate_edge' && t.verge === 'curb'));
+assert.ok(vals.some((t) => t.tile === 'slate_edge' && t.verge === 'none'));
+assert.ok(Object.values(demo.curbProfile.cells).includes(0.22));
+for (const [r, want] of [
+  [amber!, 'amber_lane'],
+  [teal!, 'teal_lane'],
+] as const) {
+  for (const f of [0.2, 0.8]) {
+    const [wx, , wz] = r.points[Math.floor(r.points.length * f)]!;
+    assert.equal(tileAt(wx, wz), want);
+  }
+}
+assert.ok(['amber_lane', 'slate_edge', 'teal_lane'].includes(tileAt(0, 0) ?? ''));
+const tbl = sourceTable(demo);
+const [aIdx, sIdx, tIdx] = ['amber_lane', 'slate_edge', 'teal_lane'].map((t) => tbl.index(t));
+assert.equal(new Set([aIdx, sIdx, tIdx]).size, 3);
 for (const [step, n] of [
   [1, 64],
   [2, 32],
 ] as const) {
-  for (const originX of [-64, 0]) {
-    const scratch = ensureChunkColumnScratch(null, n * n);
-    fillChunkColumnScratch(demoWorld, originX, -32, step, n, scratch);
-    assert.ok(
-      scratch.tiles.includes(amberIdx),
-      `missing amber_lane at originX=${originX} step=${step}`,
-    );
-    assert.ok(
-      scratch.tiles.includes(tealIdx),
-      `missing teal_lane at originX=${originX} step=${step}`,
-    );
+  for (const ox of [-64, 0]) {
+    const sc = ensureChunkColumnScratch(null, n * n);
+    fillChunkColumnScratch(demo, ox, -32, step, n, sc);
+    assert.ok(sc.tiles.includes(aIdx!) && sc.tiles.includes(tIdx!), `LOD ${step} x=${ox}`);
   }
 }
 
-// 3. Direct vs settlement helper equivalence on lane & edge selection.
-assert.equal(selectRoadLane(amber.profile!, -2.5, 6).surface, 'slate_edge');
-assert.equal(selectRoadLane(amber.profile!, 0, 6).surface, 'amber_lane');
-assert.equal(selectRoadLane(amber.profile!, 2.5, 6).surface, 'slate_edge');
-assert.equal(resolveRoadEdgeCell(amber.profile!.edge, 6.2, 64)?.verge, 'drain');
-assert.equal(resolveRoadEdgeCell(amber.profile!.edge, 1, 64)?.tile, 'slate_edge');
-assert.equal(resolveRoadEdgeCell(teal.profile!.edge, 1, 64), null);
+// 3. Sloped slab/stair tiles, masonry retaining curbs, and decoded GLB slope vertex layers.
+const civil = demo.civilBlocks ?? [];
+for (const [owner, tile] of [
+  ['road:amber', 'amber_lane'],
+  ['road:teal', 'teal_lane'],
+] as const) {
+  const slabs = civil.filter(
+    (b) => b.ownerId === owner && b.kind === 'road_slope' && b.shape === 'slab',
+  );
+  const stairs = civil.filter(
+    (b) =>
+      b.ownerId === owner && b.kind === 'staircase' && b.shape === 'stair' && b.half !== undefined,
+  );
+  assert.ok(slabs.length > 0 && stairs.length > 0, owner);
+  assert.ok(
+    slabs.some((b) => b.tile === tile),
+    `${owner} slab`,
+  );
+  assert.ok(
+    stairs.some((b) => b.tile === tile),
+    `${owner} stair`,
+  );
+}
+const curbs = civil.filter(
+  (b) => b.kind === 'retaining_wall' && (b.ownerId === 'road:amber' || b.ownerId === 'road:teal'),
+);
+assert.ok(curbs.length > 0 && curbs.every((b) => b.tile === hf.roadBindings.masonry));
+for (const [cx, cz, want] of [
+  [1, 1, 'amber_lane'],
+  [0, 0, 'teal_lane'],
+] as const) {
+  const art = buildWorldChunkArtifact(demo, cx, cz);
+  const { doc, bin } = parseGlb<
+    GlbDoc & { meshes: { primitives: { attributes: Record<string, number> }[] }[] }
+  >(art.glbBytes);
+  const attr = doc.meshes[0]!.primitives[0]!.attributes;
+  const [pos, uv1] = [
+    readAccessor(doc, bin, attr.POSITION!),
+    readAccessor(doc, bin, attr.TEXCOORD_1!),
+  ];
+  const layers = new Set<string>();
+  for (let i = 0; i < uv1.length / 2; i += 1)
+    if (Math.abs(pos[i * 3 + 1]! - Math.round(pos[i * 3 + 1]!)) > 0.1)
+      layers.add(art.surfaceIds[Math.round(uv1[i * 2 + 1]! * 255)] ?? '');
+  assert.ok(layers.has(want), `GLB (${cx},${cz}) missing ${want}`);
+}
 
-// 4. Bare built-ins, omitted default, and no cross-world leakage.
-const builtinWorld = compileProject(
-  `ashfox 1
-world builtin_only {
-  terrain { size = 128u; chunk_size = 64u; seed = 7; hydrology { rivers = 0; lakes = false; } }
-  region plateau { landform = continent; at = (0, 0); radius = 120; elevation = 12; climate = temperate; blend = 0; }
-  road dflt { from = (-20, 0); to = (20, 0); }
-  road dirt_rd { from = (-20, 16); to = (20, 16); surface = dirt; }
-}`,
+// 4. Stale-code mismatch control falls back to class-based resolveRoadSlopeTile.
+const staleTiles = Object.fromEntries(
+  Object.entries(hf.roadTiles ?? {}).map(([k, v]) => [k, { ...v, code: v.code ^ 1 }]),
+);
+const stale: (typeof civil)[number][] = [];
+collectRoadSlopeBlocks(
+  { ...hf, settlements: [], bridges: [], roads: demo.roads, roadTiles: staleTiles },
+  () => new Set(),
+  [],
+  [],
+  stale,
+);
+const staleSlopes = stale.filter(
+  (b) =>
+    (b.kind === 'road_slope' || b.kind === 'staircase') &&
+    (b.ownerId === 'road:amber' || b.ownerId === 'road:teal'),
+);
+assert.ok(
+  staleSlopes.length > 0 &&
+    staleSlopes.every((b) => b.tile !== 'amber_lane' && b.tile !== 'teal_lane'),
+);
+assert.ok(
+  staleSlopes.some(
+    (b) => b.tile === resolveRoadSlopeTile(hf.roadBindings, ROAD_SURFACES.asphalt.id, 1),
+  ),
+);
+
+// 5. Settlement helper equivalence, built-in/default slope control, and no cross-world leakage.
+assert.deepEqual(
+  [-2.5, 0, 2.5].map((x) => selectRoadLane(amber!.profile!, x, 6).surface),
+  ['slate_edge', 'amber_lane', 'slate_edge'],
+);
+assert.deepEqual(
+  [
+    resolveRoadEdgeCell(amber!.profile!.edge, 6.2, 64)?.verge,
+    resolveRoadEdgeCell(amber!.profile!.edge, 1, 64)?.tile,
+    resolveRoadEdgeCell(teal!.profile!.edge, 1, 64),
+  ],
+  ['drain', 'slate_edge', null],
+);
+const builtin = compile(
+  mkWorld(
+    'road dflt { from = (-20, 0); to = (28, 0); max_slope = 0.65; } road dirt_rd { from = (-20, 16); to = (20, 16); surface = dirt; }',
+    'builtin_only',
+    false,
+    HILLS,
+  ),
   false,
 );
-assert.equal(builtinWorld.roads.find((r) => r.name === 'dflt')!.surface, 'cobble');
-assert.equal(builtinWorld.roads.find((r) => r.name === 'dflt')!.width, 5);
-assert.equal(Object.keys(builtinWorld.heightfield.roadTiles ?? {}).length, 0);
-assert.ok(!builtinWorld.surfaces.some((s) => s.id === 'amber_lane' || s.id === 'teal_lane'));
+assert.deepEqual(
+  [
+    builtin.roads.find((r) => r.name === 'dflt')!.surface,
+    builtin.roads.find((r) => r.name === 'dflt')!.width,
+  ],
+  ['cobble', 5],
+);
+assert.ok(
+  Object.keys(builtin.heightfield.roadTiles ?? {}).length === 0 &&
+    !builtin.surfaces.some((s) => s.id === 'amber_lane' || s.id === 'teal_lane'),
+);
+assert.ok(
+  (builtin.civilBlocks ?? []).some(
+    (b) =>
+      b.ownerId === 'road:dflt' &&
+      (b.kind === 'road_slope' || b.kind === 'staircase') &&
+      b.tile === builtin.heightfield.roadBindings.cobble,
+  ),
+);
 
-// 5. Table-driven error rejections (parse + resolve + width + route).
+// 6. Table-driven error rejections + unresolved ref guard.
+const rd = (s: string, opts = '', kw = 'road') =>
+  `${kw} r { from = (-10, 0); to = (10, 0); ${opts}surface = ${s}; }`;
 const badCases: readonly (readonly [string, string, RegExp])[] = [
   [
     'missing alias',
-    'road ok { from = (-10, 10); to = (10, 10); surface = roads.AmberDrive; } road r { from = (-10, 0); to = (10, 0); surface = ghost.AmberDrive; }',
+    `road ok { from = (-10, 10); to = (10, 10); surface = roads.AmberDrive; } ${rd('ghost.AmberDrive')}`,
     /Unknown road_profile/i,
   ],
-  [
-    'missing id',
-    'road r { from = (-10, 0); to = (10, 0); surface = roads.Missing; }',
-    /Unknown road_profile/i,
-  ],
-  [
-    'wrong kind',
-    'road r { from = (-10, 0); to = (10, 0); surface = roads.amber_lane; }',
-    /Unknown road_profile/i,
-  ],
-  [
-    'triple path',
-    'road r { from = (-10, 0); to = (10, 0); surface = roads.a.b; }',
-    /qualified road_profile/i,
-  ],
-  [
-    'unqualified custom',
-    'road r { from = (-10, 0); to = (10, 0); surface = AmberDrive; }',
-    /road surface/i,
-  ],
-  [
-    'quoted ref',
-    'road r { from = (-10, 0); to = (10, 0); surface = "roads.AmberDrive"; }',
-    /road surface/i,
-  ],
-  [
-    'conflicting width',
-    'road r { from = (-10, 0); to = (10, 0); width = 9; surface = roads.AmberDrive; }',
-    /width matching roads\.AmberDrive \(6m\)/i,
-  ],
-  [
-    'route profile',
-    'route r { from = (-10, 0); to = (10, 0); surface = roads.AmberDrive; }',
-    /road surface/i,
-  ],
+  ['missing id', rd('roads.Missing'), /Unknown road_profile/i],
+  ['wrong kind', rd('roads.amber_lane'), /Unknown road_profile/i],
+  ['triple path', rd('roads.a.b'), /qualified road_profile/i],
+  ['unqualified', rd('AmberDrive'), /road surface/i],
+  ['quoted ref', rd('"roads.AmberDrive"'), /road surface/i],
+  ['bad width', rd('roads.AmberDrive', 'width = 9; '), /width matching roads\.AmberDrive \(6m\)/i],
+  ['route ref', rd('roads.AmberDrive', '', 'route'), /road surface/i],
 ];
-for (const [label, decl, pattern] of badCases) {
-  assert.throws(() => compileProject(makeWorld(decl)), pattern, label);
-}
-
-// 6. Unresolved reference rejected before rasterization.
-const unresolvedUnit = parseWorldSource(
-  makeWorld('road r { from = (-10, 0); to = (10, 0); surface = roads.AmberDrive; }'),
-  CUSTOM_WORLD_PATH,
-);
+for (const [label, decl, re] of badCases) assert.throws(() => compile(mkWorld(decl)), re, label);
+const raw = parseWorldSource(mkWorld(rd('roads.AmberDrive')), WORLD_PATH);
 assert.throws(
-  () => roadTraits({ item: unresolvedUnit.roads[0]!, theme: undefined }),
+  () => roadTraits({ item: raw.roads[0]!, theme: undefined }),
   /Unresolved road_profile reference/,
 );

@@ -8,11 +8,13 @@ import type {
   WorldCompiledCave,
   WorldCompiledRoad,
   WorldCompiledSettlement,
+  WorldHeightfield,
   WorldZ3BlockColumn,
   WorldZ3TileRole,
   WorldZ3VoxelBlock,
   WorldZ3VoxelStep,
 } from './contract';
+import type { RegisteredTile } from './contractWorldEnv';
 import { growPlacementBox } from './siteGeometry';
 import { radiusBounds, WorldBoundsIndex } from './spatialBins';
 import { isPointInPlacement, placementBounds } from './footprint';
@@ -27,6 +29,7 @@ export interface RoadSlabsInput {
   readonly heights: Float32Array;
   readonly roadMask: Float32Array;
   readonly roadSurface: Uint8Array;
+  readonly roadTiles?: WorldHeightfield['roadTiles'];
   readonly roadBindings: import('./biomeProfiles').RoadBindings;
   readonly riverMask: Float32Array;
   readonly waterLevel: Float32Array;
@@ -163,11 +166,16 @@ const tryAddRoadCol = (
   const gIdx = nearestGridIdx(input, wx, wz);
   const maskVal = input.roadMask[gIdx]!;
   if (maskVal < 0.52 || isWetOrPortal(input, gIdx, wx, wz) || obstacles.blocked(wx, wz)) return;
+  const code = input.roadSurface[gIdx]!;
+  const strip = input.roadTiles?.[gIdx];
   roadCols.set(key, {
     ix,
     iz,
     colY: sampleColY(input, wx, wz),
-    tile: resolveRoadSlopeTile(input.roadBindings, input.roadSurface[gIdx]!, maskVal),
+    tile:
+      strip && strip.code === code
+        ? (strip.tile as RegisteredTile)
+        : resolveRoadSlopeTile(input.roadBindings, code, maskVal),
     ownerId,
   });
 };

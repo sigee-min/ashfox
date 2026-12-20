@@ -8,19 +8,12 @@ import { WORLD_ROAD_MAX_WIDTH } from '../../project/world/limits';
 import { failWorld } from '../../project/world/parseSpec';
 import { SourceFailureError, sourceLocation } from '../../project/source/failure';
 import { surfaceTile, type RoadBindings } from './biomeProfiles';
-import type {
-  WorldRoadEdge,
-  WorldRoadEdgeKind,
-  WorldRoadLane,
-  WorldRoadLaneUse,
-  WorldRoadProfile,
-} from './contract';
+import type { WorldRoadEdge, WorldRoadLane, WorldRoadLaneUse, WorldRoadProfile } from './contract';
 import { ROAD_SURFACES, roadSurfaceAt, URBAN_ROAD_SURFACE_CODES } from './roadSurface';
 
-export type RoadLaneUse = WorldRoadLaneUse;
-export type RoadEdgeKind = WorldRoadEdgeKind;
-export type ResolvedRoadLane = WorldRoadLane;
-export type ResolvedRoadEdge = WorldRoadEdge;
+type RoadLaneUse = WorldRoadLaneUse;
+type ResolvedRoadLane = WorldRoadLane;
+type ResolvedRoadEdge = WorldRoadEdge;
 export type ResolvedRoadProfile = WorldRoadProfile;
 
 export interface RoadTileOverride {

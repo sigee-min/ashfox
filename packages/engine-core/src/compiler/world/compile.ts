@@ -190,6 +190,7 @@ const compileLayoutFeatures = (
     baseHeights: pass.baseHeights,
     roadMask: pass.roadMask,
     roadSurface: pass.roadSurface,
+    roadTiles: pass.env.roadTiles,
     roadBindings: pass.env.roadBindings,
     biomes: bio.biomes,
     biomeProfiles: bio.biomeProfiles,
