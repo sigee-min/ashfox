@@ -252,6 +252,9 @@ export function setSharedPomProjScale(projScalePx: number): void {
   sharedPomProjScale.value = projScalePx;
 }
 
+const DEFAULT_TERRAIN_POM_FADE_START_M = 16;
+const DEFAULT_TERRAIN_POM_FADE_END_M = 32;
+
 export function pomUniforms(settings: {
   waterTuning: WaterTuningSpec;
   sunElevation: { value: number };
@@ -265,13 +268,17 @@ export function pomUniforms(settings: {
     uAshfoxPomFadeStart: {
       get value() {
         const waterTuning: WaterTuningSpec = settings.waterTuning;
-        return waterTuning.pomFadeStartM;
+        return waterTuning.pomFadeStartM === WORLD_WATER_TUNING.pomFadeStartM
+          ? DEFAULT_TERRAIN_POM_FADE_START_M
+          : waterTuning.pomFadeStartM;
       },
     },
     uAshfoxPomFadeEnd: {
       get value() {
         const waterTuning: WaterTuningSpec = settings.waterTuning;
-        return waterTuning.pomFadeEndM;
+        return waterTuning.pomFadeEndM === WORLD_WATER_TUNING.pomFadeEndM
+          ? DEFAULT_TERRAIN_POM_FADE_END_M
+          : waterTuning.pomFadeEndM;
       },
     },
     uAshfoxPomProjScale: sharedPomProjScale,

@@ -145,9 +145,7 @@ vec4 ashfoxTerrainOrmh(vec2 uv, float layer, vec2 gradX, vec2 gradY, bool varied
 #ifdef ASHFOX_ATLAS_COUNT
   return ashfoxAtlasSample(roughnessMap, uv, layer, gradX, gradY);
 #else
-  return varied
-    ? textureGrad(uAshfoxTerrainOrmhArr, vec3(uv, layer), gradX, gradY)
-    : texture(uAshfoxTerrainOrmhArr, vec3(uv, layer));
+  return textureGrad(uAshfoxTerrainOrmhArr, vec3(uv, layer), gradX, gradY);
 #endif
 }
 
@@ -356,7 +354,7 @@ if (ashfoxVarMask != 0u) {
 #endif
 float ashfoxF0 = ashfoxVaries && ashfoxClassOptics.x >= 0.0 ? ashfoxClassOptics.x : 0.04;
 float ashfoxNormAlpha = 0.0;
-float ashfoxSunTransmission = 1.0;
+ashfoxSunTransmission = 1.0;
 float ashfoxPomActiveFade = 0.0;
 float ashfoxPomDepthM = 0.0;
 float ashfoxPomRayOffsetM = 0.0;
@@ -367,39 +365,46 @@ vec2 ashfoxTileSize = vec2(textureSize(roughnessMap,0)) * uAshfoxRects[ashfoxLay
 vec2 ashfoxLocal = fract(vAshfoxTerrainUv);
 vec2 ashfoxEdge = min(ashfoxLocal - vAshfoxBounds.xy,vAshfoxBounds.zw - ashfoxLocal) * ashfoxTileSize;
 float ashfoxLayerDepth = ashfoxArrLayer < 0.0 ? 0.0 : uAshfoxAtlasDepth;
-float ashfoxPomFade = ashfoxPomDistanceFade(ashfoxDist, uAshfoxPomFadeStart, uAshfoxPomFadeEnd) * ashfoxPomDispFade(ashfoxDist, ashfoxLayerDepth, uAshfoxPomProjScale, isOrthographic ? 1 : 0);
-ashfoxPomFade *= smoothstep(1.0,2.0,min(ashfoxEdge.x,ashfoxEdge.y));
+float ashfoxPomBaseFade = ashfoxPomDistanceFade(ashfoxDist, uAshfoxPomFadeStart, uAshfoxPomFadeEnd) * ashfoxPomDispFade(ashfoxDist, ashfoxLayerDepth, uAshfoxPomProjScale, isOrthographic ? 1 : 0);
+float ashfoxPomFade = ashfoxPomBaseFade * smoothstep(1.0,2.0,min(ashfoxEdge.x,ashfoxEdge.y));
 #else
 float ashfoxTileSize = float(textureSize(uAshfoxTerrainBaseArr, 0).x);
 float ashfoxLayerDepth = uAshfoxPomDepth[ashfoxLayerIdx / 4][ashfoxLayerIdx % 4];
-float ashfoxPomFade = ashfoxPomDistanceFade(ashfoxDist, uAshfoxPomFadeStart, uAshfoxPomFadeEnd) * ashfoxPomDispFade(ashfoxDist, ashfoxLayerDepth, uAshfoxPomProjScale, isOrthographic ? 1 : 0);
-ashfoxPomFade *= ashfoxPomEdgeFade(vAshfoxWorldPos, ashfoxWorldNormal, ashfoxTileSize);
+float ashfoxPomBaseFade = ashfoxPomDistanceFade(ashfoxDist, uAshfoxPomFadeStart, uAshfoxPomFadeEnd) * ashfoxPomDispFade(ashfoxDist, ashfoxLayerDepth, uAshfoxPomProjScale, isOrthographic ? 1 : 0);
+float ashfoxPomFade = ashfoxPomBaseFade * ashfoxPomEdgeFade(vAshfoxWorldPos, ashfoxWorldNormal, ashfoxTileSize);
 #endif
 ashfoxPomActiveFade = ashfoxPomFade;
 ashfoxPomDepthM = ashfoxLayerDepth;
 float ashfoxPomScale = ashfoxPomDepth(ashfoxLayerDepth, ashfoxRotTView.z) * ashfoxPomFade;
-if (ashfoxPomScale > 0.0) {
-  vec3 hit = ashfoxRefinedTerrainPomUv(ashfoxDomUv, ashfoxDomDx, ashfoxDomDy, ashfoxRotTView, ashfoxArrLayer, ashfoxPomScale, ashfoxVaries, ashfoxTileBounds(ashfoxDomUv));
+if (ashfoxPomScale > 0.0 || ashfoxPomBaseFade > 0.02) {
+  vec3 hit = ashfoxPomScale > 0.0
+    ? ashfoxRefinedTerrainPomUv(ashfoxDomUv, ashfoxDomDx, ashfoxDomDy, ashfoxRotTView, ashfoxArrLayer, ashfoxPomScale, ashfoxVaries, ashfoxTileBounds(ashfoxDomUv))
+    : vec3(ashfoxDomUv, 1.0 - ashfoxFastPomFetch(fract(ashfoxDomUv), int(ashfoxArrLayer), ivec2(max(ashfoxTileSize, 1.0))));
   ashfoxSampleUv = hit.xy;
-  ashfoxPomRayOffsetM = ashfoxPomDepthOffsetM(hit.z, ashfoxPomScale, ashfoxRotTView.z);
+  ashfoxPomRayOffsetM = ashfoxPomScale > 0.0 ? ashfoxPomDepthOffsetM(hit.z, ashfoxPomScale, ashfoxRotTView.z) : 0.0;
   #if ASHFOX_POM_SHADOW_STEPS > 0 && NUM_DIR_LIGHTS > 0
-    if (hit.z > 0.015) {
+    if (hit.z > 0.004) {
       vec3 sun = directionalLights[0].direction;
       float sunNdot = dot(sun, normalize(vNormal));
       if (sunNdot > 0.02) {
         vec3 tangentSun = vec3(dot(sun, vAshfoxViewT), dot(sun, vAshfoxViewB), sunNdot);
         vec3 rotSun = vec3(ashfoxLinMul(ashfoxDomLin, tangentSun.xy), tangentSun.z);
-        float ashfoxShadowFade = ashfoxPomFade * ashfoxPomGrazingShadowFade(ashfoxRotTView.z, rotSun.z);
-        if (ashfoxShadowFade > 0.05) {
-          float ashfoxBaseTrans = ashfoxPomSun(hit, ashfoxDomUv, rotSun, ashfoxArrLayer, ashfoxPomScale, ashfoxShadowFade, ashfoxTileBounds(ashfoxDomUv));
-          float ashfoxDeepTrans = ashfoxPomDeepShadow(ashfoxBaseTrans, hit.z, rotSun.z, ashfoxShadowFade);
-          float ashfoxContactTrans = ashfoxPomContactShadow(1.0 - ashfoxBaseTrans, hit.z, rotSun.z, ashfoxPomScale * 0.5, ashfoxShadowFade);
-          ashfoxSunTransmission = min(ashfoxDeepTrans, ashfoxContactTrans);
+#ifdef ASHFOX_ATLAS_COUNT
+        float ashfoxShadowBase = ashfoxPomFade;
+#else
+        float ashfoxShadowBase = ashfoxPomBaseFade;
+#endif
+        float ashfoxShadowFade = ashfoxShadowBase * ashfoxPomGrazingShadowFade(ashfoxRotTView.z, rotSun.z);
+        if (ashfoxShadowFade > 0.02) {
+          float ashfoxShadowDepth = max(ashfoxPomScale, ashfoxPomDepth(ashfoxLayerDepth, ashfoxRotTView.z) * ashfoxShadowBase);
+          float ashfoxBaseTrans = ashfoxPomSun(hit, ashfoxDomUv, rotSun, ashfoxArrLayer, ashfoxShadowDepth, ashfoxShadowFade, ashfoxTileBounds(ashfoxDomUv));
+          float ashfoxContactTrans = ashfoxPomContactShadow(1.0 - ashfoxBaseTrans, hit.z, rotSun.z, ashfoxShadowDepth * 0.5, ashfoxShadowFade);
+          ashfoxSunTransmission = min(ashfoxBaseTrans, ashfoxContactTrans);
         }
       }
     }
   #endif
-  if (ashfoxVaries) {
+  if (ashfoxVaries && ashfoxPomScale > 0.0) {
     vec2 ashfoxFacePomOffset = ashfoxLinMulT(ashfoxDomLin, hit.xy - ashfoxDomUv);
     ashfoxTapUv0 += ashfoxLinMul(ashfoxTapLin0, ashfoxFacePomOffset);
     ashfoxTapUv1 += ashfoxLinMul(ashfoxTapLin1, ashfoxFacePomOffset);
@@ -457,7 +462,7 @@ float ashfoxMicroRough = ashfoxSurfaceDetail.z;
   }
 #else
   if (!ashfoxVaries) {
-    sampledDiffuseColor = texture(uAshfoxTerrainBaseArr, vec3(ashfoxSampleUv, ashfoxArrLayer));
+    sampledDiffuseColor = textureGrad(uAshfoxTerrainBaseArr, vec3(ashfoxSampleUv, ashfoxArrLayer), ashfoxUvDx, ashfoxUvDy);
   } else {
     if (ashfoxHexW.x > 0.0005) sampledDiffuseColor += ashfoxHexW.x * textureGrad(uAshfoxTerrainBaseArr, vec3(ashfoxTapUv0, ashfoxArrLayer), ashfoxTapDx0, ashfoxTapDy0);
     if (ashfoxHexW.y > 0.0005) sampledDiffuseColor += ashfoxHexW.y * textureGrad(uAshfoxTerrainBaseArr, vec3(ashfoxTapUv1, ashfoxArrLayer), ashfoxTapDx1, ashfoxTapDy1);
@@ -506,7 +511,7 @@ if (!ashfoxVaries) {
     ashfoxNormAlpha = ashfoxNormSample.a;
     vec3 mapN = ashfoxDecodeTerrainNormal(ashfoxNormSample.xyz, normalScale);
 #else
-    vec4 ashfoxNormSample = texture(uAshfoxTerrainNormArr, vec3(ashfoxSampleUv, ashfoxArrLayer));
+    vec4 ashfoxNormSample = textureGrad(uAshfoxTerrainNormArr, vec3(ashfoxSampleUv, ashfoxArrLayer), ashfoxUvDx, ashfoxUvDy);
     ashfoxNormAlpha = ashfoxNormSample.a;
     vec3 mapN = ashfoxDecodeTerrainNormal(ashfoxNormSample.xyz, normalScale);
     #endif
@@ -575,16 +580,20 @@ if (!ashfoxVaries) {
 #if ASHFOX_POM_STEPS > 0
 if (!ashfoxFarTier && uAshfoxHasOrmhArr > 0.5 && ashfoxPomRayOffsetM > 0.0005 && ashfoxPomActiveFade > 0.05 && ashfoxPomDepthM > 0.0005) {
   vec2 ashfoxTileSz = vec2(ashfoxTileSize);
-  if (max(length(ashfoxUvDx), length(ashfoxUvDy)) * max(ashfoxTileSz.x, ashfoxTileSz.y) < 1.0) {
+  if (max(length(ashfoxUvDx), length(ashfoxUvDy)) * max(ashfoxTileSz.x, ashfoxTileSz.y) < 0.75) {
     vec2 ashfoxTexelUv = vec2(1.0) / max(ashfoxTileSz, vec2(1.0));
     vec2 ashfoxLocalHit = fract(ashfoxSampleUv);
+    vec2 ashfoxMinUv = ashfoxTexelUv * 0.5;
+    vec2 ashfoxMaxUv = vec2(1.0) - ashfoxMinUv;
     ivec2 ashfoxHSize = ivec2(max(ashfoxTileSz, vec2(1.0)));
     int ashfoxHLayer = int(ashfoxArrLayer);
-    float ashfoxHC = ashfoxOrmh.a;
-    float ashfoxHR = ashfoxFastPomFetch(ashfoxLocalHit + vec2(ashfoxTexelUv.x, 0.0), ashfoxHLayer, ashfoxHSize);
-    float ashfoxHU = ashfoxFastPomFetch(ashfoxLocalHit + vec2(0.0, ashfoxTexelUv.y), ashfoxHLayer, ashfoxHSize);
-    vec2 ashfoxHGrad = ashfoxPomHeightGradient(ashfoxHC, ashfoxHR, ashfoxHC, ashfoxHU, max(ashfoxTexelUv.x, ashfoxTexelUv.y) * 0.5, ashfoxPomDepthM, ashfoxPomActiveFade);
-    normal = normalize(normal + normalize(vAshfoxViewT) * (ashfoxHGrad.x * 0.35) + normalize(vAshfoxViewB) * (ashfoxHGrad.y * 0.35));
+    float ashfoxHL = ashfoxFastPomFetch(clamp(ashfoxLocalHit - vec2(ashfoxTexelUv.x, 0.0), ashfoxMinUv, ashfoxMaxUv), ashfoxHLayer, ashfoxHSize);
+    float ashfoxHR = ashfoxFastPomFetch(clamp(ashfoxLocalHit + vec2(ashfoxTexelUv.x, 0.0), ashfoxMinUv, ashfoxMaxUv), ashfoxHLayer, ashfoxHSize);
+    float ashfoxHD = ashfoxFastPomFetch(clamp(ashfoxLocalHit - vec2(0.0, ashfoxTexelUv.y), ashfoxMinUv, ashfoxMaxUv), ashfoxHLayer, ashfoxHSize);
+    float ashfoxHU = ashfoxFastPomFetch(clamp(ashfoxLocalHit + vec2(0.0, ashfoxTexelUv.y), ashfoxMinUv, ashfoxMaxUv), ashfoxHLayer, ashfoxHSize);
+    vec2 ashfoxHGrad = ashfoxPomHeightGradient(ashfoxHL, ashfoxHR, ashfoxHD, ashfoxHU, max(ashfoxTexelUv.x, ashfoxTexelUv.y), ashfoxPomDepthM, ashfoxPomActiveFade);
+    if (ashfoxVaries) ashfoxHGrad = ashfoxLinMulT(ashfoxDomLin, ashfoxHGrad);
+    normal = normalize(normal + normalize(vAshfoxViewT) * (ashfoxHGrad.x * 0.45) + normalize(vAshfoxViewB) * (ashfoxHGrad.y * 0.45));
   }
 }
 #endif
@@ -595,20 +604,23 @@ if (ashfoxBevel.z > 0.0) normal = normalize(normal + ASHFOX_BEVEL_STRENGTH * ash
 
 // @section arr_direct_pars
 #include <lights_physical_pars_fragment>
-// Forward declaration for atlas-array builds where terrainPom follows lights_physical_pars_fragment.
-float ashfoxPomDirectCrevice(float ao, float nDotL);
 #if defined(ASHFOX_SURFACE_CLEARCOAT) && ASHFOX_SURFACE_CLEARCOAT
 vec2 ashfoxCoat;
 vec3 ashfoxCoatDirect = vec3(0.0);
 #endif
 float ashfoxDirectAo = 1.0;
+float ashfoxSunTransmission = 1.0;
 
-// Keep r185 base lighting intact. Apply angle-aware direct crevice once per direct light.
+// Keep r185 base lighting intact. Apply directional POM height self-shadowing to primary sun only.
 void ashfoxTerrainDirect(const in IncidentLight incident, const in vec3 position,
     const in vec3 n, const in vec3 v, const in vec3 coatNormal,
     const in PhysicalMaterial surface, inout ReflectedLight reflected) {
   IncidentLight lit = incident;
-  lit.color *= ashfoxPomDirectCrevice(ashfoxDirectAo, dot(n, lit.direction));
+#if NUM_DIR_LIGHTS > 0
+  if (dot(lit.direction, directionalLights[0].direction) > 0.999) {
+    lit.color *= ashfoxSunTransmission;
+  }
+#endif
   RE_Direct_Physical(lit, position, n, v, coatNormal, surface, reflected);
 #if defined(ASHFOX_SURFACE_CLEARCOAT) && ASHFOX_SURFACE_CLEARCOAT
   if (ashfoxCoat.x > 0.0) {
@@ -643,30 +655,15 @@ if (ashfoxVaries) {
   material.specularF90 = 1.0;
   material.specularColorBlended = mix(material.specularColor, diffuseColor.rgb, metalnessFactor);
 }
-#ifdef ASHFOX_HAS_AERIAL_WETNESS
-if ((ashfoxSurfaceFlags & 64u) != 0u && uAshfoxSurfaceWetness > 0.0) {
-  float ashfoxBasinPot = ashfoxPomBasinPotential(ashfoxNormAlpha, ashfoxSurfaceFlags);
-  float ashfoxSurfPorosity = ashfoxSurfacePorosity(ashfoxSurfaceFlags, (1.0 - metalnessFactor) * clamp(roughnessFactor, 0.15, 1.0));
-  float ashfoxSurfAffinity = ashfoxSurfacePuddleAffinity(ashfoxSurfaceFlags, 0.0);
-  float ashfoxPooled = ashfoxPooledPuddleCoverage(ashfoxBasinPot, ashfoxSurfAffinity, ashfoxSurfPorosity, uAshfoxSurfaceWetness, uAshfoxPuddleCoverage, clamp(ashfoxWorldNormal.y, -1.0, 1.0));
-  if (ashfoxPooled > 0.001) {
-    material.diffuseColor *= 1.0 - 0.38 * ashfoxPooled * ashfoxSurfPorosity;
-    material.diffuseContribution = material.diffuseColor * (1.0 - metalnessFactor);
-    material.roughness = mix(material.roughness, 0.08, ashfoxPooled);
-    material.specularColor = mix(material.specularColor, vec3(0.06), ashfoxPooled);
-    material.specularColorBlended = mix(material.specularColor, diffuseColor.rgb, metalnessFactor);
-    vec3 ashfoxUpView = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
-    normal = normalize(mix(normal, ashfoxUpView, ashfoxPooled * 0.7));
-  }
-}
-#endif
 
 // @section arr_ao_frag
 #ifndef ASHFOX_ATLAS_COUNT
 #include <aomap_fragment>
 #endif
 if (uAshfoxHasOrmhArr > 0.5) {
-  float ashfoxCrevice = ashfoxPomAo(ashfoxOrmh.r) * ashfoxPomCavityAmbient(ashfoxOrmh.r, ashfoxOrmh.a, ashfoxSunTransmission);
+  float ashfoxRecess = 1.0 - smoothstep(0.35, 0.85, ashfoxOrmh.a);
+  float ashfoxDirBounce = mix(1.0, mix(0.36, 1.0, ashfoxSunTransmission), ashfoxRecess);
+  float ashfoxCrevice = ashfoxPomAo(ashfoxOrmh.r) * ashfoxPomCavityAmbient(ashfoxOrmh.r, ashfoxOrmh.a, ashfoxSunTransmission) * ashfoxDirBounce;
   reflectedLight.indirectDiffuse *= ashfoxCrevice;
   reflectedLight.indirectSpecular *= ashfoxCrevice;
 }
