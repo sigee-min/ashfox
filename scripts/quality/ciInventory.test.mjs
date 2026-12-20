@@ -12,6 +12,7 @@ import {
 } from './ciInventory.mjs';
 import { isStandard, requirements } from './ciTiers.mjs';
 import discovery from '../tests/discovery.js';
+import tiers from '../config/ci-tiers.json' with { type: 'json' };
 const engine = 'packages/engine-core',
   cli = 'apps/cli';
 const all = affected(null);
@@ -68,8 +69,12 @@ const checkRunner = (runner, files, tier) => {
 const groups = readCaptureGroups();
 const key = (id) =>
   id.startsWith('#') ? 'apps/cli/tests/integration/' + groups[id.slice(1)] + id : id;
-const heavy = (id) =>
-  !id.startsWith('#') && !id.startsWith(engine + '/') && discovery.isPoolSubject(id);
+const stratum = (id) =>
+  !id.startsWith('#') && !id.startsWith(engine + '/') && discovery.isPoolSubject(id)
+    ? 1
+    : id.startsWith(engine + '/') && discovery.isHeavyEngine(id)
+      ? 2
+      : 0;
 const verify = (tier, total) => {
   const expected = ids.filter((id) => tier === 'nightly' || isStandard(id));
   const actual = [];
@@ -77,12 +82,13 @@ const verify = (tier, total) => {
     [...list(engine, [], tier), ...list(cli, ['default'], tier)].sort(),
     expected.filter((id) => !id.startsWith('#')).sort(),
   );
-  const strata = [true, false].map((flag) =>
+  const strata = [0, 1, 2].map((group) =>
     expected
-      .filter((id) => heavy(id) === flag)
+      .filter((id) => stratum(id) === group)
       .map(key)
       .sort(),
   );
+  const maxHeavy = Math.ceil(tiers.heavy.length / total);
   for (let i = 1; i <= total; i++) {
     const spec = i + '/' + total;
     const job = shardUnits(spec, tier);
@@ -93,6 +99,11 @@ const verify = (tier, total) => {
       members.map(key).sort(),
       strata.flatMap((files) => files.filter((_, idx) => idx % total === i - 1)).sort(),
     );
+    assert.ok(job.engine.filter((id) => discovery.isHeavyEngine(id)).length <= maxHeavy);
+    assert.deepEqual(
+      discovery.shardQueue([...expected].reverse(), { index: i, total }, key, stratum),
+      discovery.shardQueue(expected, { index: i, total }, key, stratum),
+    );
     assert.deepEqual(shardUnits(spec, tier, false), { engine: [], cli: [], capture: [] });
     actual.push(...members);
     console.log(
@@ -101,7 +112,8 @@ const verify = (tier, total) => {
       job.engine.length,
       job.cli.length,
       job.capture.length,
-      members.filter(heavy).length,
+      members.filter((id) => stratum(id) === 1).length,
+      job.engine.filter((id) => discovery.isHeavyEngine(id)).length,
       requirements(job),
     );
   }
@@ -110,6 +122,10 @@ const verify = (tier, total) => {
 try {
   verify('standard', 4);
   verify('nightly', 3);
+  assert.deepEqual(
+    [...discovery.cliBatches(['a', 'b', 'c'], (id) => id === 'b')],
+    [['b'], ['a', 'c']],
+  );
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

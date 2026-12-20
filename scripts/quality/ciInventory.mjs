@@ -1,4 +1,5 @@
 import discovery from '../tests/discovery.js';
+import tiers from '../config/ci-tiers.json' with { type: 'json' };
 import { tierInventory, requirements, tierOf } from './ciTiers.mjs';
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
@@ -80,6 +81,16 @@ function changes({ GITHUB_EVENT_NAME: event, ASHFOX_CI_BASE_SHA: base, ASHFOX_CI
   }
 }
 
+const assertHeavy = (heavy, all) => {
+  const engineIds = new Set(all.filter((unit) => unit.kind === 'engine').map((unit) => unit.id));
+  if (
+    !Array.isArray(heavy) ||
+    new Set(heavy).size !== heavy.length ||
+    heavy.some((id) => !engineIds.has(id))
+  )
+    throw new Error('Invalid heavy engine units');
+};
+
 export function shardUnits(spec, tier, enabled = true) {
   const shard = discovery.parseShardSpec(spec);
   const groups = readCaptureGroups();
@@ -88,6 +99,7 @@ export function shardUnits(spec, tier, enabled = true) {
       ? { kind: 'capture', id: id.slice(1) }
       : { kind: id.startsWith(engine + '/') ? 'engine' : 'cli', id },
   );
+  assertHeavy(tiers.heavy, all);
   const selected = tierInventory(all, tier === 'nightly');
   const job = { engine: [], cli: [], capture: [] };
   if (!enabled) return job;
@@ -96,7 +108,12 @@ export function shardUnits(spec, tier, enabled = true) {
     shard,
     ({ kind, id }) =>
       kind === 'capture' ? 'apps/cli/tests/integration/' + groups[id] + '#' + id : id,
-    ({ kind, id }) => kind === 'cli' && discovery.isPoolSubject(id),
+    ({ kind, id }) =>
+      kind === 'cli' && discovery.isPoolSubject(id)
+        ? 1
+        : kind === 'engine' && discovery.isHeavyEngine(id)
+          ? 2
+          : 0,
   );
   for (const { kind, id } of queue) job[kind].push(id);
   return job;
