@@ -1,7 +1,8 @@
 import { clamp01, smoothstep } from '@ashfox/internal-contracts';
+import type { SurfaceTilePx } from '../../../../library/sdk/spec/surface';
 import type { RecordEntry } from '../../project/stdlib/records';
 import { linearChannelToSrgb, srgbFromHex, toLinear } from '../colorSpace';
-import type { LinearTriple, ProceduralTileSize } from '../procedural/contract';
+import type { LinearTriple } from '../procedural/contract';
 import { visitNearest } from '../procedural/cutout';
 import { sampleLeafBlade, type LeafShapeKind } from './leafShapes';
 
@@ -582,11 +583,11 @@ const paintAccents = (
 };
 
 /**
- * Deterministically bakes a species-specific 128px (or requested BlockTilePx) botanical leaf
+ * Deterministically bakes a species-specific 128px (or requested SurfaceTilePx) botanical leaf
  * cluster texture with albedo, binary cutout alpha, analytic tangent-space normals, cavity AO,
  * and per-texel roughness. All channels are dilated across transparent pixels for clean mips.
  */
-export const bakeLeafCluster = (cluster: LeafCluster, size: ProceduralTileSize) => {
+export const bakeLeafCluster = (cluster: LeafCluster, size: SurfaceTilePx) => {
   const rng = { s: (cluster.seed | 0) ^ 0x4b1d92f3 };
   const ramp = cluster.ramp.map(toLinearHex);
   const accentRamp = cluster.accent_ramp.map(toLinearHex);
