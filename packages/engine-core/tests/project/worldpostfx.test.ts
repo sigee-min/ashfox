@@ -38,6 +38,7 @@ import {
 import { createThreeVoxelGiPass } from '../../../library/sdk/three/core/voxelGi';
 import { encodeVoxelGiPayload } from '../../../library/sdk/spec/voxelGi';
 import { worldChunkFile } from '../../../library/sdk/spec/worldManifest';
+import postGlsl from '../../../library/sdk/three/adapters/v185/shaders/post.glsl';
 
 ${THREE_TEST_PRELUDE}
 export async function run() {
@@ -461,6 +462,45 @@ export async function run() {
     lights.dispose(); gL.dispose(); gR.dispose(); mat.dispose();
   }
   lTex.dispose();
+  const aeRows = ${JSON.stringify([
+    [6, -4, 4],
+    [-6, -4, 4],
+    [5, -1, 3],
+    [2, 0.5, 0.5],
+    [0, -4, 4],
+  ])} as const;
+  const aeSlice = postGlsl.split('// @section lumaAdaptFrag')[1]!.split('float meteredEv')[0]!;
+  const aeBody = aeSlice.slice(aeSlice.indexOf('// Anchor auto-exposure'));
+  const aeFbo = gl.createFramebuffer(), aeTex = gl.createTexture(), aeBuf = new Float32Array(4);
+  gl.getExtension('EXT_color_buffer_float');
+  gl.bindTexture(gl.TEXTURE_2D, aeTex); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, 1, 1);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, aeFbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, aeTex, 0);
+  const aeSh = (t: number, s: string) => { const sh = gl.createShader(t)!; gl.shaderSource(sh, s); gl.compileShader(sh); return sh; };
+  const aeVs = aeSh(gl.VERTEX_SHADER, '#version 300 es\\nvoid main(){vec2 p=vec2((gl_VertexID&1)<<2,(gl_VertexID&2)<<1)-1.0;gl_Position=vec4(p,0.,1.);}');
+  const aeFs = aeSh(gl.FRAGMENT_SHADER, '#version 300 es\\nprecision highp float;\\nuniform float uManualEv,uMinEv,uMaxEv;\\nout vec4 o;\\nvoid main(){\\n' + aeBody + '\\no=vec4(evLo,evHi,0.,1.);}');
+  const aeProg = gl.createProgram()!; gl.attachShader(aeProg, aeVs); gl.attachShader(aeProg, aeFs); gl.linkProgram(aeProg);
+  gl.useProgram(aeProg); gl.viewport(0, 0, 1, 1);
+  const aeBnd = aeRows.map(([ev, lo, hi]) => {
+    gl.uniform1f(gl.getUniformLocation(aeProg, 'uManualEv'), ev); gl.uniform1f(gl.getUniformLocation(aeProg, 'uMinEv'), lo); gl.uniform1f(gl.getUniformLocation(aeProg, 'uMaxEv'), hi);
+    gl.drawArrays(gl.TRIANGLES, 0, 3); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, aeBuf); return [aeBuf[0]!, aeBuf[1]!];
+  });
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteProgram(aeProg); gl.deleteShader(aeVs); gl.deleteShader(aeFs); gl.deleteTexture(aeTex); gl.deleteFramebuffer(aeFbo);
+  renderer.resetState();
+  const aeGeo = new THREE.PlaneGeometry(8, 8), aeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.02, 0.02, 0.02) });
+  const aeSc = new THREE.Scene().add(new THREE.Mesh(aeGeo, aeMat));
+  const aeRun = (ev: number, minEv: number, maxEv: number) => {
+    const out: number[][] = [];
+    for (const [c, dt, cut] of [[0.02, 0.5, true], [4, 0.5, false], [4, 0.25, false], [4, 1 / 60, true]] as const) {
+      aeMat.color.setRGB(c, c, c);
+      graph.render(aeSc, cam, { exposureMode: 'auto', autoExposure: { minEv, maxEv }, exposureEv: ev, taa: false, cameraCut: cut, dtSeconds: dt, passes: { gtao: false, ssr: false, bloom: false, agx: false } });
+      const s = graph.readExposureState()!; out.push([s.adaptedEv, s.targetEv, s.exposureMul, s.prevExposureMul]);
+    }
+    return out;
+  };
+  const aeLive = aeRows.map(([ev, lo, hi]) => [ev, lo, hi, aeRun(ev, lo, hi), aeRun(Math.min(hi, Math.max(lo, ev)), lo, hi)]);
+  aeMat.color.setRGB(0.1, 0.1, 0.1);
+  const aeMan = [0, 1].map((ev) => { graph.render(aeSc, cam, { exposureMode: 'manual', exposureEv: ev, taa: false, cameraCut: true, passes: { gtao: false, ssr: false, bloom: false, agx: false } }); const st = graph.getStats(); return [st.exposureMode, st.exposureEv, mRead(16, 12)[0]!]; });
+  aeGeo.dispose(); aeMat.dispose();
   const glErr = gl.getError();
   graph.dispose(); renderer.dispose();
   const dsState = [
@@ -471,7 +511,7 @@ export async function run() {
     dsBindCalls,
     dsUnbindCalls,
   ];
-  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, cont, cThrow, cReuse, giRes, giCapRes, giMaskRes, vgRes, rsRes: { rsErr, rsRet, rsInner: [...rsInner.slice(0, 6), rsInner[6] === null], rsOut: [rsOut[0] === vgCube, ...rsOut.slice(1)] }, gbRes, velRes, lRes };
+  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, cont, cThrow, cReuse, giRes, giCapRes, giMaskRes, vgRes, rsRes: { rsErr, rsRet, rsInner: [...rsInner.slice(0, 6), rsInner[6] === null], rsOut: [rsOut[0] === vgCube, ...rsOut.slice(1)] }, gbRes, velRes, lRes, aeBnd, aeLive, aeMan };
 }
 `;
 
@@ -546,6 +586,9 @@ const runSkyWebgl = async (): Promise<void> => {
       neutral: number[][];
       override: number[][];
     };
+    aeBnd: [number, number][];
+    aeLive: [number, number, number, number[][], number[][]][];
+    aeMan: [string, number, number][];
   }>(BROWSER_SKY, undefined, path.resolve(__dirname, '../support'));
   assert.equal(r.glErr, 0, 'zero WebGL2 errors during direct sky + post camera optics');
   for (const [mode, px] of Object.entries(r.skyPixels)) {
@@ -769,6 +812,40 @@ const runSkyWebgl = async (): Promise<void> => {
   assert.ok(
     override[0]![1]! > 180 && override[0]![0]! < 5 && override[0]![2]! < 5,
     `override: ${override[0]}`,
+  );
+  for (const [i, [ev, lo, hi, got, ctrl]] of r.aeLive.entries()) {
+    const a = Math.min(hi, Math.max(lo, ev));
+    const [bLo, bHi] = r.aeBnd[i]!;
+    const [expLo, expHi] = [Math.max(lo, a - 1.25), Math.min(hi, a + 0.45)];
+    assert.ok(
+      bLo >= lo &&
+        bLo <= bHi &&
+        bHi <= hi &&
+        Math.abs(bLo - expLo) < 1e-4 &&
+        Math.abs(bHi - expHi) < 1e-4,
+      `aeBnd[${ev},${lo},${hi}]=${bLo},${bHi} exp=${expLo},${expHi}`,
+    );
+    assert.deepEqual(got, ctrl, `aeLive[${ev},${lo},${hi}] mismatch vs bounded ${a}`);
+    const okEv = (v: number) => Number.isFinite(v) && v >= lo - 1e-3 && v <= hi + 1e-3;
+    for (const [ad, tg, mul, pm] of got)
+      assert.ok(
+        okEv(ad!) &&
+          okEv(tg!) &&
+          Number.isFinite(mul) &&
+          Number.isFinite(pm) &&
+          Math.abs(mul! - 2 ** ad!) <= Math.max(0.02, 2 ** ad! * 0.01),
+        `aeLive ${[ad, tg, mul, pm]}`,
+      );
+    assert.ok(got[3]![0] === got[3]![1] && got[3]![2] === got[3]![3], `aeLive cut=${got[3]}`);
+    if (ev === 0)
+      assert.ok(got[1]![1]! < got[0]![1]! && got[1]![0]! < got[0]![0]!, `aeLive dir=${got}`);
+  }
+  assert.ok(
+    r.aeMan[0]![0] === 'manual' &&
+      r.aeMan[0]![1] === 0 &&
+      r.aeMan[1]![1] === 1 &&
+      r.aeMan[1]![2]! > r.aeMan[0]![2]!,
+    `aeMan=${r.aeMan}`,
   );
   console.log('worldpostfx: quality specs + direct WebGL2 sky + auto-exposure/TAA verified');
 };
