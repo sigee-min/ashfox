@@ -1,7 +1,18 @@
+const { createRequire, isBuiltin } = require('node:module');
 const path = require('path');
 const ts = require('typescript');
-const { readJson } = require('../shared');
+const { compareText, readJson } = require('../shared');
+const { functionMetrics } = require('./complexity');
 const { dependencyGraph: buildDependencyGraph, importSpecifiers } = require('./moduleGraph');
+const {
+  baselineRegressionViolations,
+  compareCyclesToBaseline,
+  compareMetricsToBaseline,
+  limitsFromManifest,
+  parseGateArgs,
+  readBaseBaseline,
+  readBaseline,
+} = require('./ratchet');
 const { createWorkspaceContext, getSourceAst } = require('./workspaceContext');
 
 const SCOPED_LET_PREFIXES = Object.freeze([
@@ -28,61 +39,143 @@ const topLevelLetViolations = (files, sources, root = repoRoot) => {
 
 const repoRoot = path.resolve(__dirname, '..', '..');
 const ctx = createWorkspaceContext(repoRoot);
-const { architecture: architecturePolicy, quality } = ctx.manifest();
+const manifest = ctx.manifest();
+const { architecture: architecturePolicy } = manifest;
+const limits = limitsFromManifest(manifest);
 const compilerOptions = ctx.compilerConfig().options;
 const dependencyGraph = (files, sources) =>
   buildDependencyGraph(files, sources, compilerOptions, [], { includeTypes: true });
 const workspacePackages = ctx.workspaceSourceRoots().map((sourceRoot) => {
-  const manifest = readJson(path.join(sourceRoot, '..', 'package.json'));
+  const pkgManifest = readJson(path.join(sourceRoot, '..', 'package.json'));
   return {
-    name: manifest.name,
+    name: pkgManifest.name,
     sourceRoot,
     dependencies: new Set(
       Object.keys({
-        ...manifest.dependencies,
-        ...manifest.devDependencies,
-        ...manifest.optionalDependencies,
-        ...manifest.peerDependencies,
+        ...pkgManifest.dependencies,
+        ...pkgManifest.devDependencies,
+        ...pkgManifest.optionalDependencies,
+        ...pkgManifest.peerDependencies,
       }),
     ),
   };
 });
 
-const maxFunctionLines = quality.maxFunctionLines;
+const maxFunctionLines = limits.lines;
 
 const relativePath = (file) => path.relative(repoRoot, file).replace(/\\/g, '/');
 
-const functionName = (node, sourceFile) => {
-  if (node.name) return node.name.getText(sourceFile);
-  if (node.parent && ts.isVariableDeclaration(node.parent) && node.parent.name) {
-    return node.parent.name.getText(sourceFile);
-  }
-  return '<anonymous>';
+const isTypeOnlyNamedImports = (clause) =>
+  Boolean(
+    clause &&
+    !clause.name &&
+    clause.namedBindings &&
+    ts.isNamedImports(clause.namedBindings) &&
+    clause.namedBindings.elements.length > 0 &&
+    clause.namedBindings.elements.every((el) => el.isTypeOnly),
+  );
+
+const isTypeOnlyNamedExports = (exportClause) =>
+  Boolean(
+    exportClause &&
+    ts.isNamedExports(exportClause) &&
+    exportClause.elements.length > 0 &&
+    exportClause.elements.every((el) => el.isTypeOnly),
+  );
+
+const classifyImports = (source, file = 'module.ts') => {
+  const sf = getSourceAst(file, source);
+  const refs = [];
+  const visit = (node) => {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+      const typeOnly = Boolean(
+        node.importClause?.isTypeOnly || isTypeOnlyNamedImports(node.importClause),
+      );
+      refs.push({ specifier: node.moduleSpecifier.text, kind: typeOnly ? 'type' : 'runtime' });
+    } else if (
+      ts.isExportDeclaration(node) &&
+      node.moduleSpecifier &&
+      ts.isStringLiteral(node.moduleSpecifier)
+    ) {
+      const typeOnly = Boolean(node.isTypeOnly || isTypeOnlyNamedExports(node.exportClause));
+      refs.push({ specifier: node.moduleSpecifier.text, kind: typeOnly ? 'type' : 'runtime' });
+    } else if (ts.isExternalModuleReference(node) && ts.isStringLiteral(node.expression)) {
+      refs.push({ specifier: node.expression.text, kind: 'runtime' });
+    } else if (
+      ts.isCallExpression(node) &&
+      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        /^require(?:\s*\.\s*resolve)?$/.test(node.expression.getText(sf)))
+    ) {
+      const arg = node.arguments[0];
+      if (arg && ts.isStringLiteralLike(arg)) refs.push({ specifier: arg.text, kind: 'runtime' });
+    } else if (
+      ts.isImportTypeNode(node) &&
+      ts.isLiteralTypeNode(node.argument) &&
+      ts.isStringLiteralLike(node.argument.literal)
+    ) {
+      refs.push({ specifier: node.argument.literal.text, kind: 'type' });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return refs;
 };
 
-const collectFileAstFindings = (files, sources) => {
-  const oversized = [];
-  for (const file of files) {
-    const sourceFile = getSourceAst(file, sources.get(file));
-    const rel = relativePath(file);
-    const visit = (node) => {
-      if (ts.isFunctionLike(node) && node.body) {
-        const start = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
-        const end = sourceFile.getLineAndCharacterOfPosition(node.end).line + 1;
-        if (end - start + 1 > maxFunctionLines) {
-          oversized.push({
-            file: rel,
-            name: functionName(node, sourceFile),
-            start,
-            lines: end - start + 1,
-          });
-        }
-      }
-      ts.forEachChild(node, visit);
-    };
-    visit(sourceFile);
+const resolveModuleTarget = (file, specifier, sourceSet, options, cache, root) => {
+  if (specifier === '@ashfox/cli/dist/ashfox.cjs') {
+    const entry = path.resolve(root, 'apps/cli/src/main.ts');
+    return sourceSet.has(entry) ? entry : null;
   }
-  return oversized;
+  if (specifier.startsWith('@ashfox/')) {
+    try {
+      const resolved = createRequire(file).resolve(specifier);
+      if (sourceSet.has(resolved)) return resolved;
+    } catch {
+      // Fall through to TypeScript module resolution (handles path aliases and types).
+    }
+  }
+  if (specifier.startsWith('.')) {
+    const base = path.resolve(path.dirname(file), specifier.split(/[?#]/)[0]);
+    const local = [
+      base,
+      `${base}.ts`,
+      `${base}.tsx`,
+      path.join(base, 'index.ts'),
+      path.join(base, 'index.tsx'),
+      `${base}.js`,
+      `${base}.mjs`,
+      `${base}.cjs`,
+      path.join(base, 'index.js'),
+    ].find((candidate) => sourceSet.has(candidate));
+    if (local) return local;
+  }
+  const result = ts.resolveModuleName(specifier, file, options, ts.sys, cache).resolvedModule;
+  const resolved = result && path.resolve(result.resolvedFileName);
+  return resolved && sourceSet.has(resolved) ? resolved : null;
+};
+
+const typedDependencyGraph = (files, sources, options = compilerOptions, root = repoRoot) => {
+  const sourceSet = new Set(files);
+  const cache = ts.createModuleResolutionCache(root, (name) => name, options);
+  const all = new Map();
+  const runtime = new Map();
+  const edgeKinds = new Map();
+  for (const file of files) {
+    const allTargets = new Set();
+    const runtimeTargets = new Set();
+    for (const ref of classifyImports(sources.get(file), file)) {
+      if (isBuiltin(ref.specifier)) continue;
+      const target = resolveModuleTarget(file, ref.specifier, sourceSet, options, cache, root);
+      if (!target || target === file) continue;
+      allTargets.add(target);
+      if (ref.kind === 'runtime') runtimeTargets.add(target);
+      const pair = `${path.relative(root, file).replace(/\\/g, '/')} -> ${path.relative(root, target).replace(/\\/g, '/')}`;
+      if (ref.kind === 'runtime' || !edgeKinds.has(pair)) edgeKinds.set(pair, ref.kind);
+    }
+    all.set(file, [...allTargets].sort(compareText));
+    runtime.set(file, [...runtimeTargets].sort(compareText));
+  }
+  return { all, runtime, edgeKinds };
 };
 
 const dependencyCycles = (graph) => {
@@ -175,17 +268,59 @@ const undeclaredWorkspaceDependencies = (files, sources) => {
   return [...findings.values()];
 };
 
-const collectArchitectureFindings = () => {
+const normalizeCycleComponents = (graph, edgeKinds, channel, root = repoRoot) => {
+  const rel = (file) => path.relative(root, file).replace(/\\/g, '/');
+  return dependencyCycles(graph)
+    .map((component) => {
+      const memberSet = new Set(component);
+      const members = component.map(rel).sort(compareText);
+      const edges = new Set();
+      for (const file of component) {
+        for (const target of graph.get(file) ?? []) {
+          if (!memberSet.has(target)) continue;
+          const pair = `${rel(file)} -> ${rel(target)}`;
+          edges.add(channel === 'all' ? `${pair} [${edgeKinds.get(pair) ?? 'runtime'}]` : pair);
+        }
+      }
+      return { members, edges: [...edges].sort(compareText) };
+    })
+    .sort((left, right) => compareText(left.members[0], right.members[0]));
+};
+
+const collectArchitectureFindings = ({ baselinePath, baseRef } = {}) => {
   const files = ctx.sourceFiles();
   const sources = ctx.sourcesMap(files);
-  const graph = ctx.dependencyGraph(compilerOptions);
-  const oversized = collectFileAstFindings(files, sources);
+  const { all, runtime, edgeKinds } = typedDependencyGraph(
+    files,
+    sources,
+    compilerOptions,
+    repoRoot,
+  );
+  const metrics = files
+    .filter((file) => !file.endsWith('.d.ts'))
+    .flatMap((file) => functionMetrics(relativePath(file), sources.get(file)));
+  const cycles = {
+    runtime: normalizeCycleComponents(runtime, edgeKinds, 'runtime', repoRoot),
+    all: normalizeCycleComponents(all, edgeKinds, 'all', repoRoot),
+  };
+  const baseline = readBaseline(repoRoot, limits, baselinePath);
+  const baseBaseline = readBaseBaseline(repoRoot, limits, baseRef);
   return {
-    oversized,
-    cycles: dependencyCycles(graph),
-    directionViolations: dependencyDirectionViolations(graph),
-    undeclaredDependencies: undeclaredWorkspaceDependencies(files, sources),
-    topLevelLets: topLevelLetViolations(files, sources, repoRoot),
+    filesCount: files.length,
+    cycles,
+    findings: {
+      baselineRegressions: baselineRegressionViolations(baseBaseline, baseline),
+      lineViolations: compareMetricsToBaseline({
+        metrics,
+        baseline,
+        metricNames: ['lines'],
+        limits,
+      }),
+      cycleViolations: compareCyclesToBaseline({ cycles, baseline }),
+      directionViolations: dependencyDirectionViolations(all),
+      undeclaredDependencies: undeclaredWorkspaceDependencies(files, sources),
+      topLevelLets: topLevelLetViolations(files, sources, repoRoot),
+    },
   };
 };
 
@@ -194,15 +329,9 @@ const printFindings = (items, format) => {
 };
 
 const reportArchitectureFindings = (findings) => {
-  printFindings(
-    findings.oversized,
-    (f) =>
-      `architecture: function ${f.file}:${f.start} ${f.name} has ${f.lines} lines (max ${maxFunctionLines})`,
-  );
-  printFindings(
-    findings.cycles,
-    (c) => `architecture: dependency cycle ${c.map(relativePath).join(' -> ')}`,
-  );
+  printFindings(findings.baselineRegressions, (msg) => `architecture: ${msg}`);
+  printFindings(findings.lineViolations, (msg) => `architecture: ${msg}`);
+  printFindings(findings.cycleViolations, (msg) => `architecture: ${msg}`);
   printFindings(
     findings.directionViolations,
     (v) => `architecture: forbidden dependency ${v.source} -> ${v.target}`,
@@ -219,17 +348,23 @@ const reportArchitectureFindings = (findings) => {
 };
 
 const main = () => {
-  const findings = collectArchitectureFindings();
-  if (Object.values(findings).every((items) => items.length === 0)) {
-    console.log(
-      `ashfox architecture gate ok: functions <= ${maxFunctionLines}, cycles 0, ` +
-        'layer direction and workspace ' +
-        'manifests valid',
-    );
-    return;
+  try {
+    const args = parseGateArgs(process.argv.slice(2));
+    const { filesCount, cycles, findings } = collectArchitectureFindings(args);
+    if (Object.values(findings).every((items) => items.length === 0)) {
+      console.log(
+        `ashfox architecture gate ok: ${filesCount} files, functions <= ${maxFunctionLines}, ` +
+          `cycles ${cycles.runtime.length} runtime / ${cycles.all.length} all (ratcheted), ` +
+          'layer direction and workspace manifests valid',
+      );
+      return;
+    }
+    reportArchitectureFindings(findings);
+    process.exitCode = 1;
+  } catch (error) {
+    console.error(`architecture: ${error.message}`);
+    process.exitCode = 1;
   }
-  reportArchitectureFindings(findings);
-  process.exitCode = 1;
 };
 
 if (require.main === module) main();
@@ -238,5 +373,7 @@ module.exports = {
   dependencyCycles,
   dependencyDirectionViolations,
   dependencyGraph,
+  normalizeCycleComponents,
   topLevelLetViolations,
+  typedDependencyGraph,
 };

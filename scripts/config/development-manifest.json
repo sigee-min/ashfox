@@ -39,10 +39,13 @@
         "packages/asset-build/src/",
         "packages/audio-core/src/",
         "packages/engine-core/src/",
+        "packages/library/sdk/shader-core/",
+        "packages/library/sdk/spec/",
+        "packages/library/sdk/three/",
         "packages/render-core/src/"
       ],
-      "maxNestingDepth": 6,
-      "maxCognitiveComplexity": 35
+      "maxNestingDepth": 5,
+      "maxCognitiveComplexity": 25
     },
     "forbiddenSourcePatterns": [
       {
@@ -91,6 +94,11 @@
     "workspaceSourceScopes": [
       "apps",
       "packages"
+    ],
+    "additionalSourceRoots": [
+      "packages/library/sdk/shader-core",
+      "packages/library/sdk/spec",
+      "packages/library/sdk/three"
     ],
     "workspacePolicy": {
       "required": [

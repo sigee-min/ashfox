@@ -185,8 +185,28 @@ const createWorkspaceContext = (repoRoot = path.resolve(__dirname, '..', '..')) 
     return pkgWorkspacesCache;
   };
 
+  const additionalSourceRoots = () => {
+    const roots = manifest().architecture.additionalSourceRoots ?? [];
+    if (!Array.isArray(roots)) {
+      throw new Error('Invalid architecture.additionalSourceRoots: expected an array');
+    }
+    return roots.map((relRoot) => {
+      if (typeof relRoot !== 'string' || relRoot.trim().length === 0) {
+        throw new Error(`Invalid architecture.additionalSourceRoots entry: ${String(relRoot)}`);
+      }
+      const abs = path.join(repoRoot, relRoot);
+      if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) {
+        throw new Error(`Missing architecture.additionalSourceRoots directory: ${relRoot}`);
+      }
+      return abs;
+    });
+  };
+
   const listSourceFiles = () => {
-    if (!sourceFilesCache) sourceFilesCache = collectTypeScriptFiles(workspaceSourceRoots());
+    if (!sourceFilesCache) {
+      const roots = [...workspaceSourceRoots(), ...additionalSourceRoots()];
+      sourceFilesCache = [...new Set(collectTypeScriptFiles(roots))];
+    }
     return sourceFilesCache;
   };
 
@@ -230,6 +250,7 @@ const createWorkspaceContext = (repoRoot = path.resolve(__dirname, '..', '..')) 
     getProgram({ root: repoRoot, configName: tsconfigName });
 
   return {
+    additionalSourceRoots,
     ast,
     codeFiles,
     compilerConfig,

@@ -3,6 +3,14 @@
 const path = require('node:path');
 const ts = require('typescript');
 const { compareText } = require('../shared');
+const {
+  baselineRegressionViolations,
+  compareMetricsToBaseline,
+  limitsFromManifest,
+  parseGateArgs,
+  readBaseBaseline,
+  readBaseline,
+} = require('./ratchet');
 const { getSourceAst } = require('./workspaceContext');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -179,8 +187,12 @@ const exceedances = (metrics, policy) => {
   return Object.fromEntries(entries);
 };
 
-const runComplexityVisitor = (ctx) => {
-  const policy = ctx.manifest().quality.complexity;
+const runComplexityVisitor = (ctx, { baselinePath, baseRef } = {}) => {
+  const manifest = ctx.manifest();
+  const policy = manifest.quality.complexity;
+  const limits = limitsFromManifest(manifest);
+  const baseline = readBaseline(ctx.repoRoot, limits, baselinePath);
+  const baseBaseline = readBaseBaseline(ctx.repoRoot, limits, baseRef);
   const metrics = ctx
     .sourceFiles()
     .filter((file) => {
@@ -191,31 +203,32 @@ const runComplexityVisitor = (ctx) => {
     .flatMap((file) =>
       functionMetrics(path.relative(ctx.repoRoot, file).replace(/\\/g, '/'), ctx.readSource(file)),
     );
-  const current = exceedances(metrics, policy);
-  return {
-    policy,
-    metrics,
-    findings: Object.entries(current).flatMap(([key, values]) =>
-      Object.entries(values).map(
-        ([metric, value]) => `${key}: ${metric} ${value} exceeds the limit`,
-      ),
-    ),
-  };
+  const findings = [
+    ...baselineRegressionViolations(baseBaseline, baseline),
+    ...compareMetricsToBaseline({ metrics, baseline, metricNames: METRICS, limits }),
+  ];
+  return { policy, metrics, findings };
 };
 
 const main = () => {
-  const { createWorkspaceContext } = require('./workspaceContext');
-  const { policy, metrics, findings } = runComplexityVisitor(createWorkspaceContext(ROOT));
-  if (findings.length) {
-    console.error('ashfox complexity gate failed:');
-    for (const finding of findings) console.error(`- ${finding}`);
+  try {
+    const args = parseGateArgs(process.argv.slice(2));
+    const { createWorkspaceContext } = require('./workspaceContext');
+    const { policy, metrics, findings } = runComplexityVisitor(createWorkspaceContext(ROOT), args);
+    if (findings.length) {
+      console.error('ashfox complexity gate failed:');
+      for (const finding of findings) console.error(`- ${finding}`);
+      process.exitCode = 1;
+      return;
+    }
+    console.log(
+      `ashfox complexity gate ok: ${metrics.length} functions (limits: ` +
+        `nesting ${policy.maxNestingDepth}, cognitive ${policy.maxCognitiveComplexity}, ratcheted)`,
+    );
+  } catch (error) {
+    console.error(`ashfox complexity gate failed: ${error.message}`);
     process.exitCode = 1;
-    return;
   }
-  console.log(
-    `ashfox complexity gate ok: ${metrics.length} functions (limits: ` +
-      `nesting ${policy.maxNestingDepth}, cognitive ${policy.maxCognitiveComplexity})`,
-  );
 };
 
 if (require.main === module) main();

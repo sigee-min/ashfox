@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { collectDirectoryFiles } = require('../shared');
 const { createWorkspaceContext, getProgram, getVirtualProgram } = require('./workspaceContext');
+const { limitsFromManifest, readBaseline } = require('./ratchet');
 const { readDevelopmentManifest } = require('./manifest');
 const {
   dependencyPolicyViolations,
@@ -168,7 +169,37 @@ try {
   const wsCtx = createWorkspaceContext(repoRoot);
   const firstFiles = wsCtx.sourceFiles();
   assert.equal(firstFiles, wsCtx.sourceFiles());
+  assert.equal(new Set(firstFiles).size, firstFiles.length, 'sourceFiles must have no duplicates');
+  for (const sdkRoot of [
+    'packages/library/sdk/shader-core/',
+    'packages/library/sdk/spec/',
+    'packages/library/sdk/three/',
+  ]) {
+    assert.ok(
+      firstFiles.some((f) => path.relative(repoRoot, f).replace(/\\/g, '/').startsWith(sdkRoot)),
+      `sourceFiles must include ${sdkRoot}`,
+    );
+    assert.ok(
+      !wsCtx
+        .workspaceSourceRoots()
+        .some((f) =>
+          path.relative(repoRoot, f).replace(/\\/g, '/').startsWith(sdkRoot.slice(0, -1)),
+        ),
+      `workspaceSourceRoots must not include non-workspace ${sdkRoot}`,
+    );
+  }
   assert.equal(wsCtx.ast(firstFiles[0]), wsCtx.ast(firstFiles[0]));
+  assert.throws(
+    () =>
+      readBaseline(repoRoot, limitsFromManifest(manifest), path.join(ctxFixture, 'missing.json')),
+    /Missing quality baseline/,
+  );
+  const badBaseline = path.join(ctxFixture, 'bad.json');
+  fs.writeFileSync(badBaseline, '{');
+  assert.throws(
+    () => readBaseline(repoRoot, limitsFromManifest(manifest), badBaseline),
+    /Malformed quality baseline/,
+  );
 
   // Cold, warm, and edited program reuse keyed by root, options, scriptKind, and content revision.
   const progFile = path.join(ctxFixture, 'prog.ts');
