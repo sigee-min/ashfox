@@ -134,6 +134,42 @@ interface ThreeVoxelGiPass extends Phase2VoxelGiProducer {
 const brickGiMaskByte = (brick: Phase2VoxelGiBrick): number =>
   brick.staticBounceExcluded === false ? 0 : 255;
 
+const decodeVoxelGiChunk: Phase2VoxelGiChunkDecoder = async (input) => {
+  const expectedCount = input.meta.giBrickCount;
+  if (expectedCount !== undefined && (!Number.isInteger(expectedCount) || expectedCount <= 0)) {
+    throw new RangeError('Voxel GI brickCount must be a positive integer');
+  }
+  if (input.giBinPath === undefined) {
+    if (expectedCount !== undefined) {
+      throw new Error('Voxel GI brickCount declared without giBinPath');
+    }
+    return [];
+  }
+  const expectedPath = worldChunkFile(input.cx, input.cz, 'gi');
+  if (input.giBinPath !== expectedPath) {
+    throw new Error(`Voxel GI payload path mismatch: ${input.giBinPath} != ${expectedPath}`);
+  }
+  const bytes = await input.readBytes(input.giBinPath);
+  if (!bytes || bytes.byteLength === 0) {
+    throw new Error(`Voxel GI payload missing for chunk (${input.cx}, ${input.cz})`);
+  }
+  const bricks = decodeVoxelGiPayload(bytes, { cx: input.cx, cz: input.cz });
+  if (expectedCount !== undefined && bricks.length !== expectedCount) {
+    throw new Error(`Voxel GI brick count mismatch (${bricks.length} != ${expectedCount})`);
+  }
+  const b0 = bricks[0]!;
+  const span = VOXEL_GI_BRICK_CORE * b0.cellScaleM;
+  return {
+    bricks,
+    cellScaleM: b0.cellScaleM,
+    origin: [
+      b0.boundsMin[0] - b0.cx * span,
+      b0.boundsMin[1] - b0.cy * span,
+      b0.boundsMin[2] - b0.cz * span,
+    ],
+  };
+};
+
 const isFiniteBuf = (arr: Float32Array): boolean => {
   for (let i = 0; i < arr.length; i += 1) {
     if (!Number.isFinite(arr[i]!)) return false;
@@ -430,29 +466,7 @@ export const createThreeVoxelGiPass = (
       shB: shB[activeIdx]!.texture,
       geomOpacity: geomOpacityTex,
     }),
-    decodeChunk: async (input) => {
-      if (input.giBinPath === undefined) return [];
-      const expectedPath = worldChunkFile(input.cx, input.cz, 'gi');
-      if (input.giBinPath !== expectedPath) {
-        throw new Error(`Voxel GI payload path mismatch: ${input.giBinPath} != ${expectedPath}`);
-      }
-      const bytes = await input.readBytes(input.giBinPath);
-      if (!bytes || bytes.byteLength === 0) {
-        throw new Error(`Voxel GI payload missing for chunk (${input.cx}, ${input.cz})`);
-      }
-      const bricks = decodeVoxelGiPayload(bytes, { cx: input.cx, cz: input.cz });
-      const b0 = bricks[0]!;
-      const span = VOXEL_GI_BRICK_CORE * b0.cellScaleM;
-      return {
-        bricks,
-        cellScaleM: b0.cellScaleM,
-        origin: [
-          b0.boundsMin[0] - b0.cx * span,
-          b0.boundsMin[1] - b0.cy * span,
-          b0.boundsMin[2] - b0.cz * span,
-        ],
-      };
-    },
+    decodeChunk: decodeVoxelGiChunk,
     uploadBrick: (brick) => {
       if (disposed) return -1;
       assertUploadBrick(brick);

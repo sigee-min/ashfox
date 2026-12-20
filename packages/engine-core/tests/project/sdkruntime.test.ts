@@ -187,11 +187,16 @@ interface RuntimeAudioReport {
     readonly dyingActiveAfterDispose: number;
     readonly dyingActorTplDisposed: number;
   };
+  readonly giBrickCounts: readonly (readonly (string | number | boolean)[])[];
 }
 
 const AUDIO_BROWSER_SCRIPT = `
 import * as THREE from 'three';
 import { encodeWav } from '../../../audio-core/src/wav';
+import { createVoxelGiBrick, encodeVoxelGiPayload } from '../../../library/sdk/spec/voxelGi';
+import { worldChunkFile } from '../../../library/sdk/spec/worldManifest';
+import { createPhase2FrameController } from '../../../library/sdk/three/core/temporalCamera/frameBindings';
+import { createThreeVoxelGiPass } from '../../../library/sdk/three/core/voxelGi';
 import { dryWorld } from './gamewire';
 ${source}
 
@@ -813,6 +818,46 @@ export async function run(manifest: Record<string, unknown>) {
   deathHr.close();
   deathRt.dispose();
 
+  const giRenderer = new THREE.WebGLRenderer({ canvas: document.createElement('canvas') });
+  const giScene = new THREE.Scene();
+  const giPass = createThreeVoxelGiPass(giRenderer, 'balanced');
+  const giCtrl = createPhase2FrameController({ root: giScene, renderer: giRenderer, tier: 'balanced' });
+  giCtrl.registerVoxelGi(giPass);
+  const giPath = worldChunkFile(0, 0, 'gi');
+  const giBytes = encodeVoxelGiPayload(0, 0, [createVoxelGiBrick(0, 0, 0, 1)]);
+  let giReads = 0;
+  const giCases: readonly [string, string | undefined, number | undefined, boolean][] = [
+    ['absent:empty', undefined, undefined, false],
+    ['mismatch:2v1', giPath, 2, false],
+    ['missing:sidecar', undefined, 1, false],
+    ['invalid:0', giPath, 0, false],
+    ['invalid:-1', giPath, -1, false],
+    ['invalid:1.5', giPath, 1.5, false],
+    ['invalid:NaN', giPath, Number.NaN, false],
+    ['invalid:Inf', giPath, Number.POSITIVE_INFINITY, false],
+    ['recover:1', giPath, 1, false],
+    ['absent:1', giPath, undefined, true],
+    ['match:1', giPath, 1, true],
+  ];
+  const giBrickCounts: [string, boolean, number, number, number, boolean, boolean, number][] = [];
+  for (const [key, binPath, count, reset] of giCases) {
+    if (reset) {
+      giCtrl.onChunkUnload('0_0');
+      await giCtrl.whenGiSettled(giScene);
+    }
+    giReads = 0;
+    const base = { cx: 0, cz: 0, boundsMin: [0, 0, 0] as const, boundsMax: [8, 8, 8] as const };
+    const p = binPath !== undefined ? { giBinPath: binPath } : {};
+    const c = count !== undefined ? { giBrickCount: count } : {};
+    giCtrl.onChunkCommit({ key: '0_0', ...base, root: giScene, meta: { ...base, ...p, ...c }, worldMatrix: new THREE.Matrix4(), ...p, readBytes: async () => ((giReads += 1), giBytes) });
+    let rejected = false;
+    try { await giCtrl.whenGiSettled(giScene); } catch { rejected = true; }
+    giBrickCounts.push([key, rejected, giPass.activeBrickCount(), giCtrl.giUniforms.uAshfoxGiReady.value, giCtrl.giUniforms.uAshfoxGiOrigin.value.w, giCtrl.giUniforms.uAshfoxGiPacked.value !== null, giPass.getBrickSlot(0, 0, 0) !== undefined, giReads]);
+  }
+  giCtrl.dispose();
+  giPass.dispose();
+  giRenderer.dispose();
+
   return {
     oneshotRms: rms(pcm, Math.floor(0.08 * RATE), Math.floor(0.26 * RATE)),
     gapRms: rms(pcm, Math.floor(0.33 * RATE), Math.floor(0.42 * RATE)),
@@ -843,6 +888,7 @@ export async function run(manifest: Record<string, unknown>) {
       dyingActiveAfterDispose,
       dyingActorTplDisposed,
     },
+    giBrickCounts,
   };
 }
 `;
@@ -932,6 +978,19 @@ const runAll = async (): Promise<void> => {
   assert.equal(dc.dyingChildrenAfterDispose, 0, 'dying VFX detached on dispose');
   assert.equal(dc.dyingActiveAfterDispose, 0, 'dying VFX retired on dispose');
   assert.equal(dc.dyingActorTplDisposed, 1, 'actor template released once on repeated dispose');
+  assert.deepEqual(audio.giBrickCounts, [
+    ['absent:empty', false, 0, 0, 0, false, false, 0],
+    ['mismatch:2v1', true, 0, 0, 0, false, false, 1],
+    ['missing:sidecar', true, 0, 0, 0, false, false, 0],
+    ['invalid:0', true, 0, 0, 0, false, false, 0],
+    ['invalid:-1', true, 0, 0, 0, false, false, 0],
+    ['invalid:1.5', true, 0, 0, 0, false, false, 0],
+    ['invalid:NaN', true, 0, 0, 0, false, false, 0],
+    ['invalid:Inf', true, 0, 0, 0, false, false, 0],
+    ['recover:1', false, 1, 1, 1, true, true, 1],
+    ['absent:1', false, 1, 1, 1, true, true, 1],
+    ['match:1', false, 1, 1, 1, true, true, 1],
+  ]);
   console.log('sdkruntime: templates, hitzones, crowds, and 48kHz OfflineAudioContext verified');
 };
 
