@@ -155,7 +155,7 @@ export function createPhase2FrameController(
   };
   const onChunkUnload = (key: string): void => {
     const gi = resolveActiveGi();
-    if (!residency.unload(key, gi)) return;
+    if (!residency.unload(key, gi, resolveActiveGi, markGiDirty)) return;
     giDirty = true;
     if ((!gi || gi.activeBrickCount() === 0) && giWasActive) deactivateGi(false);
   };
