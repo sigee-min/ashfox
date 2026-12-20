@@ -202,11 +202,13 @@ float ashfoxPerlin3(vec3 p) {
 }
 
 float ashfoxPerlinFbm3(vec3 p) {
-  float s = 0.54 * ashfoxPerlin3(p);
-  vec3 q = p * 2.04 + vec3(11.3, 5.7, 17.1);
-  s += 0.30 * ashfoxPerlin3(q);
-  q = q * 2.07 + vec3(7.1, 13.4, 3.9);
-  s += 0.16 * ashfoxPerlin3(q);
+  float s = 0.0;
+  vec3 q = p;
+  for (int i = 0; i < 3; i++) {
+    float w = i == 0 ? 0.54 : (i == 1 ? 0.30 : 0.16);
+    s += w * ashfoxPerlin3(q);
+    q = i == 0 ? (q * 2.04 + vec3(11.3, 5.7, 17.1)) : (q * 2.07 + vec3(7.1, 13.4, 3.9));
+  }
   return s;
 }
 
@@ -432,15 +434,6 @@ vec3 ashfoxEvalSunDisc(vec3 dir, vec3 sunDir, vec3 sunColor) {
 }
 
 void main() {
-#ifdef ASHFOX_SKY_LUT_BAKE
-  vec2 lutUv = gl_FragCoord.xy / vec2(128.0, 64.0);
-  float phi = (lutUv.x - 0.5) * 6.283185307179586;
-  float theta = (lutUv.y - 0.5) * 3.141592653589793;
-  float cosT = cos(theta);
-  vec3 lutDir = normalize(vec3(cosT * cos(phi), sin(theta), cosT * sin(phi)));
-  vec3 baked = ashfoxEvalPhysicalSky(lutDir, uSunDir, uSunColor, uZenith, uHorizon, uMieHalo, uAlpenglow);
-  gl_FragColor = vec4(baked, 1.0);
-#else
   vec3 dir = normalize(vDir);
   float h = dir.y;
   vec3 scatter;
@@ -498,5 +491,4 @@ void main() {
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
-#endif
 }

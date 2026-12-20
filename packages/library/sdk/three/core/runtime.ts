@@ -6,6 +6,7 @@ import { createCrowdGroup } from './crowd';
 import { applySpawnTransform, CAM_SCRATCH, resolveRelUrl, resolveWorldPos } from './helpers';
 import { createHotReloadHandle } from './hotReload';
 import { createSpriteHandlers } from './sprite';
+import { registerSkyBakeOwner } from './worldAtmo';
 import type {
   AshfoxActor,
   AshfoxCrowdHandle,
@@ -69,6 +70,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
     return manifestPromise;
   };
   const templates = createTemplateCache(gltfLoader);
+  const releaseSkyBake = registerSkyBakeOwner(opts.renderer);
   const services = createServices(opts, getManifest, templates, fetchFn);
   const actors = new Set<AshfoxActor>();
   const instancedGroups = new Set<AshfoxInstancedGroup>();
@@ -84,12 +86,10 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
   const bindEntity = (root: THREE.Object3D, world: AshfoxEntityWorld): void => {
     entityBindings.set(root, { world, unbind: world.bindDynamicEntity(root) });
   };
-
   const unbindEntity = (root: THREE.Object3D): void => {
     entityBindings.get(root)?.unbind();
     entityBindings.delete(root);
   };
-
   const disposeWorldEntities = (world: AshfoxWorldHandle): void => {
     for (const actor of [...actors]) {
       if (entityBindings.get(actor.root)?.world === world) actor.dispose();
@@ -318,17 +318,18 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
     enableHotReload,
     dispose() {
       disposed = true;
-      for (const handle of [...hotReloadHandles]) handle.close();
+      for (const h of [...hotReloadHandles]) h.close();
       hotReloadHandles.clear();
-      for (const world of [...worlds]) world.dispose();
+      for (const w of [...worlds]) w.dispose();
       worlds.clear();
-      for (const actor of [...actors]) actor.dispose();
+      for (const a of [...actors]) a.dispose();
       actors.clear();
-      for (const group of [...instancedGroups]) group.dispose();
+      for (const g of [...instancedGroups]) g.dispose();
       instancedGroups.clear();
-      for (const crowd of [...crowds]) crowd.dispose();
+      for (const c of [...crowds]) c.dispose();
       crowds.clear();
       services.dispose();
+      releaseSkyBake();
     },
   };
 }
