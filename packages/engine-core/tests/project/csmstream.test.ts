@@ -58,7 +58,10 @@ import {
   createAshfoxWorldAtmosphere,
   createWorldLighting,
 } from '../../../../packages/library/sdk/three/adapters/v185';
-import { SunVisibilityPass } from '../../../../packages/library/sdk/three/core/sunVisibility/index';
+import {
+  SunVisibilityPass,
+  getWorldSunVisibilityPass,
+} from '../../../../packages/library/sdk/three/core/sunVisibility/index';
 import type { AshfoxWorldManifest } from '../../../../packages/library/sdk/three/core/worldTypes';
 
 ${THREE_TEST_PRELUDE}
@@ -71,18 +74,19 @@ export async function run(arg: { manifest: AshfoxWorldManifest; cameraSpawn: any
 
   const expScene = new THREE.Scene();
   const expCam = new THREE.PerspectiveCamera(46, 64 / 48, 0.25, 500);
+  const mkLoader = (mat: THREE.Material) => ({
+    loadAsync: async () => ({
+      scene: Object.assign(new THREE.Group(), {
+        children: [new THREE.Mesh(new THREE.PlaneGeometry(8, 8), mat)],
+      }),
+      animations: [],
+    } as never),
+  });
   const runtime = createAshfoxRuntime({
     scene: expScene,
     camera: expCam,
     renderer,
-    loader: {
-      loadAsync: async () => ({
-        scene: Object.assign(new THREE.Group(), {
-          children: [new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.MeshBasicMaterial())],
-        }),
-        animations: [],
-      } as never),
-    },
+    loader: mkLoader(new THREE.MeshBasicMaterial()),
   });
   const world = await runtime.loadWorld(arg.manifest.id, {
     manifest: { ...arg.manifest, cameraSpawn: arg.cameraSpawn },
@@ -97,6 +101,56 @@ export async function run(arg: { manifest: AshfoxWorldManifest; cameraSpawn: any
   world.dispose();
   const restoredExposure = renderer.toneMappingExposure;
   runtime.dispose();
+
+  const readSun = (s: THREE.Scene, p: SunVisibilityPass, m: Record<string, { value: any }> | null, wind: number) => {
+    const skyU = (s.getObjectByName('ashfoxWorldSky') as THREE.Mesh & { material: THREE.ShaderMaterial }).material.uniforms;
+    const dl = s.getObjectByName('ashfoxWorldAtmosphere')!.children.find((o): o is THREE.DirectionalLight => o instanceof THREE.DirectionalLight)!;
+    const c = dl.color.clone().multiplyScalar(dl.intensity);
+    const pack = (u: Record<string, { value: any }>) => [
+      ...u.uAshfoxCloudShadow!.value.toArray(), ...u.uAshfoxCloudWind!.value.toArray(),
+      ...u.uAshfoxSunVisDir!.value.toArray().slice(0, 3), ...u.uAshfoxSunVisSunColor!.value.toArray(),
+    ];
+    return {
+      pass: pack(p.uniforms), mirror: m ? pack(m) : null,
+      sky: [
+        skyU.uCloudAltitude!.value, skyU.uCloudCover!.value, skyU.uCloudDensity!.value, skyU.uTime!.value,
+        wind, wind, skyU.uRainHaze!.value, p.tierSpec.cloudLayers, ...skyU.uSunDir!.value.toArray(), c.r, c.g, c.b,
+      ],
+    };
+  };
+  const atmo = arg.manifest.atmosphere!, ws = arg.manifest.worldState!;
+  const matA = new THREE.MeshStandardMaterial(), matB = new THREE.MeshStandardMaterial();
+  let mirrorA: Record<string, { value: any }> | null = null, mirrorB: Record<string, { value: any }> | null = null;
+  matA.onBeforeCompile = (sh) => { mirrorA = sh.uniforms; };
+  matB.onBeforeCompile = (sh) => { mirrorB = sh.uniforms; };
+  const sceneA = new THREE.Scene(), sceneB = new THREE.Scene(), sceneC = new THREE.Scene();
+  const rtA = createAshfoxRuntime({ scene: sceneA, camera: expCam, renderer, loader: mkLoader(matA) });
+  const rtB = createAshfoxRuntime({ scene: sceneB, camera: expCam, loader: mkLoader(matB) });
+  const rtC = createAshfoxRuntime({ scene: sceneC, camera: expCam, renderer, loader: mkLoader(new THREE.MeshBasicMaterial()) });
+  const worldA = await rtA.loadWorld('a', { manifest: { ...arg.manifest, id: 'a', worldState: { ...ws, weatherPresets: [{ preset: 'rain', fogMultiplier: 2, precipKind: 'rain', precipIntensity: 0.35, windSpeed: 4 }] }, atmosphere: { ...atmo, clouds: { altitude: 420, coverage: 0.6 } } }, streamSidecars: false });
+  worldA.setWeather('rain'); worldA.setWetness({ rainIntensity: 1, surfaceWetness: 0.5 });
+  worldA.update(0.75, expCam); worldA.updateFlora(3.5); worldA.update(0.5, expCam); renderer.render(sceneA, expCam);
+  const passA = worldA.producers!.sunVisibility as SunVisibilityPass;
+  const afterUpdate = readSun(sceneA, passA, mirrorA, 3);
+  worldA.updateStill(expCam, 2.25);
+  const afterStill = readSun(sceneA, passA, mirrorA, 3);
+  worldA.setQuality('high'); worldA.update(0.25, expCam); renderer.render(sceneA, expCam);
+  const passA2 = worldA.producers!.sunVisibility as SunVisibilityPass;
+  const afterTier = { ...readSun(sceneA, passA2, mirrorA, 3), swapped: passA2 !== passA };
+  const worldB = await rtB.loadWorld('b', { manifest: { ...arg.manifest, id: 'b', worldState: { ...ws, defaultStage: 'noon' }, atmosphere: { ...atmo, clouds: { altitude: 310, coverage: 0.25 } } }, streamSidecars: false, enableAtmosphere: false });
+  worldB.attachAtmosphere(renderer, expCam); renderer.render(sceneB, expCam);
+  const passB = worldB.producers!.sunVisibility as SunVisibilityPass;
+  const lateAttach = readSun(sceneB, passB, mirrorB, 1);
+  worldA.update(0.25, expCam);
+  const worldBAfterA = readSun(sceneB, passB, mirrorB, 1);
+  worldA.dispose();
+  const disposedCleared = getWorldSunVisibilityPass(worldA.root) === undefined && passA2.isDisposed();
+  worldB.dispose(); rtA.dispose(); rtB.dispose();
+  const worldC = await rtC.loadWorld('c', { manifest: { ...arg.manifest, id: 'c' }, streamSidecars: false, enableAtmosphere: false });
+  worldC.producers!.updateAtmosphere(null, new THREE.Vector3(0, 1, 0), new THREE.Color(1, 0.5, 0.25), 2.5, { altitudeM: 512, coverage: 0.4, density: 0.5, storm: 0.2, clockS: 9, windScaleX: 2, windScaleZ: 4, cloudLayers: 3 }, renderer);
+  const uC = (worldC.producers!.sunVisibility as SunVisibilityPass).uniforms;
+  const standalone = [...uC.uAshfoxCloudShadow.value.toArray(), ...uC.uAshfoxCloudWind.value.toArray(), ...uC.uAshfoxSunVisSunColor.value.toArray()];
+  worldC.dispose(); rtC.dispose();
 
   {
     const warmScene = new THREE.Scene(), warmRoot = new THREE.Group();
@@ -178,7 +232,12 @@ export async function run(arg: { manifest: AshfoxWorldManifest; cameraSpawn: any
     };
   }
   renderer.dispose();
-  return { stageExposures, restoredExposure, tierResults };
+  return {
+    stageExposures,
+    restoredExposure,
+    atmoSync: { afterUpdate, afterStill, afterTier, lateAttach, worldBAfterA, disposedCleared, standalone },
+    tierResults,
+  };
 }
 `;
 
@@ -188,6 +247,15 @@ registerTest(
     const res = await runBrowserModule<{
       stageExposures: number[];
       restoredExposure: number;
+      atmoSync: {
+        afterUpdate: { pass: number[]; mirror: number[] | null; sky: number[] };
+        afterStill: { pass: number[]; mirror: number[] | null; sky: number[] };
+        afterTier: { pass: number[]; mirror: number[] | null; sky: number[]; swapped: boolean };
+        lateAttach: { pass: number[]; mirror: number[] | null; sky: number[] };
+        worldBAfterA: { pass: number[]; mirror: number[] | null; sky: number[] };
+        disposedCleared: boolean;
+        standalone: number[];
+      };
       tierResults: Record<
         LookQualityTier,
         {
@@ -204,6 +272,31 @@ registerTest(
     }>(BROWSER_CSM_STREAM, { manifest, cameraSpawn }, path.resolve(__dirname, '../support'));
     assert.deepEqual(res.stageExposures, [2 ** 127, 2 ** 127, 2 ** 127]);
     assert.equal(res.restoredExposure, 1);
+    const { atmoSync: a } = res;
+    const eqVec = (got: number[] | null, exp: number[], label: string) => {
+      assert.ok(got && got.length === exp.length, `${label} missing`);
+      for (let i = 0; i < exp.length; i++)
+        assert.ok(Math.abs(got[i]! - exp[i]!) < 1e-4, `${label}[${i}]: ${got[i]} vs ${exp[i]}`);
+    };
+    for (const [k, s] of [
+      ['afterUpdate', a.afterUpdate],
+      ['afterStill', a.afterStill],
+      ['afterTier', a.afterTier],
+      ['lateAttach', a.lateAttach],
+      ['worldBAfterA', a.worldBAfterA],
+    ] as const) {
+      eqVec(s.pass, s.sky, `${k}.pass`);
+      eqVec(s.mirror, s.sky, `${k}.mirror`);
+    }
+    assert.equal(a.afterUpdate.sky[0], 420);
+    assert.equal(a.afterUpdate.sky[4], 3);
+    assert.equal(a.afterStill.sky[3], a.afterUpdate.sky[3]);
+    assert.equal(a.afterTier.swapped, true);
+    assert.equal(a.afterTier.sky[7], LOOK_QUALITY_TIERS.high.cloudLayers);
+    assert.equal(a.lateAttach.sky[0], 310);
+    assert.deepEqual(a.worldBAfterA.pass, a.lateAttach.pass);
+    assert.equal(a.disposedCleared, true);
+    eqVec(a.standalone, [512, 0.4, 0.5, 9, 2, 4, 0.2, 3, 2.5, 1.25, 0.625], 'standalone');
     for (const [tier, spec] of Object.entries(LOOK_QUALITY_TIERS) as [
       LookQualityTier,
       (typeof LOOK_QUALITY_TIERS)[LookQualityTier],

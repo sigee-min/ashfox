@@ -53,10 +53,8 @@ import type { AmbiencePool } from './soundPool';
 import {
   createPhase2FrameController,
   type Phase2ProducerBundle,
-  type Phase2SunCloudInput,
   type Phase2VoxelGiChunkInput,
 } from './temporalCamera/frameBindings';
-import { LOOK_QUALITY_TIERS } from '../../spec/look';
 
 const ENTITY_WORLD_OWNERS = new WeakMap<THREE.Object3D, AshfoxWorldHandle>();
 const INTERIOR_PROP_CULL_M = 64;
@@ -249,16 +247,6 @@ function createWorldHandle(
 
   let atmosphere: AshfoxWorldAtmosphere | undefined;
   let producers: Phase2ProducerBundle | undefined;
-  const sunCloudScratch: { -readonly [K in keyof Phase2SunCloudInput]: Phase2SunCloudInput[K] } = {
-    altitudeM: 220,
-    coverage: 0,
-    density: 0,
-    storm: 0,
-    clockS: 0,
-    windScaleX: 1,
-    windScaleZ: 1,
-    cloudLayers: LOOK_QUALITY_TIERS[quality].cloudLayers,
-  };
   const sceneUd = scene.userData as {
     __ashfoxBeforeRender?: Array<(r: THREE.WebGLRenderer, s: THREE.Scene, c: THREE.Camera) => void>;
     __ashfoxPhase2Producers?: Phase2ProducerBundle;
@@ -304,23 +292,6 @@ function createWorldHandle(
       sceneUd.__ashfoxPhase2Producers = producers;
     }
     return producers;
-  };
-  const syncProducersAtmo = (): void => {
-    if (!producers?.sunVisibility || !atmosphere) return;
-    const env = atmosphere.getWaterEnv();
-    sunCloudScratch.coverage = env.cloudCoverage ?? 0;
-    sunCloudScratch.density = env.cloudDensity ?? 0;
-    sunCloudScratch.storm = activeProfile?.precipIntensity ?? 0;
-    sunCloudScratch.clockS = floraTimeUniform.value;
-    sunCloudScratch.cloudLayers = LOOK_QUALITY_TIERS[quality].cloudLayers;
-    producers.updateAtmosphere(
-      null,
-      atmosphere.getSunDirection(),
-      atmosphere.getSunColor(),
-      env.daylight,
-      sunCloudScratch,
-      initRenderer,
-    );
   };
   const water = createWaterSurfaceRegistry({
     seaLevel: manifest.seaLevel,
@@ -377,6 +348,7 @@ function createWorldHandle(
     if (renderer) initRenderer = renderer;
     if (camera) attachedCamera = camera;
     if (activeCamera) applyWorldLens(attachedCamera, activeCamera);
+    ensureProducers(renderer);
     if (!atmosphere) {
       atmosphere = createAshfoxWorldAtmosphere(scene, renderer, {
         quality,
@@ -397,8 +369,6 @@ function createWorldHandle(
       }
     }
     syncWaterAtmo();
-    ensureProducers(renderer);
-    syncProducersAtmo();
     return atmosphere;
   };
   const beforeRenderHook = (r: THREE.WebGLRenderer, s: THREE.Scene, c: THREE.Camera): void => {
@@ -535,7 +505,6 @@ function createWorldHandle(
       activeProfile?.preset ?? '',
     );
     syncWaterAtmo(!still);
-    syncProducersAtmo();
     const wetState = wetness.getState();
     if (!still && ambience) {
       let maxWind = 1;
