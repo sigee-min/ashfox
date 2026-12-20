@@ -149,31 +149,41 @@ vec3 ashfoxTerrainPomUv(vec2 baseUv, vec2 gradX, vec2 gradY, vec3 tView, float l
 // Directional height visibility toward the light without a flat 0.40 shadow floor.
 float ashfoxPomDirectionalVis(float obstruction, float fade, float nDotL) {
   if (nDotL <= 0.0 || fade <= 0.0) return 1.0;
-  float occ = smoothstep(0.0, 0.85, clamp(obstruction, 0.0, 1.0));
+  float occ = smoothstep(0.0, 0.44, clamp(obstruction, 0.0, 1.0));
   float trans = mix(1.0, 0.08, occ);
-  float angleFade = smoothstep(0.0, 0.08, nDotL);
+  float angleFade = smoothstep(0.0, 0.06, nDotL);
   return mix(1.0, trans, clamp(fade * angleFade, 0.0, 1.0));
 }
 
 float ashfoxPomSun(vec3 hit, vec2 origin, vec3 light, float layer, float depth, float fade, vec4 bounds) {
   if (light.z <= 0.0 || uAshfoxSunElevation <= 0.0) return 1.0;
   if (hit.z <= 0.001) return 1.0;
-  float lightZ = max(light.z, 0.08);
-  float obstruction = 0.0;
-  float stride = hit.z / (lightZ * float(ASHFOX_POM_SHADOW_STEPS));
-  vec2 advance = light.xy * (stride * depth);
-  float rise = hit.z / float(ASHFOX_POM_SHADOW_STEPS);
-  float shadowRange = min(depth * 3.0, 0.28);
+  float lightZ = max(light.z, 0.06);
+  float startH = 1.0 - hit.z;
+  float rayLen = hit.z / lightZ;
+  int steps = min(ASHFOX_POM_SHADOW_STEPS * 2, 16);
+  float invSteps = 1.0 / float(steps);
+  float rise = hit.z * invSteps;
   vec2 tile = floor(origin);
-  vec2 local = origin - tile;
+  vec2 hitLocal = hit.xy - tile;
   vec4 localBounds = bounds - tile.xyxy;
-  for (int i = 1; i <= ASHFOX_POM_SHADOW_STEPS; ++i) {
-    float t = float(i) * stride;
-    vec2 offsetUv = hit.xy - origin + advance * float(i);
-    vec2 uv = ashfoxPomClamp(local, offsetUv, shadowRange, localBounds);
+  vec2 stepUv = light.xy * (rayLen * invSteps * max(depth * 2.2, 0.01));
+  float obstruction = 0.0;
+  for (int i = 1; i <= 16; ++i) {
+    if (i > steps) break;
+    float f = float(i);
+#if defined(ASHFOX_ATLAS_COUNT) || defined(ASHFOX_ATLAS_POM)
+    vec2 uv = clamp(hitLocal + stepUv * f, localBounds.xy, localBounds.zw);
+#else
+    vec2 uv = fract(hitLocal + stepUv * f);
+#endif
     float sampled = ashfoxPomFetch(uv, layer);
-    float ray = 1.0 - hit.z + float(i) * rise + 0.015;
-    obstruction = max(obstruction, ashfoxPomShadowStep(sampled, ray, t));
+    float ray = startH + f * rise + 0.008;
+    float diff = sampled - ray;
+    if (diff > 0.0) {
+      float prox = 1.0 - 0.35 * (f * invSteps);
+      obstruction = max(obstruction, diff * 6.5 * prox);
+    }
   }
   return ashfoxPomDirectionalVis(obstruction, fade, light.z);
 }

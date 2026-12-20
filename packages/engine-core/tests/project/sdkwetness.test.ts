@@ -159,37 +159,48 @@ vec4 evalPbrSurface(float skyExp, float wetLevel, float puddleCov, float rainInt
     );
     const aerialFn = fs
       .readFileSync(path.join(v185, 'worldAerial.glsl'), 'utf8')
-      .match(/float ashfoxBankCapillaryMask[\s\S]*?return clamp\(rich[\s\S]*?\n\}/)![0];
+      .match(/float ashfoxBankCapillaryMask[\s\S]*?return clamp\(min\(deep[\s\S]*?\n\}/)![0];
     const dirVisFn = fs
       .readFileSync(path.join(v185, 'atlasPom.glsl'), 'utf8')
-      .match(/float ashfoxPomDirectionalVis[\s\S]*?\n\}/)![0];
+      .match(/float ashfoxPomDirectionalVis[\s\S]*?\n#endif\n#endif/)![0]
+      .replace(/\n#endif\n#endif$/, '');
+    const pomStub = `const float uAshfoxSunElevation = 1.0;\n#define ASHFOX_POM_SHADOW_STEPS 6\nfloat ashfoxPomFetch(vec2 uv, float l) { return (uv.x > 0.4 && uv.x < 0.6) ? 0.15 : 0.95; }`;
     const bindProbes = [
       `vec4(${sampleShore(13.5, 18.1, 10, 1.0)}, ${sampleShore(-20, 18.1, -20, 1.0)}, ${sampleShore(-20, 2.1, -20, 1.0)}, ${sampleShore(13.5, 18.1, 10, 0.0)})`,
       `evalPbrSurface(1.0, 0.0, 0.0, 0.0, 0.0)`,
       `evalPbrSurface(0.0, 0.95, 0.85, 0.9, 1.5)`,
       `evalPbrSurface(1.0, 0.95, 0.85, 0.9, 0.5)`,
       `evalPbrSurface(1.0, 0.95, 0.85, 0.9, 2.2)`,
-      `vec4(ashfoxBankCapillaryMask(0.15, 0.0, 1.0, 0.0, 0.65), ashfoxBankCapillaryMask(0.80, 0.0, 1.0, 0.0, 0.65), ashfoxBankCapillaryMask(0.32, 0.0, 1.0, 0.0, 0.08), ashfoxBankCapillaryMask(0.15, 0.0, 1.0, -1.0, 0.65))`,
-      `vec4(ashfoxPorousWetAlbedo(vec3(0.5, 0.16, 0.12), 1.0, 0.65, 0.62), ashfoxPorousWetAlbedo(vec3(0.5, 0.16, 0.12), 1.0, 0.08, 0.62).r)`,
+      `vec4(ashfoxBankCapillaryMask(0.15, 0.0, 1.0, 0.0, 0.65), ashfoxBankCapillaryMask(0.30, 0.0, 1.0, 0.0, 0.65), ashfoxBankCapillaryMask(0.80, 0.0, 1.0, 0.0, 0.65), ashfoxBankCapillaryMask(0.32, 0.0, 1.0, 0.0, 0.08))`,
+      `vec4(ashfoxPorousWetAlbedo(vec3(0.5, 0.16, 0.12), 0.95, 0.65, 0.8), ashfoxPorousWetAlbedo(vec3(0.5, 0.16, 0.12), 0.95, 0.08, 0.8).r)`,
       `vec4(ashfoxPomDirectionalVis(0.0, 1.0, 0.4), ashfoxPomDirectionalVis(1.0, 1.0, 0.4), ashfoxPomDirectionalVis(1.0, 1.0, -0.2), ashfoxPomDirectionalVis(1.0, 0.0, 0.4))`,
+      `vec4(ashfoxPomSun(vec3(0.58, 0.5, 0.85), vec2(0.58, 0.5), normalize(vec3(0.7, 0.0, 0.7)), 0.0, 0.045, 1.0, vec4(0.0, 0.0, 1.0, 1.0)), ashfoxPomSun(vec3(0.58, 0.5, 0.85), vec2(0.58, 0.5), normalize(vec3(-0.7, 0.0, 0.7)), 0.0, 0.045, 1.0, vec4(0.0, 0.0, 1.0, 1.0)), ashfoxPomSun(vec3(0.42, 0.5, 0.85), vec2(0.42, 0.5), normalize(vec3(0.7, 0.0, 0.7)), 0.0, 0.045, 1.0, vec4(0.0, 0.0, 1.0, 1.0)), ashfoxPomSun(vec3(0.42, 0.5, 0.85), vec2(0.42, 0.5), normalize(vec3(-0.7, 0.0, 0.7)), 0.0, 0.045, 1.0, vec4(0.0, 0.0, 1.0, 1.0)))`,
     ];
     const [bindRows] = await runWebgl2Probes([
       {
         label: 'wet-bind',
-        glsl: `${emitGlslCore('noise', 'wetness')}\n${aerialFn}\n${dirVisFn}\n${helper}`,
+        glsl: `${emitGlslCore('noise', 'wetness')}\n${aerialFn}\n${pomStub}\n${dirVisFn}\n${helper}`,
         main: probeSwitch(bindProbes),
         count: bindProbes.length,
       },
     ]);
-    const [shore, dryBase, sheltered, wetT0, wetT1, cap, alb, vis] = bindRows!;
+    const [shore, dryBase, sheltered, wetT0, wetT1, cap, alb, vis, rev] = bindRows!;
     assert.ok(shore![0] > 0.5 && shore![1] === 0 && shore![2] === 0 && shore![3] === 0);
     assert.deepEqual([...sheltered!], [...dryBase!]);
     assert.ok(wetT0![0] < dryBase![0] && wetT0![1] < 0.15 && wetT0![2] !== wetT1![2]);
-    assert.ok(cap![0] > 0.5 && cap![1] === 0 && cap![2] === 0 && cap![3] === 0);
     assert.ok(
-      alb![0] < 0.5 && alb![0] < alb![3] && alb![2] > 0.02 && alb![0] / alb![2] > 0.5 / 0.12,
+      cap![0] > 0.7 && cap![1] > 0.1 && cap![1] < cap![0] && cap![2] === 0 && cap![3] === 0,
+    );
+    assert.ok(
+      alb![0] < 0.25 &&
+        alb![1] < 0.16 &&
+        alb![2] > 0.005 &&
+        alb![2] < 0.12 &&
+        alb![0] < alb![3] &&
+        alb![0] / alb![2] > 0.5 / 0.12,
     );
     assert.ok(vis![0] === 1 && vis![1] < 0.15 && vis![2] === 1 && vis![3] === 1);
+    assert.ok(rev![0] < 0.15 && rev![1] > 0.5 && rev![2] > 0.5 && rev![3] < 0.15);
     console.log('sdkwetness: physics, _SKY_EDGE & real WebGL2 wetness/shore verified');
   })(),
 );
