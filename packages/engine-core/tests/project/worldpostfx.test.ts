@@ -28,6 +28,12 @@ const BROWSER_SKY = `
 import * as THREE from 'three';
 import { renderSky, skyModes } from './skypixels';
 import { AshfoxPostGraph } from '../../../library/sdk/three/adapters/v185';
+import {
+  createPhase2FrameController,
+  type Phase2VoxelGiBrick,
+  type Phase2VoxelGiChunkInput,
+  type Phase2VoxelGiProducer,
+} from '../../../library/sdk/three/core/temporalCamera/frameBindings';
 
 ${THREE_TEST_PRELUDE}
 export async function run() {
@@ -220,6 +226,63 @@ export async function run() {
   const cReuse = [mRead(16, 12), mRead(2, 2)]; bgTex.dispose();
   const mob = [mUiPx, mScenePx, mHiddenPx, mSceneNoUiPx, mCalls, mOk, [mFailThrew, mFailCalls, ...mSnap()], [mSt.tier, mSt.transientBytes, mSt.temporalBytes, mSt.targetAllocations, mSt.passesExecuted, mSt.exposureMode, mSt.exposureEv, mSt.taaActive]];
   mGraph.dispose();
+  const mkGiFixture = (decodeChunk: Phase2VoxelGiProducer['decodeChunk']) => {
+    const tex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); tex.needsUpdate = true;
+    const uploaded: string[] = []; const evicted: string[] = []; const freeSlots = [7, 6, 5, 4, 3, 2, 1, 0]; const slots = new Map<string, number>(); let props = 0;
+    const gi: Phase2VoxelGiProducer = {
+      atlasWidth: 8, atlasHeight: 8, estimatedBytes: 0, activeBrickCount: () => slots.size,
+      getTextures: () => ({ shR: tex, shG: tex, shB: tex, geomOpacity: tex }), decodeChunk,
+      uploadBrick(b) { const k = b.cx + ':' + b.cy + ':' + b.cz; uploaded.push(k); let s = slots.get(k); if (s === undefined) { s = freeSlots.pop() ?? -1; if (s >= 0) slots.set(k, s); } return s; },
+      evictBrick(cx, cy, cz) { const k = cx + ':' + cy + ':' + cz; const s = slots.get(k); if (s === undefined) return false; slots.delete(k); freeSlots.push(s); evicted.push(k); return true; },
+      propagate() { props += 1; }, setTier() {}, dispose() { tex.dispose(); slots.clear(); },
+    };
+    return { gi, uploaded, evicted, props: () => props };
+  };
+  const mkBrick = (cx: number): Phase2VoxelGiBrick => ({ cx, cy: 0, cz: 0, opacity: new Float32Array(1), transmittance: new Float32Array(1), skyVisibility: new Float32Array([1]), albedo: new Float32Array(3), shR: new Float32Array([1]), shG: new Float32Array([1]), shB: new Float32Array([1]) });
+  const mkChunk = (cx: number, r: THREE.Object3D): Phase2VoxelGiChunkInput => ({ key: cx + '_0', cx, cz: 0, boundsMin: [cx * 8, 0, 0], boundsMax: [cx * 8 + 8, 8, 8], root: r, meta: { cx, cz: 0, boundsMin: [cx * 8, 0, 0], boundsMax: [cx * 8 + 8, 8, 8] }, worldMatrix: new THREE.Matrix4(), readBytes: async () => undefined });
+  const giScene = new THREE.Scene(); const giMat = new THREE.ShaderMaterial({ uniforms: { uAshfoxGiPacked: { value: null }, uAshfoxGiReady: { value: 0 }, uAshfoxGiBrickKeys: { value: [] } } });
+  giScene.add(new THREE.Mesh(new THREE.BoxGeometry(), giMat));
+  const giNoProd = createPhase2FrameController({ root: giScene, renderer, tier: 'balanced' });
+  await giNoProd.whenGiSettled(giScene); const giNoProdReady = giNoProd.giUniforms.uAshfoxGiReady.value;
+  giNoProd.dispose();
+  const deferred = new Map<string, { res: (v: readonly Phase2VoxelGiBrick[]) => void; rej: (e: unknown) => void }[]>();
+  const giFix = mkGiFixture((inp) => new Promise((res, rej) => { const list = deferred.get(inp.key) ?? []; list.push({ res, rej }); deferred.set(inp.key, list); }));
+  const giCtrl = createPhase2FrameController({ root: giScene, renderer, tier: 'balanced' });
+  giCtrl.registerVoxelGi(giFix.gi);
+  for (let i = 7; i >= 0; i -= 1) giCtrl.onChunkCommit(mkChunk(i, giScene));
+  let giDone = false; const giWait = giCtrl.whenGiSettled(giScene).then(() => { giDone = true; });
+  await Promise.resolve(); const giPendingBefore = !giDone;
+  for (let i = 7; i >= 0; i -= 1) deferred.get(i + '_0')![0]!.res([mkBrick(i)]);
+  await giWait;
+  const giProps1 = giFix.props(); giCtrl.syncGi(giScene); const giPropsAfter = giFix.props();
+  const giKeys = giCtrl.giUniforms.uAshfoxGiBrickKeys.value.slice(0, 8).map((v) => [v.x, v.w]);
+  const giBound = [giMat.uniforms.uAshfoxGiReady.value, giMat.uniforms.uAshfoxGiPacked.value !== null];
+  const giFailErr = new Error('bad gi');
+  giCtrl.onChunkCommit(mkChunk(0, giScene)); deferred.get('0_0')!.at(-1)!.rej(giFailErr);
+  await Promise.resolve(); await Promise.resolve();
+  let giCaught = ''; try { await giCtrl.whenGiSettled(giScene); } catch (err) { giCaught = (err as Error).message; }
+  giCtrl.onChunkUnload('0_0'); await giCtrl.whenGiSettled(giScene);
+  giCtrl.onChunkCommit(mkChunk(0, giScene)); const rep1 = deferred.get('0_0')!.at(-1)!;
+  const repWait = giCtrl.whenGiSettled(giScene);
+  giCtrl.onChunkCommit(mkChunk(0, giScene)); const rep2 = deferred.get('0_0')!.at(-1)!;
+  rep1.rej(new Error('stale err')); rep1.res([mkBrick(9)]); await Promise.resolve();
+  rep2.res([mkBrick(0)]); await repWait;
+  const giStaleIgnored = !giFix.uploaded.includes('9:0:0') && giFix.gi.activeBrickCount() === 8;
+  giCtrl.onChunkCommit(mkChunk(0, giScene)); const unloadWait = giCtrl.whenGiSettled(giScene);
+  giCtrl.onChunkUnload('0_0'); await unloadWait;
+  const giUnloadCount = giFix.gi.activeBrickCount();
+  giCtrl.onChunkCommit(mkChunk(1, giScene)); const tierWait = giCtrl.whenGiSettled(giScene);
+  giCtrl.setTier('mobile'); await tierWait;
+  const giMobileReady = giCtrl.giUniforms.uAshfoxGiReady.value;
+  giCtrl.dispose(); giFix.gi.dispose();
+  const lateFix = mkGiFixture(async (inp) => [mkBrick(inp.cx)]);
+  const lateChunks = [mkChunk(1, giScene), mkChunk(0, giScene)];
+  const lateCtrl = createPhase2FrameController({ root: giScene, renderer, tier: 'balanced', getResidentChunks: () => lateChunks });
+  lateCtrl.registerVoxelGi(lateFix.gi); await lateCtrl.whenGiSettled(giScene);
+  const giLate = [lateFix.gi.activeBrickCount(), lateFix.uploaded[0]];
+  lateCtrl.onChunkCommit(mkChunk(2, giScene)); const dispWait = lateCtrl.whenGiSettled(giScene);
+  lateCtrl.dispose(); await dispWait; lateFix.gi.dispose(); giMat.dispose();
+  const giRes = { giNoProdReady, giPendingBefore, giProps: [giProps1, giPropsAfter], giKeys, giUploaded: giFix.uploaded, giBound, giCaught, giStaleIgnored, giUnloadCount, giMobileReady, giLate };
   const glErr = gl.getError();
   graph.dispose(); renderer.dispose();
   const dsState = [
@@ -230,7 +293,7 @@ export async function run() {
     dsBindCalls,
     dsUnbindCalls,
   ];
-  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, cont, cThrow, cReuse };
+  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, cont, cThrow, cReuse, giRes };
 }
 `;
 
@@ -273,6 +336,19 @@ const runSkyWebgl = async (): Promise<void> => {
     cont: [number[], number[], number[], number[], boolean[]][];
     cThrow: boolean[];
     cReuse: number[][];
+    giRes: {
+      giNoProdReady: number;
+      giPendingBefore: boolean;
+      giProps: [number, number];
+      giKeys: [number, number][];
+      giUploaded: string[];
+      giBound: [number, boolean];
+      giCaught: string;
+      giStaleIgnored: boolean;
+      giUnloadCount: number;
+      giMobileReady: number;
+      giLate: [number, string | undefined];
+    };
   }>(BROWSER_SKY, undefined, path.resolve(__dirname, '../support'));
   assert.equal(r.glErr, 0, 'zero WebGL2 errors during direct sky + post camera optics');
   for (const [mode, px] of Object.entries(r.skyPixels)) {
@@ -372,6 +448,23 @@ const runSkyWebgl = async (): Promise<void> => {
     'UI continuation throw restores state and reuses next frame',
   );
   assert.ok(r.cReuse[0]![0]! > 240, `reuse ui=${r.cReuse[0]}`);
+  assert.deepEqual(
+    r.giRes,
+    {
+      giNoProdReady: 0,
+      giPendingBefore: true,
+      giProps: [1, 1],
+      giKeys: [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [i, i]),
+      giUploaded: [0, 1, 2, 3, 4, 5, 6, 7].map((i) => `${i}:0:0`).concat('0:0:0'),
+      giBound: [1, true],
+      giCaught: 'bad gi',
+      giStaleIgnored: true,
+      giUnloadCount: 7,
+      giMobileReady: 0,
+      giLate: [2, '0:0:0'],
+    },
+    'whenGiSettled barrier drains balanced bricks deterministically and handles lifecycle',
+  );
   console.log('worldpostfx: quality specs + direct WebGL2 sky + auto-exposure/TAA verified');
 };
 

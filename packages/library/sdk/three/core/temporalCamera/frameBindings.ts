@@ -305,6 +305,7 @@ export interface Phase2ProducerBundle {
     renderer?: THREE.WebGLRenderer,
   ) => void;
   readonly syncGi: (scene: THREE.Scene) => void;
+  readonly whenGiSettled: (scene: THREE.Scene) => Promise<void>;
   readonly syncSun: (
     renderer: THREE.WebGLRenderer,
     scene: THREE.Scene,
@@ -507,6 +508,28 @@ interface GiBrickSlotEntry {
   readonly slot: number;
 }
 
+interface InFlightGiDecode {
+  readonly gen: number;
+  readonly worldGen: number;
+  readonly gi: Phase2VoxelGiProducer;
+}
+
+interface FailedGiDecode {
+  readonly gen: number;
+  readonly worldGen: number;
+  readonly gi: Phase2VoxelGiProducer;
+  readonly error: unknown;
+}
+
+const compareChunkInputs = (a: Phase2VoxelGiChunkInput, b: Phase2VoxelGiChunkInput): number =>
+  a.cx - b.cx || a.cz - b.cz || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+
+const comparePendingBricks = (a: PendingGiBrick, b: PendingGiBrick): number =>
+  a.brick.cx - b.brick.cx ||
+  a.brick.cy - b.brick.cy ||
+  a.brick.cz - b.brick.cz ||
+  (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+
 const giBrickKey = (cx: number, cy: number, cz: number): string =>
   `${Math.trunc(cx)}:${Math.trunc(cy)}:${Math.trunc(cz)}`;
 
@@ -539,6 +562,9 @@ export function createPhase2FrameController(
   const boundGiShaderMats = new Set<THREE.ShaderMaterial>();
   const boundSunShaderMats = new Set<THREE.ShaderMaterial>();
   const chunkGiGen = new Map<string, number>();
+  const inFlightDecodes = new Map<string, InFlightGiDecode>();
+  const chunkGiErrors = new Map<string, FailedGiDecode>();
+  const giWaiters = new Set<() => void>();
   const chunkBricks = new Map<string, (readonly [number, number, number])[]>();
   const brickSlots = new Map<string, GiBrickSlotEntry>();
   const pendingBricks: PendingGiBrick[] = [];
@@ -608,13 +634,28 @@ export function createPhase2FrameController(
     lastBrickCount = 0;
   };
 
+  const wakeGiWaiters = (): void => {
+    if (giWaiters.size === 0) return;
+    const list = [...giWaiters];
+    giWaiters.clear();
+    for (const wake of list) wake();
+  };
+
+  const waitForGiWake = (): Promise<void> =>
+    new Promise<void>((resolve) => {
+      giWaiters.add(resolve);
+    });
+
   const resetBrickTracking = (): void => {
+    inFlightDecodes.clear();
+    chunkGiErrors.clear();
     pendingBricks.length = 0;
     chunkBricks.clear();
     brickSlots.clear();
     layoutOverride = {};
     hasRootMatrix = false;
     giUniforms.uAshfoxGiOrigin.value.w = 0;
+    wakeGiWaiters();
   };
 
   const syncGiLayoutAndKeys = (gi: Phase2VoxelGiProducer): void => {
@@ -630,8 +671,12 @@ export function createPhase2FrameController(
     const origin = ext?.origin ?? layoutOverride.origin ?? VOXEL_GI_DEFAULT_ATLAS_LAYOUT.origin;
     giUniforms.uAshfoxGiGrid.value.set(core, halo, scale, cols);
     const keys = giUniforms.uAshfoxGiBrickKeys.value;
+    const entries = [...brickSlots.values()];
+    if (entries.length > 1) {
+      entries.sort((a, b) => a.cx - b.cx || a.cy - b.cy || a.cz - b.cz);
+    }
     let count = 0;
-    for (const entry of brickSlots.values()) {
+    for (const entry of entries) {
       if (count >= GI_MAX_BRICKS) break;
       keys[count]!.set(entry.cx, entry.cy, entry.cz, entry.slot);
       count += 1;
@@ -668,7 +713,10 @@ export function createPhase2FrameController(
 
   const onChunkUnload = (key: string): void => {
     bumpChunkGen(key);
+    inFlightDecodes.delete(key);
+    chunkGiErrors.delete(key);
     const changed = evictChunkKey(key);
+    wakeGiWaiters();
     if (!changed) return;
     giDirty = true;
     const gi = resolveActiveGi();
@@ -677,10 +725,35 @@ export function createPhase2FrameController(
     }
   };
 
+  const applyLayoutOverride = (decoded: Phase2VoxelGiChunkBricks): void => {
+    if (
+      decoded.cellScaleM === undefined &&
+      decoded.origin === undefined &&
+      decoded.brickCore === undefined &&
+      decoded.brickHalo === undefined &&
+      decoded.atlasCols === undefined &&
+      decoded.atlasRows === undefined
+    ) {
+      return;
+    }
+    layoutOverride = {
+      ...layoutOverride,
+      ...(decoded.cellScaleM !== undefined ? { cellScaleM: decoded.cellScaleM } : {}),
+      ...(decoded.origin !== undefined ? { origin: decoded.origin } : {}),
+      ...(decoded.brickCore !== undefined ? { brickCore: decoded.brickCore } : {}),
+      ...(decoded.brickHalo !== undefined ? { brickHalo: decoded.brickHalo } : {}),
+      ...(decoded.atlasCols !== undefined ? { atlasCols: decoded.atlasCols } : {}),
+      ...(decoded.atlasRows !== undefined ? { atlasRows: decoded.atlasRows } : {}),
+    };
+  };
+
   const onChunkCommit = (chunk: Phase2VoxelGiChunkInput): void => {
     const gen = bumpChunkGen(chunk.key);
+    inFlightDecodes.delete(chunk.key);
+    chunkGiErrors.delete(chunk.key);
     const evicted = evictChunkKey(chunk.key);
     if (evicted) giDirty = true;
+    wakeGiWaiters();
     if (disposed || currentTier === 'mobile') return;
     const gi = resolveActiveGi();
     if (!gi) return;
@@ -688,56 +761,97 @@ export function createPhase2FrameController(
     if (!gi.decodeChunk || !gi.uploadBrick) return;
     const worldGen = worldGiGen;
     const targetGi = gi;
-    void gi.decodeChunk(chunk).then(
-      (decoded) => {
-        if (
-          disposed ||
-          currentTier === 'mobile' ||
-          worldGen !== worldGiGen ||
-          chunkGiGen.get(chunk.key) !== gen ||
-          resolveActiveGi() !== targetGi ||
-          !decoded
-        ) {
-          return;
-        }
+    const isCurrent = (): boolean =>
+      !disposed &&
+      currentTier !== 'mobile' &&
+      worldGen === worldGiGen &&
+      chunkGiGen.get(chunk.key) === gen &&
+      resolveActiveGi() === targetGi;
+    const handleFailure = (error: unknown): void => {
+      if (!isCurrent()) return;
+      inFlightDecodes.delete(chunk.key);
+      chunkGiErrors.set(chunk.key, { gen, worldGen, gi: targetGi, error });
+      wakeGiWaiters();
+    };
+    const handleSuccess = (
+      decoded: readonly Phase2VoxelGiBrick[] | Phase2VoxelGiChunkBricks | null | undefined,
+    ): void => {
+      if (!isCurrent()) return;
+      inFlightDecodes.delete(chunk.key);
+      if (decoded) {
         const hasEnvelope = 'bricks' in decoded;
         const bricks = hasEnvelope ? decoded.bricks : decoded;
-        if (bricks.length === 0) return;
-        if (hasEnvelope) {
-          if (
-            decoded.cellScaleM !== undefined ||
-            decoded.origin !== undefined ||
-            decoded.brickCore !== undefined ||
-            decoded.brickHalo !== undefined ||
-            decoded.atlasCols !== undefined ||
-            decoded.atlasRows !== undefined
-          ) {
-            layoutOverride = {
-              ...layoutOverride,
-              ...(decoded.cellScaleM !== undefined ? { cellScaleM: decoded.cellScaleM } : {}),
-              ...(decoded.origin !== undefined ? { origin: decoded.origin } : {}),
-              ...(decoded.brickCore !== undefined ? { brickCore: decoded.brickCore } : {}),
-              ...(decoded.brickHalo !== undefined ? { brickHalo: decoded.brickHalo } : {}),
-              ...(decoded.atlasCols !== undefined ? { atlasCols: decoded.atlasCols } : {}),
-              ...(decoded.atlasRows !== undefined ? { atlasRows: decoded.atlasRows } : {}),
-            };
+        if (bricks.length > 0) {
+          if (hasEnvelope) {
+            applyLayoutOverride(decoded);
+          } else if (bricks[0]?.cellScaleM !== undefined) {
+            layoutOverride = { ...layoutOverride, cellScaleM: bricks[0].cellScaleM };
           }
-        } else if (bricks[0]?.cellScaleM !== undefined) {
-          layoutOverride = { ...layoutOverride, cellScaleM: bricks[0].cellScaleM };
+          for (const brick of bricks) {
+            pendingBricks.push({ key: chunk.key, gen, worldGen, gi: targetGi, brick });
+          }
+          giDirty = true;
         }
-        for (const brick of bricks) {
-          pendingBricks.push({ key: chunk.key, gen, worldGen, gi: targetGi, brick });
-        }
-        giDirty = true;
-      },
-      () => {},
-    );
+      }
+      wakeGiWaiters();
+    };
+    inFlightDecodes.set(chunk.key, { gen, worldGen, gi: targetGi });
+    let promise: Promise<
+      readonly Phase2VoxelGiBrick[] | Phase2VoxelGiChunkBricks | null | undefined
+    >;
+    try {
+      promise = gi.decodeChunk(chunk);
+    } catch (error) {
+      handleFailure(error);
+      return;
+    }
+    void promise.then(handleSuccess, handleFailure);
   };
 
   const replayResidentChunks = (): void => {
     const resident = ctx.getResidentChunks?.();
     if (!resident || resident.length === 0) return;
-    for (const chunk of resident) onChunkCommit(chunk);
+    const ordered = resident.length > 1 ? [...resident].sort(compareChunkInputs) : resident;
+    for (const chunk of ordered) onChunkCommit(chunk);
+  };
+
+  const hasCurrentInFlight = (gi: Phase2VoxelGiProducer): boolean => {
+    for (const [key, entry] of inFlightDecodes) {
+      if (entry.gi === gi && entry.worldGen === worldGiGen && chunkGiGen.get(key) === entry.gen) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const firstCurrentError = (
+    gi: Phase2VoxelGiProducer,
+  ): { readonly hasError: boolean; readonly error: unknown } => {
+    let bestKey: string | undefined;
+    let bestError: unknown;
+    for (const [key, entry] of chunkGiErrors) {
+      if (entry.gi !== gi || entry.worldGen !== worldGiGen || chunkGiGen.get(key) !== entry.gen) {
+        continue;
+      }
+      if (bestKey === undefined || key < bestKey) {
+        bestKey = key;
+        bestError = entry.error;
+      }
+    }
+    return bestKey === undefined
+      ? { hasError: false, error: undefined }
+      : { hasError: true, error: bestError };
+  };
+
+  const syncActiveGiChange = (gi: Phase2VoxelGiProducer): void => {
+    if (gi === lastReplayedGi) return;
+    worldGiGen += 1;
+    resetBrickTracking();
+    lastReplayedGi = gi;
+    lastBrickCount = 0;
+    giDirty = true;
+    giNeedsBind = true;
+    replayResidentChunks();
   };
 
   if (runtime.voxelGi && currentTier !== 'mobile') {
@@ -857,15 +971,7 @@ export function createPhase2FrameController(
       }
       return;
     }
-    if (gi !== lastReplayedGi) {
-      worldGiGen += 1;
-      resetBrickTracking();
-      lastReplayedGi = gi;
-      lastBrickCount = 0;
-      giDirty = true;
-      giNeedsBind = true;
-      replayResidentChunks();
-    }
+    syncActiveGiChange(gi);
     if (flushPendingBricks(gi)) giDirty = true;
     const count = gi.activeBrickCount();
     if (count !== lastBrickCount) {
@@ -903,6 +1009,37 @@ export function createPhase2FrameController(
         }
       }
     });
+  };
+
+  const whenGiSettled = async (scene: THREE.Scene): Promise<void> => {
+    while (true) {
+      if (disposed || currentTier === 'mobile') {
+        syncGi(scene);
+        return;
+      }
+      const gi = resolveActiveGi();
+      if (!gi) {
+        syncGi(scene);
+        return;
+      }
+      syncActiveGiChange(gi);
+      if (hasCurrentInFlight(gi)) {
+        await waitForGiWake();
+        continue;
+      }
+      const failure = firstCurrentError(gi);
+      if (failure.hasError) {
+        throw failure.error;
+      }
+      if (pendingBricks.length > 0 && gi.uploadBrick && ctx.renderer) {
+        if (pendingBricks.length > 1) pendingBricks.sort(comparePendingBricks);
+        while (pendingBricks.length > 0) {
+          if (flushPendingBricks(gi)) giDirty = true;
+        }
+      }
+      syncGi(scene);
+      return;
+    }
   };
 
   const syncSun = (
@@ -976,6 +1113,7 @@ export function createPhase2FrameController(
         }
       }
       runtime.replaceSunVisibility?.(tier);
+      wakeGiWaiters();
     },
     onInvalidate,
     onChunkCommit,
@@ -983,6 +1121,16 @@ export function createPhase2FrameController(
     registerVoxelGi(pass) {
       if (pass) registerWorldVoxelGiPass(ctx.root, pass);
       else clearWorldVoxelGiPass(ctx.root);
+      const gi = resolveActiveGi();
+      if (gi && !disposed && currentTier !== 'mobile') {
+        syncActiveGiChange(gi);
+      } else if (!gi && lastReplayedGi) {
+        worldGiGen += 1;
+        resetBrickTracking();
+        lastReplayedGi = undefined;
+        if (giWasActive) deactivateGi(true);
+      }
+      wakeGiWaiters();
     },
     resolveGiAtlasTexel(slot, px, py, pz) {
       const core = giUniforms.uAshfoxGiGrid.value.x;
@@ -1006,6 +1154,7 @@ export function createPhase2FrameController(
       );
     },
     syncGi,
+    whenGiSettled,
     syncSun,
     trackWaterMaterials(materials) {
       for (const mat of materials) boundWaterMats.add(mat);

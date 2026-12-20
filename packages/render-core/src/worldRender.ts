@@ -207,7 +207,11 @@ class ObservationWorld {
     return targetStage;
   }
 
-  render(payload: WorldObservationPayload, aspect: number, hooks?: CaptureHooks): void {
+  async render(
+    payload: WorldObservationPayload,
+    aspect: number,
+    hooks?: CaptureHooks,
+  ): Promise<void> {
     const onPrepared = hooks?.onPrepared;
     const { renderer, output } = this.host;
     const lookChanged = this.selectLook(payload);
@@ -221,6 +225,7 @@ class ObservationWorld {
     }
     const stageName = this.applyStageAndWeather(payload, lookChanged);
     this.handle.updateStill(camera, 1);
+    await this.handle.producers?.whenGiSettled(this.host.scene);
     const lifeGroup =
       (this.handle.root.getObjectByName('ashfoxWorldLife') as THREE.Group | undefined) ??
       new THREE.Group();
@@ -321,7 +326,7 @@ export class WorldObservationRenderer {
         await attachMeshoptDecoder(this.loader);
         this.world = await ObservationWorld.load(host, payload);
       }
-      this.world.render(payload, width / height, options);
+      await this.world.render(payload, width / height, options);
       return {
         mime: 'image/png',
         data: this.canvas.toDataURL('image/png').split(',')[1]!,
