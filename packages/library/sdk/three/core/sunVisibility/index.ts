@@ -590,6 +590,13 @@ export class SunVisibilityPass {
       generateMipmaps: false,
     });
     this.cloudFieldTarget.texture.name = 'ashfoxCloudTransmittanceField';
+    const gl = renderer.getContext() as WebGL2RenderingContext;
+    withRenderState(renderer, () => {
+      renderer.setRenderTarget(this.cloudFieldTarget);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) {
+        gl.clearBufferfv(gl.COLOR, 0, [1.0, 1.0, 1.0, 1.0]);
+      }
+    });
     this.cloudFieldCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.cloudFieldMat = new THREE.ShaderMaterial({
       name: 'ashfox_cloud_transmittance_field',
@@ -625,11 +632,16 @@ export class SunVisibilityPass {
   /** Bakes the bounded world-space 3D cloud transmittance cache only when cloud/sun/window state changes. */
   bakeCloudField(renderer: THREE.WebGLRenderer): boolean {
     if (!this.active || this.trackContext(renderer)) return false;
+    this.ensureCloudFieldResources(renderer);
     const cs = this.uniforms.uAshfoxCloudShadow.value;
     const sd = this.uniforms.uAshfoxSunVisDir.value;
     if (cs.y <= 0.001 || cs.z <= 0.001 || sd.y <= 0.004) {
+      this.uniforms.uAshfoxCloudFieldTex.value = this.fallbackDepth;
       this.uniforms.uAshfoxCloudFieldReady.value = 0;
-      if (this.uniformMirror) this.uniformMirror.uAshfoxCloudFieldReady.value = 0;
+      if (this.uniformMirror) {
+        this.uniformMirror.uAshfoxCloudFieldTex.value = this.fallbackDepth;
+        this.uniformMirror.uAshfoxCloudFieldReady.value = 0;
+      }
       return false;
     }
     const key = this.computeCloudFieldKey();
@@ -647,7 +659,6 @@ export class SunVisibilityPass {
       }
       return false;
     }
-    this.ensureCloudFieldResources(renderer);
     if (!this.cloudFieldTarget || !this.cloudFieldScene || !this.cloudFieldCam) return false;
     const target = this.cloudFieldTarget;
     const scene = this.cloudFieldScene;

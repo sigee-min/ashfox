@@ -2,14 +2,11 @@
 // transport shared across sky dome, terrain CSM shadows, water direct lighting, and light shafts.
 // Pure functions only (no uniforms or preprocessor directives) so every program shares one path.
 
-// Deterministic 3D hashes for world-anchored gradient Perlin and cellular Worley fields.
+// Deterministic 3D hash-without-sine for cross-GPU identical gradient Perlin and Worley fields.
 vec3 ashfoxHash33(vec3 p) {
-  p = vec3(
-    dot(p, vec3(127.1, 311.7, 74.7)),
-    dot(p, vec3(269.5, 183.3, 246.1)),
-    dot(p, vec3(113.5, 271.9, 124.6))
-  );
-  return fract(sin(p) * 43758.5453123);
+  p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+  p += dot(p, p.yxz + 33.33);
+  return fract((p.xxy + p.yxx) * p.zyx);
 }
 
 float ashfoxCloudRemap(float val, float lo, float hi, float newLo, float newHi) {

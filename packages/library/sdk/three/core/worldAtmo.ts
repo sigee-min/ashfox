@@ -911,8 +911,8 @@ const createWaterCloudEnvSync = (
     env.cloudWindSpeed = cloudVol.uCloudWindSpeed.value;
     env.cloudTime = skyU.uTime.value;
     env.cloudStorm = skyU.uRainHaze.value;
-    env.cloudFieldTex = sunVisU.uAshfoxCloudFieldTex.value;
     env.cloudFieldReady = sunVisU.uAshfoxCloudFieldReady.value;
+    env.cloudFieldTex = env.cloudFieldReady > 0.5 ? sunVisU.uAshfoxCloudFieldTex.value : null;
     return env;
   };
 };

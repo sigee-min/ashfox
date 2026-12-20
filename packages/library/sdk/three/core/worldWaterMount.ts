@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../spec/look';
 import { ASHFOX_WATER_COMPOSITE_LAYER, WORLD_WATER_DEFAULT_SETTINGS } from '../../spec/water';
 import type { ResolvedWater, WorldManifestWire } from '../../spec/worldManifest';
-import { CLOUD_VOLUME_CONFIG } from './cloudVolume';
 import { collectRootMeshes } from './helpers';
 import { WorldFrameClock } from './worldFrame';
 import type { AshfoxExportedWaterConfig, AshfoxWorldWaterEnv } from './worldTypes';
@@ -24,25 +23,6 @@ type BeforeRenderHook = (
 type WaterEnvUpdate = Partial<AshfoxWorldWaterEnv> & {
   readonly envMap?: THREE.Texture | null;
 };
-
-function ensureWaterCloudUniforms(u: Record<string, THREE.IUniform>): void {
-  const len = Math.hypot(CLOUD_VOLUME_CONFIG.baseWindDirX, CLOUD_VOLUME_CONFIG.baseWindDirZ);
-  u.uCloudAltitude ??= { value: 220 };
-  u.uCloudWindDir ??= {
-    value: new THREE.Vector2(
-      CLOUD_VOLUME_CONFIG.baseWindDirX / len,
-      CLOUD_VOLUME_CONFIG.baseWindDirZ / len,
-    ),
-  };
-  u.uCloudWindSpeed ??= { value: CLOUD_VOLUME_CONFIG.baseWindSpeedMps };
-  u.uCloudTime ??= { value: 0 };
-  u.uCloudStorm ??= { value: 0 };
-  u.uCloudFieldTex ??= { value: null };
-  u.uCloudFieldWindow ??= {
-    value: new THREE.Vector4(0, 0, 1 / CLOUD_VOLUME_CONFIG.fieldSpanM, 220),
-  };
-  u.uCloudFieldReady ??= { value: 0 };
-}
 
 type MutableWaterEnv = {
   -readonly [K in keyof WaterEnvUpdate]: WaterEnvUpdate[K];
@@ -517,6 +497,14 @@ const createWaterEnvState = (bodies: Map<number, WaterBodyEntry>, cam: CameraTem
       syncEnv({ rainIntensity, wetness, rippleTime });
       syncCloudBodies(bodies, lastEnv, readCloudEnv?.());
     },
+    clear(): void {
+      readCloudEnv = null;
+      lastEnv.cloudFieldTex = null;
+      lastEnv.envMap = null;
+      lastEnv.aerial = null;
+      hasEnv = false;
+      envStale = false;
+    },
     syncEnv,
   };
 };
@@ -608,7 +596,6 @@ function createWaterRegistryInternal(opts: {
             quality,
             worldFlowSpeed: opts.worldFlowSpeed,
           });
-          ensureWaterCloudUniforms(surface.uniforms);
           entry = {
             surface,
             variants: new Map(),
@@ -705,6 +692,7 @@ function createWaterRegistryInternal(opts: {
       return uw;
     },
     dispose(scene?: THREE.Scene | null) {
+      envState.clear();
       underwater.dispose(scene);
       meshes.clear();
       activeMats.clear();
