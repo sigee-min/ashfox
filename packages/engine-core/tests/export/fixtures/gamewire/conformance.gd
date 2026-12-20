@@ -441,10 +441,13 @@ static func _run_bake_water_ssr_and_depth(runtime: AshfoxRuntime, data: Dictiona
 	return ",".join(digest)
 
 static func _run_voxel_gi(runtime: AshfoxRuntime, data: Dictionary, check: Callable) -> String:
-	var doc: Dictionary = data["manifest"].duplicate(true)
-	var no_gi := runtime.load_world_from_dict(doc, "", "high")
+	var no_gi_doc: Dictionary = data["manifest"].duplicate(true)
+	for cm in no_gi_doc.get("chunks", []):
+		cm.erase("giBinPath"); cm.erase("giBrickCount"); cm.erase("voxelGi")
+	var no_gi := runtime.load_world_from_dict(no_gi_doc, "", "high")
 	check.call(no_gi.register_chunk(0, 0, Node3D.new()) and no_gi.gi_active_brick_count() == 0, "no-GI valid")
 	no_gi.dispose()
+	var doc: Dictionary = data["manifest"].duplicate(true)
 	doc["chunks"][0]["giBinPath"] = "chunks/c_0_0.gi.bin"; doc["chunks"][0]["giBrickCount"] = 8
 	var payload := PackedByteArray(); payload.resize(28 + 8 * 72048)
 	payload[0] = 65; payload[1] = 71; payload[2] = 73; payload[3] = 66

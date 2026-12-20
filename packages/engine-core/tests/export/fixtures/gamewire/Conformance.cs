@@ -898,7 +898,10 @@ internal static class Program
     static string RunVoxelGi(JsonElement wetRoot)
     {
         var runtime = new AshfoxRuntime();
-        var noGi = runtime.LoadWorldFromJson(wetRoot.GetProperty("manifest").GetRawText(), "", "high");
+        var noGiDoc = JsonNode.Parse(wetRoot.GetProperty("manifest").GetRawText()).AsObject();
+        foreach (var c in noGiDoc["chunks"].AsArray())
+            if (c is JsonObject co) { co.Remove("giBinPath"); co.Remove("giBrickCount"); co.Remove("voxelGi"); }
+        var noGi = runtime.LoadWorldFromJson(noGiDoc.ToJsonString(), "", "high");
         noGi.RegisterChunk(0, 0, null); Check(noGi.ActiveGiBrickCount == 0 && noGi.Manifest.chunks[0].voxelGi == null, "no-GI valid"); noGi.Dispose();
         var doc = JsonNode.Parse(wetRoot.GetProperty("manifest").GetRawText()).AsObject();
         doc["chunks"][0]["giBinPath"] = "chunks/c_0_0.gi.bin"; doc["chunks"][0]["giBrickCount"] = 8;
