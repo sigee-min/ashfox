@@ -1,50 +1,35 @@
 import type { SdkMajor, SdkTarget } from '../contract';
 
-/** Canonical Phase 2 producer tracks in frame execution order (A, B, C). */
-const LOOK_PHASE2_PRODUCER_MODULES = Object.freeze([
-  'voxelGi',
-  'sunVisibility',
-  'depthSurface',
+/** Canonical Phase 2 producer descriptors in frame execution order (A, B, C). */
+const PRODUCER_DESCRIPTORS = Object.freeze([
+  Object.freeze({
+    id: 'voxelGi',
+    threeEntry: 'index.ts',
+    threeImports: Object.freeze(['createThreeVoxelGiPass']),
+    threeExportOnly: Object.freeze([]),
+    godotClass: 'AshfoxVoxelGi',
+    unityClass: 'AshfoxVoxelGi',
+  }),
+  Object.freeze({
+    id: 'sunVisibility',
+    threeEntry: 'index.ts',
+    threeImports: Object.freeze(['SunVisibilityPass', 'registerWorldSunVisibilityPass']),
+    threeExportOnly: Object.freeze(['getWorldSunVisibilityPass']),
+    godotClass: 'AshfoxSunVisibility',
+    unityClass: 'SunVisibilityMath',
+  }),
+  Object.freeze({
+    id: 'depthSurface',
+    threeEntry: 'index.ts',
+    threeImports: Object.freeze(['ThreeWaterSnapshotPool']),
+    threeExportOnly: Object.freeze([]),
+    godotClass: 'AshfoxDepthSurface',
+    unityClass: 'AshfoxDepthSurface',
+  }),
 ] as const);
 
-type LookPhase2ProducerModule = (typeof LOOK_PHASE2_PRODUCER_MODULES)[number];
-
-interface ProducerContract {
-  readonly threeEntry: string;
-  readonly threeRequiredExports: readonly string[];
-  readonly godotClass: string;
-  readonly unityNamespace: string;
-  readonly unityClass: string;
-}
-
-const PRODUCER_CONTRACTS: Readonly<Record<LookPhase2ProducerModule, ProducerContract>> =
-  Object.freeze({
-    voxelGi: Object.freeze({
-      threeEntry: 'index.ts',
-      threeRequiredExports: Object.freeze(['createThreeVoxelGiPass']),
-      godotClass: 'AshfoxVoxelGi',
-      unityNamespace: 'Ashfox.Sdk.VoxelGi',
-      unityClass: 'AshfoxVoxelGi',
-    }),
-    sunVisibility: Object.freeze({
-      threeEntry: 'index.ts',
-      threeRequiredExports: Object.freeze([
-        'SunVisibilityPass',
-        'registerWorldSunVisibilityPass',
-        'getWorldSunVisibilityPass',
-      ]),
-      godotClass: 'AshfoxSunVisibility',
-      unityNamespace: 'Ashfox.Sdk.SunVisibility',
-      unityClass: 'SunVisibilityMath',
-    }),
-    depthSurface: Object.freeze({
-      threeEntry: 'index.ts',
-      threeRequiredExports: Object.freeze(['ThreeWaterSnapshotPool']),
-      godotClass: 'AshfoxDepthSurface',
-      unityNamespace: 'Ashfox.Sdk.DepthSurface',
-      unityClass: 'AshfoxDepthSurface',
-    }),
-  });
+type ProducerDescriptor = (typeof PRODUCER_DESCRIPTORS)[number];
+type LookPhase2ProducerModule = ProducerDescriptor['id'];
 
 const CORE_EXTENSIONS: Readonly<Record<SdkTarget, readonly string[]>> = Object.freeze({
   three: Object.freeze(['.ts']),
@@ -67,6 +52,7 @@ interface DiscoveredModuleFile {
 
 interface DiscoveredProducer {
   readonly module: LookPhase2ProducerModule;
+  readonly descriptor: ProducerDescriptor;
   readonly specs: readonly DiscoveredModuleFile[];
   readonly core: readonly DiscoveredModuleFile[];
   readonly shaders: readonly DiscoveredModuleFile[];
@@ -75,6 +61,7 @@ interface DiscoveredProducer {
 interface LookPhase2Inventory<T extends SdkTarget = SdkTarget> {
   readonly target: T;
   readonly major: SdkMajor<T>;
+  readonly ids: readonly LookPhase2ProducerModule[];
   readonly producers: readonly DiscoveredProducer[];
 }
 
@@ -184,42 +171,38 @@ const collectUnderPrefix = (
 
 const validateProducer = (
   target: SdkTarget,
-  module: LookPhase2ProducerModule,
+  descriptor: ProducerDescriptor,
   core: readonly DiscoveredModuleFile[],
   shaders: readonly DiscoveredModuleFile[],
 ): void => {
+  const { id } = descriptor;
   if (core.length === 0 && shaders.length > 0) {
     throw new Error(
-      `Partial Phase 2 producer "${module}": shaders present without ${target}/core/${module}/`,
+      `Partial Phase 2 producer "${id}": shaders present without ${target}/core/${id}/`,
     );
   }
   if (core.length === 0) return;
-  const contract = PRODUCER_CONTRACTS[module];
   if (target === 'three') {
-    const entry = core.find((file) => file.relativePath === contract.threeEntry);
+    const entry = core.find((file) => file.relativePath === descriptor.threeEntry);
     if (!entry) {
       throw new Error(
-        `Partial Phase 2 producer "${module}": missing required entry three/core/${module}/${contract.threeEntry}`,
+        `Partial Phase 2 producer "${id}": missing required entry three/core/${id}/${descriptor.threeEntry}`,
       );
     }
-    for (const sym of contract.threeRequiredExports) {
+    for (const sym of [...descriptor.threeImports, ...descriptor.threeExportOnly]) {
       if (!hasThreeExport(entry.content, sym)) {
         throw new Error(`Missing required Phase 2 producer binding "${sym}" in "${entry.key}"`);
       }
     }
     return;
   }
-  if (target === 'godot') {
-    if (!core.some((file) => hasGodotClass(file.content, contract.godotClass))) {
-      throw new Error(
-        `Missing required Phase 2 producer class "${contract.godotClass}" in godot/core/${module}/`,
-      );
-    }
-    return;
-  }
-  if (!core.some((file) => hasUnityClass(file.content, contract.unityClass))) {
+  const [checkClass, className] =
+    target === 'godot'
+      ? [hasGodotClass, descriptor.godotClass]
+      : [hasUnityClass, descriptor.unityClass];
+  if (!core.some((file) => checkClass(file.content, className))) {
     throw new Error(
-      `Missing required Phase 2 producer class "${contract.unityClass}" in unity/core/${module}/`,
+      `Missing required Phase 2 producer class "${className}" in ${target}/core/${id}/`,
     );
   }
 };
@@ -232,30 +215,38 @@ export const discoverLookPhase2Inventory = <T extends SdkTarget>(
 ): LookPhase2Inventory<T> => {
   const map = readLibraryMap(library);
   const keys = Object.keys(map);
+  const ids: LookPhase2ProducerModule[] = [];
   const producers: DiscoveredProducer[] = [];
-  for (const module of LOOK_PHASE2_PRODUCER_MODULES) {
-    const specs = collectUnderPrefix(map, keys, module, `spec/${module}/`, ['.ts'], true);
+  for (const descriptor of PRODUCER_DESCRIPTORS) {
+    const { id } = descriptor;
+    const specs = collectUnderPrefix(map, keys, id, `spec/${id}/`, ['.ts'], true);
     const core = collectUnderPrefix(
       map,
       keys,
-      module,
-      `${target}/core/${module}/`,
+      id,
+      `${target}/core/${id}/`,
       CORE_EXTENSIONS[target],
       target === 'three',
     );
     const shaders = collectUnderPrefix(
       map,
       keys,
-      module,
-      `${target}/adapters/${major}/shaders/${module}/`,
+      id,
+      `${target}/adapters/${major}/shaders/${id}/`,
       SHADER_EXTENSIONS[target],
       false,
     );
-    validateProducer(target, module, core, shaders);
+    validateProducer(target, descriptor, core, shaders);
     if (core.length === 0) continue;
-    producers.push(Object.freeze({ module, specs, core, shaders }));
+    ids.push(id);
+    producers.push(Object.freeze({ module: id, descriptor, specs, core, shaders }));
   }
-  return Object.freeze({ target, major, producers: Object.freeze(producers) });
+  return Object.freeze({
+    target,
+    major,
+    ids: Object.freeze(ids),
+    producers: Object.freeze(producers),
+  });
 };
 
 /** Renders the Three.js producer registry from the canonical inventory (module or inline). */
@@ -263,93 +254,89 @@ export const renderThreeProducerRegistry = (
   inventory: LookPhase2Inventory<'three'>,
   options: { readonly mode: 'module' | 'inline' },
 ): string => {
-  const ids = inventory.producers.map((p) => p.module);
-  const has = (m: LookPhase2ProducerModule): boolean => ids.includes(m);
-  const imports: string[] = [];
-  if (options.mode === 'module') {
-    imports.push(
-      `import type { Phase2ProducerFactoryContext, Phase2ProducerRuntime } from './frameBindings';`,
-    );
-    if (has('voxelGi')) imports.push(`import { createThreeVoxelGiPass } from '../voxelGi';`);
-    if (has('sunVisibility')) {
-      imports.push(
-        `import { SunVisibilityPass, registerWorldSunVisibilityPass } from '../sunVisibility';`,
-      );
-    }
-    if (has('depthSurface')) {
-      imports.push(`import { ThreeWaterSnapshotPool } from '../depthSurface';`);
-    }
-  }
+  const { ids } = inventory;
+  const imports: string[] =
+    options.mode === 'module'
+      ? [
+          `import type { Phase2ProducerFactoryContext, Phase2ProducerRuntime } from './frameBindings';`,
+        ]
+      : [];
   const initLines: string[] = [];
   const disposeLines: string[] = [];
   const fields: string[] = ['ids: LOOK_PHASE2_PRODUCER_IDS'];
-  if (has('voxelGi')) {
-    initLines.push(
-      `  const makeVoxelGi = (tier: Phase2ProducerFactoryContext['tier']) => {`,
-      `    if (!ctx.renderer || tier === 'mobile') return undefined;`,
-      `    const pass = createThreeVoxelGiPass(ctx.renderer, tier);`,
-      `    pass.warmup();`,
-      `    ctx.registerVoxelGi?.(pass);`,
-      `    return pass;`,
-      `  };`,
-      `  let activeVoxelGi = makeVoxelGi(ctx.tier);`,
-    );
-    disposeLines.push(
-      `      if (activeVoxelGi) {`,
-      `        ctx.clearVoxelGi?.(activeVoxelGi);`,
-      `        activeVoxelGi.dispose();`,
-      `        activeVoxelGi = undefined;`,
-      `      }`,
-    );
-    fields.push(
-      `get voxelGi() {\n      return activeVoxelGi;\n    }`,
-      [
-        `replaceVoxelGi(tier: Phase2ProducerFactoryContext['tier']) {`,
+  let usesCtx = false;
+  for (const descriptor of PRODUCER_DESCRIPTORS) {
+    if (!ids.includes(descriptor.id)) {
+      fields.push(`${descriptor.id}: undefined`);
+      continue;
+    }
+    if (options.mode === 'module') {
+      imports.push(`import { ${descriptor.threeImports.join(', ')} } from '../${descriptor.id}';`);
+    }
+    if (descriptor.id === 'voxelGi') {
+      const [createPass] = descriptor.threeImports;
+      usesCtx = true;
+      initLines.push(
+        `  const makeVoxelGi = (tier: Phase2ProducerFactoryContext['tier']) => {`,
+        `    if (!ctx.renderer || tier === 'mobile') return undefined;`,
+        `    const pass = ${createPass}(ctx.renderer, tier);`,
+        `    pass.warmup();`,
+        `    ctx.registerVoxelGi?.(pass);`,
+        `    return pass;`,
+        `  };`,
+        `  let activeVoxelGi = makeVoxelGi(ctx.tier);`,
+      );
+      disposeLines.push(
         `      if (activeVoxelGi) {`,
         `        ctx.clearVoxelGi?.(activeVoxelGi);`,
         `        activeVoxelGi.dispose();`,
+        `        activeVoxelGi = undefined;`,
         `      }`,
-        `      activeVoxelGi = makeVoxelGi(tier);`,
-        `      return activeVoxelGi;`,
-        `    }`,
-      ].join('\n'),
-    );
-  } else {
-    fields.push('voxelGi: undefined');
-  }
-  if (has('sunVisibility')) {
-    initLines.push(
-      `  const makeSunVisibility = (tier: Phase2ProducerFactoryContext['tier']) => {`,
-      `    const pass = new SunVisibilityPass(tier);`,
-      `    pass.attachToGroup(ctx.root);`,
-      `    registerWorldSunVisibilityPass(ctx.root, pass);`,
-      `    return pass;`,
-      `  };`,
-      `  let activeSunVisibility = makeSunVisibility(ctx.tier);`,
-    );
-    disposeLines.push(`      activeSunVisibility.dispose();`);
-    fields.push(
-      `get sunVisibility() {\n      return activeSunVisibility;\n    }`,
-      [
-        `replaceSunVisibility(tier: Phase2ProducerFactoryContext['tier']) {`,
-        `      activeSunVisibility.dispose();`,
-        `      activeSunVisibility = makeSunVisibility(tier);`,
-        `      return activeSunVisibility;`,
-        `    }`,
-      ].join('\n'),
-    );
-  } else {
-    fields.push('sunVisibility: undefined');
-  }
-  if (has('depthSurface')) {
-    initLines.push(`  const depthSurface = new ThreeWaterSnapshotPool();`);
-    disposeLines.push(`      depthSurface.dispose();`);
-    fields.push('depthSurface');
-  } else {
-    fields.push('depthSurface: undefined');
+      );
+      fields.push(
+        `get voxelGi() {\n      return activeVoxelGi;\n    }`,
+        [
+          `replaceVoxelGi(tier: Phase2ProducerFactoryContext['tier']) {`,
+          `      if (activeVoxelGi) {`,
+          `        ctx.clearVoxelGi?.(activeVoxelGi);`,
+          `        activeVoxelGi.dispose();`,
+          `      }`,
+          `      activeVoxelGi = makeVoxelGi(tier);`,
+          `      return activeVoxelGi;`,
+          `    }`,
+        ].join('\n'),
+      );
+    } else if (descriptor.id === 'sunVisibility') {
+      const [PassCtor, registerPass] = descriptor.threeImports;
+      usesCtx = true;
+      initLines.push(
+        `  const makeSunVisibility = (tier: Phase2ProducerFactoryContext['tier']) => {`,
+        `    const pass = new ${PassCtor}(tier);`,
+        `    pass.attachToGroup(ctx.root);`,
+        `    ${registerPass}(ctx.root, pass);`,
+        `    return pass;`,
+        `  };`,
+        `  let activeSunVisibility = makeSunVisibility(ctx.tier);`,
+      );
+      disposeLines.push(`      activeSunVisibility.dispose();`);
+      fields.push(
+        `get sunVisibility() {\n      return activeSunVisibility;\n    }`,
+        [
+          `replaceSunVisibility(tier: Phase2ProducerFactoryContext['tier']) {`,
+          `      activeSunVisibility.dispose();`,
+          `      activeSunVisibility = makeSunVisibility(tier);`,
+          `      return activeSunVisibility;`,
+          `    }`,
+        ].join('\n'),
+      );
+    } else if (descriptor.id === 'depthSurface') {
+      const [PoolCtor] = descriptor.threeImports;
+      initLines.push(`  const depthSurface = new ${PoolCtor}();`);
+      disposeLines.push(`      depthSurface.dispose();`);
+      fields.push('depthSurface');
+    }
   }
   const exportKw = options.mode === 'module' ? 'export ' : '';
-  const usesCtx = has('voxelGi') || has('sunVisibility');
   const signature = usesCtx
     ? `${exportKw}function createPhase2Producers(ctx: Phase2ProducerFactoryContext): Phase2ProducerRuntime {`
     : `${exportKw}const createPhase2Producers: (\n  ctx: Phase2ProducerFactoryContext,\n) => Phase2ProducerRuntime = () => {`;
@@ -391,12 +378,12 @@ export const renderThreeProducerRegistry = (
 
 /** Renders Godot 4 producer registration constants from the canonical inventory. */
 export const renderGodotProducerRegistry = (inventory: LookPhase2Inventory<'godot'>): string => {
-  const ids = inventory.producers.map((p) => p.module);
-  const createLines = ids.includes('voxelGi')
-    ? [`\tif tier != "mobile":`, `\t\tout["voxelGi"] = AshfoxVoxelGi.new(tier)`]
+  const voxelGi = inventory.producers.find((p) => p.descriptor.id === 'voxelGi')?.descriptor;
+  const createLines = voxelGi
+    ? [`\tif tier != "mobile":`, `\t\tout["${voxelGi.id}"] = ${voxelGi.godotClass}.new(tier)`]
     : [];
   return [
-    `const ASHFOX_P2_PRODUCERS := ${JSON.stringify(ids)}`,
+    `const ASHFOX_P2_PRODUCERS := ${JSON.stringify(inventory.ids)}`,
     `static func ashfox_create_phase2_producers(tier: String) -> Dictionary:`,
     `\tvar out: Dictionary = {}`,
     ...createLines,
@@ -405,8 +392,7 @@ export const renderGodotProducerRegistry = (inventory: LookPhase2Inventory<'godo
 };
 
 /** Renders Unity 6 producer registration metadata from the canonical inventory. */
-export const renderUnityProducerRegistry = (inventory: LookPhase2Inventory<'unity'>): string => {
-  const ids = inventory.producers.map((p) => p.module);
-  if (ids.length === 0) return 'Array.Empty<string>()';
-  return `new string[] { ${ids.map((id) => JSON.stringify(id)).join(', ')} }`;
-};
+export const renderUnityProducerRegistry = (inventory: LookPhase2Inventory<'unity'>): string =>
+  inventory.ids.length === 0
+    ? 'Array.Empty<string>()'
+    : `new string[] { ${inventory.ids.map((id) => JSON.stringify(id)).join(', ')} }`;
