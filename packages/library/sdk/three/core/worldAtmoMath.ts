@@ -86,12 +86,13 @@ export function blendRainMistInto(
 ): void {
   // Keep overcast rain mist neutral storm gray: moody graphite at night, non-milky slate by day.
   const raw = rgbLuma(target.x, target.y, target.z);
-  const targetLuma =
-    tinted && minLuma < 0.05
-      ? Math.max(minLuma, 0.022, raw)
-      : tinted && minLuma > 0.1
-        ? Math.min(Math.max(0.28, raw), 0.34)
-        : Math.max(minLuma, raw);
+  const targetLuma = tinted
+    ? lerpNum(
+        Math.max(minLuma, 0.022, raw),
+        Math.min(Math.max(0.28, raw), 0.34),
+        smooth01(0.05, 0.28, minLuma),
+      )
+    : Math.max(minLuma, raw);
   target.x = lerpNum(target.x, targetLuma, mistMix);
   target.y = lerpNum(target.y, targetLuma, mistMix);
   target.z = lerpNum(target.z, targetLuma, mistMix);
