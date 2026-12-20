@@ -79,6 +79,61 @@ export const collectVisibleWaterMeshes = (
   });
 };
 
+export function renderWaterDepthPass(
+  renderer: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+  camera: THREE.Camera,
+  waterSet: ReadonlySet<THREE.Object3D>,
+  waterMats: readonly THREE.ShaderMaterial[],
+  savedObjs: THREE.Object3D[],
+  savedMasks: number[],
+  savedDepthWrite: boolean[],
+): void {
+  const [prevBg, prevAuto, prevShadowAuto, prevShadowNeeds, prevCamMask] = [
+    scene.background,
+    renderer.autoClear,
+    renderer.shadowMap.autoUpdate,
+    renderer.shadowMap.needsUpdate,
+    camera.layers.mask,
+  ];
+  savedDepthWrite.length = waterMats.length;
+  for (let i = 0; i < waterMats.length; i += 1) savedDepthWrite[i] = waterMats[i]!.depthWrite;
+  const visit = (obj: THREE.Object3D): void => {
+    if (!obj.visible) return;
+    const isDrawable =
+      obj instanceof THREE.Mesh ||
+      obj instanceof THREE.Sprite ||
+      obj instanceof THREE.Line ||
+      obj instanceof THREE.Points;
+    const keep = (obj.layers.mask & prevCamMask) !== 0 && (!isDrawable || waterSet.has(obj));
+    const prev = obj.layers.mask;
+    const next = keep ? prev | CONTINUATION_LAYER_BIT : prev & ~CONTINUATION_LAYER_BIT;
+    if (next !== prev) {
+      savedObjs.push(obj);
+      savedMasks.push(prev);
+      obj.layers.mask = next;
+    }
+    for (let i = 0; i < obj.children.length; i += 1) visit(obj.children[i]!);
+  };
+  try {
+    scene.background = null;
+    renderer.autoClear = renderer.shadowMap.autoUpdate = renderer.shadowMap.needsUpdate = false;
+    for (let i = 0; i < waterMats.length; i += 1) waterMats[i]!.depthWrite = true;
+    for (let i = 0; i < scene.children.length; i += 1) visit(scene.children[i]!);
+    camera.layers.mask = CONTINUATION_LAYER_BIT;
+    renderer.render(scene, camera);
+  } finally {
+    camera.layers.mask = prevCamMask;
+    for (let i = 0; i < savedObjs.length; i += 1) savedObjs[i]!.layers.mask = savedMasks[i]!;
+    savedObjs.length = savedMasks.length = 0;
+    for (let i = 0; i < waterMats.length; i += 1) waterMats[i]!.depthWrite = savedDepthWrite[i]!;
+    renderer.shadowMap.autoUpdate = prevShadowAuto;
+    renderer.shadowMap.needsUpdate = prevShadowNeeds;
+    renderer.autoClear = prevAuto;
+    scene.background = prevBg;
+  }
+}
+
 export function renderContinuationPass(
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
@@ -88,6 +143,7 @@ export function renderContinuationPass(
   waterSet: ReadonlySet<THREE.Object3D>,
   savedObjs: THREE.Object3D[],
   savedMasks: number[],
+  skipWater = false,
 ): void {
   const [prevBg, prevAuto, prevShadowAuto, prevShadowNeeds, prevCamMask] = [
     scene.background,
@@ -109,7 +165,8 @@ export function renderContinuationPass(
       (!isDrawable ||
         (uiOnly
           ? nextInUi
-          : waterSet.has(obj) || !(obj instanceof THREE.Mesh) || !isOpaqueMesh(obj)));
+          : (!skipWater && waterSet.has(obj)) ||
+            (!waterSet.has(obj) && (!(obj instanceof THREE.Mesh) || !isOpaqueMesh(obj)))));
     const prev = obj.layers.mask;
     const next = keep ? prev | CONTINUATION_LAYER_BIT : prev & ~CONTINUATION_LAYER_BIT;
     if (next !== prev) {
@@ -307,6 +364,7 @@ export class PostPipeline {
     useHistory: boolean,
     options?: PostRenderOptions,
     producers?: Phase2ProducerBundle,
+    sceneColorOverride?: THREE.Texture,
   ): number {
     const [dnTex, matTex, , velTex] = this.targets.gbuffer!.textures as THREE.Texture[];
     const [readHist, writeHist] = this.pingPong(
@@ -315,7 +373,7 @@ export class PostPipeline {
       this.targets.historyB!,
     );
     const su = uniformsOf(this.mats.ssr);
-    su.uSceneColorTex!.value = this.targets.scene!.texture;
+    su.uSceneColorTex!.value = sceneColorOverride ?? this.targets.scene!.texture;
     su.uDepthNormalTex!.value = dnTex!;
     su.uMaterialTex!.value = matTex!;
     su.uHistoryTex!.value = readHist.texture;
@@ -334,6 +392,87 @@ export class PostPipeline {
     this.historyHasData = true;
     producers?.setSsrHandoff(writeHist.texture, 1);
     return 1;
+  }
+
+  private renderGbufferForFrame(
+    scene: THREE.Scene,
+    camera: THREE.PerspectiveCamera,
+    width: number,
+    height: number,
+    invProj: THREE.Matrix4,
+    resetMotion: boolean,
+    options?: PostRenderOptions,
+  ): number {
+    const gb = this.targets.gbuffer!;
+    const gbufferSwaps = this.gbuffer.render(
+      gb,
+      scene,
+      camera,
+      options?.surfaceWetness ?? 0,
+      options?.puddleCoverage ?? 0,
+      options?.windTime ?? 0,
+      options?.waveTime ?? 0,
+      this.prevWindTime,
+      this.prevWaveTime,
+      resetMotion,
+    );
+    this.texelSsr.set(1 / gb.width, 1 / gb.height);
+    this.texelFull.set(1 / width, 1 / height);
+    this.invProjTmp.copy(invProj);
+    return gbufferSwaps;
+  }
+
+  /** Computes current-scene G-buffer + SSR against the pre-water opaque color before water draws. */
+  runWaterSsrPrepass(
+    scene: THREE.Scene,
+    camera: THREE.PerspectiveCamera,
+    tier: LookQualityTier,
+    width: number,
+    height: number,
+    proj: THREE.Matrix4,
+    invProj: THREE.Matrix4,
+    ssrReset: boolean,
+    resetMotion: boolean,
+    opaqueColorTex: THREE.Texture,
+    options?: PostRenderOptions,
+    producers?: Phase2ProducerBundle,
+  ): { readonly gbufferSwaps: number; readonly texture: THREE.Texture } {
+    const spec = POST_QUALITY_TIERS[tier];
+    const gbufferSwaps = this.renderGbufferForFrame(
+      scene,
+      camera,
+      width,
+      height,
+      invProj,
+      resetMotion,
+      options,
+    );
+    this.runSsr(
+      proj,
+      spec,
+      ssrReset,
+      passFlag(options, 'history'),
+      options,
+      producers,
+      opaqueColorTex,
+    );
+    const [latestHist] = this.pingPong(
+      this.historyRead,
+      this.targets.historyA!,
+      this.targets.historyB!,
+    );
+    return { gbufferSwaps, texture: latestHist.texture };
+  }
+
+  private stripWaterFromSsr(
+    latestHist: THREE.WebGLRenderTarget,
+    scratchHist: THREE.WebGLRenderTarget,
+  ): THREE.Texture {
+    const su = uniformsOf(this.mats.ssrStripWater);
+    su.uSsrTex!.value = latestHist.texture;
+    su.uMaterialTex!.value = this.targets.gbuffer!.textures[1]!;
+    this.drawQuad(this.mats.ssrStripWater, scratchHist);
+    return scratchHist.texture;
   }
 
   private runShafts(
@@ -465,6 +604,8 @@ export class PostPipeline {
     targetAllocations: number,
     options?: PostRenderOptions,
     producers?: Phase2ProducerBundle,
+    precomputedSsrSwaps = -1,
+    hasWater = false,
   ): PostFrameStats {
     const [spec, camSpec] = [POST_QUALITY_TIERS[tier], TEMPORAL_CAMERA_TIERS[tier]];
     const [useGtao, useSsr, useBloom, useHistory, useAgx] = [
@@ -479,30 +620,34 @@ export class PostPipeline {
       options?.waveTime ?? 0,
       Math.max(0, options?.shaftIntensity ?? 1),
     ];
-    const gb = this.targets.gbuffer!;
-    const gbufferSwaps = this.gbuffer.render(
-      gb,
-      scene,
-      camera,
-      options?.surfaceWetness ?? 0,
-      options?.puddleCoverage ?? 0,
-      windTime,
-      waveTime,
-      this.prevWindTime,
-      this.prevWaveTime,
-      resetMotion,
-    );
-    this.texelSsr.set(1 / gb.width, 1 / gb.height);
-    this.texelFull.set(1 / width, 1 / height);
-    this.invProjTmp.copy(invProj);
+    const precomputed = precomputedSsrSwaps >= 0;
+    const gbufferSwaps = precomputed
+      ? precomputedSsrSwaps
+      : this.renderGbufferForFrame(scene, camera, width, height, invProj, resetMotion, options);
     let passes = 2 + (useGtao ? this.runGtao(spec) : 0);
-    const [readHist, writeHist] = this.pingPong(
+    let [latestHist, scratchHist] = this.pingPong(
       this.historyRead,
       this.targets.historyA!,
       this.targets.historyB!,
     );
-    if (useSsr) passes += this.runSsr(proj, spec, ssrReset, useHistory, options, producers);
-    else producers?.setSsrHandoff(null, 0);
+    if (useSsr) {
+      if (precomputed) {
+        passes += 1;
+      } else {
+        passes += this.runSsr(proj, spec, ssrReset, useHistory, options, producers);
+        [latestHist, scratchHist] = this.pingPong(
+          this.historyRead,
+          this.targets.historyA!,
+          this.targets.historyB!,
+        );
+      }
+    } else {
+      producers?.setSsrHandoff(null, 0);
+    }
+    const debugView = options?.debugView ?? 'final';
+    const stripWater = hasWater && useSsr && debugView !== 'ssr' && debugView !== 'history';
+    const ssrCompositeTex = stripWater ? this.stripWaterFromSsr(latestHist, scratchHist) : null;
+    if (stripWater) passes += 1;
     const shaft = this.runShafts(
       camera,
       width,
@@ -530,6 +675,8 @@ export class PostPipeline {
       (useTaa ? 16 : 0) |
       (useAutoExp ? 32 : 0) |
       (taaReset ? 64 : 0);
+    const ssrSlot: THREE.WebGLRenderTarget = ssrCompositeTex ? scratchHist : latestHist;
+    const histSlot: THREE.WebGLRenderTarget = ssrCompositeTex ? latestHist : scratchHist;
     passes +=
       shaft.passes +
       exp.passes +
@@ -538,8 +685,8 @@ export class PostPipeline {
         exp.tex,
         shaft,
         shaftIntensity,
-        readHist,
-        writeHist,
+        histSlot,
+        ssrSlot,
         spec,
         camSpec,
         ev,

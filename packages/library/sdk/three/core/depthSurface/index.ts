@@ -182,6 +182,8 @@ export class ThreeWaterSnapshotPool {
       setU(u, 'uHasExternalSsr', hasSsr ? 1 : 0);
       setU(u, 'uSsrColorMap', ssrTex);
       setU(u, 'uSsrWeight', ssrWeight);
+      if (u.uSceneProjection)
+        (u.uSceneProjection.value as THREE.Matrix4).copy(camera.projectionMatrix);
       if (u.uSceneProjectionInverse)
         (u.uSceneProjectionInverse.value as THREE.Matrix4).copy(this.invProjTmp);
       if (u.uResolution) (u.uResolution.value as THREE.Vector2).copy(this.resTmp);

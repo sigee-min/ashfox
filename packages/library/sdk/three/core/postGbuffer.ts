@@ -32,6 +32,47 @@ const setTexUniform = (
   u[texKey]!.value = tex ?? fallback;
 };
 
+const computeWetGbufferSurface = (
+  isWater: boolean,
+  hasPackedAtlas: boolean,
+  rough: number,
+  puddle: number,
+  wet: number,
+): { readonly roughness: number; readonly puddle: number; readonly wetness: number } => {
+  const wetClamped = Math.max(0, Math.min(1, wet));
+  const baseRough = isWater
+    ? Math.min(rough, 0.06)
+    : hasPackedAtlas
+      ? Math.max(rough, 0.78)
+      : rough;
+  const wetFilm = !isWater && wetClamped > 0.25 ? Math.min(1, (wetClamped - 0.25) / 0.55) : 0;
+  return {
+    roughness: Math.max(0.04, Math.min(1, isWater ? baseRough : baseRough * (1 - 0.52 * wetFilm))),
+    puddle: isWater ? 0 : Math.max(0, Math.min(1, Math.max(puddle, wetFilm))),
+    wetness: wetClamped,
+  };
+};
+
+const syncProxyEmissive = (
+  u: Record<string, PostUniformValue>,
+  ud: {
+    ashfoxEmissive?: { intensity?: number; color?: readonly [number, number, number] };
+  },
+  std: THREE.MeshStandardMaterial | undefined,
+): void => {
+  const col = u.uEmissiveColor!.value as THREE.Color;
+  if (ud.ashfoxEmissive?.color && typeof ud.ashfoxEmissive.intensity === 'number') {
+    col.setRGB(ud.ashfoxEmissive.color[0], ud.ashfoxEmissive.color[1], ud.ashfoxEmissive.color[2]);
+    u.uEmissiveIntensity!.value = Math.max(0, ud.ashfoxEmissive.intensity);
+  } else if (std) {
+    col.copy(std.emissive);
+    u.uEmissiveIntensity!.value = Math.max(0, std.emissiveIntensity);
+  } else {
+    col.setRGB(0, 0, 0);
+    u.uEmissiveIntensity!.value = 0;
+  }
+};
+
 /** Shared G-buffer proxy cache and MRT render pass for AshfoxPostGraph. */
 export class PostGbufferPass {
   private readonly proxies = new WeakMap<THREE.Material, ProxyEntry>();
@@ -147,16 +188,16 @@ export class PostGbufferPass {
     const reflectMask =
       typeof ud.ashfoxReflectMask === 'number' ? ud.ashfoxReflectMask : isWater ? 1 : 0;
 
-    u.uRoughness!.value = Math.max(
-      0.04,
-      Math.min(1, isWater ? Math.min(rough, 0.06) : hasPackedAtlas ? Math.max(rough, 0.78) : rough),
-    );
-    u.uPuddleCoverage!.value = Math.max(0, Math.min(1, puddle));
-    u.uSurfaceWetness!.value = Math.max(0, Math.min(1, wet));
+    const wetSurface = computeWetGbufferSurface(isWater, hasPackedAtlas, rough, puddle, wet);
+    u.uRoughness!.value = wetSurface.roughness;
+    // Water is not a puddle and carries uStaticAo = 0 as an exact RGBA8 sentinel so composite SSR
+    // skips pixels already shaded by worldWater (avoiding double-composited sky/horizon seams).
+    u.uPuddleCoverage!.value = wetSurface.puddle;
+    u.uSurfaceWetness!.value = wetSurface.wetness;
     u.uReflectMask!.value = Math.max(0, Math.min(1, reflectMask));
     u.uIsTransparent!.value = entry.isTransparent || isWater ? 1 : 0;
     u.uAlphaTest!.value = std ? std.alphaTest : src.alphaTest;
-    u.uStaticAo!.value = std && std.aoMap ? std.aoMapIntensity : 1;
+    u.uStaticAo!.value = isWater ? 0 : Math.max(1 / 255, std && std.aoMap ? std.aoMapIntensity : 1);
     u.uPomDepthM!.value =
       typeof ud.pomDepthM === 'number' && Number.isFinite(ud.pomDepthM)
         ? Math.max(0, Math.min(0.05, ud.pomDepthM))
@@ -178,7 +219,7 @@ export class PostGbufferPass {
     const rippleTex = rippleVal instanceof THREE.Texture ? rippleVal : null;
     const waveHeight = Math.max(0, readUniformFloat(src, 'uWaveHeight', 0));
     const chop = Math.max(0.25, Math.min(2.5, readUniformFloat(src, 'uChoppiness', 0.35) / 0.35));
-    const rippleGain = waveHeight > 0 ? waveHeight * chop : isWater ? 0.25 : 0;
+    const rippleGain = isWater ? Math.min(0.45, Math.max(0.08, waveHeight * chop * 0.42)) : 0;
     (u.uRippleParams!.value as THREE.Vector3).set(rippleGain, 0, 0);
     const matWaveTime = readUniformFloat(src, 'uTime', waveTime);
     u.uWaveHeight!.value = waveHeight;
@@ -193,22 +234,7 @@ export class PostGbufferPass {
       this.fallbackTex,
     );
     setTexUniform(u, 'uHasEmissiveMap', 'uEmissiveMap', std?.emissiveMap, this.fallbackTex);
-
-    const col = u.uEmissiveColor!.value as THREE.Color;
-    if (ud.ashfoxEmissive?.color && typeof ud.ashfoxEmissive.intensity === 'number') {
-      col.setRGB(
-        ud.ashfoxEmissive.color[0],
-        ud.ashfoxEmissive.color[1],
-        ud.ashfoxEmissive.color[2],
-      );
-      u.uEmissiveIntensity!.value = Math.max(0, ud.ashfoxEmissive.intensity);
-    } else if (std) {
-      col.copy(std.emissive);
-      u.uEmissiveIntensity!.value = Math.max(0, std.emissiveIntensity);
-    } else {
-      col.setRGB(0, 0, 0);
-      u.uEmissiveIntensity!.value = 0;
-    }
+    syncProxyEmissive(u, ud, std);
   }
 
   render(

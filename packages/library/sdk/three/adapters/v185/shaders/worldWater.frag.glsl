@@ -22,6 +22,7 @@ uniform sampler2D uSceneDepthMap;
 uniform float uHasExternalSsr;
 uniform sampler2D uSsrColorMap;
 uniform float uSsrWeight;
+uniform mat4 uSceneProjection;
 uniform mat4 uSceneProjectionInverse;
 uniform vec2 uResolution;
 uniform float uIsUnderwater;
@@ -425,24 +426,61 @@ vec3 waterScenePosition(vec2 uv, float depth, mat4 projectionInverse) {
   return cameraPosition + vec3(dot(viewMatrix[0].xyz, pos), dot(viewMatrix[1].xyz, pos), dot(viewMatrix[2].xyz, pos));
 }
 
+vec2 smoothRippleGrad(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  vec2 du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+  float a = ashfoxHash21(i);
+  float b = ashfoxHash21(i + vec2(1.0, 0.0));
+  float c = ashfoxHash21(i + vec2(0.0, 1.0));
+  float d = ashfoxHash21(i + vec2(1.0, 1.0));
+  return du * vec2(mix(b - a, d - c, u.y), mix(c - a, d - b, u.x));
+}
+
 vec3 sampleRipple(vec2 uv, float gain) {
   if (uHasRippleMap > 0.5) {
     vec3 m = texture2D(uRippleMap, uv).xyz * 2.0 - 1.0;
     return normalize(vec3(m.x * gain, 1.0, m.y * gain));
   }
-  // Single-cell analytic value-noise gradient (4 hashes vs 16 for 4-tap finite differences).
-  vec2 p = uv * 8.0;
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  vec2 du = 6.0 * f * (1.0 - f);
-  float a = ashfoxHash21(i);
-  float b = ashfoxHash21(i + vec2(1.0, 0.0));
-  float c = ashfoxHash21(i + vec2(0.0, 1.0));
-  float d = ashfoxHash21(i + vec2(1.0, 1.0));
-  vec2 grad = du * vec2(mix(b - a, d - c, u.y), mix(c - a, d - b, u.x));
-  float k = -gain * 0.44;
+  mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+  vec2 g0 = smoothRippleGrad(uv * 5.0);
+  vec2 g1 = smoothRippleGrad(rot * uv * 9.3 + vec2(13.7, 7.3)) * rot;
+  vec2 grad = g0 * 0.65 + g1 * 0.35;
+  float k = -gain * 0.36;
   return normalize(vec3(grad.x * k, 1.0, grad.y * k));
+}
+
+// Coherent world-space expanding concentric rain impact rings (analytic normal gradient, no decals).
+vec2 rainImpactRingGrad(vec2 worldXZ, float t, float scale, float speed) {
+  vec2 uv = worldXZ * scale;
+  vec2 cell = floor(uv);
+  vec2 local = fract(uv);
+  vec2 grad = vec2(0.0);
+  for (int dy = -1; dy <= 1; dy++) {
+    for (int dx = -1; dx <= 1; dx++) {
+      vec2 id = cell + vec2(float(dx), float(dy));
+      float h0 = ashfoxHash21(id);
+      float h1 = ashfoxHash21(id + vec2(17.13, 31.7));
+      float h2 = ashfoxHash21(id + vec2(43.9, 11.4));
+      float cycle = t * speed + h2;
+      float age = fract(cycle);
+      float dropSeed = floor(cycle);
+      vec2 center = vec2(dx, dy) + vec2(
+        0.2 + 0.6 * ashfoxHash21(id + dropSeed * 3.17),
+        0.2 + 0.6 * ashfoxHash21(id + vec2(7.7, 19.3) + dropSeed * 5.23)
+      );
+      vec2 delta = local - center;
+      float dist = length(delta);
+      float radius = age * 0.85;
+      float band = dist - radius;
+      float env = (1.0 - smoothstep(0.0, 0.20, abs(band))) * (1.0 - age) * smoothstep(0.0, 0.08, age);
+      float phase = band * 36.0;
+      float amp = (h0 * 0.5 + 0.5) * env * sin(phase) * (0.65 + 0.35 * h1);
+      if (dist > 0.002) grad += (delta / dist) * amp;
+    }
+  }
+  return grad;
 }
 
 vec3 sampleEnvReflection(vec3 reflDir) {
@@ -466,6 +504,83 @@ bool waterRawDepthValid(float rawDepth) {
   #else
     return rawDepth >= 0.0 && rawDepth < 0.999999;
   #endif
+}
+
+vec3 traceWaterReflection(vec3 worldPos, vec3 reflDir, vec3 envMiss, vec2 screenUv, out bool didHit) {
+  didHit = false;
+  vec3 viewPos = (viewMatrix * vec4(worldPos, 1.0)).xyz;
+  float waterViewZ = -viewPos.z;
+  vec3 reflV = normalize(mat3(viewMatrix) * reflDir);
+  if (reflV.z > 0.96) return envMiss;
+  float invSteps = 1.0 / 32.0;
+  float prevT = 0.0;
+  vec2 bestUv = vec2(-1.0);
+  float bestRawD = 1.0;
+  for (int i = 1; i <= 32; i++) {
+    float frac = float(i) * invSteps;
+    float t = 0.12 + 160.0 * frac * frac * (0.35 + 0.65 * frac);
+    float thickness = max(0.55, (t - prevT) * 2.0);
+    vec3 samplePos = viewPos + reflV * t;
+    float rayZ = -samplePos.z;
+    if (rayZ <= 0.1) break;
+    vec4 clip = uSceneProjection * vec4(samplePos, 1.0);
+    if (clip.w <= 0.001) break;
+    vec2 uv = (clip.xy / clip.w) * 0.5 + 0.5;
+    if (!waterUvInside(uv, 0.002)) break;
+    float rawD = texture2D(uSceneDepthMap, uv).r;
+    if (t >= 0.22 && waterRawDepthValid(rawD) && length(uv - screenUv) > 0.002) {
+      float sceneZ = linearizeSceneDepth(rawD);
+      float diff = rayZ - sceneZ;
+      if (sceneZ > 0.12 && diff >= 0.0 && diff <= thickness) {
+        float lo = prevT;
+        float hi = t;
+        bestUv = uv;
+        bestRawD = rawD;
+        for (int b = 0; b < 6; b++) {
+          float mid = 0.5 * (lo + hi);
+          vec3 mp = viewPos + reflV * mid;
+          vec4 mc = uSceneProjection * vec4(mp, 1.0);
+          if (mc.w <= 0.001) { hi = mid; continue; }
+          vec2 muv = (mc.xy / mc.w) * 0.5 + 0.5;
+          if (!waterUvInside(muv, 0.002)) { hi = mid; continue; }
+          float md = texture2D(uSceneDepthMap, muv).r;
+          if (waterRawDepthValid(md) && -mp.z >= linearizeSceneDepth(md)) {
+            hi = mid;
+            bestUv = muv;
+            bestRawD = md;
+          } else {
+            lo = mid;
+          }
+        }
+        vec3 hitWorld = waterScenePosition(bestUv, bestRawD, uSceneProjectionInverse);
+        if (hitWorld.y >= worldPos.y - 0.15) {
+          didHit = true;
+          break;
+        }
+      }
+    }
+    prevT = t;
+  }
+  if (didHit) {
+    vec2 edgeD = min(bestUv, 1.0 - bestUv);
+    float fade = smoothstep(0.002, 0.04, min(edgeD.x, edgeD.y));
+    return mix(envMiss, texture2D(uSceneColorMap, bestUv).rgb, fade);
+  }
+  // Far sky, clouds, and distant horizon silhouettes beyond march range reflect smoothly with no cutout.
+  vec4 skyClip = uSceneProjection * vec4(viewPos + reflV * 400.0, 1.0);
+  if (skyClip.w > 0.001) {
+    vec2 skyUv = (skyClip.xy / skyClip.w) * 0.5 + 0.5;
+    if (waterUvInside(skyUv, 0.002)) {
+      float rawSkyD = texture2D(uSceneDepthMap, skyUv).r;
+      bool behindWater = !waterRawDepthValid(rawSkyD) || linearizeSceneDepth(rawSkyD) >= waterViewZ + 0.5;
+      if (behindWater) {
+        vec2 edgeD = min(skyUv, 1.0 - skyUv);
+        float skyFade = smoothstep(0.002, 0.06, min(edgeD.x, edgeD.y));
+        return mix(envMiss, texture2D(uSceneColorMap, skyUv).rgb, skyFade);
+      }
+    }
+  }
+  return envMiss;
 }
 
 void main() {
@@ -511,11 +626,11 @@ void main() {
   vec2 flowOffset1 = vFlow * (p1 * 0.55);
   float waveAmp = max(uWaveHeight, 0.0) * (1.0 - fallMask * 0.35);
   float chopGain = clamp(uChoppiness / 0.35, 0.25, 2.5);
-  float gain = distNormFade * waveAmp * chopGain;
+  float gain = distNormFade * waveAmp * chopGain * 0.2;
   bool ocean = flowSpd < 0.04;
   float footprint = length(fwidth(worldXZ));
   if (ocean) {
-    gain *= 1.0 - smoothstep(0.04, 0.32, footprint);
+    gain *= 1.0 - smoothstep(0.02, 0.16, footprint);
   }
   vec3 tangN = vec3(0.0, 1.0, 0.0);
   if (gain > 0.002) {
@@ -551,8 +666,12 @@ void main() {
   float rainMask = distNormFade * ashfoxWetSkyMask(vSkyExposure, uRainIntensity, ASHFOX_WET_DRY_CUTOFF) * (1.0 - fallMask) * (1.0 - isVert);
   if (rainMask > 0.001) {
     float ripT = uAshfoxRippleTime > 0.0 ? uAshfoxRippleTime : uTime;
+    vec2 ringGrad = rainImpactRingGrad(worldXZ, ripT, 0.72, 1.15) * 0.65
+      + rainImpactRingGrad(worldXZ + vec2(3.7, 5.1), ripT + 0.37, 1.12, 1.42) * 0.35;
+    vec3 ringN = normalize(vec3(ringGrad.x * 0.095 * uRainIntensity, 1.0, ringGrad.y * 0.095 * uRainIntensity));
     vec3 rainRipN = ashfoxWetRippleNormal(worldXZ * 0.85, ripT, uRainIntensity, vec2(ASHFOX_WET_RIPPLE_FREQ, ASHFOX_WET_RIPPLE_SPEED));
-    N = normalize(mix(N, rainRipN, clamp(rainMask * 0.48, 0.0, 0.48)));
+    vec3 combinedRainN = normalize(mix(rainRipN, ringN, 0.72));
+    N = normalize(mix(N, combinedRainN, clamp(rainMask * 0.20, 0.0, 0.20)));
   }
 
   float contactDepthM = uHasSceneDepth > 0.5 ? (centerDepthOk > 0.5 ? max(centerSceneZ - vViewZ, 0.0) : 0.0) : fallbackDepthM;
@@ -565,7 +684,7 @@ void main() {
     vec3 refrNormal = isVert < 0.35
       ? normalize(vec3(waveDelta.x, max(abs(N.y), 0.15), waveDelta.z))
       : tangN;
-    vec2 refrOffsetPx = ashfoxWaterRefractOffset(refrNormal, centerThicknessM, uRefraction * mix(1.0, 0.75, fallMask), 24.0);
+    vec2 refrOffsetPx = ashfoxWaterRefractOffset(refrNormal, centerThicknessM, uRefraction * mix(1.0, 0.75, fallMask), 10.0);
     float safeDepth = centerDepth;
     if (dot(refrOffsetPx, refrOffsetPx) > 0.0) {
       vec2 refrUvRaw = screenUv + refrOffsetPx / max(uResolution, vec2(1.0));
@@ -623,7 +742,29 @@ void main() {
 
   float reflAccess = ashfoxWaterReflectionAccess(skyAccess);
   float fresnel = ashfoxSchlickFresnel(dot(N, V), ASHFOX_FRESNEL_F0, ASHFOX_FRESNEL_MAX);
+  vec3 R = reflect(-V, N);
+  R.y = max(R.y, 0.0);
+  vec3 envMiss = sampleEnvReflection(R);
+  vec3 refl = envMiss;
   float reflWeight = fresnel * reflAccess;
+  if (uHasExternalSsr > 0.5 && uSsrWeight > 0.001) {
+    bool didHit = false;
+    if (uHasSceneDepth > 0.5) {
+      vec3 traced = traceWaterReflection(vWorldPos, R, envMiss, screenUv, didHit);
+      refl = mix(envMiss, traced, clamp(uSsrWeight, 0.0, 1.0));
+    } else {
+      vec4 ssrSample = texture2D(uSsrColorMap, screenUv);
+      float ssrConf = smoothstep(0.015, 0.22, ssrSample.a) * clamp(uSsrWeight, 0.0, 1.0);
+      refl = mix(envMiss, ssrSample.rgb, ssrConf);
+      didHit = ssrSample.a > 0.1;
+    }
+    float ndv = clamp(dot(N, V), 0.0, 1.0);
+    float depthMirror = smoothstep(0.04, 0.85, vertDepthM);
+    float ssrAccess = didHit ? 1.0 : max(reflAccess, 0.45);
+    float mirrorCurve = max(fresnel, mix(0.36, 0.96, pow(1.0 - ndv, 2.0)));
+    float ssrReflWeight = mirrorCurve * mix(0.62, 1.0, depthMirror) * ssrAccess * clamp(uSsrWeight, 0.0, 1.0);
+    reflWeight = clamp(max(reflWeight, ssrReflWeight), 0.0, 0.96);
+  }
 
   float clearSkyGate = (1.0 - smoothstep(0.55, 0.80, clamp(uCloudCoverage, 0.0, 1.0))) * (1.0 - rainOvercast * 0.85);
   float causticDistFade = ashfoxWaterCausticDistanceFade(dist);
@@ -640,15 +781,6 @@ void main() {
 
   float sssWeight = clamp(vWaveCrest * 0.75 + crestMask * 0.95 + fallMask * 0.45, 0.0, 1.2);
   body += ashfoxWaterSss(V, L, sunIrrad, uWaterSssTint, sssWeight * (0.35 + 0.65 * clarity));
-
-  vec3 R = reflect(-V, N);
-  R.y = max(R.y, 0.03);
-  vec3 envMiss = sampleEnvReflection(R);
-  vec3 refl = envMiss;
-  if (uHasExternalSsr > 0.5) {
-    vec4 ssrSample = texture2D(uSsrColorMap, screenUv);
-    refl = mix(envMiss, ssrSample.rgb, clamp(ssrSample.a * uSsrWeight, 0.0, 1.0));
-  }
 
   float surfaceAlpha = ashfoxWaterSurfaceAlpha(transmit, reflWeight, ASHFOX_WATER_MIN_ALPHA);
   vec3 col = ashfoxWaterComposite(body, refl, transmit, reflWeight, surfaceAlpha, uHasSceneDepth);

@@ -157,6 +157,21 @@ export const isOpaqueMesh = (obj: THREE.Mesh): boolean => {
 export const uniformsOf = (mat: THREE.ShaderMaterial): Record<string, PostUniformValue> =>
   mat.uniforms as Record<string, PostUniformValue>;
 
+const SSR_STRIP_WATER_FRAG = `
+precision highp float;
+uniform sampler2D uSsrTex;
+uniform sampler2D uMaterialTex;
+in vec2 vUv;
+out vec4 outColor;
+void main() {
+  vec4 mat = texture(uMaterialTex, vUv);
+  if (mat.b > 0.5 && mat.a < 0.002) {
+    outColor = vec4(0.0);
+    return;
+  }
+  outColor = texture(uSsrTex, vUv);
+}`;
+
 export function createPostPassMaterials(
   sections: Readonly<Record<string, string>>,
   fb: THREE.DataTexture,
@@ -231,6 +246,23 @@ export function createPostPassMaterials(
       uEnvHorizon: DEFAULT_ENV_HORIZON.clone(),
       uEnvZenith: DEFAULT_ENV_ZENITH.clone(),
     }),
+    ssrStripWater: (() => {
+      const mat = new THREE.ShaderMaterial({
+        glslVersion: THREE.GLSL3,
+        vertexShader: vert,
+        fragmentShader: SSR_STRIP_WATER_FRAG,
+        uniforms: {
+          uSsrTex: { value: fb },
+          uMaterialTex: { value: fb },
+        },
+        depthTest: false,
+        depthWrite: false,
+        blending: THREE.NoBlending,
+        toneMapped: false,
+      });
+      all.push(mat);
+      return mat;
+    })(),
     bloomExtract: mk('bloomExtractFrag', 'uEmissiveTex', { uThreshold: 0.72, uKnee: 0.35 }),
     bloomDown: mk('bloomDownFrag', 'uSourceTex', { uTexelSize: s.texelTmp }),
     bloomUp: mk('bloomUpFrag', 'uSourceTex uBaseTex', { uTexelSize: s.texelTmp }),
