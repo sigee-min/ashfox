@@ -177,9 +177,6 @@
         private readonly Vector4[] _giBrickKeys = new Vector4[Ashfox.Sdk.VoxelGi.AshfoxVoxelGi.MaxBricks];
         private static WeakReference<AshfoxWorldHandle> s_giGlobalOwner;
 
-        private static bool HasVoxelGiProducer() =>
-            Array.IndexOf(AshfoxPostGraph.Phase2ProducerIds, "voxelGi") >= 0;
-
         public Ashfox.Sdk.VoxelGi.AshfoxVoxelGi VoxelGi =>
             (!_disposed && _tierName != "mobile") ? _voxelGi : null;
 
@@ -385,14 +382,11 @@
             }
             if (_voxelGi == null)
             {
-                if (HasVoxelGiProducer())
-                {
-                    _giWorldGen++;
-                    _giChunkBricks.Clear();
-                    _voxelGi = new Ashfox.Sdk.VoxelGi.AshfoxVoxelGi(quality);
-                    _ownsVoxelGi = true;
-                    ReplayResidentChunkGi();
-                }
+                _giWorldGen++;
+                _giChunkBricks.Clear();
+                _voxelGi = new Ashfox.Sdk.VoxelGi.AshfoxVoxelGi(quality);
+                _ownsVoxelGi = true;
+                ReplayResidentChunkGi();
                 return;
             }
             _voxelGi.SetTier(quality);
