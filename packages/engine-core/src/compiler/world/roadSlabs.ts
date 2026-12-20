@@ -20,6 +20,7 @@ import { radiusBounds, WorldBoundsIndex } from './spatialBins';
 import { isPointInPlacement, placementBounds } from './footprint';
 import { sampleVoxelColumnElevation } from './noise';
 import { sampleRoadTunnelFloorAt } from './tunnelRoute';
+import { CLEARANCE_STEP, markCorridorClearanceCell } from './corridorClearance';
 
 export interface RoadSlabsInput {
   readonly settlements: readonly WorldCompiledSettlement[];
@@ -421,6 +422,13 @@ const demoteUnsafeSlopePlans = (ctx: SlopeEmitCtx, plans: Map<string, SlopePlan>
 
 const emitPlannedSlopeCol = (col: RoadColInfo, slope: SlopePlan, ctx: SlopeEmitCtx): void => {
   if (slope.kind === 'flat') return;
+  markCorridorClearanceCell(
+    ctx.input.roadMask,
+    nearestGridIdx(ctx.input, col.ix + 0.5, col.iz + 0.5),
+    CLEARANCE_STEP,
+    col.colY,
+    col.ownerId,
+  );
   if (slope.kind === 'slab') {
     ctx.blocks.push({
       x: col.ix,

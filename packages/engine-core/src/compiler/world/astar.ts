@@ -1,6 +1,6 @@
 import { DRY_WATER_LEVEL } from './waterSurface';
 import { clampPolylineSlopes } from './roadSlope';
-import type { WorldRouteKind } from '../../project/world/contract';
+import type { WorldGradeMode, WorldRouteKind } from '../../project/world/contract';
 import { DIRS_16, computeAStarEdgeCost, isKnightStepClear, type AStarCostOpts } from './astarCost';
 import { MinHeap } from '../../math/minHeap';
 import { gridWorldCoord, sampleGridBilinear } from './noise';
@@ -13,6 +13,9 @@ interface RoadRouteOptions {
   readonly name: string;
   readonly kind: 'road' | 'route';
   readonly routeKind?: WorldRouteKind;
+  readonly contourBias?: number;
+  readonly gradeMode?: WorldGradeMode;
+  readonly clearanceMask?: readonly string[];
   readonly waypoints: readonly (readonly [number, number])[];
   readonly width: number;
   readonly maxSlope: number;
@@ -202,6 +205,8 @@ const runAStarLeg = (
   if (opts.blocked(startIdx) || opts.blocked(goalIdx)) return null;
   const costOpts: AStarCostOpts = {
     ...(opts.routeKind ? { routeKind: opts.routeKind } : {}),
+    ...(opts.contourBias !== undefined ? { contourBias: opts.contourBias } : {}),
+    ...(opts.gradeMode ? { gradeMode: opts.gradeMode } : {}),
     maxSlope: opts.maxSlope,
     softSlopeCap:
       opts.softSlopeCap ??

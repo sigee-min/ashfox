@@ -4,7 +4,16 @@ import { createRoadBudget, roadProfile, roadTraits, type RoadPath } from './road
 import type { WorldSourceUnit } from '../../project/world/contract';
 import { sampleAndClampPolyline } from './astar';
 import { straightenBridgeDeckPoints, toDeckFootprints } from './bridgeAlign';
-import type { BridgeDeckFootprint } from './bridgeDeck';
+import { isPointOnBridgeDeck, type BridgeDeckFootprint } from './bridgeDeck';
+import {
+  assertCorridorGradeFeasibility,
+  buildCorridorSamples,
+  CorridorFeasibilityError,
+  measurePostQuantizeSlope,
+} from './corridor';
+import { CLEARANCE_DECK, corridorLevelsAt, markCorridorClearanceCell } from './corridorClearance';
+import { applyCorridorCivilGrading } from './corridorGrade';
+import { sampleGridBilinear } from './noise';
 import { prepareRoadBridgesAndBanks, type ResolvedBridgePlan } from './bridgeSynth';
 import type { WorldCompiledRoad, WorldCompiledSettlement, WorldLake } from './contract';
 import { indexGradeDecks, stampRoadProfileSegment, type RoadStampContext } from './roadGrade';
@@ -62,6 +71,9 @@ export const buildRouteOpts = (
     name: item.name,
     kind,
     ...(routeKind ? { routeKind } : {}),
+    ...(item.contourBias !== undefined ? { contourBias: item.contourBias } : {}),
+    ...(item.gradeMode ? { gradeMode: item.gradeMode } : {}),
+    ...(item.clearanceMask?.length ? { clearanceMask: item.clearanceMask } : {}),
     isModern,
     waypoints,
     width: item.width,
@@ -210,6 +222,7 @@ const buildRoadStampContext = (
     roadBindings: ctx.profiles.roadBindings,
     ...(ctx.roadTiles ? { roadTiles: ctx.roadTiles } : {}),
     ...(ctx.curbProfile ? { curbProfile: ctx.curbProfile } : {}),
+    ...(entry.item.clearanceMask?.length ? { clearanceTags: entry.item.clearanceMask } : {}),
     gradeTerrain: opts.gradeTerrain,
     surfaceIndex: opts.surfaceIndex,
     seaLevel: opts.seaLevel,
@@ -284,6 +297,102 @@ export interface ApproachConstraints {
   readonly floors: readonly number[];
 }
 
+const samplePlanDeckY = (ctx: RoadCompileCtx, plan: ResolvedBridgePlan, s: number): number => {
+  const hs = plan.span * 0.5;
+  const endA = sampleGridBilinear(
+    ctx.heights,
+    ctx.gridSize,
+    ctx.source.terrain.size,
+    plan.at[0] - plan.direction[0] * hs,
+    plan.at[1] - plan.direction[1] * hs,
+  );
+  const endB = sampleGridBilinear(
+    ctx.heights,
+    ctx.gridSize,
+    ctx.source.terrain.size,
+    plan.at[0] + plan.direction[0] * hs,
+    plan.at[1] + plan.direction[1] * hs,
+  );
+  return endA + (endB - endA) * ((s + hs) / Math.max(1e-4, plan.span));
+};
+
+const recordBridgeDeckClearance = (
+  ctx: RoadCompileCtx,
+  roadName: string,
+  plans: readonly ResolvedBridgePlan[],
+): void => {
+  const half = ctx.source.terrain.size * 0.5;
+  for (const plan of plans) {
+    const hs = plan.span * 0.5;
+    const hw = plan.width * 0.5;
+    for (let s = -hs; s <= hs; s += Math.max(0.5, ctx.cellSize)) {
+      for (let w = -hw; w <= hw; w += Math.max(0.5, ctx.cellSize)) {
+        const wx = plan.at[0] + plan.direction[0] * s - plan.direction[1] * w;
+        const wz = plan.at[1] + plan.direction[1] * s + plan.direction[0] * w;
+        const gx = Math.max(0, Math.min(ctx.gridSize - 1, Math.round((wx + half) / ctx.cellSize)));
+        const gz = Math.max(0, Math.min(ctx.gridSize - 1, Math.round((wz + half) / ctx.cellSize)));
+        const idx = gz * ctx.gridSize + gx;
+        const deckY = samplePlanDeckY(ctx, plan, s);
+        const ground = corridorLevelsAt(ctx.roadMask, idx).find((l) => l.ownerId === 'ground');
+        const resolvedDeckY = ground ? Math.max(deckY, ground.level) : deckY;
+        markCorridorClearanceCell(
+          ctx.roadMask,
+          idx,
+          CLEARANCE_DECK,
+          resolvedDeckY,
+          `bridge:${roadName}:${plan.name}`,
+        );
+      }
+    }
+  }
+};
+
+const validateRoutedGradeMode = (
+  ctx: RoadCompileCtx,
+  entry: RoutedEntry,
+  points: readonly (readonly [number, number, number])[],
+  plans: readonly ResolvedBridgePlan[],
+  decks: readonly BridgeDeckFootprint[],
+  rawHeights: Float32Array,
+): void => {
+  const gradeMode = entry.item.gradeMode;
+  if (!gradeMode) return;
+  if (gradeMode === 'bridge' && plans.length === 0) {
+    throw new CorridorFeasibilityError(
+      entry.item.name,
+      'corridor.bridge.missing',
+      'grade_mode = bridge requires a declared bridge span',
+    );
+  }
+  const samples = buildCorridorSamples(points, {
+    isBridgeAt: (x, z) => decks.some((d) => isPointOnBridgeDeck(d, x, z)),
+  });
+  const maxSpan = plans.reduce((m, p) => Math.max(m, p.span), 0);
+  const minHeadroom = plans.reduce((m, p) => {
+    const midY = samplePlanDeckY(ctx, p, 0);
+    const rawY = sampleGridBilinear(
+      rawHeights,
+      ctx.gridSize,
+      ctx.source.terrain.size,
+      p.at[0],
+      p.at[1],
+    );
+    return Math.min(m, midY - rawY);
+  }, Infinity);
+  assertCorridorGradeFeasibility({
+    corridorId: entry.item.name,
+    gradeMode,
+    samples,
+    rawElevationAt: (x, z) =>
+      sampleGridBilinear(rawHeights, ctx.gridSize, ctx.source.terrain.size, x, z),
+    maxSlope: entry.item.maxSlope,
+    ...(entry.item.retainingThreshold !== undefined
+      ? { retainingThreshold: entry.item.retainingThreshold }
+      : {}),
+    ...(plans.length ? { bridgeSpanM: maxSpan, bridgeHeadroomM: minHeadroom } : {}),
+  });
+};
+
 /** Grades a routed road or trail entry along its bridge-aligned and switchback-adjusted path. */
 export const gradeSingleRoutedEntry = (
   ctx: RoadCompileCtx,
@@ -295,17 +404,64 @@ export const gradeSingleRoutedEntry = (
   const { item, waypoints, section } = entry;
   const { kind, routeKind, surface } = roadTraits(entry);
   const { plans, alignedPts2d } = alignEntryBridgesAndSwitchbacks(ctx, entry, allBridges);
+  const decks = toDeckFootprints(plans);
   const opts = buildRouteOpts(ctx, entry, waypoints, plans.length, entry.blocked, entry.repelled);
+  const preGrade =
+    item.gradeMode || (item.noiseDamp ?? 0) > 0 ? Float32Array.from(ctx.heights) : undefined;
   const graded = gradeRoutedPolyline(
     ctx,
     entry,
     alignedPts2d,
     opts,
-    toDeckFootprints(plans),
+    decks,
     opts.gradeTerrain ? getRoadGradeScratch(ctx) : undefined,
     fixedPads,
   );
-  if (plans.length) approaches.set(item.name, graded.constraints);
+  if (preGrade) validateRoutedGradeMode(ctx, entry, graded.points, plans, decks, preGrade);
+  if (plans.length) {
+    recordBridgeDeckClearance(ctx, item.name, plans);
+    approaches.set(item.name, graded.constraints);
+  }
+  const actualMaxSlope = Math.max(
+    graded.actualMaxSlope,
+    measurePostQuantizeSlope(
+      buildCorridorSamples(graded.points, {
+        isBridgeAt: (x, z) => decks.some((d) => isPointOnBridgeDeck(d, x, z)),
+      }),
+      (x, z) =>
+        Math.round(sampleGridBilinear(ctx.heights, ctx.gridSize, ctx.source.terrain.size, x, z)),
+    ),
+  );
+  if ((item.noiseDamp ?? 0) > 0) {
+    const filtered = applyCorridorCivilGrading(
+      preGrade ?? ctx.heights,
+      { gridSize: ctx.gridSize, size: ctx.source.terrain.size, cellSize: ctx.cellSize },
+      ctx.roadMask,
+      [
+        {
+          id: item.name,
+          width: item.width,
+          points: graded.points,
+          noiseDamp: item.noiseDamp,
+          ...(item.smoothRadius !== undefined ? { smoothRadius: item.smoothRadius } : {}),
+          ...(item.falloffRadius !== undefined ? { falloffRadius: item.falloffRadius } : {}),
+          ...(item.retainingThreshold !== undefined
+            ? { retainingThreshold: item.retainingThreshold }
+            : {}),
+          ...(item.edgeBlend !== undefined ? { edgeBlend: item.edgeBlend } : {}),
+        },
+      ],
+      {
+        isExcluded: (idx) =>
+          Boolean(ctx.lockedPads[idx]) ||
+          ctx.water.riverMask[idx]! > 0.25 ||
+          ctx.water.waterLevel[idx]! >= ctx.heights[idx]! - 0.1,
+      },
+    );
+    for (let i = 0; i < filtered.touched.length; i += 1) {
+      if (filtered.touched[i]) ctx.heights[i] = filtered.heights[i]!;
+    }
+  }
   return {
     name: item.name,
     kind,
@@ -314,7 +470,7 @@ export const gradeSingleRoutedEntry = (
     ...(section ? { profile: section } : {}),
     width: item.width,
     maxSlopeLimit: item.maxSlope,
-    actualMaxSlope: graded.actualMaxSlope,
+    actualMaxSlope,
     points: graded.points,
   };
 };

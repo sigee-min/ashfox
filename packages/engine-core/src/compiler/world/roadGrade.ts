@@ -1,30 +1,27 @@
+import { clamp01 } from '@ashfox/internal-contracts';
 import { roadSurfaceAt, surfaceIndexOf } from './roadSurface';
 import {
-  resolveRoadEdgeCell,
-  selectRoadLane,
   writeRoadCellOverrides,
   type ResolvedRoadProfile,
   type RoadCurbProfile,
   type RoadTileOverride,
 } from './roadProfile';
 import type { RoadBindings } from './biomeProfiles';
-import { clamp01, smoothstep } from '@ashfox/internal-contracts';
-import type { WorldRouteKind } from '../../project/world/contract';
+import {
+  evaluateCorridorCrossSection,
+  normalizeCorridorSection,
+  type CorridorSection,
+} from './corridor';
+import {
+  CLEARANCE_HARD_CORE,
+  CLEARANCE_PAVED,
+  markCorridorClearanceCell,
+} from './corridorClearance';
+import { evaluateCorridorWinner } from './corridorGrade';
 import { deckCandidates, isPointOnBridgeDeck, type BridgeDeckFootprint } from './bridgeDeck';
 import { gridWorldCoord } from './noise';
 
-type RoadProfileKind = 'road' | 'trail' | 'modern';
-
-interface RoadProfile {
-  readonly kind: RoadProfileKind;
-  readonly coreHalfWidth: number;
-  readonly curbWidth: number;
-  readonly vergeWidth: number;
-  readonly embankmentWidth: number;
-  readonly crownHeight: number;
-  readonly curbSurfaceIndex: number;
-  readonly vergeSurfaceIndex: number;
-}
+export type RoadProfile = CorridorSection;
 
 /** Authored bridge on the road being graded; its deck axis follows the routed polyline. */
 export interface RoadBridgeZone {
@@ -40,6 +37,7 @@ export interface RoadStampContext {
   readonly roadBindings?: RoadBindings;
   readonly roadTiles?: Record<number, RoadTileOverride>;
   readonly curbProfile?: RoadCurbProfile;
+  readonly clearanceTags?: readonly string[];
   readonly gradeTerrain: boolean;
   readonly surfaceIndex: number;
   readonly seaLevel: number;
@@ -64,214 +62,27 @@ export interface RoadStampContext {
   readonly cellSize: number;
 }
 
-/** Maps authored road/route declarations to paved `road`, `modern`, or soft `trail` profile strategy. */
-export const resolveRoadProfileKind = (
-  kind: 'road' | 'route',
-  routeKind?: WorldRouteKind,
-  isModern?: boolean,
-  surfaceIndex?: number,
-): RoadProfileKind => {
-  const profile =
-    surfaceIndex === undefined ? undefined : roadSurfaceAt(surfaceIndex).slope.profile;
-  if ((isModern && kind === 'road') || profile === 'modern') return 'modern';
-  if (profile === 'trail') return 'trail';
-  return kind === 'road' || routeKind === 'trade' || routeKind === 'caravan' ? 'road' : 'trail';
+const surfaceCodeFromInput = (
+  kindOrCode: number | 'road' | 'trail' | 'modern',
+  section?: ResolvedRoadProfile,
+): number => {
+  if (typeof kindOrCode === 'number') return kindOrCode;
+  if (section) return section.code;
+  if (kindOrCode === 'modern') return surfaceIndexOf('asphalt');
+  return kindOrCode === 'road' ? surfaceIndexOf('stone') : surfaceIndexOf('dirt');
 };
 
-/** Constructs an immutable `RoadProfile` value object for 3-band cross-section grading (0m cross-fall). */
+/**
+ * Constructs a normalized `RoadProfile` from surface table data and any authored
+ * `road_profile`. Zero style-name geometry dispatch.
+ */
 export const createRoadProfile = (
-  kind: RoadProfileKind,
+  kindOrCode: number | 'road' | 'trail' | 'modern',
   width: number,
   cellSize: number,
   section?: ResolvedRoadProfile,
-): RoadProfile => {
-  const coreHalfWidth = Math.max(0.5, width * 0.5);
-  let base: RoadProfile;
-  if (kind === 'modern') {
-    const curbWidth = Math.max(1.4, cellSize * 1.15);
-    base = {
-      kind,
-      coreHalfWidth,
-      curbWidth,
-      vergeWidth: Math.max(curbWidth, width * 0.3),
-      embankmentWidth: Math.max(cellSize * 1.4, width * 0.55),
-      crownHeight: 0,
-      curbSurfaceIndex: surfaceIndexOf('concrete'),
-      vergeSurfaceIndex: surfaceIndexOf('concrete'),
-    };
-  } else if (kind === 'road') {
-    const curbWidth = Math.max(cellSize * 1.08, Math.min(1.3, width * 0.22));
-    base = {
-      kind,
-      coreHalfWidth,
-      curbWidth,
-      vergeWidth: Math.max(curbWidth, width * 0.28),
-      embankmentWidth: Math.max(cellSize * 1.4, width * 0.55),
-      crownHeight: 0,
-      curbSurfaceIndex: surfaceIndexOf('stone'),
-      vergeSurfaceIndex: surfaceIndexOf('gravel'),
-    };
-  } else {
-    base = {
-      kind,
-      coreHalfWidth,
-      curbWidth: 0,
-      vergeWidth: Math.max(cellSize * 1.05, width * 0.28),
-      embankmentWidth: Math.max(cellSize * 1.1, width * 0.38),
-      crownHeight: 0,
-      curbSurfaceIndex: surfaceIndexOf('dirt'),
-      vergeSurfaceIndex: surfaceIndexOf('dirt'),
-    };
-  }
-  if (!section) return base;
-  if (section.edge.kind === 'none') return { ...base, curbWidth: 0 };
-  const curbWidth =
-    base.curbWidth > 0 ? base.curbWidth : Math.max(cellSize * 1.08, Math.min(1.3, width * 0.22));
-  return { ...base, curbWidth, vergeWidth: Math.max(curbWidth, base.vergeWidth) };
-};
-
-interface BandSample {
-  readonly mask: number;
-  readonly surface: number;
-  readonly heightWeight: number;
-  readonly targetY: number;
-  readonly tileOverride?: RoadTileOverride;
-  readonly curbHeightM?: number;
-}
-
-const sectionCoreOverride = (
-  section: ResolvedRoadProfile,
-  coreSurface: number,
-  defaultCoreTile: string | undefined,
-  lateral: number,
-  verge?: 'none',
-): RoadTileOverride | undefined => {
-  const strip = selectRoadLane(section, lateral, section.width);
-  if (strip.surface === defaultCoreTile && !verge) return undefined;
-  return { code: coreSurface, tile: strip.surface, ...(verge ? { verge } : {}) };
-};
-
-const evaluateSectionCurb = (
-  section: ResolvedRoadProfile,
-  profile: RoadProfile,
-  along: number,
-  totalLen: number,
-): Pick<BandSample, 'surface' | 'tileOverride' | 'curbHeightM'> => {
-  const edge = section.edge;
-  if (edge.kind === 'shoulder') {
-    const surface = profile.curbSurfaceIndex;
-    return {
-      surface,
-      ...(edge.surface
-        ? { tileOverride: { code: surface, tile: edge.surface, verge: 'none' } }
-        : {}),
-    };
-  }
-  const edgeCell = resolveRoadEdgeCell(edge, along, totalLen)!;
-  const core = roadSurfaceAt(edgeCell.code).section.coreTile;
-  const needsOverride = edgeCell.tile !== core || edgeCell.verge === 'none';
-  return {
-    surface: edgeCell.code,
-    ...(needsOverride
-      ? { tileOverride: { code: edgeCell.code, tile: edgeCell.tile, verge: edgeCell.verge } }
-      : {}),
-    ...(edgeCell.verge === 'curb' ? { curbHeightM: edge.height } : {}),
-  };
-};
-
-const evaluateSectionVerge = (
-  section: ResolvedRoadProfile | undefined,
-  coreSurface: number,
-  defaultCoreTile: string | undefined,
-  lateral: number,
-): RoadTileOverride | undefined => {
-  if (!section) return undefined;
-  if (section.edge.surface) {
-    return { code: coreSurface, tile: section.edge.surface, verge: 'none' };
-  }
-  return sectionCoreOverride(section, coreSurface, defaultCoreTile, lateral, 'none');
-};
-
-const evaluateCoreBand = (
-  py: number,
-  coreSurface: number,
-  section?: ResolvedRoadProfile,
-  defaultCoreTile?: string,
-  lateral = 0,
-): BandSample => {
-  const tileOverride = section
-    ? sectionCoreOverride(section, coreSurface, defaultCoreTile, lateral)
-    : undefined;
-  return {
-    mask: 1,
-    surface: coreSurface,
-    heightWeight: 1,
-    targetY: py,
-    ...(tileOverride ? { tileOverride } : {}),
-  };
-};
-
-const evaluateCurbBand = (
-  t: number,
-  py: number,
-  profile: RoadProfile,
-  section: ResolvedRoadProfile | undefined,
-  along: number,
-  totalLen: number,
-): BandSample => {
-  const curb = section ? evaluateSectionCurb(section, profile, along, totalLen) : undefined;
-  return {
-    mask: 0.8 - t * 0.12,
-    surface: curb ? curb.surface : profile.curbSurfaceIndex,
-    heightWeight: 1 - smoothstep(0, 1, t) * 0.28,
-    targetY: py,
-    ...(curb?.tileOverride ? { tileOverride: curb.tileOverride } : {}),
-    ...(curb?.curbHeightM !== undefined ? { curbHeightM: curb.curbHeightM } : {}),
-  };
-};
-
-const evaluateBandSample = (
-  dist: number,
-  py: number,
-  profile: RoadProfile,
-  coreSurface: number,
-  diagPad: number,
-  section?: ResolvedRoadProfile,
-  defaultCoreTile?: string,
-  lateral = 0,
-  along = 0,
-  totalLen = 0,
-): BandSample | null => {
-  const coreW = profile.coreHalfWidth + diagPad;
-  if (dist <= coreW) return evaluateCoreBand(py, coreSurface, section, defaultCoreTile, lateral);
-  const curbEnd = coreW + profile.curbWidth + (profile.curbWidth > 0 ? diagPad : 0);
-  if (profile.curbWidth > 0 && dist <= curbEnd) {
-    const t = clamp01((dist - coreW) / Math.max(1e-4, curbEnd - coreW));
-    return evaluateCurbBand(t, py, profile, section, along, totalLen);
-  }
-  const vergeEnd = coreW + Math.max(profile.curbWidth, profile.vergeWidth) + diagPad;
-  if (profile.curbWidth === 0 && dist <= vergeEnd) {
-    const t = clamp01((dist - coreW) / Math.max(1e-4, vergeEnd - coreW));
-    const tileOverride = evaluateSectionVerge(section, coreSurface, defaultCoreTile, lateral);
-    return {
-      mask: 0.56 - t * 0.18,
-      surface: coreSurface,
-      heightWeight: 1 - smoothstep(0, 1, t) * 0.38,
-      targetY: py,
-      ...(tileOverride ? { tileOverride } : {}),
-    };
-  }
-  const embStart = profile.curbWidth > 0 ? curbEnd : vergeEnd;
-  const totalW = vergeEnd + profile.embankmentWidth;
-  if (dist > totalW) return null;
-  const t = clamp01((dist - embStart) / Math.max(1e-4, totalW - embStart));
-  return {
-    mask: 0.28 * (1 - t),
-    surface: profile.vergeSurfaceIndex,
-    heightWeight: 0.62 * (1 - smoothstep(0, 1, t)),
-    targetY: py,
-  };
-};
+): RoadProfile =>
+  normalizeCorridorSection(surfaceCodeFromInput(kindOrCode, section), width, cellSize, section);
 
 const ABUTMENT_RADIUS = 9.5;
 export const indexGradeDecks = (decks: readonly BridgeDeckFootprint[]) =>
@@ -334,11 +145,10 @@ const stampBandCell = (
   if (!ctx.gradeTerrain || ctx.tunnelSkip?.(wx, wz) || isSubmergedRiverOrWater(ctx, nIdx, wx, wz)) {
     return;
   }
-  const sample = evaluateBandSample(
+  const sample = evaluateCorridorCrossSection(
     dist,
     py,
     ctx.profile,
-    ctx.surfaceIndex,
     diagPad,
     ctx.section,
     defaultCoreTile,
@@ -354,15 +164,11 @@ const stampBandCell = (
     ctx.roadDist[nIdx] = Infinity;
     ctx.roadSegIdx[nIdx] = -1;
   }
-  if (dist >= ctx.roadDist[nIdx]!) return;
   if (isSwitchbackSpilloverBlocked(ctx, nIdx, segIdx, dist, sample.targetY)) return;
+  const decision = evaluateCorridorWinner(ctx, nIdx, dist, segIdx, sample.targetY, sample.mask);
+  if (!decision.acceptMaterial && !decision.acceptTerrain) return;
   const inBridge = ctx.decksAt(wx, wz).some(({ value: b }) => isPointOnBridgeDeck(b, wx, wz));
-  const ownedByCurrent = ctx.roadDist[nIdx]! < 1e8;
-  const blockedPad = Boolean(
-    ctx.lockedPads[nIdx] && !ownedByCurrent && ctx.roadMask[nIdx]! >= 0.85,
-  );
-  const lockedSlopeConflict = blockedPad && Math.abs(ctx.heights[nIdx]! - sample.targetY) > 0.6;
-  if (!inBridge && !lockedSlopeConflict && sample.mask >= ctx.roadMask[nIdx]!) {
+  if (!inBridge && decision.acceptMaterial) {
     ctx.roadMask[nIdx] = sample.mask;
     ctx.roadSurface[nIdx] = sample.surface;
     writeRoadCellOverrides(
@@ -373,8 +179,21 @@ const stampBandCell = (
       sample.tileOverride,
       sample.curbHeightM,
     );
+    ctx.roadDist[nIdx] = dist;
+    ctx.roadSegIdx[nIdx] = segIdx;
+    ctx.roadCoreY[nIdx] = py;
+    if (sample.hardClearance) {
+      markCorridorClearanceCell(
+        ctx.roadMask,
+        nIdx,
+        sample.mask >= 0.85 ? CLEARANCE_PAVED | CLEARANCE_HARD_CORE : CLEARANCE_PAVED,
+        ctx.heights[nIdx]!,
+        `seg:${segIdx}`,
+        ctx.clearanceTags,
+      );
+    }
   }
-  if (blockedPad) return;
+  if (!decision.acceptTerrain) return;
   const flood = ctx.floodFloor?.[nIdx] ?? -1e6;
   const localWl = ctx.waterLevel[nIdx]! > -1e5 ? ctx.waterLevel[nIdx]! + 1.0 : -1e6;
   const dryDatum = Math.max(flood, localWl, ctx.seaLevel + 1.0);
@@ -384,6 +203,16 @@ const stampBandCell = (
   ctx.roadDist[nIdx] = dist;
   ctx.roadSegIdx[nIdx] = segIdx;
   ctx.roadCoreY[nIdx] = py;
+  if (!inBridge && sample.hardClearance) {
+    markCorridorClearanceCell(
+      ctx.roadMask,
+      nIdx,
+      sample.mask >= 0.85 ? CLEARANCE_PAVED | CLEARANCE_HARD_CORE : CLEARANCE_PAVED,
+      ctx.heights[nIdx]!,
+      `seg:${segIdx}`,
+      ctx.clearanceTags,
+    );
+  }
 };
 
 const segmentDiagonalPad = (vx: number, vz: number, cellSize: number): number => {
@@ -415,7 +244,7 @@ export const gradeBounds = (
   return { minX, maxX, minZ, maxZ, totalW, diagPad };
 };
 
-/** Stamps exact linear cross-section road/trail grading (core + continuous curb/shoulder + embankment). */
+/** Stamps exact linear cross-section corridor grading (core + curb/shoulder + embankment). */
 export const stampRoadProfileSegment = (
   a: readonly [number, number, number],
   b: readonly [number, number, number],

@@ -11,6 +11,7 @@ import {
 } from './contract';
 import { COBBLE_SURFACE, PLAZA_CORE, STONE_SURFACE } from './paving';
 import { streetSection, surfaceIndexOf } from '../roadSurface';
+import { isCorridorHardProtected } from '../corridorClearance';
 
 const DIRT_SURFACE = surfaceIndexOf('dirt');
 /** Not a paving: the cell goes back to the ground it was cut from. */
@@ -242,13 +243,21 @@ const isLevel = (env: VillageTerrainEnv, idx: number): boolean => {
 };
 
 const lay = (env: VillageTerrainEnv, idx: number, surface: number, mask: number): void => {
+  // Hard-cut: never bleed turf/dirt or strip explicit overrides on hard-protected paved cores.
+  if (
+    isCorridorHardProtected(env.roadMask, idx) &&
+    (surface === TURF || surface === DIRT_SURFACE)
+  ) {
+    return;
+  }
   if (surface === TURF) {
-    if (!isLevel(env, idx)) return;
+    if (!isLevel(env, idx) || env.roadMask[idx]! >= STREET_CORE) return;
     env.roadMask[idx] = TURF_MASK;
   } else {
     env.roadSurface[idx] = surface;
     env.roadMask[idx] = Math.max(env.roadMask[idx]!, mask);
   }
+  if (isCorridorHardProtected(env.roadMask, idx)) return;
   if (env.roadTiles?.[idx]) delete env.roadTiles[idx];
   if (env.curbProfile?.cells[idx] !== undefined) delete env.curbProfile.cells[idx];
 };
