@@ -199,6 +199,7 @@ const makePostPassMaterial = (
 
 const DEFAULT_ENV_HORIZON = new THREE.Color(0.28, 0.36, 0.48);
 const DEFAULT_ENV_ZENITH = new THREE.Color(0.08, 0.14, 0.28);
+const CONTINUATION_LAYER_BIT = 1 << 30;
 
 /** Reusable zero-alloc-per-frame Look C post graph for Three.js WebGL2. */
 export class AshfoxPostGraph {
@@ -264,9 +265,9 @@ export class AshfoxPostGraph {
   private readonly waterMeshesTmp: THREE.Mesh[] = [];
   private readonly waterSetTmp = new Set<THREE.Object3D>();
   private readonly waterMatsTmp: THREE.ShaderMaterial[] = [];
-  private readonly waterHiddenTmp: THREE.Object3D[] = [];
+  private readonly savedLayerObjs: THREE.Object3D[] = [];
+  private readonly savedLayerMasks: number[] = [];
   private readonly uiObjects: THREE.Object3D[] = [];
-  private readonly uiKeep = new Set<THREE.Object3D>();
   private readonly uiRoots = new Set<THREE.Object3D>();
   private readonly clearColorTmp = new THREE.Color();
   private readonly envHorizonTmp = new THREE.Color().copy(DEFAULT_ENV_HORIZON);
@@ -919,6 +920,82 @@ export class AshfoxPostGraph {
     return cfg;
   }
 
+  private isOpaqueMesh(obj: THREE.Mesh): boolean {
+    const mat = obj.material;
+    if (Array.isArray(mat)) {
+      for (let i = 0; i < mat.length; i += 1) {
+        const m = mat[i];
+        if (!m || m.transparent || m.depthWrite === false) return false;
+      }
+      return true;
+    }
+    return Boolean(mat && !mat.transparent && mat.depthWrite !== false);
+  }
+
+  private visitContinuation(
+    obj: THREE.Object3D,
+    prevCamMask: number,
+    uiOnly: boolean,
+    inUi: boolean,
+  ): void {
+    if (!obj.visible) return;
+    const nextInUi = inUi || (uiOnly && this.uiRoots.has(obj));
+    const inPrevCam = (obj.layers.mask & prevCamMask) !== 0;
+    const isDrawable =
+      obj instanceof THREE.Mesh ||
+      obj instanceof THREE.Sprite ||
+      obj instanceof THREE.Line ||
+      obj instanceof THREE.Points;
+    const eligible =
+      inPrevCam &&
+      (!isDrawable ||
+        (uiOnly
+          ? nextInUi
+          : this.waterSetTmp.has(obj) || !(obj instanceof THREE.Mesh) || !this.isOpaqueMesh(obj)));
+    const prev = obj.layers.mask;
+    const next = eligible ? prev | CONTINUATION_LAYER_BIT : prev & ~CONTINUATION_LAYER_BIT;
+    if (next !== prev) {
+      this.savedLayerObjs.push(obj);
+      this.savedLayerMasks.push(prev);
+      obj.layers.mask = next;
+    }
+    for (let i = 0; i < obj.children.length; i += 1) {
+      this.visitContinuation(obj.children[i]!, prevCamMask, uiOnly, nextInUi);
+    }
+  }
+
+  private renderContinuation(scene: THREE.Scene, camera: THREE.Camera, uiOnly: boolean): void {
+    const prevBg = scene.background;
+    const prevAutoClear = this.renderer.autoClear;
+    const prevShadowAutoUpdate = this.renderer.shadowMap.autoUpdate;
+    const prevShadowNeedsUpdate = this.renderer.shadowMap.needsUpdate;
+    const prevCamMask = camera.layers.mask;
+    this.savedLayerObjs.length = 0;
+    this.savedLayerMasks.length = 0;
+    try {
+      scene.background = null;
+      this.renderer.autoClear = false;
+      this.renderer.shadowMap.autoUpdate = false;
+      this.renderer.shadowMap.needsUpdate = false;
+      for (let i = 0; i < scene.children.length; i += 1) {
+        this.visitContinuation(scene.children[i]!, prevCamMask, uiOnly, false);
+      }
+      camera.layers.mask = CONTINUATION_LAYER_BIT;
+      this.renderer.render(scene, camera);
+    } finally {
+      camera.layers.mask = prevCamMask;
+      for (let i = 0; i < this.savedLayerObjs.length; i += 1) {
+        this.savedLayerObjs[i]!.layers.mask = this.savedLayerMasks[i]!;
+      }
+      this.savedLayerObjs.length = 0;
+      this.savedLayerMasks.length = 0;
+      this.renderer.shadowMap.autoUpdate = prevShadowAutoUpdate;
+      this.renderer.shadowMap.needsUpdate = prevShadowNeedsUpdate;
+      this.renderer.autoClear = prevAutoClear;
+      scene.background = prevBg;
+    }
+  }
+
   private drawQuad(material: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget | null): void {
     this.quadMesh.material = material;
     this.renderer.setRenderTarget(target);
@@ -1071,7 +1148,6 @@ export class AshfoxPostGraph {
       this.waterMeshesTmp.length = 0;
       this.waterSetTmp.clear();
       this.waterMatsTmp.length = 0;
-      this.waterHiddenTmp.length = 0;
       if (
         producers?.depthSurface &&
         !producers.isDisposed() &&
@@ -1095,7 +1171,6 @@ export class AshfoxPostGraph {
         ds.ensureSize(width, height);
         ds.capture(this.renderer, scene, camera, this.waterMeshesTmp);
         producers.trackWaterMaterials(this.waterMatsTmp);
-        const prevAutoClear = this.renderer.autoClear;
         try {
           ds.bindMaterials(
             this.waterMatsTmp,
@@ -1105,23 +1180,9 @@ export class AshfoxPostGraph {
           this.renderer.setRenderTarget(this.sceneTarget!);
           this.renderer.clear(true, true, false);
           ds.presentOpaque(this.renderer);
-          scene.traverse((obj) => {
-            if (!obj.visible || !(obj instanceof THREE.Mesh) || this.waterSetTmp.has(obj)) return;
-            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-            const isOpaque = mats.every((m) => m && !m.transparent && m.depthWrite !== false);
-            if (!isOpaque) return;
-            this.waterHiddenTmp.push(obj);
-            obj.visible = false;
-          });
-          this.renderer.autoClear = false;
-          this.renderer.render(scene, camera);
+          this.renderContinuation(scene, camera, false);
         } finally {
           ds.unbindMaterials(this.waterMatsTmp);
-          this.renderer.autoClear = prevAutoClear;
-          for (let i = 0; i < this.waterHiddenTmp.length; i += 1) {
-            this.waterHiddenTmp[i]!.visible = true;
-          }
-          this.waterHiddenTmp.length = 0;
         }
       } else {
         this.renderer.setRenderTarget(this.sceneTarget!);
@@ -1424,7 +1485,6 @@ export class AshfoxPostGraph {
       this.waterMeshesTmp.length = 0;
       this.waterSetTmp.clear();
       this.waterMatsTmp.length = 0;
-      this.waterHiddenTmp.length = 0;
       camera.projectionMatrix.copy(this.savedCameraProj);
       camera.projectionMatrixInverse.copy(this.savedCameraInvProj);
       for (let i = 0; i < this.uiObjects.length; i += 1) {
@@ -1437,42 +1497,11 @@ export class AshfoxPostGraph {
 
     // 9. UI overlay rendered strictly outside metering, temporal filtering, and AgX.
     if (this.uiObjects.length > 0) {
-      const prevAutoClear = this.renderer.autoClear;
       try {
-        this.renderer.autoClear = false;
-        this.hiddenObjects.length = 0;
-        this.uiKeep.clear();
-        for (let i = 0; i < this.uiObjects.length; i += 1) {
-          let cur: THREE.Object3D | null = this.uiObjects[i]!;
-          while (cur && cur !== scene) {
-            this.uiKeep.add(cur);
-            cur = cur.parent;
-          }
-        }
-        const hideNonUi = (obj: THREE.Object3D): void => {
-          if (!obj.visible || this.uiRoots.has(obj)) return;
-          if (!this.uiKeep.has(obj)) {
-            this.hiddenObjects.push(obj);
-            obj.visible = false;
-            return;
-          }
-          for (let i = 0; i < obj.children.length; i += 1) {
-            hideNonUi(obj.children[i]!);
-          }
-        };
-        for (let i = 0; i < scene.children.length; i += 1) {
-          hideNonUi(scene.children[i]!);
-        }
-        this.renderer.render(scene, camera);
+        this.renderContinuation(scene, camera, true);
       } finally {
-        for (let i = 0; i < this.hiddenObjects.length; i += 1) {
-          this.hiddenObjects[i]!.visible = true;
-        }
-        this.hiddenObjects.length = 0;
-        this.uiKeep.clear();
         this.uiRoots.clear();
         this.uiObjects.length = 0;
-        this.renderer.autoClear = prevAutoClear;
       }
     }
   }

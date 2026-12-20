@@ -83,15 +83,21 @@ export async function run() {
     const st = graph.getStats(); seq.push([st.jitterIndex, st.historyResets]);
   }
   renderer.render = origRender;
-  const dsScene = new THREE.Scene();
+  const dsScene = new THREE.Scene(), dsBg = new THREE.Color(0x0000ff); dsScene.background = dsBg;
   const dsWaterMat = new THREE.ShaderMaterial({
     uniforms: { uHasSceneDepth: { value: 0 }, uSceneColorMap: { value: null }, uSceneDepthMap: { value: null } },
     vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: 'uniform float uHasSceneDepth; void main() { gl_FragColor = uHasSceneDepth > 0.5 ? vec4(1.0, 0.0, 0.0, 1.0) : vec4(0.0, 0.0, 1.0, 0.5); }',
+    fragmentShader: 'uniform float uHasSceneDepth; void main() { gl_FragColor = uHasSceneDepth > 0.5 ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(0.0, 0.0, 1.0, 0.5); }',
     transparent: true, depthWrite: false, blending: THREE.NoBlending,
   });
-  const dsWater = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), dsWaterMat);
-  dsWater.userData.ashfoxRole = 'water'; dsScene.add(dsWater);
+  const dsCnt = [0, 0, 0];
+  const dsHost = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.MeshBasicMaterial({ color: 0x003344 }));
+  const dsWater = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), dsWaterMat);
+  dsWater.position.set(0, 0.25, 1.5); dsWater.userData.ashfoxRole = 'water';
+  const dsTrans = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.4), new THREE.MeshBasicMaterial({ color: 0xffff00, transparent: true, depthWrite: false }));
+  dsTrans.position.set(-1.1, 0.25, 1.5);
+  [dsHost, dsWater, dsTrans].forEach((m, i) => { m.onBeforeRender = (r) => { if (!r.autoClear) dsCnt[i] += 1; }; });
+  dsHost.add(dsWater, dsTrans); dsScene.add(dsHost);
   const opaqueScene = new THREE.Scene();
   const dsOpaque = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0, 0) }));
   dsOpaque.position.set(0, 0, 1); opaqueScene.add(dsOpaque);
@@ -115,13 +121,18 @@ export async function run() {
   renderer.autoClear = true;
   graph.render(dsScene, cam, { producers: dsProducers as never, passes: { gtao: false, ssr: false, bloom: false, agx: false }, cameraCut: true });
   const dsPx = new Uint8Array(4); gl.readPixels(16, 12, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dsPx);
+  const dsOutPx = new Uint8Array(4); gl.readPixels(2, 2, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dsOutPx);
+  const dsDraws = [...dsCnt];
   const dsAutoClearAfter = renderer.autoClear;
   const dsDepthAfter = dsWaterMat.uniforms.uHasSceneDepth.value as number;
+  const dsOkState = [dsScene.background === dsBg, renderer.shadowMap.autoUpdate, cam.layers.mask === 1, dsHost.visible, dsWater.visible, dsTrans.visible];
   let dsThrew = false;
   renderer.render = (sc, cm) => { if (sc === dsScene && !renderer.autoClear) throw new Error('mid-render'); return origRender(sc, cm); };
   try { graph.render(dsScene, cam, { producers: dsProducers as never, passes: { gtao: false, ssr: false, bloom: false, agx: false } }); } catch { dsThrew = true; } finally { renderer.render = origRender; }
   const dsDepthAfterThrow = dsWaterMat.uniforms.uHasSceneDepth.value as number;
   const dsAutoClearAfterThrow = renderer.autoClear;
+  const dsThrowState = [dsScene.background === dsBg, renderer.shadowMap.autoUpdate, cam.layers.mask === 1, dsHost.visible, dsWater.visible, dsTrans.visible];
+  dsHost.visible = false; dsScene.add(dsWater); dsWater.scale.set(8, 8, 1);
   graph.render(dsScene, cam, { producers: dsProducers as never, passes: { gtao: false, ssr: false, bloom: false, agx: false }, transparent: true, cameraCut: true });
   const dsReusePx = new Uint8Array(4); gl.readPixels(16, 12, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dsReusePx);
   dsWaterMat.dispose();
@@ -183,6 +194,30 @@ export async function run() {
   graph.setTier('high');
   graph.render(emSc, cam, { ...emOpts, cameraCut: true }); const emH2 = mRead(16, 12);
   const darkCheck = [mDark, mAgx0, mAgx1, mTrans, emH1, mSwDark, mSwEm, emH2];
+  const bgCol = new THREE.Color(0x345678), bgTex = new THREE.DataTexture(new Uint8Array([0, 0, 255, 255]), 1, 1); bgTex.needsUpdate = true;
+  const cSc = new THREE.Scene(), cCnt = [0, 0, 0], cHostMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 0.7, 0.1) });
+  const cHost = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.4), cHostMat);
+  cHost.layers.enableAll();
+  cSc.add(new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.8, 0.2, 0.1) })).translateZ(-1));
+  const cUi = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), new THREE.MeshBasicMaterial({ color: new THREE.Color(50, 50, 50) }));
+  const cShared = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 0.1), cHostMat);
+  cUi.position.set(0, 0.25, 1); cShared.position.set(0, 0.25, 0.5); cUi.userData.ashfoxUi = cShared.userData.ashfoxUi = true;
+  [cHost, cUi, cShared].forEach((m, i) => { m.onBeforeRender = (r) => { if (!r.autoClear) cCnt[i] += 1; }; });
+  cHost.add(cUi, cShared); cSc.add(cHost);
+  const cont: unknown[] = [];
+  for (const g of [graph, mGraph]) for (const bg of [bgCol, bgTex]) {
+    cSc.background = bg; cUi.visible = cShared.visible = false;
+    g.render(cSc, cam, { exposureEv: 0, passes: { gtao: false, ssr: false, bloom: false }, cameraCut: true });
+    const ctrl = mRead(2, 2); cCnt.fill(0); cUi.visible = cShared.visible = true;
+    g.render(cSc, cam, { exposureEv: 0, passes: { gtao: false, ssr: false, bloom: false }, cameraCut: true });
+    cont.push([mRead(16, 12), mRead(2, 2), ctrl, [...cCnt], [cSc.background === bg, renderer.autoClear, renderer.shadowMap.autoUpdate, cam.layers.mask === 1, cHost.layers.mask === -1, cHost.visible, cUi.visible, cHostMat.visible]]);
+  }
+  cSc.background = bgCol; let cThrew = false;
+  renderer.render = (sc, cm) => { if (sc === cSc && !renderer.autoClear) throw new Error('ui fail'); return origRender(sc, cm); };
+  try { mGraph.render(cSc, cam, { exposureEv: 0 }); } catch { cThrew = true; } finally { renderer.render = origRender; }
+  const cThrow = [cThrew, cSc.background === bgCol, renderer.autoClear, renderer.shadowMap.autoUpdate, cam.layers.mask === 1, cHost.layers.mask === -1, cHost.visible, cUi.visible, cHostMat.visible];
+  mGraph.render(cSc, cam, { exposureEv: 0, passes: { gtao: false, ssr: false, bloom: false } });
+  const cReuse = [mRead(16, 12), mRead(2, 2)]; bgTex.dispose();
   const mob = [mUiPx, mScenePx, mHiddenPx, mSceneNoUiPx, mCalls, mOk, [mFailThrew, mFailCalls, ...mSnap()], [mSt.tier, mSt.transientBytes, mSt.temporalBytes, mSt.targetAllocations, mSt.passesExecuted, mSt.exposureMode, mSt.exposureEv, mSt.taaActive]];
   mGraph.dispose();
   const glErr = gl.getError();
@@ -195,7 +230,7 @@ export async function run() {
     dsBindCalls,
     dsUnbindCalls,
   ];
-  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck };
+  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, cont, cThrow, cReuse };
 }
 `;
 
@@ -214,6 +249,10 @@ const runSkyWebgl = async (): Promise<void> => {
     draws: [string, number, ...number[]][];
     seq: [number, number][];
     dsPx: number[];
+    dsOutPx: number[];
+    dsDraws: number[];
+    dsOkState: boolean[];
+    dsThrowState: boolean[];
     dsAutoClearAfter: boolean;
     dsState: [number, boolean, number, boolean, number, number];
     dsReusePx: number[];
@@ -231,6 +270,9 @@ const runSkyWebgl = async (): Promise<void> => {
       (string | number | boolean)[],
     ];
     darkCheck: number[][];
+    cont: [number[], number[], number[], number[], boolean[]][];
+    cThrow: boolean[];
+    cReuse: number[][];
   }>(BROWSER_SKY, undefined, path.resolve(__dirname, '../support'));
   assert.equal(r.glErr, 0, 'zero WebGL2 errors during direct sky + post camera optics');
   for (const [mode, px] of Object.entries(r.skyPixels)) {
@@ -257,9 +299,15 @@ const runSkyWebgl = async (): Promise<void> => {
   );
   assert.ok(r.seq[7]![1] === r.seq[6]![1] && r.seq[7]![0] !== r.seq[6]![0], 'TAA runs w/ SSR off');
   assert.deepEqual(
-    r.dsPx,
-    [255, 0, 0, 255],
-    'depthSurface continuation preserves opaque color+depth',
+    { px: r.dsPx, out: r.dsOutPx, draws: r.dsDraws, ok: r.dsOkState, thr: r.dsThrowState },
+    {
+      px: [0, 255, 0, 255],
+      out: [255, 0, 0, 255],
+      draws: [0, 1, 1],
+      ok: Array<boolean>(6).fill(true),
+      thr: Array<boolean>(6).fill(true),
+    },
+    'depthSurface nested continuation + background suppression',
   );
   assert.equal(r.dsAutoClearAfter, true, 'depthSurface continuation restores autoClear');
   assert.deepEqual(r.dsState, [0, true, 0, true, 2, 2], 'depthSurface unbinds on exit and throw');
@@ -310,6 +358,20 @@ const runSkyWebgl = async (): Promise<void> => {
     `em=${emH1}/${mSwEm}`,
   );
   assert.deepEqual(emH2, emH1, 'emissive restored after high->mobile->high');
+  for (const [i, [ui, fg, ctrl, draws, st]] of r.cont.entries()) {
+    assert.ok(ui[0]! > 240 && ui[1]! > 240 && ui[2]! > 240, `cont[${i}] ui=${ui}`);
+    assert.deepEqual(
+      [fg, draws, st],
+      [ctrl, [0, 1, 1], Array<boolean>(8).fill(true)],
+      `cont[${i}]`,
+    );
+  }
+  assert.deepEqual(
+    [r.cThrow, r.cReuse[1]],
+    [Array<boolean>(9).fill(true), r.cont[2]![2]],
+    'UI continuation throw restores state and reuses next frame',
+  );
+  assert.ok(r.cReuse[0]![0]! > 240, `reuse ui=${r.cReuse[0]}`);
   console.log('worldpostfx: quality specs + direct WebGL2 sky + auto-exposure/TAA verified');
 };
 
