@@ -168,4 +168,58 @@ assert.ok(
   }).some((m) => m.includes('promoted type -> runtime')),
 );
 
+const emptyBaseline = validateBaseline(
+  { version: 1, functionMetrics: {}, cycles: { runtime: [], all: [] } },
+  { lines: 200, cognitive: 25, nesting: 5 },
+);
+const relDir = 'packages/library/sdk/spec/__fixture';
+const [relA, relB, relIdx] = [`${relDir}/a.ts`, `${relDir}/b.ts`, `${relDir}/index.ts`];
+const [aa, ii] = [`${relA} -> ${relA}`, `${relIdx} -> ${relIdx}`];
+const [ab, ba] = [`${relA} -> ${relB}`, `${relB} -> ${relA}`];
+for (const [label, sources, rtEdges, allEdges] of [
+  ['direct self', [[sdkA, "import './a';"]], [aa], [`${aa} [runtime]`]],
+  ['barrel self', [[sdkBarrel, "export * from '.';"]], [ii], [`${ii} [runtime]`]],
+  ['type self', [[sdkA, "import type { A } from './a'; export type A = 1;"]], [], [`${aa} [type]`]],
+  [
+    'two-file',
+    [
+      [sdkA, "import './b';"],
+      [sdkB, "import './a';"],
+    ],
+    [ab, ba],
+    [`${ab} [runtime]`, `${ba} [runtime]`],
+  ],
+  ['singleton', [[sdkA, 'export const x = 1;']], [], []],
+  [
+    'one-way',
+    [
+      [sdkA, "import './b';"],
+      [sdkB, 'export const y = 2;'],
+    ],
+    [],
+    [],
+  ],
+]) {
+  const srcMap = new Map(sources);
+  const graph = typedDependencyGraph([...srcMap.keys()], srcMap);
+  const cycles = {
+    runtime: normalizeCycleComponents(graph.runtime, graph.edgeKinds, 'runtime'),
+    all: normalizeCycleComponents(graph.all, graph.edgeKinds, 'all'),
+  };
+  assert.deepEqual(
+    cycles.runtime.flatMap((c) => c.edges),
+    rtEdges,
+    `${label} runtime`,
+  );
+  assert.deepEqual(
+    cycles.all.flatMap((c) => c.edges),
+    allEdges,
+    `${label} all`,
+  );
+  const violations = compareCyclesToBaseline({ cycles, baseline: emptyBaseline });
+  for (const e of rtEdges) assert.ok(violations.includes(`new runtime cycle edge: ${e}`), label);
+  for (const e of allEdges) assert.ok(violations.includes(`new all cycle edge: ${e}`), label);
+  if (rtEdges.length === 0 && allEdges.length === 0) assert.deepEqual(violations, [], label);
+}
+
 console.log('ashfox architecture fixture tests ok');

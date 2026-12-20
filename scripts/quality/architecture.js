@@ -166,7 +166,7 @@ const typedDependencyGraph = (files, sources, options = compilerOptions, root = 
     for (const ref of classifyImports(sources.get(file), file)) {
       if (isBuiltin(ref.specifier)) continue;
       const target = resolveModuleTarget(file, ref.specifier, sourceSet, options, cache, root);
-      if (!target || target === file) continue;
+      if (!target) continue;
       allTargets.add(target);
       if (ref.kind === 'runtime') runtimeTargets.add(target);
       const pair = `${path.relative(root, file).replace(/\\/g, '/')} -> ${path.relative(root, target).replace(/\\/g, '/')}`;
@@ -207,7 +207,7 @@ const dependencyCycles = (graph) => {
       stacked.delete(current);
       component.push(current);
     } while (current !== file);
-    if (component.length > 1) cycles.push(component);
+    if (component.length > 1 || graph.get(file).includes(file)) cycles.push(component);
   };
   for (const file of graph.keys()) {
     if (!indexes.has(file)) visit(file);
