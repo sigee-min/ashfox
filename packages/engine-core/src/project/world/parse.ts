@@ -367,6 +367,9 @@ const bindWorldPresets = (draft: WorldDraft, headerSpan: SourceSpan) => {
   const aliases = new Set<string>();
   if (draft.ambienceRules) aliases.add(draft.ambienceRules.split('.')[0]!);
   if (look.preset.kind === 'design') aliases.add(look.preset.alias);
+  for (const road of draft.roads) {
+    if (typeof road.surface !== 'string') aliases.add(road.surface.ref.split('.')[0]!);
+  }
   for (const value of [
     draft.camera,
     draft.water.world,

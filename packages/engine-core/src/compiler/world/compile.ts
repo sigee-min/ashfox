@@ -106,6 +106,8 @@ const compileSettlementAndRoadPass = (
     inputs.file,
     inputs.civilProfiles,
     cavePass.caves,
+    env.roadTiles,
+    env.curbProfile,
   );
   prepareVillageSurfaces(villages.settlements, villages.planned, env, roadNet.roads);
   const { boulevards, streetwalls } = compileBoulevards(source, env, villages.planned, inputs);
@@ -142,6 +144,8 @@ const compileLayoutFeatures = (
     roadNet: pass.roadNet,
     lockedPads,
     roadSurface: pass.roadSurface,
+    roadTiles: pass.env.roadTiles,
+    roadBindings: pass.env.roadBindings,
     roadMask: pass.roadMask,
     ...protection,
     cavePass: pass.cavePass,
@@ -186,6 +190,7 @@ const compileLayoutFeatures = (
     baseHeights: pass.baseHeights,
     roadMask: pass.roadMask,
     roadSurface: pass.roadSurface,
+    roadTiles: pass.env.roadTiles,
     roadBindings: pass.env.roadBindings,
     biomes: bio.biomes,
     biomeProfiles: bio.biomeProfiles,

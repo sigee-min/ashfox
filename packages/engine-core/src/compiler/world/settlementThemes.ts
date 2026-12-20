@@ -2,12 +2,18 @@ import { resolveWindowStyle } from './windowStyle';
 import type { WorldCompiledSettlement, SettlementTheme, WindowStyle } from './contract';
 import type { WorldTimeStage } from '../../../../library/sdk/spec/timeStages';
 import { isLifeName } from '../../../../library/sdk/spec/lifeModels';
-import { surfaceTile, type RoadBindings } from './biomeProfiles';
-import { ROAD_SURFACES } from './roadSurface';
+import { type RoadBindings } from './biomeProfiles';
+import {
+  resolveDirectRoadProfile,
+  resolveRoadProfile,
+  type ResolvedRoadProfile,
+} from './roadProfile';
 import type { RecordRegistry, RecordEntry } from '../../project/stdlib/records';
 import type {
-  WorldSettlementSpec,
+  WorldRoadSpec,
   WorldRoadSurface,
+  WorldRouteSpec,
+  WorldSettlementSpec,
   WorldSourceUnit,
 } from '../../project/world/contract';
 import { SourceFailureError, sourceLocation } from '../../project/source/failure';
@@ -94,33 +100,6 @@ const validate = ({ file, value, span }: RecordEntry<'settlement_theme'>) => {
   }
 };
 
-const resolveRoad = (
-  records: RecordRegistry,
-  bindings: RoadBindings,
-  { file, value }: RecordEntry<'road_profile'>,
-) => {
-  const tile = (id: string) => surfaceTile(records, file, id);
-  const width = value.lanes.reduce((sum, lane) => sum + lane.width, 0);
-  let left = -width / 2;
-  const lanes = value.lanes.map((lane) => {
-    const offset = left + lane.width / 2;
-    left += lane.width;
-    return { ...lane, offset, surface: tile(lane.surface) };
-  });
-  const core = lanes.find((lane) => lane.use === 'drive') ?? lanes[0]!;
-  const profile =
-    Object.values(ROAD_SURFACES).find(({ coreTile }) => bindings[coreTile] === core.surface) ??
-    ROAD_SURFACES.cobble;
-  const edge = value.edge;
-  return {
-    lanes,
-    width,
-    code: profile.id,
-    wear: value.wear,
-    edge: edge.surface ? { ...edge, surface: tile(edge.surface) } : edge,
-  };
-};
-
 const defaultTheme = (
   spec: WorldSettlementSpec,
   value: RecordEntry<'settlement_defaults'>['value'],
@@ -160,8 +139,9 @@ export const resolveThemes = (records: RecordRegistry, bindings: RoadBindings) =
     if (!v.colors.length) failTheme(vFile, 'Expected at least one vehicle paint');
   }
   const roads = new Map(
-    records.all('road_profile').map((r) => [r, resolveRoad(records, bindings, r)]),
+    records.all('road_profile').map((r) => [r, resolveRoadProfile(records, bindings, r)]),
   );
+  const directProfiles = new WeakMap<WorldRoadSpec, ResolvedRoadProfile>();
   const life = new Map<SettlementTheme, ThemeLife>();
   const themes = new Map(
     records.all('settlement_theme').map((entry) => {
@@ -225,9 +205,16 @@ export const resolveThemes = (records: RecordRegistry, bindings: RoadBindings) =
     boulevard,
     road: (surface: WorldRoadSurface) =>
       value.boulevards.includes(surface) ? boulevard : undefined,
+    profile: (item: WorldRoadSpec | WorldRouteSpec) => directProfiles.get(item),
     resolve: (source: WorldSourceUnit, owner: string): WorldSourceUnit => ({
       ...source,
       settlements: source.settlements.map((spec) => ({ ...spec, theme: choose(spec, owner) })),
+      roads: source.roads.map((spec) => {
+        if (typeof spec.surface === 'string') return spec;
+        const { road, profile } = resolveDirectRoadProfile(records, bindings, spec, owner);
+        directProfiles.set(road, profile);
+        return road;
+      }),
     }),
   };
 };

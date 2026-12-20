@@ -1,5 +1,6 @@
 import { paintPaving, rasterizePavingSegment } from './urbanCurb';
 import { roadSurfaceAt, streetSection } from '../roadSurface';
+import { selectRoadLane } from '../roadProfile';
 import {
   urbanJunctions,
   JUNCTION_PAD,
@@ -438,14 +439,13 @@ const paintSection = (
 ) => {
   const { roadTiles, roadBindings } = env;
   if (!roadTiles) return;
-  const { code, lanes, width } = section;
+  const { code, lanes } = section;
   if (!roadBindings) throw new Error('Road strip painting requires road bindings');
   const core = roadBindings[roadSurfaceAt(code).slope.coreTile];
   if (lanes.every((strip) => strip.surface === core)) return;
   const paint = (idx: number, _distance: number, _t: number, lateral: number) => {
     if (mask[idx] || env.roadMask[idx]! < 0.9 || env.roadSurface[idx] !== code) return;
-    const pos = (lateral * width) / lane.width;
-    const strip = lanes.find((s) => pos < s.offset + s.width / 2) ?? lanes.at(-1)!;
+    const strip = selectRoadLane(section, lateral, lane.width);
     roadTiles[idx] = { code, tile: strip.surface };
   };
   for (let i = 1; i < lane.points.length; i++) {

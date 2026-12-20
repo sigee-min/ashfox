@@ -1,6 +1,7 @@
 import { WORLD_ROAD_MAX_RASTER_CELLS } from '../../project/world/limits';
 import { failWorldLayout } from '../../project/world/parseSpec';
 import { createRoadProfile, gradeBounds, resolveRoadProfileKind } from './roadGrade';
+import { assertResolvedRoadSurface, type ResolvedRoadProfile } from './roadProfile';
 import type { WorldSourceUnit } from '../../project/world/contract';
 import type { SettlementTheme } from './contract';
 import type { Xz } from './roadWaypoints';
@@ -28,15 +29,20 @@ export const slabBounds = (
 export interface RoadPath {
   readonly item: WorldSourceUnit['roads'][number] | WorldSourceUnit['routes'][number];
   readonly theme: SettlementTheme | undefined;
+  readonly section?: ResolvedRoadProfile;
 }
 
-export const roadTraits = ({ item, theme }: RoadPath) => ({
-  kind: 'kind' in item ? ('route' as const) : ('road' as const),
-  routeKind: 'kind' in item ? item.kind : undefined,
-  grade: !('kind' in item && item.kind === 'ferry'),
-  isModern: theme?.features.paved_approaches,
-  surfaceIndex: surfaceIndexOf(item.surface),
-});
+export const roadTraits = ({ item, theme, section }: RoadPath) => {
+  const surface = assertResolvedRoadSurface(item);
+  return {
+    kind: 'kind' in item ? ('route' as const) : ('road' as const),
+    routeKind: 'kind' in item ? item.kind : undefined,
+    grade: !('kind' in item && item.kind === 'ferry'),
+    isModern: theme?.features.paved_approaches,
+    surface,
+    surfaceIndex: section ? section.code : surfaceIndexOf(surface),
+  };
+};
 
 type Point = readonly [number, number, number];
 
@@ -52,6 +58,7 @@ export const roadProfile = (
     resolveRoadProfileKind(kind, routeKind, isModern, surfaceIndex),
     path.item.width,
     cellSize,
+    path.section,
   );
 };
 

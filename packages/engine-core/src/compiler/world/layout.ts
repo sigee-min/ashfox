@@ -1,4 +1,9 @@
 import { createRoadBudget, roadTraits, type RoadPath } from './roadRaster';
+import {
+  assertResolvedRoadSurface,
+  type RoadCurbProfile,
+  type RoadTileOverride,
+} from './roadProfile';
 import type { WorldSourceUnit, WorldWaypointRef } from '../../project/world/contract';
 import { failWorldBounds, failWorldLayout } from '../../project/world/parseSpec';
 import { isInsideWorldSquare } from '../../project/world/validate';
@@ -149,13 +154,18 @@ type PreparationContext = Omit<RoutingContext, 'bridges'>;
 
 const prepareEntry = (ctx: PreparationContext, item: RoadItem) => {
   const refs = [item.from, ...item.through, item.to];
-  const theme = ctx.profiles.themes.road(item.surface) ?? anchorTheme(refs, ctx.settlements);
-  const { grade } = roadTraits({ item, theme });
+  const surface = assertResolvedRoadSurface(item, ctx.file);
+  const section = ctx.profiles.themes.profile(item);
+  const theme =
+    (section?.customCore ? undefined : ctx.profiles.themes.road(surface)) ??
+    anchorTheme(refs, ctx.settlements);
+  const { grade } = roadTraits({ item, theme, section });
   const initWaypoints = resolveRoadWaypoints(refs, item.name, ctx.regions, ctx.settlements, !grade);
   assertWaypointsClearOfBuildings(item, initWaypoints, ctx.buildingAt, ctx.file);
   return {
     item,
     theme,
+    ...(section ? { section } : {}),
     waypoints: initWaypoints,
     width: item.width,
     grade,
@@ -214,6 +224,8 @@ export const compileRoadNetwork = (
   file: string,
   profiles: RoadCompileCtx['profiles'],
   caves: readonly WorldCompiledCave[] = [],
+  roadTiles?: Record<number, RoadTileOverride>,
+  curbProfile?: RoadCurbProfile,
 ): {
   readonly roads: readonly WorldCompiledRoad[];
   readonly bridgePlans: readonly ResolvedBridgePlan[];
@@ -233,6 +245,8 @@ export const compileRoadNetwork = (
     heights,
     roadMask,
     roadSurface,
+    ...(roadTiles ? { roadTiles } : {}),
+    ...(curbProfile ? { curbProfile } : {}),
     water,
     lockedPads,
     gridSize,
