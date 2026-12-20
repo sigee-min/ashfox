@@ -32,6 +32,27 @@ const setTexUniform = (
   u[texKey]!.value = tex ?? fallback;
 };
 
+const computeWetGbufferSurface = (
+  isWater: boolean,
+  hasPackedAtlas: boolean,
+  rough: number,
+  puddle: number,
+  wet: number,
+): { readonly roughness: number; readonly puddle: number; readonly wetness: number } => {
+  const wetClamped = Math.max(0, Math.min(1, wet));
+  const baseRough = isWater
+    ? Math.min(rough, 0.06)
+    : hasPackedAtlas
+      ? Math.max(rough, 0.78)
+      : rough;
+  const wetFilm = !isWater && wetClamped > 0.25 ? Math.min(1, (wetClamped - 0.25) / 0.55) : 0;
+  return {
+    roughness: Math.max(0.04, Math.min(1, isWater ? baseRough : baseRough * (1 - 0.52 * wetFilm))),
+    puddle: isWater ? 0 : Math.max(0, Math.min(1, Math.max(puddle, wetFilm))),
+    wetness: wetClamped,
+  };
+};
+
 const syncProxyEmissive = (
   u: Record<string, PostUniformValue>,
   ud: {
@@ -167,14 +188,12 @@ export class PostGbufferPass {
     const reflectMask =
       typeof ud.ashfoxReflectMask === 'number' ? ud.ashfoxReflectMask : isWater ? 1 : 0;
 
-    u.uRoughness!.value = Math.max(
-      0.04,
-      Math.min(1, isWater ? Math.min(rough, 0.06) : hasPackedAtlas ? Math.max(rough, 0.78) : rough),
-    );
+    const wetSurface = computeWetGbufferSurface(isWater, hasPackedAtlas, rough, puddle, wet);
+    u.uRoughness!.value = wetSurface.roughness;
     // Water is not a puddle and carries uStaticAo = 0 as an exact RGBA8 sentinel so composite SSR
     // skips pixels already shaded by worldWater (avoiding double-composited sky/horizon seams).
-    u.uPuddleCoverage!.value = isWater ? 0 : Math.max(0, Math.min(1, puddle));
-    u.uSurfaceWetness!.value = Math.max(0, Math.min(1, wet));
+    u.uPuddleCoverage!.value = wetSurface.puddle;
+    u.uSurfaceWetness!.value = wetSurface.wetness;
     u.uReflectMask!.value = Math.max(0, Math.min(1, reflectMask));
     u.uIsTransparent!.value = entry.isTransparent || isWater ? 1 : 0;
     u.uAlphaTest!.value = std ? std.alphaTest : src.alphaTest;

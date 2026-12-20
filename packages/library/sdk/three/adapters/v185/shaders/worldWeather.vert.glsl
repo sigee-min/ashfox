@@ -180,9 +180,9 @@ void main() {
       axisX = side / sideLen;
       axisY = streakDir;
     }
-    // Keep rain hairlines perspective-correct: thin up close, legible without aliasing at distance.
-    halfW = clamp(max(halfW, viewDist * 0.00095 * rootScale), 0.003 * rootScale, 0.018 * rootScale);
-    halfH *= clamp(0.85 + seed.x * 0.45, 0.85, 1.35);
+    // Keep rain hairlines perspective-correct: razor-thin ~1px core at distance, never thick bars.
+    halfW = clamp(max(halfW, viewDist * 0.00112 * rootScale), 0.004 * rootScale, 0.036 * rootScale);
+    halfH *= clamp(0.80 + seed.x * 0.45, 0.80, 1.25);
   }
   vec3 halfX = axisX * halfW;
   vec3 halfY = axisY * halfH;
@@ -208,7 +208,9 @@ void main() {
   vec3 worldPos = worldCenter + halfX * corner.x + halfY * corner.y;
 
   vec4 mvPosition = viewMatrix * vec4(worldPos, 1.0);
-  float camFade = ashfoxDepthFade(-mvPosition.z - 0.35, max(uSoftFade * 2.0, 0.4));
+  float camMin = uMode < 0.5 ? 1.4 : 0.35;
+  float camSoft = uMode < 0.5 ? max(uSoftFade * 2.0, 1.8) : max(uSoftFade * 2.0, 0.4);
+  float camFade = ashfoxDepthFade(-mvPosition.z - camMin, camSoft);
   vCorner = corner;
   vColor = uColor;
   vAlpha = uAlpha * edgeFade * camFade * clamp(uIntensity, 0.0, 1.0);

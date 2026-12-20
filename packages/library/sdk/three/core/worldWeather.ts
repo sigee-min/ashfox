@@ -361,14 +361,14 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
     u.uCurlStrength!.value =
       preset?.curlStrength ?? (isRain ? w.rainCurlStrength : w.snowCurlStrength);
     const size = u.uSize!.value as THREE.Vector2;
-    if (isRain) size.set(0.006, 0.72);
+    if (isRain) size.set(0.0085, 0.78);
     else size.set(preset?.sizeStart ?? w.snowSize, preset?.sizeStart ?? w.snowSize);
     (u.uColor!.value as THREE.Color).set(
       preset?.colorStart ?? (isRain ? w.rainColorHex : w.snowColorHex),
     );
     const alphaFallback = isRain ? w.rainAlpha : w.snowAlpha;
     const alpha = preset?.alphaStart ?? alphaFallback;
-    u.uAlpha!.value = isRain ? Math.min(alpha, 0.36) : alpha;
+    u.uAlpha!.value = isRain && alpha > 0 ? Math.max(alpha, Math.min(0.68, alpha * 1.35)) : alpha;
   }
 
   private syncLayers(kind: Exclude<WorldPrecipKind, 'none'>, intensity: number): void {
