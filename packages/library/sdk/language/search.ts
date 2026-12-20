@@ -7,7 +7,7 @@ export const searchTerms = {
   since: 1,
   example:
     'ashfox 1 module dictionary { export design Dictionary : search_terms { groups = [[music, melody, tune]]; } }',
-  doc: 'Related search words for the exported term.',
+  doc: 'Related search terms',
   fields: {
     groups: {
       type: { kind: 'list', of: openTags, maxItems: 1024 },

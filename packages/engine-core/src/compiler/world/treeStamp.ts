@@ -1,6 +1,7 @@
 import type { WorldProduct } from './contract';
 import type { WorldTreeVariant } from './treeVariant';
 import { TREE_SCALE_TIERS, resolveTreeAsset, type TreeSpeciesId } from './treeCatalog';
+import { resolveTreeVariantForPlacement } from './treeHeight';
 import { worldBlockHash } from '../../math/blockHash';
 
 /** One placement of a compiled voxel tree or natural prop variant. */
@@ -24,23 +25,16 @@ type TreeStampResolution =
   | { readonly kind: 'ok'; readonly plan: TreeStampPlan }
   | { readonly kind: 'rejected'; readonly reason: string };
 
-const scaleRangeForTier = (tier: keyof typeof TREE_SCALE_TIERS): readonly [number, number] => {
-  if (tier === 'street') return [0.96, 1.04];
-  if (tier === 'courtyard') return [0.94, 1.08];
-  return [0.84, 1.16];
-};
-
 const formatClearanceM = (value: number): string => `${Number(value.toFixed(3))}m`;
 
 const clearanceViolation = (
   speciesId: TreeSpeciesId,
   variant: WorldTreeVariant,
   minClearanceM: number,
-  scale: number,
   yEmbed: -1 | 0,
 ): string | null => {
   if (variant.canopyClearanceM === null) return null;
-  const measuredClearanceM = variant.canopyClearanceM * scale + yEmbed;
+  const measuredClearanceM = variant.canopyClearanceM + yEmbed;
   if (measuredClearanceM >= minClearanceM) return null;
   return (
     `tree ${speciesId}.${variant.design} canopy clearance ` +
@@ -50,9 +44,9 @@ const clearanceViolation = (
 };
 
 /**
- * Resolves a placed tree asset to its grid-aligned voxel stamp with deterministic quarter-turn
- * rotation, mirror, tier-bounded scale metadata, and root embed derived from
- * `(worldSeed + species.salt, bx, bz)`, enforcing the authored `tree_species.clearance` minimum.
+ * Resolves a placed tree asset to its grid-aligned voxel stamp with connected geometry derived
+ * once from `tree_species.height` after embed and quantization, enforcing `tree_species.clearance`
+ * on the actual resulting cells.
  */
 export const resolveTreeStamp = (
   product: Pick<WorldProduct, 'growth' | 'trees' | 'source'>,
@@ -67,18 +61,17 @@ export const resolveTreeStamp = (
   const species = product.growth.species[speciesId]!;
   const h = worldBlockHash(bx, 0, bz, product.source.terrain.seed + species.salt);
   const h2 = worldBlockHash(bx, 17, bz, product.source.terrain.seed + species.salt + 0x9e37);
-  const variant =
+  const baseVariant =
     design === undefined
       ? variants[h % variants.length]
       : variants.find((v) => v.design === design);
-  if (!variant) throw new Error('Unknown tree design ' + design);
+  if (!baseVariant) throw new Error('Unknown tree design ' + design);
   const canEmbed = TREE_SCALE_TIERS[species.tier].rootEmbedM === 1;
   const yawRad = ((h2 & 0xffff) / 65536) * Math.PI * 2;
-  const [minScale, maxScale] = scaleRangeForTier(species.tier);
-  const scale = minScale + (((h2 >>> 16) & 0xffff) / 65535) * (maxScale - minScale);
   const rotSteps = (Math.round(yawRad / (Math.PI * 0.5)) & 3) as 0 | 1 | 2 | 3;
   const yEmbed: -1 | 0 = canEmbed && ((h >>> 13) & 3) === 0 ? -1 : 0;
-  const violation = clearanceViolation(speciesId, variant, species.minClearanceM, scale, yEmbed);
+  const variant = resolveTreeVariantForPlacement(baseVariant, species, yEmbed);
+  const violation = clearanceViolation(speciesId, variant, species.minClearanceM, yEmbed);
   if (violation) return { kind: 'rejected', reason: violation };
   return {
     kind: 'ok',
@@ -87,7 +80,7 @@ export const resolveTreeStamp = (
       variant,
       rotSteps,
       yawRad,
-      scale,
+      scale: 1,
       mirrorX: ((h >>> 12) & 1) === 1,
       yEmbed,
     },

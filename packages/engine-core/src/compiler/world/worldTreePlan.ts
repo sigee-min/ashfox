@@ -9,6 +9,7 @@ import { placementWorldDirection } from './footprint';
 import { columnAddress, worldLod0ColumnGrid, type ColumnGrid } from './columnGrid';
 import type { WorldProduct } from './contract';
 import { resolveNaturalPropAsset, type NaturalPropSpecies } from './naturalCatalog';
+import { maxDerivedTreeRadius } from './treeHeight';
 import { worldBlockHash } from '../../math/blockHash';
 import { type BlockStampPlan, type TreeStampPlan, resolveTreeStamp } from './treeStamp';
 
@@ -70,8 +71,9 @@ export const treeChunkMarginM = (product: WorldProduct): number => {
   const hit = MARGIN_CACHE.get(product);
   if (hit !== undefined) return hit;
   let reach = 0;
-  for (const variants of Object.values(product.trees ?? {})) {
-    for (const v of variants ?? []) reach = Math.max(reach, v.maxRadius);
+  for (const [id, variants] of Object.entries(product.trees ?? {})) {
+    if (variants)
+      reach = Math.max(reach, maxDerivedTreeRadius(product.growth.species[id], variants));
   }
   for (const variants of Object.values(product.naturalProps ?? {})) {
     for (const v of variants ?? []) reach = Math.max(reach, v.maxRadius);

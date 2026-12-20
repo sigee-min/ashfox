@@ -5,7 +5,7 @@ export const surfaceFlags = {
   id: 'surface_flags',
   kinds: ['module'],
   since: 1,
-  doc: 'Surface behaviour independent of texture array order.',
+  doc: 'Surface behaviour flags',
   example:
     'ashfox 1 module example { export design stone : surface_flags { wet = true; snow = true; } }',
   fields: {

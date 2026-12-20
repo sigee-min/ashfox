@@ -880,7 +880,7 @@ Furniture use
 
 ### `search_terms`
 
-Related search words for the exported term.
+Related search terms
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1109,7 +1109,7 @@ World material
 
 ### `surface_flags`
 
-Surface behaviour independent of texture array order.
+Surface behaviour flags
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1254,6 +1254,15 @@ Relative weight
 | --- | --- | --- | --- | --- |
 | `biome` | `{"kind":"tag"}` | false | — | Biome identifier. |
 | `weight` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Palette weight. |
+
+### `tree_height`
+
+Height override
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `species` | `{"kind":"asset"}` | false | — | Tree species reference. |
+| `height` | `{"kind":"vec2","unit":"none"}` | false | — | Height range in metres. |
 
 ### `tree_species`
 

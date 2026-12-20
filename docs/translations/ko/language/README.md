@@ -869,7 +869,7 @@ Furniture use
 
 ### `search_terms`
 
-Related search words for the exported term.
+Related search terms
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1098,7 +1098,7 @@ World material
 
 ### `surface_flags`
 
-Surface behaviour independent of texture array order.
+Surface behaviour flags
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1243,6 +1243,15 @@ Relative weight
 | --- | --- | --- | --- | --- |
 | `biome` | `{"kind":"tag"}` | false | — | Biome identifier. |
 | `weight` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Palette weight. |
+
+### `tree_height`
+
+Height override
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `species` | `{"kind":"asset"}` | false | — | Tree species reference. |
+| `height` | `{"kind":"vec2","unit":"none"}` | false | — | Height range in metres. |
 
 ### `tree_species`
 
