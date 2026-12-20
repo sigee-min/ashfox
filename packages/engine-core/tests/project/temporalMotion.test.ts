@@ -78,7 +78,7 @@ export async function run() {
   const evChecks: [string, boolean, unknown][] = [], cap: Record<string, THREE.IUniform>[] = [], idCap: Record<string, THREE.IUniform>[] = [];
   const sc0 = new THREE.Scene(), empty = new THREE.Scene(), qGeo = new THREE.PlaneGeometry(2, 2);
   const gBuf = { width: 1, height: 1, textures: [r8T, r8T, r8T, r8T] } as never, idT = { width: 1, height: 1, texture: r8T } as never;
-  const stubR = { autoClear: false, toneMapping: 0, toneMappingExposure: 1, getRenderTarget: () => null, getActiveCubeFace: () => 0, getActiveMipmapLevel: () => 0, setRenderTarget: noop, getClearAlpha: () => 0, getClearColor: (c: THREE.Color) => c.set(0), setClearColor: noop, clear: noop, render: (s: THREE.Scene) => s.traverse((o) => { if (o instanceof THREE.Mesh && o.material instanceof THREE.ShaderMaterial) (s === sc0 ? cap : idCap).push(o.material.uniforms); }) } as never;
+  const stubR = { autoClear: false, toneMapping: 0, toneMappingExposure: 1, getRenderTarget: () => null, getActiveCubeFace: () => 0, getActiveMipmapLevel: () => 0, setRenderTarget: noop, getClearAlpha: () => 0, getClearColor: (c: THREE.Color) => c.set(0), setClearColor: noop, clear: noop, render: (s: THREE.Scene) => s.traverse((o) => { if (o instanceof THREE.Mesh && o.material instanceof THREE.ShaderMaterial) { o.material.onBeforeRender(stubR, s, cam, o.geometry, o, undefined as never); (s === sc0 ? cap : idCap).push(o.material.uniforms); } }) } as never;
   const mkPass = () => new PostMotionPass(stubR, r8T, new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Mesh(qGeo), new THREE.Scene(), new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1));
   const trackL = (m: THREE.Material) => { const s = new Set<unknown>(), a = m.addEventListener.bind(m), rm = m.removeEventListener.bind(m); m.addEventListener = (t, f) => { if (t === 'dispose') s.add(f); a(t, f); }; m.removeEventListener = (t, f) => { if (t === 'dispose') s.delete(f); rm(t, f); }; return () => s.size; };
   const sMat = new THREE.MeshStandardMaterial({ color: 0x888888 }), sLC = trackL(sMat), s2Mat = new THREE.MeshStandardMaterial({ color: 0x777777 }), s2LC = trackL(s2Mat);
@@ -107,6 +107,35 @@ export async function run() {
     }
     sc0.remove(mesh); p.dispose();
   }
+  const pfChecks: [string, boolean, unknown][] = [], pdG = new THREE.WebGLRenderTarget(64, 32, { count: 4, type: THREE.FloatType }), pdP = new THREE.WebGLRenderTarget(64, 32, { type: THREE.FloatType }), pdV = new THREE.WebGLRenderTarget(64, 32, { type: THREE.FloatType }), pdCam = new THREE.PerspectiveCamera(40, 2, 0.2, 50);
+  let idCur = new THREE.WebGLRenderTarget(64, 32, { type: THREE.FloatType }), idPrv = new THREE.WebGLRenderTarget(64, 32, { type: THREE.FloatType });
+  pdCam.position.set(0, 0.2, 4.5); pdCam.lookAt(0, 0.2, 0); pdCam.updateMatrixWorld(true); pdCam.updateProjectionMatrix();
+  const pdCur = new THREE.Matrix4().multiplyMatrices(pdCam.projectionMatrix, pdCam.matrixWorldInverse), pdPrv = pdCur.clone(), pdQM = new THREE.MeshBasicMaterial(), pdQS = new THREE.Scene(), pdQ = new THREE.Mesh(qGeo, pdQM); pdQS.add(pdQ);
+  const pdPass = new PostMotionPass(r, r8T, pdCur, pdPrv, pdQ, pdQS, new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1));
+  const fPx = new Float32Array(64 * 32 * 4), rdMrt = (rt: THREE.WebGLRenderTarget, att: number, x: number, y: number) => { r.setRenderTarget(rt); const p = new Float32Array(4); gl.readBuffer(gl.COLOR_ATTACHMENT0 + att); gl.readPixels(x, y, 1, 1, gl.RGBA, gl.FLOAT, p); return [...p]; };
+  const rdId = (rt: THREE.WebGLRenderTarget, x: number, y: number) => { const p = rdMrt(rt, 0, x, y); return Math.round(p[0]! * 255) + Math.round(p[1]! * 255) * 256 + Math.round(p[2]! * 255) * 65536; };
+  const rdCov = (rt: THREE.WebGLRenderTarget, att: number) => { r.setRenderTarget(rt); gl.readBuffer(gl.COLOR_ATTACHMENT0 + att); gl.readPixels(0, 0, 64, 32, gl.RGBA, gl.FLOAT, fPx); const out: number[] = []; for (let i = 0; i < 64 * 32; i += 1) out.push(fPx[i * 4 + 3]! > 0 ? 1 : 0); return out; };
+  const pdSc = new THREE.Scene(), pdMat = new THREE.MeshStandardMaterial({ color: 0x8090a0 }), pGeo = new THREE.BoxGeometry(0.9, 0.9, 0.2), bgGeo = new THREE.PlaneGeometry(10, 4), wGeo = new THREE.BoxGeometry(1.4, 0.25, 0.25), m4 = new THREE.Matrix4();
+  let prg0 = 0;
+  for (const rev of [false, true]) {
+    pdSc.clear(); const bg = new THREE.Mesh(bgGeo, pdMat), a = new THREE.InstancedMesh(pGeo, pdMat, 1), b = new THREE.InstancedMesh(pGeo, pdMat, 1); bg.position.set(0, 0.2, -1);
+    a.setMatrixAt(0, m4.makeTranslation(-1.5, 0.2, 0)); b.setMatrixAt(0, m4.makeTranslation(1.5, 0.2, 0)); pdSc.add(bg, ...(rev ? [b, a] : [a, b]));
+    pdPass.renderDynamicGbuffer(pdG, pdSc, pdCam, 0, 0, 0, 0, 0, 0, true); pdPass.renderIdPass(idCur, pdSc, pdCam, 0, 0, true); pdPass.resolveVelocity(pdV, pdG, idCur, pdP, idPrv, true); pdPass.commitFrame(pdG, pdP);
+    if (!rev) prg0 = r.info.programs?.length ?? 0;
+    const idA0 = rdId(idCur, 17, 16), idB0 = rdId(idCur, 47, 16); [idCur, idPrv] = [idPrv, idCur];
+    a.setMatrixAt(0, m4.makeTranslation(-0.9, 0.2, 0)); b.setMatrixAt(0, m4.makeTranslation(0.9, 0.2, 0)); a.instanceMatrix.needsUpdate = b.instanceMatrix.needsUpdate = true;
+    pdPass.renderDynamicGbuffer(pdG, pdSc, pdCam, 0, 0, 0, 0, 0, 0, false); pdPass.renderIdPass(idCur, pdSc, pdCam, 0, 0, false);
+    const idA = rdId(idCur, 23, 16), idB = rdId(idCur, 41, 16), vA = rdMrt(pdG, 3, 23, 16), vB = rdMrt(pdG, 3, 41, 16), progD = (r.info.programs?.length ?? 0) - prg0;
+    pdPass.resolveVelocity(pdV, pdG, idCur, pdP, idPrv, false); const disoc = rdMrt(pdV, 0, 15, 16); [idCur, idPrv] = [idPrv, idCur];
+    pfChecks.push(['per-draw ids+motion rev=' + rev, idA0 > 0 && idB0 > 0 && idA0 !== idB0 && idA === idA0 && idB === idB0 && vA[0]! < -0.02 && vB[0]! > 0.02 && disoc[2]! >= 0.9 && progD === 0, [idA0, idB0, idA, idB, vA[0], vB[0], disoc[2], progD]]);
+  }
+  const wSc = new THREE.Scene(), wMat = new THREE.ShaderMaterial({ uniforms: { uWaveHeight: { value: 0 }, uTime: { value: 0 } } }), wM = new THREE.InstancedMesh(wGeo, wMat, 1); wM.setMatrixAt(0, m4.makeTranslation(0, 0, 0)); wSc.add(wM);
+  const capW = (role: string | null, h: number, t: number) => { wMat.uniforms.uWaveHeight!.value = h; wMat.uniforms.uTime!.value = t; if (role) wM.userData.ashfoxRole = role; else delete wM.userData.ashfoxRole; r.setRenderTarget(pdG); r.setClearColor(0, 0); r.clear(true, true, false); pdPass.renderDynamicGbuffer(pdG, wSc, pdCam, 0, 0, 0, 0, 0, 0, true); pdPass.renderIdPass(idCur, wSc, pdCam, 0, 0, true); return { idC: rdCov(idCur, 0), gbC: rdCov(pdG, 0) }; };
+  capW('water', 1.2, 0.98); const memW0 = { g: r.info.memory.geometries, t: r.info.memory.textures };
+  const wHi = capW('water', 1.2, 0.98), wT0 = capW('water', 1.2, 0), wZero = capW('water', 0, 0.98), wNon = capW(null, 1.2, 0.98), eqC = (x: number[], y: number[]) => x.every((v, i) => v === y[i]), sumC = (x: number[]) => x.reduce((s, v) => s + v, 0);
+  const memD = [r.info.memory.geometries - memW0.g, r.info.memory.textures - memW0.t];
+  pfChecks.push(['water disp match + controls', eqC(wHi.idC, wHi.gbC) && !eqC(wHi.idC, wZero.idC) && !eqC(wHi.idC, wT0.idC) && eqC(wZero.idC, wNon.idC) && sumC(wHi.idC) > 0, [sumC(wHi.idC), sumC(wHi.gbC), sumC(wT0.idC), sumC(wZero.idC), sumC(wNon.idC)]], ['per-draw resources stable', memD[0] === 0 && memD[1] === 0 && !gl.getError(), memD]);
+  r.setRenderTarget(null); pdPass.dispose(); pdQM.dispose(); pdMat.dispose(); wMat.dispose(); pGeo.dispose(); bgGeo.dispose(); wGeo.dispose(); idCur.dispose(); idPrv.dispose(); pdG.dispose(); pdP.dispose(); pdV.dispose();
   sMat.dispose(); skGeo.dispose(); sk1.skeleton.dispose(); qGeo.dispose();
   evChecks.push(['shared material listener intact', sOther === 1 && sLC() === 1, [sOther, sLC()]]);
   r8T.dispose(); hfT.dispose(); actor.skeleton.dispose(); iGeo.dispose(); iMat.dispose();
@@ -121,6 +150,7 @@ export async function run() {
     ['failed render reset', threw && resetsDelta >= 1 && reactFail[0]! >= 200, [threw, resetsDelta, reactFail]], ['SSGI warm bounce', bounceOn[0]! > bounceOff[0]! && bounceOn[0]! > bounceOn[2]!, [bounceOn, bounceOff]],
     ['contact shadow ordering', contactOn[0]! < contactOff[0]!, [contactOn, contactOff]], ['GI RGBA8 decode parity', giR8[0]! > bounceOff[0]! && giR8[0]! < bounceOn[0]! - 4 && Math.abs(giR8[0]! - giHf[0]!) <= 2 && Math.abs(giR8[0]! - giR8b[0]!) <= 1 && giOff[0]! === bounceOn[0]!, [bounceOff, bounceOn, giR8, giHf, giR8b, giOff]],
     ...evChecks,
+    ...pfChecks,
   ];
 }
 `;
