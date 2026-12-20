@@ -174,6 +174,7 @@
         private bool _giActive;
         private readonly Dictionary<(int, int), int> _giChunkGen = new Dictionary<(int, int), int>();
         private readonly Dictionary<(int, int), List<Vector3Int>> _giChunkBricks = new Dictionary<(int, int), List<Vector3Int>>();
+        private readonly Dictionary<(int, int), (int cx, int cz, int worldGen, int chunkGen)> _giBlockedChunks = new Dictionary<(int, int), (int, int, int, int)>();
         private readonly Vector4[] _giBrickKeys = new Vector4[Ashfox.Sdk.VoxelGi.AshfoxVoxelGi.MaxBricks];
         private static WeakReference<AshfoxWorldHandle> s_giGlobalOwner;
 
@@ -234,24 +235,107 @@
         public (int worldGen, int chunkGen) BeginChunkGiGeneration(int cx, int cz) =>
             (_giWorldGen, _giChunkGen.TryGetValue((cx, cz), out int g) ? g : 0);
 
+        private static Ashfox.Sdk.VoxelGi.VoxelGiBrick[] SortedGiBricks(Ashfox.Sdk.VoxelGi.VoxelGiBrick[] bricks)
+        {
+            if (bricks.Length <= 1) return bricks;
+            var ordered = (Ashfox.Sdk.VoxelGi.VoxelGiBrick[])bricks.Clone();
+            Array.Sort(ordered, (a, b) => a.Cx != b.Cx ? a.Cx.CompareTo(b.Cx) : (a.Cy != b.Cy ? a.Cy.CompareTo(b.Cy) : a.Cz.CompareTo(b.Cz)));
+            return ordered;
+        }
+
+        private bool RecoverBlockedChunkGi()
+        {
+            var gi = VoxelGi;
+            if (gi == null || _giBlockedChunks.Count == 0 || gi.ActiveBrickCount >= Ashfox.Sdk.VoxelGi.AshfoxVoxelGi.MaxBricks)
+                return false;
+            var ready = new List<((int, int) key, int cx, int cz, int worldGen, int chunkGen)>(_giBlockedChunks.Count);
+            List<(int, int)> stale = null;
+            foreach (var kv in _giBlockedChunks)
+            {
+                var r = kv.Value;
+                if (r.worldGen != _giWorldGen || r.chunkGen != (_giChunkGen.TryGetValue(kv.Key, out int cg) ? cg : 0) || !_chunks.ContainsKey(kv.Key))
+                {
+                    if (stale == null) stale = new List<(int, int)>();
+                    stale.Add(kv.Key);
+                    continue;
+                }
+                ready.Add((kv.Key, r.cx, r.cz, r.worldGen, r.chunkGen));
+            }
+            if (stale != null)
+                for (int i = 0; i < stale.Count; i++) _giBlockedChunks.Remove(stale[i]);
+            ready.Sort((a, b) => a.cx != b.cx ? a.cx.CompareTo(b.cx) : a.cz.CompareTo(b.cz));
+            bool uploaded = false;
+            for (int i = 0; i < ready.Count; i++)
+            {
+                if (gi.ActiveBrickCount >= Ashfox.Sdk.VoxelGi.AshfoxVoxelGi.MaxBricks) break;
+                var item = ready[i];
+                _giBlockedChunks.Remove(item.key);
+                if (item.worldGen != _giWorldGen || item.chunkGen != (_giChunkGen.TryGetValue(item.key, out int cg) ? cg : 0) || !_chunks.TryGetValue(item.key, out var record) || record.gi == null || record.gi.Length == 0)
+                    continue;
+                Ashfox.Sdk.VoxelGi.VoxelGiBrick[] decoded;
+                try { decoded = Ashfox.Sdk.VoxelGi.AshfoxVoxelGi.DecodePayload(record.gi, item.cx, item.cz); }
+                catch (InvalidDataException) { continue; }
+                var bricks = SortedGiBricks(decoded);
+                var coords = _giChunkBricks.TryGetValue(item.key, out var existing) ? existing : new List<Vector3Int>(bricks.Length);
+                var owned = new HashSet<Vector3Int>(coords);
+                bool chunkUploaded = false;
+                bool stillBlocked = false;
+                for (int bi = 0; bi < bricks.Length; bi++)
+                {
+                    var b = bricks[bi];
+                    var coord = new Vector3Int(b.Cx, b.Cy, b.Cz);
+                    if (owned.Contains(coord) && gi.HasBrick(b.Cx, b.Cy, b.Cz)) continue;
+                    if (gi.RegisterBrick(b) >= 0)
+                    {
+                        if (owned.Add(coord)) coords.Add(coord);
+                        chunkUploaded = true;
+                    }
+                    else if (gi.ActiveBrickCount >= Ashfox.Sdk.VoxelGi.AshfoxVoxelGi.MaxBricks)
+                    {
+                        stillBlocked = true;
+                        break;
+                    }
+                }
+                if (chunkUploaded)
+                {
+                    _giChunkBricks[item.key] = coords;
+                    uploaded = true;
+                }
+                if (stillBlocked)
+                {
+                    _giBlockedChunks[item.key] = (item.cx, item.cz, item.worldGen, item.chunkGen);
+                    break;
+                }
+            }
+            if (uploaded) gi.FlushPackedTexture();
+            return uploaded;
+        }
+
         private void EvictChunkGi(int cx, int cz)
         {
             var k = (cx, cz);
             BumpChunkGiGen(cx, cz);
-            if (!_giChunkBricks.TryGetValue(k, out var coords)) return;
-            _giChunkBricks.Remove(k);
-            var gi = VoxelGi;
-            if (gi != null)
-                for (int i = 0; i < coords.Count; i++)
-                    gi.EvictBrick(coords[i].x, coords[i].y, coords[i].z);
-            SyncVoxelGiGlobals();
+            _giBlockedChunks.Remove(k);
+            bool hadBricks = _giChunkBricks.TryGetValue(k, out var coords);
+            if (hadBricks)
+            {
+                _giChunkBricks.Remove(k);
+                var gi = VoxelGi;
+                if (gi != null)
+                    for (int i = 0; i < coords.Count; i++)
+                        gi.EvictBrick(coords[i].x, coords[i].y, coords[i].z);
+            }
+            bool recovered = RecoverBlockedChunkGi();
+            if (hadBricks || recovered) SyncVoxelGiGlobals();
         }
 
         private void PublishChunkGiBricks(int cx, int cz, Ashfox.Sdk.VoxelGi.VoxelGiBrick[] bricks)
         {
             var k = (cx, cz);
-            BumpChunkGiGen(cx, cz);
-            if (_giChunkBricks.TryGetValue(k, out var oldCoords))
+            int gen = BumpChunkGiGen(cx, cz);
+            _giBlockedChunks.Remove(k);
+            bool hadOld = _giChunkBricks.TryGetValue(k, out var oldCoords);
+            if (hadOld)
             {
                 _giChunkBricks.Remove(k);
                 var giOld = VoxelGi;
@@ -260,18 +344,28 @@
                         giOld.EvictBrick(oldCoords[i].x, oldCoords[i].y, oldCoords[i].z);
             }
             var gi = VoxelGi;
-            if (gi == null || bricks == null || bricks.Length == 0) { SyncVoxelGiGlobals(); return; }
-            var added = new List<Vector3Int>(bricks.Length);
-            for (int i = 0; i < bricks.Length; i++)
+            if (gi == null || bricks == null || bricks.Length == 0)
             {
-                var b = bricks[i];
+                if (hadOld) RecoverBlockedChunkGi();
+                SyncVoxelGiGlobals();
+                return;
+            }
+            var ordered = SortedGiBricks(bricks);
+            var added = new List<Vector3Int>(ordered.Length);
+            bool blocked = false;
+            for (int i = 0; i < ordered.Length; i++)
+            {
+                var b = ordered[i];
                 if (gi.RegisterBrick(b) >= 0) added.Add(new Vector3Int(b.Cx, b.Cy, b.Cz));
+                else if (gi.ActiveBrickCount >= Ashfox.Sdk.VoxelGi.AshfoxVoxelGi.MaxBricks) { blocked = true; break; }
             }
             if (added.Count > 0)
             {
                 _giChunkBricks[k] = added;
                 gi.FlushPackedTexture();
             }
+            if (blocked) _giBlockedChunks[k] = (cx, cz, _giWorldGen, gen);
+            else if (hadOld) RecoverBlockedChunkGi();
             SyncVoxelGiGlobals();
         }
 
@@ -357,6 +451,7 @@
             if (_disposed) return;
             _giWorldGen++;
             _giChunkBricks.Clear();
+            _giBlockedChunks.Clear();
             if (!ReferenceEquals(_voxelGi, producer))
             {
                 ReleaseOwnedVoxelGi();
@@ -380,6 +475,7 @@
             {
                 _giWorldGen++;
                 _giChunkBricks.Clear();
+                _giBlockedChunks.Clear();
                 ReleaseOwnedVoxelGi();
                 ClearVoxelGiGlobalsIfOwner();
                 return;
@@ -388,6 +484,7 @@
             {
                 _giWorldGen++;
                 _giChunkBricks.Clear();
+                _giBlockedChunks.Clear();
                 _voxelGi = new Ashfox.Sdk.VoxelGi.AshfoxVoxelGi(quality);
                 _ownsVoxelGi = true;
                 ReplayResidentChunkGi();
@@ -398,6 +495,7 @@
             {
                 _giWorldGen++;
                 _giChunkBricks.Clear();
+                _giBlockedChunks.Clear();
                 ReplayResidentChunkGi();
             }
             else SyncVoxelGiGlobals();
@@ -408,6 +506,7 @@
             _giWorldGen++;
             _giChunkGen.Clear();
             _giChunkBricks.Clear();
+            _giBlockedChunks.Clear();
             ReleaseOwnedVoxelGi();
             ClearVoxelGiGlobalsIfOwner();
         }
