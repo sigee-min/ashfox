@@ -63,6 +63,24 @@ export const resolveGrowth = (scope: RecordScope): Growth => {
   const designs: Record<string, string> = Object.create(null);
   for (const row of orderedRecords(scope, scope.records.all('tree_species'), ''))
     species[row.id] = speciesOf(biomes, row);
+  const overridden = new Map<string, string>();
+  for (const row of orderedRecords(scope, scope.records.all('tree_height'), '')) {
+    const [lo, hi] = row.value.height;
+    if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo <= 0 || hi < lo) {
+      reject(row.file, 'Invalid height range for ' + row.id);
+    }
+    const target = scope.records.get('tree_species', { file: row.file, id: row.value.species });
+    const prev = overridden.get(target.id);
+    if (prev !== undefined) {
+      reject(row.file, `Ambiguous tree_height override for ${target.id} (${prev} and ${row.id})`);
+    }
+    overridden.set(target.id, row.id);
+    species[target.id] = Object.freeze({
+      ...species[target.id]!,
+      minHeightM: lo,
+      maxHeightM: hi,
+    });
+  }
   for (const { id, file, value } of orderedRecords(
     scope,
     scope.records.all('natural_family'),

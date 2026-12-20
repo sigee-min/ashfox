@@ -189,7 +189,8 @@ const assertStreetTreeStamp = (
   );
   assert.equal(stamped.tree.yEmbed, 0);
   const { heightM, canopyClearanceM, cells } = stamped.tree.variant;
-  assert.ok(heightM >= street.minHeightM && heightM <= street.maxHeightM);
+  const spec = product.growth.species[stamped.tree.speciesId]!;
+  assert.ok(heightM >= spec.minHeightM && heightM <= spec.maxHeightM);
   assert.ok(cells.length > 0, `${id} carries voxel cells`);
   assert.ok(
     canopyClearanceM !== null && canopyClearanceM >= street.minClearanceM,

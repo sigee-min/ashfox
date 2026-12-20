@@ -54,6 +54,7 @@ import type { Growth } from '../world/growth';
 import type { NaturalPropFamily, WorldNaturalCatalog } from '../world/naturalCatalog';
 import { resolveStampKits, stampAliases } from '../world/stampKits';
 import type { TreeSpeciesId } from '../world/treeCatalog';
+import { resolveTreeVariantForPlacement } from '../world/treeHeight';
 import {
   compileWorldPropVariant,
   compileWorldTreeVariant,
@@ -279,6 +280,7 @@ const classifyWorldAssets = (
           ([id, d]) =>
             (d.schema === 'biome' && Boolean(d.value.climate)) ||
             (d.schema === 'flora' && selectors.some((match) => match(path!, id, d.value.tags))) ||
+            d.schema === 'tree_height' ||
             ((d.schema === 'tree_species' || d.schema === 'natural_family') && used.has(id)),
         ));
     if (isQueryMod) continue;
@@ -363,6 +365,17 @@ const validateSurfaceBindings = ({
   }
   return leafBlocks;
 };
+
+const compileStampGroupVariants = (
+  variants: ReturnType<typeof evaluateStructureDesigns>,
+  leafBlocks: ReadonlyMap<string, string>,
+  compile: typeof compileWorldTreeVariant,
+  species?: import('../world/treeCatalog').TreeSpeciesMeta,
+): readonly WorldTreeVariant[] =>
+  Array.from(variants, ([design, { grid }]) => {
+    const compiled = compile(design, grid, leafBlocks);
+    return species ? resolveTreeVariantForPlacement(compiled, species, 0) : compiled;
+  });
 
 export const resolveWorldStructures = (
   catalog: StructureCatalog & { growth: Growth; biomeIds: ReadonlySet<string> },
@@ -479,8 +492,11 @@ export const resolveWorldStructures = (
           designs.join(', '),
         );
       }
-      targetMap[imp.alias as TreeSpeciesId] = Array.from(variants, ([design, { grid }]) =>
-        compile(design, grid, leafBlocks),
+      targetMap[imp.alias as TreeSpeciesId] = compileStampGroupVariants(
+        variants,
+        leafBlocks,
+        compile,
+        catalog.growth.species[imp.alias],
       );
       continue;
     }

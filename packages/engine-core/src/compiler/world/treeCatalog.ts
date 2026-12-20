@@ -5,36 +5,24 @@ export interface TreeProfiles {
 }
 export type { TreeSpeciesId };
 export type StreetOrCourtyardSpeciesId = TreeSpeciesId;
-/** Scale envelopes in metres; forest retains the existing species-specific bounds. */
+/** Non-height planting envelope defaults in metres; `tree_species.height` is the sole height authority. */
 export const TREE_SCALE_TIERS = Object.freeze({
   [streetZone]: Object.freeze({
-    minHeightM: 6.2,
-    maxHeightM: 7.5,
     minSpreadM: 3,
     maxSpreadM: 4,
-    minTrunkSectionM2: 1,
-    maxTrunkSectionM2: 1,
     minClearanceM: 2.4,
     rootEmbedM: 0,
     pitWidthM: 1.4,
   }),
   courtyard: Object.freeze({
-    minHeightM: 5,
-    maxHeightM: 8,
     minSpreadM: 0,
     maxSpreadM: 6,
-    minTrunkSectionM2: 1,
-    maxTrunkSectionM2: 1,
     minClearanceM: 2.2,
     rootEmbedM: 0,
   }),
   [forestTier]: Object.freeze({
-    minHeightM: 9,
-    maxHeightM: 26,
     minSpreadM: 3,
     maxSpreadM: 17,
-    minTrunkSectionM2: 1,
-    maxTrunkSectionM2: 13,
     minClearanceM: 0,
     rootEmbedM: 1,
   }),

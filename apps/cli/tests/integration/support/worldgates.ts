@@ -238,7 +238,11 @@ const planStreetShots = (
       const minY = v.canopyClearanceM!;
       const maxY = v.heightM;
       assert.ok(minY >= 2.4 && minY < 4.5, `${v.design} crown starts in [2.4, 4.5)m (${minY})`);
-      assert.ok(maxY >= 6.5 && maxY <= 8, `${v.design} crown reaches 6.5..8m (${maxY})`);
+      const streetSpec = world.growth.species.urban_street_tree!;
+      assert.ok(
+        maxY >= 12 && maxY <= streetSpec.maxHeightM,
+        `${v.design} crown reaches 12..${streetSpec.maxHeightM}m (${maxY})`,
+      );
     }
     const alley = declaredWorldShot(prepared, 'back_alley');
     assert.equal(alley.stage, 'golden_hour');

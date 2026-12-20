@@ -541,7 +541,7 @@ const stampedPlaza = getChunkBlockProps(withValidPoi, plazaOx, plazaOz).find(
 );
 assert.ok(stampedPlaza?.tree, 'valid urban_street_tree POI stamps');
 const plazaRawClearance = stampedPlaza.tree.variant.canopyClearanceM!;
-const plazaFinalClearance = plazaRawClearance * stampedPlaza.tree.scale + stampedPlaza.tree.yEmbed;
+const plazaFinalClearance = plazaRawClearance + stampedPlaza.tree.yEmbed;
 const raisedPlazaMin = Number((plazaFinalClearance + 0.5).toFixed(3));
 const plazaPoiSource = URBAN_POI_BASE.replace(
   '  scatter stray_street',
@@ -597,7 +597,7 @@ assert.equal(
   'export omits violating tree stamp when species minimum exceeds final clearance',
 );
 
-// AC2a: variant clears minimum before transformation but falls below it after scaling.
+// AC2a: street tree clearance is enforced against real stamped geometry (unit scale, no metadata stretch).
 const openTreeWorld = (speciesId: string, seed: number, poi = ''): string => `ashfox 1
 world clearance_probe {
   import "../structures/trees/${speciesId}.ashfox" as ${speciesId};
@@ -608,50 +608,10 @@ world clearance_probe {
 const streetProbe = compileTestWorld(
   parseWorldSource(openTreeWorld('urban_street_tree', 19), 'street_probe.ashfox'),
 );
-let scaledSite: {
-  readonly bx: number;
-  readonly bz: number;
-  readonly plan: TreeStampPlan;
-} | null = null;
-for (let bx = -12; bx <= 12 && !scaledSite; bx += 1) {
-  for (let bz = -12; bz <= 12 && !scaledSite; bz += 1) {
-    const resolved = resolveTreeStamp(streetProbe, 'urban_street_tree', bx, bz);
-    if (
-      resolved.kind === 'ok' &&
-      resolved.plan.scale < 0.99 &&
-      resolved.plan.yEmbed === 0 &&
-      resolved.plan.variant.canopyClearanceM !== null
-    ) {
-      scaledSite = { bx, bz, plan: resolved.plan };
-    }
-  }
-}
-assert.ok(scaledSite, 'found street tree site with scale < 1');
-const scaleRaw = scaledSite.plan.variant.canopyClearanceM!;
-const scaleFinal = scaleRaw * scaledSite.plan.scale;
-const scaleThreshold = Number(((scaleRaw + scaleFinal) * 0.5).toFixed(3));
-assert.ok(
-  scaleRaw > scaleThreshold && scaleFinal < scaleThreshold,
-  'variant clears minimum before scaling but falls below it after scaling',
-);
-expectClearanceFail(
-  'scaling drops canopy clearance below species minimum',
-  () =>
-    compileWithSpeciesClearance(
-      openTreeWorld(
-        'urban_street_tree',
-        19,
-        `poi scaled_tree { asset = urban_street_tree; at = (${scaledSite!.bx + 0.5}, ${scaledSite!.bz + 0.5}); }`,
-      ),
-      'clearance_scale.ashfox',
-      'urban_street_tree',
-      scaleThreshold,
-    ),
-  'urban_street_tree',
-  scaledSite.plan.variant.design,
-  scaleFinal,
-  scaleThreshold,
-);
+const streetStamp = resolveTreeStamp(streetProbe, 'urban_street_tree', 0, 0);
+assert.equal(streetStamp.kind, 'ok');
+assert.equal(streetStamp.plan.scale, 1);
+assert.equal(streetStamp.plan.variant.bounds![4] + 1 + streetStamp.plan.yEmbed, 12);
 
 // AC2b: variant clears minimum before transformation and after scaling, but falls below after yEmbed = -1.
 const forestProbe = compileTestWorld(
@@ -693,11 +653,10 @@ for (let bx = -12; bx <= 12 && (!embedSite || !flushSite); bx += 1) {
 }
 assert.ok(embedSite && flushSite, 'found embedded and flush forest tree sites');
 const embedRaw = embedSite.plan.variant.canopyClearanceM!;
-const embedScaled = embedRaw * embedSite.plan.scale;
-const embedFinal = embedScaled + embedSite.plan.yEmbed;
+const embedFinal = embedRaw + embedSite.plan.yEmbed;
 const embedThreshold = Number((embedRaw - 0.25).toFixed(3));
 assert.ok(
-  embedRaw > embedThreshold && embedScaled > embedThreshold && embedFinal < embedThreshold,
+  embedRaw > embedThreshold && embedFinal < embedThreshold,
   'variant clears minimum before embed but falls below it after yEmbed = -1',
 );
 expectClearanceFail(
@@ -775,7 +734,7 @@ const stampedSnag = getChunkBlockProps(leaflessWorld, snagOx, snagOz).find(
 );
 assert.ok(stampedSnag?.tree, 'leafless bare snag stamps even under high clearance minimum');
 assert.equal(stampedSnag.tree.variant.canopyClearanceM, null);
-assert.equal(stampedSnag.tree.scale, leaflessSite.plan.scale);
+assert.equal(stampedSnag.tree.scale, 1);
 assert.equal(stampedSnag.tree.yEmbed, leaflessSite.plan.yEmbed);
 
 // 4. Chunk GLB budget with the village and street trees stamped; villagetreesdensity covers the

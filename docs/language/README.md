@@ -1255,6 +1255,15 @@ Relative weight
 | `biome` | `{"kind":"tag"}` | false | — | Biome identifier. |
 | `weight` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Palette weight. |
 
+### `tree_height`
+
+Override the authored height range of an imported tree_species record.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `species` | `{"kind":"asset"}` | false | — | Imported tree_species record reference. |
+| `height` | `{"kind":"vec2","unit":"none"}` | false | — | Height range in metres. |
+
 ### `tree_species`
 
 Growth and form
