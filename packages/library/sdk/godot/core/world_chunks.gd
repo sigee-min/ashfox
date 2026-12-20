@@ -1,9 +1,17 @@
-	func register_chunk(cx: int, cz: int, node: Node3D, nav_bin := PackedByteArray(), height_bin := PackedByteArray(), sub_bin := PackedByteArray(), glb := PackedByteArray()) -> void:
+	func register_chunk(cx: int, cz: int, node: Node3D, nav_bin := PackedByteArray(), height_bin := PackedByteArray(), sub_bin := PackedByteArray(), glb := PackedByteArray(), gi_bin := PackedByteArray()) -> bool:
 		if _disposed:
 			if node != null:
 				node.queue_free()
-			return
+			return false
 		var key := "%d_%d" % [cx, cz]
+		var meta := _find_chunk_meta(cx, cz)
+		var gi_res := _validate_and_decode_chunk_gi(cx, cz, meta, gi_bin)
+		if not bool(gi_res["ok"]):
+			_evict_chunk_gi(cx, cz)
+			if node != null:
+				node.queue_free()
+			push_error(str(gi_res["error"]))
+			return false
 		unload_chunk(cx, cz)
 		var water_out: Array = []
 		var flora_out := {}
@@ -16,7 +24,6 @@
 			_index_and_share_scope(node, water_out, flora_out, caster_ids)
 			AshfoxWorldBatch.apply_lod_visibility_ranges(node)
 			var collider_radius: float = AshfoxWorldBatch.COLLIDER_RADIUS_M
-			var meta := _find_chunk_meta(cx, cz)
 			if not _has_collider_focus and root.is_inside_tree():
 				var vp := root.get_viewport()
 				var active_cam := vp.get_camera_3d() if vp != null else null
@@ -28,13 +35,15 @@
 		_invalidate_columns(cx, cz)
 		_chunks[key] = {
 			"cx": cx, "cz": cz, "node": node, "nav": nav_bin, "height": height_bin,
-			"sub": _decode_sub_spans(sub_bin), "collider_body": body,
+			"sub": _decode_sub_spans(sub_bin), "gi": gi_res["bytes"], "collider_body": body,
 			"water": water_out, "materials": flora_out, "casters": caster_ids,
 		}
+		_publish_chunk_gi_bricks(cx, cz, gi_res["bricks"] as Array)
 		if node != null:
 			_bind_streamed_scatter(node, flora_out)
 		if not water_out.is_empty():
 			_rebuild_shore_map_texture()
+		return true
 
 	func update_collider_ring(focus: Vector3) -> void:
 		if _disposed:
@@ -135,6 +144,7 @@
 		for w in entry.water:
 			_unregister_water_mesh(w)
 		_release_materials(entry.materials)
+		_evict_chunk_gi(cx, cz)
 		_invalidate_columns(cx, cz)
 		_chunks.erase(key)
 		_shelter_grids.erase(key)

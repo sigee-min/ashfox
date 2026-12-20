@@ -266,6 +266,8 @@ func verify_grades(runtime: AshfoxRuntime, data: Dictionary) -> void:
 
 func night_world(runtime: AshfoxRuntime, data: Dictionary, profile: String, urban: bool) -> AshfoxRuntime.AshfoxWorldHandle:
 	var doc: Dictionary = data.manifest.duplicate(true)
+	for cm in doc.get("chunks", []):
+		cm.erase("giBinPath"); cm.erase("giBrickCount"); cm.erase("voxelGi")
 	var state: Dictionary = doc.worldState
 	state.atmosphereProfile = profile
 	state.urbanStageLighting = urban
@@ -497,8 +499,11 @@ func verify_water_unload(runtime: AshfoxRuntime, data: Dictionary) -> void:
 		mi.mesh = mesh
 		node.add_child(mi)
 		return node
-	var w: AshfoxRuntime.AshfoxWorldHandle = runtime.load_world_from_dict(data["manifest"].duplicate(true))
-	var fresh: AshfoxRuntime.AshfoxWorldHandle = runtime.load_world_from_dict(data["manifest"].duplicate(true))
+	var water_doc: Dictionary = data["manifest"].duplicate(true)
+	for cm in water_doc.get("chunks", []):
+		cm.erase("giBinPath"); cm.erase("giBrickCount"); cm.erase("voxelGi")
+	var w: AshfoxRuntime.AshfoxWorldHandle = runtime.load_world_from_dict(water_doc)
+	var fresh: AshfoxRuntime.AshfoxWorldHandle = runtime.load_world_from_dict(water_doc.duplicate(true))
 	var water_mat := ShaderMaterial.new()
 	water_mat.shader = load("res://ashfox_world_water.gdshader") as Shader
 	w.set_water_material(water_mat)
@@ -548,9 +553,12 @@ func _run() -> void:
 	verify_points(runtime, data)
 	verify_water_unload(runtime, data)
 	verify_wetness_nonfinite_rain(runtime, data)
-	var world := runtime.load_world_from_dict(data["manifest"])
+	var world_doc: Dictionary = data["manifest"].duplicate(true)
+	for cm in world_doc.get("chunks", []):
+		cm.erase("giBinPath"); cm.erase("giBrickCount"); cm.erase("voxelGi")
+	var world := runtime.load_world_from_dict(world_doc)
 	verify_bat(runtime, world)
-	var other_doc: Dictionary = data["manifest"].duplicate(true)
+	var other_doc: Dictionary = world_doc.duplicate(true)
 	for meta in other_doc["chunks"]:
 		meta["boxColliders"] = []
 	var other := runtime.load_world_from_dict(other_doc)

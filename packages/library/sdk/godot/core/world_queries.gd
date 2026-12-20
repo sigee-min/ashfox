@@ -242,6 +242,7 @@
 			_ambience.dispose()
 			_ambience = null
 		life_models.clear()
+		_dispose_voxel_gi()
 		_release_world_materials()
 		for c in _bound_crowds.duplicate():
 			c.dispose()

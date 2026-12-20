@@ -2,6 +2,7 @@
         {
             if (!_chunks.TryGetValue((cx, cz), out var entry)) return false;
             _chunks.Remove((cx, cz));
+            EvictChunkGi(cx, cz);
             if (entry.water != null && entry.water.Count > 0)
             {
                 var drop = new HashSet<Renderer>(entry.water);
@@ -180,6 +181,7 @@
         {
             if (_disposed) return; _disposed = true;
             _lifeModels.Clear();
+            DisposeVoxelGi();
             DisposeAmbience();
             DisposeAmbient();
             _waterRenderers.Clear(); _waterMaterials.Clear(); _waterMatSet.Clear(); _floraRenderers.Clear(); _floraMaterials.Clear(); _floraMatSet.Clear(); _scatterMaterials.Clear(); _terrainArrayMatSet.Clear();

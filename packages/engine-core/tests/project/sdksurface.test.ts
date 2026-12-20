@@ -756,4 +756,10 @@ for (const rows of [8, 12, 5]) {
         'UnityEngine.Renderer',
       ].every((t) => csDs.includes(t)),
   );
+  const gdGi = gdFiles.find((f) => f.fileName === 'ashfox_voxelGi_voxel_gi.gd')!.content;
+  const csGi = csFiles.find((f) => f.fileName === 'Ashfox_voxelGi_VoxelGi.cs')!.content;
+  assert.ok(gdRt.includes('_dispose_voxel_gi()\n\t\t_release_world_materials()'));
+  assert.ok(csRt.includes('DisposeVoxelGi();\n            DisposeAmbience();'));
+  assert.ok(gdGi.includes('decode_payload_checked(') && csGi.includes('DecodePayload('));
+  assert.ok(gdRt.includes('uAshfoxGiPacked') && csRt.includes('_AshfoxGiPacked'));
 }

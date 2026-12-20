@@ -206,7 +206,8 @@
         }
     }
     // @ashfox:world-wire
-    [Serializable] public sealed class AshfoxWorldChunkMeta { public int cx; public int cz; public float[] boundsMin = Array.Empty<float>(); public float[] boundsMax = Array.Empty<float>(); public float heightMin; public float heightMax; public float[] lodDistances = Array.Empty<float>(); public int navRes; public string[] zoneIds = Array.Empty<string>(); public int landmarkCount; public string subBinPath = ""; public int subSpanCount; public AshfoxWorldBoxCollider[] boxColliders = Array.Empty<AshfoxWorldBoxCollider>(); }
+    [Serializable] public sealed class AshfoxVoxelGiChunkMeta { public int schemaVersion; public int cx; public int cz; public float cellScaleM; public float[] boundsMin = Array.Empty<float>(); public float[] boundsMax = Array.Empty<float>(); public bool valid; public int brickCore; public int brickHalo; public bool staticBounceExcluded = true; }
+    [Serializable] public sealed class AshfoxWorldChunkMeta { public int cx; public int cz; public float[] boundsMin = Array.Empty<float>(); public float[] boundsMax = Array.Empty<float>(); public float heightMin; public float heightMax; public float[] lodDistances = Array.Empty<float>(); public int navRes; public string[] zoneIds = Array.Empty<string>(); public int landmarkCount; public string subBinPath = ""; public int subSpanCount; public string giBinPath = ""; public int giBrickCount = -1; public AshfoxVoxelGiChunkMeta voxelGi; public AshfoxWorldBoxCollider[] boxColliders = Array.Empty<AshfoxWorldBoxCollider>(); }
     [Serializable] public sealed class AshfoxWorldPlacement { public string settlement = ""; public string structure = ""; public string alias = ""; public float[] position = Array.Empty<float>(); public float facingDeg; }
     [Serializable] public sealed class AshfoxWorldSettlement { public string name = ""; public AshfoxWorldPlacement[] placements = Array.Empty<AshfoxWorldPlacement>(); }
     [Serializable] public sealed class AshfoxWorldCaveOpening { public string kind = ""; public float[] position = Array.Empty<float>(); public float radius; }
@@ -296,7 +297,7 @@
     public sealed class AshfoxWorldEncounterRoll { public string model = ""; public int count; public Vector3 position; }
     public sealed class AshfoxWorldHandle : IDisposable
     {
-        private sealed class AshfoxChunkRecord { public int cx; public int cz; public GameObject go; public byte[] nav; public byte[] height; public TerrainData td; public GameObject colliderHost; public AshfoxSubChunkData sub; public List<Renderer> water; public List<Renderer> flora; public List<AshfoxScatterDrawBatch> scatter; }
+        private sealed class AshfoxChunkRecord { public int cx; public int cz; public GameObject go; public byte[] nav; public byte[] height; public byte[] gi; public TerrainData td; public GameObject colliderHost; public AshfoxSubChunkData sub; public List<Renderer> water; public List<Renderer> flora; public List<AshfoxScatterDrawBatch> scatter; }
         private readonly Dictionary<(int, int), AshfoxChunkRecord> _chunks = new Dictionary<(int, int), AshfoxChunkRecord>();
         private bool _subShaderPushed;
         private readonly List<(int, int)> _chunkKeyScratch = new List<(int, int)>();
@@ -338,17 +339,20 @@
         public string ActiveTimeStage { get; private set; }
         public string ActiveWeather { get; private set; }
         public GameObject Root { get; }
-        internal AshfoxWorldHandle(AshfoxWorldManifest manifest, string baseDir, Transform parent, Action onDispose)
+        internal AshfoxWorldHandle(AshfoxWorldManifest manifest, string baseDir, Transform parent, Action onDispose, string quality = "balanced")
         {
             Manifest = manifest; BaseDir = baseDir ?? ""; _onDispose = onDispose;
             _lifeModels = AshfoxLifeModel.Load(manifest.worldState?.life, BaseDir);
             if (manifest.chunks != null) foreach (var cm in manifest.chunks) _chunkMetaByKey[(cm.cx, cm.cz)] = cm;
             ActiveTimeStage = manifest.worldState?.defaultStage ?? "";
             ActiveWeather = manifest.worldState?.weatherPresets != null && manifest.worldState.weatherPresets.Length > 0 ? manifest.worldState.weatherPresets[0].preset : "clear";
+            _tier = AshfoxSdkTuning.Quality(quality);
+            _tierName = quality;
             (_waterSkyColor, _waterHorizonColor) = ReadAtmosphereSkyColors(ResolveActiveTimeStage());
             BuildAmbient(manifest.worldState?.life);
             ApplyLookWeather();
             Root = new GameObject("world_" + manifest.id); Root.transform.SetParent(parent, false);
+            SyncVoxelGiForTier(quality);
         }
         private static float SampleHeight01(byte[] heightBin, int n, float fx, float fz)
         {

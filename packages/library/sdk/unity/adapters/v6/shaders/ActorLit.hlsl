@@ -5,6 +5,44 @@
         HLSLINCLUDE
         // @ashfox:lighting
         // @ashfox:actor-input
+        TEXTURE2D(_AshfoxGiPacked); SAMPLER(sampler_AshfoxGiPacked);
+        float4 _AshfoxGiAtlasSize;
+        float _AshfoxGiReady;
+        float4 _AshfoxGiGrid;
+        float4 _AshfoxGiOrigin;
+        float4x4 _AshfoxGiInvWorld;
+        float4 _AshfoxGiBrickKeys[64];
+
+        float4 ashfoxSampleVoxelGi(float3 worldPos)
+        {
+            int count = (int)(_AshfoxGiOrigin.w + 0.5);
+            if (_AshfoxGiReady <= 0.5 || count <= 0) return float4(0.0, 0.0, 0.0, 0.0);
+            float core = max(_AshfoxGiGrid.x, 1.0);
+            float halo = max(_AshfoxGiGrid.y, 0.0);
+            float stride = core + halo * 2.0;
+            float scale = max(_AshfoxGiGrid.z, 0.0001);
+            float cols = max(_AshfoxGiGrid.w, 1.0);
+            float3 localPos = mul(_AshfoxGiInvWorld, float4(worldPos, 1.0)).xyz;
+            localPos.x = -localPos.x;
+            float3 cellF = (localPos - _AshfoxGiOrigin.xyz) / scale;
+            float3 brickF = floor(cellF / core);
+            float slot = -1.0;
+            for (int bi = 0; bi < 64; bi++)
+            {
+                if (bi >= count) break;
+                float4 entry = _AshfoxGiBrickKeys[bi];
+                float3 d = entry.xyz - brickF;
+                if (dot(d, d) < 0.25) { slot = entry.w; break; }
+            }
+            if (slot < -0.5) return float4(0.0, 0.0, 0.0, 0.0);
+            float3 lc = floor(cellF - brickF * core) + halo;
+            if (lc.x < 0.0 || lc.x >= stride || lc.y < 0.0 || lc.y >= stride || lc.z < 0.0 || lc.z >= stride) return float4(0.0, 0.0, 0.0, 0.0);
+            float sliceW = stride * stride;
+            float2 tc = float2(fmod(slot, cols) * sliceW + lc.y * stride + lc.x, floor(slot / cols) * stride + lc.z);
+            float2 atlasSz = max(_AshfoxGiAtlasSize.xy, float2(1.0, 1.0));
+            if (tc.x < 0.0 || tc.x >= atlasSz.x || tc.y < 0.0 || tc.y >= atlasSz.y) return float4(0.0, 0.0, 0.0, 0.0);
+            return SAMPLE_TEXTURE2D_LOD(_AshfoxGiPacked, sampler_AshfoxGiPacked, (tc + float2(0.5, 0.5)) / atlasSz, 0.0);
+        }
         struct Vertex
         {
             float4 vertex : POSITION;
@@ -133,6 +171,11 @@
                 float2 emUv = ActorTextureUv(i.uv, _EmissionMap_ST, _EmissionMap_ActorUv);
                 surface.emission = (atlas ? tex2Dgrad(_EmissionMap, emUv, dx * _EmissionMap_ST.xy, dy * _EmissionMap_ST.xy) : tex2D(_EmissionMap, emUv)).rgb * _EmissionColor.rgb;
                 if (!actor || _BakedStructure > 0.5) surface.emission += i.bake.a * _AshfoxBlockLight.rgb;
+                if (_AshfoxGiReady > 0.5)
+                {
+                    float4 ashfoxGi = ashfoxSampleVoxelGi(i.worldPos);
+                    surface.emission += surface.albedo * ashfoxGi.rgb * ashfoxGi.a;
+                }
             }
         ENDHLSL
         Pass

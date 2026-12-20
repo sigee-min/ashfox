@@ -363,7 +363,13 @@
                 float skyAo = SAMPLE_TEXTURE2D(_AoLut, sampler_AoLut, float2(i.uv1.x, 0.5)).r * ashfoxPomAo(ormh.r) * ashfoxPomCavityAmbient(ormh.r, ormh.a, transmission);
                 if (!receiver)
                 {
+                    float3 giAlbedo = col.rgb;
                     col.rgb = Irradiance(i, skyAo, transmission, ormh.r, col.rgb, rough, optics);
+                    if (_AshfoxGiReady > 0.5)
+                    {
+                        float4 ashfoxGi = ashfoxSampleVoxelGi(i.worldPos);
+                        col.rgb += giAlbedo * ashfoxGi.rgb * ashfoxGi.a;
+                    }
                     if (!farTier)
                     {
                         float3 rimView = GetWorldSpaceNormalizeViewDir(i.worldPos);

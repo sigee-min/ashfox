@@ -167,10 +167,254 @@
             Shader.SetGlobalVector("_AshfoxShoreRange", _shoreRange);
         }
         private AshfoxSdkTuning.Tier _tier = AshfoxSdkTuning.Quality("balanced");
+        private string _tierName = "balanced";
+        private Ashfox.Sdk.VoxelGi.AshfoxVoxelGi _voxelGi;
+        private bool _ownsVoxelGi;
+        private int _giWorldGen;
+        private bool _giActive;
+        private readonly Dictionary<(int, int), int> _giChunkGen = new Dictionary<(int, int), int>();
+        private readonly Dictionary<(int, int), List<Vector3Int>> _giChunkBricks = new Dictionary<(int, int), List<Vector3Int>>();
+        private readonly Vector4[] _giBrickKeys = new Vector4[Ashfox.Sdk.VoxelGi.AshfoxVoxelGi.MaxBricks];
+        private static WeakReference<AshfoxWorldHandle> s_giGlobalOwner;
+
+        public Ashfox.Sdk.VoxelGi.AshfoxVoxelGi VoxelGi =>
+            (!_disposed && _tierName != "mobile") ? _voxelGi : null;
+
+        public int ActiveGiBrickCount => VoxelGi?.ActiveBrickCount ?? 0;
+
+        private void ReleaseOwnedVoxelGi()
+        {
+            if (_ownsVoxelGi && _voxelGi != null) _voxelGi.Dispose();
+            _voxelGi = null;
+            _ownsVoxelGi = false;
+        }
+
+        private void ClearVoxelGiGlobalsIfOwner()
+        {
+            _giActive = false;
+            for (int i = 0; i < _giBrickKeys.Length; i++) _giBrickKeys[i] = new Vector4(0f, 0f, 0f, -1f);
+            if (s_giGlobalOwner == null || !s_giGlobalOwner.TryGetTarget(out var owner) || !ReferenceEquals(owner, this))
+                return;
+            s_giGlobalOwner = null;
+            Shader.SetGlobalTexture("_AshfoxGiPacked", Texture2D.blackTexture);
+            Shader.SetGlobalFloat("_AshfoxGiReady", 0f);
+            Shader.SetGlobalVector("_AshfoxGiOrigin", Vector4.zero);
+            Shader.SetGlobalVectorArray("_AshfoxGiBrickKeys", _giBrickKeys);
+        }
+
+        private void SyncVoxelGiGlobals()
+        {
+            var gi = VoxelGi;
+            if (gi == null || gi.ActiveBrickCount == 0)
+            {
+                if (_giActive) ClearVoxelGiGlobalsIfOwner();
+                return;
+            }
+            int count = gi.FillBrickKeys(_giBrickKeys);
+            var o = gi.Origin;
+            Shader.SetGlobalTexture("_AshfoxGiPacked", gi.PackedTexture);
+            Shader.SetGlobalVector("_AshfoxGiAtlasSize", new Vector4(Ashfox.Sdk.VoxelGi.AshfoxVoxelGi.AtlasWidth, Ashfox.Sdk.VoxelGi.AshfoxVoxelGi.AtlasHeight, 0f, 0f));
+            Shader.SetGlobalVector("_AshfoxGiGrid", new Vector4(Ashfox.Sdk.VoxelGi.AshfoxVoxelGi.BrickCore, Ashfox.Sdk.VoxelGi.AshfoxVoxelGi.BrickHalo, gi.CellScaleM, Ashfox.Sdk.VoxelGi.AshfoxVoxelGi.AtlasCols));
+            Shader.SetGlobalVector("_AshfoxGiOrigin", new Vector4(o.x, o.y, o.z, count));
+            Shader.SetGlobalMatrix("_AshfoxGiInvWorld", Root != null ? Root.transform.worldToLocalMatrix : Matrix4x4.identity);
+            Shader.SetGlobalVectorArray("_AshfoxGiBrickKeys", _giBrickKeys);
+            Shader.SetGlobalFloat("_AshfoxGiReady", count > 0 ? 1f : 0f);
+            _giActive = count > 0;
+            if (_giActive) s_giGlobalOwner = new WeakReference<AshfoxWorldHandle>(this);
+        }
+
+        private int BumpChunkGiGen(int cx, int cz)
+        {
+            var k = (cx, cz);
+            int next = _giChunkGen.TryGetValue(k, out int cur) ? cur + 1 : 1;
+            _giChunkGen[k] = next;
+            return next;
+        }
+
+        public (int worldGen, int chunkGen) BeginChunkGiGeneration(int cx, int cz) =>
+            (_giWorldGen, _giChunkGen.TryGetValue((cx, cz), out int g) ? g : 0);
+
+        private void EvictChunkGi(int cx, int cz)
+        {
+            var k = (cx, cz);
+            BumpChunkGiGen(cx, cz);
+            if (!_giChunkBricks.TryGetValue(k, out var coords)) return;
+            _giChunkBricks.Remove(k);
+            var gi = VoxelGi;
+            if (gi != null)
+                for (int i = 0; i < coords.Count; i++)
+                    gi.EvictBrick(coords[i].x, coords[i].y, coords[i].z);
+            SyncVoxelGiGlobals();
+        }
+
+        private void PublishChunkGiBricks(int cx, int cz, Ashfox.Sdk.VoxelGi.VoxelGiBrick[] bricks)
+        {
+            var k = (cx, cz);
+            BumpChunkGiGen(cx, cz);
+            if (_giChunkBricks.TryGetValue(k, out var oldCoords))
+            {
+                _giChunkBricks.Remove(k);
+                var giOld = VoxelGi;
+                if (giOld != null)
+                    for (int i = 0; i < oldCoords.Count; i++)
+                        giOld.EvictBrick(oldCoords[i].x, oldCoords[i].y, oldCoords[i].z);
+            }
+            var gi = VoxelGi;
+            if (gi == null || bricks == null || bricks.Length == 0) { SyncVoxelGiGlobals(); return; }
+            var added = new List<Vector3Int>(bricks.Length);
+            for (int i = 0; i < bricks.Length; i++)
+            {
+                var b = bricks[i];
+                if (gi.RegisterBrick(b) >= 0) added.Add(new Vector3Int(b.Cx, b.Cy, b.Cz));
+            }
+            if (added.Count > 0)
+            {
+                _giChunkBricks[k] = added;
+                gi.FlushPackedTexture();
+            }
+            SyncVoxelGiGlobals();
+        }
+
+        private (byte[] bytes, Ashfox.Sdk.VoxelGi.VoxelGiBrick[] bricks) ValidateAndDecodeChunkGi(int cx, int cz, AshfoxWorldChunkMeta meta, byte[] giBin)
+        {
+            if (meta != null)
+            {
+                var vg = meta.voxelGi;
+                string err = Ashfox.Sdk.VoxelGi.AshfoxVoxelGi.ValidateChunkMeta(
+                    cx, cz, meta.giBinPath, meta.giBrickCount != -1, meta.giBrickCount,
+                    vg != null, vg?.schemaVersion ?? 0, vg?.cx ?? 0, vg?.cz ?? 0,
+                    vg?.cellScaleM ?? 0f, vg?.boundsMin, vg?.boundsMax,
+                    vg?.brickCore ?? 0, vg?.brickHalo ?? 0);
+                if (err != null) { EvictChunkGi(cx, cz); throw new InvalidDataException(err); }
+            }
+            byte[] raw = giBin;
+            string declaredPath = meta?.giBinPath;
+            if (!string.IsNullOrEmpty(declaredPath) && (raw == null || raw.Length == 0))
+            {
+                if (!string.IsNullOrEmpty(BaseDir))
+                {
+                    string full = Path.Combine(BaseDir, declaredPath);
+                    if (File.Exists(full)) raw = File.ReadAllBytes(full);
+                }
+                if (raw == null || raw.Length == 0)
+                {
+                    EvictChunkGi(cx, cz);
+                    throw new InvalidDataException($"Voxel GI payload missing for chunk ({cx}, {cz})");
+                }
+            }
+            if (raw == null || raw.Length == 0) return (null, null);
+            Ashfox.Sdk.VoxelGi.VoxelGiBrick[] bricks;
+            try
+            {
+                bricks = Ashfox.Sdk.VoxelGi.AshfoxVoxelGi.DecodePayload(raw, cx, cz);
+            }
+            catch
+            {
+                EvictChunkGi(cx, cz);
+                throw;
+            }
+            if (meta != null && meta.giBrickCount > 0 && bricks.Length != meta.giBrickCount)
+            {
+                EvictChunkGi(cx, cz);
+                throw new InvalidDataException($"Voxel GI brick count mismatch ({bricks.Length} != {meta.giBrickCount})");
+            }
+            return (raw, bricks);
+        }
+
+        public bool ApplyChunkGi(int cx, int cz, byte[] giBin, (int worldGen, int chunkGen)? token = null)
+        {
+            if (_disposed) return false;
+            var k = (cx, cz);
+            if (token.HasValue && (token.Value.worldGen != _giWorldGen || token.Value.chunkGen != (_giChunkGen.TryGetValue(k, out int cg) ? cg : 0)))
+                return false;
+            if (!_chunks.TryGetValue(k, out var record)) return false;
+            var (bytes, bricks) = ValidateAndDecodeChunkGi(cx, cz, FindChunkMeta(cx, cz), giBin);
+            record.gi = bytes;
+            PublishChunkGiBricks(cx, cz, bricks);
+            return true;
+        }
+
+        private void ReplayResidentChunkGi()
+        {
+            var gi = VoxelGi;
+            if (gi == null) return;
+            var items = new List<(int cx, int cz, byte[] gi)>();
+            foreach (var kv in _chunks)
+                if (kv.Value.gi != null && kv.Value.gi.Length > 0)
+                    items.Add((kv.Value.cx, kv.Value.cz, kv.Value.gi));
+            items.Sort((a, b) => a.cx != b.cx ? a.cx.CompareTo(b.cx) : a.cz.CompareTo(b.cz));
+            for (int i = 0; i < items.Count; i++)
+            {
+                var item = items[i];
+                var bricks = Ashfox.Sdk.VoxelGi.AshfoxVoxelGi.DecodePayload(item.gi, item.cx, item.cz);
+                PublishChunkGiBricks(item.cx, item.cz, bricks);
+            }
+        }
+
+        public void RegisterVoxelGi(Ashfox.Sdk.VoxelGi.AshfoxVoxelGi producer)
+        {
+            if (_disposed) return;
+            _giWorldGen++;
+            _giChunkBricks.Clear();
+            if (!ReferenceEquals(_voxelGi, producer))
+            {
+                ReleaseOwnedVoxelGi();
+                _voxelGi = producer;
+                _ownsVoxelGi = false;
+            }
+            if (_voxelGi != null && _tierName != "mobile")
+            {
+                _voxelGi.SetTier(_tierName);
+                ReplayResidentChunkGi();
+            }
+            else ClearVoxelGiGlobalsIfOwner();
+        }
+
+        private void SyncVoxelGiForTier(string quality)
+        {
+            if (_disposed) return;
+            string prev = _tierName;
+            _tierName = quality;
+            if (quality == "mobile")
+            {
+                _giWorldGen++;
+                _giChunkBricks.Clear();
+                ReleaseOwnedVoxelGi();
+                ClearVoxelGiGlobalsIfOwner();
+                return;
+            }
+            if (_voxelGi == null)
+            {
+                _giWorldGen++;
+                _giChunkBricks.Clear();
+                _voxelGi = new Ashfox.Sdk.VoxelGi.AshfoxVoxelGi(quality);
+                _ownsVoxelGi = true;
+                ReplayResidentChunkGi();
+                return;
+            }
+            _voxelGi.SetTier(quality);
+            if (prev == "mobile")
+            {
+                _giWorldGen++;
+                _giChunkBricks.Clear();
+                ReplayResidentChunkGi();
+            }
+            else SyncVoxelGiGlobals();
+        }
+
+        private void DisposeVoxelGi()
+        {
+            _giWorldGen++;
+            _giChunkGen.Clear();
+            _giChunkBricks.Clear();
+            ReleaseOwnedVoxelGi();
+            ClearVoxelGiGlobalsIfOwner();
+        }
 
         public void SetQuality(string quality)
         {
             _tier = AshfoxSdkTuning.Quality(quality);
+            SyncVoxelGiForTier(quality);
             foreach (var m in _terrainArrayMatSet) if (m != null) BindSurfaceQuality(m);
             foreach (var m in _bakedSlots.Values) if (m != null) BindSurfaceQuality(m);
             _nextRank = 0;

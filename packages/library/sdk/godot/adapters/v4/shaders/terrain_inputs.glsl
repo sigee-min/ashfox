@@ -34,6 +34,40 @@ uniform vec4 sub_openings[ASHFOX_SUB_MAX_OPENINGS];
 uniform float sub_zone_count = 0.0;
 uniform vec4 sub_zones_xz[ASHFOX_SUB_MAX_ZONES];
 uniform vec4 sub_zones_y[ASHFOX_SUB_MAX_ZONES];
+uniform sampler2D uAshfoxGiPacked : hint_default_black, filter_nearest, repeat_disable;
+uniform vec2 uAshfoxGiAtlasSize = vec2(800.0, 80.0);
+uniform float uAshfoxGiReady = 0.0;
+uniform vec4 uAshfoxGiGrid = vec4(8.0, 1.0, 1.0, 8.0);
+uniform vec4 uAshfoxGiOrigin = vec4(0.0, 0.0, 0.0, 0.0);
+uniform mat4 uAshfoxGiInvWorld;
+uniform vec4 uAshfoxGiBrickKeys[64];
+
+vec4 ashfoxSampleVoxelGi(vec3 world_pos) {
+	int count = int(uAshfoxGiOrigin.w + 0.5);
+	if (uAshfoxGiReady <= 0.5 || count <= 0) { return vec4(0.0); }
+	float core = max(uAshfoxGiGrid.x, 1.0);
+	float halo = max(uAshfoxGiGrid.y, 0.0);
+	float stride = core + halo * 2.0;
+	float scale = max(uAshfoxGiGrid.z, 0.0001);
+	float cols = max(uAshfoxGiGrid.w, 1.0);
+	vec3 local_pos = (uAshfoxGiInvWorld * vec4(world_pos, 1.0)).xyz;
+	vec3 cell_f = (local_pos - uAshfoxGiOrigin.xyz) / scale;
+	vec3 brick_f = floor(cell_f / core);
+	float slot = -1.0;
+	for (int i = 0; i < 64; i++) {
+		if (i >= count) { break; }
+		vec4 entry = uAshfoxGiBrickKeys[i];
+		vec3 d = entry.xyz - brick_f;
+		if (dot(d, d) < 0.25) { slot = entry.w; break; }
+	}
+	if (slot < -0.5) { return vec4(0.0); }
+	vec3 lc = floor(cell_f - brick_f * core) + halo;
+	if (lc.x < 0.0 || lc.x >= stride || lc.y < 0.0 || lc.y >= stride || lc.z < 0.0 || lc.z >= stride) { return vec4(0.0); }
+	float slice_w = stride * stride;
+	vec2 tc = vec2(mod(slot, cols) * slice_w + lc.y * stride + lc.x, floor(slot / cols) * stride + lc.z);
+	if (tc.x < 0.0 || tc.x >= uAshfoxGiAtlasSize.x || tc.y < 0.0 || tc.y >= uAshfoxGiAtlasSize.y) { return vec4(0.0); }
+	return texture(uAshfoxGiPacked, (tc + vec2(0.5)) / max(uAshfoxGiAtlasSize, vec2(1.0)));
+}
 
 varying float v_sky_access;
 varying float v_sky_exposure;
