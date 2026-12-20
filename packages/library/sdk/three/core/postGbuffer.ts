@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { POST_LEGACY_DEFAULTS } from '../../spec/post';
+import { TERRAIN_ATLAS_VERSION } from '../../spec/surface';
 import { WETNESS_TUNING } from '../../spec/wetness';
 import { withRenderState } from './adapter';
 import type { AshfoxEntityWetExposureRef } from './worldWetExposure';
@@ -18,6 +19,7 @@ export interface PostUniformValue {
 
 interface TerrainLayerWetEntry {
   readonly wet?: boolean;
+  readonly triplanar?: boolean;
   readonly porosity?: number;
   readonly puddleAffinity?: number;
   readonly hasBasinPotential?: boolean;
@@ -26,6 +28,31 @@ interface TerrainLayerWetEntry {
 interface TerrainArrayMeta {
   readonly layers?: readonly TerrainLayerWetEntry[];
   readonly hasBasinPotential?: boolean;
+  readonly atlasVersion?: number;
+  readonly cols?: number;
+  readonly rows?: number;
+  readonly tilePx?: number;
+  readonly layerCount?: number;
+  readonly uvScale?: number;
+  readonly scatter?: boolean;
+  readonly rects?: readonly (readonly [number, number, number, number])[];
+}
+
+interface GridAtlasMeta extends TerrainArrayMeta {
+  readonly cols: number;
+  readonly rows: number;
+  readonly tilePx: number;
+  readonly layerCount: number;
+}
+
+interface MaterialUserData {
+  ashfoxPuddleCoverage?: number;
+  ashfoxReflectMask?: number;
+  ashfoxFlora?: { windSway?: boolean; swayAmplitude?: number };
+  ashfoxTerrainArray?: TerrainArrayMeta;
+  __ashfoxNormalTex?: THREE.Texture;
+  pomDepthM?: number;
+  ashfoxEmissive?: { intensity?: number; color?: readonly [number, number, number] };
 }
 
 const DEFAULT_WET_TUNING = new THREE.Vector4(
@@ -38,24 +65,104 @@ const DEFAULT_WET_TUNING = new THREE.Vector4(
 const packByte = (v: number | undefined): number =>
   typeof v === 'number' && Number.isFinite(v) ? Math.round(Math.max(0, Math.min(1, v)) * 255) : 0;
 
-const LAYER_WET_CACHE = new WeakMap<THREE.Material, THREE.DataTexture>();
+const isPositiveFinite = (v: number | undefined): v is number =>
+  typeof v === 'number' && Number.isFinite(v) && v > 0;
 
-const getLayerWetTex = (
-  src: THREE.Material,
+const isGridAtlas = (meta: TerrainArrayMeta | undefined): meta is GridAtlasMeta =>
+  Boolean(
+    meta &&
+    !meta.rects &&
+    isPositiveFinite(meta.cols) &&
+    isPositiveFinite(meta.rows) &&
+    isPositiveFinite(meta.tilePx) &&
+    isPositiveFinite(meta.layerCount),
+  );
+
+/** Layer mode: 0 = none, 1 = ashfoxAtlasLayer, 2 = scatter grid, 3 = uv1.y * 255. */
+const resolveLayerMode = (
+  geometry: THREE.BufferGeometry,
   meta: TerrainArrayMeta | undefined,
-  fallback: THREE.DataTexture,
-): { readonly tex: THREE.DataTexture; readonly active: number } => {
-  const layers = meta?.layers;
-  if (!layers || layers.length === 0) return { tex: fallback, active: 0 };
-  const cached = LAYER_WET_CACHE.get(src);
-  if (cached) return { tex: cached, active: 1 };
+  isWater: boolean,
+): number => {
+  if (isWater || !meta) return 0;
+  if (geometry.getAttribute('ashfoxAtlasLayer')) return 1;
+  if (isGridAtlas(meta) && meta.scatter) return 2;
+  if (isGridAtlas(meta) && geometry.getAttribute('uv1')) return 3;
+  return 0;
+};
+
+const findAtlasEntry = (
+  obj: THREE.Object3D,
+  mapKey: '__ashfoxArrCache' | '__ashfoxArrOwners',
+  prefix: 'terrain_ormh' | 'terrain_normal',
+  meta: GridAtlasMeta | null,
+): THREE.Texture | null => {
+  if (!meta) return null;
+  const key = `${prefix}|${meta.cols}|${meta.layerCount}|${meta.tilePx}|0`;
+  for (let cur: THREE.Object3D | null = obj; cur; cur = cur.parent) {
+    const map = (cur.userData as Record<string, Map<string, THREE.Texture> | undefined>)[mapKey];
+    const tex = map?.get(key);
+    if (tex) return tex;
+  }
+  return null;
+};
+
+const isArrayTex = (tex: THREE.Texture | null | undefined): tex is THREE.DataArrayTexture =>
+  Boolean(tex && (tex as THREE.DataArrayTexture).isDataArrayTexture);
+
+interface ResolvedTerrainSources {
+  readonly gridAtlas: GridAtlasMeta | null;
+  readonly ormhTex: THREE.Texture | null;
+  readonly basinNorm: THREE.Texture | null;
+  readonly arrOrmh: boolean;
+  readonly arrNorm: boolean;
+}
+
+const resolveTerrainSources = (
+  obj: THREE.Mesh,
+  std: THREE.MeshStandardMaterial | undefined,
+  ud: MaterialUserData,
+  isWater: boolean,
+): ResolvedTerrainSources => {
+  const meta = ud.ashfoxTerrainArray;
+  const hasPackedAtlas = Boolean(meta);
+  const gridAtlas = !isWater && isGridAtlas(meta) ? meta : null;
+  const ormhTex = isWater
+    ? null
+    : hasPackedAtlas
+      ? (findAtlasEntry(obj, '__ashfoxArrCache', 'terrain_ormh', gridAtlas) ??
+        std?.roughnessMap ??
+        findAtlasEntry(obj, '__ashfoxArrOwners', 'terrain_ormh', gridAtlas))
+      : (std?.roughnessMap ?? null);
+  const basinNorm =
+    !isWater && hasPackedAtlas
+      ? (findAtlasEntry(obj, '__ashfoxArrCache', 'terrain_normal', gridAtlas) ??
+        std?.normalMap ??
+        ud.__ashfoxNormalTex ??
+        findAtlasEntry(obj, '__ashfoxArrOwners', 'terrain_normal', gridAtlas))
+      : null;
+  return {
+    gridAtlas,
+    ormhTex,
+    basinNorm,
+    arrOrmh: isArrayTex(ormhTex),
+    arrNorm: isArrayTex(basinNorm),
+  };
+};
+
+const buildLayerWetTex = (meta: TerrainArrayMeta): THREE.DataTexture => {
+  const layers = meta.layers!;
   const data = new Uint8Array(256 * 4);
   for (let i = 0; i < Math.min(256, layers.length); i += 1) {
     const entry = layers[i]!;
     const wetBit = entry.wet !== false ? 1 : 0;
-    const hasBasin = meta?.hasBasinPotential === true || entry.hasBasinPotential === true;
+    const hasBasin =
+      meta.hasBasinPotential === true ||
+      meta.atlasVersion === TERRAIN_ATLAS_VERSION ||
+      entry.hasBasinPotential === true;
     const basinBit = hasBasin ? 2 : 0;
-    data[i * 4] = wetBit | basinBit;
+    const triplanarBit = entry.triplanar === true ? 4 : 0;
+    data[i * 4] = wetBit | basinBit | triplanarBit;
     data[i * 4 + 1] = hasBasin ? packByte(entry.porosity) : 0;
     data[i * 4 + 2] = hasBasin ? packByte(entry.puddleAffinity) : 0;
     data[i * 4 + 3] = 255;
@@ -67,8 +174,7 @@ const getLayerWetTex = (
   tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.generateMipmaps = false;
   tex.needsUpdate = true;
-  LAYER_WET_CACHE.set(src, tex);
-  return { tex, active: 1 };
+  return tex;
 };
 
 interface ProxyVariants {
@@ -155,15 +261,61 @@ const resolveWetExposureMode = (obj: THREE.Object3D, geometry: THREE.BufferGeome
   return ud.__ashfoxEntityWetExposureRef ? 3 : 0;
 };
 
+const LAYER_MODE_DEFINE: Record<number, string> = {
+  1: 'ASHFOX_GBUF_ATLAS_LAYER',
+  2: 'ASHFOX_GBUF_SCATTER',
+  3: 'ASHFOX_GBUF_UV1_LAYER',
+};
+
+const buildProxyDefines = (
+  isWater: boolean,
+  wetMode: number,
+  layerMode: number,
+  sources: ResolvedTerrainSources,
+): Record<string, number> => {
+  const defines: Record<string, number> = {};
+  if (isWater) return defines;
+  if (wetMode === 1) defines.ASHFOX_GBUF_SKY_EDGE = 1;
+  if (wetMode === 2) defines.ASHFOX_GBUF_WET_EXP = 1;
+  const layerDefine = LAYER_MODE_DEFINE[layerMode];
+  if (layerDefine) defines[layerDefine] = 1;
+  if (sources.arrOrmh) defines.ASHFOX_GBUF_ARR_ORMH = 1;
+  if (sources.arrNorm) defines.ASHFOX_GBUF_ARR_NORM = 1;
+  return defines;
+};
+
+const syncTerrainAtlasUniforms = (
+  u: Record<string, PostUniformValue>,
+  std: THREE.MeshStandardMaterial | undefined,
+  sources: ResolvedTerrainSources,
+): void => {
+  const { gridAtlas, ormhTex, basinNorm } = sources;
+  const uvScale = gridAtlas
+    ? typeof gridAtlas.uvScale === 'number' && Number.isFinite(gridAtlas.uvScale)
+      ? gridAtlas.uvScale
+      : (std?.map?.repeat.x ?? 1)
+    : 1;
+  (u.uTerrainAtlas!.value as THREE.Vector4).set(
+    gridAtlas ? gridAtlas.cols : 0,
+    gridAtlas ? gridAtlas.rows : 0,
+    gridAtlas ? gridAtlas.tilePx : 0,
+    gridAtlas ? gridAtlas.layerCount : 0,
+  );
+  u.uAtlasUvScale!.value = uvScale;
+  (u.uAtlasFlipY!.value as THREE.Vector2).set(basinNorm?.flipY ? 1 : 0, ormhTex?.flipY ? 1 : 0);
+};
+
 const syncProxyWetness = (
   u: Record<string, PostUniformValue>,
   src: THREE.Material,
-  ud: { ashfoxPuddleCoverage?: number; ashfoxTerrainArray?: TerrainArrayMeta },
+  ud: MaterialUserData,
   std: THREE.MeshStandardMaterial | undefined,
   isWater: boolean,
   wetMode: number,
   surfaceWetness: number,
   puddleCoverage: number,
+  ormhTex: THREE.Texture | null,
+  layerWet: { readonly tex: THREE.DataTexture; readonly active: number },
   fallbackTex: THREE.DataTexture,
 ): void => {
   const hasPackedAtlas = Boolean(ud.ashfoxTerrainArray);
@@ -175,11 +327,10 @@ const syncProxyWetness = (
     ? ud.ashfoxPuddleCoverage!
     : readUniformFloat(src, 'uAshfoxPuddleCoverage', puddleCoverage);
   const wet = readUniformFloat(src, 'uAshfoxSurfaceWetness', surfaceWetness);
-  // Packed terrain uses a 2DArray ORMH texture (indexed by uv1.y), not a direct vUv 2D map.
-  // Keep uncrushed dielectric base roughness so gbufferFrag computes wet/puddle parity cleanly.
+  // Without a bound ORMH atlas, keep uncrushed dielectric base roughness for wet/puddle parity.
   const baseRough = isWater
     ? Math.min(rough, 0.06)
-    : hasPackedAtlas
+    : hasPackedAtlas && !ormhTex
       ? Math.max(rough, 0.82)
       : Math.max(0.04, Math.min(1, rough));
   u.uRoughness!.value = baseRough;
@@ -199,28 +350,17 @@ const syncProxyWetness = (
     'uAshfoxWetRipple',
     WETNESS_TUNING.skyExposureDryCutoff,
   );
-  const layerWet = hasPackedAtlas
-    ? getLayerWetTex(src, ud.ashfoxTerrainArray, fallbackTex)
-    : { tex: fallbackTex, active: 0 };
-  const sample2dOrmh = !hasPackedAtlas && Boolean(std?.roughnessMap);
-  u.uHasPackedOrmh!.value = sample2dOrmh ? 1 : 0;
+  u.uHasPackedOrmh!.value = ormhTex ? 1 : 0;
   u.uHasLayerWetTex!.value = layerWet.active;
   u.uLayerWetTex!.value = layerWet.tex;
-  setTexUniform(
-    u,
-    'uHasRoughnessMap',
-    'uRoughnessMap',
-    sample2dOrmh ? std?.roughnessMap : null,
-    fallbackTex,
-  );
+  setTexUniform(u, 'uHasRoughnessMap', 'uRoughnessMap', ormhTex, fallbackTex);
 };
 
 const syncProxyNormals = (
   u: Record<string, PostUniformValue>,
   src: THREE.Material,
-  std: THREE.MeshStandardMaterial | undefined,
   isWater: boolean,
-  hasPackedAtlas: boolean,
+  basinNorm: THREE.Texture | null,
   waveTime: number,
   prevWaveTime: number,
   resetMotion: boolean,
@@ -238,7 +378,6 @@ const syncProxyNormals = (
   u.uWavePrevTime!.value = resetMotion ? matWaveTime : prevWaveTime;
   u.uRippleTime!.value = matWaveTime * Math.max(0, readUniformFloat(src, 'uFlowSpeed', 1));
   const useRipple = isWater && rippleTex && readUniformFloat(src, 'uHasRippleMap', 0) > 0.5;
-  const basinNorm = !isWater && !hasPackedAtlas && std?.normalMap ? std.normalMap : null;
   u.uHasBasinNormal!.value = basinNorm ? 1 : 0;
   setTexUniform(u, 'uHasNormalMap', 'uNormalMap', useRipple ? rippleTex : basinNorm, fallbackTex);
 };
@@ -286,7 +425,9 @@ const syncProxyEmissive = (
 
 /** Shared G-buffer proxy cache and MRT render pass for AshfoxPostGraph. */
 export class PostGbufferPass {
-  private readonly proxies = new WeakMap<THREE.Material, ProxyVariants>();
+  private readonly proxies = new Map<THREE.Material, ProxyVariants>();
+  private readonly layerWetCache = new Map<THREE.Material, THREE.DataTexture>();
+  private readonly disposeHooks = new Map<THREE.Material, () => void>();
   private readonly prevModelMatrices = new WeakMap<THREE.Object3D, THREE.Matrix4>();
   private readonly swappedMeshes: THREE.Mesh[] = [];
   private readonly savedMats: (THREE.Material | THREE.Material[])[] = [];
@@ -309,26 +450,80 @@ export class PostGbufferPass {
     private readonly prevUnjitteredViewProj: THREE.Matrix4,
   ) {}
 
+  private trackSourceDispose(src: THREE.Material): void {
+    if (this.disposeHooks.has(src)) return;
+    const onDispose = () => {
+      src.removeEventListener('dispose', onDispose);
+      this.disposeHooks.delete(src);
+      this.disposeSourceOwned(src);
+    };
+    this.disposeHooks.set(src, onDispose);
+    src.addEventListener('dispose', onDispose);
+  }
+
+  private disposeSourceOwned(src: THREE.Material): void {
+    const wetTex = this.layerWetCache.get(src);
+    if (wetTex) {
+      wetTex.dispose();
+      this.layerWetCache.delete(src);
+    }
+    const variants = this.proxies.get(src);
+    if (variants?.byKey) {
+      for (const mat of variants.byKey.values()) mat.dispose();
+      variants.byKey.clear();
+    }
+    this.proxies.delete(src);
+  }
+
+  private getLayerWetTex(
+    src: THREE.Material,
+    meta: TerrainArrayMeta | undefined,
+  ): { readonly tex: THREE.DataTexture; readonly active: number } {
+    if (!meta?.layers || meta.layers.length === 0) return { tex: this.fallbackTex, active: 0 };
+    const cached = this.layerWetCache.get(src);
+    if (cached) return { tex: cached, active: 1 };
+    const tex = buildLayerWetTex(meta);
+    this.layerWetCache.set(src, tex);
+    this.trackSourceDispose(src);
+    return { tex, active: 1 };
+  }
+
+  dispose(): void {
+    for (const [src, onDispose] of this.disposeHooks) {
+      src.removeEventListener('dispose', onDispose);
+    }
+    this.disposeHooks.clear();
+    for (const tex of this.layerWetCache.values()) tex.dispose();
+    this.layerWetCache.clear();
+    for (const variants of this.proxies.values()) {
+      if (!variants.byKey) continue;
+      for (const mat of variants.byKey.values()) mat.dispose();
+      variants.byKey.clear();
+    }
+    this.proxies.clear();
+    this.excludedMaterial.dispose();
+  }
+
   private getOrCreateProxy(
     source: THREE.Material,
     isWater: boolean,
     lampColor: boolean,
     wetMode: number,
-    hasAtlasLayer: boolean,
+    layerMode: number,
+    sources: ResolvedTerrainSources,
   ): THREE.ShaderMaterial {
     let variants = this.proxies.get(source);
     if (!variants) {
       variants = {};
       this.proxies.set(source, variants);
+      this.trackSourceDispose(source);
     }
-    const key = isWater ? 'w' : `${lampColor ? 1 : 0}|${wetMode}|${hasAtlasLayer ? 1 : 0}`;
+    const arrBits = (sources.arrOrmh ? 1 : 0) | (sources.arrNorm ? 2 : 0);
+    const key = isWater ? 'w' : `${lampColor ? 1 : 0}|${wetMode}|${layerMode}|${arrBits}`;
     variants.byKey ??= new Map();
     const existing = variants.byKey.get(key);
     if (existing) return existing;
-    const defines: Record<string, number> = {};
-    if (!isWater && wetMode === 1) defines.ASHFOX_GBUF_SKY_EDGE = 1;
-    if (!isWater && wetMode === 2) defines.ASHFOX_GBUF_WET_EXP = 1;
-    if (!isWater && hasAtlasLayer) defines.ASHFOX_GBUF_ATLAS_LAYER = 1;
+    const defines = buildProxyDefines(isWater, wetMode, layerMode, sources);
     const mat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
       vertexShader: this.vertShader,
@@ -355,13 +550,16 @@ export class PostGbufferPass {
         uHasBasinNormal: { value: 0 },
         uHasLayerWetTex: { value: 0 },
         uLayerWetTex: { value: this.fallbackTex },
+        uTerrainAtlas: { value: new THREE.Vector4(0, 0, 0, 0) },
+        uAtlasUvScale: { value: 1 },
+        uAtlasFlipY: { value: new THREE.Vector2(0, 0) },
         uAlphaTest: { value: 0 },
         uHasMap: { value: 0 },
         uMap: { value: this.fallbackTex },
         uHasRoughnessMap: { value: 0 },
-        uRoughnessMap: { value: this.fallbackTex },
+        uRoughnessMap: { value: sources.arrOrmh ? sources.ormhTex! : this.fallbackTex },
         uHasNormalMap: { value: 0 },
-        uNormalMap: { value: this.fallbackTex },
+        uNormalMap: { value: sources.arrNorm ? sources.basinNorm! : this.fallbackTex },
         uRippleParams: { value: new THREE.Vector3(0, 0, 0) },
         uRippleTime: { value: 0 },
         uHasEmissiveMap: { value: 0 },
@@ -402,6 +600,7 @@ export class PostGbufferPass {
   private syncProxy(
     proxy: THREE.ShaderMaterial,
     src: THREE.Material,
+    sources: ResolvedTerrainSources,
     isWater: boolean,
     lampColor: boolean,
     wetMode: number,
@@ -415,14 +614,15 @@ export class PostGbufferPass {
   ): void {
     const u = proxy.uniforms as Record<string, PostUniformValue>;
     const std = src instanceof THREE.MeshStandardMaterial ? src : undefined;
-    const ud = src.userData as {
-      ashfoxPuddleCoverage?: number;
-      ashfoxReflectMask?: number;
-      ashfoxFlora?: { windSway?: boolean; swayAmplitude?: number };
-      ashfoxTerrainArray?: TerrainArrayMeta;
-      pomDepthM?: number;
-      ashfoxEmissive?: { intensity?: number; color?: readonly [number, number, number] };
-    };
+    const ud = src.userData as MaterialUserData;
+    const meta = ud.ashfoxTerrainArray;
+    const hasPackedAtlas = Boolean(meta);
+    const { ormhTex, basinNorm } = sources;
+    const layerWet =
+      !isWater && hasPackedAtlas
+        ? this.getLayerWetTex(src, meta)
+        : { tex: this.fallbackTex, active: 0 };
+    syncTerrainAtlasUniforms(u, std, sources);
     const isTransparent = isWater || Boolean(src.transparent && (std ? std.opacity < 0.99 : true));
     const reflectMask =
       typeof ud.ashfoxReflectMask === 'number' ? ud.ashfoxReflectMask : isWater ? 1 : 0;
@@ -435,6 +635,8 @@ export class PostGbufferPass {
       wetMode,
       surfaceWetness,
       puddleCoverage,
+      ormhTex,
+      layerWet,
       this.fallbackTex,
     );
     // Water is not a puddle and carries uStaticAo = 0 as an exact RGBA8 sentinel so composite SSR
@@ -455,9 +657,8 @@ export class PostGbufferPass {
     syncProxyNormals(
       u,
       src,
-      std,
       isWater,
-      Boolean(ud.ashfoxTerrainArray),
+      basinNorm,
       waveTime,
       prevWaveTime,
       resetMotion,
@@ -511,11 +712,15 @@ export class PostGbufferPass {
     const isWater = isWaterMaterial(srcMat, isWaterSurface);
     const lampColor = !isWater && usesLampVertexColor(srcMat, geometry);
     const wetMode = isWater ? 0 : resolveWetExposureMode(obj, geometry);
-    const hasAtlasLayer = !isWater && Boolean(geometry.getAttribute('ashfoxAtlasLayer'));
-    const proxy = this.getOrCreateProxy(srcMat, isWater, lampColor, wetMode, hasAtlasLayer);
+    const std = srcMat instanceof THREE.MeshStandardMaterial ? srcMat : undefined;
+    const ud = srcMat.userData as MaterialUserData;
+    const sources = resolveTerrainSources(obj, std, ud, isWater);
+    const layerMode = resolveLayerMode(geometry, ud.ashfoxTerrainArray, isWater);
+    const proxy = this.getOrCreateProxy(srcMat, isWater, lampColor, wetMode, layerMode, sources);
     this.syncProxy(
       proxy,
       srcMat,
+      sources,
       isWater,
       lampColor,
       wetMode,

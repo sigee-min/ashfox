@@ -425,6 +425,8 @@ uniform float uWaveTime;
 uniform float uWavePrevTime;
 uniform float uIsWater;
 uniform float uEntityWetExposure;
+uniform float uAtlasUvScale;
+uniform vec4 uTerrainAtlas;
 
 #ifdef ASHFOX_GBUF_SKY_EDGE
 attribute vec4 _sky_edge;
@@ -435,12 +437,16 @@ attribute float aAshfoxWetExposure;
 #ifdef ASHFOX_GBUF_ATLAS_LAYER
 attribute float ashfoxAtlasLayer;
 #endif
+#ifdef ASHFOX_GBUF_UV1_LAYER
+attribute vec2 uv1;
+#endif
 
 out vec3 vViewPos;
 out vec3 vViewNormal;
 out vec3 vWorldPos;
 out vec3 vWorldNormal;
 out vec2 vUv;
+out vec2 vTileUv;
 out vec3 vLampColor;
 out float vWorldUp;
 out float vSkyExposure;
@@ -507,8 +513,18 @@ void main() {
   #endif
   #ifdef ASHFOX_GBUF_ATLAS_LAYER
     vAtlasLayer = ashfoxAtlasLayer;
+    vTileUv = uv;
+  #elif defined(ASHFOX_GBUF_SCATTER)
+    vec2 gbufGrid = max(uTerrainAtlas.xy, vec2(1.0));
+    vec2 gbufCell = floor(uv * gbufGrid);
+    vAtlasLayer = dot(gbufCell, vec2(1.0, gbufGrid.x));
+    vTileUv = uv * gbufGrid - gbufCell;
+  #elif defined(ASHFOX_GBUF_UV1_LAYER)
+    vAtlasLayer = floor(uv1.y * 255.0 + 0.5);
+    vTileUv = uv * uAtlasUvScale;
   #else
-    vAtlasLayer = -1.0;
+    vAtlasLayer = uTerrainAtlas.x > 0.5 ? 0.0 : -1.0;
+    vTileUv = uv * uAtlasUvScale;
   #endif
   vCurrClip = uCurrUnjitteredViewProj * motionWorldPos;
   vPrevClip = uPrevViewProj * prevWorldPos;
@@ -531,13 +547,23 @@ uniform float uHasPackedOrmh;
 uniform float uHasBasinNormal;
 uniform float uHasLayerWetTex;
 uniform sampler2D uLayerWetTex;
+uniform vec4 uTerrainAtlas;
+uniform vec2 uAtlasFlipY;
 uniform float uAlphaTest;
 uniform float uHasMap;
 uniform sampler2D uMap;
 uniform float uHasRoughnessMap;
+#ifdef ASHFOX_GBUF_ARR_ORMH
+uniform highp sampler2DArray uRoughnessMap;
+#else
 uniform sampler2D uRoughnessMap;
+#endif
 uniform float uHasNormalMap;
+#ifdef ASHFOX_GBUF_ARR_NORM
+uniform highp sampler2DArray uNormalMap;
+#else
 uniform sampler2D uNormalMap;
+#endif
 uniform vec3 uRippleParams;
 uniform float uRippleTime;
 uniform float uHasEmissiveMap;
@@ -555,6 +581,7 @@ in vec3 vViewNormal;
 in vec3 vWorldPos;
 in vec3 vWorldNormal;
 in vec2 vUv;
+in vec2 vTileUv;
 in vec3 vLampColor;
 in float vWorldUp;
 in float vSkyExposure;
@@ -584,11 +611,38 @@ float gbufNoise(vec2 p) {
   );
 }
 
+#if !defined(ASHFOX_GBUF_ARR_NORM) || !defined(ASHFOX_GBUF_ARR_ORMH)
+vec4 gbufSampleAtlas2d(vec2 localUv, vec2 dx, vec2 dy, float layerIdx, sampler2D tex, vec4 atlasMeta, float flipY) {
+  float cols = max(atlasMeta.x, 1.0);
+  float layer = clamp(floor(layerIdx + 0.5), 0.0, max(atlasMeta.w - 1.0, 0.0));
+  float col = mod(layer, cols);
+  float row = floor(layer / cols);
+  vec2 texSize = max(vec2(textureSize(tex, 0)), vec2(1.0));
+  float tilePx = max(atlasMeta.z, 1.0);
+  vec2 scale = vec2(tilePx) / texSize;
+  float mipFoot = max(1.0, max(length(dx), length(dy)) * tilePx);
+  vec2 inset = clamp(vec2(0.5 * mipFoot) / tilePx, vec2(0.0), vec2(0.45));
+  if (tilePx <= 1.0) inset = vec2(0.5);
+  vec2 safeLocal = clamp(fract(localUv), inset, vec2(1.0) - inset);
+  vec2 uv = (vec2(col, row) * tilePx + safeLocal * tilePx) / texSize;
+  vec2 gdx = dx * scale;
+  vec2 gdy = dy * scale;
+  if (flipY > 0.5) {
+    uv.y = 1.0 - uv.y;
+    gdx.y = -gdx.y;
+    gdy.y = -gdy.y;
+  }
+  return textureGrad(tex, uv, gdx, gdy);
+}
+#endif
+
 vec3 gbufSampleRipple(vec2 uv, float gain) {
+  #ifndef ASHFOX_GBUF_ARR_NORM
   if (uHasNormalMap > 0.5) {
     vec3 m = texture(uNormalMap, uv).xyz * 2.0 - 1.0;
     return normalize(vec3(m.x * gain, 1.0, m.y * gain));
   }
+  #endif
   float hL = gbufNoise(uv * 8.0 + vec2(-0.08, 0.0));
   float hR = gbufNoise(uv * 8.0 + vec2(0.08, 0.0));
   float hD = gbufNoise(uv * 8.0 + vec2(0.0, -0.08));
@@ -626,11 +680,72 @@ void main() {
   if (!gl_FrontFacing) n = -n;
   float depthM = max(-vViewPos.z, 0.001);
 
+  bool layerWet = true;
+  float hasBasin = 0.0;
+  float basinPot = 0.0;
+  float lpPorosity = 0.0;
+  float surfAffinity = 0.0;
+  vec2 tileUv = vTileUv;
+  vec2 rawTileDx = dFdx(vTileUv);
+  vec2 rawTileDy = dFdy(vTileUv);
+  vec3 wpDx = dFdx(vWorldPos);
+  vec3 wpDy = dFdy(vWorldPos);
+  vec2 tileDx = rawTileDx;
+  vec2 tileDy = rawTileDy;
+  if (uHasLayerWetTex > 0.5 && vAtlasLayer >= -0.25) {
+    int lIdx = clamp(int(floor(vAtlasLayer + 0.5)), 0, 255);
+    vec4 lp = texelFetch(uLayerWetTex, ivec2(lIdx, 0), 0);
+    int lFlags = int(floor(lp.r * 255.0 + 0.5));
+    layerWet = (lFlags & 1) != 0;
+    if ((lFlags & 4) != 0 && uTerrainAtlas.x > 0.5) {
+      vec3 surfN = normalize(vWorldNormal);
+      vec3 absN = abs(surfN);
+      vec3 vT;
+      vec3 vB;
+      if (absN.y >= absN.x && absN.y >= absN.z) {
+        vT = vec3(1.0, 0.0, 0.0);
+        vB = vec3(0.0, 0.0, 1.0);
+      } else if (absN.x >= absN.z) {
+        vT = vec3(0.0, 0.0, surfN.x >= 0.0 ? -1.0 : 1.0);
+        vB = vec3(0.0, -1.0, 0.0);
+      } else {
+        vT = vec3(surfN.z >= 0.0 ? 1.0 : -1.0, 0.0, 0.0);
+        vB = vec3(0.0, -1.0, 0.0);
+      }
+      tileUv = vec2(dot(vWorldPos, vT), dot(vWorldPos, vB));
+      tileDx = vec2(dot(wpDx, vT), dot(wpDx, vB));
+      tileDy = vec2(dot(wpDy, vT), dot(wpDy, vB));
+    }
+    if ((lFlags & 2) != 0) {
+      hasBasin = 1.0;
+      lpPorosity = lp.g;
+      surfAffinity = lp.b;
+      if (uHasBasinNormal > 0.5) {
+        #ifdef ASHFOX_GBUF_ARR_NORM
+          float arrLayer = clamp(floor(vAtlasLayer + 0.5), 0.0, float(textureSize(uNormalMap, 0).z - 1));
+          float rawBasin = textureGrad(uNormalMap, vec3(tileUv, arrLayer), tileDx, tileDy).a;
+        #else
+          float rawBasin = uTerrainAtlas.x > 0.5
+            ? gbufSampleAtlas2d(tileUv, tileDx, tileDy, vAtlasLayer, uNormalMap, uTerrainAtlas, uAtlasFlipY.x).a
+            : texture(uNormalMap, vUv).a;
+        #endif
+        basinPot = clamp(rawBasin, 0.0, 1.0);
+      }
+    }
+  }
+
   float rough = uRoughness;
   float ao = uStaticAo;
   float surfHeight = 0.5;
   if (uHasRoughnessMap > 0.5) {
-    vec4 orm = texture(uRoughnessMap, vUv);
+    #ifdef ASHFOX_GBUF_ARR_ORMH
+      float arrOrmhLayer = clamp(floor(vAtlasLayer + 0.5), 0.0, float(textureSize(uRoughnessMap, 0).z - 1));
+      vec4 orm = textureGrad(uRoughnessMap, vec3(tileUv, arrOrmhLayer), tileDx, tileDy);
+    #else
+      vec4 orm = uTerrainAtlas.x > 0.5
+        ? gbufSampleAtlas2d(tileUv, tileDx, tileDy, vAtlasLayer, uRoughnessMap, uTerrainAtlas, uAtlasFlipY.y)
+        : texture(uRoughnessMap, vUv);
+    #endif
     rough *= orm.g;
     if (uHasPackedOrmh > 0.5) {
       surfHeight = orm.a;
@@ -649,28 +764,14 @@ void main() {
     puddle = 0.0;
     reflectMask = 1.0;
   } else {
-    float upFacing = clamp(vWorldUp, -1.0, 1.0);
+    float upFacing = clamp(normalize(vWorldNormal).y, -1.0, 1.0);
     float skyExp = uWetExposureMode > 0.5 ? clamp(vSkyExposure, 0.0, 1.0) : 1.0;
     float rainWet = (uSurfaceWetness <= 0.0 || skyExp <= uWetDryCutoff)
       ? 0.0
       : clamp(uSurfaceWetness, 0.0, 1.0) * smoothstep(uWetDryCutoff, 1.0, skyExp);
-    bool layerWet = true;
-    float hasBasin = 0.0;
-    float basinPot = 0.0;
-    float porosity = (1.0 - clamp(uMetalness, 0.0, 1.0)) * clamp(rough, 0.15, 1.0);
-    float surfAffinity = 0.0;
-    if (uHasLayerWetTex > 0.5 && vAtlasLayer >= -0.25) {
-      int lIdx = clamp(int(floor(vAtlasLayer + 0.5)), 0, 255);
-      vec4 lp = texelFetch(uLayerWetTex, ivec2(lIdx, 0), 0);
-      int lFlags = int(floor(lp.r * 255.0 + 0.5));
-      layerWet = (lFlags & 1) != 0;
-      if ((lFlags & 2) != 0) {
-        hasBasin = 1.0;
-        basinPot = uHasBasinNormal > 0.5 ? clamp(texture(uNormalMap, vUv).a, 0.0, 1.0) : 0.0;
-        porosity = lp.g;
-        surfAffinity = lp.b;
-      }
-    }
+    float porosity = hasBasin > 0.5
+      ? lpPorosity
+      : (1.0 - clamp(uMetalness, 0.0, 1.0)) * clamp(rough, 0.15, 1.0);
     if (layerWet && (rainWet > 0.001 || uHasMaterialPuddle > 0.5)) {
       float rainAbsorb = rainWet * mix(0.48, 1.0, max(upFacing, 0.0));
       float poolMask = 0.0;
@@ -685,15 +786,18 @@ void main() {
             0.38 * gbufNoise(vWorldPos.xz * 0.87)
         );
         if (hasBasin > 0.5) {
+          // Match ashfoxPooledPuddleCoverage (terrainPom.core.glsl) slope gate across all fill terms.
           float up = smoothstep(0.82, 0.97, upFacing);
           float drain = 1.0 - 0.35 * clamp(porosity, 0.0, 1.0);
           float drive = rainWet * uPuddleCoverage * surfAffinity * drain;
           float thr = 1.0 - drive;
           float rawPool = (basinPot > 0.001 && surfAffinity > 0.001)
-            ? up * rainWet * smoothstep(thr - 0.12, thr + 0.12, basinPot)
+            ? rainWet * smoothstep(thr - 0.12, thr + 0.12, basinPot)
             : 0.0;
           float fill = clamp(
-            max(rawPool * 1.35, basinPot * rainWet * uPuddleCoverage * 0.9) * mix(0.45, 1.0, macroPool),
+            up *
+              max(rawPool * 1.35, basinPot * rainWet * uPuddleCoverage * 0.9) *
+              mix(0.45, 1.0, macroPool),
             0.0,
             1.0
           );
