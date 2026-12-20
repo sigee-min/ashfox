@@ -266,7 +266,7 @@ void main() {
   float rowIdx = floor(tc.y / uBrickStride);
   float slot = rowIdx * uAtlasCols + colIdx;
   vec4 slotMeta = texelFetch(uSlotMapTex, ivec2(int(slot), 0), 0);
-  if (slotMeta.a < 0.5) {
+  if (slotMeta.a < 0.25) {
     outColor = vec4(0.0);
     return;
   }
@@ -286,6 +286,11 @@ void main() {
   if (geom.a >= 0.99) {
     // Solid cells write zero pass so trilinear halo sampling never bleeds across walls.
     outColor = vec4(0.0);
+    return;
+  }
+  if (slotMeta.a < 0.75) {
+    // Static bounce already baked: keep opacity-aware pass-through alpha, mask GI RGB to zero.
+    outColor = vec4(0.0, 0.0, 0.0, pass);
     return;
   }
   vec3 direct = clampFiniteRad(selfRad.rgb);

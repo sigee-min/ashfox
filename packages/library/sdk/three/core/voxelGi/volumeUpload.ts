@@ -356,7 +356,8 @@ export class VoxelGiVolumeResidency {
     this.slotMapData[off] = brick.cx;
     this.slotMapData[off + 1] = brick.cy;
     this.slotMapData[off + 2] = brick.cz;
-    this.slotMapData[off + 3] = 1;
+    // 0 = empty, 0.5 = active with static bounce already baked (mask packed GI RGB), 1 = active GI.
+    this.slotMapData[off + 3] = brick.staticBounceExcluded === false ? 0.5 : 1;
     this.slotMapTex.needsUpdate = true;
 
     if (!this.hasWindowOrigin || !this.fitsWindow(brick.cx, brick.cy, brick.cz)) {
