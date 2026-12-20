@@ -513,7 +513,10 @@ const runSkyWebgl = async (): Promise<void> => {
     assert.equal(px[3], 255, `sky mode ${mode} opaque`);
     assert.ok(px[0]! + px[1]! + px[2]! > 30, `sky mode ${mode} non-black`);
   }
-  assert.ok(r.darkEv > 1.5 && r.brightEv < r.darkEv, 'UI excluded & adapts down on bright');
+  assert.ok(
+    r.darkEv > 0 && r.darkEv <= 0.65 && r.brightEv < 0 && r.brightEv < r.darkEv,
+    `UI excluded & bounded anchored adaptation: dark=${r.darkEv} bright=${r.brightEv}`,
+  );
   assert.ok(r.uiPx[0]! > 240 && r.uiPx[1]! > 240 && r.uiPx[2]! > 240, `nested ui ${r.uiPx}`);
   assert.deepEqual(r.projAfter, r.savedProj, 'camera projection restored unjittered');
   assert.ok(r.s1.taaActive && r.s1.jitterFrames === 16 && r.s2.jitterIndex === 1);

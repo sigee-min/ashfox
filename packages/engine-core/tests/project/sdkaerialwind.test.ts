@@ -149,7 +149,11 @@ registerTest(
     }
     const [zNoon, hNoon, mNight, cZero, c3, dryAir, caveAir] = skyRows!;
     assert.ok(zNoon![2]! / zNoon![0]! > hNoon![2]! / hNoon![0]!);
-    assert.ok(lum(mNight!) >= 0.03 && lum(mNight!) <= 0.12);
+    assert.ok(
+      lum(mNight!) > 0.005 &&
+        lum(mNight!) < lum(hNoon!) * 0.15 &&
+        lum(mNight!) < lum(zNoon!) * 0.25,
+    );
     assert.deepEqual([...cZero!], [0, 0, 0, 0]);
     assert.ok(c3![3]! > 0);
     assert.ok(lum(caveAir!) < lum(dryAir!) * 0.2);

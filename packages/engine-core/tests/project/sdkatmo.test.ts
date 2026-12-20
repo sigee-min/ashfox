@@ -347,7 +347,15 @@ world atmo_probe {
             atmo.update(cam, 0.016);
             check('attach+update', expected);
             atmo.setStage(NIGHT, { bake: true });
-            check('setStage(NIGHT)', altExpected);
+            const nightFog = scene.fog as THREE.FogExp2;
+            const nightClear = new THREE.Color();
+            renderer.getClearColor(nightClear);
+            ok(nightFog instanceof THREE.FogExp2 && sameColor(nightFog.color, nightClear), tc.label + ' night fog===clear');
+            ok(
+              nightFog.color.r + nightFog.color.g + nightFog.color.b <
+                altExpected.r + altExpected.g + altExpected.b,
+              tc.label + ' night fog stays deeper than unattenuated haze',
+            );
             atmo.setStage(rawStage, { bake: true });
             check('setStage(raw)', expected);
             atmo.update(cam, 0.016);

@@ -176,7 +176,7 @@ export function createSunVisUniforms(tierSpec: SunVisibilityTierSpec): SunVisibi
     uAshfoxShaftParams: {
       value: new THREE.Vector4(
         SUN_VISIBILITY_SHAFT_EXTINCTION,
-        SUN_VISIBILITY_SHAFT_ANISOTROPY_G,
+        Math.max(SUN_VISIBILITY_SHAFT_ANISOTROPY_G, 0.8),
         SUN_VISIBILITY_SHAFT_MAX_DIST_M,
         SUN_VISIBILITY_DEPTH_REJECT_SIGMA_M,
       ),
@@ -273,7 +273,7 @@ export class SunVisibilityPass {
   private lastCsm: ThreeCsm | null = null;
   private pendingDirtyMask = 0b1111;
   private inShaftPass = false;
-  private shaftIntensity = 0.65;
+  private shaftIntensity = 0.85;
 
   private shaftDepthTarget: THREE.WebGLRenderTarget | null = null;
   private shaftDepthFbo: WebGLFramebuffer | null = null;
