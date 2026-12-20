@@ -16,6 +16,7 @@ import type { Phase2ProducerBundle } from './temporalCamera/frame/contracts';
 import { ContinuationDepthResolver } from './depthSurface';
 import {
   DEBUG_VIEW_INDEX,
+  bindFilmGradeUniforms,
   makePostStats,
   passFlag,
   resolveAutoExposureConfig,
@@ -279,6 +280,7 @@ export class AshfoxPostGraph {
       cu.uUseShafts!.value =
         0;
     cu.uUseAgx!.value = (options?.passes?.agx ?? DEFAULT_POST_PASS_FLAGS.agx) ? 1 : 0;
+    bindFilmGradeUniforms(cu, options?.filmGrade);
     cu.uDebugView!.value = DEBUG_VIEW_INDEX[options?.debugView ?? 'final'];
     this.pipe.drawQuad(this.pipe.mats.composite, null);
   }

@@ -632,8 +632,12 @@ if (ashfoxBevel.z > 0.0) normal = normalize(normal + ASHFOX_BEVEL_STRENGTH * ash
 vec2 ashfoxCoat;
 vec3 ashfoxCoatDirect = vec3(0.0);
 #endif
+uniform float uAshfoxWetRoughnessFloor;
 float ashfoxDirectAo = 1.0;
 float ashfoxSunTransmission = 1.0;
+float ashfoxWetFilmGrain = 0.5;
+float ashfoxWetFilmPorosity = 0.5;
+float ashfoxWetFilmBasin = 0.0;
 
 // Subpixel geometric specular AA (Toksvig/Kaplanyan variance filtering).
 // Keeps close wet stone/wood razor-sharp while preventing distant aliasing sparkle.
@@ -668,7 +672,12 @@ void ashfoxTerrainDirect(const in IncidentLight incident, const in vec3 position
       vec3 h = normalize(lit.direction + v);
       float nv = saturate(dot(n, v));
       float vh = saturate(dot(v, h));
-      float filmRough = max(aaSurface.roughness * 0.36, 0.045);
+      float floorRough = clamp(uAshfoxWetRoughnessFloor, 0.0, 1.0);
+      // Shared wet mineral roughness rule: grain & porosity keep damp masonry textured above floor;
+      // basins/puddles drop toward the resolved floor (safe GGX epsilon 0.02 preserves explicit 0 contrast).
+      float dampOffset = mix(0.02, 0.16, clamp(ashfoxWetFilmGrain * (0.4 + 0.6 * ashfoxWetFilmPorosity), 0.0, 1.0));
+      float filmFloor = mix(floorRough + dampOffset, floorRough, clamp(ashfoxWetFilmBasin, 0.0, 1.0));
+      float filmRough = max(aaSurface.roughness * 0.42, max(filmFloor, 0.02));
       float filmAlpha = pow2(filmRough);
       // Dielectric water film F0 = 0.02 coupled with diffuse energy conservation (no milky wash).
       float f = F_Schlick(0.02, 1.0, vh) * wetFilm;
@@ -697,6 +706,13 @@ void ashfoxTerrainDirect(const in IncidentLight incident, const in vec3 position
 
 // @section arr_physical_frag
 ashfoxDirectAo = uAshfoxHasOrmhArr > 0.5 ? ashfoxOrmh.r : 1.0;
+ashfoxWetFilmGrain = uAshfoxHasOrmhArr > 0.5 ? clamp(ashfoxOrmh.a, 0.0, 1.0) : 0.5;
+ashfoxWetFilmPorosity = (ashfoxSurfaceFlags & 64u) != 0u
+  ? float((ashfoxSurfaceFlags >> 7u) & 255u) / 255.0
+  : (1.0 - metalnessFactor) * clamp(roughnessFactor, 0.15, 1.0);
+ashfoxWetFilmBasin = (ashfoxSurfaceFlags & 64u) != 0u
+  ? clamp(ashfoxNormAlpha, 0.0, 1.0) * (1.0 - smoothstep(0.24, 0.62, ashfoxWetFilmGrain))
+  : 0.0;
 #if ASHFOX_SURFACE_CLEARCOAT
 ashfoxCoat = ashfoxClassOptics.zw;
 #endif

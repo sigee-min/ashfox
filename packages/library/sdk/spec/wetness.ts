@@ -20,6 +20,7 @@ export const WETNESS_TUNING = Object.freeze({
   porosityDarkening: 0.42,
   roughnessDrop: 0.65,
   minWetRoughness: 0.08,
+  wetRoughnessFloor: 0.12,
   normalFlatten: 0.7,
   wetSaturationRain: 0.4,
   puddleThreshold: 0.55,

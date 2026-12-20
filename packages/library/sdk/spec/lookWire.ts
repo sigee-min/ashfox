@@ -1,5 +1,6 @@
 import { checkWireRecord, failWorldWire } from './worldWire.ts';
 import { LOOK_ANCHOR_STAGES, type ResolvedLook } from './look.ts';
+import { POST_FILM_GRADE_LIMITS } from './post.ts';
 import {
   isWireRecord,
   isWireWhole,
@@ -13,6 +14,10 @@ import {
 export const LOOK_GRADE_WIRE = {
   warmRgb: wireRequired('vec3'),
   coolRgb: wireRequired('vec3'),
+  saturation: wireOptional('nonneg'),
+  shadowFade: wireOptional('nonneg'),
+  highlightFade: wireOptional('nonneg'),
+  wetRoughnessFloor: wireOptional('nonneg'),
 } as const satisfies WireTable;
 
 /** Closed key set of `clouds` shared by `ResolvedLook` and world manifest `atmosphere`. */
@@ -119,6 +124,23 @@ export const checkLookRgb8 = (
   }
 };
 
+const checkLookGrade = (
+  grade: Readonly<Record<string, unknown>>,
+  label: string,
+  fail: (message: string) => never = failLookWire,
+): void => {
+  checkLookRgb8(grade.warmRgb, `${label}.warmRgb`, fail);
+  checkLookRgb8(grade.coolRgb, `${label}.coolRgb`, fail);
+  for (const key of ['saturation', 'shadowFade', 'highlightFade', 'wetRoughnessFloor'] as const) {
+    if (grade[key] === undefined) continue;
+    const [lo, hi] = POST_FILM_GRADE_LIMITS[key];
+    const v = Number(grade[key]);
+    if (!Number.isFinite(v) || v < lo || v > hi) {
+      fail(`${label}.${key} must be in [${lo}, ${hi}]`);
+    }
+  }
+};
+
 function assertResolvedLook(value: unknown): asserts value is ResolvedLook {
   const doc = checkLookRecord(value, RESOLVED_LOOK_WIRE, 'look');
   const sky = checkLookRecord(doc.sky, LOOK_SKY_WIRE, 'look.sky');
@@ -147,8 +169,7 @@ function assertResolvedLook(value: unknown): asserts value is ResolvedLook {
     }
   }
   const grade = checkLookRecord(doc.grade, LOOK_GRADE_WIRE, 'look.grade');
-  checkLookRgb8(grade.warmRgb, 'look.grade.warmRgb');
-  checkLookRgb8(grade.coolRgb, 'look.grade.coolRgb');
+  checkLookGrade(grade, 'look.grade');
   checkLookRgb8(doc.blockLightRgb, 'look.blockLightRgb');
 }
 
@@ -189,8 +210,7 @@ export const checkWorldAtmosphere = (atmosphere: unknown): void => {
   const atmo = checkWireRecord(atmosphere, WORLD_ATMOSPHERE_WIRE, 'atmosphere', true);
   readLookHex(atmo.fogColor, 'atmosphere.fogColor', failWorldWire);
   const grade = checkWireRecord(atmo.grade, LOOK_GRADE_WIRE, 'atmosphere.grade', true);
-  checkLookRgb8(grade.warmRgb, 'atmosphere.grade.warmRgb', failWorldWire);
-  checkLookRgb8(grade.coolRgb, 'atmosphere.grade.coolRgb', failWorldWire);
+  checkLookGrade(grade, 'atmosphere.grade', failWorldWire);
   const clouds = checkWireRecord(atmo.clouds, LOOK_CLOUDS_WIRE, 'atmosphere.clouds', true);
   if (Number(clouds.coverage) < 0 || Number(clouds.coverage) > 1) {
     failWorldWire('atmosphere.clouds.coverage must be in [0, 1]');

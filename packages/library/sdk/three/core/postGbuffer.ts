@@ -58,9 +58,17 @@ interface MaterialUserData {
 const DEFAULT_WET_TUNING = new THREE.Vector4(
   WETNESS_TUNING.porosityDarkening,
   WETNESS_TUNING.roughnessDrop,
-  WETNESS_TUNING.minWetRoughness,
+  WETNESS_TUNING.wetRoughnessFloor,
   WETNESS_TUNING.normalFlatten,
 );
+
+const worldWetFloorOf = (obj: THREE.Object3D): number | undefined => {
+  const ref = (obj.userData as { __ashfoxWetRoughnessFloorRef?: { value?: number } } | undefined)
+    ?.__ashfoxWetRoughnessFloorRef;
+  return typeof ref?.value === 'number' && Number.isFinite(ref.value)
+    ? Math.max(0, Math.min(1, ref.value))
+    : undefined;
+};
 
 const packByte = (v: number | undefined): number =>
   typeof v === 'number' && Number.isFinite(v) ? Math.round(Math.max(0, Math.min(1, v)) * 255) : 0;
@@ -199,6 +207,7 @@ const isMaterialEligible = (
 interface GbufferPassParams {
   readonly surfaceWetness: number;
   readonly puddleCoverage: number;
+  wetRoughnessFloor?: number;
   readonly windTime: number;
   readonly waveTime: number;
   readonly prevWindTime: number;
@@ -314,6 +323,7 @@ const syncProxyWetness = (
   wetMode: number,
   surfaceWetness: number,
   puddleCoverage: number,
+  wetRoughnessFloor: number | undefined,
   ormhTex: THREE.Texture | null,
   layerWet: { readonly tex: THREE.DataTexture; readonly active: number },
   fallbackTex: THREE.DataTexture,
@@ -345,6 +355,9 @@ const syncProxyWetness = (
     u.uWetTuning!.value as THREE.Vector4,
     DEFAULT_WET_TUNING,
   );
+  if (wetRoughnessFloor !== undefined && readUniform(src, 'uAshfoxWetTuning') === undefined) {
+    (u.uWetTuning!.value as THREE.Vector4).z = wetRoughnessFloor;
+  }
   u.uWetDryCutoff!.value = readUniformVec4W(
     src,
     'uAshfoxWetRipple',
@@ -606,6 +619,7 @@ export class PostGbufferPass {
     wetMode: number,
     surfaceWetness: number,
     puddleCoverage: number,
+    wetRoughnessFloor: number | undefined,
     windTime: number,
     waveTime: number,
     prevWindTime: number,
@@ -635,6 +649,7 @@ export class PostGbufferPass {
       wetMode,
       surfaceWetness,
       puddleCoverage,
+      wetRoughnessFloor,
       ormhTex,
       layerWet,
       this.fallbackTex,
@@ -726,6 +741,7 @@ export class PostGbufferPass {
       wetMode,
       params.surfaceWetness,
       params.puddleCoverage,
+      params.wetRoughnessFloor,
       params.windTime,
       params.waveTime,
       params.prevWindTime,
@@ -820,12 +836,16 @@ export class PostGbufferPass {
       };
       const visit = (obj: THREE.Object3D): void => {
         if (!obj.visible) return;
+        const prevFloor = params.wetRoughnessFloor;
+        const localFloor = worldWetFloorOf(obj);
+        if (localFloor !== undefined) params.wetRoughnessFloor = localFloor;
         if (skipPredicate && skipPredicate(obj)) {
           if (obj instanceof THREE.Mesh) this.suppressObject(obj);
         } else {
           this.prepareObject(obj, params);
         }
         for (let i = 0; i < obj.children.length; i += 1) visit(obj.children[i]!);
+        params.wetRoughnessFloor = prevFloor;
       };
       visit(scene);
 

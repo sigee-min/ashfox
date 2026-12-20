@@ -455,7 +455,7 @@ Building audio
 
 ### `camera_preset`
 
-View settings
+View
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -697,7 +697,7 @@ Species leaf cluster maps
 
 ### `look_preset`
 
-Look settings
+Look
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -735,6 +735,10 @@ Look settings
 | `exposure_ev` | `{"kind":"number","unit":"ratio"}` | false | — | Exposure ev. |
 | `grade_warm` | `{"kind":"color"}` | false | — | Grade warm. |
 | `grade_cool` | `{"kind":"color"}` | false | — | Grade cool. |
+| `grade_saturation` | `{"kind":"number","unit":"ratio","min":0,"max":2}` | true | `1` | Display chroma multiplier in [0, 2]. |
+| `grade_shadow_fade` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0.65` | Low-luminance chroma fade toward charcoal in [0, 1]. |
+| `grade_highlight_fade` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0.55` | Bright-shoulder chroma neutralization in [0, 1]. |
+| `wet_roughness_floor` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0.12` | Minimum wet mineral/stone film roughness in [0, 1]. |
 | `block_light` | `{"kind":"color"}` | false | — | Block light. |
 | `night_emissive_gain` | `{"kind":"number","unit":"ratio","min":0}` | false | — | Night emissive gain. |
 | `anchor_stage` | `{"kind":"enum","values":["dawn","noon","golden_hour","night"]}` | false | — | Anchor stage. |
@@ -1468,7 +1472,7 @@ Wall fixtures
 
 ### `water_preset`
 
-Water settings
+Water
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |

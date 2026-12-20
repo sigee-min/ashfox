@@ -2,6 +2,8 @@ import type { RegisteredSchema } from '@ashfox/internal-contracts';
 import { WATER_FOAM_STYLES } from '../../../../library/sdk/spec/water';
 import { LOOK_ANCHOR_STAGES } from '../../../../library/sdk/spec/look';
 import { CAMERA_FOCUS_MODES } from '../../../../library/sdk/spec/camera';
+import { DEFAULT_POST_FILM_GRADE, POST_FILM_GRADE_LIMITS } from '../../../../library/sdk/spec/post';
+import { WETNESS_TUNING } from '../../../../library/sdk/spec/wetness';
 import { T_COLOR, T_TAG, def, enm, flag, lst, num, opt, req } from '../program/syntax/schemaDsl';
 
 const ratio = num(undefined, undefined, 'ratio');
@@ -13,7 +15,7 @@ export const presetSchemas = {
     id: 'camera_preset',
     kinds: ['module'],
     since: 1,
-    doc: 'View settings',
+    doc: 'View',
     example: `ashfox 1 module sample { export design Example : camera_preset {
     fov = 46;
     focus = auto_center;
@@ -31,7 +33,7 @@ export const presetSchemas = {
     id: 'look_preset',
     kinds: ['module'],
     since: 1,
-    doc: 'Look settings',
+    doc: 'Look',
     example: `ashfox 1 module sample { export design Example : look_preset {
     zenith = #3f78c8;
     horizon = #cfe4f7;
@@ -60,6 +62,10 @@ export const presetSchemas = {
     exposure_ev = 0;
     grade_warm = #ffffff;
     grade_cool = #ffffff;
+    grade_saturation = 1;
+    grade_shadow_fade = 0.65;
+    grade_highlight_fade = 0.55;
+    wet_roughness_floor = 0.12;
     block_light = #ffc27a;
     night_emissive_gain = 0.8;
     anchor_stage = noon;
@@ -103,6 +109,26 @@ export const presetSchemas = {
       exposure_ev: rf('Exposure ev.'),
       grade_warm: req(T_COLOR, 'Grade warm.'),
       grade_cool: req(T_COLOR, 'Grade cool.'),
+      grade_saturation: def(
+        num(...POST_FILM_GRADE_LIMITS.saturation, 'ratio'),
+        DEFAULT_POST_FILM_GRADE.saturation,
+        'Display chroma multiplier in [0, 2].',
+      ),
+      grade_shadow_fade: def(
+        num(...POST_FILM_GRADE_LIMITS.shadowFade, 'ratio'),
+        DEFAULT_POST_FILM_GRADE.shadowFade,
+        'Low-luminance chroma fade toward charcoal in [0, 1].',
+      ),
+      grade_highlight_fade: def(
+        num(...POST_FILM_GRADE_LIMITS.highlightFade, 'ratio'),
+        DEFAULT_POST_FILM_GRADE.highlightFade,
+        'Bright-shoulder chroma neutralization in [0, 1].',
+      ),
+      wet_roughness_floor: def(
+        num(...POST_FILM_GRADE_LIMITS.wetRoughnessFloor, 'ratio'),
+        WETNESS_TUNING.wetRoughnessFloor,
+        'Minimum wet mineral/stone film roughness in [0, 1].',
+      ),
       block_light: req(T_COLOR, 'Block light.'),
       night_emissive_gain: req(num(0, undefined, 'ratio'), 'Night emissive gain.'),
       anchor_stage: req(enm(LOOK_ANCHOR_STAGES), 'Anchor stage.'),
@@ -112,7 +138,7 @@ export const presetSchemas = {
     id: 'water_preset',
     kinds: ['module'],
     since: 1,
-    doc: 'Water settings',
+    doc: 'Water',
     example: `ashfox 1 module sample { export design Example : water_preset {
     extinction_r = 0.46;
     extinction_g = 0.085;

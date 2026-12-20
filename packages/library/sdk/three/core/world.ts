@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { DEFAULT_WETNESS_STATE, WetnessController } from '../../spec/wetness';
+import { DEFAULT_WETNESS_STATE, WETNESS_TUNING, WetnessController } from '../../spec/wetness';
 import { cloneAshfoxScene, type AshfoxTemplate, type AshfoxTemplateCache } from './assets';
 import { applyWorldLens, setWorldCamera, readWorldQuality } from './worldIntent';
 import type { ResolvedCamera } from '../../spec/camera';
@@ -151,6 +151,26 @@ const disposeMap = <T extends { dispose(): void }>(map: Map<unknown, T> | undefi
   if (!map) return;
   for (const v of map.values()) v.dispose();
   map.clear();
+};
+
+const syncWorldWetFloor = (
+  root: THREE.Object3D,
+  atmosphere: AshfoxWorldAtmosphere | undefined,
+  wetness: WetnessController,
+) => {
+  const ud = root.userData as {
+    __ashfoxWetRoughnessFloorRef?: { value: number };
+    worldMeta?: { atmosphere?: { grade?: { wetRoughnessFloor?: number } } };
+  };
+  const raw = ud.worldMeta?.atmosphere?.grade?.wetRoughnessFloor;
+  const floor =
+    typeof raw === 'number' && Number.isFinite(raw)
+      ? Math.min(1, Math.max(0, raw))
+      : WETNESS_TUNING.wetRoughnessFloor;
+  (ud.__ashfoxWetRoughnessFloorRef ??= { value: floor }).value = floor;
+  const wetU = atmosphere?.getWetnessUniforms();
+  if (wetU) wetU.uAshfoxWetTuning.value.z = floor;
+  return wetness.getState();
 };
 
 function createWorldHandle(
@@ -331,7 +351,7 @@ function createWorldHandle(
   let disposed = false;
   let stillLodHeld = false;
   const syncWaterAtmo = (wetOnly = false): void => {
-    const wet = wetness.getState();
+    const wet = syncWorldWetFloor(root, atmosphere, wetness);
     water.syncWetness(wet.rainIntensity, wet.surfaceWetness, wetness.getRippleTime());
     if (wetOnly || !atmosphere) return;
     floraSunDirUniform.value.copy(atmosphere.getSunDirection());

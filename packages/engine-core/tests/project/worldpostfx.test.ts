@@ -588,6 +588,25 @@ export async function run() {
   const bWatM = new THREE.Mesh(new THREE.PlaneGeometry(4, 4).rotateX(-Math.PI / 2), bWatMat); bWatM.userData.ashfoxRole = 'water';
   const bWat = bReadMat(bWatM, 0.9, 0.9)[0]!;
   const bOrd = bReadMat(new THREE.Mesh(new THREE.PlaneGeometry(4, 4).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ roughness: 0.9, normalMap: bNorm })), 0.9, 0)[0]!;
+  // N3: film grade luminance chroma, two-world isolation, wet floor via shared bPass/bRt.
+  const fmSc = new THREE.Scene(), fmGeo = new THREE.PlaneGeometry(1, 4), fmCam = new THREE.OrthographicCamera(-2, 2, 1, -1, 0.1, 10); fmCam.position.z = 5;
+  const fmMats = [[0, 0, 0], [0.05, 0.022, 0.006], [0.45, 0.2, 0.05], [4.5, 2, 0.5]].map((c, i) => {
+    const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(c[0]!, c[1]!, c[2]!), toneMapped: false }), mesh = new THREE.Mesh(fmGeo, m);
+    mesh.position.x = i - 1.5; fmSc.add(mesh); return m;
+  });
+  const fmRead = (g: AshfoxPostGraph, filmGrade?: Record<string, unknown>) => {
+    renderer.setSize(32, 8);
+    g.render(fmSc, fmCam, { cameraCut: true, taa: false, passes: { gtao: false, ssr: false, bloom: false, agx: true }, ...(filmGrade ? { filmGrade } : {}) });
+    return [4, 12, 20, 28].map((x) => mRead(x, 4));
+  };
+  const gA = new AshfoxPostGraph(renderer, 'high'), gB = new AshfoxPostGraph(renderer, 'high');
+  const filmRes = Object.fromEntries(([['def', graph], ['sat0', graph, { saturation: 0 }], ['noSh', graph, { shadowFade: 0 }], ['noHi', graph, { highlightFade: 0 }], ['isoA', gA, { saturation: 0 }], ['isoB', gB, { saturation: 1.5 }], ['isoA2', gA, { saturation: 0 }]] as const).map(([k, g, fg]) => [k, fmRead(g, fg)]));
+  gA.dispose(); gB.dispose(); fmMats.forEach((m) => m.dispose()); fmGeo.dispose(); renderer.setSize(32, 24);
+  const wetFloors = [0, 0.12, 0.35].map((floor) => {
+    const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, normalMap: bNorm, roughnessMap: bOrm, userData: { ashfoxTerrainArray: bMeta } }), mesh = new THREE.Mesh(bGeo(0, 1), m);
+    (m as unknown as { uniforms: Record<string, { value: unknown }> }).uniforms = { uAshfoxWetTuning: { value: new THREE.Vector4(0.42, 0.65, floor, 0.7) } };
+    const out = bReadMat(mesh, 0.9, 0.9); mesh.geometry.dispose(); m.dispose(); return [out[0]![0]!, out[1]![0]!];
+  });
   const bTexBeforeDisp = renderer.info.memory.textures;
   bPass.dispose();
   const bTexAfterDisp = renderer.info.memory.textures;
@@ -603,7 +622,7 @@ export async function run() {
     dsBindCalls,
     dsUnbindCalls,
   ];
-  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, cont, cThrow, cReuse, giRes, giCapRes, giMaskRes, vgRes, rsRes: { rsErr, rsRet, rsInner: [...rsInner.slice(0, 6), rsInner[6] === null], rsOut: [rsOut[0] === vgCube, ...rsOut.slice(1)] }, gbRes, velRes, lRes, aeBnd, aeLive, aeMan, wgRough, aoRes, hbRes, basinRes };
+  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, cont, cThrow, cReuse, giRes, giCapRes, giMaskRes, vgRes, rsRes: { rsErr, rsRet, rsInner: [...rsInner.slice(0, 6), rsInner[6] === null], rsOut: [rsOut[0] === vgCube, ...rsOut.slice(1)] }, gbRes, velRes, lRes, aeBnd, aeLive, aeMan, wgRough, aoRes, hbRes, basinRes, filmRes, wetFloors };
 }
 `;
 
@@ -696,6 +715,8 @@ const runSkyWebgl = async (): Promise<void> => {
       borrowedDisp: number;
       ownedReleased: number;
     };
+    filmRes: Record<'def' | 'sat0' | 'noSh' | 'noHi' | 'isoA' | 'isoB' | 'isoA2', number[][]>;
+    wetFloors: [number, number][];
   }>(BROWSER_SKY, undefined, path.resolve(__dirname, '../support'));
   assert.equal(r.glErr, 0, 'zero WebGL2 errors during direct sky + post camera optics');
   for (const [mode, px] of Object.entries(r.skyPixels)) {
@@ -1025,6 +1046,20 @@ const runSkyWebgl = async (): Promise<void> => {
   const e1 = sum(b.tmpR);
   assert.ok(e1 < e0 && b.tmpR[src * 4]! > b.tmpB[src * 4]!, `gi bound/color e0=${e0} e1=${e1}`);
   assert.equal(b.tmpR[voxelGiCellIndex(6, 4, 4) * 4], 0, 'opaque wall blocks GI leak');
+  // N3: binned chroma vs luminance, explicit zero, two-world isolation & wet floor spread.
+  const ch = (p: number[]) => Math.max(p[0]!, p[1]!, p[2]!) - Math.min(p[0]!, p[1]!, p[2]!);
+  const { def, sat0, noSh, noHi, isoA, isoB, isoA2 } = r.filmRes;
+  const [w0, w12, w35] = r.wetFloors;
+  assert.deepEqual(def[0]!.slice(0, 3), [0, 0, 0], 'zero black floor preserved');
+  for (const [k, ok] of Object.entries({
+    sat0: ch(sat0[2]!) <= 1,
+    sh: ch(def[1]!) < ch(noSh[1]!),
+    hi: ch(def[3]!) < ch(noHi[3]!),
+    mid: ch(def[2]!) > ch(def[1]!),
+    iso: ch(isoA[2]!) <= 1 && ch(isoB[2]!) > ch(def[2]!) && `${isoA}` === `${isoA2}`,
+    wf: w0![0] < w12![0] && w12![0] < w35![0] && w12![1] > w12![0] + 50,
+  }))
+    assert.ok(ok, `${k}: ${JSON.stringify(k === 'wf' ? r.wetFloors : r.filmRes)}`);
   console.log('worldpostfx: quality specs + direct WebGL2 sky + auto-exposure/TAA verified');
 };
 

@@ -21,6 +21,7 @@ import {
   DEBUG_VIEW_INDEX,
   DEFAULT_ENV_HORIZON,
   DEFAULT_ENV_ZENITH,
+  bindFilmGradeUniforms,
   createPostPassMaterials,
   createQuadGeometry,
   createSolidTex,
@@ -655,6 +656,7 @@ export class PostPipeline {
     cu.uBloomIntensity!.value = spec.bloomIntensity;
     cu.uIndirectShare!.value = options?.indirectShare ?? 0.85;
     cu.uVignetteStrength!.value = options?.transparent ? 0 : 0.18;
+    bindFilmGradeUniforms(cu, options?.filmGrade);
     cu.uUseGtao!.value = useGtao ? 1 : 0;
     cu.uUseSsr!.value = useSsr ? 1 : 0;
     cu.uUseBloom!.value = useBloom ? 1 : 0;

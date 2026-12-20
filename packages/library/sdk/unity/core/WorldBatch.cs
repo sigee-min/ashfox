@@ -221,7 +221,24 @@
     [Serializable] public sealed class AshfoxWorldEncounterSpec { public float cooldown = 30f; public int maxActive = 4; public AshfoxWorldEncounterEntry[] entries = Array.Empty<AshfoxWorldEncounterEntry>(); }
     [Serializable] public sealed class AshfoxWorldZone { public string name = ""; public string kind = ""; public AshfoxWorldZoneBounds bounds = new AshfoxWorldZoneBounds(); public float danger; public AshfoxWorldEncounterSpec encounter; [NonSerialized] public readonly List<Vector3> spawnPoints = new List<Vector3>(); }
     [Serializable] public sealed class AshfoxWorldPlayableBounds { public float[] min = Array.Empty<float>(); public float[] max = Array.Empty<float>(); }
-    [Serializable] public sealed class AshfoxGrade { public float[] coolRgb, warmRgb; }
+    [Serializable] public sealed class AshfoxGrade
+    {
+        public float[] coolRgb, warmRgb;
+        public float saturation, shadowFade, highlightFade, wetRoughnessFloor;
+        [NonSerialized] public bool hasSaturation, hasShadowFade, hasHighlightFade, hasWetRoughnessFloor;
+
+        internal void Bind(Dictionary<string, object> raw)
+        {
+            hasSaturation = raw.TryGetValue("saturation", out var sat);
+            saturation = hasSaturation ? (float)(double)sat : 0f;
+            hasShadowFade = raw.TryGetValue("shadowFade", out var sf);
+            shadowFade = hasShadowFade ? (float)(double)sf : 0f;
+            hasHighlightFade = raw.TryGetValue("highlightFade", out var hf);
+            highlightFade = hasHighlightFade ? (float)(double)hf : 0f;
+            hasWetRoughnessFloor = raw.TryGetValue("wetRoughnessFloor", out var wf);
+            wetRoughnessFloor = hasWetRoughnessFloor ? (float)(double)wf : 0f;
+        }
+    }
     [Serializable] public sealed class AshfoxClouds
     {
         public float coverage, altitude, density, contrast;
@@ -263,6 +280,11 @@
 
         internal void BindWeatherAndClouds(Dictionary<string, object> raw)
         {
+            if (raw.TryGetValue("grade", out var gv) && gv is Dictionary<string, object> gd)
+            {
+                if (grade == null) grade = new AshfoxGrade();
+                grade.Bind(gd);
+            }
             if (raw.TryGetValue("clouds", out var cv) && cv is Dictionary<string, object> cd)
             {
                 if (clouds == null) clouds = new AshfoxClouds();
