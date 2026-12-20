@@ -16,6 +16,12 @@ import {
 import * as post from '../../../../packages/library/sdk/spec/post';
 import { validateTextures } from '../../src/validation/document/textures';
 import { floraCoverage } from '../../../../packages/library/sdk/three/adapters/v185';
+import type {
+  Phase2VoxelGiBrick,
+  Phase2VoxelGiChunkInput,
+  Phase2VoxelGiProducer,
+} from '../../../../packages/library/sdk/three/core/temporalCamera/frame/contracts';
+import { GiResidencyStore } from '../../../../packages/library/sdk/three/core/temporalCamera/frame/giResidency';
 import { patchThreeTerrainArrayShaderSource } from '../../src/exports/worldSdk';
 import {
   emitGlslCore,
@@ -476,6 +482,92 @@ const producerSubsets: [string, string][] = [];
 // 2. Real Chrome WebGL2 execution of shipped terrainPom.core.glsl + Three.js POM & flora binding.
 registerTest(
   (async () => {
+    // 1d. Pending-only GI unload resumes blocked resident work (#3150).
+    {
+      const [store, slots] = [new GiResidencyStore(), new Set<string>()];
+      const [decoded, uploaded] = [[] as string[], [] as string[]];
+      let [defer, stale] = [false, undefined as ((v: Phase2VoxelGiBrick[]) => void) | undefined];
+      const [z, m] = [
+        new Float32Array(0),
+        { cx: 0, cz: 0, boundsMin: [0, 0, 0] as const, boundsMax: [1, 1, 1] as const },
+      ];
+      const sh = {
+        opacity: z,
+        transmittance: z,
+        skyVisibility: z,
+        albedo: z,
+        shR: z,
+        shG: z,
+        shB: z,
+      };
+      const br = (k: string): Phase2VoxelGiBrick => ({ cx: 'ABC'.indexOf(k), cy: 0, cz: 0, ...sh });
+      const ch = (key: string): Phase2VoxelGiChunkInput => ({
+        key,
+        ...m,
+        root: new THREE.Object3D(),
+        meta: m,
+        worldMatrix: new THREE.Matrix4(),
+        readBytes: async () => undefined,
+      });
+      const tex = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+      const gi: Phase2VoxelGiProducer = {
+        atlasWidth: 1,
+        atlasHeight: 1,
+        estimatedBytes: 0,
+        activeBrickCount: () => slots.size,
+        getTextures: () => ({ shR: tex, shG: tex, shB: tex, geomOpacity: tex }),
+        decodeChunk: (i) => {
+          decoded.push(i.key);
+          return defer ? new Promise((r) => (stale = r)) : Promise.resolve([br(i.key)]);
+        },
+        uploadBrick: (b) => {
+          const k = `${b.cx}:${b.cy}:${b.cz}`;
+          if (!slots.has(k) && slots.size >= 1) return -1;
+          slots.add(k);
+          uploaded.push(k);
+          return 0;
+        },
+        evictBrick: (cx, cy, cz) => slots.delete(`${cx}:${cy}:${cz}`),
+        propagate() {},
+        setTier() {},
+        dispose() {},
+      };
+      const [noop, active] = [() => {}, () => gi];
+      const tick = async () => {
+        for (let i = 0; i < 5; i += 1) {
+          await Promise.resolve();
+          store.drainAll(gi);
+        }
+      };
+      for (const k of ['A', 'B', 'C']) store.commit(ch(k), gi, active, noop);
+      await tick();
+      assert.deepEqual([[...slots], decoded, uploaded], [['0:0:0'], ['A', 'B', 'C'], ['0:0:0']]);
+      store.unload('A', gi, active, noop);
+      await Promise.resolve();
+      await Promise.resolve();
+      assert.deepEqual([[...slots], store.hasPending(), store.hasInFlight(gi)], [[], true, false]);
+      store.unload('B', gi, active, noop);
+      await tick();
+      assert.deepEqual(
+        [[...slots], store.hasPending(), store.hasInFlight(gi), decoded, uploaded],
+        [['2:0:0'], false, false, ['A', 'B', 'C', 'B', 'C'], ['0:0:0', '2:0:0']],
+      );
+      store.commit(ch('B'), gi, active, noop);
+      await tick();
+      store.unload('Z', gi, active, noop);
+      await tick();
+      assert.deepEqual([[...slots], decoded], [['2:0:0'], ['A', 'B', 'C', 'B', 'C', 'B']]);
+      defer = true;
+      store.unload('C', gi, active, noop);
+      store.reset(gi);
+      stale?.([br('B')]);
+      await tick();
+      assert.deepEqual(
+        [[...slots], store.hasPending(), store.hasInFlight(gi), uploaded],
+        [[], false, false, ['0:0:0', '2:0:0']],
+      );
+      tex.dispose();
+    }
     const scalarProbes = [
       `vec4(ashfoxPomTransmission(2.0, 1.0, -1.0), ashfoxPomTransmission(2.0, 1.0, 0.0), ashfoxPomTransmission(2.0, 0.0, 1.0), ashfoxPomTransmission(2.0, 1.0, 1.0))`,
       `vec4(ashfoxPomDepth(0.05, 0.1), ashfoxPomDepth(0.05, 0.35), ashfoxPomAo(1.0), ashfoxPomAo(0.0))`,
