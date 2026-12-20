@@ -8,11 +8,16 @@ import { threeAdapter, type ThreeCsm, type ThreeProgramHook } from '../adapter';
 import {
   GI_DIRTY_BRICKS_PER_FRAME,
   GI_MAX_BRICKS,
+  MAX_AREA_LIGHTS,
   VOXEL_GI_DEFAULT_ATLAS_LAYOUT,
+  createEmptyRay3DTex,
+  createVoxelRayUniforms,
   resolveVoxelGiAtlasTexel,
+  type Phase2AreaLightInput,
   type Phase2GiUniforms,
   type Phase2ProducerBundle,
   type Phase2ProducerFactoryContext,
+  type Phase2RayUniforms,
   type Phase2SunUniforms,
   type Phase2VoxelGiChunkInput,
   type Phase2VoxelGiProducer,
@@ -27,10 +32,12 @@ import { GiResidencyStore } from './frame/giResidency';
 import { createPhase2Producers } from './producers';
 
 export type {
+  Phase2AreaLightInput,
   Phase2DepthSurfaceProducer,
   Phase2ProducerBundle,
   Phase2ProducerFactoryContext,
   Phase2ProducerRuntime,
+  Phase2RayUniforms,
   Phase2SunCloudInput,
   Phase2SunUniforms,
   Phase2SunVisibilityProducer,
@@ -195,6 +202,165 @@ const bindSunSceneMaterials = (
   });
 };
 
+const clearRayUniforms = (u: Phase2RayUniforms, fb: THREE.Data3DTexture): void => {
+  u.uAshfoxRayReady.value = 0;
+  u.uAshfoxRayIndirection3D.value = fb;
+  u.uAshfoxRayGeom3D.value = fb;
+  u.uAshfoxRayEmissive3D.value = fb;
+};
+
+const applyAreaLights = (u: Phase2RayUniforms, lights: readonly Phase2AreaLightInput[]): void => {
+  const n = Math.min(MAX_AREA_LIGHTS, lights.length);
+  u.uAshfoxAreaLightCount.value = n;
+  for (let i = 0; i < n; i += 1) {
+    const l = lights[i]!;
+    u.uAshfoxAreaLightPosRadius.value[i]!.set(l.x, l.y, l.z, l.radiusM);
+    // Pack shadow enable bit into sign of extentM: positive = shadow casting, negative = unshadowed.
+    const signedExt = l.shadow ? Math.max(0.05, l.extentM) : -Math.max(0.05, l.extentM);
+    u.uAshfoxAreaLightColorExt.value[i]!.set(
+      l.r * l.intensity,
+      l.g * l.intensity,
+      l.b * l.intensity,
+      signedExt,
+    );
+  }
+};
+
+const setRayBounceUniforms = (
+  u: Phase2RayUniforms,
+  skyLinear: readonly [number, number, number],
+  groundLinear: readonly [number, number, number],
+): void => {
+  u.uAshfoxRaySkyBounce.value.set(skyLinear[0], skyLinear[1], skyLinear[2]);
+  u.uAshfoxRayGroundBounce.value.set(groundLinear[0], groundLinear[1], groundLinear[2]);
+};
+
+const deactivateGiUniforms = (
+  u: Phase2GiUniforms,
+  bound: Set<THREE.ShaderMaterial>,
+  packer: GiAtlasPacker,
+  disposePacker: boolean,
+): void => {
+  [u.uAshfoxGiReady.value, u.uAshfoxGiRadianceDecode.value] = [0, 1];
+  u.uAshfoxGiPacked.value = null;
+  u.uAshfoxGiOrigin.value.w = 0;
+  for (const mat of bound) syncUniformMap(mat.uniforms, u);
+  if (disposePacker) packer.dispose();
+};
+
+const applyControllerTier = (
+  tier: LookQualityTier,
+  prevTier: LookQualityTier,
+  runtime: ReturnType<typeof createPhase2Producers>,
+  rayTracker: ReturnType<typeof createRayTracker>,
+  rayUniforms: Phase2RayUniforms,
+  fallbackRay3D: THREE.Data3DTexture,
+  hooks: {
+    readonly resetGiTracking: () => void;
+    readonly deactivateGi: (disposePacker: boolean) => void;
+    readonly replayGi: (gi: Phase2VoxelGiProducer) => void;
+    readonly resolveActiveGi: () => Phase2VoxelGiProducer | undefined;
+    readonly markGiBoth: () => void;
+  },
+): void => {
+  if (tier === 'mobile') {
+    hooks.resetGiTracking();
+    rayTracker.clearAll();
+    clearRayUniforms(rayUniforms, fallbackRay3D);
+    runtime.replaceVoxelGi?.('mobile');
+    hooks.deactivateGi(true);
+  } else {
+    const gi = hooks.resolveActiveGi();
+    if (!gi && runtime.replaceVoxelGi) {
+      hooks.resetGiTracking();
+      const created = runtime.replaceVoxelGi(tier);
+      if (created) hooks.replayGi(created);
+      else hooks.markGiBoth();
+    } else if (gi && prevTier !== tier) {
+      const prevIndir = rayUniforms.uAshfoxRayIndirection3D.value;
+      gi.setTier(tier);
+      gi.syncRayUniforms?.(rayUniforms);
+      const rayRecreated = rayUniforms.uAshfoxRayIndirection3D.value !== prevIndir;
+      if (rayUniforms.uAshfoxRayReady.value <= 0.5 && !rayRecreated) {
+        clearRayUniforms(rayUniforms, fallbackRay3D);
+      }
+      if (prevTier === 'mobile' || rayRecreated) hooks.replayGi(gi);
+      else hooks.markGiBoth();
+    }
+  }
+  runtime.replaceSunVisibility?.(tier);
+};
+
+const disposeSunShaders = (bound: Set<THREE.ShaderMaterial>): void => {
+  for (const mat of bound) {
+    if (mat.uniforms.uAshfoxSunDepthAtlas) mat.uniforms.uAshfoxSunDepthAtlas.value = null;
+    if (mat.uniforms.uAshfoxSunVisReady) mat.uniforms.uAshfoxSunVisReady.value = 0;
+  }
+  bound.clear();
+};
+
+const bindResolveGiAtlasTexel =
+  (giUniforms: Phase2GiUniforms) => (slot: number, px: number, py: number, pz: number) => {
+    const g = giUniforms.uAshfoxGiGrid.value;
+    return resolveVoxelGiAtlasTexel(slot, px, py, pz, {
+      brickStride: g.x + g.y * 2,
+      atlasCols: g.w,
+    });
+  };
+
+const createRayTracker = (
+  rayUniforms: Phase2RayUniforms,
+  resolveActiveGi: () => Phase2VoxelGiProducer | undefined,
+  isDisposed: () => boolean,
+  onNeedsBind: () => void,
+) => {
+  const chunkGen = new Map<string, number>();
+  const inFlight = new Set<Promise<void>>();
+  const errors = new Map<string, { readonly gen: number; readonly error: unknown }>();
+  let genCounter = 0;
+  return {
+    clearErrors: () => errors.clear(),
+    clearAll: () => {
+      chunkGen.clear();
+      errors.clear();
+    },
+    unload(key: string, gi: Phase2VoxelGiProducer | undefined): void {
+      chunkGen.delete(key);
+      errors.delete(key);
+      gi?.unloadRayChunk?.(key);
+      gi?.syncRayUniforms?.(rayUniforms);
+    },
+    commit(chunk: Phase2VoxelGiChunkInput, gi: Phase2VoxelGiProducer | undefined): void {
+      if (!gi?.decodeRayChunk || !gi.commitRayChunk || !chunk.rayBinPath) return;
+      const gen = (genCounter += 1);
+      chunkGen.set(chunk.key, gen);
+      errors.delete(chunk.key);
+      const spanM = Math.max(1, chunk.boundsMax[0] - chunk.boundsMin[0]);
+      const task = gi.decodeRayChunk(chunk).then(
+        (payload) => {
+          if (isDisposed() || !payload || chunkGen.get(chunk.key) !== gen) return;
+          if (resolveActiveGi() !== gi) return;
+          gi.commitRayChunk?.(chunk.key, payload, spanM, chunk.boundsMin[0], chunk.boundsMin[2]);
+          gi.syncRayUniforms?.(rayUniforms);
+          onNeedsBind();
+        },
+        (error: unknown) => {
+          if (chunkGen.get(chunk.key) === gen) errors.set(chunk.key, { gen, error });
+        },
+      );
+      inFlight.add(task);
+      void task.finally(() => inFlight.delete(task));
+    },
+    hasInFlight: () => inFlight.size > 0,
+    wait: () => Promise.all([...inFlight]),
+    throwIfFailed(): void {
+      for (const [k, err] of errors) {
+        if (chunkGen.get(k) === err.gen) throw err.error;
+      }
+    },
+  };
+};
+
 /** Creates the single world-owned Phase 2 producer lifecycle controller. */
 export function createPhase2FrameController(
   ctx: Phase2ProducerFactoryContext,
@@ -218,6 +384,8 @@ export function createPhase2FrameController(
   const boundSunShaderMats = new Set<THREE.ShaderMaterial>();
   const lastRootMatrix = new THREE.Matrix4();
   const giUniforms = createGiUniforms(runtime.voxelGi);
+  const fallbackRay3D = createEmptyRay3DTex();
+  const rayUniforms: Phase2RayUniforms = createVoxelRayUniforms(fallbackRay3D);
   let [hasRootMatrix, giDirty, giNeedsBind, giWasActive, disposed] = [
     false,
     false,
@@ -228,40 +396,47 @@ export function createPhase2FrameController(
   let [lastBrickCount, lastSsrWeight] = [0, 0];
   let currentTier: LookQualityTier = ctx.tier;
   let lastSsrTex: THREE.Texture | null = null;
-  const glGate = createGlContextGate(ctx.renderer, () => {
-    giDirty = true;
-    onInvalidate();
-  });
-
   const resolveActiveGi = (): Phase2VoxelGiProducer | undefined =>
     disposed || currentTier === 'mobile'
       ? undefined
       : (WORLD_VOXEL_GI_PASSES.get(ctx.root) ?? runtime.voxelGi);
+  const rayTracker = createRayTracker(
+    rayUniforms,
+    resolveActiveGi,
+    () => disposed,
+    () => {
+      giNeedsBind = true;
+    },
+  );
+  const glGate = createGlContextGate(ctx.renderer, () => {
+    giDirty = true;
+    resolveActiveGi()?.markRayRestored?.();
+    onInvalidate();
+  });
   const markGiDirty = (): void => {
     giDirty = true;
   };
   const deactivateGi = (disposePacker: boolean): void => {
-    [giUniforms.uAshfoxGiReady.value, giUniforms.uAshfoxGiRadianceDecode.value] = [0, 1];
-    giUniforms.uAshfoxGiPacked.value = null;
-    giUniforms.uAshfoxGiOrigin.value.w = 0;
-    for (const mat of boundGiShaderMats) syncUniformMap(mat.uniforms, giUniforms);
-    if (disposePacker) packer.dispose();
+    deactivateGiUniforms(giUniforms, boundGiShaderMats, packer, disposePacker);
     giWasActive = giDirty = giNeedsBind = false;
     lastBrickCount = 0;
   };
   const resetGiTracking = (nextReplayed?: Phase2VoxelGiProducer): void => {
     [hasRootMatrix, lastBrickCount] = [false, 0];
     giUniforms.uAshfoxGiOrigin.value.w = 0;
+    rayTracker.clearErrors();
     residency.reset(nextReplayed);
   };
   const onChunkUnload = (key: string): void => {
     const gi = resolveActiveGi();
+    rayTracker.unload(key, gi);
     if (!residency.unload(key, gi, resolveActiveGi, markGiDirty)) return;
     giDirty = true;
     if ((!gi || gi.activeBrickCount() === 0) && giWasActive) deactivateGi(false);
   };
   const onChunkCommit = (chunk: Phase2VoxelGiChunkInput): void => {
     const gi = resolveActiveGi();
+    rayTracker.commit(chunk, gi);
     if (residency.commit(chunk, gi, resolveActiveGi, markGiDirty)) giDirty = true;
     if (gi && giWasActive) giNeedsBind = true;
   };
@@ -323,6 +498,11 @@ export function createPhase2FrameController(
         await residency.wait();
         continue;
       }
+      if (rayTracker.hasInFlight()) {
+        await rayTracker.wait();
+        continue;
+      }
+      rayTracker.throwIfFailed();
       residency.throwIfFailed(gi);
       if (ctx.renderer && residency.drainAll(gi)) giDirty = true;
       return syncGi(scene);
@@ -343,47 +523,41 @@ export function createPhase2FrameController(
     const prevTier = currentTier;
     currentTier = tier;
     onInvalidate();
-    if (tier === 'mobile') {
-      resetGiTracking();
-      runtime.replaceVoxelGi?.('mobile');
-      deactivateGi(true);
-    } else if (!runtime.voxelGi && runtime.replaceVoxelGi) {
-      resetGiTracking();
-      const created = runtime.replaceVoxelGi(tier);
-      if (created) replayGi(created);
-      else giDirty = giNeedsBind = true;
-    } else {
-      const gi = resolveActiveGi();
-      if (gi && prevTier !== tier) {
-        gi.setTier(tier);
-        if (prevTier === 'mobile') replayGi(gi);
-        else giDirty = giNeedsBind = true;
-      }
-    }
-    runtime.replaceSunVisibility?.(tier);
+    applyControllerTier(tier, prevTier, runtime, rayTracker, rayUniforms, fallbackRay3D, {
+      resetGiTracking,
+      deactivateGi,
+      replayGi,
+      resolveActiveGi,
+      markGiBoth: () => {
+        giDirty = giNeedsBind = true;
+      },
+    });
     residency.wake();
   };
   const dispose = (): void => {
     if (disposed) return;
     disposed = true;
     glGate.dispose();
+    rayTracker.clearAll();
+    clearRayUniforms(rayUniforms, fallbackRay3D);
+    fallbackRay3D.dispose();
     resetGiTracking();
     onInvalidate();
     deactivateGi(true);
     boundGiShaderMats.clear();
     restoreHookedGiMaterials(hookedGiMats);
-    for (const mat of boundSunShaderMats) {
-      if (mat.uniforms.uAshfoxSunDepthAtlas) mat.uniforms.uAshfoxSunDepthAtlas.value = null;
-      if (mat.uniforms.uAshfoxSunVisReady) mat.uniforms.uAshfoxSunVisReady.value = 0;
-    }
-    boundSunShaderMats.clear();
-    if (runtime.depthSurface && boundWaterMats.size > 0) {
+    disposeSunShaders(boundSunShaderMats);
+    if (runtime.depthSurface && boundWaterMats.size > 0)
       runtime.depthSurface.unbindMaterials([...boundWaterMats]);
-    }
     boundWaterMats.clear();
     runtime.dispose();
   };
-
+  const setRayBounce = (
+    sky: readonly [number, number, number],
+    ground: readonly [number, number, number],
+  ): void => setRayBounceUniforms(rayUniforms, sky, ground);
+  const setAreaLights = (lights: readonly Phase2AreaLightInput[]): void =>
+    applyAreaLights(rayUniforms, lights);
   return {
     ids: runtime.ids,
     get voxelGi() {
@@ -396,6 +570,9 @@ export function createPhase2FrameController(
       return runtime.depthSurface;
     },
     giUniforms,
+    rayUniforms,
+    setRayBounce,
+    setAreaLights,
     isDisposed: () => disposed,
     setTier,
     onInvalidate,
@@ -406,32 +583,21 @@ export function createPhase2FrameController(
       else clearWorldVoxelGiPass(ctx.root);
       const gi = resolveActiveGi();
       if (gi) syncActiveGiChange(gi);
-      else if (residency.replayedGi) {
-        resetGiTracking();
-        if (giWasActive) deactivateGi(true);
-      }
+      else if (residency.replayedGi) (resetGiTracking(), giWasActive && deactivateGi(true));
       residency.wake();
     },
-    resolveGiAtlasTexel(slot, px, py, pz) {
-      const g = giUniforms.uAshfoxGiGrid.value;
-      return resolveVoxelGiAtlasTexel(slot, px, py, pz, {
-        brickStride: g.x + g.y * 2,
-        atlasCols: g.w,
-      });
-    },
-    updateAtmosphere(csm, sunDir, sunColor, sunIntensity, clouds, renderer) {
-      if (!disposed && runtime.sunVisibility) {
-        runtime.sunVisibility.updateFromAtmosphere(
-          csm,
-          0b1111,
-          sunDir,
-          sunColor,
-          sunIntensity,
-          clouds,
-          renderer,
-        );
-      }
-    },
+    resolveGiAtlasTexel: bindResolveGiAtlasTexel(giUniforms),
+    updateAtmosphere: (csm, sunDir, sunColor, sunIntensity, clouds, renderer) =>
+      !disposed &&
+      runtime.sunVisibility?.updateFromAtmosphere(
+        csm,
+        0b1111,
+        sunDir,
+        sunColor,
+        sunIntensity,
+        clouds,
+        renderer,
+      ),
     syncGi,
     whenGiSettled,
     syncSun,

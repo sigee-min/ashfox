@@ -21,6 +21,12 @@ import type {
   VoxelGiVolumeDiagnostics,
 } from '../temporalCamera/frame/contracts';
 import { VoxelGiConeTracePass } from './coneTrace';
+import {
+  VoxelRayGridResidency,
+  decodeVoxelRayChunk,
+  selectVoxelRayTierConfig,
+  type VoxelRayGridDiagnostics,
+} from './rayGrid';
 import { selectVoxelGiFormat, voxelGiFormatSupport } from './radianceVolume';
 import { VoxelGiVolumeResidency, decodeVoxelGiChunk } from './volumeUpload';
 
@@ -41,6 +47,85 @@ interface ThreeVoxelGiPass extends Phase2VoxelGiProducer {
 const isRealWebGlRenderer = (renderer: THREE.WebGLRenderer): boolean => {
   const r = renderer as { getContext?: () => unknown; capabilities?: { isWebGL2?: boolean } };
   return typeof r.getContext === 'function' && Boolean(r.capabilities?.isWebGL2);
+};
+
+const EMPTY_RAY_DIAGNOSTICS = (tier: VoxelRayGridDiagnostics['tier']): VoxelRayGridDiagnostics => ({
+  tier,
+  enabled: false,
+  maxSteps: 0,
+  maxReachM: 0,
+  giRays: 0,
+  areaShadowRays: 0,
+  maxBricks: 0,
+  activeBricks: 0,
+  emptyBricks: 0,
+  residentBytes: 0,
+  dirtyBricksPerFrame: 0,
+  originBrick: [0, 0, 0],
+  uploadCount: 0,
+  peakDirtyBatch: 0,
+});
+
+const selectRayForRenderer = (
+  renderer: THREE.WebGLRenderer,
+  hasGpu: boolean,
+  tier: VoxelGiQualityTier,
+) =>
+  selectVoxelRayTierConfig(
+    hasGpu ? (renderer.getContext() as WebGL2RenderingContext) : null,
+    true,
+    tier,
+  );
+
+const makeRayGrid = (sel: ReturnType<typeof selectRayForRenderer>) =>
+  sel.cfg.enabled ? new VoxelRayGridResidency(sel.tier, sel.cfg) : null;
+
+const createRayAccessors = (
+  renderer: THREE.WebGLRenderer,
+  hasGpu: boolean,
+  initialTier: VoxelGiQualityTier,
+  isDisposed: () => boolean,
+) => {
+  let raySel = selectRayForRenderer(renderer, hasGpu, initialTier);
+  let rayGrid: VoxelRayGridResidency | null = makeRayGrid(raySel);
+  return {
+    decodeRayChunk: decodeVoxelRayChunk,
+    commitRayChunk: (
+      owner: string,
+      payload: Parameters<VoxelRayGridResidency['commitChunk']>[1],
+      chunkSpanM: number,
+      originX: number,
+      originZ: number,
+    ) =>
+      isDisposed() || !rayGrid
+        ? 0
+        : rayGrid.commitChunk(owner, payload, chunkSpanM, originX, originZ),
+    unloadRayChunk: (owner: string) =>
+      isDisposed() || !rayGrid ? false : rayGrid.unloadChunk(owner),
+    markRayRestored: () => {
+      if (!isDisposed()) rayGrid?.markRestored();
+    },
+    syncRayUniforms: (uniforms: Parameters<VoxelRayGridResidency['syncUniforms']>[0]) => {
+      if (isDisposed() || !rayGrid) {
+        uniforms.uAshfoxRayReady.value = 0;
+        return;
+      }
+      rayGrid.syncUniforms(uniforms);
+    },
+    getRayDiagnostics: (): VoxelRayGridDiagnostics =>
+      rayGrid?.getDiagnostics() ?? EMPTY_RAY_DIAGNOSTICS(raySel.tier),
+    setTier: (next: VoxelGiQualityTier) => {
+      const nextRay = selectRayForRenderer(renderer, hasGpu, next);
+      if (nextRay.tier === raySel.tier) return;
+      rayGrid?.dispose();
+      raySel = nextRay;
+      rayGrid = makeRayGrid(raySel);
+    },
+    dispose: () => {
+      rayGrid?.dispose();
+      rayGrid = null;
+    },
+  };
 };
 
 /**
@@ -64,6 +149,7 @@ export const createThreeVoxelGiPass = (
   const residency = new VoxelGiVolumeResidency(support.isHalfFloat, support.radianceEncodeScale);
   const coneTrace =
     hasGpu && enabled ? new VoxelGiConeTracePass(renderer, residency, support) : null;
+  const ray = createRayAccessors(renderer, hasGpu, initialTier, () => disposed);
 
   const resolveParams = () => {
     const cfg = VOXEL_GI_TIERS[tier];
@@ -113,12 +199,19 @@ export const createThreeVoxelGiPass = (
       originBrick: [...residency.getOriginBrick()],
     }),
     decodeChunk: decodeVoxelGiChunk,
+    decodeRayChunk: ray.decodeRayChunk,
+    commitRayChunk: ray.commitRayChunk,
+    unloadRayChunk: ray.unloadRayChunk,
+    markRayRestored: ray.markRayRestored,
+    syncRayUniforms: ray.syncRayUniforms,
+    getRayDiagnostics: ray.getRayDiagnostics,
     uploadBrick: (brick) => (disposed ? -1 : residency.uploadBrick(brick)),
     evictBrick: (cx, cy, cz) => (disposed ? false : residency.evictBrick(cx, cy, cz)),
     propagate,
     setTier: (next) => {
       if (disposed) return;
       tier = next;
+      ray.setTier(next);
     },
     setBounceCount: (bounces) => {
       if (disposed) return;
@@ -130,6 +223,7 @@ export const createThreeVoxelGiPass = (
     dispose: () => {
       if (disposed) return;
       disposed = true;
+      ray.dispose();
       coneTrace?.dispose();
       residency.dispose();
     },

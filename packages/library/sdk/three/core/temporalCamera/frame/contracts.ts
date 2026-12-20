@@ -1,8 +1,9 @@
 /**
  * Pure leaf type contracts and constants for Phase 2 producer bindings.
  */
-import type * as THREE from 'three';
+import * as THREE from 'three';
 import type { LookQualityTier } from '../../../../spec/look';
+import type { VoxelRayChunkPayload } from '../../../../spec/voxelGi';
 import type { ThreeCsm } from '../../adapter';
 
 export interface Phase2VoxelGiBrick {
@@ -40,6 +41,8 @@ export interface Phase2VoxelGiChunkMetaView {
   readonly boundsMax: readonly [number, number, number];
   readonly giBinPath?: string;
   readonly giBrickCount?: number;
+  readonly rayBinPath?: string;
+  readonly rayBrickCount?: number;
   readonly voxelGi?: unknown;
 }
 
@@ -53,6 +56,7 @@ export interface Phase2VoxelGiChunkInput {
   readonly meta: Phase2VoxelGiChunkMetaView;
   readonly worldMatrix: THREE.Matrix4;
   readonly giBinPath?: string;
+  readonly rayBinPath?: string;
   readonly readBytes: (path: string) => Promise<Uint8Array | undefined>;
   readonly resolveResourceUrl?: (path: string) => string;
   readonly fetchFn?: typeof fetch;
@@ -108,6 +112,35 @@ export interface Phase2VoxelGiProducer {
   readonly evictBrick?: (cx: number, cy: number, cz: number) => boolean;
   readonly getAtlasLayout?: () => Partial<Phase2VoxelGiAtlasLayout>;
   readonly decodeChunk?: Phase2VoxelGiChunkDecoder;
+  readonly decodeRayChunk?: (
+    input: Phase2VoxelGiChunkInput,
+  ) => Promise<VoxelRayChunkPayload | null>;
+  readonly commitRayChunk?: (
+    owner: string,
+    payload: VoxelRayChunkPayload,
+    chunkSpanM: number,
+    originX: number,
+    originZ: number,
+  ) => number;
+  readonly unloadRayChunk?: (owner: string) => boolean;
+  readonly markRayRestored?: () => void;
+  readonly syncRayUniforms?: (uniforms: Phase2RayUniforms) => void;
+  readonly getRayDiagnostics?: () => {
+    readonly tier: string;
+    readonly enabled: boolean;
+    readonly maxSteps: number;
+    readonly maxReachM: number;
+    readonly giRays: number;
+    readonly areaShadowRays: number;
+    readonly maxBricks: number;
+    readonly activeBricks: number;
+    readonly emptyBricks: number;
+    readonly residentBytes: number;
+    readonly dirtyBricksPerFrame: number;
+    readonly originBrick: readonly [number, number, number];
+    readonly uploadCount: number;
+    readonly peakDirtyBatch: number;
+  };
   readonly propagate: () => void;
   readonly setTier: (tier: 'balanced' | 'high' | 'ultra') => void;
   readonly dispose: () => void;
@@ -248,12 +281,50 @@ export interface Phase2GiUniforms {
   readonly uAshfoxGiBrickKeys: { value: THREE.Vector4[] };
 }
 
+export interface Phase2RayUniforms {
+  readonly uAshfoxRayIndirection3D: { value: THREE.Data3DTexture };
+  readonly uAshfoxRayGeom3D: { value: THREE.Data3DTexture };
+  readonly uAshfoxRayEmissive3D: { value: THREE.Data3DTexture };
+  readonly uAshfoxRayOriginBrick: { value: THREE.Vector3 };
+  readonly uAshfoxRayIndirSize: { value: THREE.Vector3 };
+  readonly uAshfoxRayPoolBricks: { value: THREE.Vector3 };
+  readonly uAshfoxRayReady: { value: number };
+  readonly uAshfoxRayMaxSteps: { value: number };
+  readonly uAshfoxRayMaxReach: { value: number };
+  readonly uAshfoxRayGiRays: { value: number };
+  readonly uAshfoxRayShadowRays: { value: number };
+  readonly uAshfoxRaySkyBounce: { value: THREE.Vector3 };
+  readonly uAshfoxRayGroundBounce: { value: THREE.Vector3 };
+  readonly uAshfoxAreaLightCount: { value: number };
+  readonly uAshfoxAreaLightPosRadius: { value: THREE.Vector4[] };
+  readonly uAshfoxAreaLightColorExt: { value: THREE.Vector4[] };
+}
+
+export interface Phase2AreaLightInput {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly r: number;
+  readonly g: number;
+  readonly b: number;
+  readonly intensity: number;
+  readonly radiusM: number;
+  readonly extentM: number;
+  readonly shadow: boolean;
+}
+
 export interface Phase2ProducerBundle {
   readonly ids: readonly string[];
   readonly voxelGi?: Phase2VoxelGiProducer;
   readonly sunVisibility?: Phase2SunVisibilityProducer;
   readonly depthSurface?: Phase2DepthSurfaceProducer;
   readonly giUniforms: Phase2GiUniforms;
+  readonly rayUniforms: Phase2RayUniforms;
+  readonly setRayBounce: (
+    skyLinear: readonly [number, number, number],
+    groundLinear: readonly [number, number, number],
+  ) => void;
+  readonly setAreaLights: (lights: readonly Phase2AreaLightInput[]) => void;
   readonly isDisposed: () => boolean;
   readonly setTier: (tier: LookQualityTier) => void;
   readonly onInvalidate: () => void;
@@ -325,3 +396,85 @@ export function resolveVoxelGiAtlasTexel(
 
 export const giBrickKey = (cx: number, cy: number, cz: number): string =>
   `${Math.trunc(cx)}:${Math.trunc(cy)}:${Math.trunc(cz)}`;
+
+export const MAX_AREA_LIGHTS = 8;
+
+export const makeNearest3DTex = (
+  data: Uint8Array,
+  w: number,
+  h: number,
+  d: number,
+): THREE.Data3DTexture => {
+  const tex = new THREE.Data3DTexture(data, w, h, d);
+  tex.format = THREE.RGBAFormat;
+  tex.type = THREE.UnsignedByteType;
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.wrapR = THREE.ClampToEdgeWrapping;
+  tex.generateMipmaps = false;
+  tex.unpackAlignment = 1;
+  tex.needsUpdate = true;
+  return tex;
+};
+
+export const createEmptyRay3DTex = (): THREE.Data3DTexture =>
+  makeNearest3DTex(new Uint8Array(4), 1, 1, 1);
+
+export const createVoxelRayUniforms = (fallback3D: THREE.Data3DTexture): Phase2RayUniforms => ({
+  uAshfoxRayIndirection3D: { value: fallback3D },
+  uAshfoxRayGeom3D: { value: fallback3D },
+  uAshfoxRayEmissive3D: { value: fallback3D },
+  uAshfoxRayOriginBrick: { value: new THREE.Vector3(0, 0, 0) },
+  uAshfoxRayIndirSize: { value: new THREE.Vector3(1, 1, 1) },
+  uAshfoxRayPoolBricks: { value: new THREE.Vector3(1, 1, 1) },
+  uAshfoxRayReady: { value: 0 },
+  uAshfoxRayMaxSteps: { value: 0 },
+  uAshfoxRayMaxReach: { value: 0 },
+  uAshfoxRayGiRays: { value: 0 },
+  uAshfoxRayShadowRays: { value: 0 },
+  uAshfoxRaySkyBounce: { value: new THREE.Vector3(0.36, 0.42, 0.56) },
+  uAshfoxRayGroundBounce: { value: new THREE.Vector3(0.22, 0.2, 0.18) },
+  uAshfoxAreaLightCount: { value: 0 },
+  uAshfoxAreaLightPosRadius: {
+    value: Array.from({ length: MAX_AREA_LIGHTS }, () => new THREE.Vector4()),
+  },
+  uAshfoxAreaLightColorExt: {
+    value: Array.from({ length: MAX_AREA_LIGHTS }, () => new THREE.Vector4()),
+  },
+});
+
+/** Zero-alloc sync of 1 m voxel DDA uniforms onto a material; resets 3D samplers to `fallback3D` when inactive. */
+export const syncRayTraceUniforms = (
+  dst: Record<string, THREE.IUniform>,
+  ray: Phase2RayUniforms | undefined,
+  fallback3D: THREE.Data3DTexture,
+): void => {
+  if (!ray || ray.uAshfoxRayReady.value <= 0.5) {
+    dst.uAshfoxRayIndirection3D!.value = fallback3D;
+    dst.uAshfoxRayGeom3D!.value = fallback3D;
+    dst.uAshfoxRayEmissive3D!.value = fallback3D;
+    dst.uAshfoxRayReady!.value = 0;
+    if (dst.uAshfoxAreaLightCount) dst.uAshfoxAreaLightCount.value = 0;
+    return;
+  }
+  dst.uAshfoxRayIndirection3D!.value = ray.uAshfoxRayIndirection3D.value;
+  dst.uAshfoxRayGeom3D!.value = ray.uAshfoxRayGeom3D.value;
+  dst.uAshfoxRayEmissive3D!.value = ray.uAshfoxRayEmissive3D.value;
+  (dst.uAshfoxRayOriginBrick!.value as THREE.Vector3).copy(ray.uAshfoxRayOriginBrick.value);
+  (dst.uAshfoxRayIndirSize!.value as THREE.Vector3).copy(ray.uAshfoxRayIndirSize.value);
+  (dst.uAshfoxRayPoolBricks!.value as THREE.Vector3).copy(ray.uAshfoxRayPoolBricks.value);
+  dst.uAshfoxRayReady!.value = ray.uAshfoxRayReady.value;
+  dst.uAshfoxRayMaxSteps!.value = ray.uAshfoxRayMaxSteps.value;
+  dst.uAshfoxRayMaxReach!.value = ray.uAshfoxRayMaxReach.value;
+  if (dst.uAshfoxRayGiRays) dst.uAshfoxRayGiRays.value = ray.uAshfoxRayGiRays.value;
+  if (dst.uAshfoxRayShadowRays) dst.uAshfoxRayShadowRays.value = ray.uAshfoxRayShadowRays.value;
+  (dst.uAshfoxRaySkyBounce!.value as THREE.Vector3).copy(ray.uAshfoxRaySkyBounce.value);
+  (dst.uAshfoxRayGroundBounce!.value as THREE.Vector3).copy(ray.uAshfoxRayGroundBounce.value);
+  if (dst.uAshfoxAreaLightCount) {
+    dst.uAshfoxAreaLightCount.value = ray.uAshfoxAreaLightCount.value;
+    dst.uAshfoxAreaLightPosRadius!.value = ray.uAshfoxAreaLightPosRadius.value;
+    dst.uAshfoxAreaLightColorExt!.value = ray.uAshfoxAreaLightColorExt.value;
+  }
+};

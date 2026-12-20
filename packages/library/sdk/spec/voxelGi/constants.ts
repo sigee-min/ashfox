@@ -118,3 +118,73 @@ export const VOXEL_GI_DIRS6: readonly (readonly [number, number, number])[] = [
   [0, 0, 1],
   [0, 0, -1],
 ];
+
+/** Pure 1 m voxel DDA ray-grid constants and single canonical tier table (#3275). */
+export const VOXEL_RAY_BRICK_SIZE = 8;
+export const VOXEL_RAY_CELL_COUNT =
+  VOXEL_RAY_BRICK_SIZE * VOXEL_RAY_BRICK_SIZE * VOXEL_RAY_BRICK_SIZE;
+export const VOXEL_RAY_EMISSIVE_SCALE = 16;
+export const VOXEL_RAY_EMITTER_MAX_RADIUS_M = 2;
+export const VOXEL_RAY_PAYLOAD_MAGIC = Object.freeze([65, 82, 65, 89] as const);
+export const VOXEL_RAY_PAYLOAD_VERSION = 1;
+export const VOXEL_RAY_PAYLOAD_HEADER_BYTES = 32;
+export const VOXEL_RAY_PAYLOAD_BRICK_HEADER_BYTES = 16;
+export const VOXEL_RAY_PAYLOAD_BRICK_BYTES =
+  VOXEL_RAY_PAYLOAD_BRICK_HEADER_BYTES + VOXEL_RAY_CELL_COUNT * 8;
+
+export type VoxelRayTier = 'mobile' | VoxelGiTier;
+
+export interface VoxelRayTierConfig {
+  readonly enabled: boolean;
+  readonly maxSteps: number;
+  readonly maxReachM: number;
+  readonly giRays: number;
+  readonly areaShadowRays: number;
+  readonly indirectionBricks: readonly [number, number, number];
+  readonly poolBricks: readonly [number, number, number];
+  readonly maxBricks: number;
+  readonly residentBytes: number;
+  readonly dirtyBricksPerFrame: number;
+}
+
+const rayTierCfg = (
+  maxSteps: number,
+  maxReachM: number,
+  giRays: number,
+  areaShadowRays: number,
+  indirectionBricks: readonly [number, number, number],
+  poolBricks: readonly [number, number, number],
+  dirtyBricksPerFrame: number,
+): VoxelRayTierConfig => {
+  const maxBricks = poolBricks[0] * poolBricks[1] * poolBricks[2];
+  const indirBytes = indirectionBricks[0] * indirectionBricks[1] * indirectionBricks[2] * 4;
+  const poolBytes = maxBricks * VOXEL_RAY_CELL_COUNT * 8;
+  return Object.freeze({
+    enabled: maxBricks > 0,
+    maxSteps,
+    maxReachM,
+    giRays,
+    areaShadowRays,
+    indirectionBricks,
+    poolBricks,
+    maxBricks,
+    residentBytes: indirBytes + poolBytes,
+    dirtyBricksPerFrame,
+  });
+};
+
+/** Single canonical per-tier budget table for 1 m voxel DDA tracing. */
+export const VOXEL_RAY_TIERS: Readonly<Record<VoxelRayTier, VoxelRayTierConfig>> = Object.freeze({
+  mobile: rayTierCfg(0, 0, 0, 0, [0, 0, 0], [0, 0, 0], 0),
+  balanced: rayTierCfg(32, 28, 2, 2, [16, 8, 16], [16, 4, 8], 16),
+  high: rayTierCfg(64, 56, 4, 4, [32, 12, 32], [16, 8, 16], 32),
+  ultra: rayTierCfg(96, 80, 6, 6, [32, 16, 32], [16, 16, 16], 64),
+});
+
+/** Local cell index inside a pure `8 x 8 x 8` 1 m ray brick (`lx, ly, lz` in `[0, 7]`). */
+export const voxelRayCellIndex = (lx: number, ly: number, lz: number): number =>
+  (lz * VOXEL_RAY_BRICK_SIZE + ly) * VOXEL_RAY_BRICK_SIZE + lx;
+
+/** Global 1 m brick index safe for negative world coordinates. */
+export const voxelRayBrickCoord = (worldM: number): number =>
+  Math.floor(Math.floor(worldM) / VOXEL_RAY_BRICK_SIZE);

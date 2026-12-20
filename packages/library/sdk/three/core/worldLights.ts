@@ -361,6 +361,25 @@ function buildSlots(
   });
 }
 
+const emitAreaLights = (
+  slots: readonly PointSlot[],
+  visitor: (
+    light: THREE.PointLight,
+    meta: { readonly radiusM: number; readonly extentM: number; readonly shadow: boolean },
+  ) => void,
+): void => {
+  for (const { entry, light } of slots) {
+    if (!entry || !light.visible || light.intensity <= 0) continue;
+    // Falloff range (`radiusM`) is strictly separate from physical emitter footprint (`extentM`).
+    const extentM = entry.source.data.sourceKind === 'window' ? 0.65 : 0.22;
+    visitor(light, {
+      radiusM: Math.max(0.5, effectiveLightRadius(entry.source)),
+      extentM,
+      shadow: isShadowEligible(entry.source),
+    });
+  }
+};
+
 export function createWorldLighting(
   root: THREE.Object3D,
   state?: AshfoxWorldStateMeta,
@@ -424,16 +443,14 @@ export function createWorldLighting(
       rebuildPool(activeQuality);
     },
     hasBuildingLight: index.hasBuildingLight,
-    forEachPointLight(visitor: (light: THREE.PointLight) => void): void {
-      for (const slot of slots) {
-        if (slot.entry && slot.light.visible && slot.light.intensity > 0) visitor(slot.light);
-      }
-    },
-    forEachHaloLight(visitor: (light: THREE.PointLight) => void): void {
-      for (const { entry, light } of slots) {
-        if (entry?.source.halo && light.visible && light.intensity > 0) visitor(light);
-      }
-    },
+    forEachPointLight: (visitor: (light: THREE.PointLight) => void): void =>
+      slots.forEach((s) => s.entry && s.light.visible && s.light.intensity > 0 && visitor(s.light)),
+    forEachHaloLight: (visitor: (light: THREE.PointLight) => void): void =>
+      slots.forEach(
+        (s) => s.entry?.source.halo && s.light.visible && s.light.intensity > 0 && visitor(s.light),
+      ),
+    forEachAreaLight: (visitor: Parameters<typeof emitAreaLights>[1]): void =>
+      emitAreaLights(slots, visitor),
     attachPointShadows(scene: THREE.Scene) {
       attachedScene = scene;
       pointShadows.attach(scene);

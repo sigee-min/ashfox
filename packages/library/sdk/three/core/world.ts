@@ -36,6 +36,7 @@ import {
   syncDynamicLifeWetExposure,
 } from './worldWetExposure';
 import { createWorldStreamer } from './worldStream';
+import { applyWaterRayUniforms } from './worldWater';
 import { createWorldWeatherController } from './worldWeather';
 import type {
   AshfoxWorldAtmosphere,
@@ -52,9 +53,94 @@ import { createWorldAmbience } from './worldAmbience';
 import type { AmbiencePool } from './soundPool';
 import {
   createPhase2FrameController,
+  type Phase2AreaLightInput,
   type Phase2ProducerBundle,
   type Phase2VoxelGiChunkInput,
 } from './temporalCamera/frameBindings';
+
+const srgbByteToLinear = (c: number): number => {
+  const s = Math.max(0, Math.min(1, c / 255));
+  return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+};
+
+const buildGiChunkInput = (
+  chunk: AshfoxWorldChunkHandle,
+  readBytes: (relPath: string) => Promise<Uint8Array | undefined>,
+  worldBaseUrl: string | undefined,
+  fetchFn: typeof fetch | undefined,
+  signal: AbortSignal | undefined,
+): Phase2VoxelGiChunkInput => {
+  chunk.root.updateWorldMatrix(true, false);
+  const metaView = chunk.meta as { readonly giBinPath?: string; readonly rayBinPath?: string };
+  return {
+    key: `${chunk.cx}_${chunk.cz}`,
+    cx: chunk.cx,
+    cz: chunk.cz,
+    boundsMin: chunk.meta.boundsMin,
+    boundsMax: chunk.meta.boundsMax,
+    root: chunk.root,
+    meta: chunk.meta,
+    worldMatrix: chunk.root.matrixWorld.clone(),
+    ...(metaView.giBinPath !== undefined ? { giBinPath: metaView.giBinPath } : {}),
+    ...(metaView.rayBinPath !== undefined ? { rayBinPath: metaView.rayBinPath } : {}),
+    readBytes,
+    resolveResourceUrl: (relPath) => resolveRelUrl(relPath, worldBaseUrl),
+    ...(fetchFn ? { fetchFn } : {}),
+    ...(signal ? { signal } : {}),
+  };
+};
+
+const syncWorldRayState = (
+  producers: Phase2ProducerBundle | undefined,
+  manifest: AshfoxWorldManifest,
+  lighting: ReturnType<typeof createWorldLighting>,
+  waterMeshes: ReadonlySet<THREE.Mesh>,
+  scratch: Phase2AreaLightInput[],
+  atmosphere: AshfoxWorldAtmosphere | undefined,
+): void => {
+  if (!producers || producers.isDisposed()) return;
+  const atmoMeta = manifest.atmosphere;
+  if (atmoMeta) {
+    const daylight = atmosphere ? atmosphere.getWaterEnv().daylight : 1;
+    // Scale bounce irradiance across day/twilight/night while preserving authored look hues.
+    const skyScale = 0.08 + 0.92 * daylight;
+    const groundScale = 0.06 + 0.94 * daylight;
+    const [sr, sg, sb] = atmoMeta.skyBounceRgb;
+    const gb = atmoMeta.groundBounceRgb;
+    producers.setRayBounce(
+      [sr * skyScale, sg * skyScale, sb * skyScale],
+      [
+        srgbByteToLinear(gb[0]) * groundScale,
+        srgbByteToLinear(gb[1]) * groundScale,
+        srgbByteToLinear(gb[2]) * groundScale,
+      ],
+    );
+  }
+  scratch.length = 0;
+  lighting.forEachAreaLight((light, meta) => {
+    scratch.push({
+      x: light.position.x,
+      y: light.position.y,
+      z: light.position.z,
+      r: light.color.r,
+      g: light.color.g,
+      b: light.color.b,
+      intensity: light.intensity,
+      radiusM: meta.radiusM,
+      extentM: meta.extentM,
+      shadow: meta.shadow,
+    });
+  });
+  producers.setAreaLights(scratch);
+  for (const mesh of waterMeshes) {
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const m of mats) {
+      if (m instanceof THREE.ShaderMaterial) {
+        applyWaterRayUniforms(m.uniforms, producers.rayUniforms);
+      }
+    }
+  }
+};
 
 const ENTITY_WORLD_OWNERS = new WeakMap<THREE.Object3D, AshfoxWorldHandle>();
 const INTERIOR_PROP_CULL_M = 64;
@@ -277,25 +363,8 @@ function createWorldHandle(
     if (!res.ok) return undefined;
     return new Uint8Array(await res.arrayBuffer());
   };
-  const toGiChunkInput = (chunk: AshfoxWorldChunkHandle): Phase2VoxelGiChunkInput => {
-    chunk.root.updateWorldMatrix(true, false);
-    const metaView = chunk.meta as { readonly giBinPath?: string };
-    return {
-      key: `${chunk.cx}_${chunk.cz}`,
-      cx: chunk.cx,
-      cz: chunk.cz,
-      boundsMin: chunk.meta.boundsMin,
-      boundsMax: chunk.meta.boundsMax,
-      root: chunk.root,
-      meta: chunk.meta,
-      worldMatrix: chunk.root.matrixWorld.clone(),
-      ...(metaView.giBinPath !== undefined ? { giBinPath: metaView.giBinPath } : {}),
-      readBytes: readGiBytes,
-      resolveResourceUrl: (relPath) => resolveRelUrl(relPath, worldBaseUrl),
-      ...(fetchFn ? { fetchFn } : {}),
-      ...(worldOpts.signal ? { signal: worldOpts.signal } : {}),
-    };
-  };
+  const toGiChunkInput = (chunk: AshfoxWorldChunkHandle): Phase2VoxelGiChunkInput =>
+    buildGiChunkInput(chunk, readGiBytes, worldBaseUrl, fetchFn, worldOpts.signal);
   const getResidentGiChunks = (): readonly Phase2VoxelGiChunkInput[] => {
     const out: Phase2VoxelGiChunkInput[] = [];
     for (const entry of streamer.loaded.values()) out.push(toGiChunkInput(entry.handle));
@@ -350,9 +419,13 @@ function createWorldHandle(
   };
   let disposed = false;
   let stillLodHeld = false;
+  const areaLightScratch: Phase2AreaLightInput[] = [];
+  const syncRayState = (): void =>
+    syncWorldRayState(producers, manifest, lighting, water.meshes, areaLightScratch, atmosphere);
   const syncWaterAtmo = (wetOnly = false): void => {
     const wet = syncWorldWetFloor(root, atmosphere, wetness);
     water.syncWetness(wet.rainIntensity, wet.surfaceWetness, wetness.getRippleTime());
+    syncRayState();
     if (wetOnly || !atmosphere) return;
     floraSunDirUniform.value.copy(atmosphere.getSunDirection());
     sunElevation.value = activeTime === 'night' ? 0 : floraSunDirUniform.value.y;
@@ -670,6 +743,7 @@ function createWorldHandle(
       if (initRenderer && !disposed) {
         beforeRenderHook(initRenderer, scene, camera);
         if (producers && !producers.isDisposed()) {
+          syncRayState();
           producers.syncGi(scene);
           producers.syncSun(initRenderer, scene, null);
         }

@@ -3,7 +3,9 @@ import {
   type WetShelterChunk,
 } from '../../../../../../../packages/library/sdk/spec/wetness';
 import { chunkLodSteps } from './worldBorder';
-import { collectChunkOverhangColliders } from './worldMesh';
+import { collectChunkOverhangColliders, finePipeline } from './worldMesh';
+import { preparedRegion } from './worldRegionCache';
+import { extractChunkRayBricks } from './worldRayGrid';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { encodeChunkNavBin } from '../../../../compiler/world/navGraph';
 import { resolveProductWater } from '../../../../compiler/world/waterLook';
@@ -30,7 +32,10 @@ import { subterraneanIndex } from './worldSubIndex';
 import { collectInstancedProps } from './worldScatterBatch';
 import { chunkStandingProps, getExactChunkScatters } from './worldTreeIndex';
 import { worldChunkFile } from '../../../../../../../packages/library/sdk/spec/worldManifest';
-import { encodeVoxelGiPayload } from '../../../../../../../packages/library/sdk/spec/voxelGi';
+import {
+  encodeVoxelGiPayload,
+  encodeVoxelRayPayload,
+} from '../../../../../../../packages/library/sdk/spec/voxelGi';
 import {
   ASUB_WIRE,
   readAsubSubData,
@@ -107,6 +112,8 @@ export interface WorldChunkArtifact {
   readonly subBinBytes?: Uint8Array;
   readonly giBinPath?: string;
   readonly giBinBytes?: Uint8Array;
+  readonly rayBinPath?: string;
+  readonly rayBinBytes?: Uint8Array;
   readonly metaPath: string;
   readonly metaJson: string;
   readonly meta: WorldChunkMeta;
@@ -135,6 +142,16 @@ export const visitWorldChunkArtifacts = (
         `Invalid world GI path for chunk (${chunk.cx}, ${chunk.cz}): ${chunk.giBinPath}`,
       );
     emit(giPath, chunk.giBinBytes);
+  }
+  if (chunk.rayBinPath !== undefined || chunk.rayBinBytes !== undefined) {
+    if (!chunk.rayBinPath || !chunk.rayBinBytes)
+      throw new Error(`Incomplete world ray sidecar for chunk (${chunk.cx}, ${chunk.cz})`);
+    const rayPath = worldChunkFile(chunk.cx, chunk.cz, 'ray');
+    if (chunk.rayBinPath !== rayPath)
+      throw new Error(
+        `Invalid world ray path for chunk (${chunk.cx}, ${chunk.cz}): ${chunk.rayBinPath}`,
+      );
+    emit(rayPath, chunk.rayBinBytes);
   }
 };
 
@@ -240,6 +257,18 @@ const buildSubMetaArtifact = (
     built.giBricks && built.giBricks.length > 0
       ? encodeVoxelGiPayload(cx, cz, built.giBricks)
       : undefined;
+  const step0 = chunkLodSteps(product.heightfield)[0];
+  const n0 = Math.max(1, Math.round(product.heightfield.chunkSize / step0));
+  const fineVol = preparedRegion(product, finePipeline(product, n0, step0), originX, originZ).vol;
+  const rayExport = extractChunkRayBricks(fineVol, product);
+  const rayPath = worldChunkFile(cx, cz, 'ray');
+  const rayBytes = encodeVoxelRayPayload(
+    cx,
+    cz,
+    rayExport.minBy,
+    rayExport.maxBy,
+    rayExport.bricks,
+  );
   const meta = collectChunkMeta(
     product,
     cx,
@@ -256,6 +285,7 @@ const buildSubMetaArtifact = (
     colliders,
     subRaw ? { path: subPath, spanCount: subRaw.spanCount } : undefined,
     giBytes ? { path: giPath, brickCount: built.giBricks!.length } : undefined,
+    { path: rayPath, brickCount: rayExport.bricks.length },
   );
   return {
     cx,
@@ -268,6 +298,8 @@ const buildSubMetaArtifact = (
     navBinBytes: nav.bytes,
     ...(subRaw ? { subBinPath: subPath, subBinBytes: subRaw.bytes } : {}),
     ...(giBytes ? { giBinPath: giPath, giBinBytes: giBytes } : {}),
+    rayBinPath: rayPath,
+    rayBinBytes: rayBytes,
     metaPath: worldChunkFile(cx, cz, 'meta'),
     metaJson: canonicalJsonString(meta),
     meta,

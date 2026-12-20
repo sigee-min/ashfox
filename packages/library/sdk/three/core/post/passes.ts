@@ -9,10 +9,15 @@ import {
   type AutoExposureConfig,
 } from '../../../spec/post';
 import postGlsl from '../../adapters/v185/shaders/post.glsl';
+import ddaGlsl from '../../adapters/v185/shaders/voxelDda.glsl';
 import { parseGlslSections } from '../glslSections';
 import { PostGbufferPass } from '../postGbuffer';
 import { PostTargetPool } from '../postTargets';
-import type { Phase2ProducerBundle } from '../temporalCamera/frame/contracts';
+import {
+  createEmptyRay3DTex,
+  syncRayTraceUniforms,
+  type Phase2ProducerBundle,
+} from '../temporalCamera/frame/contracts';
 import { isWorldWaterMesh } from '../worldWaterMount';
 import { PostMotionPass, isDynamicMotionMesh } from './motion';
 import { PostScreenLightingPass } from './screenLighting';
@@ -205,6 +210,10 @@ export class PostPipeline {
   readonly motion: PostMotionPass;
   readonly screenLighting: PostScreenLightingPass;
   readonly invProjTmp = new THREE.Matrix4();
+  readonly invViewTmp = new THREE.Matrix4();
+  private readonly fallbackRay3D = createEmptyRay3DTex();
+  private readonly raySunDirTmp = new THREE.Vector3(0, 1, 0);
+  private readonly raySunColTmp = new THREE.Vector3(0, 0, 0);
   readonly texelSsr = new THREE.Vector2();
   readonly texelFull = new THREE.Vector2();
   readonly texelTmp = new THREE.Vector2();
@@ -239,6 +248,24 @@ export class PostPipeline {
       this.prevUnjitteredViewProj,
     );
     this.mats = createPostPassMaterials(sections, this.fallbackTex, this.emptyEmissiveTex, this);
+    this.mats.ssr.fragmentShader = `#define ASHFOX_VOXEL_DDA_AVAILABLE 1\n${ddaGlsl}\n${this.mats.ssr.fragmentShader}`;
+    Object.assign(this.mats.ssr.uniforms, {
+      uInvView: { value: this.invViewTmp },
+      uRaySunDir: { value: this.raySunDirTmp },
+      uRaySunColor: { value: this.raySunColTmp },
+      uAshfoxRayIndirection3D: { value: this.fallbackRay3D },
+      uAshfoxRayGeom3D: { value: this.fallbackRay3D },
+      uAshfoxRayEmissive3D: { value: this.fallbackRay3D },
+      uAshfoxRayOriginBrick: { value: new THREE.Vector3(0, 0, 0) },
+      uAshfoxRayIndirSize: { value: new THREE.Vector3(1, 1, 1) },
+      uAshfoxRayPoolBricks: { value: new THREE.Vector3(1, 1, 1) },
+      uAshfoxRayReady: { value: 0 },
+      uAshfoxRayMaxSteps: { value: 0 },
+      uAshfoxRayMaxReach: { value: 0 },
+      uAshfoxRaySkyBounce: { value: new THREE.Vector3(0.36, 0.42, 0.56) },
+      uAshfoxRayGroundBounce: { value: new THREE.Vector3(0.22, 0.2, 0.18) },
+    });
+    this.mats.ssr.needsUpdate = true;
     this.quadMesh = new THREE.Mesh(this.quadGeo, this.mats.composite);
     this.quadMesh.frustumCulled = false;
     this.quadScene.add(this.quadMesh);
@@ -254,6 +281,7 @@ export class PostPipeline {
     this.screenLighting = new PostScreenLightingPass(
       renderer,
       this.fallbackTex,
+      this.fallbackRay3D,
       this.quadMesh,
       this.quadScene,
       this.quadCam,
@@ -411,6 +439,7 @@ export class PostPipeline {
     options?: PostRenderOptions,
     producers?: Phase2ProducerBundle,
     sceneColorOverride?: THREE.Texture,
+    camera?: THREE.PerspectiveCamera,
   ): number {
     const [dnTex, matTex, emTex] = this.targets.gbuffer!.textures as THREE.Texture[];
     const velTex = this.targets.resolvedVelocity!.texture;
@@ -435,6 +464,19 @@ export class PostPipeline {
     su.uUseHistory!.value = useHistory ? 1 : 0;
     (su.uEnvHorizon!.value as THREE.Color).copy(options?.envHorizon ?? DEFAULT_ENV_HORIZON);
     (su.uEnvZenith!.value as THREE.Color).copy(options?.envZenith ?? DEFAULT_ENV_ZENITH);
+    if (camera) this.invViewTmp.copy(camera.matrixWorld);
+    const sun = producers && !producers.isDisposed() ? producers.sunVisibility : undefined;
+    if (sun?.active && sun.uniforms.uAshfoxSunVisDir.value.w > 0.001) {
+      const d = sun.uniforms.uAshfoxSunVisDir.value;
+      const sc = sun.uniforms.uAshfoxSunVisSunColor.value;
+      this.raySunDirTmp.set(d.x, d.y, d.z).normalize();
+      this.raySunColTmp.set(sc.r * d.w, sc.g * d.w, sc.b * d.w);
+    } else {
+      this.raySunDirTmp.set(0, 1, 0);
+      this.raySunColTmp.set(0, 0, 0);
+    }
+    const ray = producers && !producers.isDisposed() ? producers.rayUniforms : undefined;
+    syncRayTraceUniforms(su, ray, this.fallbackRay3D);
     this.drawQuad(this.mats.ssr, writeHist);
     this.historyRead = 1 - this.historyRead;
     this.historyHasData = true;
@@ -534,6 +576,7 @@ export class PostPipeline {
       options,
       producers,
       opaqueColorTex,
+      camera,
     );
     const [latestHist] = this.pingPong(
       this.historyRead,
@@ -769,7 +812,16 @@ export class PostPipeline {
       if (precomputed) {
         passes += 1;
       } else {
-        passes += this.runSsr(proj, spec, ssrReset, useHistory, options, producers);
+        passes += this.runSsr(
+          proj,
+          spec,
+          ssrReset,
+          useHistory,
+          options,
+          producers,
+          undefined,
+          camera,
+        );
         [latestHist, scratchHist] = this.pingPong(
           this.historyRead,
           this.targets.historyA!,
@@ -856,6 +908,7 @@ export class PostPipeline {
     this.targets.release();
     uniformsOf(this.mats.composite).uEmissiveTex!.value = this.emptyEmissiveTex;
     this.quadGeo.dispose();
+    this.fallbackRay3D.dispose();
     this.fallbackTex.dispose();
     this.emptyEmissiveTex.dispose();
     for (let i = 0; i < this.mats.all.length; i += 1) this.mats.all[i]!.dispose();

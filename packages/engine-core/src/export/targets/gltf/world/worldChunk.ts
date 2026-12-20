@@ -67,6 +67,8 @@ export interface WorldChunkMeta {
   readonly subSpanCount?: number;
   readonly giBinPath?: string;
   readonly giBrickCount?: number;
+  readonly rayBinPath?: string;
+  readonly rayBrickCount?: number;
   readonly boxColliderCount: number;
   readonly boxColliders?: readonly WorldBoxCollider[];
   readonly voxelGi?: VoxelGiChunkMeta;
@@ -144,6 +146,7 @@ export const collectChunkMeta = (
   colliders: readonly WorldBoxCollider[],
   subBin?: { readonly path: string; readonly spanCount: number },
   giBin?: { readonly path: string; readonly brickCount: number },
+  rayBin?: { readonly path: string; readonly brickCount: number },
 ): WorldChunkMeta => {
   const hf = product.heightfield;
   const inChunk = (x: number, z: number) =>
@@ -178,6 +181,7 @@ export const collectChunkMeta = (
     landmarkCount: product.landmarks.filter((lm) => inChunk(lm.position[0], lm.position[2])).length,
     ...(subBin ? { subBinPath: subBin.path, subSpanCount: subBin.spanCount } : {}),
     ...(giBin ? { giBinPath: giBin.path, giBrickCount: giBin.brickCount } : {}),
+    ...(rayBin ? { rayBinPath: rayBin.path, rayBrickCount: rayBin.brickCount } : {}),
     boxColliderCount: colliders.length,
     ...(colliders.length > 0 ? { boxColliders: colliders } : {}),
     voxelGi: {
