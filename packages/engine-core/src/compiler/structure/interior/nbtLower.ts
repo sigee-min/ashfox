@@ -24,6 +24,7 @@ import {
 import { DIRS4, OUTWARD } from '../spatial';
 import {
   defaultBlock,
+  hangingLightState,
   resolveGridState,
   type BlockCatalog,
   type BlockDescriptor,
@@ -65,10 +66,7 @@ const interiorPalette = (blocks: BlockCatalog, arch: StyleDnaArch): ArchVanillaP
     door: role('door'),
     trim: blocks.get(trim.block)?.value.pillar ? { ...trim, axis: 'y' } : trim,
     slab: { ...role('slab'), properties: { type: 'bottom' } },
-    light:
-      blocks.get(light.block)?.value.alternate === 'hanging'
-        ? { ...light, properties: { hanging: 'true' } }
-        : light,
+    light: hangingLightState(blocks, light),
   };
 };
 
@@ -110,7 +108,7 @@ const WALL_MOUNT_SHAPES = new Set<BlockShapeKind>(['trapdoor', 'pane', 'fence', 
 const isWallMountableState = (c: LowerCtx, s: BlockState) => {
   const desc = c.describe(s);
   return (
-    desc.hanging ||
+    desc.keys.includes('hanging') ||
     (desc.overlay && desc.passable && desc.light) ||
     WALL_MOUNT_SHAPES.has(desc.shape)
   );
@@ -377,10 +375,16 @@ const lowerCeilingFixture = (c: LowerCtx, lx: number, ly: number, lz: number): v
   }
   const lightState: BlockState = isHangingState(c, c.pal.light)
     ? c.pal.light
-    : { ...defaultBlock(c.blocks, 'pendant_light'), properties: { hanging: 'true' } };
+    : {
+        ...defaultBlock(c.blocks, 'pendant_light'),
+        properties: { hanging: 'true' },
+      };
   setCell(c, lx, ly, lz, lightState);
   for (let cy = ly + 1; cy < c.h - 1; cy += 1) {
-    setCell(c, lx, cy, lz, { ...defaultBlock(c.blocks, 'suspension'), axis: 'y' });
+    setCell(c, lx, cy, lz, {
+      ...defaultBlock(c.blocks, 'suspension'),
+      axis: 'y',
+    });
   }
 };
 

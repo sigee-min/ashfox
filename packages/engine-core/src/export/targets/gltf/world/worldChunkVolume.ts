@@ -201,9 +201,36 @@ export const addSubVoxelLocal = (vol: ChunkVoxelVolume, entry: SubVoxelEntry): v
   vol.subVoxels.push(entry);
 };
 
+const BOX_SIXTEENTH = 1 / 16;
+
+const normalizeOpaqueGiBoxes = (
+  boxes: NonNullable<SubVoxelEntry['boxes']>,
+): {
+  readonly from: readonly [number, number, number];
+  readonly to: readonly [number, number, number];
+}[] => {
+  const out: {
+    readonly from: readonly [number, number, number];
+    readonly to: readonly [number, number, number];
+  }[] = [];
+  for (const box of boxes) {
+    if (box.layer === 'emissive') continue;
+    out.push({
+      from: [box.from[0] * BOX_SIXTEENTH, box.from[1] * BOX_SIXTEENTH, box.from[2] * BOX_SIXTEENTH],
+      to: [box.to[0] * BOX_SIXTEENTH, box.to[1] * BOX_SIXTEENTH, box.to[2] * BOX_SIXTEENTH],
+    });
+  }
+  return out;
+};
+
 /** Physical subvoxel occupancy fraction in `[0, 1]` derived from kind and actual box geometry. */
-export const chunkSubVoxelCoverage = (entry: SubVoxelEntry): number =>
-  subVoxelCoverage(entry.kind, entry.boxes, entry.curbHeightM);
+export const chunkSubVoxelCoverage = (entry: SubVoxelEntry): number => {
+  if (entry.boxes && entry.boxes.length > 0) {
+    const normalized = normalizeOpaqueGiBoxes(entry.boxes);
+    return normalized.length === 0 ? 0 : subVoxelCoverage('boxes', normalized, entry.curbHeightM);
+  }
+  return subVoxelCoverage(entry.kind, undefined, entry.curbHeightM);
+};
 
 /** Derives the shipped GI brick core cell spacing (metres) from a chunk's horizontal span. */
 export const chunkGiCellScaleM = (spanM: number): number => spanM / VOXEL_GI_BRICK_CORE;
@@ -245,12 +272,14 @@ export const addSubVoxelWorld = (
   facing: 0 | 90 | 180 | 270,
   half: 'bottom' | 'top' = 'bottom',
   connMask = 0,
+  boxes?: SubVoxelEntry['boxes'],
 ): void =>
   addSubVoxelLocal(vol, {
     x: worldCellX(vol, wx),
     y: worldCellY(vol, wy),
     z: worldCellZ(vol, wz),
     kind,
+    ...(boxes ? { boxes } : {}),
     layer,
     facing,
     half,

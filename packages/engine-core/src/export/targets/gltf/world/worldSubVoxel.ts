@@ -1,5 +1,7 @@
 import { hangingEmissions } from '../../../../../../library/sdk/language/interior';
+import { CUBE_FACE_FRAMES, type CubeFaceDirection } from '../../../../model/scene';
 import type { WorldProduct } from '../../../../compiler/world/contract';
+import type { CardinalFacing } from '../../../../project/structure/contract';
 import { pushTerrainQuad, type TerrainMeshBuffers } from './worldBuffer';
 import { getLayerLocal, type ChunkVoxelVolume, type SubVoxelEntry } from './worldChunkVolume';
 import { airCellSkyExposure, SKY_EXPOSURE_MAX, type SkyExposureField } from './worldSkyExposure';
@@ -84,8 +86,8 @@ const pushBoxMeters = (
     readonly number[],
     number,
   ][] = [
-    [[x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0], [0, 1, 0], uvTop, 0],
-    [[x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1], [0, -1, 0], uvTop, 0],
+    [[x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0], [0, 1, 0], uvTop, 16],
+    [[x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1], [0, -1, 0], uvTop, 32],
     [[x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1], [0, 0, 1], uvSideZ, 4],
     [[x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0], [0, 0, -1], uvSideZ, 8],
     [[x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1], [1, 0, 0], uvSideX, 1],
@@ -394,6 +396,30 @@ const emitConnectingMicroBlock = (
 };
 
 import { rotateBox } from '../../../../compiler/structure/mesh/shapes';
+const PUSH_FACE_BITS: Readonly<Record<CubeFaceDirection, number>> = {
+  east: 1,
+  west: 2,
+  south: 4,
+  north: 8,
+  up: 16,
+  down: 32,
+};
+
+const CW_FACES: readonly CardinalFacing[] = ['north', 'east', 'south', 'west'];
+
+const rotateSkipMask = (skipMask: number | undefined, rotSteps: number): number => {
+  if (!skipMask) return 0;
+  let out = 0;
+  for (const dir of CW_FACES) {
+    if ((skipMask & CUBE_FACE_FRAMES[dir].bit) !== 0) {
+      out |= PUSH_FACE_BITS[CW_FACES[(CW_FACES.indexOf(dir) + rotSteps) & 3]!];
+    }
+  }
+  if ((skipMask & CUBE_FACE_FRAMES.up.bit) !== 0) out |= PUSH_FACE_BITS.up;
+  if ((skipMask & CUBE_FACE_FRAMES.down.bit) !== 0) out |= PUSH_FACE_BITS.down;
+  return out;
+};
+
 const emitDeclaredBoxes = (
   vol: ChunkVoxelVolume,
   ctx: SubVoxelSkyContext,
@@ -404,7 +430,8 @@ const emitDeclaredBoxes = (
     y = vol.minY + sv.y * vol.stepY,
     z = vol.originZ + sv.z * vol.stepM;
   const [ao, sky] = subSkyAndAo(vol, ctx, sv);
-  const dir = (['north', 'east', 'south', 'west'] as const)[sv.facing / 90]!;
+  const rotSteps = sv.facing / 90;
+  const dir = CW_FACES[rotSteps]!;
   for (const box of sv.boxes ?? []) {
     const { from: a, to: b } = rotateBox(box, dir);
     const layer = box.surface ? vol.surface.index(box.surface) : sv.layer;
@@ -419,7 +446,7 @@ const emitDeclaredBoxes = (
       layer,
       ao,
       sky,
-      box.skip_mask,
+      rotateSkipMask(box.skip_mask, rotSteps),
       box.layer === 'emissive',
     );
   }
@@ -434,7 +461,8 @@ const emitSimpleSubVoxel = (
   const y0 = vol.minY + sv.y * vol.stepY;
   const z0 = vol.originZ + sv.z * vol.stepM;
   const [ao, sky] = subSkyAndAo(vol, ctx, sv);
-  if (sv.kind === 'boxes') return emitDeclaredBoxes(vol, ctx, sv, buf);
+  if (sv.kind === 'boxes' || sv.kind === hangingEmissions.lantern)
+    return emitDeclaredBoxes(vol, ctx, sv, buf);
   if (sv.kind === 'door') {
     if (sv.facing === 0)
       pushBoxMeters(buf, x0, y0, z0 + 0.8125, x0 + 1, y0 + 1, z0 + 1, sv.layer, ao, sky);
@@ -461,22 +489,7 @@ const emitSimpleSubVoxel = (
   }
   if (sv.kind === 'carpet')
     pushBoxMeters(buf, x0, y0, z0, x0 + 1, y0 + 0.0625, z0 + 1, sv.layer, ao, sky);
-  else if (sv.kind === hangingEmissions.lantern) {
-    pushBoxMeters(
-      buf,
-      x0 + 0.3125,
-      y0 + 0.0625,
-      z0 + 0.3125,
-      x0 + 0.6875,
-      y0 + 0.5,
-      z0 + 0.6875,
-      sv.layer,
-      ao,
-      sky,
-      0,
-      true,
-    );
-  } else pushBoxMeters(buf, x0, y0, z0 + 0.4375, x0 + 1, y0 + 1, z0 + 0.5625, sv.layer, ao, sky);
+  else pushBoxMeters(buf, x0, y0, z0 + 0.4375, x0 + 1, y0 + 1, z0 + 0.5625, sv.layer, ao, sky);
 };
 
 /** Emits greedy-merged slabs, collinear stairs, fences/walls/panes, doors, and lanterns into `buf`. */

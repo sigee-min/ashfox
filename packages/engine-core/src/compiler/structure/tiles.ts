@@ -100,18 +100,27 @@ const EMPTY_DESCRIPTOR: BlockDescriptor = Object.freeze({
   deadwood: false,
   hanging: false,
 });
-export const emptyCell: GridState = Object.freeze({ block: AIR, descriptor: EMPTY_DESCRIPTOR });
+export const emptyCell: GridState = Object.freeze({
+  block: AIR,
+  descriptor: EMPTY_DESCRIPTOR,
+});
 
 const materialOf = (tags: readonly string[]): SurfaceMaterial =>
   tags.find(
     (t): t is SurfaceMaterial => t === 'wood' || t === 'metal' || t === 'glass' || t === 'foliage',
   ) ?? 'stone';
 
+const isHanging = (v: Definition, state: BlockState) =>
+  v.alternate === 'hanging' && state.properties?.hanging === 'true';
+
+/** Returns `state` with `hanging = 'true'` when its catalog block declares a hanging alternate. */
+export const hangingLightState = (blocks: BlockCatalog, state: BlockState): BlockState =>
+  blocks.get(state.block)?.value.alternate === 'hanging'
+    ? { ...state, properties: { hanging: 'true' } }
+    : state;
+
 const selectBoxes = (v: Definition, state: BlockState) => {
-  const alt =
-    v.alternate === 'head'
-      ? state.properties?.part === 'head'
-      : v.alternate === 'hanging' && state.properties?.hanging === 'true';
+  const alt = v.alternate === 'head' ? state.properties?.part === 'head' : isHanging(v, state);
   return alt ? v.alternate_boxes : v.boxes;
 };
 
@@ -176,7 +185,7 @@ const descriptorFor = (v: Definition, state: BlockState): BlockDescriptor => {
     wallGroup: v.tags.find((t) => t.startsWith('group_'))?.slice(6) ?? null,
     bark: has('bark'),
     deadwood: has('deadwood'),
-    hanging: v.alternate === 'hanging',
+    hanging: isHanging(v, state),
   };
 };
 
@@ -255,7 +264,11 @@ const validateVignette = ({ file, id, value }: RecordEntry<'vignette'>) => {
       part.from.some((n, i) => n >= part.to[i]!)
     )
       throw new SourceFailureError([
-        { file, code: 'vignette.invalid', message: id + ' invalid part ' + part.name },
+        {
+          file,
+          code: 'vignette.invalid',
+          message: id + ' invalid part ' + part.name,
+        },
       ]);
     names.add(part.name);
   }
@@ -268,7 +281,11 @@ const interiorStyles = (records: RecordRegistry) => {
     const key = value.architecture;
     if (styles.has(key) || (value.default_interior && defaultInterior))
       throw new SourceFailureError([
-        { file, code: 'style.duplicate', message: 'Duplicate architecture or default ' + key },
+        {
+          file,
+          code: 'style.duplicate',
+          message: 'Duplicate architecture or default ' + key,
+        },
       ]);
     records.get('interior_mood', { id: value.mood, file });
     if (value.default_interior) defaultInterior = key;
@@ -285,7 +302,11 @@ const interiorStyles = (records: RecordRegistry) => {
   for (const { value, file } of records.all('structure_style')) {
     if (!Object.hasOwn(trim.profiles, value.trim_profile))
       throw new SourceFailureError([
-        { file, code: 'style.unknown-trim', message: 'Unknown trim profile ' + value.trim_profile },
+        {
+          file,
+          code: 'style.unknown-trim',
+          message: 'Unknown trim profile ' + value.trim_profile,
+        },
       ]);
   }
   return {
@@ -297,7 +318,11 @@ const interiorStyles = (records: RecordRegistry) => {
       const record = styles.get(id);
       if (!record)
         throw new SourceFailureError([
-          { file: id, code: 'style.unknown', message: 'Unknown architecture ' + id },
+          {
+            file: id,
+            code: 'style.unknown',
+            message: 'Unknown architecture ' + id,
+          },
         ]);
       return record;
     },
@@ -311,7 +336,11 @@ const indexDefaults = (blocks: BlockCatalog) => {
     for (const role of record.value.defaults) {
       if (roles.has(role))
         throw new SourceFailureError([
-          { file: record.file, code: 'block.invalid', message: 'Duplicate block default ' + role },
+          {
+            file: record.file,
+            code: 'block.invalid',
+            message: 'Duplicate block default ' + role,
+          },
         ]);
       roles.set(role, record);
     }
@@ -335,7 +364,11 @@ export const resolveStructureCatalog = (records: RecordRegistry): StructureCatal
     const id = value.palette_key ?? record.id;
     if (id === 'air' || blocks.has(id))
       throw new SourceFailureError([
-        { file, code: 'block.invalid', message: 'Duplicate or reserved block ' + id },
+        {
+          file,
+          code: 'block.invalid',
+          message: 'Duplicate or reserved block ' + id,
+        },
       ]);
     const resolveTile = (
       ref: string,
@@ -455,7 +488,11 @@ export const tileSemantics = (catalog: SurfaceCatalog, tile: string) => {
   const value = surfaceIndex(catalog).get(tile)?.value;
   if (!value?.finish || !value.contact || !value.relief_pattern)
     throw new Error('Structure tile "' + tile + '" has no semantics entry.');
-  return { pbr: value.finish, material: value.contact, normal: value.relief_pattern };
+  return {
+    pbr: value.finish,
+    material: value.contact,
+    normal: value.relief_pattern,
+  };
 };
 
 export const assertCatalogTile = (

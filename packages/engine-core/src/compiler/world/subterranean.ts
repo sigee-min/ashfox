@@ -23,7 +23,9 @@ import {
 } from './subPortals';
 import { APRON_INSET, APRON_BLEND, type CaveRaster, reserveCaveRaster } from './subRaster';
 
-type Profile = import('../../project/stdlib/records').RecordEntry<'cave_profile'>;
+type Profile = Omit<import('../../project/stdlib/records').RecordEntry<'cave_profile'>, 'value'> & {
+  readonly value: WorldCompiledCave['section'];
+};
 
 function* subSockets(
   settlements: readonly WorldCompiledSettlement[],

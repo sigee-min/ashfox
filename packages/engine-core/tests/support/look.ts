@@ -108,10 +108,11 @@ const scope = createRecordScope(
 );
 const { records } = scope;
 
-export const testBridgeProfiles = resolveCivilProfiles(records);
+const structureCatalog = resolveStructureCatalog(records);
+export const testBridgeProfiles = resolveCivilProfiles(records, structureCatalog.blocks);
 const testBiomes = testBridgeProfiles.biomes.map((b) => b.id);
 export const testStructureCatalog = {
-  ...resolveStructureCatalog(records),
+  ...structureCatalog,
   growth: testGrowth,
   biomeIds: new Set(testBiomes),
 };

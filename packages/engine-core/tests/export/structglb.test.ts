@@ -8,6 +8,7 @@ import {
   DEFAULT_ASHFOX_SETTINGS,
   exportStructureGltfResolved,
   parseStructureSource,
+  parseWorldSource,
   type AshfoxSettings,
   type StructureBakedMesh,
   type StructureGrid,
@@ -20,11 +21,17 @@ import {
   rasterizeLimbIntoVoxels,
 } from '../../src/compiler/structure/ops/treeVoxelWriter';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
+import { mergeGridColliders } from '../../src/compiler/structure/meta/colliders';
+import { blockLightReaches } from '../../src/export/targets/gltf/world/worldBlockLight';
+import { chunkSubVoxelCoverage } from '../../src/export/targets/gltf/world/worldChunkVolume';
+import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
+import { caveSegmentHasLantern } from '../../src/export/targets/gltf/world/worldVolDetail';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import { canonicalTextureBytes } from '../../src/export/bundle';
 import type { TextureAsset } from '../../src/model';
 import { sha256ByteDigest } from '../../src/provenance/digest';
 import {
+  applyNodeTransform,
   glbDecoderReady,
   parseGlb,
   readAccessor,
@@ -35,6 +42,7 @@ import { testStructureCatalog } from '../support/look';
 import { registerTest } from '../support/pending';
 import { loadStdLibsCached } from '../support/stdlibs';
 import { testStructureSource } from '../support/structuresource';
+import { compileTestWorld } from '../support/world';
 import { binaryFiles, exportProject } from './fixture';
 
 const relativePosix = (owner: string, spec: string): string =>
@@ -1083,5 +1091,96 @@ structure jamb_cut {
       collectPilasterUpCaps(desertCoveredCut4Mesh, 4)[0]!,
       'tie_beam_cap cutaway maxY=4 exposes ledge at y=3.75',
     );
+    // #3222: stepped building, open-frame collision, world-chunk lantern/post/panel & cave GLB.
+    const s = (d: boolean) =>
+      `ashfox 1\nstructure stepped_subvoxel { size = (15b, 14b, 12b); palette { stone = stone_bricks; plaster = oak_planks; board = spruce_planks; post = spruce_log(axis = y); glass = glass_pane; rail = oak_fence; stair = oak_stairs; slab = oak_slab(type = bottom); door = oak_door(facing = south, half = lower, hinge = left, open = false); ${d ? 'wall_rail = cobblestone_wall; lamp = lantern(hanging = true); stand = lantern(hanging = false); rod = chain; lad = ladder(facing = north);' : ''} } floor ground { at = 0b; height = 5b; room hall { from = (2b, 2b); size = (11b, 8b); kind = hall; wall = stone; floor = board; ceiling = board; frame = post; } facade hall.south { door { at = center; size = (1b, 2b); block = door; } } facade hall.east { window { at = center; size = (3b, 2b); y_offset = 1b; glass = glass; } } facade hall.west { arch { at = center; size = (3b, 3b); frame = stone; } } } floor upper { at = 5b; height = 4b; jetty_s = 1; room loft { from = (2b, 2b); size = (11b, 8b); kind = hall; wall = plaster; floor = board; ceiling = board; frame = post; } facade loft.south { window { at = center; size = (3b, 2b); y_offset = 1b; glass = glass; } } } roof { on = loft; style = gable; axis = x; overhang = 1b; stair = stair; ridge = slab; under_eave = true; } staircase { in_room = hall; style = straight; at = (5b, 4b); y_from = 0b; y_to = 5b; facing = east; stair = stair; landing = slab; rail = rail; } ${d ? 'set { at = (7b, 4b, 10b); block = lamp; } set { at = (5b, 2b, 11b); block = stand; } set { at = (9b, 2b, 11b); block = rod; } set { at = (11b, 2b, 11b); block = lad; } box { from = (1b, 1b, 10b); to = (3b, 1b, 10b); block = rail; } box { from = (11b, 1b, 10b); to = (13b, 1b, 10b); block = wall_rail; }' : ''} }`;
+    const u = (m: string, f = new Map([['s', parseStructureSource(m, 's')]])) =>
+      compileStructureUnits(testStructureCatalog, 's', f, {}, relativePosix);
+    const [a, b, bare] = [s(true), s(true), s(false)].map((m) => u(m));
+    const tc = (r: StructureProduct) =>
+      r.lodLevels!.lod1.batches.reduce((n, t) => n + t.indices.length / 3, 0);
+    const n = a.playableMeta.navigation;
+    assert.deepEqual(a.playableMeta.bounds, b.playableMeta.bounds);
+    assert.equal(Buffer.compare(buildStructureGlbBytes(a), buildStructureGlbBytes(b)), 0);
+    assert.ok(n.walkableCellCount > 0 && n.entryCells.length > 0 && n.floorLevels.length > 1);
+    assert.ok((a.bakedMesh.trimCount ?? 0) > 0 && !a.lodLevels!.lod1.trimCount && tc(a) > tc(bare));
+    assert.ok(a.lodLevels!.lod1.batches.some((t) => t.layer === 'emissive' && t.indices.length));
+    const ls = (h: string) =>
+      a.grid.states.find((t) => t.block === 'lantern' && t.properties?.hanging === h)!;
+    const [hS, stS, air] = [ls('true'), ls('false'), a.grid.states[0]!];
+    const [hD, sD] = [hS.descriptor, stS.descriptor];
+    assert.ok(hD.hanging && !sD.hanging && hD.boxes.length === 9 && sD.boxes.length === 8);
+    assert.ok(hD.keys.includes('hanging') && sD.keys.includes('hanging'));
+    const z0 = { x: 0, y: 0, z: 0, layer: 0, facing: 0, half: 'top', connMask: 0 } as const;
+    const cov = chunkSubVoxelCoverage({ ...z0, kind: 'boxes', boxes: hD.boxes });
+    const b2 = [0, 13].map((i) => ({
+      ...hD.boxes[1]!,
+      from: [i, 0, 0] as const,
+      to: [i + 3, 16, 16] as const,
+    }));
+    const fd = { ...hD, passable: false, boxes: b2 };
+    const [v1, st] = [publishReadonly(new Int32Array([1])), [air, { ...hS, descriptor: fd }]];
+    const m = { size: [1, 1, 1] as const, voxels: v1, customTags: [null], states: st };
+    const fg: StructureGrid = Object.assign({}, a.grid, m);
+    const mc = mergeGridColliders(fg, [air.descriptor, fd], false).length;
+    assert.ok(cov > 0.01 && cov < 0.15 && mc === 2);
+    const ws =
+      'ashfox 1\nworld lw { import "../structures/st.ashfox" as st; import "std/asset/tree/blossom_maple" as blossom_maple; terrain { seed = 1; size = 64u; chunk_size = 64u; sea_level = -8; } region r { landform = continent; at = (0, 0); radius = 32; elevation = 4; blend = 2; ruggedness = 0; } settlement s { at = (0, 0); radius = 24; safe_zone = 24; tier = hamlet; flatten { blend = 2; elevation = 4; } plan = main_street; center = none; dressing = low; infill = false; buildings { use b0 : st { offset = (0.5, 0, 0); facing = south; } use b90 : st { offset = (16, 0, 0.5); facing = east; } } } }';
+    const cw = compileTestWorld(parseWorldSource(ws), { 'structures/st.ashfox': s(true) });
+    const lr = cw.structures!.stepped_subvoxel!;
+    const ex = { overlay: false, furniture: false, zone: 'exterior' as const };
+    const d1 = lr.blockDescriptors!.map((d) => ({ ...d, ...ex }));
+    const st1 = { ...cw.structures, stepped_subvoxel: { ...lr, blockDescriptors: d1 } };
+    const rd = (w: typeof cw) => {
+      const { glbBytes, surfaceIds: ids } = buildWorldChunkArtifact(w, 0, 0);
+      const { doc, bin } = parseGlb(glbBytes);
+      const tm = (t: string, c: BufferViewCache = new Map()) => {
+        const n = doc.nodes.find((r) => r.name?.endsWith('_' + t))!;
+        const a2 = doc.meshes[n.mesh!]!.primitives[0]!.attributes;
+        const g = (k: number) => readAccessor(doc, bin, k, c);
+        return [applyNodeTransform(g(a2.POSITION!), n), g(a2.TEXCOORD_1!)] as const;
+      };
+      const [P, U] = tm('LOD0');
+      const ly = (i: number) => Math.round(U[i * 2 + 1]! * 255);
+      const cb = (x: number, y: number, z: number, l?: number) => {
+        const ok = (v: number, g: number) => Math.abs(v - g - 0.5) < 0.51;
+        const r = [...Array(P.length / 3).keys()]
+          .filter((i) => (l === undefined || ly(i) === l) && ok(P[i * 3]!, x))
+          .filter((i) => ok(P[i * 3 + 1]!, y) && ok(P[i * 3 + 2]!, z))
+          .map((i) => [P[i * 3]!, P[i * 3 + 1]!, P[i * 3 + 2]!]);
+        const lo = (k: number) => Math.min(...r.map((v) => v[k]!));
+        const hi = (k: number) => Math.max(...r.map((v) => v[k]!));
+        return [r.length, lo(1) - y, hi(1) - y, (k: number) => hi(k) - lo(k)] as const;
+      };
+      const cnt = (l: number) => U.filter((v, i) => i % 2 && Math.round(v * 255) === l).length;
+      return { ids, tm, cb, cnt };
+    };
+    const ch = rd({ ...cw, structures: st1 });
+    const [ir, lm] = ['Block_iron_flue', 'ArchLanternSurface'].map((t) => ch.ids.indexOf(t));
+    const [hg, hc] = [ch.cb(0, 8, 4, ir), ch.cb(0, 8, 4, lm)];
+    const [sg, sc] = [ch.cb(-2, 6, 5, ir), ch.cb(-2, 6, 5, lm)];
+    assert.ok(hg[0] > 0 && hc[0] === 16 && hc[3](0) < 0.45 && hc[1] >= 0.17 && hg[2] > 0.9);
+    assert.ok(sg[0] > 0 && sc[0] === 16 && sc[3](0) < 0.45 && sc[1] >= 0.05 && sg[2] <= 0.9);
+    const [p0, p90, c0] = [ch.cb(4, 6, 5), ch.cb(21, 6, -4), ch.cb(2, 6, 5)];
+    assert.ok(p0[0] > 0 && p0[3](2) < 0.25 && p90[0] > 0 && p90[3](0) < 0.25);
+    assert.ok(c0[0] > 0 && c0[3](0) < 0.25 && c0[3](2) < 0.25);
+    assert.ok(['LOD1', 'LOD2'].every((t) => ch.tm(t)[1].length > 0));
+    const cv = (h: number, l: string) =>
+      `ashfox 1\nworld cv { terrain { seed = 3222; size = 64u; chunk_size = 64u; sea_level = -8; } region r { landform = continent; at = (0, 0); radius = 30; elevation = 24; blend = 4; ruggedness = 0.02; } cave v { profile = masonry_vault; entrance = (-18, 2, 0); exit = (18, 2, 0); path = [(-6, 2, 0), (6, 2, 0)]; radius = 4; height = ${h}; connect_roads = true; lighting = ${l}; } }`;
+    const cvHi = compileTestWorld(parseWorldSource(cv(6, 'lantern')));
+    const cvLo = compileTestWorld(parseWorldSource(cv(4, 'none')));
+    const [hi, lo] = [rd(cvHi), rd(cvLo)];
+    const [hI, hG] = ['Block_iron_flue', 'ArchWindowGlowSurface'].map((t) => hi.ids.indexOf(t));
+    const qs = cvHi.caves[0]!.segments.filter((g, i) => caveSegmentHasLantern(g, i));
+    assert.ok(cvHi.caves[0]!.segments.some((g, i) => i === 2 && caveSegmentHasLantern(g, i)));
+    assert.ok(hI >= 0 && hG >= 0 && blockLightReaches(cvHi, -32, -32, 64, 1));
+    assert.equal(hi.cnt(hG), qs.length * 16);
+    const rc = (g: (typeof qs)[number], l: number) =>
+      hi.cb(Math.round(g.center[0]), Math.round(g.ceilingY) - 1, Math.round(g.center[2]), l);
+    assert.ok(qs.every((g) => rc(g, hI)[0] === 152 && rc(g, hI)[2] > 0.9));
+    assert.ok(qs.every((g) => rc(g, hG)[0] === 16 && rc(g, hG)[1] >= 0.18));
+    const noLan = !cvLo.caves[0]!.segments.some(caveSegmentHasLantern);
+    assert.ok(noLan && !blockLightReaches(cvLo, -32, -32, 64, 1));
+    assert.ok(!lo.ids.includes('Block_iron_flue') && !lo.ids.includes('ArchWindowGlowSurface'));
   })(),
 );
