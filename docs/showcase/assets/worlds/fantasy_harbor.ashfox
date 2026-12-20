@@ -16,6 +16,12 @@ world fantasy_harbor {
   import "../structures/harbor/blue_rowhouse.ashfox" as blue_rowhouse;
   import "../structures/harbor/terra_house.ashfox" as terra_house;
   import "../structures/harbor/harbor_lighthouse.ashfox" as harbor_lighthouse;
+  import "../structures/harbor/harbor_warehouse.ashfox" as harbor_warehouse;
+  import "../structures/harbor/port_watchhall.ashfox" as port_watchhall;
+  import "../structures/harbor/harbor_pier.ashfox" as harbor_pier;
+  import "../structures/harbor/sea_skiff.ashfox" as sea_skiff;
+  import "../structures/harbor/trade_brig.ashfox" as trade_brig;
+  import "../structures/harbor/quay_parapet.ashfox" as quay_parapet;
 
   terrain {
     seed = 714; size = 256u; chunk_size = 64u; streaming = true;
@@ -37,8 +43,8 @@ world fantasy_harbor {
     camera { fov = 60; } stage = night; weather = rain; rain = 0.78; wetness = 0.96; size = (1280, 720);
   }
   preview dock_day {
-    camera = perspective; at = (22, 6.2, -5.5); target = (50, 7.5, 36);
-    camera { fov = 58; } stage = golden_hour; weather = clear; size = (1280, 720);
+    camera = perspective; at = (26.5, 6.2, -4.5); target = (39, 6.8, 42);
+    camera { fov = 62; } stage = golden_hour; weather = clear; size = (1280, 720);
   }
 
   region harbor_headland {
@@ -64,16 +70,23 @@ world fantasy_harbor {
 
   settlement harbor_town {
     theme = harbor.HarborTheme;
-    at = (-16, -6); radius = 52; safe_zone = 58;
+    at = (-16, -6); radius = 58; safe_zone = 64;
     tier = town; plan = hillside; center = market_square;
     dressing = high; palette = stucco_tile;
     districts = [harbor_quay, market_ward, artisan_residential];
     buildings {
-      harbor_inn as port_inn;
-      chandler_hall as dock_chandler;
-      red_rowhouse as terrace_red;
-      blue_rowhouse as terrace_blue;
-      terra_house as cove_house;
+      use port_inn : harbor_inn { at = (-15.5, 9); facing = north; }
+      use dock_chandler : chandler_hall { at = (-1.5, 4.5); facing = north; }
+      use terrace_red : red_rowhouse { at = (-23.5, -24); facing = north; }
+      use terrace_blue : blue_rowhouse { at = (-38, 3.5); facing = east; }
+      use cove_house : terra_house { at = (-34.5, -25); facing = north; }
+      use east_warehouse : harbor_warehouse { at = (28.5, -14); facing = south; }
+      use shore_warehouse : harbor_warehouse { at = (26.5, -30); facing = south; }
+      use hill_watchhall : port_watchhall { at = (-21.5, -44.5); facing = south; }
+      use upper_red : red_rowhouse { at = (-48.5, -36); facing = south; }
+      use upper_blue : blue_rowhouse { at = (-46.5, -48); facing = south; }
+      use upper_terra : terra_house { at = (-4.5, -34); facing = south; }
+      use dock_parapet : quay_parapet { at = (26, 2); facing = east; }
     }
   }
 
@@ -109,11 +122,14 @@ world fantasy_harbor {
   poi quay_lamp_1 { asset = village_lantern; at = (6.5, -3.5); }
   poi quay_lamp_2 { asset = village_lantern; at = (-3.5, -3.5); }
   poi quay_lamp_4 { asset = village_lantern; at = (-23.5, -3.5); }
-  poi alley_lamp_0 { asset = village_lantern; at = (11.5, -8.5); }
+  poi alley_lamp_0 { asset = village_lantern; at = (11.5, -9.5); }
   poi alley_lamp_1 { asset = village_lantern; at = (1.5, -8.5); }
   poi alley_lamp_2 { asset = village_lantern; at = (-8.5, -8.5); }
   poi alley_lamp_3 { asset = village_lantern; at = (-18.5, -8.5); }
   poi alley_lamp_4 { asset = village_lantern; at = (-28.5, -8.5); }
   poi beacon_lamp_0 { asset = village_lantern; at = (46.5, 38.5); }
   poi beacon_lamp_1 { asset = village_lantern; at = (52.5, 48.5); }
+  poi bay_skiff { asset = sea_skiff; at = (10.5, -4, 28.5); facing = east; }
+  poi bay_brig { asset = trade_brig; at = (-1.5, -7, 38.5); facing = north; }
+  poi east_pier { asset = harbor_pier; at = (39.5, -2, 5.5); facing = east; }
 }

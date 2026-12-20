@@ -1,0 +1,106 @@
+ashfox 1
+structure trade_brig {
+  import "std/structure/block/lighting" as lighting;
+  import "std/structure/block/shapes" as shapes;
+  import "std/structure/block/solids" as solids;
+  import "std/structure/block/trees" as trees;
+  import "std/structure/block/tables" as tables;
+  import "std/structure/block/fixtures" as fixtures;
+  import "std/structure/surface/materials" as styles;
+  seed = 1415; density = 2; traits { tags = [prop, boat, coastal]; }
+  style = styles.RusticInterior;
+  size = (11b, 26b, 21b);
+  outputs = [java_structure, glb];
+  palette {
+    planks = solids.block_spruce_planks;
+    stripe = solids.block_red_terracotta;
+    trim_white = solids.block_calcite;
+    deck = solids.block_oak_planks;
+    post = trees.block_spruce_log(axis = y);
+    beam_x = trees.block_dark_oak_log(axis = x);
+    beam_z = trees.block_dark_oak_log(axis = z);
+    sail = solids.block_white_wool;
+    sail_shade = solids.block_light_gray_wool;
+    pane = shapes.block_glass_pane;
+    ledge = shapes.block_oak_slab(type = top);
+    rail = shapes.block_spruce_fence;
+    door = shapes.block_dark_oak_door(facing = north, half = lower, hinge = left, open = false);
+    roof_tile = shapes.block_dark_oak_stairs;
+    trim = shapes.block_spruce_slab(type = bottom);
+    lamp = lighting.block_lantern(hanging = false);
+    lamp_hang = lighting.block_lantern(hanging = true);
+    chest = tables.block_chest;
+    table = tables.block_cartography_table;
+    carpet = fixtures.block_red_carpet;
+    flag = fixtures.block_red_banner;
+  }
+  // Weighted anchor keel descending to seabed (world y=-7 -> waterline world y=0 at local y=7).
+  box { from = (5b, 0b, 10b); to = (5b, 4b, 10b); block = post; }
+  // Deep keel and curved sweeping timber hull.
+  box { from = (4b, 5b, 6b); to = (6b, 6b, 14b); block = post; }
+  box { from = (3b, 7b, 4b); to = (7b, 7b, 16b); block = stripe; }
+  box { from = (4b, 7b, 3b); to = (6b, 7b, 3b); block = stripe; }
+  box { from = (4b, 7b, 17b); to = (6b, 7b, 17b); block = stripe; }
+  // Broad waterline hull deck & trim band.
+  box { from = (2b, 8b, 5b); to = (8b, 8b, 16b); block = planks; }
+  box { from = (3b, 8b, 3b); to = (7b, 8b, 4b); block = planks; }
+  box { from = (3b, 8b, 17b); to = (7b, 8b, 17b); block = planks; }
+  box { from = (2b, 9b, 5b); to = (8b, 9b, 16b); block = trim_white; }
+  box { from = (3b, 9b, 4b); to = (7b, 9b, 17b); block = deck; }
+  // Gunwale rails & long projecting bowsprit.
+  box { from = (2b, 10b, 5b); to = (2b, 10b, 16b); block = rail; }
+  box { from = (8b, 10b, 5b); to = (8b, 10b, 16b); block = rail; }
+  box { from = (3b, 10b, 17b); to = (7b, 10b, 17b); block = rail; }
+  box { from = (5b, 9b, 0b); to = (5b, 9b, 3b); block = beam_z; }
+  box { from = (5b, 10b, 1b); to = (5b, 10b, 2b); block = beam_z; }
+  set { at = (5b, 10b, 18b); block = post; }
+  set { at = (5b, 11b, 18b); block = lamp; }
+  set { at = (5b, 11b, 2b); block = lamp; }
+  // Aft captain's deckhouse cabin (passes all 6 hard gates!).
+  floor ground {
+    at = 9b; height = 5b;
+    room cabin {
+      from = (3b, 12b); size = (5b, 5b); kind = cabin;
+      plinth = planks; wall = planks; floor = deck; ceiling = deck; frame = post;
+    }
+    facade cabin.north {
+      door {
+        at = center; size = (1b, 2b); block = door; hinge = left;
+        frame = post; lintel = beam_x;
+      }
+    }
+    facade cabin_win {
+      on = [cabin.south, cabin.east, cabin.west];
+      window { at = center; size = (3b, 2b); y_offset = 1b; glass = pane; sill = ledge; lintel = beam_x; }
+    }
+  }
+  roof {
+    on = cabin; style = gable; axis = z; pitch = standard; overhang = 1b;
+    stair = roof_tile; trim = trim; ridge = trim; gable = trim_white; under_eave = true;
+  }
+  // Foremast with yardarm and striped nautical square sail.
+  box { from = (5b, 9b, 5b); to = (5b, 21b, 5b); block = post; }
+  box { from = (2b, 17b, 5b); to = (8b, 17b, 5b); block = beam_x; }
+  box { from = (2b, 13b, 4b); to = (8b, 16b, 4b); block = sail; }
+  box { from = (2b, 14b, 4b); to = (8b, 14b, 4b); block = stripe; }
+  box { from = (5b, 13b, 4b); to = (5b, 16b, 4b); block = sail_shade; }
+  box { from = (3b, 12b, 4b); to = (7b, 12b, 4b); block = sail_shade; }
+  set { at = (5b, 22b, 5b); block = flag; }
+  // Tall mainmast with billowing striped upper & lower sails + crow's nest.
+  box { from = (5b, 9b, 10b); to = (5b, 24b, 10b); block = post; }
+  box { from = (1b, 18b, 10b); to = (9b, 18b, 10b); block = beam_x; }
+  box { from = (2b, 22b, 10b); to = (8b, 22b, 10b); block = beam_x; }
+  box { from = (1b, 13b, 9b); to = (9b, 17b, 9b); block = sail; }
+  box { from = (1b, 15b, 9b); to = (9b, 15b, 9b); block = stripe; }
+  box { from = (5b, 13b, 9b); to = (5b, 17b, 9b); block = sail_shade; }
+  box { from = (2b, 12b, 9b); to = (8b, 12b, 9b); block = sail_shade; }
+  box { from = (2b, 19b, 9b); to = (8b, 21b, 9b); block = sail; }
+  box { from = (2b, 20b, 9b); to = (8b, 20b, 9b); block = stripe; }
+  box { from = (4b, 18b, 9b); to = (6b, 18b, 11b); block = rail; }
+  set { at = (5b, 25b, 10b); block = lamp; }
+  set { at = (4b, 10b, 15b); block = chest; }
+  set { at = (6b, 10b, 15b); block = table; }
+  set { at = (5b, 10b, 14b); block = carpet; }
+  set { at = (5b, 13b, 14b); block = lamp_hang; }
+  anchor entrance : std.entry { room = cabin; wall = north; normal = north; pool = "harbor:brig"; target = "bay"; }
+}

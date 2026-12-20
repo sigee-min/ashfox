@@ -1,0 +1,107 @@
+ashfox 1
+structure harbor_pier {
+  import "std/structure/block/lighting" as lighting;
+  import "std/structure/block/shapes" as shapes;
+  import "std/structure/block/solids" as solids;
+  import "std/structure/block/trees" as trees;
+  import "std/structure/block/tables" as tables;
+  import "std/structure/block/fixtures" as fixtures;
+  import "std/structure/surface/materials" as styles;
+  seed = 1413; density = 2; traits { tags = [prop, dock, coastal]; }
+  style = styles.RusticInterior;
+  size = (9b, 18b, 22b);
+  outputs = [java_structure, glb];
+  palette {
+    base = mix(solids.block_stone_bricks * 75%, solids.block_mossy_stone_bricks * 25%);
+    brick = solids.block_bricks;
+    boards = solids.block_spruce_planks;
+    oak_boards = solids.block_oak_planks;
+    post = trees.block_dark_oak_log(axis = y);
+    beam_x = trees.block_spruce_log(axis = x);
+    beam_z = trees.block_spruce_log(axis = z);
+    pane = shapes.block_glass_pane;
+    ledge = shapes.block_oak_slab(type = top);
+    rail = shapes.block_spruce_fence;
+    slab = shapes.block_spruce_slab(type = bottom);
+    door = shapes.block_oak_door(facing = north, half = lower, hinge = left, open = false);
+    roof_tile = shapes.block_dark_oak_stairs;
+    trim = shapes.block_polished_deepslate_stairs;
+    ridge = shapes.block_spruce_slab(type = bottom);
+    lamp = lighting.block_lantern(hanging = false);
+    lamp_hang = lighting.block_lantern(hanging = true);
+    chest = tables.block_chest;
+    table = tables.block_cartography_table;
+    stove = solids.block_furnace;
+    pot = fixtures.block_flower_pot;
+    carpet = fixtures.block_red_carpet;
+    step = shapes.block_spruce_stairs(facing = north, half = bottom);
+  }
+  // Compact stone piling footing at local y=0 anchors the pier house onto the quay edge.
+  box { from = (4b, 0b, 4b); to = (4b, 1b, 4b); block = base; }
+  // Landward bait-master shack sits flush on the quay/shoreline (local y=2, deck sits just above water!).
+  floor ground {
+    at = 2b; height = 8b;
+    room shack {
+      from = (2b, 2b); size = (5b, 5b); kind = dock;
+      plinth = base; wall = boards; floor = oak_boards; ceiling = oak_boards; frame = post;
+    }
+    facade shack.south {
+      door {
+        at = center; size = (1b, 2b); block = door; hinge = left;
+        frame = post; lintel = beam_x;
+        porch { depth = 1; floor = base; pillars = post; lamps = lamp; steps = step; }
+      }
+      window { at = center; size = (3b, 2b); y_offset = 5b; glass = pane; sill = ledge; lintel = beam_x; }
+    }
+    facade windows {
+      on = [shack.west, shack.east, shack.north];
+      window { at = center; size = (3b, 2b); y_offset = 2b; glass = pane; sill = ledge; lintel = beam_x; }
+    }
+  }
+  roof {
+    on = shack; style = gable; axis = z; pitch = steep; overhang = 1b;
+    stair = roof_tile; trim = trim; ridge = ridge; gable = brick; under_eave = true;
+  }
+  // Wooden pier jetty extending over the bay water at y=3, connected face-to-face with shack wall z=6!
+  box { from = (2b, 3b, 7b); to = (6b, 3b, 20b); block = boards; }
+  // Wider T-head mooring landing at the seaward tip.
+  box { from = (0b, 3b, 18b); to = (8b, 3b, 21b); block = oak_boards; }
+  // Heavy longitudinal timber edge beams.
+  box { from = (2b, 3b, 8b); to = (2b, 3b, 18b); block = beam_z; }
+  box { from = (6b, 3b, 8b); to = (6b, 3b, 18b); block = beam_z; }
+  // Structural timber pilings plunging straight down into the bay water (y=1..2 -> submerged cleanly!).
+  box { from = (2b, 1b, 9b); to = (2b, 5b, 9b); block = post; }
+  box { from = (6b, 1b, 9b); to = (6b, 5b, 9b); block = post; }
+  box { from = (2b, 1b, 13b); to = (2b, 5b, 13b); block = post; }
+  box { from = (6b, 1b, 13b); to = (6b, 5b, 13b); block = post; }
+  box { from = (2b, 1b, 17b); to = (2b, 4b, 17b); block = post; }
+  box { from = (6b, 1b, 17b); to = (6b, 4b, 17b); block = post; }
+  box { from = (0b, 1b, 18b); to = (0b, 5b, 18b); block = post; }
+  box { from = (8b, 1b, 18b); to = (8b, 5b, 18b); block = post; }
+  box { from = (0b, 1b, 21b); to = (0b, 6b, 21b); block = post; }
+  box { from = (8b, 1b, 21b); to = (8b, 6b, 21b); block = post; }
+  // Pier side railings and warm harbor lanterns.
+  box { from = (2b, 4b, 9b); to = (2b, 4b, 17b); block = rail; }
+  box { from = (6b, 4b, 9b); to = (6b, 4b, 17b); block = rail; }
+  set { at = (2b, 6b, 13b); block = lamp; }
+  set { at = (6b, 6b, 13b); block = lamp; }
+  set { at = (0b, 7b, 21b); block = lamp; }
+  set { at = (8b, 7b, 21b); block = lamp; }
+  // Dock cargo crates and mooring bench.
+  set { at = (3b, 4b, 11b); block = oak_boards; }
+  set { at = (5b, 4b, 15b); block = oak_boards; }
+  set { at = (5b, 5b, 15b); block = slab; }
+  set { at = (1b, 4b, 19b); block = oak_boards; }
+  set { at = (7b, 4b, 20b); block = oak_boards; }
+  // Native voxel interior furnishings (solidly attached to floor/ceiling, no floating blocks).
+  set { at = (3b, 3b, 3b); block = chest; }
+  set { at = (5b, 3b, 3b); block = table; }
+  set { at = (4b, 3b, 3b); block = stove; }
+  set { at = (3b, 4b, 3b); block = pot; }
+  set { at = (4b, 3b, 4b); block = carpet; }
+  set { at = (4b, 9b, 4b); block = lamp_hang; }
+  // Solid 5x5 stone quay foundation (local y=2, world y=0) sits flush on the waterline with zero skinny pegs!
+  box { from = (2b, 2b, 2b); to = (6b, 2b, 6b); block = base; }
+  box { from = (2b, 2b, 7b); to = (6b, 2b, 7b); block = base; }
+  anchor entrance : std.entry { room = shack; wall = south; normal = south; pool = "harbor:pier"; target = "bay"; }
+}

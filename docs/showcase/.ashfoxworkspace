@@ -228,6 +228,30 @@
           {
             "subpath": "./harbor/harbor_lighthouse",
             "path": "harbor/harbor_lighthouse.ashfox"
+          },
+          {
+            "subpath": "./harbor/harbor_warehouse",
+            "path": "harbor/harbor_warehouse.ashfox"
+          },
+          {
+            "subpath": "./harbor/port_watchhall",
+            "path": "harbor/port_watchhall.ashfox"
+          },
+          {
+            "subpath": "./harbor/harbor_pier",
+            "path": "harbor/harbor_pier.ashfox"
+          },
+          {
+            "subpath": "./harbor/sea_skiff",
+            "path": "harbor/sea_skiff.ashfox"
+          },
+          {
+            "subpath": "./harbor/trade_brig",
+            "path": "harbor/trade_brig.ashfox"
+          },
+          {
+            "subpath": "./harbor/quay_parapet",
+            "path": "harbor/quay_parapet.ashfox"
           }
         ],
         "dependencies": []
