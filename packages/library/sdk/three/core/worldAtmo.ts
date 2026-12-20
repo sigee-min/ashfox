@@ -419,6 +419,17 @@ function setStillCamera(csm: ThreeCsm, camera: THREE.Camera, lastProjection: THR
   lastProjection.copy(camera.projectionMatrix);
 }
 
+const readHostState = (r: THREE.WebGLRenderer) => ({
+  exposure: r.toneMappingExposure,
+  clearColor: r.getClearColor(new THREE.Color()),
+  clearAlpha: r.getClearAlpha(),
+});
+
+const restoreHostState = (r: THREE.WebGLRenderer, s: ReturnType<typeof readHostState>): void => {
+  r.toneMappingExposure = s.exposure;
+  r.setClearColor(s.clearColor, s.clearAlpha);
+};
+
 interface WorldAtmoMeta {
   readonly seaLevel?: number;
   readonly atmosphere?: WorldAtmosphereWire;
@@ -591,7 +602,7 @@ export function createAshfoxWorldAtmosphere(
     envIntensity: number;
     bg: THREE.Scene['background'];
     fog: THREE.Scene['fog'];
-    exposure: number | null;
+    host: ReturnType<typeof readHostState> | null;
   } | null = null;
   let lastAppliedEv: number | undefined;
   const syncExposure = (): void => {
@@ -928,7 +939,7 @@ export function createAshfoxWorldAtmosphere(
         envIntensity: scene.environmentIntensity,
         bg: scene.background,
         fog: scene.fog,
-        exposure: renderer ? renderer.toneMappingExposure : null,
+        host: renderer ? readHostState(renderer) : null,
       };
       if (renderer) skyLut.ensureBaked(renderer);
       if (pendingBake || !envRT) bakeEnvironment();
@@ -949,8 +960,8 @@ export function createAshfoxWorldAtmosphere(
       scene.environmentIntensity = savedState.envIntensity;
       scene.background = savedState.bg;
       scene.fog = savedState.fog;
-      if (renderer && savedState.exposure !== null)
-        renderer.toneMappingExposure = savedState.exposure;
+      // Restore host exposure, clear color and alpha together once per active interval.
+      if (renderer && savedState.host) restoreHostState(renderer, savedState.host);
       lastAppliedEv = undefined;
       savedState = null;
     }
