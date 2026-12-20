@@ -588,49 +588,30 @@ export async function run() {
   const bWatM = new THREE.Mesh(new THREE.PlaneGeometry(4, 4).rotateX(-Math.PI / 2), bWatMat); bWatM.userData.ashfoxRole = 'water';
   const bWat = bReadMat(bWatM, 0.9, 0.9)[0]!;
   const bOrd = bReadMat(new THREE.Mesh(new THREE.PlaneGeometry(4, 4).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ roughness: 0.9, normalMap: bNorm })), 0.9, 0)[0]!;
-  const bTexBeforeDisp = renderer.info.memory.textures;
-  bPass.dispose();
-  const bTexAfterDisp = renderer.info.memory.textures;
-  const basinRes = { wet: bWet, dry: bDry, sh: bSh, off: bOff, vert: bVert, arr: bArr, wat: bWat, ord: bOrd, borrowedDisp: bBorrowedDisp, ownedReleased: bTexBeforeDisp - bTexAfterDisp };
-  // N3: film grade luminance-dependent chroma response, two simultaneous worlds, wet floor override.
-  const fmSc = new THREE.Scene(), fmGeo = new THREE.PlaneGeometry(1, 4);
-  const fmCols = [[0, 0, 0], [0.05, 0.022, 0.006], [0.45, 0.2, 0.05], [4.5, 2.0, 0.5]];
-  const fmMats = fmCols.map((c) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c[0]!, c[1]!, c[2]!), toneMapped: false }));
-  fmMats.forEach((m, i) => { const mesh = new THREE.Mesh(fmGeo, m); mesh.position.x = i - 1.5; fmSc.add(mesh); });
-  const fmCam = new THREE.OrthographicCamera(-2, 2, 1, -1, 0.1, 10); fmCam.position.z = 5;
+  // N3: film grade luminance chroma, two-world isolation, wet floor via shared bPass/bRt.
+  const fmSc = new THREE.Scene(), fmGeo = new THREE.PlaneGeometry(1, 4), fmCam = new THREE.OrthographicCamera(-2, 2, 1, -1, 0.1, 10); fmCam.position.z = 5;
+  const fmMats = [[0, 0, 0], [0.05, 0.022, 0.006], [0.45, 0.2, 0.05], [4.5, 2, 0.5]].map((c, i) => {
+    const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(c[0]!, c[1]!, c[2]!), toneMapped: false }), mesh = new THREE.Mesh(fmGeo, m);
+    mesh.position.x = i - 1.5; fmSc.add(mesh); return m;
+  });
   const fmRead = (g: AshfoxPostGraph, filmGrade?: Record<string, unknown>) => {
     renderer.setSize(32, 8);
     g.render(fmSc, fmCam, { cameraCut: true, taa: false, passes: { gtao: false, ssr: false, bloom: false, agx: true }, ...(filmGrade ? { filmGrade } : {}) });
     return [4, 12, 20, 28].map((x) => mRead(x, 4));
   };
   const gA = new AshfoxPostGraph(renderer, 'high'), gB = new AshfoxPostGraph(renderer, 'high');
-  const filmRes = {
-    def: fmRead(graph),
-    sat0: fmRead(graph, { saturation: 0 }),
-    noSh: fmRead(graph, { shadowFade: 0 }),
-    noHi: fmRead(graph, { highlightFade: 0 }),
-    isoA: fmRead(gA, { saturation: 0 }),
-    isoB: fmRead(gB, { saturation: 1.5 }),
-    isoA2: fmRead(gA, { saturation: 0 }),
-  };
+  const filmRes = Object.fromEntries(([['def', graph], ['sat0', graph, { saturation: 0 }], ['noSh', graph, { shadowFade: 0 }], ['noHi', graph, { highlightFade: 0 }], ['isoA', gA, { saturation: 0 }], ['isoB', gB, { saturation: 1.5 }], ['isoA2', gA, { saturation: 0 }]] as const).map(([k, g, fg]) => [k, fmRead(g, fg)]));
   gA.dispose(); gB.dispose(); fmMats.forEach((m) => m.dispose()); fmGeo.dispose(); renderer.setSize(32, 24);
-  const wfPass = new PostGbufferPass(renderer, postGlsl.split('// @section gbufferVert')[1]!.split('// @section gbufferFrag')[0]!, postGlsl.split('// @section postCore')[1]!.split('// @section quadVert')[0]! + '\\n' + postGlsl.split('// @section gbufferFrag')[1]!.split('// @section gtaoFrag')[0]!, (() => { const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); t.needsUpdate = true; return t; })(), new THREE.Matrix4(), new THREE.Matrix4());
   const wfRead = (floor: number) => {
-    const m = new THREE.ShaderMaterial({ uniforms: { uAshfoxWetTuning: { value: new THREE.Vector4(0.42, 0.65, floor, 0.7) }, roughness: { value: 1 }, metalness: { value: 0 }, uAshfoxSurfaceWetness: { value: 0.9 }, uAshfoxPuddleCoverage: { value: 0.9 } }, vertexShader: 'void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'void main(){gl_FragColor=vec4(0.);}' });
-    m.userData.ashfoxTerrainArray = bMeta;
-    const sc = new THREE.Scene(), mesh = new THREE.Mesh(bGeo(0, 1), m);
-    mesh.userData = {};
-    const bSrc = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, normalMap: bNorm, roughnessMap: bOrm, userData: { ashfoxTerrainArray: bMeta } });
-    (bSrc as unknown as { uniforms: Record<string, { value: unknown }> }).uniforms = m.uniforms;
-    mesh.material = bSrc; sc.add(mesh);
-    wfPass.render(bRt, sc, bCam, 0.9, 0.9, 0, 0, 0, 0, true);
-    const buf = new Uint8Array(16 * 4 * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, renderer.properties.get(bRt).__webglFramebuffer);
-    gl.readBuffer(gl.COLOR_ATTACHMENT1); gl.readPixels(0, 0, 16, 4, gl.RGBA, gl.UNSIGNED_BYTE, buf); gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    mesh.geometry.dispose(); bSrc.dispose(); m.dispose();
-    return [buf[(2 * 16 + 3) * 4]!, buf[(2 * 16 + 12) * 4]!];
+    const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, normalMap: bNorm, roughnessMap: bOrm, userData: { ashfoxTerrainArray: bMeta } }), mesh = new THREE.Mesh(bGeo(0, 1), m);
+    (m as unknown as { uniforms: Record<string, { value: unknown }> }).uniforms = { uAshfoxWetTuning: { value: new THREE.Vector4(0.42, 0.65, floor, 0.7) } };
+    const out = bReadMat(mesh, 0.9, 0.9); mesh.geometry.dispose(); m.dispose(); return [out[0]![0]!, out[1]![0]!];
   };
-  const wetFloors = [wfRead(0), wfRead(0.12), wfRead(0.35)];
-  wfPass.dispose();
+  const wetFloors = [0, 0.12, 0.35].map(wfRead);
+  const bTexBeforeDisp = renderer.info.memory.textures;
+  bPass.dispose();
+  const bTexAfterDisp = renderer.info.memory.textures;
+  const basinRes = { wet: bWet, dry: bDry, sh: bSh, off: bOff, vert: bVert, arr: bArr, wat: bWat, ord: bOrd, borrowedDisp: bBorrowedDisp, ownedReleased: bTexBeforeDisp - bTexAfterDisp };
   [bM0, bMS, bM1, bMV, bWatM].forEach((m) => m.geometry.dispose()); bMat.dispose(); bOwnerMat.dispose(); bWatMat.dispose(); bNorm.dispose(); bOrm.dispose(); bArrN.dispose(); bArrO.dispose(); bRt.dispose();
   const glErr = gl.getError();
   graph.dispose(); renderer.dispose();
@@ -1066,34 +1047,21 @@ const runSkyWebgl = async (): Promise<void> => {
   const e1 = sum(b.tmpR);
   assert.ok(e1 < e0 && b.tmpR[src * 4]! > b.tmpB[src * 4]!, `gi bound/color e0=${e0} e1=${e1}`);
   assert.equal(b.tmpR[voxelGiCellIndex(6, 4, 4) * 4], 0, 'opaque wall blocks GI leak');
-  // N3: binned chroma vs luminance, explicit zero override, two-world isolation & wet floor spread.
-  const ch = (px: number[]) => Math.max(px[0]!, px[1]!, px[2]!) - Math.min(px[0]!, px[1]!, px[2]!);
-  const fr = r.filmRes;
-  assert.deepEqual(fr.def[0]!.slice(0, 3), [0, 0, 0], 'zero black floor preserved');
-  assert.ok(ch(fr.sat0[2]!) <= 1, `sat=0 must be grayscale: ${fr.sat0[2]}`);
-  assert.ok(
-    ch(fr.def[1]!) < ch(fr.noSh[1]!),
-    `shadow fade lowers dark chroma: ${fr.def[1]} vs ${fr.noSh[1]}`,
-  );
-  assert.ok(
-    ch(fr.def[3]!) < ch(fr.noHi[3]!),
-    `highlight fade neutralizes shoulder: ${fr.def[3]} vs ${fr.noHi[3]}`,
-  );
-  assert.ok(
-    ch(fr.def[2]!) > ch(fr.def[1]!),
-    `midtone retains warm chroma: ${fr.def[2]} vs ${fr.def[1]}`,
-  );
-  assert.ok(
-    ch(fr.isoA[2]!) <= 1 &&
-      ch(fr.isoB[2]!) > ch(fr.def[2]!) &&
-      JSON.stringify(fr.isoA) === JSON.stringify(fr.isoA2),
-    `two-world grade isolation: ${JSON.stringify(fr)}`,
-  );
-  const [wf0, wf12, wf35] = r.wetFloors;
-  assert.ok(
-    wf0![0] < wf12![0] && wf12![0] < wf35![0] && wf12![1] > wf12![0] + 50,
-    `wetFloors=${JSON.stringify(r.wetFloors)}`,
-  );
+  // N3: binned chroma vs luminance, explicit zero, two-world isolation & wet floor spread.
+  const ch = (p: number[]) => Math.max(p[0]!, p[1]!, p[2]!) - Math.min(p[0]!, p[1]!, p[2]!);
+  const { def, sat0, noSh, noHi, isoA, isoB, isoA2 } = r.filmRes;
+  const [w0, w12, w35] = r.wetFloors;
+  assert.deepEqual(def[0]!.slice(0, 3), [0, 0, 0], 'zero black floor preserved');
+  const n3Checks = {
+    sat0: ch(sat0[2]!) <= 1,
+    sh: ch(def[1]!) < ch(noSh[1]!),
+    hi: ch(def[3]!) < ch(noHi[3]!),
+    mid: ch(def[2]!) > ch(def[1]!),
+    iso: ch(isoA[2]!) <= 1 && ch(isoB[2]!) > ch(def[2]!) && `${isoA}` === `${isoA2}`,
+    wf: w0![0] < w12![0] && w12![0] < w35![0] && w12![1] > w12![0] + 50,
+  };
+  for (const [k, ok] of Object.entries(n3Checks))
+    assert.ok(ok, `${k}: ${JSON.stringify(k === 'wf' ? r.wetFloors : r.filmRes)}`);
   console.log('worldpostfx: quality specs + direct WebGL2 sky + auto-exposure/TAA verified');
 };
 
