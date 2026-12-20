@@ -78,7 +78,7 @@ const bumpBounds = (b: number[], cx: number, cy: number, cz: number, n: number):
 };
 
 /**
- * Single-pass coarse leaf bounds + optional occupancy/code/first-hit-baseY cache for `(n, height)`
+ * Single-pass coarse leaf bounds + optional occupancy/code/max-baseY cache for `(n, height)`
  * with 1-cell halo. Returns `null` when no interior coarse cell meets the threshold.
  */
 export const buildCoarseLeafCache = (
@@ -102,11 +102,13 @@ export const buildCoarseLeafCache = (
   const hit = (ci: number, c: number, fi: number, cx: number, cy: number, cz: number): void => {
     if (!packed) return bumpBounds(b, cx, cy, cz, n);
     const prev = packed[ci]!;
+    const by = lv.baseY[fi]!;
     if (prev === 0) {
       packed[ci] = 0x10000 | c;
-      baseY![ci] = lv.baseY[fi]!;
+      baseY![ci] = by;
       return;
     }
+    baseY![ci] = Math.max(baseY![ci]!, by);
     const hits = prev >>> 16;
     if (hits >= threshold) return;
     const next = hits + 1;
@@ -217,9 +219,10 @@ export const setLeafWorld = (
   if (px < 0 || px >= lv.stride || pz < 0 || pz >= lv.stride || ly < 0 || ly >= lv.height) return;
   if (isCellOccupiedLocal(vol, cx, ly, cz)) return;
   const idx = leafVoxelIndex(lv, px, ly, pz);
-  if (lv.cells[idx] === 0) lv.count += 1;
+  const hadLeaf = lv.cells[idx] !== 0;
+  if (!hadLeaf) lv.count += 1;
   const slot = vol.surface.leaves.slots[code - 1]!;
   const { variants, seed } = vol.surface.traits[slot]!;
   lv.cells[idx] = variants === 1 ? code : code + (worldBlockHash(wx, wy, wz, seed) % variants);
-  lv.baseY[idx] = groundY;
+  lv.baseY[idx] = hadLeaf ? Math.max(lv.baseY[idx]!, groundY) : groundY;
 };
