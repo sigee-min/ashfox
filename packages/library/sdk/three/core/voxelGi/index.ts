@@ -15,6 +15,7 @@ import {
   VOXEL_GI_BRICK_CORE,
   VOXEL_GI_BRICK_STRIDE,
   VOXEL_GI_CELL_COUNT,
+  VOXEL_GI_DIRS6,
   VOXEL_GI_SLICE_HEIGHT,
   VOXEL_GI_SLICE_WIDTH,
   decodeVoxelGiPayload,
@@ -63,8 +64,11 @@ precision highp float;
 uniform sampler2D uSrcSh;
 uniform sampler2D uGeomOpacity;
 uniform sampler2D uGeomAlbedo;
+uniform sampler2D uNeighborTex;
 uniform vec2 uAtlasSize;
 uniform float uBrickStride;
+uniform float uAtlasCols;
+uniform float uMaxBricks;
 uniform float uChannelSelector;
 
 vec4 fetchAt(sampler2D tex, vec2 coord) {
@@ -72,10 +76,28 @@ vec4 fetchAt(sampler2D tex, vec2 coord) {
   return texture2D(tex, uv);
 }
 
+vec2 resolveNeighborCoord(float slot, float dirIdx, vec3 np, vec2 brickOrigin, float sliceW) {
+  if (np.x >= 0.0 && np.x < uBrickStride && np.y >= 0.0 && np.y < uBrickStride && np.z >= 0.0 && np.z < uBrickStride) {
+    return vec2(brickOrigin.x + np.y * uBrickStride + np.x, brickOrigin.y + np.z);
+  }
+  vec2 nbUv = vec2((slot + 0.5) / uMaxBricks, (dirIdx + 0.5) / 6.0);
+  float nbSlot = floor(texture2D(uNeighborTex, nbUv).r * 255.0 + 0.5) - 1.0;
+  if (nbSlot < 0.0) return vec2(-1.0);
+  float core = uBrickStride - 2.0;
+  vec3 wrapped = mod(np - 1.0 + core, core) + 1.0;
+  float col = mod(nbSlot, uAtlasCols);
+  float row = floor(nbSlot / uAtlasCols);
+  vec2 nbOrigin = vec2(col * sliceW, row * uBrickStride);
+  return vec2(nbOrigin.x + wrapped.y * uBrickStride + wrapped.x, nbOrigin.y + wrapped.z);
+}
+
 void main() {
   vec2 tc = floor(gl_FragCoord.xy);
   float sliceW = uBrickStride * uBrickStride;
-  vec2 brickOrigin = vec2(floor(tc.x / sliceW) * sliceW, floor(tc.y / uBrickStride) * uBrickStride);
+  float colIdx = floor(tc.x / sliceW);
+  float rowIdx = floor(tc.y / uBrickStride);
+  float slot = rowIdx * uAtlasCols + colIdx;
+  vec2 brickOrigin = vec2(colIdx * sliceW, rowIdx * uBrickStride);
   float lx = tc.x - brickOrigin.x;
   float py = floor(lx / uBrickStride);
   float px = lx - py * uBrickStride;
@@ -85,7 +107,8 @@ void main() {
   vec4 selfSh = fetchAt(uSrcSh, tc);
   vec4 selfGeom = fetchAt(uGeomOpacity, tc);
   float selfPass = clamp(1.0 - selfGeom.r * (1.0 - selfGeom.g), 0.0, 1.0);
-  vec4 outSh = selfSh;
+  // Energy-conserving contraction: selfRetain (0.58) + direct/side flux stays strictly < 1.
+  vec4 outSh = selfSh * 0.58;
 
   vec3 dirs[6];
   dirs[0] = vec3(1.0, 0.0, 0.0);
@@ -98,17 +121,22 @@ void main() {
   for (int i = 0; i < 6; i++) {
     vec3 df = dirs[i];
     vec3 np = p - df;
-    if (np.x < 0.0 || np.x >= uBrickStride || np.y < 0.0 || np.y >= uBrickStride || np.z < 0.0 || np.z >= uBrickStride) {
+    // Neighbor lookup uses opposite direction index (i ^ 1) since np = p - df.
+    float oppDir = float(i == 0 ? 1 : (i == 1 ? 0 : (i == 2 ? 3 : (i == 3 ? 2 : (i == 4 ? 5 : 4)))));
+    vec2 nc = resolveNeighborCoord(slot, oppDir, np, brickOrigin, sliceW);
+    if (nc.x < 0.0 || selfPass <= 0.01) {
       continue;
     }
-    vec2 nc = vec2(brickOrigin.x + np.y * uBrickStride + np.x, brickOrigin.y + np.z);
     vec4 nSh = fetchAt(uSrcSh, nc);
     float flux = max(nSh.x * 0.28209479 + dot(nSh.yzw, df) * 0.48860251, 0.0);
-    if (selfPass <= 0.01) {
-      continue;
+    float eDirect = flux * 0.25 * selfPass;
+    outSh += vec4(eDirect * 0.28209479, df * (eDirect * 0.48860251));
+    float eSide = flux * 0.125 * selfPass;
+    for (int s = 0; s < 6; s++) {
+      vec3 sd = dirs[s];
+      if (abs(dot(sd, df)) > 0.5) continue;
+      outSh += vec4(eSide * 0.28209479, sd * (eSide * 0.48860251));
     }
-    float e = flux * 0.25 * selfPass;
-    outSh += vec4(e * 0.28209479, df * (e * 0.48860251));
     vec4 wallGeom = fetchAt(uGeomOpacity, nc);
     float wallPass = clamp(1.0 - wallGeom.r * (1.0 - wallGeom.g), 0.0, 1.0);
     if (wallPass <= 0.01) {
@@ -253,6 +281,96 @@ const makeDataTex = (
   return tex;
 };
 
+const makeNeighborTex = (data: Uint8Array): THREE.DataTexture => {
+  const tex = new THREE.DataTexture(data, MAX_BRICKS, 6, THREE.RGBAFormat, THREE.UnsignedByteType);
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+};
+
+const rebuildBrickNeighbors = (
+  slots: ReadonlyMap<string, number>,
+  coords: ReadonlyMap<string, readonly [number, number, number]>,
+  data: Uint8Array,
+  tex: THREE.DataTexture,
+): void => {
+  data.fill(0);
+  for (const [key, slot] of slots) {
+    const c = coords.get(key);
+    if (!c) continue;
+    for (let d = 0; d < 6; d += 1) {
+      const [dx, dy, dz] = VOXEL_GI_DIRS6[d]!;
+      const nbSlot = slots.get(voxelGiBrickKey(c[0] + dx, c[1] + dy, c[2] + dz));
+      if (nbSlot !== undefined) {
+        const off = (d * MAX_BRICKS + slot) * 4;
+        data[off] = nbSlot + 1;
+        data[off + 3] = 255;
+      }
+    }
+  }
+  tex.needsUpdate = true;
+};
+
+const fillPatchGeom = (
+  patchGeom: Uint8Array,
+  patchAlb: Uint8Array,
+  brick: Phase2VoxelGiBrick | null,
+): void => {
+  if (!brick) {
+    patchGeom.fill(0);
+    patchAlb.fill(0);
+    return;
+  }
+  const maskByte = brickGiMaskByte(brick);
+  for (let pz = 0; pz < BRICK_STRIDE; pz += 1) {
+    for (let py = 0; py < BRICK_STRIDE; py += 1) {
+      for (let px = 0; px < BRICK_STRIDE; px += 1) {
+        const cIdx = (pz * BRICK_STRIDE + px) * BRICK_STRIDE + py;
+        const pIdx = (pz * SLICE_W + py * BRICK_STRIDE + px) * 4;
+        patchGeom[pIdx] = Math.round(Math.min(1, Math.max(0, brick.opacity[cIdx]!)) * 255);
+        patchGeom[pIdx + 1] = Math.round(
+          Math.min(1, Math.max(0, brick.transmittance[cIdx]!)) * 255,
+        );
+        patchGeom[pIdx + 2] = Math.round(
+          Math.min(1, Math.max(0, brick.skyVisibility[cIdx]!)) * 255,
+        );
+        patchGeom[pIdx + 3] = maskByte;
+        patchAlb[pIdx] = Math.round(Math.min(1, Math.max(0, brick.albedo[cIdx * 3]!)) * 255);
+        patchAlb[pIdx + 1] = Math.round(
+          Math.min(1, Math.max(0, brick.albedo[cIdx * 3 + 1]!)) * 255,
+        );
+        patchAlb[pIdx + 2] = Math.round(
+          Math.min(1, Math.max(0, brick.albedo[cIdx * 3 + 2]!)) * 255,
+        );
+        patchAlb[pIdx + 3] = 255;
+      }
+    }
+  }
+};
+
+const fillPatchSh = (patchSh: Float32Array, srcArr: Float32Array | null): void => {
+  if (!srcArr) {
+    patchSh.fill(0);
+    return;
+  }
+  for (let pz = 0; pz < BRICK_STRIDE; pz += 1) {
+    for (let py = 0; py < BRICK_STRIDE; py += 1) {
+      for (let px = 0; px < BRICK_STRIDE; px += 1) {
+        const cIdx = ((pz * BRICK_STRIDE + px) * BRICK_STRIDE + py) * 4;
+        const pIdx = (pz * SLICE_W + py * BRICK_STRIDE + px) * 4;
+        patchSh[pIdx] = srcArr[cIdx]!;
+        patchSh[pIdx + 1] = srcArr[cIdx + 1]!;
+        patchSh[pIdx + 2] = srcArr[cIdx + 2]!;
+        patchSh[pIdx + 3] = srcArr[cIdx + 3]!;
+      }
+    }
+  }
+};
+
 /**
  * Creates a preallocated RGBA16F ping-pong LPV pass (~3.5 MiB total resident memory).
  * Uses `copyTextureToTexture` / in-place buffer writes so post-warmup frames allocate zero
@@ -264,6 +382,9 @@ export const createThreeVoxelGiPass = (
 ): ThreeVoxelGiPass => {
   let tier: VoxelGiQualityTier = initialTier;
   const slots = new Map<string, number>();
+  const coords = new Map<string, readonly [number, number, number]>();
+  const neighborData = new Uint8Array(MAX_BRICKS * 6 * 4);
+  const neighborTex = makeNeighborTex(neighborData);
   const freeSlots: number[] = [];
   for (let i = MAX_BRICKS - 1; i >= 0; i -= 1) freeSlots.push(i);
 
@@ -329,8 +450,11 @@ export const createThreeVoxelGiPass = (
       uSrcSh: { value: shR[0].texture },
       uGeomOpacity: { value: geomOpacityTex },
       uGeomAlbedo: { value: geomAlbedoTex },
+      uNeighborTex: { value: neighborTex },
       uAtlasSize: { value: new THREE.Vector2(ATLAS_W, ATLAS_H) },
       uBrickStride: { value: BRICK_STRIDE },
+      uAtlasCols: { value: ATLAS_COLS },
+      uMaxBricks: { value: MAX_BRICKS },
       uChannelSelector: { value: 0 },
     },
   });
@@ -366,58 +490,13 @@ export const createThreeVoxelGiPass = (
     const col = slot % ATLAS_COLS;
     const row = Math.floor(slot / ATLAS_COLS);
     patchDst.set(col * SLICE_W, row * SLICE_H);
-    if (!brick) {
-      patchGeom.fill(0);
-      patchAlb.fill(0);
-      patchSh.fill(0);
-    } else {
-      for (let pz = 0; pz < BRICK_STRIDE; pz += 1) {
-        for (let py = 0; py < BRICK_STRIDE; py += 1) {
-          for (let px = 0; px < BRICK_STRIDE; px += 1) {
-            const cIdx = (pz * BRICK_STRIDE + px) * BRICK_STRIDE + py;
-            const pIdx = (pz * SLICE_W + py * BRICK_STRIDE + px) * 4;
-            patchGeom[pIdx] = Math.round(Math.min(1, Math.max(0, brick.opacity[cIdx]!)) * 255);
-            patchGeom[pIdx + 1] = Math.round(
-              Math.min(1, Math.max(0, brick.transmittance[cIdx]!)) * 255,
-            );
-            patchGeom[pIdx + 2] = Math.round(
-              Math.min(1, Math.max(0, brick.skyVisibility[cIdx]!)) * 255,
-            );
-            patchGeom[pIdx + 3] = brickGiMaskByte(brick);
-            patchAlb[pIdx] = Math.round(Math.min(1, Math.max(0, brick.albedo[cIdx * 3]!)) * 255);
-            patchAlb[pIdx + 1] = Math.round(
-              Math.min(1, Math.max(0, brick.albedo[cIdx * 3 + 1]!)) * 255,
-            );
-            patchAlb[pIdx + 2] = Math.round(
-              Math.min(1, Math.max(0, brick.albedo[cIdx * 3 + 2]!)) * 255,
-            );
-            patchAlb[pIdx + 3] = 255;
-          }
-        }
-      }
-    }
+    fillPatchGeom(patchGeom, patchAlb, brick);
     patchTexGeom.needsUpdate = true;
     patchTexAlb.needsUpdate = true;
     renderer.copyTextureToTexture(patchTexGeom, geomOpacityTex, null, patchDst);
     renderer.copyTextureToTexture(patchTexAlb, geomAlbedoTex, null, patchDst);
-
     const copyCh = (srcArr: Float32Array | null, dstSeed: THREE.DataTexture): void => {
-      if (srcArr) {
-        for (let pz = 0; pz < BRICK_STRIDE; pz += 1) {
-          for (let py = 0; py < BRICK_STRIDE; py += 1) {
-            for (let px = 0; px < BRICK_STRIDE; px += 1) {
-              const cIdx = ((pz * BRICK_STRIDE + px) * BRICK_STRIDE + py) * 4;
-              const pIdx = (pz * SLICE_W + py * BRICK_STRIDE + px) * 4;
-              patchSh[pIdx] = srcArr[cIdx]!;
-              patchSh[pIdx + 1] = srcArr[cIdx + 1]!;
-              patchSh[pIdx + 2] = srcArr[cIdx + 2]!;
-              patchSh[pIdx + 3] = srcArr[cIdx + 3]!;
-            }
-          }
-        }
-      } else {
-        patchSh.fill(0);
-      }
+      fillPatchSh(patchSh, srcArr);
       patchTexSh.needsUpdate = true;
       renderer.copyTextureToTexture(patchTexSh, dstSeed, null, patchDst);
     };
@@ -476,6 +555,8 @@ export const createThreeVoxelGiPass = (
         slot = freeSlots.pop();
         if (slot === undefined) return -1;
         slots.set(key, slot);
+        coords.set(key, [brick.cx, brick.cy, brick.cz]);
+        rebuildBrickNeighbors(slots, coords, neighborData, neighborTex);
       }
       writeBrickSlot(slot, brick);
       return slot;
@@ -486,7 +567,9 @@ export const createThreeVoxelGiPass = (
       const slot = slots.get(key);
       if (slot === undefined) return false;
       slots.delete(key);
+      coords.delete(key);
       freeSlots.push(slot);
+      rebuildBrickNeighbors(slots, coords, neighborData, neighborTex);
       writeBrickSlot(slot, null);
       return true;
     },
@@ -509,6 +592,7 @@ export const createThreeVoxelGiPass = (
       shB[1].dispose();
       geomOpacityTex.dispose();
       geomAlbedoTex.dispose();
+      neighborTex.dispose();
       seedRTex.dispose();
       seedGTex.dispose();
       seedBTex.dispose();
@@ -519,6 +603,7 @@ export const createThreeVoxelGiPass = (
       propMat.dispose();
       copyMat.dispose();
       slots.clear();
+      coords.clear();
       freeSlots.length = 0;
     },
   };

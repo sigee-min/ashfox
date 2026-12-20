@@ -230,22 +230,27 @@ export function createPostPassMaterials(
       uRadiusM: 1.4,
       uPower: 1.3,
     }),
-    gtaoBlur: mk('gtaoBlurFrag', 'uGtaoTex uDepthNormalTex', {
+    gtaoBlur: mk('gtaoBlurFrag', 'uGtaoTex uDepthNormalTex uMaterialTex uEmissiveTex', {
       uAxis: s.axisX,
       uTexelSize: s.texelSsr,
+      uRadiusM: 1.75,
     }),
-    ssr: mk('ssrFrag', 'uSceneColorTex uDepthNormalTex uMaterialTex uHistoryTex uVelocityTex', {
-      uProj: new THREE.Matrix4(),
-      uInvProj: s.invProjTmp,
-      uTexelSize: s.texelSsr,
-      uSteps: 24,
-      uMaxDistM: 32,
-      uHistoryValid: 0,
-      uHistoryAlpha: 0.1,
-      uUseHistory: 1,
-      uEnvHorizon: DEFAULT_ENV_HORIZON.clone(),
-      uEnvZenith: DEFAULT_ENV_ZENITH.clone(),
-    }),
+    ssr: mk(
+      'ssrFrag',
+      'uSceneColorTex uDepthNormalTex uMaterialTex uEmissiveTex uHistoryTex uVelocityTex',
+      {
+        uProj: new THREE.Matrix4(),
+        uInvProj: s.invProjTmp,
+        uTexelSize: s.texelSsr,
+        uSteps: 24,
+        uMaxDistM: 32,
+        uHistoryValid: 0,
+        uHistoryAlpha: 0.1,
+        uUseHistory: 1,
+        uEnvHorizon: DEFAULT_ENV_HORIZON.clone(),
+        uEnvZenith: DEFAULT_ENV_ZENITH.clone(),
+      },
+    ),
     ssrStripWater: (() => {
       const mat = new THREE.ShaderMaterial({
         glslVersion: THREE.GLSL3,
@@ -263,9 +268,17 @@ export function createPostPassMaterials(
       all.push(mat);
       return mat;
     })(),
-    bloomExtract: mk('bloomExtractFrag', 'uEmissiveTex', { uThreshold: 0.72, uKnee: 0.35 }),
+    bloomExtract: mk('bloomExtractFrag', 'uEmissiveTex uSceneColorTex', {
+      uThreshold: 0.48,
+      uKnee: 0.45,
+      uSceneThreshold: 1.35,
+      uSceneKnee: 0.65,
+    }),
     bloomDown: mk('bloomDownFrag', 'uSourceTex', { uTexelSize: s.texelTmp }),
-    bloomUp: mk('bloomUpFrag', 'uSourceTex uBaseTex', { uTexelSize: s.texelTmp }),
+    bloomUp: mk('bloomUpFrag', 'uSourceTex uBaseTex', {
+      uTexelSize: s.texelTmp,
+      uBlendWeight: 0.56,
+    }),
     lumaInit: mk('lumaInitFrag', 'uSceneColorTex uShaftTex', {
       uTexelSize: s.texelFull,
       uMinLum: ae.minLuminance,
@@ -302,8 +315,9 @@ export function createPostPassMaterials(
         ...shaft,
         uEmissiveTex: emptyEmissiveTex,
         uExposureMul: 1,
-        uBloomIntensity: 0.22,
-        uIndirectShare: 0.65,
+        uBloomIntensity: 0.5,
+        uIndirectShare: 0.85,
+        uVignetteStrength: 0,
         uUseGtao: 1,
         uUseSsr: 1,
         uUseBloom: 1,

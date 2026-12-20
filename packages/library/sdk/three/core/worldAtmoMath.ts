@@ -5,12 +5,12 @@ import type { AshfoxWorldTimeStage } from './worldTypes';
 
 export const WORLD_SCENE_ENV_BASE = 0.32;
 const NIGHT_SKY_SUN_ELEVATION_DEG = -16;
-const DAY_KEY_CONTRAST_SCALE = 1.65;
+const DAY_KEY_CONTRAST_SCALE = 1.92;
 const DAY_HEMI_CONTRAST_SCALE = 0.38;
-const NIGHT_MOON_KEY_BOOST = 1.65;
-const NIGHT_HEMI_CONTRAST_SCALE = 0.72;
-const NIGHT_SKY_BASE_HORIZON: Vec3 = [0.013, 0.018, 0.036];
-const NIGHT_SKY_BASE_ZENITH: Vec3 = [0.005, 0.008, 0.02];
+const NIGHT_MOON_KEY_BOOST = 1.55;
+const NIGHT_HEMI_CONTRAST_SCALE = 0.6;
+const NIGHT_SKY_BASE_HORIZON: Vec3 = [0.011, 0.016, 0.034];
+const NIGHT_SKY_BASE_ZENITH: Vec3 = [0.004, 0.007, 0.018];
 
 type Vec3Mut = { x: number; y: number; z: number };
 

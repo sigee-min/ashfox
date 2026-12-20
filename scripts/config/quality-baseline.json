@@ -506,9 +506,6 @@
     "packages/library/sdk/three/core/post.ts::AshfoxPostGraph/render": {
       "cognitive": 48
     },
-    "packages/library/sdk/three/core/postGbuffer.ts::PostGbufferPass/syncProxy": {
-      "cognitive": 28
-    },
     "packages/library/sdk/three/core/runtime.ts::createAshfoxRuntime": {
       "lines": 293,
       "cognitive": 100
@@ -530,8 +527,8 @@
       "cognitive": 64
     },
     "packages/library/sdk/three/core/voxelGi/index.ts::createThreeVoxelGiPass": {
-      "lines": 265,
-      "cognitive": 63
+      "lines": 232,
+      "cognitive": 29
     },
     "packages/library/sdk/three/core/world.ts::createWorldHandle": {
       "lines": 601,

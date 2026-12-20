@@ -22,7 +22,8 @@ export const LPV_SH_C0 = 0.28209479;
 export const LPV_SH_C1 = 0.48860251;
 export const LPV_COS_C0 = 0.88622693;
 export const LPV_COS_C1 = 1.02332671;
-/** Energy-conserving propagation weights (`direct + 4 * side = 0.75 <= 1`). */
+/** Energy-conserving propagation weights (self + distributed flux strictly contracts < 1). */
+export const LPV_SELF_RETAIN = 0.58;
 export const LPV_DIRECT_WEIGHT = 0.25;
 export const LPV_SIDE_WEIGHT = 0.125;
 export const LPV_BOUNCE_REFLECT = 0.65;
@@ -289,7 +290,7 @@ const propagateAxis = (
   }
 };
 
-/** Executes one ping-pong propagation pass from `src` into `dst` (keeps injected energy in dst). */
+/** Executes one energy-conserving ping-pong propagation pass from `src` into `dst`. */
 export const propagateLpvStep = (
   brick: VoxelGiBrick,
   srcR: Float32Array,
@@ -299,9 +300,11 @@ export const propagateLpvStep = (
   dstG: Float32Array,
   dstB: Float32Array,
 ): void => {
-  dstR.set(srcR);
-  dstG.set(srcG);
-  dstB.set(srcB);
+  for (let i = 0; i < srcR.length; i += 1) {
+    dstR[i] = srcR[i]! * LPV_SELF_RETAIN;
+    dstG[i] = srcG[i]! * LPV_SELF_RETAIN;
+    dstB[i] = srcB[i]! * LPV_SELF_RETAIN;
+  }
   const stride = VOXEL_GI_BRICK_STRIDE;
   for (let pz = 0; pz < stride; pz += 1) {
     for (let px = 0; px < stride; px += 1) {

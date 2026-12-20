@@ -4,6 +4,11 @@ import {
   LOOK_QUALITY_TIERS,
   type LookQualityTier,
 } from '../../../../packages/library/sdk/spec/look';
+import {
+  createVoxelGiBrick,
+  propagateLpvStep,
+  voxelGiCellIndex,
+} from '../../../../packages/library/sdk/spec/voxelGi';
 import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
 
@@ -501,6 +506,53 @@ export async function run() {
   aeMat.color.setRGB(0.1, 0.1, 0.1);
   const aeMan = [0, 1].map((ev) => { graph.render(aeSc, cam, { exposureMode: 'manual', exposureEv: ev, taa: false, cameraCut: true, passes: { gtao: false, ssr: false, bloom: false, agx: false } }); const st = graph.getStats(); return [st.exposureMode, st.exposureEv, mRead(16, 12)[0]!]; });
   aeGeo.dispose(); aeMat.dispose();
+  // W2-A semantic probes: wet G-buffer separation, contact AO no-halo, dual-source HDR bloom.
+  const wgSc = new THREE.Scene(), wgGeo = new THREE.PlaneGeometry(1.1, 2.2).rotateX(-Math.PI / 2);
+  const wgOrm = (g: number, a: number) => { const t = new THREE.DataTexture(new Uint8Array([255, g, 0, a]), 1, 1); t.needsUpdate = true; return t; };
+  const wgLow = wgOrm(230, 20), wgHigh = wgOrm(230, 240);
+  const wgMats = [
+    new THREE.MeshStandardMaterial({ roughness: 0.9, roughnessMap: wgLow }),
+    new THREE.MeshStandardMaterial({ roughness: 0.9, roughnessMap: wgLow }),
+    new THREE.MeshStandardMaterial({ roughness: 0.9, roughnessMap: wgHigh }),
+    new THREE.MeshStandardMaterial({ roughness: 0.2, alphaTest: 0.5, map: lTex }),
+  ];
+  const wgPos = [-1.8, -0.6, 0.6, 1.8];
+  const wgMeshes = wgMats.map((m, i) => {
+    const g = wgGeo.clone();
+    const sky = i === 0 ? 0 : 1;
+    g.setAttribute('_sky_edge', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count * 4).fill(sky), 4));
+    const mesh = new THREE.Mesh(g, m);
+    mesh.position.set(wgPos[i]!, 0, 0);
+    return mesh;
+  });
+  wgSc.add(...wgMeshes);
+  const wgCam = new THREE.PerspectiveCamera(45, 32 / 24, 0.25, 100);
+  wgCam.position.set(0, 4.5, 1.2); wgCam.lookAt(0, 0, 0); wgCam.updateMatrixWorld(true);
+  graph.render(wgSc, wgCam, { surfaceWetness: 0.9, puddleCoverage: 0.95, cameraCut: true, taa: false, passes: { gtao: false, ssr: false, bloom: false, agx: false }, debugView: 'roughness' });
+  const wgRough = [mRead(4, 12)[0]!, mRead(12, 12)[0]!, mRead(20, 12)[0]!, mRead(28, 12)[0]!];
+  wgMeshes.forEach((m) => m.geometry.dispose()); wgMats.forEach((m) => m.dispose()); wgGeo.dispose(); wgLow.dispose(); wgHigh.dispose();
+  const aoSc = new THREE.Scene(), aoMat = new THREE.MeshStandardMaterial({ roughness: 0.9 });
+  const aoFloor = new THREE.Mesh(new THREE.PlaneGeometry(16, 16).rotateX(-Math.PI / 2), aoMat); aoFloor.position.y = -0.5;
+  const aoPost = new THREE.Mesh(new THREE.BoxGeometry(0.45, 2.2, 0.45), aoMat); aoPost.position.set(0, 0.6, 0.2);
+  const aoWall = new THREE.Mesh(new THREE.PlaneGeometry(16, 8), aoMat); aoWall.position.set(0, 2, -3.5);
+  aoSc.add(aoFloor, aoPost, aoWall);
+  const aoCam = new THREE.PerspectiveCamera(50, 64 / 48, 0.25, 100);
+  aoCam.position.set(0, 0.9, 4.2); aoCam.lookAt(0, 0.1, 0); aoCam.updateMatrixWorld(true);
+  renderer.setSize(64, 48);
+  graph.render(aoSc, aoCam, { cameraCut: true, taa: false, passes: { gtao: true, ssr: false, bloom: false, agx: false }, debugView: 'gtao' });
+  const aoRes = [mRead(32, 14)[0]!, mRead(8, 14)[0]!, mRead(27, 30)[0]!];
+  aoFloor.geometry.dispose(); aoPost.geometry.dispose(); aoWall.geometry.dispose(); aoMat.dispose();
+  const hbSc = new THREE.Scene();
+  const hbGeo = new THREE.PlaneGeometry(0.8, 0.8), hbMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 3, 1.5), toneMapped: false });
+  hbSc.add(new THREE.Mesh(hbGeo, hbMat));
+  const hbCam = new THREE.PerspectiveCamera(45, 4 / 3, 0.25, 100); hbCam.position.set(0, 0, 5); hbCam.lookAt(0, 0, 0); hbCam.updateMatrixWorld(true);
+  const hbRead = (w: number, h: number) => {
+    renderer.setSize(w, h);
+    graph.render(hbSc, hbCam, { cameraCut: true, taa: false, passes: { gtao: false, ssr: false, bloom: true, agx: false }, debugView: 'bloom' });
+    return [mRead(Math.floor(w * 0.5), Math.floor(h * 0.5))[0]!, mRead(Math.floor(w * 0.62), Math.floor(h * 0.5))[0]!];
+  };
+  const hbRes = [hbRead(64, 48), hbRead(128, 96)];
+  hbGeo.dispose(); hbMat.dispose(); renderer.setSize(32, 24);
   const glErr = gl.getError();
   graph.dispose(); renderer.dispose();
   const dsState = [
@@ -511,7 +563,7 @@ export async function run() {
     dsBindCalls,
     dsUnbindCalls,
   ];
-  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, cont, cThrow, cReuse, giRes, giCapRes, giMaskRes, vgRes, rsRes: { rsErr, rsRet, rsInner: [...rsInner.slice(0, 6), rsInner[6] === null], rsOut: [rsOut[0] === vgCube, ...rsOut.slice(1)] }, gbRes, velRes, lRes, aeBnd, aeLive, aeMan };
+  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, cont, cThrow, cReuse, giRes, giCapRes, giMaskRes, vgRes, rsRes: { rsErr, rsRet, rsInner: [...rsInner.slice(0, 6), rsInner[6] === null], rsOut: [rsOut[0] === vgCube, ...rsOut.slice(1)] }, gbRes, velRes, lRes, aeBnd, aeLive, aeMan, wgRough, aoRes, hbRes };
 }
 `;
 
@@ -589,6 +641,9 @@ const runSkyWebgl = async (): Promise<void> => {
     aeBnd: [number, number][];
     aeLive: [number, number, number, number[][], number[][]][];
     aeMan: [string, number, number][];
+    wgRough: number[];
+    aoRes: number[];
+    hbRes: number[][];
   }>(BROWSER_SKY, undefined, path.resolve(__dirname, '../support'));
   assert.equal(r.glErr, 0, 'zero WebGL2 errors during direct sky + post camera optics');
   for (const [mode, px] of Object.entries(r.skyPixels)) {
@@ -847,6 +902,36 @@ const runSkyWebgl = async (): Promise<void> => {
       r.aeMan[1]![2]! > r.aeMan[0]![2]!,
     `aeMan=${r.aeMan}`,
   );
+  // W2-A semantic checks: wet shelter/foliage separation, contact AO no-halo, HDR bloom, GI bound.
+  assert.ok(
+    r.wgRough[0]! > 200 && r.wgRough[3]! >= 220 && r.wgRough[1]! <= r.wgRough[2]!,
+    `wgRough=${r.wgRough}`,
+  );
+  assert.ok(
+    r.aoRes[0]! < r.aoRes[1]! && r.aoRes[2]! >= 235,
+    `aoRes postBase/open/farWall=${r.aoRes}`,
+  );
+  assert.ok(
+    r.hbRes[0]![0]! > 20 &&
+      r.hbRes[1]![0]! > 20 &&
+      r.hbRes[1]![1]! > 0 &&
+      Math.abs(r.hbRes[0]![1]! - r.hbRes[1]![1]!) < 60,
+    `hbRes=${JSON.stringify(r.hbRes)}`,
+  );
+  const b = createVoxelGiBrick(0, 0, 0, 1, true);
+  const wall = voxelGiCellIndex(5, 4, 4);
+  const src = voxelGiCellIndex(4, 4, 4);
+  b.opacity[wall] = 1;
+  b.albedo[wall * 3] = 0.9;
+  b.albedo[wall * 3 + 1] = 0.1;
+  b.albedo[wall * 3 + 2] = 0.1;
+  b.shR[src * 4] = b.shG[src * 4] = b.shB[src * 4] = 2;
+  const sum = (a: Float32Array) => a.reduce((s, v, i) => (i % 4 === 0 ? s + v : s), 0);
+  const e0 = sum(b.shR);
+  propagateLpvStep(b, b.shR, b.shG, b.shB, b.tmpR, b.tmpG, b.tmpB);
+  const e1 = sum(b.tmpR);
+  assert.ok(e1 < e0 && b.tmpR[src * 4]! > b.tmpB[src * 4]!, `gi bound/color e0=${e0} e1=${e1}`);
+  assert.equal(b.tmpR[voxelGiCellIndex(6, 4, 4) * 4], 0, 'opaque wall blocks GI leak');
   console.log('worldpostfx: quality specs + direct WebGL2 sky + auto-exposure/TAA verified');
 };
 

@@ -424,6 +424,17 @@ uniform float uWaveHeight;
 uniform float uWaveTime;
 uniform float uWavePrevTime;
 uniform float uIsWater;
+uniform float uEntityWetExposure;
+
+#ifdef ASHFOX_GBUF_SKY_EDGE
+attribute vec4 _sky_edge;
+#endif
+#ifdef ASHFOX_GBUF_WET_EXP
+attribute float aAshfoxWetExposure;
+#endif
+#ifdef ASHFOX_GBUF_ATLAS_LAYER
+attribute float ashfoxAtlasLayer;
+#endif
 
 out vec3 vViewPos;
 out vec3 vViewNormal;
@@ -432,6 +443,8 @@ out vec3 vWorldNormal;
 out vec2 vUv;
 out vec3 vLampColor;
 out float vWorldUp;
+out float vSkyExposure;
+flat out float vAtlasLayer;
 out vec4 vCurrClip;
 out vec4 vPrevClip;
 out vec3 vCurrViewDir;
@@ -485,6 +498,18 @@ void main() {
   vViewPos = viewPos.xyz;
   vViewNormal = normalize(mat3(viewMatrix) * worldNorm);
   vWorldUp = worldNorm.y;
+  #ifdef ASHFOX_GBUF_SKY_EDGE
+    vSkyExposure = clamp(_sky_edge.y, 0.0, 1.0);
+  #elif defined(ASHFOX_GBUF_WET_EXP)
+    vSkyExposure = clamp(aAshfoxWetExposure, 0.0, 1.0);
+  #else
+    vSkyExposure = clamp(uEntityWetExposure, 0.0, 1.0);
+  #endif
+  #ifdef ASHFOX_GBUF_ATLAS_LAYER
+    vAtlasLayer = ashfoxAtlasLayer;
+  #else
+    vAtlasLayer = -1.0;
+  #endif
   vCurrClip = uCurrUnjitteredViewProj * motionWorldPos;
   vPrevClip = uPrevViewProj * prevWorldPos;
   vCurrViewDir = normalize(vCurrClip.xyz / max(abs(vCurrClip.w), 1e-5));
@@ -494,9 +519,18 @@ void main() {
 
 // @section gbufferFrag
 uniform float uRoughness;
+uniform float uMetalness;
 uniform float uPuddleCoverage;
+uniform float uHasMaterialPuddle;
 uniform float uReflectMask;
 uniform float uSurfaceWetness;
+uniform vec4 uWetTuning;
+uniform float uWetDryCutoff;
+uniform float uWetExposureMode;
+uniform float uHasPackedOrmh;
+uniform float uHasBasinNormal;
+uniform float uHasLayerWetTex;
+uniform sampler2D uLayerWetTex;
 uniform float uAlphaTest;
 uniform float uHasMap;
 uniform sampler2D uMap;
@@ -514,6 +548,7 @@ uniform float uEmissiveVertexColor;
 uniform float uIsTransparent;
 uniform float uStaticAo;
 uniform float uPomDepthM;
+uniform float uIsWater;
 
 in vec3 vViewPos;
 in vec3 vViewNormal;
@@ -522,6 +557,8 @@ in vec3 vWorldNormal;
 in vec2 vUv;
 in vec3 vLampColor;
 in float vWorldUp;
+in float vSkyExposure;
+flat in float vAtlasLayer;
 in vec4 vCurrClip;
 in vec4 vPrevClip;
 in vec3 vCurrViewDir;
@@ -591,21 +628,107 @@ void main() {
 
   float rough = uRoughness;
   float ao = uStaticAo;
+  float surfHeight = 0.5;
   if (uHasRoughnessMap > 0.5) {
     vec4 orm = texture(uRoughnessMap, vUv);
     rough *= orm.g;
+    if (uHasPackedOrmh > 0.5) {
+      surfHeight = orm.a;
+    }
   }
-  float upMask = uAlphaTest > 0.0 ? 0.0 : smoothstep(0.68, 0.94, vWorldUp);
-  float puddle = clamp(uPuddleCoverage * upMask, 0.0, 1.0);
-  float wetDrop = clamp(uSurfaceWetness * upMask, 0.0, 1.0);
+  // Match forward PBR wet response (worldAerial.glsl): separate alpha-tested foliage and water,
+  // respect sky exposure shelter, per-layer wet/basin flags, porosity, mortar-first pooling, slope.
+  float puddle = 0.0;
+  float reflectMask = 0.0;
   if (uAlphaTest > 0.0) {
     rough = max(rough, 0.78);
+    puddle = 0.0;
+    reflectMask = 0.0;
+  } else if (uIsWater > 0.5) {
+    rough = min(rough, 0.06);
+    puddle = 0.0;
+    reflectMask = 1.0;
   } else {
-    rough = clamp(mix(rough, 0.06, max(puddle, wetDrop * 0.5)), 0.04, 1.0);
-  }
-  float reflectMask = uAlphaTest > 0.0 ? 0.0 : clamp(max(uReflectMask, uIsTransparent), 0.0, 1.0);
-  if (uIsTransparent > 0.5 && uAlphaTest <= 0.0) {
-    rough = min(rough, 0.08);
+    float upFacing = clamp(vWorldUp, -1.0, 1.0);
+    float skyExp = uWetExposureMode > 0.5 ? clamp(vSkyExposure, 0.0, 1.0) : 1.0;
+    float rainWet = (uSurfaceWetness <= 0.0 || skyExp <= uWetDryCutoff)
+      ? 0.0
+      : clamp(uSurfaceWetness, 0.0, 1.0) * smoothstep(uWetDryCutoff, 1.0, skyExp);
+    bool layerWet = true;
+    float hasBasin = 0.0;
+    float basinPot = 0.0;
+    float porosity = (1.0 - clamp(uMetalness, 0.0, 1.0)) * clamp(rough, 0.15, 1.0);
+    float surfAffinity = 0.0;
+    if (uHasLayerWetTex > 0.5 && vAtlasLayer >= -0.25) {
+      int lIdx = clamp(int(floor(vAtlasLayer + 0.5)), 0, 255);
+      vec4 lp = texelFetch(uLayerWetTex, ivec2(lIdx, 0), 0);
+      int lFlags = int(floor(lp.r * 255.0 + 0.5));
+      layerWet = (lFlags & 1) != 0;
+      if ((lFlags & 2) != 0) {
+        hasBasin = 1.0;
+        basinPot = uHasBasinNormal > 0.5 ? clamp(texture(uNormalMap, vUv).a, 0.0, 1.0) : 0.0;
+        porosity = lp.g;
+        surfAffinity = lp.b;
+      }
+    }
+    if (layerWet && (rainWet > 0.001 || uHasMaterialPuddle > 0.5)) {
+      float rainAbsorb = rainWet * mix(0.48, 1.0, max(upFacing, 0.0));
+      float poolMask = 0.0;
+      if (uHasMaterialPuddle > 0.5) {
+        float upMat = smoothstep(0.68, 0.94, upFacing);
+        poolMask = clamp(uPuddleCoverage * upMat, 0.0, 1.0);
+      } else if (rainWet > 0.0 && uPuddleCoverage > 0.0) {
+        float macroPool = smoothstep(
+          0.18,
+          0.62,
+          0.62 * gbufNoise(vWorldPos.xz * 0.23 + vec2(3.1, 7.4)) +
+            0.38 * gbufNoise(vWorldPos.xz * 0.87)
+        );
+        if (hasBasin > 0.5) {
+          float up = smoothstep(0.82, 0.97, upFacing);
+          float drain = 1.0 - 0.35 * clamp(porosity, 0.0, 1.0);
+          float drive = rainWet * uPuddleCoverage * surfAffinity * drain;
+          float thr = 1.0 - drive;
+          float rawPool = (basinPot > 0.001 && surfAffinity > 0.001)
+            ? up * rainWet * smoothstep(thr - 0.12, thr + 0.12, basinPot)
+            : 0.0;
+          float fill = clamp(
+            max(rawPool * 1.35, basinPot * rainWet * uPuddleCoverage * 0.9) * mix(0.45, 1.0, macroPool),
+            0.0,
+            1.0
+          );
+          float lowMask = 1.0 - smoothstep(mix(0.18, 0.48, fill), mix(0.32, 0.68, fill), surfHeight);
+          poolMask = smoothstep(0.08, 0.55, fill * lowMask);
+        } else {
+          float macroPool = smoothstep(
+            0.18,
+            0.60,
+            0.62 * gbufNoise(vWorldPos.xz * 0.23 + vec2(3.1, 7.4)) +
+              0.38 * gbufNoise(vWorldPos.xz * 0.87)
+          );
+          float microRelief = gbufNoise(vWorldPos.xz * 3.1 + vec2(11.3, 5.7));
+          float level = smoothstep(0.85, 0.97, upFacing);
+          float cav = 0.55 * gbufNoise(vWorldPos.xz * 0.38) + 0.45 * gbufNoise(vWorldPos.xz * 1.45);
+          float thr = 1.0 - uPuddleCoverage * 0.72;
+          float legacy = rainWet * level * smoothstep(thr - 0.09, thr + 0.09, cav);
+          float reliefH = uHasPackedOrmh > 0.5 ? surfHeight : (0.35 + 0.65 * microRelief);
+          // Leave raised stone/wood crowns damp and readable while basins/joints pool glossy film.
+          poolMask = legacy * mix(0.5, 1.0, macroPool) * (1.0 - smoothstep(0.32, 0.74, reliefH));
+        }
+      }
+      if (rainAbsorb > 0.001 || poolMask > 0.001) {
+        float minRough = max(uWetTuning.z, 0.04);
+        float dampRough = rough * (1.0 - uWetTuning.y * rainAbsorb * mix(0.45, 1.0, porosity));
+        dampRough = max(dampRough, max(minRough, 0.18));
+        float baseRough = min(rough, dampRough);
+        rough = clamp(mix(baseRough, minRough, poolMask), minRough, 1.0);
+        puddle = poolMask;
+      }
+    }
+    reflectMask = clamp(max(uReflectMask, uIsTransparent), 0.0, 1.0);
+    if (uIsTransparent > 0.5) {
+      rough = min(rough, 0.08);
+    }
   }
 
   vec3 em = uEmissiveColor * uEmissiveIntensity;
@@ -674,24 +797,32 @@ void main() {
   }
   vec4 mat = texture(uMaterialTex, vUv);
   vec4 em = texture(uEmissiveTex, vUv);
-  if (mat.b > 0.5 || em.a > 0.5) {
+  // Skip pure water sentinel (reflectMask > 0.5 && staticAo == 0) and emissive cores;
+  // keep contact shadows and GTAO on wet/glossy solid stone, stairs, grass and posts.
+  if ((mat.b > 0.5 && mat.a < 0.002) || em.a > 0.5) {
     outColor = vec4(1.0, depthM, 0.0, 1.0);
     return;
   }
   vec3 viewPos = ashfoxPostReconstructViewPos(vUv, depthM, uInvProj);
   vec3 viewNormal = ashfoxPostSafeNormalize(dn.rgb);
-  vec3 viewDir = ashfoxPostSafeNormalize(-viewPos);
   float noise = hash12(gl_FragCoord.xy);
-  float radiusPx = clamp((uRadiusM / max(depthM, 0.5)) * (0.5 / max(uTexelSize.y, 1e-4)), 2.0, 40.0);
+  float pxScale = 0.5 / max(uTexelSize.y, 1e-4);
+  float radiusPx = clamp((uRadiusM / max(depthM, 0.5)) * pxScale, 2.5, 44.0);
+  float contactRadiusM = min(0.42, uRadiusM * 0.28);
+  float contactPx = clamp((contactRadiusM / max(depthM, 0.35)) * pxScale, 1.5, 14.0);
 
   float occSum = 0.0;
-  float weightSum = 0.0;
+  float contactSum = 0.0;
   float dirs = float(max(uDirections, 1));
   float steps = float(max(uSteps, 1));
+  float maxDz = uRadiusM * 1.15;
   for (int d = 0; d < 8; d++) {
     if (d >= uDirections) break;
     float angle = (float(d) + noise) * (3.14159265 / dirs);
     vec2 dir2 = vec2(cos(angle), sin(angle));
+    // Track maximum horizon per side to preserve tight crevice grounding without far-wall dilution.
+    float maxPos = 0.0;
+    float maxNeg = 0.0;
     for (int s = 1; s <= 4; s++) {
       if (s > uSteps) break;
       float frac = (float(s) - 0.35 + noise * 0.25) / steps;
@@ -700,21 +831,40 @@ void main() {
       vec2 uvNeg = clamp(vUv - offsetUv, vec2(0.0), vec2(1.0));
       vec4 dnPos = texture(uDepthNormalTex, uvPos);
       vec4 dnNeg = texture(uDepthNormalTex, uvNeg);
-      if (dnPos.a > 0.0) {
+      if (dnPos.a > 0.0 && abs(dnPos.a - depthM) < maxDz) {
         vec3 delta = ashfoxPostReconstructViewPos(uvPos, dnPos.a, uInvProj) - viewPos;
         float nd = max(dot(viewNormal, ashfoxPostSafeNormalize(delta)), 0.0);
-        occSum += ashfoxPostGtaoSliceOccl(viewNormal, delta, uRadiusM, 0.08) * (0.5 + 0.5 * nd);
-        weightSum += 1.0;
+        maxPos = max(maxPos, ashfoxPostGtaoSliceOccl(viewNormal, delta, uRadiusM, 0.06) * (0.55 + 0.45 * nd));
       }
-      if (dnNeg.a > 0.0) {
+      if (dnNeg.a > 0.0 && abs(dnNeg.a - depthM) < maxDz) {
         vec3 delta = ashfoxPostReconstructViewPos(uvNeg, dnNeg.a, uInvProj) - viewPos;
         float nd = max(dot(viewNormal, ashfoxPostSafeNormalize(delta)), 0.0);
-        occSum += ashfoxPostGtaoSliceOccl(viewNormal, delta, uRadiusM, 0.08) * (0.5 + 0.5 * nd);
-        weightSum += 1.0;
+        maxNeg = max(maxNeg, ashfoxPostGtaoSliceOccl(viewNormal, delta, uRadiusM, 0.06) * (0.55 + 0.45 * nd));
       }
     }
+    occSum += 0.5 * (maxPos + maxNeg);
+    // Metric short-range contact shadow trace for grass roots, stair risers and lamp posts.
+    float cMax = 0.0;
+    vec2 cOff = dir2 * contactPx * uTexelSize;
+    for (int side = -1; side <= 1; side += 2) {
+      vec2 cUv = clamp(vUv + cOff * float(side), vec2(0.0), vec2(1.0));
+      vec4 cDn = texture(uDepthNormalTex, cUv);
+      if (cDn.a > 0.0 && abs(cDn.a - depthM) < contactRadiusM * 1.15) {
+        vec3 cDelta = ashfoxPostReconstructViewPos(cUv, cDn.a, uInvProj) - viewPos;
+        float cDist = length(cDelta);
+        if (cDist > 0.008 && cDist < contactRadiusM) {
+          float cCos = max(dot(viewNormal, cDelta / cDist) - 0.12, 0.0);
+          float cFall = 1.0 - smoothstep(contactRadiusM * 0.25, contactRadiusM, cDist);
+          cMax = max(cMax, cCos * cFall);
+        }
+      }
+    }
+    contactSum += cMax;
   }
-  float ao = weightSum > 0.0 ? 1.0 - clamp(occSum / weightSum * 1.75, 0.0, 0.96) : 1.0;
+  float macroAo = 1.0 - clamp((occSum / dirs) * 1.15, 0.0, 0.92);
+  float contactAo = 1.0 - clamp((contactSum / dirs) * 1.35, 0.0, 0.78);
+  // Combine macro GTAO and metric contact shadow once via min (no double-darkening multiplication).
+  float ao = min(macroAo, contactAo);
   ao = pow(clamp(ao * mat.a, 0.0, 1.0), uPower);
   outColor = vec4(ao, depthM, 0.0, 1.0);
 }
@@ -722,8 +872,11 @@ void main() {
 // @section gtaoBlurFrag
 uniform sampler2D uGtaoTex;
 uniform sampler2D uDepthNormalTex;
+uniform sampler2D uMaterialTex;
+uniform sampler2D uEmissiveTex;
 uniform vec2 uAxis;
 uniform vec2 uTexelSize;
+uniform float uRadiusM;
 
 in vec2 vUv;
 out vec4 outColor;
@@ -735,15 +888,25 @@ void main() {
     outColor = vec4(1.0, 0.0, 0.0, 1.0);
     return;
   }
+  vec4 centerMat = texture(uMaterialTex, vUv);
+  vec4 centerEm = texture(uEmissiveTex, vUv);
+  if ((centerMat.b > 0.5 && centerMat.a < 0.002) || centerEm.a > 0.5) {
+    outColor = vec4(1.0, centerDn.a, 0.0, 1.0);
+    return;
+  }
   float sum = centerGtao.r;
   float total = 1.0;
-  float sigmaM = max(0.35, centerDn.a * 0.06);
+  float sigmaM = max(0.08, centerDn.a * 0.032);
+  float disoccLimit = max(0.18, min(uRadiusM * 0.65, centerDn.a * 0.08));
   for (int i = -2; i <= 2; i++) {
     if (i == 0) continue;
     vec2 tapUv = clamp(vUv + uAxis * uTexelSize * float(i), vec2(0.0), vec2(1.0));
     vec4 tapDn = texture(uDepthNormalTex, tapUv);
-    if (tapDn.a <= 0.0) continue;
-    float w = ashfoxPostBilateralWeight(centerDn.a, tapDn.a, centerDn.rgb, tapDn.rgb, sigmaM, 8.0);
+    if (tapDn.a <= 0.0 || abs(tapDn.a - centerDn.a) > disoccLimit) continue;
+    vec4 tapMat = texture(uMaterialTex, tapUv);
+    vec4 tapEm = texture(uEmissiveTex, tapUv);
+    if ((tapMat.b > 0.5 && tapMat.a < 0.002) || tapEm.a > 0.5) continue;
+    float w = ashfoxPostBilateralWeight(centerDn.a, tapDn.a, centerDn.rgb, tapDn.rgb, sigmaM, 16.0);
     w *= (abs(i) == 1) ? 0.72 : 0.35;
     sum += texture(uGtaoTex, tapUv).r * w;
     total += w;
@@ -755,6 +918,7 @@ void main() {
 uniform sampler2D uSceneColorTex;
 uniform sampler2D uDepthNormalTex;
 uniform sampler2D uMaterialTex;
+uniform sampler2D uEmissiveTex;
 uniform sampler2D uHistoryTex;
 uniform sampler2D uVelocityTex;
 uniform mat4 uProj;
@@ -799,9 +963,12 @@ void main() {
   }
 
   vec3 reflDir = reflect(viewDir, viewNorm);
-  vec3 envMiss = ashfoxPostEnvMissRadiance(reflDir, uEnvHorizon, uEnvZenith, rough) * 0.85;
+  float effRough = mix(rough, 0.04, puddle);
+  float fresnel = 0.04 + 0.96 * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+  vec3 envMiss = ashfoxPostEnvMissRadiance(reflDir, uEnvHorizon, uEnvZenith, effRough);
   vec3 currColor = envMiss;
   float hitConf = 0.0;
+  float hitEmissive = 0.0;
 
   if (reflDir.z < 0.95) {
     float invSteps = 1.0 / float(max(uSteps, 1));
@@ -854,23 +1021,45 @@ void main() {
     if (hit) {
       float fade = ashfoxPostSsrEdgeFade(bestUv, 0.08);
       vec3 hitRgb = texture(uSceneColorTex, bestUv).rgb;
+      vec4 hitEm = texture(uEmissiveTex, bestUv);
+      hitEmissive = hitEm.a;
+      if (hitEm.a > 0.5) {
+        hitRgb = max(hitRgb, hitEm.rgb * 1.15);
+      }
       currColor = mix(envMiss, hitRgb, fade);
       hitConf = fade;
-    } else if (reflDir.y > -0.02) {
-      // Sample the rendered sky/clouds along the reflected ray when it misses foreground geometry.
+    } else if (reflDir.y > -0.05) {
+      // Roughness-filtered sky/cloud IBL miss sampling along reflected ray.
       vec2 skyUv = projectViewToUv(viewPos + reflDir * 120.0, uProj);
       if (skyUv.x > 0.0 && skyUv.x < 1.0 && skyUv.y > 0.0 && skyUv.y < 1.0) {
-        if (texture(uDepthNormalTex, skyUv).a <= 0.0) {
-          float skyFade = ashfoxPostSsrEdgeFade(skyUv, 0.12) * smoothstep(-0.02, 0.12, reflDir.y);
-          currColor = mix(envMiss, texture(uSceneColorTex, skyUv).rgb, skyFade);
-          hitConf = skyFade * 0.85;
+        float skyFade = ashfoxPostSsrEdgeFade(skyUv, 0.12) * smoothstep(-0.05, 0.1, reflDir.y);
+        float blurR = effRough * 0.045;
+        vec3 skyAcc = vec3(0.0);
+        float skyW = 0.0;
+        vec2 offsets[5];
+        offsets[0] = vec2(0.0);
+        offsets[1] = vec2(blurR, 0.0);
+        offsets[2] = vec2(-blurR, 0.0);
+        offsets[3] = vec2(0.0, blurR * 0.75);
+        offsets[4] = vec2(0.0, -blurR * 0.75);
+        for (int k = 0; k < 5; k++) {
+          vec2 suv = clamp(skyUv + offsets[k], vec2(0.0), vec2(1.0));
+          if (texture(uDepthNormalTex, suv).a <= 0.0) {
+            float wk = k == 0 ? 2.0 : 1.0;
+            skyAcc += texture(uSceneColorTex, suv).rgb * wk;
+            skyW += wk;
+          }
+        }
+        if (skyW > 0.0) {
+          currColor = mix(envMiss, skyAcc / skyW, skyFade);
+          hitConf = skyFade * (0.72 + 0.24 * clamp(fresnel * 4.0, 0.0, 1.0));
         }
       }
     }
   }
 
   vec3 resolved = currColor;
-  if (uUseHistory != 0 && uHistoryValid > 0.5) {
+  if (uUseHistory != 0 && uHistoryValid > 0.5 && hitEmissive < 0.5) {
     vec2 motionUv = texture(uVelocityTex, vUv).xy;
     vec2 prevUv = vUv + motionUv;
     bool inBounds = prevUv.x >= 0.0 && prevUv.x <= 1.0 && prevUv.y >= 0.0 && prevUv.y <= 1.0;
@@ -890,21 +1079,32 @@ void main() {
     }
   }
 
-  outColor = vec4(resolved, reflWeight * (0.18 + 0.82 * hitConf));
+  // Energy-conserving Fresnel + confidence blend: zero fake mirrors on dry/vertical rough stone,
+  // crisp roughness-filtered sky/cloud and local lamp reflections on real puddles/glossy film.
+  float glossConf = 1.0 - smoothstep(0.08, 0.52, effRough);
+  float surfaceGloss = clamp(max(puddle, reflectMask), 0.0, 1.0);
+  float envFloor = surfaceGloss * (0.14 + 0.32 * clamp(fresnel * 3.0, 0.0, 1.0));
+  outColor = vec4(resolved, reflWeight * glossConf * (envFloor + (1.0 - envFloor) * hitConf));
 }
 
 // @section bloomExtractFrag
 uniform sampler2D uEmissiveTex;
+uniform sampler2D uSceneColorTex;
 uniform float uThreshold;
 uniform float uKnee;
+uniform float uSceneThreshold;
+uniform float uSceneKnee;
 
 in vec2 vUv;
 out vec4 outColor;
 
 void main() {
   vec4 em = texture(uEmissiveTex, vUv);
-  vec3 bloom = ashfoxPostBloomThreshold(em.rgb * em.a, uThreshold, uKnee);
-  bloom *= ashfoxPostKarisWeight(bloom) * 1.4;
+  vec3 emBloom = ashfoxPostBloomThreshold(em.rgb * em.a, uThreshold, uKnee);
+  vec3 sceneRgb = max(texture(uSceneColorTex, vUv).rgb, vec3(0.0));
+  vec3 sceneBloom = ashfoxPostBloomThreshold(sceneRgb, uSceneThreshold, uSceneKnee) * 0.65;
+  vec3 bloom = emBloom + sceneBloom;
+  bloom *= ashfoxPostKarisWeight(bloom) * 1.85;
   float peak = max(bloom.r, max(bloom.g, bloom.b));
   if (peak > 8.0) bloom *= 8.0 / peak;
   outColor = vec4(bloom, 1.0);
@@ -929,10 +1129,11 @@ void main() {
 }
 
 // @section bloomUpFrag
-// Dual-Kawase 8-tap tent upsample accumulated into pooled mip base.
+// Energy-normalized Dual-Kawase 8-tap tent upsample accumulated into pooled mip base.
 uniform sampler2D uSourceTex;
 uniform sampler2D uBaseTex;
 uniform vec2 uTexelSize;
+uniform float uBlendWeight;
 
 in vec2 vUv;
 out vec4 outColor;
@@ -948,7 +1149,7 @@ void main() {
   s += texture(uSourceTex, clamp(vUv + vec2(0.0, -o.y * 2.0), vec2(0.0), vec2(1.0))).rgb;
   s += texture(uSourceTex, clamp(vUv + vec2(-o.x, -o.y), vec2(0.0), vec2(1.0))).rgb * 2.0;
   vec3 base = texture(uBaseTex, vUv).rgb;
-  outColor = vec4(base + s * (1.0 / 12.0), 1.0);
+  outColor = vec4(mix(base, s * (1.0 / 12.0), clamp(uBlendWeight, 0.0, 1.0)) * 1.18, 1.0);
 }
 
 // @section lumaInitFrag
@@ -978,8 +1179,11 @@ void main() {
         if (uUseShafts != 0) {
           lin += max(texture(uShaftTex, suv).rgb, vec3(0.0)) * uShaftIntensity;
         }
-        sumLog += ashfoxPostLogLum(lin, uMinLum, uMaxLum) * w;
-        sumW += w;
+        // Down-weight isolated HDR lamp glare spikes so camera cuts across lanterns meter steadily.
+        float lumPeak = ashfoxPostLuma(max(lin, vec3(0.0)));
+        float spikeWeight = w / (1.0 + max(0.0, lumPeak - 2.0) * 0.35);
+        sumLog += ashfoxPostLogLum(lin, uMinLum, uMaxLum) * spikeWeight;
+        sumW += spikeWeight;
       }
     }
   }
@@ -1184,6 +1388,7 @@ uniform float uCameraFar;
 uniform float uExposureMul;
 uniform float uBloomIntensity;
 uniform float uIndirectShare;
+uniform float uVignetteStrength;
 uniform int uUseGtao;
 uniform int uUseSsr;
 uniform int uUseBloom;
@@ -1294,29 +1499,13 @@ void main() {
     rawShaped = mix(rawShaped, satCh * min(softPeak, 3.2), smoothstep(0.25, 1.0, rawPeak));
     emOut = satCh * min(softPeak, 2.0) * em.a;
   }
-  // Dual-Kawase bloom already carries real lamp chromaticity via gbuffer vLampColor; keep it silky
-  // smooth and softly boost saturation so amber halos stay warm gold through AgX rolloff.
+  // Continuous multi-octave Dual-Kawase bloom carries both emissive lantern chroma and bright
+  // HDR sky/sun/speculars cleanly (no discrete dot/X glare taps).
   vec3 emBloom = bloom;
   float emPeak = max(emBloom.r, max(emBloom.g, emBloom.b));
   if (emPeak > 0.001) {
-    vec3 bCh = pow(max(emBloom / emPeak, vec3(0.0001)), vec3(1.25));
-    emBloom = bCh * emPeak * 1.15;
-  }
-  vec3 glare = vec3(0.0);
-  if (uUseBloom != 0 && uDebugView == 0) {
-    vec2 px = vec2(1.0) / vec2(textureSize(uSceneColorTex, 0));
-    vec3 sSum = vec3(0.0);
-    vec2 r1 = px * 2.5;
-    vec2 r2 = px * 5.0;
-    sSum += ashfoxPostBloomThreshold(uUseTaa != 0 ? texture(uTaaTex, clamp(vUv + vec2(r1.x, 0.0), vec2(0.0), vec2(1.0))).rgb : texture(uSceneColorTex, clamp(vUv + vec2(r1.x, 0.0), vec2(0.0), vec2(1.0))).rgb, 2.4, 0.9);
-    sSum += ashfoxPostBloomThreshold(uUseTaa != 0 ? texture(uTaaTex, clamp(vUv - vec2(r1.x, 0.0), vec2(0.0), vec2(1.0))).rgb : texture(uSceneColorTex, clamp(vUv - vec2(r1.x, 0.0), vec2(0.0), vec2(1.0))).rgb, 2.4, 0.9);
-    sSum += ashfoxPostBloomThreshold(uUseTaa != 0 ? texture(uTaaTex, clamp(vUv + vec2(0.0, r1.y), vec2(0.0), vec2(1.0))).rgb : texture(uSceneColorTex, clamp(vUv + vec2(0.0, r1.y), vec2(0.0), vec2(1.0))).rgb, 2.4, 0.9);
-    sSum += ashfoxPostBloomThreshold(uUseTaa != 0 ? texture(uTaaTex, clamp(vUv - vec2(0.0, r1.y), vec2(0.0), vec2(1.0))).rgb : texture(uSceneColorTex, clamp(vUv - vec2(0.0, r1.y), vec2(0.0), vec2(1.0))).rgb, 2.4, 0.9);
-    sSum += ashfoxPostBloomThreshold(uUseTaa != 0 ? texture(uTaaTex, clamp(vUv + vec2(r2.x, r2.y), vec2(0.0), vec2(1.0))).rgb : texture(uSceneColorTex, clamp(vUv + vec2(r2.x, r2.y), vec2(0.0), vec2(1.0))).rgb, 3.0, 1.0) * 0.65;
-    sSum += ashfoxPostBloomThreshold(uUseTaa != 0 ? texture(uTaaTex, clamp(vUv + vec2(-r2.x, r2.y), vec2(0.0), vec2(1.0))).rgb : texture(uSceneColorTex, clamp(vUv + vec2(-r2.x, r2.y), vec2(0.0), vec2(1.0))).rgb, 3.0, 1.0) * 0.65;
-    sSum += ashfoxPostBloomThreshold(uUseTaa != 0 ? texture(uTaaTex, clamp(vUv + vec2(r2.x, -r2.y), vec2(0.0), vec2(1.0))).rgb : texture(uSceneColorTex, clamp(vUv + vec2(r2.x, -r2.y), vec2(0.0), vec2(1.0))).rgb, 3.0, 1.0) * 0.65;
-    sSum += ashfoxPostBloomThreshold(uUseTaa != 0 ? texture(uTaaTex, clamp(vUv - vec2(r2.x, r2.y), vec2(0.0), vec2(1.0))).rgb : texture(uSceneColorTex, clamp(vUv - vec2(r2.x, r2.y), vec2(0.0), vec2(1.0))).rgb, 3.0, 1.0) * 0.65;
-    glare = min(sSum * 0.12, vec3(3.0));
+    vec3 bCh = pow(max(emBloom / emPeak, vec3(0.0001)), vec3(1.16));
+    emBloom = bCh * emPeak * 1.55;
   }
   vec3 lin = ashfoxPostComposite(
     rawShaped,
@@ -1324,11 +1513,21 @@ void main() {
     ao,
     ssr.rgb,
     ssr.a,
-    emBloom + glare,
+    emBloom,
     expMul,
     uBloomIntensity,
     uIndirectShare,
     uUseAgx
   );
+  // Single filmic shadow curve & gentle optical vignette (applied once after composite/AgX).
+  if (uUseAgx != 0) {
+    float outLum = ashfoxPostLuma(lin);
+    // Preserve readable cool-slate shadow masonry while keeping deep blacks anchored.
+    float shadowToe = smoothstep(0.0, 0.14, outLum);
+    vec3 film = mix(lin * 0.96, pow(max(lin, vec3(0.0)), vec3(0.97)), shadowToe * 0.35);
+    float vigR2 = dot(vUv * 2.0 - 1.0, vUv * 2.0 - 1.0);
+    float vig = 1.0 - clamp(uVignetteStrength, 0.0, 0.5) * smoothstep(0.45, 1.55, vigR2);
+    lin = clamp(film * vig, vec3(0.0), vec3(1.0));
+  }
   outColor = vec4(ashfoxPostLinearToSrgb(lin) * scene.a, scene.a);
 }
