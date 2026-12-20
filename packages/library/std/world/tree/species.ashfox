@@ -4,21 +4,22 @@ ashfox 1
 // `height = (min, max)` in metres is the single authored height authority (measured from finished
 // ground to the highest occupied voxel top after embed and quantization).
 //
-// To override a standard species height from a project without copying or shadowing `std`, declare
-// a `tree_height` record in a project-owned module and import that module from your world:
+// To override a standard species height and/or foliage from a project without copying or shadowing
+// `std`, declare a `tree_override` record in a project-owned module and import it from your world:
 //
-//   // assets/module/tree_heights.ashfox
+//   // assets/module/tree_overrides.ashfox
 //   ashfox 1
-//   module tree_heights {
+//   module tree_overrides {
 //     import "std/world/tree/species" as std_species;
-//     export design tall_street_tree : tree_height {
+//     export design tall_street_tree : tree_override {
 //       species = std_species.urban_street_tree;
 //       height = (18, 18);
+//       // leaves = custom_crown; // optional foliage surface with a leaf_cluster recipe
 //     }
 //   }
 //
 //   // assets/worlds/my_world.ashfox (only this world sees the override; sibling worlds stay default)
-//   import "../module/tree_heights.ashfox" as tree_heights;
+//   import "../module/tree_overrides.ashfox" as tree_overrides;
 module species {
   export design english_oak : tree_species {
     seed_offset = 131;

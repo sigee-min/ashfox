@@ -2,6 +2,7 @@ import { measureSilhouette } from './silhouette';
 import { describeBlockState } from '../structure/tiles';
 import { facadeTrim } from './facade';
 import { stackedPlacements } from './village/towerStack';
+import { resolveSpeciesTrees } from './leafSelection';
 import type { WorldCompiledSettlement } from './contract';
 import type { AssetProfile } from '../assets/contract';
 import { projectCardinalBasis } from '../../model/identity';
@@ -56,7 +57,8 @@ export const serializeLayoutCatalogs = (
     settlements.flatMap((s) => stackedPlacements(s.placements).map((p) => p.structure)),
   );
   const structures = serializeWorldStructures(inputs.structures, placed);
-  const trees = inputs.trees && Object.keys(inputs.trees).length > 0 ? inputs.trees : undefined;
+  const resolvedTrees = resolveSpeciesTrees(inputs.ambient.growth, inputs.trees, inputs.surfaces);
+  const trees = resolvedTrees && Object.keys(resolvedTrees).length > 0 ? resolvedTrees : undefined;
   const naturalProps =
     inputs.naturalProps && Object.keys(inputs.naturalProps).length > 0
       ? inputs.naturalProps

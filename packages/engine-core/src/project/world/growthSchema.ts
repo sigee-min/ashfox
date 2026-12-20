@@ -101,13 +101,14 @@ export const growthSchemas = {
     },
     mod,
   ),
-  tree_height: modSchema(
-    'tree_height',
-    'Height override',
-    'species = std_species.urban_street_tree; height = (18, 18);',
+  tree_override: modSchema(
+    'tree_override',
+    'Species override',
+    'species = std_species.urban_street_tree; height = (18, 18); leaves = custom_crown;',
     {
       species: req(T_ASSET, 'Tree species reference.'),
-      height: req(T_VEC2, 'Height range in metres.'),
+      height: opt(T_VEC2, 'Height range in metres.'),
+      leaves: opt(T_ASSET, 'Foliage surface reference with a leaf_cluster recipe.'),
     },
     mod,
   ),

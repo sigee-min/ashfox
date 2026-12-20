@@ -87,7 +87,7 @@ for (const id of allSpecies) {
   if (id === 'urban_street_tree') assert.ok(world.trees![id]!.every((v) => v.heightM === 12));
 }
 
-// 2. Project-owned .ashfox tree_height overrides (8/12/18 m), determinism, sibling isolation, margin.
+// 2. Project-owned .ashfox tree_override height overrides (8/12/18 m), determinism, sibling isolation, margin.
 for (const [label, h] of [
   ['small', 8],
   ['default', 12],
@@ -97,7 +97,7 @@ for (const [label, h] of [
     label === 'default'
       ? ''
       : ovrMod(
-          `export design h : tree_height { species = sp.urban_street_tree; height = (${h}, ${h}); }`,
+          `export design h : tree_override { species = sp.urban_street_tree; height = (${h}, ${h}); }`,
         );
   const files = worldFiles([
     ...streetPkg,
@@ -127,27 +127,27 @@ for (const [label, h] of [
 const badCases: readonly [string, string, RegExp][] = [
   [
     'ambiguous',
-    'export design a : tree_height { species = sp.urban_street_tree; height = (8, 8); } export design b : tree_height { species = sp.urban_street_tree; height = (18, 18); }',
-    /Ambiguous tree_height override/,
+    'export design a : tree_override { species = sp.urban_street_tree; height = (8, 8); } export design b : tree_override { species = sp.urban_street_tree; height = (18, 18); }',
+    /Ambiguous tree_override for/,
   ],
   [
     'inverted',
-    'export design a : tree_height { species = sp.urban_street_tree; height = (18, 12); }',
+    'export design a : tree_override { species = sp.urban_street_tree; height = (18, 12); }',
     /Invalid height range/,
   ],
   [
     'zero',
-    'export design a : tree_height { species = sp.urban_street_tree; height = (0, 12); }',
+    'export design a : tree_override { species = sp.urban_street_tree; height = (0, 12); }',
     /Invalid height range/,
   ],
   [
     'unknown',
-    'export design a : tree_height { species = sp.no_such_tree; height = (10, 10); }',
+    'export design a : tree_override { species = sp.no_such_tree; height = (10, 10); }',
     /Unknown tree_species record/,
   ],
   [
     'clearance',
-    'export design a : tree_height { species = sp.urban_street_tree; height = (3, 3); }',
+    'export design a : tree_override { species = sp.urban_street_tree; height = (3, 3); }',
     /canopy clearance/,
   ],
 ];

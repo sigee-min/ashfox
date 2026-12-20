@@ -23,15 +23,40 @@ const validateReferences = (record: WorldSurface, byName: ReadonlyMap<string, Wo
       ]);
   }
 };
+/** True when a surface binds a `leaf_cluster` recipe with the `foliage` flag enabled. */
+export const isLeafSurface = (record: WorldSurface): boolean =>
+  record.recipe.schema === 'leaf_cluster' && record.value.flags.foliage;
+
+/** Ensures a resolved surface can drive tree foliage; fails with source context otherwise. */
+export const assertLeafSurface = (
+  record: WorldSurface,
+  ownerFile: string,
+  subject: string,
+): WorldSurface => {
+  if (isLeafSurface(record)) return record;
+  const reason =
+    record.recipe.schema !== 'leaf_cluster'
+      ? `recipe ${record.recipe.schema} (expected leaf_cluster)`
+      : 'missing flags.foliage = true';
+  throw new SourceFailureError([
+    {
+      code: 'surface.leaf',
+      file: ownerFile,
+      message: `${subject} cannot use surface ${record.id} (${record.file}): ${reason}`,
+    },
+  ]);
+};
+
 const bindings = new WeakMap<SurfaceCatalog['surfaces'], ReadonlyMap<string, string>>();
 export const leafBindings = (surfaces: SurfaceCatalog['surfaces']) => {
   const cached = bindings.get(surfaces);
   if (cached) return cached;
   const map = new Map<string, string>();
-  for (const { value, recipe, id, file } of surfaces) {
+  for (const record of surfaces) {
+    const { value, id, file } = record;
     for (const name of value.leaf_blocks) {
       const block = name;
-      if (recipe.schema !== 'leaf_cluster' || !value.flags.foliage || map.has(block))
+      if (!isLeafSurface(record) || map.has(block))
         throw new SourceFailureError([
           {
             code: 'surface.leaf',

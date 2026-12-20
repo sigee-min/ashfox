@@ -51,6 +51,11 @@ export interface TreeSpeciesMeta {
   readonly minClearanceM: number;
   /** Default foliage surface tile; `null` only for leafless deadwood snags. */
   readonly defaultLeafSpecies: string | null;
+  /** Explicit project `tree_override.leaves` selection; `null` preserves the variant palette. */
+  readonly leafOverride: {
+    readonly surface: string;
+    readonly file: string;
+  } | null;
   readonly barkLayer: string;
   readonly barkBlock: string;
   /** Relative scatter weight per biome in `0..1`; absent biomes never host the species. */

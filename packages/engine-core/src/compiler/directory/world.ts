@@ -280,7 +280,7 @@ const classifyWorldAssets = (
           ([id, d]) =>
             (d.schema === 'biome' && Boolean(d.value.climate)) ||
             (d.schema === 'flora' && selectors.some((match) => match(path!, id, d.value.tags))) ||
-            d.schema === 'tree_height' ||
+            d.schema === 'tree_override' ||
             ((d.schema === 'tree_species' || d.schema === 'natural_family') && used.has(id)),
         ));
     if (isQueryMod) continue;
