@@ -40,6 +40,8 @@ uniform vec3 uWaterSssTint;
 uniform vec3 uSkyIrradiance;
 uniform float uDaylight;
 uniform float uCloudCoverage;
+uniform float uCloudDensity;
+uniform float uCloudContrast;
 uniform float uRainIntensity;
 uniform float uWetness;
 uniform float uAshfoxRippleTime;
@@ -484,9 +486,20 @@ vec2 rainImpactRingGrad(vec2 worldXZ, float t, float scale, float speed) {
   return grad;
 }
 
+// Matches worldSky.frag.glsl Beer-Lambert extinction scaling (beerK = 1.75 + 0.72 * contrast).
+float evalCloudAttenuation(float coverage, float density, float contrast) {
+  float cov = clamp(coverage, 0.0, 1.0);
+  float dens = max(density, 0.0);
+  if (cov <= 0.001 || dens <= 0.001) return 0.0;
+  float covWeight = smoothstep(0.35, 0.90, cov);
+  if (covWeight <= 0.0) return 0.0;
+  float beerK = 1.75 + 0.72 * max(contrast, 0.0);
+  return clamp(1.0 - exp(-covWeight * dens * beerK), 0.0, 1.0);
+}
+
 // Unified live weather state shared across reflection misses, baked env invalidation,
 // solar glint suppression, and bed caustics (works identically for clear, overcast, rain, ashfall).
-vec2 evalWaterWeatherState() {
+vec3 evalWaterWeatherState() {
   float fogDensity = max(uAerialFogDensity, 0.0);
   float fogTotal = fogDensity + max(uAerialMistDensity, 0.0);
   // Clear/dawn/dusk/night air uses 0.0012..0.0034 and valley mist stays localized near terrain.
@@ -502,15 +515,15 @@ vec2 evalWaterWeatherState() {
     0.0,
     1.0
   );
-  float cloudCov = smoothstep(0.35, 0.90, clamp(uCloudCoverage, 0.0, 1.0));
-  float overcast = clamp(max(cloudCov, haze), 0.0, 1.0);
-  return vec2(overcast, haze);
+  float cloudAtten = evalCloudAttenuation(uCloudCoverage, uCloudDensity, uCloudContrast);
+  float overcast = clamp(max(cloudAtten, haze), 0.0, 1.0);
+  return vec3(overcast, haze, cloudAtten);
 }
 
 vec3 evalWeatherSkyMiss(vec3 reflDir) {
   vec3 d = normalize(vec3(reflDir.x, max(reflDir.y, 0.0), reflDir.z));
   float h = clamp(d.y, 0.0, 1.0);
-  vec2 wState = evalWaterWeatherState();
+  vec3 wState = evalWaterWeatherState();
   float overcast = wState.x;
   float haze = wState.y;
   float clearSkyLum = max(dot(mix(uHorizonColor, uSkyColor, pow(h, 0.55)), vec3(0.2126, 0.7152, 0.0722)), 0.0001);
@@ -532,7 +545,10 @@ vec3 evalWeatherSkyMiss(vec3 reflDir) {
   float baseLum = max(dot(uAerialHorizonBase, vec3(0.2126, 0.7152, 0.0722)), 0.0001);
   float aerLum = dot(aerialSky, vec3(0.2126, 0.7152, 0.0722));
   vec3 weatherTint = uAerialHorizonBase / baseLum;
-  vec3 overcastSky = mix(aerialSky, vec3(aerLum) * mix(vec3(1.0), weatherTint, 0.85), 0.90);
+  // Use warm aerial base tint only for real haze/ashfall; pure clouds desaturate and darken neutrally.
+  vec3 overcastTint = mix(vec3(1.0), weatherTint, haze * 0.85);
+  float cloudDarken = mix(1.0, 0.72, wState.z);
+  vec3 overcastSky = mix(aerialSky, vec3(aerLum * cloudDarken) * overcastTint, 0.90);
   vec3 weatherSky = mix(aerialSky, overcastSky, overcast);
   // Modulate subtle zenith darkening inside heavy ashfall/storm without leaking blue clearSky.
   float zenithShade = mix(1.0, 0.76, h * haze);
@@ -549,7 +565,7 @@ vec3 sampleEnvReflection(vec3 reflDir) {
     vec3 d = normalize(reflDir);
     vec2 equirectUv = vec2(atan(d.z, d.x) * 0.15915494 + 0.5, asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5);
     vec3 envTex = texture2D(uEnvMap, equirectUv).rgb;
-    vec2 wState = evalWaterWeatherState();
+    vec3 wState = evalWaterWeatherState();
     // Stale clear-sky envMaps lack live weather haze/ashfall; blend strictly toward analyticMiss.
     float envSuppress = clamp(max(wState.x * 0.82, wState.y * 0.95), 0.0, 1.0);
     float envWeight = clamp(uEnvMapValidity, 0.0, 1.0) * (1.0 - envSuppress);
@@ -859,8 +875,8 @@ void main() {
   }
   float reflWeight = clamp(fresnel * reflAccess, 0.0, 0.98);
 
-  vec2 wState = evalWaterWeatherState();
-  float clearSkyGate = (1.0 - smoothstep(0.55, 0.80, clamp(uCloudCoverage, 0.0, 1.0))) * (1.0 - rainOvercast * 0.85) * (1.0 - wState.y * 0.92);
+  vec3 wState = evalWaterWeatherState();
+  float clearSkyGate = (1.0 - wState.z) * (1.0 - rainOvercast * 0.85) * (1.0 - wState.y * 0.92);
   float causticDistFade = ashfoxWaterCausticDistanceFade(dist);
   float causticGain = max(uCausticsStrength, 0.0) / ASHFOX_DEFAULT_CAUSTICS_STRENGTH;
   if (uDaylight > 0.002 && vertDepthM > 0.0 && L.y > 0.0 && causticDistFade > 0.0 && clearSkyGate > 0.002 && fallMask < 0.999 && reflWeight < 0.92) {
