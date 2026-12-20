@@ -40,6 +40,7 @@ interface LodState {
   current: number;
   previous: number;
   target: number;
+  progress: number;
   transitionStartMs: number;
   lastSwitchMs: number;
   initialized: boolean;
@@ -146,6 +147,7 @@ const getOrCreateState = (lod: THREE.LOD, initialTier: number): LodState => {
       current: initialTier,
       previous: initialTier,
       target: initialTier,
+      progress: 1,
       transitionStartMs: 0,
       lastSwitchMs: -Infinity,
       initialized: false,
@@ -317,18 +319,20 @@ export function stepLodTransition(
   const secondRelease =
     RELEASE_SLOTS[1] >= 0 && RELEASE_SLOTS[1] !== firstRelease ? RELEASE_SLOTS[1] : -1;
 
+  state.progress = computeLodProgress(state, nowMs, durationMs);
   // Ensure surviving tier stays strictly visible before any release callback runs.
   syncLodVisibility(lod, state.current);
   flushPendingReleases(lod, state, firstRelease, secondRelease, options.onRelease);
 
+  const live = LOD_STATES.get(lod) ?? state;
   return {
-    current: state.current,
-    previous: state.previous,
-    target: state.target,
-    progress: computeLodProgress(state, nowMs, durationMs),
-    switching: state.switching,
-    switches: state.switches,
-    releasedCount: state.releasedCount,
+    current: live.current,
+    previous: live.previous,
+    target: live.target,
+    progress: live.progress,
+    switching: live.switching,
+    switches: live.switches,
+    releasedCount: live.releasedCount,
   };
 }
 
