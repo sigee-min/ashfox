@@ -5,6 +5,11 @@ import { gridWorldCoord } from '../noise';
 import { isWetCell, type VillageTerrainEnv } from './contract';
 import { roadSurfaceAt, URBAN_ROAD_SURFACE_CODES } from '../roadSurface';
 import { resolveRoadEdgeCell, writeRoadCellOverrides } from '../roadProfile';
+import {
+  CLEARANCE_HARD_CORE,
+  CLEARANCE_PAVED,
+  markCorridorClearanceCell,
+} from '../corridorClearance';
 
 // Store only deviations from the main road profile, at the cell that won the paving pass.
 export const paintPaving = (env: VillageTerrainEnv, idx: number, surface: number) => {
@@ -20,6 +25,15 @@ export const applyRoadLayer = (
   if (env.roadMask[idx]! >= mask) return false;
   env.roadMask[idx] = mask;
   paintPaving(env, idx, surface);
+  if (mask >= 0.72) {
+    markCorridorClearanceCell(
+      env.roadMask,
+      idx,
+      mask >= 0.85 ? CLEARANCE_PAVED | CLEARANCE_HARD_CORE : CLEARANCE_PAVED,
+      env.heights[idx]!,
+      'lane',
+    );
+  }
   return true;
 };
 interface PavingBand {

@@ -10,6 +10,7 @@ import { compileGltfPrimitive, lightBakeStream } from '../mesh/primitive';
 import { sourceTable } from './surfaceRegistry';
 
 import { columnGridIndex, isWetColumn, type ChunkColumnScratch } from './worldColumns';
+import { isCorridorFloraCleared } from '../../../../compiler/world/corridorClearance';
 import { foliageMotion } from '../material/material';
 import { emitFloraPlant, type FloraMeshBuffer } from './worldFloraCard';
 import {
@@ -189,6 +190,7 @@ const canEmitFloraColumn = (
   const gIdx = columnGridIndex(hf, wx, wz);
   return !(
     hf.roadMask[gIdx]! >= 0.12 ||
+    isCorridorFloraCleared(hf.roadMask, gIdx) ||
     hf.waterLevel[gIdx]! > h + 0.02 ||
     (hf.cavePortalMask[gIdx]! & 3) !== 0 ||
     ctx.features.isNearOpening(wx, wz) ||

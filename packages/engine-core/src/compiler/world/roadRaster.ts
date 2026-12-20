@@ -1,6 +1,6 @@
 import { WORLD_ROAD_MAX_RASTER_CELLS } from '../../project/world/limits';
 import { failWorldLayout } from '../../project/world/parseSpec';
-import { createRoadProfile, gradeBounds, resolveRoadProfileKind } from './roadGrade';
+import { createRoadProfile, gradeBounds } from './roadGrade';
 import { assertResolvedRoadSurface, type ResolvedRoadProfile } from './roadProfile';
 import type { WorldSourceUnit } from '../../project/world/contract';
 import type { SettlementTheme } from './contract';
@@ -53,13 +53,8 @@ export const roadProfile = (
   path: RoadPath,
   cellSize: number,
 ): ReturnType<typeof createRoadProfile> => {
-  const { kind, routeKind, isModern, surfaceIndex } = roadTraits(path);
-  return createRoadProfile(
-    resolveRoadProfileKind(kind, routeKind, isModern, surfaceIndex),
-    path.item.width,
-    cellSize,
-    path.section,
-  );
+  const { surfaceIndex } = roadTraits(path);
+  return createRoadProfile(surfaceIndex, path.item.width, cellSize, path.section);
 };
 
 interface Grid {

@@ -354,7 +354,11 @@ const assertSiteContactsAndAnchors = (
 export const compileWorld = (source: WorldSourceUnit, inputs: WorldCompileInputs): WorldProduct => {
   validateTerrain(inputs.civilProfiles, source, inputs.file);
   source = inputs.civilProfiles.themes.resolve(source, inputs.file);
-  assertConsumedWorldOptions(source, inputs.file);
+  assertConsumedWorldOptions(
+    source,
+    inputs.file,
+    new Set(['S1:contour_bias', 'S1:grade_mode', 'S1:clearance_mask']),
+  );
   const flora = compileWorldFloraFields(
     inputs.floraSprites,
     inputs.ambient.plants,

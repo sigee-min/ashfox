@@ -76,11 +76,12 @@ const classifyRoadCrossSection = (
       topRot90: profile.topRot90 === true,
     };
   }
-  if (roadMaskVal >= profile.edgeMin)
+  if (roadMaskVal >= ROAD_CROSS_SECTION_MIN_MASK) {
     return {
       tile: 'base' in profile ? profile.edgeTile : bindings[profile.edgeTile],
       topRot90: false,
     };
+  }
   return null;
 };
 

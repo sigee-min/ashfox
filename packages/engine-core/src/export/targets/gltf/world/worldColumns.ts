@@ -17,6 +17,7 @@ import {
   type CellSurfaceResult,
   type SurfaceBlock,
 } from './worldSurfaceTable';
+import { effectiveRoadMask } from '../../../../compiler/world/corridorClearance';
 
 type Profile = WorldHeightfield['biomeProfiles'][number];
 const waterDistances = new WeakMap<WorldHeightfield, Float64Array>();
@@ -94,7 +95,7 @@ const resolveColumnSurface = (
   block: SurfaceBlock,
 ): CellSurfaceResult => {
   const rawBiome = hf.biomes[idx]!;
-  const roadVal = hf.roadMask[idx]!;
+  const roadVal = effectiveRoadMask(hf.roadMask, idx, ROAD_CROSS_SECTION_MIN_MASK);
   if (roadVal >= ROAD_CROSS_SECTION_MIN_MASK) {
     const strip = hf.roadTiles?.[idx];
     if (strip && strip.code === hf.roadSurface[idx]) return tileResult(strip.tile, true);

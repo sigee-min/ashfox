@@ -23,6 +23,16 @@ export interface RoadSurfaceDeclaration {
   readonly coreTile: TileRole;
   readonly edgeTile: TileRole;
   readonly tunnelTile?: TileRole;
+  /** Default curb/edge band width in metres (0 = uncurbed shoulder/verge). */
+  readonly curbWidthM: number;
+  /** Scale factor converting corridor width to verge band width. */
+  readonly vergeScale: number;
+  /** Scale factor converting corridor width to embankment blend width. */
+  readonly embankmentScale: number;
+  /** Built-in surface id used for curb bands when no explicit edge surface is authored. */
+  readonly curbSurface: 'concrete' | 'stone' | 'dirt';
+  /** Built-in surface id used for outer embankment bands. */
+  readonly vergeSurface: 'concrete' | 'gravel' | 'dirt';
 }
 
 export const ROAD_SURFACES = {
@@ -34,6 +44,11 @@ export const ROAD_SURFACES = {
     coreTile: 'cobble',
     edgeMin: 0.36,
     edgeTile: 'arch',
+    curbWidthM: 1.08,
+    vergeScale: 0.28,
+    embankmentScale: 0.55,
+    curbSurface: 'stone',
+    vergeSurface: 'gravel',
   },
   dirt: {
     id: 1,
@@ -43,6 +58,11 @@ export const ROAD_SURFACES = {
     coreTile: 'path',
     edgeMin: 0.36,
     edgeTile: 'soil',
+    curbWidthM: 0,
+    vergeScale: 0.28,
+    embankmentScale: 0.38,
+    curbSurface: 'dirt',
+    vergeSurface: 'dirt',
   },
   stone: {
     id: 2,
@@ -52,6 +72,11 @@ export const ROAD_SURFACES = {
     coreTile: 'arch',
     edgeMin: 0.36,
     edgeTile: 'arch',
+    curbWidthM: 1.08,
+    vergeScale: 0.28,
+    embankmentScale: 0.55,
+    curbSurface: 'stone',
+    vergeSurface: 'gravel',
   },
   gravel: {
     id: 3,
@@ -61,6 +86,11 @@ export const ROAD_SURFACES = {
     coreTile: 'pebble',
     edgeMin: 0.36,
     edgeTile: 'path',
+    curbWidthM: 0,
+    vergeScale: 0.28,
+    embankmentScale: 0.38,
+    curbSurface: 'dirt',
+    vergeSurface: 'dirt',
   },
   sand: {
     id: 4,
@@ -71,6 +101,11 @@ export const ROAD_SURFACES = {
     tunnelTile: 'path',
     edgeMin: 0.36,
     edgeTile: 'path',
+    curbWidthM: 0,
+    vergeScale: 0.28,
+    embankmentScale: 0.38,
+    curbSurface: 'dirt',
+    vergeSurface: 'dirt',
   },
   asphalt: {
     id: 5,
@@ -80,6 +115,11 @@ export const ROAD_SURFACES = {
     coreTile: 'asphalt',
     edgeMin: 0.42,
     edgeTile: 'slab',
+    curbWidthM: 1.4,
+    vergeScale: 0.3,
+    embankmentScale: 0.55,
+    curbSurface: 'concrete',
+    vergeSurface: 'concrete',
   },
   concrete: {
     id: 6,
@@ -89,6 +129,11 @@ export const ROAD_SURFACES = {
     coreTile: 'slab',
     edgeMin: 0.42,
     edgeTile: 'slab',
+    curbWidthM: 1.4,
+    vergeScale: 0.3,
+    embankmentScale: 0.55,
+    curbSurface: 'concrete',
+    vergeSurface: 'concrete',
   },
   clay: {
     id: 20,
@@ -98,6 +143,11 @@ export const ROAD_SURFACES = {
     coreTile: 'terracotta',
     edgeMin: 0.36,
     edgeTile: 'soil',
+    curbWidthM: 0,
+    vergeScale: 0.28,
+    embankmentScale: 0.38,
+    curbSurface: 'dirt',
+    vergeSurface: 'dirt',
   },
 } as const satisfies Record<string, RoadSurfaceDeclaration>;
 

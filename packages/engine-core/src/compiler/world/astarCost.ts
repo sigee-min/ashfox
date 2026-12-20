@@ -1,4 +1,5 @@
-import type { WorldRouteKind } from '../../project/world/contract';
+import type { WorldGradeMode, WorldRouteKind } from '../../project/world/contract';
+import { contourBiasMultiplier } from './corridor';
 import { gridWorldCoord } from './noise';
 import { isWaterCell } from './walkability';
 
@@ -25,6 +26,8 @@ export const DIRS_16 = [
 
 export interface AStarCostOpts {
   readonly routeKind?: WorldRouteKind;
+  readonly contourBias?: number;
+  readonly gradeMode?: WorldGradeMode;
   readonly maxSlope: number;
   readonly softSlopeCap: number;
   readonly seaLevel: number;
@@ -128,11 +131,14 @@ export const computeAStarEdgeCost = (
     return distM * (opts.heights[next]! > opts.seaLevel + 2.5 ? 12 : 1);
   }
   const onBridge = isOnAnyBridge(opts, next);
-  const slope = Math.abs(opts.heights[next]! - opts.heights[cur]!) / distM;
+  const absDeltaH = Math.abs(opts.heights[next]! - opts.heights[cur]!);
+  const slope = absDeltaH / distM;
   const slopePen = onBridge ? 1 : computeSlopeMultiplier(slope, opts.softSlopeCap, opts.maxSlope);
+  const contourPen =
+    onBridge || !opts.contourBias ? 1 : contourBiasMultiplier(opts.contourBias, absDeltaH, distM);
   const waterPen = onBridge ? 1 : edgeWaterPenalty(opts, next);
   const crossMul = onBridge ? 1 : channelCrossingMultiplier(opts, cur, next, dx, dz, step);
   const repulse = opts.repelled(next) ? 45 : 0;
   const selfPen = !onBridge && opts.selfAvoid.has(next) ? 250 : 0;
-  return distM * slopePen * waterPen * crossMul + repulse + selfPen;
+  return distM * slopePen * contourPen * waterPen * crossMul + repulse + selfPen;
 };
