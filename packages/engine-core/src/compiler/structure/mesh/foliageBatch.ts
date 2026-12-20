@@ -66,6 +66,77 @@ const LEAF_TILE_UV_INSET = 0.005;
 const LEAF_TILE_UV_SPAN = 1 - LEAF_TILE_UV_INSET * 2;
 const UNIT_QUAD_UVS = [0, 0, 1, 0, 1, 1, 0, 1] as const;
 
+const COARSE_LEAF_THRESHOLD = 2;
+
+export interface CoarseLeafCells {
+  readonly cw: number;
+  readonly ch: number;
+  readonly cd: number;
+  readonly factor: number;
+  /** Representative fine voxel index per coarse cell, or `-1` when below threshold. */
+  readonly repIdx: Int32Array;
+}
+
+const sampleCoarseLeafCell = (
+  grid: StructureGrid,
+  descriptors: readonly BlockDescriptor[],
+  maxY: number,
+  cx: number,
+  cy: number,
+  cz: number,
+  factor: number,
+): number => {
+  const [w, , d] = grid.size;
+  const x0 = cx * factor;
+  const y0 = cy * factor;
+  const z0 = cz * factor;
+  const x1 = Math.min(w, x0 + factor);
+  const y1 = Math.min(maxY, y0 + factor);
+  const z1 = Math.min(d, z0 + factor);
+  let hits = 0;
+  let first = -1;
+  for (let y = y0; y < y1; y += 1) {
+    for (let z = z0; z < z1; z += 1) {
+      const row = (y * d + z) * w;
+      for (let x = x0; x < x1; x += 1) {
+        const idx = row + x;
+        const v = grid.voxels[idx]!;
+        if (v <= 0 || grid.customTags[idx] !== null || !descriptors[v]!.foliage) continue;
+        if (first < 0) first = idx;
+        if ((hits += 1) >= COARSE_LEAF_THRESHOLD) return first;
+      }
+    }
+  }
+  return -1;
+};
+
+/**
+ * Downsamples fine foliage cells into `factor`-metre coarse cells using the canonical
+ * world LOD threshold (`>= 2` occupied fine cells for `factor = 2`).
+ * Shared by structure LOD1 cutout foliage and LOD2 horizon proxy foliage.
+ */
+export const buildCoarseLeafCells = (
+  grid: StructureGrid,
+  descriptors: readonly BlockDescriptor[],
+  maxY: number,
+  factor: number,
+): CoarseLeafCells => {
+  const [w, , d] = grid.size;
+  const cw = Math.ceil(w / factor);
+  const ch = Math.ceil(maxY / factor);
+  const cd = Math.ceil(d / factor);
+  const repIdx = new Int32Array(cw * ch * cd).fill(-1);
+  for (let cy = 0; cy < ch; cy += 1) {
+    for (let cz = 0; cz < cd; cz += 1) {
+      const row = (cy * cd + cz) * cw;
+      for (let cx = 0; cx < cw; cx += 1) {
+        repIdx[row + cx] = sampleCoarseLeafCell(grid, descriptors, maxY, cx, cy, cz, factor);
+      }
+    }
+  }
+  return { cw, ch, cd, factor, repIdx };
+};
+
 interface FoliageEmitCtx {
   readonly grid: StructureGrid;
   readonly lighting: StructureLightingField;
@@ -127,7 +198,8 @@ const emitFoliageCellFaces = (
     const nz = z + n[2];
     const kind = isFoliageFaceNeighbor(ctx.grid, ctx.descriptors, ctx.maxY, nx, ny, nz);
     if (kind === 'solid') continue;
-    // Deterministic one-sided ownership for adjacent leaf cells (zero coplanar double draw).
+    // At LOD0 keep deterministic one-sided ownership (zero coplanar double draw) so porous
+    // crowns stay see-through.
     if (kind === 'leaf' && n[0] + n[1] + n[2] < 0) continue;
     const tileId = dir === 'up' ? desc.top : dir === 'down' ? desc.bottom : desc.side;
     const shade = computeFaceShade(
@@ -223,26 +295,105 @@ const packFoliageDrafts = (
   };
 };
 
-/**
- * Emits all exposed voxel leaf-block faces (`form=foliage`) with internal-face culling,
- * per-vertex voxel AO and skylight, crisp 1:1 tile atlas UVs, and height-anchored wind sway.
- * Shared canonically by LOD0 (`greedyMesh.ts`) and LOD1/LOD2 (`lod.ts`).
- */
-export const emitVoxelFoliageBatch = (
-  catalog: SurfaceCatalog,
+const emitCoarseFoliageCellFaces = (
+  ctx: FoliageEmitCtx,
+  coarse: CoarseLeafCells,
+  cx: number,
+  cy: number,
+  cz: number,
+  repIdx: number,
+): number => {
+  const [w, , d] = ctx.grid.size;
+  const f = coarse.factor;
+  const y0 = cy * f;
+  const y1 = Math.min(ctx.maxY, y0 + f);
+  ctx.from[0] = cx * f - ctx.hw;
+  ctx.from[1] = y0;
+  ctx.from[2] = cz * f - ctx.hd;
+  ctx.to[0] = Math.min(w, (cx + 1) * f) - ctx.hw;
+  ctx.to[1] = y1;
+  ctx.to[2] = Math.min(d, (cz + 1) * f) - ctx.hd;
+  const ry = Math.floor(repIdx / (w * d));
+  const rem = repIdx - ry * w * d;
+  const rz = Math.floor(rem / w);
+  const rx = rem - rz * w;
+  const desc = ctx.descriptors[ctx.grid.voxels[repIdx]!]!;
+  const cIdx = (cz * ctx.canopy.strideX + cx) * ctx.canopy.height + cy;
+  const interiorAo = ctx.canopy.interiorAo[cIdx]!;
+  const volN: readonly [number, number, number] = [
+    ctx.canopy.normals[cIdx * 3]!,
+    ctx.canopy.normals[cIdx * 3 + 1]!,
+    ctx.canopy.normals[cIdx * 3 + 2]!,
+  ];
+  let emitted = 0;
+  for (const dir of DIRS6) {
+    const n = FACE_BASIS[dir].normal;
+    const ncx = cx + n[0];
+    const ncy = cy + n[1];
+    const ncz = cz + n[2];
+    if (
+      ncx >= 0 &&
+      ncx < coarse.cw &&
+      ncy >= 0 &&
+      ncy < coarse.ch &&
+      ncz >= 0 &&
+      ncz < coarse.cd &&
+      coarse.repIdx[(ncy * coarse.cd + ncz) * coarse.cw + ncx]! >= 0
+    ) {
+      continue;
+    }
+    const tileId = dir === 'up' ? desc.top : dir === 'down' ? desc.bottom : desc.side;
+    const shade = computeFaceShade(
+      ctx.grid,
+      ctx.descriptors,
+      ctx.lighting,
+      rx,
+      ry,
+      rz,
+      dir,
+      false,
+      ctx.maxY,
+      true,
+      ctx.colors,
+      ctx.shadeScratch,
+    );
+    for (let i = 0; i < 12; i += 1) ctx.colors[i] = ctx.colors[i]! * interiorAo;
+    const draft = ctx.store.get('cutout', tileId);
+    if (!ctx.seenTiles.has(tileId)) {
+      ctx.seenTiles.add(tileId);
+      ctx.requests.push({ layer: 'cutout', tileId });
+    }
+    pushQuad(draft, dir, ctx.from, ctx.to, UNIT_QUAD_UVS, ctx.colors, shade.flip);
+    patchLastQuadNormal(draft, blendVolumeNormal(n, volN));
+    const key = tileLayerKey('cutout', tileId);
+    let uv1 = ctx.uv1ByKey.get(key);
+    if (!uv1) {
+      uv1 = [];
+      ctx.uv1ByKey.set(key, uv1);
+    }
+    writeLeafSwayUv1(uv1, y0 + ctx.originY, y1 + ctx.originY, dir, 0, ctx.grid.seed);
+    emitted += 1;
+  }
+  return emitted;
+};
+
+const buildFoliageCanopy = (
   grid: StructureGrid,
-  lighting: StructureLightingField,
   descriptors: readonly BlockDescriptor[],
   maxY: number,
-  blockSettings: AshfoxBlockSettings,
-  atlasPrefix: string,
-): {
-  readonly batch: StructureBakedBatch | null;
-  readonly textures: Readonly<Record<string, TextureAsset>>;
-  readonly faceCount: number;
-} => {
+  coarse: CoarseLeafCells | null,
+): CanopyVolumeField => {
+  if (coarse) {
+    return computeCanopyVolumeField(
+      coarse.cw,
+      coarse.ch,
+      coarse.cd,
+      (x, y, z) => coarse.repIdx[(y * coarse.cd + z) * coarse.cw + x]! >= 0,
+      () => false,
+    );
+  }
   const [w, , d] = grid.size;
-  const canopy = computeCanopyVolumeField(
+  return computeCanopyVolumeField(
     w,
     maxY,
     d,
@@ -257,6 +408,64 @@ export const emitVoxelFoliageBatch = (
       return v > 0 && grid.customTags[idx] === null && descriptors[v]!.solidOpaque;
     },
   );
+};
+
+const emitAllCoarseFoliageFaces = (ctx: FoliageEmitCtx, coarse: CoarseLeafCells): number => {
+  let faceCount = 0;
+  for (let cy = 0; cy < coarse.ch; cy += 1) {
+    for (let cz = 0; cz < coarse.cd; cz += 1) {
+      const row = (cy * coarse.cd + cz) * coarse.cw;
+      for (let cx = 0; cx < coarse.cw; cx += 1) {
+        const rep = coarse.repIdx[row + cx]!;
+        if (rep >= 0) faceCount += emitCoarseFoliageCellFaces(ctx, coarse, cx, cy, cz, rep);
+      }
+    }
+  }
+  return faceCount;
+};
+
+const emitAllFineFoliageFaces = (ctx: FoliageEmitCtx): number => {
+  const [w, , d] = ctx.grid.size;
+  let faceCount = 0;
+  for (let y = 0; y < ctx.maxY; y += 1) {
+    for (let z = 0; z < d; z += 1) {
+      const row = (y * d + z) * w;
+      for (let x = 0; x < w; x += 1) {
+        const idx = row + x;
+        const v = ctx.grid.voxels[idx]!;
+        if (v <= 0 || ctx.grid.customTags[idx] !== null || !ctx.descriptors[v]!.foliage) continue;
+        faceCount += emitFoliageCellFaces(ctx, x, y, z, ctx.descriptors[v]!);
+      }
+    }
+  }
+  return faceCount;
+};
+
+/**
+ * Emits voxel leaf-block faces (`form=foliage`) with opaque-neighbor culling, per-vertex voxel
+ * AO and skylight, crisp 1:1 tile atlas UVs, and height-anchored wind sway. Shared canonically
+ * by LOD0 (`greedyMesh.ts`, `coarseFactor = 1`, one-sided internal leaf contacts for porous
+ * see-through) and LOD1 (`lod.ts`, `coarseFactor = 2`, coarse cells with internal leaf faces
+ * culled to match coarse world leaf culling).
+ */
+export const emitVoxelFoliageBatch = (
+  catalog: SurfaceCatalog,
+  grid: StructureGrid,
+  lighting: StructureLightingField,
+  descriptors: readonly BlockDescriptor[],
+  maxY: number,
+  blockSettings: AshfoxBlockSettings,
+  atlasPrefix: string,
+  coarseFactor = 1,
+): {
+  readonly batch: StructureBakedBatch | null;
+  readonly textures: Readonly<Record<string, TextureAsset>>;
+  readonly faceCount: number;
+} => {
+  const [w, , d] = grid.size;
+  const coarse =
+    coarseFactor > 1 ? buildCoarseLeafCells(grid, descriptors, maxY, coarseFactor) : null;
+  const canopy = buildFoliageCanopy(grid, descriptors, maxY, coarse);
   const colors = new Array<number>(12);
   const ctx: FoliageEmitCtx = {
     grid,
@@ -276,18 +485,7 @@ export const emitVoxelFoliageBatch = (
     requests: [],
     seenTiles: new Set<string>(),
   };
-  let faceCount = 0;
-  for (let y = 0; y < maxY; y += 1) {
-    for (let z = 0; z < d; z += 1) {
-      const row = (y * d + z) * w;
-      for (let x = 0; x < w; x += 1) {
-        const idx = row + x;
-        const v = grid.voxels[idx]!;
-        if (v <= 0 || grid.customTags[idx] !== null || !descriptors[v]!.foliage) continue;
-        faceCount += emitFoliageCellFaces(ctx, x, y, z, descriptors[v]!);
-      }
-    }
-  }
+  const faceCount = coarse ? emitAllCoarseFoliageFaces(ctx, coarse) : emitAllFineFoliageFaces(ctx);
   if (faceCount === 0) return { batch: null, textures: {}, faceCount: 0 };
   return { ...packFoliageDrafts(catalog, ctx, blockSettings, atlasPrefix), faceCount };
 };
