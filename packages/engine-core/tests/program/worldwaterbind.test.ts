@@ -1291,7 +1291,7 @@ export async function run() {
   }
 }
 `);
-    // I3/I4: landlocked horizon outer walls keep orthogonal normals & zero tilted cliffs.
+    // Horizon outer terrain: coherent unit normals, sealed border skirt, zero COLOR_0 & biome ramps.
     {
       const canyon = compileWithStdLook(
         parseWorldSource(
@@ -1303,17 +1303,35 @@ world horizon_continuity_probe {
           'horizon_continuity_probe.ashfox',
         ),
       );
-      const parsed = parseGlb(buildWorldGltfBundle(canyon).horizonGlbBytes);
+      const bundle = buildWorldGltfBundle(canyon);
+      const parsed = parseGlb(bundle.horizonGlbBytes);
       const hPrim = parsed.doc.meshes.find((m) => m.name?.endsWith('_horizon'))!.primitives[0]!;
+      assert.equal(hPrim.attributes.COLOR_0, undefined, 'horizon terrain carries no COLOR_0');
       const normals = readAccessor(parsed.doc, parsed.bin, hPrim.attributes.NORMAL!);
-      let tilted = 0;
+      const pos = readAccessor(parsed.doc, parsed.bin, hPrim.attributes.POSITION!);
+      const hNode = parsed.doc.nodes.find((n) => n.mesh === 0)!;
+      const sc = hNode.scale ?? [1, 1, 1];
+      const tr = hNode.translation ?? [0, 0, 0];
+      let [badUnit, smoothSlopes, minSkirtY] = [0, 0, Infinity];
       for (let i = 0; i < normals.length; i += 3) {
-        const ny = Math.abs(
-          normals[i + 1]! / (Math.hypot(normals[i]!, normals[i + 1]!, normals[i + 2]!) || 1),
-        );
-        if (ny > 0.05 && ny < 0.95) tilted += 1;
+        const len = Math.hypot(normals[i]!, normals[i + 1]!, normals[i + 2]!);
+        if (!Number.isFinite(len) || Math.abs(len - 1) > 0.05) badUnit += 1;
+        const ny = normals[i + 1]! / (len || 1);
+        if (ny > 0.1 && ny < 0.999) smoothSlopes += 1;
+        const wy = pos[i + 1]! * sc[1]! + tr[1]!;
+        if (wy < minSkirtY) minSkirtY = wy;
       }
-      assert.equal(tilted, 0, 'horizon outer walls must keep orthogonal normals (I3)');
+      assert.equal(badUnit, 0, 'horizon normals must stay finite unit vectors');
+      assert.ok(
+        smoothSlopes > 0,
+        'outer horizon emits smooth terrain normals instead of flat boxes',
+      );
+      assert.ok(
+        minSkirtY <= Math.min(canyon.heightfield.heightMin, canyon.heightfield.seaLevel) - 15,
+        'outer border skirt seals below playable floor with zero sky cracks',
+      );
+      const tex = parsed.doc.images?.[0];
+      assert.ok(tex && tex.name === 'horizon_albedo', 'horizon uses biome ramp texture');
     }
     console.log('worldwaterbind tests ok');
   })(),

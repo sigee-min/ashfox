@@ -601,8 +601,8 @@
       "cognitive": 61
     },
     "packages/library/sdk/three/core/worldStream.ts::createWorldStreamer": {
-      "lines": 449,
-      "cognitive": 173
+      "lines": 443,
+      "cognitive": 168
     },
     "packages/library/sdk/three/core/worldUnderwater.ts::createAshfoxUnderwaterController": {
       "cognitive": 103

@@ -21,6 +21,7 @@ import {
   worldChunkFile,
   type WorldHeightField,
 } from '../../spec/worldManifest';
+import { configureChunkLod, releaseLodTransition } from './lodTransition';
 import { buildChunkLodGroup, fetchOptBytes, updateChunkLodByBounds } from './worldQuery';
 import { chunkPriority, createChunkScheduler } from './worldSchedule';
 import { decodeAshfoxSubSpans, type AshfoxSubChunkData } from './worldSubQuery';
@@ -39,6 +40,31 @@ const NO_SHELTER_BOXES = [] as const;
 
 const CHUNK_RETRY_BASE_MS = 1000;
 const CHUNK_RETRY_MAX_MS = 30_000;
+
+const mountChunkLod = (
+  chunkRoot: THREE.Object3D,
+  meta: AshfoxWorldChunkMeta,
+  worldRoot: THREE.Group,
+  now: () => number,
+  getCamera: () => THREE.Camera | undefined,
+  setCamera: (camera: THREE.Camera) => void,
+): THREE.LOD | undefined => {
+  const lod = buildChunkLodGroup(chunkRoot);
+  if (!lod) return undefined;
+  const ashfoxLod = findAshfoxLodMeta(chunkRoot, lod.parent);
+  configureChunkLod(
+    lod,
+    meta,
+    ashfoxLod?.distances,
+    ashfoxLod?.hysteresis ?? 0.15,
+    (camera, forceImmediate) => {
+      setCamera(camera);
+      updateChunkLodByBounds(lod, meta, worldRoot, camera, { nowMs: now(), forceImmediate });
+    },
+    getCamera(),
+  );
+  return lod;
+};
 
 export function createWorldStreamer(deps: {
   readonly manifest: AshfoxWorldManifest;
@@ -173,6 +199,7 @@ export function createWorldStreamer(deps: {
   };
 
   const chunkGen = createGenerationTracker();
+  let lastCamera: THREE.Camera | undefined;
   const inFlight = new Map<
     string,
     {
@@ -207,10 +234,12 @@ export function createWorldStreamer(deps: {
     let releaseScatter: (() => void) | undefined;
     let boundWater: readonly THREE.Mesh[] = [];
     let releaseWindows: (() => void) | void;
+    let activeLod: THREE.LOD | undefined;
     let released = false;
     const teardown = (releaseTemplate: boolean): void => {
       if (released) return;
       released = true;
+      releaseLodTransition(activeLod);
       deps.onChunkUnload?.(cx, cz, key);
       for (const mesh of boundWater) waterMeshes.delete(mesh);
       releaseWindows?.();
@@ -227,27 +256,15 @@ export function createWorldStreamer(deps: {
         chunkRoot,
         shelterSampler((k) => scatterSub.get(k)),
       );
-      const lod = buildChunkLodGroup(chunkRoot);
-      if (lod) {
-        const ashfoxLod = findAshfoxLodMeta(chunkRoot, lod.parent);
-        const dists = ashfoxLod?.distances;
-        const hysteresis = ashfoxLod?.hysteresis ?? 0.15;
-        const cxW = (meta.boundsMin[0] + meta.boundsMax[0]) * 0.5;
-        const cyW = (meta.boundsMin[1] + meta.boundsMax[1]) * 0.5;
-        const czW = (meta.boundsMin[2] + meta.boundsMax[2]) * 0.5;
-        lod.position.set(cxW, cyW, czW);
-        lod.levels.forEach((lv, i) => {
-          if (dists?.[i] !== undefined) lv.distance = dists[i]!;
-          lv.hysteresis = hysteresis;
-          lv.object.visible = i === 0;
-          lv.object.position.set(
-            lv.object.position.x - cxW,
-            lv.object.position.y - cyW,
-            lv.object.position.z - czW,
-          );
-        });
-        lod.update = (camera: THREE.Camera) => updateChunkLodByBounds(lod, meta, root, camera);
-      }
+      const lod = mountChunkLod(
+        chunkRoot,
+        meta,
+        root,
+        now,
+        () => lastCamera,
+        (c) => (lastCamera = c),
+      );
+      activeLod = lod;
       const meshes = collectRootMeshes(chunkRoot);
       bindWorldRootPom(
         chunkRoot,
@@ -422,6 +439,9 @@ export function createWorldStreamer(deps: {
     viewRadius = 152,
   ): Promise<readonly AshfoxWorldChunkHandle[]> => {
     if (deps.isDisposed() || deps.signal?.aborted) return [];
+    if ((cameraOrPos as { isCamera?: boolean }).isCamera) {
+      lastCamera = cameraOrPos as THREE.Camera;
+    }
     const pos = resolveWorldPos(cameraOrPos, CAM_SCRATCH);
     const rSq = viewRadius * viewRadius;
     const dropSq = Math.pow(viewRadius + manifest.chunkSize * 0.5, 2);

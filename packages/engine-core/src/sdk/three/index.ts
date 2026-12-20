@@ -114,6 +114,7 @@ const THREE_CORE_MODULES: readonly string[] = [
   'post/config.ts',
   'post/passes.ts',
   'post.ts',
+  'lodTransition.ts',
   'worldQuery.ts',
   'worldSubQuery.ts',
   'worldWetExposure.ts',

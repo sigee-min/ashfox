@@ -1,6 +1,16 @@
 import * as THREE from 'three';
 import { ENCOUNTER_SEED_MIX, ENCOUNTER_XORSHIFT } from '../../spec/runtime';
 import { attachLodTiers } from './helpers';
+import {
+  computeChunkWorldDistance,
+  DEFAULT_LOD_SYMMETRIC_HYSTERESIS,
+  isLodTierResident,
+  scaleLodDistanceByFov,
+  selectLodTierWithHysteresis,
+  stepLodTransition,
+  type LodTransitionOptions,
+  type LodTransitionSnapshot,
+} from './lodTransition';
 import { isWorldWaterMesh } from './worldWaterMount';
 import type {
   AshfoxWorldChunkMeta,
@@ -10,7 +20,8 @@ import type {
   AshfoxWorldPathResult,
 } from './worldTypes';
 
-const WORLD_LOD_SCRATCH = new THREE.Vector3();
+const LOD_DISTANCES_SCRATCH: number[] = [];
+const LOD_RESIDENT_SCRATCH: boolean[] = [];
 
 interface HorizonTileEntry {
   readonly geometry: THREE.BufferGeometry;
@@ -114,34 +125,41 @@ export function updateChunkLodByBounds(
   meta: AshfoxWorldChunkMeta,
   worldRoot: THREE.Object3D,
   camera: THREE.Camera,
-): void {
+  options?: LodTransitionOptions,
+): LodTransitionSnapshot | undefined {
   const levels = lod.levels;
-  if (levels.length < 2) return;
-  worldRoot.updateWorldMatrix(true, false);
-  const p = worldRoot.worldToLocal(camera.getWorldPosition(WORLD_LOD_SCRATCH));
-  const dx = Math.max(meta.boundsMin[0] - p.x, 0, p.x - meta.boundsMax[0]);
-  const dy = Math.max(meta.boundsMin[1] - p.y, 0, p.y - meta.boundsMax[1]);
-  const dz = Math.max(meta.boundsMin[2] - p.z, 0, p.z - meta.boundsMax[2]);
-  const dist = Math.hypot(dx, dy, dz) / ((camera as THREE.PerspectiveCamera).zoom || 1);
+  if (levels.length < 2) return undefined;
+  const worldDist = computeChunkWorldDistance(meta, worldRoot, camera);
+  const lodDist = scaleLodDistanceByFov(worldDist, camera);
+  LOD_DISTANCES_SCRATCH.length = levels.length;
+  LOD_RESIDENT_SCRATCH.length = levels.length;
   let current = 0;
-  for (let i = 1; i < levels.length; i += 1) {
+  let hysteresis = DEFAULT_LOD_SYMMETRIC_HYSTERESIS;
+  for (let i = 0; i < levels.length; i += 1) {
     const lv = levels[i]!;
-    const d = lv.object.visible ? lv.distance - lv.distance * lv.hysteresis : lv.distance;
-    if (dist >= d) current = i;
-    else break;
+    LOD_DISTANCES_SCRATCH[i] = lv.distance;
+    LOD_RESIDENT_SCRATCH[i] = options?.resident?.[i] ?? isLodTierResident(lv.object);
+    if (lv.object.visible) current = i;
+    if (i === 1 && lv.hysteresis > 0) hysteresis = lv.hysteresis;
   }
-  levels.forEach((lv, i) => {
-    lv.object.visible = i === current;
-  });
+  const desired = selectLodTierWithHysteresis(
+    lodDist,
+    LOD_DISTANCES_SCRATCH,
+    current,
+    hysteresis,
+    LOD_RESIDENT_SCRATCH,
+  );
+  const snapshot = stepLodTransition(lod, desired, LOD_RESIDENT_SCRATCH, options);
   const host = lod.parent;
   if (host) {
     for (const child of host.children) {
       const ud = child.userData as { ashfoxRole?: unknown; cullDistanceM?: unknown } | undefined;
       if (ud?.ashfoxRole !== 'flora_ground') continue;
       const cullM = typeof ud?.cullDistanceM === 'number' ? ud.cullDistanceM : 132;
-      child.visible = dist <= cullM;
+      child.visible = worldDist <= cullM;
     }
   }
+  return snapshot;
 }
 
 export function fetchOptBytes(
