@@ -23,20 +23,6 @@ export interface PhysicsState {
 export const MAX_STEP_HEIGHT = 0.5;
 const BARRIER_HEIGHT_16 = 24;
 const FULL_BOX: readonly LocalBox16[] = [{ from: [0, 0, 0], to: [16, 16, 16] }];
-const BOUNDED_SHAPES = new Set<BlockDescriptor['shape']>(['boxes', 'post']);
-
-const boundsOf = (boxes: readonly LocalBox16[]): readonly LocalBox16[] => {
-  if (boxes.length <= 1) return boxes;
-  const from: [number, number, number] = [16, 16, 16];
-  const to: [number, number, number] = [0, 0, 0];
-  for (const b of boxes) {
-    for (let a = 0; a < 3; a += 1) {
-      from[a] = Math.min(from[a]!, b.from[a]!);
-      to[a] = Math.max(to[a]!, b.to[a]!);
-    }
-  }
-  return [{ from, to }];
-};
 
 const raiseBarrier = (boxes: readonly LocalBox16[]): readonly LocalBox16[] => {
   const seen = new Set<string>();
@@ -67,8 +53,7 @@ const blockSolidBoxes = (desc: BlockDescriptor, state: PhysicsState): readonly L
 
 const blockCollisionBoxes = (desc: BlockDescriptor, state: PhysicsState): readonly LocalBox16[] => {
   const solids = blockSolidBoxes(desc, state);
-  if (desc.shape === 'fence' || desc.shape === 'wall') return raiseBarrier(solids);
-  return BOUNDED_SHAPES.has(desc.shape) ? boundsOf(solids) : solids;
+  return desc.shape === 'fence' || desc.shape === 'wall' ? raiseBarrier(solids) : solids;
 };
 
 export const physicsStates = (states: readonly GridState[]): readonly PhysicsState[] =>

@@ -35,11 +35,14 @@ interface Building {
 }
 const edge = 1e-7;
 
+const frameOffsetXZ = (grid: WorldStructureRef['grid'], w: number, d: number) =>
+  grid ? structureFrameOffset(grid) : ([-w / 2, 0, -d / 2] as const);
+
 const wallContact = (entry: Building, [x, y, z]: Point, [dx, , dz]: Point): boolean => {
   const grid = entry.structureRef.grid;
   const [u, v] = placementLocalOffset(entry.placement, x, z);
   const [w, d] = entry.placement.footprint;
-  const [ox, , oz] = grid ? structureFrameOffset(grid) : ([-w / 2, 0, -d / 2] as const);
+  const [ox, , oz] = frameOffsetXZ(grid, w, d);
   const atFace = (a: number) => Math.abs(a - Math.round(a)) < edge;
   if (!atFace(u - ox) && !atFace(v - oz)) return false;
   return (
@@ -104,7 +107,7 @@ const intersects = (entry: Building, box: PlacementBox, bottom: number, top: num
   const grid = structureRef.grid;
   if (!grid && !rise) return overlapsHeight(entry, bottom, top);
   const [w, , d] = (grid ?? structureRef).size;
-  const [ox, , oz] = grid ? structureFrameOffset(grid) : ([-w / 2, 0, -d / 2] as const);
+  const [ox, , oz] = frameOffsetXZ(grid, w, d);
   const interval = { bottom, top, rise };
   const [lx, lz] = placementLocalOffset(placement, box.position[0], box.position[2]);
   const local = placementBounds({

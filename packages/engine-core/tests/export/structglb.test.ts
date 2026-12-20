@@ -20,6 +20,8 @@ import {
   rasterizeLimbIntoVoxels,
 } from '../../src/compiler/structure/ops/treeVoxelWriter';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
+import { mergeGridColliders } from '../../src/compiler/structure/meta/colliders';
+import { chunkSubVoxelCoverage } from '../../src/export/targets/gltf/world/worldChunkVolume';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import { canonicalTextureBytes } from '../../src/export/bundle';
 import type { TextureAsset } from '../../src/model';
@@ -1083,5 +1085,114 @@ structure jamb_cut {
       collectPilasterUpCaps(desertCoveredCut4Mesh, 4)[0]!,
       'tie_beam_cap cutaway maxY=4 exposes ledge at y=3.75',
     );
+
+    // #3222: stepped building contract (open rails, lattice lantern GI/LOD1, open-frame collision).
+    const steppedSrc = (withDetails: boolean): string => `ashfox 1
+structure stepped_subvoxel {
+  size = (15b, 14b, 12b);
+  palette {
+    stone = stone_bricks; plaster = oak_planks; board = spruce_planks;
+    post = spruce_log(axis = y); glass = glass_pane; rail = oak_fence;
+    stair = oak_stairs; slab = oak_slab(type = bottom);
+    door = oak_door(facing = south, half = lower, hinge = left, open = false);
+    ${withDetails ? 'wall_rail = cobblestone_wall; lamp = lantern(hanging = true);' : ''}
+  }
+  floor ground {
+    at = 0b; height = 5b;
+    room hall { from = (2b, 2b); size = (11b, 8b); kind = hall; wall = stone; floor = board; ceiling = board; frame = post; }
+    facade hall.south { door { at = center; size = (1b, 2b); block = door; } }
+    facade hall.east { window { at = center; size = (3b, 2b); y_offset = 1b; glass = glass; } }
+    facade hall.west { arch { at = center; size = (3b, 3b); frame = stone; } }
+  }
+  floor upper {
+    at = 5b; height = 4b; jetty_s = 1;
+    room loft { from = (2b, 2b); size = (11b, 8b); kind = hall; wall = plaster; floor = board; ceiling = board; frame = post; }
+    facade loft.south { window { at = center; size = (3b, 2b); y_offset = 1b; glass = glass; } }
+  }
+  roof { on = loft; style = gable; axis = x; overhang = 1b; stair = stair; ridge = slab; under_eave = true; }
+  staircase { in_room = hall; style = straight; at = (5b, 4b); y_from = 0b; y_to = 5b; facing = east; stair = stair; landing = slab; rail = rail; }
+  ${withDetails ? 'set { at = (7b, 4b, 10b); block = lamp; }\n  box { from = (1b, 1b, 10b); to = (3b, 1b, 10b); block = rail; }\n  box { from = (11b, 1b, 10b); to = (13b, 1b, 10b); block = wall_rail; }' : ''}
+}`;
+    const compileStepped = (withDetails: boolean) =>
+      compileStructureUnits(
+        testStructureCatalog,
+        'stepped_subvoxel.ashfox',
+        new Map([
+          [
+            'stepped_subvoxel.ashfox',
+            parseStructureSource(steppedSrc(withDetails), 'stepped_subvoxel.ashfox'),
+          ],
+        ]),
+        {},
+        relativePosix,
+      );
+    const steppedA = compileStepped(true);
+    const steppedB = compileStepped(true);
+    const steppedBare = compileStepped(false);
+    assert.deepEqual(steppedA.playableMeta.bounds, steppedB.playableMeta.bounds);
+    assert.equal(
+      Buffer.compare(buildStructureGlbBytes(steppedA), buildStructureGlbBytes(steppedB)),
+      0,
+    );
+    assert.ok(steppedA.playableMeta.navigation.walkableCellCount > 0);
+    assert.ok(steppedA.playableMeta.navigation.entryCells.length > 0);
+    assert.ok(steppedA.playableMeta.navigation.floorLevels.length >= 2);
+    assert.ok((steppedA.bakedMesh.trimCount ?? 0) > 0);
+    const lampState = steppedA.grid.states.find((s) => s.block === 'lantern')!;
+    assert.ok(lampState?.descriptor.boxes.length > 0);
+    const lampCov = chunkSubVoxelCoverage({
+      x: 0,
+      y: 0,
+      z: 0,
+      kind: 'boxes',
+      boxes: lampState.descriptor.boxes,
+      layer: 0,
+      facing: 0,
+      half: 'bottom',
+      connMask: 0,
+    });
+    assert.ok(lampCov > 0.01 && lampCov < 0.15, `expected open cage GI coverage, got ${lampCov}`);
+    const lod1Tris = (p: StructureProduct) =>
+      p.lodLevels!.lod1.batches.reduce((n, b) => n + b.indices.length / 3, 0);
+    assert.equal(steppedA.lodLevels!.lod1.trimCount, 0);
+    assert.ok(
+      steppedA.lodLevels!.lod1.batches.some((b) => b.layer === 'emissive' && b.indices.length > 0),
+      'LOD1 preserves emissive hanging lattice lantern core',
+    );
+    assert.ok(
+      lod1Tris(steppedA) > lod1Tris(steppedBare),
+      `LOD1 keeps open rails/wall/lantern silhouette (${lod1Tris(steppedA)} > ${lod1Tris(steppedBare)})`,
+    );
+    const frameDesc = {
+      ...lampState.descriptor,
+      passable: false,
+      shape: 'boxes' as const,
+      boxes: [
+        {
+          from: [0, 0, 0] as const,
+          to: [3, 16, 16] as const,
+          layer: 'opaque' as const,
+          trim: false,
+        },
+        {
+          from: [13, 0, 0] as const,
+          to: [16, 16, 16] as const,
+          layer: 'opaque' as const,
+          trim: false,
+        },
+      ],
+    };
+    const frameColliders = mergeGridColliders(
+      {
+        ...steppedA.grid,
+        size: [1, 1, 1],
+        voxels: publishReadonly(new Int32Array([1])),
+        customTags: [null],
+        states: [steppedA.grid.states[0]!, { ...lampState, descriptor: frameDesc }],
+      },
+      [steppedA.grid.states[0]!.descriptor, frameDesc],
+      false,
+    );
+    assert.equal(frameColliders.length, 2, 'open-frame boxes collider keeps aperture open');
   })(),
 );

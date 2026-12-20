@@ -25,12 +25,14 @@ import {
   cacheBlockState,
   cachedTileLinearRgb,
   isPillarSideRotated,
+  tileForBoxFace,
   tileForFace,
   writeQuadUv,
   writeQuadUvRotated,
   writeSpecBoxUv,
   type CachedBlockState,
 } from './atlasTiles';
+import { shapeBoxSpecs, shapeRecipeRequirements } from './subvoxel';
 import { FACE_BASIS, isInsideEnclosedRoom, isNearEnclosedRoom } from './lighting';
 import { CARDINALS, DIRS6, northForwardInstanceYaw } from '../spatial';
 import { describeBlockState, type BlockDescriptor, type BlockRenderLayer } from '../tiles';
@@ -73,7 +75,6 @@ interface LodCtx {
 const DEFAULT_ALBEDO: P3 = [0.5, 0.5, 0.5];
 const ZERO_FROM: P3 = [0, 0, 0];
 const FULL_TO: P3 = [16, 16, 16];
-const WALL_SPEC: LocalBoxSpec = { from: [4, 0, 4], to: [12, 16, 12] };
 const S45 = Math.SQRT1_2;
 
 const shadeCell = (
@@ -319,7 +320,7 @@ const emitQuads = (
   y: number,
   z: number,
   layer: BlockRenderLayer,
-  tile: string,
+  tile: string | ((dir: CubeFaceDirection) => string),
   dirs: readonly CubeFaceDirection[],
   spec?: LocalBoxSpec,
 ): number => {
@@ -333,6 +334,8 @@ const emitQuads = (
   const own = ctx.descs[ctx.grid.voxels[(y * sz[2] + z) * sz[0] + x]!]!;
   let count = 0;
   for (const dir of dirs) {
+    const bit = CUBE_FACE_FRAMES[dir].bit;
+    if (spec?.skipMask && (spec.skipMask & bit) !== 0) continue;
     const n = FACE_BASIS[dir].normal;
     if (
       spec
@@ -351,11 +354,40 @@ const emitQuads = (
         : !isExt(ctx, 0, own, x + n[0], y + n[1], z + n[2])
     )
       continue;
-    const flip = shadeCell(ctx, x, y, z, dir, tile, layer === 'emissive', false);
+    const dirTile = typeof tile === 'string' ? tile : tile(dir);
+    const flip = shadeCell(ctx, x, y, z, dir, dirTile, layer === 'emissive', false);
     if (spec) writeSpecBoxUv(dir, spec, ctx.uvs);
     else writeQuadUv(ctx.uvs, 0, 0, 1, 1);
-    pushLodQuad(ctx, batchFor(ctx, layer, tile, false), dir, flip);
+    pushLodQuad(ctx, batchFor(ctx, layer, dirTile, false), dir, flip);
     count += 1;
+  }
+  return count;
+};
+
+const emitSubvoxelBoxes = (
+  ctx: LodCtx,
+  x: number,
+  y: number,
+  z: number,
+  desc: BlockDescriptor,
+  st: CachedBlockState,
+): number => {
+  const trimTile = shapeRecipeRequirements(desc).needsTrim ? desc.side : '';
+  const specs = shapeBoxSpecs(desc, st.parsed, st.facing, false, trimTile);
+  const tree = ctx.grid.auditProfile === 'tree';
+  let count = 0;
+  for (const spec of specs) {
+    const layer = spec.layer ?? desc.layer;
+    count += emitQuads(
+      ctx,
+      x,
+      y,
+      z,
+      layer,
+      (dir) => tileForBoxFace(desc, spec, dir, st, tree),
+      DIRS6,
+      spec,
+    );
   }
   return count;
 };
@@ -456,8 +488,8 @@ const emitNonFull = (ctx: LodCtx, vis: Uint8Array, idx: number): void => {
     count = emitQuads(ctx, x, y, z, desc.layer, desc.front, [st.facing]);
   } else if (desc.shape === 'slab') {
     count = emitQuads(ctx, x, y, z, desc.layer, desc.top, DIRS6, slabBoxSpec(st.parsed.properties));
-  } else if (!ctx.horizon && desc.shape === 'wall') {
-    count = emitQuads(ctx, x, y, z, desc.layer, desc.side, DIRS6, WALL_SPEC);
+  } else if (!ctx.horizon && desc.shape !== 'sheet') {
+    count = emitSubvoxelBoxes(ctx, x, y, z, desc, st);
   }
   ctx.raw += count;
   ctx.merged += count;
