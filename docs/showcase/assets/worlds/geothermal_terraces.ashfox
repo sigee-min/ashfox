@@ -9,12 +9,12 @@ world geothermal_terraces {
     hydrology { rivers = 0; lakes = true; }
   }
   look {
-    preset = sunlit_voxel; sun_elevation = 29deg; sun_azimuth = 301deg;
-    clouds { altitude = 108; coverage = 0.39; }
-    valley_mist { altitude = 19; density = 0.58; }
+    preset = sunlit_voxel; sun_elevation = 19deg; sun_azimuth = 248deg;
+    clouds { altitude = 108; coverage = 0.36; }
+    valley_mist { altitude = 11; density = 0.14; }
   }
-  preview vista { camera = perspective; at = (12, 52, 23); target = (-3, 28, 0); camera { fov = 62; } stage = noon; weather = ashfall; size = (720, 432); }
-  preview crossing { camera = perspective; at = (0, 38, 17); target = (0, 31, -10); camera { fov = 68; } stage = noon; weather = ashfall; size = (720, 432); }
+  preview vista { camera = perspective; at = (-16, 36, 33); target = (10, 27, -14); camera { fov = 58; } stage = noon; weather = ashfall; size = (720, 432); }
+  preview crossing { camera = perspective; at = (2, 31, 24); target = (-6, 27, -8); camera { fov = 60; } stage = noon; weather = ashfall; size = (720, 432); }
 
   region rim {
     landform = caldera; at = (0, 0); radius = 58; elevation = 54;

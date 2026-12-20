@@ -125,8 +125,8 @@ const VOXEL_FACES: readonly FaceDef[] = [
   },
 ];
 
-// Softened voxel AO curve so leaf crowns keep lush interior depth without turning black.
-const LEAF_AO_CURVE = [1.0, 0.86, 0.72, 0.58] as const;
+// Deeper voxel AO curve so leaf crowns keep dramatic interior shade against sunlit outer tips.
+const LEAF_AO_CURVE = [1.0, 0.72, 0.48, 0.28] as const;
 const CORNER_SIGNS: readonly (readonly [number, number])[] = [
   [-1, -1],
   [1, -1],
@@ -213,15 +213,21 @@ export const attenuateSkyLightUnderLeaves = (
   }
 };
 
-// Crop inside leaf_cluster's transparent card margin (6.5%+) so voxel faces meet cleanly with zero wireframe gaps.
-const LEAF_TILE_UV_INSET = 0.18;
+// Core faces keep a balanced margin so adjacent flat tops avoid grid seams while exposing lacy cutouts.
+const LEAF_TILE_UV_INSET = 0.11;
+// Fringe fins expose the full safe-margin silhouette so protruding leaf tips have zero straight edges.
+const LEAF_FRINGE_UV_INSET = 0.065;
+
+interface TileRectPair {
+  readonly face: readonly [number, number, number, number];
+  readonly fringe: readonly [number, number, number, number];
+}
 
 const buildTileRectResolver = (catalog: SurfaceCatalog) => {
   const table = sourceTable(catalog);
   const { cols, rows } = table.draftSpec;
-  const inset = LEAF_TILE_UV_INSET;
-  const cache = new Map<number, readonly [number, number, number, number] | null>();
-  return (code: number): readonly [number, number, number, number] | null => {
+  const cache = new Map<number, TileRectPair | null>();
+  return (code: number): TileRectPair | null => {
     const hit = cache.get(code);
     if (hit !== undefined) return hit;
     const slot = table.leaves.slots[code - 1];
@@ -230,12 +236,20 @@ const buildTileRectResolver = (catalog: SurfaceCatalog) => {
       return null;
     }
     const [x, y] = [slot % cols, Math.floor(slot / cols)];
-    const rect: readonly [number, number, number, number] = [
-      (x + inset) / cols,
-      (y + inset) / rows,
-      (x + 1 - inset) / cols,
-      (y + 1 - inset) / rows,
-    ];
+    const rect: TileRectPair = {
+      face: [
+        (x + LEAF_TILE_UV_INSET) / cols,
+        (y + LEAF_TILE_UV_INSET) / rows,
+        (x + 1 - LEAF_TILE_UV_INSET) / cols,
+        (y + 1 - LEAF_TILE_UV_INSET) / rows,
+      ],
+      fringe: [
+        (x + LEAF_FRINGE_UV_INSET) / cols,
+        (y + LEAF_FRINGE_UV_INSET) / rows,
+        (x + 1 - LEAF_FRINGE_UV_INSET) / cols,
+        (y + 1 - LEAF_FRINGE_UV_INSET) / rows,
+      ],
+    };
     cache.set(code, rect);
     return rect;
   };
@@ -245,11 +259,13 @@ interface LeafCtx {
   readonly vol: ChunkVoxelVolume;
   readonly cache: CoarseLeafCache;
   readonly canopy: CanopyVolumeField;
+  readonly factor: number;
   readonly light?: LightBakeField;
   readonly fringe: boolean;
   readonly solidOrLeaf: (cx: number, ly: number, cz: number) => boolean;
   readonly out: { [K in keyof LeafBlockMeshBuffer]: number[] };
   readonly faceCorners: number[];
+  readonly lightTmp: number[];
   readonly aos: [number, number, number, number];
 }
 
@@ -292,11 +308,58 @@ const makeSolidOrLeaf = (vol: ChunkVoxelVolume, lv: ChunkLeafVolume, c: CoarseLe
   };
 };
 
+const faceHash = (cx: number, ly: number, cz: number, fi: number): number => {
+  let h =
+    Math.imul(cx + 37, 73856093) ^
+    Math.imul(ly + 11, 19349663) ^
+    Math.imul(cz + 53, 83492791) ^
+    Math.imul(fi + 7, 2654435761);
+  h ^= h >>> 15;
+  return h >>> 0;
+};
+
+const EDGE_DIRS: readonly (readonly [number, number, number, number])[] = [
+  [0, 1, 0, -1],
+  [1, 2, 1, 0],
+  [2, 3, 0, 1],
+  [3, 0, -1, 0],
+];
+
+const pickOpenEdge = (
+  solidOrLeaf: LeafCtx['solidOrLeaf'],
+  cx: number,
+  ly: number,
+  cz: number,
+  face: FaceDef,
+  h: number,
+): readonly [number, number, number, number] | null => {
+  const { uAxis, vAxis } = face;
+  const start = h & 3;
+  for (let i = 0; i < 4; i += 1) {
+    const e = EDGE_DIRS[(start + i) & 3]!;
+    const tx = uAxis[0] * e[2] + vAxis[0] * e[3];
+    const ty = uAxis[1] * e[2] + vAxis[1] * e[3];
+    const tz = uAxis[2] * e[2] + vAxis[2] * e[3];
+    if (!solidOrLeaf(cx + tx, ly + ty, cz + tz)) return e;
+  }
+  return null;
+};
+
+// Maps each face edge index (0..3) to `[t1u, t1v, t0u, t0v]` indices into `pair.fringe`.
+const FRINGE_TIP_UV: readonly (readonly [number, number, number, number])[] = [
+  [2, 1, 0, 1],
+  [0, 1, 0, 3],
+  [0, 3, 2, 3],
+  [2, 3, 2, 1],
+];
+
 const pushLeafFringe = (
   st: LeafCtx,
   cx: number,
   ly: number,
   cz: number,
+  fi: number,
+  baseVert: number,
   x0: number,
   y0: number,
   z0: number,
@@ -306,46 +369,62 @@ const pushLeafFringe = (
   shade: number,
   h: number,
 ): void => {
-  const [fnx, fny, fnz] = face.normal;
-  if (fny < 0) return;
-  const hash =
-    Math.abs(
-      Math.imul(cx + 37, 73856093) ^ Math.imul(ly + 11, 19349663) ^ Math.imul(cz + 53, 83492791),
-    ) & 3;
-  if (hash !== 0) return;
-  const { inset, reach, droop } = CANOPY_FRINGE_SPEC;
+  if (st.factor > 1) return;
+  const hash = faceHash(cx, ly, cz, fi);
+  const openEdge = pickOpenEdge(st.solidOrLeaf, cx, ly, cz, face, hash);
+  // Emit fins only on deterministically sampled LOD0 silhouette edges, sharing both base vertices.
+  if (!openEdge || hash % 3 !== 0) return;
+  const { reach, droop } = CANOPY_FRINGE_SPEC;
   const { out, vol } = st;
-  const [baseVert, sx, sy] = [out.positions.length / 3, vol.stepM, vol.stepY];
-  const [c0, c1] = [face.corners[2]!, face.corners[3]!];
-  const p0x = x0 + (c0[0] + (c1[0] - c0[0]) * inset) * sx;
-  const p0y = y0 + (c0[1] + (c1[1] - c0[1]) * inset) * sy;
-  const p0z = z0 + (c0[2] + (c1[2] - c0[2]) * inset) * sx;
-  const p1x = x0 + (c1[0] + (c0[0] - c1[0]) * inset) * sx;
-  const p1y = y0 + (c1[1] + (c0[1] - c1[1]) * inset) * sy;
-  const p1z = z0 + (c1[2] + (c0[2] - c1[2]) * inset) * sx;
-  const [ox, oy, oz] = [fnx * reach * sx, (fny * reach - droop) * sy, fnz * reach * sx];
-  out.positions.push(
-    p0x,
-    p0y,
-    p0z,
-    p1x,
-    p1y,
-    p1z,
-    p1x + ox,
-    p1y + oy,
-    p1z + oz,
-    p0x + ox,
-    p0y + oy,
-    p0z + oz,
-  );
-  for (let i = 0; i < 4; i += 1) {
+  const [fnx, fny, fnz] = face.normal;
+  const { uAxis, vAxis } = face;
+  const [sx, sy] = [vol.stepM, vol.stepY];
+  const [c0i, c1i] = [openEdge[0], openEdge[1]];
+  const [c0, c1] = [face.corners[c0i]!, face.corners[c1i]!];
+  const reachVar = reach * 1.85 + ((hash >>> 4) & 7) * 0.015;
+  const sideFlare = ((hash >>> 8) & 7) * 0.012 + 0.08;
+  const dropAmt =
+    fny > 0 ? -0.06 : fny < 0 ? droop * 4.8 : droop * 2.5 + ((hash >>> 12) & 7) * 0.01;
+  const [ex, ey, ez] = [
+    uAxis[0] * openEdge[2] + vAxis[0] * openEdge[3],
+    uAxis[1] * openEdge[2] + vAxis[1] * openEdge[3],
+    uAxis[2] * openEdge[2] + vAxis[2] * openEdge[3],
+  ];
+  const outMag = fny > 0 ? reach * 1.55 : fny < 0 ? 0.18 : reachVar;
+  const [ox, oy, oz] = [
+    (fnx * outMag + ex * sideFlare) * sx,
+    (fny * outMag + ey * sideFlare - dropAmt) * sy,
+    (fnz * outMag + ez * sideFlare) * sx,
+  ];
+  const [p0x, p0y, p0z] = [x0 + c0[0] * sx, y0 + c0[1] * sy, z0 + c0[2] * sx];
+  const [p1x, p1y, p1z] = [x0 + c1[0] * sx, y0 + c1[1] * sy, z0 + c1[2] * sx];
+  const [t1x, t1y, t1z] = [p1x + ox, p1y + oy, p1z + oz];
+  const [t0x, t0y, t0z] = [p0x + ox, p0y + oy, p0z + oz];
+  const t1 = out.positions.length / 3;
+  const t0 = t1 + 1;
+  out.positions.push(t1x, t1y, t1z, t0x, t0y, t0z);
+  const [b0, b1] = [baseVert + c0i, baseVert + c1i];
+  const edgeShade = 0.5 * (out.colors[b0 * 4]! + out.colors[b1 * 4]!);
+  const tipShade = clamp01(Math.max(edgeShade, shade) * 1.18 + 0.16);
+  const tuv = FRINGE_TIP_UV[c0i]!;
+  out.uvs.push(rect[tuv[0]]!, rect[tuv[1]]!, rect[tuv[2]]!, rect[tuv[3]]!);
+  const [uv1x, uv1y] = [Math.round(h * 64), clamp01(h / 10) * 0.55];
+  for (let i = 0; i < 2; i += 1) {
     out.normals.push(blendedN[0], blendedN[1], blendedN[2]);
-    out.colors.push(shade, shade, shade, 1);
-    out.uv1.push(Math.round(h * 64), clamp01(h / 10) * 0.55);
+    out.colors.push(tipShade, tipShade, tipShade, 1);
+    out.uv1.push(uv1x, uv1y);
   }
-  out.uvs.push(rect[0], rect[1], rect[2], rect[1], rect[2], rect[3], rect[0], rect[3]);
-  samplePositionsLight(st, baseVert, face.normal);
-  out.indices.push(baseVert, baseVert + 1, baseVert + 2, baseVert, baseVert + 2, baseVert + 3);
+  if (st.light) {
+    st.lightTmp.length = 0;
+    const fc = st.faceCorners;
+    [fc[0], fc[1], fc[2]] = [p0x, p0y, p0z];
+    [fc[3], fc[4], fc[5]] = [p1x, p1y, p1z];
+    [fc[6], fc[7], fc[8]] = [t1x, t1y, t1z];
+    [fc[9], fc[10], fc[11]] = [t0x, t0y, t0z];
+    sampleQuadLightBake(st.light, fc, face.normal, st.lightTmp);
+    for (let i = 8; i < 16; i += 1) out.lightBake.push(st.lightTmp[i]!);
+  }
+  out.indices.push(b0, t1, b1, b0, t0, t1);
 };
 
 const pushLeafFace = (
@@ -353,10 +432,12 @@ const pushLeafFace = (
   cx: number,
   ly: number,
   cz: number,
+  fi: number,
   baseY: number,
-  rect: readonly [number, number, number, number],
+  pair: TileRectPair,
   face: FaceDef,
 ): void => {
+  const rect = pair.face;
   const { vol, canopy, cache, out, aos, solidOrLeaf } = st;
   const [nx, ny, nz] = [cx + face.normal[0], ly + face.normal[1], cz + face.normal[2]];
   if (ny >= 0 && solidOrLeaf(nx, ny, nz)) return;
@@ -365,10 +446,11 @@ const pushLeafFace = (
     clamp(nz + 1, 0, vol.stride - 1),
     clamp(ny, 0, vol.height - 1),
   ];
-  const sky = Math.max(0.28, vol.skyLight[(sz * vol.stride + sx) * vol.height + sy]! / 255);
+  const sky = Math.max(0.2, vol.skyLight[(sz * vol.stride + sx) * vol.height + sy]! / 255);
   const b = cache.bounds;
   const cIdx = ((cz - b[4]!) * canopy.strideX + cx - b[0]!) * canopy.height + ly - b[2]!;
-  const interiorAo = canopy.interiorAo[cIdx]!;
+  const rawInterior = canopy.interiorAo[cIdx]!;
+  const interiorAo = clamp(rawInterior * rawInterior, 0.28, 1.0);
   const blendedN = blendVolumeNormal(face.normal, [
     canopy.normals[cIdx * 3]!,
     canopy.normals[cIdx * 3 + 1]!,
@@ -402,14 +484,29 @@ const pushLeafFace = (
     : [baseVert + 1, baseVert + 2, baseVert + 3, baseVert];
   out.indices.push(i0, i1, i2, i0, i2, i3);
   if (shouldEmitFaceFringe(true, nx < 0 || nx >= vol.n || nz < 0 || nz >= vol.n, st.fringe)) {
-    pushLeafFringe(st, cx, ly, cz, x0, y0, z0, rect, face, blendedN, avgShade, lastH);
+    pushLeafFringe(
+      st,
+      cx,
+      ly,
+      cz,
+      fi,
+      baseVert,
+      x0,
+      y0,
+      z0,
+      pair.fringe,
+      face,
+      blendedN,
+      avgShade,
+      lastH,
+    );
   }
 };
 
 const emitLeafColumn = (
   st: LeafCtx,
   lv: ChunkLeafVolume,
-  rectOf: (code: number) => readonly [number, number, number, number] | null,
+  rectOf: (code: number) => TileRectPair | null,
   cx: number,
   cz: number,
   iy0: number,
@@ -427,7 +524,8 @@ const emitLeafColumn = (
     const rect = rectOf(code);
     if (!rect) continue;
     const baseY = baseYs ? baseYs[idx]! : lv.baseY[idx]!;
-    for (let fi = 0; fi < 6; fi += 1) pushLeafFace(st, cx, ly, cz, baseY, rect, VOXEL_FACES[fi]!);
+    for (let fi = 0; fi < 6; fi += 1)
+      pushLeafFace(st, cx, ly, cz, fi, baseY, rect, VOXEL_FACES[fi]!);
   }
 };
 
@@ -466,11 +564,13 @@ export const emitWorldLeafBlocks = (
     vol,
     cache,
     canopy,
+    factor,
     light,
     fringe: fringeEnabled,
     solidOrLeaf: makeSolidOrLeaf(vol, lv, cache),
     out: { positions: [], normals: [], uvs: [], uv1: [], colors: [], lightBake: [], indices: [] },
     faceCorners: new Array<number>(12),
+    lightTmp: [],
     aos: [1, 1, 1, 1],
   };
   const rectOf = buildTileRectResolver(catalog);

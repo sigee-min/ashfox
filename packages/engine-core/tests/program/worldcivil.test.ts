@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { worldGridIndex } from '../../src/compiler/world/walkability';
+import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldVolumeStamp';
+import {
+  ensureChunkColumnScratch,
+  fillChunkColumnScratch,
+} from '../../src/export/targets/gltf/world/worldColumns';
+import { emitWorldLeafBlocks } from '../../src/export/targets/gltf/world/worldLeafBlocks';
+import {
+  createEmptyLeafVolume,
+  leafVoxelIndex,
+} from '../../src/export/targets/gltf/world/worldLeafVolume';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { parseWorldSource } from '../../src/project/world';
 import { assertBridgeAlignmentAndClearance } from '../support/bridgeclearance';
@@ -101,5 +111,34 @@ assert.throws(
     ),
   /cell .*detached building pad/,
 );
+
+// 5. Canopy foliage emits deterministic silhouette fringes with interior occlusion < outer tips.
+{
+  const scratch = ensureChunkColumnScratch(null, 18 * 18);
+  fillChunkColumnScratch(town, -half, -half, 1, 16, scratch);
+  const vol = buildChunkVoxelVolume(town, scratch, -half, -half, 16, 1, 1);
+  vol.skyLight.fill(255);
+  const lv = createEmptyLeafVolume(vol);
+  for (let z = 4; z < 8; z += 1)
+    for (let x = 4; x < 8; x += 1)
+      for (let y = 2; y < 6; y += 1) {
+        lv.cells[leafVoxelIndex(lv, x + 1, y, z + 1)] = 1;
+        lv.count += 1;
+      }
+  const bare = emitWorldLeafBlocks(town, vol, lv, 1, undefined, false)!;
+  const fringed = emitWorldLeafBlocks(town, vol, lv, 1, undefined, true)!;
+  assert.deepEqual(emitWorldLeafBlocks(town, vol, lv, 1, undefined, true), fringed);
+  assert.ok(fringed.indices.length > bare.indices.length, 'fringe fins expand canopy silhouette');
+  let minShade = 1;
+  let maxShade = 0;
+  for (let i = 0; i < fringed.colors.length; i += 4) {
+    minShade = Math.min(minShade, fringed.colors[i]!);
+    maxShade = Math.max(maxShade, fringed.colors[i]!);
+  }
+  assert.ok(
+    maxShade - minShade > 0.3,
+    `expected canopy shade contrast > 0.3, got ${maxShade - minShade}`,
+  );
+}
 
 console.log('worldcivil tests ok');

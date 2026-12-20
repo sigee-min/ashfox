@@ -16,8 +16,9 @@ world kepler_relay {
     seed = 71; size = 128u; chunk_size = 64u; sea_level = -12; edge = landlocked;
     hydrology { rivers = 0; lakes = false; }
   }
-  look { preset = light.CoralLight; }
-  preview approach { camera = perspective; at = (28,18,40); target = (-8,-5,7); camera { fov = 55; } size = (800, 480); }
+  look { preset = light.CoralLight; sun_elevation = 38deg; sun_azimuth = 215deg; }
+  preview approach { camera = perspective; at = (30, 8, 34); target = (-11, -3, 0); camera { fov = 56; } size = (800, 480); }
+  preview street { camera = perspective; at = (2, -5.8, 22); target = (-10, -5.2, -16); camera { fov = 58; } size = (800, 480); }
   region crater { landform = basin; at = (0,0); radius = 60; elevation = 16; climate = orbital_dry; blend = 12; ruggedness = 0.04; }
   settlement basecamp {
     theme = colony.zenith_colony;

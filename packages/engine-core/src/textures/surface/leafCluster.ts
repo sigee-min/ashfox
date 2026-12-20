@@ -111,12 +111,12 @@ const BLADE_DIMS: Readonly<Record<string, readonly [number, number]>> = {
 
 const BLADE_COUNTS: Readonly<Record<string, number>> = {
   frond: 26,
-  lanceolate: 136,
-  vine: 136,
-  ovate: 148,
-  blossom: 148,
-  needle: 96,
-  scale: 96,
+  lanceolate: 112,
+  vine: 112,
+  ovate: 120,
+  blossom: 122,
+  needle: 88,
+  scale: 88,
 };
 
 /** Generates a forked multi-quadrant branching twig skeleton recessed well inside the safe envelope. */
@@ -344,7 +344,8 @@ const paintBladeRaster = (
   const accent2 = isBlossom ? accentRamp[2]! : undefined;
   const rampMax = ramp.length - 1;
   const rampLoMax = ramp.length - 2;
-  const shadeBase = shade * 0.76;
+  // Deeper interior blades sit in dark cavity shade while outer tips pop bright.
+  const shadeBase = shade * 0.56;
   const hit = { inside: false, edge: 0, cross: 0, along: 0, vein: 0 };
   for (let y = minY; y <= maxY; y += 1) {
     const dy = y - cy;
@@ -359,7 +360,7 @@ const paintBladeRaster = (
       const prevZ = c.zBuf[idx]!;
       const localDepth = clamp01(depth + hit.edge * 0.055 + hit.vein * 0.025);
       if (prevZ >= localDepth) continue;
-      const overlapDark = prevZ >= 0 ? 0.94 : 1;
+      const overlapDark = prevZ >= 0 ? 0.84 : 1;
       let r: number;
       let g: number;
       let b: number;
@@ -368,7 +369,8 @@ const paintBladeRaster = (
         g = accent2![1];
         b = accent2![2];
       } else {
-        const t = clamp01(shadeBase + hit.along * 0.18 + hit.vein * 0.14) * rampMax;
+        const t =
+          clamp01(shadeBase + hit.along * 0.26 + hit.vein * 0.16 + localDepth * 0.12) * rampMax;
         const lo = Math.min(Math.floor(t), rampLoMax);
         const f = t - lo;
         const ra = ramp[lo]!;
@@ -377,8 +379,8 @@ const paintBladeRaster = (
         g = clampByte(ra[1] + (rb[1] - ra[1]) * f);
         b = clampByte(ra[2] + (rb[2] - ra[2]) * f);
       }
-      const cupX = hit.cross * 0.42;
-      const cupY = (hit.along - 0.5) * 0.2 + hit.vein * 0.2;
+      const cupX = hit.cross * 0.48;
+      const cupY = (hit.along - 0.5) * 0.24 + hit.vein * 0.22;
       writeTexelRgb(
         c,
         idx,
@@ -386,11 +388,11 @@ const paintBladeRaster = (
         clampByte(g * overlapDark),
         clampByte(b * overlapDark),
         localDepth,
-        0.56 + 0.4 * localDepth - (prevZ >= 0 ? 0.06 : 0),
+        0.42 + 0.58 * localDepth - (prevZ >= 0 ? 0.08 : 0),
         rBase + rFromH * localDepth + hit.vein * 0.04,
         tiltX + cupX * -sin + cupY * cos,
         -(tiltY + cupX * cos + cupY * sin),
-        0.86,
+        0.84,
       );
     }
   }
@@ -434,17 +436,17 @@ const paintBlades = (
   const [lm, wm] = BLADE_DIMS[shape] ?? [1.0, 0.74];
   const baseLen = base * lm;
   const baseWid = base * wm;
-  const count = Math.round((BLADE_COUNTS[shape] ?? 108) + cluster.density * 68);
+  const count = Math.round((BLADE_COUNTS[shape] ?? 82) + cluster.density * 46);
   const half = size * 0.5;
   const margin = safeMargin(size);
-  const envR = half - margin - Math.min(baseLen * 0.2, size * 0.035);
+  const envR = half - margin;
   const phase = (cluster.seed % 97) * 0.065;
   const spreadScale =
     shape === 'needle' || shape === 'scale' || shape === 'frond'
-      ? 0.075
+      ? 0.09
       : shape === 'lanceolate' || shape === 'vine'
-        ? 0.095
-        : 0.145;
+        ? 0.11
+        : 0.18;
   for (let i = 0; i < count; i += 1) {
     const seg = shoots[i % shoots.length]!;
     const along = shape === 'frond' ? 0.02 + nextRand(rng) * 0.42 : 0.04 + nextRand(rng) * 0.94;

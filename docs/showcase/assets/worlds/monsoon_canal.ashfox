@@ -1,8 +1,8 @@
 ashfox 1
 world monsoon_canal {
   import "std/asset/nature/natural_boulder" as natural_boulder;
-
   import "std/asset/civil/bridge_arch" as bridge_arch;
+  import "std/asset/prop/village_lantern" as guide;
 
   terrain {
     seed = 928; size = 128u; chunk_size = 64u; streaming = true;
@@ -11,12 +11,12 @@ world monsoon_canal {
     hydrology { rivers = 1; lakes = true; }
   }
   look {
-    preset = overcast_moody; sun_elevation = 22deg; sun_azimuth = 215deg;
-    clouds { altitude = 108; coverage = 0.94; }
-    valley_mist { altitude = 12; density = 0.16; }
+    preset = overcast_moody; sun_elevation = 20deg; sun_azimuth = 215deg;
+    clouds { altitude = 108; coverage = 0.9; }
+    valley_mist { altitude = 6; density = 0.11; }
   }
-  preview vista { camera = perspective; at = (-2, 14, -11); target = (-13, 4, -22); camera { fov = 55; } stage = noon; weather = rain; rain = 0.6; wetness = 0.93; size = (720, 432); }
-  preview crossing { camera = perspective; at = (-8, 8, -32); target = (-13, 4, -22); camera { fov = 60; } stage = noon; weather = rain; rain = 0.6; wetness = 0.93; size = (720, 432); }
+  preview vista { camera = perspective; at = (-16, 7.5, -35); target = (-8, 4.2, -12); camera { fov = 56; } stage = noon; weather = rain; rain = 0.6; wetness = 0.93; size = (720, 432); }
+  preview crossing { camera = perspective; at = (-10, 5.5, -34); target = (-14, 4.2, -14); camera { fov = 58; } stage = noon; weather = rain; rain = 0.6; wetness = 0.93; size = (720, 432); }
 
   region sluice {
     landform = canyon; at = (0, 0); radius = 58; elevation = 28;
@@ -37,4 +37,8 @@ world monsoon_canal {
     asset = mossy_outcrop; biome = any; density = 0.23; min_spacing = 7;
     avoid = [settlements, roads, water, cliffs];
   }
+
+  poi canal_lamp_0 { asset = village_lantern; at = (-19.5, -30.5); }
+  poi canal_lamp_1 { asset = village_lantern; at = (-15.5, -12.5); }
+  poi canal_lamp_2 { asset = village_lantern; at = (-9.5, 4.5); }
 }
