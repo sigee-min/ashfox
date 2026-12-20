@@ -285,14 +285,35 @@ export const renderThreeProducerRegistry = (
   const fields: string[] = ['ids: LOOK_PHASE2_PRODUCER_IDS'];
   if (has('voxelGi')) {
     initLines.push(
-      `  const voxelGi =`,
-      `    ctx.renderer && ctx.tier !== 'mobile'`,
-      `      ? createThreeVoxelGiPass(ctx.renderer, ctx.tier)`,
-      `      : undefined;`,
-      `  voxelGi?.warmup();`,
+      `  const makeVoxelGi = (tier: Phase2ProducerFactoryContext['tier']) => {`,
+      `    if (!ctx.renderer || tier === 'mobile') return undefined;`,
+      `    const pass = createThreeVoxelGiPass(ctx.renderer, tier);`,
+      `    pass.warmup();`,
+      `    ctx.registerVoxelGi?.(pass);`,
+      `    return pass;`,
+      `  };`,
+      `  let activeVoxelGi = makeVoxelGi(ctx.tier);`,
     );
-    disposeLines.push(`      voxelGi?.dispose();`);
-    fields.push('voxelGi');
+    disposeLines.push(
+      `      if (activeVoxelGi) {`,
+      `        ctx.clearVoxelGi?.(activeVoxelGi);`,
+      `        activeVoxelGi.dispose();`,
+      `        activeVoxelGi = undefined;`,
+      `      }`,
+    );
+    fields.push(
+      `get voxelGi() {\n      return activeVoxelGi;\n    }`,
+      [
+        `replaceVoxelGi(tier: Phase2ProducerFactoryContext['tier']) {`,
+        `      if (activeVoxelGi) {`,
+        `        ctx.clearVoxelGi?.(activeVoxelGi);`,
+        `        activeVoxelGi.dispose();`,
+        `      }`,
+        `      activeVoxelGi = makeVoxelGi(tier);`,
+        `      return activeVoxelGi;`,
+        `    }`,
+      ].join('\n'),
+    );
   } else {
     fields.push('voxelGi: undefined');
   }
