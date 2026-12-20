@@ -1,13 +1,11 @@
 ashfox 1
 // Default canopy leaf_cluster ramps calibrated in linear light for restrained botanical tones.
-// To override foliage or blossom colors in a theme, replace `library/std/world/leaf/canopy.ashfox`
-// or supply a custom `leaf_cluster` with your own `ramp` and `accent_ramp`, e.g.:
-//   export design crown_sakura_vivid : leaf_cluster {
-//     seed = 808; shape = blossom;
-//     accent_ramp = [#ff2299, #ff66c4, #b8006a];
-//     ramp = [#b8006a, #e81a8c, #ff54b8, #ff96d4];
-//     roughness = { base = 0.86; from_height = -0.28; };
-//   }
+// To override foliage in your project, import a project module and bind `leaf_cluster` through
+// `surface.leaf_blocks` -> `block.palette_key` in a structure palette:
+//   import "../module/palette.ashfox" as pal;
+//   // my_leaf_surface : surface { tiles = [my_leaf_tile]; leaf_blocks = [my_leaves]; texture = my_leaf; }
+//   // my_leaf_block : block { palette_key = my_leaves; form = foliage; surface = my_leaf_tile; layer = cutout; }
+//   palette { crown = pal.my_leaf_block; }
 module canopy {
   export design crown_oak : leaf_cluster {
     seed = 101;

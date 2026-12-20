@@ -1,14 +1,11 @@
 ashfox 1
 // Default architectural PBR surface ramps calibrated in linear light for restrained, natural tones.
-// To override a theme material in a workspace, place a matching logical path
-// (`library/std/structure/surface/textures.ashfox`) or author a custom `surface_texture` and adjust
-// `ramp` and `contrast`, e.g.:
-//   export design custom_brick : surface_texture {
-//     contrast = 1.45; size = 256px; seed = 95; relief = 0.036; metallic = 0;
-//     ramp = [#6e1018, #b01e2a, #e03a44, #ff6c72];
-//     layers = [{ kernel = masonry_bevel; scale = 4; rows = 8; stagger = 0.5; bevel = 0.08; width = 3px; joint_depth = 0.52; amount = 0.72; }];
-//     roughness = { base = 0.88; from_height = -0.12; };
-//   }
+// To override a material in your project, import a project module and bind `surface_texture` ->
+// `surface` -> `block` in a structure palette (other worlds stay unchanged):
+//   import "../module/palette.ashfox" as pal;
+//   // my_surface : surface { tiles = [my_brick]; texture = my_brick_tex; }
+//   // my_block : block { form = full; surface = my_brick; }
+//   palette { wall = pal.my_block; }
 module textures {
   export design arch_stone_brick_texture : surface_texture {
     contrast = 1.45; size = 256px; seed = 56; relief = 0.036; metallic = 0;

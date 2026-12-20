@@ -1,13 +1,12 @@
 ashfox 1
 // Default terrain PBR surface ramps calibrated in linear light for restrained, lifelike ground tones.
-// To override a terrain material from a workspace, replace `library/std/world/surface/textures.ashfox`
-// or define a custom `surface_texture` with your own `ramp` and `contrast`, e.g.:
-//   export design custom_cobble : surface_texture {
-//     contrast = 1.65; size = 256px; seed = 14; relief = 0.04; metallic = 0;
-//     ramp = [#18356b, #2857a4, #3d7be0, #6ba2ff];
-//     layers = [{ kernel = masonry_bevel; scale = 5; rows = 10; stagger = 0.45; bevel = 0.14; width = 3px; joint_depth = 0.62; amount = 0.72; }];
-//     roughness = { base = 0.88; from_height = -0.14; };
-//   }
+// To override a terrain or road surface, import a project module and select a `surface_texture`
+// via `biome.surfaces` or `settlement_theme.road` -> `road_profile` -> `surface.texture`:
+//   import "../module/palette.ashfox" as pal;
+//   // my_surface : surface { tiles = [my_cobble]; texture = my_cobble_tex; }
+//   // my_road : road_profile { lanes = [{ use = walk; width = 4m; surface = my_surface; }]; }
+//   // my_theme : settlement_theme { road = my_road; ... }
+//   settlement town { theme = pal.my_theme; ... }
 module textures {
   export design grass_top_texture : surface_texture {
     contrast = 1.38; size = 128px; seed = 7; relief = 0.024; metallic = 0;
