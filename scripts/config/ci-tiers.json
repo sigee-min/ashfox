@@ -158,6 +158,7 @@
       "packages/engine-core/tests/project/worldlookibl.test.ts",
       "packages/engine-core/tests/project/worldperf5x.test.ts",
       "packages/engine-core/tests/project/worldpostfx.test.ts",
+      "packages/engine-core/tests/project/worldtexturerestore.test.ts",
       "packages/engine-core/tests/project/worldweatherfix.test.ts",
       "packages/engine-core/tests/project/worldweatherr3.test.ts"
     ],
