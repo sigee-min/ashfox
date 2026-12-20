@@ -215,6 +215,20 @@ export async function run() {
   graph.setTier('high');
   graph.render(emSc, cam, { ...emOpts, cameraCut: true }); const emH2 = mRead(16, 12);
   const darkCheck = [mDark, mAgx0, mAgx1, mTrans, emH1, mSwDark, mSwEm, emH2];
+  const mPts = () => [[0, 0], [31, 0], [0, 23], [31, 23], [16, 12]].map(([x, y]) => mRead(x!, y!));
+  const vigOpts = { exposureEv: 0, passes: { gtao: false, ssr: false, bloom: false, agx: true } };
+  const setTr = (on: boolean) => { darkM.transparent = on; darkM.opacity = on ? 0.5 : 1; darkM.needsUpdate = true; };
+  const mFreshG = new AshfoxPostGraph(renderer, 'mobile');
+  mFreshG.render(darkSc, cam, vigOpts); const mFreshOpq = mPts();
+  setTr(true); mFreshG.render(darkSc, cam, { ...vigOpts, transparent: true }); const mFreshTr = mPts();
+  mFreshG.dispose(); setTr(false);
+  graph.render(darkSc, cam, { ...vigOpts, cameraCut: true }); const mHiBefore = mPts();
+  graph.setTier('mobile');
+  setTr(true); graph.render(darkSc, cam, { ...vigOpts, transparent: true }); const mSwTr = mPts();
+  setTr(false); graph.render(darkSc, cam, vigOpts); const mSwOpq = mPts();
+  graph.setTier('high');
+  graph.render(darkSc, cam, { ...vigOpts, cameraCut: true }); const mHiAfter = mPts();
+  const vigCheck = { mFreshOpq, mFreshTr, mHiBefore, mSwTr, mSwOpq, mHiAfter };
   const bgCol = new THREE.Color(0x345678), bgTex = new THREE.DataTexture(new Uint8Array([0, 0, 255, 255]), 1, 1); bgTex.needsUpdate = true;
   const cSc = new THREE.Scene(), cCnt = [0, 0, 0], cHostMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 0.7, 0.1) });
   const cHost = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.4), cHostMat);
@@ -622,7 +636,7 @@ export async function run() {
     dsBindCalls,
     dsUnbindCalls,
   ];
-  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, cont, cThrow, cReuse, giRes, giCapRes, giMaskRes, vgRes, rsRes: { rsErr, rsRet, rsInner: [...rsInner.slice(0, 6), rsInner[6] === null], rsOut: [rsOut[0] === vgCube, ...rsOut.slice(1)] }, gbRes, velRes, lRes, aeBnd, aeLive, aeMan, wgRough, aoRes, hbRes, basinRes, filmRes, wetFloors };
+  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, vigCheck, cont, cThrow, cReuse, giRes, giCapRes, giMaskRes, vgRes, rsRes: { rsErr, rsRet, rsInner: [...rsInner.slice(0, 6), rsInner[6] === null], rsOut: [rsOut[0] === vgCube, ...rsOut.slice(1)] }, gbRes, velRes, lRes, aeBnd, aeLive, aeMan, wgRough, aoRes, hbRes, basinRes, filmRes, wetFloors };
 }
 `;
 
@@ -662,6 +676,10 @@ const runSkyWebgl = async (): Promise<void> => {
       (string | number | boolean)[],
     ];
     darkCheck: number[][];
+    vigCheck: Record<
+      'mFreshOpq' | 'mFreshTr' | 'mHiBefore' | 'mSwTr' | 'mSwOpq' | 'mHiAfter',
+      number[][]
+    >;
     cont: [number[], number[], number[], number[], boolean[]][];
     cThrow: boolean[];
     cReuse: number[][];
@@ -805,6 +823,20 @@ const runSkyWebgl = async (): Promise<void> => {
     `em=${emH1}/${mSwEm}`,
   );
   assert.deepEqual(emH2, emH1, 'emissive restored after high->mobile->high');
+  const { mFreshOpq, mFreshTr, mHiBefore, mSwTr, mSwOpq, mHiAfter } = r.vigCheck;
+  assert.deepEqual(
+    [mSwTr, mSwOpq, mHiAfter],
+    [mFreshTr, mFreshOpq, mHiBefore],
+    `mobile/high vignette parity: ${JSON.stringify(r.vigCheck)}`,
+  );
+  assert.ok(
+    mFreshOpq.every((p) => p[3] === 255) &&
+      mFreshTr.every((p) => p[3]! > 0 && p[3]! < 255) &&
+      mFreshOpq.slice(0, 4).every((c) => c[2] === mFreshOpq[4]![2]) &&
+      mFreshTr.slice(0, 4).every((c) => c[2] === mFreshTr[4]![2]) &&
+      mHiAfter.slice(0, 4).every((c) => c[2]! < mHiAfter[4]![2]!),
+    `alpha, mobile zero-vignette & high-tier vignette: ${JSON.stringify(r.vigCheck)}`,
+  );
   for (const [i, [ui, fg, ctrl, draws, st]] of r.cont.entries()) {
     assert.ok(ui[0]! > 240 && ui[1]! > 240 && ui[2]! > 240, `cont[${i}] ui=${ui}`);
     assert.deepEqual(
