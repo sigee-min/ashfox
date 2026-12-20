@@ -21,21 +21,9 @@ type BeforeRenderHook = (
   camera: THREE.Camera,
 ) => void;
 
-interface WaterCloudFieldEnv {
-  readonly cloudAltitude?: number;
-  readonly cloudWindDir?: THREE.Vector2;
-  readonly cloudWindSpeed?: number;
-  readonly cloudTime?: number;
-  readonly cloudStorm?: number;
-  readonly cloudFieldTex?: THREE.Texture | null;
-  readonly cloudFieldWindow?: THREE.Vector4;
-  readonly cloudFieldReady?: number;
-}
-
-type WaterEnvUpdate = Partial<AshfoxWorldWaterEnv> &
-  WaterCloudFieldEnv & {
-    readonly envMap?: THREE.Texture | null;
-  };
+type WaterEnvUpdate = Partial<AshfoxWorldWaterEnv> & {
+  readonly envMap?: THREE.Texture | null;
+};
 
 function ensureWaterCloudUniforms(u: Record<string, THREE.IUniform>): void {
   const len = Math.hypot(CLOUD_VOLUME_CONFIG.baseWindDirX, CLOUD_VOLUME_CONFIG.baseWindDirZ);
@@ -475,12 +463,29 @@ const nextEnvStale = (
   return next !== null && next === base && keep;
 };
 
+const pickCloudEnvReader = (
+  prev: (() => WaterEnvUpdate) | null,
+  env: WaterEnvUpdate,
+): (() => WaterEnvUpdate) | null => ('readCloudEnv' in env ? (env.readCloudEnv ?? null) : prev);
+
+const syncCloudBodies = (
+  bodies: Map<number, WaterBodyEntry>,
+  lastEnv: MutableWaterEnv,
+  env: WaterEnvUpdate | undefined,
+): void => {
+  if (!env) return;
+  mergeWaterEnv(lastEnv, env);
+  for (const { surface } of bodies.values()) syncWaterCloudUniforms(surface.uniforms, env);
+};
+
 const createWaterEnvState = (bodies: Map<number, WaterBodyEntry>, cam: CameraTemporalState) => {
   const lastEnv: MutableWaterEnv = {};
   let hasEnv = false;
   let envStale = false;
+  let readCloudEnv: (() => WaterEnvUpdate) | null = null;
   const syncEnv = (env?: WaterEnvUpdate): void => {
     if (!env) return;
+    readCloudEnv = pickCloudEnvReader(readCloudEnv, env);
     const aerialChanged = env.aerial !== undefined && (lastEnv.aerial ?? null) !== env.aerial;
     envStale = nextEnvStale(lastEnv.envMap, env, aerialChanged || envStale);
     mergeWaterEnv(lastEnv, env);
@@ -506,9 +511,12 @@ const createWaterEnvState = (bodies: Map<number, WaterBodyEntry>, cam: CameraTem
       }
       setSurfaceTemporalValid(entry.surface, cam.valid);
       syncWaterEnvUniforms(entry.surface, hasEnv ? lastEnv : undefined, entry.envSig, entry.aerial);
+      if (readCloudEnv) syncWaterCloudUniforms(entry.surface.uniforms, readCloudEnv());
     },
-    syncWetness: (rainIntensity: number, wetness: number, rippleTime: number): void =>
-      syncEnv({ rainIntensity, wetness, rippleTime }),
+    syncWetness: (rainIntensity: number, wetness: number, rippleTime: number): void => {
+      syncEnv({ rainIntensity, wetness, rippleTime });
+      syncCloudBodies(bodies, lastEnv, readCloudEnv?.());
+    },
     syncEnv,
   };
 };
