@@ -5,12 +5,13 @@ import type { AshfoxWorldTimeStage } from './worldTypes';
 
 export const WORLD_SCENE_ENV_BASE = 0.32;
 const NIGHT_SKY_SUN_ELEVATION_DEG = -16;
-const DAY_KEY_CONTRAST_SCALE = 1.92;
-const DAY_HEMI_CONTRAST_SCALE = 0.38;
-const NIGHT_MOON_KEY_BOOST = 1.55;
-const NIGHT_HEMI_CONTRAST_SCALE = 0.6;
-const NIGHT_SKY_BASE_HORIZON: Vec3 = [0.011, 0.016, 0.034];
-const NIGHT_SKY_BASE_ZENITH: Vec3 = [0.004, 0.007, 0.018];
+const DAY_KEY_CONTRAST_SCALE = 2.08;
+const DAY_HEMI_CONTRAST_SCALE = 0.34;
+const NIGHT_MOON_KEY_BOOST = 0.42;
+const NIGHT_HEMI_CONTRAST_SCALE = 0.14;
+const NIGHT_SKY_BASE_HORIZON: Vec3 = [0.002, 0.0034, 0.0085];
+const NIGHT_SKY_BASE_ZENITH: Vec3 = [0.0007, 0.0014, 0.0042];
+const NIGHT_GRAD_SCALE = 0.012;
 
 type Vec3Mut = { x: number; y: number; z: number };
 
@@ -397,7 +398,7 @@ export function evalPhysicalSkyHorizonBasis(
   const nightScale = 1 - lift;
   const baseChannel = (k: 0 | 1 | 2): number =>
     lerpNum(nb[k], ng[k], 0.00349388) * nightScale +
-    lerpNum(horTint[k], zenTint[k], 0.003992) * (0.065 * nightScale) +
+    lerpNum(horTint[k], zenTint[k], 0.003992) * (NIGHT_GRAD_SCALE * nightScale) +
     sunCol[k] * gl[k] * lowH;
   const base: Vec3 = [baseChannel(0), baseChannel(1), baseChannel(2)];
   if (lift <= 0) return [base, [0, 0, 0], [0, 0, 0], [0, 0, 0]];

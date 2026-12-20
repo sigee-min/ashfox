@@ -150,7 +150,8 @@ registerTest(
     const [zNoon, hNoon, mNight, cZero, c3, dryAir, caveAir] = skyRows!;
     assert.ok(zNoon![2]! / zNoon![0]! > hNoon![2]! / hNoon![0]!);
     assert.ok(
-      lum(mNight!) > 0.005 &&
+      lum(mNight!) > 0.001 &&
+        mNight![2]! > mNight![0]! &&
         lum(mNight!) < lum(hNoon!) * 0.15 &&
         lum(mNight!) < lum(zNoon!) * 0.25,
     );

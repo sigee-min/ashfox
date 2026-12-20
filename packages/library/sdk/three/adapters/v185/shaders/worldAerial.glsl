@@ -547,6 +547,8 @@ uniform float uAshfoxSurfaceWetness;
 uniform float uAshfoxSnowIntensity;
 uniform float uAshfoxPuddleCoverage;
 uniform float uAshfoxRippleTime;
+uniform vec4 uAshfoxLampHazeParams;
+uniform vec3 uAshfoxLampHazeCoolTint;
 uniform sampler2D uAshfoxShoreMap;
 uniform vec4 uAshfoxShoreBounds;
 uniform vec4 uAshfoxShoreRange;
@@ -783,39 +785,49 @@ reflectedLight.indirectSpecular *= ashfoxSkyAtten;
   vec4 fog = worldFog(vAshfoxWetPos, vAshfoxSkyAccess);
   gl_FragColor.rgb = mix(gl_FragColor.rgb, fog.rgb, fog.a);
 #endif
-// Closed-form analytic volumetric point-light haze along the camera ray, stopped at surface depth
-// so lanterns cast soft warm halos naturally occluded by walls and roofs (zero extra draws).
+// Extinction-bounded analytical point-light haze clamped strictly inside each lamp's local sphere
+// so warm lanterns cast tight HDR halos without washing distant hills or flat midtones yellow.
 #if ( NUM_POINT_LIGHTS > 0 )
 {
-  float ashfoxHazeSigma = clamp(
-    uAerialFogDensity * 6.0 + uAerialMistDensity * 3.0 + uAshfoxRainIntensity * 0.028,
-    0.0,
-    0.072
-  );
-  if (ashfoxHazeSigma > 0.0005 && uAshfoxUnderwater <= 0.001) {
+  float ashfoxHazeSigma = uAshfoxLampHazeParams.x;
+  float ashfoxLocalExt = max(uAshfoxLampHazeParams.y, 0.01);
+  float ashfoxRangeScale = clamp(uAshfoxLampHazeParams.z, 0.1, 1.0);
+  float ashfoxHdrCap = max(uAshfoxLampHazeParams.w, 0.0);
+  if (ashfoxHazeSigma > 0.0005 && ashfoxHdrCap > 0.0005 && uAshfoxUnderwater <= 0.001) {
     vec3 ashfoxRay = -vViewPosition;
     float ashfoxFragDist = length(ashfoxRay);
-    // Fade local lamp haze smoothly before distant horizon silhouettes so foreground lamps
-    // never tint far mountains like cardboard cutouts against the unlit sky.
-    float ashfoxHorizonGuard = 1.0 - smoothstep(42.0, 96.0, ashfoxFragDist);
-    float ashfoxRayLen = min(ashfoxFragDist, 56.0);
-    if (ashfoxRayLen > 0.05 && ashfoxHorizonGuard > 0.001) {
-      vec3 ashfoxRayDir = ashfoxRay / max(ashfoxFragDist, 0.0001);
-      vec3 ashfoxHaze = vec3(0.0);
+    if (ashfoxFragDist > 0.05) {
+      vec3 ashfoxRayDir = ashfoxRay / ashfoxFragDist;
+      float ashfoxAirExtSigma = max(uAerialFogDensity, 0.001) * 2.2 + uAshfoxRainIntensity * 0.018;
+      vec3 ashfoxWarmHaze = vec3(0.0);
       for (int i = 0; i < NUM_POINT_LIGHTS; i++) {
         vec3 toL = pointLights[i].position;
-        float t0 = clamp(dot(toL, ashfoxRayDir), 0.0, ashfoxRayLen);
+        float maxD = pointLights[i].distance > 0.0 ? pointLights[i].distance : 18.0;
+        float localR = min(maxD * ashfoxRangeScale, 11.5);
+        float t0 = clamp(dot(toL, ashfoxRayDir), 0.0, ashfoxFragDist);
         vec3 perp = toL - ashfoxRayDir * t0;
         float d2 = dot(perp, perp);
-        float maxD = pointLights[i].distance > 0.0 ? pointLights[i].distance : 22.0;
-        float rangeFade = 1.0 - smoothstep(maxD * 0.32, maxD * 0.92, sqrt(d2));
-        if (rangeFade <= 0.001) continue;
-        float b = sqrt(max(d2, 0.45));
-        float scat = (atan((ashfoxRayLen - t0) / b) + atan(t0 / b)) / b;
-        float airExt = exp(-t0 * max(uAerialFogDensity, 0.001) * 1.6);
-        ashfoxHaze += pointLights[i].color * (scat * rangeFade * airExt * ashfoxHazeSigma * 0.16);
+        if (d2 >= localR * localR) continue;
+        float dPerp = sqrt(d2);
+        // Integrate only across the chord intersecting this lamp's local scattering sphere.
+        float rChord = sqrt(max(localR * localR - d2, 0.0));
+        float tEnter = max(0.0, t0 - rChord);
+        float tExit = min(ashfoxFragDist, t0 + rChord);
+        if (tExit <= tEnter) continue;
+        float visGate = 1.0 - smoothstep(localR * 0.25, localR, dPerp);
+        float distGate = 1.0 - smoothstep(localR * 1.4, max(localR * 2.9, 24.0), ashfoxFragDist);
+        float behindGate = 1.0 - smoothstep(t0 + localR * 0.65, t0 + localR * 2.1, ashfoxFragDist);
+        float vis = visGate * mix(0.22, 1.0, max(distGate, behindGate));
+        if (vis <= 0.001) continue;
+        float b = sqrt(max(d2, 0.22));
+        float scat = (atan((tExit - t0) / b) + atan((t0 - tEnter) / b)) / b;
+        float ext = exp(-(t0 * ashfoxAirExtSigma + dPerp * ashfoxLocalExt));
+        ashfoxWarmHaze += pointLights[i].color * (scat * vis * ext * ashfoxHazeSigma * 0.095);
       }
-      gl_FragColor.rgb += min(ashfoxHaze * ashfoxHorizonGuard, vec3(0.75));
+      // Keep warm point-light haze separate from cool night skylight and roll off softly in HDR.
+      vec3 ashfoxCoolSub = uAshfoxLampHazeCoolTint * (1.0 - exp(-ashfoxFragDist * ashfoxAirExtSigma)) * 0.04;
+      vec3 ashfoxCapped = ashfoxWarmHaze / (vec3(1.0) + ashfoxWarmHaze / max(ashfoxHdrCap, 0.001));
+      gl_FragColor.rgb += ashfoxCapped + ashfoxCoolSub * (1.0 - clamp(dot(ashfoxCapped, vec3(0.2126, 0.7152, 0.0722)) * 2.0, 0.0, 1.0));
     }
   }
 }
