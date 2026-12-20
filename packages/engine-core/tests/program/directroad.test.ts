@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
 import { ROAD_MARKINGS, ROAD_SURFACES } from '../../../library/sdk/spec/roadSurfaces';
+import {
+  createRoadProfile,
+  indexGradeDecks,
+  stampRoadProfileSegment,
+} from '../../src/compiler/world/roadGrade';
 import { resolveRoadEdgeCell, selectRoadLane } from '../../src/compiler/world/roadProfile';
 import { roadTraits } from '../../src/compiler/world/roadRaster';
 import { collectRoadSlopeBlocks } from '../../src/compiler/world/roadSlabs';
@@ -98,10 +103,10 @@ assert.deepEqual(
 );
 
 const hf = demo.heightfield;
-const tileAt = (wx: number, wz: number) =>
-  hf.roadTiles?.[
-    Math.round((wz + hf.size * 0.5) / hf.cellSize) * hf.gridSize +
-      Math.round((wx + hf.size * 0.5) / hf.cellSize)
+const tileAt = (wx: number, wz: number, f = hf) =>
+  f.roadTiles?.[
+    Math.round((wz + f.size * 0.5) / f.cellSize) * f.gridSize +
+      Math.round((wx + f.size * 0.5) / f.cellSize)
   ]?.tile;
 const vals = Object.values(hf.roadTiles ?? {});
 assert.ok(vals.some((t) => t.tile === 'slate_edge' && t.verge === 'curb'));
@@ -270,3 +275,72 @@ assert.throws(
   () => roadTraits({ item: raw.roads[0]!, theme: undefined }),
   /Unresolved road_profile reference/,
 );
+
+// 7. Bend core ownership & switchback spillover preserve winning segment metadata.
+const bendN = 33 * 33;
+const f32 = (v = 0) => new Float32Array(bendN).fill(v);
+const s0 = [-4, 10, 0] as const;
+const s1 = [0, 10, 0] as const;
+const s2 = [0, 10, -4] as const;
+const swA = [
+  [-4, 10, -3.5],
+  [0, 10, -3.5],
+] as const;
+const swB = [
+  [-4, 14, 4],
+  [0, 14, 4],
+] as const;
+for (const [label, a, b, idA, idB, dflt, sw] of [
+  ['bend 0,1', [s0, s1], [s1, s2], 0, 1, false, false],
+  ['bend 1,0', [s1, s2], [s0, s1], 1, 0, false, false],
+  ['default core', [s0, s1], [s1, s2], 0, 1, true, false],
+  ['switchback', swA, swB, 0, 12, false, true],
+] as const) {
+  const sec = dflt
+    ? {
+        ...amber!.profile!,
+        lanes: amber!.profile!.lanes.map((l) =>
+          l.use === 'drive' ? { ...l, surface: hf.roadBindings.asphalt } : l,
+        ),
+      }
+    : amber!.profile!;
+  const c = {
+    profile: createRoadProfile('modern', 6, 0.5, sec),
+    section: sec,
+    ...(dflt ? { roadBindings: hf.roadBindings } : {}),
+    roadTiles: {} as NonNullable<typeof hf.roadTiles>,
+    curbProfile: { height: 0.22, cells: {} },
+    gradeTerrain: true,
+    surfaceIndex: ROAD_SURFACES.asphalt.id,
+    seaLevel: 0,
+    heights: f32(10),
+    baseHeights: f32(10),
+    roadMask: f32(),
+    roadSurface: new Uint8Array(bendN),
+    roadDist: f32(Infinity),
+    roadSegIdx: new Int32Array(bendN).fill(-1),
+    roadCoreY: f32(),
+    riverMask: f32(),
+    waterLevel: f32(-1e6),
+    lockedPads: new Uint8Array(bendN),
+    blocked: () => false,
+    generation: 1,
+    tags: new Uint32Array(bendN),
+    decksAt: indexGradeDecks([]),
+    gridSize: 33,
+    size: 16,
+    cellSize: 0.5,
+  };
+  const snap = () => [c.roadSegIdx[572], c.roadDist[572], c.roadMask[572], c.roadTiles[572]?.tile];
+  stampRoadProfileSegment(a[0], a[1], idA, c);
+  const prev = snap();
+  stampRoadProfileSegment(b[0], b[1], idB, c);
+  assert.deepEqual(snap(), sw ? prev : [0, 0.5, 1, dflt ? undefined : 'amber_lane'], label);
+}
+const bendHf = compile(
+  mkWorld(
+    'road b { from = (-28, 0); through = [(0, 0), (0, -24)]; to = (24, -24); surface = roads.AmberDrive; }',
+    'bent_road_demo',
+  ),
+).heightfield;
+assert.deepEqual([tileAt(-3, 0, bendHf), tileAt(0, -21, bendHf)], ['amber_lane', 'amber_lane']);
