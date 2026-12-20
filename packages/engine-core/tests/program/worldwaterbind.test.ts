@@ -956,6 +956,11 @@ export async function run() {
       sc.background = bg; prop.position.set(0, 0.5, -1); rear.position.set(-0.8, -0.3, 0); grp.add(c1); sc.add(grp, c2, prop, rear, w);
       const cam = new THREE.PerspectiveCamera(50, 1, 0.1, 100); cam.position.set(0, 1.5, 2); cam.lookAt(0, 0, 0);
       const rt = new THREE.WebGLRenderTarget(64, 64), pool = new ThreeWaterSnapshotPool(), ctrl = new ThreeWaterSnapshotPool(), origRender = renderer.render.bind(renderer);
+      const cubeRt = new THREE.WebGLCubeRenderTarget(8, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, depthBuffer: false });
+      const sentCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), sentSc = new THREE.Scene();
+      const sentMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ vertexShader: 'void main(){gl_Position=vec4(position.xy,0.0,1.0);}', fragmentShader: 'void main(){gl_FragColor=vec4(1.0,0.0,1.0,1.0);}', depthTest: false, depthWrite: false }));
+      sentSc.add(sentMesh);
+      const readCubePx = (face: number, mip: number) => { const px = new Uint8Array(4); renderer.setRenderTarget(cubeRt, face, mip); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return [...px].join(','); };
       const proxies = new Set<THREE.Mesh>(), depthMats: THREE.Material[] = [];
       let dScene: THREE.Scene | null = null, fail = false; const boom = new Error('depth-pass-boom');
       renderer.render = (s, c) => {
@@ -977,12 +982,12 @@ export async function run() {
         for (const ac of [true, false]) {
           sc.background = bg; renderer.autoClear = ac; renderer.setRenderTarget(rt); renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.75;
           fail = true; let caught: unknown; try { pool.capture(renderer, sc, cam, [w]); } catch (e) { caught = e; } fail = false;
-          eq(caught, boom, 'err'); eq(sc.background, bg, 'bg'); eq(renderer.autoClear, ac, 'autoClear'); ok(renderer.autoClearColor && renderer.autoClearDepth, 'acFlags'); eq(renderer.getRenderTarget(), rt, 'rt');
+          eq(caught, boom, 'err'); eq(sc.background, bg, 'bg'); eq(renderer.autoClear, ac, 'autoClear'); ok(renderer.autoClearColor && renderer.autoClearDepth, 'acFlags'); eq(renderer.getRenderTarget(), rt, 'rt'); eq(renderer.getActiveCubeFace(), 0, 'rt face'); eq(renderer.getActiveMipmapLevel(), 0, 'rt mip');
           eq(renderer.shadowMap.autoUpdate, false, 'shAuto'); eq(renderer.shadowMap.needsUpdate, true, 'shNeeds'); eq(renderer.toneMapping, THREE.ACESFilmicToneMapping, 'tm'); eq(renderer.toneMappingExposure, 1.75, 'exp');
           ok(w.visible && prop.visible && grp.visible && rear.visible && c1.visible && c2.visible, 'vis'); eq([c1.geometry.drawRange.start, c1.geometry.drawRange.count, c1.geometry.groups.length, c2.geometry.drawRange.start, c2.geometry.drawRange.count, c2.geometry.groups.length].join(), '0,' + n1 + ',0,0,' + n2 + ',0', 'ranges');
           eq(pool.getStats().captures, capOk, 'not published'); eq(c1.material, m1, 'c1 mat'); eq(c2.material, m2, 'c2 mat'); checkIdle('idle throw');
         }
-        renderer.setRenderTarget(null); pool.capture(renderer, sc, cam, [w]); ctrl.capture(renderer, sc, cam, [w]);
+        renderer.setRenderTarget(null); pool.capture(renderer, sc, cam, [w]); eq(renderer.getRenderTarget(), null, 'null rt'); eq(renderer.getActiveCubeFace(), 0, 'null face'); eq(renderer.getActiveMipmapLevel(), 0, 'null mip'); ctrl.capture(renderer, sc, cam, [w]);
         eq(pool.getStats().allocations, allocs, 'no realloc'); eq(renderer.info.programs?.length ?? 0, progs, 'no recompile');
         const aPx = readPx(pool), bPx = readPx(ctrl); ok(aPx.every((v, i) => v === bPx[i]), 'matches control');
         const progs2 = renderer.info.programs?.length ?? 0;
@@ -1002,10 +1007,22 @@ export async function run() {
           eq(grp.layers.mask, 1, 'parent stays layer 0');
         }
         eq(pool.getStats().allocations, allocs, 'no realloc layers'); eq(renderer.info.programs?.length ?? 0, progs2, 'no recompile layers');
+        for (const [face, mip, shouldFail] of [[3, 1, false], [3, 1, true]] as const) {
+          for (const [f, m] of [[0, 0], [0, mip], [face, 0], [face, mip]] as const) { renderer.setRenderTarget(cubeRt, f, m); renderer.setClearColor(0x000000, 1); renderer.clear(true, false, false); }
+          renderer.setRenderTarget(cubeRt, face, mip);
+          const capsBefore = pool.getStats().captures;
+          fail = shouldFail; let caught: unknown; try { pool.capture(renderer, sc, cam, [w]); } catch (e) { caught = e; } fail = false;
+          eq(caught, shouldFail ? boom : undefined, 'cube err ' + shouldFail); eq(pool.getStats().captures, capsBefore + (shouldFail ? 0 : 1), 'cube caps ' + shouldFail);
+          eq(renderer.getRenderTarget(), cubeRt, 'cube rt ' + shouldFail); eq(renderer.getActiveCubeFace(), face, 'cube face ' + shouldFail); eq(renderer.getActiveMipmapLevel(), mip, 'cube mip ' + shouldFail);
+          renderer.render(sentSc, sentCam);
+          eq(readCubePx(face, mip), '255,0,255,255', 'cube target hit ' + shouldFail); eq(readCubePx(0, mip), '0,0,0,255', 'cube face0 mip ' + shouldFail);
+          eq(readCubePx(0, 0), '0,0,0,255', 'cube face0 mip0 ' + shouldFail); eq(readCubePx(face, 0), '0,0,0,255', 'cube target mip0 ' + shouldFail);
+        }
+        eq(pool.getStats().allocations, allocs, 'no realloc cube'); renderer.setRenderTarget(null);
         sc.remove(c2); pool.capture(renderer, sc, cam, [w]); checkIdle('idle shrink'); grp.remove(c1); pool.capture(renderer, sc, cam, [w]); checkIdle('idle unload');
         let disp = 0; c1.geometry.addEventListener('dispose', () => { disp += 1; }); (c1.material as THREE.Material).addEventListener('dispose', () => { disp += 1; }); pool.dispose(); checkIdle('idle dispose'); eq(disp, 0, 'caller kept'); eq(gl.getError(), gl.NO_ERROR, 'near split gl');
       } finally {
-        renderer.render = origRender; renderer.setRenderTarget(null); pool.dispose(); ctrl.dispose(); rt.dispose(); ormh.dispose();
+        renderer.render = origRender; renderer.setRenderTarget(null); pool.dispose(); ctrl.dispose(); rt.dispose(); cubeRt.dispose(); sentMesh.geometry.dispose(); (sentMesh.material as THREE.Material).dispose(); ormh.dispose();
         for (const o of [c1, c2, prop, rear, w]) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
       }
     }
