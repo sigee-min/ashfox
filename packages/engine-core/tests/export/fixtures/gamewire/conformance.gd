@@ -481,6 +481,20 @@ static func _run_voxel_gi(runtime: AshfoxRuntime, data: Dictionary, check: Calla
 	check.call(w.voxel_gi() == ext and w.gi_active_brick_count() == 8, "GI late attach")
 	w.dispose(); w.dispose()
 	check.call(w.voxel_gi() == null and w.gi_active_brick_count() == 0 and ext.active_brick_count() == 8, "GI dispose keeps borrowed")
+	# #3126: zero-publication producer attach/replace immediately updates and clears shader bindings.
+	var gi_sh := Shader.new()
+	gi_sh.code = "shader_type spatial; uniform sampler2D uAshfoxGiPacked : hint_default_black, filter_nearest, repeat_disable; uniform vec2 uAshfoxGiAtlasSize = vec2(800.0, 80.0); uniform float uAshfoxGiReady = 0.0; uniform vec4 uAshfoxGiGrid = vec4(8.0, 1.0, 1.0, 8.0); uniform vec4 uAshfoxGiOrigin = vec4(0.0, 0.0, 0.0, 0.0); uniform mat4 uAshfoxGiInvWorld; uniform vec4 uAshfoxGiBrickKeys[64]; void fragment() { ALBEDO = vec3(uAshfoxGiReady); }"
+	var gi_sm := ShaderMaterial.new(); gi_sm.shader = gi_sh
+	var gi_w := runtime.load_world_from_dict(no_gi_doc, "", "high"); gi_w._terrain_material = gi_sm
+	gi_w.register_voxel_gi(ext)
+	var orig_on = gi_sm.get_shader_parameter("uAshfoxGiOrigin")
+	var k_on = gi_sm.get_shader_parameter("uAshfoxGiBrickKeys")
+	check.call(gi_w._gi_ready == 1.0 and gi_sm.get_shader_parameter("uAshfoxGiReady") == 1.0 and gi_sm.get_shader_parameter("uAshfoxGiPacked") == ext.get_packed_texture() and orig_on != null and orig_on.w == 8.0 and k_on != null and k_on.size() == AshfoxVoxelGi.MAX_BRICKS and k_on[0].w >= 0.0 and k_on[8].w == -1.0, "GI empty replay attach")
+	var empty_gi := AshfoxVoxelGi.new("high"); gi_w.register_voxel_gi(empty_gi)
+	var orig_off = gi_sm.get_shader_parameter("uAshfoxGiOrigin")
+	var k_off = gi_sm.get_shader_parameter("uAshfoxGiBrickKeys")
+	check.call(gi_w.voxel_gi() == empty_gi and gi_w._gi_ready == 0.0 and gi_sm.get_shader_parameter("uAshfoxGiReady") == 0.0 and gi_sm.get_shader_parameter("uAshfoxGiPacked") == null and orig_off != null and orig_off.w == 0.0 and k_off != null and k_off[0].w == -1.0 and ext.active_brick_count() == 8, "GI empty replay replace")
+	gi_w.dispose(); empty_gi.dispose()
 	ext.dispose()
 	# #3125: three-axis border exchange (halos get opposite core, cores blend) and eviction (Y=-1..0 included).
 	var ch_names := ["sh_r", "sh_g", "sh_b"]

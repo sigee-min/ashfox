@@ -296,12 +296,16 @@ class AshfoxWorldHandle:
 			if int(a["cx"]) != int(b["cx"]): return int(a["cx"]) < int(b["cx"])
 			return int(a["cz"]) < int(b["cz"])
 		)
+		var published := false
 		for item: Dictionary in items:
 			var cx: int = int(item["cx"])
 			var cz: int = int(item["cz"])
 			var res := AshfoxVoxelGi.decode_payload_checked(item["gi"] as PackedByteArray, cx, cz)
 			if bool(res["ok"]):
 				_publish_chunk_gi_bricks(cx, cz, res["bricks"] as Array)
+				published = true
+		if not published:
+			_sync_gi_uniforms()
 
 	func _validate_and_decode_chunk_gi(cx: int, cz: int, meta: Dictionary, gi_bin: PackedByteArray) -> Dictionary:
 		var meta_err := AshfoxVoxelGi.validate_chunk_meta(meta, cx, cz)
