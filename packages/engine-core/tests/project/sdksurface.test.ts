@@ -189,6 +189,7 @@ float testSample(float u, float v, bool blend) {
         readonly luma: number;
         readonly glErr: number;
         readonly k?: number[];
+        readonly m?: number[];
       }[],
       { readonly layers: readonly unknown[] }
     >(
@@ -200,7 +201,7 @@ float testSample(float u, float v, bool blend) {
         renderer.setSize(16, 16, false);
         renderer.debug.onShaderError = (gl, _p, vs, fs) => { throw new Error('Shader error: ' + gl.getShaderInfoLog(vs) + ' ' + gl.getShaderInfoLog(fs)); };
         const gl = renderer.getContext();
-        const out: { tier: string; luma: number; glErr: number; k?: number[] }[] = [];
+        const out: { tier: string; luma: number; glErr: number; k?: number[]; m?: number[] }[] = [];
         try {
           for (const tier of ['ultra', 'high', 'balanced', 'mobile'] as const) {
             const scene = new THREE.Scene(), root = new THREE.Group();
@@ -231,6 +232,20 @@ float testSample(float u, float v, bool blend) {
           m2.userData.ashfoxTerrainArray = { cols: 2, rows: 1, tilePx: 1, layerCount: 2, atlasVersion: 2, hasBasinPotential: true, pomDepthM: [0.03, 0.03], layers: payload.layers };
           r2.add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), m2)); bindWorldRootPom(r2, r2, { quality: 'high' });
           out[0]!.k = Array.from(((r2.userData.__ashfoxArrCache as Map<string, THREE.DataArrayTexture>).get('terrain_normal|2|2|1|0')!.image as { data: Uint8Array }).data);
+          const ms = new THREE.Scene(), mc = new THREE.OrthographicCamera(-2, 2, 2, -2, 0.1, 10);
+          mc.position.set(0, -1, 1); mc.lookAt(0, 0, 0);
+          const ml = new THREE.DirectionalLight(0xffffff, 0.15); ml.position.set(0, 1, 1); ms.add(ml);
+          const mkOrm = (swap: boolean) => { const t = new THREE.DataTexture(new Uint8Array(swap ? [255,102,255,255, 255,102,0,255] : [255,102,0,255, 255,102,255,255]), 2, 1); t.needsUpdate = true; return t; };
+          const mm = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 1, roughnessMap: mkOrm(false), metalnessMap: mkOrm(false) });
+          const plane = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), mm); ms.add(plane);
+          const sample = (swap: boolean, lx: number, ly: number, lz: number) => {
+            mm.metalnessMap?.dispose(); mm.metalnessMap = mkOrm(swap); mm.needsUpdate = true;
+            ml.position.set(lx, ly, lz); renderer.render(ms, mc);
+            const buf = new Uint8Array(16 * 16 * 4); gl.readPixels(0, 0, 16, 16, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+            const px = (i: number) => (buf[i]! + buf[i + 1]! + buf[i + 2]!) / 3;
+            return [px((8 * 16 + 4) * 4), px((8 * 16 + 11) * 4)];
+          };
+          out[0]!.m = [...sample(false, 0, 1, 1), ...sample(true, 0, 1, 1), ...sample(false, 1, 0, 0.2)];
           return out;
         } finally { renderer.dispose(); renderer.forceContextLoss(); }
       }
@@ -238,6 +253,11 @@ float testSample(float u, float v, bool blend) {
       { layers: [testLayers[testLayer('cobble_road')]!, testLayers[testLayer('bridge_timber')]!] },
     );
     assert.deepEqual(pixels[0]!.k, [128, 200, 255, 0, 90, 175, 240, 1]);
+    const [dPeak, mPeak, mSwap, dSwap, dOff, mOff] = pixels[0]!.m!;
+    assert.ok(
+      mPeak! > dPeak! + 20 && mSwap! > dSwap! + 20 && mPeak! - mOff! > dPeak! - dOff! + 20,
+      `metal highlight mismatch: ${pixels[0]!.m}`,
+    );
     for (const row of pixels) {
       assert.equal(row.glErr, 0, `${row.tier} WebGL2 error`);
       assert.ok(row.luma > 5 && row.luma <= 255);

@@ -34,6 +34,7 @@ interface AtlasSource {
   readonly surface: TileSurface;
   readonly heightScale: number;
   readonly metallicByte: number;
+  readonly metallicBytes?: Uint8Array;
   readonly normals: Float32Array;
 }
 
@@ -59,7 +60,8 @@ const writeSlot = (
       ? undefined
       : Math.round(Math.max(0.04, Math.min(1, props.roughness)) * 255);
   const metallicByte =
-    props.metallic === undefined ? source.metallicByte : Math.round(props.metallic * 255);
+    props.metallic === undefined ? source.metallicByte : Math.round(clamp01(props.metallic) * 255);
+  const metallicBytes = props.metallic === undefined ? source.metallicBytes : undefined;
   for (let sy = 0; sy < spec.slotPx; sy += 1) {
     const rowSrc = wrapIndex(Math.floor(((sy - spec.gutterPx) * n) / spec.tilePx), n) * n;
     let dst = ((ty + sy) * spec.width + tx) * 4;
@@ -73,7 +75,7 @@ const writeSlot = (
       baseRgba[dst + 3] = rgba[src4 + 3]!;
       mrRgba[dst] = Math.round(clamp01(ao[p]!) * 255);
       mrRgba[dst + 1] = roughByte ?? Math.round(Math.max(0.04, Math.min(1, roughness[p]!)) * 255);
-      mrRgba[dst + 2] = metallicByte;
+      mrRgba[dst + 2] = metallicBytes ? metallicBytes[p]! : metallicByte;
       mrRgba[dst + 3] = Math.round(clamp01(height[p]! * heightScale) * 255);
       normRgba[dst] = packUnit(normals[p3]!);
       normRgba[dst + 1] = packUnit(normals[p3 + 1]!);
@@ -116,11 +118,11 @@ const packAtlasWithGutter = (
         ? resolvePbrMapPack(pbrMaps.bytes, tilePx, desc.reliefDepthM, desc.legacyHeightScale)
         : bakePbrSurfaceTile(recipe.value as Texture, tilePx, blocks, bakeScale);
       surfaces.set(tile, surface);
-      const metallicVal = pbrMaps ? surface.metallic : recipe.value.metallic;
       source = {
         surface,
         heightScale: 1 / desc.reliefDepthM,
-        metallicByte: Math.round(clamp01(metallicVal) * 255),
+        metallicByte: Math.round(clamp01(recipe.value.metallic) * 255),
+        metallicBytes: surface.metallicMap,
         normals: tileSurfaceNormals(tile, surfaces, normalStrength),
       };
       sources.set(tile, source);

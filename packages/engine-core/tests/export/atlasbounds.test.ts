@@ -714,4 +714,61 @@ registerTest(
   }
   assert.ok(e512 > eUp * 1.01, `expected native 512px detail > upscaled 256px: ${e512} vs ${eUp}`);
   assert.deepEqual(bakePbrSurfaceTile(cobbleRec, 512).height, b512.height, '512px deterministic');
+  // #3226: per-texel metallic masks across equal-mean swap, gutters, resampling, overrides, compact procedural tiles.
+  const sA = mkPng(16, 16, (x) => [200, 120, x < 8 ? 0 : 255, 255]);
+  const sB = mkPng(16, 16, (x) => [200, 120, x < 8 ? 255 : 0, 255]);
+  const mkS = (id: string, orm: Uint8Array, metallic?: number) => ({
+    ...pbrRec,
+    id,
+    value: { ...pbrRec.value, metallic },
+    pbrMaps: {
+      ...pbrRec.pbrMaps,
+      bytes: { ...maps, orm },
+      digests: { ...pbrRec.pbrMaps.digests, orm: id },
+    },
+  });
+  const mAt = packGutteredSurfaceAtlas(
+    [mkS('sa', sA), mkS('sb', sB), mkS('s0', sA, 0), mkS('sH', sA, 0.5)],
+    { world: { terrainTilePx: 16 } },
+    4,
+  );
+  const [mMr, mN, mB] = [mAt.metallicRoughnessPng, mAt.normalPng, mAt.baseColorPng].map((p) =>
+    decodePngBytesRgba(p.bytes)!,
+  );
+  const ms = terrainAtlasSpec(16, 4, 4);
+  const sp = (slot: number, sx: number) =>
+    ((Math.floor(slot / ms.cols) * ms.slotPx + 10) * mMr!.width +
+      (slot % ms.cols) * ms.slotPx +
+      sx) *
+    4;
+  for (const [slot, sx, want] of [
+    [0, 7, 0],
+    [0, 15, 255],
+    [0, 0, 255],
+    [0, 23, 0],
+    [1, 7, 255],
+    [1, 15, 0],
+    [2, 15, 0],
+    [3, 7, 128],
+  ] as const) {
+    assert.equal(mMr!.rgba[sp(slot, sx) + 2], want, `slot ${slot} sx=${sx}`);
+  }
+  const [p0, p1] = [sp(0, 7), sp(1, 7)];
+  assert.deepEqual(
+    [mMr!.rgba[p0], mMr!.rgba[p0 + 1], mMr!.rgba[p0 + 3]],
+    [mMr!.rgba[p1], mMr!.rgba[p1 + 1], mMr!.rgba[p1 + 3]],
+  );
+  assert.deepEqual(mB!.rgba.subarray(p0, p0 + 4), mB!.rgba.subarray(p1, p1 + 4));
+  assert.deepEqual(mN!.rgba.subarray(p0, p0 + 4), mN!.rgba.subarray(p1, p1 + 4));
+  const rs = decodePngBytesRgba(
+    packSurfaceAtlas([mkS('rs', sA)], { world: { terrainTilePx: 32 } }).metallicRoughnessPng.bytes,
+  )!;
+  assert.deepEqual(
+    [rs.rgba[(16 * rs.width + 8) * 4 + 2], rs.rgba[(16 * rs.width + 24) * 4 + 2]],
+    [0, 255],
+  );
+  assert.ok(
+    rs.rgba[(16 * rs.width + 15) * 4 + 2]! > 0 && rs.rgba[(16 * rs.width + 15) * 4 + 2]! < 255,
+  );
+  assert.equal(b256.metallicMap, undefined);
 }

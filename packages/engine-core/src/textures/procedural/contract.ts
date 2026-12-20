@@ -25,6 +25,8 @@ export interface ProceduralSurface {
   /** Static concavity-derived puddle basin potential in [0, 1]; 0 on flat surfaces and ridges. */
   readonly basinPotential: Float32Array;
   readonly roughness: Float32Array;
+  /** Optional per-texel metallic byte mask in [0, 255]; omitted for scalar procedural materials. */
+  readonly metallicMap?: Uint8Array;
   /** Optional analytic tangent-space unit normals `[nx, ny, nz]` per texel. */
   readonly normals?: Float32Array;
   readonly metallic: number;
