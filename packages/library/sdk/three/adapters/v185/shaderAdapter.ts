@@ -155,6 +155,7 @@ function buildPomTuningHeader(
   return defineBlock([
     ['ASHFOX_POM_STEPS', String(quality.pomSteps)],
     ['ASHFOX_POM_SHADOW_STEPS', String(quality.pomShadowSteps)],
+    ['ASHFOX_POM_DEPTH_WRITE', quality.pomSteps > 0 ? '1' : '0'],
     ['ASHFOX_POM_MID_TIER_MAX_M', fmtFloat(water.pomMidTierMaxM)],
     ['ASHFOX_SURFACE_LAYER_CAPACITY', String(MAX_ASHFOX_SURFACE_LAYERS)],
     ['ASHFOX_SURFACE_CLASS_COUNT', String(ASHFOX_SURFACE_CLASS_COUNT)],
@@ -266,6 +267,13 @@ export function patchThreeTerrainArrayShaderSource(
   const vertPars = edges + POM_SECTIONS.arr_vert_pars!;
   const header = edges + buildPomTuningHeader(waterTuning, quality);
   const fragPars = `${SHARED_NOISE}\n${AERIAL_SECTIONS.surface_pars!}\n${atlas}\n${POM_SECTIONS.arr_frag_pars!}\n${ATLAS_SECTIONS.pom_shared!}\n${POM_SECTIONS.terrain_surface!}\n${worldEdgesGlsl}`;
+  const fragSetup =
+    quality.pomSteps > 0
+      ? POM_SECTIONS.arr_frag_setup!
+      : POM_SECTIONS.arr_frag_setup!.replace(
+          /\/\/ @ashfox:frag-depth-start[\s\S]*?\/\/ @ashfox:frag-depth-end\n?/u,
+          '',
+        );
   return {
     vertexShader: vertexShader
       .replace('#include <common>', `#include <common>\n${vertPars}`)
@@ -276,7 +284,7 @@ export function patchThreeTerrainArrayShaderSource(
         (include) => include + '\n' + fragPars,
       )
       .replace('#include <common>', (include) => include + '\n' + header)
-      .replace('#include <logdepthbuf_fragment>', POM_SECTIONS.arr_frag_setup!)
+      .replace('#include <logdepthbuf_fragment>', fragSetup)
       .replace('#include <map_fragment>', POM_SECTIONS.arr_map_frag!)
       .replace('#include <roughnessmap_fragment>', POM_SECTIONS.arr_rough_frag!)
       .replace('#include <metalnessmap_fragment>', POM_SECTIONS.arr_metal_frag!)

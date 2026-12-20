@@ -246,6 +246,12 @@ export function updateAtlasQuality(world: THREE.Object3D, quality: LookQualityTi
   });
 }
 
+const sharedPomProjScale = { value: 0 };
+
+export function setSharedPomProjScale(projScalePx: number): void {
+  sharedPomProjScale.value = projScalePx;
+}
+
 export function pomUniforms(settings: {
   waterTuning: WaterTuningSpec;
   sunElevation: { value: number };
@@ -268,6 +274,7 @@ export function pomUniforms(settings: {
         return waterTuning.pomFadeEndM;
       },
     },
+    uAshfoxPomProjScale: sharedPomProjScale,
   };
 }
 

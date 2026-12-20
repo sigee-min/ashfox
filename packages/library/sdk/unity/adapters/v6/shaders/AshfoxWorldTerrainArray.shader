@@ -36,6 +36,7 @@ Shader "Ashfox/WorldTerrainArray"
             CBUFFER_END
 
             float _AshfoxPomEnable;
+            float _AshfoxPomProjScalePx;
             float _AshfoxCameraSubterranean;
             float _AshfoxSubOpeningCount;
             float4 _AshfoxSubOpenings[32];
@@ -420,6 +421,67 @@ Shader "Ashfox/WorldTerrainArray"
               float threshold = 1.0 - drive;
               return up * w * smoothstep(threshold - 0.12, threshold + 0.12, pot);
             }
+
+            // Phase 2 depth-writing POM step tiers: maps base tier steps (0/6/8/16) to 0/12/20/32.
+            float ashfoxPomEffectiveSteps(float baseSteps) {
+              if (baseSteps <= 0.0) return 0.0;
+              if (baseSteps <= 6.0) return 12.0;
+              if (baseSteps <= 8.0) return 20.0;
+              return 32.0;
+            }
+
+            // Bounded view-ray displacement in metres for depth-writing POM (safe at grazing angles).
+            float ashfoxPomDepthOffsetM(float hitNorm, float depthM, float nDotV) {
+              float h = clamp(hitNorm, 0.0, 1.0);
+              float d = max(depthM, 0.0);
+              if (h <= 0.0 || d <= 0.0) return 0.0;
+              float raw = h * d / max(nDotV, 0.15);
+              return min(raw, min(d * 4.0, 0.25));
+            }
+
+            // Exact projected fragment depth: reversedDepth 0 = GL [-1,1]->[0,1], 1 = reversed-Z [1..0], 2 = [0..1].
+            float ashfoxPomProjectedDepth(float viewZ, float deltaRayM, float p22, float p32, int reversedDepth, int isOrtho) {
+              float zNew = max(viewZ, 0.001) + max(deltaRayM, 0.0);
+              float clipZ = p22 * (-zNew) + p32;
+              float clipW = isOrtho != 0 ? 1.0 : zNew;
+              float ndcZ = clipZ / clipW;
+              return clamp(reversedDepth == 0 ? ndcZ * 0.5 + 0.5 : ndcZ, 0.0, 1.0);
+            }
+
+            // Tangent-space normal slope derived from refined physical height finite differences.
+            float2 ashfoxPomHeightGradient(float hL, float hR, float hD, float hU, float texelSizeM, float depthM, float fade) {
+              float scale = max(depthM, 0.0) * clamp(fade, 0.0, 1.0) / max(2.0 * max(texelSizeM, 0.001), 0.002);
+              return clamp(float2((hL - hR) * scale, (hD - hU) * scale), float2(-1.5, -1.5), float2(1.5, 1.5));
+            }
+
+            // Bounded world-unit micro-bevel tilt strictly on exposed (convex) block edges; shared/concave stay 0.
+            float2 ashfoxPomExposedBevel(float4 edgeDist, uint4 edgeKinds, uint convexKind, float widthM, float maxTilt) {
+              float w = max(widthM, 0.001);
+              float cap = max(maxTilt, 0.0);
+              float b0 = edgeKinds.x == convexKind ? (1.0 - smoothstep(0.0, w, max(edgeDist.x, 0.0))) : 0.0;
+              float b1 = edgeKinds.y == convexKind ? (1.0 - smoothstep(0.0, w, max(edgeDist.y, 0.0))) : 0.0;
+              float b2 = edgeKinds.z == convexKind ? (1.0 - smoothstep(0.0, w, max(edgeDist.z, 0.0))) : 0.0;
+              float b3 = edgeKinds.w == convexKind ? (1.0 - smoothstep(0.0, w, max(edgeDist.w, 0.0))) : 0.0;
+              return clamp(float2((b1 - b0) * cap, (b3 - b2) * cap), float2(-cap, -cap), float2(cap, cap));
+            }
+
+            // Distance-weighted contact self-shadow for recessed ledges near the refined POM hit.
+            float ashfoxPomContactShadow(float obstruction, float hitDepth, float nDotL, float minT, float fade) {
+              if (nDotL <= 0.0 || fade <= 0.0) return 1.0;
+              float occ = clamp(obstruction, 0.0, 1.0);
+              float nearW = 1.0 - smoothstep(0.01, 0.12, max(minT, 0.0));
+              float relief = smoothstep(0.02, 0.28, clamp(hitDepth, 0.0, 1.0));
+              float weight = occ * relief * (0.45 + 0.55 * nearW) * 0.82;
+              return lerp(1.0, clamp(1.0 - weight, 0.14, 1.0), clamp(fade, 0.0, 1.0));
+            }
+
+            // Continuous displacement fade across on-screen relief [0.5, 1.5] px so near and far variants meet with no seam.
+            float ashfoxPomDispFade(float distM, float reliefDepthM, float projScalePx, int isOrtho) {
+              if (projScalePx <= 0.0) return 1.0;
+              float denom = isOrtho != 0 ? 1.0 : max(distM, 0.001);
+              float dispPx = max(reliefDepthM, 0.0) * projScalePx / denom;
+              return smoothstep(0.5, 1.5, dispPx);
+            }
             // @ashfox:generated-end terrainPom
 
             // @ashfox:generated-start aerial
@@ -560,6 +622,7 @@ Shader "Ashfox/WorldTerrainArray"
             #pragma multi_compile_fragment _ _SCREEN_SPACE_OCCLUSION
             #pragma multi_compile _ _ADDITIONAL_LIGHTS
             #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
+            #pragma multi_compile_fragment _ ASHFOX_POM_MID ASHFOX_POM_DEPTH_WRITE
             #pragma vertex vert
             #pragma fragment frag
             #pragma target 4.5
@@ -577,10 +640,19 @@ Shader "Ashfox/WorldTerrainArray"
             #pragma vertex vert
             #pragma fragment Receiver
             #pragma multi_compile_instancing
+            #pragma multi_compile_fragment _ ASHFOX_POM_MID ASHFOX_POM_DEPTH_WRITE
+            #if defined(ASHFOX_POM_DEPTH_WRITE)
+            float4 Receiver(v2f i, out float outDepth : SV_Depth) : SV_Target
+            {
+                return shade(i, true, outDepth);
+            }
+            #else
             float4 Receiver(v2f i) : SV_Target
             {
-                return shade(i, true);
+                float unusedDepth;
+                return shade(i, true, unusedDepth);
             }
+            #endif
             ENDHLSL
         }
         Pass

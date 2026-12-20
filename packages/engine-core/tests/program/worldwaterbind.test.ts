@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { WORLD_WATER_TUNING } from '../../../../packages/library/sdk/spec/water';
+import * as ds from '../../../../packages/library/sdk/spec/depthSurface';
 import {
   readWorldManifest,
   type ResolvedWater,
@@ -620,8 +621,20 @@ registerTest(
       `vec4(ashfoxWaterRefractOffset(vec3(0.5, 0.2, 0.8), 1.0, ${gf(clearSea.refractionStrength)}, 24.0), ashfoxWaterRefractOffset(vec3(0.5, 0.2, 0.8), 1.0, ${gf(zeroSea.refractionStrength)}, 24.0))`,
       `vec4(ashfoxWaterMotion(vec2(2.0, 1.0), vec2(1.0, 0.0), 128.5, vec2(0.0), vec3(${gf(clearSea.waveScale)}, 0.5, 1.0), 1.2, vec3(1.0, 0.0, 0.0)), ashfoxWaterMotion(vec2(2.0, 1.0), vec2(1.0, 0.0), 128.5, vec2(0.0), vec3(${gf(zeroSea.waveScale)}, 0.5, 1.0), 1.2, vec3(1.0, 0.0, 0.0)).y)`,
     ];
-    const [rows] = await runWebgl2Probes([
+    const dsProbes = [
+      'vec4(ashfoxPomEffectiveSteps(0.0),ashfoxPomEffectiveSteps(6.0),ashfoxPomEffectiveSteps(8.0),ashfoxPomEffectiveSteps(16.0))',
+      'vec4(ashfoxPomDepthOffsetM(0.5,0.04,0.5),ashfoxPomDepthOffsetM(0.5,0.04,0.05),ashfoxPomProjectedDepth(4.0,0.04,-1.002002,-0.2002002,0,0),ashfoxPomProjectedDepth(4.0,0.04,0.001001,0.1001001,1,0))',
+      'vec4(ashfoxPomHeightGradient(0.8,0.2,0.6,0.4,0.004,0.04,1.0),ashfoxPomExposedBevel(vec4(0.0,0.5,0.5,0.5),uvec4(1u,0u,2u,3u),1u,0.035,0.65))',
+      'vec4(ashfoxPomExposedBevel(vec4(0.0),uvec4(0u,2u,3u,4u),1u,0.035,0.65),ashfoxPomContactShadow(0.9,0.5,0.4,0.02,1.0),ashfoxPomContactShadow(0.9,0.5,-0.1,0.02,1.0))',
+    ];
+    const [rows, dsR] = await runWebgl2Probes([
       { label: 'water-bind', glsl, main: probeSwitch(probes), count: probes.length },
+      {
+        label: 'depth',
+        glsl: emitGlslCore('noise', 'surface', 'terrainPom'),
+        main: probeSwitch(dsProbes),
+        count: 4,
+      },
     ]);
     assert.ok(Math.abs(rows![0]![2] - rows![1]![2]) > 0.5);
     assert.equal(rows![2]![0], 0);
@@ -631,11 +644,86 @@ registerTest(
     assert.ok(rows![3]![3] > 0 && rows![4]![3] === 0, 'foamStrength 0 disables foam');
     assert.ok(Math.abs(rows![5]![0]) > 0 && rows![5]![2] === 0, 'refraction 0 disables offset');
     assert.ok(Math.abs(rows![6]![1]) > 0 && rows![6]![3] === 0, 'waveHeight 0 flattens wave');
+    const dsIn: ds.DepthSurfaceFrameInput = {
+      version: 1,
+      tier: 'high',
+      width: 1920,
+      height: 1080,
+      nearM: 0.1,
+      farM: 100,
+      depthConvention: 'ndc-gl',
+      pomDepthM: 0.04,
+    };
+    const tv = (['balanced', 'high', 'ultra'] as const).map(
+      (t) => ds.DEPTH_SURFACE_TIERS[t].pomSteps,
+    );
+    assert.deepEqual(
+      [
+        ds.validateDepthSurfaceInput(dsIn).ok,
+        ds.validateDepthSurfaceInput({ ...dsIn, pomDepthM: 0.08 }).ok,
+        ds.validateDepthSurfaceInput({ ...dsIn, farM: 0.05 }).ok,
+        ...tv,
+        ...[0, 6, 8, 16].map(ds.resolvePomEffectiveSteps),
+        ...dsR![0]!,
+        dsR![3]![0],
+        dsR![3]![1],
+        dsR![3]![3],
+      ],
+      [true, false, false, 12, 20, 32, 0, 12, 20, 32, 0, 12, 20, 32, 0, 0, 1],
+    );
+    assert.deepEqual(
+      [
+        ds.shouldUseDepthWritePom(4, 0.04, 1080, 1.732),
+        ds.shouldUseDepthWritePom(10, 0.04, 1080, 1.732),
+        ds.shouldUseDepthWritePom(4, 0.002, 1080, 1.732),
+        ds.evalPomDispFade(4, 0.002, 935),
+        ds.selectPomDepthVariant(3, 0.03, 1080, 1.732),
+        ds.selectPomDepthVariant(9.2, 0.02, 1080, 1.732),
+        ds.selectPomDepthVariant(10, 0.05, 1080, 1.732),
+      ],
+      [true, false, false, 0, 'near', 'mid', 'far'],
+    );
+    for (const [a, b, tol] of [
+      [dsR![1]![0]!, ds.evalPomDepthOffsetM(0.5, 0.04, 0.5), 1e-5],
+      [dsR![1]![1]!, ds.evalPomDepthOffsetM(0.5, 0.04, 0.05), 1e-5],
+      [dsR![1]![2]!, ds.evalPomProjectedDepth(4, 0.04, -1.002002, -0.2002002, 0, false), 1e-5],
+      [dsR![1]![3]!, ds.evalPomProjectedDepth(4, 0.04, 0.001001, 0.1001001, 1, false), 1e-5],
+      [dsR![2]![0]!, ds.evalPomHeightGradient(0.8, 0.2, 0.6, 0.4, 0.004, 0.04, 1)[0]!, 1e-4],
+      [dsR![2]![2]!, ds.evalPomExposedBevel([0, 0.5, 0.5, 0.5], [1, 0, 2, 3], 1)[0]!, 1e-5],
+      [dsR![3]![2]!, ds.evalPomContactShadow(0.9, 0.5, 0.4, 0.02, 1), 1e-5],
+    ] as const) {
+      assert.ok(Math.abs(a - b) < tol);
+    }
+    const wIn: ds.WaterRefractInput = {
+      screenUv: [0.5, 0.5],
+      refractOffsetUv: [0.02, 0],
+      waterViewZ: 5,
+      centerSceneDepthM: 6,
+      refrSceneDepthM: 6.5,
+      extinctionRgb: [0.45, 0.12, 0.045],
+      waterWorldY: 0,
+      centerBedWorldY: -0.35,
+      refrBedWorldY: -0.35,
+      viewPathCenterM: 0.35,
+      viewPathRefrM: 0.35,
+      sunDirY: 0.8,
+      isValidRefrSample: true,
+    };
+    const sh = ds.evalWaterRefraction(wIn);
+    const dp = ds.evalWaterRefraction({ ...wIn, viewPathCenterM: 2.5, viewPathRefrM: 2.5 });
+    const fg = ds.evalWaterRefraction({ ...wIn, refrSceneDepthM: 4.2 });
+    const off = ds.evalWaterRefraction({ ...wIn, screenUv: [0.99, 0.5] });
+    assert.ok(sh.usedRefractedUv && dp.transmittanceRgb[0] < sh.transmittanceRgb[0]);
+    assert.deepEqual([fg.rejectReason, off.rejectReason], ['foreground-crossing', 'offscreen']);
 
     // 4. Streamed world without horizon water: unload/reload/partial/custom/dispose in real WebGL2.
     await runBrowserModule(`
 import * as THREE from 'three';
-import './packages/library/sdk/three/adapters/v185';
+import {
+  applyWaterSsrHandoff,
+  createAshfoxWaterMaterial,
+} from './packages/library/sdk/three/adapters/v185';
+import { ThreeWaterSnapshotPool } from './packages/library/sdk/three/core/depthSurface';
 import {
   bindChunkWaterMeshes,
   createWaterSurfaceRegistry,
@@ -832,6 +920,22 @@ export async function run() {
       eq(sceneA.fog, fogA, 'cross-scene: A fog after dispose');
       eq(sceneB.fog, fogB, 'cross-scene: B fog after dispose');
       geo.dispose();
+    }
+
+    // 5. Look P2-C ThreeWaterSnapshotPool capture/no-realloc/bind/SSR handoff/dispose.
+    {
+      const sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
+      cam.position.set(0, 2, 4); cam.lookAt(0, 0, 0);
+      const bed = new THREE.Mesh(new THREE.PlaneGeometry(8, 8).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xaa8844 })); bed.position.y = -1;
+      const wg = new THREE.PlaneGeometry(8, 8).rotateX(-Math.PI / 2), w = new THREE.Mesh(wg);
+      const m = createAshfoxWaterMaterial(new Set([w]), undefined, { quality: 'high' }); w.material = m; sc.add(bed, w);
+      const pool = new ThreeWaterSnapshotPool(); pool.capture(renderer, sc, cam, [w]); eq(w.visible, true, 'ds visible');
+      const a1 = pool.getStats().allocations; pool.capture(renderer, sc, cam, [w]); eq(pool.getStats().allocations, a1, 'ds no realloc');
+      pool.bindMaterials([m], cam, { texture: null, weight: 1 }); eq(m.uniforms.uHasSceneDepth!.value, 1, 'ds depth');
+      applyWaterSsrHandoff(m.uniforms, pool.getTexture(), 0.75); eq(m.uniforms.uHasExternalSsr!.value, 1, 'ds ssr');
+      applyWaterSsrHandoff(m.uniforms, null); eq(m.uniforms.uHasExternalSsr!.value, 0, 'ds ssr off');
+      renderer.render(sc, cam); eq(gl.getError(), gl.NO_ERROR, 'ds gl');
+      pool.unbindMaterials([m]); pool.dispose(); m.dispose(); wg.dispose(); bed.geometry.dispose(); (bed.material as THREE.Material).dispose();
     }
   } finally {
     renderer.dispose();

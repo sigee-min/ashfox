@@ -339,6 +339,67 @@ float ashfoxPooledPuddleCoverage(float basinPotential, float affinity, float por
   float threshold = 1.0 - drive;
   return up * w * smoothstep(threshold - 0.12, threshold + 0.12, pot);
 }
+
+// Phase 2 depth-writing POM step tiers: maps base tier steps (0/6/8/16) to 0/12/20/32.
+float ashfoxPomEffectiveSteps(float baseSteps) {
+  if (baseSteps <= 0.0) return 0.0;
+  if (baseSteps <= 6.0) return 12.0;
+  if (baseSteps <= 8.0) return 20.0;
+  return 32.0;
+}
+
+// Bounded view-ray displacement in metres for depth-writing POM (safe at grazing angles).
+float ashfoxPomDepthOffsetM(float hitNorm, float depthM, float nDotV) {
+  float h = clamp(hitNorm, 0.0, 1.0);
+  float d = max(depthM, 0.0);
+  if (h <= 0.0 || d <= 0.0) return 0.0;
+  float raw = h * d / max(nDotV, 0.15);
+  return min(raw, min(d * 4.0, 0.25));
+}
+
+// Exact projected fragment depth: reversedDepth 0 = GL [-1,1]->[0,1], 1 = reversed-Z [1..0], 2 = [0..1].
+float ashfoxPomProjectedDepth(float viewZ, float deltaRayM, float p22, float p32, int reversedDepth, int isOrtho) {
+  float zNew = max(viewZ, 0.001) + max(deltaRayM, 0.0);
+  float clipZ = p22 * (-zNew) + p32;
+  float clipW = isOrtho != 0 ? 1.0 : zNew;
+  float ndcZ = clipZ / clipW;
+  return clamp(reversedDepth == 0 ? ndcZ * 0.5 + 0.5 : ndcZ, 0.0, 1.0);
+}
+
+// Tangent-space normal slope derived from refined physical height finite differences.
+vec2 ashfoxPomHeightGradient(float hL, float hR, float hD, float hU, float texelSizeM, float depthM, float fade) {
+  float scale = max(depthM, 0.0) * clamp(fade, 0.0, 1.0) / max(2.0 * max(texelSizeM, 0.001), 0.002);
+  return clamp(vec2((hL - hR) * scale, (hD - hU) * scale), vec2(-1.5, -1.5), vec2(1.5, 1.5));
+}
+
+// Bounded world-unit micro-bevel tilt strictly on exposed (convex) block edges; shared/concave stay 0.
+vec2 ashfoxPomExposedBevel(vec4 edgeDist, uvec4 edgeKinds, uint convexKind, float widthM, float maxTilt) {
+  float w = max(widthM, 0.001);
+  float cap = max(maxTilt, 0.0);
+  float b0 = edgeKinds.x == convexKind ? (1.0 - smoothstep(0.0, w, max(edgeDist.x, 0.0))) : 0.0;
+  float b1 = edgeKinds.y == convexKind ? (1.0 - smoothstep(0.0, w, max(edgeDist.y, 0.0))) : 0.0;
+  float b2 = edgeKinds.z == convexKind ? (1.0 - smoothstep(0.0, w, max(edgeDist.z, 0.0))) : 0.0;
+  float b3 = edgeKinds.w == convexKind ? (1.0 - smoothstep(0.0, w, max(edgeDist.w, 0.0))) : 0.0;
+  return clamp(vec2((b1 - b0) * cap, (b3 - b2) * cap), vec2(-cap, -cap), vec2(cap, cap));
+}
+
+// Distance-weighted contact self-shadow for recessed ledges near the refined POM hit.
+float ashfoxPomContactShadow(float obstruction, float hitDepth, float nDotL, float minT, float fade) {
+  if (nDotL <= 0.0 || fade <= 0.0) return 1.0;
+  float occ = clamp(obstruction, 0.0, 1.0);
+  float nearW = 1.0 - smoothstep(0.01, 0.12, max(minT, 0.0));
+  float relief = smoothstep(0.02, 0.28, clamp(hitDepth, 0.0, 1.0));
+  float weight = occ * relief * (0.45 + 0.55 * nearW) * 0.82;
+  return mix(1.0, clamp(1.0 - weight, 0.14, 1.0), clamp(fade, 0.0, 1.0));
+}
+
+// Continuous displacement fade across on-screen relief [0.5, 1.5] px so near and far variants meet with no seam.
+float ashfoxPomDispFade(float distM, float reliefDepthM, float projScalePx, int isOrtho) {
+  if (projScalePx <= 0.0) return 1.0;
+  float denom = isOrtho != 0 ? 1.0 : max(distM, 0.001);
+  float dispPx = max(reliefDepthM, 0.0) * projScalePx / denom;
+  return smoothstep(0.5, 1.5, dispPx);
+}
 // @ashfox:generated-end terrainPom
 
 // @ashfox:generated-start aerial
@@ -470,6 +531,7 @@ void ashfoxApplyWetnessPbr(inout vec3 albedo, inout float roughness, inout vec3 
 
 // @ashfox:surface-host
 #define ASHFOX_HAS_DIRECT_CREVICE 1
+uniform float pom_proj_scale_px = 0.0;
 varying vec4 voxel_face;
 varying vec4 voxel_optics;
 varying float v_pom_ao;
@@ -495,29 +557,53 @@ float ashfoxPomFetch(vec2 uv, float layer) {
 }
 
 vec3 ashfoxTerrainPomUv(vec2 origin, vec3 eye, float layer, float depth, vec4 bounds) {
-	vec2 travel = -eye.xy * (depth / eye.z);
-	float stride = 1.0 / float(pom_steps);
+	int max_steps = int(ashfoxPomEffectiveSteps(float(pom_steps)));
+	float safe_vz = max(eye.z, 0.15);
+	vec2 travel = -eye.xy * (depth / safe_vz);
+	vec2 tex_size = vec2(max(textureSize(ormh_arr, 0).xy, ivec2(1)));
+	float travel_px = length(travel * tex_size);
+	if (travel_px < 0.25) return vec3(origin, 0.0);
+	float h0 = ashfoxPomFetch(origin, layer);
+	if (h0 >= 0.998) return vec3(origin, 0.0);
+	float foot_px = max(length(dFdx(origin)), length(dFdy(origin))) * max(tex_size.x, tex_size.y);
+	int min_steps = foot_px >= 1.25 ? 2 : 3;
+	float desired = foot_px >= 1.0 ? travel_px / foot_px : travel_px * 1.0;
+	int steps = clamp(int(ceil(desired)), min_steps, max_steps);
+	float stride = 1.0 / float(steps);
+	float coarse_stride = stride * 2.0;
 	float hi = 1.0;
-	float above = 1.0;
+	float lo = 0.0;
+	float above = max(1.0 - h0, 0.00001);
 	float below = 0.0;
-	for (int i = 1; i <= pom_steps; ++i) {
-		hi = float(i) * stride;
+	int coarse_max = (steps + 1) / 2;
+	for (int i = 1; i <= 16; ++i) {
+		if (i > coarse_max) break;
+		hi = min(1.0, float(i) * coarse_stride);
 		vec2 uv = ashfoxPomClamp(origin, travel * hi, depth, bounds);
 		below = hi - (1.0 - ashfoxPomFetch(uv, layer));
-		if (below >= 0.0) break;
+		if (below >= 0.0) {
+			lo = max(0.0, hi - coarse_stride);
+			break;
+		}
 		above = -below;
+		lo = hi;
 	}
-	if (hi == stride) above = max(0.0, stride - below);
-	stride *= 0.5;
-	vec2 mid_uv = ashfoxPomClamp(origin, travel * (hi - stride), depth, bounds);
-	float mid = hi - stride - (1.0 - ashfoxPomFetch(mid_uv, layer));
-	if (mid >= 0.0) {
-		hi -= stride;
-		below = mid;
-	} else {
-		above = -mid;
+	int max_refine = max_steps >= 32 ? 4 : 3;
+	int refine_steps = (foot_px >= 1.0 || travel_px < 2.5) ? 1 : max_refine;
+	for (int b = 0; b < 4; ++b) {
+		if (b >= refine_steps) break;
+		float mid = 0.5 * (lo + hi);
+		vec2 mid_uv = ashfoxPomClamp(origin, travel * mid, depth, bounds);
+		float mid_diff = mid - (1.0 - ashfoxPomFetch(mid_uv, layer));
+		if (mid_diff >= 0.0) {
+			hi = mid;
+			below = mid_diff;
+		} else {
+			lo = mid;
+			above = -mid_diff;
+		}
 	}
-	float hit = max(0.0, hi - stride * below / max(above + below, 0.00001));
+	float hit = clamp(mix(lo, hi, above / max(above + below, 0.00001)), 0.0, 1.0);
 	return vec3(ashfoxPomClamp(origin, travel * hit, depth, bounds), hit);
 }
 
@@ -589,18 +675,28 @@ void fragment() {
 	}
 	vec2 sample_uv = origin;
 	sun_transmission = 1.0;
+	float pom_fade_val = 0.0;
+	float pom_depth_val = 0.0;
+	float pom_ray_offset_m = 0.0;
+	float tile_px = float(textureSize(base_arr, 0).x);
 	if (pom_steps > 0 && dist < pom_fade_end) {
-		float fade = ashfoxPomDistanceFade(dist, pom_fade_start, pom_fade_end);
-		fade *= ashfoxPomEdgeFade(v_wet_world_pos, wn_face, float(textureSize(base_arr, 0).x));
-		float depth = ashfoxPomDepth(pom_depth_m[int(layer)], vAshfoxTView.z) * fade;
+		int pom_is_ortho = PROJECTION_MATRIX[3][3] == 1.0 ? 1 : 0;
+		pom_depth_val = pom_depth_m[int(layer)];
+		float fade = ashfoxPomDistanceFade(dist, pom_fade_start, pom_fade_end) * ashfoxPomDispFade(dist, pom_depth_val, pom_proj_scale_px, pom_is_ortho);
+		fade *= ashfoxPomEdgeFade(v_wet_world_pos, wn_face, tile_px);
+		pom_fade_val = fade;
+		float depth = ashfoxPomDepth(pom_depth_val, vAshfoxTView.z) * fade;
 		if (depth > 0.0) {
 			vec4 bounds = vec4(floor(origin), floor(origin) + 1.0 - 0.0001);
 			vec3 hit = ashfoxTerrainPomUv(origin, vec3(ashfoxLinMul(dom_lin, vAshfoxTView.xy), vAshfoxTView.z), layer, depth, bounds);
 			sample_uv = hit.xy;
+			pom_ray_offset_m = ashfoxPomDepthOffsetM(hit.z, depth, vAshfoxTView.z);
 			vec3 rot_sun = vec3(ashfoxLinMul(dom_lin, tangent_sun.xy), tangent_sun.z);
 			float shadow_fade = fade * ashfoxPomGrazingShadowFade(vAshfoxTView.z, rot_sun.z);
 			float base_trans = ashfoxPomSun(hit, origin, rot_sun, layer, depth, shadow_fade, bounds);
-			sun_transmission = ashfoxPomDeepShadow(base_trans, hit.z, rot_sun.z, shadow_fade);
+			float deep_trans = ashfoxPomDeepShadow(base_trans, hit.z, rot_sun.z, shadow_fade);
+			float contact_trans = ashfoxPomContactShadow(1.0 - base_trans, hit.z, rot_sun.z, depth * 0.5, shadow_fade);
+			sun_transmission = min(deep_trans, contact_trans);
 			if (varies) {
 				vec2 face_offset = ashfoxLinMulT(dom_lin, hit.xy - origin);
 				tap_uv0 += ashfoxLinMul(tap_lin0, face_offset);
@@ -609,6 +705,12 @@ void fragment() {
 			}
 		}
 	}
+	float out_frag_depth = FRAGCOORD.z;
+	if (pom_ray_offset_m > 0.0) {
+		int is_ortho = PROJECTION_MATRIX[3][3] == 1.0 ? 1 : 0;
+		out_frag_depth = ashfoxPomProjectedDepth(max(-VERTEX.z, 0.001), pom_ray_offset_m, PROJECTION_MATRIX[2][2], PROJECTION_MATRIX[3][2], 1, is_ortho);
+	}
+	DEPTH = out_frag_depth;
 	vec4 ormh;
 	vec3 col;
 	if (!varies) {
@@ -718,9 +820,17 @@ void fragment() {
 		}
 	}
 	ALBEDO = mix(col, vAshfoxAerial.rgb, vAshfoxAerial.a);
+	if (!far_tier && pom_ray_offset_m > 0.0005 && pom_fade_val > 0.05 && pom_depth_val > 0.0005 && max(length(dx), length(dy)) * tile_px < 1.0) {
+		float texel_uv = 1.0 / max(tile_px, 1.0);
+		float h_c = ormh.a;
+		float h_r = ashfoxPomFetch(sample_uv + vec2(texel_uv, 0.0), layer);
+		float h_u = ashfoxPomFetch(sample_uv + vec2(0.0, texel_uv), layer);
+		map_n.xy += ashfoxPomHeightGradient(h_c, h_r, h_c, h_u, texel_uv * 0.5, pom_depth_val, pom_fade_val) * 0.35;
+	}
+	vec2 exposed_bevel = ashfoxPomExposedBevel(d, kinds, 1u, 0.035, 0.65);
 	map_n.xy += tilt.zw;
 	NORMAL = normalize(mat3(normalize(v_view_t), normalize(v_view_b), normalize(NORMAL)) * map_n
-		+ mat3(VIEW_MATRIX) * surfaceTilt(tilt.xy, UV, v_wet_world_pos));
+		+ mat3(VIEW_MATRIX) * surfaceTilt(exposed_bevel, UV, v_wet_world_pos));
 	if (puddle_mask > 0.001) {
 		vec3 wet_view_n = normalize((VIEW_MATRIX * vec4(wet_n, 0.0)).xyz);
 		NORMAL = normalize(mix(NORMAL, wet_view_n, clamp(puddle_mask * ASHFOX_WET_NORMAL_FLATTEN, 0.0, 1.0)));
