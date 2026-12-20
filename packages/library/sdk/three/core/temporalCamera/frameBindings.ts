@@ -85,6 +85,24 @@ const createGiUniforms = (voxelGi?: Phase2VoxelGiProducer): Phase2GiUniforms => 
   },
 });
 
+const packGiOutput = (
+  gi: Phase2VoxelGiProducer,
+  packer: GiAtlasPacker,
+  renderer: THREE.WebGLRenderer,
+  giUniforms: Phase2GiUniforms,
+): void => {
+  const directPacked = gi.getPackedTexture?.();
+  if (directPacked) {
+    giUniforms.uAshfoxGiPacked.value = directPacked;
+    giUniforms.uAshfoxGiAtlasSize.value.set(gi.atlasWidth, gi.atlasHeight);
+  } else {
+    const packed = packer.pack(gi, renderer);
+    giUniforms.uAshfoxGiPacked.value = packed.texture;
+    giUniforms.uAshfoxGiAtlasSize.value.set(packed.width, packed.height);
+  }
+  giUniforms.uAshfoxGiReady.value = 1;
+};
+
 const restoreHookedGiMaterials = (
   hooked: Map<THREE.MeshStandardMaterial, ThreeProgramHook>,
 ): void => {
@@ -207,10 +225,7 @@ export function createPhase2FrameController(
     if (giDirty) {
       residency.writeLayout(gi, giUniforms);
       gi.propagate();
-      const packed = packer.pack(gi, ctx.renderer);
-      giUniforms.uAshfoxGiPacked.value = packed.texture;
-      giUniforms.uAshfoxGiAtlasSize.value.set(packed.width, packed.height);
-      giUniforms.uAshfoxGiReady.value = 1;
+      packGiOutput(gi, packer, ctx.renderer, giUniforms);
       giDirty = residency.hasPending();
       giWasActive = true;
     }

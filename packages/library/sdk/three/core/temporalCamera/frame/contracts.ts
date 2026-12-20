@@ -73,6 +73,22 @@ export type Phase2VoxelGiChunkDecoder = (
   input: Phase2VoxelGiChunkInput,
 ) => Promise<readonly Phase2VoxelGiBrick[] | Phase2VoxelGiChunkBricks | null | undefined>;
 
+export interface VoxelGiVolumeDiagnostics {
+  readonly format: string;
+  readonly reason: string;
+  readonly width: number;
+  readonly height: number;
+  readonly depth: number;
+  readonly mipLevels: number;
+  readonly bounces: number;
+  readonly estimatedBytes: number;
+  readonly byteCeiling: number;
+  readonly activeBricks: number;
+  readonly lastSolveMs: number;
+  readonly solveCount: number;
+  readonly originBrick: readonly number[];
+}
+
 export interface Phase2VoxelGiProducer {
   readonly atlasWidth: number;
   readonly atlasHeight: number;
@@ -82,8 +98,11 @@ export interface Phase2VoxelGiProducer {
     readonly shR: THREE.Texture;
     readonly shG: THREE.Texture;
     readonly shB: THREE.Texture;
-    readonly geomOpacity: THREE.DataTexture;
+    readonly geomOpacity: THREE.Texture;
   };
+  readonly getPackedTexture?: () => THREE.Texture | null;
+  readonly getVolumeDiagnostics?: () => VoxelGiVolumeDiagnostics;
+  readonly setBounceCount?: (bounces: number) => void;
   readonly uploadBrick?: (brick: Phase2VoxelGiBrick) => number;
   readonly evictBrick?: (cx: number, cy: number, cz: number) => boolean;
   readonly getAtlasLayout?: () => Partial<Phase2VoxelGiAtlasLayout>;

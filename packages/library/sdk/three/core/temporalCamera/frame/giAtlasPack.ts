@@ -39,19 +39,23 @@ void main() {
 
 const GI_VERT_PARS = /* glsl */ `
 varying vec3 vAshfoxGiWorldPos;
+varying vec3 vAshfoxGiWorldNormal;
 `;
 
 const GI_VERT_BODY = /* glsl */ `
 #include <worldpos_vertex>
 #if defined(USE_INSTANCING)
   vAshfoxGiWorldPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+  vAshfoxGiWorldNormal = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * objectNormal);
 #else
   vAshfoxGiWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+  vAshfoxGiWorldNormal = normalize(mat3(modelMatrix) * objectNormal);
 #endif
 `;
 
 const GI_FRAG_PARS = /* glsl */ `
 varying vec3 vAshfoxGiWorldPos;
+varying vec3 vAshfoxGiWorldNormal;
 uniform sampler2D uAshfoxGiPacked;
 uniform vec2 uAshfoxGiAtlasSize;
 uniform float uAshfoxGiReady;
@@ -59,7 +63,20 @@ uniform vec4 uAshfoxGiGrid;
 uniform vec4 uAshfoxGiOrigin;
 uniform mat4 uAshfoxGiInvWorld;
 uniform vec4 uAshfoxGiBrickKeys[${GI_MAX_BRICKS}];
-vec4 ashfoxSampleVoxelGi(vec3 worldPos) {
+vec4 ashfoxFetchGiCell(float slot, vec3 cell, float stride, float cols) {
+  if (cell.x < 0.0 || cell.y < 0.0 || cell.z < 0.0 || cell.x >= stride || cell.y >= stride || cell.z >= stride) {
+    return vec4(0.0);
+  }
+  float sliceW = stride * stride;
+  float col = mod(slot, cols);
+  float row = floor(slot / cols);
+  vec2 tc = vec2(col * sliceW + cell.y * stride + cell.x, row * stride + cell.z);
+  if (tc.x < 0.0 || tc.x >= uAshfoxGiAtlasSize.x || tc.y < 0.0 || tc.y >= uAshfoxGiAtlasSize.y) {
+    return vec4(0.0);
+  }
+  return texture2D(uAshfoxGiPacked, (tc + vec2(0.5)) / max(uAshfoxGiAtlasSize, vec2(1.0)));
+}
+vec4 ashfoxSampleVoxelGi(vec3 worldPos, vec3 worldNormal) {
   int count = int(uAshfoxGiOrigin.w + 0.5);
   if (uAshfoxGiReady <= 0.5 || count <= 0) return vec4(0.0);
   float core = max(uAshfoxGiGrid.x, 1.0);
@@ -67,7 +84,11 @@ vec4 ashfoxSampleVoxelGi(vec3 worldPos) {
   float stride = core + halo * 2.0;
   float scale = max(uAshfoxGiGrid.z, 1e-4);
   float cols = max(uAshfoxGiGrid.w, 1.0);
-  vec3 localPos = (uAshfoxGiInvWorld * vec4(worldPos, 1.0)).xyz;
+  float nLen = length(worldNormal);
+  vec3 nW = nLen > 1e-4 ? worldNormal / nLen : vec3(0.0, 1.0, 0.0);
+  // Offset receiver position slightly outward along world normal to sample front-side air cell.
+  vec3 offsetPos = worldPos + nW * (scale * 0.5);
+  vec3 localPos = (uAshfoxGiInvWorld * vec4(offsetPos, 1.0)).xyz;
   vec3 cellF = (localPos - uAshfoxGiOrigin.xyz) / scale;
   vec3 brickF = floor(cellF / core);
   float slot = -1.0;
@@ -81,31 +102,33 @@ vec4 ashfoxSampleVoxelGi(vec3 worldPos) {
     }
   }
   if (slot < -0.5) return vec4(0.0);
-  vec3 localCell = floor(cellF - brickF * core) + halo;
-  if (
-    localCell.x < 0.0 || localCell.x >= stride ||
-    localCell.y < 0.0 || localCell.y >= stride ||
-    localCell.z < 0.0 || localCell.z >= stride
-  ) return vec4(0.0);
-  float sliceW = stride * stride;
-  float col = mod(slot, cols);
-  float row = floor(slot / cols);
-  vec2 tc = vec2(
-    col * sliceW + localCell.y * stride + localCell.x,
-    row * stride + localCell.z
-  );
-  if (
-    tc.x < 0.0 || tc.x >= uAshfoxGiAtlasSize.x ||
-    tc.y < 0.0 || tc.y >= uAshfoxGiAtlasSize.y
-  ) return vec4(0.0);
-  return texture2D(uAshfoxGiPacked, (tc + vec2(0.5)) / max(uAshfoxGiAtlasSize, vec2(1.0)));
+  // Opacity-weighted trilinear filter over the brick's haloed cell neighborhood (zero wall bleed).
+  vec3 p = (cellF - brickF * core) + halo - vec3(0.5);
+  vec3 b0 = floor(p);
+  vec3 f = clamp(p - b0, vec3(0.0), vec3(1.0));
+  vec3 radSum = vec3(0.0);
+  float wSum = 0.0;
+  for (int oz = 0; oz < 2; oz++) {
+    float wz = oz == 0 ? (1.0 - f.z) : f.z;
+    for (int oy = 0; oy < 2; oy++) {
+      float wy = oy == 0 ? (1.0 - f.y) : f.y;
+      for (int ox = 0; ox < 2; ox++) {
+        float wx = ox == 0 ? (1.0 - f.x) : f.x;
+        vec4 s = ashfoxFetchGiCell(slot, b0 + vec3(float(ox), float(oy), float(oz)), stride, cols);
+        float w = wx * wy * wz * clamp(s.a, 0.0, 1.0);
+        radSum += s.rgb * w;
+        wSum += w;
+      }
+    }
+  }
+  return wSum > 1e-4 ? vec4(radSum / wSum, 1.0) : ashfoxFetchGiCell(slot, floor(cellF - brickF * core) + halo, stride, cols);
 }
 `;
 
 const GI_INDIRECT_BODY = /* glsl */ `
 #include <lights_fragment_end>
 if (uAshfoxGiReady > 0.5) {
-  vec4 ashfoxGi = ashfoxSampleVoxelGi(vAshfoxGiWorldPos);
+  vec4 ashfoxGi = ashfoxSampleVoxelGi(vAshfoxGiWorldPos, vAshfoxGiWorldNormal);
   reflectedLight.indirectDiffuse += diffuseColor.rgb * ashfoxGi.rgb * ashfoxGi.a;
 }
 `;

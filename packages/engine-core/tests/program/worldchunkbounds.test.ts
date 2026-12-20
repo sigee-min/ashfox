@@ -16,6 +16,7 @@ import { preparedRegion } from '../../src/export/targets/gltf/world/worldRegionC
 import * as THREE from 'three';
 import {
   VOXEL_GI_BRICK_CORE,
+  VOXEL_GI_VOL_BYTE_CEILING,
   VoxelGiBrickPool,
   createVoxelGiBrick,
   decodeVoxelGiPayload,
@@ -456,6 +457,7 @@ world odd_extent {
       pool.dispose();
     }
   }
+  assert.ok(pass.getVolumeDiagnostics().byteCeiling === VOXEL_GI_VOL_BYTE_CEILING);
 };
 
 registerTest(runTests());
