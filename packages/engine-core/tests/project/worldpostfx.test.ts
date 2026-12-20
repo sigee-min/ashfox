@@ -34,6 +34,7 @@ import {
   type Phase2VoxelGiChunkInput,
   type Phase2VoxelGiProducer,
 } from '../../../library/sdk/three/core/temporalCamera/frameBindings';
+import { createThreeVoxelGiPass } from '../../../library/sdk/three/core/voxelGi';
 
 ${THREE_TEST_PRELUDE}
 export async function run() {
@@ -283,6 +284,30 @@ export async function run() {
   lateCtrl.onChunkCommit(mkChunk(2, giScene)); const dispWait = lateCtrl.whenGiSettled(giScene);
   lateCtrl.dispose(); await dispWait; lateFix.gi.dispose(); giMat.dispose();
   const giRes = { giNoProdReady, giPendingBefore, giProps: [giProps1, giPropsAfter], giKeys, giUploaded: giFix.uploaded, giBound, giCaught, giStaleIgnored, giUnloadCount, giMobileReady, giLate };
+  const vgPass = createThreeVoxelGiPass(renderer, 'high');
+  const vgCube = new THREE.WebGLCubeRenderTarget(4, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.NearestFilter, depthBuffer: false });
+  const vgMesh = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.MeshBasicMaterial({ color: 0x00ff00, toneMapped: false }));
+  const vgProbe = new THREE.Scene().add(vgMesh);
+  const vgClear = renderer.getClearColor(new THREE.Color()), vgAlpha = renderer.getClearAlpha();
+  const vgRes: [boolean[], string, number, boolean, number[], number[]][] = [];
+  for (const [rt, face, mip, ac, mode] of [[vgCube, 3, 1, false, 'seed'], [vgCube, 3, 1, true, 'ch'], [vgCube, 3, 1, true, 'ok'], [null, 0, 0, false, 'ok']] as const) {
+    renderer.setRenderTarget(vgCube, 0, 0); renderer.setClearColor(0xff0000, 1); renderer.clear();
+    renderer.setRenderTarget(rt, face, mip); renderer.setClearColor(0x0000ff, 1); renderer.clear();
+    renderer.autoClear = ac;
+    const prevTex = vgPass.getTextures().shR;
+    let calls = 0, restores = 0, err = '';
+    const origSet = renderer.setRenderTarget.bind(renderer);
+    renderer.setRenderTarget = (t, f, m) => { if (t === rt) restores += 1; return origSet(t, f, m); };
+    renderer.render = (sc, cm) => { calls += 1; if ((mode === 'seed' && calls === 1) || (mode === 'ch' && calls === 5)) throw new Error(mode + ' fail'); return origRender(sc, cm); };
+    try { vgPass.propagate(); } catch (e) { err = (e as Error).message; } finally { renderer.render = origRender; renderer.setRenderTarget = origSet; }
+    const st = [renderer.getRenderTarget() === rt, renderer.getActiveCubeFace() === face, renderer.getActiveMipmapLevel() === mip, renderer.autoClear === ac];
+    origRender(vgProbe, cam);
+    const drawPx = mRead(0, 0);
+    const f0Px = rt === vgCube ? (origSet(vgCube, 0, 0), mRead(0, 0)) : [];
+    vgRes.push([st, err, restores, vgPass.getTextures().shR !== prevTex, drawPx, f0Px]);
+  }
+  renderer.setRenderTarget(null, 0, 0); renderer.setClearColor(vgClear, vgAlpha);
+  vgPass.dispose(); vgCube.dispose(); vgMesh.geometry.dispose(); (vgMesh.material as THREE.Material).dispose();
   const glErr = gl.getError();
   graph.dispose(); renderer.dispose();
   const dsState = [
@@ -293,7 +318,7 @@ export async function run() {
     dsBindCalls,
     dsUnbindCalls,
   ];
-  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, cont, cThrow, cReuse, giRes };
+  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, cont, cThrow, cReuse, giRes, vgRes };
 }
 `;
 
@@ -349,6 +374,7 @@ const runSkyWebgl = async (): Promise<void> => {
       giMobileReady: number;
       giLate: [number, string | undefined];
     };
+    vgRes: [boolean[], string, number, boolean, number[], number[]][];
   }>(BROWSER_SKY, undefined, path.resolve(__dirname, '../support'));
   assert.equal(r.glErr, 0, 'zero WebGL2 errors during direct sky + post camera optics');
   for (const [mode, px] of Object.entries(r.skyPixels)) {
@@ -464,6 +490,16 @@ const runSkyWebgl = async (): Promise<void> => {
       giLate: [2, '0:0:0'],
     },
     'whenGiSettled barrier drains balanced bricks deterministically and handles lifecycle',
+  );
+  assert.deepEqual(
+    r.vgRes,
+    [
+      [[true, true, true, true], 'seed fail', 1, false, [0, 255, 0, 255], [255, 0, 0, 255]],
+      [[true, true, true, true], 'ch fail', 1, false, [0, 255, 0, 255], [255, 0, 0, 255]],
+      [[true, true, true, true], '', 1, true, [0, 255, 0, 255], [255, 0, 0, 255]],
+      [[true, true, true, true], '', 1, false, [0, 255, 0, 255], []],
+    ],
+    'voxelGi propagate restores target, face, mip, autoClear across ok/seed/ch/default',
   );
   console.log('worldpostfx: quality specs + direct WebGL2 sky + auto-exposure/TAA verified');
 };
