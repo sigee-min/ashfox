@@ -145,10 +145,10 @@ export const sampleMineralSurface = (
 ): MaterialSample => {
   const { seed, colors, quantizeSteps, noiseScale } = ctx;
   const freq = Math.max(4, Math.round(scale));
-  const bed = tileValueNoise(u, v, 2, freq * 2, seed + 149);
-  const grain = tileValueNoise(u, v, freq * 2, freq * 2, seed + 53);
+  const bed = (tileValueNoise(u, v, 2, freq * 2, seed + 149) - 0.5) * noiseScale;
+  const grain = (tileValueNoise(u, v, freq * 2, freq * 2, seed + 53) - 0.5) * noiseScale;
   const grit = microGrit(u, v, 48, seed + 211) * noiseScale;
-  const pores = tileValueNoise(u, v, 108, 108, seed + 277) - 0.5;
+  const pores = (tileValueNoise(u, v, 108, 108, seed + 277) - 0.5) * noiseScale;
   // Sparse hairline mineral veins — zero closed Voronoi polygon grids!
   const v1 = periodicVoronoi2(
     u,
@@ -158,20 +158,20 @@ export const sampleMineralSurface = (
     0.9,
     seed + 13,
   );
-  const vein = (1 - smoothstep(0.0, 0.022, v1.edge)) * (v1.cellHash > 0.72 ? 1 : 0);
+  const vein = (1 - smoothstep(0.0, 0.022, v1.edge)) * (v1.cellHash > 0.72 ? 1 : 0) * noiseScale;
 
   const height = clamp01(
-    0.46 + (bed - 0.5) * 0.14 + (grain - 0.5) * 0.12 + grit * 0.06 + pores * 0.055 - vein * 0.14,
+    0.46 + bed * 0.14 + grain * 0.12 + grit * 0.06 + pores * 0.055 - vein * 0.14,
   );
   const base = sampleRamp(
     colors,
-    clamp01(0.48 + (bed - 0.5) * 0.34 + (grain - 0.5) * 0.28 + grit * 0.14 - vein * 0.18),
+    clamp01(0.48 + bed * 0.34 + grain * 0.28 + grit * 0.14 - vein * 0.18),
     quantizeSteps,
   );
   const rgb = quantizeRgb(
-    scaleRgb(shiftRgbWarmth(base, (grain - 0.5) * 0.28, 1 - vein * 0.16), 1 + pores * 0.12),
+    scaleRgb(shiftRgbWarmth(base, grain * 0.28, 1 - vein * 0.16), 1 + pores * 0.12),
     quantizeSteps,
   );
-  const roughness = clamp01(ctx.roughnessBase + (bed - 0.5) * 0.1 + grit * 0.09 + vein * 0.14);
+  const roughness = clamp01(ctx.roughnessBase + bed * 0.1 + grit * 0.09 + vein * 0.14);
   return { height, rgb, roughness };
 };

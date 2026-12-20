@@ -12,6 +12,7 @@ import {
   sampleStructuredSoil,
   type MaterialContext,
 } from './materials';
+import { quantizeRgb, type MaterialSample } from './materials/shared';
 
 type Recipe = RecordEntry<'surface_texture'>['value'];
 type RawLayer = Recipe['layers'][number];
@@ -560,6 +561,84 @@ const heightSampler = (
   };
 };
 
+const scaleSampleContrast = (
+  sample: MaterialSample,
+  midRgb: LinearTriple,
+  contrastScale: number,
+  quantizeSteps: number,
+): MaterialSample => ({
+  height: clamp01(0.5 + (sample.height - 0.5) * contrastScale),
+  rgb: quantizeRgb(
+    [
+      clamp01(midRgb[0] + (sample.rgb[0] - midRgb[0]) * contrastScale),
+      clamp01(midRgb[1] + (sample.rgb[1] - midRgb[1]) * contrastScale),
+      clamp01(midRgb[2] + (sample.rgb[2] - midRgb[2]) * contrastScale),
+    ],
+    quantizeSteps,
+  ),
+  roughness: sample.roughness,
+});
+
+const buildOverhangSampler = (
+  layers: readonly Layer[],
+  overhangIdx: number,
+  recipe: RecipeInput,
+  baseCtx: MaterialContext,
+  contrastScale: number,
+) => {
+  const { colors, quantizeSteps } = baseCtx;
+  const overhangLayer = layers[overhangIdx]!;
+  const overhangSeed = recipe.seed + overhangIdx * 103;
+  const turfLayer = layers.find((l) => l.kernel === 'turf' && l.amount > 0);
+  const turfSample =
+    turfLayer !== undefined
+      ? (u: number, v: number) => sampleDenseGrass(u, v, turfLayer.scale, turfLayer.phase, baseCtx)
+      : undefined;
+  const underRamp = overhangLayer.under_ramp!.map((c) => toLinear(srgbFromHex(c)));
+  const underRough = overhangLayer.under_roughness!;
+  const underSeed = overhangLayer.under_seed ?? recipe.seed + 307;
+  const turfMidRgb = contrastScale !== 1 ? sampleRamp(colors, 0.5, quantizeSteps) : undefined;
+  const underMidRgb = contrastScale !== 1 ? sampleRamp(underRamp, 0.5, quantizeSteps) : undefined;
+  const underCtx: MaterialContext = {
+    ...baseCtx,
+    colors: underRamp,
+    seed: underSeed,
+    contrast: overhangLayer.under_contrast,
+    roughnessBase: underRough.base,
+    roughnessFromHeight: underRough.from_height,
+  };
+  return (u: number, v: number, size: number = recipe.size) => {
+    const fu = fract(u);
+    const lipY = overhangLipY(fu, overhangLayer.lip, overhangLayer.amplitude, overhangSeed);
+    const feather = 1.25 / Math.max(1, size);
+    const mask = 1 - smoothstep(lipY - feather, lipY + feather, v);
+    const turfPbr = turfSample
+      ? turfSample(u, v)
+      : sampleDenseGrass(u, v, Math.max(10, overhangLayer.scale), 0, baseCtx);
+    const lipCurl = 0.08 * smoothstep(Math.max(0, lipY - 0.05), lipY, v);
+    const turfOutH = Math.min(0.96, 0.44 + 0.48 * clamp01(turfPbr.height + lipCurl));
+
+    const soil = sampleStructuredSoil(u, v, 48, underCtx);
+    const distBelow = v - lipY;
+    const lipShadow = distBelow > 0 ? Math.max(0, 1 - distBelow / 0.06) : 0;
+    const dirtOutH = Math.max(0.02, soil.height * 0.46 - 0.08 * lipShadow);
+    const shade = 1 - 0.28 * lipShadow;
+    const dirtRgb: LinearTriple = [soil.rgb[0] * shade, soil.rgb[1] * shade, soil.rgb[2] * shade];
+    const out: MaterialSample = {
+      height: clamp01(lerp(dirtOutH, turfOutH, mask)),
+      rgb: mixRgb(dirtRgb, turfPbr.rgb, mask),
+      roughness: clamp01(lerp(soil.roughness, turfPbr.roughness, mask)),
+    };
+    if (contrastScale === 1) return out;
+    return scaleSampleContrast(
+      out,
+      mixRgb(underMidRgb!, turfMidRgb!, mask),
+      contrastScale,
+      quantizeSteps,
+    );
+  };
+};
+
 export const surfaceSampler = (
   recipe: RecipeInput,
   blocks: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
@@ -581,15 +660,15 @@ export const surfaceSampler = (
     blocks.noiseStrength === defaults.noiseStrength
       ? 1
       : blocks.noiseStrength / defaults.noiseStrength;
-  const contrast =
+  const contrastScale =
     blocks.groundContrastMax === defaults.groundContrastMax
-      ? recipe.contrast
-      : recipe.contrast * (blocks.groundContrastMax / defaults.groundContrastMax);
+      ? 1
+      : blocks.groundContrastMax / defaults.groundContrastMax;
   const baseCtx: MaterialContext = {
     colors,
     seed: recipe.seed,
     size: recipe.size,
-    contrast,
+    contrast: recipe.contrast,
     roughnessBase: base,
     roughnessFromHeight: from_height,
     quantizeSteps,
@@ -597,49 +676,7 @@ export const surfaceSampler = (
   };
 
   if (overhangIdx >= 0) {
-    const overhangLayer = layers[overhangIdx]!;
-    const overhangSeed = recipe.seed + overhangIdx * 103;
-    const turfLayers = layers.filter((l) => l.kernel !== 'overhang' && l.amount > 0);
-    const turfLayer = turfLayers.find((l) => l.kernel === 'turf');
-    const turfSample =
-      turfLayer !== undefined
-        ? (u: number, v: number) =>
-            sampleDenseGrass(u, v, turfLayer.scale, turfLayer.phase, baseCtx)
-        : undefined;
-    const underRamp = overhangLayer.under_ramp!.map((c) => toLinear(srgbFromHex(c)));
-    const underRough = overhangLayer.under_roughness!;
-    const underSeed = overhangLayer.under_seed ?? recipe.seed + 307;
-    const underCtx: MaterialContext = {
-      ...baseCtx,
-      colors: underRamp,
-      seed: underSeed,
-      contrast: overhangLayer.under_contrast,
-      roughnessBase: underRough.base,
-      roughnessFromHeight: underRough.from_height,
-    };
-    return (u: number, v: number, size: number = recipe.size) => {
-      const fu = fract(u);
-      const lipY = overhangLipY(fu, overhangLayer.lip, overhangLayer.amplitude, overhangSeed);
-      const feather = 1.25 / Math.max(1, size);
-      const mask = 1 - smoothstep(lipY - feather, lipY + feather, v);
-      const turfPbr = turfSample
-        ? turfSample(u, v)
-        : sampleDenseGrass(u, v, Math.max(10, overhangLayer.scale), 0, baseCtx);
-      const lipCurl = 0.08 * smoothstep(Math.max(0, lipY - 0.05), lipY, v);
-      const turfOutH = Math.min(0.96, 0.44 + 0.48 * clamp01(turfPbr.height + lipCurl));
-
-      const soil = sampleStructuredSoil(u, v, 48, underCtx);
-      const distBelow = v - lipY;
-      const lipShadow = distBelow > 0 ? Math.max(0, 1 - distBelow / 0.06) : 0;
-      const dirtOutH = Math.max(0.02, soil.height * 0.46 - 0.08 * lipShadow);
-      const shade = 1 - 0.28 * lipShadow;
-      const dirtRgb: LinearTriple = [soil.rgb[0] * shade, soil.rgb[1] * shade, soil.rgb[2] * shade];
-      return {
-        height: clamp01(lerp(dirtOutH, turfOutH, mask)),
-        rgb: mixRgb(dirtRgb, turfPbr.rgb, mask),
-        roughness: clamp01(lerp(soil.roughness, turfPbr.roughness, mask)),
-      };
-    };
+    return buildOverhangSampler(layers, overhangIdx, recipe, baseCtx, contrastScale);
   }
 
   const totalWeight = layers.reduce((sum, layer) => sum + layer.amount, 0);
@@ -647,7 +684,12 @@ export const surfaceSampler = (
     throw new RangeError('surface_texture requires a positive total layer weight');
 
   const structured = compileStructuredMaterial(layers, baseCtx);
-  if (structured) return structured;
+  if (structured) {
+    if (contrastScale === 1) return structured;
+    const midRgb = sampleRamp(colors, 0.5, quantizeSteps);
+    return (u: number, v: number) =>
+      scaleSampleContrast(structured(u, v), midRgb, contrastScale, quantizeSteps);
+  }
 
   const sample = heightSampler(layers, recipe.seed, recipe.size, recipe.contrast, blocks);
   return (u: number, v: number) => {
