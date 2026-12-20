@@ -44,6 +44,7 @@ import worldParticlesVertGlsl from './shaders/worldParticles.vert.glsl';
 import worldWeatherFragGlsl from './shaders/worldWeather.frag.glsl';
 import worldWeatherVertGlsl from './shaders/worldWeather.vert.glsl';
 import atlasPomGlsl from './shaders/atlasPom.glsl';
+import cloudDensityGlsl from './shaders/cloudDensity.glsl';
 import worldEdgesGlsl from './shaders/worldEdges.glsl';
 import worldPomGlsl from './shaders/worldPom.glsl';
 import worldShadowBakeGlsl from './shaders/worldShadowBake.glsl';
@@ -337,13 +338,22 @@ function patchAtlasPom(
   };
 }
 
+const WORLD_SKY_FRAG_WITH_CLOUDS = worldSkyFragGlsl.replace(
+  '// @section clouds',
+  `// @section clouds\n${cloudDensityGlsl}`,
+);
+const SHADOW_BAKE_PCSS_WITH_CLOUDS = SHADOW_BAKE_SECTIONS.pcss_pars!.replace(
+  '#if defined( USE_SHADOWMAP ) && defined( ASHFOX_CSM_PCSS )',
+  `#if defined( USE_SHADOWMAP ) && defined( ASHFOX_CSM_PCSS )\n${cloudDensityGlsl}`,
+);
+
 /** r185 GLSL program wrappers around the shader-core generated blocks, plus their tuning headers. */
 export const THREE_V185_SHADERS: ThreeShaderBridge = Object.freeze({
   crowdSkin: crowdSkinGlsl,
   worldSkyVert: worldSkyVertGlsl,
-  worldSkyFrag: worldSkyFragGlsl,
+  worldSkyFrag: WORLD_SKY_FRAG_WITH_CLOUDS,
   worldWaterVert: worldWaterVertGlsl,
-  worldWaterFrag: fog + worldWaterFragGlsl,
+  worldWaterFrag: fog + cloudDensityGlsl + '\n' + worldWaterFragGlsl,
   effectVert,
   effectFrag,
   worldParticlesVert: worldParticlesVertGlsl,
@@ -371,7 +381,7 @@ export const THREE_V185_SHADERS: ThreeShaderBridge = Object.freeze({
     foliageSssFragBody: WORLD_FOLIAGE_SSS_FRAG_BODY,
   }),
   shadowBake: Object.freeze({
-    pcssPars: SHADOW_BAKE_SECTIONS.pcss_pars!,
+    pcssPars: SHADOW_BAKE_PCSS_WITH_CLOUDS,
     bakeVertPars: SHADOW_BAKE_SECTIONS.bake_vert_pars!,
     bakeVertBody: SHADOW_BAKE_SECTIONS.bake_vert_body!.replaceAll(
       'ASHFOX_TINT_BITS',

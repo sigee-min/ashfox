@@ -421,7 +421,10 @@ vec4 ashfoxTestWaveSurface() {
     const { p: cp, u: cu, v: cv, s: cs } = pixels.cloudOpt;
     const br = (x: number[]) => x[2]! / x[0]!;
     assert.deepEqual([cp[2], cp[3], cu], [cp[0], cp[1], [0.9, 0, 1]], 'dry zero-density = clear');
-    assert.ok(luma(cp[4]!) < luma(cp[2]!) - 0.004 && br(cp[4]!) < br(cp[2]!), 'dense sky');
+    assert.ok(
+      luma(cp[4]!) < luma(cp[2]!) - 0.05 && br(cp[4]!) > br(cp[2]!),
+      'dense sky shadow cools water',
+    );
     assert.ok(luma(cp[5]!) < luma(cp[3]!) - 0.01, 'dense bed');
     assert.ok(luma(cp[8]!) < luma(cp[6]!) && luma(cp[9]!) < luma(cp[7]!), 'contrast');
     assert.ok(br(cp[10]!) < br(cp[2]!) * 0.9 && luma(cp[11]!) < luma(cp[3]!), 'ashfall');
@@ -433,6 +436,14 @@ vec4 ashfoxTestWaveSurface() {
         [0.6, 0, 0],
       ],
       'streamed replay & explicit zero',
+    );
+    const waterFrag = readRepo(
+      'packages/library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl',
+    );
+    assert.ok(
+      waterFrag.includes('// @ashfox:hook waterReflectionMiss') &&
+        waterFrag.includes('ashfoxWaterReflectionMiss(vWorldPos, R, sampleEnvReflection(R))'),
+      'water reflection miss composition hook exposed',
     );
     console.log('sdkwateroptics: real WebGL2 water optics, motion & render verified');
   })(),

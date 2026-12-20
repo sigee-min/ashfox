@@ -15,12 +15,34 @@ export interface CloudVolumeUniforms {
 }
 
 /** Shared physical shell and advection constants for world-anchored 3D cloud transport. */
-const CLOUD_VOLUME_CONFIG = Object.freeze({
+export const CLOUD_VOLUME_CONFIG = Object.freeze({
   baseWindDirX: 0.92,
   baseWindDirZ: 0.39,
   baseWindSpeedMps: 7.5,
   rainWindBoostMps: 11.0,
+  fieldSize: 256,
+  fieldSpanM: 512,
+  fieldLightSteps: 4,
 });
+
+/** Writes texel-snapped world-space cloud-base window `(centerX, centerZ, invSpan, baseAlt)`. */
+export function computeCloudFieldWindow(
+  camPos: THREE.Vector3,
+  sunDir: THREE.Vector3,
+  cloudAltM: number,
+  out: THREE.Vector4,
+): THREE.Vector4 {
+  const baseAlt = Math.min(900, Math.max(90, cloudAltM));
+  const sy = Math.max(sunDir.y, 0.08);
+  const tBase = Math.max(0, (baseAlt - camPos.y) / sy);
+  const hitX = camPos.x + sunDir.x * tBase;
+  const hitZ = camPos.z + sunDir.z * tBase;
+  const span = CLOUD_VOLUME_CONFIG.fieldSpanM;
+  const texelM = span / CLOUD_VOLUME_CONFIG.fieldSize;
+  const cx = Math.round(hitX / texelM) * texelM;
+  const cz = Math.round(hitZ / texelM) * texelM;
+  return out.set(cx, cz, 1 / span, baseAlt);
+}
 
 const CLOUD_TIER_BUDGETS: Readonly<Record<LookQualityTier, CloudStepBudget>> = Object.freeze({
   mobile: Object.freeze({ viewSteps: 14, lightSteps: 3 }),

@@ -7,6 +7,7 @@ import {
 } from '../../../library/sdk/spec/ambientWire';
 import { LOOK_CLOUDS_WIRE, LOOK_WEATHER_WIRE } from '../../../library/sdk/spec/lookWire';
 import { atmosphereFromLook } from '../../../library/sdk/spec/lookAtmosphere';
+import { compileSunVisibilityIr } from '../../../library/sdk/spec/sunVisibility/index';
 import { WetnessController } from '../../../library/sdk/spec/wetness';
 import { parseWorldSource } from '../../src/project/world';
 import { compileWithStdLook } from '../support/look';
@@ -423,16 +424,27 @@ const run = async (): Promise<void> => {
         'ashfoxEvalCloudVolume(26,4,vec3(0.0),normalize(vec3(0.2,0.45,0.87)),vec3(0.0,0.5,0.86),vec3(1.0),vec3(0.5),vec3(0.1,0.3,0.7),0.8,0.5,1.0,220.0,0.0,vec2(0.92,0.39),7.5,0.5)',
         'ashfoxEvalCloudVolume(26,4,vec3(0.0),normalize(vec3(0.2,0.45,0.87)),vec3(0.0,0.5,0.86),vec3(1.0),vec3(0.5),vec3(0.1,0.3,0.7),0.8,2.5,1.0,220.0,0.0,vec2(0.92,0.39),7.5,0.5)',
         'vec4(ashfoxCloudShellSpan(0.0,10.0,220.0,200.0),ashfoxCloudShellSpan(0.05,10.0,220.0,200.0))',
+        'vec4(ashfoxCloudOpticalDepth(vec3(0.0),vec3(0.0,0.6,0.8),220.0,0.6,0.0,1.0,0.0,0.0,vec2(0.92,0.39),7.5,4),ashfoxCloudTransmittance(vec3(0.0),vec3(0.0,0.6,0.8),220.0,0.6,0.0,1.0,0.0,0.0,vec2(0.92,0.39),7.5,4),ashfoxCloudTransmittance(vec3(0.0),vec3(0.0,-0.2,0.98),220.0,0.9,2.0,1.0,0.0,0.0,vec2(0.92,0.39),7.5,4),ashfoxCloudTransmittance(vec3(0.0),vec3(0.0,0.6,0.8),220.0,0.85,1.5,1.0,0.0,0.0,vec2(0.92,0.39),7.5,4))',
+        'vec4(ashfoxCloudWindOffset(10.0,vec2(1.0,0.0),10.0,200.0).x-ashfoxCloudWindOffset(0.0,vec2(1.0,0.0),10.0,200.0).x-100.0*ashfoxCloudInvScale(200.0),ashfoxCloudWindOffset(10.0,vec2(1.0,0.0),10.0,200.0).z,ashfoxCloudTransmittance(vec3(0.0),vec3(0.0,0.6,0.8),220.0,0.85,1.5,0.5,0.0,0.0,vec2(0.92,0.39),7.5,4),ashfoxCloudTransmittance(vec3(0.0),vec3(0.0,0.6,0.8),220.0,0.85,1.5,2.5,0.0,0.0,vec2(0.92,0.39),7.5,4))',
       ]),
-      count: 6,
+      count: 8,
     },
   ]);
-  const [zeroD, zeroC, grazing, thin, thick, spans] = probes!;
+  const [zeroD, zeroC, grazing, thin, thick, spans, cOpt, cDrift] = probes!;
   assert.deepEqual([...zeroD!], [0, 0, 0, 0]);
   assert.deepEqual([...zeroC!], [0, 0, 0, 0]);
   assert.ok(grazing!.every(Number.isFinite) && spans!.every((v) => Number.isFinite(v) && v >= 0));
   assert.ok(spans![1]! - spans![0]! <= 1800.1 && spans![3]! - spans![2]! <= 1800.1);
   assert.ok(thick![3]! >= thin![3]!, 'monotonic cloud opacity with density');
+  assert.deepEqual([cOpt![0], cOpt![1], cOpt![2]], [0, 1, 1], 'zero od, zero density, night');
+  assert.ok(cOpt![3]! >= 0 && cOpt![3]! < 1 && cDrift![3]! <= cDrift![2]!, 'bounded & contrast');
+  assert.ok(Math.abs(cDrift![0]!) < 1e-4 && Math.abs(cDrift![1]!) < 1e-4, 'aligned wind offset');
+  assert.equal(
+    compileSunVisibilityIr({ ...baseAtmosphere(), fogDensity: 0 }, undefined, 'high').config
+      .shaftExtinction,
+    0,
+    'zero fog drives zero shaft extinction',
+  );
   console.log(
     'sdkatmo: cross-engine parity + real WebGL2 compiled GLB atmosphere, PMREM & world intent verified',
   );

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../spec/look';
 import { ASHFOX_WATER_COMPOSITE_LAYER, WORLD_WATER_DEFAULT_SETTINGS } from '../../spec/water';
 import type { ResolvedWater, WorldManifestWire } from '../../spec/worldManifest';
+import { CLOUD_VOLUME_CONFIG } from './cloudVolume';
 import { collectRootMeshes } from './helpers';
 import { WorldFrameClock } from './worldFrame';
 import type { AshfoxExportedWaterConfig, AshfoxWorldWaterEnv } from './worldTypes';
@@ -20,9 +21,40 @@ type BeforeRenderHook = (
   camera: THREE.Camera,
 ) => void;
 
-type WaterEnvUpdate = Partial<AshfoxWorldWaterEnv> & {
-  readonly envMap?: THREE.Texture | null;
-};
+interface WaterCloudFieldEnv {
+  readonly cloudAltitude?: number;
+  readonly cloudWindDir?: THREE.Vector2;
+  readonly cloudWindSpeed?: number;
+  readonly cloudTime?: number;
+  readonly cloudStorm?: number;
+  readonly cloudFieldTex?: THREE.Texture | null;
+  readonly cloudFieldWindow?: THREE.Vector4;
+  readonly cloudFieldReady?: number;
+}
+
+type WaterEnvUpdate = Partial<AshfoxWorldWaterEnv> &
+  WaterCloudFieldEnv & {
+    readonly envMap?: THREE.Texture | null;
+  };
+
+function ensureWaterCloudUniforms(u: Record<string, THREE.IUniform>): void {
+  const len = Math.hypot(CLOUD_VOLUME_CONFIG.baseWindDirX, CLOUD_VOLUME_CONFIG.baseWindDirZ);
+  u.uCloudAltitude ??= { value: 220 };
+  u.uCloudWindDir ??= {
+    value: new THREE.Vector2(
+      CLOUD_VOLUME_CONFIG.baseWindDirX / len,
+      CLOUD_VOLUME_CONFIG.baseWindDirZ / len,
+    ),
+  };
+  u.uCloudWindSpeed ??= { value: CLOUD_VOLUME_CONFIG.baseWindSpeedMps };
+  u.uCloudTime ??= { value: 0 };
+  u.uCloudStorm ??= { value: 0 };
+  u.uCloudFieldTex ??= { value: null };
+  u.uCloudFieldWindow ??= {
+    value: new THREE.Vector4(0, 0, 1 / CLOUD_VOLUME_CONFIG.fieldSpanM, 220),
+  };
+  u.uCloudFieldReady ??= { value: 0 };
+}
 
 type MutableWaterEnv = {
   -readonly [K in keyof WaterEnvUpdate]: WaterEnvUpdate[K];
@@ -98,6 +130,16 @@ const mergeWaterEnv = (target: MutableWaterEnv, next: WaterEnvUpdate): void => {
   if (typeof next.cloudCoverage === 'number') target.cloudCoverage = next.cloudCoverage;
   if (typeof next.cloudDensity === 'number') target.cloudDensity = next.cloudDensity;
   if (typeof next.cloudContrast === 'number') target.cloudContrast = next.cloudContrast;
+  if (typeof next.cloudAltitude === 'number') target.cloudAltitude = next.cloudAltitude;
+  if (next.cloudWindDir) (target.cloudWindDir ??= new THREE.Vector2()).copy(next.cloudWindDir);
+  if (typeof next.cloudWindSpeed === 'number') target.cloudWindSpeed = next.cloudWindSpeed;
+  if (typeof next.cloudTime === 'number') target.cloudTime = next.cloudTime;
+  if (typeof next.cloudStorm === 'number') target.cloudStorm = next.cloudStorm;
+  if ('cloudFieldTex' in next) target.cloudFieldTex = next.cloudFieldTex;
+  if (next.cloudFieldWindow) {
+    (target.cloudFieldWindow ??= new THREE.Vector4()).copy(next.cloudFieldWindow);
+  }
+  if (typeof next.cloudFieldReady === 'number') target.cloudFieldReady = next.cloudFieldReady;
   if (typeof next.rainIntensity === 'number') target.rainIntensity = next.rainIntensity;
   if (typeof next.wetness === 'number') target.wetness = next.wetness;
   if (typeof next.rippleTime === 'number') target.rippleTime = next.rippleTime;
@@ -353,6 +395,32 @@ const stepCameraTemporal = (
   return state.valid;
 };
 
+function syncWaterCloudUniforms(u: Record<string, THREE.IUniform>, env: WaterEnvUpdate): void {
+  if (typeof env.cloudCoverage === 'number') u.uCloudCoverage!.value = env.cloudCoverage;
+  if (typeof env.cloudDensity === 'number') u.uCloudDensity!.value = env.cloudDensity;
+  if (typeof env.cloudContrast === 'number') u.uCloudContrast!.value = env.cloudContrast;
+  if (typeof env.cloudAltitude === 'number' && u.uCloudAltitude) {
+    u.uCloudAltitude.value = env.cloudAltitude;
+  }
+  if (env.cloudWindDir && u.uCloudWindDir) {
+    (u.uCloudWindDir.value as THREE.Vector2).copy(env.cloudWindDir);
+  }
+  if (typeof env.cloudWindSpeed === 'number' && u.uCloudWindSpeed) {
+    u.uCloudWindSpeed.value = env.cloudWindSpeed;
+  }
+  if (typeof env.cloudTime === 'number' && u.uCloudTime) u.uCloudTime.value = env.cloudTime;
+  if (typeof env.cloudStorm === 'number' && u.uCloudStorm) u.uCloudStorm.value = env.cloudStorm;
+  if ('cloudFieldTex' in env && u.uCloudFieldTex) {
+    u.uCloudFieldTex.value = env.cloudFieldTex ?? null;
+  }
+  if (env.cloudFieldWindow && u.uCloudFieldWindow) {
+    (u.uCloudFieldWindow.value as THREE.Vector4).copy(env.cloudFieldWindow);
+  }
+  if (typeof env.cloudFieldReady === 'number' && u.uCloudFieldReady) {
+    u.uCloudFieldReady.value = env.cloudFieldReady;
+  }
+}
+
 function syncWaterEnvUniforms(
   mat: THREE.ShaderMaterial,
   env: WaterEnvUpdate | undefined,
@@ -374,9 +442,7 @@ function syncWaterEnvUniforms(
   }
   if (env.skyIrradiance) (u.uSkyIrradiance!.value as THREE.Color).copy(env.skyIrradiance);
   if (typeof env.daylight === 'number') u.uDaylight!.value = env.daylight;
-  if (typeof env.cloudCoverage === 'number') u.uCloudCoverage!.value = env.cloudCoverage;
-  if (typeof env.cloudDensity === 'number') u.uCloudDensity!.value = env.cloudDensity;
-  if (typeof env.cloudContrast === 'number') u.uCloudContrast!.value = env.cloudContrast;
+  syncWaterCloudUniforms(u, env);
   if (typeof env.rainIntensity === 'number') u.uRainIntensity!.value = env.rainIntensity;
   if (typeof env.wetness === 'number') u.uWetness!.value = env.wetness;
   if (typeof env.rippleTime === 'number') u.uAshfoxRippleTime!.value = env.rippleTime;
@@ -534,6 +600,7 @@ function createWaterRegistryInternal(opts: {
             quality,
             worldFlowSpeed: opts.worldFlowSpeed,
           });
+          ensureWaterCloudUniforms(surface.uniforms);
           entry = {
             surface,
             variants: new Map(),

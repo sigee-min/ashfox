@@ -12,10 +12,40 @@ import {
   type SunVisibilityTierSpec,
 } from '../../../spec/sunVisibility/index';
 import { withRenderState, type ThreeCsm } from '../adapter';
+import { CLOUD_VOLUME_CONFIG, computeCloudFieldWindow } from '../cloudVolume';
+import cloudDensityGlsl from '../../adapters/v185/shaders/cloudDensity.glsl';
 import fullscreenVertGlsl from '../../adapters/v185/shaders/sunVisibility/fullscreen.vert.glsl';
 import sunVisibilityCoreGlsl from '../../adapters/v185/shaders/sunVisibility/sunVisibility.glsl';
 import shaftsFragGlsl from '../../adapters/v185/shaders/sunVisibility/shafts.frag.glsl';
 import shaftUpsampleFragGlsl from '../../adapters/v185/shaders/sunVisibility/shaftUpsample.frag.glsl';
+
+const buildCloudFieldFragGlsl = (): string => `
+varying vec2 vUv;
+uniform vec4 uAshfoxCloudFieldWindow;
+uniform vec4 uAshfoxCloudShadow;
+uniform vec4 uAshfoxCloudWind;
+uniform vec4 uAshfoxCloudAdvect;
+uniform vec4 uAshfoxSunVisDir;
+void main() {
+  vec2 hitXZ = (vUv - 0.5) / max(uAshfoxCloudFieldWindow.z, 0.00001) + uAshfoxCloudFieldWindow.xy;
+  vec3 worldPos = vec3(hitXZ.x, uAshfoxCloudFieldWindow.w, hitXZ.y);
+  vec3 sunDir = normalize(uAshfoxSunVisDir.xyz);
+  float t = ashfoxCloudTransmittance(
+    worldPos,
+    sunDir,
+    uAshfoxCloudShadow.x,
+    uAshfoxCloudShadow.y,
+    uAshfoxCloudShadow.z,
+    uAshfoxCloudAdvect.w,
+    uAshfoxCloudWind.z,
+    uAshfoxCloudShadow.w,
+    uAshfoxCloudAdvect.xy,
+    uAshfoxCloudAdvect.z,
+    ${CLOUD_VOLUME_CONFIG.fieldLightSteps}
+  );
+  gl_FragColor = vec4(t, t, t, 1.0);
+}
+`;
 
 interface SunVisibilityUniforms {
   readonly uAshfoxSunDepthAtlas: { value: THREE.Texture | null };
@@ -26,6 +56,10 @@ interface SunVisibilityUniforms {
   readonly uAshfoxCascadeSplits: { value: THREE.Vector4 };
   readonly uAshfoxCloudShadow: { value: THREE.Vector4 };
   readonly uAshfoxCloudWind: { value: THREE.Vector4 };
+  readonly uAshfoxCloudAdvect: { value: THREE.Vector4 };
+  readonly uAshfoxCloudFieldWindow: { value: THREE.Vector4 };
+  readonly uAshfoxCloudFieldTex: { value: THREE.Texture | null };
+  readonly uAshfoxCloudFieldReady: { value: number };
   readonly uAshfoxSunVisDir: { value: THREE.Vector4 };
   readonly uAshfoxSunVisSunColor: { value: THREE.Color };
   readonly uAshfoxShaftParams: { value: THREE.Vector4 };
@@ -42,9 +76,13 @@ interface SunVisibilityMetrics {
   readonly shaftHeight: number;
   readonly shaftBytes: number;
   readonly shaftDepthBytes: number;
+  readonly cloudFieldWidth: number;
+  readonly cloudFieldHeight: number;
+  readonly cloudFieldBytes: number;
   readonly totalBytes: number;
   readonly depthSyncCount: number;
   readonly shaftRenderCount: number;
+  readonly cloudFieldBakeCount: number;
   readonly resizes: number;
 }
 
@@ -52,10 +90,15 @@ interface SunVisibilityCloudInput {
   readonly altitudeM: number;
   readonly coverage: number;
   readonly density: number;
+  readonly contrast?: number;
   readonly storm: number;
   readonly clockS: number;
   readonly windScaleX: number;
   readonly windScaleZ: number;
+  readonly windDirX?: number;
+  readonly windDirZ?: number;
+  readonly windSpeedMps?: number;
+  readonly camPos?: THREE.Vector3;
   readonly cloudLayers: number;
 }
 
@@ -70,7 +113,13 @@ interface SunVisibilityShaftOptions {
 const SUN_VIS_MAX_CASCADES = 4;
 const SUN_VIS_BYTES_PER_DEPTH24 = 4;
 const SUN_VIS_BYTES_PER_RGBA16F = 8;
+const SUN_VIS_BYTES_PER_RGBA8 = 4;
 const SCISSOR_BOX_SCRATCH = new THREE.Vector4();
+const ZERO_CAM_POS = new THREE.Vector3(0, 0, 0);
+const defaultWindDir = (): readonly [number, number] => {
+  const len = Math.hypot(CLOUD_VOLUME_CONFIG.baseWindDirX, CLOUD_VOLUME_CONFIG.baseWindDirZ);
+  return [CLOUD_VOLUME_CONFIG.baseWindDirX / len, CLOUD_VOLUME_CONFIG.baseWindDirZ / len];
+};
 
 interface SavedScissor {
   readonly enabled: boolean;
@@ -171,12 +220,20 @@ export function createSunVisUniforms(tierSpec: SunVisibilityTierSpec): SunVisibi
     uAshfoxCascadeSplits: { value: new THREE.Vector4(32, 90, 160, 220) },
     uAshfoxCloudShadow: { value: new THREE.Vector4(220, 0, 0, 0) },
     uAshfoxCloudWind: { value: new THREE.Vector4(1, 1, 0, tierSpec.cloudLayers) },
+    uAshfoxCloudAdvect: {
+      value: new THREE.Vector4(...defaultWindDir(), CLOUD_VOLUME_CONFIG.baseWindSpeedMps, 1),
+    },
+    uAshfoxCloudFieldWindow: {
+      value: new THREE.Vector4(0, 0, 1 / CLOUD_VOLUME_CONFIG.fieldSpanM, 220),
+    },
+    uAshfoxCloudFieldTex: { value: null },
+    uAshfoxCloudFieldReady: { value: 0 },
     uAshfoxSunVisDir: { value: new THREE.Vector4(0, 1, 0, 1) },
     uAshfoxSunVisSunColor: { value: new THREE.Color(1, 1, 1) },
     uAshfoxShaftParams: {
       value: new THREE.Vector4(
         SUN_VISIBILITY_SHAFT_EXTINCTION,
-        Math.max(SUN_VISIBILITY_SHAFT_ANISOTROPY_G, 0.8),
+        Math.max(SUN_VISIBILITY_SHAFT_ANISOTROPY_G, 0.84),
         SUN_VISIBILITY_SHAFT_MAX_DIST_M,
         SUN_VISIBILITY_DEPTH_REJECT_SIGMA_M,
       ),
@@ -198,6 +255,10 @@ export function syncSunVisUniformValues(
   target.uAshfoxCascadeSplits.value.copy(source.uAshfoxCascadeSplits.value);
   target.uAshfoxCloudShadow.value.copy(source.uAshfoxCloudShadow.value);
   target.uAshfoxCloudWind.value.copy(source.uAshfoxCloudWind.value);
+  target.uAshfoxCloudAdvect.value.copy(source.uAshfoxCloudAdvect.value);
+  target.uAshfoxCloudFieldWindow.value.copy(source.uAshfoxCloudFieldWindow.value);
+  target.uAshfoxCloudFieldTex.value = source.uAshfoxCloudFieldTex.value;
+  target.uAshfoxCloudFieldReady.value = source.uAshfoxCloudFieldReady.value;
   target.uAshfoxSunVisDir.value.copy(source.uAshfoxSunVisDir.value);
   target.uAshfoxSunVisSunColor.value.copy(source.uAshfoxSunVisSunColor.value);
   target.uAshfoxShaftParams.value.copy(source.uAshfoxShaftParams.value);
@@ -291,11 +352,20 @@ export class SunVisibilityPass {
   };
   private depthSyncCount = 0;
   private shaftRenderCount = 0;
+  private cloudFieldBakeCount = 0;
   private resizes = 0;
   private lastCsm: ThreeCsm | null = null;
   private pendingDirtyMask = 0b1111;
   private inShaftPass = false;
   private shaftIntensity = 0.85;
+  private cloudFieldTarget: THREE.WebGLRenderTarget | null = null;
+  private cloudFieldMat: THREE.ShaderMaterial | null = null;
+  private cloudFieldScene: THREE.Scene | null = null;
+  private cloudFieldCam: THREE.OrthographicCamera | null = null;
+  private cloudFieldRenderer: THREE.WebGLRenderer | null = null;
+  private cloudFieldKey = '';
+  private cloudFieldDirty = true;
+  private readonly cloudCamScratch = new THREE.Vector3();
 
   private shaftDepthTarget: THREE.WebGLRenderTarget | null = null;
   private shaftDepthFbo: WebGLFramebuffer | null = null;
@@ -337,7 +407,9 @@ export class SunVisibilityPass {
     this.depthSyncHook.renderOrder = -1000;
     this.depthSyncHook.userData = { ashfoxRole: 'vfx' };
     this.depthSyncHook.onBeforeRender = (renderer) => {
-      if (!this.active || !this.lastCsm) return;
+      if (!this.active) return;
+      this.bakeCloudField(renderer);
+      if (!this.lastCsm) return;
       if (this.syncCascadeDepth(renderer, this.lastCsm, this.pendingDirtyMask) > 0) {
         this.pendingDirtyMask = 0;
       }
@@ -346,6 +418,7 @@ export class SunVisibilityPass {
     const data = new Uint8Array([255, 255, 255, 255]);
     this.fallbackDepth = new THREE.DataTexture(data, 1, 1, THREE.RGBAFormat);
     this.fallbackDepth.needsUpdate = true;
+    this.uniforms.uAshfoxCloudFieldTex.value = this.fallbackDepth;
     this.quadGeo = new THREE.PlaneGeometry(2, 2);
     this.upsampleMat = new THREE.ShaderMaterial({
       name: 'ashfox_sun_shafts_upsample',
@@ -489,12 +562,111 @@ export class SunVisibilityPass {
     this.verifiedSceneMaps = new WeakSet();
     this.disposeAtlas();
     this.disposeSceneDepthCopy();
+    this.disposeCloudField();
     this.shaftTarget?.dispose();
     this.shaftTarget = null;
     this.shaftW = 0;
     this.shaftH = 0;
     this.upsampleMat.uniforms.uShaftTex!.value = this.fallbackDepth;
     this.pendingDirtyMask = 0b1111;
+  }
+
+  private ensureCloudFieldResources(renderer: THREE.WebGLRenderer): boolean {
+    if (this.cloudFieldTarget && this.cloudFieldRenderer === renderer && this.cloudFieldMat) {
+      return true;
+    }
+    this.disposeCloudField();
+    this.cloudFieldRenderer = renderer;
+    const size = CLOUD_VOLUME_CONFIG.fieldSize;
+    this.cloudFieldTarget = new THREE.WebGLRenderTarget(size, size, {
+      type: THREE.UnsignedByteType,
+      format: THREE.RGBAFormat,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      wrapS: THREE.ClampToEdgeWrapping,
+      wrapT: THREE.ClampToEdgeWrapping,
+      depthBuffer: false,
+      stencilBuffer: false,
+      generateMipmaps: false,
+    });
+    this.cloudFieldTarget.texture.name = 'ashfoxCloudTransmittanceField';
+    this.cloudFieldCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    this.cloudFieldMat = new THREE.ShaderMaterial({
+      name: 'ashfox_cloud_transmittance_field',
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+      vertexShader: fullscreenVertGlsl,
+      fragmentShader: `${cloudDensityGlsl}\n${buildCloudFieldFragGlsl()}`,
+      uniforms: {
+        uAshfoxCloudFieldWindow: this.uniforms.uAshfoxCloudFieldWindow,
+        uAshfoxCloudShadow: this.uniforms.uAshfoxCloudShadow,
+        uAshfoxCloudWind: this.uniforms.uAshfoxCloudWind,
+        uAshfoxCloudAdvect: this.uniforms.uAshfoxCloudAdvect,
+        uAshfoxSunVisDir: this.uniforms.uAshfoxSunVisDir,
+      },
+    });
+    const quad = new THREE.Mesh(this.quadGeo, this.cloudFieldMat);
+    quad.frustumCulled = false;
+    this.cloudFieldScene = new THREE.Scene();
+    this.cloudFieldScene.add(quad);
+    return true;
+  }
+
+  private computeCloudFieldKey(): string {
+    const s = this.uniforms.uAshfoxCloudShadow.value;
+    const w = this.uniforms.uAshfoxCloudWind.value;
+    const a = this.uniforms.uAshfoxCloudAdvect.value;
+    const win = this.uniforms.uAshfoxCloudFieldWindow.value;
+    const d = this.uniforms.uAshfoxSunVisDir.value;
+    return `${s.x.toFixed(1)}|${s.y.toFixed(3)}|${s.z.toFixed(3)}|${s.w.toFixed(2)}|${w.z.toFixed(3)}|${a.x.toFixed(3)}|${a.y.toFixed(3)}|${a.z.toFixed(2)}|${a.w.toFixed(3)}|${win.x}|${win.y}|${d.x.toFixed(3)}|${d.y.toFixed(3)}|${d.z.toFixed(3)}`;
+  }
+
+  /** Bakes the bounded world-space 3D cloud transmittance cache only when cloud/sun/window state changes. */
+  bakeCloudField(renderer: THREE.WebGLRenderer): boolean {
+    if (!this.active || this.trackContext(renderer)) return false;
+    const cs = this.uniforms.uAshfoxCloudShadow.value;
+    const sd = this.uniforms.uAshfoxSunVisDir.value;
+    if (cs.y <= 0.001 || cs.z <= 0.001 || sd.y <= 0.004) {
+      this.uniforms.uAshfoxCloudFieldReady.value = 0;
+      if (this.uniformMirror) this.uniformMirror.uAshfoxCloudFieldReady.value = 0;
+      return false;
+    }
+    const key = this.computeCloudFieldKey();
+    if (
+      !this.cloudFieldDirty &&
+      this.cloudFieldRenderer === renderer &&
+      this.cloudFieldTarget &&
+      key === this.cloudFieldKey
+    ) {
+      this.uniforms.uAshfoxCloudFieldTex.value = this.cloudFieldTarget.texture;
+      this.uniforms.uAshfoxCloudFieldReady.value = 1;
+      if (this.uniformMirror) {
+        this.uniformMirror.uAshfoxCloudFieldTex.value = this.cloudFieldTarget.texture;
+        this.uniformMirror.uAshfoxCloudFieldReady.value = 1;
+      }
+      return false;
+    }
+    this.ensureCloudFieldResources(renderer);
+    if (!this.cloudFieldTarget || !this.cloudFieldScene || !this.cloudFieldCam) return false;
+    const target = this.cloudFieldTarget;
+    const scene = this.cloudFieldScene;
+    const cam = this.cloudFieldCam;
+    withRenderState(renderer, () => {
+      renderer.autoClear = false;
+      renderer.setRenderTarget(target);
+      renderer.render(scene, cam);
+    });
+    this.cloudFieldKey = key;
+    this.cloudFieldDirty = false;
+    this.cloudFieldBakeCount += 1;
+    this.uniforms.uAshfoxCloudFieldTex.value = target.texture;
+    this.uniforms.uAshfoxCloudFieldReady.value = 1;
+    if (this.uniformMirror) {
+      this.uniformMirror.uAshfoxCloudFieldTex.value = target.texture;
+      this.uniformMirror.uAshfoxCloudFieldReady.value = 1;
+    }
+    return true;
   }
 
   /** Preallocates the single non-compare raw depth atlas once for this CSM configuration. */
@@ -572,11 +744,29 @@ export class SunVisibilityPass {
       clouds.storm,
       clouds.cloudLayers,
     );
+    const [defWindX, defWindZ] = defaultWindDir();
+    const windDirX = clouds.windDirX ?? defWindX;
+    const windDirZ = clouds.windDirZ ?? defWindZ;
+    const windSpeed = clouds.windSpeedMps ?? CLOUD_VOLUME_CONFIG.baseWindSpeedMps;
+    const contrast = clouds.contrast ?? 1;
+    this.uniforms.uAshfoxCloudAdvect.value.set(windDirX, windDirZ, windSpeed, contrast);
+    const camPos = clouds.camPos ? this.cloudCamScratch.copy(clouds.camPos) : ZERO_CAM_POS;
+    computeCloudFieldWindow(
+      camPos,
+      sunDir,
+      clouds.altitudeM,
+      this.uniforms.uAshfoxCloudFieldWindow.value,
+    );
     const daylightGate = Math.min(1, Math.max(0, (sunDir.y + 0.04) / 0.16));
     this.uniforms.uAshfoxSunVisDir.value.set(sunDir.x, sunDir.y, sunDir.z, daylightGate);
     this.uniforms.uAshfoxSunVisSunColor.value
       .copy(sunColor)
       .multiplyScalar(Math.max(0, sunIntensity));
+    if (renderer && this.active) {
+      this.bakeCloudField(renderer);
+    } else {
+      this.cloudFieldDirty = true;
+    }
     if (!this.active || !csm) return;
     if (renderer) this.ensureAtlas(renderer, csm);
     const count = Math.min(SUN_VIS_MAX_CASCADES, csm.lights.length);
@@ -785,7 +975,7 @@ export class SunVisibilityPass {
         depthWrite: false,
         toneMapped: false,
         vertexShader: fullscreenVertGlsl,
-        fragmentShader: `${sunVisibilityCoreGlsl}\n${shaftsFragGlsl}`,
+        fragmentShader: `${cloudDensityGlsl}\n${sunVisibilityCoreGlsl}\n${shaftsFragGlsl}`,
         uniforms: {
           uDepthTex: { value: this.fallbackDepth },
           uAshfoxSunDepthAtlas: this.uniforms.uAshfoxSunDepthAtlas,
@@ -796,6 +986,10 @@ export class SunVisibilityPass {
           uAshfoxCascadeMatrices: { value: this.cascadeMatrices },
           uAshfoxCloudShadow: this.uniforms.uAshfoxCloudShadow,
           uAshfoxCloudWind: this.uniforms.uAshfoxCloudWind,
+          uAshfoxCloudAdvect: this.uniforms.uAshfoxCloudAdvect,
+          uAshfoxCloudFieldWindow: this.uniforms.uAshfoxCloudFieldWindow,
+          uAshfoxCloudFieldTex: this.uniforms.uAshfoxCloudFieldTex,
+          uAshfoxCloudFieldReady: this.uniforms.uAshfoxCloudFieldReady,
           uAshfoxSunVisDir: this.uniforms.uAshfoxSunVisDir,
           uAshfoxSunVisSunColor: this.uniforms.uAshfoxSunVisSunColor,
           uAshfoxShaftParams: this.uniforms.uAshfoxShaftParams,
@@ -876,6 +1070,9 @@ export class SunVisibilityPass {
     const atlasBytes = this.atlasW * this.atlasH * SUN_VIS_BYTES_PER_DEPTH24;
     const shaftBytes = this.shaftW * this.shaftH * SUN_VIS_BYTES_PER_RGBA16F;
     const shaftDepthBytes = this.shaftDepthW * this.shaftDepthH * SUN_VIS_BYTES_PER_DEPTH24;
+    const cloudFieldWidth = this.cloudFieldTarget ? CLOUD_VOLUME_CONFIG.fieldSize : 0;
+    const cloudFieldHeight = this.cloudFieldTarget ? CLOUD_VOLUME_CONFIG.fieldSize : 0;
+    const cloudFieldBytes = cloudFieldWidth * cloudFieldHeight * SUN_VIS_BYTES_PER_RGBA8;
     return {
       tier: this.tier,
       active: this.active,
@@ -887,11 +1084,33 @@ export class SunVisibilityPass {
       shaftHeight: this.shaftH,
       shaftBytes,
       shaftDepthBytes,
-      totalBytes: atlasBytes + shaftBytes + shaftDepthBytes,
+      cloudFieldWidth,
+      cloudFieldHeight,
+      cloudFieldBytes,
+      totalBytes: atlasBytes + shaftBytes + shaftDepthBytes + cloudFieldBytes,
       depthSyncCount: this.depthSyncCount,
       shaftRenderCount: this.shaftRenderCount,
+      cloudFieldBakeCount: this.cloudFieldBakeCount,
       resizes: this.resizes,
     };
+  }
+
+  private disposeCloudField(): void {
+    this.uniforms.uAshfoxCloudFieldTex.value = this.fallbackDepth;
+    this.uniforms.uAshfoxCloudFieldReady.value = 0;
+    if (this.uniformMirror) {
+      this.uniformMirror.uAshfoxCloudFieldTex.value = this.fallbackDepth;
+      this.uniformMirror.uAshfoxCloudFieldReady.value = 0;
+    }
+    this.cloudFieldTarget?.dispose();
+    this.cloudFieldTarget = null;
+    this.cloudFieldMat?.dispose();
+    this.cloudFieldMat = null;
+    this.cloudFieldScene = null;
+    this.cloudFieldCam = null;
+    this.cloudFieldRenderer = null;
+    this.cloudFieldKey = '';
+    this.cloudFieldDirty = true;
   }
 
   private disposeAtlas(): void {
@@ -930,6 +1149,7 @@ export class SunVisibilityPass {
     this.contextCanvas = null;
     this.disposeAtlas();
     this.disposeSceneDepthCopy();
+    this.disposeCloudField();
     this.shaftTarget?.dispose();
     this.shaftTarget = null;
     this.shaftW = 0;
