@@ -196,6 +196,10 @@
                 && state is Dictionary<string, object> fields && fields.ContainsKey("life")))
                 manifest.worldState.life = null;
             manifest.worldState?.life?.ambientPresets?.Bind(document);
+            if (manifest.chunks != null && document.TryGetValue("chunks", out var rawChunks) && rawChunks is List<object> chunkDocs)
+                for (int i = 0; i < manifest.chunks.Length && i < chunkDocs.Count; i++)
+                    if (manifest.chunks[i] != null && chunkDocs[i] is Dictionary<string, object> chunkFields && !chunkFields.ContainsKey("voxelGi"))
+                        manifest.chunks[i].voxelGi = null;
             BindWorldSpawnPoints(document, manifest);
             AshfoxWorldHandle handle = null;
             handle = new AshfoxWorldHandle(manifest, baseDir, transform, () => DisposeWorldEntities(handle), quality);

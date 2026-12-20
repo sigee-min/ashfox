@@ -289,10 +289,13 @@
             }
             byte[] raw = giBin;
             string declaredPath = meta?.giBinPath;
-            if (!string.IsNullOrEmpty(declaredPath) && (raw == null || raw.Length == 0) && !string.IsNullOrEmpty(BaseDir))
+            if (!string.IsNullOrEmpty(declaredPath) && (raw == null || raw.Length == 0))
             {
-                string full = Path.Combine(BaseDir, declaredPath);
-                if (File.Exists(full)) raw = File.ReadAllBytes(full);
+                if (!string.IsNullOrEmpty(BaseDir))
+                {
+                    string full = Path.Combine(BaseDir, declaredPath);
+                    if (File.Exists(full)) raw = File.ReadAllBytes(full);
+                }
                 if (raw == null || raw.Length == 0)
                 {
                     EvictChunkGi(cx, cz);

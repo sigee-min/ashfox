@@ -899,7 +899,7 @@ internal static class Program
     {
         var runtime = new AshfoxRuntime();
         var noGi = runtime.LoadWorldFromJson(wetRoot.GetProperty("manifest").GetRawText(), "", "high");
-        noGi.RegisterChunk(0, 0, null); Check(noGi.ActiveGiBrickCount == 0, "no-GI valid"); noGi.Dispose();
+        noGi.RegisterChunk(0, 0, null); Check(noGi.ActiveGiBrickCount == 0 && noGi.Manifest.chunks[0].voxelGi == null, "no-GI valid"); noGi.Dispose();
         var doc = JsonNode.Parse(wetRoot.GetProperty("manifest").GetRawText()).AsObject();
         doc["chunks"][0]["giBinPath"] = "chunks/c_0_0.gi.bin"; doc["chunks"][0]["giBrickCount"] = 8;
         var b = new byte[28 + 8 * 72048];
@@ -922,6 +922,11 @@ internal static class Program
         ExpectThrows<InvalidDataException>(() => w.RegisterChunk(0, 0, null, giBin: badM), "GI bad magic");
         ExpectThrows<InvalidDataException>(() => w.RegisterChunk(0, 0, null, giBin: badN), "GI NaN");
         ExpectThrows<InvalidDataException>(() => w.RegisterChunk(0, 0, null), "GI missing");
+        var emptyBase = runtime.LoadWorldFromJson(doc.ToJsonString(), "", "high");
+        var badGo = new GameObject("gi_bad"); UnityEngine.Object.Destroyed.Clear();
+        ExpectThrows<InvalidDataException>(() => emptyBase.RegisterChunk(0, 0, badGo), "GI missing empty baseDir");
+        Check(UnityEngine.Object.Destroyed.Contains(badGo), "GI failure destroys chunkGo");
+        emptyBase.Dispose();
         Check(Ashfox.Sdk.VoxelGi.AshfoxVoxelGi.ValidateChunkMeta(0, 0, "../x.gi.bin", false, -1, false, 0, 0, 0, 0f, null, null, 0, 0) != null, "GI path");
         w.RegisterChunk(0, 0, null, giBin: b); Check(w.ActiveGiBrickCount == 8, "GI reload 8");
         w.SetQuality("mobile"); Check(w.VoxelGi == null && w.ActiveGiBrickCount == 0, "GI mobile off");

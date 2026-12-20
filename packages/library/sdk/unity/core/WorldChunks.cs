@@ -40,7 +40,10 @@
         {
             if (_disposed) { if (chunkGo != null) UnityEngine.Object.Destroy(chunkGo); return; }
             var meta = FindChunkMeta(cx, cz);
-            var (giBytes, giBricks) = ValidateAndDecodeChunkGi(cx, cz, meta, giBin);
+            byte[] giBytes;
+            Ashfox.Sdk.VoxelGi.VoxelGiBrick[] giBricks;
+            try { (giBytes, giBricks) = ValidateAndDecodeChunkGi(cx, cz, meta, giBin); }
+            catch { if (chunkGo != null) UnityEngine.Object.Destroy(chunkGo); throw; }
             UnloadChunk(cx, cz);
             TerrainData td = null;
             GameObject colliderHost = null;

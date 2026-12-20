@@ -309,10 +309,11 @@ class AshfoxWorldHandle:
 			return {"ok": false, "error": meta_err, "bytes": PackedByteArray(), "bricks": []}
 		var raw := gi_bin
 		var declared_path := str(meta.get("giBinPath", ""))
-		if not declared_path.is_empty() and raw.is_empty() and not base_dir.is_empty():
-			var full_path := base_dir.path_join(declared_path)
-			if FileAccess.file_exists(full_path):
-				raw = FileAccess.get_file_as_bytes(full_path)
+		if not declared_path.is_empty() and raw.is_empty():
+			if not base_dir.is_empty():
+				var full_path := base_dir.path_join(declared_path)
+				if FileAccess.file_exists(full_path):
+					raw = FileAccess.get_file_as_bytes(full_path)
 			if raw.is_empty():
 				return {"ok": false, "error": "Voxel GI payload missing for chunk (%d, %d)" % [cx, cz], "bytes": PackedByteArray(), "bricks": []}
 		if raw.is_empty():
