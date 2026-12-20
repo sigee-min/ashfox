@@ -3,7 +3,9 @@ import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { modelFrame } from '../../src/compiler/world/modelFrame';
 import { resolvePropBundle } from '../../src/export/targets/gltf/world/propBundle';
-import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
+import { packWorldSurfaces } from '../../src/export/targets/gltf/world/surfacePacking';
+import { encodeChunkDraft } from '../../src/export/targets/gltf/world/worldChunkGlb';
+import { prepareWorldChunk } from '../../src/export/targets/gltf/world/worldGltf';
 import { collectStandingProps } from '../../src/export/targets/gltf/world/worldScatterBatch';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { testFixtures } from '../support/fixtures';
@@ -45,12 +47,20 @@ const buildPoi = (asset: string) => {
 };
 const drawnGate = (prod: WorldProduct) =>
   evaluateWorldAudit(prod).hardGates.find((g) => g.id === 'drawn_prop_assets')!;
+const exportChunkDrafts = (prod: WorldProduct, settings?: { world: { terrainTilePx: 128 } }) => {
+  const drafts = [];
+  for (let cz = 0; cz < prod.heightfield.chunksPerAxis; cz += 1) {
+    for (let cx = 0; cx < prod.heightfield.chunksPerAxis; cx += 1)
+      drafts.push(prepareWorldChunk(prod, cx, cz, settings));
+  }
+  packWorldSurfaces(prod, drafts, settings);
+  return drafts.map((c) => encodeChunkDraft(c.draft));
+};
+
 const unknown = buildPoi('mystery_obelisk');
 assert.equal(drawnGate(unknown).passed, false);
 assert.equal(
-  buildWorldGltfBundle(unknown).chunks.filter((c) =>
-    Buffer.from(c.glbBytes).includes('_lod0_scatter'),
-  ).length,
+  exportChunkDrafts(unknown).filter((glb) => Buffer.from(glb).includes('_lod0_scatter')).length,
   0,
 );
 for (const asset of ['alarm_bell', 'war_banner', 'wall_lantern']) {
@@ -68,7 +78,7 @@ registerTest(
       { models: propModels, structures: new Map(), file: 'uv_probe.ashfox' },
     );
     const minUvMargin = (tilePx?: 128) => {
-      const b = buildWorldGltfBundle(
+      const glbs = exportChunkDrafts(
         bell,
         tilePx ? { world: { terrainTilePx: tilePx } } : undefined,
       );
@@ -79,7 +89,7 @@ registerTest(
         }[];
       };
       const { doc, bin } = parseGlb<ScatterDoc>(
-        b.chunks.find((c) => Buffer.from(c.glbBytes).includes('world_scatter'))!.glbBytes,
+        glbs.find((g) => Buffer.from(g).includes('world_scatter'))!,
       );
       const matIdx = doc.materials.findIndex((m) => m.name === 'world_scatter');
       const prim = doc.meshes.flatMap((m) => m.primitives).find((p) => p.material === matIdx)!;

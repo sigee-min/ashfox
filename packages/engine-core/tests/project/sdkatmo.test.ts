@@ -6,7 +6,10 @@ import {
   WORLD_WEATHER_RESPONSE_WIRE,
 } from '../../../library/sdk/spec/ambientWire';
 import { LOOK_CLOUDS_WIRE, LOOK_WEATHER_WIRE } from '../../../library/sdk/spec/lookWire';
+import { atmosphereFromLook } from '../../../library/sdk/spec/lookAtmosphere';
 import { WetnessController } from '../../../library/sdk/spec/wetness';
+import { parseWorldSource } from '../../src/project/world';
+import { compileWithStdLook } from '../support/look';
 import {
   GOLDEN,
   NIGHT,
@@ -530,11 +533,15 @@ world atmo_probe {
   assert.equal(gpu.glErr, 0, 'zero WebGL2 errors in sdkatmo');
   // Physical clouds/fog/weather DSL & three-engine weather/atmosphere wire parity.
   const phys = (n: string, b: string) =>
-    compileWorldBundlePayload(
-      n,
-      `ashfox 1\nworld ${n} { terrain { size = 64u; chunk_size = 64u; seed = 7; edge = ocean; hydrology { rivers = 0; lakes = false; } } look { preset = sunlit_voxel; ${b} } region core { landform = continent; at = (0, 0); radius = 28; elevation = 4; climate = temperate; blend = 2; } }`,
-      false,
-    ).manifest.atmosphere as Record<string, unknown>;
+    atmosphereFromLook(
+      compileWithStdLook(
+        parseWorldSource(
+          `ashfox 1\nworld ${n} { terrain { size = 64u; chunk_size = 64u; seed = 7; edge = ocean; hydrology { rivers = 0; lakes = false; } } look { preset = sunlit_voxel; ${b} } region core { landform = continent; at = (0, 0); radius = 28; elevation = 4; climate = temperate; blend = 2; } }`,
+          `${n}.ashfox`,
+        ),
+        { structures: new Map(), models: new Map(), file: `${n}.ashfox` },
+      ).look,
+    );
   const body =
     'clouds { altitude = 180; coverage = 0.72; density = 1.6; contrast = 1.35; } fog { density = 0.0025; height_falloff = 0.02; } weather { rain = 0.5; wetness = 0.8; puddle_level = 0.6; ripple_rate = 0; }';
   const aAtmo = phys('phys_a', body);

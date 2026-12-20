@@ -136,6 +136,9 @@ export const makeWeatherParticlePresets = () => {
 };
 
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
+import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
+import { buildDeclaredCanopyGlb } from '../../src/export/targets/gltf/world/worldCanopy';
+import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { compileWithStdLook } from './look';
 import { parseWorldSource } from '../../src/project/world';
 
@@ -151,6 +154,16 @@ export const compileWorldBundlePayload = (
     models: new Map(),
     file,
   });
+  if (!includeChunk && !includeTextures) {
+    const canopy = buildDeclaredCanopyGlb(world);
+    return {
+      manifest: JSON.parse(buildWorldManifestJson(world, [], canopy !== undefined, [])) as Record<
+        string,
+        unknown
+      >,
+      horizonB64: Buffer.from(buildWorldHorizonGlb(world)).toString('base64'),
+    };
+  }
   const bundle = buildWorldGltfBundle(world);
   return {
     manifest: JSON.parse(bundle.manifestJson) as Record<string, unknown>,
