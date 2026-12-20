@@ -37,6 +37,18 @@ world sky_remount {
       const draw = (r: THREE.WebGLRenderer, gl: WebGLRenderingContext, s: THREE.Scene, c: THREE.Camera) => { const px = new Uint8Array(4096); return (r.render(s, c), gl.readPixels(0, 0, 32, 32, gl.RGBA, gl.UNSIGNED_BYTE, px), px); };
       const luma = (px: Uint8Array) => px.reduce((a, v, i) => (i % 4 < 3 ? a + v : a), 0) / 1024;
       const baseA = snap(rA), baseB = snap(rB);
+      let envBakes = 0;
+      const oFC = THREE.PMREMGenerator.prototype.fromCubemap;
+      THREE.PMREMGenerator.prototype.fromCubemap = function (t) { envBakes++; return oFC.call(this, t); };
+      const loseRestore = async (r: THREE.WebGLRenderer, gl: WebGLRenderingContext) => {
+        const ext = gl.getExtension('WEBGL_lose_context')!;
+        ok(ext, 'WEBGL_lose_context');
+        const wait = (ev: string) => new Promise<void>((res) => r.domElement.addEventListener(ev, () => res(), { once: true }));
+        r.domElement.addEventListener('webglcontextlost', (e) => e.preventDefault(), { once: true });
+        const lost = wait('webglcontextlost'); ext.loseContext(); await lost;
+        await new Promise((res) => setTimeout(res, 0));
+        const restored = wait('webglcontextrestored'); ext.restoreContext(); await restored;
+      };
       try {
         const [sA, sB] = [new THREE.Scene(), new THREE.Scene()];
         const [cA, cB] = [new THREE.PerspectiveCamera(46, 1, 0.25, 4000), new THREE.PerspectiveCamera(46, 1, 0.25, 4000)];
@@ -67,6 +79,33 @@ world sky_remount {
         eq(skyCompiles, 0, 'remount reuses sky/LUT/PMREM programs');
         const wB = await rtB.loadWorld('sky_remount', { camera: cB, manifest, quality: 'high', streamSidecars: false });
         wB.update(0.016, cB); draw(rB, glB, sB, cB);
+        const envB0 = sB.environment;
+        const wR = await rtA.loadWorld('sky_remount', { camera: cA, manifest, quality: 'high', streamSidecars: false });
+        wR.update(0.016, cA); draw(rA, glA, sA, cA);
+        const probe = new THREE.Mesh(new THREE.SphereGeometry(4, 16, 12), new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: 0.08 }));
+        probe.position.set(0, 12, 18); sA.add(probe);
+        const probePx = draw(rA, glA, sA, cA), probeRef = luma(probePx), env0 = sA.environment;
+        envBakes = 0;
+        wR.atmosphere!.setEnabled(false); eq(sA.environment, null, 'disabled restores host env');
+        wR.atmosphere!.setEnabled(true); wR.update(0.016, cA);
+        eq(sA.environment, env0, 'toggle without loss keeps envRT'); eq(envBakes, 0, 'toggle without loss skips bake');
+        wR.atmosphere!.setEnabled(false);
+        await loseRestore(rA, glA);
+        eq(sA.environment, null, 'host env preserved across restore while disabled');
+        wR.atmosphere!.setEnabled(true); wR.update(0.016, cA);
+        ok(sA.environment && sA.environment !== env0, 'disabled restore replaces stale envRT');
+        eq(envBakes, 1, 'disabled restore bakes env once');
+        while (glA.getError());
+        ok(Math.abs(luma(draw(rA, glA, sA, cA)) - probeRef) < 12, 'restored env produces valid lighting');
+        eq(glA.getError(), 0, 'restored frame has zero GL errors');
+        wR.update(0.016, cA); draw(rA, glA, sA, cA); eq(envBakes, 1, 'unchanged frame skips rebake');
+        const env1 = sA.environment;
+        await loseRestore(rA, glA); wR.update(0.016, cA);
+        ok(sA.environment && sA.environment !== env1, 'active restore replaces envRT');
+        eq(envBakes, 2, 'active restore bakes env once');
+        wR.update(0.016, cA); eq(envBakes, 2, 'active unchanged frame skips rebake');
+        eq(sB.environment, envB0, 'rB unaffected by rA restore');
+        sA.remove(probe); probe.geometry.dispose(); probe.material.dispose(); wR.dispose();
         rtA.dispose();
         eq(snap(rA).t < idleRef!.t, true, 'rtA releases pool textures'); eq(snap(rA).g, baseA.g, 'rtA geometries'); eq(snap(rA).p, baseA.p, 'rtA programs');
         wB.dispose();
@@ -76,8 +115,11 @@ world sky_remount {
         eq(snap(rB).p, baseB.p, 'context loss releases idle pool');
         rtB.dispose();
         eq(snap(rB).t < idleB.t, true, 'rtB releases pool textures'); eq(snap(rB).g, baseB.g, 'rtB geometries');
+        // Clear GL_INVALID_OPERATION left when Three disposes pre-loss handles on the restored context.
+        while (glA.getError());
+        draw(rB, glB, sB, cB);
         return { ok: true, glErr: glA.getError() || glB.getError() };
-      } finally { URL.revokeObjectURL(url); rA.dispose(); rA.forceContextLoss(); rB.dispose(); rB.forceContextLoss(); }
+      } finally { THREE.PMREMGenerator.prototype.fromCubemap = oFC; URL.revokeObjectURL(url); rA.dispose(); rA.forceContextLoss(); rB.dispose(); rB.forceContextLoss(); }
     }
     `,
     { NOON, NIGHT, compiled },

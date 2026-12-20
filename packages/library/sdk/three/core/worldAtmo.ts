@@ -242,15 +242,43 @@ function acquireSkyEnvBaker(renderer: THREE.WebGLRenderer): SkyBakeLease<ThreeSk
 
 function releaseEnvBakerIfStale(
   lease: SkyBakeLease<ThreeSkyEnvironmentBaker> | null,
-  prevGen: number,
-  nextGen: number,
+  stale: boolean,
 ): SkyBakeLease<ThreeSkyEnvironmentBaker> | null {
-  if (lease && prevGen !== nextGen) {
+  if (lease && stale) {
     lease.release();
     return null;
   }
   return lease;
 }
+
+const isEnvBakeStale = (
+  renderer: THREE.WebGLRenderer | undefined,
+  envContextDirty: boolean,
+  envRT: THREE.WebGLRenderTarget | null,
+  envBakerGen: number,
+): boolean =>
+  Boolean(
+    renderer && (envContextDirty || (envRT && envBakerGen !== getSkyBakeGeneration(renderer))),
+  );
+
+const restoreSkyIfNeeded = (
+  renderer: THREE.WebGLRenderer,
+  skyLut: {
+    readonly needsRestore: boolean;
+    ensureBaked(r: THREE.WebGLRenderer, force?: boolean): void;
+  },
+  envStale: boolean,
+  hasEnv: boolean,
+  bakeEnv: (force?: boolean) => void,
+  bindEnv: () => void,
+): void => {
+  const lutStale = skyLut.needsRestore;
+  if (lutStale) skyLut.ensureBaked(renderer, true);
+  if (envStale || (lutStale && !hasEnv)) {
+    bakeEnv(true);
+    bindEnv();
+  }
+};
 
 const canReuseEnvBake = (
   force: boolean,
@@ -279,7 +307,7 @@ function skyLutOpticalKey(u: SkyLutUniformSource): string {
 }
 
 /** Reusable 128x64 equirectangular physical-sky scattering LUT; re-bakes only on input/stage change or context restore. */
-function createWorldSkyLut(skyU: SkyLutUniformSource) {
+function createWorldSkyLut(skyU: SkyLutUniformSource, onRestored?: () => void) {
   let target: THREE.WebGLRenderTarget | null = null;
   let lutScene: THREE.Scene | null = null;
   let lutCam: THREE.OrthographicCamera | null = null;
@@ -292,6 +320,7 @@ function createWorldSkyLut(skyU: SkyLutUniformSource) {
   const onContextRestored = (): void => {
     contextDirty = true;
     lastKey = null;
+    onRestored?.();
   };
   const detachRenderer = (): void => {
     boundRenderer?.domElement?.removeEventListener('webglcontextrestored', onContextRestored);
@@ -801,6 +830,25 @@ const syncAerialMeta = (
   syncCloudVolumeUniforms(cloudVol, null, rain, tier);
 };
 
+const createWetTuningUniforms = (wTune: WetnessTuningSpec) => ({
+  uAshfoxWetTuning: uVal(
+    new THREE.Vector4(
+      wTune.porosityDarkening,
+      wTune.roughnessDrop,
+      wTune.minWetRoughness,
+      wTune.normalFlatten,
+    ),
+  ),
+  uAshfoxWetRipple: uVal(
+    new THREE.Vector4(
+      wTune.rippleFrequency,
+      wTune.rippleSpeed,
+      wTune.verticalSheenGain,
+      wTune.skyExposureDryCutoff,
+    ),
+  ),
+});
+
 interface WorldAtmoMeta {
   readonly seaLevel?: number;
   readonly atmosphere?: WorldAtmosphereWire;
@@ -877,7 +925,10 @@ export function createAshfoxWorldAtmosphere(
     uSkyLut: uVal<THREE.Texture | null>(null),
     uHasSkyLut: uVal(0),
   };
-  const skyLut = createWorldSkyLut(skyU);
+  let envContextDirty = false;
+  const skyLut = createWorldSkyLut(skyU, () => {
+    envContextDirty = true;
+  });
   // Fresh private ShaderMaterial per mount; first disposed mount anchors the live runtime's programs.
   const skyMatLease = acquireSkyMaterial(renderer, skyU);
   const skyMat = skyMatLease.value;
@@ -907,22 +958,7 @@ export function createAshfoxWorldAtmosphere(
     uAshfoxShoreMap: uVal(shore.emptyTexture),
     uAshfoxShoreBounds: uVal(new THREE.Vector4(0, 0, 0, 0)),
     uAshfoxShoreRange: uVal(new THREE.Vector4(0, 1, 0, 0)),
-    uAshfoxWetTuning: uVal(
-      new THREE.Vector4(
-        wTune.porosityDarkening,
-        wTune.roughnessDrop,
-        wTune.minWetRoughness,
-        wTune.normalFlatten,
-      ),
-    ),
-    uAshfoxWetRipple: uVal(
-      new THREE.Vector4(
-        wTune.rippleFrequency,
-        wTune.rippleSpeed,
-        wTune.verticalSheenGain,
-        wTune.skyExposureDryCutoff,
-      ),
-    ),
+    ...createWetTuningUniforms(wTune),
   };
   syncWetnessUniforms(wetnessUniforms, wetness);
   const lightBake: AshfoxLightBakeUniforms = {
@@ -1016,6 +1052,7 @@ export function createAshfoxWorldAtmosphere(
     if (disposeBaker) {
       envBakerLease?.release();
       envBakerLease = null;
+      envContextDirty = false;
     }
     lastBakedKey = null;
     pendingBake = pending;
@@ -1024,13 +1061,14 @@ export function createAshfoxWorldAtmosphere(
   const bakeEnvironment = (force = false): void => {
     if (!renderer) return;
     const gen = getSkyBakeGeneration(renderer);
+    const stale = envContextDirty || envBakerGen !== gen;
     // Capture the effective shader inputs and look bounce tints, not the stage label or weather fog.
     const key = envBakeKey(skyMat.uniforms, skyBounceColor, groundBounceColor);
-    if (canReuseEnvBake(force, envBakerGen === gen, lastBakedKey === key, envRT)) {
+    if (canReuseEnvBake(force, !stale, lastBakedKey === key, envRT)) {
       pendingBake = false;
       return;
     }
-    envBakerLease = releaseEnvBakerIfStale(envBakerLease, envBakerGen, gen);
+    envBakerLease = releaseEnvBakerIfStale(envBakerLease, stale);
     envRT?.dispose();
     envRT = null;
     const envScene = new THREE.Scene();
@@ -1047,9 +1085,10 @@ export function createAshfoxWorldAtmosphere(
       skyU.uGround.value.lerp(groundBounceColor, 0.45);
       skyU.uHasSkyLut.value = 0;
       envBakerLease ??= acquireSkyEnvBaker(renderer);
-      envBakerGen = gen;
       envRT = envBakerLease.value.bake(envScene);
+      envBakerGen = gen;
       lastBakedKey = key;
+      envContextDirty = false;
       pendingBake = false;
     } finally {
       skyU.uTime.value = savedTime;
@@ -1293,7 +1332,8 @@ export function createAshfoxWorldAtmosphere(
         host: renderer ? readHostState(renderer) : null,
       };
       if (renderer) skyLut.ensureBaked(renderer);
-      if (pendingBake || !envRT) bakeEnvironment();
+      if (pendingBake || !envRT || isEnvBakeStale(renderer, envContextDirty, envRT, envBakerGen))
+        bakeEnvironment();
       if (envRT) {
         scene.environment = envRT.texture;
         scene.environmentIntensity = environmentIntensity;
@@ -1399,10 +1439,17 @@ export function createAshfoxWorldAtmosphere(
     },
     update(camera, delta = 0) {
       if (!attached || !enabled) return;
-      if (renderer && skyLut.needsRestore) {
-        skyLut.ensureBaked(renderer, true);
-        bakeEnvironment(true);
-        scene.environment = envRT?.texture ?? scene.environment;
+      if (renderer) {
+        restoreSkyIfNeeded(
+          renderer,
+          skyLut,
+          isEnvBakeStale(renderer, envContextDirty, envRT, envBakerGen),
+          Boolean(envRT),
+          bakeEnvironment,
+          () => {
+            scene.environment = envRT?.texture ?? scene.environment;
+          },
+        );
       }
       syncExposure();
       skyU.uTime.advance(delta);
