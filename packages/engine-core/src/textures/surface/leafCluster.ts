@@ -1,12 +1,11 @@
-import { clamp01, clampByte } from '@ashfox/internal-contracts';
+import { clamp01, smoothstep } from '@ashfox/internal-contracts';
 import type { RecordEntry } from '../../project/stdlib/records';
-import type { ProceduralTileSize } from '../procedural/contract';
-import { parseHexRgbBytes } from '../color';
+import { linearChannelToSrgb, srgbFromHex, toLinear } from '../colorSpace';
+import type { LinearTriple, ProceduralTileSize } from '../procedural/contract';
 import { visitNearest } from '../procedural/cutout';
 import { sampleLeafBlade, type LeafShapeKind } from './leafShapes';
 
 type LeafCluster = RecordEntry<'leaf_cluster'>['value'];
-type RgbBytes = readonly [number, number, number];
 
 interface LeafCanvas {
   readonly size: number;
@@ -39,17 +38,18 @@ const nextRand = (state: { s: number }): number => {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
 
-const sampleRamp = (ramp: readonly RgbBytes[], t: number): RgbBytes => {
+const toLinearHex = (hex: string): LinearTriple => toLinear(srgbFromHex(hex));
+
+const encodeSrgbByte = (linear: number): number =>
+  Math.round(linearChannelToSrgb(clamp01(linear)) * 255);
+
+const sampleRamp = (ramp: readonly LinearTriple[], t: number): LinearTriple => {
   const pos = clamp01(t) * (ramp.length - 1);
   const lo = Math.min(Math.floor(pos), ramp.length - 2);
   const f = pos - lo;
   const a = ramp[lo]!;
   const b = ramp[lo + 1]!;
-  return [
-    clampByte(a[0] + (b[0] - a[0]) * f),
-    clampByte(a[1] + (b[1] - a[1]) * f),
-    clampByte(a[2] + (b[2] - a[2]) * f),
-  ];
+  return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
 };
 
 const writeTexelRgb = (
@@ -67,9 +67,9 @@ const writeTexelRgb = (
 ): void => {
   const len = Math.hypot(nx, ny, nz) || 1;
   const o4 = idx * 4;
-  c.rgba[o4] = r;
-  c.rgba[o4 + 1] = g;
-  c.rgba[o4 + 2] = b;
+  c.rgba[o4] = encodeSrgbByte(r);
+  c.rgba[o4 + 1] = encodeSrgbByte(g);
+  c.rgba[o4 + 2] = encodeSrgbByte(b);
   c.rgba[o4 + 3] = 255;
   c.zBuf[idx] = depth;
   c.height[idx] = depth;
@@ -85,7 +85,7 @@ const writeTexelRgb = (
 const writeTexel = (
   c: LeafCanvas,
   idx: number,
-  rgb: RgbBytes,
+  rgb: LinearTriple,
   depth: number,
   ao: number,
   rough: number,
@@ -218,7 +218,7 @@ const buildBranchShoots = (
 };
 
 const paintTwigs = (c: LeafCanvas, cluster: LeafCluster, shoots: readonly ShootSeg[]): void => {
-  const twigRgb = parseHexRgbBytes(cluster.twig_color ?? '#433324')!;
+  const twigRgb = toLinearHex(cluster.twig_color ?? '#433324');
   const rad = Math.max(0.85, c.size * 0.0095);
   const pad = safeMargin(c.size) + 6;
   for (let i = 0; i < shoots.length; i += 1) {
@@ -246,15 +246,11 @@ const paintTwigs = (c: LeafCanvas, cluster: LeafCluster, shoots: readonly ShootS
         if (dist > rLocal) continue;
         const idx = y * c.size + x;
         if (c.zBuf[idx]! > depth) continue;
-        const shade = 0.7 + 0.3 * (1 - dist / Math.max(0.5, rLocal));
+        const shade = 0.55 + 0.45 * (1 - dist / Math.max(0.5, rLocal));
         writeTexel(
           c,
           idx,
-          [
-            clampByte(twigRgb[0] * shade),
-            clampByte(twigRgb[1] * shade),
-            clampByte(twigRgb[2] * shade),
-          ],
+          [twigRgb[0] * shade, twigRgb[1] * shade, twigRgb[2] * shade],
           depth,
           0.5 + 0.16 * t,
           0.92,
@@ -314,8 +310,8 @@ const fitBladeInsideMargin = (
 const paintBladeRaster = (
   c: LeafCanvas,
   cluster: LeafCluster,
-  ramp: readonly RgbBytes[],
-  accentRamp: readonly RgbBytes[],
+  ramp: readonly LinearTriple[],
+  accentRamp: readonly LinearTriple[],
   cx: number,
   cy: number,
   angle: number,
@@ -340,12 +336,11 @@ const paintBladeRaster = (
   const invHalfWidth = 2 / width;
   const rBase = cluster.roughness.base;
   const rFromH = cluster.roughness.from_height;
-  const isBlossom = shape === 'blossom' && accentRamp.length >= 3;
-  const accent2 = isBlossom ? accentRamp[2]! : undefined;
+  const isBlossom = shape === 'blossom' && accentRamp.length >= 2;
   const rampMax = ramp.length - 1;
   const rampLoMax = ramp.length - 2;
   // Deeper interior blades sit in dark cavity shade while outer tips pop bright.
-  const shadeBase = shade * 0.56;
+  const shadeBase = shade * 0.58;
   const hit = { inside: false, edge: 0, cross: 0, along: 0, vein: 0 };
   for (let y = minY; y <= maxY; y += 1) {
     const dy = y - cy;
@@ -360,33 +355,31 @@ const paintBladeRaster = (
       const prevZ = c.zBuf[idx]!;
       const localDepth = clamp01(depth + hit.edge * 0.055 + hit.vein * 0.025);
       if (prevZ >= localDepth) continue;
-      const overlapDark = prevZ >= 0 ? 0.84 : 1;
-      let r: number;
-      let g: number;
-      let b: number;
-      if (isBlossom && hit.edge > 0.74) {
-        r = accent2![0];
-        g = accent2![1];
-        b = accent2![2];
-      } else {
-        const t =
-          clamp01(shadeBase + hit.along * 0.26 + hit.vein * 0.16 + localDepth * 0.12) * rampMax;
-        const lo = Math.min(Math.floor(t), rampLoMax);
-        const f = t - lo;
-        const ra = ramp[lo]!;
-        const rb = ramp[lo + 1]!;
-        r = clampByte(ra[0] + (rb[0] - ra[0]) * f);
-        g = clampByte(ra[1] + (rb[1] - ra[1]) * f);
-        b = clampByte(ra[2] + (rb[2] - ra[2]) * f);
+      const overlapDark = prevZ >= 0 ? 0.78 : 1;
+      const t =
+        clamp01(shadeBase + hit.along * 0.26 + hit.vein * 0.16 + localDepth * 0.12) * rampMax;
+      const lo = Math.min(Math.floor(t), rampLoMax);
+      const f = t - lo;
+      const ra = ramp[lo]!;
+      const rb = ramp[lo + 1]!;
+      let r = ra[0] + (rb[0] - ra[0]) * f;
+      let g = ra[1] + (rb[1] - ra[1]) * f;
+      let b = ra[2] + (rb[2] - ra[2]) * f;
+      if (isBlossom && hit.edge > 0.58) {
+        const edgeMix = smoothstep(0.58, 0.92, hit.edge);
+        const acc = sampleRamp(accentRamp, (hit.edge - 0.58) / 0.42);
+        r += (acc[0] - r) * edgeMix;
+        g += (acc[1] - g) * edgeMix;
+        b += (acc[2] - b) * edgeMix;
       }
       const cupX = hit.cross * 0.48;
       const cupY = (hit.along - 0.5) * 0.24 + hit.vein * 0.22;
       writeTexelRgb(
         c,
         idx,
-        clampByte(r * overlapDark),
-        clampByte(g * overlapDark),
-        clampByte(b * overlapDark),
+        r * overlapDark,
+        g * overlapDark,
+        b * overlapDark,
         localDepth,
         0.42 + 0.58 * localDepth - (prevZ >= 0 ? 0.08 : 0),
         rBase + rFromH * localDepth + hit.vein * 0.04,
@@ -426,8 +419,8 @@ const paintBlades = (
   c: LeafCanvas,
   cluster: LeafCluster,
   shoots: readonly ShootSeg[],
-  ramp: readonly RgbBytes[],
-  accentRamp: readonly RgbBytes[],
+  ramp: readonly LinearTriple[],
+  accentRamp: readonly LinearTriple[],
   rng: { s: number },
 ): void => {
   const { size } = c;
@@ -514,7 +507,7 @@ const paintBerry = (
   by: number,
   r: number,
   margin: number,
-  ramp: readonly RgbBytes[],
+  ramp: readonly LinearTriple[],
 ): void => {
   const n = c.size;
   if (bx - r - 1 < margin || bx + r + 1 > n - 1 - margin) return;
@@ -535,7 +528,7 @@ const paintBerry = (
 const paintAccents = (
   c: LeafCanvas,
   accent: LeafCluster['accent'],
-  ramp: readonly RgbBytes[],
+  ramp: readonly LinearTriple[],
   rng: { s: number },
 ): void => {
   if (ramp.length < 2) return;
@@ -595,8 +588,8 @@ const paintAccents = (
  */
 export const bakeLeafCluster = (cluster: LeafCluster, size: ProceduralTileSize) => {
   const rng = { s: (cluster.seed | 0) ^ 0x4b1d92f3 };
-  const ramp = cluster.ramp.map((hex) => parseHexRgbBytes(hex)!);
-  const accentRamp = cluster.accent_ramp.map((hex) => parseHexRgbBytes(hex)!);
+  const ramp = cluster.ramp.map(toLinearHex);
+  const accentRamp = cluster.accent_ramp.map(toLinearHex);
   const n = size * size;
   const normals = new Float32Array(n * 3);
   for (let i = 0; i < n; i += 1) normals[i * 3 + 2] = 1;

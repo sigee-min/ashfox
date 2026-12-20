@@ -659,7 +659,7 @@ const compileStructuredWithControls = (
     const delta = (residualField(u, v) - 0.5) * blend;
     const blended: MaterialSample = {
       height: clamp01(raw.height + delta),
-      rgb: quantizeRgb(scaleRgb(raw.rgb, 1 + delta * 1.5), ctx.quantizeSteps),
+      rgb: quantizeRgb(scaleRgb(raw.rgb, 1 + delta), ctx.quantizeSteps),
       roughness: raw.roughness,
     };
     return applySurfaceControls(blended, bounded);

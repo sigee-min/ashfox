@@ -1,4 +1,13 @@
 ashfox 1
+// Default canopy leaf_cluster ramps calibrated in linear light for restrained botanical tones.
+// To override foliage or blossom colors in a theme, replace `library/std/world/leaf/canopy.ashfox`
+// or supply a custom `leaf_cluster` with your own `ramp` and `accent_ramp`, e.g.:
+//   export design crown_sakura_vivid : leaf_cluster {
+//     seed = 808; shape = blossom;
+//     accent_ramp = [#ff2299, #ff66c4, #b8006a];
+//     ramp = [#b8006a, #e81a8c, #ff54b8, #ff96d4];
+//     roughness = { base = 0.86; from_height = -0.28; };
+//   }
 module canopy {
   export design crown_oak : leaf_cluster {
     seed = 101;
@@ -7,7 +16,7 @@ module canopy {
     leaf_scale = 0.96;
     relief = 0.014;
     twig_color = #443322;
-    ramp = [#284c1c, #3d6a28, #568a36, #72a844];
+    ramp = [#2d4624, #405f31, #557941, #6b9152];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.34;
   }
@@ -18,7 +27,7 @@ module canopy {
     leaf_scale = 0.70;
     relief = 0.011;
     twig_color = #6b5e4c;
-    ramp = [#4a6e28, #6b9536, #8cb646, #aed25a];
+    ramp = [#4d6535, #688346, #829e57, #9bb56a];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.42;
   }
@@ -29,7 +38,7 @@ module canopy {
     leaf_scale = 0.90;
     relief = 0.016;
     twig_color = #3b2a1e;
-    ramp = [#143030, #1f4b4a, #2c6560, #3d7d74];
+    ramp = [#1b312f, #284542, #355a55, #446e68];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.24;
   }
@@ -40,7 +49,7 @@ module canopy {
     leaf_scale = 0.96;
     relief = 0.014;
     twig_color = #4f6426;
-    ramp = [#305818, #4b8124, #69a432, #8ac242];
+    ramp = [#375225, #4e6f34, #668b44, #7fa556];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.38;
   }
@@ -51,7 +60,7 @@ module canopy {
     leaf_scale = 0.76;
     relief = 0.012;
     twig_color = #3b3022;
-    ramp = [#203e1a, #325a26, #467632, #5c9040];
+    ramp = [#263b21, #38522f, #4b6a3d, #5f804d];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.30;
   }
@@ -59,12 +68,12 @@ module canopy {
     seed = 606;
     shape = ovate;
     accent = berry;
-    accent_ramp = [#9e1828, #d82e40, #f45c6c];
+    accent_ramp = [#8c2b35, #b33f4a, #cf626c];
     density = 0.78;
     leaf_scale = 0.82;
     relief = 0.015;
     twig_color = #423121;
-    ramp = [#22421c, #345e28, #487a34, #5e9242];
+    ramp = [#273e23, #395431, #4c6d40, #60834f];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.34;
   }
@@ -75,19 +84,19 @@ module canopy {
     leaf_scale = 0.96;
     relief = 0.012;
     twig_color = #555232;
-    ramp = [#385e26, #547e32, #729c40, #92b852];
+    ramp = [#3e5630, #54713e, #6c8b4e, #84a360];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.40;
   }
   export design crown_sakura : leaf_cluster {
     seed = 808;
     shape = blossom;
-    accent_ramp = [#ffecf2, #fcceda, #d46c8a];
+    accent_ramp = [#f2e4e8, #e5c1cd, #bc788e];
     density = 0.82;
     leaf_scale = 0.98;
     relief = 0.012;
     twig_color = #5b3a34;
-    ramp = [#d27092, #ee92b0, #fcb6ce, #ffd8e6];
+    ramp = [#ba8395, #d3a2b2, #e3beca, #edd2db];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.48;
   }
@@ -98,7 +107,7 @@ module canopy {
     leaf_scale = 0.96;
     relief = 0.014;
     twig_color = #4b2d22;
-    ramp = [#c63418, #e64e1a, #f87420, #ffa63a];
+    ramp = [#994127, #b55632, #cc6f3e, #db8e56];
     roughness = { base = 0.88; from_height = -0.32; };
     translucency = 0.40;
   }
@@ -106,12 +115,12 @@ module canopy {
     seed = 1010;
     shape = needle;
     accent = snow;
-    accent_ramp = [#c8d8e4, #e4eef4, #f7fbff];
+    accent_ramp = [#b9c6d0, #cfdbe3, #e0e8ee];
     density = 0.84;
     leaf_scale = 0.86;
     relief = 0.018;
     twig_color = #36281e;
-    ramp = [#142c28, #20443c, #2f5c50, #3f7262];
+    ramp = [#1b2f2b, #28423b, #36554b, #45675a];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.22;
   }
@@ -122,7 +131,7 @@ module canopy {
     leaf_scale = 0.88;
     relief = 0.014;
     twig_color = #584020;
-    ramp = [#865c16, #b08220, #d0a432, #ecc854];
+    ramp = [#7e612e, #9c7d3c, #b7974f, #ceb168];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.36;
   }
@@ -133,7 +142,7 @@ module canopy {
     leaf_scale = 0.98;
     relief = 0.013;
     twig_color = #483b28;
-    ramp = [#2c5420, #44742c, #609238, #7eae48];
+    ramp = [#324d29, #466737, #5c8146, #729758];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.36;
   }
@@ -144,7 +153,7 @@ module canopy {
     leaf_scale = 0.88;
     relief = 0.015;
     twig_color = #2f2820;
-    ramp = [#11261c, #1a3828, #264a34, #365c40];
+    ramp = [#182920, #23382c, #2e4938, #3c5a46];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.20;
   }
@@ -155,7 +164,7 @@ module canopy {
     leaf_scale = 0.90;
     relief = 0.012;
     twig_color = #4f402a;
-    ramp = [#485a20, #667a2c, #84943a, #a2ac4e];
+    ramp = [#4a562d, #62703b, #7a874a, #919c5d];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.38;
   }
@@ -166,7 +175,7 @@ module canopy {
     leaf_scale = 0.86;
     relief = 0.012;
     twig_color = #36401e;
-    ramp = [#223c14, #3a5a1c, #567624, #769232];
+    ramp = [#2b3c20, #3f542d, #546c3b, #6b834b];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.34;
   }
@@ -177,7 +186,7 @@ module canopy {
     leaf_scale = 0.96;
     relief = 0.013;
     twig_color = #685024;
-    ramp = [#a67e12, #cca620, #e4c43a, #f8e066];
+    ramp = [#8f7432, #ab9042, #c3aa56, #d6bf6e];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.44;
   }
