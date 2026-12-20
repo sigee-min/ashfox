@@ -136,7 +136,7 @@ const sampleCobbleTile = (
   const microPores = tileValueNoise(u, v, 96, 96, seed + 307) - 0.5;
   const crack = sampleCrackFactor(u, v, Math.max(4, p.cols), p.fractureDensity, 0.008, seed);
 
-  const mortarH = clamp01(0.06 + 0.04 * (finePits * 0.5 + 0.5));
+  const mortarH = clamp01(lerp(0.3, 0.02, clamp01(p.jointDepth)) + 0.04 * (finePits * 0.5 + 0.5));
   const stoneH = clamp01(
     0.26 +
       crown * 0.56 +
@@ -216,7 +216,7 @@ const sampleBrickTile = (
   const pores = tileValueNoise(u, v, 108, 108, seed + 307) - 0.5;
   const crack = sampleCrackFactor(u, v, Math.max(4, p.cols), p.fractureDensity * 0.7, 0.006, seed);
 
-  const mortarH = clamp01(0.09 + grit * 0.025);
+  const mortarH = clamp01(lerp(0.4, 0.02, clamp01(p.jointDepth)) + grit * 0.025);
   const brickH = clamp01(
     0.4 +
       chamfer * 0.36 +

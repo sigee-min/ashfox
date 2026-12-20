@@ -14,12 +14,12 @@ export interface MaterialContext {
   readonly colors: readonly LinearTriple[];
   readonly seed: number;
   readonly size: number;
-  readonly contrast: number;
-  readonly roughnessBase: number;
-  readonly roughnessFromHeight: number;
   readonly quantizeSteps: number;
   readonly noiseScale: number;
 }
+
+/** Neutral micro-roughness reference shared across structured material generators. */
+export const ROUGHNESS_REF = 0.9;
 
 export const wrapIdx = (value: number, mod: number): number => ((value % mod) + mod) % mod;
 
