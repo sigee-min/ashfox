@@ -20,7 +20,7 @@ const SITE_ASSETS = {
   studioJs: '/studio.js',
   social: { landing: '/social.png' },
   worldWindows: {
-    floating_orchard: '/media/catalog/worlds/floating-orchard/window.world.json?v=win1',
+    fantasy_harbor: '/media/catalog/worlds/fantasy-harbor/window.world.json?v=win1',
   },
 };
 const SITE_CONFIG = { siteOrigin: 'https://ashfox.io' };
@@ -51,8 +51,8 @@ const makeWorld = (id, structures) => ({
   domain: 'world',
   name: { en: id, ko: id },
   specs: { en: 'World', ko: '월드' },
-  sourcePath: 'docs/showcase/assets/worlds/floating_orchard.ashfox',
-  sourceHref: '/docs/showcase/assets/worlds/floating_orchard.ashfox',
+  sourcePath: 'docs/showcase/assets/worlds/fantasy_harbor.ashfox',
+  sourceHref: '/docs/showcase/assets/worlds/fantasy_harbor.ashfox',
   outputHref: `/media/catalog/worlds/${id}/world.json?v=abc123`,
   ...(structures ? { structures } : {}),
 });
@@ -60,7 +60,7 @@ const makeWorld = (id, structures) => ({
 for (const bad of ['all', 'unknown', '__proto__'])
   assert.throws(() => buildThumbItems([{ domain: bad }]), /Unknown gallery domain/u);
 
-const settled = makeWorld('floating_orchard', {
+const settled = makeWorld('fantasy_harbor', {
   well: '/media/catalog/well.glb?v=2',
   tidal_observatory: '/media/catalog/obs.glb?v=1',
 });

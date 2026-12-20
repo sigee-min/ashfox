@@ -110,10 +110,27 @@ withTempDir('ashfox-standalone-', async (temp) => {
   const cfgDir = path.join(temp, 'cfg');
   const showcase = (rel: string) =>
     fs.readFileSync(path.join(REPO_ROOT, 'docs/showcase/assets', rel), 'utf8');
+  const saltPanWorld = `ashfox 1
+world salt_pan_fixture {
+  terrain {
+    seed = 417; size = 64u; chunk_size = 64u; chunk_quads = 8; streaming = true;
+    sea_level = 0; ocean_floor = -9; edge = landlocked;
+    hydrology { rivers = 0; lakes = false; }
+  }
+  region salt_pan {
+    landform = basin; at = (0, 0); radius = 30; elevation = 9;
+    climate = arid; blend = 8; ruggedness = 0.05;
+  }
+  region ridge {
+    landform = ridged_spire; at = (-18, -14); radius = 14; elevation = 24;
+    climate = tundra; blend = 8; ruggedness = 0.4;
+  }
+}
+`;
   writeFiles(cfgDir, {
     'assets/sprites/moss_brick.ashfox': showcase('sprites/moss_brick.ashfox'),
     'assets/sprites/seed_pouch.ashfox': showcase('sprites/seed_pouch.ashfox'),
-    'assets/worlds/dawn_salt_flats.ashfox': showcase('worlds/dawn_salt_flats.ashfox'),
+    'assets/worlds/salt_pan_fixture.ashfox': saltPanWorld,
   });
   const wsPath = path.join(cfgDir, '.ashfoxworkspace');
   const writeWs = (settings?: Record<string, unknown>) =>
@@ -125,7 +142,7 @@ withTempDir('ashfox-standalone-', async (temp) => {
         pkgSpec({
           name: 'worlds',
           root: 'assets/worlds',
-          entries: ['dawn_salt_flats'],
+          entries: ['salt_pan_fixture'],
         }),
       ],
       build: { directory: 'build' },
@@ -133,11 +150,11 @@ withTempDir('ashfox-standalone-', async (temp) => {
         exportSpec('moss_brick', 'sprites', 'moss_brick', 'png', 'dist/sprites/moss_brick'),
         exportSpec('seed_pouch', 'sprites', 'seed_pouch', 'png', 'dist/sprites/seed_pouch'),
         exportSpec(
-          'dawn_salt_flats',
+          'salt_pan_fixture',
           'worlds',
-          'dawn_salt_flats',
+          'salt_pan_fixture',
           'glb',
-          'dist/worlds/dawn_salt_flats',
+          'dist/worlds/salt_pan_fixture',
         ),
       ],
     });

@@ -1,0 +1,30 @@
+ashfox 1
+world beacon_cove {
+  import "../module/port/colony.ashfox" as colony;
+  import "../module/port/haze.ashfox" as light;
+  import "../module/port/surf.ashfox" as radio;
+  import "../structures/beacon_hall.ashfox" as beacon_hall;
+  import "../models/signal_post.ashfox" as signal_post;
+  import "../models/air_tank.ashfox" as air_tank;
+  import "../models/harbor_pilot.ashfox" as harbor_pilot;
+  import "../models/harbor_medic.ashfox" as harbor_medic;
+  import "../models/dock_skiff.ashfox" as dock_skiff;
+  import "../models/gull_drone.ashfox" as gull_drone;
+  trees { query = { all = [tree, halophyte]; }; }
+  ambience = radio.cove_audio;
+  terrain {
+    seed = 71; size = 128u; chunk_size = 64u; sea_level = -12; edge = landlocked;
+    hydrology { rivers = 0; lakes = false; }
+  }
+  look { preset = light.HarborMist; sun_elevation = 38deg; sun_azimuth = 215deg; }
+  preview approach { camera = perspective; at = (30, 8, 34); target = (-11, -3, 0); camera { fov = 56; } size = (800, 480); }
+  preview street { camera = perspective; at = (2, -5.8, 22); target = (-10, -5.2, -16); camera { fov = 58; } size = (800, 480); }
+  region cove { landform = basin; at = (0,0); radius = 60; elevation = 16; climate = coastal_dry; blend = 12; ruggedness = 0.04; }
+  settlement station {
+    theme = colony.station_theme;
+    at = (0,0); radius = 36; safe_zone = 39; tier = hamlet;
+    plan = main_street; dressing = low;
+    buildings { beacon_hall as alpha; beacon_hall as gamma; }
+  }
+  scatter needles { asset = wild_tree; biome = any; density = 0.14; min_spacing = 10; avoid = [settlements, roads]; }
+}

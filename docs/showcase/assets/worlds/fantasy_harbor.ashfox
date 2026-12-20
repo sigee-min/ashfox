@@ -1,0 +1,135 @@
+ashfox 1
+world fantasy_harbor {
+  import "std/asset/prop/village_lantern" as guide;
+  import "std/asset/tree/english_oak" as english_oak;
+  import "std/asset/tree/norway_spruce" as norway_spruce;
+  import "std/asset/tree/scots_pine" as scots_pine;
+  import "../structures/harbor/harbor_orchard_tree.ashfox" as harbor_orchard_tree;
+  import "../structures/harbor/harbor_blossom_maple.ashfox" as harbor_blossom_maple;
+  import "std/asset/nature/natural_boulder" as natural_boulder;
+  import "../module/harbor/theme.ashfox" as harbor;
+  import "../models/harbor/port_sailor.ashfox" as port_sailor;
+  import "../models/harbor/harbor_gull.ashfox" as harbor_gull;
+  import "../structures/harbor/harbor_inn.ashfox" as harbor_inn;
+  import "../structures/harbor/chandler_hall.ashfox" as chandler_hall;
+  import "../structures/harbor/red_rowhouse.ashfox" as red_rowhouse;
+  import "../structures/harbor/blue_rowhouse.ashfox" as blue_rowhouse;
+  import "../structures/harbor/terra_house.ashfox" as terra_house;
+  import "../structures/harbor/harbor_lighthouse.ashfox" as harbor_lighthouse;
+  import "../structures/harbor/harbor_warehouse.ashfox" as harbor_warehouse;
+  import "../structures/harbor/port_watchhall.ashfox" as port_watchhall;
+  import "../structures/harbor/harbor_pier.ashfox" as harbor_pier;
+  import "../structures/harbor/sea_skiff.ashfox" as sea_skiff;
+  import "../structures/harbor/trade_brig.ashfox" as trade_brig;
+  import "../structures/harbor/quay_parapet.ashfox" as quay_parapet;
+
+  terrain {
+    seed = 714; size = 256u; chunk_size = 64u; streaming = true;
+    sea_level = 0; ocean_floor = -14; edge = ocean;
+    erosion { hydraulic = 0.36; thermal = 0.26; }
+    hydrology { rivers = 0; lakes = false; }
+  }
+  look {
+    preset = sunlit_voxel; sun_elevation = 12deg; sun_azimuth = 42deg;
+    clouds { altitude = 178; coverage = 0.36; }
+    valley_mist { altitude = 11; density = 0.09; }
+  }
+  preview harbor_panorama {
+    camera = perspective; at = (92, 34, 96); target = (-2, 12, 6);
+    camera { fov = 56; } stage = golden_hour; weather = clear; size = (1280, 720);
+  }
+  preview alley_night {
+    camera = perspective; at = (5, 8.2, -5.5); target = (-28, 10.2, -5.5);
+    camera { fov = 60; } stage = night; weather = rain; rain = 0.78; wetness = 0.96; size = (1280, 720);
+  }
+  preview dock_day {
+    camera = perspective; at = (26.5, 6.2, -4.5); target = (39, 6.8, 42);
+    camera { fov = 62; } stage = golden_hour; weather = clear; size = (1280, 720);
+  }
+
+  region harbor_headland {
+    landform = continent; at = (-36, -24); radius = 80; elevation = 24;
+    climate = temperate; blend = 18; coastal_plain = 0.56; coast_warp = 0.28; ruggedness = 0.22;
+  }
+  region north_ridge {
+    landform = continent; at = (-52, -96); radius = 66; elevation = 56;
+    climate = temperate; blend = 26; ruggedness = 0.24;
+  }
+  region east_peak {
+    landform = continent; at = (36, -98); radius = 58; elevation = 36;
+    climate = tundra; blend = 24; ruggedness = 0.22;
+  }
+  region breakwater_isle {
+    landform = island; at = (54, 44); radius = 20; elevation = 15;
+    climate = temperate; blend = 10; ruggedness = 0.28;
+  }
+  region west_bluff {
+    landform = island; at = (-98, 56); radius = 34; elevation = 18;
+    climate = temperate; blend = 16; ruggedness = 0.26;
+  }
+
+  settlement harbor_town {
+    theme = harbor.HarborTheme;
+    at = (-16, -6); radius = 58; safe_zone = 64;
+    tier = town; plan = hillside; center = market_square;
+    dressing = high; palette = stucco_tile;
+    districts = [harbor_quay, market_ward, artisan_residential];
+    buildings {
+      use port_inn : harbor_inn { at = (-15.5, 9); facing = north; }
+      use dock_chandler : chandler_hall { at = (-1.5, 4.5); facing = north; }
+      use terrace_red : red_rowhouse { at = (-23.5, -24); facing = north; }
+      use terrace_blue : blue_rowhouse { at = (-38, 3.5); facing = east; }
+      use cove_house : terra_house { at = (-34.5, -25); facing = north; }
+      use east_warehouse : harbor_warehouse { at = (28.5, -14); facing = south; }
+      use shore_warehouse : harbor_warehouse { at = (26.5, -30); facing = south; }
+      use hill_watchhall : port_watchhall { at = (-21.5, -44.5); facing = south; }
+      use upper_red : red_rowhouse { at = (-48.5, -36); facing = south; }
+      use upper_blue : blue_rowhouse { at = (-46.5, -48); facing = south; }
+      use upper_terra : terra_house { at = (-4.5, -34); facing = south; }
+      use dock_parapet : quay_parapet { at = (26, 2); facing = east; }
+    }
+  }
+
+  settlement breakwater_beacon {
+    theme = harbor.HarborTheme;
+    at = (54, 44); radius = 14; safe_zone = 16;
+    tier = hamlet; plan = main_street; dressing = low; infill = false;
+    buildings {
+      use beacon_tower : harbor_lighthouse { offset = (0.5, 0.5); facing = west; }
+    }
+  }
+
+  road harbor_way {
+    from = harbor_town; to = (-54, -62);
+    width = 4; max_slope = 0.34; surface = cobble;
+  }
+
+  landmark beacon { kind = lighthouse; at = (54, 44); elevation = 20; }
+
+  scatter coastal_woods {
+    asset = wild_tree;
+    biome = any;
+    seed = 19; density = 0.92; min_spacing = 5;
+    avoid = [settlements, roads, water, cliffs];
+  }
+  scatter shore_rocks {
+    asset = granite_boulder;
+    biome = [alpine_rock];
+    seed = 31; density = 0.04; min_spacing = 12;
+    avoid = [settlements, roads, water, cliffs];
+  }
+
+  poi quay_lamp_1 { asset = village_lantern; at = (6.5, -3.5); }
+  poi quay_lamp_2 { asset = village_lantern; at = (-3.5, -3.5); }
+  poi quay_lamp_4 { asset = village_lantern; at = (-23.5, -3.5); }
+  poi alley_lamp_0 { asset = village_lantern; at = (11.5, -9.5); }
+  poi alley_lamp_1 { asset = village_lantern; at = (1.5, -8.5); }
+  poi alley_lamp_2 { asset = village_lantern; at = (-8.5, -8.5); }
+  poi alley_lamp_3 { asset = village_lantern; at = (-18.5, -8.5); }
+  poi alley_lamp_4 { asset = village_lantern; at = (-28.5, -8.5); }
+  poi beacon_lamp_0 { asset = village_lantern; at = (46.5, 38.5); }
+  poi beacon_lamp_1 { asset = village_lantern; at = (52.5, 48.5); }
+  poi bay_skiff { asset = sea_skiff; at = (10.5, -4, 28.5); facing = east; }
+  poi bay_brig { asset = trade_brig; at = (-1.5, -7, 38.5); facing = north; }
+  poi east_pier { asset = harbor_pier; at = (39.5, -2, 5.5); facing = east; }
+}

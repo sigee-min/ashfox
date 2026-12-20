@@ -1,0 +1,34 @@
+ashfox 1
+module orbitals {
+  import "../../models/helm_console.ashfox" as m0;
+  import "../../models/bunk_stool.ashfox" as m1;
+  import "../../models/locker_vault.ashfox" as m2;
+  import "../../models/cot_couch.ashfox" as m3;
+  import "../../models/signal_post.ashfox" as m4;
+  import "../../models/air_tank.ashfox" as m5;
+  export design ref_helm : asset_ref { source = m0; }
+  export design ref_stool : asset_ref { source = m1; }
+  export design ref_vault : asset_ref { source = m2; }
+  export design ref_cot : asset_ref { source = m3; }
+  export design ref_post : asset_ref { source = m4; }
+  export design ref_tank : asset_ref { source = m5; }
+  export design helm_station : arrangement {
+    anchor = { query = { all = [station, console]; }; };
+    items = [{ query = { all = [station, seat]; }; at = beside; count = (1,1); facing = parallel; }];
+  }
+  export design helm_room : room_program {
+    tags = [helm];
+    slots = [
+      { activity = command; query = { all = [station, console]; }; required = true; group = helm_station; },
+      { activity = store; query = { all = [station, vault]; }; required = true; }
+    ];
+  }
+  export design bay_room : room_program {
+    tags = [recovery];
+    slots = [
+      { activity = rest; query = { all = [station, bed]; }; required = true; },
+      { activity = charge; query = { all = [station, beacon]; }; required = true; },
+      { activity = refill; query = { all = [station, tank]; }; required = true; }
+    ];
+  }
+}

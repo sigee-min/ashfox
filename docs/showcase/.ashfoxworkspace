@@ -47,6 +47,14 @@
           {
             "subpath": "./orchard_automaton_finish",
             "path": "finishes/orchard_automaton.ashfox"
+          },
+          {
+            "subpath": "./harbor/port_sailor",
+            "path": "harbor/port_sailor.ashfox"
+          },
+          {
+            "subpath": "./harbor/harbor_gull",
+            "path": "harbor/harbor_gull.ashfox"
           }
         ],
         "dependencies": []
@@ -196,7 +204,64 @@
             "path": "tidal_observatory.ashfox"
           }
         ],
-        "modules": [],
+        "modules": [
+          {
+            "subpath": "./harbor/harbor_inn",
+            "path": "harbor/harbor_inn.ashfox"
+          },
+          {
+            "subpath": "./harbor/chandler_hall",
+            "path": "harbor/chandler_hall.ashfox"
+          },
+          {
+            "subpath": "./harbor/red_rowhouse",
+            "path": "harbor/red_rowhouse.ashfox"
+          },
+          {
+            "subpath": "./harbor/blue_rowhouse",
+            "path": "harbor/blue_rowhouse.ashfox"
+          },
+          {
+            "subpath": "./harbor/terra_house",
+            "path": "harbor/terra_house.ashfox"
+          },
+          {
+            "subpath": "./harbor/harbor_lighthouse",
+            "path": "harbor/harbor_lighthouse.ashfox"
+          },
+          {
+            "subpath": "./harbor/harbor_warehouse",
+            "path": "harbor/harbor_warehouse.ashfox"
+          },
+          {
+            "subpath": "./harbor/port_watchhall",
+            "path": "harbor/port_watchhall.ashfox"
+          },
+          {
+            "subpath": "./harbor/harbor_pier",
+            "path": "harbor/harbor_pier.ashfox"
+          },
+          {
+            "subpath": "./harbor/sea_skiff",
+            "path": "harbor/sea_skiff.ashfox"
+          },
+          {
+            "subpath": "./harbor/trade_brig",
+            "path": "harbor/trade_brig.ashfox"
+          },
+          {
+            "subpath": "./harbor/quay_parapet",
+            "path": "harbor/quay_parapet.ashfox"
+          },
+          {
+            "subpath": "./harbor/harbor_orchard_tree",
+            "path": "harbor/harbor_orchard_tree.ashfox"
+          },
+          {
+            "subpath": "./harbor/harbor_blossom_maple",
+            "path": "harbor/harbor_blossom_maple.ashfox"
+          }
+        ],
         "dependencies": []
       }
     },
@@ -208,24 +273,8 @@
         "version": 1,
         "entries": [
           {
-            "name": "dawn_salt_flats",
-            "path": "dawn_salt_flats.ashfox"
-          },
-          {
-            "name": "floating_orchard",
-            "path": "floating_orchard.ashfox"
-          },
-          {
-            "name": "geothermal_terraces",
-            "path": "geothermal_terraces.ashfox"
-          },
-          {
-            "name": "lantern_harbor",
-            "path": "lantern_harbor.ashfox"
-          },
-          {
-            "name": "monsoon_canal",
-            "path": "monsoon_canal.ashfox"
+            "name": "fantasy_harbor",
+            "path": "fantasy_harbor.ashfox"
           }
         ],
         "modules": [],
@@ -243,6 +292,22 @@
           {
             "subpath": "./quay",
             "path": "quay.ashfox"
+          }
+        ],
+        "dependencies": []
+      }
+    },
+    {
+      "name": "harbor",
+      "root": "assets/module/harbor",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [],
+        "modules": [
+          {
+            "subpath": "./theme",
+            "path": "theme.ashfox"
           }
         ],
         "dependencies": []
@@ -530,49 +595,13 @@
       "directory": "dist/structures/tidal_observatory"
     },
     {
-      "name": "dawn_salt_flats",
+      "name": "fantasy_harbor",
       "entry": {
         "packageName": "worlds",
-        "entryName": "dawn_salt_flats"
+        "entryName": "fantasy_harbor"
       },
       "format": "glb",
-      "directory": "dist/worlds/dawn_salt_flats"
-    },
-    {
-      "name": "floating_orchard",
-      "entry": {
-        "packageName": "worlds",
-        "entryName": "floating_orchard"
-      },
-      "format": "glb",
-      "directory": "dist/worlds/floating_orchard"
-    },
-    {
-      "name": "geothermal_terraces",
-      "entry": {
-        "packageName": "worlds",
-        "entryName": "geothermal_terraces"
-      },
-      "format": "glb",
-      "directory": "dist/worlds/geothermal_terraces"
-    },
-    {
-      "name": "lantern_harbor",
-      "entry": {
-        "packageName": "worlds",
-        "entryName": "lantern_harbor"
-      },
-      "format": "glb",
-      "directory": "dist/worlds/lantern_harbor"
-    },
-    {
-      "name": "monsoon_canal",
-      "entry": {
-        "packageName": "worlds",
-        "entryName": "monsoon_canal"
-      },
-      "format": "glb",
-      "directory": "dist/worlds/monsoon_canal"
+      "directory": "dist/worlds/fantasy_harbor"
     }
   ],
   "packs": [

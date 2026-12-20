@@ -14,7 +14,7 @@ import {
 } from './support/sdkreal';
 import { writeFiles } from './support/observecheck';
 
-const root = path.resolve(__dirname, '../../../../docs/showcase/outpost');
+const root = path.resolve(__dirname, './support/fixtures/harbor');
 const sources = fs
   .readdirSync(root, { recursive: true, encoding: 'utf8' })
   .filter((file) => file.endsWith('.ashfox'))
@@ -185,9 +185,13 @@ const geometry = async (dir: string, files: string[], reverse: Identity) => {
     }
     const hash = sceneHash(scene, file);
     hashes.push(reverse(file) + ':' + hash);
-    if (reverse(file) === 'structures/relay/relay.glb') {
+    if (reverse(file) === 'structures/beacon_hall/beacon_hall.glb') {
       scene.position.x += 1;
-      assert.notEqual(sceneHash(scene, file), hash, 'moving the relay must change its geometry');
+      assert.notEqual(
+        sceneHash(scene, file),
+        hash,
+        'moving the beacon_hall must change its geometry',
+      );
     }
   }
   // Shared PNG paths are hashes of atlas bytes. Identify each by all of its
@@ -219,7 +223,7 @@ const inventory = (entries: Entry[], reverse: Identity) =>
 const assertFlock = (flocks: { model?: string }[], replace: Identity) =>
   assert.deepEqual(
     flocks.map((f) => f.model),
-    [replace('survey_drone')],
+    [replace('gull_drone')],
   );
 
 const verify = async (replace: Identity, reverse: Identity) => {
@@ -262,17 +266,17 @@ const verify = async (replace: Identity, reverse: Identity) => {
         room.room_id,
       );
     }
-    const worldDir = 'worlds/' + replace('kepler_relay') + '/';
+    const worldDir = 'worlds/' + replace('beacon_cove') + '/';
     for (const name of [
       'chunks/c_0_0',
       'chunks/c_0_1',
       'chunks/c_1_0',
       'chunks/c_1_1',
       'world_horizon',
-      'npcs/field_medic',
-      'npcs/probe_pilot',
-      'npcs/ion_sled',
-      'npcs/survey_drone',
+      'npcs/harbor_medic',
+      'npcs/harbor_pilot',
+      'npcs/dock_skiff',
+      'npcs/gull_drone',
     ]) {
       assert.ok(files.includes(worldDir + replace(name) + '.glb'), name);
     }
@@ -301,19 +305,19 @@ const verify = async (replace: Identity, reverse: Identity) => {
     );
     assert.deepEqual(
       [...world.worldState.life.residentModels].sort(),
-      ['field_medic', 'probe_pilot'].map(replace).sort(),
+      ['harbor_medic', 'harbor_pilot'].map(replace).sort(),
     );
     assert.ok(
       world.worldState.life.vehicles.some(
-        (v: { model: string }) => v.model === replace('ion_sled'),
+        (v: { model: string }) => v.model === replace('dock_skiff'),
       ),
     );
     assert.ok(
       world.worldState.weatherPresets.some(
-        (v: { preset: string }) => v.preset === replace('dustveil'),
+        (v: { preset: string }) => v.preset === replace('seamist'),
       ),
     );
-    assert.ok(entries.some((e) => e.id === 'ambience/signal/' + replace('oscillator')));
+    assert.ok(entries.some((e) => e.id === 'ambience/signal/' + replace('tide_hum')));
     const runtime = loadThreeSdk(sdk)({
       scene: new THREE.Scene(),
       manifestUrl: path.join(dir, 'manifest.json'),
@@ -321,7 +325,7 @@ const verify = async (replace: Identity, reverse: Identity) => {
       loader: createFileLoader(),
     });
     try {
-      const loaded = await runtime.loadWorld(replace('kepler_relay'));
+      const loaded = await runtime.loadWorld(replace('beacon_cove'));
       assert.equal(loaded.manifest.chunks.length, 4);
       assert.ok(loaded.horizon.children.length);
       for (const entry of entries.filter((e) => e.kind === 'model' || e.kind === 'structure')) {
@@ -355,7 +359,7 @@ const run = async () => {
   assert.equal(reverse.size, identities.size);
   const renamed = await verify(substitute(names), substitute(reverse));
   assert.deepEqual(renamed, original);
-  console.log('Outpost original and rename matched', {
+  console.log('Harbor fixture original and rename matched', {
     identities: names.size,
     files: original.files.length,
     assets: original.assets.length,

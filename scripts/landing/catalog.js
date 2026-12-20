@@ -66,35 +66,11 @@ const captions = {
     'Cut through the spire to see the chart table.',
     '첨탑을 잘라 안쪽의 해도 탁자를 살펴보세요.',
   ],
-  dawn_salt_flats: [
-    '새벽의 소금 평원',
-    'nature',
-    'A lone monolith rises above the salt pan.',
-    '소금 평원 위로 돌기둥 하나가 솟아 있습니다.',
-  ],
-  floating_orchard: [
-    '떠 있는 과수원',
+  fantasy_harbor: [
+    '판타지 항구',
     'fantasy',
-    'Take the winding path around the ancient tree.',
-    '고목 둘레로 난 굽은 길을 따라가 보세요.',
-  ],
-  geothermal_terraces: [
-    '지열 단구',
-    'nature',
-    'Look down from the rim toward the springs.',
-    '가장자리에서 온천을 내려다보세요.',
-  ],
-  lantern_harbor: [
-    '등불 항구',
-    'nature',
-    'A lighthouse marks the breakwater across the bay.',
-    '만 건너 방파제에 등대가 서 있습니다.',
-  ],
-  monsoon_canal: [
-    '우기의 수로',
-    'nature',
-    'Follow the towpath into heavy mist.',
-    '짙은 안개 속으로 이어지는 물길 옆 길을 따라가 보세요.',
+    'Stone quays, timber piers, and terraced roofs climb toward a coastal ridge.',
+    '돌 부두와 나무 선착장, 계단식 지붕이 해안 능선을 따라 이어집니다.',
   ],
   aurora_pulse: [
     '오로라 파동',

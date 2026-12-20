@@ -1,0 +1,73 @@
+ashfox 1
+structure chandler_hall {
+  import "std/structure/block/lighting" as lighting;
+  import "std/structure/block/shapes" as shapes;
+  import "std/structure/block/solids" as solids;
+  import "std/structure/block/trees" as trees;
+  import "std/structure/style/interiors" as styles;
+  import "std/asset/furniture/cabinet" as f_cabinet;
+  import "std/asset/furniture/counter" as f_counter;
+  import "std/asset/furniture/pendant" as f_pendant;
+  import "std/asset/furniture/shelving" as f_shelving;
+  import "std/structure/room/programs" as rooms;
+  seed = 1402; density = 2; traits { tags = [shop, coastal]; }
+  style = styles.NordicInterior;
+  size = (11b, 20b, 11b);
+  outputs = [java_structure, glb];
+  palette {
+    base = mix(solids.block_stone_bricks * 80%, solids.block_mossy_stone_bricks * 20%);
+    brick = solids.block_bricks;
+    wall = solids.block_calcite;
+    boards = solids.block_oak_planks;
+    post = trees.block_spruce_log(axis = y);
+    beam = trees.block_spruce_log(axis = x);
+    pane = shapes.block_glass_pane;
+    ledge = shapes.block_spruce_slab(type = top);
+    rail = shapes.block_oak_fence;
+    door = shapes.block_spruce_door(facing = north, half = lower, hinge = left, open = false);
+    roof_blue = shapes.block_polished_deepslate_stairs;
+    trim = solids.block_cyan_concrete;
+    ridge = solids.block_oxidized_copper;
+    lamp = lighting.block_lantern(hanging = false);
+    lamp_hang = lighting.block_lantern(hanging = true);
+    step = shapes.block_stone_brick_stairs(facing = north, half = bottom);
+  }
+  floor ground {
+    at = 0b; height = 9b;
+    room shop {
+      from = (2b, 2b); size = (7b, 6b); kind = shop;
+      plinth = base; wall = brick; floor = boards; ceiling = boards; frame = post;
+      program = rooms.Storage;
+      interior {
+        dna { arch = nordic; mood = warm_hearth; }
+        place counter { asset = f_counter; at = (3, 1, 5); facing = east; }
+        place shelves { asset = f_shelving; at = (3, 1, 3); facing = east; }
+        place store { asset = f_cabinet; at = (7, 1, 3); facing = west; }
+        place light { asset = f_pendant; }
+        lighting { contact_ao_strength = 0.42; }
+      }
+    }
+    facade shop.south {
+      door {
+        at = center; size = (1b, 2b); block = door; hinge = left;
+        frame = post; lintel = beam;
+        porch { depth = 1; floor = base; pillars = post; lamps = lamp; steps = step; }
+      }
+      window { at = center; size = (3b, 2b); y_offset = 5b; glass = pane; sill = ledge; lintel = beam; }
+    }
+    facade windows {
+      on = [shop.west, shop.east, shop.north];
+      window { at = center; size = (3b, 2b); y_offset = 1b; glass = pane; sill = ledge; lintel = beam; }
+      window { at = center; size = (3b, 2b); y_offset = 5b; glass = pane; sill = ledge; lintel = beam; }
+    }
+  }
+  roof {
+    on = shop; style = hip; axis = z; pitch = steep; overhang = 1b;
+    stair = roof_blue; trim = trim; ridge = ridge; gable = wall; under_eave = true;
+  }
+  box { from = (2b, 5b, 8b); to = (8b, 5b, 9b); block = boards; }
+  box { from = (2b, 6b, 9b); to = (8b, 6b, 9b); block = rail; }
+  set { at = (2b, 4b, 9b); block = lamp_hang; }
+  set { at = (8b, 4b, 9b); block = lamp_hang; }
+  anchor entrance : std.entry { room = shop; wall = south; normal = south; pool = "harbor:chandler"; target = "quay"; }
+}

@@ -1,0 +1,80 @@
+ashfox 1
+structure harbor_inn {
+  import "std/structure/block/lighting" as lighting;
+  import "std/structure/block/shapes" as shapes;
+  import "std/structure/block/solids" as solids;
+  import "std/structure/block/trees" as trees;
+  import "std/structure/surface/materials" as styles;
+  import "std/asset/furniture/barrel_rack" as f_barrel_rack;
+  import "std/asset/furniture/counter" as f_counter;
+  import "std/asset/furniture/fireplace" as f_fireplace;
+  import "std/asset/furniture/pendant" as f_pendant;
+  import "std/asset/furniture/spruce_dining_table" as f_dining;
+  import "std/structure/room/programs" as rooms;
+  seed = 1401; density = 2; traits { tags = [inn, coastal]; }
+  style = styles.RusticInterior;
+  size = (13b, 22b, 12b);
+  outputs = [java_structure, glb];
+  palette {
+    base = mix(solids.block_stone_bricks * 75%, solids.block_mossy_stone_bricks * 15%, solids.block_cobblestone * 10%);
+    brick = solids.block_bricks;
+    plaster = solids.block_calcite;
+    boards = solids.block_spruce_planks;
+    post = trees.block_dark_oak_log(axis = y);
+    beam = trees.block_dark_oak_log(axis = x);
+    pane = shapes.block_glass_pane;
+    ledge = shapes.block_oak_slab(type = top);
+    rail = shapes.block_spruce_fence;
+    door = shapes.block_oak_door(facing = north, half = lower, hinge = left, open = false);
+    roof_tile = shapes.block_brick_stairs;
+    trim = shapes.block_dark_oak_stairs;
+    ridge = shapes.block_spruce_slab(type = bottom);
+    lamp = lighting.block_lantern(hanging = false);
+    lamp_hang = lighting.block_lantern(hanging = true);
+    step = shapes.block_cobblestone_stairs(facing = north, half = bottom);
+  }
+  floor ground {
+    at = 0b; height = 9b;
+    room hall {
+      from = (2b, 2b); size = (9b, 7b); kind = inn;
+      plinth = base; wall = brick; floor = boards; ceiling = boards; frame = post;
+      program = rooms.Tavern;
+      interior {
+        dna { arch = rustic; mood = warm_hearth; }
+        architecture { ceiling = open_truss; baseboard = trim; }
+        place bar { asset = f_counter; at = (8, 1, 3); facing = south; }
+        place hearth { asset = f_fireplace; at = (4, 1, 3); facing = south; }
+        place cask { asset = f_barrel_rack; at = (9, 1, 5); facing = west; }
+        place table { asset = f_dining; at = (5, 1, 6); facing = north; }
+        place light { asset = f_pendant; }
+        lighting { contact_ao_strength = 0.44; }
+      }
+    }
+    facade hall.south {
+      door {
+        at = center; size = (1b, 2b); block = door; hinge = left;
+        frame = post; lintel = beam;
+        porch { depth = 1; floor = base; pillars = post; lamps = lamp; steps = step; }
+      }
+      window { at = center; size = (3b, 2b); y_offset = 5b; glass = pane; sill = ledge; lintel = beam; }
+    }
+    facade windows {
+      on = [hall.west, hall.east, hall.north];
+      window { at = center; size = (3b, 2b); y_offset = 1b; glass = pane; sill = ledge; lintel = beam; }
+      window { at = center; size = (3b, 2b); y_offset = 5b; glass = pane; sill = ledge; lintel = beam; }
+    }
+  }
+  roof {
+    on = hall; style = gable; axis = x; pitch = steep; overhang = 1b;
+    stair = roof_tile; trim = trim; ridge = ridge; gable = plaster; under_eave = true;
+    chimney { room = hall; corner = nw; offset = (0b, 0b); width = 1b; rise = 3b; block = brick; cap = true; }
+  }
+  // Projecting south timber balcony with rail and hanging open-lattice lanterns.
+  box { from = (3b, 5b, 9b); to = (9b, 5b, 10b); block = boards; }
+  box { from = (3b, 6b, 10b); to = (9b, 6b, 10b); block = rail; }
+  set { at = (3b, 6b, 9b); block = post; }
+  set { at = (9b, 6b, 9b); block = post; }
+  set { at = (3b, 4b, 10b); block = lamp_hang; }
+  set { at = (9b, 4b, 10b); block = lamp_hang; }
+  anchor entrance : std.entry { room = hall; wall = south; normal = south; pool = "harbor:inn"; target = "quay"; }
+}

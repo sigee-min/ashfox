@@ -1,0 +1,11 @@
+ashfox 1
+sprite kelp_fan {
+  profile = item;
+  canvas = (128px,128px);
+  export resource teal : material { ramp { mode = auto; base = #1e6068; preset = organic; } }
+  export resource foam : material { ramp { mode = auto; base = #68d8c8; preset = organic; } }
+  ellipse spine { at = (64px, 72px); rx = 8px; ry = 54px; material = teal; shade { form = flat; } }
+  ellipse lobe { at = (48px, 80px); rx = 12px; ry = 28px; material = teal; shade { form = flat; } }
+  ellipse bud { at = (64px, 26px); rx = 12px; ry = 20px; material = foam; shade { form = round; light = top_left; contrast = 2; } }
+  ellipse curl { at = (44px, 56px); rx = 10px; ry = 12px; material = foam; shade { form = flat; } }
+}

@@ -1,0 +1,109 @@
+ashfox 1
+model port_sailor {
+  resource SailorRig : rig_contract {
+    joint root { parent = none; role = root; channels = rotation; }
+    joint torso { parent = root; role = chest; channels = rotation; }
+    joint leg_l { parent = root; role = upper_limb; channels = rotation; }
+    joint leg_r { parent = root; role = upper_limb; channels = rotation; }
+    joint arm_l { parent = torso; role = upper_limb; channels = rotation; }
+    joint arm_r { parent = torso; role = upper_limb; channels = rotation; }
+  }
+  skeleton SailorSkel : SailorRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind torso { parent_origin = (0u, 11u, 0u); }
+    bind leg_l { parent_origin = (-3u, 11u, 0u); }
+    bind leg_r { parent_origin = (3u, 11u, 0u); }
+    bind arm_l { parent_origin = (-6u, 9u, 0u); }
+    bind arm_r { parent_origin = (6u, 9u, 0u); }
+  }
+  style wool { fill = navy; grain = soft; roughness = 0.78; surface_role = prop_fabric; pattern ao { strength = 0.45; radius = 1u; } }
+  style brass { fill = gold; grain = brushed; roughness = 0.42; surface_role = prop_metal; pattern ao { strength = 0.4; radius = 1u; } }
+  style skin { fill = peach; grain = soft; roughness = 0.65; surface_role = prop_fabric; pattern ao { strength = 0.35; radius = 1u; } }
+  style leather { fill = bark; grain = soft; roughness = 0.80; surface_role = prop_wood; pattern ao { strength = 0.45; radius = 1u; } }
+  style slate { fill = cap; grain = soft; roughness = 0.76; surface_role = prop_fabric; pattern ao { strength = 0.45; radius = 1u; } }
+  surface SailorPaint {
+    material opaque { edge_wear = 0.06; }
+    texture body {
+      density = 2; background = cap; background_alpha = 255;
+      palette {
+        navy = ramp(#1f3c5c, cool);
+        gold = ramp(#c9963b, metal);
+        peach = ramp(#d7a98c, warm);
+        bark = ramp(#3b2a1e, warm);
+        cap = ramp(#2a2e38, cool);
+      }
+      chart coat0 : wool {}
+      chart coat1 : wool {}
+      chart coat2 : wool {}
+      chart belt0 : brass {}
+      chart skin0 : skin {}
+      chart boot0 : leather {}
+      chart boot1 : leather {}
+      chart hat0 : slate {}
+      chart hat1 : slate {}
+      chart hat2 : slate {}
+      chart hat3 : slate {}
+    }
+  }
+  component SailorBody {
+    requires rig body : SailorRig;
+    requires surface paint : SailorPaint;
+    bind bone root to body.root;
+    bind bone torso to body.torso;
+    bind bone leg_l to body.leg_l;
+    bind bone leg_r to body.leg_r;
+    bind bone arm_l to body.arm_l;
+    bind bone arm_r to body.arm_r;
+    geometry {
+      bone root {
+        cube pelvis { at = (-4u, 9u, -2u); size = (8u, 2u, 4u); surface = paint.hat0; }
+      }
+      bone torso {
+        cube chest { at = (-4u, 13u, -2u); size = (8u, 8u, 4u); surface = paint.coat0; }
+        cube belt { at = (-5u, 11u, -3u); size = (10u, 2u, 6u); surface = paint.belt0; }
+        cube head { at = (-3u, 21u, -3u); size = (6u, 7u, 6u); surface = paint.skin0; }
+        cube cap { at = (-4u, 28u, -4u); size = (8u, 2u, 8u); surface = paint.hat1; }
+      }
+      bone leg_l {
+        cube thigh_l { at = (-4u, 3u, -2u); size = (3u, 6u, 4u); surface = paint.hat2; }
+        cube boot_l { at = (-4u, 0u, -3u); size = (3u, 3u, 5u); surface = paint.boot0; }
+      }
+      bone leg_r {
+        cube thigh_r { at = (1u, 3u, -2u); size = (3u, 6u, 4u); surface = paint.hat3; }
+        cube boot_r { at = (1u, 0u, -3u); size = (3u, 3u, 5u); surface = paint.boot1; }
+      }
+      bone arm_l {
+        cube sleeve_l { at = (-7u, 13u, -1u); size = (3u, 7u, 3u); surface = paint.coat1; }
+      }
+      bone arm_r {
+        cube sleeve_r { at = (4u, 13u, -1u); size = (3u, 7u, 3u); surface = paint.coat2; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; crowd = true; crowd_fps = 15; }
+  motion idle : SailorRig {
+    duration = 1.2s; fps = 15; loop = loop;
+    track torso.rotation { key 0s = (0deg,0deg,0deg) linear; key 0.6s = (2deg,0deg,0deg) linear; key 1.2s = (0deg,0deg,0deg) linear; }
+  }
+  motion walk : SailorRig {
+    duration = 0.8s; fps = 15; loop = loop;
+    track leg_l.rotation { key 0s = (-22deg,0deg,0deg) linear; key 0.4s = (22deg,0deg,0deg) linear; key 0.8s = (-22deg,0deg,0deg) linear; }
+    track leg_r.rotation { key 0s = (22deg,0deg,0deg) linear; key 0.4s = (-22deg,0deg,0deg) linear; key 0.8s = (22deg,0deg,0deg) linear; }
+    track arm_l.rotation { key 0s = (18deg,0deg,0deg) linear; key 0.4s = (-18deg,0deg,0deg) linear; key 0.8s = (18deg,0deg,0deg) linear; }
+    track arm_r.rotation { key 0s = (-18deg,0deg,0deg) linear; key 0.4s = (18deg,0deg,0deg) linear; key 0.8s = (-18deg,0deg,0deg) linear; }
+  }
+  motion sit : SailorRig {
+    duration = 1.0s; fps = 15; loop = loop;
+    track torso.rotation { key 0s = (4deg,0deg,0deg) linear; key 1.0s = (4deg,0deg,0deg) linear; }
+    track leg_l.rotation { key 0s = (-75deg,0deg,0deg) linear; key 1.0s = (-75deg,0deg,0deg) linear; }
+    track leg_r.rotation { key 0s = (-75deg,0deg,0deg) linear; key 1.0s = (-75deg,0deg,0deg) linear; }
+  }
+  motion work : SailorRig {
+    duration = 0.9s; fps = 15; loop = loop;
+    track torso.rotation { key 0s = (10deg,0deg,0deg) linear; key 0.45s = (18deg,0deg,0deg) linear; key 0.9s = (10deg,0deg,0deg) linear; }
+    track arm_r.rotation { key 0s = (-35deg,0deg,0deg) linear; key 0.45s = (-65deg,0deg,0deg) linear; key 0.9s = (-35deg,0deg,0deg) linear; }
+  }
+  motions = [idle, walk, sit, work];
+  skeleton = SailorSkel;
+  use body : SailorBody { body = SailorRig; paint = SailorPaint; }
+}

@@ -1,4 +1,0 @@
-ashfox 1
-module catalog {
-  import "./coral_fan.ashfox" as coral_fan;
-}

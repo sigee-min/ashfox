@@ -1,0 +1,78 @@
+ashfox 1
+structure quay_parapet {
+  import "std/structure/block/lighting" as lighting;
+  import "std/structure/block/shapes" as shapes;
+  import "std/structure/block/solids" as solids;
+  import "std/structure/block/trees" as trees;
+  import "std/structure/surface/materials" as styles;
+  import "std/asset/furniture/cabinet" as f_cabinet;
+  import "std/asset/furniture/pendant" as f_pendant;
+  import "std/asset/furniture/shelving" as f_shelving;
+  import "std/structure/room/programs" as rooms;
+  seed = 1416; density = 2; traits { tags = [quay, coastal]; }
+  style = styles.RusticInterior;
+  size = (12b, 11b, 12b);
+  outputs = [java_structure, glb];
+  palette {
+    base = mix(solids.block_stone_bricks * 75%, solids.block_mossy_stone_bricks * 25%);
+    brick = solids.block_bricks;
+    brick_trim = shapes.block_brick_stairs;
+    cap = solids.block_smooth_stone;
+    cope = shapes.block_stone_brick_stairs;
+    post = trees.block_dark_oak_log(axis = y);
+    beam = trees.block_dark_oak_log(axis = x);
+    boards = solids.block_spruce_planks;
+    pane = shapes.block_glass_pane;
+    ledge = shapes.block_deepslate_brick_slab(type = top);
+    rail = shapes.block_iron_bars;
+    door = shapes.block_dark_oak_door(facing = north, half = lower, hinge = left, open = false);
+    roof_slate = shapes.block_deepslate_tile_stairs;
+    ridge = solids.block_oxidized_copper;
+    lamp = lighting.block_lantern(hanging = false);
+    step = shapes.block_stone_brick_stairs(facing = north, half = bottom);
+  }
+  // Compact brick harbor customs kiosk framing the L-shaped brick quay parapet.
+  floor ground {
+    at = 0b; height = 6b;
+    room booth {
+      from = (1b, 1b); size = (5b, 5b); kind = quay;
+      plinth = base; wall = brick; floor = boards; ceiling = boards; frame = post;
+      program = rooms.Storage;
+      interior {
+        dna { arch = rustic; mood = warm_hearth; }
+        place rack { asset = f_cabinet; at = (2, 1, 2); facing = east; }
+        place logs { asset = f_shelving; at = (4, 1, 2); facing = west; }
+        place light { asset = f_pendant; }
+        lighting { contact_ao_strength = 0.42; }
+      }
+    }
+    facade booth.south {
+      door {
+        at = center; size = (1b, 2b); block = door; hinge = left;
+        frame = post; lintel = beam;
+        porch { depth = 1; floor = base; pillars = post; lamps = lamp; steps = step; }
+      }
+    }
+    facade booth_win {
+      on = [booth.north, booth.east, booth.west];
+      window { at = center; size = (3b, 2b); y_offset = 1b; glass = pane; sill = ledge; lintel = beam; }
+    }
+  }
+  roof {
+    on = booth; style = gable; axis = x; pitch = standard; overhang = 1b;
+    stair = roof_slate; trim = cope; ridge = ridge; gable = brick; under_eave = true;
+  }
+  // Deeply relieved brick quay parapet & stone coping running along +x and +z (catches ref2 backlit rim!).
+  box { from = (6b, 0b, 1b); to = (10b, 2b, 2b); block = brick; }
+  box { from = (6b, 3b, 1b); to = (10b, 3b, 2b); block = brick_trim; }
+  box { from = (6b, 0b, 3b); to = (7b, 2b, 9b); block = brick; }
+  box { from = (6b, 3b, 3b); to = (7b, 3b, 9b); block = cap; }
+  // Stepped brick buttresses & iron coping rail (all solidly seated).
+  box { from = (8b, 0b, 3b); to = (8b, 2b, 3b); block = brick; }
+  box { from = (8b, 0b, 6b); to = (8b, 2b, 6b); block = brick; }
+  box { from = (8b, 0b, 9b); to = (8b, 2b, 9b); block = brick; }
+  set { at = (10b, 4b, 1b); block = lamp; }
+  set { at = (6b, 4b, 9b); block = lamp; }
+  box { from = (6b, 4b, 4b); to = (6b, 4b, 8b); block = rail; }
+  anchor entrance : std.entry { room = booth; wall = south; normal = south; pool = "harbor:parapet"; target = "dock"; }
+}

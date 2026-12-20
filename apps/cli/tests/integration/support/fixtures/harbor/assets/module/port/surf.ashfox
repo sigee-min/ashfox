@@ -1,0 +1,9 @@
+ashfox 1
+module surf {
+  import "std/sound/surf/hum" as signal;
+  export design SurfBed : ambience_preset {
+    layers = [{ sound = signal.tide_hum; gain = 0.35; radius = (2,38); stages = [day, dusk, night]; }];
+  }
+  export design wave_wash : ambience_rule { when = { biome = { any = [coastal_mist]; }; }; preset = SurfBed; }
+  export design cove_audio : ambience_rules { rules = [wave_wash]; }
+}

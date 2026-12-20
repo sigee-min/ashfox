@@ -18,7 +18,7 @@ The copied agent instruction points to the selected language’s asset workflow 
 See [localization maintenance](../../docs/contributing/localization.md) to add a language.
 Canonical and social metadata use `https://ashfox.io`.
 
-The landing opens on Lantern Harbor. Each scene pairs a native source with its
+The landing opens on Fantasy Harbor. Each scene pairs a native source with its
 compiled output. Asset Studio presents five works per category, with sprite and
 tile cards classified by the compiled sprite profile. Waveforms come from the
 same WAV files that play in the inspector.

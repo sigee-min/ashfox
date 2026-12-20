@@ -1,0 +1,117 @@
+ashfox 1
+module harbor {
+  import "std/world/road/profiles" as roads;
+  import "std/world/bridge/profiles" as spans;
+
+  export design HarborPanes : window_style {
+    grid = (2, 1);
+    frame = timber_trim;
+    glass = source;
+    lit_share = [0.95];
+    ground = [{ tone = amber; weight = 3; }, { tone = warm; weight = 1; }];
+    upper = [{ tone = amber; weight = 2; }, { tone = warm; weight = 1; }];
+  }
+
+  export design HarborScale : settlement_scale {
+    hamlet = { branches = 1; infill = 4; gap = 3; fields = 0; fortified = false; };
+    village = { branches = 3; infill = 10; gap = 2; fields = 0; fortified = false; };
+    town = { branches = 4; infill = 28; gap = 0; fields = 0; fortified = false; };
+    walled_city = { branches = 8; infill = 32; gap = 0; fields = 0; fortified = true; };
+    metropolis = { branches = 12; infill = 48; gap = 0; fields = 0; fortified = true; };
+  }
+
+  export design DockSailor : resident {
+    carry = night;
+    model = port_sailor;
+    trade = villager;
+    yard = shopfront;
+    work = [barrels, crates];
+  }
+
+  export design HarborPatrol : resident {
+    carry = dusk;
+    model = port_sailor;
+    trade = guard;
+    speed = 1.05;
+    route = patrol;
+  }
+
+  export design harbor_orchard_tree : tree_species {
+    seed_offset = 47645;
+    tags = [tree, courtyard, oak];
+    tier = courtyard;
+    branches = [apple_full, pear_pyramidal, plum_compact];
+    height = (12, 16);
+    crown = (5, 6);
+    trunk = (1, 1);
+    clearance = 2.2;
+    bark = arch_oak_log;
+    block = oak_log;
+    leaves = oak;
+    habitats = [
+      { biome = temperate_grass; weight = 0.8; },
+    ];
+  }
+
+  export design harbor_blossom_maple : tree_species {
+    seed_offset = 55564;
+    tags = [tree, courtyard, sakura];
+    tier = courtyard;
+    branches = [sakura_wide, sakura_graceful, maple_autumn, maple_park];
+    height = (12, 16);
+    crown = (5, 6);
+    trunk = (1, 1);
+    clearance = 2.2;
+    bark = arch_cherry_bark;
+    block = cherry_log;
+    leaves = sakura;
+    habitats = [
+      { biome = temperate_grass; weight = 0.5; },
+      { biome = temperate_forest; weight = 0.3; },
+    ];
+  }
+
+  export design HarborShade : dressing_kit {
+    zone = yard;
+    items = [
+      { asset = harbor_orchard_tree; at = grove; },
+      { asset = harbor_blossom_maple; at = grove; },
+    ];
+  }
+
+  export design HarborLamps : dressing_kit {
+    zone = plaza;
+    items = [
+      { asset = village_lantern; at = edge; },
+      { asset = harbor_orchard_tree; at = grove; },
+      { asset = harbor_blossom_maple; at = grove; },
+    ];
+  }
+
+  export design HarborDressing : dressing_theme {
+    kits = [HarborShade, HarborLamps];
+  }
+
+  export design HarborTheme : settlement_theme {
+    flock = harbor_gull;
+    population = [DockSailor, HarborPatrol];
+    tag = harbor_town;
+    palette = stucco_tile;
+    scale = HarborScale;
+    windows = HarborPanes;
+    kit_set = HarborDressing;
+    crossings = spans.SpanCrossings;
+    road = roads.CobbleSection;
+    avenue = roads.StoneWide;
+    plaza = stone;
+    grade = 0.08;
+    slope = 0.22;
+    features = {
+      steps = true;
+      shoreline = true;
+    };
+    plaza_trees = { counts = (1, 3); coverage = (0.05, 0.55); };
+    alley_trees = { counts = (0, 2); coverage = (0, 0.30); };
+    yard_trees = { counts = (0, 8); coverage = (0, 0.45); };
+  }
+}

@@ -1,0 +1,12 @@
+ashfox 1
+structure salt_spindle {
+  import "std/structure/orbital/crust" as crust;
+  traits { tags = [tree]; }
+  size = (5b, 11b, 5b);
+  origin_y = -2;
+  export design needle_crown {}
+  palette { stem = crust.cobalt_beam; }
+  box { from = (2b,-2b,2b); to = (2b,7b,2b); block = stem; }
+  box { from = (1b,4b,2b); to = (3b,4b,2b); block = stem; }
+  box { from = (2b,5b,1b); to = (2b,5b,3b); block = stem; }
+}

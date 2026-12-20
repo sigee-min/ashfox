@@ -148,14 +148,19 @@ const attachWorldStructures = (catalog, compiled) => {
   for (const record of catalog) {
     if (record.domain !== 'world') continue;
     const ids = compiled.get(record.id)?.structureIds || [];
+    const privateStructures = compiled.get(record.id)?.privateStructures || {};
     if (ids.length === 0) continue;
     record.structures = Object.fromEntries(
       ids.map((id) => {
         const structure = byId.get(id);
-        if (!structure || structure.domain !== 'structure') {
-          throw new Error(`World ${record.id} places missing structure asset ${id}`);
+        if (structure && structure.domain === 'structure') {
+          return [id, structure.outputHref];
         }
-        return [id, structure.outputHref];
+        const priv = privateStructures[id];
+        if (priv) {
+          return [id, withVersion(`/media/catalog/${priv.outPath}`, priv.bytes)];
+        }
+        throw new Error(`World ${record.id} places missing structure asset ${id}`);
       }),
     );
   }

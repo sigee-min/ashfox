@@ -1,0 +1,110 @@
+{
+  "format": "ashfox-workspace",
+  "version": 1,
+  "name": "harbor_fixture",
+  "packages": [
+    {
+      "name": "models",
+      "root": "assets/models",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [
+          { "name": "harbor_medic", "path": "harbor_medic.ashfox" },
+          { "name": "signal_post", "path": "signal_post.ashfox" },
+          { "name": "locker_vault", "path": "locker_vault.ashfox" },
+          { "name": "dock_skiff", "path": "dock_skiff.ashfox" },
+          { "name": "bunk_stool", "path": "bunk_stool.ashfox" },
+          { "name": "air_tank", "path": "air_tank.ashfox" },
+          { "name": "helm_console", "path": "helm_console.ashfox" },
+          { "name": "harbor_pilot", "path": "harbor_pilot.ashfox" },
+          { "name": "cot_couch", "path": "cot_couch.ashfox" },
+          { "name": "gull_drone", "path": "gull_drone.ashfox" }
+        ],
+        "modules": [],
+        "dependencies": [{ "name": "hull" }]
+      }
+    },
+    {
+      "name": "structures",
+      "root": "assets/structures",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [{ "name": "beacon_hall", "path": "beacon_hall.ashfox" }],
+        "modules": [{ "subpath": "./salt_spindle", "path": "trees/salt_spindle.ashfox" }],
+        "dependencies": []
+      }
+    },
+    {
+      "name": "sprites",
+      "root": "assets/sprites",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [],
+        "modules": [
+          { "subpath": "./catalog", "path": "flora/catalog.ashfox" },
+          { "subpath": "./kelp_fan", "path": "flora/kelp_fan.ashfox" }
+        ],
+        "dependencies": []
+      }
+    },
+    {
+      "name": "worlds",
+      "root": "assets/worlds",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [{ "name": "beacon_cove", "path": "beacon_cove.ashfox" }],
+        "modules": [],
+        "dependencies": []
+      }
+    },
+    {
+      "name": "port",
+      "root": "assets/module/port",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [],
+        "modules": [
+          { "subpath": "./basin", "path": "basin.ashfox" },
+          { "subpath": "./colony", "path": "colony.ashfox" },
+          { "subpath": "./haze", "path": "haze.ashfox" },
+          { "subpath": "./orbitals", "path": "orbitals.ashfox" },
+          { "subpath": "./surf", "path": "surf.ashfox" }
+        ],
+        "dependencies": []
+      }
+    },
+    {
+      "name": "hull",
+      "root": "assets/module/hull",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [],
+        "modules": [{ "subpath": "./enamel", "path": "enamel.ashfox" }],
+        "dependencies": []
+      }
+    }
+  ],
+  "exports": [
+    { "name": "harbor_medic", "format": "glb", "directory": "dist/models/harbor_medic", "entry": { "packageName": "models", "entryName": "harbor_medic" } },
+    { "name": "signal_post", "format": "glb", "directory": "dist/models/signal_post", "entry": { "packageName": "models", "entryName": "signal_post" } },
+    { "name": "locker_vault", "format": "glb", "directory": "dist/models/locker_vault", "entry": { "packageName": "models", "entryName": "locker_vault" } },
+    { "name": "dock_skiff", "format": "glb", "directory": "dist/models/dock_skiff", "entry": { "packageName": "models", "entryName": "dock_skiff" } },
+    { "name": "bunk_stool", "format": "glb", "directory": "dist/models/bunk_stool", "entry": { "packageName": "models", "entryName": "bunk_stool" } },
+    { "name": "air_tank", "format": "glb", "directory": "dist/models/air_tank", "entry": { "packageName": "models", "entryName": "air_tank" } },
+    { "name": "helm_console", "format": "glb", "directory": "dist/models/helm_console", "entry": { "packageName": "models", "entryName": "helm_console" } },
+    { "name": "harbor_pilot", "format": "glb", "directory": "dist/models/harbor_pilot", "entry": { "packageName": "models", "entryName": "harbor_pilot" } },
+    { "name": "cot_couch", "format": "glb", "directory": "dist/models/cot_couch", "entry": { "packageName": "models", "entryName": "cot_couch" } },
+    { "name": "gull_drone", "format": "glb", "directory": "dist/models/gull_drone", "entry": { "packageName": "models", "entryName": "gull_drone" } },
+    { "name": "beacon_hall", "format": "glb", "directory": "dist/structures/beacon_hall", "entry": { "packageName": "structures", "entryName": "beacon_hall" } },
+    { "name": "beacon_cove", "format": "glb", "directory": "dist/worlds/beacon_cove", "entry": { "packageName": "worlds", "entryName": "beacon_cove" } }
+  ],
+  "include": ["assets/**/*.ashfox"],
+  "ignore": [],
+  "build": { "directory": "dist/build" }
+}

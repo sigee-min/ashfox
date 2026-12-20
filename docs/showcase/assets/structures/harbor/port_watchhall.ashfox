@@ -1,0 +1,91 @@
+ashfox 1
+structure port_watchhall {
+  import "std/structure/block/lighting" as lighting;
+  import "std/structure/block/shapes" as shapes;
+  import "std/structure/block/solids" as solids;
+  import "std/structure/block/trees" as trees;
+  import "std/structure/style/interiors" as styles;
+  import "std/asset/furniture/counter" as f_counter;
+  import "std/asset/furniture/fireplace" as f_fireplace;
+  import "std/asset/furniture/pendant" as f_pendant;
+  import "std/asset/furniture/shelving" as f_shelving;
+  import "std/asset/furniture/spruce_dining_table" as f_dining;
+  import "std/structure/room/programs" as rooms;
+  import "../../module/quay/quay.ashfox" as quay;
+  seed = 1412; density = 2; traits { tags = [hall, coastal]; }
+  style = styles.NordicInterior;
+  size = (13b, 26b, 13b);
+  outputs = [java_structure, glb];
+  palette {
+    base = mix(solids.block_stone_bricks * 80%, solids.block_mossy_stone_bricks * 20%);
+    wall = solids.block_calcite;
+    accent = solids.block_terracotta;
+    boards = solids.block_spruce_planks;
+    post = trees.block_dark_oak_log(axis = y);
+    beam = trees.block_dark_oak_log(axis = x);
+    pane = shapes.block_glass_pane;
+    ledge = shapes.block_spruce_slab(type = top);
+    rail = shapes.block_iron_bars;
+    door = shapes.block_spruce_door(facing = north, half = lower, hinge = left, open = false);
+    roof_blue = shapes.block_polished_deepslate_stairs;
+    trim = solids.block_cyan_concrete;
+    cap = solids.block_oxidized_copper;
+    beacon = solids.block_glowstone;
+    lamp = lighting.block_lantern(hanging = false);
+    lamp_hang = lighting.block_lantern(hanging = true);
+    step = shapes.block_stone_brick_stairs(facing = north, half = bottom);
+  }
+  place quay.QuayBeacon { at = (1b, 0b, 11b); rotate = 0; }
+  place quay.QuayBeacon { at = (11b, 0b, 11b); rotate = 0; }
+  floor ground {
+    at = 0b; height = 10b;
+    room hall {
+      from = (2b, 2b); size = (9b, 8b); kind = hall;
+      plinth = base; wall = wall; floor = boards; ceiling = boards; frame = post;
+      program = rooms.Tavern;
+      interior {
+        dna { arch = nordic; mood = warm_hearth; }
+        architecture { ceiling = vault; baseboard = trim; }
+        place hearth { asset = f_fireplace; at = (4, 1, 3); facing = south; }
+        place charts { asset = f_shelving; at = (9, 1, 4); facing = west; }
+        place cabinet { asset = f_counter; at = (8, 1, 6); facing = west; }
+        place table { asset = f_dining; at = (5, 1, 6); facing = north; }
+        place light { asset = f_pendant; }
+        lighting { contact_ao_strength = 0.44; }
+      }
+    }
+    facade hall.south {
+      door {
+        at = center; size = (1b, 2b); block = door; hinge = left;
+        frame = post; lintel = beam;
+        porch { depth = 1; floor = base; pillars = post; lamps = lamp; steps = step; }
+      }
+      window { at = center; size = (3b, 2b); y_offset = 6b; glass = pane; sill = ledge; lintel = beam; }
+    }
+    facade windows {
+      on = [hall.west, hall.east, hall.north];
+      window { at = center; size = (3b, 2b); y_offset = 2b; glass = pane; sill = ledge; lintel = beam; }
+      window { at = center; size = (3b, 2b); y_offset = 6b; glass = pane; sill = ledge; lintel = beam; }
+    }
+  }
+  roof {
+    on = hall; style = hip; axis = x; pitch = steep; overhang = 1b;
+    stair = roof_blue; trim = trim; ridge = cap; gable = accent; under_eave = true;
+    chimney { room = hall; corner = nw; offset = (0b, 0b); width = 1b; rise = 3b; block = accent; cap = true; }
+  }
+  // Upper lookout cupola with glowing watch lantern and copper roof cap.
+  walls { from = (4b, 15b, 4b); to = (8b, 19b, 8b); block = accent; }
+  box { from = (5b, 19b, 5b); to = (7b, 21b, 7b); block = beacon; }
+  walls { from = (4b, 19b, 4b); to = (8b, 21b, 8b); block = pane; }
+  box { from = (4b, 22b, 4b); to = (8b, 22b, 8b); block = roof_blue; }
+  box { from = (5b, 23b, 5b); to = (7b, 23b, 7b); block = cap; }
+  set { at = (6b, 24b, 6b); block = lamp; }
+  // Wraparound south balcony with iron rail and hanging lanterns.
+  box { from = (3b, 5b, 10b); to = (9b, 5b, 11b); block = boards; }
+  box { from = (3b, 6b, 11b); to = (9b, 6b, 11b); block = rail; }
+  set { at = (3b, 6b, 10b); block = post; }
+  set { at = (9b, 6b, 10b); block = post; }
+  set { at = (3b, 4b, 11b); block = lamp_hang; }
+  set { at = (9b, 4b, 11b); block = lamp_hang; }
+  anchor entrance : std.entry { room = hall; wall = south; normal = south; pool = "harbor:watchhall"; target = "hill"; }
+}

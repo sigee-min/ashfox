@@ -1,0 +1,22 @@
+ashfox 1
+model locker_vault {
+  import "hull/enamel" as ink;
+  component Body {
+    requires rig frame : ink.PolarFrame;
+    requires surface coat : ink.LockerVaultFinish;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube base { at = (-6u, 0u, -4u); size = (12u, 12u, 8u); surface = coat.rail0; }
+        cube door { at = (-5u, 2u, -5u); size = (10u, 8u, 1u); surface = coat.band0; }
+        cube lock { at = (-2u, 12u, -2u); size = (4u, 2u, 4u); surface = coat.diode0; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  traits { tags = [station, vault]; activities = [store]; access = [north]; contact = metal; }
+  anchor operator : std.station { at = (0u, 8u, 0u); facing = north; station_kind = "store"; }
+  
+  skeleton = ink.AxisFrame;
+  use shell : Body { frame = ink.PolarFrame; coat = ink.LockerVaultFinish; }
+}

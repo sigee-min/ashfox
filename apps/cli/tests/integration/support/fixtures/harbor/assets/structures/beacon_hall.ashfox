@@ -1,0 +1,44 @@
+ashfox 1
+structure beacon_hall {
+  import "../module/port/orbitals.ashfox" as cabins;
+  import "std/structure/orbital/crust" as crust;
+  import "../models/signal_post.ashfox" as antenna;
+  import "../models/air_tank.ashfox" as reservoir;
+  size = (19b, 12b, 11b);
+  preview cutaway { sheet = cutaway; }
+  traits { tags = [dwelling, coastal_station]; }
+  palette {
+    mast = asset(antenna, crust.cobalt_beam);
+    tank = asset(reservoir, crust.cobalt_beam);
+    liner = crust.pearl_panel(type = bottom);
+    beam = crust.cobalt_beam;
+    hatch = crust.air_lock(facing = south, half = lower, hinge = left, open = false);
+  }
+  prefab Repeater {
+    box { from = (0b,0b,0b); to = (0b,2b,0b); block = beam; }
+    set { at = (0b,3b,0b); block = mast; }
+    set { at = (1b,0b,0b); block = tank; }
+  }
+  floor pod {
+    at = 0b; height = 5b;
+    room nav { from = (1b, 1b); size = (9b, 9b); floor = beam; wall = beam; ceiling = beam; program = cabins.helm_room; }
+    room ward { from = (10b, 1b); size = (8b, 9b); floor = beam; wall = beam; ceiling = beam; program = cabins.bay_room; }
+    facade entrances {
+      on = [nav.south, ward.south];
+      door { at = center; size = (1b, 2b); block = hatch; hinge = left; frame = beam; lintel = beam; }
+    }
+    facade ports {
+      on = [nav.west, nav.north, ward.north, ward.east];
+      window { at = center; size = (4b, 2b); y_offset = 1b; glass = liner; sill = liner; lintel = liner; }
+    }
+  }
+  anchor docking : std.entry { room = nav; wall = south; normal = south; pool = "harbor:beacon_hall"; target = "quay"; }
+  box { from = (0b, 5b, 0b); to = (18b, 5b, 10b); block = liner; }
+  box { from = (2b, 6b, 2b); to = (16b, 6b, 8b); block = beam; }
+  box { from = (5b, 7b, 4b); to = (12b, 7b, 6b); block = beam; }
+  box { from = (8b, 8b, 5b); to = (9b, 8b, 5b); block = liner; }
+  place Repeater { at = (2b,7b,2b); }
+  place Repeater { at = (2b,7b,8b); }
+  place Repeater { at = (15b,7b,2b); }
+  place Repeater { at = (15b,7b,8b); }
+}

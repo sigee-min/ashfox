@@ -1,0 +1,23 @@
+ashfox 1
+model cot_couch {
+  import "hull/enamel" as ink;
+  component Body {
+    requires rig frame : ink.PolarFrame;
+    requires surface coat : ink.CotCouchFinish;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube frame { at = (-5u, 0u, -10u); size = (10u, 4u, 20u); surface = coat.rail0; }
+        cube pad { at = (-4u, 4u, -9u); size = (8u, 2u, 18u); surface = coat.casing0; }
+        cube pillow { at = (-4u, 6u, -8u); size = (8u, 2u, 4u); surface = coat.band0; }
+        cube light { at = (-1u, 6u, -10u); size = (2u, 1u, 1u); surface = coat.diode0; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  traits { tags = [station, bed]; activities = [rest]; access = [north]; contact = metal; }
+  anchor operator : std.station { at = (0u, 8u, 0u); facing = north; station_kind = "rest"; }
+  
+  skeleton = ink.AxisFrame;
+  use shell : Body { frame = ink.PolarFrame; coat = ink.CotCouchFinish; }
+}

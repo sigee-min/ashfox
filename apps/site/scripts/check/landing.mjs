@@ -9,7 +9,7 @@ const REQUIRED_LANDING_MARKUP = [
   'class="landing-page"',
   'id="start"',
   'data-hero-world',
-  'data-world-src="/media/catalog/worlds/lantern-harbor/window.world.json?v=',
+  'data-world-src="/media/catalog/worlds/fantasy-harbor/window.world.json?v=',
   'id="stage"',
   'data-scene="model"',
   'data-scene="structure"',
@@ -42,7 +42,7 @@ const REQUIRED_KO_MARKUP = [
 const VISUAL_MEDIA_PATTERNS = [
   /data-stage-model="\/media\/catalog\/tideline-heron\.glb\?v=[a-f0-9]{12}"/,
   /data-stage-model="\/media\/catalog\/tidal-observatory\.glb\?v=[a-f0-9]{12}"/,
-  /data-stage-model="\/media\/catalog\/worlds\/floating-orchard\/window\.world\.json\?v=[a-f0-9]{12}"/,
+  /data-stage-model="\/media\/catalog\/worlds\/fantasy-harbor\/window\.world\.json\?v=[a-f0-9]{12}"/,
   /data-stage-model="\/media\/catalog\/spore-bloom\.glb\?v=[a-f0-9]{12}"/,
   /src="\/media\/catalog\/wayfinder-dial\.png\?v=[a-f0-9]{12}"/,
   /data-stage-audio="\/media\/catalog\/evening-marsh\.wav\?v=[a-f0-9]{12}"/,

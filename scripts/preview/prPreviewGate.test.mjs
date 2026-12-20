@@ -68,6 +68,7 @@ test('every ineligible trust, relationship and path boundary skips with a reason
 
 test('the canonical view list matches declared showcase previews', () => {
   assert.equal(PR_PREVIEW_VIEWS.length, 2);
+  assert.notEqual(PR_PREVIEW_VIEWS[0].view, PR_PREVIEW_VIEWS[1].view);
   for (const { world, view } of PR_PREVIEW_VIEWS) {
     const source = readFileSync(new URL(`../../${world}`, import.meta.url), 'utf8');
     assert.match(source, new RegExp(`^\\s*preview\\s+${view}\\s*\\{`, 'm'), world);
