@@ -44,7 +44,7 @@ export interface WorldLightEnclosure {
 
 /** Pool selection and descriptor defaults projected into native SDKs at generation time. */
 export const WORLD_POINT_LIGHT = Object.freeze({
-  shadow: false,
+  shadow: true,
   binMetres: 24,
   activeRange: 84,
   mountPrecision: 1024,

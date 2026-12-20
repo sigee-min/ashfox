@@ -14,6 +14,7 @@ import { compileStructureUnits, parseStructureSource } from '../../src/index';
 import { prepareStructureLightBake } from '../../src/compiler/structure/mesh/lightBake';
 import { testStructureCatalog } from '../support/look';
 import { canonicalizeWorldLights, clusterWorldLights } from '../../src/compiler/world/emission';
+import { buildingLightEffects, buildUrbanNightLight } from '../../src/compiler/world/fixtureLights';
 import { canonicalizeSeedTriples } from '../../src/export/targets/gltf/world/worldEmission';
 import {
   binWorldLights,
@@ -240,6 +241,50 @@ const ranked = selectNearbyLights(
 assert.deepEqual(
   ranked.map((r) => r.source.data.id),
   ['a', 'b'],
+);
+assert.deepEqual(buildingLightEffects('torch', undefined), { shadow: true, flicker: 0.045 });
+assert.deepEqual(buildingLightEffects('lantern', undefined), { shadow: true });
+assert.deepEqual(buildingLightEffects('hearth', { features: { steady_lights: true } } as never), {
+  shadow: true,
+});
+assert.equal(
+  buildUrbanNightLight(
+    'optout',
+    { position: [0, 0, 0], facingDeg: 0, scale: 1 },
+    {
+      color: '#ffe6be',
+      radius: 7,
+      intensity: 18,
+      yOffset: 1,
+      reachM: 0,
+      fixture: 'accent',
+      flicker: 0,
+      shadow: false,
+    },
+  ).shadow,
+  false,
+);
+const elBin = binWorldLights({
+  defaultStage: 'night',
+  timeStages: [],
+  weatherPresets: [],
+  nightLights: canonicalizeWorldLights([
+    lA,
+    { ...lA, id: 'opt', shadow: false },
+    { ...lA, id: 'neon_unset', fixture: 'neon' },
+    { ...lA, id: 'zero_r', radius: 0 },
+  ]),
+});
+assert.equal(elBin.totalLights(), 3);
+assert.equal(elBin.eligibleShadowLights(), 1);
+assert.equal(
+  binWorldLights({
+    defaultStage: 'night',
+    timeStages: [],
+    weatherPresets: [],
+    nightLights: [lA, { ...lA, id: 'opt', shadow: false }],
+  }).eligibleShadowLights(),
+  1,
 );
 assert.ok(
   godotRuntime.includes('seen_ids.has(light_id)') && godotRuntime.includes('return aid < bid'),

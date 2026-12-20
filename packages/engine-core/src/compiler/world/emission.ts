@@ -44,10 +44,17 @@ const buildingMountKey = (light: Pick<WorldNightLight, 'id' | 'position'>): stri
   return `${placement}:${Math.round(light.position[0] * q)},${Math.round(light.position[1] * q)},${Math.round(light.position[2] * q)}`;
 };
 
+const inferLightShadow = (light: WorldNightLight): boolean => {
+  if (typeof light.shadow === 'boolean') return light.shadow;
+  if (light.enclosure !== undefined) return true;
+  if (light.sourceKind === 'building' || light.sourceKind === 'cave') return true;
+  return light.fixture !== 'neon';
+};
+
 /**
  * Merges overrides by explicit source identity (later non-positive entries suppress the emitter),
- * deduplicates quantized building mount keys, and returns a deterministic order invariant to input
- * ordering.
+ * resolves unspecified shadow eligibility from physical emitter and enclosure data, deduplicates
+ * quantized building mount keys, and returns a deterministic order invariant to input ordering.
  */
 export const canonicalizeWorldLights = (
   lights: readonly WorldNightLight[],
@@ -55,7 +62,10 @@ export const canonicalizeWorldLights = (
   const byId = new Map<string, WorldNightLight>();
   for (const light of lights) {
     if (!isFinitePositiveLight(light)) byId.delete(light.id);
-    else byId.set(light.id, light);
+    else {
+      const shadow = inferLightShadow(light);
+      byId.set(light.id, light.shadow === shadow ? light : { ...light, shadow });
+    }
   }
   const mounted = new Map<string, WorldNightLight>();
   const unique: WorldNightLight[] = [];

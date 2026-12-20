@@ -251,11 +251,21 @@ function isPointCaster(object: THREE.Object3D): object is ThreePointShadowCaster
   return object.material.visible;
 }
 
+function refillSnapshotResult(
+  source: Map<ThreePointShadowCaster, PointCasterSnapshot>,
+  out: PointCasterSnapshot[],
+): readonly PointCasterSnapshot[] {
+  out.length = 0;
+  for (const entry of source.values()) out.push(entry);
+  return out;
+}
+
 /** Snapshot the live caster set once per frame using double-buffered maps and pooled scratch
  * arrays so steady-state frames perform zero heap allocations. */
 export function createPointCasterIndex() {
   let previous = new Map<ThreePointShadowCaster, PointCasterSnapshot>();
   let current = new Map<ThreePointShadowCaster, PointCasterSnapshot>();
+  const result: PointCasterSnapshot[] = [];
   const scratch = new THREE.Box3();
   const tempAttrs: (THREE.BufferAttribute | THREE.InterleavedBufferAttribute)[] = [];
   const tempPose: number[] = [];
@@ -270,7 +280,7 @@ export function createPointCasterIndex() {
         next: PointShadowBounds | undefined,
         kind: PointShadowDirtyKind,
       ) => void,
-    ): Iterable<PointCasterSnapshot> {
+    ): readonly PointCasterSnapshot[] {
       current.clear();
       scene.traverseVisible((object) => {
         if (object instanceof THREE.LOD && object.autoUpdate && object.layers.test(view.layers))
@@ -355,11 +365,13 @@ export function createPointCasterIndex() {
       current = previous;
       previous = next;
       current.clear();
-      return previous.values();
+      // Return a reusable snapshot array so multi-face/multi-light loops never exhaust a MapIterator.
+      return refillSnapshotResult(previous, result);
     },
     clear() {
       previous.clear();
       current.clear();
+      result.length = 0;
     },
   };
 }
