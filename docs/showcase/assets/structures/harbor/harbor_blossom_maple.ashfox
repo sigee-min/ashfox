@@ -1,7 +1,6 @@
 ashfox 1
-// Blossom & maple courtyard trees: 12..16 m tall, graceful vase boughs with cherry or autumn maple crowns.
-structure blossom_maple {
-  import "std/world/tree/species" as species;
+// Project-owned harbor blossom and maple courtyard trees: 12..16 m tall, graceful vase boughs with cherry or autumn maple crowns.
+structure harbor_blossom_maple {
   import "std/structure/tree/palette" as pal;
 
   density = 1;
@@ -25,14 +24,14 @@ structure blossom_maple {
   export design maple_park { use_sakura_wide: int = 0; use_maple_park: int = 1; }
 
   palette {
-    cherry_bark = species.blossom_maple.block;
+    cherry_bark = pal.Blossom.bark;
     oak_bark = pal.Oak.bark;
     sakura = pal.Blossom.leaves;
     autumn = pal.Blossom.autumn;
     oak = pal.Oak.leaves;
   }
 
-  // Sakura wide: ~6.8 m tall, ~5.6 m spreading cherry-blossom clouds.
+  // Sakura wide: spreading cherry-blossom clouds above a vase scaffold.
   repeat { axis = y; count = use_sakura_wide;
     limb { from = (9b, -1.6b, 9b); to = (8.71b, 7.51b, 9.16b); mid = (8.84b, 2.83b, 9.08b); radius = 0.53; end_radius = 0.27; block = cherry_bark; }
     limb { from = (8.88b, 1.09b, 9.06b); to = (9.74b, -0.35b, 9.31b); mid = (9.39b, 0.2b, 9.19b); radius = 0.26; end_radius = 0.1; block = cherry_bark; }
@@ -50,7 +49,7 @@ structure blossom_maple {
     canopy { at = (9.29b, 11.02b, 9.49b); radii = (3.61, 2.63, 3.51); block = sakura; density = 86; hollow = 22; }
   }
 
-  // Sakura graceful: ~7.4 m tall, ~5.4 m arching blossom canopy.
+  // Sakura graceful: arching blossom canopy.
   repeat { axis = y; count = use_sakura_grace;
     limb { from = (9b, -1.6b, 9b); to = (9.68b, 9.26b, 8.71b); mid = (9.43b, 3.51b, 8.84b); radius = 0.49; end_radius = 0.23; block = cherry_bark; }
     limb { from = (9.16b, 1.09b, 8.94b); to = (8.3b, -0.35b, 9.27b); mid = (8.69b, 0.2b, 9.12b); radius = 0.25; end_radius = 0.09; block = cherry_bark; }
@@ -65,7 +64,7 @@ structure blossom_maple {
     canopy { at = (9.58b, 11.8b, 8.9b); radii = (3.61, 2.83, 3.51); block = sakura; density = 86; hollow = 22; }
   }
 
-  // Maple autumn: ~7.2 m tall, ~5.8 m layered crimson-amber Japanese/park maple.
+  // Maple autumn: layered crimson-amber park maple.
   repeat { axis = y; count = use_maple_autumn;
     limb { from = (9b, -1.6b, 9b); to = (8.83b, 9.13b, 9.13b); mid = (8.89b, 3.46b, 9.06b); radius = 0.59; end_radius = 0.29; block = oak_bark; }
     limb { from = (8.94b, 1.22b, 9.04b); to = (9.8b, -0.35b, 9.34b); mid = (9.42b, 0.23b, 9.21b); radius = 0.29; end_radius = 0.11; block = oak_bark; }
@@ -83,7 +82,7 @@ structure blossom_maple {
     canopy { at = (9.11b, 12.5b, 8.69b); radii = (3.99, 2.84, 3.89); block = autumn; density = 88; hollow = 20; }
   }
 
-  // Maple park: ~6.9 m tall, ~5.5 m lush green courtyard shade maple.
+  // Maple park: lush green courtyard shade maple.
   repeat { axis = y; count = use_maple_park;
     limb { from = (9b, -1.6b, 9b); to = (9.16b, 8.5b, 8.88b); mid = (9.1b, 3.2b, 8.94b); radius = 0.54; end_radius = 0.27; block = oak_bark; }
     limb { from = (9.06b, 1.12b, 8.96b); to = (9.76b, -0.35b, 8.68b); mid = (9.44b, 0.2b, 8.8b); radius = 0.27; end_radius = 0.1; block = oak_bark; }

@@ -4,8 +4,8 @@ world fantasy_harbor {
   import "std/asset/tree/english_oak" as english_oak;
   import "std/asset/tree/norway_spruce" as norway_spruce;
   import "std/asset/tree/scots_pine" as scots_pine;
-  import "std/asset/tree/orchard_tree" as orchard_tree;
-  import "std/asset/tree/blossom_maple" as blossom_maple;
+  import "../structures/harbor/harbor_orchard_tree.ashfox" as harbor_orchard_tree;
+  import "../structures/harbor/harbor_blossom_maple.ashfox" as harbor_blossom_maple;
   import "std/asset/nature/natural_boulder" as natural_boulder;
   import "../module/harbor/theme.ashfox" as harbor;
   import "../models/harbor/port_sailor.ashfox" as port_sailor;

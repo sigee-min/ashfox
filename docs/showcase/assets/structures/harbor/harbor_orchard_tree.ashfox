@@ -1,7 +1,6 @@
 ashfox 1
-// Courtyard orchard trees: 12..16 m tall, vase-branched fruiting boughs and tapered trunks.
-structure orchard_tree {
-  import "std/world/tree/species" as species;
+// Project-owned harbor courtyard orchard trees: 12..16 m tall, vase-branched fruiting boughs and tapered trunks.
+structure harbor_orchard_tree {
   import "std/structure/tree/palette" as wood;
 
   density = 1;
@@ -23,7 +22,7 @@ structure orchard_tree {
   export design plum_compact { apple: int = 0; plum: int = 1; }
 
   palette {
-    bark = species.orchard_tree.block;
+    bark = wood.Orchard.bark;
     crown = wood.Orchard.leaves;
     fruit = wood.Orchard.fruit;
   }

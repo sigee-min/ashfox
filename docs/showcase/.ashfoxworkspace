@@ -252,6 +252,14 @@
           {
             "subpath": "./harbor/quay_parapet",
             "path": "harbor/quay_parapet.ashfox"
+          },
+          {
+            "subpath": "./harbor/harbor_orchard_tree",
+            "path": "harbor/harbor_orchard_tree.ashfox"
+          },
+          {
+            "subpath": "./harbor/harbor_blossom_maple",
+            "path": "harbor/harbor_blossom_maple.ashfox"
           }
         ],
         "dependencies": []

@@ -34,7 +34,7 @@ In `assets/worlds/fantasy_harbor.ashfox`, adjust the `region harbor_headland`,
 `region north_ridge` and `region breakwater_isle` blocks to reshape the bay,
 terraced hillside and distant mountain silhouette. The `coastal_woods` scatter
 uses `wild_tree` across the imported species (`english_oak`, `norway_spruce`,
-`scots_pine`, `orchard_tree` and `blossom_maple`), automatically keeping clear
+`scots_pine`, `harbor_orchard_tree` and `harbor_blossom_maple`), automatically keeping clear
 of settlements, roads, water and cliffs.
 
 ## Connect the settlement and quay

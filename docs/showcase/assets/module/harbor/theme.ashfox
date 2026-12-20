@@ -36,11 +36,46 @@ module harbor {
     route = patrol;
   }
 
+  export design harbor_orchard_tree : tree_species {
+    seed_offset = 47645;
+    tags = [tree, courtyard, oak];
+    tier = courtyard;
+    branches = [apple_full, pear_pyramidal, plum_compact];
+    height = (12, 16);
+    crown = (5, 6);
+    trunk = (1, 1);
+    clearance = 2.2;
+    bark = arch_oak_log;
+    block = oak_log;
+    leaves = oak;
+    habitats = [
+      { biome = temperate_grass; weight = 0.8; },
+    ];
+  }
+
+  export design harbor_blossom_maple : tree_species {
+    seed_offset = 55564;
+    tags = [tree, courtyard, sakura];
+    tier = courtyard;
+    branches = [sakura_wide, sakura_graceful, maple_autumn, maple_park];
+    height = (12, 16);
+    crown = (5, 6);
+    trunk = (1, 1);
+    clearance = 2.2;
+    bark = arch_cherry_bark;
+    block = cherry_log;
+    leaves = sakura;
+    habitats = [
+      { biome = temperate_grass; weight = 0.5; },
+      { biome = temperate_forest; weight = 0.3; },
+    ];
+  }
+
   export design HarborShade : dressing_kit {
     zone = yard;
     items = [
-      { asset = orchard_tree; at = grove; },
-      { asset = blossom_maple; at = grove; },
+      { asset = harbor_orchard_tree; at = grove; },
+      { asset = harbor_blossom_maple; at = grove; },
     ];
   }
 
@@ -48,8 +83,8 @@ module harbor {
     zone = plaza;
     items = [
       { asset = village_lantern; at = edge; },
-      { asset = orchard_tree; at = grove; },
-      { asset = blossom_maple; at = grove; },
+      { asset = harbor_orchard_tree; at = grove; },
+      { asset = harbor_blossom_maple; at = grove; },
     ];
   }
 

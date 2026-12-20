@@ -31,8 +31,8 @@ npx --no-install ashfox render assets/worlds/fantasy_harbor.ashfox --view dock_d
 `assets/worlds/fantasy_harbor.ashfox`의 `region harbor_headland`,
 `region north_ridge`, `region breakwater_isle` 블록을 조정하면 만의 형태와
 계단식 언덕, 원경 산 능선 실루엣을 바꿀 수 있습니다. `coastal_woods` 산포는
-가져온 수종(`english_oak`, `norway_spruce`, `scots_pine`, `orchard_tree`,
-`blossom_maple`)에서 `wild_tree`로 나무를 고르며 정착지, 도로, 수면, 절벽을
+가져온 수종(`english_oak`, `norway_spruce`, `scots_pine`, `harbor_orchard_tree`,
+`harbor_blossom_maple`)에서 `wild_tree`로 나무를 고르며 정착지, 도로, 수면, 절벽을
 자동으로 피합니다.
 
 ## 정착지와 부두 연결하기
