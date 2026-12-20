@@ -6,6 +6,7 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { decodePngBytesRgba } from '@ashfox/engine-core';
 import type { ChromeRenderer } from '../../src/observe/chrome';
+import { startPreparedWorldAssetServer } from '../../src/observe/worldAssets';
 import { startWorldCapture } from './support/worldcapture';
 import type { verifyWaterScopeTextureDisposal } from '../../../../packages/render-core/tests/integration/support/worldharness';
 
@@ -156,5 +157,33 @@ describe('world render reuse', () => {
     checkWaterScope(capture!));
   it('keeps hidden materials hidden and restores post-pass state on throw', async () => {
     assert.equal(await capture!.browser.evaluate('WorldTextureTest.verifyPostState()'), true);
+  });
+
+  it('serves validated GI sidecars and rejects partial or mismatched pairs', async () => {
+    const { assets, bundle } = capture!;
+    const gi0 = bundle.chunks.find((c) => c.giBinPath && c.giBinBytes)!;
+    const res = await fetch(new URL(gi0.giBinPath!, assets.manifestUrl));
+    assert.equal(res.status, 200);
+    assert.deepEqual(new Uint8Array(await res.arrayBuffer()), gi0.giBinBytes);
+    const { giBinPath: _p, giBinBytes: _b, ...noGiChunk } = gi0;
+    const noGiSrv = await startPreparedWorldAssetServer(
+      { ...bundle, chunks: [noGiChunk, ...bundle.chunks.filter((c) => c !== gi0)] },
+      new Map(),
+      [],
+    );
+    try {
+      assert.equal((await fetch(new URL(gi0.giBinPath!, noGiSrv.manifestUrl))).status, 404);
+    } finally {
+      await noGiSrv.close();
+    }
+    for (const bad of [
+      { giBinBytes: undefined },
+      { giBinPath: undefined },
+      { giBinPath: '../bad.gi.bin' },
+    ]) {
+      await assert.rejects(() =>
+        startPreparedWorldAssetServer({ ...bundle, chunks: [{ ...gi0, ...bad }] }, new Map(), []),
+      );
+    }
   });
 });

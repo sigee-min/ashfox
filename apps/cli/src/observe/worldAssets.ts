@@ -1,4 +1,5 @@
 import type { WorldGltfBundle } from '@ashfox/engine-core';
+import { worldChunkFile } from '@ashfox/engine-core/exports/worldSdk';
 import { mimeTypeForPath } from '@ashfox/internal-contracts';
 import { startLoopbackServer } from '../shared/loopback';
 
@@ -29,6 +30,18 @@ export const startPreparedWorldAssetServer = async (
     files.set(chunk.navBinPath, chunk.navBinBytes);
     if (chunk.subBinPath && chunk.subBinBytes) {
       files.set(chunk.subBinPath, chunk.subBinBytes);
+    }
+    if (chunk.giBinPath !== undefined || chunk.giBinBytes !== undefined) {
+      if (!chunk.giBinPath || !chunk.giBinBytes) {
+        throw new Error(`Incomplete world GI sidecar for chunk (${chunk.cx}, ${chunk.cz})`);
+      }
+      const giPath = worldChunkFile(chunk.cx, chunk.cz, 'gi');
+      if (chunk.giBinPath !== giPath) {
+        throw new Error(
+          `Invalid world GI path for chunk (${chunk.cx}, ${chunk.cz}): ${chunk.giBinPath}`,
+        );
+      }
+      files.set(giPath, chunk.giBinBytes);
     }
   }
 

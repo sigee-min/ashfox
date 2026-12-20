@@ -1,4 +1,4 @@
-import type { DirectoryProduct } from '@ashfox/engine-core/exports/world';
+import { worldChunkFile, type DirectoryProduct } from '@ashfox/engine-core/exports/world';
 import { encodeUtf8 } from '@ashfox/internal-contracts';
 import { BuildFailure, type Artifact } from '../contract';
 import type { DeliveryArtifacts, DeliveryTarget, ProductDeliveryStrategy } from './contract';
@@ -29,6 +29,18 @@ const compileWorldArtifacts = (
     );
     if (chunk.subBinPath && chunk.subBinBytes) {
       files.push({ path: chunk.subBinPath, bytes: chunk.subBinBytes });
+    }
+    if (chunk.giBinPath !== undefined || chunk.giBinBytes !== undefined) {
+      if (!chunk.giBinPath || !chunk.giBinBytes) {
+        throw new Error(`Incomplete world GI sidecar for chunk (${chunk.cx}, ${chunk.cz})`);
+      }
+      const giPath = worldChunkFile(chunk.cx, chunk.cz, 'gi');
+      if (chunk.giBinPath !== giPath) {
+        throw new Error(
+          `Invalid world GI path for chunk (${chunk.cx}, ${chunk.cz}): ${chunk.giBinPath}`,
+        );
+      }
+      files.push({ path: giPath, bytes: chunk.giBinBytes });
     }
   }
   return { files };
