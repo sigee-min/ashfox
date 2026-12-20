@@ -500,7 +500,8 @@ vec4 ashfoxEvalNativeAerial(vec3 camPos, vec3 worldPos, float refY, float densit
 // @ashfox:generated-end aerial
 vec4 worldFog(vec3 worldPos, float access) {
   float distM = length(worldPos - cameraPosition);
-  float mieFade = smoothstep(28.0, 120.0, distM);
+  // Bring forward Mie atmospheric glare closer to the camera so backlit masonry picks up subtle haze.
+  float mieFade = smoothstep(6.0, 72.0, distM);
   return ashfoxEvalNativeAerial(cameraPosition, worldPos, uAerialRefY, uAerialFogDensity, uAerialHeightFalloff, vec2(uAerialMistAltitude, uAerialMistDensity), uAerialHorizonBase, uAerialHorizonRayleigh, uAerialHorizonMie * mieFade, uAerialUpperRayleigh, uAerialSunDir, access, uCameraSubterraneanFactor);
 }
 
@@ -781,6 +782,43 @@ reflectedLight.indirectSpecular *= ashfoxSkyAtten;
 #ifdef USE_FOG
   vec4 fog = worldFog(vAshfoxWetPos, vAshfoxSkyAccess);
   gl_FragColor.rgb = mix(gl_FragColor.rgb, fog.rgb, fog.a);
+#endif
+// Closed-form analytic volumetric point-light haze along the camera ray, stopped at surface depth
+// so lanterns cast soft warm halos naturally occluded by walls and roofs (zero extra draws).
+#if ( NUM_POINT_LIGHTS > 0 )
+{
+  float ashfoxHazeSigma = clamp(
+    uAerialFogDensity * 6.0 + uAerialMistDensity * 3.0 + uAshfoxRainIntensity * 0.028,
+    0.0,
+    0.072
+  );
+  if (ashfoxHazeSigma > 0.0005 && uAshfoxUnderwater <= 0.001) {
+    vec3 ashfoxRay = -vViewPosition;
+    float ashfoxFragDist = length(ashfoxRay);
+    // Fade local lamp haze smoothly before distant horizon silhouettes so foreground lamps
+    // never tint far mountains like cardboard cutouts against the unlit sky.
+    float ashfoxHorizonGuard = 1.0 - smoothstep(42.0, 96.0, ashfoxFragDist);
+    float ashfoxRayLen = min(ashfoxFragDist, 56.0);
+    if (ashfoxRayLen > 0.05 && ashfoxHorizonGuard > 0.001) {
+      vec3 ashfoxRayDir = ashfoxRay / max(ashfoxFragDist, 0.0001);
+      vec3 ashfoxHaze = vec3(0.0);
+      for (int i = 0; i < NUM_POINT_LIGHTS; i++) {
+        vec3 toL = pointLights[i].position;
+        float t0 = clamp(dot(toL, ashfoxRayDir), 0.0, ashfoxRayLen);
+        vec3 perp = toL - ashfoxRayDir * t0;
+        float d2 = dot(perp, perp);
+        float maxD = pointLights[i].distance > 0.0 ? pointLights[i].distance : 22.0;
+        float rangeFade = 1.0 - smoothstep(maxD * 0.32, maxD * 0.92, sqrt(d2));
+        if (rangeFade <= 0.001) continue;
+        float b = sqrt(max(d2, 0.45));
+        float scat = (atan((ashfoxRayLen - t0) / b) + atan(t0 / b)) / b;
+        float airExt = exp(-t0 * max(uAerialFogDensity, 0.001) * 1.6);
+        ashfoxHaze += pointLights[i].color * (scat * rangeFade * airExt * ashfoxHazeSigma * 0.16);
+      }
+      gl_FragColor.rgb += min(ashfoxHaze * ashfoxHorizonGuard, vec3(0.75));
+    }
+  }
+}
 #endif
 if (uAshfoxUnderwater > 0.001) {
   float uwDist = length(vAshfoxWetPos - cameraPosition);

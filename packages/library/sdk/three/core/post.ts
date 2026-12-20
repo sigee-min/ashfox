@@ -13,6 +13,7 @@ import {
   validatePostFrameInput,
 } from '../../spec/post';
 import type { Phase2ProducerBundle } from './temporalCamera/frame/contracts';
+import { ContinuationDepthResolver } from './depthSurface';
 import {
   DEBUG_VIEW_INDEX,
   makePostStats,
@@ -49,6 +50,9 @@ export class AshfoxPostGraph {
   private readonly savedLayerObjs: THREE.Object3D[] = [];
   private readonly savedLayerMasks: number[] = [];
   private readonly savedWaterDepthWrite: boolean[] = [];
+  private readonly softDepthMatsTmp: THREE.ShaderMaterial[] = [];
+  private readonly continuationDepth = new ContinuationDepthResolver();
+  private readonly softResTmp = new THREE.Vector2();
   private readonly uiObjects: THREE.Object3D[] = [];
   private readonly uiRoots = new Set<THREE.Object3D>();
   private readonly clearColorTmp = new THREE.Color();
@@ -176,17 +180,28 @@ export class AshfoxPostGraph {
           this.savedLayerMasks,
           this.savedWaterDepthWrite,
         );
-        renderContinuationPass(
+        const depthTex = this.continuationDepth.resolve(
           this.renderer,
-          scene,
-          camera,
-          false,
-          this.uiRoots,
-          this.waterSetTmp,
-          this.savedLayerObjs,
-          this.savedLayerMasks,
-          true,
+          this.pipe.targets.scene!,
+          width,
+          height,
         );
+        this.bindSoftParticleDepth(scene, depthTex, camera, width, height);
+        try {
+          renderContinuationPass(
+            this.renderer,
+            scene,
+            camera,
+            false,
+            this.uiRoots,
+            this.waterSetTmp,
+            this.savedLayerObjs,
+            this.savedLayerMasks,
+            true,
+          );
+        } finally {
+          this.unbindSoftParticleDepth();
+        }
       } finally {
         ds.unbindMaterials(this.waterMatsTmp);
       }
@@ -452,9 +467,50 @@ export class AshfoxPostGraph {
     }
   }
 
+  private bindSoftParticleDepth(
+    scene: THREE.Scene,
+    depthTex: THREE.DepthTexture | null,
+    camera: THREE.PerspectiveCamera,
+    width: number,
+    height: number,
+  ): void {
+    this.softDepthMatsTmp.length = 0;
+    if (!depthTex) return;
+    const reversed = this.renderer.capabilities.reversedDepthBuffer ? 1 : 0;
+    this.softResTmp.set(width, height);
+    scene.traverseVisible((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh || this.waterSetTmp.has(obj)) return;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const m of mats) {
+        const sm = m as THREE.ShaderMaterial;
+        const u = sm?.uniforms;
+        if (!sm?.isShaderMaterial || !u?.uHasSceneDepth || !u.uSceneDepthTex) continue;
+        u.uHasSceneDepth.value = 1;
+        u.uSceneDepthTex.value = depthTex;
+        if (u.uSceneProjectionInverse) {
+          (u.uSceneProjectionInverse.value as THREE.Matrix4).copy(camera.projectionMatrixInverse);
+        }
+        if (u.uResolution) (u.uResolution.value as THREE.Vector2).copy(this.softResTmp);
+        if (u.uReversedDepth) u.uReversedDepth.value = reversed;
+        this.softDepthMatsTmp.push(sm);
+      }
+    });
+  }
+
+  private unbindSoftParticleDepth(): void {
+    for (let i = 0; i < this.softDepthMatsTmp.length; i += 1) {
+      const u = this.softDepthMatsTmp[i]!.uniforms;
+      if (u.uHasSceneDepth) u.uHasSceneDepth.value = 0;
+      if (u.uSceneDepthTex) u.uSceneDepthTex.value = null;
+    }
+    this.softDepthMatsTmp.length = 0;
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.continuationDepth.dispose();
     this.pipe.dispose();
   }
 }

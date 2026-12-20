@@ -484,12 +484,39 @@ vec2 rainImpactRingGrad(vec2 worldXZ, float t, float scale, float speed) {
   return grad;
 }
 
+// Unified live weather state shared across reflection misses, baked env invalidation,
+// solar glint suppression, and bed caustics (works identically for clear, overcast, rain, ashfall).
+vec2 evalWaterWeatherState() {
+  float fogTotal = max(uAerialFogDensity, 0.0) + max(uAerialMistDensity, 0.0);
+  float fogGate = clamp(1.0 - exp(-fogTotal * 120.0), 0.0, 1.0);
+  float baseLum = dot(uAerialHorizonBase, vec3(0.2126, 0.7152, 0.0722));
+  float baseSat = length(uAerialHorizonBase - vec3(baseLum)) / max(baseLum, 0.0001);
+  // Ashfall and storm decks raise achromatic aerial base scatter while rainIntensity may remain 0.
+  float aerialMist = smoothstep(0.05, 0.18, baseLum) * (1.0 - smoothstep(0.20, 0.52, baseSat));
+  float aerialOn = step(0.0001, fogTotal + dot(uAerialHorizonBase, vec3(1.0)));
+  float haze = clamp(
+    max(clamp(uRainIntensity, 0.0, 1.0) * 0.92, max(fogGate * 0.90, aerialMist * aerialOn)),
+    0.0,
+    1.0
+  );
+  float cloudCov = smoothstep(0.35, 0.90, clamp(uCloudCoverage, 0.0, 1.0));
+  float overcast = clamp(max(cloudCov, haze), 0.0, 1.0);
+  return vec2(overcast, haze);
+}
+
 vec3 evalWeatherSkyMiss(vec3 reflDir) {
   vec3 d = normalize(vec3(reflDir.x, max(reflDir.y, 0.0), reflDir.z));
   float h = clamp(d.y, 0.0, 1.0);
+  vec2 wState = evalWaterWeatherState();
+  float overcast = wState.x;
+  float haze = wState.y;
+  float clearSkyLum = max(dot(mix(uHorizonColor, uSkyColor, pow(h, 0.55)), vec3(0.2126, 0.7152, 0.0722)), 0.0001);
   vec3 clearSky = mix(uHorizonColor, uSkyColor, pow(h, 0.55));
-  float hasAerial = step(0.0001, uAerialFogDensity + dot(uAerialHorizonBase, vec3(1.0)));
-  if (hasAerial < 0.5) return clearSky;
+  float cloudTintLum = mix(clearSkyLum * 0.85, clearSkyLum * 0.62, haze);
+  vec3 overcastClearFallback = mix(clearSky, vec3(cloudTintLum), overcast * 0.82);
+  float hasAerial = step(0.0001, max(uAerialFogDensity, 0.0) + max(uAerialMistDensity, 0.0) + dot(uAerialHorizonBase, vec3(1.0)));
+  if (hasAerial < 0.5) return overcastClearFallback;
+
   float sunLen = length(uAerialSunDir);
   vec3 sDir = sunLen > 0.0001 ? uAerialSunDir / sunLen : normalize(uSunDir);
   float cosT = clamp(dot(d, sDir), -1.0, 1.0);
@@ -498,18 +525,19 @@ vec3 evalWeatherSkyMiss(vec3 reflDir) {
   vec3 rVec = mix(uAerialHorizonRayleigh, uAerialUpperRayleigh, clamp(dm / 0.28, 0.0, 1.0));
   vec3 mVec = uAerialHorizonMie / (1.0 + dm * 20.0);
   float mieFade = 0.14 / pow(max(1.32 - 0.96 * cosT, 0.08), 1.25);
-  vec3 aerialSky = max(uAerialHorizonBase + rVec * phaseR + mVec * mieFade * 0.16, vec3(0.0));
-  // Detect live overcast/ashfall mist directly from uAerialHorizonBase (bright achromatic in-scatter).
+  vec3 aerialSky = max(uAerialHorizonBase + rVec * phaseR + mVec * mieFade * 0.18, vec3(0.0));
   float baseLum = max(dot(uAerialHorizonBase, vec3(0.2126, 0.7152, 0.0722)), 0.0001);
-  float baseSat = length(uAerialHorizonBase - vec3(baseLum)) / baseLum;
-  float aerialMistGate = smoothstep(0.08, 0.22, baseLum) * (1.0 - smoothstep(0.18, 0.45, baseSat));
-  float overcast = clamp(max(smoothstep(0.32, 0.88, uCloudCoverage), max(uRainIntensity * 0.85, aerialMistGate)), 0.0, 1.0);
   float aerLum = dot(aerialSky, vec3(0.2126, 0.7152, 0.0722));
-  vec3 baseTint = mix(vec3(1.0), uAerialHorizonBase / baseLum, 0.75);
-  vec3 overcastSky = mix(aerialSky, vec3(aerLum) * baseTint, 0.88);
+  vec3 weatherTint = uAerialHorizonBase / baseLum;
+  vec3 overcastSky = mix(aerialSky, vec3(aerLum) * mix(vec3(1.0), weatherTint, 0.85), 0.90);
   vec3 weatherSky = mix(aerialSky, overcastSky, overcast);
-  float horizonBlend = exp(-h * 3.0);
-  return mix(clearSky, weatherSky, max(horizonBlend, overcast));
+  // Modulate subtle zenith darkening inside heavy ashfall/storm without leaking blue clearSky.
+  float zenithShade = mix(1.0, 0.76, h * haze);
+  weatherSky *= zenithShade;
+  float horizonBlend = exp(-h * 2.6);
+  // Under overcast/ashfall/fog, live aerial state owns the full hemisphere (zero blue leak).
+  float wMix = clamp(max(horizonBlend, max(overcast, haze)), 0.0, 1.0);
+  return mix(clearSky, weatherSky, wMix);
 }
 
 vec3 sampleEnvReflection(vec3 reflDir) {
@@ -518,9 +546,11 @@ vec3 sampleEnvReflection(vec3 reflDir) {
     vec3 d = normalize(reflDir);
     vec2 equirectUv = vec2(atan(d.z, d.x) * 0.15915494 + 0.5, asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5);
     vec3 envTex = texture2D(uEnvMap, equirectUv).rgb;
-    float overcast = clamp(max(smoothstep(0.35, 0.90, uCloudCoverage), uRainIntensity * 0.85), 0.0, 1.0);
-    vec3 tintedEnv = mix(envTex, analyticMiss, overcast * 0.78);
-    return mix(analyticMiss, tintedEnv, clamp(uEnvMapValidity, 0.0, 1.0));
+    vec2 wState = evalWaterWeatherState();
+    // Stale clear-sky envMaps lack live weather haze/ashfall; blend strictly toward analyticMiss.
+    float envSuppress = clamp(max(wState.x * 0.82, wState.y * 0.95), 0.0, 1.0);
+    float envWeight = clamp(uEnvMapValidity, 0.0, 1.0) * (1.0 - envSuppress);
+    return mix(analyticMiss, envTex, envWeight);
   }
   return analyticMiss;
 }
@@ -826,7 +856,8 @@ void main() {
   }
   float reflWeight = clamp(fresnel * reflAccess, 0.0, 0.98);
 
-  float clearSkyGate = (1.0 - smoothstep(0.55, 0.80, clamp(uCloudCoverage, 0.0, 1.0))) * (1.0 - rainOvercast * 0.85);
+  vec2 wState = evalWaterWeatherState();
+  float clearSkyGate = (1.0 - smoothstep(0.55, 0.80, clamp(uCloudCoverage, 0.0, 1.0))) * (1.0 - rainOvercast * 0.85) * (1.0 - wState.y * 0.92);
   float causticDistFade = ashfoxWaterCausticDistanceFade(dist);
   float causticGain = max(uCausticsStrength, 0.0) / ASHFOX_DEFAULT_CAUSTICS_STRENGTH;
   if (uDaylight > 0.002 && vertDepthM > 0.0 && L.y > 0.0 && causticDistFade > 0.0 && clearSkyGate > 0.002 && fallMask < 0.999 && reflWeight < 0.92) {
@@ -857,12 +888,9 @@ void main() {
   float reflSunDot = max(dot(R, L), 0.0);
   float pathExp = mix(220.0, 32.0, clamp(effRough * 2.4, 0.0, 1.0));
   float sunPath = pow(reflSunDot, pathExp) * (0.45 + 0.55 * fresnel);
-  // Suppress direct solar glint under overcast/ashfall mist (bright achromatic uAerialHorizonBase).
-  float glintBaseLum = max(dot(uAerialHorizonBase, vec3(0.2126, 0.7152, 0.0722)), 0.0001);
-  float glintBaseSat = length(uAerialHorizonBase - vec3(glintBaseLum)) / glintBaseLum;
-  float ashGlintDim = 1.0 - smoothstep(0.08, 0.22, glintBaseLum) * (1.0 - smoothstep(0.18, 0.45, glintBaseSat));
-  float sunGlintGate = mix(0.08, 1.0, clearSkyGate * ashGlintDim);
-  col += sunIrrad * sunGlintGate * (spec * fresnel * 1.65 + sunPath * 2.8);
+  // Suppress direct solar glint under overcast/ashfall mist via the same live weather state.
+  float sunGlintGate = mix(0.06, 1.0, clearSkyGate * (1.0 - wState.y * 0.88));
+  col += sunIrrad * sunGlintGate * (spec * fresnel * 1.85 + sunPath * 3.4);
 
   float foamBandM = max(uFoamBandWidthM > 0.001 ? uFoamBandWidthM : ASHFOX_CONTACT_FOAM_DEPTH_M, 0.02);
   vec2 flowUv = mix(

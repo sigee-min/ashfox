@@ -122,6 +122,9 @@ world weather_fix {
           cam.position.set(14, 20, 10); cam.lookAt(8, 20, 8);
           world.update(10, cam);
           const u = ((world.weather!.group.getObjectByName('ashfoxWorldWeather_precip') as THREE.Mesh).material as THREE.ShaderMaterial).uniforms;
+          const ws = world.weather!.getStats();
+          eq(ws.splashesEnabled, true, 'rain splashes enabled');
+          ok(ws.visibleSplashes > 0 && ws.visibleParticles <= ws.maxParticles && ws.drawCalls === 2, 'splashes budgeted');
           const range = u.uOcclusionRange!.value as THREE.Vector2;
           const bounds = u.uOcclusionBounds!.value as THREE.Vector4;
           const tex = u.uOcclusionMap!.value as THREE.DataTexture;
@@ -159,6 +162,7 @@ world weather_fix {
           for (const preset of ['clear', 'dry_rain', 'dry_snow'] as const) {
             world.setWeather(preset); world.update(20, cam);
             eq(world.weather!.getStats().drawCalls, 0, preset + ' draws 0');
+            eq(world.weather!.getStats().splashesEnabled, false, preset + ' splashes off');
             eq(world.weather!.getStats().occlusionAllocated, false, preset + ' no occlusion');
           }
           for (const [preset, kind] of [['rain', 'rain'], ['snowstorm', 'snow']] as const) {

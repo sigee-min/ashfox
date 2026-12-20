@@ -162,17 +162,43 @@ vec3 ashfoxEvalPhysicalSky(
 }
 
 // @section clouds
-// Fast 3-octave value noise for procedural tiered cloud layers.
-float ashfoxCloudFbm3(vec2 p) {
-  float s = 0.55 * ashfoxValueNoise(p);
-  vec2 q = vec2(0.8 * p.x - 0.6 * p.y, 0.6 * p.x + 0.8 * p.y) * 2.04 + vec2(13.7, 7.3);
-  s += 0.30 * ashfoxValueNoise(q);
-  q = vec2(0.8 * q.x - 0.6 * q.y, 0.6 * q.x + 0.8 * q.y) * 2.03 + vec2(5.1, 19.4);
-  s += 0.15 * ashfoxValueNoise(q);
+// Smooth 3D lattice noise with rotated slice offsets to avoid horizontal strata banding.
+float ashfoxValueNoise3(vec3 p) {
+  vec3 i = floor(p);
+  vec3 f = fract(p);
+  vec3 u = f * f * (3.0 - 2.0 * f);
+  vec2 s0 = vec2(i.y * 37.2, i.y * 17.9);
+  vec2 s1 = vec2((i.y + 1.0) * 37.2, (i.y + 1.0) * 17.9);
+  float n0 = ashfoxValueNoise(p.xz + s0);
+  float n1 = ashfoxValueNoise(p.xz + s1);
+  return mix(n0, n1, u.y);
+}
+
+float ashfoxCloudFbm3D(vec3 p) {
+  mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+  float s = 0.52 * ashfoxValueNoise3(p);
+  vec3 q = vec3(rot * p.xz * 2.03, p.y * 1.92) + vec3(13.7, 5.3, 7.1);
+  s += 0.30 * ashfoxValueNoise3(q.xzy);
+  q = vec3(rot * q.xz * 2.11, q.y * 2.05) + vec3(5.1, 11.4, 19.3);
+  s += 0.18 * ashfoxValueNoise3(q.xzy);
   return s;
 }
 
-// Evaluates 1..3 procedural cloud layers with optical density, contrast, and sun attenuation.
+// Height-shaped 3D volumetric density inside normalized slab height h01 in [0, 1].
+float ashfoxSampleCloudDensity(vec3 p, float h01, float coverage, float optDensity) {
+  float baseShape = smoothstep(0.0, 0.18, h01) * (1.0 - smoothstep(0.54, 1.0, h01));
+  float dome = smoothstep(0.14, 0.48, h01) * (1.0 - smoothstep(0.72, 1.0, h01));
+  float shape = mix(baseShape, max(baseShape, dome * 0.78), coverage);
+  if (shape <= 0.002) return 0.0;
+  float n = ashfoxCloudFbm3D(p);
+  float erode = ashfoxValueNoise(p.xz * 2.9 + vec2(p.y * 3.1, -p.y * 2.4)) * 0.18;
+  float raw = n - erode * (1.0 - shape);
+  float thr = mix(0.64, 0.28, clamp(coverage, 0.0, 1.0));
+  return clamp((raw - thr) * 3.1, 0.0, 1.0) * shape * optDensity;
+}
+
+// Bounded 3D volumetric cloud ray-march with solar transmittance, silver-lining forward scatter,
+// bright storm breaks, and shaded undersides.
 vec4 ashfoxEvalCloudLayers(
   int layerCount,
   vec3 dir,
@@ -187,80 +213,86 @@ vec4 ashfoxEvalCloudLayers(
   float time
 ) {
   float optDensity = max(density, 0.0);
-  if (dir.y <= 0.01 || coverage <= 0.001 || optDensity <= 0.001 || layerCount <= 0) {
-    return vec4(0.0, 0.0, 0.0, 0.0);
+  if (dir.y <= 0.012 || coverage <= 0.001 || optDensity <= 0.001 || layerCount <= 0) {
+    return vec4(0.0);
   }
-  float altScale = clamp(altitude, 60.0, 1200.0) / 220.0;
-  float skyLum = clamp(dot(skyHorizon, vec3(0.2126, 0.7152, 0.0722)) * 2.5, 0.0, 1.0);
+  int steps = layerCount >= 3 ? 16 : (layerCount >= 2 ? 12 : 8);
+  float baseAlt = clamp(altitude, 90.0, 900.0);
+  float slabThick = mix(125.0, 230.0, clamp(coverage, 0.0, 1.0));
+  float viewElev = max(dir.y, 0.085);
+  float tStart = baseAlt / viewElev;
+  float tEnd = (baseAlt + slabThick) / viewElev;
+  float marchLen = min(tEnd - tStart, 540.0);
+  float stepLen = marchLen / float(steps);
+  float jitter = ashfoxHash21(dir.xz * 719.3 + dir.y * 313.7 + fract(time * 0.01));
+  float skyLum = clamp(dot(skyHorizon, vec3(0.2126, 0.7152, 0.0722)) * 2.6, 0.0, 1.0);
   float cloudDay = smoothstep(0.04, 0.42, skyLum);
   float sdRaw = clamp(dot(dir, sunDir), -1.0, 1.0);
-  float sd = max(sdRaw, 0.0);
-  float forward = pow(sd, 6.0) * 0.72 + ashfoxMiePhase(sdRaw, 0.80) * 0.28;
+  float phaseFwd = ashfoxMiePhase(sdRaw, 0.72);
+  float phaseBack = ashfoxMiePhase(sdRaw, -0.30);
+  float phase = mix(phaseBack, phaseFwd, 0.72) * 1.45 + 0.58;
   float kContrast = max(contrast, 0.0);
-  vec3 dayTop = mix(vec3(1.0, 0.99, 0.96), sunColor * 1.18, 0.34) * (1.0 + forward);
-  vec3 cloudTop = mix(mix(skyHorizon * 1.18, skyZenith * 1.35, 0.45), dayTop, cloudDay);
-  vec3 dayShade = mix(vec3(0.16, 0.22, 0.34), skyZenith * 0.82, 0.38) * 0.56;
-  vec3 cloudShade = mix(skyZenith * 0.42, dayShade, cloudDay);
-  // Storm-deck darkening scales smoothly with optical density via Beer-Lambert attenuation.
-  float stormAtten = exp(-max(optDensity - 1.0, 0.0) * 0.48 * coverage);
-  cloudTop *= mix(0.62, 1.0, stormAtten);
-  cloudShade *= mix(0.36, 1.0, stormAtten);
+  float stormDeck = smoothstep(0.62, 0.96, coverage);
 
-  vec3 accCol = vec3(0.0);
-  float accAlpha = 0.0;
+  vec3 dayLit = mix(vec3(1.06, 1.04, 1.00), sunColor * 1.32, 0.36);
+  vec3 nightBreak = mix(skyHorizon * 2.4, vec3(0.22, 0.27, 0.38), 0.55);
+  vec3 litColor = mix(nightBreak, dayLit, cloudDay);
+  vec3 dayShade = mix(vec3(0.15, 0.19, 0.27), skyZenith * 0.68, 0.34);
+  vec3 nightShade = mix(vec3(0.010, 0.015, 0.028), skyZenith * 0.34, 0.42);
+  vec3 shadeColor = mix(nightShade, dayShade, cloudDay) * mix(1.0, 0.48, stormDeck);
 
-  if (layerCount >= 3) {
-    vec2 uv2 = (dir.xz / (dir.y + 0.10)) * vec2(1.45, 0.55) / (altScale * 2.8) + vec2(time * 0.024, time * 0.007) + vec2(-5.3, 4.1);
-    float n2 = ashfoxCloudFbm3(uv2);
-    float thr2 = 0.72 - coverage * 0.30;
-    float d2 = smoothstep(thr2, thr2 + 0.18, n2);
-    float a2 = 1.0 - exp(-d2 * optDensity * 0.52);
-    vec3 c2 = mix(cloudTop * 1.02, skyHorizon * 1.05, 0.25);
-    accCol = c2 * a2;
-    accAlpha = a2;
+  vec3 lightDir = sunDir.y > 0.05 ? normalize(sunDir) : normalize(vec3(sunDir.x * 0.35, 0.78, sunDir.z * 0.35));
+  vec3 wind = vec3(time * 0.018, 0.0, time * 0.007);
+  float invScale = 1.0 / (slabThick * 1.45);
+
+  float trans = 1.0;
+  vec3 scatter = vec3(0.0);
+  float sigma = 0.0185 * (1.0 + stormDeck * 0.40);
+  for (int i = 0; i < 16; i++) {
+    if (i >= steps || trans < 0.03) break;
+    float t = tStart + (float(i) + jitter) * stepLen;
+    vec3 worldP = dir * t;
+    float h01 = clamp((worldP.y - baseAlt) / slabThick, 0.0, 1.0);
+    vec3 sampleP = worldP * invScale + wind;
+    float d = ashfoxSampleCloudDensity(sampleP, h01, coverage, optDensity);
+    if (d <= 0.002) continue;
+
+    float odLight = 0.0;
+    for (int l = 1; l <= 2; l++) {
+      float lt = float(l) * (slabThick * 0.26);
+      vec3 lp = worldP + lightDir * lt;
+      float lh = clamp((lp.y - baseAlt) / slabThick, 0.0, 1.0);
+      odLight += ashfoxSampleCloudDensity(lp * invScale + wind, lh, coverage, optDensity);
+    }
+    float beer = exp(-odLight * (1.75 + 0.50 * kContrast));
+    float powder = 1.0 - exp(-d * 2.8);
+    float lightEnergy = clamp(beer * mix(0.65, 1.42, powder) * phase, 0.0, 2.4);
+    float heightLit = mix(0.36, 1.22, smoothstep(0.06, 0.86, h01));
+    float mixLit = clamp(lightEnergy * heightLit, 0.0, 1.0);
+    vec3 sampleCol = mix(shadeColor, litColor * (0.90 + 0.60 * lightEnergy), mixLit);
+    // Luminous glowing breaks in storm decks (ref1 high-contrast overcast drama).
+    float breakGlow = (1.0 - smoothstep(0.10, 0.52, d / max(optDensity, 0.01))) * beer * stormDeck;
+    sampleCol += litColor * breakGlow * mix(0.28, 0.72, cloudDay);
+
+    float stepAlpha = 1.0 - exp(-d * stepLen * sigma);
+    scatter += trans * sampleCol * stepAlpha;
+    trans *= (1.0 - stepAlpha);
   }
 
-  if (layerCount >= 2) {
-    vec2 uv1 = (dir.xz / (dir.y + 0.13)) * (0.72 / (altScale * 1.65)) + vec2(time * 0.015, time * 0.0055) + vec2(3.7, -2.1);
-    float n1 = ashfoxCloudFbm3(uv1);
-    float thr1 = 0.69 - coverage * 0.36;
-    float d1 = smoothstep(thr1, thr1 + 0.16, n1);
-    float a1 = 1.0 - exp(-d1 * optDensity * 1.02);
-    float s1 = clamp(smoothstep(0.38, 0.74, n1) * (0.72 + 0.42 * kContrast), 0.0, 1.0);
-    vec3 c1 = mix(cloudTop * 0.98, cloudShade * 1.04, s1);
-    accCol = mix(accCol, c1, a1);
-    accAlpha = a1 + accAlpha * (1.0 - a1);
-  }
-
-  vec2 uv0 = (dir.xz / (dir.y + 0.16)) * (0.42 / altScale) + vec2(time * 0.009, time * 0.0035);
-  float n0 = ashfoxCloudFbm3(uv0);
-  float n0Sun = ashfoxCloudFbm3(uv0 + sunDir.xz * 0.085);
-  float thr0 = 0.66 - coverage * 0.42;
-  float d0 = smoothstep(thr0, thr0 + 0.14, n0);
-  float a0 = 1.0 - exp(-d0 * optDensity * 1.65);
-  float selfShadow = smoothstep(-0.14, 0.14, n0Sun - n0);
-  float underShade = smoothstep(0.32, 0.76, n0);
-  float shadeT = clamp(selfShadow * 0.64 + underShade * 0.36, 0.0, 1.0);
-  float beer = exp(-shadeT * optDensity * 1.55);
-  float powder = 1.0 - exp(-d0 * optDensity * 2.6);
-  float litWeight = clamp(0.5 + (mix(beer, beer * (0.68 + 0.66 * powder), sd) - 0.5) * kContrast, 0.0, 1.0);
-  vec3 c0 = mix(cloudShade, cloudTop, litWeight);
-  accCol = mix(accCol, c0, a0);
-  accAlpha = a0 + accAlpha * (1.0 - a0);
-
-  float fade = smoothstep(0.015, 0.12, dir.y) * 0.95;
-  return vec4(accCol * fade, clamp(accAlpha * fade, 0.0, 0.98));
+  float horizonFade = smoothstep(0.02, 0.16, dir.y);
+  float alpha = clamp((1.0 - trans) * horizonFade, 0.0, 0.98);
+  return vec4(scatter * horizonFade, alpha);
 }
 
-// Physical solar disc and focused forward Mie aureole for backlit daylight glare.
+// Physical solar disc and wide atmospheric forward Mie aureole for backlit daylight glare.
 vec3 ashfoxEvalSunDisc(vec3 dir, vec3 sunDir, vec3 sunColor) {
   float sd = max(dot(dir, sunDir), 0.0);
   float vis = smoothstep(-0.02, 0.04, sunDir.y);
-  float disc = smoothstep(0.9990, 0.99968, sd) * vis;
-  float lowBoost = 1.0 + 0.7 * (1.0 - clamp(sunDir.y, 0.0, 1.0));
+  float disc = smoothstep(0.9989, 0.99965, sd) * vis;
+  float lowBoost = 1.0 + 0.95 * (1.0 - clamp(sunDir.y, 0.0, 1.0));
   float aureole =
-    (pow(sd, 140.0) * 4.5 + pow(sd, 32.0) * 0.72 + pow(sd, 9.0) * 0.08) * lowBoost;
-  return sunColor * (disc * 28.0 + aureole * vis);
+    (pow(sd, 120.0) * 5.8 + pow(sd, 24.0) * 1.15 + pow(sd, 6.0) * 0.16) * lowBoost;
+  return sunColor * (disc * 34.0 + aureole * vis);
 }
 
 void main() {

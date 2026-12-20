@@ -21,9 +21,17 @@ import { sourceTable } from './surfaceRegistry';
 
 import { chunkLodBlockSizes } from './worldBorder';
 import { type GreedyMeshBuffers } from './worldBuffer';
+import { oceanPadding } from './worldOceanBed';
 import { appendOceanExtension } from './worldOceanMesh';
 import { appendOuterHorizonRings, type HorizonMesh } from './worldLodRing';
 import { buildVoxelRegionMesh } from './worldMesh';
+import { fbm2d } from '../../../../math/noise';
+import {
+  ridgedMultifractal2d,
+  sampleGridBilinear,
+  warpedRidged2d,
+} from '../../../../compiler/world/noise';
+import { smoothstep } from '@ashfox/internal-contracts';
 import { buildTowerProxyMesh, compileTowerProxy, type TowerProxyGltf } from './worldTowerProxy';
 import { worldWindowNight } from './worldWindowLod';
 import {
@@ -126,6 +134,254 @@ const appendHorizonChunk = (
   appendHorizonWater(dst.water, reg.water);
 };
 
+const outerLandlockedSubSteps = (
+  cx: number,
+  cz: number,
+  hf: WorldProduct['heightfield'],
+): number => {
+  const cs = hf.chunkSize;
+  if (cs < 64) return 1;
+  const distX = cx < 0 ? -cx : cx >= hf.chunksPerAxis ? cx - hf.chunksPerAxis + 1 : 0;
+  const distZ = cz < 0 ? -cz : cz >= hf.chunksPerAxis ? cz - hf.chunksPerAxis + 1 : 0;
+  const dist = Math.max(distX, distZ);
+  if (dist === 1) return Math.min(8, Math.max(4, Math.floor(cs / 8)));
+  if (dist === 2) return 4;
+  if (dist <= 4) return 2;
+  return 1;
+};
+
+const outerLandlockedStepAt = (hf: WorldProduct['heightfield'], wx: number, wz: number): number => {
+  const half = hf.size * 0.5;
+  const cs = hf.chunkSize;
+  const cx = Math.floor((wx + half) / cs);
+  const cz = Math.floor((wz + half) / cs);
+  if (cx >= 0 && cx < hf.chunksPerAxis && cz >= 0 && cz < hf.chunksPerAxis) {
+    return cs / 8;
+  }
+  return cs / outerLandlockedSubSteps(cx, cz, hf);
+};
+
+// Smooth, continuous outer ridge height anchored to the playable border elevation so flat
+// basins/salt pans never erupt into instant vertical skyscraper walls right past the rim.
+const sampleLandlockedHorizonHeight = (product: WorldProduct, wx: number, wz: number): number => {
+  const hf = product.heightfield;
+  const half = hf.size * 0.5;
+  const cx = Math.max(-half, Math.min(half, wx));
+  const cz = Math.max(-half, Math.min(half, wz));
+  const borderH = sampleGridBilinear(hf.heights, hf.gridSize, hf.size, cx, cz);
+  const edgeDist = Math.hypot(wx - cx, wz - cz);
+  if (edgeDist <= 1e-4) return Math.round(borderH);
+  const seed = product.source.terrain.seed;
+  const baseRelief = Math.max(24, hf.heightMax - hf.seaLevel);
+  const nearLift = smoothstep(0, 260, edgeDist);
+  const farLift = smoothstep(140, 680, edgeDist);
+  const roll = fbm2d(wx * 0.0022, wz * 0.0022, seed + 1601, 3) * 0.5 + 0.5;
+  const ridge = warpedRidged2d(wx, wz, 0.002, seed + 1409, 95, 4);
+  const spur = ridgedMultifractal2d(wx * 0.0046, wz * 0.0046, seed + 1877, 3);
+  const shape = roll * 0.28 + ridge * 0.52 + spur * 0.2;
+  // Blend smoothly from the border elevation into gentle foothills then distant peaks.
+  const ridgeTarget =
+    hf.seaLevel +
+    Math.max(6, borderH - hf.seaLevel) * 0.65 +
+    shape * baseRelief * (0.45 + 0.95 * farLift);
+  const h = borderH * (1 - nearLift) + ridgeTarget * nearLift;
+  const quant = edgeDist > 420 ? 4 : edgeDist > 128 ? 2 : 1;
+  return Math.round(h / quant) * quant;
+};
+
+const pushHorizonQuad = (
+  dst: HorizonMesh,
+  corners: readonly number[],
+  normal: readonly [number, number, number],
+  slot: number,
+): void => {
+  const base = dst.positions.length / 3;
+  for (let i = 0; i < 12; i += 1) dst.positions.push(corners[i]!);
+  for (let v = 0; v < 4; v += 1) {
+    dst.normals.push(normal[0], normal[1], normal[2]);
+    dst.entries.push(slot);
+  }
+  dst.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+};
+
+const emitVerticalOuterFace = (
+  dst: HorizonMesh,
+  axis: 'x' | 'z',
+  sign: 1 | -1,
+  fixed: number,
+  seg0: number,
+  seg1: number,
+  yBottom: number,
+  yTop: number,
+  slot: number,
+): void => {
+  if (yTop <= yBottom) return;
+  if (axis === 'x') {
+    const corners =
+      sign > 0
+        ? [fixed, yBottom, seg1, fixed, yBottom, seg0, fixed, yTop, seg0, fixed, yTop, seg1]
+        : [fixed, yBottom, seg0, fixed, yBottom, seg1, fixed, yTop, seg1, fixed, yTop, seg0];
+    pushHorizonQuad(dst, corners, [sign, 0, 0], slot);
+    return;
+  }
+  const corners =
+    sign > 0
+      ? [seg0, yBottom, fixed, seg1, yBottom, fixed, seg1, yTop, fixed, seg0, yTop, fixed]
+      : [seg1, yBottom, fixed, seg0, yBottom, fixed, seg0, yTop, fixed, seg1, yTop, fixed];
+  pushHorizonQuad(dst, corners, [0, 0, sign], slot);
+};
+
+const emitLandlockedFace = (
+  product: WorldProduct,
+  dst: HorizonMesh,
+  axis: 'x' | 'z',
+  sign: 1 | -1,
+  fixed: number,
+  a0: number,
+  step: number,
+  h: number,
+  wallSlot: number,
+  edgeFloor: number,
+): void => {
+  const hf = product.heightfield;
+  const half = hf.size * 0.5;
+  const probe = fixed + sign * 0.5;
+  const touchesPlayable = Math.abs(probe) < half && Math.abs(a0 + step * 0.5) < half;
+  // Mathematically seal every playable-border wall down below the lowest terrain floor (fixes I4).
+  if (touchesPlayable) {
+    emitVerticalOuterFace(dst, axis, sign, fixed, a0, a0 + step, edgeFloor, h, wallSlot);
+    return;
+  }
+  const nStep = outerLandlockedStepAt(
+    hf,
+    axis === 'x' ? probe : a0 + 0.5,
+    axis === 'x' ? a0 + 0.5 : probe,
+  );
+  const count = nStep < step ? Math.max(1, Math.round(step / nStep)) : 1;
+  const segLen = step / count;
+  const nAcross = fixed + sign * nStep * 0.5;
+  for (let i = 0; i < count; i += 1) {
+    const seg0 = a0 + i * segLen;
+    const seg1 = seg0 + segLen;
+    const nAlong = Math.floor((seg0 + half + 1e-6) / nStep) * nStep - half + nStep * 0.5;
+    const nH = sampleLandlockedHorizonHeight(
+      product,
+      axis === 'x' ? nAcross : nAlong,
+      axis === 'x' ? nAlong : nAcross,
+    );
+    const bot = nH < h ? nH : h;
+    if (h > bot) emitVerticalOuterFace(dst, axis, sign, fixed, seg0, seg1, bot, h, wallSlot);
+  }
+};
+
+const emitLandlockedColumn = (
+  product: WorldProduct,
+  dst: HorizonMesh,
+  surface: ReturnType<typeof sourceTable>,
+  x0: number,
+  z0: number,
+  step: number,
+  edgeFloor: number,
+): void => {
+  const hf = product.heightfield;
+  const [wx, wz] = [x0 + step * 0.5, z0 + step * 0.5];
+  const [x1, z1] = [x0 + step, z0 + step];
+  const h = sampleLandlockedHorizonHeight(product, wx, wz);
+  const idx = columnGridIndex(hf, wx, wz);
+  const biomeIdx = hf.biomes[idx]!;
+  const biome = hf.biomeProfiles[biomeIdx]!;
+  const topSlot = surface.index(biome.base);
+  const strata = surface.biomeStrata?.[biomeIdx] ?? surface.strata[topSlot]!;
+  const wallSlot = h - hf.seaLevel > 36 ? strata[1] : strata[0];
+  pushHorizonQuad(dst, [x0, h, z0, x0, h, z1, x1, h, z1, x1, h, z0], [0, 1, 0], topSlot);
+  emitLandlockedFace(product, dst, 'x', 1, x1, z0, step, h, wallSlot, edgeFloor);
+  emitLandlockedFace(product, dst, 'x', -1, x0, z0, step, h, wallSlot, edgeFloor);
+  emitLandlockedFace(product, dst, 'z', 1, z1, x0, step, h, wallSlot, edgeFloor);
+  emitLandlockedFace(product, dst, 'z', -1, z0, x0, step, h, wallSlot, edgeFloor);
+};
+
+const appendLandlockedOuterHorizon = (product: WorldProduct, dst: HorizonMesh): void => {
+  const hf = product.heightfield;
+  const cs = hf.chunkSize;
+  const half = hf.size * 0.5;
+  const surface = sourceTable(product);
+  const padChunks = oceanPadding(hf);
+  const minC = -padChunks;
+  const maxC = hf.chunksPerAxis - 1 + padChunks;
+  const edgeFloor = Math.min(hf.heightMin - 16, hf.seaLevel - 16);
+  for (let cz = minC; cz <= maxC; cz += 1) {
+    const insideZ = cz >= 0 && cz < hf.chunksPerAxis;
+    for (let cx = minC; cx <= maxC; cx += 1) {
+      if (insideZ && cx >= 0 && cx < hf.chunksPerAxis) continue;
+      const subN = outerLandlockedSubSteps(cx, cz, hf);
+      const step = cs / subN;
+      const ox = -half + cx * cs;
+      const oz = -half + cz * cs;
+      for (let lz = 0; lz < subN; lz += 1) {
+        for (let lx = 0; lx < subN; lx += 1) {
+          emitLandlockedColumn(
+            product,
+            dst,
+            surface,
+            ox + lx * step,
+            oz + lz * step,
+            step,
+            edgeFloor,
+          );
+        }
+      }
+    }
+  }
+};
+
+const alignOuterWallQuad = (
+  positions: number[],
+  normals: number[],
+  i0: number,
+  half: number,
+  edgeFloor: number,
+): void => {
+  if (Math.abs(normals[i0 + 1]!) > 0.999) return;
+  const isConstX = Math.abs(positions[i0]! - positions[i0 + 6]!) < 1e-4;
+  const isConstZ = Math.abs(positions[i0 + 2]! - positions[i0 + 8]!) < 1e-4;
+  if (!isConstX && !isConstZ) return;
+  const nx = isConstX ? (normals[i0]! >= 0 ? 1 : -1) : 0;
+  const nz = isConstZ ? (normals[i0 + 2]! >= 0 ? 1 : -1) : 0;
+  for (let k = 0; k < 4; k += 1) {
+    const o = i0 + k * 3;
+    normals[o] = nx;
+    normals[o + 1] = 0;
+    normals[o + 2] = nz;
+  }
+  const fixed = isConstX ? positions[i0]! : positions[i0 + 2]!;
+  if (Math.abs(Math.abs(fixed) - half) >= 0.05) return;
+  const ys = [positions[i0 + 1]!, positions[i0 + 4]!, positions[i0 + 7]!, positions[i0 + 10]!];
+  const minY = Math.min(...ys);
+  const maxY = Math.max(...ys);
+  if (maxY <= minY + 1e-4) return;
+  const targetFloor = Math.min(minY, edgeFloor);
+  for (let k = 0; k < 4; k += 1) {
+    const o = i0 + k * 3;
+    if (Math.abs(positions[o + 1]! - minY) < 1e-3) positions[o + 1] = targetFloor;
+  }
+};
+
+// Repairs ocean-world outer quads emitted by `appendOuterHorizonRings`: restores exact orthogonal
+// unit normals on vertical walls and seals playable-border skirts below the lowest terrain floor.
+const repairOuterHorizonQuads = (
+  product: WorldProduct,
+  mesh: HorizonMesh,
+  startVertex: number,
+): void => {
+  const hf = product.heightfield;
+  const half = hf.size * 0.5;
+  const edgeFloor = Math.min(hf.heightMin - 16, hf.seaLevel - 16);
+  const count = mesh.positions.length / 3;
+  for (let v = startVertex; v + 3 < count; v += 4) {
+    alignOuterWallQuad(mesh.positions, mesh.normals, v * 3, half, edgeFloor);
+  }
+};
+
 /**
  * Meshes the horizon one chunk footprint at a time so no horizon triangle crosses a chunk border
  * (streamed-in chunks drop overlapping horizon footprints cleanly). Water stays separate on its own
@@ -170,7 +426,13 @@ const buildHorizonMesh = (product: WorldProduct): HorizonMesh => {
       );
     }
   }
-  appendOuterHorizonRings(product, out);
+  const outerStartVertex = out.positions.length / 3;
+  if (product.source.terrain.edge === 'ocean') {
+    appendOuterHorizonRings(product, out);
+    repairOuterHorizonQuads(product, out, outerStartVertex);
+  } else {
+    appendLandlockedOuterHorizon(product, out);
+  }
   appendOceanExtension(product, out.water);
   return out;
 };
@@ -282,20 +544,45 @@ const compileHorizonWater = (
   return { water, waterBounds, materials, primitives };
 };
 
+const resolveMountainTone = (
+  hf: WorldProduct['heightfield'],
+  biomeHorizons: readonly (number | undefined)[],
+  frost: number,
+  cx: number,
+  cy: number,
+  cz: number,
+  ny: number,
+  fallback: number,
+): number => {
+  const half = hf.size * 0.5;
+  const relY = cy - hf.seaLevel;
+  if (relY <= 2.5) return fallback;
+  if (Math.abs(cx) < half - 0.5 && Math.abs(cz) < half - 0.5 && relY < 32) return fallback;
+  if (relY > Math.max(112, hf.heightMax * 1.4) && ny > 0.55) return frost;
+  return biomeHorizons[hf.biomes[columnGridIndex(hf, cx, cz)]!] ?? fallback;
+};
+
 const applyHorizonMountainTones = (
   product: WorldProduct,
   mesh: HorizonMesh,
   palette: HorizonPalette,
 ): void => {
   const hf = product.heightfield;
-  const { size, seaLevel } = hf;
-  const half = size * 0.5;
-  const natural = sourceTable(product).horizon;
-  const rock = palette.addColor([94, 103, 112]);
-  const frost = palette.addColor([159, 171, 182]);
-  const horizon = hf.biomeProfiles.map((b) =>
-    b.climate ? palette.addColor(parseHexRgbBytes(b.horizon)!) : undefined,
-  );
+  const table = sourceTable(product);
+  const natural = table.horizon;
+  const frost = palette.addColor([186, 196, 206]);
+  // Preserve each biome's representative color across coarse outer rings (blend subtly with
+  // authored horizon hex instead of replacing outer mountains with flat monotone grey).
+  const biomeHorizons = hf.biomeProfiles.map((b) => {
+    const parsed = parseHexRgbBytes(b.horizon);
+    if (!parsed) return undefined;
+    const baseRgb = table.albedo[table.index(b.base)] ?? parsed;
+    return palette.addColor([
+      Math.round(baseRgb[0] * 0.72 + parsed[0] * 0.28),
+      Math.round(baseRgb[1] * 0.72 + parsed[1] * 0.28),
+      Math.round(baseRgb[2] * 0.72 + parsed[2] * 0.28),
+    ]);
+  });
   const { positions, normals, entries, indices } = mesh;
   const origIndexCount = indices.length;
   for (let t = 0; t + 2 < origIndexCount; t += 3) {
@@ -307,23 +594,25 @@ const applyHorizonMountainTones = (
       indices[t + 3] === a0 &&
       indices[t + 4] === a0 + 2 &&
       indices[t + 5] === a0 + 3;
-    const face = quad
-      ? [a0, indices[t + 1]!, indices[t + 2]!, a0 + 3]
-      : [a0, indices[t + 1]!, indices[t + 2]!];
     if (natural.has(entries[a0]!)) {
+      const face = quad
+        ? [a0, indices[t + 1]!, indices[t + 2]!, a0 + 3]
+        : [a0, indices[t + 1]!, indices[t + 2]!];
       const s = 1 / face.length;
       const cx = face.reduce((acc, idx) => acc + positions[idx * 3]!, 0) * s;
       const cy = face.reduce((acc, idx) => acc + positions[idx * 3 + 1]!, 0) * s;
       const cz = face.reduce((acc, idx) => acc + positions[idx * 3 + 2]!, 0) * s;
-      if (
-        (Math.abs(cx) >= half - 0.5 || Math.abs(cz) >= half - 0.5 || cy - seaLevel >= 32) &&
-        cy - seaLevel > 2.5
-      ) {
-        const tone =
-          horizon[hf.biomes[columnGridIndex(hf, cx, cz)]!] ??
-          (cy - seaLevel > 76 && normals[a0 * 3 + 1]! > 0.55 ? frost : rock);
-        for (const idx of face) entries[idx] = tone;
-      }
+      const tone = resolveMountainTone(
+        hf,
+        biomeHorizons,
+        frost,
+        cx,
+        cy,
+        cz,
+        normals[a0 * 3 + 1]!,
+        entries[a0]!,
+      );
+      for (const idx of face) entries[idx] = tone;
     }
     if (quad) t += 3;
   }
