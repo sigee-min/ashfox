@@ -338,7 +338,7 @@ const buildQuays = (
     };
   });
 
-/** Compiles stepped masonry retaining walls, defensive curtain walls/gatehouses, and harbor quays. */
+/** Compiles stepped masonry retaining walls, defensive curtain walls/gatehouses, and waterfront quays. */
 export const compileSettlementInfrastructure = (
   env: VillageTerrainEnv,
   center: Xz,

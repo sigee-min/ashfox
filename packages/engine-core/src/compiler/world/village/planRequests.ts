@@ -16,12 +16,21 @@ import {
 import {
   facingToward,
   measureSiteTerrain,
-  snapCardinalDeg,
   type PlannedPlacementEntry,
   type StreetEdge,
   type Xz,
 } from './contract';
-import { FRONT_JOGS, cutLot, facingOf, frontageStations, siteOnFrontage } from './parcels';
+import {
+  FRONT_JOGS,
+  angleDiffDeg,
+  cutLot,
+  facingOf,
+  frontageStations,
+  partitionSettlementCorridors,
+  siteOnFrontage,
+} from './parcels';
+import { fitPoseInParcel } from '../parcelSplit';
+import { resolveSettlementRecipe } from '../settlementThemes';
 import { siteProfile, districtPenalty } from './roles';
 import { districtAt } from './districts';
 import { openGroundPoints } from './groundSearch';
@@ -188,8 +197,44 @@ const CARDINALS: readonly Xz[] = [
 ];
 
 const facesRequest = (req: BuildingRequest, inward: Xz): boolean =>
-  req.facingDeg === undefined ||
-  snapCardinalDeg(req.facingDeg) === snapCardinalDeg(facingOf(inward));
+  req.facingDeg === undefined || angleDiffDeg(req.facingDeg, facingOf(inward)) <= 45;
+
+const parcelCandidates = (ctx: SitePlanCtx, req: BuildingRequest): ScoredSiteCandidate[] => {
+  const recipe = resolveSettlementRecipe(ctx.spec, ctx.theme, 0);
+  const { parcels } = partitionSettlementCorridors(ctx);
+  const reqTags = req.building?.tags ?? [];
+  const hasSharedUseTag = reqTags.length > 0 && recipe.uses.some((u) => reqTags.includes(u));
+  const out: ScoredSiteCandidate[] = [];
+  for (const parcel of parcels) {
+    if (hasSharedUseTag && !reqTags.includes(parcel.useTag)) continue;
+    const pose = fitPoseInParcel(parcel, req.footprint, recipe.setbacks);
+    if (!pose) continue;
+    if (!facesRequest(req, parcel.inwardNormal)) continue;
+    const site = siteBoxAt(
+      ctx.env,
+      pose.center[0],
+      pose.center[1],
+      req.facingDeg ?? pose.facingDeg,
+      req,
+    );
+    const edge = ctx.edges.find((e) => parcel.entryEdgeId.startsWith(e.id));
+    const street: Pick<StreetEdge, 'id' | 'rank'> = edge ?? OPEN_GROUND;
+    const at: Xz = [site.position[0], site.position[2]];
+    const dist = Math.hypot(at[0] - ctx.plazaCenter[0], at[1] - ctx.plazaCenter[1]);
+    const penalty = districtPenalty(
+      req.building,
+      districtAt(ctx.zoning, at, street.rank),
+      ctx.zoning.theme,
+    );
+    const tagBonus = reqTags.includes(parcel.useTag) ? -4 : 0;
+    out.push({
+      site,
+      street,
+      score: penalty * 8 + dist * 0.1 + pose.entryDistanceM * 0.25 + tagBonus - 10,
+    });
+  }
+  return out;
+};
 
 /** Sites around the plaza rim with the front door looking onto it. */
 const plazaCandidates = (ctx: SitePlanCtx, req: BuildingRequest): ScoredSiteCandidate[] => {
@@ -254,6 +299,7 @@ function* openGroundCandidates(ctx: SitePlanCtx, req: BuildingRequest): Generato
 
 function* rankedCandidates(ctx: SitePlanCtx, req: BuildingRequest): Generator<SiteCandidate> {
   yield* plazaCandidates(ctx, req).sort((a, b) => a.score - b.score);
+  yield* parcelCandidates(ctx, req).sort((a, b) => a.score - b.score);
   yield* frontageCandidates(ctx, req).sort((a, b) => a.score - b.score);
   yield* openGroundCandidates(ctx, req);
 }

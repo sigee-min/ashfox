@@ -351,27 +351,33 @@ const assertSiteContactsAndAnchors = (
   }
 };
 
+const CONSUMED_WORLD_OPTIONS = new Set([
+  'S1:contour_bias',
+  'S1:grade_mode',
+  'S1:clearance_mask',
+  'S3:corridor_band',
+  'S3:coast_band',
+  'S3:slope_range',
+  'S3:elevation_range',
+  'S3:along_edge',
+  'S3:inset',
+  'S3:poisson_spacing',
+  'S3:exclude_mask',
+  'S4:subdivision',
+  'S4:axis_weights',
+  'S4:spacing',
+  'S4:setbacks',
+  'S4:parcel_area',
+  'S4:frontage_bounds',
+  'S4:uses',
+  'S4:contour_bias',
+]);
+
 /** Compiles a parsed `WorldSourceUnit` into a deterministic 1m-quantized voxel `WorldProduct`. */
 export const compileWorld = (source: WorldSourceUnit, inputs: WorldCompileInputs): WorldProduct => {
   validateTerrain(inputs.civilProfiles, source, inputs.file);
   source = inputs.civilProfiles.themes.resolve(source, inputs.file);
-  assertConsumedWorldOptions(
-    source,
-    inputs.file,
-    new Set([
-      'S1:contour_bias',
-      'S1:grade_mode',
-      'S1:clearance_mask',
-      'S3:corridor_band',
-      'S3:coast_band',
-      'S3:slope_range',
-      'S3:elevation_range',
-      'S3:along_edge',
-      'S3:inset',
-      'S3:poisson_spacing',
-      'S3:exclude_mask',
-    ]),
-  );
+  assertConsumedWorldOptions(source, inputs.file, CONSUMED_WORLD_OPTIONS);
   const flora = compileWorldFloraFields(
     inputs.floraSprites,
     inputs.ambient.plants,

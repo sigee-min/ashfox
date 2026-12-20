@@ -79,12 +79,13 @@ const isNearWater = (z: DistrictZoning, at: Xz): boolean =>
   );
 
 const isHighWard = (z: DistrictZoning, at: Xz, dist: number): boolean => {
-  if (z.plan === 'citadel') return dist <= z.radius * 0.55;
-  if (z.tier === 'hamlet' || z.tier === 'village') return false;
+  if (z.theme.features.terraces || z.theme.fortified) return dist <= z.radius * 0.55;
+  if (!z.theme.features.skyline && z.theme.features.farmland && dist >= z.radius * 0.7)
+    return false;
   return sampleBaseHeight(z.env, at[0], at[1]) - z.plazaElevation >= HIGH_GROUND_M;
 };
 
-/** Stepped urban skyline zoning: plaza anchor -> arterial/core high-rise -> alley commercial -> mid-rise fabric. */
+/** Stepped skyline zoning driven purely by `settlement_theme.features.skyline`. */
 const skylineDistricts = (
   z: DistrictZoning,
   dist: number,
@@ -122,14 +123,15 @@ const candidateDistricts = (
   const onPlaza = dist <= z.plazaRadius + 14;
   const busy = rank === 'avenue' || dist <= z.radius * 0.5;
   if (z.theme.features.skyline) return skylineDistricts(z, dist, onPlaza, rank);
-  const rural = z.tier === 'hamlet' || z.tier === 'village' || dist >= z.radius * 0.7;
+  const terracedHigh = (z.theme.features.terraces || z.theme.fortified) && isHighWard(z, at, dist);
+  const outerBand = Boolean(z.theme.features.farmland) && dist >= z.radius * 0.7;
   return [
     ...(isNearWater(z, at) ? ([districtRoles.shore] as const) : []),
-    ...(z.plan === 'citadel' && isHighWard(z, at, dist) ? ([districtRoles.high] as const) : []),
+    ...(terracedHigh ? ([districtRoles.high] as const) : []),
     ...(onPlaza ? ([districtRoles.plaza] as const) : []),
     ...(isHighWard(z, at, dist) ? ([districtRoles.high] as const) : []),
-    ...(busy && !rural ? ([districtRoles.market] as const) : []),
-    ...(rural ? ([districtRoles.homestead] as const) : []),
+    ...(busy && !outerBand ? ([districtRoles.market] as const) : []),
+    ...(outerBand ? ([districtRoles.homestead] as const) : []),
     districtRoles.residential,
   ];
 };

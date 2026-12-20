@@ -19,6 +19,7 @@ import {
   type FrontageStation,
 } from './parcels';
 import { seedSettlementAliasAllocator, settledPadY, settleOnLot } from './planRequests';
+import { resolveSettlementRecipe } from '../settlementThemes';
 import { siteProfile, districtPenalty } from './roles';
 import { placementHeight } from './towerStack';
 import { standingSkyline, keepsSkyline, type SkylineBuilding } from './skyline';
@@ -160,7 +161,8 @@ const tryCandidate = (
 };
 
 const fillStreetSide = (run: InfillRun, edge: StreetEdge, side: -1 | 1, limit: number): void => {
-  const gapM = run.ctx.theme.scale[run.ctx.zoning.tier].gap;
+  const recipe = resolveSettlementRecipe(run.ctx.spec, run.ctx.theme, 0);
+  const gapM = Math.max(run.ctx.theme.scale[run.ctx.zoning.tier].gap, Math.round(recipe.spacing));
   let resume = 0;
   frontageStations(edge, side).forEach((st, i) => {
     if (i < resume || run.placed >= limit) return;
