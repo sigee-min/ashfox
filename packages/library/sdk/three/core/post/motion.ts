@@ -67,6 +67,10 @@ const disposeRecordTextures = (rec: MotionRecord): void => {
   rec.currBoneTex?.dispose();
   rec.prevBoneTex?.dispose();
   rec.prevInstTex = rec.currBoneTex = rec.prevBoneTex = null;
+  rec.currInstData = rec.prevInstData = rec.currBoneData = rec.prevBoneData = null;
+  rec.lastGeometry = rec.lastMaterial = rec.lastSkeleton = null;
+  rec.boneRows = rec.instRows = 0;
+  rec.hasPose = false;
 };
 
 const syncInstancedBuffers = (
@@ -258,7 +262,7 @@ export class PostMotionPass {
   private readonly records = new WeakMap<THREE.Object3D, MotionRecord>();
   private readonly liveRecords = new Set<MotionRecord>();
   private readonly proxies = new Map<string, MotionProxyEntry>();
-  private readonly disposedSources = new Set<THREE.Material>();
+  private readonly disposeHooks = new Map<THREE.Material, () => void>();
   private readonly vertMotion: string;
   private readonly fragMotion: string;
   private readonly vertId: string;
@@ -365,10 +369,10 @@ export class PostMotionPass {
 
   private getOrCreateRecord(mesh: THREE.Mesh): MotionRecord {
     let rec = this.records.get(mesh);
-    if (!rec) {
+    if (!rec || !this.liveRecords.has(rec)) {
       rec = {
         id: this.allocateId(mesh instanceof THREE.InstancedMesh ? Math.max(1, mesh.count) : 1),
-        lastSeenFrame: -1,
+        lastSeenFrame: this.frameCounter,
         hasPose: false,
         lastEpoch: readMotionEpoch(mesh),
         lastGeometry: mesh.geometry,
@@ -397,11 +401,10 @@ export class PostMotionPass {
   }
 
   private trackSourceDispose(src: THREE.Material): void {
-    if (this.disposedSources.has(src)) return;
-    this.disposedSources.add(src);
+    if (this.disposeHooks.has(src)) return;
     const onDispose = () => {
       src.removeEventListener('dispose', onDispose);
-      this.disposedSources.delete(src);
+      this.disposeHooks.delete(src);
       const prefix = `${src.uuid}|`;
       for (const [k, entry] of this.proxies) {
         if (!k.startsWith(prefix)) continue;
@@ -410,6 +413,7 @@ export class PostMotionPass {
         this.proxies.delete(k);
       }
     };
+    this.disposeHooks.set(src, onDispose);
     src.addEventListener('dispose', onDispose);
   }
 
@@ -903,6 +907,10 @@ export class PostMotionPass {
   }
 
   dispose(): void {
+    for (const [src, onDispose] of this.disposeHooks) {
+      src.removeEventListener('dispose', onDispose);
+    }
+    this.disposeHooks.clear();
     for (const rec of this.liveRecords) disposeRecordTextures(rec);
     this.liveRecords.clear();
     for (const entry of this.proxies.values()) {
@@ -910,7 +918,6 @@ export class PostMotionPass {
       entry.idMat.dispose();
     }
     this.proxies.clear();
-    this.disposedSources.clear();
     this.dummyBoneTex.dispose();
     this.dummyInstTex.dispose();
     this.resolveMat.dispose();

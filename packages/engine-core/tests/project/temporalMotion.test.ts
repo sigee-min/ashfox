@@ -6,6 +6,7 @@ import { registerTest } from '../support/pending';
 const BROWSER_MOTION = `
 import * as THREE from 'three';
 import { AshfoxPostGraph } from '../../../library/sdk/three/adapters/v185';
+import { PostMotionPass } from '../../../library/sdk/three/core/post/motion';
 import { VOXEL_GI_MAX_RADIANCE } from '../../../library/sdk/spec/voxelGi';
 ${THREE_TEST_PRELUDE}
 export async function run() {
@@ -73,7 +74,42 @@ export async function run() {
   const pr = { ids: ['gi'], giUniforms: giU, isDisposed: () => false, setTier: noop, onInvalidate: noop, onChunkCommit: noop, onChunkUnload: noop, bindWaterMaterials: noop, trackWaterMaterials: noop, setSsrHandoff: noop, syncGi: noop, syncSun: noop, dispose: noop } as never;
   const giCap = (t: THREE.Texture | null, ready: number, dec: number) => { giU.uAshfoxGiPacked.value = t; giU.uAshfoxGiReady.value = ready; giU.uAshfoxGiRadianceDecode.value = dec; graph.render(giSc, cam, { ...giOpts, producers: pr, cameraCut: true }); return px(44, 32); };
   const [giR8, giHf, giOff, giR8b] = [giCap(r8T, 1, VOXEL_GI_MAX_RADIANCE), giCap(hfT, 1, 1), giCap(null, 0, VOXEL_GI_MAX_RADIANCE), giCap(r8T, 1, VOXEL_GI_MAX_RADIANCE)];
-  gErr('end'); r8T.dispose(); hfT.dispose(); actor.skeleton.dispose(); iGeo.dispose(); iMat.dispose();
+  gErr('end');
+  const evChecks: [string, boolean, unknown][] = [], cap: Record<string, THREE.IUniform>[] = [], idCap: Record<string, THREE.IUniform>[] = [];
+  const sc0 = new THREE.Scene(), empty = new THREE.Scene(), qGeo = new THREE.PlaneGeometry(2, 2);
+  const gBuf = { width: 1, height: 1, textures: [r8T, r8T, r8T, r8T] } as never, idT = { width: 1, height: 1, texture: r8T } as never;
+  const stubR = { autoClear: false, toneMapping: 0, toneMappingExposure: 1, getRenderTarget: () => null, getActiveCubeFace: () => 0, getActiveMipmapLevel: () => 0, setRenderTarget: noop, getClearAlpha: () => 0, getClearColor: (c: THREE.Color) => c.set(0), setClearColor: noop, clear: noop, render: (s: THREE.Scene) => s.traverse((o) => { if (o instanceof THREE.Mesh && o.material instanceof THREE.ShaderMaterial) (s === sc0 ? cap : idCap).push(o.material.uniforms); }) } as never;
+  const mkPass = () => new PostMotionPass(stubR, r8T, new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Mesh(qGeo), new THREE.Scene(), new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1));
+  const trackL = (m: THREE.Material) => { const s = new Set<unknown>(), a = m.addEventListener.bind(m), rm = m.removeEventListener.bind(m); m.addEventListener = (t, f) => { if (t === 'dispose') s.add(f); a(t, f); }; m.removeEventListener = (t, f) => { if (t === 'dispose') s.delete(f); rm(t, f); }; return () => s.size; };
+  const sMat = new THREE.MeshStandardMaterial({ color: 0x888888 }), sLC = trackL(sMat), s2Mat = new THREE.MeshStandardMaterial({ color: 0x777777 }), s2LC = trackL(s2Mat);
+  let sOther = 0, s2Other = 0; sMat.addEventListener('dispose', () => { sOther += 1; }); s2Mat.addEventListener('dispose', () => { s2Other += 1; });
+  const pfCounts: number[] = []; for (let c = 0; c < 3; c += 1) { const p = mkPass(), bm = new THREE.InstancedMesh(iGeo, sMat, 1); sc0.add(bm); p.renderDynamicGbuffer(gBuf, sc0, cam, 0, 0, 0, 0, 0, 0, false); pfCounts.push(sLC()); sc0.remove(bm); p.dispose(); pfCounts.push(sLC()); }
+  const sp2 = mkPass(), sm2 = new THREE.InstancedMesh(iGeo, s2Mat, 1); sc0.add(sm2); sp2.renderDynamicGbuffer(gBuf, sc0, cam, 0, 0, 0, 0, 0, 0, false); const s2Mounted = s2LC(); s2Mat.dispose(); const s2AfterSrc = s2LC(); sc0.remove(sm2); sp2.dispose();
+  evChecks.push(['pass-first listener balance', pfCounts.every((v, i) => v === (i % 2 ? 1 : 2)), pfCounts], ['source-first listener cleanup', s2Mounted === 2 && s2AfterSrc === 1 && s2Other === 1 && s2LC() === 1, [s2Mounted, s2AfterSrc, s2Other, s2LC()]]);
+  const b1 = new THREE.Bone(), skGeo = new THREE.BoxGeometry(1, 1, 1), skPos = skGeo.getAttribute('position'), skW = new Float32Array(skPos.count * 4);
+  for (let i = 0; i < skPos.count; i += 1) skW[i * 4] = 1;
+  skGeo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(skPos.count * 4), 4)); skGeo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skW, 4));
+  const sk1 = new THREE.SkinnedMesh(skGeo, sMat); sk1.add(b1); sk1.bind(new THREE.Skeleton([b1]));
+  const in2 = new THREE.InstancedMesh(iGeo, sMat, 2); in2.setMatrixAt(0, new THREE.Matrix4()); in2.setMatrixAt(1, new THREE.Matrix4().makeTranslation(1, 0, 0));
+  for (const [lbl, mesh, tk, pf] of [['instanced', in2, 'uPrevInstanceTex', 'uHasPrevInst'], ['skinned', sk1, 'uCurrBoneTex', 'uHasSkinPrev']] as const) {
+    const p = mkPass(), seen = new Set<THREE.Texture>(); let disposed = 0;
+    const step = (s: THREE.Scene, commit = true) => { cap.length = idCap.length = 0; p.renderDynamicGbuffer(gBuf, s, cam, 0, 0, 0, 0, 0, 0, false); p.renderIdPass(idT, s, cam, 0, 0, false); if (commit) p.commitFrame(gBuf, idT); const f = cap[0]?.[pf]?.value, t = cap[0]?.[tk]?.value as THREE.Texture | undefined; if (f === 1 && t && t !== r8T && !seen.has(t)) { seen.add(t); t.addEventListener('dispose', () => { disposed += 1; }); } return { r: cap[0]?.uForceReactive?.value, f, t: f === 1 ? t : null, id: idCap[0]?.uBaseObjectId?.value, a: idCap[0]?.uValidityAlpha?.value }; };
+    sc0.add(mesh); step(sc0); const s0 = step(sc0);
+    sc0.remove(mesh); for (let i = 0; i < 120; i += 1) p.renderDynamicGbuffer(gBuf, empty, cam, 0, 0, 0, 0, 0, 0, false);
+    sc0.add(mesh); const s120 = step(sc0);
+    let prevId = s120.id;
+    evChecks.push([lbl + ' 120-frame keep', s120.r === 0 && s120.f === 1 && s120.id === s0.id && s120.t === s0.t, [s0, s120]]);
+    for (let cyc = 0; cyc < 2; cyc += 1) {
+      sc0.remove(mesh); for (let i = 0; i < 121; i += 1) p.renderDynamicGbuffer(gBuf, empty, cam, 0, 0, 0, 0, 0, 0, false);
+      sc0.add(mesh);
+      try { const re = step(sc0, false); p.markFrameFailed(); const fl = step(sc0), mv = step(sc0); evChecks.push([lbl + ' 121-evict #' + cyc, re.r === 1 && re.f === 0 && re.a === 0.5 && re.id !== prevId && fl.r === 1 && fl.a === 0.5 && mv.r === 0 && mv.f === 1 && mv.a === 1 && disposed === cyc + 1 && seen.size === cyc + 2, [re, fl, mv, disposed, seen.size]]); prevId = mv.id; }
+      catch (e) { evChecks.push([lbl + ' 121-evict #' + cyc, false, e instanceof Error ? e.message : String(e)]); }
+    }
+    sc0.remove(mesh); p.dispose();
+  }
+  sMat.dispose(); skGeo.dispose(); sk1.skeleton.dispose(); qGeo.dispose();
+  evChecks.push(['shared material listener intact', sOther === 1 && sLC() === 1, [sOther, sLC()]]);
+  r8T.dispose(); hfT.dispose(); actor.skeleton.dispose(); iGeo.dispose(); iMat.dispose();
   for (const m of [floor, wall, pillar, actor, lodA, lodB, giWall, lamp]) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); }
   graph.dispose(); r.dispose();
   return [
@@ -84,6 +120,7 @@ export async function run() {
     ['zero LOD1 realloc/recompile', allocDelta === 0 && progDelta === 0, [allocDelta, progDelta]], ['instanced velocity', instMoved[0]! > 0 && instStill[0] === 0 && instStill[1] === 0, [instMoved, instStill]],
     ['failed render reset', threw && resetsDelta >= 1 && reactFail[0]! >= 200, [threw, resetsDelta, reactFail]], ['SSGI warm bounce', bounceOn[0]! > bounceOff[0]! && bounceOn[0]! > bounceOn[2]!, [bounceOn, bounceOff]],
     ['contact shadow ordering', contactOn[0]! < contactOff[0]!, [contactOn, contactOff]], ['GI RGBA8 decode parity', giR8[0]! > bounceOff[0]! && giR8[0]! < bounceOn[0]! - 4 && Math.abs(giR8[0]! - giHf[0]!) <= 2 && Math.abs(giR8[0]! - giR8b[0]!) <= 1 && giOff[0]! === bounceOn[0]!, [bounceOff, bounceOn, giR8, giHf, giR8b, giOff]],
+    ...evChecks,
   ];
 }
 `;
@@ -94,7 +131,8 @@ registerTest(
     undefined,
     path.resolve(__dirname, '../support'),
   ).then((checks) => {
-    for (const [name, ok, detail] of checks) assert.ok(ok, `${name}: ${JSON.stringify(detail)}`);
+    const fails = checks.filter(([, ok]) => !ok);
+    assert.equal(fails.length, 0, fails.map(([n, , d]) => `${n}: ${JSON.stringify(d)}`).join('; '));
     console.log('temporalMotion: ' + checks.length + ' checks verified');
   }),
 );
