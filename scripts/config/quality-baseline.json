@@ -1,0 +1,830 @@
+{
+  "version": 1,
+  "functionMetrics": {
+    "apps/cli/src/commands/build.ts::parseBuildArgs": {
+      "cognitive": 26
+    },
+    "apps/cli/src/dev/evaluate.ts::createDevEvaluator": {
+      "cognitive": 27
+    },
+    "apps/cli/src/dev/server.ts::startDevServer": {
+      "cognitive": 34
+    },
+    "apps/cli/src/dev/watch.ts::startDevSession": {
+      "cognitive": 30
+    },
+    "apps/cli/src/dev/watch.ts::syncDirectoryWatchers": {
+      "cognitive": 27
+    },
+    "apps/cli/src/library/cli.ts::parseLibraryArgs": {
+      "cognitive": 31
+    },
+    "apps/cli/src/observe/cli.ts::parseArgs": {
+      "cognitive": 33
+    },
+    "apps/cli/src/observe/equipment.ts::resolveRenderEquipment": {
+      "cognitive": 34
+    },
+    "apps/cli/src/observe/operations.ts::mediaPayload": {
+      "cognitive": 29
+    },
+    "apps/cli/src/observe/viewValidation.ts::resolveValidatedPreviewView": {
+      "cognitive": 33
+    },
+    "packages/asset-build/src/node/worldShared.ts::unpackWorldFromBuffer": {
+      "cognitive": 28
+    },
+    "packages/asset-build/src/packs/game/worldRewrite.ts::remapPropUvs": {
+      "cognitive": 31
+    },
+    "packages/audio-core/src/fx.ts::createVoiceFxRack": {
+      "cognitive": 29
+    },
+    "packages/audio-core/src/material.ts::createMaterial": {
+      "cognitive": 35
+    },
+    "packages/audio-core/src/render.ts::renderEventIntoVoice": {
+      "cognitive": 33
+    },
+    "packages/engine-core/src/animation/capability/gltfExport.ts::analyzeGltfClip": {
+      "cognitive": 27
+    },
+    "packages/engine-core/src/animation/combat.ts::evaluateCombatForJoint": {
+      "cognitive": 26
+    },
+    "packages/engine-core/src/animation/deathPin.ts::pinSingleClip": {
+      "cognitive": 30
+    },
+    "packages/engine-core/src/animation/deathSprawl.ts::clampJointSubtreeToFloor": {
+      "cognitive": 35
+    },
+    "packages/engine-core/src/animation/deathSprawl.ts::computeLiftRotation": {
+      "cognitive": 31
+    },
+    "packages/engine-core/src/animation/gait.ts::compileGait": {
+      "cognitive": 35
+    },
+    "packages/engine-core/src/animation/layerSample.ts::prepareJointTrackSamplers": {
+      "cognitive": 31
+    },
+    "packages/engine-core/src/animation/layers.ts::collectLayerTouched": {
+      "cognitive": 26
+    },
+    "packages/engine-core/src/animation/layers.ts::prepareLayerEvaluator": {
+      "cognitive": 29
+    },
+    "packages/engine-core/src/animation/quat.ts::prepareQuatCurve": {
+      "cognitive": 32
+    },
+    "packages/engine-core/src/audit/model/anatomy.ts::analyzeAnatomy": {
+      "cognitive": 33
+    },
+    "packages/engine-core/src/audit/model/hardGates.ts::spatialGates": {
+      "cognitive": 28
+    },
+    "packages/engine-core/src/audit/sprite/evaluate.ts::evaluateSignalGates": {
+      "cognitive": 26
+    },
+    "packages/engine-core/src/compiler/directory/structure.ts::collectStructureGraph": {
+      "cognitive": 34
+    },
+    "packages/engine-core/src/compiler/directory/vfx.ts::applyVfxUse": {
+      "cognitive": 28
+    },
+    "packages/engine-core/src/compiler/directory/vfx.ts::buildVfxModuleIndex": {
+      "cognitive": 27
+    },
+    "packages/engine-core/src/compiler/directory/world.ts::classifyWorldAssets": {
+      "cognitive": 28
+    },
+    "packages/engine-core/src/compiler/directory/world.ts::resolveWorldStructures": {
+      "cognitive": 34
+    },
+    "packages/engine-core/src/compiler/directory/world.ts::worldStructureRef": {
+      "cognitive": 32
+    },
+    "packages/engine-core/src/compiler/directory/worldModels.ts::resolveWorldModelImports": {
+      "cognitive": 31
+    },
+    "packages/engine-core/src/compiler/program/asset/compile.ts::checkAssemblyArmor": {
+      "cognitive": 28
+    },
+    "packages/engine-core/src/compiler/program/asset/compile.ts::collectFileRefs": {
+      "cognitive": 32
+    },
+    "packages/engine-core/src/compiler/program/asset/compile.ts::compileWorkspaceCandidate": {
+      "cognitive": 27
+    },
+    "packages/engine-core/src/compiler/program/asset/compile.ts::walkAst": {
+      "cognitive": 31
+    },
+    "packages/engine-core/src/compiler/program/asset/geometry.ts::emitNodes": {
+      "cognitive": 31
+    },
+    "packages/engine-core/src/compiler/program/asset/geometry.ts::finalizeCompiledModel": {
+      "cognitive": 27
+    },
+    "packages/engine-core/src/compiler/program/asset/geometry.ts::lowerIndexedAssetGeometry": {
+      "cognitive": 29
+    },
+    "packages/engine-core/src/compiler/program/asset/geometryPrimitives.ts::lowerCube": {
+      "cognitive": 29
+    },
+    "packages/engine-core/src/compiler/program/asset/geometryPrimitives.ts::nodeReader": {
+      "cognitive": 27
+    },
+    "packages/engine-core/src/compiler/program/asset/hir.ts::buildAssetHir": {
+      "cognitive": 34
+    },
+    "packages/engine-core/src/compiler/program/asset/hir/motion.ts::buildGaitSpec": {
+      "cognitive": 32
+    },
+    "packages/engine-core/src/compiler/program/asset/hir/motion.ts::buildMotion": {
+      "cognitive": 29
+    },
+    "packages/engine-core/src/compiler/program/asset/hir/motion.ts::buildMotionExpressions": {
+      "cognitive": 26
+    },
+    "packages/engine-core/src/compiler/program/asset/hir/motion.ts::buildSingleCombatOp": {
+      "cognitive": 33
+    },
+    "packages/engine-core/src/compiler/program/asset/hir/motion.ts::buildWaves": {
+      "cognitive": 29
+    },
+    "packages/engine-core/src/compiler/program/asset/hir/rig.ts::buildAssemblyConnections": {
+      "cognitive": 30
+    },
+    "packages/engine-core/src/compiler/program/asset/hir/rig.ts::buildAssemblyUse": {
+      "cognitive": 30
+    },
+    "packages/engine-core/src/compiler/program/asset/hir/rig.ts::buildAssetAssembly": {
+      "cognitive": 26
+    },
+    "packages/engine-core/src/compiler/program/asset/hir/rig.ts::buildRigContract": {
+      "cognitive": 26
+    },
+    "packages/engine-core/src/compiler/program/asset/hir/scope.ts::resolveClosureDesigns": {
+      "cognitive": 30
+    },
+    "packages/engine-core/src/compiler/program/asset/hir/scope.ts::resolveDesignRefExpr": {
+      "cognitive": 27
+    },
+    "packages/engine-core/src/compiler/program/asset/hir/scope.ts::transformDesignValue": {
+      "cognitive": 29
+    },
+    "packages/engine-core/src/compiler/program/asset/hir/surface.ts::buildComponent": {
+      "cognitive": 35
+    },
+    "packages/engine-core/src/compiler/program/asset/hir/surface.ts::buildComponentBindings": {
+      "cognitive": 27
+    },
+    "packages/engine-core/src/compiler/program/asset/hir/surface.ts::buildSurface": {
+      "cognitive": 28
+    },
+    "packages/engine-core/src/compiler/program/asset/hir/surface.ts::compileGeomBlock": {
+      "cognitive": 29
+    },
+    "packages/engine-core/src/compiler/program/asset/hir/surface.ts::compileGeomProperty": {
+      "cognitive": 30
+    },
+    "packages/engine-core/src/compiler/program/asset/hir/surface.ts::resolveStyles": {
+      "cognitive": 30
+    },
+    "packages/engine-core/src/compiler/program/asset/hir/surface.ts::validateConcreteSurfaceCharts": {
+      "cognitive": 33
+    },
+    "packages/engine-core/src/compiler/program/asset/instantiate.ts::instantiateBlock": {
+      "cognitive": 34
+    },
+    "packages/engine-core/src/compiler/program/asset/instantiate.ts::mirrorNode": {
+      "cognitive": 31
+    },
+    "packages/engine-core/src/compiler/program/asset/instantiate.ts::placeConnections": {
+      "cognitive": 29
+    },
+    "packages/engine-core/src/compiler/program/asset/rig.ts::bakeMotion": {
+      "cognitive": 26
+    },
+    "packages/engine-core/src/compiler/program/asset/rig.ts::buildRigSpec": {
+      "cognitive": 30
+    },
+    "packages/engine-core/src/compiler/program/asset/rig.ts::lowerSingleMotion": {
+      "cognitive": 33
+    },
+    "packages/engine-core/src/compiler/program/asset/rig.ts::lowerStaticChannel": {
+      "cognitive": 26
+    },
+    "packages/engine-core/src/compiler/program/asset/rigExpression.ts::lowerExpressionSchedule": {
+      "cognitive": 26
+    },
+    "packages/engine-core/src/compiler/program/asset/textureCompose.ts::createChartDetailEmitter": {
+      "cognitive": 31
+    },
+    "packages/engine-core/src/compiler/program/asset/textureCompose.ts::runSubStatements": {
+      "cognitive": 31
+    },
+    "packages/engine-core/src/compiler/program/asset/textureGrain.ts::directionalDeltaAt": {
+      "cognitive": 30
+    },
+    "packages/engine-core/src/compiler/program/asset/texturePatterns.ts::applyBorderPattern": {
+      "cognitive": 29
+    },
+    "packages/engine-core/src/compiler/program/asset/texturePatterns.ts::applyGradientPattern": {
+      "cognitive": 35
+    },
+    "packages/engine-core/src/compiler/program/asset/texturePbr.ts::applyPbrEntry": {
+      "cognitive": 34
+    },
+    "packages/engine-core/src/compiler/program/asset/texturePlan.ts::prepareTexture": {
+      "cognitive": 30
+    },
+    "packages/engine-core/src/compiler/program/asset/textureRaster.ts::applyGrainModes": {
+      "cognitive": 31
+    },
+    "packages/engine-core/src/compiler/program/asset/textureRaster.ts::prepareStamps": {
+      "cognitive": 26
+    },
+    "packages/engine-core/src/compiler/program/asset/textureRaster.ts::stampUse": {
+      "cognitive": 34
+    },
+    "packages/engine-core/src/compiler/program/asset/textureScene.ts::applyAoPattern": {
+      "cognitive": 27
+    },
+    "packages/engine-core/src/compiler/program/asset/textureScene.ts::sampleRegionAo": {
+      "cognitive": 27
+    },
+    "packages/engine-core/src/compiler/program/asset/textureTelemetry.ts::snapshotChartPreGrain": {
+      "cognitive": 29
+    },
+    "packages/engine-core/src/compiler/program/asset/textureUsage.ts::walkGeometryUsages": {
+      "cognitive": 32
+    },
+    "packages/engine-core/src/compiler/program/asset/value.ts::expectedChildren": {
+      "cognitive": 35
+    },
+    "packages/engine-core/src/compiler/program/asset/value.ts::resolveBinaryType": {
+      "cognitive": 30
+    },
+    "packages/engine-core/src/compiler/program/asset/value.ts::resolveLeaf": {
+      "cognitive": 26
+    },
+    "packages/engine-core/src/compiler/program/asset/value.ts::resolveScalarOpType": {
+      "cognitive": 27
+    },
+    "packages/engine-core/src/compiler/program/asset/valueEval.ts::evalBinary": {
+      "cognitive": 26
+    },
+    "packages/engine-core/src/compiler/sprite/raster.ts::applyLayer": {
+      "cognitive": 29
+    },
+    "packages/engine-core/src/compiler/sprite/raster.ts::applyOutlineCanvas": {
+      "cognitive": 29
+    },
+    "packages/engine-core/src/compiler/sprite/raster.ts::shadeContact": {
+      "cognitive": 26
+    },
+    "packages/engine-core/src/compiler/sprite/rasterDistance.ts::rasterizeSdfLayer": {
+      "cognitive": 27
+    },
+    "packages/engine-core/src/compiler/sprite/rasterMaterial.ts::setShapeNormal": {
+      "cognitive": 27
+    },
+    "packages/engine-core/src/compiler/structure/interior/audit.ts::checkSeatAlignment": {
+      "cognitive": 30
+    },
+    "packages/engine-core/src/compiler/structure/interior/circulation.ts::buildCirculationSnapshot": {
+      "cognitive": 30
+    },
+    "packages/engine-core/src/compiler/structure/interior/circulation.ts::buildElevatedReachable": {
+      "cognitive": 27
+    },
+    "packages/engine-core/src/compiler/structure/interior/circulation.ts::collectDoorwayClear": {
+      "cognitive": 27
+    },
+    "packages/engine-core/src/compiler/structure/interior/circulation.ts::collectSpineAnchors": {
+      "cognitive": 29
+    },
+    "packages/engine-core/src/compiler/structure/interior/circulation.ts::rasterizeLevelHeadroom": {
+      "cognitive": 32
+    },
+    "packages/engine-core/src/compiler/structure/interior/circulation.ts::resolveElevatedEntry": {
+      "cognitive": 30
+    },
+    "packages/engine-core/src/compiler/structure/interior/circulation.ts::traceSpine": {
+      "cognitive": 29
+    },
+    "packages/engine-core/src/compiler/structure/interior/compile.ts::clearOpenTrussCeiling": {
+      "cognitive": 34
+    },
+    "packages/engine-core/src/compiler/structure/interior/lowerAst.ts::lowerDrapery": {
+      "cognitive": 28
+    },
+    "packages/engine-core/src/compiler/structure/interior/lowerAst.ts::lowerInteriorRoomOp": {
+      "cognitive": 27
+    },
+    "packages/engine-core/src/compiler/structure/interior/lowerAst.ts::lowerVolumeAst": {
+      "cognitive": 26
+    },
+    "packages/engine-core/src/compiler/structure/interior/lowerAst.ts::lowerWallLineGroup": {
+      "cognitive": 32
+    },
+    "packages/engine-core/src/compiler/structure/interior/occupancy.ts::collectGridOccupancy": {
+      "cognitive": 30
+    },
+    "packages/engine-core/src/compiler/structure/mesh/greedyMesh.ts::emitMergedSliceQuads": {
+      "cognitive": 35
+    },
+    "packages/engine-core/src/compiler/structure/mesh/lod.ts::buildExtMask": {
+      "cognitive": 32
+    },
+    "packages/engine-core/src/compiler/structure/mesh/lod.ts::emitSlice": {
+      "cognitive": 35
+    },
+    "packages/engine-core/src/compiler/structure/mesh/lod.ts::emitStair": {
+      "cognitive": 35
+    },
+    "packages/engine-core/src/compiler/structure/ops/treeVoxelWriter.ts::rasterizeCanopyIntoVoxels": {
+      "cognitive": 32
+    },
+    "packages/engine-core/src/compiler/world/spatialBins.ts::WorldSpatialBins/visit": {
+      "cognitive": 26
+    },
+    "packages/engine-core/src/compiler/world/village/ambientAudio.ts::collectAudioAmbience": {
+      "cognitive": 32
+    },
+    "packages/engine-core/src/compiler/world/village/ambientEnclosures.ts::collectAmbienceEnclosures": {
+      "cognitive": 32
+    },
+    "packages/engine-core/src/compiler/world/village/ambientVisual.ts::collectVisualAmbientEmitters": {
+      "cognitive": 34
+    },
+    "packages/engine-core/src/compiler/world/weather.ts::response": {
+      "cognitive": 28
+    },
+    "packages/engine-core/src/export/minecraft/nbt.ts::collectOverrides": {
+      "cognitive": 27
+    },
+    "packages/engine-core/src/export/targets/gltf/animation/animation.ts::optimizeGltfAnimationSamples": {
+      "cognitive": 35
+    },
+    "packages/engine-core/src/export/targets/gltf/hooksEmit.ts::appendHooksToGltfDocument": {
+      "cognitive": 28
+    },
+    "packages/engine-core/src/export/targets/gltf/hooksEmit.ts::collectRigSocketAnchors": {
+      "cognitive": 31
+    },
+    "packages/engine-core/src/export/targets/gltf/mesh/binary.ts::GltfBinaryWriter/addInterleavedVertexAccessors": {
+      "cognitive": 29
+    },
+    "packages/engine-core/src/export/targets/gltf/mesh/binary.ts::classifyUvEncoding": {
+      "cognitive": 33
+    },
+    "packages/engine-core/src/export/targets/gltf/mesh/binary.ts::writeField": {
+      "cognitive": 27
+    },
+    "packages/engine-core/src/export/targets/gltf/mesh/primitive.ts::buildPrimitiveAttributes": {
+      "cognitive": 34
+    },
+    "packages/engine-core/src/export/targets/gltf/mesh/rigid.ts::buildMergedGroups": {
+      "cognitive": 26
+    },
+    "packages/engine-core/src/export/targets/gltf/mesh/rigid.ts::compileMergedModelGltf": {
+      "cognitive": 29
+    },
+    "packages/engine-core/src/export/targets/gltf/mesh/vertexCache.ts::tipsifyTriangles": {
+      "cognitive": 31
+    },
+    "packages/engine-core/src/export/targets/gltf/world/worldArchTrims.ts::emitChunkArchFace": {
+      "cognitive": 34
+    },
+    "packages/engine-core/src/export/targets/gltf/world/worldColumns.ts::resolveColumnSurface": {
+      "cognitive": 26
+    },
+    "packages/engine-core/src/export/targets/gltf/world/worldLeafVolume.ts::buildCoarseLeafCache": {
+      "cognitive": 30
+    },
+    "packages/engine-core/src/export/targets/gltf/world/worldLeafVolume.ts::sampleCoarseLeaf": {
+      "cognitive": 32
+    },
+    "packages/engine-core/src/export/targets/gltf/world/worldWater.ts::emitSubterraneanWater": {
+      "cognitive": 32
+    },
+    "packages/engine-core/src/project/directory/closure.ts::collectEntryClosure": {
+      "cognitive": 33
+    },
+    "packages/engine-core/src/project/directory/declarations.ts::lowerOutputsStmt": {
+      "cognitive": 27
+    },
+    "packages/engine-core/src/project/directory/previewDecl.ts::validateCapturePreview": {
+      "cognitive": 26
+    },
+    "packages/engine-core/src/project/directory/previewDecl.ts::validatePreviewField": {
+      "cognitive": 34
+    },
+    "packages/engine-core/src/project/directory/previewDecl.ts::validateSinglePreview": {
+      "cognitive": 26
+    },
+    "packages/engine-core/src/sdk/hookSchemaBase.ts::validateTargetSchema": {
+      "cognitive": 26
+    },
+    "packages/engine-core/src/sdk/three/index.ts::stripImportsAndCollectShaders": {
+      "cognitive": 27
+    },
+    "packages/engine-core/src/textures/atlas/maxRects.ts::searchAutoSizedLayout": {
+      "cognitive": 32
+    },
+    "packages/engine-core/src/textures/procedural/noise.ts::bakeMultiscaleCavityAo": {
+      "cognitive": 27
+    },
+    "packages/engine-core/src/textures/shape/readShape.ts::readShape": {
+      "cognitive": 33
+    },
+    "packages/engine-core/src/textures/shape/sdf.ts::prepareShape": {
+      "cognitive": 30
+    },
+    "packages/engine-core/src/textures/textureRecipe/png.ts::buildIndexedLayouts": {
+      "cognitive": 29
+    },
+    "packages/engine-core/src/textures/textureRecipe/raster.ts::assertTextureComposition": {
+      "cognitive": 30
+    },
+    "packages/engine-core/src/validation/animation/trigger.ts::validateTriggerTracks": {
+      "cognitive": 29
+    },
+    "packages/engine-core/src/validation/document/scene.ts::validateSceneNode": {
+      "cognitive": 30
+    },
+    "packages/engine-core/src/validation/document/textures.ts::validateTexture": {
+      "cognitive": 33
+    },
+    "packages/engine-core/src/validation/document/textures.ts::validateTextureRaster": {
+      "cognitive": 34
+    },
+    "packages/engine-core/src/validation/scene/cube.ts::validateFaceRecord": {
+      "cognitive": 32
+    },
+    "packages/engine-core/src/validation/scene/validate.ts::validateScene": {
+      "cognitive": 29
+    },
+    "packages/library/sdk/spec/ambienceWire.ts::checkWorldAmbience": {
+      "cognitive": 78
+    },
+    "packages/library/sdk/spec/ambientWire.ts::checkLifeAmbientEmitters": {
+      "cognitive": 52
+    },
+    "packages/library/sdk/spec/ambientWire.ts::checkWorldWeather": {
+      "cognitive": 39
+    },
+    "packages/library/sdk/spec/gameManifest.ts::gameAssetsWireError": {
+      "cognitive": 33
+    },
+    "packages/library/sdk/spec/pointShadows.ts::createPointShadowSchedule": {
+      "cognitive": 47
+    },
+    "packages/library/sdk/spec/post.ts::validatePostFrameInput": {
+      "cognitive": 28
+    },
+    "packages/library/sdk/spec/voxelGi/foliage.ts::computeCanopyVolumeField": {
+      "cognitive": 121
+    },
+    "packages/library/sdk/spec/voxelGi/index.ts::decodeVoxelGiPayload": {
+      "cognitive": 38
+    },
+    "packages/library/sdk/spec/voxelGi/lpvSolver.ts::injectLpvBrick": {
+      "cognitive": 43
+    },
+    "packages/library/sdk/spec/wetness.ts::getShelterColumnGrid": {
+      "cognitive": 31
+    },
+    "packages/library/sdk/spec/worldManifest.ts::assertWorldManifest": {
+      "cognitive": 83
+    },
+    "packages/library/sdk/three/adapters/v185/pointShadowFace.ts::createPointShadowRenderer": {
+      "lines": 209,
+      "cognitive": 53
+    },
+    "packages/library/sdk/three/core/actor.ts::createActorInstance": {
+      "lines": 499,
+      "cognitive": 223
+    },
+    "packages/library/sdk/three/core/assets.ts::createTemplateCache": {
+      "cognitive": 48
+    },
+    "packages/library/sdk/three/core/depthSurface/index.ts::ThreeWaterSnapshotPool/bindMaterials": {
+      "cognitive": 26
+    },
+    "packages/library/sdk/three/core/depthSurface/index.ts::getOrBuildPomTiles": {
+      "cognitive": 44
+    },
+    "packages/library/sdk/three/core/depthSurface/index.ts::selectScenePomDepthVariants": {
+      "cognitive": 68
+    },
+    "packages/library/sdk/three/core/helpers.ts::matchHitZone": {
+      "cognitive": 31
+    },
+    "packages/library/sdk/three/core/hotReload.ts::createHotReloadHandle": {
+      "cognitive": 33
+    },
+    "packages/library/sdk/three/core/post.ts::AshfoxPostGraph/render": {
+      "lines": 502,
+      "cognitive": 158
+    },
+    "packages/library/sdk/three/core/postGbuffer.ts::PostGbufferPass/syncProxy": {
+      "cognitive": 36
+    },
+    "packages/library/sdk/three/core/runtime.ts::createAshfoxRuntime": {
+      "lines": 293,
+      "cognitive": 100
+    },
+    "packages/library/sdk/three/core/shadowCasters.ts::createPointCasterIndex": {
+      "cognitive": 50
+    },
+    "packages/library/sdk/three/core/soundPool.ts::createSoundService": {
+      "cognitive": 58
+    },
+    "packages/library/sdk/three/core/soundPool.ts::createSoundSlots": {
+      "cognitive": 32
+    },
+    "packages/library/sdk/three/core/sunVisibility/index.ts::SunVisibilityPass/syncCascadeDepth": {
+      "cognitive": 27
+    },
+    "packages/library/sdk/three/core/temporalCamera/frameBindings.ts::createPhase2FrameController": {
+      "lines": 323,
+      "cognitive": 154
+    },
+    "packages/library/sdk/three/core/vfx.ts::createVfxService": {
+      "cognitive": 64
+    },
+    "packages/library/sdk/three/core/voxelGi/index.ts::createThreeVoxelGiPass": {
+      "lines": 307,
+      "cognitive": 85
+    },
+    "packages/library/sdk/three/core/world.ts::createWorldHandle": {
+      "lines": 630,
+      "cognitive": 212
+    },
+    "packages/library/sdk/three/core/world.ts::createWorldLoader": {
+      "cognitive": 75
+    },
+    "packages/library/sdk/three/core/world.ts::mountSettlementInteriors": {
+      "cognitive": 34
+    },
+    "packages/library/sdk/three/core/worldAmbience.ts::ambienceVoices": {
+      "cognitive": 30
+    },
+    "packages/library/sdk/three/core/worldAmbienceMix.ts::createAmbienceMixer": {
+      "cognitive": 29
+    },
+    "packages/library/sdk/three/core/worldAtmo.ts::createAshfoxWorldAtmosphere": {
+      "lines": 696,
+      "cognitive": 207
+    },
+    "packages/library/sdk/three/core/worldAtmoMaterials.ts::bindAerialWorldMaterial": {
+      "cognitive": 39
+    },
+    "packages/library/sdk/three/core/worldAtmoMaterials.ts::createWorldMaterialStore": {
+      "cognitive": 109
+    },
+    "packages/library/sdk/three/core/worldAtmoMath.ts::resolveWorldAtmoStage": {
+      "cognitive": 31
+    },
+    "packages/library/sdk/three/core/worldFlora.ts::bindChunkFloraMeshes": {
+      "cognitive": 38
+    },
+    "packages/library/sdk/three/core/worldFlora.ts::deduplicateWorldMaterials": {
+      "cognitive": 54
+    },
+    "packages/library/sdk/three/core/worldFlora.ts::getFloraSwayDepthMaterial": {
+      "cognitive": 31
+    },
+    "packages/library/sdk/three/core/worldFlora.ts::initPartTextures": {
+      "cognitive": 32
+    },
+    "packages/library/sdk/three/core/worldFlora.ts::prepareFloraMaterialClone": {
+      "cognitive": 74
+    },
+    "packages/library/sdk/three/core/worldLife.ts::createWorldLifeController": {
+      "cognitive": 51
+    },
+    "packages/library/sdk/three/core/worldLights.ts::createWorldLighting": {
+      "lines": 275,
+      "cognitive": 187
+    },
+    "packages/library/sdk/three/core/worldParticles.ts::createWorldParticlesController": {
+      "lines": 342,
+      "cognitive": 104
+    },
+    "packages/library/sdk/three/core/worldParticles.ts::cullAmbientEmitters": {
+      "cognitive": 93
+    },
+    "packages/library/sdk/three/core/worldPointShadows.ts::createWorldPointShadows": {
+      "cognitive": 74
+    },
+    "packages/library/sdk/three/core/worldQuery.ts::runWorldNavSearchByIds": {
+      "cognitive": 49
+    },
+    "packages/library/sdk/three/core/worldSchedule.ts::createChunkScheduler": {
+      "cognitive": 49
+    },
+    "packages/library/sdk/three/core/worldShore.ts::packShoreGridTexture": {
+      "cognitive": 61
+    },
+    "packages/library/sdk/three/core/worldStream.ts::createWorldStreamer": {
+      "lines": 449,
+      "cognitive": 173
+    },
+    "packages/library/sdk/three/core/worldUnderwater.ts::createAshfoxUnderwaterController": {
+      "cognitive": 103
+    },
+    "packages/library/sdk/three/core/worldWaterMount.ts::createWaterRegistryInternal": {
+      "cognitive": 101
+    },
+    "packages/library/sdk/three/core/worldWaterMount.ts::mountAshfoxWorldWater": {
+      "cognitive": 37
+    },
+    "packages/library/sdk/three/core/worldWaterPom.ts::bindWorldRootPom": {
+      "cognitive": 75
+    },
+    "packages/library/sdk/three/core/worldWeather.ts::WorldWeatherRuntime/syncLayers": {
+      "cognitive": 52
+    },
+    "packages/library/sdk/three/core/worldWeather.ts::WorldWeatherRuntime/update": {
+      "cognitive": 27
+    },
+    "packages/render-core/src/devViewer/state.ts::applyViewerState": {
+      "cognitive": 28
+    },
+    "packages/render-core/src/observation/browser.ts::capture": {
+      "cognitive": 35
+    },
+    "packages/render-core/src/observation/browser.ts::captureModelMedia": {
+      "cognitive": 29
+    },
+    "packages/render-core/src/observation/structSheet.ts::buildSheetPlan": {
+      "cognitive": 28
+    },
+    "packages/render-core/src/observation/structSheet.ts::captureStructureGif": {
+      "cognitive": 27
+    },
+    "packages/render-core/src/sceneOverlay.ts::decorateAshfoxSceneOverlay": {
+      "cognitive": 32
+    },
+    "packages/render-core/src/viewer/assetViewer.ts::AssetViewer/commitContent": {
+      "cognitive": 29
+    }
+  },
+  "cycles": {
+    "runtime": [
+      {
+        "members": [
+          "packages/library/sdk/spec/voxelGi/index.ts",
+          "packages/library/sdk/spec/voxelGi/lpvSolver.ts"
+        ],
+        "edges": [
+          "packages/library/sdk/spec/voxelGi/index.ts -> packages/library/sdk/spec/voxelGi/lpvSolver.ts",
+          "packages/library/sdk/spec/voxelGi/lpvSolver.ts -> packages/library/sdk/spec/voxelGi/index.ts"
+        ]
+      }
+    ],
+    "all": [
+      {
+        "members": [
+          "packages/library/sdk/spec/voxelGi/index.ts",
+          "packages/library/sdk/spec/voxelGi/lpvSolver.ts"
+        ],
+        "edges": [
+          "packages/library/sdk/spec/voxelGi/index.ts -> packages/library/sdk/spec/voxelGi/lpvSolver.ts [runtime]",
+          "packages/library/sdk/spec/voxelGi/lpvSolver.ts -> packages/library/sdk/spec/voxelGi/index.ts [runtime]"
+        ]
+      },
+      {
+        "members": [
+          "packages/library/sdk/spec/water.ts",
+          "packages/library/sdk/spec/waterWire.ts",
+          "packages/library/sdk/spec/worldManifest.ts"
+        ],
+        "edges": [
+          "packages/library/sdk/spec/water.ts -> packages/library/sdk/spec/worldManifest.ts [type]",
+          "packages/library/sdk/spec/waterWire.ts -> packages/library/sdk/spec/water.ts [runtime]",
+          "packages/library/sdk/spec/worldManifest.ts -> packages/library/sdk/spec/waterWire.ts [runtime]"
+        ]
+      },
+      {
+        "members": [
+          "packages/library/sdk/three/core/armor.ts",
+          "packages/library/sdk/three/core/assets.ts",
+          "packages/library/sdk/three/core/atlasPom.ts",
+          "packages/library/sdk/three/core/crowd.ts",
+          "packages/library/sdk/three/core/crowdBounds.ts",
+          "packages/library/sdk/three/core/crowdUpdates.ts",
+          "packages/library/sdk/three/core/depthSurface/index.ts",
+          "packages/library/sdk/three/core/helpers.ts",
+          "packages/library/sdk/three/core/temporalCamera/frameBindings.ts",
+          "packages/library/sdk/three/core/temporalCamera/producers.ts",
+          "packages/library/sdk/three/core/types.ts",
+          "packages/library/sdk/three/core/voxelGi/index.ts",
+          "packages/library/sdk/three/core/worldAtmo.ts",
+          "packages/library/sdk/three/core/worldAtmoMaterials.ts",
+          "packages/library/sdk/three/core/worldAtmoMath.ts",
+          "packages/library/sdk/three/core/worldFlora.ts",
+          "packages/library/sdk/three/core/worldLife.ts",
+          "packages/library/sdk/three/core/worldLifeCast.ts",
+          "packages/library/sdk/three/core/worldLifeNpcs.ts",
+          "packages/library/sdk/three/core/worldLightRank.ts",
+          "packages/library/sdk/three/core/worldLights.ts",
+          "packages/library/sdk/three/core/worldPomTier.ts",
+          "packages/library/sdk/three/core/worldQuery.ts",
+          "packages/library/sdk/three/core/worldShore.ts",
+          "packages/library/sdk/three/core/worldSubQuery.ts",
+          "packages/library/sdk/three/core/worldTypes.ts",
+          "packages/library/sdk/three/core/worldVehicles.ts",
+          "packages/library/sdk/three/core/worldWater.ts",
+          "packages/library/sdk/three/core/worldWaterMount.ts",
+          "packages/library/sdk/three/core/worldWaterPom.ts",
+          "packages/library/sdk/three/core/worldWetExposure.ts"
+        ],
+        "edges": [
+          "packages/library/sdk/three/core/armor.ts -> packages/library/sdk/three/core/types.ts [type]",
+          "packages/library/sdk/three/core/assets.ts -> packages/library/sdk/three/core/helpers.ts [runtime]",
+          "packages/library/sdk/three/core/assets.ts -> packages/library/sdk/three/core/types.ts [type]",
+          "packages/library/sdk/three/core/atlasPom.ts -> packages/library/sdk/three/core/helpers.ts [type]",
+          "packages/library/sdk/three/core/crowd.ts -> packages/library/sdk/three/core/assets.ts [runtime]",
+          "packages/library/sdk/three/core/crowd.ts -> packages/library/sdk/three/core/crowdBounds.ts [runtime]",
+          "packages/library/sdk/three/core/crowd.ts -> packages/library/sdk/three/core/crowdUpdates.ts [runtime]",
+          "packages/library/sdk/three/core/crowd.ts -> packages/library/sdk/three/core/helpers.ts [runtime]",
+          "packages/library/sdk/three/core/crowd.ts -> packages/library/sdk/three/core/types.ts [type]",
+          "packages/library/sdk/three/core/crowd.ts -> packages/library/sdk/three/core/worldWetExposure.ts [runtime]",
+          "packages/library/sdk/three/core/crowdBounds.ts -> packages/library/sdk/three/core/types.ts [type]",
+          "packages/library/sdk/three/core/crowdUpdates.ts -> packages/library/sdk/three/core/types.ts [type]",
+          "packages/library/sdk/three/core/depthSurface/index.ts -> packages/library/sdk/three/core/atlasPom.ts [runtime]",
+          "packages/library/sdk/three/core/helpers.ts -> packages/library/sdk/three/core/armor.ts [runtime]",
+          "packages/library/sdk/three/core/helpers.ts -> packages/library/sdk/three/core/types.ts [type]",
+          "packages/library/sdk/three/core/temporalCamera/frameBindings.ts -> packages/library/sdk/three/core/temporalCamera/producers.ts [runtime]",
+          "packages/library/sdk/three/core/temporalCamera/producers.ts -> packages/library/sdk/three/core/depthSurface/index.ts [runtime]",
+          "packages/library/sdk/three/core/temporalCamera/producers.ts -> packages/library/sdk/three/core/temporalCamera/frameBindings.ts [type]",
+          "packages/library/sdk/three/core/temporalCamera/producers.ts -> packages/library/sdk/three/core/voxelGi/index.ts [runtime]",
+          "packages/library/sdk/three/core/types.ts -> packages/library/sdk/three/core/worldTypes.ts [type]",
+          "packages/library/sdk/three/core/voxelGi/index.ts -> packages/library/sdk/three/core/temporalCamera/frameBindings.ts [type]",
+          "packages/library/sdk/three/core/worldAtmo.ts -> packages/library/sdk/three/core/helpers.ts [runtime]",
+          "packages/library/sdk/three/core/worldAtmo.ts -> packages/library/sdk/three/core/worldAtmoMaterials.ts [runtime]",
+          "packages/library/sdk/three/core/worldAtmo.ts -> packages/library/sdk/three/core/worldAtmoMath.ts [runtime]",
+          "packages/library/sdk/three/core/worldAtmo.ts -> packages/library/sdk/three/core/worldFlora.ts [runtime]",
+          "packages/library/sdk/three/core/worldAtmo.ts -> packages/library/sdk/three/core/worldLights.ts [runtime]",
+          "packages/library/sdk/three/core/worldAtmo.ts -> packages/library/sdk/three/core/worldShore.ts [runtime]",
+          "packages/library/sdk/three/core/worldAtmo.ts -> packages/library/sdk/three/core/worldTypes.ts [type]",
+          "packages/library/sdk/three/core/worldAtmo.ts -> packages/library/sdk/three/core/worldWaterPom.ts [runtime]",
+          "packages/library/sdk/three/core/worldAtmo.ts -> packages/library/sdk/three/core/worldWetExposure.ts [runtime]",
+          "packages/library/sdk/three/core/worldAtmoMaterials.ts -> packages/library/sdk/three/core/atlasPom.ts [runtime]",
+          "packages/library/sdk/three/core/worldAtmoMaterials.ts -> packages/library/sdk/three/core/helpers.ts [runtime]",
+          "packages/library/sdk/three/core/worldAtmoMaterials.ts -> packages/library/sdk/three/core/worldTypes.ts [type]",
+          "packages/library/sdk/three/core/worldAtmoMaterials.ts -> packages/library/sdk/three/core/worldWetExposure.ts [type]",
+          "packages/library/sdk/three/core/worldAtmoMath.ts -> packages/library/sdk/three/core/worldTypes.ts [type]",
+          "packages/library/sdk/three/core/worldFlora.ts -> packages/library/sdk/three/core/assets.ts [runtime]",
+          "packages/library/sdk/three/core/worldFlora.ts -> packages/library/sdk/three/core/atlasPom.ts [runtime]",
+          "packages/library/sdk/three/core/worldFlora.ts -> packages/library/sdk/three/core/helpers.ts [runtime]",
+          "packages/library/sdk/three/core/worldLife.ts -> packages/library/sdk/three/core/worldLifeCast.ts [runtime]",
+          "packages/library/sdk/three/core/worldLife.ts -> packages/library/sdk/three/core/worldLifeNpcs.ts [runtime]",
+          "packages/library/sdk/three/core/worldLife.ts -> packages/library/sdk/three/core/worldVehicles.ts [runtime]",
+          "packages/library/sdk/three/core/worldLifeCast.ts -> packages/library/sdk/three/core/crowd.ts [runtime]",
+          "packages/library/sdk/three/core/worldLifeCast.ts -> packages/library/sdk/three/core/types.ts [type]",
+          "packages/library/sdk/three/core/worldLifeCast.ts -> packages/library/sdk/three/core/worldLife.ts [type]",
+          "packages/library/sdk/three/core/worldLifeCast.ts -> packages/library/sdk/three/core/worldLifeNpcs.ts [type]",
+          "packages/library/sdk/three/core/worldLifeNpcs.ts -> packages/library/sdk/three/core/assets.ts [type]",
+          "packages/library/sdk/three/core/worldLifeNpcs.ts -> packages/library/sdk/three/core/crowd.ts [runtime]",
+          "packages/library/sdk/three/core/worldLifeNpcs.ts -> packages/library/sdk/three/core/types.ts [type]",
+          "packages/library/sdk/three/core/worldLightRank.ts -> packages/library/sdk/three/core/worldTypes.ts [type]",
+          "packages/library/sdk/three/core/worldLights.ts -> packages/library/sdk/three/core/helpers.ts [runtime]",
+          "packages/library/sdk/three/core/worldLights.ts -> packages/library/sdk/three/core/worldLightRank.ts [runtime]",
+          "packages/library/sdk/three/core/worldLights.ts -> packages/library/sdk/three/core/worldTypes.ts [type]",
+          "packages/library/sdk/three/core/worldPomTier.ts -> packages/library/sdk/three/core/atlasPom.ts [runtime]",
+          "packages/library/sdk/three/core/worldQuery.ts -> packages/library/sdk/three/core/helpers.ts [runtime]",
+          "packages/library/sdk/three/core/worldQuery.ts -> packages/library/sdk/three/core/worldTypes.ts [type]",
+          "packages/library/sdk/three/core/worldQuery.ts -> packages/library/sdk/three/core/worldWaterMount.ts [runtime]",
+          "packages/library/sdk/three/core/worldShore.ts -> packages/library/sdk/three/core/worldAtmoMath.ts [runtime]",
+          "packages/library/sdk/three/core/worldSubQuery.ts -> packages/library/sdk/three/core/worldQuery.ts [runtime]",
+          "packages/library/sdk/three/core/worldSubQuery.ts -> packages/library/sdk/three/core/worldTypes.ts [type]",
+          "packages/library/sdk/three/core/worldTypes.ts -> packages/library/sdk/three/core/temporalCamera/frameBindings.ts [type]",
+          "packages/library/sdk/three/core/worldTypes.ts -> packages/library/sdk/three/core/types.ts [type]",
+          "packages/library/sdk/three/core/worldTypes.ts -> packages/library/sdk/three/core/worldAtmo.ts [type]",
+          "packages/library/sdk/three/core/worldTypes.ts -> packages/library/sdk/three/core/worldLife.ts [type]",
+          "packages/library/sdk/three/core/worldTypes.ts -> packages/library/sdk/three/core/worldSubQuery.ts [type]",
+          "packages/library/sdk/three/core/worldVehicles.ts -> packages/library/sdk/three/core/assets.ts [runtime]",
+          "packages/library/sdk/three/core/worldVehicles.ts -> packages/library/sdk/three/core/worldLifeNpcs.ts [type]",
+          "packages/library/sdk/three/core/worldVehicles.ts -> packages/library/sdk/three/core/worldWetExposure.ts [runtime]",
+          "packages/library/sdk/three/core/worldWater.ts -> packages/library/sdk/three/core/depthSurface/index.ts [runtime]",
+          "packages/library/sdk/three/core/worldWater.ts -> packages/library/sdk/three/core/worldAtmo.ts [runtime]",
+          "packages/library/sdk/three/core/worldWater.ts -> packages/library/sdk/three/core/worldTypes.ts [type]",
+          "packages/library/sdk/three/core/worldWaterMount.ts -> packages/library/sdk/three/core/helpers.ts [runtime]",
+          "packages/library/sdk/three/core/worldWaterMount.ts -> packages/library/sdk/three/core/worldTypes.ts [type]",
+          "packages/library/sdk/three/core/worldWaterMount.ts -> packages/library/sdk/three/core/worldWater.ts [runtime]",
+          "packages/library/sdk/three/core/worldWaterPom.ts -> packages/library/sdk/three/core/assets.ts [runtime]",
+          "packages/library/sdk/three/core/worldWaterPom.ts -> packages/library/sdk/three/core/atlasPom.ts [runtime]",
+          "packages/library/sdk/three/core/worldWaterPom.ts -> packages/library/sdk/three/core/helpers.ts [runtime]",
+          "packages/library/sdk/three/core/worldWaterPom.ts -> packages/library/sdk/three/core/worldPomTier.ts [runtime]",
+          "packages/library/sdk/three/core/worldWetExposure.ts -> packages/library/sdk/three/core/types.ts [type]",
+          "packages/library/sdk/three/core/worldWetExposure.ts -> packages/library/sdk/three/core/worldTypes.ts [type]"
+        ]
+      }
+    ]
+  }
+}

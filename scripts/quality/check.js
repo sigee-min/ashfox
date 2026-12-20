@@ -15,8 +15,10 @@ const runPatternsVisitor = (ctx) => {
   const sourcePolicies = manifest.quality.forbiddenSourcePatterns;
   assertSourcePatternRegistryMatches(sourcePolicies);
   const files = [
-    ...ctx.sourceFiles(),
-    ...ctx.codeFiles('packages/library/sdk/spec').map(({ abs }) => abs),
+    ...new Set([
+      ...ctx.sourceFiles(),
+      ...ctx.codeFiles('packages/library/sdk/spec').map(({ abs }) => abs),
+    ]),
   ];
   const findings = [];
   for (const filePath of files) {

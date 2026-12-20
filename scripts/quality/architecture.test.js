@@ -5,8 +5,15 @@ const {
   dependencyCycles,
   dependencyDirectionViolations,
   dependencyGraph,
+  normalizeCycleComponents,
   topLevelLetViolations,
+  typedDependencyGraph,
 } = require('./architecture');
+const {
+  baselineRegressionViolations,
+  compareCyclesToBaseline,
+  validateBaseline,
+} = require('./ratchet');
 
 const repoRoot = path.resolve(__dirname, '..', '..');
 const engineIndex = path.join(repoRoot, 'packages/engine-core/src/index.ts');
@@ -89,6 +96,76 @@ assert.deepEqual(
   ),
   [{ file: 'packages/engine-core/src/compiler/fixture.ts', line: 1, name: 'cache' }],
   'top-level let gate rejects compiler/export module globals while allowing local let',
+);
+
+// Distinguish runtime vs type-only edges, resolve barrels/reexports, and block cycle growth.
+const sdkA = path.join(repoRoot, 'packages/library/sdk/spec/__fixture/a.ts');
+const sdkBarrel = path.join(repoRoot, 'packages/library/sdk/spec/__fixture/index.ts');
+const sdkB = path.join(repoRoot, 'packages/library/sdk/spec/__fixture/b.ts');
+const typeOnlyGraph = typedDependencyGraph(
+  [sdkA, sdkB],
+  new Map([
+    [sdkA, "import { type B } from './b';\nexport type A = { b?: B };\n"],
+    [sdkB, "export { type A } from './a';\nexport type B = number;\n"],
+  ]),
+);
+assert.equal(
+  normalizeCycleComponents(typeOnlyGraph.runtime, typeOnlyGraph.edgeKinds, 'runtime').length,
+  0,
+);
+assert.equal(normalizeCycleComponents(typeOnlyGraph.all, typeOnlyGraph.edgeKinds, 'all').length, 1);
+
+const barrelGraph = typedDependencyGraph(
+  [sdkA, sdkBarrel, sdkB],
+  new Map([
+    [sdkA, "import { b } from '.';\nexport const a = () => b;\n"],
+    [sdkBarrel, "export * from './b';\n"],
+    [sdkB, "import { a } from './a';\nexport const b = () => a;\n"],
+  ]),
+);
+const barrelCycles = {
+  runtime: normalizeCycleComponents(barrelGraph.runtime, barrelGraph.edgeKinds, 'runtime'),
+  all: normalizeCycleComponents(barrelGraph.all, barrelGraph.edgeKinds, 'all'),
+};
+assert.equal(barrelCycles.runtime.length, 1);
+assert.equal(barrelCycles.all.length, 1);
+const cycleBaseline = validateBaseline(
+  { version: 1, functionMetrics: {}, cycles: barrelCycles },
+  { lines: 200, cognitive: 25, nesting: 5 },
+);
+assert.deepEqual(compareCyclesToBaseline({ cycles: barrelCycles, baseline: cycleBaseline }), []);
+const staleCycles = compareCyclesToBaseline({
+  cycles: { runtime: [], all: [] },
+  baseline: cycleBaseline,
+});
+assert.ok(staleCycles.length > 0 && staleCycles.every((m) => m.startsWith('stale baseline ')));
+const promotedBase = validateBaseline(
+  {
+    version: 1,
+    functionMetrics: {},
+    cycles: {
+      runtime: [],
+      all: normalizeCycleComponents(typeOnlyGraph.all, typeOnlyGraph.edgeKinds, 'all'),
+    },
+  },
+  { lines: 200, cognitive: 25, nesting: 5 },
+);
+assert.ok(
+  baselineRegressionViolations(promotedBase, {
+    version: 1,
+    functionMetrics: {},
+    cycles: {
+      runtime: [],
+      all: [
+        {
+          members: promotedBase.cycles.all[0].members,
+          edges: promotedBase.cycles.all[0].edges.map((e, i) =>
+            i === 0 ? e.replace(' [type]', ' [runtime]') : e,
+          ),
+        },
+      ],
+    },
+  }).some((m) => m.includes('promoted type -> runtime')),
 );
 
 console.log('ashfox architecture fixture tests ok');
