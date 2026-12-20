@@ -52,10 +52,212 @@ import { findEntityWetExposureOwner } from './worldWetExposure';
 import { collectRootMeshes } from './helpers';
 import { createCloudVolumeUniforms, syncCloudVolumeUniforms } from './cloudVolume';
 import { createLampHazeUniforms, syncLampHazeUniforms } from './lampHaze';
+import { parseGlslSections } from './glslSections';
 
 const SKY_LUT_WIDTH = 128;
 const SKY_LUT_HEIGHT = 64;
 const SKY_LUT_VERT = 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }';
+
+const LUT_UNIFORMS = [
+  'uniform vec3 uSunDir;',
+  'uniform vec3 uSunColor;',
+  'uniform vec3 uZenith;',
+  'uniform vec3 uHorizon;',
+  'uniform float uMieHalo;',
+  'uniform float uAlpenglow;',
+].join('\n');
+
+const LUT_MAIN = `void main() {
+  vec2 lutUv = gl_FragCoord.xy / vec2(${SKY_LUT_WIDTH}.0, ${SKY_LUT_HEIGHT}.0);
+  float phi = (lutUv.x - 0.5) * 6.283185307179586;
+  float theta = (lutUv.y - 0.5) * 3.141592653589793;
+  float cosT = cos(theta);
+  vec3 lutDir = normalize(vec3(cosT * cos(phi), sin(theta), cosT * sin(phi)));
+  vec3 baked = ashfoxEvalPhysicalSky(lutDir, uSunDir, uSunColor, uZenith, uHorizon, uMieHalo, uAlpenglow);
+  gl_FragColor = vec4(baked, 1.0);
+}`;
+
+function buildSkyLutFragmentShader(worldSkyFrag: string): string {
+  const physical = parseGlslSections(worldSkyFrag).physical;
+  if (!physical) throw new Error('worldSkyFrag is missing // @section physical');
+  return `${LUT_UNIFORMS}\n${physical}\n${LUT_MAIN}\n`;
+}
+
+interface SkyBakeLease<T> {
+  readonly value: T;
+  release(): void;
+}
+
+type SkyUniformMap = THREE.ShaderMaterial['uniforms'];
+
+const createSkyLutMaterial = (uniforms: SkyUniformMap): THREE.ShaderMaterial =>
+  new THREE.ShaderMaterial({
+    name: 'world_sky_lut_bake',
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+    uniforms,
+    vertexShader: SKY_LUT_VERT,
+    fragmentShader: buildSkyLutFragmentShader(threeAdapter().shaders.worldSkyFrag),
+  });
+
+const createSkyMaterial = (uniforms: SkyUniformMap): THREE.ShaderMaterial =>
+  new THREE.ShaderMaterial({
+    name: 'world_sky',
+    side: THREE.BackSide,
+    depthTest: true,
+    depthWrite: false,
+    depthFunc: THREE.LessEqualDepth,
+    fog: false,
+    uniforms,
+    vertexShader: threeAdapter().shaders.worldSkyVert,
+    fragmentShader: threeAdapter().shaders.worldSkyFrag,
+  });
+
+interface RendererSkyBakePool {
+  refs: number;
+  generation: number;
+  disposed: boolean;
+  lutMat: THREE.ShaderMaterial | null;
+  skyMat: THREE.ShaderMaterial | null;
+  envBaker: ThreeSkyEnvironmentBaker | null;
+  readonly canvas: HTMLCanvasElement | undefined;
+  readonly onContextLost: () => void;
+}
+
+/** Strictly live-runtime-owned pools, deleted immediately on last runtime.dispose(). */
+const LIVE_SKY_BAKE_POOLS = new WeakMap<THREE.WebGLRenderer, RendererSkyBakePool>();
+
+function disposeSkyBakePoolIdle(pool: RendererSkyBakePool): void {
+  pool.lutMat?.dispose();
+  pool.lutMat = null;
+  pool.skyMat?.dispose();
+  pool.skyMat = null;
+  pool.envBaker?.dispose();
+  pool.envBaker = null;
+}
+
+/** Registers a live runtime as an owner of renderer-scoped sky program slots. */
+export function registerSkyBakeOwner(renderer?: THREE.WebGLRenderer): () => void {
+  if (!renderer) return () => {};
+  let pool = LIVE_SKY_BAKE_POOLS.get(renderer);
+  if (!pool) {
+    const next: RendererSkyBakePool = {
+      refs: 0,
+      generation: 0,
+      disposed: false,
+      lutMat: null,
+      skyMat: null,
+      envBaker: null,
+      canvas: renderer.domElement,
+      onContextLost: () => {
+        next.generation += 1;
+        disposeSkyBakePoolIdle(next);
+      },
+    };
+    next.canvas?.addEventListener('webglcontextlost', next.onContextLost);
+    pool = next;
+    LIVE_SKY_BAKE_POOLS.set(renderer, pool);
+  }
+  const owned = pool;
+  owned.refs += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    owned.refs -= 1;
+    if (owned.refs > 0) return;
+    owned.disposed = true;
+    owned.canvas?.removeEventListener('webglcontextlost', owned.onContextLost);
+    disposeSkyBakePoolIdle(owned);
+    if (LIVE_SKY_BAKE_POOLS.get(renderer) === owned) LIVE_SKY_BAKE_POOLS.delete(renderer);
+  };
+}
+
+const getSkyBakeGeneration = (renderer?: THREE.WebGLRenderer): number =>
+  renderer ? (LIVE_SKY_BAKE_POOLS.get(renderer)?.generation ?? 0) : 0;
+
+function retainSkyMaterial(
+  renderer: THREE.WebGLRenderer | undefined,
+  slot: 'lutMat' | 'skyMat',
+  uniforms: SkyUniformMap,
+  create: (u: SkyUniformMap) => THREE.ShaderMaterial,
+): SkyBakeLease<THREE.ShaderMaterial> {
+  const pool = renderer ? LIVE_SKY_BAKE_POOLS.get(renderer) : undefined;
+  const gen = pool?.generation ?? 0;
+  const mat = create(uniforms);
+  let released = false;
+  return {
+    value: mat,
+    release(): void {
+      if (released) return;
+      released = true;
+      // Keep the first rendered material per live runtime+renderer strictly as a program anchor;
+      // each mount creates a fresh ShaderMaterial with private uniforms and hits the program cache.
+      if (pool && !pool.disposed && pool.generation === gen && !pool[slot]) {
+        pool[slot] = mat;
+      } else {
+        mat.dispose();
+      }
+    },
+  };
+}
+
+const acquireSkyLutMaterial = (
+  renderer: THREE.WebGLRenderer,
+  uniforms: SkyUniformMap,
+): SkyBakeLease<THREE.ShaderMaterial> =>
+  retainSkyMaterial(renderer, 'lutMat', uniforms, createSkyLutMaterial);
+
+const acquireSkyMaterial = (
+  renderer: THREE.WebGLRenderer | undefined,
+  uniforms: SkyUniformMap,
+): SkyBakeLease<THREE.ShaderMaterial> =>
+  retainSkyMaterial(renderer, 'skyMat', uniforms, createSkyMaterial);
+
+function acquireSkyEnvBaker(renderer: THREE.WebGLRenderer): SkyBakeLease<ThreeSkyEnvironmentBaker> {
+  const pool = LIVE_SKY_BAKE_POOLS.get(renderer);
+  const gen = pool?.generation ?? 0;
+  let baker: ThreeSkyEnvironmentBaker;
+  if (pool && !pool.disposed && pool.envBaker) {
+    baker = pool.envBaker;
+    pool.envBaker = null;
+  } else {
+    baker = threeAdapter().materialHooks.createSkyEnvironmentBaker(renderer);
+  }
+  let released = false;
+  return {
+    value: baker,
+    release(): void {
+      if (released) return;
+      released = true;
+      if (pool && !pool.disposed && pool.generation === gen && !pool.envBaker) {
+        pool.envBaker = baker;
+      } else {
+        baker.dispose();
+      }
+    },
+  };
+}
+
+function releaseEnvBakerIfStale(
+  lease: SkyBakeLease<ThreeSkyEnvironmentBaker> | null,
+  prevGen: number,
+  nextGen: number,
+): SkyBakeLease<ThreeSkyEnvironmentBaker> | null {
+  if (lease && prevGen !== nextGen) {
+    lease.release();
+    return null;
+  }
+  return lease;
+}
+
+const canReuseEnvBake = (
+  force: boolean,
+  sameGen: boolean,
+  sameKey: boolean,
+  rt: THREE.WebGLRenderTarget | null,
+): boolean => !force && sameGen && sameKey && Boolean(rt);
 
 interface SkyLutUniformSource {
   readonly uSunDir: { value: THREE.Vector3 };
@@ -82,8 +284,9 @@ function createWorldSkyLut(skyU: SkyLutUniformSource) {
   let lutScene: THREE.Scene | null = null;
   let lutCam: THREE.OrthographicCamera | null = null;
   let geo: THREE.PlaneGeometry | null = null;
-  let mat: THREE.ShaderMaterial | null = null;
+  let matLease: SkyBakeLease<THREE.ShaderMaterial> | null = null;
   let boundRenderer: THREE.WebGLRenderer | null = null;
+  let boundGen = 0;
   let lastKey: string | null = null;
   let contextDirty = false;
   const onContextRestored = (): void => {
@@ -93,14 +296,25 @@ function createWorldSkyLut(skyU: SkyLutUniformSource) {
   const detachRenderer = (): void => {
     boundRenderer?.domElement?.removeEventListener('webglcontextrestored', onContextRestored);
     boundRenderer = null;
+    matLease?.release();
+    matLease = null;
+    target?.dispose();
+    target = null;
+    lutScene = null;
+    lutCam = null;
+    geo?.dispose();
+    geo = null;
+    lastKey = null;
   };
   const ensureResources = (renderer: THREE.WebGLRenderer): void => {
-    if (boundRenderer !== renderer) {
+    const gen = getSkyBakeGeneration(renderer);
+    if (boundRenderer !== renderer || boundGen !== gen) {
       detachRenderer();
       boundRenderer = renderer;
+      boundGen = gen;
       renderer.domElement?.addEventListener('webglcontextrestored', onContextRestored);
     }
-    if (target && lutScene && lutCam && mat && geo) return;
+    if (target && lutScene && lutCam && matLease && geo) return;
     target = new THREE.WebGLRenderTarget(SKY_LUT_WIDTH, SKY_LUT_HEIGHT, {
       type: THREE.HalfFloatType,
       format: THREE.RGBAFormat,
@@ -115,26 +329,15 @@ function createWorldSkyLut(skyU: SkyLutUniformSource) {
     });
     target.texture.name = 'ashfoxWorldSkyLut';
     geo = new THREE.PlaneGeometry(2, 2);
-    mat = new THREE.ShaderMaterial({
-      name: 'world_sky_lut_bake',
-      defines: { ASHFOX_SKY_LUT_BAKE: 1 },
-      depthTest: false,
-      depthWrite: false,
-      toneMapped: false,
-      uniforms: {
-        uSunDir: skyU.uSunDir,
-        uSunColor: skyU.uSunColor,
-        uZenith: skyU.uZenith,
-        uHorizon: skyU.uHorizon,
-        uMieHalo: skyU.uMieHalo,
-        uAlpenglow: skyU.uAlpenglow,
-        uSkyLut: { value: null },
-        uHasSkyLut: { value: 0 },
-      },
-      vertexShader: SKY_LUT_VERT,
-      fragmentShader: threeAdapter().shaders.worldSkyFrag,
+    matLease = acquireSkyLutMaterial(renderer, {
+      uSunDir: skyU.uSunDir,
+      uSunColor: skyU.uSunColor,
+      uZenith: skyU.uZenith,
+      uHorizon: skyU.uHorizon,
+      uMieHalo: skyU.uMieHalo,
+      uAlpenglow: skyU.uAlpenglow,
     });
-    const quad = new THREE.Mesh(geo, mat);
+    const quad = new THREE.Mesh(geo, matLease.value);
     quad.frustumCulled = false;
     lutScene = new THREE.Scene();
     lutScene.add(quad);
@@ -142,7 +345,15 @@ function createWorldSkyLut(skyU: SkyLutUniformSource) {
   };
   const bake = (renderer: THREE.WebGLRenderer, force = false): void => {
     const key = skyLutOpticalKey(skyU);
-    if (!force && !contextDirty && lastKey === key && target) {
+    const gen = getSkyBakeGeneration(renderer);
+    if (
+      !force &&
+      !contextDirty &&
+      boundRenderer === renderer &&
+      boundGen === gen &&
+      lastKey === key &&
+      target
+    ) {
       skyU.uSkyLut.value = target.texture;
       skyU.uHasSkyLut.value = 1;
       return;
@@ -163,7 +374,9 @@ function createWorldSkyLut(skyU: SkyLutUniformSource) {
       return target?.texture ?? null;
     },
     get needsRestore(): boolean {
-      return contextDirty;
+      return (
+        contextDirty || (boundRenderer !== null && getSkyBakeGeneration(boundRenderer) !== boundGen)
+      );
     },
     ensureBaked: (renderer: THREE.WebGLRenderer, force = false): void => bake(renderer, force),
     invalidate: (): void => {
@@ -173,15 +386,6 @@ function createWorldSkyLut(skyU: SkyLutUniformSource) {
       detachRenderer();
       skyU.uSkyLut.value = null;
       skyU.uHasSkyLut.value = 0;
-      target?.dispose();
-      target = null;
-      mat?.dispose();
-      mat = null;
-      geo?.dispose();
-      geo = null;
-      lutScene = null;
-      lutCam = null;
-      lastKey = null;
       contextDirty = false;
     },
   };
@@ -674,17 +878,9 @@ export function createAshfoxWorldAtmosphere(
     uHasSkyLut: uVal(0),
   };
   const skyLut = createWorldSkyLut(skyU);
-  const skyMat = new THREE.ShaderMaterial({
-    name: 'world_sky',
-    side: THREE.BackSide,
-    depthTest: true,
-    depthWrite: false,
-    depthFunc: THREE.LessEqualDepth,
-    fog: false,
-    uniforms: skyU,
-    vertexShader: threeAdapter().shaders.worldSkyVert,
-    fragmentShader: threeAdapter().shaders.worldSkyFrag,
-  });
+  // Fresh private ShaderMaterial per mount; first disposed mount anchors the live runtime's programs.
+  const skyMatLease = acquireSkyMaterial(renderer, skyU);
+  const skyMat = skyMatLease.value;
   const sky = new THREE.Mesh(new THREE.SphereGeometry(tuning.skyRadius, 32, 16), skyMat);
   sky.name = 'ashfoxWorldSky';
   sky.frustumCulled = false;
@@ -765,7 +961,8 @@ export function createAshfoxWorldAtmosphere(
   let enabled = false;
   let fog: THREE.FogExp2 | null = null;
   let envRT: THREE.WebGLRenderTarget | null = null;
-  let envBaker: ThreeSkyEnvironmentBaker | null = null;
+  let envBakerLease: SkyBakeLease<ThreeSkyEnvironmentBaker> | null = null;
+  let envBakerGen = 0;
   let lastBakedKey: string | null = null;
   let pendingBake = false;
   let savedState: {
@@ -817,8 +1014,8 @@ export function createAshfoxWorldAtmosphere(
     envRT?.dispose();
     envRT = null;
     if (disposeBaker) {
-      envBaker?.dispose();
-      envBaker = null;
+      envBakerLease?.release();
+      envBakerLease = null;
     }
     lastBakedKey = null;
     pendingBake = pending;
@@ -826,12 +1023,14 @@ export function createAshfoxWorldAtmosphere(
 
   const bakeEnvironment = (force = false): void => {
     if (!renderer) return;
+    const gen = getSkyBakeGeneration(renderer);
     // Capture the effective shader inputs and look bounce tints, not the stage label or weather fog.
     const key = envBakeKey(skyMat.uniforms, skyBounceColor, groundBounceColor);
-    if (!force && lastBakedKey === key && envRT) {
+    if (canReuseEnvBake(force, envBakerGen === gen, lastBakedKey === key, envRT)) {
       pendingBake = false;
       return;
     }
+    envBakerLease = releaseEnvBakerIfStale(envBakerLease, envBakerGen, gen);
     envRT?.dispose();
     envRT = null;
     const envScene = new THREE.Scene();
@@ -847,8 +1046,9 @@ export function createAshfoxWorldAtmosphere(
       skyU.uZenith.value.lerp(skyBounceColor, 0.35);
       skyU.uGround.value.lerp(groundBounceColor, 0.45);
       skyU.uHasSkyLut.value = 0;
-      envBaker ??= threeAdapter().materialHooks.createSkyEnvironmentBaker(renderer);
-      envRT = envBaker.bake(envScene);
+      envBakerLease ??= acquireSkyEnvBaker(renderer);
+      envBakerGen = gen;
+      envRT = envBakerLease.value.bake(envScene);
       lastBakedKey = key;
       pendingBake = false;
     } finally {
@@ -1199,7 +1399,11 @@ export function createAshfoxWorldAtmosphere(
     },
     update(camera, delta = 0) {
       if (!attached || !enabled) return;
-      if (renderer && skyLut.needsRestore) skyLut.ensureBaked(renderer, true);
+      if (renderer && skyLut.needsRestore) {
+        skyLut.ensureBaked(renderer, true);
+        bakeEnvironment(true);
+        scene.environment = envRT?.texture ?? scene.environment;
+      }
       syncExposure();
       skyU.uTime.advance(delta);
       if (ownsWetness && delta > 0) wetness.update(delta);
@@ -1281,7 +1485,7 @@ export function createAshfoxWorldAtmosphere(
       shore.dispose();
       group.removeFromParent();
       sky.geometry.dispose();
-      skyMat.dispose();
+      skyMatLease.release();
     },
   };
   return api;
