@@ -10,6 +10,7 @@ export {
   type WorldChunkDraft,
   buildWorldChunkArtifact,
   buildWorldGltfBundle,
+  visitWorldChunkArtifacts,
   type WorldGltfBundle,
 } from '../export/targets/gltf/world/worldGltf';
 export { buildDeclaredCanopyGlb } from '../export/targets/gltf/world/worldCanopy';
