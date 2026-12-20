@@ -94,8 +94,8 @@ void main() {
     float t = mix(t0, t1, jitter);
     float stepTrans = exp(-safeExt * dt);
     float stepWeight = safePhase * (1.0 - stepTrans);
-    // Keep camera lens clear while preserving shafts across foreground/midground gaps.
-    float nearDistFade = smoothstep(0.5, 4.0, t);
+    // Attenuate near-camera in-scatter so shaded foreground walls stay crisp while air gaps glare.
+    float nearDistFade = smoothstep(18.0, 64.0, t);
     float sunVis = 1.0;
     if (uAshfoxSunVisReady >= 0.5 && cascadeCount > 0) {
       int idx = cascadeCount - 1;
@@ -144,8 +144,8 @@ void main() {
     viewTrans *= stepTrans;
   }
 
-  // Depth-bounded march prevents leakage through opaque foreground; scale softly on close silhouettes.
-  float occlDistFade = smoothstep(2.0, 14.0, linearDepthM);
+  // Preserve foreground/midground silhouette shade contrast while open sky and air gaps hold full shafts.
+  float occlDistFade = mix(0.08, 1.0, smoothstep(24.0, 88.0, linearDepthM));
   vec3 radiance = uAshfoxSunVisSunColor * (scatterAcc * 3.4 * occlDistFade) * daylightGate;
   gl_FragColor = vec4(radiance, linearDepthM);
 }

@@ -326,6 +326,35 @@ const run = async (): Promise<void> => {
           flat.atmo.dispose();
           rigged.atmo.dispose();
         }
+        // 2e. Canonical sampler budget: heaviest showcase PBR+CSM+point+PCSS+cloud material stays <= 16 (with headroom for GI).
+        {
+          const t = new THREE.DataTexture(new Uint8Array(16).fill(200), 2, 2); t.needsUpdate = true;
+          const pmrem = new THREE.PMREMGenerator(renderer), env = pmrem.fromScene(new THREE.Scene()).texture;
+          const geo = new THREE.BoxGeometry();
+          geo.setAttribute('_sky_edge', new THREE.BufferAttribute(new Uint8Array(geo.attributes.position.count * 4).fill(255), 4, true));
+          geo.setAttribute('_light_st', new THREE.BufferAttribute(new Uint8Array(geo.attributes.position.count * 4).fill(128), 4, true));
+          const samplerTypes = [gl.SAMPLER_2D, gl.SAMPLER_2D_SHADOW, gl.SAMPLER_2D_ARRAY, gl.SAMPLER_2D_ARRAY_SHADOW, gl.SAMPLER_3D, gl.SAMPLER_CUBE, gl.SAMPLER_CUBE_SHADOW];
+          for (const [tier, maxWithoutGi] of [['high', 14], ['ultra', 15]] as const) {
+            const s = new THREE.Scene(), r = new THREE.Group(), c = new THREE.PerspectiveCamera(56, 1, 0.25, 400);
+            c.position.set(6, 6, 6); c.lookAt(0, 0, 0); s.environment = env;
+            const mat = new THREE.MeshStandardMaterial({ name: 'showcase_heavy_atlas_opaque', map: t, normalMap: t, roughnessMap: t, metalnessMap: t, aoMap: t, emissiveMap: t });
+            const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; r.add(m); s.add(r);
+            for (let i = 0; i < 2; i++) { const pl = new THREE.PointLight(0xffaa55, 4, 20); pl.castShadow = true; pl.position.set(i * 2 - 1, 3, 2); s.add(pl); }
+            const a = createAshfoxWorldAtmosphere(s, renderer, { quality: tier });
+            a.attach(r, c); a.setEnabled(true); a.update(c, 0.1);
+            renderer.shadowMap.enabled = true; renderer.render(s, c);
+            const prog = (renderer.properties.get(mat) as any)?.currentProgram?.program as WebGLProgram | undefined;
+            ok(prog && gl.getProgramParameter(prog, gl.LINK_STATUS), tier + ' heavy atlas program linked');
+            let count = 0; const names: string[] = [];
+            for (let i = 0, n = gl.getProgramParameter(prog!, gl.ACTIVE_UNIFORMS); i < n; i++) {
+              const info = gl.getActiveUniform(prog!, i);
+              if (info && samplerTypes.includes(info.type)) { count += info.size; names.push(info.name); }
+            }
+            ok(count <= maxWithoutGi, tier + ' samplers ' + count + ' > ' + maxWithoutGi + ': ' + names.join(','));
+            a.dispose(); mat.dispose();
+          }
+          env.dispose(); pmrem.dispose(); geo.dispose(); t.dispose();
+        }
         return { ok: true, glErr: gl.getError() };
       } finally {
         URL.revokeObjectURL(chunkUrl);
