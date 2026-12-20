@@ -13,6 +13,8 @@ import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry
 import { readRecordModule, type RecordEntry } from '../../src/project/stdlib/records';
 import { DEFAULT_ASHFOX_SETTINGS } from '../../src/settings';
 import { surfaceSampler } from '../../src/textures/surface/surfaceField';
+import { bakePbrSurfaceTile } from '../../src/textures/surface/pbrPack';
+import { srgbFromHex, toLinear } from '../../src/textures/colorSpace';
 import { writeSobelNormal } from '../../src/textures/procedural/noise';
 import { testLayer } from '../support/atlas';
 import {
@@ -859,4 +861,95 @@ for (const rows of [8, 12, 5]) {
   assert.ok(csRt.includes('DisposeVoxelGi();\n            DisposeAmbience();'));
   assert.ok(gdGi.includes('decode_payload_checked(') && csGi.includes('DecodePayload('));
   assert.ok(gdRt.includes('uAshfoxGiPacked') && csRt.includes('_AshfoxGiPacked'));
+}
+
+// #3245: default natural albedo & vivid custom recipe survival at 256/512 px with non-color invariance.
+{
+  const leafMod = readRecordModule(
+    'packages/library/std/world/leaf/canopy.ashfox',
+    fs.readFileSync('packages/library/std/world/leaf/canopy.ashfox', 'utf8'),
+  );
+  const sakura = leafMod.typedDesigns.get('crown_sakura')!;
+  assert.equal(sakura.schema, 'leaf_cluster');
+  const chromaSat = (rgba: Uint8Array, maskAlpha = false) => {
+    let [n, satSum, ySum, ySq, clipHi] = [0, 0, 0, 0, 0];
+    for (let i = 0; i < rgba.length; i += 4) {
+      if (maskAlpha && rgba[i + 3] === 0) continue;
+      const [sr, sg, sb] = [rgba[i]!, rgba[i + 1]!, rgba[i + 2]!];
+      const [r, g, b] = [sr / 255, sg / 255, sb / 255].map((v) =>
+        v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4),
+      ) as [number, number, number];
+      const [hi, lo] = [Math.max(r, g, b), Math.min(r, g, b)];
+      const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      satSum += hi > 1e-5 ? (hi - lo) / hi : 0;
+      ySum += y;
+      ySq += y * y;
+      if (sr >= 250 || sg >= 250 || sb >= 250) clipHi += 1;
+      n += 1;
+    }
+    const yMean = ySum / n;
+    return {
+      satMean: satSum / n,
+      yMean,
+      yStd: Math.sqrt(Math.max(0, ySq / n - yMean * yMean)),
+      clipHi,
+    };
+  };
+  const sameArr = (a: Float32Array, b: Float32Array, label: string) => {
+    assert.equal(a.length, b.length, label);
+    for (let i = 0; i < a.length; i += 1) assert.equal(a[i], b[i], `${label}@${i}`);
+  };
+  for (const id of [
+    'arch_brick_urban_texture',
+    'arch_oak_planks_texture',
+    'arch_stone_brick_texture',
+    'arch_cobblestone_texture',
+  ] as const) {
+    const baseRec = structRecipes.get(id)!;
+    const vividRec = {
+      ...baseRec,
+      ramp:
+        id === 'arch_brick_urban_texture'
+          ? ['#6e1018', '#b01e2a', '#e03a44', '#ff6c72']
+          : ['#10308a', '#2458cc', '#3b7cf0', '#6ca4ff'],
+    };
+    for (const px of [256, 512] as const) {
+      const def = bakePbrSurfaceTile(baseRec, px);
+      const viv = bakePbrSurfaceTile(vividRec, px);
+      const ds = chromaSat(def.rgba);
+      assert.ok(
+        ds.clipHi === 0 && ds.yStd > 0.02,
+        `${id}@${px} default clip=${ds.clipHi} std=${ds.yStd}`,
+      );
+      assert.ok(chromaSat(viv.rgba).satMean > 0.65, `${id}@${px} vivid palette lost chroma`);
+      sameArr(viv.height, def.height, `${id}@${px} height`);
+      sameArr(viv.roughness, def.roughness, `${id}@${px} roughness`);
+      assert.equal(viv.metallic, def.metallic, `${id}@${px} metallic unchanged`);
+    }
+  }
+  const grassRec = worldRecipes.get('grass_top_texture')!;
+  const gs = chromaSat(bakePbrSurfaceTile(grassRec, 256).rgba);
+  assert.ok(gs.clipHi === 0 && gs.satMean < 0.7 && gs.yStd > 0.04, `grass=${JSON.stringify(gs)}`);
+  const vividSakura = {
+    ...sakura.value,
+    ramp: ['#b8006a', '#e81a8c', '#ff54b8', '#ff96d4'],
+    accent_ramp: ['#ff2299', '#ff66c4', '#b8006a'],
+  };
+  for (const px of [128, 256] as const) {
+    const defL = bakePbrSurfaceTile(sakura.value, px);
+    const vivL = bakePbrSurfaceTile(vividSakura, px);
+    const ds = chromaSat(defL.rgba, true);
+    const vs = chromaSat(vivL.rgba, true);
+    const targetL = toLinear(srgbFromHex('#e3beca'));
+    assert.ok(
+      ds.clipHi === 0 && ds.satMean < 0.45 && targetL[0] > targetL[1],
+      `sakura@${px} ${JSON.stringify(ds)}`,
+    );
+    assert.ok(vs.satMean > ds.satMean + 0.35, `sakura@${px} vivid accent lost chroma`);
+    sameArr(vivL.height, defL.height, `sakura@${px} height`);
+    sameArr(vivL.roughness, defL.roughness, `sakura@${px} roughness`);
+    sameArr(vivL.normals!, defL.normals!, `sakura@${px} normals`);
+    for (let i = 3; i < defL.rgba.length; i += 4)
+      assert.equal(vivL.rgba[i], defL.rgba[i], `sakura@${px} alpha unchanged`);
+  }
 }

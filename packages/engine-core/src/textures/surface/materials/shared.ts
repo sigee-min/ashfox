@@ -57,13 +57,6 @@ export const shiftRgbWarmth = (c: LinearTriple, warm: number, value: number): Li
 
 export const rgbLuma = (c: LinearTriple): number => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 
-/** Pulls linear RGB toward its luminance for realistic low-saturation mineral/timber albedo. */
-export const desaturateRgb = (c: LinearTriple, amount: number): LinearTriple => {
-  const t = clamp01(amount);
-  const y = rgbLuma(c);
-  return clampRgb(lerp(c[0], y, t), lerp(c[1], y, t), lerp(c[2], y, t));
-};
-
 /** Detects warm terracotta / fired clay ramps purely from linear chromaticity. */
 export const isWarmClayRamp = (colors: readonly LinearTriple[]): boolean => {
   const mid = colors[Math.floor(colors.length / 2)]!;

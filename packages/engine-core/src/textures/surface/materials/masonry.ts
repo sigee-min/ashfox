@@ -4,7 +4,6 @@ import type { LinearTriple } from '../../procedural/contract';
 import { fract, mixRgb, periodicFbm2, periodicVoronoi2 } from '../../procedural/noise';
 import {
   calibrateDiffuse,
-  desaturateRgb,
   isWarmClayRamp,
   microGrit,
   microWear,
@@ -39,8 +38,8 @@ const mortarColorFor = (colors: readonly LinearTriple[], isCobble: boolean): Lin
     return [dark[0] * 0.38 + 0.014, dark[1] * 0.37 + 0.014, dark[2] * 0.36 + 0.015];
   }
   if (isWarmClayRamp(colors)) {
-    // Pale warm-gray lime cement mortar framing low-saturation terracotta bricks (ref2).
-    const luma = Math.max(0.3, Math.min(0.46, rgbLuma(mid) * 1.75));
+    // Muted warm-gray lime mortar framing terracotta bricks without chalky blow-out (ref2).
+    const luma = Math.max(0.14, Math.min(0.3, rgbLuma(mid) * 1.15));
     return [luma * 1.01, luma * 0.99, luma * 0.95];
   }
   // Balanced deep cool mortar for stone/slate/ashlar masonry.
@@ -157,15 +156,16 @@ const sampleCobbleTile = (
   );
   const height = clamp01(lerp(mortarH, stoneH, stoneMask));
 
-  // Low-saturation neutral slate-grey crowns with crisp value separation & dark charcoal grout (ref1).
+  // Preserve authored ramp chroma/value; vary individual cobbles organically over dark mortar (ref1).
   const baseTone = sampleRamp(
     colors,
-    clamp01(0.52 + crown * 0.44 + finePits * 0.14 + wear * 0.08 - crack * 0.34),
+    clamp01(0.48 + crown * 0.44 + finePits * 0.14 + wear * 0.08 - crack * 0.34),
     quantizeSteps,
   );
-  const stoneRgb = desaturateRgb(
-    shiftRgbWarmth(baseTone, cellWarm * 0.45, 1.12 + cellVar * 0.32 + (crown - 0.52) * 0.28),
-    0.42,
+  const stoneRgb = shiftRgbWarmth(
+    baseTone,
+    cellWarm * 0.32,
+    1.0 + cellVar * 0.26 + (crown - 0.52) * 0.22,
   );
   const pittedRgb = scaleRgb(stoneRgb, 1 + microPores * 0.11 + wear * 0.08 - crack * 0.34);
   const mortarBase = mortarColorFor(colors, true);
@@ -245,20 +245,17 @@ const sampleBrickTile = (
   );
   const height = clamp01(lerp(mortarH, brickH, brickMask));
 
-  // Low-saturation kiln-varied bricks framed by crisp pale lime (clay) or dark (stone) mortar (ref2).
+  // Preserve authored ramp chroma with restrained kiln/weathering variation per brick (ref2).
   const clay = isWarmClayRamp(colors);
   const baseTone = sampleRamp(
     colors,
     clamp01(0.5 + chamfer * 0.28 + grit * 0.11 + wear * 0.06 - kilnDark * 0.2),
     quantizeSteps,
   );
-  const brickRgb = desaturateRgb(
-    shiftRgbWarmth(
-      baseTone,
-      cellWarm * (clay ? 0.9 : 0.4),
-      1 + cellVar * (clay ? 0.28 : 0.24) - kilnDark * (clay ? 0.18 : 0.1),
-    ),
-    clay ? 0.16 : 0.28,
+  const brickRgb = shiftRgbWarmth(
+    baseTone,
+    cellWarm * (clay ? 0.55 : 0.32),
+    1 + cellVar * (clay ? 0.24 : 0.22) - kilnDark * (clay ? 0.16 : 0.1),
   );
   const surfacedRgb = scaleRgb(
     brickRgb,

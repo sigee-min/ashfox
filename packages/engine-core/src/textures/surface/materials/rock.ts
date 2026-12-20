@@ -4,7 +4,6 @@ import { fract, mixRgb, periodicVoronoi2 } from '../../procedural/noise';
 import {
   ROUGHNESS_REF,
   calibrateDiffuse,
-  desaturateRgb,
   microGrit,
   microWear,
   nyquistFreq,
@@ -86,10 +85,7 @@ export const sampleStratifiedRock = (
     0.46 + bandH * 1.2 + (shelfMask - 0.5) * 0.32 + (lam - 0.5) * 0.26 + grit * 0.12 + wear * 0.06,
   );
   const base = sampleRamp(colors, shadeT, quantizeSteps);
-  const bandRgb = desaturateRgb(
-    shiftRgbWarmth(base, bandWarm, 1 + bandH * 0.75 - (1 - shelfEdge) * 0.16),
-    0.26,
-  );
+  const bandRgb = shiftRgbWarmth(base, bandWarm * 0.72, 1 + bandH * 0.75 - (1 - shelfEdge) * 0.16);
   const creviceRgb = scaleRgb(colors[0]!, 0.58);
   const rgb = calibrateDiffuse(
     quantizeRgb(
@@ -162,10 +158,7 @@ export const sampleFracturedRock = (
       seamWeight * 0.16,
   );
   const base = sampleRamp(colors, toneT, quantizeSteps);
-  const rockRgb = desaturateRgb(
-    shiftRgbWarmth(base, plateWarm * 0.28, 1 + plateVar * 0.16 + pits * 0.06),
-    0.26,
-  );
+  const rockRgb = shiftRgbWarmth(base, plateWarm * 0.28, 1 + plateVar * 0.16 + pits * 0.06);
   const creviceRgb = scaleRgb(colors[0]!, 0.82);
   const rgb = calibrateDiffuse(
     quantizeRgb(

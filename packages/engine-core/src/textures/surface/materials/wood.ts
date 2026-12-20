@@ -4,7 +4,6 @@ import type { LinearTriple } from '../../procedural/contract';
 import { fract, mixRgb, periodicFbm2 } from '../../procedural/noise';
 import {
   calibrateDiffuse,
-  desaturateRgb,
   edgeDist,
   microGrit,
   microWear,
@@ -162,7 +161,7 @@ export const sampleWoodPlanks = (
   const seamFloor = clamp01(lerp(clamp01(woodH), 0.02, clamp01(p.jointDepth)) + grit * 0.02);
   const height = clamp01(lerp(seamFloor, clamp01(woodH), seamMask));
 
-  // Rich low-saturation timber albedo with dark grain lines, knot core, dark seams & iron nails (ref1).
+  // Preserve authored timber ramp chroma with organic grain, seams & dark forged nails (ref1).
   const toneT = clamp01(
     0.46 +
       (latewood - 0.5) * 0.4 +
@@ -173,13 +172,10 @@ export const sampleWoodPlanks = (
       knot.mask * (0.42 - knot.rings * 0.14),
   );
   const plankTone = sampleRamp(colors, toneT, quantizeSteps);
-  const woodRgb = desaturateRgb(
-    shiftRgbWarmth(plankTone, plankWarm * 0.55, 0.96 + plankVar * 0.24),
-    0.22,
-  );
+  const woodRgb = shiftRgbWarmth(plankTone, plankWarm * 0.42, 0.98 + plankVar * 0.22);
   const seamRgb = scaleRgb(colors[0]!, 0.32);
   const baseRgb = mixRgb(seamRgb, woodRgb, seamMask);
-  const nailRgb: LinearTriple = [0.2, 0.21, 0.23];
+  const nailRgb: LinearTriple = [0.085, 0.09, 0.1];
   const rgb = calibrateDiffuse(
     quantizeRgb(
       mixRgb(baseRgb, scaleRgb(nailRgb, 0.8 + fasteners.glint * 0.55), fasteners.mask),

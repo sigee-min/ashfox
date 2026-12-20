@@ -1,26 +1,34 @@
 ashfox 1
+// Default terrain PBR surface ramps calibrated in linear light for restrained, lifelike ground tones.
+// To override a terrain or road surface, import a project module and select a `surface_texture`
+// via `biome.surfaces` or `settlement_theme.road` -> `road_profile` -> `surface.texture`:
+//   import "../module/palette.ashfox" as pal;
+//   // my_surface : surface { tiles = [my_cobble]; texture = my_cobble_tex; }
+//   // my_road : road_profile { lanes = [{ use = walk; width = 4m; surface = my_surface; }]; }
+//   // my_theme : settlement_theme { road = my_road; ... }
+//   settlement town { theme = pal.my_theme; ... }
 module textures {
   export design grass_top_texture : surface_texture {
     contrast = 1.38; size = 128px; seed = 7; relief = 0.024; metallic = 0;
-    ramp = [#3b4b22, #526731, #697f42, #829754];
+    ramp = [#3e4a2d, #53623d, #68794d, #7c8d5e];
     layers = [{ kernel = turf; scale = 12; width = 2px; amount = 0.88; }, { kernel = fbm; scale = 6; octaves = 2; amount = 0.12; }];
     roughness = { base = 0.9; from_height = -0.1; };
   }
   export design moss_texture : surface_texture {
     contrast = 1.32; size = 128px; seed = 8; relief = 0.02; metallic = 0;
-    ramp = [#2f421f, #445c2a, #5a7439, #728c4b];
+    ramp = [#334128, #465836, #596e45, #6d8355];
     layers = [{ kernel = turf; scale = 14; width = 2.2px; phase = 0.35; amount = 0.84; }, { kernel = blotch; scale = 4; amount = 0.16; }];
     roughness = { base = 0.92; from_height = -0.08; };
   }
   export design snow_top_texture : surface_texture {
     contrast = 1.55; size = 128px; seed = 9; relief = 0.02; metallic = 0;
-    ramp = [#c5ced9, #d7e0eb, #e9f2fd];
+    ramp = [#b4bcc6, #c5cdd7, #d6dde6];
     layers = [{ kernel = speckle; scale = 48; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design alpine_rock_texture : surface_texture {
     contrast = 2.1; size = 128px; seed = 10; relief = 0.05; metallic = 0;
-    ramp = [#474d57, #5f656f, #777d87];
+    ramp = [#474c54, #5e636b, #757a82];
     layers = [{ kernel = voronoi; scale = 5; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
@@ -32,19 +40,19 @@ module textures {
   }
   export design terracotta_texture : surface_texture {
     contrast = 1.55; size = 128px; seed = 12; relief = 0.02; metallic = 0;
-    ramp = [#8a4827, #9c5a39, #ae6c4b];
+    ramp = [#7b523e, #8e614b, #a07058];
     layers = [{ kernel = fbm; scale = 5; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design beach_sand_texture : surface_texture {
     contrast = 1.55; size = 128px; seed = 13; relief = 0.02; metallic = 0;
-    ramp = [#b59e6f, #c7b081, #d9c293];
+    ramp = [#9f9174, #b1a284, #c2b394];
     layers = [{ kernel = fbm; scale = 16; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }, { kernel = ripples; scale = 5; amount = 0.08; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design cobble_road_texture : surface_texture {
     contrast = 1.65; size = 256px; seed = 14; relief = 0.04; metallic = 0;
-    ramp = [#524e48, #69655f, #7d7973, #8f8b85];
+    ramp = [#4a4743, #625f5a, #76736e, #88857f];
     layers = [{ kernel = masonry_bevel; scale = 5; rows = 10; stagger = 0.45; bevel = 0.14; width = 3px; joint_depth = 0.62; amount = 0.72; }, { kernel = micro_fracture; scale = 6; fracture_density = 0.4; width = 2px; joint_depth = 0.42; amount = 0.14; }, { kernel = fbm; scale = 28; octaves = 2; amount = 0.14; }];
     roughness = { base = 0.88; from_height = -0.14; };
   }
@@ -110,7 +118,7 @@ module textures {
   }
   export design tundra_lichen_texture : surface_texture {
     contrast = 1.55; size = 128px; seed = 25; relief = 0.01; metallic = 0;
-    ramp = [#58603f, #6a7251, #7c8463];
+    ramp = [#565d45, #676f55, #788065];
     layers = [{ kernel = blotch; scale = 8; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
@@ -128,25 +136,25 @@ module textures {
   }
   export design bridge_timber_texture : surface_texture {
     contrast = 1.4; size = 256px; seed = 28; relief = 0.028; metallic = 0;
-    ramp = [#4e331b, #64432a, #7b573d, #8d684c];
+    ramp = [#493524, #604733, #755943, #886a52];
     layers = [{ kernel = plank_grain; scale = 6; stagger = 0.5; width = 3px; joint_depth = 0.48; nails = true; amount = 0.84; }, { kernel = fbm; scale = 28; octaves = 2; amount = 0.16; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design bridge_arch_texture : surface_texture {
     contrast = 1.45; size = 256px; seed = 29; relief = 0.036; metallic = 0;
-    ramp = [#504b44, #6b665e, #847f76, #9b958c];
+    ramp = [#4f4b46, #69655f, #817d76, #96928b];
     layers = [{ kernel = masonry_bevel; scale = 4; rows = 8; stagger = 0.5; bevel = 0.09; width = 3px; joint_depth = 0.54; amount = 0.72; }, { kernel = micro_fracture; scale = 6; fracture_density = 0.36; width = 1.5px; joint_depth = 0.36; amount = 0.12; }, { kernel = fbm; scale = 28; octaves = 2; amount = 0.16; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design dirt_texture : surface_texture {
     contrast = 1.35; size = 128px; seed = 30; relief = 0.02; metallic = 0;
-    ramp = [#5b3a22, #6d4c34, #7f5e46];
+    ramp = [#503c2c, #624b38, #735a45];
     layers = [{ kernel = speckle; scale = 48; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design dirt_path_texture : surface_texture {
     contrast = 1.55; size = 128px; seed = 31; relief = 0.02; metallic = 0;
-    ramp = [#725535, #846747, #967959];
+    ramp = [#68543e, #79644c, #8a745b];
     layers = [{ kernel = speckle; scale = 48; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
@@ -212,13 +220,13 @@ module textures {
   }
   export design grass_side_texture : surface_texture {
     contrast = 1.25; size = 128px; seed = 42; relief = 0.025; metallic = 0;
-    ramp = [#3b4b22, #526731, #697f42, #829754];
-    layers = [{ kernel = overhang; scale = 12; width = 2px; lip = 0.24; amplitude = 0.08; joint_depth = 0.65; under_seed = 30; under_contrast = 1.35; under_ramp = [#5b3a22, #6d4c34, #7f5e46]; under_roughness = { base = 0.88; from_height = -0.12; }; amount = 0.85; }, { kernel = turf; scale = 12; width = 2px; amount = 0.15; }];
+    ramp = [#3e4a2d, #53623d, #68794d, #7c8d5e];
+    layers = [{ kernel = overhang; scale = 12; width = 2px; lip = 0.24; amplitude = 0.08; joint_depth = 0.65; under_seed = 30; under_contrast = 1.35; under_ramp = [#503c2c, #624b38, #735a45]; under_roughness = { base = 0.88; from_height = -0.12; }; amount = 0.85; }, { kernel = turf; scale = 12; width = 2px; amount = 0.15; }];
     roughness = { base = 0.9; from_height = -0.1; };
   }
   export design grass_top_tropical_texture : surface_texture {
     contrast = 1.35; size = 128px; seed = 43; relief = 0.025; metallic = 0;
-    ramp = [#2c4a20, #3f6a2e, #55843a, #6ea048];
+    ramp = [#324729, #446036, #577844, #6b8d53];
     layers = [{ kernel = turf; scale = 13; width = 2.2px; phase = 0.08; amount = 0.88; }, { kernel = blotch; scale = 4; amount = 0.12; }];
     roughness = { base = 0.88; from_height = -0.1; };
   }

@@ -3,7 +3,6 @@ import { hash2d } from '../../../math/noise';
 import { fract, mixRgb, periodicVoronoi2 } from '../../procedural/noise';
 import {
   calibrateDiffuse,
-  desaturateRgb,
   edgeDist,
   microGrit,
   microWear,
@@ -227,9 +226,10 @@ export const sampleBevelFramePbr = (
   const bevelEdge = clamp01(
     1 - Math.abs(outerRise - 0.5) * 2.5 + 1 - Math.abs(innerDrop - 0.5) * 2.5,
   );
-  const base = desaturateRgb(
-    sampleRamp(colors, clamp01(0.3 + height * 0.62 + grit * 0.1 + wear * 0.05), quantizeSteps),
-    0.22,
+  const base = sampleRamp(
+    colors,
+    clamp01(0.3 + height * 0.62 + grit * 0.1 + wear * 0.05),
+    quantizeSteps,
   );
   const rgb = calibrateDiffuse(
     quantizeRgb(
