@@ -487,8 +487,11 @@ vec2 rainImpactRingGrad(vec2 worldXZ, float t, float scale, float speed) {
 // Unified live weather state shared across reflection misses, baked env invalidation,
 // solar glint suppression, and bed caustics (works identically for clear, overcast, rain, ashfall).
 vec2 evalWaterWeatherState() {
-  float fogTotal = max(uAerialFogDensity, 0.0) + max(uAerialMistDensity, 0.0);
-  float fogGate = clamp(1.0 - exp(-fogTotal * 120.0), 0.0, 1.0);
+  float fogDensity = max(uAerialFogDensity, 0.0);
+  float fogTotal = fogDensity + max(uAerialMistDensity, 0.0);
+  // Clear/dawn/dusk/night air uses 0.0012..0.0034 and valley mist stays localized near terrain.
+  // Only genuinely dense volumetric fog suppresses clear-sky reflections, glint, and caustics.
+  float fogGate = smoothstep(0.005, 0.025, fogDensity);
   float baseLum = dot(uAerialHorizonBase, vec3(0.2126, 0.7152, 0.0722));
   float baseSat = length(uAerialHorizonBase - vec3(baseLum)) / max(baseLum, 0.0001);
   // Ashfall and storm decks raise achromatic aerial base scatter while rainIntensity may remain 0.
