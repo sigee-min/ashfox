@@ -269,17 +269,22 @@ const applyControllerTier = (
     clearRayUniforms(rayUniforms, fallbackRay3D);
     runtime.replaceVoxelGi?.('mobile');
     hooks.deactivateGi(true);
-  } else if (!runtime.voxelGi && runtime.replaceVoxelGi) {
-    hooks.resetGiTracking();
-    const created = runtime.replaceVoxelGi(tier);
-    if (created) hooks.replayGi(created);
-    else hooks.markGiBoth();
   } else {
     const gi = hooks.resolveActiveGi();
-    if (gi && prevTier !== tier) {
+    if (!gi && runtime.replaceVoxelGi) {
+      hooks.resetGiTracking();
+      const created = runtime.replaceVoxelGi(tier);
+      if (created) hooks.replayGi(created);
+      else hooks.markGiBoth();
+    } else if (gi && prevTier !== tier) {
+      const prevIndir = rayUniforms.uAshfoxRayIndirection3D.value;
       gi.setTier(tier);
       gi.syncRayUniforms?.(rayUniforms);
-      if (prevTier === 'mobile') hooks.replayGi(gi);
+      const rayRecreated = rayUniforms.uAshfoxRayIndirection3D.value !== prevIndir;
+      if (rayUniforms.uAshfoxRayReady.value <= 0.5 && !rayRecreated) {
+        clearRayUniforms(rayUniforms, fallbackRay3D);
+      }
+      if (prevTier === 'mobile' || rayRecreated) hooks.replayGi(gi);
       else hooks.markGiBoth();
     }
   }

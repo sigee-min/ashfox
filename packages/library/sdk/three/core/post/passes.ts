@@ -13,7 +13,11 @@ import ddaGlsl from '../../adapters/v185/shaders/voxelDda.glsl';
 import { parseGlslSections } from '../glslSections';
 import { PostGbufferPass } from '../postGbuffer';
 import { PostTargetPool } from '../postTargets';
-import { createEmptyRay3DTex, type Phase2ProducerBundle } from '../temporalCamera/frame/contracts';
+import {
+  createEmptyRay3DTex,
+  syncRayTraceUniforms,
+  type Phase2ProducerBundle,
+} from '../temporalCamera/frame/contracts';
 import { isWorldWaterMesh } from '../worldWaterMount';
 import { PostMotionPass, isDynamicMotionMesh } from './motion';
 import { PostScreenLightingPass } from './screenLighting';
@@ -471,21 +475,7 @@ export class PostPipeline {
       this.raySunColTmp.set(0, 0, 0);
     }
     const ray = producers && !producers.isDisposed() ? producers.rayUniforms : undefined;
-    if (ray && ray.uAshfoxRayReady.value > 0.5) {
-      su.uAshfoxRayIndirection3D!.value = ray.uAshfoxRayIndirection3D.value;
-      su.uAshfoxRayGeom3D!.value = ray.uAshfoxRayGeom3D.value;
-      su.uAshfoxRayEmissive3D!.value = ray.uAshfoxRayEmissive3D.value;
-      (su.uAshfoxRayOriginBrick!.value as THREE.Vector3).copy(ray.uAshfoxRayOriginBrick.value);
-      (su.uAshfoxRayIndirSize!.value as THREE.Vector3).copy(ray.uAshfoxRayIndirSize.value);
-      (su.uAshfoxRayPoolBricks!.value as THREE.Vector3).copy(ray.uAshfoxRayPoolBricks.value);
-      su.uAshfoxRayReady!.value = ray.uAshfoxRayReady.value;
-      su.uAshfoxRayMaxSteps!.value = ray.uAshfoxRayMaxSteps.value;
-      su.uAshfoxRayMaxReach!.value = ray.uAshfoxRayMaxReach.value;
-      (su.uAshfoxRaySkyBounce!.value as THREE.Vector3).copy(ray.uAshfoxRaySkyBounce.value);
-      (su.uAshfoxRayGroundBounce!.value as THREE.Vector3).copy(ray.uAshfoxRayGroundBounce.value);
-    } else {
-      su.uAshfoxRayReady!.value = 0;
-    }
+    syncRayTraceUniforms(su, ray, this.fallbackRay3D);
     this.drawQuad(this.mats.ssr, writeHist);
     this.historyRead = 1 - this.historyRead;
     this.historyHasData = true;

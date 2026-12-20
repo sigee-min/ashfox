@@ -10,6 +10,7 @@ import {
   GI_MAX_BRICKS,
   MAX_AREA_LIGHTS,
   createEmptyRay3DTex,
+  syncRayTraceUniforms,
   type Phase2ProducerBundle,
 } from '../temporalCamera/frame/contracts';
 
@@ -272,27 +273,7 @@ export class PostScreenLightingPass {
       this.raySunColorTmp.set(0, 0, 0);
     }
     const ray = producers && !producers.isDisposed() ? producers.rayUniforms : undefined;
-    if (ray && ray.uAshfoxRayReady.value > 0.5) {
-      tu.uAshfoxRayIndirection3D!.value = ray.uAshfoxRayIndirection3D.value;
-      tu.uAshfoxRayGeom3D!.value = ray.uAshfoxRayGeom3D.value;
-      tu.uAshfoxRayEmissive3D!.value = ray.uAshfoxRayEmissive3D.value;
-      (tu.uAshfoxRayOriginBrick!.value as THREE.Vector3).copy(ray.uAshfoxRayOriginBrick.value);
-      (tu.uAshfoxRayIndirSize!.value as THREE.Vector3).copy(ray.uAshfoxRayIndirSize.value);
-      (tu.uAshfoxRayPoolBricks!.value as THREE.Vector3).copy(ray.uAshfoxRayPoolBricks.value);
-      tu.uAshfoxRayReady!.value = ray.uAshfoxRayReady.value;
-      tu.uAshfoxRayMaxSteps!.value = ray.uAshfoxRayMaxSteps.value;
-      tu.uAshfoxRayMaxReach!.value = ray.uAshfoxRayMaxReach.value;
-      tu.uAshfoxRayGiRays!.value = ray.uAshfoxRayGiRays.value;
-      tu.uAshfoxRayShadowRays!.value = ray.uAshfoxRayShadowRays.value;
-      (tu.uAshfoxRaySkyBounce!.value as THREE.Vector3).copy(ray.uAshfoxRaySkyBounce.value);
-      (tu.uAshfoxRayGroundBounce!.value as THREE.Vector3).copy(ray.uAshfoxRayGroundBounce.value);
-      tu.uAshfoxAreaLightCount!.value = ray.uAshfoxAreaLightCount.value;
-      tu.uAshfoxAreaLightPosRadius!.value = ray.uAshfoxAreaLightPosRadius.value;
-      tu.uAshfoxAreaLightColorExt!.value = ray.uAshfoxAreaLightColorExt.value;
-    } else {
-      tu.uAshfoxRayReady!.value = 0;
-      tu.uAshfoxAreaLightCount!.value = 0;
-    }
+    syncRayTraceUniforms(tu, ray, this.fallbackRay3D);
   }
 
   /** Executes trace + bilateral blur + temporal accumulate + apply. Returns passes executed. */

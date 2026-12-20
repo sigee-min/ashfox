@@ -31,6 +31,12 @@ import {
   voxelRayCellIndex,
 } from '../../../library/sdk/spec/voxelGi';
 import { worldChunkFile } from '../../../library/sdk/spec/worldManifest';
+import {
+  createEmptyRay3DTex,
+  createVoxelRayUniforms,
+  syncRayTraceUniforms,
+} from '../../../library/sdk/three/core/temporalCamera/frame/contracts';
+import { createPhase2FrameController } from '../../../library/sdk/three/core/temporalCamera/frameBindings';
 import { createThreeVoxelGiPass } from '../../../library/sdk/three/core/voxelGi';
 import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
 
@@ -525,6 +531,75 @@ world odd_extent {
     rPass.commitRayChunk?.('c0', { cx: 0, cz: 0, minBy: 0, maxBy: 0, bricks: [brickB] }, 64, 0, 0),
     1,
   );
+  // R3 round-2 fixes: fallback 3D texture reset & non-mobile tier switches replay ray bricks.
+  const fb3 = createEmptyRay3DTex();
+  const rScene = new THREE.Scene();
+  const rayDst: Record<string, THREE.IUniform> = { ...createVoxelRayUniforms(fb3) };
+  const rb = { cx: 0, cz: 0, boundsMin: [0, 0, 0] as const, boundsMax: [8, 8, 8] as const };
+  const rp = 'chunks/c_0_0.ray.bin';
+  const rayChunk = {
+    key: '0_0',
+    ...rb,
+    root: root3,
+    meta: { ...rb, rayBinPath: rp },
+    worldMatrix: mat4,
+    rayBinPath: rp,
+    readBytes: async () => encodeVoxelRayPayload(0, 0, 0, 0, [brickB]),
+  };
+  const rCtrl = createPhase2FrameController({
+    root: root3,
+    tier: 'high',
+    getResidentChunks: () => [rayChunk],
+  });
+  rCtrl.registerVoxelGi(rPass);
+  await rCtrl.whenGiSettled(rScene);
+  syncRayTraceUniforms(rayDst, rCtrl.rayUniforms, fb3);
+  assert.deepEqual(
+    [rayDst.uAshfoxRayReady!.value, rayDst.uAshfoxRayIndirection3D!.value],
+    [1, rCtrl.rayUniforms.uAshfoxRayIndirection3D.value],
+  );
+  for (const inactive of [undefined, { ...rCtrl.rayUniforms, uAshfoxRayReady: { value: 0 } }]) {
+    syncRayTraceUniforms(rayDst, inactive, fb3);
+    assert.deepEqual(
+      [
+        rayDst.uAshfoxRayReady!.value,
+        rayDst.uAshfoxAreaLightCount!.value,
+        rayDst.uAshfoxRayIndirection3D!.value,
+        rayDst.uAshfoxRayGeom3D!.value,
+        rayDst.uAshfoxRayEmissive3D!.value,
+      ],
+      [0, 0, fb3, fb3, fb3],
+    );
+  }
+  for (const [nextTier, expectReady] of [
+    ['ultra', 1],
+    ['balanced', 1],
+    ['mobile', 0],
+    ['high', 1],
+  ] as const) {
+    const prev = [
+      rCtrl.rayUniforms.uAshfoxRayIndirection3D.value,
+      rCtrl.rayUniforms.uAshfoxRayGeom3D.value,
+      rCtrl.rayUniforms.uAshfoxRayEmissive3D.value,
+    ];
+    rCtrl.setTier(nextTier);
+    await rCtrl.whenGiSettled(rScene);
+    const cur = rCtrl.rayUniforms;
+    assert.equal(cur.uAshfoxRayReady.value, expectReady, `tier=${nextTier} ray ready`);
+    assert.ok(
+      cur.uAshfoxRayIndirection3D.value !== prev[0] &&
+        cur.uAshfoxRayGeom3D.value !== prev[1] &&
+        cur.uAshfoxRayEmissive3D.value !== prev[2],
+      `tier=${nextTier} textures replaced`,
+    );
+    if (expectReady === 1)
+      assert.deepEqual(
+        [rPass.getRayDiagnostics?.().tier, rPass.getRayDiagnostics?.().activeBricks],
+        [nextTier, 1],
+      );
+  }
+  rCtrl.dispose();
+  fb3.dispose();
   rPass.dispose();
   assert.equal(
     rPass.commitRayChunk?.('c0', { cx: 0, cz: 0, minBy: 0, maxBy: 0, bricks: [brickB] }, 64, 0, 0),

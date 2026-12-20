@@ -444,3 +444,37 @@ export const createVoxelRayUniforms = (fallback3D: THREE.Data3DTexture): Phase2R
     value: Array.from({ length: MAX_AREA_LIGHTS }, () => new THREE.Vector4()),
   },
 });
+
+/** Zero-alloc sync of 1 m voxel DDA uniforms onto a material; resets 3D samplers to `fallback3D` when inactive. */
+export const syncRayTraceUniforms = (
+  dst: Record<string, THREE.IUniform>,
+  ray: Phase2RayUniforms | undefined,
+  fallback3D: THREE.Data3DTexture,
+): void => {
+  if (!ray || ray.uAshfoxRayReady.value <= 0.5) {
+    dst.uAshfoxRayIndirection3D!.value = fallback3D;
+    dst.uAshfoxRayGeom3D!.value = fallback3D;
+    dst.uAshfoxRayEmissive3D!.value = fallback3D;
+    dst.uAshfoxRayReady!.value = 0;
+    if (dst.uAshfoxAreaLightCount) dst.uAshfoxAreaLightCount.value = 0;
+    return;
+  }
+  dst.uAshfoxRayIndirection3D!.value = ray.uAshfoxRayIndirection3D.value;
+  dst.uAshfoxRayGeom3D!.value = ray.uAshfoxRayGeom3D.value;
+  dst.uAshfoxRayEmissive3D!.value = ray.uAshfoxRayEmissive3D.value;
+  (dst.uAshfoxRayOriginBrick!.value as THREE.Vector3).copy(ray.uAshfoxRayOriginBrick.value);
+  (dst.uAshfoxRayIndirSize!.value as THREE.Vector3).copy(ray.uAshfoxRayIndirSize.value);
+  (dst.uAshfoxRayPoolBricks!.value as THREE.Vector3).copy(ray.uAshfoxRayPoolBricks.value);
+  dst.uAshfoxRayReady!.value = ray.uAshfoxRayReady.value;
+  dst.uAshfoxRayMaxSteps!.value = ray.uAshfoxRayMaxSteps.value;
+  dst.uAshfoxRayMaxReach!.value = ray.uAshfoxRayMaxReach.value;
+  if (dst.uAshfoxRayGiRays) dst.uAshfoxRayGiRays.value = ray.uAshfoxRayGiRays.value;
+  if (dst.uAshfoxRayShadowRays) dst.uAshfoxRayShadowRays.value = ray.uAshfoxRayShadowRays.value;
+  (dst.uAshfoxRaySkyBounce!.value as THREE.Vector3).copy(ray.uAshfoxRaySkyBounce.value);
+  (dst.uAshfoxRayGroundBounce!.value as THREE.Vector3).copy(ray.uAshfoxRayGroundBounce.value);
+  if (dst.uAshfoxAreaLightCount) {
+    dst.uAshfoxAreaLightCount.value = ray.uAshfoxAreaLightCount.value;
+    dst.uAshfoxAreaLightPosRadius!.value = ray.uAshfoxAreaLightPosRadius.value;
+    dst.uAshfoxAreaLightColorExt!.value = ray.uAshfoxAreaLightColorExt.value;
+  }
+};

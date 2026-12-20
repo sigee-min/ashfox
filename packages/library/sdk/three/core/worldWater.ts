@@ -13,7 +13,11 @@ import { DEPTH_SURFACE_NEUTRAL_DEFAULTS, DEPTH_SURFACE_TUNING } from '../../spec
 import { threeAdapter } from './adapter';
 import { CLOUD_VOLUME_CONFIG } from './cloudVolume';
 import ddaGlsl from '../adapters/v185/shaders/voxelDda.glsl';
-import { createEmptyRay3DTex, type Phase2RayUniforms } from './temporalCamera/frame/contracts';
+import {
+  createEmptyRay3DTex,
+  syncRayTraceUniforms,
+  type Phase2RayUniforms,
+} from './temporalCamera/frame/contracts';
 import {
   ThreeWaterSnapshotPool,
   type WaterSnapshotStats,
@@ -237,18 +241,8 @@ export function applyWaterRayUniforms(
   uniforms: Record<string, THREE.IUniform>,
   ray?: Phase2RayUniforms,
 ): void {
-  if (!ray || !uniforms.uAshfoxRayReady) return;
-  uniforms.uAshfoxRayIndirection3D!.value = ray.uAshfoxRayIndirection3D.value;
-  uniforms.uAshfoxRayGeom3D!.value = ray.uAshfoxRayGeom3D.value;
-  uniforms.uAshfoxRayEmissive3D!.value = ray.uAshfoxRayEmissive3D.value;
-  (uniforms.uAshfoxRayOriginBrick!.value as THREE.Vector3).copy(ray.uAshfoxRayOriginBrick.value);
-  (uniforms.uAshfoxRayIndirSize!.value as THREE.Vector3).copy(ray.uAshfoxRayIndirSize.value);
-  (uniforms.uAshfoxRayPoolBricks!.value as THREE.Vector3).copy(ray.uAshfoxRayPoolBricks.value);
-  uniforms.uAshfoxRayReady!.value = ray.uAshfoxRayReady.value;
-  uniforms.uAshfoxRayMaxSteps!.value = ray.uAshfoxRayMaxSteps.value;
-  uniforms.uAshfoxRayMaxReach!.value = ray.uAshfoxRayMaxReach.value;
-  (uniforms.uAshfoxRaySkyBounce!.value as THREE.Vector3).copy(ray.uAshfoxRaySkyBounce.value);
-  (uniforms.uAshfoxRayGroundBounce!.value as THREE.Vector3).copy(ray.uAshfoxRayGroundBounce.value);
+  if (!uniforms.uAshfoxRayReady) return;
+  syncRayTraceUniforms(uniforms, ray, sharedWaterRayFallback());
 }
 
 export function createAshfoxWaterMaterial(
