@@ -43,6 +43,7 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
       readonly noonSkySunB: number;
       readonly switchExposure: number;
       readonly rainCycle: readonly [string, number, number, number, number, number, number][];
+      readonly rainEnvReused: boolean;
       readonly glErr: number;
     },
     unknown
@@ -55,6 +56,7 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
       renderer.setSize(16, 16, false);
       const gl = renderer.getContext();
       let detachRestoredExposure = true;
+      let rainEnvReused = true;
       const rainCycle: [string, number, number, number, number, number, number][] = [];
       const runLook = (atmosphere: any, stage: any, cameraSpawn: any, weights?: number[]) => {
         renderer.toneMappingExposure = 1;
@@ -105,9 +107,11 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
             gl.readPixels(0, 0, 16, 16, gl.RGBA, gl.UNSIGNED_BYTE, px);
             return [Math.max(px[544]!, px[545]!, px[546]!) - Math.min(px[544]!, px[545]!, px[546]!), Math.max(px[544]!, px[545]!, px[546]!)] as const;
           };
+          const env0 = scene.environment;
           for (const w of weights) {
             const rain = w > 1 ? Math.min(1, (w - 1) / 0.8) : 0;
             atmo.setStage(stage, { weatherMultiplier: w, bake: true });
+            if (scene.environment !== env0) rainEnvReused = false;
             atmo.setWetness({ rainIntensity: rain, surfaceWetness: rain });
             const sd = atmo.getSunDirection();
             rainCycle.push([stage.stage, w, (scene.fog as THREE.FogExp2).density, atmo.getWaterEnv().aerial?.uAerialFogDensity.value ?? -1, sample(0, 40, -60)[0], sample(0, 6, -60)[0], sample(sd.x * 60, Math.max(10, sd.y * 60), sd.z * 60)[1]]);
@@ -142,7 +146,7 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
         switchAtmo.dispose();
         return {
           sunlit, overcast, golden, detachRestoredExposure,
-          goldenSkySunB, noonSkySunB, switchExposure, rainCycle, glErr: gl.getError(),
+          goldenSkySunB, noonSkySunB, switchExposure, rainCycle, rainEnvReused, glErr: gl.getError(),
         };
       } finally {
         renderer.dispose();
@@ -194,6 +198,7 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
   assert.ok(result.golden.iblWarmth > result.sunlit.iblWarmth * 1.15);
   assert.ok(result.goldenSkySunB < 0.5 && result.noonSkySunB > 0.7);
   assert.ok(Math.abs(result.switchExposure - 2 ** -0.5) < 1e-6);
+  assert.equal(result.rainEnvReused, true, 'weatherMultiplier reuses scene.environment');
   // N2: dry -> overcast -> heavy rain -> dry at noon and night; single extinction & contrast curve.
   for (const label of ['noon', 'night'] as const) {
     const seq = result.rainCycle.filter((r) => r[0] === label);

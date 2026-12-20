@@ -543,6 +543,7 @@ varying float vAshfoxSkyExposure;
 varying vec3 vAshfoxWetPos;
 varying vec3 vAshfoxWetNorm;
 uniform float uAshfoxRainIntensity;
+uniform float uRainHaze;
 uniform float uAshfoxSurfaceWetness;
 uniform float uAshfoxSnowIntensity;
 uniform float uAshfoxPuddleCoverage;
@@ -779,6 +780,20 @@ if (uAshfoxSurfaceWetness > 0.0 || uAshfoxShoreRange.z > 0.5) {
 float ashfoxSkyAtten = clamp(vAshfoxSkyAccess, 0.03, 1.0);
 reflectedLight.indirectDiffuse *= ashfoxSkyAtten;
 reflectedLight.indirectSpecular *= ashfoxSkyAtten;
+float ashfoxIblDesat = clamp(uRainHaze, 0.0, 1.0) * 0.72;
+if (ashfoxIblDesat > 0.001) {
+  vec3 ashfoxIblLuma = vec3(0.2126, 0.7152, 0.0722);
+  reflectedLight.indirectDiffuse = mix(
+    reflectedLight.indirectDiffuse,
+    vec3(dot(reflectedLight.indirectDiffuse, ashfoxIblLuma)),
+    ashfoxIblDesat
+  );
+  reflectedLight.indirectSpecular = mix(
+    reflectedLight.indirectSpecular,
+    vec3(dot(reflectedLight.indirectSpecular, ashfoxIblLuma)),
+    ashfoxIblDesat
+  );
+}
 
 // @section frag_body
 #ifdef USE_FOG

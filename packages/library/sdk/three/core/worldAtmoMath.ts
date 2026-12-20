@@ -291,11 +291,6 @@ export function computeWorldStageParams(
   const fogDensityScale = !urbanStageLighting ? 1 : isNight ? 1.18 : 1.08;
   const [sbr, sbg, sbb] = resolved.skyBounceRgb;
   const sbMax = Math.max(sbr, sbg, sbb, 1e-4);
-  const sbR = sbr / sbMax;
-  const sbG = sbg / sbMax;
-  const sbB = sbb / sbMax;
-  const sbLuma = rgbLuma(sbR, sbG, sbB);
-  const bounceDesat = rainHaze * 0.72;
   const sunScale = lerpNum(1, 0.52, rainHaze * sun.daylight);
   const rainSun: ComputedWorldSunParams =
     rainHaze > 0
@@ -329,17 +324,11 @@ export function computeWorldStageParams(
       (1 + tuning.twilightEnvBoost * (isNight ? 0 : nightness)) *
       sun.stageLightScale *
       lerpNum(1, 0.78, rainHaze),
-    skySunScale:
-      (tuning.skyNightSunScale + (1 - tuning.skyNightSunScale) * sun.daylight) *
-      lerpNum(1, 0.65, rainHaze),
+    skySunScale: tuning.skyNightSunScale + (1 - tuning.skyNightSunScale) * sun.daylight,
     groundBounceMix: 0.35 * (0.25 + 0.75 * sun.daylight),
     gradeHorizonMix: horizonDaylight * 0.58 * (1 - rainHaze * 0.65),
     gradeMieMix: 0.35 + horizonDaylight * 0.2 * (1 - rainHaze * 0.65),
-    skyBounceNorm: [
-      lerpNum(sbR, sbLuma, bounceDesat),
-      lerpNum(sbG, sbLuma, bounceDesat),
-      lerpNum(sbB, sbLuma, bounceDesat),
-    ] as const,
+    skyBounceNorm: [sbr / sbMax, sbg / sbMax, sbb / sbMax] as const,
   };
 }
 

@@ -448,12 +448,14 @@ void main() {
     scatter = ashfoxEvalPhysicalSky(dir, uSunDir, uSunColor, uZenith, uHorizon, uMieHalo, uAlpenglow);
   }
   float storm = clamp(uRainHaze, 0.0, 1.0);
+  float dayHaze = smoothstep(-0.12, 0.06, uSunDir.y);
+  vec3 effSunColor = uSunColor * mix(1.0, 0.65, storm);
   float skySat = 1.0 - storm * 0.82;
   vec3 effZenith = mix(vec3(dot(uZenith, vec3(0.2126, 0.7152, 0.0722))), uZenith, skySat);
   vec3 effHorizon = mix(vec3(dot(uHorizon, vec3(0.2126, 0.7152, 0.0722))), uHorizon, skySat);
   vec3 effHaze = mix(vec3(dot(uHaze, vec3(0.2126, 0.7152, 0.0722))), uHaze, skySat);
   vec3 effGround = mix(vec3(dot(uGround, vec3(0.2126, 0.7152, 0.0722))), uGround, skySat);
-  scatter = mix(scatter, vec3(dot(scatter, vec3(0.2126, 0.7152, 0.0722))), storm * 0.85);
+  scatter = mix(scatter, vec3(dot(scatter, vec3(0.2126, 0.7152, 0.0722))), storm * 0.85) * mix(1.0, 0.65, storm * dayHaze);
   float effCover = mix(uCloudCover, max(uCloudCover, 0.92), storm);
   float effDensity = max(uCloudDensity, 0.0) * (1.0 + storm * 0.85);
   float effContrast = max(uCloudContrast, 0.0) * (1.0 + storm * 0.40);
@@ -467,7 +469,7 @@ void main() {
     uCloudCamPos,
     dir,
     uSunDir,
-    uSunColor,
+    effSunColor,
     effHorizon,
     effZenith,
     effCover,
@@ -480,13 +482,12 @@ void main() {
     ign
   );
 
-  float dayHaze = smoothstep(-0.12, 0.06, uSunDir.y);
   float nightHor = mix(0.032, 0.085, storm);
   vec3 col = mix(scatter, mix(effHaze * mix(nightHor, 1.0, dayHaze), effGround, 0.45), 1.0 - smoothstep(-0.18, 0.0, h));
   col = col * (1.0 - cloud.a) + cloud.rgb;
 
   float sunTrans = exp(-cloud.a * effDensity * 2.4);
-  col += ashfoxEvalSunDisc(dir, uSunDir, uSunColor) * sunTrans;
+  col += ashfoxEvalSunDisc(dir, uSunDir, effSunColor) * sunTrans;
   float skyLuma = clamp(dot(col, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
   col *= mix(uGradeCool, uGradeWarm, skyLuma);
   if (uRainHaze > 0.001) {
