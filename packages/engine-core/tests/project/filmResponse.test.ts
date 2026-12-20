@@ -5,167 +5,93 @@ import { POST_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/post';
 import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
 
-const REPO_ROOT = path.resolve(__dirname, '../../../..');
-const postGlsl = fs.readFileSync(
-  path.join(REPO_ROOT, 'packages/library/sdk/three/adapters/v185/shaders/post.glsl'),
-  'utf8',
-);
-const worldPomGlsl = fs.readFileSync(
-  path.join(REPO_ROOT, 'packages/library/sdk/three/adapters/v185/shaders/worldPom.glsl'),
-  'utf8',
-);
+const read = (p: string) => fs.readFileSync(path.resolve(__dirname, '../../../..', p), 'utf8');
+const postGlsl = read('packages/library/sdk/three/adapters/v185/shaders/post.glsl');
+const pomGlsl = read('packages/library/sdk/three/adapters/v185/shaders/worldPom.glsl');
 
-// 1. Hard-cut invariants: no duplicate tone curve, toe lift, or per-mip bloom inflation.
-assert.ok(!postGlsl.includes('toeLift'), 'toeLift black-floor washout must remain deleted');
-assert.ok(!postGlsl.includes('shadowToe'), 'duplicate post-AgX curve must remain deleted');
-assert.ok(
-  !postGlsl.includes('clamp(uBlendWeight, 0.0, 1.0)) * 1.18'),
-  'per-mip 1.18 bloom inflation must remain deleted',
-);
-assert.ok(
-  worldPomGlsl.includes('ashfoxSpecularAaRoughness') && worldPomGlsl.includes('wetFilm'),
-  'worldPom must provide subpixel specular AA and wet water-film GGX coupling',
-);
-for (const tier of ['ultra', 'high', 'balanced'] as const) {
-  const s = POST_QUALITY_TIERS[tier];
-  assert.ok(
-    s.enabled && s.bloomThreshold > 0.3 && s.bloomThreshold < 0.6 && s.bloomIntensity > 0.5,
-    `${tier} bloom spec out of range: ${JSON.stringify(s)}`,
-  );
+// Hard-cut invariants: deleted tone-curve/bloom hacks, wet GGX AA helper, and tier bloom specs.
+assert.ok(!postGlsl.includes('toeLift') && !postGlsl.includes('shadowToe'), 'old film hacks');
+assert.ok(!postGlsl.includes('clamp(uBlendWeight, 0.0, 1.0)) * 1.18'), '1.18 bloom inflation');
+assert.ok(pomGlsl.includes('ashfoxSpecularAaRoughness') && pomGlsl.includes('wetFilm'), 'wet GGX');
+for (const t of ['ultra', 'high', 'balanced', 'mobile'] as const) {
+  const s = POST_QUALITY_TIERS[t];
+  const ok =
+    t === 'mobile'
+      ? !s.enabled && s.bloomIntensity === 0
+      : s.enabled && s.bloomThreshold > 0.3 && s.bloomThreshold < 0.6 && s.bloomIntensity > 0.5;
+  assert.ok(ok, `${t}: ${JSON.stringify(s)}`);
 }
-assert.equal(POST_QUALITY_TIERS.mobile.enabled, false);
-assert.equal(POST_QUALITY_TIERS.mobile.bloomIntensity, 0);
 
-// 2. Real Chrome WebGL2 probes for single film response, bloom separation, and wet specular AA.
+// Real Chrome WebGL2 table-driven probe: AgX shoulder, split tone, determinism, bloom, specular AA.
 const BROWSER_PROBE = `
 import * as THREE from 'three';
 ${THREE_TEST_PRELUDE}
 export async function run(p: { postGlsl: string; pomGlsl: string }) {
-  const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
-  renderer.setSize(4, 1);
-  failOnShaderError(renderer);
-  const gl = renderer.getContext();
-  const sec = (src: string, name: string) =>
-    src.split('// @section ' + name)[1]!.split('// @section ')[0]!;
-  const core = sec(p.postGlsl, 'postCore');
-  const vert = sec(p.postGlsl, 'quadVert');
-  const compFrag = core + '\\n' + sec(p.postGlsl, 'compositeFrag');
-  const bloomFrag = core + '\\n' + sec(p.postGlsl, 'bloomExtractFrag');
-  const solid = (r: number, g: number, b: number, a = 1) => {
-    const t = new THREE.DataTexture(new Float32Array([r, g, b, a]), 1, 1, THREE.RGBAFormat, THREE.FloatType);
-    t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t;
+  const r = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
+  r.setSize(4, 1); failOnShaderError(r);
+  const gl = r.getContext(), buf = new Float32Array(4), trash: THREE.Texture[] = [];
+  const sec = (s: string, n: string) => s.split('// @section ' + n)[1]!.split('// @section ')[0]!;
+  const core = sec(p.postGlsl, 'postCore'), vert = sec(p.postGlsl, 'quadVert');
+  const tex = (c: number[]) => {
+    const t = new THREE.DataTexture(new Float32Array(c), 1, 1, THREE.RGBAFormat, THREE.FloatType);
+    t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; trash.push(t); return t;
   };
-  const quad = new THREE.Mesh(
-    new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1,-1,0,3,-1,0,-1,3,0]), 3))
-      .setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0,0,2,0,0,2]), 2)),
-  );
-  const qScene = new THREE.Scene().add(quad);
-  const qCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const v4 = (x: number | number[], a = 1) => Array.isArray(x) ? [...x, a] : [x, x, x, a];
+  const geo = new THREE.BufferGeometry()
+    .setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1,-1,0,3,-1,0,-1,3,0]), 3))
+    .setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0,0,2,0,0,2]), 2));
+  const quad = new THREE.Mesh(geo), sc = new THREE.Scene().add(quad);
+  const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.FloatType, format: THREE.RGBAFormat });
-  const buf = new Float32Array(4);
-  const evalComp = (rgb: [number, number, number], em: [number, number, number, number], bloom: [number, number, number], evMul: number, useAgx: number) => {
-    const texs = [solid(rgb[0], rgb[1], rgb[2], 1), solid(0,0,1,5), solid(0.5,0,0,1), solid(em[0],em[1],em[2],em[3]), solid(1,5,0,1), solid(0,0,0,0), solid(bloom[0],bloom[1],bloom[2],1), solid(0,0,0,1)];
-    const mat = new THREE.ShaderMaterial({
-      glslVersion: THREE.GLSL3, vertexShader: vert, fragmentShader: compFrag, depthTest: false, depthWrite: false,
-      uniforms: {
-        uSceneColorTex: { value: texs[0] }, uDepthNormalTex: { value: texs[1] }, uMaterialTex: { value: texs[2] }, uEmissiveTex: { value: texs[3] },
-        uGtaoTex: { value: texs[4] }, uSsrTex: { value: texs[5] }, uBloomTex: { value: texs[6] }, uHistoryTex: { value: texs[5] },
-        uVelocityTex: { value: texs[5] }, uTaaTex: { value: texs[0] }, uExposureTex: { value: texs[7] }, uShaftTex: { value: texs[5] },
-        uShaftHalfTexel: { value: new THREE.Vector2(1, 1) }, uShaftSigmaM: { value: 1 }, uShaftIntensity: { value: 0 }, uCameraFar: { value: 200 },
-        uExposureMul: { value: evMul }, uBloomIntensity: { value: 0.82 }, uIndirectShare: { value: 0.9 }, uVignetteStrength: { value: 0 },
-        uUseGtao: { value: 1 }, uUseSsr: { value: 0 }, uUseBloom: { value: 1 }, uUseAgx: { value: useAgx }, uUseTaa: { value: 0 },
-        uUseAutoExposure: { value: 0 }, uUseShafts: { value: 0 }, uDebugView: { value: 0 },
-      },
-    });
-    quad.material = mat; renderer.setRenderTarget(rt); renderer.render(qScene, qCam);
-    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, buf);
-    const out = [buf[0]!, buf[1]!, buf[2]!];
-    mat.dispose(); texs.forEach((t) => t.dispose()); return out;
+  const render = (m: THREE.ShaderMaterial) => {
+    quad.material = m; r.setRenderTarget(rt); r.render(sc, cam);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, buf); return [buf[0]!, buf[1]!, buf[2]!];
   };
-  const evalBloom = (em: [number, number, number, number], sc: [number, number, number]) => {
-    const tEm = solid(em[0], em[1], em[2], em[3]), tSc = solid(sc[0], sc[1], sc[2], 1);
-    const mat = new THREE.ShaderMaterial({
-      glslVersion: THREE.GLSL3, vertexShader: vert, fragmentShader: bloomFrag, depthTest: false, depthWrite: false,
-      uniforms: { uEmissiveTex: { value: tEm }, uSceneColorTex: { value: tSc }, uThreshold: { value: 0.38 }, uKnee: { value: 0.38 }, uSceneThreshold: { value: 1.25 }, uSceneKnee: { value: 0.45 } },
-    });
-    quad.material = mat; renderer.setRenderTarget(rt); renderer.render(qScene, qCam);
-    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, buf);
-    const out = [buf[0]!, buf[1]!, buf[2]!];
-    mat.dispose(); tEm.dispose(); tSc.dispose(); return out;
-  };
-  const zero = evalComp([0,0,0], [0,0,0,0], [0,0,0], 1, 1);
-  const sh = evalComp([0.03,0.03,0.03], [0,0,0,0], [0,0,0], 1, 1);
-  const mid = evalComp([0.18,0.18,0.18], [0,0,0,0], [0,0,0], 1, 1);
-  const hi = evalComp([2.0,2.0,2.0], [0,0,0,0], [0,0,0], 1, 1);
-  const peak4 = evalComp([4.0,4.0,4.0], [0,0,0,0], [0,0,0], 1, 1);
-  const peak16 = evalComp([16.0,16.0,16.0], [0,0,0,0], [0,0,0], 1, 1);
-  const detA = evalComp([0.4,0.2,0.05], [0,0,0,0], [0.2,0.1,0.02], 1.1, 1);
-  const detB = evalComp([0.4,0.2,0.05], [0,0,0,0], [0.2,0.1,0.02], 1.1, 1);
-  const lin1 = evalComp([0.2,0.2,0.2], [0,0,0,0], [0,0,0], 1, 0);
-  const lin2 = evalComp([0.2,0.2,0.2], [0,0,0,0], [0,0,0], 2, 0);
-  const bLamp = evalBloom([3.5, 1.8, 0.4, 1], [0.05, 0.05, 0.05]);
-  const bWall = evalBloom([0, 0, 0, 0], [0.75, 0.75, 0.75]);
-  const bSun = evalBloom([0, 0, 0, 0], [4.0, 3.6, 2.8]);
-  // Compile worldPom specular AA helper on real WebGL2.
-  const aaFn = p.pomGlsl.match(/float ashfoxSpecularAaRoughness[\\s\\S]*?\\n\\}/)![0];
-  const aaProg = new THREE.ShaderMaterial({
-    glslVersion: THREE.GLSL3, vertexShader: vert, depthTest: false, depthWrite: false,
-    fragmentShader: 'precision highp float; in vec2 vUv; out vec4 o; ' + aaFn + ' void main(){ vec3 n = normalize(vec3(sin(vUv.x * 20.0), cos(vUv.y * 20.0), 1.0)); o = vec4(ashfoxSpecularAaRoughness(0.08, normalize(vec3(0.0,0.0,1.0))), ashfoxSpecularAaRoughness(0.08, n), 0.0, 1.0); }',
+  const mk = (frag: string, uniforms: Record<string, { value: unknown }>) =>
+    new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: vert, fragmentShader: frag, depthTest: false, depthWrite: false, uniforms });
+  const [dn, mt, zero4, ao, half] = [tex([0,0,1,5]), tex([0.5,0,0,1]), tex([0,0,0,0]), tex([1,5,0,1]), new THREE.Vector2(1, 1)];
+  const cMat = mk(core + '\\n' + sec(p.postGlsl, 'compositeFrag'), {
+    uSceneColorTex: { value: zero4 }, uDepthNormalTex: { value: dn }, uMaterialTex: { value: mt }, uEmissiveTex: { value: zero4 },
+    uGtaoTex: { value: ao }, uSsrTex: { value: zero4 }, uBloomTex: { value: zero4 }, uHistoryTex: { value: zero4 },
+    uVelocityTex: { value: zero4 }, uTaaTex: { value: zero4 }, uExposureTex: { value: zero4 }, uShaftTex: { value: zero4 },
+    uShaftHalfTexel: { value: half }, uShaftSigmaM: { value: 1 }, uShaftIntensity: { value: 0 }, uCameraFar: { value: 200 },
+    uExposureMul: { value: 1 }, uBloomIntensity: { value: 0.82 }, uIndirectShare: { value: 0.9 }, uVignetteStrength: { value: 0 },
+    uUseGtao: { value: 1 }, uUseSsr: { value: 0 }, uUseBloom: { value: 1 }, uUseAgx: { value: 1 }, uUseTaa: { value: 0 },
+    uUseAutoExposure: { value: 0 }, uUseShafts: { value: 0 }, uDebugView: { value: 0 },
   });
-  quad.material = aaProg; renderer.setRenderTarget(rt); renderer.render(qScene, qCam);
-  gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, buf);
-  const aaOut = [buf[0]!, buf[1]!];
-  aaProg.dispose(); rt.dispose(); quad.geometry.dispose();
-  const glErr = gl.getError(); renderer.dispose();
-  return { zero, sh, mid, hi, peak4, peak16, detA, detB, lin1, lin2, bLamp, bWall, bSun, aaOut, glErr };
-}
-`;
+  const compCases: [number | number[], number[], number, number][] = [[0,[0,0,0],1,1],[0.03,[0,0,0],1,1],[0.18,[0,0,0],1,1],[2,[0,0,0],1,1],[4,[0,0,0],1,1],[16,[0,0,0],1,1],[[0.4,0.2,0.05],[0.2,0.1,0.02],1.1,1],[[0.4,0.2,0.05],[0.2,0.1,0.02],1.1,1],[0.2,[0,0,0],1,0],[0.2,[0,0,0],2,0]];
+  const comp = compCases.map(([rgb, bl, ev, agx]) => {
+    cMat.uniforms.uSceneColorTex!.value = cMat.uniforms.uTaaTex!.value = tex(v4(rgb));
+    cMat.uniforms.uBloomTex!.value = tex(v4(bl)); cMat.uniforms.uExposureMul!.value = ev; cMat.uniforms.uUseAgx!.value = agx;
+    return render(cMat);
+  });
+  const bMat = mk(core + '\\n' + sec(p.postGlsl, 'bloomExtractFrag'), { uEmissiveTex: { value: zero4 }, uSceneColorTex: { value: zero4 }, uThreshold: { value: 0.38 }, uKnee: { value: 0.38 }, uSceneThreshold: { value: 1.25 }, uSceneKnee: { value: 0.45 } });
+  const bloomCases: [number[], number | number[]][] = [[[3.5,1.8,0.4,1],0.05],[[0,0,0,0],0.75],[[0,0,0,0],[4,3.6,2.8]]];
+  const bloom = bloomCases.map(([em, rgb]) => { bMat.uniforms.uEmissiveTex!.value = tex(em); bMat.uniforms.uSceneColorTex!.value = tex(v4(rgb)); return render(bMat); });
+  const aaFn = p.pomGlsl.match(/float ashfoxSpecularAaRoughness[\\s\\S]*?\\n\\}/)![0];
+  const aaMat = mk('precision highp float; in vec2 vUv; out vec4 o; ' + aaFn + ' void main(){ vec3 n = normalize(vec3(sin(vUv.x * 20.0), cos(vUv.y * 20.0), 1.0)); o = vec4(ashfoxSpecularAaRoughness(0.08, normalize(vec3(0.0,0.0,1.0))), ashfoxSpecularAaRoughness(0.08, n), 0.0, 1.0); }', {});
+  const aa = render(aaMat);
+  [cMat, bMat, aaMat].forEach((m) => m.dispose()); trash.forEach((t) => t.dispose()); rt.dispose(); geo.dispose();
+  const glErr = gl.getError(); r.dispose();
+  return { comp, bloom, aa, glErr };
+}`;
 
-const runFilmResponse = async (): Promise<void> => {
-  const r = await runBrowserModule<{
-    zero: number[];
-    sh: number[];
-    mid: number[];
-    hi: number[];
-    peak4: number[];
-    peak16: number[];
-    detA: number[];
-    detB: number[];
-    lin1: number[];
-    lin2: number[];
-    bLamp: number[];
-    bWall: number[];
-    bSun: number[];
-    aaOut: number[];
-    glErr: number;
-  }>(BROWSER_PROBE, { postGlsl, pomGlsl: worldPomGlsl });
-
-  assert.equal(r.glErr, 0, 'WebGL2 film response probe error');
-  assert.deepEqual(r.zero, [0, 0, 0], 'black floor must stay anchored at 0');
-  assert.ok(
-    r.zero[0]! < r.sh[0]! &&
-      r.sh[0]! < r.mid[0]! &&
-      r.mid[0]! < r.hi[0]! &&
-      r.hi[0]! < r.peak4[0]! &&
-      r.peak4[0]! < r.peak16[0]! &&
-      r.peak16[0]! <= 1,
-    `monotonic film shoulder failed: ${JSON.stringify([r.sh, r.mid, r.hi, r.peak4, r.peak16])}`,
-  );
-  assert.ok(r.sh[2]! > r.sh[0]!, `cool shadow split expected B > R, got ${r.sh}`);
-  assert.ok(r.hi[0]! > r.hi[2]!, `warm highlight rolloff expected R > B, got ${r.hi}`);
-  assert.deepEqual(r.detA, r.detB, 'equal-input film replay must be deterministic');
-  assert.ok(r.lin2[0]! > r.lin1[0]!, 'bypass linear exposure must scale monotonically');
-  assert.ok(
-    r.bLamp[0]! > r.bLamp[1]! && r.bLamp[1]! > r.bLamp[2]! && r.bLamp[0]! > 1.0,
-    `warm lamp bloom hierarchy failed: ${r.bLamp}`,
-  );
-  assert.ok(r.bWall[0]! < 0.001, `diffuse wall below HDR threshold must not bloom: ${r.bWall}`);
-  assert.ok(r.bSun[0]! > 0.5 && r.bSun[0]! > r.bSun[2]!, `solar peak bloom failed: ${r.bSun}`);
-  assert.ok(
-    r.aaOut[0]! >= 0.04 && r.aaOut[1]! >= r.aaOut[0]! && r.aaOut[1]! <= 0.98,
-    `subpixel specular AA failed: ${r.aaOut}`,
-  );
-  console.log('filmResponse: single AgX film, bloom separation, and wet GGX AA verified');
-};
-
-registerTest(runFilmResponse());
+registerTest(
+  runBrowserModule<{ comp: number[][]; bloom: number[][]; aa: number[]; glErr: number }>(
+    BROWSER_PROBE,
+    { postGlsl, pomGlsl },
+  ).then(({ comp, bloom: [bL, bW, bS], aa, glErr }) => {
+    const [z, sh, , hi, , , detA, detB, lin1, lin2] = comp;
+    assert.equal(glErr, 0, 'WebGL2 film response probe error');
+    assert.deepEqual(z, [0, 0, 0], 'black floor must stay anchored at 0');
+    const ramp = comp.slice(0, 6).map((c) => c[0]!);
+    assert.ok(ramp.every((v, i) => !i || v > ramp[i - 1]!) && ramp[5]! <= 1, `shoulder ${ramp}`);
+    assert.ok(sh![2]! > sh![0]! && hi![0]! > hi![2]!, `split tone sh=${sh} hi=${hi}`);
+    assert.deepEqual(detA, detB, 'equal-input film replay must be deterministic');
+    assert.ok(lin2![0]! > lin1![0]!, 'bypass linear exposure must scale monotonically');
+    assert.ok(bL![0]! > bL![1]! && bL![1]! > bL![2]! && bL![0]! > 1, `lamp bloom ${bL}`);
+    assert.ok(bW![0]! < 0.001 && bS![0]! > 0.5 && bS![0]! > bS![2]!, `wall/sun ${bW} ${bS}`);
+    assert.ok(aa[0]! >= 0.04 && aa[1]! >= aa[0]! && aa[1]! <= 0.98, `specular AA ${aa}`);
+    console.log('filmResponse: single AgX film, bloom separation, and wet GGX AA verified');
+  }),
+);
