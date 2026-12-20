@@ -1175,6 +1175,8 @@ export class ThreeWaterSnapshotPool {
     if (!target) return;
 
     const prevTarget = renderer.getRenderTarget();
+    const prevFace = renderer.getActiveCubeFace();
+    const prevMip = renderer.getActiveMipmapLevel();
     const prevToneMapping = renderer.toneMapping;
     const prevExposure = renderer.toneMappingExposure;
     const prevShadowAutoUpdate = renderer.shadowMap.autoUpdate;
@@ -1215,7 +1217,7 @@ export class ThreeWaterSnapshotPool {
       renderer.shadowMap.needsUpdate = prevShadowNeedsUpdate;
       renderer.toneMapping = prevToneMapping;
       renderer.toneMappingExposure = prevExposure;
-      renderer.setRenderTarget(prevTarget);
+      renderer.setRenderTarget(prevTarget, prevFace, prevMip);
       for (let i = 0; i < hiddenWaterCount; i += 1) {
         waterMeshes[i]!.visible = this.savedVisibility[i]!;
       }
