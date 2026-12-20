@@ -443,7 +443,7 @@ vec3 ashfoxMacro = ashfoxMacroVariation(vAshfoxWorldPos);
 float ashfoxMacroCrevice = uAshfoxHasOrmhArr > 0.5
   ? clamp((1.0 - ashfoxOrmh.r) * 0.65 + (1.0 - smoothstep(0.18, 0.68, ashfoxOrmh.a)) * 0.35, 0.0, 1.0)
   : 0.0;
-float ashfoxMacroMoisture = smoothstep(0.12, -0.58, ashfoxMacro.x / max(ASHFOX_MACRO_ALBEDO_AMP, 0.001));
+float ashfoxMacroMoisture = 1.0 - smoothstep(-0.58, 0.12, ashfoxMacro.x / max(ASHFOX_MACRO_ALBEDO_AMP, 0.001));
 float ashfoxMacroMoss = ashfoxMacroMoisture * ashfoxMacroCrevice * smoothstep(0.35, 0.85, ashfoxWorldNormal.y);
 #if ASHFOX_SURFACE_DETAIL
 vec3 ashfoxDetailView = cameraPosition - vAshfoxWorldPos;
