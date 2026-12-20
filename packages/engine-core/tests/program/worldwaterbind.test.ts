@@ -1170,6 +1170,63 @@ export async function run() {
         ok(warmMats <= 2, 'bounded role variants');
         const sw = capture(gbS, [false, true], 1, false, 0, 1);
         ok(Math.abs(sw.px[1]!.vel[1]! - sw.px[0]!.vel[1]!) > 1e-3, 'water wave deformation velocity');
+        // Eligibility: sprite, mixed box groups, and hidden-parent motion history.
+        const boxGeo = new THREE.BoxGeometry(1.2, 1.2, 1.2), ctrlGeo = new THREE.BoxGeometry(1.2, 1.2, 1.2); ctrlGeo.setDrawRange(24, 6);
+        const eligMat = new THREE.MeshStandardMaterial({ roughness: 0.4, emissive: 0x004422, emissiveIntensity: 1 });
+        const dwOffMat = new THREE.MeshStandardMaterial({ color: 0xff0000, depthWrite: false });
+        const hidMat = new THREE.MeshStandardMaterial({ visible: false });
+        const sprMat = new THREE.SpriteMaterial({ color: 0xff00ff });
+        const origMats = [dwOffMat, hidMat, sprMat, dwOffMat, eligMat, dwOffMat], boxMats = [...origMats];
+        const origIdx = boxGeo.groups.map((g) => g.materialIndex).join();
+        const spr = new THREE.Sprite(sprMat); spr.position.set(0, 0, 1);
+        const mixed = new THREE.Mesh(boxGeo, boxMats); mixed.position.set(-0.9, 0, 0); mixed.rotation.set(0.2, -0.7, 0);
+        const ctrlBox = new THREE.Mesh(ctrlGeo, eligMat); ctrlBox.position.copy(mixed.position); ctrlBox.rotation.copy(mixed.rotation);
+        const hGrp = new THREE.Group(), hMesh = new THREE.Mesh(geo, eligMat), ctrlMove = new THREE.Mesh(geo, eligMat); hGrp.add(hMesh);
+        const testSc = new THREE.Scene().add(spr, mixed, hGrp), ctrlSc = new THREE.Scene().add(ctrlBox);
+        const gbE = new PostGbufferPass(renderer, sec.gbufferVert!, frag, fb, vp, vp);
+        const gbC = new PostGbufferPass(renderer, sec.gbufferVert!, frag, fb, vp, vp);
+        const origRender = renderer.render.bind(renderer), drawnE = new Set<THREE.Material>(), spyErrs: string[] = [];
+        const readAll = () => [0, 1, 2, 3].map((a) => { const b = a === 1 ? new Uint8Array(4096) : new Uint16Array(4096); renderer.readRenderTargetPixels(rt, 0, 0, 32, 32, b, undefined, a); return b; });
+        const sameAll = (a: (Uint8Array | Uint16Array)[], b: (Uint8Array | Uint16Array)[]) => a.every((ab, k) => ab.every((v, i) => (k === 1 ? v === b[k]![i] : Math.abs(THREE.DataUtils.fromHalfFloat(v) - THREE.DataUtils.fromHalfFloat(b[k]![i]!)) < 1e-3)));
+        const velAt = (f: (Uint8Array | Uint16Array)[], x: number) => THREE.DataUtils.fromHalfFloat(f[3]![(16 * 32 + x) * 4]!);
+        const boom = new Error('gbuf-elig-boom');
+        const renderE = (fail = false) => {
+          spyErrs.length = 0;
+          renderer.render = (s, c) => {
+            if (s === testSc) {
+              if (spr.visible) spyErrs.push('spr-vis');
+              if (!Array.isArray(mixed.material) || mixed.material === boxMats || mixed.material.length !== 6) spyErrs.push('box-unswapped');
+              else {
+                if (mixed.material[4] instanceof THREE.ShaderMaterial) drawnE.add(mixed.material[4]); else spyErrs.push('elig-raw');
+                for (const i of [0, 1, 2, 3, 5]) if (mixed.material[i]?.visible) spyErrs.push('excl-' + i);
+              }
+              if (!hGrp.visible && hMesh.material !== eligMat) spyErrs.push('hidden-swapped');
+              if (fail) throw boom;
+            }
+            return origRender(s, c);
+          };
+          try { gbE.render(rt, testSc, cam, 0, 0, 0, 0, 0, 0, false); } finally { renderer.render = origRender; }
+          return readAll();
+        };
+        const renderC = () => (gbC.render(rt, ctrlSc, cam, 0, 0, 0, 0, 0, 0, false), readAll());
+        const checkRestored = (l: string) => ok(spr.visible && hMesh.visible && mixed.material === boxMats && hMesh.material === eligMat && boxMats.every((m, i) => m === origMats[i]) && boxGeo.groups.map((g) => g.materialIndex).join() === origIdx, l + ' restored');
+        try {
+          hGrp.visible = false; hMesh.position.set(1.1, 0, 0);
+          const f1 = renderE(); eq(spyErrs.length, 0, 'elig spy f1: ' + spyErrs.join(',')); ok(sameAll(f1, renderC()), 'elig 4-att f1'); checkRestored('f1');
+          const warmE = drawnE.size;
+          hMesh.position.set(1.35, 0, 0); renderE(); eq(spyErrs.length, 0, 'elig spy f2: ' + spyErrs.join(','));
+          hGrp.visible = true; hMesh.position.set(1.55, 0, 0); ctrlMove.position.set(1.55, 0, 0); ctrlSc.add(ctrlMove);
+          ok(sameAll(renderE(), renderC()), 'cold reveal zero vel');
+          hMesh.position.set(1.15, 0, 0); ctrlMove.position.set(1.15, 0, 0);
+          ok(sameAll(renderE(), renderC()), 'visible move parity');
+          hGrp.visible = false; hMesh.position.set(1.45, 0, 0); renderE(); eq(spyErrs.length, 0, 'elig spy hid: ' + spyErrs.join(','));
+          hGrp.visible = true; ctrlMove.position.set(1.45, 0, 0);
+          const f6 = renderE(); ok(sameAll(f6, renderC()) && Math.abs(velAt(f6, 26)) > 1e-3, 're-reveal keeps history');
+          let caught: unknown; try { renderE(true); } catch (e) { caught = e; }
+          eq(caught, boom, 'elig throw'); checkRestored('throw'); ok(hGrp.visible, 'throw grp'); eq(drawnE.size, warmE, 'elig stable mats');
+        } finally {
+          for (const d of [boxGeo, ctrlGeo, eligMat, dwOffMat, hidMat, sprMat]) d.dispose();
+        }
         eq(gl.getError(), gl.NO_ERROR, 'gbuffer role gl');
       } finally {
         rt.dispose(); fb.dispose(); geo.dispose(); shared.dispose(); for (const m of indMats) m.dispose();
