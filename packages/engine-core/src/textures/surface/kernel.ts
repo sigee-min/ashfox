@@ -1,21 +1,11 @@
-import { bakeLeafCluster } from './leafCluster';
+import type { SurfaceTilePx } from '../../../../library/sdk/spec/surface';
 import { DEFAULT_ASHFOX_SETTINGS, type AshfoxBlockSettings } from '../../settings';
-import type { ProceduralTileSize } from '../procedural/contract';
-import { bakeProceduralSurface } from '../procedural/noise';
-import { type Texture, surfaceSampler } from './surfaceField';
+import { bakePbrSurfaceTile } from './pbrPack';
+import type { Texture } from './surfaceField';
 
 export const bakeSurfaceTexture = (
   recipe: Texture,
-  size: ProceduralTileSize,
+  size: SurfaceTilePx,
   blocks: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
   heightScale = 1,
-) =>
-  'shape' in recipe
-    ? bakeLeafCluster(recipe, size)
-    : bakeProceduralSurface(
-        size,
-        recipe.metallic,
-        'surface',
-        recipe.relief * heightScale,
-        surfaceSampler(recipe, blocks),
-      );
+) => bakePbrSurfaceTile(recipe, size, blocks, heightScale);

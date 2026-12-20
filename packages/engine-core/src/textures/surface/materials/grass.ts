@@ -91,9 +91,10 @@ export const sampleDenseGrass = (
   const fv = fract(v);
   const baseCells = Math.max(9, Math.round(scale * 0.9));
 
-  const thatchFreq = nyquistFreq(baseCells * 2, size, 0.32);
+  const resScale = size >= 512 ? 2 : 1;
+  const thatchFreq = nyquistFreq(baseCells * 2 * resScale, size, 0.34);
   const thatch = tileValueNoise(fu, fv, thatchFreq, thatchFreq, seed + 131);
-  const grit = microGrit(fu, fv, baseCells * 3, seed + 257, size) * noiseScale;
+  const grit = microGrit(fu, fv, baseCells * 3 * resScale, seed + 257, size) * noiseScale;
   const baseH = 0.16 + thatch * 0.14 + grit * 0.03;
 
   // 3 dense wide-coverage overlapping strata for crisp readability at both near and mid range.
@@ -160,8 +161,9 @@ export const sampleStructuredSoil = (
   const vPeb = periodicVoronoi2(u, v, pebFreq, pebFreq, 0.94, seed + 83);
   const crumb = tileValueNoise(u, v, 14, 14, seed + 17);
   const midCrumb = tileValueNoise(u, v, 32, 32, seed + 59);
-  const grit = microGrit(u, v, 48, seed + 179, size) * noiseScale;
-  const fineFreq = nyquistFreq(104, size, 0.38);
+  const resScale = size >= 512 ? 2 : 1;
+  const grit = microGrit(u, v, 48 * resScale, seed + 179, size) * noiseScale;
+  const fineFreq = nyquistFreq(104 * resScale, size, 0.38);
   const fine = tileValueNoise(u, v, fineFreq, fineFreq, seed + 263) - 0.5;
 
   const mid = colors[Math.floor(colors.length / 2)]!;

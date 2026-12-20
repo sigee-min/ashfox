@@ -1,7 +1,9 @@
 import type { RegisteredSchema } from '@ashfox/internal-contracts';
+import { MAX_SURFACE_TILE_PX, SURFACE_SOURCE_KINDS } from '../../../../library/sdk/spec/surface';
 import {
   T_BOOL,
   T_COLOR,
+  T_STR,
   def,
   enm,
   lst,
@@ -79,16 +81,35 @@ const roughness = modSchema(
   { kinds, name: 'finish' },
 );
 
+const pbrMaps = modSchema(
+  'texture_pbr_maps',
+  'Project-relative PNG PBR map set.',
+  'albedo = "textures/brick_albedo.png"; normal = "textures/brick_normal.png"; height = "textures/brick_height.png"; orm = "textures/brick_orm.png";',
+  {
+    albedo: req(T_STR, 'Project-relative sRGB albedo PNG path.'),
+    normal: req(T_STR, 'Project-relative linear +Y tangent-space normal PNG path.'),
+    height: req(T_STR, 'Project-relative linear height PNG path.'),
+    orm: req(T_STR, 'Project-relative linear ORM (occlusion, roughness, metallic) PNG path.'),
+  },
+  { kinds, name: 'maps' },
+);
+
 const texture = modSchema(
   'surface_texture',
   'Seamless maps',
   'size = 64px; seed = 7; ramp = [#1d1f24, #2b2e35, #3c4049]; layers = [{ kernel = voronoi; scale = 6; amount = 0.6; }, { kernel = fbm; scale = 18; octaves = 3; amount = 0.3; }, { kernel = cracks; width = 1px; joint_depth = 0.5; }]; roughness = { base = 0.9; from_height = -0.1; };',
   {
-    size: req(scalar(1, 512, 'texel', true), 'Reference edge length.'),
-    seed: req(scalar(0, 2147483647, 'none', true), 'Repeatable pattern seed.'),
-    ramp: req(lst(T_COLOR, 16), 'Shadow to highlight colours.'),
-    layers: req(lst(rec('texture_layer'), 16), 'Weighted height operations.'),
-    roughness: req(rec('texture_roughness'), 'Roughness parameters.'),
+    source: def(
+      enm(SURFACE_SOURCE_KINDS),
+      'procedural',
+      'Texture source: procedural recipe or project-relative PNG PBR map set.',
+    ),
+    size: req(scalar(1, MAX_SURFACE_TILE_PX, 'texel', true), 'Reference edge length.'),
+    seed: req(scalar(0, 2147483647, 'none', true), 'Repeatable pattern seed (procedural).'),
+    ramp: req(lst(T_COLOR, 16), 'Shadow to highlight colours (procedural).'),
+    layers: req(lst(rec('texture_layer'), 16), 'Weighted height operations (procedural).'),
+    roughness: req(rec('texture_roughness'), 'Roughness parameters (procedural).'),
+    maps: opt(rec('texture_pbr_maps'), 'Project-relative PBR PNG maps (source = pbr_maps).'),
     contrast: def(scalar(0.1, 8), 1, 'Height contrast around the midpoint.'),
     relief: def(scalar(0.0001, 0.05), 0.02, 'Relief in metres.'),
     metallic: def(scalar(0, 1), 0, 'Metal fraction.'),
@@ -136,6 +157,7 @@ const leafCluster = modSchema(
 export const textureSchemas = {
   leaf_cluster: leafCluster,
   texture_layer: layer,
+  texture_pbr_maps: pbrMaps,
   texture_roughness: roughness,
   surface_texture: texture,
 } as const satisfies Record<string, RegisteredSchema>;

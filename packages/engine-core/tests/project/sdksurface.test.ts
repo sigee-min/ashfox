@@ -611,6 +611,8 @@ for (const rows of [8, 12, 5]) {
   const widthPx = 2;
   const size = 128;
   const recipe: RecordEntry<'surface_texture'>['value'] = {
+    source: 'procedural',
+    maps: undefined,
     size,
     seed: 19,
     ramp: ['#333333', '#aaaaaa'],

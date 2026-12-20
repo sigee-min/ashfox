@@ -441,10 +441,12 @@ if (!ashfoxVaries || uAshfoxHasOrmhArr < 0.5) {
 }
 vec3 ashfoxMacro = ashfoxMacroVariation(vAshfoxWorldPos);
 float ashfoxMacroCrevice = uAshfoxHasOrmhArr > 0.5
-  ? clamp((1.0 - ashfoxOrmh.r) * 0.65 + (1.0 - smoothstep(0.18, 0.68, ashfoxOrmh.a)) * 0.35, 0.0, 1.0)
+  ? clamp((1.0 - ashfoxOrmh.r) * 0.62 + (1.0 - smoothstep(0.16, 0.72, ashfoxOrmh.a)) * 0.38, 0.0, 1.0)
   : 0.0;
-float ashfoxMacroMoisture = 1.0 - smoothstep(-0.58, 0.12, ashfoxMacro.x / max(ASHFOX_MACRO_ALBEDO_AMP, 0.001));
-float ashfoxMacroMoss = ashfoxMacroMoisture * ashfoxMacroCrevice * smoothstep(0.35, 0.85, ashfoxWorldNormal.y);
+float ashfoxMacroField = ashfoxMacro.x / max(ASHFOX_MACRO_ALBEDO_AMP, 0.001);
+float ashfoxMacroMoisture = 1.0 - smoothstep(-0.62, 0.18, ashfoxMacroField);
+float ashfoxMacroGrime = clamp(ashfoxMacroMoisture * 0.65 + (1.0 - smoothstep(-0.35, 0.45, ashfoxMacroField)) * 0.35, 0.0, 1.0) * ashfoxMacroCrevice;
+float ashfoxMacroMoss = ashfoxMacroMoisture * ashfoxMacroCrevice * smoothstep(0.28, 0.86, ashfoxWorldNormal.y);
 #if ASHFOX_SURFACE_DETAIL
 vec3 ashfoxDetailView = cameraPosition - vAshfoxWorldPos;
 float ashfoxDetailDistanceSq = dot(ashfoxDetailView, ashfoxDetailView);
@@ -479,10 +481,10 @@ float ashfoxMicroRough = ashfoxSurfaceDetail.z;
     if (ashfoxHexW.z > 0.0005) sampledDiffuseColor += ashfoxHexW.z * textureGrad(uAshfoxTerrainBaseArr, vec3(ashfoxTapUv2, ashfoxArrLayer), ashfoxTapDx2, ashfoxTapDy2);
   }
 #endif
-  sampledDiffuseColor.rgb *= (1.0 + ashfoxMacro.x) * vec3(1.0 + ashfoxMacro.y, 1.0, 1.0 - ashfoxMacro.y);
-  // Continuous world-space multi-block crevice dampness & subtle moss tint across chunk seams.
-  sampledDiffuseColor.rgb *= 1.0 - ashfoxMacroMoisture * ashfoxMacroCrevice * 0.16;
-  sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, sampledDiffuseColor.rgb * vec3(0.72, 0.94, 0.62), ashfoxMacroMoss * 0.36);
+  sampledDiffuseColor.rgb *= (1.0 + ashfoxMacro.x * 1.45) * vec3(1.0 + ashfoxMacro.y, 1.0, 1.0 - ashfoxMacro.y);
+  // Continuous world-space multi-block grime, dampness & moss across chunk seams (zero per-block repeat).
+  sampledDiffuseColor.rgb *= 1.0 - ashfoxMacroGrime * 0.34;
+  sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, sampledDiffuseColor.rgb * vec3(0.52, 0.88, 0.4), ashfoxMacroMoss * 0.56);
   diffuseColor *= sampledDiffuseColor;
 #if ASHFOX_BEVEL
   diffuseColor.rgb *= 1.0 + ashfoxBevel.z - ASHFOX_CAVITY_SHADE * ashfoxCavity;
@@ -494,7 +496,7 @@ float ashfoxMicroRough = ashfoxSurfaceDetail.z;
 
 // @section arr_rough_frag
 float roughnessFactor = roughness * ashfoxOrmh.g;
-roughnessFactor += ashfoxMacro.z - ashfoxMacroMoisture * ashfoxMacroCrevice * 0.08 + ashfoxMacroMoss * 0.12;
+roughnessFactor += ashfoxMacro.z - ashfoxMacroGrime * 0.12 + ashfoxMacroMoss * 0.16;
 #if ASHFOX_BEVEL
 roughnessFactor -= ashfoxBevel.z * 0.65;
 #endif

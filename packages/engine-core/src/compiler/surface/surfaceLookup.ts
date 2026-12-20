@@ -1,6 +1,8 @@
 import type { RecordEntry } from '../../project/stdlib/records';
+import type { ResolvedPbrMapSet } from '../../textures/surface/pbrPack';
 export type WorldSurface = RecordEntry<'surface'> & {
   readonly recipe: RecordEntry<'surface_texture' | 'leaf_cluster'>;
+  readonly pbrMaps?: ResolvedPbrMapSet;
 };
 
 import { SourceFailureError } from '../../project/source/failure';

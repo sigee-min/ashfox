@@ -7,7 +7,19 @@ import { buildStructureGlbBytes, compileStructureUnits, parseStructureSource } f
 import { cachedStructureTile } from '../../src/compiler/structure/mesh/atlasTiles';
 import { decodePngBytesRgba } from '../../src/audit/raster/pngDecode';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
-import { packSurfaceAtlas } from '../../src/export/targets/gltf/world/worldAtlasCustom';
+import {
+  packGutteredSurfaceAtlas,
+  packSurfaceAtlas,
+} from '../../src/export/targets/gltf/world/worldAtlasCustom';
+import {
+  PbrPackValidationError,
+  bakePbrSurfaceTile,
+  measureMipBleed,
+  packGutteredAtlasSheet,
+  resolvePbrMapPack,
+} from '../../src/textures/surface/pbrPack';
+import { encodeAtlasPng } from '../../src/export/targets/gltf/material/atlasPack';
+import { crc32 } from '@ashfox/internal-contracts';
 import { DEFAULT_ASHFOX_SETTINGS } from '../../src/settings';
 import { bakeProceduralSurface } from '../../src/textures/procedural/noise';
 import { bakeSurfaceTexture } from '../../src/textures/surface/kernel';
@@ -196,7 +208,7 @@ const makeTestTile = (size: number, height: Float32Array, normals?: Float32Array
   };
   const checkAuthoredRoughness = (id: string) => {
     const recipe = findRecipe(id);
-    const raw = surfaceSampler(recipe);
+    const raw = surfaceSampler(recipe, DEFAULT_ASHFOX_SETTINGS.blocks, 128);
     const baked = bakeSurfaceTexture(recipe, 128);
     let maxErr = 0;
     let minR = 1;
@@ -584,3 +596,122 @@ registerTest(
     console.log('atlasbounds: GLB meshopt & real WebGL2 POM bounds verified');
   })(),
 );
+
+// W1-B: 512px resolution limits, PBR PNG pack round-trip, validation, guttered mip bleed, native detail.
+{
+  assert.equal(terrainAtlasSpec(512, 64).width, 4096);
+  assert.throws(() => terrainAtlasSpec(512, 65), /4096/);
+  const mkPng = (
+    w: number,
+    h: number,
+    fn: (x: number, y: number) => [number, number, number, number],
+  ) => {
+    const data = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y += 1)
+      for (let x = 0; x < w; x += 1) data.set(fn(x, y), (y * w + x) * 4);
+    return encodeAtlasPng(w, h, data);
+  };
+  const withSrgb = (png: Uint8Array) => {
+    const chunk = new Uint8Array(13);
+    const view = new DataView(chunk.buffer);
+    view.setUint32(0, 1);
+    chunk.set([115, 82, 71, 66, 0], 4);
+    view.setUint32(9, crc32(chunk, 4, 9));
+    const out = new Uint8Array(png.length + chunk.length);
+    out.set(png.subarray(0, 33), 0);
+    out.set(chunk, 33);
+    out.set(png.subarray(33), 33 + chunk.length);
+    return out;
+  };
+  const alb = mkPng(16, 16, () => [180, 90, 60, 255]);
+  const nrm = mkPng(16, 16, () => [128, 180, 240, 255]);
+  const hgt = mkPng(16, 16, (x, y) => {
+    const v = x >= 6 && x <= 9 && y >= 6 && y <= 9 ? 40 : 210;
+    return [v, v, v, 255];
+  });
+  const orm = mkPng(16, 16, () => [200, 120, 64, 255]);
+  const maps = { albedo: alb, normal: nrm, height: hgt, orm };
+  const resolved = resolvePbrMapPack(maps, 16, 0.04, 1);
+  assert.equal(resolved.rgba[0], 180);
+  assert.ok(
+    resolved.basinPotential.some((v) => v > 0.2),
+    'basin derived from authored height',
+  );
+  assert.ok(resolved.normals![1]! > 0.2, '+Y tangent normal preserved');
+  assert.throws(
+    () => resolvePbrMapPack({ ...maps, normal: new Uint8Array([1, 2, 3]) }, 16, 0.04),
+    PbrPackValidationError,
+  );
+  assert.throws(
+    () => resolvePbrMapPack({ ...maps, orm: mkPng(8, 8, () => [200, 120, 0, 255]) }, 16, 0.04),
+    /dimension/,
+  );
+  assert.throws(() => resolvePbrMapPack({ ...maps, normal: withSrgb(nrm) }, 16, 0.04), /linear/);
+  assert.throws(() => resolvePbrMapPack({ ...maps, height: withSrgb(hgt) }, 16, 0.04), /linear/);
+  assert.throws(() => resolvePbrMapPack({ ...maps, orm: withSrgb(orm) }, 16, 0.04), /linear/);
+  assert.throws(
+    () =>
+      resolvePbrMapPack({ ...maps, normal: mkPng(16, 16, () => [128, 128, 10, 255]) }, 16, 0.04),
+    /\+Z/,
+  );
+  const solid = (r: number, g: number, b: number) => {
+    const a = new Uint8Array(16 * 16 * 4);
+    for (let i = 0; i < 256; i += 1) a.set([r, g, b, 255], i * 4);
+    return a;
+  };
+  const colors = [
+    [220, 30, 30],
+    [30, 210, 40],
+    [30, 60, 230],
+    [230, 210, 40],
+  ] as const;
+  const gSpec = terrainAtlasSpec(16, 4, 4);
+  const sheet = packGutteredAtlasSheet(
+    colors.map(([r, g, b]) => solid(r, g, b)),
+    gSpec,
+  );
+  assert.equal(measureMipBleed(sheet, gSpec, colors, 2), 0, 'guttered mip bleed must be 0');
+  const baseRec = testSurfaceCatalog.surfaces.find((e) => e.value.tiles.includes('cobble_road'))!;
+  const pbrRec = {
+    ...baseRec,
+    id: 'pbr_test',
+    value: { ...baseRec.value, roughness: undefined, metallic: undefined },
+    pbrMaps: {
+      paths: { albedo: 'a.png', normal: 'n.png', height: 'h.png', orm: 'o.png' },
+      bytes: maps,
+      digests: { albedo: '1', normal: '2', height: '3', orm: '4' },
+    },
+  };
+  const a1 = packGutteredSurfaceAtlas([baseRec, pbrRec], { world: { terrainTilePx: 16 } }, 4);
+  const a2 = packGutteredSurfaceAtlas([baseRec, pbrRec], { world: { terrainTilePx: 16 } }, 4);
+  assert.deepEqual(a1.baseColorPng.bytes, a2.baseColorPng.bytes, 'deterministic guttered pack');
+  const s2 = terrainAtlasSpec(16, 2, 4);
+  const pbrMr = decodePngBytesRgba(a1.metallicRoughnessPng.bytes)!;
+  const pbrN = decodePngBytesRgba(a1.normalPng.bytes)!;
+  const ox = (1 % s2.cols) * s2.slotPx + s2.gutterPx + 7;
+  const oy = Math.floor(1 / s2.cols) * s2.slotPx + s2.gutterPx + 7;
+  const idx = (oy * pbrMr.width + ox) * 4;
+  assert.deepEqual([pbrMr.rgba[idx], pbrMr.rgba[idx + 1], pbrMr.rgba[idx + 2]], [200, 120, 64]);
+  const eIdx =
+    ((((1 / s2.cols) | 0) * s2.slotPx + s2.gutterPx + 6) * pbrN.width +
+      (1 % s2.cols) * s2.slotPx +
+      s2.gutterPx +
+      6) *
+    4;
+  assert.ok(pbrMr.rgba[idx + 3]! < 60 && pbrN.rgba[eIdx + 3]! > 50);
+  const cobbleRec = baseRec.recipe.value;
+  const b256 = bakePbrSurfaceTile(cobbleRec, 256);
+  const b512 = bakePbrSurfaceTile(cobbleRec, 512);
+  let e512 = 0;
+  let eUp = 0;
+  for (let y = 0; y < 512; y += 2) {
+    for (let x = 0; x < 511; x += 1) {
+      e512 += Math.abs(b512.height[y * 512 + x + 1]! - b512.height[y * 512 + x]!);
+      const u0 = Math.floor(x / 2);
+      const u1 = Math.min(255, Math.floor((x + 1) / 2));
+      eUp += Math.abs(b256.height[(y >> 1) * 256 + u1]! - b256.height[(y >> 1) * 256 + u0]!);
+    }
+  }
+  assert.ok(e512 > eUp * 1.01, `expected native 512px detail > upscaled 256px: ${e512} vs ${eUp}`);
+  assert.deepEqual(bakePbrSurfaceTile(cobbleRec, 512).height, b512.height, '512px deterministic');
+}

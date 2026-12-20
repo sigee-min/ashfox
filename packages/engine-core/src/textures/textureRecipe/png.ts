@@ -257,3 +257,489 @@ export const encodeCanonicalPngSummary = (
   const { bytes, digest } = encodeEntry(raster, true);
   return { byteLength: bytes.length, contentHash: digest! };
 };
+
+type PbrPngErrorCode = 'png.header' | 'png.crc' | 'png.budget' | 'png.format' | 'png.corrupt';
+
+/** Fail-closed error raised when decoding an authored PBR PNG texture map fails. */
+export class PbrPngDecodeError extends Error {
+  readonly code: PbrPngErrorCode;
+
+  constructor(code: PbrPngErrorCode, message: string) {
+    super(message);
+    this.name = 'PbrPngDecodeError';
+    this.code = code;
+  }
+}
+
+export interface PbrPngDecodeLimits {
+  readonly maxBytes?: number;
+  readonly maxWidth?: number;
+  readonly maxHeight?: number;
+  readonly maxPixels?: number;
+}
+
+export interface DecodedPbrPng {
+  readonly width: number;
+  readonly height: number;
+  readonly colorType: number;
+  readonly bitDepth: number;
+  readonly channels: 1 | 2 | 3 | 4;
+  /** True when the PNG declares explicit sRGB or gamma (~1/2.2) metadata. */
+  readonly hasSrgbTag: boolean;
+  readonly rgba: Uint8Array;
+}
+
+const PNG_SIG = [137, 80, 78, 71, 13, 10, 26, 10] as const;
+
+const PNG_LEN_BASE = [
+  3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131,
+  163, 195, 227, 258,
+];
+const PNG_LEN_EXTRA = [
+  0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0,
+];
+const PNG_DIST_BASE = [
+  1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049,
+  3073, 4097, 6145, 8193, 12289, 16385, 24577,
+];
+const PNG_DIST_EXTRA = [
+  0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13,
+];
+const PNG_CL_ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+
+interface PngHuff {
+  readonly maxBits: number;
+  readonly counts: Uint16Array;
+  readonly symbols: Uint16Array;
+}
+
+interface PngBitReader {
+  readonly parts: readonly Uint8Array[];
+  partIdx: number;
+  partPos: number;
+  bitBuf: number;
+  bitCount: number;
+}
+
+const makeHuff = (lengths: Uint8Array): PngHuff => {
+  let maxBits = 0;
+  for (const l of lengths) if (l > maxBits) maxBits = l;
+  const counts = new Uint16Array(maxBits + 1);
+  for (const l of lengths) if (l > 0) counts[l]! += 1;
+  const offsets = new Uint16Array(maxBits + 1);
+  for (let b = 1; b < maxBits; b += 1) offsets[b + 1] = offsets[b]! + counts[b]!;
+  const symbols = new Uint16Array(lengths.length);
+  for (let s = 0; s < lengths.length; s += 1) {
+    const l = lengths[s]!;
+    if (l > 0) symbols[offsets[l]!++] = s;
+  }
+  return { maxBits, counts, symbols };
+};
+
+const PBR_FIXED_LIT = (() => {
+  const lens = new Uint8Array(288);
+  lens.fill(8, 0, 144);
+  lens.fill(9, 144, 256);
+  lens.fill(7, 256, 280);
+  lens.fill(8, 280, 288);
+  return makeHuff(lens);
+})();
+
+const PBR_FIXED_DIST = makeHuff(new Uint8Array(32).fill(5));
+
+const nextByte = (r: PngBitReader): number => {
+  while (r.partIdx < r.parts.length) {
+    const part = r.parts[r.partIdx]!;
+    if (r.partPos < part.length) return part[r.partPos++]!;
+    r.partIdx += 1;
+    r.partPos = 0;
+  }
+  throw new PbrPngDecodeError('png.corrupt', 'Unexpected end of PNG DEFLATE stream.');
+};
+
+const nextBits = (r: PngBitReader, n: number): number => {
+  let out = 0;
+  for (let i = 0; i < n; i += 1) {
+    if (r.bitCount === 0) {
+      r.bitBuf = nextByte(r);
+      r.bitCount = 8;
+    }
+    out |= (r.bitBuf & 1) << i;
+    r.bitBuf >>>= 1;
+    r.bitCount -= 1;
+  }
+  return out;
+};
+
+const readHuffSym = (r: PngBitReader, h: PngHuff): number => {
+  let code = 0;
+  let first = 0;
+  let idx = 0;
+  for (let len = 1; len <= h.maxBits; len += 1) {
+    code |= nextBits(r, 1);
+    const count = h.counts[len]!;
+    if (code - count < first) return h.symbols[idx + (code - first)]!;
+    idx += count;
+    first = (first + count) << 1;
+    code <<= 1;
+  }
+  throw new PbrPngDecodeError('png.corrupt', 'Invalid PNG DEFLATE Huffman symbol.');
+};
+
+const readDynHuff = (r: PngBitReader): { readonly lit: PngHuff; readonly dist: PngHuff } => {
+  const hlit = nextBits(r, 5) + 257;
+  const hdist = nextBits(r, 5) + 1;
+  const hclen = nextBits(r, 4) + 4;
+  const cl = new Uint8Array(19);
+  for (let i = 0; i < hclen; i += 1) cl[PNG_CL_ORDER[i]!] = nextBits(r, 3);
+  const tree = makeHuff(cl);
+  const lens = new Uint8Array(hlit + hdist);
+  let i = 0;
+  while (i < lens.length) {
+    const sym = readHuffSym(r, tree);
+    if (sym < 16) {
+      lens[i++] = sym;
+      continue;
+    }
+    const rep =
+      sym === 16 ? 3 + nextBits(r, 2) : sym === 17 ? 3 + nextBits(r, 3) : 11 + nextBits(r, 7);
+    if (sym === 16 && i === 0) {
+      throw new PbrPngDecodeError('png.corrupt', 'Invalid PNG DEFLATE repeat code.');
+    }
+    lens.fill(sym === 16 ? lens[i - 1]! : 0, i, Math.min(lens.length, i + rep));
+    i += rep;
+  }
+  return { lit: makeHuff(lens.subarray(0, hlit)), dist: makeHuff(lens.subarray(hlit)) };
+};
+
+const inflateStored = (r: PngBitReader, out: Uint8Array, pos: number, limit: number): number => {
+  r.bitBuf = 0;
+  r.bitCount = 0;
+  const len = nextByte(r) | (nextByte(r) << 8);
+  const nlen = nextByte(r) | (nextByte(r) << 8);
+  if ((len ^ nlen) !== 0xffff || pos + len > limit) {
+    throw new PbrPngDecodeError('png.corrupt', 'Corrupted PNG DEFLATE stored block.');
+  }
+  for (let i = 0; i < len; i += 1) out[pos++] = nextByte(r);
+  return pos;
+};
+
+const inflateBackRef = (
+  r: PngBitReader,
+  dist: PngHuff,
+  sym: number,
+  out: Uint8Array,
+  pos: number,
+  limit: number,
+): number => {
+  const lenIdx = sym - 257;
+  if (lenIdx < 0 || lenIdx >= PNG_LEN_BASE.length) {
+    throw new PbrPngDecodeError('png.corrupt', 'Invalid PNG DEFLATE length code.');
+  }
+  const length = PNG_LEN_BASE[lenIdx]! + nextBits(r, PNG_LEN_EXTRA[lenIdx]!);
+  const dSym = readHuffSym(r, dist);
+  if (dSym >= PNG_DIST_BASE.length) {
+    throw new PbrPngDecodeError('png.corrupt', 'Invalid PNG DEFLATE distance code.');
+  }
+  const distance = PNG_DIST_BASE[dSym]! + nextBits(r, PNG_DIST_EXTRA[dSym]!);
+  if (distance <= 0 || distance > pos || pos + length > limit) {
+    throw new PbrPngDecodeError('png.corrupt', 'Invalid PNG DEFLATE back-reference.');
+  }
+  for (let k = 0; k < length; k += 1) out[pos] = out[pos++ - distance]!;
+  return pos;
+};
+
+const inflateBlock = (
+  r: PngBitReader,
+  btype: number,
+  out: Uint8Array,
+  pos: number,
+  limit: number,
+): number => {
+  if (btype === 0) return inflateStored(r, out, pos, limit);
+  if (btype !== 1 && btype !== 2) {
+    throw new PbrPngDecodeError('png.corrupt', 'Unsupported PNG DEFLATE block type.');
+  }
+  const { lit, dist } = btype === 1 ? { lit: PBR_FIXED_LIT, dist: PBR_FIXED_DIST } : readDynHuff(r);
+  while (true) {
+    const sym = readHuffSym(r, lit);
+    if (sym === 256) return pos;
+    if (sym < 256) {
+      if (pos >= limit) {
+        throw new PbrPngDecodeError('png.budget', 'PNG DEFLATE output exceeds expected size.');
+      }
+      out[pos++] = sym;
+      continue;
+    }
+    pos = inflateBackRef(r, dist, sym, out, pos, limit);
+  }
+};
+
+const inflatePngIdat = (parts: readonly Uint8Array[], expectedBytes: number): Uint8Array => {
+  const reader: PngBitReader = { parts, partIdx: 0, partPos: 0, bitBuf: 0, bitCount: 0 };
+  const cmf = nextByte(reader);
+  const flg = nextByte(reader);
+  if ((cmf & 0x0f) !== 8 || ((cmf << 8) + flg) % 31 !== 0 || (flg & 0x20) !== 0) {
+    throw new PbrPngDecodeError('png.corrupt', 'Invalid PNG zlib stream header.');
+  }
+  const out = new Uint8Array(expectedBytes);
+  let pos = 0;
+  let final = 0;
+  while (final === 0) {
+    final = nextBits(reader, 1);
+    pos = inflateBlock(reader, nextBits(reader, 2), out, pos, expectedBytes);
+  }
+  if (pos !== expectedBytes) {
+    throw new PbrPngDecodeError('png.corrupt', 'PNG scanline byte count mismatch.');
+  }
+  return out;
+};
+
+interface ParsedPbrChunks {
+  readonly width: number;
+  readonly height: number;
+  readonly colorType: number;
+  readonly bitDepth: number;
+  readonly hasSrgbTag: boolean;
+  readonly plte: Uint8Array | null;
+  readonly trns: Uint8Array | null;
+  readonly idatParts: readonly Uint8Array[];
+}
+
+const checkPngSignature = (bytes: Uint8Array): void => {
+  if (bytes.length < 33) {
+    throw new PbrPngDecodeError('png.header', 'PNG buffer is too short.');
+  }
+  for (let i = 0; i < PNG_SIG.length; i += 1) {
+    if (bytes[i] !== PNG_SIG[i]) {
+      throw new PbrPngDecodeError('png.header', 'Invalid PNG signature.');
+    }
+  }
+};
+
+const parsePbrPngChunks = (bytes: Uint8Array): ParsedPbrChunks => {
+  checkPngSignature(bytes);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let width = 0;
+  let height = 0;
+  let colorType = -1;
+  let bitDepth = 0;
+  let seenIhdr = false;
+  let seenIend = false;
+  let hasSrgbTag = false;
+  let plte: Uint8Array | null = null;
+  let trns: Uint8Array | null = null;
+  const idatParts: Uint8Array[] = [];
+  for (let offset = 8; offset + 12 <= bytes.length;) {
+    const len = view.getUint32(offset);
+    if (len > bytes.length - offset - 12) {
+      throw new PbrPngDecodeError('png.corrupt', 'Truncated PNG chunk.');
+    }
+    const type = String.fromCharCode(
+      bytes[offset + 4]!,
+      bytes[offset + 5]!,
+      bytes[offset + 6]!,
+      bytes[offset + 7]!,
+    );
+    const expectedCrc = view.getUint32(offset + 8 + len);
+    const actualCrc = crc32(bytes, offset + 4, offset + 8 + len);
+    if (actualCrc !== expectedCrc) {
+      throw new PbrPngDecodeError('png.crc', `PNG CRC mismatch in chunk ${type}.`);
+    }
+    const payload = bytes.subarray(offset + 8, offset + 8 + len);
+    offset += 12 + len;
+    if (type === 'IHDR') {
+      if (len !== 13 || payload[10] !== 0 || payload[11] !== 0 || payload[12] !== 0) {
+        throw new PbrPngDecodeError('png.format', 'Unsupported PNG IHDR encoding or interlace.');
+      }
+      width = view.getUint32(8 + 8);
+      height = view.getUint32(8 + 12);
+      bitDepth = payload[8]!;
+      colorType = payload[9]!;
+      seenIhdr = true;
+    } else if (type === 'sRGB') {
+      hasSrgbTag = true;
+    } else if (type === 'gAMA' && len === 4) {
+      const gamma = view.getUint32(offset - 8);
+      if (gamma > 40000 && gamma < 50000) hasSrgbTag = true;
+    } else if (type === 'PLTE') {
+      plte = payload;
+    } else if (type === 'tRNS') {
+      trns = payload;
+    } else if (type === 'IDAT') {
+      idatParts.push(payload);
+    } else if (type === 'IEND') {
+      seenIend = true;
+      break;
+    }
+  }
+  if (!seenIhdr || !seenIend || idatParts.length === 0) {
+    throw new PbrPngDecodeError('png.corrupt', 'PNG missing required IHDR, IDAT, or IEND chunk.');
+  }
+  return { width, height, colorType, bitDepth, hasSrgbTag, plte, trns, idatParts };
+};
+
+const pbrScanlineLayout = (
+  colorType: number,
+  bitDepth: number,
+  width: number,
+): { readonly rowBytes: number; readonly bpp: number; readonly channels: 1 | 2 | 3 | 4 } => {
+  if (colorType === 0 && bitDepth === 8) return { rowBytes: width, bpp: 1, channels: 1 };
+  if (colorType === 4 && bitDepth === 8) return { rowBytes: width * 2, bpp: 2, channels: 2 };
+  if (colorType === 2 && bitDepth === 8) return { rowBytes: width * 3, bpp: 3, channels: 3 };
+  if (colorType === 6 && bitDepth === 8) return { rowBytes: width * 4, bpp: 4, channels: 4 };
+  if (colorType === 3 && (bitDepth === 1 || bitDepth === 2 || bitDepth === 4 || bitDepth === 8)) {
+    return { rowBytes: Math.ceil((width * bitDepth) / 8), bpp: 1, channels: 3 };
+  }
+  throw new PbrPngDecodeError(
+    'png.format',
+    `Unsupported PNG colorType=${colorType} bitDepth=${bitDepth}; expected 8-bit gray/RGB/RGBA/indexed.`,
+  );
+};
+
+const paethPred = (a: number, b: number, c: number): number => {
+  const p = a + b - c;
+  const pa = Math.abs(p - a);
+  const pb = Math.abs(p - b);
+  const pc = Math.abs(p - c);
+  return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+};
+
+const expandPbrRow = (
+  row: Uint8Array,
+  rgba: Uint8Array,
+  dstBase: number,
+  parsed: ParsedPbrChunks,
+): void => {
+  const { width, colorType, bitDepth, plte, trns } = parsed;
+  for (let x = 0; x < width; x += 1) {
+    const dst = dstBase + x * 4;
+    if (colorType === 0) {
+      const v = row[x]!;
+      rgba[dst] = v;
+      rgba[dst + 1] = v;
+      rgba[dst + 2] = v;
+      rgba[dst + 3] = 255;
+    } else if (colorType === 4) {
+      const v = row[x * 2]!;
+      rgba[dst] = v;
+      rgba[dst + 1] = v;
+      rgba[dst + 2] = v;
+      rgba[dst + 3] = row[x * 2 + 1]!;
+    } else if (colorType === 2) {
+      rgba[dst] = row[x * 3]!;
+      rgba[dst + 1] = row[x * 3 + 1]!;
+      rgba[dst + 2] = row[x * 3 + 2]!;
+      rgba[dst + 3] = 255;
+    } else if (colorType === 6) {
+      rgba[dst] = row[x * 4]!;
+      rgba[dst + 1] = row[x * 4 + 1]!;
+      rgba[dst + 2] = row[x * 4 + 2]!;
+      rgba[dst + 3] = row[x * 4 + 3]!;
+    } else {
+      const perByte = 8 / bitDepth;
+      const mask = (1 << bitDepth) - 1;
+      const idx = (row[Math.floor(x / perByte)]! >>> (8 - bitDepth * ((x % perByte) + 1))) & mask;
+      const p = idx * 3;
+      rgba[dst] = plte?.[p] ?? 0;
+      rgba[dst + 1] = plte?.[p + 1] ?? 0;
+      rgba[dst + 2] = plte?.[p + 2] ?? 0;
+      rgba[dst + 3] = trns && idx < trns.length ? trns[idx]! : 255;
+    }
+  }
+};
+
+const filterBytePred = (filter: number, a: number, b: number, c: number): number => {
+  if (filter === 1) return a;
+  if (filter === 2) return b;
+  if (filter === 3) return (a + b) >> 1;
+  if (filter === 4) return paethPred(a, b, c);
+  return 0;
+};
+
+const unfilterPbrRow = (
+  raw: Uint8Array,
+  base: number,
+  rowBytes: number,
+  bpp: number,
+  hasPrev: boolean,
+  curr: Uint8Array,
+  prev: Uint8Array,
+): void => {
+  const filter = raw[base]!;
+  if (filter > 4) {
+    throw new PbrPngDecodeError('png.corrupt', `Invalid PNG filter byte ${filter}.`);
+  }
+  for (let x = 0; x < rowBytes; x += 1) {
+    const a = x >= bpp ? curr[x - bpp]! : 0;
+    const b = hasPrev ? prev[x]! : 0;
+    const c = x >= bpp && hasPrev ? prev[x - bpp]! : 0;
+    curr[x] = (raw[base + 1 + x]! + filterBytePred(filter, a, b, c)) & 0xff;
+  }
+};
+
+const assertPbrPngDimensions = (
+  parsed: ParsedPbrChunks,
+  maxWidth: number,
+  maxHeight: number,
+  maxPixels: number,
+): void => {
+  const invalid =
+    parsed.width <= 0 ||
+    parsed.height <= 0 ||
+    parsed.width > maxWidth ||
+    parsed.height > maxHeight ||
+    parsed.width * parsed.height > maxPixels;
+  if (invalid) {
+    throw new PbrPngDecodeError(
+      'png.budget',
+      `PNG dimensions ${parsed.width}x${parsed.height} exceed ${maxWidth}x${maxHeight} (${maxPixels} px) budget.`,
+    );
+  }
+  if (parsed.colorType === 3 && parsed.plte === null) {
+    throw new PbrPngDecodeError('png.corrupt', 'Indexed PNG missing PLTE chunk.');
+  }
+};
+
+/** Decodes an authored PBR PNG map (8-bit gray/gray+alpha/RGB/RGBA/indexed) with CRC & budget checks. */
+export const decodePbrPngMap = (
+  bytes: Uint8Array,
+  limits: PbrPngDecodeLimits = {},
+): DecodedPbrPng => {
+  const maxBytes = limits.maxBytes ?? 16 * 1024 * 1024;
+  const maxWidth = limits.maxWidth ?? 1024;
+  const maxHeight = limits.maxHeight ?? 1024;
+  const maxPixels = limits.maxPixels ?? maxWidth * maxHeight;
+  if (bytes.byteLength > maxBytes) {
+    throw new PbrPngDecodeError(
+      'png.budget',
+      `PNG exceeds ${maxBytes} byte budget (${bytes.byteLength} bytes).`,
+    );
+  }
+  const parsed = parsePbrPngChunks(bytes);
+  assertPbrPngDimensions(parsed, maxWidth, maxHeight, maxPixels);
+  const { rowBytes, bpp, channels } = pbrScanlineLayout(
+    parsed.colorType,
+    parsed.bitDepth,
+    parsed.width,
+  );
+  const raw = inflatePngIdat(parsed.idatParts, (rowBytes + 1) * parsed.height);
+  const rgba = new Uint8Array(parsed.width * parsed.height * 4);
+  let curr = new Uint8Array(rowBytes);
+  let prev = new Uint8Array(rowBytes);
+  const stride = rowBytes + 1;
+  for (let y = 0; y < parsed.height; y += 1) {
+    unfilterPbrRow(raw, y * stride, rowBytes, bpp, y > 0, curr, prev);
+    expandPbrRow(curr, rgba, y * parsed.width * 4, parsed);
+    [prev, curr] = [curr, prev];
+  }
+  return {
+    width: parsed.width,
+    height: parsed.height,
+    colorType: parsed.colorType,
+    bitDepth: parsed.bitDepth,
+    channels,
+    hasSrgbTag: parsed.hasSrgbTag,
+    rgba,
+  };
+};

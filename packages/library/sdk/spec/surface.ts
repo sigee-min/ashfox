@@ -94,6 +94,19 @@ export const SURFACE_FLAG_BITS = Object.freeze({
 export const TERRAIN_ATLAS_VERSION = 2;
 export const TERRAIN_ATLAS_CHANNEL_LAYOUT = 'rgba_base_ormh_normal_basin' as const;
 
+export const SURFACE_TILE_SIZES = Object.freeze([16, 32, 64, 128, 256, 512] as const);
+export type SurfaceTilePx = (typeof SURFACE_TILE_SIZES)[number];
+export const MAX_SURFACE_TILE_PX = 512;
+export const MAX_SURFACE_ATLAS_PX = 4096;
+export const MAX_PBR_MAP_PX = 1024;
+export const MAX_PBR_MAP_BYTES = 16 * 1024 * 1024;
+export const SURFACE_SOURCE_KINDS = Object.freeze(['procedural', 'pbr_maps'] as const);
+export type SurfaceSourceKind = (typeof SURFACE_SOURCE_KINDS)[number];
+
+export function isSurfaceTilePx(value: unknown): value is SurfaceTilePx {
+  return typeof value === 'number' && (SURFACE_TILE_SIZES as readonly number[]).includes(value);
+}
+
 type SurfaceTuningSpec = Readonly<{
   macroMicroM: number;
   macroMicroWeight: number;

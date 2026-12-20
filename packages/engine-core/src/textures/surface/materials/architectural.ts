@@ -3,8 +3,10 @@ import { hash2d } from '../../../math/noise';
 import { fract, mixRgb, periodicVoronoi2 } from '../../procedural/noise';
 import {
   calibrateDiffuse,
+  desaturateRgb,
   edgeDist,
   microGrit,
+  microWear,
   nyquistFreq,
   quantizeRgb,
   sampleRamp,
@@ -216,13 +218,19 @@ export const sampleBevelFramePbr = (
     grooveMask = Math.max(grooveMask, innerGroove);
     if (d > innerD) h -= 0.06 * smoothstep(innerD, innerD + gw * 1.5, d);
   }
-  const chisel = tileValueNoise(u, v, nyquistFreq(36, size, 0.3), 12, seed + 67) - 0.5;
-  const grit = microGrit(u, v, 42, seed + 193, size) * noiseScale;
-  const height = clamp01(h + chisel * 0.032 + grit * 0.025);
+  const resScale = size >= 512 ? 2 : 1;
+  const chisel =
+    tileValueNoise(u, v, nyquistFreq(36 * resScale, size, 0.32), 12 * resScale, seed + 67) - 0.5;
+  const grit = microGrit(u, v, 42 * resScale, seed + 193, size) * noiseScale;
+  const wear = microWear(u, v, seed + 269, size) * noiseScale;
+  const height = clamp01(h + chisel * 0.032 + grit * 0.025 + wear * 0.02);
   const bevelEdge = clamp01(
     1 - Math.abs(outerRise - 0.5) * 2.5 + 1 - Math.abs(innerDrop - 0.5) * 2.5,
   );
-  const base = sampleRamp(colors, clamp01(0.3 + height * 0.62 + grit * 0.1), quantizeSteps);
+  const base = desaturateRgb(
+    sampleRamp(colors, clamp01(0.3 + height * 0.62 + grit * 0.1 + wear * 0.05), quantizeSteps),
+    0.22,
+  );
   const rgb = calibrateDiffuse(
     quantizeRgb(
       mixRgb(

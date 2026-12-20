@@ -73,8 +73,8 @@ vec4 ashfoxAtlasSample(sampler2D tex, vec2 uv, float layer, vec2 dx, vec2 dy) {
   vec4 rect = uAshfoxRects[int(layer)];
   vec2 scale = rect.zw;
   vec2 tilePx = max(vec2(textureSize(tex, 0)) * scale, vec2(1.0));
-  float mipFoot = max(1.0, max(length(dx), length(dy)) * max(tilePx.x, tilePx.y));
-  vec2 inset = clamp(vec2(0.5 * mipFoot) / tilePx, vec2(0.0), vec2(0.45));
+  vec2 mipFoot = max(vec2(1.0), vec2(length(vec2(dx.x, dy.x)), length(vec2(dx.y, dy.y))) * tilePx);
+  vec2 inset = clamp(0.5 * mipFoot / tilePx, vec2(0.0), vec2(0.45));
   vec2 safeUv = rect.xy + clamp(fract(uv), inset, vec2(1.0) - inset) * scale;
   return textureGrad(tex, safeUv, dx * scale, dy * scale);
 }
@@ -85,7 +85,15 @@ float ashfoxTerrainHeight(vec2 uv, float layer, vec2 dx, vec2 dy, bool varied) {
 }
 float ashfoxPomFetch(vec2 uv, float layer) {
   ivec2 size = textureSize(roughnessMap, 0);
-  ivec2 coord = clamp(ivec2(ashfoxAtlasUv(uv, layer) * vec2(size)), ivec2(0), size - ivec2(1));
+  if (layer < 0.0) {
+    ivec2 raw = clamp(ivec2(uv * vec2(size)), ivec2(0), size - ivec2(1));
+    return texelFetch(roughnessMap, raw, 0).a;
+  }
+  vec4 rect = uAshfoxRects[int(layer)];
+  vec2 sizeF = vec2(size);
+  ivec2 lo = clamp(ivec2(rect.xy * sizeF), ivec2(0), size - ivec2(1));
+  ivec2 hi = clamp(ivec2((rect.xy + rect.zw) * sizeF) - ivec2(1), lo, size - ivec2(1));
+  ivec2 coord = clamp(ivec2(ashfoxAtlasUv(uv, layer) * sizeF), lo, hi);
   return texelFetch(roughnessMap, coord, 0).a;
 }
 #elif defined(ASHFOX_ATLAS_POM)

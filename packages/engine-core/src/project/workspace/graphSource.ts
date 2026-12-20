@@ -21,11 +21,13 @@ import { errorDiagnostic, type SourceRef, type WorkspaceDiagnostic } from './dia
 import type { NodeRef, PackageIndex } from './graph/contract';
 import { resolveImport } from './graph/resolve';
 import { type WorkspaceLimits } from './limits';
+import type { PbrAssetMapRef } from './pbrAssets';
 
 export interface ParsedState {
   readonly unit: AssetSourceUnit;
   readonly imports: readonly WorkspaceParsedImport[];
   readonly abi: readonly WorkspaceAbiExport[];
+  readonly assetRefs: readonly PbrAssetMapRef[];
 }
 
 /** Memoized parser boundary shared by selected and whole-workspace passes. */
@@ -175,6 +177,45 @@ const convertParserDiagnostic = (
     ),
   });
 
+const PBR_MAP_FIELDS = ['albedo', 'normal', 'height', 'orm'] as const;
+
+const extractPbrAssetRefs = (
+  packageName: string,
+  path: string,
+  unit: AssetSourceUnit,
+): readonly PbrAssetMapRef[] => {
+  const refs: PbrAssetMapRef[] = [];
+  for (const decl of unit.declarations) {
+    if (decl.kind !== 'design' || decl.typedDesign?.schema !== 'surface_texture') continue;
+    const val = decl.typedDesign.value as {
+      readonly source?: string;
+      readonly maps?: Readonly<Record<string, unknown>>;
+    };
+    if (val.source !== 'pbr_maps' || !val.maps) continue;
+    const ref = sourceRefFor(packageName, path, {
+      packageName,
+      path,
+      start: decl.span.start,
+      end: decl.span.end,
+    });
+    for (const field of PBR_MAP_FIELDS) {
+      const target = val.maps[field];
+      if (typeof target === 'string') {
+        refs.push(
+          Object.freeze({
+            field,
+            path: target,
+            ownerFile: path,
+            textureId: decl.id,
+            source: ref,
+          }),
+        );
+      }
+    }
+  }
+  return Object.freeze(refs);
+};
+
 const parseSource = (
   packageName: string,
   path: string,
@@ -222,6 +263,7 @@ const parseSource = (
       expectedKind === 'module'
         ? Object.freeze(unit.declarations.filter((d) => d.exported).map(declarationAbi))
         : [],
+    assetRefs: extractPbrAssetRefs(packageName, path, unit),
   });
 };
 
