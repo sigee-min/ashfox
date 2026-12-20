@@ -11,6 +11,13 @@ import {
 import type { WorldAtmosphereWire } from '../../spec/worldManifest';
 import { threeAdapter, type ThreeCsm, type ThreeSkyEnvironmentBaker } from './adapter';
 import { getWorldLighting } from './worldLights';
+import {
+  createSunVisUniforms,
+  getWorldSunVisibilityPass,
+  SunVisibilityPass,
+  syncSunVisUniformValues,
+} from './sunVisibility/index';
+import { SUN_VISIBILITY_TIERS } from '../../spec/sunVisibility/index';
 import { WorldCascades } from './worldCascades';
 import { WorldFrameClock } from './worldFrame';
 import {
@@ -203,6 +210,7 @@ const CSM_SHADOW_BIAS = -0.00035;
 const CSM_SHADOW_NORMAL_BIAS = 0.045;
 const CSM_SHADOW_RADIUS = 2.0;
 const SUN_DAY_BASE = 2.97;
+
 export interface AshfoxAerialUniforms {
   readonly uAerialHorizonBase: { value: THREE.Vector3 };
   readonly uAerialHorizonRayleigh: { value: THREE.Vector3 };
@@ -333,6 +341,34 @@ export function createAshfoxWorldAtmosphere(
   const tier: LookQualityTier = options?.quality ?? 'balanced';
   const qualitySpec: LookQualitySpec = LOOK_QUALITY_TIERS[tier];
   const aerial = createAerialUniforms(tuning);
+  let skyVisibleRef: THREE.Mesh | null = null;
+  let localSunVis: SunVisibilityPass | null = null;
+  let sharedSunVis: SunVisibilityPass | null = null;
+  const sunVisUniforms = createSunVisUniforms(SUN_VISIBILITY_TIERS[tier]);
+  const worldMaterialAerial = { ...aerial, ...sunVisUniforms };
+  const resolveSunVis = (createIfMissing = false): SunVisibilityPass | null => {
+    const registered = worldRoot ? getWorldSunVisibilityPass(worldRoot) : undefined;
+    if (registered) {
+      if (localSunVis) {
+        localSunVis.dispose();
+        localSunVis = null;
+      }
+      if (sharedSunVis !== registered) {
+        sharedSunVis?.setUniformMirror(null);
+        sharedSunVis = registered;
+      }
+      registered.setUniformMirror(sunVisUniforms);
+      return registered;
+    }
+    sharedSunVis?.setUniformMirror(null);
+    sharedSunVis = null;
+    if (!localSunVis && createIfMissing) {
+      localSunVis = new SunVisibilityPass(tier, () => Boolean(skyVisibleRef?.visible));
+      localSunVis.setUniformMirror(sunVisUniforms);
+      localSunVis.attachToGroup(group);
+    }
+    return localSunVis;
+  };
   const skyU = {
     uZenith: uVal(new THREE.Color(tuning.fallbackSkyColor)),
     uHorizon: uVal(new THREE.Color(tuning.fallbackHorizonColor)),
@@ -372,6 +408,7 @@ export function createAshfoxWorldAtmosphere(
   sky.name = 'ashfoxWorldSky';
   sky.frustumCulled = false;
   sky.renderOrder = 900;
+  skyVisibleRef = sky;
   const hemi = new THREE.HemisphereLight('#bcd6f5', tuning.hemiGroundCoolHex, tuning.hemiDayBase);
   hemi.name = 'ashfoxWorldSkyFill';
   const group = new THREE.Group();
@@ -415,7 +452,7 @@ export function createAshfoxWorldAtmosphere(
     uAshfoxBlockLightGain: uVal(0),
     uAshfoxStageLightScale: uVal(1),
   };
-  const materials = createWorldMaterialStore(aerial, wetnessUniforms, lightBake);
+  const materials = createWorldMaterialStore(worldMaterialAerial, wetnessUniforms, lightBake);
   const readMeta = (): WorldAtmoMeta | undefined =>
     (worldRoot?.userData as { worldMeta?: WorldAtmoMeta } | undefined)?.worldMeta;
   const sceneUd = scene.userData as {
@@ -468,6 +505,31 @@ export function createAshfoxWorldAtmosphere(
   let sunIntensity = SUN_DAY_BASE;
   let environmentIntensity = WORLD_SCENE_ENV_BASE;
   const cascades = new WorldCascades();
+  const syncSunVisibility = (): void => {
+    const sunVis = resolveSunVis();
+    if (!sunVis) return;
+    const wet = wetness.getState();
+    const windScale = 1 + wet.rainIntensity * 2;
+    sunVis.updateFromAtmosphere(
+      csm,
+      cascades.getDirtyMask(),
+      sunDir,
+      sunColor,
+      sunIntensity,
+      {
+        altitudeM: skyU.uCloudAltitude.value,
+        coverage: skyU.uCloudCover.value,
+        density: skyU.uCloudDensity.value,
+        storm: skyU.uRainHaze.value,
+        clockS: skyU.uTime.value,
+        windScaleX: windScale,
+        windScaleZ: windScale,
+        cloudLayers: sunVis.tierSpec.cloudLayers,
+      },
+      renderer,
+    );
+    syncSunVisUniformValues(sunVisUniforms, sunVis.uniforms);
+  };
   const clearEnvBake = (pending: boolean, disposeBaker = false): void => {
     envRT?.dispose();
     envRT = null;
@@ -615,6 +677,9 @@ export function createAshfoxWorldAtmosphere(
       }
     });
     cascades.reset();
+    const sunVis = resolveSunVis(true);
+    if (renderer && sunVis) sunVis.ensureAtlas(renderer, csm);
+    syncSunVisibility();
     if (worldRoot && attached) prepareMeshes(worldRoot);
   };
 
@@ -758,6 +823,7 @@ export function createAshfoxWorldAtmosphere(
       skyLut.ensureBaked(renderer);
     }
     if (worldRoot) syncWorldFloraSunDir(worldRoot, sunDir);
+    syncSunVisibility();
     return resolved;
   };
 
@@ -822,9 +888,10 @@ export function createAshfoxWorldAtmosphere(
     if (bake) scheduleBake(false);
   };
 
-  return {
+  const api: AshfoxWorldAtmosphere = {
     attach(root, camera) {
       worldRoot = root;
+      resolveSunVis(true);
       getWorldLighting(root)?.attachPointShadows(scene);
       fog = null;
       clearEnvBake(true);
@@ -856,6 +923,11 @@ export function createAshfoxWorldAtmosphere(
       fog = null;
       clearEnvBake(false, true);
       skyLut.dispose();
+      sharedSunVis?.detachCsm(csm);
+      sharedSunVis?.setUniformMirror(null);
+      sharedSunVis = null;
+      localSunVis?.dispose();
+      localSunVis = null;
       csm?.remove();
       for (const light of csm?.lights ?? []) light.dispose();
       csm?.dispose();
@@ -882,6 +954,7 @@ export function createAshfoxWorldAtmosphere(
         cascades.update(csm, camera);
         csmProjection.copy(camera.projectionMatrix);
       }
+      syncSunVisibility();
     },
     updateStill(camera) {
       if (!attached || !enabled) return;
@@ -947,4 +1020,5 @@ export function createAshfoxWorldAtmosphere(
       skyMat.dispose();
     },
   };
+  return api;
 }

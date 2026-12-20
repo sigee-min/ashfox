@@ -194,7 +194,7 @@ function fillPointCasterMaterialState(
   const isArray = Array.isArray(caster.material);
   const matCount = Array.isArray(caster.material) ? caster.material.length : 1;
   const groups = caster.geometry.groups;
-  refs.push(caster.customDistanceMaterial ?? null);
+  refs.push(caster.customDistanceMaterial ?? null, caster.customDepthMaterial ?? null);
   values.push(isArray ? 1 : 0, matCount, groups.length);
   for (let i = 0; i < groups.length; i++) {
     const group = groups[i]!;

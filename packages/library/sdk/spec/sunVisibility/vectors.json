@@ -1,0 +1,303 @@
+{
+  "version": 1,
+  "tiers": {
+    "balanced": {
+      "blockerTaps": 4,
+      "filterTaps": 8,
+      "shaftSteps": 6,
+      "shaftScale": 0.25,
+      "depthAtlasScale": 0.25,
+      "maxPenumbraTexels": 6,
+      "cloudLayers": 2
+    },
+    "high": {
+      "blockerTaps": 8,
+      "filterTaps": 12,
+      "shaftSteps": 8,
+      "shaftScale": 0.25,
+      "depthAtlasScale": 0.25,
+      "maxPenumbraTexels": 8,
+      "cloudLayers": 2
+    },
+    "ultra": {
+      "blockerTaps": 12,
+      "filterTaps": 16,
+      "shaftSteps": 12,
+      "shaftScale": 0.25,
+      "depthAtlasScale": 0.25,
+      "maxPenumbraTexels": 12,
+      "cloudLayers": 3
+    }
+  },
+  "penumbra": [
+    {
+      "label": "contact_0_3m",
+      "blockerM": 10,
+      "receiverM": 10.3,
+      "angularRadiusRad": 0.00465,
+      "maxM": 2.5,
+      "expectedM": 0.001395
+    },
+    {
+      "label": "elevated_6_0m",
+      "blockerM": 10,
+      "receiverM": 16,
+      "angularRadiusRad": 0.00465,
+      "maxM": 2.5,
+      "expectedM": 0.0279
+    },
+    {
+      "label": "clamped_far",
+      "blockerM": 5,
+      "receiverM": 100,
+      "angularRadiusRad": 0.04,
+      "maxM": 2.5,
+      "expectedM": 2.5
+    },
+    {
+      "label": "no_gap",
+      "blockerM": 12,
+      "receiverM": 11,
+      "angularRadiusRad": 0.00465,
+      "maxM": 2.5,
+      "expectedM": 0
+    }
+  ],
+  "bias": [
+    {
+      "label": "near_cascade",
+      "texelWidthM": 0.03,
+      "depthSpanM": 280,
+      "expected": 0.000091
+    },
+    {
+      "label": "far_cascade",
+      "texelWidthM": 0.18,
+      "depthSpanM": 320,
+      "expected": 0.000478
+    }
+  ],
+  "penumbraUv": [
+    {
+      "label": "near_narrow",
+      "penumbraM": 0.02,
+      "orthoWidthM": 40,
+      "texelSize": 0.00048828125,
+      "minTexels": 0.65,
+      "maxTexels": 12,
+      "expected": 0.0005
+    },
+    {
+      "label": "mid_wide",
+      "penumbraM": 0.25,
+      "orthoWidthM": 40,
+      "texelSize": 0.00048828125,
+      "minTexels": 0.65,
+      "maxTexels": 12,
+      "expected": 0.005859
+    }
+  ],
+  "clouds": [
+    {
+      "label": "clear_noon",
+      "pos": [
+        0,
+        0,
+        0
+      ],
+      "sunDir": [
+        0.3,
+        0.85,
+        -0.43
+      ],
+      "altM": 220,
+      "cover": 0,
+      "density": 0,
+      "storm": 0,
+      "clockS": 0,
+      "wind": [
+        1,
+        1
+      ],
+      "layers": 2,
+      "expected": 1
+    },
+    {
+      "label": "land_t0",
+      "pos": [
+        0,
+        0.05,
+        -18
+      ],
+      "sunDir": [
+        0.3,
+        0.72,
+        -0.62
+      ],
+      "altM": 220,
+      "cover": 0.45,
+      "density": 1.3,
+      "storm": 0,
+      "clockS": 0,
+      "wind": [
+        1,
+        1
+      ],
+      "layers": 2,
+      "expected": 0.471187
+    },
+    {
+      "label": "land_t24",
+      "pos": [
+        0,
+        0.05,
+        -18
+      ],
+      "sunDir": [
+        0.3,
+        0.72,
+        -0.62
+      ],
+      "altM": 220,
+      "cover": 0.45,
+      "density": 1.3,
+      "storm": 0,
+      "clockS": 24,
+      "wind": [
+        1,
+        1
+      ],
+      "layers": 2,
+      "expected": 0.508477
+    },
+    {
+      "label": "water_t0",
+      "pos": [
+        0,
+        0,
+        -18
+      ],
+      "sunDir": [
+        0.3,
+        0.72,
+        -0.62
+      ],
+      "altM": 220,
+      "cover": 0.45,
+      "density": 1.3,
+      "storm": 0,
+      "clockS": 0,
+      "wind": [
+        1,
+        1
+      ],
+      "layers": 2,
+      "expected": 0.471187
+    },
+    {
+      "label": "storm_ultra",
+      "pos": [
+        -25,
+        2,
+        14
+      ],
+      "sunDir": [
+        0.2,
+        0.45,
+        -0.87
+      ],
+      "altM": 220,
+      "cover": 0.75,
+      "density": 1.8,
+      "storm": 0.9,
+      "clockS": 10,
+      "wind": [
+        2.2,
+        1.5
+      ],
+      "layers": 3,
+      "expected": 0.3376
+    },
+    {
+      "label": "night_below",
+      "pos": [
+        0,
+        0,
+        0
+      ],
+      "sunDir": [
+        0.2,
+        -0.24,
+        -0.95
+      ],
+      "altM": 220,
+      "cover": 0.9,
+      "density": 2,
+      "storm": 1,
+      "clockS": 5,
+      "wind": [
+        1,
+        1
+      ],
+      "layers": 3,
+      "expected": 1
+    }
+  ],
+  "shafts": [
+    {
+      "label": "open_forward",
+      "sunVis": 1,
+      "cloudTrans": 1,
+      "cosTheta": 0.92,
+      "g": 0.72,
+      "ext": 0.008,
+      "stepM": 8,
+      "viewTrans": 0.9,
+      "phase": 0.449903,
+      "dScatter": 0.025103,
+      "nextTrans": 0.844204
+    },
+    {
+      "label": "blocked_pillar",
+      "sunVis": 0,
+      "cloudTrans": 1,
+      "cosTheta": 0.92,
+      "g": 0.72,
+      "ext": 0.008,
+      "stepM": 8,
+      "viewTrans": 0.9,
+      "phase": 0.449903,
+      "dScatter": 0,
+      "nextTrans": 0.844204
+    },
+    {
+      "label": "side_scatter",
+      "sunVis": 1,
+      "cloudTrans": 0.6,
+      "cosTheta": 0,
+      "g": 0.72,
+      "ext": 0.008,
+      "stepM": 8,
+      "viewTrans": 0.75,
+      "phase": 0.020483,
+      "dScatter": 0.000571,
+      "nextTrans": 0.703504
+    }
+  ],
+  "bilateral": [
+    {
+      "label": "same_surface",
+      "centerM": 12,
+      "sampleM": 12.05,
+      "sigmaM": 0.35,
+      "expected": 0.989848
+    },
+    {
+      "label": "edge_jump",
+      "centerM": 12,
+      "sampleM": 22,
+      "sigmaM": 0.35,
+      "expected": 0
+    }
+  ]
+}
