@@ -367,7 +367,9 @@ const SUPPORTED_DEPTH: ReadonlySet<PostDepthConvention> = new Set([
   'view-positive-m',
 ]);
 
-const isFiniteMatrix16 = (m: ArrayLike<number>): boolean => {
+export const POST_PROJECTION_ERROR = 'Projection matrix must contain 16 finite floats';
+
+export const isFiniteMatrix16 = (m: ArrayLike<number>): boolean => {
   if (m.length !== 16) return false;
   for (let i = 0; i < 16; i += 1) {
     if (!Number.isFinite(m[i])) return false;
@@ -417,7 +419,7 @@ export const validatePostFrameInput = (input: PostFrameContractInput): PostValid
     );
   }
   if (input.projection !== undefined && !isFiniteMatrix16(input.projection)) {
-    push('post.projection', 'projection', 'Projection matrix must contain 16 finite floats');
+    push('post.projection', 'projection', POST_PROJECTION_ERROR);
   }
   if (input.invProjection !== undefined && !isFiniteMatrix16(input.invProjection)) {
     push(
