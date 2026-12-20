@@ -499,6 +499,37 @@ registerTest(
         [[0], 0],
       );
       releaseLodTransition(lod);
+      const all = [true, true, true];
+      const step = (want: number, nowMs: number, onRelease?: (t: number) => void, force = true) =>
+        stepLodTransition(lod, want, all, { nowMs, forceImmediate: force, onRelease });
+      for (const [label, hook, expLog, expCur, expVis, expRel] of [
+        ['control', () => {}, [0, 1], 2, '001', 2],
+        ['reselect', (cb: (t: number) => void) => void step(1, 171, cb), [0, 2], 1, '010', 2],
+        ['teardown', () => releaseLodTransition(lod), [0], 2, '001', 1],
+        ['reinit', () => (releaseLodTransition(lod), void step(0, 171)), [0], 0, '100', 0],
+      ] as const) {
+        const cbLog: [number, boolean][] = [];
+        tiers.forEach((t, i) => (t.visible = i === 0));
+        step(0, 0);
+        step(1, 150, undefined, false);
+        const onRelease = (t: number) => {
+          cbLog.push([t, tiers[t]!.visible]);
+          if (t === 0) hook(onRelease);
+        };
+        const out = step(2, 170, onRelease);
+        const state = label === 'reinit' ? step(0, 172) : out;
+        assert.deepEqual(
+          [cbLog, state.current, tiers.map((t) => +t.visible).join(''), state.releasedCount],
+          [expLog.map((t) => [t, false]), expCur, expVis, expRel],
+          label,
+        );
+        if (label === 'reselect') {
+          const away: [number, boolean][] = [];
+          const next = step(2, 400, (t) => away.push([t, tiers[t]!.visible]));
+          assert.deepEqual([away, next.current, next.releasedCount], [[[1, false]], 2, 3]);
+        }
+        releaseLodTransition(lod);
+      }
     }
     console.log('csmstream: real WebGL2 multi-tier shadows & post verified');
   })(),
