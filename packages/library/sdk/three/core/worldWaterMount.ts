@@ -98,6 +98,16 @@ const mergeWaterEnv = (target: MutableWaterEnv, next: WaterEnvUpdate): void => {
   if (typeof next.cloudCoverage === 'number') target.cloudCoverage = next.cloudCoverage;
   if (typeof next.cloudDensity === 'number') target.cloudDensity = next.cloudDensity;
   if (typeof next.cloudContrast === 'number') target.cloudContrast = next.cloudContrast;
+  if (typeof next.cloudAltitude === 'number') target.cloudAltitude = next.cloudAltitude;
+  if (next.cloudWindDir) (target.cloudWindDir ??= new THREE.Vector2()).copy(next.cloudWindDir);
+  if (typeof next.cloudWindSpeed === 'number') target.cloudWindSpeed = next.cloudWindSpeed;
+  if (typeof next.cloudTime === 'number') target.cloudTime = next.cloudTime;
+  if (typeof next.cloudStorm === 'number') target.cloudStorm = next.cloudStorm;
+  if ('cloudFieldTex' in next) target.cloudFieldTex = next.cloudFieldTex;
+  if (next.cloudFieldWindow) {
+    (target.cloudFieldWindow ??= new THREE.Vector4()).copy(next.cloudFieldWindow);
+  }
+  if (typeof next.cloudFieldReady === 'number') target.cloudFieldReady = next.cloudFieldReady;
   if (typeof next.rainIntensity === 'number') target.rainIntensity = next.rainIntensity;
   if (typeof next.wetness === 'number') target.wetness = next.wetness;
   if (typeof next.rippleTime === 'number') target.rippleTime = next.rippleTime;
@@ -353,6 +363,32 @@ const stepCameraTemporal = (
   return state.valid;
 };
 
+function syncWaterCloudUniforms(u: Record<string, THREE.IUniform>, env: WaterEnvUpdate): void {
+  if (typeof env.cloudCoverage === 'number') u.uCloudCoverage!.value = env.cloudCoverage;
+  if (typeof env.cloudDensity === 'number') u.uCloudDensity!.value = env.cloudDensity;
+  if (typeof env.cloudContrast === 'number') u.uCloudContrast!.value = env.cloudContrast;
+  if (typeof env.cloudAltitude === 'number' && u.uCloudAltitude) {
+    u.uCloudAltitude.value = env.cloudAltitude;
+  }
+  if (env.cloudWindDir && u.uCloudWindDir) {
+    (u.uCloudWindDir.value as THREE.Vector2).copy(env.cloudWindDir);
+  }
+  if (typeof env.cloudWindSpeed === 'number' && u.uCloudWindSpeed) {
+    u.uCloudWindSpeed.value = env.cloudWindSpeed;
+  }
+  if (typeof env.cloudTime === 'number' && u.uCloudTime) u.uCloudTime.value = env.cloudTime;
+  if (typeof env.cloudStorm === 'number' && u.uCloudStorm) u.uCloudStorm.value = env.cloudStorm;
+  if ('cloudFieldTex' in env && u.uCloudFieldTex) {
+    u.uCloudFieldTex.value = env.cloudFieldTex ?? null;
+  }
+  if (env.cloudFieldWindow && u.uCloudFieldWindow) {
+    (u.uCloudFieldWindow.value as THREE.Vector4).copy(env.cloudFieldWindow);
+  }
+  if (typeof env.cloudFieldReady === 'number' && u.uCloudFieldReady) {
+    u.uCloudFieldReady.value = env.cloudFieldReady;
+  }
+}
+
 function syncWaterEnvUniforms(
   mat: THREE.ShaderMaterial,
   env: WaterEnvUpdate | undefined,
@@ -374,9 +410,7 @@ function syncWaterEnvUniforms(
   }
   if (env.skyIrradiance) (u.uSkyIrradiance!.value as THREE.Color).copy(env.skyIrradiance);
   if (typeof env.daylight === 'number') u.uDaylight!.value = env.daylight;
-  if (typeof env.cloudCoverage === 'number') u.uCloudCoverage!.value = env.cloudCoverage;
-  if (typeof env.cloudDensity === 'number') u.uCloudDensity!.value = env.cloudDensity;
-  if (typeof env.cloudContrast === 'number') u.uCloudContrast!.value = env.cloudContrast;
+  syncWaterCloudUniforms(u, env);
   if (typeof env.rainIntensity === 'number') u.uRainIntensity!.value = env.rainIntensity;
   if (typeof env.wetness === 'number') u.uWetness!.value = env.wetness;
   if (typeof env.rippleTime === 'number') u.uAshfoxRippleTime!.value = env.rippleTime;
@@ -409,12 +443,29 @@ const nextEnvStale = (
   return next !== null && next === base && keep;
 };
 
+const pickCloudEnvReader = (
+  prev: (() => WaterEnvUpdate) | null,
+  env: WaterEnvUpdate,
+): (() => WaterEnvUpdate) | null => ('readCloudEnv' in env ? (env.readCloudEnv ?? null) : prev);
+
+const syncCloudBodies = (
+  bodies: Map<number, WaterBodyEntry>,
+  lastEnv: MutableWaterEnv,
+  env: WaterEnvUpdate | undefined,
+): void => {
+  if (!env) return;
+  mergeWaterEnv(lastEnv, env);
+  for (const { surface } of bodies.values()) syncWaterCloudUniforms(surface.uniforms, env);
+};
+
 const createWaterEnvState = (bodies: Map<number, WaterBodyEntry>, cam: CameraTemporalState) => {
   const lastEnv: MutableWaterEnv = {};
   let hasEnv = false;
   let envStale = false;
+  let readCloudEnv: (() => WaterEnvUpdate) | null = null;
   const syncEnv = (env?: WaterEnvUpdate): void => {
     if (!env) return;
+    readCloudEnv = pickCloudEnvReader(readCloudEnv, env);
     const aerialChanged = env.aerial !== undefined && (lastEnv.aerial ?? null) !== env.aerial;
     envStale = nextEnvStale(lastEnv.envMap, env, aerialChanged || envStale);
     mergeWaterEnv(lastEnv, env);
@@ -440,9 +491,20 @@ const createWaterEnvState = (bodies: Map<number, WaterBodyEntry>, cam: CameraTem
       }
       setSurfaceTemporalValid(entry.surface, cam.valid);
       syncWaterEnvUniforms(entry.surface, hasEnv ? lastEnv : undefined, entry.envSig, entry.aerial);
+      if (readCloudEnv) syncWaterCloudUniforms(entry.surface.uniforms, readCloudEnv());
     },
-    syncWetness: (rainIntensity: number, wetness: number, rippleTime: number): void =>
-      syncEnv({ rainIntensity, wetness, rippleTime }),
+    syncWetness: (rainIntensity: number, wetness: number, rippleTime: number): void => {
+      syncEnv({ rainIntensity, wetness, rippleTime });
+      syncCloudBodies(bodies, lastEnv, readCloudEnv?.());
+    },
+    clear(): void {
+      readCloudEnv = null;
+      lastEnv.cloudFieldTex = null;
+      lastEnv.envMap = null;
+      lastEnv.aerial = null;
+      hasEnv = false;
+      envStale = false;
+    },
     syncEnv,
   };
 };
@@ -630,6 +692,7 @@ function createWaterRegistryInternal(opts: {
       return uw;
     },
     dispose(scene?: THREE.Scene | null) {
+      envState.clear();
       underwater.dispose(scene);
       meshes.clear();
       activeMats.clear();

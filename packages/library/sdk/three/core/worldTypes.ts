@@ -126,6 +126,15 @@ export interface AshfoxWorldWaterEnv {
   readonly cloudCoverage?: number;
   readonly cloudDensity?: number;
   readonly cloudContrast?: number;
+  readonly cloudAltitude?: number;
+  readonly cloudWindDir?: THREE.Vector2;
+  readonly cloudWindSpeed?: number;
+  readonly cloudTime?: number;
+  readonly cloudStorm?: number;
+  readonly cloudFieldTex?: THREE.Texture | null;
+  readonly cloudFieldWindow?: THREE.Vector4;
+  readonly cloudFieldReady?: number;
+  readonly readCloudEnv?: (() => Partial<AshfoxWorldWaterEnv>) | null;
   readonly rainIntensity: number;
   readonly wetness: number;
   readonly rippleTime: number;

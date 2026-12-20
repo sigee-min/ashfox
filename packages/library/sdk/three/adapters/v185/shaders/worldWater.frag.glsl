@@ -42,6 +42,14 @@ uniform float uDaylight;
 uniform float uCloudCoverage;
 uniform float uCloudDensity;
 uniform float uCloudContrast;
+uniform float uCloudAltitude;
+uniform vec2 uCloudWindDir;
+uniform float uCloudWindSpeed;
+uniform float uCloudTime;
+uniform float uCloudStorm;
+uniform sampler2D uCloudFieldTex;
+uniform vec4 uCloudFieldWindow;
+uniform float uCloudFieldReady;
 uniform float uRainIntensity;
 uniform float uWetness;
 uniform float uAshfoxRippleTime;
@@ -486,15 +494,9 @@ vec2 rainImpactRingGrad(vec2 worldXZ, float t, float scale, float speed) {
   return grad;
 }
 
-// Matches worldSky.frag.glsl Beer-Lambert extinction scaling (beerK = 1.75 + 0.72 * contrast).
+// Shared overcast hemisphere blend factor from cloudDensity.glsl (indirect sky miss / env validity).
 float evalCloudAttenuation(float coverage, float density, float contrast) {
-  float cov = clamp(coverage, 0.0, 1.0);
-  float dens = max(density, 0.0);
-  if (cov <= 0.001 || dens <= 0.001) return 0.0;
-  float covWeight = smoothstep(0.35, 0.90, cov);
-  if (covWeight <= 0.0) return 0.0;
-  float beerK = 1.75 + 0.72 * max(contrast, 0.0);
-  return clamp(1.0 - exp(-covWeight * dens * beerK), 0.0, 1.0);
+  return ashfoxCloudOvercastFactor(coverage, density, contrast);
 }
 
 // Unified live weather state shared across reflection misses, baked env invalidation,
@@ -573,6 +575,16 @@ vec3 sampleEnvReflection(vec3 reflDir) {
   }
   return analyticMiss;
 }
+
+// @ashfox:hook waterReflectionMiss
+// Named shader composition point for R3 voxel ray reflection misses.
+// Passes world position, reflected direction, and the current weather-aware environment result.
+// Returns envResult unchanged when no ray provider is bound.
+#ifndef ASHFOX_WATER_REFLECTION_MISS_HOOK
+vec3 ashfoxWaterReflectionMiss(vec3 worldPos, vec3 reflDir, vec3 envResult) {
+  return envResult;
+}
+#endif
 
 bool waterUvInside(vec2 uv, float margin) {
   return uv.x > margin && uv.x < 1.0 - margin && uv.y > margin && uv.y < 1.0 - margin;
@@ -828,10 +840,26 @@ void main() {
 
   float marine = clamp(vMarine, 0.0, 1.0);
   float skyAccess = clamp(vSkyAccess, 0.03, 1.0);
-  vec3 sunIrrad = ashfoxSunIrradiance(uSunColor, L.y) * skyAccess;
+  float waterCloudTrans = ashfoxSampleCloudTransmittanceField(
+    uCloudFieldTex,
+    uCloudFieldWindow,
+    uCloudFieldReady,
+    vWorldPos,
+    L,
+    uCloudAltitude,
+    uCloudCoverage,
+    uCloudDensity,
+    uCloudContrast,
+    uCloudStorm,
+    uCloudTime,
+    uCloudWindDir,
+    uCloudWindSpeed
+  );
+  vec3 sunIrrad = ashfoxSunIrradiance(uSunColor, L.y) * skyAccess * waterCloudTrans;
   float rainOvercast = clamp(uRainIntensity * 0.55 + uWetness * 0.15, 0.0, 0.65);
   float daylightScale = mix(0.35, 1.0, clamp(uDaylight, 0.0, 1.0));
   vec3 skyIrradBase = length(uSkyIrradiance) > 0.001 ? uSkyIrradiance : mix(uHorizonColor, uSkyColor, 0.5);
+  // Keep indirect hemisphere skylight strictly separate from direct cloud-shadow transmittance.
   vec3 ambientIrrad = skyIrradBase * skyAccess * daylightScale * (1.0 - rainOvercast * 0.35);
   vec3 directSunIrrad = sunIrrad * (1.0 - rainOvercast * 0.65);
   vec3 extinction = mix(uWaterShoreAbsorbCoeff, uWaterAbsorbCoeff, max(marine, smoothstep(0.25, 2.5, vertDepthM)));
@@ -857,7 +885,7 @@ void main() {
   float fresnel = ashfoxSchlickFresnel(max(dot(N, V), 0.0), ASHFOX_FRESNEL_F0, ASHFOX_FRESNEL_MAX);
   vec3 R = reflect(-V, N);
   R.y = max(R.y, 0.0);
-  vec3 envMiss = sampleEnvReflection(R);
+  vec3 envMiss = ashfoxWaterReflectionMiss(vWorldPos, R, sampleEnvReflection(R));
   vec3 refl = envMiss;
   float ssrGain = clamp(uSsrWeight, 0.0, 1.0);
   if (uHasExternalSsr > 0.5 && ssrGain > 0.001) {
@@ -876,7 +904,7 @@ void main() {
   float reflWeight = clamp(fresnel * reflAccess, 0.0, 0.98);
 
   vec3 wState = evalWaterWeatherState();
-  float clearSkyGate = (1.0 - wState.z) * (1.0 - rainOvercast * 0.85) * (1.0 - wState.y * 0.92);
+  float clearSkyGate = waterCloudTrans * (1.0 - rainOvercast * 0.85) * (1.0 - wState.y * 0.92);
   float causticDistFade = ashfoxWaterCausticDistanceFade(dist);
   float causticGain = max(uCausticsStrength, 0.0) / ASHFOX_DEFAULT_CAUSTICS_STRENGTH;
   if (uDaylight > 0.002 && vertDepthM > 0.0 && L.y > 0.0 && causticDistFade > 0.0 && clearSkyGate > 0.002 && fallMask < 0.999 && reflWeight < 0.92) {

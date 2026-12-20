@@ -42,7 +42,9 @@ module presets {
     fog_warm_mix = 0;
     fog_height_falloff = 0.01;
     cloud_altitude = 220;
-    cloud_coverage = 0.32;
+    cloud_coverage = 0.44;
+    cloud_density = 1.15;
+    cloud_contrast = 1.25;
     exposure_ev = 0;
     grade_warm = #ffffff;
     grade_cool = #ffffff;
@@ -76,7 +78,9 @@ module presets {
     fog_warm_mix = 0.16;
     fog_height_falloff = 0.012;
     cloud_altitude = 220;
-    cloud_coverage = 0.4;
+    cloud_coverage = 0.48;
+    cloud_density = 1.2;
+    cloud_contrast = 1.3;
     exposure_ev = 0;
     grade_warm = #ffd9a8;
     grade_cool = #9fb4d8;
@@ -110,7 +114,9 @@ module presets {
     fog_warm_mix = 0;
     fog_height_falloff = 0.008;
     cloud_altitude = 220;
-    cloud_coverage = 0.28;
+    cloud_coverage = 0.38;
+    cloud_density = 1.1;
+    cloud_contrast = 1.2;
     exposure_ev = 0;
     grade_warm = #fff0dc;
     grade_cool = #b4c8e4;
@@ -144,7 +150,9 @@ module presets {
     fog_warm_mix = 0;
     fog_height_falloff = 0.014;
     cloud_altitude = 230;
-    cloud_coverage = 0.36;
+    cloud_coverage = 0.42;
+    cloud_density = 1.1;
+    cloud_contrast = 1.2;
     exposure_ev = 0.6;
     grade_warm = #ffb870;
     grade_cool = #6c80c0;
@@ -178,7 +186,9 @@ module presets {
     fog_warm_mix = 0;
     fog_height_falloff = 0.018;
     cloud_altitude = 180;
-    cloud_coverage = 0.82;
+    cloud_coverage = 0.84;
+    cloud_density = 1.25;
+    cloud_contrast = 1.35;
     exposure_ev = 0.2;
     grade_warm = #e8dcc8;
     grade_cool = #9aa8b8;

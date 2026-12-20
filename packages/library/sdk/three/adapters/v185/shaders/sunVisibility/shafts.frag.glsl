@@ -1,6 +1,7 @@
-// Half-resolution volumetric light shaft raymarcher (#3048 Track B).
-// Reconstructs world position to opaque or water depth, integrates cascade visibility,
-// #3036 cloud transmittance, Henyey-Greenstein phase, and Beer-Lambert extinction once.
+// Half-resolution volumetric light shaft raymarcher (#3048 Track B, #3273 R2).
+// Reconstructs world position to opaque or water depth, integrates cascade visibility
+// and shared world-space 3D cloud transmittance per sample, Henyey-Greenstein phase,
+// and Beer-Lambert extinction driven by fog_density.
 varying vec2 vUv;
 
 uniform sampler2D uDepthTex;
@@ -12,6 +13,10 @@ uniform vec4 uAshfoxCascadeSplits;
 uniform mat4 uAshfoxCascadeMatrices[4];
 uniform vec4 uAshfoxCloudShadow;
 uniform vec4 uAshfoxCloudWind;
+uniform vec4 uAshfoxCloudAdvect;
+uniform vec4 uAshfoxCloudFieldWindow;
+uniform sampler2D uAshfoxCloudFieldTex;
+uniform float uAshfoxCloudFieldReady;
 uniform vec4 uAshfoxSunVisDir;
 uniform vec3 uAshfoxSunVisSunColor;
 uniform vec4 uAshfoxShaftParams;
@@ -64,31 +69,11 @@ void main() {
     gl_FragColor = vec4(0.0, 0.0, 0.0, linearDepthM);
     return;
   }
-  float cloudTrans = 1.0;
-  if (uAshfoxCloudShadow.y > 0.001 && uAshfoxCloudShadow.z > 0.001) {
-    int cloudLayers = int(uAshfoxCloudWind.w + 0.5);
-    vec3 cloudMidPos = camPos + rayDir * (marchDist * 0.5);
-    cloudTrans = ashfoxSunVisCloudTransmittance(
-      cloudMidPos,
-      sunDir,
-      uAshfoxCloudShadow.x,
-      uAshfoxCloudShadow.y,
-      uAshfoxCloudShadow.z,
-      uAshfoxCloudWind.z,
-      uAshfoxCloudShadow.w,
-      uAshfoxCloudWind.xy,
-      cloudLayers
-    );
-    if (cloudTrans <= 0.0001) {
-      gl_FragColor = vec4(0.0, 0.0, 0.0, linearDepthM);
-      return;
-    }
-  }
-  float stepLen = marchDist / float(steps);
   float jitter = ashfoxShaftIgn(gl_FragCoord.xy);
-  // Hoist loop-invariant Beer-Lambert transmittance and scattering weight out of the raymarch loop.
-  float stepTrans = exp(-max(extinction, 0.0) * max(stepLen, 0.0));
-  float stepWeight = clamp(cloudTrans, 0.0, 1.0) * max(phase, 0.0) * (1.0 - stepTrans);
+  float invSteps = 1.0 / float(steps);
+  float safeExt = max(extinction, 0.0);
+  float safePhase = max(phase, 0.0);
+  bool hasClouds = uAshfoxCloudShadow.y > 0.001 && uAshfoxCloudShadow.z > 0.001;
 
   float invCount = 1.0 / float(max(cascadeCount, 1));
   int curIdx = -1;
@@ -100,8 +85,17 @@ void main() {
   float scatterAcc = 0.0;
   for (int i = 0; i < 16; i++) {
     if (i >= steps) break;
-    float t = (float(i) + jitter) * stepLen;
-    float nearDistFade = smoothstep(18.0, 72.0, t);
+    float u0 = float(i) * invSteps;
+    float u1 = float(i + 1) * invSteps;
+    // Concentrate samples in foreground/midground gaps while spanning full maxDistM.
+    float t0 = marchDist * (0.28 * u0 + 0.72 * u0 * u0);
+    float t1 = marchDist * (0.28 * u1 + 0.72 * u1 * u1);
+    float dt = max(t1 - t0, 0.0);
+    float t = mix(t0, t1, jitter);
+    float stepTrans = exp(-safeExt * dt);
+    float stepWeight = safePhase * (1.0 - stepTrans);
+    // Attenuate near-camera in-scatter so shaded foreground walls stay crisp while air gaps glare.
+    float nearDistFade = smoothstep(18.0, 64.0, t);
     float sunVis = 1.0;
     if (uAshfoxSunVisReady >= 0.5 && cascadeCount > 0) {
       int idx = cascadeCount - 1;
@@ -126,12 +120,32 @@ void main() {
         sunVis = p.z - curBias <= texture2D(uAshfoxSunDepthAtlas, atlasUv).r ? 1.0 : 0.0;
       }
     }
-    scatterAcc += viewTrans * sunVis * stepWeight * nearDistFade;
+    if (sunVis > 0.001) {
+      float cloudTrans = 1.0;
+      if (hasClouds) {
+        cloudTrans = ashfoxSampleCloudTransmittanceField(
+          uAshfoxCloudFieldTex,
+          uAshfoxCloudFieldWindow,
+          uAshfoxCloudFieldReady,
+          camPos + rayDir * t,
+          sunDir,
+          uAshfoxCloudShadow.x,
+          uAshfoxCloudShadow.y,
+          uAshfoxCloudShadow.z,
+          uAshfoxCloudAdvect.w,
+          uAshfoxCloudWind.z,
+          uAshfoxCloudShadow.w,
+          uAshfoxCloudAdvect.xy,
+          uAshfoxCloudAdvect.z
+        );
+      }
+      scatterAcc += viewTrans * sunVis * cloudTrans * stepWeight * nearDistFade;
+    }
     viewTrans *= stepTrans;
   }
 
-  // Keep backlit foreground/midground silhouettes crisp while open sky around the sun glares.
-  float occlDistFade = mix(0.12, 1.0, smoothstep(28.0, 96.0, linearDepthM));
-  vec3 radiance = uAshfoxSunVisSunColor * (scatterAcc * 1.35 * occlDistFade) * daylightGate;
+  // Preserve foreground/midground silhouette shade contrast while open sky and air gaps hold full shafts.
+  float occlDistFade = mix(0.08, 1.0, smoothstep(24.0, 88.0, linearDepthM));
+  vec3 radiance = uAshfoxSunVisSunColor * (scatterAcc * 3.4 * occlDistFade) * daylightGate;
   gl_FragColor = vec4(radiance, linearDepthM);
 }

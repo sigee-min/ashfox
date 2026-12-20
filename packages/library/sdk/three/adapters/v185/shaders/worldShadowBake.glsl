@@ -7,6 +7,10 @@ uniform vec4 uAshfoxSunVisParams;
 uniform vec4 uAshfoxCascadeOrtho[4];
 uniform vec4 uAshfoxCloudShadow;
 uniform vec4 uAshfoxCloudWind;
+uniform vec4 uAshfoxCloudAdvect;
+uniform vec4 uAshfoxCloudFieldWindow;
+uniform sampler2D uAshfoxCloudFieldTex;
+uniform float uAshfoxCloudFieldReady;
 uniform vec4 uAshfoxSunVisDir;
 
 float ashfoxSunVisLinearDepth(float depth01, float nearM, float farM) {
@@ -41,113 +45,6 @@ float ashfoxSunVisHash21(vec2 p) {
   return fract((p3.x + p3.y) * p3.z);
 }
 
-float ashfoxSunVisValueNoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  float a = ashfoxSunVisHash21(i);
-  float b = ashfoxSunVisHash21(i + vec2(1.0, 0.0));
-  float c = ashfoxSunVisHash21(i + vec2(0.0, 1.0));
-  float d = ashfoxSunVisHash21(i + vec2(1.0, 1.0));
-  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-}
-
-float ashfoxSunVisCloudFbm3(vec2 p) {
-  float s = 0.55 * ashfoxSunVisValueNoise(p);
-  vec2 q = vec2(0.8 * p.x - 0.6 * p.y, 0.6 * p.x + 0.8 * p.y) * 2.04 + vec2(13.7, 7.3);
-  s += 0.30 * ashfoxSunVisValueNoise(q);
-  q = vec2(0.8 * q.x - 0.6 * q.y, 0.6 * q.x + 0.8 * q.y) * 2.03 + vec2(5.1, 19.4);
-  s += 0.15 * ashfoxSunVisValueNoise(q);
-  return s;
-}
-
-vec2 ashfoxSunVisCloudUv(
-  vec3 worldPos,
-  vec3 sunDir,
-  float cloudAltM,
-  vec2 layerScale,
-  vec2 driftRate,
-  vec2 layerOffset,
-  float clockS,
-  vec2 windScale
-) {
-  float altScale = clamp(cloudAltM, 60.0, 1200.0) / 220.0;
-  float sy = max(sunDir.y, 0.08);
-  float dist = max(0.0, cloudAltM - worldPos.y) / sy;
-  vec2 hit = worldPos.xz + sunDir.xz * dist;
-  vec2 dirXZ = hit / (max(cloudAltM, 1.0) * 1.15);
-  return dirXZ * (layerScale / altScale) + clockS * driftRate * windScale + layerOffset;
-}
-
-float ashfoxSunVisCloudTransmittance(
-  vec3 worldPos,
-  vec3 sunDir,
-  float cloudAltM,
-  float coverage,
-  float density,
-  float storm,
-  float clockS,
-  vec2 windScale,
-  int layerCount
-) {
-  float s = clamp(storm, 0.0, 1.0);
-  float effCover = mix(coverage, max(coverage, 0.88), s);
-  float effDensity = max(density, 0.0) * (1.0 + s * 0.95);
-  if (sunDir.y <= 0.01 || effCover <= 0.001 || effDensity <= 0.001 || layerCount <= 0) {
-    return 1.0;
-  }
-  float oneMinusA = 1.0;
-  vec2 uv0 = ashfoxSunVisCloudUv(
-    worldPos,
-    sunDir,
-    cloudAltM,
-    vec2(0.42, 0.42),
-    vec2(0.009, 0.0035),
-    vec2(0.0, 0.0),
-    clockS,
-    windScale
-  );
-  float thr0 = 0.66 - effCover * 0.42;
-  float d0 = smoothstep(thr0, thr0 + 0.14, ashfoxSunVisCloudFbm3(uv0));
-  float a0 = 1.0 - exp(-d0 * effDensity * 1.65);
-  oneMinusA *= (1.0 - a0);
-  if (layerCount >= 2) {
-    vec2 uv1 = ashfoxSunVisCloudUv(
-      worldPos,
-      sunDir,
-      cloudAltM * 1.65,
-      vec2(0.72 / 1.65, 0.72 / 1.65),
-      vec2(0.015, 0.0055),
-      vec2(3.7, -2.1),
-      clockS,
-      windScale
-    );
-    float thr1 = 0.69 - effCover * 0.36;
-    float d1 = smoothstep(thr1, thr1 + 0.16, ashfoxSunVisCloudFbm3(uv1));
-    float a1 = 1.0 - exp(-d1 * effDensity * 1.02);
-    oneMinusA *= (1.0 - a1);
-  }
-  if (layerCount >= 3) {
-    vec2 uv2 = ashfoxSunVisCloudUv(
-      worldPos,
-      sunDir,
-      cloudAltM * 2.8,
-      vec2(1.45 / 2.8, 0.55 / 2.8),
-      vec2(0.024, 0.007),
-      vec2(-5.3, 4.1),
-      clockS,
-      windScale
-    );
-    float thr2 = 0.72 - effCover * 0.30;
-    float d2 = smoothstep(thr2, thr2 + 0.18, ashfoxSunVisCloudFbm3(uv2));
-    float a2 = 1.0 - exp(-d2 * effDensity * 0.52);
-    oneMinusA *= (1.0 - a2);
-  }
-  float horizonFade = smoothstep(0.01, 0.14, sunDir.y);
-  float alpha = clamp(1.0 - oneMinusA, 0.0, 0.92) * horizonFade;
-  return clamp(1.0 - alpha * 0.72, 0.0, 1.0);
-}
-
 int ashfoxFindCascadeIndex(vec4 shadowCoord) {
   int idx = 0;
   #if ( NUM_DIR_LIGHT_SHADOWS > 1 )
@@ -173,17 +70,21 @@ vec4 ashfoxCascadeOrthoFor(int idx) {
 }
 
 float ashfoxPcssCloudAtten() {
-  int cloudLayers = int(uAshfoxCloudWind.w + 0.5);
-  return ashfoxSunVisCloudTransmittance(
+  vec3 sunDir = normalize(uAshfoxSunVisDir.xyz);
+  return ashfoxSampleCloudTransmittanceField(
+    uAshfoxCloudFieldTex,
+    uAshfoxCloudFieldWindow,
+    uAshfoxCloudFieldReady,
     vAshfoxWetPos,
-    normalize(uAshfoxSunVisDir.xyz),
+    sunDir,
     uAshfoxCloudShadow.x,
     uAshfoxCloudShadow.y,
     uAshfoxCloudShadow.z,
+    uAshfoxCloudAdvect.w,
     uAshfoxCloudWind.z,
     uAshfoxCloudShadow.w,
-    uAshfoxCloudWind.xy,
-    cloudLayers
+    uAshfoxCloudAdvect.xy,
+    uAshfoxCloudAdvect.z
   );
 }
 

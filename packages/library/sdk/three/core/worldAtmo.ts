@@ -849,6 +849,74 @@ const createWetTuningUniforms = (wTune: WetnessTuningSpec) => ({
   ),
 });
 
+const buildCloudInput = (
+  skyU: {
+    readonly uCloudAltitude: { value: number };
+    readonly uCloudCover: { value: number };
+    readonly uCloudDensity: { value: number };
+    readonly uCloudContrast: { value: number };
+    readonly uRainHaze: { value: number };
+    readonly uTime: WorldFrameClock;
+  },
+  cloudVol: ReturnType<typeof createCloudVolumeUniforms>,
+  camPos: THREE.Vector3,
+  windScale: number,
+  sunVis: SunVisibilityPass,
+) => ({
+  altitudeM: skyU.uCloudAltitude.value,
+  coverage: skyU.uCloudCover.value,
+  density: skyU.uCloudDensity.value,
+  contrast: skyU.uCloudContrast.value,
+  storm: skyU.uRainHaze.value,
+  clockS: skyU.uTime.value,
+  windScaleX: windScale,
+  windScaleZ: windScale,
+  windDirX: cloudVol.uCloudWindDir.value.x,
+  windDirZ: cloudVol.uCloudWindDir.value.y,
+  windSpeedMps: cloudVol.uCloudWindSpeed.value,
+  camPos,
+  cloudLayers: sunVis.tierSpec.cloudLayers,
+});
+
+const createWaterCloudEnvSync = (
+  skyU: {
+    readonly uCloudCover: { value: number };
+    readonly uCloudDensity: { value: number };
+    readonly uCloudContrast: { value: number };
+    readonly uCloudAltitude: { value: number };
+    readonly uTime: WorldFrameClock;
+    readonly uRainHaze: { value: number };
+  },
+  cloudVol: ReturnType<typeof createCloudVolumeUniforms>,
+  sunVisU: ReturnType<typeof createSunVisUniforms>,
+) => {
+  const env = {
+    cloudCoverage: skyU.uCloudCover.value,
+    cloudDensity: skyU.uCloudDensity.value,
+    cloudContrast: skyU.uCloudContrast.value,
+    cloudAltitude: skyU.uCloudAltitude.value,
+    cloudWindDir: cloudVol.uCloudWindDir.value,
+    cloudWindSpeed: cloudVol.uCloudWindSpeed.value,
+    cloudTime: skyU.uTime.value,
+    cloudStorm: skyU.uRainHaze.value,
+    cloudFieldTex: sunVisU.uAshfoxCloudFieldTex.value,
+    cloudFieldWindow: sunVisU.uAshfoxCloudFieldWindow.value,
+    cloudFieldReady: sunVisU.uAshfoxCloudFieldReady.value,
+  };
+  return () => {
+    env.cloudCoverage = skyU.uCloudCover.value;
+    env.cloudDensity = skyU.uCloudDensity.value;
+    env.cloudContrast = skyU.uCloudContrast.value;
+    env.cloudAltitude = skyU.uCloudAltitude.value;
+    env.cloudWindSpeed = cloudVol.uCloudWindSpeed.value;
+    env.cloudTime = skyU.uTime.value;
+    env.cloudStorm = skyU.uRainHaze.value;
+    env.cloudFieldReady = sunVisU.uAshfoxCloudFieldReady.value;
+    env.cloudFieldTex = env.cloudFieldReady > 0.5 ? sunVisU.uAshfoxCloudFieldTex.value : null;
+    return env;
+  };
+};
+
 interface WorldAtmoMeta {
   readonly seaLevel?: number;
   readonly atmosphere?: WorldAtmosphereWire;
@@ -1028,24 +1096,16 @@ export function createAshfoxWorldAtmosphere(
   const syncSunVisibility = (): void => {
     const sunVis = resolveSunVis();
     if (!sunVis) return;
-    const wet = wetness.getState();
-    const windScale = 1 + wet.rainIntensity * 2;
+    const windScale = 1 + wetness.getState().rainIntensity * 2;
+    const fogExt = aerial.uAerialFogDensity.value + aerial.uAerialMistDensity.value;
+    sunVis.uniforms.uAshfoxShaftParams.value.x = Math.max(0, fogExt);
     sunVis.updateFromAtmosphere(
       csm,
       cascades.getDirtyMask(),
       sunDir,
       sunColor,
       sunIntensity,
-      {
-        altitudeM: skyU.uCloudAltitude.value,
-        coverage: skyU.uCloudCover.value,
-        density: skyU.uCloudDensity.value,
-        storm: skyU.uRainHaze.value,
-        clockS: skyU.uTime.value,
-        windScaleX: windScale,
-        windScaleZ: windScale,
-        cloudLayers: sunVis.tierSpec.cloudLayers,
-      },
+      buildCloudInput(skyU, cloudVolumeUniforms, skyFrame.cam, windScale, sunVis),
       renderer,
     );
     syncSunVisUniformValues(sunVisUniforms, sunVis.uniforms);
@@ -1382,6 +1442,8 @@ export function createAshfoxWorldAtmosphere(
     if (bake) scheduleBake(false);
   };
 
+  const syncWaterCloudEnv = createWaterCloudEnvSync(skyU, cloudVolumeUniforms, sunVisUniforms);
+
   const api: AshfoxWorldAtmosphere = {
     attach(root, camera) {
       worldRoot = root;
@@ -1515,9 +1577,8 @@ export function createAshfoxWorldAtmosphere(
         aerial: attached && enabled ? aerial : null,
         skyIrradiance,
         daylight: stageDaylight,
-        cloudCoverage: skyU.uCloudCover.value,
-        cloudDensity: skyU.uCloudDensity.value,
-        cloudContrast: skyU.uCloudContrast.value,
+        ...syncWaterCloudEnv(),
+        readCloudEnv: syncWaterCloudEnv,
         rainIntensity: wet.rainIntensity,
         wetness: wet.surfaceWetness,
         rippleTime: wetness.getRippleTime(),

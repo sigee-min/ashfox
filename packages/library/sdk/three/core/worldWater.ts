@@ -11,6 +11,7 @@ import {
 import type { ResolvedWater } from '../../spec/worldManifest';
 import { DEPTH_SURFACE_NEUTRAL_DEFAULTS, DEPTH_SURFACE_TUNING } from '../../spec/depthSurface';
 import { threeAdapter } from './adapter';
+import { CLOUD_VOLUME_CONFIG } from './cloudVolume';
 import {
   ThreeWaterSnapshotPool,
   type WaterSnapshotStats,
@@ -28,6 +29,27 @@ const FOAM_STYLE_CODE: Readonly<Record<WaterFoamStyle, number>> = {
 };
 const DEFAULT_FOAM_PERSISTENCE_S = 1.8;
 const DEFAULT_CHOPPINESS = 0.35;
+
+function buildWaterCloudUniforms(atmo: AtmoTuningSpec) {
+  const len = Math.hypot(CLOUD_VOLUME_CONFIG.baseWindDirX, CLOUD_VOLUME_CONFIG.baseWindDirZ);
+  return {
+    uCloudAltitude: { value: atmo.defaultCloudAltitude },
+    uCloudWindDir: {
+      value: new THREE.Vector2(
+        CLOUD_VOLUME_CONFIG.baseWindDirX / len,
+        CLOUD_VOLUME_CONFIG.baseWindDirZ / len,
+      ),
+    },
+    uCloudWindSpeed: { value: CLOUD_VOLUME_CONFIG.baseWindSpeedMps },
+    uCloudTime: { value: 0 },
+    uCloudStorm: { value: 0 },
+    uCloudFieldTex: { value: null },
+    uCloudFieldWindow: {
+      value: new THREE.Vector4(0, 0, 1 / CLOUD_VOLUME_CONFIG.fieldSpanM, atmo.defaultCloudAltitude),
+    },
+    uCloudFieldReady: { value: 0 },
+  };
+}
 const RENDERER_ANISOTROPY_CACHE = new WeakMap<THREE.WebGLRenderer, number>();
 
 function cachedWaterAnisotropy(renderer: THREE.WebGLRenderer): number {
@@ -226,6 +248,7 @@ export function createAshfoxWaterMaterial(
       uCloudCoverage: { value: (opts?.atmoTuning ?? WORLD_ATMO_TUNING).defaultCloudCoverage },
       uCloudDensity: { value: (opts?.atmoTuning ?? WORLD_ATMO_TUNING).defaultCloudDensity },
       uCloudContrast: { value: (opts?.atmoTuning ?? WORLD_ATMO_TUNING).defaultCloudContrast },
+      ...buildWaterCloudUniforms(opts?.atmoTuning ?? WORLD_ATMO_TUNING),
       uRainIntensity: { value: 0 },
       uWetness: { value: 0 },
       uAshfoxRippleTime: { value: 0 },

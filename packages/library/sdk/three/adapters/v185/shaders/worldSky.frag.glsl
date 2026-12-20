@@ -167,114 +167,7 @@ vec3 ashfoxEvalPhysicalSky(
 }
 
 // @section clouds
-// Deterministic 3D hashes for world-anchored gradient Perlin and cellular Worley fields.
-vec3 ashfoxHash33(vec3 p) {
-  p = vec3(
-    dot(p, vec3(127.1, 311.7, 74.7)),
-    dot(p, vec3(269.5, 183.3, 246.1)),
-    dot(p, vec3(113.5, 271.9, 124.6))
-  );
-  return fract(sin(p) * 43758.5453123);
-}
-
-float ashfoxCloudRemap(float val, float lo, float hi, float newLo, float newHi) {
-  return newLo + (val - lo) * (newHi - newLo) / max(hi - lo, 0.0001);
-}
-
-// Smooth 3D gradient Perlin noise in [0, 1] (zero 2D slice banding).
-float ashfoxPerlin3(vec3 p) {
-  vec3 i = floor(p);
-  vec3 f = fract(p);
-  vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-  float n000 = dot(ashfoxHash33(i + vec3(0.0, 0.0, 0.0)) * 2.0 - 1.0, f - vec3(0.0, 0.0, 0.0));
-  float n100 = dot(ashfoxHash33(i + vec3(1.0, 0.0, 0.0)) * 2.0 - 1.0, f - vec3(1.0, 0.0, 0.0));
-  float n010 = dot(ashfoxHash33(i + vec3(0.0, 1.0, 0.0)) * 2.0 - 1.0, f - vec3(0.0, 1.0, 0.0));
-  float n110 = dot(ashfoxHash33(i + vec3(1.0, 1.0, 0.0)) * 2.0 - 1.0, f - vec3(1.0, 1.0, 0.0));
-  float n001 = dot(ashfoxHash33(i + vec3(0.0, 0.0, 1.0)) * 2.0 - 1.0, f - vec3(0.0, 0.0, 1.0));
-  float n101 = dot(ashfoxHash33(i + vec3(1.0, 0.0, 1.0)) * 2.0 - 1.0, f - vec3(1.0, 0.0, 1.0));
-  float n011 = dot(ashfoxHash33(i + vec3(0.0, 1.0, 1.0)) * 2.0 - 1.0, f - vec3(0.0, 1.0, 1.0));
-  float n111 = dot(ashfoxHash33(i + vec3(1.0, 1.0, 1.0)) * 2.0 - 1.0, f - vec3(1.0, 1.0, 1.0));
-  float nx00 = mix(n000, n100, u.x);
-  float nx10 = mix(n010, n110, u.x);
-  float nx01 = mix(n001, n101, u.x);
-  float nx11 = mix(n011, n111, u.x);
-  return mix(mix(nx00, nx10, u.y), mix(nx01, nx11, u.y), u.z) * 0.5 + 0.5;
-}
-
-float ashfoxPerlinFbm3(vec3 p) {
-  float s = 0.0;
-  vec3 q = p;
-  for (int i = 0; i < 3; i++) {
-    float w = i == 0 ? 0.54 : (i == 1 ? 0.30 : 0.16);
-    s += w * ashfoxPerlin3(q);
-    q = i == 0 ? (q * 2.04 + vec3(11.3, 5.7, 17.1)) : (q * 2.07 + vec3(7.1, 13.4, 3.9));
-  }
-  return s;
-}
-
-// Inverted 3D Worley F1 cellular noise in [0, 1] for puffy billowing cloud lobes.
-float ashfoxWorley3(vec3 p) {
-  vec3 cell = floor(p);
-  vec3 f = fract(p);
-  float minD2 = 1.73;
-  for (int z = -1; z <= 1; z++) {
-    for (int y = -1; y <= 1; y++) {
-      for (int x = -1; x <= 1; x++) {
-        vec3 off = vec3(float(x), float(y), float(z));
-        vec3 pt = off + ashfoxHash33(cell + off) * 0.85 + 0.075 - f;
-        minD2 = min(minD2, dot(pt, pt));
-      }
-    }
-  }
-  return clamp(1.0 - sqrt(minD2), 0.0, 1.0);
-}
-
-// Altitude shaping: flat condensation base, rounded cumulus tops, deeper stratocumulus under storm cover.
-float ashfoxCloudHeightProfile(float h01, float coverage, float stormDeck) {
-  float baseIn = smoothstep(0.0, mix(0.14, 0.09, stormDeck), h01);
-  float cumulusOut = 1.0 - smoothstep(mix(0.42, 0.72, coverage), mix(0.86, 1.0, coverage), h01);
-  float anvilOut = 1.0 - smoothstep(0.76, 1.0, h01);
-  return baseIn * mix(cumulusOut, anvilOut, stormDeck * 0.68);
-}
-
-// World-anchored 3D Perlin-Worley density with open sky gaps and crisp cauliflower erosion.
-float ashfoxSampleCloudDensity(vec3 p, float h01, float coverage, float optDensity, float stormDeck, bool highDetail) {
-  float profile = ashfoxCloudHeightProfile(h01, coverage, stormDeck);
-  if (profile <= 0.002) return 0.0;
-  float perlin = ashfoxPerlinFbm3(p);
-  float worleyMacro = ashfoxWorley3(p * 1.15 + vec3(3.1, -1.7, 5.4));
-  // Nubis-style Perlin-Worley carving: preserves open clear sky gaps instead of flattening into a sheet.
-  float pw = clamp(perlin * 0.68 + worleyMacro * 0.52 - 0.18, 0.0, 1.0);
-  float cov = clamp(coverage, 0.0, 1.0);
-  float covLo = mix(0.68, 0.28, cov);
-  float baseD = clamp((pw * (0.45 + 0.72 * profile) - covLo) / max(1.0 - covLo, 0.12), 0.0, 1.0);
-  baseD *= profile;
-  if (baseD <= 0.003) return 0.0;
-  if (highDetail) {
-    float erodeW = 0.70 * ashfoxWorley3(p * 2.85 + vec3(-4.2, 2.6, 8.7)) +
-      0.30 * ashfoxPerlin3(p * 4.8 + vec3(9.4, -3.1, 1.8));
-    float edgeMask = 1.0 - smoothstep(0.08, 0.72, baseD);
-    baseD = clamp((baseD - (1.0 - erodeW) * 0.40 * edgeMask) / max(1.0 - (1.0 - erodeW) * 0.24 * edgeMask, 0.22), 0.0, 1.0);
-    // Sharpen outer silhouette slightly so volumetric cumulus puffs read as sculpted lobes, not fog smudges.
-    baseD = smoothstep(0.02, 0.46, baseD) * max(baseD, 0.35);
-  }
-  return baseD * optDensity;
-}
-
-// Analytic concentric spherical-shell intersection [tEnter, tExit] eliminating flat 2D horizon rings.
-vec2 ashfoxCloudShellSpan(float dirY, float camY, float baseAlt, float slabThick) {
-  float rPlanet = 18000.0;
-  float rOrigin = rPlanet + clamp(camY, 0.0, baseAlt * 0.85);
-  float rInner = rPlanet + baseAlt;
-  float rOuter = rInner + slabThick;
-  float mu = clamp(dirY, -1.0, 1.0);
-  float tInner = -rOrigin * mu + sqrt(max(rOrigin * rOrigin * (mu * mu - 1.0) + rInner * rInner, 0.0));
-  float tOuter = -rOrigin * mu + sqrt(max(rOrigin * rOrigin * (mu * mu - 1.0) + rOuter * rOuter, 0.0));
-  float tEnter = max(0.0, tInner);
-  float tExit = max(tEnter, min(tOuter, tEnter + 1800.0));
-  return vec2(tEnter, tExit);
-}
-
+// World-space 3D Perlin-Worley density and shell helpers are injected from cloudDensity.glsl.
 // Bounded 2-octave multiple scattering phase with crisp forward silver rim and cool back-scatter.
 float ashfoxCloudPhase(float cosTheta, float octave) {
   float gFwd = octave < 0.5 ? 0.78 : 0.36;
@@ -308,10 +201,11 @@ vec4 ashfoxEvalCloudVolume(
   }
   int steps = viewSteps > 32 ? 32 : viewSteps;
   int lSteps = lightSteps > 4 ? 4 : (lightSteps < 1 ? 1 : lightSteps);
-  float cov = clamp(coverage, 0.0, 1.0);
+  vec4 layer = ashfoxCloudLayerState(coverage, density, contrast, 0.0);
+  float cov = layer.x;
   float stormDeck = smoothstep(0.66, 0.96, cov);
   float baseAlt = clamp(altitude, 90.0, 900.0);
-  float slabThick = mix(145.0, 290.0, cov);
+  float slabThick = layer.w;
   vec2 span = ashfoxCloudShellSpan(dir.y, camPos.y, baseAlt, slabThick);
   float marchLen = span.y - span.x;
   if (marchLen <= 1.0) return vec4(0.0);
@@ -322,7 +216,7 @@ vec4 ashfoxEvalCloudVolume(
   float cosTheta = clamp(dot(dir, sunDir), -1.0, 1.0);
   float phase0 = ashfoxCloudPhase(cosTheta, 0.0);
   float phase1 = ashfoxCloudPhase(cosTheta, 1.0);
-  float kContrast = max(contrast, 0.0);
+  float kContrast = layer.z;
 
   vec3 sunLit = mix(vec3(1.24, 1.26, 1.28), sunColor * 1.72, 0.40);
   float horLum = dot(skyHorizon, vec3(0.2126, 0.7152, 0.0722));
@@ -335,9 +229,9 @@ vec4 ashfoxEvalCloudVolume(
   vec3 ambBase = mix(mix(nightBase, dayBase, cloudDay), graphiteBase, stormDeck * 0.88) * mix(1.0, 0.62, stormDeck);
 
   vec3 lightDir = sunDir.y > 0.04 ? normalize(sunDir) : normalize(vec3(sunDir.x * 0.35, 0.80, sunDir.z * 0.35));
-  // Higher world-anchored frequency produces distinct sculpted cumulus puffs and readable drift parallax.
-  float invScale = 1.0 / max(slabThick * 1.05, 160.0);
-  vec3 windOffset = vec3(windDir.x, 0.06, windDir.y) * (time * windSpeed * invScale);
+  // Shared world-anchored scale and wind advection matching terrain, water, and shafts.
+  float invScale = ashfoxCloudInvScale(slabThick);
+  vec3 windOffset = ashfoxCloudWindOffset(time, windDir, windSpeed, slabThick);
   float sigma = mix(0.048, 0.062, stormDeck);
   float beerK = 1.75 + 0.72 * kContrast;
 
@@ -347,7 +241,7 @@ vec4 ashfoxEvalCloudVolume(
     if (i >= steps || trans < 0.02) break;
     float t = span.x + (float(i) + jitterSeed) * stepLen;
     vec3 worldP = camPos + dir * t;
-    float rDist = length(vec3(worldP.x, worldP.y + 18000.0, worldP.z)) - 18000.0;
+    float rDist = ashfoxCloudRadius(worldP);
     float h01 = clamp((rDist - baseAlt) / slabThick, 0.0, 1.0);
     vec3 sampleP = worldP * invScale + windOffset;
     float d = ashfoxSampleCloudDensity(sampleP, h01, cov, optDensity, stormDeck, distScale > 0.05);
@@ -358,7 +252,7 @@ vec4 ashfoxEvalCloudVolume(
     for (int l = 0; l < 4; l++) {
       if (l >= lSteps) break;
       vec3 lp = worldP + lightDir * lDist;
-      float lr = length(vec3(lp.x, lp.y + 18000.0, lp.z)) - 18000.0;
+      float lr = ashfoxCloudRadius(lp);
       float lh = clamp((lr - baseAlt) / slabThick, 0.0, 1.0);
       odLight += ashfoxSampleCloudDensity(lp * invScale + windOffset, lh, cov, optDensity, stormDeck, false) * (lDist * 0.012);
       lDist *= 1.85;
@@ -456,9 +350,10 @@ void main() {
   vec3 effHaze = mix(vec3(dot(uHaze, vec3(0.2126, 0.7152, 0.0722))), uHaze, skySat);
   vec3 effGround = mix(vec3(dot(uGround, vec3(0.2126, 0.7152, 0.0722))), uGround, skySat);
   scatter = mix(scatter, vec3(dot(scatter, vec3(0.2126, 0.7152, 0.0722))), storm * 0.85) * mix(1.0, 0.65, storm * dayHaze);
-  float effCover = mix(uCloudCover, max(uCloudCover, 0.92), storm);
-  float effDensity = max(uCloudDensity, 0.0) * (1.0 + storm * 0.85);
-  float effContrast = max(uCloudContrast, 0.0) * (1.0 + storm * 0.40);
+  vec4 layer = ashfoxCloudLayerState(uCloudCover, uCloudDensity, uCloudContrast, storm);
+  float effCover = layer.x;
+  float effDensity = layer.y;
+  float effContrast = layer.z;
   int viewSteps = uCloudSteps > 0 ? uCloudSteps : (uCloudLayers >= 3 ? 32 : (uCloudLayers >= 2 ? 22 : 14));
   int lightSteps = uCloudLightSteps > 0 ? uCloudLightSteps : (uCloudLayers >= 2 ? 4 : 3);
   float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));

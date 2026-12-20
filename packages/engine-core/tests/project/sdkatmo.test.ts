@@ -7,6 +7,7 @@ import {
 } from '../../../library/sdk/spec/ambientWire';
 import { LOOK_CLOUDS_WIRE, LOOK_WEATHER_WIRE } from '../../../library/sdk/spec/lookWire';
 import { atmosphereFromLook } from '../../../library/sdk/spec/lookAtmosphere';
+import { compileSunVisibilityIr } from '../../../library/sdk/spec/sunVisibility/index';
 import { WetnessController } from '../../../library/sdk/spec/wetness';
 import { parseWorldSource } from '../../src/project/world';
 import { compileWithStdLook } from '../support/look';
@@ -325,6 +326,35 @@ const run = async (): Promise<void> => {
           flat.atmo.dispose();
           rigged.atmo.dispose();
         }
+        // 2e. Canonical sampler budget: heaviest showcase PBR+CSM+point+PCSS+cloud material stays <= 16 (with headroom for GI).
+        {
+          const t = new THREE.DataTexture(new Uint8Array(16).fill(200), 2, 2); t.needsUpdate = true;
+          const pmrem = new THREE.PMREMGenerator(renderer), env = pmrem.fromScene(new THREE.Scene()).texture;
+          const geo = new THREE.BoxGeometry();
+          geo.setAttribute('_sky_edge', new THREE.BufferAttribute(new Uint8Array(geo.attributes.position.count * 4).fill(255), 4, true));
+          geo.setAttribute('_light_st', new THREE.BufferAttribute(new Uint8Array(geo.attributes.position.count * 4).fill(128), 4, true));
+          const samplerTypes = [gl.SAMPLER_2D, gl.SAMPLER_2D_SHADOW, gl.SAMPLER_2D_ARRAY, gl.SAMPLER_2D_ARRAY_SHADOW, gl.SAMPLER_3D, gl.SAMPLER_CUBE, gl.SAMPLER_CUBE_SHADOW];
+          for (const [tier, maxWithoutGi] of [['high', 14], ['ultra', 15]] as const) {
+            const s = new THREE.Scene(), r = new THREE.Group(), c = new THREE.PerspectiveCamera(56, 1, 0.25, 400);
+            c.position.set(6, 6, 6); c.lookAt(0, 0, 0); s.environment = env;
+            const mat = new THREE.MeshStandardMaterial({ name: 'showcase_heavy_atlas_opaque', map: t, normalMap: t, roughnessMap: t, metalnessMap: t, aoMap: t, emissiveMap: t });
+            const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; r.add(m); s.add(r);
+            for (let i = 0; i < 2; i++) { const pl = new THREE.PointLight(0xffaa55, 4, 20); pl.castShadow = true; pl.position.set(i * 2 - 1, 3, 2); s.add(pl); }
+            const a = createAshfoxWorldAtmosphere(s, renderer, { quality: tier });
+            a.attach(r, c); a.setEnabled(true); a.update(c, 0.1);
+            renderer.shadowMap.enabled = true; renderer.render(s, c);
+            const prog = (renderer.properties.get(mat) as any)?.currentProgram?.program as WebGLProgram | undefined;
+            ok(prog && gl.getProgramParameter(prog, gl.LINK_STATUS), tier + ' heavy atlas program linked');
+            let count = 0; const names: string[] = [];
+            for (let i = 0, n = gl.getProgramParameter(prog!, gl.ACTIVE_UNIFORMS); i < n; i++) {
+              const info = gl.getActiveUniform(prog!, i);
+              if (info && samplerTypes.includes(info.type)) { count += info.size; names.push(info.name); }
+            }
+            ok(count <= maxWithoutGi, tier + ' samplers ' + count + ' > ' + maxWithoutGi + ': ' + names.join(','));
+            a.dispose(); mat.dispose();
+          }
+          env.dispose(); pmrem.dispose(); geo.dispose(); t.dispose();
+        }
         return { ok: true, glErr: gl.getError() };
       } finally {
         URL.revokeObjectURL(chunkUrl);
@@ -423,16 +453,27 @@ const run = async (): Promise<void> => {
         'ashfoxEvalCloudVolume(26,4,vec3(0.0),normalize(vec3(0.2,0.45,0.87)),vec3(0.0,0.5,0.86),vec3(1.0),vec3(0.5),vec3(0.1,0.3,0.7),0.8,0.5,1.0,220.0,0.0,vec2(0.92,0.39),7.5,0.5)',
         'ashfoxEvalCloudVolume(26,4,vec3(0.0),normalize(vec3(0.2,0.45,0.87)),vec3(0.0,0.5,0.86),vec3(1.0),vec3(0.5),vec3(0.1,0.3,0.7),0.8,2.5,1.0,220.0,0.0,vec2(0.92,0.39),7.5,0.5)',
         'vec4(ashfoxCloudShellSpan(0.0,10.0,220.0,200.0),ashfoxCloudShellSpan(0.05,10.0,220.0,200.0))',
+        'vec4(ashfoxCloudOpticalDepth(vec3(0.0),vec3(0.0,0.6,0.8),220.0,0.6,0.0,1.0,0.0,0.0,vec2(0.92,0.39),7.5,4),ashfoxCloudTransmittance(vec3(0.0),vec3(0.0,0.6,0.8),220.0,0.6,0.0,1.0,0.0,0.0,vec2(0.92,0.39),7.5,4),ashfoxCloudTransmittance(vec3(0.0),vec3(0.0,-0.2,0.98),220.0,0.9,2.0,1.0,0.0,0.0,vec2(0.92,0.39),7.5,4),ashfoxCloudTransmittance(vec3(0.0),vec3(0.0,0.6,0.8),220.0,0.85,1.5,1.0,0.0,0.0,vec2(0.92,0.39),7.5,4))',
+        'vec4(ashfoxCloudWindOffset(10.0,vec2(1.0,0.0),10.0,200.0).x-ashfoxCloudWindOffset(0.0,vec2(1.0,0.0),10.0,200.0).x-100.0*ashfoxCloudInvScale(200.0),ashfoxCloudWindOffset(10.0,vec2(1.0,0.0),10.0,200.0).z,ashfoxCloudTransmittance(vec3(0.0),vec3(0.0,0.6,0.8),220.0,0.85,1.5,0.5,0.0,0.0,vec2(0.92,0.39),7.5,4),ashfoxCloudTransmittance(vec3(0.0),vec3(0.0,0.6,0.8),220.0,0.85,1.5,2.5,0.0,0.0,vec2(0.92,0.39),7.5,4))',
       ]),
-      count: 6,
+      count: 8,
     },
   ]);
-  const [zeroD, zeroC, grazing, thin, thick, spans] = probes!;
+  const [zeroD, zeroC, grazing, thin, thick, spans, cOpt, cDrift] = probes!;
   assert.deepEqual([...zeroD!], [0, 0, 0, 0]);
   assert.deepEqual([...zeroC!], [0, 0, 0, 0]);
   assert.ok(grazing!.every(Number.isFinite) && spans!.every((v) => Number.isFinite(v) && v >= 0));
   assert.ok(spans![1]! - spans![0]! <= 1800.1 && spans![3]! - spans![2]! <= 1800.1);
   assert.ok(thick![3]! >= thin![3]!, 'monotonic cloud opacity with density');
+  assert.deepEqual([cOpt![0], cOpt![1], cOpt![2]], [0, 1, 1], 'zero od, zero density, night');
+  assert.ok(cOpt![3]! >= 0 && cOpt![3]! < 1 && cDrift![3]! <= cDrift![2]!, 'bounded & contrast');
+  assert.ok(Math.abs(cDrift![0]!) < 1e-4 && Math.abs(cDrift![1]!) < 1e-4, 'aligned wind offset');
+  assert.equal(
+    compileSunVisibilityIr({ ...baseAtmosphere(), fogDensity: 0 }, undefined, 'high').config
+      .shaftExtinction,
+    0,
+    'zero fog drives zero shaft extinction',
+  );
   console.log(
     'sdkatmo: cross-engine parity + real WebGL2 compiled GLB atmosphere, PMREM & world intent verified',
   );

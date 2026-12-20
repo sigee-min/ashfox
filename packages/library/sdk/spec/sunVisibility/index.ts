@@ -510,9 +510,7 @@ export function compileSunVisibilityIr(
     solarAngularRadiusRad:
       options?.solarAngularRadiusRad ?? SUN_VISIBILITY_DEFAULT_ANGULAR_RADIUS_RAD,
     maxPenumbraM: options?.maxPenumbraM ?? SUN_VISIBILITY_MAX_PENUMBRA_M,
-    shaftExtinction:
-      options?.shaftExtinction ??
-      Math.min(1, Math.max(SUN_VISIBILITY_SHAFT_EXTINCTION, fogDensity * 2)),
+    shaftExtinction: options?.shaftExtinction ?? Math.min(1, Math.max(0, fogDensity)),
     shaftAnisotropyG: options?.shaftAnisotropyG ?? SUN_VISIBILITY_SHAFT_ANISOTROPY_G,
     shaftMaxDistM: options?.shaftMaxDistM ?? SUN_VISIBILITY_SHAFT_MAX_DIST_M,
     depthRejectSigmaM: options?.depthRejectSigmaM ?? SUN_VISIBILITY_DEPTH_REJECT_SIGMA_M,
