@@ -196,29 +196,29 @@ world odd_extent {
 
   // Voxel GI meta, AGIB round-trip, malformed rejection, decoder contract & slot accounting.
   const c0 = oceanBundle.chunks[0]!;
+  const giPath0 = worldChunkFile(0, 0, 'gi');
+  const d0 = decodeVoxelGiPayload(c0.giBinBytes, { cx: 0, cz: 0 });
   assert.equal(validateVoxelGiChunkMeta(c0.meta.voxelGi!), null);
   assert.ok(validateVoxelGiChunkMeta({ ...c0.meta.voxelGi!, cellScaleM: 0 }));
-  const d0 = decodeVoxelGiPayload(c0.giBinBytes, { cx: 0, cz: 0 });
   assert.deepEqual(
-    [c0.giBinPath, c0.meta.giBinPath, c0.meta.giBrickCount, d0[0]!.cellScaleM],
-    [worldChunkFile(0, 0, 'gi'), worldChunkFile(0, 0, 'gi'), d0.length, 8],
+    [c0.giBinPath, c0.meta.giBinPath, c0.meta.giBrickCount],
+    [giPath0, giPath0, d0.length],
   );
+  assert.equal(d0[0]!.cellScaleM, 8);
   const s = encodeVoxelGiPayload(-1, -2, [
     createVoxelGiBrick(-1, 0, -2, 1),
     createVoxelGiBrick(-1, 1, -2, 1),
   ]);
-  const cyOf = (b: Uint8Array) => decodeVoxelGiPayload(b, { cx: -1, cz: -2 }).map((x) => x.cy);
-  assert.deepEqual(cyOf(s), [0, 1]);
   const mut = (fn: (b: Uint8Array) => void) => ((c) => (fn(c), c))(s.slice());
-  for (const bad of [
+  const badPayloads = [
     undefined,
     s.subarray(0, 12),
     new Uint8Array(s.length + 1),
     mut((b) => (b[0] = 0)),
     mut((b) => new DataView(b.buffer).setFloat32(24076, NaN, true)),
     mut((b) => new DataView(b.buffer).setInt32(72080, 0, true)),
-  ])
-    assert.throws(() => decodeVoxelGiPayload(bad, { cx: -1, cz: -2 }));
+  ];
+  for (const bad of badPayloads) assert.throws(() => decodeVoxelGiPayload(bad, { cx: -1, cz: -2 }));
   const noop = () => {};
   const gl = {
     autoClear: true,
@@ -229,6 +229,7 @@ world odd_extent {
   };
   const pass = createThreeVoxelGiPass(Object.assign(Object.create(null), gl), 'high');
   const root3 = new THREE.Group();
+  const mat4 = new THREE.Matrix4();
   const req = (giBinPath: string | undefined, bytes: Uint8Array | undefined, cx = 0, cz = 0) => {
     const b = { cx, cz, boundsMin: [0, 0, 0] as const, boundsMax: [8, 8, 8] as const };
     const p = giBinPath ? { giBinPath } : {};
@@ -237,7 +238,7 @@ world odd_extent {
       ...b,
       root: root3,
       meta: { ...b, ...p },
-      worldMatrix: new THREE.Matrix4(),
+      worldMatrix: mat4,
       ...p,
       readBytes: async () => bytes,
     });
@@ -246,9 +247,8 @@ world odd_extent {
   await assert.rejects(() => req(c0.giBinPath, undefined));
   await assert.rejects(() => req('../x.gi.bin', c0.giBinBytes));
   const dec = await req(worldChunkFile(-1, -2, 'gi'), s, -1, -2);
-  const [b0, b1] = (dec && 'bricks' in dec ? dec.bricks : []) as readonly NonNullable<
-    (typeof d0)[0]
-  >[];
+  const [b0, b1] = (dec && 'bricks' in dec ? dec.bricks : []) as readonly (typeof d0)[number][];
+  assert.deepEqual([b0!.cy, b1!.cy], [0, 1]);
   assert.throws(() => pass.uploadBrick({ ...b0!, shR: new Float32Array(4) }));
   const [s0, s1] = [pass.uploadBrick(b0!), pass.uploadBrick(b1!)];
   assert.ok(s0 >= 0 && s1 >= 0 && s0 !== s1 && pass.uploadBrick(b0!) === s0);
