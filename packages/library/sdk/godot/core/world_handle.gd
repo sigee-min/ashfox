@@ -313,8 +313,8 @@ class AshfoxWorldHandle:
 			var full_path := base_dir.path_join(declared_path)
 			if FileAccess.file_exists(full_path):
 				raw = FileAccess.get_file_as_bytes(full_path)
-		if not declared_path.is_empty() and raw.is_empty():
-			return {"ok": false, "error": "Voxel GI payload missing for chunk (%d, %d)" % [cx, cz], "bytes": PackedByteArray(), "bricks": []}
+			if raw.is_empty():
+				return {"ok": false, "error": "Voxel GI payload missing for chunk (%d, %d)" % [cx, cz], "bytes": PackedByteArray(), "bricks": []}
 		if raw.is_empty():
 			return {"ok": true, "error": "", "bytes": PackedByteArray(), "bricks": []}
 		var decoded := AshfoxVoxelGi.decode_payload_checked(raw, cx, cz)

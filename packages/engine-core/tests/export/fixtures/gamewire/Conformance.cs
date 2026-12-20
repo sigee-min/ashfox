@@ -912,7 +912,7 @@ internal static class Program
             b[o + 40] = 1; b[o + 41] = 1; BitConverter.GetBytes((uint)1000).CopyTo(b, o + 44);
             for (int c = 0; c < 1000; c++) { BitConverter.GetBytes(0.75f).CopyTo(b, o + 8048 + c * 4); BitConverter.GetBytes(0.5f).CopyTo(b, o + 24048 + c * 16); }
         }
-        var w = runtime.LoadWorldFromJson(doc.ToJsonString(), "", "high");
+        var w = runtime.LoadWorldFromJson(doc.ToJsonString(), "missing_gi", "high");
         w.RegisterChunk(0, 0, null, giBin: b);
         var s = w.VoxelGi.EvalIndirect(0, 3, 0, 1, 1, 1, Vector3.up);
         Check(w.ActiveGiBrickCount == 8 && s.Valid && s.R > 0.3f && Near(s.SkyVisibility, 0.75, 1e-4), "GI 8 bricks & vectors");

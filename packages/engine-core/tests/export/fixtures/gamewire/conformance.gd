@@ -458,7 +458,7 @@ static func _run_voxel_gi(runtime: AshfoxRuntime, data: Dictionary, check: Calla
 		for c in range(1000):
 			payload.encode_float(o + 48 + 2000 * 4 + c * 4, 0.75)
 			payload.encode_float(o + 48 + 6000 * 4 + c * 16, 0.5)
-	var w := runtime.load_world_from_dict(doc, "", "high")
+	var w := runtime.load_world_from_dict(doc, "res://missing_gi", "high")
 	check.call(w.register_chunk(0, 0, Node3D.new(), PackedByteArray(), PackedByteArray(), PackedByteArray(), PackedByteArray(), payload) and w.gi_active_brick_count() == 8, "GI 8 bricks")
 	var sample := w.voxel_gi().eval_indirect(Vector3i(0, 3, 0), 1, 1, 1, Vector3.UP)
 	check.call(bool(sample["valid"]) and sample["r"] > 0.3 and _near(float(sample["sky_visibility"]), 0.75, 1e-4), "GI vectors")

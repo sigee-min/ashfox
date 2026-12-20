@@ -293,11 +293,11 @@
             {
                 string full = Path.Combine(BaseDir, declaredPath);
                 if (File.Exists(full)) raw = File.ReadAllBytes(full);
-            }
-            if (!string.IsNullOrEmpty(declaredPath) && (raw == null || raw.Length == 0))
-            {
-                EvictChunkGi(cx, cz);
-                throw new InvalidDataException($"Voxel GI payload missing for chunk ({cx}, {cz})");
+                if (raw == null || raw.Length == 0)
+                {
+                    EvictChunkGi(cx, cz);
+                    throw new InvalidDataException($"Voxel GI payload missing for chunk ({cx}, {cz})");
+                }
             }
             if (raw == null || raw.Length == 0) return (null, null);
             Ashfox.Sdk.VoxelGi.VoxelGiBrick[] bricks;
