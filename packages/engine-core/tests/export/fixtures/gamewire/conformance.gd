@@ -319,6 +319,15 @@ static func _run_camera_and_world(runtime: AshfoxRuntime, data: Dictionary, chec
 	digest.append("%.2f:%d" % [float(view_data["fov"]), cases["valid"].size()])
 	return ",".join(digest)
 
+static func _snapshot_terrain_variants(w: AshfoxRuntime.AshfoxWorldHandle, mi: MeshInstance3D, check: Callable) -> Array:
+	var ov: Material = mi.get_surface_override_material(0)
+	check.call(w._terrain_material != null and w._terrain_mid_material != null and w._terrain_far_material != null and w._terrain_surfaces.size() == 1 and w._terrain_arr_mats.size() == 3 and ov != null, "terrain variants baseline")
+	var out: Array = []
+	if w._terrain_material != ov: out.append(weakref(w._terrain_material))
+	if w._terrain_mid_material != ov: out.append(weakref(w._terrain_mid_material))
+	if w._terrain_far_material != ov: out.append(weakref(w._terrain_far_material))
+	return out
+
 static func _run_bake_water_ssr_and_depth(runtime: AshfoxRuntime, data: Dictionary, check: Callable) -> String:
 	var digest := PackedStringArray()
 	# Real compiled meshopt v0 decode + malformed rejections.
@@ -403,14 +412,16 @@ static func _run_bake_water_ssr_and_depth(runtime: AshfoxRuntime, data: Dictiona
 		w._track_terrain_surface(mi, 0, {})
 		w._update_terrain_variants(tcam.global_position, tcam)
 		meshes.append(mi)
-	var refs: Array = []
-	for m in [world._terrain_material, world._terrain_mid_material, world._terrain_far_material]:
-		if m != meshes[0].get_surface_override_material(0): refs.append(weakref(m))
-	check.call(world._terrain_material != null and world._terrain_mid_material != null and world._terrain_far_material != null and world._terrain_surfaces.size() == 1 and world._terrain_arr_mats.size() == 3 and meshes[0].get_surface_override_material(0) != null, "terrain variants baseline")
+	var refs: Array = _snapshot_terrain_variants(world, meshes[0], check)
 	world.dispose()
 	world.dispose()
 	live._update_terrain_variants(tcam.global_position, tcam)
-	check.call(world._terrain_material == null and world._terrain_mid_material == null and world._terrain_far_material == null and world._terrain_surfaces.is_empty() and world._terrain_arr_mats.is_empty() and world._receivers.is_empty() and world._terrain_last_pom_steps == -1 and world._terrain_last_pom_shadow_steps == -1 and world._terrain_last_proj_scale_px == -1.0 and refs.size() == 2 and refs.all(func(r): return r.get_ref() == null) and is_instance_valid(tcam) and tcam.is_inside_tree() and live._terrain_material != null and live._terrain_mid_material != null and live._terrain_far_material != null and live._terrain_surfaces.size() == 1, "double dispose releases terrain variants and keeps camera and live world")
+	check.call(world._terrain_material == null and world._terrain_mid_material == null and world._terrain_far_material == null, "double dispose nulls terrain variants")
+	check.call(world._terrain_surfaces.is_empty() and world._terrain_arr_mats.is_empty() and world._receivers.is_empty(), "double dispose clears terrain caches and receivers")
+	check.call(world._terrain_last_pom_steps == -1 and world._terrain_last_pom_shadow_steps == -1 and world._terrain_last_proj_scale_px == -1.0, "double dispose resets terrain pom state")
+	check.call(refs.size() == 2 and refs.all(func(r): return r.get_ref() == null), "double dispose frees unattached terrain variants")
+	check.call(is_instance_valid(tcam) and tcam.is_inside_tree(), "double dispose keeps borrowed camera")
+	check.call(live._terrain_material != null and live._terrain_mid_material != null and live._terrain_far_material != null and live._terrain_surfaces.size() == 1, "double dispose keeps live world terrain variants")
 	live.dispose()
 	runtime.remove_child(tcam)
 	tcam.free()
