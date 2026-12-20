@@ -536,8 +536,8 @@
       "cognitive": 64
     },
     "packages/library/sdk/three/core/voxelGi/index.ts::createThreeVoxelGiPass": {
-      "lines": 287,
-      "cognitive": 70
+      "lines": 265,
+      "cognitive": 63
     },
     "packages/library/sdk/three/core/world.ts::createWorldHandle": {
       "lines": 601,
