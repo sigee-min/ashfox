@@ -70,6 +70,82 @@ interface SunVisibilityShaftOptions {
 const SUN_VIS_MAX_CASCADES = 4;
 const SUN_VIS_BYTES_PER_DEPTH24 = 4;
 const SUN_VIS_BYTES_PER_RGBA16F = 8;
+const SCISSOR_BOX_SCRATCH = new THREE.Vector4();
+
+interface SavedScissor {
+  readonly enabled: boolean;
+  readonly box: Int32Array | null;
+}
+
+function isScissorEnabled(gl: WebGL2RenderingContext): boolean {
+  return typeof gl.isEnabled === 'function' && gl.isEnabled(gl.SCISSOR_TEST);
+}
+
+function readScissor(gl: WebGL2RenderingContext): SavedScissor {
+  return {
+    enabled: isScissorEnabled(gl),
+    box: gl.getParameter(gl.SCISSOR_BOX) as Int32Array | null,
+  };
+}
+
+function restoreScissor(
+  renderer: THREE.WebGLRenderer,
+  gl: WebGL2RenderingContext,
+  saved: SavedScissor,
+): void {
+  if (saved.box) {
+    const x = saved.box[0]!;
+    const y = saved.box[1]!;
+    const w = saved.box[2]!;
+    const h = saved.box[3]!;
+    renderer.state.scissor(SCISSOR_BOX_SCRATCH.set(x, y, w, h));
+    const cur = gl.getParameter(gl.SCISSOR_BOX) as Int32Array | null;
+    if (!cur || cur[0] !== x || cur[1] !== y || cur[2] !== w || cur[3] !== h) {
+      gl.scissor(x, y, w, h);
+    }
+  }
+  renderer.state.setScissorTest(saved.enabled);
+  if (isScissorEnabled(gl) !== saved.enabled) {
+    if (saved.enabled) gl.enable(gl.SCISSOR_TEST);
+    else gl.disable(gl.SCISSOR_TEST);
+  }
+}
+
+/** Saves/restores renderer state, scissor enable/box (cache-coherent), and READ/DRAW bindings. */
+function withDepthCopyState<T>(
+  renderer: THREE.WebGLRenderer,
+  gl: WebGL2RenderingContext,
+  fn: () => T,
+): T {
+  const prevRead = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+  const prevDraw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+  const savedScissor = readScissor(gl);
+  try {
+    return withRenderState(renderer, fn);
+  } finally {
+    restoreScissor(renderer, gl, savedScissor);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, prevRead);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, prevDraw);
+  }
+}
+
+/** Suppresses `SCISSOR_TEST` strictly around a raw depth blit after any target switch. */
+function withUnscissoredBlit<T>(
+  gl: WebGL2RenderingContext,
+  readFbo: WebGLFramebuffer,
+  drawFbo: WebGLFramebuffer,
+  fn: () => T,
+): T {
+  const scissorWasOn = isScissorEnabled(gl);
+  if (scissorWasOn) gl.disable(gl.SCISSOR_TEST);
+  try {
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, readFbo);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, drawFbo);
+    return fn();
+  } finally {
+    if (scissorWasOn) gl.enable(gl.SCISSOR_TEST);
+  }
+}
 
 export function createSunVisUniforms(tierSpec: SunVisibilityTierSpec): SunVisibilityUniforms {
   return {
@@ -480,6 +556,7 @@ export class SunVisibilityPass {
     renderer: THREE.WebGLRenderer,
     gl: WebGL2RenderingContext,
     csm: ThreeCsm,
+    atlasFbo: WebGLFramebuffer,
     count: number,
     dirtyMask: number,
   ): number {
@@ -499,21 +576,21 @@ export class SunVisibilityPass {
         this.srcFbos.set(srcMap, candidate);
         srcFbo = candidate;
       }
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, srcFbo);
-      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.atlasFbo);
       const dstX = i * this.atlasTileSize;
-      gl.blitFramebuffer(
-        0,
-        0,
-        srcMap.width,
-        srcMap.height,
-        dstX,
-        0,
-        dstX + this.atlasTileSize,
-        this.atlasTileSize,
-        gl.DEPTH_BUFFER_BIT,
-        gl.NEAREST,
-      );
+      withUnscissoredBlit(gl, srcFbo, atlasFbo, () => {
+        gl.blitFramebuffer(
+          0,
+          0,
+          srcMap.width,
+          srcMap.height,
+          dstX,
+          0,
+          dstX + this.atlasTileSize,
+          this.atlasTileSize,
+          gl.DEPTH_BUFFER_BIT,
+          gl.NEAREST,
+        );
+      });
       this.syncedMaps[i] = srcMap;
       synced += 1;
     }
@@ -523,11 +600,8 @@ export class SunVisibilityPass {
   /** Blits dirty cascade depth buffers into the preallocated raw non-compare atlas. */
   syncCascadeDepth(renderer: THREE.WebGLRenderer, csm: ThreeCsm, dirtyMask = 0b1111): number {
     if (!this.active) return 0;
-    this.ensureAtlas(renderer, csm);
-    if (!this.atlasFbo || !this.atlasTarget) return 0;
     const gl = renderer.getContext() as WebGL2RenderingContext;
     if (typeof gl.blitFramebuffer !== 'function') return 0;
-    const count = Math.min(SUN_VIS_MAX_CASCADES, csm.lights.length, this.atlasCascades);
     const prevTarget = renderer.getRenderTarget();
     const prevFbo = prevTarget
       ? (this.srcFbos.get(prevTarget) ??
@@ -536,13 +610,12 @@ export class SunVisibilityPass {
     if (prevTarget && prevFbo && !this.srcFbos.has(prevTarget)) {
       this.srcFbos.set(prevTarget, prevFbo);
     }
-    const synced = withRenderState(renderer, () => {
-      try {
-        return this.blitCascadeDepths(renderer, gl, csm, count, dirtyMask);
-      } finally {
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, prevFbo);
-        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, prevFbo);
-      }
+    const synced = withDepthCopyState(renderer, gl, () => {
+      this.ensureAtlas(renderer, csm);
+      const atlasFbo = this.atlasFbo;
+      if (!atlasFbo || !this.atlasTarget) return 0;
+      const count = Math.min(SUN_VIS_MAX_CASCADES, csm.lights.length, this.atlasCascades);
+      return this.blitCascadeDepths(renderer, gl, csm, atlasFbo, count, dirtyMask);
     });
     if (synced > 0) {
       this.depthSyncedOnce = true;
@@ -603,16 +676,13 @@ export class SunVisibilityPass {
   ): boolean {
     const gl = renderer.getContext() as WebGL2RenderingContext;
     if (typeof gl.blitFramebuffer !== 'function') return false;
-    this.ensureSceneDepthCopy(renderer, srcTarget.width, srcTarget.height);
-    if (!this.shaftDepthFbo || !this.shaftDepthTarget) return false;
-    return withRenderState(renderer, () => {
-      const prevRead = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-      const prevDraw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-      try {
-        const srcFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-        if (!srcFbo) return false;
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, srcFbo);
-        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.shaftDepthFbo);
+    return withDepthCopyState(renderer, gl, () => {
+      this.ensureSceneDepthCopy(renderer, srcTarget.width, srcTarget.height);
+      const dstFbo = this.shaftDepthFbo;
+      if (!dstFbo || !this.shaftDepthTarget) return false;
+      const srcFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+      if (!srcFbo) return false;
+      return withUnscissoredBlit(gl, srcFbo, dstFbo, () => {
         let ready = this.verifiedSceneMaps.has(srcTarget);
         if (!ready) {
           ready = gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
@@ -632,10 +702,7 @@ export class SunVisibilityPass {
           gl.NEAREST,
         );
         return true;
-      } finally {
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, prevRead);
-        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, prevDraw);
-      }
+      });
     });
   }
 

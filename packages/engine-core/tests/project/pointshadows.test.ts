@@ -16,6 +16,7 @@ import { createWorldLighting } from '../../../../packages/library/sdk/three/core
 import { createWorldPointShadows } from '../../../../packages/library/sdk/three/core/worldPointShadows';
 import { markPointCasterDynamic } from '../../../../packages/library/sdk/three/core/shadowCasters';
 import { createPointShadowRenderer } from '../../../../packages/library/sdk/three/adapters/v185/pointShadowFace';
+import { SunVisibilityPass } from '../../../../packages/library/sdk/three/core/sunVisibility';
 
 const SIZE = 48;
 
@@ -362,6 +363,95 @@ export async function run() {
     }
   }
 
+  // E. Sun depth blits copy full dirty atlas tiles and scene depth under a caller scissor (#3151).
+  let sunScissorOk = false;
+  let sunScissorDiag = '';
+  {
+    const mkRt = (w: number, h: number) =>
+      new THREE.WebGLRenderTarget(w, h, { depthBuffer: true, depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedIntType) });
+    const m0 = mkRt(128, 128), m1 = mkRt(128, 128), sc = mkRt(16, 16), pxRt = new THREE.WebGLRenderTarget(1, 1);
+    const fillD = (rt: THREE.WebGLRenderTarget, d: number) => { renderer.setRenderTarget(rt); gl.clearBufferfv(gl.DEPTH, 0, [d]); };
+    const sampleMat = new THREE.ShaderMaterial({
+      uniforms: { t: { value: null }, uv0: { value: new THREE.Vector2() } },
+      vertexShader: 'void main(){gl_Position=vec4(position,1.0);}',
+      fragmentShader: 'uniform sampler2D t;uniform vec2 uv0;void main(){float d=texture2D(t,uv0).r;gl_FragColor=vec4(d,d,d,1.0);}',
+    });
+    const sampleScene = new THREE.Scene(), sampleCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const sampleQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), sampleMat);
+    sampleScene.add(sampleQuad);
+    const px = new Uint8Array(4);
+    const readD = (tex: THREE.Texture | null, u: number, v: number) => {
+      sampleMat.uniforms.t!.value = tex; sampleMat.uniforms.uv0!.value.set(u, v);
+      renderer.setRenderTarget(pxRt); renderer.setScissorTest(false); renderer.render(sampleScene, sampleCam);
+      renderer.readRenderTargetPixels(pxRt, 0, 0, 1, 1, px); return px[0]!;
+    };
+    const ortho = new THREE.OrthographicCamera(-10, 10, 10, -10, 0.5, 50);
+    const csm = {
+      lights: [{ shadow: { map: m0, camera: ortho, matrix: new THREE.Matrix4() } }, { shadow: { map: m1, camera: ortho, matrix: new THREE.Matrix4() } }],
+      shadowMapSize: 128, breaks: [0.5, 1], maxFar: 100,
+    } as unknown as Parameters<SunVisibilityPass['syncCascadeDepth']>[1];
+    const mkPass = () => {
+      const p = new SunVisibilityPass('high'), g = new THREE.Group(), s = new THREE.Scene();
+      p.attachToGroup(g); s.add(g);
+      p.updateFromAtmosphere(csm, 0b11, new THREE.Vector3(0, 1, 0), new THREE.Color(1, 1, 1), 1, { altitudeM: 100, coverage: 0, density: 0, storm: 0, clockS: 0, windScaleX: 1, windScaleZ: 1, cloudLayers: 1 }, renderer);
+      return { p, s, mesh: g.getObjectByName('ashfoxSunShaftsComposite') as THREE.Mesh };
+    };
+    const a = mkPass(), b = mkPass(), persp = new THREE.PerspectiveCamera(45, 1, 0.25, 100);
+    const runScene = (x: { s: THREE.Scene; mesh: THREE.Mesh }) => x.mesh.onBeforeRender(renderer, x.s, persp, x.mesh.geometry, x.mesh.material as THREE.Material, null as unknown as THREE.Group);
+    const snap = (on: boolean, box: readonly number[], read: WebGLFramebuffer | null, draw: WebGLFramebuffer | null) =>
+      gl.isEnabled(gl.SCISSOR_TEST) === on && box.every((v, i) => gl.getParameter(gl.SCISSOR_BOX)[i] === v) &&
+      gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) === read && gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) === draw && renderer.getRenderTarget() === sc;
+    const prevAuto = renderer.autoClear;
+    renderer.autoClear = false;
+    try {
+      fillD(m0, 0.2); fillD(m1, 0.7); fillD(sc, 0.7);
+      for (const x of [a, b]) { renderer.setScissorTest(false); x.p.syncCascadeDepth(renderer, csm, 0b11); renderer.setRenderTarget(sc); runScene(x); }
+      fillD(m0, 0.9); fillD(m1, 0.3); fillD(sc, 0.3);
+      renderer.setScissorTest(false); a.p.syncCascadeDepth(renderer, csm, 0b10); renderer.setRenderTarget(sc); runScene(a);
+      const ctrlT0 = readD(a.p.uniforms.uAshfoxSunDepthAtlas.value, 0.25, 0.5);
+      const ctrlT1 = readD(a.p.uniforms.uAshfoxSunDepthAtlas.value, 0.75, 0.5);
+      const ctrlSc = readD((a.mesh.material as THREE.ShaderMaterial).uniforms.uDepthTex!.value, 0.75, 0.75);
+      sc.scissorTest = true; sc.scissor.set(0, 0, 2, 2); renderer.setRenderTarget(sc);
+      const prevRead = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+      const prevDraw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+      b.p.syncCascadeDepth(renderer, csm, 0b10);
+      const afterC = snap(true, [0, 0, 2, 2], prevRead, prevDraw);
+      runScene(b);
+      const afterS = snap(true, [0, 0, 2, 2], prevRead, prevDraw);
+      renderer.setScissorTest(false); const cacheOk = !gl.isEnabled(gl.SCISSOR_TEST);
+      const testT0 = readD(b.p.uniforms.uAshfoxSunDepthAtlas.value, 0.25, 0.5);
+      const testT1 = readD(b.p.uniforms.uAshfoxSunDepthAtlas.value, 0.75, 0.5);
+      const testSc = readD((b.mesh.material as THREE.ShaderMaterial).uniforms.uDepthTex!.value, 0.75, 0.75);
+      sc.scissorTest = true; sc.scissor.set(1, 1, 3, 3); renderer.setRenderTarget(sc);
+      const origBlit = gl.blitFramebuffer.bind(gl);
+      gl.blitFramebuffer = () => { gl.scissor(0, 0, 1, 1); throw new Error('blit boom'); };
+      let threwC = false, threwS = false;
+      try { b.p.syncCascadeDepth(renderer, csm, 0b10); } catch { threwC = true; }
+      const trC = snap(true, [1, 1, 3, 3], prevRead, prevDraw);
+      try { runScene(b); } catch { threwS = true; }
+      const trS = snap(true, [1, 1, 3, 3], prevRead, prevDraw);
+      gl.blitFramebuffer = origBlit;
+      sc.scissorTest = false; renderer.setRenderTarget(sc);
+      b.p.syncCascadeDepth(renderer, csm, 0b10); const offC = !gl.isEnabled(gl.SCISSOR_TEST);
+      runScene(b); const offS = !gl.isEnabled(gl.SCISSOR_TEST);
+      const m1b = mkRt(128, 128); fillD(m1b, 0.4); csm.lights[1]!.shadow.map = m1b;
+      renderer.setRenderTarget(sc); gl.enable(gl.SCISSOR_TEST); gl.scissor(2, 2, 3, 3);
+      b.p.syncCascadeDepth(renderer, csm, 0b10);
+      const rawOk = snap(true, [2, 2, 3, 3], prevRead, prevDraw);
+      renderer.setScissorTest(false); const rawCache = !gl.isEnabled(gl.SCISSOR_TEST);
+      const rawT1 = readD(b.p.uniforms.uAshfoxSunDepthAtlas.value, 0.75, 0.5);
+      m1b.depthTexture?.dispose(); m1b.dispose();
+      sunScissorOk = testT0 === ctrlT0 && testT1 === ctrlT1 && Math.abs(ctrlT1 - 76) <= 2 && testSc === ctrlSc &&
+        Math.abs(ctrlSc - 76) <= 2 && Math.abs(rawT1 - 102) <= 2 && afterC && afterS && cacheOk &&
+        threwC && threwS && trC && trS && offC && offS && rawOk && rawCache;
+      sunScissorDiag = JSON.stringify({ ctrlT0, testT0, ctrlT1, testT1, ctrlSc, testSc, rawT1, afterC, afterS, cacheOk, threwC, threwS, trC, trS, offC, offS, rawOk, rawCache });
+    } finally {
+      renderer.autoClear = prevAuto; renderer.setScissorTest(false); renderer.setRenderTarget(null);
+      a.p.dispose(); b.p.dispose(); sampleQuad.geometry.dispose(); sampleMat.dispose();
+      for (const rt of [m0, m1, sc, pxRt]) { rt.depthTexture?.dispose(); rt.dispose(); }
+    }
+  }
+
   const glErr = gl.getError();
   const leakedTextures = renderer.info.memory.textures - baseTextures;
   renderer.dispose();
@@ -377,6 +467,8 @@ export async function run() {
     fixedMembership,
     unshadowedSlotOk,
     errorRestored,
+    sunScissorOk,
+    sunScissorDiag,
     glErr,
     leakedTextures,
   };
@@ -396,6 +488,8 @@ const runPointShadows = async (): Promise<void> => {
     fixedMembership: boolean;
     unshadowedSlotOk: boolean;
     errorRestored: boolean;
+    sunScissorOk: boolean;
+    sunScissorDiag: string;
     glErr: number;
     leakedTextures: number;
   }>(BROWSER_POINT_SHADOWS, undefined, path.resolve(__dirname, '../support'));
@@ -436,6 +530,11 @@ const runPointShadows = async (): Promise<void> => {
   assert.equal(res.fixedMembership, true, 'slot visibility and castShadow membership stay fixed');
   assert.equal(res.unshadowedSlotOk, true, 'unshadowed/shadow slot reuse & budgets stay clean');
   assert.equal(res.errorRestored, true, 'renderer & caster state restored on face draw error');
+  assert.equal(
+    res.sunScissorOk,
+    true,
+    `sun depth blits ignore caller scissor: ${res.sunScissorDiag}`,
+  );
   assert.equal(res.leakedTextures, 0, 'zero leaked GPU textures after disposal');
   console.log('pointshadows: schedule vectors + real WebGL2 depth-blit cubemap shadows verified');
 };
