@@ -96,16 +96,25 @@ const syncWorldRayState = (
   lighting: ReturnType<typeof createWorldLighting>,
   waterMeshes: ReadonlySet<THREE.Mesh>,
   scratch: Phase2AreaLightInput[],
+  atmosphere: AshfoxWorldAtmosphere | undefined,
 ): void => {
   if (!producers || producers.isDisposed()) return;
   const atmoMeta = manifest.atmosphere;
   if (atmoMeta) {
+    const daylight = atmosphere ? atmosphere.getWaterEnv().daylight : 1;
+    // Scale bounce irradiance across day/twilight/night while preserving authored look hues.
+    const skyScale = 0.08 + 0.92 * daylight;
+    const groundScale = 0.06 + 0.94 * daylight;
+    const [sr, sg, sb] = atmoMeta.skyBounceRgb;
     const gb = atmoMeta.groundBounceRgb;
-    producers.setRayBounce(atmoMeta.skyBounceRgb, [
-      srgbByteToLinear(gb[0]),
-      srgbByteToLinear(gb[1]),
-      srgbByteToLinear(gb[2]),
-    ]);
+    producers.setRayBounce(
+      [sr * skyScale, sg * skyScale, sb * skyScale],
+      [
+        srgbByteToLinear(gb[0]) * groundScale,
+        srgbByteToLinear(gb[1]) * groundScale,
+        srgbByteToLinear(gb[2]) * groundScale,
+      ],
+    );
   }
   scratch.length = 0;
   lighting.forEachAreaLight((light, meta) => {
@@ -412,7 +421,7 @@ function createWorldHandle(
   let stillLodHeld = false;
   const areaLightScratch: Phase2AreaLightInput[] = [];
   const syncRayState = (): void =>
-    syncWorldRayState(producers, manifest, lighting, water.meshes, areaLightScratch);
+    syncWorldRayState(producers, manifest, lighting, water.meshes, areaLightScratch, atmosphere);
   const syncWaterAtmo = (wetOnly = false): void => {
     const wet = syncWorldWetFloor(root, atmosphere, wetness);
     water.syncWetness(wet.rainIntensity, wet.surfaceWetness, wetness.getRippleTime());

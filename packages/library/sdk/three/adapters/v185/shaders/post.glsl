@@ -1173,13 +1173,13 @@ void main() {
 #ifdef ASHFOX_VOXEL_DDA_AVAILABLE
   // Preserve confident SSR hits; fill misses on wet stone/puddles via 1 m voxel DDA before env fallback.
   if (uAshfoxRayReady > 0.5 && uAshfoxRayMaxSteps > 0 && hitConf < 0.99) {
-    vec3 wOrigin = (uInvView * vec4(viewPos + viewNorm * max(0.08, depthM * 0.01), 1.0)).xyz;
+    vec3 wOrigin = (uInvView * vec4(viewPos + viewNorm * max(0.14, depthM * 0.012), 1.0)).xyz;
     vec3 wRefl = ashfoxPostSafeNormalize(mat3(uInvView) * reflDir);
     vec3 hAlb;
     vec3 hEm;
     vec3 hN;
     float hDist;
-    int st = ashfoxTraceVoxelDda(wOrigin, wRefl, uAshfoxRayMaxReach, 0.05, hAlb, hEm, hN, hDist);
+    int st = ashfoxTraceVoxelDda(wOrigin, wRefl, uAshfoxRayMaxReach, 0.06, hAlb, hEm, hN, hDist);
     if (st == 2) {
       vec3 voxelCol = ashfoxShadeVoxelRayHit(hAlb, hEm, hN, uRaySunDir, uRaySunColor);
       float distFade = 1.0 - smoothstep(uAshfoxRayMaxReach * 0.72, uAshfoxRayMaxReach, hDist);

@@ -60,6 +60,7 @@ int ashfoxTraceVoxelDda(
   if (len < 1e-6) return 0;
   vec3 d = dir / len;
   vec3 o = origin + d * bias;
+  ivec3 startCell = ivec3(floor(origin));
   ivec3 cell = ivec3(floor(o));
   vec3 invD = vec3(
     abs(d.x) > 1e-6 ? 1.0 / d.x : 1e20,
@@ -84,6 +85,7 @@ int ashfoxTraceVoxelDda(
   vec3 tDelta = abs(invD);
   float t = 0.0;
   vec3 hitN = vec3(0.0, 1.0, 0.0);
+  bool stepped = false;
   int cachedSlot = -3;
   ivec3 cachedBrick = ivec3(2147483647);
 
@@ -103,9 +105,10 @@ int ashfoxTraceVoxelDda(
       return 0;
     }
     if (cachedSlot == -1) {
-      // O(1) brick-level skip across loaded empty 8x8x8 bricks.
-      vec3 bMin = vec3(brick * 8);
-      vec3 bBound = bMin + vec3(
+      // O(1) brick-level skip across loaded empty 8x8x8 bricks with strict boundary snapping.
+      ivec3 bLo = cachedBrick * 8;
+      ivec3 bHi = bLo + ivec3(7);
+      vec3 bBound = vec3(bLo) + vec3(
         d.x > 0.0 ? 8.0 : 0.0,
         d.y > 0.0 ? 8.0 : 0.0,
         d.z > 0.0 ? 8.0 : 0.0
@@ -115,13 +118,21 @@ int ashfoxTraceVoxelDda(
         stepDir.y != 0 ? (bBound.y - o.y) * invD.y : 1e20,
         stepDir.z != 0 ? (bBound.z - o.z) * invD.z : 1e20
       );
-      float tExit = min(bt.x, min(bt.y, bt.z));
-      if (bt.x <= bt.y && bt.x <= bt.z) hitN = vec3(-float(stepDir.x), 0.0, 0.0);
-      else if (bt.y <= bt.z) hitN = vec3(0.0, -float(stepDir.y), 0.0);
-      else hitN = vec3(0.0, 0.0, -float(stepDir.z));
-      t = max(t + 1e-4, tExit + 1e-4);
-      vec3 pNext = o + d * t;
-      cell = ivec3(floor(pNext));
+      float tExit = max(t, min(bt.x, min(bt.y, bt.z)));
+      ivec3 exitCell = clamp(ivec3(floor(o + d * tExit)), bLo, bHi);
+      if (bt.x <= bt.y && bt.x <= bt.z) {
+        hitN = vec3(-float(stepDir.x), 0.0, 0.0);
+        exitCell.x = stepDir.x > 0 ? bHi.x + 1 : bLo.x - 1;
+      } else if (bt.y <= bt.z) {
+        hitN = vec3(0.0, -float(stepDir.y), 0.0);
+        exitCell.y = stepDir.y > 0 ? bHi.y + 1 : bLo.y - 1;
+      } else {
+        hitN = vec3(0.0, 0.0, -float(stepDir.z));
+        exitCell.z = stepDir.z > 0 ? bHi.z + 1 : bLo.z - 1;
+      }
+      t = tExit;
+      cell = exitCell;
+      stepped = true;
       nextBound = vec3(cell) + vec3(
         d.x > 0.0 ? 1.0 : 0.0,
         d.y > 0.0 ? 1.0 : 0.0,
@@ -138,15 +149,18 @@ int ashfoxTraceVoxelDda(
       ivec3 local = cell - brick * 8;
       ivec3 tp = ashfoxRayPoolTexel(cachedSlot, local);
       vec4 geom = texelFetch(uAshfoxRayGeom3D, tp, 0);
-      if (geom.a >= 0.5) {
+      // Skip self-hit when origin sits inside its own quantized solid 1 m cell.
+      if (geom.a >= 0.5 && (stepped || cell != startCell)) {
         vec4 em = texelFetch(uAshfoxRayEmissive3D, tp, 0);
         outAlbedo = geom.rgb;
         outEmissive = em.rgb * ASHFOX_RAY_EMISSIVE_SCALE;
-        outNormal = hitN;
+        vec3 entryN = cell != startCell ? normalize(vec3(startCell - cell)) : -d;
+        outNormal = stepped ? hitN : entryN;
         outDist = t + bias;
         return 2;
       }
     }
+    stepped = true;
     if (tMax.x <= tMax.y && tMax.x <= tMax.z) {
       t = tMax.x;
       tMax.x += tDelta.x;
@@ -177,9 +191,10 @@ vec3 ashfoxShadeVoxelRayHit(
 ) {
   float skyW = clamp(hitNormal.y * 0.5 + 0.5, 0.0, 1.0);
   vec3 amb = mix(uAshfoxRayGroundBounce, uAshfoxRaySkyBounce, skyW);
-  float ndl = max(dot(hitNormal, normalize(sunDir)), 0.0);
-  vec3 direct = sunColor * ndl * 0.85;
-  return albedo * (amb + direct) + emissive;
+  float sLen = length(sunDir);
+  vec3 direct = sLen > 1e-4 ? sunColor * max(dot(hitNormal, sunDir / sLen), 0.0) : vec3(0.0);
+  // Lambertian diffuse BRDF (albedo / PI) keeps hit radiance aligned with Three.js PBR units.
+  return albedo * (amb + direct) * 0.31830989 + emissive;
 }
 
 float ashfoxRayHash12(vec2 p) {
@@ -206,7 +221,7 @@ float ashfoxTraceAreaShadowDda(
   vec3 up = abs(dir.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
   vec3 tangent = normalize(cross(up, dir));
   vec3 bitangent = cross(dir, tangent);
-  vec3 origin = worldPos + worldNormal * 0.08;
+  vec3 origin = worldPos + worldNormal * 0.14;
   float rad = max(extentM, 0.05);
   float visible = 0.0;
   float total = 0.0;
