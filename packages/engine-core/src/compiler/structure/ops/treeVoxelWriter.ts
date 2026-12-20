@@ -346,9 +346,9 @@ export const rasterizeCanopyIntoVoxels = (
   const [ex, ez] = [Math.ceil(rx * 1.16), Math.ceil(rz * 1.16)];
   const [y0, y1] = [
     Math.max(0, Math.floor(cy - Math.ceil(ry * 0.95))),
-    Math.min(h - 1, Math.max(Math.floor(cy), Math.ceil(cy + ry * 0.92))),
+    Math.min(h - 1, Math.max(Math.floor(cy), Math.floor(cy + ry - 0.5))),
   ];
-  const nodes = growCrownSkeletonAndNodes(state, centerGrid, [rxS, ryS, rzS], y0);
+  const nodes = growCrownSkeletonAndNodes(state, centerGrid, [rxS, ryS, rzS], y0, y1);
   const stateIdx = internGridState(
     state.catalog.blocks,
     state.states,

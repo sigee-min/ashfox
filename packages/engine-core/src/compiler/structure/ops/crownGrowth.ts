@@ -181,6 +181,7 @@ export const growCrownSkeletonAndNodes = (
   center: Vec3Tuple,
   extent: Vec3Tuple,
   minAllowedY: number,
+  maxAllowedY: number,
 ): readonly GrownClusterNode[] => {
   const [rx, ry, rz] = extent;
   const maxR = Math.max(rx, ry, rz);
@@ -190,18 +191,15 @@ export const growCrownSkeletonAndNodes = (
   const anchor = findNearestBarkAnchor(state, center, extent);
   if (!anchor) return nodes;
 
+  const clampY = (y: number): number => Math.max(minAllowedY, Math.min(maxAllowedY, y));
   // Connect anchor to core center only when separated, so the canopy volume has true wood support.
-  const coreClamped = clampPoint(state.size, [
-    center[0],
-    Math.max(minAllowedY, center[1]),
-    center[2],
-  ]);
+  const coreClamped = clampPoint(state.size, [center[0], clampY(center[1]), center[2]]);
   const saltBase = Math.round(center[0] * 17 + center[1] * 31 + center[2] * 53);
   const shouldGrowTrunkToCore = dist3(anchor.pos, coreClamped) >= 1.1;
   const coreStemTip = shouldGrowTrunkToCore
     ? ([
         anchor.pos[0] + (coreClamped[0] - anchor.pos[0]) * 0.72,
-        Math.max(minAllowedY, anchor.pos[1] + (coreClamped[1] - anchor.pos[1]) * 0.72),
+        clampY(anchor.pos[1] + (coreClamped[1] - anchor.pos[1]) * 0.72),
         anchor.pos[2] + (coreClamped[2] - anchor.pos[2]) * 0.72,
       ] as Vec3Tuple)
     : anchor.pos;
@@ -228,14 +226,14 @@ export const growCrownSkeletonAndNodes = (
     const elevFrac = -0.05 + hashUnit(state.seed, saltBase + i, 29, 0x6e5) * 0.55;
     const tip = clampPoint(state.size, [
       center[0] + Math.cos(yaw) * rx * radFrac,
-      Math.max(minAllowedY, center[1] + ry * elevFrac),
+      clampY(center[1] + ry * elevFrac),
       center[2] + Math.sin(yaw) * rz * radFrac,
     ]);
     // Only stamp woody twig on crowns >= 1.45m so small orchard/birch crowns still get real twigs.
     if (maxR >= 1.45 && dist3(coreStemTip, tip) >= 1.15 && i < 4) {
       const twigMid: Vec3Tuple = [
         coreStemTip[0] + (tip[0] - coreStemTip[0]) * 0.72,
-        Math.max(minAllowedY, coreStemTip[1] + (tip[1] - coreStemTip[1]) * 0.72),
+        clampY(coreStemTip[1] + (tip[1] - coreStemTip[1]) * 0.72),
         coreStemTip[2] + (tip[2] - coreStemTip[2]) * 0.72,
       ];
       rasterizeTaperedTwig(state, coreStemTip, twigMid, anchor.barkState);
