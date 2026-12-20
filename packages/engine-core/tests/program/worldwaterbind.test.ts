@@ -1194,7 +1194,7 @@ export async function run() {
           spyErrs.length = 0;
           renderer.render = (s, c) => {
             if (s === testSc) {
-              if (spr.visible) spyErrs.push('spr-vis');
+              if (spr.material === sprMat || spr.material.visible) spyErrs.push('spr-vis');
               if (!Array.isArray(mixed.material) || mixed.material === boxMats || mixed.material.length !== 6) spyErrs.push('box-unswapped');
               else {
                 if (mixed.material[4] instanceof THREE.ShaderMaterial) drawnE.add(mixed.material[4]); else spyErrs.push('elig-raw');
@@ -1209,7 +1209,7 @@ export async function run() {
           return readAll();
         };
         const renderC = () => (gbC.render(rt, ctrlSc, cam, 0, 0, 0, 0, 0, 0, false), readAll());
-        const checkRestored = (l: string) => ok(spr.visible && hMesh.visible && mixed.material === boxMats && hMesh.material === eligMat && boxMats.every((m, i) => m === origMats[i]) && boxGeo.groups.map((g) => g.materialIndex).join() === origIdx, l + ' restored');
+        const checkRestored = (l: string) => ok(spr.visible && spr.material === sprMat && hMesh.visible && mixed.material === boxMats && hMesh.material === eligMat && boxMats.every((m, i) => m === origMats[i]) && boxGeo.groups.map((g) => g.materialIndex).join() === origIdx, l + ' restored');
         try {
           hGrp.visible = false; hMesh.position.set(1.1, 0, 0);
           const f1 = renderE(); eq(spyErrs.length, 0, 'elig spy f1: ' + spyErrs.join(',')); ok(sameAll(f1, renderC()), 'elig 4-att f1'); checkRestored('f1');
@@ -1224,6 +1224,60 @@ export async function run() {
           const f6 = renderE(); ok(sameAll(f6, renderC()) && Math.abs(velAt(f6, 26)) > 1e-3, 're-reveal keeps history');
           let caught: unknown; try { renderE(true); } catch (e) { caught = e; }
           eq(caught, boom, 'elig throw'); checkRestored('throw'); ok(hGrp.visible, 'throw grp'); eq(drawnE.size, warmE, 'elig stable mats');
+          // Excluded parent kinds keep passing transform/visibility to eligible children without leaking parent draws.
+          const ptMat = new THREE.PointsMaterial({ color: 0xff00ff }), lnMat = new THREE.LineBasicMaterial({ color: 0xff00ff });
+          const allExcl = [dwOffMat, dwOffMat, dwOffMat, dwOffMat, dwOffMat, dwOffMat], childGeo = new THREE.PlaneGeometry(0.9, 0.9);
+          const ptGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3()]);
+          const lnGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0.5, 0, 0)]);
+          const parents: readonly (readonly [string, THREE.Sprite | THREE.Points | THREE.Line | THREE.Mesh, THREE.Material | THREE.Material[]])[] = [
+            ['sprite', new THREE.Sprite(sprMat), sprMat], ['points', new THREE.Points(ptGeo, ptMat), ptMat],
+            ['line', new THREE.Line(lnGeo, lnMat), lnMat], ['dwOff', new THREE.Mesh(childGeo, dwOffMat), dwOffMat],
+            ['grouped', new THREE.Mesh(boxGeo, allExcl), allExcl],
+          ];
+          const pChild = new THREE.Mesh(childGeo, eligMat), rChild = new THREE.Mesh(childGeo, eligMat), rGrp = new THREE.Group();
+          const pSc = new THREE.Scene(), rSc = new THREE.Scene(), drawnP = new Set<THREE.Material>();
+          const maxVel = (f: (Uint8Array | Uint16Array)[]) => f[3]!.reduce((mx, v, i) => (i % 4 < 2 ? Math.max(mx, Math.abs(THREE.DataUtils.fromHalfFloat(v))) : mx), 0);
+          rGrp.position.set(-0.3, 0.1, 0); rGrp.rotation.set(0, 0, 0.25); rGrp.scale.set(1.1, 0.9, 1); rGrp.add(rChild); rSc.add(rGrp);
+          try {
+            let warmP = -1, warmProgsP = -1;
+            for (const [label, par, origM] of parents) {
+              let leaks = 0; const pErrs: string[] = [];
+              par.position.copy(rGrp.position); par.rotation.copy(rGrp.rotation); par.scale.copy(rGrp.scale);
+              par.onBeforeRender = () => { leaks += 1; }; par.add(pChild); pSc.add(par);
+              const runP = (reset: boolean, fail = false) => {
+                renderer.render = (s, c) => {
+                  if (s === pSc) {
+                    const pm = par.material, vis = Array.isArray(pm) ? pm.some((m) => m?.visible) : pm.visible;
+                    if (!par.visible || pm === origM || vis) pErrs.push('par-mat');
+                    if (pChild.material instanceof THREE.ShaderMaterial) drawnP.add(pChild.material); else pErrs.push('child-raw');
+                    if (fail) throw boom;
+                  }
+                  return origRender(s, c);
+                };
+                try { gbE.render(rt, pSc, cam, 0, 0, 0, 0, 0, 0, reset); } finally { renderer.render = origRender; }
+                return readAll();
+              };
+              const runR = (reset: boolean) => (gbC.render(rt, rSc, cam, 0, 0, 0, 0, 0, 0, reset), readAll());
+              const chkP = (t: string) => ok(par.visible && par.material === origM && pChild.visible && pChild.material === eligMat && pChild.parent === par && par.children.length === 1 && leaks === 0 && pErrs.length === 0, label + ' ' + t + ':' + pErrs.join(','));
+              try {
+                pChild.position.set(0, 0, 0); rChild.position.set(0, 0, 0);
+                ok(sameAll(runP(true), runR(true)), label + ' cold parity'); chkP('cold');
+                pChild.position.set(0.35, 0, 0); rChild.position.set(0.35, 0, 0);
+                const moved = runP(false); ok(sameAll(moved, runR(false)) && maxVel(moved) > 1e-3, label + ' move vel'); chkP('move');
+                let caughtP: unknown; try { runP(false, true); } catch (e) { caughtP = e; } eq(caughtP, boom, label + ' throw'); chkP('throw');
+                if (warmP < 0) { warmP = drawnP.size; warmProgsP = renderer.info.programs?.length ?? 0; }
+                else { eq(drawnP.size, warmP, label + ' warm mats'); eq(renderer.info.programs?.length ?? 0, warmProgsP, label + ' warm progs'); }
+              } finally { par.remove(pChild); pSc.remove(par); }
+            }
+            const [, hpPar] = parents[0]!; hpPar.visible = false; hpPar.add(pChild); pSc.add(hpPar);
+            try {
+              pChild.position.set(0.8, 0, 0); gbE.render(rt, pSc, cam, 0, 0, 0, 0, 0, 0, false);
+              ok(readAll().every((a) => a.every((v) => v === 0)), 'hidden parent draws nothing');
+              hpPar.visible = true; rChild.position.set(0.8, 0, 0);
+              const rev = (gbE.render(rt, pSc, cam, 0, 0, 0, 0, 0, 0, false), readAll());
+              ok(sameAll(rev, (gbC.render(rt, rSc, cam, 0, 0, 0, 0, 0, 0, false), readAll())) && maxVel(rev) > 1e-3, 'hidden parent skips history');
+            } finally { hpPar.visible = true; hpPar.remove(pChild); pSc.remove(hpPar); }
+          } finally { for (const d of [ptMat, lnMat, ptGeo, lnGeo, childGeo]) d.dispose(); }
         } finally {
           for (const d of [boxGeo, ctrlGeo, eligMat, dwOffMat, hidMat, sprMat]) d.dispose();
         }

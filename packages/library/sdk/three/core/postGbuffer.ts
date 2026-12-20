@@ -112,9 +112,12 @@ export class PostGbufferPass {
   private readonly prevModelMatrices = new WeakMap<THREE.Object3D, THREE.Matrix4>();
   private readonly swappedMeshes: THREE.Mesh[] = [];
   private readonly savedMats: (THREE.Material | THREE.Material[])[] = [];
-  private readonly hiddenObjects: THREE.Object3D[] = [];
+  private readonly suppressedSprites: THREE.Sprite[] = [];
+  private readonly suppressedSpriteMats: THREE.SpriteMaterial[] = [];
+  private readonly suppressedDrawables: (THREE.Mesh | THREE.Points | THREE.Line)[] = [];
+  private readonly suppressedDrawableMats: (THREE.Material | THREE.Material[])[] = [];
   private readonly proxyArrayPool: THREE.Material[][] = [];
-  private readonly excludedMaterial = Object.assign(new THREE.Material(), { visible: false });
+  private readonly excludedMaterial = new THREE.SpriteMaterial({ visible: false });
   private readonly clearColorTmp = new THREE.Color();
   private proxyArrayUsed = 0;
   private frameResetMotion = false;
@@ -272,9 +275,16 @@ export class PostGbufferPass {
     syncProxyEmissive(u, ud, std);
   }
 
-  private hideObject(obj: THREE.Object3D): void {
-    this.hiddenObjects.push(obj);
-    obj.visible = false;
+  private suppressObject(obj: THREE.Sprite | THREE.Mesh | THREE.Points | THREE.Line): void {
+    if (obj instanceof THREE.Sprite) {
+      this.suppressedSprites.push(obj);
+      this.suppressedSpriteMats.push(obj.material);
+      obj.material = this.excludedMaterial;
+      return;
+    }
+    this.suppressedDrawables.push(obj);
+    this.suppressedDrawableMats.push(obj.material);
+    obj.material = this.excludedMaterial;
   }
 
   private swapMaterial(
@@ -326,7 +336,7 @@ export class PostGbufferPass {
     srcMat: THREE.Material[],
     isWaterSurface: boolean,
     params: GbufferPassParams,
-  ): boolean {
+  ): void {
     const groups = obj.geometry.groups;
     const proxyMats = this.acquireProxyArray(srcMat.length);
     let hasEligible = false;
@@ -346,36 +356,34 @@ export class PostGbufferPass {
       hasEligible = true;
     }
     if (!hasEligible) {
-      if (hasVisibleExcluded) {
-        this.hideObject(obj);
-        return true;
-      }
-      return false;
+      if (hasVisibleExcluded) this.suppressObject(obj);
+      return;
     }
     this.proxyArrayUsed += 1;
     this.swapMaterial(obj, srcMat, proxyMats);
-    return false;
   }
 
-  private prepareObject(obj: THREE.Object3D, params: GbufferPassParams): boolean {
+  private prepareObject(obj: THREE.Object3D, params: GbufferPassParams): void {
     if (obj instanceof THREE.Sprite || obj instanceof THREE.Points || obj instanceof THREE.Line) {
-      this.hideObject(obj);
-      return true;
+      const srcMat = obj.material;
+      if (!Array.isArray(srcMat) && (!srcMat || !srcMat.visible)) return;
+      this.suppressObject(obj);
+      return;
     }
-    if (!(obj instanceof THREE.Mesh)) return false;
+    if (!(obj instanceof THREE.Mesh)) return;
     const srcMat = obj.material;
     const isWaterSurface = isWorldWaterMesh(obj);
     if (Array.isArray(srcMat)) {
-      return this.prepareMaterialArray(obj, srcMat, isWaterSurface, params);
+      this.prepareMaterialArray(obj, srcMat, isWaterSurface, params);
+      return;
     }
-    if (!srcMat || !srcMat.visible) return false;
+    if (!srcMat || !srcMat.visible) return;
     const proxy = this.bindProxy(srcMat, isWaterSurface, params);
     if (!proxy) {
-      this.hideObject(obj);
-      return true;
+      this.suppressObject(obj);
+      return;
     }
     this.swapMaterial(obj, srcMat, proxy);
-    return false;
   }
 
   render(
@@ -407,7 +415,7 @@ export class PostGbufferPass {
       };
       const visit = (obj: THREE.Object3D): void => {
         if (!obj.visible) return;
-        if (this.prepareObject(obj, params)) return;
+        this.prepareObject(obj, params);
         for (let i = 0; i < obj.children.length; i += 1) visit(obj.children[i]!);
       };
       visit(scene);
@@ -441,15 +449,21 @@ export class PostGbufferPass {
         }
         stored.copy(mesh.matrixWorld);
       }
-      for (let i = 0; i < this.hiddenObjects.length; i += 1) {
-        this.hiddenObjects[i]!.visible = true;
+      for (let i = 0; i < this.suppressedSprites.length; i += 1) {
+        this.suppressedSprites[i]!.material = this.suppressedSpriteMats[i]!;
+      }
+      for (let i = 0; i < this.suppressedDrawables.length; i += 1) {
+        this.suppressedDrawables[i]!.material = this.suppressedDrawableMats[i]!;
       }
       for (let i = 0; i < this.proxyArrayUsed; i += 1) this.proxyArrayPool[i]!.length = 0;
       this.proxyArrayUsed = 0;
       this.frameResetMotion = false;
       this.swappedMeshes.length = 0;
       this.savedMats.length = 0;
-      this.hiddenObjects.length = 0;
+      this.suppressedSprites.length = 0;
+      this.suppressedSpriteMats.length = 0;
+      this.suppressedDrawables.length = 0;
+      this.suppressedDrawableMats.length = 0;
     }
     return swapped;
   }
