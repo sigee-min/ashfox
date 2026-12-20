@@ -24,6 +24,7 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { decodePngBytesRgba } from '../../src/audit/raster/pngDecode';
+import { surfaceIndex } from '../../src/compiler/surface/surfaceLookup';
 import { resolveSpeciesTrees } from '../../src/compiler/world/leafSelection';
 import { resolveTreeStamp } from '../../src/compiler/world/treeStamp';
 import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry';
@@ -58,8 +59,14 @@ const crimsonTex = `export design crimson_tex : leaf_cluster {
   twig_color = #443322; ramp = [#7a1828, #9e2438, #bf384d, #d95468];
   roughness = { base = 0.86; from_height = -0.28; }; translucency = 0.34;
 }`;
-const crimsonSurf = (foliage = true, tex = 'crimson_tex') =>
-  `export design crimson_crown : surface { tiles = [crimson_crown_tile]; finish = stone; relief_pattern = none; contact = foliage; texture = ${tex}; material = foliage; flags = { foliage = ${foliage}; wet = true; snow = true; }; }`;
+const crimsonSurf = (
+  foliage = true,
+  tex = 'crimson_tex',
+  id = 'crimson_crown',
+  tiles = 'crimson_crown_tile',
+  extra = '',
+) =>
+  `export design ${id} : surface { tiles = [${tiles}]; finish = stone; relief_pattern = none; contact = foliage; ${extra}texture = ${tex}; material = foliage; flags = { foliage = ${foliage}; wet = true; snow = true; }; }`;
 const ovrMod = (body: string) =>
   `ashfox 1 module l_ovr { import "std/world/tree/species" as sp; import "std/world/tree/species" as sp2; ${body} }`;
 const makeWorld = (imp = '', extraPoi = '') => `ashfox 1
@@ -167,6 +174,8 @@ const defTable = sourceTable(def);
 const ovrCode = ovrTable.leaves.codes.get('crimson_crown')!;
 const defCode = defTable.leaves.codes.get('linden_urban_leaves')!;
 assert.ok(ovrCode > 0 && defCode > 0);
+assert.equal(ovrTable.records[ovrTable.leaves.slots[ovrCode - 1]!]!.id, 'crimson_crown');
+assert.notEqual(ovrTable.leaves.codes.get('crimson_crown'), ovrTable.leaves.codes.get('Crown_oak'));
 assert.deepEqual(ovrTable.records[ovrTable.leaves.slots[ovrCode - 1]!]!.recipe.value.ramp, [
   '#7a1828',
   '#9e2438',
@@ -252,6 +261,21 @@ const invalidCases: readonly [string, string, RegExp][] = [
     'export design a : tree_height { species = sp.urban_street_tree; height = (9, 9); }',
     /tree_height|Unknown|schema/i,
   ],
+  [
+    'leaf-id-collision',
+    `${crimsonTex} ${crimsonSurf(true, 'crimson_tex', 'oak_leaves', 'crimson_tile_a')} export design a : tree_override { species = sp.urban_street_tree; leaves = oak_leaves; }`,
+    /oak_leaves.*oak_leaves.*assets\/module\/bad\.ashfox.*Crown_oak.*std\/world\/surface\/structure\.ashfox/,
+  ],
+  [
+    'leaf-tile-collision-before',
+    `${crimsonTex} ${crimsonSurf(true, 'crimson_tex', 'A_crimson', 'oak_leaves')} export design a : tree_override { species = sp.urban_street_tree; leaves = A_crimson; }`,
+    /oak_leaves.*A_crimson.*assets\/module\/bad\.ashfox.*Crown_oak.*std\/world\/surface\/structure\.ashfox/,
+  ],
+  [
+    'leaf-tile-collision-after',
+    `${crimsonTex} ${crimsonSurf(true, 'crimson_tex', 'z_crimson', 'oak_leaves')} export design a : tree_override { species = sp.urban_street_tree; leaves = z_crimson; }`,
+    /oak_leaves.*z_crimson.*assets\/module\/bad\.ashfox.*Crown_oak.*std\/world\/surface\/structure\.ashfox/,
+  ],
 ];
 for (const [label, body, pattern] of invalidCases) {
   const files = worldFiles([
@@ -261,6 +285,56 @@ for (const [label, body, pattern] of invalidCases) {
   ]);
   assert.throws(() => prepareDirectoryWorld(files, 'assets/worlds/bad.ashfox', []), pattern, label);
 }
+
+// Declaration-order independence on ID and tile collisions, plus same-owner alias control.
+const crown = def.surfaces.find((s) => s.id === 'Crown_oak')!;
+const clashBase = { ...crown, file: 'assets/module/clash.ashfox' };
+for (const [label, clash] of [
+  [
+    'id',
+    { ...clashBase, id: 'oak_leaves', value: { ...crown.value, tiles: ['t'], leaf_blocks: [] } },
+  ],
+  [
+    'tile',
+    {
+      ...clashBase,
+      id: 'z_clash',
+      value: { ...crown.value, tiles: ['oak_leaves'], leaf_blocks: [] },
+    },
+  ],
+] as const) {
+  const diag = (surfaces: typeof def.surfaces) => {
+    try {
+      surfaceIndex({ id: label, surfaces });
+    } catch (err) {
+      if (err instanceof Error && 'diagnostics' in err) return err.diagnostics;
+      throw err;
+    }
+    assert.fail(`expected ${label} conflict`);
+  };
+  const [a, b] = [diag([crown, clash]), diag([clash, crown])];
+  assert.deepEqual(a, b, label);
+  const text = JSON.stringify(a);
+  for (const token of ['oak_leaves', 'Crown_oak', clash.id, crown.file, clash.file])
+    assert.ok(text.includes(token), `${label} missing ${token}: ${text}`);
+}
+const aliasBody = `${crimsonTex} ${crimsonSurf(true, 'crimson_tex', 'alias_crown', 'alias_crown_tile, alias_crown_leaf', 'leaf_blocks = [alias_crown_leaf]; ')} export design b_alias : block { palette_key = alias_crown_leaf; form = foliage; surface = alias_crown_tile; minecraft = "oak_leaves"; layer = cutout; } export design a : tree_override { species = sp.urban_street_tree; leaves = alias_crown; }`;
+const aliasWorld = prepareDirectoryWorld(
+  worldFiles([
+    ...treeFiles,
+    ['assets/module/alias.ashfox', ovrMod(aliasBody)],
+    ['assets/worlds/alias.ashfox', makeWorld('import "../module/alias.ashfox" as alias;')],
+  ]),
+  'assets/worlds/alias.ashfox',
+  [],
+).world;
+const aliasTable = sourceTable(aliasWorld);
+const aliasCode = aliasTable.leaves.codes.get('alias_crown')!;
+assert.equal(aliasTable.leaves.codes.get('alias_crown_tile'), aliasCode);
+assert.equal(aliasTable.leaves.codes.get('alias_crown_leaf'), aliasCode);
+assert.equal(aliasTable.records[aliasTable.leaves.slots[aliasCode - 1]!]!.id, 'alias_crown');
+assert.ok(aliasWorld.trees!.urban_street_tree!.every((v) => v.palette.includes('alias_crown')));
+assert.ok(aliasWorld.trees!.orchard_tree!.every((v) => v.palette.includes('oak_leaves')));
 
 // Direct catalog resolution rejects bad leafOverride with its source file.
 const badGrowth = {
