@@ -87,7 +87,7 @@ const WATER_TUNING_DATA = {
   boilApronMeters: 0.9,
   cascadeCoreAlphaMin: 0.54,
   cascadeCoreAlphaMax: 0.66,
-  bloomSafeMaxLum: 1.18,
+  bloomSafeMaxLum: 8.0,
   snellCritCos: 0.6614,
   underwaterExtinction: rgb(0.22, 0.065, 0.038),
   underwaterTint: rgb(0.025, 0.19, 0.27),

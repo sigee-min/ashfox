@@ -98,7 +98,134 @@ export function bindChunkWaterMeshes(
   return bound;
 }
 
-function syncWaterEnvUniforms(mat: THREE.ShaderMaterial, env?: WaterEnvUpdate): void {
+interface EnvMapSig {
+  tex: THREE.Texture | null;
+  cloud: number;
+  rain: number;
+  fog: number;
+  day: number;
+  sunY: number;
+  skyR: number;
+  skyG: number;
+  skyB: number;
+  aerR: number;
+  aerG: number;
+  aerB: number;
+}
+
+interface CameraTemporalState {
+  readonly pos: THREE.Vector3;
+  readonly dir: THREE.Vector3;
+  readonly tmpDir: THREE.Vector3;
+  hasPrev: boolean;
+  valid: number;
+}
+
+const createEnvMapSig = (): EnvMapSig => ({
+  tex: null,
+  cloud: 0,
+  rain: 0,
+  fog: 0,
+  day: 1,
+  sunY: 0.78,
+  skyR: 0,
+  skyG: 0,
+  skyB: 0,
+  aerR: 0,
+  aerG: 0,
+  aerB: 0,
+});
+
+const captureEnvMapSig = (u: Record<string, THREE.IUniform>, sig: EnvMapSig): void => {
+  const sky = u.uSkyColor!.value as THREE.Color;
+  const aer = u.uAerialHorizonBase!.value as THREE.Vector3;
+  const sun = u.uSunDir!.value as THREE.Vector3;
+  sig.tex = (u.uEnvMap!.value as THREE.Texture | null) ?? null;
+  sig.cloud = Number(u.uCloudCoverage!.value);
+  sig.rain = Number(u.uRainIntensity!.value);
+  sig.fog = Number(u.uAerialFogDensity!.value);
+  sig.day = Number(u.uDaylight!.value);
+  sig.sunY = sun.y;
+  sig.skyR = sky.r;
+  sig.skyG = sky.g;
+  sig.skyB = sky.b;
+  sig.aerR = aer.x;
+  sig.aerG = aer.y;
+  sig.aerB = aer.z;
+};
+
+const syncEnvMapValidity = (u: Record<string, THREE.IUniform>, sig: EnvMapSig): void => {
+  if (!u.uEnvMapValidity) return;
+  const tex = (u.uEnvMap!.value as THREE.Texture | null) ?? null;
+  if (!tex) {
+    sig.tex = null;
+    u.uEnvMapValidity.value = 0;
+    return;
+  }
+  if (sig.tex !== tex) {
+    captureEnvMapSig(u, sig);
+    u.uEnvMapValidity.value = 1;
+    return;
+  }
+  const sky = u.uSkyColor!.value as THREE.Color;
+  const aer = u.uAerialHorizonBase!.value as THREE.Vector3;
+  const sun = u.uSunDir!.value as THREE.Vector3;
+  const fog = Number(u.uAerialFogDensity!.value);
+  const diff = Math.max(
+    Math.abs(Number(u.uCloudCoverage!.value) - sig.cloud),
+    Math.abs(Number(u.uRainIntensity!.value) - sig.rain),
+    Math.abs(fog - sig.fog) / Math.max(0.002, sig.fog + fog),
+    Math.abs(Number(u.uDaylight!.value) - sig.day),
+    Math.abs(sun.y - sig.sunY),
+    Math.abs(sky.r - sig.skyR),
+    Math.abs(sky.g - sig.skyG),
+    Math.abs(sky.b - sig.skyB),
+    Math.abs(aer.x - sig.aerR),
+    Math.abs(aer.y - sig.aerG),
+    Math.abs(aer.z - sig.aerB),
+  );
+  u.uEnvMapValidity.value = 1 - THREE.MathUtils.smoothstep(diff, 0.08, 0.48);
+};
+
+const createCameraTemporal = (): CameraTemporalState => ({
+  pos: new THREE.Vector3(),
+  dir: new THREE.Vector3(0, 0, -1),
+  tmpDir: new THREE.Vector3(),
+  hasPrev: false,
+  valid: 0,
+});
+
+const stepCameraTemporal = (
+  state: CameraTemporalState,
+  camera: THREE.Camera | undefined,
+  forceCut: boolean,
+): number => {
+  if (!camera || forceCut) {
+    state.hasPrev = Boolean(camera);
+    if (camera) {
+      state.pos.copy(camera.position);
+      camera.getWorldDirection(state.dir);
+    }
+    state.valid = 0;
+    return 0;
+  }
+  camera.getWorldDirection(state.tmpDir);
+  const cut =
+    !state.hasPrev ||
+    state.pos.distanceToSquared(camera.position) > 36 ||
+    state.dir.dot(state.tmpDir) < 0.9;
+  state.pos.copy(camera.position);
+  state.dir.copy(state.tmpDir);
+  state.hasPrev = true;
+  state.valid = cut ? 0 : Math.min(1, state.valid + 0.35);
+  return state.valid;
+};
+
+function syncWaterEnvUniforms(
+  mat: THREE.ShaderMaterial,
+  env: WaterEnvUpdate | undefined,
+  sig: EnvMapSig,
+): void {
   if (!env) return;
   const u = mat.uniforms;
   if (env.sunDir) (u.uSunDir!.value as THREE.Vector3).copy(env.sunDir).normalize();
@@ -118,7 +245,20 @@ function syncWaterEnvUniforms(mat: THREE.ShaderMaterial, env?: WaterEnvUpdate): 
   if (typeof env.wetness === 'number') u.uWetness!.value = env.wetness;
   if (typeof env.rippleTime === 'number') u.uAshfoxRippleTime!.value = env.rippleTime;
   if ('envMap' in env) applyWaterEnvMap(u, env.envMap);
+  syncEnvMapValidity(u, sig);
 }
+
+const syncBodyTemporal = (
+  bodyMats: Map<number, { readonly surface: THREE.ShaderMaterial }>,
+  state: CameraTemporalState,
+  camera: THREE.Camera | undefined,
+  forceCut: boolean,
+): void => {
+  const valid = stepCameraTemporal(state, camera, forceCut);
+  for (const { surface } of bodyMats.values()) {
+    if (surface.uniforms.uReflTemporalValid) surface.uniforms.uReflTemporalValid.value = valid;
+  }
+};
 
 function createWaterRegistryInternal(opts: {
   readonly seaLevel?: number;
@@ -135,8 +275,10 @@ function createWaterRegistryInternal(opts: {
     {
       readonly surface: THREE.ShaderMaterial;
       readonly variants: Map<string, THREE.ShaderMaterial>;
+      readonly envSig: EnvMapSig;
     }
   >();
+  const camTemporal = createCameraTemporal();
   const underwater = createAshfoxUnderwaterController(undefined, opts.gridBounds);
   const time = new WorldFrameClock();
   const seaLevel = opts.seaLevel ?? 0;
@@ -193,9 +335,9 @@ function createWaterRegistryInternal(opts: {
             quality,
             worldFlowSpeed: opts.worldFlowSpeed,
           });
-          entry = { surface, variants: new Map() };
+          entry = { surface, variants: new Map(), envSig: createEnvMapSig() };
           bodyMats.set(bodyIndex, entry);
-          syncWaterEnvUniforms(surface, lastEnv);
+          syncWaterEnvUniforms(surface, lastEnv, entry.envSig);
         }
         const { surface, variants } = entry;
         applyWaterUniformConfig(surface.uniforms, cfg, resolved, opts.worldFlowSpeed);
@@ -256,16 +398,19 @@ function createWaterRegistryInternal(opts: {
       if (customTime && meshes.size > 0) customTime.value = t;
     },
     syncWetness(rainIntensity: number, surfaceWetness: number, rippleTime: number) {
-      for (const { surface } of bodyMats.values()) {
+      for (const { surface, envSig } of bodyMats.values()) {
         const u = surface.uniforms;
         if (u.uRainIntensity!.value !== rainIntensity) u.uRainIntensity!.value = rainIntensity;
         if (u.uWetness!.value !== surfaceWetness) u.uWetness!.value = surfaceWetness;
         if (u.uAshfoxRippleTime!.value !== rippleTime) u.uAshfoxRippleTime!.value = rippleTime;
+        syncEnvMapValidity(u, envSig);
       }
     },
     syncEnv(env?: WaterEnvUpdate) {
       if (env) lastEnv = env;
-      for (const { surface } of bodyMats.values()) syncWaterEnvUniforms(surface, env);
+      for (const { surface, envSig } of bodyMats.values()) {
+        syncWaterEnvUniforms(surface, env, envSig);
+      }
     },
     setSubterraneanFactor(subFactor: number) {
       for (const { surface } of bodyMats.values()) {
@@ -274,7 +419,13 @@ function createWaterRegistryInternal(opts: {
         }
       }
     },
-    updateUnderwater(scene: THREE.Scene, camera?: THREE.Camera, writeTime = false): number {
+    updateUnderwater(
+      scene: THREE.Scene,
+      camera?: THREE.Camera,
+      writeTime = false,
+      forceCut = false,
+    ): number {
+      syncBodyTemporal(bodyMats, camTemporal, camera, forceCut);
       const uw = underwater.updateUnderwater(scene, camera, activeMats, underwaterClarity);
       if (camera) {
         const ud = scene.userData as {

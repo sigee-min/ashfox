@@ -76,7 +76,6 @@ function buildWaterOpticsUniforms(opts?: WaterShaderOptions): Record<string, THR
   const resolved: ResolvedWater | undefined = opts?.resolved;
   return {
     uWaterShallowCol: rgbUniform(resolved ? resolved.scatterAlbedo : water.shallowScatter),
-    uWaterDeepCol: rgbUniform(water.deepScatter),
     uWaterAbsorbCoeff: rgbUniform(
       resolved ? resolved.extinctionPerMeter : water.extinctionPerMeter,
     ),
@@ -202,6 +201,8 @@ export function createAshfoxWaterMaterial(
       uRippleMap: { value: ripple },
       uHasEnvMap: { value: 0 },
       uEnvMap: { value: null },
+      uEnvMapValidity: { value: 1 },
+      uReflTemporalValid: { value: 1 },
       uHasSceneDepth: { value: DEPTH_SURFACE_NEUTRAL_DEFAULTS.hasSceneDepth ? 1 : 0 },
       uSceneColorMap: { value: null },
       uSceneDepthMap: { value: null },

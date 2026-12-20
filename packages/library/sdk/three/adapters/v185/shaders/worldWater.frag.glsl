@@ -16,6 +16,8 @@ uniform float uHasRippleMap;
 uniform sampler2D uRippleMap;
 uniform float uHasEnvMap;
 uniform sampler2D uEnvMap;
+uniform float uEnvMapValidity;
+uniform float uReflTemporalValid;
 uniform float uHasSceneDepth;
 uniform sampler2D uSceneColorMap;
 uniform sampler2D uSceneDepthMap;
@@ -32,7 +34,6 @@ uniform vec3 uSunColor;
 uniform vec3 uSkyColor;
 uniform vec3 uHorizonColor;
 uniform vec3 uWaterShallowCol;
-uniform vec3 uWaterDeepCol;
 uniform vec3 uWaterAbsorbCoeff;
 uniform vec3 uWaterShoreAbsorbCoeff;
 uniform vec3 uWaterSssTint;
@@ -483,15 +484,45 @@ vec2 rainImpactRingGrad(vec2 worldXZ, float t, float scale, float speed) {
   return grad;
 }
 
+vec3 evalWeatherSkyMiss(vec3 reflDir) {
+  vec3 d = normalize(vec3(reflDir.x, max(reflDir.y, 0.0), reflDir.z));
+  float h = clamp(d.y, 0.0, 1.0);
+  vec3 clearSky = mix(uHorizonColor, uSkyColor, pow(h, 0.55));
+  float hasAerial = step(0.0001, uAerialFogDensity + dot(uAerialHorizonBase, vec3(1.0)));
+  if (hasAerial < 0.5) return clearSky;
+  float sunLen = length(uAerialSunDir);
+  vec3 sDir = sunLen > 0.0001 ? uAerialSunDir / sunLen : normalize(uSunDir);
+  float cosT = clamp(dot(d, sDir), -1.0, 1.0);
+  float phaseR = 0.0596831 * (1.0 + cosT * cosT);
+  float dm = max(h - 0.001, 0.0);
+  vec3 rVec = mix(uAerialHorizonRayleigh, uAerialUpperRayleigh, clamp(dm / 0.28, 0.0, 1.0));
+  vec3 mVec = uAerialHorizonMie / (1.0 + dm * 20.0);
+  float mieFade = 0.14 / pow(max(1.32 - 0.96 * cosT, 0.08), 1.25);
+  vec3 aerialSky = max(uAerialHorizonBase + rVec * phaseR + mVec * mieFade * 0.16, vec3(0.0));
+  // Detect live overcast/ashfall mist directly from uAerialHorizonBase (bright achromatic in-scatter).
+  float baseLum = max(dot(uAerialHorizonBase, vec3(0.2126, 0.7152, 0.0722)), 0.0001);
+  float baseSat = length(uAerialHorizonBase - vec3(baseLum)) / baseLum;
+  float aerialMistGate = smoothstep(0.08, 0.22, baseLum) * (1.0 - smoothstep(0.18, 0.45, baseSat));
+  float overcast = clamp(max(smoothstep(0.32, 0.88, uCloudCoverage), max(uRainIntensity * 0.85, aerialMistGate)), 0.0, 1.0);
+  float aerLum = dot(aerialSky, vec3(0.2126, 0.7152, 0.0722));
+  vec3 baseTint = mix(vec3(1.0), uAerialHorizonBase / baseLum, 0.75);
+  vec3 overcastSky = mix(aerialSky, vec3(aerLum) * baseTint, 0.88);
+  vec3 weatherSky = mix(aerialSky, overcastSky, overcast);
+  float horizonBlend = exp(-h * 3.0);
+  return mix(clearSky, weatherSky, max(horizonBlend, overcast));
+}
+
 vec3 sampleEnvReflection(vec3 reflDir) {
-  if (uHasEnvMap > 0.5) {
+  vec3 analyticMiss = evalWeatherSkyMiss(reflDir);
+  if (uHasEnvMap > 0.5 && uEnvMapValidity > 0.001) {
     vec3 d = normalize(reflDir);
     vec2 equirectUv = vec2(atan(d.z, d.x) * 0.15915494 + 0.5, asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5);
-    return texture2D(uEnvMap, equirectUv).rgb;
+    vec3 envTex = texture2D(uEnvMap, equirectUv).rgb;
+    float overcast = clamp(max(smoothstep(0.35, 0.90, uCloudCoverage), uRainIntensity * 0.85), 0.0, 1.0);
+    vec3 tintedEnv = mix(envTex, analyticMiss, overcast * 0.78);
+    return mix(analyticMiss, tintedEnv, clamp(uEnvMapValidity, 0.0, 1.0));
   }
-  // Pure sky horizon-to-zenith env miss (zero sun-disc lobe; GGX sun specular is added exactly once).
-  float h = clamp(reflDir.y, 0.0, 1.0);
-  return mix(uHorizonColor, uSkyColor, pow(h, 0.55));
+  return analyticMiss;
 }
 
 bool waterUvInside(vec2 uv, float margin) {
@@ -506,16 +537,44 @@ bool waterRawDepthValid(float rawDepth) {
   #endif
 }
 
-vec3 traceWaterReflection(vec3 worldPos, vec3 reflDir, vec3 envMiss, vec2 screenUv, out bool didHit) {
-  didHit = false;
+// Organic domain-warped multi-scale directional wave slope (no corduroy stripes, no chunk resets).
+vec2 evalDirectionalWaveSlope(vec2 worldXZ, float t, float amp, float footprint, out float outVar) {
+  float fBroad = 1.0 - smoothstep(1.6, 7.0, footprint);
+  float fMid = 1.0 - smoothstep(0.45, 2.4, footprint);
+  vec2 warpUv = worldXZ * 0.14 + vec2(t * 0.07, -t * 0.05);
+  float nA = ashfoxValueNoise(warpUv);
+  float nB = ashfoxValueNoise(warpUv * 1.73 + vec2(11.3, 7.9) - vec2(t * 0.06, t * 0.09));
+  vec2 p = worldXZ + vec2(nA - 0.5, nB - 0.5) * 3.8;
+  vec2 d0 = vec2(0.939, 0.342);
+  vec2 d1 = vec2(-0.423, 0.906);
+  vec2 d2 = vec2(-0.788, -0.616);
+  vec2 broad = d0 * (cos(dot(p, d0 * 0.42) - t * 0.95 + nA * 2.2) * 0.44);
+  broad += d1 * (cos(dot(p, d1 * 0.67) - t * 1.28 + nB * 2.4 + 1.7) * 0.36);
+  broad += d2 * (cos(dot(p, d2 * 0.91) - t * 1.54 + (nA - nB) * 1.9 + 3.1) * 0.24);
+  vec2 d3 = vec2(0.574, -0.819);
+  vec2 d4 = vec2(-0.966, 0.259);
+  vec2 d5 = vec2(0.242, 0.970);
+  vec2 mid = d3 * (cos(dot(p, d3 * 1.08) - t * 1.85 + nB * 2.1 + 0.8) * 0.26);
+  mid += d4 * (cos(dot(p, d4 * 1.49) - t * 2.25 + nA * 1.9 + 2.5) * 0.20);
+  mid += d5 * (cos(dot(p, d5 * 1.93) - t * 2.65 + (nA + nB) * 1.5 + 4.3) * 0.14);
+  float scale = amp * 0.082;
+  outVar = (1.0 - fBroad) * 0.010 * amp * amp + (1.0 - fMid) * 0.018 * amp * amp;
+  return (broad * fBroad + mid * fMid * 0.82) * scale;
+}
+
+vec4 traceWaterReflection(vec3 worldPos, vec3 reflDir, vec3 envMiss, vec2 screenUv) {
   vec3 viewPos = (viewMatrix * vec4(worldPos, 1.0)).xyz;
   float waterViewZ = -viewPos.z;
   vec3 reflV = normalize(mat3(viewMatrix) * reflDir);
-  if (reflV.z > 0.96) return envMiss;
+  float angleConf = 1.0 - smoothstep(0.76, 0.96, reflV.z);
+  if (angleConf <= 0.001) return vec4(envMiss, 0.0);
   float invSteps = 1.0 / 32.0;
   float prevT = 0.0;
   vec2 bestUv = vec2(-1.0);
   float bestRawD = 1.0;
+  float hitT = 0.0;
+  float hitThicknessConf = 0.0;
+  bool didHit = false;
   for (int i = 1; i <= 32; i++) {
     float frac = float(i) * invSteps;
     float t = 0.12 + 160.0 * frac * frac * (0.35 + 0.65 * frac);
@@ -553,8 +612,11 @@ vec3 traceWaterReflection(vec3 worldPos, vec3 reflDir, vec3 envMiss, vec2 screen
           }
         }
         vec3 hitWorld = waterScenePosition(bestUv, bestRawD, uSceneProjectionInverse);
-        if (hitWorld.y >= worldPos.y - 0.15) {
+        float heightFade = smoothstep(-0.15, 0.12, hitWorld.y - worldPos.y);
+        if (heightFade > 0.001) {
           didHit = true;
+          hitT = hi;
+          hitThicknessConf = heightFade * (1.0 - smoothstep(thickness * 0.45, thickness, diff));
           break;
         }
       }
@@ -563,24 +625,26 @@ vec3 traceWaterReflection(vec3 worldPos, vec3 reflDir, vec3 envMiss, vec2 screen
   }
   if (didHit) {
     vec2 edgeD = min(bestUv, 1.0 - bestUv);
-    float fade = smoothstep(0.002, 0.04, min(edgeD.x, edgeD.y));
-    return mix(envMiss, texture2D(uSceneColorMap, bestUv).rgb, fade);
+    float edgeFade = smoothstep(0.002, 0.08, min(edgeD.x, edgeD.y));
+    float distFade = 1.0 - smoothstep(105.0, 160.0, hitT);
+    float conf = clamp(edgeFade * distFade * angleConf * max(hitThicknessConf, 0.25), 0.0, 1.0);
+    return vec4(texture2D(uSceneColorMap, bestUv).rgb, conf);
   }
-  // Far sky, clouds, and distant horizon silhouettes beyond march range reflect smoothly with no cutout.
+  // Smooth far-sky/cloud screen continuity only where scene depth is strictly behind the water.
   vec4 skyClip = uSceneProjection * vec4(viewPos + reflV * 400.0, 1.0);
   if (skyClip.w > 0.001) {
     vec2 skyUv = (skyClip.xy / skyClip.w) * 0.5 + 0.5;
     if (waterUvInside(skyUv, 0.002)) {
       float rawSkyD = texture2D(uSceneDepthMap, skyUv).r;
-      bool behindWater = !waterRawDepthValid(rawSkyD) || linearizeSceneDepth(rawSkyD) >= waterViewZ + 0.5;
+      bool behindWater = !waterRawDepthValid(rawSkyD) || linearizeSceneDepth(rawSkyD) >= waterViewZ + 1.0;
       if (behindWater) {
         vec2 edgeD = min(skyUv, 1.0 - skyUv);
-        float skyFade = smoothstep(0.002, 0.06, min(edgeD.x, edgeD.y));
-        return mix(envMiss, texture2D(uSceneColorMap, skyUv).rgb, skyFade);
+        float skyFade = smoothstep(0.002, 0.12, min(edgeD.x, edgeD.y)) * angleConf * 0.85;
+        return vec4(texture2D(uSceneColorMap, skyUv).rgb, skyFade);
       }
     }
   }
-  return envMiss;
+  return vec4(envMiss, 0.0);
 }
 
 void main() {
@@ -625,30 +689,30 @@ void main() {
   vec2 flowOffset0 = vFlow * (p0 * 0.55);
   vec2 flowOffset1 = vFlow * (p1 * 0.55);
   float waveAmp = max(uWaveHeight, 0.0) * (1.0 - fallMask * 0.35);
-  float chopGain = clamp(uChoppiness / 0.35, 0.25, 2.5);
-  float gain = distNormFade * waveAmp * chopGain * 0.2;
-  bool ocean = flowSpd < 0.04;
-  float footprint = length(fwidth(worldXZ));
-  if (ocean) {
-    gain *= 1.0 - smoothstep(0.02, 0.16, footprint);
-  }
-  vec3 tangN = vec3(0.0, 1.0, 0.0);
-  if (gain > 0.002) {
-    mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);
-    vec2 uvA = ocean ? baseUv * turn : baseUv;
-    vec3 nA = sampleRipple(uvA * 1.45 - (ocean ? vec2(0.0) : flowOffset0) + vec2(t * 0.015, -t * 0.011), gain);
-    if (dist < ASHFOX_TOKSVIG_DIST_M * 0.45) {
-      vec2 uvB = ocean ? turn * baseUv * 2.37 : baseUv * 1.85 - flowOffset1;
-      vec3 nB = sampleRipple(uvB + vec2(-t * 0.013, t * 0.018) + vec2(0.37, 0.61), gain);
-      if (ocean) {
-        nA.xz = turn * nA.xz;
-        nB.xz = nB.xz * turn;
-      }
-      tangN = normalize(mix(nA, nB, ocean ? 0.38 : pBlend));
-    } else {
-      if (ocean) nA.xz = turn * nA.xz;
-      tangN = nA;
-    }
+  float chopGain = clamp(uChoppiness / 0.35, 0.35, 2.5);
+  float flowBlend = smoothstep(0.02, 0.14, flowSpd);
+  float footprint = max(length(dFdx(worldXZ)), length(dFdy(worldXZ)));
+  float fineFade = 1.0 - smoothstep(0.05, 0.34, footprint);
+  float gain = distNormFade * waveAmp * chopGain * 0.20 * fineFade;
+  mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);
+  vec2 uvA = mix(baseUv * turn, baseUv, flowBlend);
+  vec2 advA = flowOffset0 * flowBlend;
+  vec2 advB = flowOffset1 * flowBlend;
+  vec3 nA = sampleRipple(uvA * 1.45 - advA + vec2(t * 0.015, -t * 0.011), gain);
+  vec2 uvB = mix(turn * baseUv * 2.37, baseUv * 1.85, flowBlend) - advB;
+  float detailWeight = (1.0 - smoothstep(ASHFOX_TOKSVIG_DIST_M * 0.35, ASHFOX_TOKSVIG_DIST_M * 1.25, dist)) * fineFade;
+  vec3 nB = detailWeight > 0.002
+    ? sampleRipple(uvB + vec2(-t * 0.013, t * 0.018) + vec2(0.37, 0.61), gain)
+    : vec3(0.0, 1.0, 0.0);
+  nA.xz = mix(turn * nA.xz, nA.xz, flowBlend);
+  nB.xz = mix(nB.xz * turn, nB.xz, flowBlend);
+  vec3 tangN = normalize(mix(nA, nB, mix(0.38, pBlend, flowBlend) * detailWeight));
+  float waveVar = (1.0 - fineFade) * 0.032 * waveAmp * waveAmp;
+  if (isVert < 0.35) {
+    float dirVar = 0.0;
+    vec2 dirSlope = evalDirectionalWaveSlope(worldXZ, t, waveAmp * clamp(chopGain * 0.85, 0.55, 1.65), footprint, dirVar);
+    tangN = normalize(vec3(tangN.x + dirSlope.x, tangN.y, tangN.z + dirSlope.y));
+    waveVar += dirVar;
   }
 
   vec3 N = surfN;
@@ -721,7 +785,7 @@ void main() {
   vec3 skyIrradBase = length(uSkyIrradiance) > 0.001 ? uSkyIrradiance : mix(uHorizonColor, uSkyColor, 0.5);
   vec3 ambientIrrad = skyIrradBase * skyAccess * daylightScale * (1.0 - rainOvercast * 0.35);
   vec3 directSunIrrad = sunIrrad * (1.0 - rainOvercast * 0.65);
-  vec3 extinction = mix(uWaterShoreAbsorbCoeff, uWaterAbsorbCoeff, marine);
+  vec3 extinction = mix(uWaterShoreAbsorbCoeff, uWaterAbsorbCoeff, max(marine, smoothstep(0.25, 2.5, vertDepthM)));
   float sinSunSq = max(1.0 - max(L.y, 0.0) * max(L.y, 0.0), 0.0);
   float cosSunWater = sqrt(max(1.0 - sinSunSq * 0.5627813, 0.06));
   float sunPathM = vertDepthM / cosSunWater;
@@ -741,30 +805,26 @@ void main() {
   }
 
   float reflAccess = ashfoxWaterReflectionAccess(skyAccess);
-  float fresnel = ashfoxSchlickFresnel(dot(N, V), ASHFOX_FRESNEL_F0, ASHFOX_FRESNEL_MAX);
+  float fresnel = ashfoxSchlickFresnel(max(dot(N, V), 0.0), ASHFOX_FRESNEL_F0, ASHFOX_FRESNEL_MAX);
   vec3 R = reflect(-V, N);
   R.y = max(R.y, 0.0);
   vec3 envMiss = sampleEnvReflection(R);
   vec3 refl = envMiss;
-  float reflWeight = fresnel * reflAccess;
-  if (uHasExternalSsr > 0.5 && uSsrWeight > 0.001) {
-    bool didHit = false;
+  float ssrGain = clamp(uSsrWeight, 0.0, 1.0);
+  if (uHasExternalSsr > 0.5 && ssrGain > 0.001) {
     if (uHasSceneDepth > 0.5) {
-      vec3 traced = traceWaterReflection(vWorldPos, R, envMiss, screenUv, didHit);
-      refl = mix(envMiss, traced, clamp(uSsrWeight, 0.0, 1.0));
+      // Current-frame depth trace: validity comes strictly from screen hit confidence.
+      vec4 traced = traceWaterReflection(vWorldPos, R, envMiss, screenUv);
+      float currentConf = traced.a * ssrGain;
+      refl = mix(envMiss, traced.rgb, currentConf);
     } else {
+      // External temporal SSR buffer: strictly gated by temporal validity (0 on cut/first frame).
       vec4 ssrSample = texture2D(uSsrColorMap, screenUv);
-      float ssrConf = smoothstep(0.015, 0.22, ssrSample.a) * clamp(uSsrWeight, 0.0, 1.0);
-      refl = mix(envMiss, ssrSample.rgb, ssrConf);
-      didHit = ssrSample.a > 0.1;
+      float temporalConf = smoothstep(0.015, 0.22, ssrSample.a) * clamp(uReflTemporalValid, 0.0, 1.0) * ssrGain;
+      refl = mix(envMiss, ssrSample.rgb, temporalConf);
     }
-    float ndv = clamp(dot(N, V), 0.0, 1.0);
-    float depthMirror = smoothstep(0.04, 0.85, vertDepthM);
-    float ssrAccess = didHit ? 1.0 : max(reflAccess, 0.45);
-    float mirrorCurve = max(fresnel, mix(0.36, 0.96, pow(1.0 - ndv, 2.0)));
-    float ssrReflWeight = mirrorCurve * mix(0.62, 1.0, depthMirror) * ssrAccess * clamp(uSsrWeight, 0.0, 1.0);
-    reflWeight = clamp(max(reflWeight, ssrReflWeight), 0.0, 0.96);
   }
+  float reflWeight = clamp(fresnel * reflAccess, 0.0, 0.98);
 
   float clearSkyGate = (1.0 - smoothstep(0.55, 0.80, clamp(uCloudCoverage, 0.0, 1.0))) * (1.0 - rainOvercast * 0.85);
   float causticDistFade = ashfoxWaterCausticDistanceFade(dist);
@@ -791,8 +851,18 @@ void main() {
     col = (refl * f + body * (1.0 - f)) / max(surfaceAlpha, 0.001);
   }
 
-  float spec = ashfoxGgxToksvigSpec(N, V, L, ASHFOX_WATER_ROUGHNESS, dist, vec2(ASHFOX_TOKSVIG_DIST_M, ASHFOX_TOKSVIG_ROUGHNESS_GAIN));
-  col += sunIrrad * spec * fresnel;
+  float effRough = clamp(sqrt(ASHFOX_WATER_ROUGHNESS * ASHFOX_WATER_ROUGHNESS + waveVar * 0.25), ASHFOX_WATER_ROUGHNESS, 0.42);
+  float spec = ashfoxGgxToksvigSpec(N, V, L, effRough, dist, vec2(ASHFOX_TOKSVIG_DIST_M, ASHFOX_TOKSVIG_ROUGHNESS_GAIN));
+  // Coherent HDR solar glitter path: tight GGX core plus variance-broadened forward sun-path aureole.
+  float reflSunDot = max(dot(R, L), 0.0);
+  float pathExp = mix(220.0, 32.0, clamp(effRough * 2.4, 0.0, 1.0));
+  float sunPath = pow(reflSunDot, pathExp) * (0.45 + 0.55 * fresnel);
+  // Suppress direct solar glint under overcast/ashfall mist (bright achromatic uAerialHorizonBase).
+  float glintBaseLum = max(dot(uAerialHorizonBase, vec3(0.2126, 0.7152, 0.0722)), 0.0001);
+  float glintBaseSat = length(uAerialHorizonBase - vec3(glintBaseLum)) / glintBaseLum;
+  float ashGlintDim = 1.0 - smoothstep(0.08, 0.22, glintBaseLum) * (1.0 - smoothstep(0.18, 0.45, glintBaseSat));
+  float sunGlintGate = mix(0.08, 1.0, clearSkyGate * ashGlintDim);
+  col += sunIrrad * sunGlintGate * (spec * fresnel * 1.65 + sunPath * 2.8);
 
   float foamBandM = max(uFoamBandWidthM > 0.001 ? uFoamBandWidthM : ASHFOX_CONTACT_FOAM_DEPTH_M, 0.02);
   vec2 flowUv = mix(
