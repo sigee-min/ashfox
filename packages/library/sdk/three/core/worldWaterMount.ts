@@ -219,12 +219,30 @@ const createEnvMapSig = (): EnvMapSig => ({
   aerB: 0,
 });
 
+const evalCloudAttenuation = (coverage: number, density: number, contrast: number): number => {
+  const cov = THREE.MathUtils.clamp(coverage, 0, 1);
+  const dens = Math.max(density, 0);
+  if (cov <= 0.001 || dens <= 0.001) return 0;
+  const covWeight = THREE.MathUtils.smoothstep(cov, 0.35, 0.9);
+  if (covWeight <= 0) return 0;
+  // Matches worldSky.frag.glsl Beer-Lambert extinction scaling (beerK = 1.75 + 0.72 * contrast).
+  const beerK = 1.75 + 0.72 * Math.max(contrast, 0);
+  return THREE.MathUtils.clamp(1 - Math.exp(-covWeight * dens * beerK), 0, 1);
+};
+
+const readCloudAttenuation = (u: Record<string, THREE.IUniform>): number =>
+  evalCloudAttenuation(
+    Number(u.uCloudCoverage!.value),
+    Number(u.uCloudDensity!.value),
+    Number(u.uCloudContrast!.value),
+  );
+
 const captureEnvMapSig = (u: Record<string, THREE.IUniform>, sig: EnvMapSig): void => {
   const sky = u.uSkyColor!.value as THREE.Color;
   const aer = u.uAerialHorizonBase!.value as THREE.Vector3;
   const sun = u.uSunDir!.value as THREE.Vector3;
   sig.tex = (u.uEnvMap!.value as THREE.Texture | null) ?? null;
-  sig.cloud = Number(u.uCloudCoverage!.value);
+  sig.cloud = readCloudAttenuation(u);
   sig.rain = Number(u.uRainIntensity!.value);
   sig.fog = Number(u.uAerialFogDensity!.value);
   sig.day = Number(u.uDaylight!.value);
@@ -255,7 +273,7 @@ const syncEnvMapValidity = (u: Record<string, THREE.IUniform>, sig: EnvMapSig): 
   const sun = u.uSunDir!.value as THREE.Vector3;
   const fog = Number(u.uAerialFogDensity!.value);
   const diff = Math.max(
-    Math.abs(Number(u.uCloudCoverage!.value) - sig.cloud),
+    Math.abs(readCloudAttenuation(u) - sig.cloud),
     Math.abs(Number(u.uRainIntensity!.value) - sig.rain),
     Math.abs(fog - sig.fog) / Math.max(0.002, sig.fog + fog),
     Math.abs(Number(u.uDaylight!.value) - sig.day),
@@ -349,6 +367,8 @@ function syncWaterEnvUniforms(
   if (env.skyIrradiance) (u.uSkyIrradiance!.value as THREE.Color).copy(env.skyIrradiance);
   if (typeof env.daylight === 'number') u.uDaylight!.value = env.daylight;
   if (typeof env.cloudCoverage === 'number') u.uCloudCoverage!.value = env.cloudCoverage;
+  if (typeof env.cloudDensity === 'number') u.uCloudDensity!.value = env.cloudDensity;
+  if (typeof env.cloudContrast === 'number') u.uCloudContrast!.value = env.cloudContrast;
   if (typeof env.rainIntensity === 'number') u.uRainIntensity!.value = env.rainIntensity;
   if (typeof env.wetness === 'number') u.uWetness!.value = env.wetness;
   if (typeof env.rippleTime === 'number') u.uAshfoxRippleTime!.value = env.rippleTime;

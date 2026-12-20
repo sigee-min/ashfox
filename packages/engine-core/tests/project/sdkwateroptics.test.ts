@@ -159,6 +159,7 @@ vec4 ashfoxTestWaveSurface() {
       poseParentOut: (boolean | number)[];
       poseStillOut: (boolean | number)[];
       aer: Record<string, unknown>;
+      cloudOpt: { p: number[][]; u: number[]; v: number[]; s: number[][] };
     }>(`
       import * as THREE from 'three';
       import { createAshfoxRuntime, createAshfoxWaterMaterial, mountAshfoxWorldWater } from './packages/library/sdk/three/adapters/v185';
@@ -283,6 +284,36 @@ vec4 ashfoxTestWaveSurface() {
         const afterOldMut = snapAer(relW.m.material.uniforms), afterOldMut2 = snapAer(relM2.material.uniforms), afterOldMutPx = readCenter(relW.s, rCam);
         relW.ctl.update(0, { aerial: prodB }); prodB.uAerialHorizonBase.value.set(0.7, 0.2, 0.1);
         const aer = { ctrlPx, nullPx, afterOldMutPx, ctrlAer, nullAer, streamAer, afterOldMut, afterOldMut2, prodABefore, prodAAfter, liveA, liveAScalar, wetKept, skyKept, indepVec, envValidAfterNull, hasEnvAfterNull, tempValidAfterNull, liveB1: relW.m.material.uniforms.uAerialHorizonBase.value.x, liveB2: relM2.material.uniforms.uAerialHorizonBase.value.x };
+        // Cloud optical density & contrast: forced reflection miss, shallow bed, partial updates, stale env, streamed replay.
+        const readMean = (s: THREE.Scene, c: THREE.Camera) => {
+          renderer.setRenderTarget(rt); renderer.render(s, c);
+          const buf = new Float32Array(4096); renderer.readRenderTargetPixels(rt, 0, 0, 32, 32, buf);
+          const sum = [0, 0, 0]; for (let i = 0; i < 4096; i += 4) { sum[0] += buf[i]; sum[1] += buf[i + 1]; sum[2] += buf[i + 2]; }
+          return [sum[0] / 1024, sum[1] / 1024, sum[2] / 1024];
+        };
+        const bedGeo = geo.clone(); bedGeo.setAttribute('_water_depth', new THREE.BufferAttribute(new Float32Array(bedGeo.attributes.position.count).fill(0.5), 1));
+        const cwR = new THREE.Group(), cwS = new THREE.Scene(), cwM = new THREE.Mesh(bedGeo, new THREE.MeshStandardMaterial({ name: 'world_water' }));
+        cwR.add(cwM); cwS.add(cwR); const cw = mountAshfoxWorldWater(cwR);
+        const skyCam = new THREE.PerspectiveCamera(50, 1, 0.1, 100); skyCam.position.set(0, 0.65, 3.5); skyCam.lookAt(0, 0, -1.5);
+        const bedCam = new THREE.PerspectiveCamera(50, 1, 0.1, 100); bedCam.position.set(0, 4.5, 0.4); bedCam.lookAt(0, 0, 0);
+        const clearAer = mkAer([0, 0, 0], 0); clearAer.uAerialMistDensity.value = 0;
+        const ashAer = mkAer([0.299, 0.288, 0.287], 0.0035);
+        const p: number[][] = [];
+        const step = (e: Record<string, unknown>) => { cw.update(0, e); p.push(readMean(cwS, skyCam), readMean(cwS, bedCam)); };
+        step({ sunDir: new THREE.Vector3(0.3, 0.85, -0.4).normalize(), sunColor: new THREE.Color(2.4, 2.2, 1.9), skyColor: new THREE.Color(0.05, 0.22, 0.62), horizonColor: new THREE.Color(0.62, 0.78, 0.94), cloudCoverage: 0, cloudDensity: 1, cloudContrast: 1, rainIntensity: 0, wetness: 0, daylight: 1, envMap: null, aerial: clearAer });
+        step({ cloudCoverage: 0.9, cloudDensity: 0 });
+        const cu = [cwM.material.uniforms.uCloudCoverage.value, cwM.material.uniforms.uCloudDensity.value, cwM.material.uniforms.uCloudContrast.value];
+        step({ cloudDensity: 1 });
+        step({ cloudCoverage: 0.6, cloudContrast: 0 });
+        step({ cloudContrast: 3 });
+        step({ cloudCoverage: 0.9, cloudDensity: 0, cloudContrast: 1, aerial: ashAer });
+        const envTex2 = envTex.clone(); envTex2.needsUpdate = true;
+        const v: number[] = [];
+        for (const e of [{ aerial: clearAer, cloudCoverage: 0.9, cloudDensity: 0, envMap: envTex }, { cloudDensity: 1 }, { cloudCoverage: 0.6, cloudDensity: 1, cloudContrast: 0, envMap: envTex2 }, { cloudContrast: 4 }]) { cw.update(0, e); v.push(cwM.material.uniforms.uEnvMapValidity.value); }
+        const addBody = (idx: number) => { const m = new THREE.Mesh(bedGeo, new THREE.MeshStandardMaterial({ name: 'world_water' })); m.userData.ashfoxWaterConfig = { bodyIndex: idx }; cwR.add(m); cw.prepareCamera(cwS, bedCam); return [m.material.uniforms.uCloudCoverage.value, m.material.uniforms.uCloudDensity.value, m.material.uniforms.uCloudContrast.value]; };
+        const s2 = addBody(1); cw.update(0, { cloudDensity: 0, cloudContrast: 0 }); const s3 = addBody(2);
+        const cloudOpt = { p, u: cu, v, s: [s2, s3] };
+        cw.dispose(); bedGeo.dispose(); envTex2.dispose();
         ctrlW.ctl.dispose(); relW.ctl.dispose(); ctrlW.m.geometry.dispose(); relW.m.geometry.dispose(); relM2.geometry.dispose();
         mounted.dispose(); world.dispose(); runtime.dispose(); m2.geometry.dispose(); wMesh.geometry.dispose(); depthTex.dispose(); envTex.dispose(); ssrTex.dispose();
         const asub = new Uint8Array(24), av = new DataView(asub.buffer);
@@ -321,7 +352,7 @@ vec4 ashfoxTestWaveSurface() {
         pWorld.updateStill(pCam, 1); const poseStillOut = snap();
         pWorld.dispose(); pRt.dispose(); pWater.geometry.dispose();
         rt.dispose(); mat.dispose(); geo.dispose(); renderer.dispose();
-        return { day, night, clearMiss, ash, ashReplay, glint, ssrFallback, ssrCut, ssrCut2, ssrSettled, ssrDepth, worldValid, soloValid, envValid: [vClear1, vOvercast, vClear2], poseWeather, poseParentIn, poseDirectIn, poseStillIn, poseParentOut, poseStillOut, aer };
+        return { day, night, clearMiss, ash, ashReplay, glint, ssrFallback, ssrCut, ssrCut2, ssrSettled, ssrDepth, worldValid, soloValid, envValid: [vClear1, vOvercast, vClear2], poseWeather, poseParentIn, poseDirectIn, poseStillIn, poseParentOut, poseStillOut, aer, cloudOpt };
       }
     `);
     const luma = (p: number[]) => 0.2126 * p[0]! + 0.7152 * p[1]! + 0.0722 * p[2]!;
@@ -380,6 +411,22 @@ vec4 ashfoxTestWaveSurface() {
     assert.ok(
       Math.abs((a.liveB1 as number) - 0.7) < 1e-6 && Math.abs((a.liveB2 as number) - 0.7) < 1e-6,
       'new producer live updates restored',
+    );
+    const { p: cp, u: cu, v: cv, s: cs } = pixels.cloudOpt;
+    const br = (x: number[]) => x[2]! / x[0]!;
+    assert.deepEqual([cp[2], cp[3], cu], [cp[0], cp[1], [0.9, 0, 1]], 'dry zero-density = clear');
+    assert.ok(luma(cp[4]!) < luma(cp[2]!) - 0.004 && br(cp[4]!) < br(cp[2]!), 'dense sky');
+    assert.ok(luma(cp[5]!) < luma(cp[3]!) - 0.01, 'dense bed');
+    assert.ok(luma(cp[8]!) < luma(cp[6]!) && luma(cp[9]!) < luma(cp[7]!), 'contrast');
+    assert.ok(br(cp[10]!) < br(cp[2]!) * 0.9 && luma(cp[11]!) < luma(cp[3]!), 'ashfall');
+    assert.ok(cv[0]! > 0.9 && cv[1]! < 0.2 && cv[2]! > 0.9 && cv[3]! < 0.6, `stale env: ${cv}`);
+    assert.deepEqual(
+      cs,
+      [
+        [0.6, 1, 4],
+        [0.6, 0, 0],
+      ],
+      'streamed replay & explicit zero',
     );
     console.log('sdkwateroptics: real WebGL2 water optics, motion & render verified');
   })(),
