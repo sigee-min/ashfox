@@ -101,6 +101,7 @@ void main() {
   for (int i = 0; i < 16; i++) {
     if (i >= steps) break;
     float t = (float(i) + jitter) * stepLen;
+    float nearDistFade = smoothstep(18.0, 72.0, t);
     float sunVis = 1.0;
     if (uAshfoxSunVisReady >= 0.5 && cascadeCount > 0) {
       int idx = cascadeCount - 1;
@@ -125,10 +126,12 @@ void main() {
         sunVis = p.z - curBias <= texture2D(uAshfoxSunDepthAtlas, atlasUv).r ? 1.0 : 0.0;
       }
     }
-    scatterAcc += viewTrans * sunVis * stepWeight;
+    scatterAcc += viewTrans * sunVis * stepWeight * nearDistFade;
     viewTrans *= stepTrans;
   }
 
-  vec3 radiance = uAshfoxSunVisSunColor * scatterAcc * daylightGate;
+  // Keep backlit foreground/midground silhouettes crisp while open sky around the sun glares.
+  float occlDistFade = mix(0.12, 1.0, smoothstep(28.0, 96.0, linearDepthM));
+  vec3 radiance = uAshfoxSunVisSunColor * (scatterAcc * 1.35 * occlDistFade) * daylightGate;
   gl_FragColor = vec4(radiance, linearDepthM);
 }

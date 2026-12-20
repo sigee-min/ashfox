@@ -55,8 +55,9 @@ interface LampGlow {
 }
 
 const LIGHT_FADE_START_M = 62;
-const POINT_LIGHT_DECAY = 1.25;
-const INTERIOR_INTENSITY_SCALE = 0.85;
+const POINT_LIGHT_DECAY = 1.62;
+const LAMP_NIGHT_EMISSIVE_SCALE = 0.96;
+const INTERIOR_INTENSITY_SCALE = 1.15;
 /** Challengers must beat an incumbent score by ~20% to reclaim its active or shadow slot. */
 const SLOT_HYSTERESIS = 0.8;
 const NOOP_RELEASE = (): void => {};
@@ -277,20 +278,66 @@ function readLampGlow(material: THREE.Material): LampGlow | undefined {
   };
 }
 
-/** Tints the emissive map by the vertex colour, so one atlas tile glows amber, white or neon. */
-function tintEmissiveByVertexColor(material: THREE.MeshStandardMaterial) {
+/** Computes average normalized vertex-color chromaticity of a lamp mesh for true-color bloom. */
+function sampleLampChroma(mesh?: THREE.Mesh): readonly [number, number, number] {
+  const attr = mesh?.geometry?.getAttribute('color');
+  if (!attr || attr.count === 0) return [1, 1, 1];
+  let sr = 0;
+  let sg = 0;
+  let sb = 0;
+  const step = Math.max(1, Math.floor(attr.count / 128));
+  for (let i = 0; i < attr.count; i += step) {
+    const r = Math.max(0, attr.getX(i));
+    const g = Math.max(0, attr.getY(i));
+    const b = Math.max(0, attr.getZ(i));
+    const w = Math.max(r, g, b);
+    if (w <= 0.05) continue;
+    sr += r * w;
+    sg += g * w;
+    sb += b * w;
+  }
+  const mx = Math.max(sr, sg, sb);
+  if (mx <= 1e-4) return [1, 1, 1];
+  const ch = (v: number): number => Math.max(0.02, Math.pow(v / mx, 1.35));
+  return [ch(sr), ch(sg), ch(sb)];
+}
+
+/** Tints emissive map by vertex color; neutralizes material emissive tint used by gbuf bloom. */
+function tintEmissiveByVertexColor(
+  material: THREE.MeshStandardMaterial,
+  emTint: readonly [number, number, number],
+) {
+  const invR = (1 / Math.max(emTint[0], 0.12)).toFixed(4);
+  const invG = (1 / Math.max(emTint[1], 0.12)).toFixed(4);
+  const invB = (1 / Math.max(emTint[2], 0.12)).toFixed(4);
   threeAdapter().materialHooks.install(material, {
     compile: (shader) => {
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <emissivemap_fragment>',
-        '#include <emissivemap_fragment>\n#ifdef USE_COLOR\n\ttotalEmissiveRadiance *= vColor.rgb;\n#endif',
+        [
+          '#include <emissivemap_fragment>',
+          '#ifdef USE_COLOR',
+          '  vec3 ashfoxEmVc = max(vColor.rgb, vec3(0.0));',
+          '  float ashfoxEmMax = max(ashfoxEmVc.r, max(ashfoxEmVc.g, ashfoxEmVc.b));',
+          '  if (ashfoxEmMax > 0.001) {',
+          '    vec3 ashfoxEmCh = max(ashfoxEmVc / ashfoxEmMax, vec3(0.0001));',
+          '    ashfoxEmVc = mix(ashfoxEmVc, pow(ashfoxEmCh, vec3(1.28)) * ashfoxEmMax, 0.78);',
+          '  }',
+          `  totalEmissiveRadiance *= ashfoxEmVc * vec3(${invR}, ${invG}, ${invB});`,
+          '#endif',
+        ].join('\n'),
       );
     },
   });
-  threeAdapter().materialHooks.install(material, { cacheKey: () => 'ashfoxLampGlow' });
+  threeAdapter().materialHooks.install(material, {
+    cacheKey: () => `ashfoxLampGlowV3:${invR},${invG},${invB}`,
+  });
 }
 
-function stageMaterial(material: THREE.MeshStandardMaterial): StagedMaterial | undefined {
+function stageMaterial(
+  material: THREE.MeshStandardMaterial,
+  mesh?: THREE.Mesh,
+): StagedMaterial | undefined {
   const window = readWindowGlow(material);
   if (window) {
     const clone = material.clone();
@@ -307,12 +354,17 @@ function stageMaterial(material: THREE.MeshStandardMaterial): StagedMaterial | u
   const lamp = readLampGlow(material);
   if (!lamp) return undefined;
   const clone = material.clone();
-  tintEmissiveByVertexColor(clone);
+  const emTint = sampleLampChroma(mesh);
+  // Write real authored lamp chromaticity into material.emissive so gbufFrag/Dual-Kawase bloom
+  // carries smooth warm amber/gold (or cyan/etc.) without any screen-space ring sampling artifacts.
+  clone.emissive.setRGB(emTint[0], emTint[1], emTint[2]);
+  tintEmissiveByVertexColor(clone, emTint);
   return {
     material: clone,
     apply: (stage) => {
-      clone.emissiveIntensity =
+      const base =
         stage === 'night' || stage === 'golden_hour' || stage === 'dawn' ? lamp[stage] : lamp.noon;
+      clone.emissiveIntensity = stage === 'night' ? base * LAMP_NIGHT_EMISSIVE_SCALE : base;
     },
     refs: 0,
   };
@@ -412,10 +464,8 @@ export function createWorldLighting(
     slots = buildSlots(group, count, shadows, pointShadows);
     selection = createLightSelectionScratch(count);
     slotMap = createLightKeyTable<PointSlot>(count);
-    droppedNonShadow.length = 0;
-    droppedShadow.length = 0;
-    ineligibleShadow.length = 0;
-    eligibleShadow.length = 0;
+    droppedNonShadow.length = droppedShadow.length = 0;
+    ineligibleShadow.length = eligibleShadow.length = 0;
     initial = true;
   };
   const controller = {
@@ -591,11 +641,12 @@ export function createWorldLighting(
     bindWindows(part: THREE.Object3D, meshes?: readonly THREE.Mesh[]): () => void {
       if (chunks.has(part)) return () => controller.unbindWindows(part);
       const originals = new Set<THREE.Material>();
+      let activeMesh: THREE.Mesh | undefined;
       const bind = (material: THREE.Material): THREE.Material => {
         if (!(material instanceof THREE.MeshStandardMaterial)) return material;
         let window = windows.get(material);
         if (!window) {
-          window = stageMaterial(material);
+          window = stageMaterial(material, activeMesh);
           if (!window) return material;
           window.apply(stage);
           windows.set(material, window);
@@ -606,6 +657,7 @@ export function createWorldLighting(
       };
       for (const obj of meshes ?? collectRootMeshes(part)) {
         if (!(obj instanceof THREE.Mesh)) continue;
+        activeMesh = obj;
         obj.material = Array.isArray(obj.material) ? obj.material.map(bind) : bind(obj.material);
       }
       if (originals.size === 0) return NOOP_RELEASE;
@@ -614,11 +666,11 @@ export function createWorldLighting(
     },
     unbindWindows(part: THREE.Object3D) {
       for (const material of chunks.get(part) ?? []) {
-        const window = windows.get(material)!;
-        window.refs -= 1;
-        if (window.refs > 0) continue;
-        window.material.dispose();
-        windows.delete(material);
+        const w = windows.get(material)!;
+        if (--w.refs <= 0) {
+          w.material.dispose();
+          windows.delete(material);
+        }
       }
       chunks.delete(part);
     },

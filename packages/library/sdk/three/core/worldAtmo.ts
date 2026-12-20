@@ -185,6 +185,15 @@ function createWorldSkyLut(skyU: SkyLutUniformSource) {
   };
 }
 
+function setCanopyVisible(
+  canopyByRoot: ReadonlyMap<THREE.Object3D, readonly THREE.Mesh[]>,
+  visible: boolean,
+): void {
+  for (const meshes of canopyByRoot.values()) {
+    for (const mesh of meshes) mesh.visible = visible;
+  }
+}
+
 function isDedicatedCanopyMesh(mesh: THREE.Mesh): boolean {
   for (let cur: THREE.Object3D | null = mesh; cur; cur = cur.parent) {
     if ((cur.userData as { ashfoxRole?: unknown } | undefined)?.ashfoxRole === 'canopy_mist') {
@@ -195,19 +204,72 @@ function isDedicatedCanopyMesh(mesh: THREE.Mesh): boolean {
   return mats.some((m) => m && m.name === 'world_canopy');
 }
 
+function bindCanopyMesh(mesh: THREE.Mesh, visible: boolean): boolean {
+  if (!isDedicatedCanopyMesh(mesh)) return false;
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  mesh.visible = visible;
+  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  for (const mat of mats) {
+    if (!mat) continue;
+    mat.transparent = true;
+    mat.depthWrite = false;
+    mat.side = THREE.DoubleSide;
+  }
+  return true;
+}
+
 const scaleColor = (c: THREE.Color, v: THREE.Vector3): THREE.Color =>
   c.setRGB(c.r * v.x, c.g * v.y, c.b * v.z);
 const setSrgbBytes = (c: THREE.Color, rgb: readonly [number, number, number]): THREE.Color =>
   c.setRGB(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, THREE.SRGBColorSpace);
 
 const SKY_ZENITH_SCALE = 0.94;
-const SKY_GROUND_SCALE = 0.55;
+const SKY_GROUND_SCALE = 0.42;
 const CSM_LIGHT_FAR = 900;
 const CSM_LIGHT_MARGIN = 120;
 const CSM_SHADOW_BIAS = -0.00035;
 const CSM_SHADOW_NORMAL_BIAS = 0.045;
 const CSM_SHADOW_RADIUS = 2.0;
 const SUN_DAY_BASE = 2.97;
+const BLOCK_LIGHT_BOUNCE_GAIN = 1.35;
+const DAY_AERIAL_MIE_SCALE = 1.15;
+const NIGHT_WATER_SKY_SCALE = 0.22;
+const NIGHT_FOG_SCALE = 0.09;
+
+function scaleAerialForDaylight(
+  aerial: AshfoxAerialUniforms,
+  gradeHorizon: THREE.Vector3,
+  gradeMie: THREE.Vector3,
+  gradeWarm: THREE.Vector3,
+  gradeMieMix: number,
+  horizonDaylight: number,
+): void {
+  aerial.uAerialHorizonBase.value.multiply(gradeHorizon);
+  aerial.uAerialHorizonRayleigh.value.multiply(gradeHorizon);
+  aerial.uAerialUpperRayleigh.value.multiply(gradeHorizon);
+  gradeMie.copy(gradeHorizon).lerp(gradeWarm, gradeMieMix);
+  aerial.uAerialHorizonMie.value
+    .multiply(gradeMie)
+    .multiplyScalar(1 + (DAY_AERIAL_MIE_SCALE - 1) * horizonDaylight);
+}
+
+function scaleWaterSky(
+  waterSky: THREE.Color,
+  waterHorizon: THREE.Color,
+  skyIrradiance: THREE.Color,
+  skyU: {
+    readonly uZenith: { value: THREE.Color };
+    readonly uHorizon: { value: THREE.Color };
+    readonly uGradeCool: { value: THREE.Vector3 };
+  },
+  horizonDaylight: number,
+): void {
+  const wScale = NIGHT_WATER_SKY_SCALE + (1 - NIGHT_WATER_SKY_SCALE) * horizonDaylight;
+  scaleColor(waterSky.copy(skyU.uZenith.value), skyU.uGradeCool.value).multiplyScalar(wScale);
+  scaleColor(waterHorizon.copy(skyU.uHorizon.value), skyU.uGradeCool.value).multiplyScalar(wScale);
+  skyIrradiance.copy(waterHorizon).lerp(waterSky, 0.5);
+}
 
 export interface AshfoxAerialUniforms {
   readonly uAerialHorizonBase: { value: THREE.Vector3 };
@@ -473,6 +535,7 @@ export function createAshfoxWorldAtmosphere(
   const neutralFill = new THREE.Color(0xffffff);
   const nightSkyFill = new THREE.Color(tuning.nightSkyFillHex);
   const nightBounceFill = new THREE.Color(tuning.nightBounceFillHex);
+  const canopyByRoot = new Map<THREE.Object3D, THREE.Mesh[]>();
   let csm: ThreeCsm | null = null;
   const csmProjection = new THREE.Matrix4();
   let sunLight: THREE.DirectionalLight | null = null;
@@ -603,21 +666,16 @@ export function createAshfoxWorldAtmosphere(
     syncWorldFloraSunDir(root, sunDir, meshes);
     const bound = new Set<THREE.Material>();
     const usePcss = Boolean(csm && qualitySpec.shadowFilter === 'pcss');
+    let rootCanopy: THREE.Mesh[] | undefined;
     for (const mesh of meshes) {
-      if (isDedicatedCanopyMesh(mesh)) {
-        mesh.castShadow = false;
-        mesh.receiveShadow = false;
-        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        for (const mat of mats) {
-          if (!mat) continue;
-          mat.transparent = true;
-          mat.depthWrite = false;
-          mat.side = THREE.DoubleSide;
-        }
+      if (bindCanopyMesh(mesh, !group.visible)) {
+        (rootCanopy ??= []).push(mesh);
         continue;
       }
       materials.prepareMesh(mesh, findEntityWetExposureOwner(mesh) ?? root, csm, usePcss, bound);
     }
+    if (rootCanopy) canopyByRoot.set(root, rootCanopy);
+    else canopyByRoot.delete(root);
   };
 
   const disposeUnshadowedSun = (): void => {
@@ -718,10 +776,8 @@ export function createAshfoxWorldAtmosphere(
     skyBounceColor.setRGB(...p.skyBounceNorm);
     setSrgbBytes(groundBounceColor, resolved.groundBounceRgb);
     setSrgbBytes(lightBake.uAshfoxBlockLightColor.value, resolved.blockLightRgb);
-    lightBake.uAshfoxBlockLightGain.value = computeStageEmissiveGain(
-      resolved.stage,
-      resolved.nightEmissiveGain,
-    );
+    const emGain = computeStageEmissiveGain(resolved.stage, resolved.nightEmissiveGain);
+    lightBake.uAshfoxBlockLightGain.value = emGain * BLOCK_LIGHT_BOUNCE_GAIN;
     sunColor.set(sun.sunHex);
     sunIntensity = sun.sunIntensity;
     lightBake.uAshfoxStageLightScale.value = sun.stageLightScale;
@@ -759,9 +815,7 @@ export function createAshfoxWorldAtmosphere(
     if (sunLight) ensureUnshadowedSun();
     scaleColor(hemi.color, skyU.uGradeCool.value);
     scaleColor(hemi.groundColor, skyU.uGradeCool.value);
-    scaleColor(waterSkyColor.copy(skyU.uZenith.value), skyU.uGradeCool.value);
-    scaleColor(waterHorizonColor.copy(skyU.uHorizon.value), skyU.uGradeCool.value);
-    skyIrradiance.copy(waterHorizonColor).lerp(waterSkyColor, 0.5);
+    scaleWaterSky(waterSkyColor, waterHorizonColor, skyIrradiance, skyU, p.horizonDaylight);
     skyU.uGround.value
       .copy(skyU.uHaze.value)
       .multiplyScalar(SKY_GROUND_SCALE)
@@ -779,17 +833,20 @@ export function createAshfoxWorldAtmosphere(
     );
     skyU.uRainHaze.value = p.rainHaze;
     gradeHorizon.copy(skyU.uGradeCool.value).lerp(skyU.uGradeWarm.value, p.gradeHorizonMix);
-    aerial.uAerialHorizonBase.value.multiply(gradeHorizon);
-    aerial.uAerialHorizonRayleigh.value.multiply(gradeHorizon);
-    aerial.uAerialUpperRayleigh.value.multiply(gradeHorizon);
-    gradeMie.copy(gradeHorizon).lerp(skyU.uGradeWarm.value, p.gradeMieMix);
-    aerial.uAerialHorizonMie.value.multiply(gradeMie);
+    scaleAerialForDaylight(
+      aerial,
+      gradeHorizon,
+      gradeMie,
+      skyU.uGradeWarm.value,
+      p.gradeMieMix,
+      p.horizonDaylight,
+    );
     if (p.rainHaze > 0) {
       const mistMix = p.rainHaze * 0.48;
       blendRainMistInto(
         aerial.uAerialHorizonBase.value,
         mistMix,
-        0.14 + 0.58 * p.horizonDaylight,
+        0.018 + 0.56 * p.horizonDaylight,
         true,
       );
       blendRainMistInto(aerial.uAerialHorizonRayleigh.value, mistMix, 0, false);
@@ -802,20 +859,17 @@ export function createAshfoxWorldAtmosphere(
     aerial.uAerialMistDensity.value = resolved.valleyMistDensity;
     sceneUd.__ashfoxStage = resolved.stage;
     sceneUd.__ashfoxAtmosphereProfile = metaProfile;
+    const fogMul = NIGHT_FOG_SCALE + (1 - NIGHT_FOG_SCALE) * p.horizonDaylight;
     gradeMie.set(
-      skyU.uHaze.value.r * gradeHorizon.x,
-      skyU.uHaze.value.g * gradeHorizon.y,
-      skyU.uHaze.value.b * gradeHorizon.z,
+      skyU.uHaze.value.r * gradeHorizon.x * fogMul,
+      skyU.uHaze.value.g * gradeHorizon.y * fogMul,
+      skyU.uHaze.value.b * gradeHorizon.z * fogMul,
     );
     if (p.rainHaze > 0) {
-      blendRainMistInto(gradeMie, p.rainHaze * 0.52, 0.16 + 0.58 * p.horizonDaylight, true);
+      blendRainMistInto(gradeMie, p.rainHaze * 0.42, 0.012 + 0.56 * p.horizonDaylight, true);
     }
-    if (fog) {
-      fog.color.setRGB(gradeMie.x, gradeMie.y, gradeMie.z);
-      fog.density = p.fogDensity;
-    } else {
-      fog = new THREE.FogExp2(new THREE.Color(gradeMie.x, gradeMie.y, gradeMie.z), p.fogDensity);
-    }
+    if (fog) (fog.color.setRGB(gradeMie.x, gradeMie.y, gradeMie.z), (fog.density = p.fogDensity));
+    else fog = new THREE.FogExp2(new THREE.Color(gradeMie.x, gradeMie.y, gradeMie.z), p.fogDensity);
     if (attached && enabled && renderer) {
       renderer.setClearColor(fog.color, 1);
       skyLut.ensureBaked(renderer);
@@ -828,6 +882,7 @@ export function createAshfoxWorldAtmosphere(
   const applyEnabled = (): void => {
     const on = attached && enabled;
     group.visible = on;
+    setCanopyVisible(canopyByRoot, !on);
     if (on) {
       savedState ??= {
         env: scene.environment,
@@ -911,10 +966,14 @@ export function createAshfoxWorldAtmosphere(
     prepareRoot: (root, meshes) => {
       if (attached) prepareMeshes(root, meshes);
     },
-    releaseRoot: (root) => materials.releaseRoot(root),
+    releaseRoot: (root) => {
+      canopyByRoot.delete(root);
+      materials.releaseRoot(root);
+    },
     detach() {
       enabled = false;
       applyEnabled();
+      canopyByRoot.clear();
       attached = false;
       materials.dispose();
       worldRoot = null;

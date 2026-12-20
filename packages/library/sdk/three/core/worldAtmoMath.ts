@@ -3,7 +3,14 @@ import { type AtmoTuningSpec, WORLD_ATMO_TUNING } from '../../spec/atmo';
 import type { WorldAtmosphereWire } from '../../spec/worldManifest';
 import type { AshfoxWorldTimeStage } from './worldTypes';
 
-export const WORLD_SCENE_ENV_BASE = 0.68;
+export const WORLD_SCENE_ENV_BASE = 0.32;
+const NIGHT_SKY_SUN_ELEVATION_DEG = -16;
+const DAY_KEY_CONTRAST_SCALE = 1.65;
+const DAY_HEMI_CONTRAST_SCALE = 0.38;
+const NIGHT_MOON_KEY_BOOST = 1.65;
+const NIGHT_HEMI_CONTRAST_SCALE = 0.72;
+const NIGHT_SKY_BASE_HORIZON: Vec3 = [0.013, 0.018, 0.036];
+const NIGHT_SKY_BASE_ZENITH: Vec3 = [0.005, 0.008, 0.02];
 
 type Vec3Mut = { x: number; y: number; z: number };
 
@@ -201,9 +208,18 @@ export function computeWorldSunParams(
   stage: ResolvedWorldAtmoStage,
   tuning: AtmoTuningSpec = WORLD_ATMO_TUNING,
 ): ComputedWorldSunParams {
-  const daylight = clamp01((stage.sunElevationDeg + 6) / 24);
+  const isNight = stage.stage === 'night';
+  // Night stage must never evaluate positive solar elevation as daytime Rayleigh/Mie sky.
+  const daylight = isNight ? 0 : clamp01((stage.sunElevationDeg + 6) / 24);
+  const skyEl = isNight
+    ? Math.min(stage.sunElevationDeg, NIGHT_SKY_SUN_ELEVATION_DEG)
+    : stage.sunElevationDeg;
   const lightEl =
-    stage.sunElevationDeg >= 0 ? stage.sunElevationDeg : Math.max(18, -stage.sunElevationDeg + 10);
+    stage.sunElevationDeg >= 0
+      ? isNight
+        ? Math.max(20, stage.sunElevationDeg)
+        : stage.sunElevationDeg
+      : Math.max(22, -stage.sunElevationDeg + 10);
   const warmth = 1 - clamp01((lightEl - 12) / 42);
   const [kr, kg, kb] = stage.sunKeyRgb ?? tuning.defaultSunKeyRgb;
   const keyMax = Math.max(kr, kg, kb, 1e-4);
@@ -223,16 +239,15 @@ export function computeWorldSunParams(
     tuning.sunNightMin,
     tuning.sunNightBase * (keyMax / tuning.refSunKeyMax),
   );
-  const dayIntensity = keyMax * tuning.sunKeyScale;
-  const isNight = stage.stage === 'night';
+  const dayIntensity = keyMax * tuning.sunKeyScale * DAY_KEY_CONTRAST_SCALE;
   const twilightness = isNight ? 0 : 1 - daylight;
   const sunIntensity =
     (lerpNum(nightIntensity, dayIntensity, daylight) + tuning.twilightKeyBoost * twilightness) *
-    (isNight ? tuning.nightFillRatio : 1);
+    (isNight ? tuning.nightFillRatio * NIGHT_MOON_KEY_BOOST : 1);
   return {
     daylight,
     warmth,
-    sunDir: dirFromAngles(stage.sunAzimuthDeg, stage.sunElevationDeg),
+    sunDir: dirFromAngles(stage.sunAzimuthDeg, skyEl),
     lightDir: dirFromAngles(stage.sunAzimuthDeg, lightEl),
     sunHex,
     sunIntensity,
@@ -279,10 +294,12 @@ export function computeWorldStageParams(
       (1 + rainHaze * 0.55),
     hemiIntensity:
       sun.hemiIntensity *
-      (1 +
-        tuning.hemiDayBoost * sun.daylight +
-        (isNight ? tuning.nightHemiBoost : tuning.twilightHemiBoost) * nightness) *
-      (isNight ? tuning.nightFillRatio : 1),
+      (isNight
+        ? (1 + tuning.nightHemiBoost * nightness) *
+          tuning.nightFillRatio *
+          NIGHT_HEMI_CONTRAST_SCALE
+        : (1 + tuning.hemiDayBoost * sun.daylight + tuning.twilightHemiBoost * nightness) *
+          lerpNum(1, DAY_HEMI_CONTRAST_SCALE, sun.daylight)),
     environmentIntensity:
       WORLD_SCENE_ENV_BASE *
       (0.75 + 0.25 * sun.bounceScale) *
@@ -374,12 +391,13 @@ export function evalPhysicalSkyHorizonBasis(
   const lift = smooth01(-0.18, 0.06, sunY);
   const lowH =
     lift > 0 ? 0.69616 * smooth01(-0.08, 0.04, sunY) * Math.min(1.5, Math.max(0, alpenglow)) : 0;
-  const nb: Vec3 = [0.052, 0.068, 0.11];
-  const ng: Vec3 = [0.024, 0.036, 0.068];
+  const nb: Vec3 = NIGHT_SKY_BASE_HORIZON;
+  const ng: Vec3 = NIGHT_SKY_BASE_ZENITH;
   const gl: Vec3 = [0.24, 0.11, 0.03];
+  const nightScale = 1 - lift;
   const baseChannel = (k: 0 | 1 | 2): number =>
-    lerpNum(nb[k], ng[k], 0.00349388) +
-    lerpNum(horTint[k], zenTint[k], 0.003992) * 0.18 +
+    lerpNum(nb[k], ng[k], 0.00349388) * nightScale +
+    lerpNum(horTint[k], zenTint[k], 0.003992) * (0.065 * nightScale) +
     sunCol[k] * gl[k] * lowH;
   const base: Vec3 = [baseChannel(0), baseChannel(1), baseChannel(2)];
   if (lift <= 0) return [base, [0, 0, 0], [0, 0, 0], [0, 0, 0]];

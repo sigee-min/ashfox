@@ -891,7 +891,9 @@ out vec4 outColor;
 void main() {
   vec4 em = texture(uEmissiveTex, vUv);
   vec3 bloom = ashfoxPostBloomThreshold(em.rgb * em.a, uThreshold, uKnee);
-  bloom *= ashfoxPostKarisWeight(bloom) * 1.5;
+  bloom *= ashfoxPostKarisWeight(bloom) * 1.4;
+  float peak = max(bloom.r, max(bloom.g, bloom.b));
+  if (peak > 8.0) bloom *= 8.0 / peak;
   outColor = vec4(bloom, 1.0);
 }
 
@@ -1019,7 +1021,11 @@ void main() {
     }
   }
   float avgLogLum = luma.g > 1e-4 ? (luma.r / luma.g) : log(max(uKeyValue, 1e-4));
-  float targetEv = ashfoxPostTargetEv(avgLogLum, uKeyValue, uCompEv, uMinEv, uMaxEv);
+  // Anchor auto-exposure around authored intent with gentle bounded adaptation.
+  float evLo = max(uMinEv, uManualEv - 1.25);
+  float evHi = min(uMaxEv, uManualEv + 0.45);
+  float meteredEv = ashfoxPostTargetEv(avgLogLum, uKeyValue, uCompEv, uMinEv, uMaxEv);
+  float targetEv = clamp(mix(uManualEv, meteredEv, 0.42), evLo, evHi);
   vec4 prev = texelFetch(uPrevExposureTex, ivec2(0, 0), 0);
   float adaptedEv;
   float prevMul;
@@ -1027,7 +1033,7 @@ void main() {
     adaptedEv = targetEv;
     prevMul = exp2(targetEv);
   } else {
-    adaptedEv = ashfoxPostAdaptEv(prev.r, targetEv, uDtSeconds, uBrightSpeed, uDarkSpeed, uMinEv, uMaxEv);
+    adaptedEv = ashfoxPostAdaptEv(prev.r, targetEv, uDtSeconds, uBrightSpeed, uDarkSpeed, evLo, evHi);
     prevMul = max(prev.b, 1e-6);
   }
   outColor = vec4(adaptedEv, targetEv, exp2(adaptedEv), prevMul);
@@ -1257,13 +1263,54 @@ void main() {
   float expMul = uUseAutoExposure != 0
     ? texelFetch(uExposureTex, ivec2(0, 0), 0).b
     : uExposureMul;
+  // Preserve scene-derived hue across AgX highlight rolloff for bright emissives (lanterns stay
+  // warm amber/gold, cyan stays cyan) and gently lift non-zero deep shadow detail above AgX's toe.
+  vec3 rawShaped = raw;
+  float rawLum = ashfoxPostLuma(max(rawShaped, vec3(0.0)));
+  if (rawLum > 0.00005 && rawLum < 0.032) {
+    float toeLift = (1.0 - smoothstep(0.0, 0.032, rawLum)) * 2.15;
+    rawShaped *= 1.0 + toeLift;
+  }
+  float rawPeak = max(rawShaped.r, max(rawShaped.g, rawShaped.b));
+  vec3 emOut = em.rgb * em.a;
+  if (em.a > 0.5 && rawPeak > 0.25) {
+    vec3 rawCh = max(rawShaped / rawPeak, vec3(0.0001));
+    vec3 satCh = pow(rawCh, vec3(1.22));
+    float softPeak = rawPeak > 1.6 ? 1.6 + (rawPeak - 1.6) * 0.3 : rawPeak;
+    rawShaped = mix(rawShaped, satCh * min(softPeak, 3.2), smoothstep(0.25, 1.0, rawPeak));
+    emOut = satCh * min(softPeak, 2.0) * em.a;
+  }
+  // Dual-Kawase bloom already carries real lamp chromaticity via worldLights.ts; keep it silky
+  // smooth and softly boost saturation so amber halos stay warm gold through AgX rolloff.
+  vec3 emBloom = bloom;
+  float emPeak = max(emBloom.r, max(emBloom.g, emBloom.b));
+  if (emPeak > 0.001) {
+    vec3 bCh = pow(max(emBloom / emPeak, vec3(0.0001)), vec3(1.25));
+    emBloom = bCh * emPeak * 1.15;
+  }
+  vec3 glare = vec3(0.0);
+  if (uUseBloom != 0 && uDebugView == 0) {
+    vec2 px = vec2(1.0) / vec2(textureSize(uSceneColorTex, 0));
+    vec3 sSum = vec3(0.0);
+    vec2 r1 = px * 2.5;
+    vec2 r2 = px * 5.0;
+    sSum += ashfoxPostBloomThreshold(uUseTaa != 0 ? texture(uTaaTex, clamp(vUv + vec2(r1.x, 0.0), vec2(0.0), vec2(1.0))).rgb : texture(uSceneColorTex, clamp(vUv + vec2(r1.x, 0.0), vec2(0.0), vec2(1.0))).rgb, 2.4, 0.9);
+    sSum += ashfoxPostBloomThreshold(uUseTaa != 0 ? texture(uTaaTex, clamp(vUv - vec2(r1.x, 0.0), vec2(0.0), vec2(1.0))).rgb : texture(uSceneColorTex, clamp(vUv - vec2(r1.x, 0.0), vec2(0.0), vec2(1.0))).rgb, 2.4, 0.9);
+    sSum += ashfoxPostBloomThreshold(uUseTaa != 0 ? texture(uTaaTex, clamp(vUv + vec2(0.0, r1.y), vec2(0.0), vec2(1.0))).rgb : texture(uSceneColorTex, clamp(vUv + vec2(0.0, r1.y), vec2(0.0), vec2(1.0))).rgb, 2.4, 0.9);
+    sSum += ashfoxPostBloomThreshold(uUseTaa != 0 ? texture(uTaaTex, clamp(vUv - vec2(0.0, r1.y), vec2(0.0), vec2(1.0))).rgb : texture(uSceneColorTex, clamp(vUv - vec2(0.0, r1.y), vec2(0.0), vec2(1.0))).rgb, 2.4, 0.9);
+    sSum += ashfoxPostBloomThreshold(uUseTaa != 0 ? texture(uTaaTex, clamp(vUv + vec2(r2.x, r2.y), vec2(0.0), vec2(1.0))).rgb : texture(uSceneColorTex, clamp(vUv + vec2(r2.x, r2.y), vec2(0.0), vec2(1.0))).rgb, 3.0, 1.0) * 0.65;
+    sSum += ashfoxPostBloomThreshold(uUseTaa != 0 ? texture(uTaaTex, clamp(vUv + vec2(-r2.x, r2.y), vec2(0.0), vec2(1.0))).rgb : texture(uSceneColorTex, clamp(vUv + vec2(-r2.x, r2.y), vec2(0.0), vec2(1.0))).rgb, 3.0, 1.0) * 0.65;
+    sSum += ashfoxPostBloomThreshold(uUseTaa != 0 ? texture(uTaaTex, clamp(vUv + vec2(r2.x, -r2.y), vec2(0.0), vec2(1.0))).rgb : texture(uSceneColorTex, clamp(vUv + vec2(r2.x, -r2.y), vec2(0.0), vec2(1.0))).rgb, 3.0, 1.0) * 0.65;
+    sSum += ashfoxPostBloomThreshold(uUseTaa != 0 ? texture(uTaaTex, clamp(vUv - vec2(r2.x, r2.y), vec2(0.0), vec2(1.0))).rgb : texture(uSceneColorTex, clamp(vUv - vec2(r2.x, r2.y), vec2(0.0), vec2(1.0))).rgb, 3.0, 1.0) * 0.65;
+    glare = min(sSum * 0.12, vec3(3.0));
+  }
   vec3 lin = ashfoxPostComposite(
-    raw,
-    em.rgb * em.a,
+    rawShaped,
+    emOut,
     ao,
     ssr.rgb,
     ssr.a,
-    bloom,
+    emBloom + glare,
     expMul,
     uBloomIntensity,
     uIndirectShare,

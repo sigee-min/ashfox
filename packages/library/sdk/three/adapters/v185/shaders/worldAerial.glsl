@@ -499,7 +499,9 @@ vec4 ashfoxEvalNativeAerial(vec3 camPos, vec3 worldPos, float refY, float densit
 }
 // @ashfox:generated-end aerial
 vec4 worldFog(vec3 worldPos, float access) {
-  return ashfoxEvalNativeAerial(cameraPosition, worldPos, uAerialRefY, uAerialFogDensity, uAerialHeightFalloff, vec2(uAerialMistAltitude, uAerialMistDensity), uAerialHorizonBase, uAerialHorizonRayleigh, uAerialHorizonMie, uAerialUpperRayleigh, uAerialSunDir, access, uCameraSubterraneanFactor);
+  float distM = length(worldPos - cameraPosition);
+  float mieFade = smoothstep(28.0, 120.0, distM);
+  return ashfoxEvalNativeAerial(cameraPosition, worldPos, uAerialRefY, uAerialFogDensity, uAerialHeightFalloff, vec2(uAerialMistAltitude, uAerialMistDensity), uAerialHorizonBase, uAerialHorizonRayleigh, uAerialHorizonMie * mieFade, uAerialUpperRayleigh, uAerialSunDir, access, uCameraSubterraneanFactor);
 }
 
 // @section vert_body

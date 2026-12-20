@@ -347,7 +347,15 @@ world atmo_probe {
             atmo.update(cam, 0.016);
             check('attach+update', expected);
             atmo.setStage(NIGHT, { bake: true });
-            check('setStage(NIGHT)', altExpected);
+            const nightFog = scene.fog as THREE.FogExp2;
+            const nightClear = new THREE.Color();
+            renderer.getClearColor(nightClear);
+            ok(nightFog instanceof THREE.FogExp2 && sameColor(nightFog.color, nightClear), tc.label + ' night fog===clear');
+            ok(
+              nightFog.color.r + nightFog.color.g + nightFog.color.b <
+                altExpected.r + altExpected.g + altExpected.b,
+              tc.label + ' night fog stays deeper than unattenuated haze',
+            );
             atmo.setStage(rawStage, { bake: true });
             check('setStage(raw)', expected);
             atmo.update(cam, 0.016);
@@ -365,6 +373,33 @@ world atmo_probe {
           }
           eq(renderer.info.memory.textures - baseTex, 0, 'fog case zero leaked textures');
           eq(renderer.info.memory.geometries - baseGeo, 0, 'fog case zero leaked geometries');
+        }
+        // 2f. Canopy meshes are tracked per root, dropped on releaseRoot, and cleared on detach.
+        {
+          const mk = () => {
+            const root = new THREE.Group();
+            const mat = new THREE.MeshBasicMaterial({ name: 'world_canopy' });
+            const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+            return (root.add(mesh), { root, mesh, mat });
+          };
+          const a = mk(), b = mk(), world = new THREE.Group().add(a.root, b.root);
+          const atmo = createAshfoxWorldAtmosphere(new THREE.Scene());
+          atmo.attach(world);
+          atmo.setEnabled(true);
+          atmo.releaseRoot(a.root);
+          a.mesh.visible = true;
+          atmo.setEnabled(false);
+          eq(b.mesh.visible, true, 'retained canopy restored on disable');
+          atmo.setEnabled(true);
+          eq(a.mesh.visible, true, 'released canopy not toggled');
+          eq(b.mesh.visible, false, 'retained canopy toggled');
+          atmo.detach();
+          eq(b.mesh.visible, true, 'detach restores retained canopy');
+          atmo.attach(new THREE.Group());
+          atmo.setEnabled(true);
+          eq(b.mesh.visible, true, 'detached canopy not toggled after re-attach');
+          atmo.dispose();
+          for (const c of [a, b]) (c.mesh.geometry.dispose(), c.mat.dispose());
         }
         return { ok: true, glErr: gl.getError() };
       } finally {
