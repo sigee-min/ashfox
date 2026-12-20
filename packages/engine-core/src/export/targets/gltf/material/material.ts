@@ -142,12 +142,12 @@ export const foliageMotion = (swayAmplitude: number, swayFrequency: number) => (
 
 /**
  * Canonical `world_leaf_block` alpha-cutout voxel leaf-block PBR material shared by streamed
- * chunks and standalone structures.
+ * chunks and standalone structures. Omits `normalTexture` so porous 1 m leaf blocks shade via
+ * smooth canopy volume normals, occlusion, and backlit transmission without tangent streams.
  */
 export const buildTreeLeafBlockMaterial = (
   leafBaseTexIdx: number,
   mrTexIdx?: number,
-  normalTexIdx?: number,
 ): GltfMaterial => ({
   name: 'world_leaf_block',
   pbrMetallicRoughness: {
@@ -157,7 +157,6 @@ export const buildTreeLeafBlockMaterial = (
     roughnessFactor: mrTexIdx !== undefined ? 1 : 0.86,
   },
   ...(mrTexIdx !== undefined ? { occlusionTexture: { index: mrTexIdx, strength: 1 } } : {}),
-  ...(normalTexIdx !== undefined ? { normalTexture: { index: normalTexIdx, scale: 1 } } : {}),
   alphaMode: 'MASK',
   alphaCutoff: FOLIAGE_CUTOFF,
   doubleSided: true,

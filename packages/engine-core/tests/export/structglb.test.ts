@@ -25,6 +25,7 @@ import { mergeGridColliders } from '../../src/compiler/structure/meta/colliders'
 import { blockLightReaches } from '../../src/export/targets/gltf/world/worldBlockLight';
 import { chunkSubVoxelCoverage } from '../../src/export/targets/gltf/world/worldChunkVolume';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
+import { bakeLeafCluster } from '../../src/textures/surface/leafCluster';
 import { caveSegmentHasLantern } from '../../src/export/targets/gltf/world/worldVolDetail';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import { canonicalTextureBytes } from '../../src/export/bundle';
@@ -155,7 +156,7 @@ registerTest(
         string,
         {
           base: NonNullable<ReturnType<typeof decodePngBytesRgba>>;
-          normal: NonNullable<ReturnType<typeof decodePngBytesRgba>>;
+          normal?: NonNullable<ReturnType<typeof decodePngBytesRgba>>;
           rects: readonly (readonly [number, number, number, number])[];
           uvs: readonly (readonly [number, number, number, number])[];
         }
@@ -163,7 +164,10 @@ registerTest(
       doc.materials?.forEach((mat, matIdx) => {
         if (!mat.name || mat.pbrMetallicRoughness?.baseColorTexture?.index === undefined) return;
         const base = readImage(doc, binBytes, mat.pbrMetallicRoughness.baseColorTexture.index);
-        const normal = readImage(doc, binBytes, mat.normalTexture?.index);
+        const normal =
+          mat.normalTexture?.index !== undefined
+            ? readImage(doc, binBytes, mat.normalTexture.index)
+            : undefined;
         const extras = mat.extras as
           | {
               ashfoxTerrainArray?: {
@@ -325,11 +329,15 @@ structure mini_oak {
     );
     assert.notDeepEqual(hallAtlasOvr.uvs, hallAtlasDef.uvs, 'UVs must shift with tilePx=32');
     assert.equal(
-      isFlatNormal(hallAtlasOvr.normal.rgba),
+      isFlatNormal(hallAtlasOvr.normal!.rgba),
       true,
       'normalStrength=0 must flatten normals',
     );
-    assert.equal(isFlatNormal(hallAtlasDef.normal.rgba), false, 'default normals must not be flat');
+    assert.equal(
+      isFlatNormal(hallAtlasDef.normal!.rgba),
+      false,
+      'default normals must not be flat',
+    );
 
     const treeDef = compileFixture('mini_oak', treeSrc, true);
     const treeOvr = compileFixture('mini_oak', treeSrc, true, undefined, combined);
@@ -348,6 +356,50 @@ structure mini_oak {
       'crown atlas height 128px -> 32px',
     );
     assert.notDeepEqual(crownOvr.uvs, crownDef.uvs, 'crown UVs must adjust for tilePx=32');
+    // #3274: pure 1 m whole-cell leaf faces (zero fringes/subvoxels/coplanar dupes) and 20-35%
+    // open alpha texels at 256 and 512 px across standard species leaf_cluster recipes.
+    {
+      const { doc, bin } = parseGlb(treeDef);
+      const lNode = doc.nodes.find((n) => n.name?.endsWith('_leaves'))!;
+      const lPos = applyNodeTransform(
+        readAccessor(
+          doc,
+          bin,
+          doc.meshes[lNode.mesh!]!.primitives[0]!.attributes.POSITION!,
+          new Map(),
+        ),
+        lNode,
+      );
+      const qCenters = new Set<string>();
+      for (let i = 0; i < lPos.length; i += 1) {
+        assert.ok(
+          Math.abs(lPos[i]! * 2 - Math.round(lPos[i]! * 2)) < 0.01,
+          `non-grid leaf ${lPos[i]}`,
+        );
+      }
+      for (let q = 0; q < lPos.length; q += 12) {
+        const k = [0, 1, 2].map((a) => Math.round((lPos[q + a]! + lPos[q + 6 + a]!) * 2)).join(',');
+        assert.equal(qCenters.has(k), false, `coplanar dup leaf face at ${k}`);
+        qCenters.add(k);
+      }
+      const openPct = (rgba: Uint8Array, sz: number) => {
+        const [lo, hi] = [Math.floor(sz * 0.005), Math.ceil(sz * 0.995)];
+        let [op, tot] = [0, 0];
+        for (let y = lo; y < hi; y += 1)
+          for (let x = lo; x < hi; x += 1) {
+            tot += 1;
+            if (rgba[(y * sz + x) * 4 + 3]! < 128) op += 1;
+          }
+        return (100 * op) / tot;
+      };
+      for (const s of testStructureCatalog.surfaces) {
+        if (s.recipe.schema !== 'leaf_cluster') continue;
+        for (const sz of [256, 512] as const) {
+          const pct = openPct(bakeLeafCluster(s.recipe.value, sz).rgba, sz);
+          assert.ok(pct >= 20 && pct <= 35, `${s.recipe.id}@${sz}: ${pct.toFixed(1)}% open`);
+        }
+      }
+    }
     const barkDef = treeDefMats.get('mini_oak_atlas_opaque')!;
     const barkOvr = treeOvrMats.get('mini_oak_atlas_opaque')!;
     assert.ok(
@@ -360,11 +412,11 @@ structure mini_oak {
       'bark atlas height must shrink at tilePx=32',
     );
     assert.equal(
-      isFlatNormal(barkOvr.normal.rgba),
+      isFlatNormal(barkOvr.normal!.rgba),
       true,
       'tree bark normals flat at normalStrength=0',
     );
-    assert.equal(isFlatNormal(barkDef.normal.rgba), false, 'default tree bark normals not flat');
+    assert.equal(isFlatNormal(barkDef.normal!.rgba), false, 'default tree bark normals not flat');
 
     // Canopy hollow (0 vs 95 + determinism repeat) and connected bark growth across barriers.
     const canopySrc = (h: number) =>
@@ -506,7 +558,7 @@ structure mini_oak {
         name: 'normalStrength',
         patch: { normalStrength: 0 },
         check: (b, n) => {
-          assert.equal(isFlatNormal(n.get('ground_hall_atlas_opaque')!.normal.rgba), true);
+          assert.equal(isFlatNormal(n.get('ground_hall_atlas_opaque')!.normal!.rgba), true);
           assert.equal(
             Buffer.compare(
               n.get('ground_hall_atlas_opaque')!.base.rgba,
@@ -540,8 +592,8 @@ structure mini_oak {
     assert.equal(Buffer.compare(n0a, n0b), 0, 'equal tilePx override repeat stability');
     assert.notEqual(
       Buffer.compare(
-        inspectGlb(n0a).get('ground_hall_atlas_opaque')!.normal.rgba,
-        inspectGlb(n15).get('ground_hall_atlas_opaque')!.normal.rgba,
+        inspectGlb(n0a).get('ground_hall_atlas_opaque')!.normal!.rgba,
+        inspectGlb(n15).get('ground_hall_atlas_opaque')!.normal!.rgba,
       ),
       0,
       'equal tilePx with different normalStrength must differ',

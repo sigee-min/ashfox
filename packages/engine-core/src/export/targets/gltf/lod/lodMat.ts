@@ -130,7 +130,7 @@ export const resolveLodFoliageMaterial = (
 ): number | undefined => {
   const r = tex ? ensureLodTexture(st, tex, preEncoded) : undefined;
   return r
-    ? dedupGltfMaterial(st.materials, mats, buildTreeLeafBlockMaterial(r.tid, r.mrTid, r.normalTid))
+    ? dedupGltfMaterial(st.materials, mats, buildTreeLeafBlockMaterial(r.tid, r.mrTid))
     : undefined;
 };
 

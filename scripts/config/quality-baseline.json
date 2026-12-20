@@ -565,7 +565,7 @@
       "cognitive": 32
     },
     "packages/library/sdk/three/core/worldFlora.ts::prepareFloraMaterialClone": {
-      "cognitive": 74
+      "cognitive": 69
     },
     "packages/library/sdk/three/core/worldLife.ts::createWorldLifeController": {
       "cognitive": 51

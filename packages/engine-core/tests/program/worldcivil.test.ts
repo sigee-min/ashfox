@@ -116,7 +116,8 @@ assert.throws(
   /cell .*detached building pad/,
 );
 
-// 5. Canopy foliage emits deterministic silhouette fringes with interior occlusion < outer tips.
+// 5. Canopy foliage emits pure 1 m whole-cell faces (zero fringes) with one-sided internal
+// contacts, zero coplanar duplicates, and shade contrast between interior and outer tips.
 {
   const scratch = ensureChunkColumnScratch(null, 18 * 18);
   fillChunkColumnScratch(town, -half, -half, 1, 16, scratch);
@@ -129,19 +130,27 @@ assert.throws(
         lv.cells[leafVoxelIndex(lv, x + 1, y, z + 1)] = 1;
         lv.count += 1;
       }
-  const bare = emitWorldLeafBlocks(town, vol, lv, 1, undefined, false)!;
-  const fringed = emitWorldLeafBlocks(town, vol, lv, 1, undefined, true)!;
-  assert.deepEqual(emitWorldLeafBlocks(town, vol, lv, 1, undefined, true), fringed);
-  assert.ok(fringed.indices.length > bare.indices.length, 'fringe fins expand canopy silhouette');
+  const leaves = emitWorldLeafBlocks(town, vol, lv, 1, undefined)!;
+  assert.deepEqual(emitWorldLeafBlocks(town, vol, lv, 1, undefined), leaves);
+  for (let i = 0; i < leaves.positions.length; i += 1) {
+    assert.equal(leaves.positions[i], Math.round(leaves.positions[i]!), 'whole 1 m leaf corner');
+  }
+  const centers = new Set<string>();
+  for (let q = 0; q < leaves.positions.length; q += 12) {
+    const k = `${leaves.positions[q]! + leaves.positions[q + 6]!},${leaves.positions[q + 1]! + leaves.positions[q + 7]!},${leaves.positions[q + 2]! + leaves.positions[q + 8]!}`;
+    assert.equal(centers.has(k), false, `coplanar duplicate leaf face at ${k}`);
+    centers.add(k);
+  }
+  assert.ok(centers.size > 96, `expected internal leaf faces beyond 96 outer (${centers.size})`);
   let minShade = 1;
   let maxShade = 0;
-  for (let i = 0; i < fringed.colors.length; i += 4) {
-    minShade = Math.min(minShade, fringed.colors[i]!);
-    maxShade = Math.max(maxShade, fringed.colors[i]!);
+  for (let i = 0; i < leaves.colors.length; i += 4) {
+    minShade = Math.min(minShade, leaves.colors[i]!);
+    maxShade = Math.max(maxShade, leaves.colors[i]!);
   }
   assert.ok(
-    maxShade - minShade > 0.3,
-    `expected canopy shade contrast > 0.3, got ${maxShade - minShade}`,
+    maxShade - minShade > 0.25,
+    `expected canopy shade contrast > 0.25, got ${maxShade - minShade}`,
   );
   // Cross-chunk halo-safe normals stay identical on both sides of the border seam.
   const makeHalf = (ox: number) => {
@@ -158,21 +167,28 @@ assert.throws(
           l.cells[leafVoxelIndex(l, lx + 1, y, z + 1)] = 1;
           l.count += 1;
         }
-    return emitWorldLeafBlocks(town, v, l, 1, undefined, false)!;
+    return emitWorldLeafBlocks(town, v, l, 1, undefined)!;
   };
   const [mL, mR] = [makeHalf(-half), makeHalf(-half + 16)];
   const topNormals = (m: typeof mL, wx: number) => {
     const out: string[] = [];
     for (let i = 0; i < m.positions.length; i += 3) {
-      if (m.positions[i] === wx && m.normals[i + 1]! > 0.5)
+      if (m.positions[i] === wx && m.normals[i + 1]! > 0.5 && Math.abs(m.normals[i]!) < 0.01)
         out.push(
           `${m.positions[i + 1]},${m.positions[i + 2]}:${m.normals[i]!.toFixed(3)},${m.normals[i + 1]!.toFixed(3)},${m.normals[i + 2]!.toFixed(3)}`,
         );
     }
     return out.sort();
   };
+  const seamOwned = (m: typeof mL, wx: number, sign: number) => {
+    let n = 0;
+    for (let i = 0; i < m.positions.length; i += 3)
+      if (m.positions[i] === wx && m.normals[i]! * sign > 0.2) n += 1;
+    return n;
+  };
   assert.ok(topNormals(mL, -half + 16).length > 0);
   assert.deepEqual(topNormals(mL, -half + 16), topNormals(mR, -half + 16));
+  assert.ok(seamOwned(mL, -half + 16, 1) > 0 && seamOwned(mR, -half + 16, -1) === 0);
 }
 
 // 6. Connected branch crown growth preserves single bark component & grounded flora pins bases.
