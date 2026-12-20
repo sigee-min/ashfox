@@ -553,6 +553,37 @@ export async function run() {
   };
   const hbRes = [hbRead(64, 48), hbRead(128, 96)];
   hbGeo.dispose(); hbMat.dispose(); renderer.setSize(32, 24);
+  // #3202: packed terrain basin potential in real WebGL2 MRT material attachment.
+  const bPass = new PostGbufferPass(renderer, postGlsl.split('// @section gbufferVert')[1]!.split('// @section gbufferFrag')[0]!, postGlsl.split('// @section postCore')[1]!.split('// @section quadVert')[0]! + '\\n' + postGlsl.split('// @section gbufferFrag')[1]!.split('// @section gtaoFrag')[0]!, (() => { const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); t.needsUpdate = true; return t; })(), new THREE.Matrix4(), new THREE.Matrix4());
+  const bRt = new THREE.WebGLRenderTarget(16, 4, { count: 4, type: THREE.UnsignedByteType, format: THREE.RGBAFormat });
+  const bNormD = new Uint8Array([128,128,255,255, 128,128,255,0, 128,128,255,255, 128,128,255,255, 128,128,255,255, 128,128,255,0, 128,128,255,255, 128,128,255,255]);
+  const bOrmD = new Uint8Array([255,230,0,13, 255,230,0,13, 255,230,0,13, 255,230,0,13, 255,230,0,13, 255,230,0,13, 255,230,0,13, 255,230,0,13]);
+  const mkT = (d: Uint8Array, w: number, h: number) => { const t = new THREE.DataTexture(d, w, h); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t; };
+  const bNorm = mkT(bNormD, 4, 2), bOrm = mkT(bOrmD, 4, 2);
+  let bBorrowedDisp = 0; [bNorm, bOrm].forEach((t) => t.addEventListener('dispose', () => { bBorrowedDisp += 1; }));
+  const bArrN = new THREE.DataArrayTexture(new Uint8Array([128,128,255,255, 128,128,255,0, 128,128,255,255, 128,128,255,0, 128,128,255,255, 128,128,255,255, 128,128,255,255, 128,128,255,255]), 2, 2, 2);
+  const bArrO = new THREE.DataArrayTexture(new Uint8Array(32).fill(13).map((v, i) => (i % 4 === 0 ? 255 : i % 4 === 1 ? 230 : i % 4 === 2 ? 0 : v)), 2, 2, 2);
+  bArrN.minFilter = bArrN.magFilter = bArrO.minFilter = bArrO.magFilter = THREE.NearestFilter; bArrN.needsUpdate = bArrO.needsUpdate = true;
+  [bArrN, bArrO].forEach((t) => t.addEventListener('dispose', () => { bBorrowedDisp += 1; }));
+  const bMeta = { cols: 2, rows: 1, tilePx: 2, layerCount: 2, uvScale: 1, atlasVersion: 2, hasBasinPotential: true, layers: [{ wet: true, porosity: 0.25, puddleAffinity: 1 }, { wet: false, porosity: 0.25, puddleAffinity: 1 }] };
+  const bMat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, normalMap: bNorm, roughnessMap: bOrm, userData: { ashfoxTerrainArray: bMeta } });
+  const bGeo = (layer: number, sky: number) => { const g = new THREE.PlaneGeometry(4, 4).rotateX(-Math.PI / 2); const n = g.getAttribute('position').count; g.setAttribute('uv1', new THREE.BufferAttribute(new Float32Array(n * 2).map((_, i) => (i % 2 ? layer / 255 : 0)), 2)); g.setAttribute('_sky_edge', new THREE.BufferAttribute(new Float32Array(n * 4).fill(sky), 4)); return g; };
+  const bCam = new THREE.OrthographicCamera(-2, 2, 2, -2, 0.1, 10); bCam.position.set(0, 4, 0); bCam.lookAt(0, 0, 0); bCam.updateMatrixWorld(true);
+  const bReadMat = (m: THREE.Mesh, w: number, p: number, root?: THREE.Group) => { const sc = new THREE.Scene(); if (root) { root.add(m); sc.add(root); } else sc.add(m); bPass.render(bRt, sc, bCam, w, p, 0, 0, 0, 0, true); const buf = new Uint8Array(16 * 4 * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, renderer.properties.get(bRt).__webglFramebuffer); gl.readBuffer(gl.COLOR_ATTACHMENT1); gl.readPixels(0, 0, 16, 4, gl.RGBA, gl.UNSIGNED_BYTE, buf); gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.bindFramebuffer(gl.FRAMEBUFFER, null); const px = (x: number) => [...buf.slice((2 * 16 + x) * 4, (2 * 16 + x) * 4 + 4)]; return [px(3), px(12)]; };
+  const bM0 = new THREE.Mesh(bGeo(0, 1), bMat), bMS = new THREE.Mesh(bGeo(0, 0), bMat), bM1 = new THREE.Mesh(bGeo(1, 1), bMat);
+  const bWet = bReadMat(bM0, 0.9, 0.9), bDry = bReadMat(bM0, 0, 0.9), bSh = bReadMat(bMS, 0.9, 0.9), bOff = bReadMat(bM1, 0.9, 0.9);
+  const bOwnerMat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, userData: { ashfoxTerrainArray: bMeta } });
+  const bRoot = new THREE.Group(); bRoot.userData.__ashfoxArrCache = new Map([['terrain_normal|2|2|2|0', bArrN], ['terrain_ormh|2|2|2|0', bArrO]]);
+  const bArr = bReadMat(new THREE.Mesh(bGeo(0, 1), bOwnerMat), 0.9, 0.9, bRoot);
+  const bWatMat = new THREE.ShaderMaterial({ uniforms: { uHasRippleMap: { value: 1 }, uRippleMap: { value: bNorm }, uWaveHeight: { value: 0.2 } }, vertexShader: 'void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'void main(){gl_FragColor=vec4(0.);}' });
+  const bWatM = new THREE.Mesh(new THREE.PlaneGeometry(4, 4).rotateX(-Math.PI / 2), bWatMat); bWatM.userData.ashfoxRole = 'water';
+  const bWat = bReadMat(bWatM, 0.9, 0.9)[0]!;
+  const bOrd = bReadMat(new THREE.Mesh(new THREE.PlaneGeometry(4, 4).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ roughness: 0.9, normalMap: bNorm })), 0.9, 0)[0]!;
+  const bTexBeforeDisp = renderer.info.memory.textures;
+  bPass.dispose();
+  const bTexAfterDisp = renderer.info.memory.textures;
+  const basinRes = { wet: bWet, dry: bDry, sh: bSh, off: bOff, arr: bArr, wat: bWat, ord: bOrd, borrowedDisp: bBorrowedDisp, ownedReleased: bTexBeforeDisp - bTexAfterDisp };
+  [bM0, bMS, bM1, bWatM].forEach((m) => m.geometry.dispose()); bMat.dispose(); bOwnerMat.dispose(); bWatMat.dispose(); bNorm.dispose(); bOrm.dispose(); bArrN.dispose(); bArrO.dispose(); bRt.dispose();
   const glErr = gl.getError();
   graph.dispose(); renderer.dispose();
   const dsState = [
@@ -563,7 +594,7 @@ export async function run() {
     dsBindCalls,
     dsUnbindCalls,
   ];
-  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, cont, cThrow, cReuse, giRes, giCapRes, giMaskRes, vgRes, rsRes: { rsErr, rsRet, rsInner: [...rsInner.slice(0, 6), rsInner[6] === null], rsOut: [rsOut[0] === vgCube, ...rsOut.slice(1)] }, gbRes, velRes, lRes, aeBnd, aeLive, aeMan, wgRough, aoRes, hbRes };
+  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, cont, cThrow, cReuse, giRes, giCapRes, giMaskRes, vgRes, rsRes: { rsErr, rsRet, rsInner: [...rsInner.slice(0, 6), rsInner[6] === null], rsOut: [rsOut[0] === vgCube, ...rsOut.slice(1)] }, gbRes, velRes, lRes, aeBnd, aeLive, aeMan, wgRough, aoRes, hbRes, basinRes };
 }
 `;
 
@@ -644,6 +675,17 @@ const runSkyWebgl = async (): Promise<void> => {
     wgRough: number[];
     aoRes: number[];
     hbRes: number[][];
+    basinRes: {
+      wet: number[][];
+      dry: number[][];
+      sh: number[][];
+      off: number[][];
+      arr: number[][];
+      wat: number[];
+      ord: number[];
+      borrowedDisp: number;
+      ownedReleased: number;
+    };
   }>(BROWSER_SKY, undefined, path.resolve(__dirname, '../support'));
   assert.equal(r.glErr, 0, 'zero WebGL2 errors during direct sky + post camera optics');
   for (const [mode, px] of Object.entries(r.skyPixels)) {
@@ -917,6 +959,32 @@ const runSkyWebgl = async (): Promise<void> => {
       r.hbRes[1]![1]! > 0 &&
       Math.abs(r.hbRes[0]![1]! - r.hbRes[1]![1]!) < 60,
     `hbRes=${JSON.stringify(r.hbRes)}`,
+  );
+  // #3202: packed terrain basin potential pools only in basin across 2D and DataArrayTexture paths.
+  const br = r.basinRes;
+  for (const [tag, px] of [
+    ['2d', br.wet],
+    ['arr', br.arr],
+  ] as const) {
+    assert.ok(
+      px[0]![1]! > 150 && px[0]![0]! < 90 && px[1]![1] === 0 && px[1]![0]! > px[0]![0]! + 50,
+      `basin ${tag}=${JSON.stringify(px)}`,
+    );
+  }
+  for (const [tag, px] of [
+    ['dry', br.dry],
+    ['sheltered', br.sh],
+    ['wetOff', br.off],
+  ] as const) {
+    assert.ok(px[0]![1] === 0 && px[0]![0]! > 200, `control ${tag}=${JSON.stringify(px)}`);
+  }
+  assert.ok(
+    br.wat[0]! <= 16 && br.wat[1] === 0 && br.wat[2] === 255 && br.wat[3] === 0,
+    `wat=${br.wat}`,
+  );
+  assert.ok(
+    br.ord[1] === 0 && br.borrowedDisp === 0 && br.ownedReleased >= 1,
+    `ord/disp=${JSON.stringify(br)}`,
   );
   const b = createVoxelGiBrick(0, 0, 0, 1, true);
   const wall = voxelGiCellIndex(5, 4, 4);
