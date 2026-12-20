@@ -126,15 +126,14 @@ export const createScatterPolicies = (env: ScatterEnvironment) => {
       maxScale,
       blockStamped,
       exclusionAt: (wx, wz, asset) => {
+        const hIdx = worldGridIndex(env.heightfield, wx, wz);
+        const mandatory = mandatoryExclusion(landUse, env, geometry, wx, wz, hIdx, crownRadius);
+        if (mandatory) return mandatory;
+        const authored = authoredExclusion(env, geometry, rule.avoid, wx, wz, hIdx);
+        if (authored) return authored;
         if (forestCrownIntersectsSettlement(env.growth, asset, wx, wz, env.settlements))
           return 'forest crown intersects settlement';
-        const streetHit = streetExclusion()(asset, wx, wz, maxScale);
-        if (streetHit) return streetHit;
-        const hIdx = worldGridIndex(env.heightfield, wx, wz);
-        return (
-          mandatoryExclusion(landUse, env, geometry, wx, wz, hIdx, crownRadius) ??
-          authoredExclusion(env, geometry, rule.avoid, wx, wz, hIdx)
-        );
+        return streetExclusion()(asset, wx, wz, maxScale);
       },
     };
   };

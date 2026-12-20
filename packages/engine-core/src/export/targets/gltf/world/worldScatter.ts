@@ -159,10 +159,10 @@ export const buildScatterMaterial = (
  * and neon read as lit at night and dusk and fall back to a faint glaze at noon.
  */
 const SCATTER_LAMP_GLOW = {
-  night: 2.6,
-  golden_hour: 1.35,
-  dawn: 0.45,
-  noon: 0.15,
+  night: 3.8,
+  golden_hour: 1.75,
+  dawn: 0.5,
+  noon: 0.18,
 } as const;
 
 /** Whether a placed prop carries self-lit emissive faces. */

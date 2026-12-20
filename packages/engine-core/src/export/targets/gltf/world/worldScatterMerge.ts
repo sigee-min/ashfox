@@ -1,3 +1,4 @@
+import { WORLD_LATTICE_FIXTURE } from '../../../../../../../packages/library/sdk/spec/lightFixtures';
 import type { GltfMesh, GltfNode, GltfPrimitive } from '../contract';
 import {
   computePositionsBounds,
@@ -137,7 +138,29 @@ interface BoundedPrim {
 interface MergedScatter {
   readonly solid?: BoundedPrim;
   readonly glow?: BoundedPrim;
+  readonly lod2Glow?: BoundedPrim;
 }
+
+const scaleCoreForDistantLod = (geom: PropGeometry, scale: number): PropGeometry => {
+  const min: [number, number, number] = [Infinity, Infinity, Infinity];
+  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < geom.positions.length; i += 3) {
+    for (let a = 0; a < 3; a += 1) {
+      const v = geom.positions[i + a]!;
+      if (v < min[a]!) min[a] = v;
+      if (v > max[a]!) max[a] = v;
+    }
+  }
+  if (!Number.isFinite(min[0])) return geom;
+  const cx = (min[0] + max[0]) * 0.5;
+  const cy = (min[1] + max[1]) * 0.5;
+  const cz = (min[2] + max[2]) * 0.5;
+  const positions = geom.positions.map((v, i) => {
+    const c = i % 3 === 0 ? cx : i % 3 === 1 ? cy : cz;
+    return c + (v - c) * scale;
+  });
+  return { ...geom, positions };
+};
 
 /**
  * One opaque draw for coalesced props and variant paint, plus one emissive draw for all glow faces.
@@ -153,6 +176,8 @@ const compileMergedScatter = (
 ): MergedScatter => {
   const solid = createMergedBuffers();
   const glow = createMergedBuffers();
+  const lod2Glow = createMergedBuffers();
+  let hasLatticeGlow = false;
   const append = (dst: MergedPartBuffers, inst: InstancedWorldProp, geom: PropGeometry) => {
     const [sx, sy, sz] = instanceScale(inst);
     const skyExp = samplePropSkyExposure(inst, skyExposureSampler);
@@ -165,7 +190,17 @@ const compileMergedScatter = (
   if (mats.emissive >= 0) {
     for (const inst of all) {
       const emissive = resolvePlacedPropBundle(inst, compiledModels).emissive;
-      if (emissive) append(glow, inst, emissive);
+      if (!emissive) continue;
+      append(glow, inst, emissive);
+      const isLattice = 'latticeFixture' in inst && inst.latticeFixture === true;
+      if (isLattice) hasLatticeGlow = true;
+      append(
+        lod2Glow,
+        inst,
+        isLattice
+          ? scaleCoreForDistantLod(emissive, WORLD_LATTICE_FIXTURE.lod2CoreScale)
+          : emissive,
+      );
     }
   }
   const compile = (buf: MergedPartBuffers, matIdx: number): BoundedPrim => {
@@ -186,6 +221,9 @@ const compileMergedScatter = (
   return {
     ...(solid.idx.length ? { solid: compile(solid, mats.solid) } : {}),
     ...(glow.idx.length && mats.emissive >= 0 ? { glow: compile(glow, mats.emissive) } : {}),
+    ...(hasLatticeGlow && lod2Glow.idx.length && mats.emissive >= 0
+      ? { lod2Glow: compile(lod2Glow, mats.emissive) }
+      : {}),
   };
 };
 
@@ -215,16 +253,17 @@ const emitMergedTier = (
       ),
     );
   }
-  if (merged.glow) {
+  const tierGlow = tier === 2 ? (merged.lod2Glow ?? merged.glow) : merged.glow;
+  if (tierGlow) {
     out.push(
       emitScatterRoleNode(
         `${base}_glow`,
         `${mesh}_glow`,
-        merged.glow.primitive,
+        tierGlow.primitive,
         meshes,
         nodes,
         false,
-        relativeBoundsTransform(merged.glow.bounds, parentBounds),
+        relativeBoundsTransform(tierGlow.bounds, parentBounds),
         tier,
       ),
     );

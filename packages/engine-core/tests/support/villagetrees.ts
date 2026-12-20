@@ -405,7 +405,7 @@ world quartz {
   terrain { size = 64u; chunk_size = 64u; seed = 5; hydrology { rivers = 0; lakes = false; } }
   region core { landform = continent; at = (0, 0); radius = 24; elevation = 12; climate = temperate; }
   scatter trees { asset = urban_street_tree; biome = any; density = 0.4; min_spacing = 2; avoid = []; }
-  scatter lights { asset = quartz_path_beacon; biome = any; density = 0.4; min_spacing = 2; avoid = []; }
+  scatter lights { asset = quartz_path_beacon; biome = any; density = 0.55; min_spacing = 2; avoid = []; }
   poi tree { asset = urban_street_tree; at = (0.5, 0.5); }
   poi beacon { asset = quartz_path_beacon; at = (${x}, ${scale > 1 ? 4 : 0.5}); facing = ${facing}; scale = ${scale}; }
 }`,

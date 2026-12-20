@@ -1,8 +1,18 @@
+import {
+  isLatticeFixtureRole,
+  WORLD_LATTICE_FIXTURE,
+} from '../../../../../../../packages/library/sdk/spec/lightFixtures';
+import { linearFactor } from '../../../../textures/colorSpace';
+import { linearVertexColors } from '../../../../textures/vertexColor';
 import { sampleVoxelColumnWater, isWetColumn } from './worldColumns';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { fixtureSpecOf } from '../../../../compiler/world/village/propCatalog';
 import { hash2d } from '../../../../math/noise';
-import { compileStructurePropBundle, type ModelPropBundle } from './worldModelProp';
+import {
+  compileStructurePropBundle,
+  type ModelPropBundle,
+  type PropGeometry,
+} from './worldModelProp';
 import { isBlockStampedAsset, placedStandingPose, type PlacedWorldProp } from './worldTreeIndex';
 import { splitInstancedPropPaint, type InstancedPropParts } from './worldScatterPaint';
 import { type CompiledPropModels, resolvePropBundle } from './propBundle';
@@ -10,7 +20,8 @@ import { type CompiledPropModels, resolvePropBundle } from './propBundle';
 export type { PlacedWorldProp };
 
 export type InstancedWorldProp =
-  PlacedWorldProp | (PlacedWorldProp & { readonly bundle: ModelPropBundle });
+  | PlacedWorldProp
+  | (PlacedWorldProp & { readonly bundle: ModelPropBundle; readonly latticeFixture?: boolean });
 
 type FixtureSource = Pick<WorldProduct, 'fixtures' | 'structures' | 'id' | 'surfaces'>;
 
@@ -47,15 +58,22 @@ export const collectInstancedProps = (
   const instances: InstancedWorldProp[] = [];
   for (const prop of props) {
     const spec = fixtureSpecOf(product.fixtures, prop.asset);
+    const latticeFixture = isLatticeFixtureRole(spec?.light?.fixture);
     if (product.models?.has(prop.asset) || (spec && !spec.structure))
       instances.push(
-        spec?.mountHeightM || spec?.paints
-          ? { ...prop, mountTop: spec.mountHeightM?.[1], paints: spec.paints }
+        spec?.mountHeightM || spec?.paints || latticeFixture
+          ? {
+              ...prop,
+              mountTop: spec?.mountHeightM?.[1],
+              paints: spec?.paints,
+              ...(latticeFixture ? { latticeFixture } : {}),
+            }
           : prop,
       );
     else {
       const bundle = fixtureBundle(product, prop);
-      if (bundle) instances.push({ ...prop, bundle });
+      if (bundle)
+        instances.push({ ...prop, bundle, ...(latticeFixture ? { latticeFixture } : {}) });
     }
   }
   return instances;
@@ -125,10 +143,234 @@ export const instancedPropParts = (
   models: CompiledPropModels | undefined,
 ) => paintGroup(inst, models)?.parts;
 
+const CAGE_FACES: readonly {
+  readonly normal: readonly [number, number, number];
+  readonly corners: readonly (readonly [0 | 1, 0 | 1, 0 | 1])[];
+}[] = [
+  {
+    normal: [1, 0, 0],
+    corners: [
+      [1, 0, 1],
+      [1, 0, 0],
+      [1, 1, 0],
+      [1, 1, 1],
+    ],
+  },
+  {
+    normal: [-1, 0, 0],
+    corners: [
+      [0, 0, 0],
+      [0, 0, 1],
+      [0, 1, 1],
+      [0, 1, 0],
+    ],
+  },
+  {
+    normal: [0, 1, 0],
+    corners: [
+      [0, 1, 1],
+      [1, 1, 1],
+      [1, 1, 0],
+      [0, 1, 0],
+    ],
+  },
+  {
+    normal: [0, -1, 0],
+    corners: [
+      [0, 0, 0],
+      [1, 0, 0],
+      [1, 0, 1],
+      [0, 0, 1],
+    ],
+  },
+  {
+    normal: [0, 0, 1],
+    corners: [
+      [0, 0, 1],
+      [1, 0, 1],
+      [1, 1, 1],
+      [0, 1, 1],
+    ],
+  },
+  {
+    normal: [0, 0, -1],
+    corners: [
+      [1, 0, 0],
+      [0, 0, 0],
+      [0, 1, 0],
+      [1, 1, 0],
+    ],
+  },
+];
+
+const geomBox = (geom: PropGeometry) => {
+  const min: [number, number, number] = [Infinity, Infinity, Infinity];
+  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < geom.positions.length; i += 3) {
+    for (let a = 0; a < 3; a += 1) {
+      const v = geom.positions[i + a]!;
+      if (v < min[a]!) min[a] = v;
+      if (v > max[a]!) max[a] = v;
+    }
+  }
+  return { min, max };
+};
+
+const hasOpenLatticeAroundCore = (
+  solid: PropGeometry,
+  eMin: readonly [number, number, number],
+  eMax: readonly [number, number, number],
+): boolean => {
+  const cx = (eMin[0] + eMax[0]) * 0.5;
+  const cz = (eMin[2] + eMax[2]) * 0.5;
+  const halfX = (eMax[0] - eMin[0]) * 0.5;
+  const halfZ = (eMax[2] - eMin[2]) * 0.5;
+  let quads = 0;
+  for (let i = 0; i + 2 < solid.indices.length; i += 3) {
+    const a = solid.indices[i]! * 3;
+    const b = solid.indices[i + 1]! * 3;
+    const c = solid.indices[i + 2]! * 3;
+    const triMinY = Math.min(
+      solid.positions[a + 1]!,
+      solid.positions[b + 1]!,
+      solid.positions[c + 1]!,
+    );
+    const triMaxY = Math.max(
+      solid.positions[a + 1]!,
+      solid.positions[b + 1]!,
+      solid.positions[c + 1]!,
+    );
+    if (triMaxY < eMin[1] || triMinY > eMax[1]) continue;
+    for (const v of [a, b, c]) {
+      const dx = solid.positions[v]! - cx;
+      const dz = solid.positions[v + 2]! - cz;
+      if (Math.abs(dx) <= halfX * 1.05 || Math.abs(dz) <= halfZ * 1.05) continue;
+      quads |= 1 << ((dx >= 0 ? 1 : 0) | (dz >= 0 ? 2 : 0));
+      if (quads === 0b1111) return true;
+    }
+  }
+  return false;
+};
+
+const appendCageBox = (
+  pos: number[],
+  nrm: number[],
+  uvs: number[],
+  roles: string[],
+  col: number[],
+  idx: number[],
+  lo: readonly [number, number, number],
+  hi: readonly [number, number, number],
+): void => {
+  const rgb = linearFactor(0.035, 0.038, 0.055);
+  for (const face of CAGE_FACES) {
+    const base = pos.length / 3;
+    for (const [fx, fy, fz] of face.corners) {
+      pos.push(fx ? hi[0] : lo[0], fy ? hi[1] : lo[1], fz ? hi[2] : lo[2]);
+      nrm.push(face.normal[0], face.normal[1], face.normal[2]);
+      roles.push('prop_metal');
+      col.push(rgb[0], rgb[1], rgb[2], 1);
+    }
+    uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
+    idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+};
+
+const shrinkCoreGeometry = (
+  emissive: PropGeometry,
+  center: readonly [number, number, number],
+): PropGeometry => {
+  const xzScale = Math.max(0.25, 1 - WORLD_LATTICE_FIXTURE.coreInsetRatio * 2);
+  const yScale = WORLD_LATTICE_FIXTURE.coreHeightRatio;
+  const positions = emissive.positions.map((v, i) => {
+    const axis = i % 3;
+    return center[axis]! + (v - center[axis]!) * (axis === 1 ? yScale : xzScale);
+  });
+  return { ...emissive, positions };
+};
+
+const buildLatticeFrameGeometry = (
+  solid: PropGeometry,
+  x0: number,
+  y0: number,
+  z0: number,
+  x1: number,
+  y1: number,
+  z1: number,
+): PropGeometry => {
+  const span = Math.max(x1 - x0, z1 - z0);
+  const post = Math.max(0.02, span * WORLD_LATTICE_FIXTURE.postRatio);
+  const rail = Math.max(0.02, (y1 - y0) * WORLD_LATTICE_FIXTURE.railRatio);
+  const pos = [...solid.positions];
+  const nrm = [...solid.normals];
+  const uvs = [...solid.uvs];
+  const roles = [...solid.roles];
+  const col = Array.from(solid.colors.values);
+  const idx = [...solid.indices];
+  const box = (a: number, b: number, c: number, d: number, e: number, f: number) =>
+    appendCageBox(pos, nrm, uvs, roles, col, idx, [a, b, c], [d, e, f]);
+  box(x0, y0, z0, x0 + post, y1, z0 + post);
+  box(x1 - post, y0, z0, x1, y1, z0 + post);
+  box(x0, y0, z1 - post, x0 + post, y1, z1);
+  box(x1 - post, y0, z1 - post, x1, y1, z1);
+  for (const ry of [y0, y1 - rail]) {
+    box(x0 + post, ry, z0, x1 - post, ry + rail, z0 + post);
+    box(x0 + post, ry, z1 - post, x1 - post, ry + rail, z1);
+    box(x0, ry, z0 + post, x0 + post, ry + rail, z1 - post);
+    box(x1 - post, ry, z0 + post, x1, ry + rail, z1 - post);
+  }
+  return {
+    positions: pos,
+    normals: nrm,
+    uvs,
+    roles,
+    colors: linearVertexColors(col, 4),
+    indices: idx,
+  };
+};
+
+const latticeCache = new WeakMap<ModelPropBundle, ModelPropBundle>();
+
+/** Lowers bare user-authored luminous lamp cores into an open metal lattice cage with a recessed core. */
+const lowerOpenLatticeFixture = (bundle: ModelPropBundle): ModelPropBundle => {
+  if (!bundle.emissive?.indices.length) return bundle;
+  const cached = latticeCache.get(bundle);
+  if (cached) return cached;
+  const { min: eMin, max: eMax } = geomBox(bundle.emissive);
+  if (!Number.isFinite(eMin[0]) || hasOpenLatticeAroundCore(bundle.solid, eMin, eMax)) {
+    latticeCache.set(bundle, bundle);
+    return bundle;
+  }
+  const center: readonly [number, number, number] = [
+    (eMin[0] + eMax[0]) * 0.5,
+    (eMin[1] + eMax[1]) * 0.5,
+    (eMin[2] + eMax[2]) * 0.5,
+  ];
+  const lowered: ModelPropBundle = {
+    solid: buildLatticeFrameGeometry(
+      bundle.solid,
+      eMin[0],
+      eMin[1],
+      eMin[2],
+      eMax[0],
+      eMax[1],
+      eMax[2],
+    ),
+    emissive: shrinkCoreGeometry(bundle.emissive, center),
+    bounds: bundle.bounds,
+  };
+  latticeCache.set(bundle, lowered);
+  latticeCache.set(lowered, lowered);
+  return lowered;
+};
+
 export const resolvePlacedPropBundle = (
   inst: InstancedWorldProp,
   models: CompiledPropModels | undefined,
-): ModelPropBundle =>
-  'bundle' in inst
-    ? inst.bundle
-    : resolvePropBundle(placedPropModelId(inst, models), models, inst.mountTop);
+): ModelPropBundle => {
+  const bundle =
+    'bundle' in inst
+      ? inst.bundle
+      : resolvePropBundle(placedPropModelId(inst, models), models, inst.mountTop);
+  return 'latticeFixture' in inst && inst.latticeFixture ? lowerOpenLatticeFixture(bundle) : bundle;
+};

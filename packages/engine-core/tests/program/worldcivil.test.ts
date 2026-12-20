@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { worldGridIndex } from '../../src/compiler/world/walkability';
+import { generateWorldScatter } from '../../src/compiler/world/scatter';
 import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry';
 import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldVolumeStamp';
 import {
@@ -197,6 +198,49 @@ assert.throws(
         }
   }
   assert.equal(seen.size, bSet.size, 'tree woody skeleton stays one connected component');
+}
+
+// 7. Area-based scatter determinism under reversed rule order and zero-density controls.
+{
+  const hf = town.heightfield;
+  const runScatter = (scatters: typeof town.source.scatters) =>
+    generateWorldScatter(
+      {
+        biomes: hf.biomeProfiles,
+        labels: town.climateOrder,
+        climates: hf.climateProfiles,
+      } as never,
+      { ...town.source, scatters },
+      town.settlements,
+      town.roads,
+      hf.heights,
+      hf.normals,
+      hf.biomes,
+      hf.climates,
+      hf.riverMask,
+      hf.waterLevel,
+      hf.gridSize,
+      town.landUse,
+      town.caves,
+      hf.cavePortalMask,
+      Object.keys(town.trees ?? {}),
+      town.growth,
+      town.pois,
+      town.fixtures,
+    );
+  const forward = runScatter(town.source.scatters);
+  const reversed = runScatter([...town.source.scatters].reverse());
+  assert.deepEqual(reversed, forward, 'reversed scatter rule order keeps identical placements');
+  assert.equal(
+    runScatter(town.source.scatters.map((s) => ({ ...s, density: 0 }))).length,
+    0,
+    'zero density places nothing',
+  );
+  assert.ok(
+    town.scatters.every(
+      (inst) => Number.isFinite(inst.position[0]) && Number.isFinite(inst.position[2]),
+    ),
+  );
 }
 
 console.log('worldcivil tests ok');

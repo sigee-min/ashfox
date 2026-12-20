@@ -1,27 +1,49 @@
 ashfox 1
 model ringed_lantern {
   import "std/asset/furniture/frame" as frame;
-  import "std/asset/furniture/decor_finishes" as finishes;
+  import "std/core/material/metal" { worn_steel };
 
   traits { tags = [paper_lantern, lantern, light]; access = [north]; activities = [illuminate]; contact = wood; mount = surface; }
-  anchor glow : std.toggle_light { at = (0u, 5u, 0u); emission = lantern; intensity = 34; radius = 11; default_on = true; }
+  anchor glow : std.toggle_light { at = (0u, 3u, 0u); emission = lantern; intensity = 34; radius = 11; default_on = true; }
   export skeleton RingedLanternFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
+  surface RingedCage {
+    material = opaque;
+    texture cage {
+      density = 2; background = base; background_alpha = 255;
+      palette { base = ramp(#2a1d19, warm); }
+      chart base_x : frame.spruce {}
+      chart base_z : frame.spruce {}
+      chart post : worn_steel {}
+      chart ring_x : frame.crimson {}
+      chart ring_z : frame.crimson {}
+    }
+  }
   component RingedLantern {
     requires rig rigging : frame.FurnitureRig;
-    requires surface skin : finishes.RimmedTrayFinish;
+    requires surface skin : RingedCage;
     requires surface glow : frame.Lamplight;
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube base { at = (-2u, 0u, -2u); size = (4u, 1u, 4u); surface = skin.spruce1; }
-        cube paper { at = (-2u, 1u, -2u); size = (4u, 4u, 4u); surface = glow.core; }
-        cube ring { at = (-2u, 5u, -2u); size = (4u, 1u, 4u); surface = skin.crimson1; }
+        cube base_n { at = (-3u, 0u, -3u); size = (6u, 1u, 1u); surface = skin.base_x; }
+        cube base_s { at = (-3u, 0u, 2u); size = (6u, 1u, 1u); surface = skin.base_x; }
+        cube base_w { at = (-3u, 0u, -2u); size = (1u, 1u, 4u); surface = skin.base_z; }
+        cube base_e { at = (2u, 0u, -2u); size = (1u, 1u, 4u); surface = skin.base_z; }
+        cube post_nw { at = (-3u, 1u, -3u); size = (1u, 4u, 1u); surface = skin.post; }
+        cube post_ne { at = (2u, 1u, -3u); size = (1u, 4u, 1u); surface = skin.post; }
+        cube post_sw { at = (-3u, 1u, 2u); size = (1u, 4u, 1u); surface = skin.post; }
+        cube post_se { at = (2u, 1u, 2u); size = (1u, 4u, 1u); surface = skin.post; }
+        cube paper { at = (-1u, 1u, -1u); size = (2u, 4u, 2u); surface = glow.core; }
+        cube ring_n { at = (-3u, 5u, -3u); size = (6u, 1u, 1u); surface = skin.ring_x; }
+        cube ring_s { at = (-3u, 5u, 2u); size = (6u, 1u, 1u); surface = skin.ring_x; }
+        cube ring_w { at = (-3u, 5u, -2u); size = (1u, 1u, 4u); surface = skin.ring_z; }
+        cube ring_e { at = (2u, 5u, -2u); size = (1u, 1u, 4u); surface = skin.ring_z; }
       }
     }
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = RingedLanternFrame;
-  use body : RingedLantern { rigging = frame.FurnitureRig; skin = finishes.RimmedTrayFinish; glow = frame.Lamplight; }
+  use body : RingedLantern { rigging = frame.FurnitureRig; skin = RingedCage; glow = frame.Lamplight; }
 }
