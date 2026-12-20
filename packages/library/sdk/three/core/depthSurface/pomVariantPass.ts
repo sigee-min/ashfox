@@ -8,6 +8,7 @@ import {
   shouldUseDepthWritePom,
 } from '../../../spec/depthSurface';
 import { setSharedPomProjScale } from '../atlasPom';
+import { resolveCameraWorldPosition } from '../worldFrame';
 import {
   buildDepthOnlyPomMaterial,
   getOrCreatePomDepthPair,
@@ -43,6 +44,7 @@ export const createPomPassState = () => ({
   idleProxyMat: new THREE.Material(),
   scratchBox: new THREE.Box3(),
   scratchPoint: new THREE.Vector3(),
+  scratchCameraWorld: new THREE.Vector3(),
   scratchRes: new THREE.Vector2(),
   scratchTileBox: new THREE.Box3(),
   isPrewarmingPomVariants: false,
@@ -110,7 +112,7 @@ function assignMeshVariant(
   state: PomPassState,
   obj: THREE.Mesh,
   pair: PomDepthPair,
-  camera: THREE.Camera,
+  cameraWorldPos: THREE.Vector3,
   heightPx: number,
   proj11: number,
   isOrtho: boolean,
@@ -119,7 +121,7 @@ function assignMeshVariant(
   depthBatch: ProbeBatch,
 ): void {
   const { start: fadeStart, end: fadeEnd } = readFadeUniformRange(pair);
-  const dist = nearestMeshDistanceM(obj, camera.position, state.scratchBox, state.scratchPoint);
+  const dist = nearestMeshDistanceM(obj, cameraWorldPos, state.scratchBox, state.scratchPoint);
   const chunkVariant = selectPomDepthVariant(
     dist,
     pair.maxReliefDepthM,
@@ -156,7 +158,7 @@ function assignMeshVariant(
     obj,
     tiles,
     pair,
-    camera.position,
+    cameraWorldPos,
     heightPx,
     proj11,
     isOrtho,
@@ -200,6 +202,7 @@ export function selectScenePomDepthVariants(
 ): boolean {
   if (state.isPrewarmingPomVariants) return false;
   state.nearDrawsTmp.length = 0;
+  const cameraWorldPos = resolveCameraWorldPosition(camera, state.scratchCameraWorld);
   renderer.getDrawingBufferSize(state.scratchRes);
   const heightPx = state.scratchRes.y;
   const proj11 = Math.abs(camera.projectionMatrix.elements[5] ?? 0);
@@ -228,7 +231,7 @@ export function selectScenePomDepthVariants(
       state,
       obj,
       pair,
-      camera,
+      cameraWorldPos,
       heightPx,
       proj11,
       isOrtho,

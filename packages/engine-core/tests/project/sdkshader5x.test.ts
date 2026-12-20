@@ -8,7 +8,14 @@ import {
 import { generateRuntimeSdk } from '../../src';
 import { readRecordModule } from '../../src/project/stdlib/records';
 import { surfaceSampler } from '../../src/textures/surface/surfaceField';
-import { emitGlslCore, gf, probeSwitch, runWebgl2Probes } from '../support/chromeHarness';
+import {
+  emitGlslCore,
+  gf,
+  probeSwitch,
+  runBrowserModule,
+  runWebgl2Probes,
+  THREE_TEST_PRELUDE,
+} from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
 import { readRepo } from './harness';
 
@@ -222,6 +229,92 @@ vec4 probeMacro(float x) {
       `expected 4-8m macro variation between 2m and 5m: ${m0} vs ${m3}`,
     );
     assert.ok(mNeg! >= -1.0 && mNeg! <= 1.0);
-    console.log('sdkshader5x: chunk LOD, ground flora cull & hex terrain parity verified');
+    // #3236: POM depth/tile variant selection uses camera world position via worldFrame.
+    const pom = await runBrowserModule<{
+      variants: string[];
+      parity: boolean;
+      tileCounts: number[];
+      tileParity: boolean;
+      ortho: string;
+      depthPx: number[];
+      restored: boolean;
+    }>(`
+import * as THREE from 'three';
+import { createPomPassState, renderDecoupledNearScene, restorePomState, selectScenePomDepthVariants } from './packages/library/sdk/three/core/depthSurface/pomVariantPass';
+import { getOrCreatePomDepthPair } from './packages/library/sdk/three/core/depthSurface/pomMaterials';
+${THREE_TEST_PRELUDE}
+export function run() {
+  const renderer = new THREE.WebGLRenderer({ canvas: document.createElement('canvas'), antialias: false });
+  renderer.setSize(64, 720, false); failOnShaderError(renderer);
+  const ormh = new THREE.DataArrayTexture(new Uint8Array(16 * 16 * 4), 16, 16, 1); ormh.needsUpdate = true;
+  const makeMat = (depth: number, arr?: boolean) => {
+    const m = new THREE.MeshStandardMaterial({ color: 0xffffff });
+    m.userData = arr ? { ashfoxTerrainArray: { pomDepthM: [depth] } } : { pomDepthM: depth };
+    m.customProgramCacheKey = () => 'pomProbe|pom:1';
+    m.onBeforeCompile = (sh) => {
+      sh.fragmentShader = '#define ASHFOX_POM_STEPS 20\\n#define ASHFOX_POM_SHADOW_STEPS 8\\n#define ASHFOX_POM_DEPTH_WRITE 1\\n' + sh.fragmentShader;
+      if (arr) Object.assign(sh.uniforms, { uAshfoxTerrainOrmhArr: { value: ormh }, uAshfoxHasOrmhArr: { value: 1 }, uAshfoxPomDepth: { value: [new THREE.Vector4(depth, 0, 0, 0), ...Array.from({ length: 63 }, () => new THREE.Vector4())] }, uAshfoxTerrainUvScale: { value: 1 } });
+    };
+    return m;
+  };
+  const sc = new THREE.Scene(), state = createPomPassState();
+  const cube = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), makeMat(0.03)); cube.position.set(100, 0, 0); sc.add(cube);
+  const pair = getOrCreatePomDepthPair(cube.material as THREE.Material)!;
+  const kind = (m: THREE.Mesh, p: typeof pair) => m.material === p.nearMat ? 'near' : m.material === p.midMat ? 'mid' : m.material === p.farMat ? 'far' : 'mixed';
+  const rig = new THREE.Group(); rig.rotation.y = Math.PI / 2; sc.add(rig);
+  const rigCam = new THREE.PerspectiveCamera(60, 64 / 720, 0.1, 200), freeCam = new THREE.PerspectiveCamera(60, 64 / 720, 0.1, 200);
+  rig.add(rigCam); rigCam.position.set(-4, 0, 0);
+  const pick = (r: number[], f: number[], m: THREE.Mesh, p: typeof pair) => {
+    rig.position.set(r[0]!, r[1]!, r[2]!); freeCam.position.set(f[0]!, f[1]!, f[2]!); sc.updateMatrixWorld(true);
+    selectScenePomDepthVariants(state, renderer, sc, rigCam); const a = kind(m, p); restorePomState(state);
+    selectScenePomDepthVariants(state, renderer, sc, freeCam); const b = kind(m, p); restorePomState(state);
+    return [a, b] as const;
+  };
+  const rows = [pick([100, 0, 0], [100, 0, 4], cube, pair), pick([100, 0, 6], [100, 0, 10], cube, pair), pick([100, 0, 9], [100, 0, 13], cube, pair)];
+  const planeGeo = new THREE.PlaneGeometry(24, 24, 12, 12); planeGeo.rotateX(-Math.PI / 2);
+  planeGeo.setAttribute('uv1', new THREE.BufferAttribute(new Float32Array(planeGeo.attributes.position.count * 2), 2));
+  const tileMesh = new THREE.Mesh(planeGeo, makeMat(0.03, true)); tileMesh.position.set(100, 0, 0); sc.add(tileMesh);
+  const probe = new THREE.Mesh(new THREE.PlaneGeometry(4, 4).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x00ff00 }));
+  probe.position.set(92.5, -0.015, -2.5); sc.add(probe);
+  const tPair = getOrCreatePomDepthPair(tileMesh.material as THREE.Material)!;
+  rig.position.set(200, 0, 0); rigCam.position.set(1.0, 1.0, -107.5); sc.updateMatrixWorld(true);
+  rigCam.lookAt(new THREE.Vector3(92.5, 0, -2.5)); rigCam.updateMatrixWorld(true);
+  selectScenePomDepthVariants(state, renderer, sc, rigCam); restorePomState(state);
+  selectScenePomDepthVariants(state, renderer, sc, rigCam);
+  const gA = tileMesh.geometry.groups.map((g) => g.count);
+  const nearA = state.nearDrawsTmp.find((d) => d.mesh === tileMesh)?.partition;
+  const tileCounts = nearA ? [nearA.nearCount, nearA.midCount, nearA.farCount] : [0, 0, 0];
+  const rt = new THREE.WebGLRenderTarget(64, 720); renderer.setRenderTarget(rt);
+  renderDecoupledNearScene(state, renderer, sc, rigCam, false, false); renderer.autoClear = true;
+  const px = new Uint8Array(4); renderer.readRenderTargetPixels(rt, 32, 360, 1, 1, px); renderer.setRenderTarget(null);
+  restorePomState(state);
+  const restored = tileMesh.material === tPair.nearMat && tileMesh.geometry.groups.length === 0 && tileMesh.geometry.drawRange.count === Infinity && probe.visible;
+  freeCam.position.set(92.5, 1.0, -1.0); freeCam.lookAt(92.5, 0, -2.5); freeCam.updateMatrixWorld(true);
+  selectScenePomDepthVariants(state, renderer, sc, freeCam);
+  const nearB = state.nearDrawsTmp.find((d) => d.mesh === tileMesh)?.partition;
+  const tileParity = !!nearA && !!nearB && nearA.nearCount === nearB.nearCount && nearA.midCount === nearB.midCount && nearA.farCount === nearB.farCount && gA.length === tileMesh.geometry.groups.length;
+  restorePomState(state);
+  const orthoRig = new THREE.Group(); orthoRig.position.set(100, 0, 200); sc.add(orthoRig);
+  const orthoCam = new THREE.OrthographicCamera(-5, 5, 5, -5, 0.1, 400); orthoRig.add(orthoCam);
+  selectScenePomDepthVariants(state, renderer, sc, orthoCam); const ortho = kind(cube, pair); restorePomState(state);
+  rt.dispose(); ormh.dispose(); renderer.dispose();
+  return { variants: rows.map((r) => r[0]), parity: rows.every((r) => r[0] === r[1]), tileCounts, tileParity, ortho, depthPx: [...px], restored };
+}`);
+    assert.deepEqual(pom.variants, ['near', 'mid', 'far']);
+    assert.equal(pom.parity, true);
+    assert.ok(
+      pom.tileCounts.every((c) => c > 0),
+      `expected mixed tiles: ${JSON.stringify(pom.tileCounts)}`,
+    );
+    assert.equal(pom.tileParity, true);
+    assert.equal(pom.ortho, 'near');
+    assert.ok(
+      pom.depthPx[1]! > 200 && pom.depthPx[0]! < 20,
+      `expected displaced POM depth to reveal recessed probe: ${JSON.stringify(pom.depthPx)}`,
+    );
+    assert.equal(pom.restored, true);
+    console.log(
+      'sdkshader5x: chunk LOD, ground flora cull, hex terrain parity & POM world camera verified',
+    );
   })(),
 );
