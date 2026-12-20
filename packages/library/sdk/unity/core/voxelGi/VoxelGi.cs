@@ -106,6 +106,13 @@ namespace Ashfox.Sdk.VoxelGi
             new Vector3Int(0, 0, 1), new Vector3Int(0, 0, -1)
         };
 
+        private static readonly Vector3Int[] BorderAxes =
+        {
+            new Vector3Int(1, 0, 0),
+            new Vector3Int(0, 1, 0),
+            new Vector3Int(0, 0, 1)
+        };
+
         private readonly Dictionary<Vector3Int, VoxelGiBrick> _bricks = new Dictionary<Vector3Int, VoxelGiBrick>();
         private readonly Dictionary<Vector3Int, int> _slots = new Dictionary<Vector3Int, int>();
         private readonly Stack<int> _freeSlots = new Stack<int>(MaxBricks);
@@ -334,6 +341,9 @@ namespace Ashfox.Sdk.VoxelGi
         public static int CellIndex(int px, int py, int pz) =>
             (pz * BrickStride + px) * BrickStride + py;
 
+        private static int BorderCellIndex(int axis, int c, int u, int v) =>
+            axis == 0 ? CellIndex(c, u, v) : (axis == 1 ? CellIndex(u, c, v) : CellIndex(u, v, c));
+
         public static Vector3 BlendVolumeNormal(Vector3 faceN, Vector3 volN, float blend = 0.62f)
         {
             if (volN.magnitude <= 1e-5f)
@@ -400,22 +410,24 @@ namespace Ashfox.Sdk.VoxelGi
             }
             _bricks.Remove(key);
             _dirtyQueue.Remove(key);
-            ScrubNeighborHalo(new Vector3Int(cx + 1, cy, cz), true, 0);
-            ScrubNeighborHalo(new Vector3Int(cx - 1, cy, cz), true, BrickStride - 1);
-            ScrubNeighborHalo(new Vector3Int(cx, cy, cz + 1), false, 0);
-            ScrubNeighborHalo(new Vector3Int(cx, cy, cz - 1), false, BrickStride - 1);
+            for (int axis = 0; axis < BorderAxes.Length; axis++)
+            {
+                var d = BorderAxes[axis];
+                ScrubNeighborHalo(key + d, axis, 0);
+                ScrubNeighborHalo(key - d, axis, BrickStride - 1);
+            }
             FlushPackedTexture();
             return true;
         }
 
-        private void ScrubNeighborHalo(Vector3Int key, bool xAxis, int coord)
+        private void ScrubNeighborHalo(Vector3Int key, int axis, int coord)
         {
             if (!_bricks.TryGetValue(key, out var nb) || !nb.Valid) return;
-            for (int py = 0; py < BrickStride; py++)
+            for (int u = 0; u < BrickStride; u++)
             {
-                for (int t = 0; t < BrickStride; t++)
+                for (int v = 0; v < BrickStride; v++)
                 {
-                    int off = (xAxis ? CellIndex(coord, py, t) : CellIndex(t, py, coord)) * 4;
+                    int off = BorderCellIndex(axis, coord, u, v) * 4;
                     for (int c = 0; c < 4; c++)
                     {
                         nb.ShR[off + c] = 0f;
@@ -549,31 +561,32 @@ namespace Ashfox.Sdk.VoxelGi
             {
                 var b = kv.Value;
                 if (!b.Valid) continue;
-                if (_bricks.TryGetValue(kv.Key + new Vector3Int(1, 0, 0), out var nx) && nx.Valid)
+                for (int axis = 0; axis < BorderAxes.Length; axis++)
                 {
-                    for (int py = 0; py < BrickStride; py++)
-                    for (int pz = 0; pz < BrickStride; pz++)
-                        BlendPlane(b, CellIndex(last, py, pz) * 4, CellIndex(maxC, py, pz) * 4, nx, CellIndex(BrickHalo, py, pz) * 4, CellIndex(0, py, pz) * 4);
-                }
-                if (_bricks.TryGetValue(kv.Key + new Vector3Int(0, 0, 1), out var nz) && nz.Valid)
-                {
-                    for (int py = 0; py < BrickStride; py++)
-                    for (int px = 0; px < BrickStride; px++)
-                        BlendPlane(b, CellIndex(px, py, last) * 4, CellIndex(px, py, maxC) * 4, nz, CellIndex(px, py, BrickHalo) * 4, CellIndex(px, py, 0) * 4);
+                    if (!_bricks.TryGetValue(kv.Key + BorderAxes[axis], out var nb) || !nb.Valid) continue;
+                    for (int u = 0; u < BrickStride; u++)
+                    for (int v = 0; v < BrickStride; v++)
+                        ExchangeCell(
+                            b,
+                            BorderCellIndex(axis, last, u, v) * 4,
+                            BorderCellIndex(axis, maxC, u, v) * 4,
+                            nb,
+                            BorderCellIndex(axis, BrickHalo, u, v) * 4,
+                            BorderCellIndex(axis, 0, u, v) * 4);
                 }
             }
         }
 
-        private static void BlendPlane(VoxelGiBrick a, int aLo, int aHi, VoxelGiBrick b, int bLo, int bHi)
+        private static void ExchangeCell(VoxelGiBrick a, int aCore, int aHalo, VoxelGiBrick b, int bCore, int bHalo)
         {
             for (int c = 0; c < 4; c++)
             {
-                float r = 0.5f * (a.ShR[aLo + c] + b.ShR[bLo + c]);
-                float g = 0.5f * (a.ShG[aLo + c] + b.ShG[bLo + c]);
-                float bl = 0.5f * (a.ShB[aLo + c] + b.ShB[bLo + c]);
-                a.ShR[aLo + c] = r; b.ShR[bLo + c] = r; a.ShR[aHi + c] = r; b.ShR[bHi + c] = r;
-                a.ShG[aLo + c] = g; b.ShG[bLo + c] = g; a.ShG[aHi + c] = g; b.ShG[bHi + c] = g;
-                a.ShB[aLo + c] = bl; b.ShB[bLo + c] = bl; a.ShB[aHi + c] = bl; b.ShB[bHi + c] = bl;
+                float ar = a.ShR[aCore + c], br = b.ShR[bCore + c];
+                float ag = a.ShG[aCore + c], bg = b.ShG[bCore + c];
+                float ab = a.ShB[aCore + c], bb = b.ShB[bCore + c];
+                a.ShR[aHalo + c] = br; b.ShR[bHalo + c] = ar; a.ShR[aCore + c] = b.ShR[bCore + c] = 0.5f * (ar + br);
+                a.ShG[aHalo + c] = bg; b.ShG[bHalo + c] = ag; a.ShG[aCore + c] = b.ShG[bCore + c] = 0.5f * (ag + bg);
+                a.ShB[aHalo + c] = bb; b.ShB[bHalo + c] = ab; a.ShB[aCore + c] = b.ShB[bCore + c] = 0.5f * (ab + bb);
             }
         }
 
