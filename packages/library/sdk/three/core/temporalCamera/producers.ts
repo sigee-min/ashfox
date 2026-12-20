@@ -3,7 +3,7 @@ import type { Phase2ProducerFactoryContext, Phase2ProducerRuntime } from './fram
 import { SunVisibilityPass, registerWorldSunVisibilityPass } from '../sunVisibility';
 
 /** Canonical build-time inventory of present Phase 2 producers. */
-const LOOK_PHASE2_PRODUCER_IDS: readonly string[] = Object.freeze(["sunVisibility"]);
+const LOOK_PHASE2_PRODUCER_IDS: readonly string[] = Object.freeze(['sunVisibility']);
 
 /** Creates runtime instances for every registered Phase 2 producer. */
 export function createPhase2Producers(ctx: Phase2ProducerFactoryContext): Phase2ProducerRuntime {
@@ -18,8 +18,14 @@ export function createPhase2Producers(ctx: Phase2ProducerFactoryContext): Phase2
   return {
     ids: LOOK_PHASE2_PRODUCER_IDS,
     voxelGi: undefined,
-    get sunVisibility() { return activeSunVisibility; },
-    replaceSunVisibility(tier: Phase2ProducerFactoryContext['tier']) { activeSunVisibility.dispose(); activeSunVisibility = makeSunVisibility(tier); return activeSunVisibility; },
+    get sunVisibility() {
+      return activeSunVisibility;
+    },
+    replaceSunVisibility(tier: Phase2ProducerFactoryContext['tier']) {
+      activeSunVisibility.dispose();
+      activeSunVisibility = makeSunVisibility(tier);
+      return activeSunVisibility;
+    },
     depthSurface: undefined,
     dispose(): void {
       if (disposed) return;
