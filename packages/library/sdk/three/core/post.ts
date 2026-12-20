@@ -11,9 +11,7 @@ import type { LookQualityTier } from '../../spec/look';
 import {
   DEFAULT_AUTO_EXPOSURE,
   DEFAULT_POST_PASS_FLAGS,
-  LUMA_PYRAMID_SIZES,
   POST_CONTRACT_VERSION,
-  POST_LEGACY_DEFAULTS,
   POST_QUALITY_TIERS,
   TEMPORAL_CAMERA_TIERS,
   estimatePostTransientBytes,
@@ -30,6 +28,8 @@ import {
 import postGlsl from '../adapters/v185/shaders/post.glsl';
 import type { ThreeCsm } from './adapter';
 import { parseGlslSections } from './glslSections';
+import { PostGbufferPass, type PostUniformValue } from './postGbuffer';
+import { PostTargetPool } from './postTargets';
 import type { Phase2ProducerBundle } from './temporalCamera/frameBindings';
 import { isWorldWaterMesh } from './worldWaterMount';
 
@@ -109,93 +109,24 @@ const createSolidTex = (r: number, g: number, b: number, a: number): THREE.DataT
   return tex;
 };
 
-interface ProxyEntry {
-  readonly material: THREE.ShaderMaterial;
-  readonly source: THREE.Material;
-  readonly isTransparent: boolean;
-}
-
-interface UniformValue {
-  value: number | THREE.Vector2 | THREE.Vector3 | THREE.Matrix4 | THREE.Color | THREE.Texture;
-}
-
-const readUniformFloat = (mat: THREE.Material, key: string, fallback: number): number => {
-  const rec = (mat as { uniforms?: Record<string, { value?: unknown }> }).uniforms;
-  const v = rec?.[key]?.value;
-  return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
-};
-
-const readUniformTexture = (mat: THREE.Material, key: string): THREE.Texture | undefined => {
-  const rec = (mat as { uniforms?: Record<string, { value?: unknown }> }).uniforms;
-  const v = rec?.[key]?.value;
-  return v instanceof THREE.Texture ? v : undefined;
-};
-
-const makeTarget = (
-  w: number,
-  h: number,
-  format: THREE.PixelFormat,
-  type: THREE.TextureDataType,
-  withDepth = false,
-): THREE.WebGLRenderTarget => {
-  const target = new THREE.WebGLRenderTarget(w, h, {
-    format,
-    type,
-    minFilter: THREE.LinearFilter,
-    magFilter: THREE.LinearFilter,
-    wrapS: THREE.ClampToEdgeWrapping,
-    wrapT: THREE.ClampToEdgeWrapping,
-    depthBuffer: withDepth,
-    stencilBuffer: false,
-    generateMipmaps: false,
-  });
-  if (withDepth) {
-    target.depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
-  }
-  return target;
-};
-
-const makeGbufferTarget = (w: number, h: number): THREE.WebGLRenderTarget => {
-  const target = new THREE.WebGLRenderTarget(w, h, {
-    count: 4,
-    format: THREE.RGBAFormat,
-    type: THREE.HalfFloatType,
-    minFilter: THREE.NearestFilter,
-    magFilter: THREE.NearestFilter,
-    wrapS: THREE.ClampToEdgeWrapping,
-    wrapT: THREE.ClampToEdgeWrapping,
-    depthBuffer: true,
-    stencilBuffer: false,
-    generateMipmaps: false,
-  });
-  // Slot 0: depthNormal (RGBA16F), Slot 1: material (RGBA8), Slot 2: emissive (RGBA16F), Slot 3: velocity (RGBA16F).
-  target.textures[0]!.minFilter = THREE.NearestFilter;
-  target.textures[0]!.magFilter = THREE.NearestFilter;
-  target.textures[1]!.type = THREE.UnsignedByteType;
-  target.textures[1]!.minFilter = THREE.NearestFilter;
-  target.textures[1]!.magFilter = THREE.NearestFilter;
-  target.textures[2]!.minFilter = THREE.LinearFilter;
-  target.textures[2]!.magFilter = THREE.LinearFilter;
-  target.textures[3]!.minFilter = THREE.NearestFilter;
-  target.textures[3]!.magFilter = THREE.NearestFilter;
-  return target;
-};
-
-const makePostPassMaterial = (
-  vertSrc: string,
-  fragSrc: string,
-  uniforms: Record<string, THREE.IUniform>,
-): THREE.ShaderMaterial =>
-  new THREE.ShaderMaterial({
-    glslVersion: THREE.GLSL3,
-    vertexShader: vertSrc,
-    fragmentShader: fragSrc,
-    uniforms,
-    depthTest: false,
-    depthWrite: false,
-    blending: THREE.NoBlending,
-    toneMapped: false,
-  });
+const makeEmptyPostStats = (tier: LookQualityTier): PostFrameStats => ({
+  width: 0,
+  height: 0,
+  tier,
+  transientBytes: 0,
+  budgetBytes: 0,
+  temporalBytes: 0,
+  temporalBudgetBytes: 0,
+  gbufferSwaps: 0,
+  historyResets: 0,
+  targetAllocations: 0,
+  passesExecuted: 0,
+  jitterIndex: 0,
+  jitterFrames: TEMPORAL_CAMERA_TIERS[tier].jitterFrames,
+  exposureMode: 'manual',
+  exposureEv: 0,
+  taaActive: false,
+});
 
 const DEFAULT_ENV_HORIZON = new THREE.Color(0.28, 0.36, 0.48);
 const DEFAULT_ENV_ZENITH = new THREE.Color(0.08, 0.14, 0.28);
@@ -203,13 +134,15 @@ const CONTINUATION_LAYER_BIT = 1 << 30;
 
 /** Reusable zero-alloc-per-frame Look C post graph for Three.js WebGL2. */
 export class AshfoxPostGraph {
-  private readonly sections: Record<string, string>;
   private readonly quadGeo: THREE.BufferGeometry;
   private readonly quadScene = new THREE.Scene();
   private readonly quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly quadMesh: THREE.Mesh;
   private readonly fallbackTex: THREE.DataTexture;
   private readonly emptyEmissiveTex: THREE.DataTexture;
+  private readonly targets = new PostTargetPool();
+  private readonly gbuffer: PostGbufferPass;
+  private readonly passMats: THREE.ShaderMaterial[] = [];
 
   private readonly gtaoMat: THREE.ShaderMaterial;
   private readonly gtaoBlurMat: THREE.ShaderMaterial;
@@ -223,23 +156,6 @@ export class AshfoxPostGraph {
   private readonly taaMat: THREE.ShaderMaterial;
   private readonly compositeMat: THREE.ShaderMaterial;
 
-  private sceneTarget?: THREE.WebGLRenderTarget;
-  private gbufferTarget?: THREE.WebGLRenderTarget;
-  private gtaoA?: THREE.WebGLRenderTarget;
-  private gtaoB?: THREE.WebGLRenderTarget;
-  private ssrTarget?: THREE.WebGLRenderTarget;
-  private historyA?: THREE.WebGLRenderTarget;
-  private historyB?: THREE.WebGLRenderTarget;
-  private taaHistoryA?: THREE.WebGLRenderTarget;
-  private taaHistoryB?: THREE.WebGLRenderTarget;
-  private lumaMips: THREE.WebGLRenderTarget[] = [];
-  private exposureA?: THREE.WebGLRenderTarget;
-  private exposureB?: THREE.WebGLRenderTarget;
-  private bloomDown: THREE.WebGLRenderTarget[] = [];
-  private bloomUp: THREE.WebGLRenderTarget[] = [];
-
-  private width = 0;
-  private height = 0;
   private tier: LookQualityTier = 'high';
   private historyRead = 0;
   private historyHasData = false;
@@ -257,11 +173,6 @@ export class AshfoxPostGraph {
   private prevWaveTime = 0;
   private disposed = false;
 
-  private readonly proxies = new WeakMap<THREE.Material, ProxyEntry>();
-  private readonly prevModelMatrices = new WeakMap<THREE.Object3D, THREE.Matrix4>();
-  private readonly swappedMeshes: THREE.Mesh[] = [];
-  private readonly savedMats: (THREE.Material | THREE.Material[])[] = [];
-  private readonly hiddenObjects: THREE.Object3D[] = [];
   private readonly waterMeshesTmp: THREE.Mesh[] = [];
   private readonly waterSetTmp = new Set<THREE.Object3D>();
   private readonly waterMatsTmp: THREE.ShaderMaterial[] = [];
@@ -270,8 +181,6 @@ export class AshfoxPostGraph {
   private readonly uiObjects: THREE.Object3D[] = [];
   private readonly uiRoots = new Set<THREE.Object3D>();
   private readonly clearColorTmp = new THREE.Color();
-  private readonly envHorizonTmp = new THREE.Color().copy(DEFAULT_ENV_HORIZON);
-  private readonly envZenithTmp = new THREE.Color().copy(DEFAULT_ENV_ZENITH);
   private readonly invProjTmp = new THREE.Matrix4();
   private readonly savedCameraProj = new THREE.Matrix4();
   private readonly savedCameraInvProj = new THREE.Matrix4();
@@ -291,163 +200,163 @@ export class AshfoxPostGraph {
   private lastValidFar = 0;
   private lastValidEv = Number.NaN;
 
-  private stats: PostFrameStats = {
-    width: 0,
-    height: 0,
-    tier: 'high',
-    transientBytes: 0,
-    budgetBytes: 0,
-    temporalBytes: 0,
-    temporalBudgetBytes: 0,
-    gbufferSwaps: 0,
-    historyResets: 0,
-    targetAllocations: 0,
-    passesExecuted: 0,
-    jitterIndex: 0,
-    jitterFrames: TEMPORAL_CAMERA_TIERS.high.jitterFrames,
-    exposureMode: 'manual',
-    exposureEv: 0,
-    taaActive: false,
-  };
+  private stats: PostFrameStats = makeEmptyPostStats('high');
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
     tier: LookQualityTier = 'high',
   ) {
     this.tier = tier;
-    this.sections = parseGlslSections(postGlsl);
-    const core = this.sections.postCore!;
-    const vert = this.sections.quadVert!;
+    const sections = parseGlslSections(postGlsl);
+    const core = sections.postCore!;
+    const vert = sections.quadVert!;
     this.quadGeo = createQuadGeometry();
     this.fallbackTex = createSolidTex(255, 255, 255, 255);
     this.emptyEmissiveTex = createSolidTex(0, 0, 0, 0);
-
-    this.gtaoMat = makePostPassMaterial(vert, `${core}\n${this.sections.gtaoFrag!}`, {
-      uDepthNormalTex: { value: this.fallbackTex },
-      uMaterialTex: { value: this.fallbackTex },
-      uEmissiveTex: { value: this.fallbackTex },
-      uInvProj: { value: this.invProjTmp },
-      uTexelSize: { value: this.texelSsr },
-      uDirections: { value: 6 },
-      uSteps: { value: 3 },
-      uRadiusM: { value: 1.4 },
-      uPower: { value: 1.3 },
-    });
-    this.gtaoBlurMat = makePostPassMaterial(vert, `${core}\n${this.sections.gtaoBlurFrag!}`, {
-      uGtaoTex: { value: this.fallbackTex },
-      uDepthNormalTex: { value: this.fallbackTex },
-      uAxis: { value: this.axisX },
-      uTexelSize: { value: this.texelSsr },
-    });
-    this.ssrMat = makePostPassMaterial(vert, `${core}\n${this.sections.ssrFrag!}`, {
-      uSceneColorTex: { value: this.fallbackTex },
-      uDepthNormalTex: { value: this.fallbackTex },
-      uMaterialTex: { value: this.fallbackTex },
-      uHistoryTex: { value: this.fallbackTex },
-      uVelocityTex: { value: this.fallbackTex },
-      uProj: { value: new THREE.Matrix4() },
-      uInvProj: { value: this.invProjTmp },
-      uTexelSize: { value: this.texelSsr },
-      uSteps: { value: 24 },
-      uMaxDistM: { value: 32 },
-      uHistoryValid: { value: 0 },
-      uHistoryAlpha: { value: 0.1 },
-      uUseHistory: { value: 1 },
-      uEnvHorizon: { value: this.envHorizonTmp },
-      uEnvZenith: { value: this.envZenithTmp },
-    });
-    this.bloomExtractMat = makePostPassMaterial(
-      vert,
-      `${core}\n${this.sections.bloomExtractFrag!}`,
-      {
-        uEmissiveTex: { value: this.fallbackTex },
-        uThreshold: { value: 0.72 },
-        uKnee: { value: 0.35 },
-      },
+    this.gbuffer = new PostGbufferPass(
+      this.renderer,
+      sections.gbufferVert!,
+      `${core}\n${sections.gbufferFrag!}`,
+      this.fallbackTex,
+      this.currUnjitteredViewProj,
+      this.prevUnjitteredViewProj,
     );
-    this.bloomDownMat = makePostPassMaterial(vert, `${core}\n${this.sections.bloomDownFrag!}`, {
-      uSourceTex: { value: this.fallbackTex },
-      uTexelSize: { value: this.texelTmp },
+    const pass = (
+      fragKey: string,
+      init: Record<string, PostUniformValue['value']>,
+    ): THREE.ShaderMaterial => {
+      const uniforms: Record<string, THREE.IUniform> = {};
+      for (const [k, value] of Object.entries(init)) uniforms[k] = { value };
+      const mat = new THREE.ShaderMaterial({
+        glslVersion: THREE.GLSL3,
+        vertexShader: vert,
+        fragmentShader: `${core}\n${sections[fragKey]!}`,
+        uniforms,
+        depthTest: false,
+        depthWrite: false,
+        blending: THREE.NoBlending,
+        toneMapped: false,
+      });
+      this.passMats.push(mat);
+      return mat;
+    };
+    const fb = this.fallbackTex;
+    this.gtaoMat = pass('gtaoFrag', {
+      uDepthNormalTex: fb,
+      uMaterialTex: fb,
+      uEmissiveTex: fb,
+      uInvProj: this.invProjTmp,
+      uTexelSize: this.texelSsr,
+      uDirections: 6,
+      uSteps: 3,
+      uRadiusM: 1.4,
+      uPower: 1.3,
     });
-    this.bloomUpMat = makePostPassMaterial(vert, `${core}\n${this.sections.bloomUpFrag!}`, {
-      uSourceTex: { value: this.fallbackTex },
-      uBaseTex: { value: this.fallbackTex },
-      uTexelSize: { value: this.texelTmp },
+    this.gtaoBlurMat = pass('gtaoBlurFrag', {
+      uGtaoTex: fb,
+      uDepthNormalTex: fb,
+      uAxis: this.axisX,
+      uTexelSize: this.texelSsr,
     });
-    this.lumaInitMat = makePostPassMaterial(vert, `${core}\n${this.sections.lumaInitFrag!}`, {
-      uSceneColorTex: { value: this.fallbackTex },
-      uShaftTex: { value: this.fallbackTex },
-      uTexelSize: { value: this.texelFull },
-      uMinLum: { value: DEFAULT_AUTO_EXPOSURE.minLuminance },
-      uMaxLum: { value: DEFAULT_AUTO_EXPOSURE.maxLuminance },
-      uVignetteWeight: { value: DEFAULT_AUTO_EXPOSURE.vignetteWeight },
-      uShaftIntensity: { value: 0 },
-      uUseShafts: { value: 0 },
+    this.ssrMat = pass('ssrFrag', {
+      uSceneColorTex: fb,
+      uDepthNormalTex: fb,
+      uMaterialTex: fb,
+      uHistoryTex: fb,
+      uVelocityTex: fb,
+      uProj: new THREE.Matrix4(),
+      uInvProj: this.invProjTmp,
+      uTexelSize: this.texelSsr,
+      uSteps: 24,
+      uMaxDistM: 32,
+      uHistoryValid: 0,
+      uHistoryAlpha: 0.1,
+      uUseHistory: 1,
+      uEnvHorizon: DEFAULT_ENV_HORIZON.clone(),
+      uEnvZenith: DEFAULT_ENV_ZENITH.clone(),
     });
-    this.lumaDownMat = makePostPassMaterial(vert, `${core}\n${this.sections.lumaDownFrag!}`, {
-      uLumaTex: { value: this.fallbackTex },
-      uTexelSize: { value: this.texelTmp },
+    this.bloomExtractMat = pass('bloomExtractFrag', {
+      uEmissiveTex: fb,
+      uThreshold: 0.72,
+      uKnee: 0.35,
     });
-    this.lumaAdaptMat = makePostPassMaterial(vert, `${core}\n${this.sections.lumaAdaptFrag!}`, {
-      uLumaTex: { value: this.fallbackTex },
-      uPrevExposureTex: { value: this.fallbackTex },
-      uKeyValue: { value: DEFAULT_AUTO_EXPOSURE.keyValue },
-      uCompEv: { value: DEFAULT_AUTO_EXPOSURE.compensationEv },
-      uMinEv: { value: DEFAULT_AUTO_EXPOSURE.minEv },
-      uMaxEv: { value: DEFAULT_AUTO_EXPOSURE.maxEv },
-      uBrightSpeed: { value: DEFAULT_AUTO_EXPOSURE.adaptBrightSpeed },
-      uDarkSpeed: { value: DEFAULT_AUTO_EXPOSURE.adaptDarkSpeed },
-      uDtSeconds: { value: 1 / 60 },
-      uManualEv: { value: 0 },
-      uAutoExposure: { value: 0 },
-      uReset: { value: 1 },
+    this.bloomDownMat = pass('bloomDownFrag', { uSourceTex: fb, uTexelSize: this.texelTmp });
+    this.bloomUpMat = pass('bloomUpFrag', {
+      uSourceTex: fb,
+      uBaseTex: fb,
+      uTexelSize: this.texelTmp,
     });
-    this.taaMat = makePostPassMaterial(vert, `${core}\n${this.sections.taaFrag!}`, {
-      uSceneColorTex: { value: this.fallbackTex },
-      uTaaHistoryTex: { value: this.fallbackTex },
-      uDepthNormalTex: { value: this.fallbackTex },
-      uVelocityTex: { value: this.fallbackTex },
-      uExposureTex: { value: this.fallbackTex },
-      uShaftTex: { value: this.fallbackTex },
-      uTexelSize: { value: this.texelFull },
-      uJitterUv: { value: this.jitterUv },
-      uShaftHalfTexel: { value: this.shaftHalfTexel },
-      uShaftSigmaM: { value: 1 },
-      uShaftIntensity: { value: 0 },
-      uCameraFar: { value: 400 },
-      uHistoryValid: { value: 0 },
-      uBaseAlpha: { value: TEMPORAL_CAMERA_TIERS.high.taaBaseAlpha },
-      uUseTaa: { value: 1 },
-      uUseShafts: { value: 0 },
+    this.lumaInitMat = pass('lumaInitFrag', {
+      uSceneColorTex: fb,
+      uShaftTex: fb,
+      uTexelSize: this.texelFull,
+      uMinLum: DEFAULT_AUTO_EXPOSURE.minLuminance,
+      uMaxLum: DEFAULT_AUTO_EXPOSURE.maxLuminance,
+      uVignetteWeight: DEFAULT_AUTO_EXPOSURE.vignetteWeight,
+      uShaftIntensity: 0,
+      uUseShafts: 0,
     });
-    this.compositeMat = makePostPassMaterial(vert, `${core}\n${this.sections.compositeFrag!}`, {
-      uSceneColorTex: { value: this.fallbackTex },
-      uDepthNormalTex: { value: this.fallbackTex },
-      uMaterialTex: { value: this.fallbackTex },
-      uEmissiveTex: { value: this.emptyEmissiveTex },
-      uGtaoTex: { value: this.fallbackTex },
-      uSsrTex: { value: this.fallbackTex },
-      uBloomTex: { value: this.fallbackTex },
-      uHistoryTex: { value: this.fallbackTex },
-      uVelocityTex: { value: this.fallbackTex },
-      uTaaTex: { value: this.fallbackTex },
-      uExposureTex: { value: this.fallbackTex },
-      uShaftTex: { value: this.fallbackTex },
-      uShaftHalfTexel: { value: this.shaftHalfTexel },
-      uShaftSigmaM: { value: 1 },
-      uShaftIntensity: { value: 0 },
-      uCameraFar: { value: 400 },
-      uExposureMul: { value: 1 },
-      uBloomIntensity: { value: 0.22 },
-      uIndirectShare: { value: 0.65 },
-      uUseGtao: { value: 1 },
-      uUseSsr: { value: 1 },
-      uUseBloom: { value: 1 },
-      uUseAgx: { value: 1 },
-      uUseTaa: { value: 0 },
-      uUseAutoExposure: { value: 0 },
-      uUseShafts: { value: 0 },
-      uDebugView: { value: 0 },
+    this.lumaDownMat = pass('lumaDownFrag', { uLumaTex: fb, uTexelSize: this.texelTmp });
+    this.lumaAdaptMat = pass('lumaAdaptFrag', {
+      uLumaTex: fb,
+      uPrevExposureTex: fb,
+      uKeyValue: DEFAULT_AUTO_EXPOSURE.keyValue,
+      uCompEv: DEFAULT_AUTO_EXPOSURE.compensationEv,
+      uMinEv: DEFAULT_AUTO_EXPOSURE.minEv,
+      uMaxEv: DEFAULT_AUTO_EXPOSURE.maxEv,
+      uBrightSpeed: DEFAULT_AUTO_EXPOSURE.adaptBrightSpeed,
+      uDarkSpeed: DEFAULT_AUTO_EXPOSURE.adaptDarkSpeed,
+      uDtSeconds: 1 / 60,
+      uManualEv: 0,
+      uAutoExposure: 0,
+      uReset: 1,
+    });
+    this.taaMat = pass('taaFrag', {
+      uSceneColorTex: fb,
+      uTaaHistoryTex: fb,
+      uDepthNormalTex: fb,
+      uVelocityTex: fb,
+      uExposureTex: fb,
+      uShaftTex: fb,
+      uTexelSize: this.texelFull,
+      uJitterUv: this.jitterUv,
+      uShaftHalfTexel: this.shaftHalfTexel,
+      uShaftSigmaM: 1,
+      uShaftIntensity: 0,
+      uCameraFar: 400,
+      uHistoryValid: 0,
+      uBaseAlpha: TEMPORAL_CAMERA_TIERS.high.taaBaseAlpha,
+      uUseTaa: 1,
+      uUseShafts: 0,
+    });
+    this.compositeMat = pass('compositeFrag', {
+      uSceneColorTex: fb,
+      uDepthNormalTex: fb,
+      uMaterialTex: fb,
+      uEmissiveTex: this.emptyEmissiveTex,
+      uGtaoTex: fb,
+      uSsrTex: fb,
+      uBloomTex: fb,
+      uHistoryTex: fb,
+      uVelocityTex: fb,
+      uTaaTex: fb,
+      uExposureTex: fb,
+      uShaftTex: fb,
+      uShaftHalfTexel: this.shaftHalfTexel,
+      uShaftSigmaM: 1,
+      uShaftIntensity: 0,
+      uCameraFar: 400,
+      uExposureMul: 1,
+      uBloomIntensity: 0.22,
+      uIndirectShare: 0.65,
+      uUseGtao: 1,
+      uUseSsr: 1,
+      uUseBloom: 1,
+      uUseAgx: 1,
+      uUseTaa: 0,
+      uUseAutoExposure: 0,
+      uUseShafts: 0,
+      uDebugView: 0,
     });
     this.quadMesh = new THREE.Mesh(this.quadGeo, this.compositeMat);
     this.quadMesh.frustumCulled = false;
@@ -467,9 +376,7 @@ export class AshfoxPostGraph {
   }
 
   resetHistory(): void {
-    this.historyHasData = false;
-    this.taaHistoryHasData = false;
-    this.exposureHasData = false;
+    this.historyHasData = this.taaHistoryHasData = this.exposureHasData = false;
     this.frameIndex = 0;
     this.historyResets += 1;
   }
@@ -481,7 +388,7 @@ export class AshfoxPostGraph {
     readonly exposureMul: number;
     readonly prevExposureMul: number;
   } | null {
-    const rt = this.exposureRead === 0 ? this.exposureA : this.exposureB;
+    const rt = this.exposureRead === 0 ? this.targets.exposureA : this.targets.exposureB;
     if (!rt) return null;
     this.renderer.readRenderTargetPixels(rt, 0, 0, 1, 1, this.readExpBuf);
     return {
@@ -493,345 +400,9 @@ export class AshfoxPostGraph {
   }
 
   private releaseTargets(): void {
-    this.sceneTarget?.dispose();
-    this.gbufferTarget?.dispose();
-    this.gtaoA?.dispose();
-    this.gtaoB?.dispose();
-    this.ssrTarget?.dispose();
-    this.historyA?.dispose();
-    this.historyB?.dispose();
-    this.taaHistoryA?.dispose();
-    this.taaHistoryB?.dispose();
-    for (const t of this.lumaMips) t.dispose();
-    this.exposureA?.dispose();
-    this.exposureB?.dispose();
-    for (const t of this.bloomDown) t.dispose();
-    for (const t of this.bloomUp) t.dispose();
-    this.sceneTarget = undefined;
-    this.gbufferTarget = undefined;
-    this.gtaoA = undefined;
-    this.gtaoB = undefined;
-    this.ssrTarget = undefined;
-    this.historyA = undefined;
-    this.historyB = undefined;
-    this.taaHistoryA = undefined;
-    this.taaHistoryB = undefined;
-    this.lumaMips = [];
-    this.exposureA = undefined;
-    this.exposureB = undefined;
-    this.bloomDown = [];
-    this.bloomUp = [];
-    (this.compositeMat.uniforms as Record<string, UniformValue>).uEmissiveTex!.value =
+    this.targets.release();
+    (this.compositeMat.uniforms as Record<string, PostUniformValue>).uEmissiveTex!.value =
       this.emptyEmissiveTex;
-  }
-
-  private ensureTargets(width: number, height: number): void {
-    if (this.width === width && this.height === height && this.sceneTarget) return;
-    this.releaseTargets();
-    this.width = width;
-    this.height = height;
-    this.historyHasData = false;
-    this.taaHistoryHasData = false;
-    this.exposureHasData = false;
-    this.historyResets += 1;
-    this.targetAllocations += 1;
-
-    const spec = POST_QUALITY_TIERS[this.tier];
-    this.sceneTarget = makeTarget(width, height, THREE.RGBAFormat, THREE.HalfFloatType, true);
-    if (!spec.enabled) return;
-
-    const sw = Math.max(1, Math.floor(width * spec.ssrScale));
-    const sh = Math.max(1, Math.floor(height * spec.ssrScale));
-    this.gbufferTarget = makeGbufferTarget(sw, sh);
-    this.gtaoA = makeTarget(sw, sh, THREE.RGFormat, THREE.HalfFloatType, false);
-    this.gtaoB = makeTarget(sw, sh, THREE.RGFormat, THREE.HalfFloatType, false);
-    this.ssrTarget = makeTarget(sw, sh, THREE.RGBAFormat, THREE.HalfFloatType, false);
-    this.historyA = makeTarget(sw, sh, THREE.RGBAFormat, THREE.HalfFloatType, false);
-    this.historyB = makeTarget(sw, sh, THREE.RGBAFormat, THREE.HalfFloatType, false);
-    this.taaHistoryA = makeTarget(width, height, THREE.RGBAFormat, THREE.HalfFloatType, false);
-    this.taaHistoryB = makeTarget(width, height, THREE.RGBAFormat, THREE.HalfFloatType, false);
-    for (let i = 0; i < LUMA_PYRAMID_SIZES.length - 1; i += 1) {
-      const dim = LUMA_PYRAMID_SIZES[i]!;
-      this.lumaMips.push(makeTarget(dim, dim, THREE.RGFormat, THREE.HalfFloatType, false));
-    }
-    this.exposureA = makeTarget(1, 1, THREE.RGBAFormat, THREE.HalfFloatType, false);
-    this.exposureB = makeTarget(1, 1, THREE.RGBAFormat, THREE.HalfFloatType, false);
-    this.exposureA.texture.minFilter = THREE.NearestFilter;
-    this.exposureA.texture.magFilter = THREE.NearestFilter;
-    this.exposureB.texture.minFilter = THREE.NearestFilter;
-    this.exposureB.texture.magFilter = THREE.NearestFilter;
-
-    let bw = Math.max(1, Math.floor(width * 0.5));
-    let bh = Math.max(1, Math.floor(height * 0.5));
-    for (let i = 0; i < spec.bloomMips; i += 1) {
-      this.bloomDown.push(makeTarget(bw, bh, THREE.RGBAFormat, THREE.HalfFloatType, false));
-      this.bloomUp.push(makeTarget(bw, bh, THREE.RGBAFormat, THREE.HalfFloatType, false));
-      bw = Math.max(1, Math.floor(bw * 0.5));
-      bh = Math.max(1, Math.floor(bh * 0.5));
-    }
-  }
-
-  private getOrCreateProxy(source: THREE.Material, isWaterSurface: boolean): ProxyEntry {
-    const existing = this.proxies.get(source);
-    if (existing) return existing;
-
-    const std = source instanceof THREE.MeshStandardMaterial ? source : undefined;
-    const isTransparent =
-      isWaterSurface || Boolean(source.transparent && (std ? std.opacity < 0.99 : true));
-    const mat = new THREE.ShaderMaterial({
-      glslVersion: THREE.GLSL3,
-      vertexShader: this.sections.gbufferVert!,
-      fragmentShader: `${this.sections.postCore!}\n${this.sections.gbufferFrag!}`,
-      side: source.side,
-      depthTest: true,
-      depthWrite: true,
-      blending: THREE.NoBlending,
-      toneMapped: false,
-      uniforms: {
-        uRoughness: { value: POST_LEGACY_DEFAULTS.roughness },
-        uPuddleCoverage: { value: POST_LEGACY_DEFAULTS.puddleCoverage },
-        uReflectMask: { value: POST_LEGACY_DEFAULTS.reflectMask },
-        uSurfaceWetness: { value: 0 },
-        uAlphaTest: { value: 0 },
-        uHasMap: { value: 0 },
-        uMap: { value: this.fallbackTex },
-        uHasRoughnessMap: { value: 0 },
-        uRoughnessMap: { value: this.fallbackTex },
-        uHasNormalMap: { value: 0 },
-        uNormalMap: { value: this.fallbackTex },
-        uRippleParams: { value: new THREE.Vector3(0, 0, 0) },
-        uRippleTime: { value: 0 },
-        uHasEmissiveMap: { value: 0 },
-        uEmissiveMap: { value: this.fallbackTex },
-        uEmissiveColor: { value: new THREE.Color(0, 0, 0) },
-        uEmissiveIntensity: { value: 0 },
-        uIsTransparent: { value: isTransparent ? 1 : 0 },
-        uStaticAo: { value: POST_LEGACY_DEFAULTS.ao },
-        uPomDepthM: { value: 0 },
-        uPrevModelMatrix: { value: new THREE.Matrix4() },
-        uCurrUnjitteredViewProj: { value: this.currUnjitteredViewProj },
-        uPrevViewProj: { value: this.prevUnjitteredViewProj },
-        uWindTime: { value: 0 },
-        uWindPrevTime: { value: 0 },
-        uWindAmp: { value: 0 },
-        uWaveHeight: { value: 0 },
-        uWaveTime: { value: 0 },
-        uWavePrevTime: { value: 0 },
-        uIsWater: { value: 0 },
-      },
-    });
-    mat.customProgramCacheKey = () => 'ashfox_post_gbuffer_v2';
-    const entry: ProxyEntry = { material: mat, source, isTransparent };
-    this.proxies.set(source, entry);
-    return entry;
-  }
-
-  private syncProxy(
-    entry: ProxyEntry,
-    mesh: THREE.Mesh,
-    isWaterSurface: boolean,
-    surfaceWetness: number,
-    puddleCoverage: number,
-    windTime: number,
-    waveTime: number,
-    resetMotion: boolean,
-  ): void {
-    const src = entry.source;
-    const u = entry.material.uniforms as Record<string, UniformValue>;
-    const std = src instanceof THREE.MeshStandardMaterial ? src : undefined;
-    const phys = src instanceof THREE.MeshPhysicalMaterial ? src : undefined;
-    const ud = src.userData as {
-      ashfoxWater?: unknown;
-      ashfoxPuddleCoverage?: number;
-      ashfoxReflectMask?: number;
-      ashfoxFlora?: { windSway?: boolean; swayAmplitude?: number };
-      pomDepthM?: number;
-      ashfoxEmissive?: { intensity?: number; color?: readonly [number, number, number] };
-    };
-    const isWater =
-      isWaterSurface || Boolean(ud.ashfoxWater) || (phys ? phys.transmission > 0.1 : false);
-    const hasPackedAtlas = Boolean(
-      (src.userData as { ashfoxTerrainArray?: unknown }).ashfoxTerrainArray,
-    );
-    const rough = std ? std.roughness : readUniformFloat(src, 'roughness', 0.85);
-    const puddle =
-      typeof ud.ashfoxPuddleCoverage === 'number'
-        ? ud.ashfoxPuddleCoverage
-        : readUniformFloat(src, 'uAshfoxPuddleCoverage', puddleCoverage);
-    const wet = readUniformFloat(src, 'uAshfoxSurfaceWetness', surfaceWetness);
-    const reflectMask =
-      typeof ud.ashfoxReflectMask === 'number' ? ud.ashfoxReflectMask : isWater ? 1 : 0;
-
-    u.uRoughness!.value = Math.max(
-      0.04,
-      Math.min(1, isWater ? Math.min(rough, 0.06) : hasPackedAtlas ? Math.max(rough, 0.78) : rough),
-    );
-    u.uPuddleCoverage!.value = Math.max(0, Math.min(1, puddle));
-    u.uSurfaceWetness!.value = Math.max(0, Math.min(1, wet));
-    u.uReflectMask!.value = Math.max(0, Math.min(1, reflectMask));
-    u.uIsTransparent!.value = entry.isTransparent || isWater ? 1 : 0;
-    u.uAlphaTest!.value = std ? std.alphaTest : src.alphaTest;
-    u.uStaticAo!.value = std && std.aoMap ? std.aoMapIntensity : 1;
-    u.uPomDepthM!.value =
-      typeof ud.pomDepthM === 'number' && Number.isFinite(ud.pomDepthM)
-        ? Math.max(0, Math.min(0.05, ud.pomDepthM))
-        : 0;
-    u.uIsWater!.value = isWater ? 1 : 0;
-    u.uWindAmp!.value = ud.ashfoxFlora?.windSway ? (ud.ashfoxFlora.swayAmplitude ?? 0.08) : 0;
-    u.uWindTime!.value = windTime;
-    u.uWindPrevTime!.value = resetMotion ? windTime : this.prevWindTime;
-    const prevMat = this.prevModelMatrices.get(mesh);
-    const targetPrev = u.uPrevModelMatrix!.value as THREE.Matrix4;
-    if (prevMat && !resetMotion) {
-      targetPrev.copy(prevMat);
-    } else {
-      targetPrev.copy(mesh.matrixWorld);
-    }
-
-    if (std?.map) {
-      u.uHasMap!.value = 1;
-      u.uMap!.value = std.map;
-    } else {
-      u.uHasMap!.value = 0;
-      u.uMap!.value = this.fallbackTex;
-    }
-    if (std?.roughnessMap && !hasPackedAtlas) {
-      u.uHasRoughnessMap!.value = 1;
-      u.uRoughnessMap!.value = std.roughnessMap;
-    } else {
-      u.uHasRoughnessMap!.value = 0;
-      u.uRoughnessMap!.value = this.fallbackTex;
-    }
-    const rippleTex = readUniformTexture(src, 'uRippleMap');
-    const waveHeight = Math.max(0, readUniformFloat(src, 'uWaveHeight', 0));
-    const chop = Math.max(0.25, Math.min(2.5, readUniformFloat(src, 'uChoppiness', 0.35) / 0.35));
-    const rippleGain = waveHeight > 0 ? waveHeight * chop : isWater ? 0.25 : 0;
-    const rippleParams = u.uRippleParams!.value as THREE.Vector3;
-    rippleParams.set(rippleGain, 0, 0);
-    const matWaveTime = readUniformFloat(src, 'uTime', waveTime);
-    u.uWaveHeight!.value = waveHeight;
-    u.uWaveTime!.value = matWaveTime;
-    u.uWavePrevTime!.value = resetMotion ? matWaveTime : this.prevWaveTime;
-    u.uRippleTime!.value = matWaveTime * Math.max(0, readUniformFloat(src, 'uFlowSpeed', 1));
-    if (rippleTex && readUniformFloat(src, 'uHasRippleMap', 0) > 0.5) {
-      u.uHasNormalMap!.value = 1;
-      u.uNormalMap!.value = rippleTex;
-    } else {
-      u.uHasNormalMap!.value = 0;
-      u.uNormalMap!.value = this.fallbackTex;
-    }
-    if (std?.emissiveMap) {
-      u.uHasEmissiveMap!.value = 1;
-      u.uEmissiveMap!.value = std.emissiveMap;
-    } else {
-      u.uHasEmissiveMap!.value = 0;
-      u.uEmissiveMap!.value = this.fallbackTex;
-    }
-
-    const col = u.uEmissiveColor!.value as THREE.Color;
-    if (ud.ashfoxEmissive?.color && typeof ud.ashfoxEmissive.intensity === 'number') {
-      col.setRGB(
-        ud.ashfoxEmissive.color[0],
-        ud.ashfoxEmissive.color[1],
-        ud.ashfoxEmissive.color[2],
-      );
-      u.uEmissiveIntensity!.value = Math.max(0, ud.ashfoxEmissive.intensity);
-    } else if (std) {
-      col.copy(std.emissive);
-      u.uEmissiveIntensity!.value = Math.max(0, std.emissiveIntensity);
-    } else {
-      col.setRGB(0, 0, 0);
-      u.uEmissiveIntensity!.value = 0;
-    }
-  }
-
-  private renderGbuffer(
-    scene: THREE.Scene,
-    camera: THREE.Camera,
-    surfaceWetness: number,
-    puddleCoverage: number,
-    windTime: number,
-    waveTime: number,
-    resetMotion: boolean,
-  ): number {
-    this.swappedMeshes.length = 0;
-    this.savedMats.length = 0;
-    this.hiddenObjects.length = 0;
-
-    const prevBg = scene.background;
-    const prevAutoClear = this.renderer.autoClear;
-    const prevClearAlpha = this.renderer.getClearAlpha();
-    const prevTarget = this.renderer.getRenderTarget();
-    this.renderer.getClearColor(this.clearColorTmp);
-    let swapped = 0;
-    let sceneStateMutated = false;
-
-    try {
-      scene.traverse((obj) => {
-        if (!obj.visible) return;
-        if (obj instanceof THREE.Points || obj instanceof THREE.Line) {
-          this.hiddenObjects.push(obj);
-          obj.visible = false;
-          return;
-        }
-        if (!(obj instanceof THREE.Mesh)) return;
-        const srcMat = obj.material;
-        if (Array.isArray(srcMat) || !srcMat.visible) return;
-        const isWater = isWorldWaterMesh(obj);
-        if (srcMat.depthWrite === false && !isWater) {
-          this.hiddenObjects.push(obj);
-          obj.visible = false;
-          return;
-        }
-        const proxy = this.getOrCreateProxy(srcMat, isWater);
-        this.syncProxy(
-          proxy,
-          obj,
-          isWater,
-          surfaceWetness,
-          puddleCoverage,
-          windTime,
-          waveTime,
-          resetMotion,
-        );
-        this.swappedMeshes.push(obj);
-        this.savedMats.push(srcMat);
-        obj.material = proxy.material;
-      });
-
-      sceneStateMutated = true;
-      scene.background = null;
-      this.renderer.setRenderTarget(this.gbufferTarget!);
-      this.renderer.setClearColor(0x000000, 0);
-      this.renderer.autoClear = true;
-      this.renderer.clear(true, true, false);
-      this.renderer.render(scene, camera);
-      swapped = this.swappedMeshes.length;
-    } finally {
-      if (sceneStateMutated) {
-        scene.background = prevBg;
-        this.renderer.setRenderTarget(prevTarget);
-        this.renderer.setClearColor(this.clearColorTmp, prevClearAlpha);
-        this.renderer.autoClear = prevAutoClear;
-      }
-      for (let i = 0; i < this.swappedMeshes.length; i += 1) {
-        const mesh = this.swappedMeshes[i]!;
-        mesh.material = this.savedMats[i]!;
-        let stored = this.prevModelMatrices.get(mesh);
-        if (!stored) {
-          stored = new THREE.Matrix4();
-          this.prevModelMatrices.set(mesh, stored);
-        }
-        stored.copy(mesh.matrixWorld);
-      }
-      for (let i = 0; i < this.hiddenObjects.length; i += 1) {
-        this.hiddenObjects[i]!.visible = true;
-      }
-      this.swappedMeshes.length = 0;
-      this.savedMats.length = 0;
-      this.hiddenObjects.length = 0;
-    }
-    return swapped;
   }
 
   private runAutoExposure(
@@ -846,10 +417,10 @@ export class AshfoxPostGraph {
     shaftIntensity: number,
   ): { readonly tex: THREE.Texture; readonly passes: number } {
     if (!useAutoExposure) return { tex: this.fallbackTex, passes: 0 };
-    const readExp = this.exposureRead === 0 ? this.exposureA! : this.exposureB!;
-    const writeExp = this.exposureRead === 0 ? this.exposureB! : this.exposureA!;
+    const readExp = this.exposureRead === 0 ? this.targets.exposureA! : this.targets.exposureB!;
+    const writeExp = this.exposureRead === 0 ? this.targets.exposureB! : this.targets.exposureA!;
     let passes = 0;
-    const lu = this.lumaInitMat.uniforms as Record<string, UniformValue>;
+    const lu = this.lumaInitMat.uniforms as Record<string, PostUniformValue>;
     lu.uSceneColorTex!.value = sceneColorTex;
     lu.uShaftTex!.value = shaftTex;
     lu.uShaftIntensity!.value = shaftIntensity;
@@ -857,20 +428,21 @@ export class AshfoxPostGraph {
     lu.uMinLum!.value = aeConfig.minLuminance;
     lu.uMaxLum!.value = aeConfig.maxLuminance;
     lu.uVignetteWeight!.value = aeConfig.vignetteWeight;
-    this.drawQuad(this.lumaInitMat, this.lumaMips[0]!);
+    const lumaMips = this.targets.lumaMips;
+    this.drawQuad(this.lumaInitMat, lumaMips[0]!);
     passes += 1;
 
-    for (let i = 1; i < this.lumaMips.length; i += 1) {
-      const prev = this.lumaMips[i - 1]!;
-      const curr = this.lumaMips[i]!;
-      const du = this.lumaDownMat.uniforms as Record<string, UniformValue>;
+    for (let i = 1; i < lumaMips.length; i += 1) {
+      const prev = lumaMips[i - 1]!;
+      const curr = lumaMips[i]!;
+      const du = this.lumaDownMat.uniforms as Record<string, PostUniformValue>;
       du.uLumaTex!.value = prev.texture;
       this.texelTmp.set(1 / prev.width, 1 / prev.height);
       this.drawQuad(this.lumaDownMat, curr);
       passes += 1;
     }
-    const au = this.lumaAdaptMat.uniforms as Record<string, UniformValue>;
-    au.uLumaTex!.value = this.lumaMips[this.lumaMips.length - 1]!.texture;
+    const au = this.lumaAdaptMat.uniforms as Record<string, PostUniformValue>;
+    au.uLumaTex!.value = lumaMips[lumaMips.length - 1]!.texture;
     au.uPrevExposureTex!.value = readExp.texture;
     au.uKeyValue!.value = aeConfig.keyValue;
     au.uCompEv!.value = aeConfig.compensationEv;
@@ -970,8 +542,6 @@ export class AshfoxPostGraph {
     const prevShadowAutoUpdate = this.renderer.shadowMap.autoUpdate;
     const prevShadowNeedsUpdate = this.renderer.shadowMap.needsUpdate;
     const prevCamMask = camera.layers.mask;
-    this.savedLayerObjs.length = 0;
-    this.savedLayerMasks.length = 0;
     try {
       scene.background = null;
       this.renderer.autoClear = false;
@@ -1046,14 +616,21 @@ export class AshfoxPostGraph {
       (scene.userData as { __ashfoxPhase2Producers?: Phase2ProducerBundle })
         .__ashfoxPhase2Producers;
     const producerChanged = this.lastProducers !== producers;
-    const resized = this.width !== width || this.height !== height;
+    const targets = this.targets;
+    const resized = targets.width !== width || targets.height !== height;
     const worldChanged =
       producerChanged ||
       (this.lastScene !== undefined && this.lastScene !== scene) ||
       (this.lastWorldKey !== undefined &&
         options?.worldKey !== undefined &&
         this.lastWorldKey !== options.worldKey);
-    this.ensureTargets(width, height);
+    if (targets.ensure(width, height, this.tier)) {
+      (this.compositeMat.uniforms as Record<string, PostUniformValue>).uEmissiveTex!.value =
+        this.emptyEmissiveTex;
+      this.historyHasData = this.taaHistoryHasData = this.exposureHasData = false;
+      this.historyResets += 1;
+      this.targetAllocations += 1;
+    }
     const spec = POST_QUALITY_TIERS[this.tier];
     const camSpec = TEMPORAL_CAMERA_TIERS[this.tier];
     const po = options?.passes;
@@ -1094,9 +671,7 @@ export class AshfoxPostGraph {
       if (this.historyHasData || this.taaHistoryHasData || this.exposureHasData) {
         this.historyResets += 1;
       }
-      this.historyHasData = false;
-      this.taaHistoryHasData = false;
-      this.exposureHasData = false;
+      this.historyHasData = this.taaHistoryHasData = this.exposureHasData = false;
       this.lastProducers?.onInvalidate();
       producers?.onInvalidate();
     }
@@ -1145,9 +720,6 @@ export class AshfoxPostGraph {
       }
 
       // 1. Main linear HDR scene pass (snapshot opaque color+depth before water when depthSurface is active).
-      this.waterMeshesTmp.length = 0;
-      this.waterSetTmp.clear();
-      this.waterMatsTmp.length = 0;
       if (
         producers?.depthSurface &&
         !producers.isDisposed() &&
@@ -1177,7 +749,7 @@ export class AshfoxPostGraph {
             camera,
             frameReset ? { texture: null, weight: 0 } : producers.consumeSsrHandoff(),
           );
-          this.renderer.setRenderTarget(this.sceneTarget!);
+          this.renderer.setRenderTarget(targets.scene!);
           this.renderer.clear(true, true, false);
           ds.presentOpaque(this.renderer);
           this.renderContinuation(scene, camera, false);
@@ -1185,7 +757,7 @@ export class AshfoxPostGraph {
           ds.unbindMaterials(this.waterMatsTmp);
         }
       } else {
-        this.renderer.setRenderTarget(this.sceneTarget!);
+        this.renderer.setRenderTarget(targets.scene!);
         if (options?.transparent) {
           const prevAlpha = this.renderer.getClearAlpha();
           this.renderer.getClearColor(this.clearColorTmp);
@@ -1201,14 +773,11 @@ export class AshfoxPostGraph {
           this.renderer.render(scene, camera);
         }
       }
-      this.waterMeshesTmp.length = 0;
-      this.waterSetTmp.clear();
-      this.waterMatsTmp.length = 0;
       passesExecuted += 1;
 
       if (!spec.enabled) {
-        const cu = this.compositeMat.uniforms as Record<string, UniformValue>;
-        cu.uSceneColorTex!.value = this.sceneTarget!.texture;
+        const cu = this.compositeMat.uniforms as Record<string, PostUniformValue>;
+        cu.uSceneColorTex!.value = targets.scene!.texture;
         cu.uEmissiveTex!.value = this.emptyEmissiveTex;
         cu.uExposureMul!.value = exposureMul;
         cu.uUseGtao!.value = 0;
@@ -1222,49 +791,45 @@ export class AshfoxPostGraph {
         this.drawQuad(this.compositeMat, null);
         passesExecuted += 1;
         this.stats = {
+          ...makeEmptyPostStats(this.tier),
           width,
           height,
-          tier: this.tier,
-          transientBytes: 0,
-          budgetBytes: 0,
-          temporalBytes: 0,
-          temporalBudgetBytes: 0,
-          gbufferSwaps: 0,
           historyResets: this.historyResets,
           targetAllocations: this.targetAllocations,
           passesExecuted,
-          jitterIndex: 0,
           jitterFrames: 0,
-          exposureMode: 'manual',
           exposureEv: ev,
-          taaActive: false,
         };
       } else {
         // 2. MRT G-buffer pass (depthNormal + material + emissive + unjittered velocity).
-        gbufferSwaps = this.renderGbuffer(
+        const gbufferTarget = targets.gbuffer!;
+        gbufferSwaps = this.gbuffer.render(
+          gbufferTarget,
           scene,
           camera,
           options?.surfaceWetness ?? 0,
           options?.puddleCoverage ?? 0,
           windTime,
           waveTime,
+          this.prevWindTime,
+          this.prevWaveTime,
           resetMotion,
         );
         passesExecuted += 1;
 
-        const dnTex = this.gbufferTarget!.textures[0]!;
-        const matTex = this.gbufferTarget!.textures[1]!;
-        const emTex = this.gbufferTarget!.textures[2]!;
-        const velTex = this.gbufferTarget!.textures[3]!;
-        const sw = this.gbufferTarget!.width;
-        const sh = this.gbufferTarget!.height;
+        const dnTex = gbufferTarget.textures[0]!;
+        const matTex = gbufferTarget.textures[1]!;
+        const emTex = gbufferTarget.textures[2]!;
+        const velTex = gbufferTarget.textures[3]!;
+        const sw = gbufferTarget.width;
+        const sh = gbufferTarget.height;
         this.texelSsr.set(1 / sw, 1 / sh);
         this.texelFull.set(1 / width, 1 / height);
         this.invProjTmp.copy(this.savedCameraInvProj);
 
         // 3. GTAO + separable edge-aware bilateral filter.
         if (useGtao) {
-          const gu = this.gtaoMat.uniforms as Record<string, UniformValue>;
+          const gu = this.gtaoMat.uniforms as Record<string, PostUniformValue>;
           gu.uDepthNormalTex!.value = dnTex;
           gu.uMaterialTex!.value = matTex;
           gu.uEmissiveTex!.value = emTex;
@@ -1273,26 +838,26 @@ export class AshfoxPostGraph {
           gu.uSteps!.value = spec.gtaoSteps;
           gu.uRadiusM!.value = spec.gtaoRadiusM;
           gu.uPower!.value = spec.gtaoPower;
-          this.drawQuad(this.gtaoMat, this.gtaoA!);
+          this.drawQuad(this.gtaoMat, targets.gtaoA!);
 
-          const bu = this.gtaoBlurMat.uniforms as Record<string, UniformValue>;
+          const bu = this.gtaoBlurMat.uniforms as Record<string, PostUniformValue>;
           bu.uDepthNormalTex!.value = dnTex;
-          bu.uGtaoTex!.value = this.gtaoA!.texture;
+          bu.uGtaoTex!.value = targets.gtaoA!.texture;
           bu.uAxis!.value = this.axisX;
-          this.drawQuad(this.gtaoBlurMat, this.gtaoB!);
-          bu.uGtaoTex!.value = this.gtaoB!.texture;
+          this.drawQuad(this.gtaoBlurMat, targets.gtaoB!);
+          bu.uGtaoTex!.value = targets.gtaoB!.texture;
           bu.uAxis!.value = this.axisY;
-          this.drawQuad(this.gtaoBlurMat, this.gtaoA!);
+          this.drawQuad(this.gtaoBlurMat, targets.gtaoA!);
           passesExecuted += 3;
         }
 
         // 4. Bounded SSR + motion-reprojected temporal AABB clamped history.
-        const readHist = this.historyRead === 0 ? this.historyA! : this.historyB!;
-        const writeHist = this.historyRead === 0 ? this.historyB! : this.historyA!;
+        const readHist = this.historyRead === 0 ? targets.historyA! : targets.historyB!;
+        const writeHist = this.historyRead === 0 ? targets.historyB! : targets.historyA!;
 
         if (useSsr) {
-          const su = this.ssrMat.uniforms as Record<string, UniformValue>;
-          su.uSceneColorTex!.value = this.sceneTarget!.texture;
+          const su = this.ssrMat.uniforms as Record<string, PostUniformValue>;
+          su.uSceneColorTex!.value = targets.scene!.texture;
           su.uDepthNormalTex!.value = dnTex;
           su.uMaterialTex!.value = matTex;
           su.uHistoryTex!.value = readHist.texture;
@@ -1316,7 +881,7 @@ export class AshfoxPostGraph {
         }
 
         // 4b. Render half-resolution volumetric shafts after SSR; sample directly in metering/TAA/composite (zero full-res copy).
-        const litSceneTex: THREE.Texture = this.sceneTarget!.texture;
+        const litSceneTex: THREE.Texture = targets.scene!.texture;
         const sunVis = producers && !producers.isDisposed() ? producers.sunVisibility : undefined;
         const shaftIntensity = Math.max(0, options?.shaftIntensity ?? 1);
         let shaftTex: THREE.Texture = this.fallbackTex;
@@ -1327,13 +892,13 @@ export class AshfoxPostGraph {
           shaftIntensity > 0.0001 &&
           sunVis.uniforms.uAshfoxSunVisReady.value > 0.5 &&
           sunVis.uniforms.uAshfoxSunVisDir.value.w > 0.001 &&
-          this.sceneTarget!.depthTexture &&
+          targets.scene!.depthTexture &&
           !options?.transparent
         ) {
           const halfShaft = sunVis.renderShafts(
             this.renderer,
             camera,
-            this.sceneTarget!.depthTexture,
+            targets.scene!.depthTexture,
             width,
             height,
           );
@@ -1364,56 +929,69 @@ export class AshfoxPostGraph {
         passesExecuted += expRes.passes;
 
         // 6. Temporal HDR resolve (unjittered + Catmull-Rom + YCoCg variance clamp + reactive weights).
-        const readTaa = this.taaHistoryRead === 0 ? this.taaHistoryA! : this.taaHistoryB!;
-        const writeTaa = this.taaHistoryRead === 0 ? this.taaHistoryB! : this.taaHistoryA!;
+        const readTaa = this.taaHistoryRead === 0 ? targets.taaHistoryA! : targets.taaHistoryB!;
+        const writeTaa = this.taaHistoryRead === 0 ? targets.taaHistoryB! : targets.taaHistoryA!;
+        const tu = this.taaMat.uniforms as Record<string, PostUniformValue>;
+        const cu = this.compositeMat.uniforms as Record<string, PostUniformValue>;
         if (useTaa) {
-          const tu = this.taaMat.uniforms as Record<string, UniformValue>;
-          tu.uSceneColorTex!.value = litSceneTex;
+          tu.uSceneColorTex!.value = cu.uSceneColorTex!.value = litSceneTex;
+          tu.uDepthNormalTex!.value = cu.uDepthNormalTex!.value = dnTex;
+          tu.uVelocityTex!.value = cu.uVelocityTex!.value = velTex;
+          tu.uExposureTex!.value = cu.uExposureTex!.value = expRes.tex;
+          tu.uShaftTex!.value = cu.uShaftTex!.value = shaftTex;
+          tu.uShaftSigmaM!.value = cu.uShaftSigmaM!.value = shaftSigmaM;
+          tu.uShaftIntensity!.value = cu.uShaftIntensity!.value = shaftIntensity;
+          tu.uCameraFar!.value = cu.uCameraFar!.value = camera.far;
+          tu.uUseTaa!.value = cu.uUseTaa!.value = 1;
+          tu.uUseShafts!.value = cu.uUseShafts!.value = useShafts ? 1 : 0;
           tu.uTaaHistoryTex!.value = readTaa.texture;
-          tu.uDepthNormalTex!.value = dnTex;
-          tu.uVelocityTex!.value = velTex;
-          tu.uExposureTex!.value = expRes.tex;
-          tu.uShaftTex!.value = shaftTex;
-          tu.uShaftSigmaM!.value = shaftSigmaM;
-          tu.uShaftIntensity!.value = shaftIntensity;
-          tu.uCameraFar!.value = camera.far;
           tu.uHistoryValid!.value = taaReset ? 0 : 1;
           tu.uBaseAlpha!.value = camSpec.taaBaseAlpha;
-          tu.uUseTaa!.value = 1;
-          tu.uUseShafts!.value = useShafts ? 1 : 0;
           this.drawQuad(this.taaMat, writeTaa);
           this.taaHistoryRead = 1 - this.taaHistoryRead;
           this.taaHistoryHasData = true;
           this.frameIndex = (this.frameIndex + 1) % Math.max(1, camSpec.jitterFrames);
           passesExecuted += 1;
+        } else {
+          cu.uSceneColorTex!.value = litSceneTex;
+          cu.uDepthNormalTex!.value = dnTex;
+          cu.uVelocityTex!.value = velTex;
+          cu.uExposureTex!.value = expRes.tex;
+          cu.uShaftTex!.value = shaftTex;
+          cu.uShaftSigmaM!.value = shaftSigmaM;
+          cu.uShaftIntensity!.value = shaftIntensity;
+          cu.uCameraFar!.value = camera.far;
+          cu.uUseTaa!.value = 0;
+          cu.uUseShafts!.value = useShafts ? 1 : 0;
         }
 
         // 7. Selective emissive-only HDR bloom pyramid.
         let bloomResultTex: THREE.Texture = this.fallbackTex;
-        if (useBloom && this.bloomDown.length > 0) {
-          const eu = this.bloomExtractMat.uniforms as Record<string, UniformValue>;
+        const { bloomDown, bloomUp } = targets;
+        if (useBloom && bloomDown.length > 0) {
+          const eu = this.bloomExtractMat.uniforms as Record<string, PostUniformValue>;
           eu.uEmissiveTex!.value = emTex;
           eu.uThreshold!.value = spec.bloomThreshold;
           eu.uKnee!.value = spec.bloomKnee;
-          this.drawQuad(this.bloomExtractMat, this.bloomDown[0]!);
+          this.drawQuad(this.bloomExtractMat, bloomDown[0]!);
           passesExecuted += 1;
 
-          for (let i = 1; i < this.bloomDown.length; i += 1) {
-            const prev = this.bloomDown[i - 1]!;
-            const curr = this.bloomDown[i]!;
-            const du = this.bloomDownMat.uniforms as Record<string, UniformValue>;
+          for (let i = 1; i < bloomDown.length; i += 1) {
+            const prev = bloomDown[i - 1]!;
+            const curr = bloomDown[i]!;
+            const du = this.bloomDownMat.uniforms as Record<string, PostUniformValue>;
             du.uSourceTex!.value = prev.texture;
             this.texelTmp.set(1 / prev.width, 1 / prev.height);
             this.drawQuad(this.bloomDownMat, curr);
             passesExecuted += 1;
           }
 
-          let currentTex = this.bloomDown[this.bloomDown.length - 1]!.texture;
-          for (let i = this.bloomUp.length - 2; i >= 0; i -= 1) {
-            const low = this.bloomDown[i + 1]!;
-            const base = this.bloomDown[i]!;
-            const out = this.bloomUp[i]!;
-            const uu = this.bloomUpMat.uniforms as Record<string, UniformValue>;
+          let currentTex = bloomDown[bloomDown.length - 1]!.texture;
+          for (let i = bloomUp.length - 2; i >= 0; i -= 1) {
+            const low = bloomDown[i + 1]!;
+            const base = bloomDown[i]!;
+            const out = bloomUp[i]!;
+            const uu = this.bloomUpMat.uniforms as Record<string, PostUniformValue>;
             uu.uSourceTex!.value = currentTex;
             uu.uBaseTex!.value = base.texture;
             this.texelTmp.set(1 / low.width, 1 / low.height);
@@ -1425,22 +1003,13 @@ export class AshfoxPostGraph {
         }
 
         // 8. Composite + single exposure apply before AgX + single linear->sRGB encode.
-        const cu = this.compositeMat.uniforms as Record<string, UniformValue>;
-        cu.uSceneColorTex!.value = litSceneTex;
-        cu.uDepthNormalTex!.value = dnTex;
         cu.uMaterialTex!.value = matTex;
         cu.uEmissiveTex!.value = emTex;
-        cu.uGtaoTex!.value = this.gtaoA!.texture;
+        cu.uGtaoTex!.value = targets.gtaoA!.texture;
         cu.uSsrTex!.value = writeHist.texture;
         cu.uBloomTex!.value = bloomResultTex;
         cu.uHistoryTex!.value = readHist.texture;
-        cu.uVelocityTex!.value = velTex;
         cu.uTaaTex!.value = writeTaa.texture;
-        cu.uExposureTex!.value = expRes.tex;
-        cu.uShaftTex!.value = shaftTex;
-        cu.uShaftSigmaM!.value = shaftSigmaM;
-        cu.uShaftIntensity!.value = shaftIntensity;
-        cu.uCameraFar!.value = camera.far;
         cu.uExposureMul!.value = exposureMul;
         cu.uBloomIntensity!.value = spec.bloomIntensity;
         cu.uIndirectShare!.value = options?.indirectShare ?? 0.85;
@@ -1448,9 +1017,7 @@ export class AshfoxPostGraph {
         cu.uUseSsr!.value = useSsr ? 1 : 0;
         cu.uUseBloom!.value = useBloom ? 1 : 0;
         cu.uUseAgx!.value = useAgx ? 1 : 0;
-        cu.uUseTaa!.value = useTaa ? 1 : 0;
         cu.uUseAutoExposure!.value = useAutoExposure ? 1 : 0;
-        cu.uUseShafts!.value = useShafts ? 1 : 0;
         cu.uDebugView!.value = DEBUG_VIEW_INDEX[options?.debugView ?? 'final'];
         this.drawQuad(this.compositeMat, null);
         passesExecuted += 1;
@@ -1513,17 +1080,7 @@ export class AshfoxPostGraph {
     this.quadGeo.dispose();
     this.fallbackTex.dispose();
     this.emptyEmissiveTex.dispose();
-    this.gtaoMat.dispose();
-    this.gtaoBlurMat.dispose();
-    this.ssrMat.dispose();
-    this.bloomExtractMat.dispose();
-    this.bloomDownMat.dispose();
-    this.bloomUpMat.dispose();
-    this.lumaInitMat.dispose();
-    this.lumaDownMat.dispose();
-    this.lumaAdaptMat.dispose();
-    this.taaMat.dispose();
-    this.compositeMat.dispose();
+    for (let i = 0; i < this.passMats.length; i += 1) this.passMats[i]!.dispose();
   }
 }
 
