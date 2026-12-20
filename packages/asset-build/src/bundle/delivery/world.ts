@@ -1,4 +1,4 @@
-import { worldChunkFile, type DirectoryProduct } from '@ashfox/engine-core/exports/world';
+import { visitWorldChunkArtifacts, type DirectoryProduct } from '@ashfox/engine-core/exports/world';
 import { encodeUtf8 } from '@ashfox/internal-contracts';
 import { BuildFailure, type Artifact } from '../contract';
 import type { DeliveryArtifacts, DeliveryTarget, ProductDeliveryStrategy } from './contract';
@@ -21,27 +21,11 @@ const compileWorldArtifacts = (
     files.push({ path: bundle.canopyGlbPath, bytes: bundle.canopyGlbBytes });
   }
   for (const chunk of bundle.chunks) {
-    files.push(
-      { path: chunk.glbPath, bytes: chunk.glbBytes },
-      { path: chunk.heightBinPath, bytes: chunk.heightBinBytes },
-      { path: chunk.navBinPath, bytes: chunk.navBinBytes },
-      { path: chunk.metaPath, bytes: encodeUtf8(chunk.metaJson) },
+    visitWorldChunkArtifacts(
+      chunk,
+      (path, bytes) => files.push({ path, bytes }),
+      (path, json) => files.push({ path, bytes: encodeUtf8(json) }),
     );
-    if (chunk.subBinPath && chunk.subBinBytes) {
-      files.push({ path: chunk.subBinPath, bytes: chunk.subBinBytes });
-    }
-    if (chunk.giBinPath !== undefined || chunk.giBinBytes !== undefined) {
-      if (!chunk.giBinPath || !chunk.giBinBytes) {
-        throw new Error(`Incomplete world GI sidecar for chunk (${chunk.cx}, ${chunk.cz})`);
-      }
-      const giPath = worldChunkFile(chunk.cx, chunk.cz, 'gi');
-      if (chunk.giBinPath !== giPath) {
-        throw new Error(
-          `Invalid world GI path for chunk (${chunk.cx}, ${chunk.cz}): ${chunk.giBinPath}`,
-        );
-      }
-      files.push({ path: giPath, bytes: chunk.giBinBytes });
-    }
   }
   return { files };
 };

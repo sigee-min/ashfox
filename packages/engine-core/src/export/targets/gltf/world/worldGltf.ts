@@ -115,6 +115,29 @@ export interface WorldChunkArtifact {
   readonly terrainSeal: ChunkTerrainSeal;
 }
 
+/** Visits a chunk's binary artifacts (and optional meta JSON) in canonical order, validating GI. */
+export const visitWorldChunkArtifacts = (
+  chunk: WorldChunkArtifact,
+  emit: (path: string, bytes: Uint8Array) => void,
+  emitMeta?: (path: string, json: string) => void,
+): void => {
+  emit(chunk.glbPath, chunk.glbBytes);
+  emit(chunk.heightBinPath, chunk.heightBinBytes);
+  emit(chunk.navBinPath, chunk.navBinBytes);
+  if (emitMeta) emitMeta(chunk.metaPath, chunk.metaJson);
+  if (chunk.subBinPath && chunk.subBinBytes) emit(chunk.subBinPath, chunk.subBinBytes);
+  if (chunk.giBinPath !== undefined || chunk.giBinBytes !== undefined) {
+    if (!chunk.giBinPath || !chunk.giBinBytes)
+      throw new Error(`Incomplete world GI sidecar for chunk (${chunk.cx}, ${chunk.cz})`);
+    const giPath = worldChunkFile(chunk.cx, chunk.cz, 'gi');
+    if (chunk.giBinPath !== giPath)
+      throw new Error(
+        `Invalid world GI path for chunk (${chunk.cx}, ${chunk.cz}): ${chunk.giBinPath}`,
+      );
+    emit(giPath, chunk.giBinBytes);
+  }
+};
+
 export type WorldChunkDraft = Omit<WorldChunkArtifact, 'glbBytes'> & {
   readonly draft: ReturnType<typeof prepareSingleChunkGlb>['draft'];
 };

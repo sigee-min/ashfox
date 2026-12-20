@@ -1,5 +1,5 @@
 import type { WorldGltfBundle } from '@ashfox/engine-core';
-import { worldChunkFile } from '@ashfox/engine-core/exports/worldSdk';
+import { visitWorldChunkArtifacts } from '@ashfox/engine-core/exports/world';
 import { mimeTypeForPath } from '@ashfox/internal-contracts';
 import { startLoopbackServer } from '../shared/loopback';
 
@@ -25,24 +25,7 @@ export const startPreparedWorldAssetServer = async (
   }
   for (const tex of bundle.textures) files.set(tex.path, tex.bytes);
   for (const chunk of bundle.chunks) {
-    files.set(chunk.glbPath, chunk.glbBytes);
-    files.set(chunk.heightBinPath, chunk.heightBinBytes);
-    files.set(chunk.navBinPath, chunk.navBinBytes);
-    if (chunk.subBinPath && chunk.subBinBytes) {
-      files.set(chunk.subBinPath, chunk.subBinBytes);
-    }
-    if (chunk.giBinPath !== undefined || chunk.giBinBytes !== undefined) {
-      if (!chunk.giBinPath || !chunk.giBinBytes) {
-        throw new Error(`Incomplete world GI sidecar for chunk (${chunk.cx}, ${chunk.cz})`);
-      }
-      const giPath = worldChunkFile(chunk.cx, chunk.cz, 'gi');
-      if (chunk.giBinPath !== giPath) {
-        throw new Error(
-          `Invalid world GI path for chunk (${chunk.cx}, ${chunk.cz}): ${chunk.giBinPath}`,
-        );
-      }
-      files.set(giPath, chunk.giBinBytes);
-    }
+    visitWorldChunkArtifacts(chunk, (path, bytes) => files.set(path, bytes));
   }
 
   for (const [id, bytes] of structureGlbs) files.set(structureGlbPath(id), bytes);
