@@ -320,6 +320,54 @@ const producerSubsets: [string, string][] = [];
       'import type { Phase2DepthSurfaceProducer } from "../temporalCamera/frameBindings"; export declare const ThreeWaterSnapshotPool: new () => Phase2DepthSurfaceProducer;',
   };
   const baseHost = ts.createCompilerHost(tcOpts);
+  const full3 = emit3();
+  const leafDecls = [
+    'LEAF_BLOCK_VERT_PARS',
+    'LEAF_BLOCK_VERT_BODY',
+    'LEAF_BLOCK_SSS_FRAG_PARS',
+    'LEAF_BLOCK_SSS_FRAG_BODY',
+  ];
+  for (const name of leafDecls) {
+    assert.equal(
+      (full3.match(new RegExp(`^export const ${name} =`, 'gm')) ?? []).length,
+      1,
+      `${name} must be declared once`,
+    );
+    const declAt = full3.indexOf(`export const ${name} =`);
+    const useAt = full3.indexOf(name, declAt + name.length + 14);
+    assert.ok(declAt >= 0 && useAt > declAt, `${name} must be declared before use`);
+  }
+  const sdkPath = path.resolve(pDir, '__emitted_ashfox_three.ts');
+  const sdkOpts = {
+    ...tcOpts,
+    noUnusedLocals: false,
+    noUnusedParameters: false,
+    esModuleInterop: true,
+    typeRoots: [path.resolve(__dirname, '../../../../node_modules/@types')],
+  };
+  const sdkHost: ts.CompilerHost = {
+    ...baseHost,
+    fileExists: (f) => path.resolve(f) === sdkPath || baseHost.fileExists(f),
+    getSourceFile: (f, lang) =>
+      path.resolve(f) === sdkPath
+        ? ts.createSourceFile(f, full3, lang)
+        : baseHost.getSourceFile(f, lang),
+    resolveModuleNames: (names, file) =>
+      names.map(
+        (n) =>
+          ts.resolveModuleName(
+            n,
+            path.resolve(file) === sdkPath ? path.join(pDir, '../adapters/v185/index.ts') : file,
+            sdkOpts,
+            baseHost,
+          ).resolvedModule,
+      ),
+  };
+  const sdkLeafErrs = ts
+    .getPreEmitDiagnostics(ts.createProgram([sdkPath], sdkOpts, sdkHost))
+    .map((d) => `TS${d.code}: ${ts.flattenDiagnosticMessageText(d.messageText, ' ')}`)
+    .filter((m) => /LEAF_BLOCK_/.test(m));
+  assert.deepEqual(sdkLeafErrs, [], 'emitted ashfox-three.ts has unresolved leaf constants');
   for (const [label, extra] of [
     ['empty', {}],
     ['voxelGi', fxGi],
@@ -576,6 +624,7 @@ registerTest(
         stream: [number, boolean, boolean, boolean, boolean, number];
         sample: [boolean, boolean, boolean, number];
       };
+      leafOk: boolean;
     }>(
       `import * as THREE from 'three';
       import { LookPostOutput } from './packages/render-core/src/lookPost';
@@ -749,10 +798,27 @@ registerTest(
           const outsideNeutral = pOut[0] < pA1[0] && pOut[1] < pNeg[1];
           gCtrl.dispose(); rGeo.dispose(); rm.dispose();
 
+          // Emitted SDK leaf-block vertex, fragment, and depth shader hook compile check.
+          err = '';
+          const lScene = new THREE.Scene();
+          const lDir = new THREE.DirectionalLight(0xffffff, 1); lDir.castShadow = true; lScene.add(lDir);
+          const lMat = new THREE.MeshStandardMaterial({ alphaTest: 0.5, name: 'world_leaf_block' });
+          lMat.userData.ashfoxFlora = { windSway: true, swayAmplitude: 0.1 };
+          const lGeo = new THREE.BoxGeometry(); lGeo.setAttribute('uv1', lGeo.getAttribute('uv').clone());
+          const lMesh = new THREE.Mesh(lGeo, lMat); lMesh.castShadow = true; lScene.add(lMesh);
+          load(p.noneJs).bindChunkFloraMeshes(lMesh, { value: 0 }, new Map(), undefined, { windSpeed: 1, sunColor: { value: new THREE.Color(1, 0.6, 0.25) }, alphaToCoverage: true });
+          const lCam = new THREE.PerspectiveCamera(50, 1, 0.1, 20); lCam.position.z = 3;
+          origRender(lScene, lCam);
+          const lSh = { vertexShader: 'void main(){#include <begin_vertex>}', fragmentShader: 'void main(){#include <lights_fragment_end>}', uniforms: {} };
+          (lMesh.material as THREE.Material).onBeforeCompile(lSh as unknown as THREE.WebGLProgramParametersWithUniforms, renderer);
+          const leafOk = err === '' && gl.getError() === 0 && Boolean(lMesh.customDepthMaterial) && lSh.vertexShader.includes('ashfoxLeafBlockDisp') && lSh.fragmentShader.includes('ashfoxLeafWarmTint');
+          lMesh.customDepthMaterial?.dispose(); lGeo.dispose(); (lMesh.material as THREE.Material).dispose(); lMat.dispose();
+
           return {
             maxUnits, emptySamplers: e.giSamplers, activeSamplers: a.giSamplers, totalSamplers: a.totalSamplers, linked: a.linked, err: a.err,
             once: { order: ord1, r1, r2, implicit, override, standalone, csm, empty, disposed },
             lifecycle: { s101, tiers, stream: [upReplay, beforeAttach === undefined, evVert, staleIgnored, twoRoots, rootKept], sample: [sameAcrossCam, distinctBricks, outsideNeutral, cleanDelta] },
+            leafOk,
           };
         } finally { renderer.dispose(); renderer.forceContextLoss(); }
       }`,
@@ -782,6 +848,7 @@ registerTest(
       stream: [3, true, true, true, true, true],
       sample: [true, true, true, 0],
     });
+    assert.equal(giRes.leafOk, true, 'emitted leaf-block shader hooks must compile and inject');
     assert.equal(compiled.glErr, 0);
     assert.equal(compiled.threwBadDepth, true);
     assert.ok(Math.abs(wRows![0]![0]!) > 0.1, 'water motion uses independent waveTime');
