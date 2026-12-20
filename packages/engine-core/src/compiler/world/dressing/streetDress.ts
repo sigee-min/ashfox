@@ -1,4 +1,5 @@
-import { sampleLanePoints, dirDeg } from '../village/modernLane';
+import { sampleEdgeCadence } from '../edgeCadence';
+import { dirDeg } from '../village/modernLane';
 import type { Request } from './kits';
 
 import { streetZone } from '../../../../../library/sdk/language/world';
@@ -168,7 +169,13 @@ export const lightStreets = (ctx: DressingCtx): void => {
   for (const edge of ctx.village.streetGraph.edges) {
     const pitch = 10 + hash2d(...edge.points[0]!, 587, 'decimeter') * 2;
     const points = edge.points.map(([x, z]) => [x, 0, z] as const);
-    sampleLanePoints({ points }, pitch, 0.5).forEach(({ at, dir }, i) => {
+    sampleEdgeCadence(points, {
+      stepM: pitch,
+      phaseM: pitch * 0.5,
+      minFraction: 0.5,
+      canonicalize: false,
+      ownerId: edge.id,
+    }).forEach(({ at, dir }, i) => {
       if (isLampCovered(ctx.clearance, at)) return;
       place('lantern_span_' + ++seq, beside(at, dir, edge.width / 2, i % 2 ? -1 : 1));
     });

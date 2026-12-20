@@ -9,6 +9,7 @@ import { urbanJunctions, JUNCTION_PAD as pad, type UrbanJunctions } from '../vil
 import type { DressingCtx, PropPose } from '../village/propSite';
 import { anchorPoses, yardPoint, type BuildingYard, type YardAnchor } from '../village/yardAnchors';
 import { worldLod0ColumnGrid } from '../columnGrid';
+import { sampleEdgeCadence } from '../edgeCadence';
 import * as road from '../village/modernLane';
 type LaneSample = road.LaneSample;
 type Margin = Parameters<UrbanJunctions['near']>[2];
@@ -72,7 +73,13 @@ const curb = (ctx: DressingCtx, width: number, item: Request | undefined, along 
 };
 
 function* samples(city: City, lane: WorldCompiledLane, pitch: number, pad: Margin) {
-  for (const [i, s] of road.sampleLanePoints(lane, pitch).entries())
+  for (const [i, s] of sampleEdgeCadence(lane.points, {
+    stepM: pitch,
+    phaseM: pitch * 0.5,
+    minFraction: 0.6,
+    canonicalize: false,
+    ownerId: lane.id,
+  }).entries())
     if (!city.junctions.near(...s.at, pad)) yield { i, s };
 }
 const lampCells = (junctions: UrbanJunctions, pad: Margin, depth: number, step: number) => {

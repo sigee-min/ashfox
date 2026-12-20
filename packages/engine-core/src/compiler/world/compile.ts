@@ -300,6 +300,7 @@ const compileLayoutFeatures = (
     feat.pois,
     pass.env.fixtures,
     feat.resolver,
+    pass.roadMask,
   );
   return { feat, civil, catalogs, bio, landUse, scatters };
 };
@@ -357,7 +358,19 @@ export const compileWorld = (source: WorldSourceUnit, inputs: WorldCompileInputs
   assertConsumedWorldOptions(
     source,
     inputs.file,
-    new Set(['S1:contour_bias', 'S1:grade_mode', 'S1:clearance_mask']),
+    new Set([
+      'S1:contour_bias',
+      'S1:grade_mode',
+      'S1:clearance_mask',
+      'S3:corridor_band',
+      'S3:coast_band',
+      'S3:slope_range',
+      'S3:elevation_range',
+      'S3:along_edge',
+      'S3:inset',
+      'S3:poisson_spacing',
+      'S3:exclude_mask',
+    ]),
   );
   const flora = compileWorldFloraFields(
     inputs.floraSprites,

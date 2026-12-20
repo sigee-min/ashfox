@@ -12,6 +12,12 @@ import {
 } from './landUse';
 import { resolveNaturalPropAsset } from './naturalCatalog';
 import { isTreeAsset } from './treeCatalog';
+import {
+  checkScatterFieldConstraints,
+  createWorldSpatialFieldView,
+  validateScatterFieldConstraints,
+  type WorldSpatialFieldView,
+} from './spatialFields';
 import { createStreetScatterExclusion } from './village/streetTreeSite';
 import { worldGridIndex } from './walkability';
 
@@ -31,7 +37,10 @@ type ScatterHeightfield = Pick<
   | 'riverMask'
   | 'waterLevel'
   | 'cavePortalMask'
->;
+> & {
+  /** Optional upstream S1 clearance mask WeakMap key (`product.heightfield.roadMask`). */
+  readonly roadMask?: Float32Array;
+};
 
 export type ScatterEnvironment = Pick<
   WorldProduct,
@@ -47,20 +56,24 @@ export type ScatterEnvironment = Pick<
 type ScatterExclusion =
   | WorldScatterAvoid
   | 'cave clearance'
+  | 'corridor clearance'
   | 'building clearance'
   | 'land use'
   | 'forest crown intersects settlement'
   | 'street crown intersects settlement'
-  | 'street crown clearance';
+  | 'street crown clearance'
+  | string;
 
 const mandatoryExclusion = (
   landUse: LandUseView,
   env: ScatterEnvironment,
   geometry: ReturnType<typeof createScatterGeometry>,
+  fieldView: WorldSpatialFieldView,
   wx: number,
   wz: number,
   hIdx: number,
   crownRadius: number,
+  queryY?: number,
 ): ScatterExclusion | null => {
   if (
     (env.heightfield.cavePortalMask[hIdx]! & 3) !== 0 ||
@@ -68,6 +81,8 @@ const mandatoryExclusion = (
   ) {
     return 'cave clearance';
   }
+  const y = queryY ?? fieldView.elevationAt(wx, wz);
+  if (fieldView.clearanceAt(wx, wz, y).hardProtected) return 'corridor clearance';
   if (geometry.hitsBuilding(wx, wz, crownRadius)) return 'building clearance';
   if (isVillageOrBuildingLandUse(landUse.sample(wx, wz))) return 'land use';
   return null;
@@ -100,13 +115,24 @@ const authoredExclusion = (
 export interface ScatterPolicy {
   readonly maxScale: number;
   readonly blockStamped: boolean;
-  readonly exclusionAt: (wx: number, wz: number, asset: string) => ScatterExclusion | null;
+  readonly fieldView: WorldSpatialFieldView;
+  readonly exclusionAt: (
+    wx: number,
+    wz: number,
+    asset: string,
+    queryY?: number,
+  ) => ScatterExclusion | null;
 }
 
-/** Placement and audit share the first failed clearance check and fixed obstacle index. */
+/** Placement and audit share the first failed clearance check, spatial field view, and obstacle index. */
 export const createScatterPolicies = (env: ScatterEnvironment) => {
   const landUse = fullLandUse(env.landUse);
   const geometry = createScatterGeometry(env.settlements, env.roads, env.caves);
+  const fieldView = createWorldSpatialFieldView({
+    heightfield: env.heightfield,
+    roads: env.roads,
+    landUseAt: landUse.sample,
+  });
   const streetExclusion = createLazyValue(() =>
     createStreetScatterExclusion(
       env.settlements,
@@ -118,6 +144,7 @@ export const createScatterPolicies = (env: ScatterEnvironment) => {
     ),
   );
   return (rule: WorldScatterSpec): ScatterPolicy => {
+    validateScatterFieldConstraints(rule);
     const blockStamped = isBlockStampedScatterAsset(env.growth, rule.asset);
     const maxScale = blockStamped ? 1 : Math.max(1, rule.scaleRange[1]);
     // Reserve at least unit scale for clearance. Proximity never changes the authored draw.
@@ -125,10 +152,23 @@ export const createScatterPolicies = (env: ScatterEnvironment) => {
     return {
       maxScale,
       blockStamped,
-      exclusionAt: (wx, wz, asset) => {
+      fieldView,
+      exclusionAt: (wx, wz, asset, queryY) => {
         const hIdx = worldGridIndex(env.heightfield, wx, wz);
-        const mandatory = mandatoryExclusion(landUse, env, geometry, wx, wz, hIdx, crownRadius);
+        const mandatory = mandatoryExclusion(
+          landUse,
+          env,
+          geometry,
+          fieldView,
+          wx,
+          wz,
+          hIdx,
+          crownRadius,
+          queryY,
+        );
         if (mandatory) return mandatory;
+        const fieldReason = checkScatterFieldConstraints(fieldView, rule, wx, wz, queryY);
+        if (fieldReason) return fieldReason;
         const authored = authoredExclusion(env, geometry, rule.avoid, wx, wz, hIdx);
         if (authored) return authored;
         if (forestCrownIntersectsSettlement(env.growth, asset, wx, wz, env.settlements))
