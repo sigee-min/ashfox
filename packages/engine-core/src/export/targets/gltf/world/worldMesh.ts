@@ -49,7 +49,7 @@ import {
   type SkyExposureSeamRing,
 } from './worldSkyExposure';
 import { stampHorizonTreeSilhouettes, stampWorldTrees } from './worldTreeStamp';
-import type { RegionLeaves } from './worldLeafVolume';
+import type { ChunkLeafVolume, RegionLeaves } from './worldLeafVolume';
 import { stampUrbanCurbProfile, stampVolumeTerrainDetails } from './worldVolDetail';
 import { downsampleChunkVolume, propagateVolumeSkyLight } from './worldVolPyramid';
 import {
@@ -264,6 +264,29 @@ const finishTerrainMesh = (
   return { seal, skirts };
 };
 
+/** Reads only the 8 adjacent chunks' leaf volumes for coarse boundary strips (non-recursive). */
+const neighbourLeaves = (
+  product: WorldProduct,
+  pipeline: RegionPipeline,
+  vol: ChunkVoxelVolume,
+  leaves: RegionLeaves,
+): readonly (ChunkLeafVolume | null)[] | undefined => {
+  if (leaves.factor <= 1 || leaves.lv.count === 0) return undefined;
+  const half = product.heightfield.size * 0.5;
+  const span = pipeline.spanM;
+  const inside = (o: number): boolean => o + span > -half && o < half;
+  const out: (ChunkLeafVolume | null)[] = new Array(9).fill(null);
+  for (let dz = -1; dz <= 1; dz += 1) {
+    for (let dx = -1; dx <= 1; dx += 1) {
+      if (dx === 0 && dz === 0) continue;
+      const [ox, oz] = [vol.originX + dx * span, vol.originZ + dz * span];
+      if (!inside(ox) || !inside(oz)) continue;
+      out[(dz + 1) * 3 + dx + 1] = preparedRegion(product, pipeline, ox, oz).leaves?.lv ?? null;
+    }
+  }
+  return out;
+};
+
 const emitLodVolumeMesh = (
   product: WorldProduct,
   originX: number,
@@ -308,7 +331,14 @@ const emitLodVolumeMesh = (
   return {
     scratch,
     ...boundary,
-    leaves: emitWorldLeafBlocks(product, vol, leaves.lv, leaves.factor, light),
+    leaves: emitWorldLeafBlocks(
+      product,
+      vol,
+      leaves.lv,
+      leaves.factor,
+      light,
+      neighbourLeaves(product, pipeline, vol, leaves),
+    ),
   };
 };
 

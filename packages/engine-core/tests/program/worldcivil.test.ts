@@ -116,6 +116,41 @@ assert.throws(
   /cell .*detached building pad/,
 );
 
+const assertCoherentWind = (
+  meshes: readonly { readonly positions: readonly number[]; readonly uv1: readonly number[] }[],
+  label: string,
+) => {
+  const seen = new Map<string, number>();
+  const disp = (x: number, y: number, z: number, w: number, t: number) => {
+    const gust =
+      Math.sin(t + x * 0.29 + z * 0.21 + y * 0.14) *
+      (0.68 + 0.32 * Math.sin(t * 0.43 - x * 0.17 + z * 0.26 + y * 0.09));
+    const fl = 0.22 * Math.sin(t * 1.85 + x * 0.71 + y * 0.53 - z * 0.61);
+    return [(0.82 * gust - 0.57 * fl) * w, 0.12 * fl * w, (0.57 * gust + 0.82 * fl) * w];
+  };
+  let [minW, maxW, dups] = [1, 0, 0];
+  for (const m of meshes)
+    for (let i = 0; i < m.positions.length / 3; i += 1) {
+      const [x, y, z, w] = [
+        m.positions[i * 3]!,
+        m.positions[i * 3 + 1]!,
+        m.positions[i * 3 + 2]!,
+        m.uv1[i * 2 + 1]!,
+      ];
+      minW = Math.min(minW, w);
+      maxW = Math.max(maxW, w);
+      const k = `${x},${y},${z}`;
+      const prev = seen.get(k);
+      if (prev === undefined) seen.set(k, w);
+      else {
+        dups += 1;
+        assert.equal(w, prev, `${label} uv1 mismatch at ${k}`);
+        for (const t of [1.0, 2.75]) assert.deepEqual(disp(x, y, z, w, t), disp(x, y, z, prev, t));
+      }
+    }
+  assert.ok(dups > 0 && minW > 0 && maxW > minW, `${label}: dups=${dups} w=[${minW},${maxW}]`);
+};
+
 // 5. Canopy foliage emits pure 1 m whole-cell faces (zero fringes) with one-sided internal
 // contacts, zero coplanar duplicates, and shade contrast between interior and outer tips.
 {
@@ -124,6 +159,7 @@ assert.throws(
   const vol = buildChunkVoxelVolume(town, scratch, -half, -half, 16, 1, 1);
   vol.skyLight.fill(255);
   const lv = createEmptyLeafVolume(vol);
+  lv.baseY.fill(vol.minY);
   for (let z = 4; z < 8; z += 1)
     for (let x = 4; x < 8; x += 1)
       for (let y = 2; y < 6; y += 1) {
@@ -152,7 +188,7 @@ assert.throws(
     maxShade - minShade > 0.25,
     `expected canopy shade contrast > 0.25, got ${maxShade - minShade}`,
   );
-  // Cross-chunk halo-safe normals stay identical on both sides of the border seam.
+  // Cross-chunk halo-safe normals and wind-sway weights stay identical across differing ground heights.
   const makeHalf = (ox: number) => {
     const sc = ensureChunkColumnScratch(null, 18 * 18);
     fillChunkColumnScratch(town, ox, -half, 1, 16, sc);
@@ -164,12 +200,14 @@ assert.throws(
         for (let y = 3; y < 7; y += 1) {
           const lx = wx - ox;
           if (lx < -1 || lx > 16) continue;
-          l.cells[leafVoxelIndex(l, lx + 1, y, z + 1)] = 1;
+          const idx = leafVoxelIndex(l, lx + 1, y, z + 1);
+          l.cells[idx] = 1;
+          l.baseY[idx] = v.minY + (wx < -half + 15 ? 0 : wx < -half + 16 ? 1 : 2);
           l.count += 1;
         }
-    return emitWorldLeafBlocks(town, v, l, 1, undefined)!;
+    return { vol: v, mesh: emitWorldLeafBlocks(town, v, l, 1, undefined)! };
   };
-  const [mL, mR] = [makeHalf(-half), makeHalf(-half + 16)];
+  const [{ vol: vL, mesh: mL }, { mesh: mR }] = [makeHalf(-half), makeHalf(-half + 16)];
   const topNormals = (m: typeof mL, wx: number) => {
     const out: string[] = [];
     for (let i = 0; i < m.positions.length; i += 3) {
@@ -189,6 +227,35 @@ assert.throws(
   assert.ok(topNormals(mL, -half + 16).length > 0);
   assert.deepEqual(topNormals(mL, -half + 16), topNormals(mR, -half + 16));
   assert.ok(seamOwned(mL, -half + 16, 1) > 0 && seamOwned(mR, -half + 16, -1) === 0);
+  assertCoherentWind([mL, mR], 'lod0-slope-seam');
+  assertCoherentWind([leaves], 'isolated-crown');
+  const seamTop = vL.minY + 7;
+  for (let i = 0; i < mL.positions.length / 3; i += 1)
+    if (mL.positions[i * 3] === -half + 16 && mL.positions[i * 3 + 1] === seamTop)
+      assert.equal(
+        mL.uv1[i * 2 + 1],
+        Math.min(1, Math.max(0.25, seamTop - (vL.minY + 2)) / 10) * 0.55,
+      );
+  for (const f of [2, 4]) {
+    const cv = {
+      ...vL,
+      n: 16 / f,
+      stride: 16 / f + 2,
+      stepM: f,
+      stepY: f,
+      height: Math.ceil(vL.height / f),
+    };
+    const cl = createEmptyLeafVolume(vL);
+    for (let z = 0; z < 8; z += 1)
+      for (let x = 4; x < 12; x += 1)
+        for (let y = 2; y < 10; y += 1) {
+          const idx = leafVoxelIndex(cl, x + 1, y, z + 1);
+          cl.cells[idx] = 1;
+          cl.baseY[idx] = vL.minY + (x < 8 ? 0 : 2);
+          cl.count += 1;
+        }
+    assertCoherentWind([emitWorldLeafBlocks(town, cv, cl, f, undefined)!], `lod${f}-within-chunk`);
+  }
 }
 
 // 6. Connected branch crown growth preserves single bark component & grounded flora pins bases.
@@ -288,6 +355,61 @@ assert.throws(
   const harbor = compileShowcaseWorld('fantasy_harbor');
   const summitTrees = harbor.scatters.filter((s) => s.position[1] >= 20).length;
   assert.ok(summitTrees >= 4, `fantasy_harbor summit trees collapsed to ${summitTrees}`);
+  // Independent LOD0/1/2 chunks across X/Z seams and a 4-chunk corner in opposite build orders.
+  const oak = harbor.scatters.find((s) => s.asset.includes('oak')) ?? harbor.scatters[0]!;
+  const cornerWorld = (extra: readonly (readonly [number, number, number])[]) => ({
+    ...harbor,
+    scatters: [
+      ...harbor.scatters,
+      ...extra.map(([x, y, z]) => ({
+        ...oak,
+        position: [x, y, z] as const,
+        rotationY: 0,
+        scale: 1,
+      })),
+    ],
+  });
+  const c4Seeds: readonly (readonly [number, number, number])[] = [
+    [-65, 22, -65],
+    [-63, 24, -65],
+    [-65, 23, -63],
+    [-63, 25, -63],
+  ];
+  const quad: readonly (readonly [number, number])[] = [
+    [-128, -128],
+    [-64, -128],
+    [-128, -64],
+    [-64, -64],
+  ];
+  for (const step of [1, 2, 4]) {
+    const ds = step === 1 ? undefined : { mode: 'ceilMax' as const, layerM: step, baseStepM: 1 };
+    for (const [rev, order] of [
+      ['fwd', quad],
+      ['rev', [...quad].reverse()],
+    ] as const) {
+      const wp = cornerWorld(c4Seeds);
+      const meshes = order.map(
+        ([ox, oz]) =>
+          buildVoxelRegionMesh(wp, ox, oz, 64, step, { downsample: ds, lightBake: false }).leaves!,
+      );
+      assertCoherentWind(meshes, `harbor-lod${step}-${rev}`);
+      const owners = new Map<string, number>();
+      for (const m of meshes)
+        for (const k of new Set(
+          Array.from(
+            { length: m.positions.length / 3 },
+            (_, i) => `${m.positions[i * 3]},${m.positions[i * 3 + 1]},${m.positions[i * 3 + 2]}`,
+          ),
+        ))
+          owners.set(k, (owners.get(k) ?? 0) + 1);
+      const [xB, zB, c4] = [
+        [...owners].filter(([k, c]) => c >= 2 && k.startsWith('-64,')).length,
+        [...owners].filter(([k, c]) => c >= 2 && k.endsWith(',-64')).length,
+        [...owners.values()].filter((c) => c === 4).length,
+      ];
+      assert.ok(xB > 0 && zB > 0 && c4 > 0, `harbor-lod${step}-${rev}: x=${xB} z=${zB} c4=${c4}`);
+    }
+  }
 }
 
 console.log('worldcivil tests ok');

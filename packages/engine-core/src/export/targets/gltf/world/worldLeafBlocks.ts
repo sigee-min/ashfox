@@ -243,6 +243,7 @@ const buildTileRectResolver = (catalog: SurfaceCatalog) => {
 
 interface LeafCtx {
   readonly vol: ChunkVoxelVolume;
+  readonly lv: ChunkLeafVolume;
   readonly cache: CoarseLeafCache;
   readonly canopy: CanopyVolumeField;
   readonly padOrigin: readonly [number, number, number];
@@ -303,16 +304,39 @@ const sampleSky = (vol: ChunkVoxelVolume, cx: number, ly: number, cz: number): n
   return Math.max(0.28, vol.skyLight[(sz * vol.stride + sx) * vol.height + sy]! / 255);
 };
 
+/** Resolves one canonical groundY per shared leaf corner from its 8 incident occupied cells. */
+const resolveCornerBaseY = (
+  lv: ChunkLeafVolume,
+  cache: CoarseLeafCache,
+  vx: number,
+  vy: number,
+  vz: number,
+): number => {
+  const { packed, stride, height, threshold, baseY: coarseBaseY } = cache;
+  let maxBaseY = -Infinity;
+  for (let i = 0; i < 8; i += 1) {
+    const px = vx + (i & 1);
+    const ly = vy - 1 + ((i >> 1) & 1);
+    const pz = vz + (i >> 2);
+    if (px < 0 || px >= stride || pz < 0 || pz >= stride || ly < 0 || ly >= height) continue;
+    const idx = packed ? (pz * stride + px) * height + ly : leafVoxelIndex(lv, px, ly, pz);
+    const occupied = packed ? packed[idx]! >>> 16 >= threshold : lv.cells[idx]! > 0;
+    if (!occupied) continue;
+    const by = packed ? coarseBaseY![idx]! : lv.baseY[idx]!;
+    if (by > maxBaseY) maxBaseY = by;
+  }
+  return maxBaseY;
+};
+
 const pushLeafFace = (
   st: LeafCtx,
   cx: number,
   ly: number,
   cz: number,
-  baseY: number,
   rect: TileRect,
   face: FaceDef,
 ): void => {
-  const { vol, canopy, out, aos, isSolid, isLeaf, solidOrLeaf } = st;
+  const { vol, lv, canopy, out, aos, isSolid, isLeaf, solidOrLeaf } = st;
   const [nx, ny, nz] = [cx + face.normal[0], ly + face.normal[1], cz + face.normal[2]];
   if (ny >= 0 && isSolid(nx, ny, nz)) return;
   const leafNeighbor = ny >= 0 && isLeaf(nx, ny, nz);
@@ -356,6 +380,7 @@ const pushLeafFace = (
     aos[ci] = ao;
     const shade = ao * sky * interiorAo;
     out.colors.push(shade, shade, shade, 1);
+    const baseY = resolveCornerBaseY(lv, st.cache, cx + c[0], ly + c[1], cz + c[2]);
     out.uv1.push(0, clamp01(Math.max(0.25, wy - baseY) / 10) * 0.55);
   }
   out.uvs.push(rect[0], rect[3], rect[2], rect[3], rect[2], rect[1], rect[0], rect[1]);
@@ -376,7 +401,7 @@ const emitLeafColumn = (
   iy0: number,
   iy1: number,
 ): void => {
-  const { packed, stride, height, threshold, baseY: baseYs } = st.cache;
+  const { packed, stride, height, threshold } = st.cache;
   const col = packed
     ? ((cz + 1) * stride + cx + 1) * height
     : leafVoxelIndex(lv, cx + 1, 0, cz + 1);
@@ -387,8 +412,7 @@ const emitLeafColumn = (
     if (code <= 0) continue;
     const rect = rectOf(code);
     if (!rect) continue;
-    const baseY = baseYs ? baseYs[idx]! : lv.baseY[idx]!;
-    for (let fi = 0; fi < 6; fi += 1) pushLeafFace(st, cx, ly, cz, baseY, rect, VOXEL_FACES[fi]!);
+    for (let fi = 0; fi < 6; fi += 1) pushLeafFace(st, cx, ly, cz, rect, VOXEL_FACES[fi]!);
   }
 };
 
@@ -404,9 +428,10 @@ export const emitWorldLeafBlocks = (
   lv: ChunkLeafVolume | null | undefined,
   factor = 1,
   light?: LightBakeField,
+  neighborLeaves?: readonly (ChunkLeafVolume | null)[],
 ): LeafBlockMeshBuffer | null => {
   if (!lv || lv.count === 0) return null;
-  const cache = buildCoarseLeafCache(lv, factor, vol.n, vol.height);
+  const cache = buildCoarseLeafCache(lv, factor, vol.n, vol.height, neighborLeaves);
   if (!cache) return null;
   const { bounds: b, stride, height, threshold, packed } = cache;
   const [minX, maxX, minY, maxY, minZ, maxZ] = [b[0]!, b[1]!, b[2]!, b[3]!, b[4]!, b[5]!];
@@ -434,6 +459,7 @@ export const emitWorldLeafBlocks = (
   const isLeaf = makeIsLeaf(lv, cache);
   const st: LeafCtx = {
     vol,
+    lv,
     cache,
     canopy,
     padOrigin: [padX0, padY0, padZ0],
