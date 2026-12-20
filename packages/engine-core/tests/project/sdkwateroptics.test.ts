@@ -158,6 +158,7 @@ vec4 ashfoxTestWaveSurface() {
       poseStillIn: (boolean | number)[];
       poseParentOut: (boolean | number)[];
       poseStillOut: (boolean | number)[];
+      aer: Record<string, unknown>;
     }>(`
       import * as THREE from 'three';
       import { createAshfoxRuntime, createAshfoxWaterMaterial, mountAshfoxWorldWater } from './packages/library/sdk/three/adapters/v185';
@@ -257,6 +258,32 @@ vec4 ashfoxTestWaveSurface() {
         mounted.update(0.016); mounted.prepareCamera(sScene, sCam); runHooks(sScene, sCam); soloValid.push(m2.material.uniforms.uReflTemporalValid.value);
         mounted.update(0.016); mounted.prepareCamera(sScene, sCam); mounted.update(0.016); mounted.prepareCamera(sScene, sCam); soloValid.push(m2.material.uniforms.uReflTemporalValid.value);
         sRig.position.x = 30; mounted.prepareCamera(sScene, sCam); soloValid.push(m2.material.uniforms.uReflTemporalValid.value);
+        // Aerial release: ashfall -> null -> old mutation -> new producer, miss+glint parity & streamed body.
+        const mkAer = (b: number[], d: number) => ({ uAerialHorizonBase: { value: new THREE.Vector3(...b) }, uAerialHorizonRayleigh: { value: new THREE.Vector3(6.6, 5.4, 3.7) }, uAerialHorizonMie: { value: new THREE.Vector3(2, 1, 1) }, uAerialUpperRayleigh: { value: new THREE.Vector3(4.2, 4.7, 4.2) }, uAerialSunDir: { value: new THREE.Vector3(0.3, 0.35, -0.8).normalize() }, uAerialFogDensity: { value: d }, uAerialHeightFalloff: { value: 0.04 }, uAerialRefY: { value: 2 }, uAerialMistAltitude: { value: 5 }, uAerialMistDensity: { value: 0.02 }, uCameraSubterraneanFactor: { value: 0.3 }, uAshfoxUnderwater: { value: 0.2 }, uAshfoxUnderwaterDensity: { value: 0.1 }, uAshfoxUnderwaterTint: { value: new THREE.Vector3(0.8, 0.1, 0.1) } });
+        const snapAer = (u: any) => Object.fromEntries(Object.keys(prodA).map((k) => [k, u[k].value.isVector3 ? u[k].value.toArray() : u[k].value]));
+        const rCam = new THREE.PerspectiveCamera(50, 1, 0.1, 100); rCam.position.set(0, 0.85, 3.5); rCam.lookAt(0, 0, -1.5);
+        const mkWater = () => { const r = new THREE.Group(), s = new THREE.Scene(), m = new THREE.Mesh(geo.clone(), new THREE.MeshStandardMaterial({ name: 'world_water' })); r.add(m); s.add(r); return { r, s, m, ctl: mountAshfoxWorldWater(r) }; };
+        const baseEnv = { sunDir: new THREE.Vector3(0, 0.168, -0.986).normalize(), sunColor: new THREE.Color(3.2, 2.8, 2.2), skyColor: new THREE.Color(0.047, 0.177, 0.543), horizonColor: new THREE.Color(0.624, 0.776, 0.93), cloudCoverage: 0, rainIntensity: 0, wetness: 0.4, daylight: 1, envMap: null };
+        const prodA = mkAer([0.299, 0.288, 0.287], 0.0035), prodB = mkAer([0.6, 0.15, 0.1], 0.01);
+        const ctrlW = mkWater(), relW = mkWater();
+        ctrlW.ctl.update(0.032, baseEnv); const ctrlPx = readCenter(ctrlW.s, rCam), ctrlAer = snapAer(ctrlW.m.material.uniforms);
+        relW.ctl.update(0, { ...baseEnv, envMap: envTex, aerial: prodA }); relW.ctl.prepareCamera(relW.s, rCam);
+        relW.ctl.update(0.016); relW.ctl.prepareCamera(relW.s, rCam); relW.ctl.update(0.016); relW.ctl.prepareCamera(relW.s, rCam);
+        const liveA = (prodA.uAerialHorizonBase.value.set(0.32, 0.3, 0.29), prodA.uAerialFogDensity.value = 0.0042, relW.m.material.uniforms.uAerialHorizonBase.value.toArray());
+        relW.ctl.update(0, { aerial: prodA }); const liveAScalar = relW.m.material.uniforms.uAerialFogDensity.value;
+        const prodABefore = prodA.uAerialHorizonBase.value.toArray();
+        relW.ctl.update(0, { aerial: null });
+        const envValidAfterNull = relW.m.material.uniforms.uEnvMapValidity.value, hasEnvAfterNull = relW.m.material.uniforms.uHasEnvMap.value, tempValidAfterNull = relW.m.material.uniforms.uReflTemporalValid.value;
+        relW.ctl.update(0, { envMap: null });
+        const nullPx = readCenter(relW.s, rCam), nullAer = snapAer(relW.m.material.uniforms), wetKept = relW.m.material.uniforms.uWetness.value, skyKept = relW.m.material.uniforms.uSkyColor.value.toArray();
+        const prodAAfter = prodA.uAerialHorizonBase.value.toArray();
+        const relM2 = new THREE.Mesh(geo.clone(), new THREE.MeshStandardMaterial({ name: 'world_water' })); relM2.position.x = 20; relM2.userData.ashfoxWaterConfig = { bodyIndex: 1 }; relW.r.add(relM2); relW.ctl.prepareCamera(relW.s, rCam);
+        const streamAer = snapAer(relM2.material.uniforms), indepVec = relM2.material.uniforms.uAerialHorizonBase.value !== relW.m.material.uniforms.uAerialHorizonBase.value;
+        prodA.uAerialHorizonBase.value.set(5, 5, 5); prodA.uAerialFogDensity.value = 0.5;
+        const afterOldMut = snapAer(relW.m.material.uniforms), afterOldMut2 = snapAer(relM2.material.uniforms), afterOldMutPx = readCenter(relW.s, rCam);
+        relW.ctl.update(0, { aerial: prodB }); prodB.uAerialHorizonBase.value.set(0.7, 0.2, 0.1);
+        const aer = { ctrlPx, nullPx, afterOldMutPx, ctrlAer, nullAer, streamAer, afterOldMut, afterOldMut2, prodABefore, prodAAfter, liveA, liveAScalar, wetKept, skyKept, indepVec, envValidAfterNull, hasEnvAfterNull, tempValidAfterNull, liveB1: relW.m.material.uniforms.uAerialHorizonBase.value.x, liveB2: relM2.material.uniforms.uAerialHorizonBase.value.x };
+        ctrlW.ctl.dispose(); relW.ctl.dispose(); ctrlW.m.geometry.dispose(); relW.m.geometry.dispose(); relM2.geometry.dispose();
         mounted.dispose(); world.dispose(); runtime.dispose(); m2.geometry.dispose(); wMesh.geometry.dispose(); depthTex.dispose(); envTex.dispose(); ssrTex.dispose();
         const asub = new Uint8Array(24), av = new DataView(asub.buffer);
         asub.set([65, 83, 85, 66]); av.setUint16(4, 1, true); av.setUint16(6, 1, true); av.setUint32(8, 1, true);
@@ -294,7 +321,7 @@ vec4 ashfoxTestWaveSurface() {
         pWorld.updateStill(pCam, 1); const poseStillOut = snap();
         pWorld.dispose(); pRt.dispose(); pWater.geometry.dispose();
         rt.dispose(); mat.dispose(); geo.dispose(); renderer.dispose();
-        return { day, night, clearMiss, ash, ashReplay, glint, ssrFallback, ssrCut, ssrCut2, ssrSettled, ssrDepth, worldValid, soloValid, envValid: [vClear1, vOvercast, vClear2], poseWeather, poseParentIn, poseDirectIn, poseStillIn, poseParentOut, poseStillOut };
+        return { day, night, clearMiss, ash, ashReplay, glint, ssrFallback, ssrCut, ssrCut2, ssrSettled, ssrDepth, worldValid, soloValid, envValid: [vClear1, vOvercast, vClear2], poseWeather, poseParentIn, poseDirectIn, poseStillIn, poseParentOut, poseStillOut, aer };
       }
     `);
     const luma = (p: number[]) => 0.2126 * p[0]! + 0.7152 * p[1]! + 0.0722 * p[2]!;
@@ -324,6 +351,36 @@ vec4 ashfoxTestWaveSurface() {
     assert.deepEqual(pixels.poseStillIn, inPose, 'rotated parent still update in cave chunk');
     assert.deepEqual(pixels.poseParentOut, outPose, 'parent-only move live across chunk boundary');
     assert.deepEqual(pixels.poseStillOut, outPose, 'parent-only move still across chunk boundary');
+    const a = pixels.aer as Record<string, unknown>;
+    assert.deepEqual(a.liveA, [0.32, 0.3, 0.29], 'live vector update while attached');
+    assert.equal(a.liveAScalar, 0.0042, 'scalar update synced while attached');
+    assert.deepEqual(a.prodAAfter, a.prodABefore, 'old producer vector not mutated');
+    assert.equal(a.tempValidAfterNull, 0, 'temporal validity reset on aerial transition');
+    assert.ok(
+      (a.envValidAfterNull as number) < 0.2 && a.hasEnvAfterNull === 1,
+      'stale envMap invalidated while kept',
+    );
+    assert.equal(a.wetKept, 0.4, 'omitted wetness preserved');
+    assert.deepEqual(
+      (a.skyKept as number[]).map((v) => +v.toFixed(3)),
+      [0.047, 0.177, 0.543],
+      'omitted sky color preserved',
+    );
+    assert.deepEqual(a.nullAer, a.ctrlAer, 'null restores fresh aerial uniforms');
+    assert.deepEqual(a.streamAer, a.ctrlAer, 'newly streamed body matches fresh aerial uniforms');
+    assert.equal(a.indepVec, true, 'bodies own independent aerial vectors');
+    assert.deepEqual(a.afterOldMut, a.ctrlAer, 'old producer mutation isolated from body 0');
+    assert.deepEqual(a.afterOldMut2, a.ctrlAer, 'old producer mutation isolated from body 1');
+    assert.deepEqual(a.nullPx, a.ctrlPx, 'miss and HDR glint match fresh disabled control');
+    assert.deepEqual(
+      a.afterOldMutPx,
+      a.ctrlPx,
+      'rendered water unaffected by old producer mutation',
+    );
+    assert.ok(
+      Math.abs((a.liveB1 as number) - 0.7) < 1e-6 && Math.abs((a.liveB2 as number) - 0.7) < 1e-6,
+      'new producer live updates restored',
+    );
     console.log('sdkwateroptics: real WebGL2 water optics, motion & render verified');
   })(),
 );

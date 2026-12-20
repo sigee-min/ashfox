@@ -24,6 +24,87 @@ type WaterEnvUpdate = Partial<AshfoxWorldWaterEnv> & {
   readonly envMap?: THREE.Texture | null;
 };
 
+type MutableWaterEnv = {
+  -readonly [K in keyof WaterEnvUpdate]: WaterEnvUpdate[K];
+};
+
+type AerialUniformKey = keyof NonNullable<AshfoxWorldWaterEnv['aerial']>;
+
+const AERIAL_KEY_MAP: Readonly<Record<AerialUniformKey, 1>> = {
+  uAerialHorizonBase: 1,
+  uAerialHorizonRayleigh: 1,
+  uAerialHorizonMie: 1,
+  uAerialUpperRayleigh: 1,
+  uAerialSunDir: 1,
+  uAerialFogDensity: 1,
+  uAerialHeightFalloff: 1,
+  uAerialRefY: 1,
+  uAerialMistAltitude: 1,
+  uAerialMistDensity: 1,
+  uCameraSubterraneanFactor: 1,
+  uAshfoxUnderwater: 1,
+  uAshfoxUnderwaterDensity: 1,
+  uAshfoxUnderwaterTint: 1,
+};
+const AERIAL_UNIFORM_KEYS = Object.keys(AERIAL_KEY_MAP) as readonly AerialUniformKey[];
+
+interface AerialResetState {
+  readonly vectors: Partial<Record<AerialUniformKey, THREE.Vector3>>;
+  readonly defaults: Partial<Record<AerialUniformKey, readonly [number, number, number] | number>>;
+}
+
+const createAerialResetState = (u: Record<string, THREE.IUniform>): AerialResetState => {
+  const vectors: AerialResetState['vectors'] = {};
+  const defaults: AerialResetState['defaults'] = {};
+  for (const key of AERIAL_UNIFORM_KEYS) {
+    const value = u[key]?.value;
+    if ((value as THREE.Vector3 | undefined)?.isVector3) {
+      const v = value as THREE.Vector3;
+      vectors[key] = v.clone();
+      defaults[key] = [v.x, v.y, v.z];
+    } else if (typeof value === 'number') {
+      defaults[key] = value;
+    }
+  }
+  return { vectors, defaults };
+};
+
+const restoreAerialDefaults = (
+  u: Record<string, THREE.IUniform>,
+  state: AerialResetState,
+): void => {
+  for (const key of AERIAL_UNIFORM_KEYS) {
+    const uniform = u[key];
+    if (!uniform) continue;
+    const def = state.defaults[key];
+    const owned = state.vectors[key];
+    if (owned && Array.isArray(def)) {
+      // Re-point to the body's owned default vector without mutating any producer vector.
+      uniform.value = owned.set(def[0], def[1], def[2]);
+    } else if (def !== undefined) {
+      uniform.value = def;
+    }
+  }
+};
+
+const mergeWaterEnv = (target: MutableWaterEnv, next: WaterEnvUpdate): void => {
+  if (next.sunDir) (target.sunDir ??= new THREE.Vector3()).copy(next.sunDir);
+  if (next.sunColor) (target.sunColor ??= new THREE.Color()).copy(next.sunColor);
+  if (next.skyColor) (target.skyColor ??= new THREE.Color()).copy(next.skyColor);
+  if (next.horizonColor) (target.horizonColor ??= new THREE.Color()).copy(next.horizonColor);
+  if (next.skyIrradiance) (target.skyIrradiance ??= new THREE.Color()).copy(next.skyIrradiance);
+  if (next.aerial !== undefined) target.aerial = next.aerial;
+  if (typeof next.daylight === 'number') target.daylight = next.daylight;
+  if (typeof next.cloudCoverage === 'number') target.cloudCoverage = next.cloudCoverage;
+  if (typeof next.cloudDensity === 'number') target.cloudDensity = next.cloudDensity;
+  if (typeof next.cloudContrast === 'number') target.cloudContrast = next.cloudContrast;
+  if (typeof next.rainIntensity === 'number') target.rainIntensity = next.rainIntensity;
+  if (typeof next.wetness === 'number') target.wetness = next.wetness;
+  if (typeof next.rippleTime === 'number') target.rippleTime = next.rippleTime;
+  if (typeof next.rippleRate === 'number') target.rippleRate = next.rippleRate;
+  if ('envMap' in next) target.envMap = next.envMap;
+};
+
 export function isWorldWaterMesh(obj: THREE.Object3D): obj is THREE.Mesh {
   const mesh = obj as THREE.Mesh;
   if (!mesh.isMesh) return false;
@@ -250,6 +331,7 @@ function syncWaterEnvUniforms(
   mat: THREE.ShaderMaterial,
   env: WaterEnvUpdate | undefined,
   sig: EnvMapSig,
+  aerialReset: AerialResetState,
 ): void {
   if (!env) return;
   const u = mat.uniforms;
@@ -258,10 +340,11 @@ function syncWaterEnvUniforms(
   if (env.skyColor) (u.uSkyColor!.value as THREE.Color).copy(env.skyColor);
   if (env.horizonColor) (u.uHorizonColor!.value as THREE.Color).copy(env.horizonColor);
   if (env.aerial) {
-    for (const [name, uniform] of Object.entries(env.aerial)) u[name]!.value = uniform.value;
+    for (const [name, uniform] of Object.entries(env.aerial)) {
+      if (u[name]) u[name].value = uniform.value;
+    }
   } else if (env.aerial === null) {
-    u.uAerialFogDensity!.value = 0;
-    u.uAerialMistDensity!.value = 0;
+    restoreAerialDefaults(u, aerialReset);
   }
   if (env.skyIrradiance) (u.uSkyIrradiance!.value as THREE.Color).copy(env.skyIrradiance);
   if (typeof env.daylight === 'number') u.uDaylight!.value = env.daylight;
@@ -281,8 +364,50 @@ const setSurfaceTemporalValid = (surface: THREE.ShaderMaterial, valid: number): 
   if (surface.uniforms.uReflTemporalValid) surface.uniforms.uReflTemporalValid.value = valid;
 };
 
+interface WaterBodyEntry {
+  readonly surface: THREE.ShaderMaterial;
+  readonly variants: Map<string, THREE.ShaderMaterial>;
+  readonly envSig: EnvMapSig;
+  readonly aerial: AerialResetState;
+}
+
+const syncBodyWetness = (
+  entry: WaterBodyEntry,
+  rainIntensity: number,
+  surfaceWetness: number,
+  rippleTime: number,
+): void => {
+  const u = entry.surface.uniforms;
+  if (u.uRainIntensity!.value !== rainIntensity) u.uRainIntensity!.value = rainIntensity;
+  if (u.uWetness!.value !== surfaceWetness) u.uWetness!.value = surfaceWetness;
+  if (u.uAshfoxRippleTime!.value !== rippleTime) u.uAshfoxRippleTime!.value = rippleTime;
+  syncEnvMapValidity(u, entry.envSig);
+};
+
+const groupMeshesByBody = (
+  meshes: Set<THREE.Mesh>,
+  fallbackCfg: AshfoxExportedWaterConfig | undefined,
+) => {
+  const groups = new Map<
+    number,
+    { readonly meshes: Set<THREE.Mesh>; cfg?: AshfoxExportedWaterConfig }
+  >();
+  for (const mesh of meshes) {
+    const cfg = readMeshWaterConfig(mesh) ?? fallbackCfg;
+    const bodyIndex = cfg?.bodyIndex ?? 0;
+    let group = groups.get(bodyIndex);
+    if (!group) {
+      group = { meshes: new Set(), cfg };
+      groups.set(bodyIndex, group);
+    }
+    group.meshes.add(mesh);
+    group.cfg ??= cfg;
+  }
+  return groups;
+};
+
 const syncBodyTemporal = (
-  bodyMats: Map<number, { readonly surface: THREE.ShaderMaterial }>,
+  bodyMats: Map<number, WaterBodyEntry>,
   state: CameraTemporalState,
   camera: THREE.Camera | undefined,
   forceCut: boolean,
@@ -302,14 +427,7 @@ function createWaterRegistryInternal(opts: {
 }) {
   const meshes = new Set<THREE.Mesh>();
   const activeMats = new Set<THREE.ShaderMaterial>();
-  const bodyMats = new Map<
-    number,
-    {
-      readonly surface: THREE.ShaderMaterial;
-      readonly variants: Map<string, THREE.ShaderMaterial>;
-      readonly envSig: EnvMapSig;
-    }
-  >();
+  const bodyMats = new Map<number, WaterBodyEntry>();
   const camTemporal = createCameraTemporal();
   const underwater = createAshfoxUnderwaterController(undefined, opts.gridBounds);
   const time = new WorldFrameClock();
@@ -319,7 +437,8 @@ function createWaterRegistryInternal(opts: {
   let exportedCfg: AshfoxExportedWaterConfig | undefined;
   let underwaterClarity =
     opts.waterBodies?.[0]?.underwaterClarity ?? WORLD_WATER_DEFAULT_SETTINGS.underwaterClarity;
-  let lastEnv: WaterEnvUpdate | undefined;
+  const lastEnv: MutableWaterEnv = {};
+  let hasEnv = false;
 
   const adoptExportedConfig = (cfg: AshfoxExportedWaterConfig): void => {
     exportedCfg = cfg;
@@ -338,21 +457,7 @@ function createWaterRegistryInternal(opts: {
       const shader = customMat as THREE.ShaderMaterial;
       if (shader.isShaderMaterial && shader.uniforms?.uIsUnderwater) activeMats.add(shader);
     } else if (hasMeshes) {
-      const groups = new Map<
-        number,
-        { readonly meshes: Set<THREE.Mesh>; cfg?: AshfoxExportedWaterConfig }
-      >();
-      for (const mesh of meshes) {
-        const cfg = readMeshWaterConfig(mesh) ?? exportedCfg;
-        const bodyIndex = cfg?.bodyIndex ?? 0;
-        let group = groups.get(bodyIndex);
-        if (!group) {
-          group = { meshes: new Set(), cfg };
-          groups.set(bodyIndex, group);
-        }
-        group.meshes.add(mesh);
-        group.cfg ??= cfg;
-      }
+      const groups = groupMeshesByBody(meshes, exportedCfg);
       const sharedRipple = extractWaterRippleMap(meshes);
       for (const [bodyIndex, group] of groups) {
         const cfg = group.cfg ?? { bodyIndex };
@@ -367,10 +472,15 @@ function createWaterRegistryInternal(opts: {
             quality,
             worldFlowSpeed: opts.worldFlowSpeed,
           });
-          entry = { surface, variants: new Map(), envSig: createEnvMapSig() };
+          entry = {
+            surface,
+            variants: new Map(),
+            envSig: createEnvMapSig(),
+            aerial: createAerialResetState(surface.uniforms),
+          };
           bodyMats.set(bodyIndex, entry);
           setSurfaceTemporalValid(surface, camTemporal.valid);
-          syncWaterEnvUniforms(surface, lastEnv, entry.envSig);
+          syncWaterEnvUniforms(surface, hasEnv ? lastEnv : undefined, entry.envSig, entry.aerial);
         }
         const { surface, variants } = entry;
         applyWaterUniformConfig(surface.uniforms, cfg, resolved, opts.worldFlowSpeed);
@@ -431,18 +541,27 @@ function createWaterRegistryInternal(opts: {
       if (customTime && meshes.size > 0) customTime.value = t;
     },
     syncWetness(rainIntensity: number, surfaceWetness: number, rippleTime: number) {
-      for (const { surface, envSig } of bodyMats.values()) {
-        const u = surface.uniforms;
-        if (u.uRainIntensity!.value !== rainIntensity) u.uRainIntensity!.value = rainIntensity;
-        if (u.uWetness!.value !== surfaceWetness) u.uWetness!.value = surfaceWetness;
-        if (u.uAshfoxRippleTime!.value !== rippleTime) u.uAshfoxRippleTime!.value = rippleTime;
-        syncEnvMapValidity(u, envSig);
+      lastEnv.rainIntensity = rainIntensity;
+      lastEnv.wetness = surfaceWetness;
+      lastEnv.rippleTime = rippleTime;
+      hasEnv = true;
+      for (const entry of bodyMats.values()) {
+        syncBodyWetness(entry, rainIntensity, surfaceWetness, rippleTime);
       }
     },
     syncEnv(env?: WaterEnvUpdate) {
-      if (env) lastEnv = env;
-      for (const { surface, envSig } of bodyMats.values()) {
-        syncWaterEnvUniforms(surface, env, envSig);
+      if (!env) return;
+      const aerialChanged =
+        env.aerial !== undefined && (lastEnv.aerial ?? null) !== (env.aerial ?? null);
+      mergeWaterEnv(lastEnv, env);
+      hasEnv = true;
+      if (aerialChanged) {
+        camTemporal.valid = 0;
+        camTemporal.frameOpen = false;
+      }
+      for (const { surface, envSig, aerial } of bodyMats.values()) {
+        if (aerialChanged) setSurfaceTemporalValid(surface, 0);
+        syncWaterEnvUniforms(surface, env, envSig, aerial);
       }
     },
     setSubterraneanFactor(subFactor: number) {
