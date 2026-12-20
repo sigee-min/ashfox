@@ -15,8 +15,8 @@ const PRODUCER_DESCRIPTORS = Object.freeze([
     threeEntry: 'index.ts',
     threeImports: Object.freeze(['SunVisibilityPass', 'registerWorldSunVisibilityPass']),
     threeExportOnly: Object.freeze(['getWorldSunVisibilityPass']),
-    godotClass: 'AshfoxSunVisibility',
-    unityClass: 'SunVisibilityMath',
+    godotClass: null,
+    unityClass: null,
   }),
   Object.freeze({
     id: 'depthSurface',
@@ -200,6 +200,7 @@ const validateProducer = (
     target === 'godot'
       ? [hasGodotClass, descriptor.godotClass]
       : [hasUnityClass, descriptor.unityClass];
+  if (className === null) return;
   if (!core.some((file) => checkClass(file.content, className))) {
     throw new Error(
       `Missing required Phase 2 producer class "${className}" in ${target}/core/${id}/`,
@@ -218,6 +219,12 @@ export const discoverLookPhase2Inventory = <T extends SdkTarget>(
   const ids: LookPhase2ProducerModule[] = [];
   const producers: DiscoveredProducer[] = [];
   for (const descriptor of PRODUCER_DESCRIPTORS) {
+    if (
+      (target === 'godot' && descriptor.godotClass === null) ||
+      (target === 'unity' && descriptor.unityClass === null)
+    ) {
+      continue;
+    }
     const { id } = descriptor;
     const specs = collectUnderPrefix(map, keys, id, `spec/${id}/`, ['.ts'], true);
     const core = collectUnderPrefix(
@@ -379,7 +386,7 @@ export const renderThreeProducerRegistry = (
 /** Renders Godot 4 producer registration constants from the canonical inventory. */
 export const renderGodotProducerRegistry = (inventory: LookPhase2Inventory<'godot'>): string => {
   const voxelGi = inventory.producers.find((p) => p.descriptor.id === 'voxelGi')?.descriptor;
-  const createLines = voxelGi
+  const createLines = voxelGi?.godotClass
     ? [`\tif tier != "mobile":`, `\t\tout["${voxelGi.id}"] = ${voxelGi.godotClass}.new(tier)`]
     : [];
   return [

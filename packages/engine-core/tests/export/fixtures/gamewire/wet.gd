@@ -716,6 +716,9 @@ func _run() -> void:
 		crowd.dispose()
 		await process_frame
 		check(world._bound_crowds.is_empty() and mat_ref.get_ref()==null,"disposed crowd releases BAT material")
+	check(AshfoxRuntime.ASHFOX_P2_PRODUCERS == ["voxelGi", "depthSurface"], "native Godot P2 producers exclude sunVisibility")
+	for removed in ["ashfox_sunVisibility_sun_visibility.gd", "ashfox_sunVisibility_sun_shafts.gdshader", "ashfox_sunVisibility_sun_shafts_upsample.gdshader", "ashfox_voxelGi_voxel_gi_propagate.gdshader"]:
+		check(not FileAccess.file_exists("res://" + removed), "deleted mirror absent from bundle: " + removed)
 	preload("res://conformance.gd").run(runtime, data, check)
 	runtime.dispose()
 	runtime.queue_free()
