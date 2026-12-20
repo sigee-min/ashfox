@@ -197,7 +197,11 @@ export const compileStructuredMaterial = (
     layers.every((l) => l.kernel === 'fbm' || l.kernel === 'blotch')
   ) {
     const scale = clamp01(primary.scale / 20) * 8 + 4;
-    return { sample: (u, v) => sampleMineralSurface(u, v, scale, ctx), residualIndices: [] };
+    return compileResult(
+      layers,
+      (u, v) => sampleMineralSurface(u, v, scale, ctx),
+      new Set([primaryIdx]),
+    );
   }
   return undefined;
 };
