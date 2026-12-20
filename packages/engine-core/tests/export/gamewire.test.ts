@@ -548,7 +548,14 @@ const testManifestParity = async (): Promise<void> => {
     (f) => f.fileName === 'ashfox_runtime.gd',
   )!.content;
   const unity = generateRuntimeSdk('unity').find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
-  assert.ok(godot.includes(gd));
+  assert.ok(
+    godot.includes(gd) &&
+      godot.includes('class AshfoxWorldChunkImport:') &&
+      godot.includes('decode_meshopt_triangles_v1') &&
+      godot.includes('_read_index_accessor') &&
+      godot.includes('comp_type == 5120') &&
+      godot.includes('comp_type == 5122'),
+  );
   assert.ok(unity.includes(cs));
   const cases = [...manifestCases(), ...(await compiledManifests())];
   for (const entry of cases) await checkManifestCase(entry);

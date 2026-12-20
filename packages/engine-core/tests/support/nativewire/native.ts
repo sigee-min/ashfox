@@ -2,6 +2,10 @@ import { readWorldManifest } from '../../../../../packages/library/sdk/spec/worl
 import { GAME_WIRE_LIMITS } from '../../../../../packages/library/sdk/spec/gameManifest';
 import { worldModelBindings } from '../../../../../packages/library/sdk/spec/lifeModels';
 import { encodeGlbContainer } from '../../../src/export/targets/gltf/mesh/glb';
+import { buildWorldChunkArtifact } from '../../../src/export/targets/gltf/world/worldGltf';
+import { parseWorldSource } from '../../../src/project/world';
+import { applyNodeTransform, parseGlb, readAccessor } from '../glb';
+import { compileTestWorld } from '../world';
 import { testCamera } from '../worldatmo';
 import { ambienceFixture } from '../worldcases';
 import assert from 'node:assert/strict';
@@ -445,11 +449,8 @@ function writeSharedFixtures(dir: string, fixture: ReturnType<typeof wetFixture>
     },
     new Uint8Array(),
   );
-  // Wire-only scope: raw GLB byte fixtures live under a fixture-only .gdignore directory
-  // (matching npcs/.gdignore) so both Godot FileAccess and .NET File.ReadAllBytes read the
-  // unchanged compiled bytes while keeping Godot editor import enabled for scripts/shaders.
-  // Canonical Godot GLB scene/mesh import (KHR_mesh_quantization + EXT_meshopt_compression)
-  // is tracked separately in #2609.
+  // Raw GLB byte fixtures live under a fixture-only .gdignore directory (matching npcs/.gdignore)
+  // so editor import stays enabled for scripts/shaders while chunk_import.gd imports raw bytes.
   const rawGlb = {
     chunkPath: 'raw/chunk.glb',
     chunkBytes: fixture.glb.byteLength,
@@ -495,10 +496,64 @@ const extractRawGlbDigest = (output: string, label: string): string => {
   return line.slice(RAW_GLB_PREFIX.length);
 };
 
+const stat = (a: Float64Array, n: number, v: number) => {
+  const [min, max, avg] = [[...a.subarray(0, n)], [...a.subarray(0, n)], [0, 0, 0]];
+  for (let i = 0; i < a.length; i += n)
+    for (let k = 0; k < n; k++)
+      ((min[k] = Math.min(min[k]!, a[i + k]!)),
+        (max[k] = Math.max(max[k]!, a[i + k]!)),
+        (avg[k]! += a[i + k]!));
+  return {
+    min,
+    max,
+    avg,
+    samples: [0, v >> 1, v - 1].map((i) => [i, ...a.subarray(i * n, i * n + n)]),
+  };
+};
+const chunkRefs = (bytes: Uint8Array) => {
+  const { doc, bin } = parseGlb(bytes);
+  const up = new Map(doc.nodes.flatMap((n, i) => (n.children ?? []).map((c) => [c, i] as const)));
+  return doc.nodes.flatMap((node, ni) => {
+    if (node.mesh === undefined) return [];
+    const chain: number[] = [];
+    let s = 1;
+    for (let c: number | undefined = ni; c !== undefined; c = up.get(c)) {
+      chain.push(c);
+      s *= Math.max(...(doc.nodes[c]!.scale ?? [1]).map(Math.abs));
+    }
+    return doc.meshes[node.mesh]!.primitives.map((p, prim) => {
+      const attr = (k: string, n: number, v: number) =>
+        p.attributes[k] === undefined ? null : stat(readAccessor(doc, bin, p.attributes[k]), n, v);
+      const raw = readAccessor(doc, bin, p.attributes.POSITION!);
+      const pos = chain.reduce((q, c) => applyNodeTransform(q, doc.nodes[c]!), raw);
+      const idx = readAccessor(doc, bin, p.indices!);
+      const [verts, mid] = [pos.length / 3, ((idx.length / 3) >> 1) * 3];
+      const { min, max } = stat(pos, 3, verts);
+      const tris = [0, mid, idx.length - 3].map((t) => [t, ...idx.subarray(t, t + 3)]);
+      const idx_hash = idx.reduce((h, v) => (Math.imul(h, 31) + v) & 0x7fffffff, 0);
+      return {
+        node: node.name ?? '',
+        prim,
+        mat: doc.materials?.[p.material ?? -1]?.name ?? '',
+        verts,
+        count: idx.length,
+        idx_hash,
+        tris,
+        min,
+        max,
+        tol: s / 32767 + 1e-3,
+        norm: attr('NORMAL', 3, verts),
+        uv0: attr('TEXCOORD_0', 2, verts),
+        uv1: attr('TEXCOORD_1', 2, verts),
+      };
+    });
+  });
+};
+
 /**
  * Executed native wire-conformance path in the existing gamewire CI unit.
- * Proves wire parsing, sidecar/wet UV binding, and byte-identical GLB inputs across
- * Godot and .NET. Does not prove Godot scene/mesh import of quantized Meshopt GLBs (#2609).
+ * Proves wire parsing, sidecar/wet UV binding, byte-identical GLB inputs across Godot and .NET,
+ * and canonical quantized Meshopt chunk import through `AshfoxWorldChunkImport` (#2609).
  */
 export const checkNativeWetBinding = async ({
   command: godot,
@@ -528,13 +583,47 @@ func _initialize() -> void:
 `,
       };
       for (const file of generateRuntimeSdk('godot')) entries[file.fileName] = file.content;
-      for (const script of ['wet.gd', 'lighting.gd', 'conformance.gd'])
+      for (const script of ['wet.gd', 'lighting.gd', 'conformance.gd', 'chunk_import.gd'])
         entries[script] = fs.readFileSync(path.join(fixtureDir, script));
+      const floraSrc = `ashfox 1\nworld flora_probe {\n  import "../structures/trees/english_oak.ashfox" as english_oak;\n  terrain { size = 64u; chunk_size = 64u; sea_level = -4; seed = 7; hydrology { rivers = 0; lakes = false; } }\n  region ground { landform = continent; at = (0, 0); radius = 64; elevation = 4; climate = temperate; blend = 0; }\n  scatter oaks { asset = english_oak; biome = [temperate_forest, temperate_grass]; density = 0.25; min_spacing = 6; avoid = [settlements, water, cliffs]; }\n}`;
+      const foliage = buildWorldChunkArtifact(
+        compileTestWorld(parseWorldSource(floraSrc, 'flora_probe.ashfox')),
+        0,
+        0,
+      ).glbBytes;
+      entries['raw/foliage_chunk.glb'] = foliage;
+      entries['chunk_import.json'] = JSON.stringify({
+        manifest: fixture.manifest,
+        chunk: chunkRefs(fixture.glb),
+        foliage: chunkRefs(foliage),
+      });
       writeDirFiles(dir, entries);
+      const stockDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-stock-glb-'));
+      try {
+        writeDirFiles(stockDir, {
+          'project.godot': 'config_version=5\n',
+          'chunk.glb': fixture.glb,
+        });
+        const s = spawnSync(
+          godot,
+          ['--headless', '--editor', '--path', stockDir, '--import', '--quit'],
+          { encoding: 'utf8', timeout: 120000 },
+        );
+        assert.match(s.stdout + s.stderr, /KHR_mesh_quantization|EXT_meshopt_compression/);
+        assert.ok(s.status !== 0 || /ERROR:/i.test(s.stdout + s.stderr), s.stdout + s.stderr);
+      } finally {
+        fs.rmSync(stockDir, { recursive: true, force: true });
+      }
       nativeFixtureCommand(
         godot,
         ['--headless', '--editor', '--path', dir, '--import', '--quit'],
         dir,
+      );
+      nativeFixtureCommand(
+        godot,
+        ['--headless', '--path', dir, '--script', 'chunk_import.gd', '--quit-after', '200'],
+        dir,
+        'ASHFOX_CHUNK_IMPORT_OK',
       );
       godotDigest = extractRawGlbDigest(
         nativeFixtureCommand(

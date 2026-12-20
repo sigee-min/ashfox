@@ -186,7 +186,9 @@ const composeWorldRuntime = (major: SdkMajor<'godot'>): string =>
         ),
         'batch',
         'world batch in world_batch.gd',
-      ),
+      ) +
+        '\n\n' +
+        readSdkCoreFile('godot', 'world_chunk_import.gd').trimEnd(),
     );
 
 const composeGodotRuntime = (major: SdkMajor<'godot'>, adapterSrc: string): string => {
