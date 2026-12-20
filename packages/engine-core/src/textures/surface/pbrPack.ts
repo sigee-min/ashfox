@@ -336,6 +336,7 @@ export const resolvePbrMapPack = (
   const heightM = new Float32Array(count);
   const ao = new Float32Array(count);
   const roughness = new Float32Array(count);
+  const metallicMap = new Uint8Array(count);
   const normals = new Float32Array(count * 3);
   let metalSum = 0;
 
@@ -347,7 +348,9 @@ export const resolvePbrMapPack = (
     heightM[i] = h * effectiveRelief;
     ao[i] = ormRgba[o]! / 255;
     roughness[i] = ormRgba[o + 1]! / 255;
-    metalSum += ormRgba[o + 2]! / 255;
+    const mb = ormRgba[o + 2]!;
+    metallicMap[i] = mb;
+    metalSum += mb / 255;
     const nx = (normRgba[o]! / 255) * 2 - 1;
     const ny = (normRgba[o + 1]! / 255) * 2 - 1;
     const nz = (normRgba[o + 2]! / 255) * 2 - 1;
@@ -365,6 +368,7 @@ export const resolvePbrMapPack = (
     ao,
     basinPotential,
     roughness,
+    metallicMap,
     normals,
     metallic: clamp01(metalSum / Math.max(1, count)),
     regions: new Array<string>(count).fill('pbr_maps'),
