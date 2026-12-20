@@ -159,15 +159,13 @@ export class GiResidencyStore {
   private clearChunk(
     key: string,
     gi: Phase2VoxelGiProducer | undefined,
-  ): { gen: number; changed: boolean; evicted: number; wasRecovering: boolean } {
+  ): { gen: number; changed: boolean } {
     const gen = (this.chunkGen.get(key) ?? 0) + 1;
     this.chunkGen.set(key, gen);
-    const wasRecovering = this.inFlight.get(key)?.recovering === true;
     this.inFlight.delete(key);
     this.errors.delete(key);
     this.blockedChunks.delete(key);
     let changed = false;
-    let evicted = 0;
     for (let i = this.pendingBricks.length - 1; i >= 0; i -= 1) {
       if (this.pendingBricks[i]!.key === key) {
         this.pendingBricks.splice(i, 1);
@@ -179,12 +177,12 @@ export class GiResidencyStore {
       this.chunkBricks.delete(key);
       for (const [bx, by, bz] of coords) {
         this.brickSlots.delete(giBrickKey(bx, by, bz));
-        if (gi?.evictBrick?.(bx, by, bz)) evicted += 1;
+        gi?.evictBrick?.(bx, by, bz);
         changed = true;
       }
     }
     this.wake();
-    return { gen, changed, evicted, wasRecovering };
+    return { gen, changed };
   }
 
   private applyDecodedLayout(
@@ -263,8 +261,8 @@ export class GiResidencyStore {
     getActiveGi: () => Phase2VoxelGiProducer | undefined,
     onBrickDirty: () => void,
   ): boolean {
-    const { changed, evicted, wasRecovering } = this.clearChunk(key, gi);
-    if (gi && (evicted > 0 || wasRecovering)) this.recoverBlocked(gi, getActiveGi, onBrickDirty);
+    const { changed } = this.clearChunk(key, gi);
+    if (gi) this.recoverBlocked(gi, getActiveGi, onBrickDirty);
     return changed;
   }
 
