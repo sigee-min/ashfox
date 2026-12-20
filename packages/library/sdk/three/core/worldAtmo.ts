@@ -185,8 +185,13 @@ function createWorldSkyLut(skyU: SkyLutUniformSource) {
   };
 }
 
-function setCanopyVisible(meshes: ReadonlySet<THREE.Mesh>, visible: boolean): void {
-  for (const mesh of meshes) mesh.visible = visible;
+function setCanopyVisible(
+  canopyByRoot: ReadonlyMap<THREE.Object3D, readonly THREE.Mesh[]>,
+  visible: boolean,
+): void {
+  for (const meshes of canopyByRoot.values()) {
+    for (const mesh of meshes) mesh.visible = visible;
+  }
 }
 
 function isDedicatedCanopyMesh(mesh: THREE.Mesh): boolean {
@@ -197,6 +202,21 @@ function isDedicatedCanopyMesh(mesh: THREE.Mesh): boolean {
   }
   const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
   return mats.some((m) => m && m.name === 'world_canopy');
+}
+
+function bindCanopyMesh(mesh: THREE.Mesh, visible: boolean): boolean {
+  if (!isDedicatedCanopyMesh(mesh)) return false;
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  mesh.visible = visible;
+  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  for (const mat of mats) {
+    if (!mat) continue;
+    mat.transparent = true;
+    mat.depthWrite = false;
+    mat.side = THREE.DoubleSide;
+  }
+  return true;
 }
 
 const scaleColor = (c: THREE.Color, v: THREE.Vector3): THREE.Color =>
@@ -515,7 +535,7 @@ export function createAshfoxWorldAtmosphere(
   const neutralFill = new THREE.Color(0xffffff);
   const nightSkyFill = new THREE.Color(tuning.nightSkyFillHex);
   const nightBounceFill = new THREE.Color(tuning.nightBounceFillHex);
-  const canopyMeshes = new Set<THREE.Mesh>();
+  const canopyByRoot = new Map<THREE.Object3D, THREE.Mesh[]>();
   let csm: ThreeCsm | null = null;
   const csmProjection = new THREE.Matrix4();
   let sunLight: THREE.DirectionalLight | null = null;
@@ -646,23 +666,16 @@ export function createAshfoxWorldAtmosphere(
     syncWorldFloraSunDir(root, sunDir, meshes);
     const bound = new Set<THREE.Material>();
     const usePcss = Boolean(csm && qualitySpec.shadowFilter === 'pcss');
+    let rootCanopy: THREE.Mesh[] | undefined;
     for (const mesh of meshes) {
-      if (isDedicatedCanopyMesh(mesh)) {
-        mesh.castShadow = false;
-        mesh.receiveShadow = false;
-        canopyMeshes.add(mesh);
-        mesh.visible = !group.visible;
-        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        for (const mat of mats) {
-          if (!mat) continue;
-          mat.transparent = true;
-          mat.depthWrite = false;
-          mat.side = THREE.DoubleSide;
-        }
+      if (bindCanopyMesh(mesh, !group.visible)) {
+        (rootCanopy ??= []).push(mesh);
         continue;
       }
       materials.prepareMesh(mesh, findEntityWetExposureOwner(mesh) ?? root, csm, usePcss, bound);
     }
+    if (rootCanopy) canopyByRoot.set(root, rootCanopy);
+    else canopyByRoot.delete(root);
   };
 
   const disposeUnshadowedSun = (): void => {
@@ -869,7 +882,7 @@ export function createAshfoxWorldAtmosphere(
   const applyEnabled = (): void => {
     const on = attached && enabled;
     group.visible = on;
-    setCanopyVisible(canopyMeshes, !on);
+    setCanopyVisible(canopyByRoot, !on);
     if (on) {
       savedState ??= {
         env: scene.environment,
@@ -953,10 +966,14 @@ export function createAshfoxWorldAtmosphere(
     prepareRoot: (root, meshes) => {
       if (attached) prepareMeshes(root, meshes);
     },
-    releaseRoot: (root) => materials.releaseRoot(root),
+    releaseRoot: (root) => {
+      canopyByRoot.delete(root);
+      materials.releaseRoot(root);
+    },
     detach() {
       enabled = false;
       applyEnabled();
+      canopyByRoot.clear();
       attached = false;
       materials.dispose();
       worldRoot = null;
