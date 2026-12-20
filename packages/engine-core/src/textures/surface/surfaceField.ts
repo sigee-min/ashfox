@@ -6,6 +6,12 @@ import { DEFAULT_ASHFOX_SETTINGS, type AshfoxBlockSettings } from '../../setting
 import { srgbFromHex, toLinear } from '../colorSpace';
 import type { LinearTriple } from '../procedural/contract';
 import { fract, mixRgb, periodicFbm2, periodicVoronoi2 } from '../procedural/noise';
+import {
+  compileStructuredMaterial,
+  sampleDenseGrass,
+  sampleStructuredSoil,
+  type MaterialContext,
+} from './materials';
 
 type Recipe = RecordEntry<'surface_texture'>['value'];
 type RawLayer = Recipe['layers'][number];
@@ -453,31 +459,6 @@ const isPeriodicLayer = (layer: Layer): boolean => {
   return false;
 };
 
-const SUBSTRATE_LAYER_BASE = {
-  rows: undefined,
-  octaves: 3,
-  phase: 0,
-  pattern: 'vertical',
-  joint_depth: 0.5,
-  stagger: 0.5,
-  lip: 0.22,
-  amplitude: 0.08,
-  under_ramp: undefined,
-  under_roughness: undefined,
-  under_seed: undefined,
-  under_contrast: 1.35,
-  border: 0.14,
-  recess: 0.42,
-  bevel: 0.08,
-  fracture_density: 0.35,
-  nails: true,
-} as const;
-
-const SUBSTRATE_LAYERS: readonly Layer[] = [
-  { ...SUBSTRATE_LAYER_BASE, kernel: 'speckle', scale: 48, width: 2, amount: 0.65 },
-  { ...SUBSTRATE_LAYER_BASE, kernel: 'fbm', scale: 25, width: 1, amount: 0.35 },
-];
-
 const assertUnitOpt = (name: string, field: string, value: number | undefined): void => {
   if (value !== undefined && (!Number.isFinite(value) || value < 0 || value > 1))
     throw new RangeError(`${name} requires finite ${field} in [0, 1]`);
@@ -594,62 +575,79 @@ export const surfaceSampler = (
 
   const colors = recipe.ramp.map((c) => toLinear(srgbFromHex(c)));
   const { base, from_height } = recipe.roughness;
-  const quantizeSteps =
-    blocks.maxColors === DEFAULT_ASHFOX_SETTINGS.blocks.maxColors ? 0 : blocks.maxColors - 1;
+  const defaults = DEFAULT_ASHFOX_SETTINGS.blocks;
+  const quantizeSteps = blocks.maxColors === defaults.maxColors ? 0 : blocks.maxColors - 1;
+  const noiseScale =
+    blocks.noiseStrength === defaults.noiseStrength
+      ? 1
+      : blocks.noiseStrength / defaults.noiseStrength;
+  const contrast =
+    blocks.groundContrastMax === defaults.groundContrastMax
+      ? recipe.contrast
+      : recipe.contrast * (blocks.groundContrastMax / defaults.groundContrastMax);
+  const baseCtx: MaterialContext = {
+    colors,
+    seed: recipe.seed,
+    size: recipe.size,
+    contrast,
+    roughnessBase: base,
+    roughnessFromHeight: from_height,
+    quantizeSteps,
+    noiseScale,
+  };
 
   if (overhangIdx >= 0) {
     const overhangLayer = layers[overhangIdx]!;
     const overhangSeed = recipe.seed + overhangIdx * 103;
     const turfLayers = layers.filter((l) => l.kernel !== 'overhang' && l.amount > 0);
-    const hasCustomTurf = turfLayers.length > 0;
-    const turfSample = hasCustomTurf
-      ? heightSampler(turfLayers, recipe.seed, recipe.size, recipe.contrast, blocks)
-      : undefined;
+    const turfLayer = turfLayers.find((l) => l.kernel === 'turf');
+    const turfSample =
+      turfLayer !== undefined
+        ? (u: number, v: number) =>
+            sampleDenseGrass(u, v, turfLayer.scale, turfLayer.phase, baseCtx)
+        : undefined;
     const underRamp = overhangLayer.under_ramp!.map((c) => toLinear(srgbFromHex(c)));
     const underRough = overhangLayer.under_roughness!;
     const underSeed = overhangLayer.under_seed ?? recipe.seed + 307;
-    const underSample = heightSampler(
-      SUBSTRATE_LAYERS,
-      underSeed,
-      recipe.size,
-      overhangLayer.under_contrast,
-      blocks,
-    );
-    const lipScale = Math.max(8, overhangLayer.scale * 2);
+    const underCtx: MaterialContext = {
+      ...baseCtx,
+      colors: underRamp,
+      seed: underSeed,
+      contrast: overhangLayer.under_contrast,
+      roughnessBase: underRough.base,
+      roughnessFromHeight: underRough.from_height,
+    };
     return (u: number, v: number, size: number = recipe.size) => {
       const fu = fract(u);
       const lipY = overhangLipY(fu, overhangLayer.lip, overhangLayer.amplitude, overhangSeed);
       const feather = 1.25 / Math.max(1, size);
       const mask = 1 - smoothstep(lipY - feather, lipY + feather, v);
-      const turfStrand = periodicFbm2(fu, v, lipScale, 2, 2, overhangSeed + 17);
-      const turfFine = periodicFbm2(fu, v, lipScale * 2, 3, 2, overhangSeed + 83);
-      const turfBase = turfSample ? turfSample(u, v) : 0.48 + 0.52 * turfStrand;
-      const turfRaw = clamp01(turfBase * 0.72 + (0.6 * turfStrand + 0.4 * turfFine) * 0.28);
-      const lipCurl = 0.12 * smoothstep(Math.max(0, lipY - 0.055), lipY, v);
-      const turfOutH = Math.min(0.96, 0.48 + 0.44 * clamp01(turfRaw + lipCurl));
-      const turfRgb = sampleRamp(colors, turfRaw, quantizeSteps);
-      const turfRough = clamp01(base + turfRaw * from_height);
+      const turfPbr = turfSample
+        ? turfSample(u, v)
+        : sampleDenseGrass(u, v, Math.max(10, overhangLayer.scale), 0, baseCtx);
+      const lipCurl = 0.08 * smoothstep(Math.max(0, lipY - 0.05), lipY, v);
+      const turfOutH = Math.min(0.96, 0.44 + 0.48 * clamp01(turfPbr.height + lipCurl));
 
-      const dirtRaw = underSample(u, v);
+      const soil = sampleStructuredSoil(u, v, 48, underCtx);
       const distBelow = v - lipY;
-      const lipShadow = distBelow > 0 ? Math.max(0, 1 - distBelow / 0.055) : 0;
-      const dirtOutH = Math.max(0.02, 0.06 + 0.38 * dirtRaw - 0.06 * lipShadow);
-      const dirtBaseRgb = sampleRamp(underRamp, dirtRaw, quantizeSteps);
-      const shade = 1 - 0.24 * lipShadow;
-      const dirtRgb: LinearTriple = [
-        dirtBaseRgb[0] * shade,
-        dirtBaseRgb[1] * shade,
-        dirtBaseRgb[2] * shade,
-      ];
-      const dirtRough = clamp01(underRough.base + dirtRaw * underRough.from_height);
-
+      const lipShadow = distBelow > 0 ? Math.max(0, 1 - distBelow / 0.06) : 0;
+      const dirtOutH = Math.max(0.02, soil.height * 0.46 - 0.08 * lipShadow);
+      const shade = 1 - 0.28 * lipShadow;
+      const dirtRgb: LinearTriple = [soil.rgb[0] * shade, soil.rgb[1] * shade, soil.rgb[2] * shade];
       return {
         height: clamp01(lerp(dirtOutH, turfOutH, mask)),
-        rgb: mixRgb(dirtRgb, turfRgb, mask),
-        roughness: clamp01(lerp(dirtRough, turfRough, mask)),
+        rgb: mixRgb(dirtRgb, turfPbr.rgb, mask),
+        roughness: clamp01(lerp(soil.roughness, turfPbr.roughness, mask)),
       };
     };
   }
+
+  const totalWeight = layers.reduce((sum, layer) => sum + layer.amount, 0);
+  if (!Number.isFinite(totalWeight) || totalWeight <= 0)
+    throw new RangeError('surface_texture requires a positive total layer weight');
+
+  const structured = compileStructuredMaterial(layers, baseCtx);
+  if (structured) return structured;
 
   const sample = heightSampler(layers, recipe.seed, recipe.size, recipe.contrast, blocks);
   return (u: number, v: number) => {
