@@ -602,12 +602,11 @@ export async function run() {
   const gA = new AshfoxPostGraph(renderer, 'high'), gB = new AshfoxPostGraph(renderer, 'high');
   const filmRes = Object.fromEntries(([['def', graph], ['sat0', graph, { saturation: 0 }], ['noSh', graph, { shadowFade: 0 }], ['noHi', graph, { highlightFade: 0 }], ['isoA', gA, { saturation: 0 }], ['isoB', gB, { saturation: 1.5 }], ['isoA2', gA, { saturation: 0 }]] as const).map(([k, g, fg]) => [k, fmRead(g, fg)]));
   gA.dispose(); gB.dispose(); fmMats.forEach((m) => m.dispose()); fmGeo.dispose(); renderer.setSize(32, 24);
-  const wfRead = (floor: number) => {
+  const wetFloors = [0, 0.12, 0.35].map((floor) => {
     const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, normalMap: bNorm, roughnessMap: bOrm, userData: { ashfoxTerrainArray: bMeta } }), mesh = new THREE.Mesh(bGeo(0, 1), m);
     (m as unknown as { uniforms: Record<string, { value: unknown }> }).uniforms = { uAshfoxWetTuning: { value: new THREE.Vector4(0.42, 0.65, floor, 0.7) } };
     const out = bReadMat(mesh, 0.9, 0.9); mesh.geometry.dispose(); m.dispose(); return [out[0]![0]!, out[1]![0]!];
-  };
-  const wetFloors = [0, 0.12, 0.35].map(wfRead);
+  });
   const bTexBeforeDisp = renderer.info.memory.textures;
   bPass.dispose();
   const bTexAfterDisp = renderer.info.memory.textures;
@@ -1052,15 +1051,14 @@ const runSkyWebgl = async (): Promise<void> => {
   const { def, sat0, noSh, noHi, isoA, isoB, isoA2 } = r.filmRes;
   const [w0, w12, w35] = r.wetFloors;
   assert.deepEqual(def[0]!.slice(0, 3), [0, 0, 0], 'zero black floor preserved');
-  const n3Checks = {
+  for (const [k, ok] of Object.entries({
     sat0: ch(sat0[2]!) <= 1,
     sh: ch(def[1]!) < ch(noSh[1]!),
     hi: ch(def[3]!) < ch(noHi[3]!),
     mid: ch(def[2]!) > ch(def[1]!),
     iso: ch(isoA[2]!) <= 1 && ch(isoB[2]!) > ch(def[2]!) && `${isoA}` === `${isoA2}`,
     wf: w0![0] < w12![0] && w12![0] < w35![0] && w12![1] > w12![0] + 50,
-  };
-  for (const [k, ok] of Object.entries(n3Checks))
+  }))
     assert.ok(ok, `${k}: ${JSON.stringify(k === 'wf' ? r.wetFloors : r.filmRes)}`);
   console.log('worldpostfx: quality specs + direct WebGL2 sky + auto-exposure/TAA verified');
 };

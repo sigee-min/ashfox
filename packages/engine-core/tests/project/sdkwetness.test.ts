@@ -86,46 +86,40 @@ import { STD_AMBIENT_PATH, STD_AMBIENT_SOURCE } from '../support/worldparticles'
 
   // N3: omission, explicit zero, bounds/wire diagnostics, round-trip & native emitters.
   const ex = presetSchemas.look_preset.example;
-  const rx = /^\s*(grade_(saturation|shadow_fade|highlight_fade)|wet_roughness_floor) = .*;\n/gm;
-  const base = ex.replace(rx, '');
+  const base = ex.replace(/^\s*(grade_(sat|shadow|highlight)\w*|wet_\w+) = .*;\n/gm, '');
   const p = { offset: 0, line: 1, column: 1 };
   const ref = {
     preset: { kind: 'design' as const, alias: 'ex', path: './ex.ashfox', design: 'Example' },
     span: { start: p, end: p },
   };
   const ld = (s: string) =>
-    resolveLook(ref, 'w.ashfox', (f) => (f.endsWith('ex.ashfox') ? s : undefined)).look;
+    resolveLook(ref, 'w', (f) => (f.endsWith('ex.ashfox') ? s : undefined)).look;
   const [om, zr] = [ld(base), ld(ex.replace(/= (1|0\.65|0\.55|0\.12);/g, '= 0;'))];
   const at = atmosphereFromLook(zr);
   lookWire.checkWorldAtmosphere(at);
   const w = { warmRgb: [255, 255, 255], coolRgb: [255, 255, 255] };
+  const { wetRoughnessFloor } = WETNESS_TUNING;
   const zG = { ...w, saturation: 0, shadowFade: 0, highlightFade: 0, wetRoughnessFloor: 0 };
-  const oG = {
-    ...w,
-    ...DEFAULT_POST_FILM_GRADE,
-    wetRoughnessFloor: WETNESS_TUNING.wetRoughnessFloor,
-  };
+  const oG = { ...w, ...DEFAULT_POST_FILM_GRADE, wetRoughnessFloor };
   assert.deepEqual([om.grade, zr.grade, lookWire.readResolvedLook(zr).grade], [oG, zG, zG]);
   assert.equal(lookWire.readResolvedLook({ ...om, grade: w }).grade.saturation, undefined);
-  for (const [k, v] of [
-    ['grade_saturation', '2.5'],
-    ['grade_shadow_fade', '-0.1'],
-    ['grade_highlight_fade', '1.2'],
-    ['wet_roughness_floor', '-0.05'],
-  ] as const)
+  for (const kv of 'grade_saturation=2.5,grade_shadow_fade=-0.1,grade_highlight_fade=1.2,wet_roughness_floor=-0.05'.split(
+    ',',
+  )) {
+    const [k, v] = kv.split('=') as [string, string];
     assert.throws(
       () => ld(base.replace('block_light =', `${k} = ${v}; block_light =`)),
       new RegExp(k),
     );
-  for (const [fn, re] of [
-    [() => lookWire.readResolvedLook({ ...om, grade: { ...oG, saturation: 2.1 } }), /saturation/],
-    [
-      () =>
-        lookWire.checkWorldAtmosphere({ ...at, grade: { ...at.grade, wetRoughnessFloor: 1.5 } }),
-      /wetRoughnessFloor/,
-    ],
-  ] as const)
-    assert.throws(fn, re);
+  }
+  assert.throws(
+    () => lookWire.readResolvedLook({ ...om, grade: { ...oG, saturation: 2.1 } }),
+    /saturation/,
+  );
+  assert.throws(
+    () => lookWire.checkWorldAtmosphere({ ...at, grade: { ...at.grade, wetRoughnessFloor: 1.5 } }),
+    /wetRoughnessFloor/,
+  );
   const [gd, cs] = [buildGodotWire(), buildUnityWire()];
   for (const k of ['saturation', 'shadowFade', 'highlightFade', 'wetRoughnessFloor'])
     assert.ok(gd.includes(`"${k}"`) && cs.includes(`"${k}"`), k);
