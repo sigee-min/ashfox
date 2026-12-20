@@ -20,6 +20,7 @@ import {
   type ScatterEnvironment,
   type ScatterPolicy,
 } from './scatterPolicy';
+import { resolveScatterDemand, SCATTER_AREA_UNIT_M2 } from './scatterDensity';
 
 import { worldLod0ColumnGrid } from './columnGrid';
 import { PlacementResolver } from './placement';
@@ -33,7 +34,6 @@ import {
 } from './village/streetTreeObstacles';
 import { worldGridIndex } from './walkability';
 
-const SCATTER_AREA_UNIT_M2 = 140;
 const EDGE_MARGIN_M = 4;
 const MAX_ATTEMPTS_CAP = 8000;
 
@@ -44,6 +44,8 @@ interface ScatterDensityReport {
   readonly requestedDensity: number;
   readonly achievedDensity: number;
   readonly requestedCount: number;
+  readonly feasibleCount: number;
+  readonly placedCount: number;
   readonly achievedCount: number;
   readonly rejections: Readonly<Record<string, number>>;
   readonly collisionChecks: number;
@@ -408,49 +410,76 @@ const makeReport = (
   rule: WorldScatterSpec,
   eligibleAreaM2: number,
   requestedCount: number,
-  achievedCount: number,
+  feasibleCount: number,
+  placedCount: number,
   metrics: ScatterMetrics,
 ): ScatterDensityReport => ({
   scatterName: rule.name,
   asset: rule.asset,
   eligibleAreaM2,
   requestedDensity: rule.density,
-  achievedDensity: eligibleAreaM2 > 0 ? (achievedCount * SCATTER_AREA_UNIT_M2) / eligibleAreaM2 : 0,
+  achievedDensity: eligibleAreaM2 > 0 ? (placedCount * SCATTER_AREA_UNIT_M2) / eligibleAreaM2 : 0,
   requestedCount,
-  achievedCount,
+  feasibleCount,
+  placedCount,
+  achievedCount: placedCount,
   rejections: sortedReasons(metrics.rejections),
   collisionChecks: metrics.collisionChecks,
 });
+
+const footprintRadiusOf = (ctx: ScatterCtx): number => {
+  const half = ctx.fixtures[ctx.rule.asset]?.half;
+  if (!half) return 0;
+  return Math.hypot(half[0], half[1]) * ctx.policy.maxScale;
+};
 
 const scatterSingleRule = (
   ctx: ScatterCtx,
 ): { readonly instances: WorldScatterInstance[]; readonly report: ScatterDensityReport } => {
   const metrics: ScatterMetrics = { rejections: new Map(), collisionChecks: 0 };
   if (ctx.rule.density <= 0) {
-    return { instances: [], report: makeReport(ctx.rule, 0, 0, 0, metrics) };
+    return { instances: [], report: makeReport(ctx.rule, 0, 0, 0, 0, metrics) };
   }
   const spacingSpan = Math.max(1, ctx.rule.minSpacing, ctx.rule.cluster?.spacing ?? 0);
   const bins = new WorldSpatialBins<readonly [number, number]>(spacingSpan);
   if (ctx.rule.along) {
     const roadOut = scatterRoadRule(ctx, bins, metrics);
-    const requested = Math.round(
-      (roadOut.eligibleAreaM2 * ctx.rule.density) / SCATTER_AREA_UNIT_M2,
-    );
+    const demand = resolveScatterDemand({
+      eligibleAreaM2: roadOut.eligibleAreaM2,
+      requestedDensity: ctx.rule.density,
+      minSpacingM: ctx.rule.minSpacing,
+      footprintRadiusM: footprintRadiusOf(ctx),
+      availablePlacements: roadOut.instances.length,
+      hardCap: MAX_ATTEMPTS_CAP,
+    });
     return {
       instances: roadOut.instances,
       report: makeReport(
         ctx.rule,
         roadOut.eligibleAreaM2,
-        requested,
+        demand.requestedCount,
+        demand.feasibleCount,
         roadOut.instances.length,
         metrics,
       ),
     };
   }
   const { eligibleAreaM2, chunks } = measureEligibleChunks(ctx);
-  const targetCount = Math.round((eligibleAreaM2 * ctx.rule.density) / SCATTER_AREA_UNIT_M2);
+  const eligibleCells = chunks.reduce((sum, c) => sum + c.eligibleCells, 0);
+  const demand = resolveScatterDemand({
+    eligibleAreaM2,
+    requestedDensity: ctx.rule.density,
+    minSpacingM: ctx.rule.minSpacing,
+    footprintRadiusM: footprintRadiusOf(ctx),
+    availablePlacements: eligibleCells,
+    hardCap: MAX_ATTEMPTS_CAP,
+  });
+  const targetCount = demand.feasibleCount;
   if (targetCount <= 0 || chunks.length === 0) {
-    return { instances: [], report: makeReport(ctx.rule, eligibleAreaM2, 0, 0, metrics) };
+    return {
+      instances: [],
+      report: makeReport(ctx.rule, eligibleAreaM2, demand.requestedCount, 0, 0, metrics),
+    };
   }
   const candidates = buildChunkCandidates(ctx, chunks, targetCount);
   const rng = createMulberry32(ctx.source.terrain.seed + ctx.rule.seedOffset * 4099, true);
@@ -482,7 +511,14 @@ const scatterSingleRule = (
   );
   return {
     instances: results,
-    report: makeReport(ctx.rule, eligibleAreaM2, targetCount, results.length, metrics),
+    report: makeReport(
+      ctx.rule,
+      eligibleAreaM2,
+      demand.requestedCount,
+      demand.feasibleCount,
+      results.length,
+      metrics,
+    ),
   };
 };
 

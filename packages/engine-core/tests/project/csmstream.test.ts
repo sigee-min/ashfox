@@ -9,6 +9,12 @@ import * as sv from '../../../../packages/library/sdk/spec/sunVisibility/index';
 import sunVisVectors from '../../../../packages/library/sdk/spec/sunVisibility/vectors.json';
 import { emitSunVisibilityShader } from '../../../../packages/library/sdk/shader-core/sunVisibility/emit';
 import type { AshfoxWorldManifest } from '../../../../packages/library/sdk/three/core/worldTypes';
+import {
+  releaseLodTransition,
+  selectLodTierWithHysteresis,
+  stepLodTransition,
+} from '../../../../packages/library/sdk/three/core/lodTransition';
+import * as THREE from 'three';
 import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
 import { NOON, baseAtmosphere, makeStreetLamps, testCamera } from '../support/worldatmo';
@@ -388,6 +394,56 @@ registerTest(
         emitSunVisibilityShader(core, d),
         rel,
       );
+    // Repeated LOD crossings: symmetric hysteresis, delayed load hold & single superseded release.
+    {
+      const lod = new THREE.LOD();
+      const tiers = [new THREE.Group(), new THREE.Group(), new THREE.Group()];
+      tiers.forEach((t, i) => {
+        t.visible = i === 0;
+        lod.addLevel(t, [0, 40, 80][i]!, 0.15);
+      });
+      const released: number[] = [];
+      const dists = [0, 40, 80];
+      assert.equal(selectLodTierWithHysteresis(41, dists, 0, 0.15), 0, 'deadband holds LOD0');
+      assert.equal(selectLodTierWithHysteresis(44, dists, 0, 0.15), 1, 'enters LOD1 past band');
+      assert.equal(selectLodTierWithHysteresis(38, dists, 1, 0.15), 1, 'deadband holds LOD1');
+      assert.equal(selectLodTierWithHysteresis(36, dists, 1, 0.15), 0, 'exits LOD1 below band');
+      // Delayed LOD1 keeps LOD0 visible with zero gap until resident.
+      const wait = stepLodTransition(lod, 1, [true, false, false], {
+        nowMs: 0,
+        onRelease: (t) => released.push(t),
+      });
+      assert.deepEqual(
+        [wait.current, tiers[0]!.visible, tiers[1]!.visible, released.length],
+        [0, true, false, 0],
+      );
+      const start = stepLodTransition(lod, 1, [true, true, false], {
+        nowMs: 200,
+        durationMs: 180,
+        minDwellMs: 120,
+        onRelease: (t) => released.push(t),
+      });
+      assert.deepEqual([start.current, start.switching, released.length], [1, true, 0]);
+      const bounce = stepLodTransition(lod, 0, [true, true, false], {
+        nowMs: 250,
+        durationMs: 180,
+        minDwellMs: 120,
+        onRelease: (t) => released.push(t),
+      });
+      assert.equal(bounce.current, 1, 'dwell hold blocks 1-frame jump back');
+      const settled = stepLodTransition(lod, 1, [true, true, false], {
+        nowMs: 420,
+        durationMs: 180,
+        minDwellMs: 120,
+        onRelease: (t) => released.push(t),
+      });
+      assert.deepEqual(
+        [settled.switching, released],
+        [false, [0]],
+        'superseded tier released once',
+      );
+      releaseLodTransition(lod);
+    }
     console.log('csmstream: real WebGL2 multi-tier shadows & post verified');
   })(),
 );

@@ -148,12 +148,14 @@ export function attachLodTiers(
   }
   const metaOwner =
     options?.preferTier0Meta && readAshfoxLodMeta(tiers[0]!.obj) ? tiers[0]!.obj : (owner ?? root);
+  const lodMeta = readAshfoxLodMeta(metaOwner);
   const dists = readLodDistances(metaOwner);
+  const hysteresis = typeof lodMeta?.hysteresis === 'number' ? lodMeta.hysteresis : 0.15;
   const lod = new THREE.LOD();
   lod.name = root.name ? `${root.name}_lod` : 'ashfox_lod';
   const host = tiers[0]!.parent;
   tiers.forEach((t, i) => {
-    lod.addLevel(t.obj, dists[t.tier] ?? dists[i] ?? i * 25);
+    lod.addLevel(t.obj, dists[t.tier] ?? dists[i] ?? i * 25, hysteresis);
   });
   host.add(lod);
   return lod;

@@ -60,7 +60,7 @@ const outerLandlockedColumnHeight = (
   return Math.round(raw / quant) * quant;
 };
 
-export const sampleOuterHeight = (product: WorldProduct, wx: number, wz: number): number => {
+const sampleOuterHeight = (product: WorldProduct, wx: number, wz: number): number => {
   const hf = product.heightfield;
   const half = hf.size * 0.5;
   if (Math.abs(wx) < half && Math.abs(wz) < half) {

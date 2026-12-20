@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { worldGridIndex } from '../../src/compiler/world/walkability';
 import { generateWorldScatter } from '../../src/compiler/world/scatter';
+import { resolveScatterDemand } from '../../src/compiler/world/scatterDensity';
+import { compileShowcaseWorld } from '../support/showworld';
 import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry';
 import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldVolumeStamp';
 import {
@@ -241,6 +243,35 @@ assert.throws(
       (inst) => Number.isFinite(inst.position[0]) && Number.isFinite(inst.position[2]),
     ),
   );
+  // Small-site demand boundaries: zero, impossible, footprint, hard cap, plateau sizes & reports.
+  const dArgs = { requestedDensity: 0.5, minSpacingM: 7, footprintRadiusM: 1.5, hardCap: 50 };
+  for (const [area, avail, density, exp] of [
+    [0, 10, 0.5, [0, 0]],
+    [144, 0, 0.5, [0, 0]],
+    [144, 10, 0, [0, 0]],
+    [4, 10, 0.9, [0, 0]],
+    [64, 10, 0.5, [1, 1]],
+    [144, 10, 0.5, [2, 2]],
+    [256, 10, 0.5, [3, 3]],
+    [576, 10, 0.5, [7, 7]],
+    [576, 3, 0.5, [7, 3]],
+    [50000, 5000, 0.9, [321, 50]],
+  ] as const) {
+    const got = resolveScatterDemand({
+      ...dArgs,
+      eligibleAreaM2: area,
+      availablePlacements: avail,
+      requestedDensity: density,
+    });
+    assert.deepEqual(
+      [got.requestedCount, got.feasibleCount],
+      exp,
+      `demand(${area},${avail},${density})`,
+    );
+  }
+  const orchard = compileShowcaseWorld('floating_orchard');
+  const summitTrees = orchard.scatters.filter((s) => s.position[1] >= 20).length;
+  assert.ok(summitTrees >= 4, `floating_orchard summit trees collapsed to ${summitTrees}`);
 }
 
 console.log('worldcivil tests ok');
