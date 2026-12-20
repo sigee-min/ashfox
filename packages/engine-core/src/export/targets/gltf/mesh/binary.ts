@@ -63,6 +63,82 @@ const quantizeScalar = (out: number, norm: boolean, lo: number, scale: number, v
   return norm ? (v <= 0 ? 0 : v >= 1 ? scale : qNorm(v, lo, scale)) : v;
 };
 
+const updateBounds = (bounds: AccessorBounds, c: number, out: number): void => {
+  bounds.min[c] = Math.min(bounds.min[c]!, out);
+  bounds.max[c] = Math.max(bounds.max[c]!, out);
+};
+
+const writeFloat32Field = (
+  view: DataView,
+  values: ArrayLike<number>,
+  count: number,
+  comps: number,
+  rowStride: number,
+  offset: number,
+  bounds?: AccessorBounds,
+): void => {
+  for (let v = 0, src = 0; v < count; v += 1) {
+    let off = v * rowStride + offset;
+    for (let c = 0; c < comps; c += 1, src += 1, off += 4) {
+      const out = values[src]!;
+      view.setFloat32(off, out, true);
+      if (bounds) updateBounds(bounds, c, out);
+    }
+  }
+};
+
+const writeUint32Field = (
+  view: DataView,
+  values: ArrayLike<number>,
+  count: number,
+  comps: number,
+  rowStride: number,
+  offset: number,
+  bounds?: AccessorBounds,
+): void => {
+  for (let v = 0, src = 0; v < count; v += 1) {
+    let off = v * rowStride + offset;
+    for (let c = 0; c < comps; c += 1, src += 1, off += 4) {
+      const out = values[src]!;
+      view.setUint32(off, out, true);
+      if (bounds) updateBounds(bounds, c, out);
+    }
+  }
+};
+
+const writeQuantizedField = (
+  view: DataView,
+  values: ArrayLike<number>,
+  count: number,
+  comps: number,
+  type: 5120 | 5121 | 5122 | 5123,
+  norm: boolean,
+  rowStride: number,
+  offset: number,
+  valueScale: number,
+  bounds?: AccessorBounds,
+): void => {
+  const step = type === 5120 || type === 5121 ? 1 : 2;
+  const lo = type === 5122 || type === 5120 ? -1 : 0;
+  const scale = type === 5123 ? 65535 : type === 5122 ? 32767 : type === 5121 ? 255 : 127;
+  const setter =
+    type === 5123
+      ? (o: number, val: number) => view.setUint16(o, val, true)
+      : type === 5122
+        ? (o: number, val: number) => view.setInt16(o, val, true)
+        : type === 5121
+          ? (o: number, val: number) => view.setUint8(o, val)
+          : (o: number, val: number) => view.setInt8(o, val);
+  for (let v = 0, src = 0; v < count; v += 1) {
+    let off = v * rowStride + offset;
+    for (let c = 0; c < comps; c += 1, src += 1, off += step) {
+      const out = quantizeScalar(values[src]!, norm, lo, scale, valueScale);
+      setter(off, out);
+      if (bounds) updateBounds(bounds, c, out);
+    }
+  }
+};
+
 const writeField = (
   view: DataView,
   values: ArrayLike<number>,
@@ -77,27 +153,21 @@ const writeField = (
 ): void => {
   const step = componentByteSize(type);
   const rowStride = stride || comps * step;
-  const lo = type === 5122 || type === 5120 ? -1 : 0;
-  const scale = type === 5123 ? 65535 : type === 5122 ? 32767 : type === 5121 ? 255 : 127;
-  for (let v = 0, src = 0; v < count; v += 1) {
-    let off = v * rowStride + offset;
-    for (let c = 0; c < comps; c += 1, src += 1, off += step) {
-      let out = values[src]!;
-      if (type === 5126) view.setFloat32(off, out, true);
-      else if (type === 5125) view.setUint32(off, out, true);
-      else {
-        out = quantizeScalar(out, norm, lo, scale, valueScale);
-        if (type === 5123) view.setUint16(off, out, true);
-        else if (type === 5122) view.setInt16(off, out, true);
-        else if (type === 5121) view.setUint8(off, out);
-        else view.setInt8(off, out);
-      }
-      if (bounds) {
-        bounds.min[c] = Math.min(bounds.min[c]!, out);
-        bounds.max[c] = Math.max(bounds.max[c]!, out);
-      }
-    }
-  }
+  if (type === 5126) writeFloat32Field(view, values, count, comps, rowStride, offset, bounds);
+  else if (type === 5125) writeUint32Field(view, values, count, comps, rowStride, offset, bounds);
+  else
+    writeQuantizedField(
+      view,
+      values,
+      count,
+      comps,
+      type,
+      norm,
+      rowStride,
+      offset,
+      valueScale,
+      bounds,
+    );
 };
 
 const allMatch = (values: ArrayLike<number>, pred: (v: number) => boolean): boolean => {
@@ -105,9 +175,17 @@ const allMatch = (values: ArrayLike<number>, pred: (v: number) => boolean): bool
   return true;
 };
 
-const allFinite = (v: ArrayLike<number>): boolean => allMatch(v, Number.isFinite);
-const allNormalizedSigned = (v: ArrayLike<number>): boolean =>
-  allMatch(v, (x) => Number.isFinite(x) && x >= -1.000001 && x <= 1.000001);
+const allFinite = (v: ArrayLike<number>): boolean => {
+  for (let i = 0; i < v.length; i += 1) if (!Number.isFinite(v[i]!)) return false;
+  return true;
+};
+const allNormalizedSigned = (v: ArrayLike<number>): boolean => {
+  for (let i = 0; i < v.length; i += 1) {
+    const x = v[i]!;
+    if (!Number.isFinite(x) || x < -1.000001 || x > 1.000001) return false;
+  }
+  return true;
+};
 export type UvEncoding = 'normalized' | 'integer' | 'float';
 const hasValueAbove = (v: ArrayLike<number>, limit: number): boolean =>
   !allMatch(v, (x) => x <= limit);

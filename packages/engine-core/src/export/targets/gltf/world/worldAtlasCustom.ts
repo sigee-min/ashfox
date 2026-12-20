@@ -41,7 +41,48 @@ interface AtlasSource {
 const packUnit = (v: number): number => Math.round((v * 0.5 + 0.5) * 255);
 const wrapIndex = (v: number, n: number): number => ((v % n) + n) % n;
 
-const writeSlot = (
+const byte255 = (v: number): number => Math.round(clamp01(v) * 255);
+const rough255 = (v: number): number => Math.round(Math.max(0.04, Math.min(1, v)) * 255);
+
+const writeSlotDirect = (
+  spec: TerrainAtlasSpec,
+  slotIdx: number,
+  source: AtlasSource,
+  props: { readonly roughness?: number; readonly metallic?: number },
+  baseRgba: Uint8Array,
+  mrRgba: Uint8Array,
+  normRgba: Uint8Array,
+): void => {
+  const { surface, heightScale, normals } = source;
+  const { size: n, rgba, ao, basinPotential, roughness, height } = surface;
+  const tx = (slotIdx % spec.cols) * spec.slotPx;
+  const ty = Math.floor(slotIdx / spec.cols) * spec.slotPx;
+  const roughByte = props.roughness === undefined ? undefined : rough255(props.roughness);
+  const metallicByte = props.metallic === undefined ? source.metallicByte : byte255(props.metallic);
+  const metallicBytes = props.metallic === undefined ? source.metallicBytes : undefined;
+  for (let sy = 0; sy < n; sy += 1) {
+    let p = sy * n;
+    let dst = ((ty + sy) * spec.width + tx) * 4;
+    for (let sx = 0; sx < n; sx += 1, p += 1, dst += 4) {
+      const src4 = p * 4;
+      const p3 = p * 3;
+      baseRgba[dst] = rgba[src4]!;
+      baseRgba[dst + 1] = rgba[src4 + 1]!;
+      baseRgba[dst + 2] = rgba[src4 + 2]!;
+      baseRgba[dst + 3] = rgba[src4 + 3]!;
+      mrRgba[dst] = byte255(ao[p]!);
+      mrRgba[dst + 1] = roughByte ?? rough255(roughness[p]!);
+      mrRgba[dst + 2] = metallicBytes ? metallicBytes[p]! : metallicByte;
+      mrRgba[dst + 3] = byte255(height[p]! * heightScale);
+      normRgba[dst] = packUnit(normals[p3]!);
+      normRgba[dst + 1] = packUnit(normals[p3 + 1]!);
+      normRgba[dst + 2] = packUnit(normals[p3 + 2]!);
+      normRgba[dst + 3] = basinPotential ? byte255(basinPotential[p]!) : 0;
+    }
+  }
+};
+
+const writeSlotMapped = (
   spec: TerrainAtlasSpec,
   slotIdx: number,
   source: AtlasSource,
@@ -85,6 +126,48 @@ const writeSlot = (
   }
 };
 
+const tileKeyOf = (
+  record: WorldSurface,
+  desc: ReturnType<typeof resolveSurfaceDescriptor>,
+  tilePx: number,
+): string => {
+  const { recipe, pbrMaps } = record;
+  const mapSig = pbrMaps
+    ? `${pbrMaps.digests.albedo}:${pbrMaps.digests.normal}:${pbrMaps.digests.height}:${pbrMaps.digests.orm}`
+    : 'proc';
+  return `${recipe.file}#${recipe.id}\u0000${desc.reliefDepthM}\u0000${desc.legacyHeightScale}\u0000${tilePx}\u0000${mapSig}`;
+};
+
+const getOrBuildXMap = (
+  xMaps: Map<number, Int32Array>,
+  spec: TerrainAtlasSpec,
+  n: number,
+): Int32Array => {
+  let xMap = xMaps.get(n);
+  if (!xMap) {
+    xMap = new Int32Array(spec.slotPx);
+    for (let sx = 0; sx < spec.slotPx; sx += 1) {
+      xMap[sx] = wrapIndex(Math.floor(((sx - spec.gutterPx) * n) / spec.tilePx), n);
+    }
+    xMaps.set(n, xMap);
+  }
+  return xMap;
+};
+
+const releaseAtlasSource = (
+  remaining: Map<string, number>,
+  sources: Map<string, AtlasSource>,
+  tile: string,
+): void => {
+  const left = (remaining.get(tile) ?? 1) - 1;
+  if (left <= 0) {
+    remaining.delete(tile);
+    sources.delete(tile);
+  } else {
+    remaining.set(tile, left);
+  }
+};
+
 const packAtlasWithGutter = (
   records: readonly WorldSurface[],
   settings: AshfoxSettingsOverride | undefined,
@@ -94,7 +177,10 @@ const packAtlasWithGutter = (
   const tilePx = assertSurfaceTilePx(world.terrainTilePx, 'world.terrainTilePx');
   const spec = terrainAtlasSpec(tilePx, records.length, gutterPx);
   const normalStrength = blocks.normalStrength / DEFAULT_ASHFOX_SETTINGS.blocks.normalStrength;
-  const surfaces = new Map<string, TileSurface>();
+  const descs = records.map(resolveSurfaceDescriptor);
+  const keys = records.map((record, i) => tileKeyOf(record, descs[i]!, tilePx));
+  const remaining = new Map<string, number>();
+  for (const key of keys) remaining.set(key, (remaining.get(key) ?? 0) + 1);
   const sources = new Map<string, AtlasSource>();
   const xMaps = new Map<number, Int32Array>();
   const byteLen = spec.width * spec.height * 4;
@@ -103,40 +189,34 @@ const packAtlasWithGutter = (
   const normRgba = new Uint8Array(byteLen);
   records.forEach((record, i) => {
     const { recipe, value, pbrMaps } = record;
-    const isLeaf = 'shape' in recipe.value;
-    const desc = resolveSurfaceDescriptor(record);
-    const bakeScale = isLeaf
-      ? 1
-      : (desc.reliefDepthM * desc.legacyHeightScale) / recipe.value.relief;
-    const mapSig = pbrMaps
-      ? `${pbrMaps.digests.albedo}:${pbrMaps.digests.normal}:${pbrMaps.digests.height}:${pbrMaps.digests.orm}`
-      : 'proc';
-    const tile = `${recipe.file}#${recipe.id}\u0000${desc.reliefDepthM}\u0000${desc.legacyHeightScale}\u0000${tilePx}\u0000${mapSig}`;
+    const desc = descs[i]!;
+    const tile = keys[i]!;
     let source = sources.get(tile);
     if (!source) {
+      const isLeaf = 'shape' in recipe.value;
+      const bakeScale = isLeaf
+        ? 1
+        : (desc.reliefDepthM * desc.legacyHeightScale) / recipe.value.relief;
       const surface = pbrMaps
         ? resolvePbrMapPack(pbrMaps.bytes, tilePx, desc.reliefDepthM, desc.legacyHeightScale)
         : bakePbrSurfaceTile(recipe.value as Texture, tilePx, blocks, bakeScale);
-      surfaces.set(tile, surface);
       source = {
         surface,
         heightScale: 1 / desc.reliefDepthM,
         metallicByte: Math.round(clamp01(recipe.value.metallic) * 255),
         metallicBytes: surface.metallicMap,
-        normals: tileSurfaceNormals(tile, surfaces, normalStrength),
+        normals: tileSurfaceNormals(tile, new Map([[tile, surface]]), normalStrength),
       };
-      sources.set(tile, source);
+      if ((remaining.get(tile) ?? 0) > 1) sources.set(tile, source);
     }
     const n = source.surface.size;
-    let xMap = xMaps.get(n);
-    if (!xMap) {
-      xMap = new Int32Array(spec.slotPx);
-      for (let sx = 0; sx < spec.slotPx; sx += 1) {
-        xMap[sx] = wrapIndex(Math.floor(((sx - spec.gutterPx) * n) / spec.tilePx), n);
-      }
-      xMaps.set(n, xMap);
+    if (spec.gutterPx === 0 && n === spec.tilePx) {
+      writeSlotDirect(spec, i, source, value, baseRgba, mrRgba, normRgba);
+    } else {
+      const xMap = getOrBuildXMap(xMaps, spec, n);
+      writeSlotMapped(spec, i, source, xMap, value, baseRgba, mrRgba, normRgba);
     }
-    writeSlot(spec, i, source, xMap, value, baseRgba, mrRgba, normRgba);
+    releaseAtlasSource(remaining, sources, tile);
   });
   const encode = (rgba: Uint8Array): WorldAtlasPng => ({
     bytes: encodeAtlasPng(spec.width, spec.height, rgba),

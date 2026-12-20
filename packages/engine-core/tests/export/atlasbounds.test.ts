@@ -24,6 +24,7 @@ import { DEFAULT_ASHFOX_SETTINGS } from '../../src/settings';
 import { bakeProceduralSurface } from '../../src/textures/procedural/noise';
 import { bakeSurfaceTexture } from '../../src/textures/surface/kernel';
 import { tileSurfaceNormals, type TileSurface } from '../../src/textures/surface/normals';
+import { wrapIdx } from '../../src/textures/surface/materials/shared';
 import { surfaceSampler } from '../../src/textures/surface/surfaceField';
 import { testAtlas, testLayer } from '../support/atlas';
 import { terrainAtlasSpec } from '../../src/export/targets/gltf/world/worldAtlasSpec';
@@ -771,4 +772,34 @@ registerTest(
     rs.rgba[(16 * rs.width + 15) * 4 + 2]! > 0 && rs.rgba[(16 * rs.width + 15) * 4 + 2]! < 255,
   );
   assert.equal(b256.metallicMap, undefined);
+  // Shared tile-key reuse retains source across slots until last write; wrapIdx boundaries; unique PNG round-trip.
+  const shared = [
+    {
+      ...pbrRec,
+      id: 'sh0',
+      value: { ...pbrRec.value, metallic: 0 },
+      pbrMaps: { ...pbrRec.pbrMaps, bytes: { ...maps, orm: sA } },
+    },
+    {
+      ...pbrRec,
+      id: 'sh1',
+      value: { ...pbrRec.value, metallic: undefined },
+      pbrMaps: { ...pbrRec.pbrMaps, bytes: { ...maps, orm: sA } },
+    },
+  ];
+  const shMr = decodePngBytesRgba(
+    packSurfaceAtlas(shared, { world: { terrainTilePx: 16 } }).metallicRoughnessPng.bytes,
+  )!;
+  const shS = terrainAtlasSpec(16, 2);
+  assert.equal(shMr.rgba[(6 * shMr.width + 12) * 4 + 2], 0);
+  const sh1Row = Math.floor(1 / shS.cols) * shS.slotPx + 6;
+  const sh1Col = (1 % shS.cols) * shS.slotPx + 12;
+  assert.equal(shMr.rgba[(sh1Row * shMr.width + sh1Col) * 4 + 2], 255);
+  assert.deepEqual(
+    [-16, -1, 0, 15, 16, 31, 32].map((v) => wrapIdx(v, 16)),
+    [0, 15, 0, 15, 0, 15, 0],
+  );
+  const uniq = new Uint8Array(64);
+  for (let i = 0; i < 64; i += 1) uniq[i] = i * 3 + 1;
+  assert.deepEqual(decodePngBytesRgba(encodeAtlasPng(4, 4, uniq))!.rgba, uniq);
 }
