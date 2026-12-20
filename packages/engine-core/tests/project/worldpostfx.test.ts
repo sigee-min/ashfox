@@ -27,7 +27,7 @@ import { registerTest } from '../support/pending';
 const BROWSER_SKY = `
 import * as THREE from 'three';
 import { renderSky, skyModes } from './skypixels';
-import { AshfoxPostGraph, withRenderState } from '../../../library/sdk/three/adapters/v185';
+import { AshfoxPostGraph, createWorldLighting, withRenderState } from '../../../library/sdk/three/adapters/v185';
 import { PostGbufferPass } from '../../../library/sdk/three/core/postGbuffer';
 import {
   createPhase2FrameController,
@@ -429,6 +429,38 @@ export async function run() {
     return res;
   };
   const velRes: { frames: number[][][]; ok: (boolean | number)[] }[] = [runVel(true), runVel(false)];
+  const lTex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); lTex.colorSpace = THREE.SRGBColorSpace; lTex.needsUpdate = true;
+  const lGlow = { night: 2.6, golden_hour: 1.35, dawn: 0.45, noon: 0.15 };
+  const lCam = new THREE.PerspectiveCamera(45, 32 / 24, 0.25, 100); lCam.position.set(0, 0, 6); lCam.lookAt(0, 0, 0); lCam.updateMatrixWorld(true);
+  const lEmO = { exposureEv: 0, autoExposure: false, taa: false, cameraCut: true, passes: { gtao: false, ssr: false, bloom: false, agx: false }, debugView: 'emissive' as const };
+  const lBlO = { ...lEmO, passes: { ...lEmO.passes, bloom: true }, debugView: 'bloom' as const };
+  const lPaint = (g: THREE.BufferGeometry, c: readonly number[]) => g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(Array.from({ length: g.getAttribute('position').count }, () => c).flat()), 3));
+  const lRead = (sc: THREE.Scene) => (graph.render(sc, lCam, lEmO), [mRead(8, 12), mRead(24, 12), ...(graph.render(sc, lCam, lBlO), [mRead(8, 16), mRead(24, 16)])]);
+  const lRes: Record<string, unknown> = {};
+  for (const mode of ['fwd', 'rev', 'merged', 'neutral', 'override'] as const) {
+    const sc = new THREE.Scene(), root = new THREE.Group(), mat = new THREE.MeshStandardMaterial({ map: lTex, emissive: 0xffffff, emissiveMap: lTex, emissiveIntensity: 1, vertexColors: mode !== 'neutral', userData: { ashfoxLampGlow: lGlow, ...(mode === 'override' ? { ashfoxEmissive: { color: [0, 1, 0], intensity: 2 } } : {}) } });
+    const gL = lPaint(new THREE.PlaneGeometry(1.4, 1.4), [1, 0.08, 0.02]), gR = lPaint(new THREE.PlaneGeometry(1.4, 1.4), [0.04, 0.85, 1]);
+    const lights = createWorldLighting(root, { defaultStage: 'night', maxPointLights: 0 }); sc.add(root);
+    if (mode === 'fwd' || mode === 'rev') {
+      const mA = new THREE.Mesh(gL, mat), mB = new THREE.Mesh(gR, mat), cA = new THREE.Group().add(mA), cB = new THREE.Group().add(mB);
+      mA.position.x = -1.5; mB.position.x = 1.5; root.add(cA, cB);
+      const u1 = lights.bindWindows(mode === 'rev' ? cB : cA, [mode === 'rev' ? mB : mA]), u2 = lights.bindWindows(mode === 'rev' ? cA : cB, [mode === 'rev' ? mA : mB]);
+      let disp = 0; (mA.material as THREE.Material).addEventListener('dispose', () => { disp += 1; });
+      const night = lRead(sc); lights.setStage('noon'); const noon = lRead(sc); lights.setStage('night');
+      u1(); const afterU1 = [disp, lRead(sc)]; u2(); lRes[mode] = [night, noon, afterU1, disp];
+    } else {
+      const geo = mode === 'merged' ? (() => {
+        gL.translate(-1.5, 0, 0); gR.translate(1.5, 0, 0); const mg = new THREE.BufferGeometry();
+        for (const k of ['position', 'normal', 'uv', 'color'] as const) { const a = gL.getAttribute(k).array as Float32Array, b = gR.getAttribute(k).array as Float32Array, o = new Float32Array(a.length + b.length); o.set(a); o.set(b, a.length); mg.setAttribute(k, new THREE.BufferAttribute(o, gL.getAttribute(k).itemSize)); }
+        const ia = gL.getIndex()!.array, ib = gR.getIndex()!.array, ix = new Uint16Array(ia.length + ib.length); ix.set(ia); for (let i = 0; i < ib.length; i += 1) ix[ia.length + i] = ib[i]! + gL.getAttribute('position').count; return mg.setIndex(new THREE.BufferAttribute(ix, 1));
+      })() : lPaint(new THREE.PlaneGeometry(5, 1.6), [1, 0.08, 0.02]);
+      if (mode === 'neutral') geo.deleteAttribute('color');
+      const m = new THREE.Mesh(geo, mat); root.add(m); lights.bindWindows(root, [m]);
+      lRes[mode] = lRead(sc); if (geo !== gL) geo.dispose();
+    }
+    lights.dispose(); gL.dispose(); gR.dispose(); mat.dispose();
+  }
+  lTex.dispose();
   const glErr = gl.getError();
   graph.dispose(); renderer.dispose();
   const dsState = [
@@ -439,7 +471,7 @@ export async function run() {
     dsBindCalls,
     dsUnbindCalls,
   ];
-  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, cont, cThrow, cReuse, giRes, giCapRes, giMaskRes, vgRes, rsRes: { rsErr, rsRet, rsInner: [...rsInner.slice(0, 6), rsInner[6] === null], rsOut: [rsOut[0] === vgCube, ...rsOut.slice(1)] }, gbRes, velRes };
+  return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, cont, cThrow, cReuse, giRes, giCapRes, giMaskRes, vgRes, rsRes: { rsErr, rsRet, rsInner: [...rsInner.slice(0, 6), rsInner[6] === null], rsOut: [rsOut[0] === vgCube, ...rsOut.slice(1)] }, gbRes, velRes, lRes };
 }
 `;
 
@@ -507,6 +539,13 @@ const runSkyWebgl = async (): Promise<void> => {
     rsRes: { rsErr: string; rsRet: number; rsInner: unknown[]; rsOut: unknown[] };
     gbRes: unknown[][];
     velRes: { frames: number[][][]; ok: (boolean | number)[] }[];
+    lRes: {
+      fwd: [number[][], number[][], [number, number[][]], number];
+      rev: [number[][], number[][], [number, number[][]], number];
+      merged: number[][];
+      neutral: number[][];
+      override: number[][];
+    };
   }>(BROWSER_SKY, undefined, path.resolve(__dirname, '../support'));
   assert.equal(r.glErr, 0, 'zero WebGL2 errors during direct sky + post camera optics');
   for (const [mode, px] of Object.entries(r.skyPixels)) {
@@ -694,6 +733,43 @@ const runSkyWebgl = async (): Promise<void> => {
   );
   assert.ok(vE!.frames[1]![0]![0]! > 0 && vE!.frames[1]![1]![0] === 0, `move A: ${vE!.frames[1]}`);
   assert.ok(vE!.frames[2]![0]![0] === 0 && vE!.frames[2]![1]![0]! > 0, `rev B: ${vE!.frames[2]}`);
+  const { fwd, rev, merged, neutral, override } = r.lRes;
+  const chkRC = (px: number[][], tag: string) => {
+    const [eL, eR, bL, bR] = px;
+    assert.ok(
+      eL![0]! > eL![2]! + 150 && eR![2]! > eR![0]! + 150,
+      `${tag} em: ${JSON.stringify(px)}`,
+    );
+    assert.ok(
+      bL![0]! > bL![2]! + 30 && bR![2]! > bR![0]! + 30,
+      `${tag} bloom: ${JSON.stringify(px)}`,
+    );
+  };
+  assert.deepEqual(fwd[0], rev[0], 'lamp fwd/rev order parity');
+  for (const [t, px] of [
+    ['fwd', fwd[0]],
+    ['rev', rev[0]],
+    ['merged', merged],
+    ['afterU1', fwd[2][1]],
+  ] as const)
+    chkRC(px, t);
+  assert.deepEqual(
+    [fwd[2][0], fwd[3], rev[2][0], rev[3]],
+    [0, 1, 0, 1],
+    'lamp ref-counted single dispose',
+  );
+  assert.ok(
+    fwd[1][0]![0]! < fwd[0][0]![0]! && fwd[1][1]![2]! < fwd[0][1]![2]!,
+    'lamp noon dimmer than night',
+  );
+  assert.ok(
+    Math.abs(neutral[0]![0]! - neutral[0]![2]!) <= 2 && neutral[0]![0]! > 180,
+    `neutral: ${neutral[0]}`,
+  );
+  assert.ok(
+    override[0]![1]! > 180 && override[0]![0]! < 5 && override[0]![2]! < 5,
+    `override: ${override[0]}`,
+  );
   console.log('worldpostfx: quality specs + direct WebGL2 sky + auto-exposure/TAA verified');
 };
 

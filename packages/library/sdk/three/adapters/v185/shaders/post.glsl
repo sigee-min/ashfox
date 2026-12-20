@@ -430,6 +430,7 @@ out vec3 vViewNormal;
 out vec3 vWorldPos;
 out vec3 vWorldNormal;
 out vec2 vUv;
+out vec3 vLampColor;
 out float vWorldUp;
 out vec4 vCurrClip;
 out vec4 vPrevClip;
@@ -454,6 +455,13 @@ vec3 ashfoxDeformOffset(vec3 localPos, vec2 uvCoord, float windTime, float waveT
 
 void main() {
   vUv = uv;
+  #if defined( USE_COLOR_ALPHA )
+    vLampColor = max(color.rgb, vec3(0.0));
+  #elif defined( USE_COLOR )
+    vLampColor = max(color, vec3(0.0));
+  #else
+    vLampColor = vec3(1.0);
+  #endif
   vec4 baseLocalPos = vec4(position, 1.0);
   vec4 localPos = vec4(position + ashfoxDeformOffset(position, uv, uWindTime, uWaveTime), 1.0);
   vec4 prevLocalPos = vec4(
@@ -502,6 +510,7 @@ uniform float uHasEmissiveMap;
 uniform sampler2D uEmissiveMap;
 uniform vec3 uEmissiveColor;
 uniform float uEmissiveIntensity;
+uniform float uEmissiveVertexColor;
 uniform float uIsTransparent;
 uniform float uStaticAo;
 uniform float uPomDepthM;
@@ -511,6 +520,7 @@ in vec3 vViewNormal;
 in vec3 vWorldPos;
 in vec3 vWorldNormal;
 in vec2 vUv;
+in vec3 vLampColor;
 in float vWorldUp;
 in vec4 vCurrClip;
 in vec4 vPrevClip;
@@ -601,6 +611,9 @@ void main() {
   vec3 em = uEmissiveColor * uEmissiveIntensity;
   if (uHasEmissiveMap > 0.5) {
     em *= texture(uEmissiveMap, vUv).rgb;
+  }
+  if (uEmissiveVertexColor > 0.5) {
+    em *= max(vLampColor, vec3(0.0));
   }
   float emLuma = max(em.r, max(em.g, em.b));
   float emMask = emLuma > 0.001 ? 1.0 : 0.0;
@@ -1280,7 +1293,7 @@ void main() {
     rawShaped = mix(rawShaped, satCh * min(softPeak, 3.2), smoothstep(0.25, 1.0, rawPeak));
     emOut = satCh * min(softPeak, 2.0) * em.a;
   }
-  // Dual-Kawase bloom already carries real lamp chromaticity via worldLights.ts; keep it silky
+  // Dual-Kawase bloom already carries real lamp chromaticity via gbuffer vLampColor; keep it silky
   // smooth and softly boost saturation so amber halos stay warm gold through AgX rolloff.
   vec3 emBloom = bloom;
   float emPeak = max(emBloom.r, max(emBloom.g, emBloom.b));

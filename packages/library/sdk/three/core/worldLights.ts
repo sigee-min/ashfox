@@ -278,66 +278,20 @@ function readLampGlow(material: THREE.Material): LampGlow | undefined {
   };
 }
 
-/** Computes average normalized vertex-color chromaticity of a lamp mesh for true-color bloom. */
-function sampleLampChroma(mesh?: THREE.Mesh): readonly [number, number, number] {
-  const attr = mesh?.geometry?.getAttribute('color');
-  if (!attr || attr.count === 0) return [1, 1, 1];
-  let sr = 0;
-  let sg = 0;
-  let sb = 0;
-  const step = Math.max(1, Math.floor(attr.count / 128));
-  for (let i = 0; i < attr.count; i += step) {
-    const r = Math.max(0, attr.getX(i));
-    const g = Math.max(0, attr.getY(i));
-    const b = Math.max(0, attr.getZ(i));
-    const w = Math.max(r, g, b);
-    if (w <= 0.05) continue;
-    sr += r * w;
-    sg += g * w;
-    sb += b * w;
-  }
-  const mx = Math.max(sr, sg, sb);
-  if (mx <= 1e-4) return [1, 1, 1];
-  const ch = (v: number): number => Math.max(0.02, Math.pow(v / mx, 1.35));
-  return [ch(sr), ch(sg), ch(sb)];
-}
-
-/** Tints emissive map by vertex color; neutralizes material emissive tint used by gbuf bloom. */
-function tintEmissiveByVertexColor(
-  material: THREE.MeshStandardMaterial,
-  emTint: readonly [number, number, number],
-) {
-  const invR = (1 / Math.max(emTint[0], 0.12)).toFixed(4);
-  const invG = (1 / Math.max(emTint[1], 0.12)).toFixed(4);
-  const invB = (1 / Math.max(emTint[2], 0.12)).toFixed(4);
+/** Multiplies lamp emissive radiance by authored linear vertex color. */
+function tintEmissiveByVertexColor(material: THREE.MeshStandardMaterial) {
   threeAdapter().materialHooks.install(material, {
     compile: (shader) => {
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <emissivemap_fragment>',
-        [
-          '#include <emissivemap_fragment>',
-          '#ifdef USE_COLOR',
-          '  vec3 ashfoxEmVc = max(vColor.rgb, vec3(0.0));',
-          '  float ashfoxEmMax = max(ashfoxEmVc.r, max(ashfoxEmVc.g, ashfoxEmVc.b));',
-          '  if (ashfoxEmMax > 0.001) {',
-          '    vec3 ashfoxEmCh = max(ashfoxEmVc / ashfoxEmMax, vec3(0.0001));',
-          '    ashfoxEmVc = mix(ashfoxEmVc, pow(ashfoxEmCh, vec3(1.28)) * ashfoxEmMax, 0.78);',
-          '  }',
-          `  totalEmissiveRadiance *= ashfoxEmVc * vec3(${invR}, ${invG}, ${invB});`,
-          '#endif',
-        ].join('\n'),
+        '#include <emissivemap_fragment>\n#ifdef USE_COLOR\n\ttotalEmissiveRadiance *= max(vColor.rgb, vec3(0.0));\n#endif',
       );
     },
   });
-  threeAdapter().materialHooks.install(material, {
-    cacheKey: () => `ashfoxLampGlowV3:${invR},${invG},${invB}`,
-  });
+  threeAdapter().materialHooks.install(material, { cacheKey: () => 'ashfoxLampGlow' });
 }
 
-function stageMaterial(
-  material: THREE.MeshStandardMaterial,
-  mesh?: THREE.Mesh,
-): StagedMaterial | undefined {
+function stageMaterial(material: THREE.MeshStandardMaterial): StagedMaterial | undefined {
   const window = readWindowGlow(material);
   if (window) {
     const clone = material.clone();
@@ -354,11 +308,7 @@ function stageMaterial(
   const lamp = readLampGlow(material);
   if (!lamp) return undefined;
   const clone = material.clone();
-  const emTint = sampleLampChroma(mesh);
-  // Write real authored lamp chromaticity into material.emissive so gbufFrag/Dual-Kawase bloom
-  // carries smooth warm amber/gold (or cyan/etc.) without any screen-space ring sampling artifacts.
-  clone.emissive.setRGB(emTint[0], emTint[1], emTint[2]);
-  tintEmissiveByVertexColor(clone, emTint);
+  tintEmissiveByVertexColor(clone);
   return {
     material: clone,
     apply: (stage) => {
@@ -641,12 +591,11 @@ export function createWorldLighting(
     bindWindows(part: THREE.Object3D, meshes?: readonly THREE.Mesh[]): () => void {
       if (chunks.has(part)) return () => controller.unbindWindows(part);
       const originals = new Set<THREE.Material>();
-      let activeMesh: THREE.Mesh | undefined;
       const bind = (material: THREE.Material): THREE.Material => {
         if (!(material instanceof THREE.MeshStandardMaterial)) return material;
         let window = windows.get(material);
         if (!window) {
-          window = stageMaterial(material, activeMesh);
+          window = stageMaterial(material);
           if (!window) return material;
           window.apply(stage);
           windows.set(material, window);
@@ -657,7 +606,6 @@ export function createWorldLighting(
       };
       for (const obj of meshes ?? collectRootMeshes(part)) {
         if (!(obj instanceof THREE.Mesh)) continue;
-        activeMesh = obj;
         obj.material = Array.isArray(obj.material) ? obj.material.map(bind) : bind(obj.material);
       }
       if (originals.size === 0) return NOOP_RELEASE;
