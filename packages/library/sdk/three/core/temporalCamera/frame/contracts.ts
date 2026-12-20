@@ -1,7 +1,7 @@
 /**
  * Pure leaf type contracts and constants for Phase 2 producer bindings.
  */
-import type * as THREE from 'three';
+import * as THREE from 'three';
 import type { LookQualityTier } from '../../../../spec/look';
 import type { VoxelRayChunkPayload } from '../../../../spec/voxelGi';
 import type { ThreeCsm } from '../../adapter';
@@ -396,3 +396,51 @@ export function resolveVoxelGiAtlasTexel(
 
 export const giBrickKey = (cx: number, cy: number, cz: number): string =>
   `${Math.trunc(cx)}:${Math.trunc(cy)}:${Math.trunc(cz)}`;
+
+export const MAX_AREA_LIGHTS = 8;
+
+export const makeNearest3DTex = (
+  data: Uint8Array,
+  w: number,
+  h: number,
+  d: number,
+): THREE.Data3DTexture => {
+  const tex = new THREE.Data3DTexture(data, w, h, d);
+  tex.format = THREE.RGBAFormat;
+  tex.type = THREE.UnsignedByteType;
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.wrapR = THREE.ClampToEdgeWrapping;
+  tex.generateMipmaps = false;
+  tex.unpackAlignment = 1;
+  tex.needsUpdate = true;
+  return tex;
+};
+
+export const createEmptyRay3DTex = (): THREE.Data3DTexture =>
+  makeNearest3DTex(new Uint8Array(4), 1, 1, 1);
+
+export const createVoxelRayUniforms = (fallback3D: THREE.Data3DTexture): Phase2RayUniforms => ({
+  uAshfoxRayIndirection3D: { value: fallback3D },
+  uAshfoxRayGeom3D: { value: fallback3D },
+  uAshfoxRayEmissive3D: { value: fallback3D },
+  uAshfoxRayOriginBrick: { value: new THREE.Vector3(0, 0, 0) },
+  uAshfoxRayIndirSize: { value: new THREE.Vector3(1, 1, 1) },
+  uAshfoxRayPoolBricks: { value: new THREE.Vector3(1, 1, 1) },
+  uAshfoxRayReady: { value: 0 },
+  uAshfoxRayMaxSteps: { value: 0 },
+  uAshfoxRayMaxReach: { value: 0 },
+  uAshfoxRayGiRays: { value: 0 },
+  uAshfoxRayShadowRays: { value: 0 },
+  uAshfoxRaySkyBounce: { value: new THREE.Vector3(0.36, 0.42, 0.56) },
+  uAshfoxRayGroundBounce: { value: new THREE.Vector3(0.22, 0.2, 0.18) },
+  uAshfoxAreaLightCount: { value: 0 },
+  uAshfoxAreaLightPosRadius: {
+    value: Array.from({ length: MAX_AREA_LIGHTS }, () => new THREE.Vector4()),
+  },
+  uAshfoxAreaLightColorExt: {
+    value: Array.from({ length: MAX_AREA_LIGHTS }, () => new THREE.Vector4()),
+  },
+});

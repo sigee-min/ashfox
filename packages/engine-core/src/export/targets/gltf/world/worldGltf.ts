@@ -146,7 +146,7 @@ export const visitWorldChunkArtifacts = (
   if (chunk.rayBinPath !== undefined || chunk.rayBinBytes !== undefined) {
     if (!chunk.rayBinPath || !chunk.rayBinBytes)
       throw new Error(`Incomplete world ray sidecar for chunk (${chunk.cx}, ${chunk.cz})`);
-    const rayPath = `chunks/c_${chunk.cx}_${chunk.cz}.ray.bin`;
+    const rayPath = worldChunkFile(chunk.cx, chunk.cz, 'ray');
     if (chunk.rayBinPath !== rayPath)
       throw new Error(
         `Invalid world ray path for chunk (${chunk.cx}, ${chunk.cz}): ${chunk.rayBinPath}`,
@@ -261,7 +261,7 @@ const buildSubMetaArtifact = (
   const n0 = Math.max(1, Math.round(product.heightfield.chunkSize / step0));
   const fineVol = preparedRegion(product, finePipeline(product, n0, step0), originX, originZ).vol;
   const rayExport = extractChunkRayBricks(fineVol, product);
-  const rayPath = `chunks/c_${cx}_${cz}.ray.bin`;
+  const rayPath = worldChunkFile(cx, cz, 'ray');
   const rayBytes = encodeVoxelRayPayload(
     cx,
     cz,

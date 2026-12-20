@@ -531,7 +531,7 @@ world odd_extent {
     0,
   );
   const ddaGlsl = (await import('node:fs')).readFileSync(
-    'packages/library/sdk/three/adapters/v185/shaders/voxelGi/dda.glsl',
+    'packages/library/sdk/three/adapters/v185/shaders/voxelDda.glsl',
     'utf8',
   );
   const glCheck = await runBrowserModule<
@@ -541,7 +541,8 @@ world odd_extent {
     `
     import * as THREE from 'three';
     import { createAshfoxWaterMaterial } from './packages/library/sdk/three/adapters/v185';
-    import { VoxelRayGridResidency, createVoxelRayUniforms } from './packages/library/sdk/three/core/voxelGi/rayGrid';
+    import { VoxelRayGridResidency } from './packages/library/sdk/three/core/voxelGi/rayGrid';
+    import { createVoxelRayUniforms } from './packages/library/sdk/three/core/temporalCamera/frame/contracts';
     import { VOXEL_RAY_TIERS, createVoxelRayBrick, voxelRayCellIndex } from './packages/library/sdk/spec/voxelGi';
     ${THREE_TEST_PRELUDE}
     export function run(p: { ddaGlsl: string }) {
@@ -553,7 +554,7 @@ world odd_extent {
       b.albedoOcc.set([0, 0, 255, 255], voxelRayCellIndex(2, 1, 1) * 4);
       g.commitChunk('cn', { cx: -1, cz: 0, minBy: 0, maxBy: 0, bricks: [a] }, 8, -8, 0);
       g.commitChunk('cp', { cx: 0, cz: 0, minBy: 0, maxBy: 0, bricks: [b] }, 8, 0, 0);
-      const u = createVoxelRayUniforms(g.indirectionTex, 'high'); g.syncUniforms(u);
+      const u = createVoxelRayUniforms(g.indirectionTex); g.syncUniforms(u);
       const mat = new THREE.ShaderMaterial({
         glslVersion: THREE.GLSL3, uniforms: u as any,
         vertexShader: 'void main(){gl_Position=vec4(position.xy,0.0,1.0);}',

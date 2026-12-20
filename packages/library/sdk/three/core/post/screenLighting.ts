@@ -4,10 +4,14 @@
 import * as THREE from 'three';
 import type { LookQualityTier } from '../../../spec/look';
 import screenLightingGlsl from '../../adapters/v185/shaders/screenLighting.glsl';
-import ddaGlsl from '../../adapters/v185/shaders/voxelGi/dda.glsl';
+import ddaGlsl from '../../adapters/v185/shaders/voxelDda.glsl';
 import { parseGlslSections } from '../glslSections';
-import { GI_MAX_BRICKS, type Phase2ProducerBundle } from '../temporalCamera/frame/contracts';
-import { MAX_AREA_LIGHTS, createEmptyRay3DTex } from '../voxelGi/rayGrid';
+import {
+  GI_MAX_BRICKS,
+  MAX_AREA_LIGHTS,
+  createEmptyRay3DTex,
+  type Phase2ProducerBundle,
+} from '../temporalCamera/frame/contracts';
 
 interface ScreenLightTierConfig {
   readonly directions: number;

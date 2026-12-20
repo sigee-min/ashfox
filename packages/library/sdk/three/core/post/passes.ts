@@ -9,12 +9,11 @@ import {
   type AutoExposureConfig,
 } from '../../../spec/post';
 import postGlsl from '../../adapters/v185/shaders/post.glsl';
-import ddaGlsl from '../../adapters/v185/shaders/voxelGi/dda.glsl';
+import ddaGlsl from '../../adapters/v185/shaders/voxelDda.glsl';
 import { parseGlslSections } from '../glslSections';
 import { PostGbufferPass } from '../postGbuffer';
 import { PostTargetPool } from '../postTargets';
-import type { Phase2ProducerBundle } from '../temporalCamera/frame/contracts';
-import { createEmptyRay3DTex } from '../voxelGi/rayGrid';
+import { createEmptyRay3DTex, type Phase2ProducerBundle } from '../temporalCamera/frame/contracts';
 import { isWorldWaterMesh } from '../worldWaterMount';
 import { PostMotionPass, isDynamicMotionMesh } from './motion';
 import { PostScreenLightingPass } from './screenLighting';

@@ -8,7 +8,10 @@ import { threeAdapter, type ThreeCsm, type ThreeProgramHook } from '../adapter';
 import {
   GI_DIRTY_BRICKS_PER_FRAME,
   GI_MAX_BRICKS,
+  MAX_AREA_LIGHTS,
   VOXEL_GI_DEFAULT_ATLAS_LAYOUT,
+  createEmptyRay3DTex,
+  createVoxelRayUniforms,
   resolveVoxelGiAtlasTexel,
   type Phase2AreaLightInput,
   type Phase2GiUniforms,
@@ -19,7 +22,6 @@ import {
   type Phase2VoxelGiChunkInput,
   type Phase2VoxelGiProducer,
 } from './frame/contracts';
-import { MAX_AREA_LIGHTS, createEmptyRay3DTex, createVoxelRayUniforms } from '../voxelGi/rayGrid';
 import {
   GiAtlasPacker,
   bindGiSceneMaterials,
@@ -378,7 +380,7 @@ export function createPhase2FrameController(
   const lastRootMatrix = new THREE.Matrix4();
   const giUniforms = createGiUniforms(runtime.voxelGi);
   const fallbackRay3D = createEmptyRay3DTex();
-  const rayUniforms: Phase2RayUniforms = createVoxelRayUniforms(fallbackRay3D, ctx.tier);
+  const rayUniforms: Phase2RayUniforms = createVoxelRayUniforms(fallbackRay3D);
   let [hasRootMatrix, giDirty, giNeedsBind, giWasActive, disposed] = [
     false,
     false,

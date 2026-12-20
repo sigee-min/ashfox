@@ -25,6 +25,11 @@ const chunkArtifactPaths = (chunk: WorldManifestWire['chunks'][number]): string[
     if (chunk.giBinPath !== giPath) throw new Error('Invalid world GI path');
     paths.push(giPath);
   }
+  if ('rayBinPath' in chunk) {
+    const rayPath = worldChunkFile(chunk.cx, chunk.cz, 'ray');
+    if (chunk.rayBinPath !== rayPath) throw new Error('Invalid world ray path');
+    paths.push(rayPath);
+  }
   return paths;
 };
 

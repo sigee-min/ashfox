@@ -14,7 +14,12 @@ import {
   type VoxelRayTier,
   type VoxelRayTierConfig,
 } from '../../../spec/voxelGi';
-import type { Phase2RayUniforms, Phase2VoxelGiChunkInput } from '../temporalCamera/frame/contracts';
+import { worldChunkFile } from '../../../spec/worldManifest';
+import {
+  makeNearest3DTex,
+  type Phase2RayUniforms,
+  type Phase2VoxelGiChunkInput,
+} from '../temporalCamera/frame/contracts';
 
 const TIER_FALLBACK_ORDER: readonly VoxelRayTier[] = ['ultra', 'high', 'balanced', 'mobile'];
 
@@ -53,15 +58,13 @@ export const selectVoxelRayTierConfig = (
   return { tier: 'mobile', cfg: VOXEL_RAY_TIERS.mobile };
 };
 
-const rayChunkFile = (cx: number, cz: number): string => `chunks/c_${cx}_${cz}.ray.bin`;
-
 /** Fail-closed decoder for `chunks/c_{cx}_{cz}.ray.bin` (`ARAY` v1). */
 export const decodeVoxelRayChunk = async (
   input: Phase2VoxelGiChunkInput,
 ): Promise<VoxelRayChunkPayload | null> => {
   const rayPath = input.rayBinPath;
   if (!rayPath) return null;
-  const expectedPath = rayChunkFile(input.cx, input.cz);
+  const expectedPath = worldChunkFile(input.cx, input.cz, 'ray');
   if (rayPath !== expectedPath) {
     throw new Error(`Voxel ray payload path mismatch: ${rayPath} != ${expectedPath}`);
   }
@@ -70,26 +73,6 @@ export const decodeVoxelRayChunk = async (
     throw new Error(`Voxel ray payload missing for chunk (${input.cx}, ${input.cz})`);
   }
   return decodeVoxelRayPayload(bytes, { cx: input.cx, cz: input.cz });
-};
-
-const makeNearest3DTex = (
-  data: Uint8Array,
-  w: number,
-  h: number,
-  d: number,
-): THREE.Data3DTexture => {
-  const tex = new THREE.Data3DTexture(data, w, h, d);
-  tex.format = THREE.RGBAFormat;
-  tex.type = THREE.UnsignedByteType;
-  tex.minFilter = THREE.NearestFilter;
-  tex.magFilter = THREE.NearestFilter;
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.wrapR = THREE.ClampToEdgeWrapping;
-  tex.generateMipmaps = false;
-  tex.unpackAlignment = 1;
-  tex.needsUpdate = true;
-  return tex;
 };
 
 interface RaySlotEntry {
@@ -129,52 +112,6 @@ export interface VoxelRayGridDiagnostics {
   readonly uploadCount: number;
   readonly peakDirtyBatch: number;
 }
-
-export const createEmptyRay3DTex = (): THREE.Data3DTexture =>
-  makeNearest3DTex(new Uint8Array(4), 1, 1, 1);
-
-export const MAX_AREA_LIGHTS = 8;
-
-export const createVoxelRayUniforms = (
-  fallback3D: THREE.Data3DTexture,
-  tier: VoxelRayTier = 'high',
-): Phase2RayUniforms => {
-  const cfg = VOXEL_RAY_TIERS[tier];
-  return {
-    uAshfoxRayIndirection3D: { value: fallback3D },
-    uAshfoxRayGeom3D: { value: fallback3D },
-    uAshfoxRayEmissive3D: { value: fallback3D },
-    uAshfoxRayOriginBrick: { value: new THREE.Vector3(0, 0, 0) },
-    uAshfoxRayIndirSize: {
-      value: new THREE.Vector3(
-        Math.max(1, cfg.indirectionBricks[0]),
-        Math.max(1, cfg.indirectionBricks[1]),
-        Math.max(1, cfg.indirectionBricks[2]),
-      ),
-    },
-    uAshfoxRayPoolBricks: {
-      value: new THREE.Vector3(
-        Math.max(1, cfg.poolBricks[0]),
-        Math.max(1, cfg.poolBricks[1]),
-        Math.max(1, cfg.poolBricks[2]),
-      ),
-    },
-    uAshfoxRayReady: { value: 0 },
-    uAshfoxRayMaxSteps: { value: cfg.maxSteps },
-    uAshfoxRayMaxReach: { value: cfg.maxReachM },
-    uAshfoxRayGiRays: { value: cfg.giRays },
-    uAshfoxRayShadowRays: { value: cfg.areaShadowRays },
-    uAshfoxRaySkyBounce: { value: new THREE.Vector3(0.36, 0.42, 0.56) },
-    uAshfoxRayGroundBounce: { value: new THREE.Vector3(0.22, 0.2, 0.18) },
-    uAshfoxAreaLightCount: { value: 0 },
-    uAshfoxAreaLightPosRadius: {
-      value: Array.from({ length: MAX_AREA_LIGHTS }, () => new THREE.Vector4()),
-    },
-    uAshfoxAreaLightColorExt: {
-      value: Array.from({ length: MAX_AREA_LIGHTS }, () => new THREE.Vector4()),
-    },
-  };
-};
 
 /**
  * Bounded 3D sparse brick residency manager for 1 m voxel DDA tracing.

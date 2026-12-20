@@ -12,9 +12,8 @@ import type { ResolvedWater } from '../../spec/worldManifest';
 import { DEPTH_SURFACE_NEUTRAL_DEFAULTS, DEPTH_SURFACE_TUNING } from '../../spec/depthSurface';
 import { threeAdapter } from './adapter';
 import { CLOUD_VOLUME_CONFIG } from './cloudVolume';
-import ddaGlsl from '../adapters/v185/shaders/voxelGi/dda.glsl';
-import { createEmptyRay3DTex } from './voxelGi/rayGrid';
-import type { Phase2RayUniforms } from './temporalCamera/frame/contracts';
+import ddaGlsl from '../adapters/v185/shaders/voxelDda.glsl';
+import { createEmptyRay3DTex, type Phase2RayUniforms } from './temporalCamera/frame/contracts';
 import {
   ThreeWaterSnapshotPool,
   type WaterSnapshotStats,
