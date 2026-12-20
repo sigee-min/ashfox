@@ -513,7 +513,7 @@
       "cognitive": 48
     },
     "packages/library/sdk/three/core/postGbuffer.ts::PostGbufferPass/syncProxy": {
-      "cognitive": 29
+      "cognitive": 28
     },
     "packages/library/sdk/three/core/runtime.ts::createAshfoxRuntime": {
       "lines": 293,
