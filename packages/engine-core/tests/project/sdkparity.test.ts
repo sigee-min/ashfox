@@ -171,6 +171,26 @@ const producerSubsets: [string, string][] = [];
   for (const s of [three, gd.content, cs.content]) {
     assert.ok(syms.every((k) => s.includes(`ashfoxPost${k}`)) && !s.includes('ashfoxMulMat4Vec4'));
   }
+  const gdAll = generateRuntimeSdk('godot', ['m']);
+  const csAll = generateRuntimeSdk('unity', ['m']);
+  assert.ok(
+    gdAll
+      .find((x) => x.fileName === 'ashfox_runtime.gd')!
+      .content.includes('const ASHFOX_P2_PRODUCERS := ["voxelGi","depthSurface"]') &&
+      !gdAll.some((x) =>
+        /sunVisibility|voxel_gi_propagate|voxel_gi_sample|canopy_foliage/u.test(x.fileName),
+      ),
+    'godot bundle omits deleted sunVisibility and unused voxelGi shaders',
+  );
+  assert.ok(
+    csAll
+      .find((x) => x.fileName === 'AshfoxRuntime.cs')!
+      .content.includes('Phase2ProducerIds = new string[] { "voxelGi", "depthSurface" }') &&
+      !csAll.some((x) =>
+        /sunVisibility|VoxelGiPropagate|VoxelGiCore|CanopyFoliage/u.test(x.fileName),
+      ),
+    'unity bundle omits deleted sunVisibility and unused voxelGi shaders',
+  );
   // 1c. Phase 2 producer inventory, nested shader aliases, execution, removal & fail-closed errors.
   const host = globalThis as { ASHFOX_SDK_LIBRARY?: Readonly<Record<string, string | undefined>> };
   const baseLib = host.ASHFOX_SDK_LIBRARY!;
