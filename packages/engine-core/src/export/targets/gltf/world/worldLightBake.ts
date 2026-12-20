@@ -213,10 +213,10 @@ const leafTransmittanceAt = (
   cx: number,
   ly: number,
   cz: number,
-): number => {
-  if (leaves.lv.count === 0) return 0;
+): number | undefined => {
+  if (leaves.lv.count === 0) return undefined;
   const code = sampleCoarseLeaf(leaves.lv, cx, ly, cz, leaves.factor);
-  if (code <= 0) return 0;
+  if (code <= 0) return undefined;
   const slot = table.leaves.slots[code - 1];
   const recipe = slot !== undefined ? table.records[slot]?.recipe : undefined;
   return recipe && 'translucency' in recipe.value ? recipe.value.translucency : 0.34;
@@ -319,7 +319,7 @@ const accumulateCellVoxel = (
   const code = vol.layers[vIdx]!;
   if (code <= 0) {
     const trans = leafTransmittanceAt(table, leaves, vx - 1, vy, vz - 1);
-    if (trans > 0) {
+    if (trans !== undefined) {
       acc.opSum += 0.65;
       acc.trSum += trans;
     }
