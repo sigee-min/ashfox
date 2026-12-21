@@ -587,6 +587,85 @@ static func _run_voxel_gi(runtime: AshfoxRuntime, data: Dictionary, check: Calla
 	r_ext.dispose()
 	return "8:0:8"
 
+static func _run_world_data_contract(runtime: AshfoxRuntime, data: Dictionary, check: Callable) -> String:
+	var doc: Dictionary = data["worldData"].duplicate(true)
+	for cm in doc.get("chunks", []):
+		cm.erase("giBinPath"); cm.erase("giBrickCount"); cm.erase("voxelGi")
+	var reordered: Dictionary = JSON.parse_string(JSON.stringify(doc))
+	var before_worlds := runtime._worlds.size()
+	var w := runtime.load_world_from_dict(reordered, "res://")
+	check.call(w != null and _near(float(w.manifest["seaLevel"]), 2.0, 1e-5), "worldData seaLevel hydrated")
+	check.call(bool(w.manifest["worldState"]["urbanStageLighting"]) == true, "urbanStageLighting hydrated")
+	check.call(str(w.manifest["worldState"]["nightLights"][0]["id"]) == "lamp\"a", "escaped light id preserved")
+	check.call(w.manifest["worldState"]["interiorLights"][0].has("enclosure"), "interior light enclosure preserved")
+	check.call(w.manifest["worldState"]["subterraneanLights"].size() == 1, "subterranean light preserved")
+	check.call(str(w.manifest["zones"][0]["name"]) == "zone\"a", "escaped zone name preserved")
+	# Canopy acquired once, deduplicated across churn, released on dispose, reacquired on reload.
+	var first_canopy := w.canopy()
+	check.call(first_canopy != null and first_canopy.name == "world_canopy", "canopy GLB acquired at world scope")
+	check.call(w.acquire_canopy() and w.canopy() == first_canopy, "acquire_canopy is idempotent")
+	var extra_canopy := Node3D.new()
+	check.call(not w.register_canopy(extra_canopy) and w.canopy() == first_canopy, "register_canopy rejects duplicate")
+	extra_canopy.free()
+	var count_canopy := func(node: Node) -> int:
+		var n := 0
+		for ch in node.get_children():
+			if ch.name == "world_canopy": n += 1
+		return n
+	w.register_chunk(0, 0, Node3D.new()); w.unload_chunk(0, 0); w.register_chunk(0, 0, Node3D.new())
+	check.call(count_canopy.call(w.root) == 1, "canopy survives chunk churn without duplication")
+	# Life API exposes routes, stops, seat, pasture yard, radii, center, holds, phase and movement.
+	var life: Dictionary = w.life()
+	var res_loop: Dictionary = life["residents"][0]["loops"][0]
+	check.call(res_loop["points"].size() == 2 and res_loop["stops"][0]["seat"].size() == 3, "life resident route and seat")
+	var animal: Dictionary = life["animals"][0]
+	check.call(str(animal["yard"]) == "pasture_north" and _near(float(animal["speedMps"]), 2.1, 1e-4) and animal["loops"].size() == 1, "life animal pasture and speed")
+	var flock: Dictionary = life["flocks"][0]
+	check.call(_near(float(flock["radius"]), 14.0, 1e-4) and flock["center"].size() == 3, "life flock radius and center")
+	var veh: Dictionary = life["vehicles"][0]
+	check.call(_near(float(veh["phase"]), 0.25, 1e-4) and veh["holds"].size() == 1 and veh["points"].size() == 2, "life vehicle route and holds")
+	# Bad canopy path fails cleanly without push_error or duplicate.
+	var bad_canopy := AshfoxRuntime.AshfoxWorldHandle.new({"id": "bad_c", "size": 64, "chunkSize": 32, "canopyFile": "../escape.glb", "heightBin": doc["heightBin"], "chunks": []}, "res://", null)
+	check.call(not bad_canopy.acquire_canopy() and bad_canopy.canopy() == null, "traversal canopyFile rejected")
+	bad_canopy.dispose()
+	var miss_canopy := AshfoxRuntime.AshfoxWorldHandle.new({"id": "miss_c", "size": 64, "chunkSize": 32, "canopyFile": "raw/missing_canopy.glb", "heightBin": doc["heightBin"], "chunks": []}, "res://", null)
+	check.call(not miss_canopy.acquire_canopy() and miss_canopy.canopy() == null, "missing canopyFile rejected")
+	miss_canopy.dispose()
+	# Malformed retained stage, lights, and life spatial/stage fields rejected.
+	var bad_urban: Dictionary = doc.duplicate(true); bad_urban["worldState"]["urbanStageLighting"] = "yes"
+	check.call(AshfoxRuntime.AshfoxWorldWire.manifest_error(bad_urban) != "", "reject non-bool urbanStageLighting")
+	var bad_hex: Dictionary = doc.duplicate(true); bad_hex["worldState"]["timeStages"][0]["skyColor"] = "bad"
+	check.call(AshfoxRuntime.AshfoxWorldWire.manifest_error(bad_hex) != "", "reject invalid stage hex color")
+	var bad_stage_life: Dictionary = life.duplicate(true); bad_stage_life["flocks"][0]["stages"] = ["midnight"]
+	check.call(not AshfoxRuntime.AshfoxLifeModels.read(bad_stage_life, "res://", {}), "reject invalid life stage")
+	var bad_rad_life: Dictionary = life.duplicate(true); bad_rad_life["flocks"][0]["radius"] = -1.0
+	check.call(not AshfoxRuntime.AshfoxLifeModels.read(bad_rad_life, "res://", {}), "reject negative flock radius")
+	var bad_stop_life: Dictionary = life.duplicate(true); bad_stop_life["residents"][0]["loops"][0]["stops"][0]["at"] = 99
+	check.call(not AshfoxRuntime.AshfoxLifeModels.read(bad_stop_life, "res://", {}), "reject out-of-range stop.at")
+	var bad_center_life: Dictionary = life.duplicate(true); bad_center_life["flocks"][0]["center"] = [1, 2]
+	check.call(not AshfoxRuntime.AshfoxLifeModels.read(bad_center_life, "res://", {}), "reject malformed flock center")
+	# Water occupancy vs fallback height: dry cave below sea level, wet cell, shoreline, absent water.
+	var cam := Camera3D.new(); runtime.add_child(cam)
+	cam.global_position = Vector3(1.0, -5.0, 1.0)
+	check.call(is_nan(w.sample_water_cell_y(cam.global_position)) and _near(w.update_underwater_optics(cam), 0.0, 1e-5), "absent water dry below sea level")
+	w._ensure_water_grid(); w._mark_water_cell(8, 8, 2.0); w._rebuild_shore_map_texture()
+	cam.global_position = Vector3(1.0, 1.0, 1.0)
+	check.call(_near(w.sample_water_cell_y(cam.global_position), 2.0, 1e-5) and _near(w.update_underwater_optics(cam), 1.0, 1e-5), "wet cell submerged")
+	cam.global_position = Vector3(1.0, 3.0, 1.0)
+	check.call(_near(w.update_underwater_optics(cam), 0.0, 1e-5), "above wet cell dry")
+	cam.global_position = Vector3(4.1, -5.0, 1.0)
+	check.call(is_nan(w.sample_water_cell_y(cam.global_position)) and _near(w.update_underwater_optics(cam), 0.0, 1e-5), "dry cave/shoreline below sea level stays dry next to wet cell")
+	check.call(_near(w.resolve_water_y_at(cam.global_position), 2.0, 1e-5), "fallback height stays separate from occupancy")
+	cam.global_position = Vector3(999.0, -5.0, 1.0)
+	check.call(is_nan(w.sample_water_cell_y(cam.global_position)) and _near(w.update_underwater_optics(cam), 0.0, 1e-5), "out-of-bounds stays dry")
+	runtime.remove_child(cam); cam.free()
+	w.dispose()
+	check.call(w.canopy() == null and runtime._worlds.size() == before_worlds, "dispose releases canopy")
+	var w2 := runtime.load_world_from_dict(doc, "res://")
+	check.call(w2 != null and w2.canopy() != null and count_canopy.call(w2.root) == 1, "reload acquires single canopy")
+	w2.dispose()
+	return "2603:ok"
+
 static func _run_pass(runtime: AshfoxRuntime, data: Dictionary, check: Callable) -> String:
 	return "|".join(PackedStringArray([
 		_run_points(check),
@@ -595,6 +674,7 @@ static func _run_pass(runtime: AshfoxRuntime, data: Dictionary, check: Callable)
 		_run_camera_and_world(runtime, data, check),
 		_run_bake_water_ssr_and_depth(runtime, data, check),
 		_run_voxel_gi(runtime, data, check),
+		_run_world_data_contract(runtime, data, check),
 	]))
 
 static func run(runtime: AshfoxRuntime, data: Dictionary, check: Callable) -> void:

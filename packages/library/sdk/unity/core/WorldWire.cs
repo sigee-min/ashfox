@@ -77,8 +77,12 @@ namespace Ashfox.Runtime
                         case 'f': sb.Append('\f'); break;
                         case 'u':
                             if (_i + 4 > _s.Length) throw Bad();
+                            for (int h = 0; h < 4; h++) if (!Uri.IsHexDigit(_s[_i + h])) throw Bad();
                             sb.Append((char)int.Parse(_s.Substring(_i, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture)); _i += 4; break;
-                        default: sb.Append(e); break;
+                        case '"':
+                        case '\\':
+                        case '/': sb.Append(e); break;
+                        default: throw Bad();
                     }
                 }
                 throw Bad();
@@ -164,6 +168,9 @@ namespace Ashfox.Runtime
             return LookError(value, true);
         }
 
+        private static bool IsHexColor(object v) =>
+            v is string s && s.Length == 7 && s[0] == '#' && Array.TrueForAll(s.Substring(1).ToCharArray(), Uri.IsHexDigit);
+
         private static string LookError(object value, bool glb)
         {
             string root = glb ? "look" : "atmosphere";
@@ -175,8 +182,8 @@ namespace Ashfox.Runtime
             error = Nested("grade", Grade) ?? Nested("clouds", Clouds) ?? Nested("valleyMist", Valley) ?? Nested("weather", Weather);
             if (glb) error = error ?? Nested("sky", Sky) ?? Nested("sun", Sun) ?? Nested("bounce", Bounce) ?? Nested("fog", Fog);
             if (error != null) return error;
-            string fog = glb ? (string)((Dictionary<string, object>)record["fog"])["color"] : (string)record["fogColor"];
-            if (fog.Length != 7 || fog[0] != '#' || !Array.TrueForAll(fog.Substring(1).ToCharArray(), Uri.IsHexDigit))
+            object fog = glb ? ((Dictionary<string, object>)record["fog"])["color"] : record["fogColor"];
+            if (!IsHexColor(fog))
                 return root + " invalid fog color";
             double coverage = (double)((Dictionary<string, object>)record["clouds"])["coverage"];
             if (coverage < 0 || coverage > 1) return root + ".clouds.coverage outside [0,1]";
@@ -214,7 +221,41 @@ namespace Ashfox.Runtime
             return index < 0 ? (1 << TimeStages.Length) - 1 : 1 << index;
         }
 
-        private static bool IsTimeStage(object v) => v is string s && Array.IndexOf(TimeStages, s) >= 0;
+        internal static bool IsTimeStage(object v) => v is string s && Array.IndexOf(TimeStages, s) >= 0;
+
+        private static readonly (string Key, string Kind, bool Required, object Value)[] LightFields = {
+            ("fixture", "text", true, null), ("position", "vec3", true, null), ("color", "text", true, null),
+            ("radius", "finite", true, null), ("intensity", "finite", true, null), ("flicker", "finite", false, null),
+            ("id", "text", false, null), ("sourceKind", "text", false, null), ("enclosure", "record", false, null),
+        };
+        private static readonly (string Key, string Kind, bool Required, object Value)[] LightBox = {
+            ("min", "vec3", true, null), ("max", "vec3", true, null),
+        };
+        private static readonly string[] LightLists = { "nightLights", "interiorLights", "subterraneanLights" };
+
+        internal static string LightsError(object stateObj, IDictionary<string, double> fixtures)
+        {
+            if (!(stateObj is Dictionary<string, object> state)) return null;
+            foreach (var field in LightLists)
+            {
+                if (!state.TryGetValue(field, out object raw)) continue;
+                if (!(raw is List<object> items)) return "worldState." + field + " must be a list";
+                for (int i = 0; i < items.Count; i++)
+                {
+                    string label = "worldState." + field + "[" + i + "]";
+                    string err = RecordError(items[i], LightFields, label, false);
+                    if (err != null) return err;
+                    var item = (Dictionary<string, object>)items[i];
+                    string fixture = (string)item["fixture"];
+                    if (!fixtures.ContainsKey(fixture)) return "Unknown fixture in " + label + ": " + fixture;
+                    if (item.TryGetValue("sourceKind", out object sk) && sk is string s && s == "building" && !item.ContainsKey("id"))
+                        return label + " requires a building mount id";
+                    if (item.TryGetValue("enclosure", out object enc) && (err = RecordError(enc, LightBox, label + ".enclosure", false)) != null)
+                        return err;
+                }
+            }
+            return null;
+        }
 
         private static string WeatherError(object value)
         {
@@ -234,11 +275,21 @@ namespace Ashfox.Runtime
         private static string StagesError(object v)
         {
             if (!(v is Dictionary<string, object> state)) return null;
+            if (state.TryGetValue("urbanStageLighting", out object u) && !(u is bool)) return "worldState.urbanStageLighting must be a boolean";
             if (state.TryGetValue("defaultStage", out object d) && !IsTimeStage(d)) return "worldState.defaultStage is not a time stage";
             if (!state.TryGetValue("timeStages", out object t)) return null;
             if (!(t is List<object> stages)) return "worldState.timeStages must be a list";
             for (int i = 0; i < stages.Count; i++)
-                if (!(stages[i] is Dictionary<string, object> e && e.TryGetValue("stage", out object s) && IsTimeStage(s))) return "worldState.timeStages[" + i + "].stage is not a time stage";
+            {
+                string label = "worldState.timeStages[" + i + "]";
+                if (!(stages[i] is Dictionary<string, object> e && e.TryGetValue("stage", out object s) && IsTimeStage(s)))
+                    return label + ".stage is not a time stage";
+                foreach (var key in new[] { "skyColor", "horizonColor", "fogColor" })
+                    if (e.TryGetValue(key, out object col) && !IsHexColor(col)) return label + "." + key + " invalid hex color";
+                foreach (var key in new[] { "sunElevationDeg", "sunAzimuthDeg", "fogDensity" })
+                    if (e.TryGetValue(key, out object num) && !IsNum(num, out _)) return label + "." + key + " must be finite";
+                if (e.TryGetValue("ambientRgb", out object rgb) && !Vec3Ok(rgb)) return label + ".ambientRgb must be a vec3";
+            }
             return null;
         }
 

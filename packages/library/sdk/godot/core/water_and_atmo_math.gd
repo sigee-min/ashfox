@@ -91,6 +91,19 @@
 			_water_grid_w = 0
 		_rebuild_shore_map_texture()
 
+	func sample_water_cell_y(pos: Vector3) -> float:
+		return _sample_water_cell_y(pos)
+
+	func _sample_water_cell_y(pos: Vector3) -> float:
+		if not _has_water_grid or _water_grid_w <= 0:
+			return NAN
+		var half: float = maxf(4.0, float(manifest["size"])) * 0.5
+		var gx: int = int(floor((pos.x + half) / 4.0))
+		var gz: int = int(floor((pos.z + half) / 4.0))
+		if gx < 0 or gx >= _water_grid_w or gz < 0 or gz >= _water_grid_w:
+			return NAN
+		return _water_grid_y[gz * _water_grid_w + gx]
+
 	func _sample_water_grid_y(pos: Vector3) -> float:
 		if not _has_water_grid or _water_grid_w <= 0:
 			return NAN
@@ -355,14 +368,14 @@
 
 	func update_underwater_optics(main_cam: Camera3D, water_y: float = NAN) -> float:
 		if is_nan(water_y) and main_cam != null:
-			water_y = _sample_water_grid_y(main_cam.global_position)
+			water_y = _sample_water_cell_y(main_cam.global_position)
 		if not is_nan(water_y):
 			_water_plane_y = water_y
 		if main_cam == null:
 			return 0.0
 		var uw: float = 0.0
 		if not is_nan(water_y):
-			var t: float = clampf((_water_plane_y + 0.08 - main_cam.global_position.y) / 0.20, 0.0, 1.0)
+			var t: float = clampf((water_y + 0.08 - main_cam.global_position.y) / 0.20, 0.0, 1.0)
 			uw = t * t * (3.0 - 2.0 * t)
 		_push_water_param("underwater_factor", uw)
 		return uw

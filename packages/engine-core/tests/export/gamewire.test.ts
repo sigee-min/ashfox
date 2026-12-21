@@ -16,8 +16,10 @@ import {
   nativeTools,
   checkNativeWire,
   checkNativeWetBinding,
+  worldDataFixture,
   type SoundDurationVectors,
 } from '../support/nativewire/native';
+import { wetFixture } from '../support/nativewire/wetfixture';
 import { ambienceManifestCases } from '../support/worldcases';
 import { GAME_WIRE_LIMITS } from '../../../../packages/library/sdk/spec/gameManifest';
 import {
@@ -26,6 +28,12 @@ import {
   type WetShelterChunk,
 } from '../../../../packages/library/sdk/spec/wetness';
 import { readAsubSubData } from '../../../../packages/library/sdk/spec/worldWire';
+import { readWorldManifest } from '../../../../packages/library/sdk/spec/worldManifest';
+import {
+  createEmptyElevationGrid,
+  resolveCameraWaterSample,
+  stampWaterTriCells,
+} from '../../../../packages/library/sdk/three/core/worldWaterMath';
 import {
   decodeAshfoxSubSpans,
   queryChunkWalkableAt,
@@ -567,6 +575,28 @@ const testManifestParity = async (): Promise<void> => {
   assert.notEqual(csMutant, cs);
   const tools = nativeTools();
   testAsubConformance(tools);
+  {
+    const base = worldDataFixture(wetFixture().manifest, {
+      residentModels: ['miner'],
+      ambientEmitters: [],
+    });
+    assert.equal(readWorldManifest(base).seaLevel, 2);
+    assert.throws(
+      () => readWorldManifest({ ...base, worldState: { urbanStageLighting: 'yes' } }),
+      /urbanStageLighting/,
+    );
+    const grid = createEmptyElevationGrid(-32, -32, 32, 32);
+    assert.equal(resolveCameraWaterSample(grid, { x: 0, y: -5, z: 0 }, 2).submerged, false);
+    stampWaterTriCells(grid, 0, 0, 3.5, 0, 0, 3.5, 2);
+    assert.deepEqual(
+      [
+        [1, 1, 1],
+        [1, 3, 1],
+        [4.1, -5, 1],
+      ].map(([x, y, z]) => resolveCameraWaterSample(grid, { x: x!, y: y!, z: z! }, 2).submerged),
+      [true, false, false],
+    );
+  }
   checkNativeWire(tools, gd, cs, cases, ambienceManifestCases, {
     gdMutant,
     csMutant,

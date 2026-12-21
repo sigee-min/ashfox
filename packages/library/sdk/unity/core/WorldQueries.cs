@@ -181,6 +181,8 @@
         {
             if (_disposed) return; _disposed = true;
             _lifeModels.Clear();
+            CanopyGlb = null; CanopyFile = ""; _canopyAcquired = false;
+            if (CanopyObject != null) { UnityEngine.Object.Destroy(CanopyObject); CanopyObject = null; }
             DisposeVoxelGi();
             DisposeAmbience();
             DisposeAmbient();

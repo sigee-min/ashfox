@@ -355,12 +355,59 @@
         public const string AshfoxWorldTerrainPomShader = AshfoxWorldTerrainArrayShader;
         private readonly Dictionary<string, AshfoxLifeModel> _lifeModels;
         public IReadOnlyDictionary<string, AshfoxLifeModel> LifeModels => _lifeModels;
+        public AshfoxWorldLife Life => Manifest?.worldState?.life;
+        private bool _canopyAcquired;
+        public byte[] CanopyGlb { get; private set; }
+        public string CanopyFile { get; private set; } = "";
+        public GameObject CanopyObject { get; private set; }
+        public bool HasCanopy => CanopyGlb != null || CanopyObject != null;
         public AshfoxWorldManifest Manifest { get; }
         public bool IsDisposed => _disposed;
         public string BaseDir { get; }
         public string ActiveTimeStage { get; private set; }
         public string ActiveWeather { get; private set; }
         public GameObject Root { get; }
+        internal static bool IsSafeRelPath(string uri)
+        {
+            if (string.IsNullOrEmpty(uri) || uri.Contains("://") || Path.IsPathRooted(uri) || uri[0] == '/' || uri[0] == '\\') return false;
+            foreach (var part in uri.Replace('\\', '/').Split('/'))
+                if (part == "..") return false;
+            return true;
+        }
+        internal void AcquireCanopy()
+        {
+            if (_disposed || _canopyAcquired || string.IsNullOrEmpty(Manifest.canopyFile)) return;
+            if (!IsSafeRelPath(Manifest.canopyFile)) throw new InvalidDataException("Unsafe canopyFile path: " + Manifest.canopyFile);
+            if (string.IsNullOrEmpty(BaseDir)) throw new InvalidDataException("World canopy sidecar missing base directory");
+            string full = Path.Combine(BaseDir, Manifest.canopyFile);
+            if (!File.Exists(full)) throw new InvalidDataException("World canopy sidecar missing: " + Manifest.canopyFile);
+            var bytes = File.ReadAllBytes(full);
+            if (!ResolvedCamera.TryReadGlbChunks(bytes, out _, out _, out _))
+                throw new InvalidDataException("Invalid world canopy GLB: " + Manifest.canopyFile);
+            CanopyGlb = bytes;
+            CanopyFile = Manifest.canopyFile;
+            _canopyAcquired = true;
+        }
+        public bool RegisterCanopy(GameObject canopyGo, byte[] glb = null)
+        {
+            if (_disposed) { if (canopyGo != null) UnityEngine.Object.Destroy(canopyGo); return false; }
+            if (CanopyObject != null) return ReferenceEquals(CanopyObject, canopyGo);
+            if (glb != null)
+            {
+                if (!ResolvedCamera.TryReadGlbChunks(glb, out _, out _, out _))
+                    throw new InvalidDataException("Invalid world canopy GLB");
+                if (canopyGo != null) AshfoxWorldBatch.AttachNodeMetaFromGlb(canopyGo, glb);
+                if (CanopyGlb == null) { CanopyGlb = glb; _canopyAcquired = true; }
+            }
+            if (canopyGo == null) return false;
+            canopyGo.name = "world_canopy";
+            AshfoxWorldBatch.StampNodeMeta(canopyGo.transform, "canopy_mist", -1, false);
+            foreach (var r in canopyGo.GetComponentsInChildren<Renderer>(true))
+                if (r != null) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            canopyGo.transform.SetParent(Root.transform, false);
+            CanopyObject = canopyGo;
+            return true;
+        }
         internal AshfoxWorldHandle(AshfoxWorldManifest manifest, string baseDir, Transform parent, Action onDispose, string quality = "balanced")
         {
             Manifest = manifest; BaseDir = baseDir ?? ""; _onDispose = onDispose;

@@ -136,31 +136,125 @@
         }
 
         public void DisposeCrowds() { for (int i = _crowds.Count - 1; i >= 0; i--) _crowds[i].Dispose(); _crowds.Clear(); }
+        private static float[] ReadFloatArray(object raw, string label, int length)
+        {
+            if (!(raw is List<object> list) || (length > 0 && list.Count != length))
+                throw new FormatException("World manifest: " + label + " must be a list of " + length + " numbers");
+            var arr = new float[list.Count];
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (!AshfoxWorldWire.IsNum(list[i], out double d) || !float.IsFinite((float)d))
+                    throw new FormatException("World manifest: " + label + " must contain finite numbers");
+                arr[i] = (float)d;
+            }
+            return arr;
+        }
+        private static AshfoxWorldNightLight[] HydrateLightList(Dictionary<string, object> state, string field)
+        {
+            if (!state.TryGetValue(field, out var raw) || !(raw is List<object> list)) return Array.Empty<AshfoxWorldNightLight>();
+            var arr = new AshfoxWorldNightLight[list.Count];
+            for (int i = 0; i < list.Count; i++)
+            {
+                var d = (Dictionary<string, object>)list[i];
+                var light = new AshfoxWorldNightLight {
+                    id = d.TryGetValue("id", out var idv) && idv is string ids ? ids : "",
+                    sourceKind = d.TryGetValue("sourceKind", out var skv) && skv is string sks ? sks : "",
+                    fixture = (string)d["fixture"],
+                    position = ReadFloatArray(d["position"], "worldState." + field + "[" + i + "].position", 3),
+                    color = (string)d["color"],
+                    radius = (float)(double)d["radius"],
+                    intensity = (float)(double)d["intensity"],
+                    shadow = d.TryGetValue("shadow", out var shv) ? (shv is bool sb && sb) : true,
+                };
+                if (d.TryGetValue("flicker", out var flv) && AshfoxWorldWire.IsNum(flv, out double fl))
+                {
+                    light.hasFlicker = true;
+                    light.flicker = (float)fl;
+                }
+                if (d.TryGetValue("enclosure", out var env) && env is Dictionary<string, object> ed)
+                    light.enclosure = new AshfoxWorldLightEnclosure {
+                        min = ReadFloatArray(ed["min"], "worldState." + field + "[" + i + "].enclosure.min", 3),
+                        max = ReadFloatArray(ed["max"], "worldState." + field + "[" + i + "].enclosure.max", 3),
+                    };
+                arr[i] = light;
+            }
+            return arr;
+        }
+        private static void HydrateWorldState(Dictionary<string, object> wsDoc, AshfoxWorldManifest manifest)
+        {
+            if (manifest.worldState == null) manifest.worldState = new AshfoxWorldState();
+            var ws = manifest.worldState;
+            if (wsDoc.TryGetValue("urbanStageLighting", out var urban) && urban is bool ub) ws.urbanStageLighting = ub;
+            if (wsDoc.TryGetValue("defaultStage", out var defStage) && defStage is string ds) ws.defaultStage = ds;
+            if (wsDoc.TryGetValue("timeStages", out var tsRaw) && tsRaw is List<object> tsList)
+            {
+                ws.timeStages = new AshfoxWorldTimeStage[tsList.Count];
+                for (int i = 0; i < tsList.Count; i++)
+                {
+                    var d = (Dictionary<string, object>)tsList[i];
+                    var st = new AshfoxWorldTimeStage {
+                        stage = (string)d["stage"],
+                        skyColor = d.TryGetValue("skyColor", out var sk) && sk is string sks ? sks : "",
+                        horizonColor = d.TryGetValue("horizonColor", out var hz) && hz is string hzs ? hzs : "",
+                        fogColor = d.TryGetValue("fogColor", out var fg) && fg is string fgs ? fgs : "",
+                        sunElevationDeg = d.TryGetValue("sunElevationDeg", out var el) && AshfoxWorldWire.IsNum(el, out double eld) ? (float)eld : 0f,
+                        sunAzimuthDeg = d.TryGetValue("sunAzimuthDeg", out var az) && AshfoxWorldWire.IsNum(az, out double azd) ? (float)azd : 0f,
+                        fogDensity = d.TryGetValue("fogDensity", out var fd) && AshfoxWorldWire.IsNum(fd, out double fdd) ? (float)fdd : 0f,
+                        ambientRgb = d.TryGetValue("ambientRgb", out var ar) ? ReadFloatArray(ar, "worldState.timeStages[" + i + "].ambientRgb", 3) : Array.Empty<float>(),
+                    };
+                    ws.timeStages[i] = st;
+                }
+            }
+            ws.nightLights = HydrateLightList(wsDoc, "nightLights");
+            ws.interiorLights = HydrateLightList(wsDoc, "interiorLights");
+            ws.subterraneanLights = HydrateLightList(wsDoc, "subterraneanLights");
+        }
         private static void BindWorldSpawnPoints(Dictionary<string, object> document, AshfoxWorldManifest manifest)
         {
             if (manifest == null || !document.TryGetValue("zones", out var rawZones)) return;
-            if (!(rawZones is List<object> zones) || manifest.zones == null || zones.Count != manifest.zones.Length)
-                throw new FormatException("World manifest: zones array mismatch");
+            if (!(rawZones is List<object> zones))
+                throw new FormatException("World manifest: zones must be a list");
+            var hydrated = new AshfoxWorldZone[zones.Count];
             for (int i = 0; i < zones.Count; i++)
             {
-                if (!(zones[i] is Dictionary<string, object> rawZone) || manifest.zones[i] == null)
+                if (!(zones[i] is Dictionary<string, object> rawZone))
                     throw new FormatException($"World manifest: zones[{i}] must be an object");
-                var target = manifest.zones[i].spawnPoints;
-                target.Clear();
-                if (!rawZone.TryGetValue("spawnPoints", out var rawPoints)) continue;
-                if (!(rawPoints is List<object> points))
-                    throw new FormatException($"World manifest: zones[{i}].spawnPoints must be a list");
-                foreach (var pt in points)
+                var existing = manifest.zones != null && i < manifest.zones.Length && manifest.zones[i] != null
+                    ? manifest.zones[i] : new AshfoxWorldZone();
+                if (rawZone.TryGetValue("name", out var nv) && nv is string ns) existing.name = ns;
+                if (rawZone.TryGetValue("kind", out var kv) && kv is string ks) existing.kind = ks;
+                if (rawZone.TryGetValue("danger", out var dv) && AshfoxWorldWire.IsNum(dv, out double dd)) existing.danger = (float)dd;
+                if (rawZone.TryGetValue("bounds", out var bv))
                 {
-                    if (!AshfoxWorldWire.Vec3Ok(pt))
-                        throw new FormatException($"World manifest: zones[{i}].spawnPoints must contain vec3 tuples");
-                    var p = (List<object>)pt;
-                    float x = (float)(double)p[0], y = (float)(double)p[1], z = (float)(double)p[2];
-                    if (!float.IsFinite(x) || !float.IsFinite(y) || !float.IsFinite(z))
-                        throw new FormatException($"World manifest: zones[{i}].spawnPoints must be finite");
-                    target.Add(AshfoxGltfSpace.ToUnity(new Vector3(x, y, z)));
+                    if (!(bv is Dictionary<string, object> bd) ||
+                        !bd.TryGetValue("minX", out var x0v) || !AshfoxWorldWire.IsNum(x0v, out double x0) ||
+                        !bd.TryGetValue("minZ", out var z0v) || !AshfoxWorldWire.IsNum(z0v, out double z0) ||
+                        !bd.TryGetValue("maxX", out var x1v) || !AshfoxWorldWire.IsNum(x1v, out double x1) ||
+                        !bd.TryGetValue("maxZ", out var z1v) || !AshfoxWorldWire.IsNum(z1v, out double z1) ||
+                        x1 < x0 || z1 < z0)
+                        throw new FormatException($"World manifest: zones[{i}].bounds is invalid");
+                    existing.bounds = new AshfoxWorldZoneBounds { minX = (float)x0, minZ = (float)z0, maxX = (float)x1, maxZ = (float)z1 };
                 }
+                var target = existing.spawnPoints;
+                target.Clear();
+                if (rawZone.TryGetValue("spawnPoints", out var rawPoints))
+                {
+                    if (!(rawPoints is List<object> points))
+                        throw new FormatException($"World manifest: zones[{i}].spawnPoints must be a list");
+                    foreach (var pt in points)
+                    {
+                        if (!AshfoxWorldWire.Vec3Ok(pt))
+                            throw new FormatException($"World manifest: zones[{i}].spawnPoints must contain vec3 tuples");
+                        var p = (List<object>)pt;
+                        float x = (float)(double)p[0], y = (float)(double)p[1], z = (float)(double)p[2];
+                        if (!float.IsFinite(x) || !float.IsFinite(y) || !float.IsFinite(z))
+                            throw new FormatException($"World manifest: zones[{i}].spawnPoints must be finite");
+                        target.Add(AshfoxGltfSpace.ToUnity(new Vector3(x, y, z)));
+                    }
+                }
+                hydrated[i] = existing;
             }
+            manifest.zones = hydrated;
         }
         private void DisposeWorldEntities(AshfoxWorldHandle world)
         {
@@ -182,19 +276,34 @@
             AshfoxSdkTuning.Quality(quality);
             string wireError = AshfoxWorldWire.ManifestError(worldJson, out var document);
             if (wireError != null) throw new FormatException("World manifest: " + wireError);
+            if (document.TryGetValue("worldState", out var lightState))
+            {
+                string lightsErr = AshfoxWorldWire.LightsError(lightState, AshfoxWorldNightLight.FixtureWeights);
+                if (lightsErr != null) throw new FormatException("World manifest: " + lightsErr);
+            }
             var manifest = JsonUtility.FromJson<AshfoxWorldManifest>(worldJson);
+            manifest.seaLevel = (float)(double)document["seaLevel"];
+            manifest.horizonFile = document.TryGetValue("horizonFile", out var hf) && hf is string hfs ? hfs : "";
+            manifest.canopyFile = document.TryGetValue("canopyFile", out var cf) && cf is string cfs ? cfs : "";
             if (document.TryGetValue("atmosphere", out var atmoRaw) && atmoRaw is Dictionary<string, object> atmoDoc && manifest.atmosphere != null)
                 manifest.atmosphere.BindWeatherAndClouds(atmoDoc);
-            if (document.TryGetValue("worldState", out var wsRaw) && wsRaw is Dictionary<string, object> wsDoc &&
-                wsDoc.TryGetValue("weatherPresets", out var wpRaw) && wpRaw is List<object> wpList &&
-                manifest.worldState?.weatherPresets != null)
-                for (int i = 0; i < wpList.Count && i < manifest.worldState.weatherPresets.Length; i++)
-                    if (wpList[i] is Dictionary<string, object> row) manifest.worldState.weatherPresets[i].Bind(row);
+            if (document.TryGetValue("worldState", out var wsRaw) && wsRaw is Dictionary<string, object> wsDoc)
+            {
+                HydrateWorldState(wsDoc, manifest);
+                if (wsDoc.TryGetValue("weatherPresets", out var wpRaw) && wpRaw is List<object> wpList &&
+                    manifest.worldState?.weatherPresets != null)
+                    for (int i = 0; i < wpList.Count && i < manifest.worldState.weatherPresets.Length; i++)
+                        if (wpList[i] is Dictionary<string, object> row) manifest.worldState.weatherPresets[i].Bind(row);
+                if (wsDoc.TryGetValue("life", out var lifeRaw) && lifeRaw is Dictionary<string, object> lifeDoc)
+                {
+                    if (manifest.worldState.life == null) manifest.worldState.life = new AshfoxWorldLife();
+                    manifest.worldState.life.Bind(lifeDoc);
+                }
+                else manifest.worldState.life = null;
+            }
+            else if (manifest.worldState != null) manifest.worldState.life = null;
             if (document.TryGetValue("cameraSpawn", out var spawn))
                 manifest.cameraSpawn.camera = ResolvedCamera.FromSpawn(spawn);
-            if (manifest.worldState != null && !(document.TryGetValue("worldState", out var state)
-                && state is Dictionary<string, object> fields && fields.ContainsKey("life")))
-                manifest.worldState.life = null;
             manifest.worldState?.life?.ambientPresets?.Bind(document);
             if (manifest.chunks != null && document.TryGetValue("chunks", out var rawChunks) && rawChunks is List<object> chunkDocs)
                 for (int i = 0; i < manifest.chunks.Length && i < chunkDocs.Count; i++)
@@ -202,10 +311,19 @@
                         manifest.chunks[i].voxelGi = null;
             BindWorldSpawnPoints(document, manifest);
             AshfoxWorldHandle handle = null;
-            handle = new AshfoxWorldHandle(manifest, baseDir, transform, () => DisposeWorldEntities(handle), quality);
-            if (document.TryGetValue("ambience", out var ambience)) handle.BindAmbience(this, ambience);
-            _worlds.Add(handle);
-            return handle;
+            try
+            {
+                handle = new AshfoxWorldHandle(manifest, baseDir, transform, () => DisposeWorldEntities(handle), quality);
+                handle.AcquireCanopy();
+                if (document.TryGetValue("ambience", out var ambience)) handle.BindAmbience(this, ambience);
+                _worlds.Add(handle);
+                return handle;
+            }
+            catch
+            {
+                handle?.Dispose();
+                throw;
+            }
         }
 
         public AshfoxWorldHandle LoadWorldFromStreamingAssets(string relativePath, string quality = "balanced")
