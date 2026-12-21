@@ -49,33 +49,44 @@ float ashfoxPerlin3(vec3 p) {
 }
 
 // Exact nearest-octant-first 3D Worley F1 cellular noise in [0, 1].
-// Evaluates the 8 near-octant cells in a compact loop, exits early when minD2 <= farMin^2,
-// and falls through to the 19 far cells only when needed (2 hash call sites for fast LLVM JIT).
+// Unrolls the 8 near-octant cells with exact per-axis lower-bound skips (fast on GPUs),
+// exits early when minD2 <= farMin^2, and checks the 19 far cells in one pruned loop
+// (9 hash call sites total vs 27 unrolled, keeping SwiftShader LLVM JIT compact).
 float ashfoxWorley3(vec3 p) {
   vec3 cell = floor(p);
   vec3 f = fract(p);
   vec3 base = 0.075 - f;
   vec3 nearMask = step(vec3(0.5), f);
   vec3 s = nearMask * 2.0 - 1.0;
-  float minD2 = 1.0;
-  for (int z = 0; z <= 1; z++) {
-    for (int y = 0; y <= 1; y++) {
-      for (int x = 0; x <= 1; x++) {
-        vec3 off = vec3(float(x), float(y), float(z)) * s;
-        vec3 pt = off + ashfoxHash33(cell + off) * 0.85 + base;
-        minD2 = min(minD2, dot(pt, pt));
-      }
-    }
-  }
+  vec3 dNear = mix(f + 0.075, 1.075 - f, nearMask);
   vec3 dFar = mix(1.075 - f, f + 0.075, nearMask);
-  float farMin = min(min(dFar.x, dFar.y), dFar.z);
-  if (minD2 <= farMin * farMin) return clamp(1.0 - sqrt(minD2), 0.0, 1.0);
+  vec3 dn2 = dNear * dNear;
+  vec3 df2 = dFar * dFar;
+  vec3 pt = ashfoxHash33(cell) * 0.85 + base;
+  float minD2 = min(1.0, dot(pt, pt));
+  if (dn2.x < minD2) { pt = vec3(s.x, 0.0, 0.0) + ashfoxHash33(cell + vec3(s.x, 0.0, 0.0)) * 0.85 + base; minD2 = min(minD2, dot(pt, pt)); }
+  if (dn2.y < minD2) { pt = vec3(0.0, s.y, 0.0) + ashfoxHash33(cell + vec3(0.0, s.y, 0.0)) * 0.85 + base; minD2 = min(minD2, dot(pt, pt)); }
+  if (dn2.z < minD2) { pt = vec3(0.0, 0.0, s.z) + ashfoxHash33(cell + vec3(0.0, 0.0, s.z)) * 0.85 + base; minD2 = min(minD2, dot(pt, pt)); }
+  if (dn2.x + dn2.y < minD2) { pt = vec3(s.x, s.y, 0.0) + ashfoxHash33(cell + vec3(s.x, s.y, 0.0)) * 0.85 + base; minD2 = min(minD2, dot(pt, pt)); }
+  if (dn2.x + dn2.z < minD2) { pt = vec3(s.x, 0.0, s.z) + ashfoxHash33(cell + vec3(s.x, 0.0, s.z)) * 0.85 + base; minD2 = min(minD2, dot(pt, pt)); }
+  if (dn2.y + dn2.z < minD2) { pt = vec3(0.0, s.y, s.z) + ashfoxHash33(cell + vec3(0.0, s.y, s.z)) * 0.85 + base; minD2 = min(minD2, dot(pt, pt)); }
+  if (dn2.x + dn2.y + dn2.z < minD2) { pt = s + ashfoxHash33(cell + s) * 0.85 + base; minD2 = min(minD2, dot(pt, pt)); }
+  float farMin = min(min(df2.x, df2.y), df2.z);
+  if (minD2 <= farMin) return clamp(1.0 - sqrt(minD2), 0.0, 1.0);
   for (int z = -1; z <= 1; z++) {
+    float dz = z == 0 ? 0.0 : (z > 0 ? dn2.z : df2.z);
+    if (dz >= minD2) continue;
+    float oz = float(z) * s.z;
     for (int y = -1; y <= 1; y++) {
+      float dyz = dz + (y == 0 ? 0.0 : (y > 0 ? dn2.y : df2.y));
+      if (dyz >= minD2) continue;
+      float oy = float(y) * s.y;
       for (int x = -1; x <= 1; x++) {
         if (x >= 0 && y >= 0 && z >= 0) continue;
-        vec3 off = vec3(float(x), float(y), float(z)) * s;
-        vec3 pt = off + ashfoxHash33(cell + off) * 0.85 + base;
+        float dxyz = dyz + (x == 0 ? 0.0 : (x > 0 ? dn2.x : df2.x));
+        if (dxyz >= minD2) continue;
+        vec3 off = vec3(float(x) * s.x, oy, oz);
+        pt = off + ashfoxHash33(cell + off) * 0.85 + base;
         minD2 = min(minD2, dot(pt, pt));
       }
     }
