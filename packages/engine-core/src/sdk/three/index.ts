@@ -27,6 +27,8 @@ const THREE_HEADER = [
 const THREE_SPEC_MODULES: readonly string[] = [
   'ambience.ts',
   'timeStages.ts',
+  'wire.ts',
+  'artDirection.ts',
   'ambient.ts',
   'atmo.ts',
   'look.ts',
@@ -40,7 +42,6 @@ const THREE_SPEC_MODULES: readonly string[] = [
   'foliage.ts',
   'vfx.ts',
   'runtime.ts',
-  'wire.ts',
   'camera.ts',
   'lookWire.ts',
   'playback.ts',
