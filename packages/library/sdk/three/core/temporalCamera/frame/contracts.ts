@@ -122,6 +122,7 @@ export interface Phase2VoxelGiProducer {
     originX: number,
     originZ: number,
   ) => number;
+  readonly flushRayBricks?: (budget?: number) => number;
   readonly unloadRayChunk?: (owner: string) => boolean;
   readonly markRayRestored?: () => void;
   readonly syncRayUniforms?: (uniforms: Phase2RayUniforms) => void;
@@ -135,8 +136,14 @@ export interface Phase2VoxelGiProducer {
     readonly maxBricks: number;
     readonly activeBricks: number;
     readonly emptyBricks: number;
+    readonly pendingBricks: number;
+    readonly droppedPendingBricks: number;
+    readonly pendingBytes: number;
     readonly residentBytes: number;
     readonly dirtyBricksPerFrame: number;
+    readonly lastFrameWrites: number;
+    readonly textureUploadBytes: number;
+    readonly lastTextureUploadBytes: number;
     readonly originBrick: readonly [number, number, number];
     readonly uploadCount: number;
     readonly peakDirtyBatch: number;

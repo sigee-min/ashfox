@@ -59,8 +59,14 @@ const EMPTY_RAY_DIAGNOSTICS = (tier: VoxelRayGridDiagnostics['tier']): VoxelRayG
   maxBricks: 0,
   activeBricks: 0,
   emptyBricks: 0,
+  pendingBricks: 0,
+  droppedPendingBricks: 0,
+  pendingBytes: 0,
   residentBytes: 0,
   dirtyBricksPerFrame: 0,
+  lastFrameWrites: 0,
+  textureUploadBytes: 0,
+  lastTextureUploadBytes: 0,
   originBrick: [0, 0, 0],
   uploadCount: 0,
   peakDirtyBatch: 0,
@@ -100,6 +106,7 @@ const createRayAccessors = (
       isDisposed() || !rayGrid
         ? 0
         : rayGrid.commitChunk(owner, payload, chunkSpanM, originX, originZ),
+    flushRayBricks: (budget?: number) => (isDisposed() || !rayGrid ? 0 : rayGrid.flush(budget)),
     unloadRayChunk: (owner: string) =>
       isDisposed() || !rayGrid ? false : rayGrid.unloadChunk(owner),
     markRayRestored: () => {
@@ -201,6 +208,7 @@ export const createThreeVoxelGiPass = (
     decodeChunk: decodeVoxelGiChunk,
     decodeRayChunk: ray.decodeRayChunk,
     commitRayChunk: ray.commitRayChunk,
+    flushRayBricks: ray.flushRayBricks,
     unloadRayChunk: ray.unloadRayChunk,
     markRayRestored: ray.markRayRestored,
     syncRayUniforms: ray.syncRayUniforms,

@@ -4,6 +4,7 @@
  */
 import * as THREE from 'three';
 import type { LookQualityTier } from '../../../spec/look';
+import type { VoxelRayChunkPayload } from '../../../spec/voxelGi';
 import { threeAdapter, type ThreeCsm, type ThreeProgramHook } from '../adapter';
 import {
   GI_DIRTY_BRICKS_PER_FRAME,
@@ -284,8 +285,10 @@ const applyControllerTier = (
       if (rayUniforms.uAshfoxRayReady.value <= 0.5 && !rayRecreated) {
         clearRayUniforms(rayUniforms, fallbackRay3D);
       }
-      if (prevTier === 'mobile' || rayRecreated) hooks.replayGi(gi);
-      else hooks.markGiBoth();
+      if (prevTier === 'mobile' || rayRecreated) {
+        if (rayRecreated) rayTracker.clearAll();
+        hooks.replayGi(gi);
+      } else hooks.markGiBoth();
     }
   }
   runtime.replaceSunVisibility?.(tier);
@@ -308,6 +311,56 @@ const bindResolveGiAtlasTexel =
     });
   };
 
+interface ReadyRayChunk {
+  readonly key: string;
+  readonly gen: number;
+  readonly worldGen: number;
+  readonly gi: Phase2VoxelGiProducer;
+  readonly payload: VoxelRayChunkPayload;
+  readonly spanM: number;
+  readonly originX: number;
+  readonly originZ: number;
+}
+
+const compareReadyRay = (a: ReadyRayChunk, b: ReadyRayChunk): number =>
+  a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+
+const flushReadyRayEntries = (
+  ready: Map<string, ReadyRayChunk>,
+  gi: Phase2VoxelGiProducer,
+  isCurrent: (item: ReadyRayChunk) => boolean,
+): { hadReady: boolean; written: number } => {
+  if (ready.size === 0) return { hadReady: false, written: 0 };
+  const entries = ready.size > 1 ? [...ready.values()].sort(compareReadyRay) : [...ready.values()];
+  ready.clear();
+  let written = 0;
+  let hadReady = false;
+  for (const item of entries) {
+    if (item.gi !== gi || !isCurrent(item)) continue;
+    written +=
+      gi.commitRayChunk?.(item.key, item.payload, item.spanM, item.originX, item.originZ) ?? 0;
+    hadReady = true;
+  }
+  return { hadReady, written };
+};
+
+const flushRayFrame = (
+  gi: Phase2VoxelGiProducer,
+  ready: Map<string, ReadyRayChunk>,
+  rayUniforms: Phase2RayUniforms,
+  isCurrent: (item: ReadyRayChunk) => boolean,
+  onNeedsBind: () => void,
+): number => {
+  const flushed = gi.flushRayBricks?.() ?? 0;
+  const { hadReady, written } = flushReadyRayEntries(ready, gi, isCurrent);
+  const total = flushed + written;
+  if (total > 0 || hadReady) {
+    gi.syncRayUniforms?.(rayUniforms);
+    onNeedsBind();
+  }
+  return total;
+};
+
 const createRayTracker = (
   rayUniforms: Phase2RayUniforms,
   resolveActiveGi: () => Phase2VoxelGiProducer | undefined,
@@ -317,39 +370,66 @@ const createRayTracker = (
   const chunkGen = new Map<string, number>();
   const inFlight = new Set<Promise<void>>();
   const errors = new Map<string, { readonly gen: number; readonly error: unknown }>();
+  const ready = new Map<string, ReadyRayChunk>();
   let genCounter = 0;
+  let worldGen = 0;
+  const isCurrent = (key: string, gen: number, wg: number, gi: Phase2VoxelGiProducer): boolean =>
+    !isDisposed() && wg === worldGen && chunkGen.get(key) === gen && resolveActiveGi() === gi;
+  const isEntryCurrent = (item: ReadyRayChunk): boolean =>
+    isCurrent(item.key, item.gen, item.worldGen, item.gi);
+
   return {
     clearErrors: () => errors.clear(),
     clearAll: () => {
+      worldGen += 1;
       chunkGen.clear();
       errors.clear();
+      ready.clear();
     },
     unload(key: string, gi: Phase2VoxelGiProducer | undefined): void {
       chunkGen.delete(key);
       errors.delete(key);
+      ready.delete(key);
       gi?.unloadRayChunk?.(key);
       gi?.syncRayUniforms?.(rayUniforms);
     },
     commit(chunk: Phase2VoxelGiChunkInput, gi: Phase2VoxelGiProducer | undefined): void {
       if (!gi?.decodeRayChunk || !gi.commitRayChunk || !chunk.rayBinPath) return;
       const gen = (genCounter += 1);
+      const wg = worldGen;
       chunkGen.set(chunk.key, gen);
       errors.delete(chunk.key);
+      ready.delete(chunk.key);
       const spanM = Math.max(1, chunk.boundsMax[0] - chunk.boundsMin[0]);
       const task = gi.decodeRayChunk(chunk).then(
         (payload) => {
-          if (isDisposed() || !payload || chunkGen.get(chunk.key) !== gen) return;
-          if (resolveActiveGi() !== gi) return;
-          gi.commitRayChunk?.(chunk.key, payload, spanM, chunk.boundsMin[0], chunk.boundsMin[2]);
-          gi.syncRayUniforms?.(rayUniforms);
+          if (!payload || !isCurrent(chunk.key, gen, wg, gi)) return;
+          ready.set(chunk.key, {
+            key: chunk.key,
+            gen,
+            worldGen: wg,
+            gi,
+            payload,
+            spanM,
+            originX: chunk.boundsMin[0],
+            originZ: chunk.boundsMin[2],
+          });
           onNeedsBind();
         },
         (error: unknown) => {
-          if (chunkGen.get(chunk.key) === gen) errors.set(chunk.key, { gen, error });
+          if (wg === worldGen && chunkGen.get(chunk.key) === gen)
+            errors.set(chunk.key, { gen, error });
         },
       );
       inFlight.add(task);
       void task.finally(() => inFlight.delete(task));
+    },
+    flushFrame: (gi: Phase2VoxelGiProducer): number =>
+      flushRayFrame(gi, ready, rayUniforms, isEntryCurrent, onNeedsBind),
+    drainAll: (gi: Phase2VoxelGiProducer): void => {
+      while (flushRayFrame(gi, ready, rayUniforms, isEntryCurrent, onNeedsBind) > 0) {
+        /* advance one budgeted frame window until drained or capacity-blocked */
+      }
     },
     hasInFlight: () => inFlight.size > 0,
     wait: () => Promise.all([...inFlight]),
@@ -451,7 +531,6 @@ export function createPhase2FrameController(
     replayGi(gi);
   };
   if (runtime.voxelGi && currentTier !== 'mobile') replayGi(runtime.voxelGi);
-
   const syncGi = (scene: THREE.Scene): void => {
     const gi = resolveActiveGi();
     if (!gi) {
@@ -462,9 +541,9 @@ export function createPhase2FrameController(
       return;
     }
     syncActiveGiChange(gi);
-    if (currentTier !== 'mobile' && residency.flush(gi, GI_DIRTY_BRICKS_PER_FRAME[currentTier])) {
+    if (currentTier !== 'mobile' && residency.flush(gi, GI_DIRTY_BRICKS_PER_FRAME[currentTier]))
       giDirty = true;
-    }
+    rayTracker.flushFrame(gi);
     const count = gi.activeBrickCount();
     if (count !== lastBrickCount) {
       lastBrickCount = count;
@@ -505,6 +584,7 @@ export function createPhase2FrameController(
       rayTracker.throwIfFailed();
       residency.throwIfFailed(gi);
       if (ctx.renderer && residency.drainAll(gi)) giDirty = true;
+      rayTracker.drainAll(gi);
       return syncGi(scene);
     }
   };

@@ -17,6 +17,7 @@ import * as THREE from 'three';
 import {
   VOXEL_GI_BRICK_CORE,
   VOXEL_GI_VOL_BYTE_CEILING,
+  VOXEL_RAY_TIERS,
   VoxelGiBrickPool,
   createVoxelGiBrick,
   createVoxelRayBrick,
@@ -38,6 +39,7 @@ import {
 } from '../../../library/sdk/three/core/temporalCamera/frame/contracts';
 import { createPhase2FrameController } from '../../../library/sdk/three/core/temporalCamera/frameBindings';
 import { createThreeVoxelGiPass } from '../../../library/sdk/three/core/voxelGi';
+import { VoxelRayGridResidency } from '../../../library/sdk/three/core/voxelGi/rayGrid';
 import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
 
 import { assertValidGlb, decodePrimitive, parseGlb, parseGlbJson } from '../support/glb';
@@ -599,6 +601,73 @@ world odd_extent {
       );
   }
   rCtrl.dispose();
+  // #3313: per-tier budget, aggregate frame writes, recovery, overflow & lifecycle edges.
+  const mkB = (n: number, ox = 0) =>
+    Array.from({ length: n }, (_, i) => {
+      const b = createVoxelRayBrick(ox + (i % 8), i >> 6, (i >> 3) & 7);
+      b.albedoOcc.set([200, 100, 50, 255], voxelRayCellIndex(0, 0, 0) * 4);
+      return b;
+    });
+  for (const tier of ['balanced', 'high', 'ultra'] as const) {
+    const cap = VOXEL_RAY_TIERS[tier].dirtyBricksPerFrame;
+    const g = new VoxelRayGridResidency(tier, VOXEL_RAY_TIERS[tier]);
+    const n0 = g.commitChunk('c0', { cx: 0, cz: 0, minBy: 0, maxBy: 1, bricks: mkB(65) }, 64, 0, 0);
+    while (g.flush() > 0) assert.ok(g.getDiagnostics().lastFrameWrites <= cap);
+    const d = g.getDiagnostics();
+    assert.deepEqual(
+      [n0, d.activeBricks, d.emptyBricks, d.pendingBricks, d.peakDirtyBatch],
+      [cap, 65, 63, 0, cap],
+    );
+    g.dispose();
+  }
+  const aggPass = createThreeVoxelGiPass(Object.assign(Object.create(null), gl), 'balanced');
+  const aggCtrl = createPhase2FrameController({ root: root3, tier: 'balanced' });
+  aggCtrl.registerVoxelGi(aggPass);
+  const rc = (cx: number, readBytes: () => Promise<Uint8Array>) => {
+    const p = worldChunkFile(cx, 0, 'ray');
+    const b = {
+      cx,
+      cz: 0,
+      boundsMin: [cx * 64, 0, 0] as const,
+      boundsMax: [cx * 64 + 64, 64, 64] as const,
+    };
+    return {
+      key: `${cx}_0`,
+      ...b,
+      root: root3,
+      meta: { ...b, rayBinPath: p },
+      worldMatrix: mat4,
+      rayBinPath: p,
+      readBytes,
+    };
+  };
+  const enc = (cx: number, my: number, bs: ReturnType<typeof mkB>) =>
+    encodeVoxelRayPayload(cx, 0, 0, my, bs);
+  const gd = () => aggPass.getRayDiagnostics!();
+  let staleRes!: (v: Uint8Array) => void;
+  aggCtrl.onChunkCommit(rc(0, () => new Promise<Uint8Array>((r) => (staleRes = r))));
+  aggCtrl.onChunkUnload('0_0');
+  staleRes(enc(0, 0, mkB(2)));
+  await new Promise((r) => setTimeout(r, 0));
+  aggCtrl.syncGi(rScene);
+  assert.equal(gd().activeBricks, 0);
+  aggCtrl.onChunkCommit(rc(0, async () => enc(0, 0, mkB(10))));
+  aggCtrl.onChunkCommit(rc(1, async () => enc(1, 0, mkB(12, 8))));
+  await new Promise((r) => setTimeout(r, 0));
+  aggCtrl.syncGi(rScene);
+  assert.deepEqual([gd().activeBricks, gd().pendingBricks, gd().peakDirtyBatch], [16, 6, 16]);
+  aggCtrl.onChunkUnload('1_0');
+  aggCtrl.syncGi(rScene);
+  assert.deepEqual([gd().activeBricks, gd().pendingBricks], [10, 0]);
+  aggCtrl.onChunkCommit(rc(0, async () => enc(0, 7, mkB(512))));
+  aggCtrl.onChunkCommit(rc(1, async () => enc(1, 0, mkB(1, 8))));
+  await aggCtrl.whenGiSettled(rScene);
+  assert.deepEqual([gd().activeBricks, gd().pendingBricks, gd().peakDirtyBatch], [512, 1, 16]);
+  aggCtrl.onChunkUnload('0_0');
+  await aggCtrl.whenGiSettled(rScene);
+  assert.deepEqual([gd().activeBricks, gd().pendingBricks], [1, 0]);
+  aggCtrl.dispose();
+  aggPass.dispose();
   fb3.dispose();
   rPass.dispose();
   assert.equal(
@@ -612,6 +681,7 @@ world odd_extent {
   const glCheck = await runBrowserModule<
     {
       readonly hits: readonly number[][];
+      readonly recHit: readonly number[];
       readonly glErr: number;
       readonly waterSamplers: number;
       readonly waterTexDelta: number;
@@ -650,9 +720,32 @@ world odd_extent {
       const stypes = [gl.SAMPLER_2D, gl.SAMPLER_3D, gl.SAMPLER_2D_SHADOW, gl.SAMPLER_CUBE, gl.SAMPLER_2D_ARRAY];
       let wCount = 0; for (let i=0,n=gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS); i<n; i++){ const inf=gl.getActiveUniform(prog,i); if(inf&&stypes.includes(inf.type)) wCount+=inf.size; }
       const hits = [0,1,2,3].map((i) => [px[i*4]!, px[i*4+1]!, px[i*4+2]!, px[i*4+3]!]);
+      const sg = new VoxelRayGridResidency('balanced', VOXEL_RAY_TIERS.balanced);
+      const mkF = (n: number, ox: number) => Array.from({ length: n }, (_, i) => createVoxelRayBrick(ox + (i % 8), i >> 6, (i >> 3) & 7));
+      sg.commitChunk('f', { cx: 0, cz: 0, minBy: 0, maxBy: 7, bricks: mkF(512, 0) }, 64, 0, 0);
+      while (sg.flush() > 0) {}
+      const rb = createVoxelRayBrick(8, 0, 0); rb.albedoOcc.set([20, 240, 60, 255], voxelRayCellIndex(2, 1, 1) * 4);
+      const c1n = sg.commitChunk('adj', { cx: 1, cz: 0, minBy: 0, maxBy: 0, bricks: [rb] }, 64, 64, 0);
+      const pre = [c1n, sg.flush(), sg.getDiagnostics().pendingBricks, sg.indirectionData[2083]!];
+      sg.commitChunk('ov', { cx: 2, cz: 0, minBy: 0, maxBy: 7, bricks: mkF(520, 16) }, 64, 128, 0);
+      const ovd = [sg.getDiagnostics().droppedPendingBricks, sg.getDiagnostics().pendingBytes];
+      sg.unloadChunk('f'); sg.unloadChunk('ov');
+      const v0 = [sg.indirectionTex.version, sg.geomTex.version, sg.emissiveTex.version]; sg.markRestored();
+      const rv = sg.indirectionTex.version > v0[0]! && sg.geomTex.version > v0[1]! && sg.emissiveTex.version > v0[2]!;
+      const post = [sg.getDiagnostics().activeBricks, sg.flush(), sg.getDiagnostics().activeBricks, sg.getDiagnostics().emptyBricks];
+      sg.syncUniforms(u);
+      const rm = new THREE.ShaderMaterial({
+        glslVersion: THREE.GLSL3, uniforms: u as any,
+        vertexShader: 'void main(){gl_Position=vec4(position.xy,0.0,1.0);}',
+        fragmentShader: p.ddaGlsl + ' out vec4 o; void main(){ vec3 alb,em,n; float d; int st=ashfoxTraceVoxelDda(vec3(64.5,1.5,1.5),vec3(1,0,0),8.0,0.02,alb,em,n,d); o=vec4(float(st)/4.0,alb.g,alb.r,1.0); }',
+      });
+      const rsc = new THREE.Scene(); rsc.add(new THREE.Mesh(new THREE.PlaneGeometry(2,2), rm));
+      r.setRenderTarget(rt); r.render(rsc, cam); const rpx = new Uint8Array(4); r.readRenderTargetPixels(rt, 0, 0, 1, 1, rpx);
+      const recHit = [rpx[0]!, rpx[1]!, rpx[2]!, ...pre, ...ovd, rv ? 1 : 0, ...post];
+      rm.dispose(); sg.dispose();
       wm.dispose(); const waterTexDelta = r.info.memory.textures - texBeforeWm;
       mat.dispose(); rt.dispose(); g.dispose(); const err = gl.getError(); r.dispose();
-      return { hits, glErr: err, waterSamplers: wCount, waterTexDelta };
+      return { hits, recHit, glErr: err, waterSamplers: wCount, waterTexDelta };
     }`,
     { ddaGlsl },
   );
@@ -663,6 +756,8 @@ world odd_extent {
   assert.ok(glCheck.hits[1]![0]! > 110 && glCheck.hits[1]![2]! > 200, 'cross-chunk blue hit');
   assert.equal(glCheck.hits[2]![0], 0, 'missing brick status 0');
   assert.ok(glCheck.hits[3]![0]! < 10, 'solid blocker shadows area emitter');
+  assert.ok(glCheck.recHit[0]! > 110 && glCheck.recHit[1]! > 200, 'recovered brick hit');
+  assert.deepEqual(glCheck.recHit.slice(3), [0, 0, 1, 0, 9, 512 * 4096, 1, 0, 1, 1, 63]);
 };
 
 registerTest(runTests());
