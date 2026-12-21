@@ -21,8 +21,9 @@ pub use collision::{
     sample_vertical_span, unbind_chunk_collision,
 };
 pub use grid::{
-    AnchorSnapshot, AshfoxStreamingAnchor, AshfoxStreamingConfig, ChunkTier, StreamingConfigError,
-    TierRadii, WorkPriority, WorldChunkDescriptor, WorldGrid,
+    AdmissionDecision, AdmissionRejection, AdmissionWait, AnchorSnapshot, AshfoxStreamingAnchor,
+    AshfoxStreamingConfig, ChunkTier, StreamingConfigError, TierRadii, WorkPriority,
+    WorldChunkDescriptor, WorldGrid, check_admission,
 };
 
 use ashfox_bevy_foundation::{
@@ -275,6 +276,23 @@ pub struct AshfoxChunkUnloaded {
     pub reason: UnloadReason,
 }
 
+/// Observer [`Event`] emitted when admission rejects impossible or invalid work.
+#[derive(Event, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AshfoxChunkRejected {
+    /// Rejected chunk coordinate.
+    pub coord: ChunkCoord,
+    /// Requested target tier.
+    pub tier: ChunkTier,
+    /// Generation token of the rejected request.
+    pub generation: u64,
+    /// Declared reservation bytes that failed admission.
+    pub reserved_bytes: u64,
+    /// Configured `max_in_flight_bytes` at rejection time.
+    pub max_in_flight_bytes: u64,
+    /// Why admission rejected the request.
+    pub reason: AdmissionRejection,
+}
+
 /// Telemetry recorded by [`AshfoxStreamingPlugin`] across frames.
 #[derive(Resource, Default, Clone, Debug)]
 pub struct AshfoxStreamingMetrics {
@@ -288,13 +306,13 @@ pub struct AshfoxStreamingMetrics {
     pub max_child_ops_per_frame: usize,
     /// Peak concurrent in-flight load/proxy jobs.
     pub peak_in_flight_jobs: usize,
-    /// Peak bytes reserved by concurrent in-flight jobs.
-    pub peak_in_flight_bytes: u64,
+    /// Peak estimated bytes reserved by concurrent in-flight jobs (distinct from observed asset bytes).
+    pub peak_reserved_bytes: u64,
     /// Peak cached handles retained simultaneously.
     pub peak_cached_handles: usize,
     /// Peak queued request count.
     pub peak_queue_depth: usize,
-    /// Cumulative real I/O bytes loaded (excluding reused handles).
+    /// Cumulative observed asset I/O bytes loaded (excluding reused handles, proxies, and reservations).
     pub total_io_bytes: u64,
     /// Number of tier loads that reused an existing cached handle.
     pub handle_reuses: u64,
@@ -302,6 +320,8 @@ pub struct AshfoxStreamingMetrics {
     pub stale_completions_dropped: u64,
     /// Number of failed chunk loads observed.
     pub failed_loads: u64,
+    /// Number of requests rejected at admission for zero or oversized estimates.
+    pub rejected_requests: u64,
     /// Number of in-flight cancellations executed.
     pub cancellations: u64,
     /// Total [`AshfoxChunkLoaded`] events emitted.
@@ -438,6 +458,7 @@ struct ChunkSlot {
     retry_attempts: u32,
     retry_after_tick: u64,
     horizon_proxy: Option<HorizonProxy>,
+    rejected: Option<(ChunkTier, AdmissionRejection)>,
 }
 
 impl ChunkSlot {
@@ -453,6 +474,7 @@ impl ChunkSlot {
             retry_attempts: 0,
             retry_after_tick: 0,
             horizon_proxy: None,
+            rejected: None,
         }
     }
 }
@@ -518,6 +540,18 @@ impl AshfoxStreamingState {
         self.in_flight_bytes
     }
 
+    fn release_reservation(&mut self, reserved_bytes: u64) {
+        self.in_flight_bytes = self
+            .in_flight_bytes
+            .checked_sub(reserved_bytes)
+            .expect("in-flight byte reservation underflow");
+    }
+
+    /// Returns the admission rejection reason recorded for `coord`, if any.
+    pub fn rejected_reason(&self, coord: ChunkCoord) -> Option<AdmissionRejection> {
+        self.slots.get(&coord)?.rejected.map(|(_, r)| r)
+    }
+
     /// Returns the derived [`HorizonProxy`] for `coord`, if present.
     pub fn horizon_proxy(&self, coord: ChunkCoord) -> Option<&HorizonProxy> {
         self.slots.get(&coord)?.horizon_proxy.as_ref()
@@ -564,7 +598,7 @@ impl AshfoxStreamingState {
         }
         self.ready = kept_ready;
         let had_flight = if let Some(job) = self.in_flight.remove(&coord) {
-            self.in_flight_bytes = self.in_flight_bytes.saturating_sub(job.reserved_bytes);
+            self.release_reservation(job.reserved_bytes);
             if let ActiveJob::Asset { ref path, .. } = job.kind {
                 release_cached_handle(&mut self.handle_cache, path);
             }
@@ -676,6 +710,12 @@ fn stream_diff_system(
     if config.validate().is_err() {
         return;
     }
+    let reset_rejected = grid.is_changed() || config.is_changed();
+    if reset_rejected {
+        for slot in state.slots.values_mut() {
+            slot.rejected = None;
+        }
+    }
 
     let snaps: Vec<AnchorSnapshot> = anchors
         .iter()
@@ -700,6 +740,7 @@ fn stream_diff_system(
         slot.desired_tier = next_desired;
 
         if next_desired == ChunkTier::Unloaded {
+            slot.rejected = None;
             if desired_changed {
                 slot.retry_attempts = 0;
                 slot.retry_after_tick = 0;
@@ -741,11 +782,16 @@ fn stream_diff_system(
         let slot = state.slots.get_mut(&coord).expect("slot present");
         if slot.resident_tier == next_desired && slot.child_entities.len() >= desc.expected_children
         {
+            slot.rejected = None;
             if desired_changed {
                 let _ = state.cancel_chunk(coord, &mut metrics);
             }
             continue;
         }
+        if slot.rejected.is_some_and(|(tier, _)| tier == next_desired) {
+            continue;
+        }
+        slot.rejected = None;
         if slot.retry_after_tick > tick {
             continue;
         }
@@ -833,7 +879,7 @@ fn dispatch_and_budget_system(
         let Some(job) = state.in_flight.remove(&coord) else {
             continue;
         };
-        state.in_flight_bytes = state.in_flight_bytes.saturating_sub(job.reserved_bytes);
+        state.release_reservation(job.reserved_bytes);
         if !state.is_current(coord, job.generation, job.tier) {
             if let ActiveJob::Asset { ref path, .. } = job.kind {
                 if result.is_err() {
@@ -902,13 +948,14 @@ fn dispatch_and_budget_system(
     }
 
     // 2. Dispatch queued jobs honoring bounded starvation, job cap, and byte cap.
-    if !state.queue.is_empty() {
+    if !state.queue.is_empty() && config.validate().is_ok() {
         let max_wait = config.max_starvation_frames;
         state.queue.sort_by(|a, b| {
             a.priority(tick, max_wait)
                 .cmp_order(&b.priority(tick, max_wait))
         });
         let mut kept = Vec::new();
+        let mut byte_starved_pending = false;
         for req in std::mem::take(&mut state.queue) {
             if !state.is_current(req.coord, req.generation, req.tier) {
                 metrics.stale_completions_dropped += 1;
@@ -917,15 +964,46 @@ fn dispatch_and_budget_system(
             let Some(desc) = grid.get(req.coord) else {
                 continue;
             };
+            let prio = req.priority(tick, max_wait);
             let reserve = desc.bytes_for(req.tier);
-            let fits_jobs = state.in_flight.len() < config.max_in_flight_jobs;
-            let fits_bytes = state.in_flight_bytes.saturating_add(reserve)
-                <= config.max_in_flight_bytes
-                || state.in_flight.is_empty();
-            if !fits_jobs || !fits_bytes {
-                kept.push(req);
-                continue;
-            }
+            let next_in_flight_bytes = match check_admission(
+                state.in_flight.len(),
+                state.in_flight_bytes,
+                reserve,
+                &config,
+            ) {
+                AdmissionDecision::Admit {
+                    next_in_flight_bytes,
+                } => {
+                    if byte_starved_pending {
+                        kept.push(req);
+                        continue;
+                    }
+                    next_in_flight_bytes
+                }
+                AdmissionDecision::Wait(wait) => {
+                    if prio.starved && wait == AdmissionWait::ByteCap {
+                        byte_starved_pending = true;
+                    }
+                    kept.push(req);
+                    continue;
+                }
+                AdmissionDecision::Reject(reason) => {
+                    if let Some(slot) = state.slots.get_mut(&req.coord) {
+                        slot.rejected = Some((req.tier, reason));
+                    }
+                    metrics.rejected_requests += 1;
+                    commands.trigger(AshfoxChunkRejected {
+                        coord: req.coord,
+                        tier: req.tier,
+                        generation: req.generation,
+                        reserved_bytes: reserve,
+                        max_in_flight_bytes: config.max_in_flight_bytes,
+                        reason,
+                    });
+                    continue;
+                }
+            };
             metrics.max_wait_frames_observed = metrics
                 .max_wait_frames_observed
                 .max(req.waited_frames(tick));
@@ -964,7 +1042,7 @@ fn dispatch_and_budget_system(
                     ActiveJob::DerivedHorizon { task }
                 }
             };
-            state.in_flight_bytes = state.in_flight_bytes.saturating_add(reserve);
+            state.in_flight_bytes = next_in_flight_bytes;
             state.in_flight.insert(
                 req.coord,
                 InFlightJob {
@@ -978,7 +1056,7 @@ fn dispatch_and_budget_system(
         state.queue = kept;
     }
     metrics.peak_in_flight_jobs = metrics.peak_in_flight_jobs.max(state.in_flight.len());
-    metrics.peak_in_flight_bytes = metrics.peak_in_flight_bytes.max(state.in_flight_bytes);
+    metrics.peak_reserved_bytes = metrics.peak_reserved_bytes.max(state.in_flight_bytes);
     metrics.peak_queue_depth = metrics.peak_queue_depth.max(state.queue.len());
 
     let has_budget = || start.elapsed().as_micros() as u64 <= config.frame_cpu_budget_us;
