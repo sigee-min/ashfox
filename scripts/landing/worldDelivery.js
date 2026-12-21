@@ -157,31 +157,51 @@ const createByteVerifier = (expectedSize, expectedSha256, label) => {
   };
 };
 
-const verifyBytes = (bytes, expectedSize, expectedSha256, label) => {
-  const verifier = createByteVerifier(expectedSize, expectedSha256, label);
-  verifier.update(bytes);
-  verifier.finish();
+const DEFAULT_ATLAS_SAMPLER_KEY = '{"magFilter":9729,"minFilter":9987,"wrapS":10497,"wrapT":10497}';
+
+const canonicalSamplerKey = (sampler) =>
+  JSON.stringify({
+    magFilter: sampler?.magFilter ?? 9729,
+    minFilter: sampler?.minFilter ?? 9987,
+    wrapS: sampler?.wrapS ?? 10497,
+    wrapT: sampler?.wrapT ?? 10497,
+  });
+
+const sha256Hex = async (bytes) => {
+  const subtle = globalThis.crypto?.subtle;
+  if (typeof subtle?.digest === 'function') {
+    return bytesToHex(new Uint8Array(await subtle.digest('SHA-256', bytes)));
+  }
+  return bytesToHex(sha256(bytes));
 };
 
-const extractGlbTextureUris = (buffer) => {
+const extractGlbTextureRefs = (buffer) => {
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
-  if (bytes.byteLength < 20) return [];
+  const refs = new Map();
+  const add = (uri, samplerKey) => {
+    if (typeof uri !== 'string' || /^(data:|blob:)/iu.test(uri)) return;
+    let keys = refs.get(uri);
+    if (!keys) {
+      keys = new Set();
+      refs.set(uri, keys);
+    }
+    keys.add(samplerKey);
+  };
+  if (bytes.byteLength < 20) return refs;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (view.getUint32(0, true) !== 0x46546c67) return [];
+  if (view.getUint32(0, true) !== 0x46546c67) return refs;
   const jsonLen = view.getUint32(12, true);
-  if (view.getUint32(16, true) !== 0x4e4f534a || 20 + jsonLen > bytes.byteLength) return [];
+  if (view.getUint32(16, true) !== 0x4e4f534a || 20 + jsonLen > bytes.byteLength) return refs;
   const json = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + jsonLen)));
-  const uris = new Set();
-  for (const img of json.images || []) {
-    if (typeof img?.uri === 'string' && !/^(data:|blob:)/iu.test(img.uri)) uris.add(img.uri);
+  for (const tex of json.textures || []) {
+    const uri = tex?.source === undefined ? undefined : json.images?.[tex.source]?.uri;
+    const sampler = tex?.sampler === undefined ? null : (json.samplers?.[tex.sampler] ?? null);
+    add(uri, canonicalSamplerKey(sampler));
   }
   for (const mat of json.materials || []) {
-    const normalUri = mat?.extras?.ashfoxTerrainArray?.normalUri;
-    if (typeof normalUri === 'string' && !/^(data:|blob:)/iu.test(normalUri)) {
-      uris.add(normalUri);
-    }
+    add(mat?.extras?.ashfoxTerrainArray?.normalUri, DEFAULT_ATLAS_SAMPLER_KEY);
   }
-  return [...uris];
+  return refs;
 };
 
 const baseOrigin = () =>
@@ -279,7 +299,14 @@ const fetchVerifiedBytes = async (url, size, expectedSha256, label, fetchFn, sig
   if (!res.ok) throw new Error(`Failed to fetch ${label} (${res.status}): ${url}`);
   const bytes = new Uint8Array(await res.arrayBuffer());
   if (signal?.aborted) throw abortError();
-  verifyBytes(bytes, size, expectedSha256, label);
+  if (bytes.byteLength !== size) {
+    throw new Error(`Size mismatch for ${label}: ${bytes.byteLength} !== ${size}`);
+  }
+  const digest = await sha256Hex(bytes);
+  if (digest !== expectedSha256) {
+    throw new Error(`Digest mismatch for ${label}: ${digest} !== ${expectedSha256}`);
+  }
+  if (signal?.aborted) throw abortError();
   return bytes;
 };
 
@@ -573,16 +600,18 @@ const openWorldDelivery = async (
     return live && !live.evicted ? live.url : url;
   };
 
-  const prepareBuffer = async (buffer, resourcePath, prepSignal) => {
-    const uris = extractGlbTextureUris(buffer);
+  const prepareBuffer = async (buffer, resourcePath, prepSignal, isTextureLive) => {
+    const refs = extractGlbTextureRefs(buffer);
     const needed = new Set();
-    for (const uri of uris) {
+    for (const [uri, samplerKeys] of refs) {
       const resolved = stripQueryHash(
         new URL(uri, resourcePath || shared.origin).href,
         shared.origin,
       );
       const entry = byCleanUrl.get(resolved);
-      if (entry?.parts) needed.add(entry.path);
+      if (!entry?.parts) continue;
+      if (isTextureLive && [...samplerKeys].every((sk) => isTextureLive(uri, sk))) continue;
+      needed.add(entry.path);
     }
     if (needed.size === 0) return () => {};
     const localAbort = new AbortController();

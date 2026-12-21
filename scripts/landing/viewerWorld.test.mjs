@@ -349,7 +349,7 @@ try {
     import * as THREE from 'three';
     import { readWorldManifest } from './packages/library/sdk/spec/worldManifest';
     import { createAshfoxRuntime } from './packages/library/sdk/three/adapters/v185';
-    import { createTemplateCache } from './packages/library/sdk/three/core/assets';
+    import { createTemplateCache, releaseSharedTextures } from './packages/library/sdk/three/core/assets';
     import { loadGlbFromCache } from './packages/render-core/src/glbCache';
     import { openWorldDelivery } from './scripts/landing/worldDelivery.js';
     export async function run(payload: { fixture: any; mpFiles: any[]; mpMap: Record<string, string> }) {
@@ -455,12 +455,15 @@ try {
               return payload.mpMap[p] ? new Response(Uint8Array.from(atob(payload.mpMap[p]), (c) => c.charCodeAt(0))) : new Response(null, { status: 404 });
             };
             const dlv = await openWorldDelivery(o + 'delivery.json?v=dddddddddddd', { fetchFn, loadGlbImpl: loadGlbFromCache });
-            let hasTex = false;
-            (await dlv.loadGlb(o + 'world.glb')).scene.traverse((n: any) => { if (n.material?.map) hasTex = true; });
-            ok(hasTex && cUrl > 0 && cUrl === rUrl && !seen.includes('/media/catalog/worlds/mp/world.glb') && !seen.includes('/media/catalog/worlds/mp/textures/t.png'), 'multipart glb cold lease');
-            const coldC = cUrl; await dlv.loadGlb(o + 'world.glb');
-            ok(cUrl > coldC && cUrl === rUrl, 'multipart glb warm reacquire');
-            dlv.dispose();
+            let map1: THREE.Texture | null = null, map2: THREE.Texture | null = null;
+            const g1 = await dlv.loadGlb(o + 'world.glb'); g1.scene.traverse((n: any) => { if (n.material?.map) map1 = n.material.map; });
+            ok(map1 && cUrl > 0 && cUrl === rUrl && !seen.includes('/media/catalog/worlds/mp/world.glb') && !seen.includes('/media/catalog/worlds/mp/textures/t.png'), 'multipart glb cold lease');
+            const coldC = cUrl; const g2 = await dlv.loadGlb(o + 'world.glb'); g2.scene.traverse((n: any) => { if (n.material?.map) map2 = n.material.map; });
+            ok(map2 === map1 && cUrl === coldC && cUrl === rUrl, 'multipart glb skips live shared');
+            releaseSharedTextures(g1.scene); releaseSharedTextures(g2.scene);
+            const g3 = await dlv.loadGlb(o + 'world.glb');
+            ok(cUrl > coldC && cUrl === rUrl, 'multipart glb reacquires after dispose');
+            releaseSharedTextures(g3.scene); dlv.dispose();
           } finally { [URL.createObjectURL, URL.revokeObjectURL] = [origC, origR]; }
         }
         {

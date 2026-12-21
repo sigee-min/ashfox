@@ -1,14 +1,49 @@
 import { acquireGlbBuffer } from './glbBuffers';
-import { LoadingManager } from 'three';
+import { LoadingManager, type Object3D, type Texture } from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { attachMeshoptDecoder } from './meshoptDecoder';
 import {
+  getSharedTextureKey,
+  isSharedTexture,
   prepareAshfoxTemplate,
   registerSharedTextures,
   trackSharedTextureUrlQuery,
 } from '../../../packages/library/sdk/three/adapters/v185';
 
 const sharedLoader = registerSharedTextures(new GLTFLoader());
+const liveSharedTexKeys = new Map<string, number>();
+const trackedSharedTex = new WeakSet<Texture>();
+
+const registerLiveTexture = (value: unknown): void => {
+  if (!value || typeof value !== 'object' || !('isTexture' in value)) return;
+  const tex = value as Texture;
+  if (!tex.isTexture || !isSharedTexture(tex) || trackedSharedTex.has(tex)) return;
+  const key = getSharedTextureKey(tex);
+  if (!key) return;
+  trackedSharedTex.add(tex);
+  liveSharedTexKeys.set(key, (liveSharedTexKeys.get(key) ?? 0) + 1);
+  const onDispose = (): void => {
+    tex.removeEventListener('dispose', onDispose);
+    const next = (liveSharedTexKeys.get(key) ?? 1) - 1;
+    if (next > 0) liveSharedTexKeys.set(key, next);
+    else liveSharedTexKeys.delete(key);
+  };
+  tex.addEventListener('dispose', onDispose);
+};
+
+const trackLiveSharedTextures = (root: Object3D): void => {
+  root.traverse((obj) => {
+    const mesh = obj as { isMesh?: boolean; material?: unknown };
+    if (!mesh.isMesh || !mesh.material) return;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const mat of mats) {
+      for (const value of Object.values(mat)) registerLiveTexture(value);
+      registerLiveTexture(
+        (mat as { userData?: { __ashfoxNormalTex?: unknown } }).userData?.__ashfoxNormalTex,
+      );
+    }
+  });
+};
 
 const searchOf = (src: string): string => {
   const str = String(src);
@@ -58,10 +93,13 @@ export const loadGlbFromCache = async (
       buffer: ArrayBuffer,
       resourcePath: string,
       signal?: AbortSignal,
+      isTextureLive?: (uri: string, samplerKey: string) => boolean,
     ) => Promise<(() => void) | void>;
   } = {},
 ): Promise<GLTF> => {
-  trackSharedTextureUrlQuery(src);
+  const search = searchOf(src);
+  const resourcePath = resolveResourcePath(src);
+  trackSharedTextureUrlQuery(`${resourcePath}${search}`);
   const { buffer, release: releaseBuffer } = await acquireGlbBuffer(src, {
     onProgress,
     signal,
@@ -69,14 +107,22 @@ export const loadGlbFromCache = async (
   });
   let releasePrepared: (() => void) | undefined;
   try {
-    const resourcePath = resolveResourcePath(src);
     if (prepareBuffer) {
-      const cleanup = await prepareBuffer(buffer, resourcePath, signal);
+      const isTextureLive = (uri: string, samplerKey: string): boolean => {
+        const effUri = search && !uri.includes('?') ? `${uri}${search}` : uri;
+        try {
+          return liveSharedTexKeys.has(`${new URL(effUri, resourcePath).href}#${samplerKey}`);
+        } catch {
+          return false;
+        }
+      };
+      const cleanup = await prepareBuffer(buffer, resourcePath, signal, isTextureLive);
       if (typeof cleanup === 'function') releasePrepared = cleanup;
     }
-    const loader = await attachMeshoptDecoder(createScopedLoader(searchOf(src), resolveUrl));
+    const loader = await attachMeshoptDecoder(createScopedLoader(search, resolveUrl));
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     const gltf = await loader.parseAsync(buffer, resourcePath);
+    trackLiveSharedTextures(gltf.scene);
     prepareAshfoxTemplate(gltf.scene);
     return gltf;
   } finally {
