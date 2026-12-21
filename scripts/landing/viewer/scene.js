@@ -106,19 +106,21 @@ export const getWorldAcquisitionStats = () => ({
 });
 
 const waitOnShared = (session, promise, signal) => {
-  if (signal?.aborted) return Promise.reject(abortError());
+  if (signal?.aborted || session.controller.signal.aborted) return Promise.reject(abortError());
   return new Promise((resolve, reject) => {
     let settled = false;
     const leave = () => {
       if (settled) return false;
       settled = true;
       signal?.removeEventListener('abort', onAbort);
+      session.controller.signal.removeEventListener('abort', onAbort);
       return true;
     };
     const onAbort = () => {
       if (leave()) reject(abortError());
     };
     signal?.addEventListener('abort', onAbort, { once: true });
+    session.controller.signal.addEventListener('abort', onAbort, { once: true });
     promise.then(
       (value) => leave() && resolve(value),
       (err) => leave() && reject(err),
@@ -151,10 +153,9 @@ export const disposeWorldSessions = () => {
 };
 
 const releaseWorldSession = (session) => {
-  if (session.disposed) return;
   session.refs = Math.max(0, session.refs - 1);
   activeWorldLeases = Math.max(0, activeWorldLeases - 1);
-  if (session.refs > 0) return;
+  if (session.disposed || session.refs > 0) return;
   // Keep resolved delivery/sidecar caches warm across same-page scroll-outs so re-entry does
   // not re-fetch or re-mint Blob URLs (which defeats texture reuse and leaks ImageBitmaps).
   // Navigation (pagehide) calls disposeWorldSessions() to revoke everything immediately.

@@ -36,22 +36,45 @@
       check();
     });
 
+  let readyViewer = null;
   let backdropHandle = null;
+  let backdropSeq = 0;
+  let backdropReady = Promise.resolve();
+  let pageActive = true;
+  let lifecycleGen = 0;
   const isRectVisible = (el) => {
     if (!el || typeof el.getBoundingClientRect !== 'function') return false;
     const r = el.getBoundingClientRect();
     return r.bottom > 0 && r.top < (window.innerHeight || document.documentElement.clientHeight);
   };
-  const initBackdrop = async () => {
+  const disposeBackdrop = () => {
+    backdropSeq += 1;
+    backdropHandle?.dispose();
+    backdropHandle = null;
+    backdropReady = Promise.resolve();
+  };
+  const initBackdrop = async (mySeq) => {
     const host = document.querySelector('[data-hero-world]');
     const src = host?.dataset.worldSrc;
     if (!host || !src || fastLayout || lightweightClient()) return;
     const result = await window.ashfoxWhenViewer();
-    if (result.status === 'ready') {
-      backdropHandle = await result.viewer.mountBackdrop?.(host, src, {
-        structures: readStructures(host),
-      });
+    if (result.status !== 'ready') return;
+    readyViewer = result.viewer;
+    if (!pageActive || mySeq !== backdropSeq) return;
+    const handle = await result.viewer.mountBackdrop?.(host, src, {
+      structures: readStructures(host),
+    });
+    if (!pageActive || mySeq !== backdropSeq) {
+      handle?.dispose();
+      return;
     }
+    backdropHandle = handle ?? null;
+  };
+  const startBackdrop = () => {
+    disposeBackdrop();
+    const mySeq = backdropSeq;
+    backdropReady = initBackdrop(mySeq).catch(() => {});
+    return backdropReady;
   };
 
   const scenes = [...document.querySelectorAll('[data-scene]')];
@@ -116,7 +139,7 @@
     );
   };
 
-  const mountScene = async (host, viewer, signal) => {
+  const mountScene = async (host, viewer, signal, isCurrent) => {
     let controller = null;
     let mounting = true;
     let mountError = null;
@@ -137,9 +160,10 @@
         onProgress: (r) =>
           mounting &&
           !signal?.aborted &&
+          isCurrent() &&
           setLoadStatus(host, r >= 1 ? 'building' : 'loading', Math.max(0.02, r)),
       });
-      if (signal?.aborted) {
+      if (signal?.aborted || !isCurrent()) {
         controller?.dispose();
         return;
       }
@@ -151,6 +175,14 @@
       delete host.dataset.error;
     } catch (err) {
       mountError = err;
+      if (!isCurrent()) {
+        try {
+          controller?.dispose();
+        } catch {
+          // Ignore teardown errors from stale generations.
+        }
+        return;
+      }
       controllers.delete(host);
       stopVfxTimer(host);
       try {
@@ -160,8 +192,8 @@
       }
     } finally {
       mounting = false;
-      if (signal?.aborted) {
-        if (host.dataset.phase !== 'ready') {
+      if (signal?.aborted || !isCurrent()) {
+        if (isCurrent() && host.dataset.phase !== 'ready') {
           setLoadStatus(host, 'queued', 0);
           const poster = host.querySelector('img');
           if (poster) poster.hidden = false;
@@ -179,11 +211,10 @@
     const inFlightAborts = new Map();
     const heroHost = document.querySelector('[data-hero-world]');
     let heroVisible = isRectVisible(heroHost);
-    const sceneViewer = window
-      .ashfoxWhenViewer()
-      .then((r) =>
-        r.status === 'ready' && typeof r.viewer.mountScene === 'function' ? r.viewer : null,
-      );
+    const sceneViewer = window.ashfoxWhenViewer().then((r) => {
+      if (r.status === 'ready') readyViewer = r.viewer;
+      return r.status === 'ready' && typeof r.viewer.mountScene === 'function' ? r.viewer : null;
+    });
     const releaseHost = (host) => {
       visibleHosts.delete(host);
       stopVfxTimer(host);
@@ -201,41 +232,54 @@
         setLoadStatus(host, 'queued', 0);
         const poster = host.querySelector('img');
         if (poster) poster.hidden = false;
+      } else if (ac && (host.dataset.phase === 'loading' || host.dataset.phase === 'building')) {
+        setLoadStatus(host, 'queued', 0);
+        const poster = host.querySelector('img');
+        if (poster) poster.hidden = false;
       }
     };
     let running = false;
     const pump = async () => {
-      if (running) return;
+      if (running || !pageActive) return;
       running = true;
       try {
         const viewer = await sceneViewer;
+        if (!pageActive) return;
         if (!viewer) {
           for (const h of hosts) failScene(h);
           return;
         }
-        while (mountQueue.length) {
+        while (pageActive && mountQueue.length) {
           const host = mountQueue.shift();
+          const myGen = lifecycleGen;
           if (!visibleHosts.has(host) || controllers.has(host) || inFlightAborts.has(host)) {
             continue;
           }
           if (heroVisible) {
             await Promise.race([backdropReady, new Promise((r) => window.setTimeout(r, 4000))]);
           }
+          if (!pageActive || myGen !== lifecycleGen) continue;
           await settle();
-          if (!visibleHosts.has(host) || controllers.has(host) || inFlightAborts.has(host)) {
+          if (
+            !pageActive ||
+            myGen !== lifecycleGen ||
+            !visibleHosts.has(host) ||
+            controllers.has(host) ||
+            inFlightAborts.has(host)
+          ) {
             continue;
           }
           const ac = new AbortController();
           inFlightAborts.set(host, ac);
           try {
-            await mountScene(host, viewer, ac.signal);
+            await mountScene(host, viewer, ac.signal, () => pageActive && myGen === lifecycleGen);
           } finally {
             if (inFlightAborts.get(host) === ac) inFlightAborts.delete(host);
           }
         }
       } finally {
         running = false;
-        if (mountQueue.length) void pump();
+        if (pageActive && mountQueue.length) void pump();
       }
     };
     const headerPx =
@@ -249,6 +293,7 @@
       ) || 0;
     const visibility = new IntersectionObserver(
       (entries) => {
+        if (!pageActive) return;
         for (const entry of entries) {
           if (entry.target === heroHost) {
             heroVisible = entry.isIntersecting;
@@ -274,22 +319,32 @@
       },
       { threshold: 0.15, rootMargin: headerPx > 0 ? `-${headerPx}px 0px 0px 0px` : '0px' },
     );
-    if (heroHost) visibility.observe(heroHost);
-    for (const host of hosts) visibility.observe(host);
+    const observeAll = () => {
+      heroVisible = isRectVisible(heroHost);
+      if (heroHost) visibility.observe(heroHost);
+      for (const host of hosts) visibility.observe(host);
+    };
+    observeAll();
     void sceneViewer.then((viewer) => {
-      if (!viewer) for (const h of hosts) failScene(h);
+      if (!viewer && pageActive) for (const h of hosts) failScene(h);
     });
-    window.addEventListener(
-      'pagehide',
-      () => {
+    return {
+      hide: () => {
         visibility.disconnect();
+        heroVisible = false;
+        mountQueue.length = 0;
         for (const host of hosts) releaseHost(host);
-        backdropHandle?.dispose();
-        backdropHandle = null;
-        void sceneViewer.then((viewer) => viewer?.disposeWorldSessions?.());
       },
-      { once: true },
-    );
+      show: observeAll,
+      disposeSessions: (hideGen) => {
+        if (readyViewer) readyViewer.disposeWorldSessions?.();
+        else {
+          void sceneViewer.then((viewer) => {
+            if (hideGen === lifecycleGen && !pageActive) viewer?.disposeWorldSessions?.();
+          });
+        }
+      },
+    };
   };
 
   for (const button of document.querySelectorAll('[data-stage-section]')) {
@@ -370,7 +425,7 @@
     for (const el of elements) observer.observe(el);
   };
 
-  const backdropReady = initBackdrop().catch(() => {});
+  startBackdrop();
   if (canReveal) {
     const main = document.querySelector('main.landing');
     main.classList.add('has-reveal', 'has-scenes');
@@ -380,5 +435,22 @@
     );
     observeOnce(scenes, '0px 0px -25% 0px', (s) => starters.get(s)());
   }
-  if (!fastLayout && 'IntersectionObserver' in window) initLiveViews();
+  const liveViews = !fastLayout && 'IntersectionObserver' in window ? initLiveViews() : null;
+  if (!fastLayout) {
+    window.addEventListener('pagehide', () => {
+      if (!pageActive) return;
+      pageActive = false;
+      lifecycleGen += 1;
+      liveViews?.hide();
+      disposeBackdrop();
+      if (liveViews) liveViews.disposeSessions(lifecycleGen);
+      else readyViewer?.disposeWorldSessions?.();
+    });
+    window.addEventListener('pageshow', (event) => {
+      if (!event.persisted || pageActive) return;
+      pageActive = true;
+      startBackdrop();
+      liveViews?.show();
+    });
+  }
 })();
