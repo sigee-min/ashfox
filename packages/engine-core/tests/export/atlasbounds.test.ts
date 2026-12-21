@@ -4,6 +4,12 @@ import { POM_BOUNDS_ATTRIBUTE, POM_BOUNDS_LAYOUT } from '../../../library/sdk/sp
 import { WORLD_WATER_TUNING } from '../../../library/sdk/spec/water';
 import { bindWorldRootPom } from '../../../library/sdk/three/adapters/v185';
 import { buildStructureGlbBytes, compileStructureUnits, parseStructureSource } from '../../src';
+import {
+  buildPackedStructureAtlases,
+  buildStructureTileTextures,
+  structureTileTextureId,
+  tileLayerKey,
+} from '../../src/compiler/structure/mesh/atlasSheet';
 import { cachedStructureTile } from '../../src/compiler/structure/mesh/atlasTiles';
 import { decodePngBytesRgba } from '../../src/audit/raster/pngDecode';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
@@ -978,4 +984,96 @@ registerTest(
     packSurfaceAtlas([pmCer, pmStn], tCfg),
     packSurfaceAtlas([pmCer, { ...pmCer, id: 'pm_cer2' }], tCfg),
   );
+  // #3415: single and packed structure atlases honor metric relief_depth over recipe relief/height.
+  const rdRows = [
+    ['rd_low', 0.01, 1, 0.01, 0.01],
+    ['rd_hi', 0.04, 1, 0.04, 0.04],
+    ['rd_hi_half', 0.04, 0.5, 0.04, 0.04],
+    ['rd_z', undefined, 0, tRec.relief, 0],
+    ['rd_h', undefined, 0.5, tRec.relief, tRec.relief / 2],
+    ['rd_u', undefined, 1, tRec.relief, tRec.relief],
+  ] as const;
+  const rdRecs = rdRows.map(([t, rd, h]) => ({
+    ...tBase,
+    id: t,
+    value: { ...tBase.value, tiles: [t], material: 'stone', relief_depth: rd, height: h },
+  }));
+  const rdB = { ...DEFAULT_ASHFOX_SETTINGS.blocks, tilePx: tPx };
+  const rdCat = { ...testSurfaceCatalog, surfaces: [...testSurfaceCatalog.surfaces, ...rdRecs] };
+  const rdRef = new Map<string, { s: ReturnType<typeof bakePbrSurfaceTile>; n: Float32Array }>(
+    rdRows.map(([t, , , , eff]) => {
+      const s = bakePbrSurfaceTile(tRec, tPx, rdB, eff / tRec.relief, 'stone', false);
+      return [t, { s, n: tileSurfaceNormals(t, new Map([[t, s]])) }] as const;
+    }),
+  );
+  type Buf = ArrayLike<number>;
+  const u8 = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+  const chkRd = (mr: Buf, nr: Buf, w: number, ox: number, oy: number, pom: number, t: string) => {
+    const { s, n } = rdRef.get(t)!;
+    const step = pom / 255 + 1e-6;
+    for (let y = 0; y < tPx; y += 1)
+      for (let x = 0; x < tPx; x += 1) {
+        const [p, d] = [y * tPx + x, ((oy + y) * w + ox + x) * 4];
+        assert.equal(mr[d], u8(s.ao[p]! * 255));
+        assert.ok(Math.abs((mr[d + 3]! / 255) * pom - s.height[p]!) <= step);
+        for (let k = 0; k < 3; k += 1)
+          assert.equal(nr[d + k], u8((n[p * 3 + k]! * 0.5 + 0.5) * 255));
+      }
+  };
+  const sCache = new Map();
+  const sReqs = rdRows.map(([tileId]) => ({ layer: 'opaque' as const, tileId }));
+  for (const reqs of [sReqs, [...sReqs].reverse(), sReqs]) {
+    const sTex = buildStructureTileTextures(reqs, rdCat, rdB, sCache);
+    for (const [t, , , d] of rdRows) {
+      const a = sTex[structureTileTextureId('opaque', t)]!;
+      assert.equal(a.pbr!.pomDepthM, d);
+      assert.equal(a.surfaceTiles![0]!.layer.reliefDepthM, d);
+      chkRd(a.pbr!.metallicRoughness!.rgba, a.pbr!.normal!.rgba, tPx, 0, 0, d, t);
+    }
+    const [hi, hf] = ['rd_hi', 'rd_hi_half'].map((t) => sTex[structureTileTextureId('opaque', t)]!);
+    assert.deepEqual(hf!.pbr!.metallicRoughness!.rgba, hi!.pbr!.metallicRoughness!.rgba);
+    assert.deepEqual(hf!.pbr!.normal!.rgba, hi!.pbr!.normal!.rgba);
+  }
+  const sortN = (xs: number[]) => [...xs].sort((x, y) => x - y);
+  for (const [tiles, pom] of [
+    [['rd_low', 'rd_hi'], 0.04],
+    [['rd_hi', 'rd_low'], 0.04],
+    [['rd_low', 'rd_hi'], 0.04],
+    [['rd_low', 'rd_hi', 'rd_hi_half'], 0.04],
+    [['rd_z', 'rd_h', 'rd_u'], tRec.relief],
+  ] as const) {
+    const pAt = buildPackedStructureAtlases(
+      tiles.map((tileId) => ({ layer: 'opaque' as const, tileId })),
+      rdCat,
+      rdB,
+    );
+    const a = pAt.textures['struct_atlas_opaque']!;
+    assert.equal(a.pbr!.pomDepthM, pom);
+    const want = tiles.map((t) => rdRows.find((r) => r[0] === t)![3]);
+    assert.deepEqual(sortN(a.surfaceTiles!.map((st) => st.layer.reliefDepthM!)), sortN(want));
+    for (const t of tiles) {
+      const r = pAt.rects.get(tileLayerKey('opaque', t))!;
+      const [mr, nr] = [a.pbr!.metallicRoughness!.rgba, a.pbr!.normal!.rgba];
+      chkRd(mr, nr, a.width, Math.round(r.u0 * a.width), Math.round(r.v0 * a.height), pom, t);
+    }
+  }
+  for (const g of [0, 4]) {
+    const pair = [rdRecs[0]!, rdRecs[1]!];
+    const at = g === 0 ? packSurfaceAtlas(pair, tCfg) : packGutteredSurfaceAtlas(pair, tCfg, g);
+    const sp2 = terrainAtlasSpec(tPx, 2, g);
+    const [mr, nr] = [at.metallicRoughnessPng, at.normalPng].map((p) =>
+      decodePngBytesRgba(p.bytes)!,
+    );
+    pair.forEach((_, i) =>
+      chkRd(
+        mr!.rgba,
+        nr!.rgba,
+        mr!.width,
+        (i % sp2.cols) * sp2.slotPx + g,
+        Math.floor(i / sp2.cols) * sp2.slotPx + g,
+        rdRows[i]![3],
+        rdRows[i]![0],
+      ),
+    );
+  }
 }

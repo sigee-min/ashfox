@@ -23,6 +23,7 @@ import { tileSurfaceNormals } from '../../../textures/surface/normals';
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { BatchLayer, UvRemapRect } from '../contract';
 import type { BlockDescriptor, GridState } from '../tiles';
+import { resolveSurfaceDescriptor } from '../../surface/layer';
 import { surfaceIndex, surfaceOf, type SurfaceCatalog } from '../../surface/surfaceLookup';
 
 export const blockSettingsKey = (blocks: AshfoxBlockSettings): string =>
@@ -156,12 +157,18 @@ const bakeStructureTile = (
   blocks: AshfoxBlockSettings,
 ): StructureProceduralSurface => {
   const size = blocks.tilePx;
-  const { recipe, value } = surfaceOf(catalog, baseTileId(tileId));
+  const record = surfaceOf(catalog, baseTileId(tileId));
+  const { recipe, value } = record;
+  const descriptor = resolveSurfaceDescriptor(record);
+  const bakeScale =
+    'shape' in recipe.value
+      ? 1
+      : (descriptor.reliefDepthM * descriptor.legacyHeightScale) / recipe.value.relief;
   const tile = bakeSurfaceTexture(
     recipe.value,
     size,
     blocks,
-    value.height,
+    bakeScale,
     value.material,
     isMasonryCapTile(tileId),
   );
@@ -184,7 +191,7 @@ const bakeStructureTile = (
     alphaMask,
     normals,
     ao: tile.ao,
-    reliefDepthM: recipe.value.relief,
+    reliefDepthM: descriptor.reliefDepthM,
     metallic: new Float32Array(height.length).fill(value.metallic ?? recipe.value.metallic),
   };
 };
