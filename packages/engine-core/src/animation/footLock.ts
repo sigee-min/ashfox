@@ -108,6 +108,8 @@ interface FootLockResolveOptions {
   readonly loop?: boolean;
   readonly side?: string;
   readonly limbId?: string;
+  readonly duration?: number;
+  readonly groundVelocity?: Vec3;
 }
 
 export interface ResolvedFootLockTarget {
@@ -146,44 +148,56 @@ const validateFootLockWindows = (
   }
 };
 
+interface FootLockWindowMeta {
+  readonly groups: readonly number[];
+  readonly wrappedHead: readonly boolean[];
+}
+
 /**
- * Group windows so a loop-seam wrap (`end == 1` paired with `start == 0`) shares one anchor.
+ * Group windows so a loop-seam wrap (`end == 1` paired with `start == 0`) shares one anchor,
+ * and mark head windows so cycle `k+1` pairs cleanly with the tail of cycle `k`.
  */
-export const groupFootLockWindows = (
+export const classifyFootLockWindows = (
   windows: readonly FootLockWindow[],
   loop: boolean,
-): readonly number[] => {
+): FootLockWindowMeta => {
   const groups = windows.map((_, i) => i);
-  if (!loop || windows.length < 2) return groups;
+  const wrappedHead = windows.map(() => false);
+  if (!loop || windows.length < 2) return { groups, wrappedHead };
   let headIdx = -1;
   let tailIdx = -1;
   for (let i = 0; i < windows.length; i += 1) {
     const w = windows[i]!;
-    if (headIdx < 0 && w.start <= EPS) headIdx = i;
-    if (tailIdx < 0 && w.end >= 1 - EPS) tailIdx = i;
+    if (headIdx < 0 && w.start <= EPS && w.end < 1 - EPS) headIdx = i;
+    if (tailIdx < 0 && w.end >= 1 - EPS && w.start > EPS) tailIdx = i;
   }
   if (headIdx >= 0 && tailIdx >= 0 && headIdx !== tailIdx) {
     const merged = Math.min(headIdx, tailIdx);
     groups[headIdx] = merged;
     groups[tailIdx] = merged;
+    wrappedHead[headIdx] = true;
   }
-  return groups;
+  return { groups, wrappedHead };
 };
 
-const activeWindowGroup = (
+export const activeFootLockWindow = (
   phase: number,
   windows: readonly FootLockWindow[],
-  groups: readonly number[],
-): number => {
+  meta: FootLockWindowMeta,
+): { readonly index: number; readonly group: number; readonly cycleOffset: number } => {
   for (let i = 0; i < windows.length; i += 1) {
     const w = windows[i]!;
-    if (phase >= w.start - EPS && phase <= w.end + EPS) return groups[i]!;
+    if (phase >= w.start - EPS && phase <= w.end + EPS) {
+      return { index: i, group: meta.groups[i]!, cycleOffset: meta.wrappedHead[i] ? 1 : 0 };
+    }
   }
-  return -1;
+  return { index: -1, group: -1, cycleOffset: 0 };
 };
 
 /**
- * Resolve per-frame foot-lock targets in world space with bind-derived `soleOffsetY`.
+ * Resolve per-frame foot-lock targets in rig space with bind-derived `soleOffsetY`.
+ * For traveling treadmill loops with `groundVelocity = D / T`, the anchor is stored in
+ * the fixed ground frame (`local + (k + p) * D`) and projected back as `anchor - (k + p) * D`.
  * Inside a declared window weight is 1 (hard pin); during flight weight is 0 (unpinned).
  */
 export const resolveFootLockTargets = (
@@ -199,21 +213,34 @@ export const resolveFootLockTargets = (
   const loop = options.loop ?? false;
   const side = options.side ?? 'limb';
   const limbId = options.limbId ?? side;
+  const duration = options.duration ?? 1;
+  const vel = options.groundVelocity ?? ([0, 0, 0] as Vec3);
   validateFootLockWindows(windows, side, limbId);
-  const groups = groupFootLockWindows(windows, loop);
+  const meta = classifyFootLockWindows(windows, loop);
   const anchorY = groundY + soleOffsetY;
   const anchors = new Map<number, Vec3>();
   for (const sample of samples) {
-    const group = activeWindowGroup(sample.phase, windows, groups);
-    if (group >= 0 && !anchors.has(group)) {
-      anchors.set(group, [sample.desiredFootWorldPos[0], anchorY, sample.desiredFootWorldPos[2]]);
+    const hit = activeFootLockWindow(sample.phase, windows, meta);
+    if (hit.group >= 0 && !anchors.has(hit.group)) {
+      const travelT = (hit.cycleOffset + sample.phase) * duration;
+      anchors.set(hit.group, [
+        sample.desiredFootWorldPos[0] + vel[0] * travelT,
+        anchorY,
+        sample.desiredFootWorldPos[2] + vel[2] * travelT,
+      ]);
     }
   }
   return samples.map((sample) => {
-    const group = activeWindowGroup(sample.phase, windows, groups);
-    if (group < 0) {
+    const hit = activeFootLockWindow(sample.phase, windows, meta);
+    if (hit.group < 0) {
       return { target: sample.desiredFootWorldPos, weight: 0, groupIndex: -1 };
     }
-    return { target: anchors.get(group)!, weight: 1, groupIndex: group };
+    const anchor = anchors.get(hit.group)!;
+    const travelT = (hit.cycleOffset + sample.phase) * duration;
+    return {
+      target: [anchor[0] - vel[0] * travelT, anchor[1], anchor[2] - vel[2] * travelT],
+      weight: 1,
+      groupIndex: hit.group,
+    };
   });
 };

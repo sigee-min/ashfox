@@ -9,9 +9,12 @@ import type {
   LayerSpec,
   Quat,
   RigJoint,
+  RigSpec,
 } from './contract';
 import type { Vec3 } from '../model/identity';
-import { compileGait, type FootTargetSample } from './gait';
+import { compileGait, type FootTargetSample, type GaitRigMetrics } from './gait';
+import { length3 } from '../math/vec3';
+import { buildRigJointIndex, computeWorldTransforms } from './rigIndex';
 import {
   applyPreparedWaves,
   prepareJointTrackSamplers,
@@ -51,12 +54,18 @@ interface PreparedStackLayer extends PreparedLayer {
 }
 
 export type LimbConstraint =
-  | { readonly kind: 'explicit'; readonly windows: readonly FootLockWindow[] }
+  | {
+      readonly kind: 'explicit';
+      readonly windows: readonly FootLockWindow[];
+      readonly groundVelocity?: Vec3;
+    }
   | {
       readonly kind: 'gait';
       readonly weight: number;
       readonly windows: readonly FootLockWindow[];
       readonly targets: readonly FootTargetSample[];
+      readonly groundVelocity: Vec3;
+      readonly evaluateOffset?: (phase: number) => Vec3 | undefined;
     };
 
 const includesJoint = (layer: PreparedLayer, id: string): boolean =>
@@ -112,6 +121,59 @@ const evaluateBinding = (
   return applyPreparedWaves(b.waves, time, dur, raw);
 };
 
+export const deriveGaitRigMetrics = (rig: RigSpec): GaitRigMetrics | undefined => {
+  const legs = (rig.ikLimbs ?? []).filter((ik) => {
+    const end = rig.joints.find((j) => j.id === ik.endEffectorId);
+    return end?.limb === 'leg' && end.role === 'end_limb';
+  });
+  if (legs.length === 0) return undefined;
+  const rigIndex = buildRigJointIndex(rig.joints);
+  const restPose: Record<
+    string,
+    { readonly position: Vec3; readonly rotation: Quat; readonly scale: Vec3 }
+  > = {};
+  for (const j of rig.joints) {
+    restPose[j.id] = {
+      position: j.restPosition,
+      rotation: j.restRotation,
+      scale: j.restScale,
+    };
+  }
+  const restWorld = computeWorldTransforms(rigIndex, restPose);
+  let sumLen = 0;
+  let sumHipX = 0;
+  let sumHipH = 0;
+  let minTotal = Infinity;
+  let maxDiff = 0;
+  for (const ik of legs) {
+    const lower = rigIndex.byId.get(ik.chain[1]);
+    const end = rigIndex.byId.get(ik.endEffectorId);
+    const upper = rigIndex.byId.get(ik.chain[0]);
+    if (!lower || !end || !upper) continue;
+    const uLen = length3(lower.restPosition);
+    const lLen = length3(end.restPosition);
+    const total = uLen + lLen;
+    sumLen += total;
+    minTotal = Math.min(minTotal, total);
+    maxDiff = Math.max(maxDiff, Math.abs(uLen - lLen));
+    const upperPos = restWorld.get(upper.id)?.pos;
+    const endPos = restWorld.get(end.id)?.pos;
+    sumHipX += Math.abs(upperPos?.[0] ?? 0);
+    sumHipH += Math.max(0.1, (upperPos?.[1] ?? 0) - (endPos?.[1] ?? 0));
+  }
+  if (!Number.isFinite(minTotal)) return undefined;
+  return {
+    legLength: sumLen / legs.length,
+    hipHalfWidth: sumHipX / legs.length,
+    maxReach: minTotal,
+    minReach: maxDiff,
+    hipHeight: sumHipH / legs.length,
+  };
+};
+
+const resolveOptionalGaitMetrics = (clip: ClipSpec): GaitRigMetrics | undefined =>
+  clip.layers.some((l) => l.gait) ? deriveGaitRigMetrics(clip.rig) : undefined;
+
 /** Pre-compile gait tracks, prepared channel samplers, waves, and per-joint layer plans once. */
 export const prepareLayerEvaluator = (clip: ClipSpec) => {
   const jointsById = new Map(clip.rig.joints.map((j) => [j.id, j]));
@@ -119,11 +181,14 @@ export const prepareLayerEvaluator = (clip: ClipSpec) => {
   const gaitCues: CueEvent[] = [];
   const loop = clip.loop === 'loop';
   const comLiftJointId = resolveRootPositionJointId(clip.rig.joints);
+  const gaitRig = resolveOptionalGaitMetrics(clip);
 
   const layers: PreparedStackLayer[] = clip.layers.map((layer) => {
     const map = new Map<string, JointTrack>();
     for (const t of layer.tracks ?? []) map.set(trackKey(t.jointId, t.property), t);
-    const gait = layer.gait ? compileGait(layer.gait, clip.duration, clip.fps) : null;
+    const gait = layer.gait
+      ? compileGait(layer.gait, clip.duration, clip.fps, loop, gaitRig)
+      : null;
     if (gait) {
       for (const t of gait.tracks) {
         const key = trackKey(t.jointId, t.property);
@@ -186,20 +251,32 @@ export const resolveLimbConstraints = (
   ctx: PreparedClipEvaluator,
   limb: IkLimbSpec,
 ): readonly LimbConstraint[] => {
-  const constraints: LimbConstraint[] =
-    limb.footLockWindows === undefined ? [] : [{ kind: 'explicit', windows: limb.footLockWindows }];
+  const gaitConstraints: LimbConstraint[] = [];
   for (const layer of ctx.layers) {
     if (!layer.gait || layer.weight === 0) continue;
     const targets = layer.gait.footTargets[limb.id];
     if (!targets || !limb.chain.every((id) => includesJoint(layer, id))) continue;
-    constraints.push({
+    gaitConstraints.push({
       kind: 'gait',
       weight: layer.weight,
       windows: layer.gait.footContacts[limb.id]!,
       targets,
+      groundVelocity: layer.gait.groundVelocity,
+      ...(layer.gait.evaluateFootOffset
+        ? { evaluateOffset: (phase: number) => layer.gait!.evaluateFootOffset!(limb.id, phase) }
+        : {}),
     });
   }
-  return constraints;
+  if (gaitConstraints.length > 0) return gaitConstraints;
+  return limb.footLockWindows === undefined
+    ? []
+    : [
+        {
+          kind: 'explicit',
+          windows: limb.footLockWindows,
+          ...(limb.groundVelocity ? { groundVelocity: limb.groundVelocity } : {}),
+        },
+      ];
 };
 
 /** Evaluate the full layer stack (`base`, masked `override`, `additive`) for all joints at `time`. */

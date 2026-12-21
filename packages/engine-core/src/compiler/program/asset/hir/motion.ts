@@ -20,6 +20,8 @@ import {
   type WaveKind,
   type WaveSpec,
 } from '../../../../animation/contract';
+import { resolveGaitContactSchedule } from '../../../../animation/gait';
+import { IkConstraintError } from '../../../../animation/footLock';
 import { resolveRootPositionJointId } from '../../../../animation/layerSample';
 import { flapComLiftAmp } from '../../../../animation/wave';
 import type {
@@ -158,6 +160,9 @@ const GAIT_SCALARS: readonly PropFieldSpec[] = [
   ['counter_twist', 'counterTwist', 'scalar', ['degree', 'ratio']],
   ['lean', 'lean', 'scalar', ['degree', 'ratio']],
   ['arm_swing', 'armSwing', 'scalar', ['degree', 'ratio']],
+  ['stance_duty', 'stanceDuty', 'scalar', ['ratio']],
+  ['phase_offset', 'phaseOffset', 'scalar', ['ratio']],
+  ['speed', 'speed', 'scalar', ['unit', 'ratio']],
 ];
 const GAIT_STRINGS = [
   ['footstep_sound', 'footstepSound', null],
@@ -215,6 +220,22 @@ const resolveGaitId = (
   return id;
 };
 
+const readGaitDirection = (s: LowerScope, p: ReadonlyMap<string, AssetPropertyDecl>) => {
+  const dirProp = p.get('direction');
+  if (!dirProp) return undefined;
+  const vec = s.eval(dirProp.value, 'vec3<ratio>');
+  return vec?.kind === 'vector' && vec.type === 'vec3<ratio>'
+    ? vec.values.map((v) => fractionToFloat(v.value))
+    : undefined;
+};
+
+const readGaitFields = (s: LowerScope, p: ReadonlyMap<string, AssetPropertyDecl>) => {
+  const fields = readProps(s, p, GAIT_SCALARS);
+  const direction = readGaitDirection(s, p);
+  if (direction) fields.direction = direction;
+  return fields;
+};
+
 const buildGaitSpec = (
   s: LowerScope,
   rig: TypedRigContract,
@@ -237,7 +258,7 @@ const buildGaitSpec = (
     feet[role] = id;
     if (id !== null) checkIkLimb(s, rig, id, p.get(role)?.span ?? gait.span);
   }
-  const fields = readProps(s, p, GAIT_SCALARS);
+  const fields = readGaitFields(s, p);
   for (const [propKey, outKey, side] of GAIT_STRINGS) {
     const prop = p.get(propKey);
     let text: string | null | undefined;
@@ -815,6 +836,49 @@ const buildMotionExpressions = (
   return out;
 };
 
+const deriveGaitIks = (
+  s: LowerScope,
+  layers: readonly TypedMotionLayer[],
+  durSec: number,
+  isLoop: boolean,
+  iks: TypedMotionIk[],
+): void => {
+  const explicitLimbs = new Set(iks.map((ik) => ik.limb));
+  for (const layer of layers) {
+    if (!layer.gait || layer.weight === 0) continue;
+    let schedule: ReturnType<typeof resolveGaitContactSchedule>;
+    try {
+      schedule = resolveGaitContactSchedule(layer.gait, durSec, isLoop);
+    } catch (error) {
+      if (error instanceof IkConstraintError) {
+        s.issue(layer.span, error.code, error.message);
+        continue;
+      }
+      throw error;
+    }
+    for (const [limb, ws] of Object.entries(schedule.windows)) {
+      if (ws.length === 0) continue;
+      if (explicitLimbs.has(limb)) {
+        s.issue(
+          layer.span,
+          'asset.duplicate-ik-limb',
+          `Gait layer "${layer.id}" and explicit ik "${limb}" both define contact locks; remove the duplicate ik block.`,
+        );
+        continue;
+      }
+      explicitLimbs.add(limb);
+      iks.push({
+        limb,
+        footLocks: ws.map((w) => ({
+          start: Number((w.start * durSec).toFixed(6)),
+          end: Number((w.end * durSec).toFixed(6)),
+        })),
+        span: layer.span,
+      });
+    }
+  }
+};
+
 export const buildMotion = (s: LowerScope, entry: AssemblyEntry): TypedMotion | null => {
   const decl = entry.declaration as AssetMotionDecl;
   const resolved = readRigContract(s, decl.rig);
@@ -865,6 +929,8 @@ export const buildMotion = (s: LowerScope, entry: AssemblyEntry): TypedMotion | 
     });
     return { limb: ik.limb, footLocks, span: ik.span };
   });
+  const layers = buildLayers(m, poseIds, decl.layers);
+  deriveGaitIks(s, layers, toFloat(header.duration), header.loop === 'loop', iks);
   const secondaries: SecondarySpec[] = decl.secondaries.map((sec) => {
     if (sec.targetKind === 'joint') checkJointChannel(s, rig, sec.targetId, 'rotation', sec.span);
     else if (!Object.hasOwn(rig.chains, sec.targetId))
@@ -888,7 +954,7 @@ export const buildMotion = (s: LowerScope, entry: AssemblyEntry): TypedMotion | 
     ...(header.purpose && { purpose: header.purpose }),
     restRelative: header.restRelative,
     tracks: collectMotionTracks(m, decl.tracks),
-    layers: buildLayers(m, poseIds, decl.layers),
+    layers,
     waves: buildWaves(s, rig, decl.waves),
     poses,
     poseKeys: buildPoseKeys(m, poseIds, decl.poseKeys),

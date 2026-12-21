@@ -13,7 +13,8 @@ import type {
   RigSpec,
   TransformKeyframe as BakeKey,
 } from '../../../animation/contract';
-import { gaitFootLimbId } from '../../../animation/gait';
+import { gaitFootLimbId, resolveGaitContactSchedule } from '../../../animation/gait';
+import { deriveGaitRigMetrics } from '../../../animation/layers';
 import { hasLargeEulerStep } from '../../../animation/layerSample';
 import {
   conjugateQuat,
@@ -429,6 +430,39 @@ const toLayerSpec = (
   })),
 });
 
+const attachGaitIkSchedules = (
+  rigBase: RigSpec,
+  motion: TypedMotion,
+  duration: number,
+): RigSpec => {
+  const activeGaits = motion.layers.filter((l) => l.gait && l.weight > 0);
+  if (activeGaits.length === 0) return rigBase;
+  const gaitRig = deriveGaitRigMetrics(rigBase);
+  const gaitWindows = new Map<
+    string,
+    readonly { readonly start: number; readonly end: number }[]
+  >();
+  const gaitVel = new Map<string, Vec3>();
+  const loop = motion.loop === 'loop';
+  for (const layer of activeGaits) {
+    const schedule = resolveGaitContactSchedule(layer.gait!, duration, loop, gaitRig);
+    for (const [id, ws] of Object.entries(schedule.windows)) {
+      gaitWindows.set(id, ws);
+      gaitVel.set(id, schedule.groundVelocity);
+    }
+  }
+  return {
+    ...rigBase,
+    ikLimbs: (rigBase.ikLimbs ?? []).map((ik) => {
+      const ws = gaitWindows.get(ik.id);
+      const vel = gaitVel.get(ik.id);
+      return ws !== undefined
+        ? { ...ik, footLockWindows: ws, ...(vel ? { groundVelocity: vel } : {}) }
+        : ik;
+    }),
+  };
+};
+
 const buildRigSpec = (
   rig: TypedRigContract,
   bones: readonly BoneNode[],
@@ -450,42 +484,48 @@ const buildRigSpec = (
         const id = gaitFootLimbId(layer.gait, side);
         if (id !== null) candidates.add(id);
       }
-  return {
-    joints: Object.keys(rig.joints)
-      .sort(compareText)
-      .map((id): RigJoint => {
-        const joint = rig.joints[id]!;
-        const node = nodeById.get(id);
-        const parentNode = node?.parentId ? nodeById.get(node.parentId) : undefined;
-        const [p, pp] = [
-          node?.transform.pivot ?? [0, 0, 0],
-          parentNode?.transform.pivot ?? [0, 0, 0],
-        ];
-        return {
-          id,
-          parentId: joint.parent,
-          ...jointBinding(joint),
-          channels: joint.channels.length ? joint.channels : ['rotation', 'scale'],
-          restPosition: [p[0] - pp[0], p[1] - pp[1], p[2] - pp[2]],
-          restRotation: quatFromEulerXyzDeg(node?.transform.rotation ?? [0, 0, 0]),
-          restScale: node?.transform.scale ?? [1, 1, 1],
-          ...(joint.mirror ? { mirror: joint.mirror } : {}),
-          ...(joint.limits ? { limits: joint.limits } : {}),
-        };
-      }),
-    chains: Object.values(rig.chains).map((c) => ({ id: c.id, joints: c.joints })),
-    ikLimbs: Object.values(rig.ikLimbs)
-      .filter((ik) => candidates.has(ik.id))
-      .map((ik) => ({
-        id: ik.id,
-        chain: ik.chain,
-        endEffectorId: ik.endEffector,
-        pole: ik.pole,
-        ...(ik.ground !== null ? { ground: ik.ground } : {}),
-        ...(ik.mirror ? { mirror: ik.mirror } : {}),
-        ...(footLockMap.has(ik.id) ? { footLockWindows: footLockMap.get(ik.id)! } : {}),
-      })),
-  };
+  const joints: RigJoint[] = Object.keys(rig.joints)
+    .sort(compareText)
+    .map((id): RigJoint => {
+      const joint = rig.joints[id]!;
+      const node = nodeById.get(id);
+      const parentNode = node?.parentId ? nodeById.get(node.parentId) : undefined;
+      const [p, pp] = [
+        node?.transform.pivot ?? [0, 0, 0],
+        parentNode?.transform.pivot ?? [0, 0, 0],
+      ];
+      return {
+        id,
+        parentId: joint.parent,
+        ...jointBinding(joint),
+        channels: joint.channels.length ? joint.channels : ['rotation', 'scale'],
+        restPosition: [p[0] - pp[0], p[1] - pp[1], p[2] - pp[2]],
+        restRotation: quatFromEulerXyzDeg(node?.transform.rotation ?? [0, 0, 0]),
+        restScale: node?.transform.scale ?? [1, 1, 1],
+        ...(joint.mirror ? { mirror: joint.mirror } : {}),
+        ...(joint.limits ? { limits: joint.limits } : {}),
+      };
+    });
+  const baseIkLimbs = Object.values(rig.ikLimbs)
+    .filter((ik) => candidates.has(ik.id))
+    .map((ik) => ({
+      id: ik.id,
+      chain: ik.chain,
+      endEffectorId: ik.endEffector,
+      pole: ik.pole,
+      ...(ik.ground !== null ? { ground: ik.ground } : {}),
+      ...(ik.mirror ? { mirror: ik.mirror } : {}),
+      ...(footLockMap.has(ik.id) ? { footLockWindows: footLockMap.get(ik.id)! } : {}),
+    }));
+  return attachGaitIkSchedules(
+    {
+      joints,
+      chains: Object.values(rig.chains).map((c) => ({ id: c.id, joints: c.joints })),
+      ikLimbs: baseIkLimbs,
+    },
+    motion,
+    duration,
+  );
 };
 
 const hasChannelDeviation = (baked: BakedChannel, joint: RigJoint): boolean => {
@@ -658,6 +698,7 @@ const buildFootLockGateSpecs = (rigSpec: RigSpec): readonly FootLockGateSpec[] =
       groundY,
       soleOffsetY: restEndY - groundY,
       windows: ik.footLockWindows,
+      ...(ik.groundVelocity ? { groundVelocity: ik.groundVelocity } : {}),
     });
   }
   return specs;
@@ -681,7 +722,10 @@ const finalizeMotionClip = (
   initialDiagnostics: number,
 ): AnimationClip | null => {
   try {
-    const finalClip = retargetHumanoidClip(clip, bones, { skipPelvis: motion.iks.length > 0 });
+    const hasGait = motion.layers.some((l) => l.gait !== null && l.weight > 0);
+    const finalClip = retargetHumanoidClip(clip, bones, {
+      skipPelvis: motion.iks.length > 0 || hasGait,
+    });
     verifyFinalFootLockGates(c, bones, motion, finalClip);
     return c.diagnostics.length === initialDiagnostics ? finalClip : null;
   } catch (error) {
@@ -781,7 +825,8 @@ const verifyFinalFootLockGates = (
   motion: TypedMotion,
   clip: AnimationClip,
 ): void => {
-  if (motion.iks.length === 0) return;
+  const hasGait = motion.layers.some((l) => l.gait !== null && l.weight > 0);
+  if (motion.iks.length === 0 && !hasGait) return;
   const rigSpec = buildRigSpec(c.rig, bones, motion, clip.durationSeconds);
   const specs = buildFootLockGateSpecs(rigSpec);
   if (specs.length === 0) return;
