@@ -126,7 +126,8 @@ float ashfoxGetCsmShadowPcss(
     float blockerCount = 0.0;
     for (int i = 0; i < 12; i++) {
       if (i >= blockerTaps) break;
-      vec2 sUv = clamp(shadowCoord.xy + ashfoxPcssDiskOffset(i, blockerTaps, phi) * searchRadius, vec2(0.0), vec2(1.0));
+      vec2 halfTexel = texelSize * 0.5;
+      vec2 sUv = clamp(shadowCoord.xy + ashfoxPcssDiskOffset(i, blockerTaps, phi) * searchRadius, halfTexel, vec2(1.0) - halfTexel);
       vec2 atlasUv = vec2((sUv.x + float(idx)) * invCount, sUv.y);
       float rawDepth = texture2D(uAshfoxSunDepthAtlas, atlasUv).r;
       if (rawDepth < shadowCoord.z) {
