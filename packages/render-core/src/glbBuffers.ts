@@ -121,8 +121,19 @@ export const fetchGlbBuffer = async (
   {
     onProgress,
     signal,
-  }: { readonly onProgress?: (p: number) => void; readonly signal?: AbortSignal } = {},
+    fetchFn,
+  }: {
+    readonly onProgress?: (p: number) => void;
+    readonly signal?: AbortSignal;
+    readonly fetchFn?: typeof fetch;
+  } = {},
 ): Promise<ArrayBuffer> => {
+  if (fetchFn) {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    const response = await fetchFn(src, { signal });
+    if (!response.ok) throw new Error(`Failed to fetch GLB (${response.status}): ${src}`);
+    return readWithProgress(response, onProgress);
+  }
   const cached = bufferCache.get(src);
   if (cached) {
     touchLru(src, cached);
