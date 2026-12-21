@@ -107,7 +107,8 @@ try {
       m.position.set(0, 4, 0);
       return (g.add(m), parent.add(g), g);
     });
-    return { world: world.add(parent), tiers };
+    const flora = Object.assign(new THREE.Group(), { userData: { ashfoxRole: 'flora_ground' } });
+    return { world: world.add(parent.add(flora)), tiers, flora };
   };
   const lodBounds = new THREE.Box3(new THREE.Vector3(-4, 0, -4), new THREE.Vector3(4, 8, 4));
   const lodCam = new THREE.PerspectiveCamera(60, 16 / 9, 0.25, 500);
@@ -117,14 +118,43 @@ try {
   const lodCtrl = createLodController();
   const r720 = { getDrawingBufferSize: (v) => v.set(1280, 720) };
   let w = mkLodWorld('high');
-  const step = (fn, tier) => {
+  const posRig = new THREE.Group();
+  posRig.position.set(0, 0, 10);
+  const posCam = lodCam.clone();
+  posCam.position.set(0, 4, 39);
+  posRig.add(posCam).updateMatrixWorld(true);
+  const snapCam = () =>
+    [posRig, posCam].flatMap((o) => [
+      ...o.position,
+      ...o.quaternion,
+      ...o.scale,
+      ...o.matrixWorld.elements,
+    ]);
+  const camBefore = snapCam();
+  const refCtrl = createLodController();
+  const refW = mkLodWorld('high');
+  const refCam = lodCam.clone();
+  const refAt = (z) => (refCam.position.set(0, 4, z), refCam.updateMatrixWorld(true), refCam);
+  const [farPos, nearPos] = [new THREE.Vector3(0, 4, 200), new THREE.Vector3(0, 4, 49)];
+  const snapLod = (ctrl, obj) => [
+    ctrl.getState().activeLod,
+    obj.tiers.map((t) => t.visible),
+    obj.flora.visible,
+  ];
+  const step = (fn, tier, refFn) => {
     fn();
+    if (refFn) {
+      refFn();
+      assert.deepEqual(snapLod(lodCtrl, w), snapLod(refCtrl, refW));
+      assert.deepEqual(snapCam(), camBefore);
+      return;
+    }
     assert.deepEqual(
       [lodCtrl.getState().activeLod, w.tiers.map((t) => t.visible)],
       [tier, [tier === 'LOD0', tier === 'LOD1', tier === 'LOD2']],
     );
   };
-  for (const [fn, tier] of [
+  for (const [fn, tier, refFn] of [
     [() => lodCtrl.attachModel(w.world, lodBounds, lodCam, { viewportHeightPx: 720 }), 'LOD0'],
     [() => lodCtrl.update(lodCam, { viewportHeightPx: 720 }), 'LOD0'],
     [() => lodCtrl.update(lodCam, { renderer: r720 }), 'LOD0'],
@@ -140,8 +170,25 @@ try {
     ],
     [() => lodCtrl.update(lodCam, { quality: 'balanced' }), 'LOD1'],
     [() => lodCtrl.update(lodCam, { viewportHeightPx: 720 }), 'LOD1'],
+    [
+      () =>
+        lodCtrl.attachModel((w = mkLodWorld('high')).world, lodBounds, posCam, {
+          viewportHeightPx: 720,
+        }),
+      null,
+      () => refCtrl.attachModel(refW.world, lodBounds, refAt(49), { viewportHeightPx: 720 }),
+    ],
+    [() => lodCtrl.update(farPos), null, () => refCtrl.update(refAt(200))],
+    [() => lodCtrl.update(nearPos), null, () => refCtrl.update(refAt(49))],
+    [
+      () => (lodCtrl.setLod('LOD1'), lodCtrl.update(farPos)),
+      null,
+      () => (refCtrl.setLod('LOD1'), refCtrl.update(refAt(200))),
+    ],
+    [() => lodCtrl.setLod('auto'), null, () => refCtrl.setLod('auto')],
+    [() => lodCtrl.update(refAt(49)), null, () => refCtrl.update(refAt(49))],
   ])
-    step(fn, tier);
+    step(fn, tier, refFn);
 
   // 1. Real Chrome WebGL2: ViewportHost lease/fallback/atomicity, PMREM bake/rebake & WEBGL_lose_context recovery.
   const gpuRes = await runBrowserModule(

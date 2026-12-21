@@ -97,7 +97,7 @@ interface LodData {
   radius: number;
   stats: MeshGeomStats;
   groupSets: LodGroupSet[] | null;
-  lastCamera: THREE.Camera | null;
+  viewCamera: THREE.Camera | null;
   lastOptions: LodUpdateOptions;
   readonly lastCameraPos: THREE.Vector3;
 }
@@ -254,17 +254,54 @@ const groupWorldDistance = (
   return Math.max(0, src.distanceToPoint(fallbackPos));
 };
 
-const updateGroups = (
-  s: LodData,
-  camera: THREE.Camera | null,
-  options: LodUpdateOptions,
-  forced: string | null,
-): boolean => {
+const isOrthographicCamera = (camera: THREE.Camera): camera is THREE.OrthographicCamera =>
+  (camera as THREE.OrthographicCamera).isOrthographicCamera === true;
+
+const isPerspectiveCamera = (camera: THREE.Camera): camera is THREE.PerspectiveCamera =>
+  (camera as THREE.PerspectiveCamera).isPerspectiveCamera === true;
+
+const sameCameraKind = (current: THREE.Camera, source: THREE.Camera): boolean =>
+  isOrthographicCamera(current) === isOrthographicCamera(source) &&
+  isPerspectiveCamera(current) === isPerspectiveCamera(source);
+
+const captureCameraView = (current: THREE.Camera | null, source: THREE.Camera): THREE.Camera => {
+  source.updateWorldMatrix(true, false);
+  const view =
+    current && sameCameraKind(current, source)
+      ? current
+      : isOrthographicCamera(source)
+        ? new THREE.OrthographicCamera()
+        : isPerspectiveCamera(source)
+          ? new THREE.PerspectiveCamera()
+          : new THREE.Camera();
+  view.projectionMatrix.copy(source.projectionMatrix);
+  view.projectionMatrixInverse.copy(source.projectionMatrixInverse);
+  if (isPerspectiveCamera(source) && isPerspectiveCamera(view)) view.near = source.near;
+  else if (isOrthographicCamera(source) && isOrthographicCamera(view)) view.near = source.near;
+  source.matrixWorld.decompose(view.position, view.quaternion, view.scale);
+  view.updateMatrixWorld(true);
+  return view;
+};
+
+const setCurrentCamera = (s: LodData, camera: THREE.Camera): void => {
+  s.viewCamera = captureCameraView(s.viewCamera, camera);
+  s.lastCameraPos.copy(s.viewCamera.position);
+};
+
+const setCurrentPosition = (s: LodData, pos: THREE.Vector3): void => {
+  s.lastCameraPos.copy(pos);
+  if (s.viewCamera) {
+    s.viewCamera.position.copy(s.lastCameraPos);
+    s.viewCamera.updateMatrixWorld(true);
+  }
+};
+
+const updateGroups = (s: LodData, options: LodUpdateOptions, forced: string | null): boolean => {
   if (!s.groupSets) return false;
   let changed = false;
   let nearest = Infinity;
   for (const set of s.groupSets) {
-    const worldDist = groupWorldDistance(set, camera, s.lastCameraPos);
+    const worldDist = groupWorldDistance(set, s.viewCamera, s.lastCameraPos);
     for (const fn of set.floraNodes) {
       const cull = (fn.userData as { cullDistanceM?: unknown } | undefined)?.cullDistanceM;
       fn.visible = forced
@@ -274,8 +311,8 @@ const updateGroups = (
     const tier =
       forced && set.tiers.has(forced)
         ? forced
-        : camera
-          ? pickGroupTier(set, camera, options)
+        : s.viewCamera
+          ? pickGroupTier(set, s.viewCamera, options)
           : (set.active ?? TIER_LABELS.find((l) => set.tiers.has(l)) ?? 'LOD0');
     if (set.active !== tier) {
       showNodes(set.tiers, set.tierStats, s.stats, set.active, tier);
@@ -335,7 +372,7 @@ const clearAttachmentState = (s: LodData): void => {
   s.availableLods = [];
   s.lodMode = 'auto';
   s.activeLod = null;
-  s.lastCamera = null;
+  s.viewCamera = null;
   s.lastOptions = {};
   s.lastCameraPos.set(0, 0, 0);
   s.stats = { triangles: 0, vertices: 0 };
@@ -358,10 +395,7 @@ const attachModel = (
   s.availableLods = TIER_LABELS.filter((label) => s.tiers.has(label));
   s.center = bounds.getCenter(new THREE.Vector3());
   s.radius = Math.max(0.25, bounds.getSize(new THREE.Vector3()).length() * 0.5);
-  if (camera) {
-    s.lastCamera = camera;
-    camera.getWorldPosition(s.lastCameraPos);
-  }
+  if (camera) setCurrentCamera(s, camera);
   const worldMeta = (root?.userData as { worldMeta?: { quality?: LookQualityTier } } | undefined)
     ?.worldMeta;
   s.lastOptions = resolveLodOptions(s.lastOptions, options, worldMeta?.quality);
@@ -370,7 +404,7 @@ const attachModel = (
     s.groupSets = collected.sets;
     s.stats = measureBaseGeometry(root, collected.tierRoots);
     if (!camera) s.lastCameraPos.copy(s.center).add(new THREE.Vector3(0, s.radius, 0));
-    updateGroups(s, s.lastCamera, s.lastOptions, null);
+    updateGroups(s, s.lastOptions, null);
     return;
   }
   const tierRoots = new Set<THREE.Object3D>();
@@ -394,7 +428,7 @@ const setLodMode = (s: LodData, mode: string | null | undefined): LodState => {
     return readState(s);
   }
   if (s.groupSets) {
-    updateGroups(s, s.lastCamera, s.lastOptions, s.lodMode === 'auto' ? null : s.lodMode);
+    updateGroups(s, s.lastOptions, s.lodMode === 'auto' ? null : s.lodMode);
   } else {
     applyTierVisibility(s, s.lodMode !== 'auto' ? s.lodMode : (s.availableLods[0] ?? null));
   }
@@ -406,18 +440,11 @@ const updateLod = (
   cameraOrPos: THREE.Camera | THREE.Vector3,
   options?: LodUpdateOptions,
 ): boolean => {
-  const camera = (cameraOrPos as THREE.Camera).isCamera ? (cameraOrPos as THREE.Camera) : null;
-  if (camera) {
-    s.lastCamera = camera;
-    camera.getWorldPosition(s.lastCameraPos);
-  } else {
-    s.lastCameraPos.copy(cameraOrPos as THREE.Vector3);
-  }
+  if ((cameraOrPos as THREE.Camera).isCamera) setCurrentCamera(s, cameraOrPos as THREE.Camera);
+  else setCurrentPosition(s, cameraOrPos as THREE.Vector3);
   s.lastOptions = resolveLodOptions(s.lastOptions, options);
   if (s.groupSets) {
-    return s.lodMode === 'auto'
-      ? updateGroups(s, camera ?? s.lastCamera, s.lastOptions, null)
-      : false;
+    return s.lodMode === 'auto' ? updateGroups(s, s.lastOptions, null) : false;
   }
   if (s.lodMode !== 'auto' || s.availableLods.length <= 1) return false;
   const ratio = s.lastCameraPos.distanceTo(s.center) / Math.max(s.radius, 0.001);
@@ -443,7 +470,7 @@ export const createLodController = () => {
     radius: 1,
     stats: { triangles: 0, vertices: 0 },
     groupSets: null,
-    lastCamera: null,
+    viewCamera: null,
     lastOptions: {},
     lastCameraPos: new THREE.Vector3(),
   };
