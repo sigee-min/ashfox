@@ -102,10 +102,10 @@ const computeRoadRecords = (roads: readonly WorldCompiledRoad[]): readonly RoadB
       let minZ = Infinity;
       let maxZ = -Infinity;
       for (const [x, , z] of road.points) {
-        minX = Math.min(minX, x - halfWidth);
-        maxX = Math.max(maxX, x + halfWidth);
-        minZ = Math.min(minZ, z - halfWidth);
-        maxZ = Math.max(maxZ, z + halfWidth);
+        minX = Math.min(minX, x);
+        maxX = Math.max(maxX, x);
+        minZ = Math.min(minZ, z);
+        maxZ = Math.max(maxZ, z);
       }
       return { road, minX, maxX, minZ, maxZ, halfWidth };
     });
@@ -325,7 +325,9 @@ const recordCorridorDist = (
   queryY: number | undefined,
   best: number,
 ): number => {
-  if (aabbDist(wx, wz, rec.minX, rec.maxX, rec.minZ, rec.maxZ) >= best) return best;
+  if (aabbDist(wx, wz, rec.minX, rec.maxX, rec.minZ, rec.maxZ) - rec.halfWidth >= best) {
+    return best;
+  }
   const pts = rec.road.points;
   if (pts.length === 1) {
     const p = pts[0]!;

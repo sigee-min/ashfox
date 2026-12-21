@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { sampleEdgeCadence } from '../../src/compiler/world/edgeCadence';
 import { fullLandUse } from '../../src/compiler/world/landUseView';
-import { createWorldSpatialFieldView } from '../../src/compiler/world/spatialFields';
+import {
+  checkScatterFieldConstraints,
+  createWorldSpatialFieldView,
+} from '../../src/compiler/world/spatialFields';
+import { distPointToSeg } from '../../src/compiler/world/footprint';
 import { worldGridIndex } from '../../src/compiler/world/walkability';
 import { parseWorldSource } from '../../src/project/world';
 import { registerTest } from '../support/pending';
@@ -86,6 +90,72 @@ const run = async (): Promise<void> => {
   );
   // Identical input compiles identically.
   assert.deepEqual(rockAgain!.scatters, rock!.scatters);
+  // Signed corridor distance matches the unpruned minimum across road orders and vertical guards.
+  const mk = (id: string, width: number, c: readonly number[], routeKind?: 'ferry') => ({
+    name: id,
+    kind: 'road' as const,
+    surface: 'asphalt' as const,
+    width,
+    maxSlopeLimit: 1,
+    actualMaxSlope: 0,
+    ...(routeKind ? { routeKind } : {}),
+    points: c.flatMap((_, i) => (i % 3 ? [] : ([[c[i]!, c[i + 1]!, c[i + 2]!]] as const))),
+  });
+  const [narrow, wide, wideHigh, ptRoad, ferry] = [
+    mk('n', 2, [-10, 0, 0, 10, 0, 0]),
+    mk('w', 8, [0, 0, -10, 0, 0, 10]),
+    mk('wh', 8, [0, 10, -10, 0, 10, 10]),
+    mk('p', 6, [4, 0, 0]),
+    mk('f', 20, [-10, 0, 0, 10, 0, 0], 'ferry'),
+  ];
+  const bandRule = { ...edgeNear!.source.scatters[0]!, corridorBand: [-5, -2] as const };
+  const refDist = (rs: readonly (typeof narrow)[], wx: number, wz: number, qy: number) =>
+    Math.min(
+      ...rs
+        .filter((r) => r.points.length && r.routeKind !== 'ferry')
+        .flatMap((r) => {
+          const hw = Math.max(0, r.width * 0.5);
+          if (r.points.length === 1) {
+            const [x, y, z] = r.points[0]!;
+            return Math.abs(qy - y) < 3 ? [Math.hypot(wx - x, wz - z) - hw] : [];
+          }
+          return r.points.slice(1).flatMap((b, i) => {
+            const a = r.points[i]!;
+            const [vx, vz] = [b[0] - a[0], b[2] - a[2]];
+            const t = Math.max(
+              0,
+              Math.min(1, ((wx - a[0]) * vx + (wz - a[2]) * vz) / (vx * vx + vz * vz || 1)),
+            );
+            return Math.abs(qy - (a[1] + (b[1] - a[1]) * t)) < 3
+              ? [distPointToSeg(wx, wz, a[0], a[2], b[0], b[2]) - hw]
+              : [];
+          });
+        }),
+    );
+  for (const [roads, wx, wz, qy, want, reject] of [
+    [[narrow, wide], 0, 0, 0, -4, null],
+    [[wide, narrow], 0, 0, 0, -4, null],
+    [[narrow, wide], 0, 1, 0, -4, null],
+    [[narrow, wideHigh], 0, 0, 0, -1, 'corridor_band'],
+    [[wideHigh, narrow], 0, 0, 0, -1, 'corridor_band'],
+    [[ptRoad], 1, 0, 0, 0, 'corridor_band'],
+    [[ferry], 0, 0, 0, Infinity, 'corridor_band'],
+    [[], 0, 0, 0, Infinity, 'corridor_band'],
+    [[narrow, wide], 20, 20, 0, Math.hypot(20, 10) - 4, 'corridor_band'],
+  ] as const) {
+    const view = createWorldSpatialFieldView({ heightfield: hf, roads });
+    const d = refDist(roads, wx, wz, qy);
+    const band = checkScatterFieldConstraints(view, bandRule, wx, wz, qy);
+    assert.deepEqual([d, view.corridorDistM(wx, wz, qy), band], [want, d, reject]);
+  }
+  const mid = roadPts[roadPts.length >> 1]!;
+  assert.equal(fv.clearanceAt(mid[0], mid[2], mid[1]).hardProtected, true);
+  assert.equal(
+    campus(
+      'asset = natural_boulder; biome = any; density = 1; min_spacing = 1; corridor_band = (-5, -2); avoid = [];',
+    ).scatters.length,
+    0,
+  );
   console.log('villagetreesdensity: fixture world village trees pass density and the GLB budget');
 };
 registerTest(run());
