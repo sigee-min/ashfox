@@ -194,6 +194,22 @@ export const clampDryRoughness = (r: number): number =>
 
 const clampChannel = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 
+export const isDryNonmetal = (metallic: number, roughness: number): boolean =>
+  metallic === 0 && roughness >= DRY_ROUGHNESS_MIN && roughness <= DRY_ROUGHNESS_MAX;
+
+export const clampDryReflectance = (
+  rgb: LinearTriple,
+  minLuma = NONMETAL_ALBEDO_MIN,
+  maxLuma = NONMETAL_ALBEDO_MAX,
+): LinearTriple => {
+  const lo = Math.max(NONMETAL_ALBEDO_MIN, minLuma);
+  const hi = Math.min(NONMETAL_ALBEDO_MAX, maxLuma);
+  const r = clampChannel(rgb[0], lo, hi);
+  const g = clampChannel(rgb[1], lo, hi);
+  const b = clampChannel(rgb[2], lo, hi);
+  return r === rgb[0] && g === rgb[1] && b === rgb[2] ? rgb : [r, g, b];
+};
+
 /** Precomputed tile-invariant properties of a linear color ramp. */
 interface RampMeta {
   readonly isNeutralMultiplier: boolean;
@@ -283,9 +299,7 @@ export const calibrateDiffuse = (
   minLuma = NONMETAL_ALBEDO_MIN,
 ): LinearTriple => {
   if (getRampMeta(colors).isNeutralMultiplier) return rgb;
-  const lo = Math.max(NONMETAL_ALBEDO_MIN, minLuma);
-  const hi = Math.min(NONMETAL_ALBEDO_MAX, maxLuma);
-  return [clampChannel(rgb[0], lo, hi), clampChannel(rgb[1], lo, hi), clampChannel(rgb[2], lo, hi)];
+  return clampDryReflectance(rgb, minLuma, maxLuma);
 };
 
 /** Scalar quantize + canonical nonmetal diffuse clamp emitting a single allocated LinearTriple. */

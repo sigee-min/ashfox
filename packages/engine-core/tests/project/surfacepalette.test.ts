@@ -7,6 +7,7 @@ import {
 } from '../../../library/sdk/spec/artDirection';
 import { SURFACE_CLASSES, SURFACE_CLASS_IDS } from '../../../library/sdk/spec/surface';
 import { readRecordModule } from '../../src/project/stdlib/records';
+import { DEFAULT_ASHFOX_SETTINGS } from '../../src/settings';
 import { srgbChannelToLinear } from '../../src/textures/colorSpace';
 import { bakePbrSurfaceTile } from '../../src/textures/surface/pbrPack';
 
@@ -79,3 +80,48 @@ const [r, t, rd, w] = (['roofs', 'terrain', 'roads', 'walls'] as const).map(
   (k) => bands[k].reduce((s, id) => s + check(id, k), 0) / bands[k].length,
 );
 assert.ok(r! < t! && t! < rd! && rd! < w!);
+const baseOv = recipes.get('grass_side_texture')!;
+assert.equal(baseOv.schema, 'surface_texture');
+const ovRepro = {
+  ...baseOv.value,
+  layers: [
+    {
+      ...baseOv.value.layers[0]!,
+      amplitude: 0,
+      width: 0,
+      phase: 0,
+      under_ramp: ['#121212', '#222222', '#292929'],
+      amount: 1,
+    },
+  ],
+};
+const defB = DEFAULT_ASHFOX_SETTINGS.blocks;
+const hiB = { ...defB, groundContrastMax: defB.groundContrastMax * 2, maxColors: 6 };
+const ovChecks = [
+  [128, defB, [0, 30, 32], ovRepro, true],
+  [512, defB, [0, 122, 128], ovRepro, true],
+  [128, hiB, [0, 30, 32], ovRepro, true],
+  [512, hiB, [0, 122, 128], ovRepro, true],
+  [128, defB, [32], { ...ovRepro, metallic: 0.9 }, false],
+  [128, defB, [0], { ...ovRepro, ramp: ['#d8d8d8', '#e8e8e8', '#f5f5f5'] }, false],
+] as const;
+for (const [px, blocks, rows, rec, clamped] of ovChecks) {
+  const b = bakePbrSurfaceTile(rec, px, blocks);
+  assert.deepEqual(b.rgba, bakePbrSurfaceTile(rec, px, blocks).rgba, `${px}:${clamped}`);
+  if (!clamped) {
+    const l = srgbChannelToLinear(b.rgba[rows[0]! * px * 4]! / 255);
+    assert.ok(rec.metallic > 0 ? l < B.nonmetalAlbedoMin - 0.002 : l > B.nonmetalAlbedoMax + 0.002);
+    continue;
+  }
+  for (let i = 0; i < px * px; i++) {
+    for (let c = 0; c < 3; c++) {
+      const l = srgbChannelToLinear(b.rgba[i * 4 + c]! / 255);
+      assert.ok(l >= B.nonmetalAlbedoMin - 0.002 && l <= B.nonmetalAlbedoMax + 0.002);
+    }
+    assert.ok(
+      b.roughness[i]! >= B.dryRoughnessMin - 1e-4 && b.roughness[i]! <= B.dryRoughnessMax + 1e-4,
+    );
+    assert.ok(b.ao[i]! >= 0.34);
+  }
+  for (const row of rows) assert.equal(b.rgba[row * px * 4 + 3], 255);
+}
