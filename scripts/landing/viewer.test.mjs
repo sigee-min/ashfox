@@ -197,7 +197,7 @@ try {
     import * as THREE from 'three';
     import { createViewportHost, getViewportLifecycleStats, runWithSharedRenderer } from './packages/render-core/src/viewer/viewportHost';
     import { createStudioEnvironment } from './packages/render-core/src/viewportEnvironment';
-    import { assertValidChunkSpec, assertValidWorldHandle } from './scripts/landing/viewer/scene.js';
+    import { assertValidChunkSpec, assertValidWorldHandle, createStudioStage } from './scripts/landing/viewer/scene.js';
     declare const ASHFOX_DEFAULT_LOOK: any;
     const eq = (a: unknown, b: unknown, m: string) => { if (a !== b) throw new Error(m + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
     const ok = (c: unknown, m: string) => { if (!c) throw new Error(m); };
@@ -250,7 +250,16 @@ try {
       vpA.setPaused(true); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       eq(getViewportLifecycleStats().rafActive, false, 'paused stops rAF loop');
       const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
+      const texBeforeStudio = vpA.renderer.info.memory.textures;
       const studio = createStudioEnvironment(vpA.renderer, scene, cam, { look: ASHFOX_DEFAULT_LOOK, quality: 'balanced', backdrop: 'sky' });
+      eq(vpA.renderer.info.memory.textures - texBeforeStudio, 5, 'envBaker released after bake (no retained cube/pingPong)');
+      const dioRoot = new THREE.Group();
+      const dioHook = Object.assign(new THREE.Mesh(), { name: 'ashfoxSunDepthSync' });
+      dioRoot.add(dioHook);
+      const dioStage = createStudioStage(new THREE.Scene(), vpA.renderer, hostA);
+      dioStage.attachModel(dioRoot, 'structure', cam, new THREE.Box3(new THREE.Vector3(-1,0,-1), new THREE.Vector3(1,1,1)), ASHFOX_DEFAULT_LOOK, { root: dioRoot });
+      eq(dioHook.visible, false, 'diorama hides unused world ashfoxSunDepthSync');
+      dioStage.dispose();
       const texCanvas = Object.assign(document.createElement('canvas'), { width: 4, height: 4 });
       const origTdu = HTMLCanvasElement.prototype.toDataURL;
       let tduCalls = 0;

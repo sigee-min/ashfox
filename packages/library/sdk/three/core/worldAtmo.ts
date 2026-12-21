@@ -124,7 +124,6 @@ interface RendererSkyBakePool {
   disposed: boolean;
   lutMat: THREE.ShaderMaterial | null;
   skyMat: THREE.ShaderMaterial | null;
-  envBaker: ThreeSkyEnvironmentBaker | null;
   readonly canvas: HTMLCanvasElement | undefined;
   readonly onContextLost: () => void;
 }
@@ -137,8 +136,6 @@ function disposeSkyBakePoolIdle(pool: RendererSkyBakePool): void {
   pool.lutMat = null;
   pool.skyMat?.dispose();
   pool.skyMat = null;
-  pool.envBaker?.dispose();
-  pool.envBaker = null;
 }
 
 /** Registers a live runtime as an owner of renderer-scoped sky program slots. */
@@ -152,7 +149,6 @@ export function registerSkyBakeOwner(renderer?: THREE.WebGLRenderer): () => void
       disposed: false,
       lutMat: null,
       skyMat: null,
-      envBaker: null,
       canvas: renderer.domElement,
       onContextLost: () => {
         next.generation += 1;
@@ -220,39 +216,16 @@ const acquireSkyMaterial = (
   retainSkyMaterial(renderer, 'skyMat', uniforms, createSkyMaterial);
 
 function acquireSkyEnvBaker(renderer: THREE.WebGLRenderer): SkyBakeLease<ThreeSkyEnvironmentBaker> {
-  const pool = LIVE_SKY_BAKE_POOLS.get(renderer);
-  const gen = pool?.generation ?? 0;
-  let baker: ThreeSkyEnvironmentBaker;
-  if (pool && !pool.disposed && pool.envBaker) {
-    baker = pool.envBaker;
-    pool.envBaker = null;
-  } else {
-    baker = threeAdapter().materialHooks.createSkyEnvironmentBaker(renderer);
-  }
+  const baker = threeAdapter().materialHooks.createSkyEnvironmentBaker(renderer);
   let released = false;
   return {
     value: baker,
     release(): void {
       if (released) return;
       released = true;
-      if (pool && !pool.disposed && pool.generation === gen && !pool.envBaker) {
-        pool.envBaker = baker;
-      } else {
-        baker.dispose();
-      }
+      baker.dispose();
     },
   };
-}
-
-function releaseEnvBakerIfStale(
-  lease: SkyBakeLease<ThreeSkyEnvironmentBaker> | null,
-  stale: boolean,
-): SkyBakeLease<ThreeSkyEnvironmentBaker> | null {
-  if (lease && stale) {
-    lease.release();
-    return null;
-  }
-  return lease;
 }
 
 const isEnvBakeStale = (
@@ -1230,7 +1203,6 @@ export function createAshfoxWorldAtmosphere(
   let enabled = false;
   let fog: THREE.FogExp2 | null = null;
   let envRT: THREE.WebGLRenderTarget | null = null;
-  let envBakerLease: SkyBakeLease<ThreeSkyEnvironmentBaker> | null = null;
   let envBakerGen = 0;
   let lastBakedKey: string | null = null;
   let pendingBake = false;
@@ -1271,14 +1243,9 @@ export function createAshfoxWorldAtmosphere(
     );
     syncSunVisUniformValues(sunVisUniforms, sunVis.uniforms);
   };
-  const clearEnvBake = (pending: boolean, disposeBaker = false): void => {
+  const clearEnvBake = (pending: boolean): void => {
     envRT?.dispose();
     envRT = null;
-    if (disposeBaker) {
-      envBakerLease?.release();
-      envBakerLease = null;
-      envContextDirty = false;
-    }
     lastBakedKey = null;
     pendingBake = pending;
   };
@@ -1292,7 +1259,6 @@ export function createAshfoxWorldAtmosphere(
       pendingBake = false;
       return;
     }
-    envBakerLease = releaseEnvBakerIfStale(envBakerLease, stale);
     envRT?.dispose();
     envRT = null;
     const envScene = new THREE.Scene();
@@ -1304,8 +1270,12 @@ export function createAshfoxWorldAtmosphere(
     // The cloud layer itself already captures storm optical depth and overcast darkening.
     // This keeps high-altitude decks legible in rain without inflating ground mist.
     const runBake = () => {
-      envBakerLease ??= acquireSkyEnvBaker(renderer);
-      return envBakerLease.value.bake(envScene);
+      const lease = acquireSkyEnvBaker(renderer);
+      try {
+        return lease.value.bake(envScene);
+      } finally {
+        lease.release();
+      }
     };
     envRT = withDrySkyBakeUniforms(skyU, skyBounceColor, groundBounceColor, runBake);
     envBakerGen = gen;
@@ -1633,7 +1603,8 @@ export function createAshfoxWorldAtmosphere(
       materials.dispose();
       worldRoot = null;
       fog = null;
-      clearEnvBake(false, true);
+      clearEnvBake(false);
+      envContextDirty = false;
       skyLut.dispose();
       sharedSunVis?.detachCsm(csm);
       sharedSunVis?.setUniformMirror(null);

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { configureStudioRenderer } from '../viewportEnvironment';
+import { configureStudioRenderer, registerSkyBakeOwner } from '../viewportEnvironment';
 
 export interface ViewportHostOptions {
   readonly createRenderer?: () => THREE.WebGLRenderer;
@@ -34,6 +34,7 @@ interface ViewportLifecycleStats {
 }
 
 let sharedRenderer: THREE.WebGLRenderer | null = null;
+let releaseSharedSkyBake: (() => void) | null = null;
 let sharedContextLostHandler: ((e: Event) => void) | null = null;
 let sharedContextRestoredHandler: (() => void) | null = null;
 let defaultToneMapping: THREE.ToneMapping = THREE.NoToneMapping;
@@ -79,6 +80,8 @@ const disposeSharedRendererIfIdle = (): void => {
     sharedContextRestoredHandler = null;
   }
   if (r.domElement.parentNode) r.domElement.remove();
+  releaseSharedSkyBake?.();
+  releaseSharedSkyBake = null;
   r.dispose();
 };
 
@@ -122,8 +125,11 @@ const ensureRenderer = (create?: () => THREE.WebGLRenderer): THREE.WebGLRenderer
     };
     r.domElement.addEventListener('webglcontextlost', sharedContextLostHandler);
     r.domElement.addEventListener('webglcontextrestored', sharedContextRestoredHandler);
+    releaseSharedSkyBake = registerSkyBakeOwner(r);
   } catch (error) {
     sharedContextLostHandler = sharedContextRestoredHandler = null;
+    releaseSharedSkyBake?.();
+    releaseSharedSkyBake = null;
     r.dispose();
     throw error;
   }

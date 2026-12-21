@@ -445,6 +445,12 @@ export const createStudioStage = (scene, renderer, host) => {
         activeWorld = world;
         world.attachAtmosphere(renderer, camera);
       } else {
+        // Diorama worlds use StudioEnvironment's atmosphere; hide the unused world sunVis hook
+        // so Three.js does not allocate its 256x256 cloud field target during render.
+        if (world) {
+          const sunSync = root.getObjectByName('ashfoxSunDepthSync');
+          if (sunSync) sunSync.visible = false;
+        }
         mountStudioEnv(root, camera, look);
       }
       applyBackdrop(activeBackdrop);

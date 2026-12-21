@@ -1,7 +1,12 @@
 import * as THREE from 'three';
 import { applyWorldLens } from '../../library/sdk/three/core/worldIntent';
 import type { ResolvedCamera } from '../../library/sdk/spec/camera';
-import { createAshfoxWorldAtmosphere } from '../../../packages/library/sdk/three/adapters/v185';
+import {
+  createAshfoxWorldAtmosphere,
+  registerSkyBakeOwner,
+} from '../../../packages/library/sdk/three/adapters/v185';
+
+export { registerSkyBakeOwner };
 import type { LookQualityTier, ResolvedLook } from '../../../packages/library/sdk/spec/look';
 import { atmosphereFromLook } from '../../../packages/library/sdk/spec/lookAtmosphere';
 import { readResolvedLook } from '../../../packages/library/sdk/spec/lookWire';
@@ -96,14 +101,22 @@ export const createStudioEnvironment = (
   { quality, look, backdrop, resolvedCamera }: StudioOptions,
 ): StudioEnvironment => {
   configureStudioRenderer(renderer);
+  const releaseSkyBake = registerSkyBakeOwner(renderer);
   const start = scene.children.length;
-  const atmosphere = createAshfoxWorldAtmosphere(scene, renderer, { quality });
+  let atmosphere: ReturnType<typeof createAshfoxWorldAtmosphere>;
+  try {
+    atmosphere = createAshfoxWorldAtmosphere(scene, renderer, { quality });
+  } catch (error) {
+    releaseSkyBake();
+    throw error;
+  }
   // The SDK adds its sky mesh and lights to its own group. Only hide the mesh,
   // leaving the cubemap bake, fog, shadows and material lighting intact.
   const group = scene.children[start];
   const sky = group?.children.find((child) => child instanceof THREE.Mesh);
   if (!group || !sky) {
     atmosphere.dispose();
+    releaseSkyBake();
     throw new Error('Missing SDK sky');
   }
   const clearBackdrop = () => {
@@ -119,6 +132,7 @@ export const createStudioEnvironment = (
     if (disposed) return;
     disposed = true;
     atmosphere.dispose();
+    releaseSkyBake();
   };
   try {
     const setCamera: StudioEnvironment['setCamera'] = (view, intent) => {
