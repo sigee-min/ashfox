@@ -80,6 +80,13 @@ pub struct AshfoxBoundMaterial;
 #[derive(Component, Debug, Clone, Copy)]
 struct LastAppliedRevision(u64);
 
+#[derive(Component, Debug, Clone, PartialEq, Eq)]
+struct LastCameraBinding {
+    key: AssetKey,
+    revision: u64,
+    env_maps: (Option<AssetId<Image>>, Option<AssetId<Image>>),
+}
+
 #[derive(Resource, Default)]
 struct LookRenderConfig {
     manage_global_ambient: bool,
@@ -366,53 +373,76 @@ fn sync_look_cameras(
     cameras: Query<(
         Entity,
         &AshfoxLookCamera,
-        Option<&LastAppliedRevision>,
+        Option<&LastCameraBinding>,
         Option<&AshfoxLookEnvironmentMaps>,
     )>,
     mut commands: Commands,
 ) {
     let mut managed_any = false;
-    for (entity, marker, last_rev, env_maps) in &cameras {
+    for (entity, marker, last_binding, env_maps) in &cameras {
         let Some(plan) = registry.get(&marker.key) else {
             continue;
         };
         managed_any = true;
-        if last_rev.is_some_and(|r| r.0 == plan.revision) {
+        let (diffuse, specular) = if matches!(
+            plan.environment.source,
+            EnvironmentEnergySource::EnvironmentMap { .. }
+        ) {
+            (
+                env_maps.and_then(|m| m.diffuse.clone()),
+                env_maps.and_then(|m| m.specular.clone()),
+            )
+        } else {
+            (None, None)
+        };
+        let binding = LastCameraBinding {
+            key: marker.key.clone(),
+            revision: plan.revision,
+            env_maps: (
+                diffuse.as_ref().map(Handle::id),
+                specular.as_ref().map(Handle::id),
+            ),
+        };
+        if last_binding == Some(&binding) {
             stats.skipped_unchanged += 1;
             continue;
         }
-        let medium = cache.ensure_medium(&marker.key, plan, &mut mediums, &mut stats);
-        let atmo = Atmosphere {
-            inner_radius: plan.atmosphere.inner_radius_m,
-            outer_radius: plan.atmosphere.outer_radius_m,
-            ground_albedo: plan.atmosphere.ground_albedo,
-            medium,
-        };
-        let tonemapping = match plan.tonemapping {
-            TonemappingPlan::AcesFitted => Tonemapping::AcesFitted,
-        };
+        let plan_unchanged =
+            last_binding.is_some_and(|b| b.key == binding.key && b.revision == binding.revision);
         let mut cmd = commands.entity(entity);
-        cmd.insert((
-            atmo,
-            Exposure {
-                ev100: plan.exposure.ev100,
-            },
-            tonemapping,
-            LastAppliedRevision(plan.revision),
-        ));
-        if plan.fog.enabled {
-            let [r, g, b] = plan.fog.color_linear;
-            cmd.insert(DistanceFog {
-                color: Color::linear_rgb(r, g, b),
-                directional_light_color: Color::NONE,
-                directional_light_exponent: 8.0,
-                falloff: FogFalloff::Exponential {
-                    density: plan.fog.density,
+        if !plan_unchanged {
+            let medium = cache.ensure_medium(&marker.key, plan, &mut mediums, &mut stats);
+            let atmo = Atmosphere {
+                inner_radius: plan.atmosphere.inner_radius_m,
+                outer_radius: plan.atmosphere.outer_radius_m,
+                ground_albedo: plan.atmosphere.ground_albedo,
+                medium,
+            };
+            let tonemapping = match plan.tonemapping {
+                TonemappingPlan::AcesFitted => Tonemapping::AcesFitted,
+            };
+            cmd.insert((
+                atmo,
+                Exposure {
+                    ev100: plan.exposure.ev100,
                 },
-            });
-        } else {
-            cmd.remove::<DistanceFog>();
+                tonemapping,
+            ));
+            if plan.fog.enabled {
+                let [r, g, b] = plan.fog.color_linear;
+                cmd.insert(DistanceFog {
+                    color: Color::linear_rgb(r, g, b),
+                    directional_light_color: Color::NONE,
+                    directional_light_exponent: 8.0,
+                    falloff: FogFalloff::Exponential {
+                        density: plan.fog.density,
+                    },
+                });
+            } else {
+                cmd.remove::<DistanceFog>();
+            }
         }
+        cmd.insert(binding);
         // Single exclusive source of diffuse/specular environment energy.
         match plan.environment.source {
             EnvironmentEnergySource::AtmosphereIbl { size } => {
@@ -425,10 +455,7 @@ fn sync_look_cameras(
             }
             EnvironmentEnergySource::EnvironmentMap { .. } => {
                 cmd.remove::<AtmosphereEnvironmentMapLight>();
-                match (
-                    env_maps.and_then(|m| m.diffuse.clone()),
-                    env_maps.and_then(|m| m.specular.clone()),
-                ) {
+                match (diffuse, specular) {
                     (Some(diffuse_map), Some(specular_map)) => {
                         cmd.insert(EnvironmentMapLight {
                             diffuse_map,

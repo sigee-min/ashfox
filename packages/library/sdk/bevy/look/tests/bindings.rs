@@ -1,6 +1,8 @@
 //! Headless contract tests for `ashfox-bevy-look` (no GPU or window).
 
-use LookDiagnostic::{MissingAtmosphereFallback as Missing, UnsupportedField as Unsup};
+use LookDiagnostic::{
+    MissingAtmosphereFallback as Missing, MissingStageFallback as Msf, UnsupportedField as Unsup,
+};
 use LookStage::{Dawn, GoldenHour, Night, Noon};
 use ashfox_bevy_foundation::AssetKey;
 use ashfox_bevy_look::*;
@@ -52,6 +54,20 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
     assert!(zp.sun.illuminance_lux == 0.0 && zp.fog.density == 0.0 && !zp.fog.enabled);
     assert!(zp.fog.visibility_m_5pct.is_none() && zp.exposure.ev100 == BASE_EXPOSURE_EV100);
     assert!(zp.emissive.stage_gain == 0.0);
+    let atmo_j = ATMO.split_once(",\"worldState\"").unwrap().0;
+    let ws =
+        |t| format!("{atmo_j},\"worldState\":{{\"defaultStage\":\"noon\",\"timeStages\":[{t}]}}}}");
+    let noon =
+        ws(r##"{"stage":"noon","sunElevationDeg":35,"fogColor":"#112233","fogDensity":0.009}"##);
+    let no_msf = |p: &AshfoxLookPlan| !p.diagnostics.iter().any(|x| matches!(x, Msf { .. }));
+    let mut fb = pr("w", noon.as_bytes(), Some(Night)).unwrap();
+    let exp = pr("w", noon.as_bytes(), Some(Noon)).unwrap();
+    let (requested, used) = (Night, Noon);
+    assert!(fb.diagnostics.remove(0) == Msf { requested, used } && no_msf(&exp));
+    assert!(fb == exp && exp.stage == Noon && exp.fog.density > 0.008);
+    assert!(exp.emissive.stage_gain == 0.0);
+    let en = pr("w", ws("").as_bytes(), Some(Night)).unwrap();
+    assert!(en.stage == Night && en.emissive.stage_gain > 0.0 && no_msf(&en));
     for (i, r) in BAD.split(';').enumerate() {
         assert!(pr("w", sub(r).as_bytes(), None).is_err(), "{i}");
     }
@@ -109,7 +125,11 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     };
     let wh = w.resource_mut::<Assets<WorldAsset>>().add(wa);
     let (on, lc) = (DespawnOnExit(Active), AshfoxLookCamera { key: hk.clone() });
-    let cam = w.spawn((lc, on.clone())).id();
+    let cam = w.spawn((lc.clone(), on.clone())).id();
+    let mk = |diffuse, specular| AshfoxLookEnvironmentMaps { diffuse, specular };
+    let cam2 = w
+        .spawn((lc, on.clone(), mk(Some(norm.clone()), Some(mr.clone()))))
+        .id();
     let ls = AshfoxLookSun { key: hk.clone() };
     let sun = w
         .spawn((ls, Dir::default(), Transform::default(), on.clone()))
@@ -124,6 +144,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     let w = a.world();
     assert!(w.get::<Atmo>(cam).is_some() && w.get::<DistanceFog>(cam).is_some());
     assert!(w.get::<AEnv>(cam).is_some() && w.get::<EMap>(cam).is_none());
+    assert!(w.get::<AEnv>(cam2).is_some() && w.get::<EMap>(cam2).is_none());
     assert!(w.get::<Tm>(cam) == Some(&Tm::AcesFitted));
     assert!(w.resource::<GlobalAmbientLight>().brightness == 0.0);
     assert!(w.get::<Exposure>(hcam).unwrap().ev100 == Exposure::INDOOR.ev100);
@@ -150,22 +171,91 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     assert!(mats.get(&hm).unwrap().emissive == em0);
     let st = w.resource::<AshfoxLookRenderStats>();
     assert!(st.materials_created == 2 && st.materials_reused >= 3 && st.readiness_events == 2);
+    let miss_e = |missing_diffuse, missing_specular| Miss {
+        key: hk.clone(),
+        missing_diffuse,
+        missing_specular,
+    };
+    let ids = |x: &App, e| {
+        x.world()
+            .get::<EMap>(e)
+            .map(|m| (m.diffuse_map.id(), m.specular_map.id(), m.intensity))
+    };
+    let snap = |x: &App| {
+        let (s, d) = (
+            x.world().resource::<AshfoxLookRenderStats>(),
+            x.world().resource::<AshfoxLookDiagnostics>().entries.len(),
+        );
+        [
+            d,
+            s.camera_syncs,
+            s.skipped_unchanged,
+            s.mediums_created + s.mediums_updated,
+            s.materials_created + s.materials_updated,
+        ]
+    };
     set(&mut a, Night, emap(None));
+    let ei = a
+        .world()
+        .resource::<AshfoxLookRegistry>()
+        .get(&hk)
+        .unwrap()
+        .environment
+        .intensity_cd_m2;
+    let d0 = snap(&a)[0];
     a.update();
     let w = a.world();
     let diag = &w.resource::<AshfoxLookDiagnostics>().entries;
-    assert!(diag.iter().any(|d| matches!(d, Miss { .. })));
+    assert!(diag.len() == d0 + 1 && diag.last() == Some(&miss_e(true, true)));
     assert!(w.get::<EMap>(cam).is_none() && w.get::<AEnv>(cam).is_none());
     let mats = w.resource::<Assets<Sm>>();
     let e1 = mats.get(&w.get::<Mm<Sm>>(m1).unwrap().0).unwrap().emissive;
     assert!(e1 == LinearRgba::rgb(1.0, 2.0, 0.0) && mats.get(&hm).unwrap().emissive == em0);
-    let (diffuse, specular) = (Some(tex), Some(norm));
-    let maps = AshfoxLookEnvironmentMaps { diffuse, specular };
-    a.world_mut().entity_mut(cam).insert(maps);
+    let (ti, ni, mi) = (tex.id(), norm.id(), mr.id());
+    let (t, n, m) = (Some(tex.clone()), Some(norm.clone()), Some(mr.clone()));
+    let rows = [
+        (Some(mk(t.clone(), n)), Some((ti, ni, ei)), None),
+        (Some(mk(t.clone(), m.clone())), Some((ti, mi, ei)), None),
+        (Some(mk(None, m.clone())), None, Some((true, false))),
+        (Some(mk(t, m)), Some((ti, mi, ei)), None),
+        (None, None, Some((true, true))),
+    ];
+    for (maps, want, miss) in rows {
+        let s0 = snap(&a);
+        let mut ec = a.world_mut().entity_mut(cam);
+        match maps {
+            Some(mp) => ec.insert(mp),
+            None => ec.remove::<AshfoxLookEnvironmentMaps>(),
+        };
+        a.update();
+        let (s1, w) = (snap(&a), a.world());
+        assert!(ids(&a, cam) == want && ids(&a, cam2) == Some((ni, mi, ei)));
+        assert!(w.get::<AEnv>(cam).is_none() && w.get::<AEnv>(cam2).is_none());
+        assert!([s1[1] - s0[1], s1[3] - s0[3], s1[4] - s0[4]] == [1, 0, 0] && s1[2] > s0[2]);
+        let last = w.resource::<AshfoxLookDiagnostics>().entries.last();
+        assert!(match miss {
+            Some((d, s)) => s1[0] == s0[0] + 1 && last == Some(&miss_e(d, s)),
+            None => s1[0] == s0[0],
+        });
+        a.update();
+        let s2 = snap(&a);
+        assert!([s2[0], s2[1], s2[3], s2[4]] == [s1[0], s1[1], s1[3], s1[4]]);
+    }
+    a.world_mut()
+        .entity_mut(cam)
+        .insert(mk(Some(tex), Some(norm)));
     set(&mut a, Night, emap(Some(12.0)));
     a.update();
     let w = a.world();
     assert!(w.get::<EMap>(cam).unwrap().intensity == 12.0 && w.get::<AEnv>(cam).is_none());
+    assert!(
+        ids(&a, cam2) == Some((ni, mi, 12.0))
+            && w.get::<Exposure>(hcam).unwrap().ev100 == Exposure::INDOOR.ev100
+    );
+    set(&mut a, Night, EnvironmentEnergySource::None);
+    a.update();
+    let w = a.world();
+    assert!(w.get::<EMap>(cam).is_none() && w.get::<AEnv>(cam).is_none());
     let cache = w.resource::<AshfoxMaterialCache>();
     let med = cache.medium_handle(&hk).unwrap().id();
     a.world_mut().resource_mut::<NextState<_>>().set(Idle);
