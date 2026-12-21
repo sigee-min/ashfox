@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { MeshoptEncoder } from 'meshoptimizer';
 import {
   auditVfx,
   compileVfxRecipe,
@@ -6,6 +8,11 @@ import {
   encodeCanonicalPng,
   rasterizeCanonicalTexture,
 } from '../../src';
+import {
+  compressGltfWithMeshopt,
+  compressGltfWithMeshoptSync,
+  waitForMeshoptEncoder,
+} from '../../src/export/targets/gltf/mesh/meshopt';
 import { compileDirectoryVfx } from '../../src/compiler/directory/vfx';
 import { exportProducts } from '../../src/export/directoryCore';
 import { compileNonWorldDirectory } from '../../src/exports/nonWorld';
@@ -151,6 +158,48 @@ registerTest(
     assert.deepEqual(emitVfxGlb(eddy), emitVfxGlb(eddy));
     for (const [name, recipe] of Object.entries(showcaseVfx)) {
       await assertValidGlb(emitVfxGlb(compileVfxRecipe(recipe)), name, { allowWarnings: false });
+    }
+    // Cold sync fails explicitly; rejected readiness and encode failures propagate.
+    const cold = spawnSync(
+      process.execPath,
+      [
+        '-e',
+        "require('./scripts/tests/tsRegister').register();const m=require('./packages/engine-core/src/export/targets/gltf/mesh/meshopt');m.compressGltfWithMeshoptSync({binary:new Uint8Array(64),document:{asset:{version:'2.0',generator:'t'},scene:0,scenes:[{nodes:[]}],nodes:[],buffers:[{byteLength:64}],bufferViews:[{buffer:0,byteLength:64,target:34962}],accessors:[{bufferView:0,count:16,componentType:5126,type:'SCALAR'}]}})",
+      ],
+      { cwd: process.cwd(), encoding: 'utf8' },
+    );
+    assert.ok(cold.status !== 0 && /Meshopt encoder is not ready/.test(cold.stderr));
+    const [origReady, origEncode] = [MeshoptEncoder.ready, MeshoptEncoder.encodeGltfBuffer];
+    try {
+      const rejected = Promise.reject(new Error('wasm init boom'));
+      rejected.catch(() => undefined);
+      MeshoptEncoder.ready = rejected;
+      await assert.rejects(() => waitForMeshoptEncoder(), /wasm init boom/);
+      MeshoptEncoder.ready = origReady;
+      await waitForMeshoptEncoder();
+      const sample = {
+        binary: new Uint8Array(64),
+        document: {
+          asset: { version: '2.0' as const, generator: 't' },
+          scene: 0 as const,
+          scenes: [{ nodes: [] }],
+          nodes: [],
+          buffers: [{ byteLength: 64 }],
+          bufferViews: [{ buffer: 0, byteLength: 64, target: 34962 as const }],
+          accessors: [
+            { bufferView: 0, count: 16, componentType: 5126 as const, type: 'SCALAR' as const },
+          ],
+        },
+      };
+      MeshoptEncoder.encodeGltfBuffer = () => {
+        throw new Error('encode boom');
+      };
+      assert.throws(() => compressGltfWithMeshoptSync(sample), /encode boom/);
+      await assert.rejects(() => compressGltfWithMeshopt(sample), /encode boom/);
+    } finally {
+      MeshoptEncoder.ready = origReady;
+      MeshoptEncoder.encodeGltfBuffer = origEncode;
+      await waitForMeshoptEncoder();
     }
   })(),
 );

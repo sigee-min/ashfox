@@ -22,7 +22,7 @@ import {
   type WorldHeightField,
 } from '../../spec/worldManifest';
 import { configureChunkLod, releaseLodTransition } from './lodTransition';
-import { buildChunkLodGroup, fetchOptBytes, updateChunkLodByBounds } from './worldQuery';
+import { buildChunkLodGroup, fetchSidecarBytes, updateChunkLodByBounds } from './worldQuery';
 import { chunkPriority, createChunkScheduler } from './worldSchedule';
 import { decodeAshfoxSubSpans, type AshfoxSubChunkData } from './worldSubQuery';
 import type {
@@ -66,6 +66,65 @@ const mountChunkLod = (
   return lod;
 };
 
+const decodeRequiredSub = (bytes: Uint8Array | undefined): AshfoxSubChunkData | undefined => {
+  if (bytes === undefined) return undefined;
+  const decoded = decodeAshfoxSubSpans(bytes);
+  if (!decoded) throw new Error('Invalid world ASUB sidecar');
+  return decoded;
+};
+
+const fetchNavSidecar = (
+  fetchFn: typeof fetch | undefined,
+  worldBaseUrl: string | undefined,
+  cx: number,
+  cz: number,
+  navRes: number,
+  signal?: AbortSignal,
+): Promise<Uint8Array> =>
+  fetchSidecarBytes(
+    fetchFn,
+    resolveRelUrl(worldChunkFile(cx, cz, 'nav'), worldBaseUrl),
+    'nav',
+    signal,
+  ).then((bytes) => {
+    const expected = Math.ceil((navRes * navRes) / 8);
+    if (bytes.byteLength !== expected)
+      throw new Error(`World nav sidecar holds ${bytes.byteLength} bytes, expected ${expected}`);
+    return bytes;
+  });
+
+const normalizeChunkList = (manifest: AshfoxWorldManifest) => {
+  const chunkKeyByCoord = new Map<number, Map<number, string>>();
+  const chunksWithHeight = new Set<string>();
+  const origin = -manifest.size * 0.5;
+  const normalizedChunks = manifest.chunks.map((meta) => {
+    const key = `${meta.cx}_${meta.cz}`;
+    if (meta.heightMin !== undefined && meta.heightMax !== undefined) chunksWithHeight.add(key);
+    const minX = origin + meta.cx * manifest.chunkSize;
+    const minZ = origin + meta.cz * manifest.chunkSize;
+    const heightMin = meta.heightMin ?? manifest.heightMin;
+    const heightMax = meta.heightMax ?? manifest.heightMax;
+    const norm: AshfoxWorldChunkMeta =
+      meta.boundsMin && meta.boundsMax
+        ? meta
+        : {
+            ...meta,
+            boundsMin: [minX, heightMin, minZ],
+            boundsMax: [minX + manifest.chunkSize, heightMax, minZ + manifest.chunkSize],
+            heightMin,
+            heightMax,
+          };
+    let col = chunkKeyByCoord.get(norm.cx);
+    if (!col) {
+      col = new Map();
+      chunkKeyByCoord.set(norm.cx, col);
+    }
+    col.set(norm.cz, key);
+    return norm;
+  });
+  return { chunkKeyByCoord, chunksWithHeight, normalizedChunks };
+};
+
 export function createWorldStreamer(deps: {
   readonly manifest: AshfoxWorldManifest;
   readonly worldBaseUrl: string | undefined;
@@ -100,31 +159,7 @@ export function createWorldStreamer(deps: {
     string,
     { readonly handle: AshfoxWorldChunkHandle; readonly release: () => void }
   >();
-  const chunkKeyByCoord = new Map<number, Map<number, string>>();
-  const normalizedChunks = manifest.chunks.map((meta) => {
-    const origin = -manifest.size * 0.5;
-    const minX = origin + meta.cx * manifest.chunkSize;
-    const minZ = origin + meta.cz * manifest.chunkSize;
-    const heightMin = meta.heightMin ?? manifest.heightMin;
-    const heightMax = meta.heightMax ?? manifest.heightMax;
-    const norm: AshfoxWorldChunkMeta =
-      meta.boundsMin && meta.boundsMax
-        ? meta
-        : {
-            ...meta,
-            boundsMin: [minX, heightMin, minZ],
-            boundsMax: [minX + manifest.chunkSize, heightMax, minZ + manifest.chunkSize],
-            heightMin,
-            heightMax,
-          };
-    let col = chunkKeyByCoord.get(norm.cx);
-    if (!col) {
-      col = new Map();
-      chunkKeyByCoord.set(norm.cx, col);
-    }
-    col.set(norm.cz, `${norm.cx}_${norm.cz}`);
-    return norm;
-  });
+  const { chunkKeyByCoord, chunksWithHeight, normalizedChunks } = normalizeChunkList(manifest);
   const chunkByKey = new Map(normalizedChunks.map((meta) => [`${meta.cx}_${meta.cz}`, meta]));
   const chunkAt = (wx: number, wz: number): AshfoxWorldChunkHandle | undefined => {
     const [cx, cz] = wetShelterChunkAt(manifest, wx, wz);
@@ -168,7 +203,7 @@ export function createWorldStreamer(deps: {
   };
 
   const fetchSub = (path: string) =>
-    fetchOptBytes(fetchFn, resolveRelUrl(path, worldBaseUrl), deps.signal);
+    fetchSidecarBytes(fetchFn, resolveRelUrl(path, worldBaseUrl), 'sub', deps.signal);
   // A quantized translation can land across the owner chunk's seam. Resolve
   // its cave data directly, even when that neighbor's scene is not mounted.
   const loadScatterShelter = async (
@@ -193,7 +228,7 @@ export function createWorldStreamer(deps: {
       });
     }
     const entries = await Promise.all(
-      [...pending].map(async ([key, bytes]) => [key, decodeAshfoxSubSpans(await bytes)] as const),
+      [...pending].map(async ([key, bytes]) => [key, decodeRequiredSub(await bytes)] as const),
     );
     return new Map(entries);
   };
@@ -227,6 +262,7 @@ export function createWorldStreamer(deps: {
     heightBytes: Uint8Array | undefined,
     heightField: WorldHeightField | undefined,
     subBytes: Uint8Array | undefined,
+    subData: AshfoxSubChunkData | undefined,
     scatterSub: ReadonlyMap<string, AshfoxSubChunkData | undefined>,
   ): AshfoxWorldChunkHandle => {
     const chunkRoot = cloneAshfoxScene(template.scene);
@@ -292,7 +328,6 @@ export function createWorldStreamer(deps: {
       // Atmosphere must patch the final window materials after the lighting controller clones them.
       releaseWindows = deps.bindWindowMaterials(chunkRoot, meshes);
       initPartTextures(chunkRoot, deps.getRenderer(), root, meshes);
-      const subData = decodeAshfoxSubSpans(subBytes);
       const handle: AshfoxWorldChunkHandle = {
         cx,
         cz,
@@ -356,20 +391,20 @@ export function createWorldStreamer(deps: {
             acquiredTpl = t;
             return t;
           });
-          const navPromise = deps.streamSidecars
-            ? fetchOptBytes(
-                fetchFn,
-                resolveRelUrl(worldChunkFile(cx, cz, 'nav'), worldBaseUrl),
-                deps.signal,
-              )
-            : Promise.resolve(undefined);
-          const hPromise = deps.streamSidecars
-            ? fetchOptBytes(
-                fetchFn,
-                resolveRelUrl(worldChunkFile(cx, cz, 'height'), worldBaseUrl),
-                deps.signal,
-              )
-            : Promise.resolve(undefined);
+          const navRes = meta.navRes ?? 0;
+          const navPromise =
+            deps.streamSidecars && navRes > 0
+              ? fetchNavSidecar(fetchFn, worldBaseUrl, cx, cz, navRes, deps.signal)
+              : Promise.resolve(undefined);
+          const hPromise =
+            deps.streamSidecars && chunksWithHeight.has(key)
+              ? fetchSidecarBytes(
+                  fetchFn,
+                  resolveRelUrl(worldChunkFile(cx, cz, 'height'), worldBaseUrl),
+                  'height',
+                  deps.signal,
+                )
+              : Promise.resolve(undefined);
           const subPromise =
             deps.streamSidecars && meta.subBinPath
               ? fetchSub(meta.subBinPath)
@@ -386,10 +421,20 @@ export function createWorldStreamer(deps: {
             subPromise,
             scatterSubPromise,
           ]);
-          const heightField = heightBytes
-            ? decodeWorldHeightBin(heightBytes, manifest.heightBin)
-            : undefined;
-          return [template, navBytes, heightBytes, heightField, subBytes, scatterSub] as const;
+          const heightField =
+            heightBytes !== undefined
+              ? decodeWorldHeightBin(heightBytes, manifest.heightBin)
+              : undefined;
+          const subData = decodeRequiredSub(subBytes);
+          return [
+            template,
+            navBytes,
+            heightBytes,
+            heightField,
+            subBytes,
+            subData,
+            scatterSub,
+          ] as const;
         });
         if (!task || !current()) return;
         return await scheduler.commit(key, () => {

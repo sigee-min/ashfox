@@ -152,12 +152,13 @@ const verifyBlocks = (blocks, engine, stdFiles = []) => {
   return failures;
 };
 
-const runDoctest = (root = ROOT) => {
+const runDoctest = async (root = ROOT) => {
   register({
     transpileOnly: true,
     compilerOptions: { module: 'CommonJS', moduleResolution: 'Node' },
   });
   const engine = require('@ashfox/engine-core');
+  await engine.waitForMeshoptEncoder();
   const stdFiles = loadStdFilesFromDisk(root);
   const files = walkMarkdownFiles(root, DOC_SCOPES);
   const blocks = files.flatMap((file) =>
@@ -170,8 +171,8 @@ const runDoctest = (root = ROOT) => {
   return { fileCount: files.length, blockCount: blocks.length, failures };
 };
 
-const main = () => {
-  const { fileCount, blockCount, failures } = runDoctest(ROOT);
+const main = async () => {
+  const { fileCount, blockCount, failures } = await runDoctest(ROOT);
   if (failures.length > 0) {
     console.error('ashfox doctest gate failed:');
     for (const failure of failures) console.error(`- ${failure}`);
@@ -183,7 +184,12 @@ const main = () => {
   );
 };
 
-if (require.main === module) main();
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}
 
 module.exports = Object.freeze({
   extractAshfoxBlocks,

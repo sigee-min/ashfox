@@ -664,6 +664,16 @@ static func _run_world_data_contract(runtime: AshfoxRuntime, data: Dictionary, c
 	var w2 := runtime.load_world_from_dict(doc, "res://")
 	check.call(w2 != null and w2.canopy() != null and count_canopy.call(w2.root) == 1, "reload acquires single canopy")
 	w2.dispose()
+	var sub_doc: Dictionary = doc.duplicate(true)
+	sub_doc["chunks"][0]["subBinPath"] = "missing.sub.bin"
+	var sw := runtime.load_world_from_dict(sub_doc, "res://")
+	var empty_asub := PackedByteArray([65, 83, 85, 66, 1, 0, 2, 0, 0, 0, 0, 0])
+	var bad_asub := PackedByteArray([66, 83, 85, 66, 1, 0, 2, 0, 0, 0, 0, 0])
+	check.call(not sw.register_chunk(0, 0, Node3D.new()), "missing declared sub rejected")
+	check.call(not sw.register_chunk(0, 0, Node3D.new(), PackedByteArray(), PackedByteArray(), bad_asub), "corrupt sub rejected")
+	check.call(sw.register_chunk(0, 0, Node3D.new(), PackedByteArray(), PackedByteArray(), empty_asub) and not sw._chunks["0_0"]["sub"].is_empty(), "valid zero-span sub accepted")
+	check.call(not sw.register_chunk(0, 0, Node3D.new(), PackedByteArray(), PackedByteArray(), bad_asub) and sw._chunks.has("0_0"), "corrupt sub preserves chunk")
+	sw.dispose()
 	return "2603:ok"
 
 static func _run_pass(runtime: AshfoxRuntime, data: Dictionary, check: Callable) -> String:

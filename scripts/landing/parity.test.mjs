@@ -25,7 +25,7 @@ try {
         export { parseGlbBytes } from ${src('packages/render-core/src/glbLoad.ts')};
         export { loadGlbFromCache } from ${src('packages/render-core/src/glbCache.ts')};
         export { loadVfxGlbScene } from ${src('packages/render-core/src/glbVfx.ts')};
-        export { compileVfxRecipe, emitVfxGlb, parseVfxSource } from ${src('packages/engine-core/src/index.ts')};
+        export { compileVfxRecipe, emitVfxGlb, parseVfxSource, waitForMeshoptEncoder } from ${src('packages/engine-core/src/index.ts')};
       `,
       resolveDir: repoRoot,
       loader: 'js',
@@ -142,6 +142,7 @@ try {
   }
 
   // 3. Compiled VFX GLB blend parity with shipped SDK.
+  await P.waitForMeshoptEncoder();
   const paletteFile = path.join(repoRoot, 'packages/library/std/vfx/palettes.ashfox');
   const { palettes } = P.parseVfxSource(await readFile(paletteFile, 'utf8'), paletteFile);
   const state = await P.loadVfxGlbScene(

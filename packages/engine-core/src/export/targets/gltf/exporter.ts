@@ -27,11 +27,7 @@ import {
   type GltfResolvedExportOptions,
   type GltfExportMetadata,
 } from './material/textures';
-import {
-  compressGltfWithMeshopt,
-  isMeshoptEncoderReady,
-  waitForMeshoptEncoder,
-} from './mesh/meshopt';
+import { compressGltfWithMeshopt, waitForMeshoptEncoder } from './mesh/meshopt';
 
 const exportMetadata = (options: GltfResolvedExportOptions): GltfExportMetadata => {
   const product = options.compiledModel;
@@ -66,7 +62,7 @@ export const exportValidatedGltf = async (
   const validatedDocument = validation.document;
   assertValidatedExportTargetDocument(validatedDocument, 'glb');
   await waitForMeshoptEncoder();
-  const deferVertexCache = isMeshoptEncoderReady();
+  const deferVertexCache = true;
   const resolvedTextures = await resolveGltfTextures(validatedDocument, options.resolveBlob);
   const plain = buildGltf(validatedDocument, {
     resolvedTextures,

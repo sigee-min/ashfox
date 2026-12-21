@@ -156,18 +156,16 @@ export function updateChunkLodByBounds(
   return snapshot;
 }
 
-export function fetchOptBytes(
+export async function fetchSidecarBytes(
   fetchFn: typeof fetch | undefined,
   url: string,
+  label: string,
   signal?: AbortSignal,
-): Promise<Uint8Array | undefined> {
-  if (!fetchFn) return Promise.resolve(undefined);
-  return fetchFn(url, signal ? { signal } : undefined)
-    .then((r) => (r.ok ? r.arrayBuffer().then((b) => new Uint8Array(b)) : undefined))
-    .catch((err) => {
-      if (err instanceof Error && err.name === 'AbortError') throw err;
-      return undefined;
-    });
+): Promise<Uint8Array> {
+  if (!fetchFn) throw new Error(`Missing fetchFn for world ${label} sidecar: ${url}`);
+  const res = await fetchFn(url, signal ? { signal } : undefined);
+  if (!res.ok) throw new Error(`Failed to fetch world ${label} sidecar (${res.status}): ${url}`);
+  return new Uint8Array(await res.arrayBuffer());
 }
 
 export function runWorldNavSearch(

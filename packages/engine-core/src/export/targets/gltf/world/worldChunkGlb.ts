@@ -9,7 +9,6 @@ import type { CompiledGltf, GltfMaterial, GltfMesh, GltfNode } from '../contract
 import { buildLodDocumentMetadata, DEFAULT_LOD_HYSTERESIS } from '../lod/lodEmit';
 import { GltfBinaryWriter, relativeBoundsTransform } from '../mesh/binary';
 import { finalizeGlbSync } from '../mesh/glb';
-import { isMeshoptEncoderReady } from '../mesh/meshopt';
 import {
   buildChunkMaterials,
   buildWorldWindowMaterial,
@@ -307,7 +306,7 @@ const encodeChunkGlbBytes = (
 ) => {
   const [name, hasProps] = [`c_${cx}_${cz}`, props.length > 0];
   const writer = new GltfBinaryWriter({
-    deferVertexCache: isMeshoptEncoderReady(),
+    deferVertexCache: true,
   });
   const lodArr = [lods.lod0, lods.lod1, lods.lod2] as const;
   const hasLeaves = lodArr.some((r) => Boolean(r.leaves));

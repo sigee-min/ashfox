@@ -14,7 +14,6 @@ import {
   type PositionBounds,
 } from '../mesh/binary';
 import { finalizeGlbSync } from '../mesh/glb';
-import { isMeshoptEncoderReady } from '../mesh/meshopt';
 import { compileQuantizedGltfPrimitive } from '../mesh/primitive';
 import {
   appendContinuousOuterHorizon,
@@ -386,7 +385,7 @@ export const buildWorldHorizonGlb = (
     const uvY = 1 - (0.5 + vCoords[i]! * (HORIZON_RAMP_ROWS - 1)) / HORIZON_RAMP_ROWS;
     uvs.push(palette.uFor(mesh.entries[i]!), uvY);
   }
-  const writer = new GltfBinaryWriter({ deferVertexCache: isMeshoptEncoderReady() });
+  const writer = new GltfBinaryWriter({ deferVertexCache: true });
   const terrainBounds = computePositionsBounds([mesh.positions]);
   const prim = compileQuantizedGltfPrimitive(
     writer,

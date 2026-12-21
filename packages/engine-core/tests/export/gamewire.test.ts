@@ -39,6 +39,7 @@ import {
   queryChunkWalkableAt,
   sampleSubVerticalSpanAt,
 } from '../../../../packages/library/sdk/three/core/worldSubQuery';
+import { createWorldStreamer } from '../../../../packages/library/sdk/three/core/worldStream';
 import type {
   AshfoxWorldChunkHandle,
   AshfoxWorldManifest,
@@ -292,7 +293,7 @@ const makeAsub = (
   return buf;
 };
 
-const testAsubConformance = (tools: ReturnType<typeof nativeTools>): void => {
+const testAsubConformance = async (tools: ReturnType<typeof nativeTools>): Promise<void> => {
   const records: readonly (readonly [number, number, number, number, number])[] = [
     [0, 3, 64, 1.3, 5.7],
     [0, 5, 191, -8.25, -3.1],
@@ -425,6 +426,99 @@ const testAsubConformance = (tools: ReturnType<typeof nativeTools>): void => {
   assert.equal(lower.skyAccess, 191 / 255);
   assert.equal(queryChunkWalkableAt(threeChunk, manifest, -16, -16, 2.0), true);
   assert.equal(queryChunkWalkableAt(threeChunk, manifest, 16, 16, 3.0), false);
+  const noop = () => undefined;
+  const acquire = async () => ({ scene: new THREE.Group(), animations: [] });
+  const instantiate = async () => ({ template: await acquire(), root: new THREE.Group() });
+  const templates = {
+    acquire,
+    instantiate,
+    retain: noop,
+    release: noop,
+    invalidate: noop,
+    dispose: noop,
+    size: () => 0,
+  };
+  const mkStream = (
+    chunks: AshfoxWorldManifest['chunks'],
+    fetchFn: typeof fetch,
+    signal?: AbortSignal,
+  ) =>
+    createWorldStreamer({
+      manifest: { ...manifest, chunks },
+      worldBaseUrl: 'https://x/w.world.json',
+      templates,
+      fetchFn,
+      signal,
+      root: new THREE.Group(),
+      waterMeshes: new Set(),
+      floraTimeUniform: { value: 0 },
+      floraClones: new Map(),
+      streamSidecars: true,
+      getRenderer: () => undefined,
+      getAtmosphere: () => undefined,
+      adoptExportedConfig: noop,
+      onCommitBatch: noop,
+      isDisposed: () => false,
+      bindWindowMaterials: noop,
+    });
+  const omit = mkStream(
+    [
+      {
+        cx: 0,
+        cz: 0,
+        boundsMin: [-32, -10, -32],
+        boundsMax: [32, 10, 32],
+        heightMin: undefined as never,
+        heightMax: undefined as never,
+      },
+    ],
+    async () => {
+      throw new Error('unexpected');
+    },
+  );
+  const oh = (await omit.loadChunk(0, 0))!;
+  assert.ok(oh.navBytes === undefined && oh.heightBytes === undefined && oh.subData === undefined);
+  omit.dispose();
+  const decl = [
+    {
+      cx: 0,
+      cz: 0,
+      boundsMin: [-32, -10, -32] as const,
+      boundsMax: [32, 10, 32] as const,
+      heightMin: -10,
+      heightMax: 10,
+      navRes: 8,
+      subBinPath: 'chunks/c_0_0.sub.bin',
+    },
+  ];
+  let mode: '404' | 'net' | 'badNav' | 'badH' | 'badSub' | 'ok' = '404';
+  const st = mkStream(decl, (async (u: RequestInfo | URL) => {
+    if (mode === 'net') throw new TypeError('offline');
+    if (mode === '404') return new Response(null, { status: 404 });
+    if (String(u).endsWith('.nav.bin'))
+      return new Response(new Uint8Array(mode === 'badNav' ? 1 : 8));
+    if (String(u).endsWith('.height.bin'))
+      return new Response(new Uint8Array(mode === 'badH' ? 2 : 8));
+    return new Response((mode === 'badSub' ? invalid[3]![1] : empty).slice().buffer);
+  }) as typeof fetch);
+  for (mode of ['404', 'net', 'badNav', 'badH', 'badSub'] as const) {
+    await assert.rejects(() => st.loadChunk(0, 0));
+    assert.equal(st.loaded.size, 0, mode);
+  }
+  mode = 'ok';
+  assert.equal((await st.loadChunk(0, 0))!.subData?.byCell.size, 0);
+  st.dispose();
+  const ac = new AbortController();
+  const ab = mkStream(
+    decl,
+    async () => {
+      ac.abort();
+      throw Object.assign(new Error('x'), { name: 'AbortError' });
+    },
+    ac.signal,
+  );
+  assert.ok((await ab.loadChunk(0, 0)) === undefined && ab.loaded.size === 0);
+  ab.dispose();
 
   if (!tools.command && !tools.framework) return;
   const payload = JSON.stringify({
@@ -574,7 +668,7 @@ const testManifestParity = async (): Promise<void> => {
   assert.notEqual(gdMutant, gd);
   assert.notEqual(csMutant, cs);
   const tools = nativeTools();
-  testAsubConformance(tools);
+  await testAsubConformance(tools);
   {
     const base = worldDataFixture(wetFixture().manifest, {
       residentModels: ['miner'],

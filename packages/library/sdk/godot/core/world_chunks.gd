@@ -12,6 +12,26 @@
 				node.queue_free()
 			push_error(str(gi_res["error"]))
 			return false
+		var declared_sub := str(meta.get("subBinPath", ""))
+		var sub_raw := sub_bin
+		if not declared_sub.is_empty() and sub_raw.is_empty():
+			if not AshfoxWorldChunkImport._safe_rel_path(declared_sub):
+				if node != null:
+					node.queue_free()
+				push_error("Unsafe subBinPath: %s" % declared_sub)
+				return false
+			if not base_dir.is_empty():
+				var full_sub := base_dir.path_join(declared_sub)
+				if FileAccess.file_exists(full_sub):
+					sub_raw = FileAccess.get_file_as_bytes(full_sub)
+		var sub_data := {}
+		if not declared_sub.is_empty() or not sub_raw.is_empty():
+			sub_data = _decode_sub_spans(sub_raw)
+			if sub_data.is_empty():
+				if node != null:
+					node.queue_free()
+				push_error("Invalid or missing ASUB sidecar for chunk (%d, %d)" % [cx, cz])
+				return false
 		unload_chunk(cx, cz)
 		var water_out: Array = []
 		var flora_out := {}
@@ -35,7 +55,7 @@
 		_invalidate_columns(cx, cz)
 		_chunks[key] = {
 			"cx": cx, "cz": cz, "node": node, "nav": nav_bin, "height": height_bin,
-			"sub": _decode_sub_spans(sub_bin), "gi": gi_res["bytes"], "collider_body": body,
+			"sub": sub_data, "gi": gi_res["bytes"], "collider_body": body,
 			"water": water_out, "materials": flora_out, "casters": caster_ids,
 		}
 		_publish_chunk_gi_bricks(cx, cz, gi_res["bricks"] as Array)
