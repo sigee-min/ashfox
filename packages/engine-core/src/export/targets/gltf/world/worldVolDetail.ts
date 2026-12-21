@@ -8,7 +8,7 @@ import {
   setVoxelLocal,
   type ChunkVoxelVolume,
 } from './worldChunkVolume';
-import { columnGridIndex, type ChunkColumnScratch } from './worldColumns';
+import { columnGridIndex, ROAD_CELL_FLAG, type ChunkColumnScratch } from './worldColumns';
 import { columnStrata } from './worldRisers';
 
 const DIRS: readonly (readonly [number, number])[] = [
@@ -108,13 +108,11 @@ export const stampVolumeTerrainDetails = (
   if (vol.stepM !== 1) return;
   for (let cz = 1; cz < vol.n - 1; cz += 1) {
     for (let cx = 1; cx < vol.n - 1; cx += 1) {
+      const cellIdx = cz * vol.n + cx;
+      if ((scratch.flags[cellIdx]! & ROAD_CELL_FLAG) !== 0) continue;
       const topY = colTopAt(vol, cx, cz);
-      const [mid] = columnStrata(
-        vol.surface,
-        scratch.tiles[cz * vol.n + cx]!,
-        scratch.biomes[cz * vol.n + cx],
-      );
-      tryStampCliffOverhang(vol, cx, cz, topY, mid, scratch.seed);
+      const [, deep] = columnStrata(vol.surface, scratch.tiles[cellIdx]!, scratch.biomes[cellIdx]);
+      tryStampCliffOverhang(vol, cx, cz, topY, deep, scratch.seed);
     }
   }
   for (const { segments, section } of product.caves) {

@@ -4,13 +4,12 @@ import { prepareVoxelSteps } from './padSeal';
 import { streetSection, URBAN_ROAD_SURFACE_CODES } from '../roadSurface';
 import { applyRoadLayer, bakeModernUrbanCurbBorders, rasterizePavingSegment } from './urbanCurb';
 import {
-  COBBLE_SURFACE,
-  GRAVEL_SURFACE,
   PLAZA_CORE,
   STONE_SURFACE,
   borderSurfaceOf,
-  isPlazaCobble,
+  doorSurfaceOf,
   plazaSurface,
+  vergeSurfaceOf,
 } from './paving';
 import {
   clampAboveNeighborWater,
@@ -39,7 +38,7 @@ const stampPlazaCell = (
     ? [village.plazaRadius * PLAZA_CORE, village.plazaRadius + 1.05, village.plazaRadius + 1.85]
     : [village.plazaRadius * 0.68, village.plazaRadius + 0.95, village.plazaRadius + 1.65];
   if (dist <= inner) {
-    applyRoadLayer(env, idx, 0.97, isPlazaCobble(village, dx, dz) ? border : coreSurf);
+    applyRoadLayer(env, idx, 0.97, coreSurf);
     return;
   }
   if (dist <= curb) {
@@ -52,7 +51,7 @@ const stampPlazaCell = (
       env,
       idx,
       0.18 + 0.14 * (1 - t),
-      village.theme?.features.sidewalks ? border : GRAVEL_SURFACE,
+      village.theme?.features.sidewalks ? border : vergeSurfaceOf(coreSurf),
     );
   }
 };
@@ -63,7 +62,8 @@ const resolveForecourtSample = (
   depthStart: number,
   depthEnd: number,
   halfLat: number,
-  theme?: SettlementTheme,
+  theme: SettlementTheme | undefined,
+  entry: PlannedVillage['entries'][number],
 ): { readonly maskVal: number; readonly surface: number } => {
   const inCore = d <= depthEnd && Math.abs(l) <= halfLat;
   if (theme?.features.sidewalks) {
@@ -73,15 +73,18 @@ const resolveForecourtSample = (
     }
     return { maskVal: 0.24, surface: URBAN_ROAD_SURFACE_CODES.sidewalkPaver };
   }
-  if (inCore && d <= depthStart + 1.6) return { maskVal: 0.94, surface: STONE_SURFACE };
-  if (inCore) return { maskVal: 0.82, surface: COBBLE_SURFACE };
+  const core = theme ? doorSurfaceOf({ theme }, entry) : STONE_SURFACE;
+  const edge = borderSurfaceOf(core);
+  const verge = vergeSurfaceOf(core);
+  if (inCore && d <= depthStart + 1.6) return { maskVal: 0.94, surface: core };
+  if (inCore) return { maskVal: 0.82, surface: core };
   if (d <= depthEnd && Math.abs(l) <= halfLat + 0.35) {
-    return { maskVal: 0.42, surface: COBBLE_SURFACE };
+    return { maskVal: 0.42, surface: edge };
   }
-  return { maskVal: 0.23, surface: GRAVEL_SURFACE };
+  return { maskVal: 0.23, surface: verge };
 };
 
-/** Stamps stone/cobble door forecourt apron with a feathered gravel verge border. */
+/** Stamps door forecourt apron and feathered verge strictly within the entry's road family. */
 export const bakeEntryForecourt = (
   entry: PlannedVillage['entries'][number],
   env: VillageTerrainEnv,
@@ -111,6 +114,7 @@ export const bakeEntryForecourt = (
         depthEnd,
         halfLat,
         theme,
+        entry,
       );
       applyRoadLayer(env, idx, maskVal, surface);
     }

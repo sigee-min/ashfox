@@ -461,7 +461,7 @@ const assertCoherentWind = (
   const harbor = compileShowcaseWorld('fantasy_harbor');
   const summitTrees = harbor.scatters.filter((s) => s.position[1] >= 20).length;
   assert.ok(summitTrees >= 4, `fantasy_harbor summit trees collapsed to ${summitTrees}`);
-  // Finalized road slopes match terrain column tiles; zero cobble-edge arch or trapped 1x1 holes.
+  // Finalized road slopes match terrain column tiles; zero cobble-edge arch, gravel ring, or 1x1 holes.
   const hh = harbor.heightfield;
   const gn = hh.gridSize;
   const slopeBad = (harbor.civilBlocks ?? []).filter((b) => {
@@ -490,6 +490,47 @@ const assertCoherentWind = (
   );
   assert.deepEqual([edgeArch.length, holes.length], [0, 0]);
   assert.ok(hh.roadSurface.filter((c, i) => c === 2 && hh.roadMask[i]! >= 0.36).length > 500);
+  assert.equal(hh.roadSurface.filter((c, i) => c === 3 && hh.roadMask[i]! >= 0.14).length, 0);
+  const { masonry, weathered } = hh.roadBindings;
+  for (const b of harbor.civilBlocks ?? [])
+    if (b.kind === 'foundation') assert.ok(b.tile === masonry || b.tile === weathered, b.tile);
+    else if (b.kind === 'quay' || b.kind === 'retaining_wall') assert.equal(b.tile, masonry);
+  // No dark_basalt/dirt on alpine_rock/snow_peak, and no shore/submerged dither donation.
+  const bId = (id: string) => hh.biomeProfiles.findIndex((p) => p.id === id);
+  const [rockB, snowB, shoreB, bedB, oceanB, grassB] = [
+    'alpine_rock',
+    'snow_peak',
+    'beach_sand',
+    'riverbed',
+    'ocean_floor',
+    'temperate_grass',
+  ].map(bId);
+  const dB = new Uint8Array(hh.biomes);
+  for (let z = 124; z <= 132; z++)
+    for (let x = 110; x <= 145; x++)
+      dB[z * gn + x] = (
+        z === 128 ? (x % 2 ? shoreB : rockB) : z === 125 ? bedB : z === 131 ? oceanB : grassB
+      )!;
+  const probe = {
+    ...harbor,
+    heightfield: { ...hh, biomes: dB, roadMask: new Float32Array(hh.roadMask.length) },
+  };
+  const pSc = ensureChunkColumnScratch(null, 1024);
+  fillChunkColumnScratch(probe, -24, -8, 1, 32, pSc);
+  const pRecs = sourceTable(probe).records;
+  for (let ci = 0; ci < 1024; ci++) {
+    const t = pRecs[pSc.tiles[ci]!]!.value.tiles[0]!;
+    if (pSc.biomes[ci] === rockB || pSc.biomes[ci] === snowB)
+      assert.ok(['alpine_rock', 'alpine_cliff', 'snow_top', 'tundra_lichen'].includes(t), t);
+    if (pSc.biomes[ci] === grassB) assert.ok(t !== 'beach_sand' && t !== 'riverbed_pebble', t);
+  }
+  for (const bi of [rockB!, snowB!]) {
+    const p = hh.biomeProfiles[bi]!;
+    assert.equal(
+      p.rules.slice(p.start?.skip ?? 0).some((r) => r.tile === 'dark_basalt' || r.tile === 'dirt'),
+      false,
+    );
+  }
   // Independent LOD0/1/2 chunks across X/Z seams and a 4-chunk corner in opposite build orders.
   const oak = harbor.scatters.find((s) => s.asset.includes('oak')) ?? harbor.scatters[0]!;
   const cornerWorld = (extra: readonly (readonly [number, number, number])[]) => ({

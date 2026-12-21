@@ -391,9 +391,6 @@
     "packages/engine-core/src/export/targets/gltf/world/worldArchTrims.ts::emitChunkArchFace": {
       "cognitive": 34
     },
-    "packages/engine-core/src/export/targets/gltf/world/worldColumns.ts::resolveColumnSurface": {
-      "cognitive": 26
-    },
     "packages/engine-core/src/export/targets/gltf/world/worldLeafVolume.ts::buildCoarseLeafCache": {
       "cognitive": 30
     },

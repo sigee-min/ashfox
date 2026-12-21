@@ -18,7 +18,7 @@ import type {
 } from './contract';
 import type { WorldCompiledRetainingWall } from './contractCivil';
 import { placementWorldDirection, placementWorldPoint } from './footprint';
-import { fbm2d, hash2d } from '../../math/noise';
+import { fbm2d } from '../../math/noise';
 import { gridWorldCoord, sampleGridBilinear, sampleVoxelColumnElevation } from './noise';
 import { collectRoadSlopeBlocks, type RoadSlabsInput } from './roadSlabs';
 import { missingDoorSteps } from './village/facade';
@@ -59,33 +59,20 @@ type TopTile = (x: number, z: number) => WorldZ3TileRole;
 const biomeAt = (input: CivilBlocksInput, idx: number) =>
   input.biomes && input.biomeProfiles ? input.biomeProfiles[input.biomes[idx]!] : undefined;
 
-const dampTileAt = (input: CivilBlocksInput, x: number, z: number): WorldZ3TileRole => {
-  if (!input.biomes || !input.biomeProfiles) return input.roadBindings.damp;
-  const half = input.size * 0.5;
-  const maxG = input.gridSize - 1;
-  const cellSize = input.size / maxG;
-  const gx = Math.max(0, Math.min(maxG, Math.round((x + 0.5 + half) / cellSize)));
-  const gz = Math.max(0, Math.min(maxG, Math.round((z + 0.5 + half) / cellSize)));
-  return biomeAt(input, gz * input.gridSize + gx)?.damp ?? input.roadBindings.damp;
-};
-
-/** Paving left open round a medieval house: mossy where its walls keep it damp, worn further out. */
+/** Structural apron around a building: stays in stone masonry, weathered along damp walls. */
 const wornApron = (
   placement: WorldCompiledPlacement,
   structureRef: WorldStructureRef | undefined,
   input: CivilBlocksInput,
 ): TopTile => {
-  const { masonry, weathered, path, cobble } = input.roadBindings;
+  const { masonry, weathered } = input.roadBindings;
   const isOpen = (x: number, z: number): boolean =>
     isUnbuiltGround({ placement, ...(structureRef ? { structureRef } : {}) }, [x + 0.5, z + 0.5]);
   return (x, z) => {
     if (!isOpen(x, z)) return masonry;
     const patch = fbm2d(x * 0.27, z * 0.27, 6211, 2);
-    const grain = hash2d(x, z, 6217, 'decimeter');
     const damp = !isOpen(x + 1, z) || !isOpen(x - 1, z) || !isOpen(x, z + 1) || !isOpen(x, z - 1);
-    if (damp && patch > 0) return grain < 0.2 ? dampTileAt(input, x, z) : weathered;
-    if (patch < -0.2) return path;
-    return grain < 0.15 ? masonry : cobble;
+    return damp && patch > 0 ? weathered : masonry;
   };
 };
 
@@ -235,10 +222,9 @@ const collectTerraceWallsAndQuays = (
   for (const w of s.village?.retainingWalls ?? []) {
     const minY = Math.floor(w.bottomY);
     const maxY = Math.max(minY, Math.ceil(w.topY) - 1);
-    const tile: WorldZ3TileRole = w.style === 'quay' ? bindings.arch : bindings.masonry;
     for (const [ix, iz] of rasterizeSegmentCells(w.start[0], w.start[1], w.end[0], w.end[1])) {
       terraceWalls.push({ x: ix, z: iz, minY, maxY, kind: 'terrace_wall', ownerId: w.id });
-      pushColBlocks(blocks, ix, iz, minY, maxY, tile, 'retaining_wall', w.id);
+      pushColBlocks(blocks, ix, iz, minY, maxY, bindings.masonry, 'retaining_wall', w.id);
     }
   }
   for (const q of s.village?.quays ?? []) {
@@ -322,7 +308,7 @@ const collectStaircases = (
     const key = `${t.x},${t.z}`;
     if (laid.has(key) || !isTreadReachable(t, laid, colY)) continue;
     laid.set(key, t);
-    pushTread(t, input.roadBindings.cobble, input.roadBindings.masonry, stairs, blocks);
+    pushTread(t, input.roadBindings.masonry, input.roadBindings.masonry, stairs, blocks);
   }
 };
 
