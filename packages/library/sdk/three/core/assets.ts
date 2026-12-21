@@ -67,6 +67,7 @@ export interface OwnedBitmapReloadDescriptor {
 }
 
 const ownedBitmaps = new WeakMap<object, OwnedBitmapState>();
+const bitmapReleaseListeners = new WeakMap<object, Set<() => void>>();
 const detachBitmapCallbacks = new WeakMap<THREE.Texture, () => void>();
 const textureReloadDescriptors = new WeakMap<THREE.Texture, OwnedBitmapReloadDescriptor>();
 interface InflightReloadEntry {
@@ -113,6 +114,11 @@ export function releaseOwnedBitmap(img: unknown): void {
   state.closed = true;
   ownedBitmaps.delete(state.bitmap);
   state.bitmap.close();
+  const listeners = bitmapReleaseListeners.get(state.bitmap);
+  if (listeners) {
+    bitmapReleaseListeners.delete(state.bitmap);
+    for (const fn of listeners) fn();
+  }
 }
 
 function attachOwnedBitmapToTexture(tex: THREE.Texture, bitmap: ImageBitmap): void {
@@ -591,7 +597,7 @@ function releaseSceneResources(root: THREE.Object3D): void {
   for (const mat of materials) mat.dispose();
 }
 
-const MAX_TEMPLATE_CACHE_BYTES = 64 * 1024 * 1024;
+const MAX_TEMPLATE_CACHE_BYTES = 512 * 1024 * 1024;
 const MAX_TEMPLATE_CACHE_ENTRIES = 64;
 
 interface AshfoxTemplateCacheOptions {
@@ -733,6 +739,7 @@ interface TemplateCacheState {
   readonly resolved: Map<Promise<AshfoxTemplate>, AshfoxTemplate>;
   readonly templateCharges: Map<AshfoxTemplate, ResourceCharge[]>;
   readonly resourceRefs: Map<object, ResourceRef>;
+  readonly resourceOwners: Map<object, Set<AshfoxTemplate>>;
   readonly pressureWaiters: PressureWaiter[];
   heldBytes: number;
   highWaterBytes: number;
@@ -756,6 +763,7 @@ function createCacheState(options: AshfoxTemplateCacheOptions): TemplateCacheSta
     resolved: new Map(),
     templateCharges: new Map(),
     resourceRefs: new Map(),
+    resourceOwners: new Map(),
     pressureWaiters: [],
     heldBytes: 0,
     highWaterBytes: 0,
@@ -804,10 +812,45 @@ function reclaimTemplateEntry(s: TemplateCacheState, tpl: AshfoxTemplate): boole
   const charges = s.templateCharges.get(tpl);
   if (charges) {
     s.templateCharges.delete(tpl);
+    for (const c of charges) {
+      const owners = s.resourceOwners.get(c.key);
+      if (owners) {
+        owners.delete(tpl);
+        if (owners.size === 0) s.resourceOwners.delete(c.key);
+      }
+    }
     s.heldBytes = Math.max(0, s.heldBytes - unchargeResources(charges, s.resourceRefs));
   }
   releaseSceneResources(tpl.scene);
   return true;
+}
+
+function trackBitmapRelease(s: TemplateCacheState, key: object): void {
+  if (!ownedBitmaps.has(key)) return;
+  let listeners = bitmapReleaseListeners.get(key);
+  if (!listeners) {
+    listeners = new Set();
+    bitmapReleaseListeners.set(key, listeners);
+  }
+  listeners.add(() => {
+    const ref = s.resourceRefs.get(key);
+    if (!ref) return;
+    s.resourceRefs.delete(key);
+    s.heldBytes = Math.max(0, s.heldBytes - ref.bytes);
+    const owners = s.resourceOwners.get(key);
+    if (owners) {
+      for (const tpl of owners) {
+        const list = s.templateCharges.get(tpl);
+        if (list)
+          s.templateCharges.set(
+            tpl,
+            list.filter((c) => c.key !== key),
+          );
+      }
+      s.resourceOwners.delete(key);
+    }
+    notifyTemplatePressure(s);
+  });
 }
 
 function evictUnpinnedTemplates(s: TemplateCacheState, addBytes: number, addSlots: number): void {
@@ -857,6 +900,15 @@ function admitLoadedTemplate(
   const tpl: AshfoxTemplate = { scene: gltf.scene, animations: gltf.animations, hooks };
   s.heldBytes += chargeResources(charges, s.resourceRefs);
   s.templateCharges.set(tpl, charges);
+  for (const c of charges) {
+    let owners = s.resourceOwners.get(c.key);
+    if (!owners) {
+      owners = new Set();
+      s.resourceOwners.set(c.key, owners);
+      trackBitmapRelease(s, c.key);
+    }
+    owners.add(tpl);
+  }
   s.ready.add(tpl);
   s.pendingOf.set(tpl, pending);
   s.resolved.set(pending, tpl);
@@ -882,6 +934,7 @@ function disposeCacheState(s: TemplateCacheState): void {
   s.resolved.clear();
   s.templateCharges.clear();
   s.resourceRefs.clear();
+  s.resourceOwners.clear();
   s.entries.clear();
   s.heldBytes = 0;
   s.inflightLoads = 0;
