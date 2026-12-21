@@ -66,6 +66,16 @@ fs.createReadStream(null, { fd: 3 }).on('data', (chunk) => {
     buf = buf.slice(i + 1);
     if (msg.method === 'Browser.close') return process.exit(0);
     if (msg.method === process.env.STALL_METHOD) continue;
+    if (msg.method === 'Page.navigate') {
+      const url = String(msg.params?.url ?? '');
+      if (url.includes('early'))
+        out.write(JSON.stringify({ method: 'Page.loadEventFired', sessionId: msg.sessionId }) + '\\0');
+      const res = url.includes('fail') ? { frameId: 'f1', errorText: 'net::ERR_SECRET_ERROR' } : {};
+      out.write(JSON.stringify({ id: msg.id, result: res }) + '\\0');
+      if (!url.includes('fail') && process.env.STALL_METHOD !== 'Page.loadEventFired')
+        out.write(JSON.stringify({ method: 'Page.loadEventFired', sessionId: msg.sessionId }) + '\\0');
+      continue;
+    }
     const res = msg.method === 'Target.createTarget' ? { targetId: 't1' }
       : msg.method === 'Target.attachToTarget' ? { sessionId: 's1' } : {};
     out.write(JSON.stringify({ id: msg.id, result: res }) + '\\0');
@@ -88,12 +98,29 @@ fs.createReadStream(null, { fd: 3 }).on('data', (chunk) => {
           await r.start();
           return r.evaluate('SECRET_PAYLOAD_DO_NOT_LOG');
         },
+        code: 'capture.timeout',
         want: /Runtime\.evaluate \(evaluate\)/,
       },
       {
         stall: 'Page.loadEventFired',
         run: (r: ChromeRenderer) => r.withPage((p) => p.navigate('http://127.0.0.1/SECRET')),
+        code: 'capture.timeout',
         want: /Page\.loadEventFired \(navigate\)/,
+      },
+      {
+        stall: '',
+        run: (r: ChromeRenderer) => r.withPage((p) => p.navigate('http://127.0.0.1/fail/SECRET')),
+        code: 'capture.render',
+        want: /Page\.navigate \(navigate\)/,
+        follow: true,
+      },
+      {
+        stall: '',
+        run: (r: ChromeRenderer) =>
+          r.withPage((p) => p.navigate('http://127.0.0.1/fail-early/SECRET')),
+        code: 'capture.render',
+        want: /Page\.navigate \(navigate\)/,
+        follow: true,
       },
     ]) {
       process.env.STALL_METHOD = row.stall;
@@ -101,12 +128,17 @@ fs.createReadStream(null, { fd: 3 }).on('data', (chunk) => {
       await assert.rejects(
         () => row.run(renderer),
         (err: Error & { code?: string }) => {
-          assert.equal(err.code, 'capture.timeout');
+          assert.equal(err.code, row.code);
           assert.match(err.message, row.want);
           assert.doesNotMatch(err.message, /SECRET/);
           return true;
         },
       );
+      if (row.follow) {
+        assert.equal((Reflect.get(renderer, 'pending') as Map<unknown, unknown>).size, 0);
+        assert.equal((Reflect.get(renderer, 'eventWaiters') as Map<unknown, unknown>).size, 0);
+        await renderer.withPage((p) => p.navigate('http://127.0.0.1/ok'));
+      }
       await renderer.close();
       assert.equal((Reflect.get(renderer, 'pending') as Map<unknown, unknown>).size, 0);
       assert.equal((Reflect.get(renderer, 'eventWaiters') as Map<unknown, unknown>).size, 0);
