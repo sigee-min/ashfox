@@ -13,6 +13,7 @@ import {
   LOOK_QUALITY_TIERS,
   type LookQualityTier,
 } from '../../../../packages/library/sdk/spec/look';
+import { PostGbufferPass } from '../../../../packages/library/sdk/three/core/postGbuffer';
 import * as post from '../../../../packages/library/sdk/spec/post';
 import { validateTextures } from '../../src/validation/document/textures';
 import { floraCoverage } from '../../../../packages/library/sdk/three/adapters/v185';
@@ -132,7 +133,26 @@ const producerSubsets: [string, string][] = [];
     [res.ok, res.diagnostics.map((d) => d.code)],
     [false, codes.map((c) => `post.${c}`)],
   );
-  assert.deepEqual(Object.values(post.normalizePostMaterialInput()), [1, 0, 0, 1]);
+  const gbFb = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+  const gbPass = new PostGbufferPass(
+    {} as THREE.WebGLRenderer,
+    '',
+    '',
+    gbFb,
+    new THREE.Matrix4(),
+    new THREE.Matrix4(),
+  );
+  const gbProxy = (
+    Reflect.get(gbPass, 'getOrCreateProxy') as (...args: unknown[]) => THREE.ShaderMaterial
+  ).call(gbPass, new THREE.MeshStandardMaterial(), false, false, 0, 0, {});
+  assert.deepEqual(
+    ['uRoughness', 'uPuddleCoverage', 'uReflectMask', 'uStaticAo'].map(
+      (k) => gbProxy.uniforms[k]!.value,
+    ),
+    [1, 0, 0, 1],
+  );
+  gbPass.dispose();
+  gbFb.dispose();
   const cut = { historyValid: true, resized: false, tierChanged: false, cameraCut: true };
   assert.equal(post.shouldResetPostHistory(cut), true);
   assert.equal(post.shouldResetPostHistory({ ...cut, cameraCut: false, worldChanged: true }), true);

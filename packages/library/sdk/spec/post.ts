@@ -339,23 +339,12 @@ export interface PostValidationResult {
   readonly diagnostics: readonly PostDiagnostic[];
 }
 
-export interface PostMaterialDefaults {
-  readonly roughness: number;
-  readonly puddleCoverage: number;
-  readonly reflectMask: number;
-  readonly ao: number;
-  readonly normal: readonly [number, number, number];
-  readonly emissive: readonly [number, number, number];
-}
-
-/** Neutral physical defaults applied when legacy buffers omit optional channels. */
-export const POST_LEGACY_DEFAULTS: PostMaterialDefaults = Object.freeze({
+/** Neutral scalar defaults for G-buffer material uniforms. */
+export const POST_MATERIAL_DEFAULTS = Object.freeze({
   roughness: 1,
   puddleCoverage: 0,
   reflectMask: 0,
   ao: 1,
-  normal: Object.freeze([0, 0, 1] as const),
-  emissive: Object.freeze([0, 0, 0] as const),
 });
 
 export const POST_MAX_EXTENT = 8192;
@@ -443,25 +432,6 @@ export const validatePostFrameInput = (input: PostFrameContractInput): PostValid
     }
   }
   return { ok: diagnostics.length === 0, diagnostics };
-};
-
-/** Resolves missing legacy material attributes to documented neutral physical defaults. */
-export const normalizePostMaterialInput = (
-  input?: Partial<{
-    roughness: number;
-    puddleCoverage: number;
-    reflectMask: number;
-    ao: number;
-  }>,
-): { roughness: number; puddleCoverage: number; reflectMask: number; ao: number } => {
-  const clamp01 = (v: number | undefined, fallback: number): number =>
-    v !== undefined && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : fallback;
-  return {
-    roughness: clamp01(input?.roughness, POST_LEGACY_DEFAULTS.roughness),
-    puddleCoverage: clamp01(input?.puddleCoverage, POST_LEGACY_DEFAULTS.puddleCoverage),
-    reflectMask: clamp01(input?.reflectMask, POST_LEGACY_DEFAULTS.reflectMask),
-    ao: clamp01(input?.ao, POST_LEGACY_DEFAULTS.ao),
-  };
 };
 
 /** Linearizes a normalized device depth sample into positive view-space metres. */
