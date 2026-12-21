@@ -116,41 +116,161 @@ const collectPropEmitters = (
   }
 };
 
+type AreaGroup = { readonly rule: AmbientAreaRule; seed: string };
+type AreaCell = {
+  readonly cx: number;
+  readonly cz: number;
+  readonly wx: number;
+  readonly h: number;
+  readonly wz: number;
+};
+
+const MIN_COMPONENT_FILL = 0.6;
+
+const buildCellsDraft = (cells: readonly AreaCell[]): BoundsDraft => {
+  const b: BoundsDraft = {
+    minX: Infinity,
+    minY: Infinity,
+    minZ: Infinity,
+    maxX: -Infinity,
+    maxY: -Infinity,
+    maxZ: -Infinity,
+    count: cells.length,
+  };
+  for (const c of cells) {
+    b.minX = Math.min(b.minX, c.wx);
+    b.minY = Math.min(b.minY, c.h);
+    b.minZ = Math.min(b.minZ, c.wz);
+    b.maxX = Math.max(b.maxX, c.wx);
+    b.maxY = Math.max(b.maxY, c.h);
+    b.maxZ = Math.max(b.maxZ, c.wz);
+  }
+  return b;
+};
+
+const cellBounds = (cells: readonly AreaCell[]): readonly [number, number, number, number] => {
+  let minX = SAMPLES_PER_AXIS;
+  let maxX = -1;
+  let minZ = SAMPLES_PER_AXIS;
+  let maxZ = -1;
+  for (const c of cells) {
+    if (c.cx < minX) minX = c.cx;
+    if (c.cx > maxX) maxX = c.cx;
+    if (c.cz < minZ) minZ = c.cz;
+    if (c.cz > maxZ) maxZ = c.cz;
+  }
+  return [minX, maxX, minZ, maxZ];
+};
+
+const splitSparseComponent = (
+  cells: readonly AreaCell[],
+  minCells: number,
+  out: BoundsDraft[],
+): void => {
+  if (cells.length < minCells) return;
+  const [minX, maxX, minZ, maxZ] = cellBounds(cells);
+  const spanX = maxX - minX + 1;
+  const spanZ = maxZ - minZ + 1;
+  const fill = cells.length / (spanX * spanZ);
+  if (fill >= MIN_COMPONENT_FILL || (spanX <= 2 && spanZ <= 2)) {
+    out.push(buildCellsDraft(cells));
+    return;
+  }
+  const splitX = spanX >= spanZ;
+  const mid = splitX ? (minX + maxX) >> 1 : (minZ + maxZ) >> 1;
+  const lo: AreaCell[] = [];
+  const hi: AreaCell[] = [];
+  for (const c of cells) ((splitX ? c.cx : c.cz) <= mid ? lo : hi).push(c);
+  if (!lo.length || !hi.length) {
+    out.push(buildCellsDraft(cells));
+    return;
+  }
+  splitSparseComponent(lo, minCells, out);
+  splitSparseComponent(hi, minCells, out);
+};
+
+const cellNeighbors = (idx: number, cx: number, cz: number): readonly number[] => {
+  const out: number[] = [];
+  if (cx > 0) out.push(idx - 1);
+  if (cx + 1 < SAMPLES_PER_AXIS) out.push(idx + 1);
+  if (cz > 0) out.push(idx - SAMPLES_PER_AXIS);
+  if (cz + 1 < SAMPLES_PER_AXIS) out.push(idx + SAMPLES_PER_AXIS);
+  return out;
+};
+
+const extractComponents = (
+  grid: readonly (AreaGroup | undefined)[],
+  coords: readonly (AreaCell | undefined)[],
+  target: AreaGroup,
+  minCells: number,
+): readonly BoundsDraft[] => {
+  const seen = new Uint8Array(SAMPLES_PER_AXIS * SAMPLES_PER_AXIS);
+  const boxes: BoundsDraft[] = [];
+  for (let start = 0; start < grid.length; start += 1) {
+    if (seen[start] || grid[start] !== target) continue;
+    const queue = [start];
+    seen[start] = 1;
+    const comp: AreaCell[] = [];
+    for (let head = 0; head < queue.length; head += 1) {
+      const idx = queue[head]!;
+      const cell = coords[idx]!;
+      comp.push(cell);
+      for (const n of cellNeighbors(idx, cell.cx, cell.cz)) {
+        if (seen[n] || grid[n] !== target) continue;
+        seen[n] = 1;
+        queue.push(n);
+      }
+    }
+    splitSparseComponent(comp, minCells, boxes);
+  }
+  return boxes;
+};
+
 const emitBiomeChunk = (
   hf: WorldHeightfield,
   cx: number,
   cz: number,
   xs: readonly (readonly [number, number])[],
   zs: readonly (readonly [number, number])[],
-  rules: readonly (
-    | { readonly dry: boolean; readonly group: { readonly rule: AmbientAreaRule; seed: string } }
-    | undefined
-  )[],
+  rules: readonly ({ readonly dry: boolean; readonly group: AreaGroup } | undefined)[],
   presets: ResolvedWorldAmbient['presets'],
   out: WorldAmbientEmitter[],
 ): void => {
-  const drafts = new Map<{ readonly rule: AmbientAreaRule; seed: string }, BoundsDraft>();
-  for (const [wz, gz] of zs) {
+  const grid = new Array<AreaGroup | undefined>(SAMPLES_PER_AXIS * SAMPLES_PER_AXIS);
+  const coords = new Array<AreaCell | undefined>(SAMPLES_PER_AXIS * SAMPLES_PER_AXIS);
+  const groups = new Set<AreaGroup>();
+  for (let iz = 0; iz < zs.length; iz += 1) {
+    const [wz, gz] = zs[iz]!;
     const row = gz * hf.gridSize;
-    for (const [wx, gx] of xs) {
+    for (let ix = 0; ix < xs.length; ix += 1) {
+      const [wx, gx] = xs[ix]!;
       const idx = row + gx;
       const sample = rules[hf.biomes[idx]!];
       const h = hf.heights[idx]!;
-      if (!sample || (sample.dry && h <= hf.seaLevel + 1)) continue;
-      addBoundsPoint(drafts, sample.group, wx, h, wz);
+      if (!sample) continue;
+      const { surface } = presets[sample.group.rule.preset];
+      if (!surface && h <= hf.seaLevel) continue;
+      if (sample.dry && h <= hf.seaLevel + 1) continue;
+      const slot = iz * SAMPLES_PER_AXIS + ix;
+      grid[slot] = sample.group;
+      coords[slot] = { cx: ix, cz: iz, wx, h, wz };
+      groups.add(sample.group);
     }
   }
-  for (const [{ rule, seed }, b] of drafts) {
+  for (const group of groups) {
+    const { rule, seed } = group;
     const { surface, height: lift } = presets[rule.preset];
-    if (b.count < (surface ? 4 : 6)) continue;
-    out.push({
-      preset: rule.preset,
-      shape: surface ? 'surface' : 'box',
-      min: [Math.round(b.minX), Math.round(b.minY), Math.round(b.minZ)],
-      max: [Math.round(b.maxX), Math.round(b.maxY + lift), Math.round(b.maxZ)],
-      rateScale: 1,
-      seed: `area_${cx}_${cz}_${seed}`,
-      stageMask: rule.stageMask,
+    const boxes = extractComponents(grid, coords, group, surface ? 4 : 6);
+    boxes.forEach((b, i) => {
+      out.push({
+        preset: rule.preset,
+        shape: surface ? 'surface' : 'box',
+        min: [Math.round(b.minX), Math.round(b.minY), Math.round(b.minZ)],
+        max: [Math.round(b.maxX), Math.round(b.maxY + lift), Math.round(b.maxZ)],
+        rateScale: 1,
+        seed: boxes.length === 1 ? `area_${cx}_${cz}_${seed}` : `area_${cx}_${cz}_${seed}_${i}`,
+        stageMask: rule.stageMask,
+      });
     });
   }
 };
@@ -202,31 +322,42 @@ const collectSunDustEmitters = (
   out: WorldAmbientEmitter[],
 ): void => {
   if (!dustRule) return;
-  const byChunk = new Map<string, BoundsDraft>();
-  const addBox = (min: Vec3, max: Vec3) => {
-    const key = chunkKey(regions, (min[0] + max[0]) * 0.5, (min[2] + max[2]) * 0.5);
-    addBoundsPoint(byChunk, key, ...min);
-    addBoundsPoint(byChunk, key, ...max);
+  const pushBox = (min: Vec3, max: Vec3, seed: string): void => {
+    out.push({
+      preset: dustRule.preset,
+      shape: 'box',
+      min: [Math.round(min[0]), Math.round(min[1]), Math.round(min[2])],
+      max: [Math.round(max[0]), Math.round(max[1]), Math.round(max[2])],
+      rateScale: 1,
+      seed,
+      stageMask: dustRule.stageMask,
+    });
   };
-  for (const room of sunlitRooms) addBox(room.min, room.max);
+  const roomIndexByChunk = new Map<string, number>();
+  for (const room of sunlitRooms) {
+    const key = chunkKey(
+      regions,
+      (room.min[0] + room.max[0]) * 0.5,
+      (room.min[2] + room.max[2]) * 0.5,
+    );
+    const idx = roomIndexByChunk.get(key) ?? 0;
+    roomIndexByChunk.set(key, idx + 1);
+    pushBox(room.min, room.max, `dust_${key}_${idx}`);
+  }
   for (const s of settlements) {
     const v = s.village;
     if (!v) continue;
     const [px, pz] = v.plazaCenter;
-    if (byChunk.has(chunkKey(regions, px, pz))) continue;
+    const covered = sunlitRooms.some(
+      (room) => px >= room.min[0] && px <= room.max[0] && pz >= room.min[2] && pz <= room.max[2],
+    );
+    if (covered) continue;
     const r = Math.max(4, Math.min(12, v.plazaRadius));
-    addBox([px - r, v.plazaElevation, pz - r], [px + r, v.plazaElevation + 5, pz + r]);
-  }
-  for (const [key, b] of byChunk) {
-    out.push({
-      preset: dustRule.preset,
-      shape: 'box',
-      min: [Math.round(b.minX), Math.round(b.minY), Math.round(b.minZ)],
-      max: [Math.round(b.maxX), Math.round(b.maxY), Math.round(b.maxZ)],
-      rateScale: 1,
-      seed: `dust_${key}`,
-      stageMask: dustRule.stageMask,
-    });
+    pushBox(
+      [px - r, v.plazaElevation, pz - r],
+      [px + r, v.plazaElevation + 5, pz + r],
+      `dust_plaza_${s.name}`,
+    );
   }
 };
 

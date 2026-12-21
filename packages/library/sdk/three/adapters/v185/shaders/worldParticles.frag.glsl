@@ -15,6 +15,7 @@ varying float vPhase;
 varying float vEmissive;
 varying float vViewDepth;
 varying float vSoftFade;
+varying float vPixelRadius;
 #include <fog_pars_fragment>
 
 // @ashfox:generated-start particleIds
@@ -57,11 +58,29 @@ float ashfoxParticleSceneDepthM(vec2 screenUv) {
 
 void main() {
   vec4 sprite = texture2D(uParticleAtlas, ashfoxParticleUv(uSpriteShape, vCorner));
+  float r2 = dot(vCorner, vCorner);
+  float r = sqrt(r2);
+  if (uSpriteShape == ASHFOX_SPRITE_CROSS_CARD) {
+    float detail = smoothstep(2.5, 6.0, vPixelRadius);
+    float softA = max(0.0, 1.0 - r2);
+    sprite = vec4(mix(vec3(1.0), sprite.rgb, detail), mix(softA, sprite.a, detail));
+  } else if (uSpriteShape == ASHFOX_SPRITE_SHARD) {
+    float detail = smoothstep(1.5, 4.0, vPixelRadius);
+    float softA = exp(-r2 * 2.8) * (1.0 - smoothstep(0.55, 1.0, r));
+    sprite = vec4(mix(vec3(1.0), sprite.rgb, detail), mix(softA, sprite.a, detail));
+  } else if (uSpriteShape == ASHFOX_SPRITE_VOXEL_CUBE) {
+    float detail = smoothstep(1.25, 3.0, vPixelRadius);
+    float softA = 1.0 - smoothstep(0.2, 0.98, r);
+    sprite = vec4(mix(vec3(1.0), sprite.rgb, detail), mix(softA, sprite.a, detail));
+  }
   float alpha = sprite.a * vAlpha;
-  if (uSpriteShape == ASHFOX_SPRITE_PUFF && uIsAdditive <= 0.5) {
-    float r = length(vCorner);
-    float feather = 1.0 - smoothstep(0.18, 0.96, r);
-    alpha *= feather * feather * 0.52;
+  if (uSpriteShape == ASHFOX_SPRITE_PUFF) {
+    if (uIsAdditive <= 0.5) {
+      float feather = 1.0 - smoothstep(0.18, 0.96, r);
+      alpha *= feather * feather * 0.52;
+    } else {
+      alpha *= 1.0 - smoothstep(0.12, 0.98, r);
+    }
   }
   if (uHasSceneDepth > 0.5 && vViewDepth > 0.0) {
     vec2 screenUv = clamp(gl_FragCoord.xy / max(uResolution, vec2(1.0)), vec2(0.001), vec2(0.999));
@@ -80,17 +99,15 @@ void main() {
 
   vec3 color = vColor * sprite.rgb * ashfoxParticleGain(uIsAdditive > 0.5, vEmissive, vCorner.y);
   if (uIsAdditive > 0.5) {
-    gl_FragColor = vec4(color, alpha);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
     #ifdef USE_FOG
       #ifdef FOG_EXP2
         float fogFactor = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
       #else
         float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
       #endif
-      gl_FragColor.rgb *= 1.0 - clamp(fogFactor, 0.0, 1.0);
+      color *= 1.0 - clamp(fogFactor, 0.0, 1.0);
     #endif
+    gl_FragColor = vec4(color, alpha);
   } else {
     gl_FragColor = vec4(color, alpha);
     #include <tonemapping_fragment>
