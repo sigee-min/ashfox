@@ -45,6 +45,13 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
       readonly rainEnvReused: boolean;
       readonly rainFirst: { readonly reused: boolean; readonly rgb: readonly number[] };
       readonly rainRestore: { rebuilt: boolean; envRgb: number[]; opaqueRgb: number[] };
+      readonly twSteps: readonly (readonly number[])[];
+      readonly ambClear: readonly {
+        keys: readonly (readonly number[])[];
+        hemi: readonly number[];
+      }[];
+      readonly ambRain: readonly { hemi: readonly number[] }[];
+      readonly ambRec: { hemi: readonly number[] };
       readonly glErr: number;
     },
     unknown
@@ -137,7 +144,36 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
         switchAtmo.dispose();
         const preRestoreErr = gl.getError();
         const sunlit = await runLook(p.sunlit, p.defaultNoon, p.cams[0], 'noon');
-        return { sunlit, overcast, golden, detachRestoredExposure, goldenSkySunB, noonSkySunB, switchExposure, rainCycle, rainEnvReused, rainFirst, rainRestore, glErr: preRestoreErr || restoreErr };
+        const mkProbe = (shadowed: boolean) => {
+          renderer.shadowMap.enabled = shadowed;
+          const sc = new THREE.Scene(), rt = new THREE.Group();
+          rt.userData.worldMeta = { size: 256, worldState: { defaultStage: p.defaultNoon.stage, timeStages: [p.defaultNoon] }, atmosphere: p.sunlit };
+          const a = createAshfoxWorldAtmosphere(sc, renderer);
+          a.attach(rt, new THREE.PerspectiveCamera(48, 1, 0.25, 600));
+          const read = (st: any, wm: number) => {
+            a.setStage(st, { weatherMultiplier: wm });
+            const ls: THREE.DirectionalLight[] = [];
+            sc.traverse((o) => { if ((o as THREE.DirectionalLight).isDirectionalLight) ls.push(o as THREE.DirectionalLight); });
+            const h = sc.getObjectByName('ashfoxWorldSkyFill') as THREE.HemisphereLight;
+            return { keys: ls.map((l) => [l.color.r * l.intensity, l.color.g * l.intensity, l.color.b * l.intensity]), hemi: h.color.toArray() };
+          };
+          return { read, dispose: () => a.dispose() };
+        };
+        const lum = (c: readonly number[]) => 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
+        const els = [-6.1, -6.01, -6.001, -6, -5.999, -5.99, -5.9, -3, 0, 18, 48, -16], twSteps: number[][] = [];
+        const pUnsh = mkProbe(false), pSh = mkProbe(true);
+        for (const [sh, pr] of [[false, pUnsh], [true, pSh]] as const) for (const wm of [1, 1.8]) {
+          const f = els.map((el) => pr.read({ ...p.defaultNoon, stage: el === -16 ? 'night' : 'dawn', sunElevationDeg: el }, wm));
+          const r = [...els].reverse().map((el) => pr.read({ ...p.defaultNoon, stage: el === -16 ? 'night' : 'dawn', sunElevationDeg: el }, wm));
+          const synced = f.every((x) => x.keys.length > 0 && x.keys.every((k) => k.every(Number.isFinite) && Math.abs(lum(k) - lum(x.keys[0]!)) < 1e-6) && x.hemi.every(Number.isFinite));
+          twSteps.push([+sh, wm, ...f.map((x) => lum(x.keys[0]!)), ...f.map((x, i) => Math.max(...x.keys.map((k, j) => Math.abs(lum(k) - lum(r[els.length - 1 - i]!.keys[j]!))))), +synced]);
+        }
+        const ambClear = [[0.88, 0.91, 0.96], [0.9, 0.3, 0.2], [0.2, 0.3, 0.9]].map((a) => pUnsh.read({ ...p.defaultNoon, ambientRgb: a }, 1));
+        const ambRain = [[0.9, 0.3, 0.2], [0.2, 0.3, 0.9]].map((a) => pUnsh.read({ ...p.defaultNoon, ambientRgb: a }, 1.8));
+        pUnsh.read(p.defaultNight, 1);
+        const ambRec = pUnsh.read({ ...p.defaultNoon, ambientRgb: [0.88, 0.91, 0.96] }, 1);
+        pUnsh.dispose(); pSh.dispose();
+        return { sunlit, overcast, golden, detachRestoredExposure, goldenSkySunB, noonSkySunB, switchExposure, rainCycle, rainEnvReused, rainFirst, rainRestore, twSteps, ambClear, ambRain, ambRec, glErr: preRestoreErr || restoreErr };
       } finally { renderer.dispose(); renderer.forceContextLoss(); }
     }
   `,
@@ -225,6 +261,35 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
     assert.equal(computeWorldStageParams(st, 1.8, false).fogDensity === 0, fog === 0, `fog ${fog}`);
     assert.ok(st.skyColor === sky && st.fogDensity === fog);
   }
+  for (const row of result.twSteps) {
+    const kl = row.slice(2, 14);
+    const [d1, d2, d3] = [
+      Math.abs(kl[4]! - kl[2]!),
+      Math.abs(kl[5]! - kl[1]!),
+      Math.abs(kl[6]! - kl[0]!),
+    ];
+    assert.ok(
+      row[26] === 1 && Math.max(...row.slice(14, 26)) < 1e-6,
+      `tw sync/rev s=${row[0]} w=${row[1]}`,
+    );
+    assert.ok(
+      d1 < 0.005 && d1 < d2 && d2 < d3 && Math.abs(kl[9]! - kl[10]!) < 1e-5 && kl[11]! < kl[3]!,
+      `tw continuity s=${row[0]} w=${row[1]} d=${[d1, d2, d3]}`,
+    );
+  }
+  const [ambDef, ambWarm, ambCool] = result.ambClear;
+  const rb = (c: readonly number[]) => c[0]! / Math.max(c[2]!, 1e-6);
+  assert.ok(
+    rb(ambWarm!.hemi) > rb(ambDef!.hemi) && rb(ambDef!.hemi) > rb(ambCool!.hemi),
+    `clear ambientRgb R/B ${[ambWarm, ambDef, ambCool].map((x) => rb(x!.hemi))}`,
+  );
+  assert.deepEqual([ambWarm!.keys, ambCool!.keys], [ambDef!.keys, ambDef!.keys]);
+  assert.ok(rb(result.ambRain[0]!.hemi) > rb(result.ambRain[1]!.hemi), 'rain ambientRgb R/B');
+  assert.ok(
+    ambDef!.hemi.every((v, i) => Math.abs(v - result.ambRec.hemi[i]!) < 1e-6) &&
+      Math.abs(ambDef!.hemi[2]! / ambDef!.hemi[0]! - 1.644 / 0.747) < 0.05,
+    `default noon calibration/recovery ${ambDef!.hemi}`,
+  );
   console.log('worldlookibl: real WebGL2 sun, PMREM IBL, rain cycle, restore & zero-fog verified');
 };
 
