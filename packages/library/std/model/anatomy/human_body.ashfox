@@ -3,6 +3,9 @@ module human_body{
 import "std/model/rig/biped" as biped;
 export resource HumanFaceSurface : surface_contract{
 chart neutral { layout = flat;coverage=binary;}
+chart lowered { layout = flat;coverage=binary;}
+chart half { layout = flat;coverage=binary;}
+chart slit { layout = flat;coverage=binary;}
 chart blink { layout = flat;coverage=binary;}
 chart happy { layout = flat;coverage=binary;}
 chart angry { layout = flat;coverage=binary;}
@@ -164,6 +167,9 @@ size=(6u*head_scale,4u*head_scale);
 u_axis=(-1u,0,0);
 v_axis=(0,1u,0);
 neutral=face_surf.neutral;
+lowered=face_surf.lowered;
+half=face_surf.half;
+slit=face_surf.slit;
 blink=face_surf.blink;
 happy=face_surf.happy;
 angry=face_surf.angry;

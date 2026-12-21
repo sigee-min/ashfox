@@ -1,241 +1,188 @@
 ashfox 1
-module staff{
-import "std/model/rig/biped" as biped;
-// Canonical -Z weapon grip staff motions (rest_relative = true; weapon tip stays forward/up, dir.z <= 0).
-export motion staff_idle : biped.BipedRig{
-purpose=aim_rest;
-duration=2.4s;fps=24;loop=loop;rest_relative=true;
-track pelvis.position{key 0s=(0,-0.4u,0)smooth;key 1.04s=(0,-0.68u,0)ease_in_out;key 2.4s=(0,-0.4u,0)smooth;}
-track spine.rotation{key 0s=(-2deg,8deg,0)smooth;key 1.18s=(0,9.8deg,0)ease_in_out;key 2.4s=(-2deg,8deg,0)smooth;}
-track chest.rotation{key 0s=(0,8deg,0)smooth;key 1.32s=(2deg,9.8deg,0)ease_in_out;key 2.4s=(0,8deg,0)smooth;}
-track neck.rotation{key 0s=(0,0,0)smooth;key 1.44s=(-1deg,-1.2deg,0)ease_in_out;key 2.4s=(0,0,0)smooth;}
-track head.rotation{key 0s=(0,-12deg,0)smooth;key 1.56s=(-1.8deg,-13.6deg,0)ease_in_out;key 2.4s=(0,-12deg,0)smooth;}
-track left_arm.rotation{key 0s=(18deg,-10deg,12deg)smooth;key 1.24s=(21.5deg,-11.6deg,13.5deg)ease_in_out;key 2.4s=(18deg,-10deg,12deg)smooth;}
-track left_forearm.rotation{key 0s=(32deg,0,0)smooth;key 1.4s=(35.2deg,0,0)ease_in_out;key 2.4s=(32deg,0,0)smooth;}
-track right_arm.rotation{key 0s=(24deg,16deg,-28deg)smooth;key 1.24s=(27.5deg,16deg,-29.6deg)ease_in_out;key 2.4s=(24deg,16deg,-28deg)smooth;}
-track right_forearm.rotation{key 0s=(34deg,0,0)smooth;key 1.4s=(37.2deg,0,0)ease_in_out;key 2.4s=(34deg,0,0)smooth;}
-track weapon.rotation{key 0s=(0,38deg,0)smooth;key 1.52s=(-3.2deg,38deg,0)ease_in_out;key 2.4s=(0,38deg,0)smooth;}
-expression face{at 0s=neutral;at 1.66s..1.78s=blink;}
-}
-export motion staff_cast : biped.BipedRig{
-purpose=aim;
-duration=0.85s;fps=30;loop=once;rest_relative=true;
-track pelvis.position{
-key 0s=(0,0,0)ease_in;
-key 0.25s=(0,-1.6u,0.5u)ease_out;
-key 0.45s=(0,-0.4u,-1.0u) snap;
-key 0.85s=(0,0,0)smooth;
-}
-track spine.rotation{
-key 0s=(0,0,0)ease_in;
-key 0.25s=(6deg,-10deg,0)ease_out;
-key 0.45s=(-8deg,8deg,0) snap;
-key 0.85s=(0,0,0)smooth;
-}
-track chest.rotation{
-key 0s=(0,0,0)ease_in;
-key 0.25s=(8deg,-12deg,0)ease_out;
-key 0.45s=(-10deg,10deg,0) snap;
-key 0.85s=(0,0,0)smooth;
-}
-track neck.rotation{
-key 0s=(0,0,0)ease_in;
-key 0.25s=(-4deg,10deg,0)ease_out;
-key 0.45s=(6deg,-8deg,0) snap;
-key 0.85s=(0,0,0)smooth;
-}
-track head.rotation{
-key 0s=(0,0,0)ease_in;
-key 0.25s=(-4deg,8deg,0)ease_out;
-key 0.45s=(6deg,-6deg,0) snap;
-key 0.85s=(0,0,0)smooth;
-}
-track right_arm.rotation{
-key 0s=(20deg,0,10deg)ease_in;
-key 0.25s=(112deg,-10deg,18deg)ease_out;
-key 0.45s=(74deg,6deg,12deg) snap;
-key 0.85s=(20deg,0,10deg)smooth;
-}
-track right_forearm.rotation{
-key 0s=(24deg,0,0)ease_in;
-key 0.25s=(22deg,0,0)ease_out;
-key 0.45s=(16deg,0,0) snap;
-key 0.85s=(24deg,0,0)smooth;
-}
-track left_arm.rotation{
-key 0s=(0,0,-4deg)ease_in;
-key 0.25s=(42deg,10deg,-16deg)ease_out;
-key 0.45s=(68deg,14deg,-12deg) snap;
-key 0.85s=(0,0,-4deg)smooth;
-}
-track left_forearm.rotation{
-key 0s=(12deg,0,0)ease_in;
-key 0.25s=(36deg,0,0)ease_out;
-key 0.45s=(48deg,0,0) snap;
-key 0.85s=(12deg,0,0)smooth;
-}
-track left_leg.rotation{
-key 0s=(0,0,0)ease_in;
-key 0.25s=(26deg,0,-4deg)ease_out;
-key 0.85s=(0,0,0)smooth;
-}
-track left_shin.rotation{
-key 0s=(0,0,0)ease_in;
-key 0.25s=(-44deg,0,0)ease_out;
-key 0.85s=(0,0,0)smooth;
-}
-track left_foot.rotation{
-key 0s=(0,0,0)ease_in;
-key 0.25s=(18deg,0,0)ease_out;
-key 0.85s=(0,0,0)smooth;
-}
-track weapon.rotation{
-key 0s=(-16deg,0,0)linear;
-key 0.25s=(-76deg,0,0)ease_out;
-key 0.45s=(-56deg,0,0) snap;
-key 0.85s=(-16deg,0,0)smooth;
-}
-cue 0.42s vfx "arcane_pulse" at weapon_tip;
-}
-export motion channel_loop : biped.BipedRig{
-purpose=aim;
-duration=1.6s;fps=24;loop=loop;rest_relative=true;
-track pelvis.position{
-key 0s=(0,-0.4u,0)catmullrom;
-key 0.8s=(0,0.5u,0)catmullrom;
-key 1.6s=(0,-0.4u,0)catmullrom;
-}
-track spine.rotation{
-key 0s=(2deg,-2deg,0)catmullrom;
-key 0.8s=(4deg,2deg,0)catmullrom;
-key 1.6s=(2deg,-2deg,0)catmullrom;
-}
-track chest.rotation{
-key 0s=(2deg,-3deg,0)catmullrom;
-key 0.8s=(5deg,3deg,0)catmullrom;
-key 1.6s=(2deg,-3deg,0)catmullrom;
-}
-track head.rotation{
-key 0s=(-4deg,4deg,0)catmullrom;
-key 0.8s=(-6deg,-4deg,0)catmullrom;
-key 1.6s=(-4deg,4deg,0)catmullrom;
-}
-track left_arm.rotation{
-key 0s=(76deg,12deg,-14deg)catmullrom;
-key 0.8s=(88deg,16deg,-18deg)catmullrom;
-key 1.6s=(76deg,12deg,-14deg)catmullrom;
-}
-track left_forearm.rotation{
-key 0s=(32deg,0,0)catmullrom;
-key 0.8s=(40deg,0,0)catmullrom;
-key 1.6s=(32deg,0,0)catmullrom;
-}
-track right_arm.rotation{
-key 0s=(72deg,-10deg,14deg)catmullrom;
-key 0.8s=(66deg,-12deg,14deg)catmullrom;
-key 1.6s=(72deg,-10deg,14deg)catmullrom;
-}
-track right_forearm.rotation{
-key 0s=(26deg,0,0)catmullrom;
-key 0.8s=(32deg,0,0)catmullrom;
-key 1.6s=(26deg,0,0)catmullrom;
-}
-track left_leg.rotation{
-key 0s=(12deg,0,-3deg)catmullrom;
-key 0.8s=(6deg,0,-3deg)catmullrom;
-key 1.6s=(12deg,0,-3deg)catmullrom;
-}
-track left_shin.rotation{
-key 0s=(-20deg,0,0)catmullrom;
-key 0.8s=(-10deg,0,0)catmullrom;
-key 1.6s=(-20deg,0,0)catmullrom;
-}
-track weapon.rotation{
-key 0s=(-24deg,0,0)catmullrom;
-key 0.8s=(-32deg,0,0)catmullrom;
-key 1.6s=(-24deg,0,0)catmullrom;
-}
-}
-export motion area_burst : biped.BipedRig{
-duration=1.0s;fps=30;loop=once;rest_relative=true;
-track pelvis.position{
-key 0s=(0,0,0)ease_in;
-key 0.32s=(0,2.2u,0)ease_out;
-key 0.5s=(0,-2.8u,0) snap;
-key 1.0s=(0,0,0)smooth;
-}
-track spine.rotation{
-key 0s=(0,0,0)ease_in;
-key 0.32s=(8deg,0,0)ease_out;
-key 0.5s=(-10deg,0,0) snap;
-key 1.0s=(0,0,0)smooth;
-}
-track chest.rotation{
-key 0s=(0,0,0)ease_in;
-key 0.32s=(10deg,0,0)ease_out;
-key 0.5s=(-12deg,0,0) snap;
-key 1.0s=(0,0,0)smooth;
-}
-track left_arm.rotation{
-key 0s=(0,0,-4deg)ease_in;
-key 0.32s=(142deg,8deg,-20deg)ease_out;
-key 0.5s=(46deg,-8deg,-34deg) snap;
-key 1.0s=(0,0,-4deg)smooth;
-}
-track left_forearm.rotation{
-key 0s=(12deg,0,0)ease_in;
-key 0.32s=(22deg,0,0)ease_out;
-key 0.5s=(42deg,0,0) snap;
-key 1.0s=(12deg,0,0)smooth;
-}
-track right_arm.rotation{
-key 0s=(20deg,0,10deg)ease_in;
-key 0.32s=(122deg,-8deg,22deg)ease_out;
-key 0.5s=(46deg,8deg,18deg) snap;
-key 1.0s=(20deg,0,10deg)smooth;
-}
-track right_forearm.rotation{
-key 0s=(20deg,0,0)ease_in;
-key 0.32s=(20deg,0,0)ease_out;
-key 0.5s=(42deg,0,0) snap;
-key 1.0s=(20deg,0,0)smooth;
-}
-track left_leg.rotation{
-key 0s=(0,0,0)ease_in;
-key 0.5s=(44deg,0,-6deg) snap;
-key 1.0s=(0,0,0)smooth;
-}
-track left_shin.rotation{
-key 0s=(0,0,0)ease_in;
-key 0.5s=(-76deg,0,0) snap;
-key 1.0s=(0,0,0)smooth;
-}
-track left_foot.rotation{
-key 0s=(0,0,0)ease_in;
-key 0.5s=(32deg,0,0) snap;
-key 1.0s=(0,0,0)smooth;
-}
-track right_leg.rotation{
-key 0s=(0,0,0)ease_in;
-key 0.5s=(44deg,0,6deg) snap;
-key 1.0s=(0,0,0)smooth;
-}
-track right_shin.rotation{
-key 0s=(0,0,0)ease_in;
-key 0.5s=(-76deg,0,0) snap;
-key 1.0s=(0,0,0)smooth;
-}
-track right_foot.rotation{
-key 0s=(0,0,0)ease_in;
-key 0.5s=(32deg,0,0) snap;
-key 1.0s=(0,0,0)smooth;
-}
-track weapon.rotation{
-key 0s=(-16deg,0,0)ease_in;
-key 0.32s=(-82deg,0,0)ease_out;
-key 0.5s=(-14deg,0,0) snap;
-key 1.0s=(-16deg,0,0)smooth;
-}
-cue 0.48s vfx "shockwave_ring" at chest;
-}
+module staff {
+  import "std/model/rig/biped" as biped;
+  import "std/model/face/expressions" as lids;
+
+  // Canonical -Z weapon grip staff motions (rest_relative = true; weapon tip stays forward/up, dir.z <= 0).
+  export motion staff_idle : biped.BipedRig {
+    purpose = aim_rest;
+    duration = 2.4s;
+    fps = 24;
+    loop = loop;
+    rest_relative = true;
+    pose hold_rest {
+      spine.rotation = (-2deg, 8deg, 0deg);
+      chest.rotation = (0deg, 8deg, 0deg);
+      neck.rotation = (0deg, 0deg, 0deg);
+      head.rotation = (0deg, -12deg, 0deg);
+      left_arm.rotation = (18deg, -10deg, 12deg);
+      left_forearm.rotation = (32deg, 0deg, 0deg);
+      right_arm.rotation = (24deg, 16deg, -28deg);
+      right_forearm.rotation = (34deg, 0deg, 0deg);
+      weapon.rotation = (0deg, 38deg, 0deg);
+    }
+    pose hold_inhale {
+      spine.rotation = (0deg, 9.8deg, 0deg);
+      chest.rotation = (2deg, 9.8deg, 0deg);
+      neck.rotation = (-1deg, -1.2deg, 0deg);
+      head.rotation = (-1.8deg, -13.6deg, 0deg);
+      left_arm.rotation = (21.5deg, -11.6deg, 13.5deg);
+      left_forearm.rotation = (35.2deg, 0deg, 0deg);
+      right_arm.rotation = (27.5deg, 16deg, -29.6deg);
+      right_forearm.rotation = (37.2deg, 0deg, 0deg);
+      weapon.rotation = (-3.2deg, 38deg, 0deg);
+    }
+    layer upper : override {
+      mask = [spine, chest, neck, head, left_arm, left_forearm, right_arm, right_forearm, weapon];
+      at 0s pose hold_rest smooth;
+      at 1.28s pose hold_inhale ease_in_out;
+      at 2.4s pose hold_rest smooth;
+    }
+    expression face {
+      at 0s = neutral;
+      at 1.66s..1.78s = blink via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0s;
+    }
+  }
+
+  export motion staff_cast : biped.BipedRig {
+    purpose = aim;
+    duration = 0.85s;
+    fps = 30;
+    loop = once;
+    rest_relative = true;
+    pose ready {
+      spine.rotation = (0deg, 0deg, 0deg);
+      chest.rotation = (0deg, 0deg, 0deg);
+      neck.rotation = (0deg, 0deg, 0deg);
+      head.rotation = (0deg, 0deg, 0deg);
+      right_arm.rotation = (20deg, 0deg, 10deg);
+      right_forearm.rotation = (24deg, 0deg, 0deg);
+      left_arm.rotation = (0deg, 0deg, -4deg);
+      left_forearm.rotation = (12deg, 0deg, 0deg);
+      weapon.rotation = (-16deg, 0deg, 0deg);
+    }
+    pose charge {
+      spine.rotation = (6deg, -10deg, 0deg);
+      chest.rotation = (8deg, -12deg, 0deg);
+      neck.rotation = (-4deg, 10deg, 0deg);
+      head.rotation = (-4deg, 8deg, 0deg);
+      right_arm.rotation = (112deg, -10deg, 18deg);
+      right_forearm.rotation = (22deg, 0deg, 0deg);
+      left_arm.rotation = (42deg, 10deg, -16deg);
+      left_forearm.rotation = (36deg, 0deg, 0deg);
+      weapon.rotation = (-76deg, 0deg, 0deg);
+    }
+    pose release {
+      spine.rotation = (-8deg, 8deg, 0deg);
+      chest.rotation = (-10deg, 10deg, 0deg);
+      neck.rotation = (6deg, -8deg, 0deg);
+      head.rotation = (6deg, -6deg, 0deg);
+      right_arm.rotation = (74deg, 6deg, 12deg);
+      right_forearm.rotation = (16deg, 0deg, 0deg);
+      left_arm.rotation = (68deg, 14deg, -12deg);
+      left_forearm.rotation = (48deg, 0deg, 0deg);
+      weapon.rotation = (-56deg, 0deg, 0deg);
+    }
+    layer action : override {
+      mask = [spine, chest, neck, head, right_arm, right_forearm, left_arm, left_forearm, weapon];
+      at 0s pose ready ease_in;
+      at 0.25s pose charge ease_out;
+      at 0.45s pose release snap;
+      at 0.85s pose ready smooth;
+    }
+    recoil chest { at = 0.45s; impulse = (-5deg, 0deg, 0deg); decay = 0.14s; }
+    cue 0.25s sound "spell_charge" at weapon_tip;
+    cue 0.45s sound "spell_release" at weapon_tip;
+    cue 0.45s vfx "arcane_pulse" at weapon_tip;
+    expression face {
+      at 0s = neutral;
+      at 0.18s..0.68s = angry;
+    }
+  }
+
+  export motion channel_loop : biped.BipedRig {
+    purpose = aim;
+    duration = 1.6s;
+    fps = 24;
+    loop = loop;
+    rest_relative = true;
+    pose channel_a {
+      spine.rotation = (2deg, -2deg, 0deg);
+      chest.rotation = (2deg, -3deg, 0deg);
+      head.rotation = (-4deg, 4deg, 0deg);
+      left_arm.rotation = (76deg, 12deg, -14deg);
+      left_forearm.rotation = (32deg, 0deg, 0deg);
+      right_arm.rotation = (72deg, -10deg, 14deg);
+      right_forearm.rotation = (26deg, 0deg, 0deg);
+      weapon.rotation = (-24deg, 0deg, 0deg);
+    }
+    pose channel_b {
+      spine.rotation = (4deg, 2deg, 0deg);
+      chest.rotation = (5deg, 3deg, 0deg);
+      head.rotation = (-6deg, -4deg, 0deg);
+      left_arm.rotation = (88deg, 16deg, -18deg);
+      left_forearm.rotation = (40deg, 0deg, 0deg);
+      right_arm.rotation = (66deg, -12deg, 14deg);
+      right_forearm.rotation = (32deg, 0deg, 0deg);
+      weapon.rotation = (-32deg, 0deg, 0deg);
+    }
+    layer upper : override {
+      mask = [spine, chest, head, left_arm, left_forearm, right_arm, right_forearm, weapon];
+      at 0s pose channel_a smooth;
+      at 0.8s pose channel_b smooth;
+      at 1.6s pose channel_a smooth;
+    }
+    expression face {
+      at 0s = angry;
+    }
+  }
+
+  export motion area_burst : biped.BipedRig {
+    duration = 1.0s;
+    fps = 30;
+    loop = once;
+    rest_relative = true;
+    pose ready {
+      spine.rotation = (0deg, 0deg, 0deg);
+      chest.rotation = (0deg, 0deg, 0deg);
+      left_arm.rotation = (0deg, 0deg, -4deg);
+      left_forearm.rotation = (12deg, 0deg, 0deg);
+      right_arm.rotation = (20deg, 0deg, 10deg);
+      right_forearm.rotation = (20deg, 0deg, 0deg);
+      weapon.rotation = (-16deg, 0deg, 0deg);
+    }
+    pose raise {
+      spine.rotation = (8deg, 0deg, 0deg);
+      chest.rotation = (10deg, 0deg, 0deg);
+      left_arm.rotation = (142deg, 8deg, -20deg);
+      left_forearm.rotation = (22deg, 0deg, 0deg);
+      right_arm.rotation = (122deg, -8deg, 22deg);
+      right_forearm.rotation = (20deg, 0deg, 0deg);
+      weapon.rotation = (-82deg, 0deg, 0deg);
+    }
+    pose slam {
+      spine.rotation = (-10deg, 0deg, 0deg);
+      chest.rotation = (-12deg, 0deg, 0deg);
+      left_arm.rotation = (46deg, -8deg, -34deg);
+      left_forearm.rotation = (42deg, 0deg, 0deg);
+      right_arm.rotation = (46deg, 8deg, 18deg);
+      right_forearm.rotation = (42deg, 0deg, 0deg);
+      weapon.rotation = (-14deg, 0deg, 0deg);
+    }
+    layer action : override {
+      mask = [spine, chest, left_arm, left_forearm, right_arm, right_forearm, weapon];
+      at 0s pose ready ease_in;
+      at 0.32s pose raise ease_out;
+      at 0.5s pose slam snap;
+      at 1.0s pose ready smooth;
+    }
+    hitstop { at = 0.5s; hold = 0.05s; shake = 0u; }
+    recoil chest { at = 0.5s; impulse = (-8deg, 0deg, 0deg); decay = 0.16s; }
+    cue 0.5s sound "spell_release" at chest;
+    cue 0.5s vfx "shockwave_ring" at chest;
+    expression face {
+      at 0s = neutral;
+      at 0.2s..0.78s = angry;
+    }
+  }
 }

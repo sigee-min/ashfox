@@ -58,7 +58,7 @@ ${
   }
   surface face_s: body_kit.HumanFaceSurface {
     material = cutout;
-    texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = 0; palette { void = #000000; tone = (#444c5c, #748096, #adb8cf); ink = ramp(#1b2530, cool); } ${['neutral', 'blink', 'happy', 'angry', 'hurt'].map((c) => `chart ${c} { layout = flat; paint_key = actor__${c}; fill = tone; pattern border { paint = ink; width = 1px; edges = top; } mask { rect full { at = (0px, 0px); size = (6px, 4px); } } }`).join(' ')} }
+    texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = 0; palette { void = #000000; tone = (#444c5c, #748096, #adb8cf); ink = ramp(#1b2530, cool); } ${['neutral', 'lowered', 'half', 'slit', 'blink', 'happy', 'angry', 'hurt'].map((c) => `chart ${c} { layout = flat; paint_key = actor__${c}; fill = tone; pattern border { paint = ink; width = 1px; edges = top; } mask { rect full { at = (0px, 0px); size = (6px, 4px); } } }`).join(' ')} }
   }
   use body : body_kit.HumanBody { skeleton = biped.BipedRig; skin = skin; face_surf = face_s; }
 }`;

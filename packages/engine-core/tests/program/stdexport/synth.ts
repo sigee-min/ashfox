@@ -87,6 +87,17 @@ interface RigChoice {
   readonly root: string;
 }
 
+const bipedPortrait = (rig: string, head: string) => {
+  const v = ['neutral', 'lowered', 'half', 'slit', 'blink', 'happy', 'angry', 'hurt'];
+  const chart = (k: string) => `chart face_${k} { layout = flat; coverage = binary; }`;
+  const fill = (k: string) =>
+    `chart face_${k} { layout = flat; mask { rect m { at = (0px, 0px); size = (4px, 4px); } } fill = tone; }`;
+  return `  resource Portrait : surface_contract { chart portrait { layout = box; coverage = opaque; } ${v.map(chart).join(' ')} material = cutout; }
+  surface face_skin: Portrait { material = cutout; texture face_atlas { density = 2; atlas = (256px, 256px); background = tone; background_alpha = 0; palette { tone = (#606a78, #8c98a8, #c4d0df); } chart portrait { layout = box; fill = tone; } ${v.map(fill).join(' ')} } }
+  component PortraitHead { requires rig skeleton: ${rig}; requires surface skin: Portrait; bind bone head to skeleton.${head}; geometry { bone head { cube skull { at = (-1u, 23u, -1u); size = (2u, 2u, 2u); surface = skin.portrait; } expression_slot face { at = (1u, 23u, -1.06u); size = (2u, 2u); u_axis = (-1u, 0, 0); v_axis = (0, 1u, 0); ${v.map((k) => `${k} = skin.face_${k};`).join(' ')} } } } }
+  use portrait : PortraitHead { skeleton = ${rig}; skin = face_skin; }`;
+};
+
 const rigChoice = (
   modules: Modules,
   imports: Imports,
@@ -100,12 +111,13 @@ const rigChoice = (
   const root = rigJoint(contract, 'parent', 'none');
   if (!root) throw new Error(`${rig.spec}#${rig.name}: rig_contract has no root joint`);
   const head = rigJoint(contract, 'role', 'head');
-  return {
-    decls: `  skeleton = ${skeleton};
-${head && motion ? rigPortrait(imports.ref(rig), head, 256, true) : ''}`,
-    rigRef: imports.ref(rig),
-    root,
-  };
+  const portrait =
+    !head || !motion
+      ? ''
+      : rig.name === 'BipedRig'
+        ? bipedPortrait(imports.ref(rig), head)
+        : rigPortrait(imports.ref(rig), head, 256, true);
+  return { decls: `  skeleton = ${skeleton};\n${portrait}`, rigRef: imports.ref(rig), root };
 };
 
 const hostComponent = (rig: RigChoice, sockets: readonly [string, string][]) => {

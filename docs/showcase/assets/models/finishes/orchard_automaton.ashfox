@@ -1,6 +1,5 @@
 ashfox 1
 module orchard_automaton_finish{
-import "std/model/face/expressions" as lids;
 import "std/core/material/finish" as finish;
 import "std/core/material/metal"{enamel_coat,enamel_ink,enamel_light,enamel_shade,enamel_signal,polished_trim};
 export surface hero_paint{
@@ -16,13 +15,36 @@ export surface hero_paint{
    signal=ramp(#d45c42,vivid);
    shade=ramp(#714831,stone);
   }
-  stamp row = lids.lid_row(coat);
-  stamp half = lids.lid_half(coat);
-  stamp contact = lids.lid_contact(coat, ink);
   stamp glance{
    size=(12px,6px);
    rect ring{at=(1px, 1px);size=(4px, 4px);mirror=x;fill=amber;}
    rect lens{at=(2px, 2px);size=(2px, 2px);mirror=x;fill=light;}
+  }
+  stamp glance_lowered{
+   size=(12px,6px);
+   rect ring{at=(1px, 1px);size=(4px, 4px);mirror=x;fill=amber;}
+   rect lens{at=(2px, 2px);size=(2px, 2px);mirror=x;fill=light;}
+   rect lid_top{at=(1px, 1px);size=(4px, 1px);mirror=x;fill=coat;}
+  }
+  stamp glance_half{
+   size=(12px,6px);
+   rect ring{at=(1px, 1px);size=(4px, 4px);mirror=x;fill=amber;}
+   rect lens{at=(2px, 2px);size=(2px, 2px);mirror=x;fill=light;}
+   rect lid_l{at=(1px, 1px);size=(4px, 2px);fill=coat;}
+   rect lid_r_top{at=(7px, 1px);size=(4px, 1px);fill=coat;}
+   rect lid_r_bot{at=(7px, 4px);size=(4px, 1px);fill=coat;}
+  }
+  stamp glance_slit{
+   size=(12px,6px);
+   rect ring{at=(1px, 1px);size=(4px, 4px);mirror=x;fill=amber;}
+   rect lens{at=(2px, 2px);size=(2px, 2px);mirror=x;fill=light;}
+   rect lid_top{at=(1px, 1px);size=(4px, 2px);mirror=x;fill=coat;}
+   rect lid_bot{at=(1px, 4px);size=(4px, 1px);mirror=x;fill=coat;}
+  }
+  stamp glance_shut{
+   size=(12px,6px);
+   rect cover{at=(1px, 1px);size=(4px, 4px);mirror=x;fill=coat;}
+   rect seam{at=(1px, 3px);size=(4px, 1px);mirror=x;fill=ink;}
   }
   chart boot:finish.shaded_leather{paint_key=hero_paint_4a7637d4885d__boot;fill=shade;}
   chart shin:polished_trim{paint_key=hero_paint_4a7637d4885d__shin;}
@@ -36,32 +58,10 @@ export surface hero_paint{
   chart apple:enamel_signal{paint_key=hero_paint_4a7637d4885d__apple;}
   chart hood:finish.shaded_cloth{paint_key=hero_paint_4a7637d4885d__hood;fill=coat;grain=clustered;}
   chart gaze { layout = flat;paint_key=hero_paint_4a7637d4885d__gaze;fill=ink;stamp glance{at=(0px,0px);protect=true;}}
-  chart lowered { layout = flat;paint_key=hero_paint_4a7637d4885d__lowered;
-    fill = ink;
-    stamp glance { at = (0px, 0px); protect = true; }
-    stamp row { at = (1px, 1px); protect = true; }
-    stamp row { at = (7px, 1px); protect = true; }
-  }
-  chart half { layout = flat;paint_key=hero_paint_4a7637d4885d__half;
-    fill = ink;
-    stamp glance { at = (0px, 0px); protect = true; }
-    stamp half { at = (1px, 1px); protect = true; }
-    stamp row { at = (7px, 1px); protect = true; }
-    stamp row { at = (7px, 4px); protect = true; }
-  }
-  chart slit { layout = flat;paint_key=hero_paint_4a7637d4885d__slit;
-    fill = ink;
-    stamp glance { at = (0px, 0px); protect = true; }
-    stamp half { at = (1px, 1px); protect = true; }
-    stamp row { at = (1px, 4px); protect = true; }
-    stamp half { at = (7px, 1px); protect = true; }
-    stamp row { at = (7px, 4px); protect = true; }
-  }
-  chart shut { layout = flat;paint_key=hero_paint_4a7637d4885d__shut;
-    fill = ink;
-    stamp contact { at = (1px, 1px); protect = true; }
-    stamp contact { at = (7px, 1px); protect = true; }
-  }
+  chart lowered { layout = flat;paint_key=hero_paint_4a7637d4885d__lowered;fill=ink;stamp glance_lowered{at=(0px,0px);protect=true;}}
+  chart half { layout = flat;paint_key=hero_paint_4a7637d4885d__half;fill=ink;stamp glance_half{at=(0px,0px);protect=true;}}
+  chart slit { layout = flat;paint_key=hero_paint_4a7637d4885d__slit;fill=ink;stamp glance_slit{at=(0px,0px);protect=true;}}
+  chart shut { layout = flat;paint_key=hero_paint_4a7637d4885d__shut;fill=ink;stamp glance_shut{at=(0px,0px);protect=true;}}
   chart stalk:enamel_shade{paint_key=hero_paint_4a7637d4885d__stalk;}
   chart leaf:enamel_coat{paint_key=hero_paint_4a7637d4885d__leaf;}
   chart socket:polished_trim{paint_key=hero_paint_4a7637d4885d__socket;}
