@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import {
   buildWaterElevationGrid,
   createAshfoxUnderwaterController,
+  createAshfoxWaterMaterial,
   createAshfoxWorldAtmosphere,
   mountAshfoxWorldWater as mountWorldWater,
   resolveCameraWaterSample,
@@ -227,3 +228,26 @@ for (const origFog of [null, new THREE.FogExp2('#88aacc', 0.002)]) {
   (m.dispose(), m.dispose(), okWet(false));
   ([hi, lo, rep].forEach((x) => x.geometry.dispose()), origMats.forEach((mat) => mat.dispose()));
 }
+
+// 4. Water SSR confidence & miss handoff contract on compiled GLSL3 fragment shader.
+const ssrMesh = mkW('ssr_contract_water', 0);
+const ssrMat = createAshfoxWaterMaterial(new Set([ssrMesh]));
+const ssrFrag = ssrMat.fragmentShader;
+assert.equal(/max\(\s*hitThicknessConf\s*,/.test(ssrFrag), false, 'no hit confidence floor');
+assert.equal(ssrFrag.includes('smoothstep(-0.15,'), false, 'no submerged hit height acceptance');
+assert.equal(ssrFrag.includes('reflV * 400.0'), false, 'no finite sky projection distortion');
+assert.equal(ssrFrag.includes('amp * 0.082'), false, 'no overscaled directional wave slope');
+for (const token of [
+  'prevInFront && diff <= thickness',
+  'refinedDiff = refinedRayZ - refinedSceneZ',
+  'smoothstep(0.0, 0.14, hitWorld.y - worldPos.y)',
+  'hitThicknessConf',
+  'if (!sawOcclusion)',
+  'uSceneProjection * vec4(reflV, 0.0)',
+  'clear * 0.85',
+]) {
+  assert.ok(ssrFrag.includes(token), `missing SSR continuity contract: ${token}`);
+}
+ssrMat.dispose();
+ssrMesh.geometry.dispose();
+(ssrMesh.material as THREE.Material).dispose();

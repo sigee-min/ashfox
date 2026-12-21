@@ -571,7 +571,7 @@ vec3 evalWeatherSkyMiss(vec3 reflDir) {
   // Modulate subtle zenith darkening inside heavy ashfall/storm without leaking blue clearSky.
   float zenithShade = mix(1.0, 0.76, h * haze);
   weatherSky *= zenithShade;
-  float horizonBlend = exp(-h * 2.6);
+  float horizonBlend = exp(-h * 6.0);
   // Under overcast/ashfall/fog, live aerial state owns the full hemisphere (zero blue leak).
   float wMix = clamp(max(horizonBlend, max(overcast, haze)), 0.0, 1.0);
   return mix(clearSky, weatherSky, wMix);
@@ -638,7 +638,7 @@ vec2 evalDirectionalWaveSlope(vec2 worldXZ, float t, float amp, float footprint,
   vec2 mid = d3 * (cos(dot(p, d3 * 1.08) - t * 1.85 + nB * 2.1 + 0.8) * 0.26);
   mid += d4 * (cos(dot(p, d4 * 1.49) - t * 2.25 + nA * 1.9 + 2.5) * 0.20);
   mid += d5 * (cos(dot(p, d5 * 1.93) - t * 2.65 + (nA + nB) * 1.5 + 4.3) * 0.14);
-  float scale = amp * 0.082;
+  float scale = amp * 0.022;
   outVar = (1.0 - fBroad) * 0.010 * amp * amp + (1.0 - fMid) * 0.018 * amp * amp;
   return (broad * fBroad + mid * fMid * 0.82) * scale;
 }
@@ -656,6 +656,8 @@ vec4 traceWaterReflection(vec3 worldPos, vec3 reflDir, vec2 screenUv) {
   float hitT = 0.0;
   float hitThicknessConf = 0.0;
   bool didHit = false;
+  bool prevInFront = true;
+  bool sawOcclusion = false;
   for (int i = 1; i <= 32; i++) {
     float frac = float(i) * invSteps;
     float t = 0.12 + 160.0 * frac * frac * (0.35 + 0.65 * frac);
@@ -671,36 +673,47 @@ vec4 traceWaterReflection(vec3 worldPos, vec3 reflDir, vec2 screenUv) {
     if (t >= 0.22 && waterRawDepthValid(rawD) && length(uv - screenUv) > 0.002) {
       float sceneZ = linearizeSceneDepth(rawD);
       float diff = rayZ - sceneZ;
-      if (sceneZ > 0.12 && diff >= 0.0 && diff <= thickness) {
-        float lo = prevT;
-        float hi = t;
-        bestUv = uv;
-        bestRawD = rawD;
-        for (int b = 0; b < 6; b++) {
-          float mid = 0.5 * (lo + hi);
-          vec3 mp = viewPos + reflV * mid;
-          vec4 mc = uSceneProjection * vec4(mp, 1.0);
-          if (mc.w <= 0.001) { hi = mid; continue; }
-          vec2 muv = (mc.xy / mc.w) * 0.5 + 0.5;
-          if (!ashfoxWaterUvInside(muv, 0.002)) { hi = mid; continue; }
-          float md = texture2D(uSceneDepthMap, muv).r;
-          if (waterRawDepthValid(md) && -mp.z >= linearizeSceneDepth(md)) {
-            hi = mid;
-            bestUv = muv;
-            bestRawD = md;
-          } else {
-            lo = mid;
+      bool inFront = diff < 0.0;
+      if (sceneZ > 0.12 && diff >= 0.0) {
+        if (prevInFront && diff <= thickness) {
+          float lo = prevT;
+          float hi = t;
+          bestUv = uv;
+          bestRawD = rawD;
+          for (int b = 0; b < 6; b++) {
+            float mid = 0.5 * (lo + hi);
+            vec3 mp = viewPos + reflV * mid;
+            vec4 mc = uSceneProjection * vec4(mp, 1.0);
+            if (mc.w <= 0.001) { hi = mid; continue; }
+            vec2 muv = (mc.xy / mc.w) * 0.5 + 0.5;
+            if (!ashfoxWaterUvInside(muv, 0.002)) { hi = mid; continue; }
+            float md = texture2D(uSceneDepthMap, muv).r;
+            if (waterRawDepthValid(md) && -mp.z >= linearizeSceneDepth(md)) {
+              hi = mid;
+              bestUv = muv;
+              bestRawD = md;
+            } else {
+              lo = mid;
+            }
+          }
+          // Validate refined hit depth and surface height continuously; reject occluded/submerged hits.
+          float refinedRayZ = -(viewPos.z + reflV.z * hi);
+          float refinedSceneZ = linearizeSceneDepth(bestRawD);
+          float refinedDiff = refinedRayZ - refinedSceneZ;
+          float thickConf = 1.0 - smoothstep(thickness * 0.35, thickness, abs(refinedDiff));
+          vec3 hitWorld = waterScenePosition(bestUv, bestRawD, uSceneProjectionInverse);
+          float heightFade = smoothstep(0.0, 0.14, hitWorld.y - worldPos.y);
+          float candConf = heightFade * thickConf;
+          if (candConf > 0.001 && refinedSceneZ > 0.12) {
+            didHit = true;
+            hitT = hi;
+            hitThicknessConf = candConf;
+            break;
           }
         }
-        vec3 hitWorld = waterScenePosition(bestUv, bestRawD, uSceneProjectionInverse);
-        float heightFade = smoothstep(-0.15, 0.12, hitWorld.y - worldPos.y);
-        if (heightFade > 0.001) {
-          didHit = true;
-          hitT = hi;
-          hitThicknessConf = heightFade * (1.0 - smoothstep(thickness * 0.45, thickness, diff));
-          break;
-        }
+        sawOcclusion = true;
       }
+      prevInFront = inFront;
     }
     prevT = t;
   }
@@ -708,19 +721,27 @@ vec4 traceWaterReflection(vec3 worldPos, vec3 reflDir, vec2 screenUv) {
     vec2 edgeD = min(bestUv, 1.0 - bestUv);
     float edgeFade = smoothstep(0.002, 0.08, min(edgeD.x, edgeD.y));
     float distFade = 1.0 - smoothstep(105.0, 160.0, hitT);
-    float conf = clamp(edgeFade * distFade * angleConf * max(hitThicknessConf, 0.25), 0.0, 1.0);
+    float conf = clamp(edgeFade * distFade * angleConf * hitThicknessConf, 0.0, 1.0);
     return vec4(texture2D(uSceneColorMap, bestUv).rgb, conf);
   }
-  // Smooth far-sky/cloud screen continuity only where scene depth is strictly behind the water.
-  vec4 skyClip = uSceneProjection * vec4(viewPos + reflV * 400.0, 1.0);
-  if (skyClip.w > 0.001) {
-    vec2 skyUv = (skyClip.xy / skyClip.w) * 0.5 + 0.5;
-    if (ashfoxWaterUvInside(skyUv, 0.002)) {
-      float rawSkyD = texture2D(uSceneDepthMap, skyUv).r;
-      if (!waterRawDepthValid(rawSkyD)) {
-        vec2 edgeD = min(skyUv, 1.0 - skyUv);
-        float skyFade = smoothstep(0.002, 0.12, min(edgeD.x, edgeD.y)) * angleConf * 0.85;
-        return vec4(texture2D(uSceneColorMap, skyUv).rgb, skyFade);
+  // Unoccluded sky continuity: project true infinity direction and feather depth silhouettes.
+  if (!sawOcclusion) {
+    vec4 skyClip = uSceneProjection * vec4(reflV, 0.0);
+    if (skyClip.w > 0.001) {
+      vec2 skyUv = (skyClip.xy / skyClip.w) * 0.5 + 0.5;
+      if (ashfoxWaterUvInside(skyUv, 0.002)) {
+        float rawSkyD = texture2D(uSceneDepthMap, skyUv).r;
+        if (!waterRawDepthValid(rawSkyD)) {
+          vec2 texel = 3.0 / max(uResolution, vec2(1.0));
+          float clear = 0.0;
+          clear += waterRawDepthValid(texture2D(uSceneDepthMap, clamp(skyUv + vec2(texel.x, 0.0), vec2(0.001), vec2(0.999))).r) ? 0.0 : 0.25;
+          clear += waterRawDepthValid(texture2D(uSceneDepthMap, clamp(skyUv - vec2(texel.x, 0.0), vec2(0.001), vec2(0.999))).r) ? 0.0 : 0.25;
+          clear += waterRawDepthValid(texture2D(uSceneDepthMap, clamp(skyUv + vec2(0.0, texel.y), vec2(0.001), vec2(0.999))).r) ? 0.0 : 0.25;
+          clear += waterRawDepthValid(texture2D(uSceneDepthMap, clamp(skyUv - vec2(0.0, texel.y), vec2(0.001), vec2(0.999))).r) ? 0.0 : 0.25;
+          vec2 edgeD = min(skyUv, 1.0 - skyUv);
+          float skyFade = smoothstep(0.002, 0.12, min(edgeD.x, edgeD.y)) * angleConf * clear * 0.85;
+          return vec4(texture2D(uSceneColorMap, skyUv).rgb, skyFade);
+        }
       }
     }
   }
