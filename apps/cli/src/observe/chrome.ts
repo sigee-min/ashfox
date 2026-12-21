@@ -315,7 +315,14 @@ export class ChromeRenderer {
           });
           loaded.catch(() => {});
           try {
-            await this.call('Page.navigate', { url }, sessionId, 'navigate');
+            const result = await this.call('Page.navigate', { url }, sessionId, 'navigate');
+            if (typeof result.errorText === 'string' && result.errorText.length > 0) {
+              throw new BuildFailure(
+                'capture.render',
+                'Chrome command Page.navigate (navigate) failed',
+                3,
+              );
+            }
           } catch (error) {
             clearEvent();
             throw error;
