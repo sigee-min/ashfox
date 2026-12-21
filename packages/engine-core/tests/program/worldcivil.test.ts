@@ -17,6 +17,9 @@ import {
   setVoxelLocal,
 } from '../../src/export/targets/gltf/world/worldChunkVolume';
 import { compileShowcaseWorld } from '../support/showworld';
+import { columnGridIndex } from '../../src/export/targets/gltf/world/worldColumns';
+import { effectiveRoadMask } from '../../src/compiler/world/corridorClearance';
+import { resolveRoadColumnTile, roadSurfaceAt } from '../../src/compiler/world/roadSurface';
 import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry';
 import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldVolumeStamp';
 import {
@@ -458,6 +461,35 @@ const assertCoherentWind = (
   const harbor = compileShowcaseWorld('fantasy_harbor');
   const summitTrees = harbor.scatters.filter((s) => s.position[1] >= 20).length;
   assert.ok(summitTrees >= 4, `fantasy_harbor summit trees collapsed to ${summitTrees}`);
+  // Finalized road slopes match terrain column tiles; zero cobble-edge arch or trapped 1x1 holes.
+  const hh = harbor.heightfield;
+  const gn = hh.gridSize;
+  const slopeBad = (harbor.civilBlocks ?? []).filter((b) => {
+    if (b.kind !== 'road_slope') return false;
+    const i = columnGridIndex(hh, b.x + 0.5, b.z + 0.5);
+    const c = hh.roadSurface[i]!;
+    const m = effectiveRoadMask(hh.roadMask, i, roadSurfaceAt(c).slope.edgeMin);
+    return b.tile !== resolveRoadColumnTile(hh.roadBindings, m, c, hh.roadTiles?.[i]);
+  });
+  assert.equal(slopeBad.length, 0);
+  const edgeArch = hh.roadMask.filter(
+    (m, i) =>
+      !hh.roadSurface[i] &&
+      m >= 0.36 &&
+      m < 0.52 &&
+      resolveRoadColumnTile(hh.roadBindings, m, 0) === 'bridge_arch',
+  );
+  const holes = hh.roadMask.filter(
+    (m, i) =>
+      m < 0.36 &&
+      i > gn &&
+      i < gn * (gn - 1) &&
+      i % gn > 0 &&
+      i % gn < gn - 1 &&
+      [i - 1, i + 1, i - gn, i + gn].every((j) => hh.roadMask[j]! >= 0.8),
+  );
+  assert.deepEqual([edgeArch.length, holes.length], [0, 0]);
+  assert.ok(hh.roadSurface.filter((c, i) => c === 2 && hh.roadMask[i]! >= 0.36).length > 500);
   // Independent LOD0/1/2 chunks across X/Z seams and a 4-chunk corner in opposite build orders.
   const oak = harbor.scatters.find((s) => s.asset.includes('oak')) ?? harbor.scatters[0]!;
   const cornerWorld = (extra: readonly (readonly [number, number, number])[]) => ({

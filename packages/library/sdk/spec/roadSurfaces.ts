@@ -43,7 +43,7 @@ export const ROAD_SURFACES = {
     coreMin: 0.52,
     coreTile: 'cobble',
     edgeMin: 0.36,
-    edgeTile: 'arch',
+    edgeTile: 'cobble',
     curbWidthM: 1.08,
     vergeScale: 0.28,
     embankmentScale: 0.55,

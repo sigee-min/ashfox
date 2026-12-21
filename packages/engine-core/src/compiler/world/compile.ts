@@ -13,6 +13,9 @@ import { resolveSettings } from '../../settings';
 import { compileBiomesAndSplatmap } from './biome';
 import { furnishBoulevards, compileBoulevards } from './boulevardStage';
 import { compileSubterraneanCaves } from './subterranean';
+import { effectiveRoadMask } from './corridorClearance';
+import { columnGridIndex } from './columnTop';
+import { resolveRoadColumnTile, roadSurfaceAt } from './roadSurface';
 import { compileWorldCivilBlocks } from './civilBlocks';
 import { compileWorldFeatures } from './compileFeatures';
 import type { WorldProduct } from './contract';
@@ -152,6 +155,34 @@ const compileSettlementAndRoadPass = (
   };
 };
 
+const syncRoadBlockTiles = (
+  blocks: readonly import('./contract').WorldZ3VoxelBlock[],
+  env: VillageTerrainEnv,
+  gridSize: number,
+  size: number,
+  cellSize: number,
+  seaLevel: number,
+) => {
+  const { roadBindings, roadTiles } = env;
+  if (!roadBindings) return blocks;
+  const terrain = {
+    size,
+    gridSize,
+    heights: env.heights,
+    waterLevel: env.waterLevel,
+    seaLevel,
+    cellSize,
+  };
+  return blocks.map((b) => {
+    if (b.kind !== 'road_slope' && !(b.kind === 'staircase' && b.shape === 'stair')) return b;
+    const idx = columnGridIndex(terrain, b.x + 0.5, b.z + 0.5);
+    const code = env.roadSurface[idx]!;
+    const roadVal = effectiveRoadMask(env.roadMask, idx, roadSurfaceAt(code).slope.edgeMin);
+    const tile = resolveRoadColumnTile(roadBindings, roadVal, code, roadTiles?.[idx]);
+    return tile && tile !== b.tile ? { ...b, tile } : b;
+  });
+};
+
 const compileLayoutFeatures = (
   source: WorldSourceUnit,
   macro: ReturnType<typeof generateMacroTerrain>,
@@ -251,6 +282,19 @@ const compileLayoutFeatures = (
     },
     resolver,
   );
+  // Settlement dressing (wearStreets) finalizes roadMask/roadSurface/roadTiles after civil block
+  // placement, so sync slope and stair tread tiles to the exact column tile owner before export.
+  const syncedCivil = {
+    ...civil,
+    civilBlocks: syncRoadBlockTiles(
+      civil.civilBlocks,
+      pass.env,
+      gridSize,
+      source.terrain.size,
+      cellSize,
+      source.terrain.seaLevel,
+    ),
+  };
   const feat = {
     ...layout,
     ...furnishBoulevards(pass.boulevards, source, pass.env, resolver, inputs, {
@@ -302,7 +346,7 @@ const compileLayoutFeatures = (
     feat.resolver,
     pass.roadMask,
   );
-  return { feat, civil, catalogs, bio, landUse, scatters };
+  return { feat, civil: syncedCivil, catalogs, bio, landUse, scatters };
 };
 
 const assertSiteContactsAndAnchors = (

@@ -1,5 +1,6 @@
+import { compareText } from '@ashfox/internal-contracts';
 import { roadSlabReach, slabBounds } from './roadRaster';
-import { resolveRoadSlopeTile } from './roadSurface';
+import { resolveRoadColumnTile, roadSurfaceAt } from './roadSurface';
 import { createLazyValue } from '../../lazy';
 import type { CardinalFacing } from '../../project/structure/contract';
 import { bridgeDeckHeightAt, findBridgeDeckAt, deckCandidates } from './bridgeDeck';
@@ -14,13 +15,16 @@ import type {
   WorldZ3VoxelBlock,
   WorldZ3VoxelStep,
 } from './contract';
-import type { RegisteredTile } from './contractWorldEnv';
 import { growPlacementBox } from './siteGeometry';
 import { radiusBounds, WorldBoundsIndex } from './spatialBins';
-import { isPointInPlacement, placementBounds } from './footprint';
+import { distPointToSeg, isPointInPlacement, placementBounds } from './footprint';
 import { sampleVoxelColumnElevation } from './noise';
 import { sampleRoadTunnelFloorAt } from './tunnelRoute';
-import { CLEARANCE_STEP, markCorridorClearanceCell } from './corridorClearance';
+import {
+  CLEARANCE_STEP,
+  isCorridorHardProtected,
+  markCorridorClearanceCell,
+} from './corridorClearance';
 
 export interface RoadSlabsInput {
   readonly settlements: readonly WorldCompiledSettlement[];
@@ -47,7 +51,10 @@ interface RoadColInfo {
   readonly colY: number;
   readonly tile: WorldZ3TileRole;
   readonly ownerId: string;
+  readonly dist: number;
 }
+
+const OWNER_TIE_EPS = 1e-6;
 
 const CARDINAL_STEPS: readonly (readonly [number, number])[] = [
   [1, 0],
@@ -153,31 +160,38 @@ const isColumnBlocked = (
   return obstacles.blocked(wx, wz);
 };
 
+const winsRoadCol = (prev: RoadColInfo | undefined, dist: number, ownerId: string): boolean => {
+  if (!prev) return true;
+  if (dist < prev.dist - OWNER_TIE_EPS) return true;
+  if (dist > prev.dist + OWNER_TIE_EPS) return false;
+  return compareText(ownerId, prev.ownerId) < 0;
+};
+
 const tryAddRoadCol = (
   ix: number,
   iz: number,
+  dist: number,
   ownerId: string,
   input: RoadSlabsInput,
   obstacles: SlabObstacles,
   roadCols: Map<string, RoadColInfo>,
 ): void => {
   const key = colKey(ix, iz);
-  if (roadCols.has(key) || obstacles.occupiedCols.has(key)) return;
+  if (obstacles.occupiedCols.has(key) || !winsRoadCol(roadCols.get(key), dist, ownerId)) return;
   const [wx, wz] = [ix + 0.5, iz + 0.5];
   const gIdx = nearestGridIdx(input, wx, wz);
   const maskVal = input.roadMask[gIdx]!;
   if (maskVal < 0.52 || isWetOrPortal(input, gIdx, wx, wz) || obstacles.blocked(wx, wz)) return;
   const code = input.roadSurface[gIdx]!;
-  const strip = input.roadTiles?.[gIdx];
+  const tile = resolveRoadColumnTile(input.roadBindings, maskVal, code, input.roadTiles?.[gIdx]);
+  if (!tile) return;
   roadCols.set(key, {
     ix,
     iz,
     colY: sampleColY(input, wx, wz),
-    tile:
-      strip && strip.code === code
-        ? (strip.tile as RegisteredTile)
-        : resolveRoadSlopeTile(input.roadBindings, code, maskVal),
+    tile,
     ownerId,
+    dist,
   });
 };
 
@@ -195,7 +209,8 @@ const collectPolylineRoadCols = (
     const { minX, maxX, minZ, maxZ } = slabBounds(a, b, reach, input.size);
     for (let iz = minZ; iz <= maxZ; iz += 1) {
       for (let ix = minX; ix <= maxX; ix += 1) {
-        tryAddRoadCol(ix, iz, ownerId, input, obstacles, roadCols);
+        const dist = distPointToSeg(ix + 0.5, iz + 0.5, a[0], a[2], b[0], b[2]);
+        if (dist <= reach) tryAddRoadCol(ix, iz, dist, ownerId, input, obstacles, roadCols);
       }
     }
   }
@@ -273,6 +288,15 @@ interface SlopeEmitCtx {
   readonly blocks: WorldZ3VoxelBlock[];
 }
 
+const isRoadOccupiedFlank = (sx: number, sz: number, ctx: SlopeEmitCtx): boolean => {
+  const sKey = colKey(sx, sz);
+  if (ctx.roadCols.has(sKey) || ctx.polylineCols.has(sKey) || ctx.curbSeen.has(sKey)) return true;
+  const gIdx = nearestGridIdx(ctx.input, sx + 0.5, sz + 0.5);
+  if (isCorridorHardProtected(ctx.input.roadMask, gIdx)) return true;
+  const edgeMin = roadSurfaceAt(ctx.input.roadSurface[gIdx]!).slope.edgeMin;
+  return ctx.input.roadMask[gIdx]! >= edgeMin;
+};
+
 const emitFlankingRetainingCurbs = (
   col: RoadColInfo,
   facing: 0 | 90 | 180 | 270,
@@ -281,19 +305,17 @@ const emitFlankingRetainingCurbs = (
   const [px, pz] = facing === 90 || facing === 270 ? [0, 1] : [1, 0];
   for (const side of [-1, 1] as const) {
     const [sx, sz] = [col.ix + px * side, col.iz + pz * side];
-    const sKey = colKey(sx, sz);
-    if (
-      ctx.roadCols.has(sKey) ||
-      ctx.curbSeen.has(sKey) ||
-      isColumnBlocked(ctx.input, sx, sz, ctx.obstacles)
-    ) {
+    if (isRoadOccupiedFlank(sx, sz, ctx) || isColumnBlocked(ctx.input, sx, sz, ctx.obstacles)) {
       continue;
     }
     const sideY = sampleColY(ctx.input, sx + 0.5, sz + 0.5);
     const isCut = sideY >= col.colY + 2;
-    if (!isCut && sideY > col.colY) continue;
-    ctx.curbSeen.add(sKey);
-    const [minY, maxY] = isCut ? [col.colY, sideY - 1] : [Math.max(sideY, col.colY - 3), col.colY];
+    const isDrop = sideY < col.colY;
+    if (!isCut && !isDrop) continue;
+    ctx.curbSeen.add(colKey(sx, sz));
+    const [minY, maxY] = isCut
+      ? [col.colY, sideY - 1]
+      : [Math.max(sideY, col.colY - 3), col.colY - 1];
     ctx.roadShoulders.push({
       x: sx,
       z: sz,
@@ -492,11 +514,12 @@ export const collectRoadSlopeBlocks = (
     roadShoulders,
     blocks,
   };
+  const orderedCols = [...roadCols.entries()].sort(([, a], [, b]) => a.iz - b.iz || a.ix - b.ix);
   const plans = new Map<string, SlopePlan>();
-  for (const [key, col] of roadCols) {
+  for (const [key, col] of orderedCols) {
     const s = classifyRoadColSlope(col, roadCols);
     plans.set(key, { kind: s.kind, upDx: s.upDx, upDz: s.upDz });
   }
   demoteUnsafeSlopePlans(ctx, plans);
-  for (const [key, col] of roadCols) emitPlannedSlopeCol(col, plans.get(key)!, ctx);
+  for (const [key, col] of orderedCols) emitPlannedSlopeCol(col, plans.get(key)!, ctx);
 };
