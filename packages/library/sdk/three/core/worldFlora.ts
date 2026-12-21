@@ -725,9 +725,17 @@ function areMaterialTexturesEquivalent(a: THREE.Material, b: THREE.Material): bo
   return true;
 }
 
+function matColorKey(color: THREE.Color | undefined): string {
+  return color?.isColor ? `${color.r},${color.g},${color.b}` : '';
+}
+
 function matScalarSignature(mat: THREE.Material): string {
   const alphaMode = mat.transparent ? 'B' : mat.alphaTest > 0 ? 'M' : 'O';
-  const common = `${alphaMode}|${mat.alphaTest}|${mat.opacity}|${mat.side}|${mat.shadowSide ?? -1}|${mat.vertexColors ? 1 : 0}|${mat.blending}|${mat.depthWrite ? 1 : 0}|${mat.depthTest ? 1 : 0}|${mat.alphaToCoverage ? 1 : 0}`;
+  const colored = mat as THREE.Material & {
+    readonly color?: THREE.Color;
+    readonly emissive?: THREE.Color;
+  };
+  const common = `${alphaMode}|${mat.alphaTest}|${mat.opacity}|${mat.side}|${mat.shadowSide ?? -1}|${mat.vertexColors ? 1 : 0}|${mat.blending}|${mat.depthWrite ? 1 : 0}|${mat.depthTest ? 1 : 0}|${mat.alphaToCoverage ? 1 : 0}|${matColorKey(colored.color)}|${matColorKey(colored.emissive)}`;
   const std = mat as THREE.MeshStandardMaterial;
   if (!std.isMeshStandardMaterial) return common;
   const p = std as THREE.MeshPhysicalMaterial;
@@ -756,7 +764,7 @@ function matScalarSignature(mat: THREE.Material): string {
       ].join('|')
     : '';
   const ns = std.normalScale ? `${std.normalScale.x},${std.normalScale.y}` : '';
-  return `${common}|${std.color?.getHexString() ?? ''}|${std.roughness}|${std.metalness}|${std.emissive?.getHexString() ?? ''}|${std.emissiveIntensity}|${ns}|${std.aoMapIntensity}|${std.envMapIntensity}|${std.flatShading ? 1 : 0}|${phys}`;
+  return `${common}|${std.roughness}|${std.metalness}|${std.emissiveIntensity}|${ns}|${std.aoMapIntensity}|${std.envMapIntensity}|${std.flatShading ? 1 : 0}|${phys}`;
 }
 
 function matNonTexKey(mat: THREE.Material, isLod12: boolean): string {
