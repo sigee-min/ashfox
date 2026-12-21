@@ -73,6 +73,14 @@ float ashfoxPostSsrEdgeFade(vec2 uv, float margin) {
   return lo.x * lo.y * hi.x * hi.y;
 }
 
+// Dielectric water Schlick Fresnel for IOR 1.333: F0 = ((1.333 - 1) / (1.333 + 1))^2 ≈ 0.0203732.
+float ashfoxPostWaterFresnel(float cosTheta) {
+  float f0 = 0.0203732;
+  float m = 1.0 - saturate(cosTheta);
+  float m2 = m * m;
+  return f0 + (1.0 - f0) * m2 * m2 * m;
+}
+
 float ashfoxPostSsrWeight(
   float roughness,
   float puddleCoverage,
@@ -82,14 +90,17 @@ float ashfoxPostSsrWeight(
   float r = clamp(roughness, 0.0, 1.0);
   float p = clamp(puddleCoverage, 0.0, 1.0);
   float m = clamp(reflectMask, 0.0, 1.0);
-  float effRough = mix(r, 0.04, p);
-  float gloss = smoothstep(0.58, 0.08, effRough);
+  float gloss = smoothstep(0.58, 0.08, r);
   gloss *= gloss;
-  float f0 = mix(0.04, 0.02, max(p, m));
-  float fresnel = f0 + (1.0 - f0) * pow(saturate(1.0 - cosTheta), 5.0);
-  float surfaceBoost = max(p, m);
-  float base = max(gloss * 0.55 * (1.0 - step(0.58, effRough)), surfaceBoost * 0.9);
-  return saturate(base * (0.22 + 0.78 * saturate(fresnel * 3.5)));
+  float nfF0 = mix(0.04, 0.0203732, m);
+  float nfOneMinus = saturate(1.0 - cosTheta);
+  float nfF = nfF0 + (1.0 - nfF0) * pow(nfOneMinus, 5.0);
+  float nfBase = max(gloss * 0.55 * (1.0 - step(0.58, r)), m * 0.9);
+  float nonFilmW = saturate(nfBase * (0.22 + 0.78 * saturate(nfF * 3.5)));
+  if (p <= 0.0) {
+    return nonFilmW;
+  }
+  return saturate(mix(nonFilmW, ashfoxPostWaterFresnel(cosTheta), p));
 }
 
 float ashfoxPostSsrHitValid(
@@ -119,6 +130,36 @@ vec3 ashfoxPostEnvMissRadiance(
   vec3 sky = mix(horizonRgb, zenithRgb, pow(up, 0.85 * blur));
   float groundDim = mix(0.28, 1.0, smoothstep(-0.15, 0.15, reflDir.y));
   return sky * groundDim;
+}
+
+// Live world-space sky and storm-deck environment radiance matching worldSky.frag.glsl.
+vec3 ashfoxPostStormEnvRadiance(
+  vec3 worldReflDir,
+  vec3 horizonRgb,
+  vec3 zenithRgb,
+  float storm,
+  float cloudCover,
+  float daylight,
+  float roughness
+) {
+  float s = clamp(storm, 0.0, 1.0);
+  float cov = clamp(cloudCover, 0.0, 1.0);
+  float day = clamp(daylight, 0.0, 1.0);
+  float h = clamp(worldReflDir.y, 0.0, 1.0);
+  float blur = mix(1.0, 0.5, saturate(roughness));
+  vec3 baseSky = mix(horizonRgb, zenithRgb, pow(max(h, 0.0), 0.75 * blur));
+  float skyLum = ashfoxPostLuma(baseSky);
+  vec3 desat = mix(baseSky, ashfoxVec3(skyLum), s * 0.85);
+  vec3 dayOvercast = mix(desat, ashfoxVec3(skyLum * mix(0.88, 0.62, cov)), s * 0.45);
+  float nightStorm = s * (1.0 - day);
+  vec3 stormGlow = mix(
+    vec3(0.085, 0.088, 0.095),
+    vec3(0.16, 0.165, 0.178),
+    smoothstep(0.0, 0.45, h)
+  );
+  vec3 liveSky = mix(dayOvercast, max(dayOvercast, stormGlow), nightStorm * 0.9);
+  float groundDim = mix(0.28, 1.0, smoothstep(-0.15, 0.15, worldReflDir.y));
+  return max(liveSky, ashfoxVec3(0.0)) * groundDim;
 }
 
 vec3 ashfoxPostBloomThreshold(vec3 emissiveLinear, float threshold, float knee) {
@@ -235,7 +276,7 @@ vec3 ashfoxPostComposite(
   int applyAgx
 ) {
   vec3 lit = ashfoxPostApplyGtao(sceneLinear, emissiveLinear, ao, indirectShare);
-  lit = mix(lit, max(ssrLinear, ashfoxVec3(0.0)), clamp(ssrWeight, 0.0, 0.85));
+  lit = mix(lit, max(ssrLinear, ashfoxVec3(0.0)), clamp(ssrWeight, 0.0, 1.0));
   lit += max(bloomLinear, ashfoxVec3(0.0)) * max(bloomIntensity, 0.0);
   if (applyAgx != 0) {
     return ashfoxPostAgxLinear(lit, exposureMul);

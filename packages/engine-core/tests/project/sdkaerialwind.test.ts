@@ -139,8 +139,12 @@ registerTest(
           'vec4(ashfoxWetRippleNormal(vec2(1.2, 3.4), 1.5, 0.0, vec2(9.0, 1.6)), 1.0)',
           'vec4(ashfoxWetRippleNormal(vec2(1.2, 3.4), 1.5, 0.8, vec2(9.0, 1.6)), 1.0)',
           'vec4(ashfoxWeatherOffset(vec4(0.1, 0.2, 0.3, 0.4), vec3(30.0, 20.0, 30.0), vec3(10.0, 10.0, 10.0), vec3(0.0, -14.0, 0.0), 5.0, 0.0), 1.0)',
+          'vec4(ashfoxWetPoolNormal(vec2(1.2, 3.4), 0.25, 0.8, vec2(9.0, 1.6), 0.02), 1.0)',
+          'vec4(ashfoxWetPoolNormal(vec2(1.2, 3.4), 0.55, 0.8, vec2(9.0, 1.6), 0.02), 1.0)',
+          'vec4(ashfoxWetPoolNormal(vec2(1.2, 3.4), 0.55, 0.8, vec2(9.0, 1.6), 0.5), 1.0)',
+          'vec4(length(ashfoxWetPoolNormal(vec2(31.999, 4.0), 0.4, 0.8, vec2(9.0, 1.6), 0.02) - ashfoxWetPoolNormal(vec2(32.001, 4.0), 0.4, 0.8, vec2(9.0, 1.6), 0.02)), 0.0, 0.0, 1.0)',
         ]),
-        count: 4,
+        count: 8,
       },
     ]);
 
@@ -186,6 +190,12 @@ registerTest(
     assert.deepEqual([...rip![0]!.slice(0, 3), ...rip![1]!.slice(0, 3)], [0, 1, 0, 0, 1, 0]);
     assert.ok(Math.abs(rip![2]![0]!) + Math.abs(rip![2]![2]!) > 1e-4);
     assert.ok(rip![3]!.slice(0, 3).every((v) => v >= 0 && v < 30));
+    assert.ok(
+      rip![4]!.slice(0, 3).every(Number.isFinite) &&
+        Math.hypot(rip![4]![0]! - rip![5]![0]!, rip![4]![2]! - rip![5]![2]!) > 1e-4,
+    );
+    assert.deepEqual([...rip![6]!.slice(0, 3)], [0, 1, 0]);
+    assert.ok(rip![7]![0]! < 2e-2, `seam delta=${rip![7]![0]}`);
     const mist = (mix: number, minLuma: number, rgb: V3, tinted = true, day = 1) => {
       const t = { x: rgb[0], y: rgb[1], z: rgb[2] };
       return (blendRainMistInto(t, mix, minLuma, tinted, day), [t.x, t.y, t.z] as const);

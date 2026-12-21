@@ -243,17 +243,22 @@ class ObservationWorld {
       const viewChanged = shadowView !== this.lastShadowView;
       renderer.shadowMap.autoUpdate = Boolean(onPrepared) || !this.staticShadows || viewChanged;
       const wet = this.handle.getWetness();
+      const waterEnv = this.handle.atmosphere?.getWaterEnv();
       const sky = payload.resolvedLook.sky;
-      const envHorizon = new THREE.Color(
-        sky.horizonRgb[0] / 255,
-        sky.horizonRgb[1] / 255,
-        sky.horizonRgb[2] / 255,
-      ).convertSRGBToLinear();
-      const envZenith = new THREE.Color(
-        sky.zenithRgb[0] / 255,
-        sky.zenithRgb[1] / 255,
-        sky.zenithRgb[2] / 255,
-      ).convertSRGBToLinear();
+      const envHorizon = waterEnv
+        ? waterEnv.horizonColor.clone()
+        : new THREE.Color(
+            sky.horizonRgb[0] / 255,
+            sky.horizonRgb[1] / 255,
+            sky.horizonRgb[2] / 255,
+          ).convertSRGBToLinear();
+      const envZenith = waterEnv
+        ? waterEnv.skyColor.clone()
+        : new THREE.Color(
+            sky.zenithRgb[0] / 255,
+            sky.zenithRgb[1] / 255,
+            sky.zenithRgb[2] / 255,
+          ).convertSRGBToLinear();
       const exposureEv = Math.log2(Math.max(renderer.toneMappingExposure, 1e-4));
       output.render(camera, {
         transparent: Boolean(payload.transparent),
@@ -261,8 +266,13 @@ class ObservationWorld {
         worldKey: this.manifestUrl,
         surfaceWetness: wet.surfaceWetness,
         puddleCoverage: wet.puddleCoverage,
+        rainIntensity: wet.rainIntensity,
+        rippleTime: waterEnv?.rippleTime ?? 0,
         envHorizon,
         envZenith,
+        envStorm: waterEnv?.cloudStorm ?? 0,
+        envCloudCover: waterEnv?.cloudCoverage ?? 0,
+        envDaylight: waterEnv?.daylight ?? 1,
         cameraCut: viewChanged,
         producers: this.handle.producers,
         ...hooks?.post,

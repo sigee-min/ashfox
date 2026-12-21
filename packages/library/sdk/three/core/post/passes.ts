@@ -268,8 +268,12 @@ export class PostPipeline {
     this.mats.ssr.needsUpdate = true;
     Object.assign(this.mats.composite.uniforms, {
       uInvProj: { value: this.invProjTmp },
+      uInvView: { value: this.invViewTmp },
       uEnvHorizon: { value: DEFAULT_ENV_HORIZON.clone() },
       uEnvZenith: { value: DEFAULT_ENV_ZENITH.clone() },
+      uEnvStorm: { value: 0 },
+      uEnvCloudCover: { value: 0 },
+      uEnvDaylight: { value: 1 },
       uEnvIntensity: { value: 0 },
     });
     this.mats.composite.needsUpdate = true;
@@ -471,6 +475,9 @@ export class PostPipeline {
     su.uUseHistory!.value = useHistory ? 1 : 0;
     (su.uEnvHorizon!.value as THREE.Color).copy(options?.envHorizon ?? DEFAULT_ENV_HORIZON);
     (su.uEnvZenith!.value as THREE.Color).copy(options?.envZenith ?? DEFAULT_ENV_ZENITH);
+    su.uEnvStorm!.value = options?.envStorm ?? 0;
+    su.uEnvCloudCover!.value = options?.envCloudCover ?? 0;
+    su.uEnvDaylight!.value = options?.envDaylight ?? 1;
     if (camera) this.invViewTmp.copy(camera.matrixWorld);
     const sun = producers && !producers.isDisposed() ? producers.sunVisibility : undefined;
     if (sun?.active && sun.uniforms.uAshfoxSunVisDir.value.w > 0.001) {
@@ -515,6 +522,8 @@ export class PostPipeline {
       this.prevWaveTime,
       resetMotion,
       isDynamicMotionMesh,
+      options?.rainIntensity ?? 0,
+      options?.rippleTime ?? 0,
     );
     const dynSwaps = this.motion.renderDynamicGbuffer(
       gb,
@@ -713,8 +722,12 @@ export class PostPipeline {
     cu.uUseBloom!.value = useBloom ? 1 : 0;
     cu.uUseAgx!.value = useAgx ? 1 : 0;
     cu.uUseAutoExposure!.value = useAutoExp ? 1 : 0;
+    this.invViewTmp.copy(camera.matrixWorld);
     (cu.uEnvHorizon!.value as THREE.Color).copy(options?.envHorizon ?? DEFAULT_ENV_HORIZON);
     (cu.uEnvZenith!.value as THREE.Color).copy(options?.envZenith ?? DEFAULT_ENV_ZENITH);
+    cu.uEnvStorm!.value = options?.envStorm ?? 0;
+    cu.uEnvCloudCover!.value = options?.envCloudCover ?? 0;
+    cu.uEnvDaylight!.value = options?.envDaylight ?? 1;
     cu.uEnvIntensity!.value = scene.environment ? Math.max(0, scene.environmentIntensity) : 0;
     cu.uDebugView!.value = DEBUG_VIEW_INDEX[options?.debugView ?? 'final'];
     this.drawQuad(this.mats.composite, null);

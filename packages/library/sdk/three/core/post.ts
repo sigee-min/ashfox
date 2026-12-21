@@ -67,6 +67,8 @@ export class AshfoxPostGraph {
   private lastValidNear = 0;
   private lastValidFar = 0;
   private lastValidEv = Number.NaN;
+  private lastSurfaceWetness = 0;
+  private lastPuddleCoverage = 0;
   private stats: PostFrameStats;
 
   constructor(
@@ -104,6 +106,8 @@ export class AshfoxPostGraph {
   resetHistory(): void {
     this.pipe.historyHasData = this.pipe.taaHistoryHasData = this.pipe.exposureHasData = false;
     this.pipe.frameIndex = 0;
+    this.lastSurfaceWetness = 0;
+    this.lastPuddleCoverage = 0;
     this.pipe.invalidateTemporal();
     this.historyResets += 1;
     this.lastProducers?.onInvalidate();
@@ -316,6 +320,11 @@ export class AshfoxPostGraph {
     readonly taaReset: boolean;
     readonly resetMotion: boolean;
   } {
+    const currWet = options?.surfaceWetness ?? 0;
+    const currPuddle = options?.puddleCoverage ?? 0;
+    const wetToDry =
+      (this.lastSurfaceWetness > 0.001 && currWet <= 0.001) ||
+      (this.lastPuddleCoverage > 0.001 && currPuddle <= 0.001);
     const frameReset = shouldResetPostHistory({
       historyValid: options?.historyValid ?? true,
       resized,
@@ -330,7 +339,7 @@ export class AshfoxPostGraph {
       this.pipe.historyHasData = this.pipe.taaHistoryHasData = this.pipe.exposureHasData = false;
       this.pipe.invalidateTemporal();
     }
-    if (!specEnabled || !(options?.passes?.ssr ?? DEFAULT_POST_PASS_FLAGS.ssr))
+    if (!specEnabled || !(options?.passes?.ssr ?? DEFAULT_POST_PASS_FLAGS.ssr) || wetToDry)
       this.pipe.historyHasData = false;
     if (!specEnabled || !useTaa) this.pipe.taaHistoryHasData = false;
     if (!specEnabled || !useAutoExp) this.pipe.exposureHasData = false;
@@ -338,6 +347,11 @@ export class AshfoxPostGraph {
     const taaReset = frameReset || !this.pipe.taaHistoryHasData;
     const resetMotion = frameReset || (!this.pipe.historyHasData && !this.pipe.taaHistoryHasData);
     return { frameReset, ssrReset, taaReset, resetMotion };
+  }
+
+  private recordWetState(options?: PostRenderOptions): void {
+    this.lastSurfaceWetness = options?.surfaceWetness ?? 0;
+    this.lastPuddleCoverage = options?.puddleCoverage ?? 0;
   }
 
   render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, options?: PostRenderOptions): void {
@@ -473,6 +487,7 @@ export class AshfoxPostGraph {
           this.lastScene = scene;
           this.lastWorldKey = options?.worldKey;
           this.lastProducers = producers;
+          this.recordWetState(options);
         } else {
           this.renderBypassComposite(ev, options);
           this.stats = makePostStats(
