@@ -2,7 +2,7 @@
     [Serializable] internal sealed class WaterExtras { public WaterIndex ashfoxWater; public SurfaceAtlas ashfoxTerrainArray; }
     [Serializable] internal sealed class SurfaceLayer { public string variation; public string surfaceClass; public string weatheringClass; public int borderLayer; }
     [Serializable] internal sealed class SurfaceAtlas { public SurfaceLayer[] layers; public float[] surfaceRects; public float uvScale; public int layerCount; public float[] pomDepthM; }
-    [Serializable] internal sealed class WaterIndex { public int bodyIndex; }
+    [Serializable] internal sealed class WaterIndex { [NonSerialized] public int? bodyIndex; }
 
     [Serializable] public sealed class ResolvedWater
     {
@@ -62,10 +62,29 @@
         internal static ResolvedWater ResolveBody(ResolvedWater[] bodies, int bodyIndex)
         {
             if (bodies == null || bodyIndex < 0 || bodyIndex >= bodies.Length || bodies[bodyIndex] == null)
-                throw new FormatException("Invalid water bodyIndex");
+                throw new FormatException("Invalid water bodyIndex: " + bodyIndex);
             var err = bodies[bodyIndex].OpticsError();
             if (err != null) throw new FormatException(err);
             return bodies[bodyIndex];
+        }
+
+        /// <summary>Validates explicit per-slot body indices against manifest water records before binding.</summary>
+        internal static ResolvedWater[] ResolveSlotBodies(ResolvedWater[] manifestBodies, int?[] slotBodies, int slotCount, string owner = "water renderer")
+        {
+            if (slotCount < 0)
+                throw new FormatException("Invalid water slot count " + slotCount + " for " + owner + ".");
+            if (slotBodies == null)
+                throw new FormatException("Missing water body metadata for " + owner + ".");
+            if (slotBodies.Length < slotCount)
+                throw new FormatException("Incomplete water body mapping for " + owner + ": " + slotBodies.Length + " mapping(s) for " + slotCount + " material slot(s).");
+            var resolved = new ResolvedWater[slotCount];
+            for (int i = 0; i < slotCount; i++)
+            {
+                if (!slotBodies[i].HasValue)
+                    throw new FormatException("Missing water bodyIndex for " + owner + " slot " + i + ".");
+                resolved[i] = ResolveBody(manifestBodies, slotBodies[i].Value);
+            }
+            return resolved;
         }
 
         /// <summary>Beer-Lambert RGB transmittance for actual scene water depth in metres; never invents depth.</summary>

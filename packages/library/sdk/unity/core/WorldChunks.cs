@@ -417,41 +417,59 @@
                 if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", smoothness);
             }
         }
-        private Material ResolveWaterMaterialForRenderer(bool hasSkyExp, Material imported, int body)
+        private Material ResolveWaterMaterialForRenderer(bool hasSkyExp, Material imported, int body, ResolvedWater record)
         {
-            var records = Manifest.water;
             var src = _waterMaterial != null ? _waterMaterial : imported;
-            if (records == null || records.Length == 0) return src;
-            var record = ResolvedWater.ResolveBody(records, body);
+            if (record == null) return src;
             var ripple = imported != null && imported.HasProperty("_BumpMap") ? imported.GetTexture("_BumpMap") : null;
             bool custom = _waterMaterial != null;
             string key = "water:" + body + "|" + hasSkyExp + "|" + ripple?.GetInstanceID() + "|" + _waterMaterial?.GetInstanceID();
             if (!_sharedChunkMaterials.TryGetValue(key, out var variant) || variant == null)
             {
                 var water = custom ? new Material(src) : new Material(Shader.Find("Ashfox/WorldWater"));
+                try
+                {
+                    water.enableInstancing = true;
+                    if (!custom && ripple != null) water.SetTexture("_RippleMap", ripple);
+                    water.SetFloat("_HasRippleMap", water.GetTexture("_RippleMap") != null ? 1f : 0f);
+                    water.SetFloat("_AshfoxHasSkyExposure", hasSkyExp ? 1f : 0f);
+                    BindWaterMaterial(record, water);
+                }
+                catch { UnityEngine.Object.Destroy(water); throw; }
                 variant = _ownedChunkMaterials.Track(water);
-                variant.enableInstancing = true;
-                if (!custom && ripple != null) variant.SetTexture("_RippleMap", ripple);
-                variant.SetFloat("_HasRippleMap", variant.GetTexture("_RippleMap") != null ? 1f : 0f);
-                variant.SetFloat("_AshfoxHasSkyExposure", hasSkyExp ? 1f : 0f);
-                BindWaterMaterial(record, variant);
                 _sharedChunkMaterials[key] = variant;
             }
             return variant;
         }
-        private void BindWaterRendererMaterials(Renderer r, AshfoxNodeMeta meta = null)
+        private (AshfoxNodeMeta meta, int?[] bodyIndices, ResolvedWater[] resolved) ResolveRendererWaterSlots(Renderer r, AshfoxNodeMeta meta = null)
         {
             meta = meta != null ? meta : r.GetComponent<AshfoxNodeMeta>();
-            var bodies = meta?.waterBodies;
-            bool hasSkyExp = meta != null && meta.ashfoxHasSkyExposure;
+            var mats = r.sharedMaterials ?? Array.Empty<Material>();
+            var records = Manifest.water;
+            if (records == null || records.Length == 0 || meta == null)
+                return (meta, null, null);
+            string owner = string.IsNullOrEmpty(r.name) ? "water renderer" : r.name;
+            return (meta, meta.waterBodies, ResolvedWater.ResolveSlotBodies(records, meta.waterBodies, mats.Length, owner));
+        }
+        private void ApplyResolvedWaterMaterials(Renderer r, AshfoxNodeMeta meta, int?[] bodyIndices, ResolvedWater[] resolved)
+        {
             var mats = r.sharedMaterials;
+            if (mats == null) return;
+            bool hasSkyExp = meta != null && meta.ashfoxHasSkyExposure;
+            var next = new Material[mats.Length];
             for (int i = 0; i < mats.Length; i++)
-            {
-                var mat = ResolveWaterMaterialForRenderer(hasSkyExp, mats[i], bodies == null || i >= bodies.Length ? 0 : bodies[i]);
-                mats[i] = mat;
-                if (mat != null && _waterMatSet.Add(mat)) { _waterMaterials.Add(mat); ApplyWaterAtmosphere(mat); }
-            }
-            r.sharedMaterials = mats;
+                next[i] = resolved != null
+                    ? ResolveWaterMaterialForRenderer(hasSkyExp, mats[i], bodyIndices[i].Value, resolved[i])
+                    : (_waterMaterial != null ? _waterMaterial : mats[i]);
+            r.sharedMaterials = next;
+            for (int i = 0; i < next.Length; i++)
+                if (next[i] != null && _waterMatSet.Add(next[i])) { _waterMaterials.Add(next[i]); ApplyWaterAtmosphere(next[i]); }
+        }
+        private void BindWaterRendererMaterials(Renderer r, AshfoxNodeMeta meta = null)
+        {
+            if (r == null) return;
+            var (resolvedMeta, bodyIndices, resolved) = ResolveRendererWaterSlots(r, meta);
+            ApplyResolvedWaterMaterials(r, resolvedMeta, bodyIndices, resolved);
         }
         // @ashfox:water-grid
         private List<(Renderer r, AshfoxNodeMeta meta, Transform scatterOwner, AshfoxWorldBatch.ScopeFlags flags)> IndexScope(GameObject scope, List<Renderer> waterOut, List<Renderer> floraOut, float[] lodDistances = null)
@@ -472,8 +490,8 @@
                 bool isWater = meta?.waterBodies != null || (flags & AshfoxWorldBatch.ScopeFlags.Water) != 0 || (r.sharedMaterial != null && AshfoxWorldBatch.IsWaterMaterialName(r.sharedMaterial.name));
                 if (isWater)
                 {
-                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                     BindWaterRendererMaterials(r, meta);
+                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                     if (r.sharedMaterial != null && _waterMatSet.Add(r.sharedMaterial)) { _waterMaterials.Add(r.sharedMaterial); ApplyWaterAtmosphere(r.sharedMaterial); }
                     waterOut?.Add(r);
                     _waterRenderers.Add(r);
@@ -687,10 +705,14 @@
             foreach (var r in horizonGo.GetComponentsInChildren<Renderer>(true))
             {
                 if (r == null) continue;
+                if (IsWaterRenderer(r))
+                {
+                    BindWaterRendererMaterials(r);
+                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    _waterRenderers.Add(r);
+                    continue;
+                }
                 r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                if (!IsWaterRenderer(r)) continue;
-                BindWaterRendererMaterials(r);
-                _waterRenderers.Add(r);
             }
         }
         // @ashfox:water-and-atmo
