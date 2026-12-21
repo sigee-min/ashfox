@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
 import { evaluateWave } from '../../../src/animation/wave';
+import { evaluateFootLockGates } from '../../../src/audit/model/motionGates';
+import { loopClipTransformChannelsClose } from '../../../src/animation/loopClosure';
+import { bipedSource, compileActors } from '../../support/actors';
+import { compileDirectoryWorkspace } from '../../support/camera';
+import { loadStdLibsCached } from '../../support/stdlibs';
+import { makeDirectoryConfig } from '../../project/harness';
 import { compileWorkspaceCandidate } from '../../../src/compiler/program/asset/compile';
 import {
   INTEGER_BOUNDARY,
@@ -897,3 +903,81 @@ const budgetRes = checkAssetExpression(deep, emptyTypes);
 assert.equal(budgetRes.ok, false);
 assert.equal(budgetRes.diagnostics[0]?.code, 'asset.value.expression-limit');
 assert.deepEqual(budgetRes.diagnostics[0]?.span, sp);
+
+// Gait-driven biped locomotion (#3438): 14 states x 5 rigs, cues, neutrality, break-once checks.
+const GAIT_CLIPS =
+  'idle:0,walk:2,run:2,sprint:2,crouch_idle:0,crouch_walk:2,strafe_left:2,strafe_right:2,backpedal:2,jump:0,fall:0,land:2,sit:0,dodge_roll:2'
+    .split(',')
+    .map((s) => s.split(':') as [string, string]);
+const UPPER =
+  'spine,chest,neck,head,left_arm,left_forearm,left_hand,right_arm,right_forearm,right_hand'.split(
+    ',',
+  );
+const gaitList = `import "std/model/motion/humanoid/locomotion" as m; motions = [${GAIT_CLIPS.map(([n]) => `m.biped_${n}`).join(',')}];`;
+for (const skel of 'Biped,GoblinBiped,DwarfBiped,WarlordBiped,TrollBiped'
+  .split(',')
+  .map((s) => `${s}Skeleton`)) {
+  const [prod] = compileActors({
+    [skel.toLowerCase()]: bipedSource(skel, skel.toLowerCase(), gaitList),
+  });
+  const byName = new Map(Object.values(prod!.model.animations).map((c) => [c.name, c]));
+  for (const [short, n] of GAIT_CLIPS) {
+    const clip = byName.get(`biped_${short}`)!;
+    assert.ok(clip && (clip.loop !== 'loop' || loopClipTransformChannelsClose(clip)), short);
+    assert.ok(!Object.values(clip.channels).some((ch) => UPPER.includes(ch.targetNodeId)), short);
+    const cues = clip.cues ?? [];
+    assert.ok(cues.length === Number(n) && cues.every((c, i) => !i || c.time >= cues[i - 1]!.time));
+  }
+}
+for (const bad of ['stance_duty = 0;', 'foot_l = none; foot_r = none;']) {
+  const entries = [{ name: 'gm', path: 'gm.ashfox' }];
+  const cfg = makeDirectoryConfig({
+    name: 'gm',
+    packageName: 'p',
+    root: 'assets/models',
+    entries,
+  });
+  const body = `motion m : biped.BipedRig { duration = 1s; fps = 24; loop = loop; layer l : biped_walk { torso = none; arm_l = none; arm_r = none; thigh_l = none; shin_l = none; thigh_r = none; shin_r = none; ${bad} } } motions = [m];`;
+  const res = compileDirectoryWorkspace(
+    cfg,
+    [{ path: 'assets/models/gm.ashfox', source: bipedSource('BipedSkeleton', 'gm', body) }],
+    loadStdLibsCached(),
+  );
+  assert.ok(!res.ok && res.diagnostics.some((d) => d.code === 'asset.invalid-gait-contact'), bad);
+}
+const keys = [0, 0.5, 1].map((time, i) => ({
+  time,
+  value: [0, 1.5, i === 1 ? 3 : -3] as const,
+  interpolation: 'linear' as const,
+}));
+const joint = {
+  id: 'f',
+  parentId: null,
+  role: 'end_limb' as const,
+  limb: 'leg' as const,
+  side: 'left' as const,
+  channels: ['position' as const],
+  restPosition: [0, 1.5, 0] as const,
+  restRotation: [0, 0, 0, 1] as const,
+  restScale: [1, 1, 1] as const,
+};
+const clip = {
+  id: 'w',
+  name: 'w',
+  duration: 1,
+  fps: 24,
+  loop: 'loop' as const,
+  channels: [{ jointId: 'f', property: 'position' as const, keys }],
+  cues: [],
+  sampledFrames: 24,
+};
+const spec = {
+  limbId: 'leg_l',
+  side: 'left',
+  endEffectorId: 'f',
+  groundY: 0,
+  soleOffsetY: 1.5,
+  windows: [{ start: 0, end: 0.5 }],
+  groundVelocity: [0, 0, 12] as const,
+};
+assert.ok(evaluateFootLockGates(clip, [joint], [spec]).length > 0);

@@ -1,5 +1,5 @@
 import type { BakedClip, FootLockWindow, Quat, RigJoint } from '../../animation/contract';
-import { EPS, groupFootLockWindows } from '../../animation/footLock';
+import { EPS, activeFootLockWindow, classifyFootLockWindows } from '../../animation/footLock';
 import { prepareBakedChannels } from '../../animation/numericChannel';
 import { quatAngleDeg, rotateVec3ByQuat } from '../../animation/quat';
 import { computeWorldTransforms, buildRigJointIndex } from '../../animation/rigIndex';
@@ -41,6 +41,7 @@ export interface FootLockGateSpec {
   readonly groundY: number;
   readonly soleOffsetY: number;
   readonly windows: readonly FootLockWindow[];
+  readonly groundVelocity?: readonly [number, number, number];
 }
 
 const sampleMinAcrossSteps = (duration: number, sampleY: (time: number) => number): number => {
@@ -156,18 +157,6 @@ const collectLockSampleTimes = (clip: BakedClip): readonly number[] => {
   return [...times].sort((a, b) => a - b);
 };
 
-const activeGroupForPhase = (
-  phase: number,
-  windows: readonly FootLockWindow[],
-  groups: readonly number[],
-): number => {
-  for (let i = 0; i < windows.length; i += 1) {
-    const w = windows[i]!;
-    if (phase >= w.start - EPS && phase <= w.end + EPS) return groups[i]!;
-  }
-  return -1;
-};
-
 const checkSingleFootLockSpec = (
   clip: BakedClip,
   spec: FootLockGateSpec,
@@ -178,7 +167,8 @@ const checkSingleFootLockSpec = (
   failures: string[],
 ): void => {
   if (spec.windows.length === 0) return;
-  const groups = groupFootLockWindows(spec.windows, loop);
+  const meta = classifyFootLockWindows(spec.windows, loop);
+  const vel = spec.groundVelocity ?? ([0, 0, 0] as const);
   const anchors = new Map<number, readonly [number, number, number]>();
   const expectedY = spec.groundY + spec.soleOffsetY;
   let worstDrift = 0;
@@ -186,16 +176,20 @@ const checkSingleFootLockSpec = (
   let worstPen = 0;
   let worstPenT = 0;
   for (const t of times) {
-    const group = activeGroupForPhase(t / clip.duration, spec.windows, groups);
-    if (group < 0) continue;
+    const phase = t / clip.duration;
+    const hit = activeFootLockWindow(phase, spec.windows, meta);
+    if (hit.group < 0) continue;
     const endPos = sampleWorld(t, [spec.endEffectorId]).get(spec.endEffectorId)?.pos;
     if (!endPos) continue;
-    let anchor = anchors.get(group);
+    const travelT = (hit.cycleOffset + phase) * clip.duration;
+    const groundX = endPos[0] + vel[0] * travelT;
+    const groundZ = endPos[2] + vel[2] * travelT;
+    let anchor = anchors.get(hit.group);
     if (!anchor) {
-      anchor = [endPos[0], expectedY, endPos[2]];
-      anchors.set(group, anchor);
+      anchor = [groundX, expectedY, groundZ];
+      anchors.set(hit.group, anchor);
     }
-    const drift = Math.hypot(endPos[0] - anchor[0], endPos[1] - anchor[1], endPos[2] - anchor[2]);
+    const drift = Math.hypot(groundX - anchor[0], endPos[1] - anchor[1], groundZ - anchor[2]);
     if (drift > worstDrift) [worstDrift, worstDriftT] = [drift, t];
     const pen = expectedY - endPos[1];
     if (pen > worstPen) [worstPen, worstPenT] = [pen, t];
