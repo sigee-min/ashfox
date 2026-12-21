@@ -7,7 +7,6 @@ import {
   installPomMaterialHook,
   pomUniforms,
   unbindAtlasPom,
-  worldWetRoughnessFloorRef,
 } from './atlasPom';
 import { bindPomTier, refreshPomTier, type BindWorldPomOptions } from './worldPomTier';
 import * as THREE from 'three';
@@ -270,7 +269,6 @@ function patchTerrainProgram(
     waterTuning: WaterTuningSpec;
     quality: LookQualitySpec;
     sunElevation: { value: number };
-    wetRoughnessFloor?: { value: number };
     hasAerialWetness?: boolean;
   },
 ): void {
@@ -465,7 +463,6 @@ function bindWorldMaterialPom(
   installPomMaterialHook(physical, program.tag, (shader) =>
     patchTerrainProgram(shader, bundle, {
       ...program,
-      wetRoughnessFloor: worldWetRoughnessFloorRef(worldRoot),
       hasAerialWetness: Boolean(
         (physical.userData as { __ashfoxAerialBound?: boolean }).__ashfoxAerialBound,
       ),

@@ -1164,7 +1164,9 @@ const runSkyWebgl = async (): Promise<void> => {
     hi: ch(def[3]!) < ch(noHi[3]!),
     mid: ch(def[2]!) > ch(def[1]!),
     iso: ch(isoA[2]!) <= 1 && ch(isoB[2]!) > ch(def[2]!) && `${isoA}` === `${isoA2}`,
-    wf: w0![0] < w12![0] && w12![0] < w35![0] && w12![1] > w12![0] + 50,
+    wf:
+      [w0, w12, w35].every((w) => Math.abs(w![0]! - Math.round(0.02 * 255)) <= 1) &&
+      w12![1]! > w12![0]! + 50,
   }))
     assert.ok(ok, `${k}: ${JSON.stringify(k === 'wf' ? r.wetFloors : r.filmRes)}`);
   const v1s = r.v1Samplers;

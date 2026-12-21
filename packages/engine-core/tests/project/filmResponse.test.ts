@@ -13,7 +13,7 @@ const moody = read('packages/library/std/core/look/presets.ashfox').split('Overc
 // Hard-cut invariants: deleted tone-curve/bloom hacks, wet GGX AA helper, and tier bloom specs.
 assert.ok(!postGlsl.includes('toeLift') && !postGlsl.includes('shadowToe'), 'old film hacks');
 assert.ok(!postGlsl.includes('clamp(uBlendWeight, 0.0, 1.0)) * 1.18'), '1.18 bloom inflation');
-assert.ok(pomGlsl.includes('ashfoxSpecularAaRoughness') && pomGlsl.includes('wetFilm'), 'wet GGX');
+assert.ok(pomGlsl.includes('ashfoxSpecularAaRoughness') && !pomGlsl.includes('wetFilm'), 'wet GGX');
 for (const t of ['ultra', 'high', 'balanced', 'mobile'] as const) {
   const s = POST_QUALITY_TIERS[t];
   const ok =

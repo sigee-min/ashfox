@@ -593,6 +593,10 @@ const manifestFor = (prod: typeof baseProd, settings?: AshfoxSettingsOverride) =
 // 3. Real Chrome WebGL2 extinction and foam controls.
 registerTest(
   (async () => {
+    // Import readRepo helper lazily for shader contract checks.
+    const { readFileSync } = await import('node:fs');
+    const { resolve } = await import('node:path');
+    const readRepo = (rel: string) => readFileSync(resolve(__dirname, '../../../../', rel), 'utf8');
     const lib = testWorldWater('extinction_probe.ashfox');
     const murky: ResolvedWater = {
       id: 'sea',
@@ -630,7 +634,17 @@ registerTest(
       'vec4(ashfoxPomHeightGradient(0.8,0.2,0.6,0.4,0.004,0.04,1.0),ashfoxPomExposedBevel(vec4(0.0,0.5,0.5,0.5),uvec4(1u,0u,2u,3u),1u,0.035,0.65))',
       'vec4(ashfoxPomExposedBevel(vec4(0.0),uvec4(0u,2u,3u,4u),1u,0.035,0.65),ashfoxPomContactShadow(0.9,0.5,0.4,0.02,1.0),ashfoxPomContactShadow(0.9,0.5,-0.1,0.02,1.0))',
     ];
-    const [rows, dsR] = await runWebgl2Probes([
+    const waterFragGlsl = readRepo(
+      'packages/library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl',
+    );
+    const refrGlsl = waterFragGlsl.match(
+      /bool ashfoxWaterUvInside[\s\S]*?bool ashfoxWaterRefrDepthValid[\s\S]*?\n\}/,
+    )![0];
+    const v2Probes = [
+      'vec4(ashfoxWaterUvInside(vec2(0.5),0.002)?1.:0.,ashfoxWaterUvInside(vec2(0.001,0.5),0.002)?1.:0.,ashfoxWaterRefrDepthValid(5.2,5.0,0.002)?1.:0.,ashfoxWaterRefrDepthValid(4.99,5.0,0.002)?1.:0.)',
+      'vec4(ashfoxWaterTransmittance(vec3(0.45,0.12,0.045),0.1,0.1).r,ashfoxWaterTransmittance(vec3(0.45,0.12,0.045),1.0,1.0).r,ashfoxWaterTransmittance(vec3(0.45,0.12,0.045),4.0,4.0).r,ashfoxWaterComposite(vec3(0.4,0.5,0.6),vec3(0.7,0.8,0.9),vec3(0.5),0.3,1.0,1.0).r)',
+    ];
+    const [rows, dsR, v2R] = await runWebgl2Probes([
       { label: 'water-bind', glsl, main: probeSwitch(probes), count: probes.length },
       {
         label: 'depth',
@@ -638,7 +652,31 @@ registerTest(
         main: probeSwitch(dsProbes),
         count: 4,
       },
+      {
+        label: 'v2-optics',
+        glsl: `${emitGlslCore('waterOptics')}\n${refrGlsl}`,
+        main: probeSwitch(v2Probes),
+        count: v2Probes.length,
+      },
     ]);
+    assert.deepEqual([...v2R![0]!], [1, 0, 1, 0], 'water UV & foreground leak rejection');
+    assert.ok(
+      v2R![1]![0]! > v2R![1]![1]! && v2R![1]![1]! > v2R![1]![2]! && v2R![1]![3]! <= 0.7 + 1e-5,
+      `monotone transmission & bounded energy: ${v2R![1]}`,
+    );
+    const readShd = (p: string) =>
+      readRepo(`packages/library/sdk/three/adapters/v185/shaders/${p}`);
+    assert.ok(
+      !readShd('worldAerial.glsl').includes('uAshfoxWetTuning.z') &&
+        !readShd('worldAerial.glsl').includes('uAshfoxWetTuning.w') &&
+        !readShd('worldPom.glsl').includes('uAshfoxWetRoughnessFloor') &&
+        !/ashfoxTerrainDirect[\s\S]*?ashfoxSunTransmission/.test(
+          readShd('worldPom.glsl').split('// @section arr_physical_frag')[0]!,
+        ) &&
+        !readShd('worldWater.frag.glsl').includes('chromaBed') &&
+        !readShd('post.glsl').split('// @section gtaoFrag')[0]!.includes('uWetTuning.z'),
+      'legacy wet floor override, double shadow/flatten, and cyan bed gain deleted',
+    );
     assert.ok(Math.abs(rows![0]![2] - rows![1]![2]) > 0.5);
     assert.equal(rows![2]![0], 0);
     assert.ok(rows![2]![1] > 0 && rows![2]![2] > 0);

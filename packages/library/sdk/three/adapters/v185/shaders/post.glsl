@@ -790,9 +790,13 @@ void main() {
           porosity,
           surfHeight,
           uWetTuning.y,
-          uWetTuning.z
+          0.02
         );
         puddle = poolMask;
+        if (poolMask > 0.001) {
+          vec3 poolViewN = normalize(mat3(viewMatrix) * vec3(0.0, 1.0, 0.0));
+          n = normalize(mix(n, poolViewN, poolMask));
+        }
       }
     }
     reflectMask = clamp(max(uReflectMask, uIsTransparent), 0.0, 1.0);
@@ -1038,7 +1042,7 @@ void main() {
   }
 
   vec3 reflDir = reflect(viewDir, viewNorm);
-  float effRough = mix(rough, 0.04, puddle);
+  float effRough = rough;
   float fresnel = 0.04 + 0.96 * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
   vec3 currColor = vec3(0.0);
   float hitConf = 0.0;
@@ -1606,7 +1610,7 @@ void main() {
       vec3 viewNorm = ashfoxPostSafeNormalize(dn.rgb);
       vec3 viewDir = ashfoxPostSafeNormalize(viewPos);
       vec3 reflDir = reflect(viewDir, viewNorm);
-      float effRough = mix(clamp(mat.r, 0.04, 1.0), 0.04, clamp(mat.g, 0.0, 1.0));
+      float effRough = clamp(mat.r, 0.02, 1.0);
       envRef = ashfoxPostEnvMissRadiance(reflDir, uEnvHorizon, uEnvZenith, effRough) * uEnvIntensity;
     }
     vec3 prevSpec = min(nonEm, max(envRef, vec3(0.0)) * specShare);

@@ -721,7 +721,6 @@ if (uAshfoxSurfaceWetness > 0.0 || uAshfoxShoreRange.z > 0.5) {
       ashfoxWeatherField.poolWeight
     );
   }
-  ashfoxWetFilmBasin = ashfoxPoolMask;
 #endif
   if (ashfoxAbsorbWet > 0.001 || ashfoxPoolMask > 0.001) {
     float ashfoxWetAmt = clamp(max(ashfoxAbsorbWet, ashfoxPoolMask), 0.0, 1.0);
@@ -742,20 +741,22 @@ if (uAshfoxSurfaceWetness > 0.0 || uAshfoxShoreRange.z > 0.5) {
       ashfoxPorosity,
       ashfoxSurfHeight,
       uAshfoxWetTuning.y,
-      uAshfoxWetTuning.z
+      0.02
     );
     if (ashfoxPoolMask > 0.001 && uAshfoxRainIntensity > 0.001 && uAshfoxWetRipple.y > 0.0) {
       vec3 ashfoxRipN = ashfoxWetRippleNormal(vAshfoxWetPos.xz * 0.65, uAshfoxRippleTime, uAshfoxRainIntensity, uAshfoxWetRipple.xy);
-      ashfoxWetN = normalize(mix(ashfoxWetN, ashfoxRipN, clamp(ashfoxPoolMask * 0.55, 0.0, 0.55)));
+      ashfoxWetN = normalize(mix(vec3(0.0, 1.0, 0.0), ashfoxRipN, clamp(uAshfoxRainIntensity, 0.0, 1.0) * 0.55));
+    } else if (ashfoxPoolMask > 0.001) {
+      ashfoxWetN = vec3(0.0, 1.0, 0.0);
     }
     material.diffuseColor = ashfoxWetAlbedo;
     material.diffuseContribution = ashfoxWetAlbedo * (1.0 - material.metalness);
     material.roughness = ashfoxFinalRough;
     if (ashfoxPoolMask > 0.001) {
-      material.specularColor = mix(material.specularColor, vec3(0.075), ashfoxPoolMask);
+      material.specularColor = mix(material.specularColor, vec3(0.02), ashfoxPoolMask);
       material.specularColorBlended = mix(material.specularColor, material.diffuseColor, material.metalness);
-      vec3 ashfoxWetViewN = normalize((viewMatrix * vec4(ashfoxWetN, 0.0)).xyz);
-      normal = normalize(mix(normal, ashfoxWetViewN, clamp(ashfoxPoolMask * uAshfoxWetTuning.w, 0.0, 1.0)));
+      vec3 ashfoxWetViewN = normalize(mat3(viewMatrix) * ashfoxWetN);
+      normal = normalize(mix(normal, ashfoxWetViewN, ashfoxPoolMask));
     }
   }
 }
