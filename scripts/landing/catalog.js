@@ -30,6 +30,12 @@ const captions = {
     'A mechanical helper reaches out to harvest fruit.',
     '과일을 수확하려고 기계 팔을 뻗습니다.',
   ],
+  port_sailor: [
+    '항구 선원',
+    'fantasy',
+    'A dock sailor in a navy coat and cap idles, walks, sits, and hauls cargo.',
+    '남색 코트와 모자를 쓴 선원이 쉬고, 걷고, 앉으며 화물을 나릅니다.',
+  ],
   tideline_heron: [
     '물가의 왜가리',
     'nature',
@@ -233,4 +239,4 @@ const entriesFor = (relative) => {
 };
 
 const ASSET_CATALOG = listShowcaseWorkspaces().flatMap(entriesFor);
-module.exports = { ASSET_CATALOG };
+module.exports = { ASSET_CATALOG, captions };

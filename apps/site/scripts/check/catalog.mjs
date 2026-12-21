@@ -4,13 +4,23 @@ import path from 'node:path';
 import landingCatalog from '../../../../scripts/landing/catalog.js';
 import { exists, walk } from './fs.mjs';
 
-import { DOMAIN_IDS, is3dDomain } from '../../../../scripts/landing/domains.js';
+import { DOMAIN_IDS, galleryDomain, is3dDomain } from '../../../../scripts/landing/domains.js';
+import workspaces from '../../../../scripts/landing/workspaces.js';
 const require = createRequire(import.meta.url);
 const {
   WORLD_PART_MAX_BYTES,
   validateWorldDelivery,
 } = require('../../../../scripts/landing/worldDelivery.js');
-const { ASSET_CATALOG } = landingCatalog;
+const { captions } = landingCatalog;
+const { listShowcaseWorkspaces } = workspaces;
+const PACKAGE_DOMAINS = {
+  models: 'model',
+  structures: 'structure',
+  worlds: 'world',
+  vfx: 'vfx',
+  sounds: 'sound',
+  sprites: 'sprite',
+};
 
 const VALID_STD_DOMAINS = new Set([
   'asset',
@@ -154,6 +164,63 @@ const checkStdlibCatalog = async (outputRoot, repositoryRoot, catalogEntries, fa
   }
 };
 
+const collectExpectedExports = async (repositoryRoot, failures) => {
+  const expected = new Map();
+  for (const relative of listShowcaseWorkspaces(repositoryRoot)) {
+    const ws = JSON.parse(await readFile(path.join(repositoryRoot, relative), 'utf8'));
+    const wsDir = path.posix.dirname(relative);
+    const packages = new Map((ws.packages || []).map((pkg) => [pkg.name, pkg]));
+    for (const exp of ws.exports || []) {
+      if (expected.has(exp.name)) {
+        failures.push(`Duplicate showcase workspace export: ${exp.name}`);
+        continue;
+      }
+      const pkg = packages.get(exp.entry?.packageName);
+      const entry = pkg?.manifest?.entries?.find((item) => item.name === exp.entry.entryName);
+      const baseDomain = PACKAGE_DOMAINS[pkg?.name];
+      if (!pkg || !entry || !baseDomain) {
+        failures.push(`Unresolvable showcase export ${exp.name} in ${relative}`);
+        continue;
+      }
+      const sourcePath = path.posix.join(wsDir, pkg.root, entry.path);
+      let domain = baseDomain;
+      if (baseDomain === 'sprite') {
+        const src = await readFile(path.join(repositoryRoot, sourcePath), 'utf8');
+        if (/\bprofile\s*=\s*tile\s*;/u.test(src)) domain = 'tile';
+      }
+      const stem = exp.name.replaceAll('_', '-');
+      const { format } = galleryDomain(domain);
+      const outputPath =
+        format === 'world'
+          ? `/media/catalog/worlds/${stem}/${exp.name}.world.json`
+          : `/media/catalog/${stem}.${format}`;
+      expected.set(exp.name, {
+        id: exp.name,
+        domain,
+        sourcePath,
+        sourceHref: '/' + path.posix.relative('docs', sourcePath),
+        outputPath,
+      });
+    }
+  }
+  return expected;
+};
+
+const readCaptionIds = async (repositoryRoot, failures) => {
+  const src = await readFile(path.join(repositoryRoot, 'scripts/landing/catalog.js'), 'utf8');
+  const block = src.match(/const captions = \{([\s\S]*?)\n\};/u)?.[1] ?? '';
+  const ids = [...block.matchAll(/^ {2}([A-Za-z_][A-Za-z0-9_]*)\s*:/gmu)].map((m) => m[1]);
+  const seen = new Set();
+  for (const id of ids) {
+    if (seen.has(id)) failures.push(`Duplicate caption in catalog.js: ${id}`);
+    seen.add(id);
+  }
+  for (const id of Object.keys(captions)) {
+    if (!seen.has(id)) failures.push(`Unparsed caption in catalog.js: ${id}`);
+  }
+  return seen;
+};
+
 export const checkCatalogAndStdlib = async (outputRoot, repositoryRoot, failures) => {
   const catalogPath = path.join(outputRoot, 'media/catalog/catalog.json');
   if (!(await exists(catalogPath))) {
@@ -161,33 +228,50 @@ export const checkCatalogAndStdlib = async (outputRoot, repositoryRoot, failures
     return;
   }
   const catalogEntries = JSON.parse(await readFile(catalogPath, 'utf8'));
-  if (catalogEntries.length !== ASSET_CATALOG.length) {
-    failures.push(`Expected ${ASSET_CATALOG.length} catalog entries, got ${catalogEntries.length}`);
+  const expected = await collectExpectedExports(repositoryRoot, failures);
+  const captionIds = await readCaptionIds(repositoryRoot, failures);
+  if (catalogEntries.length !== expected.size) {
+    failures.push(`Expected ${expected.size} catalog entries, got ${catalogEntries.length}`);
   }
-  const sources = new Map(ASSET_CATALOG.map((entry) => [entry.id, entry.sourcePath]));
+  const seenIds = new Set();
   for (const entry of catalogEntries) {
+    if (seenIds.has(entry.id)) failures.push(`Duplicate catalog entry: ${entry.id}`);
+    seenIds.add(entry.id);
+    const exp = expected.get(entry.id);
+    if (!exp) {
+      failures.push(`Unexpected catalog entry not in workspace exports: ${entry.id}`);
+      continue;
+    }
     if (
-      sources.get(entry.id) !== entry.sourcePath ||
-      entry.sourceHref !== '/' + path.posix.relative('docs', entry.sourcePath)
-    )
-      failures.push(`Unexpected catalog source for ${entry.id}`);
-    sources.delete(entry.id);
+      entry.domain !== exp.domain ||
+      entry.sourcePath !== exp.sourcePath ||
+      entry.sourceHref !== exp.sourceHref ||
+      entry.outputHref?.split('?')[0] !== exp.outputPath
+    ) {
+      failures.push(
+        `Catalog mismatch for ${entry.id}: domain/source/output diverged from workspace`,
+      );
+    }
   }
-  if (sources.size) failures.push(`Missing catalog entries: ${[...sources.keys()]}`);
+  for (const id of expected.keys()) {
+    if (!seenIds.has(id)) failures.push(`Missing catalog entry for export: ${id}`);
+    if (!captionIds.has(id) || !Object.hasOwn(captions, id)) {
+      failures.push(`Missing caption in catalog.js for export: ${id}`);
+    }
+  }
+  for (const id of captionIds) {
+    if (!expected.has(id)) failures.push(`Orphan caption in catalog.js: ${id}`);
+  }
   const actualDomainCounts = {};
   await Promise.all(
     catalogEntries.map((entry) =>
       checkCatalogEntry(entry, outputRoot, actualDomainCounts, failures),
     ),
   );
-  const expectedWorldCount = 1;
-  const perNonWorld = (ASSET_CATALOG.length - expectedWorldCount) / (DOMAIN_IDS.length - 1);
   for (const domain of DOMAIN_IDS) {
-    const expectedCount = domain === 'world' ? expectedWorldCount : perNonWorld;
-    if ((actualDomainCounts[domain] || 0) !== expectedCount) {
-      failures.push(
-        `Expected ${expectedCount} ${domain} catalog entries, got ${actualDomainCounts[domain] || 0}`,
-      );
+    const count = actualDomainCounts[domain] || 0;
+    if (domain === 'world' ? count !== 1 : count < 1) {
+      failures.push(`Expected ${domain === 'world' ? 1 : '>=1'} ${domain} entries, got ${count}`);
     }
   }
   await checkStdlibCatalog(outputRoot, repositoryRoot, catalogEntries, failures);
