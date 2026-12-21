@@ -211,14 +211,16 @@ const buildPackedLayerAtlas = (
   const layout = structureAtlasLayout(sorted, tilePx);
   const { width, height } = layout;
   const textureId = structureAtlasTextureId(layer, atlasPrefix);
+  const surfaces = sorted.map((tileId) => cachedStructureTile(catalog, tileId, blocks));
   const sheet = createStructureTextureSheet(
     width,
     height,
     layer === 'cutout' ? 0 : 255,
-    Math.max(...sorted.map((id) => surfaceOf(catalog, baseTileId(id)).recipe.value.relief)),
+    Math.max(...surfaces.map((surface) => surface.reliefDepthM)),
   );
   const layerRects: [string, AtlasSubRect][] = [];
-  for (const tileId of sorted) {
+  for (let i = 0; i < sorted.length; i += 1) {
+    const tileId = sorted[i]!;
     const { x: px0, y: py0 } = layout.placements.get(tileId)!;
     const rectKey = tileLayerKey(layer, tileId);
     const subRect: AtlasSubRect = {
@@ -230,7 +232,7 @@ const buildPackedLayerAtlas = (
     };
     rects.set(rectKey, subRect);
     layerRects.push([rectKey, subRect]);
-    sheet.blit(cachedStructureTile(catalog, tileId, blocks), px0, py0, 1);
+    sheet.blit(surfaces[i]!, px0, py0, 1);
   }
   for (const [id, source] of aliases) {
     const key = tileLayerKey(layer, id);
