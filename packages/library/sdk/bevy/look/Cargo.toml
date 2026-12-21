@@ -1,0 +1,40 @@
+[package]
+name = "ashfox-bevy-look"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97.1"
+publish = false
+
+[features]
+default = []
+render = [
+    "bevy/bevy_pbr",
+    "bevy/bevy_gltf",
+    "bevy/bevy_core_pipeline",
+    "bevy/bevy_light",
+    "bevy/bevy_camera",
+    "bevy/bevy_world_serialization",
+    "bevy/bevy_image",
+    "bevy/bevy_color",
+    "bevy/png",
+]
+
+[dependencies]
+ashfox-bevy-foundation = { path = "../foundation" }
+bevy = { version = "=0.20.1", default-features = false, features = [
+    "std",
+    "async_executor",
+    "multi_threaded",
+    "bevy_asset",
+    "bevy_state",
+] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+[lints.rust]
+missing_docs = "warn"
+unsafe_code = "deny"
+
+[lints.clippy]
+all = "warn"
