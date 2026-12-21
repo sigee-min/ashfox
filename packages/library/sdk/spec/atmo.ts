@@ -12,12 +12,12 @@ const ATMO_TUNING_DATA = {
   nightHemiBoost: 0.65,
   twilightEnvBoost: 0.4,
   // Local point lights provide night street readability. Dense village pools need less gain
-  // than the wider urban streets; keep the latter's existing intensity.
+  // than the wider urban streets; keep the shared cross-engine fixture multiplier intact.
   outdoorLightGain: 1.15,
   outdoorNightLevel: 0.45,
   outdoorUrbanNightLevel: 1,
-  outdoorGoldenHourLevel: 0.62,
-  outdoorDawnLevel: 0.18,
+  outdoorGoldenHourLevel: 0.25,
+  outdoorDawnLevel: 0.2,
   nightSkyFillHex: '#9eaab8',
   nightBounceFillHex: '#6e6c6a',
   nightKeyTintMix: 0.25,
@@ -45,8 +45,8 @@ const ATMO_TUNING_DATA = {
   skyNightSunScale: 0.2,
   fogHorizonMix: 0.32,
   valleyMistExtinctionScale: 0.004,
-  emissiveGoldenHourGain: 0.55,
-  emissiveDawnGain: 0.25,
+  emissiveGoldenHourGain: 0.25,
+  emissiveDawnGain: 0.2,
   defaultCloudCoverage: 0.32,
   defaultCloudAltitude: 220,
   defaultCloudDensity: 1,
@@ -69,7 +69,7 @@ const ATMO_TUNING_DATA = {
   fallbackFogDensity: 0.0024,
   fallbackAmbientRgb: Object.freeze([0.88, 0.91, 0.96] as const),
   fallbackSunAzimuthDeg: 210,
-  fallbackSunElevationDeg: 52,
+  fallbackSunElevationDeg: 48,
 };
 
 export const WORLD_ATMO_TUNING: Readonly<typeof ATMO_TUNING_DATA> = Object.freeze(ATMO_TUNING_DATA);

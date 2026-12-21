@@ -1,3 +1,4 @@
+import { windowNightLevel } from '../../../../../../../packages/library/sdk/spec/timeStages';
 import type { TerrainTilePx } from '../../../../settings';
 import type { sourceTable } from './surfaceRegistry';
 import { SCATTER_WET_PROBE_Y } from '../../../../../../../packages/library/sdk/spec/wetness';
@@ -156,13 +157,14 @@ export const buildScatterMaterial = (
 
 /**
  * Stage-driven emissive gain the SDK applies to `world_scatter_emissive`: lanterns, LED heads
- * and neon read as lit at night and dusk and fall back to a faint glaze at noon.
+ * and neon follow the canonical stage schedule (`windowNightLevel`), off at noon and full at night.
  */
+const SCATTER_LAMP_PEAK_GLOW = 3.8;
 const SCATTER_LAMP_GLOW = {
-  night: 3.8,
-  golden_hour: 1.75,
-  dawn: 0.5,
-  noon: 0.18,
+  night: SCATTER_LAMP_PEAK_GLOW * windowNightLevel('night'),
+  golden_hour: SCATTER_LAMP_PEAK_GLOW * windowNightLevel('golden_hour'),
+  dawn: SCATTER_LAMP_PEAK_GLOW * windowNightLevel('dawn'),
+  noon: SCATTER_LAMP_PEAK_GLOW * windowNightLevel('noon'),
 } as const;
 
 /** Whether a placed prop carries self-lit emissive faces. */

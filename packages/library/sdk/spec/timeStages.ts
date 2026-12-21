@@ -11,5 +11,8 @@ export const isWorldTimeStage = (value: unknown): value is WorldTimeStage =>
   WORLD_TIME_STAGES.some((stage) => stage === value);
 
 export function windowNightLevel(stage: string | undefined): number {
-  return stage === WORLD_TIME_STAGES[3] ? 1 : stage === WORLD_TIME_STAGES[2] ? 0.45 : 0;
+  if (stage === WORLD_TIME_STAGES[3]) return 1;
+  if (stage === WORLD_TIME_STAGES[2]) return 0.25;
+  if (stage === WORLD_TIME_STAGES[0]) return 0.2;
+  return 0;
 }

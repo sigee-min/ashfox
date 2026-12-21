@@ -8,6 +8,7 @@ import { threeAdapter } from './adapter';
 import { collectRootMeshes } from './helpers';
 import { WorldFrameClock } from './worldFrame';
 import { createWorldPointShadows } from './worldPointShadows';
+import type { ResolvedLightSchedule } from './worldAtmoMath';
 import type { AshfoxWorldLoadOptions, AshfoxWorldStateMeta } from './worldTypes';
 
 import {
@@ -39,10 +40,10 @@ interface PointSlot {
   score: number;
 }
 
-/** A chunk material cloned so its emissive can follow the time stage. */
+/** A chunk material cloned so its emissive can follow the resolved light schedule. */
 interface StagedMaterial {
   readonly material: THREE.MeshStandardMaterial;
-  readonly apply: (stage: string) => void;
+  readonly apply: (stage: string, schedule?: ResolvedLightSchedule) => void;
   refs: number;
 }
 
@@ -56,12 +57,18 @@ interface LampGlow {
 
 const LIGHT_FADE_START_M = 62;
 const POINT_LIGHT_DECAY = 1.62;
-const LAMP_NIGHT_EMISSIVE_SCALE = 0.96;
-const INTERIOR_INTENSITY_SCALE = 1.15;
 /** Challengers must beat an incumbent score by ~20% to reclaim its active or shadow slot. */
 const SLOT_HYSTERESIS = 0.8;
 const NOOP_RELEASE = (): void => {};
 const worldLights = new WeakMap<THREE.Object3D, ReturnType<typeof createWorldLighting>>();
+
+function activeOutdoorLevel(
+  schedule: ResolvedLightSchedule | undefined,
+  stage: string,
+  profile: AshfoxWorldStateMeta['urbanStageLighting'],
+): number {
+  return schedule ? schedule.outdoorLightLevel : outdoorLightLevel(stage, profile);
+}
 
 function outdoorLightLevel(
   stage: string,
@@ -251,7 +258,7 @@ function updatePointSlot(
   }
   const phase = elapsed * 3.3 + source.phase;
   const flicker = 1 + (data.flicker ?? 0) * (Math.sin(phase) * 0.7 + Math.sin(phase * 2.63) * 0.3);
-  const gain = source.outdoor ? WORLD_ATMO_TUNING.outdoorLightGain : INTERIOR_INTENSITY_SCALE;
+  const gain = source.outdoor ? WORLD_ATMO_TUNING.outdoorLightGain : 1;
   slot.light.color.set(data.color);
   slot.light.intensity = data.intensity * gain * slot.power * flicker;
 }
@@ -298,8 +305,8 @@ function stageMaterial(material: THREE.MeshStandardMaterial): StagedMaterial | u
     const [r, g, b] = window;
     return {
       material: clone,
-      apply: (stage) => {
-        const level = windowNightLevel(stage);
+      apply: (stage, schedule) => {
+        const level = schedule ? schedule.emissionLevel : windowNightLevel(stage);
         clone.emissive.setRGB(r * level, g * level, b * level);
       },
       refs: 0,
@@ -311,10 +318,9 @@ function stageMaterial(material: THREE.MeshStandardMaterial): StagedMaterial | u
   tintEmissiveByVertexColor(clone);
   return {
     material: clone,
-    apply: (stage) => {
-      const base =
-        stage === 'night' || stage === 'golden_hour' || stage === 'dawn' ? lamp[stage] : lamp.noon;
-      clone.emissiveIntensity = stage === 'night' ? base * LAMP_NIGHT_EMISSIVE_SCALE : base;
+    apply: (stage, schedule) => {
+      const level = schedule ? schedule.emissionLevel : windowNightLevel(stage);
+      clone.emissiveIntensity = lamp.night * level;
     },
     refs: 0,
   };
@@ -380,6 +386,34 @@ const emitAreaLights = (
   }
 };
 
+const bindChunkWindowMaterials = (
+  part: THREE.Object3D,
+  meshes: readonly THREE.Mesh[] | undefined,
+  windows: Map<THREE.Material, StagedMaterial>,
+  stage: string,
+  schedule: ResolvedLightSchedule | undefined,
+): Set<THREE.Material> => {
+  const originals = new Set<THREE.Material>();
+  const bind = (material: THREE.Material): THREE.Material => {
+    if (!(material instanceof THREE.MeshStandardMaterial)) return material;
+    let window = windows.get(material);
+    if (!window) {
+      window = stageMaterial(material);
+      if (!window) return material;
+      window.apply(stage, schedule);
+      windows.set(material, window);
+    }
+    if (!originals.has(material)) window.refs += 1;
+    originals.add(material);
+    return window.material;
+  };
+  for (const obj of meshes ?? collectRootMeshes(part)) {
+    if (!(obj instanceof THREE.Mesh)) continue;
+    obj.material = Array.isArray(obj.material) ? obj.material.map(bind) : bind(obj.material);
+  }
+  return originals;
+};
+
 export function createWorldLighting(
   root: THREE.Object3D,
   state?: AshfoxWorldStateMeta,
@@ -407,6 +441,7 @@ export function createWorldLighting(
   const windows = new Map<THREE.Material, StagedMaterial>();
   const chunks = new Map<THREE.Object3D, Set<THREE.Material>>();
   let stage = state?.defaultStage ?? 'noon';
+  let resolvedSchedule: ResolvedLightSchedule | undefined;
   const lightTime = new WorldFrameClock();
   let initial = true;
   const clearSlots = () => {
@@ -461,9 +496,10 @@ export function createWorldLighting(
     setQuality(quality: LookQualityTier, scene: THREE.Scene) {
       rebuildPool(quality, scene);
     },
-    setStage(next: string) {
+    setStage(next: string, schedule?: ResolvedLightSchedule) {
       stage = next;
-      for (const window of windows.values()) window.apply(stage);
+      resolvedSchedule = schedule;
+      windows.forEach((w) => w.apply(stage, resolvedSchedule));
     },
     /** Start an independent still capture, with a fresh light-slot assignment. */
     reset() {
@@ -481,7 +517,7 @@ export function createWorldLighting(
       camera.getWorldDirection(ahead).add(location);
       root.worldToLocal(location);
       root.worldToLocal(ahead).sub(location);
-      const outdoor = outdoorLightLevel(stage, state?.urbanStageLighting);
+      const outdoor = activeOutdoorLevel(resolvedSchedule, stage, state?.urbanStageLighting);
       const nearby = rankNearbyLights(index, location, ahead, count, outdoor, selection);
       if (!nearby) return clearSlots();
       // Pre-classify pool slots once per frame so assignment passes avoid nested scans.
@@ -607,24 +643,7 @@ export function createWorldLighting(
     },
     bindWindows(part: THREE.Object3D, meshes?: readonly THREE.Mesh[]): () => void {
       if (chunks.has(part)) return () => controller.unbindWindows(part);
-      const originals = new Set<THREE.Material>();
-      const bind = (material: THREE.Material): THREE.Material => {
-        if (!(material instanceof THREE.MeshStandardMaterial)) return material;
-        let window = windows.get(material);
-        if (!window) {
-          window = stageMaterial(material);
-          if (!window) return material;
-          window.apply(stage);
-          windows.set(material, window);
-        }
-        if (!originals.has(material)) window.refs += 1;
-        originals.add(material);
-        return window.material;
-      };
-      for (const obj of meshes ?? collectRootMeshes(part)) {
-        if (!(obj instanceof THREE.Mesh)) continue;
-        obj.material = Array.isArray(obj.material) ? obj.material.map(bind) : bind(obj.material);
-      }
+      const originals = bindChunkWindowMaterials(part, meshes, windows, stage, resolvedSchedule);
       if (originals.size === 0) return NOOP_RELEASE;
       chunks.set(part, originals);
       return () => controller.unbindWindows(part);

@@ -31,7 +31,6 @@ import {
   clamp01,
   computeCsmSplits,
   computeGradeTint,
-  computeStageEmissiveGain,
   computeWorldFogDensity,
   computeWorldStageParams,
   evalCloudSolarSlab,
@@ -39,6 +38,7 @@ import {
   evalPhysicalSkyHorizonBasis,
   nightStormHorizonLuma,
   resolveWorldAtmoStage,
+  type ResolvedLightSchedule,
   type ResolvedWorldAtmoStage,
 } from './worldAtmoMath';
 import type {
@@ -859,10 +859,12 @@ const updateStageHemiAndSun = (
   tuning: AtmoTuningSpec,
 ): void => {
   normalizeByLuma(sunColor, p.sun.daylight);
+  const noonRayleighWeight =
+    resolved.stage === 'noon' ? p.sun.daylight * (1 - p.rainHaze * 0.85) * 0.72 : 0;
   hemi.color
     .copy(skyZenith)
     .lerp(skyBounceColor, tuning.hemiSkyBounceMix)
-    .lerp(RAYLEIGH_SKY_CHROMATICITY, p.sun.daylight * (1 - p.rainHaze * 0.85) * 0.72);
+    .lerp(RAYLEIGH_SKY_CHROMATICITY, noonRayleighWeight);
   applyAmbientChromaticity(
     hemi.color,
     resolved.ambientRgb,
@@ -1149,6 +1151,29 @@ const createSkyPrecomputedUniforms = () => ({
   uCloudSunHi: uVal(new THREE.Vector3()),
   uCloudSunVis: uVal(new THREE.Vector3()),
 });
+
+const syncLightingSchedule = (
+  root: THREE.Object3D | null,
+  stage: string | undefined,
+  schedule: ResolvedLightSchedule,
+): void => {
+  if (root && stage) getWorldLighting(root)?.setStage(stage, schedule);
+};
+
+const applyInitialWeather = (
+  initial: ResolvedWorldAtmoStage,
+  wetness: WetnessController,
+  uniforms: AshfoxWetnessUniforms,
+): void => {
+  if (!initial.weather) return;
+  wetness.setWetness({
+    rainIntensity: initial.weather.rain,
+    surfaceWetness: initial.weather.wetness,
+    puddleCoverage: initial.weather.puddleLevel,
+    rippleRate: initial.weather.rippleRate,
+  });
+  syncWetnessUniforms(uniforms, wetness);
+};
 
 export function createAshfoxWorldAtmosphere(
   scene: THREE.Scene,
@@ -1459,7 +1484,10 @@ export function createAshfoxWorldAtmosphere(
     if (worldRoot && attached) prepareMeshes(worldRoot);
   };
 
-  const applyStage = (plain?: AshfoxWorldTimeStage, weatherMult = 1): ResolvedWorldAtmoStage => {
+  const applyStage = (
+    plain?: AshfoxWorldTimeStage,
+    weatherMult = 1,
+  ): { readonly resolved: ResolvedWorldAtmoStage; readonly schedule: ResolvedLightSchedule } => {
     const meta = readMeta();
     const resolved = resolveWorldAtmoStage(
       plain
@@ -1496,8 +1524,7 @@ export function createAshfoxWorldAtmosphere(
     skyBounceColor.setRGB(...p.skyBounceNorm);
     setSrgbBytes(groundBounceColor, resolved.groundBounceRgb);
     setSrgbBytes(lightBake.uAshfoxBlockLightColor.value, resolved.blockLightRgb);
-    const emGain = computeStageEmissiveGain(resolved.stage, resolved.nightEmissiveGain);
-    lightBake.uAshfoxBlockLightGain.value = emGain * BLOCK_LIGHT_BOUNCE_GAIN;
+    lightBake.uAshfoxBlockLightGain.value = p.schedule.emissiveGain * BLOCK_LIGHT_BOUNCE_GAIN;
     sunColor.set(sun.sunHex);
     sunIntensity = sun.sunIntensity;
     lightBake.uAshfoxStageLightScale.value = sun.stageLightScale;
@@ -1585,7 +1612,7 @@ export function createAshfoxWorldAtmosphere(
     }
     if (worldRoot) syncWorldFloraSunDir(worldRoot, sunDir);
     syncSunVisibility();
-    return resolved;
+    return { resolved, schedule: p.schedule };
   };
 
   const applyEnabled = (): void => {
@@ -1644,9 +1671,8 @@ export function createAshfoxWorldAtmosphere(
     weatherMult: number,
     bake: boolean,
   ): void => {
-    const resolved = applyStage(plain, weatherMult);
-    const lightingStage = plain ? plain.stage : resolved.stage;
-    if (worldRoot && lightingStage) getWorldLighting(worldRoot)?.setStage(lightingStage);
+    const { resolved, schedule } = applyStage(plain, weatherMult);
+    syncLightingSchedule(worldRoot, plain ? plain.stage : resolved.stage, schedule);
     materials.syncEmissive();
     if (bake) scheduleBake(false);
   };
@@ -1660,16 +1686,9 @@ export function createAshfoxWorldAtmosphere(
       getWorldLighting(root)?.attachPointShadows(scene);
       fog = null;
       clearEnvBake(true);
-      const initial = applyStage();
-      if (initial.weather) {
-        wetness.setWetness({
-          rainIntensity: initial.weather.rain,
-          surfaceWetness: initial.weather.wetness,
-          puddleCoverage: initial.weather.puddleLevel,
-          rippleRate: initial.weather.rippleRate,
-        });
-        syncWetnessUniforms(wetnessUniforms, wetness);
-      }
+      const { resolved: initial, schedule } = applyStage();
+      if (readMeta()?.worldState) syncLightingSchedule(root, initial.stage, schedule);
+      applyInitialWeather(initial, wetness, wetnessUniforms);
       if (camera) ensureCsm(camera);
       prepareMeshes(root);
       attached = true;

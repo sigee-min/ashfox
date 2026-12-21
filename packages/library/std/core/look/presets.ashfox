@@ -64,7 +64,7 @@ module presets {
     sun_key_r = 1.08;
     sun_key_g = 0.8370196078431372;
     sun_key_b = 0.44894117647058823;
-    sun_elevation = 22deg;
+    sun_elevation = 12deg;
     sun_azimuth = 235deg;
     sky_bounce_r = 0.26;
     sky_bounce_g = 0.35;
