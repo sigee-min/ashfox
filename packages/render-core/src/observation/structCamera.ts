@@ -281,18 +281,16 @@ export const createInteriorCameraResolver = (
   };
 };
 
-export const resolveSingleAzimuth = (
+export const resolveSingleAngles = (
   payload: StructureObservationPayload,
   v: ViewOptions,
-): number => {
-  if (v.azimuth !== undefined) return v.azimuth;
-  const frontAz = detectFrontAzimuth(payload);
-  const map: Readonly<Record<string, number>> = {
-    front: frontAz,
-    back: frontAz + 180,
-    left: frontAz - 90,
-    right: frontAz + 90,
-    top: 0,
-  };
-  return map[v.camera] ?? 45;
+): readonly [azimuth: number, elevation: number] => {
+  const isTop = v.camera === 'top';
+  const el = v.elevation ?? (isTop ? 88 : v.camera === 'bottom' ? -88 : 22);
+  if (v.azimuth !== undefined) return [v.azimuth, el];
+  if (v.camera === 'front') return [detectFrontAzimuth(payload), el];
+  if (v.camera === 'back') return [detectFrontAzimuth(payload) + 180, el];
+  if (v.camera === 'left') return [detectFrontAzimuth(payload) - 90, el];
+  if (v.camera === 'right') return [detectFrontAzimuth(payload) + 90, el];
+  return [isTop ? 0 : 45, el];
 };
