@@ -88,7 +88,11 @@ export const exportValidatedGltf = async (
       metadata.look,
     ),
   };
-  const crowdBat = bakeModelCrowdBat(validatedDocument, withHooks);
+  const crowdBat = bakeModelCrowdBat(
+    validatedDocument,
+    withHooks,
+    options.requiredClips?.length ? { requiredClips: options.requiredClips } : undefined,
+  );
   const compiled = await compressGltfWithMeshopt(withHooks);
   return createGltfBundle(
     validatedDocument,

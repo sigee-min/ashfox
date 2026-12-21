@@ -34,6 +34,7 @@ export interface DeliveryCompileContext {
   readonly buildKey: string;
   readonly extractLineage?: boolean;
   readonly settings?: AshfoxSettingsOverride;
+  readonly requiredClips?: readonly string[];
   readonly resolveModelProject?: (product: NonWorldProductByKind['model']) => OpenedProject;
 }
 

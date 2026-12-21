@@ -100,6 +100,9 @@ const compileModelArtifacts = async (
     {
       resolveBlob: canonicalTextureResolver(opened.project.document),
       ...(target.format === 'glb' ? { compiledModel: product } : {}),
+      ...(target.format === 'glb' && context.requiredClips?.length
+        ? { requiredClips: context.requiredClips }
+        : {}),
     },
   );
   return collectBundleArtifacts(

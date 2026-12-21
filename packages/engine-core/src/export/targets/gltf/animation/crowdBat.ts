@@ -497,13 +497,14 @@ const selectCrowdClips = (
   }
   const missing = required.filter((name) => !byName.has(name));
   if (missing.length > 0) {
+    const modelName = document.name || 'model';
     throw new ProjectExportError('Crowd BAT export is missing required clip(s).', [
       {
         code: 'format.unsupported_data',
         severity: 'error',
-        message: `Crowd BAT export is missing required clip(s): ${missing.join(', ')}.`,
+        message: `Model "${modelName}" is missing required animated clip(s): ${missing.join(', ')}.`,
         path: 'animations',
-        fix: 'Add the required standard motion clips before baking the crowd BAT.',
+        fix: 'Add the required animated motion clips before baking the crowd BAT.',
       },
     ]);
   }

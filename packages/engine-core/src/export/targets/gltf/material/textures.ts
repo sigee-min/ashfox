@@ -32,6 +32,7 @@ export type GltfResolvedExportOptions = {
   readonly resolveBlob: BlobResolver;
   readonly includeLods?: boolean;
   readonly preservePartNodes?: boolean;
+  readonly requiredClips?: readonly string[];
 } & (
   | (GltfExportMetadata & { readonly compiledModel?: never })
   | ({
