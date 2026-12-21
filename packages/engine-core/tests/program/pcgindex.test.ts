@@ -4,12 +4,15 @@ import {
   PCG_CONFORMANCE_VECTORS,
   decodePcgPageBytes,
   encodePcgMacroIndex,
+  encodePcgRegionPage,
   readPcgMacroIndex,
   readPcgTile,
   validatePcgIndex,
+  type PcgHlodRecord,
 } from '../../../../packages/library/sdk/spec/pcgIndex.ts';
 import {
   encodePcgCanonicalJson,
+  pcgCanonicalHlodPath,
   pcgCellBounds,
   pcgCellToPage,
   pcgFloorDiv,
@@ -89,7 +92,50 @@ for (const vec of PCG_CONFORMANCE_VECTORS.invalid) {
   assert.throws(vec.run, vec.expected, `invalid vector '${vec.name}'`);
 }
 
-// 5. Placement size/validation is invariant across archetype content (digest only).
+// 5. Complete HLOD closure accepts L4->L3->L0 and cross-page negative L5->L0 with 1 lazy fetch.
+const { pPos } = PCG_CONFORMANCE_VECTORS.valid;
+const mkHlod = (
+  level: number,
+  tx: number,
+  tz: number,
+  spanM: number,
+  children: PcgHlodRecord['children'],
+): PcgHlodRecord => {
+  const boundsMin = [tx * spanM, 0, tz * spanM] as const;
+  const boundsMax = [(tx + 1) * spanM, 64, (tz + 1) * spanM] as const;
+  const art = {
+    ...pPos.hlod[0]!.artifacts[0]!,
+    path: pcgCanonicalHlodPath(level, tx, tz, 'mesh'),
+    boundsMin,
+    boundsMax,
+  };
+  return {
+    level,
+    tx,
+    tz,
+    spanM,
+    maxErrorM: level - 1,
+    boundsMin,
+    boundsMax,
+    children,
+    artifacts: [art],
+  };
+};
+const l4 = mkHlod(4, 0, 0, 1024, [{ level: 3, tx: 0, tz: 0 }]);
+const l5 = mkHlod(5, -1, 0, 4096, [{ level: 0, tx: -1, tz: 0 }]);
+const cEnc = encodePcgRegionPage({ ...pPos, hlod: [pPos.hlod[0]!, l4, l5] });
+const cLoc = { ...macroRt.pages[1]!, digest: cEnc.digest, byteLength: cEnc.byteLength };
+const cMacro = { ...macroRt, pages: [macroRt.pages[0]!, cLoc] };
+const cPages = new Map([
+  [cMacro.pages[0]!.path, pages.get(macro.pages[0]!.path)!],
+  [cLoc.path, cEnc.bytes],
+]);
+assert.equal(validatePcgIndex(cMacro, cPages).length, 2);
+const cFetched: string[] = [];
+assert.equal(readPcgTile(cMacro, (k) => (cFetched.push(k), cPages.get(k)), 0, 0)?.cx, 0);
+assert.deepEqual(cFetched, ['pages/p_0_0.page.json']);
+
+// 6. Placement size/validation is invariant across archetype content (digest only).
 const p = tile!.placements[0]!;
 assert.equal(readPcgPlacement(p, [-1, 0], 64, 'p').archetypeHash.length, 64);
 assert.equal(
