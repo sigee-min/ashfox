@@ -167,12 +167,23 @@ const canonicalSamplerKey = (sampler) =>
     wrapT: sampler?.wrapT ?? 10497,
   });
 
-const sha256Hex = async (bytes) => {
+// Whole-buffer SHA-256 uses Web Crypto only; callers require a secure context (HTTPS or localhost).
+// Streaming multi-part whole-file verification uses createByteVerifier (@noble/hashes/sha2.js).
+const sha256Hex = async (bytes, label) => {
   const subtle = globalThis.crypto?.subtle;
-  if (typeof subtle?.digest === 'function') {
-    return bytesToHex(new Uint8Array(await subtle.digest('SHA-256', bytes)));
+  if (typeof subtle?.digest !== 'function') {
+    throw new Error(
+      `World delivery requires Web Crypto (crypto.subtle.digest) in a secure context (HTTPS or localhost) to verify ${label}`,
+    );
   }
-  return bytesToHex(sha256(bytes));
+  try {
+    return bytesToHex(new Uint8Array(await subtle.digest('SHA-256', bytes)));
+  } catch (err) {
+    throw new Error(
+      `Web Crypto SHA-256 digest failed for ${label}: ${err?.message || String(err)}`,
+      { cause: err },
+    );
+  }
 };
 
 const extractGlbTextureRefs = (buffer) => {
@@ -302,7 +313,7 @@ const fetchVerifiedBytes = async (url, size, expectedSha256, label, fetchFn, sig
   if (bytes.byteLength !== size) {
     throw new Error(`Size mismatch for ${label}: ${bytes.byteLength} !== ${size}`);
   }
-  const digest = await sha256Hex(bytes);
+  const digest = await sha256Hex(bytes, label);
   if (digest !== expectedSha256) {
     throw new Error(`Digest mismatch for ${label}: ${digest} !== ${expectedSha256}`);
   }
@@ -498,6 +509,7 @@ const releaseSharedDelivery = (deliveryUrl, shared) => {
 /**
  * Opens a shared, ref-counted world delivery reader bound to one delivery.json inventory.
  * Concurrent consumers share verified Blob URL leases that revoke when the last lease releases.
+ * Requires a secure context (HTTPS or localhost) for whole-buffer Web Crypto SHA-256 verification.
  */
 const openWorldDelivery = async (
   manifestOrDeliveryUrl,
@@ -694,6 +706,7 @@ const openWorldDelivery = async (
 /**
  * Streams a deterministic ZIP archive from delivery.json using fflate.
  * Each split file streams one verified <=16 MiB part at a time with bounded working memory.
+ * Requires a secure context (HTTPS or localhost) for whole-buffer Web Crypto SHA-256 verification.
  */
 const assembleWorldZip = async (deliveryUrl, { fetchFn = fetch, signal, onProgress } = {}) => {
   const inventory = await loadDeliveryInventory(deliveryUrl, { fetchFn, signal });
@@ -709,52 +722,57 @@ const assembleWorldZip = async (deliveryUrl, { fetchFn = fetch, signal, onProgre
     if (data?.byteLength) zipChunks.push(data);
   });
 
-  for (const entry of inventory.files) {
-    if (signal?.aborted) throw abortError();
-    const archivePath = `${inventory.baseDir}/${entry.path}`;
-    const zipEntry = new ZipPassThrough(archivePath);
-    zipEntry.mtime = new Date(1980, 0, 1, 0, 0, 0);
-    zip.add(zipEntry);
-    if (entry.parts) {
-      const fileVerifier = createByteVerifier(entry.size, entry.sha256, entry.path);
-      for (let i = 0; i < entry.parts.length; i += 1) {
-        const part = entry.parts[i];
-        const bytes = await fetchVerifiedBytes(
-          part.url,
-          part.size,
-          part.sha256,
-          `${entry.path}[${i}]`,
-          fetchFn,
-          signal,
-        );
-        const isLast = i === entry.parts.length - 1;
-        fileVerifier.update(bytes);
-        if (isLast) fileVerifier.finish();
-        zipEntry.push(bytes, isLast);
-        if (zipError) throw zipError;
-        doneBytes += bytes.byteLength;
-        if (onProgress && totalBytes > 0) onProgress(doneBytes / totalBytes);
+  try {
+    for (const entry of inventory.files) {
+      if (signal?.aborted) throw abortError();
+      const archivePath = `${inventory.baseDir}/${entry.path}`;
+      const zipEntry = new ZipPassThrough(archivePath);
+      zipEntry.mtime = new Date(1980, 0, 1, 0, 0, 0);
+      zip.add(zipEntry);
+      if (entry.parts) {
+        const fileVerifier = createByteVerifier(entry.size, entry.sha256, entry.path);
+        for (let i = 0; i < entry.parts.length; i += 1) {
+          const part = entry.parts[i];
+          const bytes = await fetchVerifiedBytes(
+            part.url,
+            part.size,
+            part.sha256,
+            `${entry.path}[${i}]`,
+            fetchFn,
+            signal,
+          );
+          const isLast = i === entry.parts.length - 1;
+          fileVerifier.update(bytes);
+          if (isLast) fileVerifier.finish();
+          zipEntry.push(bytes, isLast);
+          if (zipError) throw zipError;
+          doneBytes += bytes.byteLength;
+          if (onProgress && totalBytes > 0) onProgress(doneBytes / totalBytes);
+        }
+        continue;
       }
-      continue;
+      const bytes = await fetchVerifiedBytes(
+        entry.url,
+        entry.size,
+        entry.sha256,
+        entry.path,
+        fetchFn,
+        signal,
+      );
+      zipEntry.push(bytes, true);
+      if (zipError) throw zipError;
+      doneBytes += bytes.byteLength;
+      if (onProgress && totalBytes > 0) onProgress(doneBytes / totalBytes);
     }
-    const bytes = await fetchVerifiedBytes(
-      entry.url,
-      entry.size,
-      entry.sha256,
-      entry.path,
-      fetchFn,
-      signal,
-    );
-    zipEntry.push(bytes, true);
-    if (zipError) throw zipError;
-    doneBytes += bytes.byteLength;
-    if (onProgress && totalBytes > 0) onProgress(doneBytes / totalBytes);
-  }
 
-  zip.end();
-  if (zipError) throw zipError;
-  if (signal?.aborted) throw abortError();
-  return { inventory, blob: new Blob(zipChunks, { type: 'application/zip' }), chunks: zipChunks };
+    zip.end();
+    if (zipError) throw zipError;
+    if (signal?.aborted) throw abortError();
+    return { inventory, blob: new Blob(zipChunks, { type: 'application/zip' }), chunks: zipChunks };
+  } catch (err) {
+    zipChunks.length = 0;
+    throw err;
+  }
 };
 
 const downloadWorldZip = async (deliveryUrl, { filename, signal, onProgress } = {}) => {
