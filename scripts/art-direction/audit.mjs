@@ -71,6 +71,8 @@ const OWNER_RULES = [
       /^packages\/library\/sdk\/spec\/surface\.ts$/,
       /^packages\/engine-core\/src\/textures\/(surface|textureRecipe)\//,
       /^packages\/engine-core\/src\/textures\/(colorSpace|oklch|paletteRamp|normalMap|curvature|vertexColor|color)\.ts$/,
+      /^packages\/engine-core\/src\/compiler\/program\/asset\/texturePbr\.ts$/,
+      /^packages\/engine-core\/src\/compiler\/sprite\/rasterMaterial\.ts$/,
       /^packages\/engine-core\/src\/compiler\/structure\/mesh\/atlas(Tiles|Sheet)\.ts$/,
       /^packages\/engine-core\/src\/export\/targets\/gltf\/world\/worldAtlas(Custom|Spec)\.ts$/,
       /^packages\/engine-core\/src\/export\/targets\/gltf\/material\/(material|textureCompile)\.ts$/,
@@ -85,12 +87,13 @@ const OWNER_RULES = [
       /^packages\/library\/sdk\/spec\/(gameManifest|gameNested|worldManifest|worldWire|atlasMips)\.ts$/,
       /^packages\/engine-core\/src\/sdk\/gameManifest\.ts$/,
       /^packages\/engine-core\/src\/export\/targets\/gltf\/material\/(atlasPack|megaAtlas|textures)\.ts$/,
+      /^packages\/engine-core\/src\/export\/targets\/gltf\/structure\/structureAtlas\.ts$/,
       /^packages\/engine-core\/src\/export\/targets\/gltf\/world\/pcg\//,
       /^packages\/asset-build\/src\/packs\/(game|runtimeProjector)/,
       /^packages\/asset-build\/src\/bundle\/delivery\/worldArtifacts\.ts$/,
       /^packages\/library\/sdk\/three\/adapters\/v185\/(previewAtlas|materialHookAdapter)\.ts$/,
       /^packages\/library\/sdk\/three\/core\/(assets|worldWaterPom|runtime|types|glbPrepare)\.ts$/,
-      /^packages\/render-core\/src\/glbLoad\.ts$/,
+      /^packages\/render-core\/src\/(glbLoad|diorama)\.ts$/,
       /^packages\/library\/sdk\/bevy\/foundation\//,
       /^packages\/library\/sdk\/bevy\/src\/materials\.rs$/,
       /^scripts\/landing\/build\/(previewAtlas|atlasTool)\.js$/,
@@ -102,14 +105,16 @@ const OWNER_RULES = [
     [
       /^packages\/library\/std\/core\/look\/presets\.ashfox$/,
       /^packages\/library\/sdk\/spec\/(look|lookWire|lookAtmosphere|atmo|timeStages|post|wetness|water|waterWire|ambient|ambience)\.ts$/,
+      /^packages\/library\/sdk\/spec\/voxelGi\//,
       /^packages\/library\/sdk\/shader-core\//,
       /^packages\/library\/sdk\/(three|godot|unity)\/.+\.(glsl|gdshader|shader|hlsl|cginc)$/,
       /^packages\/library\/sdk\/three\/core\/(worldAtmo|worldAtmoMath|worldAtmoMaterials|worldLights|post|postGbuffer|worldWaterMount|cloudVolume|world|lampHaze|depthSurface|sunVisibility|voxelGi)/,
       /^packages\/library\/sdk\/three\/core\/post\//,
       /^packages\/render-core\/src\/(lookPost|viewportEnvironment|worldRender)\.ts$/,
       /^packages\/library\/sdk\/bevy\/look\//,
+      /^packages\/engine-core\/src\/compiler\/structure\/interior\/mesh\.ts$/,
       /^packages\/engine-core\/src\/compiler\/world\/(atmoLook|worldState)\.ts$/,
-      /^packages\/engine-core\/src\/export\/targets\/gltf\/world\/(worldScatter|worldLightBake|worldTerrainAo)\.ts$/,
+      /^packages\/engine-core\/src\/export\/targets\/gltf\/world\/(worldScatter|worldLightBake|worldTerrainAo|worldCanopy|worldSubVoxel|worldWindowLod)\.ts$/,
     ],
   ],
 ];
@@ -132,6 +137,39 @@ const STANDARD_CONSTANTS = [
   { value: 0.1193662, label: 'Mie phase 3/(8*pi)' },
   { value: Math.PI, label: 'Math constant pi' },
   { value: 255, label: '8-bit unsigned channel scale' },
+];
+
+// Data-driven open-PR collision records to keep removal ownership acyclic.
+const BLOCKING_PR_RULES = [
+  {
+    pattern: /^packages\/engine-core\/src\/compiler\/structure\/interior\/mesh\.ts$/,
+    pr: '#3501',
+    issue: '#3492',
+  },
+];
+
+// Semantic (non-path) rules separating non-look homonyms from artistic look adjustments.
+const NON_LOOK_HOMONYM_RULES = [
+  {
+    category: 'albedo',
+    re: /\bseam\s*=\s*[^;]*%/,
+    label: 'non-look geometry: integer tile/plank grid offset (modulo seam index)',
+  },
+  {
+    category: 'albedo',
+    re: /\bsmoothstep\s*\([^)]*radius/,
+    label: 'non-look geometry: spatial terrain heightfield smoothstep ramp',
+  },
+  {
+    category: 'tone_response',
+    re: /\bdrainage\w*|\bflowFlux\b/,
+    label: 'non-look hydrology: terrain slope (grade) driving drainage flow',
+  },
+  {
+    category: 'smoothness',
+    re: /\bMath\.sin\s*\([^)]*\)\s*\*\s*Math\.cos\s*\([^)]*\)\s*\*\s*roughness\b/,
+    label: 'non-look geometry: procedural vault height perturbation amplitude',
+  },
 ];
 
 const CATEGORY_META = {
@@ -254,6 +292,11 @@ const classifyOwner = (rel) => {
   }
   return 'unresolved';
 };
+
+const matchBlockingPr = (rel) => BLOCKING_PR_RULES.find((r) => r.pattern.test(rel)) ?? null;
+
+const matchNonLookHomonym = (category, codeLine) =>
+  NON_LOOK_HOMONYM_RULES.find((r) => r.category === category && r.re.test(codeLine))?.label ?? null;
 
 const matchStandardConstant = (num) => {
   if (!Number.isFinite(num)) return null;
@@ -459,7 +502,10 @@ const extractSymbol = (line) => {
 const isTrivialConstant = (val) =>
   val === 0 || val === 1 || val === -1 || val === 2 || val === 3 || val === 4 || val === 0.5;
 
-const classifyProvenance = ({ rawLine, expr, folded, standardLabel }) => {
+const classifyProvenance = ({ rawLine, expr, folded, standardLabel, homonymLabel }) => {
+  if (homonymLabel) {
+    return { provenance: 'non_look_homonym', disposition: 'keep_standard' };
+  }
   if (standardLabel || STANDARD_HELPER_RE.test(rawLine)) {
     return { provenance: 'math_standard', disposition: 'keep_standard' };
   }
@@ -587,15 +633,19 @@ const scanSourceLines = (rel, domain, text) => {
       continue;
     }
 
-    const standardLabel = folded.value !== null ? matchStandardConstant(folded.value) : null;
+    const homonymLabel = matchNonLookHomonym(category, codeLine);
+    const standardLabel =
+      !homonymLabel && folded.value !== null ? matchStandardConstant(folded.value) : null;
     const { provenance, disposition } = classifyProvenance({
       rawLine: codeLine,
       expr: usedExpr,
       folded,
       standardLabel,
+      homonymLabel,
     });
     const baseSym = extractSymbol(codeLine);
     const symbol = designName ? `${designName}.${baseSym}` : baseSym;
+    const blockingPr = matchBlockingPr(rel);
 
     findings.push({
       path: rel,
@@ -610,10 +660,12 @@ const scanSourceLines = (rel, domain, text) => {
       colorSpace: meta.colorSpace,
       provenance,
       aliasChain: folded.refs,
-      standardNote: standardLabel ?? undefined,
+      standardNote: homonymLabel ?? standardLabel ?? undefined,
+      blockedByPr: blockingPr?.pr,
+      blockedByIssue: blockingPr?.issue,
       consumers: [],
       disposition,
-      owner: provenance === 'math_standard' ? 'none' : owner,
+      owner: provenance === 'math_standard' || provenance === 'non_look_homonym' ? 'none' : owner,
     });
   }
   return findings;
@@ -773,7 +825,8 @@ export const auditArtDirection = (root = DEFAULT_ROOT) => {
     (f) => f.disposition === 'remove_or_justify' || f.disposition === 'fix_drift',
   ).length;
   const generatedMismatchCount = findings.filter((f) => f.disposition === 'fix_drift').length;
-  const standardCount = findings.filter((f) => f.disposition === 'keep_standard').length;
+  const standardCount = findings.filter((f) => f.provenance === 'math_standard').length;
+  const nonLookCount = findings.filter((f) => f.provenance === 'non_look_homonym').length;
 
   return {
     version: 1,
@@ -786,6 +839,7 @@ export const auditArtDirection = (root = DEFAULT_ROOT) => {
       unexplainedCount,
       generatedMismatchCount,
       standardCount,
+      nonLookCount,
       byOwner,
       byProvenance: Object.fromEntries(
         Object.entries(byProvenance).sort(([a], [b]) => a.localeCompare(b)),
@@ -808,6 +862,7 @@ export const formatMarkdownReport = (report) => {
     `- Unexplained artistic/default/stage adjustments: ${report.summary.unexplainedCount}`,
     `- Generated shader mismatches: ${report.summary.generatedMismatchCount}`,
     `- Standard math/transfer constants (control): ${report.summary.standardCount}`,
+    `- Non-look homonyms (data rule, keep_standard): ${report.summary.nonLookCount}`,
     `- Unresolved owner paths: ${report.unresolvedPaths.length}`,
     '',
     '## Coverage by domain',

@@ -45,6 +45,18 @@ const CASES = [
       f.provenance === 'math_standard' && f.disposition === 'keep_standard' && f.owner === 'none',
     0,
   ],
+  [
+    'non-look homonym control',
+    {
+      'packages/engine-core/src/compiler/world/pcg/a.ts':
+        'const ramp = smoothstep(-f.radius * 0.55, f.radius * 0.55, u);\n',
+    },
+    (f) =>
+      f.provenance === 'non_look_homonym' &&
+      f.disposition === 'keep_standard' &&
+      f.owner === 'none',
+    0,
+  ],
 ];
 
 for (const [name, files, match, expectedExit] of CASES) {
@@ -72,9 +84,14 @@ test('repo audit is deterministic and cites D/F adjustments', () => {
   const first = auditArtDirection();
   assert.equal(JSON.stringify(first), JSON.stringify(auditArtDirection()));
   assert.equal(first.summary.generatedMismatchCount, 0);
+  assert.equal(first.unresolvedPaths.length, 0);
+  assert.equal(first.summary.nonLookCount, 4);
   assert.ok(first.scannedFileCount >= 1000);
   const has = (p, v, o) =>
     first.findings.some((f) => f.path.includes(p) && f.foldedValue === v && f.owner === o);
   assert.ok(has('wood.ts', 0.3, 'D') && has('bevy/look/src/lib.rs', 0.3024, 'F'));
+  assert.ok(
+    first.findings.some((f) => f.path.endsWith('interior/mesh.ts') && f.blockedByPr === '#3501'),
+  );
   assert.match(formatMarkdownReport(first), /# Art-Direction Audit Summary/);
 });
