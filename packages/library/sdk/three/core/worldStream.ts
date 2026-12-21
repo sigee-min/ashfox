@@ -71,52 +71,87 @@ const addGeomBytes = (
   if (!geom || seen.has(geom)) return 0;
   seen.add(geom);
   let bytes = 0;
-  for (const attr of Object.values(geom.attributes)) {
-    bytes += (attr.array as ArrayBufferView | undefined)?.byteLength ?? 0;
+  const attrs = geom.attributes;
+  for (const key in attrs) {
+    if (!Object.hasOwn(attrs, key)) continue;
+    bytes += (attrs[key]?.array as ArrayBufferView | undefined)?.byteLength ?? 0;
   }
   return bytes + ((geom.index?.array as ArrayBufferView | undefined)?.byteLength ?? 0);
+};
+
+const forEachMatTexture = (mat: THREE.Material, visit: (raw: unknown) => void): void => {
+  const rec = Object(mat) as Record<string, unknown>;
+  for (const key in rec) {
+    if (Object.hasOwn(rec, key)) visit(rec[key]);
+  }
+  visit(mat.userData?.__ashfoxNormalTex);
 };
 
 const addMatTexBytes = (
   mat: THREE.Material | undefined,
   seen: Set<THREE.Texture>,
   sharedWorldTexs: ReadonlySet<THREE.Texture>,
-  includeNormal = false,
 ): number => {
   if (!mat) return 0;
   let bytes = 0;
-  const visit = (raw: unknown): void => {
+  forEachMatTexture(mat, (raw) => {
     const tex = raw as THREE.Texture | null;
     if (!tex?.isTexture || seen.has(tex) || isSharedTexture(tex) || sharedWorldTexs.has(tex))
       return;
     seen.add(tex);
     bytes += estimateTextureBytes(tex);
-  };
-  for (const val of Object.values(mat)) visit(val);
-  if (includeNormal) visit(mat.userData?.__ashfoxNormalTex);
+  });
   return bytes;
 };
 
-const collectWorldProtectedTextures = (worldRoot: THREE.Object3D): Set<THREE.Texture> => {
+interface WorldProtectionCache {
+  arrSize: number;
+  matSize: number;
+  readonly mats: Set<THREE.Material>;
+  readonly texs: Set<THREE.Texture>;
+  readonly scannedMats: WeakSet<THREE.Material>;
+}
+
+const WORLD_PROTECTION_CACHE = new WeakMap<THREE.Object3D, WorldProtectionCache>();
+
+const getWorldProtectionCache = (worldRoot: THREE.Object3D): WorldProtectionCache => {
   const ud = worldRoot.userData as {
     __ashfoxArrCache?: Map<string, THREE.Texture>;
     __ashfoxSharedWorldMats?: Map<string, THREE.Material>;
   };
-  const out = new Set<THREE.Texture>();
-  if (ud.__ashfoxArrCache) {
-    for (const tex of ud.__ashfoxArrCache.values()) out.add(tex);
+  const arr = ud.__ashfoxArrCache;
+  const shared = ud.__ashfoxSharedWorldMats;
+  const arrSize = arr?.size ?? 0;
+  const matSize = shared?.size ?? 0;
+  let cache = WORLD_PROTECTION_CACHE.get(worldRoot);
+  if (cache && cache.arrSize === arrSize && cache.matSize === matSize) return cache;
+  if (!cache || arrSize < cache.arrSize || matSize < cache.matSize) {
+    cache = {
+      arrSize: 0,
+      matSize: 0,
+      mats: new Set(),
+      texs: new Set(),
+      scannedMats: new WeakSet(),
+    };
+    WORLD_PROTECTION_CACHE.set(worldRoot, cache);
   }
-  if (ud.__ashfoxSharedWorldMats) {
-    for (const mat of ud.__ashfoxSharedWorldMats.values()) {
-      for (const val of Object.values(mat)) {
-        const tex = val as THREE.Texture | null;
-        if (tex?.isTexture) out.add(tex);
-      }
-      const nrm = mat.userData?.__ashfoxNormalTex as THREE.Texture | undefined;
-      if (nrm?.isTexture) out.add(nrm);
+  if (arr && arrSize !== cache.arrSize) {
+    for (const tex of arr.values()) cache.texs.add(tex);
+  }
+  if (shared && matSize !== cache.matSize) {
+    for (const mat of shared.values()) {
+      if (cache.scannedMats.has(mat)) continue;
+      cache.scannedMats.add(mat);
+      cache.mats.add(mat);
+      forEachMatTexture(mat, (raw) => {
+        const tex = raw as THREE.Texture | null;
+        if (tex?.isTexture) cache!.texs.add(tex);
+      });
     }
   }
-  return out;
+  cache.arrSize = arrSize;
+  cache.matSize = matSize;
+  return cache;
 };
 
 /** Estimates geometry + unshared texture + optional sidecar bytes owned by `root`. */
@@ -127,22 +162,22 @@ export const estimateObjectBytes = (
 ): number => {
   const geoms = new Set<THREE.BufferGeometry>();
   const texs = new Set<THREE.Texture>();
-  const protectedTexs = collectWorldProtectedTextures(worldRoot);
+  const protectedTexs = getWorldProtectionCache(worldRoot).texs;
   let bytes = extraBytes;
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
     bytes += addGeomBytes(mesh.geometry, geoms);
-    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    for (const mat of mats) bytes += addMatTexBytes(mat, texs, protectedTexs, true);
+    const matOrArr = mesh.material;
+    if (Array.isArray(matOrArr)) {
+      for (let i = 0; i < matOrArr.length; i += 1) {
+        bytes += addMatTexBytes(matOrArr[i], texs, protectedTexs);
+      }
+    } else {
+      bytes += addMatTexBytes(matOrArr, texs, protectedTexs);
+    }
   });
   return bytes;
-};
-
-const collectWorldSharedMats = (worldRoot: THREE.Object3D): Set<THREE.Material> => {
-  const shared = (worldRoot.userData as { __ashfoxSharedWorldMats?: Map<string, THREE.Material> })
-    .__ashfoxSharedWorldMats;
-  return shared ? new Set(shared.values()) : new Set();
 };
 
 const closeTexIfOwned = (
@@ -166,26 +201,36 @@ const closeTexIfOwned = (
   }
 };
 
+const releaseSingleMaterial = (
+  mat: THREE.Material,
+  protectedTexs: ReadonlySet<THREE.Texture>,
+  sharedMats: ReadonlySet<THREE.Material>,
+  closed: Set<object>,
+): boolean => {
+  forEachMatTexture(mat, (raw) => closeTexIfOwned(raw, protectedTexs, closed));
+  return sharedMats.has(mat);
+};
+
 const releaseMeshMaterials = (
   mesh: THREE.Mesh,
   protectedTexs: ReadonlySet<THREE.Texture>,
   sharedMats: ReadonlySet<THREE.Material>,
   closed: Set<object>,
 ): void => {
-  const isArr = Array.isArray(mesh.material);
-  const mats: readonly THREE.Material[] = isArr
-    ? (mesh.material as THREE.Material[])
-    : [mesh.material as THREE.Material];
+  const matOrArr = mesh.material;
+  if (!Array.isArray(matOrArr)) {
+    if (matOrArr && releaseSingleMaterial(matOrArr, protectedTexs, sharedMats, closed)) {
+      mesh.material = [];
+    }
+    return;
+  }
   let hasShared = false;
-  for (const mat of mats) {
-    if (!mat) continue;
-    if (sharedMats.has(mat)) hasShared = true;
-    for (const val of Object.values(mat)) closeTexIfOwned(val, protectedTexs, closed);
-    closeTexIfOwned(mat.userData?.__ashfoxNormalTex, protectedTexs, closed);
+  for (let i = 0; i < matOrArr.length; i += 1) {
+    const mat = matOrArr[i];
+    if (mat && releaseSingleMaterial(mat, protectedTexs, sharedMats, closed)) hasShared = true;
   }
   if (!hasShared) return;
-  const kept = mats.filter((m) => m && !sharedMats.has(m));
-  mesh.material = isArr || kept.length !== 1 ? kept : kept[0]!;
+  mesh.material = matOrArr.filter((m) => m && !sharedMats.has(m));
 };
 
 /**
@@ -193,12 +238,11 @@ const releaseMeshMaterials = (
  * owned by `worldRoot.__ashfoxSharedWorldMats` so `templates.release` cannot dispose live peers.
  */
 export const releaseEvictedTemplate = (scene: THREE.Object3D, worldRoot: THREE.Object3D): void => {
-  const protectedTexs = collectWorldProtectedTextures(worldRoot);
-  const sharedMats = collectWorldSharedMats(worldRoot);
+  const cache = getWorldProtectionCache(worldRoot);
   const closed = new Set<object>();
   scene.traverse((obj) => {
     if ((obj as THREE.Mesh).isMesh) {
-      releaseMeshMaterials(obj as THREE.Mesh, protectedTexs, sharedMats, closed);
+      releaseMeshMaterials(obj as THREE.Mesh, cache.texs, cache.mats, closed);
     }
   });
 };
@@ -315,20 +359,30 @@ const evictDetachedChunksLru = (
   unload: (cx: number, cz: number) => boolean,
 ): boolean => {
   let unloadedAny = false;
-  const outside: LoadedChunkEntry[] = [];
+  let farVictims: LoadedChunkEntry[] | undefined;
+  let outside: LoadedChunkEntry[] | undefined;
   let outsideBytes = 0;
-  for (const entry of [...loaded.values()]) {
+  for (const entry of loaded.values()) {
     const distSq = chunkDistSq(entry.handle.meta, pos);
     if (distSq > dropSq) {
-      if (unload(entry.handle.cx, entry.handle.cz)) unloadedAny = true;
+      (farVictims ??= []).push(entry);
     } else if (distSq <= rSq || chunkInFrustum(entry.handle.meta, frustum)) {
       entry.lastUsed = nextUse();
     } else {
-      outside.push(entry);
+      (outside ??= []).push(entry);
       outsideBytes += entry.bytes;
     }
   }
-  if (outside.length > DETACHED_CHUNK_MAX_COUNT || outsideBytes > DETACHED_CHUNK_MAX_BYTES) {
+  if (farVictims) {
+    for (let i = 0; i < farVictims.length; i += 1) {
+      const victim = farVictims[i]!;
+      if (unload(victim.handle.cx, victim.handle.cz)) unloadedAny = true;
+    }
+  }
+  if (
+    outside &&
+    (outside.length > DETACHED_CHUNK_MAX_COUNT || outsideBytes > DETACHED_CHUNK_MAX_BYTES)
+  ) {
     outside.sort((a, b) => a.lastUsed - b.lastUsed);
     let idx = 0;
     while (

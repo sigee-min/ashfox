@@ -224,14 +224,19 @@ const initialPlacementBounds = (
   return new THREE.Box3(new THREE.Vector3(px, py, pz), new THREE.Vector3(px, py, pz));
 };
 
-const mountSingleInteriorHolder = (
-  p: AshfoxWorldSettlementPlacement,
-  tpl: AshfoxTemplate,
-  group: THREE.Group,
-  atmosphere: AshfoxWorldAtmosphere | undefined,
-): { holder: THREE.Group; propRefs: WorldInteriorPropRef[]; worldBounds: THREE.Box3 } | null => {
-  tpl.scene.updateMatrixWorld(true);
-  const invRoot = new THREE.Matrix4().copy(tpl.scene.matrixWorld).invert();
+interface PreparedInteriorTemplate {
+  readonly nodes: readonly THREE.Object3D[];
+  readonly relParents: readonly (THREE.Matrix4 | null)[];
+  readonly localBounds: THREE.Box3;
+}
+
+const PREPARED_INTERIOR_TEMPLATES = new WeakMap<THREE.Object3D, PreparedInteriorTemplate>();
+
+const prepareInteriorTemplate = (scene: THREE.Object3D): PreparedInteriorTemplate => {
+  const hit = PREPARED_INTERIOR_TEMPLATES.get(scene);
+  if (hit) return hit;
+  scene.updateMatrixWorld(true);
+  const invRoot = new THREE.Matrix4().copy(scene.matrixWorld).invert();
   const nodes: THREE.Object3D[] = [];
   const collectTop = (obj: THREE.Object3D): void => {
     if ((obj.userData as { ashfoxRole?: string } | undefined)?.ashfoxRole === 'interior_props') {
@@ -240,29 +245,69 @@ const mountSingleInteriorHolder = (
     }
     for (let i = 0; i < obj.children.length; i += 1) collectTop(obj.children[i]!);
   };
-  collectTop(tpl.scene);
-  if (nodes.length === 0) return null;
+  collectTop(scene);
+  const relParents: (THREE.Matrix4 | null)[] = [];
+  const localBounds = new THREE.Box3();
+  const nodeBox = new THREE.Box3();
+  for (let i = 0; i < nodes.length; i += 1) {
+    const node = nodes[i]!;
+    const parent = node.parent;
+    let rel: THREE.Matrix4 | null = null;
+    if (parent && parent !== scene) {
+      const mat = new THREE.Matrix4().multiplyMatrices(invRoot, parent.matrixWorld);
+      if (!isIdentityMatrix4(mat)) rel = mat;
+    }
+    relParents.push(rel);
+    nodeBox.setFromObject(node);
+    if (!nodeBox.isEmpty()) {
+      if (rel) nodeBox.applyMatrix4(rel);
+      localBounds.union(nodeBox);
+    }
+  }
+  const prep: PreparedInteriorTemplate = { nodes, relParents, localBounds };
+  PREPARED_INTERIOR_TEMPLATES.set(scene, prep);
+  return prep;
+};
+
+const markInteriorPropTree = (obj: THREE.Object3D, meshes: THREE.Mesh[]): void => {
+  obj.traverse((sub) => {
+    const mesh = sub as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.userData.ashfoxCastShadow = true;
+    meshes.push(mesh);
+  });
+};
+
+const mountSingleInteriorHolder = (
+  p: AshfoxWorldSettlementPlacement,
+  tpl: AshfoxTemplate,
+  group: THREE.Group,
+  atmosphere: AshfoxWorldAtmosphere | undefined,
+  outBounds: THREE.Box3,
+): { holder: THREE.Group; propRefs: WorldInteriorPropRef[] } | null => {
+  const prep = prepareInteriorTemplate(tpl.scene);
+  if (prep.nodes.length === 0) return null;
   const holder = new THREE.Group();
   holder.name = `structure_${p.alias ?? p.structure}`;
   holder.position.set(p.position[0], p.position[1], p.position[2]);
   holder.rotation.y = THREE.MathUtils.degToRad(p.facingDeg);
   if (p.alias) holder.userData.placement = p.alias;
-  for (const node of nodes) {
-    const cloned = cloneAshfoxScene(node);
-    const parent = node.parent;
-    if (parent && parent !== tpl.scene) {
-      const relParent = new THREE.Matrix4().multiplyMatrices(invRoot, parent.matrixWorld);
-      if (!isIdentityMatrix4(relParent)) {
-        const wrap = new THREE.Group();
-        wrap.applyMatrix4(relParent);
-        wrap.add(cloned);
-        holder.add(wrap);
-        continue;
-      }
+  for (let i = 0; i < prep.nodes.length; i += 1) {
+    const cloned = cloneAshfoxScene(prep.nodes[i]!);
+    const rel = prep.relParents[i];
+    if (rel) {
+      const wrap = new THREE.Group();
+      wrap.applyMatrix4(rel);
+      wrap.add(cloned);
+      holder.add(wrap);
+    } else {
+      holder.add(cloned);
     }
-    holder.add(cloned);
   }
   const propRefs: WorldInteriorPropRef[] = [];
+  const meshes: THREE.Mesh[] = [];
   holder.updateMatrixWorld(true);
   holder.traverse((obj) => {
     if ((obj.userData as { ashfoxRole?: string } | undefined)?.ashfoxRole !== 'interior_props')
@@ -277,18 +322,14 @@ const mountSingleInteriorHolder = (
       cullDistSq: dist * dist,
       authoredVisible: obj.visible,
     });
-    obj.traverse((sub) => {
-      const mesh = sub as THREE.Mesh;
-      if (!mesh.isMesh) return;
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.userData.ashfoxCastShadow = true;
-    });
+    markInteriorPropTree(obj, meshes);
   });
   group.add(holder);
-  if (atmosphere) atmosphere.prepareRoot(holder, collectRootMeshes(holder));
-  const worldBounds = new THREE.Box3().setFromObject(holder);
-  return { holder, propRefs, worldBounds };
+  if (atmosphere) atmosphere.prepareRoot(holder, meshes);
+  if (!prep.localBounds.isEmpty()) {
+    outBounds.copy(prep.localBounds).applyMatrix4(holder.matrixWorld);
+  }
+  return { holder, propRefs };
 };
 
 const disposeHolderSkeletons = (holder: THREE.Object3D): void => {
@@ -313,11 +354,14 @@ const evictInactiveInteriors = (
   placements: readonly InteriorPlacementEntry[],
   dropRadius: number,
   templatePool: ReadonlyMap<string, InteriorTemplateEntry>,
+  inactive: InteriorPlacementEntry[],
+  activeUrls: Map<string, number>,
   unmount: (p: InteriorPlacementEntry) => void,
 ): void => {
-  const inactive: InteriorPlacementEntry[] = [];
-  const activeUrls = new Map<string, number>();
-  for (const p of placements) {
+  inactive.length = 0;
+  activeUrls.clear();
+  for (let i = 0; i < placements.length; i += 1) {
+    const p = placements[i]!;
     if (!p.mounted || p.pinned) continue;
     if (p.dist > dropRadius) {
       unmount(p);
@@ -326,6 +370,7 @@ const evictInactiveInteriors = (
     inactive.push(p);
     activeUrls.set(p.url, (activeUrls.get(p.url) ?? 0) + 1);
   }
+  if (inactive.length <= INTERIOR_MAX_INACTIVE_COUNT && activeUrls.size === 0) return;
   let inactiveBytes = 0;
   for (const url of activeUrls.keys()) {
     inactiveBytes += templatePool.get(url)?.byteEstimate ?? 0;
@@ -366,12 +411,15 @@ const classifyInteriorPlacements = (
   frustum: THREE.Frustum | null,
   prefetchRadius: number,
   dropRadius: number,
+  ready: InteriorPlacementEntry[],
+  needed: InteriorPlacementEntry[],
   nextUse: () => number,
   cancelDemand: (p: InteriorPlacementEntry) => void,
-) => {
-  const ready: InteriorPlacementEntry[] = [];
-  const needed: InteriorPlacementEntry[] = [];
-  for (const p of placements) {
+): void => {
+  ready.length = 0;
+  needed.length = 0;
+  for (let i = 0; i < placements.length; i += 1) {
+    const p = placements[i]!;
     p.dist = p.bounds.distanceToPoint(camPos);
     p.inFrustum = frustum !== null && frustum.intersectsBox(p.bounds);
     const inNear = p.dist <= INTERIOR_NEAR_RING_M;
@@ -387,12 +435,20 @@ const classifyInteriorPlacements = (
       cancelDemand(p);
     }
   }
-  return { ready, needed };
 };
+
+interface InteriorScratch {
+  readonly ready: InteriorPlacementEntry[];
+  readonly needed: InteriorPlacementEntry[];
+  readonly inactive: InteriorPlacementEntry[];
+  readonly activeUrls: Map<string, number>;
+  readonly launched: Promise<void>[];
+}
 
 const evaluateInteriorStep = (ctx: {
   readonly placements: readonly InteriorPlacementEntry[];
   readonly templatePool: ReadonlyMap<string, InteriorTemplateEntry>;
+  readonly scratch: InteriorScratch;
   readonly camera: THREE.Camera | undefined;
   readonly camPos: THREE.Vector3;
   readonly frustum: THREE.Frustum;
@@ -414,18 +470,29 @@ const evaluateInteriorStep = (ctx: {
     ctx.frustum.setFromProjectionMatrix(ctx.projScreen);
     activeFrustum = ctx.frustum;
   }
-  const { ready, needed } = classifyInteriorPlacements(
+  const { ready, needed, inactive, activeUrls, launched } = ctx.scratch;
+  launched.length = 0;
+  classifyInteriorPlacements(
     ctx.placements,
     ctx.templatePool,
     ctx.camPos,
     activeFrustum,
     ctx.prefetchRadius,
     ctx.dropRadius,
+    ready,
+    needed,
     ctx.nextUse,
     ctx.cancelDemand,
   );
-  evictInactiveInteriors(ctx.placements, ctx.dropRadius, ctx.templatePool, ctx.unmount);
-  ready.sort(byInteriorCoverage);
+  evictInactiveInteriors(
+    ctx.placements,
+    ctx.dropRadius,
+    ctx.templatePool,
+    inactive,
+    activeUrls,
+    ctx.unmount,
+  );
+  if (ready.length > 1) ready.sort(byInteriorCoverage);
   const limit = ctx.flushAll ? ready.length : INTERIOR_MAX_COMMITS_PER_FRAME;
   for (let i = 0; i < Math.min(ready.length, limit); i += 1) {
     const p = ready[i]!;
@@ -435,11 +502,10 @@ const evaluateInteriorStep = (ctx: {
       p.pinned = syncPropVisibility(p, ctx.camPos) || p.dist <= INTERIOR_NEAR_RING_M || p.inFrustum;
     }
   }
-  needed.sort(byInteriorCoverage);
-  const launched: Promise<void>[] = [];
-  for (const p of needed) {
+  if (needed.length > 1) needed.sort(byInteriorCoverage);
+  for (let i = 0; i < needed.length; i += 1) {
     if (!ctx.flushAll && ctx.activeFetches() >= INTERIOR_MAX_CONCURRENT) break;
-    launched.push(ctx.startDemand(p));
+    launched.push(ctx.startDemand(needed[i]!));
   }
   return launched;
 };
@@ -632,12 +698,11 @@ const mountInteriorEntry = (
     p.demandEntry = undefined;
     entry.waiters = Math.max(0, entry.waiters - 1);
   }
-  const built = mountSingleInteriorHolder(p.placement, entry.template, group, atmosphere);
+  const built = mountSingleInteriorHolder(p.placement, entry.template, group, atmosphere, p.bounds);
   if (!built) return disposeInteriorTemplate(entry, templatePool, templates, root);
   if (!group.parent) root.add(group);
   p.holder = built.holder;
   p.propRefs = built.propRefs;
-  if (!built.worldBounds.isEmpty()) p.bounds = built.worldBounds;
   p.mounted = true;
   p.lastUsed = nextUse();
   entry.lastUsed = p.lastUsed;
@@ -699,7 +764,8 @@ const runInteriorStream = async (
   const cam = (target as { isCamera?: boolean }).isCamera ? (target as THREE.Camera) : undefined;
   const pos = resolveWorldPos(target, camPosScratch);
   const pending = runEval(cam, pos, true);
-  if (pending.length > 0) await Promise.all(pending);
+  if (pending.length === 0) return;
+  await Promise.all(pending);
   if (!isDisposed()) runEval(cam, pos, true);
 };
 
@@ -787,12 +853,20 @@ function createInteriorResidencyController(deps: {
         cancelDemand(p);
     });
   };
+  const scratch: InteriorScratch = {
+    ready: [],
+    needed: [],
+    inactive: [],
+    activeUrls: new Map(),
+    launched: [],
+  };
   const runEval = (cam: THREE.Camera | undefined, pos: THREE.Vector3, flushAll: boolean) =>
     placements.length === 0 || deps.isDisposed()
       ? []
       : evaluateInteriorStep({
           placements,
           templatePool,
+          scratch,
           camera: cam,
           camPos: pos,
           frustum,
