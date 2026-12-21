@@ -7,6 +7,7 @@
 use crate::{AshfoxSet, configure_ashfox_sets};
 use bevy::app::{App, Plugin, Update};
 use bevy::ecs::component::Component;
+use bevy::ecs::entity::Entity;
 use bevy::ecs::event::Event;
 use bevy::ecs::hierarchy::ChildOf;
 use bevy::ecs::query::{With, Without};
@@ -128,6 +129,15 @@ pub struct OriginShiftEvent {
     pub shift_index: u64,
 }
 
+/// Observer [`Event`] emitted when floating-origin validation or rebasing is rejected.
+#[derive(Event, Clone, Debug, PartialEq)]
+pub struct OriginRejectionEvent {
+    /// Entity whose coordinate or history failed validation, if attributable.
+    pub entity: Option<Entity>,
+    /// Typed validation or arithmetic failure reason.
+    pub error: OriginError,
+}
+
 fn validate_cell_size(cell_size_m: f64) -> Result<(), OriginError> {
     if !cell_size_m.is_finite() || cell_size_m <= 0.0 {
         return Err(OriginError::InvalidCellSize(cell_size_m));
@@ -152,8 +162,9 @@ fn normalize_axis(
 ) -> Result<(i32, f64), OriginError> {
     let half = cell_size_m * 0.5;
     // Symmetric centered floor maps [-half, +half) identically across zero and negative crossings.
-    let raw_delta = ((local + half) / cell_size_m).floor();
-    if !raw_delta.is_finite() || raw_delta < (i128::from(i32::MIN) - i128::from(cell)) as f64 {
+    // Dividing first avoids overflowing `local + half` for large finite cell sizes.
+    let raw_delta = (local / cell_size_m + 0.5).floor();
+    if !raw_delta.is_finite() || raw_delta < i64::MIN as f64 || raw_delta >= i64::MAX as f64 {
         return Err(OriginError::CellOverflow {
             axis,
             value: i128::from(cell),
@@ -171,6 +182,9 @@ fn normalize_axis(
         value: next_wide,
     })?;
     let mut rem = local - (delta as f64) * cell_size_m;
+    if !rem.is_finite() {
+        return Err(OriginError::NonFinite(DVec3::splat(rem)));
+    }
     // Guard against rounding right onto +half from extreme negative values.
     if rem >= half {
         let bumped = i128::from(next_cell) + 1;
@@ -178,7 +192,11 @@ fn normalize_axis(
             axis,
             value: bumped,
         })?;
-        return Ok((bumped_i32, rem - cell_size_m));
+        rem -= cell_size_m;
+        if !rem.is_finite() {
+            return Err(OriginError::NonFinite(DVec3::splat(rem)));
+        }
+        return Ok((bumped_i32, rem));
     }
     if rem < -half {
         let bumped = i128::from(next_cell) - 1;
@@ -187,6 +205,9 @@ fn normalize_axis(
             value: bumped,
         })?;
         rem += cell_size_m;
+        if !rem.is_finite() {
+            return Err(OriginError::NonFinite(DVec3::splat(rem)));
+        }
         return Ok((bumped_i32, rem));
     }
     Ok((next_cell, rem))
@@ -216,11 +237,15 @@ pub fn to_world_f64(cell: GridCell, local: DVec3, cell_size_m: f64) -> Result<DV
     if !local.is_finite() {
         return Err(OriginError::NonFinite(local));
     }
-    Ok(DVec3::new(
+    let world = DVec3::new(
         (cell.0.x as f64) * cell_size_m + local.x,
         (cell.0.y as f64) * cell_size_m + local.y,
         (cell.0.z as f64) * cell_size_m + local.z,
-    ))
+    );
+    if !world.is_finite() {
+        return Err(OriginError::NonFinite(world));
+    }
+    Ok(world)
 }
 
 /// Computes `(target - reference)` using checked `i128` cell deltas and `f64` local offsets
@@ -239,53 +264,174 @@ pub fn relative_f32(
     if !ref_local.is_finite() {
         return Err(OriginError::NonFinite(ref_local));
     }
-    let dx = (i128::from(target_cell.0.x) - i128::from(ref_cell.0.x)) as f64 * cell_size_m
-        + (target_local.x - ref_local.x);
-    let dy = (i128::from(target_cell.0.y) - i128::from(ref_cell.0.y)) as f64 * cell_size_m
-        + (target_local.y - ref_local.y);
-    let dz = (i128::from(target_cell.0.z) - i128::from(ref_cell.0.z)) as f64 * cell_size_m
-        + (target_local.z - ref_local.z);
-    Ok(DVec3::new(dx, dy, dz).as_vec3())
+    let cell_m = DVec3::new(
+        (i128::from(target_cell.0.x) - i128::from(ref_cell.0.x)) as f64 * cell_size_m,
+        (i128::from(target_cell.0.y) - i128::from(ref_cell.0.y)) as f64 * cell_size_m,
+        (i128::from(target_cell.0.z) - i128::from(ref_cell.0.z)) as f64 * cell_size_m,
+    );
+    let local_m = target_local - ref_local;
+    let delta = cell_m + local_m;
+    if !cell_m.is_finite() || !local_m.is_finite() || !delta.is_finite() {
+        return Err(OriginError::NonFinite(delta));
+    }
+    let narrowed = delta.as_vec3();
+    if !narrowed.is_finite() {
+        return Err(OriginError::NonFinite(delta));
+    }
+    Ok(narrowed)
 }
 
-type OriginRootQuery<'w, 's> = Query<
+type RootComponents = (
+    Entity,
+    &'static mut GridCell,
+    &'static mut CellLocalOffset,
+    &'static mut Transform,
+    Option<&'static mut InterpolationHistory>,
+);
+
+type ObserverQuery<'w, 's> = Query<
     'w,
     's,
+    RootComponents,
     (
-        &'static mut GridCell,
-        &'static mut CellLocalOffset,
-        &'static mut Transform,
-        Option<&'static mut InterpolationHistory>,
-        Option<&'static FloatingOriginObserver>,
+        With<FloatingOriginObserver>,
+        With<FloatingOriginRoot>,
+        Without<ChildOf>,
     ),
-    (With<FloatingOriginRoot>, Without<ChildOf>),
 >;
+
+type NonObserverRootQuery<'w, 's> = Query<
+    'w,
+    's,
+    RootComponents,
+    (
+        With<FloatingOriginRoot>,
+        Without<ChildOf>,
+        Without<FloatingOriginObserver>,
+    ),
+>;
+
+struct PlannedRoot {
+    cell: GridCell,
+    local: DVec3,
+    translation: Vec3,
+    history: Option<InterpolationHistory>,
+}
+
+fn finish_root_plan(
+    norm_cell: GridCell,
+    norm_local: DVec3,
+    history: Option<InterpolationHistory>,
+    next_origin_cell: GridCell,
+    delta_meters: DVec3,
+    shifted: bool,
+    cell_size: f64,
+) -> Result<PlannedRoot, OriginError> {
+    let translation = relative_f32(
+        norm_cell,
+        norm_local,
+        next_origin_cell,
+        DVec3::ZERO,
+        cell_size,
+    )?;
+    let next_history = if shifted {
+        history
+            .map(|h| {
+                let prev_translation = h.prev_translation - delta_meters;
+                let curr_translation = h.curr_translation - delta_meters;
+                if !prev_translation.is_finite() {
+                    return Err(OriginError::NonFinite(prev_translation));
+                }
+                if !curr_translation.is_finite() {
+                    return Err(OriginError::NonFinite(curr_translation));
+                }
+                Ok(InterpolationHistory {
+                    prev_translation,
+                    curr_translation,
+                })
+            })
+            .transpose()?
+    } else {
+        None
+    };
+    Ok(PlannedRoot {
+        cell: norm_cell,
+        local: norm_local,
+        translation,
+        history: next_history,
+    })
+}
+
+fn plan_root_update(
+    cell: GridCell,
+    local: DVec3,
+    history: Option<InterpolationHistory>,
+    next_origin_cell: GridCell,
+    delta_meters: DVec3,
+    shifted: bool,
+    cell_size: f64,
+) -> Result<PlannedRoot, OriginError> {
+    let (norm_cell, norm_local) = normalize_cell_local(cell, local, cell_size)?;
+    finish_root_plan(
+        norm_cell,
+        norm_local,
+        history,
+        next_origin_cell,
+        delta_meters,
+        shifted,
+        cell_size,
+    )
+}
+
+fn apply_root_update(
+    cell: &mut GridCell,
+    local: &mut CellLocalOffset,
+    transform: &mut Transform,
+    history: Option<&mut InterpolationHistory>,
+    plan: PlannedRoot,
+) {
+    *cell = plan.cell;
+    local.0 = plan.local;
+    transform.translation = plan.translation;
+    if let (Some(dst), Some(src)) = (history, plan.history) {
+        *dst = src;
+    }
+}
+
+fn reject(commands: &mut Commands, entity: Option<Entity>, error: OriginError) {
+    commands.trigger(OriginRejectionEvent { entity, error });
+}
 
 fn origin_shift_system(
     config: Res<AshfoxOriginConfig>,
     mut anchor: ResMut<OriginAnchor>,
-    mut roots: OriginRootQuery<'_, '_>,
+    mut observers: ObserverQuery<'_, '_>,
+    mut roots: NonObserverRootQuery<'_, '_>,
     mut commands: Commands,
 ) {
     let cell_size = config.cell_size_m;
-    let mut observer_count = 0usize;
-    let mut next_origin_cell = None;
-    for (mut cell, mut local, _, _, observer) in &mut roots {
-        if let Ok((norm_cell, norm_local)) = normalize_cell_local(*cell, local.0, cell_size) {
-            *cell = norm_cell;
-            local.0 = norm_local;
-        }
-        if observer.is_some() {
-            observer_count += 1;
-            next_origin_cell = Some(*cell);
-        }
-    }
-    if observer_count != 1 {
+    if let Err(error) = validate_cell_size(cell_size) {
+        reject(&mut commands, None, error);
         return;
     }
-    let Some(next_origin_cell) = next_origin_cell else {
+
+    let mut obs_iter = observers.iter();
+    let Some((obs_entity, obs_cell, obs_local, _, obs_history)) = obs_iter.next() else {
         return;
     };
+    if obs_iter.next().is_some() {
+        return;
+    }
+    let (obs_cell, obs_local, obs_history) = (*obs_cell, obs_local.0, obs_history.copied());
+    let (next_origin_cell, norm_obs_local) =
+        match normalize_cell_local(obs_cell, obs_local, cell_size) {
+            Ok(norm) => norm,
+            Err(error) => {
+                reject(&mut commands, Some(obs_entity), error);
+                return;
+            }
+        };
+
     let prev_origin = anchor.cell;
     let delta_cells = [
         i128::from(next_origin_cell.0.x) - i128::from(prev_origin.0.x),
@@ -297,20 +443,81 @@ fn origin_shift_system(
         delta_cells[1] as f64 * cell_size,
         delta_cells[2] as f64 * cell_size,
     );
+    let delta_local = delta_meters.as_vec3();
+    if !delta_meters.is_finite() || !delta_local.is_finite() {
+        reject(
+            &mut commands,
+            Some(obs_entity),
+            OriginError::NonFinite(delta_meters),
+        );
+        return;
+    }
     let shifted = delta_cells != [0, 0, 0];
+
+    let obs_plan = match finish_root_plan(
+        next_origin_cell,
+        norm_obs_local,
+        obs_history,
+        next_origin_cell,
+        delta_meters,
+        shifted,
+        cell_size,
+    ) {
+        Ok(plan) => plan,
+        Err(error) => {
+            reject(&mut commands, Some(obs_entity), error);
+            return;
+        }
+    };
+
+    for (entity, cell, local, _, history) in roots.iter() {
+        if let Err(error) = plan_root_update(
+            *cell,
+            local.0,
+            history.copied(),
+            next_origin_cell,
+            delta_meters,
+            shifted,
+            cell_size,
+        ) {
+            reject(&mut commands, Some(entity), error);
+            return;
+        }
+    }
+
     if shifted {
         anchor.cell = next_origin_cell;
         anchor.shift_count = anchor.shift_count.wrapping_add(1);
     }
 
-    for (cell, local, mut transform, history, _) in &mut roots {
-        if let Ok(rel) = relative_f32(*cell, local.0, anchor.cell, DVec3::ZERO, cell_size) {
-            transform.translation = rel;
-        }
-        if shifted && let Some(mut h) = history {
-            h.prev_translation -= delta_meters;
-            h.curr_translation -= delta_meters;
-        }
+    let (_, mut cell, mut local, mut transform, mut history) = observers
+        .get_mut(obs_entity)
+        .expect("validated observer cannot vanish during commit");
+    apply_root_update(
+        &mut cell,
+        &mut local,
+        &mut transform,
+        history.as_deref_mut(),
+        obs_plan,
+    );
+    for (_, mut cell, mut local, mut transform, mut history) in roots.iter_mut() {
+        let plan = plan_root_update(
+            *cell,
+            local.0,
+            history.as_deref().copied(),
+            next_origin_cell,
+            delta_meters,
+            shifted,
+            cell_size,
+        )
+        .expect("validated root update cannot fail during commit");
+        apply_root_update(
+            &mut cell,
+            &mut local,
+            &mut transform,
+            history.as_deref_mut(),
+            plan,
+        );
     }
 
     if shifted {
@@ -319,7 +526,7 @@ fn origin_shift_system(
             new_cell: next_origin_cell,
             delta_cells,
             delta_meters,
-            delta_local: delta_meters.as_vec3(),
+            delta_local,
             shift_index: anchor.shift_count,
         });
     }
