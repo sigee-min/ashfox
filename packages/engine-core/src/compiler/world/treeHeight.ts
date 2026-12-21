@@ -10,6 +10,19 @@ const BASE_VARIANT = new WeakMap<WorldTreeVariant, WorldTreeVariant>();
 const canonicalVariant = (variant: WorldTreeVariant): WorldTreeVariant =>
   BASE_VARIANT.get(variant) ?? variant;
 
+const targetName = (bounds: HeightBounds, design: string): string =>
+  bounds.speciesId ? `${bounds.speciesId}.${design}` : design;
+
+const resolveMaxRadiusAllowed = (bounds: HeightBounds, design: string): number => {
+  const maxSpreadM = bounds.maxSpreadM;
+  if (!Number.isFinite(maxSpreadM) || maxSpreadM < 1) {
+    throw new RangeError(
+      `Tree ${targetName(bounds, design)} max spread ${maxSpreadM}m must be finite and at least 1m`,
+    );
+  }
+  return Math.floor((maxSpreadM - 1) / 2);
+};
+
 /**
  * Resolves the integer voxel height above finished ground (top occupied cell + 1) from the
  * single authored `tree_species.height` range, canonical variant height and embed offset.
@@ -21,7 +34,7 @@ const resolveTargetFinishedHeightM = (
   yEmbed: -1 | 0,
 ): number => {
   const { minHeightM: lo, maxHeightM: hi } = bounds;
-  const target = bounds.speciesId ? `${bounds.speciesId}.${design}` : design;
+  const target = targetName(bounds, design);
   if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo <= 0 || hi < lo) {
     throw new RangeError(`Tree ${target} height range [${lo}, ${hi}]m must be finite and positive`);
   }
@@ -66,9 +79,12 @@ const horizontalSpan = (v: number, scaleXZ: number): readonly [number, number] =
   return sign > 0 ? [lo, outer] : [-outer, -lo];
 };
 
-const computeScaleXZ = (base: WorldTreeVariant, scaleY: number, maxSpreadM: number): number => {
-  if (scaleY <= 1 || base.maxRadius <= 0) return scaleY;
-  const maxRadiusAllowed = Math.max(1, Math.floor(maxSpreadM / 2));
+const computeScaleXZ = (
+  base: WorldTreeVariant,
+  scaleY: number,
+  maxRadiusAllowed: number,
+): number => {
+  if (base.maxRadius <= 0) return scaleY;
   return Math.min(scaleY, maxRadiusAllowed / base.maxRadius);
 };
 
@@ -202,14 +218,17 @@ const finalizeVariant = (
 const deriveTreeVariantForHeight = (
   base: WorldTreeVariant,
   targetVariantHeightM: number,
-  maxSpreadM: number,
+  maxRadiusAllowed: number,
 ): WorldTreeVariant => {
-  if (targetVariantHeightM === base.heightM || base.heightM <= 0 || base.cells.length === 0) {
+  if (base.heightM <= 0 || base.cells.length === 0) {
+    return base;
+  }
+  if (targetVariantHeightM === base.heightM && base.maxRadius <= maxRadiusAllowed) {
     return base;
   }
   const scaleY = targetVariantHeightM / base.heightM;
-  const scaleXZ = computeScaleXZ(base, scaleY, maxSpreadM);
-  const key = `${targetVariantHeightM}:${scaleXZ.toFixed(4)}`;
+  const scaleXZ = computeScaleXZ(base, scaleY, maxRadiusAllowed);
+  const key = `${targetVariantHeightM}:${maxRadiusAllowed}`;
   let cache = DERIVED_CACHE.get(base);
   if (!cache) {
     cache = new Map();
@@ -225,7 +244,8 @@ const deriveTreeVariantForHeight = (
 
 /**
  * Resolves the concrete voxel variant for a placement from its canonical original, species
- * height authority and embed offset (`yEmbed`), rejecting intervals with no whole metre.
+ * height authority and embed offset (`yEmbed`), rejecting intervals with no whole metre or
+ * spread limits narrower than a single occupied metre.
  */
 export const resolveTreeVariantForPlacement = (
   input: WorldTreeVariant,
@@ -233,8 +253,9 @@ export const resolveTreeVariantForPlacement = (
   yEmbed: -1 | 0,
 ): WorldTreeVariant => {
   const base = canonicalVariant(input);
+  const maxRadiusAllowed = resolveMaxRadiusAllowed(species, base.design);
   const finishedM = resolveTargetFinishedHeightM(base.heightM, species, base.design, yEmbed);
-  return deriveTreeVariantForHeight(base, finishedM - yEmbed, species.maxSpreadM);
+  return deriveTreeVariantForHeight(base, finishedM - yEmbed, maxRadiusAllowed);
 };
 
 /** Widest actual derived crown radius across all variants for chunk margin sizing. */
@@ -245,8 +266,10 @@ export const maxDerivedTreeRadius = (
   let reach = 0;
   for (const v of variants) {
     const base = canonicalVariant(v);
-    reach = Math.max(reach, base.maxRadius);
-    if (!species) continue;
+    if (!species) {
+      reach = Math.max(reach, base.maxRadius);
+      continue;
+    }
     for (const yEmbed of [0, -1] as const) {
       reach = Math.max(reach, resolveTreeVariantForPlacement(base, species, yEmbed).maxRadius);
     }
