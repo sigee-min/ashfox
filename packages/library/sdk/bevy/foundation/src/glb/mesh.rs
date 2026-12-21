@@ -2,8 +2,9 @@
 
 use super::{
     EXT_MESHOPT, EXT_QUANTIZATION, GlbDecodeLimits, GlbNormalizeError, PeakTracker,
-    accessor_layout, append_aligned, checked_slice, ext_err, invalid_container, json_opt_usize,
-    json_usize, limit_err, push_f32_accessor, read_component_f64,
+    accessor_layout, append_aligned, check_view_len, checked_aligned_len, checked_slice, ext_err,
+    invalid_container, json_opt_usize, json_usize, limit_err, push_f32_accessor,
+    read_component_f64,
 };
 use serde_json::Value;
 use std::collections::HashMap;
@@ -83,6 +84,7 @@ fn decode_meshopt_view(
     mo: &Value,
     expected_byte_len: usize,
     orig_bin: &[u8],
+    current_bin_len: usize,
     path: &str,
     limits: &GlbDecodeLimits,
     peak: &mut PeakTracker,
@@ -165,16 +167,7 @@ fn decode_meshopt_view(
     let decoded_len = count
         .checked_mul(byte_stride)
         .ok_or_else(|| limit_err(path, EXT_MESHOPT, format!("{ctx}: decoded size overflow")))?;
-    if decoded_len > limits.max_view_bytes {
-        return Err(limit_err(
-            path,
-            EXT_MESHOPT,
-            format!(
-                "{ctx}: decoded size {decoded_len} exceeds view limit {}",
-                limits.max_view_bytes
-            ),
-        ));
-    }
+    check_view_len(decoded_len, limits, path, EXT_MESHOPT, ctx)?;
     if expected_byte_len != decoded_len {
         return Err(ext_err(
             path,
@@ -184,6 +177,7 @@ fn decode_meshopt_view(
             ),
         ));
     }
+    checked_aligned_len(current_bin_len, decoded_len, limits, path, EXT_MESHOPT)?;
 
     let src = checked_slice(orig_bin, byte_offset, byte_length, path, EXT_MESHOPT, ctx)?;
     let mut out = vec![0u8; decoded_len];
@@ -237,7 +231,8 @@ fn decode_meshopt_view(
                     meshoptimizer::decode_index_sequence(&mut indices, count, src, src.len())
                 };
                 if let Err(e) = res {
-                    peak.sub(decoded_len * 2);
+                    peak.sub(decoded_len);
+                    peak.sub(decoded_len);
                     return Err(ext_err(
                         path,
                         EXT_MESHOPT,
@@ -257,7 +252,8 @@ fn decode_meshopt_view(
                     meshoptimizer::decode_index_sequence(&mut indices, count, src, src.len())
                 };
                 if let Err(e) = res {
-                    peak.sub(decoded_len * 2);
+                    peak.sub(decoded_len);
+                    peak.sub(decoded_len);
                     return Err(ext_err(
                         path,
                         EXT_MESHOPT,
@@ -320,8 +316,16 @@ pub(crate) fn decompress_views(
             (mo, buf_idx, off, len)
         };
         if let Some(mo) = mo_opt {
-            let decoded =
-                decode_meshopt_view(&mo, byte_length, orig_bin, path, limits, peak, &ctx)?;
+            let decoded = decode_meshopt_view(
+                &mo,
+                byte_length,
+                orig_bin,
+                new_bin.len(),
+                path,
+                limits,
+                peak,
+                &ctx,
+            )?;
             let new_off = append_aligned(&mut new_bin, &decoded, limits, peak, path, EXT_MESHOPT)?;
             peak.sub(decoded.len());
             decompressed += 1;
@@ -339,6 +343,7 @@ pub(crate) fn decompress_views(
             }
         } else if buf_idx == 0 {
             let slice = checked_slice(orig_bin, byte_offset, byte_length, path, EXT_MESHOPT, &ctx)?;
+            check_view_len(byte_length, limits, path, EXT_MESHOPT, &ctx)?;
             let new_off = append_aligned(&mut new_bin, slice, limits, peak, path, EXT_MESHOPT)?;
             let bv = &mut doc["bufferViews"][bv_idx];
             bv["buffer"] = Value::from(0);
@@ -412,16 +417,8 @@ fn dequantize_single_accessor(
             format!("{ctx}: buffer size overflow"),
         )
     })?;
-    if vec_bytes > limits.max_view_bytes {
-        return Err(limit_err(
-            path,
-            EXT_QUANTIZATION,
-            format!(
-                "{ctx}: dequantized size {vec_bytes} exceeds limit {}",
-                limits.max_view_bytes
-            ),
-        ));
-    }
+    check_view_len(vec_bytes, limits, path, EXT_QUANTIZATION, &ctx)?;
+    checked_aligned_len(bin.len(), vec_bytes, limits, path, EXT_QUANTIZATION)?;
     let mut values = Vec::with_capacity(total_vals);
     peak.add(vec_bytes);
     for i in 0..layout.count {
