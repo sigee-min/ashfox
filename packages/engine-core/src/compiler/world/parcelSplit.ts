@@ -12,9 +12,11 @@
  */
 
 import {
+  ParcelTopologyError,
   canonicalizeRing,
   clipConvexHalfPlane,
   intersectConvexPolygons,
+  isConvexCcwRing,
   pointInFace,
   pointInRing,
   ringArea,
@@ -936,14 +938,22 @@ export const subdivideCorridorFace = (
 };
 
 /**
- * Fits a realizable structure pose inside a parcel's true rotated polygon with front/side/rear
- * setbacks and an interior entry link. Returns conservative integer voxel bounds for collision.
+ * Fits a realizable structure pose inside a convex CCW parcel polygon with independent nonnegative
+ * front/side/rear setbacks and an interior entry link. Every `subdivideCorridorFace` strategy emits
+ * convex CCW cells, so checking the four corners of the expanded clearance envelope enforces
+ * whole-envelope (and footprint) containment. Returns conservative integer voxel bounds.
  */
 export const fitPoseInParcel = (
   parcel: OrientedParcel,
   footprint: readonly [number, number],
   setbacks: readonly [number, number, number] = [0, 0, 0],
 ): FittedParcelPose | null => {
+  if (!isConvexCcwRing(parcel.outer)) {
+    throw new ParcelTopologyError(
+      'parcel.non_convex',
+      `Parcel ${parcel.id} outer ring must be a convex CCW polygon`,
+    );
+  }
   const [fw, fd] = footprint;
   const [frontSet, sideSet, rearSet] = setbacks;
   if (fw + sideSet * 2 > parcel.frontageLength + 1e-4) return null;
@@ -951,38 +961,28 @@ export const fitPoseInParcel = (
   const tx = nz;
   const tz = -nx;
   const entry = parcel.entryPoint;
+  const hw = fw * 0.5;
+  const hd = fd * 0.5;
+  const sideExt = hw + sideSet;
+  const frontExt = hd + frontSet;
+  const rearExt = hd + rearSet;
   const maxTryDepth = Math.max(0, parcel.obb.depth);
   for (let extra = 0; extra <= Math.min(8, maxTryDepth); extra += 0.5) {
-    const shiftIn = frontSet + fd * 0.5 + extra;
+    const shiftIn = frontSet + hd + extra;
     const center: Pt2 = [entry[0] + nx * shiftIn, entry[1] + nz * shiftIn];
-    const hw = fw * 0.5;
-    const hd = fd * 0.5;
+    const envelope: Pt2[] = [
+      [center[0] - tx * sideExt - nx * frontExt, center[1] - tz * sideExt - nz * frontExt],
+      [center[0] + tx * sideExt - nx * frontExt, center[1] + tz * sideExt - nz * frontExt],
+      [center[0] + tx * sideExt + nx * rearExt, center[1] + tz * sideExt + nz * rearExt],
+      [center[0] - tx * sideExt + nx * rearExt, center[1] - tz * sideExt + nz * rearExt],
+    ];
+    if (!envelope.every((p) => pointInRing(p, parcel.outer, 1e-4))) continue;
     const corners: Pt2[] = [
       [center[0] - tx * hw - nx * hd, center[1] - tz * hw - nz * hd],
       [center[0] + tx * hw - nx * hd, center[1] + tz * hw - nz * hd],
       [center[0] + tx * hw + nx * hd, center[1] + tz * hw + nz * hd],
       [center[0] - tx * hw + nx * hd, center[1] - tz * hw + nz * hd],
     ];
-    const clearCorners: Pt2[] = [
-      [
-        center[0] - tx * (hw + sideSet) - nx * (hd + Math.max(0, frontSet - extra)),
-        center[1] - tz * (hw + sideSet) - nz * (hd + Math.max(0, frontSet - extra)),
-      ],
-      [
-        center[0] + tx * (hw + sideSet) - nx * (hd + Math.max(0, frontSet - extra)),
-        center[1] + tz * (hw + sideSet) - nz * (hd + Math.max(0, frontSet - extra)),
-      ],
-      [
-        center[0] + tx * (hw + sideSet) + nx * (hd + rearSet),
-        center[1] + tz * (hw + sideSet) + nz * (hd + rearSet),
-      ],
-      [
-        center[0] - tx * (hw + sideSet) + nx * (hd + rearSet),
-        center[1] - tz * (hw + sideSet) + nz * (hd + rearSet),
-      ],
-    ];
-    if (!corners.every((p) => pointInRing(p, parcel.outer, 1e-4))) continue;
-    if (sideSet > 0 && !clearCorners.every((p) => pointInRing(p, parcel.outer, 1e-4))) continue;
     let minX = Infinity;
     let maxX = -Infinity;
     let minZ = Infinity;
