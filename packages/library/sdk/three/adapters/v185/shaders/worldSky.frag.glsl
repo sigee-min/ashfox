@@ -215,19 +215,13 @@ vec3 ashfoxEvalCloudLit(
   float lPrev = 0.0;
   float lDist = slabThick * 0.12;
   for (int l = 0; l < 4; l++) {
-    if (l >= lSteps) break;
+    if (l >= lSteps || odLight >= 20.0) break;
     float lSeg = lDist - lPrev;
     vec3 lp = worldP + lightDir * (0.5 * (lPrev + lDist));
-    float lh = clamp((ashfoxCloudShellAlt(lp, camPos) - baseAlt) / slabThick, 0.0, 1.0);
-    if (lh <= 1.0) {
-      odLight += ashfoxSampleCloudDensity(
-        lp * invScale + windOffset,
-        lh,
-        cov,
-        optDensity,
-        stormDeck,
-        detailWeight * 0.55
-      ) * (lSeg * sigmaEff);
+    float rawLh = (ashfoxCloudShellAlt(lp, camPos) - baseAlt) / slabThick;
+    if (rawLh >= 1.0 && lightDir.y > 0.0) break;
+    if (rawLh > 0.0 && rawLh < 1.0) {
+      odLight += ashfoxSampleCloudDensity(lp * invScale + windOffset, rawLh, cov, optDensity, stormDeck, detailWeight * 0.55) * (lSeg * sigmaEff);
     }
     lPrev = lDist;
     lDist *= 1.95;
@@ -261,7 +255,7 @@ vec4 ashfoxEvalCloudVolume(
   float windSpeed
 ) {
   float optDensity = max(density, 0.0);
-  if (dir.y <= 0.004 || coverage <= 0.001 || optDensity <= 0.001 || viewSteps <= 0) {
+  if (dir.y <= 0.008 || coverage <= 0.001 || optDensity <= 0.001 || viewSteps <= 0) {
     return vec4(0.0);
   }
   int maxTotal = viewSteps > 128 ? 128 : viewSteps;
@@ -277,9 +271,12 @@ vec4 ashfoxEvalCloudVolume(
   float marchLen = span.y - span.x;
   if (marchLen <= 1.0) return vec4(0.0);
   float invScale = ashfoxCloudInvScale(slabThick);
-  // Footprint-aware step count targeting <= 0.055 noise cells per step, bounded strictly by maxBase
-  // so total density + lighting evaluations (base + midpoint refinements) never exceed uCloudSteps.
-  float footprintSteps = ceil(marchLen * invScale / 0.055);
+  float sigmaEff = ashfoxCloudEffectiveSigma(stormDeck, layer.z);
+  // Optical-depth-aware footprint spacing: keep dense storm decks at full 0.055-cell resolution
+  // while scaling optically thinner fair skies cleanly inside [0.055, 0.120] within maxBase.
+  float sigmaRef = max(optDensity * sigmaEff, 0.01);
+  float effCell = clamp(0.008 / sigmaRef, 0.055, 0.120);
+  float footprintSteps = ceil(marchLen * invScale / effCell);
   int steps = int(clamp(footprintSteps, float(min(14, maxBase)), float(maxBase)));
   float stepLen = marchLen / float(steps);
   float skyLum = clamp(dot(skyHorizon, vec3(0.2126, 0.7152, 0.0722)) * 2.4, 0.0, 1.0);
@@ -303,12 +300,10 @@ vec4 ashfoxEvalCloudVolume(
 
   vec3 lightDir = sunDir.y > 0.04 ? normalize(sunDir) : normalize(vec3(sunDir.x * 0.35, 0.80, sunDir.z * 0.35));
   vec3 windOffset = ashfoxCloudWindOffset(time, windDir, windSpeed, slabThick);
-  float sigmaEff = ashfoxCloudEffectiveSigma(stormDeck, layer.z);
   // Nyquist band-limit derived from ray step length in noise-space units so grazing rays never slice.
   float nyquistWeight = 1.0 - smoothstep(0.09, 0.24, stepLen * invScale);
 
-  // Deterministic uniform strata with bounded trapezoidal refinement on entry/exit edges and steep
-  // optical-depth jumps (zero screen-space phase jitter, zero history, zero extra samplers).
+  // Deterministic uniform strata with trapezoidal boundary/gradient midpoint refinement (zero jitter, zero skips).
   float trans = 1.0;
   vec3 scatter = vec3(0.0);
   float prevD = 0.0;
