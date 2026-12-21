@@ -1,7 +1,13 @@
+import { pcgNormZero } from '../../../../../library/sdk/spec/pcgTile';
 import { D8_DIST, D8_DX, D8_DZ, type PcgFieldTileCoord } from './graph';
 import { type PcgFeatureSpec, type PcgMacroSummary } from './macro';
-import { type PcgRegionPlan, tileKey } from './plan';
-import { type PcgEvaluateOptions, type PcgRegionTile, evaluatePcgTile } from './evaluate';
+import { type PcgRegionPlan, archetypeSupportDigest, collectOneRingIds, tileKey } from './plan';
+import {
+  type PcgEvaluateOptions,
+  type PcgRegionTile,
+  evaluatePcgTileResolved,
+  resolvePcgEvaluateOptions,
+} from './evaluate';
 
 export type PcgDirtyReason =
   | 'config'
@@ -12,6 +18,7 @@ export type PcgDirtyReason =
   | 'cave'
   | 'species'
   | 'archetype'
+  | 'water'
   | 'uncached';
 
 export interface PcgDirtyClosure {
@@ -340,9 +347,12 @@ export const computePcgDirtyClosure = (
   }
   if (prevPlan.inputDigests.archetypes !== nextPlan.inputDigests.archetypes) {
     for (const [key, c] of coordMap) {
-      const b =
-        nextPlan.spatialPartition.buckets.get(key) ?? prevPlan.spatialPartition.buckets.get(key);
-      if (b && b.parcelIds.length > 0) addReason(reasons, tileKey(c.tx, c.tz), 'archetype');
+      if (
+        collectOneRingIds(nextPlan.spatialPartition, c).parcelIds.length > 0 ||
+        collectOneRingIds(prevPlan.spatialPartition, c).parcelIds.length > 0
+      ) {
+        addReason(reasons, key, 'archetype');
+      }
     }
   }
   return finalizeClosure(coordMap, reasons, direct.size, downstream.size);
@@ -373,6 +383,30 @@ const finalizeClosure = (
   };
 };
 
+const incompatibleReasons = (
+  plan: PcgRegionPlan,
+  coord: PcgFieldTileCoord,
+  cached: PcgRegionTile,
+  waterDigest: string,
+): readonly PcgDirtyReason[] => {
+  const sup = cached.supportDigest;
+  if (
+    !sup ||
+    cached.coord.tx !== pcgNormZero(coord.tx) ||
+    cached.coord.tz !== pcgNormZero(coord.tz) ||
+    cached.tileSize !== plan.tileSize
+  ) {
+    return ['config'];
+  }
+  const out: PcgDirtyReason[] = [];
+  if (sup.water !== waterDigest) out.push('water');
+  if (sup.summary !== plan.inputDigests.macroSummary) out.push('macro_upstream');
+  if (sup.ecology !== plan.inputDigests.species) out.push('species');
+  const parcelCount = collectOneRingIds(plan.spatialPartition, coord).parcelIds.length;
+  if (sup.archetypes !== archetypeSupportDigest(plan, parcelCount)) out.push('archetype');
+  return out.sort();
+};
+
 /**
  * Incrementally updates a bounded tile cache by evaluating only dirty or uncached requested tiles
  * and reusing untouched cached tiles verbatim. Drops tiles outside `coords` to bound memory.
@@ -384,6 +418,7 @@ export const updatePcgRegionCache = (
   coords: readonly PcgFieldTileCoord[],
   options: PcgEvaluateOptions = {},
 ): PcgIncrementalResult => {
+  const resolved = resolvePcgEvaluateOptions(nextPlan, options, nextPlan.worldId);
   const coordMap = canonicalCoords(coords);
   const closure = computePcgDirtyClosure(prevPlan, nextPlan, [...coordMap.values()]);
   const dirtySet = new Set(closure.dirtyKeys);
@@ -394,16 +429,19 @@ export const updatePcgRegionCache = (
   const reusedKeys: string[] = [];
   for (const [key, c] of coordMap) {
     const cached = cache.get(key);
-    if (cached && !dirtySet.has(key)) {
+    const mismatch = cached ? incompatibleReasons(nextPlan, c, cached, resolved.waterDigest) : [];
+    const isDirty = dirtySet.has(key);
+    if (cached && !isDirty && mismatch.length === 0) {
       nextCache.set(key, cached);
       tiles.push(cached);
       reusedKeys.push(key);
     } else {
-      if (!cached && !dirtySet.has(key)) {
-        dirtySet.add(key);
-        reasons[key] = ['uncached'];
+      dirtySet.add(key);
+      if (!cached && !isDirty) reasons[key] = ['uncached'];
+      else if (cached && mismatch.length > 0) {
+        reasons[key] = [...new Set([...(reasons[key] ?? []), ...mismatch])].sort();
       }
-      const tile = evaluatePcgTile(nextPlan, c, options);
+      const tile = evaluatePcgTileResolved(nextPlan, c, resolved);
       nextCache.set(key, tile);
       tiles.push(tile);
       rebuiltKeys.push(key);

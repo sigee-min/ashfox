@@ -51,6 +51,13 @@ const run = async (): Promise<void> => {
   const base = W.evaluatePcgRegion(plan, cs, { onRead: (ev) => reads.push(ev) });
   assert.ok(reads.length > 0 && reads.every((ev) => ev.radius <= 1));
   const byK = new Map(base.map((t) => [kOf(t.coord), t]));
+  for (const r of [0, 2, -1]) {
+    assert.throws(() => W.evaluatePcgRegion(plan, [], { supportRadius: r }), /unsupported/);
+    assert.throws(
+      () => W.updatePcgRegionCache(plan, plan, byK, cs, { supportRadius: r }),
+      /unsupported/,
+    );
+  }
   assert.deepEqual(dOf(base), dOf(W.evaluatePcgRegion(plan, [...cs].reverse())));
   const par = await Promise.all([...cs].reverse().map(async (c) => W.evaluatePcgTile(plan, c)));
   for (const t of par) assert.equal(t.outputDigest, byK.get(kOf(t.coord))!.outputDigest);
@@ -82,6 +89,56 @@ const run = async (): Promise<void> => {
   const incU = W.updatePcgRegionCache(plan, upP, cache0, cs);
   assert.ok(incU.closure.dirtyCoarseCells > 0 && incU.closure.downstreamCoarseCells > 0);
   assert.deepEqual(dOf(incU.tiles), d(upP));
+  const eqTile = (a: readonly W.PcgRegionTile[], b: readonly W.PcgRegionTile[]) => {
+    assert.deepEqual(dOf(a), dOf(b));
+    a.forEach((t, i) => {
+      assert.deepEqual(t.supportDigest, b[i]!.supportDigest);
+      assert.deepEqual(t.water, b[i]!.water);
+    });
+  };
+  const archP = W.createPcgRegionPlan({ ...mk(-16), archetypes: [{ ...rule, priority: 2 }] });
+  const incA = W.updatePcgRegionCache(plan, archP, cache0, cs);
+  assert.deepEqual([incA.rebuiltKeys.length, incA.reusedKeys.length], [11, 5]);
+  assert.ok(incA.reusedKeys.every((key) => incA.cache.get(key) === cache0.get(key)));
+  assert.ok(incA.rebuiltKeys.every((key) => incA.closure.reasons[key]?.includes('archetype')));
+  eqTile(incA.tiles, W.evaluatePcgRegion(archP, cs));
+  const tReads: W.PcgReadEvent[] = [];
+  const dHit = W.updatePcgRegionCache(plan, plan, cache0, cs, {
+    riverFluxThreshold: 4.5,
+    onRead: (ev) => tReads.push(ev),
+  });
+  assert.deepEqual([dHit.rebuiltKeys.length, dHit.reusedKeys.length, tReads.length], [0, 16, 0]);
+  assert.ok(dHit.reusedKeys.every((key) => dHit.cache.get(key) === cache0.get(key)));
+  const wCold = (t: number) => W.evaluatePcgRegion(plan, cs, { riverFluxThreshold: t });
+  const [cLo, cHi] = [wCold(1), wCold(1000000)];
+  let wCache: W.PcgRegionCache = new Map();
+  for (const [th, exp] of [
+    [1, cLo],
+    [1000000, cHi],
+    [1, cLo],
+  ] as const) {
+    const prev = wCache.size;
+    const res = W.updatePcgRegionCache(plan, plan, wCache, cs, { riverFluxThreshold: th });
+    assert.deepEqual([res.rebuiltKeys.length, res.reusedKeys.length, res.cache.size], [16, 0, 16]);
+    const want = prev ? 'water' : 'uncached';
+    assert.ok(res.rebuiltKeys.every((key) => res.closure.reasons[key]?.includes(want)));
+    eqTile(res.tiles, exp);
+    wCache = res.cache;
+  }
+  const hiMap = new Map(cHi.map((t) => [kOf(t.coord), t]));
+  const ks = cHi.map((t) => kOf(t.coord));
+  const mix = new Map(ks.slice(0, 8).map((key, i) => [key, (i < 4 ? hiMap : wCache).get(key)!]));
+  const mReads: W.PcgReadEvent[] = [];
+  const wm = W.updatePcgRegionCache(plan, plan, mix, cs, {
+    riverFluxThreshold: 1000000,
+    onRead: (ev) => mReads.push(ev),
+  });
+  assert.deepEqual([wm.reusedKeys, wm.rebuiltKeys.length, wm.cache.size], [ks.slice(0, 4), 12, 16]);
+  assert.ok(ks.slice(4, 8).every((key) => wm.closure.reasons[key]?.includes('water')));
+  assert.ok(ks.slice(8).every((key) => wm.closure.reasons[key]?.includes('uncached')));
+  assert.ok(wm.reusedKeys.every((key) => wm.cache.get(key) === hiMap.get(key)));
+  assert.ok(mReads.every((ev) => !wm.reusedKeys.includes(kOf(ev)) && ev.radius <= 1));
+  eqTile(wm.tiles, cHi);
   const hF = 'docs/showcase/assets/worlds/fantasy_harbor.ashfox';
   const h = W.planWorldRegion(parseWorldSource(readFileSync(resolve(hF), 'utf8'), hF));
   const hC = [0, -1].map((v) => ({ tx: v, tz: v }));
