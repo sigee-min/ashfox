@@ -248,7 +248,7 @@ const paintBladeRaster = (
   const rampMax = ramp.length - 1;
   const rampLoMax = ramp.length - 2;
   // Keep canopy value groups restrained; interior occlusion lives in baked AO.
-  const shadeBase = 0.35 + shade * 0.45;
+  const shadeBase = 0.5 + shade * 0.2;
   const hit = { inside: false, edge: 0, cross: 0, along: 0, vein: 0 };
   for (let y = minY; y <= maxY; y += 1) {
     const dy = y - cy;

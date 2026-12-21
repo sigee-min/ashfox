@@ -13,19 +13,20 @@ import { bakePbrSurfaceTile } from '../../src/textures/surface/pbrPack';
 
 for (const id of SURFACE_CLASS_IDS)
   assert.equal(SURFACE_CLASSES[id].clearcoat === B.dryCoatMax, id !== 'glass' && id !== 'metal');
-const load = (d: string) => [
-  ...readRecordModule(
-    `packages/library/std/${d}.ashfox`,
-    fs.readFileSync(`packages/library/std/${d}.ashfox`, 'utf8'),
-  ).typedDesigns,
-];
+const load = (d: string) => {
+  const p = `packages/library/std/${d}.ashfox`;
+  return [...readRecordModule(p, fs.readFileSync(p, 'utf8')).typedDesigns];
+};
 const recipes = new Map(
   [
     ...load('world/surface/textures'),
     ...load('structure/surface/textures'),
+    ...load('structure/surface/blocks'),
     ...load('world/leaf/canopy'),
   ].filter(([, e]) => e.schema === 'surface_texture' || e.schema === 'leaf_cluster'),
 );
+for (const [id, e] of recipes)
+  if (e.schema === 'surface_texture') assert.equal(e.value.contrast, 1, `${id}.contrast`);
 const bands = {
   roofs: ['arch_roof_slate_texture', 'arch_roof_clay_texture'],
   terrain: [
@@ -87,14 +88,12 @@ for (const px of [256, 512] as const) {
   let [tilt, rLo, rHi] = [0, 1, 0];
   for (let i = 0; i < px * px; i++) {
     tilt += Math.hypot(n[i * 3]!, n[i * 3 + 1]!);
-    rLo = Math.min(rLo, b.roughness[i]!);
-    rHi = Math.max(rHi, b.roughness[i]!);
+    [rLo, rHi] = [Math.min(rLo, b.roughness[i]!), Math.max(rHi, b.roughness[i]!)];
   }
-  assert.ok(
-    tilt / (px * px) > 0.08 &&
-      rLo >= B.dryRoughnessMin - 1e-4 &&
-      rHi <= B.dryRoughnessMax + 1e-4 &&
-      rHi - rLo >= 0.04,
-    `grass@${px}`,
-  );
+  const ok = (t: number) =>
+    t > 0.08 &&
+    rLo >= B.dryRoughnessMin - 1e-4 &&
+    rHi <= B.dryRoughnessMax + 1e-4 &&
+    rHi - rLo >= 0.04;
+  assert.ok(ok(tilt / (px * px)) && !ok(0), `grass@${px}`);
 }

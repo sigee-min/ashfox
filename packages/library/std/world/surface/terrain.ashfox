@@ -82,7 +82,7 @@ module terrain {
   export design CobbleRoadSurface : surface {
     tiles = [cobble_road]; strata = [alpine_cliff];
     texture = textures.cobble_road_texture; material = cobble; variation = rot4; connect = 2;
-    porosity = 0.42; puddle_affinity = 0.88;
+    puddle_affinity = 0.88;
     flags = { wet = true; snow = true; };
   }
   export design ConcreteSlabSurface : surface {

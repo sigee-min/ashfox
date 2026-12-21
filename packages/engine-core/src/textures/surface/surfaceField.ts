@@ -914,10 +914,12 @@ export const surfaceSampler = (
   );
   return (u: number, v: number) => {
     const height = clamp01(0.5 + (sample(u, v) - 0.5) * contrast);
+    const rawRgb = sampleRamp(colors, height, quantizeSteps);
+    const rawR = clamp01(base + height * from_height);
     return {
       height,
-      rgb: sampleRamp(colors, height, quantizeSteps),
-      roughness: clamp01(base + height * from_height),
+      rgb: isDryNonmetal ? finalizeRgb(rawRgb[0], rawRgb[1], rawRgb[2], false, 0) : rawRgb,
+      roughness: isDryNonmetal ? clampDryRoughness(rawR) : rawR,
     };
   };
 };

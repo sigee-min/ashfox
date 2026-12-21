@@ -12,6 +12,7 @@ import {
   microWear,
   mineralAggregate,
   nyquistFreq,
+  paletteRoughness,
   rgbLuma,
   sampleRamp,
   shiftRgbWarmth,
@@ -208,7 +209,7 @@ const sampleCoursedUnit = (
 
   // Matte sandy mortar vs dressed stone/clay face within dry [0.78, 0.95].
   const mortarR = clampDryRoughness(DRY_ROUGHNESS_MAX - 0.01 + grain * 0.02);
-  const baseBrickR = clay ? 0.87 : 0.85;
+  const baseBrickR = clay ? paletteRoughness('wall_brick') : paletteRoughness('wall_stone');
   const brickR = clampDryRoughness(baseBrickR - rimBand * 0.05 - cellVar * 0.03 + grain * 0.03);
   const roughness = lerp(mortarR, brickR, brickMask);
   return { height, rgb, roughness };

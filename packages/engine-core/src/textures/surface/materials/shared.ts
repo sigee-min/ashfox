@@ -1,5 +1,8 @@
 import { clamp01 } from '@ashfox/internal-contracts';
-import { ART_DIRECTION_BOUNDS } from '../../../../../library/sdk/spec/artDirection';
+import {
+  ART_DIRECTION_BOUNDS,
+  ART_DIRECTION_PALETTE,
+} from '../../../../../library/sdk/spec/artDirection';
 import { hash2d } from '../../../math/noise';
 import type { LinearTriple } from '../../procedural/contract';
 import { fract, mixRgb } from '../../procedural/noise';
@@ -180,6 +183,11 @@ export const NONMETAL_ALBEDO_MAX = ART_DIRECTION_BOUNDS.nonmetalAlbedoMax;
 export const DRY_ROUGHNESS_MIN = ART_DIRECTION_BOUNDS.dryRoughnessMin;
 export const DRY_ROUGHNESS_MAX = ART_DIRECTION_BOUNDS.dryRoughnessMax;
 export const ROUGHNESS_REF = 0.88;
+
+const PALETTE_ROUGHNESS = new Map(ART_DIRECTION_PALETTE.map((m) => [m.id, m.roughness]));
+
+/** Canonical dry roughness anchor from `ART_DIRECTION_PALETTE`. */
+export const paletteRoughness = (id: string): number => PALETTE_ROUGHNESS.get(id) ?? ROUGHNESS_REF;
 
 export const clampDryRoughness = (r: number): number =>
   r < DRY_ROUGHNESS_MIN ? DRY_ROUGHNESS_MIN : r > DRY_ROUGHNESS_MAX ? DRY_ROUGHNESS_MAX : r;

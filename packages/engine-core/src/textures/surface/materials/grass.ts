@@ -10,6 +10,7 @@ import {
   getRampMeta,
   getVoronoiGrid,
   nyquistFreq,
+  paletteRoughness,
   sampleRamp,
   tileNoiseInt,
   type MaterialContext,
@@ -321,6 +322,10 @@ export const sampleStructuredSoil = (
   }
   const s = 1 + grit * 0.05 + fine * 0.05;
   const rgb = finalizeRgb(clamp01(r * s), clamp01(g * s), clamp01(b * s), isNeutral, quantizeSteps);
-  const roughness = lerp(clampDryRoughness(0.94 - midCrumb * 0.05 + grit * 0.03), 0.8, pebMask);
+  const roughness = lerp(
+    clampDryRoughness(paletteRoughness('terrain_soil') - midCrumb * 0.05 + grit * 0.03),
+    0.8,
+    pebMask,
+  );
   return { height, rgb, roughness };
 };

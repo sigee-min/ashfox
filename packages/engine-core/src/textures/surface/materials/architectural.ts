@@ -17,6 +17,7 @@ import {
   microWear,
   mineralAggregate,
   nyquistFreq,
+  paletteRoughness,
   sampleRamp,
   shiftRgbWarmth,
   signedHash,
@@ -344,7 +345,9 @@ export const sampleFiberBundles = (
     getRampMeta(colors).isNeutralMultiplier,
     quantizeSteps,
   );
-  const roughness = clampDryRoughness(0.93 - groove * 0.06 + grit * 0.03);
+  const roughness = clampDryRoughness(
+    paletteRoughness('roof_thatch') - groove * 0.06 + grit * 0.03,
+  );
   return { height, rgb, roughness };
 };
 
