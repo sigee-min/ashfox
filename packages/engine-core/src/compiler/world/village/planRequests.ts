@@ -29,7 +29,7 @@ import {
   partitionSettlementCorridors,
   siteOnFrontage,
 } from './parcels';
-import { fitPoseInParcel } from '../parcelSplit';
+import { checkSiteInParcel, fitPoseInParcel } from '../parcelSplit';
 import { resolveSettlementRecipe } from '../settlementThemes';
 import { siteProfile, districtPenalty } from './roles';
 import { districtAt } from './districts';
@@ -218,12 +218,14 @@ const parcelCandidates = (ctx: SitePlanCtx, req: BuildingRequest): ScoredSiteCan
       req.facingDeg ?? pose.facingDeg,
       req,
     );
+    const at: Xz = [site.position[0], site.position[2]];
+    const cleared = checkSiteInParcel(parcel, at, site.facingDeg, site.footprint, recipe.setbacks);
+    if (!cleared) continue;
     const edge =
       parcel.entryKind === 'surface' && parcel.entryStreetId !== null
         ? edgeById.get(parcel.entryStreetId)
         : undefined;
     const street: Pick<StreetEdge, 'id' | 'rank'> = edge ?? OPEN_GROUND;
-    const at: Xz = [site.position[0], site.position[2]];
     const dist = Math.hypot(at[0] - ctx.plazaCenter[0], at[1] - ctx.plazaCenter[1]);
     const penalty = districtPenalty(
       req.building,
@@ -234,7 +236,7 @@ const parcelCandidates = (ctx: SitePlanCtx, req: BuildingRequest): ScoredSiteCan
     out.push({
       site,
       street,
-      score: penalty * 8 + dist * 0.1 + pose.entryDistanceM * 0.25 + tagBonus - 10,
+      score: penalty * 8 + dist * 0.1 + cleared.entryDistanceM * 0.25 + tagBonus - 10,
     });
   }
   return out;
