@@ -196,6 +196,12 @@ function fillPointCasterMaterialState(
   const groups = caster.geometry.groups;
   refs.push(caster.customDistanceMaterial ?? null, caster.customDepthMaterial ?? null);
   values.push(isArray ? 1 : 0, matCount, groups.length);
+  if (caster.customDistanceMaterial) {
+    pushPointMaterialState(caster.customDistanceMaterial as PointCasterSurface, refs, values);
+  }
+  if (caster.customDepthMaterial) {
+    pushPointMaterialState(caster.customDepthMaterial as PointCasterSurface, refs, values);
+  }
   for (let i = 0; i < groups.length; i++) {
     const group = groups[i]!;
     values.push(group.start, group.count, group.materialIndex ?? 0);

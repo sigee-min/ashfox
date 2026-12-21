@@ -87,7 +87,7 @@ export class WorldCascades {
       csm.lights[i]!.shadow.needsUpdate = refresh;
       if (refresh) mask |= 1 << i;
     }
-    this.dirtyMask = cached ? 1 : mask;
+    this.dirtyMask = mask;
     if (cached) return;
     this.cameraToLight.multiplyMatrices(this.inverse, camera.matrixWorld);
     const count = refresh ? csm.lights.length : 1;

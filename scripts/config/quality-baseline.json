@@ -553,13 +553,10 @@
       "cognitive": 31
     },
     "packages/library/sdk/three/core/worldFlora.ts::bindChunkFloraMeshes": {
-      "cognitive": 38
+      "cognitive": 27
     },
     "packages/library/sdk/three/core/worldFlora.ts::deduplicateWorldMaterials": {
       "cognitive": 54
-    },
-    "packages/library/sdk/three/core/worldFlora.ts::getFloraSwayDepthMaterial": {
-      "cognitive": 31
     },
     "packages/library/sdk/three/core/worldFlora.ts::initPartTextures": {
       "cognitive": 32

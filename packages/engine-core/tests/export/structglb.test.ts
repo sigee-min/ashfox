@@ -44,6 +44,15 @@ import { registerTest } from '../support/pending';
 import { loadStdLibsCached } from '../support/stdlibs';
 import { testStructureSource } from '../support/structuresource';
 import { compileTestWorld } from '../support/world';
+import * as THREE from 'three';
+import '../../../library/sdk/three/adapters/v185';
+import {
+  bindChunkFloraMeshes,
+  deduplicateWorldMaterials,
+  releaseFloraDepthMaterials,
+} from '../../../library/sdk/three/core/worldFlora';
+import { createPointCasterIndex } from '../../../library/sdk/three/core/shadowCasters';
+import { WorldCascades } from '../../../library/sdk/three/core/worldCascades';
 import { binaryFiles, exportProject } from './fixture';
 
 const relativePosix = (owner: string, spec: string): string =>
@@ -1234,5 +1243,83 @@ structure jamb_cut {
     const noLan = !cvLo.caves[0]!.segments.some(caveSegmentHasLantern);
     assert.ok(noLan && !blockLightReaches(cvLo, -32, -32, 64, 1));
     assert.ok(!lo.ids.includes('Block_iron_flue') && !lo.ids.includes('ArchWindowGlowSurface'));
+    {
+      // V3 #3344: cutout depth parity, cache separation, dedup keys, point-caster & CSM dirtyMask.
+      const tex = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+      const [geo, clk] = [new THREE.BoxGeometry(), { value: 0 }];
+      const mk = (
+        name: string,
+        sway: boolean,
+        alpha: number,
+        sss: number,
+        shadowSide: THREE.Side | null,
+      ) =>
+        Object.assign(
+          new THREE.MeshStandardMaterial({ name, map: tex, alphaTest: alpha, shadowSide }),
+          {
+            userData: {
+              ashfoxFlora: { windSway: sway },
+              ashfoxSss: { grid: [1, 1], transmission: [sss] },
+            },
+          },
+        );
+      const ms = [
+        mk('world_leaf_block', false, 0.5, 0.3, THREE.DoubleSide),
+        mk('world_scatter', true, 0.5, 0.3, THREE.DoubleSide),
+        mk('world_leaf_block', true, 0.5, 0.3, THREE.DoubleSide),
+      ].map((m) => new THREE.Mesh(geo, m));
+      for (const m of ms) bindChunkFloraMeshes(m, clk, new Map());
+      const dLeaf = ms[0]!.customDepthMaterial!;
+      assert.ok(dLeaf && dLeaf.alphaTest === 0.5 && dLeaf.shadowSide === THREE.DoubleSide);
+      assert.notEqual(ms[1]!.customDepthMaterial, ms[2]!.customDepthMaterial);
+      assert.notEqual(
+        ms[1]!.customDepthMaterial!.customProgramCacheKey(),
+        ms[2]!.customDepthMaterial!.customProgramCacheKey(),
+      );
+      ms[0]!.material = mk('world_leaf_block', false, 0, 0.3, null);
+      bindChunkFloraMeshes(ms[0]!, clk, new Map());
+      assert.equal(ms[0]!.customDepthMaterial, undefined);
+      const [wRoot, pRoot] = [new THREE.Group(), new THREE.Group()];
+      const dm = (
+        [
+          [0.2, THREE.FrontSide],
+          [0.8, THREE.FrontSide],
+          [0.2, THREE.BackSide],
+        ] as const
+      ).map(([s, side]) => new THREE.Mesh(geo, mk('world_leaf_block', false, 0.5, s, side)));
+      pRoot.add(...dm);
+      deduplicateWorldMaterials(pRoot, wRoot);
+      assert.ok(dm[0]!.material !== dm[1]!.material && dm[0]!.material !== dm[2]!.material);
+      const [pScene, pCam] = [new THREE.Scene(), new THREE.PerspectiveCamera()];
+      const pMesh = Object.assign(ms[0]!, { castShadow: true, customDepthMaterial: dLeaf });
+      pScene.add(pMesh);
+      const idx = createPointCasterIndex();
+      let pDirty = 0;
+      const bump = () => void (pDirty += 1);
+      idx.collect(pScene, pCam, bump);
+      idx.collect(pScene, pCam, bump);
+      dLeaf.alphaTest = 0.25;
+      idx.collect(pScene, pCam, bump);
+      assert.equal(pDirty, 2);
+      const pts = (z: number) =>
+        [-1, 1].flatMap((x) => [-1, 1].map((y) => new THREE.Vector3(x, y, z)));
+      const casc = new WorldCascades();
+      const csm = {
+        camera: pCam,
+        lightDirection: new THREE.Vector3(0, -1, 0),
+        lightMargin: 10,
+        shadowMapSize: 1024,
+        lights: [new THREE.DirectionalLight(), new THREE.DirectionalLight()],
+        frustums: [0, 1].map(() => ({ vertices: { near: pts(-1), far: pts(1) } })),
+        updateFrustums() {},
+      };
+      pCam.updateMatrixWorld();
+      casc.update(csm as never, pCam);
+      casc.update(csm as never, pCam);
+      assert.equal(casc.getDirtyMask(), 3);
+      releaseFloraDepthMaterials(clk);
+      geo.dispose();
+      tex.dispose();
+    }
   })(),
 );
