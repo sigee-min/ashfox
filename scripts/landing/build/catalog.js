@@ -1,7 +1,9 @@
 'use strict';
 
+const { execFileSync } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { galleryDomain, is3dDomain } = require('../domains');
 const {
@@ -12,8 +14,16 @@ const {
 } = require('../worldDelivery');
 const { catalogFileStem } = require('./compile');
 const { inspectGlbMeta, parsePngDimensions, parseWavInfo, writeWaveSvg } = require('./inspect');
+const {
+  PREVIEW_ATLAS_FILE,
+  PREVIEW_SLOTS,
+  copyBasisTranscoderAssets,
+  hasTerrainAtlasSheets,
+} = require('./previewAtlas');
 const { formatGlbSpecs, formatPngSpecs, formatSoundSpecs } = require('./specs');
 
+const repoRoot = path.resolve(__dirname, '../../..');
+const atlasToolPath = path.join(__dirname, 'atlasTool.js');
 const sha256Full = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
 const hashDigest = (bytes) => sha256Full(bytes).slice(0, 12);
 const withVersion = (href, bytes) => `${href}?v=${hashDigest(bytes)}`;
@@ -23,6 +33,62 @@ const writeFileBytes = (outDir, relPath, bytes) => {
   const dest = path.join(outDir, relPath);
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.writeFileSync(dest, bytes);
+};
+
+const buildWorldPreviewManifest = (folder, normalized, outDir) => {
+  if (!hasTerrainAtlasSheets(normalized)) return null;
+  const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-preview-stage-'));
+  try {
+    for (const [rel, bytes] of normalized) {
+      if (rel.endsWith('.glb') || PREVIEW_SLOTS.some((slot) => slot.pngRel === rel)) {
+        writeFileBytes(stageDir, rel, bytes);
+      }
+    }
+    const worldOutDir = path.join(outDir, folder);
+    const stdout = execFileSync(
+      process.execPath,
+      [atlasToolPath, 'encode', stageDir, worldOutDir],
+      { cwd: repoRoot, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
+    );
+    const encoded = JSON.parse(stdout.trim());
+    if (!encoded) return null;
+    const { descriptor, descSize, descSha256 } = encoded;
+    const transcoder = copyBasisTranscoderAssets(repoRoot, outDir);
+    const arrays = Object.fromEntries(
+      Object.entries(descriptor.arrays).map(([id, entry]) => [
+        id,
+        {
+          ...entry,
+          url: `/media/catalog/${folder}/${entry.path}?v=${entry.sha256.slice(0, 12)}`,
+        },
+      ]),
+    );
+    return {
+      schemaVersion: descriptor.schemaVersion,
+      generation: descriptor.generation,
+      codec: descriptor.codec,
+      basisFormat: descriptor.basisFormat,
+      tilePx: descriptor.tilePx,
+      layerCount: descriptor.layerCount,
+      mipLevels: descriptor.mipLevels,
+      sourceCols: descriptor.sourceCols,
+      sourceRows: descriptor.sourceRows,
+      sourceLayerCount: descriptor.sourceLayerCount,
+      remap: descriptor.remap,
+      isIdentity: descriptor.isIdentity,
+      sourcePngs: descriptor.sourcePngs,
+      descriptor: {
+        path: PREVIEW_ATLAS_FILE,
+        size: descSize,
+        sha256: descSha256,
+        url: `/media/catalog/${folder}/${PREVIEW_ATLAS_FILE}?v=${descSha256.slice(0, 12)}`,
+      },
+      arrays,
+      transcoder,
+    };
+  } finally {
+    fs.rmSync(stageDir, { recursive: true, force: true });
+  }
 };
 
 const writeWorldDelivery = (id, folder, files, outDir) => {
@@ -64,8 +130,15 @@ const writeWorldDelivery = (id, folder, files, outDir) => {
     }
     entries.push({ path: rel, size: bytes.byteLength, sha256, parts });
   }
+  const preview = buildWorldPreviewManifest(folder, normalized, outDir);
   const inventory = validateWorldDelivery(
-    { schemaVersion: 1, id, baseDir: folder, files: entries },
+    {
+      schemaVersion: 1,
+      id,
+      baseDir: folder,
+      files: entries,
+      ...(preview ? { preview } : {}),
+    },
     id,
   );
   const deliveryBytes = Buffer.from(JSON.stringify(inventory));

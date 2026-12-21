@@ -17,10 +17,15 @@ const MIME_BY_EXT = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
+  '.ktx2': 'image/ktx2',
   '.glb': 'model/gltf-binary',
   '.json': 'application/json',
   '.bin': 'application/octet-stream',
 };
+const PREVIEW_PLACEHOLDER_DATA_URL =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+const PREVIEW_GEN_RE = /^[a-f0-9]{16}$/u;
+const PREVIEW_SLOT_IDS = ['base', 'mr', 'normal'];
 
 const compareText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -80,6 +85,99 @@ const validateParts = (entry, entryPath, baseDir) => {
   }
 };
 
+const validatePreviewAssetRef = (ref, label, expectedPrefix) => {
+  if (!ref || typeof ref !== 'object') throw new Error(`Invalid preview ref: ${label}`);
+  if (!isSafeRelativePath(ref.path))
+    throw new Error(`Unsafe preview path for ${label}: ${ref.path}`);
+  if (!Number.isSafeInteger(ref.size) || ref.size <= 0 || ref.size > WORLD_PART_MAX_BYTES) {
+    throw new Error(`Preview asset ${label} exceeds part size cap: ${ref.size}`);
+  }
+  if (typeof ref.sha256 !== 'string' || !SHA256_HEX_RE.test(ref.sha256)) {
+    throw new Error(`Invalid preview sha256 for ${label}`);
+  }
+  if (!isSafeSameOriginUrl(ref.url)) {
+    throw new Error(`Unsafe preview url for ${label}: ${ref.url}`);
+  }
+  const clean = ref.url.split('?')[0];
+  if (clean !== `${expectedPrefix}${ref.path}`) {
+    throw new Error(`Preview url mismatch for ${label}: ${ref.url}`);
+  }
+};
+
+const validatePreviewManifest = (preview, baseDir, filePaths) => {
+  if (!preview || typeof preview !== 'object' || Array.isArray(preview)) {
+    throw new Error('World delivery preview must be an object');
+  }
+  if (preview.schemaVersion !== 1) {
+    throw new Error(`Unsupported preview schemaVersion: ${preview.schemaVersion}`);
+  }
+  if (typeof preview.generation !== 'string' || !PREVIEW_GEN_RE.test(preview.generation)) {
+    throw new Error(`Invalid preview generation: ${preview.generation}`);
+  }
+  if (preview.basisFormat !== 'UASTC' && preview.basisFormat !== 'ETC1S') {
+    throw new Error(`Unsupported preview basisFormat: ${preview.basisFormat}`);
+  }
+  if (
+    !Number.isSafeInteger(preview.tilePx) ||
+    preview.tilePx < 4 ||
+    (preview.tilePx & (preview.tilePx - 1)) !== 0
+  ) {
+    throw new Error(`Invalid preview tilePx: ${preview.tilePx}`);
+  }
+  if (
+    !Number.isSafeInteger(preview.layerCount) ||
+    preview.layerCount < 1 ||
+    preview.layerCount > 255
+  ) {
+    throw new Error(`Invalid preview layerCount: ${preview.layerCount}`);
+  }
+  const expectedMips = Math.floor(Math.log2(preview.tilePx)) + 1;
+  if (preview.mipLevels !== expectedMips) {
+    throw new Error(`Invalid preview mipLevels: ${preview.mipLevels}`);
+  }
+  if (
+    !Number.isSafeInteger(preview.sourceLayerCount) ||
+    preview.sourceLayerCount < preview.layerCount ||
+    !Array.isArray(preview.remap) ||
+    preview.remap.length !== preview.sourceLayerCount
+  ) {
+    throw new Error('Invalid preview remap table');
+  }
+  const seenTargets = new Set();
+  for (const mapped of preview.remap) {
+    if (!Number.isInteger(mapped) || mapped < -1 || mapped >= preview.layerCount) {
+      throw new Error(`Preview remap entry out of bounds: ${mapped}`);
+    }
+    if (mapped >= 0) {
+      if (seenTargets.has(mapped)) throw new Error(`Duplicate preview remap target: ${mapped}`);
+      seenTargets.add(mapped);
+    }
+  }
+  if (seenTargets.size !== preview.layerCount) {
+    throw new Error('Preview remap table is incomplete');
+  }
+  const worldPrefix = `/media/catalog/${baseDir}/`;
+  validatePreviewAssetRef(preview.descriptor, 'descriptor', worldPrefix);
+  if (filePaths.has(preview.descriptor.path)) {
+    throw new Error(`Preview descriptor overlaps delivery files: ${preview.descriptor.path}`);
+  }
+  if (!preview.arrays || typeof preview.arrays !== 'object') {
+    throw new Error('World delivery preview missing arrays');
+  }
+  for (const id of PREVIEW_SLOT_IDS) {
+    const entry = preview.arrays[id];
+    validatePreviewAssetRef(entry, `arrays.${id}`, worldPrefix);
+    if (filePaths.has(entry.path)) {
+      throw new Error(`Preview array overlaps delivery files: ${entry.path}`);
+    }
+    if (!isSafeRelativePath(preview.sourcePngs?.[id])) {
+      throw new Error(`Invalid preview sourcePngs.${id}`);
+    }
+  }
+  validatePreviewAssetRef(preview.transcoder?.js, 'transcoder.js', '/media/catalog/');
+  validatePreviewAssetRef(preview.transcoder?.wasm, 'transcoder.wasm', '/media/catalog/');
+};
+
 const validateWorldDelivery = (raw, expectedId) => {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error('World delivery inventory must be an object');
@@ -97,6 +195,7 @@ const validateWorldDelivery = (raw, expectedId) => {
     throw new Error('World delivery inventory has no files');
   }
   let prevPath = null;
+  const filePaths = new Set();
   for (const entry of raw.files) {
     if (!entry || typeof entry !== 'object') throw new Error('Invalid world delivery file entry');
     if (!isSafeRelativePath(entry.path)) {
@@ -109,6 +208,7 @@ const validateWorldDelivery = (raw, expectedId) => {
       throw new Error(`World delivery paths not strictly sorted: ${entry.path}`);
     }
     prevPath = entry.path;
+    filePaths.add(entry.path);
     if (!Number.isSafeInteger(entry.size) || entry.size < 0) {
       throw new Error(`Invalid world delivery size for ${entry.path}: ${entry.size}`);
     }
@@ -129,6 +229,7 @@ const validateWorldDelivery = (raw, expectedId) => {
       throw new Error(`Unsplit world delivery entry exceeds part cap: ${entry.path}`);
     }
   }
+  if (raw.preview !== undefined) validatePreviewManifest(raw.preview, raw.baseDir, filePaths);
   return raw;
 };
 
@@ -529,6 +630,61 @@ const openWorldDelivery = async (
   );
   let closed = false;
   const activeLeases = new Set();
+  const previewControllers = new Set();
+  let lastPreviewStats = null;
+  const replacedCleanUrls = new Set();
+  let previewAtlasSource = null;
+  if (inventory.preview) {
+    const pv = inventory.preview;
+    for (const id of PREVIEW_SLOT_IDS) {
+      const pngRel = pv.sourcePngs?.[id];
+      if (pngRel) replacedCleanUrls.add(stripQueryHash(`${originDir}${pngRel}`, shared.origin));
+    }
+    previewAtlasSource = {
+      generation: pv.generation,
+      tilePx: pv.tilePx,
+      layerCount: pv.layerCount,
+      mipLevels: pv.mipLevels,
+      sourceCols: pv.sourceCols,
+      sourceRows: pv.sourceRows,
+      sourceLayerCount: pv.sourceLayerCount,
+      basisFormat: pv.basisFormat,
+      remap: pv.remap,
+      isIdentity: Boolean(pv.isIdentity),
+      descriptor: pv.descriptor,
+      arrays: pv.arrays,
+      transcoder: pv.transcoder,
+      fetchVerifiedBytes: (ref, reqSignal) =>
+        fetchVerifiedBytes(ref.url, ref.size, ref.sha256, ref.path, fetchFn, reqSignal || signal),
+      registerController: (ctrl) => {
+        previewControllers.add(ctrl);
+        return () => previewControllers.delete(ctrl);
+      },
+      onStats: (stats) => {
+        lastPreviewStats = stats;
+        globalThis.__ashfoxPreviewAtlasStats = stats;
+      },
+    };
+  }
+
+  const attachPreviewSourceToScene = (scene) => {
+    if (!previewAtlasSource || !scene || typeof scene.traverse !== 'function') return;
+    scene.traverse((obj) => {
+      if (!obj?.isMesh || !obj.material) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const mat of mats) {
+        const ud = mat?.userData;
+        if (!ud) continue;
+        const a = ud.ashfoxTerrainArray;
+        const isTerrain = Boolean(
+          a && Number.isInteger(a.layerCount) && Number.isInteger(a.tilePx),
+        );
+        if (isTerrain || ud.ashfoxSss || ud.ashfoxScatterGrid) {
+          ud.__ashfoxPreviewAtlas = previewAtlasSource;
+        }
+      }
+    });
+  };
 
   const bindLease = (relPath, rec) => {
     rec.holders += 1;
@@ -609,6 +765,7 @@ const openWorldDelivery = async (
 
   const resolveBlobUrl = (url) => {
     const clean = stripQueryHash(url, shared.origin);
+    if (replacedCleanUrls.has(clean)) return PREVIEW_PLACEHOLDER_DATA_URL;
     const entry = byCleanUrl.get(clean);
     if (!entry) return url;
     const live = shared.blobs.get(entry.path);
@@ -624,6 +781,7 @@ const openWorldDelivery = async (
         new URL(uri, resourcePath || shared.origin).href,
         shared.origin,
       );
+      if (replacedCleanUrls.has(resolved)) continue;
       const entry = byCleanUrl.get(resolved);
       if (!entry) continue;
       if (isTextureLive && [...samplerKeys].every((sk) => isTextureLive(uri, sk))) continue;
@@ -663,13 +821,16 @@ const openWorldDelivery = async (
     }
   };
 
-  const loadGlb = (url, opts = {}) =>
-    loadGlbImpl(url, {
+  const loadGlb = async (url, opts = {}) => {
+    const gltf = await loadGlbImpl(url, {
       ...opts,
       fetchFn: scopedFetch,
       resolveUrl: resolveBlobUrl,
       prepareBuffer,
     });
+    attachPreviewSourceToScene(gltf?.scene);
+    return gltf;
+  };
 
   const scopedFetch = async (input, init = {}) => {
     const rawUrl = typeof input === 'string' ? input : input.url;
@@ -690,6 +851,8 @@ const openWorldDelivery = async (
   const dispose = () => {
     if (closed) return;
     closed = true;
+    for (const ctrl of [...previewControllers]) ctrl.dispose();
+    previewControllers.clear();
     for (const release of [...activeLeases]) release();
     releaseSharedDelivery(deliveryUrl, shared);
   };
@@ -697,6 +860,8 @@ const openWorldDelivery = async (
   return {
     deliveryUrl,
     inventory,
+    previewAtlasSource,
+    getPreviewAtlasStats: () => lastPreviewStats,
     acquireBlobUrl,
     resolveBlobUrl,
     prepareBuffer,
