@@ -28,7 +28,7 @@ import {
   fillChunkColumnScratch,
   worldLod0ColumnGrid,
 } from './worldColumns';
-import { worldLodDistances } from './worldLodRing';
+import { worldLodDistances, worldLodErrors } from './worldLodRing';
 import {
   WORLD_HEIGHT_BIN_LAYOUT,
   WORLD_MANIFEST_SCHEMA_VERSION,
@@ -53,6 +53,7 @@ export interface WorldChunkMeta {
   readonly heightMax: number;
   readonly worldHeightMin: number;
   readonly worldHeightMax: number;
+  readonly lodErrors: readonly [number, number, number];
   readonly lodDistances: readonly [number, number, number];
   readonly drawCallsLod0: number;
   readonly scatterCount: number;
@@ -169,6 +170,7 @@ export const collectChunkMeta = (
     heightMax: hBin.max,
     worldHeightMin: hf.heightMin,
     worldHeightMax: hf.heightMax,
+    lodErrors: worldLodErrors(hf),
     lodDistances: worldLodDistances(hf),
     drawCallsLod0,
     scatterCount,

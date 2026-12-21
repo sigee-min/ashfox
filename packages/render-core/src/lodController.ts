@@ -1,10 +1,23 @@
 import * as THREE from 'three';
+import type { LookQualityTier } from '../../../packages/library/sdk/spec/look';
+import {
+  computeBoundsWorldDistance,
+  DEFAULT_LOD_SYMMETRIC_HYSTERESIS,
+  resolveLodErrors,
+  selectLodTierByProjectedError,
+} from '../../../packages/library/sdk/three/core/lodTransition';
 import {
   readAshfoxLodMeta,
   readLodDistances,
   visitTierRoots,
 } from '../../../packages/library/sdk/three/adapters/v185';
 import { isThreeInstancedMesh } from './threeGuards';
+
+interface LodUpdateOptions {
+  readonly renderer?: THREE.WebGLRenderer;
+  readonly viewportHeightPx?: number;
+  readonly quality?: LookQualityTier;
+}
 
 interface MeshGeomStats {
   triangles: number;
@@ -68,10 +81,10 @@ interface LodGroupSet {
   readonly floraNodes: THREE.Object3D[];
   tierStats: Map<string, MeshGeomStats>;
   active: string | null;
-  sphere?: THREE.Sphere;
-  box?: THREE.Box3;
-  distances: readonly number[];
-  hysteresis?: number;
+  bounds: THREE.Sphere | THREE.Box3;
+  errors: readonly [number, number, number];
+  resident: readonly [boolean, boolean, boolean];
+  hysteresis: number;
 }
 
 interface LodData {
@@ -84,12 +97,36 @@ interface LodData {
   radius: number;
   stats: MeshGeomStats;
   groupSets: LodGroupSet[] | null;
+  lastCamera: THREE.Camera | null;
+  lastOptions: LodUpdateOptions;
   readonly lastCameraPos: THREE.Vector3;
 }
 
 const HYSTERESIS = 0.35;
-const GROUP_HYSTERESIS = 8;
-const SCALE_SCRATCH = new THREE.Vector3();
+const TIER_LABELS = ['LOD0', 'LOD1', 'LOD2'] as const;
+const CTRL_SPHERE_SCRATCH = new THREE.Sphere();
+const CTRL_INV_SCRATCH = new THREE.Matrix4();
+const CTRL_LOCAL_MAT_SCRATCH = new THREE.Matrix4();
+const CTRL_BOX_SCRATCH = new THREE.Box3();
+
+const computeLocalBounds = (parent: THREE.Object3D): THREE.Box3 => {
+  parent.updateMatrixWorld(true);
+  CTRL_INV_SCRATCH.copy(parent.matrixWorld).invert();
+  const box = new THREE.Box3();
+  parent.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.geometry) return;
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    if (!mesh.geometry.boundingBox) return;
+    CTRL_LOCAL_MAT_SCRATCH.multiplyMatrices(CTRL_INV_SCRATCH, mesh.matrixWorld);
+    CTRL_BOX_SCRATCH.copy(mesh.geometry.boundingBox).applyMatrix4(CTRL_LOCAL_MAT_SCRATCH);
+    box.union(CTRL_BOX_SCRATCH);
+  });
+  return box.isEmpty() ? new THREE.Box3(new THREE.Vector3(), new THREE.Vector3()) : box;
+};
+
+const tierIndexOf = (label: string | null): number =>
+  label === 'LOD2' ? 2 : label === 'LOD1' ? 1 : 0;
 
 const addStats = (stats: MeshGeomStats, delta: MeshGeomStats | undefined, sign: 1 | -1): void => {
   if (!delta) return;
@@ -109,90 +146,144 @@ const showNodes = (
   addStats(stats, tierStats.get(next), 1);
 };
 
-const pickGroupTier = (set: LodGroupSet, distance: number): string => {
-  const [d1 = 96, d2 = 192] = set.distances;
-  const rawBand = set.hysteresis ?? GROUP_HYSTERESIS;
-  const band = (d: number) => (rawBand > 0 && rawBand < 1 ? d * rawBand : rawBand);
-  const h = (tier: string, d: number) => (set.active === tier ? -band(d) : band(d));
-  if (set.tiers.has('LOD2') && distance >= d2 + h('LOD2', d2)) return 'LOD2';
-  if (set.tiers.has('LOD1') && distance >= d1 + h('LOD1', d1)) return 'LOD1';
-  return set.tiers.has('LOD0') ? 'LOD0' : [...set.tiers.keys()].sort()[0]!;
+const pickGroupTier = (
+  set: LodGroupSet,
+  camera: THREE.Camera,
+  options: LodUpdateOptions,
+): string => {
+  const idx = selectLodTierByProjectedError(
+    set.errors,
+    camera,
+    set.bounds,
+    set.parent,
+    tierIndexOf(set.active),
+    {
+      quality: options.quality,
+      renderer: options.renderer,
+      viewportHeightPx: options.viewportHeightPx,
+      hysteresis: set.hysteresis,
+      resident: set.resident,
+    },
+  );
+  return TIER_LABELS[idx] ?? 'LOD0';
 };
 
 const collectLodGroupSets = (root: THREE.Object3D) => {
-  const byParent = new Map<THREE.Object3D, LodGroupSet>();
+  const byParent = new Map<
+    THREE.Object3D,
+    {
+      readonly parent: THREE.Object3D;
+      readonly lodNode: THREE.LOD | null;
+      readonly tiers: Map<string, THREE.Object3D[]>;
+      readonly floraNodes: THREE.Object3D[];
+    }
+  >();
   visitTierRoots(root, (obj, tier) => {
     if (!obj.parent) return;
     const lodNode = obj.parent instanceof THREE.LOD ? obj.parent : null;
     const owner = lodNode?.parent ?? obj.parent;
-    const set = byParent.get(owner) ?? {
+    const entry = byParent.get(owner) ?? {
       parent: owner,
       lodNode,
       tiers: new Map(),
       floraNodes: [],
-      tierStats: new Map(),
-      active: null,
-      distances: [],
     };
     const label = `LOD${tier}`;
-    const list = set.tiers.get(label) ?? [];
+    const list = entry.tiers.get(label) ?? [];
     list.push(obj);
-    set.tiers.set(label, list);
-    byParent.set(owner, set);
+    entry.tiers.set(label, list);
+    byParent.set(owner, entry);
   });
   root.updateMatrixWorld(true);
   const sets: LodGroupSet[] = [];
   const tierRoots = new Set<THREE.Object3D>();
-  for (const [parent, set] of byParent) {
-    if (set.tiers.size === 0) continue;
-    if (set.lodNode) set.lodNode.autoUpdate = false;
-    set.tierStats = measureTierStats(set.tiers, tierRoots);
+  for (const [parent, entry] of byParent) {
+    if (entry.tiers.size === 0) continue;
+    if (entry.lodNode) entry.lodNode.autoUpdate = false;
+    const tierStats = measureTierStats(entry.tiers, tierRoots);
     for (const child of parent.children) {
       if ((child.userData as { ashfoxRole?: unknown } | undefined)?.ashfoxRole === 'flora_ground')
-        set.floraNodes.push(child);
+        entry.floraNodes.push(child);
     }
-    const lod = readAshfoxLodMeta(parent);
-    set.distances = readLodDistances(parent).slice(1);
-    if (Array.isArray(lod?.sphere)) {
-      const [x, y, z, r] = lod.sphere;
-      parent.getWorldScale(SCALE_SCRATCH);
-      const scaleMax = Math.max(
-        Math.abs(SCALE_SCRATCH.x),
-        Math.abs(SCALE_SCRATCH.y),
-        Math.abs(SCALE_SCRATCH.z),
-        1,
-      );
-      set.sphere = new THREE.Sphere(parent.localToWorld(new THREE.Vector3(x, y, z)), r * scaleMax);
-      set.hysteresis = lod.hysteresis ?? GROUP_HYSTERESIS;
-    } else {
-      set.box = new THREE.Box3().setFromObject(parent);
-      if (lod?.hysteresis !== undefined) set.hysteresis = lod.hysteresis;
-    }
-    sets.push(set);
+    const lod = readAshfoxLodMeta(parent) as
+      (ReturnType<typeof readAshfoxLodMeta> & { readonly errors?: readonly number[] }) | undefined;
+    const refDistances = readLodDistances(parent);
+    const resolvedErrors = resolveLodErrors(lod?.errors, refDistances);
+    const errors: readonly [number, number, number] = [
+      0,
+      resolvedErrors[1] ?? 0,
+      resolvedErrors[2] ?? resolvedErrors[1] ?? 0,
+    ];
+    const bounds: THREE.Sphere | THREE.Box3 = Array.isArray(lod?.sphere)
+      ? new THREE.Sphere(
+          new THREE.Vector3(lod.sphere[0], lod.sphere[1], lod.sphere[2]),
+          lod.sphere[3],
+        )
+      : computeLocalBounds(parent);
+    const resident: readonly [boolean, boolean, boolean] = [
+      entry.tiers.has('LOD0'),
+      entry.tiers.has('LOD1'),
+      entry.tiers.has('LOD2'),
+    ];
+    sets.push({
+      parent,
+      lodNode: entry.lodNode,
+      tiers: entry.tiers,
+      floraNodes: entry.floraNodes,
+      tierStats,
+      active: null,
+      bounds,
+      errors,
+      resident,
+      hysteresis: lod?.hysteresis ?? DEFAULT_LOD_SYMMETRIC_HYSTERESIS,
+    });
   }
   return { sets, tierRoots };
 };
 
-const updateGroups = (s: LodData, cameraPos: THREE.Vector3, forced: string | null): boolean => {
+const groupWorldDistance = (
+  set: LodGroupSet,
+  camera: THREE.Camera | null,
+  fallbackPos: THREE.Vector3,
+): number => {
+  if (camera) return computeBoundsWorldDistance(set.bounds, set.parent, camera);
+  const src =
+    set.bounds instanceof THREE.Sphere
+      ? CTRL_SPHERE_SCRATCH.copy(set.bounds).applyMatrix4(set.parent.matrixWorld)
+      : CTRL_BOX_SCRATCH.copy(set.bounds).applyMatrix4(set.parent.matrixWorld);
+  return Math.max(0, src.distanceToPoint(fallbackPos));
+};
+
+const updateGroups = (
+  s: LodData,
+  camera: THREE.Camera | null,
+  options: LodUpdateOptions,
+  forced: string | null,
+): boolean => {
   if (!s.groupSets) return false;
   let changed = false;
   let nearest = Infinity;
   for (const set of s.groupSets) {
-    const distance = set.sphere
-      ? Math.max(0, set.sphere.distanceToPoint(cameraPos))
-      : (set.box?.distanceToPoint(cameraPos) ?? 0);
+    const worldDist = groupWorldDistance(set, camera, s.lastCameraPos);
     for (const fn of set.floraNodes) {
       const cull = (fn.userData as { cullDistanceM?: unknown } | undefined)?.cullDistanceM;
-      fn.visible = forced ? forced === 'LOD0' : distance <= (typeof cull === 'number' ? cull : 132);
+      fn.visible = forced
+        ? forced === 'LOD0'
+        : worldDist <= (typeof cull === 'number' ? cull : 132);
     }
-    const tier = forced && set.tiers.has(forced) ? forced : pickGroupTier(set, distance);
+    const tier =
+      forced && set.tiers.has(forced)
+        ? forced
+        : camera
+          ? pickGroupTier(set, camera, options)
+          : (set.active ?? TIER_LABELS.find((l) => set.tiers.has(l)) ?? 'LOD0');
     if (set.active !== tier) {
       showNodes(set.tiers, set.tierStats, s.stats, set.active, tier);
       set.active = tier;
       changed = true;
     }
-    if (distance < nearest) {
-      nearest = distance;
+    if (worldDist < nearest) {
+      nearest = worldDist;
       s.activeLod = set.active;
     }
   }
@@ -219,7 +310,13 @@ const readState = (s: LodData): LodState => ({
   vertices: s.stats.vertices,
 });
 
-const attachModel = (s: LodData, root: THREE.Object3D, bounds: THREE.Box3): void => {
+const attachModel = (
+  s: LodData,
+  root: THREE.Object3D,
+  bounds: THREE.Box3,
+  camera?: THREE.Camera,
+  options?: LodUpdateOptions,
+): void => {
   s.tiers = new Map();
   visitTierRoots(root, (obj, tier) => {
     const label = `LOD${tier}`;
@@ -227,16 +324,28 @@ const attachModel = (s: LodData, root: THREE.Object3D, bounds: THREE.Box3): void
     list.push(obj);
     s.tiers.set(label, list);
   });
-  s.availableLods = ['LOD0', 'LOD1', 'LOD2'].filter((label) => s.tiers.has(label));
+  s.availableLods = TIER_LABELS.filter((label) => s.tiers.has(label));
   s.center = bounds.getCenter(new THREE.Vector3());
   s.radius = Math.max(0.25, bounds.getSize(new THREE.Vector3()).length() * 0.5);
   s.lodMode = 'auto';
   s.activeLod = null;
+  if (camera) {
+    s.lastCamera = camera;
+    camera.getWorldPosition(s.lastCameraPos);
+  }
+  if (options) s.lastOptions = options;
   if ((root?.userData as { worldMeta?: unknown } | undefined)?.worldMeta) {
     const collected = collectLodGroupSets(root);
     s.groupSets = collected.sets;
     s.stats = measureBaseGeometry(root, collected.tierRoots);
-    updateGroups(s, s.center.clone().add(new THREE.Vector3(0, s.radius, 0)), null);
+    if (!camera) s.lastCameraPos.copy(s.center).add(new THREE.Vector3(0, s.radius, 0));
+    const worldMeta = (root.userData as { worldMeta?: { quality?: LookQualityTier } }).worldMeta;
+    const effectiveOpts =
+      options?.quality !== undefined || worldMeta?.quality === undefined
+        ? (options ?? s.lastOptions)
+        : { ...(options ?? s.lastOptions), quality: worldMeta.quality };
+    s.lastOptions = effectiveOpts;
+    updateGroups(s, camera ?? null, effectiveOpts, null);
     return;
   }
   s.groupSets = null;
@@ -260,16 +369,34 @@ const setLodMode = (s: LodData, mode: string | null | undefined): LodState => {
     s.lodMode = 'auto';
     return readState(s);
   }
-  if (s.groupSets) updateGroups(s, s.lastCameraPos, s.lodMode === 'auto' ? null : s.lodMode);
-  else applyTierVisibility(s, s.lodMode !== 'auto' ? s.lodMode : (s.availableLods[0] ?? null));
+  if (s.groupSets) {
+    updateGroups(s, s.lastCamera, s.lastOptions, s.lodMode === 'auto' ? null : s.lodMode);
+  } else {
+    applyTierVisibility(s, s.lodMode !== 'auto' ? s.lodMode : (s.availableLods[0] ?? null));
+  }
   return readState(s);
 };
 
-const updateLod = (s: LodData, cameraPos: THREE.Vector3): boolean => {
-  s.lastCameraPos.copy(cameraPos);
-  if (s.groupSets) return s.lodMode === 'auto' ? updateGroups(s, cameraPos, null) : false;
+const updateLod = (
+  s: LodData,
+  cameraOrPos: THREE.Camera | THREE.Vector3,
+  options?: LodUpdateOptions,
+): boolean => {
+  const camera = (cameraOrPos as THREE.Camera).isCamera ? (cameraOrPos as THREE.Camera) : null;
+  if (camera) {
+    s.lastCamera = camera;
+    camera.getWorldPosition(s.lastCameraPos);
+  } else {
+    s.lastCameraPos.copy(cameraOrPos as THREE.Vector3);
+  }
+  if (options) s.lastOptions = options;
+  if (s.groupSets) {
+    return s.lodMode === 'auto'
+      ? updateGroups(s, camera ?? s.lastCamera, s.lastOptions, null)
+      : false;
+  }
   if (s.lodMode !== 'auto' || s.availableLods.length <= 1) return false;
-  const ratio = cameraPos.distanceTo(s.center) / Math.max(s.radius, 0.001);
+  const ratio = s.lastCameraPos.distanceTo(s.center) / Math.max(s.radius, 0.001);
   const next =
     s.tiers.has('LOD2') && ratio >= (s.activeLod === 'LOD2' ? 8.5 - HYSTERESIS : 8.5 + HYSTERESIS)
       ? 'LOD2'
@@ -280,7 +407,7 @@ const updateLod = (s: LodData, cameraPos: THREE.Vector3): boolean => {
   return next && next !== s.activeLod ? applyTierVisibility(s, next) : false;
 };
 
-/** Creates an O(1) incremental LOD visibility and geometry stats controller. */
+/** Creates an incremental LOD visibility and geometry stats controller. */
 export const createLodController = () => {
   const s: LodData = {
     tiers: new Map(),
@@ -292,12 +419,20 @@ export const createLodController = () => {
     radius: 1,
     stats: { triangles: 0, vertices: 0 },
     groupSets: null,
+    lastCamera: null,
+    lastOptions: {},
     lastCameraPos: new THREE.Vector3(),
   };
   return {
-    attachModel: (root: THREE.Object3D, bounds: THREE.Box3) => attachModel(s, root, bounds),
+    attachModel: (
+      root: THREE.Object3D,
+      bounds: THREE.Box3,
+      camera?: THREE.Camera,
+      options?: LodUpdateOptions,
+    ) => attachModel(s, root, bounds, camera, options),
     setLod: (mode: string | null | undefined) => setLodMode(s, mode),
-    update: (cameraPos: THREE.Vector3) => updateLod(s, cameraPos),
+    update: (cameraOrPos: THREE.Camera | THREE.Vector3, options?: LodUpdateOptions) =>
+      updateLod(s, cameraOrPos, options),
     getState: () => readState(s),
     reset(): void {
       s.groupSets = null;
@@ -306,6 +441,8 @@ export const createLodController = () => {
       s.availableLods = [];
       s.lodMode = 'auto';
       s.activeLod = null;
+      s.lastCamera = null;
+      s.lastOptions = {};
       s.stats = { triangles: 0, vertices: 0 };
     },
   };

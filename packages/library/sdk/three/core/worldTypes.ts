@@ -275,6 +275,7 @@ export interface AshfoxWorldChunkMeta {
   readonly boundsMax: readonly [number, number, number];
   readonly heightMin: number;
   readonly heightMax: number;
+  readonly lodErrors?: readonly [number, number, number];
   readonly navRes?: number;
   readonly zoneIds?: readonly string[];
   readonly landmarkCount?: number;

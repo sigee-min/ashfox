@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { ENCOUNTER_SEED_MIX, ENCOUNTER_XORSHIFT } from '../../spec/runtime';
 import { attachLodTiers } from './helpers';
 import {
-  computeChunkWorldDistance,
+  computeBoundsWorldDistance,
   DEFAULT_LOD_SYMMETRIC_HYSTERESIS,
   isLodTierResident,
-  scaleLodDistanceByFov,
-  selectLodTierWithHysteresis,
+  resolveLodErrors,
+  selectLodTierByProjectedError,
   stepLodTransition,
   type LodTransitionOptions,
   type LodTransitionSnapshot,
@@ -21,6 +21,7 @@ import type {
 } from './worldTypes';
 
 const LOD_DISTANCES_SCRATCH: number[] = [];
+const LOD_ERRORS_SCRATCH: number[] = [];
 const LOD_RESIDENT_SCRATCH: boolean[] = [];
 
 interface HorizonTileEntry {
@@ -129,8 +130,7 @@ export function updateChunkLodByBounds(
 ): LodTransitionSnapshot | undefined {
   const levels = lod.levels;
   if (levels.length < 2) return undefined;
-  const worldDist = computeChunkWorldDistance(meta, worldRoot, camera);
-  const lodDist = scaleLodDistanceByFov(worldDist, camera);
+  const worldDist = computeBoundsWorldDistance(meta, worldRoot, camera);
   LOD_DISTANCES_SCRATCH.length = levels.length;
   LOD_RESIDENT_SCRATCH.length = levels.length;
   let current = 0;
@@ -142,7 +142,20 @@ export function updateChunkLodByBounds(
     if (lv.object.visible) current = i;
     if (i === 1 && lv.hysteresis > 0) hysteresis = lv.hysteresis;
   }
-  const desired = selectLodTierWithHysteresis(lodDist, LOD_DISTANCES_SCRATCH, current, hysteresis);
+  resolveLodErrors(meta.lodErrors, LOD_DISTANCES_SCRATCH, LOD_ERRORS_SCRATCH);
+  const desired = selectLodTierByProjectedError(
+    LOD_ERRORS_SCRATCH,
+    camera,
+    meta,
+    worldRoot,
+    current,
+    {
+      quality: options?.quality,
+      renderer: options?.renderer,
+      viewportHeightPx: options?.viewportHeightPx,
+      hysteresis,
+    },
+  );
   const snapshot = stepLodTransition(lod, desired, LOD_RESIDENT_SCRATCH, options);
   const host = lod.parent;
   if (host) {

@@ -36,6 +36,7 @@ import {
   syncDynamicLifeWetExposure,
 } from './worldWetExposure';
 import { createWorldStreamer } from './worldStream';
+import { refreshChunkLod } from './lodTransition';
 import { applyWaterRayUniforms } from './worldWater';
 import { createWorldWeatherController } from './worldWeather';
 import type {
@@ -259,6 +260,19 @@ const syncWorldWetFloor = (
   return wetness.getState();
 };
 
+const setWorldLodAutoUpdate = (
+  root: THREE.Object3D,
+  auto: boolean,
+  camera?: THREE.Camera,
+  forceImmediate = false,
+): void => {
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.LOD)) return;
+    obj.autoUpdate = auto;
+    if (camera) refreshChunkLod(obj, camera, forceImmediate);
+  });
+};
+
 function createWorldHandle(
   ambience: Awaited<ReturnType<typeof createWorldAmbience>>,
   manifest: AshfoxWorldManifest,
@@ -299,6 +313,7 @@ function createWorldHandle(
     ...(manifest.water ? { water: manifest.water } : {}),
     waterFlowSpeed: manifest.waterFlowSpeed,
     seaLevel: manifest.seaLevel,
+    quality: worldOpts.quality,
     worldState: manifest.worldState,
   };
   let quality = worldOpts.quality;
@@ -618,13 +633,6 @@ function createWorldHandle(
       syncDynamicEntityWetExposure(entity, handle.queryWetExposureAt);
     }
   };
-  const setLodAutoUpdate = (auto: boolean): void => {
-    root.traverse((obj) => {
-      if (!(obj instanceof THREE.LOD)) return;
-      obj.autoUpdate = auto;
-      if (!auto) obj.levels.forEach((lv, i) => void (lv.object.visible = i === 0));
-    });
-  };
   const handle: AshfoxWorldHandle = {
     id: manifest.id,
     manifest,
@@ -658,6 +666,8 @@ function createWorldHandle(
     setQuality(tier) {
       if (disposed || quality === tier) return;
       quality = readWorldQuality(tier);
+      (root.userData.worldMeta as { quality?: LookQualityTier }).quality = quality;
+      if (attachedCamera) setWorldLodAutoUpdate(root, !stillLodHeld, attachedCamera, true);
       weatherVfx.setQuality(quality);
       lighting.setQuality(quality, scene);
       updateWorldPomQuality(root, quality);
@@ -754,14 +764,14 @@ function createWorldHandle(
       if (disposed) return;
       if (stillLodHeld) {
         stillLodHeld = false;
-        setLodAutoUpdate(true);
+        setWorldLodAutoUpdate(root, true);
       }
       syncFrameVisuals(dt, camera, false);
     },
     updateStill(camera, time = 1) {
       if (disposed) return;
       stillLodHeld = true;
-      setLodAutoUpdate(false);
+      setWorldLodAutoUpdate(root, false, camera, true);
       water.time.value = 0;
       floraTimeUniform.value = 0;
       life.reset();

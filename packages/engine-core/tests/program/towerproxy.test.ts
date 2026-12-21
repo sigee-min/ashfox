@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
-import { worldLodDistances } from '../../src/export/targets/gltf/world/worldLodRing';
+import { projectLodReferenceDistance } from '../../../../packages/library/sdk/spec/look';
+import {
+  worldLodDistances,
+  worldLodErrors,
+} from '../../src/export/targets/gltf/world/worldLodRing';
 import { buildTowerProxyMesh } from '../../src/export/targets/gltf/world/worldTowerProxy';
 import { waitForMeshoptEncoder } from '../../src/index';
 import { registerTest } from '../support/pending';
@@ -57,6 +61,12 @@ registerTest(
   (async () => {
     await waitForMeshoptEncoder();
     const product = compileTowerProxyWorld();
+    const hf = product.heightfield;
+    const errs = worldLodErrors(hf);
+    assert.deepEqual(
+      worldLodDistances(hf),
+      errs.map((e, i) => projectLodReferenceDistance(e, i)),
+    );
     const mesh = buildTowerProxyMesh(product)!;
     const towers = product.settlements.reduce(
       (n, s) => n + s.placements.filter((p) => p.stack).length,
