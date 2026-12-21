@@ -51,6 +51,29 @@ export type WorldScatterBiome = WorldBiomeId;
 export const WORLD_SCATTER_AVOIDS = ['settlements', 'roads', 'routes', 'water', 'cliffs'] as const;
 export type WorldScatterAvoid = (typeof WORLD_SCATTER_AVOIDS)[number];
 
+export const WORLD_SCATTER_EXCLUDE_TAGS = [
+  'corridor',
+  'road',
+  'paved',
+  'deck',
+  'bridge',
+  'flora',
+  'vegetation',
+  'water',
+  'wet',
+  'shore',
+  'coast',
+  'cliff',
+  'steep',
+  'cave',
+  'portal',
+  'building',
+  'plaza',
+  'settlement',
+  'village',
+] as const;
+export type WorldScatterExcludeTag = (typeof WORLD_SCATTER_EXCLUDE_TAGS)[number];
+
 export type WorldCaveLighting = (typeof WORLD_CAVE_LIGHTINGS)[number];
 
 export const WORLD_CHAMBER_PILLARS = ['natural', 'timber', 'masonry', 'concrete', 'none'] as const;
@@ -322,7 +345,7 @@ export interface WorldScatterSpec {
   readonly alongEdge?: readonly [number, number];
   readonly inset?: number;
   readonly poissonSpacing?: number;
-  readonly excludeMask?: readonly string[];
+  readonly excludeMask?: readonly WorldScatterExcludeTag[];
   readonly span: SourceSpan;
 }
 
