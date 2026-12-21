@@ -439,14 +439,15 @@ if (!ashfoxVaries || uAshfoxHasOrmhArr < 0.5) {
   if (ashfoxHexW.y > 0.0005) ashfoxOrmh += ashfoxHexW.y * ashfoxSampleOrmhTap(ashfoxTapUv1, ashfoxArrLayer, ashfoxTapDx1, ashfoxTapDy1);
   if (ashfoxHexW.z > 0.0005) ashfoxOrmh += ashfoxHexW.z * ashfoxSampleOrmhTap(ashfoxTapUv2, ashfoxArrLayer, ashfoxTapDx2, ashfoxTapDy2);
 }
-vec3 ashfoxMacro = ashfoxMacroVariation(vAshfoxWorldPos);
-float ashfoxMacroCrevice = uAshfoxHasOrmhArr > 0.5
-  ? clamp((1.0 - ashfoxOrmh.r) * 0.62 + (1.0 - smoothstep(0.16, 0.72, ashfoxOrmh.a)) * 0.38, 0.0, 1.0)
-  : 0.0;
-float ashfoxMacroField = ashfoxMacro.x / max(ASHFOX_MACRO_ALBEDO_AMP, 0.001);
-float ashfoxMacroMoisture = 1.0 - smoothstep(-0.62, 0.18, ashfoxMacroField);
-float ashfoxMacroGrime = clamp(ashfoxMacroMoisture * 0.65 + (1.0 - smoothstep(-0.35, 0.45, ashfoxMacroField)) * 0.35, 0.0, 1.0) * ashfoxMacroCrevice;
-float ashfoxMacroMoss = ashfoxMacroMoisture * ashfoxMacroCrevice * smoothstep(0.28, 0.86, ashfoxWorldNormal.y);
+AshfoxWeatherField ashfoxWeatherField = ashfoxEvalWeatherField(
+  vAshfoxWorldPos,
+  ashfoxWorldNormal,
+  ashfoxOrmh.r,
+  ashfoxOrmh.a,
+  uAshfoxHasOrmhArr > 0.5,
+  vec2(ASHFOX_MACRO_NEAR_M, ASHFOX_MACRO_FAR_M)
+);
+vec3 ashfoxMacro = ashfoxWeatherField.signal * vec3(ASHFOX_MACRO_ALBEDO_AMP, ASHFOX_MACRO_HUE_AMP, -ASHFOX_MACRO_ROUGH_AMP);
 #if ASHFOX_SURFACE_DETAIL
 vec3 ashfoxDetailView = cameraPosition - vAshfoxWorldPos;
 float ashfoxDetailDistanceSq = dot(ashfoxDetailView, ashfoxDetailView);
@@ -483,8 +484,8 @@ float ashfoxMicroRough = ashfoxSurfaceDetail.z;
 #endif
   sampledDiffuseColor.rgb *= (1.0 + ashfoxMacro.x * 1.45) * vec3(1.0 + ashfoxMacro.y, 1.0, 1.0 - ashfoxMacro.y);
   // Continuous world-space multi-block grime, dampness & moss across chunk seams (zero per-block repeat).
-  sampledDiffuseColor.rgb *= 1.0 - ashfoxMacroGrime * 0.34;
-  sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, sampledDiffuseColor.rgb * vec3(0.52, 0.88, 0.4), ashfoxMacroMoss * 0.56);
+  sampledDiffuseColor.rgb *= 1.0 - ashfoxWeatherField.dirt * 0.34;
+  sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, sampledDiffuseColor.rgb * vec3(0.52, 0.88, 0.4), ashfoxWeatherField.moss * 0.56);
   diffuseColor *= sampledDiffuseColor;
 #if ASHFOX_BEVEL
   diffuseColor.rgb *= 1.0 + ashfoxBevel.z - ASHFOX_CAVITY_SHADE * ashfoxCavity;
@@ -496,7 +497,7 @@ float ashfoxMicroRough = ashfoxSurfaceDetail.z;
 
 // @section arr_rough_frag
 float roughnessFactor = roughness * ashfoxOrmh.g;
-roughnessFactor += ashfoxMacro.z - ashfoxMacroGrime * 0.12 + ashfoxMacroMoss * 0.16;
+roughnessFactor += ashfoxMacro.z - ashfoxWeatherField.dirt * 0.12 + ashfoxWeatherField.moss * 0.16;
 #if ASHFOX_BEVEL
 roughnessFactor -= ashfoxBevel.z * 0.65;
 #endif
@@ -710,9 +711,7 @@ ashfoxWetFilmGrain = uAshfoxHasOrmhArr > 0.5 ? clamp(ashfoxOrmh.a, 0.0, 1.0) : 0
 ashfoxWetFilmPorosity = (ashfoxSurfaceFlags & 64u) != 0u
   ? float((ashfoxSurfaceFlags >> 7u) & 255u) / 255.0
   : (1.0 - metalnessFactor) * clamp(roughnessFactor, 0.15, 1.0);
-ashfoxWetFilmBasin = (ashfoxSurfaceFlags & 64u) != 0u
-  ? clamp(ashfoxNormAlpha, 0.0, 1.0) * (1.0 - smoothstep(0.24, 0.62, ashfoxWetFilmGrain))
-  : 0.0;
+ashfoxWetFilmBasin = 0.0;
 #if ASHFOX_SURFACE_CLEARCOAT
 ashfoxCoat = ashfoxClassOptics.zw;
 #endif

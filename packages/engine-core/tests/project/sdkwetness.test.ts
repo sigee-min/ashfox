@@ -211,14 +211,32 @@ vec4 evalPbrSurface(float skyExp, float wetLevel, float puddleCov, float rainInt
       __dirname,
       '../../../../packages/library/sdk/three/adapters/v185/shaders',
     );
-    const aerialFn = fs
-      .readFileSync(path.join(v185, 'worldAerial.glsl'), 'utf8')
-      .match(/float ashfoxBankCapillaryMask[\s\S]*?return clamp\(min\(deep[\s\S]*?\n\}/)![0];
+    const aerialSrc = fs.readFileSync(path.join(v185, 'worldAerial.glsl'), 'utf8');
+    const postSrc = fs.readFileSync(path.join(v185, 'post.glsl'), 'utf8');
+    const filmGlsl = fs.readFileSync(path.join(v185, 'surfaceFilm.glsl'), 'utf8');
+    assert.ok(
+      !/gbufNoise|gbufHash/.test(postSrc) &&
+        !aerialSrc.split('// @section wetness_body')[1]!.includes('ashfoxWetPuddleMask('),
+    );
     const dirVisFn = fs
       .readFileSync(path.join(v185, 'atlasPom.glsl'), 'utf8')
       .match(/float ashfoxPomDirectionalVis[\s\S]*?\n#endif\n#endif/)![0]
       .replace(/\n#endif\n#endif$/, '');
     const pomStub = `const float uAshfoxSunElevation = 1.0;\n#define ASHFOX_POM_SHADOW_STEPS 6\nfloat ashfoxPomFetch(vec2 uv, float l) { return (uv.x > 0.4 && uv.x < 0.6) ? 0.15 : 0.95; }`;
+    const wfAt = (x: number, y: number, z: number) =>
+      `ashfoxEvalWeatherField(vec3(${gf(x)}, ${gf(y)}, ${gf(z)}), vec3(0.0, 1.0, 0.0), 0.5, 0.2, true, vec2(24.0, 96.0))`;
+    const pf = (
+      hb: number,
+      bp: number,
+      aff: number,
+      por: number,
+      rw: number,
+      pc: number,
+      up: number,
+      h: number,
+      pw = 0.8,
+    ) =>
+      `ashfoxSurfacePoolFilm(${gf(hb)}, ${gf(bp)}, ${gf(aff)}, ${gf(por)}, ${gf(rw)}, ${gf(pc)}, ${gf(up)}, ${gf(h)}, ${gf(pw)})`;
     const bindProbes = [
       `vec4(${sampleShore(13.5, 18.1, 10, 1.0)}, ${sampleShore(-20, 18.1, -20, 1.0)}, ${sampleShore(-20, 2.1, -20, 1.0)}, ${sampleShore(13.5, 18.1, 10, 0.0)})`,
       `evalPbrSurface(1.0, 0.0, 0.0, 0.0, 0.0)`,
@@ -229,16 +247,20 @@ vec4 evalPbrSurface(float skyExp, float wetLevel, float puddleCov, float rainInt
       `vec4(ashfoxPorousWetAlbedo(vec3(0.5, 0.16, 0.12), 0.95, 0.65, 0.8), ashfoxPorousWetAlbedo(vec3(0.5, 0.16, 0.12), 0.95, 0.08, 0.8).r)`,
       `vec4(ashfoxPomDirectionalVis(0.0, 1.0, 0.4), ashfoxPomDirectionalVis(1.0, 1.0, 0.4), ashfoxPomDirectionalVis(1.0, 1.0, -0.2), ashfoxPomDirectionalVis(1.0, 0.0, 0.4))`,
       `vec4(ashfoxPomSun(vec3(0.58, 0.5, 0.85), vec2(0.58, 0.5), normalize(vec3(0.7, 0.0, 0.7)), 0.0, 0.045, 1.0, vec4(0.0, 0.0, 1.0, 1.0)), ashfoxPomSun(vec3(0.58, 0.5, 0.85), vec2(0.58, 0.5), normalize(vec3(-0.7, 0.0, 0.7)), 0.0, 0.045, 1.0, vec4(0.0, 0.0, 1.0, 1.0)), ashfoxPomSun(vec3(0.42, 0.5, 0.85), vec2(0.42, 0.5), normalize(vec3(0.7, 0.0, 0.7)), 0.0, 0.045, 1.0, vec4(0.0, 0.0, 1.0, 1.0)), ashfoxPomSun(vec3(0.42, 0.5, 0.85), vec2(0.42, 0.5), normalize(vec3(-0.7, 0.0, 0.7)), 0.0, 0.045, 1.0, vec4(0.0, 0.0, 1.0, 1.0)))`,
+      `vec4(${pf(1, 1, 0, 0.2, 1, 1, 1, 0)}, ${pf(1, 1, 1, 0.2, 1, 1, 0, 0)}, ${pf(0, 1, 1, 0.2, 1, 1, 1, 0)}, ${pf(1, 1, 1, 0.2, 0, 1, 1, 0)})`,
+      `vec4(${pf(1, 1, 1, 0.2, 1, 1, 1, 0.05)}, ${pf(1, 1, 1, 0.2, 1, 1, 1, 0.95)}, ashfoxWetSurfaceRoughness(0.9, 1.0, 0.0, 0.0, 0.25, 0.5, 0.65, 0.12), ashfoxWetSurfaceRoughness(0.9, 1.0, 0.0, 1.0, 0.25, 0.05, 0.65, 0.12))`,
+      `vec4(abs(${wfAt(31.999, 0, 4)}.signal - ${wfAt(32.001, 0, 4)}.signal), abs(${wfAt(-0.001, 0, 0)}.signal - ${wfAt(0.001, 0, 0)}.signal), ${wfAt(4, 0, 4)}.poolWeight, ${wfAt(80, 0, 40)}.poolWeight)`,
     ];
     const [bindRows] = await runWebgl2Probes([
       {
         label: 'wet-bind',
-        glsl: `${emitGlslCore('noise', 'wetness')}\n${aerialFn}\n${pomStub}\n${dirVisFn}\n${helper}`,
+        glsl: `${emitGlslCore('noise', 'surface', 'terrainPom', 'wetness')}\n${filmGlsl}\n${pomStub}\n${dirVisFn}\n${helper}`,
         main: probeSwitch(bindProbes),
         count: bindProbes.length,
       },
     ]);
-    const [shore, dryBase, sheltered, wetT0, wetT1, cap, alb, vis, rev] = bindRows!;
+    const [shore, dryBase, sheltered, wetT0, wetT1, cap, alb, vis, rev, elig, poolR, seam] =
+      bindRows!;
     assert.ok(shore![0] > 0.5 && shore![1] === 0 && shore![2] === 0 && shore![3] === 0);
     assert.deepEqual([...sheltered!], [...dryBase!]);
     assert.ok(wetT0![0] < dryBase![0] && wetT0![1] < 0.15 && wetT0![2] !== wetT1![2]);
@@ -255,6 +277,18 @@ vec4 evalPbrSurface(float skyExp, float wetLevel, float puddleCov, float rainInt
     );
     assert.ok(vis![0] === 1 && vis![1] < 0.15 && vis![2] === 1 && vis![3] === 1);
     assert.ok(rev![0] < 0.15 && rev![1] > 0.5 && rev![2] > 0.5 && rev![3] < 0.15);
+    assert.deepEqual([...elig!], [0, 0, 0, 0], `ineligible pool=${elig}`);
+    assert.ok(
+      poolR![0] > 0.7 &&
+        poolR![1] === 0 &&
+        poolR![2] > poolR![3] + 0.1 &&
+        Math.abs(poolR![3] - 0.12) < 1e-4,
+      `poolR=${poolR}`,
+    );
+    assert.ok(
+      seam![0] < 1e-3 && seam![1] < 1e-3 && seam![2] >= 0.45 && seam![3] >= 0.45,
+      `seam=${seam}`,
+    );
     // 3. W2-B isotropic sand DFT spectrum (0/45/90/135 deg), Nyquist limit & diffuse calibration.
     const isoPeak = (fn: (u: number, v: number) => number): number => {
       const n = 32;

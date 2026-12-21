@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { POST_MATERIAL_DEFAULTS } from '../../spec/post';
 import { TERRAIN_ATLAS_VERSION } from '../../spec/surface';
 import { WETNESS_TUNING } from '../../spec/wetness';
-import { withRenderState } from './adapter';
+import { threeAdapter, withRenderState } from './adapter';
 import type { AshfoxEntityWetExposureRef } from './worldWetExposure';
 import { isWorldWaterMesh } from './worldWaterMount';
 
@@ -457,11 +457,14 @@ export class PostGbufferPass {
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
     private readonly vertShader: string,
-    private readonly fragShader: string,
+    fragShader: string,
     private readonly fallbackTex: THREE.DataTexture,
     private readonly currUnjitteredViewProj: THREE.Matrix4,
     private readonly prevUnjitteredViewProj: THREE.Matrix4,
-  ) {}
+  ) {
+    this.fragShader = `${threeAdapter().shaders.aerial.surfaceFilm}\n${fragShader}`;
+  }
+  private readonly fragShader: string;
 
   private trackSourceDispose(src: THREE.Material): void {
     if (this.disposeHooks.has(src)) return;
