@@ -263,32 +263,52 @@ const stairBoxes = (
   return out;
 };
 
+const DOOR_LEAF_THICKNESS = 3;
+const DOOR_RECESS_DEPTH = 4;
+const DOOR_LEAF_Z0 = 16 - DOOR_RECESS_DEPTH - DOOR_LEAF_THICKNESS;
+const DOOR_LEAF_Z1 = 16 - DOOR_RECESS_DEPTH;
+
+export const isRecessedOpeningShape = (shape: BlockDescriptor['shape']): boolean =>
+  shape === 'pane' || shape === 'door';
+
+export const openingRecessDepth = (op: StructureOpeningMeta, recessDepth: number): number =>
+  op.kind === 'door' ? Math.min(recessDepth, DOOR_RECESS_DEPTH) : recessDepth;
+
 /**
  * Open door leaf: a quarter turn about the hinge post. In the north frame the closed leaf lies
- * along x at z 13..16 (Minecraft: the side opposite `facing`); the hinge is at x = 0 (left) or
- * x = 16 (right), and the open leaf runs along z on that side, x 0..3 or 13..16.
+ * along x at z `DOOR_LEAF_Z0..DOOR_LEAF_Z1` (recessed behind the exterior reveal); the hinge is at
+ * x = 0 (left) or x = 16 (right), and the open leaf runs along z on that side, x 0..3 or 13..16.
  */
 const openDoorLeaf = (spec: LocalBoxSpec, hingeLeft: boolean): LocalBoxSpec => {
   const [x0, y0, z0] = spec.from;
   const [x1, y1, z1] = spec.to;
+  const inset = 16 - DOOR_LEAF_Z1;
   return hingeLeft
-    ? { ...spec, from: [z0 - 13, y0, 16 - x1], to: [z1 - 13, y1, 16 - x0] }
-    : { ...spec, from: [29 - z1, y0, x0], to: [29 - z0, y1, x1] };
+    ? {
+        ...spec,
+        from: [z0 - DOOR_LEAF_Z0, y0, DOOR_LEAF_Z1 - x1],
+        to: [z1 - DOOR_LEAF_Z0, y1, DOOR_LEAF_Z1 - x0],
+      }
+    : {
+        ...spec,
+        from: [16 + DOOR_LEAF_Z0 - z1, y0, x0 - inset],
+        to: [16 + DOOR_LEAF_Z0 - z0, y1, x1 - inset],
+      };
 };
 
-/** Shifts a door box authored against z = 0 to the Minecraft leaf slot z 13..16. */
+/** Shifts a door box authored against z = 0 to the recessed leaf slot `DOOR_LEAF_Z0..DOOR_LEAF_Z1`. */
 const toLeafSlot = (spec: LocalBoxSpec): LocalBoxSpec => ({
   ...spec,
-  from: [spec.from[0], spec.from[1], spec.from[2] + 13],
-  to: [spec.to[0], spec.to[1], spec.to[2] + 13],
+  from: [spec.from[0], spec.from[1], spec.from[2] + DOOR_LEAF_Z0],
+  to: [spec.to[0], spec.to[1], spec.to[2] + DOOR_LEAF_Z0],
 });
 
-/** Grid-local [0..16] corner of the hinge post of a door, Minecraft `facing`/`hinge`. */
+/** Grid-local [0..16] corner of the hinge post of a recessed door, Minecraft `facing`/`hinge`. */
 export const doorHingeCorner = (facing: CardinalFacing, hinge: string | undefined): Vec3 =>
   rotateBox(
     {
-      from: [hinge === 'right' ? 16 : 0, 0, 16],
-      to: [hinge === 'right' ? 16 : 0, 0, 16],
+      from: [hinge === 'right' ? 16 : 0, 0, DOOR_LEAF_Z1],
+      to: [hinge === 'right' ? 16 : 0, 0, DOOR_LEAF_Z1],
     },
     facing,
   ).from;
@@ -307,7 +327,7 @@ const doorParts = (desc: BlockDescriptor) => {
 
 export const doorPanelTile = (desc: BlockDescriptor) => doorParts(desc).panel;
 
-const doorBoxes = (
+export const doorBoxes = (
   desc: BlockDescriptor,
   props: Readonly<Record<string, string>>,
   facing: CardinalFacing,
@@ -317,13 +337,13 @@ const doorBoxes = (
   const trim = frame ?? trimTile;
   const hingeLeft = props.hinge !== 'right';
   const raw: LocalBoxSpec[] = [
-    bx(0, 0, 0, 2.5, 16, 3, trim),
-    bx(13.5, 0, 0, 16, 16, 3, trim),
-    bx(2.5, 13.5, 0, 13.5, 16, 3, trim),
+    bx(0, 0, 0, 2.5, 16, DOOR_LEAF_THICKNESS, trim),
+    bx(13.5, 0, 0, 16, 16, DOOR_LEAF_THICKNESS, trim),
+    bx(2.5, 13.5, 0, 13.5, 16, DOOR_LEAF_THICKNESS, trim),
   ];
   if (props.half === 'upper') {
     raw.push(
-      bx(2.5, 0, 0, 13.5, 2, 3, trim),
+      bx(2.5, 0, 0, 13.5, 2, DOOR_LEAF_THICKNESS, trim),
       bx(2.5, 2, 0.75, 13.5, 13.5, 2.25, window, 'cutout'),
       bx(7.25, 2, 0.5, 8.75, 13.5, 2.5, trim),
       bx(2.5, 7, 0.5, 13.5, 8.5, 2.5, trim),
@@ -331,9 +351,9 @@ const doorBoxes = (
   } else {
     const hx = hingeLeft ? 11.5 : 3;
     raw.push(
-      bx(2.5, 0, 0, 13.5, 2.5, 3, trim),
+      bx(2.5, 0, 0, 13.5, 2.5, DOOR_LEAF_THICKNESS, trim),
       bx(2.5, 2.5, 0.5, 13.5, 13.5, 2.5, panel),
-      bx(hx, 12, -0.4, hx + 1.5, 14, 3.4, handle),
+      bx(hx, 12, -0.4, hx + 1.5, 14, DOOR_LEAF_THICKNESS + 0.4, handle),
     );
   }
   return partitionBoxes(raw).map((b) => {

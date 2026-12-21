@@ -443,11 +443,58 @@ const rotateSkipMask = (skipMask: number | undefined, rotSteps: number): number 
   return out;
 };
 
+import { getWindowToneBuffer, type WindowToneBufferMap } from './worldWindowLod';
+
+const emitCenteredGlassQuad = (
+  target: TerrainMeshBuffers,
+  x0: number,
+  y0: number,
+  z0: number,
+  x1: number,
+  y1: number,
+  z1: number,
+  layer: number,
+  ao: number,
+  sky: SubVoxelSky,
+): void => {
+  const dx = x1 - x0;
+  const dz = z1 - z0;
+  const up = sky.exposure.up / SKY_EXPOSURE_MAX;
+  const sa = [sky.access, sky.access, sky.access, sky.access] as const;
+  if (dx >= dz) {
+    const zMid = (z0 + z1) * 0.5;
+    pushTerrainQuad(
+      target,
+      [x0, y0, zMid, x1, y0, zMid, x1, y1, zMid, x0, y1, zMid],
+      [0, 0, 1],
+      [0, 0, dx, 0, dx, y1 - y0, 0, y1 - y0],
+      aoQuadUv1(ao, ao, ao, ao, layer),
+      false,
+      sa,
+      up,
+    );
+    return;
+  }
+  const xMid = (x0 + x1) * 0.5;
+  pushTerrainQuad(
+    target,
+    [xMid, y0, z1, xMid, y0, z0, xMid, y1, z0, xMid, y1, z1],
+    [1, 0, 0],
+    [0, 0, dz, 0, dz, y1 - y0, 0, y1 - y0],
+    aoQuadUv1(ao, ao, ao, ao, layer),
+    false,
+    sa,
+    up,
+  );
+};
+
 const emitDeclaredBoxes = (
   vol: ChunkVoxelVolume,
   ctx: SubVoxelSkyContext,
   sv: SubVoxelEntry,
   buf: TerrainMeshBuffers,
+  windows?: TerrainMeshBuffers,
+  windowTones?: WindowToneBufferMap,
 ) => {
   const x = vol.originX + sv.x * vol.stepM,
     y = vol.minY + sv.y * vol.stepY,
@@ -458,6 +505,24 @@ const emitDeclaredBoxes = (
   for (const box of sv.boxes ?? []) {
     const { from: a, to: b } = rotateBox(box, dir);
     const layer = box.surface ? vol.surface.index(box.surface) : sv.layer;
+    if (box.layer === 'cutout' && windows && vol.surface.traits[layer]?.paneLod !== undefined) {
+      const tone = sv.windowTone ?? 'amber';
+      const target =
+        tone !== 'amber' && windowTones ? getWindowToneBuffer(windowTones, tone) : windows;
+      emitCenteredGlassQuad(
+        target,
+        x + a[0] / 16,
+        y + a[1] / 16,
+        z + a[2] / 16,
+        x + b[0] / 16,
+        y + b[1] / 16,
+        z + b[2] / 16,
+        layer,
+        ao,
+        sky,
+      );
+      continue;
+    }
     pushBoxMeters(
       vol,
       buf,
@@ -480,23 +545,15 @@ const emitSimpleSubVoxel = (
   ctx: SubVoxelSkyContext,
   sv: SubVoxelEntry,
   buf: TerrainMeshBuffers,
+  windows?: TerrainMeshBuffers,
+  windowTones?: WindowToneBufferMap,
 ): void => {
   const x0 = vol.originX + sv.x * vol.stepM;
   const y0 = vol.minY + sv.y * vol.stepY;
   const z0 = vol.originZ + sv.z * vol.stepM;
   const [ao, sky] = subSkyAndAo(vol, ctx, sv);
   if (sv.kind === 'boxes' || sv.kind === hangingEmissions.lantern)
-    return emitDeclaredBoxes(vol, ctx, sv, buf);
-  if (sv.kind === 'door') {
-    if (sv.facing === 0)
-      pushBoxMeters(vol, buf, x0, y0, z0 + 0.8125, x0 + 1, y0 + 1, z0 + 1, sv.layer, ao, sky);
-    else if (sv.facing === 180)
-      pushBoxMeters(vol, buf, x0, y0, z0, x0 + 1, y0 + 1, z0 + 0.1875, sv.layer, ao, sky);
-    else if (sv.facing === 90)
-      pushBoxMeters(vol, buf, x0, y0, z0, x0 + 0.1875, y0 + 1, z0 + 1, sv.layer, ao, sky);
-    else pushBoxMeters(vol, buf, x0 + 0.8125, y0, z0, x0 + 1, y0 + 1, z0 + 1, sv.layer, ao, sky);
-    return;
-  }
+    return emitDeclaredBoxes(vol, ctx, sv, buf, windows, windowTones);
   if (sv.kind === 'trapdoor') {
     const ty = sv.half === 'top' ? y0 + 0.8125 : y0;
     pushBoxMeters(vol, buf, x0, ty, z0, x0 + 1, ty + 0.1875, z0 + 1, sv.layer, ao, sky);
@@ -516,12 +573,14 @@ const emitSimpleSubVoxel = (
   else pushBoxMeters(vol, buf, x0, y0, z0 + 0.4375, x0 + 1, y0 + 1, z0 + 0.5625, sv.layer, ao, sky);
 };
 
-/** Emits greedy-merged slabs, collinear stairs, fences/walls/panes, doors, and lanterns into `buf`. */
+/** Emits greedy-merged slabs, collinear stairs, fences/walls/panes, box assemblies, and lanterns into `buf`. */
 export const emitChunkSubVoxels = (
   vol: ChunkVoxelVolume,
   product: WorldProduct,
   buf: TerrainMeshBuffers,
   field: SkyExposureField,
+  windows?: TerrainMeshBuffers,
+  windowTones?: WindowToneBufferMap,
 ): void => {
   if (vol.subVoxels.length === 0) return;
   const ctx: SubVoxelSkyContext = { product, field };
@@ -541,7 +600,7 @@ export const emitChunkSubVoxels = (
     if (s.kind === 'wall' || s.kind === 'fence' || s.kind === 'pane') {
       emitConnectingMicroBlock(vol, ctx, s, microLookup, buf);
     } else if (s.kind !== 'slab' && s.kind !== 'stair') {
-      emitSimpleSubVoxel(vol, ctx, s, buf);
+      emitSimpleSubVoxel(vol, ctx, s, buf, windows, windowTones);
     }
   }
 };

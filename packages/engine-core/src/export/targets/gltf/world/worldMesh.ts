@@ -7,7 +7,7 @@ import {
 import { emitChunkArchTrims } from './worldArchTrims';
 import {
   type WorldWindowTone,
-  emitDistantWindows,
+  emitDistantOpenings,
   getWindowToneBuffer,
   type WindowToneBufferMap,
 } from './worldWindowLod';
@@ -329,7 +329,7 @@ const emitLodVolumeMesh = (
     field,
     light,
   );
-  emitDistantWindows(product, vol, windows, windowTones);
+  emitDistantOpenings(product, vol, terrain, windows, windowTones);
   return {
     scratch,
     ...boundary,
@@ -413,6 +413,8 @@ const emitFineTerrainDetails = (
     product,
     terrain,
     skyExposure,
+    windows,
+    windowTones,
   );
   const span = vol.n * vol.stepM;
   return emitChunkArchTrims(

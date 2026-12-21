@@ -11,7 +11,7 @@ import { resolveRoomTrimProfile, type V3, type TrimCtx } from './context';
 import { nativeVoxelAt, OPPOSITE, OUTWARD } from '../spatial';
 import { headerSection, resolveHeaderAccent, type TrimProfile } from './profile';
 import type { StructureOpeningMeta } from '../contract';
-import { openingSpan } from '../mesh/subvoxel';
+import { isRecessedOpeningShape, openingRecessDepth, openingSpan } from '../mesh/subvoxel';
 import { emitWindowExtras } from './winSills';
 
 const emitOpeningJambs = (
@@ -58,13 +58,14 @@ const emitRecessHorizontal = (
   smp: V3,
 ): number => {
   const o = prof.slots.opening;
+  const depth = openingRecessDepth(op, o.recessDepth);
   let count = 0;
   if (y === op.to[1] && y + 1 < t.ctx.maxY && trimSolid(t, cx, y + 1, cz)) {
     count += emitOutwardBox(
       t,
       [cx, y, cz],
       op.wall,
-      [-o.recessDepth, 0, uStart, uEnd, 14.5, 16, o.jambTile, DIR_BIT.up],
+      [-depth, 0, uStart, uEnd, 14.5, 16, o.jambTile, DIR_BIT.up],
       smp,
     );
   }
@@ -73,7 +74,7 @@ const emitRecessHorizontal = (
       t,
       [cx, y, cz],
       op.wall,
-      [-o.recessDepth, 0, uStart, uEnd, 0, 1.5, o.sillTile, DIR_BIT.down],
+      [-depth, 0, uStart, uEnd, 0, 1.5, o.sillTile, DIR_BIT.down],
       smp,
     );
   }
@@ -94,10 +95,13 @@ const emitRecessCell = (
 ): number => {
   const [ox, oz] = OUTWARD[op.wall];
   const v = trimVox(t, cx, y, cz);
-  const isPaneOrAir =
-    v <= 0 || (nativeVoxelAt(t.ctx.grid, cx, y, cz) > 0 && t.ctx.descriptors[v]!.shape === 'pane');
-  if (!isPaneOrAir || trimVox(t, cx + ox, y, cz + oz) > 0) return 0;
+  const isRecessedCell =
+    v <= 0 ||
+    (nativeVoxelAt(t.ctx.grid, cx, y, cz) > 0 &&
+      isRecessedOpeningShape(t.ctx.descriptors[v]!.shape));
+  if (!isRecessedCell || trimVox(t, cx + ox, y, cz + oz) > 0) return 0;
   const o = prof.slots.opening;
+  const depth = openingRecessDepth(op, o.recessDepth);
   const alongX = op.wall === 'north' || op.wall === 'south';
   const smp: V3 = [cx + ox, y, cz + oz];
   const hasLeft = u === 0 && trimSolid(t, cx - tx, y, cz - tz);
@@ -109,7 +113,7 @@ const emitRecessCell = (
       t,
       [cx, y, cz],
       op.wall,
-      [-o.recessDepth, 0, 0, 1.5, 0, 16, o.jambTile, skip],
+      [-depth, 0, 0, 1.5, 0, 16, o.jambTile, skip],
       smp,
     );
   }
@@ -119,7 +123,7 @@ const emitRecessCell = (
       t,
       [cx, y, cz],
       op.wall,
-      [-o.recessDepth, 0, 14.5, 16, 0, 16, o.jambTile, skip],
+      [-depth, 0, 14.5, 16, 0, 16, o.jambTile, skip],
       smp,
     );
   }
@@ -256,7 +260,7 @@ export const emitWindowAndDoorTrims = (t: TrimCtx): number => {
     const o = prof.slots.opening;
     const tile = op.kind === 'arch' || op.kind === 'arcade' ? o.archTile : o.jambTile;
     count += emitOpeningJambs(t, op, tile, o.jambDepth);
-    if (op.kind !== 'door') count += emitOpeningRecess(t, op, prof);
+    count += emitOpeningRecess(t, op, prof);
     count += emitOpeningHeader(t, op, prof);
     if (op.kind === 'window' || op.kind === 'bay_window') {
       count += emitWindowExtras(t, op, prof);
