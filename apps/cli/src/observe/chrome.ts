@@ -153,15 +153,29 @@ export class ChromeRenderer {
     child.once('exit', () => this.fail(new Error('Renderer process exited')));
     try {
       if (this.options?.observerBundle !== null) {
-        const target = await this.call('Target.createTarget', { url: 'about:blank' });
-        const attached = await this.call('Target.attachToTarget', {
-          targetId: target.targetId,
-          flatten: true,
-        });
+        const target = await this.call(
+          'Target.createTarget',
+          { url: 'about:blank' },
+          undefined,
+          'start',
+        );
+        const attached = await this.call(
+          'Target.attachToTarget',
+          {
+            targetId: target.targetId,
+            flatten: true,
+          },
+          undefined,
+          'start',
+        );
         this.session = String(attached.sessionId);
-        await this.call('Runtime.enable', {}, this.session);
-        await this.evaluate(SET_CSP_EXPRESSION);
-        await this.evaluate(this.options?.observerBundle ?? ASHFOX_OBSERVER_BUNDLE);
+        await this.call('Runtime.enable', {}, this.session, 'start');
+        await this.evaluateIn(this.session, SET_CSP_EXPRESSION, 'csp');
+        await this.evaluateIn(
+          this.session,
+          this.options?.observerBundle ?? ASHFOX_OBSERVER_BUNDLE,
+          'observer',
+        );
       }
       void traceRender('browser ready');
     } catch (error) {
@@ -205,6 +219,7 @@ export class ChromeRenderer {
     method: string,
     params: Record<string, unknown>,
     sessionId?: string,
+    phase = 'cdp',
   ): Promise<Record<string, unknown>> {
     if (this.closing || !this.pipe || !this.child) {
       return Promise.reject(new BuildFailure('capture.cancelled', 'Renderer stopped', 130));
@@ -216,7 +231,7 @@ export class ChromeRenderer {
         reject(
           new BuildFailure(
             'capture.timeout',
-            `Chrome command exceeded ${CHROME_COMMAND_TIMEOUT_SECONDS} seconds`,
+            `Chrome command ${method} (${phase}) exceeded ${CHROME_COMMAND_TIMEOUT_SECONDS} seconds`,
             3,
           ),
         );
@@ -235,11 +250,16 @@ export class ChromeRenderer {
       );
     });
   }
-  private async evaluateIn(sessionId: string | undefined, expression: string): Promise<unknown> {
+  private async evaluateIn(
+    sessionId: string | undefined,
+    expression: string,
+    phase = 'evaluate',
+  ): Promise<unknown> {
     const reply = await this.call(
       'Runtime.evaluate',
       { expression, awaitPromise: true, returnByValue: true },
       sessionId,
+      phase,
     );
     if (reply.exceptionDetails)
       throw new BuildFailure('capture.render', JSON.stringify(reply.exceptionDetails), 3);
@@ -250,40 +270,62 @@ export class ChromeRenderer {
   }
   async withPage<T = unknown>(fn: (page: ChromePageSession) => Promise<T>): Promise<T> {
     await this.start();
-    const target = await this.call('Target.createTarget', { url: 'about:blank' });
+    const target = await this.call(
+      'Target.createTarget',
+      { url: 'about:blank' },
+      undefined,
+      'page',
+    );
     const targetId = String(target.targetId);
     try {
-      const attached = await this.call('Target.attachToTarget', { targetId, flatten: true });
+      const attached = await this.call(
+        'Target.attachToTarget',
+        { targetId, flatten: true },
+        undefined,
+        'page',
+      );
       const sessionId = String(attached.sessionId);
-      await this.call('Runtime.enable', {}, sessionId);
+      await this.call('Runtime.enable', {}, sessionId, 'page');
       const page: ChromePageSession = {
         evaluate: <R = unknown>(expression: string) =>
           this.evaluateIn(sessionId, expression) as Promise<R>,
         cdp: (method: string, params: Record<string, unknown> = {}) =>
           this.call(method, params, sessionId),
         navigate: async (url: string) => {
-          await this.call('Page.enable', {}, sessionId);
+          await this.call('Page.enable', {}, sessionId, 'navigate');
           const key = `${sessionId}:Page.loadEventFired`;
+          let clearEvent = (): void => {};
           const loaded = new Promise<void>((resolve, reject) => {
             const timer = setTimeout(() => {
               this.eventWaiters.delete(key);
               reject(
                 new BuildFailure(
                   'capture.timeout',
-                  `Chrome event Page.loadEventFired exceeded ${CHROME_COMMAND_TIMEOUT_SECONDS} seconds`,
+                  `Chrome event Page.loadEventFired (navigate) exceeded ${CHROME_COMMAND_TIMEOUT_SECONDS} seconds`,
                   3,
                 ),
               );
+              void this.close();
             }, CHROME_COMMAND_TIMEOUT_SECONDS * 1000);
+            clearEvent = () => {
+              clearTimeout(timer);
+              this.eventWaiters.delete(key);
+            };
             this.eventWaiters.set(key, { resolve, reject, timer });
           });
-          await this.call('Page.navigate', { url }, sessionId);
+          loaded.catch(() => {});
+          try {
+            await this.call('Page.navigate', { url }, sessionId, 'navigate');
+          } catch (error) {
+            clearEvent();
+            throw error;
+          }
           await loaded;
         },
       };
       return await fn(page);
     } finally {
-      await this.call('Target.closeTarget', { targetId }).catch(() => {});
+      await this.call('Target.closeTarget', { targetId }, undefined, 'close').catch(() => {});
     }
   }
   async runPage<T = unknown>(scripts: readonly string[], expression: string): Promise<T> {
