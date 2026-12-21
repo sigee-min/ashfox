@@ -1,0 +1,426 @@
+import { D8_DIST, D8_DX, D8_DZ, type PcgFieldTileCoord } from './graph';
+import { type PcgFeatureSpec, type PcgMacroSummary } from './macro';
+import { type PcgRegionPlan, tileKey } from './plan';
+import { type PcgEvaluateOptions, type PcgRegionTile, evaluatePcgTile } from './evaluate';
+
+export type PcgDirtyReason =
+  | 'config'
+  | 'macro_upstream'
+  | 'watershed_downstream'
+  | 'route'
+  | 'parcel'
+  | 'cave'
+  | 'species'
+  | 'archetype'
+  | 'uncached';
+
+export interface PcgDirtyClosure {
+  readonly dirtyKeys: readonly string[];
+  readonly dirtyCoords: readonly PcgFieldTileCoord[];
+  readonly reasons: Readonly<Record<string, readonly PcgDirtyReason[]>>;
+  readonly dirtyCoarseCells: number;
+  readonly downstreamCoarseCells: number;
+}
+
+export type PcgRegionCache = ReadonlyMap<string, PcgRegionTile>;
+
+export interface PcgIncrementalResult {
+  readonly tiles: readonly PcgRegionTile[];
+  readonly cache: PcgRegionCache;
+  readonly closure: PcgDirtyClosure;
+  readonly rebuiltKeys: readonly string[];
+  readonly reusedKeys: readonly string[];
+}
+
+const EPS = 1e-6;
+
+const addReason = (
+  reasons: Map<string, Set<PcgDirtyReason>>,
+  key: string,
+  reason: PcgDirtyReason,
+): void => {
+  let set = reasons.get(key);
+  if (!set) {
+    set = new Set();
+    reasons.set(key, set);
+  }
+  set.add(reason);
+};
+
+const computeDownstreamIndex = (summary: PcgMacroSummary, seaLevel: number): Int32Array => {
+  const { width: w, height: h, spillLevel } = summary;
+  const count = w * h;
+  const downstream = new Int32Array(count).fill(-1);
+  for (let z = 1; z < h - 1; z += 1) {
+    for (let x = 1; x < w - 1; x += 1) {
+      const i = z * w + x;
+      if (spillLevel[i]! <= seaLevel) continue;
+      let bestSlope = 0;
+      let best = -1;
+      for (let d = 0; d < 8; d += 1) {
+        const ni = (z + D8_DZ[d]!) * w + (x + D8_DX[d]!);
+        const slope = (spillLevel[i]! - spillLevel[ni]!) / D8_DIST[d]!;
+        if (slope > bestSlope) {
+          bestSlope = slope;
+          best = ni;
+        }
+      }
+      downstream[i] = best;
+    }
+  }
+  return downstream;
+};
+
+const sameSummaryGrid = (a: PcgMacroSummary, b: PcgMacroSummary): boolean =>
+  a.width === b.width &&
+  a.height === b.height &&
+  a.step === b.step &&
+  a.minX === b.minX &&
+  a.minZ === b.minZ;
+
+const diffCoarseWatersheds = (
+  prevPlan: PcgRegionPlan,
+  nextPlan: PcgRegionPlan,
+): { readonly direct: Set<number>; readonly downstream: Set<number> } => {
+  const direct = new Set<number>();
+  const downstream = new Set<number>();
+  const a = prevPlan.macroSummary;
+  const b = nextPlan.macroSummary;
+  if (a.digest === b.digest || !sameSummaryGrid(a, b)) return { direct, downstream };
+  const count = a.width * a.height;
+  for (let i = 0; i < count; i += 1) {
+    if (
+      Math.abs(a.elevation[i]! - b.elevation[i]!) > EPS ||
+      Math.abs(a.spillLevel[i]! - b.spillLevel[i]!) > EPS ||
+      Math.abs(a.flux[i]! - b.flux[i]!) > EPS ||
+      a.outletIdx[i]! !== b.outletIdx[i]! ||
+      a.divideMask[i]! !== b.divideMask[i]! ||
+      Math.abs(a.horizonMaxSlope[i]! - b.horizonMaxSlope[i]!) > EPS
+    ) {
+      direct.add(i);
+    }
+  }
+  const downA = computeDownstreamIndex(a, prevPlan.tileConfig.seaLevel);
+  const downB = computeDownstreamIndex(b, nextPlan.tileConfig.seaLevel);
+  const visited = new Set<number>(direct);
+  const queue = [...direct];
+  for (let head = 0; head < queue.length; head += 1) {
+    const idx = queue[head]!;
+    for (const next of [downA[idx]!, downB[idx]!]) {
+      if (next >= 0 && !visited.has(next)) {
+        visited.add(next);
+        downstream.add(next);
+        queue.push(next);
+      }
+    }
+  }
+  return { direct, downstream };
+};
+
+const markTilesOverlappingBox = (
+  minX: number,
+  maxX: number,
+  minZ: number,
+  maxZ: number,
+  tileSize: number,
+  coordMap: ReadonlyMap<string, PcgFieldTileCoord>,
+  reasons: Map<string, Set<PcgDirtyReason>>,
+  reason: PcgDirtyReason,
+): void => {
+  // Expand by 1-ring tile budget because tile evaluation consumes its immediate 1-ring support.
+  const tx0 = Math.floor(minX / tileSize) - 1;
+  const tx1 = Math.floor(maxX / tileSize) + 1;
+  const tz0 = Math.floor(minZ / tileSize) - 1;
+  const tz1 = Math.floor(maxZ / tileSize) + 1;
+  for (const [key, c] of coordMap) {
+    if (c.tx >= tx0 && c.tx <= tx1 && c.tz >= tz0 && c.tz <= tz1) {
+      addReason(reasons, key, reason);
+    }
+  }
+};
+
+const markCoarseCells = (
+  cells: ReadonlySet<number>,
+  summary: PcgMacroSummary,
+  tileSize: number,
+  coordMap: ReadonlyMap<string, PcgFieldTileCoord>,
+  reasons: Map<string, Set<PcgDirtyReason>>,
+  reason: PcgDirtyReason,
+): void => {
+  for (const idx of cells) {
+    const gx = idx % summary.width;
+    const gz = (idx - gx) / summary.width;
+    const minX = summary.minX + (gx - 0.5) * summary.step;
+    const maxX = summary.minX + (gx + 0.5) * summary.step;
+    const minZ = summary.minZ + (gz - 0.5) * summary.step;
+    const maxZ = summary.minZ + (gz + 0.5) * summary.step;
+    markTilesOverlappingBox(minX, maxX, minZ, maxZ, tileSize, coordMap, reasons, reason);
+  }
+};
+
+const sameFeature = (a: PcgFeatureSpec, b: PcgFeatureSpec): boolean =>
+  a.kind === b.kind &&
+  a.cx === b.cx &&
+  a.cz === b.cz &&
+  a.radius === b.radius &&
+  a.relief === b.relief &&
+  a.azimuth === b.azimuth &&
+  a.strataStep === b.strataStep;
+
+const diffFeatures = (
+  prevPlan: PcgRegionPlan,
+  nextPlan: PcgRegionPlan,
+  coordMap: ReadonlyMap<string, PcgFieldTileCoord>,
+  reasons: Map<string, Set<PcgDirtyReason>>,
+): void => {
+  const prev = prevPlan.macroSpec.features;
+  const next = nextPlan.macroSpec.features;
+  const len = Math.max(prev.length, next.length);
+  for (let i = 0; i < len; i += 1) {
+    const a = prev[i];
+    const b = next[i];
+    if (a && b && sameFeature(a, b)) continue;
+    for (const [plan, feat] of [
+      [prevPlan, a],
+      [nextPlan, b],
+    ] as const) {
+      if (!feat) continue;
+      const r = Math.abs(feat.radius) * 1.5;
+      markTilesOverlappingBox(
+        feat.cx - r,
+        feat.cx + r,
+        feat.cz - r,
+        feat.cz + r,
+        plan.tileSize,
+        coordMap,
+        reasons,
+        'macro_upstream',
+      );
+    }
+  }
+};
+
+const diffRoutes = (
+  prevPlan: PcgRegionPlan,
+  nextPlan: PcgRegionPlan,
+  coordMap: ReadonlyMap<string, PcgFieldTileCoord>,
+  reasons: Map<string, Set<PcgDirtyReason>>,
+): void => {
+  const ids = new Set([
+    ...prevPlan.inputDigests.routes.keys(),
+    ...nextPlan.inputDigests.routes.keys(),
+  ]);
+  for (const id of ids) {
+    if (prevPlan.inputDigests.routes.get(id) === nextPlan.inputDigests.routes.get(id)) continue;
+    for (const plan of [prevPlan, nextPlan]) {
+      const c = plan.routesById.get(id);
+      if (!c) continue;
+      const pad = c.width * 0.5 + c.shoulder;
+      markTilesOverlappingBox(
+        c.bounds.minX - pad,
+        c.bounds.maxX + pad,
+        c.bounds.minZ - pad,
+        c.bounds.maxZ + pad,
+        plan.tileSize,
+        coordMap,
+        reasons,
+        'route',
+      );
+    }
+  }
+};
+
+const diffParcels = (
+  prevPlan: PcgRegionPlan,
+  nextPlan: PcgRegionPlan,
+  coordMap: ReadonlyMap<string, PcgFieldTileCoord>,
+  reasons: Map<string, Set<PcgDirtyReason>>,
+): void => {
+  const ids = new Set([
+    ...prevPlan.inputDigests.parcels.keys(),
+    ...nextPlan.inputDigests.parcels.keys(),
+  ]);
+  for (const id of ids) {
+    if (prevPlan.inputDigests.parcels.get(id) === nextPlan.inputDigests.parcels.get(id)) continue;
+    for (const plan of [prevPlan, nextPlan]) {
+      const p = plan.parcelsById.get(id);
+      if (!p) continue;
+      const pad = Math.hypot(p.footprint[0], p.footprint[1]) * 0.5 + p.setback + p.padFalloff;
+      markTilesOverlappingBox(
+        p.position[0] - pad,
+        p.position[0] + pad,
+        p.position[2] - pad,
+        p.position[2] + pad,
+        plan.tileSize,
+        coordMap,
+        reasons,
+        'parcel',
+      );
+    }
+  }
+};
+
+const diffCaves = (
+  prevPlan: PcgRegionPlan,
+  nextPlan: PcgRegionPlan,
+  coordMap: ReadonlyMap<string, PcgFieldTileCoord>,
+  reasons: Map<string, Set<PcgDirtyReason>>,
+): void => {
+  const ids = new Set([
+    ...prevPlan.inputDigests.caves.keys(),
+    ...nextPlan.inputDigests.caves.keys(),
+  ]);
+  for (const id of ids) {
+    if (prevPlan.inputDigests.caves.get(id) === nextPlan.inputDigests.caves.get(id)) continue;
+    for (const plan of [prevPlan, nextPlan]) {
+      const cv = plan.cavesById.get(id);
+      if (!cv) continue;
+      markTilesOverlappingBox(
+        cv.minX,
+        cv.maxX,
+        cv.minZ,
+        cv.maxZ,
+        plan.tileSize,
+        coordMap,
+        reasons,
+        'cave',
+      );
+    }
+  }
+};
+
+const canonicalCoords = (coords: readonly PcgFieldTileCoord[]): Map<string, PcgFieldTileCoord> => {
+  const map = new Map<string, PcgFieldTileCoord>();
+  const sorted = [...coords].sort((a, b) => a.tz - b.tz || a.tx - b.tx);
+  for (const c of sorted) map.set(tileKey(c.tx, c.tz), c);
+  return map;
+};
+
+/**
+ * Computes the exact dirty tile closure between two immutable plans, propagating upstream terrain
+ * and drainage changes along downstream watershed flow paths without scanning any fine grid.
+ */
+export const computePcgDirtyClosure = (
+  prevPlan: PcgRegionPlan,
+  nextPlan: PcgRegionPlan,
+  coords: readonly PcgFieldTileCoord[],
+): PcgDirtyClosure => {
+  const coordMap = canonicalCoords(coords);
+  const reasons = new Map<string, Set<PcgDirtyReason>>();
+  if (
+    prevPlan.inputDigests.config !== nextPlan.inputDigests.config ||
+    !sameSummaryGrid(prevPlan.macroSummary, nextPlan.macroSummary)
+  ) {
+    for (const key of coordMap.keys()) addReason(reasons, key, 'config');
+    return finalizeClosure(coordMap, reasons, 0, 0);
+  }
+  const { direct, downstream } = diffCoarseWatersheds(prevPlan, nextPlan);
+  markCoarseCells(
+    direct,
+    nextPlan.macroSummary,
+    nextPlan.tileSize,
+    coordMap,
+    reasons,
+    'macro_upstream',
+  );
+  markCoarseCells(
+    downstream,
+    nextPlan.macroSummary,
+    nextPlan.tileSize,
+    coordMap,
+    reasons,
+    'watershed_downstream',
+  );
+  diffFeatures(prevPlan, nextPlan, coordMap, reasons);
+  diffRoutes(prevPlan, nextPlan, coordMap, reasons);
+  diffParcels(prevPlan, nextPlan, coordMap, reasons);
+  diffCaves(prevPlan, nextPlan, coordMap, reasons);
+  if (prevPlan.inputDigests.species !== nextPlan.inputDigests.species) {
+    for (const key of coordMap.keys()) addReason(reasons, key, 'species');
+  }
+  if (prevPlan.inputDigests.archetypes !== nextPlan.inputDigests.archetypes) {
+    for (const [key, c] of coordMap) {
+      const b =
+        nextPlan.spatialPartition.buckets.get(key) ?? prevPlan.spatialPartition.buckets.get(key);
+      if (b && b.parcelIds.length > 0) addReason(reasons, tileKey(c.tx, c.tz), 'archetype');
+    }
+  }
+  return finalizeClosure(coordMap, reasons, direct.size, downstream.size);
+};
+
+const finalizeClosure = (
+  coordMap: ReadonlyMap<string, PcgFieldTileCoord>,
+  reasons: ReadonlyMap<string, ReadonlySet<PcgDirtyReason>>,
+  dirtyCoarseCells: number,
+  downstreamCoarseCells: number,
+): PcgDirtyClosure => {
+  const dirtyKeys: string[] = [];
+  const dirtyCoords: PcgFieldTileCoord[] = [];
+  const outReasons: Record<string, readonly PcgDirtyReason[]> = {};
+  for (const [key, c] of coordMap) {
+    const r = reasons.get(key);
+    if (!r || r.size === 0) continue;
+    dirtyKeys.push(key);
+    dirtyCoords.push(c);
+    outReasons[key] = [...r].sort();
+  }
+  return {
+    dirtyKeys,
+    dirtyCoords,
+    reasons: outReasons,
+    dirtyCoarseCells,
+    downstreamCoarseCells,
+  };
+};
+
+/**
+ * Incrementally updates a bounded tile cache by evaluating only dirty or uncached requested tiles
+ * and reusing untouched cached tiles verbatim. Drops tiles outside `coords` to bound memory.
+ */
+export const updatePcgRegionCache = (
+  prevPlan: PcgRegionPlan,
+  nextPlan: PcgRegionPlan,
+  cache: PcgRegionCache,
+  coords: readonly PcgFieldTileCoord[],
+  options: PcgEvaluateOptions = {},
+): PcgIncrementalResult => {
+  const coordMap = canonicalCoords(coords);
+  const closure = computePcgDirtyClosure(prevPlan, nextPlan, [...coordMap.values()]);
+  const dirtySet = new Set(closure.dirtyKeys);
+  const reasons: Record<string, readonly PcgDirtyReason[]> = { ...closure.reasons };
+  const nextCache = new Map<string, PcgRegionTile>();
+  const tiles: PcgRegionTile[] = [];
+  const rebuiltKeys: string[] = [];
+  const reusedKeys: string[] = [];
+  for (const [key, c] of coordMap) {
+    const cached = cache.get(key);
+    if (cached && !dirtySet.has(key)) {
+      nextCache.set(key, cached);
+      tiles.push(cached);
+      reusedKeys.push(key);
+    } else {
+      if (!cached && !dirtySet.has(key)) {
+        dirtySet.add(key);
+        reasons[key] = ['uncached'];
+      }
+      const tile = evaluatePcgTile(nextPlan, c, options);
+      nextCache.set(key, tile);
+      tiles.push(tile);
+      rebuiltKeys.push(key);
+    }
+  }
+  const finalDirtyKeys = [...coordMap.keys()].filter((k) => dirtySet.has(k));
+  return {
+    tiles,
+    cache: nextCache,
+    closure: {
+      dirtyKeys: finalDirtyKeys,
+      dirtyCoords: finalDirtyKeys.map((k) => coordMap.get(k)!),
+      reasons,
+      dirtyCoarseCells: closure.dirtyCoarseCells,
+      downstreamCoarseCells: closure.downstreamCoarseCells,
+    },
+    rebuiltKeys,
+    reusedKeys,
+  };
+};
