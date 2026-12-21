@@ -16,7 +16,8 @@ const run = async () => {
     const [g, w] = [new T.Group(), new T.Group()];
     const map = new T.Texture({ close: () => closed++ } as never);
     const m = new T.Mesh(new T.BoxGeometry(), new T.MeshStandardMaterial({ map }));
-    (w.position.set(1, 2, 3), (m.userData.ashfoxRole = 'interior_props'), w.add(m), g.add(w));
+    (g.position.set(5, 0, 0), w.position.set(1, 2, 3), w.add(m), g.add(w));
+    m.userData.ashfoxRole = 'interior_props';
     return { scene: g, animations: [] } as never;
   };
   const fetchFn = async () => new Response(JSON.stringify(mf));
@@ -42,11 +43,12 @@ const run = async () => {
     (mv(300), cam.updateMatrixWorld(true));
     const p = w.streamAround(cam, 80);
     (mv(0), cam.updateMatrixWorld(true), w.update(0.016, cam), open(), await p, got.push(has('c')));
-    (await w.streamAround([500, 2, 0], 10), got.push(has('a'), has('b')));
+    (await w.streamAround([114, 2, 3], 10), got.push(has('a'), has('b')));
+    (await w.streamAround([500, 2, 0], 10), got.push(has('a') || has('b')));
     (await w.streamAround(cam, 80), got.push(hc()));
     (await w.loadChunk(8, 8), await w.streamAround([500, 2, 0], 10), got.push(has('a')));
     (w.unloadChunk(8, 8), await w.streamAround([500, 2, 0], 10), got.push(has('a')));
-    assert.deepEqual(got, [0, 1, 0, [1, 2, 3], true, false, false, false, 1, true, false]);
+    assert.deepEqual(got, [0, 1, 0, [1, 2, 3], true, false, false, true, false, 1, true, false]);
   } finally {
     rt.dispose();
   }

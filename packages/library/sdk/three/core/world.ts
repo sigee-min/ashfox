@@ -246,6 +246,7 @@ const prepareInteriorTemplate = (scene: THREE.Object3D): PreparedInteriorTemplat
   if (hit) return hit;
   scene.updateMatrixWorld(true);
   const invRoot = new THREE.Matrix4().copy(scene.matrixWorld).invert();
+  const invRootIsIdent = isIdentityMatrix4(invRoot);
   const nodes: THREE.Object3D[] = [];
   const collectTop = (obj: THREE.Object3D): void => {
     if ((obj.userData as { ashfoxRole?: string } | undefined)?.ashfoxRole === 'interior_props') {
@@ -271,7 +272,7 @@ const prepareInteriorTemplate = (scene: THREE.Object3D): PreparedInteriorTemplat
     hasSkinned.push(hasSkinnedMesh(node));
     nodeBox.setFromObject(node);
     if (!nodeBox.isEmpty()) {
-      if (rel) nodeBox.applyMatrix4(rel);
+      if (!invRootIsIdent) nodeBox.applyMatrix4(invRoot);
       localBounds.union(nodeBox);
     }
   }
