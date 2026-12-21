@@ -7,10 +7,8 @@ import {
 import type { AshfoxExpr, AshfoxMapEntry } from './blockAst';
 import {
   DEFAULT_SURFACE_EMISSION_RADIUS_M,
-  EMISSION_PROFILE_NAMES,
   freezeEmission,
   isFiniteEmission,
-  normalizeLegacyEmissionProfile,
   type EmissionRecord,
 } from './emission';
 
@@ -169,39 +167,6 @@ const parseEmissionRecordMap = (
   return record;
 };
 
-const parseEmissionProfilePath = (
-  expr: Extract<AshfoxExpr, { readonly kind: 'path' }>,
-  legacyColorEntry: AshfoxMapEntry | undefined,
-  diagnostics: EmissionDiagnostic[],
-): EmissionRecord | undefined => {
-  if (legacyColorEntry) {
-    diagnostics.push(
-      emissionDiagnostic(
-        'Contradictory emission: cannot combine named emissive profile with legacy emission_color.',
-        legacyColorEntry.span,
-        'emission_color',
-      ),
-    );
-    return undefined;
-  }
-  const profile = normalizeLegacyEmissionProfile(expr.value);
-  if (!profile) {
-    diagnostics.push(
-      declFailure(
-        'design.invalid-declaration',
-        `Unknown emissive profile "${expr.value}". Expected emission record or one of ${EMISSION_PROFILE_NAMES.join(', ')}.`,
-        expr.span,
-        {
-          expected: { type: 'emission', allowed: EMISSION_PROFILE_NAMES },
-          actual: expr.value,
-          docs: 'ashfox docs schema emission --json',
-        },
-      ),
-    );
-  }
-  return profile;
-};
-
 const parseEmissionEntry = (
   schemaId: 'block' | 'surface',
   emissiveEntry: AshfoxMapEntry | undefined,
@@ -220,9 +185,6 @@ const parseEmissionEntry = (
   if (expr.kind === 'map') {
     return parseEmissionRecordMap(expr, legacyColorEntry, diagnostics, schemas, imports);
   }
-  if (expr.kind === 'path') {
-    return parseEmissionProfilePath(expr, legacyColorEntry, diagnostics);
-  }
   if (
     schemaId === 'surface' &&
     (expr.kind === 'number' || expr.kind === 'scalar' || expr.kind === 'unary')
@@ -232,8 +194,8 @@ const parseEmissionEntry = (
   diagnostics.push(
     emissionDiagnostic(
       schemaId === 'surface'
-        ? 'Expected emissive { intensity, color, radius } record, named profile, or nonnegative number.'
-        : 'Expected emissive { intensity, color, radius } record or named profile.',
+        ? 'Expected emissive { intensity, color, radius } record or nonnegative number.'
+        : 'Expected emissive { intensity, color, radius } record.',
       expr.span,
       expr.kind,
     ),
