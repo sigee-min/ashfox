@@ -23,7 +23,7 @@ import {
   detectFrontAzimuth,
   frameHeroAngles,
   planInteriorTiles,
-  resolveSingleAzimuth,
+  resolveSingleAngles,
   tileSpecs,
 } from './structCamera';
 
@@ -53,13 +53,12 @@ const buildSheetPlan = (
   payload: StructureObservationPayload,
   v: StudioView,
 ): { cols: number; rows: number; tiles: readonly SheetTileConfig[]; sheetBg?: string } => {
-  const frontAz = detectFrontAzimuth(payload);
   if (v.sheet === 'exterior' || v.sheet === 'turnaround') {
     const isExt = v.sheet === 'exterior';
     return {
       cols: 2,
       rows: isExt ? 3 : 2,
-      tiles: tileSpecs(frontAz, v.sheet).map((spec) => ({
+      tiles: tileSpecs(detectFrontAzimuth(payload), v.sheet).map((spec) => ({
         label: spec.label,
         twilight: spec.twilight,
         positionCamera: (bounds, cam) =>
@@ -114,8 +113,7 @@ const buildSheetPlan = (
     const cols = tiles.length === 1 ? 1 : 2;
     return { cols, rows: Math.max(1, Math.ceil(tiles.length / cols)), tiles };
   }
-  const az = resolveSingleAzimuth(payload, v);
-  const el = v.elevation ?? (v.camera === 'top' ? 88 : v.camera === 'bottom' ? -88 : 22);
+  const [az, el] = resolveSingleAngles(payload, v);
   return {
     cols: 1,
     rows: 1,
@@ -235,8 +233,7 @@ export const captureStructureGif = async (
     } else {
       surface.renderer.localClippingEnabled = needsStructureClipPlane(resolved);
     }
-    const baseAz = resolveSingleAzimuth(payload, v);
-    const el = v.elevation ?? (v.camera === 'top' ? 88 : v.camera === 'bottom' ? -88 : 22);
+    const [baseAz, el] = resolveSingleAngles(payload, v);
     const bg = v.background === 'environment' ? 'transparent' : v.background;
     const recorder = new GifFrameRecorder({ width: v.width, height: v.height });
     for (let i = 0; i < plan.frames; i += 1) {

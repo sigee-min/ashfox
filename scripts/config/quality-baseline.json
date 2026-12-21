@@ -621,12 +621,6 @@
     "packages/render-core/src/observation/browser.ts::captureModelMedia": {
       "cognitive": 29
     },
-    "packages/render-core/src/observation/structSheet.ts::buildSheetPlan": {
-      "cognitive": 28
-    },
-    "packages/render-core/src/observation/structSheet.ts::captureStructureGif": {
-      "cognitive": 27
-    },
     "packages/render-core/src/sceneOverlay.ts::decorateAshfoxSceneOverlay": {
       "cognitive": 32
     },
