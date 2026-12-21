@@ -24,6 +24,7 @@ import {
 import { solveParcelField } from './parcels';
 import {
   type PcgRegionPlan,
+  archetypeSupportDigest,
   assertSupportedRadius,
   collectOneRingIds,
   digestCanonical,
@@ -46,6 +47,35 @@ export interface PcgEvaluateOptions {
   readonly riverFluxThreshold?: number;
 }
 
+interface ResolvedPcgEvaluateOptions {
+  readonly supportRadius: 1;
+  readonly riverFluxThreshold: number;
+  readonly waterDigest: string;
+  readonly onRead?: (ev: PcgReadEvent) => void;
+}
+
+// Matches evaluateWaterTile's default parameter in water.ts.
+const DEFAULT_RIVER_FLUX_THRESHOLD = 4.5;
+
+/** Resolves and validates semantic evaluation inputs once for both cache checks and evaluation. */
+export const resolvePcgEvaluateOptions = (
+  plan: PcgRegionPlan,
+  options: PcgEvaluateOptions = {},
+  subject = plan.worldId,
+): ResolvedPcgEvaluateOptions => {
+  const supportRadius = assertSupportedRadius(options.supportRadius ?? plan.supportRadius, subject);
+  assertSupportedRadius(plan.tileConfig.halo, `${plan.worldId}.tileConfig.halo`);
+  const riverFluxThreshold = pcgNormZero(
+    options.riverFluxThreshold ?? DEFAULT_RIVER_FLUX_THRESHOLD,
+  );
+  return {
+    supportRadius,
+    riverFluxThreshold,
+    waterDigest: digestCanonical({ riverFluxThreshold: String(riverFluxThreshold) }),
+    ...(options.onRead ? { onRead: options.onRead } : {}),
+  };
+};
+
 export interface PcgSupportDigest {
   readonly macroPad: string;
   readonly summary: string;
@@ -54,6 +84,7 @@ export interface PcgSupportDigest {
   readonly caves: string;
   readonly ecology: string;
   readonly archetypes: string;
+  readonly water: string;
   readonly combined: string;
 }
 
@@ -382,6 +413,7 @@ const computeTileDigests = (
   portals: readonly PcgNavPortal[],
   seams: Readonly<Record<PcgSeamSide, PcgCollisionSeam>>,
   vegetation: readonly VegetationPlacement[],
+  waterInputDigest: string,
 ): { readonly supportDigest: PcgSupportDigest; readonly outputDigest: string } => {
   const routesHash = digestCanonical(
     ids.routeIds.map((id) => [id, plan.inputDigests.routes.get(id) ?? '']),
@@ -392,6 +424,7 @@ const computeTileDigests = (
   const cavesHash = digestCanonical(
     ids.caveIds.map((id) => [id, plan.inputDigests.caves.get(id) ?? '']),
   );
+  const archetypesHash = archetypeSupportDigest(plan, ids.parcelIds.length);
   const supportDigest: PcgSupportDigest = {
     macroPad: macroDigest,
     summary: plan.inputDigests.macroSummary,
@@ -399,7 +432,8 @@ const computeTileDigests = (
     parcels: parcelsHash,
     caves: cavesHash,
     ecology: plan.inputDigests.species,
-    archetypes: plan.inputDigests.archetypes,
+    archetypes: archetypesHash,
+    water: waterInputDigest,
     combined: pcgSha256Hex(
       UTF8.encode(
         [
@@ -412,7 +446,8 @@ const computeTileDigests = (
           parcelsHash,
           cavesHash,
           plan.inputDigests.species,
-          plan.inputDigests.archetypes,
+          archetypesHash,
+          waterInputDigest,
         ].join('|'),
       ),
     ),
@@ -462,17 +497,13 @@ const tileResidentBytes = (
  * stages, B's route/parcel/foundation/ecology solvers and C's ownership/placement contract under a
  * strict one-ring budget with zero recursive neighbor tile compilation.
  */
-export const evaluatePcgTile = (
+/** Evaluates one tile using already resolved and validated semantic options. */
+export const evaluatePcgTileResolved = (
   plan: PcgRegionPlan,
   coord: PcgFieldTileCoord,
-  options: PcgEvaluateOptions = {},
+  resolved: ResolvedPcgEvaluateOptions,
 ): PcgRegionTile => {
-  const supportRadius = assertSupportedRadius(
-    options.supportRadius ?? plan.supportRadius,
-    `${plan.worldId}:${coord.tx},${coord.tz}`,
-  );
-  assertSupportedRadius(plan.tileConfig.halo, `${plan.worldId}.tileConfig.halo`);
-  const record = options.onRead;
+  const { supportRadius, riverFluxThreshold, waterDigest, onRead: record } = resolved;
   let readCount = 0;
   const emit = (kind: PcgReadEvent['kind'], radius: number): void => {
     readCount += 1;
@@ -484,12 +515,7 @@ export const evaluatePcgTile = (
   const macroTile = evaluateMacroTile(plan.macroSpec, coord, plan.tileConfig, supportRadius);
   emit('summary', 0);
   const erosion = evaluateErosionTile(macroTile, plan.macroSummary, plan.tileConfig);
-  const water = evaluateWaterTile(
-    erosion,
-    plan.macroSummary,
-    plan.tileConfig,
-    options.riverFluxThreshold,
-  );
+  const water = evaluateWaterTile(erosion, plan.macroSummary, plan.tileConfig, riverFluxThreshold);
   const climate = evaluateClimateTile(erosion, water, plan.macroSummary, plan.tileConfig);
 
   // Bounded 1-ring lookup of intents from the sparse spatial partition (no world scan).
@@ -586,6 +612,7 @@ export const evaluatePcgTile = (
     portals,
     seams,
     vegetation,
+    waterDigest,
   );
 
   return {
@@ -635,12 +662,31 @@ export const evaluatePcgTile = (
   };
 };
 
+/**
+ * Evaluates exactly one signed tile `(tx, tz)` from the immutable `PcgRegionPlan` using A's field
+ * stages, B's route/parcel/foundation/ecology solvers and C's ownership/placement contract under a
+ * strict one-ring budget with zero recursive neighbor tile compilation.
+ */
+export const evaluatePcgTile = (
+  plan: PcgRegionPlan,
+  coord: PcgFieldTileCoord,
+  options: PcgEvaluateOptions = {},
+): PcgRegionTile => {
+  const resolved = resolvePcgEvaluateOptions(
+    plan,
+    options,
+    `${plan.worldId}:${coord.tx},${coord.tz}`,
+  );
+  return evaluatePcgTileResolved(plan, coord, resolved);
+};
+
 /** Evaluates a set of signed tiles in canonical `(tz, tx)` order independent of input order. */
 export const evaluatePcgRegion = (
   plan: PcgRegionPlan,
   coords: readonly PcgFieldTileCoord[],
   options: PcgEvaluateOptions = {},
 ): readonly PcgRegionTile[] => {
+  const resolved = resolvePcgEvaluateOptions(plan, options, plan.worldId);
   const seen = new Map<string, PcgFieldTileCoord>();
   for (const c of coords) {
     seen.set(`${pcgNormZero(c.tx)},${pcgNormZero(c.tz)}`, {
@@ -649,5 +695,5 @@ export const evaluatePcgRegion = (
     });
   }
   const ordered = [...seen.values()].sort((a, b) => a.tz - b.tz || a.tx - b.tx);
-  return ordered.map((c) => evaluatePcgTile(plan, c, options));
+  return ordered.map((c) => evaluatePcgTileResolved(plan, c, resolved));
 };
