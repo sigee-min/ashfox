@@ -509,6 +509,12 @@ try {
         eq(viewer.getLifecycleStats().worlds.activeLeases, 1, 'remount holds single lease');
         remountWorld.dispose();
         eq(viewer.getLifecycleStats().worlds.activeLeases, 0, 'remount dispose releases lease');
+        const offHero = Object.assign(document.body.appendChild(document.createElement('div')), { style: 'position:fixed;left:0;top:-2000px;width:64px;height:64px;' });
+        offHero.dataset.ready = 'true';
+        const bh = await viewer.mountBackdrop(offHero, '/test-assets/test.world.json');
+        bh.dispose();
+        eq(offHero.dataset.ready, undefined, 'backdrop dispose clears stale ready flag');
+        offHero.remove();
         eq(await viewer.mountScene(hosts[0], hosts[0].dataset.stageModel, { domain: 'model' }), null, '404 null');
         const sibling = await viewer.mountScene(hosts[1], hosts[1].dataset.stageModel, { domain: 'structure' });
         ok(sibling?.getState().ready, 'sibling mounts'); sibling.dispose();

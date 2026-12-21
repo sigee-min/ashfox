@@ -56,6 +56,7 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
     abort?.abort();
     abort = null;
     ready = false;
+    delete host.dataset.ready;
     runtime?.dispose();
     runtime = world = null;
     sharedSession?.release();
@@ -66,6 +67,17 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
   };
   reduced.addEventListener?.('change', onReducedChange);
 
+  const headerPx =
+    typeof window !== 'undefined' && typeof getComputedStyle === 'function'
+      ? Math.max(
+          0,
+          Math.round(
+            parseFloat(
+              getComputedStyle(document.documentElement).getPropertyValue('--header-height'),
+            ) || 0,
+          ),
+        )
+      : 0;
   let loadWorld = async () => null;
   const vp = createViewportHost(host, {
     isBackdrop: true,
@@ -76,6 +88,8 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
     shadowEnabled: true,
     shadowAutoUpdate: false,
     minIntervalMs: 1000 / 30,
+    visibilityRootMargin: headerPx > 0 ? `-${headerPx}px 0px 0px 0px` : undefined,
+    visibilityThreshold: 0.05,
     canDraw: () => ready && !parked && !reduced.matches,
     onResize: (w, h) => {
       camera.aspect = w / h;

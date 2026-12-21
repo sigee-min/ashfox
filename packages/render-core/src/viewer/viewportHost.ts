@@ -13,6 +13,8 @@ export interface ViewportHostOptions {
   readonly pixelRatio?: number;
   readonly maxPixelRatio?: number;
   readonly minIntervalMs?: number;
+  readonly visibilityRootMargin?: string;
+  readonly visibilityThreshold?: number;
   readonly canDraw?: () => boolean;
   readonly onResize?: (w: number, h: number) => void;
   readonly onVisibilityChange?: (visible: boolean) => void;
@@ -304,8 +306,12 @@ class ViewportHost {
         this.resizeObs.observe(host);
       }
       if (typeof IntersectionObserver !== 'undefined') {
-        this.visObs = new IntersectionObserver((list) =>
-          this.handleVisibility(list.at(-1)?.isIntersecting ?? true),
+        const ioOpts: IntersectionObserverInit = {};
+        if (opts.visibilityRootMargin) ioOpts.rootMargin = opts.visibilityRootMargin;
+        if (opts.visibilityThreshold !== undefined) ioOpts.threshold = opts.visibilityThreshold;
+        this.visObs = new IntersectionObserver(
+          (list) => this.handleVisibility(list.at(-1)?.isIntersecting ?? true),
+          ioOpts,
         );
         this.visObs.observe(host);
       }

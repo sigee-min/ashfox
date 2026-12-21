@@ -238,6 +238,15 @@
         if (mountQueue.length) void pump();
       }
     };
+    const headerPx =
+      Math.max(
+        0,
+        Math.round(
+          parseFloat(
+            getComputedStyle(document.documentElement).getPropertyValue('--header-height'),
+          ) || 0,
+        ),
+      ) || 0;
     const visibility = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
@@ -263,7 +272,7 @@
           }
         }
       },
-      { threshold: 0.15 },
+      { threshold: 0.15, rootMargin: headerPx > 0 ? `-${headerPx}px 0px 0px 0px` : '0px' },
     );
     if (heroHost) visibility.observe(heroHost);
     for (const host of hosts) visibility.observe(host);
