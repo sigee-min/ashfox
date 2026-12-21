@@ -167,6 +167,7 @@ module settlements {
     plaza_trees = { counts = (1, 4); coverage = (0.04, 0.65); };
     alley_trees = { counts = (0, 4); coverage = (0, 0.35); };
     yard_trees = { counts = (0, 0); coverage = (0, 0); };
+    subdivision = grid;
     axis_weights = (1.5, 1);
     spacing = 0m;
     setbacks = (1, 0, 1);
