@@ -1,3 +1,5 @@
+import { ART_DIRECTION_BOUNDS } from './artDirection.ts';
+
 /** Tier-invariant world surface optics; model authoring palettes remain separate. */
 const mossWeathering = 'moss';
 /** First four entries follow ashfoxWeatherMask channel order. */
@@ -47,16 +49,24 @@ const surfaceClass = <F0 extends number | 'albedo'>(
   });
 
 export const SURFACE_CLASSES = Object.freeze({
-  stone: surfaceClass(0.04, 0, 0.8, 0.1, 0.45, 0.75, mossWeathering),
-  brick: surfaceClass(0.04, 0, 0.8, 0.1, 0.65, 0.55, 'grime'),
-  cobble: surfaceClass(0.04, 0, 0.7, 0.12, 0.42, 0.85, mossWeathering),
-  plaster: surfaceClass(0.03, 0, 0.9, 0.06, 0.6, 0.3, 'damp'),
-  wood: surfaceClass(0.04, 0.05, 0.6, 0.08, 0.58, 0.45, 'damp'),
+  stone: surfaceClass(0.04, ART_DIRECTION_BOUNDS.dryCoatMax, 0.8, 0.1, 0.45, 0.75, mossWeathering),
+  brick: surfaceClass(0.04, ART_DIRECTION_BOUNDS.dryCoatMax, 0.8, 0.1, 0.65, 0.55, 'grime'),
+  cobble: surfaceClass(
+    0.04,
+    ART_DIRECTION_BOUNDS.dryCoatMax,
+    0.7,
+    0.12,
+    0.42,
+    0.85,
+    mossWeathering,
+  ),
+  plaster: surfaceClass(0.03, ART_DIRECTION_BOUNDS.dryCoatMax, 0.9, 0.06, 0.6, 0.3, 'damp'),
+  wood: surfaceClass(0.04, ART_DIRECTION_BOUNDS.dryCoatMax, 0.6, 0.08, 0.58, 0.45, 'damp'),
   metal: surfaceClass('albedo', 0.2, 0.3, 0.04, 0.05, 0.35, 'grime'),
   glass: surfaceClass(0.04, 0.6, 0.08, 0, 0.0, 0.15, 'none'),
-  ceramic_tile: surfaceClass(0.05, 0.35, 0.25, 0.03, 0.08, 0.6, 'dust'),
-  soil: surfaceClass(0.02, 0, 1, 0.12, 0.82, 0.7, 'damp'),
-  foliage: surfaceClass(0.04, 0.1, 0.5, 0.04, 0.35, 0.1, 'none'),
+  ceramic_tile: surfaceClass(0.05, ART_DIRECTION_BOUNDS.dryCoatMax, 0.25, 0.03, 0.08, 0.6, 'dust'),
+  soil: surfaceClass(0.02, ART_DIRECTION_BOUNDS.dryCoatMax, 1, 0.12, 0.82, 0.7, 'damp'),
+  foliage: surfaceClass(0.04, ART_DIRECTION_BOUNDS.dryCoatMax, 0.5, 0.04, 0.35, 0.1, 'none'),
 } satisfies SurfaceClassesSpec);
 
 export type SurfaceClassId = keyof typeof SURFACE_CLASSES;

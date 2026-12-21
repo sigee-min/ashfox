@@ -2,8 +2,11 @@ import { clamp01, lerp, smoothstep } from '@ashfox/internal-contracts';
 import { hash2d } from '../../../math/noise';
 import { fract, periodicFbm2 } from '../../procedural/noise';
 import {
+  DRY_ROUGHNESS_MAX,
+  NONMETAL_ALBEDO_MAX,
   ROUGHNESS_REF,
   c4Fbm2,
+  clampDryRoughness,
   evalVoronoiGrid,
   finalizeRgb,
   getRampMeta,
@@ -85,25 +88,25 @@ export const sampleStratifiedRock = (
   const height = clamp01(lerp(ledgeH, 0.16 + agg * 0.025, jointMask * 0.78));
 
   const shadeT = clamp01(
-    0.46 + bandH * 1.2 + (shelfMask - 0.5) * 0.32 + (lam - 0.5) * 0.24 + agg * 0.18 + wear * 0.08,
+    0.5 + bandH * 0.55 + (shelfMask - 0.5) * 0.16 + (lam - 0.5) * 0.12 + agg * 0.09 + wear * 0.05,
   );
   const base = sampleRamp(colors, shadeT, quantizeSteps);
-  const bandRgb = shiftRgbWarmth(base, bandWarm * 0.72, 1 + bandH * 0.72 - (1 - shelfEdge) * 0.18);
+  const bandRgb = shiftRgbWarmth(base, bandWarm * 0.25, 1 + bandH * 0.25);
   const meta = getRampMeta(colors);
   const c0 = colors[0]!;
-  let cr = clamp01(c0[0] * 0.54);
-  let cg = clamp01(c0[1] * 0.54);
-  let cb = clamp01(c0[2] * 0.54);
-  const creviceAmt = Math.max(jointMask * 0.55, (1 - shelfEdge) * 0.42);
+  let cr = c0[0];
+  let cg = c0[1];
+  let cb = c0[2];
+  const creviceAmt = Math.max(jointMask * 0.4, (1 - shelfEdge) * 0.28);
   if (meta.isNaturalStone && creviceAmt > 0) {
     const moisture = periodicFbm2(u, v, 3, 3, 2, seed + 401);
-    const mossW = creviceAmt * smoothstep(0.5, 0.82, moisture) * 0.52;
+    const mossW = creviceAmt * smoothstep(0.5, 0.82, moisture) * 0.4;
     const mt = meta.mossTint;
     cr += (mt[0] - cr) * mossW;
     cg += (mt[1] - cg) * mossW;
     cb += (mt[2] - cb) * mossW;
   }
-  const mul = 1 + agg * 0.1 + pores * 0.09;
+  const mul = 1 + agg * 0.05 + pores * 0.04;
   const rgb = finalizeRgb(
     clamp01((bandRgb[0] + (cr - bandRgb[0]) * creviceAmt) * mul),
     clamp01((bandRgb[1] + (cg - bandRgb[1]) * creviceAmt) * mul),
@@ -112,8 +115,8 @@ export const sampleStratifiedRock = (
     quantizeSteps,
   );
 
-  const faceR = clamp01(0.88 - shelfMask * 0.1 + agg * 0.06 + (1 - lam) * 0.05);
-  const roughness = clamp01(lerp(faceR, 0.96, creviceAmt));
+  const faceR = clampDryRoughness(0.89 - shelfMask * 0.05 + agg * 0.03 + (1 - lam) * 0.03);
+  const roughness = lerp(faceR, DRY_ROUGHNESS_MAX, creviceAmt);
   return { height, rgb, roughness };
 };
 
@@ -162,29 +165,29 @@ export const sampleFracturedRock = (
   const height = clamp01(rockH - seamWeight * 0.22 - subCrack * 0.12);
 
   const toneT = clamp01(
-    0.48 +
-      bevel * 0.16 +
-      plateVar * 0.22 +
-      (meso - 0.5) * 0.2 +
-      agg * 0.18 +
-      wear * 0.08 -
-      seamWeight * 0.16,
+    0.5 +
+      (bevel - 0.5) * 0.1 +
+      plateVar * 0.12 +
+      (meso - 0.5) * 0.1 +
+      agg * 0.1 +
+      wear * 0.05 -
+      seamWeight * 0.08,
   );
   const base = sampleRamp(colors, toneT, quantizeSteps);
   const rockRgb = shiftRgbWarmth(
     base,
-    plateWarm * 0.28,
-    1 + plateVar * 0.16 + agg * 0.1 + pits * 0.07,
+    plateWarm * 0.14,
+    1 + plateVar * 0.06 + agg * 0.05 + pits * 0.04,
   );
   const meta = getRampMeta(colors);
   const c0 = colors[0]!;
-  let cr = clamp01(c0[0] * 0.76);
-  let cg = clamp01(c0[1] * 0.76);
-  let cb = clamp01(c0[2] * 0.76);
-  const creviceAmt = clamp01(seamWeight * 0.32 + subCrack * 0.2);
+  let cr = c0[0];
+  let cg = c0[1];
+  let cb = c0[2];
+  const creviceAmt = clamp01(seamWeight * 0.25 + subCrack * 0.15);
   if (meta.isNaturalStone && creviceAmt > 0) {
     const moisture = c4Fbm2(u, v, 3, 2, seed + 409);
-    const mossW = creviceAmt * smoothstep(0.48, 0.8, moisture) * 0.55;
+    const mossW = creviceAmt * smoothstep(0.48, 0.8, moisture) * 0.4;
     const mt = meta.mossTint;
     cr += (mt[0] - cr) * mossW;
     cg += (mt[1] - cg) * mossW;
@@ -198,8 +201,8 @@ export const sampleFracturedRock = (
     quantizeSteps,
   );
 
-  const faceR = clamp01(0.86 - bevel * 0.09 + plateVar * 0.06 + agg * 0.06);
-  const roughness = clamp01(lerp(faceR, 0.96, clamp01(seamWeight * 0.75 + subCrack * 0.45)));
+  const faceR = clampDryRoughness(0.88 - bevel * 0.05 + plateVar * 0.03 + agg * 0.03);
+  const roughness = lerp(faceR, DRY_ROUGHNESS_MAX, clamp01(seamWeight * 0.65 + subCrack * 0.35));
   return { height, rgb, roughness };
 };
 
@@ -240,7 +243,7 @@ export const sampleMineralSurface = (
     getRampMeta(colors).isNeutralMultiplier,
     quantizeSteps,
   );
-  const roughness = clamp01(ROUGHNESS_REF + meso * 0.065 + agg * 0.075 + trowel * 0.05);
+  const roughness = clampDryRoughness(ROUGHNESS_REF + meso * 0.035 + agg * 0.04 + trowel * 0.025);
   return { height, rgb, roughness };
 };
 
@@ -277,17 +280,17 @@ export const sampleIsotropicSoil = (
   if (isBrightMineral) {
     const drift = tileNoiseInt(u, v, 6, 6, seed + 17, true) * 0.52 + crumb * 0.28 + midCrumb * 0.2;
     const height = clamp01(0.38 + drift * 0.36 + grit * 0.055 + fine * 0.038);
-    const base = sampleRamp(colors, clamp01(0.3 + drift * 0.55 + grit * 0.09), quantizeSteps);
-    const s = 0.95 + drift * 0.09 + fine * 0.045;
+    const base = sampleRamp(colors, clamp01(0.4 + drift * 0.28 + grit * 0.05), quantizeSteps);
+    const s = 0.98 + drift * 0.04 + fine * 0.03;
     const rgb = finalizeRgb(
       clamp01(base[0] * s),
       clamp01(base[1] * s),
       clamp01(base[2] * s),
       isNeutral,
       quantizeSteps,
-      0.84,
+      NONMETAL_ALBEDO_MAX,
     );
-    const roughness = clamp01(0.84 - drift * 0.08 + grit * 0.045);
+    const roughness = clampDryRoughness(0.88 - drift * 0.05 + grit * 0.03);
     return { height, rgb, roughness };
   }
 
@@ -297,26 +300,23 @@ export const sampleIsotropicSoil = (
   const height = clamp01(
     0.26 + crumb * 0.24 + midCrumb * 0.2 + grit * 0.14 + fine * 0.1 + pebCrown * 0.14,
   );
-  const earthT = clamp01(0.18 + crumb * 0.34 + midCrumb * 0.28 + grit * 0.2);
+  const earthT = clamp01(0.34 + crumb * 0.2 + midCrumb * 0.16 + grit * 0.1);
   const base = sampleRamp(colors, earthT, quantizeSteps);
   const c0 = colors[0]!;
   const cLast = colors[colors.length - 1]!;
-  const em = 0.45 + crumb * 0.55;
-  const dr0 = clamp01(c0[0] * 0.72);
-  const dg0 = clamp01(c0[1] * 0.72);
-  const db0 = clamp01(c0[2] * 0.72);
-  let r = dr0 + (base[0] - dr0) * em;
-  let g = dg0 + (base[1] - dg0) * em;
-  let b = db0 + (base[2] - db0) * em;
+  const em = 0.72 + crumb * 0.28;
+  let r = c0[0] + (base[0] - c0[0]) * em;
+  let g = c0[1] + (base[1] - c0[1]) * em;
+  let b = c0[2] + (base[2] - c0[2]) * em;
   if (pebMask > 0) {
-    const ps = 0.86 + vPeb.cellHash2 * 0.18;
-    const pm = pebMask * 0.34;
+    const ps = 0.94 + vPeb.cellHash2 * 0.1;
+    const pm = pebMask * 0.28;
     r += (clamp01(cLast[0] * ps) - r) * pm;
     g += (clamp01(cLast[1] * ps) - g) * pm;
     b += (clamp01(cLast[2] * ps) - b) * pm;
   }
-  const s = 1 + grit * 0.1 + fine * 0.1;
+  const s = 1 + grit * 0.05 + fine * 0.05;
   const rgb = finalizeRgb(clamp01(r * s), clamp01(g * s), clamp01(b * s), isNeutral, quantizeSteps);
-  const roughness = clamp01(lerp(0.96 - midCrumb * 0.08 + grit * 0.05, 0.7, pebMask));
+  const roughness = lerp(clampDryRoughness(0.94 - midCrumb * 0.05 + grit * 0.03), 0.8, pebMask);
   return { height, rgb, roughness };
 };

@@ -2,7 +2,9 @@ import { clamp01, lerp, smoothstep } from '@ashfox/internal-contracts';
 import type { LinearTriple } from '../../procedural/contract';
 import { fract } from '../../procedural/noise';
 import {
+  DRY_ROUGHNESS_MAX,
   c4CanonCell,
+  clampDryRoughness,
   evalVoronoiGrid,
   finalizeRgb,
   getRampMeta,
@@ -34,21 +36,18 @@ interface MasonryParams {
 }
 
 const mortarColorFor = (colors: readonly LinearTriple[], isCobble: boolean): LinearTriple => {
-  const mid = colors[Math.floor(colors.length / 2)]!;
   const dark = colors[0]!;
+  const mid = colors[Math.floor(colors.length / 2)]!;
+  // Stay within the masonry low-contrast value group; recess depth lives in height/normal/AO.
   if (isCobble) {
-    // Earthy damp charcoal-brown mortar between rounded worn cobbles (ref1).
-    const base = Math.max(0.02, rgbLuma(dark) * 0.52);
-    return [base * 1.04, base * 0.99, base * 0.92];
+    const luma = rgbLuma(dark);
+    return [Math.max(dark[0], luma), Math.max(dark[1], luma), Math.max(dark[2], luma)];
   }
   if (getRampMeta(colors).isWarmClay) {
-    // Recessed cool-warm sandy lime mortar framing fired clay bricks (ref2).
-    const luma = Math.max(0.11, Math.min(0.24, rgbLuma(mid) * 0.92));
-    return [luma * 1.02, luma * 0.99, luma * 0.93];
+    const luma = rgbLuma(mid);
+    return [luma, luma, luma];
   }
-  // Balanced cool-warm recessed sandy mortar for dressed stone/slate masonry.
-  const luma = Math.max(0.038, Math.min(0.145, rgbLuma(dark) * 0.54 + 0.018));
-  return [luma * 1.0, luma * 0.99, luma * 0.96];
+  return [dark[0], dark[1], dark[2]];
 };
 
 const fineClayGrain = (u: number, v: number, seed: number, size: number, c4: boolean): number => {
@@ -101,21 +100,17 @@ const sampleCobbleTile = (
 
   const baseTone = sampleRamp(
     colors,
-    clamp01(0.46 + crown * 0.4 + agg * 0.14 + wear * 0.08 + grain * 0.08),
+    clamp01(0.5 + (crown - 0.5) * 0.24 + agg * 0.08 + wear * 0.05 + grain * 0.05),
     quantizeSteps,
   );
-  const stoneRgb = shiftRgbWarmth(
-    baseTone,
-    cellWarm * 0.32,
-    0.98 + cellVar * 0.22 + (crown - 0.5) * 0.18,
-  );
-  const pm = 1 + agg * 0.09 + grain * 0.11 + wear * 0.06;
+  const stoneRgb = shiftRgbWarmth(baseTone, cellWarm * 0.14, 1 + cellVar * 0.06);
+  const pm = 1 + agg * 0.04 + grain * 0.05 + wear * 0.03;
   const pr = clamp01(stoneRgb[0] * pm);
   const pg = clamp01(stoneRgb[1] * pm);
   const pb = clamp01(stoneRgb[2] * pm);
   const meta = getRampMeta(colors);
   const mortarBase = mortarColorFor(colors, true);
-  const mm = 0.85 + 0.24 * (grain * 0.5 + 0.5);
+  const mm = 0.94 + 0.08 * (grain * 0.5 + 0.5);
   const mr = clamp01(mortarBase[0] * mm);
   const mg = clamp01(mortarBase[1] * mm);
   const mb = clamp01(mortarBase[2] * mm);
@@ -127,10 +122,10 @@ const sampleCobbleTile = (
     quantizeSteps,
   );
 
-  // Wet-ready cobble contrast (ref1): worn glossy domes vs rough gritty recessed mortar.
-  const mortarR = clamp01(0.96 + grain * 0.02);
-  const stoneR = clamp01(0.5 - crown * 0.2 + cellVar * 0.06 - agg * 0.05 - wear * 0.04);
-  const roughness = clamp01(lerp(mortarR, stoneR, stoneMask));
+  // Dry cobble stays matte in [0.78, 0.95]; wet gloss is driven strictly by runtime wetness.
+  const mortarR = clampDryRoughness(DRY_ROUGHNESS_MAX - 0.02 + grain * 0.02);
+  const stoneR = clampDryRoughness(0.86 - crown * 0.06 + cellVar * 0.03 - agg * 0.02 - wear * 0.02);
+  const roughness = lerp(mortarR, stoneR, stoneMask);
   return { height, rgb, roughness };
 };
 
@@ -190,20 +185,16 @@ const sampleCoursedUnit = (
   // Restrained per-unit mineral color with crisp 1-3 px clay/mineral micrograin at 512px.
   const baseTone = sampleRamp(
     colors,
-    clamp01(0.48 + chamfer * 0.18 + cellVar * 0.14 + grain * 0.1),
+    clamp01(0.5 + (chamfer - 0.5) * 0.14 + cellVar * 0.08 + grain * 0.06),
     quantizeSteps,
   );
-  const brickRgb = shiftRgbWarmth(
-    baseTone,
-    cellWarm * (clay ? 0.28 : 0.16),
-    1 + cellVar * (clay ? 0.14 : 0.12),
-  );
-  const sm = 1 + grain * 0.1 + rimBand * 0.1;
+  const brickRgb = shiftRgbWarmth(baseTone, cellWarm * (clay ? 0.14 : 0.08), 1 + cellVar * 0.06);
+  const sm = 1 + grain * 0.05 + rimBand * 0.04;
   const sr = clamp01(brickRgb[0] * sm);
   const sg = clamp01(brickRgb[1] * sm);
   const sb = clamp01(brickRgb[2] * sm);
   const mortarBase = mortarColorFor(colors, false);
-  const mm = 0.92 + 0.16 * (grain * 0.5 + 0.5);
+  const mm = 0.95 + 0.08 * (grain * 0.5 + 0.5);
   const mr = clamp01(mortarBase[0] * mm);
   const mg = clamp01(mortarBase[1] * mm);
   const mb = clamp01(mortarBase[2] * mm);
@@ -215,11 +206,11 @@ const sampleCoursedUnit = (
     quantizeSteps,
   );
 
-  // Rough matte sandy mortar vs clay/dressed stone face with subtle smoother chamfer rim.
-  const mortarR = clamp01(0.95 + grain * 0.02);
-  const baseBrickR = clay ? 0.76 : 0.72;
-  const brickR = clamp01(baseBrickR - rimBand * 0.16 - cellVar * 0.04 + grain * 0.045);
-  const roughness = clamp01(lerp(mortarR, brickR, brickMask));
+  // Matte sandy mortar vs dressed stone/clay face within dry [0.78, 0.95].
+  const mortarR = clampDryRoughness(DRY_ROUGHNESS_MAX - 0.01 + grain * 0.02);
+  const baseBrickR = clay ? 0.87 : 0.85;
+  const brickR = clampDryRoughness(baseBrickR - rimBand * 0.05 - cellVar * 0.03 + grain * 0.03);
+  const roughness = lerp(mortarR, brickR, brickMask);
   return { height, rgb, roughness };
 };
 

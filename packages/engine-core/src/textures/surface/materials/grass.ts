@@ -2,6 +2,9 @@ import { clamp01, lerp, smoothstep } from '@ashfox/internal-contracts';
 import { hash2d } from '../../../math/noise';
 import { fract } from '../../procedural/noise';
 import {
+  DRY_ROUGHNESS_MAX,
+  NONMETAL_ALBEDO_MAX,
+  clampDryRoughness,
   evalVoronoiGrid,
   finalizeRgb,
   getRampMeta,
@@ -206,7 +209,8 @@ export const sampleDenseGrass = (
   const bDry = acc.dry * inv;
   const height = clamp01(lerp(baseH, 0.32 + bH * 0.46 + grit * 0.025, cov));
 
-  const toneT = clamp01(lerp(0.06 + thatch * 0.12, 0.25 + bTip * 0.58 + (bTint - 0.5) * 0.32, cov));
+  // Quiet turf value group; root-bed occlusion lives in height/normal/AO.
+  const toneT = clamp01(lerp(0.32 + thatch * 0.1, 0.48 + bTip * 0.24 + (bTint - 0.5) * 0.14, cov));
   const q = quantizeSteps > 0 ? Math.round(toneT * quantizeSteps) / quantizeSteps : toneT;
   const scaled = q * (colors.length - 1);
   const lo = Math.min(Math.floor(scaled), colors.length - 2);
@@ -216,13 +220,13 @@ export const sampleDenseGrass = (
   let r = c0[0] + (c1[0] - c0[0]) * fracT;
   let g = c0[1] + (c1[1] - c0[1]) * fracT;
   let b = c0[2] + (c1[2] - c0[2]) * fracT;
-  const dt = bDry * cov * bTip * 0.42;
+  const dt = bDry * cov * bTip * 0.28;
   if (dt > 0) {
-    r += (r * 1.28 + 0.02 - r) * dt;
-    g += (g * 1.32 + 0.025 - g) * dt;
-    b += (b * 0.55 - b) * dt;
+    r += (r * 1.15 - r) * dt;
+    g += (g * 1.18 - g) * dt;
+    b += (b * 0.78 - b) * dt;
   }
-  const shadow = lerp(0.46 + thatch * 0.18, 0.82 + bTip * 0.44, cov);
+  const shadow = lerp(0.9 + thatch * 0.06, 0.96 + bTip * 0.08, cov);
   const rgb = finalizeRgb(
     clamp01(r * shadow),
     clamp01(g * shadow),
@@ -231,7 +235,7 @@ export const sampleDenseGrass = (
     quantizeSteps,
   );
 
-  const roughness = clamp01(lerp(0.96, 0.86 - bTip * 0.06, cov));
+  const roughness = lerp(DRY_ROUGHNESS_MAX, clampDryRoughness(0.88 - bTip * 0.05), cov);
   return { height, rgb, roughness };
 };
 
@@ -279,17 +283,17 @@ export const sampleStructuredSoil = (
   if (isBrightMineral) {
     const drift = tileNoiseInt(u, v, 6, 6, seed + 17) * 0.52 + crumb * 0.28 + midCrumb * 0.2;
     const height = clamp01(0.38 + drift * 0.36 + grit * 0.055 + fine * 0.038);
-    const base = sampleRamp(colors, clamp01(0.3 + drift * 0.55 + grit * 0.09), quantizeSteps);
-    const s = 0.95 + drift * 0.09 + fine * 0.045;
+    const base = sampleRamp(colors, clamp01(0.4 + drift * 0.28 + grit * 0.05), quantizeSteps);
+    const s = 0.98 + drift * 0.04 + fine * 0.03;
     const rgb = finalizeRgb(
       clamp01(base[0] * s),
       clamp01(base[1] * s),
       clamp01(base[2] * s),
       isNeutral,
       quantizeSteps,
-      0.84,
+      NONMETAL_ALBEDO_MAX,
     );
-    const roughness = clamp01(0.84 - drift * 0.08 + grit * 0.045);
+    const roughness = clampDryRoughness(0.88 - drift * 0.05 + grit * 0.03);
     return { height, rgb, roughness };
   }
 
@@ -300,26 +304,23 @@ export const sampleStructuredSoil = (
   const height = clamp01(
     0.26 + crumb * 0.24 + midCrumb * 0.2 + grit * 0.13 + fine * 0.09 + pebCrown * 0.22,
   );
-  const earthT = clamp01(0.18 + crumb * 0.34 + midCrumb * 0.28 + grit * 0.2);
+  const earthT = clamp01(0.34 + crumb * 0.2 + midCrumb * 0.16 + grit * 0.1);
   const base = sampleRamp(colors, earthT, quantizeSteps);
   const c0 = colors[0]!;
   const cLast = colors[colors.length - 1]!;
-  const em = 0.45 + crumb * 0.55;
-  const dr0 = clamp01(c0[0] * 0.72);
-  const dg0 = clamp01(c0[1] * 0.72);
-  const db0 = clamp01(c0[2] * 0.72);
-  let r = dr0 + (base[0] - dr0) * em;
-  let g = dg0 + (base[1] - dg0) * em;
-  let b = db0 + (base[2] - db0) * em;
+  const em = 0.72 + crumb * 0.28;
+  let r = c0[0] + (base[0] - c0[0]) * em;
+  let g = c0[1] + (base[1] - c0[1]) * em;
+  let b = c0[2] + (base[2] - c0[2]) * em;
   if (pebMask > 0) {
-    const ps = 0.88 + vPeb.cellHash2 * 0.24;
-    const pm = pebMask * 0.58;
+    const ps = 0.94 + vPeb.cellHash2 * 0.1;
+    const pm = pebMask * 0.34;
     r += (clamp01(cLast[0] * ps) - r) * pm;
     g += (clamp01(cLast[1] * ps) - g) * pm;
     b += (clamp01(cLast[2] * ps) - b) * pm;
   }
-  const s = 1 + grit * 0.1 + fine * 0.1;
+  const s = 1 + grit * 0.05 + fine * 0.05;
   const rgb = finalizeRgb(clamp01(r * s), clamp01(g * s), clamp01(b * s), isNeutral, quantizeSteps);
-  const roughness = clamp01(lerp(0.96 - midCrumb * 0.08 + grit * 0.05, 0.7, pebMask));
+  const roughness = lerp(clampDryRoughness(0.94 - midCrumb * 0.05 + grit * 0.03), 0.8, pebMask);
   return { height, rgb, roughness };
 };

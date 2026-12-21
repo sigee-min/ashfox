@@ -250,10 +250,10 @@ const makeTestTile = (size: number, height: Float32Array, normals?: Float32Array
   // Material-specific semantic invariants: PBR roughness separation and sculpted turf cavity AO.
   const grass = checkAuthoredRoughness('grass_top_texture');
   assert.ok(
-    grass.minR >= 0.45 &&
-      grass.maxR <= 0.96 &&
-      grass.meanR >= 0.6 &&
-      grass.maxR - grass.minR >= 0.2,
+    grass.minR >= 0.78 &&
+      grass.maxR <= 0.95 &&
+      grass.meanR >= 0.8 &&
+      grass.maxR - grass.minR >= 0.04,
     `grass_top_texture roughness contrast regressed: min=${grass.minR} mean=${grass.meanR} max=${grass.maxR}`,
   );
   {
