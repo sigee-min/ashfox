@@ -1,6 +1,9 @@
-import type { BakedClip, Quat } from '../../animation/contract';
+import type { BakedClip, FootLockWindow, Quat, RigJoint } from '../../animation/contract';
+import { EPS, groupFootLockWindows } from '../../animation/footLock';
 import { prepareBakedChannels } from '../../animation/numericChannel';
 import { quatAngleDeg, rotateVec3ByQuat } from '../../animation/quat';
+import { computeWorldTransforms, buildRigJointIndex } from '../../animation/rigIndex';
+import type { WorldPose } from '../../animation/worldPose';
 import { createLazyValue } from '../../lazy';
 import {
   checkDeathGroundContact,
@@ -20,14 +23,25 @@ import {
 } from './poseObb';
 import { checksAim, MAX_STANCE_TIP_BACKWARD_Z } from './weaponGripAxis';
 
-const EPS = 1e-6;
 /** Max per-frame rotation delta on non-`step` tracks (degrees). */
 const MAX_FRAME_JUMP_DEG = 35;
 /** Max angular velocity on non-`step` tracks (deg/s). */
 const MAX_ANGULAR_VEL_DEG_S = 1800;
-/** Quadruped stance foot ground contact bounds: [-0.02m, +0.025m] = [-0.32u, +0.40u]. */
-const MIN_QUAD_FOOT_Y_U = -0.32;
-const MAX_QUAD_FOOT_Y_U = 0.4;
+/** Stance foot ground contact bounds: [-0.02m, +0.025m] = [-0.32u, +0.40u]. */
+const MIN_FOOT_Y_U = -0.32;
+const MAX_FOOT_Y_U = 0.4;
+/** Max planted foot drift & penetration on serialized IK lock windows (units). */
+const MAX_LOCK_DRIFT_U = 0.0005;
+const MAX_LOCK_PENETRATION_U = 0.0005;
+
+export interface FootLockGateSpec {
+  readonly limbId: string;
+  readonly side: string;
+  readonly endEffectorId: string;
+  readonly groundY: number;
+  readonly soleOffsetY: number;
+  readonly windows: readonly FootLockWindow[];
+}
 
 const sampleMinAcrossSteps = (duration: number, sampleY: (time: number) => number): number => {
   let minY = Infinity;
@@ -63,7 +77,7 @@ const checkRotationContinuity = (clip: BakedClip, failures: string[]): void => {
   }
 };
 
-const checkQuadFootGroundContact = (
+const checkFootGroundContact = (
   feet: ReadonlySet<string>,
   clip: BakedClip,
   ctx: MotionGateContext,
@@ -91,9 +105,9 @@ const checkQuadFootGroundContact = (
       minFootY = sampleMinAcrossSteps(clip.duration, (t) => minSkinY(footBounds, bk(t)));
     }
   }
-  if (Number.isFinite(minFootY) && (minFootY < MIN_QUAD_FOOT_Y_U || minFootY > MAX_QUAD_FOOT_Y_U)) {
+  if (Number.isFinite(minFootY) && (minFootY < MIN_FOOT_Y_U || minFootY > MAX_FOOT_Y_U)) {
     failures.push(
-      `quad_ground_contact(${clip.name}): minFootY=${minFootY.toFixed(2)}u outside [${MIN_QUAD_FOOT_Y_U}, ${MAX_QUAD_FOOT_Y_U}]u`,
+      `foot_ground_contact(${clip.name}): minFootY=${minFootY.toFixed(2)}u outside [${MIN_FOOT_Y_U}, ${MAX_FOOT_Y_U}]u`,
     );
   }
 };
@@ -125,6 +139,110 @@ const checkWeaponStanceAimForward = (
   }
 };
 
+const collectLockSampleTimes = (clip: BakedClip): readonly number[] => {
+  const times = new Set<number>([0, clip.duration]);
+  for (let s = 0; s <= 64; s += 1) {
+    times.add((s / 64) * clip.duration);
+  }
+  for (const ch of clip.channels) {
+    for (let i = 0; i < ch.keys.length; i += 1) {
+      const t = ch.keys[i]!.time;
+      times.add(t);
+      if (i + 1 < ch.keys.length) {
+        times.add(0.5 * (t + ch.keys[i + 1]!.time));
+      }
+    }
+  }
+  return [...times].sort((a, b) => a - b);
+};
+
+const activeGroupForPhase = (
+  phase: number,
+  windows: readonly FootLockWindow[],
+  groups: readonly number[],
+): number => {
+  for (let i = 0; i < windows.length; i += 1) {
+    const w = windows[i]!;
+    if (phase >= w.start - EPS && phase <= w.end + EPS) return groups[i]!;
+  }
+  return -1;
+};
+
+const checkSingleFootLockSpec = (
+  clip: BakedClip,
+  spec: FootLockGateSpec,
+  times: readonly number[],
+  sampleWorld: ReturnType<typeof prepareBakedWorldSampler>,
+  restWorld: ReadonlyMap<string, WorldPose>,
+  loop: boolean,
+  failures: string[],
+): void => {
+  if (spec.windows.length === 0) return;
+  const groups = groupFootLockWindows(spec.windows, loop);
+  const anchors = new Map<number, readonly [number, number, number]>();
+  const expectedY = spec.groundY + spec.soleOffsetY;
+  let worstDrift = 0;
+  let worstDriftT = 0;
+  let worstPen = 0;
+  let worstPenT = 0;
+  for (const t of times) {
+    const group = activeGroupForPhase(t / clip.duration, spec.windows, groups);
+    if (group < 0) continue;
+    const endPos = sampleWorld(t, [spec.endEffectorId]).get(spec.endEffectorId)?.pos;
+    if (!endPos) continue;
+    let anchor = anchors.get(group);
+    if (!anchor) {
+      anchor = [endPos[0], expectedY, endPos[2]];
+      anchors.set(group, anchor);
+    }
+    const drift = Math.hypot(endPos[0] - anchor[0], endPos[1] - anchor[1], endPos[2] - anchor[2]);
+    if (drift > worstDrift) [worstDrift, worstDriftT] = [drift, t];
+    const pen = expectedY - endPos[1];
+    if (pen > worstPen) [worstPen, worstPenT] = [pen, t];
+  }
+  if (worstDrift > MAX_LOCK_DRIFT_U) {
+    failures.push(
+      `foot_lock_drift(${clip.name}, ${spec.side}, limb=${spec.limbId}, sample=${worstDriftT.toFixed(4)}s): residual=${worstDrift.toFixed(5)}u (> ${MAX_LOCK_DRIFT_U}u)`,
+    );
+  }
+  if (worstPen > MAX_LOCK_PENETRATION_U) {
+    const restY = restWorld.get(spec.endEffectorId)?.pos[1] ?? expectedY;
+    failures.push(
+      `foot_lock_penetration(${clip.name}, ${spec.side}, limb=${spec.limbId}, sample=${worstPenT.toFixed(4)}s): residual=${worstPen.toFixed(5)}u (expectedY=${expectedY.toFixed(4)}u, restY=${restY.toFixed(4)}u)`,
+    );
+  }
+};
+
+/**
+ * Re-verify planted sole drift and penetration on final decimated/retargeted transforms
+ * at keys, between keys and across the loop seam.
+ */
+export const evaluateFootLockGates = (
+  clip: BakedClip,
+  joints: readonly RigJoint[],
+  specs: readonly FootLockGateSpec[],
+  samplers = prepareBakedChannels(clip.channels),
+): readonly string[] => {
+  if (specs.length === 0 || clip.duration <= EPS) return [];
+  const failures: string[] = [];
+  const sampleWorld = prepareBakedWorldSampler(joints, clip.channels, samplers);
+  const times = collectLockSampleTimes(clip);
+  const loop = clip.loop === 'loop';
+  const restWorld: Map<string, WorldPose> = computeWorldTransforms(
+    buildRigJointIndex(joints),
+    Object.fromEntries(
+      joints.map((j) => [
+        j.id,
+        { position: j.restPosition, rotation: j.restRotation, scale: j.restScale },
+      ]),
+    ),
+  );
+  for (const spec of specs) {
+    checkSingleFootLockSpec(clip, spec, times, sampleWorld, restWorld, loop, failures);
+  }
+  return failures;
+};
+
 /** Evaluate hard motion physics and biomechanical gates across all clips. */
 export const evaluateHardMotionGates = (
   ctx: MotionGateContext,
@@ -134,7 +252,9 @@ export const evaluateHardMotionGates = (
   const restWorld =
     ctx.restWorld ?? (ctx.model ? poseBonesAt(ctx.model.scene.nodes, new Map(), 0) : null);
   const bones = motionBones(ctx);
-  const quadruped = bones.some((b) => b.locomotion === 'quadruped');
+  const hasLocomotionFeet = bones.some(
+    (b) => b.locomotion === 'quadruped' || b.locomotion === 'biped',
+  );
   const feet = new Set<string>(
     bones.filter((b) => b.limb === 'leg' && b.role === 'end_limb').map((b) => b.id),
   );
@@ -160,8 +280,12 @@ export const evaluateHardMotionGates = (
     checkRotationContinuity(clip, failures);
     checkDeathGroundContact(clip, ctx, restWorld, failures, poses, samplers);
     checkWeaponStanceAimForward(clip, held, failures, poses);
-    if (quadruped && (clip.purpose === 'symmetric_stride' || clip.purpose === 'stride')) {
-      checkQuadFootGroundContact(feet, clip, ctx, restWorld, failures, poses);
+    if (
+      hasLocomotionFeet &&
+      feet.size > 0 &&
+      (clip.purpose === 'symmetric_stride' || clip.purpose === 'stride')
+    ) {
+      checkFootGroundContact(feet, clip, ctx, restWorld, failures, poses);
     }
   }
   return failures;
