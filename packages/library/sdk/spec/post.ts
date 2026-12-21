@@ -49,6 +49,11 @@ export const DEFAULT_POST_FILM_GRADE = Object.freeze({
   highlightFade: 0.55,
 });
 
+/** Exposed-linear diffuse white anchor for scene HDR bloom (onset = threshold - knee = 1.0). */
+export const POST_SCENE_BLOOM_WHITE = 1.0 as const;
+export const POST_SCENE_BLOOM_KNEE = 0.25 as const;
+export const POST_SCENE_BLOOM_THRESHOLD = POST_SCENE_BLOOM_WHITE + POST_SCENE_BLOOM_KNEE;
+
 /** Closed numeric bounds for look_preset film grade and wet mineral roughness controls. */
 export const POST_FILM_GRADE_LIMITS = Object.freeze({
   saturation: Object.freeze([0, 2] as const),

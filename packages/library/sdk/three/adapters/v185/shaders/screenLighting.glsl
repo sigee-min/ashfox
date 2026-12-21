@@ -452,6 +452,7 @@ uniform highp sampler2D uGtaoTex;
 uniform vec2 uSsrTexelSize;
 uniform float uSsgiIntensity;
 uniform float uContactStrength;
+uniform float uIndirectShare;
 uniform int uUseGtao;
 
 in vec2 vUv;
@@ -488,11 +489,12 @@ void main() {
   vec4 sl = wSum > 1e-3 ? slAcc / wSum : texture(uScreenLightTex, vUv);
   vec3 base = scene.a > 1e-5 ? max(scene.rgb / scene.a, vec3(0.0)) : vec3(0.0);
 
-  // Avoid double-darkening crevices: apply only contact shadow residual below macro GTAO.
+  // Apply macro GTAO and short-range contact occlusion once to indirect energy (composite skips duplicate AO).
   float macroAo = uUseGtao != 0 ? clamp(texture(uGtaoTex, vUv).r, 0.05, 1.0) : 1.0;
   float contactVis = clamp(sl.a, 0.2, 1.0);
-  float residualOcc = clamp(contactVis / max(macroAo, 0.25), 0.25, 1.0);
-  float contactFactor = mix(1.0, residualOcc, clamp(uContactStrength, 0.0, 1.0));
+  float contactAo = mix(1.0, contactVis, clamp(uContactStrength, 0.0, 1.0));
+  float combinedAo = min(macroAo, contactAo);
+  float occFactor = mix(1.0, combinedAo, clamp(uIndirectShare, 0.0, 1.0));
 
   // Separate emission so contact shadow occlusion never attenuates emissive cores.
   vec3 emOut = max(em.rgb, vec3(0.0)) * em.a;
@@ -501,6 +503,6 @@ void main() {
   float rough = clamp(mat.r, 0.04, 1.0);
   float specMask = clamp(max(mat.g, mat.b), 0.0, 1.0);
   float diffuseMask = smoothstep(0.08, 0.55, rough) * (1.0 - specMask);
-  vec3 lit = nonEmBase * contactFactor + max(sl.rgb, vec3(0.0)) * (uSsgiIntensity * diffuseMask) + emOut;
+  vec3 lit = nonEmBase * occFactor + max(sl.rgb, vec3(0.0)) * (uSsgiIntensity * diffuseMask) + emOut;
   outSceneLit = vec4(lit * scene.a, scene.a);
 }

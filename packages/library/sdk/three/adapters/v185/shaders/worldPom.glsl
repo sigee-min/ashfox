@@ -355,7 +355,7 @@ if (ashfoxVarMask != 0u) {
   ashfoxRotTView.xy = ashfoxLinMul(ashfoxDomLin, ashfoxRotTView.xy);
 }
 #endif
-float ashfoxF0 = ashfoxVaries && ashfoxClassOptics.x >= 0.0 ? ashfoxClassOptics.x : 0.04;
+float ashfoxF0 = ashfoxArrLayer >= 0.0 && ashfoxClassOptics.x >= 0.0 ? ashfoxClassOptics.x : 0.04;
 float ashfoxNormAlpha = 0.0;
 ashfoxSunTransmission = 1.0;
 float ashfoxPomActiveFade = 0.0;
@@ -676,7 +676,7 @@ ashfoxCoat = ashfoxClassOptics.zw;
 #endif
 #include <lights_physical_fragment>
 // Apply class F0 directly to the dielectric term and retain unit grazing reflectance.
-if (ashfoxVaries) {
+if (ashfoxArrLayer >= 0.0 && ashfoxClassOptics.x >= 0.0) {
 #ifdef USE_TRANSMISSION
   float ashfoxSqrtF0 = sqrt(ashfoxF0);
   material.ior = (1.0 + ashfoxSqrtF0) / (1.0 - ashfoxSqrtF0);

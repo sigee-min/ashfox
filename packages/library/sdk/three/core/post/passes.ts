@@ -5,6 +5,8 @@ import * as THREE from 'three';
 import type { LookQualityTier } from '../../../spec/look';
 import {
   POST_QUALITY_TIERS,
+  POST_SCENE_BLOOM_KNEE,
+  POST_SCENE_BLOOM_THRESHOLD,
   TEMPORAL_CAMERA_TIERS,
   type AutoExposureConfig,
 } from '../../../spec/post';
@@ -248,6 +250,11 @@ export class PostPipeline {
       this.prevUnjitteredViewProj,
     );
     this.mats = createPostPassMaterials(sections, this.fallbackTex, this.emptyEmissiveTex, this);
+    Object.assign(this.mats.bloomExtract.uniforms, {
+      uExposureTex: { value: this.fallbackTex },
+      uUseAutoExposure: { value: 0 },
+    });
+    this.mats.bloomExtract.needsUpdate = true;
     this.mats.ssr.fragmentShader = `#define ASHFOX_VOXEL_DDA_AVAILABLE 1\n${ddaGlsl}\n${this.mats.ssr.fragmentShader}`;
     Object.assign(this.mats.ssr.uniforms, {
       uInvView: { value: this.invViewTmp },
@@ -388,15 +395,26 @@ export class PostPipeline {
     return { tex: writeExp.texture, passes };
   }
 
-  private runBloom(emTex: THREE.Texture, sceneTex: THREE.Texture, thr: number, knee: number) {
+  private runBloom(
+    emTex: THREE.Texture,
+    sceneTex: THREE.Texture,
+    thr: number,
+    knee: number,
+    expTex: THREE.Texture,
+    useAutoExp: boolean,
+    ev: number,
+  ) {
     const { bloomDown, bloomUp } = this.targets;
     const eu = uniformsOf(this.mats.bloomExtract);
+    const expScale = useAutoExp ? 1 : Math.max(Math.pow(2, ev), 1e-4);
     eu.uEmissiveTex!.value = emTex;
     eu.uSceneColorTex!.value = sceneTex;
+    eu.uExposureTex!.value = expTex;
+    eu.uUseAutoExposure!.value = useAutoExp ? 1 : 0;
     eu.uThreshold!.value = thr;
     eu.uKnee!.value = knee;
-    eu.uSceneThreshold!.value = Math.max(thr * 2.2, 1.05);
-    eu.uSceneKnee!.value = 0.6;
+    eu.uSceneThreshold!.value = POST_SCENE_BLOOM_THRESHOLD / expScale;
+    eu.uSceneKnee!.value = POST_SCENE_BLOOM_KNEE / expScale;
     this.drawQuad(this.mats.bloomExtract, bloomDown[0]!);
     let passes = 1 + this.downPyramid(this.mats.bloomDown, 'uSourceTex', bloomDown);
     let tex = bloomDown[bloomDown.length - 1]!.texture;
@@ -658,6 +676,7 @@ export class PostPipeline {
     camSpec: (typeof TEMPORAL_CAMERA_TIERS)[LookQualityTier],
     ev: number,
     flags: number,
+    aoApplied: boolean,
     options?: PostRenderOptions,
   ): number {
     const [dnTex, matTex, emTex] = this.targets.gbuffer!.textures as THREE.Texture[];
@@ -703,7 +722,15 @@ export class PostPipeline {
     const bloomSourceTex = useTaa ? writeTaa.texture : sceneColorTex;
     const bloom =
       useBloom && this.targets.bloomDown.length > 0
-        ? this.runBloom(emTex!, bloomSourceTex, spec.bloomThreshold, spec.bloomKnee)
+        ? this.runBloom(
+            emTex!,
+            bloomSourceTex,
+            spec.bloomThreshold,
+            spec.bloomKnee,
+            expTex,
+            useAutoExp,
+            ev,
+          )
         : { tex: this.fallbackTex, passes: 0 };
     cu.uMaterialTex!.value = matTex!;
     cu.uEmissiveTex!.value = emTex!;
@@ -717,7 +744,7 @@ export class PostPipeline {
     cu.uIndirectShare!.value = options?.indirectShare ?? 0.85;
     cu.uVignetteStrength!.value = options?.transparent ? 0 : 0.18;
     bindFilmGradeUniforms(cu, options?.filmGrade);
-    cu.uUseGtao!.value = useGtao ? 1 : 0;
+    cu.uUseGtao!.value = useGtao && !aoApplied ? 1 : 0;
     cu.uUseSsr!.value = useSsr ? 1 : 0;
     cu.uUseBloom!.value = useBloom ? 1 : 0;
     cu.uUseAgx!.value = useAgx ? 1 : 0;
@@ -744,6 +771,7 @@ export class PostPipeline {
     resetMotion: boolean,
     transparent: boolean,
     debugView: string,
+    indirectShare = 0.85,
     producers?: Phase2ProducerBundle,
   ): { readonly tex: THREE.Texture; readonly passes: number } {
     if (!useGtao || transparent || (debugView !== 'final' && debugView !== 'taa')) {
@@ -766,6 +794,7 @@ export class PostPipeline {
       useGtao,
       resetMotion,
       producers,
+      indirectShare,
     );
     return { tex: this.targets.sceneLit!.texture, passes };
   }
@@ -823,6 +852,7 @@ export class PostPipeline {
       resetMotion,
       Boolean(options?.transparent),
       debugView,
+      options?.indirectShare,
       producers,
     );
     passes += sl.passes;
@@ -904,6 +934,7 @@ export class PostPipeline {
         camSpec,
         ev,
         flags,
+        sl.passes > 0,
         options,
       );
     this.motion.commitFrame(this.targets.gbuffer!, this.targets.prevDepthNormal!);

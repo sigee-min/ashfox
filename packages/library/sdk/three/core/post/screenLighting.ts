@@ -218,6 +218,7 @@ export class PostScreenLightingPass {
         uSsrTexelSize: { value: this.ssrTexelTmp },
         uSsgiIntensity: { value: 0.78 },
         uContactStrength: { value: 0.65 },
+        uIndirectShare: { value: 0.85 },
         uUseGtao: { value: 1 },
       },
       depthTest: false,
@@ -293,6 +294,7 @@ export class PostScreenLightingPass {
     useGtao: boolean,
     reset: boolean,
     producers?: Phase2ProducerBundle,
+    indirectShare = 0.85,
   ): number {
     const cfg = SCREEN_LIGHT_TIERS[tier];
     if (cfg.directions <= 0) return 0;
@@ -348,6 +350,7 @@ export class PostScreenLightingPass {
     au.uGtaoTex!.value = gtaoTex;
     au.uSsgiIntensity!.value = cfg.ssgiIntensity;
     au.uContactStrength!.value = cfg.contactStrength;
+    au.uIndirectShare!.value = indirectShare;
     au.uUseGtao!.value = useGtao ? 1 : 0;
     this.draw(this.applyMat, sceneLit);
 
