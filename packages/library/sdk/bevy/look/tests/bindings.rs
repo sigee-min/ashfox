@@ -1,0 +1,199 @@
+//! Headless contract tests for `ashfox-bevy-look` (no GPU or window).
+
+use LookDiagnostic::{MissingAtmosphereFallback as Missing, UnsupportedField as Unsup};
+use LookStage::{Dawn, GoldenHour, Night, Noon};
+use ashfox_bevy_foundation::AssetKey;
+use ashfox_bevy_look::*;
+use bevy::math::DVec3;
+use serde_json::Value;
+use std::{fs::read, path::Path};
+
+const ATMO: &str = r##"{"atmosphere":{"preset":"clear_day","sunElevationDeg":52,"sunAzimuthDeg":210,"sunKeyRgb":[1.0,1.01,1.04],"skyBounceRgb":[0.36,0.4,0.46],"groundBounceRgb":[125,128,120],"fogColor":"#d8e2ec","fogDensity":0.0024,"fogHeightFalloff":0.01,"clouds":{"altitude":220,"coverage":0.32,"density":1,"contrast":1},"valleyMist":{"altitude":20,"density":0.2},"weather":{"rain":0,"wetness":0,"puddleLevel":0,"rippleRate":0},"alpenglow":0.04,"mieHalo":0.36,"exposureEv":0.5,"grade":{"warmRgb":[255,220,180],"coolRgb":[160,190,230],"saturation":1.05},"blockLightRgb":[255,194,122],"nightEmissiveGain":1.0},"worldState":{"defaultStage":"noon","timeStages":[{"stage":"dawn","sunElevationDeg":8,"fogDensity":0.004},{"stage":"noon","sunElevationDeg":52},{"stage":"golden_hour","sunElevationDeg":12},{"stage":"night","sunElevationDeg":-16,"fogDensity":0.005}]}}"##;
+const BAD: &str = r#""preset":"clear_day"|"preset":"clear_day","x":1;#d8e2ec|blue;"coverage":0.32|"coverage":1.5;0.0024|-0.01;"nightEmissiveGain":1.0|"nightEmissiveGain":-1;"rain":0|"rain":2;"defaultStage":"noon"|"defaultStage":"midnight";[125,128,120]|[300,0,0];"exposureEv":0.5|"exposureEv":200;"sunElevationDeg":52|"sunElevationDeg":"NaN""#;
+const ZERO: &str = r#"[1.0,1.01,1.04]|[0,0,0];0.0024|0;"exposureEv":0.5|"exposureEv":0;"nightEmissiveGain":1.0|"nightEmissiveGain":0"#;
+
+fn k(s: &str) -> AssetKey {
+    AssetKey::new(s).unwrap()
+}
+fn pr(id: &str, b: &[u8], s: Option<LookStage>) -> Result<AshfoxLookPlan, LookError> {
+    plan_world_look_from_json(k(id), b, s, EnvironmentEnergySource::default())
+}
+fn sub(t: &str) -> String {
+    t.split(';').fold(ATMO.to_owned(), |acc, p| {
+        acc.replace(p.split_once('|').unwrap().0, p.split_once('|').unwrap().1)
+    })
+}
+
+#[test]
+fn plan_math_stages_zero_vs_missing_and_invalid() {
+    let sx = (sun_direction_from_angles(90.0, 0.0) - DVec3::X).length();
+    let sy = (sun_direction_from_angles(0.0, 90.0) - DVec3::Y).length();
+    let [l0, l1, l2] = [0, 128, 255].map(srgb_byte_to_linear);
+    let vis = fog_visibility_distance_m(0.0024, 0.05).unwrap();
+    assert!(sx < 1e-12 && sy < 1e-12 && l0.abs() < 1e-6 && (l2 - 1.0).abs() < 1e-6);
+    assert!((0.2..0.23).contains(&l1) && fog_visibility_distance_m(0.0, 0.05).is_none());
+    assert!((exposure_ev_to_ev100(2.0, BASE_EXPOSURE_EV100) - 7.7).abs() < 1e-5);
+    assert!((vis - (-0.05_f32.ln() / 0.0024)).abs() < 1e-3);
+    let [d, n, g, t] =
+        [Dawn, Noon, GoldenHour, Night].map(|s| pr("w", ATMO.as_bytes(), Some(s)).unwrap());
+    let [nl, gl, tl] = [&n, &g, &t].map(|p| p.sun.illuminance_lux);
+    let [dg, gg, tg] = [&d, &g, &t].map(|p| p.emissive.stage_gain);
+    assert!((n.sun.light_forward + n.sun.direction_to_sun).length() < 1e-12);
+    assert!(nl > gl && gl > tl && tg > gg && gg > dg);
+    assert!(n.emissive.stage_gain == 0.0 && n.tonemapping == TonemappingPlan::AcesFitted);
+    for f in "clouds valleyMist weather alpenglow mieHalo grade".split(' ') {
+        let hit = |x: &LookDiagnostic| matches!(x, Unsup { field, .. } if *field == f);
+        assert!(n.diagnostics.iter().any(hit), "{f}");
+    }
+    let st = pr("w", sub("\"rain\":0,|\"rain\":1,").as_bytes(), Some(Noon)).unwrap();
+    assert!(st.fog.density > n.fog.density && st.sun.illuminance_lux < nl);
+    assert!(pr("w", b"{}", None).unwrap().diagnostics.contains(&Missing));
+    let zp = pr("w", sub(ZERO).as_bytes(), Some(Noon)).unwrap();
+    assert!(zp.sun.illuminance_lux == 0.0 && zp.fog.density == 0.0 && !zp.fog.enabled);
+    assert!(zp.fog.visibility_m_5pct.is_none() && zp.exposure.ev100 == BASE_EXPOSURE_EV100);
+    assert!(zp.emissive.stage_gain == 0.0);
+    for (i, r) in BAD.split(';').enumerate() {
+        assert!(pr("w", sub(r).as_bytes(), None).is_err(), "{i}");
+    }
+}
+
+#[cfg(feature = "render")]
+#[test]
+fn render_bindings_reuse_coexistence_and_cleanup() {
+    use AshfoxWorldPhase::{Active, Idle};
+    use LookDiagnostic::MissingEnvironmentMap as Miss;
+    use ashfox_bevy_foundation::AshfoxWorldPhase;
+    use ashfox_bevy_look::render::*;
+    use bevy::core_pipeline::tonemapping::Tonemapping as Tm;
+    use bevy::light::atmosphere::ScatteringMedium as Med;
+    use bevy::light::{Atmosphere as Atmo, AtmosphereEnvironmentMapLight as AEnv};
+    use bevy::light::{DirectionalLight as Dir, EnvironmentMapLight as EMap, GlobalAmbientLight};
+    use bevy::pbr::{DistanceFog, MeshMaterial3d as Mm, StandardMaterial as Sm};
+    use bevy::state::{app::*, state::NextState, state_scoped::DespawnOnExit};
+    use bevy::{MinimalPlugins, app::*, asset::*, camera::Exposure, color::*, ecs::*};
+    use bevy::{gltf::GltfMaterial as Gm, image::Image, material::AlphaMode as Am};
+    use bevy::{mesh::UvChannel as Uv, transform::components::Transform, world_serialization::*};
+    let (mut a, hk) = (App::new(), k("harbor"));
+    let p_all = (MinimalPlugins, AssetPlugin::default(), StatesPlugin);
+    a.add_plugins((p_all, WorldSerializationPlugin, AshfoxLookPlugin::new()));
+    a.init_state::<AshfoxWorldPhase>();
+    a.world_mut().resource_mut::<NextState<_>>().set(Active);
+    a.update();
+    let set = |x: &mut App, s, e| {
+        let p = plan_world_look_from_json(hk.clone(), ATMO.as_bytes(), Some(s), e).unwrap();
+        x.world_mut().resource_mut::<AshfoxLookRegistry>().set(p);
+    };
+    let emap = |intensity_cd_m2| EnvironmentEnergySource::EnvironmentMap { intensity_cd_m2 };
+    set(&mut a, Noon, EnvironmentEnergySource::default());
+    let w = a.world_mut();
+    let hcam = w.spawn((Exposure::INDOOR, Tm::None)).id();
+    let hd = Dir {
+        illuminance: 42.0,
+        ..Default::default()
+    };
+    let hsun = w.spawn((hd, Transform::default())).id();
+    let em0 = LinearRgba::rgb(2.0, 1.0, 0.5);
+    let mut hs = Sm::default();
+    (hs.base_color, hs.emissive) = (Color::srgb(0.2, 0.4, 0.6), em0);
+    let hm = w.resource_mut::<Assets<Sm>>().add(hs);
+    let mut imgs = w.resource_mut::<Assets<Image>>();
+    let [tex, norm, mr] = [0, 1, 2].map(|_| imgs.add(Image::default()));
+    let mut g = Gm::default();
+    (g.base_color, g.base_color_channel) = (Color::srgb(0.8, 0.5, 0.3), Uv::Uv1);
+    (g.alpha_mode, g.emissive) = (Am::Mask(0.5), LinearRgba::rgb(1.0, 2.0, 0.0));
+    (g.base_color_texture, g.normal_map_texture) = (Some(tex.clone()), Some(norm.clone()));
+    g.metallic_roughness_texture = Some(mr.clone());
+    let gm = w.resource_mut::<Assets<Gm>>().add(g);
+    let wa = WorldAsset {
+        world: Default::default(),
+    };
+    let wh = w.resource_mut::<Assets<WorldAsset>>().add(wa);
+    let (on, lc) = (DespawnOnExit(Active), AshfoxLookCamera { key: hk.clone() });
+    let cam = w.spawn((lc, on.clone())).id();
+    let ls = AshfoxLookSun { key: hk.clone() };
+    let sun = w
+        .spawn((ls, Dir::default(), Transform::default(), on.clone()))
+        .id();
+    let lr = AshfoxLookSceneRoot { key: hk.clone() };
+    let root = w.spawn((WorldAssetRoot(wh.clone()), lr, on)).id();
+    let kid = || hierarchy::ChildOf(root);
+    let m1 = w.spawn((AshfoxGltfMaterialSource(gm.clone()), kid())).id();
+    let m2 = w.spawn((AshfoxGltfMaterialSource(gm), kid())).id();
+    let m3 = w.spawn((Mm(hm.clone()), kid())).id();
+    a.update();
+    let w = a.world();
+    assert!(w.get::<Atmo>(cam).is_some() && w.get::<DistanceFog>(cam).is_some());
+    assert!(w.get::<AEnv>(cam).is_some() && w.get::<EMap>(cam).is_none());
+    assert!(w.get::<Tm>(cam) == Some(&Tm::AcesFitted));
+    assert!(w.resource::<GlobalAmbientLight>().brightness == 0.0);
+    assert!(w.get::<Exposure>(hcam).unwrap().ev100 == Exposure::INDOOR.ev100);
+    assert!(w.get::<Dir>(hsun).unwrap().illuminance == 42.0);
+    assert!(w.get::<Dir>(sun).unwrap().illuminance > 1000.0);
+    let sc0 = w.resource::<AshfoxLookRenderStats>().camera_syncs;
+    a.update();
+    let st = a.world().resource::<AshfoxLookRenderStats>();
+    assert!(st.camera_syncs == sc0 && st.skipped_unchanged >= 2);
+    a.world_mut().run_schedule(SpawnScene);
+    a.update();
+    let mut sp = a.world_mut().resource_mut::<WorldInstanceSpawner>();
+    let _ = sp.spawn_as_child(wh, root);
+    a.world_mut().run_schedule(SpawnScene);
+    a.update();
+    let w = a.world();
+    let [h1, h2, h3] = [m1, m2, m3].map(|e| &w.get::<Mm<Sm>>(e).unwrap().0);
+    let mats = w.resource::<Assets<Sm>>();
+    let sm = mats.get(h1).unwrap();
+    assert!(h1.id() == h2.id() && h3.id() != hm.id() && sm.base_color_channel == Uv::Uv1);
+    assert!(sm.alpha_mode == Am::Mask(0.5) && sm.emissive == LinearRgba::BLACK);
+    assert!(sm.normal_map_texture.as_ref().map(Handle::id) == Some(norm.id()));
+    assert!(sm.metallic_roughness_texture.as_ref().map(Handle::id) == Some(mr.id()));
+    assert!(mats.get(&hm).unwrap().emissive == em0);
+    let st = w.resource::<AshfoxLookRenderStats>();
+    assert!(st.materials_created == 2 && st.materials_reused >= 3 && st.readiness_events == 2);
+    set(&mut a, Night, emap(None));
+    a.update();
+    let w = a.world();
+    let diag = &w.resource::<AshfoxLookDiagnostics>().entries;
+    assert!(diag.iter().any(|d| matches!(d, Miss { .. })));
+    assert!(w.get::<EMap>(cam).is_none() && w.get::<AEnv>(cam).is_none());
+    let mats = w.resource::<Assets<Sm>>();
+    let e1 = mats.get(&w.get::<Mm<Sm>>(m1).unwrap().0).unwrap().emissive;
+    assert!(e1 == LinearRgba::rgb(1.0, 2.0, 0.0) && mats.get(&hm).unwrap().emissive == em0);
+    let (diffuse, specular) = (Some(tex), Some(norm));
+    let maps = AshfoxLookEnvironmentMaps { diffuse, specular };
+    a.world_mut().entity_mut(cam).insert(maps);
+    set(&mut a, Night, emap(Some(12.0)));
+    a.update();
+    let w = a.world();
+    assert!(w.get::<EMap>(cam).unwrap().intensity == 12.0 && w.get::<AEnv>(cam).is_none());
+    let cache = w.resource::<AshfoxMaterialCache>();
+    let med = cache.medium_handle(&hk).unwrap().id();
+    a.world_mut().resource_mut::<NextState<_>>().set(Idle);
+    a.update();
+    a.update();
+    let c = a.world().resource::<AshfoxMaterialCache>();
+    assert!(c.material_count() == 0 && c.medium_count() == 0);
+    assert!(a.world().resource::<Assets<Med>>().get(med).is_none());
+}
+
+#[test]
+#[ignore = "requires ASHFOX_REAL_EXPORT_DIR pointing at a CLI-exported game-assets pack"]
+fn real_cli_export() {
+    let env = std::env::var("ASHFOX_REAL_EXPORT_DIR").expect("ASHFOX_REAL_EXPORT_DIR must be set");
+    let dir = Path::new(&env);
+    let m: Value = serde_json::from_slice(&read(dir.join("manifest.json")).unwrap()).unwrap();
+    let mut n = 0;
+    let arr = m["assets"].as_array().unwrap();
+    for w in arr.iter().filter(|a| a["kind"] == "world") {
+        n += 1;
+        let id = w["id"].as_str().unwrap();
+        let b = read(dir.join(w["meta"].as_str().unwrap())).unwrap();
+        for s in [Dawn, Noon, GoldenHour, Night] {
+            let p = pr(id, &b, Some(s)).unwrap();
+            let (lux, fog) = (p.sun.illuminance_lux, p.fog.density);
+            assert!(lux.is_finite() && p.exposure.linear_scale.is_finite());
+            println!("REAL_LOOK {id} {} {lux:.1} {fog:.5}", s.as_str());
+        }
+    }
+    assert!(n > 0, "expected at least one exported world");
+}
