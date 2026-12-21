@@ -14,6 +14,13 @@ export {
 export { extendPaddedAtlas, maxAtlasPageSize, packMaxRectsAtlas } from '../textures/atlas/maxRects';
 export type { AtlasPlacement } from '../textures/atlas/contract';
 export {
+  bakeNormalVarianceMipChain,
+  type BakeNormalVarianceInput,
+  type BakeNormalVarianceResult,
+  type NormalVarianceLayerChain,
+  type NormalVarianceMipLevel,
+} from '../textures/atlas/normalVariance';
+export {
   blitAtlasAuxChannel,
   blitPaddedRgba,
   encodeAtlasPng,
