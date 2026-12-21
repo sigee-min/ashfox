@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict';
+import { solarHorizonVisibility } from '../../../library/sdk/three/core/worldAtmoMath';
+import { WORLD_SKY_FRAGMENT_GLSL } from '../../src/exports/worldSdk';
+import { gf, probeSwitch, runBrowserModule, runWebgl2Probes } from '../support/chromeHarness';
+import { registerTest } from '../support/pending';
+
+const run = async (): Promise<void> => {
+  const banned = ['nightRim', 'stormLit', 'cloudDay', '1.26, 1.28, 1.32', 'sunDir.y > 0.04'];
+  for (const s of banned) assert.equal(WORLD_SKY_FRAGMENT_GLSL.includes(s), false, s);
+  const start = WORLD_SKY_FRAGMENT_GLSL.indexOf('// @ashfox:generated-start noise');
+  const skyGlsl = WORLD_SKY_FRAGMENT_GLSL.slice(
+    start,
+    WORLD_SKY_FRAGMENT_GLSL.indexOf('\nvoid main()'),
+  );
+  const el = (d: number) => Math.sin((d * Math.PI) / 180);
+  const tr = (h: number, d: number) =>
+    `vec4(ashfoxSolarDirectTrans(${gf(h)},${gf(el(d))},0.36),ashfoxSolarDiskVis(${gf(h)},${gf(el(d))}))`;
+  const v = (sy: number, cov: number, dn: number, c: string, sc: string, rho: number) =>
+    `ashfoxEvalCloudTransport(32,4,vec3(0.0),normalize(vec3(0.0,0.35,0.9367)),normalize(vec3(0.0,${gf(sy)},${gf(Math.sqrt(1 - sy * sy))})),vec3(1.0,0.96,0.88),${c},${sc},${gf(cov)},${gf(dn)},1.2,220.0,0.0,vec2(0.9207,0.3902),7.5,0.36,${gf(rho)},0.01,0.0)`;
+  const [dk, lo, hi, ns] = [
+    'vec3(0.005,0.008,0.014)',
+    'vec3(0.25,0.2,0.15)',
+    'vec3(0.3,0.4,0.5)',
+    'vec3(0.1,0.2,0.4)',
+  ];
+  const exprs = [
+    ...[100, 220, 900, 2000].map((h) => tr(h, -1)),
+    tr(220, -2),
+    tr(2000, -2),
+    tr(220, -3),
+    tr(220, -16),
+    tr(220, 3),
+    tr(220, 0),
+    v(0.039, 0.6, 1.4, lo, 'vec3(0.2,0.15,0.12)', 0.0024),
+    v(0.041, 0.6, 1.4, lo, 'vec3(0.2,0.15,0.12)', 0.0024),
+    v(el(-16), 0.95, 2.0, dk, dk, 0.0024),
+    v(el(52), 0.6, 0.0, hi, hi, 0.0024),
+    v(el(52), 0.9, 1.8, hi, ns, 0.0),
+    v(el(52), 0.9, 1.8, hi, ns, 100.0),
+  ];
+  const [rows] = await runWebgl2Probes([
+    { label: 'cloud-radiance-3435', glsl: skyGlsl, main: probeSwitch(exprs), count: exprs.length },
+  ]);
+  const [t1, t2, t9, t2k, m2L, m2H, m3, m16, p3, p0, cLo, cHi, nS, zD, a0, aF] = rows!;
+  const lum = (c: readonly number[]) => 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
+  assert.ok(t1![0]! < t2![0]! && t2![0]! < t9![0]! && t9![0]! < t2k![0]!, 'alt monotonic');
+  assert.ok(p3![0]! > p0![0]! && p0![0]! > t2![0]! && t2![0]! > 0, 'twilight ramp');
+  assert.ok(m2L![3] === 0 && m2H![3]! > 0.1 && m3![3] === 0 && m16![3] === 0, 'horizon cutoff');
+  for (const [h, d, r] of [
+    [220, -1, t2!],
+    [2000, -2, m2H!],
+    [220, 0, p0!],
+  ] as const)
+    assert.ok(Math.abs(solarHorizonVisibility(h, el(d)) - r[3]!) < 1e-4, `vis ${h}@${d}`);
+  assert.ok(
+    cLo!.every((x, i) => Math.abs(x - cHi![i]!) < 0.03),
+    `0.04 jump ${cLo}/${cHi}`,
+  );
+  assert.ok(lum(nS!) < 0.05 && nS![3]! > 0.1, `night storm ${nS}`);
+  assert.deepEqual([...zD!], [0, 0, 0, 0], 'zero density identity');
+  assert.ok(Math.abs(a0![3]! - aF![3]!) < 1e-5 && aF![3]! > 0.2, 'alpha invariant');
+  assert.ok(
+    [0.1, 0.2, 0.4].every((k, i) => Math.abs(aF![i]! - k * aF![3]!) < 1e-4),
+    'scatter',
+  );
+  const p = await runBrowserModule<{ readonly maxDiff: number; readonly glErr: number }>(`
+    import * as THREE from 'three';
+    import { createAshfoxWorldAtmosphere } from './packages/library/sdk/three/adapters/v185';
+    export async function run() {
+      const r = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
+      r.setSize(32, 32, false);
+      const gl = r.getContext(), s = new THREE.Scene(), rt = new THREE.Group();
+      rt.userData.worldMeta = { size: 128, worldState: { defaultStage: 'golden_hour', timeStages: [{ stage: 'golden_hour', sunElevationDeg: 2, sunAzimuthDeg: 90, skyColor: '#3560a3', horizonColor: '#d8e2ec', fogColor: '#d8e2ec', fogDensity: 0.0024, ambientRgb: [0.8, 0.7, 0.6] }] } };
+      s.add(rt);
+      const cam = new THREE.PerspectiveCamera(56, 1, 0.25, 4000);
+      cam.position.set(0, 10, 0); cam.lookAt(40, 22, 0);
+      const a = createAshfoxWorldAtmosphere(s, r, { quality: 'high' });
+      a.attach(rt, cam); a.setEnabled(true); a.updateStill(cam);
+      const u = ((s.getObjectByName('ashfoxWorldSky') as THREE.Mesh).material as THREE.ShaderMaterial).uniforms;
+      const grab = (lut: number) => { u.uHasSkyLut!.value = lut; r.render(s, cam); const px = new Uint8Array(4096); gl.readPixels(0, 0, 32, 32, gl.RGBA, gl.UNSIGNED_BYTE, px); return px; };
+      const [pL, pA] = [grab(1), grab(0)];
+      let maxDiff = 0;
+      for (let i = 0; i < pL.length; i += 4) for (let c = 0; c < 3; c++) maxDiff = Math.max(maxDiff, Math.abs(pL[i + c]! - pA[i + c]!));
+      const glErr = gl.getError(); a.dispose(); r.dispose(); r.forceContextLoss();
+      return { maxDiff, glErr };
+    }
+  `);
+  assert.ok(p.glErr === 0 && p.maxDiff <= 8, `LUT/analytic ${p.maxDiff} err=${p.glErr}`);
+  console.log(`cloudRadiance: ok (lutAnaDiff=${p.maxDiff}, nStormLuma=${lum(nS!).toFixed(4)})`);
+};
+
+registerTest(run());

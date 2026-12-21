@@ -32,7 +32,10 @@ import {
   computeCsmSplits,
   computeGradeTint,
   computeStageEmissiveGain,
+  computeWorldFogDensity,
   computeWorldStageParams,
+  evalCloudSolarSlab,
+  evalPhysicalSkyDiffuse,
   evalPhysicalSkyHorizonBasis,
   nightStormHorizonLuma,
   resolveWorldAtmoStage,
@@ -705,7 +708,15 @@ const envBakeKey = (
           name !== 'uSkyLut' &&
           name !== 'uHasSkyLut' &&
           name !== 'uCloudCamPos' &&
-          name !== 'uCloudWindSpeed',
+          name !== 'uCloudWindSpeed' &&
+          name !== 'uAerialFogDensity' &&
+          name !== 'uAerialHeightFalloff' &&
+          name !== 'uAerialRefY' &&
+          name !== 'uSkyDiffuse' &&
+          name !== 'uCloudSunLo' &&
+          name !== 'uCloudSunMid' &&
+          name !== 'uCloudSunHi' &&
+          name !== 'uCloudSunVis',
       )
       .map(([name, { value }]) => [
         name,
@@ -856,6 +867,95 @@ const syncFogAndClear = (
   return new THREE.FogExp2(new THREE.Color(gradeMie.x, gradeMie.y, gradeMie.z), fogDensity);
 };
 
+const resolveDryFogDensity = (
+  resolved: ResolvedWorldAtmoStage,
+  metaProfile: boolean | undefined,
+): number =>
+  computeWorldFogDensity(0, resolved.fogDensity, 1) *
+  (!metaProfile ? 1 : resolved.stage === 'night' ? 1.18 : 1.08);
+
+interface SkyPrecomputedUniforms {
+  readonly uSunDir: { value: THREE.Vector3 };
+  readonly uSunColor: { value: THREE.Color };
+  readonly uZenith: { value: THREE.Color };
+  readonly uHorizon: { value: THREE.Color };
+  readonly uMieHalo: { value: number };
+  readonly uAlpenglow: { value: number };
+  readonly uRainHaze: { value: number };
+  readonly uCloudCover: { value: number };
+  readonly uCloudAltitude: { value: number };
+  readonly uSkyDiffuse: { value: THREE.Vector3 };
+  readonly uCloudSunLo: { value: THREE.Vector3 };
+  readonly uCloudSunMid: { value: THREE.Vector3 };
+  readonly uCloudSunHi: { value: THREE.Vector3 };
+  readonly uCloudSunVis: { value: THREE.Vector3 };
+}
+
+const syncSkyPrecomputed = (skyU: SkyPrecomputedUniforms): void => {
+  const s = skyU.uSunDir.value;
+  const sc = skyU.uSunColor.value;
+  const z = skyU.uZenith.value;
+  const h = skyU.uHorizon.value;
+  const diff = evalPhysicalSkyDiffuse(
+    [s.x, s.y, s.z],
+    [sc.r, sc.g, sc.b],
+    [z.r, z.g, z.b],
+    [h.r, h.g, h.b],
+    skyU.uMieHalo.value,
+    skyU.uAlpenglow.value,
+  );
+  skyU.uSkyDiffuse.value.set(diff[0], diff[1], diff[2]);
+  const storm = clamp01(skyU.uRainHaze.value);
+  const cov0 = clamp01(skyU.uCloudCover.value);
+  const effCover = cov0 + (Math.max(cov0, 0.88) - cov0) * storm;
+  const baseAlt = Math.min(900, Math.max(90, skyU.uCloudAltitude.value));
+  const slabThick = 145 + (290 - 145) * effCover;
+  const slab = evalCloudSolarSlab(baseAlt, slabThick, s.y, skyU.uMieHalo.value);
+  skyU.uCloudSunLo.value.set(slab.odLo[0], slab.odLo[1], slab.odLo[2]);
+  skyU.uCloudSunMid.value.set(slab.odMid[0], slab.odMid[1], slab.odMid[2]);
+  skyU.uCloudSunHi.value.set(slab.odHi[0], slab.odHi[1], slab.odHi[2]);
+  skyU.uCloudSunVis.value.set(slab.vis[0], slab.vis[1], slab.vis[2]);
+};
+
+const withDrySkyBakeUniforms = <T>(
+  skyU: SkyPrecomputedUniforms & {
+    readonly uTime: { value: number };
+    readonly uHasSkyLut: { value: number };
+    readonly uGround: { value: THREE.Color };
+  },
+  skyBounceColor: THREE.Color,
+  groundBounceColor: THREE.Color,
+  fn: () => T,
+): T => {
+  const [sTime, sRain, sLut] = [skyU.uTime.value, skyU.uRainHaze.value, skyU.uHasSkyLut.value];
+  const [sZen, sGnd] = [skyU.uZenith.value.clone(), skyU.uGround.value.clone()];
+  const [sDiff, sLo, sMid, sHi, sVis] = [
+    skyU.uSkyDiffuse.value.clone(),
+    skyU.uCloudSunLo.value.clone(),
+    skyU.uCloudSunMid.value.clone(),
+    skyU.uCloudSunHi.value.clone(),
+    skyU.uCloudSunVis.value.clone(),
+  ];
+  try {
+    skyU.uTime.value = skyU.uRainHaze.value = skyU.uHasSkyLut.value = 0;
+    skyU.uZenith.value.lerp(skyBounceColor, 0.35);
+    skyU.uGround.value.lerp(groundBounceColor, 0.45);
+    syncSkyPrecomputed(skyU);
+    return fn();
+  } finally {
+    skyU.uTime.value = sTime;
+    skyU.uRainHaze.value = sRain;
+    skyU.uHasSkyLut.value = sLut;
+    skyU.uZenith.value.copy(sZen);
+    skyU.uGround.value.copy(sGnd);
+    skyU.uSkyDiffuse.value.copy(sDiff);
+    skyU.uCloudSunLo.value.copy(sLo);
+    skyU.uCloudSunMid.value.copy(sMid);
+    skyU.uCloudSunHi.value.copy(sHi);
+    skyU.uCloudSunVis.value.copy(sVis);
+  }
+};
+
 const syncAerialMeta = (
   aerial: AshfoxAerialUniforms,
   fogDensity: number,
@@ -973,6 +1073,16 @@ interface WorldAtmoMeta {
   readonly worldState?: AshfoxWorldStateMeta;
 }
 
+const createSkyPrecomputedUniforms = () => ({
+  uSkyLut: uVal<THREE.Texture | null>(null),
+  uHasSkyLut: uVal(0),
+  uSkyDiffuse: uVal(new THREE.Vector3()),
+  uCloudSunLo: uVal(new THREE.Vector3()),
+  uCloudSunMid: uVal(new THREE.Vector3()),
+  uCloudSunHi: uVal(new THREE.Vector3()),
+  uCloudSunVis: uVal(new THREE.Vector3()),
+});
+
 export function createAshfoxWorldAtmosphere(
   scene: THREE.Scene,
   renderer?: THREE.WebGLRenderer,
@@ -1037,10 +1147,12 @@ export function createAshfoxWorldAtmosphere(
     uGradeCool: uVal(new THREE.Vector3(1, 1, 1)),
     uGradeWarm: uVal(new THREE.Vector3(1, 1, 1)),
     uRainHaze: uVal(0),
+    uAerialFogDensity: uVal(tuning.fallbackFogDensity),
+    uAerialHeightFalloff: aerial.uAerialHeightFalloff,
+    uAerialRefY: aerial.uAerialRefY,
     uAshfoxUnderwater: aerial.uAshfoxUnderwater,
     uAshfoxUnderwaterTint: aerial.uAshfoxUnderwaterTint,
-    uSkyLut: uVal<THREE.Texture | null>(null),
-    uHasSkyLut: uVal(0),
+    ...createSkyPrecomputedUniforms(),
   };
   let envContextDirty = false;
   const skyLut = createWorldSkyLut(skyU, () => {
@@ -1187,23 +1299,19 @@ export function createAshfoxWorldAtmosphere(
     const envSky = new THREE.Mesh(sky.geometry, skyMat);
     envSky.scale.setScalar(10 / tuning.skyRadius);
     envScene.add(envSky);
-    const savedScalar = [skyU.uTime.value, skyU.uRainHaze.value, skyU.uHasSkyLut.value] as const;
-    const [savedZenith, savedGround] = [skyU.uZenith.value.clone(), skyU.uGround.value.clone()];
-    try {
-      skyU.uTime.value = skyU.uRainHaze.value = skyU.uHasSkyLut.value = 0;
-      skyU.uZenith.value.lerp(skyBounceColor, 0.35);
-      skyU.uGround.value.lerp(groundBounceColor, 0.45);
+    // Keep weather haze reset during PMREM baking while sky cloud distance transmittance
+    // uses the authored dry atmospheric density rather than the ground-level rain curtain.
+    // The cloud layer itself already captures storm optical depth and overcast darkening.
+    // This keeps high-altitude decks legible in rain without inflating ground mist.
+    const runBake = () => {
       envBakerLease ??= acquireSkyEnvBaker(renderer);
-      envRT = envBakerLease.value.bake(envScene);
-      envBakerGen = gen;
-      lastBakedKey = key;
-      envContextDirty = false;
-      pendingBake = false;
-    } finally {
-      [skyU.uTime.value, skyU.uRainHaze.value, skyU.uHasSkyLut.value] = savedScalar;
-      skyU.uZenith.value.copy(savedZenith);
-      skyU.uGround.value.copy(savedGround);
-    }
+      return envBakerLease.value.bake(envScene);
+    };
+    envRT = withDrySkyBakeUniforms(skyU, skyBounceColor, groundBounceColor, runBake);
+    envBakerGen = gen;
+    lastBakedKey = key;
+    envContextDirty = false;
+    pendingBake = false;
   };
 
   const prepareMeshes = (root: THREE.Object3D, precollected?: readonly THREE.Mesh[]): void => {
@@ -1384,6 +1492,8 @@ export function createAshfoxWorldAtmosphere(
       resolved.alpenglow,
     );
     skyU.uRainHaze.value = p.rainHaze;
+    skyU.uAerialFogDensity.value = resolveDryFogDensity(resolved, metaProfile);
+    syncSkyPrecomputed(skyU);
     gradeHorizon.copy(skyU.uGradeCool.value).lerp(skyU.uGradeWarm.value, p.gradeHorizonMix);
     scaleAerialForDaylight(aerial, gradeHorizon, gradeMie, skyU.uGradeWarm.value, p.gradeMieMix);
     syncRainMistAerial(aerial, p.rainHaze, p.horizonDaylight);
