@@ -235,10 +235,10 @@ const tileKeyOf = (
   desc: ReturnType<typeof resolveSurfaceDescriptor>,
   tilePx: number,
 ): string => {
-  const { recipe, pbrMaps } = record;
+  const { recipe, value, pbrMaps } = record;
   const mapSig = pbrMaps
-    ? `${pbrMaps.digests.albedo}:${pbrMaps.digests.normal}:${pbrMaps.digests.height}:${pbrMaps.digests.orm}`
-    : 'proc';
+    ? `maps\u0000${pbrMaps.digests.albedo}:${pbrMaps.digests.normal}:${pbrMaps.digests.height}:${pbrMaps.digests.orm}`
+    : `proc\u0000${value.material === undefined ? '' : `mat:${value.material}`}`;
   const capTag = isMasonryCapTile(record.id) ? 'cap' : 'wall';
   return `${recipe.file}#${baseTileId(recipe.id)}\u0000${capTag}\u0000${desc.reliefDepthM}\u0000${desc.legacyHeightScale}\u0000${tilePx}\u0000${mapSig}`;
 };
