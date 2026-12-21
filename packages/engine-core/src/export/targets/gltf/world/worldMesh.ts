@@ -34,6 +34,7 @@ import {
   attenuateSkyLightUnderLeaves,
   emitWorldLeafBlocks,
   type LeafBlockMeshBuffer,
+  type LeafNeighborRegion,
 } from './worldLeafBlocks';
 import { bakeLightField, sampleQuadLightBake, type LightBakeField } from './worldLightBake';
 import type { VoxelGiBrick } from '../../../../../../library/sdk/spec/voxelGi';
@@ -49,7 +50,7 @@ import {
   type SkyExposureSeamRing,
 } from './worldSkyExposure';
 import { stampHorizonTreeSilhouettes, stampWorldTrees } from './worldTreeStamp';
-import type { ChunkLeafVolume, RegionLeaves } from './worldLeafVolume';
+import type { RegionLeaves } from './worldLeafVolume';
 import { stampUrbanCurbProfile, stampVolumeTerrainDetails } from './worldVolDetail';
 import { downsampleChunkVolume, propagateVolumeSkyLight } from './worldVolPyramid';
 import {
@@ -264,24 +265,25 @@ const finishTerrainMesh = (
   return { seal, skirts };
 };
 
-/** Reads only the 8 adjacent chunks' leaf volumes for coarse boundary strips (non-recursive). */
-const neighbourLeaves = (
+/** Reads the 8 adjacent chunks' prepared volumes and leaves for seam-exact canopy depth & halos (non-recursive). */
+const neighbourRegions = (
   product: WorldProduct,
   pipeline: RegionPipeline,
   vol: ChunkVoxelVolume,
   leaves: RegionLeaves,
-): readonly (ChunkLeafVolume | null)[] | undefined => {
-  if (leaves.factor <= 1 || leaves.lv.count === 0) return undefined;
+): readonly (LeafNeighborRegion | null)[] | undefined => {
+  if (leaves.lv.count === 0) return undefined;
   const half = product.heightfield.size * 0.5;
   const span = pipeline.spanM;
   const inside = (o: number): boolean => o + span > -half && o < half;
-  const out: (ChunkLeafVolume | null)[] = new Array(9).fill(null);
+  const out: (LeafNeighborRegion | null)[] = new Array(9).fill(null);
   for (let dz = -1; dz <= 1; dz += 1) {
     for (let dx = -1; dx <= 1; dx += 1) {
       if (dx === 0 && dz === 0) continue;
       const [ox, oz] = [vol.originX + dx * span, vol.originZ + dz * span];
       if (!inside(ox) || !inside(oz)) continue;
-      out[(dz + 1) * 3 + dx + 1] = preparedRegion(product, pipeline, ox, oz).leaves?.lv ?? null;
+      const region = preparedRegion(product, pipeline, ox, oz);
+      if (region.leaves) out[(dz + 1) * 3 + dx + 1] = { vol: region.vol, lv: region.leaves.lv };
     }
   }
   return out;
@@ -337,7 +339,7 @@ const emitLodVolumeMesh = (
       leaves.lv,
       leaves.factor,
       light,
-      neighbourLeaves(product, pipeline, vol, leaves),
+      neighbourRegions(product, pipeline, vol, leaves),
     ),
   };
 };
@@ -464,7 +466,14 @@ const emitFineVolumeMesh = (
     ...boundary,
     overhangColliders: vol.overhangColliders,
     trimCount,
-    leaves: emitWorldLeafBlocks(product, vol, leaves.lv, leaves.factor, light),
+    leaves: emitWorldLeafBlocks(
+      product,
+      vol,
+      leaves.lv,
+      leaves.factor,
+      light,
+      neighbourRegions(product, pipeline, vol, leaves),
+    ),
     skyExposureSampler: pointSkyExposureSampler(vol, skyExposure),
     ...(light ? { giBricks: light.giBricks } : {}),
   };

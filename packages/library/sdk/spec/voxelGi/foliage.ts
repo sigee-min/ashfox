@@ -31,7 +31,21 @@ export const CANOPY_TRANSMISSION_SPEC = Object.freeze({
 });
 
 const CANOPY_NORMAL_BLEND = 0.72;
-const CANOPY_MIN_INTERIOR_AO = 0.48;
+export const CANOPY_RETAINED_CONTACT_LAYERS = 2;
+export const CANOPY_MAX_DEPTH = 3;
+export const CANOPY_DEPTH_AO_STEP = 0.2;
+export const CANOPY_MIN_INTERIOR_AO = 0.4;
+
+/** Layer index of a contact plane between two neighbouring leaf cells (1 = outermost). */
+export const canopyContactLayer = (depthA: number, depthB: number): number => {
+  const a = depthA < 0 ? CANOPY_MAX_DEPTH : Math.min(depthA, CANOPY_MAX_DEPTH);
+  const b = depthB < 0 ? CANOPY_MAX_DEPTH : Math.min(depthB, CANOPY_MAX_DEPTH);
+  return 1 + Math.min(a, b);
+};
+
+/** True when a neighbouring leaf contact plane lies within the retained LOD0 canopy shell. */
+export const retainCanopyContact = (depthA: number, depthB: number): boolean =>
+  canopyContactLayer(depthA, depthB) <= CANOPY_RETAINED_CONTACT_LAYERS;
 
 const normVec3 = (x: number, y: number, z: number): readonly [number, number, number] => {
   const l = Math.hypot(x, y, z) || 1;
@@ -127,7 +141,9 @@ export interface CanopyVolumeField {
   readonly strideZ: number;
   /** Outward volume normal `(nx, ny, nz)` per padded cell (`0,0,0` when gradient is zero). */
   readonly normals: Float32Array;
-  /** Interior distance AO in `[0.48, 1.0]` per padded cell. */
+  /** Bounded BFS depth from genuine exterior air exposure (`-1` for non-leaf, capped at `CANOPY_MAX_DEPTH`). */
+  readonly depth: Int16Array;
+  /** Monotonic interior distance AO per padded cell derived from `depth`. */
   readonly interiorAo: Float32Array;
   /** Component centroid `(cx, cy, cz)` per padded cell. */
   readonly centroids: Float32Array;
@@ -182,6 +198,27 @@ const computeLocalGradient26 = (
   return [gx, gy, gz];
 };
 
+const isCellExposed = (
+  strideX: number,
+  height: number,
+  strideZ: number,
+  px: number,
+  py: number,
+  pz: number,
+  isLeaf: (px: number, py: number, pz: number) => boolean,
+  isSolid: (px: number, py: number, pz: number) => boolean,
+  haloSafe: boolean,
+  isKnown?: (px: number, py: number, pz: number) => boolean,
+): boolean =>
+  VOXEL_GI_DIRS6.some(([dx, dy, dz]) => {
+    const [nx, ny, nz] = [px + dx, py + dy, pz + dz];
+    if (nx < 0 || nx >= strideX || ny < 0 || ny >= height || nz < 0 || nz >= strideZ) {
+      return !haloSafe;
+    }
+    if (isKnown && !isKnown(nx, ny, nz)) return false;
+    return !isLeaf(nx, ny, nz) && !isSolid(nx, ny, nz);
+  });
+
 const seedDistanceQueue = (
   strideX: number,
   height: number,
@@ -192,23 +229,19 @@ const seedDistanceQueue = (
   dist: Int16Array,
   queue: Int32Array,
   haloSafe: boolean,
+  isKnown?: (px: number, py: number, pz: number) => boolean,
 ): number => {
   const idxOf = (px: number, py: number, pz: number): number => (pz * strideX + px) * height + py;
-  const inBounds = (x: number, y: number, z: number): boolean =>
-    x >= 0 && x < strideX && y >= 0 && y < height && z >= 0 && z < strideZ;
   let dTail = 0;
   for (let pz = 0; pz < strideZ; pz += 1) {
     for (let px = 0; px < strideX; px += 1) {
       for (let py = 0; py < height; py += 1) {
-        if (!isLeaf(px, py, pz)) continue;
+        if ((isKnown && !isKnown(px, py, pz)) || !isLeaf(px, py, pz)) continue;
         const idx = idxOf(px, py, pz);
         leafMask[idx] = 1;
-        const exposed = VOXEL_GI_DIRS6.some(([dx, dy, dz]) => {
-          const [nx, ny, nz] = [px + dx, py + dy, pz + dz];
-          if (!inBounds(nx, ny, nz)) return !haloSafe;
-          return !isLeaf(nx, ny, nz) && !isSolid(nx, ny, nz);
-        });
-        if (exposed) {
+        if (
+          isCellExposed(strideX, height, strideZ, px, py, pz, isLeaf, isSolid, haloSafe, isKnown)
+        ) {
           dist[idx] = 0;
           queue[dTail++] = idx;
         }
@@ -334,12 +367,14 @@ export const computeCanopyVolumeField = (
   isLeaf: (px: number, py: number, pz: number) => boolean,
   isSolid: (px: number, py: number, pz: number) => boolean,
   haloSafe = false,
+  isKnown?: (px: number, py: number, pz: number) => boolean,
 ): CanopyVolumeField => {
   const total = strideX * height * strideZ;
   const idxOf = (px: number, py: number, pz: number): number => (pz * strideX + px) * height + py;
   const componentId = new Int32Array(total).fill(-1);
   const normals = new Float32Array(total * 3);
   const centroids = new Float32Array(total * 3);
+  const depth = new Int16Array(total).fill(-1);
   const interiorAo = new Float32Array(total).fill(1);
   const leafMask = new Uint8Array(total);
   const queue = new Int32Array(total);
@@ -354,18 +389,20 @@ export const computeCanopyVolumeField = (
     dist,
     queue,
     haloSafe,
+    isKnown,
   );
   propagateLeafDistances(strideX, height, strideZ, leafMask, dist, queue, dTail);
   if (!haloSafe) {
     fillComponentCentroids(strideX, height, strideZ, leafMask, queue, componentId, centroids);
   }
-  const minAo = CANOPY_MIN_INTERIOR_AO;
   for (let pz = 0; pz < strideZ; pz += 1) {
     for (let px = 0; px < strideX; px += 1) {
       for (let py = 0; py < height; py += 1) {
         const idx = idxOf(px, py, pz);
         if (!leafMask[idx]) continue;
-        interiorAo[idx] = Math.max(minAo, 1 - (dist[idx]! < 0 ? 3 : dist[idx]!) * 0.16);
+        const bounded = dist[idx]! < 0 ? CANOPY_MAX_DEPTH : Math.min(dist[idx]!, CANOPY_MAX_DEPTH);
+        depth[idx] = bounded;
+        interiorAo[idx] = Math.max(CANOPY_MIN_INTERIOR_AO, 1 - bounded * CANOPY_DEPTH_AO_STEP);
         writeCellNormal(
           normals,
           centroids,
@@ -382,5 +419,5 @@ export const computeCanopyVolumeField = (
       }
     }
   }
-  return { strideX, height, strideZ, normals, interiorAo, centroids, componentId };
+  return { strideX, height, strideZ, normals, depth, interiorAo, centroids, componentId };
 };

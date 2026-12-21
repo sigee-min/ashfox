@@ -7,8 +7,10 @@
  */
 import { clamp, clamp01 } from '@ashfox/internal-contracts';
 import {
+  CANOPY_MAX_DEPTH,
   blendVolumeNormal,
   computeCanopyVolumeField,
+  retainCanopyContact,
   type CanopyVolumeField,
 } from '../../../../../../library/sdk/spec/voxelGi';
 import type { SurfaceCatalog } from '../../../../compiler/surface/surfaceLookup';
@@ -251,7 +253,6 @@ interface LeafCtx {
   readonly light?: LightBakeField;
   readonly isSolid: (cx: number, ly: number, cz: number) => boolean;
   readonly isLeaf: (cx: number, ly: number, cz: number) => boolean;
-  readonly solidOrLeaf: (cx: number, ly: number, cz: number) => boolean;
   readonly out: { [K in keyof LeafBlockMeshBuffer]: number[] };
   readonly faceCorners: number[];
   readonly aos: [number, number, number, number];
@@ -269,7 +270,7 @@ const samplePositionsLight = (st: LeafCtx, baseVert: number, normal: FaceDef['no
 };
 
 const vertexAo = (
-  solidOrLeaf: LeafCtx['solidOrLeaf'],
+  isSolid: LeafCtx['isSolid'],
   fx: number,
   fy: number,
   fz: number,
@@ -279,9 +280,9 @@ const vertexAo = (
   const [su, sv] = CORNER_SIGNS[ci]!;
   const [ux, uy, uz] = [face.uAxis[0] * su, face.uAxis[1] * su, face.uAxis[2] * su];
   const [vx, vy, vz] = [face.vAxis[0] * sv, face.vAxis[1] * sv, face.vAxis[2] * sv];
-  const s1 = solidOrLeaf(fx + ux, fy + uy, fz + uz) ? 1 : 0;
-  const s2 = solidOrLeaf(fx + vx, fy + vy, fz + vz) ? 1 : 0;
-  const c = s1 && s2 ? 1 : solidOrLeaf(fx + ux + vx, fy + uy + vy, fz + uz + vz) ? 1 : 0;
+  const s1 = isSolid(fx + ux, fy + uy, fz + uz) ? 1 : 0;
+  const s2 = isSolid(fx + vx, fy + vy, fz + vz) ? 1 : 0;
+  const c = s1 && s2 ? 1 : isSolid(fx + ux + vx, fy + uy + vy, fz + uz + vz) ? 1 : 0;
   return LEAF_AO_CURVE[s1 + s2 + c]!;
 };
 
@@ -328,6 +329,102 @@ const resolveCornerBaseY = (
   return maxBaseY;
 };
 
+export interface LeafNeighborRegion {
+  readonly vol: ChunkVoxelVolume;
+  readonly lv: ChunkLeafVolume;
+}
+
+const CANOPY_HALO_PAD = CANOPY_MAX_DEPTH + 1;
+const CELL_KNOWN = 1;
+const CELL_LEAF = 2;
+const CELL_SOLID = 4;
+
+const cellFlagsOf = (
+  vol: ChunkVoxelVolume,
+  lv: ChunkLeafVolume,
+  cx: number,
+  ly: number,
+  cz: number,
+): number => {
+  if (ly < 0) return CELL_KNOWN | CELL_SOLID;
+  if (ly >= vol.height) return CELL_KNOWN;
+  return (
+    CELL_KNOWN |
+    (getLeafLocal(lv, cx, ly, cz) > 0 ? CELL_LEAF : 0) |
+    (getLayerLocal(vol, cx, ly, cz) >= 0 ? CELL_SOLID : 0)
+  );
+};
+
+const sampleNeighborFlags = (
+  vol: ChunkVoxelVolume,
+  lv: ChunkLeafVolume,
+  neighbors: readonly (LeafNeighborRegion | null)[] | undefined,
+  cx: number,
+  ly: number,
+  cz: number,
+): number => {
+  const dx = cx < 0 ? -1 : cx >= vol.n ? 1 : 0;
+  const dz = cz < 0 ? -1 : cz >= vol.n ? 1 : 0;
+  if (dx === 0 && dz === 0) return cellFlagsOf(vol, lv, cx, ly, cz);
+  const tile = neighbors?.[(dz + 1) * 3 + dx + 1];
+  if (tile) {
+    const [nx, nz] = [cx - dx * vol.n, cz - dz * vol.n];
+    if (nx < 0 || nx >= tile.vol.n || nz < 0 || nz >= tile.vol.n) return 0;
+    const nLy = Math.round((vol.minY + ly * vol.stepY - tile.vol.minY) / tile.vol.stepY);
+    return cellFlagsOf(tile.vol, tile.lv, nx, nLy, nz);
+  }
+  // Without a neighbour tile, only the volume's own 1-cell halo carries real occupancy.
+  return cx < -1 || cx > vol.n || cz < -1 || cz > vol.n ? 0 : cellFlagsOf(vol, lv, cx, ly, cz);
+};
+
+const buildLod0Canopy = (
+  vol: ChunkVoxelVolume,
+  lv: ChunkLeafVolume,
+  bounds: readonly number[],
+  neighbors: readonly (LeafNeighborRegion | null)[] | undefined,
+): {
+  readonly canopy: CanopyVolumeField;
+  readonly padOrigin: readonly [number, number, number];
+} => {
+  const [minX, maxX, minY, maxY, minZ, maxZ] = [
+    bounds[0]!,
+    bounds[1]!,
+    bounds[2]!,
+    bounds[3]!,
+    bounds[4]!,
+    bounds[5]!,
+  ];
+  const [padX0, padX1] = [minX - CANOPY_HALO_PAD, maxX + CANOPY_HALO_PAD];
+  const [padY0, padY1] = [
+    Math.max(0, minY - CANOPY_HALO_PAD),
+    Math.min(vol.height, maxY + CANOPY_HALO_PAD),
+  ];
+  const [padZ0, padZ1] = [minZ - CANOPY_HALO_PAD, maxZ + CANOPY_HALO_PAD];
+  const [sx, sy, sz] = [padX1 - padX0 + 1, padY1 - padY0 + 1, padZ1 - padZ0 + 1];
+  const flags = new Uint8Array(sx * sy * sz);
+  for (let pz = 0; pz < sz; pz += 1) {
+    const cz = padZ0 + pz;
+    for (let px = 0; px < sx; px += 1) {
+      const cx = padX0 + px;
+      const col = (pz * sx + px) * sy;
+      for (let py = 0; py < sy; py += 1) {
+        flags[col + py] = sampleNeighborFlags(vol, lv, neighbors, cx, padY0 + py, cz);
+      }
+    }
+  }
+  const idx = (px: number, py: number, pz: number): number => (pz * sx + px) * sy + py;
+  const canopy = computeCanopyVolumeField(
+    sx,
+    sy,
+    sz,
+    (px, py, pz) => (flags[idx(px, py, pz)]! & CELL_LEAF) !== 0,
+    (px, py, pz) => (flags[idx(px, py, pz)]! & CELL_SOLID) !== 0,
+    true,
+    (px, py, pz) => (flags[idx(px, py, pz)]! & CELL_KNOWN) !== 0,
+  );
+  return { canopy, padOrigin: [padX0, padY0, padZ0] };
+};
+
 const pushLeafFace = (
   st: LeafCtx,
   cx: number,
@@ -336,27 +433,27 @@ const pushLeafFace = (
   rect: TileRect,
   face: FaceDef,
 ): void => {
-  const { vol, lv, canopy, out, aos, isSolid, isLeaf, solidOrLeaf } = st;
+  const { vol, lv, canopy, out, aos, isSolid, isLeaf } = st;
   const [nx, ny, nz] = [cx + face.normal[0], ly + face.normal[1], cz + face.normal[2]];
   if (ny >= 0 && isSolid(nx, ny, nz)) return;
   const leafNeighbor = ny >= 0 && isLeaf(nx, ny, nz);
   const [poX, poY, poZ] = st.padOrigin;
   const cIdx = ((cz - poZ) * canopy.strideX + cx - poX) * canopy.height + ly - poY;
+  const nIdx = leafNeighbor
+    ? ((nz - poZ) * canopy.strideX + nx - poX) * canopy.height + ny - poY
+    : cIdx;
   if (leafNeighbor) {
-    // At coarse LOD1/LOD2 (>= 48 m), cull internal leaf contacts inside 2 m / 4 m blocks to stay
-    // under chunk GLB caps. At LOD0, emit strictly the positive-direction owner face once
-    // (including across chunk seams) and skip only deeply buried contacts occluded behind 2+
-    // perforated layers.
+    // At coarse LOD1/LOD2, cull internal leaf contacts inside 2 m / 4 m blocks to stay under chunk
+    // GLB caps. At LOD0, emit each retained shell layer (1 and 2) once in the positive direction.
     if (st.factor > 1 || face.normal[0] + face.normal[1] + face.normal[2] < 0) return;
-    if (nx >= 0 && nx < vol.n && nz >= 0 && nz < vol.n && canopy.interiorAo[cIdx]! < 0.99) {
-      const nIdx = ((nz - poZ) * canopy.strideX + nx - poX) * canopy.height + ny - poY;
-      if (canopy.interiorAo[nIdx]! < 0.99) return;
-    }
+    if (!retainCanopyContact(canopy.depth[cIdx]!, canopy.depth[nIdx]!)) return;
   }
   const sky = leafNeighbor
     ? 0.5 * (sampleSky(vol, cx, ly, cz) + sampleSky(vol, nx, ny, nz))
     : sampleSky(vol, nx, ny, nz);
-  const interiorAo = clamp(canopy.interiorAo[cIdx]!, 0.44, 1.0);
+  const interiorAo = leafNeighbor
+    ? 0.5 * (canopy.interiorAo[cIdx]! + canopy.interiorAo[nIdx]!)
+    : canopy.interiorAo[cIdx]!;
   const blendedN = leafNeighbor
     ? face.normal
     : blendVolumeNormal(face.normal, [
@@ -370,13 +467,12 @@ const pushLeafFace = (
     vol.originZ + cz * vol.stepM,
   ];
   const baseVert = out.positions.length / 3;
-  const aoFloor = leafNeighbor ? 0.62 : 0.44;
   for (let ci = 0; ci < 4; ci += 1) {
     const c = face.corners[ci]!;
     const [wx, wy, wz] = [x0 + c[0] * vol.stepM, y0 + c[1] * vol.stepY, z0 + c[2] * vol.stepM];
     out.positions.push(wx, wy, wz);
     out.normals.push(blendedN[0], blendedN[1], blendedN[2]);
-    const ao = Math.max(aoFloor, vertexAo(solidOrLeaf, nx, ny, nz, face, ci));
+    const ao = vertexAo(isSolid, nx, ny, nz, face, ci);
     aos[ci] = ao;
     const shade = ao * sky * interiorAo;
     out.colors.push(shade, shade, shade, 1);
@@ -428,32 +524,37 @@ export const emitWorldLeafBlocks = (
   lv: ChunkLeafVolume | null | undefined,
   factor = 1,
   light?: LightBakeField,
-  neighborLeaves?: readonly (ChunkLeafVolume | null)[],
+  neighbors?: readonly (LeafNeighborRegion | null)[],
 ): LeafBlockMeshBuffer | null => {
   if (!lv || lv.count === 0) return null;
+  const neighborLeaves =
+    factor > 1 && neighbors ? neighbors.map((tile) => tile?.lv ?? null) : undefined;
   const cache = buildCoarseLeafCache(lv, factor, vol.n, vol.height, neighborLeaves);
   if (!cache) return null;
   const { bounds: b, stride, height, threshold, packed } = cache;
   const [minX, maxX, minY, maxY, minZ, maxZ] = [b[0]!, b[1]!, b[2]!, b[3]!, b[4]!, b[5]!];
-  // Pad the canopy BFS box by 1 voxel (clamped to chunk+halo limits) so air-exposed outer leaf
-  // cells are in-bounds and seed distance 0 accurately while chunk seams stay halo-safe.
-  const [padX0, padX1] = [Math.max(-1, minX - 1), Math.min(vol.n, maxX + 1)];
-  const [padY0, padY1] = [Math.max(0, minY - 1), Math.min(vol.height - 1, maxY + 1)];
-  const [padZ0, padZ1] = [Math.max(-1, minZ - 1), Math.min(vol.n, maxZ + 1)];
-  const isLeafField = packed
-    ? (px: number, py: number, pz: number) =>
+  let canopy: CanopyVolumeField;
+  let padOrigin: readonly [number, number, number];
+  if (packed) {
+    const [padX0, padX1] = [Math.max(-1, minX - 1), Math.min(vol.n, maxX + 1)];
+    const [padY0, padY1] = [Math.max(0, minY - 1), Math.min(vol.height - 1, maxY + 1)];
+    const [padZ0, padZ1] = [Math.max(-1, minZ - 1), Math.min(vol.n, maxZ + 1)];
+    canopy = computeCanopyVolumeField(
+      padX1 - padX0 + 1,
+      padY1 - padY0 + 1,
+      padZ1 - padZ0 + 1,
+      (px, py, pz) =>
         packed[((padZ0 + pz + 1) * stride + padX0 + px + 1) * height + padY0 + py]! >>> 16 >=
-        threshold
-    : (px: number, py: number, pz: number) =>
-        lv.cells[leafVoxelIndex(lv, padX0 + px + 1, padY0 + py, padZ0 + pz + 1)]! > 0;
-  const canopy = computeCanopyVolumeField(
-    padX1 - padX0 + 1,
-    padY1 - padY0 + 1,
-    padZ1 - padZ0 + 1,
-    isLeafField,
-    (px, py, pz) => getLayerLocal(vol, padX0 + px, padY0 + py, padZ0 + pz) >= 0,
-    true,
-  );
+        threshold,
+      (px, py, pz) => getLayerLocal(vol, padX0 + px, padY0 + py, padZ0 + pz) >= 0,
+      true,
+    );
+    padOrigin = [padX0, padY0, padZ0];
+  } else {
+    const built = buildLod0Canopy(vol, lv, b, neighbors);
+    canopy = built.canopy;
+    padOrigin = built.padOrigin;
+  }
   const isSolid = (cx: number, ly: number, cz: number): boolean =>
     getLayerLocal(vol, cx, ly, cz) >= 0;
   const isLeaf = makeIsLeaf(lv, cache);
@@ -462,12 +563,11 @@ export const emitWorldLeafBlocks = (
     lv,
     cache,
     canopy,
-    padOrigin: [padX0, padY0, padZ0],
+    padOrigin,
     factor,
     light,
     isSolid,
     isLeaf,
-    solidOrLeaf: (cx, ly, cz) => isSolid(cx, ly, cz) || isLeaf(cx, ly, cz),
     out: { positions: [], normals: [], uvs: [], uv1: [], colors: [], lightBake: [], indices: [] },
     faceCorners: new Array<number>(12),
     aos: [1, 1, 1, 1],

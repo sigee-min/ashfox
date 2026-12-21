@@ -2,6 +2,7 @@ import { clamp01 } from '@ashfox/internal-contracts';
 import {
   blendVolumeNormal,
   computeCanopyVolumeField,
+  retainCanopyContact,
   type CanopyVolumeField,
 } from '../../../../../library/sdk/spec/voxelGi';
 import type { TextureAsset } from '../../../model/texture';
@@ -170,6 +171,21 @@ const patchLastQuadNormal = (
   }
 };
 
+const resolveFoliageContact = (
+  ctx: FoliageEmitCtx,
+  cIdx: number,
+  nx: number,
+  ny: number,
+  nz: number,
+  n: readonly [number, number, number],
+  interiorAo: number,
+): number | null => {
+  if (n[0] + n[1] + n[2] < 0) return null;
+  const nIdx = (nz * ctx.canopy.strideX + nx) * ctx.canopy.height + ny;
+  if (!retainCanopyContact(ctx.canopy.depth[cIdx]!, ctx.canopy.depth[nIdx]!)) return null;
+  return 0.5 * (interiorAo + ctx.canopy.interiorAo[nIdx]!);
+};
+
 const emitFoliageCellFaces = (
   ctx: FoliageEmitCtx,
   x: number,
@@ -193,14 +209,13 @@ const emitFoliageCellFaces = (
   let emitted = 0;
   for (const dir of DIRS6) {
     const n = FACE_BASIS[dir].normal;
-    const nx = x + n[0];
-    const ny = y + n[1];
-    const nz = z + n[2];
+    const [nx, ny, nz] = [x + n[0], y + n[1], z + n[2]];
     const kind = isFoliageFaceNeighbor(ctx.grid, ctx.descriptors, ctx.maxY, nx, ny, nz);
     if (kind === 'solid') continue;
-    // At LOD0 keep deterministic one-sided ownership (zero coplanar double draw) so porous
-    // crowns stay see-through.
-    if (kind === 'leaf' && n[0] + n[1] + n[2] < 0) continue;
+    // At LOD0 retain shell contact layers 1 and 2 with deterministic positive-axis ownership.
+    const faceInteriorAo =
+      kind === 'leaf' ? resolveFoliageContact(ctx, cIdx, nx, ny, nz, n, interiorAo) : interiorAo;
+    if (faceInteriorAo === null) continue;
     const tileId = dir === 'up' ? desc.top : dir === 'down' ? desc.bottom : desc.side;
     const shade = computeFaceShade(
       ctx.grid,
@@ -216,7 +231,7 @@ const emitFoliageCellFaces = (
       ctx.colors,
       ctx.shadeScratch,
     );
-    for (let i = 0; i < 12; i += 1) ctx.colors[i] = ctx.colors[i]! * interiorAo;
+    for (let i = 0; i < 12; i += 1) ctx.colors[i] = ctx.colors[i]! * faceInteriorAo;
     const draft = ctx.store.get('cutout', tileId);
     if (!ctx.seenTiles.has(tileId)) {
       ctx.seenTiles.add(tileId);
