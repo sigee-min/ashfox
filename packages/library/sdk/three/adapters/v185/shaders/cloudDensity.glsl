@@ -109,7 +109,7 @@ float ashfoxSampleCloudDensity(
   float carveMacro = (1.0 - worleyMacro) * mix(0.36, 0.28, stormDeck);
   float shape = clamp(ashfoxCloudRemap(perlin, carveMacro, 1.0, 0.0, 1.0), 0.0, 1.0);
   float cov = clamp(coverage, 0.0, 1.0);
-  float covLo = mix(0.66, 0.18, cov);
+  float covLo = mix(0.82, 0.26, cov);
   float baseD = clamp(ashfoxCloudRemap(shape * (0.58 + 0.42 * profile), covLo, 1.0, 0.0, 1.0), 0.0, 1.0);
   baseD *= smoothstep(0.0, 0.14, profile);
   if (baseD <= 0.002) return 0.0;
@@ -127,7 +127,8 @@ float ashfoxSampleCloudDensity(
       : 0.5;
     float erodeField = clamp(mix(wFine, pFine, fineMix), 0.0, 1.0);
     float heightErode = mix(0.64, 1.0, smoothstep(0.0, 0.34, h01));
-    float erodeSub = (1.0 - erodeField) * mix(0.76, 0.56, stormDeck) * heightErode * effDetail;
+    // Zero-mean symmetric carving preserves macro coverage across view, light, shadow, and horizon detailWeight.
+    float erodeSub = (0.5 - erodeField) * mix(0.68, 0.50, stormDeck) * heightErode * effDetail;
     baseD = clamp(ashfoxCloudRemap(baseD, erodeSub, 1.0, 0.0, 1.0), 0.0, 1.0);
   }
   return baseD * optDensity;
