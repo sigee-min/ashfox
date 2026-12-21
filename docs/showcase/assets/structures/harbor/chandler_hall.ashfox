@@ -5,10 +5,17 @@ structure chandler_hall {
   import "std/structure/block/solids" as solids;
   import "std/structure/block/trees" as trees;
   import "std/structure/style/interiors" as styles;
+  import "std/asset/furniture/balance_scales" as f_scales;
+  import "std/asset/furniture/barrel" as f_barrel;
   import "std/asset/furniture/cabinet" as f_cabinet;
   import "std/asset/furniture/counter" as f_counter;
+  import "std/asset/furniture/desk_lamp" as f_desk_lamp;
+  import "std/asset/furniture/oak_sconce" as f_sconce;
+  import "std/asset/furniture/open_ledger" as f_ledger;
   import "std/asset/furniture/pendant" as f_pendant;
+  import "std/asset/furniture/quill_and_ink" as f_quill;
   import "std/asset/furniture/shelving" as f_shelving;
+  import "std/asset/furniture/tool_rack" as f_tool_rack;
   import "std/structure/room/programs" as rooms;
   seed = 1402; density = 2; traits { tags = [shop, coastal]; }
   style = styles.NordicInterior;
@@ -40,9 +47,17 @@ structure chandler_hall {
       program = rooms.Storage;
       interior {
         dna { arch = nordic; mood = warm_hearth; }
-        place counter { asset = f_counter; at = (3, 1, 5); facing = east; }
-        place shelves { asset = f_shelving; at = (3, 1, 3); facing = east; }
-        place store { asset = f_cabinet; at = (7, 1, 3); facing = west; }
+        architecture { ceiling = open_truss; baseboard = trim; }
+        place counter { asset = f_counter; at = (3, 1, 6); facing = north; }
+        scatter scales { query = { all = [scales]; }; on = counter; count = 1; }
+        scatter ledger { query = { all = [ledger]; }; on = counter; count = 1; }
+        scatter quill { query = { all = [parchment]; }; on = counter; count = 1; }
+        scatter counter_lamp { query = { all = [desk_lamp]; }; on = counter; count = 1; }
+        place shelves { asset = f_shelving; at = (3, 1, 3); facing = south; }
+        place store { asset = f_cabinet; at = (6, 1, 3); facing = south; }
+        place barrel_se { asset = f_barrel; at = (7, 1, 6); facing = north; }
+        place tools { asset = f_tool_rack; at = (3, 3, 6); facing = north; }
+        place sconce_n { asset = f_sconce; at = (7, 3, 6); facing = north; }
         place light { asset = f_pendant; }
         lighting { contact_ao_strength = 0.42; }
       }

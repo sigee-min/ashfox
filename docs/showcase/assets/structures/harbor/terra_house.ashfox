@@ -5,9 +5,15 @@ structure terra_house {
   import "std/structure/block/solids" as solids;
   import "std/structure/block/trees" as trees;
   import "std/structure/surface/materials" as styles;
-  import "std/asset/furniture/cabinet" as f_cabinet;
+  import "std/asset/furniture/barrel" as f_barrel;
+  import "std/asset/furniture/brazier" as f_brazier;
+  import "std/asset/furniture/handled_pitcher" as f_pitcher;
+  import "std/asset/furniture/oak_sconce" as f_sconce;
   import "std/asset/furniture/pendant" as f_pendant;
-  import "std/asset/furniture/shelving" as f_shelving;
+  import "std/asset/furniture/scored_loaf" as f_loaf;
+  import "std/asset/furniture/side_table" as f_side_table;
+  import "std/asset/furniture/spice_shelf" as f_spice_shelf;
+  import "std/asset/furniture/woodpile" as f_woodpile;
   import "std/structure/room/programs" as rooms;
   import "../../module/quay/quay.ashfox" as quay;
   seed = 1405; density = 2; traits { tags = [dwelling, coastal]; }
@@ -42,8 +48,14 @@ structure terra_house {
       interior {
         dna { arch = rustic; mood = warm_hearth; }
         architecture { ceiling = open_truss; baseboard = trim; }
-        place shelf { asset = f_shelving; at = (3, 1, 3); facing = east; }
-        place chest { asset = f_cabinet; at = (5, 1, 3); facing = west; }
+        place hearth { asset = f_brazier; at = (3, 1, 3); facing = south; }
+        place cask { asset = f_barrel; at = (5, 1, 3); facing = south; }
+        place fuel { asset = f_woodpile; at = (3, 1, 5); facing = north; }
+        place prep { asset = f_side_table; at = (5, 1, 5); facing = north; }
+        scatter bread { query = { all = [bread]; }; on = prep; count = 1; }
+        scatter pitcher { query = { all = [pitcher]; }; on = prep; count = 1; }
+        place spices { asset = f_spice_shelf; at = (5, 3, 3); facing = south; }
+        place wall_lamp { asset = f_sconce; at = (3, 3, 5); facing = north; }
         place light { asset = f_pendant; }
         lighting { contact_ao_strength = 0.42; }
       }

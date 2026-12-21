@@ -478,3 +478,30 @@ export const isInteriorRoomAirCell = (
   y: number,
   z: number,
 ): boolean => (roomFlagsAt(grid, x, y, z) & ROOM_AIR) !== 0;
+
+/**
+ * Maximum total candela per squared hydraulic radius (r_c = 2V/A, half of Cauchy's mean chord)
+ * in an enclosed interior cavity. Keeps peak direct wall irradiance below diffuse blowout while
+ * leaving large rooms (where sum(I) <= budget) completely unchanged.
+ */
+const MAX_CAVITY_IRRADIANCE = 28;
+
+/**
+ * Energy-conserving scale factor in (0, 1] bounding total room luminous intensity against
+ * the squared hydraulic radius (r_c = 2V/A) of the enclosed cavity.
+ */
+export const cavityLightScale = (
+  boundsFrom: readonly [number, number, number],
+  boundsTo: readonly [number, number, number],
+  totalIntensity: number,
+): number => {
+  if (!Number.isFinite(totalIntensity) || totalIntensity <= 0) return 1;
+  const w = Math.max(1, boundsTo[0] - boundsFrom[0] - 1);
+  const h = Math.max(1, boundsTo[1] - boundsFrom[1] - 1);
+  const d = Math.max(1, boundsTo[2] - boundsFrom[2] - 1);
+  const volume = w * h * d;
+  const surfaceArea = 2 * (w * d + w * h + d * h);
+  const hydraulicRadius = (2 * volume) / surfaceArea;
+  const budget = MAX_CAVITY_IRRADIANCE * hydraulicRadius * hydraulicRadius;
+  return totalIntensity > budget ? budget / totalIntensity : 1;
+};

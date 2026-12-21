@@ -1,28 +1,73 @@
 ashfox 1
 model counter {
   import "std/asset/furniture/frame" as frame;
-  import "std/asset/furniture/finishes" as finishes;
+  import "std/asset/furniture/frame" { birch, oak, spruce };
+  import "std/core/material/wood" as wood;
+  import "std/core/material/metal" { brass, worn_steel };
 
   traits { tags = [counter, rustic]; access = [north]; activities = [serve]; contact = wood; join = run; }
   anchor use_point : std.station { at = (0u, 14u, 0u); facing = north; station_kind = "serve"; }
+  surface CounterSkin {
+    material opaque { edge_wear = 0.15; }
+    texture atlas {
+      density = 2; background = base; background_alpha = 255;
+      palette { base = wood.WoodParams.oak_shadow; }
+      chart oak_1 : oak {}
+      chart birch_1 : birch {}
+      chart oak_2 : oak {}
+      chart oak_3 : oak {}
+      chart oak_4 : oak {}
+      chart spruce_1 : spruce {}
+      chart oak_5 : oak {}
+      chart oak_6 : oak {}
+      chart birch_2 : birch {}
+      chart birch_3 : birch {}
+      chart brass_1 : brass {}
+      chart worn_steel_1 : worn_steel {}
+      chart oak_7 : oak {}
+      chart oak_8 : oak {}
+      chart oak_9 : oak {}
+      chart spruce_2 : spruce {}
+    }
+  }
   export skeleton CounterFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component Counter {
     requires rig rigging : frame.FurnitureRig;
-    requires surface skin : finishes.CounterFinish;
+    requires surface skin : CounterSkin;
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube top { at = (-16u, 12u, -8u); size = (32u, 2u, 16u); surface = skin.oak1; }
-        cube panel { at = (-15u, 0u, 5u); size = (30u, 12u, 2u); surface = skin.spruce1; }
-        cube sill { at = (-15u, 1u, 7u); size = (30u, 2u, 1u); surface = skin.birch1; }
-        cube left { at = (-15u, 0u, -6u); size = (2u, 12u, 11u); surface = skin.oak2; }
-        cube right { at = (13u, 0u, -6u); size = (2u, 12u, 11u); surface = skin.oak2; }
+        cube top_front { at = (-16u, 12u, -8u); size = (32u, 1u, 6u); surface = skin.oak_1; }
+        cube top_mid { at = (-16u, 12u, -2u); size = (32u, 1u, 5u); surface = skin.birch_1; }
+        cube top_back { at = (-16u, 12u, 3u); size = (32u, 1u, 5u); surface = skin.oak_2; }
+        cube top_cap { at = (-16u, 13u, -8u); size = (32u, 1u, 16u); surface = skin.oak_9; }
+        cube lip_n { at = (-16u, 11u, -8u); size = (32u, 1u, 1u); surface = skin.oak_3; }
+        cube lip_s { at = (-16u, 11u, 7u); size = (32u, 1u, 1u); surface = skin.oak_3; }
+        cube plinth { at = (-15u, 0u, -6u); size = (30u, 2u, 12u); surface = skin.oak_4; }
+        cube back_panel { at = (-15u, 2u, 5u); size = (30u, 9u, 1u); surface = skin.spruce_1; }
+        cube rail_bot { at = (-15u, 2u, 6u); size = (30u, 1u, 1u); surface = skin.oak_5; }
+        cube rail_top { at = (-15u, 10u, 6u); size = (30u, 1u, 1u); surface = skin.oak_5; }
+        cube stile_l { at = (-15u, 3u, 6u); size = (2u, 7u, 1u); surface = skin.oak_6; }
+        cube stile_m1 { at = (-6u, 3u, 6u); size = (2u, 7u, 1u); surface = skin.oak_6; }
+        cube stile_m2 { at = (4u, 3u, 6u); size = (2u, 7u, 1u); surface = skin.oak_6; }
+        cube stile_r { at = (13u, 3u, 6u); size = (2u, 7u, 1u); surface = skin.oak_6; }
+        cube boss_l { at = (-12u, 4u, 6u); size = (5u, 5u, 1u); surface = skin.birch_2; }
+        cube boss_m { at = (-3u, 4u, 6u); size = (6u, 5u, 1u); surface = skin.birch_3; }
+        cube boss_r { at = (7u, 4u, 6u); size = (5u, 5u, 1u); surface = skin.birch_2; }
+        cube foot_rail { at = (-14u, 2u, 7u); size = (28u, 1u, 1u); surface = skin.brass_1; }
+        cube bracket_l { at = (-13u, 1u, 6u); size = (1u, 1u, 2u); surface = skin.worn_steel_1; }
+        cube bracket_r { at = (12u, 1u, 6u); size = (1u, 1u, 2u); surface = skin.worn_steel_1; }
+        cube left { at = (-15u, 2u, -6u); size = (2u, 9u, 11u); surface = skin.oak_7; }
+        cube right { at = (13u, 2u, -6u); size = (2u, 9u, 11u); surface = skin.oak_7; }
+        cube inner_div { at = (-1u, 2u, -5u); size = (2u, 9u, 10u); surface = skin.oak_8; }
+        cube shelf_low_l { at = (-13u, 6u, -5u); size = (12u, 1u, 10u); surface = skin.spruce_2; }
+        cube shelf_low_r { at = (1u, 6u, -5u); size = (12u, 1u, 10u); surface = skin.spruce_2; }
       }
     }
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = CounterFrame;
-  use body : Counter { rigging = frame.FurnitureRig; skin = finishes.CounterFinish; }
+  use body : Counter { rigging = frame.FurnitureRig; skin = CounterSkin; }
 }
